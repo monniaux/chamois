@@ -1,0 +1,476 @@
+(** We introduce a data-structure for partitioning the nodes of a RTL CFG into a set of "traces" (in the sense of "trace-scheduling")
+    Here, we use the word "path" instead of "trace" because "trace" has already a meaning in CompCert: 
+      a "path" is simply a list of successive nodes in the CFG.
+
+    Here, we extend syntactically the notion of RTL programs with a structure of "path_map".
+
+    Our goal is to provide two bisimulable semantics:
+      - one is simply the RTL semantics
+      - the other is based on a notion of "path-step": each path is executed in a single step.
+
+    Remark that all analyses on RTL programs should thus be appliable for "free" also for RTLpath programs !
+*)
+
+Require Import Coqlib Maps.
+Require Import AST Integers Values Events Memory Globalenvs Smallstep.
+Require Import Op Registers.
+Require Import RTL Linking.
+
+Notation "'SOME' X <- A 'IN' B" := (match A with Some X => B | None => None end)
+         (at level 200, X ident, A at level 100, B at level 200)
+         : option_monad_scope.
+
+Local Open Scope option_monad_scope.
+
+(** * Syntax of RTLpath programs *)
+
+(** Internal instruction = instruction with a default successor in a path. *)
+
+Definition default_succ (i: instruction): option node :=
+  match i with
+  | Inop s => Some s
+  | Iop op args res s => Some s
+  | Iload chunk addr args dst s => Some s
+  | Istore chunk addr args src s => Some s
+  | Icond cond args ifso ifnot => Some ifnot
+  | _ => None (* TODO: we could choose a successor for jumptable ? *)
+  end.
+
+Definition early_exit (i: instruction): option node := (* FIXME: for jumptable, replace [node] by [list node] *)
+  match i with
+  | Icond cond args ifso ifnot => Some ifso
+  | _ => None
+  end.
+
+(** Our notion of path. 
+
+    We do not formally require that the set of path is a partition of the CFG.
+    path may have intersections !
+
+    Moreover, we do not formally require that path have a single entry-point (a superblock structure) 
+
+    But, in practice, these properties are probably necessary in order to ensure the success of dynamic verification of scheduling.
+
+    Here: we only require that each exit-point of a path is the entry-point of a path
+     (and that internal node of a path are internal instructions)
+*)
+
+Definition path_map: Type := PTree.t nat.
+
+(*
+Definition path_entry (c:code) (pm: path_map) (n: node): Prop 
+  := pm!n = None -> c!n=None.
+*)
+
+Inductive wellformed_path (c:code) (pm: path_map): nat -> node -> Prop :=
+  | wf_last_node i pc:
+      c!pc = Some i ->
+      (forall n, List.In n (successors_instr i) -> pm!n = None -> c!n=None) ->
+      wellformed_path c pm 0 pc
+  | wf_internal_node path i pc pc':
+      c!pc = Some i ->
+      default_succ i = Some pc' ->
+      (forall n, early_exit i = Some n -> pm!n = None -> c!n=None) ->
+      wellformed_path c pm path pc' ->
+      wellformed_path c pm (S path) pc.
+
+(* all paths defined from the path_map are wellformed *)
+Definition wellformed_path_map (c:code) (pm: path_map): Prop :=
+  forall n path, pm!n = Some path -> wellformed_path c pm path n. 
+
+(** We "extend" the notion of RTL program with the additional structure for path.
+
+    There is thus a trivial "forgetful functor" from RTLpath programs to RTL ones.
+*)
+
+Record function : Type := 
+ { fn_RTL:> RTL.function;
+   fn_path: path_map;
+   (* condition 1 below: the entry-point of the code is an entry-point of a path *) 
+   fn_entry_point_wf: fn_path!(fn_RTL.(fn_entrypoint)) = None -> fn_RTL.(fn_code)!(fn_RTL.(fn_entrypoint)) = None; 
+   (* condition 2 below: the path_map is well-formed *) 
+   fn_path_wf: wellformed_path_map fn_RTL.(fn_code) fn_path
+ }.
+
+
+Definition fundef := AST.fundef function.
+Definition program := AST.program fundef unit.
+Definition genv := Genv.t fundef unit.
+
+Definition fundef_RTL (fu: fundef) : RTL.fundef := 
+  match fu with
+  | Internal f => Internal f.(fn_RTL)
+  | External ef => External ef
+  end.
+Coercion fundef_RTL: fundef >-> RTL.fundef.
+
+Definition program_RTL (p: program) : RTL.program := transform_program fundef_RTL p.
+Coercion program_RTL: program >-> RTL.program.
+
+(** * Path-step semantics of RTLpath programs *)
+
+(* Semantics of internal instructions (mimicking RTL semantics) *)
+
+Record istate := ist { continue: bool; the_pc: node; the_rs: regset; the_mem: mem }.
+
+Inductive stackframe : Type :=
+  | Stackframe
+             (res: reg)            (**r where to store the result *)
+             (f: function)         (**r calling function *)
+             (sp: val)             (**r stack pointer in calling function *)
+             (pc: node)            (**r program point in calling function *)
+             (rs: regset)         (**r register state in calling function *)
+  .
+
+Definition stf_RTL (st: stackframe): RTL.stackframe :=
+  match st with
+  | Stackframe res f sp pc rs => RTL.Stackframe res f sp pc rs
+  end.
+
+Fixpoint stack_RTL (stack: list stackframe): list RTL.stackframe :=
+  match stack with
+  | nil => nil
+  | cons stf stack' => cons (stf_RTL stf) (stack_RTL stack')
+  end.
+
+Inductive state : Type :=
+  | State
+             (stack: list stackframe) (**r call stack *)
+             (f: function)            (**r current function *)
+             (sp: val)                (**r stack pointer *)
+             (pc: node)               (**r current program point in [c] *)
+             (rs: regset)             (**r register state *)
+             (m: mem)                 (**r memory state *)
+  | Callstate
+             (stack: list stackframe) (**r call stack *)
+             (f: fundef)              (**r function to call *)
+             (args: list val)         (**r arguments to the call *)
+             (m: mem)                 (**r memory state *)
+  | Returnstate
+             (stack: list stackframe) (**r call stack *)
+             (v: val)                 (**r return value for the call *)
+             (m: mem)                 (**r memory state *)
+  .
+
+Definition state_RTL (s: state): RTL.state :=
+  match s with
+  | State stack f sp pc rs m => RTL.State (stack_RTL stack) f sp pc rs m
+  | Callstate stack f args m => RTL.Callstate (stack_RTL stack) f args m
+  | Returnstate stack v m => RTL.Returnstate (stack_RTL stack) v m
+  end.
+Coercion state_RTL: state >-> RTL.state.
+
+Definition step_istate (ge: RTL.genv) (i: instruction) (stack: list stackframe) (f: function) (sp: val) (rs: regset) (m: mem): option istate :=
+  match i with
+  | Inop pc' => Some (ist true pc' rs m)
+  | Iop op args res pc' =>
+      SOME v <- eval_operation ge sp op rs##args m IN
+      Some (ist true pc' (rs#res <- v) m)
+  | Iload chunk addr args dst pc' =>
+      SOME a <- eval_addressing ge sp addr rs##args IN
+      SOME v <- Mem.loadv chunk m a IN
+      Some (ist true pc' (rs#dst <- v) m)
+  | Istore chunk addr args src pc' =>
+      SOME a <- eval_addressing ge sp addr rs##args IN
+      SOME m' <- Mem.storev chunk m a rs#src IN
+      Some (ist true pc' rs m')
+  | Icond cond args ifso ifnot =>
+      SOME b <- eval_condition cond rs##args m IN
+      Some (ist (negb b) (if b then ifso else ifnot) rs m)
+  | _ => None (* TODO jumptable ? *)
+  end.
+
+(** Execution of a path in a single step *)
+
+Fixpoint path_step_istate ge (path:nat) stack (f: function) sp rs m pc: option istate :=
+  match path with
+  | O => Some (ist true pc rs m)
+  | S p => 
+    SOME i <- (fn_code f)!pc IN
+    SOME st <- step_istate ge i stack f sp rs m IN 
+    if st.(continue) then
+      path_step_istate ge p stack f sp st.(the_rs) st.(the_mem) st.(the_pc)
+    else
+      Some st
+  end.
+
+Definition find_function (pge: genv) (ros: reg + ident) (rs: regset) : option fundef :=
+  match ros with
+  | inl r => Genv.find_funct pge rs#r
+  | inr symb =>
+      match Genv.find_symbol pge symb with
+      | None => None
+      | Some b => Genv.find_funct_ptr pge b
+      end
+  end.
+
+Inductive path_last_step ge pge stack (f: function): val -> node -> regset -> mem -> trace -> state -> Prop :=
+  | exec_istate i sp pc rs m st:
+     (fn_code f)!pc = Some i ->
+     step_istate ge i stack f sp rs m = Some st ->
+     path_last_step ge pge stack f sp pc rs m
+                    E0 (State stack f sp st.(the_pc) st.(the_rs) st.(the_mem))
+  | exec_Icall sp pc rs m sig ros args res pc' fd:
+      (fn_code f)!pc = Some(Icall sig ros args res pc') ->
+      find_function pge ros rs = Some fd ->
+      funsig fd = sig ->
+      path_last_step ge pge stack f sp pc rs m
+        E0 (Callstate (Stackframe res f sp pc' rs :: stack) fd rs##args m)
+  | exec_Itailcall stk pc rs m sig ros args fd m':
+      (fn_code f)!pc = Some(Itailcall sig ros args) ->
+      find_function pge ros rs = Some fd ->
+      funsig fd = sig ->
+      Mem.free m stk 0 f.(fn_stacksize) = Some m' ->
+      path_last_step ge pge stack f (Vptr stk Ptrofs.zero) pc rs m
+        E0 (Callstate stack fd rs##args m')
+  | exec_Ibuiltin sp pc rs m ef args res pc' vargs t vres m':
+      (fn_code f)!pc = Some(Ibuiltin ef args res pc') ->
+      eval_builtin_args ge (fun r => rs#r) sp m args vargs ->
+      external_call ef ge vargs m t vres m' ->
+      path_last_step ge pge stack f sp pc rs m
+         t (State stack f sp pc' (regmap_setres res vres rs) m')
+  | exec_Ijumptable sp pc rs m arg tbl n pc':
+      (fn_code f)!pc = Some(Ijumptable arg tbl) ->
+      rs#arg = Vint n ->
+      list_nth_z tbl (Int.unsigned n) = Some pc' ->
+      path_last_step ge pge stack f sp pc rs m
+        E0 (State stack f sp pc' rs m)
+  | exec_Ireturn stk pc rs m or m':
+      (fn_code f)!pc = Some(Ireturn or) ->
+      Mem.free m stk 0 f.(fn_stacksize) = Some m' ->
+      path_last_step ge pge stack f (Vptr stk Ptrofs.zero) pc rs m
+        E0 (Returnstate stack (regmap_optget or Vundef rs) m').
+
+Inductive path_step ge pge (path:nat) stack f sp rs m pc: trace -> state -> Prop :=
+  | exec_early_exit st:
+     path_step_istate ge path stack f sp rs m pc = Some st ->
+     st.(continue) = false ->
+     path_step ge pge path stack f sp rs m pc E0 (State stack f sp st.(the_pc) st.(the_rs) st.(the_mem))
+  | exec_normal_exit st t s:
+     path_step_istate ge path stack f sp rs m pc = Some st ->
+     st.(continue) = true ->
+     path_last_step ge pge stack f sp st.(the_pc) st.(the_rs) st.(the_mem) t s ->
+     path_step ge pge path stack f sp rs m pc t s.
+
+Inductive step ge pge: state -> trace -> state -> Prop :=
+  | exec_path path stack f sp rs m pc t s: 
+      (fn_path f)!pc = Some path ->
+      path_step ge pge path stack f sp rs m pc t s ->
+      step ge pge (State stack f sp pc rs m) t s
+  | exec_function_internal s f args m m' stk:
+      Mem.alloc m 0 (fn_RTL f).(fn_stacksize) = (m', stk) ->
+      step ge pge (Callstate s (Internal f) args m)
+        E0 (State s
+                  f
+                  (Vptr stk Ptrofs.zero)
+                  f.(fn_entrypoint)
+                  (init_regs args f.(fn_params))
+                  m')
+  | exec_function_external s ef args res t m m':
+      external_call ef ge args m t res m' ->
+      step ge pge (Callstate s (External ef) args m) 
+            t (Returnstate s res m')
+  | exec_return res f sp pc rs s vres m:
+      step ge pge (Returnstate (Stackframe res f sp pc rs :: s) vres m)
+        E0 (State s f sp pc (rs#res <- vres) m).
+
+Definition initial_state (p: program) (st:state): Prop 
+ := RTL.initial_state p st.
+
+Definition final_state (st: state) (i:int): Prop 
+ := RTL.final_state st i.
+
+Definition semantics (p: program) :=
+  Semantics (step (Genv.globalenv (program_RTL p))) (initial_state p) final_state (Genv.globalenv p).
+
+
+(** * Proving the bisimulation between (semantics p) and (RTL.semantics p). *)
+
+(** ** Preliminaries: simple tactics for option-monad *)
+
+Lemma destruct_SOME A B (P: option B -> Prop) (e: option A) (f: A -> option B):
+  (forall x, e = Some x -> P (f x)) -> (P None) -> (P (SOME x <- e IN f x)).
+Proof.
+  intros; destruct e; simpl; auto.
+Qed.
+
+Local Ltac inversion_SOME x :=
+  try (eapply destruct_SOME; [ let x := fresh x in intro x | simpl; try congruence ]).
+
+Ltac simplify_someHyp :=
+  match goal with
+  | H: None = Some _ |- _  => inversion H; subst
+  | H: Some _ = None |- _  => inversion H; subst
+  | H: ?t = ?t |- _ => clear H
+  | H: Some _ = Some _ |- _  => inversion H; subst
+  | H: Some _ <> None |- _ => clear H
+  | H: None <> Some _ |- _ => clear H
+  | H: _ = Some _ |- _ => (rewrite !H in * |- * || generalize H); clear H
+  end.
+
+Ltac simplify_someHyps := 
+  repeat (simplify_someHyp; simpl in * |- *).
+
+Ltac try_simplify_someHyps := 
+  try (intros; simplify_someHyps; eauto).
+
+Ltac simplify_SOME x :=
+  (repeat inversion_SOME x); try_simplify_someHyps.
+
+
+Local Hint Resolve list_forall2_nil match_globdef_fun linkorder_refl match_globvar_intro.
+
+(** ** The easy way: Forward simulation of RTLpath by RTL *)
+
+Local Hint Resolve RTL.exec_Inop RTL.exec_Iop RTL.exec_Iload RTL.exec_Istore RTL.exec_Icond.
+
+Lemma step_istate_correct ge i stack f sp rs m st :
+  step_istate ge i stack f sp rs m = Some st -> 
+  forall pc, (fn_code f)!pc = Some i -> 
+  RTL.step ge (State stack f sp pc rs m) E0 (State stack f sp st.(the_pc) st.(the_rs) st.(the_mem)).
+Proof.
+  destruct i; simpl; try congruence; simplify_SOME x.
+Qed.
+
+(* FIXME: useful ? 
+Lemma step_istate_internal ge i stack f sp rs m :
+  step_istate ge i stack f sp rs m <> None -> 
+  default_succ i <> None.
+Proof.
+  destruct i; simpl; try congruence; simplify_SOME x.
+Qed.
+*)
+
+(* FIXME: useful ? 
+Lemma step_istate_false_continue ge i stack f sp rs m st :
+  step_istate ge i stack f sp rs m = Some st -> 
+  st.(continue) = false -> 
+  exists cond, exists args, exists ifnot, i = Icond cond args st.(the_pc) ifnot /\ st.(the_rs) = rs /\ st.(the_mem) = m.
+Proof.
+  destruct i; simpl; try congruence; simplify_SOME b; simpl; try congruence.
+  destruct b; simpl in * |- *; try congruence.
+  repeat eexists; eauto.
+Qed.
+*)
+
+Local Hint Resolve star_refl.
+
+Lemma path_step_istate_correct ge path stack f sp: forall rs m pc st,
+  path_step_istate ge path stack f sp rs m pc = Some st -> 
+  star RTL.step ge (State stack f sp pc rs m) E0 (State stack f sp st.(the_pc) st.(the_rs) st.(the_mem)).
+Proof.
+  induction path; simpl; try_simplify_someHyps.
+  inversion_SOME i; intros Hi.
+  inversion_SOME st0; intros Hst0.
+  destruct (continue st0) eqn:cont.
+  + intros; eapply star_step.
+    - eapply step_istate_correct; eauto.
+    - simpl; eauto.
+    - auto.
+  + intros; simplify_someHyp; eapply star_step.
+    - eapply step_istate_correct; eauto.
+    - simpl; eauto.
+    - auto.
+Qed.
+
+Lemma path_step_istate_correct_early_exit ge path stack f sp: forall rs m pc st,
+  path_step_istate ge path stack f sp rs m pc = Some st -> 
+  st.(continue) = false -> 
+  plus RTL.step ge (State stack f sp pc rs m) E0 (State stack f sp st.(the_pc) st.(the_rs) st.(the_mem)).
+Proof.
+  destruct path; simpl; try_simplify_someHyps; try congruence.
+  inversion_SOME i; intros Hi.
+  inversion_SOME st0; intros Hst0.
+  destruct (continue st0) eqn:cont.
+  + intros; eapply plus_left.
+    - eapply step_istate_correct; eauto.
+    - eapply path_step_istate_correct; eauto.
+    - auto.
+  + intros X; inversion X; subst.
+    eapply plus_one.
+    eapply step_istate_correct; eauto.
+Qed.
+
+
+Section PRESERVATION.
+
+Variable p: program.
+
+Lemma match_prog_RTL: match_program (fun _ f tf => tf = fundef_RTL f) eq p (program_RTL p).
+Proof.
+  eapply match_transform_program; eauto.
+Qed.
+
+Let pge := Genv.globalenv p.
+Let ge := Genv.globalenv (program_RTL p).
+
+Lemma senv_preserved: Senv.equiv pge ge.
+Proof (Genv.senv_match match_prog_RTL).
+
+Lemma symbols_preserved s: Genv.find_symbol ge s = Genv.find_symbol pge s.
+Proof (Genv.find_symbol_match match_prog_RTL s).
+
+Lemma find_function_RTL_match ros rs fd:
+  find_function pge ros rs = Some fd -> RTL.find_function ge ros rs = Some (fundef_RTL fd).
+Proof.
+  destruct ros; simpl.
+  + destruct (rs#r); simpl; try congruence.
+    destruct (Ptrofs.eq_dec i Ptrofs.zero); simpl; try congruence.
+    intros H; exploit (Genv.find_funct_ptr_match match_prog_RTL); eauto.
+    destruct 1 as (cuint & tf & H1 & H2 & H3); subst; auto.
+  + rewrite symbols_preserved.
+    destruct (Genv.find_symbol pge i); simpl; try congruence.
+    intros H; exploit (Genv.find_funct_ptr_match match_prog_RTL); eauto.
+    destruct 1 as (cuint & tf & H1 & H2 & H3); subst; auto.
+Qed.
+
+Local Hint Resolve step_istate_correct RTL.exec_Ibuiltin RTL.exec_Ijumptable RTL.exec_Ireturn RTL.exec_Icall RTL.exec_Itailcall find_function_RTL_match.
+
+Lemma path_last_step_correct stack f sp pc rs m t s:
+  path_last_step ge pge stack f sp pc rs m t s ->
+  RTL.step ge (State stack f sp pc rs m) t s.
+Proof.
+  destruct 1; try (eapply step_istate_correct); simpl; eauto.
+Qed.
+
+Lemma path_step_correct path stack f sp pc rs m t s:
+  path_step ge pge path stack f sp rs m pc t s ->
+  plus RTL.step ge (State stack f sp pc rs m) t s.
+Proof.
+  destruct 1.
+  + eapply path_step_istate_correct_early_exit; eauto.
+  + eapply plus_right.
+    eapply path_step_istate_correct; eauto.
+    eapply path_last_step_correct; eauto.
+    auto.
+Qed.
+
+Local Hint Resolve plus_one RTL.exec_function_internal RTL.exec_function_external RTL.exec_return.
+
+Lemma step_correct s t s': step ge pge s t s' -> plus RTL.step ge s t s'.
+Proof.
+  destruct 1; try (eapply path_step_correct); simpl; eauto.
+Qed.
+
+Theorem RTLpath_correct: forward_simulation (semantics p) (RTL.semantics p).
+Proof.
+  eapply forward_simulation_plus with (match_states := fun s1 s2 => s2 = state_RTL s1); simpl; auto.
+  - apply senv_preserved.
+  - unfold initial_state; eauto.
+  - unfold final_state; intros; subst; eauto.
+  - intros; subst. admit.
+Abort.
+
+End PRESERVATION.
+
+(** The hard way: Forward simulation of RTL by RTLpath *)
+
+Lemma step_istate_complete ge t i stack f sp rs m pc s':
+  RTL.step ge (State stack f sp pc rs m) t s' ->
+  (fn_code f)!pc = Some i -> 
+  default_succ i <> None -> 
+  t = E0 /\ exists st, step_istate ge i stack f sp rs m = Some st /\ s'=(State stack f sp st.(the_pc) st.(the_rs) st.(the_mem)).
+Proof.
+  intros H X; inversion H; simpl; subst; try rewrite X in * |-; clear X; simplify_someHyps; try congruence;
+  (split; auto); simplify_someHyps; eexists; split; simplify_someHyps; eauto.
+Qed.
