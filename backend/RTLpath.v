@@ -320,7 +320,11 @@ Ltac simplify_SOME x :=
 
 Local Hint Resolve list_forall2_nil match_globdef_fun linkorder_refl match_globvar_intro.
 
-(** ** The easy way: Forward simulation of RTLpath by RTL *)
+(** ** The easy way: Forward simulation of RTLpath by RTL 
+
+This way can be viewed as a correctness property: all transitions in RTLpath are valid RTL transitions !
+
+*)
 
 Local Hint Resolve RTL.exec_Inop RTL.exec_Iop RTL.exec_Iload RTL.exec_Istore RTL.exec_Icond.
 
@@ -392,7 +396,7 @@ Proof.
 Qed.
 
 
-Section PRESERVATION.
+Section CORRECTNESS.
 
 Variable p: program.
 
@@ -458,12 +462,32 @@ Proof.
   - apply senv_preserved.
   - unfold initial_state; eauto.
   - unfold final_state; intros; subst; eauto.
-  - intros; subst. admit.
-Abort.
+  - intros; subst. eexists; intuition.
+    eapply step_correct; eauto.
+Qed.
 
-End PRESERVATION.
+End CORRECTNESS.
 
-(** The hard way: Forward simulation of RTL by RTLpath *)
+
+(** The hard way: Forward simulation of RTL by RTLpath 
+
+This way can be viewed as a completeness property: all transitions in RTL can be represented as RTLpath transitions !
+
+*)
+
+(* This lemma is probably needed to compose a pass from RTL -> RTLpath with other passes.*)
+Lemma match_RTL_prog {LA: Linker fundef} {LV: Linker unit} p: match_program (fun _ f tf => f = fundef_RTL tf) eq (program_RTL p) p.
+Proof. 
+  unfold match_program, match_program_gen; intuition.
+  unfold program_RTL at 2; simpl.
+  generalize (prog_defs p).
+  induction l as [|a l]; simpl; eauto.
+  destruct a; simpl.
+  intros; eapply list_forall2_cons; eauto.
+  unfold match_ident_globdef; simpl; intuition; destruct g as [f|v]; simpl; eauto.
+  eapply match_globdef_var. destruct v; eauto.
+Qed.
+
 
 Lemma step_istate_complete ge t i stack f sp rs m pc s':
   RTL.step ge (State stack f sp pc rs m) t s' ->
@@ -474,3 +498,30 @@ Proof.
   intros H X; inversion H; simpl; subst; try rewrite X in * |-; clear X; simplify_someHyps; try congruence;
   (split; auto); simplify_someHyps; eexists; split; simplify_someHyps; eauto.
 Qed.
+
+
+Section COMPLETENESS.
+
+Variable p: program.
+
+Let pge := Genv.globalenv p.
+Let ge := Genv.globalenv (program_RTL p).
+
+(* stub *)
+Variable match_states: nat -> RTL.state -> state -> Prop.
+
+Theorem RTLpath_complete: forward_simulation (RTL.semantics p) (semantics p).
+Proof.
+  eapply (Forward_simulation (L1:=RTL.semantics p) (L2:=semantics p) lt match_states).
+  constructor 1.
+  - apply lt_wf.
+(*
+  - unfold initial_state; eauto.
+  - unfold final_state; intros; subst; eauto.
+  - intros; subst. eexists; intuition.
+    eapply step_correct; eauto.
+  - apply senv_preserved.
+*)
+Abort.
+
+End COMPLETENESS.
