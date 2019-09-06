@@ -127,7 +127,7 @@ Inductive stackframe : Type :=
              (f: function)         (**r calling function *)
              (sp: val)             (**r stack pointer in calling function *)
              (pc: node)            (**r program point in calling function *)
-             (rs: regset)         (**r register state in calling function *)
+             (rs: regset)          (**r register state in calling function *)
   .
 
 Definition stf_RTL (st: stackframe): RTL.stackframe :=
@@ -529,6 +529,33 @@ Proof.
   eauto.
 Qed.
 
+Definition wf_stf (st: stackframe): Prop :=
+  match st with
+  | Stackframe res f sp pc rs => path_entry f.(fn_code) f.(fn_path) pc
+  end.
+
+Definition wf_stackframe (stack: list stackframe): Prop :=
+  forall st, List.In st stack -> wf_stf st.
+
+Lemma wf_stackframe_nil: wf_stackframe nil.
+Proof.
+  unfold wf_stackframe; simpl. tauto.
+Qed.
+Local Hint Resolve wf_stackframe_nil.
+
+Lemma wf_stackframe_cons st stack:
+  wf_stackframe (st::stack) <-> (wf_stf st) /\ wf_stackframe stack.
+Proof.
+  unfold wf_stackframe; simpl; intuition (subst; auto).
+Qed.
+
+Definition stack_of (s: state):  list stackframe :=
+  match s with
+  | State stack f sp pc rs m => stack
+  | Callstate stack f args m => stack
+  | Returnstate stack v m => stack
+  end.
+
 Definition is_inst (s: RTL.state): bool :=
   match s with
   | RTL.State stack f sp pc rs m => match (fn_code f)!pc with Some _ => true | None => false end
@@ -544,15 +571,17 @@ Inductive match_inst_states (idx: nat) (s1:RTL.state): state -> Prop :=
       match_inst_states idx s1 (State stack f sp pc rs m).
 
 Definition match_states (idx: nat) (s1:RTL.state) (s2:state): Prop :=
-  if is_inst s1
-  then match_inst_states idx s1 s2
-  else s1 = state_RTL s2.
+   (if is_inst s1
+    then match_inst_states idx s1 s2
+    else s1 = state_RTL s2)
+ /\ wf_stackframe (stack_of s2).
 
 Lemma path_step_complete stack f sp rs m pc t s1' idx path st:
+  path_step_istate ge (path-idx) stack f sp rs m pc = Some st ->
   (fn_path f)!pc = Some path ->
   (idx <= path)%nat ->
-  path_step_istate ge (path-idx) stack f sp rs m pc = Some st ->
   RTL.step ge (State stack f sp st.(the_pc) st.(the_rs) st.(the_mem)) t s1' ->
+  wf_stackframe stack ->
   exists idx' s2', 
       (path_step ge pge path stack f sp rs m pc t s2' 
        \/  (t = E0 /\ s2'=(State stack f sp pc rs m) /\ (idx' < idx)%nat)) /\ match_states idx' s1' s2'.
@@ -562,9 +591,10 @@ Lemma step_noninst_complete s1 t s1' s2:
   is_inst s1 = false ->
   s1 = state_RTL s2 ->
   RTL.step ge s1 t s1' ->
+  wf_stackframe (stack_of s2) ->
   exists s2', step ge pge s2 t s2' /\ exists idx, match_states idx s1' s2'.
 Proof.
-  intros H0 H1 H2; destruct s2; subst; simpl in * |- *; try congruence;
+  intros H0 H1 H2 WFSTACK; destruct s2; subst; simpl in * |- *; try congruence;
   inversion H2; clear H2; subst; try_simplify_someHyps; try congruence.
   + (* exec_function_internal *)
     destruct f; simpl in H3; inversion H3; subst; clear H3.
@@ -574,7 +604,7 @@ Proof.
       destruct ((fn_code (fn_RTL f)) ! (fn_entrypoint (fn_RTL f))) eqn: X; [|exists O; auto].
       exploit initialize_path; eauto.
       destruct 1 as (path & Hpath).
-      exists path.
+      exists path. constructor; auto.
       econstructor; eauto.
       - cutrewrite (path-path=O)%nat; simpl; eauto.
         omega.
@@ -590,12 +620,17 @@ Proof.
     eexists; constructor 1.
     * apply exec_return.
     * unfold match_states; simpl.
-      admit.
-  (* FIXME: il nous faut dans le match_states (et donc en hypothèse de ce lemme) 
-     un invariant additionnel qui dit que tous les points de retour
-     dans le stack_frame sont des points d'entrée valides !
-   *)
-Admitted.
+      rewrite wf_stackframe_cons in WFSTACK.
+      destruct WFSTACK as (H0 & H1); simpl in H0.
+      destruct ((fn_code (fn_RTL f0)) ! pc0) eqn: X; [|exists O; auto].
+      exploit initialize_path; eauto.
+      destruct 1 as (path & Hpath).
+      exists path. constructor; auto.
+      econstructor; eauto.
+      - cutrewrite (path-path=O)%nat; simpl; eauto.
+        omega.
+      - simpl; auto.
+Qed.
 
 
 Lemma step_complete s1 t s1' idx s2:
@@ -603,18 +638,19 @@ Lemma step_complete s1 t s1' idx s2:
  RTL.step ge s1 t s1' ->
  exists idx' s2', (step ge pge s2 t s2' \/ (t = E0 /\ s2=s2' /\ (idx' < idx)%nat)) /\ match_states idx' s1' s2'.
 Proof.
-  unfold match_states at 1. destruct (is_inst s1) eqn: His1.
-  - destruct 1 as [path stack f sp pc rs m s2 X X0 X1 X2]; subst.
-(* FIXME: USELESS HERE ?
+  unfold match_states at 1. intros (IS_INST & WFSTACK). destruct (is_inst s1) eqn: His1.
+  - destruct IS_INST as [path stack f sp pc rs m s2 X X0 X1 X2]; subst.
+    clear His1. simpl in * |- *. 
+(* FIXME: His1 USELESS HERE ?
     simpl in His1.
     destruct ((fn_code f) ! (the_pc s2)) eqn:Hpc; simpl; try congruence.
 *)
     intros; exploit path_step_complete; eauto.
     destruct 1 as (i' & s2' & H0 & H1).
-    repeat eexists; eauto.
+    eexists; eexists; eauto.
     destruct H0.
     + exploit exec_path; eauto.
-    + intuition auto.
+    + intuition subst; eauto.
   - intros; exploit step_noninst_complete; eauto.
     firstorder.
 Qed.
@@ -627,11 +663,13 @@ Proof.
   - unfold initial_state, match_states. destruct 1; simpl; exists O.
     destruct (find_funct_ptr_RTL_preserv b f) as (f0 & X1 & X2); subst; eauto.
     exists (Callstate nil f0 nil m0). simpl; split; try econstructor; eauto.
-  - unfold final_state, match_states. intros i s1 s2 r H1 H2; destruct H2.
-    destruct s2; simpl in * |- *; inversion H1; subst.
+  - unfold final_state, match_states. intros i s1 s2 r (H0 & H1) H2; destruct H2.
+    destruct s2; simpl in * |- *; inversion H0; subst.
     constructor.
   - Local Hint Resolve plus_one star_refl.
-    intros; exploit step_complete; eauto. firstorder (subst; eauto).
+    intros; exploit step_complete; eauto.
+    destruct 1 as (idx' & s2' & X).
+    exists idx'. exists s2'. intuition (subst; eauto). 
   - intros id; destruct (senv_preserved p); simpl in * |-. intuition.
 Qed.
 
