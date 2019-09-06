@@ -507,21 +507,41 @@ Variable p: program.
 Let pge := Genv.globalenv p.
 Let ge := Genv.globalenv (program_RTL p).
 
-(* stub *)
-Variable match_states: nat -> RTL.state -> state -> Prop.
+Definition is_inst (s: RTL.state): bool :=
+  match s with
+  | RTL.State stack f sp pc rs m => match (fn_code f)!pc with Some _ => true | None => false end
+  | _ => false
+  end.
+
+Inductive match_inst_states (n: nat) (s1:RTL.state): state -> Prop :=
+  | State_match path stack f sp pc rs m s2:
+    (fn_path f)!pc = Some path -> (n <= path)%nat ->
+      path_step_istate ge (path-n) stack f sp rs m pc = Some s2 ->
+      s1 = State stack f sp s2.(the_pc) s2.(the_rs) s2.(the_mem) ->
+      match_inst_states n s1 (State stack f sp pc rs m).
+
+Definition match_states (n: nat) (s1:RTL.state) (s2:state): Prop :=
+  if is_inst s1
+  then match_inst_states n s1 s2
+  else s1 = state_RTL s2.
+
+Lemma find_funct_ptr_RTL_preserv b f:
+   Genv.find_funct_ptr ge b = Some f -> (exists f0, Genv.find_funct_ptr pge b = Some f0 /\ f = f0).
+Admitted.
 
 Theorem RTLpath_complete: forward_simulation (RTL.semantics p) (semantics p).
 Proof.
   eapply (Forward_simulation (L1:=RTL.semantics p) (L2:=semantics p) lt match_states).
-  constructor 1.
+  constructor 1; simpl.
   - apply lt_wf.
-(*
-  - unfold initial_state; eauto.
-  - unfold final_state; intros; subst; eauto.
-  - intros; subst. eexists; intuition.
-    eapply step_correct; eauto.
-  - apply senv_preserved.
-*)
-Abort.
+  - unfold initial_state, match_states. destruct 1; simpl; exists O.
+    destruct (find_funct_ptr_RTL_preserv b f) as (f0 & X1 & X2); subst; eauto.
+    exists (Callstate nil f0 nil m0). simpl; split; try econstructor; eauto.
+  - unfold final_state, match_states. intros i s1 s2 r H1 H2; destruct H2.
+    destruct s2; simpl in * |- *; inversion H1; subst.
+    constructor.
+  - admit.
+  - intros id; destruct (senv_preserved p); simpl in * |-. intuition.
+Admitted.
 
 End COMPLETENESS.
