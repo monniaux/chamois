@@ -55,28 +55,36 @@ Definition early_exit (i: instruction): option node := (* FIXME: for jumptable, 
      (and that internal node of a path are internal instructions)
 *)
 
+
+(* By convention, we say that node [n] of the CFG is an entry-point of a path
+   if it is an entry of the path_map.
+
+   Such a path of entry [n] is defined from a natural [path] representing the [path] default-successors of [n].
+
+   Remark: a path can loop several times in the CFG.
+
+*)
+
 Definition path_map: Type := PTree.t nat.
 
-(*
 Definition path_entry (c:code) (pm: path_map) (n: node): Prop 
   := pm!n = None -> c!n=None.
-*)
 
 Inductive wellformed_path (c:code) (pm: path_map): nat -> node -> Prop :=
   | wf_last_node i pc:
       c!pc = Some i ->
-      (forall n, List.In n (successors_instr i) -> pm!n = None -> c!n=None) ->
+      (forall n, List.In n (successors_instr i) -> path_entry c pm n) ->
       wellformed_path c pm 0 pc
   | wf_internal_node path i pc pc':
       c!pc = Some i ->
       default_succ i = Some pc' ->
-      (forall n, early_exit i = Some n -> pm!n = None -> c!n=None) ->
+      (forall n, early_exit i = Some n -> path_entry c pm n) ->
       wellformed_path c pm path pc' ->
       wellformed_path c pm (S path) pc.
 
 (* all paths defined from the path_map are wellformed *)
 Definition wellformed_path_map (c:code) (pm: path_map): Prop :=
-  forall n path, pm!n = Some path -> wellformed_path c pm path n. 
+  forall n path, pm!n = Some path -> wellformed_path c pm path n.
 
 (** We "extend" the notion of RTL program with the additional structure for path.
 
@@ -87,7 +95,7 @@ Record function : Type :=
  { fn_RTL:> RTL.function;
    fn_path: path_map;
    (* condition 1 below: the entry-point of the code is an entry-point of a path *) 
-   fn_entry_point_wf: fn_path!(fn_RTL.(fn_entrypoint)) = None -> fn_RTL.(fn_code)!(fn_RTL.(fn_entrypoint)) = None; 
+   fn_entry_point_wf: path_entry fn_RTL.(fn_code) fn_path fn_RTL.(fn_entrypoint); 
    (* condition 2 below: the path_map is well-formed *) 
    fn_path_wf: wellformed_path_map fn_RTL.(fn_code) fn_path
  }.
@@ -499,6 +507,12 @@ Proof.
   (split; auto); simplify_someHyps; eexists; split; simplify_someHyps; eauto.
 Qed.
 
+Lemma initialize_path c pm n i: c!n = Some i -> path_entry c pm n -> exists path, pm!n = Some path.
+Proof.
+  unfold path_entry; destruct pm!n; eauto. intuition congruence.
+Qed.
+Local Hint Resolve fn_entry_point_wf fn_path_wf.
+
 
 Section COMPLETENESS.
 
@@ -506,6 +520,14 @@ Variable p: program.
 
 Let pge := Genv.globalenv p.
 Let ge := Genv.globalenv (program_RTL p).
+
+Lemma find_funct_ptr_RTL_preserv b f:
+   Genv.find_funct_ptr ge b = Some f -> (exists f0, Genv.find_funct_ptr pge b = Some f0 /\ f = f0).
+Proof.
+  intros; exploit (Genv.find_funct_ptr_match (match_RTL_prog p)); eauto.
+  destruct 1 as (cunit & tf & X & Y & Z); subst.
+  eauto.
+Qed.
 
 Definition is_inst (s: RTL.state): bool :=
   match s with
@@ -515,7 +537,8 @@ Definition is_inst (s: RTL.state): bool :=
 
 Inductive match_inst_states (n: nat) (s1:RTL.state): state -> Prop :=
   | State_match path stack f sp pc rs m s2:
-    (fn_path f)!pc = Some path -> (n <= path)%nat ->
+    (fn_path f)!pc = Some path ->
+    (n <= path)%nat ->
       path_step_istate ge (path-n) stack f sp rs m pc = Some s2 ->
       s1 = State stack f sp s2.(the_pc) s2.(the_rs) s2.(the_mem) ->
       match_inst_states n s1 (State stack f sp pc rs m).
@@ -525,9 +548,76 @@ Definition match_states (n: nat) (s1:RTL.state) (s2:state): Prop :=
   then match_inst_states n s1 s2
   else s1 = state_RTL s2.
 
-Lemma find_funct_ptr_RTL_preserv b f:
-   Genv.find_funct_ptr ge b = Some f -> (exists f0, Genv.find_funct_ptr pge b = Some f0 /\ f = f0).
+Lemma path_step_complete stack f sp rs m pc t s1' i path st:
+  (fn_path f)!pc = Some path ->
+  (i <= path)%nat ->
+  path_step_istate ge (path-i) stack f sp rs m pc = Some st ->
+  RTL.step ge (State stack f sp st.(the_pc) st.(the_rs) st.(the_mem)) t s1' ->
+  exists i' s2', 
+      (path_step ge pge path stack f sp rs m pc t s2' 
+       \/  (t = E0 /\ s2'=(State stack f sp pc rs m) /\ (i' < i)%nat)) /\ match_states i' s1' s2'.
 Admitted.
+
+Lemma step_noninst_complete s1 t s1' s2:
+  is_inst s1 = false ->
+  s1 = state_RTL s2 ->
+  RTL.step ge s1 t s1' ->
+  exists s2', step ge pge s2 t s2' /\ exists i', match_states i' s1' s2'.
+Proof.
+  intros H0 H1 H2; destruct s2; subst; simpl in * |- *; try congruence;
+  inversion H2; clear H2; subst; try_simplify_someHyps; try congruence.
+  + (* exec_function_internal *)
+    destruct f; simpl in H3; inversion H3; subst; clear H3.
+    eexists; constructor 1.
+    * eapply exec_function_internal; eauto.
+    * unfold match_states; simpl.
+      destruct ((fn_code (fn_RTL f)) ! (fn_entrypoint (fn_RTL f))) eqn: X; [|exists O; auto].
+      exploit initialize_path; eauto.
+      destruct 1 as (path & Hpath).
+      exists path.
+      econstructor; eauto.
+      - cutrewrite (path-path=O)%nat; simpl; eauto.
+        omega.
+      - simpl; auto.
+  + (* exec_function_external *)
+    destruct f; simpl in H3 |-; inversion H3; subst; clear H3.
+    eexists; constructor 1.
+    * apply exec_function_external; eauto.
+    * unfold match_states; simpl. exists O; auto.
+  + (* exec_return *)
+    destruct stack eqn: Hstack; simpl in H1; inversion H1; clear H1; subst.
+    destruct s0 eqn: Hs0; simpl in H0; inversion H0; clear H0; subst.
+    eexists; constructor 1.
+    * apply exec_return.
+    * unfold match_states; simpl.
+      admit.
+  (* FIXME: il nous faut dans le match_states (et donc en hypothèse de ce lemme) 
+     un invariant additionnel qui dit que tous les points de retour
+     dans le stack_frame sont des points d'entrée valides !
+   *)
+Admitted.
+
+
+Lemma step_complete s1 t s1' i s2:
+ match_states i s1 s2 ->
+ RTL.step ge s1 t s1' ->
+ exists i' s2', (step ge pge s2 t s2' \/ (t = E0 /\ s2=s2' /\ (i' < i)%nat)) /\ match_states i' s1' s2'.
+Proof.
+  unfold match_states at 1. destruct (is_inst s1) eqn: His1.
+  - destruct 1 as [path stack f sp pc rs m s2 X X0 X1 X2]; subst.
+(* FIXME: USELESS HERE ?
+    simpl in His1.
+    destruct ((fn_code f) ! (the_pc s2)) eqn:Hpc; simpl; try congruence.
+*)
+    intros; exploit path_step_complete; eauto.
+    destruct 1 as (i' & s2' & H0 & H1).
+    repeat eexists; eauto.
+    destruct H0.
+    + exploit exec_path; eauto.
+    + intuition auto.
+  - intros; exploit step_noninst_complete; eauto.
+    firstorder.
+Qed.
 
 Theorem RTLpath_complete: forward_simulation (RTL.semantics p) (semantics p).
 Proof.
@@ -540,8 +630,9 @@ Proof.
   - unfold final_state, match_states. intros i s1 s2 r H1 H2; destruct H2.
     destruct s2; simpl in * |- *; inversion H1; subst.
     constructor.
-  - admit.
+  - Local Hint Resolve plus_one star_refl.
+    intros; exploit step_complete; eauto. firstorder (subst; eauto).
   - intros id; destruct (senv_preserved p); simpl in * |-. intuition.
-Admitted.
+Qed.
 
 End COMPLETENESS.
