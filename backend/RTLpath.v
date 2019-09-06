@@ -535,34 +535,34 @@ Definition is_inst (s: RTL.state): bool :=
   | _ => false
   end.
 
-Inductive match_inst_states (n: nat) (s1:RTL.state): state -> Prop :=
+Inductive match_inst_states (idx: nat) (s1:RTL.state): state -> Prop :=
   | State_match path stack f sp pc rs m s2:
     (fn_path f)!pc = Some path ->
-    (n <= path)%nat ->
-      path_step_istate ge (path-n) stack f sp rs m pc = Some s2 ->
+    (idx <= path)%nat ->
+      path_step_istate ge (path-idx) stack f sp rs m pc = Some s2 ->
       s1 = State stack f sp s2.(the_pc) s2.(the_rs) s2.(the_mem) ->
-      match_inst_states n s1 (State stack f sp pc rs m).
+      match_inst_states idx s1 (State stack f sp pc rs m).
 
-Definition match_states (n: nat) (s1:RTL.state) (s2:state): Prop :=
+Definition match_states (idx: nat) (s1:RTL.state) (s2:state): Prop :=
   if is_inst s1
-  then match_inst_states n s1 s2
+  then match_inst_states idx s1 s2
   else s1 = state_RTL s2.
 
-Lemma path_step_complete stack f sp rs m pc t s1' i path st:
+Lemma path_step_complete stack f sp rs m pc t s1' idx path st:
   (fn_path f)!pc = Some path ->
-  (i <= path)%nat ->
-  path_step_istate ge (path-i) stack f sp rs m pc = Some st ->
+  (idx <= path)%nat ->
+  path_step_istate ge (path-idx) stack f sp rs m pc = Some st ->
   RTL.step ge (State stack f sp st.(the_pc) st.(the_rs) st.(the_mem)) t s1' ->
-  exists i' s2', 
+  exists idx' s2', 
       (path_step ge pge path stack f sp rs m pc t s2' 
-       \/  (t = E0 /\ s2'=(State stack f sp pc rs m) /\ (i' < i)%nat)) /\ match_states i' s1' s2'.
+       \/  (t = E0 /\ s2'=(State stack f sp pc rs m) /\ (idx' < idx)%nat)) /\ match_states idx' s1' s2'.
 Admitted.
 
 Lemma step_noninst_complete s1 t s1' s2:
   is_inst s1 = false ->
   s1 = state_RTL s2 ->
   RTL.step ge s1 t s1' ->
-  exists s2', step ge pge s2 t s2' /\ exists i', match_states i' s1' s2'.
+  exists s2', step ge pge s2 t s2' /\ exists idx, match_states idx s1' s2'.
 Proof.
   intros H0 H1 H2; destruct s2; subst; simpl in * |- *; try congruence;
   inversion H2; clear H2; subst; try_simplify_someHyps; try congruence.
@@ -598,10 +598,10 @@ Proof.
 Admitted.
 
 
-Lemma step_complete s1 t s1' i s2:
- match_states i s1 s2 ->
+Lemma step_complete s1 t s1' idx s2:
+ match_states idx s1 s2 ->
  RTL.step ge s1 t s1' ->
- exists i' s2', (step ge pge s2 t s2' \/ (t = E0 /\ s2=s2' /\ (i' < i)%nat)) /\ match_states i' s1' s2'.
+ exists idx' s2', (step ge pge s2 t s2' \/ (t = E0 /\ s2=s2' /\ (idx' < idx)%nat)) /\ match_states idx' s1' s2'.
 Proof.
   unfold match_states at 1. destruct (is_inst s1) eqn: His1.
   - destruct 1 as [path stack f sp pc rs m s2 X X0 X1 X2]; subst.
