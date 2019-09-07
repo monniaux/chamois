@@ -344,27 +344,6 @@ Proof.
   destruct i; simpl; try congruence; simplify_SOME x.
 Qed.
 
-(* FIXME: useful ? 
-Lemma step_istate_internal ge i stack f sp rs m :
-  step_istate ge i stack f sp rs m <> None -> 
-  default_succ i <> None.
-Proof.
-  destruct i; simpl; try congruence; simplify_SOME x.
-Qed.
-*)
-
-(* FIXME: useful ? 
-Lemma step_istate_false_continue ge i stack f sp rs m st :
-  step_istate ge i stack f sp rs m = Some st -> 
-  st.(continue) = false -> 
-  exists cond, exists args, exists ifnot, i = Icond cond args st.(the_pc) ifnot /\ st.(the_rs) = rs /\ st.(the_mem) = m.
-Proof.
-  destruct i; simpl; try congruence; simplify_SOME b; simpl; try congruence.
-  destruct b; simpl in * |- *; try congruence.
-  repeat eexists; eauto.
-Qed.
-*)
-
 Local Hint Resolve star_refl.
 
 Lemma path_step_istate_correct ge path stack f sp: forall rs m pc st,
@@ -477,6 +456,8 @@ Qed.
 End CORRECTNESS.
 
 
+
+
 (** The hard way: Forward simulation of RTL by RTLpath 
 
 This way can be viewed as a completeness property: all transitions in RTL can be represented as RTLpath transitions !
@@ -496,6 +477,108 @@ Proof.
   eapply match_globdef_var. destruct v; eauto.
 Qed.
 
+(* Theory of wellformed paths *)
+
+Fixpoint nth_default_succ (c: code) (path:nat) (pc: node): option node :=
+  match path with
+  | O => Some pc
+  | S path' => 
+     SOME i <- c!pc IN
+     SOME pc' <- default_succ i IN
+     nth_default_succ c path' pc' 
+  end.
+
+Lemma wellformed_suffix_path c pm path path':
+   (path' <= path)%nat -> 
+  forall pc, wellformed_path c pm path pc -> 
+   exists pc', nth_default_succ c (path-path') pc = Some pc' /\ wellformed_path c pm path' pc'.
+Proof.
+  induction 1 as [|m].
+  + intros; cutrewrite (path'-path'=O)%nat; [simpl;eauto|omega].
+  + intros pc WF; cutrewrite (S m-path'=S (m-path'))%nat; [simpl;eauto|omega].
+    inversion WF; subst; clear WF; intros; simplify_someHyps.
+    intros; simplify_someHyps; eauto.
+Qed.
+
+Definition nth_default_succ_inst (c: code) (path:nat) pc: option instruction :=
+   SOME pc <- nth_default_succ c path pc IN
+   c!pc.
+
+Lemma final_node_path f path pc:
+   (fn_path f)!pc = Some path -> 
+   exists i, nth_default_succ_inst (fn_code f) path pc = Some i 
+             /\ (forall n, List.In n (successors_instr i) -> path_entry (fn_code f) (fn_path f) n).
+Proof.
+  intros; exploit fn_path_wf; eauto.
+  intro WF.
+  exploit (wellformed_suffix_path (fn_code f) (fn_path f) path O); omega || eauto.
+  destruct 1 as (pc' & NTH_SUCC & WF'); auto.
+  cutrewrite (path - 0 = path)%nat in NTH_SUCC; try omega.
+  unfold nth_default_succ_inst.
+  inversion WF'; clear WF'; subst. simplify_someHyps; eauto.
+Qed.
+
+Lemma internal_node_path path f path0 pc:
+   (fn_path f)!pc = (Some path0) -> 
+   path <> O ->
+   (path <= path0)%nat ->
+   exists i pc',
+      nth_default_succ_inst (fn_code f) (path0-path) pc = Some i /\
+      default_succ i = Some pc' /\
+      (forall n, early_exit i = Some n -> path_entry (fn_code f) (fn_path f) n).
+Proof.
+  intros; exploit fn_path_wf; eauto.
+  intro WF; exploit wellformed_suffix_path; eauto.
+  destruct 1 as (pc' & NTH_SUCC & WF').
+  unfold nth_default_succ_inst.
+  destruct path as [|path']; try congruence.
+  inversion WF'; clear WF'; subst. simplify_someHyps; eauto.
+Qed.
+
+Lemma initialize_path c pm n i: c!n = Some i -> path_entry c pm n -> exists path, pm!n = Some path.
+Proof.
+  unfold path_entry; destruct pm!n; eauto. intuition congruence.
+Qed.
+Local Hint Resolve fn_entry_point_wf.
+
+Lemma step_istate_internal ge i stack f sp rs m st:
+  step_istate ge i stack f sp rs m = Some st ->
+  st.(continue) = true ->
+  default_succ i = Some st.(the_pc).
+Proof.
+  destruct i; simpl; try congruence; simplify_SOME x.
+  destruct x; simpl in * |- *; try congruence.
+Qed.
+
+Lemma path_step_istate_internal ge path stack f sp: forall rs m pc st,
+  st.(continue) = true ->
+  path_step_istate ge path stack f sp rs m pc = Some st ->
+  nth_default_succ (fn_code f) path pc = Some st.(the_pc).
+Proof.
+  induction path; simpl. { try_simplify_someHyps. }
+  intros rs m pc st CONT; try_simplify_someHyps.
+  inversion_SOME i; intros Hi.
+  inversion_SOME st0; intros Hst0.
+  destruct (continue st0) eqn:X; try congruence.
+  try_simplify_someHyps.
+  intros; erewrite step_istate_internal; eauto.
+Qed.
+
+(* FIXME: useful ? 
+Lemma step_istate_early_exit ge i stack f sp rs m st :
+  step_istate ge i stack f sp rs m = Some st -> 
+  st.(continue) = false -> 
+  exists cond, exists args, exists ifnot, i = Icond cond args st.(the_pc) ifnot /\ st.(the_rs) = rs /\ st.(the_mem) = m.
+Proof.
+  destruct i; simpl; try congruence; simplify_SOME b; simpl; try congruence.
+  destruct b; simpl in * |- *; try congruence.
+  repeat eexists; eauto.
+Qed.
+*)
+
+Lemma step_istate
+
+Section COMPLETENESS.
 
 Lemma step_istate_complete ge t i stack f sp rs m pc s':
   RTL.step ge (State stack f sp pc rs m) t s' ->
@@ -506,15 +589,6 @@ Proof.
   intros H X; inversion H; simpl; subst; try rewrite X in * |-; clear X; simplify_someHyps; try congruence;
   (split; auto); simplify_someHyps; eexists; split; simplify_someHyps; eauto.
 Qed.
-
-Lemma initialize_path c pm n i: c!n = Some i -> path_entry c pm n -> exists path, pm!n = Some path.
-Proof.
-  unfold path_entry; destruct pm!n; eauto. intuition congruence.
-Qed.
-Local Hint Resolve fn_entry_point_wf fn_path_wf.
-
-
-Section COMPLETENESS.
 
 Variable p: program.
 
@@ -575,6 +649,22 @@ Definition match_states (idx: nat) (s1:RTL.state) (s2:state): Prop :=
     then match_inst_states idx s1 s2
     else s1 = state_RTL s2)
  /\ wf_stackframe (stack_of s2).
+
+(*
+Lemma path_istate_complete_silent prev_path_idx stack f sp: forall rs m pc st t s1' idx,
+   path_step_istate ge (S prev_path_idx) stack f sp rs m pc = Some st ->
+   (fn_path f)!pc = Some ((S prev_path_idx)+idx)%nat ->
+  st.(continue) = true -> (* ?*)
+  RTL.step ge (State stack f sp st.(the_pc) st.(the_rs) st.(the_mem)) t s1' ->
+   t = E0.
+Proof.
+  intros; exploit (internal_node_path (S prev_path_idx)); omega || eauto.
+  destruct 1 as (i & pc' & Hi & Hpc & DUM).
+  cutrewrite (S prev_path_idx + idx - S prev_path_idx = idx)%nat in Hi; try omega.
+Qed.
+*)
+
+(*** SUITE EN ATTENTE !!! ***)
 
 Lemma path_step_complete stack f sp rs m pc t s1' idx path st:
   path_step_istate ge (path-idx) stack f sp rs m pc = Some st ->
