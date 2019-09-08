@@ -405,14 +405,12 @@ Lemma find_function_RTL_match ros rs fd:
   find_function pge ros rs = Some fd -> RTL.find_function ge ros rs = Some (fundef_RTL fd).
 Proof.
   destruct ros; simpl.
-  + destruct (rs#r); simpl; try congruence.
-    destruct (Ptrofs.eq_dec i Ptrofs.zero); simpl; try congruence.
-    intros H; exploit (Genv.find_funct_ptr_match match_prog_RTL); eauto.
-    destruct 1 as (cuint & tf & H1 & H2 & H3); subst; auto.
+  + intro; exploit (Genv.find_funct_match match_prog_RTL); eauto.
+    intros (cuint & tf & H1 & H2 & H3); subst; auto.
   + rewrite symbols_preserved.
     destruct (Genv.find_symbol pge i); simpl; try congruence.
-    intros H; exploit (Genv.find_funct_ptr_match match_prog_RTL); eauto.
-    destruct 1 as (cuint & tf & H1 & H2 & H3); subst; auto.
+    intro; exploit (Genv.find_funct_ptr_match match_prog_RTL); eauto. 
+    intros (cuint & tf & H1 & H2 & H3); subst; auto.
 Qed.
 
 Local Hint Resolve step_istate_correct RTL.exec_Ibuiltin RTL.exec_Ijumptable RTL.exec_Ireturn RTL.exec_Icall RTL.exec_Itailcall find_function_RTL_match.
@@ -618,6 +616,19 @@ Proof.
   eauto.
 Qed.
 
+Lemma find_RTL_function_match ros rs fd:
+  RTL.find_function ge ros rs = Some fd -> exists fd', fd = fundef_RTL fd' /\ find_function pge ros rs = Some fd'.
+Proof.
+  destruct ros; simpl.
+  + intro; exploit (Genv.find_funct_match (match_RTL_prog p)); eauto.
+    intros (cuint & tf & H1 & H2 & H3); subst; eauto.
+  + rewrite (symbols_preserved p); unfold pge.
+    destruct (Genv.find_symbol (Genv.globalenv p) i); simpl; try congruence.
+    intro; exploit find_funct_ptr_RTL_preserv; eauto.
+    intros (tf & H1 & H2); subst; eauto.
+Qed.
+
+
 Definition wf_stf (st: stackframe): Prop :=
   match st with
   | Stackframe res f sp pc rs => path_entry f.(fn_code) f.(fn_path) pc
@@ -690,6 +701,19 @@ Proof.
   erewrite <- path_step_istate_step_right; eauto.
 Qed.
 
+
+Ltac simplify_someHyp_RH :=
+  match goal with
+  | H: None = Some _ |- _  => inversion H; subst
+  | H: Some _ = None |- _  => inversion H; subst
+  | H: ?t = ?t |- _ => clear H
+  | H: Some _ = Some _ |- _  => inversion H; subst
+  | H: Some _ <> None |- _ => clear H
+  | H: None <> Some _ |- _ => clear H
+  | H: _ = Some _ |- _ => (rewrite !H in * |- || generalize H); clear H
+  end.
+
+
 Lemma path_last_step_complete_part1 path stack f sp rs m pc st t s1':
    path_step_istate ge path stack f sp rs m pc = Some st ->
    (fn_path f)!pc = Some path ->
@@ -706,7 +730,16 @@ Proof.
     exploit step_istate_complete; congruence || eauto.
     intros (SILENT & st0 & STEP0 & EQ); subst.
     exploit (exec_istate ge pge); eauto.
-Admitted.
+  + Local Hint Resolve exec_Ibuiltin exec_Ijumptable exec_Ireturn.
+    generalize Hi; inversion RSTEP; clear RSTEP; subst; (repeat (simplify_someHyp_RH; simpl in * |- *)); try congruence; eauto.
+    - intros; exploit find_RTL_function_match; eauto.
+      intros (fd' & MATCHfd & Hfd'); subst.
+      exploit (exec_Icall ge pge); eauto.
+    - intros; exploit find_RTL_function_match; eauto.
+      intros (fd' & MATCHfd & Hfd'); subst.
+      exploit (exec_Itailcall ge pge); eauto.
+    - intros; exploit exec_Ibuiltin; eauto.
+Qed.
 
 (* Can we do a generic proof here for match_states ? *)
 Lemma path_last_step_complete_part2 path stack f sp rs m pc st t s1' s2':
