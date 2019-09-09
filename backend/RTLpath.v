@@ -1,8 +1,19 @@
-(** We introduce a data-structure for partitioning the nodes of a RTL CFG into a set of "traces" (in the sense of "trace-scheduling")
+(** We introduce a data-structure extending the RTL CFG, in a control-flow graph over "traces" (in the sense of "trace-scheduling")
     Here, we use the word "path" instead of "trace" because "trace" has already a meaning in CompCert: 
-      a "path" is simply a list of successive nodes in the CFG.
+      a "path" is simply a list of successive nodes in the CFG (modulo some additional wellformness conditions).
 
-    Here, we extend syntactically the notion of RTL programs with a structure of "path_map".
+    Actually, we extend syntactically the notion of RTL programs with a structure of "path_map": 
+    this gives an alternative view of the CFG -- where "nodes" are paths instead of simple instructions.
+    Our wellformness condition on paths express that:
+      - the CFG on paths is wellformed: any successor of a given path points to another path (possibly the same).
+      - execution of a paths only emit single events.
+
+    We represent each path only by a natural: the number of nodes in the path. These nodes are recovered from a static notion of "default successor".
+    This notion of path is thus incomplete. For example, if a path contains a whole loop (and for example, unrools it several times), 
+    then this loop must be a suffix of the path.
+
+    However: it is sufficient in order to represent superblocks (each superblock being represented as a path).
+    A superblock decomposition of the CFG exactly corresponds to the case where each node is in at most one path.
 
     Our goal is to provide two bisimulable semantics:
       - one is simply the RTL semantics
@@ -538,6 +549,15 @@ Proof.
   unfold path_entry; destruct pm!n; eauto. intuition congruence.
 Qed.
 Local Hint Resolve fn_entry_point_wf.
+Local Opaque path_entry.
+
+Lemma step_istate_successors ge i stack f sp rs m st:
+  step_istate ge i stack f sp rs m = Some st -> 
+  In (the_pc st) (successors_instr i).
+Proof.
+  destruct i; simpl; try congruence; simplify_SOME x.
+  destruct x; simpl in * |- *; intuition congruence.
+Qed.
 
 Lemma step_istate_normal_exit ge i stack f sp rs m st:
   step_istate ge i stack f sp rs m = Some st ->
@@ -713,45 +733,6 @@ Ltac simplify_someHyp_RH :=
   | H: _ = Some _ |- _ => (rewrite !H in * |- || generalize H); clear H
   end.
 
-
-Lemma path_last_step_complete_part1 path stack f sp rs m pc st t s1':
-   path_step_istate ge path stack f sp rs m pc = Some st ->
-   (fn_path f)!pc = Some path ->
-   st.(continue) = true ->
-   RTL.step ge (State stack f sp st.(the_pc) st.(the_rs) st.(the_mem)) t s1' ->
-   exists s2', path_last_step ge pge stack f sp st.(the_pc) st.(the_rs) st.(the_mem) t s2'.
-Proof.
-  intros PSTEP PATH CONT RSTEP; exploit (final_node_path f path); eauto.
-  intros (i & Hi & SUCCS).
-  unfold nth_default_succ_inst in Hi.
-  erewrite path_step_istate_normal_exit in Hi; eauto.
-  destruct (default_succ i) eqn:Hn0.
-  + (* exec_istate *)
-    exploit step_istate_complete; congruence || eauto.
-    intros (SILENT & st0 & STEP0 & EQ); subst.
-    exploit (exec_istate ge pge); eauto.
-  + Local Hint Resolve exec_Ibuiltin exec_Ijumptable exec_Ireturn.
-    generalize Hi; inversion RSTEP; clear RSTEP; subst; (repeat (simplify_someHyp_RH; simpl in * |- *)); try congruence; eauto.
-    - intros; exploit find_RTL_function_match; eauto.
-      intros (fd' & MATCHfd & Hfd'); subst.
-      exploit (exec_Icall ge pge); eauto.
-    - intros; exploit find_RTL_function_match; eauto.
-      intros (fd' & MATCHfd & Hfd'); subst.
-      exploit (exec_Itailcall ge pge); eauto.
-    - intros; exploit exec_Ibuiltin; eauto.
-Qed.
-
-(* Can we do a generic proof here for match_states ? *)
-Lemma path_last_step_complete_part2 path stack f sp rs m pc st t s1' s2':
-   path_step_istate ge path stack f sp rs m pc = Some st ->
-   (fn_path f)!pc = Some path ->
-   st.(continue) = true ->
-   RTL.step ge (State stack f sp st.(the_pc) st.(the_rs) st.(the_mem)) t s1' ->
-   wf_stackframe stack ->
-   path_last_step ge pge stack f sp st.(the_pc) st.(the_rs) st.(the_mem) t s2' ->
-   (exists idx', match_states idx' s1' s2').
-Admitted.
-
 Lemma path_last_step_complete path stack f sp rs m pc st t s1':
    path_step_istate ge path stack f sp rs m pc = Some st ->
    (fn_path f)!pc = Some path ->
@@ -761,7 +742,67 @@ Lemma path_last_step_complete path stack f sp rs m pc st t s1':
    exists s2', 
       (path_last_step ge pge stack f sp st.(the_pc) st.(the_rs) st.(the_mem)) t s2' 
        /\ (exists idx', match_states idx' s1' s2').
-Admitted.
+Proof.
+  Local Hint Resolve step_istate_successors list_nth_z_in. (* Hint for path_entry proofs *)
+  intros PSTEP PATH CONT RSTEP WF; exploit (final_node_path f path); eauto.
+  intros (i & Hi & SUCCS).
+  unfold nth_default_succ_inst in Hi.
+  erewrite path_step_istate_normal_exit in Hi; eauto.
+  destruct (default_succ i) eqn:Hn0.
+  + (* exec_istate *)
+    exploit step_istate_complete; congruence || eauto.
+    intros (SILENT & st0 & STEP0 & EQ); subst.
+    exploit (exec_istate ge pge); eauto.
+    eexists; intuition eauto.
+    unfold match_states, match_inst_states; simpl.
+    destruct ((fn_code f) ! (the_pc st0)) eqn: X; simpl; [|exists O; intuition ].
+    exploit initialize_path; eauto.
+    intros (path0 & Hpath0).
+    exists path0; intuition eauto.
+    econstructor; eauto.
+    * cutrewrite (path0-path0=0)%nat; simpl; eauto || omega.
+    * simpl; eauto.
+  + generalize Hi; inversion RSTEP; clear RSTEP; subst; (repeat (simplify_someHyp_RH; simpl in * |- * )); try congruence; eauto.
+    - (* Icall *)
+      intros; exploit find_RTL_function_match; eauto.
+      intros (fd' & MATCHfd & Hfd'); subst.
+      exploit (exec_Icall ge pge); eauto.
+      eexists; intuition eauto.
+      eexists O; unfold match_states, match_inst_states; simpl; intuition eauto.
+      rewrite wf_stackframe_cons; intuition simpl; eauto.
+    - (* Itailcall *)
+      intros; exploit find_RTL_function_match; eauto.
+      intros (fd' & MATCHfd & Hfd'); subst.
+      exploit (exec_Itailcall ge pge); eauto.
+      eexists; intuition eauto.
+      eexists O; unfold match_states, match_inst_states; simpl; intuition eauto.
+    - (* Ibuiltin *)
+      intros; exploit exec_Ibuiltin; eauto.
+      eexists; intuition eauto.
+      unfold match_states, match_inst_states; simpl.
+      destruct ((fn_code f) ! pc') eqn: X; simpl; [|exists O; intuition ].
+      exploit initialize_path; eauto.
+      intros (path0 & Hpath0).
+      exists path0; intuition eauto.
+      econstructor; eauto.
+      * cutrewrite (path0-path0=0)%nat; simpl; eauto || omega.
+      * simpl; eauto.
+   - (* Ijumptable *)
+      intros; exploit exec_Ijumptable; eauto.
+      eexists; intuition eauto.
+      unfold match_states, match_inst_states; simpl.
+      destruct ((fn_code f) ! pc') eqn: X; simpl; [|exists O; intuition ].
+      exploit initialize_path; eauto.
+      intros (path0 & Hpath0).
+      exists path0; intuition eauto.
+      econstructor; eauto.
+      * cutrewrite (path0-path0=0)%nat; simpl; eauto || omega.
+      * simpl; eauto.
+  - (* Ireturn *)
+      intros; exploit exec_Ireturn; eauto.
+      eexists; intuition eauto.
+      eexists O; unfold match_states, match_inst_states; simpl; intuition eauto.
+Qed.
 
 Lemma path_step_complete stack f sp rs m pc t s1' idx path st:
   path_step_istate ge (path-idx) stack f sp rs m pc = Some st ->
@@ -771,7 +812,11 @@ Lemma path_step_complete stack f sp rs m pc t s1' idx path st:
   wf_stackframe stack ->
   exists idx' s2', 
       (path_step ge pge path stack f sp rs m pc t s2' 
-       \/  (t = E0 /\ s2'=(State stack f sp pc rs m) /\ (idx' < idx)%nat)) /\ match_states idx' s1' s2'.
+       \/  (t = E0 /\ s2'=(State stack f sp pc rs m) /\ (idx' < idx)%nat)
+       \/ (path_step ge pge path stack f sp rs m pc E0 (State stack f sp st.(the_pc) st.(the_rs) st.(the_mem))
+           /\ (fn_path f)!(the_pc st) = Some O /\ path_step ge pge 0 stack f sp st.(the_rs) st.(the_mem) st.(the_pc) t s2')
+       )
+      /\ match_states idx' s1' s2'.
 Proof.
   intros PSTEP PATH BOUND RSTEP WF; destruct (st.(continue)) eqn: CONT.
   destruct idx as [ | idx].
@@ -840,7 +885,7 @@ Lemma step_complete s1 t s1' idx s2:
  RTL.step ge s1 t s1' ->
  exists idx' s2', (plus (step ge) pge s2 t s2' \/ (t = E0 /\ s2=s2' /\ (idx' < idx)%nat)) /\ match_states idx' s1' s2'.
 Proof.
-  Local Hint Resolve plus_one.
+  Local Hint Resolve plus_one plus_two exec_path.
   unfold match_states at 1, match_inst_states. intros (IS_INST & WFSTACK). destruct (is_inst s1) eqn: His1.
   - destruct b.
     * destruct IS_INST as [path stack f sp pc rs m s2 X X0 X1 X2]; auto; subst. 
@@ -848,9 +893,7 @@ Proof.
       intros STEP; exploit path_step_complete; eauto.
       destruct 1 as (idx' & s2' & H0 & H1).
       eexists; eexists; eauto.
-      destruct H0.
-      + exploit exec_path; eauto.
-      + intuition subst; eauto.
+      destruct H0 as [H0|[H0|H0]]; intuition subst; eauto.
     * intros X; generalize His1; clear His1. destruct X; simpl; try_simplify_someHyps; try congruence.
   - intros; exploit step_noninst_complete; eauto.
     intros (s2' & STEP & (idx0 & MATCH)).
