@@ -111,7 +111,6 @@ Record function : Type :=
    fn_path_wf: wellformed_path_map fn_RTL.(fn_code) fn_path
  }.
 
-
 Definition fundef := AST.fundef function.
 Definition program := AST.program fundef unit.
 Definition genv := Genv.t fundef unit.
@@ -318,13 +317,13 @@ Local Ltac inversion_SOME x :=
 
 Ltac simplify_someHyp :=
   match goal with
-  | H: None = Some _ |- _  => inversion H; subst
-  | H: Some _ = None |- _  => inversion H; subst
+  | H: None = Some _ |- _  => inversion H; clear H; subst
+  | H: Some _ = None |- _  => inversion H; clear H; subst
   | H: ?t = ?t |- _ => clear H
-  | H: Some _ = Some _ |- _  => inversion H; subst
+  | H: Some _ = Some _ |- _  => inversion H; clear H; subst
   | H: Some _ <> None |- _ => clear H
   | H: None <> Some _ |- _ => clear H
-  | H: _ = Some _ |- _ => (rewrite !H in * |- * || generalize H); clear H
+  | H: _ = Some _ |- _ => (try rewrite !H in * |- *); generalize H; clear H
   end.
 
 Ltac simplify_someHyps := 
@@ -599,17 +598,71 @@ Proof.
     * intros; congruence.
 Qed.
 
-(* FIXME: useful ? 
+(* USEFUL ?
+Lemma path_step_istate_inv_normal ge path stack f sp: forall rs m pc st,
+  path_step_istate ge (S path) stack f sp rs m pc = Some st ->
+  (continue st)=true ->
+  exists st0 i,
+    path_step_istate ge path stack f sp rs m pc = Some st0 /\ 
+    st0.(continue) = true /\ 
+    (fn_code f)!(st0.(the_pc)) = Some i /\
+    step_istate ge i stack f sp st0.(the_rs) st0.(the_mem) = Some st.
+Proof.
+  simpl; intros rs m pc st. inversion_SOME i; inversion_SOME st0.
+  destruct (continue st0) eqn: CONT; try (intro; simplify_someHyps; congruence).
+  generalize rs m pc st i st0 CONT;
+  clear rs m pc st st i st0 CONT.
+  induction path; simpl; intros rs m pc st i st0.
+  - try_simplify_someHyps; simpl.
+    repeat eexists; intuition eauto.
+    destruct st0; simpl in * |- *; subst; auto.
+  - simplify_SOME yy.
+    rewrite CONT.
+    destruct (continue yy0) eqn: CONT0; try_simplify_someHyps; congruence || auto.
+Qed.
+*)
+
+Lemma path_step_istate_inversion_early ge path stack f sp: forall rs m pc st,
+  path_step_istate ge path stack f sp rs m pc = Some st ->
+  (continue st)=false ->
+  exists st0 i path0,
+    (path > path0)%nat /\
+    path_step_istate ge path0 stack f sp rs m pc = Some st0 /\ 
+    st0.(continue) = true /\ 
+    (fn_code f)!(st0.(the_pc)) = Some i /\
+    step_istate ge i stack f sp st0.(the_rs) st0.(the_mem) = Some st.
+Proof.
+  induction path as [|path]; simpl.
+  - intros; try_simplify_someHyps; try congruence.
+  - intros rs m pc st; inversion_SOME i; inversion_SOME st0.
+    cutrewrite (path-0=path)%nat; try omega.
+    destruct (continue st0) eqn: CONT.
+    + intros STEP PC STEPS CONT0. exploit IHpath; eauto.
+      clear STEPS.
+      intros (st1 & i0 & path0 & BOUND & STEP1 & CONT1 & X1 & X2); auto.
+      exists st1. exists i0. exists (S path0). intuition.
+      simpl; try_simplify_someHyps. 
+      rewrite CONT. auto.
+    + intros; try_simplify_someHyps; try congruence.
+      eexists. exists i. exists O; simpl. intuition eauto.
+      omega.
+Qed.
+
+
+Inductive is_early_exit pc: instruction -> Prop :=
+  | Icond_early_exit cond args ifnot:
+     is_early_exit pc (Icond cond args pc ifnot).
+
 Lemma step_istate_early_exit ge i stack f sp rs m st :
   step_istate ge i stack f sp rs m = Some st -> 
   st.(continue) = false -> 
-  exists cond, exists args, exists ifnot, i = Icond cond args st.(the_pc) ifnot /\ st.(the_rs) = rs /\ st.(the_mem) = m.
+  st.(the_rs) = rs /\ st.(the_mem) = m /\ is_early_exit st.(the_pc) i.
 Proof.
+  Local Hint Resolve Icond_early_exit.
   destruct i; simpl; try congruence; simplify_SOME b; simpl; try congruence.
-  destruct b; simpl in * |- *; try congruence.
-  repeat eexists; eauto.
+  destruct b; simpl in * |- *; intuition eauto.
+  congruence.
 Qed.
-*)
 
 Section COMPLETENESS.
 
@@ -721,18 +774,6 @@ Proof.
   erewrite <- path_step_istate_step_right; eauto.
 Qed.
 
-
-Ltac simplify_someHyp_RH :=
-  match goal with
-  | H: None = Some _ |- _  => inversion H; subst
-  | H: Some _ = None |- _  => inversion H; subst
-  | H: ?t = ?t |- _ => clear H
-  | H: Some _ = Some _ |- _  => inversion H; subst
-  | H: Some _ <> None |- _ => clear H
-  | H: None <> Some _ |- _ => clear H
-  | H: _ = Some _ |- _ => (rewrite !H in * |- || generalize H); clear H
-  end.
-
 Lemma path_last_step_complete path stack f sp rs m pc st t s1':
    path_step_istate ge path stack f sp rs m pc = Some st ->
    (fn_path f)!pc = Some path ->
@@ -762,7 +803,7 @@ Proof.
     econstructor; eauto.
     * cutrewrite (path0-path0=0)%nat; simpl; eauto || omega.
     * simpl; eauto.
-  + generalize Hi; inversion RSTEP; clear RSTEP; subst; (repeat (simplify_someHyp_RH; simpl in * |- * )); try congruence; eauto.
+  + generalize Hi; inversion RSTEP; clear RSTEP; subst; (repeat (simplify_someHyp; simpl in * |- * )); try congruence; eauto.
     - (* Icall *)
       intros; exploit find_RTL_function_match; eauto.
       intros (fd' & MATCHfd & Hfd'); subst.
