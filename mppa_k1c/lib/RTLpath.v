@@ -648,6 +648,20 @@ Proof.
       omega.
 Qed.
 
+Lemma path_step_istate_resize ge path0 path1 stack f sp rs m pc st: 
+ (path0 <= path1)%nat ->
+  path_step_istate ge path0 stack f sp rs m pc = Some st ->
+  (continue st)=false ->
+  path_step_istate ge path1 stack f sp rs m pc = Some st.
+Proof.
+  induction 1 as [|path1]; simpl; auto.
+  intros PSTEP CONT. exploit IHle; auto. clear PSTEP IHle H path0.
+  generalize rs m pc st CONT; clear rs m pc st CONT. 
+  induction path1 as [|path]; simpl; auto.
+  - intros; try_simplify_someHyps; try congruence.
+  - intros rs m pc st; inversion_SOME i; inversion_SOME st0; intros; try_simplify_someHyps.
+    destruct (continue st0) eqn: CONT0; eauto.
+Qed.
 
 Inductive is_early_exit pc: instruction -> Prop :=
   | Icond_early_exit cond args ifnot:
@@ -753,7 +767,7 @@ Definition match_states (idx: nat) (s1:RTL.state) (s2:state): Prop :=
     match_inst_states idx s1 s2
  /\ wf_stackframe (stack_of s2).
 
-Lemma path_istate_complete_normal_exit path stack f sp rs m pc st t s1' idx:
+Lemma path_istate_complete_normal_exit path idx stack f sp rs m pc st t s1':
    path_step_istate ge (path-(S idx)) stack f sp rs m pc = Some st ->
    (fn_path f)!pc = Some path ->
    (S idx <= path)%nat ->
@@ -859,11 +873,11 @@ Lemma path_step_complete stack f sp rs m pc t s1' idx path st:
        )
       /\ match_states idx' s1' s2'.
 Proof.
+  Local Hint Resolve exec_early_exit exec_normal_exit.
   intros PSTEP PATH BOUND RSTEP WF; destruct (st.(continue)) eqn: CONT.
   destruct idx as [ | idx].
   + (* path_step on normal_exit *)
-     Local Hint Resolve exec_normal_exit.
-     cutrewrite (path-0=path)%nat in PSTEP; [|omega].
+      cutrewrite (path-0=path)%nat in PSTEP; [|omega].
      exploit path_last_step_complete; eauto.
      intros (s2' & LSTEP & (idx' & MATCH)).
      exists idx'; exists s2'; intuition eauto.
@@ -871,9 +885,42 @@ Proof.
     exploit path_istate_complete_normal_exit; eauto.
     unfold match_states; exists idx; exists (State stack f sp pc rs m); 
     intuition.
-  + (* one or two path_step on early_exit *) admit.
-    (* ISSUE: define two "path_step" *)
-Admitted.
+  + (* one or two path_step on early_exit *) 
+    exploit path_step_istate_inversion_early; eauto.
+    intros (st0 & i & path0 & BOUND0 & PSTEP0 & CONT0 & PC0 & STEP0).
+    exploit step_istate_early_exit; eauto.
+    intros (X1 & X2 & EARLY_EXIT).
+    destruct st as [cont pc0 rs0 m0]; simpl in * |- *; intuition subst.
+    exploit (internal_node_path path0); omega || eauto.
+    intros (i' & pc' & Hi' & Hpc' & ENTRY).
+    unfold nth_default_succ_inst in Hi'.
+    erewrite path_step_istate_normal_exit in Hi'; eauto.
+    clear pc' Hpc' STEP0 PSTEP0 BOUND0; try_simplify_someHyps; intros.
+    exploit (path_step_istate_resize ge (path - idx)%nat path); eauto; try omega.
+    clear PSTEP; intros PSTEP.
+    destruct EARLY_EXIT as [cond args ifnot]; simpl in ENTRY.
+    destruct ((fn_code f) ! pc0) as [i0|] eqn: Hi0. 2: { inversion RSTEP; intros; try_simplify_someHyps; try congruence. }
+    exploit initialize_path; eauto.
+    intros ([|path1] & Hpath1).
+    * (* two step case *)
+      exploit (path_last_step_complete 0 stack f sp (the_rs st0) (the_mem st0) pc0); simpl; eauto.
+      simpl; intros (s2' & LSTEP & (idx' & MATCH)).
+      exists idx'. exists s2'. constructor; auto.
+      right. right. intuition eauto.
+      { exploit (exec_early_exit ge pge path); eauto. }
+      { exploit exec_normal_exit. 
+        4:{eauto. } 
+        - simpl; eauto.
+        - simpl; eauto.
+        - simpl; eauto. }
+    * (* single step case *)
+      exploit (path_istate_complete_normal_exit (S path1) path1 stack f sp (the_rs st0) (the_mem st0) pc0); simpl; auto.
+      - { cutrewrite (path1-path1=0)%nat; try omega.  simpl; eauto. }
+      - simpl; auto.
+      - simpl; eauto.
+      - intuition subst.
+        repeat eexists; intuition eauto.
+Qed.
 
 Lemma step_noninst_complete s1 t s1' s2:
   is_inst s1 = None ->
