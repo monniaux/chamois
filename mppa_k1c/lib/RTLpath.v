@@ -67,8 +67,7 @@ Definition early_exit (i: instruction): option node := (* FIXME: for jumptable, 
 *)
 
 
-(* By convention, we say that node [n] of the CFG is an entry-point of a path
-   if it is an entry of the path_map.
+(* By convention, we say that node [n] is the entry-point of a path if it is a key of the path_map.
 
    Such a path of entry [n] is defined from a natural [path] representing the [path] default-successors of [n].
 
@@ -78,18 +77,21 @@ Definition early_exit (i: instruction): option node := (* FIXME: for jumptable, 
 
 Definition path_map: Type := PTree.t nat.
 
-Definition path_entry (c:code) (pm: path_map) (n: node): Prop 
-  := pm!n = None -> c!n=None.
+Definition path_entry (*c:code*) (pm: path_map) (n: node): Prop 
+  := pm!n = None -> False. 
+(* NB: In theory, we could relax the above [False] into [c!n=None], but this seems PEDANTIC in practice !
+   Indeed, in practice, the CFG will not have dandling node !
+*)
 
 Inductive wellformed_path (c:code) (pm: path_map): nat -> node -> Prop :=
   | wf_last_node i pc:
       c!pc = Some i ->
-      (forall n, List.In n (successors_instr i) -> path_entry c pm n) ->
+      (forall n, List.In n (successors_instr i) -> path_entry (*c*) pm n) ->
       wellformed_path c pm 0 pc
   | wf_internal_node path i pc pc':
       c!pc = Some i ->
       default_succ i = Some pc' ->
-      (forall n, early_exit i = Some n -> path_entry c pm n) ->
+      (forall n, early_exit i = Some n -> path_entry (*c*) pm n) ->
       wellformed_path c pm path pc' ->
       wellformed_path c pm (S path) pc.
 
@@ -106,7 +108,7 @@ Record function : Type :=
  { fn_RTL:> RTL.function;
    fn_path: path_map;
    (* condition 1 below: the entry-point of the code is an entry-point of a path *) 
-   fn_entry_point_wf: path_entry fn_RTL.(fn_code) fn_path fn_RTL.(fn_entrypoint); 
+   fn_entry_point_wf: path_entry (*fn_RTL.(fn_code)*) fn_path fn_RTL.(fn_entrypoint); 
    (* condition 2 below: the path_map is well-formed *) 
    fn_path_wf: wellformed_path_map fn_RTL.(fn_code) fn_path
  }.
@@ -514,7 +516,7 @@ Definition nth_default_succ_inst (c: code) (path:nat) pc: option instruction :=
 Lemma final_node_path f path pc:
    (fn_path f)!pc = Some path -> 
    exists i, nth_default_succ_inst (fn_code f) path pc = Some i 
-             /\ (forall n, List.In n (successors_instr i) -> path_entry (fn_code f) (fn_path f) n).
+             /\ (forall n, List.In n (successors_instr i) -> path_entry (*fn_code f*) (fn_path f) n).
 Proof.
   intros; exploit fn_path_wf; eauto.
   intro WF.
@@ -531,7 +533,7 @@ Lemma internal_node_path path f path0 pc:
    exists i pc',
       nth_default_succ_inst (fn_code f) path pc = Some i /\
       default_succ i = Some pc' /\
-      (forall n, early_exit i = Some n -> path_entry (fn_code f) (fn_path f) n).
+      (forall n, early_exit i = Some n -> path_entry (*fn_code f*) (fn_path f) n).
 Proof.
   intros; exploit fn_path_wf; eauto.
   intro WF; exploit (wellformed_suffix_path (fn_code f) (fn_path f) path0 (path0-path)); eauto. { omega. }
@@ -542,7 +544,7 @@ Proof.
   simplify_someHyps; eauto.
 Qed.
 
-Lemma initialize_path c pm n i: c!n = Some i -> path_entry c pm n -> exists path, pm!n = Some path.
+Lemma initialize_path (*c*) pm n (*i*): (* PEDANTIC: c!n = Some i -> *) path_entry (*c*) pm n -> exists path, pm!n = Some path.
 Proof.
   unfold path_entry; destruct pm!n; eauto. intuition congruence.
 Qed.
@@ -689,7 +691,7 @@ Qed.
 (** *** Definition of well-formed stacks and of match_states *)
 Definition wf_stf (st: stackframe): Prop :=
   match st with
-  | Stackframe res f sp pc rs => path_entry f.(fn_code) f.(fn_path) pc
+  | Stackframe res f sp pc rs => path_entry (*f.(fn_code)*) f.(fn_path) pc
   end.
 
 Definition wf_stackframe (stack: list stackframe): Prop :=
@@ -714,14 +716,10 @@ Definition stack_of (s: state):  list stackframe :=
   | Returnstate stack v m => stack
   end.
 
-(* Distinguish RTL.state into three cases: 
-   - None: this is not a RTL.State.
-   - Some b: this is a RTL.State and b indicates whether there is an associated instruction in the CFG
-*)
-Definition is_inst (s: RTL.state): option bool :=
+Definition is_inst (s: RTL.state): bool :=
   match s with
-  | RTL.State stack f sp pc rs m => match (fn_code f)!pc with Some _ => Some true | None => Some false end
-  | _ => None
+  | RTL.State stack f sp pc rs m => true
+  | _ => false
   end.
 
 Inductive match_inst_states_goal (idx: nat) (s1:RTL.state): state -> Prop :=
@@ -733,10 +731,7 @@ Inductive match_inst_states_goal (idx: nat) (s1:RTL.state): state -> Prop :=
       match_inst_states_goal idx s1 (State stack f sp pc rs m).
 
 Definition match_inst_states (idx: nat) (s1:RTL.state) (s2:state): Prop :=
-  match is_inst s1 with
-  | Some b => b = true -> match_inst_states_goal idx s1 s2
-  | None => s1 = state_RTL s2
-  end.
+  if is_inst s1 then match_inst_states_goal idx s1 s2 else s1 = state_RTL s2.
 
 Definition match_states (idx: nat) (s1:RTL.state) (s2:state): Prop :=
     match_inst_states idx s1 s2
@@ -768,7 +763,6 @@ Proof.
   exploit step_istate_complete; congruence || eauto.
   intros (SILENT & st0 & STEP0 & EQ).
   intuition; subst; unfold match_inst_states; simpl.
-  destruct ((fn_code f) ! (the_pc st0)) eqn: X. 2: { intros; try congruence. }
   intros; refine (State_match _ _ path stack f sp pc rs m _ PATH _ _ _); simpl; omega || eauto.
   cutrewrite (path - idx = S (path - (S idx)))%nat; try omega.
   erewrite <- path_step_istate_step_right; eauto.
@@ -796,9 +790,7 @@ Proof.
     exploit (exec_istate ge pge); eauto.
     eexists; intuition eauto.
     unfold match_states, match_inst_states; simpl.
-    destruct ((fn_code f) ! (the_pc st0)) eqn: X; simpl; [|exists O; intuition ].
-    exploit initialize_path; eauto.
-    intros (path0 & Hpath0).
+    destruct (initialize_path (fn_path f) (the_pc st0)) as (path0 & Hpath0); eauto.
     exists path0; intuition eauto.
     econstructor; eauto.
     * cutrewrite (path0-path0=0)%nat; simpl; eauto || omega.
@@ -821,9 +813,7 @@ Proof.
       intros; exploit exec_Ibuiltin; eauto.
       eexists; intuition eauto.
       unfold match_states, match_inst_states; simpl.
-      destruct ((fn_code f) ! pc') eqn: X; simpl; [|exists O; intuition ].
-      exploit initialize_path; eauto.
-      intros (path0 & Hpath0).
+      destruct (initialize_path (fn_path f) pc') as (path0 & Hpath0); eauto.
       exists path0; intuition eauto.
       econstructor; eauto.
       * cutrewrite (path0-path0=0)%nat; simpl; eauto || omega.
@@ -832,9 +822,7 @@ Proof.
       intros; exploit exec_Ijumptable; eauto.
       eexists; intuition eauto.
       unfold match_states, match_inst_states; simpl.
-      destruct ((fn_code f) ! pc') eqn: X; simpl; [|exists O; intuition ].
-      exploit initialize_path; eauto.
-      intros (path0 & Hpath0).
+      destruct (initialize_path (fn_path f) pc') as (path0 & Hpath0); eauto.
       exists path0; intuition eauto.
       econstructor; eauto.
       * cutrewrite (path0-path0=0)%nat; simpl; eauto || omega.
@@ -876,7 +864,8 @@ Proof.
     clear PSTEP; intros PSTEP.
     (* TODO for clarification: move the assert below into a separate lemma *)
     assert (HPATH0: exists path0, (fn_path f)!(the_pc st) = Some path0).
-    { exploit path_step_istate_inversion_early; eauto.
+    { clear RSTEP.
+      exploit path_step_istate_inversion_early; eauto.
       intros (st0 & i & path0 & BOUND0 & PSTEP0 & CONT0 & PC0 & STEP0).
       exploit step_istate_early_exit; eauto.
       intros (X1 & X2 & EARLY_EXIT).
@@ -886,10 +875,8 @@ Proof.
       unfold nth_default_succ_inst in Hi'.
       erewrite path_step_istate_normal_exit in Hi'; eauto.
       clear pc' Hpc' STEP0 PSTEP0 BOUND0; try_simplify_someHyps; intros.
-      destruct ((fn_code f) ! pc0) as [i0|] eqn: Hi0.
-      2: { inversion RSTEP; intros; try_simplify_someHyps; try congruence. }
       destruct EARLY_EXIT as [cond args ifnot]; simpl in ENTRY;
-      exploit initialize_path; eauto.
+      destruct (initialize_path (fn_path f) pc0); eauto.
     }
     destruct HPATH0 as ([|path1] & Hpath1).
     * (* two step case *)
@@ -912,7 +899,7 @@ Proof.
 Qed.
 
 Lemma step_noninst_complete s1 t s1' s2:
-  is_inst s1 = None ->
+  is_inst s1 = false ->
   s1 = state_RTL s2 ->
   RTL.step ge s1 t s1' ->
   wf_stackframe (stack_of s2) ->
@@ -925,9 +912,7 @@ Proof.
     eexists; constructor 1.
     * eapply exec_function_internal; eauto.
     * unfold match_states, match_inst_states; simpl.
-      destruct ((fn_code (fn_RTL f)) ! (fn_entrypoint (fn_RTL f))) eqn: X. 2:{ exists O; intuition. }
-      exploit initialize_path; eauto.
-      destruct 1 as (path & Hpath).
+      destruct (initialize_path (fn_path f) (fn_entrypoint (fn_RTL f))) as (path & Hpath); eauto.
       exists path. constructor; auto.
       econstructor; eauto.
       - cutrewrite (path-path=O)%nat; simpl; eauto.
@@ -946,9 +931,7 @@ Proof.
     * unfold match_states, match_inst_states; simpl.
       rewrite wf_stackframe_cons in WFSTACK.
       destruct WFSTACK as (H0 & H1); simpl in H0.
-      destruct ((fn_code (fn_RTL f0)) ! pc0) eqn: X; [|exists O; intuition ].
-      exploit initialize_path; eauto.
-      destruct 1 as (path & Hpath).
+      destruct (initialize_path (fn_path f0) pc0) as (path & Hpath); eauto.
       exists path. constructor; auto.
       econstructor; eauto.
       - cutrewrite (path-path=O)%nat; simpl; eauto.
@@ -964,14 +947,11 @@ Lemma step_complete s1 t s1' idx s2:
 Proof.
   Local Hint Resolve plus_one plus_two exec_path.
   unfold match_states at 1, match_inst_states. intros (IS_INST & WFSTACK). destruct (is_inst s1) eqn: His1.
-  - destruct b.
-    * destruct IS_INST as [path stack f sp pc rs m s2 X X0 X1 X2]; auto; subst. 
-      clear His1. simpl in * |- *. 
-      intros STEP; exploit path_step_complete; eauto.
-      destruct 1 as (idx' & s2' & H0 & H1).
-      eexists; eexists; eauto.
-      destruct H0 as [H0|[H0|H0]]; intuition subst; eauto.
-    * intros X; generalize His1; clear His1. destruct X; simpl; try_simplify_someHyps; try congruence.
+  - clear His1; destruct IS_INST as [path stack f sp pc rs m s2 X X0 X1 X2]; auto; subst; simpl in * |- *. 
+    intros STEP; exploit path_step_complete; eauto.
+    intros (idx' & s2' & H0 & H1).
+    eexists; eexists; eauto.
+    destruct H0 as [H0|[H0|H0]]; intuition subst; eauto.
   - intros; exploit step_noninst_complete; eauto.
     intros (s2' & STEP & (idx0 & MATCH)).
     exists idx0; exists s2'; intuition auto.
