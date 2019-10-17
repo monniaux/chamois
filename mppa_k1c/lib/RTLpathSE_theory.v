@@ -70,58 +70,123 @@ with smem_eval (sge: sgenv) (sm: smem) (rs: regset) (m0: mem): option mem :=
      Mem.storev chunk m a sv
   end.
 
+(* Local symbolic internal states *)
 Record local_istate := { pre: sgenv -> regset -> mem -> Prop; the_sreg: reg -> sval; the_smem: smem }.
 
-Record cond_istate := { the_cond: condition; cond_args: list_sval; cond_ist: local_istate; cond_ifso: node }.
+Definition sem_local_istate (sge: sgenv) (st: local_istate) (rs0: regset) (m0: mem) (rs: regset) (m: mem): Prop :=
+  st.(pre) sge rs0 m0
+  /\ smem_eval sge st.(the_smem) rs0 m0 = Some m
+  /\ forall (r:reg), sval_eval sge (st.(the_sreg) r) rs0 m0 = Some (rs#r).
+
+(* symbolic exit states *)
+Record exit_istate := { the_cond: condition; cond_args: list_sval; exit_ist: local_istate; cond_ifso: node }.
 
 (* symbolic internal state *)
-Record s_istate := { the_pc: node; early_exit: list cond_istate; curr: local_istate + cond_istate }. 
+Record s_istate := { the_pc: node; early_exit: list exit_istate; curr: local_istate + exit_istate }. 
 
 Definition get_curr (st:s_istate): local_istate :=
   match st.(curr) with
   | inl x => x
-  | inr x => x.(cond_ist)
+  | inr x => x.(exit_ist)
   end.
 
-Definition sist (st: s_istate) (pc: node) (nxt: local_istate + cond_istate) :=
-   match st.(curr) with
-   | inl _ => {| the_pc := pc; early_exit := st.(early_exit); curr:= nxt |}
-   | inr cnd => {| the_pc := pc; early_exit := cnd::st.(early_exit); curr:=nxt |}
-   end.
+Definition get_exit (st:s_istate): list exit_istate :=
+  match st.(curr) with
+  | inl _ => st.(early_exit)
+  | inr cnd => cnd::(st.(early_exit))
+  end.
 
-Definition sreg_set (st:local_istate) r (sv:sval) := 
-  {| pre:=(fun _ _ _ => True ) ; (* TODO *)
+Definition sem_istate (sge: sgenv) (st: s_istate) (rs0: regset) (m0: mem) (is: istate): Prop :=
+  if (is.(continue)) 
+  then sem_local_istate sge (get_curr st) rs0 m0 is.(the_rs) is.(the_mem)
+  else exists cnd, List.In cnd (get_exit st) /\ sem_local_istate sge cnd.(exit_ist) rs0 m0 is.(the_rs) is.(the_mem).
+
+Definition sem_option_istate (sge: sgenv) (st: s_istate) (rs0: regset) (m0: mem) (ois: option istate): Prop :=
+  forall is, ois = Some is <-> sem_istate sge st rs0 m0 is.
+
+
+Definition sreg_set (st:local_istate) (r:reg) (sv:sval) :=
+  {| pre:=(fun sge rs m => sval_eval sge (st.(the_sreg) r) rs m <> None /\ (st.(pre) sge rs m));
      the_sreg:=fun y => if Pos.eq_dec r y then sv else st.(the_sreg) y;
      the_smem:= st.(the_smem)|}.
 
-Definition smem_set (st:local_istate) (chunk:memory_chunk) (addr:addressing) (lsv:list_sval) (srce: sval) := 
-  {| pre:=(fun _ _ _ => True ) ; (* TODO *)
+Definition smem_set (st:local_istate) (sm:smem) :=
+  {| pre:=(fun sge rs m => smem_eval sge st.(the_smem) rs m <> None /\ (st.(pre) sge rs m));
      the_sreg:= st.(the_sreg);
-     the_smem:= Sstore st.(the_smem) chunk addr lsv srce |}.
+     the_smem:= sm |}.
+
+Definition sist (st: s_istate) (pc: node) (nxt: local_istate + exit_istate): option s_istate :=
+   Some {| the_pc := pc; early_exit := get_exit st; curr:= nxt |}.
 
 (* one internal step of symbolic execution *)
-Definition symb_istep (i: instruction) (st: s_istate) : option s_istate := 
+Definition symb_istep (i: instruction) (st: s_istate): option s_istate := 
   match i with
-  | Inop pc' => Some (sist st pc' (inl (get_curr st)))
+  | Inop pc' => 
+      sist st pc' (inl (get_curr st))
   | Iop op args dst pc' =>
       let prev := get_curr st in
       let vargs := list_val_inj (List.map prev.(the_sreg) args) in
       let next := sreg_set prev dst (Sop op vargs) in
-      Some (sist st pc' (inl next))
+      sist st pc' (inl next)
   | Iload chunk addr args dst pc' =>
       let prev := get_curr st in
       let vargs := list_val_inj (List.map prev.(the_sreg) args) in
       let next := sreg_set prev dst (Sload prev.(the_smem) chunk addr vargs) in
-      Some (sist st pc' (inl next))
+      sist st pc' (inl next)
   | Istore chunk addr args src pc' =>
       let prev := get_curr st in
       let vargs := list_val_inj (List.map prev.(the_sreg) args) in
-      let next := smem_set prev chunk addr vargs (prev.(the_sreg) src) in
-      Some (sist st pc' (inl next))
+      let next := smem_set prev (Sstore prev.(the_smem) chunk addr vargs (prev.(the_sreg) src)) in
+      sist st pc' (inl next)
    | Icond cond args ifso ifnot =>
       let prev := get_curr st in
       let vargs := list_val_inj (List.map prev.(the_sreg) args) in
-      let next := {| the_cond:=cond; cond_args:=vargs; cond_ist := prev; cond_ifso := ifso |} in
-      Some (sist st ifnot (inr next)) 
+      let next := {| the_cond:=cond; cond_args:=vargs; exit_ist := prev; cond_ifso := ifso |} in
+      sist st ifnot (inr next) 
   | _ => None (* TODO jumptable ? *)
   end.
+
+Hypothesis eval_operation_mem_irrel: forall (ge: RTL.genv) sp o args m m0, eval_operation ge sp o args m = eval_operation ge sp o args m0.
+
+Lemma list_sval_eval_inj sge l rs0 m0 (sreg: reg -> sval) rs: 
+   (forall r : reg, sval_eval sge (sreg r) rs0 m0 = Some (rs # r)) ->
+   list_sval_eval sge (list_val_inj (map sreg l)) rs0 m0 = Some (rs ## l).
+Proof.
+  intros H; induction l as [|r l]; simpl; auto.
+  inversion_SOME v.
+  inversion_SOME lv.
+  generalize (H r).
+  try_simplify_someHyps.
+Qed.
+
+Lemma symb_istep_correct sge i st rs0 m0 rs m st' is:
+  sem_local_istate sge (get_curr st) rs0 m0 rs m ->
+  symb_istep i st = Some st' -> 
+  step_istate sge.(the_ge) i sge.(the_sp) rs m = Some is ->
+  sem_istate sge st' rs0 m0 is.
+Proof.
+  intros (PRE & MEM & REG).
+  destruct i; simpl; unfold sist, sem_istate, sem_local_istate; simpl; try_simplify_someHyps.
+  + inversion_SOME v. try_simplify_someHyps.
+    intros EVALOP EVALMEM; intuition.
+    * exploit REG. try_simplify_someHyps.
+    * destruct (Pos.eq_dec r r0); [|rewrite Regmap.gso; auto].
+      subst; rewrite Regmap.gss; simpl; auto.
+      erewrite list_sval_eval_inj; simpl; auto.
+      erewrite eval_operation_mem_irrel, EVALOP; auto.
+  + inversion_SOME a0. inversion_SOME v. try_simplify_someHyps.
+    intros LOAD EVALADD EVALMEM; intuition.
+    * exploit REG. try_simplify_someHyps.
+    * destruct (Pos.eq_dec r r0); [|rewrite Regmap.gso; auto].
+      subst; rewrite Regmap.gss; simpl.
+      erewrite list_sval_eval_inj; simpl; auto.
+      try_simplify_someHyps.
+  + inversion_SOME a0. inversion_SOME m'. try_simplify_someHyps.
+    intros STORE EVALADD EVALMEM; intuition.
+    * discriminate.
+    * erewrite list_sval_eval_inj; simpl; auto.
+      erewrite REG.
+      try_simplify_someHyps.
+  + inversion_SOME b. destruct b; try_simplify_someHyps.
+    intros EVALCOND EVALMEM; eexists; intuition eauto.
+Qed.
