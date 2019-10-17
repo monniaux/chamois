@@ -9,6 +9,15 @@ Require Import AST Integers Values Events Memory Globalenvs Smallstep.
 Require Import Op Registers.
 Require Import RTL RTLpath.
 
+(* NOTE for the implementation of the symbolic execution.
+   It is important to remove dependency of Op on memory.
+   Here is an way to formalize this 
+
+Parameter mem_irrel: operation -> bool.
+Hypothesis eval_operation_mem_irrel: forall (ge: RTL.genv) sp o args m1 m2, mem_irrel o = true -> eval_operation ge sp o args m1 = eval_operation ge sp o args m2.
+
+*)
+
 Record sgenv := { 
   the_ge: RTL.genv;
   the_sp: val
@@ -17,7 +26,7 @@ Record sgenv := {
 (* symbolic value *)
 Inductive sval :=
   | Sinput (r: reg)
-  | Sop (op:operation) (lsv: list_sval) (* TODO: pb des fausses dependances sur la memoire, via comparaisons de pointeurs ? *)
+  | Sop (op:operation) (lsv: list_sval)  (sm: smem) (* TODO for the implementation: add an additionnal case without dependency on sm*)
   | Sload (sm: smem) (chunk:memory_chunk) (addr:addressing) (lsv:list_sval) 
 with list_sval := 
   | Snil
@@ -42,9 +51,10 @@ Local Open Scope option_monad_scope.
 Fixpoint sval_eval (sge: sgenv) (sv: sval) (rs: regset) (m0: mem): option val :=
   match sv with
   | Sinput r => Some (rs#r)
-  | Sop op l =>
+  | Sop op l sm =>
      SOME args <- list_sval_eval sge l rs m0 IN
-     eval_operation sge.(the_ge) sge.(the_sp) op args m0
+     SOME m <- smem_eval sge sm rs m0 IN
+     eval_operation sge.(the_ge) sge.(the_sp) op args m
   | Sload sm chunk addr lsv =>
      SOME args <- list_sval_eval sge lsv rs m0 IN
      SOME a <- eval_addressing sge.(the_ge) sge.(the_sp) addr args IN
@@ -97,13 +107,12 @@ Definition get_exit (st:s_istate): list exit_istate :=
   end.
 
 Definition sem_istate (sge: sgenv) (st: s_istate) (rs0: regset) (m0: mem) (is: istate): Prop :=
-  if (is.(continue)) 
-  then sem_local_istate sge (get_curr st) rs0 m0 is.(the_rs) is.(the_mem)
-  else exists cnd, List.In cnd (get_exit st) /\ sem_local_istate sge cnd.(exit_ist) rs0 m0 is.(the_rs) is.(the_mem).
+  (if (is.(continue)) 
+   then sem_local_istate sge (get_curr st) rs0 m0 is.(the_rs) is.(the_mem)
+   else exists cnd, List.In cnd (get_exit st) /\ sem_local_istate sge cnd.(exit_ist) rs0 m0 is.(the_rs) is.(the_mem)).
 
 Definition sem_option_istate (sge: sgenv) (st: s_istate) (rs0: regset) (m0: mem) (ois: option istate): Prop :=
   forall is, ois = Some is <-> sem_istate sge st rs0 m0 is.
-
 
 Definition sreg_set (st:local_istate) (r:reg) (sv:sval) :=
   {| pre:=(fun sge rs m => sval_eval sge (st.(the_sreg) r) rs m <> None /\ (st.(pre) sge rs m));
@@ -126,7 +135,7 @@ Definition symb_istep (i: instruction) (st: s_istate): option s_istate :=
   | Iop op args dst pc' =>
       let prev := get_curr st in
       let vargs := list_val_inj (List.map prev.(the_sreg) args) in
-      let next := sreg_set prev dst (Sop op vargs) in
+      let next := sreg_set prev dst (Sop op vargs prev.(the_smem)) in
       sist st pc' (inl next)
   | Iload chunk addr args dst pc' =>
       let prev := get_curr st in
@@ -145,8 +154,6 @@ Definition symb_istep (i: instruction) (st: s_istate): option s_istate :=
       sist st ifnot (inr next) 
   | _ => None (* TODO jumptable ? *)
   end.
-
-Hypothesis eval_operation_mem_irrel: forall (ge: RTL.genv) sp o args m m0, eval_operation ge sp o args m = eval_operation ge sp o args m0.
 
 Lemma list_sval_eval_inj sge l rs0 m0 (sreg: reg -> sval) rs: 
    (forall r : reg, sval_eval sge (sreg r) rs0 m0 = Some (rs # r)) ->
@@ -173,7 +180,7 @@ Proof.
     * destruct (Pos.eq_dec r r0); [|rewrite Regmap.gso; auto].
       subst; rewrite Regmap.gss; simpl; auto.
       erewrite list_sval_eval_inj; simpl; auto.
-      erewrite eval_operation_mem_irrel, EVALOP; auto.
+      rewrite EVALMEM, EVALOP; auto.
   + inversion_SOME a0. inversion_SOME v. try_simplify_someHyps.
     intros LOAD EVALADD EVALMEM; intuition.
     * exploit REG. try_simplify_someHyps.
