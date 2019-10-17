@@ -8,6 +8,7 @@ Require Import Coqlib Maps.
 Require Import AST Integers Values Events Memory Globalenvs Smallstep.
 Require Import Op Registers.
 Require Import RTL RTLpath.
+Require Coq.Logic.FunctionalExtensionality.
 
 (* NOTE for the implementation of the symbolic execution.
    It is important to remove dependency of Op on memory.
@@ -111,8 +112,10 @@ Definition sem_istate (sge: sgenv) (st: s_istate) (rs0: regset) (m0: mem) (is: i
   then sem_local_istate sge (get_curr st) rs0 m0 is.(the_rs) is.(the_mem) /\ st.(the_pc) = is.(RTLpath.the_pc)
   else exists ext, List.In ext (get_exit st) /\ sem_local_istate sge ext.(exit_ist) rs0 m0 is.(the_rs) is.(the_mem) /\ ext.(cond_ifso) = is.(RTLpath.the_pc).
 
+(*
 Definition sem_option_istate (sge: sgenv) (st: s_istate) (rs0: regset) (m0: mem) (ois: option istate): Prop :=
   forall is, ois = Some is <-> sem_istate sge st rs0 m0 is.
+*)
 
 Definition sreg_set (st:local_istate) (r:reg) (sv:sval) :=
   {| pre:=(fun sge rs m => sval_eval sge (st.(the_sreg) r) rs m <> None /\ (st.(pre) sge rs m));
@@ -174,26 +177,96 @@ Lemma symb_istep_correct sge i st rs0 m0 rs m st' is:
 Proof.
   intros (PRE & MEM & REG).
   destruct i; simpl; unfold sist, sem_istate, sem_local_istate; simpl; try_simplify_someHyps.
-  + inversion_SOME v. try_simplify_someHyps.
+  + (* Op *)
+    inversion_SOME v. try_simplify_someHyps.
     intros EVALOP EVALMEM; intuition.
     * exploit REG. try_simplify_someHyps.
     * destruct (Pos.eq_dec r r0); [|rewrite Regmap.gso; auto].
       subst; rewrite Regmap.gss; simpl; auto.
       erewrite list_sval_eval_inj; simpl; auto.
       rewrite EVALMEM, EVALOP; auto.
-  + inversion_SOME a0. inversion_SOME v. try_simplify_someHyps.
+  + (* LOAD *)
+    inversion_SOME a0. inversion_SOME v. try_simplify_someHyps.
     intros LOAD EVALADD EVALMEM; intuition.
     * exploit REG. try_simplify_someHyps.
     * destruct (Pos.eq_dec r r0); [|rewrite Regmap.gso; auto].
       subst; rewrite Regmap.gss; simpl.
       erewrite list_sval_eval_inj; simpl; auto.
       try_simplify_someHyps.
-  + inversion_SOME a0. inversion_SOME m'. try_simplify_someHyps.
+  + (* STORE *)
+    inversion_SOME a0. inversion_SOME m'. try_simplify_someHyps.
     intros STORE EVALADD EVALMEM; intuition.
     * discriminate.
     * erewrite list_sval_eval_inj; simpl; auto.
       erewrite REG.
       try_simplify_someHyps.
-  + inversion_SOME b. destruct b; try_simplify_someHyps.
+  + (* COND *)
+    inversion_SOME b. destruct b; try_simplify_someHyps.
     intros EVALCOND EVALMEM; eexists; intuition eauto.
 Qed.
+
+Definition istate_eq ist1 ist2 :=
+  ist1.(continue) = ist2.(continue) /\
+  ist1.(RTLpath.the_pc) = ist2.(RTLpath.the_pc) /\
+  (forall r, (ist1.(the_rs)#r) = ist2.(the_rs)#r) /\ 
+  ist1.(the_mem) = ist2.(the_mem).
+
+Definition istate_eq_option ist1 oist :=
+  exists ist2, oist = Some ist2 /\ istate_eq ist1 ist2.
+ 
+Lemma symb_istep_complete sge i st rs0 m0 rs m st' is:
+  is.(continue) = true ->
+  sem_local_istate sge (get_curr st) rs0 m0 rs m ->
+  sem_istate sge st' rs0 m0 is ->
+  symb_istep i st = Some st' -> 
+  istate_eq_option is (step_istate sge.(the_ge) i sge.(the_sp) rs m).
+Proof.
+  unfold sem_istate, istate_eq_option, istate_eq; destruct is as [c pc rs1 m1]; simpl.
+  intro; subst.
+  intros (PRE & MEM & REG) ((PRE1 & MEM1 & REG1) & PC); subst.
+  destruct i; simpl; unfold sist, sem_istate, sem_local_istate; simpl in * |- *; try_simplify_someHyps.
+  + (* Nop *)
+    intros MEM MEM1; eexists; intuition eauto; simpl.
+    - generalize (REG1 r). unfold get_curr at 1; simpl.
+      rewrite REG; try congruence.
+    - unfold get_curr at 1 in MEM1; simpl in MEM1; congruence.
+  + (* Op *)
+    intros MEM.
+    generalize (REG1 r); destruct (Pos.eq_dec r r); try congruence; simpl.
+    erewrite list_sval_eval_inj; simpl; auto.
+    rewrite MEM.
+    try_simplify_someHyps.
+    eexists; intuition eauto; simpl.
+    generalize (REG1 r0).
+    destruct (Pos.eq_dec r r0); [|rewrite Regmap.gso; congruence].
+    subst; rewrite Regmap.gss. auto.
+  + (* LOAD *)
+    intros MEM.
+    generalize (REG1 r); destruct (Pos.eq_dec r r); try congruence; simpl.
+    erewrite list_sval_eval_inj; simpl; auto.
+    rewrite MEM.
+    inversion_SOME addr.
+    intros EVAL LOAD. rewrite EVAL, LOAD; simpl.
+    eexists; intuition eauto; simpl.
+    generalize (REG1 r0).
+    destruct (Pos.eq_dec r r0); [|rewrite Regmap.gso; congruence].
+    subst; rewrite Regmap.gss. auto.
+  + (* STORE *)
+    intros MEM.
+    generalize (REG r); destruct (Pos.eq_dec r r); try congruence; simpl.
+    intros Hr; rewrite Hr; simpl.
+    erewrite list_sval_eval_inj; simpl; auto.
+    inversion_SOME addr.
+    intros EVAL STORE. rewrite EVAL, STORE; simpl.
+    eexists; intuition eauto; simpl.
+    generalize (REG r0); rewrite REG1. congruence.
+  + (* COND *) 
+    intros MEM MEM1.
+    unfold get_curr at 1 in REG1; 
+    unfold get_curr at 1 in PRE1; 
+    unfold get_curr at 1 in MEM1; 
+    simpl in * |-.
+    (* TODO: A REVOIR. Il faut exprimer le fait que toutes les conditions sur les sorties intermediaires ont repondu "false"
+       depuis rs0, m0
+    *)
+Admitted.
