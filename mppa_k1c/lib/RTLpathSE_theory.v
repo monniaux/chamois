@@ -107,9 +107,9 @@ Definition get_exit (st:s_istate): list exit_istate :=
   end.
 
 Definition sem_istate (sge: sgenv) (st: s_istate) (rs0: regset) (m0: mem) (is: istate): Prop :=
-  (if (is.(continue)) 
-   then sem_local_istate sge (get_curr st) rs0 m0 is.(the_rs) is.(the_mem)
-   else exists cnd, List.In cnd (get_exit st) /\ sem_local_istate sge cnd.(exit_ist) rs0 m0 is.(the_rs) is.(the_mem)).
+  if (is.(continue)) 
+  then sem_local_istate sge (get_curr st) rs0 m0 is.(the_rs) is.(the_mem) /\ st.(the_pc) = is.(RTLpath.the_pc)
+  else exists ext, List.In ext (get_exit st) /\ sem_local_istate sge ext.(exit_ist) rs0 m0 is.(the_rs) is.(the_mem) /\ ext.(cond_ifso) = is.(RTLpath.the_pc).
 
 Definition sem_option_istate (sge: sgenv) (st: s_istate) (rs0: regset) (m0: mem) (ois: option istate): Prop :=
   forall is, ois = Some is <-> sem_istate sge st rs0 m0 is.
