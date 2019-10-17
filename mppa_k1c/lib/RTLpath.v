@@ -133,6 +133,50 @@ Coercion program_RTL: program >-> RTL.program.
 
 Record istate := ist { continue: bool; the_pc: node; the_rs: regset; the_mem: mem }.
 
+Definition step_istate (ge: RTL.genv) (i: instruction) (sp: val) (rs: regset) (m: mem): option istate :=
+  match i with
+  | Inop pc' => Some (ist true pc' rs m)
+  | Iop op args res pc' =>
+      SOME v <- eval_operation ge sp op rs##args m IN
+      Some (ist true pc' (rs#res <- v) m)
+  | Iload chunk addr args dst pc' =>
+      SOME a <- eval_addressing ge sp addr rs##args IN
+      SOME v <- Mem.loadv chunk m a IN
+      Some (ist true pc' (rs#dst <- v) m)
+  | Istore chunk addr args src pc' =>
+      SOME a <- eval_addressing ge sp addr rs##args IN
+      SOME m' <- Mem.storev chunk m a rs#src IN
+      Some (ist true pc' rs m')
+  | Icond cond args ifso ifnot =>
+      SOME b <- eval_condition cond rs##args m IN
+      Some (ist (negb b) (if b then ifso else ifnot) rs m)
+  | _ => None (* TODO jumptable ? *)
+  end.
+
+(** Execution of a path in a single step *)
+
+Fixpoint path_step_istate ge (path:nat) (f: function) sp rs m pc: option istate :=
+  match path with
+  | O => Some (ist true pc rs m)
+  | S p =>
+    SOME i <- (fn_code f)!pc IN
+    SOME st <- step_istate ge i sp rs m IN
+    if st.(continue) then
+      path_step_istate ge p f sp st.(the_rs) st.(the_mem) st.(the_pc)
+    else
+      Some st
+  end.
+
+Definition find_function (pge: genv) (ros: reg + ident) (rs: regset) : option fundef :=
+  match ros with
+  | inl r => Genv.find_funct pge rs#r
+  | inr symb =>
+      match Genv.find_symbol pge symb with
+      | None => None
+      | Some b => Genv.find_funct_ptr pge b
+      end
+  end.
+
 Inductive stackframe : Type :=
   | Stackframe
              (res: reg)            (**r where to store the result *)
@@ -180,54 +224,10 @@ Definition state_RTL (s: state): RTL.state :=
   end.
 Coercion state_RTL: state >-> RTL.state.
 
-Definition step_istate (ge: RTL.genv) (i: instruction) (stack: list stackframe) (f: function) (sp: val) (rs: regset) (m: mem): option istate :=
-  match i with
-  | Inop pc' => Some (ist true pc' rs m)
-  | Iop op args res pc' =>
-      SOME v <- eval_operation ge sp op rs##args m IN
-      Some (ist true pc' (rs#res <- v) m)
-  | Iload chunk addr args dst pc' =>
-      SOME a <- eval_addressing ge sp addr rs##args IN
-      SOME v <- Mem.loadv chunk m a IN
-      Some (ist true pc' (rs#dst <- v) m)
-  | Istore chunk addr args src pc' =>
-      SOME a <- eval_addressing ge sp addr rs##args IN
-      SOME m' <- Mem.storev chunk m a rs#src IN
-      Some (ist true pc' rs m')
-  | Icond cond args ifso ifnot =>
-      SOME b <- eval_condition cond rs##args m IN
-      Some (ist (negb b) (if b then ifso else ifnot) rs m)
-  | _ => None (* TODO jumptable ? *)
-  end.
-
-(** Execution of a path in a single step *)
-
-Fixpoint path_step_istate ge (path:nat) stack (f: function) sp rs m pc: option istate :=
-  match path with
-  | O => Some (ist true pc rs m)
-  | S p => 
-    SOME i <- (fn_code f)!pc IN
-    SOME st <- step_istate ge i stack f sp rs m IN 
-    if st.(continue) then
-      path_step_istate ge p stack f sp st.(the_rs) st.(the_mem) st.(the_pc)
-    else
-      Some st
-  end.
-
-Definition find_function (pge: genv) (ros: reg + ident) (rs: regset) : option fundef :=
-  match ros with
-  | inl r => Genv.find_funct pge rs#r
-  | inr symb =>
-      match Genv.find_symbol pge symb with
-      | None => None
-      | Some b => Genv.find_funct_ptr pge b
-      end
-  end.
-
 Inductive path_last_step ge pge stack (f: function): val -> node -> regset -> mem -> trace -> state -> Prop :=
   | exec_istate i sp pc rs m st:
      (fn_code f)!pc = Some i ->
-     step_istate ge i stack f sp rs m = Some st ->
+     step_istate ge i sp rs m = Some st ->
      path_last_step ge pge stack f sp pc rs m
                     E0 (State stack f sp st.(the_pc) st.(the_rs) st.(the_mem))
   | exec_Icall sp pc rs m sig ros args res pc' fd:
@@ -263,11 +263,11 @@ Inductive path_last_step ge pge stack (f: function): val -> node -> regset -> me
 
 Inductive path_step ge pge (path:nat) stack f sp rs m pc: trace -> state -> Prop :=
   | exec_early_exit st:
-     path_step_istate ge path stack f sp rs m pc = Some st ->
+     path_step_istate ge path f sp rs m pc = Some st ->
      st.(continue) = false ->
      path_step ge pge path stack f sp rs m pc E0 (State stack f sp st.(the_pc) st.(the_rs) st.(the_mem))
   | exec_normal_exit st t s:
-     path_step_istate ge path stack f sp rs m pc = Some st ->
+     path_step_istate ge path f sp rs m pc = Some st ->
      st.(continue) = true ->
      path_last_step ge pge stack f sp st.(the_pc) st.(the_rs) st.(the_mem) t s ->
      path_step ge pge path stack f sp rs m pc t s.
@@ -346,9 +346,9 @@ This way can be viewed as a correctness property: all transitions in RTLpath are
 
 Local Hint Resolve RTL.exec_Inop RTL.exec_Iop RTL.exec_Iload RTL.exec_Istore RTL.exec_Icond.
 
-Lemma step_istate_correct ge i stack f sp rs m st :
-  step_istate ge i stack f sp rs m = Some st -> 
-  forall pc, (fn_code f)!pc = Some i -> 
+Lemma step_istate_correct ge i stack (f:function) sp rs m st :
+  step_istate ge i sp rs m = Some st ->
+  forall pc, (fn_code f)!pc = Some i ->
   RTL.step ge (State stack f sp pc rs m) E0 (State stack f sp st.(the_pc) st.(the_rs) st.(the_mem)).
 Proof.
   destruct i; simpl; try congruence; simplify_SOME x.
@@ -357,7 +357,7 @@ Qed.
 Local Hint Resolve star_refl.
 
 Lemma path_step_istate_correct ge path stack f sp: forall rs m pc st,
-  path_step_istate ge path stack f sp rs m pc = Some st -> 
+  path_step_istate ge path f sp rs m pc = Some st ->
   star RTL.step ge (State stack f sp pc rs m) E0 (State stack f sp st.(the_pc) st.(the_rs) st.(the_mem)).
 Proof.
   induction path; simpl; try_simplify_someHyps.
@@ -375,8 +375,8 @@ Proof.
 Qed.
 
 Lemma path_step_istate_correct_early_exit ge path stack f sp: forall rs m pc st,
-  path_step_istate ge path stack f sp rs m pc = Some st -> 
-  st.(continue) = false -> 
+  path_step_istate ge path f sp rs m pc = Some st ->
+  st.(continue) = false ->
   plus RTL.step ge (State stack f sp pc rs m) E0 (State stack f sp st.(the_pc) st.(the_rs) st.(the_mem)).
 Proof.
   destruct path; simpl; try_simplify_someHyps; try congruence.
@@ -551,16 +551,16 @@ Qed.
 Local Hint Resolve fn_entry_point_wf.
 Local Opaque path_entry.
 
-Lemma step_istate_successors ge i stack f sp rs m st:
-  step_istate ge i stack f sp rs m = Some st -> 
+Lemma step_istate_successors ge i sp rs m st:
+  step_istate ge i sp rs m = Some st -> 
   In (the_pc st) (successors_instr i).
 Proof.
   destruct i; simpl; try congruence; simplify_SOME x.
   destruct x; simpl in * |- *; intuition congruence.
 Qed.
 
-Lemma step_istate_normal_exit ge i stack f sp rs m st:
-  step_istate ge i stack f sp rs m = Some st ->
+Lemma step_istate_normal_exit ge i sp rs m st:
+  step_istate ge i sp rs m = Some st ->
   st.(continue) = true ->
   default_succ i = Some st.(the_pc).
 Proof.
@@ -568,9 +568,9 @@ Proof.
   destruct x; simpl in * |- *; try congruence.
 Qed.
 
-Lemma path_step_istate_normal_exit ge path stack f sp: forall rs m pc st,
+Lemma path_step_istate_normal_exit ge path f sp: forall rs m pc st,
   st.(continue) = true ->
-  path_step_istate ge path stack f sp rs m pc = Some st ->
+  path_step_istate ge path f sp rs m pc = Some st ->
   nth_default_succ (fn_code f) path pc = Some st.(the_pc).
 Proof.
   induction path; simpl. { try_simplify_someHyps. }
@@ -586,11 +586,11 @@ Qed.
 (* TODO: the three following lemmas could maybe simplified by introducing an auxiliary
     left-recursive definition equivalent to path_step_istate ?
 *)
-Lemma path_step_istate_step_right ge path stack f sp: forall rs m pc st i,
-  path_step_istate ge path stack f sp rs m pc = Some st ->
+Lemma path_step_istate_step_right ge path f sp: forall rs m pc st i,
+  path_step_istate ge path f sp rs m pc = Some st ->
   st.(continue) = true ->
   (fn_code f)!(st.(the_pc)) = Some i ->
-  step_istate ge i stack f sp st.(the_rs) st.(the_mem) = path_step_istate ge (S path) stack f sp rs m pc.
+  step_istate ge i sp st.(the_rs) st.(the_mem) = path_step_istate ge (S path) f sp rs m pc.
 Proof.
   induction path.
   + simpl; intros; try_simplify_someHyps. simplify_SOME st.
@@ -603,15 +603,15 @@ Proof.
     * intros; congruence.
 Qed.
 
-Lemma path_step_istate_inversion_early ge path stack f sp: forall rs m pc st,
-  path_step_istate ge path stack f sp rs m pc = Some st ->
+Lemma path_step_istate_inversion_early ge path f sp: forall rs m pc st,
+  path_step_istate ge path f sp rs m pc = Some st ->
   (continue st)=false ->
   exists st0 i path0,
     (path > path0)%nat /\
-    path_step_istate ge path0 stack f sp rs m pc = Some st0 /\ 
+    path_step_istate ge path0 f sp rs m pc = Some st0 /\ 
     st0.(continue) = true /\ 
     (fn_code f)!(st0.(the_pc)) = Some i /\
-    step_istate ge i stack f sp st0.(the_rs) st0.(the_mem) = Some st.
+    step_istate ge i sp st0.(the_rs) st0.(the_mem) = Some st.
 Proof.
   induction path as [|path]; simpl.
   - intros; try_simplify_someHyps; try congruence.
@@ -629,11 +629,11 @@ Proof.
       omega.
 Qed.
 
-Lemma path_step_istate_resize ge path0 path1 stack f sp rs m pc st: 
+Lemma path_step_istate_resize ge path0 path1 f sp rs m pc st: 
  (path0 <= path1)%nat ->
-  path_step_istate ge path0 stack f sp rs m pc = Some st ->
+  path_step_istate ge path0 f sp rs m pc = Some st ->
   (continue st)=false ->
-  path_step_istate ge path1 stack f sp rs m pc = Some st.
+  path_step_istate ge path1 f sp rs m pc = Some st.
 Proof.
   induction 1 as [|path1]; simpl; auto.
   intros PSTEP CONT. exploit IHle; auto. clear PSTEP IHle H path0.
@@ -649,8 +649,8 @@ Inductive is_early_exit pc: instruction -> Prop :=
      is_early_exit pc (Icond cond args pc ifnot)
  . (* TODO add jumptable here ? *)
 
-Lemma step_istate_early_exit ge i stack f sp rs m st :
-  step_istate ge i stack f sp rs m = Some st -> 
+Lemma step_istate_early_exit ge i sp rs m st :
+  step_istate ge i sp rs m = Some st -> 
   st.(continue) = false -> 
   st.(the_rs) = rs /\ st.(the_mem) = m /\ is_early_exit st.(the_pc) i.
 Proof.
@@ -726,7 +726,7 @@ Inductive match_inst_states_goal (idx: nat) (s1:RTL.state): state -> Prop :=
   | State_match path stack f sp pc rs m s2:
     (fn_path f)!pc = Some path ->
     (idx <= path)%nat ->
-      path_step_istate ge (path-idx) stack f sp rs m pc = Some s2 ->
+      path_step_istate ge (path-idx) f sp rs m pc = Some s2 ->
       s1 = State stack f sp s2.(the_pc) s2.(the_rs) s2.(the_mem) ->
       match_inst_states_goal idx s1 (State stack f sp pc rs m).
 
@@ -742,14 +742,14 @@ Lemma step_istate_complete t i stack f sp rs m pc s':
   RTL.step ge (State stack f sp pc rs m) t s' ->
   (fn_code f)!pc = Some i -> 
   default_succ i <> None -> 
-  t = E0 /\ exists st, step_istate ge i stack f sp rs m = Some st /\ s'=(State stack f sp st.(the_pc) st.(the_rs) st.(the_mem)).
+  t = E0 /\ exists st, step_istate ge i sp rs m = Some st /\ s'=(State stack f sp st.(the_pc) st.(the_rs) st.(the_mem)).
 Proof.
   intros H X; inversion H; simpl; subst; try rewrite X in * |-; clear X; simplify_someHyps; try congruence;
   (split; auto); simplify_someHyps; eexists; split; simplify_someHyps; eauto.
 Qed.
 
 Lemma stuttering path idx stack f sp rs m pc st t s1':
-   path_step_istate ge (path-(S idx)) stack f sp rs m pc = Some st ->
+   path_step_istate ge (path-(S idx)) f sp rs m pc = Some st ->
    (fn_path f)!pc = Some path ->
    (S idx <= path)%nat ->
    st.(continue) = true ->
@@ -769,7 +769,7 @@ Proof.
 Qed.
 
 Lemma normal_exit path stack f sp rs m pc st t s1':
-   path_step_istate ge path stack f sp rs m pc = Some st ->
+   path_step_istate ge path f sp rs m pc = Some st ->
    (fn_path f)!pc = Some path ->
    st.(continue) = true ->
    RTL.step ge (State stack f sp st.(the_pc) st.(the_rs) st.(the_mem)) t s1' ->
@@ -834,7 +834,7 @@ Proof.
 Qed.
 
 Lemma path_step_complete stack f sp rs m pc t s1' idx path st:
-  path_step_istate ge (path-idx) stack f sp rs m pc = Some st ->
+  path_step_istate ge (path-idx) f sp rs m pc = Some st ->
   (fn_path f)!pc = Some path ->
   (idx <= path)%nat ->
   RTL.step ge (State stack f sp st.(the_pc) st.(the_rs) st.(the_mem)) t s1' ->
