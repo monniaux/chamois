@@ -31,6 +31,12 @@ Scheme sval_mut := Induction for sval Sort Prop
 with list_sval_mut := Induction for list_sval Sort Prop
 with smem_mut := Induction for smem Sort Prop.
 
+Fixpoint list_val_inj (l: list sval): list_sval :=
+  match l with
+  | nil => Snil
+  | v::l => Scons v (list_val_inj l)
+  end.
+
 Local Open Scope option_monad_scope.
 
 Fixpoint sval_eval (sge: sgenv) (sv: sval) (rs: regset) (m0: mem): option val :=
@@ -66,46 +72,56 @@ with smem_eval (sge: sgenv) (sm: smem) (rs: regset) (m0: mem): option mem :=
 
 Record local_istate := { pre: sgenv -> regset -> mem -> Prop; the_sreg: reg -> sval; the_smem: smem }.
 
-(*
-Definition assign (rs: reg -> sval) (x:reg) (sv: sval): reg -> sval
-  := fun y => if Pos.eq_dec x y then sv else rs y.
-*)
-
 Record cond_istate := { the_cond: condition; cond_args: list_sval; cond_ist: local_istate; cond_ifso: node }.
 
 (* symbolic internal state *)
-Record s_istate := Sist { the_pc: node; early_exit: list cond_istate; curr: local_istate }. 
+Record s_istate := { the_pc: node; early_exit: list cond_istate; curr: local_istate + cond_istate }. 
 
-Fixpoint list_val_inj (l: list sval): list_sval :=
-  match l with
-  | nil => Snil
-  | v::l => Scons v (list_val_inj l)
+Definition get_curr (st:s_istate): local_istate :=
+  match st.(curr) with
+  | inl x => x
+  | inr x => x.(cond_ist)
   end.
 
+Definition sist (st: s_istate) (pc: node) (nxt: local_istate + cond_istate) :=
+   match st.(curr) with
+   | inl _ => {| the_pc := pc; early_exit := st.(early_exit); curr:= nxt |}
+   | inr cnd => {| the_pc := pc; early_exit := cnd::st.(early_exit); curr:=nxt |}
+   end.
+
 Definition sreg_set (st:local_istate) r (sv:sval) := 
-  {| pre:=(fun _ _ _ => False) ; (* TODO *)
+  {| pre:=(fun _ _ _ => True ) ; (* TODO *)
      the_sreg:=fun y => if Pos.eq_dec r y then sv else st.(the_sreg) y;
      the_smem:= st.(the_smem)|}.
 
+Definition smem_set (st:local_istate) (chunk:memory_chunk) (addr:addressing) (lsv:list_sval) (srce: sval) := 
+  {| pre:=(fun _ _ _ => True ) ; (* TODO *)
+     the_sreg:= st.(the_sreg);
+     the_smem:= Sstore st.(the_smem) chunk addr lsv srce |}.
+
+(* one internal step of symbolic execution *)
 Definition symb_istep (i: instruction) (st: s_istate) : option s_istate := 
   match i with
-  | Inop pc' => Some (Sist pc' st.(early_exit) st.(curr))
-  | Iop op args res pc' =>
-      let rs := st.(curr).(the_sreg) in
-      let vargs := list_val_inj (List.map rs args) in
-      let sv := Sop op vargs in
-      Some (Sist pc' st.(early_exit) (sreg_set st.(curr) res sv))
-(*  | Iload chunk addr args dst pc' =>
-      SOME a <- eval_addressing ge sp addr rs##args IN
-      SOME v <- Mem.loadv chunk m a IN
-      Some (ist true pc' (rs#dst <- v) m)
+  | Inop pc' => Some (sist st pc' (inl (get_curr st)))
+  | Iop op args dst pc' =>
+      let prev := get_curr st in
+      let vargs := list_val_inj (List.map prev.(the_sreg) args) in
+      let next := sreg_set prev dst (Sop op vargs) in
+      Some (sist st pc' (inl next))
+  | Iload chunk addr args dst pc' =>
+      let prev := get_curr st in
+      let vargs := list_val_inj (List.map prev.(the_sreg) args) in
+      let next := sreg_set prev dst (Sload prev.(the_smem) chunk addr vargs) in
+      Some (sist st pc' (inl next))
   | Istore chunk addr args src pc' =>
-      SOME a <- eval_addressing ge sp addr rs##args IN
-      SOME m' <- Mem.storev chunk m a rs#src IN
-      Some (ist true pc' rs m')
-  | Icond cond args ifso ifnot =>
-      SOME b <- eval_condition cond rs##args m IN
-      Some (ist (negb b) (if b then ifso else ifnot) rs m)
-*)
+      let prev := get_curr st in
+      let vargs := list_val_inj (List.map prev.(the_sreg) args) in
+      let next := smem_set prev chunk addr vargs (prev.(the_sreg) src) in
+      Some (sist st pc' (inl next))
+   | Icond cond args ifso ifnot =>
+      let prev := get_curr st in
+      let vargs := list_val_inj (List.map prev.(the_sreg) args) in
+      let next := {| the_cond:=cond; cond_args:=vargs; cond_ist := prev; cond_ifso := ifso |} in
+      Some (sist st ifnot (inr next)) 
   | _ => None (* TODO jumptable ? *)
   end.
