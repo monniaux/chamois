@@ -314,7 +314,7 @@ Proof.
   intros; destruct e; simpl; auto.
 Qed.
 
-Local Ltac inversion_SOME x :=
+Ltac inversion_SOME x :=
   try (eapply destruct_SOME; [ let x := fresh x in intro x | simpl; try congruence ]).
 
 Ltac simplify_someHyp :=
