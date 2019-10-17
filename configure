@@ -470,10 +470,7 @@ if test "$arch" = "mppa_k1c"; then
   system="linux"
 fi
 
-<<<<<<< HEAD
-=======
 #
->>>>>>> mppa-work
 # AArch64 (ARMv8 64 bits) Target Configuration
 #
 if test "$arch" = "aarch64"; then
