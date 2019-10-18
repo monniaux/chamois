@@ -19,6 +19,9 @@ Hypothesis eval_operation_mem_irrel: forall (ge: RTL.genv) sp o args m1 m2, mem_
 
 *)
 
+(** * Syntax and semantics of symbolic values *)
+
+
 Record sgenv := { 
   the_ge: RTL.genv;
   the_sp: val
@@ -115,7 +118,7 @@ Inductive sem_early_exit (sge: sgenv) (lx:list exit_istate) (rs0: regset) (m0: m
     sem_early_exit sge lx rs0 m0 rs m pc.
 
 
-(* Syntax and Semantics of symbolic internal state *)
+(** * Syntax and Semantics of symbolic internal state *)
 Record s_istate := { the_pc: node; early_exit: list exit_istate; curr: local_istate + exit_istate }. 
 
 Definition get_curr (st:s_istate): local_istate :=
@@ -145,6 +148,8 @@ Definition sem_option_istate (sge: sgenv) (st: s_istate) (rs0: regset) (m0: mem)
   forall is, ois = Some is <-> sem_istate sge st rs0 m0 is.
 *)
 
+(** * Symbolic execution of one internal step *)
+
 Definition sreg_set (st:local_istate) (r:reg) (sv:sval) :=
   {| pre:=(fun sge rs m => sval_eval sge (st.(the_sreg) r) rs m <> None /\ (st.(pre) sge rs m));
      the_sreg:=fun y => if Pos.eq_dec r y then sv else st.(the_sreg) y;
@@ -158,7 +163,6 @@ Definition smem_set (st:local_istate) (sm:smem) :=
 Definition sist (st: s_istate) (pc: node) (nxt: local_istate + exit_istate): option s_istate :=
    Some {| the_pc := pc; early_exit := get_exit st; curr:= nxt |}.
 
-(* one internal step of symbolic execution *)
 Definition symb_istep (i: instruction) (st: s_istate): option s_istate := 
   match i with
   | Inop pc' => 
@@ -242,6 +246,26 @@ Proof.
       try_simplify_someHyps.
 Qed.
 
+Lemma symb_istep_correct_None sge i st rs0 m0 rs m:
+  sem_local_istate sge (get_curr st) rs0 m0 rs m ->
+  symb_istep i st = None -> 
+  step_istate sge.(the_ge) i sge.(the_sp) rs m = None.
+Proof.
+  intros (PRE & MEM & REG).
+  destruct i; simpl; unfold sist, sem_istate, sem_local_istate; simpl; try_simplify_someHyps.
+Qed.
+
+Lemma symb_istep_preserv_early_exits i sge st rs0 m0 rs m pc st':
+  sem_early_exit sge (get_exit st) rs0 m0 rs m pc ->
+  symb_istep i st = Some st' ->
+  sem_early_exit sge (get_exit st') rs0 m0 rs m pc.
+Proof.
+  intros H.
+  destruct i; simpl; unfold sist, sem_istate, sem_local_istate; simpl; try_simplify_someHyps.
+  destruct H as [ext lx TAIL NYE COND INV PC].
+  econstructor; try (eapply is_tail_cons; eapply TAIL); eauto.
+Qed.
+
 Definition istate_eq ist1 ist2 :=
   ist1.(continue) = ist2.(continue) /\
   ist1.(RTLpath.the_pc) = ist2.(RTLpath.the_pc) /\
@@ -302,4 +326,57 @@ Proof.
     rewrite MEM in COND.
     rewrite COND. eexists; intuition eauto. simpl.
     generalize (REG r); rewrite REG1. congruence.
+Qed.
+
+
+
+(** * Symbolic execution of the internal steps of a path *)
+Fixpoint symb_isteps (path:nat) (f: function) (st: s_istate): option s_istate :=
+  match path with
+  | O => sist st st.(the_pc) (inl (get_curr st))
+  | S p =>
+    SOME i <- (fn_code f)!(st.(the_pc)) IN
+    match symb_istep i st with
+    | Some st1 => symb_isteps p f st1
+    | None => sist st st.(the_pc) (inl (get_curr st))
+    end
+  end.
+
+Lemma symb_isteps_correct_false sge path f rs0 m0 st' is: 
+  is.(continue)=false -> 
+  forall st, sem_istate sge st rs0 m0 is -> 
+  symb_isteps path f st = Some st' ->
+  sem_istate sge st' rs0 m0 is.
+Proof.
+  Local Hint Resolve symb_istep_preserv_early_exits.
+  intros CONT; unfold sem_istate; rewrite CONT.
+  induction path; simpl.
+  + unfold sist; try_simplify_someHyps.
+  + intros st; inversion_SOME i.
+    destruct (symb_istep i st) as [st0|] eqn:STEP; eauto.
+    unfold sist; try_simplify_someHyps.
+Qed.
+
+Lemma symb_isteps_correct_true sge path f rs0 m0 st' is': forall st is,
+  is.(continue)=true -> 
+  sem_istate sge st rs0 m0 is -> 
+  symb_isteps path f st = Some st' ->
+  path_step_istate sge.(the_ge) path f sge.(the_sp) is.(the_rs) is.(the_mem) is.(RTLpath.the_pc) = Some is' ->
+  sem_istate sge st' rs0 m0 is'.
+Proof.
+  Local Hint Resolve symb_istep_correct symb_isteps_correct_false.
+  induction path; simpl.
+  + intros st is;
+    unfold sem_istate, sist in * |- *;
+    try_simplify_someHyps.
+    destruct is; simpl in * |- *; subst; intuition auto.
+  + intros st is CONT; unfold sem_istate at 1; rewrite CONT.
+    intros (LOCAL & PC & NYE).
+    rewrite <- PC.
+    inversion_SOME i; try_simplify_someHyps; intro Hi.
+    inversion_SOME is0.
+    destruct (symb_istep i st) eqn:STEP. 2: { erewrite symb_istep_correct_None; eauto. congruence. }
+    destruct (continue is0) eqn:CONT0; eauto.
+    (* continue is0 = false -> EARLY EXIT *)
+    try_simplify_someHyps; eauto.
 Qed.
