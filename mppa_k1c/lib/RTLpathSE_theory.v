@@ -160,33 +160,33 @@ Definition smem_set (st:local_istate) (sm:smem) :=
      the_sreg:= st.(the_sreg);
      the_smem:= sm |}.
 
-Definition sist (st: s_istate) (pc: node) (nxt: local_istate + exit_istate): option s_istate :=
-   Some {| the_pc := pc; early_exit := get_exit st; curr:= nxt |}.
+Definition sist (st: s_istate) (pc: node) (nxt: local_istate + exit_istate): s_istate :=
+   {| the_pc := pc; early_exit := get_exit st; curr:= nxt |}.
 
 Definition symb_istep (i: instruction) (st: s_istate): option s_istate := 
   match i with
   | Inop pc' => 
-      sist st pc' (inl (get_curr st))
+      Some (sist st pc' (inl (get_curr st)))
   | Iop op args dst pc' =>
       let prev := get_curr st in
       let vargs := list_val_inj (List.map prev.(the_sreg) args) in
       let next := sreg_set prev dst (Sop op vargs prev.(the_smem)) in
-      sist st pc' (inl next)
+      Some (sist st pc' (inl next))
   | Iload chunk addr args dst pc' =>
       let prev := get_curr st in
       let vargs := list_val_inj (List.map prev.(the_sreg) args) in
       let next := sreg_set prev dst (Sload prev.(the_smem) chunk addr vargs) in
-      sist st pc' (inl next)
+      Some (sist st pc' (inl next))
   | Istore chunk addr args src pc' =>
       let prev := get_curr st in
       let vargs := list_val_inj (List.map prev.(the_sreg) args) in
       let next := smem_set prev (Sstore prev.(the_smem) chunk addr vargs (prev.(the_sreg) src)) in
-      sist st pc' (inl next)
+      Some (sist st pc' (inl next))
    | Icond cond args ifso ifnot =>
       let prev := get_curr st in
       let vargs := list_val_inj (List.map prev.(the_sreg) args) in
       let next := {| the_cond:=cond; cond_args:=vargs; exit_ist := prev; cond_ifso := ifso |} in
-      sist st ifnot (inr next) 
+      Some (sist st ifnot (inr next))
   | _ => None (* TODO jumptable ? *)
   end.
 
@@ -331,22 +331,20 @@ Qed.
 
 
 (** * Symbolic execution of the internal steps of a path *)
-Fixpoint symb_isteps (path:nat) (f: function) (st: s_istate): option s_istate :=
+Fixpoint symb_isteps (path:nat) (f: function) (st: s_istate): s_istate :=
   match path with
   | O => sist st st.(the_pc) (inl (get_curr st))
   | S p =>
-    SOME i <- (fn_code f)!(st.(the_pc)) IN
-    match symb_istep i st with
+    match (SOME i <- (fn_code f)!(st.(the_pc)) IN symb_istep i st) with
     | Some st1 => symb_isteps p f st1
     | None => sist st st.(the_pc) (inl (get_curr st))
     end
   end.
 
-Lemma symb_isteps_correct_false sge path f rs0 m0 st' is: 
+Lemma symb_isteps_correct_false sge path f rs0 m0 is: 
   is.(continue)=false -> 
   forall st, sem_istate sge st rs0 m0 is -> 
-  symb_isteps path f st = Some st' ->
-  sem_istate sge st' rs0 m0 is.
+  sem_istate sge (symb_isteps path f st) rs0 m0 is.
 Proof.
   Local Hint Resolve symb_istep_preserv_early_exits.
   intros CONT; unfold sem_istate; rewrite CONT.
@@ -354,15 +352,13 @@ Proof.
   + unfold sist; try_simplify_someHyps.
   + intros st; inversion_SOME i.
     destruct (symb_istep i st) as [st0|] eqn:STEP; eauto.
-    unfold sist; try_simplify_someHyps.
 Qed.
 
-Lemma symb_isteps_correct_true sge path f rs0 m0 st' is': forall st is,
+Lemma symb_isteps_correct_true sge path f rs0 m0 is': forall st is,
   is.(continue)=true -> 
   sem_istate sge st rs0 m0 is -> 
-  symb_isteps path f st = Some st' ->
   path_step_istate sge.(the_ge) path f sge.(the_sp) is.(the_rs) is.(the_mem) is.(RTLpath.the_pc) = Some is' ->
-  sem_istate sge st' rs0 m0 is'.
+  sem_istate sge (symb_isteps path f st) rs0 m0 is'.
 Proof.
   Local Hint Resolve symb_istep_correct symb_isteps_correct_false.
   induction path; simpl.
