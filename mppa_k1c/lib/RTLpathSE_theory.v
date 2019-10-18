@@ -100,13 +100,8 @@ Definition seval_condition sge (cond: condition) (lsv: list_sval) (sm: smem) rs0
   SOME m <- smem_eval sge sm rs0 m0 IN
   eval_condition cond args m.
 
-Fixpoint have_not_yet_exit sge (lx: list exit_istate) rs0 m0: Prop :=
-  match lx with
-  | nil => True
-  | ext::lx => 
-     seval_condition sge ext.(the_cond) ext.(cond_args) ext.(exit_ist).(the_smem) rs0 m0 = Some false
-     /\ have_not_yet_exit sge lx rs0 m0
-  end.
+Definition have_not_yet_exit sge (lx: list exit_istate) rs0 m0: Prop :=
+  forall ext, List.In ext lx -> seval_condition sge ext.(the_cond) ext.(cond_args) ext.(exit_ist).(the_smem) rs0 m0 = Some false.
 
 Inductive sem_early_exit (sge: sgenv) (lx:list exit_istate) (rs0: regset) (m0: mem) rs m pc: Prop :=
   SEE_intro ext lx':
@@ -241,7 +236,9 @@ Proof.
     * unfold seval_condition.
       erewrite list_sval_eval_inj; simpl; auto.
       try_simplify_someHyps.
-    * intuition. unfold seval_condition.
+    * intuition. unfold have_not_yet_exit in * |- *. simpl.
+      intuition. subst. simpl.
+      unfold seval_condition.
       erewrite list_sval_eval_inj; simpl; auto.
       try_simplify_someHyps.
 Qed.
@@ -287,7 +284,7 @@ Proof.
   intros (PRE & MEM & REG) ((PRE1 & MEM1 & REG1) & PC & NYE); subst.
   destruct i; simpl; unfold sist, sem_istate, sem_local_istate; simpl in * |- *; try_simplify_someHyps.
   + (* Nop *)
-    intros MEM; eexists; intuition eauto; simpl.
+    intros; eexists; intuition eauto; simpl.
     generalize (REG1 r); rewrite REG; try congruence.
   + (* Op *)
     intros MEM.
@@ -320,11 +317,11 @@ Proof.
     eexists; intuition eauto; simpl.
     generalize (REG r0); rewrite REG1. congruence.
   + (* COND *) 
-    intros MEM. destruct NYE as (COND & NYE).
-    unfold seval_condition in COND.
-    erewrite list_sval_eval_inj in COND; simpl; auto.
-    rewrite MEM in COND.
-    rewrite COND. eexists; intuition eauto. simpl.
+    intros MEM.
+    exploit NYE. { simpl; eauto. }
+    simpl; unfold seval_condition; erewrite list_sval_eval_inj; simpl; auto.
+    rewrite MEM.
+    intro COND; rewrite COND. eexists; intuition eauto. simpl.
     generalize (REG r); rewrite REG1. congruence.
 Qed.
 
@@ -380,3 +377,39 @@ Proof.
     (* continue is0 = false -> EARLY EXIT *)
     try_simplify_someHyps; eauto.
 Qed.
+
+Lemma symb_isteps_complete sge path f rs0 m0 st' is': forall st is,
+  is.(continue)=true -> 
+  sem_istate sge st rs0 m0 is -> 
+  symb_isteps path f st = Some st' ->
+  sem_istate sge st' rs0 m0 is' ->
+  istate_eq_option is' (path_step_istate sge.(the_ge) path f sge.(the_sp) is.(the_rs) is.(the_mem) is.(RTLpath.the_pc)).
+Proof.
+  induction path.
+  + unfold sem_istate, istate_eq_option, istate_eq; simpl.
+    intros st is CONT; rewrite CONT.
+    intros ((PRE & EVAL & REG) & H & NYE).
+    unfold sist; intros Hst'; inversion_clear Hst'.
+    destruct (continue is') eqn: CONT'.
+    * simpl; intros ((PRE1 & EVAL1 & REG1) & H1).
+      eexists; intuition eauto; simpl; try congruence.
+      generalize (REG1 r); rewrite REG. congruence.
+    * intros [ext lx TAIL NYE1 COND INV PC].
+      exploit NYE. { eapply is_tail_in; eauto. }
+      congruence.
+  + simpl. unfold sem_istate at 1.
+    intros st is CONT; rewrite CONT.
+    intros (LOCAL & PC & NYE).
+    rewrite <- PC.
+    inversion_SOME i; try_simplify_someHyps; intro Hi.
+    destruct (symb_istep i st) eqn:STEP.
+    * inversion_SOME is0.
+      - destruct (continue is0) eqn:CONT0; eauto.
+        (* continue is0 = false -> EARLY EXIT *)
+        intros ISTEP Hst'.
+        admit.
+      - (* absurd case ?*) admit.
+    * unfold sist; intros Hst'; inversion_clear Hst'.
+      destruct i; simpl in * |- *; unfold sist in * |- *; try_simplify_someHyps.
+      (* TODO: unprovable. an assumption is missing on default_succ ? *)
+Abort.
