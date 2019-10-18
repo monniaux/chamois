@@ -49,39 +49,39 @@ Fixpoint list_val_inj (l: list sval): list_sval :=
 
 Local Open Scope option_monad_scope.
 
-Fixpoint sval_eval (sge: sgenv) (sv: sval) (rs: regset) (m0: mem): option val :=
+Fixpoint sval_eval (sge: sgenv) (sv: sval) (rs0: regset) (m0: mem): option val :=
   match sv with
-  | Sinput r => Some (rs#r)
+  | Sinput r => Some (rs0#r)
   | Sop op l sm =>
-     SOME args <- list_sval_eval sge l rs m0 IN
-     SOME m <- smem_eval sge sm rs m0 IN
+     SOME args <- list_sval_eval sge l rs0 m0 IN
+     SOME m <- smem_eval sge sm rs0 m0 IN
      eval_operation sge.(the_ge) sge.(the_sp) op args m
   | Sload sm chunk addr lsv =>
-     SOME args <- list_sval_eval sge lsv rs m0 IN
+     SOME args <- list_sval_eval sge lsv rs0 m0 IN
      SOME a <- eval_addressing sge.(the_ge) sge.(the_sp) addr args IN
-     SOME m <- smem_eval sge sm rs m0 IN
+     SOME m <- smem_eval sge sm rs0 m0 IN
      Mem.loadv chunk m a 
   end
-with list_sval_eval (sge: sgenv) (lsv: list_sval) (rs: regset) (m0: mem): option (list val) :=
+with list_sval_eval (sge: sgenv) (lsv: list_sval) (rs0: regset) (m0: mem): option (list val) :=
   match lsv with
   | Snil => Some nil
   | Scons sv lsv' => 
-    SOME v <- sval_eval sge sv rs m0 IN
-    SOME lv <- list_sval_eval sge lsv' rs m0 IN
+    SOME v <- sval_eval sge sv rs0 m0 IN
+    SOME lv <- list_sval_eval sge lsv' rs0 m0 IN
     Some (v::lv)
   end
-with smem_eval (sge: sgenv) (sm: smem) (rs: regset) (m0: mem): option mem :=
+with smem_eval (sge: sgenv) (sm: smem) (rs0: regset) (m0: mem): option mem :=
   match sm with
   | Sinit => Some m0
   | Sstore sm chunk addr lsv srce =>
-     SOME args <- list_sval_eval sge lsv rs m0 IN
+     SOME args <- list_sval_eval sge lsv rs0 m0 IN
      SOME a <- eval_addressing sge.(the_ge) sge.(the_sp) addr args IN
-     SOME m <- smem_eval sge sm rs m0 IN
-     SOME sv <- sval_eval sge srce rs m0 IN
+     SOME m <- smem_eval sge sm rs0 m0 IN
+     SOME sv <- sval_eval sge srce rs0 m0 IN
      Mem.storev chunk m a sv
   end.
 
-(* Local symbolic internal states *)
+(* Syntax and Semantics of local symbolic internal states *)
 Record local_istate := { pre: sgenv -> regset -> mem -> Prop; the_sreg: reg -> sval; the_smem: smem }.
 
 Definition sem_local_istate (sge: sgenv) (st: local_istate) (rs0: regset) (m0: mem) (rs: regset) (m: mem): Prop :=
@@ -89,30 +89,58 @@ Definition sem_local_istate (sge: sgenv) (st: local_istate) (rs0: regset) (m0: m
   /\ smem_eval sge st.(the_smem) rs0 m0 = Some m
   /\ forall (r:reg), sval_eval sge (st.(the_sreg) r) rs0 m0 = Some (rs#r).
 
-(* symbolic exit states *)
+(* Syntax and semantics of symbolic exit states *)
 Record exit_istate := { the_cond: condition; cond_args: list_sval; exit_ist: local_istate; cond_ifso: node }.
 
-(* symbolic internal state *)
+Definition seval_condition sge (cond: condition) (lsv: list_sval) (sm: smem) rs0 m0 : option bool :=
+  SOME args <- list_sval_eval sge lsv rs0 m0 IN
+  SOME m <- smem_eval sge sm rs0 m0 IN
+  eval_condition cond args m.
+
+Fixpoint have_not_yet_exit sge (lx: list exit_istate) rs0 m0: Prop :=
+  match lx with
+  | nil => True
+  | ext::lx => 
+     seval_condition sge ext.(the_cond) ext.(cond_args) ext.(exit_ist).(the_smem) rs0 m0 = Some false
+     /\ have_not_yet_exit sge lx rs0 m0
+  end.
+
+Inductive sem_early_exit (sge: sgenv) (lx:list exit_istate) (rs0: regset) (m0: mem) rs m pc: Prop :=
+  SEE_intro ext lx':
+    is_tail (ext::lx') lx ->
+    have_not_yet_exit sge lx' rs0 m0 ->
+    seval_condition sge ext.(the_cond) ext.(cond_args) ext.(exit_ist).(the_smem) rs0 m0 = Some true ->
+    sem_local_istate sge ext.(exit_ist) rs0 m0 rs m ->
+    ext.(cond_ifso) = pc ->
+    sem_early_exit sge lx rs0 m0 rs m pc.
+
+
+(* Syntax and Semantics of symbolic internal state *)
 Record s_istate := { the_pc: node; early_exit: list exit_istate; curr: local_istate + exit_istate }. 
 
 Definition get_curr (st:s_istate): local_istate :=
-  match st.(curr) with
+  let (_,_,c) := st in
+  match c with
   | inl x => x
   | inr x => x.(exit_ist)
   end.
 
 Definition get_exit (st:s_istate): list exit_istate :=
-  match st.(curr) with
+  let (_,_,c) := st in
+  match c with
   | inl _ => st.(early_exit)
   | inr cnd => cnd::(st.(early_exit))
   end.
 
 Definition sem_istate (sge: sgenv) (st: s_istate) (rs0: regset) (m0: mem) (is: istate): Prop :=
   if (is.(continue)) 
-  then sem_local_istate sge (get_curr st) rs0 m0 is.(the_rs) is.(the_mem) /\ st.(the_pc) = is.(RTLpath.the_pc)
-  else exists ext, List.In ext (get_exit st) /\ sem_local_istate sge ext.(exit_ist) rs0 m0 is.(the_rs) is.(the_mem) /\ ext.(cond_ifso) = is.(RTLpath.the_pc).
+  then 
+    sem_local_istate sge (get_curr st) rs0 m0 is.(the_rs) is.(the_mem) 
+    /\ st.(the_pc) = is.(RTLpath.the_pc)
+    /\ have_not_yet_exit sge (get_exit st) rs0 m0
+  else sem_early_exit sge (get_exit st) rs0 m0 is.(the_rs) is.(the_mem) is.(RTLpath.the_pc).
 
-(*
+(* The equality on istate below is not general enough... See [istate_eq] below...
 Definition sem_option_istate (sge: sgenv) (st: s_istate) (rs0: regset) (m0: mem) (ois: option istate): Prop :=
   forall is, ois = Some is <-> sem_istate sge st rs0 m0 is.
 *)
@@ -171,11 +199,12 @@ Qed.
 
 Lemma symb_istep_correct sge i st rs0 m0 rs m st' is:
   sem_local_istate sge (get_curr st) rs0 m0 rs m ->
+  have_not_yet_exit sge (get_exit st) rs0 m0 ->
   symb_istep i st = Some st' -> 
   step_istate sge.(the_ge) i sge.(the_sp) rs m = Some is ->
   sem_istate sge st' rs0 m0 is.
 Proof.
-  intros (PRE & MEM & REG).
+  intros (PRE & MEM & REG) NYE.
   destruct i; simpl; unfold sist, sem_istate, sem_local_istate; simpl; try_simplify_someHyps.
   + (* Op *)
     inversion_SOME v. try_simplify_someHyps.
@@ -201,8 +230,16 @@ Proof.
       erewrite REG.
       try_simplify_someHyps.
   + (* COND *)
+    Local Hint Resolve is_tail_refl.
+    Local Hint Unfold sem_local_istate.
     inversion_SOME b. destruct b; try_simplify_someHyps.
-    intros EVALCOND EVALMEM; eexists; intuition eauto.
+    intros EVALCOND EVALMEM; econstructor; eauto; simpl.
+    * unfold seval_condition.
+      erewrite list_sval_eval_inj; simpl; auto.
+      try_simplify_someHyps.
+    * intuition. unfold seval_condition.
+      erewrite list_sval_eval_inj; simpl; auto.
+      try_simplify_someHyps.
 Qed.
 
 Definition istate_eq ist1 ist2 :=
@@ -223,13 +260,11 @@ Lemma symb_istep_complete sge i st rs0 m0 rs m st' is:
 Proof.
   unfold sem_istate, istate_eq_option, istate_eq; destruct is as [c pc rs1 m1]; simpl.
   intro; subst.
-  intros (PRE & MEM & REG) ((PRE1 & MEM1 & REG1) & PC); subst.
+  intros (PRE & MEM & REG) ((PRE1 & MEM1 & REG1) & PC & NYE); subst.
   destruct i; simpl; unfold sist, sem_istate, sem_local_istate; simpl in * |- *; try_simplify_someHyps.
   + (* Nop *)
-    intros MEM MEM1; eexists; intuition eauto; simpl.
-    - generalize (REG1 r). unfold get_curr at 1; simpl.
-      rewrite REG; try congruence.
-    - unfold get_curr at 1 in MEM1; simpl in MEM1; congruence.
+    intros MEM; eexists; intuition eauto; simpl.
+    generalize (REG1 r); rewrite REG; try congruence.
   + (* Op *)
     intros MEM.
     generalize (REG1 r); destruct (Pos.eq_dec r r); try congruence; simpl.
@@ -261,12 +296,10 @@ Proof.
     eexists; intuition eauto; simpl.
     generalize (REG r0); rewrite REG1. congruence.
   + (* COND *) 
-    intros MEM MEM1.
-    unfold get_curr at 1 in REG1; 
-    unfold get_curr at 1 in PRE1; 
-    unfold get_curr at 1 in MEM1; 
-    simpl in * |-.
-    (* TODO: A REVOIR. Il faut exprimer le fait que toutes les conditions sur les sorties intermediaires ont repondu "false"
-       depuis rs0, m0
-    *)
-Admitted.
+    intros MEM. destruct NYE as (COND & NYE).
+    unfold seval_condition in COND.
+    erewrite list_sval_eval_inj in COND; simpl; auto.
+    rewrite MEM in COND.
+    rewrite COND. eexists; intuition eauto. simpl.
+    generalize (REG r); rewrite REG1. congruence.
+Qed.
