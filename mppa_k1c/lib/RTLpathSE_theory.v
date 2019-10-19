@@ -333,10 +333,8 @@ Fixpoint symb_isteps (path:nat) (f: function) (st: s_istate): option s_istate :=
   | O => sist st st.(the_pc) (inl (get_curr st))
   | S p =>
     SOME i <- (fn_code f)!(st.(the_pc)) IN
-    match symb_istep i st with
-    | Some st1 => symb_isteps p f st1
-    | None => sist st st.(the_pc) (inl (get_curr st))
-    end
+    SOME st1 <- symb_istep i st IN
+    symb_isteps p f st1
   end.
 
 Lemma symb_isteps_correct_false sge path f rs0 m0 st' is: 
@@ -350,8 +348,7 @@ Proof.
   induction path; simpl.
   + unfold sist; try_simplify_someHyps.
   + intros st; inversion_SOME i.
-    destruct (symb_istep i st) as [st0|] eqn:STEP; eauto.
-    unfold sist; try_simplify_someHyps.
+    inversion_SOME st1; eauto.
 Qed.
 
 Lemma symb_isteps_correct_true sge path f rs0 m0 st' is': forall st is,
@@ -371,8 +368,8 @@ Proof.
     intros (LOCAL & PC & NYE).
     rewrite <- PC.
     inversion_SOME i; try_simplify_someHyps; intro Hi.
+    inversion_SOME st1.
     inversion_SOME is0.
-    destruct (symb_istep i st) eqn:STEP. 2: { erewrite symb_istep_correct_None; eauto. congruence. }
     destruct (continue is0) eqn:CONT0; eauto.
     (* continue is0 = false -> EARLY EXIT *)
     try_simplify_someHyps; eauto.
@@ -402,14 +399,13 @@ Proof.
     intros (LOCAL & PC & NYE).
     rewrite <- PC.
     inversion_SOME i; try_simplify_someHyps; intro Hi.
-    destruct (symb_istep i st) eqn:STEP.
-    * inversion_SOME is0.
-      - destruct (continue is0) eqn:CONT0; eauto.
-        (* continue is0 = false -> EARLY EXIT *)
-        intros ISTEP Hst'.
-        admit.
-      - (* absurd case ?*) admit.
-    * unfold sist; intros Hst'; inversion_clear Hst'.
-      destruct i; simpl in * |- *; unfold sist in * |- *; try_simplify_someHyps.
+    inversion_SOME st1.
+    inversion_SOME is0.
+    * destruct (continue is0) eqn:CONT0; eauto.
+      (* continue is0 = false -> EARLY EXIT *)
+      intros ISTEP Hst1 Hst'.
+      admit.
+    * destruct i; simpl in * |- *; unfold sist in * |- *; try_simplify_someHyps.
       (* TODO: unprovable. an assumption is missing on default_succ ? *)
 Abort.
+
