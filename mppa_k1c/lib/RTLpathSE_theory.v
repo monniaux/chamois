@@ -92,6 +92,11 @@ Definition sem_local_istate (sge: sgenv) (st: local_istate) (rs0: regset) (m0: m
   /\ smem_eval sge st.(the_smem) rs0 m0 = Some m
   /\ forall (r:reg), sval_eval sge (st.(the_sreg) r) rs0 m0 = Some (rs#r).
 
+Definition has_aborted_on_basic (sge: sgenv) (st: local_istate) (rs0: regset) (m0: mem): Prop :=
+  ~(st.(pre) sge rs0 m0)
+  \/ smem_eval sge st.(the_smem) rs0 m0 = None
+  \/ exists (r: reg), sval_eval sge (st.(the_sreg) r) rs0 m0 = None.
+
 (* Syntax and semantics of symbolic exit states *)
 Record exit_istate := { the_cond: condition; cond_args: list_sval; exit_ist: local_istate; cond_ifso: node }.
 
@@ -100,13 +105,16 @@ Definition seval_condition sge (cond: condition) (lsv: list_sval) (sm: smem) rs0
   SOME m <- smem_eval sge sm rs0 m0 IN
   eval_condition cond args m.
 
-Definition have_not_yet_exit sge (lx: list exit_istate) rs0 m0: Prop :=
+Definition has_not_yet_exit sge (lx: list exit_istate) rs0 m0: Prop :=
   forall ext, List.In ext lx -> seval_condition sge ext.(the_cond) ext.(cond_args) ext.(exit_ist).(the_smem) rs0 m0 = Some false.
+
+Definition has_aborted_on_test sge (lx: list exit_istate) rs0 m0: Prop :=
+  exists ext,  List.In ext lx /\ seval_condition sge ext.(the_cond) ext.(cond_args) ext.(exit_ist).(the_smem) rs0 m0 = None.
 
 Inductive sem_early_exit (sge: sgenv) (lx:list exit_istate) (rs0: regset) (m0: mem) rs m pc: Prop :=
   SEE_intro ext lx':
     is_tail (ext::lx') lx ->
-    have_not_yet_exit sge lx' rs0 m0 ->
+    has_not_yet_exit sge lx' rs0 m0 ->
     seval_condition sge ext.(the_cond) ext.(cond_args) ext.(exit_ist).(the_smem) rs0 m0 = Some true ->
     sem_local_istate sge ext.(exit_ist) rs0 m0 rs m ->
     ext.(cond_ifso) = pc ->
@@ -135,13 +143,30 @@ Definition sem_istate (sge: sgenv) (st: s_istate) (rs0: regset) (m0: mem) (is: i
   then 
     sem_local_istate sge (get_curr st) rs0 m0 is.(the_rs) is.(the_mem) 
     /\ st.(the_pc) = is.(RTLpath.the_pc)
-    /\ have_not_yet_exit sge (get_exit st) rs0 m0
+    /\ has_not_yet_exit sge (get_exit st) rs0 m0
   else sem_early_exit sge (get_exit st) rs0 m0 is.(the_rs) is.(the_mem) is.(RTLpath.the_pc).
 
-(* The equality on istate below is not general enough... See [istate_eq] below...
-Definition sem_option_istate (sge: sgenv) (st: s_istate) (rs0: regset) (m0: mem) (ois: option istate): Prop :=
-  forall is, ois = Some is <-> sem_istate sge st rs0 m0 is.
+Definition has_aborted (sge: sgenv) (st: s_istate) (rs0: regset) (m0: mem): Prop :=
+    has_aborted_on_basic sge (get_curr st) rs0 m0
+ \/ has_aborted_on_test sge (get_exit st) rs0 m0.
+
+
+Definition sem_option_istate sge (st: s_istate) rs0 m0 (ois: option istate): Prop :=
+  match ois with
+  | Some is => sem_istate sge st rs0 m0 is
+  | None => has_aborted sge st rs0 m0
+  end.
+
+Definition sem_option2_istate sge (ost: option s_istate) rs0 m0 (ois: option istate) : Prop :=
+  match ost with
+  | Some st => sem_option_istate sge st rs0 m0 ois
+  | None => ois=None
+  end.
+
+
+(** TODO: Lemmes de correction/complétudes ci-dessous à généraliser en utilisant sem_option2_istate !!!
 *)
+
 
 (** * Symbolic execution of one internal step *)
 
@@ -198,7 +223,7 @@ Qed.
 
 Lemma symb_istep_correct sge i st rs0 m0 rs m st' is:
   sem_local_istate sge (get_curr st) rs0 m0 rs m ->
-  have_not_yet_exit sge (get_exit st) rs0 m0 ->
+  has_not_yet_exit sge (get_exit st) rs0 m0 ->
   symb_istep i st = Some st' -> 
   step_istate sge.(the_ge) i sge.(the_sp) rs m = Some is ->
   sem_istate sge st' rs0 m0 is.
@@ -236,7 +261,7 @@ Proof.
     * unfold seval_condition.
       erewrite list_sval_eval_inj; simpl; auto.
       try_simplify_someHyps.
-    * intuition. unfold have_not_yet_exit in * |- *. simpl.
+    * intuition. unfold has_not_yet_exit in * |- *. simpl.
       intuition. subst. simpl.
       unfold seval_condition.
       erewrite list_sval_eval_inj; simpl; auto.
@@ -263,6 +288,8 @@ Proof.
   econstructor; try (eapply is_tail_cons; eapply TAIL); eauto.
 Qed.
 
+
+(* TODO: remove [istat_eq] ! This is useless (use sem_option2_istate instead !)
 Definition istate_eq ist1 ist2 :=
   ist1.(continue) = ist2.(continue) /\
   ist1.(RTLpath.the_pc) = ist2.(RTLpath.the_pc) /\
@@ -324,13 +351,13 @@ Proof.
     intro COND; rewrite COND. eexists; intuition eauto. simpl.
     generalize (REG r); rewrite REG1. congruence.
 Qed.
-
+*)
 
 
 (** * Symbolic execution of the internal steps of a path *)
 Fixpoint symb_isteps (path:nat) (f: function) (st: s_istate): option s_istate :=
   match path with
-  | O => sist st st.(the_pc) (inl (get_curr st))   (* NOT CLEAR: returning [Some st] allows better symmetry => right_assoc below *)
+  | O => sist st st.(the_pc) (inl (get_curr st))
   | S p =>
     SOME i <- (fn_code f)!(st.(the_pc)) IN
     SOME st1 <- symb_istep i st IN
@@ -375,7 +402,13 @@ Proof.
     try_simplify_someHyps; eauto.
 Qed.
 
-(* ISSUE with path=0 
+(*
+
+(* Remark: the properties are not true, because of path=0!
+
+  if we use [symb_isteps 0%nat f st = Some st], this works...
+ 
+*) 
 
 Lemma symb_isteps_right_assoc_decompose f path: forall st st',
   symb_isteps (S path) f st = Some st' ->
@@ -407,7 +440,13 @@ Proof.
 Qed.
 *)
 
-Lemma symb_isteps_complete sge path f rs0 m0 st' is': forall st is,
+
+(* PROPRIETE FAUSSE:
+
+il faut utiliser sem_option2_istate
+
+
+Lemma symb_isteps_complete sge path f rs0 m0 st': forall st,
   is.(continue)=true -> 
   sem_istate sge st rs0 m0 is -> 
   symb_isteps path f st = Some st' ->
@@ -442,6 +481,5 @@ Proof.
         admit.
     * destruct i; simpl in * |- *; unfold sist in * |- *; try_simplify_someHyps.
       - generalize H; inversion_SOME v; try congruence.
-      (* TODO: unprovable. an assumption is missing on default_succ ? *)
 Abort.
 *)
