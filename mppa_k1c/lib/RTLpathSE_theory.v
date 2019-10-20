@@ -330,7 +330,7 @@ Qed.
 (** * Symbolic execution of the internal steps of a path *)
 Fixpoint symb_isteps (path:nat) (f: function) (st: s_istate): option s_istate :=
   match path with
-  | O => sist st st.(the_pc) (inl (get_curr st))
+  | O => sist st st.(the_pc) (inl (get_curr st))   (* NOT CLEAR: returning [Some st] allows better symmetry => right_assoc below *)
   | S p =>
     SOME i <- (fn_code f)!(st.(the_pc)) IN
     SOME st1 <- symb_istep i st IN
@@ -375,18 +375,51 @@ Proof.
     try_simplify_someHyps; eauto.
 Qed.
 
+(* ISSUE with path=0 
+
+Lemma symb_isteps_right_assoc_decompose f path: forall st st',
+  symb_isteps (S path) f st = Some st' ->
+  exists st0, symb_isteps path f st = Some st0 /\ symb_isteps 1%nat f st0 = Some st'.
+Proof.
+  induction path; simpl; eauto.
+  intros st st'.
+  inversion_SOME i1.
+  inversion_SOME st1.
+  try_simplify_someHyps; eauto.
+Qed.
+
+Lemma symb_isteps_right_assoc_compose f path: forall st st0 st',
+  symb_isteps path f st = Some st0 ->
+  symb_isteps 1%nat f st0 = Some st' ->
+  symb_isteps (S path) f st = Some st'.
+Proof.
+  induction path.
+  + intros st st0 st' H. simpl in H.
+    try_simplify_someHyps; auto.
+  + intros st st0 st'.
+    assert (X:exists x, x=(S path)); eauto.
+    destruct X as [x X]. 
+    intros H1 H2. rewrite <- X.
+    generalize H1; clear H1. simpl.
+    inversion_SOME i1. intros Hi1; rewrite Hi1.
+    inversion_SOME st1. intros Hst1; rewrite Hst1.
+    subst; eauto.
+Qed.
+*)
+
 Lemma symb_isteps_complete sge path f rs0 m0 st' is': forall st is,
   is.(continue)=true -> 
   sem_istate sge st rs0 m0 is -> 
   symb_isteps path f st = Some st' ->
   sem_istate sge st' rs0 m0 is' ->
+  (* nth_default_succ (fn_code f) path st.(the_pc) <> None -> *)
   istate_eq_option is' (path_step_istate sge.(the_ge) path f sge.(the_sp) is.(the_rs) is.(the_mem) is.(RTLpath.the_pc)).
 Proof.
   induction path.
   + unfold sem_istate, istate_eq_option, istate_eq; simpl.
     intros st is CONT; rewrite CONT.
     intros ((PRE & EVAL & REG) & H & NYE).
-    unfold sist; intros Hst'; inversion_clear Hst'.
+    (* unfold sist; *) intros Hst'; inversion_clear Hst'.
     destruct (continue is') eqn: CONT'.
     * simpl; intros ((PRE1 & EVAL1 & REG1) & H1).
       eexists; intuition eauto; simpl; try congruence.
@@ -398,14 +431,17 @@ Proof.
     intros st is CONT; rewrite CONT.
     intros (LOCAL & PC & NYE).
     rewrite <- PC.
-    inversion_SOME i; try_simplify_someHyps; intro Hi.
-    inversion_SOME st1.
+    inversion_SOME i; intro Hi. rewrite Hi.
+    inversion_SOME st1. intros Hst1 Hst' SEMis' (* SUCC *) .
     inversion_SOME is0.
     * destruct (continue is0) eqn:CONT0; eauto.
-      (* continue is0 = false -> EARLY EXIT *)
-      intros ISTEP Hst1 Hst'.
-      admit.
+      (*- (* continue is0 = true *)
+        intros; eapply IHpath; eauto.
+        destruct i; simpl in * |- *; unfold sist in * |- *; try_simplify_someHyps.
+      - *) (* continue is0 = false -> EARLY EXIT *)
+        admit.
     * destruct i; simpl in * |- *; unfold sist in * |- *; try_simplify_someHyps.
+      - generalize H; inversion_SOME v; try congruence.
       (* TODO: unprovable. an assumption is missing on default_succ ? *)
 Abort.
-
+*)
