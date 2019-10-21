@@ -163,11 +163,6 @@ Definition sem_option2_istate sge (ost: option s_istate) rs0 m0 (ois: option ist
   | None => ois=None
   end.
 
-
-(** TODO: Lemmes de correction/complétudes ci-dessous à généraliser en utilisant sem_option2_istate !!!
-*)
-
-
 (** * Symbolic execution of one internal step *)
 
 Definition sreg_set (st:local_istate) (r:reg) (sv:sval) :=
@@ -230,6 +225,49 @@ Proof.
   destruct i; simpl; unfold sist, sem_istate, sem_local_istate; simpl; try_simplify_someHyps.
   destruct H as [ext lx TAIL NYE COND INV PC].
   econstructor; try (eapply is_tail_cons; eapply TAIL); eauto.
+Qed.
+
+Lemma sreg_set_preserv_has_aborted sge st rs0 m0 r sv:
+  has_aborted_on_basic sge st rs0 m0 ->
+  has_aborted_on_basic sge (sreg_set st r sv) rs0 m0.
+Proof.
+  unfold has_aborted_on_basic. simpl; intuition.
+  destruct H as [r1 H]. destruct (Pos.eq_dec r r1) as [TEST|TEST] eqn: HTEST.
+  - subst; rewrite H; intuition.
+  - right. right. exists r1. rewrite HTEST. auto.
+Qed.
+
+Lemma smem_set_preserv_has_aborted sge st rs0 m0 m:
+  has_aborted_on_basic sge st rs0 m0 ->
+  has_aborted_on_basic sge (smem_set st m) rs0 m0.
+Proof.
+  unfold has_aborted_on_basic. simpl; intuition.
+Qed.
+
+Lemma symb_istep_preserv_has_aborted i sge rs0 m0 st st': 
+  symb_istep i st = Some st' ->
+  has_aborted sge st rs0 m0 -> has_aborted sge st' rs0 m0.
+Proof.
+  Local Hint Resolve sreg_set_preserv_has_aborted smem_set_preserv_has_aborted.
+  unfold has_aborted.
+  destruct i; simpl; unfold sist, sem_istate, sem_local_istate; simpl; try_simplify_someHyps; intuition eauto.
+  (* COND *)
+  right. unfold has_aborted_on_test in * |- *.
+  destruct H as (ext & H1 & H2).
+  simpl; exists ext; intuition.
+Qed.
+
+Lemma symb_istep_WF i st:
+  symb_istep i st = None -> default_succ i = None.
+Proof.
+  destruct i; simpl; unfold sist; simpl; congruence.
+Qed.
+
+Lemma symb_istep_default_succ i st st':
+  symb_istep i st = Some st' -> default_succ i = Some (st'.(the_pc)).
+Proof.
+  destruct i; simpl; unfold sist; simpl; try congruence;
+  intro H; inversion_clear H; simpl; auto.
 Qed.
 
 Lemma symb_istep_correct sge i st rs0 m0 rs m:
@@ -345,44 +383,79 @@ Proof.
     inversion_SOME st1; eauto.
 Qed.
 
+Lemma symb_isteps_preserv_has_aborted sge path f rs0 m0 st': forall st, 
+  symb_isteps path f st = Some st' ->
+  has_aborted sge st rs0 m0 -> has_aborted sge st' rs0 m0.
+Proof.
+  Local Hint Resolve symb_istep_preserv_has_aborted.
+  induction path; simpl.
+  + unfold sist; try_simplify_someHyps.
+  + intros st; inversion_SOME i.
+    inversion_SOME st1; eauto.
+Qed.
 
-Lemma symb_isteps_correct_true sge path f rs0 m0: forall st is,
+Lemma symb_isteps_WF path f: forall st,
+  symb_isteps path f st = None -> nth_default_succ (fn_code f) path st.(the_pc) = None.
+Proof.
+  induction path; simpl.
+  + unfold sist. intuition congruence.
+  + intros st; destruct ((fn_code f) ! (the_pc st)); simpl; try tauto.
+    destruct (symb_istep i st) as [st1|] eqn: Hst1; simpl.
+    - intros; erewrite symb_istep_default_succ; eauto.
+    - intros; erewrite symb_istep_WF; eauto.
+Qed.
+
+(* remark: unused lemma ? *)
+Lemma symb_isteps_default_succ path f st': forall st,
+  symb_isteps path f st = Some st' -> nth_default_succ (fn_code f) path st.(the_pc) = Some st'.(the_pc).
+Proof.
+  induction path; simpl.
+  + unfold sist. intros st H. inversion_clear H; simpl; try congruence.
+  + intros st; destruct ((fn_code f) ! (the_pc st)); simpl; try congruence.
+    destruct (symb_istep i st) as [st1|] eqn: Hst1; simpl; try congruence.
+    intros; erewrite symb_istep_default_succ; eauto.
+Qed.
+
+Lemma symb_isteps_correct_true sge path (f:function) rs0 m0: forall st is,
   is.(continue)=true -> 
   sem_istate sge st rs0 m0 is -> 
-  (* nth_default_succ (fn_code f) path st.(the_pc) <> None -> *)
+  nth_default_succ (fn_code f) path st.(the_pc) <> None ->
   sem_option2_istate sge (symb_isteps path f st) rs0 m0
                          (path_step_istate sge.(the_ge) path f sge.(the_sp) is.(the_rs) is.(the_mem) is.(RTLpath.the_pc))
   .
 Proof.
-  Local Hint Resolve symb_isteps_correct_false.
+  Local Hint Resolve symb_isteps_correct_false symb_isteps_preserv_has_aborted symb_isteps_WF.
   induction path; simpl.
-  + intros st is CONT INV;
+  + intros st is CONT INV WF;
     unfold sem_istate, sist in * |- *;
     try_simplify_someHyps. simpl.
     destruct is; simpl in * |- *; subst; intuition auto.
   + intros st is CONT; unfold sem_istate at 1; rewrite CONT.
-    intros (LOCAL & PC & NYE).
+    intros (LOCAL & PC & NYE) WF.
     rewrite <- PC.
-    inversion_SOME i; intro Hi; rewrite Hi; simpl; auto.
+    inversion_SOME i; intro Hi; rewrite Hi in WF |- *; simpl; auto.
     exploit symb_istep_correct; eauto. 
     inversion_SOME st1; intros Hst1; erewrite Hst1; simpl.
     - inversion_SOME is1; intros His1;rewrite His1; simpl. 
-      * destruct (continue is1) eqn:CONT1; eauto.
+      * destruct (continue is1) eqn:CONT1.
+        (* continue is0 = true *)
+        intros; eapply IHpath; eauto.
+        destruct i; simpl in * |- *; unfold sist in * |- *; try_simplify_someHyps.
         (* continue is0 = false -> EARLY EXIT *)
         destruct (symb_isteps path f st1) as [st2|] eqn: Hst2; simpl; eauto.
-        admit. (* PB ici: il faut l'hypothèse nth_default_succ ? *)
+        destruct WF. erewrite symb_istep_default_succ; eauto.
         (* try_simplify_someHyps; eauto. *)
-      * destruct (symb_isteps path f st1) as [st2|] eqn: Hst2; simpl; auto.
-        admit.
+      * destruct (symb_isteps path f st1) as [st2|] eqn: Hst2; simpl; eauto.
     - intros His1;rewrite His1; simpl; auto.
-Admitted.
+Qed.
 
 (*
 
-(* Remark: the properties are not true, because of path=0!
+(* Remark: the properties below do not hold, because of path=0!
+   if we use [symb_isteps 0%nat f st = Some st], they hold...
 
-  if we use [symb_isteps 0%nat f st = Some st], this works...
- 
+   But these properties are probably not very useful for our goal.
+
 *) 
 
 Lemma symb_isteps_right_assoc_decompose f path: forall st st',
@@ -413,48 +486,4 @@ Proof.
     inversion_SOME st1. intros Hst1; rewrite Hst1.
     subst; eauto.
 Qed.
-*)
-
-
-(* PROPRIETE FAUSSE:
-
-il faut utiliser sem_option2_istate
-
-
-Lemma symb_isteps_complete sge path f rs0 m0 st': forall st,
-  is.(continue)=true -> 
-  sem_istate sge st rs0 m0 is -> 
-  symb_isteps path f st = Some st' ->
-  sem_istate sge st' rs0 m0 is' ->
-  (* nth_default_succ (fn_code f) path st.(the_pc) <> None -> *)
-  istate_eq_option is' (path_step_istate sge.(the_ge) path f sge.(the_sp) is.(the_rs) is.(the_mem) is.(RTLpath.the_pc)).
-Proof.
-  induction path.
-  + unfold sem_istate, istate_eq_option, istate_eq; simpl.
-    intros st is CONT; rewrite CONT.
-    intros ((PRE & EVAL & REG) & H & NYE).
-    (* unfold sist; *) intros Hst'; inversion_clear Hst'.
-    destruct (continue is') eqn: CONT'.
-    * simpl; intros ((PRE1 & EVAL1 & REG1) & H1).
-      eexists; intuition eauto; simpl; try congruence.
-      generalize (REG1 r); rewrite REG. congruence.
-    * intros [ext lx TAIL NYE1 COND INV PC].
-      exploit NYE. { eapply is_tail_in; eauto. }
-      congruence.
-  + simpl. unfold sem_istate at 1.
-    intros st is CONT; rewrite CONT.
-    intros (LOCAL & PC & NYE).
-    rewrite <- PC.
-    inversion_SOME i; intro Hi. rewrite Hi.
-    inversion_SOME st1. intros Hst1 Hst' SEMis' (* SUCC *) .
-    inversion_SOME is0.
-    * destruct (continue is0) eqn:CONT0; eauto.
-      (*- (* continue is0 = true *)
-        intros; eapply IHpath; eauto.
-        destruct i; simpl in * |- *; unfold sist in * |- *; try_simplify_someHyps.
-      - *) (* continue is0 = false -> EARLY EXIT *)
-        admit.
-    * destruct i; simpl in * |- *; unfold sist in * |- *; try_simplify_someHyps.
-      - generalize H; inversion_SOME v; try congruence.
-Abort.
 *)
