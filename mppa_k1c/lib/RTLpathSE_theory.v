@@ -221,62 +221,6 @@ Proof.
   try_simplify_someHyps.
 Qed.
 
-Lemma symb_istep_correct sge i st rs0 m0 rs m st' is:
-  sem_local_istate sge (get_curr st) rs0 m0 rs m ->
-  has_not_yet_exit sge (get_exit st) rs0 m0 ->
-  symb_istep i st = Some st' -> 
-  step_istate sge.(the_ge) i sge.(the_sp) rs m = Some is ->
-  sem_istate sge st' rs0 m0 is.
-Proof.
-  intros (PRE & MEM & REG) NYE.
-  destruct i; simpl; unfold sist, sem_istate, sem_local_istate; simpl; try_simplify_someHyps.
-  + (* Op *)
-    inversion_SOME v. try_simplify_someHyps.
-    intros EVALOP EVALMEM; intuition.
-    * exploit REG. try_simplify_someHyps.
-    * destruct (Pos.eq_dec r r0); [|rewrite Regmap.gso; auto].
-      subst; rewrite Regmap.gss; simpl; auto.
-      erewrite list_sval_eval_inj; simpl; auto.
-      rewrite EVALMEM, EVALOP; auto.
-  + (* LOAD *)
-    inversion_SOME a0. inversion_SOME v. try_simplify_someHyps.
-    intros LOAD EVALADD EVALMEM; intuition.
-    * exploit REG. try_simplify_someHyps.
-    * destruct (Pos.eq_dec r r0); [|rewrite Regmap.gso; auto].
-      subst; rewrite Regmap.gss; simpl.
-      erewrite list_sval_eval_inj; simpl; auto.
-      try_simplify_someHyps.
-  + (* STORE *)
-    inversion_SOME a0. inversion_SOME m'. try_simplify_someHyps.
-    intros STORE EVALADD EVALMEM; intuition.
-    * discriminate.
-    * erewrite list_sval_eval_inj; simpl; auto.
-      erewrite REG.
-      try_simplify_someHyps.
-  + (* COND *)
-    Local Hint Resolve is_tail_refl.
-    Local Hint Unfold sem_local_istate.
-    inversion_SOME b. destruct b; try_simplify_someHyps.
-    intros EVALCOND EVALMEM; econstructor; eauto; simpl.
-    * unfold seval_condition.
-      erewrite list_sval_eval_inj; simpl; auto.
-      try_simplify_someHyps.
-    * intuition. unfold has_not_yet_exit in * |- *. simpl.
-      intuition. subst. simpl.
-      unfold seval_condition.
-      erewrite list_sval_eval_inj; simpl; auto.
-      try_simplify_someHyps.
-Qed.
-
-Lemma symb_istep_correct_None sge i st rs0 m0 rs m:
-  sem_local_istate sge (get_curr st) rs0 m0 rs m ->
-  symb_istep i st = None -> 
-  step_istate sge.(the_ge) i sge.(the_sp) rs m = None.
-Proof.
-  intros (PRE & MEM & REG).
-  destruct i; simpl; unfold sist, sem_istate, sem_local_istate; simpl; try_simplify_someHyps.
-Qed.
-
 Lemma symb_istep_preserv_early_exits i sge st rs0 m0 rs m pc st':
   sem_early_exit sge (get_exit st) rs0 m0 rs m pc ->
   symb_istep i st = Some st' ->
@@ -288,71 +232,94 @@ Proof.
   econstructor; try (eapply is_tail_cons; eapply TAIL); eauto.
 Qed.
 
-
-(* TODO: remove [istat_eq] ! This is useless (use sem_option2_istate instead !)
-Definition istate_eq ist1 ist2 :=
-  ist1.(continue) = ist2.(continue) /\
-  ist1.(RTLpath.the_pc) = ist2.(RTLpath.the_pc) /\
-  (forall r, (ist1.(the_rs)#r) = ist2.(the_rs)#r) /\ 
-  ist1.(the_mem) = ist2.(the_mem).
-
-Definition istate_eq_option ist1 oist :=
-  exists ist2, oist = Some ist2 /\ istate_eq ist1 ist2.
- 
-Lemma symb_istep_complete sge i st rs0 m0 rs m st' is:
-  is.(continue) = true ->
+Lemma symb_istep_correct sge i st rs0 m0 rs m:
   sem_local_istate sge (get_curr st) rs0 m0 rs m ->
-  sem_istate sge st' rs0 m0 is ->
-  symb_istep i st = Some st' -> 
-  istate_eq_option is (step_istate sge.(the_ge) i sge.(the_sp) rs m).
+  has_not_yet_exit sge (get_exit st) rs0 m0 ->
+  sem_option2_istate sge (symb_istep i st) rs0 m0
+                         (step_istate sge.(the_ge) i sge.(the_sp) rs m).
 Proof.
-  unfold sem_istate, istate_eq_option, istate_eq; destruct is as [c pc rs1 m1]; simpl.
-  intro; subst.
-  intros (PRE & MEM & REG) ((PRE1 & MEM1 & REG1) & PC & NYE); subst.
-  destruct i; simpl; unfold sist, sem_istate, sem_local_istate; simpl in * |- *; try_simplify_someHyps.
+  intros (PRE & MEM & REG) NYE.
+  destruct i; simpl; auto.
   + (* Nop *)
-    intros; eexists; intuition eauto; simpl.
-    generalize (REG1 r); rewrite REG; try congruence.
+    unfold sem_istate, sem_local_istate; simpl; try_simplify_someHyps.
   + (* Op *)
-    intros MEM.
-    generalize (REG1 r); destruct (Pos.eq_dec r r); try congruence; simpl.
-    erewrite list_sval_eval_inj; simpl; auto.
-    rewrite MEM.
-    try_simplify_someHyps.
-    eexists; intuition eauto; simpl.
-    generalize (REG1 r0).
-    destruct (Pos.eq_dec r r0); [|rewrite Regmap.gso; congruence].
-    subst; rewrite Regmap.gss. auto.
+    inversion_SOME v; intros OP; simpl.
+    - unfold sem_istate, sem_local_istate; simpl; intuition.
+      * exploit REG. try_simplify_someHyps.
+      * destruct (Pos.eq_dec r r0); [|rewrite Regmap.gso; auto].
+        subst; rewrite Regmap.gss; simpl; auto.
+        erewrite list_sval_eval_inj; simpl; auto.
+        try_simplify_someHyps.
+    - unfold has_aborted, has_aborted_on_basic; simpl. 
+      left. right. right.
+      exists r. destruct (Pos.eq_dec r r); try congruence.
+      simpl. erewrite list_sval_eval_inj; simpl; auto.
+      try_simplify_someHyps.
   + (* LOAD *)
-    intros MEM.
-    generalize (REG1 r); destruct (Pos.eq_dec r r); try congruence; simpl.
-    erewrite list_sval_eval_inj; simpl; auto.
-    rewrite MEM.
-    inversion_SOME addr.
-    intros EVAL LOAD. rewrite EVAL, LOAD; simpl.
-    eexists; intuition eauto; simpl.
-    generalize (REG1 r0).
-    destruct (Pos.eq_dec r r0); [|rewrite Regmap.gso; congruence].
-    subst; rewrite Regmap.gss. auto.
-  + (* STORE *)
-    intros MEM.
-    generalize (REG r); destruct (Pos.eq_dec r r); try congruence; simpl.
-    intros Hr; rewrite Hr; simpl.
-    erewrite list_sval_eval_inj; simpl; auto.
-    inversion_SOME addr.
-    intros EVAL STORE. rewrite EVAL, STORE; simpl.
-    eexists; intuition eauto; simpl.
-    generalize (REG r0); rewrite REG1. congruence.
-  + (* COND *) 
-    intros MEM.
-    exploit NYE. { simpl; eauto. }
-    simpl; unfold seval_condition; erewrite list_sval_eval_inj; simpl; auto.
-    rewrite MEM.
-    intro COND; rewrite COND. eexists; intuition eauto. simpl.
-    generalize (REG r); rewrite REG1. congruence.
+    inversion_SOME a0; intros ADD.
+    { inversion_SOME v; intros LOAD; simpl.
+      - unfold sem_istate, sem_local_istate; simpl; intuition.
+        * exploit REG. try_simplify_someHyps.
+        * destruct (Pos.eq_dec r r0); [|rewrite Regmap.gso; auto].
+          subst; rewrite Regmap.gss; simpl.
+          erewrite list_sval_eval_inj; simpl; auto.
+          try_simplify_someHyps.
+      - unfold has_aborted, has_aborted_on_basic; simpl.
+        left. right. right.
+        exists r. destruct (Pos.eq_dec r r); try congruence.
+        simpl. erewrite list_sval_eval_inj; simpl; auto.
+        try_simplify_someHyps. }
+    { unfold has_aborted, has_aborted_on_basic; simpl. 
+      left. right. right.
+      exists r. destruct (Pos.eq_dec r r); try congruence.
+      simpl. erewrite list_sval_eval_inj; simpl; auto.
+      rewrite ADD; simpl; auto. }
+   + (* STORE *)
+    inversion_SOME a0; intros ADD.
+    { inversion_SOME m'; intros STORE; simpl.
+      - unfold sem_istate, sem_local_istate; simpl; intuition.
+        * congruence.
+        * erewrite list_sval_eval_inj; simpl; auto.
+          erewrite REG.
+          try_simplify_someHyps.
+      - unfold has_aborted, has_aborted_on_basic; simpl.
+        left. right. left.
+        erewrite list_sval_eval_inj; simpl; auto.
+        erewrite REG.
+        try_simplify_someHyps. }
+    { unfold has_aborted, has_aborted_on_basic; simpl.
+      left. right. left.
+      erewrite list_sval_eval_inj; simpl; auto.
+      erewrite ADD; simpl; auto. }
+   + (* COND *)
+    Local Hint Resolve is_tail_refl.
+    Local Hint Unfold sem_local_istate.
+    inversion_SOME b; intros COND.
+    { destruct b; simpl; unfold sem_istate, sem_local_istate; simpl.
+      - intros; econstructor; eauto; simpl.
+        unfold seval_condition.
+        erewrite list_sval_eval_inj; simpl; auto.
+        try_simplify_someHyps.
+      - intuition. unfold has_not_yet_exit in * |- *. simpl.
+        intuition. subst. simpl.
+        unfold seval_condition.
+        erewrite list_sval_eval_inj; simpl; auto.
+        try_simplify_someHyps. }
+    { unfold has_aborted, has_aborted_on_test; simpl.
+      right. eexists; intuition eauto. simpl.
+        unfold seval_condition.
+        erewrite list_sval_eval_inj; simpl; auto.
+        try_simplify_someHyps. }
 Qed.
-*)
 
+Lemma symb_istep_correct_None sge i st rs0 m0 rs m:
+  sem_local_istate sge (get_curr st) rs0 m0 rs m ->
+  symb_istep i st = None -> 
+  step_istate sge.(the_ge) i sge.(the_sp) rs m = None.
+Proof.
+  intros (PRE & MEM & REG).
+  destruct i; simpl; unfold sist, sem_istate, sem_local_istate; simpl; try_simplify_someHyps.
+Qed.
 
 (** * Symbolic execution of the internal steps of a path *)
 Fixpoint symb_isteps (path:nat) (f: function) (st: s_istate): option s_istate :=
@@ -378,29 +345,37 @@ Proof.
     inversion_SOME st1; eauto.
 Qed.
 
-Lemma symb_isteps_correct_true sge path f rs0 m0 st' is': forall st is,
+
+Lemma symb_isteps_correct_true sge path f rs0 m0: forall st is,
   is.(continue)=true -> 
   sem_istate sge st rs0 m0 is -> 
-  symb_isteps path f st = Some st' ->
-  path_step_istate sge.(the_ge) path f sge.(the_sp) is.(the_rs) is.(the_mem) is.(RTLpath.the_pc) = Some is' ->
-  sem_istate sge st' rs0 m0 is'.
+  (* nth_default_succ (fn_code f) path st.(the_pc) <> None -> *)
+  sem_option2_istate sge (symb_isteps path f st) rs0 m0
+                         (path_step_istate sge.(the_ge) path f sge.(the_sp) is.(the_rs) is.(the_mem) is.(RTLpath.the_pc))
+  .
 Proof.
-  Local Hint Resolve symb_istep_correct symb_isteps_correct_false.
+  Local Hint Resolve symb_isteps_correct_false.
   induction path; simpl.
-  + intros st is;
+  + intros st is CONT INV;
     unfold sem_istate, sist in * |- *;
-    try_simplify_someHyps.
+    try_simplify_someHyps. simpl.
     destruct is; simpl in * |- *; subst; intuition auto.
   + intros st is CONT; unfold sem_istate at 1; rewrite CONT.
     intros (LOCAL & PC & NYE).
     rewrite <- PC.
-    inversion_SOME i; try_simplify_someHyps; intro Hi.
-    inversion_SOME st1.
-    inversion_SOME is0.
-    destruct (continue is0) eqn:CONT0; eauto.
-    (* continue is0 = false -> EARLY EXIT *)
-    try_simplify_someHyps; eauto.
-Qed.
+    inversion_SOME i; intro Hi; rewrite Hi; simpl; auto.
+    exploit symb_istep_correct; eauto. 
+    inversion_SOME st1; intros Hst1; erewrite Hst1; simpl.
+    - inversion_SOME is1; intros His1;rewrite His1; simpl. 
+      * destruct (continue is1) eqn:CONT1; eauto.
+        (* continue is0 = false -> EARLY EXIT *)
+        destruct (symb_isteps path f st1) as [st2|] eqn: Hst2; simpl; eauto.
+        admit. (* PB ici: il faut l'hypothèse nth_default_succ ? *)
+        (* try_simplify_someHyps; eauto. *)
+      * destruct (symb_isteps path f st1) as [st2|] eqn: Hst2; simpl; auto.
+        admit.
+    - intros His1;rewrite His1; simpl; auto.
+Admitted.
 
 (*
 
