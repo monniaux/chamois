@@ -274,7 +274,7 @@ Lemma symb_istep_correct sge i st rs0 m0 rs m:
   sem_local_istate sge (get_curr st) rs0 m0 rs m ->
   has_not_yet_exit sge (get_exit st) rs0 m0 ->
   sem_option2_istate sge (symb_istep i st) rs0 m0
-                         (step_istate sge.(the_ge) i sge.(the_sp) rs m).
+                         (istep sge.(the_ge) i sge.(the_sp) rs m).
 Proof.
   intros (PRE & MEM & REG) NYE.
   destruct i; simpl; auto.
@@ -353,7 +353,7 @@ Qed.
 Lemma symb_istep_correct_None sge i st rs0 m0 rs m:
   sem_local_istate sge (get_curr st) rs0 m0 rs m ->
   symb_istep i st = None -> 
-  step_istate sge.(the_ge) i sge.(the_sp) rs m = None.
+  istep sge.(the_ge) i sge.(the_sp) rs m = None.
 Proof.
   intros (PRE & MEM & REG).
   destruct i; simpl; unfold sist, sem_istate, sem_local_istate; simpl; try_simplify_someHyps.
@@ -421,7 +421,7 @@ Lemma symb_isteps_correct_true sge path (f:function) rs0 m0: forall st is,
   sem_istate sge st rs0 m0 is -> 
   nth_default_succ (fn_code f) path st.(the_pc) <> None ->
   sem_option2_istate sge (symb_isteps path f st) rs0 m0
-                         (path_step_istate sge.(the_ge) path f sge.(the_sp) is.(the_rs) is.(the_mem) is.(RTLpath.the_pc))
+                         (isteps sge.(the_ge) path f sge.(the_sp) is.(the_rs) is.(the_mem) is.(RTLpath.the_pc))
   .
 Proof.
   Local Hint Resolve symb_isteps_correct_false symb_isteps_preserv_has_aborted symb_isteps_WF.
