@@ -77,21 +77,18 @@ Definition early_exit (i: instruction): option node := (* FIXME: for jumptable, 
 
 Definition path_map: Type := PTree.t nat.
 
-Definition path_entry (*c:code*) (pm: path_map) (n: node): Prop 
-  := pm!n = None -> False. 
-(* NB: In theory, we could relax the above [False] into [c!n=None], but this seems PEDANTIC in practice !
-   Indeed, in practice, the CFG will not have dandling node !
-*)
+Definition path_entry (c:code) (pm: path_map) (n: node): Prop 
+  := pm!n <> None /\ c!n <> None.
 
 Inductive wellformed_path (c:code) (pm: path_map): nat -> node -> Prop :=
   | wf_last_node i pc:
       c!pc = Some i ->
-      (forall n, List.In n (successors_instr i) -> path_entry (*c*) pm n) ->
+      (forall n, List.In n (successors_instr i) -> path_entry c pm n) ->
       wellformed_path c pm 0 pc
   | wf_internal_node path i pc pc':
       c!pc = Some i ->
       default_succ i = Some pc' ->
-      (forall n, early_exit i = Some n -> path_entry (*c*) pm n) ->
+      (forall n, early_exit i = Some n -> path_entry c pm n) ->
       wellformed_path c pm path pc' ->
       wellformed_path c pm (S path) pc.
 
@@ -108,7 +105,7 @@ Record function : Type :=
  { fn_RTL:> RTL.function;
    fn_path: path_map;
    (* condition 1 below: the entry-point of the code is an entry-point of a path *) 
-   fn_entry_point_wf: path_entry (*fn_RTL.(fn_code)*) fn_path fn_RTL.(fn_entrypoint); 
+   fn_entry_point_wf: path_entry fn_RTL.(fn_code) fn_path fn_RTL.(fn_entrypoint); 
    (* condition 2 below: the path_map is well-formed *) 
    fn_path_wf: wellformed_path_map fn_RTL.(fn_code) fn_path
  }.
@@ -516,7 +513,7 @@ Definition nth_default_succ_inst (c: code) (path:nat) pc: option instruction :=
 Lemma final_node_path f path pc:
    (fn_path f)!pc = Some path -> 
    exists i, nth_default_succ_inst (fn_code f) path pc = Some i 
-             /\ (forall n, List.In n (successors_instr i) -> path_entry (*fn_code f*) (fn_path f) n).
+             /\ (forall n, List.In n (successors_instr i) -> path_entry (fn_code f) (fn_path f) n).
 Proof.
   intros; exploit fn_path_wf; eauto.
   intro WF.
@@ -533,7 +530,7 @@ Lemma internal_node_path path f path0 pc:
    exists i pc',
       nth_default_succ_inst (fn_code f) path pc = Some i /\
       default_succ i = Some pc' /\
-      (forall n, early_exit i = Some n -> path_entry (*fn_code f*) (fn_path f) n).
+      (forall n, early_exit i = Some n -> path_entry (fn_code f) (fn_path f) n).
 Proof.
   intros; exploit fn_path_wf; eauto.
   intro WF; exploit (wellformed_suffix_path (fn_code f) (fn_path f) path0 (path0-path)); eauto. { omega. }
@@ -544,7 +541,7 @@ Proof.
   simplify_someHyps; eauto.
 Qed.
 
-Lemma initialize_path (*c*) pm n (*i*): (* PEDANTIC: c!n = Some i -> *) path_entry (*c*) pm n -> exists path, pm!n = Some path.
+Lemma initialize_path c pm n: path_entry c pm n -> exists path, pm!n = Some path.
 Proof.
   unfold path_entry; destruct pm!n; eauto. intuition congruence.
 Qed.
@@ -691,7 +688,7 @@ Qed.
 (** *** Definition of well-formed stacks and of match_states *)
 Definition wf_stf (st: stackframe): Prop :=
   match st with
-  | Stackframe res f sp pc rs => path_entry (*f.(fn_code)*) f.(fn_path) pc
+  | Stackframe res f sp pc rs => path_entry f.(fn_code) f.(fn_path) pc
   end.
 
 Definition wf_stackframe (stack: list stackframe): Prop :=
@@ -790,7 +787,7 @@ Proof.
     exploit (exec_istate ge pge); eauto.
     eexists; intuition eauto.
     unfold match_states, match_inst_states; simpl.
-    destruct (initialize_path (fn_path f) (the_pc st0)) as (path0 & Hpath0); eauto.
+    destruct (initialize_path (fn_code f) (fn_path f) (the_pc st0)) as (path0 & Hpath0); eauto.
     exists path0; intuition eauto.
     econstructor; eauto.
     * cutrewrite (path0-path0=0)%nat; simpl; eauto || omega.
@@ -813,7 +810,7 @@ Proof.
       intros; exploit exec_Ibuiltin; eauto.
       eexists; intuition eauto.
       unfold match_states, match_inst_states; simpl.
-      destruct (initialize_path (fn_path f) pc') as (path0 & Hpath0); eauto.
+      destruct (initialize_path (fn_code f) (fn_path f) pc') as (path0 & Hpath0); eauto.
       exists path0; intuition eauto.
       econstructor; eauto.
       * cutrewrite (path0-path0=0)%nat; simpl; eauto || omega.
@@ -822,7 +819,7 @@ Proof.
       intros; exploit exec_Ijumptable; eauto.
       eexists; intuition eauto.
       unfold match_states, match_inst_states; simpl.
-      destruct (initialize_path (fn_path f) pc') as (path0 & Hpath0); eauto.
+      destruct (initialize_path (fn_code f) (fn_path f) pc') as (path0 & Hpath0); eauto.
       exists path0; intuition eauto.
       econstructor; eauto.
       * cutrewrite (path0-path0=0)%nat; simpl; eauto || omega.
@@ -876,7 +873,7 @@ Proof.
       erewrite isteps_normal_exit in Hi'; eauto.
       clear pc' Hpc' STEP0 PSTEP0 BOUND0; try_simplify_someHyps; intros.
       destruct EARLY_EXIT as [cond args ifnot]; simpl in ENTRY;
-      destruct (initialize_path (fn_path f) pc0); eauto.
+      destruct (initialize_path (fn_code f) (fn_path f) pc0); eauto.
     }
     destruct HPATH0 as ([|path1] & Hpath1).
     * (* two step case *)
@@ -912,7 +909,7 @@ Proof.
     eexists; constructor 1.
     * eapply exec_function_internal; eauto.
     * unfold match_states, match_inst_states; simpl.
-      destruct (initialize_path (fn_path f) (fn_entrypoint (fn_RTL f))) as (path & Hpath); eauto.
+      destruct (initialize_path (fn_code f) (fn_path f) (fn_entrypoint (fn_RTL f))) as (path & Hpath); eauto.
       exists path. constructor; auto.
       econstructor; eauto.
       - cutrewrite (path-path=O)%nat; simpl; eauto.
@@ -931,7 +928,7 @@ Proof.
     * unfold match_states, match_inst_states; simpl.
       rewrite wf_stackframe_cons in WFSTACK.
       destruct WFSTACK as (H0 & H1); simpl in H0.
-      destruct (initialize_path (fn_path f0) pc0) as (path & Hpath); eauto.
+      destruct (initialize_path (fn_code f0) (fn_path f0) pc0) as (path & Hpath); eauto.
       exists path. constructor; auto.
       econstructor; eauto.
       - cutrewrite (path-path=O)%nat; simpl; eauto.
