@@ -122,33 +122,19 @@ Inductive sem_early_exit (sge: sgenv) (lx:list exit_istate) (rs0: regset) (m0: m
 
 
 (** * Syntax and Semantics of symbolic internal state *)
-Record s_istate := { the_pc: node; early_exit: list exit_istate; curr: local_istate + exit_istate }. 
-
-Definition get_curr (st:s_istate): local_istate :=
-  let (_,_,c) := st in
-  match c with
-  | inl x => x
-  | inr x => x.(exit_ist)
-  end.
-
-Definition get_exit (st:s_istate): list exit_istate :=
-  let (_,_,c) := st in
-  match c with
-  | inl _ => st.(early_exit)
-  | inr cnd => cnd::(st.(early_exit))
-  end.
+Record s_istate := { the_pc: node; exits: list exit_istate; curr: local_istate }. 
 
 Definition sem_istate (sge: sgenv) (st: s_istate) (rs0: regset) (m0: mem) (is: istate): Prop :=
   if (is.(continue)) 
   then 
-    sem_local_istate sge (get_curr st) rs0 m0 is.(the_rs) is.(the_mem) 
+    sem_local_istate sge st.(curr) rs0 m0 is.(the_rs) is.(the_mem) 
     /\ st.(the_pc) = is.(RTLpath.the_pc)
-    /\ has_not_yet_exit sge (get_exit st) rs0 m0
-  else sem_early_exit sge (get_exit st) rs0 m0 is.(the_rs) is.(the_mem) is.(RTLpath.the_pc).
+    /\ has_not_yet_exit sge st.(exits) rs0 m0
+  else sem_early_exit sge st.(exits) rs0 m0 is.(the_rs) is.(the_mem) is.(RTLpath.the_pc).
 
 Definition has_aborted (sge: sgenv) (st: s_istate) (rs0: regset) (m0: mem): Prop :=
-    has_aborted_on_basic sge (get_curr st) rs0 m0
- \/ has_aborted_on_test sge (get_exit st) rs0 m0.
+    has_aborted_on_basic sge st.(curr) rs0 m0
+ \/ has_aborted_on_test sge st.(exits) rs0 m0.
 
 
 Definition sem_option_istate sge (st: s_istate) rs0 m0 (ois: option istate): Prop :=
@@ -175,33 +161,33 @@ Definition smem_set (st:local_istate) (sm:smem) :=
      the_sreg:= st.(the_sreg);
      the_smem:= sm |}.
 
-Definition sist (st: s_istate) (pc: node) (nxt: local_istate + exit_istate): option s_istate :=
-   Some {| the_pc := pc; early_exit := get_exit st; curr:= nxt |}.
+Definition sist (st: s_istate) (pc: node) (nxt: local_istate): option s_istate :=
+   Some {| the_pc := pc; exits := st.(exits); curr:= nxt |}.
 
 Definition symb_istep (i: instruction) (st: s_istate): option s_istate := 
   match i with
   | Inop pc' => 
-      sist st pc' (inl (get_curr st))
+      sist st pc' st.(curr)
   | Iop op args dst pc' =>
-      let prev := get_curr st in
+      let prev := st.(curr) in
       let vargs := list_val_inj (List.map prev.(the_sreg) args) in
       let next := sreg_set prev dst (Sop op vargs prev.(the_smem)) in
-      sist st pc' (inl next)
+      sist st pc' next
   | Iload chunk addr args dst pc' =>
-      let prev := get_curr st in
+      let prev := st.(curr) in
       let vargs := list_val_inj (List.map prev.(the_sreg) args) in
       let next := sreg_set prev dst (Sload prev.(the_smem) chunk addr vargs) in
-      sist st pc' (inl next)
+      sist st pc' next
   | Istore chunk addr args src pc' =>
-      let prev := get_curr st in
+      let prev := st.(curr) in
       let vargs := list_val_inj (List.map prev.(the_sreg) args) in
       let next := smem_set prev (Sstore prev.(the_smem) chunk addr vargs (prev.(the_sreg) src)) in
-      sist st pc' (inl next)
+      sist st pc' next
    | Icond cond args ifso ifnot =>
-      let prev := get_curr st in
+      let prev := st.(curr) in
       let vargs := list_val_inj (List.map prev.(the_sreg) args) in
-      let next := {| the_cond:=cond; cond_args:=vargs; exit_ist := prev; cond_ifso := ifso |} in
-      sist st ifnot (inr next) 
+      let ex := {| the_cond:=cond; cond_args:=vargs; exit_ist := prev; cond_ifso := ifso |} in
+      Some {| the_pc := ifnot; exits := ex::st.(exits); curr := prev |}
   | _ => None (* TODO jumptable ? *)
   end.
 
@@ -217,9 +203,9 @@ Proof.
 Qed.
 
 Lemma symb_istep_preserv_early_exits i sge st rs0 m0 rs m pc st':
-  sem_early_exit sge (get_exit st) rs0 m0 rs m pc ->
+  sem_early_exit sge st.(exits) rs0 m0 rs m pc ->
   symb_istep i st = Some st' ->
-  sem_early_exit sge (get_exit st') rs0 m0 rs m pc.
+  sem_early_exit sge st'.(exits) rs0 m0 rs m pc.
 Proof.
   intros H.
   destruct i; simpl; unfold sist, sem_istate, sem_local_istate; simpl; try_simplify_someHyps.
@@ -271,8 +257,8 @@ Proof.
 Qed.
 
 Lemma symb_istep_correct sge i st rs0 m0 rs m:
-  sem_local_istate sge (get_curr st) rs0 m0 rs m ->
-  has_not_yet_exit sge (get_exit st) rs0 m0 ->
+  sem_local_istate sge st.(curr) rs0 m0 rs m ->
+  has_not_yet_exit sge st.(exits) rs0 m0 ->
   sem_option2_istate sge (symb_istep i st) rs0 m0
                          (istep sge.(the_ge) i sge.(the_sp) rs m).
 Proof.
@@ -351,7 +337,7 @@ Proof.
 Qed.
 
 Lemma symb_istep_correct_None sge i st rs0 m0 rs m:
-  sem_local_istate sge (get_curr st) rs0 m0 rs m ->
+  sem_local_istate sge (st.(curr)) rs0 m0 rs m ->
   symb_istep i st = None -> 
   istep sge.(the_ge) i sge.(the_sp) rs m = None.
 Proof.
@@ -362,7 +348,7 @@ Qed.
 (** * Symbolic execution of the internal steps of a path *)
 Fixpoint symb_isteps (path:nat) (f: function) (st: s_istate): option s_istate :=
   match path with
-  | O => sist st st.(the_pc) (inl (get_curr st))
+  | O => Some st
   | S p =>
     SOME i <- (fn_code f)!(st.(the_pc)) IN
     SOME st1 <- symb_istep i st IN
@@ -449,14 +435,7 @@ Proof.
     - intros His1;rewrite His1; simpl; auto.
 Qed.
 
-(*
-
-(* Remark: the properties below do not hold, because of path=0!
-   if we use [symb_isteps 0%nat f st = Some st], they hold...
-
-   But these properties are probably not very useful for our goal.
-
-*) 
+(** Auxilary properties, that are not useful here ? *)
 
 Lemma symb_isteps_right_assoc_decompose f path: forall st st',
   symb_isteps (S path) f st = Some st' ->
@@ -486,4 +465,3 @@ Proof.
     inversion_SOME st1. intros Hst1; rewrite Hst1.
     subst; eauto.
 Qed.
-*)
