@@ -22,7 +22,8 @@ Hypothesis eval_operation_mem_irrel: forall (ge: RTL.genv) sp o args m1 m2, mem_
 (** * Syntax and semantics of symbolic values *)
 
 
-Record sgenv := { 
+Record sgenv := {
+  the_pge: RTLpath.genv;
   the_ge: RTL.genv;
   the_sp: val
 }.
@@ -465,3 +466,74 @@ Proof.
     inversion_SOME st1. intros Hst1; rewrite Hst1.
     subst; eauto.
 Qed.
+
+(** * Symbolic (final) value of a path *)
+Inductive sfval :=
+  | Snone
+  | Scall (sig:signature) (svos: sval + ident) (lsv:list_sval) (res:reg)
+    (* NB: [res] the return register is hard-wired ! Is it restrictive ? *)
+(*
+  | Stailcall: signature -> sval + ident -> list_sval -> sfval
+  | Sbuiltin: external_function -> list (builtin_arg sval) -> builtin_res sval -> sfval
+  | Sjumptable: sval -> list node -> sfval
+  | Sreturn: option sval -> sfval
+*)
+.
+
+Definition s_find_function (sge : sgenv) (svos : sval + ident) (rs0: regset) (m0: mem): option fundef :=
+  match svos with
+  | inl sv => SOME v <- sval_eval sge sv rs0 m0 IN Genv.find_funct sge.(the_pge) v
+  | inr symb => SOME b <- Genv.find_symbol sge.(the_pge) symb IN Genv.find_funct_ptr sge.(the_pge) b
+  end.
+
+Inductive sfval_sem (sge: sgenv) (st: s_istate) stack (f: function) (rs0: regset) (m0: mem): sfval -> regset -> mem -> trace -> state -> Prop :=
+  | exec_Snone rs m:
+      sfval_sem sge st stack f rs0 m0 Snone rs m E0 (State stack f sge.(the_sp) st.(the_pc) rs m)
+  | exec_Scall rs m sig svos lsv args res fd:
+      s_find_function sge svos rs0 m0 = Some fd ->
+      funsig fd = sig ->
+      list_sval_eval sge lsv rs0 m0 = Some args ->
+      sfval_sem sge st stack f rs0 m0 (Scall sig svos lsv res) rs m
+        E0 (Callstate (Stackframe res f sge.(the_sp) st.(the_pc) rs :: stack) fd args m)
+(* TODO:
+  | exec_Itailcall stk pc rs m sig ros args fd m':
+      (fn_code f)!pc = Some(Itailcall sig ros args) ->
+      find_function pge ros rs = Some fd ->
+      funsig fd = sig ->
+      Mem.free m stk 0 f.(fn_stacksize) = Some m' ->
+      path_last_step ge pge stack f (Vptr stk Ptrofs.zero) pc rs m
+        E0 (Callstate stack fd rs##args m')
+  | exec_Ibuiltin sp pc rs m ef args res pc' vargs t vres m':
+      (fn_code f)!pc = Some(Ibuiltin ef args res pc') ->
+      eval_builtin_args ge (fun r => rs#r) sp m args vargs ->
+      external_call ef ge vargs m t vres m' ->
+      path_last_step ge pge stack f sp pc rs m
+         t (State stack f sp pc' (regmap_setres res vres rs) m')
+  | exec_Ijumptable sp pc rs m arg tbl n pc': (* TODO remove jumptable from here ? *)
+      (fn_code f)!pc = Some(Ijumptable arg tbl) ->
+      rs#arg = Vint n ->
+      list_nth_z tbl (Int.unsigned n) = Some pc' ->
+      path_last_step ge pge stack f sp pc rs m
+        E0 (State stack f sp pc' rs m)
+  | exec_Ireturn stk pc rs m or m':
+      (fn_code f)!pc = Some(Ireturn or) ->
+      Mem.free m stk 0 f.(fn_stacksize) = Some m' ->
+      path_last_step ge pge stack f (Vptr stk Ptrofs.zero) pc rs m
+        E0 (Returnstate stack (regmap_optget or Vundef rs) m')
+*)
+.
+
+Record s_state := { internal:> s_istate; final: sfval }.
+
+Inductive sem_state (sge: sgenv) (st: s_state) stack f (rs0: regset) (m0: mem): trace -> state -> Prop :=
+  | sem_have_early_exit is:
+     is.(continue) = false ->
+     sem_istate sge st rs0 m0 is -> 
+     sem_state sge st stack f rs0 m0 E0 (State stack f sge.(the_sp) is.(RTLpath.the_pc) is.(the_rs) is.(the_mem))
+  | sem_normal_exit is t s:
+     is.(continue) = true -> 
+     sem_istate sge st rs0 m0 is ->  
+     sfval_sem sge st stack f rs0 m0 st.(final) is.(the_rs) is.(the_mem) t s ->
+     sem_state sge st stack f rs0 m0 t s 
+  .
+
