@@ -470,14 +470,14 @@ Qed.
 (** * Symbolic (final) value of a path *)
 Inductive sfval :=
   | Snone
-  | Scall (sig:signature) (svos: sval + ident) (lsv:list_sval) (res:reg)
+  | Scall (sig:signature) (svos: sval + ident) (lsv:list_sval) (res:reg) (pc:node)
     (* NB: [res] the return register is hard-wired ! Is it restrictive ? *)
 (*
   | Stailcall: signature -> sval + ident -> list_sval -> sfval
   | Sbuiltin: external_function -> list (builtin_arg sval) -> builtin_res sval -> sfval
   | Sjumptable: sval -> list node -> sfval
-  | Sreturn: option sval -> sfval
 *)
+  | Sreturn: option sval -> sfval
 .
 
 Definition s_find_function (sge : sgenv) (svos : sval + ident) (rs0: regset) (m0: mem): option fundef :=
@@ -489,12 +489,12 @@ Definition s_find_function (sge : sgenv) (svos : sval + ident) (rs0: regset) (m0
 Inductive sfval_sem (sge: sgenv) (st: s_istate) stack (f: function) (rs0: regset) (m0: mem): sfval -> regset -> mem -> trace -> state -> Prop :=
   | exec_Snone rs m:
       sfval_sem sge st stack f rs0 m0 Snone rs m E0 (State stack f sge.(the_sp) st.(the_pc) rs m)
-  | exec_Scall rs m sig svos lsv args res fd:
+  | exec_Scall rs m sig svos lsv args res pc fd:
       s_find_function sge svos rs0 m0 = Some fd ->
       funsig fd = sig ->
       list_sval_eval sge lsv rs0 m0 = Some args ->
-      sfval_sem sge st stack f rs0 m0 (Scall sig svos lsv res) rs m
-        E0 (Callstate (Stackframe res f sge.(the_sp) st.(the_pc) rs :: stack) fd args m)
+      sfval_sem sge st stack f rs0 m0 (Scall sig svos lsv res pc) rs m
+        E0 (Callstate (Stackframe res f sge.(the_sp) pc rs :: stack) fd args m)
 (* TODO:
   | exec_Itailcall stk pc rs m sig ros args fd m':
       (fn_code f)!pc = Some(Itailcall sig ros args) ->
@@ -515,12 +515,13 @@ Inductive sfval_sem (sge: sgenv) (st: s_istate) stack (f: function) (rs0: regset
       list_nth_z tbl (Int.unsigned n) = Some pc' ->
       path_last_step ge pge stack f sp pc rs m
         E0 (State stack f sp pc' rs m)
-  | exec_Ireturn stk pc rs m or m':
-      (fn_code f)!pc = Some(Ireturn or) ->
-      Mem.free m stk 0 f.(fn_stacksize) = Some m' ->
-      path_last_step ge pge stack f (Vptr stk Ptrofs.zero) pc rs m
-        E0 (Returnstate stack (regmap_optget or Vundef rs) m')
 *)
+  | exec_Sreturn stk osv rs m m' v:
+      sge.(the_sp) = (Vptr stk Ptrofs.zero) ->
+      Mem.free m stk 0 f.(fn_stacksize) = Some m' ->
+      match osv with Some sv => sval_eval sge sv rs0 m0 | None => Some Vundef end = Some v ->
+      sfval_sem sge st stack f rs0 m0 (Sreturn osv) rs m 
+         E0 (Returnstate stack v m')
 .
 
 Record s_state := { internal:> s_istate; final: sfval }.
@@ -537,3 +538,29 @@ Inductive sem_state (sge: sgenv) (st: s_state) stack f (rs0: regset) (m0: mem): 
      sem_state sge st stack f rs0 m0 t s 
   .
 
+(** * Symbolic execution of final step *)
+Definition symb_fstep (i: instruction) (prev: local_istate): sfval := 
+  match i with
+  | Icall sig ros args res pc => 
+    let svos := sum_left_map prev.(the_sreg) ros in
+    let sargs := list_val_inj (List.map prev.(the_sreg) args) in
+    Scall sig svos sargs res pc
+  | Ireturn or => 
+    let sor := SOME r <- or IN Some (prev.(the_sreg) r) in
+    Sreturn sor
+  | _ => Snone
+  end.
+
+(** * Main function of the symbolic execution *)
+Definition init_local_istate := {| pre:= fun _ _ _ => True; the_sreg:= fun r => Sinput r; the_smem:= Sinit |}.
+
+Definition init_istate pc := {| the_pc:= pc; exits:=nil; curr:= init_local_istate |}.
+
+Fixpoint symb_step (f: function) (pc:node): option s_state :=
+  SOME path <- (fn_path f)!pc IN
+  SOME st <- symb_isteps path f (init_istate pc) IN
+  SOME i <- (fn_code f)!(st.(the_pc)) IN
+  Some (match symb_istep i st with
+       | Some st' => {| internal := st'; final := Snone |}
+       | None => {| internal := st; final := symb_fstep i st.(curr) |}
+       end).
