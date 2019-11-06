@@ -526,11 +526,11 @@ Inductive sfval_sem (sge: sgenv) (st: s_istate) stack (f: function) (rs0: regset
 Record s_state := { internal:> s_istate; final: sfval }.
 
 Inductive sem_state (sge: sgenv) (st: s_state) stack f (rs0: regset) (m0: mem): trace -> state -> Prop :=
-  | sem_have_early_exit is:
+  | sem_early is:
      is.(continue) = false ->
      sem_istate sge st rs0 m0 is -> 
      sem_state sge st stack f rs0 m0 E0 (State stack f sge.(the_sp) is.(RTLpath.the_pc) is.(the_rs) is.(the_mem))
-  | sem_normal_exit is t s:
+  | sem_normal is t s:
      is.(continue) = true -> 
      sem_istate sge st rs0 m0 is ->  
      sfval_sem sge st stack f rs0 m0 st.(final) is.(the_rs) is.(the_mem) t s ->
@@ -550,7 +550,7 @@ Definition symb_fstep (i: instruction) (prev: local_istate): sfval :=
   | _ => Snone
   end.
 
-Lemma symb_fstep_correct i (f:function) pc st ge pge sp stack rs0 m0 t rs m s:
+Lemma symb_fstep_complete i (f:function) pc st ge pge sp stack rs0 m0 t rs m s:
   (fn_code f) ! pc = Some i ->
   pc = st.(the_pc) ->
   sem_local_istate (Build_sgenv pge ge sp) (curr st) rs0 m0 rs m ->
@@ -599,7 +599,68 @@ Proof.
   congruence.
 Qed.
 
-Theorem symb_step_correct f pc pge ge sp path stack rs m t s: 
+Lemma symb_path_last_step i st st' ge pge stack (f:function) sp pc rs m t s: 
+  (fn_code f) ! pc = Some i ->
+  pc = st.(the_pc) ->
+  symb_istep i st = Some st' ->
+  path_last_step ge pge stack f sp pc rs m t s ->
+  exists ist, istep ge i sp rs m = Some ist /\ t = E0 /\ s = (State stack f sp ist.(RTLpath.the_pc) ist.(RTLpath.the_rs) ist.(the_mem)).
+Proof.
+  intros PC1 PC2 Hst' LAST; destruct LAST; subst; try_simplify_someHyps; simpl.
+Qed.
+
+Lemma sem_istate_exclude_abort sge st rs m is: 
+  has_aborted sge st rs m ->
+  sem_istate sge st rs m is -> False.
+Proof.
+   (* DEFINITIONS PAS ASSEZ FORTE. A REVOIR! *)
+   intros [[AB|[AB|AB]]|AB];
+   ( unfold sem_istate, sem_local_istate; destruct (continue is) eqn: CONT;
+      [ intros (PRE & REG & MEM) | intros [ext lx' TAIL NYE COND (PRE&REG&MEM) PC] ]; intuition try congruence).
+   - (* ISSUE: PRE MONONOTIC !!! *) admit.
+Admitted. 
+
+(*
+Lemma sem_istate_unicity sge st rs m ois is:
+  sem_option_istate sge st rs m ois ->
+  sem_istate sge st rs m is -> 
+  ois = Some is.
+Proof.
+  destruct ois as [is1|]; simpl. 2: { intros; exploit sem_istate_exclude_abort; eauto. destruct 1. }
+  unfold sem_istate.
+Abort.
+*)
+
+(* NB: each execution of a symbolic state (produced from [symb_step]) represents a concrete execution *)
+Theorem symb_step_correct f pc pge ge sp path stack st rs m t s: 
+  (fn_path f)!pc = Some path ->
+  symb_step f pc = Some st -> 
+  sem_state (Build_sgenv pge ge sp) st stack f rs m t s ->
+  path_step ge pge path stack f sp rs m pc t s.
+Proof.
+  Local Hint Resolve init_sem_istate.
+  unfold symb_step; intros PATH SSTEP SEM; rewrite PATH in SSTEP.
+  lapply (final_node_path_simpl f path pc); eauto. intro WF.
+  exploit (symb_isteps_correct_true (Build_sgenv pge ge sp) path f rs m (init_istate pc) (ist true pc rs m)); simpl; eauto.
+  { intros ABS. apply WF; unfold nth_default_succ_inst. rewrite ABS; auto. }
+  (destruct (nth_default_succ_inst (fn_code f) path pc) as [i|] eqn: Hi; [clear WF|congruence]).
+  unfold nth_default_succ_inst in Hi.
+  destruct (symb_isteps path f (init_istate pc)) as [st0|] eqn: Hst0; simpl.
+  2:{ (* absurd case *)
+      exploit symb_isteps_WF; eauto.
+      simpl; intros NDS; rewrite NDS in Hi; congruence. }
+  exploit symb_isteps_default_succ; eauto; simpl.
+  intros NDS; rewrite NDS in Hi.
+  rewrite Hi in SSTEP.
+  intros ISTEPS. try_simplify_someHyps.
+  destruct (symb_istep i st0) as [st'|] eqn: Hst'; simpl.
+  + admit.
+  + destruct SEM as [is CONT SEM|]; simpl in * |- *.
+    - intros. eapply exec_early_exit; simpl; eauto.
+Abort.
+
+
+Theorem symb_step_complete f pc pge ge sp path stack rs m t s: 
   (fn_path f)!pc = Some path ->
   path_step ge pge path stack f sp rs m pc t s ->
   exists st, symb_step f pc = Some st /\ sem_state (Build_sgenv pge ge sp) st stack f rs m t s.
@@ -623,17 +684,32 @@ Proof.
        | clear Hi; rewrite Hi' ]);
    (* eexists *)
    (eexists; constructor; eauto).
-   - (* early exit *)
-     eapply sem_have_early_exit; eauto.
+   - (* early *)
+     eapply sem_early; eauto.
      unfold sem_istate; simpl; rewrite CONT.
      destruct (symb_istep i st) as [st'|] eqn: Hst'; simpl; eauto.
    - destruct SEM as (SEM & PC & HNYE).
      destruct (symb_istep i st) as [st'|] eqn: Hst'; simpl.
-     + (* normal exit on Snone *) admit. 
-     + (* normal exit on non-Snone instruction *) 
-       eapply sem_normal_exit; eauto.
+     + (* normal on Snone *)
+       rewrite <- PC in LAST.
+       exploit symb_path_last_step; eauto; simpl.
+       intros (ist & ISTEP & Ht & Hs); subst.
+       exploit symb_istep_correct; eauto. simpl.
+       erewrite Hst', ISTEP; simpl.
+       clear LAST CONT STEPS PC SEM HNYE Hst Hi' Hst' ISTEP st sti i.
+       intro SEM; destruct (ist.(continue)) eqn: CONT.
+       { (* continue ist = true *)
+         eapply sem_normal; simpl; eauto.
+         unfold sem_istate in SEM.
+         rewrite CONT in SEM.
+         destruct SEM as (SEM & PC & HNYE).
+         rewrite <- PC.
+         eapply exec_Snone. }
+       { eapply sem_early; eauto. }
+     + (* normal non-Snone instruction *) 
+       eapply sem_normal; eauto.
        * unfold sem_istate; simpl; rewrite CONT; intuition.
-       * simpl. eapply symb_fstep_correct; eauto.
+       * simpl. eapply symb_fstep_complete; eauto.
          rewrite PC; auto.
-Admitted.
+Qed.
 
