@@ -151,6 +151,150 @@ Definition sem_option2_istate sge (ost: option s_istate) rs0 m0 (ois: option ist
   | None => ois=None
   end.
 
+(** * An internal state represents a parallel program !
+
+     We prove below that the semantics [sem_option_istate] is deterministic.
+
+ *)
+
+Definition istate_eq ist1 ist2 :=
+  ist1.(continue) = ist2.(continue) /\
+  ist1.(RTLpath.the_pc) = ist2.(RTLpath.the_pc) /\
+  (forall r, (ist1.(the_rs)#r) = ist2.(the_rs)#r) /\ 
+  ist1.(the_mem) = ist2.(the_mem).
+
+(* TODO: is it useful 
+Lemma has_not_yet_exit_cons_split sge ext lx rs0 m0:
+   has_not_yet_exit sge (ext::lx) rs0 m0 <-> 
+    (seval_condition sge ext.(the_cond) ext.(cond_args) ext.(exit_ist).(the_smem) rs0 m0 = Some false /\ has_not_yet_exit sge lx rs0 m0).
+Proof.
+  unfold has_not_yet_exit; simpl; intuition (subst; auto).
+Qed.
+*)
+
+Lemma exclude_early_NYE sge st rs0 m0 rs m pc:
+  sem_early_exit sge (exits st) rs0 m0 rs m pc ->
+  has_not_yet_exit sge (exits st) rs0 m0 ->
+  False.
+Proof.
+  Local Hint Resolve is_tail_in.
+  destruct 1 as [ext lx' lc NYE' EVAL SEM PC]. subst.
+  unfold has_not_yet_exit; intros NYE; rewrite NYE in EVAL; eauto.
+  try congruence.
+Qed.
+
+Lemma sem_istate_exclude_incompatible_continue sge st rs m is1 is2:
+  is1.(continue) = true ->
+  is2.(continue) = false ->
+  sem_istate sge st rs m is1 ->
+  sem_istate sge st rs m is2 ->
+  False.
+Proof.
+  Local Hint Resolve exclude_early_NYE.
+  unfold sem_istate.
+  intros CONT1 CONT2.
+  rewrite CONT1, CONT2; simpl.
+  intuition eauto.
+Qed.
+
+Lemma sem_istate_determ_continue sge st rs m is1 is2:
+   sem_istate sge st rs m is1 ->
+   sem_istate sge st rs m is2 ->
+   is1.(continue) = is2.(continue).
+Proof.
+   Local Hint Resolve sem_istate_exclude_incompatible_continue.
+   destruct (Bool.bool_dec is1.(continue) is2.(continue)) as [|H]; auto.
+   intros H1 H2. assert (absurd: False); intuition.
+   destruct (continue is1) eqn: His1, (continue is2) eqn: His2; eauto.
+Qed.
+
+Lemma sem_local_istate_determ sge st rs0 m0 rs1 m1 rs2 m2:
+  sem_local_istate sge st rs0 m0 rs1 m1 -> 
+  sem_local_istate sge st rs0 m0 rs2 m2 ->
+  (forall r, rs1#r = rs2#r) /\ m1 = m2.
+Proof.
+  unfold sem_local_istate. intuition try congruence.
+  generalize (H5 r); rewrite H4; congruence.
+Qed.
+
+(* TODO: lemma to move in Coqlib *)
+Lemma is_tail_bounded_total {A} (l1 l2 l3: list A): is_tail l1 l3 -> is_tail l2 l3 -> is_tail l1 l2 \/ is_tail l2 l1.
+Proof.
+  Local Hint Resolve is_tail_cons.
+  induction 1 as [|i l1 l3 T1 IND]; simpl; auto.
+  intros T2; inversion T2; subst; auto.
+Qed.
+
+Lemma exit_cond_determ sge rs0 m0 l1 l2: 
+  is_tail l1 l2 -> forall ext1 lx1 ext2 lx2, 
+  l1=(ext1 :: lx1) -> 
+  l2=(ext2 :: lx2) ->
+  has_not_yet_exit sge lx1 rs0 m0 ->
+  seval_condition sge (the_cond ext1) (cond_args ext1) (the_smem (exit_ist ext1)) rs0 m0 = Some true ->
+  has_not_yet_exit sge lx2 rs0 m0 ->
+  ext1=ext2.
+Proof.
+  destruct 1 as [l1|i l1 l3 T1]; intros ext1 lx1 ext2 lx2 EQ1 EQ2; subst; 
+  inversion EQ2; subst; auto.
+  intros D1 EVAL NYE.
+  Local Hint Resolve is_tail_in.
+  unfold has_not_yet_exit in NYE.
+  rewrite NYE in EVAL; eauto.
+  try congruence.
+Qed.
+
+Lemma sem_early_exit_determ sge lx rs0 m0 rs1 m1 pc1 rs2 m2 pc2 :
+  sem_early_exit sge lx rs0 m0 rs1 m1 pc1 ->  
+  sem_early_exit sge lx rs0 m0 rs2 m2 pc2 ->
+  pc1 = pc2 /\ (forall r, rs1#r = rs2#r) /\ m1 = m2.
+Proof.
+  Local Hint Resolve exit_cond_determ eq_sym.
+  destruct 1 as [ext1 lx1 TAIL1 NYE1 EVAL1 SEM1 PC1]; subst.
+  destruct 1 as [ext2 lx2 TAIL2 NYE2 EVAL2 SEM2 PC2]; subst.
+  assert (X:ext1=ext2).
+  - destruct (is_tail_bounded_total (ext1 :: lx1) (ext2::lx2) lx) as [TAIL|TAIL]; eauto.
+  - subst. destruct (sem_local_istate_determ sge (exit_ist ext2) rs0 m0 rs1 m1 rs2 m2); auto.
+Qed.
+
+Lemma sem_istate_determ sge st rs m is1 is2:
+  sem_istate sge st rs m is1 ->
+  sem_istate sge st rs m is2 ->
+  istate_eq is1 is2.
+Proof.
+  unfold istate_eq.
+  intros SEM1 SEM2. 
+  exploit (sem_istate_determ_continue sge st rs m is1 is2); eauto.
+  intros CONTEQ. unfold sem_istate in * |-. rewrite CONTEQ in * |- *.
+  destruct (continue is2).
+  - destruct (sem_local_istate_determ sge (curr st) rs m (the_rs is1) (the_mem is1) (the_rs is2) (the_mem is2)); 
+    intuition (try congruence).
+  - destruct (sem_early_exit_determ sge (exits st) rs m (the_rs is1) (the_mem is1) (RTLpath.the_pc is1) (the_rs is2) (the_mem is2) (RTLpath.the_pc is2));
+    intuition.
+Qed.
+
+Lemma sem_istate_exclude_abort sge st rs m is: 
+  has_aborted sge st rs m ->
+  sem_istate sge st rs m is -> False.
+Proof.
+   intros [[AB|[AB|AB]]|AB];
+   ( unfold sem_istate, sem_local_istate; destruct (continue is) eqn: CONT;
+      [ intros (PRE & REG & MEM) | intros [ext lx' TAIL NYE COND (PRE&REG&MEM) PC] ]; intuition try congruence).
+   (* TODO: découper cette grosse preuve à faire en lemmes *)
+Admitted.
+
+Definition istate_eq_option ist1 oist :=
+  exists ist2, oist = Some ist2 /\ istate_eq ist1 ist2.
+
+Lemma sem_option_istate_determ sge st rs m ois is:
+  sem_option_istate sge st rs m ois ->
+  sem_istate sge st rs m is -> 
+  istate_eq_option is ois.
+Proof.
+  destruct ois as [is1|]; simpl; eauto.
+  - intros; eexists; intuition; eapply sem_istate_determ; eauto.
+  - intros; exploit sem_istate_exclude_abort; eauto. destruct 1.
+Qed.
+
 (** * Symbolic execution of one internal step *)
 
 Definition sreg_set (st:local_istate) (r:reg) (sv:sval) :=
@@ -551,7 +695,7 @@ Definition symb_fstep (i: instruction) (prev: local_istate): sfval :=
   | _ => Snone
   end.
 
-Lemma symb_fstep_complete i (f:function) pc st ge pge sp stack rs0 m0 t rs m s:
+Lemma symb_fstep_correct i (f:function) pc st ge pge sp stack rs0 m0 t rs m s:
   (fn_code f) ! pc = Some i ->
   pc = st.(the_pc) ->
   sem_local_istate (Build_sgenv pge ge sp) (curr st) rs0 m0 rs m ->
@@ -571,6 +715,32 @@ Proof.
   + (* Ireturn *) intros; eapply exec_Sreturn; simpl; eauto.
     destruct or; simpl; auto.
 Admitted.
+
+Lemma symb_fstep_complete i (f:function) pc st ge pge sp stack rs0 m0 t rs m s:
+  (fn_code f) ! pc = Some i ->
+  pc = st.(the_pc) ->
+  sem_local_istate (Build_sgenv pge ge sp) (curr st) rs0 m0 rs m ->
+  sfval_sem (Build_sgenv pge ge sp) st stack f rs0 m0 (symb_fstep i (curr st)) rs m t s ->
+  symb_istep i st = None -> 
+  path_last_step ge pge stack f sp pc rs m t s.
+Proof.
+  intros PC1 PC2 (PRE&MEM&REG) LAST Hi. 
+  destruct i as [ | | | |(*Icall*)sig ros args res pc'| | | | |(*Ireturn*)or]; 
+  subst; try_simplify_someHyps; try (unfold sist in Hi; try congruence); inversion LAST; subst; clear LAST; simpl in * |- *.
+  + (* Icall *)
+    erewrite list_sval_eval_inj in * |- ; simpl; try_simplify_someHyps; auto.
+    intros; eapply exec_Icall; eauto.
+    destruct ros; simpl in * |- *; auto.
+    rewrite REG in * |- ; auto.
+  + (* Itaillcall *) admit.
+  + (* Ibuiltin *) admit.
+  + (* Ijumptable *) admit.
+  + (* Ireturn *)
+    intros; subst. cutrewrite (v=regmap_optget or Vundef rs).
+    * eapply exec_Ireturn; eauto.
+    * intros; destruct or; simpl; congruence.
+Admitted.
+
 
 (** * Main function of the symbolic execution *)
 
@@ -662,229 +832,49 @@ Proof.
      + (* normal non-Snone instruction *) 
        eapply sem_normal; eauto.
        * unfold sem_istate; simpl; rewrite CONT; intuition.
-       * simpl. eapply symb_fstep_complete; eauto.
+       * simpl. eapply symb_fstep_correct; eauto.
          rewrite PC; auto.
 Qed.
 
-
-(** EXPERIMENTS: version 1. sem_istate est une fonction partielle... *)
-
-Definition istate_eq ist1 ist2 :=
-  ist1.(continue) = ist2.(continue) /\
-  ist1.(RTLpath.the_pc) = ist2.(RTLpath.the_pc) /\
-  (forall r, (ist1.(the_rs)#r) = ist2.(the_rs)#r) /\ 
-  ist1.(the_mem) = ist2.(the_mem).
-
-Definition istate_eq_option ist1 oist :=
-  exists ist2, oist = Some ist2 /\ istate_eq ist1 ist2.
-
-Lemma sem_istate_exclude_abort sge st rs m is: 
-  has_aborted sge st rs m ->
-  sem_istate sge st rs m is -> False.
-Proof.
-   (* DEFINITIONS PAS ASSEZ FORTE. A REVOIR! *)
-   intros [[AB|[AB|AB]]|AB];
-   ( unfold sem_istate, sem_local_istate; destruct (continue is) eqn: CONT;
-      [ intros (PRE & REG & MEM) | intros [ext lx' TAIL NYE COND (PRE&REG&MEM) PC] ]; intuition try congruence).
-   - (* ISSUE: PRE MONONOTIC !!! *) admit.
-Admitted.
-
-
-Lemma has_not_yet_exit_cons_split sge ext lx rs0 m0:
-   has_not_yet_exit sge (ext::lx) rs0 m0 <-> 
-    (seval_condition sge ext.(the_cond) ext.(cond_args) ext.(exit_ist).(the_smem) rs0 m0 = Some false /\ has_not_yet_exit sge lx rs0 m0).
-Proof.
-  unfold has_not_yet_exit; simpl; intuition (subst; auto).
-Qed.
-
-Lemma exclude_early_NYE sge st rs0 m0 rs m pc:
-  sem_early_exit sge (exits st) rs0 m0 rs m pc ->
-  has_not_yet_exit sge (exits st) rs0 m0 ->
-  False.
-Proof.
-  destruct 1. subst.
-Admitted.
-
-Lemma sem_istate_exclude_incompatible_continue sge st rs m is1 is2:
-  is1.(continue) = true ->
-  is2.(continue) = false ->
-  sem_istate sge st rs m is1 ->
-  sem_istate sge st rs m is2 ->
-  False.
-Proof.
-  Local Hint Resolve exclude_early_NYE.
-  unfold sem_istate.
-  intros CONT1 CONT2.
-  rewrite CONT1, CONT2; simpl.
-  intuition eauto.
-Qed.
-
-Lemma sem_istate_determ_continue sge st rs m is1 is2:
-   sem_istate sge st rs m is1 ->
-   sem_istate sge st rs m is2 ->
-   is1.(continue) = is2.(continue).
-Proof.
-   Local Hint Resolve sem_istate_exclude_incompatible_continue.
-   destruct (Bool.bool_dec is1.(continue) is2.(continue)) as [|H]; auto.
-   intros H1 H2. assert (absurd: False); intuition.
-   destruct (continue is1) eqn: His1, (continue is2) eqn: His2; eauto.
-Qed.
-
-Lemma sem_local_istate_determ sge st rs0 m0 rs1 m1 rs2 m2:
-  sem_local_istate sge st rs0 m0 rs1 m1 -> 
-  sem_local_istate sge st rs0 m0 rs2 m2 ->
-  (forall r, rs1#r = rs2#r) /\ m1 = m2.
-Proof.
-  unfold sem_local_istate. intuition try congruence.
-  generalize (H5 r); rewrite H4; congruence.
-Qed.
-
-Lemma sem_istate_determ sge st rs m is1 is2:
-  sem_istate sge st rs m is1 ->
-  sem_istate sge st rs m is2 ->
-  istate_eq is1 is2.
-Proof.
-  unfold istate_eq.
-  intros SEM1 SEM2. 
-  exploit (sem_istate_determ_continue sge st rs m is1 is2); eauto.
-  intros CONTEQ. unfold sem_istate in * |-. rewrite CONTEQ in * |- *.
-  destruct (continue is2).
-  - generalize (sem_local_istate_determ sge (curr st) rs m (the_rs is1) (the_mem is1) (the_rs is2) (the_mem is2)); 
-    intuition (try congruence).
-  - admit.
-Admitted.
-
-Lemma sem_option_istate_determ sge st rs m ois is:
-  sem_option_istate sge st rs m ois ->
-  sem_istate sge st rs m is -> 
-  istate_eq_option is ois.
-Proof.
-  destruct ois as [is1|]; simpl; eauto.
-  - intros; eexists; intuition; eapply sem_istate_determ; eauto.
-  - intros; exploit sem_istate_exclude_abort; eauto. destruct 1.
-Qed.
-
-
-(** EXPERIMENTS: version 2. On prouve le déterminisme sur l'execution symbolique.
-  A priori, si la version 1 fonctionne, la version 2 aussi, mais sera plus lourde !!!
-
-Il faut mieux essayer d'abord la version 1....
-
-*)
-
-
-(*
-
-Lemma symb_istep_exact sge i st rs0 m0 rs m st' is:
-  is.(continue) = true ->
-  sem_local_istate sge st.(curr) rs0 m0 rs m ->
-  sem_istate sge st' rs0 m0 is ->
-  symb_istep i st = Some st' -> 
-  istate_eq_option is (istep sge.(the_ge) i sge.(the_sp) rs m).
-Proof.
-  unfold sem_istate, istate_eq_option, istate_eq; destruct is as [c pc rs1 m1]; simpl.
-  intro; subst.
-  intros (PRE & MEM & REG) ((PRE1 & MEM1 & REG1) & PC & NYE); subst.
-  destruct i; simpl; unfold sist, sem_istate, sem_local_istate; simpl in * |- *; try_simplify_someHyps.
-  + (* Nop *)
-    intros MEM; eexists; intuition eauto; simpl.
-    generalize (REG1 r); rewrite REG; try congruence.
-  + (* Op *)
-    intros MEM.
-    generalize (REG1 r); destruct (Pos.eq_dec r r); try congruence; simpl.
-    erewrite list_sval_eval_inj; simpl; auto.
-    rewrite MEM.
-    try_simplify_someHyps.
-    eexists; intuition eauto; simpl.
-    generalize (REG1 r0).
-    destruct (Pos.eq_dec r r0); [|rewrite Regmap.gso; congruence].
-    subst; rewrite Regmap.gss. auto.
-  + (* LOAD *)
-    intros MEM.
-    generalize (REG1 r); destruct (Pos.eq_dec r r); try congruence; simpl.
-    erewrite list_sval_eval_inj; simpl; auto.
-    rewrite MEM.
-    inversion_SOME addr.
-    intros EVAL LOAD. rewrite EVAL, LOAD; simpl.
-    eexists; intuition eauto; simpl.
-    generalize (REG1 r0).
-    destruct (Pos.eq_dec r r0); [|rewrite Regmap.gso; congruence].
-    subst; rewrite Regmap.gss. auto.
-  + (* STORE *)
-    intros MEM.
-    generalize (REG r); destruct (Pos.eq_dec r r); try congruence; simpl.
-    intros Hr; rewrite Hr; simpl.
-    erewrite list_sval_eval_inj; simpl; auto.
-    inversion_SOME addr.
-    intros EVAL STORE. rewrite EVAL, STORE; simpl.
-    eexists; intuition eauto; simpl.
-    generalize (REG r0); rewrite REG1. congruence.
-  + (* COND *) 
-    intros MEM. rewrite has_not_yet_exit_cons_split in NYE.
-    simpl in NYE.
-    destruct NYE as (COND & NYE).
-    unfold seval_condition in COND.
-    erewrite list_sval_eval_inj in COND; simpl; auto.
-    rewrite MEM in COND.
-    rewrite COND. eexists; intuition eauto. simpl.
-    generalize (REG r); rewrite REG1. congruence.
-Qed.
-
-(* A REVOIR: essayer en right_assoc decompose ? *)
-Lemma symb_isteps_exact sge path (f:function) rs0 m0 st' is': forall st is,
-  nth_default_succ (fn_code f) path st.(the_pc) <> None ->
-  is.(continue)=true -> 
-  sem_istate sge st rs0 m0 is -> 
-  symb_isteps path f st = Some st' ->
-  sem_istate sge st' rs0 m0 is' ->
-  istate_eq_option is' (isteps sge.(the_ge) path f sge.(the_sp) is.(the_rs) is.(the_mem) is.(RTLpath.the_pc)).
-Proof.
-  Local Hint Resolve symb_isteps_correct_false.
-  induction path.
-  + unfold sem_istate, istate_eq_option, istate_eq; simpl.
-    intros st is WF CONT; rewrite CONT.
-    intros ((PRE & EVAL & REG) & H & NYE).
-    intros Hst'; inversion Hst'. subst.
-    destruct (continue is') eqn: CONT'.
-    * simpl; intros ((PRE1 & EVAL1 & REG1) & PC & H1).
-      eexists; intuition eauto; simpl; try congruence.
-      generalize (REG1 r); rewrite REG. congruence.
-    * intros [ext lx TAIL NYE1 COND INV PC].
-      exploit NYE. { eapply is_tail_in; eauto. }
-      congruence.
-  + simpl. unfold sem_istate at 1.
-    intros st is WF CONT; rewrite CONT.
-    intros (LOCAL & PC & NYE).
-    rewrite <- PC.
-    inversion_SOME i; intro Hi; rewrite Hi in WF |- *; simpl; auto.
-    exploit symb_istep_correct; eauto. 
-    inversion_SOME st1; intros Hst1; erewrite Hst1; simpl.
-    intros SEM Hst' SEMis'.
-    inversion_SOME is0; intros His0; rewrite His0 in SEM; simpl in SEM.
-    * destruct (continue is0) eqn:CONT0; eauto.
-      - (* continue is0 = true *)
-        intros; eapply IHpath; simpl; eauto.
-        { intros; erewrite symb_isteps_default_succ; eauto. congruence. }
-      - (* continue is0 = false -> EARLY EXIT *)
-        admit.
-    * exploit sem_istate_exclude_abort; try tauto.
-      { eapply symb_isteps_preserv_has_aborted; eauto. }
-      { eauto. }
-Abort.
-*)
-(** EXPERIMENTS: sketch du theorem final à prouver *)
-
 (* NB: each execution of a symbolic state (produced from [symb_step]) represents a concrete execution
-(symb_step is exact).
- *)
+  (symb_step is exact).
+*)
 
-Definition match_state (s1 s2: state): Prop := s1 = s2. (* TODO: a generaliser ! *)
+
+Inductive smatch_state: state -> state -> Prop :=
+  | smatch_state_refl s: smatch_state s s
+  | State_smatch stack f sp pc rs1 m rs2: 
+     (forall r, rs1#r = rs2#r) -> 
+     smatch_state (State stack f sp pc rs1 m)
+                  (State stack f sp pc rs2 m)
+  | Callstate_smatch stack res f sp pc rs1 m rs2 fd args:
+     (forall r, rs1#r = rs2#r) ->
+     smatch_state (Callstate (Stackframe res f sp pc rs1 :: stack) fd args m)
+                  (Callstate (Stackframe res f sp pc rs2 :: stack) fd args m).
+
+Lemma sfval_sem_smatch sge (f:function) st sv stack rs0 m0 t rs1 rs2 m s:
+  sfval_sem sge st stack f rs0 m0 sv rs1 m t s ->
+  (forall r, rs1#r = rs2#r) -> 
+  exists s', smatch_state s s' /\ sfval_sem sge st stack f rs0 m0 sv rs2 m t s'.
+Proof. 
+  destruct 1.
+  - (* Snone *) intros; eexists; econstructor.
+    + eapply State_smatch; eauto.
+    + eapply exec_Snone.
+  - (* Scall *) intros; eexists; econstructor.
+    + eapply Callstate_smatch; eauto.
+    + eapply exec_Scall; eauto.
+  - (* Sreturn *) intros; eexists; econstructor.
+    + eapply smatch_state_refl; eauto.
+    + eapply exec_Sreturn; eauto.
+Qed.
 
 Theorem symb_step_exact f pc pge ge sp path stack st rs m t s1: 
   (fn_path f)!pc = Some path ->
   symb_step f pc = Some st -> 
   sem_state (Build_sgenv pge ge sp) st stack f rs m t s1 ->
-  exists s2, path_step ge pge path stack f sp rs m pc t s2 /\ match_state s1 s2.
+  exists s2, path_step ge pge path stack f sp rs m pc t s2 /\ 
+             smatch_state s1 s2.
 Proof.
   Local Hint Resolve init_sem_istate.
   unfold symb_step; intros PATH SSTEP SEM; rewrite PATH in SSTEP.
@@ -903,6 +893,30 @@ Proof.
   intros ISTEPS. try_simplify_someHyps.
   destruct (symb_istep i st0) as [st'|] eqn: Hst'; simpl.
   + admit.
-  + destruct SEM as [is CONT SEM|]; simpl in * |- *.
-    - intros. (* eapply exec_early_exit; simpl; eauto. *)
-Abort.
+  + destruct SEM as [is CONT SEM|is t s CONT SEM1 SEM2]; simpl in * |- *.
+    - (* early exit *)
+      intros.
+      exploit sem_option_istate_determ; eauto.
+      destruct 1 as (st & Hst & EQ1 & EQ2 & EQ3 & EQ4).
+      eexists. econstructor 1.
+      * eapply exec_early_exit; eauto.
+      * rewrite EQ2, EQ4; eapply State_smatch. auto.
+    - (* normal exit *)
+      intros.
+      exploit sem_option_istate_determ; eauto.
+      destruct 1 as (st & Hst & EQ1 & EQ2 & EQ3 & EQ4).
+      unfold sem_istate in SEM1.
+      rewrite CONT in SEM1. destruct SEM1 as (SEM1 & PC0 & NYE0).
+      exploit sfval_sem_smatch; eauto.
+      clear SEM2; destruct 1 as (s' & Ms' & SEM2).
+      rewrite ! EQ4 in * |-; clear EQ4.
+      rewrite ! EQ2 in * |-; clear EQ2.
+      exists s'; intuition.
+      eapply exec_normal_exit; eauto.
+      eapply symb_fstep_complete; eauto.
+      * congruence.
+      * unfold sem_local_istate in * |- *. intuition try congruence.
+Admitted.
+
+
+
