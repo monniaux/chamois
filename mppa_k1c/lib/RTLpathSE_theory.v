@@ -841,31 +841,31 @@ Qed.
 *)
 
 
-Inductive smatch_state: state -> state -> Prop :=
-  | smatch_state_refl s: smatch_state s s
-  | State_smatch stack f sp pc rs1 m rs2: 
+Inductive equiv_state: state -> state -> Prop :=
+  | equiv_state_refl s: equiv_state s s
+  | State_equiv stack f sp pc rs1 m rs2: 
      (forall r, rs1#r = rs2#r) -> 
-     smatch_state (State stack f sp pc rs1 m)
+     equiv_state (State stack f sp pc rs1 m)
                   (State stack f sp pc rs2 m)
-  | Callstate_smatch stack res f sp pc rs1 m rs2 fd args:
+  | Callstate_equiv stack res f sp pc rs1 m rs2 fd args:
      (forall r, rs1#r = rs2#r) ->
-     smatch_state (Callstate (Stackframe res f sp pc rs1 :: stack) fd args m)
-                  (Callstate (Stackframe res f sp pc rs2 :: stack) fd args m).
+     equiv_state (Callstate (Stackframe res f sp pc rs1 :: stack) fd args m)
+                 (Callstate (Stackframe res f sp pc rs2 :: stack) fd args m).
 
-Lemma sfval_sem_smatch sge (f:function) st sv stack rs0 m0 t rs1 rs2 m s:
+Lemma sfval_sem_equiv sge (f:function) st sv stack rs0 m0 t rs1 rs2 m s:
   sfval_sem sge st stack f rs0 m0 sv rs1 m t s ->
   (forall r, rs1#r = rs2#r) -> 
-  exists s', smatch_state s s' /\ sfval_sem sge st stack f rs0 m0 sv rs2 m t s'.
+  exists s', equiv_state s s' /\ sfval_sem sge st stack f rs0 m0 sv rs2 m t s'.
 Proof. 
   destruct 1.
   - (* Snone *) intros; eexists; econstructor.
-    + eapply State_smatch; eauto.
+    + eapply State_equiv; eauto.
     + eapply exec_Snone.
   - (* Scall *) intros; eexists; econstructor.
-    + eapply Callstate_smatch; eauto.
+    + eapply Callstate_equiv; eauto.
     + eapply exec_Scall; eauto.
   - (* Sreturn *) intros; eexists; econstructor.
-    + eapply smatch_state_refl; eauto.
+    + eapply equiv_state_refl; eauto.
     + eapply exec_Sreturn; eauto.
 Qed.
 
@@ -874,7 +874,7 @@ Theorem symb_step_exact f pc pge ge sp path stack st rs m t s1:
   symb_step f pc = Some st -> 
   sem_state (Build_sgenv pge ge sp) st stack f rs m t s1 ->
   exists s2, path_step ge pge path stack f sp rs m pc t s2 /\ 
-             smatch_state s1 s2.
+             equiv_state s1 s2.
 Proof.
   Local Hint Resolve init_sem_istate.
   unfold symb_step; intros PATH SSTEP SEM; rewrite PATH in SSTEP.
@@ -892,7 +892,8 @@ Proof.
   rewrite Hi in SSTEP.
   intros ISTEPS. try_simplify_someHyps.
   destruct (symb_istep i st0) as [st'|] eqn: Hst'; simpl.
-  + admit.
+  + (* normal exit on Snone instruction *)
+    admit.
   + destruct SEM as [is CONT SEM|is t s CONT SEM1 SEM2]; simpl in * |- *.
     - (* early exit *)
       intros.
@@ -900,14 +901,14 @@ Proof.
       destruct 1 as (st & Hst & EQ1 & EQ2 & EQ3 & EQ4).
       eexists. econstructor 1.
       * eapply exec_early_exit; eauto.
-      * rewrite EQ2, EQ4; eapply State_smatch. auto.
-    - (* normal exit *)
+      * rewrite EQ2, EQ4; eapply State_equiv. auto.
+    - (* normal exit non-Snone instruction *)
       intros.
       exploit sem_option_istate_determ; eauto.
       destruct 1 as (st & Hst & EQ1 & EQ2 & EQ3 & EQ4).
       unfold sem_istate in SEM1.
       rewrite CONT in SEM1. destruct SEM1 as (SEM1 & PC0 & NYE0).
-      exploit sfval_sem_smatch; eauto.
+      exploit sfval_sem_equiv; eauto.
       clear SEM2; destruct 1 as (s' & Ms' & SEM2).
       rewrite ! EQ4 in * |-; clear EQ4.
       rewrite ! EQ2 in * |-; clear EQ2.
@@ -918,5 +919,30 @@ Proof.
       * unfold sem_local_istate in * |- *. intuition try congruence.
 Admitted.
 
+(** * Simulation of RTLpath code w.r.t symbolic execution *)
 
+Definition istate_simu (srce: node -> option node) ist1 ist2 :=
+  ist1.(continue) = ist2.(continue) /\
+  srce (ist2.(RTLpath.the_pc)) = Some ist1.(RTLpath.the_pc) /\
+  (forall r, (ist1.(the_rs)#r) = ist2.(the_rs)#r) /\ 
+  ist1.(the_mem) = ist2.(the_mem).
 
+Definition s_istate_simu (srce: node -> option node) (st1 st2: s_istate): Prop := 
+ forall sge1 sge2 rs0 m0 is1 is2, istate_simu srce is1 is2 -> sem_istate sge1 st1 rs0 m0 is1 -> sem_istate sge2 st2 rs0 m0 is2.
+
+Inductive sfval_simu (srce: node -> option node): sfval -> sfval -> Prop :=
+  | Snone_simu: sfval_simu srce Snone Snone
+  | Scall_simu sig svos lsv res pc1 pc2:
+     srce pc2 = Some pc1 ->
+     sfval_simu srce (Scall sig svos lsv res pc1) (Scall sig svos lsv res pc2)
+  | Sreturn_simu os:
+     sfval_simu srce (Sreturn os) (Sreturn os).
+
+Definition s_state_simu (srce: node -> option node) (s1 s2: s_state): Prop :=
+       s_istate_simu srce s1.(internal) s2.(internal) 
+    /\ sfval_simu srce s1.(final) s2.(final).
+
+Definition path_simu (srce: node -> option node) (f1 f2: RTLpath.function) pc1 pc2: Prop :=
+    forall st1, symb_step f1 pc1 = Some st1 -> exists st2, symb_step f2 pc2 = Some st2 /\ s_state_simu srce st1 st2.
+
+(** See usage of [path_simu] in [RTLpathScheduler] *)
