@@ -836,39 +836,87 @@ Proof.
          rewrite PC; auto.
 Qed.
 
-(* NB: each execution of a symbolic state (produced from [symb_step]) represents a concrete execution
-  (symb_step is exact).
-*)
-
+(* TODO: déplacer les trucs sur equiv_stackframe dans RTLpath ? *)
+Inductive equiv_stackframe: stackframe -> stackframe -> Prop :=
+  | equiv_stackframe_intro res f sp pc rs1 rs2
+      (EQUIV: forall r : positive, rs1 !! r = rs2 !! r):
+      equiv_stackframe (Stackframe res f sp pc rs1) (Stackframe res f sp pc rs2).
 
 Inductive equiv_state: state -> state -> Prop :=
-  | equiv_state_refl s: equiv_state s s
-  | State_equiv stack f sp pc rs1 m rs2: 
-     (forall r, rs1#r = rs2#r) -> 
-     equiv_state (State stack f sp pc rs1 m)
-                 (State stack f sp pc rs2 m)
-  | Callstate_equiv stack res f sp pc rs1 m rs2 fd args:
-     (forall r, rs1#r = rs2#r) ->
-     equiv_state (Callstate (Stackframe res f sp pc rs1 :: stack) fd args m)
-                 (Callstate (Stackframe res f sp pc rs2 :: stack) fd args m).
+  | State_equiv stack f sp pc rs1 m rs2
+     (EQUIV: forall r, rs1#r = rs2#r): 
+     equiv_state (State stack f sp pc rs1 m) (State stack f sp pc rs2 m)
+  | Call_equiv stk stk' f args m
+      (STACKS: list_forall2 equiv_stackframe stk stk'):
+      equiv_state (Callstate stk f args m) (Callstate stk' f args m)
+  | Return_equiv stk stk' v m
+      (STACKS: list_forall2 equiv_stackframe stk stk'):
+      equiv_state (Returnstate stk v m) (Returnstate stk' v m).
+
+Lemma equiv_stackframe_refl stf: equiv_stackframe stf stf.
+Proof.
+  destruct stf. constructor; auto.
+Qed.
+
+Lemma equiv_stack_refl stk: list_forall2 equiv_stackframe stk stk.
+Proof.
+  Local Hint Resolve equiv_stackframe_refl.
+  induction stk; simpl; constructor; auto.
+Qed.
+
+Lemma equiv_state_refl s: equiv_state s s.
+Proof.
+  Local Hint Resolve equiv_stack_refl.
+  induction s; simpl; constructor; auto.
+Qed.
+
+(*
+Lemma equiv_stackframe_trans stf1 stf2 stf3:
+  equiv_stackframe stf1 stf2 -> equiv_stackframe stf2 stf3 -> equiv_stackframe stf1 stf3.
+Proof.
+  destruct 1; intros EQ; inv EQ; try econstructor; eauto.
+  intros; eapply eq_trans; eauto.
+Qed.
+
+Lemma equiv_stack_trans stk1 stk2:
+  list_forall2 equiv_stackframe stk1 stk2 -> 
+  forall stk3, list_forall2 equiv_stackframe stk2 stk3 -> 
+  list_forall2 equiv_stackframe stk1 stk3.
+Proof.
+  Local Hint Resolve equiv_stackframe_trans.
+  induction 1; intros stk3 EQ; inv EQ; econstructor; eauto.
+Qed.
+
+Lemma equiv_state_trans s1 s2 s3: equiv_state s1 s2 -> equiv_state s2 s3 -> equiv_state s1 s3.
+Proof.
+  Local Hint Resolve equiv_stack_trans.
+  destruct 1; intros EQ; inv EQ; econstructor; eauto.
+  intros; eapply eq_trans; eauto.
+Qed.
+*)
 
 Lemma sfval_sem_equiv sge (f:function) st sv stack rs0 m0 t rs1 rs2 m s:
   sfval_sem sge st stack f rs0 m0 sv rs1 m t s ->
   (forall r, rs1#r = rs2#r) -> 
   exists s', equiv_state s s' /\ sfval_sem sge st stack f rs0 m0 sv rs2 m t s'.
 Proof. 
+  Local Hint Resolve equiv_stack_refl.
   destruct 1.
   - (* Snone *) intros; eexists; econstructor.
     + eapply State_equiv; eauto.
     + eapply exec_Snone.
   - (* Scall *) intros; eexists; econstructor.
-    + eapply Callstate_equiv; eauto.
-    + eapply exec_Scall; eauto.
+    2: { eapply exec_Scall; eauto. }
+    apply Call_equiv; auto.
+    repeat (constructor; auto).
   - (* Sreturn *) intros; eexists; econstructor.
     + eapply equiv_state_refl; eauto.
     + eapply exec_Sreturn; eauto.
 Qed.
 
+(* NB: each execution of a symbolic state (produced from [symb_step]) represents a concrete execution
+  (symb_step is exact).
+*)
 Theorem symb_step_exact f pc pge ge sp path stack st rs m t s1: 
   (fn_path f)!pc = Some path ->
   symb_step f pc = Some st -> 
@@ -946,3 +994,10 @@ Definition path_simu (srce: node -> option node) (f1 f2: RTLpath.function) pc1 p
     forall st1, symb_step f1 pc1 = Some st1 -> exists st2, symb_step f2 pc2 = Some st2 /\ s_state_simu srce st1 st2.
 
 (** See usage of [path_simu] in [RTLpathScheduler] *)
+
+(* TODO: à déplacer dans RTLpath  ? *)
+Lemma path_step_equiv ge pge path stk f sp rs1 m pc t s1 rs2:
+  path_step ge pge path stk f sp rs1 m pc t s1 -> 
+  (forall r : positive, rs1 !! r = rs2 !! r) ->
+  exists s2, path_step ge pge path stk f sp rs2 m pc t s2 /\ equiv_state s1 s2.
+Admitted.

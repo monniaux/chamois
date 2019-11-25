@@ -88,17 +88,27 @@ Inductive match_states: state -> state -> Prop :=
       (STACKS: list_forall2 match_stackframes st st'),
       match_states (Returnstate st v m) (Returnstate st' v m).
 
+Lemma match_stackframes_equiv stf1 stf2 stf3:
+  match_stackframes stf1 stf2 -> equiv_stackframe stf2 stf3 -> match_stackframes stf1 stf3.
+Proof.
+  destruct 1; intros EQ; inv EQ; try econstructor; eauto.
+  intros; eapply eq_trans; eauto.
+Qed.
+
+Lemma match_stack_equiv stk1 stk2:
+  list_forall2 match_stackframes stk1 stk2 -> 
+  forall stk3, list_forall2 equiv_stackframe stk2 stk3 -> 
+  list_forall2 match_stackframes stk1 stk3.
+Proof.
+  Local Hint Resolve match_stackframes_equiv.
+  induction 1; intros stk3 EQ; inv EQ; econstructor; eauto.
+Qed.
+
 Lemma match_states_equiv s1 s2 s3: match_states s1 s2 -> equiv_state s2 s3 -> match_states s1 s3.
 Proof.
-  Local Hint Resolve eq_trans.
-  destruct 1; intros EQ; inv EQ; try econstructor; eauto.
-  assert (TRIV: exists stk, stk=Stackframe res f0 sp pc rs1 :: stack); eauto.
-  destruct TRIV as (stk & Hstk).
-  rewrite <- Hstk in STACKS.
-  generalize STACKS Hstk; clear STACKS Hstk.
-  induction 1; simpl; congruence || econstructor; eauto.
-  - inv Hstk. inv H. econstructor; eauto.
-  - inv Hstk. inv STACKS; econstructor; eauto.
+  Local Hint Resolve match_stack_equiv.
+  destruct 1; intros EQ; inv EQ; econstructor; eauto.
+  intros; eapply eq_trans; eauto.
 Qed.
 
 Lemma transf_fundef_correct f f':
@@ -294,11 +304,14 @@ Proof.
   Local Hint Resolve transf_fundef_correct.
   induction 1; intros; inv MS.
 (* exec_path *)
-  - intros; exploit exec_path_simulation; eauto.
-    intros (path' & s' & STEP).
-    exists s'; intuition eauto.
-    (* ISSUE with extensionality *)
-    admit.
+  - intros.
+    exploit exec_path_simulation; eauto.
+    intros (path' & s' & STEP'). clear H0. intuition.
+    exploit path_step_equiv; eauto.
+    intros (s2 & STEP & EQ).
+    exists s2; split.
+    + eapply exec_path; eauto.
+    + eapply match_states_equiv; eauto.
 (* exec_function_internal *)
   - inversion TRANSF as [f0 xf MATCHF|]; subst. eexists. split.
     + eapply exec_function_internal. erewrite <- preserv_fnstacksize; eauto.
@@ -312,7 +325,10 @@ Proof.
   - inv STACKS. destruct b1 as [res' f' sp' pc' rs']. eexists. split.
     + constructor.
     + inv H1. econstructor; eauto.
-Admitted.
+      intros r. destruct (Pos.eq_dec res' r).
+      * subst. rewrite ! Registers.Regmap.gss; auto.
+      * rewrite ! Registers.Regmap.gso; auto.
+Qed.
 
 Theorem transf_program_correct:
   forward_simulation (semantics prog) (semantics tprog).
