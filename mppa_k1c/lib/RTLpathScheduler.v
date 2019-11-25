@@ -26,49 +26,30 @@ Axiom untrusted_scheduler: RTLpath.function -> code * node * path_map * (PTree.t
 Extract Constant untrusted_scheduler => "TODO".
 *)
 
-Record xfunction : Type := 
- { fn_RTL:> RTLpath.function;
-   fn_revmap: PTree.t node;
- }.
-
-Definition xfundef := AST.fundef xfunction.
-Definition xprogram := AST.program xfundef unit.
-Definition xgenv := Genv.t xfundef unit.
-
-Definition fundef_RTL (fu: xfundef) : fundef := 
-  match fu with
-  | Internal f => Internal (fn_RTL f)
-  | External ef => External ef
-  end.
-
-(* 
-Definition verify_is_copy revmap n n' :=
-  match revmap!n' with
-  | None => Error(msg "verify_is_copy None")
-  | Some revn => match (Pos.compare n revn) with Eq => OK tt | _ => Error(msg "verify_is_copy invalid map") end
-  end.
-
-Definition verify_mapping_entrypoint (f: function) (xf: xfunction): res unit :=
-  verify_is_copy (fn_revmap xf) (fn_entrypoint f) (fn_entrypoint (fn_RTL xf)).
-*)
-
-Record match_function (f1: RTLpath.function) (f2: xfunction): Prop := {
+Record match_function (dupmap: PTree.t node) (f1 f2: RTLpath.function): Prop := {
   preserv_fnsig: fn_sig f1 = fn_sig f2;
   preserv_fnparams: fn_params f1 = fn_params f2;
   preserv_fnstacksize: fn_stacksize f1 = fn_stacksize f2;
-  preserv_entrypoint: f2.(fn_revmap)!(fn_entrypoint f2) = Some (fn_entrypoint f1);
-  pathentry_simu: 
-   forall pc1 pc2, f2.(fn_revmap)!pc2 = Some pc1 -> path_entry (fn_code f1) (fn_path f1) pc1 -> path_entry (fn_code f2) (fn_path f2) pc2 /\ path_simu (fun n' => (fn_revmap f2)!n') f1 f2 pc1 pc2
+  preserv_entrypoint: dupmap!(f2.(fn_entrypoint)) = Some f1.(fn_entrypoint);
+  dupmap_correct: 
+   forall pc1 pc2, dupmap!pc2 = Some pc1 -> path_entry (fn_code f1) (fn_path f1) pc1 -> path_entry (fn_code f2) (fn_path f2) pc2 /\ path_simu (fun n' => dupmap!n') f1 f2 pc1 pc2
 }.
 
 (* TODO: remove these two stub parameters *)
-Parameter transf_function_aux: RTLpath.function -> res xfunction.
+Parameter transf_function: RTLpath.function -> res RTLpath.function.
 
-Parameter transf_function_correct: forall f xf, transf_function_aux f = OK xf -> match_function f xf.
+Parameter transf_function_correct: 
+ forall f f', transf_function f = OK f' -> exists dupmap, match_function dupmap f f'.
 
-Definition transf_function (f: function) : res function :=
-  do xf <- transf_function_aux f;
-  OK (fn_RTL xf).
+Theorem transf_function_preserves:
+  forall f f',
+  transf_function f = OK f' ->
+     fn_sig f = fn_sig f' /\ fn_params f = fn_params f' /\ fn_stacksize f = fn_stacksize f'.
+Proof.
+  intros. exploit transf_function_correct; eauto.
+  destruct 1 as (dupmap & [SIG PARAM SIZE ENTRY CORRECT]).
+  intuition.
+Qed.
 
 Definition transf_fundef (f: fundef) : res fundef :=
   transf_partial_fundef transf_function f.
@@ -79,26 +60,22 @@ Definition transf_program (p: program) : res program :=
 
 (** * Preservation proof *)
 
-
 Inductive match_fundef: RTLpath.fundef -> RTLpath.fundef -> Prop :=
-  | match_Internal f xf: match_function f xf -> match_fundef (Internal f) (Internal (fn_RTL xf))
+  | match_Internal dupmap f f': match_function dupmap f f' -> match_fundef (Internal f) (Internal f')
   | match_External ef: match_fundef (External ef) (External ef).
 
-
 Inductive match_stackframes: stackframe -> stackframe -> Prop :=
-  | match_stackframe_intro:
-    forall res f sp pc rs xf pc'
-      (TRANSF: match_function f xf)
-      (DUPLIC: (fn_revmap xf)!pc' = Some pc),
-      match_stackframes (Stackframe res f sp pc rs) (Stackframe res (fn_RTL xf) sp pc' rs).
+  | match_stackframe_intro dupmap res f sp pc rs f' pc'
+      (TRANSF: match_function dupmap f f')
+      (DUPLIC: dupmap!pc' = Some pc):
+      match_stackframes (Stackframe res f sp pc rs) (Stackframe res f' sp pc' rs).
 
 Inductive match_states: state -> state -> Prop :=
-  | match_states_intro:
-    forall st f sp pc rs m st' xf pc'
+  | match_states_intro dupmap st f sp pc rs m st' f' pc'
       (STACKS: list_forall2 match_stackframes st st')
-      (TRANSF: match_function f xf)
-      (DUPLIC: (fn_revmap xf)!pc' = Some pc),
-      match_states (State st f sp pc rs m) (State st' (fn_RTL xf) sp pc' rs m)
+      (TRANSF: match_function dupmap f f')
+      (DUPLIC: dupmap!pc' = Some pc):
+      match_states (State st f sp pc rs m) (State st' f' sp pc' rs m)
   | match_states_call:
     forall st st' f f' args m
       (STACKS: list_forall2 match_stackframes st st')
@@ -114,8 +91,9 @@ Lemma transf_fundef_correct f f':
   transf_fundef f = OK f' -> match_fundef f f'.
 Proof.
   intros TRANSF; destruct f; simpl; monadInv TRANSF.
-  + monadInv EQ.
-    eapply match_Internal; eapply transf_function_correct; eauto.
+  + exploit transf_function_correct; eauto.
+    intros (dupmap & MATCH_F).
+    eapply match_Internal; eauto.
   + eapply match_External.
 Qed.
 
@@ -128,6 +106,13 @@ Proof.
   intros. eapply match_transform_partial_program_contextual; eauto.
 Qed.
 
+(*
+Lemma match_prog_RTL {LA: Linker fundef} {LV: Linker unit}: match_program (fun _ f tf => exists f' tf', tf = fundef_RTL f) eq (program_RTL p) (program_RTL tp).
+Proof.
+  eapply match_transform_program; eauto.
+Qed.
+*)
+
 Section PRESERVATION.
 
 Variable prog: program.
@@ -137,14 +122,18 @@ Hypothesis TRANSL: match_prog prog tprog.
 
 Let pge := Genv.globalenv prog.
 Let tpge := Genv.globalenv tprog.
+
+(*
 Let ge := Genv.globalenv (program_RTL prog).
 Let tge := Genv.globalenv (program_RTL tprog).
+*)
 
-Lemma symbols_preserved_pge s: Genv.find_symbol tpge s = Genv.find_symbol pge s.
+Lemma symbols_preserved s: Genv.find_symbol tpge s = Genv.find_symbol pge s.
 Proof.
   rewrite <- (Genv.find_symbol_match TRANSL). reflexivity.
 Qed.
 
+(*
 Lemma senv_sym x y: Senv.equiv x y -> Senv.equiv y x.
 Proof.
   unfold Senv.equiv. intuition congruence.
@@ -154,21 +143,23 @@ Lemma senv_transitivity x y z: Senv.equiv x y -> Senv.equiv y z -> Senv.equiv x 
 Proof.
   unfold Senv.equiv. intuition congruence.
 Qed.
+*)
 
-Lemma senv_preserved_pge:
+Lemma senv_preserved:
   Senv.equiv pge tpge.
 Proof.
   eapply (Genv.senv_match TRANSL).
 Qed.
 
-Lemma senv_preserved:
+(*
+Lemma senv_preserved_RTL:
   Senv.equiv ge tge.
 Proof.
   eapply senv_transitivity. { eapply senv_sym; eapply RTLpath.senv_preserved. }
   eapply senv_transitivity. { eapply senv_preserved_pge. }
   eapply RTLpath.senv_preserved.
 Qed.
-
+*)
 
 Lemma functions_translated:
   forall (v: val) (f: fundef),
@@ -182,7 +173,7 @@ Proof.
   + eapply linkorder_refl.
 Qed.
 
-Lemma function_ptr_translated_pge:
+Lemma function_ptr_translated:
   forall v f,
   Genv.find_funct_ptr pge v = Some f ->
   exists tf,
@@ -192,27 +183,40 @@ Proof.
   exploit (Genv.find_funct_ptr_transf_partial TRANSL); eauto.
 Qed.
 
-Lemma function_ptr_translated:
+(*
+Lemma function_ptr_translated_RTL1:
   forall v f,
   Genv.find_funct_ptr ge v = Some f ->
   exists f0 tf,
-  Genv.find_funct_ptr pge v = Some f0 /\ Genv.find_funct_ptr tpge v = Some tf /\ transf_fundef f0 = OK tf.
+  Genv.find_funct_ptr pge v = Some f0 /\ transf_fundef f0 = OK tf /\ Genv.find_funct_ptr tpge v = Some tf.
 Proof.
   intros; exploit find_funct_ptr_RTL_preserv; eauto.
   intros (f0 & X & Y); subst.
-  exploit function_ptr_translated_pge; eauto.
-  intros (tf & Y & Z); eauto.
+  exploit function_ptr_translated; eauto.
+  intros (tf & Y & Z); eexists. eexists; intuition eauto.
 Qed.
+
+Lemma function_ptr_translated_RTL2:
+  forall v f,
+  Genv.find_funct_ptr ge v = Some f ->
+  exists f0 tf,
+  Genv.find_funct_ptr pge v = Some f0 /\ transf_fundef f0 = OK tf /\ Genv.find_funct_ptr tge v = Some (fundef_RTL tf).
+Proof.
+  intros; exploit function_ptr_translated_RTL1; eauto.
+  intros (f0 & tf & X & Y & Z); eexists. eexists; intuition eauto.
+  exploit (Genv.find_funct_ptr_match (match_prog_RTL tprog)); eauto.
+  intros (cunit & tf0 & XX); intuition subst; eauto.
+Qed.
+*)
 
 Lemma function_sig_translated:
   forall f tf, transf_fundef f = OK tf -> funsig tf = funsig f.
 Proof.
   intros. destruct f.
-  - simpl in H. monadInv H. simpl. symmetry. monadInv EQ.
-    eapply preserv_fnsig.
-    eapply transf_function_correct.
+  - simpl in H. monadInv H. simpl. symmetry.
+    eapply transf_function_preserves.
     assumption.
-  - simpl in H. monadInv H. (* monadInv EQ. *) reflexivity.
+  - simpl in H. monadInv H. reflexivity.
 Qed.
 
 Theorem transf_initial_states:
@@ -220,29 +224,32 @@ Theorem transf_initial_states:
   exists s2, initial_state tprog s2 /\ match_states s1 s2.
 Proof.
   intros. inv H.
-  exploit function_ptr_translated; eauto. intros (f0 & tf & FIND1 & FIND2 & TRANSF).
-  exists (RTL.Callstate nil (fn_RTL tf nil m0) nil m0).
-  eexists. split.
-  2: { eapply match_states_call. eauto.
-  - unfold initial_state. econstructor.
-    + eapply (Genv.init_mem_transf_partial TRANSL); eauto.
+  exploit function_ptr_translated; eauto. intros (tf & FIND &  TRANSF).
+  exists (Callstate nil tf nil m0).
+  split.
+  - econstructor.
+    + intros; apply (Genv.init_mem_match TRANSL); assumption.
     + replace (prog_main tprog) with (prog_main prog). rewrite symbols_preserved. eauto.
       symmetry. eapply match_program_main. eauto.
-    + exploit function_ptr_translated; eauto.
+    + eauto.
     + destruct f.
-      * monadInv TRANSF. monadInv EQ. rewrite <- H3. symmetry; eapply transf_function_aux_preserves. assumption.
-      * monadInv TRANSF. (* monadInv EQ. *) assumption.
+      * monadInv TRANSF. rewrite <- H3. symmetry; eapply transf_function_preserves. assumption.
+      * monadInv TRANSF. assumption.
   - constructor; eauto. constructor. apply transf_fundef_correct; auto.
 Qed.
 
-(* TODO
-Theorem transf_final_states:
-  forall s1 s2 r,
-  match_states s1 s2 -> final_state s1 r -> final_state s2 r.
+Theorem transf_final_states s1 s2 r:
+  final_state s1 r -> match_states s1 s2 -> final_state s2 r.
 Proof.
-  intros. inv H0. inv H. inv STACKS. constructor.
+  unfold final_state. 
+  intros H; inv H.
+  intros H; inv H; simpl in * |- *; try congruence.
+  inv H1.
+  destruct st; simpl in * |- *; try congruence.
+  inv STACKS. constructor.
 Qed.
 
+(* TODO.
 Theorem step_simulation:
   forall s1 t s1', step pge s1 t s1' ->
   forall s2 (MS: match_states s1 s2),

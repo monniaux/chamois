@@ -291,8 +291,12 @@ Inductive step ge pge: state -> trace -> state -> Prop :=
       step ge pge (Returnstate (Stackframe res f sp pc rs :: s) vres m)
         E0 (State s f sp pc (rs#res <- vres) m).
 
-Definition initial_state (p: program) (st:state): Prop 
- := RTL.initial_state p st.
+Inductive initial_state (p:program) : state -> Prop :=
+    initial_state_intro  (b : block) (f : fundef) (m0 : mem):
+                          Genv.init_mem p = Some m0 ->
+                          Genv.find_symbol (Genv.globalenv p) (prog_main p) = Some b ->
+                          Genv.find_funct_ptr (Genv.globalenv p) b = Some f ->
+                          funsig f = signature_main -> initial_state p (Callstate nil f nil m0).
 
 Definition final_state (st: state) (i:int): Prop 
  := RTL.final_state st i.
@@ -453,7 +457,12 @@ Theorem RTLpath_correct: forward_simulation (semantics p) (RTL.semantics p).
 Proof.
   eapply forward_simulation_plus with (match_states := fun s1 s2 => s2 = state_RTL s1); simpl; auto.
   - apply senv_preserved.
-  - unfold initial_state; eauto.
+  - destruct 1; intros; eexists; intuition eauto. econstructor; eauto.
+    + apply (Genv.init_mem_match match_prog_RTL); auto.
+    + rewrite (Genv.find_symbol_match match_prog_RTL).
+      rewrite (match_program_main match_prog_RTL); eauto.
+    + exploit (Genv.find_funct_ptr_match match_prog_RTL); eauto.
+      intros (cunit & tf0 & XX); intuition subst; eauto.
   - unfold final_state; intros; subst; eauto.
   - intros; subst. eexists; intuition.
     eapply step_correct; eauto.
@@ -959,9 +968,12 @@ Proof.
   eapply (Forward_simulation (L1:=RTL.semantics p) (L2:=semantics p) lt match_states).
   constructor 1; simpl.
   - apply lt_wf.
-  - unfold initial_state, match_states, match_inst_states. destruct 1; simpl; exists O.
+  - unfold match_states, match_inst_states. destruct 1; simpl; exists O.
     destruct (find_funct_ptr_RTL_preserv b f) as (f0 & X1 & X2); subst; eauto.
     exists (Callstate nil f0 nil m0). simpl; split; try econstructor; eauto.
+    + apply (Genv.init_mem_match (match_RTL_prog p)); auto.
+    + rewrite (Genv.find_symbol_match (match_RTL_prog p)).
+      rewrite (match_program_main (match_RTL_prog p)); eauto.
   - unfold final_state, match_states, match_inst_states. intros i s1 s2 r (H0 & H1) H2; destruct H2.
     destruct s2; simpl in * |- *; inversion H0; subst.
     constructor.
