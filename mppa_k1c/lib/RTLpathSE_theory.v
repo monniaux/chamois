@@ -975,8 +975,11 @@ Definition istate_simu (srce: node -> option node) ist1 ist2 :=
   (forall r, (ist1.(the_rs)#r) = ist2.(the_rs)#r) /\ 
   ist1.(the_mem) = ist2.(the_mem).
 
-Definition s_istate_simu (srce: node -> option node) (st1 st2: s_istate): Prop := 
+(* TODO: what is it the good notion ? *)
+Parameter s_istate_simu: forall (srce: node -> option node) (st1 st2: s_istate), Prop.
+(* This one is may not the good one... 
  forall sge1 sge2 rs0 m0 is1 is2, istate_simu srce is1 is2 -> sem_istate sge1 st1 rs0 m0 is1 -> sem_istate sge2 st2 rs0 m0 is2.
+*)
 
 Inductive sfval_simu (srce: node -> option node): sfval -> sfval -> Prop :=
   | Snone_simu: sfval_simu srce Snone Snone
@@ -992,6 +995,9 @@ Definition s_state_simu (srce: node -> option node) (s1 s2: s_state): Prop :=
 
 Definition path_simu (srce: node -> option node) (f1 f2: RTLpath.function) pc1 pc2: Prop :=
     forall st1, symb_step f1 pc1 = Some st1 -> exists st2, symb_step f2 pc2 = Some st2 /\ s_state_simu srce st1 st2.
+
+(* IDEA: we will provide an efficient test for checking "path_simu" property...*)
+
 
 (** See usage of [path_simu] in [RTLpathScheduler] *)
 

@@ -260,12 +260,35 @@ Proof.
 Qed.
 *)
 
+
+Lemma sem_istate_simu dupmap sp f f' sis sis' rs m is:
+  match_function dupmap f f' ->
+  sem_istate {| the_pge := pge; the_ge := ge; the_sp := sp |} sis rs m is ->
+  s_istate_simu (fun n' : node => dupmap ! n') sis sis' ->
+  exists is',
+    sem_istate {| the_pge := tpge; the_ge := tge; the_sp := sp |} sis' rs m is' /\
+    istate_simu (fun n' : node => dupmap ! n') is is'.
+Admitted.
+
 Lemma symb_exec_path_simu dupmap f f' stk stk' sp st st' rs m t s:
   match_function dupmap f f' ->
   list_forall2 match_stackframes stk stk' ->
   sem_state (Build_sgenv pge ge sp) st stk f rs m t s ->
   s_state_simu (fun n' : node => dupmap ! n') st st' ->
   exists s', sem_state (Build_sgenv tpge tge sp) st' stk' f' rs m t s' /\ match_states s s'.
+Proof.
+  intros FUNC STACKS SEM (SIMU1 & SIMU2). destruct SEM as [is CONT SEM|is t s' CONT SEM1 SEM2]; simpl.
+  - (* sem_early *)
+    exploit sem_istate_simu; eauto.
+    intros (is' & SEM' & (CONT' & PC' & RS' & M')).
+    exists (State stk' f' sp (RTLpath.the_pc is') (the_rs is') (the_mem is')).
+    split.
+    + eapply sem_early; auto. congruence.
+    + rewrite M'. econstructor; eauto.
+  - (* sem_normal *)
+    exploit sem_istate_simu; eauto.
+    intros (is' & SEM' & (CONT' & PC' & RS' & M')).
+    admit.
 Admitted.
 
 Lemma exec_path_simulation dupmap path stk stk' f f' sp rs m pc pc' t s:
