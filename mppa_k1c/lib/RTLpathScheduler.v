@@ -32,7 +32,7 @@ Record match_function (dupmap: PTree.t node) (f1 f2: RTLpath.function): Prop := 
   preserv_fnstacksize: fn_stacksize f1 = fn_stacksize f2;
   preserv_entrypoint: dupmap!(f2.(fn_entrypoint)) = Some f1.(fn_entrypoint);
   dupmap_correct: 
-   forall pc1 pc2, dupmap!pc2 = Some pc1 -> path_entry (fn_code f1) (fn_path f1) pc1 -> path_entry (fn_code f2) (fn_path f2) pc2 /\ path_simu (fun n' => dupmap!n') f1 f2 pc1 pc2
+   forall pc1 pc2, dupmap!pc2 = Some pc1 -> path_entry (*fn_code f1*) (fn_path f1) pc1 -> path_entry (*fn_code f2*) (fn_path f2) pc2 /\ path_simu (fun n' => dupmap!n') f1 f2 pc1 pc2
 }.
 
 (* TODO: remove these two stub parameters *)
@@ -65,17 +65,19 @@ Inductive match_fundef: RTLpath.fundef -> RTLpath.fundef -> Prop :=
   | match_External ef: match_fundef (External ef) (External ef).
 
 Inductive match_stackframes: stackframe -> stackframe -> Prop :=
-  | match_stackframe_intro dupmap res f sp pc rs f' pc'
+  | match_stackframe_intro dupmap res f sp pc rs1 rs2 f' pc'
       (TRANSF: match_function dupmap f f')
-      (DUPLIC: dupmap!pc' = Some pc):
-      match_stackframes (Stackframe res f sp pc rs) (Stackframe res f' sp pc' rs).
+      (DUPLIC: dupmap!pc' = Some pc)
+      (EQUIV: forall r : positive, rs1 !! r = rs2 !! r):
+      match_stackframes (Stackframe res f sp pc rs1) (Stackframe res f' sp pc' rs2).
 
 Inductive match_states: state -> state -> Prop :=
-  | match_states_intro dupmap st f sp pc rs m st' f' pc'
+  | match_states_intro dupmap st f sp pc rs1 rs2 m st' f' pc'
       (STACKS: list_forall2 match_stackframes st st')
       (TRANSF: match_function dupmap f f')
-      (DUPLIC: dupmap!pc' = Some pc):
-      match_states (State st f sp pc rs m) (State st' f' sp pc' rs m)
+      (DUPLIC: dupmap!pc' = Some pc)
+      (EQUIV: forall r : positive, rs1 !! r = rs2 !! r):
+      match_states (State st f sp pc rs1 m) (State st' f' sp pc' rs2 m)
   | match_states_call:
     forall st st' f f' args m
       (STACKS: list_forall2 match_stackframes st st')
@@ -86,6 +88,18 @@ Inductive match_states: state -> state -> Prop :=
       (STACKS: list_forall2 match_stackframes st st'),
       match_states (Returnstate st v m) (Returnstate st' v m).
 
+Lemma match_states_equiv s1 s2 s3: match_states s1 s2 -> equiv_state s2 s3 -> match_states s1 s3.
+Proof.
+  Local Hint Resolve eq_trans.
+  destruct 1; intros EQ; inv EQ; try econstructor; eauto.
+  assert (TRIV: exists stk, stk=Stackframe res f0 sp pc rs1 :: stack); eauto.
+  destruct TRIV as (stk & Hstk).
+  rewrite <- Hstk in STACKS.
+  generalize STACKS Hstk; clear STACKS Hstk.
+  induction 1; simpl; congruence || econstructor; eauto.
+  - inv Hstk. inv H. econstructor; eauto.
+  - inv Hstk. inv STACKS; econstructor; eauto.
+Qed.
 
 Lemma transf_fundef_correct f f':
   transf_fundef f = OK f' -> match_fundef f f'.
@@ -106,13 +120,6 @@ Proof.
   intros. eapply match_transform_partial_program_contextual; eauto.
 Qed.
 
-(*
-Lemma match_prog_RTL {LA: Linker fundef} {LV: Linker unit}: match_program (fun _ f tf => exists f' tf', tf = fundef_RTL f) eq (program_RTL p) (program_RTL tp).
-Proof.
-  eapply match_transform_program; eauto.
-Qed.
-*)
-
 Section PRESERVATION.
 
 Variable prog: program.
@@ -123,44 +130,17 @@ Hypothesis TRANSL: match_prog prog tprog.
 Let pge := Genv.globalenv prog.
 Let tpge := Genv.globalenv tprog.
 
-(*
-Let ge := Genv.globalenv (program_RTL prog).
-Let tge := Genv.globalenv (program_RTL tprog).
-*)
 
 Lemma symbols_preserved s: Genv.find_symbol tpge s = Genv.find_symbol pge s.
 Proof.
   rewrite <- (Genv.find_symbol_match TRANSL). reflexivity.
 Qed.
 
-(*
-Lemma senv_sym x y: Senv.equiv x y -> Senv.equiv y x.
-Proof.
-  unfold Senv.equiv. intuition congruence.
-Qed.
-
-Lemma senv_transitivity x y z: Senv.equiv x y -> Senv.equiv y z -> Senv.equiv x z.
-Proof.
-  unfold Senv.equiv. intuition congruence.
-Qed.
-*)
-
 Lemma senv_preserved:
   Senv.equiv pge tpge.
 Proof.
   eapply (Genv.senv_match TRANSL).
 Qed.
-
-(*
-Lemma senv_preserved_RTL:
-  Senv.equiv ge tge.
-Proof.
-  eapply senv_transitivity. { eapply senv_sym; eapply RTLpath.senv_preserved. }
-  eapply senv_transitivity. { eapply senv_preserved_pge. }
-  eapply RTLpath.senv_preserved.
-Qed.
-*)
-
 Lemma functions_translated:
   forall (v: val) (f: fundef),
   Genv.find_funct pge v = Some f ->
@@ -181,6 +161,67 @@ Lemma function_ptr_translated:
 Proof.
   intros.
   exploit (Genv.find_funct_ptr_transf_partial TRANSL); eauto.
+Qed.
+
+Lemma function_sig_translated:
+  forall f tf, transf_fundef f = OK tf -> funsig tf = funsig f.
+Proof.
+  intros. destruct f.
+  - simpl in H. monadInv H. simpl. symmetry.
+    eapply transf_function_preserves.
+    assumption.
+  - simpl in H. monadInv H. reflexivity.
+Qed.
+
+Theorem transf_initial_states:
+  forall s1, initial_state prog s1 ->
+  exists s2, initial_state tprog s2 /\ match_states s1 s2.
+Proof.
+  intros. inv H.
+  exploit function_ptr_translated; eauto. intros (tf & FIND &  TRANSF).
+  exists (Callstate nil tf nil m0).
+  split.
+  - econstructor; eauto.
+    + intros; apply (Genv.init_mem_match TRANSL); assumption.
+    + replace (prog_main tprog) with (prog_main prog). rewrite symbols_preserved. eauto.
+      symmetry. eapply match_program_main. eauto.
+    + destruct f.
+      * monadInv TRANSF. rewrite <- H3. symmetry; eapply transf_function_preserves. assumption.
+      * monadInv TRANSF. assumption.
+  - constructor; eauto. constructor. apply transf_fundef_correct; auto.
+Qed.
+
+Theorem transf_final_states s1 s2 r:
+  final_state s1 r -> match_states s1 s2 -> final_state s2 r.
+Proof.
+  unfold final_state. 
+  intros H; inv H.
+  intros H; inv H; simpl in * |- *; try congruence.
+  inv H1.
+  destruct st; simpl in * |- *; try congruence.
+  inv STACKS. constructor.
+Qed.
+
+
+Let ge := Genv.globalenv (program_RTL prog).
+Let tge := Genv.globalenv (program_RTL tprog).
+
+Lemma senv_sym x y: Senv.equiv x y -> Senv.equiv y x.
+Proof.
+  unfold Senv.equiv. intuition congruence.
+Qed.
+
+Lemma senv_transitivity x y z: Senv.equiv x y -> Senv.equiv y z -> Senv.equiv x z.
+Proof.
+  unfold Senv.equiv. intuition congruence.
+Qed.
+
+Lemma senv_preserved_RTL:
+  Senv.equiv ge tge.
+Proof.
+  eapply senv_transitivity. { eapply senv_sym; eapply RTLpath.senv_preserved. }
+  eapply senv_transitivity. { eapply senv_preserved. }
+  eapply RTLpath.senv_preserved.
 Qed.
 
 (*
@@ -209,164 +250,69 @@ Proof.
 Qed.
 *)
 
-Lemma function_sig_translated:
-  forall f tf, transf_fundef f = OK tf -> funsig tf = funsig f.
+Lemma symb_exec_path_simu dupmap f f' stk stk' sp st st' rs m t s:
+  match_function dupmap f f' ->
+  list_forall2 match_stackframes stk stk' ->
+  sem_state (Build_sgenv pge ge sp) st stk f rs m t s ->
+  s_state_simu (fun n' : node => dupmap ! n') st st' ->
+  exists s', sem_state (Build_sgenv tpge tge sp) st' stk' f' rs m t s' /\ match_states s s'.
+Admitted.
+
+Lemma exec_path_simulation dupmap path stk stk' f f' sp rs m pc pc' t s:
+  (fn_path f)!pc = Some path ->
+  path_step ge pge path stk f sp rs m pc t s ->
+  list_forall2 match_stackframes stk stk' ->
+  dupmap ! pc' = Some pc ->
+  match_function dupmap f f' ->
+  exists path' s', (fn_path f')!pc' = Some path' /\ path_step tge tpge path' stk' f' sp rs m pc' t s' /\ match_states s s'.
 Proof.
-  intros. destruct f.
-  - simpl in H. monadInv H. simpl. symmetry.
-    eapply transf_function_preserves.
-    assumption.
-  - simpl in H. monadInv H. reflexivity.
+  intros PATH STEP STACKS PC FUNCT. 
+  exploit dupmap_correct; eauto. { unfold path_entry; try congruence. }
+  unfold path_simu; intros (PATH' & SIMU). 
+  exploit initialize_path; eauto.
+  clear PATH'; intros (path' & PATH').
+  exists path'.
+  exploit (symb_step_correct f pc pge ge sp path stk rs m t s); eauto.
+  intros (st & SYMB & SEM); clear STEP.
+  exploit SIMU; eauto.
+  intros (st' & SYMB' & SIMU'); clear SIMU SYMB.
+  exploit symb_exec_path_simu; eauto.
+  intros (s0 & SEM0 & MATCH). 
+  exploit symb_step_exact; eauto.
+  intros (s' & STEP' & EQ).
+  exists s'; intuition.
+  eapply match_states_equiv; eauto.
 Qed.
 
-Theorem transf_initial_states:
-  forall s1, initial_state prog s1 ->
-  exists s2, initial_state tprog s2 /\ match_states s1 s2.
-Proof.
-  intros. inv H.
-  exploit function_ptr_translated; eauto. intros (tf & FIND &  TRANSF).
-  exists (Callstate nil tf nil m0).
-  split.
-  - econstructor.
-    + intros; apply (Genv.init_mem_match TRANSL); assumption.
-    + replace (prog_main tprog) with (prog_main prog). rewrite symbols_preserved. eauto.
-      symmetry. eapply match_program_main. eauto.
-    + eauto.
-    + destruct f.
-      * monadInv TRANSF. rewrite <- H3. symmetry; eapply transf_function_preserves. assumption.
-      * monadInv TRANSF. assumption.
-  - constructor; eauto. constructor. apply transf_fundef_correct; auto.
-Qed.
-
-Theorem transf_final_states s1 s2 r:
-  final_state s1 r -> match_states s1 s2 -> final_state s2 r.
-Proof.
-  unfold final_state. 
-  intros H; inv H.
-  intros H; inv H; simpl in * |- *; try congruence.
-  inv H1.
-  destruct st; simpl in * |- *; try congruence.
-  inv STACKS. constructor.
-Qed.
-
-(* TODO.
-Theorem step_simulation:
-  forall s1 t s1', step pge s1 t s1' ->
+Lemma step_simulation:
+  forall s1 t s1', step ge pge s1 t s1' ->
   forall s2 (MS: match_states s1 s2),
   exists s2',
-     step tge s2 t s2'
+     step tge tpge s2 t s2'
   /\ match_states s1' s2'.
 Proof.
   Local Hint Resolve transf_fundef_correct.
   induction 1; intros; inv MS.
-(* Inop *)
-  - eapply revmap_correct in DUPLIC; eauto.
-    destruct DUPLIC as (i' & H2 & H3).
-    inv H3.
-    eexists. split.
-    + eapply exec_Inop; eauto.
-    + constructor; eauto.
-(* Iop *)
-  - eapply revmap_correct in DUPLIC; eauto.
-    destruct DUPLIC as (i' & H2 & H3). inv H3.
-    pose symbols_preserved as SYMPRES.
-    eexists. split.
-    + eapply exec_Iop; eauto. erewrite eval_operation_preserved; eauto.
-    + constructor; eauto.
-(* Iload *)
-  - eapply revmap_correct in DUPLIC; eauto.
-    destruct DUPLIC as (i' & H2 & H3). inv H3.
-    pose symbols_preserved as SYMPRES.
-    eexists. split.
-    + eapply exec_Iload; eauto. erewrite eval_addressing_preserved; eauto.
-    + constructor; auto.
-(* Istore *)
-  - eapply revmap_correct in DUPLIC; eauto.
-    destruct DUPLIC as (i' & H2 & H3). inv H3.
-    pose symbols_preserved as SYMPRES.
-    eexists. split.
-    + eapply exec_Istore; eauto. erewrite eval_addressing_preserved; eauto.
-    + constructor; auto.
-(* Icall *)
-  - eapply revmap_correct in DUPLIC; eauto.
-    destruct DUPLIC as (i' & H2 & H3). inv H3.
-    pose symbols_preserved as SYMPRES.
-    destruct ros.
-    * simpl in H0. apply functions_translated in H0.
-      destruct H0 as (tf & cunit & TFUN & GFIND & LO).
-      eexists. split.
-      + eapply exec_Icall. eassumption. simpl. eassumption.
-        apply function_sig_translated. assumption.
-      + repeat (constructor; auto).
-    * simpl in H0. destruct (Genv.find_symbol _ _) eqn:GFS; try discriminate.
-      apply function_ptr_translated in H0. destruct H0 as (tf & GFF & TF).
-      eexists. split.
-      + eapply exec_Icall. eassumption. simpl. rewrite symbols_preserved. rewrite GFS.
-        eassumption. apply function_sig_translated. assumption.
-      + repeat (constructor; auto).
-(* Itailcall *)
-  - eapply revmap_correct in DUPLIC; eauto.
-    destruct DUPLIC as (i' & H10 & H11). inv H11.
-    pose symbols_preserved as SYMPRES.
-    destruct ros.
-    * simpl in H0. apply functions_translated in H0.
-      destruct H0 as (tf & cunit & TFUN & GFIND & LO).
-      eexists. split.
-      + eapply exec_Itailcall. eassumption. simpl. eassumption.
-        apply function_sig_translated. assumption.
-        erewrite <- preserv_fnstacksize; eauto.
-      + repeat (constructor; auto).
-    * simpl in H0. destruct (Genv.find_symbol _ _) eqn:GFS; try discriminate.
-      apply function_ptr_translated in H0. destruct H0 as (tf & GFF & TF).
-      eexists. split.
-      + eapply exec_Itailcall. eassumption. simpl. rewrite symbols_preserved. rewrite GFS.
-        eassumption. apply function_sig_translated. assumption.
-        erewrite <- preserv_fnstacksize; eauto.
-      + repeat (constructor; auto).
-(* Ibuiltin *)
-  - eapply revmap_correct in DUPLIC; eauto.
-    destruct DUPLIC as (i' & H2 & H3). inv H3.
-    pose symbols_preserved as SYMPRES.
-    eexists. split.
-    + eapply exec_Ibuiltin; eauto. eapply eval_builtin_args_preserved; eauto.
-      eapply external_call_symbols_preserved; eauto. eapply senv_preserved.
-    + constructor; auto.
-(* Icond *)
-  - eapply revmap_correct in DUPLIC; eauto.
-    destruct DUPLIC as (i' & H2 & H3). inv H3.
-    pose symbols_preserved as SYMPRES.
-    eexists. split.
-    + eapply exec_Icond; eauto.
-    + constructor; auto. destruct b; auto.
-(* Ijumptable *)
-  - eapply revmap_correct in DUPLIC; eauto.
-    destruct DUPLIC as (i' & H2 & H3). inv H3.
-    pose symbols_preserved as SYMPRES.
-    exploit list_nth_z_revmap; eauto. intros (pc'1 & LNZ & REVM).
-    eexists. split.
-    + eapply exec_Ijumptable; eauto.
-    + constructor; auto.
-(* Ireturn *)
-  - eapply revmap_correct in DUPLIC; eauto.
-    destruct DUPLIC as (i' & H2 & H3). inv H3.
-    pose symbols_preserved as SYMPRES.
-    eexists. split.
-    + eapply exec_Ireturn; eauto. erewrite <- preserv_fnstacksize; eauto.
-    + constructor; auto.
+(* exec_path *)
+  - intros; exploit exec_path_simulation; eauto.
+    intros (path' & s' & STEP).
+    exists s'; intuition eauto.
+    (* ISSUE with extensionality *)
+    admit.
 (* exec_function_internal *)
   - inversion TRANSF as [f0 xf MATCHF|]; subst. eexists. split.
     + eapply exec_function_internal. erewrite <- preserv_fnstacksize; eauto.
     + erewrite preserv_fnparams; eauto.
-      econstructor; eauto. apply revmap_entrypoint. assumption.
+      econstructor; eauto. apply preserv_entrypoint. assumption.
 (* exec_function_external *)
   - inversion TRANSF as [|]; subst. eexists. split.
-    + econstructor. eapply external_call_symbols_preserved; eauto. apply senv_preserved.
+    + econstructor. eapply external_call_symbols_preserved; eauto. apply senv_preserved_RTL.
     + constructor. assumption.
 (* exec_return *)
   - inv STACKS. destruct b1 as [res' f' sp' pc' rs']. eexists. split.
     + constructor.
-    + inv H1. constructor; assumption.
-Qed.
+    + inv H1. econstructor; eauto.
+Admitted.
 
 Theorem transf_program_correct:
   forward_simulation (semantics prog) (semantics tprog).
@@ -374,9 +320,8 @@ Proof.
   eapply forward_simulation_step with match_states.
   - eapply senv_preserved.
   - eapply transf_initial_states.
-  - eapply transf_final_states.
+  - intros; eapply transf_final_states; eauto.
   - eapply step_simulation.
 Qed.
-*)
 
 End PRESERVATION.

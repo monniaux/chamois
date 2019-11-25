@@ -846,7 +846,7 @@ Inductive equiv_state: state -> state -> Prop :=
   | State_equiv stack f sp pc rs1 m rs2: 
      (forall r, rs1#r = rs2#r) -> 
      equiv_state (State stack f sp pc rs1 m)
-                  (State stack f sp pc rs2 m)
+                 (State stack f sp pc rs2 m)
   | Callstate_equiv stack res f sp pc rs1 m rs2 fd args:
      (forall r, rs1#r = rs2#r) ->
      equiv_state (Callstate (Stackframe res f sp pc rs1 :: stack) fd args m)
