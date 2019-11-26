@@ -977,21 +977,19 @@ Definition istate_simu (srce: PTree.t node) ist1 ist2 :=
 
 (* TODO: what is it the good notion ? *)
 Parameter s_istate_simu: forall (srce: PTree.t node) (st1 st2: s_istate), Prop.
-(* This one is probably not the good one... 
- forall sge1 sge2 rs0 m0 is1 is2, istate_simu srce is1 is2 -> sem_istate sge1 st1 rs0 m0 is1 -> sem_istate sge2 st2 rs0 m0 is2.
-*)
 
-Inductive sfval_simu (srce: PTree.t node): sfval -> sfval -> Prop :=
-  | Snone_simu: sfval_simu srce Snone Snone
+Inductive sfval_simu (srce: PTree.t node) (opc1 opc2: node): sfval -> sfval -> Prop :=
+  | Snone_simu: 
+      srce!opc2 = Some opc1 -> sfval_simu srce opc1 opc2 Snone Snone
   | Scall_simu sig svos lsv res pc1 pc2:
      srce!pc2 = Some pc1 ->
-     sfval_simu srce (Scall sig svos lsv res pc1) (Scall sig svos lsv res pc2)
+     sfval_simu srce opc1 opc2 (Scall sig svos lsv res pc1) (Scall sig svos lsv res pc2)
   | Sreturn_simu os:
-     sfval_simu srce (Sreturn os) (Sreturn os).
+     sfval_simu srce opc1 opc2 (Sreturn os) (Sreturn os).
 
 Definition s_state_simu srce (s1 s2: s_state): Prop :=
-       s_istate_simu srce s1.(internal) s2.(internal) 
-    /\ sfval_simu srce s1.(final) s2.(final).
+       s_istate_simu srce s1.(internal) s2.(internal)
+    /\ sfval_simu srce s1.(the_pc) s2.(the_pc) s1.(final) s2.(final).
 
 Definition symb_step_simu srce (f1 f2: RTLpath.function) pc1 pc2: Prop :=
     forall st1, symb_step f1 pc1 = Some st1 -> exists st2, symb_step f2 pc2 = Some st2 /\ s_state_simu srce st1 st2.

@@ -287,9 +287,6 @@ Proof.
     intros; apply function_ptr_translated; auto.
 Qed.
 
-Lemma s_istate_simu_pc dupmap st st': s_istate_simu dupmap st st' -> dupmap ! (the_pc st') = Some (the_pc st).
-Admitted.
-
 Lemma sem_istate_simu dupmap sp f f' st st' rs m is:
   match_function dupmap f f' ->
   sem_istate (Build_sgenv pge ge sp) st rs m is ->
@@ -303,11 +300,11 @@ Lemma sem_sfval_simu dupmap f f' stk stk' sp st st' rs0 m0 sv sv' rs m t s:
   match_function dupmap f f' ->
   list_forall2 match_stackframes stk stk' ->
   s_istate_simu dupmap st st' ->
-  sfval_simu dupmap sv sv' ->
+  sfval_simu dupmap st.(the_pc) st'.(the_pc) sv sv' ->
   sfval_sem (Build_sgenv pge ge sp) st stk f rs0 m0 sv rs m t s ->
   exists s', sfval_sem (Build_sgenv tpge tge sp) st' stk' f' rs0 m0 sv' rs m t s' /\ match_states s s'.
 Proof.
-  Local Hint Resolve s_istate_simu_pc transf_fundef_correct.
+  Local Hint Resolve transf_fundef_correct.
   intros FUN STK SIS SFV. destruct SFV.
   - (* Snone *) intros SEM; inv SEM; simpl.
     eexists; split; econstructor; eauto.
