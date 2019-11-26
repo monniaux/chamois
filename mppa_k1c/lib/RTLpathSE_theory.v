@@ -964,9 +964,43 @@ Admitted.
 
 (** * Simulation of RTLpath code w.r.t symbolic execution *)
 
-Section SymbStepSimuDef.
+Section SymbValPreserved.
 
-(* Definition local_istate_simu st1 st2 := { pre: sgenv -> regset -> mem -> Prop; the_sreg: reg -> sval; the_smem: smem }. *)
+Variable sge sge': sgenv.
+
+Hypothesis symbols_preserved_RTL: forall s, Genv.find_symbol sge'.(the_ge) s = Genv.find_symbol sge.(the_ge) s.
+
+Lemma sval_eval_preserved sp sv rs0 m0: 
+  sval_eval sge sp sv rs0 m0 = sval_eval sge' sp sv rs0 m0.
+Proof.
+  Local Hint Resolve symbols_preserved_RTL.
+  induction sv using sval_mut with (P0 := fun lsv => list_sval_eval sge sp lsv rs0 m0 = list_sval_eval sge' sp lsv rs0 m0)
+                                   (P1 := fun sm => smem_eval sge sp sm rs0 m0 = smem_eval sge' sp sm rs0 m0); simpl; auto.
+  + rewrite IHsv; clear IHsv. destruct (list_sval_eval _ _ _ _); auto.
+    rewrite IHsv0; clear IHsv0. destruct (smem_eval _ _ _ _); auto.
+    erewrite eval_operation_preserved; eauto.
+  + rewrite IHsv0; clear IHsv0. destruct (list_sval_eval _ _ _ _); auto.
+    erewrite <- eval_addressing_preserved; eauto.
+    destruct (eval_addressing _ sp _ _); auto.
+    rewrite IHsv; auto.
+  + rewrite IHsv; clear IHsv. destruct (sval_eval _ _ _ _); auto.
+    rewrite IHsv0; auto.
+  + rewrite IHsv0; clear IHsv0. destruct (list_sval_eval _ _ _ _); auto.
+    erewrite <- eval_addressing_preserved; eauto.
+    destruct (eval_addressing _ sp _ _); auto.
+    rewrite IHsv; clear IHsv. destruct (smem_eval _ _ _ _); auto.
+    rewrite IHsv1; auto.
+Qed.
+
+Lemma list_sval_eval_preserved sp lsv rs0 m0: 
+  list_sval_eval sge sp lsv rs0 m0 = list_sval_eval sge' sp lsv rs0 m0.
+Proof.
+  induction lsv; simpl; auto.
+  rewrite sval_eval_preserved. destruct (sval_eval _ _ _ _); auto.
+  rewrite IHlsv; auto.
+Qed.
+
+End SymbValPreserved.
 
 (* TODO: what is it the good notion ? *)
 Parameter s_istate_simu: forall (srce: PTree.t node) (st1 st2: s_istate), Prop.
@@ -990,8 +1024,6 @@ Definition symb_step_simu srce (f1 f2: RTLpath.function) pc1 pc2: Prop :=
 (* IDEA: we will provide an efficient test for checking "symb_step_simu" property, by hash-consing.
    See usage of [symb_step_simu] in [RTLpathScheduler].
 *)
-End SymbStepSimuDef.
-
 
 (* TODO: à déplacer dans RTLpath  ? *)
 Lemma path_step_equiv ge pge path stk f sp rs1 m pc t s1 rs2:

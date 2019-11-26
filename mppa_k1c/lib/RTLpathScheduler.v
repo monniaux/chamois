@@ -152,7 +152,7 @@ Proof.
   eapply (Genv.senv_match TRANSL).
 Qed.
 
-Lemma functions_translated:
+Lemma functions_preserved:
   forall (v: val) (f: fundef),
   Genv.find_funct pge v = Some f ->
   exists tf cunit, transf_fundef f = OK tf /\ Genv.find_funct tpge v = Some tf /\ linkorder cunit prog.
@@ -164,7 +164,7 @@ Proof.
   + eapply linkorder_refl.
 Qed.
 
-Lemma function_ptr_translated:
+Lemma function_ptr_preserved:
   forall v f,
   Genv.find_funct_ptr pge v = Some f ->
   exists tf,
@@ -174,7 +174,7 @@ Proof.
   exploit (Genv.find_funct_ptr_transf_partial TRANSL); eauto.
 Qed.
 
-Lemma function_sig_translated:
+Lemma function_sig_preserved:
   forall f tf, transf_fundef f = OK tf -> funsig tf = funsig f.
 Proof.
   intros. destruct f.
@@ -189,7 +189,7 @@ Theorem transf_initial_states:
   exists s2, initial_state tprog s2 /\ match_states s1 s2.
 Proof.
   intros. inv H.
-  exploit function_ptr_translated; eauto. intros (tf & FIND &  TRANSF).
+  exploit function_ptr_preserved; eauto. intros (tf & FIND &  TRANSF).
   exists (Callstate nil tf nil m0).
   split.
   - econstructor; eauto.
@@ -244,47 +244,19 @@ Proof.
   erewrite RTLpath.symbols_preserved; eauto.
 Qed.
 
-Lemma sval_eval_translated sp sv rs0 m0: 
-  sval_eval (Build_sgenv pge ge) sp sv rs0 m0 = sval_eval (Build_sgenv tpge tge) sp sv rs0 m0.
-Proof.
-  Local Hint Resolve symbols_preserved_RTL.
-  induction sv using sval_mut with (P0 := fun lsv => list_sval_eval (Build_sgenv pge ge) sp lsv rs0 m0 = list_sval_eval (Build_sgenv tpge tge) sp lsv rs0 m0)
-                                   (P1 := fun sm => smem_eval (Build_sgenv pge ge) sp sm rs0 m0 = smem_eval (Build_sgenv tpge tge) sp sm rs0 m0); simpl; auto.
-  + rewrite IHsv; clear IHsv. destruct (list_sval_eval _ _ _ _); auto.
-    rewrite IHsv0; clear IHsv0. destruct (smem_eval _ _ _ _); auto.
-    erewrite eval_operation_preserved; eauto.
-  + rewrite IHsv0; clear IHsv0. destruct (list_sval_eval _ _ _ _); auto.
-    erewrite <- eval_addressing_preserved; eauto.
-    destruct (eval_addressing tge sp _ _); auto.
-    rewrite IHsv; auto.
-  + rewrite IHsv; clear IHsv. destruct (sval_eval _ _ _ _); auto.
-    rewrite IHsv0; auto.
-  + rewrite IHsv0; clear IHsv0. destruct (list_sval_eval _ _ _ _); auto.
-    erewrite <- eval_addressing_preserved; eauto.
-    destruct (eval_addressing tge sp _ _); auto.
-    rewrite IHsv; clear IHsv. destruct (smem_eval _ _ _ _); auto.
-    rewrite IHsv1; auto.
-Qed.
-
-Lemma list_sval_eval_translated sp lsv rs0 m0: 
-  list_sval_eval (Build_sgenv pge ge) sp lsv rs0 m0 = list_sval_eval (Build_sgenv tpge tge) sp lsv rs0 m0.
-Proof.
-  induction lsv; simpl; auto.
-  rewrite sval_eval_translated. destruct (sval_eval _ _ _ _); auto.
-  rewrite IHlsv; auto.
-Qed.
-
-Lemma s_find_function_translated sp svos rs0 m0 fd:
+Lemma s_find_function_preserved sp svos rs0 m0 fd:
   s_find_function (Build_sgenv pge ge) sp svos rs0 m0 = Some fd ->
   exists fd', s_find_function (Build_sgenv tpge tge) sp svos rs0 m0 = Some fd' 
               /\ transf_fundef fd = OK fd'.
 Proof.
+  Local Hint Resolve symbols_preserved_RTL.
   unfold s_find_function. destruct svos; simpl.
-  + rewrite sval_eval_translated. destruct (sval_eval _ _ _ _); try congruence.
-    intros; exploit functions_translated; eauto.
+  + rewrite (sval_eval_preserved (Build_sgenv pge ge) (Build_sgenv tpge tge)); auto.
+    destruct (sval_eval _ _ _ _); try congruence.
+    intros; exploit functions_preserved; eauto.
     intros (fd' & cunit & X). eexists. intuition eauto.
   + rewrite symbols_preserved. destruct (Genv.find_symbol _ _); try congruence.
-    intros; apply function_ptr_translated; auto.
+    intros; apply function_ptr_preserved; auto.
 Qed.
 
 Definition istate_simu (srce: PTree.t node) ist1 ist2 :=
@@ -293,8 +265,7 @@ Definition istate_simu (srce: PTree.t node) ist1 ist2 :=
   (forall r, (ist1.(the_rs)#r) = ist2.(the_rs)#r) /\ 
   ist1.(the_mem) = ist2.(the_mem).
 
-Lemma sem_istate_simu dupmap sp f f' st st' rs m is:
-  match_function dupmap f f' ->
+Lemma sem_istate_simu dupmap sp st st' rs m is:
   sem_istate (Build_sgenv pge ge) sp st rs m is ->
   s_istate_simu dupmap st st' ->
   exists is',
@@ -315,17 +286,17 @@ Proof.
   - (* Snone *) intros SEM; inv SEM; simpl.
     eexists; split; econstructor; eauto.
   - (* Scall *) intros SEM; inv SEM; simpl.
-    exploit s_find_function_translated; eauto.
+    exploit s_find_function_preserved; eauto.
     intros (fd' & FIND & TRANSF).
-    erewrite <- function_sig_translated; eauto.
+    erewrite <- function_sig_preserved; eauto.
     eexists; split; econstructor; eauto.
-    + erewrite <- list_sval_eval_translated; auto.
+    + erewrite <- (list_sval_eval_preserved (Build_sgenv pge ge) (Build_sgenv tpge tge)); auto.
     + simpl. repeat (econstructor; eauto).
   - (* Sreturn *) intros SEM; inv SEM; simpl.
     eexists; split; econstructor; eauto.
     + erewrite <- preserv_fnstacksize; eauto.
     + destruct os; auto.
-      erewrite <- sval_eval_translated; eauto.
+      erewrite <- sval_eval_preserved; eauto.
 Qed.
 
 (* The main theorem on simulation of symbolic states ! *)
