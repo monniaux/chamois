@@ -32,7 +32,7 @@ Record match_function (dupmap: PTree.t node) (f1 f2: RTLpath.function): Prop := 
   preserv_fnstacksize: fn_stacksize f1 = fn_stacksize f2;
   preserv_entrypoint: dupmap!(f2.(fn_entrypoint)) = Some f1.(fn_entrypoint);
   dupmap_correct: 
-   forall pc1 pc2, dupmap!pc2 = Some pc1 -> path_entry (*fn_code f1*) (fn_path f1) pc1 -> path_entry (*fn_code f2*) (fn_path f2) pc2 /\ path_simu (fun n' => dupmap!n') f1 f2 pc1 pc2
+   forall pc1 pc2, dupmap!pc2 = Some pc1 -> path_entry (*fn_code f1*) (fn_path f1) pc1 -> path_entry (*fn_code f2*) (fn_path f2) pc2 /\ symb_step_simu dupmap f1 f2 pc1 pc2
 }.
 
 (* TODO: remove these two stub parameters *)
@@ -198,7 +198,9 @@ Proof.
     + destruct f.
       * monadInv TRANSF. rewrite <- H3. symmetry; eapply transf_function_preserves. assumption.
       * monadInv TRANSF. assumption.
-  - constructor; eauto. constructor. apply transf_fundef_correct; auto.
+  - constructor; eauto.
+    + constructor.
+    + apply transf_fundef_correct; auto.
 Qed.
 
 Theorem transf_final_states s1 s2 r:
@@ -264,17 +266,28 @@ Qed.
 Lemma sem_istate_simu dupmap sp f f' sis sis' rs m is:
   match_function dupmap f f' ->
   sem_istate {| the_pge := pge; the_ge := ge; the_sp := sp |} sis rs m is ->
-  s_istate_simu (fun n' : node => dupmap ! n') sis sis' ->
+  s_istate_simu dupmap sis sis' ->
   exists is',
     sem_istate {| the_pge := tpge; the_ge := tge; the_sp := sp |} sis' rs m is' /\
-    istate_simu (fun n' : node => dupmap ! n') is is'.
+    istate_simu dupmap is is'.
 Admitted.
 
-Lemma symb_exec_path_simu dupmap f f' stk stk' sp st st' rs m t s:
+Lemma sem_sfval_simu dupmap f f' stk stk' sp st st' rs0 m0 sv sv' rs m t s:
+  match_function dupmap f f' ->
+  list_forall2 match_stackframes stk stk' ->
+  sfval_sem (Build_sgenv pge ge sp) st stk f rs0 m0 sv rs m t s ->
+  sfval_simu dupmap sv sv' ->
+  exists s', (* FIXME ? exists rs', m', *) 
+   sfval_sem (Build_sgenv tpge tge sp) st' stk' f' rs0 m0 sv' rs m t s' /\ match_states s s'.
+Admitted.
+
+
+(* The main theorem on simulation of symbolic states ! *)
+Theorem sem_symb_state_simu dupmap f f' stk stk' sp st st' rs m t s:
   match_function dupmap f f' ->
   list_forall2 match_stackframes stk stk' ->
   sem_state (Build_sgenv pge ge sp) st stk f rs m t s ->
-  s_state_simu (fun n' : node => dupmap ! n') st st' ->
+  s_state_simu dupmap st st' ->
   exists s', sem_state (Build_sgenv tpge tge sp) st' stk' f' rs m t s' /\ match_states s s'.
 Proof.
   intros FUNC STACKS SEM (SIMU1 & SIMU2). destruct SEM as [is CONT SEM|is t s' CONT SEM1 SEM2]; simpl.
@@ -288,8 +301,14 @@ Proof.
   - (* sem_normal *)
     exploit sem_istate_simu; eauto.
     intros (is' & SEM' & (CONT' & PC' & RS' & M')).
-    admit.
-Admitted.
+    exploit sem_sfval_simu; eauto.
+    clear SEM2; intros (s0 & SEM2 & MATCH0).
+    exploit sfval_sem_equiv; eauto.
+    clear SEM2; rewrite M'; rewrite CONT' in CONT; intros (s1 & EQ & SEM2).
+    exists s1; split.
+    + eapply sem_normal; eauto.
+    + eapply match_states_equiv; eauto.
+Qed.
 
 Lemma exec_path_simulation dupmap path stk stk' f f' sp rs m pc pc' t s:
   (fn_path f)!pc = Some path ->
@@ -301,7 +320,7 @@ Lemma exec_path_simulation dupmap path stk stk' f f' sp rs m pc pc' t s:
 Proof.
   intros PATH STEP STACKS PC FUNCT. 
   exploit dupmap_correct; eauto. { unfold path_entry; try congruence. }
-  unfold path_simu; intros (PATH' & SIMU). 
+  unfold symb_step_simu; intros (PATH' & SIMU). 
   exploit initialize_path; eauto.
   clear PATH'; intros (path' & PATH').
   exists path'.
@@ -309,7 +328,7 @@ Proof.
   intros (st & SYMB & SEM); clear STEP.
   exploit SIMU; eauto.
   intros (st' & SYMB' & SIMU'); clear SIMU SYMB.
-  exploit symb_exec_path_simu; eauto.
+  exploit sem_symb_state_simu; eauto.
   intros (s0 & SEM0 & MATCH). 
   exploit symb_step_exact; eauto.
   intros (s' & STEP' & EQ).

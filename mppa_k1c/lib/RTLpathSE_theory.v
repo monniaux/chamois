@@ -969,37 +969,37 @@ Admitted.
 
 (** * Simulation of RTLpath code w.r.t symbolic execution *)
 
-Definition istate_simu (srce: node -> option node) ist1 ist2 :=
+Definition istate_simu (srce: PTree.t node) ist1 ist2 :=
   ist1.(continue) = ist2.(continue) /\
-  srce (ist2.(RTLpath.the_pc)) = Some ist1.(RTLpath.the_pc) /\
+  srce!(ist2.(RTLpath.the_pc)) = Some ist1.(RTLpath.the_pc) /\
   (forall r, (ist1.(the_rs)#r) = ist2.(the_rs)#r) /\ 
   ist1.(the_mem) = ist2.(the_mem).
 
 (* TODO: what is it the good notion ? *)
-Parameter s_istate_simu: forall (srce: node -> option node) (st1 st2: s_istate), Prop.
-(* This one is may not the good one... 
+Parameter s_istate_simu: forall (srce: PTree.t node) (st1 st2: s_istate), Prop.
+(* This one is probably not the good one... 
  forall sge1 sge2 rs0 m0 is1 is2, istate_simu srce is1 is2 -> sem_istate sge1 st1 rs0 m0 is1 -> sem_istate sge2 st2 rs0 m0 is2.
 *)
 
-Inductive sfval_simu (srce: node -> option node): sfval -> sfval -> Prop :=
+Inductive sfval_simu (srce: PTree.t node): sfval -> sfval -> Prop :=
   | Snone_simu: sfval_simu srce Snone Snone
   | Scall_simu sig svos lsv res pc1 pc2:
-     srce pc2 = Some pc1 ->
+     srce!pc2 = Some pc1 ->
      sfval_simu srce (Scall sig svos lsv res pc1) (Scall sig svos lsv res pc2)
   | Sreturn_simu os:
      sfval_simu srce (Sreturn os) (Sreturn os).
 
-Definition s_state_simu (srce: node -> option node) (s1 s2: s_state): Prop :=
+Definition s_state_simu srce (s1 s2: s_state): Prop :=
        s_istate_simu srce s1.(internal) s2.(internal) 
     /\ sfval_simu srce s1.(final) s2.(final).
 
-Definition path_simu (srce: node -> option node) (f1 f2: RTLpath.function) pc1 pc2: Prop :=
+Definition symb_step_simu srce (f1 f2: RTLpath.function) pc1 pc2: Prop :=
     forall st1, symb_step f1 pc1 = Some st1 -> exists st2, symb_step f2 pc2 = Some st2 /\ s_state_simu srce st1 st2.
 
-(* IDEA: we will provide an efficient test for checking "path_simu" property...*)
+(* IDEA: we will provide an efficient test for checking "path_simu" property, by hash-consing.
+  See usage of [symb_step_simu] in [RTLpathScheduler].
 
-
-(** See usage of [path_simu] in [RTLpathScheduler] *)
+*)
 
 (* TODO: à déplacer dans RTLpath  ? *)
 Lemma path_step_equiv ge pge path stk f sp rs1 m pc t s1 rs2:
@@ -1007,3 +1007,4 @@ Lemma path_step_equiv ge pge path stk f sp rs1 m pc t s1 rs2:
   (forall r : positive, rs1 !! r = rs2 !! r) ->
   exists s2, path_step ge pge path stk f sp rs2 m pc t s2 /\ equiv_state s1 s2.
 Admitted.
+ 
