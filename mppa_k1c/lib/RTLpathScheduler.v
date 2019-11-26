@@ -4,7 +4,7 @@ This module is inspired from [Duplicate] and [Duplicateproof]
 
 *)
 
-Require Import AST Linking Values Maps Globalenvs  Smallstep.
+Require Import AST Linking Values Maps Globalenvs Smallstep Registers.
 Require Import Coqlib Maps Events Errors Op.
 Require Import RTL RTLpath RTLpathSE_theory.
 
@@ -245,11 +245,11 @@ Proof.
 Qed.
 
 Lemma sval_eval_translated sp sv rs0 m0: 
-  sval_eval (Build_sgenv pge ge sp) sv rs0 m0 = sval_eval (Build_sgenv tpge tge sp) sv rs0 m0.
+  sval_eval (Build_sgenv pge ge) sp sv rs0 m0 = sval_eval (Build_sgenv tpge tge) sp sv rs0 m0.
 Proof.
   Local Hint Resolve symbols_preserved_RTL.
-  induction sv using sval_mut with (P0 := fun lsv => list_sval_eval (Build_sgenv pge ge sp) lsv rs0 m0 = list_sval_eval (Build_sgenv tpge tge sp) lsv rs0 m0)
-                                   (P1 := fun sm => smem_eval (Build_sgenv pge ge sp) sm rs0 m0 = smem_eval (Build_sgenv tpge tge sp) sm rs0 m0); simpl; auto.
+  induction sv using sval_mut with (P0 := fun lsv => list_sval_eval (Build_sgenv pge ge) sp lsv rs0 m0 = list_sval_eval (Build_sgenv tpge tge) sp lsv rs0 m0)
+                                   (P1 := fun sm => smem_eval (Build_sgenv pge ge) sp sm rs0 m0 = smem_eval (Build_sgenv tpge tge) sp sm rs0 m0); simpl; auto.
   + rewrite IHsv; clear IHsv. destruct (list_sval_eval _ _ _ _); auto.
     rewrite IHsv0; clear IHsv0. destruct (smem_eval _ _ _ _); auto.
     erewrite eval_operation_preserved; eauto.
@@ -267,7 +267,7 @@ Proof.
 Qed.
 
 Lemma list_sval_eval_translated sp lsv rs0 m0: 
-  list_sval_eval (Build_sgenv pge ge sp) lsv rs0 m0 = list_sval_eval (Build_sgenv tpge tge sp) lsv rs0 m0.
+  list_sval_eval (Build_sgenv pge ge) sp lsv rs0 m0 = list_sval_eval (Build_sgenv tpge tge) sp lsv rs0 m0.
 Proof.
   induction lsv; simpl; auto.
   rewrite sval_eval_translated. destruct (sval_eval _ _ _ _); auto.
@@ -275,8 +275,8 @@ Proof.
 Qed.
 
 Lemma s_find_function_translated sp svos rs0 m0 fd:
-  s_find_function (Build_sgenv pge ge sp) svos rs0 m0 = Some fd ->
-  exists fd', s_find_function (Build_sgenv tpge tge sp) svos rs0 m0 = Some fd' 
+  s_find_function (Build_sgenv pge ge) sp svos rs0 m0 = Some fd ->
+  exists fd', s_find_function (Build_sgenv tpge tge) sp svos rs0 m0 = Some fd' 
               /\ transf_fundef fd = OK fd'.
 Proof.
   unfold s_find_function. destruct svos; simpl.
@@ -287,12 +287,18 @@ Proof.
     intros; apply function_ptr_translated; auto.
 Qed.
 
+Definition istate_simu (srce: PTree.t node) ist1 ist2 :=
+  ist1.(continue) = ist2.(continue) /\
+  srce!(ist2.(RTLpath.the_pc)) = Some ist1.(RTLpath.the_pc) /\
+  (forall r, (ist1.(the_rs)#r) = ist2.(the_rs)#r) /\ 
+  ist1.(the_mem) = ist2.(the_mem).
+
 Lemma sem_istate_simu dupmap sp f f' st st' rs m is:
   match_function dupmap f f' ->
-  sem_istate (Build_sgenv pge ge sp) st rs m is ->
+  sem_istate (Build_sgenv pge ge) sp st rs m is ->
   s_istate_simu dupmap st st' ->
   exists is',
-    sem_istate (Build_sgenv tpge tge sp) st' rs m is' /\
+    sem_istate (Build_sgenv tpge tge) sp st' rs m is' /\
     istate_simu dupmap is is'.
 Admitted.
 
@@ -301,8 +307,8 @@ Lemma sem_sfval_simu dupmap f f' stk stk' sp st st' rs0 m0 sv sv' rs m t s:
   list_forall2 match_stackframes stk stk' ->
   s_istate_simu dupmap st st' ->
   sfval_simu dupmap st.(the_pc) st'.(the_pc) sv sv' ->
-  sfval_sem (Build_sgenv pge ge sp) st stk f rs0 m0 sv rs m t s ->
-  exists s', sfval_sem (Build_sgenv tpge tge sp) st' stk' f' rs0 m0 sv' rs m t s' /\ match_states s s'.
+  sfval_sem (Build_sgenv pge ge) sp st stk f rs0 m0 sv rs m t s ->
+  exists s', sfval_sem (Build_sgenv tpge tge) sp st' stk' f' rs0 m0 sv' rs m t s' /\ match_states s s'.
 Proof.
   Local Hint Resolve transf_fundef_correct.
   intros FUN STK SIS SFV. destruct SFV.
@@ -326,9 +332,9 @@ Qed.
 Theorem sem_symb_state_simu dupmap f f' stk stk' sp st st' rs m t s:
   match_function dupmap f f' ->
   list_forall2 match_stackframes stk stk' ->
-  sem_state (Build_sgenv pge ge sp) st stk f rs m t s ->
+  sem_state (Build_sgenv pge ge) sp st stk f rs m t s ->
   s_state_simu dupmap st st' ->
-  exists s', sem_state (Build_sgenv tpge tge sp) st' stk' f' rs m t s' /\ match_states s s'.
+  exists s', sem_state (Build_sgenv tpge tge) sp st' stk' f' rs m t s' /\ match_states s s'.
 Proof.
   intros FUNC STACKS SEM (SIMU1 & SIMU2). destruct SEM as [is CONT SEM|is t s' CONT SEM1 SEM2]; simpl.
   - (* sem_early *)
