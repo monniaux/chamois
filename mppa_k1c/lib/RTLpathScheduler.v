@@ -245,13 +245,13 @@ Proof.
 Qed.
 
 Lemma s_find_function_preserved sp svos rs0 m0 fd:
-  s_find_function (Build_sgenv pge ge) sp svos rs0 m0 = Some fd ->
-  exists fd', s_find_function (Build_sgenv tpge tge) sp svos rs0 m0 = Some fd' 
+  s_find_function pge ge sp svos rs0 m0 = Some fd ->
+  exists fd', s_find_function tpge tge sp svos rs0 m0 = Some fd' 
               /\ transf_fundef fd = OK fd'.
 Proof.
   Local Hint Resolve symbols_preserved_RTL.
   unfold s_find_function. destruct svos; simpl.
-  + rewrite (sval_eval_preserved (Build_sgenv pge ge) (Build_sgenv tpge tge)); auto.
+  + rewrite (sval_eval_preserved ge tge); auto.
     destruct (sval_eval _ _ _ _); try congruence.
     intros; exploit functions_preserved; eauto.
     intros (fd' & cunit & X). eexists. intuition eauto.
@@ -259,27 +259,23 @@ Proof.
     intros; apply function_ptr_preserved; auto.
 Qed.
 
-Definition istate_simu (srce: PTree.t node) ist1 ist2 :=
-  ist1.(continue) = ist2.(continue) /\
-  srce!(ist2.(RTLpath.the_pc)) = Some ist1.(RTLpath.the_pc) /\
-  (forall r, (ist1.(the_rs)#r) = ist2.(the_rs)#r) /\ 
-  ist1.(the_mem) = ist2.(the_mem).
-
 Lemma sem_istate_simu dupmap sp st st' rs m is:
-  sem_istate (Build_sgenv pge ge) sp st rs m is ->
+  sem_istate ge sp st rs m is ->
   s_istate_simu dupmap st st' ->
   exists is',
-    sem_istate (Build_sgenv tpge tge) sp st' rs m is' /\
+    sem_istate tge sp st' rs m is' /\
     istate_simu dupmap is is'.
-Admitted.
+Proof.
+  intros SEM X; eapply X; eauto.
+Qed.
 
 Lemma sem_sfval_simu dupmap f f' stk stk' sp st st' rs0 m0 sv sv' rs m t s:
   match_function dupmap f f' ->
   list_forall2 match_stackframes stk stk' ->
   s_istate_simu dupmap st st' ->
   sfval_simu dupmap st.(the_pc) st'.(the_pc) sv sv' ->
-  sfval_sem (Build_sgenv pge ge) sp st stk f rs0 m0 sv rs m t s ->
-  exists s', sfval_sem (Build_sgenv tpge tge) sp st' stk' f' rs0 m0 sv' rs m t s' /\ match_states s s'.
+  sfval_sem pge ge sp st stk f rs0 m0 sv rs m t s ->
+  exists s', sfval_sem tpge tge sp st' stk' f' rs0 m0 sv' rs m t s' /\ match_states s s'.
 Proof.
   Local Hint Resolve transf_fundef_correct.
   intros FUN STK SIS SFV. destruct SFV.
@@ -290,7 +286,7 @@ Proof.
     intros (fd' & FIND & TRANSF).
     erewrite <- function_sig_preserved; eauto.
     eexists; split; econstructor; eauto.
-    + erewrite <- (list_sval_eval_preserved (Build_sgenv pge ge) (Build_sgenv tpge tge)); auto.
+    + erewrite <- (list_sval_eval_preserved ge tge); auto.
     + simpl. repeat (econstructor; eauto).
   - (* Sreturn *) intros SEM; inv SEM; simpl.
     eexists; split; econstructor; eauto.
@@ -303,9 +299,9 @@ Qed.
 Theorem sem_symb_state_simu dupmap f f' stk stk' sp st st' rs m t s:
   match_function dupmap f f' ->
   list_forall2 match_stackframes stk stk' ->
-  sem_state (Build_sgenv pge ge) sp st stk f rs m t s ->
+  sem_state pge ge sp st stk f rs m t s ->
   s_state_simu dupmap st st' ->
-  exists s', sem_state (Build_sgenv tpge tge) sp st' stk' f' rs m t s' /\ match_states s s'.
+  exists s', sem_state tpge tge sp st' stk' f' rs m t s' /\ match_states s s'.
 Proof.
   intros FUNC STACKS SEM (SIMU1 & SIMU2). destruct SEM as [is CONT SEM|is t s' CONT SEM1 SEM2]; simpl.
   - (* sem_early *)
