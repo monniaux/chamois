@@ -325,11 +325,11 @@ Qed.
 
 Lemma exec_path_simulation dupmap path stk stk' f f' sp rs m pc pc' t s:
   (fn_path f)!pc = Some path ->
-  path_step ge pge path stk f sp rs m pc t s ->
+  path_step ge pge path.(path_size) stk f sp rs m pc t s ->
   list_forall2 match_stackframes stk stk' ->
   dupmap ! pc' = Some pc ->
   match_function dupmap f f' ->
-  exists path' s', (fn_path f')!pc' = Some path' /\ path_step tge tpge path' stk' f' sp rs m pc' t s' /\ match_states s s'.
+  exists path' s', (fn_path f')!pc' = Some path' /\ path_step tge tpge path'.(path_size) stk' f' sp rs m pc' t s' /\ match_states s s'.
 Proof.
   intros PATH STEP STACKS PC FUNCT. 
   exploit dupmap_correct; eauto. { unfold path_entry; try congruence. }
