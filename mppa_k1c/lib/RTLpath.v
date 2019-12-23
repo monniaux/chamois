@@ -31,6 +31,10 @@ Notation "'SOME' X <- A 'IN' B" := (match A with Some X => B | None => None end)
          (at level 200, X ident, A at level 100, B at level 200)
          : option_monad_scope.
 
+Notation "'ASSERT' A 'IN' B" := (if A then B else None)
+         (at level 200, A at level 100, B at level 200)
+         : option_monad_scope.
+
 Local Open Scope option_monad_scope.
 
 (** * Syntax of RTLpath programs *)
@@ -75,7 +79,10 @@ Definition early_exit (i: instruction): option node := (* FIXME: for jumptable, 
 
 *)
 
-Record path_info := { path_size: nat; path_uses: Regset.t }.
+Record path_info := { 
+   psize: nat; (* number minus 1 of instructions in the path *)
+   input_regs: Regset.t 
+}.
 
 Definition path_map: Type := PTree.t path_info.
 
@@ -96,7 +103,7 @@ Inductive wellformed_path (c:code) (pm: path_map): nat -> node -> Prop :=
 
 (* all paths defined from the path_map are wellformed *)
 Definition wellformed_path_map (c:code) (pm: path_map): Prop :=
-  forall n path, pm!n = Some path -> wellformed_path c pm path.(path_size) n.
+  forall n path, pm!n = Some path -> wellformed_path c pm path.(psize) n.
 
 (** We "extend" the notion of RTL program with the additional structure for path.
 
@@ -274,7 +281,7 @@ Inductive path_step ge pge (path:nat) stack f sp rs m pc: trace -> state -> Prop
 Inductive step ge pge: state -> trace -> state -> Prop :=
   | exec_path path stack f sp rs m pc t s: 
       (fn_path f)!pc = Some path ->
-      path_step ge pge path.(path_size) stack f sp rs m pc t s ->
+      path_step ge pge path.(psize) stack f sp rs m pc t s ->
       step ge pge (State stack f sp pc rs m) t s
   | exec_function_internal s f args m m' stk:
       Mem.alloc m 0 (fn_RTL f).(fn_stacksize) = (m', stk) ->
@@ -317,8 +324,17 @@ Proof.
   intros; destruct e; simpl; auto.
 Qed.
 
+Lemma destruct_ASSERT B (P: option B -> Prop) (e: bool) (x: option B):
+  (e = true -> P x) -> (e = false -> P None) -> (P (ASSERT e IN x)).
+Proof.
+  intros; destruct e; simpl; auto.
+Qed.
+
 Ltac inversion_SOME x :=
   try (eapply destruct_SOME; [ let x := fresh x in intro x | simpl; try congruence ]).
+
+Ltac inversion_ASSERT :=
+  try (eapply destruct_ASSERT; [ idtac | simpl; try congruence ]).
 
 Ltac simplify_someHyp :=
   match goal with
@@ -523,12 +539,12 @@ Definition nth_default_succ_inst (c: code) (path:nat) pc: option instruction :=
 
 Lemma final_node_path f path pc:
    (fn_path f)!pc = Some path -> 
-   exists i, nth_default_succ_inst (fn_code f) path.(path_size) pc = Some i 
+   exists i, nth_default_succ_inst (fn_code f) path.(psize) pc = Some i 
              /\ (forall n, List.In n (successors_instr i) -> path_entry (*fn_code f*) (fn_path f) n).
 Proof.
   intros; exploit fn_path_wf; eauto.
   intro WF.
-  set (ps:=path.(path_size)).
+  set (ps:=path.(psize)).
   exploit (wellformed_suffix_path (fn_code f) (fn_path f) ps O); omega || eauto.
   destruct 1 as (pc' & NTH_SUCC & WF'); auto.
   cutrewrite (ps - 0 = ps)%nat in NTH_SUCC; try omega.
@@ -538,14 +554,14 @@ Qed.
 
 Lemma internal_node_path path f path0 pc:
    (fn_path f)!pc = (Some path0) -> 
-   (path < path0.(path_size))%nat ->
+   (path < path0.(psize))%nat ->
    exists i pc',
       nth_default_succ_inst (fn_code f) path pc = Some i /\
       default_succ i = Some pc' /\
       (forall n, early_exit i = Some n -> path_entry (*fn_code f*) (fn_path f) n).
 Proof.
   intros; exploit fn_path_wf; eauto.
-  set (ps:=path0.(path_size)).
+  set (ps:=path0.(psize)).
   intro WF; exploit (wellformed_suffix_path (fn_code f) (fn_path f) ps (ps-path)); eauto. { omega. }
   destruct 1 as (pc' & NTH_SUCC & WF').
   cutrewrite (ps - (ps - path) = path)%nat in NTH_SUCC; try omega.
@@ -735,8 +751,8 @@ Definition is_inst (s: RTL.state): bool :=
 Inductive match_inst_states_goal (idx: nat) (s1:RTL.state): state -> Prop :=
   | State_match path stack f sp pc rs m s2:
     (fn_path f)!pc = Some path ->
-    (idx <= path.(path_size))%nat ->
-      isteps ge (path.(path_size)-idx) f sp rs m pc = Some s2 ->
+    (idx <= path.(psize))%nat ->
+      isteps ge (path.(psize)-idx) f sp rs m pc = Some s2 ->
       s1 = State stack f sp s2.(the_pc) s2.(the_rs) s2.(the_mem) ->
       match_inst_states_goal idx s1 (State stack f sp pc rs m).
 
@@ -759,14 +775,14 @@ Proof.
 Qed.
 
 Lemma stuttering path idx stack f sp rs m pc st t s1':
-   isteps ge (path.(path_size)-(S idx)) f sp rs m pc = Some st ->
+   isteps ge (path.(psize)-(S idx)) f sp rs m pc = Some st ->
    (fn_path f)!pc = Some path ->
-   (S idx <= path.(path_size))%nat ->
+   (S idx <= path.(psize))%nat ->
    st.(continue) = true ->
    RTL.step ge (State stack f sp st.(the_pc) st.(the_rs) st.(the_mem)) t s1' ->
    t = E0 /\ match_inst_states idx s1' (State stack f sp pc rs m).
 Proof.
-  intros PSTEP PATH BOUND CONT RSTEP; exploit (internal_node_path (path.(path_size)-(S idx))); omega || eauto.
+  intros PSTEP PATH BOUND CONT RSTEP; exploit (internal_node_path (path.(psize)-(S idx))); omega || eauto.
   intros (i & pc' & Hi & Hpc & DUM).
   unfold nth_default_succ_inst in Hi.
   erewrite isteps_normal_exit in Hi; eauto.
@@ -774,12 +790,12 @@ Proof.
   intros (SILENT & st0 & STEP0 & EQ).
   intuition; subst; unfold match_inst_states; simpl.
   intros; refine (State_match _ _ path stack f sp pc rs m _ PATH _ _ _); simpl; omega || eauto.
-  set (ps:=path.(path_size)). cutrewrite (ps - idx = S (ps - (S idx)))%nat; try omega.
+  set (ps:=path.(psize)). cutrewrite (ps - idx = S (ps - (S idx)))%nat; try omega.
   erewrite <- isteps_step_right; eauto.
 Qed.
 
 Lemma normal_exit path stack f sp rs m pc st t s1':
-   isteps ge path.(path_size) f sp rs m pc = Some st ->
+   isteps ge path.(psize) f sp rs m pc = Some st ->
    (fn_path f)!pc = Some path ->
    st.(continue) = true ->
    RTL.step ge (State stack f sp st.(the_pc) st.(the_rs) st.(the_mem)) t s1' ->
@@ -801,9 +817,9 @@ Proof.
     eexists; intuition eauto.
     unfold match_states, match_inst_states; simpl.
     destruct (initialize_path (*fn_code f*) (fn_path f) (the_pc st0)) as (path0 & Hpath0); eauto.
-    exists (path0.(path_size)); intuition eauto.
+    exists (path0.(psize)); intuition eauto.
     econstructor; eauto.
-    * cutrewrite (path0.(path_size)-path0.(path_size)=0)%nat; simpl; eauto || omega.
+    * cutrewrite (path0.(psize)-path0.(psize)=0)%nat; simpl; eauto || omega.
     * simpl; eauto.
   + generalize Hi; inversion RSTEP; clear RSTEP; subst; (repeat (simplify_someHyp; simpl in * |- * )); try congruence; eauto.
     - (* Icall *)
@@ -824,18 +840,18 @@ Proof.
       eexists; intuition eauto.
       unfold match_states, match_inst_states; simpl.
       destruct (initialize_path (*fn_code f*) (fn_path f) pc') as (path0 & Hpath0); eauto.
-      exists path0.(path_size); intuition eauto.
+      exists path0.(psize); intuition eauto.
       econstructor; eauto.
-      * cutrewrite (path0.(path_size)-path0.(path_size)=0)%nat; simpl; eauto || omega.
+      * cutrewrite (path0.(psize)-path0.(psize)=0)%nat; simpl; eauto || omega.
       * simpl; eauto.
    - (* Ijumptable *)
       intros; exploit exec_Ijumptable; eauto.
       eexists; intuition eauto.
       unfold match_states, match_inst_states; simpl.
       destruct (initialize_path (*fn_code f*) (fn_path f) pc') as (path0 & Hpath0); eauto.
-      exists path0.(path_size); intuition eauto.
+      exists path0.(psize); intuition eauto.
       econstructor; eauto.
-      * cutrewrite (path0.(path_size)-path0.(path_size)=0)%nat; simpl; eauto || omega.
+      * cutrewrite (path0.(psize)-path0.(psize)=0)%nat; simpl; eauto || omega.
       * simpl; eauto.
   - (* Ireturn *)
       intros; exploit exec_Ireturn; eauto.
@@ -844,17 +860,17 @@ Proof.
 Qed.
 
 Lemma path_step_complete stack f sp rs m pc t s1' idx path st:
-  isteps ge (path.(path_size)-idx) f sp rs m pc = Some st ->
+  isteps ge (path.(psize)-idx) f sp rs m pc = Some st ->
   (fn_path f)!pc = Some path ->
-  (idx <= path.(path_size))%nat ->
+  (idx <= path.(psize))%nat ->
   RTL.step ge (State stack f sp st.(the_pc) st.(the_rs) st.(the_mem)) t s1' ->
   wf_stackframe stack ->
   exists idx' s2', 
-      (path_step ge pge path.(path_size) stack f sp rs m pc t s2' 
+      (path_step ge pge path.(psize) stack f sp rs m pc t s2' 
        \/  (t = E0 /\ s2'=(State stack f sp pc rs m) /\ (idx' < idx)%nat)
-       \/ (exists path', path_step ge pge path.(path_size) stack f sp rs m pc E0 (State stack f sp st.(the_pc) st.(the_rs) st.(the_mem))
-                         /\ (fn_path f)!(the_pc st) = Some path' /\ path'.(path_size) = O
-                         /\ path_step ge pge path'.(path_size) stack f sp st.(the_rs) st.(the_mem) st.(the_pc) t s2')
+       \/ (exists path', path_step ge pge path.(psize) stack f sp rs m pc E0 (State stack f sp st.(the_pc) st.(the_rs) st.(the_mem))
+                         /\ (fn_path f)!(the_pc st) = Some path' /\ path'.(psize) = O
+                         /\ path_step ge pge path'.(psize) stack f sp st.(the_rs) st.(the_mem) st.(the_pc) t s2')
        )
       /\ match_states idx' s1' s2'.
 Proof.
@@ -862,7 +878,7 @@ Proof.
   intros PSTEP PATH BOUND RSTEP WF; destruct (st.(continue)) eqn: CONT.
   destruct idx as [ | idx].
   + (* path_step on normal_exit *)
-     cutrewrite (path.(path_size)-0=path.(path_size))%nat in PSTEP; [|omega].
+     cutrewrite (path.(psize)-0=path.(psize))%nat in PSTEP; [|omega].
      exploit normal_exit; eauto.
      intros (s2' & LSTEP & (idx' & MATCH)).
      exists idx'; exists s2'; intuition eauto.
@@ -871,7 +887,7 @@ Proof.
     unfold match_states; exists idx; exists (State stack f sp pc rs m); 
     intuition.
   + (* one or two path_step on early_exit *)
-    exploit (isteps_resize ge (path.(path_size) - idx)%nat path.(path_size)); eauto; try omega.
+    exploit (isteps_resize ge (path.(psize) - idx)%nat path.(psize)); eauto; try omega.
     clear PSTEP; intros PSTEP.
     (* TODO for clarification: move the assert below into a separate lemma *)
     assert (HPATH0: exists path0, (fn_path f)!(the_pc st) = Some path0).
@@ -890,7 +906,7 @@ Proof.
       destruct (initialize_path (*fn_code f*) (fn_path f) pc0); eauto.
     }
     destruct HPATH0 as (path1  & Hpath1).
-    destruct (path1.(path_size)) as [|ps] eqn:Hpath1size.
+    destruct (path1.(psize)) as [|ps] eqn:Hpath1size.
     * (* two step case *)
       exploit (normal_exit path1); try rewrite Hpath1size; simpl; eauto.
       simpl; intros (s2' & LSTEP & (idx' & MATCH)).
@@ -926,9 +942,9 @@ Proof.
     * eapply exec_function_internal; eauto.
     * unfold match_states, match_inst_states; simpl.
       destruct (initialize_path (*fn_code f*) (fn_path f) (fn_entrypoint (fn_RTL f))) as (path & Hpath); eauto.
-      exists path.(path_size). constructor; auto.
+      exists path.(psize). constructor; auto.
       econstructor; eauto.
-      - set (ps:=path.(path_size)). cutrewrite (ps-ps=O)%nat; simpl; eauto.
+      - set (ps:=path.(psize)). cutrewrite (ps-ps=O)%nat; simpl; eauto.
         omega.
       - simpl; auto.
   + (* exec_function_external *)
@@ -945,9 +961,9 @@ Proof.
       rewrite wf_stackframe_cons in WFSTACK.
       destruct WFSTACK as (H0 & H1); simpl in H0.
       destruct (initialize_path (*fn_code f0*) (fn_path f0) pc0) as (path & Hpath); eauto.
-      exists path.(path_size). constructor; auto.
+      exists path.(psize). constructor; auto.
       econstructor; eauto.
-      - set (ps:=path.(path_size)). cutrewrite (ps-ps=O)%nat; simpl; eauto.
+      - set (ps:=path.(psize)). cutrewrite (ps-ps=O)%nat; simpl; eauto.
         omega.
       - simpl; auto.
 Qed.

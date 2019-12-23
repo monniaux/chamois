@@ -744,7 +744,7 @@ Qed.
 
 Definition symb_step (f: function) (pc:node): option s_state :=
   SOME path <- (fn_path f)!pc IN
-  SOME st <- symb_isteps path.(path_size) f (init_istate pc) IN
+  SOME st <- symb_isteps path.(psize) f (init_istate pc) IN
   SOME i <- (fn_code f)!(st.(the_pc)) IN
   Some (match symb_istep i st with
        | Some st' => {| internal := st'; final := Snone |}
@@ -752,7 +752,7 @@ Definition symb_step (f: function) (pc:node): option s_state :=
        end).
 
 Lemma final_node_path_simpl f path pc:
-   (fn_path f)!pc = Some path -> nth_default_succ_inst (fn_code f) path.(path_size) pc <> None. 
+   (fn_path f)!pc = Some path -> nth_default_succ_inst (fn_code f) path.(psize) pc <> None. 
 Proof.
   intros; exploit final_node_path; eauto.
   intros (i & NTH & DUM).
@@ -774,15 +774,15 @@ Qed.
 *)
 Theorem symb_step_correct f pc pge ge sp path stack rs m t s: 
   (fn_path f)!pc = Some path ->
-  path_step ge pge path.(path_size) stack f sp rs m pc t s ->
+  path_step ge pge path.(psize) stack f sp rs m pc t s ->
   exists st, symb_step f pc = Some st /\ sem_state pge ge sp st stack f rs m t s.
 Proof.
    Local Hint Resolve init_sem_istate symb_istep_preserv_early_exits.
    intros PATH STEP; unfold symb_step; rewrite PATH; simpl.
    lapply (final_node_path_simpl f path pc); eauto. intro WF.
-   exploit (symb_isteps_correct_true ge sp path.(path_size) f rs m (init_istate pc) (ist true pc rs m)); simpl; eauto.
+   exploit (symb_isteps_correct_true ge sp path.(psize) f rs m (init_istate pc) (ist true pc rs m)); simpl; eauto.
    { intros ABS. apply WF; unfold nth_default_succ_inst. rewrite ABS; auto. }
-   (destruct (nth_default_succ_inst (fn_code f) path.(path_size) pc) as [i|] eqn: Hi; [clear WF|congruence]).
+   (destruct (nth_default_succ_inst (fn_code f) path.(psize) pc) as [i|] eqn: Hi; [clear WF|congruence]).
    destruct STEP as [sti STEPS CONT|sti t s STEPS CONT LAST];
    (* intro Hst *)
    (rewrite STEPS; unfold sem_option2_istate; destruct (symb_isteps _ _ _) as [st|] eqn: Hst; try congruence);
@@ -910,17 +910,17 @@ Theorem symb_step_exact f pc pge ge sp path stack st rs m t s1:
   (fn_path f)!pc = Some path ->
   symb_step f pc = Some st -> 
   sem_state pge ge sp st stack f rs m t s1 ->
-  exists s2, path_step ge pge path.(path_size) stack f sp rs m pc t s2 /\ 
+  exists s2, path_step ge pge path.(psize) stack f sp rs m pc t s2 /\ 
              equiv_state s1 s2.
 Proof.
   Local Hint Resolve init_sem_istate.
   unfold symb_step; intros PATH SSTEP SEM; rewrite PATH in SSTEP.
   lapply (final_node_path_simpl f path pc); eauto. intro WF.
-  exploit (symb_isteps_correct_true ge sp path.(path_size) f rs m (init_istate pc) (ist true pc rs m)); simpl; eauto.
+  exploit (symb_isteps_correct_true ge sp path.(psize) f rs m (init_istate pc) (ist true pc rs m)); simpl; eauto.
   { intros ABS. apply WF; unfold nth_default_succ_inst. rewrite ABS; auto. }
-  (destruct (nth_default_succ_inst (fn_code f) path.(path_size) pc) as [i|] eqn: Hi; [clear WF|congruence]).
+  (destruct (nth_default_succ_inst (fn_code f) path.(psize) pc) as [i|] eqn: Hi; [clear WF|congruence]).
   unfold nth_default_succ_inst in Hi.
-  destruct (symb_isteps path.(path_size) f (init_istate pc)) as [st0|] eqn: Hst0; simpl.
+  destruct (symb_isteps path.(psize) f (init_istate pc)) as [st0|] eqn: Hst0; simpl.
   2:{ (* absurd case *)
       exploit symb_isteps_WF; eauto.
       simpl; intros NDS; rewrite NDS in Hi; congruence. }
