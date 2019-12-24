@@ -981,7 +981,6 @@ Proof.
     intros (idx' & s2' & H0 & H1).
     eexists; eexists; eauto.
     destruct H0 as [H0|[H0|(path'&H0)]]; intuition subst; eauto.
-    
   - intros; exploit step_noninst_complete; eauto.
     intros (s2' & STEP & (idx0 & MATCH)).
     exists idx0; exists s2'; intuition auto.
