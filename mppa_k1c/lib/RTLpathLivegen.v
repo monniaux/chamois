@@ -359,7 +359,7 @@ Qed.
 
 Local Hint Resolve symbols_preserved senv_preserved.
 
-Theorem transf_program_RTL_correct: 
+Lemma transf_program_RTL_correct: 
   forward_simulation (RTL.semantics prog) (RTL.semantics (program_RTL tprog)).
 Proof.
   eapply forward_simulation_step with (match_states:=fun (s1 s2:RTL.state) => s1=s2); simpl; eauto.
@@ -415,6 +415,23 @@ Proof.
   eapply compose_forward_simulations.
   + eapply transf_program_RTL_correct.
   + eapply RTLpath_complete.
+Qed.
+
+
+(* Properties used in hypothesis of [RTLpathLiveproofs.step_eqlive] theorem *)
+Theorem all_fundef_are_checked b f:
+  Genv.find_funct_ptr tpge b = Some f -> liveness_ok_fundef f.
+Proof.
+  unfold match_prog, match_program in TRANSL.
+  unfold Genv.find_funct_ptr, tpge; simpl; intro X.
+  destruct (Genv.find_def_match_2 TRANSL b) as [|f0 y H]; try congruence.
+  destruct y as [tf0|]; try congruence.
+  inversion X as [H1]. subst. clear X.
+  remember (@Gfun fundef unit f) as f2.
+  destruct H as [ctx' f1 f2 H0|]; try congruence.
+  inversion Heqf2 as [H2]. subst; clear Heqf2.
+  exploit transf_fundef_correct; eauto.
+  intuition.
 Qed.
 
 End PRESERVATION.
