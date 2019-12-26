@@ -131,15 +131,22 @@ Proof.
   - firstorder. try_simplify_someHyps.
 Qed.
 
-Lemma exit_list_checker_path_entry pm alive l pc:
-  exit_list_checker pm alive l = true -> List.In pc l -> path_entry pm pc.
+Lemma lazy_and_Some_tt_true (o: option unit) (b: bool): o &&& b = true <-> o = Some tt /\ b = true.
+Proof.
+   intros; rewrite lazy_and_Some_true; firstorder.
+   destruct x; auto.
+Qed.
+
+
+Lemma exit_list_checker_correct pm alive l pc:
+  exit_list_checker pm alive l = true -> List.In pc l -> exit_checker pm alive pc tt = Some tt.
 Proof.
   intros EXIT PC; induction l; intuition.
-  simpl in * |-. rewrite lazy_and_Some_true in EXIT. 
+  simpl in * |-. rewrite lazy_and_Some_tt_true in EXIT.
   firstorder (subst; eauto).
 Qed.
 
-Local Hint Resolve exit_list_checker_path_entry.
+Local Hint Resolve exit_list_checker_correct.
 
 Definition inst_checker (pm: path_map) (alive: Regset.t) (i: instruction): option unit :=
    match i with
@@ -191,12 +198,6 @@ Proof.
   inversion_SOME i.
   intros; eapply ipath_checker_wellformed; eauto.
   eapply inst_checker_wellformed; eauto.
-Qed.
-
-Lemma lazy_and_Some_tt_true (o: option unit) (b: bool): o &&& b = true <-> o = Some tt /\ b = true.
-Proof.
-   intros; rewrite lazy_and_Some_true; firstorder.
-   destruct x; auto.
 Qed.
 
 Fixpoint list_path_checker f pm (l:list (node*path_info)): bool :=

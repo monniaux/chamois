@@ -27,24 +27,6 @@ Proof.
     * eapply Regset.add_2; auto.
 Qed.
 
-(*
-Lemma regset_remove_spec live r1 r2: Regset.In r1 (Regset.remove r2 live) <-> (Regset.In r1 live /\ r1 <> r2).
-Proof.
-  intuition.
-  - eapply Regset.remove_3; eauto.
-  - eapply Regset.remove_1; [| eauto]. auto.
-  - eapply Regset.remove_2; eauto.
-Qed.
-
-Lemma reg_list_live_spec args r: forall live, Regset.In r (reg_list_live args live) <-> List.In r args \/ (Regset.In r live).
-Proof.
-  induction args; simpl.
-  + intuition.
-  + intros; rewrite IHargs, regset_add_spec. intuition.
-Qed.
-*)
-
-
 Definition eqlive_reg (alive: Regset.elt -> Prop) (rs1 rs2: regset): Prop :=
  forall r, (alive r) -> rs1#r = rs2#r. 
 
@@ -117,12 +99,11 @@ Record eqlive_istate alive (st1 st2: istate): Prop :=
      eqlive_the_rs: eqlive_reg alive (the_rs st1) (the_rs st2);
      eqlive_the_mem: (the_mem st1) = (the_mem st2) }.
 
-Lemma iinst_checker_eqlive ge sp pm alive i res rs1 rs2 m st1 st2: 
+Lemma iinst_checker_eqlive ge sp pm alive i res rs1 rs2 m st1: 
   eqlive_reg (ext alive) rs1 rs2 -> 
   iinst_checker pm alive i = Some res -> 
   istep ge i sp rs1 m = Some st1 -> 
-  istep ge i sp rs2 m = Some st2 ->
-  eqlive_istate (ext (fst res)) st1 st2.
+  exists st2, istep ge i sp rs2 m = Some st2 /\ eqlive_istate (ext (fst res)) st1 st2.
 Proof.
   intros EQLIVE.
   destruct i; simpl; try_simplify_someHyps.
@@ -132,7 +113,6 @@ Proof.
     inversion_ASSERT; try_simplify_someHyps.
     inversion_SOME v. intros EVAL.
     erewrite <- eqlive_reg_listmem; eauto.
-    try_simplify_someHyps.
     try_simplify_someHyps.
     repeat (econstructor; simpl; eauto).
     eapply eqlive_reg_update.
@@ -145,7 +125,6 @@ Proof.
     erewrite <- eqlive_reg_listmem; eauto.
     try_simplify_someHyps.
     inversion_SOME v; try_simplify_someHyps.
-    try_simplify_someHyps.
     repeat (econstructor; simpl; eauto).
     eapply eqlive_reg_update.
     eapply eqlive_reg_monotonic; eauto.
@@ -155,7 +134,6 @@ Proof.
     (repeat inversion_ASSERT); try_simplify_someHyps.
     inversion_SOME a0. intros EVAL.
     erewrite <- eqlive_reg_listmem; eauto.
-    try_simplify_someHyps.
     rewrite <- (EQLIVE r); auto.
     inversion_SOME v; try_simplify_someHyps.
     try_simplify_someHyps.
@@ -165,15 +143,14 @@ Proof.
     inversion_SOME b. intros EVAL.
     intros ARGS; erewrite <- eqlive_reg_listmem; eauto.
     try_simplify_someHyps.
-    try_simplify_someHyps.
     repeat (econstructor; simpl; eauto).
     exploit exit_checker_res; eauto.
     intro; subst; simpl. auto.
 Qed.
 
 Lemma iinst_checker_istep_continue ge sp pm alive i res rs m st: 
-  iinst_checker pm alive i = Some res -> 
-  istep ge i sp rs m = Some st -> 
+  iinst_checker pm alive i = Some res ->
+  istep ge i sp rs m = Some st ->
   continue st = true ->
   (snd res)=(the_pc st).
 Proof.
@@ -182,37 +159,111 @@ Proof.
   congruence.
 Qed.
 
-Lemma ipath_checker_eqlive ge ps (f:function) sp pm: forall alive pc res rs1 rs2 m st1 st2, 
+Lemma exit_checker_eqlive A (pm: path_map) (alive: Regset.t) (pc: node) (v:A) res rs1 rs2:
+  exit_checker pm alive pc v = Some res ->  
   eqlive_reg (ext alive) rs1 rs2 -> 
-  ipath_checker ps f pm alive pc = Some res -> 
-  isteps ge ps f sp rs1 m pc = Some st1 -> 
-  isteps ge ps f sp rs2 m pc = Some st2 -> eqlive_istate (ext (fst res)) st1 st2.
+  exists path, pm!pc = Some path /\ eqlive_reg (ext path.(input_regs)) rs1 rs2.
+Proof.
+  unfold exit_checker.
+  inversion_SOME path.
+  inversion_ASSERT. try_simplify_someHyps.
+  repeat (econstructor; eauto).
+  intros; eapply eqlive_reg_monotonic; eauto.
+  intros; exploit Regset.subset_2; eauto.
+Qed.
+
+Lemma iinst_checker_eqlive_stopped ge sp pm alive i res rs1 rs2 m st1: 
+  eqlive_reg (ext alive) rs1 rs2 -> 
+  istep ge i sp rs1 m = Some st1 ->
+  iinst_checker pm alive i = Some res -> 
+  continue st1 = false ->
+  exists path st2, pm!(the_pc st1) = Some path /\ istep ge i sp rs2 m = Some st2 /\ eqlive_istate (ext path.(input_regs)) st1 st2.
+Proof.
+  intros EQLIVE.
+  set (tmp := istep ge i sp rs2).
+  destruct i; simpl; try_simplify_someHyps; repeat (inversion_ASSERT || inversion_SOME b);  try_simplify_someHyps; try congruence.
+  (* Icond *)
+  unfold tmp; clear tmp; simpl.
+  intros EVAL; erewrite <- eqlive_reg_listmem; eauto.
+  try_simplify_someHyps.
+  destruct b eqn:EQb; simpl in * |-; try congruence.
+  intros; exploit exit_checker_eqlive; eauto.
+  intros (path & PATH & EQLIVE2).
+  repeat (econstructor; simpl; eauto).
+Qed.
+
+Lemma ipath_checker_eqlive_normal ge ps (f:function) sp pm: forall alive pc res rs1 rs2 m st1, 
+  eqlive_reg (ext alive) rs1 rs2 ->
+  ipath_checker ps f pm alive pc = Some res ->
+  isteps ge ps f sp rs1 m pc = Some st1 ->
+  continue st1 = true ->
+  exists st2, isteps ge ps f sp rs2 m pc = Some st2 /\ eqlive_istate (ext (fst res)) st1 st2.
 Proof.
   induction ps as [|ps]; simpl; try_simplify_someHyps.
   - repeat (econstructor; simpl; eauto).
   - inversion_SOME i; try_simplify_someHyps.
     inversion_SOME res0.
     inversion_SOME st0.
-    inversion_SOME st0'.
     intros.
     exploit iinst_checker_eqlive; eauto.
-    destruct 1 as [CONT PC RS MEM].
-    rewrite <- CONT, <- MEM, <- PC  in * |-.
+    destruct 1 as (st2 & ISTEP & [CONT PC RS MEM]).
+    try_simplify_someHyps.
+    rewrite <- CONT, <- MEM, <- PC.
     destruct (continue st0) eqn:CONT'.
-    * exploit iinst_checker_istep_continue; eauto.
-      intros X; rewrite X in * |-; clear X.
-      eapply IHps; eauto.
-    * try_simplify_someHyps. clear IHps.
-      repeat (econstructor; simpl; eauto).
-      admit.
-Admitted.
+    * intros; exploit iinst_checker_istep_continue; eauto.
+      rewrite <- PC; intros X; rewrite X in * |-. eauto.
+    * try_simplify_someHyps.
+      congruence.
+Qed.
 
+Lemma ipath_checker_isteps_continue ge ps (f:function) sp pm: forall alive pc res rs m st, 
+  ipath_checker ps f pm alive pc = Some res ->
+  isteps ge ps f sp rs m pc = Some st ->
+  continue st = true ->
+  (snd res)=(the_pc st).
+Proof.
+  induction ps as [|ps]; simpl; try_simplify_someHyps.
+  inversion_SOME i; try_simplify_someHyps.
+  inversion_SOME res0.
+  inversion_SOME st0.
+  destruct (continue st0) eqn:CONT'.
+  - intros; exploit iinst_checker_istep_continue; eauto.
+    intros EQ; rewrite EQ in * |-; clear EQ; eauto.
+  - try_simplify_someHyps; congruence.
+Qed.
+
+Lemma ipath_checker_eqlive_stopped ge ps (f:function) sp pm: forall alive pc res rs1 rs2 m st1, 
+  eqlive_reg (ext alive) rs1 rs2 -> 
+  ipath_checker ps f pm alive pc = Some res -> 
+  isteps ge ps f sp rs1 m pc = Some st1 -> 
+  continue st1 = false ->
+  exists path st2, pm!(the_pc st1) = Some path /\ isteps ge ps f sp rs2 m pc = Some st2 /\ eqlive_istate (ext path.(input_regs)) st1 st2.
+Proof.
+  induction ps as [|ps]; simpl; try_simplify_someHyps; try congruence.
+  inversion_SOME i; try_simplify_someHyps.
+  inversion_SOME res0.
+  inversion_SOME st0.
+  intros.
+  destruct (continue st0) eqn:CONT'; try_simplify_someHyps; intros.
+  * intros; exploit iinst_checker_eqlive; eauto.
+    destruct 1 as (st2 & ISTEP & [CONT PC RS MEM]).
+    exploit iinst_checker_istep_continue; eauto.
+    intros PC'.
+    try_simplify_someHyps.
+    rewrite PC', <- CONT, <- MEM, <- PC, CONT'.
+    eauto.
+  * intros; exploit iinst_checker_eqlive_stopped; eauto.
+    intros EQLIVE; generalize EQLIVE; destruct 1 as (path & st2 & PATH & ISTEP & [CONT PC RS MEM]).
+    try_simplify_someHyps.
+    rewrite <- CONT, <- MEM, <- PC, CONT'.
+    try_simplify_someHyps.
+Qed.
 
 Inductive eqlive_stackframes: stackframe -> stackframe -> Prop :=
-  | eqlive_stackframe_intro path res f sp pc rs1 rs2
+  | eqlive_stackframes_intro path res f sp pc rs1 rs2
       (LIVE: liveness_ok_function f)
       (PATH: f.(fn_path)!pc = Some path)
-      (EQUIV: eqlive_reg (ext path.(input_regs)) rs1 rs2):
+      (EQUIV: forall v, eqlive_reg (ext path.(input_regs)) (rs1 # res <- v) (rs2 # res <- v)):
        eqlive_stackframes (Stackframe res f sp pc rs1) (Stackframe res f sp pc rs2). 
 
 Inductive eqlive_states: state -> state -> Prop :=
@@ -255,13 +306,97 @@ Proof.
     eapply all_fundef_are_checked; eauto.
 Qed.
 
-Lemma path_step_eqlive path st1 f sp rs1 m pc t s1 st2 rs2:
-  path_step ge pge (psize path) st1 f sp rs1 m pc t s1 ->
-  list_forall2 eqlive_stackframes st1 st2 ->
+Lemma inst_checker_from_iinst_checker i sp rs m st pm alive:
+  istep ge i sp rs m = Some st -> 
+  inst_checker pm alive i = (SOME res <- iinst_checker pm alive i IN exit_checker pm (fst res) (snd res) tt).
+Proof.
+  destruct i; simpl; try congruence. 
+Qed.
+
+Lemma exit_checker_eqlive_ext1 (pm: path_map) (alive: Regset.t) (pc: node) r rs1 rs2:
+  exit_checker pm (Regset.add r alive) pc tt = Some tt ->  
+  eqlive_reg (ext alive) rs1 rs2 ->
+  exists path, pm!pc = Some path /\ (forall v, eqlive_reg (ext path.(input_regs)) (rs1 # r <- v) (rs2 # r <- v)).
+Proof.
+  unfold exit_checker.
+  inversion_SOME path.
+  inversion_ASSERT. try_simplify_someHyps.
+  repeat (econstructor; eauto).
+  intros; eapply eqlive_reg_update; eauto.
+  eapply eqlive_reg_monotonic; eauto.
+  intros r0 [X1 X2]; exploit Regset.subset_2; eauto.
+  rewrite regset_add_spec. intuition subst.
+Qed.
+
+Lemma inst_checker_eqlive f sp alive pc i rs1 rs2 m stk1 stk2 t s1:
+  list_forall2 eqlive_stackframes stk1 stk2 ->
+  eqlive_reg (ext alive) rs1 rs2 -> 
+  liveness_ok_function f ->
+  (fn_code f) ! pc = Some i ->
+  path_last_step ge pge stk1 f sp pc rs1 m t s1 ->
+  inst_checker (fn_path f) alive i = Some tt -> 
+  exists s2, path_last_step ge pge stk2 f sp pc rs2 m t s2 /\ eqlive_states s1 s2.
+Proof.
+  intros STACKS EQLIVE LIVENESS PC; 
+  destruct 1 as [i' sp pc rs1 m st1|
+                 sp pc rs1 m sig ros args res pc' fd| | | |
+                 st1 pc rs1 m optr m']; 
+  try_simplify_someHyps.
+  + (* istate *)
+    intros PC ISTEP. erewrite inst_checker_from_iinst_checker; eauto.
+    inversion_SOME res.
+    intros.
+    destruct (continue st1) eqn: CONT.
+    - (* CONT => true *)
+      exploit iinst_checker_eqlive; eauto.
+      destruct 1 as (st2 & ISTEP2 & [CONT' PC2 RS MEM]).
+      repeat (econstructor; simpl; eauto).
+      rewrite <- MEM, <- PC2.
+      exploit exit_checker_eqlive; eauto.
+      intros (path & PATH & EQLIVE2).
+      eapply eqlive_states_intro; eauto.
+      erewrite <- iinst_checker_istep_continue; eauto.
+    - (* CONT => false *)
+      intros; exploit iinst_checker_eqlive_stopped; eauto.
+      destruct 1 as (path & st2 & PATH & ISTEP2 & [CONT2 PC2 RS MEM]).
+      repeat (econstructor; simpl; eauto).
+      rewrite <- MEM, <- PC2.
+      eapply eqlive_states_intro; eauto.
+  + (* Icall *)
+     repeat inversion_ASSERT. intros.
+     exploit exit_checker_eqlive_ext1; eauto.
+     intros (path & PATH & EQLIVE2).
+     eexists; split.
+     - eapply exec_Icall; eauto.
+       admit.
+     - erewrite eqlive_reg_listmem; eauto.
+       eapply eqlive_states_call; eauto.
+       eapply find_function_liveness; eauto.
+       repeat (econstructor; eauto).
+  + (* Itailcall *)
+    admit.
+  + (* Ibuiltin *)
+    admit.
+  + (* Ijumptable *)
+    admit.
+  + (* Ireturn *)
+    repeat inversion_ASSERT. intros.
+    eexists; split.
+    - eapply exec_Ireturn; eauto.
+    - destruct optr; simpl in * |- *.
+      * erewrite (EQLIVE r); eauto.
+        eapply eqlive_states_return; eauto.
+      * eapply eqlive_states_return; eauto.
+Admitted.
+
+
+Lemma path_step_eqlive path stk1 f sp rs1 m pc t s1 stk2 rs2:
+  path_step ge pge (psize path) stk1 f sp rs1 m pc t s1 ->
+  list_forall2 eqlive_stackframes stk1 stk2 ->
   eqlive_reg (ext (input_regs path)) rs1 rs2 ->
   liveness_ok_function f ->
   (fn_path f) ! pc = Some path ->
-   exists s2, path_step ge pge (psize path) st2 f sp rs2 m pc t s2 /\ eqlive_states s1 s2.
+   exists s2, path_step ge pge (psize path) stk2 f sp rs2 m pc t s2 /\ eqlive_states s1 s2.
 Proof.
   intros STEP STACKS EQLIVE LIVE PC.
   unfold liveness_ok_function in LIVE.
@@ -301,9 +436,6 @@ Proof.
     exists (State s2 f sp pc (rs2 # res <- vres) m); split.
     * apply exec_return.
     * eapply eqlive_states_intro; eauto.
-      eapply eqlive_reg_update.
-      eapply eqlive_reg_monotonic; eauto.
-      intuition.
 Qed.
 
 End LivenessProperties.
