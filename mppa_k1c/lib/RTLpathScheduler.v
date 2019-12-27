@@ -6,7 +6,7 @@ This module is inspired from [Duplicate] and [Duplicateproof]
 
 Require Import AST Linking Values Maps Globalenvs Smallstep Registers.
 Require Import Coqlib Maps Events Errors Op.
-Require Import RTL RTLpath RTLpathSE_theory.
+Require Import RTL RTLpath RTLpathLivegen RTLpathLiveproofs RTLpathSE_theory.
 
 
 Local Open Scope error_monad_scope.
@@ -60,39 +60,49 @@ Definition transf_program (p: program) : res program :=
 
 (** * Preservation proof *)
 
+Local Notation ext alive := (fun r => Regset.In r alive).
+
 Inductive match_fundef: RTLpath.fundef -> RTLpath.fundef -> Prop :=
   | match_Internal dupmap f f': match_function dupmap f f' -> match_fundef (Internal f) (Internal f')
   | match_External ef: match_fundef (External ef) (External ef).
 
 Inductive match_stackframes: stackframe -> stackframe -> Prop :=
-  | match_stackframe_intro dupmap res f sp pc rs1 rs2 f' pc'
+  | match_stackframe_intro dupmap res f sp pc rs1 rs2 f' pc' path
       (TRANSF: match_function dupmap f f')
       (DUPLIC: dupmap!pc' = Some pc)
-      (EQUIV: forall r : positive, rs1 !! r = rs2 !! r):
+      (LIVE: liveness_ok_function f)
+      (PATH: f.(fn_path)!pc = Some path)
+      (EQUIV: forall v, eqlive_reg (ext path.(input_regs)) (rs1 # res <- v) (rs2 # res <- v)):
       match_stackframes (Stackframe res f sp pc rs1) (Stackframe res f' sp pc' rs2).
 
 Inductive match_states: state -> state -> Prop :=
-  | match_states_intro dupmap st f sp pc rs1 rs2 m st' f' pc'
+  | match_states_intro dupmap st f sp pc rs1 rs2 m st' f' pc' path
       (STACKS: list_forall2 match_stackframes st st')
       (TRANSF: match_function dupmap f f')
       (DUPLIC: dupmap!pc' = Some pc)
-      (EQUIV: forall r : positive, rs1 !! r = rs2 !! r):
+      (LIVE: liveness_ok_function f)
+      (PATH: f.(fn_path)!pc = Some path)
+      (EQUIV: eqlive_reg (ext path.(input_regs)) rs1 rs2):
       match_states (State st f sp pc rs1 m) (State st' f' sp pc' rs2 m)
-  | match_states_call:
-    forall st st' f f' args m
+  | match_states_call st st' f f' args m
       (STACKS: list_forall2 match_stackframes st st')
-      (TRANSF: match_fundef f f'),
+      (TRANSF: match_fundef f f')
+      (LIVE: liveness_ok_fundef f):
       match_states (Callstate st f args m) (Callstate st' f' args m)
-  | match_states_return:
-    forall st st' v m
-      (STACKS: list_forall2 match_stackframes st st'),
+  | match_states_return st st' v m
+      (STACKS: list_forall2 match_stackframes st st'):
       match_states (Returnstate st v m) (Returnstate st' v m).
 
+(*
 Lemma match_stackframes_equiv stf1 stf2 stf3:
   match_stackframes stf1 stf2 -> equiv_stackframe stf2 stf3 -> match_stackframes stf1 stf3.
 Proof.
   destruct 1; intros EQ; inv EQ; try econstructor; eauto.
-  intros; eapply eq_trans; eauto.
+  intros; eapply eqlive_reg_trans; eauto.
+  rewrite eqlive_reg_triv in * |-.
+  eapply eqlive_reg_update.
+  eapply eqlive_reg_monotonic; eauto.
+  simpl; auto.
 Qed.
 
 Lemma match_stack_equiv stk1 stk2:
@@ -108,7 +118,44 @@ Lemma match_states_equiv s1 s2 s3: match_states s1 s2 -> equiv_state s2 s3 -> ma
 Proof.
   Local Hint Resolve match_stack_equiv.
   destruct 1; intros EQ; inv EQ; econstructor; eauto.
-  intros; eapply eq_trans; eauto.
+  intros; eapply eqlive_reg_triv_trans; eauto.
+Qed.
+*)
+
+Lemma eqlive_match_stackframes stf1 stf2 stf3:
+  eqlive_stackframes stf1 stf2 -> match_stackframes stf2 stf3 -> match_stackframes stf1 stf3.
+Proof.
+  destruct 1; intros MS; inv MS; try econstructor; eauto.
+  try_simplify_someHyps. intros; eapply eqlive_reg_trans; eauto.
+Qed.
+
+Lemma eqlive_match_stack stk1 stk2:
+  list_forall2 eqlive_stackframes stk1 stk2 -> 
+  forall stk3, list_forall2 match_stackframes stk2 stk3 -> 
+  list_forall2 match_stackframes stk1 stk3.
+Proof.
+  induction 1; intros stk3 MS; inv MS; econstructor; eauto.
+  eapply eqlive_match_stackframes; eauto.
+Qed.
+
+Lemma eqlive_match_states s1 s2 s3: eqlive_states s1 s2 -> match_states s2 s3 -> match_states s1 s3.
+Proof.
+  Local Hint Resolve eqlive_match_stack.
+  destruct 1; intros MS; inv MS; try_simplify_someHyps; econstructor; eauto.
+  eapply eqlive_reg_trans; eauto.
+Qed.
+
+Lemma eqlive_stackframes_refl stf1 stf2: match_stackframes stf1 stf2 -> eqlive_stackframes stf1 stf1.
+Proof.
+  destruct 1; econstructor; eauto.
+  intros; eapply eqlive_reg_refl; eauto.
+Qed.
+
+Lemma eqlive_stacks_refl stk1 stk2:
+  list_forall2 match_stackframes stk1 stk2 -> list_forall2 eqlive_stackframes stk1 stk1.
+Proof.
+  induction 1; simpl; econstructor; eauto.
+  eapply eqlive_stackframes_refl; eauto.
 Qed.
 
 Lemma transf_fundef_correct f f':
@@ -140,6 +187,8 @@ Hypothesis TRANSL: match_prog prog tprog.
 Let pge := Genv.globalenv prog.
 Let tpge := Genv.globalenv tprog.
 
+Hypothesis all_fundef_are_checked: forall b f,
+  Genv.find_funct_ptr pge b = Some f -> liveness_ok_fundef f.
 
 Lemma symbols_preserved s: Genv.find_symbol tpge s = Genv.find_symbol pge s.
 Proof.
@@ -269,6 +318,7 @@ Proof.
   intros SEM X; eapply X; eauto.
 Qed.
 
+(*
 Lemma sem_sfval_simu dupmap f f' stk stk' sp st st' rs0 m0 sv sv' rs m t s:
   match_function dupmap f f' ->
   list_forall2 match_stackframes stk stk' ->
@@ -322,6 +372,7 @@ Proof.
     + eapply sem_normal; eauto.
     + eapply match_states_equiv; eauto.
 Qed.
+*)
 
 Lemma exec_path_simulation dupmap path stk stk' f f' sp rs m pc pc' t s:
   (fn_path f)!pc = Some path ->
@@ -329,9 +380,11 @@ Lemma exec_path_simulation dupmap path stk stk' f f' sp rs m pc pc' t s:
   list_forall2 match_stackframes stk stk' ->
   dupmap ! pc' = Some pc ->
   match_function dupmap f f' ->
+  liveness_ok_function f ->
   exists path' s', (fn_path f')!pc' = Some path' /\ path_step tge tpge path'.(psize) stk' f' sp rs m pc' t s' /\ match_states s s'.
-Proof.
-  intros PATH STEP STACKS PC FUNCT. 
+Admitted.
+(*
+  intros PATH STEP STACKS DUPPC MATCHF LIVE. 
   exploit dupmap_correct; eauto. { unfold path_entry; try congruence. }
   unfold symb_step_simu; intros (PATH' & SIMU). 
   exploit initialize_path; eauto.
@@ -348,30 +401,36 @@ Proof.
   exists s'; intuition.
   eapply match_states_equiv; eauto.
 Qed.
+*)
 
-Lemma step_simulation:
-  forall s1 t s1', step ge pge s1 t s1' ->
-  forall s2 (MS: match_states s1 s2),
+Lemma step_simulation s1 t s1' s2:
+  step ge pge s1 t s1' ->
+  match_states s1 s2 ->
   exists s2',
      step tge tpge s2 t s2'
   /\ match_states s1' s2'.
 Proof.
-  Local Hint Resolve transf_fundef_correct.
-  induction 1; intros; inv MS.
+  Local Hint Resolve eqlive_stacks_refl transf_fundef_correct.
+  destruct 1 as [path stack f sp rs m pc t s PATH STEP | | | ]; intros MS; inv MS.
 (* exec_path *)
-  - intros.
+  - try_simplify_someHyps. intros.
+    exploit path_step_eqlive; eauto.
+    clear STEP EQUIV rs; intros (s2 & STEP & EQLIVE).
     exploit exec_path_simulation; eauto.
-    intros (path' & s' & STEP'). clear H0. intuition.
-    exploit path_step_equiv; eauto.
-    intros (s2 & STEP & EQ).
-    exists s2; split.
+    clear STEP; intros (path' & s' & PATH' & STEP' & MATCH').
+    exists s'; split.
     + eapply exec_path; eauto.
-    + eapply match_states_equiv; eauto.
+    + eapply eqlive_match_states; eauto.
 (* exec_function_internal *)
-  - inversion TRANSF as [f0 xf MATCHF|]; subst. eexists. split.
+  - inv LIVE.
+    exploit initialize_path. { eapply (fn_entry_point_wf f). }
+    destruct 1 as (path & PATH).
+    inversion TRANSF as [f0 xf tf MATCHF|]; subst. eexists. split.
     + eapply exec_function_internal. erewrite <- preserv_fnstacksize; eauto.
     + erewrite preserv_fnparams; eauto.
-      econstructor; eauto. apply preserv_entrypoint. assumption.
+      econstructor; eauto. 
+      { apply preserv_entrypoint; auto. }
+      { apply eqlive_reg_refl. }
 (* exec_function_external *)
   - inversion TRANSF as [|]; subst. eexists. split.
     + econstructor. eapply external_call_symbols_preserved; eauto. apply senv_preserved_RTL.
@@ -380,9 +439,6 @@ Proof.
   - inv STACKS. destruct b1 as [res' f' sp' pc' rs']. eexists. split.
     + constructor.
     + inv H1. econstructor; eauto.
-      intros r. destruct (Pos.eq_dec res' r).
-      * subst. rewrite ! Registers.Regmap.gss; auto.
-      * rewrite ! Registers.Regmap.gso; auto.
 Qed.
 
 Theorem transf_program_correct:
@@ -392,7 +448,7 @@ Proof.
   - eapply senv_preserved.
   - eapply transf_initial_states.
   - intros; eapply transf_final_states; eauto.
-  - eapply step_simulation.
+  - intros; eapply step_simulation; eauto.
 Qed.
 
 End PRESERVATION.

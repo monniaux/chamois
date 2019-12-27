@@ -45,6 +45,7 @@ Proof.
   unfold eqlive_reg; intros H0 H1 r H. rewrite H0; eauto.
 Qed.
 
+(*
 Lemma eqlive_reg_notin alive rs r v: ~(alive r) -> eqlive_reg alive rs (rs # r <- v).
 Proof.
   unfold eqlive_reg; intros NOTALIVE r0 ALIVE.
@@ -52,6 +53,7 @@ Proof.
   - subst; tauto.
   - rewrite Regmap.gso; auto.
 Qed.
+*)
 
 Lemma eqlive_reg_update (alive: Regset.elt -> Prop) rs1 rs2 r v: eqlive_reg (fun r1 => r1 <> r /\ alive r1) rs1 rs2 -> eqlive_reg alive (rs1 # r <- v) (rs2 # r <- v).
 Proof.
@@ -64,6 +66,18 @@ Qed.
 Lemma eqlive_reg_monotonic (alive1 alive2: Regset.elt -> Prop) rs1 rs2: eqlive_reg alive2 rs1 rs2 -> (forall r, alive1 r -> alive2 r) ->  eqlive_reg alive1 rs1 rs2.
 Proof.
   unfold eqlive_reg; intuition.
+Qed.
+
+Lemma eqlive_reg_triv rs1 rs2: (forall r, rs1#r = rs2#r) <-> eqlive_reg (fun _ => True) rs1 rs2.
+Proof.
+  unfold eqlive_reg; intuition.
+Qed.
+
+Lemma eqlive_reg_triv_trans alive rs1 rs2 rs3: eqlive_reg alive rs1 rs2 -> (forall r, rs2#r = rs3#r) -> eqlive_reg alive rs1 rs3.
+Proof.
+  rewrite eqlive_reg_triv; intros; eapply eqlive_reg_trans; eauto.
+  eapply eqlive_reg_monotonic; eauto.
+  simpl; eauto.
 Qed.
 
 Local Hint Resolve Regset.mem_2 Regset.subset_2.

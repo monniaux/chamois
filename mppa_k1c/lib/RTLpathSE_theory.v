@@ -1047,11 +1047,3 @@ Definition symb_step_simu srce (f1 f2: RTLpath.function) pc1 pc2: Prop :=
 (* IDEA: we will provide an efficient test for checking "symb_step_simu" property, by hash-consing.
    See usage of [symb_step_simu] in [RTLpathScheduler].
 *)
-
-(* TODO: à déplacer dans RTLpath  ? *)
-Lemma path_step_equiv pge ge path stk f sp rs1 m pc t s1 rs2:
-  path_step ge pge path stk f sp rs1 m pc t s1 -> 
-  (forall r : positive, rs1 !! r = rs2 !! r) ->
-  exists s2, path_step ge pge path stk f sp rs2 m pc t s2 /\ equiv_state s1 s2.
-Admitted.
- 
