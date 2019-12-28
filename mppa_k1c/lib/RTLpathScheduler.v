@@ -31,8 +31,11 @@ Record match_function (dupmap: PTree.t node) (f1 f2: RTLpath.function): Prop := 
   preserv_fnparams: fn_params f1 = fn_params f2;
   preserv_fnstacksize: fn_stacksize f1 = fn_stacksize f2;
   preserv_entrypoint: dupmap!(f2.(fn_entrypoint)) = Some f1.(fn_entrypoint);
-  dupmap_correct: 
-   forall pc1 pc2, dupmap!pc2 = Some pc1 -> path_entry (*fn_code f1*) (fn_path f1) pc1 -> path_entry (*fn_code f2*) (fn_path f2) pc2 /\ symb_step_simu dupmap f1 f2 pc1 pc2
+  dupmap_correct:
+   forall pc1 pc2,
+    dupmap!pc2 = Some pc1 ->
+    path_entry (fn_path f1) pc1 ->
+    path_entry (fn_path f2) pc2 /\ symb_step_simu dupmap f1 f2 pc1 pc2
 }.
 
 (* TODO: remove these two stub parameters *)
@@ -93,7 +96,6 @@ Inductive match_states: state -> state -> Prop :=
       (STACKS: list_forall2 match_stackframes st st'):
       match_states (Returnstate st v m) (Returnstate st' v m).
 
-(*
 Lemma match_stackframes_equiv stf1 stf2 stf3:
   match_stackframes stf1 stf2 -> equiv_stackframe stf2 stf3 -> match_stackframes stf1 stf3.
 Proof.
@@ -120,7 +122,6 @@ Proof.
   destruct 1; intros EQ; inv EQ; econstructor; eauto.
   intros; eapply eqlive_reg_triv_trans; eauto.
 Qed.
-*)
 
 Lemma eqlive_match_stackframes stf1 stf2 stf3:
   eqlive_stackframes stf1 stf2 -> match_stackframes stf2 stf3 -> match_stackframes stf1 stf3.
@@ -187,8 +188,8 @@ Hypothesis TRANSL: match_prog prog tprog.
 Let pge := Genv.globalenv prog.
 Let tpge := Genv.globalenv tprog.
 
-Hypothesis all_fundef_are_checked: forall b f,
-  Genv.find_funct_ptr pge b = Some f -> liveness_ok_fundef f.
+Hypothesis all_fundef_liveness_ok: forall b fd,
+  Genv.find_funct_ptr pge b = Some fd -> liveness_ok_fundef fd.
 
 Lemma symbols_preserved s: Genv.find_symbol tpge s = Genv.find_symbol pge s.
 Proof.
@@ -296,7 +297,8 @@ Qed.
 Lemma s_find_function_preserved sp svos rs0 m0 fd:
   s_find_function pge ge sp svos rs0 m0 = Some fd ->
   exists fd', s_find_function tpge tge sp svos rs0 m0 = Some fd' 
-              /\ transf_fundef fd = OK fd'.
+              /\ transf_fundef fd = OK fd'
+              /\ liveness_ok_fundef fd.
 Proof.
   Local Hint Resolve symbols_preserved_RTL.
   unfold s_find_function. destruct svos; simpl.
@@ -304,66 +306,76 @@ Proof.
     destruct (sval_eval _ _ _ _); try congruence.
     intros; exploit functions_preserved; eauto.
     intros (fd' & cunit & X). eexists. intuition eauto.
+    eapply find_funct_liveness_ok; eauto.
   + rewrite symbols_preserved. destruct (Genv.find_symbol _ _); try congruence.
-    intros; apply function_ptr_preserved; auto.
+    intros; exploit function_ptr_preserved; eauto.
+    intros (fd' & X). eexists. intuition eauto.
 Qed.
 
-Lemma sem_istate_simu dupmap sp st st' rs m is:
+Lemma sem_istate_simu f dupmap sp st st' rs m is:
   sem_istate ge sp st rs m is ->
-  s_istate_simu dupmap st st' ->
+  liveness_ok_function f ->
+  s_istate_simu f dupmap st st' ->
   exists is',
-    sem_istate tge sp st' rs m is' /\
-    istate_simu dupmap is is'.
+    sem_istate tge sp st' rs m is' /\ istate_simu f dupmap is is'.
 Proof.
-  intros SEM X; eapply X; eauto.
+  intros SEM LIVE X; eapply X; eauto.
 Qed.
 
-(*
+
 Lemma sem_sfval_simu dupmap f f' stk stk' sp st st' rs0 m0 sv sv' rs m t s:
   match_function dupmap f f' ->
+  liveness_ok_function f ->
   list_forall2 match_stackframes stk stk' ->
-  s_istate_simu dupmap st st' ->
+  s_istate_simu f dupmap st st' ->
   sfval_simu dupmap st.(the_pc) st'.(the_pc) sv sv' ->
   sfval_sem pge ge sp st stk f rs0 m0 sv rs m t s ->
   exists s', sfval_sem tpge tge sp st' stk' f' rs0 m0 sv' rs m t s' /\ match_states s s'.
 Proof.
   Local Hint Resolve transf_fundef_correct.
-  intros FUN STK SIS SFV. destruct SFV.
+  intros FUN LIVE STK SIS SFV. destruct SFV.
   - (* Snone *) intros SEM; inv SEM; simpl.
     eexists; split; econstructor; eauto.
+    { admit. }
+    { eapply eqlive_reg_refl. }
   - (* Scall *) intros SEM; inv SEM; simpl.
     exploit s_find_function_preserved; eauto.
-    intros (fd' & FIND & TRANSF).
+    intros (fd' & FIND & TRANSF & LIVE').
     erewrite <- function_sig_preserved; eauto.
     eexists; split; econstructor; eauto.
     + erewrite <- (list_sval_eval_preserved ge tge); auto.
     + simpl. repeat (econstructor; eauto).
+      admit.
   - (* Sreturn *) intros SEM; inv SEM; simpl.
     eexists; split; econstructor; eauto.
     + erewrite <- preserv_fnstacksize; eauto.
     + destruct os; auto.
       erewrite <- sval_eval_preserved; eauto.
-Qed.
+Admitted.
 
 (* The main theorem on simulation of symbolic states ! *)
 Theorem sem_symb_state_simu dupmap f f' stk stk' sp st st' rs m t s:
   match_function dupmap f f' ->
+  liveness_ok_function f ->
   list_forall2 match_stackframes stk stk' ->
   sem_state pge ge sp st stk f rs m t s ->
-  s_state_simu dupmap st st' ->
+  s_state_simu f dupmap st st' ->
   exists s', sem_state tpge tge sp st' stk' f' rs m t s' /\ match_states s s'.
 Proof.
-  intros FUNC STACKS SEM (SIMU1 & SIMU2). destruct SEM as [is CONT SEM|is t s' CONT SEM1 SEM2]; simpl.
+  intros MFUNC LIVE STACKS SEM (SIMU1 & SIMU2). destruct SEM as [is CONT SEM|is t s' CONT SEM1 SEM2]; simpl.
   - (* sem_early *)
     exploit sem_istate_simu; eauto.
-    intros (is' & SEM' & (CONT' & PC' & RS' & M')).
+    unfold istate_simu; rewrite CONT.
+    intros (is' & SEM' & (path & PATH & [CONT' PC' RS' M'])).
     exists (State stk' f' sp (RTLpath.the_pc is') (the_rs is') (the_mem is')).
     split.
     + eapply sem_early; auto. congruence.
     + rewrite M'. econstructor; eauto.
   - (* sem_normal *)
     exploit sem_istate_simu; eauto.
-    intros (is' & SEM' & (CONT' & PC' & RS' & M')).
+    unfold istate_simu; rewrite CONT.
+    intros (is' & SEM' & [CONT' PC' RS' M']).
+    rewrite <- eqlive_reg_triv in RS'.
     exploit sem_sfval_simu; eauto.
     clear SEM2; intros (s0 & SEM2 & MATCH0).
     exploit sfval_sem_equiv; eauto.
@@ -372,7 +384,6 @@ Proof.
     + eapply sem_normal; eauto.
     + eapply match_states_equiv; eauto.
 Qed.
-*)
 
 Lemma exec_path_simulation dupmap path stk stk' f f' sp rs m pc pc' t s:
   (fn_path f)!pc = Some path ->
@@ -382,8 +393,7 @@ Lemma exec_path_simulation dupmap path stk stk' f f' sp rs m pc pc' t s:
   match_function dupmap f f' ->
   liveness_ok_function f ->
   exists path' s', (fn_path f')!pc' = Some path' /\ path_step tge tpge path'.(psize) stk' f' sp rs m pc' t s' /\ match_states s s'.
-Admitted.
-(*
+Proof.
   intros PATH STEP STACKS DUPPC MATCHF LIVE. 
   exploit dupmap_correct; eauto. { unfold path_entry; try congruence. }
   unfold symb_step_simu; intros (PATH' & SIMU). 
@@ -401,7 +411,6 @@ Admitted.
   exists s'; intuition.
   eapply match_states_equiv; eauto.
 Qed.
-*)
 
 Lemma step_simulation s1 t s1' s2:
   step ge pge s1 t s1' ->

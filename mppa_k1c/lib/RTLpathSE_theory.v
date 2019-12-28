@@ -1015,17 +1015,28 @@ Qed.
 
 End SymbValPreserved.
 
-Definition istate_simu (srce: PTree.t node) ist1 ist2 :=
-  ist1.(continue) = ist2.(continue) /\
-  srce!(ist2.(RTLpath.the_pc)) = Some ist1.(RTLpath.the_pc) /\
-  (forall r, (ist1.(the_rs)#r) = ist2.(the_rs)#r) /\ 
-  ist1.(the_mem) = ist2.(the_mem).
+Require Import RTLpathLivegen RTLpathLiveproofs.
+
+Record istate_simulive alive (srce: PTree.t node) (ist1 ist2: istate): Prop :=
+   { simu_continue: ist1.(continue) = ist2.(continue);
+     simu_the_pc: srce!(ist2.(RTLpath.the_pc)) = Some ist1.(RTLpath.the_pc);
+     simu_the_rs: eqlive_reg alive ist1.(the_rs) ist2.(the_rs);
+     simu_the_mem: ist1.(the_mem) = ist2.(the_mem) }.
+
+Definition istate_simu f (srce: PTree.t node) is1 is2: Prop :=
+  if is1.(continue) then
+     istate_simulive (fun _ => True) srce is1 is2
+  else
+     exists path, f.(fn_path)!(is1.(RTLpath.the_pc)) = Some path 
+     /\ istate_simulive (fun r => Regset.In r path.(input_regs)) srce is1 is2.
 
 (* NOTE: a pure semantic definition on [s_istate], for a total freedom in refinements *)
-Definition s_istate_simu (srce: PTree.t node) (st1 st2: s_istate): Prop :=
-  forall sp ge1 ge2, (forall s, Genv.find_symbol ge2 s = Genv.find_symbol ge1 s) ->
-  forall rs m is1, sem_istate ge1 sp st1 rs m is1 ->
-  exists is2, sem_istate ge2 sp st2 rs m is2 /\ istate_simu srce is1 is2.
+Definition s_istate_simu (f: RTLpath.function) (srce: PTree.t node) (st1 st2: s_istate): Prop :=
+  forall sp ge1 ge2, 
+  (forall s, Genv.find_symbol ge2 s = Genv.find_symbol ge1 s) ->
+  liveness_ok_function f ->
+  forall rs m is1, sem_istate ge1 sp st1 rs m is1 -> 
+     exists is2, sem_istate ge2 sp st2 rs m is2 /\ istate_simu f srce is1 is2.
 
 (* NOTE: a syntactic definition on [sfval] in order to abstract the [match_states] *)
 Inductive sfval_simu (srce: PTree.t node) (opc1 opc2: node): sfval -> sfval -> Prop :=
@@ -1037,12 +1048,13 @@ Inductive sfval_simu (srce: PTree.t node) (opc1 opc2: node): sfval -> sfval -> P
   | Sreturn_simu os:
      sfval_simu srce opc1 opc2 (Sreturn os) (Sreturn os).
 
-Definition s_state_simu srce (s1 s2: s_state): Prop :=
-       s_istate_simu srce s1.(internal) s2.(internal)
+Definition s_state_simu f srce (s1 s2: s_state): Prop :=
+       s_istate_simu f srce s1.(internal) s2.(internal)
     /\ sfval_simu srce s1.(the_pc) s2.(the_pc) s1.(final) s2.(final).
 
 Definition symb_step_simu srce (f1 f2: RTLpath.function) pc1 pc2: Prop :=
-    forall st1, symb_step f1 pc1 = Some st1 -> exists st2, symb_step f2 pc2 = Some st2 /\ s_state_simu srce st1 st2.
+    forall st1, symb_step f1 pc1 = Some st1 -> 
+    exists st2, symb_step f2 pc2 = Some st2 /\ s_state_simu f1 srce st1 st2.
 
 (* IDEA: we will provide an efficient test for checking "symb_step_simu" property, by hash-consing.
    See usage of [symb_step_simu] in [RTLpathScheduler].

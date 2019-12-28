@@ -304,20 +304,26 @@ Variable prog: program.
 Let pge := Genv.globalenv prog.
 Let ge := Genv.globalenv (program_RTL prog).
 
-Hypothesis all_fundef_are_checked: forall b f,
+Hypothesis all_fundef_liveness_ok: forall b f,
   Genv.find_funct_ptr pge b = Some f -> 
   liveness_ok_fundef f.
 
-Lemma find_function_liveness ros rs f:
+Lemma find_funct_liveness_ok v fd:
+  Genv.find_funct pge v = Some fd -> liveness_ok_fundef fd.
+Proof.
+  unfold Genv.find_funct.
+  destruct v; try congruence.
+  destruct (Integers.Ptrofs.eq_dec _ _); try congruence.
+  eapply all_fundef_liveness_ok; eauto.
+Qed.
+
+Lemma find_function_liveness_ok ros rs f:
   find_function pge ros rs = Some f -> liveness_ok_fundef f.
 Proof.
   destruct ros as [r|i]; simpl.
-  - unfold Genv.find_funct.
-    destruct (rs#r); try congruence.
-    destruct (Integers.Ptrofs.eq_dec _ _); try congruence.
-    eapply all_fundef_are_checked; eauto.
+  - intros; eapply find_funct_liveness_ok; eauto.
   - destruct (Genv.find_symbol pge i); try congruence.
-    eapply all_fundef_are_checked; eauto.
+    eapply all_fundef_liveness_ok; eauto.
 Qed.
 
 Lemma find_function_eqlive alive ros rs1 rs2:
@@ -398,7 +404,7 @@ Proof.
       erewrite <- find_function_eqlive; eauto.
     - erewrite eqlive_reg_listmem; eauto.
       eapply eqlive_states_call; eauto.
-      eapply find_function_liveness; eauto.
+      eapply find_function_liveness_ok; eauto.
       repeat (econstructor; eauto).
   + (* Itailcall *)
     repeat inversion_ASSERT. intros.
@@ -407,7 +413,7 @@ Proof.
       erewrite <- find_function_eqlive; eauto.
     - erewrite eqlive_reg_listmem; eauto.
       eapply eqlive_states_call; eauto.
-      eapply find_function_liveness; eauto.
+      eapply find_function_liveness_ok; eauto.
   + (* Ibuiltin *)
     admit.
   + (* Ijumptable *)

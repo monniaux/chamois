@@ -419,7 +419,7 @@ Qed.
 
 
 (* Properties used in hypothesis of [RTLpathLiveproofs.step_eqlive] theorem *)
-Theorem all_fundef_are_checked b f:
+Theorem all_fundef_liveness_ok b f:
   Genv.find_funct_ptr tpge b = Some f -> liveness_ok_fundef f.
 Proof.
   unfold match_prog, match_program in TRANSL.
