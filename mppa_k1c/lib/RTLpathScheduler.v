@@ -257,7 +257,7 @@ Qed.
 Theorem transf_final_states s1 s2 r:
   final_state s1 r -> match_states s1 s2 -> final_state s2 r.
 Proof.
-  unfold final_state. 
+  unfold final_state.
   intros H; inv H.
   intros H; inv H; simpl in * |- *; try congruence.
   inv H1.
@@ -327,31 +327,33 @@ Lemma sem_sfval_simu dupmap f f' stk stk' sp st st' rs0 m0 sv sv' rs m t s:
   match_function dupmap f f' ->
   liveness_ok_function f ->
   list_forall2 match_stackframes stk stk' ->
-  s_istate_simu f dupmap st st' ->
-  sfval_simu dupmap st.(the_pc) st'.(the_pc) sv sv' ->
+  (* s_istate_simu f dupmap st st' -> *)
+  sfval_simu f dupmap st.(the_pc) st'.(the_pc) sv sv' ->
   sfval_sem pge ge sp st stk f rs0 m0 sv rs m t s ->
   exists s', sfval_sem tpge tge sp st' stk' f' rs0 m0 sv' rs m t s' /\ match_states s s'.
 Proof.
   Local Hint Resolve transf_fundef_correct.
-  intros FUN LIVE STK SIS SFV. destruct SFV.
-  - (* Snone *) intros SEM; inv SEM; simpl.
+  intros FUN LIVE STK (* SIS *) SFV. destruct SFV; intros SEM; inv SEM; simpl.
+  - (* Snone *)
+    exploit initialize_path; eauto.
+    intros (path & PATH).
     eexists; split; econstructor; eauto.
-    { admit. }
-    { eapply eqlive_reg_refl. }
-  - (* Scall *) intros SEM; inv SEM; simpl.
+    eapply eqlive_reg_refl.
+  - (* Scall *)
     exploit s_find_function_preserved; eauto.
     intros (fd' & FIND & TRANSF & LIVE').
     erewrite <- function_sig_preserved; eauto.
+    exploit initialize_path; eauto.
+    intros (path & PATH).
     eexists; split; econstructor; eauto.
     + erewrite <- (list_sval_eval_preserved ge tge); auto.
     + simpl. repeat (econstructor; eauto).
-      admit.
-  - (* Sreturn *) intros SEM; inv SEM; simpl.
+  - (* Sreturn *)
     eexists; split; econstructor; eauto.
     + erewrite <- preserv_fnstacksize; eauto.
     + destruct os; auto.
       erewrite <- sval_eval_preserved; eauto.
-Admitted.
+Qed.
 
 (* The main theorem on simulation of symbolic states ! *)
 Theorem sem_symb_state_simu dupmap f f' stk stk' sp st st' rs m t s:

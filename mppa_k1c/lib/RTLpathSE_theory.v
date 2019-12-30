@@ -1039,18 +1039,21 @@ Definition s_istate_simu (f: RTLpath.function) (srce: PTree.t node) (st1 st2: s_
      exists is2, sem_istate ge2 sp st2 rs m is2 /\ istate_simu f srce is1 is2.
 
 (* NOTE: a syntactic definition on [sfval] in order to abstract the [match_states] *)
-Inductive sfval_simu (srce: PTree.t node) (opc1 opc2: node): sfval -> sfval -> Prop :=
+Inductive sfval_simu (f: RTLpath.function) (srce: PTree.t node) (opc1 opc2: node): sfval -> sfval -> Prop :=
   | Snone_simu: 
-      srce!opc2 = Some opc1 -> sfval_simu srce opc1 opc2 Snone Snone
+      srce!opc2 = Some opc1 -> 
+      path_entry (fn_path f) opc1 -> (* redundant check ? *)
+      sfval_simu f srce opc1 opc2 Snone Snone
   | Scall_simu sig svos lsv res pc1 pc2:
      srce!pc2 = Some pc1 ->
-     sfval_simu srce opc1 opc2 (Scall sig svos lsv res pc1) (Scall sig svos lsv res pc2)
+     path_entry (fn_path f) pc1 -> (* redundant check ? *)
+     sfval_simu f srce opc1 opc2 (Scall sig svos lsv res pc1) (Scall sig svos lsv res pc2)
   | Sreturn_simu os:
-     sfval_simu srce opc1 opc2 (Sreturn os) (Sreturn os).
+     sfval_simu f srce opc1 opc2 (Sreturn os) (Sreturn os).
 
 Definition s_state_simu f srce (s1 s2: s_state): Prop :=
        s_istate_simu f srce s1.(internal) s2.(internal)
-    /\ sfval_simu srce s1.(the_pc) s2.(the_pc) s1.(final) s2.(final).
+    /\ sfval_simu f srce s1.(the_pc) s2.(the_pc) s1.(final) s2.(final).
 
 Definition symb_step_simu srce (f1 f2: RTLpath.function) pc1 pc2: Prop :=
     forall st1, symb_step f1 pc1 = Some st1 -> 
