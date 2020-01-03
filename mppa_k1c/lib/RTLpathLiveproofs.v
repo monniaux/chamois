@@ -358,6 +358,33 @@ Proof.
   rewrite regset_add_spec. intuition subst.
 Qed.
 
+Lemma eqlive_eval_builtin_args alive rs1 rs2 sp m args vargs:
+  eqlive_reg alive rs1 rs2 ->
+  (forall r, List.In r (params_of_builtin_args args) -> alive r) ->
+  Events.eval_builtin_args ge (fun r => rs1 # r) sp m args vargs ->
+  Events.eval_builtin_args ge (fun r => rs2 # r) sp m args vargs.
+Admitted.
+
+Lemma exit_checker_eqlive_builtin_res (pm: path_map) (alive: Regset.t) (pc: node) rs1 rs2 (res:builtin_res reg):
+  exit_checker pm (reg_list_add (params_of_builtin_res res) alive) pc tt = Some tt ->
+  eqlive_reg (ext alive) rs1 rs2 ->
+  exists path, pm!pc = Some path /\ (forall vres, eqlive_reg (ext path.(input_regs)) (regmap_setres res vres rs1) (regmap_setres res vres rs2)).
+Admitted.
+
+Lemma exit_list_checker_eqlive (pm: path_map) (alive: Regset.t) (tbl: list node) rs1 rs2 pc: forall n,
+  exit_list_checker pm alive tbl = true ->  
+  eqlive_reg (ext alive) rs1 rs2 -> 
+  list_nth_z tbl n = Some pc ->
+  exists path, pm!pc = Some path /\ eqlive_reg (ext path.(input_regs)) rs1 rs2.
+Proof.
+  induction tbl; simpl.
+  - intros; try congruence.
+  - intros n; rewrite lazy_and_Some_tt_true; destruct (zeq n 0) eqn: Hn.
+    * try_simplify_someHyps; intuition.
+      exploit exit_checker_eqlive; eauto.
+    * intuition. eapply IHtbl; eauto.
+Qed.
+
 Lemma inst_checker_eqlive (f: function) sp alive pc i rs1 rs2 m stk1 stk2 t s1:
   list_forall2 eqlive_stackframes stk1 stk2 ->
   eqlive_reg (ext alive) rs1 rs2 -> 
@@ -370,8 +397,8 @@ Proof.
   intros STACKS EQLIVE LIVENESS PC; 
   destruct 1 as [i' sp pc rs1 m st1|
                  sp pc rs1 m sig ros args res pc' fd|
-                 st1 pc rs1 m sig ros args fd m'| 
-                 sp pc rs1 m ef args res pc' vargs t vres m'| 
+                 st1 pc rs1 m sig ros args fd m'|
+                 sp pc rs1 m ef args res pc' vargs t vres m'|
                  sp pc rs1 m arg tbl n pc' |
                  st1 pc rs1 m optr m']; 
   try_simplify_someHyps.
@@ -415,9 +442,22 @@ Proof.
       eapply eqlive_states_call; eauto.
       eapply find_function_liveness_ok; eauto.
   + (* Ibuiltin *)
-    admit.
+    repeat inversion_ASSERT. intros.
+    exploit exit_checker_eqlive_builtin_res; eauto.
+    intros (path & PATH & EQLIVE2).
+    eexists; split.
+    - eapply exec_Ibuiltin; eauto.
+      eapply eqlive_eval_builtin_args; eauto.
+      intros; eapply list_mem_correct; eauto.
+    - repeat (econstructor; simpl; eauto).
   + (* Ijumptable *)
-    admit.
+    repeat inversion_ASSERT. intros.
+    exploit exit_list_checker_eqlive; eauto.
+    intros (path & PATH & EQLIVE2).
+    eexists; split.
+    - eapply exec_Ijumptable; eauto.
+      erewrite <- EQLIVE; eauto.
+    - repeat (econstructor; simpl; eauto).
   + (* Ireturn *)
     repeat inversion_ASSERT. intros.
     eexists; split.
@@ -426,7 +466,7 @@ Proof.
       * erewrite (EQLIVE r); eauto.
         eapply eqlive_states_return; eauto.
       * eapply eqlive_states_return; eauto.
-Admitted.
+Qed.
 
 Lemma path_step_eqlive path stk1 f sp rs1 m pc t s1 stk2 rs2:
   path_step ge pge (psize path) stk1 f sp rs1 m pc t s1 ->
