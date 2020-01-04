@@ -112,10 +112,11 @@ Definition reg_option_mem (or: option reg) (alive: Regset.t) :=
 Definition reg_sum_mem (ros: reg + ident) (alive: Regset.t) :=
   match ros with inl r => Regset.mem r alive | inr s => true end.
 
-Fixpoint reg_list_add (rl: list reg) (alive: Regset.t) {struct rl} : Regset.t :=
-  match rl with
-  | nil => alive
-  | r1 :: rs => reg_list_add rs (Regset.add r1 alive)
+(* NB: definition following [regmap_setres] in [RTL.step] semantics *)
+Definition reg_builtin_res (res: builtin_res reg) (alive: Regset.t): Regset.t :=
+  match res with
+  | BR r => Regset.add r alive
+  | _ => alive
   end.
 
 Fixpoint exit_list_checker (pm: path_map) (alive: Regset.t) (l: list node): bool :=
@@ -160,7 +161,7 @@ Definition inst_checker (pm: path_map) (alive: Regset.t) (i: instruction): optio
       Some tt
    | Ibuiltin ef args res pc' =>
       ASSERT list_mem (params_of_builtin_args args) alive IN 
-      exit_checker pm (reg_list_add (params_of_builtin_res res) alive) pc' tt
+      exit_checker pm (reg_builtin_res res alive) pc' tt
    | Ijumptable arg tbl =>
       ASSERT Regset.mem arg alive IN
       ASSERT exit_list_checker pm alive tbl IN

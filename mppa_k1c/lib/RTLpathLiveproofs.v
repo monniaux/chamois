@@ -45,16 +45,6 @@ Proof.
   unfold eqlive_reg; intros H0 H1 r H. rewrite H0; eauto.
 Qed.
 
-(*
-Lemma eqlive_reg_notin alive rs r v: ~(alive r) -> eqlive_reg alive rs (rs # r <- v).
-Proof.
-  unfold eqlive_reg; intros NOTALIVE r0 ALIVE.
-  destruct (Pos.eq_dec r r0) as [H|H].
-  - subst; tauto.
-  - rewrite Regmap.gso; auto.
-Qed.
-*)
-
 Lemma eqlive_reg_update (alive: Regset.elt -> Prop) rs1 rs2 r v: eqlive_reg (fun r1 => r1 <> r /\ alive r1) rs1 rs2 -> eqlive_reg alive (rs1 # r <- v) (rs2 # r <- v).
 Proof.
   unfold eqlive_reg; intros EQLIVE r0 ALIVE.
@@ -358,18 +348,54 @@ Proof.
   rewrite regset_add_spec. intuition subst.
 Qed.
 
+Local Hint Resolve in_or_app: local.
 Lemma eqlive_eval_builtin_args alive rs1 rs2 sp m args vargs:
   eqlive_reg alive rs1 rs2 ->
-  (forall r, List.In r (params_of_builtin_args args) -> alive r) ->
   Events.eval_builtin_args ge (fun r => rs1 # r) sp m args vargs ->
+  (forall r, List.In r (params_of_builtin_args args) -> alive r) ->
   Events.eval_builtin_args ge (fun r => rs2 # r) sp m args vargs.
-Admitted.
+Proof.
+  unfold Events.eval_builtin_args.
+  intros EQLIVE; induction 1 as [|a1 al b1 bl EVAL1 EVALL]; simpl.
+  { econstructor; eauto. }
+  intro X. 
+  assert (X1: eqlive_reg (fun r => In r (params_of_builtin_arg a1)) rs1 rs2).
+  { eapply eqlive_reg_monotonic; eauto with local. }
+  lapply IHEVALL; eauto with local.
+  clear X IHEVALL; intro X. econstructor; eauto.
+  generalize X1; clear EVALL X1 X.
+  induction EVAL1; simpl; try (econstructor; eauto; fail).
+  - intros X1; erewrite X1; [ econstructor; eauto | eauto ].
+  - intros; econstructor.
+    + eapply IHEVAL1_1; eauto.
+      eapply eqlive_reg_monotonic; eauto.
+      simpl; intros; eauto with local.
+    + eapply IHEVAL1_2; eauto.
+      eapply eqlive_reg_monotonic; eauto.
+      simpl; intros; eauto with local.
+  - intros; econstructor.
+    + eapply IHEVAL1_1; eauto.
+      eapply eqlive_reg_monotonic; eauto.
+      simpl; intros; eauto with local.
+    + eapply IHEVAL1_2; eauto.
+      eapply eqlive_reg_monotonic; eauto.
+      simpl; intros; eauto with local.
+Qed.
 
 Lemma exit_checker_eqlive_builtin_res (pm: path_map) (alive: Regset.t) (pc: node) rs1 rs2 (res:builtin_res reg):
-  exit_checker pm (reg_list_add (params_of_builtin_res res) alive) pc tt = Some tt ->
+  exit_checker pm (reg_builtin_res res alive) pc tt = Some tt ->
   eqlive_reg (ext alive) rs1 rs2 ->
   exists path, pm!pc = Some path /\ (forall vres, eqlive_reg (ext path.(input_regs)) (regmap_setres res vres rs1) (regmap_setres res vres rs2)).
-Admitted.
+Proof.
+  destruct res; simpl.
+  - intros; exploit exit_checker_eqlive_ext1; eauto.
+  - intros; exploit exit_checker_eqlive; eauto.
+    intros (path & PATH & EQLIVE).
+    eexists; intuition eauto.
+  - intros; exploit exit_checker_eqlive; eauto.
+    intros (path & PATH & EQLIVE).
+    eexists; intuition eauto.
+Qed.
 
 Lemma exit_list_checker_eqlive (pm: path_map) (alive: Regset.t) (tbl: list node) rs1 rs2 pc: forall n,
   exit_list_checker pm alive tbl = true ->  
