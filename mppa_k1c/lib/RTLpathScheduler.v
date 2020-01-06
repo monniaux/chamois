@@ -31,11 +31,9 @@ Record match_function (dupmap: PTree.t node) (f1 f2: RTLpath.function): Prop := 
   preserv_fnparams: fn_params f1 = fn_params f2;
   preserv_fnstacksize: fn_stacksize f1 = fn_stacksize f2;
   preserv_entrypoint: dupmap!(f2.(fn_entrypoint)) = Some f1.(fn_entrypoint);
-  dupmap_correct:
-   forall pc1 pc2,
-    dupmap!pc2 = Some pc1 ->
-    path_entry (fn_path f1) pc1 ->
-    path_entry (fn_path f2) pc2 /\ symb_step_simu dupmap f1 f2 pc1 pc2
+  dupmap_path_entry1: forall pc1 pc2, dupmap!pc2 = Some pc1 -> path_entry (fn_path f1) pc1;
+  dupmap_path_entry2: forall pc1 pc2, dupmap!pc2 = Some pc1 -> path_entry (fn_path f2) pc2;
+  dupmap_correct: forall pc1 pc2, dupmap!pc2 = Some pc1 -> symb_step_simu dupmap f1 f2 pc1 pc2
 }.
 
 (* TODO: remove these two stub parameters *)
@@ -335,7 +333,7 @@ Proof.
   Local Hint Resolve transf_fundef_correct.
   intros FUN LIVE STK (* SIS *) SFV. destruct SFV; intros SEM; inv SEM; simpl.
   - (* Snone *)
-    exploit initialize_path; eauto.
+    exploit initialize_path. { eapply dupmap_path_entry1; eauto. }
     intros (path & PATH).
     eexists; split; econstructor; eauto.
     eapply eqlive_reg_refl.
@@ -343,7 +341,7 @@ Proof.
     exploit s_find_function_preserved; eauto.
     intros (fd' & FIND & TRANSF & LIVE').
     erewrite <- function_sig_preserved; eauto.
-    exploit initialize_path; eauto.
+    exploit initialize_path. { eapply dupmap_path_entry1; eauto. }
     intros (path & PATH).
     eexists; split; econstructor; eauto.
     + erewrite <- (list_sval_eval_preserved ge tge); auto.
@@ -368,7 +366,7 @@ Proof.
   - (* sem_early *)
     exploit sem_istate_simu; eauto.
     unfold istate_simu; rewrite CONT.
-    intros (is' & SEM' & (path & PATH & [CONT' PC' RS' M'])).
+    intros (is' & SEM' & (path & PATH & (CONT' & RS' & M') & PC')).
     exists (State stk' f' sp (RTLpath.the_pc is') (the_rs is') (the_mem is')).
     split.
     + eapply sem_early; auto. congruence.
@@ -376,7 +374,7 @@ Proof.
   - (* sem_normal *)
     exploit sem_istate_simu; eauto.
     unfold istate_simu; rewrite CONT.
-    intros (is' & SEM' & [CONT' PC' RS' M']).
+    intros (is' & SEM' & (CONT' & RS' & M')).
     rewrite <- eqlive_reg_triv in RS'.
     exploit sem_sfval_simu; eauto.
     clear SEM2; intros (s0 & SEM2 & MATCH0).
@@ -396,16 +394,14 @@ Lemma exec_path_simulation dupmap path stk stk' f f' sp rs m pc pc' t s:
   liveness_ok_function f ->
   exists path' s', (fn_path f')!pc' = Some path' /\ path_step tge tpge path'.(psize) stk' f' sp rs m pc' t s' /\ match_states s s'.
 Proof.
-  intros PATH STEP STACKS DUPPC MATCHF LIVE. 
-  exploit dupmap_correct; eauto. { unfold path_entry; try congruence. }
-  unfold symb_step_simu; intros (PATH' & SIMU). 
-  exploit initialize_path; eauto.
-  clear PATH'; intros (path' & PATH').
+  intros PATH STEP STACKS DUPPC MATCHF LIVE.
+  exploit initialize_path. { eapply dupmap_path_entry2; eauto. }
+  intros (path' & PATH').
   exists path'.
   exploit (symb_step_correct f pc pge ge sp path stk rs m t s); eauto.
   intros (st & SYMB & SEM); clear STEP.
-  exploit SIMU; eauto.
-  intros (st' & SYMB' & SIMU'); clear SIMU SYMB.
+  exploit dupmap_correct; eauto.
+  clear SYMB; intros (st' & SYMB & SIMU).
   exploit sem_symb_state_simu; eauto.
   intros (s0 & SEM0 & MATCH). 
   exploit symb_step_exact; eauto.

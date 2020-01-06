@@ -1017,18 +1017,18 @@ End SymbValPreserved.
 
 Require Import RTLpathLivegen RTLpathLiveproofs.
 
-Record istate_simulive alive (srce: PTree.t node) (ist1 ist2: istate): Prop :=
-   { simu_continue: ist1.(continue) = ist2.(continue);
-     simu_the_pc: srce!(ist2.(RTLpath.the_pc)) = Some ist1.(RTLpath.the_pc);
-     simu_the_rs: eqlive_reg alive ist1.(the_rs) ist2.(the_rs);
-     simu_the_mem: ist1.(the_mem) = ist2.(the_mem) }.
+Definition istate_simulive alive (srce: PTree.t node) (is1 is2: istate): Prop :=
+     is1.(continue) = is2.(continue)
+     /\ eqlive_reg alive is1.(the_rs) is2.(the_rs)
+     /\ is1.(the_mem) = is2.(the_mem).
 
 Definition istate_simu f (srce: PTree.t node) is1 is2: Prop :=
   if is1.(continue) then
      istate_simulive (fun _ => True) srce is1 is2
   else
      exists path, f.(fn_path)!(is1.(RTLpath.the_pc)) = Some path 
-     /\ istate_simulive (fun r => Regset.In r path.(input_regs)) srce is1 is2.
+     /\ istate_simulive (fun r => Regset.In r path.(input_regs)) srce is1 is2
+     /\ srce!(is2.(RTLpath.the_pc)) = Some is1.(RTLpath.the_pc).
 
 (* NOTE: a pure semantic definition on [s_istate], for a total freedom in refinements *)
 Definition s_istate_simu (f: RTLpath.function) (srce: PTree.t node) (st1 st2: s_istate): Prop :=
@@ -1042,11 +1042,9 @@ Definition s_istate_simu (f: RTLpath.function) (srce: PTree.t node) (st1 st2: s_
 Inductive sfval_simu (f: RTLpath.function) (srce: PTree.t node) (opc1 opc2: node): sfval -> sfval -> Prop :=
   | Snone_simu: 
       srce!opc2 = Some opc1 -> 
-      path_entry (fn_path f) opc1 -> (* redundant check ? *)
       sfval_simu f srce opc1 opc2 Snone Snone
   | Scall_simu sig svos lsv res pc1 pc2:
      srce!pc2 = Some pc1 ->
-     path_entry (fn_path f) pc1 -> (* redundant check ? *)
      sfval_simu f srce opc1 opc2 (Scall sig svos lsv res pc1) (Scall sig svos lsv res pc2)
   | Sreturn_simu os:
      sfval_simu f srce opc1 opc2 (Sreturn os) (Sreturn os).
