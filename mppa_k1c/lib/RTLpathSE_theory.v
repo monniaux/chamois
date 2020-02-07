@@ -1024,6 +1024,10 @@ Definition istate_simulive alive (srce: PTree.t node) (is1 is2: istate): Prop :=
 
 Definition istate_simu f (srce: PTree.t node) is1 is2: Prop :=
   if is1.(continue) then
+     (* TODO: il faudra raffiner le (fun _ => True) si on veut autoriser l'oracle à
+        ajouter du "code mort" sur des registres non utilisés (loop invariant code motion à la David)
+        Typiquement, pour connaître la frame des registres vivants, il faudra faire une propagation en arrière
+        sur la dernière instruction du superblock. *)
      istate_simulive (fun _ => True) srce is1 is2
   else
      exists path, f.(fn_path)!(is1.(RTLpath.the_pc)) = Some path 
