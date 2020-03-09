@@ -419,15 +419,22 @@ Inductive match_states: Machblock.state -> state -> Prop :=
         (AG: agree ms sp rs):
       match_states (Machblock.State s fb sp c ms m)
                    (State rs m)
-  | match_states_call s fb ms rs0 m0 f rs1 m1 
+  | match_states_prologue s sp fb ms rs0 m0 f rs1 m1 
         (STACKS: match_stack s)
-        (AG: agree ms (parent_sp s) rs1)
+        (AG: agree ms sp rs1)
         (ATPC: rs0 PC = Vptr fb Ptrofs.zero)
         (ATLR: rs0 RA = parent_ra s)
         (FIND: Genv.find_funct_ptr ge fb = Some (Internal f))
         (PROL: exec_prologue f 0 rs0 m0 = Next rs1 m1):
-      match_states (Machblock.Callstate s fb ms m1)
+      match_states (Machblock.State s fb sp (fn_code f) ms m1)
                    (State rs0 m0)
+  | match_states_call s fb ms m rs
+        (STACKS: match_stack s)
+        (AG: agree ms (parent_sp s) rs)
+        (ATPC: rs PC = Vptr fb Ptrofs.zero)
+        (ATLR: rs RA = parent_ra s):
+      match_states (Machblock.Callstate s fb ms m)
+                   (State rs m)
   | match_states_return s ms m rs
         (STACKS: match_stack s)
         (AG: agree ms (parent_sp s) rs)
@@ -482,7 +489,95 @@ Proof.
   intros EQ0; inv EQ0. simpl; intuition.
 Qed.
 
+Lemma transf_initial_states st1: Machblock.initial_state prog st1 ->
+  exists st2, initial_state tprog st2 /\ match_states st1 st2.
+Proof.
+  intro H. inversion H. unfold ge0 in *.
+  econstructor; split.
+  - econstructor.
+    eapply (Genv.init_mem_transf_partial TRANSF); eauto.
+  - replace (Genv.symbol_address (Genv.globalenv tprog) (prog_main tprog) Ptrofs.zero)
+     with (Vptr fb Ptrofs.zero).
+    + econstructor; eauto.
+      * constructor.
+      * split; auto; simpl; unfold Vnullptr; destruct Archi.ptr64; congruence.
+    + unfold Genv.symbol_address.
+      rewrite (match_program_main TRANSF).
+      rewrite symbols_preserved.
+      unfold ge. simplify_someHyp. auto.
+Qed.
+
+Lemma transf_final_states st1 st2 r:
+  match_states st1 st2 -> Machblock.final_state st1 r -> final_state st2 r.
+Proof.
+  intros H H0. inv H0. inv H.
+  econstructor; eauto.
+  exploit agree_mregs; eauto.
+  erewrite H2. intro H3; inversion H3.
+  auto.
+Qed.
+
+
 (** TODO: add all intermediate lemmas, by mimicking ToyAsm/PseudoAsmGenProof.v *)
+
+(** Instruction step simulation lemma: the simulation lemma for stepping one instruction 
+
+<<
+           s1 ---------------- s2
+            |                   |
+           t|                  +|t
+            |                   |
+            v                   v
+           s1'---------------- s2'
+>>
+
+*)
+
+Lemma inst_step_simulation s fb f sp c t ms m s1' tf rs
+  (STEP: Machblock.step rao ge (Machblock.State s fb sp c ms m) t s1')
+  (STACKS: match_stack s)
+  (FIND: Genv.find_funct_ptr ge fb = Some (Internal f))
+  (AT: transl_code_at_pc fb f tf c (rs PC))
+  (AG: agree ms sp rs):
+  exists s2' : state, plus (step next) tge (State rs m) t s2' /\ match_states s1' s2'.
+Admitted. (* TODO: A COMMENCER PAR Ça *)
+
+Lemma step_simulation s1 t s1':
+  Machblock.step rao ge s1 t s1' ->
+  forall s2, match_states s1 s2 ->
+  (exists s2', plus (step next) tge s2 t s2' /\ match_states s1' s2') \/ ((measure s1' < measure s1)%nat /\ t = E0 /\ match_states s1' s2).
+Proof.
+  intros STEP s2 MATCH; destruct MATCH.
+  - exploit inst_step_simulation; eauto. 
+  - admit. (* TODO: simulation du premier bloc (avec prologue) *)
+  - inv STEP; simpl; exploit functions_translated; eauto.
+    intros (tf0 & FINDtf & TRANSf);
+    monadInv TRANSf.
+    * (* internal calls *) 
+      right.
+      unfold transf_function in EQ. 
+       destruct (zlt _ _); simpl in *; inv EQ.
+      intuition.
+      admit.
+      (* TODO *)
+    * left. admit. (* (* external calls *)
+      exploit extcall_arguments_match; eauto.
+      intros (args' & H'1 & H'2).
+      exploit external_call_mem_extends; eauto.
+      intros (res' & m2' & P & Q & R & S).
+      eexists; split.
+      + eapply plus_one. 
+        eapply exec_step_external; eauto.
+        eapply external_call_symbols_preserved; eauto. apply senv_preserved.
+      + econstructor; eauto.
+        unfold loc_external_result. 
+        apply agree_set_other; auto. apply agree_set_pair; auto.
+        apply agree_undef_caller_save_regs; auto. *)
+  - (* Returnstate *)
+   inv STEP; simpl; right.
+   inv STACKS; simpl in *; subst.
+   repeat (econstructor; eauto).
+Admitted.
 
 (** * The main simulation theorem *)
 
@@ -491,10 +586,10 @@ Theorem transf_program_correct:
 Proof.
   eapply forward_simulation_star with (measure := measure).
   apply senv_preserved.
-  - admit. (* eexact transf_initial_states. *)
-  - admit. (* eexact transf_final_states. *)
-  - admit. (* eexact step_simulation. *)
-Admitted.
+  - eexact transf_initial_states.
+  - eexact transf_final_states.
+  - eexact step_simulation.
+Qed.
 
 End PRESERVATION.
 
