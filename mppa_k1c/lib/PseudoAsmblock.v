@@ -69,11 +69,11 @@ Fixpoint label_pos (f: function) (lbl: label) (pos: Z) (c: code) {struct c} : op
     if is_label lbl b then Some pos else label_pos f lbl (next f pos) c'
   end.
 
-Definition goto_label (f: function) (lbl: label) (rs: regset) (m: mem) :=
+Definition goto_label (f: function) (lbl: label) (rs: regset) : option val :=
   SOME pos <- label_pos f lbl 0 (fn_code f) IN
   match rs#PC with
-  | Vptr b _ => Next (rs#PC <- (Vptr b (Ptrofs.repr pos))) m
-  | _          => Stuck
+  | Vptr b _ => Some (Vptr b (Ptrofs.repr pos))
+  | _        => None
   end.
 
 Definition next_addr (f: function) (rs: regset): option val :=
@@ -167,9 +167,9 @@ Inductive cfi_step (f: function): control_flow_inst -> regset -> mem -> trace ->
   | exec_MBreturn rs m rs' m':
       exec_epilogue f rs m = Next rs' m' ->
       cfi_step f MBreturn rs m E0 (rs'#PC <- (rs'#RA)) m'
-  | exec_MBgoto lbl rs m rs' m':
-      goto_label f lbl rs m = Next rs' m' ->
-      cfi_step f (MBgoto lbl) rs m E0 rs' m'.
+  | exec_MBgoto lbl rs m pc:
+      goto_label f lbl rs = Some pc ->
+      cfi_step f (MBgoto lbl) rs m E0 (rs#PC <- pc) m.
 
 (* TODO à finir...
 
@@ -240,6 +240,48 @@ Definition exec_prologue f (pos:Z) (rs: regset) (m:mem) : option state :=
     else
       Next rs m.
 
+(** Extract the values of the arguments of an external call.
+    We exploit the calling conventions from module [Conventions], except that
+    we use machine registers instead of locations. *)
+Definition undef_caller_save_regs (rs: regset) : regset :=
+  fun r =>
+    if preg_eq r SP
+    || In_dec preg_eq r (List.map preg_of (List.filter is_callee_save all_mregs))
+    then rs r
+    else Vundef.
+
+Inductive extcall_arg (rs: regset) (m: mem): loc -> val -> Prop :=
+  | extcall_arg_reg: forall r,
+      extcall_arg rs m (R r) (rs (preg_of r))
+  | extcall_arg_stack: forall ofs ty bofs v,
+      bofs = Stacklayout.fe_ofs_arg + 4 * ofs ->
+      Mem.loadv (chunk_of_type ty) m
+                (Val.offset_ptr (rs SP) (Ptrofs.repr bofs)) = Some v ->
+      extcall_arg rs m (S Outgoing ofs ty) v.
+
+Inductive extcall_arg_pair (rs: regset) (m: mem): rpair loc -> val -> Prop :=
+  | extcall_arg_one: forall l v,
+      extcall_arg rs m l v ->
+      extcall_arg_pair rs m (One l) v
+  | extcall_arg_twolong: forall hi lo vhi vlo,
+      extcall_arg rs m hi vhi ->
+      extcall_arg rs m lo vlo ->
+      extcall_arg_pair rs m (Twolong hi lo) (Val.longofwords vhi vlo).
+
+Definition extcall_arguments
+    (rs: regset) (m: mem) (sg: signature) (args: list val) : Prop :=
+  list_forall2 (extcall_arg_pair rs m) (loc_arguments sg) args.
+
+Definition set_pair (p: rpair preg) (v: val) (rs: regset) : regset :=
+  match p with
+  | One r => rs#r <- v
+  | Twolong rhi rlo => rs#rhi <- (Val.hiword v) #rlo <- (Val.loword v)
+  end.
+
+Definition loc_external_result (sg: signature) : rpair preg :=
+  map_rpair preg_of (loc_result sg).
+
+
 Inductive step: state -> trace -> state -> Prop :=
   | exec_step_internal b ofs f bb c rs0 m0 rs1 m1 t rs2 m2:
       rs0 PC = Vptr b ofs ->
@@ -247,16 +289,15 @@ Inductive step: state -> trace -> state -> Prop :=
       is_pos f (Ptrofs.unsigned ofs) (bb::c) ->
       exec_prologue f (Ptrofs.unsigned ofs) rs0 m0 = Next rs1 m1 ->
       exec_bblock f bb rs1 m1 t rs2 m2 ->
-      step (State rs0 m0) t (State rs2 m2).
-(* TODO: à finir 
-  | exec_step_external b ef args res rs m t rs' m':
+      step (State rs0 m0) t (State rs2 m2)
+  | exec_step_external:
+      forall b ef args res rs m t rs' m',
       rs PC = Vptr b Ptrofs.zero ->
       Genv.find_funct_ptr ge b = Some (External ef) ->
       extcall_arguments rs m (ef_sig ef) args ->
       external_call ef ge args m t res m' ->
       rs' = (set_pair (loc_external_result (ef_sig ef)) res (undef_caller_save_regs rs)) #PC <- (rs RA) ->
       step (State rs m) t (State rs' m').
-*)
 
 End RELSEM.
 
@@ -280,316 +321,3 @@ Inductive final_state: state -> int -> Prop :=
 
 Definition semantics (next: function -> Z -> Z) (p: program) :=
   Semantics (step next) (initial_state p) final_state (Genv.globalenv p).
-
-
-(** Translation from Machblock semantics to PseudoAsmblock semantics (needs additional checks) 
-TODO: put this in another file ?
-*)
-Require Import Errors.
-
-
-Section TRANSLATION.
-
-(** "oracle" returning the last offset of the final assembly function in memory *)
-Variable max_pos: function -> Z.
-
-(* In the actual Asmblock code, the prologue will be inserted in the first block of the function.
-   But, this block should have an empty header.
-*)
-
-Definition has_header (c: code) : bool :=
-  match c with
-  | nil => false
-  | bb::_ => match header bb with
-             | nil => false
-             | _ => true
-             end
-  end.
-
-Definition insert_implicit_prologue c :=
- if has_header c then {| header := nil; body := nil; exit := None |}::c else c.
-
-Definition transl_function (f: function) : function :=
-  {| fn_sig:=fn_sig f;
-     fn_code:=insert_implicit_prologue (fn_code f);
-     fn_stacksize := fn_stacksize f;
-     fn_link_ofs := fn_link_ofs f;
-     fn_retaddr_ofs := fn_retaddr_ofs f
- |}.
-
-Definition transf_function (f: function) : res function :=
-  let tf := transl_function f in
-  if zlt Ptrofs.max_unsigned (max_pos tf)
-  then Error (msg "code size exceeded")
-  else OK tf.
-
-Definition transf_fundef (f: fundef) : res fundef :=
-  transf_partial_fundef transf_function f.
-
-Definition transf_program (p: program) : res program :=
-  transform_partial_program transf_fundef p.
-
-End TRANSLATION.
-
-(** Proof of the translation
-TODO: put this in another file ?
-*)
-
-Require Import Linking.
-
-Section PRESERVATION.
-
-Variable next: function -> Z -> Z.
-
-Hypothesis next_progress: forall (f:function) (pos:Z), ((next f pos) > pos)%Z.
-
-Definition max_pos (f: function) : Z :=
-  Z.iter (list_length_z f.(fn_code)) (next f) 0.
-
-Definition match_prog (p: program) (tp: program) :=
-  match_program (fun _ f tf => transf_fundef max_pos f = OK tf) eq p tp.
-
-Lemma transf_program_match:
-  forall p tp, transf_program max_pos p = OK tp -> match_prog p tp.
-Proof.
-  intros. eapply match_transform_partial_program; eauto.
-Qed.
-
-Local Open Scope Z_scope.
-Local Open Scope asm.
-Local Open Scope option_monad_scope.
-
-Variable prog: program.
-Variable tprog: program.
-
-Hypothesis TRANSF: match_prog prog tprog.
-Let ge := Genv.globalenv prog.
-Let tge := Genv.globalenv tprog.
-
-(** * Agreement between Mach registers and PseudoAsm registers *)
-Record agree (ms: Mach.regset) (sp: val) (rs: regset) : Prop := mkagree {
-  agree_sp: rs#SP = sp;
-  agree_sp_def: sp <> Vundef;
-  agree_mregs: forall r: mreg, (ms r)=(rs#r)
-}.
-
-(** [transl_code_at_pc pc fb f tf c] holds if the code pointer [pc] points
-  within the code generated by Machblock function (originally [f] -- but translated as [tf]),
-  and [c] is the tail of the code at the position corresponding to the code pointer [pc].
-*)
-Inductive transl_code_at_pc (b:block) (f:function) (tf:function) (c:code): val -> Prop :=
-  transl_code_at_pc_intro ofs:
-    Genv.find_funct_ptr ge b = Some (Internal f) ->
-    transf_function max_pos f = OK tf ->
-    (* we have passed the first block containing the prologue *)
-    ((Ptrofs.unsigned ofs) > 0)%Z -> 
-    (* the code is identical in the two functions *)
-    is_pos next tf (Ptrofs.unsigned ofs) c ->
-    transl_code_at_pc b f tf c (Vptr b ofs).
-
-Inductive match_stack: list stackframe -> Prop :=
-  | match_stack_nil:
-      match_stack nil
-  | match_stack_cons: forall fb sp ra c s f tf,
-      Genv.find_funct_ptr ge fb = Some (Internal f) ->
-      transl_code_at_pc fb f tf c ra ->
-      sp <> Vundef ->
-      match_stack s ->
-      match_stack (Stackframe fb sp ra c :: s).
-
-(** Semantic preservation is proved using simulation diagrams
-  of the following form.
-<<
-           s1 ---------------- s2
-            |                   |
-           t|                  *|t
-            |                   |
-            v                   v
-           s1'---------------- s2'
->>
-  The invariant is the [match_states] predicate below...
-
-*)
-
-Inductive match_states: Machblock.state -> state -> Prop :=
-  | match_states_internal s fb sp c ms m rs f tf
-        (STACKS: match_stack s)
-        (FIND: Genv.find_funct_ptr ge fb = Some (Internal f))
-        (AT: transl_code_at_pc fb f tf c (rs PC))
-        (AG: agree ms sp rs):
-      match_states (Machblock.State s fb sp c ms m)
-                   (State rs m)
-  | match_states_prologue s sp fb ms rs0 m0 f rs1 m1 
-        (STACKS: match_stack s)
-        (AG: agree ms sp rs1)
-        (ATPC: rs0 PC = Vptr fb Ptrofs.zero)
-        (ATLR: rs0 RA = parent_ra s)
-        (FIND: Genv.find_funct_ptr ge fb = Some (Internal f))
-        (PROL: exec_prologue f 0 rs0 m0 = Next rs1 m1):
-      match_states (Machblock.State s fb sp (fn_code f) ms m1)
-                   (State rs0 m0)
-  | match_states_call s fb ms m rs
-        (STACKS: match_stack s)
-        (AG: agree ms (parent_sp s) rs)
-        (ATPC: rs PC = Vptr fb Ptrofs.zero)
-        (ATLR: rs RA = parent_ra s):
-      match_states (Machblock.Callstate s fb ms m)
-                   (State rs m)
-  | match_states_return s ms m rs
-        (STACKS: match_stack s)
-        (AG: agree ms (parent_sp s) rs)
-        (ATPC: rs PC = parent_ra s):
-      match_states (Machblock.Returnstate s ms m)
-                   (State rs m).
-
-Definition measure (s: Machblock.state) : nat :=
-  match s with
-  | Machblock.State _ _ _ _ _ _ => 0%nat
-  | Machblock.Callstate _ _ _ _ => 1%nat
-  | Machblock.Returnstate _ _ _ => 1%nat
-  end.
-
-Definition rao (f: function) (c: code) (ofs: ptrofs) : Prop :=
-  forall tf,
-  transf_function max_pos f = OK tf ->
-  is_pos next tf (Ptrofs.unsigned ofs) c.
-
-Lemma symbols_preserved:
-  forall (s: ident), Genv.find_symbol tge s = Genv.find_symbol ge s.
-Proof (Genv.find_symbol_match TRANSF).
-
-Lemma senv_preserved:
-  Senv.equiv ge tge.
-Proof (Genv.senv_match TRANSF).
-
-Lemma functions_translated:
-  forall b f,
-  Genv.find_funct_ptr ge b = Some f ->
-  exists tf,
-  Genv.find_funct_ptr tge b = Some tf /\ transf_fundef max_pos f = OK tf.
-Proof (Genv.find_funct_ptr_transf_partial TRANSF).
-
-Lemma functions_transl fb f tf:
-  Genv.find_funct_ptr ge fb = Some (Internal f) ->
-  transf_function max_pos f = OK tf ->
-  Genv.find_funct_ptr tge fb = Some (Internal tf).
-Proof.
-  intros. exploit functions_translated; eauto. intros [tf' [A B]].
-  monadInv B. rewrite H0 in EQ; inv EQ; auto.
-Qed.
-
-Lemma stackinfo_preserved f tf:
-  transf_function max_pos f = OK tf ->
-  tf.(fn_stacksize) = f.(fn_stacksize) 
-  /\ tf.(fn_retaddr_ofs) = f.(fn_retaddr_ofs)
-   /\ tf.(fn_link_ofs) = f.(fn_link_ofs).
-Proof.
-  unfold transf_function.
-  destruct (zlt _ _); try congruence.
-  intros EQ0; inv EQ0. simpl; intuition.
-Qed.
-
-Lemma transf_initial_states st1: Machblock.initial_state prog st1 ->
-  exists st2, initial_state tprog st2 /\ match_states st1 st2.
-Proof.
-  intro H. inversion H. unfold ge0 in *.
-  econstructor; split.
-  - econstructor.
-    eapply (Genv.init_mem_transf_partial TRANSF); eauto.
-  - replace (Genv.symbol_address (Genv.globalenv tprog) (prog_main tprog) Ptrofs.zero)
-     with (Vptr fb Ptrofs.zero).
-    + econstructor; eauto.
-      * constructor.
-      * split; auto; simpl; unfold Vnullptr; destruct Archi.ptr64; congruence.
-    + unfold Genv.symbol_address.
-      rewrite (match_program_main TRANSF).
-      rewrite symbols_preserved.
-      unfold ge. simplify_someHyp. auto.
-Qed.
-
-Lemma transf_final_states st1 st2 r:
-  match_states st1 st2 -> Machblock.final_state st1 r -> final_state st2 r.
-Proof.
-  intros H H0. inv H0. inv H.
-  econstructor; eauto.
-  exploit agree_mregs; eauto.
-  erewrite H2. intro H3; inversion H3.
-  auto.
-Qed.
-
-
-(** TODO: add all intermediate lemmas, by mimicking ToyAsm/PseudoAsmGenProof.v *)
-
-(** Instruction step simulation lemma: the simulation lemma for stepping one instruction 
-
-<<
-           s1 ---------------- s2
-            |                   |
-           t|                  +|t
-            |                   |
-            v                   v
-           s1'---------------- s2'
->>
-
-*)
-
-Lemma inst_step_simulation s fb f sp c t ms m s1' tf rs
-  (STEP: Machblock.step rao ge (Machblock.State s fb sp c ms m) t s1')
-  (STACKS: match_stack s)
-  (FIND: Genv.find_funct_ptr ge fb = Some (Internal f))
-  (AT: transl_code_at_pc fb f tf c (rs PC))
-  (AG: agree ms sp rs):
-  exists s2' : state, plus (step next) tge (State rs m) t s2' /\ match_states s1' s2'.
-Admitted. (* TODO: A COMMENCER PAR Ça *)
-
-Lemma step_simulation s1 t s1':
-  Machblock.step rao ge s1 t s1' ->
-  forall s2, match_states s1 s2 ->
-  (exists s2', plus (step next) tge s2 t s2' /\ match_states s1' s2') \/ ((measure s1' < measure s1)%nat /\ t = E0 /\ match_states s1' s2).
-Proof.
-  intros STEP s2 MATCH; destruct MATCH.
-  - exploit inst_step_simulation; eauto. 
-  - admit. (* TODO: simulation du premier bloc (avec prologue) *)
-  - inv STEP; simpl; exploit functions_translated; eauto.
-    intros (tf0 & FINDtf & TRANSf);
-    monadInv TRANSf.
-    * (* internal calls *) 
-      right.
-      unfold transf_function in EQ. 
-       destruct (zlt _ _); simpl in *; inv EQ.
-      intuition.
-      admit.
-      (* TODO *)
-    * left. admit. (* (* external calls *)
-      exploit extcall_arguments_match; eauto.
-      intros (args' & H'1 & H'2).
-      exploit external_call_mem_extends; eauto.
-      intros (res' & m2' & P & Q & R & S).
-      eexists; split.
-      + eapply plus_one. 
-        eapply exec_step_external; eauto.
-        eapply external_call_symbols_preserved; eauto. apply senv_preserved.
-      + econstructor; eauto.
-        unfold loc_external_result. 
-        apply agree_set_other; auto. apply agree_set_pair; auto.
-        apply agree_undef_caller_save_regs; auto. *)
-  - (* Returnstate *)
-   inv STEP; simpl; right.
-   inv STACKS; simpl in *; subst.
-   repeat (econstructor; eauto).
-Admitted.
-
-(** * The main simulation theorem *)
-
-Theorem transf_program_correct:
-  forward_simulation (Machblock.semantics rao prog) (semantics next tprog).
-Proof.
-  eapply forward_simulation_star with (measure := measure).
-  apply senv_preserved.
-  - eexact transf_initial_states.
-  - eexact transf_final_states.
-  - eexact step_simulation.
-Qed.
-
-End PRESERVATION.
-
