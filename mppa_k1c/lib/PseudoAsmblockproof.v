@@ -107,7 +107,7 @@ Hypothesis next_progress: forall (f:function) (pos:Z), (pos < (next f pos))%Z.
 
 Variable max_pos: function -> Z.
 
-Hypothesis max_pos_def: forall (f:function), max_pos f = iter (S (length f.(fn_code))) (next f) 0.
+Hypothesis max_pos_def: forall (f:function), max_pos f = iter (length f.(fn_code)) (next f) 0.
 
 Definition match_prog (p: program) (tp: program) :=
   match_program (fun _ f tf => transf_fundef max_pos f = OK tf) eq p tp.
