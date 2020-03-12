@@ -704,7 +704,44 @@ Proof.
   - eexists; split.
     + econstructor; eauto. erewrite agree_sp; eauto.
     + eauto.
+  (* MBsetstack *)
+  - eexists; split.
+    + econstructor; eauto.
+      erewrite agree_sp; eauto.
+      erewrite <- agree_mregs; eauto.
+    + rewrite H4. apply agree_undef_regs; eauto.
+  (* MBgetparam *)
+  - eexists; split.
+    + econstructor; eauto.
+      erewrite agree_sp; eauto.
+      rewrite <- H4.
+      assert (fn_link_ofs tf = fn_link_ofs f0). {
+        admit.
+      }
+      eauto.
+    + rewrite H6. eapply agree_set_mreg_parallel; eauto.
+  (* MBop *)
+  - eexists; split.
+    + econstructor; eauto.
+      erewrite agree_sp; eauto.
+      erewrite agree_mregs_list in H3.
+      * erewrite <- H3.
+        eapply eval_operation_preserved; trivial.
+      * eauto.
+    + rewrite H4. eapply agree_set_mreg_parallel; eauto.
+  (* MBload *)
+  - eexists; split.
+    + econstructor; eauto.
+      erewrite agree_sp; eauto. erewrite <- agree_mregs_list; eauto.
+      erewrite <- H3.
+      eapply eval_addressing_preserved; trivial.
+    + rewrite H5. eapply agree_set_mreg_parallel; eauto.
+  (* MBload *)
+  - admit.
+  (* MBload, exactly the same goal as before?! *)
+  - admit.
 Admitted.
+
 Lemma body_step_simulation: forall ms sp s f tf fb ms' bb m m',
   match_stack s ->
   transf_function max_pos f = OK tf ->
@@ -723,6 +760,7 @@ Proof.
 Qed.
 
 Local Hint Resolve trivial_exec_prologue: core.
+
 Lemma inst_step_simulation s fb f sp c t ms m s1' tf rs
   (STEP: Machblock.step rao ge (Machblock.State s fb sp c ms m) t s1')
   (STACKS: match_stack s)
@@ -791,4 +829,3 @@ Proof.
 Qed.
 
 End PRESERVATION.
-
