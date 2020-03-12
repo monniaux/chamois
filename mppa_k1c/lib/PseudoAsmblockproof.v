@@ -714,11 +714,12 @@ Proof.
   - eexists; split.
     + econstructor; eauto.
       erewrite agree_sp; eauto.
-      rewrite <- H4.
+      assert (f = f0). { rewrite H2 in H3. inversion H3. reflexivity. }
       assert (fn_link_ofs tf = fn_link_ofs f0). {
-        admit.
+        rewrite <- H7.
+        eapply stackinfo_preserved. eauto.
       }
-      eauto.
+      rewrite H8. eauto.
     + rewrite H6. eapply agree_set_mreg_parallel; eauto.
   (* MBop *)
   - eexists; split.
@@ -736,11 +737,31 @@ Proof.
       erewrite <- H3.
       eapply eval_addressing_preserved; trivial.
     + rewrite H5. eapply agree_set_mreg_parallel; eauto.
-  (* MBload *)
-  - admit.
-  (* MBload, exactly the same goal as before?! *)
-  - admit.
-Admitted.
+  (* MBload notrap1 *)
+  - eexists; split.
+    + (* erewrite agree_mregs_list in H3 . *)
+      eapply exec_MBload_notrap1; eauto.
+      erewrite agree_sp; eauto.
+      erewrite agree_mregs_list in H3; eauto.
+      * erewrite eval_addressing_preserved; eauto.
+    + rewrite H4; eauto.
+  (* MBload notrap2 *)
+  - eexists; split.
+    + eapply exec_MBload_notrap2; eauto.
+      erewrite agree_sp; eauto.
+      erewrite agree_mregs_list in H3; eauto.
+      * erewrite eval_addressing_preserved; eauto.
+    + rewrite H5; eauto.
+  (* MBstore *)
+  - eexists; split.
+    + econstructor; eauto.
+      * erewrite agree_sp; eauto.
+        erewrite agree_mregs_list in H3.
+        erewrite eval_addressing_preserved; eauto.
+        eauto.
+      * erewrite <- agree_mregs; eauto.
+    + rewrite H5; eauto.
+Qed.
 
 Lemma body_step_simulation: forall ms sp s f tf fb ms' bb m m',
   match_stack s ->
