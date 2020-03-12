@@ -682,6 +682,47 @@ Ltac discharge_match_states :=
 
 *)
 
+Lemma trivial_exec_prologue:
+  forall tf ofs rs m,
+  0 < Ptrofs.unsigned ofs ->
+  exec_prologue tf (Ptrofs.unsigned ofs) rs m = Next rs m.
+Proof.
+  unfold exec_prologue. intros.
+  destruct (Z.eq_dec); eauto. omega.
+Qed.
+
+Lemma basic_step_simulation: forall ms sp rs s f tf fb ms' bi m m',
+  agree ms sp rs ->
+  match_stack s ->
+  transf_function max_pos f = OK tf ->
+  Genv.find_funct_ptr ge fb = Some (Internal f) ->
+  Machblock.basic_step ge s fb sp ms m bi ms' m' ->
+  exists rs', basic_step tge tf rs m bi rs' m' /\ agree ms' sp rs'.
+Proof.
+  destruct 5.
+  (* MBgetstack *)
+  - eexists; split.
+    + econstructor; eauto. erewrite agree_sp; eauto.
+    + eauto.
+Admitted.
+Lemma body_step_simulation: forall ms sp s f tf fb ms' bb m m',
+  match_stack s ->
+  transf_function max_pos f = OK tf ->
+  Genv.find_funct_ptr ge fb = Some (Internal f) ->
+  Machblock.body_step ge s fb sp bb ms m ms' m' ->
+  forall rs, agree ms sp rs ->
+  exists rs', body_step tge tf bb rs m rs' m' /\ agree ms' sp rs'.
+Proof.
+  induction 4.
+  - repeat (econstructor; eauto).
+  - intros. exploit basic_step_simulation; eauto.
+    intros (rs'0 & BASIC & AG1').
+    exploit IHbody_step; eauto.
+    intros (rs'1 & BODY & AG2').
+    repeat (econstructor; eauto).
+Qed.
+
+Local Hint Resolve trivial_exec_prologue: core.
 Lemma inst_step_simulation s fb f sp c t ms m s1' tf rs
   (STEP: Machblock.step rao ge (Machblock.State s fb sp c ms m) t s1')
   (STACKS: match_stack s)
@@ -689,7 +730,20 @@ Lemma inst_step_simulation s fb f sp c t ms m s1' tf rs
   (AT: transl_code_at_pc fb f tf c (rs PC))
   (AG: agree ms sp rs):
   exists s2' : state, plus (step next) tge (State rs m) t s2' /\ match_states s1' s2'.
-Admitted. (* TODO: A COMMENCER PAR Ça *)
+(* TODO: A COMMENCER PAR Ça *)
+Proof.
+  inv STEP.
+  inv AT.
+  exploit body_step_simulation; eauto. intros (rs0' & BODY & AG0).
+  eexists.
+  split.
+  - eapply plus_one.
+    eapply exec_step_internal; info_eauto.
+    econstructor; eauto.
+    + admit.
+    + admit.
+  - admit.
+Admitted.
 
 Lemma step_simulation s1 t s1':
   Machblock.step rao ge s1 t s1' ->
