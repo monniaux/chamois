@@ -533,6 +533,13 @@ Proof.
 Qed.
 *)
 
+Lemma agree_next_addr f ms sp b pos rs:
+  agree ms sp rs ->
+  agree ms sp (rs#PC <- (Vptr b (Ptrofs.repr (next f pos)))).
+Proof.
+  intros. apply agree_set_other; auto.
+Qed.
+
 Lemma agree_set_pair sp p v v' ms rs:
   agree ms sp rs ->
   v=v' ->
@@ -797,10 +804,23 @@ Proof.
   eexists.
   split.
   - eapply plus_one.
-    eapply exec_step_internal; info_eauto.
+    eapply exec_step_internal; eauto.
     econstructor; eauto.
-    + admit.
-    + admit.
+    + (* I belive we want to show that the translated PC is also valid.
+       * Ideas:
+       * - Somehow use agree_next_addr (adapted from CompCert_IntrinSec_CFI)
+       * - Given:
+           * rs PC = Vptr _ _
+           * agree ms sp rs
+           * agree rs' sp rs0' and
+           * Machblock.body_step ge s fb sp (body bb) ms m rs' m' (and/or)
+                       body_step tge tf (body bb) rs m rs0' m'
+           show that rs0' PC is also Some _
+           E.e. find an appropriate link between rs and rs'
+       * - Somehow use the other hypotheses introduced by inv AT. *)
+      unfold next_addr.
+      admit.
+    + admit. (* TODO Lemma exit_step_simulation *)
   - admit.
 Admitted.
 
