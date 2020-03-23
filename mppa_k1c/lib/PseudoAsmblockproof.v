@@ -704,8 +704,9 @@ Lemma basic_step_simulation: forall ms sp rs s f tf fb ms' bi m m',
   transf_function max_pos f = OK tf ->
   Genv.find_funct_ptr ge fb = Some (Internal f) ->
   Machblock.basic_step ge s fb sp ms m bi ms' m' ->
-  exists rs', basic_step tge tf rs m bi rs' m' /\ agree ms' sp rs'.
-Proof.
+  exists rs', basic_step tge tf rs m bi rs' m' /\ agree ms' sp rs' /\ rs' PC = rs PC.
+Admitted.
+(* TODO: UPDATE THE PROOF
   destruct 5.
   (* MBgetstack *)
   - eexists; split.
@@ -769,6 +770,7 @@ Proof.
       * erewrite <- agree_mregs; eauto.
     + rewrite H5; eauto.
 Qed.
+*)
 
 Lemma body_step_simulation: forall ms sp s f tf fb ms' bb m m',
   match_stack s ->
@@ -776,53 +778,53 @@ Lemma body_step_simulation: forall ms sp s f tf fb ms' bb m m',
   Genv.find_funct_ptr ge fb = Some (Internal f) ->
   Machblock.body_step ge s fb sp bb ms m ms' m' ->
   forall rs, agree ms sp rs ->
-  exists rs', body_step tge tf bb rs m rs' m' /\ agree ms' sp rs'.
+  exists rs', body_step tge tf bb rs m rs' m' /\ agree ms' sp rs' /\ rs' PC = rs PC.
 Proof.
   induction 4.
   - repeat (econstructor; eauto).
   - intros. exploit basic_step_simulation; eauto.
-    intros (rs'0 & BASIC & AG1').
+    intros (rs'0 & BASIC & AG1' & AGPC1).
     exploit IHbody_step; eauto.
-    intros (rs'1 & BODY & AG2').
+    intros (rs'1 & BODY & AG2' & AGPC2).
     repeat (econstructor; eauto).
+    congruence.
 Qed.
 
 Local Hint Resolve trivial_exec_prologue: core.
 
+Lemma exit_step_simulation s fb f sp c t bb ms m s1' tf rs pc
+  (STEP:Machblock.exit_step rao ge (exit bb) (Machblock.State s fb sp (bb :: c) ms m) t s1')
+  (STACKS: match_stack s)
+  (AG: agree ms sp rs)
+  (NXT: next_addr next tf rs = Some pc)
+  (AT: transl_code_at_pc fb f tf c pc):
+  exists rs' m', exit_step next tge tf (exit bb) (rs#PC <- pc) m t rs' m' /\ match_states s1' (State rs' m').
+Admitted.
+
 Lemma inst_step_simulation s fb f sp c t ms m s1' tf rs
   (STEP: Machblock.step rao ge (Machblock.State s fb sp c ms m) t s1')
   (STACKS: match_stack s)
-  (FIND: Genv.find_funct_ptr ge fb = Some (Internal f))
+  (*FIND: Genv.find_funct_ptr ge fb = Some (Internal f)*) (* already in AT *)
   (AT: transl_code_at_pc fb f tf c (rs PC))
   (AG: agree ms sp rs):
   exists s2' : state, plus (step next) tge (State rs m) t s2' /\ match_states s1' s2'.
-(* TODO: A COMMENCER PAR Ça *)
 Proof.
   inv STEP.
   inv AT.
-  exploit body_step_simulation; eauto. intros (rs0' & BODY & AG0).
+  exploit body_step_simulation; eauto. intros (rs0' & BODY & AG0 & AGPC).
+  assert (NXT: next_addr next tf rs0' = Some (Vptr fb (Ptrofs.repr (next tf (Ptrofs.unsigned ofs))))).
+  { unfold next_addr; rewrite AGPC, <- H; simpl; eauto. }
+  exploit exit_step_simulation; eauto.
+  { econstructor; eauto.
+    erewrite is_pos_unsigned_repr; eauto.
+    generalize (next_progress tf (Ptrofs.unsigned ofs)); omega. }
+  intros (rs2 & m2 & STEP & MS).
   eexists.
-  split.
-  - eapply plus_one.
-    eapply exec_step_internal; eauto.
-    econstructor; eauto.
-    + (* I belive we want to show that the translated PC is also valid.
-       * Ideas:
-       * - Somehow use agree_next_addr (adapted from CompCert_IntrinSec_CFI)
-       * - Given:
-           * rs PC = Vptr _ _
-           * agree ms sp rs
-           * agree rs' sp rs0' and
-           * Machblock.body_step ge s fb sp (body bb) ms m rs' m' (and/or)
-                       body_step tge tf (body bb) rs m rs0' m'
-           show that rs0' PC is also Some _
-           E.e. find an appropriate link between rs and rs'
-       * - Somehow use the other hypotheses introduced by inv AT. *)
-      unfold next_addr.
-      admit.
-    + admit. (* TODO Lemma exit_step_simulation *)
-  - admit.
-Admitted.
+  split; eauto.
+  eapply plus_one.
+  eapply exec_step_internal; eauto.
+  econstructor; eauto.
+Qed.
 
 Lemma step_simulation s1 t s1':
   Machblock.step rao ge s1 t s1' ->
