@@ -799,6 +799,12 @@ Lemma exit_step_simulation s fb f sp c t bb ms m s1' tf rs pc
   (NXT: next_addr next tf rs = Some pc)
   (AT: transl_code_at_pc fb f tf c pc):
   exists rs' m', exit_step next tge tf (exit bb) (rs#PC <- pc) m t rs' m' /\ match_states s1' (State rs' m').
+Proof.
+  inv AT.
+  inv STEP.
+  - admit.
+  - repeat econstructor; eauto.
+    erewrite agree_sp; eauto.
 Admitted.
 
 Lemma inst_step_simulation s fb f sp c t ms m s1' tf rs
