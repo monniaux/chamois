@@ -705,8 +705,7 @@ Lemma basic_step_simulation: forall ms sp rs s f tf fb ms' bi m m',
   Genv.find_funct_ptr ge fb = Some (Internal f) ->
   Machblock.basic_step ge s fb sp ms m bi ms' m' ->
   exists rs', basic_step tge tf rs m bi rs' m' /\ agree ms' sp rs' /\ rs' PC = rs PC.
-Admitted.
-(* TODO: UPDATE THE PROOF
+Proof.
   destruct 5.
   (* MBgetstack *)
   - eexists; split.
@@ -717,7 +716,7 @@ Admitted.
     + econstructor; eauto.
       erewrite agree_sp; eauto.
       erewrite <- agree_mregs; eauto.
-    + rewrite H4. apply agree_undef_regs; eauto.
+    + rewrite H4; split; eauto.
   (* MBgetparam *)
   - eexists; split.
     + econstructor; eauto.
@@ -728,7 +727,7 @@ Admitted.
         eapply stackinfo_preserved. eauto.
       }
       rewrite H8. eauto.
-    + rewrite H6. eapply agree_set_mreg_parallel; eauto.
+    + rewrite H6; split; eauto.
   (* MBop *)
   - eexists; split.
     + econstructor; eauto.
@@ -737,18 +736,17 @@ Admitted.
       * erewrite <- H3.
         eapply eval_operation_preserved; trivial.
       * eauto.
-    + rewrite H4. eapply agree_set_mreg_parallel; eauto.
+    + rewrite H4; split; eauto.
   (* MBload *)
   - eexists; split.
     + econstructor; eauto.
       erewrite agree_sp; eauto. erewrite <- agree_mregs_list; eauto.
       erewrite <- H3.
       eapply eval_addressing_preserved; trivial.
-    + rewrite H5. eapply agree_set_mreg_parallel; eauto.
+    + rewrite H5; split; eauto.
   (* MBload notrap1 *)
   - eexists; split.
-    + (* erewrite agree_mregs_list in H3 . *)
-      eapply exec_MBload_notrap1; eauto.
+    + eapply exec_MBload_notrap1; eauto.
       erewrite agree_sp; eauto.
       erewrite agree_mregs_list in H3; eauto.
       * erewrite eval_addressing_preserved; eauto.
@@ -770,7 +768,6 @@ Admitted.
       * erewrite <- agree_mregs; eauto.
     + rewrite H5; eauto.
 Qed.
-*)
 
 Lemma body_step_simulation: forall ms sp s f tf fb ms' bb m m',
   match_stack s ->
