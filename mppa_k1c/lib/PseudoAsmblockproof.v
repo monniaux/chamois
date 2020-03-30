@@ -799,7 +799,46 @@ Lemma exit_step_simulation s fb f sp c t bb ms m s1' tf rs pc
 Proof.
   inv AT.
   inv STEP.
-  - admit.
+  (* cfi_step currently only defined for exec_MBcall, exec_MBreturn, and exec_MBgoto *)
+  - inversion_clear H4. (* inversion_clear H4 seems to work just as well *)
+    (* MBcall *)
+    + eexists. eexists. split.
+      * apply exec_Some_exit.
+        apply exec_MBcall.
+        eapply find_function_ptr_agree; eauto.
+      * admit.
+    + (* MBtailcall *) admit.
+    + (* MBbuiltin *) admit.
+    (* MBgoto *)
+    + assert (f0 = f). { congruence. } subst.
+      assert ((rs # PC <- (Vptr fb ofs)) PC = Vptr fb ofs). {
+        rewrite Pregmap.gss. reflexivity.
+      }
+      eassert (exists pc, goto_label next tf lbl rs # PC <- (Vptr fb ofs) = Some pc
+               /\ transl_code_at_pc fb f tf c' pc) as (pc & GOTO_LABEL & _). {
+        eapply find_label_goto_label; eauto.
+      }
+      eexists. eexists. split.
+      * apply exec_Some_exit.
+        apply exec_MBgoto.
+        rewrite GOTO_LABEL. trivial.
+      * admit.
+    + (* MBcond true *) admit.
+    + (* MBcond false *) admit.
+    + (* MBjumptable *) admit.
+    + eexists. eexists. split.
+      * apply exec_Some_exit.
+        apply exec_MBreturn.
+        unfold exec_epilogue.
+        erewrite agree_sp; eauto.
+        assert (f0 = f). { congruence. } subst.
+        apply stackinfo_preserved in H0 as ( SS & RA & LO ).
+        rewrite SS. rewrite RA. rewrite LO.
+        assert (Vptr stk soff = sp). {
+          (* TODO *) admit.
+        } subst.
+        rewrite H6. rewrite H7. rewrite H8. eauto.
+      * admit.
   - repeat econstructor; eauto.
     erewrite agree_sp; eauto.
 Admitted.
