@@ -806,7 +806,21 @@ Proof.
       * apply exec_Some_exit.
         apply exec_MBcall.
         eapply find_function_ptr_agree; eauto.
-      * admit.
+      * assert (f0 = f). { congruence. } subst.
+        assert (Ptrofs.unsigned ra = Ptrofs.unsigned ofs). {
+          assert (is_pos next tf (Ptrofs.unsigned ra) c). {
+            apply H7. trivial.
+          }
+          eapply is_pos_inject1; eauto.
+        }
+        repeat econstructor; eauto.
+        -- unfold rao in H7. congruence.
+        -- simpl. simplify_regmap.
+           erewrite agree_sp; eauto.
+        -- simpl. simplify_regmap.
+           (* Given: Ptrofs.unsigned ra = Ptrofs.unsigned ofs
+            * Show : Vptr fb ofs = Vptr fb ra *)
+           admit.
     + (* MBtailcall *) admit.
     + (* MBbuiltin *) admit.
     (* MBgoto *)
@@ -822,11 +836,14 @@ Proof.
       * apply exec_Some_exit.
         apply exec_MBgoto.
         rewrite GOTO_LABEL. trivial.
-      * admit.
+      * repeat econstructor; eauto.
+        -- simplify_regmap. admit.
+        -- simplify_regmap. erewrite agree_sp; eauto.
     + (* MBcond true *) admit.
     + (* MBcond false *) admit.
     + (* MBjumptable *) admit.
-    + eexists. eexists. split.
+    + (* MBreturn *)
+      eexists. eexists. split.
       * apply exec_Some_exit.
         apply exec_MBreturn.
         unfold exec_epilogue.
@@ -838,7 +855,8 @@ Proof.
           (* TODO *) admit.
         } subst.
         rewrite H6. rewrite H7. rewrite H8. eauto.
-      * admit.
+      * repeat econstructor; eauto. intros r.
+        simplify_regmap. eapply agree_mregs; eauto.
   - repeat econstructor; eauto.
     erewrite agree_sp; eauto.
 Admitted.
