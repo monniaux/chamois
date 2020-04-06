@@ -800,7 +800,7 @@ Proof.
   inv AT.
   inv STEP.
   (* cfi_step currently only defined for exec_MBcall, exec_MBreturn, and exec_MBgoto *)
-  - inversion_clear H4. (* inversion_clear H4 seems to work just as well *)
+  - inversion H4; subst. clear H4. (* inversion_clear H4 does not work so well: it clears an important hypothesis about "sp" in the Mreturn case *)
     (* MBcall *)
     + eexists. eexists. split.
       * apply exec_Some_exit.
@@ -808,13 +808,10 @@ Proof.
         eapply find_function_ptr_agree; eauto.
       * assert (f0 = f). { congruence. } subst.
         assert (Ptrofs.unsigned ra = Ptrofs.unsigned ofs). {
-          assert (is_pos next tf (Ptrofs.unsigned ra) c). {
-            apply H7. trivial.
-          }
           eapply is_pos_inject1; eauto.
         }
         repeat econstructor; eauto.
-        -- unfold rao in H7. congruence.
+        -- unfold rao in *. congruence.
         -- simpl. simplify_regmap.
            erewrite agree_sp; eauto.
         -- simpl. simplify_regmap.
@@ -824,7 +821,7 @@ Proof.
     + (* MBtailcall *) admit.
     + (* MBbuiltin *) admit.
     (* MBgoto *)
-    + assert (f0 = f). { congruence. } subst.
+    + simplify_someHyps. intros.
       assert ((rs # PC <- (Vptr fb ofs)) PC = Vptr fb ofs). {
         rewrite Pregmap.gss. reflexivity.
       }
@@ -843,18 +840,15 @@ Proof.
     + (* MBcond false *) admit.
     + (* MBjumptable *) admit.
     + (* MBreturn *)
+      try_simplify_someHyps.
       eexists. eexists. split.
       * apply exec_Some_exit.
         apply exec_MBreturn.
         unfold exec_epilogue.
         erewrite agree_sp; eauto.
-        assert (f0 = f). { congruence. } subst.
         apply stackinfo_preserved in H0 as ( SS & RA & LO ).
-        rewrite SS. rewrite RA. rewrite LO.
-        assert (Vptr stk soff = sp). {
-          (* TODO *) admit.
-        } subst.
-        rewrite H6. rewrite H7. rewrite H8. eauto.
+        rewrite SS, RA, LO.
+        try_simplify_someHyps.
       * repeat econstructor; eauto. intros r.
         simplify_regmap. eapply agree_mregs; eauto.
   - repeat econstructor; eauto.
