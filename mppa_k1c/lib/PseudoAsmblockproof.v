@@ -813,14 +813,15 @@ Proof.
           }
           eapply is_pos_inject1; eauto.
         }
+        assert (ofs = ra). {
+          apply Ptrofs.same_if_eq. unfold Ptrofs.eq.
+          rewrite H4. rewrite zeq_true. reflexivity.
+        }
         repeat econstructor; eauto.
         -- unfold rao in H7. congruence.
         -- simpl. simplify_regmap.
            erewrite agree_sp; eauto.
-        -- simpl. simplify_regmap.
-           (* Given: Ptrofs.unsigned ra = Ptrofs.unsigned ofs
-            * Show : Vptr fb ofs = Vptr fb ra *)
-           admit.
+        -- simpl. simplify_regmap. auto.
     + (* MBtailcall *) admit.
     + (* MBbuiltin *) admit.
     (* MBgoto *)
