@@ -835,7 +835,9 @@ Proof.
         apply exec_MBgoto.
         rewrite GOTO_LABEL. trivial.
       * repeat econstructor; eauto.
-        -- simplify_regmap. admit.
+        -- simplify_regmap.
+           exploit find_label_goto_label; eauto. intros (pc' & GOTO_LABEL' & TRANSL).
+           assert(pc' = pc). { congruence. } subst. eauto.
         -- simplify_regmap. erewrite agree_sp; eauto.
     + (* MBcond true *) admit.
     + (* MBcond false *) admit.
