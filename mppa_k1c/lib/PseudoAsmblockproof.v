@@ -819,7 +819,18 @@ Proof.
         -- simpl. simplify_regmap.
            erewrite agree_sp; eauto.
         -- simpl. simplify_regmap. auto.
-    + (* MBtailcall *) admit.
+    (* MBtailcall *)
+    + assert (f0 = f). { congruence. } subst.
+      eexists. eexists. split.
+      * repeat econstructor.
+        -- eapply find_function_ptr_agree; eauto.
+        -- unfold exec_epilogue. erewrite agree_sp; eauto.
+           apply stackinfo_preserved in H0 as ( SS & RA & LO ).
+           rewrite SS, RA, LO.
+           try_simplify_someHyps.
+      * repeat econstructor; eauto.
+        intros r.
+        eapply agree_mregs; eapply agree_set_other; eauto.
     + (* MBbuiltin *) admit.
     (* MBgoto *)
     + simplify_someHyps. intros.

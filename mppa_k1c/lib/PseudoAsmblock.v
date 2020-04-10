@@ -159,11 +159,14 @@ Definition exec_epilogue (f: function) (rs: regset) (m: mem) : outcome :=
    | _ => Stuck
    end.
 
-
 Inductive cfi_step (f: function): control_flow_inst -> regset -> mem -> trace -> regset -> mem -> Prop :=
   | exec_MBcall sig ros rs m pc:
       find_function_ptr ros rs = Some pc ->
       cfi_step f (MBcall sig ros) rs m E0 ((rs#RA <- (rs#PC))#PC <- pc) m
+  | exec_MBtailcall sig ros rs m rs' m' pc:
+      find_function_ptr ros rs = Some pc ->
+      exec_epilogue f rs m = Next rs' m' ->
+      cfi_step f (MBtailcall sig ros) rs m E0 (rs'#PC <- pc) m'
   | exec_MBreturn rs m rs' m':
       exec_epilogue f rs m = Next rs' m' ->
       cfi_step f MBreturn rs m E0 (rs'#PC <- (rs'#RA)) m'
@@ -173,15 +176,6 @@ Inductive cfi_step (f: function): control_flow_inst -> regset -> mem -> trace ->
 
 (* TODO à finir...
 
-  | exec_MBtailcall:
-      forall s fb stk soff sig ros c rs m f f' m',
-      find_function_ptr ge ros rs = Some f' ->
-      Genv.find_funct_ptr ge fb = Some (Internal f) ->
-      load_stack m (Vptr stk soff) Tptr f.(fn_link_ofs) = Some (parent_sp s) ->
-      load_stack m (Vptr stk soff) Tptr f.(fn_retaddr_ofs) = Some (parent_ra s) ->
-      Mem.free m stk 0 f.(fn_stacksize) = Some m' ->
-      cfi_step (MBtailcall sig ros) (State s fb (Vptr stk soff) c rs m)
-        E0 (Callstate s f' rs m')
   | exec_MBbuiltin:
       forall s f sp rs m ef args res b c vargs t vres rs' m',
       eval_builtin_args ge rs sp m args vargs ->
