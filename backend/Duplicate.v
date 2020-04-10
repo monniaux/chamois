@@ -72,17 +72,19 @@ Definition verify_match_inst dupmap inst tinst :=
           else Error(msg "Different operations in Iop")
       | _ => Error(msg "verify_match_inst Inop") end
 
-  | Iload m a lr r n => match tinst with
-      | Iload m' a' lr' r' n' =>
+  | Iload tm m a lr r n => match tinst with
+      | Iload tm' m' a' lr' r' n' =>
           do u <- verify_is_copy dupmap n n';
-          if (chunk_eq m m') then
-            if (eq_addressing a a') then
-              if (list_eq_dec Pos.eq_dec lr lr') then
-                if (Pos.eq_dec r r') then OK tt
-                else Error (msg "Different r in Iload")
-              else Error (msg "Different lr in Iload")
-            else Error (msg "Different addressing in Iload")
-          else Error (msg "Different mchunk in Iload")
+          if (trapping_mode_eq tm tm') then
+            if (chunk_eq m m') then
+              if (eq_addressing a a') then
+                if (list_eq_dec Pos.eq_dec lr lr') then
+                  if (Pos.eq_dec r r') then OK tt
+                  else Error (msg "Different r in Iload")
+                else Error (msg "Different lr in Iload")
+              else Error (msg "Different addressing in Iload")
+            else Error (msg "Different mchunk in Iload")
+          else Error (msg "Different trapping_mode in Iload")
       | _ => Error (msg "verify_match_inst Iload") end
 
   | Istore m a lr r n => match tinst with
@@ -132,14 +134,17 @@ Definition verify_match_inst dupmap inst tinst :=
           else Error (msg "Different ef in Ibuiltin")
       | _ => Error (msg "verify_match_inst Ibuiltin") end
 
-  | Icond cond lr n1 n2 => match tinst with
-      | Icond cond' lr' n1' n2' =>
-          do u1 <- verify_is_copy dupmap n1 n1';
-          do u2 <- verify_is_copy dupmap n2 n2';
-          if (eq_condition cond cond') then
-            if (list_eq_dec Pos.eq_dec lr lr') then OK tt
-            else Error (msg "Different lr in Icond")
-          else Error (msg "Different cond in Icond")
+  | Icond cond lr n1 n2 i => match tinst with
+      | Icond cond' lr' n1' n2' i' =>
+          if (list_eq_dec Pos.eq_dec lr lr') then
+            if (eq_condition cond cond') then
+              do u1 <- verify_is_copy dupmap n1 n1';
+              do u2 <- verify_is_copy dupmap n2 n2'; OK tt
+            else if (eq_condition (negate_condition cond) cond') then
+              do u1 <- verify_is_copy dupmap n1 n2';
+              do u2 <- verify_is_copy dupmap n2 n1'; OK tt
+            else Error (msg "Incompatible conditions in Icond")
+          else Error (msg "Different lr in Icond")
       | _ => Error (msg "verify_match_inst Icond") end
 
   | Ijumptable r ln => match tinst with
