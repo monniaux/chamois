@@ -27,6 +27,8 @@ Require Import AST Integers Values Events Memory Globalenvs Smallstep.
 Require Import Op Registers.
 Require Import RTL Linking.
 
+Declare Scope option_monad_scope.
+
 Notation "'SOME' X <- A 'IN' B" := (match A with Some X => B | None => None end)
          (at level 200, X ident, A at level 100, B at level 200)
          : option_monad_scope.
@@ -41,19 +43,21 @@ Local Open Scope option_monad_scope.
 
 (** Internal instruction = instruction with a default successor in a path. *)
 
+(* FIXME - change successor based on prediction *)
 Definition default_succ (i: instruction): option node :=
   match i with
   | Inop s => Some s
   | Iop op args res s => Some s
-  | Iload chunk addr args dst s => Some s
+  | Iload _ chunk addr args dst s => Some s
   | Istore chunk addr args src s => Some s
-  | Icond cond args ifso ifnot => Some ifnot
+  | Icond cond args ifso ifnot _ => Some ifnot
   | _ => None (* TODO: we could choose a successor for jumptable ? *)
   end.
 
+(* FIXME - change early_exit based on prediction *)
 Definition early_exit (i: instruction): option node := (* FIXME: for jumptable, replace [node] by [list node] *)
   match i with
-  | Icond cond args ifso ifnot => Some ifso
+  | Icond cond args ifso ifnot _ => Some ifso
   | _ => None
   end.
 
@@ -139,13 +143,14 @@ Coercion program_RTL: program >-> RTL.program.
 
 Record istate := ist { continue: bool; the_pc: node; the_rs: regset; the_mem: mem }.
 
+(* FIXME - prediction + no trapping load *)
 Definition istep (ge: RTL.genv) (i: instruction) (sp: val) (rs: regset) (m: mem): option istate :=
   match i with
   | Inop pc' => Some (ist true pc' rs m)
   | Iop op args res pc' =>
       SOME v <- eval_operation ge sp op rs##args m IN
       Some (ist true pc' (rs#res <- v) m)
-  | Iload chunk addr args dst pc' =>
+  | Iload _ chunk addr args dst pc' =>
       SOME a <- eval_addressing ge sp addr rs##args IN
       SOME v <- Mem.loadv chunk m a IN
       Some (ist true pc' (rs#dst <- v) m)
@@ -153,7 +158,7 @@ Definition istep (ge: RTL.genv) (i: instruction) (sp: val) (rs: regset) (m: mem)
       SOME a <- eval_addressing ge sp addr rs##args IN
       SOME m' <- Mem.storev chunk m a rs#src IN
       Some (ist true pc' rs m')
-  | Icond cond args ifso ifnot =>
+  | Icond cond args ifso ifnot _ =>
       SOME b <- eval_condition cond rs##args m IN
       Some (ist (negb b) (if b then ifso else ifnot) rs m)
   | _ => None (* TODO jumptable ? *)
@@ -363,7 +368,7 @@ This way can be viewed as a correctness property: all transitions in RTLpath are
 
 *)
 
-Local Hint Resolve RTL.exec_Inop RTL.exec_Iop RTL.exec_Iload RTL.exec_Istore RTL.exec_Icond.
+Local Hint Resolve RTL.exec_Inop RTL.exec_Iop RTL.exec_Iload RTL.exec_Istore RTL.exec_Icond: core.
 
 Lemma istep_correct ge i stack (f:function) sp rs m st :
   istep ge i sp rs m = Some st ->
@@ -373,7 +378,7 @@ Proof.
   destruct i; simpl; try congruence; simplify_SOME x.
 Qed.
 
-Local Hint Resolve star_refl.
+Local Hint Resolve star_refl: core.
 
 Lemma isteps_correct ge path stack f sp: forall rs m pc st,
   isteps ge path f sp rs m pc = Some st ->
@@ -411,7 +416,7 @@ Proof.
     eapply istep_correct; eauto.
 Qed.
 
-Local Hint Resolve list_forall2_nil match_globdef_fun linkorder_refl match_globvar_intro.
+Local Hint Resolve list_forall2_nil match_globdef_fun linkorder_refl match_globvar_intro: core.
 
 Section CORRECTNESS.
 
@@ -443,7 +448,7 @@ Proof.
     intros (cuint & tf & H1 & H2 & H3); subst; auto.
 Qed.
 
-Local Hint Resolve istep_correct RTL.exec_Ibuiltin RTL.exec_Ijumptable RTL.exec_Ireturn RTL.exec_Icall RTL.exec_Itailcall find_function_RTL_match.
+Local Hint Resolve istep_correct RTL.exec_Ibuiltin RTL.exec_Ijumptable RTL.exec_Ireturn RTL.exec_Icall RTL.exec_Itailcall find_function_RTL_match: core.
 
 Lemma path_last_step_correct stack f sp pc rs m t s:
   path_last_step ge pge stack f sp pc rs m t s ->
@@ -464,7 +469,7 @@ Proof.
     auto.
 Qed.
 
-Local Hint Resolve plus_one RTL.exec_function_internal RTL.exec_function_external RTL.exec_return.
+Local Hint Resolve plus_one RTL.exec_function_internal RTL.exec_function_external RTL.exec_return: core.
 
 Lemma step_correct s t s': step ge pge s t s' -> plus RTL.step ge s t s'.
 Proof.
@@ -527,8 +532,8 @@ Lemma wellformed_suffix_path c pm path path':
    exists pc', nth_default_succ c (path-path') pc = Some pc' /\ wellformed_path c pm path' pc'.
 Proof.
   induction 1 as [|m].
-  + intros; cutrewrite (path'-path'=O)%nat; [simpl;eauto|omega].
-  + intros pc WF; cutrewrite (S m-path'=S (m-path'))%nat; [simpl;eauto|omega].
+  + intros. enough (path'-path'=0)%nat as ->; [simpl;eauto|omega].
+  + intros pc WF; enough (S m-path'=S (m-path'))%nat as ->; [simpl;eauto|omega].
     inversion WF; subst; clear WF; intros; simplify_someHyps.
     intros; simplify_someHyps; eauto.
 Qed.
@@ -547,7 +552,7 @@ Proof.
   set (ps:=path.(psize)).
   exploit (wellformed_suffix_path (fn_code f) (fn_path f) ps O); omega || eauto.
   destruct 1 as (pc' & NTH_SUCC & WF'); auto.
-  cutrewrite (ps - 0 = ps)%nat in NTH_SUCC; try omega.
+  assert (ps - 0 = ps)%nat as HH by omega. rewrite HH in NTH_SUCC. clear HH.
   unfold nth_default_succ_inst.
   inversion WF'; clear WF'; subst. simplify_someHyps; eauto.
 Qed.
@@ -564,7 +569,7 @@ Proof.
   set (ps:=path0.(psize)).
   intro WF; exploit (wellformed_suffix_path (fn_code f) (fn_path f) ps (ps-path)); eauto. { omega. }
   destruct 1 as (pc' & NTH_SUCC & WF').
-  cutrewrite (ps - (ps - path) = path)%nat in NTH_SUCC; try omega.
+  assert (ps - (ps - path) = path)%nat as HH by omega. rewrite HH in NTH_SUCC. clear HH.
   unfold nth_default_succ_inst. 
   inversion WF'; clear WF'; subst. { omega. }
   simplify_someHyps; eauto.
@@ -574,7 +579,7 @@ Lemma initialize_path (*c*) pm n: path_entry (*c*) pm n -> exists path, pm!n = S
 Proof.
   unfold path_entry; destruct pm!n; eauto. intuition congruence.
 Qed.
-Local Hint Resolve fn_entry_point_wf.
+Local Hint Resolve fn_entry_point_wf: core.
 Local Opaque path_entry.
 
 Lemma istep_successors ge i sp rs m st:
@@ -642,7 +647,6 @@ Proof.
   induction path as [|path]; simpl.
   - intros; try_simplify_someHyps; try congruence.
   - intros rs m pc st; inversion_SOME i; inversion_SOME st0.
-    cutrewrite (path-0=path)%nat; try omega.
     destruct (continue st0) eqn: CONT.
     + intros STEP PC STEPS CONT0. exploit IHpath; eauto.
       clear STEPS.
@@ -671,8 +675,8 @@ Proof.
 Qed.
 
 Inductive is_early_exit pc: instruction -> Prop :=
-  | Icond_early_exit cond args ifnot:
-     is_early_exit pc (Icond cond args pc ifnot)
+  | Icond_early_exit cond args ifnot predict:
+     is_early_exit pc (Icond cond args pc ifnot predict)
  . (* TODO add jumptable here ? *)
 
 Lemma istep_early_exit ge i sp rs m st :
@@ -680,7 +684,7 @@ Lemma istep_early_exit ge i sp rs m st :
   st.(continue) = false -> 
   st.(the_rs) = rs /\ st.(the_mem) = m /\ is_early_exit st.(the_pc) i.
 Proof.
-  Local Hint Resolve Icond_early_exit.
+  Local Hint Resolve Icond_early_exit: core.
   destruct i; simpl; try congruence; simplify_SOME b; simpl; try congruence.
   destruct b; simpl in * |- *; intuition eauto.
   congruence.
@@ -727,7 +731,7 @@ Lemma wf_stackframe_nil: wf_stackframe nil.
 Proof.
   unfold wf_stackframe; simpl. tauto.
 Qed.
-Local Hint Resolve wf_stackframe_nil.
+Local Hint Resolve wf_stackframe_nil: core.
 
 Lemma wf_stackframe_cons st stack:
   wf_stackframe (st::stack) <-> (wf_stf st) /\ wf_stackframe stack.
@@ -764,6 +768,7 @@ Definition match_states (idx: nat) (s1:RTL.state) (s2:state): Prop :=
  /\ wf_stackframe (stack_of s2).
 
 (** *** Auxiliary lemmas of completeness *)
+(* FIXME - needs to update to take into account the load_notrap *)
 Lemma istep_complete t i stack f sp rs m pc s':
   RTL.step ge (State stack f sp pc rs m) t s' ->
   (fn_code f)!pc = Some i -> 
@@ -772,7 +777,7 @@ Lemma istep_complete t i stack f sp rs m pc s':
 Proof.
   intros H X; inversion H; simpl; subst; try rewrite X in * |-; clear X; simplify_someHyps; try congruence;
   (split; auto); simplify_someHyps; eexists; split; simplify_someHyps; eauto.
-Qed.
+Admitted.
 
 Lemma stuttering path idx stack f sp rs m pc st t s1':
    isteps ge (path.(psize)-(S idx)) f sp rs m pc = Some st ->
@@ -790,7 +795,7 @@ Proof.
   intros (SILENT & st0 & STEP0 & EQ).
   intuition; subst; unfold match_inst_states; simpl.
   intros; refine (State_match _ _ path stack f sp pc rs m _ PATH _ _ _); simpl; omega || eauto.
-  set (ps:=path.(psize)). cutrewrite (ps - idx = S (ps - (S idx)))%nat; try omega.
+  set (ps:=path.(psize)). enough (ps - idx = S (ps - (S idx)))%nat as ->; try omega.
   erewrite <- isteps_step_right; eauto.
 Qed.
 
@@ -804,7 +809,7 @@ Lemma normal_exit path stack f sp rs m pc st t s1':
       (path_last_step ge pge stack f sp st.(the_pc) st.(the_rs) st.(the_mem)) t s2' 
        /\ (exists idx', match_states idx' s1' s2').
 Proof.
-  Local Hint Resolve istep_successors list_nth_z_in. (* Hint for path_entry proofs *)
+  Local Hint Resolve istep_successors list_nth_z_in: core. (* Hint for path_entry proofs *)
   intros PSTEP PATH CONT RSTEP WF; exploit (final_node_path f path); eauto.
   intros (i & Hi & SUCCS).
   unfold nth_default_succ_inst in Hi.
@@ -819,7 +824,7 @@ Proof.
     destruct (initialize_path (*fn_code f*) (fn_path f) (the_pc st0)) as (path0 & Hpath0); eauto.
     exists (path0.(psize)); intuition eauto.
     econstructor; eauto.
-    * cutrewrite (path0.(psize)-path0.(psize)=0)%nat; simpl; eauto || omega.
+    * enough (path0.(psize)-path0.(psize)=0)%nat as ->; simpl; eauto || omega.
     * simpl; eauto.
   + generalize Hi; inversion RSTEP; clear RSTEP; subst; (repeat (simplify_someHyp; simpl in * |- * )); try congruence; eauto.
     - (* Icall *)
@@ -842,7 +847,7 @@ Proof.
       destruct (initialize_path (*fn_code f*) (fn_path f) pc') as (path0 & Hpath0); eauto.
       exists path0.(psize); intuition eauto.
       econstructor; eauto.
-      * cutrewrite (path0.(psize)-path0.(psize)=0)%nat; simpl; eauto || omega.
+      * enough (path0.(psize)-path0.(psize)=0)%nat as ->; simpl; eauto || omega.
       * simpl; eauto.
    - (* Ijumptable *)
       intros; exploit exec_Ijumptable; eauto.
@@ -851,7 +856,7 @@ Proof.
       destruct (initialize_path (*fn_code f*) (fn_path f) pc') as (path0 & Hpath0); eauto.
       exists path0.(psize); intuition eauto.
       econstructor; eauto.
-      * cutrewrite (path0.(psize)-path0.(psize)=0)%nat; simpl; eauto || omega.
+      * enough (path0.(psize)-path0.(psize)=0)%nat as ->; simpl; eauto || omega.
       * simpl; eauto.
   - (* Ireturn *)
       intros; exploit exec_Ireturn; eauto.
@@ -874,11 +879,11 @@ Lemma path_step_complete stack f sp rs m pc t s1' idx path st:
        )
       /\ match_states idx' s1' s2'.
 Proof.
-  Local Hint Resolve exec_early_exit exec_normal_exit.
+  Local Hint Resolve exec_early_exit exec_normal_exit: core.
   intros PSTEP PATH BOUND RSTEP WF; destruct (st.(continue)) eqn: CONT.
   destruct idx as [ | idx].
   + (* path_step on normal_exit *)
-     cutrewrite (path.(psize)-0=path.(psize))%nat in PSTEP; [|omega].
+     assert (path.(psize)-0=path.(psize))%nat as HH by omega. rewrite HH in PSTEP. clear HH.
      exploit normal_exit; eauto.
      intros (s2' & LSTEP & (idx' & MATCH)).
      exists idx'; exists s2'; intuition eauto.
@@ -919,7 +924,7 @@ Proof.
       - simpl; eauto.
     * (* single step case *)
       exploit (stuttering path1 ps stack f sp (the_rs st) (the_mem st) (the_pc st)); simpl; auto.
-      - { rewrite Hpath1size; cutrewrite (S ps-S ps=0)%nat; try omega.  simpl; eauto. }
+      - { rewrite Hpath1size; enough (S ps-S ps=0)%nat as ->; try omega.  simpl; eauto. }
       - omega.
       - simpl; eauto.
       - simpl; eauto.
@@ -944,7 +949,7 @@ Proof.
       destruct (initialize_path (*fn_code f*) (fn_path f) (fn_entrypoint (fn_RTL f))) as (path & Hpath); eauto.
       exists path.(psize). constructor; auto.
       econstructor; eauto.
-      - set (ps:=path.(psize)). cutrewrite (ps-ps=O)%nat; simpl; eauto.
+      - set (ps:=path.(psize)). enough (ps-ps=O)%nat as ->; simpl; eauto.
         omega.
       - simpl; auto.
   + (* exec_function_external *)
@@ -963,7 +968,7 @@ Proof.
       destruct (initialize_path (*fn_code f0*) (fn_path f0) pc0) as (path & Hpath); eauto.
       exists path.(psize). constructor; auto.
       econstructor; eauto.
-      - set (ps:=path.(psize)). cutrewrite (ps-ps=O)%nat; simpl; eauto.
+      - set (ps:=path.(psize)). enough (ps-ps=O)%nat as ->; simpl; eauto.
         omega.
       - simpl; auto.
 Qed.
@@ -974,7 +979,7 @@ Lemma step_complete s1 t s1' idx s2:
  RTL.step ge s1 t s1' ->
  exists idx' s2', (plus (step ge) pge s2 t s2' \/ (t = E0 /\ s2=s2' /\ (idx' < idx)%nat)) /\ match_states idx' s1' s2'.
 Proof.
-  Local Hint Resolve plus_one plus_two exec_path.
+  Local Hint Resolve plus_one plus_two exec_path: core.
   unfold match_states at 1, match_inst_states. intros (IS_INST & WFSTACK). destruct (is_inst s1) eqn: His1.
   - clear His1; destruct IS_INST as [path stack f sp pc rs m s2 X X0 X1 X2]; auto; subst; simpl in * |- *. 
     intros STEP; exploit path_step_complete; eauto.
@@ -1000,7 +1005,7 @@ Proof.
   - unfold final_state, match_states, match_inst_states. intros i s1 s2 r (H0 & H1) H2; destruct H2.
     destruct s2; simpl in * |- *; inversion H0; subst.
     constructor.
-  - Local Hint Resolve star_refl.
+  - Local Hint Resolve star_refl: core.
     intros; exploit step_complete; eauto.
     destruct 1 as (idx' & s2' & X).
     exists idx'. exists s2'. intuition (subst; eauto). 

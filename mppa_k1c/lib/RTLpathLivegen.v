@@ -44,27 +44,28 @@ Proof.
   inversion_ASSERT; try_simplify_someHyps.
 Qed.
 
+(* FIXME - what about trap? *)
 Definition iinst_checker (pm: path_map) (alive: Regset.t) (i: instruction): option (Regset.t * node)  :=
   match i with
   | Inop pc' => Some (alive, pc')
   | Iop op args dst pc' => 
       ASSERT list_mem args alive IN
       Some (Regset.add dst alive, pc')
-  | Iload chunk addr args dst pc' =>
+  | Iload _ chunk addr args dst pc' =>
       ASSERT list_mem args alive IN
       Some (Regset.add dst alive, pc')
   | Istore chunk addr args src pc' =>
       ASSERT Regset.mem src alive IN
       ASSERT list_mem args alive IN
       Some (alive, pc')
-  | Icond cond args ifso ifnot =>
+  | Icond cond args ifso ifnot _ =>
       ASSERT list_mem args alive IN
       exit_checker pm alive ifso (alive, ifnot)
   | _ => None (* TODO jumptable ? *)
   end.
 
 
-Local Hint Resolve exit_checker_path_entry.
+Local Hint Resolve exit_checker_path_entry: core.
 
 Lemma iinst_checker_path_entry (pm: path_map) (alive: Regset.t) (i: instruction) res pc:
   iinst_checker pm alive i = Some res -> 
@@ -147,7 +148,7 @@ Proof.
   firstorder (subst; eauto).
 Qed.
 
-Local Hint Resolve exit_list_checker_correct.
+Local Hint Resolve exit_list_checker_correct: core.
 
 Definition inst_checker (pm: path_map) (alive: Regset.t) (i: instruction): option unit :=
    match i with
@@ -358,7 +359,7 @@ Proof.
 Qed.
 
 
-Local Hint Resolve symbols_preserved senv_preserved.
+Local Hint Resolve symbols_preserved senv_preserved: core.
 
 Lemma transf_program_RTL_correct: 
   forward_simulation (RTL.semantics prog) (RTL.semantics (program_RTL tprog)).
@@ -383,6 +384,8 @@ Proof.
       erewrite eval_operation_preserved; eauto.
     + (* Iload *) eapply exec_Iload; eauto. 
      erewrite eval_addressing_preserved; eauto.
+    + (* Iload notrap1 *) admit.
+    + (* Iload notrap2 *) admit.
     + (* Istore *) eapply exec_Istore; eauto.
       erewrite eval_addressing_preserved; eauto.
     + (* Icall *)
@@ -408,7 +411,7 @@ Proof.
       eapply external_call_symbols_preserved; eauto.
     + (* exec_return *)
       eapply RTL.exec_return; eauto.
-Qed.
+Admitted.
 
 Theorem transf_program_correct: 
   forward_simulation (RTL.semantics prog) (RTLpath.semantics tprog).
