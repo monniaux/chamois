@@ -850,9 +850,24 @@ Proof.
            exploit find_label_goto_label; eauto. intros (pc' & GOTO_LABEL' & TRANSL).
            assert(pc' = pc). { congruence. } subst. eauto.
         -- simplify_regmap. erewrite agree_sp; eauto.
-    + (* MBcond true *) admit.
-    + (* MBcond false *) admit.
-    + (* MBjumptable *) admit.
+    (* MBcond true *)
+    (* Mostly copy and paste from MBgoto *)
+    + simplify_someHyps. intros.
+      assert ((rs # PC <- (Vptr fb ofs)) PC = Vptr fb ofs). {
+        rewrite Pregmap.gss. reflexivity.
+      }
+      eassert (exists pc, goto_label next tf lbl rs # PC <- (Vptr fb ofs) = Some pc
+               /\ transl_code_at_pc fb f tf c' pc) as (pc & GOTO_LABEL & _). {
+        eapply find_label_goto_label; eauto.
+      }
+      eexists. eexists. split.
+      * apply exec_Some_exit. eapply exec_MBcond_true; eauto.
+        erewrite agree_mregs_list in H14; eauto.
+      * repeat econstructor; eauto.
+        -- simplify_regmap.
+           exploit find_label_goto_label; eauto. intros (pc' & GOTO_LABEL' & TRANSL).
+           assert(pc' = pc). { congruence. } subst. eauto.
+        -- simplify_regmap. erewrite agree_sp; eauto.
     + (* MBreturn *)
       try_simplify_someHyps.
       eexists. eexists. split.

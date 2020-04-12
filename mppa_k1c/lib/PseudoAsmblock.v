@@ -172,7 +172,12 @@ Inductive cfi_step (f: function): control_flow_inst -> regset -> mem -> trace ->
       cfi_step f MBreturn rs m E0 (rs'#PC <- (rs'#RA)) m'
   | exec_MBgoto lbl rs m pc:
       goto_label f lbl rs = Some pc ->
-      cfi_step f (MBgoto lbl) rs m E0 (rs#PC <- pc) m.
+      cfi_step f (MBgoto lbl) rs m E0 (rs#PC <- pc) m
+  | exec_MBcond_true cond args lbl rs m pc rs':
+      eval_condition cond (to_Machrs rs)##args m = Some true ->
+      goto_label f lbl rs = Some pc ->
+      rs' = set_from_Machrs (undef_regs (destroyed_by_cond cond) rs) rs ->
+      cfi_step f (MBcond cond args lbl) rs m E0 (rs'#PC <- pc) m.
 
 (* TODO à finir...
 
