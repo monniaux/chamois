@@ -868,6 +868,12 @@ Proof.
            exploit find_label_goto_label; eauto. intros (pc' & GOTO_LABEL' & TRANSL).
            assert(pc' = pc). { congruence. } subst. eauto.
         -- simplify_regmap. erewrite agree_sp; eauto.
+    (* MBcond false *)
+    + eexists. eexists. split.
+      * apply exec_Some_exit. apply exec_MBcond_false.
+        -- erewrite agree_mregs_list in H15; eauto.
+        -- trivial.
+      * repeat econstructor; eauto. erewrite agree_sp; eauto.
     + (* MBreturn *)
       try_simplify_someHyps.
       eexists. eexists. split.
