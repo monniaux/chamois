@@ -874,6 +874,25 @@ Proof.
         -- erewrite agree_mregs_list in H15; eauto.
         -- trivial.
       * repeat econstructor; eauto. erewrite agree_sp; eauto.
+    (* MBjumptable *)
+    + simplify_someHyps. intros.
+      assert ((rs # PC <- (Vptr fb ofs)) PC = Vptr fb ofs). {
+        rewrite Pregmap.gss. reflexivity.
+      }
+      eassert (exists pc, goto_label next tf lbl rs # PC <- (Vptr fb ofs) = Some pc
+               /\ transl_code_at_pc fb f tf c' pc) as (pc & GOTO_LABEL & _). {
+        eapply find_label_goto_label; eauto.
+      }
+      eexists. eexists. split.
+      * repeat econstructor; eauto.
+        rewrite <- H14.
+        symmetry. eapply agree_mregs. eapply agree_set_other; eauto.
+      * repeat econstructor; eauto.
+        (* copy paste from MBgoto *)
+        --  simplify_regmap.
+            exploit find_label_goto_label; eauto. intros (pc' & GOTO_LABEL' & TRANSL).
+            assert(pc' = pc). { congruence. } subst. eauto.
+        -- simplify_regmap. erewrite agree_sp; eauto.
     + (* MBreturn *)
       try_simplify_someHyps.
       eexists. eexists. split.
