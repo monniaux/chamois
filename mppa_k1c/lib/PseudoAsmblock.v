@@ -190,7 +190,6 @@ Inductive cfi_step (f: function): control_flow_inst -> regset -> mem -> trace ->
       cfi_step f (MBjumptable arg tbl) rs m E0 (rs'#PC <- pc) m.
 
 (* TODO à finir...
-
   | exec_MBbuiltin:
       forall s f sp rs m ef args res b c vargs t vres rs' m',
       eval_builtin_args ge rs sp m args vargs ->
@@ -198,29 +197,6 @@ Inductive cfi_step (f: function): control_flow_inst -> regset -> mem -> trace ->
       rs' = set_res res vres (undef_regs (destroyed_by_builtin ef) rs) ->
       cfi_step (MBbuiltin ef args res) (State s f sp (b :: c) rs m)
          t (State s f sp c rs' m')
-  | exec_MBcond_true:
-      forall s fb f sp cond args lbl c rs m c' rs',
-      eval_condition cond rs##args m = Some true ->
-      Genv.find_funct_ptr ge fb = Some (Internal f) ->
-      find_label lbl f.(fn_code) = Some c' ->
-      rs' = undef_regs (destroyed_by_cond cond) rs ->
-      cfi_step (MBcond cond args lbl) (State s fb sp c rs m)
-        E0 (State s fb sp c' rs' m)
-  | exec_MBcond_false:
-      forall s f sp cond args lbl b c rs m rs',
-      eval_condition cond rs##args m = Some false ->
-      rs' = undef_regs (destroyed_by_cond cond) rs ->
-      cfi_step (MBcond cond args lbl) (State s f sp (b :: c) rs m)
-        E0 (State s f sp c rs' m)
-  | exec_MBjumptable:
-      forall s fb f sp arg tbl c rs m n lbl c' rs',
-      rs arg = Vint n ->
-      list_nth_z tbl (Int.unsigned n) = Some lbl ->
-      Genv.find_funct_ptr ge fb = Some (Internal f) ->
-      find_label lbl f.(fn_code) = Some c' ->
-      rs' = undef_regs destroyed_by_jumptable rs ->
-      cfi_step (MBjumptable arg tbl) (State s fb sp c rs m)
-        E0 (State s fb sp c' rs' m)
   .
 *)
 
