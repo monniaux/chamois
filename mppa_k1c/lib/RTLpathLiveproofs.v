@@ -125,15 +125,34 @@ Proof.
     intuition.
   - (* Iload *)
     inversion_ASSERT; try_simplify_someHyps.
-    inversion_SOME a0. intros EVAL.
-    erewrite <- eqlive_reg_listmem; eauto.
-    try_simplify_someHyps.
-    inversion_SOME v; try_simplify_someHyps.
-    repeat (econstructor; simpl; eauto).
-    eapply eqlive_reg_update.
-    eapply eqlive_reg_monotonic; eauto.
-    intros r0; rewrite regset_add_spec. 
-    intuition.
+    destruct t. (* TODO - simplify that proof ? *)
+    + inversion_SOME a0. intros EVAL.
+      erewrite <- eqlive_reg_listmem; eauto.
+      try_simplify_someHyps.
+      inversion_SOME v; try_simplify_someHyps.
+      repeat (econstructor; simpl; eauto).
+      eapply eqlive_reg_update.
+      eapply eqlive_reg_monotonic; eauto.
+      intros r0; rewrite regset_add_spec.
+      intuition.
+    + erewrite <- (eqlive_reg_listmem _ _ rs1 rs2); eauto.
+      destruct (eval_addressing _ _ _ _).
+      * destruct (Memory.Mem.loadv _ _ _).
+        ** intros. inv H1. repeat (econstructor; simpl; eauto).
+           eapply eqlive_reg_update.
+           eapply eqlive_reg_monotonic; eauto.
+           intros r0; rewrite regset_add_spec.
+           intuition.
+        ** intros. inv H1. repeat (econstructor; simpl; eauto).
+           eapply eqlive_reg_update.
+           eapply eqlive_reg_monotonic; eauto.
+           intros r0; rewrite regset_add_spec.
+           intuition.
+      * intros. inv H1. repeat (econstructor; simpl; eauto).
+        eapply eqlive_reg_update.
+        eapply eqlive_reg_monotonic; eauto.
+        intros r0; rewrite regset_add_spec.
+        intuition.
   - (* Istore *)
     (repeat inversion_ASSERT); try_simplify_someHyps.
     inversion_SOME a0. intros EVAL.
@@ -186,6 +205,7 @@ Proof.
   intros EQLIVE.
   set (tmp := istep ge i sp rs2).
   destruct i; simpl; try_simplify_someHyps; repeat (inversion_ASSERT || inversion_SOME b);  try_simplify_someHyps; try congruence.
+  1-3: explore_destruct; simpl; try_simplify_someHyps; repeat (inversion_ASSERT || inversion_SOME b);  try_simplify_someHyps; try congruence.
   (* Icond *)
   unfold tmp; clear tmp; simpl.
   intros EVAL; erewrite <- eqlive_reg_listmem; eauto.
