@@ -187,18 +187,13 @@ Inductive cfi_step (f: function): control_flow_inst -> regset -> mem -> trace ->
       list_nth_z tbl (Int.unsigned index) = Some lbl ->
       goto_label f lbl rs = Some pc ->
       rs' = set_from_Machrs (undef_regs destroyed_by_jumptable rs) rs ->
-      cfi_step f (MBjumptable arg tbl) rs m E0 (rs'#PC <- pc) m.
-
-(* TODO à finir...
-  | exec_MBbuiltin:
-      forall s f sp rs m ef args res b c vargs t vres rs' m',
-      eval_builtin_args ge rs sp m args vargs ->
+      cfi_step f (MBjumptable arg tbl) rs m E0 (rs'#PC <- pc) m
+  | exec_MBbuiltin rs m ef args res vargs t vres rs' m':
+      eval_builtin_args ge (to_Machrs rs) (rs#SP) m args vargs ->
       external_call ef ge vargs m t vres m' ->
-      rs' = set_res res vres (undef_regs (destroyed_by_builtin ef) rs) ->
-      cfi_step (MBbuiltin ef args res) (State s f sp (b :: c) rs m)
-         t (State s f sp c rs' m')
+      rs' = set_from_Machrs (set_res res vres (undef_regs (destroyed_by_builtin ef) rs)) rs ->
+      cfi_step f (MBbuiltin ef args res) rs m t rs' m'
   .
-*)
 
 Inductive exit_step f : option control_flow_inst -> regset -> mem -> trace -> regset -> mem -> Prop :=
   | exec_Some_exit ctl rs m t rs' m':
@@ -225,47 +220,6 @@ Definition exec_prologue f (pos:Z) (rs: regset) (m:mem) : option state :=
     else
       Next rs m.
 
-(** Extract the values of the arguments of an external call.
-    We exploit the calling conventions from module [Conventions], except that
-    we use machine registers instead of locations. *)
-Definition undef_caller_save_regs (rs: regset) : regset :=
-  fun r =>
-    if preg_eq r SP
-    || In_dec preg_eq r (List.map preg_of (List.filter is_callee_save all_mregs))
-    then rs r
-    else Vundef.
-
-Inductive extcall_arg (rs: regset) (m: mem): loc -> val -> Prop :=
-  | extcall_arg_reg: forall r,
-      extcall_arg rs m (R r) (rs (preg_of r))
-  | extcall_arg_stack: forall ofs ty bofs v,
-      bofs = Stacklayout.fe_ofs_arg + 4 * ofs ->
-      Mem.loadv (chunk_of_type ty) m
-                (Val.offset_ptr (rs SP) (Ptrofs.repr bofs)) = Some v ->
-      extcall_arg rs m (S Outgoing ofs ty) v.
-
-Inductive extcall_arg_pair (rs: regset) (m: mem): rpair loc -> val -> Prop :=
-  | extcall_arg_one: forall l v,
-      extcall_arg rs m l v ->
-      extcall_arg_pair rs m (One l) v
-  | extcall_arg_twolong: forall hi lo vhi vlo,
-      extcall_arg rs m hi vhi ->
-      extcall_arg rs m lo vlo ->
-      extcall_arg_pair rs m (Twolong hi lo) (Val.longofwords vhi vlo).
-
-Definition extcall_arguments
-    (rs: regset) (m: mem) (sg: signature) (args: list val) : Prop :=
-  list_forall2 (extcall_arg_pair rs m) (loc_arguments sg) args.
-
-Definition set_pair (p: rpair preg) (v: val) (rs: regset) : regset :=
-  match p with
-  | One r => rs#r <- v
-  | Twolong rhi rlo => rs#rhi <- (Val.hiword v) #rlo <- (Val.loword v)
-  end.
-
-Definition loc_external_result (sg: signature) : rpair preg :=
-  map_rpair preg_of (loc_result sg).
-
 
 Inductive step: state -> trace -> state -> Prop :=
   | exec_step_internal b ofs f bb c rs0 m0 rs1 m1 t rs2 m2:
@@ -279,9 +233,9 @@ Inductive step: state -> trace -> state -> Prop :=
       forall b ef args res rs m t rs' m',
       rs PC = Vptr b Ptrofs.zero ->
       Genv.find_funct_ptr ge b = Some (External ef) ->
-      extcall_arguments rs m (ef_sig ef) args ->
+      extcall_arguments (to_Machrs rs) m (rs#SP) (ef_sig ef) args ->
       external_call ef ge args m t res m' ->
-      rs' = (set_pair (loc_external_result (ef_sig ef)) res (undef_caller_save_regs rs)) #PC <- (rs RA) ->
+      rs' = (set_from_Machrs (set_pair (loc_result (ef_sig ef)) res (undef_caller_save_regs rs)) rs) #PC <- (rs RA) ->
       step (State rs m) t (State rs' m').
 
 End RELSEM.
