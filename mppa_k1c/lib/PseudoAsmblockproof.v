@@ -811,7 +811,27 @@ Proof.
       * repeat econstructor; eauto.
         intros r.
         eapply agree_mregs; eapply agree_set_other; eauto.
-    + (* MBbuiltin *) admit.
+    (* MBbuiltin *)
+    +eexists. eexists. split.
+      * repeat econstructor.
+        -- simplify_regmap. erewrite agree_sp; eauto.
+           eapply eval_builtin_args_preserved; eauto.
+        -- eapply external_call_symbols_preserved; eauto.
+           exact senv_preserved.
+      * repeat econstructor; eauto.
+        -- assert (transl_function f = tf). {
+             unfold transf_function in *. congruence.
+           }
+           erewrite H5. assumption.
+        -- eapply agree_sp. eapply agree_set_res. eapply agree_undef_regs.
+           eapply agree_set_from_Machrs; eauto.
+        -- intros; simpl.
+           (* This is true because we know that agree ms sp rs.
+            * Now, since only the PC (a preg) of rs is changed we know that the
+            *   mregs of both ms and rs must still agree with each other.
+            * Therfore, looking up r, which is an mreg, must yield the same value.
+            * By reflexivity, both sides of the equation are equal. *)
+           admit.
     (* MBgoto *)
     + simplify_someHyps. intros.
       assert ((rs # PC <- (Vptr fb ofs)) PC = Vptr fb ofs). {
