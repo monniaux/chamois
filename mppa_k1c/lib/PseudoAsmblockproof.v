@@ -826,12 +826,8 @@ Proof.
         -- eapply agree_sp. eapply agree_set_res. eapply agree_undef_regs.
            eapply agree_set_from_Machrs; eauto.
         -- intros; simpl.
-           (* This is true because we know that agree ms sp rs.
-            * Now, since only the PC (a preg) of rs is changed we know that the
-            *   mregs of both ms and rs must still agree with each other.
-            * Therfore, looking up r, which is an mreg, must yield the same value.
-            * By reflexivity, both sides of the equation are equal. *)
-           admit.
+           eapply agree_set_res. eapply agree_undef_regs.
+           eapply agree_set_from_Machrs; eauto.
     (* MBgoto *)
     + simplify_someHyps. intros.
       assert ((rs # PC <- (Vptr fb ofs)) PC = Vptr fb ofs). {
@@ -908,7 +904,7 @@ Proof.
         simplify_regmap. eapply agree_mregs; eauto.
   - inv H0; repeat econstructor; eauto.
     erewrite agree_sp; eauto.
-Admitted.
+Qed.
 
 Lemma inst_step_simulation s fb f sp c t ms m s1' tf rs
   (STEP: Machblock.step rao ge (Machblock.State s fb sp c ms m) t s1')
