@@ -20,6 +20,7 @@ Hypothesis eval_operation_mem_irrel: forall (ge: RTL.genv) sp o args m1 m2, mem_
 
 (** * Syntax and semantics of symbolic values *)
 
+(* FIXME - might have to add non trapping loads *)
 (* symbolic value *)
 Inductive sval :=
   | Sinput (r: reg)
@@ -45,6 +46,7 @@ Fixpoint list_val_inj (l: list sval): list_sval :=
 
 Local Open Scope option_monad_scope.
 
+(* FIXME - add non trapping load eval *)
 Fixpoint sval_eval (ge: RTL.genv) (sp:val) (sv: sval) (rs0: regset) (m0: mem): option val :=
   match sv with
   | Sinput r => Some (rs0#r)
@@ -99,10 +101,14 @@ Definition seval_condition ge sp (cond: condition) (lsv: list_sval) (sm: smem) r
   eval_condition cond args m.
 
 Definition has_not_yet_exit ge sp (lx: list exit_istate) rs0 m0: Prop :=
-  forall ext, List.In ext lx -> seval_condition ge sp ext.(the_cond) ext.(cond_args) ext.(exit_ist).(the_smem) rs0 m0 = Some false.
+  forall ext, List.In ext lx ->
+  seval_condition ge sp ext.(the_cond) ext.(cond_args) ext.(exit_ist).(the_smem) rs0 m0 = Some false.
+
 
 Definition has_aborted_on_test ge sp (lx: list exit_istate) rs0 m0: Prop :=
-  exists ext,  List.In ext lx /\ seval_condition ge sp ext.(the_cond) ext.(cond_args) ext.(exit_ist).(the_smem) rs0 m0 = None.
+  exists ext,  List.In ext lx
+    /\ seval_condition ge sp ext.(the_cond) ext.(cond_args) ext.(exit_ist).(the_smem) rs0 m0 = None.
+
 
 Inductive sem_early_exit (ge: RTL.genv) (sp:val) (lx:list exit_istate) (rs0: regset) (m0: mem) rs m pc: Prop :=
   SEE_intro ext lx':
@@ -263,15 +269,69 @@ Proof.
     intuition.
 Qed.
 
-Lemma sem_istate_exclude_abort ge sp st rs m is: 
-  has_aborted ge sp st rs m ->
+Lemma sem_istate_exclude_abort_basic_continue ge sp st rs m is:
+  continue is = true ->
+  has_aborted_on_basic ge sp (curr st) rs m ->
   sem_istate ge sp st rs m is -> False.
 Proof.
-   intros [[AB|[AB|AB]]|AB];
-   ( unfold sem_istate, sem_local_istate; destruct (continue is) eqn: CONT;
-      [ intros (PRE & REG & MEM) | intros [ext lx' TAIL NYE COND (PRE&REG&MEM) PC] ]; intuition try congruence).
-   (* TODO: découper cette grosse preuve à faire en lemmes *)
+  intros CONT ABORT SEM. unfold sem_istate in SEM. rewrite CONT in SEM.
+  destruct SEM as (SEML & _ & _). inversion SEML as (SEML1 & SEML2 & SEML3); clear SEML.
+  inversion ABORT as [ABORT1 | [ABORT2 | ABORT3]]; clear ABORT.
+  - contradiction.
+  - rewrite SEML2 in ABORT2. discriminate.
+  - inv ABORT3. rewrite SEML3 in H. discriminate.
+Qed.
+
+Lemma sem_istate_exclude_abort_basic_nocontinue ge sp st rs0 m0 is:
+  continue is = false ->
+  has_aborted_on_basic ge sp (curr st) rs0 m0 ->
+  sem_istate ge sp st rs0 m0 is -> False.
+Proof.
+(*   intros CONT ABORT SEM. unfold sem_istate in SEM. rewrite CONT in SEM.
+  destruct st as [pc exits iis]. simpl in *.
+  destruct is as [cont pc' rs' m']. simpl in *.
+  inv SEM. inversion H2 as (SEML1 & SEML2 & SEML3); clear H2.
+  inversion ABORT as [ABORT1 | [ABORT2 | ABORT3]]; clear ABORT.
+  - Search iis.
+  - rewrite SEML2 in ABORT2. discriminate.
+  - inv ABORT3. rewrite SEML3 in H. discriminate. *)
 Admitted.
+
+
+Lemma sem_istate_exclude_abort_basic ge sp st rs m is:
+  has_aborted_on_basic ge sp (curr st) rs m ->
+  sem_istate ge sp st rs m is -> False.
+Proof.
+  intros. destruct (continue is) eqn:CONT.
+  - eapply sem_istate_exclude_abort_basic_continue; eauto.
+  - eapply sem_istate_exclude_abort_basic_nocontinue; eauto.
+Qed.
+
+Lemma sem_istate_exclude_abort_test ge sp st rs m is:
+  has_aborted_on_test ge sp (exits st) rs m ->
+  sem_istate ge sp st rs m is -> False.
+Proof.
+Admitted.
+
+ Lemma sem_istate_exclude_abort ge sp st rs m is: 
+   has_aborted ge sp st rs m ->
+   sem_istate ge sp st rs m is -> False.
+ Proof.
+  intros ABORT SEM.
+  inv ABORT.
+  - eapply sem_istate_exclude_abort_basic; eauto.
+  - eapply sem_istate_exclude_abort_test; eauto.
+Qed.
+
+
+(* 
+    intros [[AB|[AB|AB]]|AB];
+    ( unfold sem_istate, sem_local_istate; destruct (continue is) eqn: CONT;
+       [ intros (PRE & REG & MEM) | intros [ext lx' TAIL NYE COND (PRE&REG&MEM) PC] ]; intuition try congruence).
+    (* TODO: découper cette grosse preuve à faire en lemmes *)
+ Admitted.
+ *)
+
 
 Definition istate_eq_option ist1 oist :=
   exists ist2, oist = Some ist2 /\ istate_eq ist1 ist2.
