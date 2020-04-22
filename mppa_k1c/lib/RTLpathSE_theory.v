@@ -38,10 +38,10 @@ Scheme sval_mut := Induction for sval Sort Prop
 with list_sval_mut := Induction for list_sval Sort Prop
 with smem_mut := Induction for smem Sort Prop.
 
-Fixpoint list_val_inj (l: list sval): list_sval :=
+Fixpoint list_sval_inj (l: list sval): list_sval :=
   match l with
   | nil => Snil
-  | v::l => Scons v (list_val_inj l)
+  | v::l => Scons v (list_sval_inj l)
   end.
 
 Local Open Scope option_monad_scope.
@@ -368,22 +368,22 @@ Definition symb_istep (i: instruction) (st: s_istate): option s_istate :=
       sist st pc' st.(curr)
   | Iop op args dst pc' =>
       let prev := st.(curr) in
-      let vargs := list_val_inj (List.map prev.(the_sreg) args) in
+      let vargs := list_sval_inj (List.map prev.(the_sreg) args) in
       let next := sreg_set prev dst (Sop op vargs prev.(the_smem)) in
       sist st pc' next
   | Iload _ chunk addr args dst pc' =>
       let prev := st.(curr) in
-      let vargs := list_val_inj (List.map prev.(the_sreg) args) in
+      let vargs := list_sval_inj (List.map prev.(the_sreg) args) in
       let next := sreg_set prev dst (Sload prev.(the_smem) chunk addr vargs) in
       sist st pc' next
   | Istore chunk addr args src pc' =>
       let prev := st.(curr) in
-      let vargs := list_val_inj (List.map prev.(the_sreg) args) in
+      let vargs := list_sval_inj (List.map prev.(the_sreg) args) in
       let next := smem_set prev (Sstore prev.(the_smem) chunk addr vargs (prev.(the_sreg) src)) in
       sist st pc' next
    | Icond cond args ifso ifnot _ =>
       let prev := st.(curr) in
-      let vargs := list_val_inj (List.map prev.(the_sreg) args) in
+      let vargs := list_sval_inj (List.map prev.(the_sreg) args) in
       let ex := {| the_cond:=cond; cond_args:=vargs; exit_ist := prev; cond_ifso := ifso |} in
       Some {| the_pc := ifnot; exits := ex::st.(exits); curr := prev |}
   | _ => None (* TODO jumptable ? *)
@@ -391,7 +391,7 @@ Definition symb_istep (i: instruction) (st: s_istate): option s_istate :=
 
 Lemma list_sval_eval_inj ge sp l rs0 m0 (sreg: reg -> sval) rs: 
    (forall r : reg, sval_eval ge sp (sreg r) rs0 m0 = Some (rs # r)) ->
-   list_sval_eval ge sp (list_val_inj (map sreg l)) rs0 m0 = Some (rs ## l).
+   list_sval_eval ge sp (list_sval_inj (map sreg l)) rs0 m0 = Some (rs ## l).
 Proof.
   intros H; induction l as [|r l]; simpl; auto.
   inversion_SOME v.
@@ -738,7 +738,7 @@ Definition symb_fstep (i: instruction) (prev: local_istate): sfval :=
   match i with
   | Icall sig ros args res pc => 
     let svos := sum_left_map prev.(the_sreg) ros in
-    let sargs := list_val_inj (List.map prev.(the_sreg) args) in
+    let sargs := list_sval_inj (List.map prev.(the_sreg) args) in
     Scall sig svos sargs res pc
   | Ireturn or => 
     let sor := SOME r <- or IN Some (prev.(the_sreg) r) in
