@@ -47,103 +47,104 @@ Fixpoint list_sval_inj (l: list sval): list_sval :=
 Local Open Scope option_monad_scope.
 
 (* FIXME - add non trapping load eval *)
-Fixpoint sval_eval (ge: RTL.genv) (sp:val) (sv: sval) (rs0: regset) (m0: mem): option val :=
+Fixpoint seval_sval (ge: RTL.genv) (sp:val) (sv: sval) (rs0: regset) (m0: mem): option val :=
   match sv with
   | Sinput r => Some (rs0#r)
   | Sop op l sm =>
-     SOME args <- list_sval_eval ge sp l rs0 m0 IN
-     SOME m <- smem_eval ge sp sm rs0 m0 IN
+     SOME args <- seval_list_sval ge sp l rs0 m0 IN
+     SOME m <- seval_smem ge sp sm rs0 m0 IN
      eval_operation ge sp op args m
   | Sload sm chunk addr lsv =>
-     SOME args <- list_sval_eval ge sp lsv rs0 m0 IN
+     SOME args <- seval_list_sval ge sp lsv rs0 m0 IN
      SOME a <- eval_addressing ge sp addr args IN
-     SOME m <- smem_eval ge sp sm rs0 m0 IN
+     SOME m <- seval_smem ge sp sm rs0 m0 IN
      Mem.loadv chunk m a 
   end
-with list_sval_eval (ge: RTL.genv) (sp:val) (lsv: list_sval) (rs0: regset) (m0: mem): option (list val) :=
+with seval_list_sval (ge: RTL.genv) (sp:val) (lsv: list_sval) (rs0: regset) (m0: mem): option (list val) :=
   match lsv with
   | Snil => Some nil
   | Scons sv lsv' => 
-    SOME v <- sval_eval ge sp sv rs0 m0 IN
-    SOME lv <- list_sval_eval ge sp lsv' rs0 m0 IN
+    SOME v <- seval_sval ge sp sv rs0 m0 IN
+    SOME lv <- seval_list_sval ge sp lsv' rs0 m0 IN
     Some (v::lv)
   end
-with smem_eval (ge: RTL.genv) (sp:val) (sm: smem) (rs0: regset) (m0: mem): option mem :=
+with seval_smem (ge: RTL.genv) (sp:val) (sm: smem) (rs0: regset) (m0: mem): option mem :=
   match sm with
   | Sinit => Some m0
   | Sstore sm chunk addr lsv srce =>
-     SOME args <- list_sval_eval ge sp lsv rs0 m0 IN
+     SOME args <- seval_list_sval ge sp lsv rs0 m0 IN
      SOME a <- eval_addressing ge sp addr args IN
-     SOME m <- smem_eval ge sp sm rs0 m0 IN
-     SOME sv <- sval_eval ge sp srce rs0 m0 IN
+     SOME m <- seval_smem ge sp sm rs0 m0 IN
+     SOME sv <- seval_sval ge sp srce rs0 m0 IN
      Mem.storev chunk m a sv
   end.
 
 (* Syntax and Semantics of local symbolic internal states *)
-Record local_istate := { pre: RTL.genv -> val -> regset -> mem -> Prop; the_sreg: reg -> sval; the_smem: smem }.
+(* [si_pre] is a precondition on initial ge, sp, rs0, m0 *)
+Record sistate_local := { si_pre: RTL.genv -> val -> regset -> mem -> Prop; si_sreg: reg -> sval; si_smem: smem }.
 
-Definition sem_local_istate (ge: RTL.genv) (sp:val) (st: local_istate) (rs0: regset) (m0: mem) (rs: regset) (m: mem): Prop :=
-  st.(pre) ge sp rs0 m0
-  /\ smem_eval ge sp st.(the_smem) rs0 m0 = Some m
-  /\ forall (r:reg), sval_eval ge sp (st.(the_sreg) r) rs0 m0 = Some (rs#r).
+Definition smatch_local (ge: RTL.genv) (sp:val) (st: sistate_local) (rs0: regset) (m0: mem) (rs: regset) (m: mem): Prop :=
+  st.(si_pre) ge sp rs0 m0
+  /\ seval_smem ge sp st.(si_smem) rs0 m0 = Some m
+  /\ forall (r:reg), seval_sval ge sp (st.(si_sreg) r) rs0 m0 = Some (rs#r).
 
-Definition has_aborted_on_basic (ge: RTL.genv) (sp:val) (st: local_istate) (rs0: regset) (m0: mem): Prop :=
-  ~(st.(pre) ge sp rs0 m0)
-  \/ smem_eval ge sp st.(the_smem) rs0 m0 = None
-  \/ exists (r: reg), sval_eval ge sp (st.(the_sreg) r) rs0 m0 = None.
+Definition sabort_local (ge: RTL.genv) (sp:val) (st: sistate_local) (rs0: regset) (m0: mem): Prop :=
+  ~(st.(si_pre) ge sp rs0 m0)
+  \/ seval_smem ge sp st.(si_smem) rs0 m0 = None
+  \/ exists (r: reg), seval_sval ge sp (st.(si_sreg) r) rs0 m0 = None.
 
 (* Syntax and semantics of symbolic exit states *)
-Record exit_istate := { the_cond: condition; cond_args: list_sval; exit_ist: local_istate; cond_ifso: node }.
+Record sistate_exit := { si_cond: condition; si_scondargs: list_sval; si_elocal: sistate_local; si_ifso: node }.
 
 Definition seval_condition ge sp (cond: condition) (lsv: list_sval) (sm: smem) rs0 m0 : option bool :=
-  SOME args <- list_sval_eval ge sp lsv rs0 m0 IN
-  SOME m <- smem_eval ge sp sm rs0 m0 IN
+  SOME args <- seval_list_sval ge sp lsv rs0 m0 IN
+  SOME m <- seval_smem ge sp sm rs0 m0 IN
   eval_condition cond args m.
 
-Definition has_not_yet_exit ge sp (lx: list exit_istate) rs0 m0: Prop :=
+Definition all_fallthrough ge sp (lx: list sistate_exit) rs0 m0: Prop :=
   forall ext, List.In ext lx ->
-  seval_condition ge sp ext.(the_cond) ext.(cond_args) ext.(exit_ist).(the_smem) rs0 m0 = Some false.
+  seval_condition ge sp ext.(si_cond) ext.(si_scondargs) ext.(si_elocal).(si_smem) rs0 m0 = Some false.
 
 
-Definition has_aborted_on_test ge sp (lx: list exit_istate) rs0 m0: Prop :=
+Definition sabort_exits ge sp (lx: list sistate_exit) rs0 m0: Prop :=
   exists ext,  List.In ext lx
-    /\ seval_condition ge sp ext.(the_cond) ext.(cond_args) ext.(exit_ist).(the_smem) rs0 m0 = None.
+    /\ seval_condition ge sp ext.(si_cond) ext.(si_scondargs) ext.(si_elocal).(si_smem) rs0 m0 = None.
 
 
-Inductive sem_early_exit (ge: RTL.genv) (sp:val) (lx:list exit_istate) (rs0: regset) (m0: mem) rs m pc: Prop :=
-  SEE_intro ext lx':
+Inductive smatch_exits (ge: RTL.genv) (sp:val) (lx:list sistate_exit) (rs0: regset) (m0: mem) rs m pc: Prop :=
+  smatch_exits_intro ext lx':
     is_tail (ext::lx') lx ->
-    has_not_yet_exit ge sp lx' rs0 m0 ->
-    seval_condition ge sp ext.(the_cond) ext.(cond_args) ext.(exit_ist).(the_smem) rs0 m0 = Some true ->
-    sem_local_istate ge sp ext.(exit_ist) rs0 m0 rs m ->
-    ext.(cond_ifso) = pc ->
-    sem_early_exit ge sp lx rs0 m0 rs m pc.
+    all_fallthrough ge sp lx' rs0 m0 ->
+    seval_condition ge sp ext.(si_cond) ext.(si_scondargs) ext.(si_elocal).(si_smem) rs0 m0 = Some true ->
+    smatch_local ge sp ext.(si_elocal) rs0 m0 rs m ->
+    ext.(si_ifso) = pc ->
+    smatch_exits ge sp lx rs0 m0 rs m pc.
 
 
 (** * Syntax and Semantics of symbolic internal state *)
-Record s_istate := { the_pc: node; exits: list exit_istate; curr: local_istate }. 
+Record sistate := { si_pc: node; si_exits: list sistate_exit; si_local: sistate_local }. 
 
-Definition sem_istate (ge: RTL.genv) (sp:val) (st: s_istate) (rs0: regset) (m0: mem) (is: istate): Prop :=
-  if (is.(continue)) 
+Definition smatch (ge: RTL.genv) (sp:val) (st: sistate) (rs0: regset) (m0: mem) (is: istate): Prop :=
+  if (is.(icontinue)) 
   then 
-    sem_local_istate ge sp st.(curr) rs0 m0 is.(the_rs) is.(the_mem) 
-    /\ st.(the_pc) = is.(RTLpath.the_pc)
-    /\ has_not_yet_exit ge sp st.(exits) rs0 m0
-  else sem_early_exit ge sp st.(exits) rs0 m0 is.(the_rs) is.(the_mem) is.(RTLpath.the_pc).
+    smatch_local ge sp st.(si_local) rs0 m0 is.(irs) is.(imem) 
+    /\ st.(si_pc) = is.(ipc)
+    /\ all_fallthrough ge sp st.(si_exits) rs0 m0
+  else smatch_exits ge sp st.(si_exits) rs0 m0 is.(irs) is.(imem) is.(ipc).
 
-Definition has_aborted (ge: RTL.genv) (sp:val) (st: s_istate) (rs0: regset) (m0: mem): Prop :=
-    has_aborted_on_basic ge sp st.(curr) rs0 m0
- \/ has_aborted_on_test ge sp st.(exits) rs0 m0.
+Definition sabort (ge: RTL.genv) (sp:val) (st: sistate) (rs0: regset) (m0: mem): Prop :=
+    sabort_local ge sp st.(si_local) rs0 m0
+ \/ sabort_exits ge sp st.(si_exits) rs0 m0.
 
-Definition sem_option_istate ge sp (st: s_istate) rs0 m0 (ois: option istate): Prop :=
+Definition smatch_opt ge sp (st: sistate) rs0 m0 (ois: option istate): Prop :=
   match ois with
-  | Some is => sem_istate ge sp st rs0 m0 is
-  | None => has_aborted ge sp st rs0 m0
+  | Some is => smatch ge sp st rs0 m0 is
+  | None => sabort ge sp st rs0 m0
   end.
 
-Definition sem_option2_istate ge sp (ost: option s_istate) rs0 m0 (ois: option istate) : Prop :=
+Definition smatch_opt2 ge sp (ost: option sistate) rs0 m0 (ois: option istate) : Prop :=
   match ost with
-  | Some st => sem_option_istate ge sp st rs0 m0 ois
+  | Some st => smatch_opt ge sp st rs0 m0 ois
   | None => ois=None
   end.
 
@@ -154,10 +155,10 @@ Definition sem_option2_istate ge sp (ost: option s_istate) rs0 m0 (ois: option i
  *)
 
 Definition istate_eq ist1 ist2 :=
-  ist1.(continue) = ist2.(continue) /\
-  ist1.(RTLpath.the_pc) = ist2.(RTLpath.the_pc) /\
-  (forall r, (ist1.(the_rs)#r) = ist2.(the_rs)#r) /\ 
-  ist1.(the_mem) = ist2.(the_mem).
+  ist1.(icontinue) = ist2.(icontinue) /\
+  ist1.(ipc) = ist2.(ipc) /\
+  (forall r, (ist1.(irs)#r) = ist2.(irs)#r) /\ 
+  ist1.(imem) = ist2.(imem).
 
 (* TODO: is it useful 
 Lemma has_not_yet_exit_cons_split ge sp ext lx rs0 m0:
@@ -168,48 +169,48 @@ Proof.
 Qed.
 *)
 
-Lemma exclude_early_NYE ge sp st rs0 m0 rs m pc:
-  sem_early_exit ge sp (exits st) rs0 m0 rs m pc ->
-  has_not_yet_exit ge sp (exits st) rs0 m0 ->
+Lemma all_fallthrough_noexit ge sp st rs0 m0 rs m pc:
+  smatch_exits ge sp (si_exits st) rs0 m0 rs m pc ->
+  all_fallthrough ge sp (si_exits st) rs0 m0 ->
   False.
 Proof.
   Local Hint Resolve is_tail_in: core.
   destruct 1 as [ext lx' lc NYE' EVAL SEM PC]. subst.
-  unfold has_not_yet_exit; intros NYE; rewrite NYE in EVAL; eauto.
+  unfold all_fallthrough; intros NYE; rewrite NYE in EVAL; eauto.
   try congruence.
 Qed.
 
-Lemma sem_istate_exclude_incompatible_continue ge sp st rs m is1 is2:
-  is1.(continue) = true ->
-  is2.(continue) = false ->
-  sem_istate ge sp st rs m is1 ->
-  sem_istate ge sp st rs m is2 ->
+Lemma smatch_exclude_incompatible_continue ge sp st rs m is1 is2:
+  is1.(icontinue) = true ->
+  is2.(icontinue) = false ->
+  smatch ge sp st rs m is1 ->
+  smatch ge sp st rs m is2 ->
   False.
 Proof.
-  Local Hint Resolve exclude_early_NYE: core.
-  unfold sem_istate.
+  Local Hint Resolve all_fallthrough_noexit: core.
+  unfold smatch.
   intros CONT1 CONT2.
   rewrite CONT1, CONT2; simpl.
   intuition eauto.
 Qed.
 
-Lemma sem_istate_determ_continue ge sp st rs m is1 is2:
-   sem_istate ge sp st rs m is1 ->
-   sem_istate ge sp st rs m is2 ->
-   is1.(continue) = is2.(continue).
+Lemma smatch_determ_continue ge sp st rs m is1 is2:
+   smatch ge sp st rs m is1 ->
+   smatch ge sp st rs m is2 ->
+   is1.(icontinue) = is2.(icontinue).
 Proof.
-   Local Hint Resolve sem_istate_exclude_incompatible_continue: core.
-   destruct (Bool.bool_dec is1.(continue) is2.(continue)) as [|H]; auto.
+   Local Hint Resolve smatch_exclude_incompatible_continue: core.
+   destruct (Bool.bool_dec is1.(icontinue) is2.(icontinue)) as [|H]; auto.
    intros H1 H2. assert (absurd: False); intuition.
-   destruct (continue is1) eqn: His1, (continue is2) eqn: His2; eauto.
+   destruct (icontinue is1) eqn: His1, (icontinue is2) eqn: His2; eauto.
 Qed.
 
-Lemma sem_local_istate_determ ge sp st rs0 m0 rs1 m1 rs2 m2:
-  sem_local_istate ge sp st rs0 m0 rs1 m1 -> 
-  sem_local_istate ge sp st rs0 m0 rs2 m2 ->
+Lemma smatch_local_determ ge sp st rs0 m0 rs1 m1 rs2 m2:
+  smatch_local ge sp st rs0 m0 rs1 m1 ->
+  smatch_local ge sp st rs0 m0 rs2 m2 ->
   (forall r, rs1#r = rs2#r) /\ m1 = m2.
 Proof.
-  unfold sem_local_istate. intuition try congruence.
+  unfold smatch_local. intuition try congruence.
   generalize (H5 r); rewrite H4; congruence.
 Qed.
 
@@ -226,23 +227,23 @@ Lemma exit_cond_determ ge sp rs0 m0 l1 l2:
   is_tail l1 l2 -> forall ext1 lx1 ext2 lx2, 
   l1=(ext1 :: lx1) -> 
   l2=(ext2 :: lx2) ->
-  has_not_yet_exit ge sp lx1 rs0 m0 ->
-  seval_condition ge sp (the_cond ext1) (cond_args ext1) (the_smem (exit_ist ext1)) rs0 m0 = Some true ->
-  has_not_yet_exit ge sp lx2 rs0 m0 ->
+  all_fallthrough ge sp lx1 rs0 m0 ->
+  seval_condition ge sp (si_cond ext1) (si_scondargs ext1) (si_smem (si_elocal ext1)) rs0 m0 = Some true ->
+  all_fallthrough ge sp lx2 rs0 m0 ->
   ext1=ext2.
 Proof.
   destruct 1 as [l1|i l1 l3 T1]; intros ext1 lx1 ext2 lx2 EQ1 EQ2; subst; 
   inversion EQ2; subst; auto.
   intros D1 EVAL NYE.
   Local Hint Resolve is_tail_in: core.
-  unfold has_not_yet_exit in NYE.
+  unfold all_fallthrough in NYE.
   rewrite NYE in EVAL; eauto.
   try congruence.
 Qed.
 
-Lemma sem_early_exit_determ ge sp lx rs0 m0 rs1 m1 pc1 rs2 m2 pc2 :
-  sem_early_exit ge sp lx rs0 m0 rs1 m1 pc1 ->  
-  sem_early_exit ge sp lx rs0 m0 rs2 m2 pc2 ->
+Lemma smatch_exits_determ ge sp lx rs0 m0 rs1 m1 pc1 rs2 m2 pc2 :
+  smatch_exits ge sp lx rs0 m0 rs1 m1 pc1 ->
+  smatch_exits ge sp lx rs0 m0 rs2 m2 pc2 ->
   pc1 = pc2 /\ (forall r, rs1#r = rs2#r) /\ m1 = m2.
 Proof.
   Local Hint Resolve exit_cond_determ eq_sym: core.
@@ -250,31 +251,31 @@ Proof.
   destruct 1 as [ext2 lx2 TAIL2 NYE2 EVAL2 SEM2 PC2]; subst.
   assert (X:ext1=ext2).
   - destruct (is_tail_bounded_total (ext1 :: lx1) (ext2::lx2) lx) as [TAIL|TAIL]; eauto.
-  - subst. destruct (sem_local_istate_determ ge sp (exit_ist ext2) rs0 m0 rs1 m1 rs2 m2); auto.
+  - subst. destruct (smatch_local_determ ge sp (si_elocal ext2) rs0 m0 rs1 m1 rs2 m2); auto.
 Qed.
 
-Lemma sem_istate_determ ge sp st rs m is1 is2:
-  sem_istate ge sp st rs m is1 ->
-  sem_istate ge sp st rs m is2 ->
+Lemma smatch_determ ge sp st rs m is1 is2:
+  smatch ge sp st rs m is1 ->
+  smatch ge sp st rs m is2 ->
   istate_eq is1 is2.
 Proof.
   unfold istate_eq.
   intros SEM1 SEM2. 
-  exploit (sem_istate_determ_continue ge sp st rs m is1 is2); eauto.
-  intros CONTEQ. unfold sem_istate in * |-. rewrite CONTEQ in * |- *.
-  destruct (continue is2).
-  - destruct (sem_local_istate_determ ge sp (curr st) rs m (the_rs is1) (the_mem is1) (the_rs is2) (the_mem is2)); 
+  exploit (smatch_determ_continue ge sp st rs m is1 is2); eauto.
+  intros CONTEQ. unfold smatch in * |-. rewrite CONTEQ in * |- *.
+  destruct (icontinue is2).
+  - destruct (smatch_local_determ ge sp (si_local st) rs m (irs is1) (imem is1) (irs is2) (imem is2)); 
     intuition (try congruence).
-  - destruct (sem_early_exit_determ ge sp (exits st) rs m (the_rs is1) (the_mem is1) (RTLpath.the_pc is1) (the_rs is2) (the_mem is2) (RTLpath.the_pc is2));
+  - destruct (smatch_exits_determ ge sp (si_exits st) rs m (irs is1) (imem is1) (ipc is1) (irs is2) (imem is2) (ipc is2));
     intuition.
 Qed.
 
-Lemma sem_istate_exclude_abort_basic_continue ge sp st rs m is:
-  continue is = true ->
-  has_aborted_on_basic ge sp (curr st) rs m ->
-  sem_istate ge sp st rs m is -> False.
+Lemma smatch_exclude_sabort_local_continue ge sp st rs m is:
+  icontinue is = true ->
+  sabort_local ge sp (si_local st) rs m ->
+  smatch ge sp st rs m is -> False.
 Proof.
-  intros CONT ABORT SEM. unfold sem_istate in SEM. rewrite CONT in SEM.
+  intros CONT ABORT SEM. unfold smatch in SEM. rewrite CONT in SEM.
   destruct SEM as (SEML & _ & _). inversion SEML as (SEML1 & SEML2 & SEML3); clear SEML.
   inversion ABORT as [ABORT1 | [ABORT2 | ABORT3]]; clear ABORT.
   - contradiction.
@@ -282,10 +283,10 @@ Proof.
   - inv ABORT3. rewrite SEML3 in H. discriminate.
 Qed.
 
-Lemma sem_istate_exclude_abort_basic_nocontinue ge sp st rs0 m0 is:
-  continue is = false ->
-  has_aborted_on_basic ge sp (curr st) rs0 m0 ->
-  sem_istate ge sp st rs0 m0 is -> False.
+Lemma smatch_exclude_sabort_local_nocontinue ge sp st rs0 m0 is:
+  icontinue is = false ->
+  sabort_local ge sp (si_local st) rs0 m0 ->
+  smatch ge sp st rs0 m0 is -> False.
 Proof.
 (*   intros CONT ABORT SEM. unfold sem_istate in SEM. rewrite CONT in SEM.
   destruct st as [pc exits iis]. simpl in *.
@@ -298,99 +299,91 @@ Proof.
 Admitted.
 
 
-Lemma sem_istate_exclude_abort_basic ge sp st rs m is:
-  has_aborted_on_basic ge sp (curr st) rs m ->
-  sem_istate ge sp st rs m is -> False.
+Lemma smatch_exclude_sabort_local ge sp st rs m is:
+  sabort_local ge sp (si_local st) rs m ->
+  smatch ge sp st rs m is -> False.
 Proof.
-  intros. destruct (continue is) eqn:CONT.
-  - eapply sem_istate_exclude_abort_basic_continue; eauto.
-  - eapply sem_istate_exclude_abort_basic_nocontinue; eauto.
+  intros. destruct (icontinue is) eqn:CONT.
+  - eapply smatch_exclude_sabort_local_continue; eauto.
+  - eapply smatch_exclude_sabort_local_nocontinue; eauto.
 Qed.
 
-Lemma sem_istate_exclude_abort_test ge sp st rs m is:
-  has_aborted_on_test ge sp (exits st) rs m ->
-  sem_istate ge sp st rs m is -> False.
+Lemma smatch_exclude_sabort_exits ge sp st rs m is:
+  sabort_exits ge sp (si_exits st) rs m ->
+  smatch ge sp st rs m is -> False.
 Proof.
 Admitted.
 
- Lemma sem_istate_exclude_abort ge sp st rs m is: 
-   has_aborted ge sp st rs m ->
-   sem_istate ge sp st rs m is -> False.
- Proof.
+Lemma smatch_exclude_sabort ge sp st rs m is:
+  sabort ge sp st rs m ->
+  smatch ge sp st rs m is -> False.
+Proof.
   intros ABORT SEM.
   inv ABORT.
-  - eapply sem_istate_exclude_abort_basic; eauto.
-  - eapply sem_istate_exclude_abort_test; eauto.
+  - eapply smatch_exclude_sabort_local; eauto.
+  - eapply smatch_exclude_sabort_exits; eauto.
 Qed.
 
-
-(* 
-    intros [[AB|[AB|AB]]|AB];
-    ( unfold sem_istate, sem_local_istate; destruct (continue is) eqn: CONT;
-       [ intros (PRE & REG & MEM) | intros [ext lx' TAIL NYE COND (PRE&REG&MEM) PC] ]; intuition try congruence).
-    (* TODO: découper cette grosse preuve à faire en lemmes *)
- Admitted.
- *)
-
-
-Definition istate_eq_option ist1 oist :=
+Definition istate_eq_opt ist1 oist :=
   exists ist2, oist = Some ist2 /\ istate_eq ist1 ist2.
 
-Lemma sem_option_istate_determ ge sp st rs m ois is:
-  sem_option_istate ge sp st rs m ois ->
-  sem_istate ge sp st rs m is -> 
-  istate_eq_option is ois.
+Lemma smatch_opt_determ ge sp st rs m ois is:
+  smatch_opt ge sp st rs m ois ->
+  smatch ge sp st rs m is ->
+  istate_eq_opt is ois.
 Proof.
   destruct ois as [is1|]; simpl; eauto.
-  - intros; eexists; intuition; eapply sem_istate_determ; eauto.
-  - intros; exploit sem_istate_exclude_abort; eauto. destruct 1.
+  - intros; eexists; intuition; eapply smatch_determ; eauto.
+  - intros; exploit smatch_exclude_sabort; eauto. destruct 1.
 Qed.
 
 (** * Symbolic execution of one internal step *)
 
-Definition sreg_set (st:local_istate) (r:reg) (sv:sval) :=
-  {| pre:=(fun ge sp rs m => sval_eval ge sp (st.(the_sreg) r) rs m <> None /\ (st.(pre) ge sp rs m));
-     the_sreg:=fun y => if Pos.eq_dec r y then sv else st.(the_sreg) y;
-     the_smem:= st.(the_smem)|}.
+Definition slocal_set_sreg (st:sistate_local) (r:reg) (sv:sval) :=
+  {| si_pre:=(fun ge sp rs m => seval_sval ge sp (st.(si_sreg) r) rs m <> None /\ (st.(si_pre) ge sp rs m));
+     si_sreg:=fun y => if Pos.eq_dec r y then sv else st.(si_sreg) y;
+     si_smem:= st.(si_smem)|}.
 
-Definition smem_set (st:local_istate) (sm:smem) :=
-  {| pre:=(fun ge sp rs m => smem_eval ge sp st.(the_smem) rs m <> None /\ (st.(pre) ge sp rs m));
-     the_sreg:= st.(the_sreg);
-     the_smem:= sm |}.
+Definition slocal_set_smem (st:sistate_local) (sm:smem) :=
+  {| si_pre:=(fun ge sp rs m => seval_smem ge sp st.(si_smem) rs m <> None /\ (st.(si_pre) ge sp rs m));
+     si_sreg:= st.(si_sreg);
+     si_smem:= sm |}.
 
-Definition sist (st: s_istate) (pc: node) (nxt: local_istate): option s_istate :=
-   Some {| the_pc := pc; exits := st.(exits); curr:= nxt |}.
+Definition sist_set_local (st: sistate) (pc: node) (nxt: sistate_local): option sistate :=
+   Some {| si_pc := pc; si_exits := st.(si_exits); si_local:= nxt |}.
 
 (* FIXME - add notrap *)
-Definition symb_istep (i: instruction) (st: s_istate): option s_istate := 
+Definition symb_istep (i: instruction) (st: sistate): option sistate := 
   match i with
   | Inop pc' => 
-      sist st pc' st.(curr)
+      sist_set_local st pc' st.(si_local)
   | Iop op args dst pc' =>
-      let prev := st.(curr) in
-      let vargs := list_sval_inj (List.map prev.(the_sreg) args) in
-      let next := sreg_set prev dst (Sop op vargs prev.(the_smem)) in
-      sist st pc' next
+      let prev := st.(si_local) in
+      let vargs := list_sval_inj (List.map prev.(si_sreg) args) in
+      let next := slocal_set_sreg prev dst (Sop op vargs prev.(si_smem)) in
+      sist_set_local st pc' next
   | Iload _ chunk addr args dst pc' =>
-      let prev := st.(curr) in
-      let vargs := list_sval_inj (List.map prev.(the_sreg) args) in
-      let next := sreg_set prev dst (Sload prev.(the_smem) chunk addr vargs) in
-      sist st pc' next
+      let prev := st.(si_local) in
+      let vargs := list_sval_inj (List.map prev.(si_sreg) args) in
+      let next := slocal_set_sreg prev dst (Sload prev.(si_smem) chunk addr vargs) in
+      sist_set_local st pc' next
   | Istore chunk addr args src pc' =>
-      let prev := st.(curr) in
-      let vargs := list_sval_inj (List.map prev.(the_sreg) args) in
-      let next := smem_set prev (Sstore prev.(the_smem) chunk addr vargs (prev.(the_sreg) src)) in
-      sist st pc' next
+      let prev := st.(si_local) in
+      let vargs := list_sval_inj (List.map prev.(si_sreg) args) in
+      let next := slocal_set_smem prev (Sstore prev.(si_smem) chunk addr vargs (prev.(si_sreg) src)) in
+      sist_set_local st pc' next
    | Icond cond args ifso ifnot _ =>
-      let prev := st.(curr) in
-      let vargs := list_sval_inj (List.map prev.(the_sreg) args) in
-      let ex := {| the_cond:=cond; cond_args:=vargs; exit_ist := prev; cond_ifso := ifso |} in
-      Some {| the_pc := ifnot; exits := ex::st.(exits); curr := prev |}
+      let prev := st.(si_local) in
+      let vargs := list_sval_inj (List.map prev.(si_sreg) args) in
+      let ex := {| si_cond:=cond; si_scondargs:=vargs; si_elocal := prev; si_ifso := ifso |} in
+      Some {| si_pc := ifnot; si_exits := ex::st.(si_exits); si_local := prev |}
   | _ => None (* TODO jumptable ? *)
   end.
 
+(* TODO TODO - continue renaming *)
+
 Lemma list_sval_eval_inj ge sp l rs0 m0 (sreg: reg -> sval) rs: 
-   (forall r : reg, sval_eval ge sp (sreg r) rs0 m0 = Some (rs # r)) ->
+   (forall r : reg, seval ge sp (sreg r) rs0 m0 = Some (rs # r)) ->
    list_sval_eval ge sp (list_sval_inj (map sreg l)) rs0 m0 = Some (rs ## l).
 Proof.
   intros H; induction l as [|r l]; simpl; auto.
@@ -553,7 +546,7 @@ Fixpoint symb_isteps (path:nat) (f: function) (st: s_istate): option s_istate :=
   end.
 
 Lemma symb_isteps_correct_false ge sp path f rs0 m0 st' is: 
-  is.(continue)=false -> 
+  is.(icontinue)=false ->
   forall st, sem_istate ge sp st rs0 m0 is -> 
   symb_isteps path f st = Some st' ->
   sem_istate ge sp st' rs0 m0 is.
@@ -599,7 +592,7 @@ Proof.
 Qed.
 
 Lemma symb_isteps_correct_true ge sp path (f:function) rs0 m0: forall st is,
-  is.(continue)=true -> 
+  is.(icontinue)=true ->
   sem_istate ge sp st rs0 m0 is -> 
   nth_default_succ (fn_code f) path st.(the_pc) <> None ->
   sem_option2_istate ge sp (symb_isteps path f st) rs0 m0
@@ -619,7 +612,7 @@ Proof.
     exploit symb_istep_correct; eauto. 
     inversion_SOME st1; intros Hst1; erewrite Hst1; simpl.
     - inversion_SOME is1; intros His1;rewrite His1; simpl. 
-      * destruct (continue is1) eqn:CONT1.
+      * destruct (icontinue is1) eqn:CONT1.
         (* continue is0 = true *)
         intros; eapply IHpath; eauto.
         destruct i; simpl in * |- *; unfold sist in * |- *; try_simplify_someHyps.
@@ -677,7 +670,7 @@ Inductive sfval :=
 
 Definition s_find_function (pge: RTLpath.genv) (ge: RTL.genv) (sp: val) (svos : sval + ident) (rs0: regset) (m0: mem): option fundef :=
   match svos with
-  | inl sv => SOME v <- sval_eval ge sp sv rs0 m0 IN Genv.find_funct pge v
+  | inl sv => SOME v <- seval ge sp sv rs0 m0 IN Genv.find_funct pge v
   | inr symb => SOME b <- Genv.find_symbol pge symb IN Genv.find_funct_ptr pge b
   end.
 
@@ -714,7 +707,7 @@ Inductive sfval_sem (pge: RTLpath.genv) (ge: RTL.genv) (sp:val) (st: s_istate) s
   | exec_Sreturn stk osv rs m m' v:
       sp = (Vptr stk Ptrofs.zero) ->
       Mem.free m stk 0 f.(fn_stacksize) = Some m' ->
-      match osv with Some sv => sval_eval ge sp sv rs0 m0 | None => Some Vundef end = Some v ->
+      match osv with Some sv => seval ge sp sv rs0 m0 | None => Some Vundef end = Some v ->
       sfval_sem pge ge sp st stack f rs0 m0 (Sreturn osv) rs m 
          E0 (Returnstate stack v m')
 .
@@ -723,11 +716,11 @@ Record s_state := { internal:> s_istate; final: sfval }.
 
 Inductive sem_state pge (ge: RTL.genv) (sp:val) (st: s_state) stack f (rs0: regset) (m0: mem): trace -> state -> Prop :=
   | sem_early is:
-     is.(continue) = false ->
+     is.(icontinue) = false ->
      sem_istate ge sp st rs0 m0 is -> 
      sem_state pge ge sp st stack f rs0 m0 E0 (State stack f sp is.(RTLpath.the_pc) is.(the_rs) is.(the_mem))
   | sem_normal is t s:
-     is.(continue) = true -> 
+     is.(icontinue) = true ->
      sem_istate ge sp st rs0 m0 is ->  
      sfval_sem pge ge sp st stack f rs0 m0 st.(final) is.(the_rs) is.(the_mem) t s ->
      sem_state pge ge sp st stack f rs0 m0 t s 
@@ -871,7 +864,7 @@ Proof.
        exploit symb_istep_correct; eauto. simpl.
        erewrite Hst', ISTEP; simpl.
        clear LAST CONT STEPS PC SEM HNYE Hst Hi' Hst' ISTEP st sti i.
-       intro SEM; destruct (ist.(continue)) eqn: CONT.
+       intro SEM; destruct (ist.(icontinue)) eqn: CONT.
        { (* continue ist = true *)
          eapply sem_normal; simpl; eauto.
          unfold sem_istate in SEM.
@@ -1026,8 +1019,8 @@ Variable ge ge': RTL.genv.
 
 Hypothesis symbols_preserved_RTL: forall s, Genv.find_symbol ge' s = Genv.find_symbol ge s.
 
-Lemma sval_eval_preserved sp sv rs0 m0: 
-  sval_eval ge sp sv rs0 m0 = sval_eval ge' sp sv rs0 m0.
+Lemma seval_preserved sp sv rs0 m0:
+  seval ge sp sv rs0 m0 = seval ge' sp sv rs0 m0.
 Proof.
   Local Hint Resolve symbols_preserved_RTL: core.
   induction sv using sval_mut with (P0 := fun lsv => list_sval_eval ge sp lsv rs0 m0 = list_sval_eval ge' sp lsv rs0 m0)
@@ -1039,7 +1032,7 @@ Proof.
     erewrite <- eval_addressing_preserved; eauto.
     destruct (eval_addressing _ sp _ _); auto.
     rewrite IHsv; auto.
-  + rewrite IHsv; clear IHsv. destruct (sval_eval _ _ _ _); auto.
+  + rewrite IHsv; clear IHsv. destruct (seval _ _ _ _); auto.
     rewrite IHsv0; auto.
   + rewrite IHsv0; clear IHsv0. destruct (list_sval_eval _ _ _ _); auto.
     erewrite <- eval_addressing_preserved; eauto.
@@ -1052,7 +1045,7 @@ Lemma list_sval_eval_preserved sp lsv rs0 m0:
   list_sval_eval ge sp lsv rs0 m0 = list_sval_eval ge' sp lsv rs0 m0.
 Proof.
   induction lsv; simpl; auto.
-  rewrite sval_eval_preserved. destruct (sval_eval _ _ _ _); auto.
+  rewrite seval_preserved. destruct (seval _ _ _ _); auto.
   rewrite IHlsv; auto.
 Qed.
 
@@ -1064,7 +1057,7 @@ Proof.
   erewrite <- eval_addressing_preserved; eauto.
   destruct (eval_addressing _ sp _ _); auto.
   rewrite IHsm; clear IHsm. destruct (smem_eval _ _ _ _); auto.
-  rewrite sval_eval_preserved; auto.
+  rewrite seval_preserved; auto.
 Qed.
 
 Lemma seval_condition_preserved sp cond lsv sm rs0 m0:
@@ -1080,12 +1073,12 @@ End SymbValPreserved.
 Require Import RTLpathLivegen RTLpathLiveproofs.
 
 Definition istate_simulive alive (srce: PTree.t node) (is1 is2: istate): Prop :=
-     is1.(continue) = is2.(continue)
+     is1.(icontinue) = is2.(icontinue)
      /\ eqlive_reg alive is1.(the_rs) is2.(the_rs)
      /\ is1.(the_mem) = is2.(the_mem).
 
 Definition istate_simu f (srce: PTree.t node) is1 is2: Prop :=
-  if is1.(continue) then
+  if is1.(icontinue) then
      (* TODO: il faudra raffiner le (fun _ => True) si on veut autoriser l'oracle à
         ajouter du "code mort" sur des registres non utilisés (loop invariant code motion à la David)
         Typiquement, pour connaître la frame des registres vivants, il faudra faire une propagation en arrière
