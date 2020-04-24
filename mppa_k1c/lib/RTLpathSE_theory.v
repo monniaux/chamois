@@ -105,10 +105,25 @@ Definition all_fallthrough ge sp (lx: list sistate_exit) rs0 m0: Prop :=
   forall ext, List.In ext lx ->
   seval_condition ge sp ext.(si_cond) ext.(si_scondargs) ext.(si_elocal).(si_smem) rs0 m0 = Some false.
 
-
+(* TOO WEAK DEFINITION !
 Definition sabort_exits ge sp (lx: list sistate_exit) rs0 m0: Prop :=
   exists ext,  List.In ext lx
     /\ seval_condition ge sp ext.(si_cond) ext.(si_scondargs) ext.(si_elocal).(si_smem) rs0 m0 = None.
+*)
+
+Inductive sabort_exits (ge: RTL.genv) (sp: val) (lx: list sistate_exit) (rs: regset) (m: mem) : Prop :=
+   sabort_exits_on_cond: forall ext lx',
+     is_tail (ext::lx') lx ->
+     all_fallthrough ge sp lx' rs m ->
+     seval_condition ge sp (si_cond ext) (si_scondargs ext) ext.(si_elocal).(si_smem) rs m = None ->
+     sabort_exits ge sp lx rs m
+ | sabort_exits_after_cond: forall ext lx',
+     is_tail (ext::lx') lx ->
+     all_fallthrough ge sp lx' rs m ->
+     seval_condition ge sp (si_cond ext) (si_scondargs ext) ext.(si_elocal).(si_smem) rs m = Some true ->
+     sabort_local ge sp (si_elocal ext) rs m ->
+     sabort_exits ge sp lx rs m.
+
 
 Inductive simatch_exits (ge: RTL.genv) (sp: val) (lx: list sistate_exit) (rs: regset) (m: mem) rs' m' (pc': node) : Prop :=
   simatch_exits_intro: forall ext lx',
