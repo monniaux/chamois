@@ -112,18 +112,6 @@ Definition sabort_exits ge sp (lx: list sistate_exit) rs0 m0: Prop :=
 *)
 
 Inductive sabort_exits (ge: RTL.genv) (sp: val) (lx: list sistate_exit) (rs: regset) (m: mem) : Prop :=
-   sabort_exits_on_cond: forall ext, List.In ext lx ->
-     seval_condition ge sp ext.(si_cond) ext.(si_scondargs) ext.(si_elocal).(si_smem) rs m = None ->
-     sabort_exits ge sp lx rs m
- | sabort_exits_after_cond: forall ext, List.In ext lx ->
-     seval_condition ge sp (si_cond ext) (si_scondargs ext) ext.(si_elocal).(si_smem) rs m = Some true ->
-     sabort_local ge sp (si_elocal ext) rs m ->
-     sabort_exits ge sp lx rs m.
-
-(* VERSION UNNECESSARILY COMPLEX ?
-   to try only if the above one does not work...
-
-Inductive sabort_exits (ge: RTL.genv) (sp: val) (lx: list sistate_exit) (rs: regset) (m: mem) : Prop :=
    sabort_exits_on_cond: forall ext lx',
      is_tail (ext::lx') lx ->
      all_fallthrough ge sp lx' rs m ->
@@ -135,10 +123,6 @@ Inductive sabort_exits (ge: RTL.genv) (sp: val) (lx: list sistate_exit) (rs: reg
      seval_condition ge sp (si_cond ext) (si_scondargs ext) ext.(si_elocal).(si_smem) rs m = Some true ->
      sabort_local ge sp (si_elocal ext) rs m ->
      sabort_exits ge sp lx rs m.
-*)
-
-
-
 
 Inductive simatch_exits (ge: RTL.genv) (sp: val) (lx: list sistate_exit) (rs: regset) (m: mem) rs' m' (pc': node) : Prop :=
   simatch_exits_intro: forall ext lx',
@@ -161,8 +145,8 @@ Definition simatch (ge: RTL.genv) (sp:val) (st: sistate) (rs0: regset) (m0: mem)
   else simatch_exits ge sp st.(si_exits) rs0 m0 is.(irs) is.(imem) is.(ipc).
 
 Definition sabort (ge: RTL.genv) (sp:val) (st: sistate) (rs0: regset) (m0: mem): Prop :=
-    sabort_local ge sp st.(si_local) rs0 m0
- \/ sabort_exits ge sp st.(si_exits) rs0 m0.
+    (all_fallthrough ge sp st.(si_exits) rs0 m0 /\ sabort_local ge sp st.(si_local) rs0 m0)
+    \/ sabort_exits ge sp st.(si_exits) rs0 m0.
 
 Definition simatch_opt ge sp (st: sistate) rs0 m0 (ois: option istate): Prop :=
   match ois with
@@ -327,22 +311,30 @@ Lemma simatch_local_exclude_sabort ge sp st rs m rs' m':
 Proof.
   intros SIML ALLF ABORT.
   inv ABORT.
-  - eapply simatch_local_exclude_sabort_local; eauto.
+  - intuition; eapply simatch_local_exclude_sabort_local; eauto.
   - eapply simatch_local_exclude_sabort_exits; eauto.
 Qed.
 
 Lemma simatch_exits_exclude_sabort_local ge sp st rs m rs' m' pc':
   simatch_exits ge sp (si_exits st) rs m rs' m' pc' ->
+  all_fallthrough ge sp (si_exits st) rs m ->
   sabort_local ge sp (si_local st) rs m ->
   False.
 Proof.
-Admitted.
+ intros SIML ALLF ABORT.
+ inv SIML.
+ exploit ALLF; eauto.
+ congruence.
+Qed.
 
 Lemma simatch_exits_exclude_sabort_exits ge sp exits rs m rs' m' pc':
   simatch_exits ge sp exits rs m rs' m' pc' ->
   sabort_exits ge sp exits rs m ->
   False.
 Proof.
+  intros SIML ABORT.
+  inv SIML.
+  inv ABORT.
 Admitted.
 
 Lemma simatch_exits_exclude_sabort ge sp st rs m rs' m' pc':
@@ -351,8 +343,8 @@ Lemma simatch_exits_exclude_sabort ge sp st rs m rs' m' pc':
   False.
 Proof.
   intros SIME ABORT.
-  inv ABORT.
-  - eapply simatch_exits_exclude_sabort_local; eauto.
+  inv ABORT. 
+  - intuition. eapply simatch_exits_exclude_sabort_local; eauto.
   - eapply simatch_exits_exclude_sabort_exits; eauto.
 Qed.
 
