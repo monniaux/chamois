@@ -317,7 +317,7 @@ Proof.
   - (* FIXME Problem : if we have a ssem_local, this means we ONLY evaluated the conditions,
     but we NEVER actually evaluated the si_elocal from the sistate_exit ! So we cannot prove
     a lack of abort on the si_elocal.. We must change the definitions *)
-Admitted.
+Abort.
 
 Lemma ssem_local_exclude_sabort ge sp st rs m rs' m':
   ssem_local ge sp (si_local st) rs m rs' m' ->
@@ -328,7 +328,10 @@ Proof.
   intros SIML ALLF ABORT.
   inv ABORT.
   - intuition; eapply ssem_local_exclude_sabort_local; eauto.
-  - destruct H as (ext & lx & ALLFU & SABORT). inv ALLFU. eapply ssem_local_exclude_sabort_exit; eauto.
+  - destruct H as (ext & lx & ALLFU & SABORT).
+    destruct ALLFU as (TAIL & _). eapply is_tail_in in TAIL.
+    eapply ALLF in TAIL.
+    destruct SABORT as [CONDFAIL | (CONDTRUE & ABORTL)]; congruence.
 Qed.
 
 Lemma ssem_exit_fallthrough_upto_exit ge sp ext ext' lx lx' exits rs m rs' m' pc':
@@ -371,9 +374,9 @@ Proof.
   - destruct H as (ext' & lx' & ALLFU' & ABORT).
     exploit ssem_exit_fallthrough_upto_exit; eauto. intros ITAIL.
     destruct ALLFU as (ALLFU1 & ALLFU2). destruct ALLFU' as (ALLFU1' & ALLFU2').
-    exploit (is_tail_cons_eq ext' ext lx' lx); eauto. intro. inv H.
-    + eapply ssem_exit_exclude_sabort_exit; eauto.
-    + eapply ALLFU2 in H0. destruct ABORT as [ABORT | (ABORT & ABORT')]; congruence.
+    exploit (is_tail_inv_left ext' ext lx' lx); eauto. intro. inv H.
+    + inv H0. eapply ssem_exit_exclude_sabort_exit; eauto.
+    + destruct H0 as (INE & TAIL). eapply ALLFU2 in INE. destruct ABORT as [ABORT | (ABORT & ABORT')]; congruence.
 Qed.
 
 Lemma ssem_exclude_sabort ge sp st rs m is:
