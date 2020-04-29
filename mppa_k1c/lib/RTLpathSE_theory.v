@@ -460,17 +460,6 @@ Qed.
 
 (* TODO - continue updating the rest *)
 
-Lemma sistep_preserves_ssem_exits i ge sp st rs0 m0 rs m pc st':
-  ssem_exits ge sp st.(si_exits) rs0 m0 rs m pc ->
-  sistep i st = Some st' ->
-  ssem_exits ge sp st'.(si_exits) rs0 m0 rs m pc.
-Proof.
-  intros H.
-  destruct i; simpl; unfold sist_set_local, ssem, ssem_local; simpl; try_simplify_someHyps.
-  destruct H as [ext lx TAIL NYE COND INV PC].
-  econstructor; try (eapply is_tail_cons; eapply TAIL); eauto.
-Qed.
-
 Lemma slocal_set_sreg_preserves_sabort_local ge sp st rs0 m0 r sv:
   sabort_local ge sp st rs0 m0 ->
   sabort_local ge sp (slocal_set_sreg st r sv) rs0 m0.
@@ -488,17 +477,72 @@ Proof.
   unfold sabort_local. simpl; intuition.
 Qed.
 
-Lemma sistep_preserves_sabort i ge sp rs0 m0 st st': 
-  sistep i st = Some st' ->
-  sabort ge sp st rs0 m0 -> sabort ge sp st' rs0 m0.
+Lemma sist_set_local_preserves_sabort ge sp rs0 m0 st st' loc' pc':
+  sist_set_local st pc' loc' = Some st' ->
+  sabort ge sp st rs0 m0 ->
+  sabort ge sp st' rs0 m0.
 Proof.
-  Local Hint Resolve slocal_set_sreg_preserves_sabort_local slocal_set_smem_preserves_sabort_local: core.
-  unfold sabort.
-  destruct i; simpl; unfold sist_set_local, ssem, ssem_local; simpl; try_simplify_someHyps; intuition eauto.
+  intros SSL ABORT. inv SSL. unfold sabort. simpl.
+  destruct ABORT as [(ALLF & ABORTL) | (ext0 & lx0 & ALLFU & ABORTE)].
+  - 
+Abort.
+
+Lemma all_fallthrough_upto_exit_cons ge sp ext lx ext' exits rs m:
+  all_fallthrough_upto_exit ge sp ext lx exits rs m ->
+  all_fallthrough_upto_exit ge sp ext lx (ext'::exits) rs m.
+Proof.
+  intros. inv H. econstructor; eauto.
+Qed.
+
+Lemma all_fallthrough_cons ge sp exits rs m ext:
+  all_fallthrough ge sp exits rs m ->
+  seval_condition ge sp (si_cond ext) (si_scondargs ext) (si_smem (si_elocal ext)) rs m = Some false ->
+  all_fallthrough ge sp (ext::exits) rs m.
+Proof.
+  intros. unfold all_fallthrough in *. intros.
+  inv H1; eauto.
+Qed.
+  
+Lemma sistep_preserves_sabort i ge sp rs m st st': 
+  sistep i st = Some st' ->
+  sabort ge sp st rs m -> sabort ge sp st' rs m.
+Proof.
+  intros SISTEP ABORT.
+  destruct i; simpl in SISTEP; try discriminate; inv SISTEP; unfold sabort; simpl.
+  (* NOP *)
+  * destruct ABORT as [(ALLF & ABORTL) | (ext0 & lx0 & ALLFU & ABORTE)].
+    - left. constructor; eauto.
+    - right. exists ext0, lx0. constructor; eauto.
+  (* OP *)
+  * destruct ABORT as [(ALLF & ABORTL) | (ext0 & lx0 & ALLFU & ABORTE)].
+    - left. constructor; eauto. eapply slocal_set_sreg_preserves_sabort_local; eauto.
+    - right. exists ext0, lx0. constructor; eauto.
+  (* LOAD *)
+  * destruct ABORT as [(ALLF & ABORTL) | (ext0 & lx0 & ALLFU & ABORTE)].
+    - left. constructor; eauto. eapply slocal_set_sreg_preserves_sabort_local; eauto.
+    - right. exists ext0, lx0. constructor; eauto.
+  (* STORE *)
+  * destruct ABORT as [(ALLF & ABORTL) | (ext0 & lx0 & ALLFU & ABORTE)].
+    - left. constructor; eauto. eapply slocal_set_smem_preserves_sabort_local; eauto.
+    - right. exists ext0, lx0. constructor; eauto.
   (* COND *)
-  right. unfold sabort_exits in * |- *.
-  destruct H as (ext & H1 & H2).
-  simpl; exists ext; intuition.
+  * remember ({| si_cond := _; si_scondargs := _; si_elocal := _; si_ifso := _ |}) as ext.
+    destruct ABORT as [(ALLF & ABORTL) | (ext0 & lx0 & ALLFU & ABORTE)].
+    - destruct (seval_condition ge sp (si_cond ext) (si_scondargs ext)
+        (si_smem (si_elocal ext)) rs m) eqn:SEVAL; [destruct b|].
+      (* case true *)
+      + right. exists ext, (si_exits st).
+        constructor.
+        ++ constructor. econstructor; eauto. eauto.
+        ++ unfold sabort_exit. right. constructor; eauto.
+           subst. simpl. eauto.
+      (* case false *)
+      + left. constructor; eauto. eapply all_fallthrough_cons; eauto.
+      (* case None *)
+      + right. exists ext, (si_exits st). constructor.
+        ++ constructor. econstructor; eauto. eauto.
+        ++ unfold sabort_exit. left. eauto.
+    - right. exists ext0, lx0. constructor; eauto. eapply all_fallthrough_upto_exit_cons; eauto.
 Qed.
 
 Lemma sistep_WF i st:
