@@ -106,26 +106,7 @@ Definition all_fallthrough ge sp (lx: list sistate_exit) rs0 m0: Prop :=
   forall ext, List.In ext lx ->
   seval_condition ge sp ext.(si_cond) ext.(si_scondargs) ext.(si_elocal).(si_smem) rs0 m0 = Some false.
 
-(* TOO WEAK DEFINITION !
-Definition sabort_exits ge sp (lx: list sistate_exit) rs0 m0: Prop :=
-  exists ext,  List.In ext lx
-    /\ seval_condition ge sp ext.(si_cond) ext.(si_scondargs) ext.(si_elocal).(si_smem) rs0 m0 = None.
-*)
-
-(* Inductive sabort_exits (ge: RTL.genv) (sp: val) (lx: list sistate_exit) (rs: regset) (m: mem) : Prop :=
-   sabort_exits_on_cond: forall ext lx',
-     is_tail (ext::lx') lx ->
-     all_fallthrough ge sp lx' rs m ->
-     seval_condition ge sp (si_cond ext) (si_scondargs ext) ext.(si_elocal).(si_smem) rs m = None ->
-     sabort_exits ge sp lx rs m
- | sabort_exits_after_cond: forall ext lx',
-     is_tail (ext::lx') lx ->
-     all_fallthrough ge sp lx' rs m ->
-     seval_condition ge sp (si_cond ext) (si_scondargs ext) ext.(si_elocal).(si_smem) rs m = Some true ->
-     sabort_local ge sp (si_elocal ext) rs m ->
-     sabort_exits ge sp lx rs m. *)
-
-(* Semantic of an exit in pseudo code:
+(** Semantic of an exit in pseudo code:
      if si_cond (si_condargs)
        si_elocal; goto if_so
      else ()
@@ -148,7 +129,7 @@ Record sistate := { si_pc: node; si_exits: list sistate_exit; si_local: sistate_
 Definition all_fallthrough_upto_exit ge sp ext lx' lx rs m : Prop :=
   is_tail (ext::lx') lx /\ all_fallthrough ge sp lx' rs m.
 
-(* Semantic of a sistate in pseudo code:
+(** Semantic of a sistate in pseudo code:
      si_exit1; si_exit2; ...; si_exitn;
      si_local; goto si_pc *)
 
@@ -164,24 +145,11 @@ Definition ssem (ge: RTL.genv) (sp:val) (st: sistate) (rs: regset) (m: mem) (is:
     ssem_exit ge sp ext rs m is.(irs) is.(imem) is.(ipc)
     /\ all_fallthrough_upto_exit ge sp ext lx st.(si_exits) rs m.
 
-(* Inductive ssem_exits (ge: RTL.genv) (sp: val) (lx: list sistate_exit) (rs: regset) (m: mem) rs' m' (pc': node) : Prop :=
-  ssem_exits_intro: forall ext lx',
-    is_tail (ext::lx') lx ->
-    all_fallthrough ge sp lx' rs m ->
-    seval_condition ge sp (si_cond ext) (si_scondargs ext) ext.(si_elocal).(si_smem) rs m = Some true ->
-    ssem_local ge sp (si_elocal ext) rs m rs' m' ->
-    (si_ifso ext) = pc' ->
-    ssem_exits ge sp lx rs m rs' m' pc'. *)
-
 Definition sabort (ge: RTL.genv) (sp: val) (st: sistate) (rs: regset) (m: mem): Prop :=
   (* No early exit was met but we aborted on the si_local *)
   (all_fallthrough ge sp st.(si_exits) rs m /\ sabort_local ge sp st.(si_local) rs m)
   (* OR we aborted on an evaluation of one of the early exits *)
   \/ (exists ext lx, all_fallthrough_upto_exit ge sp ext lx st.(si_exits) rs m /\ sabort_exit ge sp ext rs m).
-
-(* Definition sabort (ge: RTL.genv) (sp:val) (st: sistate) (rs0: regset) (m0: mem): Prop :=
-    (all_fallthrough ge sp st.(si_exits) rs0 m0 /\ sabort_local ge sp st.(si_local) rs0 m0)
-    \/ sabort_exits ge sp st.(si_exits) rs0 m0. *)
 
 Definition ssem_opt ge sp (st: sistate) rs0 m0 (ois: option istate): Prop :=
   match ois with
@@ -206,15 +174,6 @@ Definition istate_eq ist1 ist2 :=
   ist1.(ipc) = ist2.(ipc) /\
   (forall r, (ist1.(irs)#r) = ist2.(irs)#r) /\ 
   ist1.(imem) = ist2.(imem).
-
-(* TODO: is it useful 
-Lemma has_not_yet_exit_cons_split ge sp ext lx rs0 m0:
-   all_fallthrough ge sp (ext::lx) rs0 m0 <-> 
-    (seval_condition ge sp ext.(the_cond) ext.(cond_args) ext.(exit_ist).(si_smem) rs0 m0 = Some false /\ all_fallthrough ge sp lx rs0 m0).
-Proof.
-  unfold all_fallthrough; simpl; intuition (subst; auto).
-Qed.
-*)
 
 Lemma all_fallthrough_noexit ge sp ext lx rs0 m0 rs m pc:
   ssem_exit ge sp ext rs0 m0 rs m pc ->
@@ -303,7 +262,6 @@ Proof.
   destruct (ssem_local_determ ge sp (si_elocal ext) rs0 m0 rs1 m1 rs2 m2); auto.
 Qed.
 
-(* Actually this lemma isn't used *)
 Remark is_tail_inv_left {A: Type} (a a': A) l l':
   is_tail (a::l) (a'::l') ->
   (a = a' /\ l = l') \/ (In a l' /\ is_tail l (a'::l')).
@@ -373,14 +331,43 @@ Proof.
   - destruct H as (ext & lx & ALLFU & SABORT). inv ALLFU. eapply ssem_local_exclude_sabort_exit; eauto.
 Qed.
 
+Lemma is_tail_revcons_left {A: Type}:
+  forall l l' (a: A),
+  ~ (In a l') ->
+  is_tail l' (a::l) ->
+  is_tail (a::l') (a::l).
+Proof.
+  induction l.
+  - intros l' a NOTIN TAIL. inv TAIL.
+    + contradict NOTIN. econstructor; eauto.
+    + inv H1. econstructor; eauto.
+  - intros l' b NOTIN TAIL. inv TAIL.
+    + contradict NOTIN. repeat (econstructor; eauto).
+    +
+Abort.
+
 Lemma is_tail_exists {A: Type}:
   forall l l' (a' a: A),
   In a' l ->
   is_tail (a'::l') (a::l) ->
-  exists x, is_tail (x::a'::l') (a::l).
+     (a' = a /\ l' = l)
+  \/ (exists x, In x (a::l) /\ is_tail (x::a'::l') (a::l)).
 Proof.
-Admitted. (* should be provable by inference on l ? hopefully *)
-
+  induction l.
+  - intros. inv H.
+  - intros l' a' b INH TAIL. destruct INH as [EQA|INH]; subst.
+    + inv TAIL.
+      ++ left. econstructor; eauto.
+      ++ admit.
+    + inv TAIL.
+      ++ left. repeat (econstructor; eauto).
+      ++ eapply IHl in INH; eauto. inv INH.
+        +++ inv H. right. exists b. constructor.
+            * repeat (econstructor; eauto).
+            * econstructor; eauto.
+        +++ right. destruct H as (x & INX & TAIL). exists x.
+            constructor. eapply in_cons; eauto. eapply is_tail_cons; eauto.  
+Abort.
 
 Remark ssem_exit_fallthrough_upto_exit' ge sp ext ext' lx lx' exits rs m rs' m' pc':
   ssem_exit ge sp ext rs m rs' m' pc' ->
@@ -397,7 +384,11 @@ Proof.
     destruct TAIL2 as (INEXT & _). eapply ALLFU' in INEXT. congruence.
   - destruct (is_tail_inv_left ext' ext lx' lx) as [EQ|TAIL2]; eauto.
     + left. intuition eauto.
-    + right. destruct TAIL2 as (INN & TAIL2). eapply is_tail_exists; eauto.
+    + right. destruct TAIL2 as (INN & TAIL2).
+      exploit (is_tail_exists lx); eauto.
+      intros H'. inv H'.
+      * inv H0. eapply ALLFU in INN. congruence. (* absurd case *)
+      * destruct H0 as (x & _ & TAIL3). eauto.
 Qed.
 
 Lemma ssem_exit_fallthrough_upto_exit ge sp ext ext' lx lx' exits rs m rs' m' pc':
