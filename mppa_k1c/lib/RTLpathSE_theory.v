@@ -95,7 +95,8 @@ Definition sabort_local (ge: RTL.genv) (sp:val) (st: sistate_local) (rs0: regset
   \/ exists (r: reg), seval_sval ge sp (st.(si_sreg) r) rs0 m0 = None.
 
 (* Syntax and semantics of symbolic exit states *)
-Record sistate_exit := { si_cond: condition; si_scondargs: list_sval; si_elocal: sistate_local; si_ifso: node }.
+Record sistate_exit := mk_sistate_exit
+  { si_cond: condition; si_scondargs: list_sval; si_elocal: sistate_local; si_ifso: node }.
 
 Definition seval_condition ge sp (cond: condition) (lsv: list_sval) (sm: smem) rs0 m0 : option bool :=
   SOME args <- seval_list_sval ge sp lsv rs0 m0 IN
@@ -502,7 +503,7 @@ Proof.
   intros. unfold all_fallthrough in *. intros.
   inv H1; eauto.
 Qed.
-  
+
 Lemma sistep_preserves_sabort i ge sp rs m st st': 
   sistep i st = Some st' ->
   sabort ge sp st rs m -> sabort ge sp st' rs m.
@@ -566,18 +567,21 @@ Proof.
   intros (PRE & MEM & REG) NYE.
   destruct i; simpl; auto.
   + (* Nop *)
-    unfold ssem, ssem_local; simpl; try_simplify_someHyps.
+    constructor; [|constructor]; simpl; auto.
+    constructor; auto.
   + (* Op *)
     inversion_SOME v; intros OP; simpl.
-    - unfold ssem, ssem_local; simpl; intuition.
-      * exploit REG. try_simplify_someHyps.
-      * destruct (Pos.eq_dec r r0); [|rewrite Regmap.gso; auto].
-        subst; rewrite Regmap.gss; simpl; auto.
+    - constructor; [|constructor]; simpl; auto.
+      constructor; simpl; auto.
+      * constructor; auto. congruence.
+      * constructor; auto.
+        intro r0. destruct (Pos.eq_dec r r0); [|rewrite Regmap.gso; auto].
+        subst. rewrite Regmap.gss; simpl; auto.
         erewrite seval_list_sval_inj; simpl; auto.
         try_simplify_someHyps.
-    - unfold sabort, sabort_local; simpl. 
-      left. right. right.
-      exists r. destruct (Pos.eq_dec r r); try congruence.
+    - left. constructor; simpl; auto.
+      unfold sabort_local. right. right.
+      simpl. exists r. destruct (Pos.eq_dec r r); try congruence.
       simpl. erewrite seval_list_sval_inj; simpl; auto.
       try_simplify_someHyps.
   + (* LOAD *) admit. (* FIXME *)
@@ -608,12 +612,12 @@ Proof.
           erewrite REG.
           try_simplify_someHyps.
       - unfold sabort, sabort_local; simpl.
-        left. right. left.
+        left. constructor; auto. right. left.
         erewrite seval_list_sval_inj; simpl; auto.
         erewrite REG.
         try_simplify_someHyps. }
     { unfold sabort, sabort_local; simpl.
-      left. right. left.
+      left. constructor; auto. right. left.
       erewrite seval_list_sval_inj; simpl; auto.
       erewrite ADD; simpl; auto. }
    + (* COND *)
@@ -621,8 +625,9 @@ Proof.
     Local Hint Unfold ssem_local: core.
     inversion_SOME b; intros COND.
     { destruct b; simpl; unfold ssem, ssem_local; simpl.
-      - intros; econstructor; eauto; simpl.
-        unfold seval_condition.
+      - remember (mk_sistate_exit _ _ _ _) as ext. exists ext, (si_exits st).
+        constructor; constructor; subst; simpl; auto.
+        unfold seval_condition. subst; simpl.
         erewrite seval_list_sval_inj; simpl; auto.
         try_simplify_someHyps.
       - intuition. unfold all_fallthrough in * |- *. simpl.
@@ -630,11 +635,13 @@ Proof.
         unfold seval_condition.
         erewrite seval_list_sval_inj; simpl; auto.
         try_simplify_someHyps. }
-    { unfold sabort, sabort_exits; simpl.
-      right. eexists; intuition eauto. simpl.
-        unfold seval_condition.
-        erewrite seval_list_sval_inj; simpl; auto.
-        try_simplify_someHyps. }
+    { unfold sabort. simpl. right.
+      remember (mk_sistate_exit _ _ _ _) as ext. exists ext, (si_exits st).
+      constructor; [constructor; subst; simpl; auto|].
+      left. subst; simpl; auto.
+      unfold seval_condition.
+      erewrite seval_list_sval_inj; simpl; auto.
+      try_simplify_someHyps. }
 Admitted.
 
 Lemma sistep_correct_None ge sp i st rs0 m0 rs m:
