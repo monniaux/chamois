@@ -25,7 +25,7 @@ Hypothesis eval_operation_mem_irrel: forall (ge: RTL.genv) sp o args m1 m2, mem_
 Inductive sval :=
   | Sinput (r: reg)
   | Sop (op:operation) (lsv: list_sval)  (sm: smem) (* TODO for the implementation: add an additionnal case without dependency on sm*)
-  | Sload (sm: smem) (chunk:memory_chunk) (addr:addressing) (lsv:list_sval) 
+  | Sload (sm: smem) (trap: trapping_mode) (chunk:memory_chunk) (addr:addressing) (lsv:list_sval) 
 with list_sval := 
   | Snil
   | Scons (sv: sval) (lsv: list_sval)
@@ -46,7 +46,6 @@ Fixpoint list_sval_inj (l: list sval): list_sval :=
 
 Local Open Scope option_monad_scope.
 
-(* FIXME - add non trapping load eval *)
 Fixpoint seval_sval (ge: RTL.genv) (sp:val) (sv: sval) (rs0: regset) (m0: mem): option val :=
   match sv with
   | Sinput r => Some (rs0#r)
@@ -54,11 +53,25 @@ Fixpoint seval_sval (ge: RTL.genv) (sp:val) (sv: sval) (rs0: regset) (m0: mem): 
      SOME args <- seval_list_sval ge sp l rs0 m0 IN
      SOME m <- seval_smem ge sp sm rs0 m0 IN
      eval_operation ge sp op args m
-  | Sload sm chunk addr lsv =>
-     SOME args <- seval_list_sval ge sp lsv rs0 m0 IN
-     SOME a <- eval_addressing ge sp addr args IN
-     SOME m <- seval_smem ge sp sm rs0 m0 IN
-     Mem.loadv chunk m a 
+  | Sload sm trap chunk addr lsv =>
+      match trap with
+      | TRAP =>
+          SOME args <- seval_list_sval ge sp lsv rs0 m0 IN
+          SOME a <- eval_addressing ge sp addr args IN
+          SOME m <- seval_smem ge sp sm rs0 m0 IN
+          Mem.loadv chunk m a
+      | NOTRAP =>
+          SOME args <- seval_list_sval ge sp lsv rs0 m0 IN
+          match (eval_addressing ge sp addr args) with
+          | None => Some (default_notrap_load_value chunk)
+          | Some a =>
+              SOME m <- seval_smem ge sp sm rs0 m0 IN
+              match (Mem.loadv chunk m a) with
+              | None => Some (default_notrap_load_value chunk)
+              | Some val => Some val
+              end
+          end
+      end
   end
 with seval_list_sval (ge: RTL.genv) (sp:val) (lsv: list_sval) (rs0: regset) (m0: mem): option (list val) :=
   match lsv with
@@ -429,10 +442,10 @@ Definition sistep (i: instruction) (st: sistate): option sistate :=
       let vargs := list_sval_inj (List.map prev.(si_sreg) args) in
       let next := slocal_set_sreg prev dst (Sop op vargs prev.(si_smem)) in
       sist_set_local st pc' next
-  | Iload _ chunk addr args dst pc' =>
+  | Iload trap chunk addr args dst pc' =>
       let prev := st.(si_local) in
       let vargs := list_sval_inj (List.map prev.(si_sreg) args) in
-      let next := slocal_set_sreg prev dst (Sload prev.(si_smem) chunk addr vargs) in
+      let next := slocal_set_sreg prev dst (Sload prev.(si_smem) trap chunk addr vargs) in
       sist_set_local st pc' next
   | Istore chunk addr args src pc' =>
       let prev := st.(si_local) in
@@ -598,8 +611,10 @@ Proof.
           constructor; constructor; simpl; auto. congruence. intro r0.
           destruct (Pos.eq_dec r r0); [|rewrite Regmap.gso; auto].
           subst; rewrite Regmap.gss; simpl.
-          erewrite seval_list_sval_inj; simpl; auto.
-          try_simplify_someHyps.
+          inversion_SOME args; intros ARGS. 2: admit. (* TODO - continue *)
+          admit.
+(*           erewrite seval_list_sval_inj; simpl; auto.
+          try_simplify_someHyps. *)
       - explore_destruct; unfold sabort, sabort_local; simpl.
         * unfold sabort. simpl. left. constructor; auto.
           right. right. exists r. simpl. destruct (Pos.eq_dec r r); try congruence.
@@ -610,7 +625,7 @@ Proof.
           destruct (Pos.eq_dec r r0); [|rewrite Regmap.gso; auto].
           subst; rewrite Regmap.gss; simpl.
           erewrite seval_list_sval_inj; simpl; auto.
-          try_simplify_someHyps. admit. (* FIXME - need to add default_notrap_load_value *)
+          try_simplify_someHyps. admit.
      } { admit. }    
 (*     inversion_SOME a0; intros ADD.
     { inversion_SOME v; intros LOAD; simpl.
