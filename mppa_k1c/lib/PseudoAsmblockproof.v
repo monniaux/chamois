@@ -640,7 +640,7 @@ Qed.
 (** A few tactics *)
 
 Local Hint Resolve functions_transl symbols_preserved
-  (* agree_next_addr *) agree_mregs agree_set_mreg_parallel agree_undef_regs agree_set_other agree_change_sp
+  agree_next_addr agree_mregs agree_set_mreg_parallel agree_undef_regs agree_set_other agree_change_sp
   agree_sp_def agree_set_from_Machrs agree_set_pair agree_undef_caller_save_regs agree_set_res f_equal Ptrofs.repr_unsigned parent_sp_def
   builtin_args_match external_call_symbols_preserved: core.
 
@@ -930,14 +930,96 @@ Proof.
   econstructor; eauto.
 Qed.
 
+Lemma prologue_preserves_pc: forall f rs0 m0 rs1 m1,
+  exec_prologue f 0 rs0 m0 = Next rs1 m1 ->
+  rs1 PC = rs0 PC.
+Proof.
+admit.
+Admitted.
+
 Lemma step_simulation s1 t s1':
   Machblock.step rao ge s1 t s1' ->
   forall s2, match_states s1 s2 ->
   (exists s2', plus (step next) tge s2 t s2' /\ match_states s1' s2') \/ ((measure s1' < measure s1)%nat /\ t = E0 /\ match_states s1' s2).
 Proof.
   intros STEP s2 MATCH; destruct MATCH.
-  - exploit inst_step_simulation; eauto. 
-  - admit. (* TODO: simulation du premier bloc (avec prologue) *)
+  - exploit inst_step_simulation; eauto.
+  - (* TODO: simulation du premier bloc (avec prologue) *)
+    (* Need to prove left part since the right is unprovable:
+     * measure s1' < measure (Machblock.State ...) which basically asks us to
+     * show that measure s1' < 0. Which is impossible for natural numbers.
+     *)
+    left.
+    eexists; split. (* so that we can proceed *)
+    + (* prove step *)
+      (* One Machblock.step is simulated with one PseudoAsmblock.step *)
+      apply plus_one.
+      (* The first block, including the prologue, is internal
+       * An internal PseudoAsmblock.step consists of
+       * 1) executing the prologue (if first block of MB function)
+       * 2) executing the basic block (body step)
+       * 3) execute the exit step *)
+
+      (* Uncover body- and exit step of MB *)
+      inv STEP.
+
+      (* Show step simulation on tf not f *)
+      exploit functions_translated; eauto;
+      intros (tf & FINDtf & TRANSf);
+      monadInv TRANSf.
+
+      (* (1) given by PROL
+       * (2) body step *)
+      exploit body_step_simulation; eauto; unfold transf_function; auto.
+      intros (rs0' & BODY & AG0 & AGPC).
+
+      (* (3) exit step *)
+      exploit prologue_preserves_pc; eauto. intros AGPC'.
+
+      assert (next_addr next (transl_function f) rs0' =
+              Some (Vptr fb (Ptrofs.repr (next (transl_function f)
+                            (Ptrofs.unsigned Ptrofs.zero))))). {
+        unfold next_addr. rewrite AGPC. rewrite AGPC'. rewrite ATPC. reflexivity.
+      }
+
+      assert (is_pos next (transl_function f)
+                     (next (transl_function f) (Ptrofs.unsigned Ptrofs.zero))
+                     c). {
+        eapply Next_pos; rewrite Ptrofs.unsigned_zero.
+
+
+        exploit (transf_function_def f). unfold transf_function; auto.
+        unfold insert_implicit_prologue. destruct (has_header (fn_code f)).
+        - (* if we were doing this for f instead of (transl_function f) this
+           * would be trivial since H3 says that bb :: cc = fn_code f
+           * The same is true if fn_code (transl_function f) does not have a
+           * header -> is equal to fn_code f
+           * Recalling the comment from the top of the file "In the actual
+           * Asmblock code, the prologue will be inserted in the first block of
+           * the function. But, this block should have an empty header."
+           * it seems that a header in the prologue should be impossible?! *)
+           intros fn_code_tf; rewrite <- H3 in fn_code_tf. admit.
+        - intros fn_code_tf. rewrite H3; rewrite <- fn_code_tf. apply First_pos.
+      }
+
+      exploit exit_step_simulation; eauto. {
+        apply transl_code_at_pc_intro; eauto.
+        rewrite Ptrofs.unsigned_zero; erewrite is_pos_unsigned_repr; eauto. }
+      intros (rs1' & m1' & EXIT & MATCH).
+
+      eapply exec_step_internal; eauto.
+      * apply is_pos_simplify; eauto.
+        (* Basically the same problem as before with fn_code tf potentially
+         * containing a header. *)
+         admit.
+      * eapply exec_bblock_all; eauto. admit.
+        (* TODO Move exploits above eexists; split. *)
+    + (* prove ~ *)
+      (* I believe we will first have to show that executing the prolgoue
+       * matches the initial MB state.
+       * Then showing that after the bblock is simulated the states still
+       * match *)
+       admit.
   - inv STEP; simpl; exploit functions_translated; eauto;
     intros (tf0 & FINDtf & TRANSf);
     monadInv TRANSf.
