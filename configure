@@ -838,6 +838,15 @@ RESPONSEFILE="none"
 EOF
 fi
 
+if [ "$arch" = "aarch64" ]; then
+cat >> Makefile.config <<EOF
+ARCHDIRS=$arch mppa_k1c/lib mppa_k1c/abstractbb mppa_k1c/abstractbb/Impure
+BACKENDLIB=Machblock.v Machblockgen.v Machblockgenproof.v OptionMonad.v IterList.v PseudoAsmblock.v PseudoAsmblockproof.v ForwardSimulationBlock.v \\
+    AbstractBasicBlocksDef.v SeqSimuTheory.v ImpSimuTest.v Parallelizability.v\\
+    ImpConfig.v ImpCore.v ImpExtern.v ImpHCons.v ImpIO.v ImpLoops.v ImpMonads.v ImpPrelude.v
+EOF
+fi
+
 if [ "$arch" = "mppa_k1c" ]; then
 cat >> Makefile.config <<EOF
 ARCHDIRS=$arch $arch/lib $arch/abstractbb $arch/abstractbb/Impure
