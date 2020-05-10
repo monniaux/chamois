@@ -937,6 +937,47 @@ Proof.
 admit.
 Admitted.
 
+Lemma is_pos_next_zero bb c fb f
+  (FIND : Genv.find_funct_ptr ge fb = Some (Internal f))
+  (FN_HEAD : bb :: c = fn_code f):
+  is_pos next (transl_function f) (next (transl_function f) (Ptrofs.unsigned Ptrofs.zero)) (if has_header (fn_code f) then bb::c else c).
+Proof.
+  exploit (transf_function_def f). unfold transf_function; auto.
+  unfold insert_implicit_prologue.
+  intros fn_code_tf; destruct (has_header (fn_code f));
+  eapply Next_pos; rewrite Ptrofs.unsigned_zero;
+  rewrite FN_HEAD; rewrite <- fn_code_tf; apply First_pos.
+Qed.
+
+Lemma prologue_simulation_no_header_step t s1' s sp fb ms f m1 rs0 m0 rs1 
+  (STACKS : match_stack s)
+  (AG : agree ms sp rs1)
+  (ATPC : rs0 PC = Vptr fb Ptrofs.zero)
+  (ATLR : rs0 RA = parent_ra s)
+  (FIND : Genv.find_funct_ptr ge fb = Some (Internal f))
+  (PROL : exec_prologue f 0 rs0 m0 = Next rs1 m1)
+  (STEP : Machblock.step rao ge (Machblock.State s fb sp (fn_code f) ms m1) t s1')
+  (NO_HEADER: has_header (fn_code f) = false):
+  exists s2' : state, step next tge {| _rs := rs0; _m := m0 |} t s2' /\ match_states s1' s2'.
+Proof.
+  admit.
+Admitted.
+
+Lemma prologue_simulation_header_last_step t s1' s sp fb ms f m1 rs0 m0 rs1 
+  (STACKS : match_stack s)
+  (AG : agree ms sp rs1)
+  (ATPC : rs0 PC = Vptr fb Ptrofs.zero)
+  (ATLR : rs0 RA = parent_ra s)
+  (FIND : Genv.find_funct_ptr ge fb = Some (Internal f))
+  (PROL : exec_prologue f 0 rs0 m0 = Next rs1 m1)
+  (STEP : Machblock.step rao ge (Machblock.State s fb sp (fn_code f) ms m1) t s1')
+  (NO_HEADER: has_header (fn_code f) = true):
+  exists s2' : state, step next tge {| _rs := rs1; _m := m1 |} t s2' /\ match_states s1' s2'.
+Proof.
+  admit.
+Admitted.
+
+
 Lemma step_simulation s1 t s1':
   Machblock.step rao ge s1 t s1' ->
   forall s2, match_states s1 s2 ->
@@ -950,10 +991,13 @@ Proof.
      * show that measure s1' < 0. Which is impossible for natural numbers.
      *)
     left.
+
+(* REM SYLVAIN: do not start with this... You should wait to have everything ready for the "steps"
     eexists; split. (* so that we can proceed *)
     + (* prove step *)
       (* One Machblock.step is simulated with one PseudoAsmblock.step *)
       apply plus_one.
+*)
       (* The first block, including the prologue, is internal
        * An internal PseudoAsmblock.step consists of
        * 1) executing the prologue (if first block of MB function)
@@ -982,6 +1026,7 @@ Proof.
         unfold next_addr. rewrite AGPC. rewrite AGPC'. rewrite ATPC. reflexivity.
       }
 
+      (* REM Sylvain: wrong lemma. See [is_pos_next_zero] lemma above 
       assert (is_pos next (transl_function f)
                      (next (transl_function f) (Ptrofs.unsigned Ptrofs.zero))
                      c). {
@@ -1007,6 +1052,7 @@ Proof.
         rewrite Ptrofs.unsigned_zero; erewrite is_pos_unsigned_repr; eauto. }
       intros (rs1' & m1' & EXIT & MATCH).
 
+(*
       eapply exec_step_internal; eauto.
       * apply is_pos_simplify; eauto.
         (* Basically the same problem as before with fn_code tf potentially
@@ -1018,8 +1064,8 @@ Proof.
       (* I believe we will first have to show that executing the prolgoue
        * matches the initial MB state.
        * Then showing that after the bblock is simulated the states still
-       * match *)
-       admit.
+       * match *) *) *)
+       admit. 
   - inv STEP; simpl; exploit functions_translated; eauto;
     intros (tf0 & FINDtf & TRANSf);
     monadInv TRANSf.
