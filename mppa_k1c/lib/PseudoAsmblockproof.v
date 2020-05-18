@@ -960,8 +960,43 @@ Lemma prologue_simulation_no_header_step t s1' s sp fb ms f m1 rs0 m0 rs1
   (NO_HEADER: has_header (fn_code f) = false):
   exists s2' : state, step next tge {| _rs := rs0; _m := m0 |} t s2' /\ match_states s1' s2'.
 Proof.
-  admit.
-Admitted.
+  inv STEP.
+
+  exploit functions_translated; eauto;
+  intros (tf & FINDtf & TRANSf); monadInv TRANSf.
+  assert (fn_code f = fn_code (transl_function f)) as TF_CODE. {
+    unfold transl_function; simpl; unfold insert_implicit_prologue;
+    rewrite NO_HEADER; trivial.
+  }
+
+  exploit body_step_simulation; eauto; unfold transf_function; auto.
+  intros (rs0' & BODY & AG0 & AGPC).
+
+  exploit prologue_preserves_pc; eauto.
+  intros AGPC'.
+
+  exploit is_pos_next_zero; eauto.
+  intros IS_POS.
+
+  exploit transl_code_at_pc_intro; eauto; unfold transf_function; auto. {
+    rewrite Ptrofs.unsigned_zero; erewrite is_pos_unsigned_repr; eauto.
+  } rewrite NO_HEADER; intros TRANSL_CODE.
+
+  assert (next_addr next (transl_function f) rs0' =
+          Some (Vptr fb (Ptrofs.repr (next (transl_function f)
+                        (Ptrofs.unsigned Ptrofs.zero))))) as NEXT_ADDR. {
+    unfold next_addr. rewrite AGPC. rewrite AGPC'. rewrite ATPC. reflexivity.
+  }
+
+  exploit exit_step_simulation; eauto.
+  intros (? & ? & EXIT_STEP & MATCH_EXIT).
+
+  exploit exec_bblock_all; eauto.
+  intros EXEC_BBLOCK.
+
+  exploit exec_step_internal; eauto.
+  apply is_pos_simplify; eauto. rewrite H3; rewrite TF_CODE; apply First_pos.
+Qed.
 
 Lemma prologue_simulation_header_last_step t s1' s sp fb ms f m1 rs0 m0 rs1 
   (STACKS : match_stack s)
