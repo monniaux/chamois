@@ -975,17 +975,17 @@ Proof.
   exploit prologue_preserves_pc; eauto.
   intros AGPC'.
 
-  exploit is_pos_next_zero; eauto.
+  exploit is_pos_next_zero; eauto; rewrite NO_HEADER.
   intros IS_POS.
 
   exploit transl_code_at_pc_intro; eauto; unfold transf_function; auto. {
     rewrite Ptrofs.unsigned_zero; erewrite is_pos_unsigned_repr; eauto.
-  } rewrite NO_HEADER; intros TRANSL_CODE.
+  } intros TRANSL_CODE.
 
   assert (next_addr next (transl_function f) rs0' =
           Some (Vptr fb (Ptrofs.repr (next (transl_function f)
                         (Ptrofs.unsigned Ptrofs.zero))))) as NEXT_ADDR. {
-    unfold next_addr. rewrite AGPC. rewrite AGPC'. rewrite ATPC. reflexivity.
+    unfold next_addr; rewrite AGPC; rewrite AGPC'; rewrite ATPC; reflexivity.
   }
 
   exploit exit_step_simulation; eauto.
