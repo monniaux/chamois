@@ -1015,10 +1015,106 @@ Lemma prologue_simulation_header_last_step t s1' s sp fb ms f m1 rs0 m0 rs1
   (PROL : exec_prologue f 0 rs0 m0 = Next rs1 m1)
   (STEP : Machblock.step rao ge (Machblock.State s fb sp (fn_code f) ms m1) t s1')
   (NO_HEADER: has_header (fn_code f) = true):
-  exists s2' : state, step next tge {| _rs := rs1; _m := m1 |} t s2' /\ match_states s1' s2'.
+  exists s2' : state, plus (step next) tge {| _rs := rs0; _m := m0 |} t s2' /\ match_states s1' s2'.
 Proof.
-  admit.
-Admitted.
+  inv STEP.
+
+  (* FIRST STEP *)
+  exploit functions_translated; eauto;
+  intros (tf & FINDtf & TRANSf); monadInv TRANSf.
+  exploit transf_function_def; eauto; unfold transf_function; auto;
+  unfold insert_implicit_prologue; rewrite NO_HEADER; intros TF_CODE.
+
+  exploit is_pos_next_zero; eauto; rewrite NO_HEADER; rewrite H3;
+  intros IS_POS.
+
+  exploit prologue_preserves_pc; eauto.
+  intros AGPC'.
+
+  assert ( next_addr next (transl_function f) rs1
+         = Some (Vptr fb (Ptrofs.repr (next (transl_function f) (Ptrofs.unsigned Ptrofs.zero))))
+         ) as NEXT_ADDR0. { unfold next_addr; rewrite AGPC'; rewrite ATPC; trivial. }
+
+  exploit exec_nil_body; intros BODY0.
+  assert ((body {| header := nil; body := nil; exit := None |}) = nil) as NIL; auto.
+  rewrite <- NIL in BODY0.
+
+  exploit exec_None_exit; intros EXIT0.
+  assert ((exit {| header := nil; body := nil; exit := None |}) = None) as NONE; auto.
+  rewrite <- NONE in EXIT0.
+
+  exploit exec_bblock_all; eauto;
+  intros BBLOCK0.
+
+  exploit exec_step_internal; eauto. rewrite <- TF_CODE; apply First_pos.
+  intros STPE0.
+
+  clear BODY0 BBLOCK0 EXIT0.
+
+  (* SECOND step *)
+
+  exploit (mkagree ms sp
+            (rs1 # PC <- (Vptr fb (Ptrofs.repr (next (transl_function f)
+                         (Ptrofs.unsigned Ptrofs.zero)))))); eauto.
+  apply (agree_sp ms); apply agree_set_other; eauto.
+  intros AGSTH.
+
+  exploit body_step_simulation; info_eauto; unfold transf_function; auto.
+  intros (rs0' & BODY1 & AG0 & AGPC).
+
+  assert (next_addr next (transl_function f) rs0' =
+          Some
+  (Vptr fb
+     (Ptrofs.repr
+        (next (transl_function f)
+           (Ptrofs.unsigned
+              (Ptrofs.repr (next (transl_function f) (Ptrofs.unsigned Ptrofs.zero))))))))
+         as NEXT_ADDR1. {
+    unfold next_addr. rewrite AGPC; reflexivity.
+  }
+
+  assert (IS_POS' := IS_POS).
+  rewrite <- H3 in IS_POS'; apply Next_pos in IS_POS'.
+  exploit transl_code_at_pc_intro; info_eauto; unfold transf_function; auto. {
+    rewrite Ptrofs.unsigned_zero; erewrite is_pos_unsigned_repr; eauto.
+    assert (0 < next (transl_function f) 0) as Z0. { apply next_progress. }
+    assert ( next (transl_function f) 0
+           < next (transl_function f) (next (transl_function f) 0)
+           ) as Z1. { apply next_progress. }
+    rewrite <- Z1. exact Z0.
+  } intros TRANSL_CODE1.
+
+  exploit exit_step_simulation; info_eauto.
+  rewrite Ptrofs.unsigned_repr.
+  2: {
+    assert(max_pos (transl_function f) <= Ptrofs.max_unsigned) as MAX_POS. {
+      eapply functions_bound_max_pos; eauto.
+    }
+    rewrite <- MAX_POS.
+    eapply is_pos_bound_pos; eauto.
+  }
+  exact TRANSL_CODE1.
+  intros (? & ? & EXIT_STEP & MATCH_EXIT).
+
+  exploit (trivial_exec_prologue (transl_function f) (Ptrofs.repr (next (transl_function f) (Ptrofs.unsigned Ptrofs.zero)))). {
+    rewrite Ptrofs.unsigned_zero; erewrite is_pos_unsigned_repr; eauto.
+  } intros NO_PROL.
+
+  exploit exec_bblock_all; eauto; intros BBLOCK1.
+
+  clear AGPC.
+  rewrite <- H3 in IS_POS.
+  exploit (exec_step_internal next tge fb
+                              (Ptrofs.repr (next (transl_function f) (Ptrofs.unsigned Ptrofs.zero)))
+                              (transl_function f)
+                              bb c); simplify_regmap; eauto.
+
+  intros STEP1.
+
+  eexists; split.
+  + eapply plus_two; eauto.
+  + auto.
+Qed.
 
 
 Lemma step_simulation s1 t s1':
