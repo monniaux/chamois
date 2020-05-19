@@ -572,6 +572,23 @@ Proof.
   intro H; inversion_clear H; simpl; auto.
 Qed.
 
+
+Lemma seval_list_sval_inj_not_none ge sp st rs0 m0 rs: forall l,
+  (forall r, List.In r l -> seval_sval ge sp (si_sreg (si_local st) r) rs0 m0 = Some rs # r) ->
+  seval_list_sval ge sp (list_sval_inj (map (si_sreg (si_local st)) l)) rs0 m0 = None ->
+  False.
+Proof.
+  induction l.
+  - intros. simpl in H0. discriminate.
+  - intros ALLR. simpl.
+    inversion_SOME v.
+    + intro SVAL. inversion_SOME lv; [discriminate|].
+      assert (forall r : reg, In r l -> seval_sval ge sp (si_sreg (si_local st) r) rs0 m0 = Some rs # r).
+      { intros r INR. eapply ALLR. right. assumption. }
+      intro SVALLIST. intro. eapply IHl; eauto.
+    + intros. exploit (ALLR a); [constructor; eauto|]. congruence.
+Qed.
+
 Lemma sistep_correct ge sp i st rs0 m0 rs m:
   ssem_local ge sp st.(si_local) rs0 m0 rs m ->
   all_fallthrough ge sp st.(si_exits) rs0 m0 ->
@@ -611,10 +628,10 @@ Proof.
           constructor; constructor; simpl; auto. congruence. intro r0.
           destruct (Pos.eq_dec r r0); [|rewrite Regmap.gso; auto].
           subst; rewrite Regmap.gss; simpl.
-          inversion_SOME args; intros ARGS. 2: admit. (* TODO - continue *)
-          admit.
-(*           erewrite seval_list_sval_inj; simpl; auto.
-          try_simplify_someHyps. *)
+          inversion_SOME args; intros ARGS; [|exploit seval_list_sval_inj_not_none; eauto; contradiction].
+          exploit seval_list_sval_inj; eauto. intro ARGS'. erewrite ARGS in ARGS'. inv ARGS'. rewrite ADD.
+          inversion_SOME m2. intro SMEM.
+          assert (m = m2) by congruence. subst. rewrite LOAD. reflexivity.
       - explore_destruct; unfold sabort, sabort_local; simpl.
         * unfold sabort. simpl. left. constructor; auto.
           right. right. exists r. simpl. destruct (Pos.eq_dec r r); try congruence.
@@ -685,6 +702,7 @@ Proof.
       erewrite seval_list_sval_inj; simpl; auto.
       try_simplify_someHyps. }
 Admitted.
+
 
 Lemma sistep_correct_None ge sp i st rs0 m0 rs m:
   ssem_local ge sp (st.(si_local)) rs0 m0 rs m ->
