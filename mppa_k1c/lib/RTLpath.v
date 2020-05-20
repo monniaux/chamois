@@ -43,7 +43,6 @@ Local Open Scope option_monad_scope.
 
 (** Internal instruction = instruction with a default successor in a path. *)
 
-(* FIXME - change successor based on prediction *)
 Definition default_succ (i: instruction): option node :=
   match i with
   | Inop s => Some s
@@ -54,7 +53,6 @@ Definition default_succ (i: instruction): option node :=
   | _ => None (* TODO: we could choose a successor for jumptable ? *)
   end.
 
-(* FIXME - change early_exit based on prediction *)
 Definition early_exit (i: instruction): option node := (* FIXME: for jumptable, replace [node] by [list node] *)
   match i with
   | Icond cond args ifso ifnot _ => Some ifso
