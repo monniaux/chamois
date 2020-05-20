@@ -930,12 +930,20 @@ Proof.
   econstructor; eauto.
 Qed.
 
+Lemma set_from_Machrs_preserves_pc: forall ms rs,
+  (set_from_Machrs ms rs) PC = rs PC.
+Proof. trivial. Qed.
+
 Lemma prologue_preserves_pc: forall f rs0 m0 rs1 m1,
   exec_prologue f 0 rs0 m0 = Next rs1 m1 ->
   rs1 PC = rs0 PC.
 Proof.
-admit.
-Admitted.
+  unfold exec_prologue; simpl;
+  intros f rs0 m0 rs1 m1 H.
+  destruct (Mem.alloc m0 0 (fn_stacksize f)) in H; unfold Next in H.
+  simplify_someHyps; inversion_SOME ignored; inversion_SOME ignored';
+  intros ? ? H'; inversion H'; apply set_from_Machrs_preserves_pc.
+Qed.
 
 Lemma is_pos_next_zero bb c fb f
   (FIND : Genv.find_funct_ptr ge fb = Some (Internal f))
