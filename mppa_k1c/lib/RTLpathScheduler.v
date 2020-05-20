@@ -311,11 +311,11 @@ Proof.
 Qed.
 
 Lemma sistate_simu f dupmap sp st st' rs m is:
-  simatch ge sp st rs m is ->
+  ssem ge sp st rs m is ->
   liveness_ok_function f ->
   sistate_simu f dupmap st st' ->
   exists is',
-    simatch tge sp st' rs m is' /\ istate_simu f dupmap is is'.
+    ssem tge sp st' rs m is' /\ istate_simu f dupmap is is'.
 Proof.
   intros SEM LIVE X; eapply X; eauto.
 Qed.
