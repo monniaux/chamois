@@ -1057,25 +1057,19 @@ Proof.
             (rs1 # PC <- (Vptr fb (Ptrofs.repr (next (transl_function f)
                          (Ptrofs.unsigned Ptrofs.zero)))))); eauto.
   apply (agree_sp ms); apply agree_set_other; eauto.
-  intros AGSTH.
+  intros AG'.
 
-  exploit body_step_simulation; info_eauto; unfold transf_function; auto.
-  intros (rs0' & BODY1 & AG0 & AGPC).
+  exploit body_step_simulation; eauto; unfold transf_function; auto.
+  intros (rs1' & BODY1 & AGRS1' & AGPC).
 
-  assert (next_addr next (transl_function f) rs0' =
-          Some
-  (Vptr fb
-     (Ptrofs.repr
-        (next (transl_function f)
-           (Ptrofs.unsigned
-              (Ptrofs.repr (next (transl_function f) (Ptrofs.unsigned Ptrofs.zero))))))))
-         as NEXT_ADDR1. {
-    unfold next_addr. rewrite AGPC; reflexivity.
-  }
+  assert ( next_addr next (transl_function f) rs1'
+         = Some (Vptr fb (Ptrofs.repr (next (transl_function f) (Ptrofs.unsigned
+           (Ptrofs.repr (next (transl_function f) (Ptrofs.unsigned Ptrofs.zero)))))))
+         ) as NEXT_ADDR1. { unfold next_addr; rewrite AGPC; reflexivity. }
 
   assert (IS_POS' := IS_POS).
   rewrite <- H3 in IS_POS'; apply Next_pos in IS_POS'.
-  exploit transl_code_at_pc_intro; info_eauto; unfold transf_function; auto. {
+  exploit transl_code_at_pc_intro; eauto; unfold transf_function; auto. {
     rewrite Ptrofs.unsigned_zero; erewrite is_pos_unsigned_repr; eauto.
     assert (0 < next (transl_function f) 0) as Z0. { apply next_progress. }
     assert ( next (transl_function f) 0
@@ -1084,7 +1078,7 @@ Proof.
     rewrite <- Z1. exact Z0.
   } intros TRANSL_CODE1.
 
-  exploit exit_step_simulation; info_eauto.
+  exploit exit_step_simulation; eauto.
   rewrite Ptrofs.unsigned_repr.
   2: {
     assert(max_pos (transl_function f) <= Ptrofs.max_unsigned) as MAX_POS. {
