@@ -930,10 +930,6 @@ Proof.
   econstructor; eauto.
 Qed.
 
-Lemma set_from_Machrs_preserves_pc: forall ms rs,
-  (set_from_Machrs ms rs) PC = rs PC.
-Proof. trivial. Qed.
-
 Lemma prologue_preserves_pc: forall f rs0 m0 rs1 m1,
   exec_prologue f 0 rs0 m0 = Next rs1 m1 ->
   rs1 PC = rs0 PC.
@@ -942,7 +938,7 @@ Proof.
   intros f rs0 m0 rs1 m1 H.
   destruct (Mem.alloc m0 0 (fn_stacksize f)) in H; unfold Next in H.
   simplify_someHyps; inversion_SOME ignored; inversion_SOME ignored';
-  intros ? ? H'; inversion H'; apply set_from_Machrs_preserves_pc.
+  intros ? ? H'; inversion H'; trivial.
 Qed.
 
 Lemma is_pos_next_zero bb c fb f
@@ -1047,7 +1043,7 @@ Proof.
   intros BBLOCK0.
 
   exploit exec_step_internal; eauto. rewrite <- TF_CODE; apply First_pos.
-  intros STPE0.
+  intros STEP0.
 
   clear BODY0 BBLOCK0 EXIT0.
 
@@ -1106,8 +1102,11 @@ Proof.
   intros STEP1.
 
   eexists; split.
-  + eapply plus_two; eauto.
-  + auto.
+  + eapply plus_two.
+    * exact STEP0.
+    * exact STEP1.
+    * trivial.
+  + assumption.
 Qed.
 
 Lemma step_simulation s1 t s1':
