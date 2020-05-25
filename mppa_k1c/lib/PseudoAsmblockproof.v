@@ -1126,11 +1126,24 @@ Proof.
   - inv STEP; simpl; exploit functions_translated; eauto;
     intros (tf0 & FINDtf & TRANSf);
     monadInv TRANSf.
-    * (* internal calls *) 
+    * (* internal calls *)
       right.
       intuition.
-      admit.
-      (* TODO *)
+      econstructor; eauto.
+      -- exploit
+           (mkagree (undef_regs destroyed_at_function_entry ms)
+                    sp
+                    (set_from_Machrs (undef_regs destroyed_at_function_entry rs) rs) # SP <- sp
+           ); eauto.
+      ++ unfold sp; discriminate.
+      ++ intros mr; unfold undef_regs;
+         induction destroyed_at_function_entry as [ | ? ? IH].
+         ** inversion AG as [_ _ AG_MREGS]; apply AG_MREGS.
+         ** fold undef_regs in *;
+            unfold Regmap.set; simpl; rewrite IH; reflexivity.
+      -- unfold exec_prologue;
+         inversion AG as (RS_SP & ?); rewrite RS_SP; fold sp;
+         rewrite H4; fold sp; rewrite H7; rewrite ATLR; rewrite H8; eauto.
     * (* external calls *)
       left.
       exploit extcall_arguments_match; eauto.
@@ -1143,7 +1156,7 @@ Proof.
    inv STEP; simpl; right.
    inv STACKS; simpl in *; subst.
    repeat (econstructor; eauto).
-Admitted.
+Qed.
 
 (** * The main simulation theorem *)
 
