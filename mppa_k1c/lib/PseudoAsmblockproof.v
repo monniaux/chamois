@@ -953,7 +953,7 @@ Proof.
   rewrite FN_HEAD; rewrite <- fn_code_tf; apply First_pos.
 Qed.
 
-Lemma prologue_simulation_no_header_step t s1' s sp fb ms f m1 rs0 m0 rs1 
+Lemma prologue_simulation_no_header_step t s1' s sp fb ms f m1 rs0 m0 rs1
   (STACKS : match_stack s)
   (AG : agree ms sp rs1)
   (ATPC : rs0 PC = Vptr fb Ptrofs.zero)
@@ -1002,7 +1002,7 @@ Proof.
   apply is_pos_simplify; eauto. rewrite H3; rewrite TF_CODE; apply First_pos.
 Qed.
 
-Lemma prologue_simulation_header_last_step t s1' s sp fb ms f m1 rs0 m0 rs1 
+Lemma prologue_simulation_header_step t s1' s sp fb ms f m1 rs0 m0 rs1
   (STACKS : match_stack s)
   (AG : agree ms sp rs1)
   (ATPC : rs0 PC = Vptr fb Ptrofs.zero)
@@ -1010,7 +1010,7 @@ Lemma prologue_simulation_header_last_step t s1' s sp fb ms f m1 rs0 m0 rs1
   (FIND : Genv.find_funct_ptr ge fb = Some (Internal f))
   (PROL : exec_prologue f 0 rs0 m0 = Next rs1 m1)
   (STEP : Machblock.step rao ge (Machblock.State s fb sp (fn_code f) ms m1) t s1')
-  (NO_HEADER: has_header (fn_code f) = true):
+  (HEADER: has_header (fn_code f) = true):
   exists s2' : state, plus (step next) tge {| _rs := rs0; _m := m0 |} t s2' /\ match_states s1' s2'.
 Proof.
   inv STEP.
@@ -1019,9 +1019,9 @@ Proof.
   exploit functions_translated; eauto;
   intros (tf & FINDtf & TRANSf); monadInv TRANSf.
   exploit transf_function_def; eauto; unfold transf_function; auto;
-  unfold insert_implicit_prologue; rewrite NO_HEADER; intros TF_CODE.
+  unfold insert_implicit_prologue; rewrite HEADER; intros TF_CODE.
 
-  exploit is_pos_next_zero; eauto; rewrite NO_HEADER; rewrite H3;
+  exploit is_pos_next_zero; eauto; rewrite HEADER; rewrite H3;
   intros IS_POS.
 
   exploit prologue_preserves_pc; eauto.
@@ -1118,7 +1118,7 @@ Proof.
   - exploit inst_step_simulation; eauto.
   - left.
     destruct (has_header (fn_code f)) eqn:NO_HEADER.
-    + eapply prologue_simulation_header_last_step; eauto.
+    + eapply prologue_simulation_header_step; eauto.
     + exploit prologue_simulation_no_header_step; eauto;
       intros (s2' & NO_HEADER_STEP & MATCH_STATES).
       eexists; split; eauto.
