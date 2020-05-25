@@ -18,6 +18,8 @@ Local Open Scope option_monad_scope.
 
 Axiom build_path_map: RTL.function -> path_map.
 
+Extract Constant build_path_map => "RTLpathLivegenaux.build_path_map".
+
 Fixpoint list_mem (rl: list reg) (alive: Regset.t) {struct rl}: bool :=
   match rl with
   | nil => true
