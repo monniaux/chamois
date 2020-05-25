@@ -640,7 +640,7 @@ Qed.
 (** A few tactics *)
 
 Local Hint Resolve functions_transl symbols_preserved
-  (* agree_next_addr *) agree_mregs agree_set_mreg_parallel agree_undef_regs agree_set_other agree_change_sp
+  agree_next_addr agree_mregs agree_set_mreg_parallel agree_undef_regs agree_set_other agree_change_sp
   agree_sp_def agree_set_from_Machrs agree_set_pair agree_undef_caller_save_regs agree_set_res f_equal Ptrofs.repr_unsigned parent_sp_def
   builtin_args_match external_call_symbols_preserved: core.
 
@@ -930,14 +930,200 @@ Proof.
   econstructor; eauto.
 Qed.
 
+Lemma set_from_Machrs_preserves_pc: forall ms rs,
+  (set_from_Machrs ms rs) PC = rs PC.
+Proof. trivial. Qed.
+
+Lemma prologue_preserves_pc: forall f rs0 m0 rs1 m1,
+  exec_prologue f 0 rs0 m0 = Next rs1 m1 ->
+  rs1 PC = rs0 PC.
+Proof.
+  unfold exec_prologue; simpl;
+  intros f rs0 m0 rs1 m1 H.
+  destruct (Mem.alloc m0 0 (fn_stacksize f)) in H; unfold Next in H.
+  simplify_someHyps; inversion_SOME ignored; inversion_SOME ignored';
+  intros ? ? H'; inversion H'; apply set_from_Machrs_preserves_pc.
+Qed.
+
+Lemma is_pos_next_zero bb c fb f
+  (FIND : Genv.find_funct_ptr ge fb = Some (Internal f))
+  (FN_HEAD : bb :: c = fn_code f):
+  is_pos next (transl_function f) (next (transl_function f) (Ptrofs.unsigned Ptrofs.zero)) (if has_header (fn_code f) then bb::c else c).
+Proof.
+  exploit (transf_function_def f). unfold transf_function; auto.
+  unfold insert_implicit_prologue.
+  intros fn_code_tf; destruct (has_header (fn_code f));
+  eapply Next_pos; rewrite Ptrofs.unsigned_zero;
+  rewrite FN_HEAD; rewrite <- fn_code_tf; apply First_pos.
+Qed.
+
+Lemma prologue_simulation_no_header_step t s1' s sp fb ms f m1 rs0 m0 rs1 
+  (STACKS : match_stack s)
+  (AG : agree ms sp rs1)
+  (ATPC : rs0 PC = Vptr fb Ptrofs.zero)
+  (ATLR : rs0 RA = parent_ra s)
+  (FIND : Genv.find_funct_ptr ge fb = Some (Internal f))
+  (PROL : exec_prologue f 0 rs0 m0 = Next rs1 m1)
+  (STEP : Machblock.step rao ge (Machblock.State s fb sp (fn_code f) ms m1) t s1')
+  (NO_HEADER: has_header (fn_code f) = false):
+  exists s2' : state, step next tge {| _rs := rs0; _m := m0 |} t s2' /\ match_states s1' s2'.
+Proof.
+  inv STEP.
+
+  exploit functions_translated; eauto;
+  intros (tf & FINDtf & TRANSf); monadInv TRANSf.
+  assert (fn_code f = fn_code (transl_function f)) as TF_CODE. {
+    unfold transl_function; simpl; unfold insert_implicit_prologue;
+    rewrite NO_HEADER; trivial.
+  }
+
+  exploit body_step_simulation; eauto; unfold transf_function; auto.
+  intros (rs0' & BODY & AG0 & AGPC).
+
+  exploit prologue_preserves_pc; eauto.
+  intros AGPC'.
+
+  exploit is_pos_next_zero; eauto; rewrite NO_HEADER.
+  intros IS_POS.
+
+  exploit transl_code_at_pc_intro; eauto; unfold transf_function; auto. {
+    rewrite Ptrofs.unsigned_zero; erewrite is_pos_unsigned_repr; eauto.
+  } intros TRANSL_CODE.
+
+  assert (next_addr next (transl_function f) rs0' =
+          Some (Vptr fb (Ptrofs.repr (next (transl_function f)
+                        (Ptrofs.unsigned Ptrofs.zero))))) as NEXT_ADDR. {
+    unfold next_addr; rewrite AGPC; rewrite AGPC'; rewrite ATPC; reflexivity.
+  }
+
+  exploit exit_step_simulation; eauto.
+  intros (? & ? & EXIT_STEP & MATCH_EXIT).
+
+  exploit exec_bblock_all; eauto.
+  intros EXEC_BBLOCK.
+
+  exploit exec_step_internal; eauto.
+  apply is_pos_simplify; eauto. rewrite H3; rewrite TF_CODE; apply First_pos.
+Qed.
+
+Lemma prologue_simulation_header_last_step t s1' s sp fb ms f m1 rs0 m0 rs1 
+  (STACKS : match_stack s)
+  (AG : agree ms sp rs1)
+  (ATPC : rs0 PC = Vptr fb Ptrofs.zero)
+  (ATLR : rs0 RA = parent_ra s)
+  (FIND : Genv.find_funct_ptr ge fb = Some (Internal f))
+  (PROL : exec_prologue f 0 rs0 m0 = Next rs1 m1)
+  (STEP : Machblock.step rao ge (Machblock.State s fb sp (fn_code f) ms m1) t s1')
+  (NO_HEADER: has_header (fn_code f) = true):
+  exists s2' : state, plus (step next) tge {| _rs := rs0; _m := m0 |} t s2' /\ match_states s1' s2'.
+Proof.
+  inv STEP.
+
+  (* FIRST STEP *)
+  exploit functions_translated; eauto;
+  intros (tf & FINDtf & TRANSf); monadInv TRANSf.
+  exploit transf_function_def; eauto; unfold transf_function; auto;
+  unfold insert_implicit_prologue; rewrite NO_HEADER; intros TF_CODE.
+
+  exploit is_pos_next_zero; eauto; rewrite NO_HEADER; rewrite H3;
+  intros IS_POS.
+
+  exploit prologue_preserves_pc; eauto.
+  intros AGPC'.
+
+  assert ( next_addr next (transl_function f) rs1
+         = Some (Vptr fb (Ptrofs.repr (next (transl_function f) (Ptrofs.unsigned Ptrofs.zero))))
+         ) as NEXT_ADDR0. { unfold next_addr; rewrite AGPC'; rewrite ATPC; trivial. }
+
+  exploit exec_nil_body; intros BODY0.
+  assert ((body {| header := nil; body := nil; exit := None |}) = nil) as NIL; auto.
+  rewrite <- NIL in BODY0.
+
+  exploit exec_None_exit; intros EXIT0.
+  assert ((exit {| header := nil; body := nil; exit := None |}) = None) as NONE; auto.
+  rewrite <- NONE in EXIT0.
+
+  exploit exec_bblock_all; eauto;
+  intros BBLOCK0.
+
+  exploit exec_step_internal; eauto. rewrite <- TF_CODE; apply First_pos.
+  intros STPE0.
+
+  clear BODY0 BBLOCK0 EXIT0.
+
+  (* SECOND step *)
+
+  exploit (mkagree ms sp
+            (rs1 # PC <- (Vptr fb (Ptrofs.repr (next (transl_function f)
+                         (Ptrofs.unsigned Ptrofs.zero)))))); eauto.
+  apply (agree_sp ms); apply agree_set_other; eauto.
+  intros AG'.
+
+  exploit body_step_simulation; eauto; unfold transf_function; auto.
+  intros (rs1' & BODY1 & AGRS1' & AGPC).
+
+  assert ( next_addr next (transl_function f) rs1'
+         = Some (Vptr fb (Ptrofs.repr (next (transl_function f) (Ptrofs.unsigned
+           (Ptrofs.repr (next (transl_function f) (Ptrofs.unsigned Ptrofs.zero)))))))
+         ) as NEXT_ADDR1. { unfold next_addr; rewrite AGPC; reflexivity. }
+
+  assert (IS_POS' := IS_POS).
+  rewrite <- H3 in IS_POS'; apply Next_pos in IS_POS'.
+  exploit transl_code_at_pc_intro; eauto; unfold transf_function; auto. {
+    rewrite Ptrofs.unsigned_zero; erewrite is_pos_unsigned_repr; eauto.
+    assert (0 < next (transl_function f) 0) as Z0. { apply next_progress. }
+    assert ( next (transl_function f) 0
+           < next (transl_function f) (next (transl_function f) 0)
+           ) as Z1. { apply next_progress. }
+    rewrite <- Z1. exact Z0.
+  } intros TRANSL_CODE1.
+
+  exploit exit_step_simulation; eauto.
+  rewrite Ptrofs.unsigned_repr.
+  2: {
+    assert(max_pos (transl_function f) <= Ptrofs.max_unsigned) as MAX_POS. {
+      eapply functions_bound_max_pos; eauto.
+    }
+    rewrite <- MAX_POS.
+    eapply is_pos_bound_pos; eauto.
+  }
+  exact TRANSL_CODE1.
+  intros (? & ? & EXIT_STEP & MATCH_EXIT).
+
+  exploit (trivial_exec_prologue (transl_function f) (Ptrofs.repr (next (transl_function f) (Ptrofs.unsigned Ptrofs.zero)))). {
+    rewrite Ptrofs.unsigned_zero; erewrite is_pos_unsigned_repr; eauto.
+  } intros NO_PROL.
+
+  exploit exec_bblock_all; eauto; intros BBLOCK1.
+
+  clear AGPC.
+  rewrite <- H3 in IS_POS.
+  exploit (exec_step_internal next tge fb
+                              (Ptrofs.repr (next (transl_function f) (Ptrofs.unsigned Ptrofs.zero)))
+                              (transl_function f)
+                              bb c); simplify_regmap; eauto.
+
+  intros STEP1.
+
+  eexists; split.
+  + eapply plus_two; eauto.
+  + auto.
+Qed.
+
 Lemma step_simulation s1 t s1':
   Machblock.step rao ge s1 t s1' ->
   forall s2, match_states s1 s2 ->
   (exists s2', plus (step next) tge s2 t s2' /\ match_states s1' s2') \/ ((measure s1' < measure s1)%nat /\ t = E0 /\ match_states s1' s2).
 Proof.
   intros STEP s2 MATCH; destruct MATCH.
-  - exploit inst_step_simulation; eauto. 
-  - admit. (* TODO: simulation du premier bloc (avec prologue) *)
+  - exploit inst_step_simulation; eauto.
+  - left.
+    destruct (has_header (fn_code f)) eqn:NO_HEADER.
+    + eapply prologue_simulation_header_last_step; eauto.
+    + exploit prologue_simulation_no_header_step; eauto;
+      intros (s2' & NO_HEADER_STEP & MATCH_STATES).
+      eexists; split; eauto.
+      apply plus_one; eauto.
   - inv STEP; simpl; exploit functions_translated; eauto;
     intros (tf0 & FINDtf & TRANSf);
     monadInv TRANSf.
