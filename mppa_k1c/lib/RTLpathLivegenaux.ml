@@ -1,4 +1,168 @@
-(* open RTLpath *)
+open RTL
+open RTLpath
+open Registers
 open Maps
+open Camlcoq
+open Datatypes
 
-let build_path_map f = PTree.empty
+let debug_flag = ref false
+
+let dprintf fmt = let open Printf in
+  match !debug_flag with
+  | true -> printf fmt
+  | false -> ifprintf stdout fmt
+
+let get_some = function
+| None -> failwith "Got None instead of Some _"
+| Some thing -> thing
+
+let successors_inst = function
+| Inop n | Iop (_,_,_,n) | Iload (_,_,_,_,_,n) | Istore (_,_,_,_,n) | Icall (_,_,_,_,n) | Ibuiltin (_,_,_,n) -> [n]
+| Icond (_,_,n1,n2,_) -> [n1; n2]
+| Ijumptable (_,l) -> l
+| Itailcall _ | Ireturn _ -> []
+
+let predicted_successor = function
+| Inop n | Iop (_,_,_,n) | Iload (_,_,_,_,_,n) | Istore (_,_,_,_,n) | Icall (_,_,_,_,n) | Ibuiltin (_,_,_,n) -> Some n
+| Icond (_,_,n1,n2,p) -> (
+    match p with
+    | Some true -> Some n1
+    | Some false -> Some n2
+    | None -> None )
+| Ijumptable _ | Itailcall _ | Ireturn _ -> None
+
+let non_predicted_successors i =
+  match predicted_successor i with
+  | None -> successors_inst i
+  | Some n -> List.filter (fun n' -> n != n') (successors_inst i)
+
+let rec list_to_regset = function
+  | [] -> Regset.empty
+  | r::l -> Regset.add r (list_to_regset l)
+
+let get_input_regs i = 
+  let empty = Regset.empty in
+  match i with
+  | Inop _ -> empty
+  | Iop (_,lr,_,_) | Iload (_,_,_,lr,_,_) | Icond (_,lr,_,_,_) -> list_to_regset lr
+  | Istore (_,_,lr,r,_) -> Regset.add r (list_to_regset lr)
+  | Icall (_, ri, lr, _, _) | Itailcall (_, ri, lr) -> begin
+      let rs = list_to_regset lr in
+      match ri with
+      | Coq_inr _ -> rs
+      | Coq_inl r -> Regset.add r rs
+    end
+  | Ibuiltin (_, lbr, _, _) -> list_to_regset @@ AST.params_of_builtin_args lbr
+  | Ijumptable (r, _) -> Regset.add r empty
+  | Ireturn opr -> (match opr with Some r -> Regset.add r empty | None -> empty)
+
+let get_output_reg i =
+  match i with
+  | Inop _ | Istore _ | Icond _ | Itailcall _ | Ijumptable _ | Ireturn _ -> None
+  | Iop (_, _, r, _) | Iload (_, _, _, _, r, _) | Icall (_, _, _, r, _) -> Some r
+  | Ibuiltin (_, _, brr, _) -> (match brr with AST.BR r -> Some r | _ -> None)
+
+(* adapted from Linearizeaux.get_join_points *)
+let get_join_points code entry =
+  let reached = ref (PTree.map (fun n i -> false) code) in
+  let reached_twice = ref (PTree.map (fun n i -> false) code) in
+  let rec traverse pc =
+    if get_some @@ PTree.get pc !reached then begin
+      if not (get_some @@ PTree.get pc !reached_twice) then
+        reached_twice := PTree.set pc true !reached_twice
+    end else begin
+      reached := PTree.set pc true !reached;
+      traverse_succs (successors_inst @@ get_some @@ PTree.get pc code)
+    end
+  and traverse_succs = function
+    | [] -> ()
+    | [pc] -> traverse pc
+    | pc :: l -> traverse pc; traverse_succs l
+  in traverse entry; !reached_twice
+
+let get_path_map code entry join_points =
+  let visited = ref (PTree.map (fun n i -> false) code) in
+  let path_map = ref PTree.empty in
+  let rec dig_path e =
+    let input_regs = ref (Regset.empty) in
+    let alive_regs = ref (Regset.empty) in
+    let psize = ref (-1) in
+    let path_successors = ref [] in
+    let rec dig_path_rec n : (path_info * node list) option =
+      if not (get_some @@ PTree.get n !visited) then 
+        let inst = get_some @@ PTree.get n code in
+        begin
+          visited := PTree.set n true !visited;
+          psize := !psize + 1;
+          input_regs := Regset.union !input_regs (Regset.diff (get_input_regs inst) !alive_regs);
+          (match (get_output_reg inst) with None -> () | Some r -> alive_regs := Regset.add r !alive_regs);
+          let successor = match predicted_successor inst with
+          | None -> None
+          | Some n' -> if get_some @@ PTree.get n' join_points then None else Some n'
+          in match successor with
+          | Some n' -> begin
+                path_successors := !path_successors @ non_predicted_successors inst;
+                dig_path_rec n'
+              end
+          | None -> Some ({ psize = (Camlcoq.Nat.of_int !psize); input_regs = !input_regs }, !path_successors @ successors_inst inst)
+        end
+      else None
+    in match dig_path_rec e with
+    | None -> ()
+    | Some ret ->
+        let (path_info, succs) = ret in
+        begin
+          path_map := PTree.set e path_info !path_map;
+          List.iter dig_path succs
+        end
+  in begin
+    dig_path entry;
+    !path_map
+  end
+
+let print_true_nodes booltree = begin
+  dprintf "[";
+  List.iter (fun (n,b) ->
+    if b then dprintf "%d " (P.to_int n)
+  ) (PTree.elements booltree);
+  dprintf "]";
+end
+
+let print_regset rs = begin
+  dprintf "[";
+  List.iter (fun n -> dprintf "%d " (P.to_int n)) (Regset.elements rs);
+  dprintf "]"
+end
+
+let print_path_info pi = begin
+  dprintf "(psize=%d; " (Camlcoq.Nat.to_int pi.psize);
+  dprintf "input_regs=";
+  print_regset pi.input_regs;
+  dprintf ")"
+end
+
+let print_path_map path_map = begin
+  dprintf "[";
+  List.iter (fun (n,pi) ->
+    dprintf "\n\t";
+    dprintf "%d: " (P.to_int n);
+    print_path_info pi
+  ) (PTree.elements path_map);
+  dprintf "]"
+end
+
+let build_path_map f = 
+  let code = f.fn_code in
+  let entry = f.fn_entrypoint in
+  let join_points = get_join_points code entry in
+  let path_map = get_path_map code entry join_points in
+  begin
+    debug_flag := true;
+    dprintf "Join points: ";
+    print_true_nodes join_points;
+    dprintf "\nPath map: ";
+    print_path_map path_map;
+    dprintf "\n";
+    debug_flag := false;
+    path_map
+  end
