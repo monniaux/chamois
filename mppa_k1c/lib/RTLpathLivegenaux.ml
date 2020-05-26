@@ -4,6 +4,8 @@ open Registers
 open Maps
 open Camlcoq
 open Datatypes
+open Lattice
+open Kildall
 
 let debug_flag = ref false
 
@@ -117,8 +119,44 @@ let get_path_map code entry join_points =
     !path_map
   end
 
+(* Adapted from backend/Liveness.v *)
+let transfer f pc after = let open Liveness in
+  match PTree.get pc f.fn_code with
+  | Some i ->
+    (match i with
+    | Inop _ -> after
+    | Iop (_, args, res, _) ->
+        reg_list_live args (Regset.remove res after)
+    | Iload (_, _, _, args, dst, _) ->
+        reg_list_live args (Regset.remove dst after)
+    | Istore (_, _, args, src, _) ->
+        reg_list_live args (Regset.add src after)
+    | Icall (_, ros, args, res, _) ->
+        reg_list_live args (reg_sum_live ros (Regset.remove res after))
+    | Itailcall (_, ros, args) ->
+        reg_list_live args (reg_sum_live ros Regset.empty)
+    | Ibuiltin (_, args, res, _) ->
+        reg_list_live (AST.params_of_builtin_args args)
+          (reg_list_dead (AST.params_of_builtin_res res) after)
+    | Icond (_, args, _, _, _) ->
+        reg_list_live args after
+    | Ijumptable (arg, _) ->
+        Regset.add arg after
+    | Ireturn optarg ->
+        reg_option_live optarg Regset.empty)
+  | None -> Regset.empty
+
+module RegsetLat = LFSet(Regset)
+
+module DS = Backward_Dataflow_Solver(RegsetLat)(NodeSetBackward)
+
+(** val analyze : coq_function -> Regset.t PMap.t option **)
+
+let analyze f =
+  DS.fixpoint f.fn_code successors_instr (transfer f)
+
 let set_pathmap_liveness f pm =
-  let liveness = Liveness.analyze f in
+  let liveness = analyze f in
   let new_pm = ref PTree.empty in
   begin
     match liveness with
