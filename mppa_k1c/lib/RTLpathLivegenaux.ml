@@ -4,8 +4,6 @@ open Registers
 open Maps
 open Camlcoq
 open Datatypes
-open Lattice
-open Kildall
 
 let debug_flag = ref false
 
@@ -120,52 +118,98 @@ let get_path_map code entry join_points =
   end
 
 (* Adapted from backend/Liveness.v *)
-let transfer f pc after = let open Liveness in
-  match PTree.get pc f.fn_code with
-  | Some i ->
-    (match i with
-    | Inop _ -> after
-    | Iop (_, args, res, _) ->
-        reg_list_live args (Regset.remove res after)
-    | Iload (_, _, _, args, dst, _) ->
-        reg_list_live args (Regset.remove dst after)
-    | Istore (_, _, args, src, _) ->
-        reg_list_live args (Regset.add src after)
-    | Icall (_, ros, args, res, _) ->
-        reg_list_live args (reg_sum_live ros (Regset.remove res after))
-    | Itailcall (_, ros, args) ->
-        reg_list_live args (reg_sum_live ros Regset.empty)
-    | Ibuiltin (_, args, res, _) ->
-        reg_list_live (AST.params_of_builtin_args args)
-          (reg_list_dead (AST.params_of_builtin_res res) after)
-    | Icond (_, args, _, _, _) ->
-        reg_list_live args after
-    | Ijumptable (arg, _) ->
-        Regset.add arg after
-    | Ireturn optarg ->
-        reg_option_live optarg Regset.empty)
-  | None -> Regset.empty
+let transfer after = let open Liveness in function
+  | Inop _ -> after
+  | Iop (_, args, res, _) ->
+      reg_list_live args (Regset.remove res after)
+  | Iload (_, _, _, args, dst, _) ->
+      reg_list_live args (Regset.remove dst after)
+  | Istore (_, _, args, src, _) ->
+      reg_list_live args (Regset.add src after)
+  | Icall (_, ros, args, res, _) ->
+      reg_list_live args (reg_sum_live ros (Regset.remove res after))
+  | Itailcall (_, ros, args) ->
+      reg_list_live args (reg_sum_live ros Regset.empty)
+  | Ibuiltin (_, args, res, _) ->
+      reg_list_live (AST.params_of_builtin_args args)
+        (reg_list_dead (AST.params_of_builtin_res res) after)
+  | Icond (_, args, _, _, _) ->
+      reg_list_live args after
+  | Ijumptable (arg, _) ->
+      Regset.add arg after
+  | Ireturn optarg ->
+      reg_option_live optarg Regset.empty
 
-module RegsetLat = LFSet(Regset)
+let get_last_nodes f =
+  let visited = ref (PTree.map (fun n i -> false) f.fn_code) in
+  let rec step n =
+    let inst = get_some @@ PTree.get n f.fn_code in
+    let successors = successors_inst inst in
+    if get_some @@ PTree.get n !visited then []
+    else begin
+      visited := PTree.set n true !visited;
+      match successors with
+      | [] -> [n]
+      | _ -> List.concat (List.map step successors)
+    end
+  in step f.fn_entrypoint
 
-module DS = Backward_Dataflow_Solver(RegsetLat)(NodeSetBackward)
+let print_regset rs = begin
+  dprintf "[";
+  List.iter (fun n -> dprintf "%d " (P.to_int n)) (Regset.elements rs);
+  dprintf "]"
+end
 
-(** val analyze : coq_function -> Regset.t PMap.t option **)
+let print_ptree_regset pt = begin
+  dprintf "[";
+  List.iter (fun (n, rs) ->
+    dprintf "\n\t";
+    dprintf "%d: " (P.to_int n);
+    print_regset rs
+  ) (PTree.elements pt);
+  dprintf "]"
+end
 
 let analyze f =
-  DS.fixpoint f.fn_code successors_instr (transfer f)
+  let liveness = ref (PTree.map (fun n i -> None) f.fn_code) in
+  let predecessors = Duplicateaux.get_predecessors_rtl f.fn_code in
+  let last_nodes = get_last_nodes f in
+  let rec step liveout n = (* liveout is the input_regs from the successor *)
+    let inst = get_some @@ PTree.get n f.fn_code in
+    let continue = ref true in
+    let alive = match get_some @@ PTree.get n !liveness with
+    | None -> transfer liveout inst
+    | Some pre_alive -> begin
+        let union = Regset.union pre_alive liveout in
+        let new_alive = transfer union inst in
+        (if Regset.equal pre_alive new_alive then continue := false);
+        new_alive
+      end
+    in begin
+      liveness := PTree.set n (Some alive) !liveness;
+      if !continue then
+        let preds = get_some @@ PTree.get n predecessors in
+        List.iter (step alive) preds
+    end
+  in begin
+    List.iter (step Regset.empty) last_nodes;
+    let liveness_noopt = PTree.map (fun n i -> get_some i) !liveness in
+    begin
+      debug_flag := true;
+      dprintf "Liveness: "; print_ptree_regset liveness_noopt; dprintf "\n";
+      debug_flag := false;
+      liveness_noopt
+    end
+  end
 
 let set_pathmap_liveness f pm =
   let liveness = analyze f in
   let new_pm = ref PTree.empty in
   begin
-    match liveness with
-    | None -> failwith "RTLpathLivegenaux.set_pathmap_liveness: Liveness analysis failed"
-    | Some pmap ->
-        List.iter (fun (n, pi) ->
-          let rs = PMap.get n pmap in
-          new_pm := PTree.set n {psize=pi.psize; input_regs=rs} !new_pm
-        ) (PTree.elements pm);
+    List.iter (fun (n, pi) ->
+      let rs = get_some @@ PTree.get n liveness in
+      new_pm := PTree.set n {psize=pi.psize; input_regs=rs} !new_pm
+    ) (PTree.elements pm);
     !new_pm
   end
 
@@ -175,12 +219,6 @@ let print_true_nodes booltree = begin
     if b then dprintf "%d " (P.to_int n)
   ) (PTree.elements booltree);
   dprintf "]";
-end
-
-let print_regset rs = begin
-  dprintf "[";
-  List.iter (fun n -> dprintf "%d " (P.to_int n)) (Regset.elements rs);
-  dprintf "]"
 end
 
 let print_path_info pi = begin
