@@ -80,12 +80,11 @@ let get_join_points code entry =
     | pc :: l -> traverse pc; traverse_succs l
   in traverse entry; !reached_twice
 
+(* Does not set the input_regs field *)
 let get_path_map code entry join_points =
   let visited = ref (PTree.map (fun n i -> false) code) in
   let path_map = ref PTree.empty in
   let rec dig_path e =
-    let input_regs = ref (Regset.empty) in
-    let alive_regs = ref (Regset.empty) in
     let psize = ref (-1) in
     let path_successors = ref [] in
     let rec dig_path_rec n : (path_info * node list) option =
@@ -94,8 +93,6 @@ let get_path_map code entry join_points =
         begin
           visited := PTree.set n true !visited;
           psize := !psize + 1;
-          input_regs := Regset.union !input_regs (Regset.diff (get_input_regs inst) !alive_regs);
-          (match (get_output_reg inst) with None -> () | Some r -> alive_regs := Regset.add r !alive_regs);
           let successor = match predicted_successor inst with
           | None -> None
           | Some n' -> if get_some @@ PTree.get n' join_points then None else Some n'
@@ -104,7 +101,7 @@ let get_path_map code entry join_points =
                 path_successors := !path_successors @ non_predicted_successors inst;
                 dig_path_rec n'
               end
-          | None -> Some ({ psize = (Camlcoq.Nat.of_int !psize); input_regs = !input_regs }, !path_successors @ successors_inst inst)
+          | None -> Some ({ psize = (Camlcoq.Nat.of_int !psize); input_regs = Regset.empty }, !path_successors @ successors_inst inst)
         end
       else None
     in match dig_path_rec e with
@@ -118,6 +115,20 @@ let get_path_map code entry join_points =
   in begin
     dig_path entry;
     !path_map
+  end
+
+let set_pathmap_liveness f pm =
+  let liveness = Liveness.analyze f in
+  let new_pm = ref PTree.empty in
+  begin
+    match liveness with
+    | None -> failwith "RTLpathLivegenaux.set_pathmap_liveness: Liveness analysis failed"
+    | Some pmap ->
+        List.iter (fun (n, pi) ->
+          let rs = PMap.get n pmap in
+          new_pm := PTree.set n {psize=pi.psize; input_regs=rs} !new_pm
+        ) (PTree.elements pm);
+    !new_pm
   end
 
 let print_true_nodes booltree = begin
@@ -155,7 +166,7 @@ let build_path_map f =
   let code = f.fn_code in
   let entry = f.fn_entrypoint in
   let join_points = get_join_points code entry in
-  let path_map = get_path_map code entry join_points in
+  let path_map = set_pathmap_liveness f @@ get_path_map code entry join_points in
   begin
     debug_flag := true;
     dprintf "Join points: ";
