@@ -239,7 +239,6 @@ let set_pathmap_liveness f pm =
   let liveness = analyze f in
   let new_pm = ref PTree.empty in
   begin
-    debug_flag := true;
     dprintf "Liveness: "; print_ptree_regset liveness; dprintf "\n";
     List.iter (fun (n, pi) ->
       let rs = get_some @@ PTree.get n liveness in
@@ -279,12 +278,10 @@ let build_path_map f =
   let join_points = get_join_points code entry in
   let path_map = set_pathmap_liveness f @@ get_path_map code entry join_points in
   begin
-    debug_flag := true;
     dprintf "Join points: ";
     print_true_nodes join_points;
     dprintf "\nPath map: ";
     print_path_map path_map;
     dprintf "\n";
-    debug_flag := false;
     path_map
   end
