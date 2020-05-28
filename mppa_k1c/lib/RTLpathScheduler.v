@@ -20,11 +20,11 @@ NB: the new RTLpath function is generated from the fn_code, the fn_entrypoint an
 It requires to check that the path structure is wf !
 
 *)
-Axiom untrusted_scheduler: RTLpath.function -> code * node * path_map * (PTree.t node).
+(* Axiom untrusted_scheduler: RTLpath.function -> code * node * path_map * (PTree.t node). *)
 
-(*
-Extract Constant untrusted_scheduler => "TODO".
-*)
+Axiom untrusted_scheduler: RTLpath.function -> code * (PTree.t node).
+
+Extract Constant untrusted_scheduler => "RTLpathScheduleraux.scheduler".
 
 Record match_function (dupmap: PTree.t node) (f1 f2: RTLpath.function): Prop := {
   preserv_fnsig: fn_sig f1 = fn_sig f2;
@@ -36,8 +36,30 @@ Record match_function (dupmap: PTree.t node) (f1 f2: RTLpath.function): Prop := 
   dupmap_correct: forall pc1 pc2, dupmap!pc2 = Some pc1 -> sstep_simu dupmap f1 f2 pc1 pc2
 }.
 
-(* TODO: remove these two stub parameters *)
-Parameter transf_function: RTLpath.function -> res RTLpath.function.
+(* TODO - perform appropriate checks on tc and dupmap *)
+Definition verified_scheduler (f: RTLpath.function) : res (code * (PTree.t node)) :=
+  let (tc, dupmap) := untrusted_scheduler f in OK (tc, dupmap).
+
+Lemma verified_scheduler_wellformed_pm f tc pm dm:
+  fn_path f = pm ->
+  verified_scheduler f = OK (tc, dm) ->
+  wellformed_path_map tc pm.
+Proof.
+Admitted.
+
+Program Definition transf_function (f: RTLpath.function): res RTLpath.function :=
+  match (verified_scheduler f) with
+  | Error e => Error e
+  | OK (tc, dupmap) => 
+      let rtl_tf := mkfunction (fn_sig f) (fn_params f) (fn_stacksize f) tc (fn_entrypoint f) in
+      OK {| fn_RTL := rtl_tf; fn_path := (fn_path f) |}
+  end.
+Next Obligation.
+  destruct f as [rtl_f pm EP_WF PATH_WF]. assumption.
+Qed. Next Obligation.
+  destruct f as [rtl_f pm EP_WF PATH_WF]. simpl.
+  eapply verified_scheduler_wellformed_pm; eauto. simpl. reflexivity.
+Qed.
 
 Parameter transf_function_correct: 
  forall f f', transf_function f = OK f' -> exists dupmap, match_function dupmap f f'.
@@ -57,7 +79,6 @@ Definition transf_fundef (f: fundef) : res fundef :=
 
 Definition transf_program (p: program) : res program :=
   transform_partial_program transf_fundef p.
-
 
 (** * Preservation proof *)
 
@@ -186,8 +207,11 @@ Hypothesis TRANSL: match_prog prog tprog.
 Let pge := Genv.globalenv prog.
 Let tpge := Genv.globalenv tprog.
 
-Hypothesis all_fundef_liveness_ok: forall b fd,
+(* Was a Hypothesis *)
+Theorem all_fundef_liveness_ok: forall b fd,
   Genv.find_funct_ptr pge b = Some fd -> liveness_ok_fundef fd.
+Proof.
+Admitted.
 
 Lemma symbols_preserved s: Genv.find_symbol tpge s = Genv.find_symbol pge s.
 Proof.
@@ -250,6 +274,7 @@ Proof.
   - constructor; eauto.
     + constructor.
     + apply transf_fundef_correct; auto.
+    + eapply all_fundef_liveness_ok; eauto.
 Qed.
 
 Theorem transf_final_states s1 s2 r:
@@ -305,9 +330,11 @@ Proof.
     intros; exploit functions_preserved; eauto.
     intros (fd' & cunit & X). eexists. intuition eauto.
     eapply find_funct_liveness_ok; eauto.
+    intros. eapply all_fundef_liveness_ok; eauto.
   + rewrite symbols_preserved. destruct (Genv.find_symbol _ _); try congruence.
     intros; exploit function_ptr_preserved; eauto.
     intros (fd' & X). eexists. intuition eauto.
+    intros. eapply all_fundef_liveness_ok; eauto.
 Qed.
 
 Lemma sistate_simu f dupmap sp st st' rs m is:
@@ -421,7 +448,7 @@ Proof.
   destruct 1 as [path stack f sp rs m pc t s PATH STEP | | | ]; intros MS; inv MS.
 (* exec_path *)
   - try_simplify_someHyps. intros.
-    exploit path_step_eqlive; eauto.
+    exploit path_step_eqlive; eauto. { intros. eapply all_fundef_liveness_ok; eauto. }
     clear STEP EQUIV rs; intros (s2 & STEP & EQLIVE).
     exploit exec_path_simulation; eauto.
     clear STEP; intros (path' & s' & PATH' & STEP' & MATCH').
