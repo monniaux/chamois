@@ -43,8 +43,8 @@ cparser/pre_parser_messages.ml:
 
 DIRS=extraction \
   lib common $(ARCH) backend cfrontend cparser driver \
-  exportclight debug mppa_k1c/unittest mppa_k1c/abstractbb/Impure/ocaml \
-  mppa_k1c/lib
+  exportclight debug kvx/unittest kvx/abstractbb/Impure/ocaml \
+  kvx/lib
 
 INCLUDES=$(patsubst %,-I %, $(DIRS))
 
