@@ -73,8 +73,6 @@ let scheduler f =
   let pm = f.fn_path in
   let lsb = get_superblocks code entry pm in
   begin
-    debug_flag := true;
     print_superblocks lsb;
-    debug_flag := false;
     (code, id_ptree)
   end
