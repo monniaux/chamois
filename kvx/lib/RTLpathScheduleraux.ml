@@ -74,5 +74,5 @@ let scheduler f =
   let lsb = get_superblocks code entry pm in
   begin
     print_superblocks lsb;
-    (code, id_ptree)
+    (((code, entry), pm), id_ptree)
   end
