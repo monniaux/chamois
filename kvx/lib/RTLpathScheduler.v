@@ -20,9 +20,11 @@ NB: the new RTLpath function is generated from the fn_code, the fn_entrypoint an
 It requires to check that the path structure is wf !
 
 *)
-(* Axiom untrusted_scheduler: RTLpath.function -> code * node * path_map * (PTree.t node). *)
 
-Axiom untrusted_scheduler: RTLpath.function -> code * (PTree.t node).
+(* Returns: new code, new entrypoint, new pathmap, revmap
+ * Indeed, the entrypoint might not be the same if the entrypoint node is moved further down
+ * a path ; same reasoning for the pathmap *)
+Axiom untrusted_scheduler: RTLpath.function -> code * node * path_map * (PTree.t node).
 
 Extract Constant untrusted_scheduler => "RTLpathScheduleraux.scheduler".
 
@@ -37,28 +39,37 @@ Record match_function (dupmap: PTree.t node) (f1 f2: RTLpath.function): Prop := 
 }.
 
 (* TODO - perform appropriate checks on tc and dupmap *)
-Definition verified_scheduler (f: RTLpath.function) : res (code * (PTree.t node)) :=
-  let (tc, dupmap) := untrusted_scheduler f in OK (tc, dupmap).
+Definition verified_scheduler (f: RTLpath.function) : res (code * node * path_map * (PTree.t node)) :=
+  let (tctetpm, dupmap) := untrusted_scheduler f in
+  let (tcte, tpm) := tctetpm in
+  let (tc, te) := tcte in
+  OK (tc, te, tpm, dupmap).
 
-Lemma verified_scheduler_wellformed_pm f tc pm dm:
-  fn_path f = pm ->
-  verified_scheduler f = OK (tc, dm) ->
-  wellformed_path_map tc pm.
+Lemma verified_scheduler_wellformed_pm f tc te tpm dm:
+  verified_scheduler f = OK (tc, te, tpm, dm) ->
+  wellformed_path_map tc tpm.
+Proof.
+Admitted.
+
+Lemma verified_scheduler_path_entry f tc te tpm dm:
+  verified_scheduler f = OK (tc, te, tpm, dm) ->
+  path_entry tpm te.
 Proof.
 Admitted.
 
 Program Definition transf_function (f: RTLpath.function): res RTLpath.function :=
   match (verified_scheduler f) with
   | Error e => Error e
-  | OK (tc, dupmap) => 
-      let rtl_tf := mkfunction (fn_sig f) (fn_params f) (fn_stacksize f) tc (fn_entrypoint f) in
-      OK {| fn_RTL := rtl_tf; fn_path := (fn_path f) |}
+  | OK (tc, te, tpm, dupmap) => 
+      let rtl_tf := mkfunction (fn_sig f) (fn_params f) (fn_stacksize f) tc te in
+      OK {| fn_RTL := rtl_tf; fn_path := tpm |}
   end.
 Next Obligation.
-  destruct f as [rtl_f pm EP_WF PATH_WF]. assumption.
+  destruct f as [rtl_f pm EP_WF PATH_WF].
+  eapply verified_scheduler_path_entry; eauto.
 Qed. Next Obligation.
-  destruct f as [rtl_f pm EP_WF PATH_WF]. simpl.
-  eapply verified_scheduler_wellformed_pm; eauto. simpl. reflexivity.
+  destruct f as [rtl_f pm EP_WF PATH_WF].
+  eapply verified_scheduler_wellformed_pm; eauto.
 Qed.
 
 Parameter transf_function_correct: 
