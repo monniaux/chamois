@@ -857,8 +857,8 @@ Inductive sfval :=
   | Scall (sig:signature) (svos: sval + ident) (lsv:list_sval) (res:reg) (pc:node)
     (* NB: [res] the return register is hard-wired ! Is it restrictive ? *)
   | Stailcall: signature -> sval + ident -> list_sval -> sfval
+  | Sbuiltin (ef:external_function) (sargs: list (builtin_arg sval)) (res: builtin_res reg) (pc:node)
 (*
-  | Sbuiltin: external_function -> list (builtin_arg sval) -> builtin_res sval -> sfval
   | Sjumptable: sval -> list node -> sfval
 *)
   | Sreturn: option sval -> sfval
@@ -869,6 +869,63 @@ Definition sfind_function (pge: RTLpath.genv) (ge: RTL.genv) (sp: val) (svos : s
   | inl sv => SOME v <- seval_sval ge sp sv rs0 m0 IN Genv.find_funct pge v
   | inr symb => SOME b <- Genv.find_symbol pge symb IN Genv.find_funct_ptr pge b
   end.
+
+Section SEVAL_BUILTIN_ARG. (* adapted from Events.v *)
+
+Variable ge: RTL.genv.
+Variable sp: val.
+Variable m: mem.
+Variable rs0: regset.
+Variable m0: mem.
+
+Inductive seval_builtin_arg: builtin_arg sval -> val -> Prop :=
+  | seval_BA: forall x v,
+      seval_sval ge sp x rs0 m0 = Some v ->
+      seval_builtin_arg (BA x) v
+  | seval_BA_int: forall n,
+      seval_builtin_arg (BA_int n) (Vint n)
+  | seval_BA_long: forall n,
+      seval_builtin_arg (BA_long n) (Vlong n)
+  | seval_BA_float: forall n,
+      seval_builtin_arg (BA_float n) (Vfloat n)
+  | seval_BA_single: forall n,
+      seval_builtin_arg (BA_single n) (Vsingle n)
+  | seval_BA_loadstack: forall chunk ofs v,
+      Mem.loadv chunk m (Val.offset_ptr sp ofs) = Some v ->
+      seval_builtin_arg (BA_loadstack chunk ofs) v
+  | seval_BA_addrstack: forall ofs,
+      seval_builtin_arg (BA_addrstack ofs) (Val.offset_ptr sp ofs)
+  | seval_BA_loadglobal: forall chunk id ofs v,
+      Mem.loadv chunk m (Senv.symbol_address ge id ofs) = Some v ->
+      seval_builtin_arg (BA_loadglobal chunk id ofs) v
+  | seval_BA_addrglobal: forall id ofs,
+      seval_builtin_arg (BA_addrglobal id ofs) (Senv.symbol_address ge id ofs)
+  | seval_BA_splitlong: forall hi lo vhi vlo,
+      seval_builtin_arg hi vhi -> seval_builtin_arg lo vlo ->
+      seval_builtin_arg (BA_splitlong hi lo) (Val.longofwords vhi vlo)
+  | seval_BA_addptr: forall a1 a2 v1 v2,
+      seval_builtin_arg a1 v1 -> seval_builtin_arg a2 v2 ->
+      seval_builtin_arg (BA_addptr a1 a2)
+                       (if Archi.ptr64 then Val.addl v1 v2 else Val.add v1 v2).
+
+Definition seval_builtin_args (al: list (builtin_arg sval)) (vl: list val) : Prop :=
+  list_forall2 seval_builtin_arg al vl.
+
+Lemma seval_builtin_arg_determ:
+  forall a v, seval_builtin_arg a v -> forall v', seval_builtin_arg a v' -> v' = v.
+Proof.
+  induction 1; intros v' EV; inv EV; try congruence.
+  f_equal; eauto.
+  apply IHseval_builtin_arg1 in H3. apply IHseval_builtin_arg2 in H5. subst; auto. 
+Qed.
+
+Lemma eval_builtin_args_determ:
+  forall al vl, seval_builtin_args al vl -> forall vl', seval_builtin_args al vl' -> vl' = vl.
+Proof.
+  induction 1; intros v' EV; inv EV; f_equal; eauto using seval_builtin_arg_determ.
+Qed.
+
+End SEVAL_BUILTIN_ARG.
 
 Inductive sfmatch (pge: RTLpath.genv) (ge: RTL.genv) (sp:val) (st: sistate) stack (f: function) (rs0: regset) (m0: mem): sfval -> regset -> mem -> trace -> state -> Prop :=
   | exec_Snone rs m:
@@ -886,14 +943,17 @@ Inductive sfmatch (pge: RTLpath.genv) (ge: RTL.genv) (sp:val) (st: sistate) stac
       seval_list_sval ge sp lsv rs0 m0 = Some args ->
       sfmatch pge ge sp st stack f rs0 m0 (Stailcall sig svos lsv) rs m
         E0 (Callstate stack fd args m')
-(* 
-
-      (fn_code f)!pc = Some(Itailcall sig ros args) ->
+(*    (fn_code f)!pc = Some(Itailcall sig ros args) ->
       find_function pge ros rs = Some fd ->
       funsig fd = sig ->
       Mem.free m stk 0 f.(fn_stacksize) = Some m' ->
       path_last_step ge pge stack f (Vptr stk Ptrofs.zero) pc rs m
         E0 (Callstate stack fd rs##args m') *)
+  | exec_Sbuiltin m' rs m vres res pc t sargs ef vargs:
+      seval_builtin_args ge sp m rs0 m0 sargs vargs ->
+      external_call ef ge vargs m t vres m' ->
+      sfmatch pge ge sp st stack f rs0 m0 (Sbuiltin ef sargs res pc) rs m
+        t (State stack f sp pc (regmap_setres res vres rs) m')
 (* TODO:
   | exec_Ibuiltin sp pc rs m ef args res pc' vargs t vres m':
       (fn_code f)!pc = Some(Ibuiltin ef args res pc') ->
@@ -930,6 +990,49 @@ Inductive smatch pge (ge: RTL.genv) (sp:val) (st: sstate) stack f (rs0: regset) 
      smatch pge ge sp st stack f rs0 m0 t s 
   .
 
+Fixpoint builtin_arg_inj (f: reg -> sval) (arg: builtin_arg reg) : builtin_arg sval :=
+  match arg with
+  | BA x => BA (f x)
+  | BA_int n => BA_int n
+  | BA_long n => BA_long n
+  | BA_float f => BA_float f
+  | BA_single s => BA_single s
+  | BA_loadstack chunk ptr => BA_loadstack chunk ptr
+  | BA_addrstack ptr => BA_addrstack ptr
+  | BA_loadglobal chunk id ptr => BA_loadglobal chunk id ptr
+  | BA_addrglobal id ptr => BA_addrglobal id ptr
+  | BA_splitlong ba1 ba2 => BA_splitlong (builtin_arg_inj f ba1) (builtin_arg_inj f ba2)
+  | BA_addptr ba1 ba2 => BA_addptr (builtin_arg_inj f ba1) (builtin_arg_inj f ba2)
+  end.
+
+Lemma seval_builtin_arg_correct ge sp rs m rs0 m0 sreg varg: forall arg,
+  (forall r, seval_sval ge sp (sreg r) rs0 m0 = Some rs # r) ->
+  eval_builtin_arg ge (fun r => rs # r) sp m arg varg ->
+  seval_builtin_arg ge sp m rs0 m0 (builtin_arg_inj sreg arg) varg.
+Proof.
+  induction arg.
+  all: try (intros SEVAL BARG; inv BARG; constructor; congruence).
+  - intros SEVAL BARG. inv BARG. simpl. constructor. (* eapply IHarg1.
+  (* FIXME - not really clear whether my above definitions are correct or not *)
+
+  intros SEVAL BARG.
+  destruct arg.
+  all: try (simpl; inv BARG; constructor; congruence). *)
+  
+Admitted.
+
+Lemma seval_builtin_args_correct ge sp rs m rs0 m0 sreg args vargs:
+  (forall r, seval_sval ge sp (sreg r) rs0 m0 = Some rs # r) ->
+  eval_builtin_args ge (fun r => rs # r) sp m args vargs ->
+  seval_builtin_args ge sp m rs0 m0 (map (builtin_arg_inj sreg) args) vargs.
+Proof.
+  induction 2.
+  - constructor.
+  - simpl. constructor; [| assumption].
+    eapply seval_builtin_arg_correct; eauto.
+Qed.
+
+
 (** * Symbolic execution of final step *)
 Definition sfstep (i: instruction) (prev: sistate_local): sfval := 
   match i with
@@ -941,6 +1044,9 @@ Definition sfstep (i: instruction) (prev: sistate_local): sfval :=
     let svos := sum_left_map prev.(si_sreg) ros in
     let sargs := list_sval_inj (List.map prev.(si_sreg) args) in
     Stailcall sig svos sargs
+  | Ibuiltin ef args res pc =>
+    let sargs := List.map (builtin_arg_inj prev.(si_sreg)) args in
+    Sbuiltin ef sargs res pc
   | Ireturn or => 
     let sor := SOME r <- or IN Some (prev.(si_sreg) r) in
     Sreturn sor
@@ -966,11 +1072,13 @@ Proof.
       rewrite REG; auto.
     - eauto.
     - erewrite seval_list_sval_inj; simpl; auto.
-  + (* Ibuiltin *) admit.
+  + (* Ibuiltin *) intros. eapply exec_Sbuiltin; eauto.
+    eapply seval_builtin_args_correct; eauto.
   + (* Ijumptable *) admit.
   + (* Ireturn *) intros; eapply exec_Sreturn; simpl; eauto.
     destruct or; simpl; auto.
 Admitted.
+
 
 Lemma sfstep_complete i (f:function) pc st ge pge sp stack rs0 m0 t rs m s:
   (fn_code f) ! pc = Some i ->
