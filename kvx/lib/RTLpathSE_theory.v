@@ -1005,21 +1005,18 @@ Fixpoint builtin_arg_inj (f: reg -> sval) (arg: builtin_arg reg) : builtin_arg s
   | BA_addptr ba1 ba2 => BA_addptr (builtin_arg_inj f ba1) (builtin_arg_inj f ba2)
   end.
 
-Lemma seval_builtin_arg_correct ge sp rs m rs0 m0 sreg varg: forall arg,
+Lemma seval_builtin_arg_correct ge sp rs m rs0 m0 sreg: forall arg varg,
   (forall r, seval_sval ge sp (sreg r) rs0 m0 = Some rs # r) ->
   eval_builtin_arg ge (fun r => rs # r) sp m arg varg ->
   seval_builtin_arg ge sp m rs0 m0 (builtin_arg_inj sreg arg) varg.
 Proof.
   induction arg.
-  all: try (intros SEVAL BARG; inv BARG; constructor; congruence).
-  - intros SEVAL BARG. inv BARG. simpl. constructor. (* eapply IHarg1.
-  (* FIXME - not really clear whether my above definitions are correct or not *)
-
-  intros SEVAL BARG.
-  destruct arg.
-  all: try (simpl; inv BARG; constructor; congruence). *)
-  
-Admitted.
+  all: try (intros varg SEVAL BARG; inv BARG; constructor; congruence).
+  - intros varg SEVAL BARG. inv BARG. simpl. constructor.
+    eapply IHarg1; eauto. eapply IHarg2; eauto.
+  - intros varg SEVAL BARG. inv BARG. simpl. constructor.
+    eapply IHarg1; eauto. eapply IHarg2; eauto.
+Qed.
 
 Lemma seval_builtin_args_correct ge sp rs m rs0 m0 sreg args vargs:
   (forall r, seval_sval ge sp (sreg r) rs0 m0 = Some rs # r) ->
