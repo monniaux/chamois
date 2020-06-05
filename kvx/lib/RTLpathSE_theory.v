@@ -1118,12 +1118,14 @@ Proof.
   + (* Ibuiltin *) intros HPC SMEM.
     eapply exec_Ibuiltin; eauto.
     eapply seval_builtin_args_complete; eauto.
-  + (* Ijumptable *) admit.
+  + (* Ijumptable *) intros HPC SMEM.
+    eapply exec_Ijumptable; eauto.
+    congruence.
   + (* Ireturn *)
     intros; subst. enough (v=regmap_optget or Vundef rs) as ->.
     * eapply exec_Ireturn; eauto.
     * intros; destruct or; simpl; congruence.
-Admitted.
+Qed.
 
 
 (** * Main function of the symbolic execution *)
