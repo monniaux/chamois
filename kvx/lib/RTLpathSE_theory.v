@@ -937,6 +937,7 @@ Inductive sfmatch (pge: RTLpath.genv) (ge: RTL.genv) (sp:val) (st: sistate) stac
   | exec_Stailcall stk rs m sig svos args fd m' lsv:
       sfind_function pge ge sp svos rs0 m0 = Some fd ->
       funsig fd = sig ->
+      sp = Vptr stk Ptrofs.zero ->
       Mem.free m stk 0 f.(fn_stacksize) = Some m' ->
       seval_list_sval ge sp lsv rs0 m0 = Some args ->
       sfmatch pge ge sp st stack f rs0 m0 (Stailcall sig svos lsv) rs m
@@ -1053,7 +1054,6 @@ Proof.
   + (* Itailcall *) intros. eapply exec_Stailcall; auto.
     - destruct ros; simpl in * |- *; auto.
       rewrite REG; auto.
-    - eauto.
     - erewrite seval_list_sval_inj; simpl; auto.
   + (* Ibuiltin *) intros. eapply exec_Sbuiltin; eauto.
     eapply seval_builtin_args_correct; eauto.
@@ -1070,15 +1070,26 @@ Lemma sfstep_complete i (f:function) pc st ge pge sp stack rs0 m0 t rs m s:
   sistep i st = None -> 
   path_last_step ge pge stack f sp pc rs m t s.
 Proof.
-  intros PC1 PC2 (PRE&MEM&REG) LAST Hi. 
-  destruct i as [ | | | |(*Icall*)sig ros args res pc'| | | | |(*Ireturn*)or]; 
-  subst; try_simplify_someHyps; try (unfold sist_set_local in Hi; try congruence); inversion LAST; subst; clear LAST; simpl in * |- *.
+  intros PC1 PC2 (PRE&MEM&REG) LAST HSIS.
+  destruct i as [ (* Inop *) | (* Iop *) | (* Iload *) | (* Istore *)
+    | (* Icall *) sig ros args res pc'
+    | (* Itailcall *) sig ros args
+    | (* Ibuiltin *) ef bargs br pc'
+    | (* Icond *)
+    | (* Ijumptable *) jr tbl
+    | (*Ireturn*) or]; 
+    subst; try_simplify_someHyps; try (unfold sist_set_local in HSIS; try congruence);
+    inversion LAST; subst; clear LAST; simpl in * |- *.
   + (* Icall *)
     erewrite seval_list_sval_inj in * |- ; simpl; try_simplify_someHyps; auto.
     intros; eapply exec_Icall; eauto.
     destruct ros; simpl in * |- *; auto.
     rewrite REG in * |- ; auto.
-  + (* Itaillcall *) admit.
+  + (* Itailcall *)
+    intros HPC SMEM. erewrite seval_list_sval_inj in H10; auto. inv H10. 
+    eapply exec_Itailcall; eauto.
+    destruct ros; simpl in * |- *; auto.
+    rewrite REG in * |- ; auto.
   + (* Ibuiltin *) admit.
   + (* Ijumptable *) admit.
   + (* Ireturn *)
