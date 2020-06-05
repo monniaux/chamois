@@ -1013,6 +1013,31 @@ Proof.
     eapply seval_builtin_arg_correct; eauto.
 Qed.
 
+Lemma seval_builtin_arg_complete ge sp rs m rs0 m0 sreg: forall arg varg,
+  (forall r, seval_sval ge sp (sreg r) rs0 m0 = Some rs # r) ->
+  seval_builtin_arg ge sp m rs0 m0 (builtin_arg_inj sreg arg) varg ->
+  eval_builtin_arg ge (fun r => rs # r) sp m arg varg.
+Proof.
+  induction arg.
+  all: intros varg SEVAL BARG; try (inv BARG; constructor; congruence).
+  - inv BARG. rewrite SEVAL in H0. inv H0. constructor.
+  - inv BARG. simpl. constructor.
+    eapply IHarg1; eauto. eapply IHarg2; eauto.
+  - inv BARG. simpl. constructor.
+    eapply IHarg1; eauto. eapply IHarg2; eauto.
+Qed.
+
+Lemma seval_builtin_args_complete ge sp rs m rs0 m0 sreg: forall args vargs,
+  (forall r, seval_sval ge sp (sreg r) rs0 m0 = Some rs # r) ->
+  seval_builtin_args ge sp m rs0 m0 (map (builtin_arg_inj sreg) args) vargs ->
+  eval_builtin_args ge (fun r => rs # r) sp m args vargs.
+Proof.
+  induction args.
+  - simpl. intros. inv H0. constructor.
+  - intros vargs SEVAL BARG. simpl in BARG. inv BARG.
+    constructor; [| eapply IHargs; eauto].
+    eapply seval_builtin_arg_complete; eauto.
+Qed.
 
 (** * Symbolic execution of final step *)
 Definition sfstep (i: instruction) (prev: sistate_local): sfval := 
@@ -1090,7 +1115,9 @@ Proof.
     eapply exec_Itailcall; eauto.
     destruct ros; simpl in * |- *; auto.
     rewrite REG in * |- ; auto.
-  + (* Ibuiltin *) admit.
+  + (* Ibuiltin *) intros HPC SMEM.
+    eapply exec_Ibuiltin; eauto.
+    eapply seval_builtin_args_complete; eauto.
   + (* Ijumptable *) admit.
   + (* Ireturn *)
     intros; subst. enough (v=regmap_optget or Vundef rs) as ->.
