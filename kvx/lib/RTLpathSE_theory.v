@@ -1127,7 +1127,6 @@ Proof.
     * intros; destruct or; simpl; congruence.
 Qed.
 
-
 (** * Main function of the symbolic execution *)
 
 Definition init_sistate_local := {| si_pre:= fun _ _ _ _ => True; si_sreg:= fun r => Sinput r; si_smem:= Sinit |}.
@@ -1177,53 +1176,55 @@ Theorem sstep_correct f pc pge ge sp path stack rs m t s:
   path_step ge pge path.(psize) stack f sp rs m pc t s ->
   exists st, sstep f pc = Some st /\ smatch pge ge sp st stack f rs m t s.
 Proof.
-(*    Local Hint Resolve init_ssem sistep_preserves_ssem_exits: core.
-   intros PATH STEP; unfold sstep; rewrite PATH; simpl.
-   lapply (final_node_path_simpl f path pc); eauto. intro WF.
-   exploit (sisteps_correct_true ge sp path.(psize) f rs m (init_sistate pc) (mk_istate true pc rs m)); simpl; eauto.
-   { intros ABS. apply WF; unfold nth_default_succ_inst. rewrite ABS; auto. }
-   (destruct (nth_default_succ_inst (fn_code f) path.(psize) pc) as [i|] eqn: Hi; [clear WF|congruence]).
-   destruct STEP as [sti STEPS CONT|sti t s STEPS CONT LAST];
-   (* intro Hst *)
-   (rewrite STEPS; unfold ssem_opt2; destruct (sisteps _ _ _) as [st|] eqn: Hst; try congruence);
-   (* intro SEM *)
-   (simpl; unfold ssem; simpl; rewrite CONT; intro SEM);
-   (* intro Hi' *)
-   ( assert (Hi': (fn_code f) ! (si_pc st) = Some i); 
-     [ unfold nth_default_succ_inst in Hi; 
-       exploit sisteps_default_succ; eauto; simpl;
-       intros DEF; rewrite DEF in Hi; auto 
-       | clear Hi; rewrite Hi' ]);
-   (* eexists *)
-   (eexists; constructor; eauto).
-   - (* early *)
-     eapply smatch_early; eauto.
-     unfold ssem; simpl; rewrite CONT.
-     destruct (sistep i st) as [st'|] eqn: Hst'; simpl; eauto.
-   - destruct SEM as (SEM & PC & HNYE).
-     destruct (sistep i st) as [st'|] eqn: Hst'; simpl.
-     + (* normal on Snone *)
-       rewrite <- PC in LAST.
-       exploit symb_path_last_step; eauto; simpl.
-       intros (mk_istate & ISTEP & Ht & Hs); subst.
-       exploit sistep_correct; eauto. simpl.
-       erewrite Hst', ISTEP; simpl.
-       clear LAST CONT STEPS PC SEM HNYE Hst Hi' Hst' ISTEP st sti i.
-       intro SEM; destruct (mk_istate.(icontinue)) eqn: CONT.
-       { (* icontinue mk_istate = true *)
-         eapply smatch_normal; simpl; eauto.
-         unfold ssem in SEM.
-         rewrite CONT in SEM.
-         destruct SEM as (SEM & PC & HNYE).
-         rewrite <- PC.
-         eapply exec_Snone. }
-       { eapply smatch_early; eauto. }
-     + (* normal non-Snone instruction *) 
-       eapply smatch_normal; eauto.
-       * unfold ssem; simpl; rewrite CONT; intuition.
-       * simpl. eapply sfstep_correct; eauto.
-         rewrite PC; auto. *)
-Admitted.
+  Local Hint Resolve init_ssem: core.
+  intros PATH STEP; unfold sstep; rewrite PATH; simpl.
+  lapply (final_node_path_simpl f path pc); eauto. intro WF.
+  exploit (sisteps_correct_true ge sp path.(psize) f rs m (init_sistate pc) (mk_istate true pc rs m)); simpl; eauto.
+  { intros ABS. apply WF; unfold nth_default_succ_inst. rewrite ABS; auto. }
+  (destruct (nth_default_succ_inst (fn_code f) path.(psize) pc) as [i|] eqn: Hi; [clear WF|congruence]).
+  destruct STEP as [sti STEPS CONT|sti t s STEPS CONT LAST];
+  (* intro Hst *)
+  (rewrite STEPS; unfold ssem_opt2; destruct (sisteps _ _ _) as [st|] eqn: Hst; try congruence);
+  (* intro SEM *)
+  (simpl; unfold ssem; simpl; rewrite CONT; intro SEM);
+  (* intro Hi' *)
+  ( assert (Hi': (fn_code f) ! (si_pc st) = Some i); 
+    [ unfold nth_default_succ_inst in Hi; 
+      exploit sisteps_default_succ; eauto; simpl;
+      intros DEF; rewrite DEF in Hi; auto 
+      | clear Hi; rewrite Hi' ]);
+  (* eexists *)
+  (eexists; constructor; eauto).
+  - (* early *)
+    eapply smatch_early; eauto.
+    unfold ssem; simpl; rewrite CONT.
+    destruct (sistep i st) as [st'|] eqn: Hst'; simpl; eauto.
+    destruct SEM as (ext & lx & SEM & ALLFU). exists ext, lx.
+    constructor; auto. eapply sistep_preserves_allfu; eauto.
+  - destruct SEM as (SEM & PC & HNYE).
+    destruct (sistep i st) as [st'|] eqn: Hst'; simpl.
+    + (* normal on Snone *)
+      rewrite <- PC in LAST.
+      exploit symb_path_last_step; eauto; simpl.
+      intros (mk_istate & ISTEP & Ht & Hs); subst.
+      exploit sistep_correct; eauto. simpl.
+      erewrite Hst', ISTEP; simpl.
+      clear LAST CONT STEPS PC SEM HNYE Hst Hi' Hst' ISTEP st sti i.
+      intro SEM; destruct (mk_istate.(icontinue)) eqn: CONT.
+      { (* icontinue mk_istate = true *)
+        eapply smatch_normal; simpl; eauto.
+        unfold ssem in SEM.
+        rewrite CONT in SEM.
+        destruct SEM as (SEM & PC & HNYE).
+        rewrite <- PC.
+        eapply exec_Snone. }
+      { eapply smatch_early; eauto. }
+    + (* normal non-Snone instruction *) 
+      eapply smatch_normal; eauto.
+      * unfold ssem; simpl; rewrite CONT; intuition.
+      * simpl. eapply sfstep_correct; eauto.
+        rewrite PC; auto.
+Qed.
 
 (* TODO: déplacer les trucs sur equiv_stackframe dans RTLpath ? *)
 Inductive equiv_stackframe: stackframe -> stackframe -> Prop :=
@@ -1284,6 +1285,16 @@ Proof.
 Qed.
 *)
 
+Lemma regmap_setres_eq (rs rs': regset) res vres:
+  (forall r, rs # r = rs' # r) ->
+  forall r, (regmap_setres res vres rs) # r = (regmap_setres res vres rs') # r.
+Proof.
+  intros RSEQ r. destruct res; simpl; try congruence.
+  destruct (peq x r).
+  - subst. repeat (rewrite Regmap.gss). reflexivity.
+  - repeat (rewrite Regmap.gso); auto.
+Qed.
+
 Lemma sfmatch_equiv pge ge sp (f:function) st sv stack rs0 m0 t rs1 rs2 m s:
   sfmatch pge ge sp st stack f rs0 m0 sv rs1 m t s ->
   (forall r, rs1#r = rs2#r) -> 
@@ -1294,14 +1305,24 @@ Proof.
   - (* Snone *) intros; eexists; econstructor.
     + eapply State_equiv; eauto.
     + eapply exec_Snone.
-  - (* Scall *) intros; eexists; econstructor.
+  - (* Scall *)
+    intros; eexists; econstructor.
     2: { eapply exec_Scall; eauto. }
     apply Call_equiv; auto.
     repeat (constructor; auto).
-  - (* Sreturn *) intros; eexists; econstructor.
-    + eapply equiv_state_refl; eauto.
-    + (* eapply exec_Sreturn; eauto. *) admit.
-Admitted.
+  - (* Stailcall *)
+    intros; eexists; econstructor; [| eapply exec_Stailcall; eauto].
+    apply Call_equiv; auto.
+  - (* Sbuiltin *)
+    intros; eexists; econstructor; [| eapply exec_Sbuiltin; eauto].
+    constructor. eapply regmap_setres_eq; eauto.
+  - (* Sjumptable *)
+    intros; eexists; econstructor; [| eapply exec_Sjumptable; eauto].
+    constructor. assumption.
+  - (* Sreturn *)
+    intros; eexists; econstructor; [| eapply exec_Sreturn; eauto].
+    eapply equiv_state_refl; eauto.
+Qed.
 
 (* NB: each execution of a symbolic state (produced from [sstep]) represents a concrete execution
   (sstep is exact).
