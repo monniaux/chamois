@@ -858,9 +858,7 @@ Inductive sfval :=
     (* NB: [res] the return register is hard-wired ! Is it restrictive ? *)
   | Stailcall: signature -> sval + ident -> list_sval -> sfval
   | Sbuiltin (ef:external_function) (sargs: list (builtin_arg sval)) (res: builtin_res reg) (pc:node)
-(*
-  | Sjumptable: sval -> list node -> sfval
-*)
+  | Sjumptable (sv: sval) (tbl: list node)
   | Sreturn: option sval -> sfval
 .
 
@@ -943,31 +941,16 @@ Inductive sfmatch (pge: RTLpath.genv) (ge: RTL.genv) (sp:val) (st: sistate) stac
       seval_list_sval ge sp lsv rs0 m0 = Some args ->
       sfmatch pge ge sp st stack f rs0 m0 (Stailcall sig svos lsv) rs m
         E0 (Callstate stack fd args m')
-(*    (fn_code f)!pc = Some(Itailcall sig ros args) ->
-      find_function pge ros rs = Some fd ->
-      funsig fd = sig ->
-      Mem.free m stk 0 f.(fn_stacksize) = Some m' ->
-      path_last_step ge pge stack f (Vptr stk Ptrofs.zero) pc rs m
-        E0 (Callstate stack fd rs##args m') *)
   | exec_Sbuiltin m' rs m vres res pc t sargs ef vargs:
       seval_builtin_args ge sp m rs0 m0 sargs vargs ->
       external_call ef ge vargs m t vres m' ->
       sfmatch pge ge sp st stack f rs0 m0 (Sbuiltin ef sargs res pc) rs m
         t (State stack f sp pc (regmap_setres res vres rs) m')
-(* TODO:
-  | exec_Ibuiltin sp pc rs m ef args res pc' vargs t vres m':
-      (fn_code f)!pc = Some(Ibuiltin ef args res pc') ->
-      eval_builtin_args ge (fun r => rs#r) sp m args vargs ->
-      external_call ef ge vargs m t vres m' ->
-      path_last_step ge pge stack f sp pc rs m
-         t (State stack f sp pc' (regmap_setres res vres rs) m')
-  | exec_Ijumptable sp pc rs m arg tbl n pc': (* TODO remove jumptable from here ? *)
-      (fn_code f)!pc = Some(Ijumptable arg tbl) ->
-      rs#arg = Vint n ->
+  | exec_Sjumptable sv tbl pc' n rs m:
+      seval_sval ge sp sv rs0 m0 = Some (Vint n) ->
       list_nth_z tbl (Int.unsigned n) = Some pc' ->
-      path_last_step ge pge stack f sp pc rs m
+      sfmatch pge ge sp st stack f rs0 m0 (Sjumptable sv tbl) rs m
         E0 (State stack f sp pc' rs m)
-*)
   | exec_Sreturn stk osv rs m m' v:
       sp = (Vptr stk Ptrofs.zero) ->
       Mem.free m stk 0 f.(fn_stacksize) = Some m' ->
@@ -1047,6 +1030,9 @@ Definition sfstep (i: instruction) (prev: sistate_local): sfval :=
   | Ireturn or => 
     let sor := SOME r <- or IN Some (prev.(si_sreg) r) in
     Sreturn sor
+  | Ijumptable reg tbl =>
+    let sv := prev.(si_sreg) reg in
+    Sjumptable sv tbl
   | _ => Snone
   end.
 
@@ -1071,11 +1057,10 @@ Proof.
     - erewrite seval_list_sval_inj; simpl; auto.
   + (* Ibuiltin *) intros. eapply exec_Sbuiltin; eauto.
     eapply seval_builtin_args_correct; eauto.
-  + (* Ijumptable *) admit.
+  + (* Ijumptable *) intros. eapply exec_Sjumptable; eauto. congruence.
   + (* Ireturn *) intros; eapply exec_Sreturn; simpl; eauto.
     destruct or; simpl; auto.
-Admitted.
-
+Qed.
 
 Lemma sfstep_complete i (f:function) pc st ge pge sp stack rs0 m0 t rs m s:
   (fn_code f) ! pc = Some i ->
