@@ -42,24 +42,17 @@ Axiom untrusted_scheduler: RTLpath.function -> code * node * path_map * (PTree.t
 
 Extract Constant untrusted_scheduler => "RTLpathScheduleraux.scheduler".
 
-Record match_function (dupmap: PTree.t node) (f1 f2: RTLpath.function): Prop := {
-  preserv_fnsig: fn_sig f1 = fn_sig f2;
-  preserv_fnparams: fn_params f1 = fn_params f2;
-  preserv_fnstacksize: fn_stacksize f1 = fn_stacksize f2;
-  preserv_entrypoint: dupmap!(f2.(fn_entrypoint)) = Some f1.(fn_entrypoint);
-  dupmap_path_entry1: forall pc1 pc2, dupmap!pc2 = Some pc1 -> path_entry (fn_path f1) pc1;
-  dupmap_path_entry2: forall pc1 pc2, dupmap!pc2 = Some pc1 -> path_entry (fn_path f2) pc2;
-  dupmap_correct: forall pc1 pc2, dupmap!pc2 = Some pc1 -> sstep_simu dupmap f1 f2 pc1 pc2
-}.
+(* TODO *)
+Definition function_equiv_checker (dm: PTree.t node) (f: RTLpath.function) (tfr: RTL.function) (tpm: path_map) : bool := true.
 
-(* TODO - perform appropriate checks on tc and dupmap *)
 Definition verified_scheduler (f: RTLpath.function) : res (RTL.function * path_map * (PTree.t node)) :=
-  let (tctetpm, dupmap) := untrusted_scheduler f in
+  let (tctetpm, dm) := untrusted_scheduler f in
   let (tcte, tpm) := tctetpm in
   let (tc, te) := tcte in
   let tfr := mkfunction (fn_sig f) (fn_params f) (fn_stacksize f) tc te in
-  ASSERT function_checker tfr tpm WITH "In verified_scheduler: (tfr, tpm) is not wellformed" IN
-  OK (tfr, tpm, dupmap).
+  ASSERT RTLpathLivegen.function_checker tfr tpm WITH "In verified_scheduler: (tfr, tpm) is not wellformed" IN
+  ASSERT function_equiv_checker dm f tfr tpm WITH "In verified_scheduler: f and tfr are not equivalent" IN
+  OK (tfr, tpm, dm).
 
 Lemma verified_scheduler_wellformed_pm f tfr tpm dm:
   verified_scheduler f = OK (tfr, tpm, dm) ->
@@ -77,6 +70,17 @@ Proof.
   apply function_checker_path_entry. assumption.
 Qed.
 
+Record match_function (dupmap: PTree.t node) (f1 f2: RTLpath.function): Prop := {
+  preserv_fnsig: fn_sig f1 = fn_sig f2;
+  preserv_fnparams: fn_params f1 = fn_params f2;
+  preserv_fnstacksize: fn_stacksize f1 = fn_stacksize f2;
+  preserv_entrypoint: dupmap!(f2.(fn_entrypoint)) = Some f1.(fn_entrypoint);
+  dupmap_path_entry1: forall pc1 pc2, dupmap!pc2 = Some pc1 -> path_entry (fn_path f1) pc1;
+  dupmap_path_entry2: forall pc1 pc2, dupmap!pc2 = Some pc1 -> path_entry (fn_path f2) pc2;
+  dupmap_correct: forall pc1 pc2, dupmap!pc2 = Some pc1 -> sstep_simu dupmap f1 f2 pc1 pc2
+}.
+
+(* Program Definition transf_function (f: RTLpath.function): { r : res RTLpath.function | forall f', r = OK f' -> exists dm, match_function dm f f'} := *)
 Program Definition transf_function (f: RTLpath.function): res RTLpath.function :=
   match (verified_scheduler f) with
   | Error e => Error e
@@ -85,13 +89,21 @@ Program Definition transf_function (f: RTLpath.function): res RTLpath.function :
 Next Obligation.
   destruct f as [fr pm EP_WF PATH_WF].
   eapply verified_scheduler_path_entry; eauto.
-Qed. Next Obligation.
+Defined. Next Obligation.
   destruct f as [fr pm EP_WF PATH_WF].
   eapply verified_scheduler_wellformed_pm; eauto.
-Qed.
+Defined. (*  Next Obligation.
+Admitted. *)
 
-Parameter transf_function_correct: 
- forall f f', transf_function f = OK f' -> exists dupmap, match_function dupmap f f'.
+(* Theorem function_equiv_checker_correct: *)
+
+Theorem transf_function_correct f f':
+  transf_function f = OK f' ->
+  exists dupmap, match_function dupmap f f'.
+Proof.
+  intros TF. destruct (verified_scheduler f) eqn:VERIF.
+  - unfold transf_function in TF. (* rewrite VERIF in TF. *)
+Admitted.
 
 Theorem transf_function_preserves:
   forall f f',
