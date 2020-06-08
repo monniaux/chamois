@@ -9,10 +9,24 @@ Require Import Coqlib Maps Events Errors Op.
 Require Import RTL RTLpath RTLpathLivegen RTLpathLivegenproof RTLpathSE_theory.
 
 
+Notation "'ASSERT' A 'WITH' MSG 'IN' B" := (if A then B else Error (msg MSG))
+         (at level 200, A at level 100, B at level 200)
+         : error_monad_scope.
+
 Local Open Scope error_monad_scope.
 Local Open Scope positive_scope.
 
-
+(* Enhanced from kvx/Asmblockgenproof.v *)
+Ltac explore :=
+  repeat match goal with
+  | [ H : match ?var with | _ => _ end = _ |- _ ] => (let EQ1 := fresh "EQ" in destruct var eqn:EQ1)
+  | [ H : OK _ = OK _ |- _ ] => monadInv H
+  | [ |- context[if ?b then _ else _] ] => (let EQ1 := fresh "EQ" in destruct b eqn:EQ1)
+  | [ |- context[match ?m with | _ => _ end] ] => destruct m
+  | [ |- context[match ?m as _ return _ with | _ => _ end]] => destruct m
+  | [ H : bind _ _ = OK _ |- _ ] => monadInv H
+  | [ H : Error _ = OK _ |- _ ] => inversion H
+  end.
 
 (** External oracle returning the new RTLpath function and a mapping of new path_entries to old path_entries 
 
@@ -39,36 +53,40 @@ Record match_function (dupmap: PTree.t node) (f1 f2: RTLpath.function): Prop := 
 }.
 
 (* TODO - perform appropriate checks on tc and dupmap *)
-Definition verified_scheduler (f: RTLpath.function) : res (code * node * path_map * (PTree.t node)) :=
+Definition verified_scheduler (f: RTLpath.function) : res (RTL.function * path_map * (PTree.t node)) :=
   let (tctetpm, dupmap) := untrusted_scheduler f in
   let (tcte, tpm) := tctetpm in
   let (tc, te) := tcte in
-  OK (tc, te, tpm, dupmap).
+  let tfr := mkfunction (fn_sig f) (fn_params f) (fn_stacksize f) tc te in
+  ASSERT function_checker tfr tpm WITH "In verified_scheduler: (tfr, tpm) is not wellformed" IN
+  OK (tfr, tpm, dupmap).
 
-Lemma verified_scheduler_wellformed_pm f tc te tpm dm:
-  verified_scheduler f = OK (tc, te, tpm, dm) ->
-  wellformed_path_map tc tpm.
+Lemma verified_scheduler_wellformed_pm f tfr tpm dm:
+  verified_scheduler f = OK (tfr, tpm, dm) ->
+  wellformed_path_map (fn_code tfr) tpm.
 Proof.
-Admitted.
+  intros. unfold verified_scheduler in H. explore.
+  apply function_checker_wellformed_path_map. assumption.
+Qed.
 
-Lemma verified_scheduler_path_entry f tc te tpm dm:
-  verified_scheduler f = OK (tc, te, tpm, dm) ->
-  path_entry tpm te.
+Lemma verified_scheduler_path_entry f tfr tpm dm:
+  verified_scheduler f = OK (tfr, tpm, dm) ->
+  path_entry tpm (fn_entrypoint tfr).
 Proof.
-Admitted.
+  intros. unfold verified_scheduler in H. explore.
+  apply function_checker_path_entry. assumption.
+Qed.
 
 Program Definition transf_function (f: RTLpath.function): res RTLpath.function :=
   match (verified_scheduler f) with
   | Error e => Error e
-  | OK (tc, te, tpm, dupmap) => 
-      let rtl_tf := mkfunction (fn_sig f) (fn_params f) (fn_stacksize f) tc te in
-      OK {| fn_RTL := rtl_tf; fn_path := tpm |}
+  | OK (tfr, tpm, dm) => OK {| fn_RTL := tfr; fn_path := tpm |}
   end.
 Next Obligation.
-  destruct f as [rtl_f pm EP_WF PATH_WF].
+  destruct f as [fr pm EP_WF PATH_WF].
   eapply verified_scheduler_path_entry; eauto.
 Qed. Next Obligation.
-  destruct f as [rtl_f pm EP_WF PATH_WF].
+  destruct f as [fr pm EP_WF PATH_WF].
   eapply verified_scheduler_wellformed_pm; eauto.
 Qed.
 
