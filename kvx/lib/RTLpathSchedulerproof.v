@@ -65,9 +65,13 @@ Lemma function_sig_preserved:
   forall f tf, transf_fundef f = OK tf -> funsig tf = funsig f.
 Proof.
   intros. destruct f.
-  - simpl in H. monadInv H. simpl. symmetry.
-    eapply transf_function_preserves.
-    assumption.
+  - simpl in H. monadInv H.
+    destruct (transf_function f) as [res H]; simpl in * |- *; auto.
+    destruct (H _ EQ).
+    intuition subst; auto.
+    symmetry.
+    eapply match_function_preserves.
+    eassumption.
   - simpl in H. monadInv H. reflexivity.
 Qed.
 
@@ -84,7 +88,11 @@ Proof.
     + replace (prog_main tprog) with (prog_main prog). rewrite symbols_preserved. eauto.
       symmetry. eapply match_program_main. eauto.
     + destruct f.
-      * monadInv TRANSF. rewrite <- H3. symmetry; eapply transf_function_preserves. assumption.
+      * monadInv TRANSF. rewrite <- H3.
+        destruct (transf_function f) as [res H]; simpl in * |- *; auto.
+        destruct (H _ EQ).
+        intuition subst; auto.
+        symmetry; eapply match_function_preserves. eassumption.
       * monadInv TRANSF. assumption.
   - constructor; eauto.
     + constructor.

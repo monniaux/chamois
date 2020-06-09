@@ -80,8 +80,21 @@ Record match_function (dupmap: PTree.t node) (f1 f2: RTLpath.function): Prop := 
   dupmap_correct: forall pc1 pc2, dupmap!pc2 = Some pc1 -> sstep_simu dupmap f1 f2 pc1 pc2
 }.
 
-(* Program Definition transf_function (f: RTLpath.function): { r : res RTLpath.function | forall f', r = OK f' -> exists dm, match_function dm f f'} := *)
-Program Definition transf_function (f: RTLpath.function): res RTLpath.function :=
+Theorem verified_scheduler_correct f tfr tf tpm dm:
+  verified_scheduler f = OK (tfr, tpm, dm) ->
+  (exists OBL1 OBL2, tf = {| fn_RTL := tfr; fn_path := tpm; fn_entry_point_wf := OBL1; fn_path_wf := OBL2 |}) ->
+  fn_sig f = fn_sig tfr
+  /\ fn_params f = fn_params tfr
+  /\ fn_stacksize f = fn_stacksize tfr
+  /\ dm ! (fn_entrypoint tfr) = Some (fn_entrypoint f)
+  /\ (forall pc1 pc2, dm ! pc2 = Some pc1 -> path_entry (fn_path f) pc1)
+  /\ (forall pc1 pc2, dm ! pc2 = Some pc1 -> path_entry tpm pc2)
+  /\ (forall pc1 pc2, dm ! pc2 = Some pc1 -> sstep_simu dm f tf pc1 pc2).
+Proof.
+Admitted.
+
+Program Definition transf_function (f: RTLpath.function):
+  { r : res RTLpath.function | forall f', r = OK f' -> exists dm, match_function dm f f'} :=
   match (verified_scheduler f) with
   | Error e => Error e
   | OK (tfr, tpm, dm) => OK {| fn_RTL := tfr; fn_path := tpm |}
@@ -92,31 +105,23 @@ Next Obligation.
 Defined. Next Obligation.
   destruct f as [fr pm EP_WF PATH_WF].
   eapply verified_scheduler_wellformed_pm; eauto.
-Defined. (*  Next Obligation.
-Admitted. *)
+Defined.  Next Obligation.
+  exploit verified_scheduler_correct; eauto.
+  intros (A & B & C & D & E & F & G).
+  exists dm. econstructor; eauto.
+Defined.
 
-(* Theorem function_equiv_checker_correct: *)
-
-Theorem transf_function_correct f f':
-  transf_function f = OK f' ->
-  exists dupmap, match_function dupmap f f'.
+Theorem match_function_preserves f f' dm:
+  match_function dm f f' ->
+  fn_sig f = fn_sig f' /\ fn_params f = fn_params f' /\ fn_stacksize f = fn_stacksize f'.
 Proof.
-  intros TF. destruct (verified_scheduler f) eqn:VERIF.
-  - unfold transf_function in TF. (* rewrite VERIF in TF. *)
-Admitted.
-
-Theorem transf_function_preserves:
-  forall f f',
-  transf_function f = OK f' ->
-     fn_sig f = fn_sig f' /\ fn_params f = fn_params f' /\ fn_stacksize f = fn_stacksize f'.
-Proof.
-  intros. exploit transf_function_correct; eauto.
-  destruct 1 as (dupmap & [SIG PARAM SIZE ENTRY CORRECT]).
+  intros.
+  destruct H as [SIG PARAM SIZE ENTRY CORRECT].
   intuition.
 Qed.
 
 Definition transf_fundef (f: fundef) : res fundef :=
-  transf_partial_fundef transf_function f.
+  transf_partial_fundef (fun f => proj1_sig (transf_function f)) f.
 
 Definition transf_program (p: program) : res program :=
   transform_partial_program transf_fundef p.
@@ -223,8 +228,9 @@ Lemma transf_fundef_correct f f':
   transf_fundef f = OK f' -> match_fundef f f'.
 Proof.
   intros TRANSF; destruct f; simpl; monadInv TRANSF.
-  + exploit transf_function_correct; eauto.
-    intros (dupmap & MATCH_F).
+  + destruct (transf_function f) as [res H]; simpl in * |- *; auto.
+    destruct (H _ EQ).
+    intuition subst; auto.
     eapply match_Internal; eauto.
   + eapply match_External.
 Qed.
