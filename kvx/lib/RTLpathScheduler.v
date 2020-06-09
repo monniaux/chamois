@@ -45,6 +45,34 @@ Extract Constant untrusted_scheduler => "RTLpathScheduleraux.scheduler".
 (* TODO *)
 Definition function_equiv_checker (dm: PTree.t node) (f: RTLpath.function) (tfr: RTL.function) (tpm: path_map) : bool := true.
 
+Lemma function_equiv_checker_entrypoint f tfr tpm dm:
+  function_equiv_checker dm f tfr tpm = true ->
+  dm ! (fn_entrypoint tfr) = Some (fn_entrypoint f).
+Proof.
+Admitted.
+
+Lemma function_equiv_checker_pathentry1 f tfr tpm dm:
+  function_equiv_checker dm f tfr tpm = true ->
+  forall pc1 pc2, dm ! pc2 = Some pc1 ->
+  path_entry tpm pc2.
+Proof.
+Admitted.
+
+Lemma function_equiv_checker_pathentry2 f tfr tpm dm:
+  function_equiv_checker dm f tfr tpm = true ->
+  forall pc1 pc2, dm ! pc2 = Some pc1 ->
+  path_entry (fn_path f) pc1.
+Proof.
+Admitted.
+
+Lemma function_equiv_checker_correct f tfr tpm dm tf:
+  function_equiv_checker dm f tfr tpm = true ->
+  (exists OBL1 OBL2, tf = {| fn_RTL := tfr; fn_path := tpm; fn_entry_point_wf := OBL1; fn_path_wf := OBL2 |}) ->
+  forall pc1 pc2, dm ! pc2 = Some pc1 ->
+  sstep_simu dm f tf pc1 pc2.
+Proof.
+Admitted.
+
 Definition verified_scheduler (f: RTLpath.function) : res (RTL.function * path_map * (PTree.t node)) :=
   let (tctetpm, dm) := untrusted_scheduler f in
   let (tcte, tpm) := tctetpm in
@@ -70,16 +98,6 @@ Proof.
   apply function_checker_path_entry. assumption.
 Qed.
 
-Record match_function (dupmap: PTree.t node) (f1 f2: RTLpath.function): Prop := {
-  preserv_fnsig: fn_sig f1 = fn_sig f2;
-  preserv_fnparams: fn_params f1 = fn_params f2;
-  preserv_fnstacksize: fn_stacksize f1 = fn_stacksize f2;
-  preserv_entrypoint: dupmap!(f2.(fn_entrypoint)) = Some f1.(fn_entrypoint);
-  dupmap_path_entry1: forall pc1 pc2, dupmap!pc2 = Some pc1 -> path_entry (fn_path f1) pc1;
-  dupmap_path_entry2: forall pc1 pc2, dupmap!pc2 = Some pc1 -> path_entry (fn_path f2) pc2;
-  dupmap_correct: forall pc1 pc2, dupmap!pc2 = Some pc1 -> sstep_simu dupmap f1 f2 pc1 pc2
-}.
-
 Theorem verified_scheduler_correct f tfr tf tpm dm:
   verified_scheduler f = OK (tfr, tpm, dm) ->
   (exists OBL1 OBL2, tf = {| fn_RTL := tfr; fn_path := tpm; fn_entry_point_wf := OBL1; fn_path_wf := OBL2 |}) ->
@@ -91,7 +109,23 @@ Theorem verified_scheduler_correct f tfr tf tpm dm:
   /\ (forall pc1 pc2, dm ! pc2 = Some pc1 -> path_entry tpm pc2)
   /\ (forall pc1 pc2, dm ! pc2 = Some pc1 -> sstep_simu dm f tf pc1 pc2).
 Proof.
-Admitted.
+  intros VERIF OBL. unfold verified_scheduler in VERIF. explore. simpl in * |- *.
+  Local Hint Resolve function_equiv_checker_entrypoint
+    function_equiv_checker_pathentry1 function_equiv_checker_pathentry2
+    function_equiv_checker_correct: core.
+  repeat (constructor; eauto).
+  exploit function_equiv_checker_entrypoint. eauto. simpl. auto.
+Qed.
+
+Record match_function (dupmap: PTree.t node) (f1 f2: RTLpath.function): Prop := {
+  preserv_fnsig: fn_sig f1 = fn_sig f2;
+  preserv_fnparams: fn_params f1 = fn_params f2;
+  preserv_fnstacksize: fn_stacksize f1 = fn_stacksize f2;
+  preserv_entrypoint: dupmap!(f2.(fn_entrypoint)) = Some f1.(fn_entrypoint);
+  dupmap_path_entry1: forall pc1 pc2, dupmap!pc2 = Some pc1 -> path_entry (fn_path f1) pc1;
+  dupmap_path_entry2: forall pc1 pc2, dupmap!pc2 = Some pc1 -> path_entry (fn_path f2) pc2;
+  dupmap_correct: forall pc1 pc2, dupmap!pc2 = Some pc1 -> sstep_simu dupmap f1 f2 pc1 pc2
+}.
 
 Program Definition transf_function (f: RTLpath.function):
   { r : res RTLpath.function | forall f', r = OK f' -> exists dm, match_function dm f f'} :=
