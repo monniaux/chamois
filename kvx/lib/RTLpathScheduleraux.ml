@@ -188,7 +188,7 @@ let rec do_schedule code = function
 
 let scheduler f =
   let code = f.fn_RTL.fn_code in
-  let id_ptree = PTree.map (fun n i -> n) code in
+  let id_ptree = PTree.map (fun n i -> n) (f.fn_path) in
   let entry = f.fn_RTL.fn_entrypoint in
   let pm = f.fn_path in
   let lsb = get_superblocks code entry pm in
