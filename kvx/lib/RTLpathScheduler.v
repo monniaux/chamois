@@ -120,14 +120,34 @@ Proof.
 Qed.
 
 (* TODO *)
-Definition simu_check_single (dm: PTree.t node) (f: RTLpath.function) (tf: RTLpath.function) (m: node * node) := OK tt.
+Definition sstate_simub (dm: PTree.t node) (f: RTLpath.function) (st1 st2: sstate) := OK tt.
 
-(* TODO *)
-Lemma simu_check_single_correct dm tf f pc1 pc2:
-  simu_check_single dm f tf (pc1, pc2) = OK tt ->
-  sstep_simu dm f tf pc1 pc2.
+Lemma sstate_simub_correct dm f st1 st2:
+  sstate_simub dm f st1 st2 = OK tt ->
+  sstate_simu f dm st1 st2.
 Proof.
 Admitted.
+
+Definition simu_check_single (dm: PTree.t node) (f: RTLpath.function) (tf: RTLpath.function) (m: node * node) :=
+  let (pc2, pc1) := m in
+  match (sstep f pc1) with
+  | None => Error (msg "simu_check_single: sstep f pc1 failed")
+  | Some st1 =>
+      match (sstep tf pc2) with
+      | None => Error (msg "simu_check_single: sstep tf pc2 failed")
+      | Some st2 => sstate_simub dm f st1 st2
+      end
+  end.
+
+Lemma simu_check_single_correct dm tf f pc1 pc2:
+  simu_check_single dm f tf (pc2, pc1) = OK tt ->
+  sstep_simu dm f tf pc1 pc2.
+Proof.
+  unfold simu_check_single. intro. explore.
+  unfold sstep_simu. intros st1 STEQ. assert (s = st1) by congruence. subst.
+  exists s0. constructor; auto.
+  apply sstate_simub_correct. assumption.
+Qed.
 
 Fixpoint simu_check_rec (dm: PTree.t node) (f: RTLpath.function) (tf: RTLpath.function) lm :=
   match lm with
@@ -146,7 +166,7 @@ Proof.
   - simpl. intuition.
   - simpl. intros. explore. destruct x. destruct H0.
     + subst. eapply simu_check_single_correct; eauto.
-    + eapply IHlm; assumption.
+    + destruct x0. eapply IHlm; assumption.
 Qed.
 
 Definition simu_check (dm: PTree.t node) (f: RTLpath.function) (tf: RTLpath.function) := simu_check_rec dm f tf (PTree.elements dm).
