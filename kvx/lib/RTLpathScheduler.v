@@ -42,6 +42,18 @@ Axiom untrusted_scheduler: RTLpath.function -> code * node * path_map * (PTree.t
 
 Extract Constant untrusted_scheduler => "RTLpathScheduleraux.scheduler".
 
+Program Definition function_builder (tfr: RTL.function) (tpm: path_map) : 
+  { r : res RTLpath.function | forall f', r = OK f' -> fn_RTL f' = tfr} :=
+  match RTLpathLivegen.function_checker tfr tpm with
+  | false => Error (msg "In function_builder: (tfr, tpm) is not wellformed")
+  | true => OK {| fn_RTL := tfr; fn_path := tpm |}
+  end.
+Next Obligation.
+  apply function_checker_path_entry. auto.
+Defined. Next Obligation.
+  apply function_checker_wellformed_path_map. auto.
+Defined.
+
 Definition entrypoint_check (dm: PTree.t node) (fr tfr: RTL.function) : res unit :=
   match dm ! (fn_entrypoint tfr) with
   | None => Error (msg "No mapping for (entrypoint tfr)")
@@ -108,79 +120,75 @@ Proof.
 Qed.
 
 (* TODO *)
-Definition simu_check_single (dm: PTree.t node) (f: RTLpath.function) (tfr: RTL.function) (tpm: path_map) (m: node * node) := OK tt.
-
-Definition function_defined tf tfr tpm :=
-  exists OBL1 OBL2, tf = {| fn_RTL := tfr; fn_path := tpm; fn_entry_point_wf := OBL1; fn_path_wf := OBL2 |}.
+Definition simu_check_single (dm: PTree.t node) (f: RTLpath.function) (tf: RTLpath.function) (m: node * node) := OK tt.
 
 (* TODO *)
-Lemma simu_check_single_correct dm tf f tfr tpm pc1 pc2:
-  simu_check_single dm f tfr tpm (pc1, pc2) = OK tt ->
-  function_defined tf tfr tpm ->
+Lemma simu_check_single_correct dm tf f pc1 pc2:
+  simu_check_single dm f tf (pc1, pc2) = OK tt ->
   sstep_simu dm f tf pc1 pc2.
 Proof.
 Admitted.
 
-Fixpoint simu_check_rec (dm: PTree.t node) (f: RTLpath.function) (tfr: RTL.function) (tpm: path_map) lm :=
+Fixpoint simu_check_rec (dm: PTree.t node) (f: RTLpath.function) (tf: RTLpath.function) lm :=
   match lm with
   | nil => OK tt
-  | m :: lm => do u1 <- simu_check_single dm f tfr tpm m;
-               do u2 <- simu_check_rec dm f tfr tpm lm;
+  | m :: lm => do u1 <- simu_check_single dm f tf m;
+               do u2 <- simu_check_rec dm f tf lm;
                OK tt
   end.
 
-Lemma simu_check_rec_correct dm f tf tfr tpm pc1 pc2: forall lm,
-  simu_check_rec dm f tfr tpm lm = OK tt ->
-  function_defined tf tfr tpm ->
+Lemma simu_check_rec_correct dm f tf pc1 pc2: forall lm,
+  simu_check_rec dm f tf lm = OK tt ->
   In (pc2, pc1) lm ->
   sstep_simu dm f tf pc1 pc2.
 Proof.
   induction lm.
   - simpl. intuition.
-  - simpl. intros. explore. destruct x. destruct H1.
+  - simpl. intros. explore. destruct x. destruct H0.
     + subst. eapply simu_check_single_correct; eauto.
     + eapply IHlm; assumption.
 Qed.
 
-Definition simu_check (dm: PTree.t node) (f: RTLpath.function) (tfr: RTL.function) (tpm: path_map) := simu_check_rec dm f tfr tpm (PTree.elements dm).
+Definition simu_check (dm: PTree.t node) (f: RTLpath.function) (tf: RTLpath.function) := simu_check_rec dm f tf (PTree.elements dm).
 
-Lemma simu_check_correct dm f tf tfr tpm:
-  simu_check dm f tfr tpm = OK tt ->
-  function_defined tf tfr tpm ->
+Lemma simu_check_correct dm f tf:
+  simu_check dm f tf = OK tt ->
   forall pc1 pc2, dm ! pc2 = Some pc1 ->
   sstep_simu dm f tf pc1 pc2.
 Proof.
-  unfold simu_check. intros. eapply PTree.elements_correct in H1.
+  unfold simu_check. intros. eapply PTree.elements_correct in H0.
   eapply simu_check_rec_correct; eassumption.
 Qed.
 
-Definition function_equiv_checker (dm: PTree.t node) (f: RTLpath.function) (tfr: RTL.function) (tpm: path_map) : res unit :=
+Definition function_equiv_checker (dm: PTree.t node) (f: RTLpath.function) (tf: RTLpath.function) : res unit :=
   let pm := fn_path f in
   let fr := fn_RTL f in
+  let tpm := fn_path tf in
+  let tfr := fn_RTL tf in
   do _ <- entrypoint_check dm fr tfr;
   do _ <- path_entry_check dm pm tpm;
-  do _ <- simu_check dm f tfr tpm;
+  do _ <- simu_check dm f tf;
   OK tt.
 
-Lemma function_equiv_checker_entrypoint f tfr tpm dm:
-  function_equiv_checker dm f tfr tpm = OK tt ->
-  dm ! (fn_entrypoint tfr) = Some (fn_entrypoint f).
+Lemma function_equiv_checker_entrypoint f tf dm:
+  function_equiv_checker dm f tf = OK tt ->
+  dm ! (fn_entrypoint tf) = Some (fn_entrypoint f).
 Proof.
   unfold function_equiv_checker. intros. explore. destruct x.
   eapply entrypoint_check_correct; eauto.
 Qed.
 
-Lemma function_equiv_checker_pathentry1 f tfr tpm dm:
-  function_equiv_checker dm f tfr tpm = OK tt ->
+Lemma function_equiv_checker_pathentry1 f tf dm:
+  function_equiv_checker dm f tf = OK tt ->
   forall pc1 pc2, dm ! pc2 = Some pc1 ->
-  path_entry tpm pc2.
+  path_entry (fn_path tf) pc2.
 Proof.
   unfold function_equiv_checker. intros. explore. destruct x0.
   exploit path_entry_check_correct. eassumption. all: eauto. intuition.
 Qed.
 
-Lemma function_equiv_checker_pathentry2 f tfr tpm dm:
-  function_equiv_checker dm f tfr tpm = OK tt ->
+Lemma function_equiv_checker_pathentry2 f tf dm:
+  function_equiv_checker dm f tf = OK tt ->
   forall pc1 pc2, dm ! pc2 = Some pc1 ->
   path_entry (fn_path f) pc1.
 Proof.
@@ -188,9 +196,8 @@ Proof.
   exploit path_entry_check_correct. eassumption. all: eauto. intuition.
 Qed.
 
-Lemma function_equiv_checker_correct f tfr tpm dm tf:
-  function_equiv_checker dm f tfr tpm = OK tt ->
-  function_defined tf tfr tpm ->
+Lemma function_equiv_checker_correct f tf dm:
+  function_equiv_checker dm f tf = OK tt ->
   forall pc1 pc2, dm ! pc2 = Some pc1 ->
   sstep_simu dm f tf pc1 pc2.
 Proof.
@@ -198,49 +205,33 @@ Proof.
   eapply simu_check_correct; eauto.
 Qed.
 
-Definition verified_scheduler (f: RTLpath.function) : res (RTL.function * path_map * (PTree.t node)) :=
+Definition verified_scheduler (f: RTLpath.function) : res (RTLpath.function * (PTree.t node)) :=
   let (tctetpm, dm) := untrusted_scheduler f in
   let (tcte, tpm) := tctetpm in
   let (tc, te) := tcte in
   let tfr := mkfunction (fn_sig f) (fn_params f) (fn_stacksize f) tc te in
-  ASSERT RTLpathLivegen.function_checker tfr tpm WITH "In verified_scheduler: (tfr, tpm) is not wellformed" IN
-  do tt <- function_equiv_checker dm f tfr tpm;
-  OK (tfr, tpm, dm).
+  do tf <- proj1_sig (function_builder tfr tpm);
+  do tt <- function_equiv_checker dm f tf;
+  OK (tf, dm).
 
-Lemma verified_scheduler_wellformed_pm f tfr tpm dm:
-  verified_scheduler f = OK (tfr, tpm, dm) ->
-  wellformed_path_map (fn_code tfr) tpm.
-Proof.
-  intros. unfold verified_scheduler in H. explore.
-  apply function_checker_wellformed_path_map. assumption.
-Qed.
-
-Lemma verified_scheduler_path_entry f tfr tpm dm:
-  verified_scheduler f = OK (tfr, tpm, dm) ->
-  path_entry tpm (fn_entrypoint tfr).
-Proof.
-  intros. unfold verified_scheduler in H. explore.
-  apply function_checker_path_entry. assumption.
-Qed.
-
-Theorem verified_scheduler_correct f tfr tf tpm dm:
-  verified_scheduler f = OK (tfr, tpm, dm) ->
-  (exists OBL1 OBL2, tf = {| fn_RTL := tfr; fn_path := tpm; fn_entry_point_wf := OBL1; fn_path_wf := OBL2 |}) ->
-  fn_sig f = fn_sig tfr
-  /\ fn_params f = fn_params tfr
-  /\ fn_stacksize f = fn_stacksize tfr
-  /\ dm ! (fn_entrypoint tfr) = Some (fn_entrypoint f)
+Theorem verified_scheduler_correct f tf dm:
+  verified_scheduler f = OK (tf, dm) ->
+  fn_sig f = fn_sig tf
+  /\ fn_params f = fn_params tf
+  /\ fn_stacksize f = fn_stacksize tf
+  /\ dm ! (fn_entrypoint tf) = Some (fn_entrypoint f)
   /\ (forall pc1 pc2, dm ! pc2 = Some pc1 -> path_entry (fn_path f) pc1)
-  /\ (forall pc1 pc2, dm ! pc2 = Some pc1 -> path_entry tpm pc2)
+  /\ (forall pc1 pc2, dm ! pc2 = Some pc1 -> path_entry (fn_path tf) pc2)
   /\ (forall pc1 pc2, dm ! pc2 = Some pc1 -> sstep_simu dm f tf pc1 pc2).
 Proof.
-  intros VERIF OBL. unfold verified_scheduler in VERIF. explore. simpl in * |- *.
+  intros VERIF. unfold verified_scheduler in VERIF. explore.
   Local Hint Resolve function_equiv_checker_entrypoint
     function_equiv_checker_pathentry1 function_equiv_checker_pathentry2
     function_equiv_checker_correct: core.
-  destruct x.
+  destruct x0. destruct (function_builder _ _) as [res H]; simpl in * |- *; auto.
+    apply H in EQ2. rewrite EQ2. simpl.
   repeat (constructor; eauto).
-  - exploit function_equiv_checker_entrypoint. eapply EQ3. intuition.
+  - exploit function_equiv_checker_entrypoint. eapply EQ4. rewrite EQ2. intuition.
 Qed.
 
 Record match_function (dupmap: PTree.t node) (f1 f2: RTLpath.function): Prop := {
@@ -257,15 +248,9 @@ Program Definition transf_function (f: RTLpath.function):
   { r : res RTLpath.function | forall f', r = OK f' -> exists dm, match_function dm f f'} :=
   match (verified_scheduler f) with
   | Error e => Error e
-  | OK (tfr, tpm, dm) => OK {| fn_RTL := tfr; fn_path := tpm |}
+  | OK (tf, dm) => OK tf
   end.
 Next Obligation.
-  destruct f as [fr pm EP_WF PATH_WF].
-  eapply verified_scheduler_path_entry; eauto.
-Defined. Next Obligation.
-  destruct f as [fr pm EP_WF PATH_WF].
-  eapply verified_scheduler_wellformed_pm; eauto.
-Defined.  Next Obligation.
   exploit verified_scheduler_correct; eauto.
   intros (A & B & C & D & E & F & G).
   exists dm. econstructor; eauto.
