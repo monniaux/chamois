@@ -108,15 +108,51 @@ Proof.
 Qed.
 
 (* TODO *)
-Definition simu_check (dm: PTree.t node) (f: RTLpath.function) (tfr: RTL.function) (tpm: path_map) := OK tt.
+Definition simu_check_single (dm: PTree.t node) (f: RTLpath.function) (tfr: RTL.function) (tpm: path_map) (m: node * node) := OK tt.
 
-Lemma simu_check_correct dm f tf tfr tpm:
-  simu_check dm f tfr tpm = OK tt ->
-  (exists OBL1 OBL2, tf = {| fn_RTL := tfr; fn_path := tpm; fn_entry_point_wf := OBL1; fn_path_wf := OBL2 |}) ->
-  forall pc1 pc2, dm ! pc2 = Some pc1 ->
+Definition function_defined tf tfr tpm :=
+  exists OBL1 OBL2, tf = {| fn_RTL := tfr; fn_path := tpm; fn_entry_point_wf := OBL1; fn_path_wf := OBL2 |}.
+
+(* TODO *)
+Lemma simu_check_single_correct dm tf f tfr tpm pc1 pc2:
+  simu_check_single dm f tfr tpm (pc1, pc2) = OK tt ->
+  function_defined tf tfr tpm ->
   sstep_simu dm f tf pc1 pc2.
 Proof.
 Admitted.
+
+Fixpoint simu_check_rec (dm: PTree.t node) (f: RTLpath.function) (tfr: RTL.function) (tpm: path_map) lm :=
+  match lm with
+  | nil => OK tt
+  | m :: lm => do u1 <- simu_check_single dm f tfr tpm m;
+               do u2 <- simu_check_rec dm f tfr tpm lm;
+               OK tt
+  end.
+
+Lemma simu_check_rec_correct dm f tf tfr tpm pc1 pc2: forall lm,
+  simu_check_rec dm f tfr tpm lm = OK tt ->
+  function_defined tf tfr tpm ->
+  In (pc2, pc1) lm ->
+  sstep_simu dm f tf pc1 pc2.
+Proof.
+  induction lm.
+  - simpl. intuition.
+  - simpl. intros. explore. destruct x. destruct H1.
+    + subst. eapply simu_check_single_correct; eauto.
+    + eapply IHlm; assumption.
+Qed.
+
+Definition simu_check (dm: PTree.t node) (f: RTLpath.function) (tfr: RTL.function) (tpm: path_map) := simu_check_rec dm f tfr tpm (PTree.elements dm).
+
+Lemma simu_check_correct dm f tf tfr tpm:
+  simu_check dm f tfr tpm = OK tt ->
+  function_defined tf tfr tpm ->
+  forall pc1 pc2, dm ! pc2 = Some pc1 ->
+  sstep_simu dm f tf pc1 pc2.
+Proof.
+  unfold simu_check. intros. eapply PTree.elements_correct in H1.
+  eapply simu_check_rec_correct; eassumption.
+Qed.
 
 Definition function_equiv_checker (dm: PTree.t node) (f: RTLpath.function) (tfr: RTL.function) (tpm: path_map) : res unit :=
   let pm := fn_path f in
@@ -154,7 +190,7 @@ Qed.
 
 Lemma function_equiv_checker_correct f tfr tpm dm tf:
   function_equiv_checker dm f tfr tpm = OK tt ->
-  (exists OBL1 OBL2, tf = {| fn_RTL := tfr; fn_path := tpm; fn_entry_point_wf := OBL1; fn_path_wf := OBL2 |}) ->
+  function_defined tf tfr tpm ->
   forall pc1 pc2, dm ! pc2 = Some pc1 ->
   sstep_simu dm f tf pc1 pc2.
 Proof.
