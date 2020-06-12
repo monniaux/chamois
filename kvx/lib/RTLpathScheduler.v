@@ -16,18 +16,6 @@ Notation "'ASSERT' A 'WITH' MSG 'IN' B" := (if A then B else Error (msg MSG))
 Local Open Scope error_monad_scope.
 Local Open Scope positive_scope.
 
-(* Enhanced from kvx/Asmblockgenproof.v *)
-Ltac explore :=
-  repeat match goal with
-  | [ H : match ?var with | _ => _ end = _ |- _ ] => (let EQ1 := fresh "EQ" in destruct var eqn:EQ1)
-  | [ H : OK _ = OK _ |- _ ] => monadInv H
-  | [ |- context[if ?b then _ else _] ] => (let EQ1 := fresh "EQ" in destruct b eqn:EQ1)
-  | [ |- context[match ?m with | _ => _ end] ] => destruct m
-  | [ |- context[match ?m as _ return _ with | _ => _ end]] => destruct m
-  | [ H : bind _ _ = OK _ |- _ ] => monadInv H
-  | [ H : Error _ = OK _ |- _ ] => inversion H
-  end.
-
 (** External oracle returning the new RTLpath function and a mapping of new path_entries to old path_entries 
 
 NB: the new RTLpath function is generated from the fn_code, the fn_entrypoint and the fn_path
@@ -103,7 +91,7 @@ Lemma path_entry_check_rec_correct pm tpm pc1 pc2: forall lm,
 Proof.
   induction lm.
   - simpl. intuition.
-  - simpl. intros. explore. destruct x; destruct x0. destruct H0.
+  - simpl. intros. explore. destruct H0.
     + subst. eapply path_entry_check_single_correct; eauto.
     + eapply IHlm; assumption.
 Qed.
@@ -118,15 +106,6 @@ Proof.
   unfold path_entry_check. intros. eapply PTree.elements_correct in H0.
   eapply path_entry_check_rec_correct; eassumption.
 Qed.
-
-(* TODO *)
-Definition sstate_simub (dm: PTree.t node) (f: RTLpath.function) (st1 st2: sstate) := OK tt.
-
-Lemma sstate_simub_correct dm f st1 st2:
-  sstate_simub dm f st1 st2 = OK tt ->
-  sstate_simu f dm st1 st2.
-Proof.
-Admitted.
 
 Definition simu_check_single (dm: PTree.t node) (f: RTLpath.function) (tf: RTLpath.function) (m: node * node) :=
   let (pc2, pc1) := m in
@@ -164,9 +143,9 @@ Lemma simu_check_rec_correct dm f tf pc1 pc2: forall lm,
 Proof.
   induction lm.
   - simpl. intuition.
-  - simpl. intros. explore. destruct x. destruct H0.
+  - simpl. intros. explore. destruct H0.
     + subst. eapply simu_check_single_correct; eauto.
-    + destruct x0. eapply IHlm; assumption.
+    + eapply IHlm; assumption.
 Qed.
 
 Definition simu_check (dm: PTree.t node) (f: RTLpath.function) (tf: RTLpath.function) := simu_check_rec dm f tf (PTree.elements dm).
@@ -194,7 +173,7 @@ Lemma function_equiv_checker_entrypoint f tf dm:
   function_equiv_checker dm f tf = OK tt ->
   dm ! (fn_entrypoint tf) = Some (fn_entrypoint f).
 Proof.
-  unfold function_equiv_checker. intros. explore. destruct x.
+  unfold function_equiv_checker. intros. explore.
   eapply entrypoint_check_correct; eauto.
 Qed.
 
@@ -203,7 +182,7 @@ Lemma function_equiv_checker_pathentry1 f tf dm:
   forall pc1 pc2, dm ! pc2 = Some pc1 ->
   path_entry (fn_path tf) pc2.
 Proof.
-  unfold function_equiv_checker. intros. explore. destruct x0.
+  unfold function_equiv_checker. intros. explore.
   exploit path_entry_check_correct. eassumption. all: eauto. intuition.
 Qed.
 
@@ -212,7 +191,7 @@ Lemma function_equiv_checker_pathentry2 f tf dm:
   forall pc1 pc2, dm ! pc2 = Some pc1 ->
   path_entry (fn_path f) pc1.
 Proof.
-  unfold function_equiv_checker. intros. explore. destruct x0.
+  unfold function_equiv_checker. intros. explore.
   exploit path_entry_check_correct. eassumption. all: eauto. intuition.
 Qed.
 
@@ -221,7 +200,7 @@ Lemma function_equiv_checker_correct f tf dm:
   forall pc1 pc2, dm ! pc2 = Some pc1 ->
   sstep_simu dm f tf pc1 pc2.
 Proof.
-  unfold function_equiv_checker. intros. explore. destruct x1.
+  unfold function_equiv_checker. intros. explore.
   eapply simu_check_correct; eauto.
 Qed.
 
@@ -248,7 +227,7 @@ Proof.
   Local Hint Resolve function_equiv_checker_entrypoint
     function_equiv_checker_pathentry1 function_equiv_checker_pathentry2
     function_equiv_checker_correct: core.
-  destruct x0. destruct (function_builder _ _) as [res H]; simpl in * |- *; auto.
+  destruct (function_builder _ _) as [res H]; simpl in * |- *; auto.
     apply H in EQ2. rewrite EQ2. simpl.
   repeat (constructor; eauto).
   - exploit function_equiv_checker_entrypoint. eapply EQ4. rewrite EQ2. intuition.
