@@ -167,12 +167,12 @@ Proof.
 Qed.
 
 
-Lemma sfmatch_simu dupmap f f' stk stk' sp st st' rs0 m0 sv sv' rs m t s:
-  match_function dupmap f f' ->
+Lemma sfmatch_simu dm f f' stk stk' sp st st' rs0 m0 sv sv' rs m t s:
+  match_function dm f f' ->
   liveness_ok_function f ->
   list_forall2 match_stackframes stk stk' ->
   (* s_istate_simu f dupmap st st' -> *)
-  sfval_simu f dupmap st.(si_pc) st'.(si_pc) sv sv' ->
+  sfval_simu dm f st.(si_pc) st'.(si_pc) sv sv' ->
   sfmatch pge ge sp st stk f rs0 m0 sv rs m t s ->
   exists s', sfmatch tpge tge sp st' stk' f' rs0 m0 sv' rs m t s' /\ match_states s s'.
 Proof.
@@ -192,20 +192,23 @@ Proof.
     eexists; split; econstructor; eauto.
     + erewrite <- (list_sval_eval_preserved ge tge); auto.
     + simpl. repeat (econstructor; eauto).
+  - (* Stailcall *) admit.
+  - (* Sbuiltin *) admit.
+  - (* Sjumptable *) admit.
   - (* Sreturn *)
     eexists; split; econstructor; eauto.
     + erewrite <- preserv_fnstacksize; eauto.
     + destruct os; auto.
       erewrite <- seval_preserved; eauto.
-Qed.
+Admitted.
 
 (* The main theorem on simulation of symbolic states ! *)
-Theorem smatch_sstate_simu dupmap f f' stk stk' sp st st' rs m t s:
-  match_function dupmap f f' ->
+Theorem smatch_sstate_simu dm f f' stk stk' sp st st' rs m t s:
+  match_function dm f f' ->
   liveness_ok_function f ->
   list_forall2 match_stackframes stk stk' ->
   smatch pge ge sp st stk f rs m t s ->
-  sstate_simu f dupmap st st' ->
+  sstate_simu dm f st st' ->
   exists s', smatch tpge tge sp st' stk' f' rs m t s' /\ match_states s s'.
 Proof.
   intros MFUNC LIVE STACKS SEM (SIMU1 & SIMU2). destruct SEM as [is CONT SEM|is t s' CONT SEM1 SEM2]; simpl.

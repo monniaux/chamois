@@ -1479,7 +1479,6 @@ Definition sistate_simu (f: RTLpath.function) (srce: PTree.t node) (st1 st2: sis
   forall rs m is1, ssem ge1 sp st1 rs m is1 -> 
      exists is2, ssem ge2 sp st2 rs m is2 /\ istate_simu f srce is1 is2.
 
-(* TODO *)
 Definition sistate_simub (dm: PTree.t node) (f: RTLpath.function) (st1 st2: sistate) := OK tt.
 
 Lemma sistate_simub_correct dm f st1 st2:
@@ -1488,29 +1487,45 @@ Lemma sistate_simub_correct dm f st1 st2:
 Proof.
 Admitted.
 
+Fixpoint ptree_get_list (pt: PTree.t node) (lp: list positive) : option (list positive) :=
+  match lp with
+  | nil => Some nil
+  | p1::lp => SOME p2 <- pt!p1 IN
+              SOME lp2 <- (ptree_get_list pt lp) IN
+              Some (p2 :: lp2)
+  end.
+
 (* NOTE: a syntactic definition on [sfval] in order to abstract the [match_states] *)
-Inductive sfval_simu (f: RTLpath.function) (srce: PTree.t node) (opc1 opc2: node): sfval -> sfval -> Prop :=
+Inductive sfval_simu (dm: PTree.t node) (f: RTLpath.function) (opc1 opc2: node): sfval -> sfval -> Prop :=
   | Snone_simu: 
-      srce!opc2 = Some opc1 -> 
-      sfval_simu f srce opc1 opc2 Snone Snone
+      dm!opc2 = Some opc1 -> 
+      sfval_simu dm f opc1 opc2 Snone Snone
   | Scall_simu sig svos lsv res pc1 pc2:
-     srce!pc2 = Some pc1 ->
-     sfval_simu f srce opc1 opc2 (Scall sig svos lsv res pc1) (Scall sig svos lsv res pc2)
+      dm!pc2 = Some pc1 ->
+      sfval_simu dm f opc1 opc2 (Scall sig svos lsv res pc1) (Scall sig svos lsv res pc2)
+  | Stailcall_simu sig svos lsv:
+      sfval_simu dm f opc1 opc2 (Stailcall sig svos lsv) (Stailcall sig svos lsv)
+  | Sbuiltin_simu ef lbs br pc1 pc2:
+      dm!pc2 = Some pc1 ->
+      sfval_simu dm f opc1 opc2 (Sbuiltin ef lbs br pc1) (Sbuiltin ef lbs br pc2)
+  | Sjumptable_simu sv lpc1 lpc2:
+      ptree_get_list dm lpc2 = Some lpc1 ->
+      sfval_simu dm f opc1 opc2 (Sjumptable sv lpc1) (Sjumptable sv lpc2)
   | Sreturn_simu os:
-     sfval_simu f srce opc1 opc2 (Sreturn os) (Sreturn os).
+      sfval_simu dm f opc1 opc2 (Sreturn os) (Sreturn os).
 
 (* TODO *)
 Definition sfval_simub (dm: PTree.t node) (f: RTLpath.function) (pc1 pc2: node) (fv1 fv2: sfval) := OK tt.
 
 Lemma sfval_simub_correct dm f pc1 pc2 fv1 fv2:
   sfval_simub dm f pc1 pc2 fv1 fv2 = OK tt ->
-  sfval_simu f dm pc1 pc2 fv1 fv2.
+  sfval_simu dm f pc1 pc2 fv1 fv2.
 Proof.
 Admitted.
 
-Definition sstate_simu f srce (s1 s2: sstate): Prop :=
-       sistate_simu f srce s1.(internal) s2.(internal)
-    /\ sfval_simu f srce s1.(si_pc) s2.(si_pc) s1.(final) s2.(final).
+Definition sstate_simu dm f (s1 s2: sstate): Prop :=
+       sistate_simu f dm s1.(internal) s2.(internal)
+    /\ sfval_simu dm f s1.(si_pc) s2.(si_pc) s1.(final) s2.(final).
 
 (* Computable check of sstate_simu *)
 Definition sstate_simub (dm: PTree.t node) (f: RTLpath.function) (st1 st2: sstate) :=
@@ -1520,14 +1535,14 @@ Definition sstate_simub (dm: PTree.t node) (f: RTLpath.function) (st1 st2: sstat
 
 Lemma sstate_simub_correct dm f st1 st2:
   sstate_simub dm f st1 st2 = OK tt ->
-  sstate_simu f dm st1 st2.
+  sstate_simu dm f st1 st2.
 Proof.
   unfold sstate_simub. intro. explore. constructor.
   apply sistate_simub_correct; assumption.
   apply sfval_simub_correct; assumption.
 Qed.
 
-Definition sstep_simu srce (f1 f2: RTLpath.function) pc1 pc2: Prop :=
+Definition sstep_simu dm (f1 f2: RTLpath.function) pc1 pc2: Prop :=
     forall st1, sstep f1 pc1 = Some st1 -> 
-    exists st2, sstep f2 pc2 = Some st2 /\ sstate_simu f1 srce st1 st2.
+    exists st2, sstep f2 pc2 = Some st2 /\ sstate_simu dm f1 st1 st2.
 
