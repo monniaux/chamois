@@ -1495,6 +1495,39 @@ Fixpoint ptree_get_list (pt: PTree.t node) (lp: list positive) : option (list po
               Some (p2 :: lp2)
   end.
 
+Lemma ptree_get_list_nth dm p2: forall lp2 lp1,
+  ptree_get_list dm lp2 = Some lp1 ->
+  forall n, list_nth_z lp2 n = Some p2 ->
+  exists p1,
+    list_nth_z lp1 n = Some p1 /\ dm ! p2 = Some p1.
+Proof.
+  induction lp2.
+  - simpl. intros. inv H. simpl in *. discriminate.
+  - intros lp1 PGL n LNZ. simpl in PGL. explore; try discriminate.
+    inv PGL. inv LNZ. destruct (zeq n 0) eqn:ZEQ.
+    + subst. inv H0. exists n0. simpl; constructor; auto.
+    + exploit IHlp2; eauto. intros (p1 & LNZ & DMEQ).
+      eexists. simpl. rewrite ZEQ.
+      constructor; eauto.
+Qed.
+
+Lemma ptree_get_list_nth_rev dm p1: forall lp2 lp1,
+  ptree_get_list dm lp2 = Some lp1 ->
+  forall n, list_nth_z lp1 n = Some p1 ->
+  exists p2,
+    list_nth_z lp2 n = Some p2 /\ dm ! p2 = Some p1.
+Proof.
+  induction lp2.
+  - simpl. intros. inv H. simpl in *. discriminate.
+  - intros lp1 PGL n LNZ. simpl in PGL. explore; try discriminate.
+    inv PGL. inv LNZ. destruct (zeq n 0) eqn:ZEQ.
+    + subst. inv H0. exists a. simpl; constructor; auto.
+    + exploit IHlp2; eauto. intros (p2 & LNZ & DMEQ).
+      eexists. simpl. rewrite ZEQ.
+      constructor; eauto. congruence.
+Qed.
+
+
 (* NOTE: a syntactic definition on [sfval] in order to abstract the [match_states] *)
 Inductive sfval_simu (dm: PTree.t node) (f: RTLpath.function) (opc1 opc2: node): sfval -> sfval -> Prop :=
   | Snone_simu: 

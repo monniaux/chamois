@@ -166,7 +166,6 @@ Proof.
   intros SEM LIVE X; eapply X; eauto.
 Qed.
 
-
 Lemma sfmatch_simu dm f f' stk stk' sp st st' rs0 m0 sv sv' rs m t s:
   match_function dm f f' ->
   liveness_ok_function f ->
@@ -192,15 +191,29 @@ Proof.
     eexists; split; econstructor; eauto.
     + erewrite <- (list_sval_eval_preserved ge tge); auto.
     + simpl. repeat (econstructor; eauto).
-  - (* Stailcall *) admit.
+  - (* Stailcall *)
+    exploit s_find_function_preserved; eauto.
+    intros (fd' & FIND & TRANSF & LIVE').
+    erewrite <- function_sig_preserved; eauto.
+    eexists; split; econstructor; eauto.
+    + erewrite <- preserv_fnstacksize; eauto.
+    + erewrite <- (list_sval_eval_preserved ge tge); auto.
   - (* Sbuiltin *) admit.
-  - (* Sjumptable *) admit.
+  - (* Sjumptable *)
+    exploit ptree_get_list_nth_rev; eauto. intros (p2 & LNZ & DM).
+    exploit initialize_path. { eapply dupmap_path_entry1; eauto. }
+    intros (path & PATH).
+    eexists; split; econstructor; eauto.
+    + erewrite <- (seval_preserved ge tge); eauto.
+    + eapply eqlive_reg_refl.
   - (* Sreturn *)
     eexists; split; econstructor; eauto.
     + erewrite <- preserv_fnstacksize; eauto.
     + destruct os; auto.
       erewrite <- seval_preserved; eauto.
 Admitted.
+
+
 
 (* The main theorem on simulation of symbolic states ! *)
 Theorem smatch_sstate_simu dm f f' stk stk' sp st st' rs m t s:
