@@ -1401,6 +1401,21 @@ Variable ge ge': RTL.genv.
 
 Hypothesis symbols_preserved_RTL: forall s, Genv.find_symbol ge' s = Genv.find_symbol ge s.
 
+Hypothesis senv_preserved_RTL: Senv.equiv ge ge'.
+
+Lemma senv_find_symbol_preserved id:
+  Senv.find_symbol ge id = Senv.find_symbol ge' id.
+Proof.
+  destruct senv_preserved_RTL as (A & B & C). congruence.
+Qed.
+
+Lemma senv_symbol_address_preserved id ofs:
+  Senv.symbol_address ge id ofs = Senv.symbol_address ge' id ofs.
+Proof.
+  unfold Senv.symbol_address. rewrite senv_find_symbol_preserved.
+  reflexivity.
+Qed.
+
 Lemma seval_preserved sp sv rs0 m0:
   seval_sval ge sp sv rs0 m0 = seval_sval ge' sp sv rs0 m0.
 Proof.
@@ -1421,6 +1436,26 @@ Proof.
     destruct (eval_addressing _ sp _ _); auto.
     rewrite IHsv; clear IHsv. destruct (seval_smem _ _ _ _); auto.
     rewrite IHsv1; auto.
+Qed.
+
+Lemma seval_builtin_arg_preserved sp m rs0 m0:
+  forall bs varg,
+  seval_builtin_arg ge sp m rs0 m0 bs varg ->
+  seval_builtin_arg ge' sp m rs0 m0 bs varg.
+Proof.
+  induction 1.
+  all: try (constructor; auto).
+  - rewrite <- seval_preserved. assumption.
+  - rewrite <- senv_symbol_address_preserved. assumption.
+  - rewrite senv_symbol_address_preserved. eapply seval_BA_addrglobal.
+Qed.
+
+Lemma seval_builtin_args_preserved sp m rs0 m0 lbs vargs:
+  seval_builtin_args ge sp m rs0 m0 lbs vargs ->
+  seval_builtin_args ge' sp m rs0 m0 lbs vargs.
+Proof.
+  induction 1; constructor; eauto.
+  eapply seval_builtin_arg_preserved; auto.
 Qed.
 
 Lemma list_sval_eval_preserved sp lsv rs0 m0: 

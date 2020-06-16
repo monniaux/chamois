@@ -198,7 +198,14 @@ Proof.
     eexists; split; econstructor; eauto.
     + erewrite <- preserv_fnstacksize; eauto.
     + erewrite <- (list_sval_eval_preserved ge tge); auto.
-  - (* Sbuiltin *) admit.
+  - (* Sbuiltin *)
+    pose senv_preserved_RTL as SRTL.
+    exploit initialize_path. { eapply dupmap_path_entry1; eauto. }
+    intros (path & PATH).
+    eexists; split; econstructor; eauto.
+    + eapply seval_builtin_args_preserved; eauto.
+    + eapply external_call_symbols_preserved; eauto.
+    + eapply eqlive_reg_refl.
   - (* Sjumptable *)
     exploit ptree_get_list_nth_rev; eauto. intros (p2 & LNZ & DM).
     exploit initialize_path. { eapply dupmap_path_entry1; eauto. }
@@ -211,9 +218,7 @@ Proof.
     + erewrite <- preserv_fnstacksize; eauto.
     + destruct os; auto.
       erewrite <- seval_preserved; eauto.
-Admitted.
-
-
+Qed.
 
 (* The main theorem on simulation of symbolic states ! *)
 Theorem smatch_sstate_simu dm f f' stk stk' sp st st' rs m t s:
