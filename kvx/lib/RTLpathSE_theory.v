@@ -1365,9 +1365,13 @@ Proof.
   intros NDS; rewrite NDS in Hi.
   rewrite Hi in SSTEP.
   intros ISTEPS. try_simplify_someHyps.
-  destruct (sistep i st0) as [st'|] eqn: Hst'; simpl.
+  destruct (sistep i st0) as [st'|] eqn:Hst'; simpl.
   + (* normal exit on Snone instruction *)
-    admit.
+    destruct SEM as [is CONT SEM|is t s CONT SEM1 SEM2]; simpl in * |- *.
+    - remember (isteps ge (psize path) f sp rs m pc) as oist0.
+      intros. eexists. constructor 1. constructor.
+
+    - admit.
   + destruct SEM as [is CONT SEM|is t s CONT SEM1 SEM2]; simpl in * |- *.
     - (* early exit *)
       intros.
