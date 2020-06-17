@@ -1367,11 +1367,36 @@ Proof.
   intros ISTEPS. try_simplify_someHyps.
   destruct (sistep i st0) as [st'|] eqn:Hst'; simpl.
   + (* normal exit on Snone instruction *)
-    destruct SEM as [is CONT SEM|is t s CONT SEM1 SEM2]; simpl in * |- *.
-    - remember (isteps ge (psize path) f sp rs m pc) as oist0.
-      intros. eexists. constructor 1. constructor.
-
-    - admit.
+    assert (SEM': t = E0 /\ exists is, ssem ge sp st' rs m is /\ s1 = (State stack f sp (if (icontinue is) then (si_pc st') else (ipc is)) (irs is) (imem is))).
+    {  destruct SEM as [is CONT SEM|is t s CONT SEM1 SEM2]; simpl in * |- *.
+       - repeat (econstructor; eauto).
+         rewrite CONT; eauto.
+       - inversion SEM2. repeat (econstructor; eauto).
+         rewrite CONT; eauto. }
+    clear SEM; subst. destruct SEM' as [X (is & SEM & X')]; subst.
+    intros.
+    destruct (isteps ge (psize path) f sp rs m pc) as [is0|] eqn:RISTEPS; simpl in *.
+    * unfold ssem in ISTEPS. destruct (icontinue is0) eqn: ICONT0. 
+      ** (* icontinue is0=true: path_step by normal_exit *)
+         destruct ISTEPS as (SEMis0&H1&H2).
+         rewrite H1 in * |-.
+         exploit sistep_correct; eauto.
+         rewrite Hst'; simpl.
+         intros; exploit ssem_opt_determ; eauto.
+         destruct 1 as (st & Hst & EQ1 & EQ2 & EQ3 & EQ4).
+         eexists. econstructor 1.
+         *** eapply exec_normal_exit; eauto.
+             eapply exec_istate; eauto.
+         *** rewrite EQ1.
+             cutrewrite ((ipc st) = (if icontinue st then si_pc st' else ipc is)).
+             { rewrite EQ2, EQ4. eapply State_equiv; auto. }
+             destruct (icontinue st) eqn:ICONT; auto.
+             exploit sistep_default_succ; eauto.
+             erewrite istep_normal_exit; eauto.
+             try_simplify_someHyps.
+      ** (* should be an absurd case from ISTEPS and SEM ? *)
+         admit.
+    * admit. (* should be an absurd case from ISTEPS and SEM ? *) 
   + destruct SEM as [is CONT SEM|is t s CONT SEM1 SEM2]; simpl in * |- *.
     - (* early exit *)
       intros.
