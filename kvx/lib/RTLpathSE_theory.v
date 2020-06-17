@@ -1366,7 +1366,7 @@ Proof.
   rewrite Hi in SSTEP.
   intros ISTEPS. try_simplify_someHyps.
   destruct (sistep i st0) as [st'|] eqn:Hst'; simpl.
-  + (* normal exit on Snone instruction *)
+  + (* exit on Snone instruction *)
     assert (SEM': t = E0 /\ exists is, ssem ge sp st' rs m is /\ s1 = (State stack f sp (if (icontinue is) then (si_pc st') else (ipc is)) (irs is) (imem is))).
     {  destruct SEM as [is CONT SEM|is t s CONT SEM1 SEM2]; simpl in * |- *.
        - repeat (econstructor; eauto).
@@ -1394,9 +1394,10 @@ Proof.
              exploit sistep_default_succ; eauto.
              erewrite istep_normal_exit; eauto.
              try_simplify_someHyps.
-      ** (* should be an absurd case from ISTEPS and SEM ? *)
+      ** (* The concrete execution has not reached "i" => early exit *) 
          admit.
-    * admit. (* should be an absurd case from ISTEPS and SEM ? *) 
+    * (* The concrete execution has not reached "i" => abort case *)
+      admit.
   + destruct SEM as [is CONT SEM|is t s CONT SEM1 SEM2]; simpl in * |- *.
     - (* early exit *)
       intros.
