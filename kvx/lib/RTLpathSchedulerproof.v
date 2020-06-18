@@ -166,14 +166,14 @@ Proof.
   intros SEM LIVE X; eapply X; eauto.
 Qed.
 
-Lemma sfmatch_simu dm f f' stk stk' sp st st' rs0 m0 sv sv' rs m t s:
+Lemma ssem_internal_simu dm f f' stk stk' sp st st' rs0 m0 sv sv' rs m t s:
   match_function dm f f' ->
   liveness_ok_function f ->
   list_forall2 match_stackframes stk stk' ->
   (* s_istate_simu f dupmap st st' -> *)
   sfval_simu dm f st.(si_pc) st'.(si_pc) sv sv' ->
-  sfmatch pge ge sp st stk f rs0 m0 sv rs m t s ->
-  exists s', sfmatch tpge tge sp st' stk' f' rs0 m0 sv' rs m t s' /\ match_states s s'.
+  ssem_internal pge ge sp st stk f rs0 m0 sv rs m t s ->
+  exists s', ssem_internal tpge tge sp st' stk' f' rs0 m0 sv' rs m t s' /\ match_states s s'.
 Proof.
   Local Hint Resolve transf_fundef_correct: core.
   intros FUN LIVE STK (* SIS *) SFV. destruct SFV; intros SEM; inv SEM; simpl.
@@ -221,13 +221,13 @@ Proof.
 Qed.
 
 (* The main theorem on simulation of symbolic states ! *)
-Theorem smatch_sstate_simu dm f f' stk stk' sp st st' rs m t s:
+Theorem ssem_sstate_simu dm f f' stk stk' sp st st' rs m t s:
   match_function dm f f' ->
   liveness_ok_function f ->
   list_forall2 match_stackframes stk stk' ->
-  smatch pge ge sp st stk f rs m t s ->
+  ssem pge ge sp st stk f rs m t s ->
   sstate_simu dm f st st' ->
-  exists s', smatch tpge tge sp st' stk' f' rs m t s' /\ match_states s s'.
+  exists s', ssem tpge tge sp st' stk' f' rs m t s' /\ match_states s s'.
 Proof.
   intros MFUNC LIVE STACKS SEM (SIMU1 & SIMU2). destruct SEM as [is CONT SEM|is t s' CONT SEM1 SEM2]; simpl.
   - (* sem_early *)
@@ -236,19 +236,19 @@ Proof.
     intros (is' & SEM' & (path & PATH & (CONT' & RS' & M') & PC')).
     exists (State stk' f' sp (ipc is') (irs is') (imem is')).
     split.
-    + eapply smatch_early; auto. congruence.
+    + eapply ssem_early; auto. congruence.
     + rewrite M'. econstructor; eauto.
   - (* sem_normal *)
     exploit sistate_simu; eauto.
     unfold istate_simu; rewrite CONT.
     intros (is' & SEM' & (CONT' & RS' & M')).
     rewrite <- eqlive_reg_triv in RS'.
-    exploit sfmatch_simu; eauto.
+    exploit ssem_internal_simu; eauto.
     clear SEM2; intros (s0 & SEM2 & MATCH0).
-    exploit sfmatch_equiv; eauto.
+    exploit ssem_internal_equiv; eauto.
     clear SEM2; rewrite M'; rewrite CONT' in CONT; intros (s1 & EQ & SEM2).
     exists s1; split.
-    + eapply smatch_normal; eauto.
+    + eapply ssem_normal; eauto.
     + eapply match_states_equiv; eauto.
 Qed.
 
@@ -269,7 +269,7 @@ Proof.
   intros (st & SYMB & SEM); clear STEP.
   exploit dupmap_correct; eauto.
   clear SYMB; intros (st' & SYMB & SIMU).
-  exploit smatch_sstate_simu; eauto.
+  exploit ssem_sstate_simu; eauto.
   intros (s0 & SEM0 & MATCH). 
   exploit sexec_exact; eauto.
   intros (s' & STEP' & EQ).

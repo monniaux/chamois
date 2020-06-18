@@ -941,14 +941,14 @@ Qed.
 
 End SEVAL_BUILTIN_ARG.
 
-Inductive sfmatch (pge: RTLpath.genv) (ge: RTL.genv) (sp:val) (st: sistate) stack (f: function) (rs0: regset) (m0: mem): sfval -> regset -> mem -> trace -> state -> Prop :=
+Inductive ssem_final (pge: RTLpath.genv) (ge: RTL.genv) (sp:val) (st: sistate) stack (f: function) (rs0: regset) (m0: mem): sfval -> regset -> mem -> trace -> state -> Prop :=
   | exec_Snone rs m:
-      sfmatch pge ge sp st stack f rs0 m0 Snone rs m E0 (State stack f sp st.(si_pc) rs m)
+      ssem_final pge ge sp st stack f rs0 m0 Snone rs m E0 (State stack f sp st.(si_pc) rs m)
   | exec_Scall rs m sig svos lsv args res pc fd:
       sfind_function pge ge sp svos rs0 m0 = Some fd ->
       funsig fd = sig ->
       seval_list_sval ge sp lsv rs0 m0 = Some args ->
-      sfmatch pge ge sp st stack f rs0 m0 (Scall sig svos lsv res pc) rs m
+      ssem_final pge ge sp st stack f rs0 m0 (Scall sig svos lsv res pc) rs m
         E0 (Callstate (Stackframe res f sp pc rs :: stack) fd args m)
   | exec_Stailcall stk rs m sig svos args fd m' lsv:
       sfind_function pge ge sp svos rs0 m0 = Some fd ->
@@ -956,38 +956,38 @@ Inductive sfmatch (pge: RTLpath.genv) (ge: RTL.genv) (sp:val) (st: sistate) stac
       sp = Vptr stk Ptrofs.zero ->
       Mem.free m stk 0 f.(fn_stacksize) = Some m' ->
       seval_list_sval ge sp lsv rs0 m0 = Some args ->
-      sfmatch pge ge sp st stack f rs0 m0 (Stailcall sig svos lsv) rs m
+      ssem_final pge ge sp st stack f rs0 m0 (Stailcall sig svos lsv) rs m
         E0 (Callstate stack fd args m')
   | exec_Sbuiltin m' rs m vres res pc t sargs ef vargs:
       seval_builtin_args ge sp m rs0 m0 sargs vargs ->
       external_call ef ge vargs m t vres m' ->
-      sfmatch pge ge sp st stack f rs0 m0 (Sbuiltin ef sargs res pc) rs m
+      ssem_final pge ge sp st stack f rs0 m0 (Sbuiltin ef sargs res pc) rs m
         t (State stack f sp pc (regmap_setres res vres rs) m')
   | exec_Sjumptable sv tbl pc' n rs m:
       seval_sval ge sp sv rs0 m0 = Some (Vint n) ->
       list_nth_z tbl (Int.unsigned n) = Some pc' ->
-      sfmatch pge ge sp st stack f rs0 m0 (Sjumptable sv tbl) rs m
+      ssem_final pge ge sp st stack f rs0 m0 (Sjumptable sv tbl) rs m
         E0 (State stack f sp pc' rs m)
   | exec_Sreturn stk osv rs m m' v:
       sp = (Vptr stk Ptrofs.zero) ->
       Mem.free m stk 0 f.(fn_stacksize) = Some m' ->
       match osv with Some sv => seval_sval ge sp sv rs0 m0 | None => Some Vundef end = Some v ->
-      sfmatch pge ge sp st stack f rs0 m0 (Sreturn osv) rs m 
+      ssem_final pge ge sp st stack f rs0 m0 (Sreturn osv) rs m 
          E0 (Returnstate stack v m')
 .
 
 Record sstate := { internal:> sistate; final: sfval }.
 
-Inductive smatch pge (ge: RTL.genv) (sp:val) (st: sstate) stack f (rs0: regset) (m0: mem): trace -> state -> Prop :=
-  | smatch_early is:
+Inductive ssem pge (ge: RTL.genv) (sp:val) (st: sstate) stack f (rs0: regset) (m0: mem): trace -> state -> Prop :=
+  | ssem_early is:
      is.(icontinue) = false ->
      ssem_internal ge sp st rs0 m0 is -> 
-     smatch pge ge sp st stack f rs0 m0 E0 (State stack f sp is.(ipc) is.(irs) is.(imem))
-  | smatch_normal is t s:
+     ssem pge ge sp st stack f rs0 m0 E0 (State stack f sp is.(ipc) is.(irs) is.(imem))
+  | ssem_normal is t s:
      is.(icontinue) = true ->
      ssem_internal ge sp st rs0 m0 is ->  
-     sfmatch pge ge sp st stack f rs0 m0 st.(final) is.(irs) is.(imem) t s ->
-     smatch pge ge sp st stack f rs0 m0 t s 
+     ssem_final pge ge sp st stack f rs0 m0 st.(final) is.(irs) is.(imem) t s ->
+     ssem pge ge sp st stack f rs0 m0 t s 
   .
 
 Fixpoint builtin_arg_inj (f: reg -> sval) (arg: builtin_arg reg) : builtin_arg sval :=
@@ -1084,7 +1084,7 @@ Lemma sexec_final_correct pge ge sp i (f:function) pc st stack rs0 m0 t rs m s:
   ssem_local ge sp (si_local st) rs0 m0 rs m ->
   path_last_step ge pge stack f sp pc rs m t s ->
   siexec_inst i st = None -> 
-  sfmatch pge ge sp st stack f rs0 m0 (sexec_final i (si_local st)) rs m t s.
+  ssem_final pge ge sp st stack f rs0 m0 (sexec_final i (si_local st)) rs m t s.
 Proof.
   intros PC1 PC2 (PRE&MEM&REG) LAST Hi. destruct LAST; subst; try_simplify_someHyps; simpl.
   + (* Snone *) destruct i; simpl in Hi |- *; unfold sist_set_local in Hi; try congruence.
@@ -1107,7 +1107,7 @@ Lemma sexec_final_complete i (f:function) pc st ge pge sp stack rs0 m0 t rs m s:
   (fn_code f) ! pc = Some i ->
   pc = st.(si_pc) ->
   ssem_local ge sp (si_local st) rs0 m0 rs m ->
-  sfmatch pge ge sp st stack f rs0 m0 (sexec_final i (si_local st)) rs m t s ->
+  ssem_final pge ge sp st stack f rs0 m0 (sexec_final i (si_local st)) rs m t s ->
   siexec_inst i st = None -> 
   path_last_step ge pge stack f sp pc rs m t s.
 Proof.
@@ -1190,7 +1190,7 @@ Qed.
 Theorem sexec_correct f pc pge ge sp path stack rs m t s: 
   (fn_path f)!pc = Some path ->
   path_step ge pge path.(psize) stack f sp rs m pc t s ->
-  exists st, sexec f pc = Some st /\ smatch pge ge sp st stack f rs m t s.
+  exists st, sexec f pc = Some st /\ ssem pge ge sp st stack f rs m t s.
 Proof.
   Local Hint Resolve init_ssem_internal: core.
   intros PATH STEP; unfold sexec; rewrite PATH; simpl.
@@ -1212,7 +1212,7 @@ Proof.
   (* eexists *)
   (eexists; constructor; eauto).
   - (* early *)
-    eapply smatch_early; eauto.
+    eapply ssem_early; eauto.
     unfold ssem_internal; simpl; rewrite CONT.
     destruct (siexec_inst i st) as [st'|] eqn: Hst'; simpl; eauto.
     destruct SEM as (ext & lx & SEM & ALLFU). exists ext, lx.
@@ -1228,15 +1228,15 @@ Proof.
       clear LAST CONT STEPS PC SEM HNYE Hst Hi' Hst' ISTEP st sti i.
       intro SEM; destruct (mk_istate.(icontinue)) eqn: CONT.
       { (* icontinue mk_istate = true *)
-        eapply smatch_normal; simpl; eauto.
+        eapply ssem_normal; simpl; eauto.
         unfold ssem_internal in SEM.
         rewrite CONT in SEM.
         destruct SEM as (SEM & PC & HNYE).
         rewrite <- PC.
         eapply exec_Snone. }
-      { eapply smatch_early; eauto. }
+      { eapply ssem_early; eauto. }
     + (* normal non-Snone instruction *) 
-      eapply smatch_normal; eauto.
+      eapply ssem_normal; eauto.
       * unfold ssem_internal; simpl; rewrite CONT; intuition.
       * simpl. eapply sexec_final_correct; eauto.
         rewrite PC; auto.
@@ -1311,10 +1311,10 @@ Proof.
   - repeat (rewrite Regmap.gso); auto.
 Qed.
 
-Lemma sfmatch_equiv pge ge sp (f:function) st sv stack rs0 m0 t rs1 rs2 m s:
-  sfmatch pge ge sp st stack f rs0 m0 sv rs1 m t s ->
+Lemma ssem_final_equiv pge ge sp (f:function) st sv stack rs0 m0 t rs1 rs2 m s:
+  ssem_final pge ge sp st stack f rs0 m0 sv rs1 m t s ->
   (forall r, rs1#r = rs2#r) -> 
-  exists s', equiv_state s s' /\ sfmatch pge ge sp st stack f rs0 m0 sv rs2 m t s'.
+  exists s', equiv_state s s' /\ ssem_final pge ge sp st stack f rs0 m0 sv rs2 m t s'.
 Proof. 
   Local Hint Resolve equiv_stack_refl: core.
   destruct 1.
@@ -1346,7 +1346,7 @@ Qed.
 Theorem sexec_exact f pc pge ge sp path stack st rs m t s1: 
   (fn_path f)!pc = Some path ->
   sexec f pc = Some st -> 
-  smatch pge ge sp st stack f rs m t s1 ->
+  ssem pge ge sp st stack f rs m t s1 ->
   exists s2, path_step ge pge path.(psize) stack f sp rs m pc t s2 /\ 
              equiv_state s1 s2.
 Proof.
@@ -1412,7 +1412,7 @@ Proof.
       destruct 1 as (st & Hst & EQ1 & EQ2 & EQ3 & EQ4).
       unfold ssem_internal in SEM1.
       rewrite CONT in SEM1. destruct SEM1 as (SEM1 & PC0 & NYE0).
-      exploit sfmatch_equiv; eauto.
+      exploit ssem_final_equiv; eauto.
       clear SEM2; destruct 1 as (s' & Ms' & SEM2).
       rewrite ! EQ4 in * |-; clear EQ4.
       rewrite ! EQ2 in * |-; clear EQ2.
