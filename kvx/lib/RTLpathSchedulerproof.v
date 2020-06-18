@@ -166,14 +166,14 @@ Proof.
   intros SEM LIVE X; eapply X; eauto.
 Qed.
 
-Lemma ssem_internal_simu dm f f' stk stk' sp st st' rs0 m0 sv sv' rs m t s:
+Lemma ssem_final_simu dm f f' stk stk' sp st st' rs0 m0 sv sv' rs m t s:
   match_function dm f f' ->
   liveness_ok_function f ->
   list_forall2 match_stackframes stk stk' ->
   (* s_istate_simu f dupmap st st' -> *)
   sfval_simu dm f st.(si_pc) st'.(si_pc) sv sv' ->
-  ssem_internal pge ge sp st stk f rs0 m0 sv rs m t s ->
-  exists s', ssem_internal tpge tge sp st' stk' f' rs0 m0 sv' rs m t s' /\ match_states s s'.
+  ssem_final pge ge sp st stk f rs0 m0 sv rs m t s ->
+  exists s', ssem_final tpge tge sp st' stk' f' rs0 m0 sv' rs m t s' /\ match_states s s'.
 Proof.
   Local Hint Resolve transf_fundef_correct: core.
   intros FUN LIVE STK (* SIS *) SFV. destruct SFV; intros SEM; inv SEM; simpl.
@@ -243,9 +243,9 @@ Proof.
     unfold istate_simu; rewrite CONT.
     intros (is' & SEM' & (CONT' & RS' & M')).
     rewrite <- eqlive_reg_triv in RS'.
-    exploit ssem_internal_simu; eauto.
+    exploit ssem_final_simu; eauto.
     clear SEM2; intros (s0 & SEM2 & MATCH0).
-    exploit ssem_internal_equiv; eauto.
+    exploit ssem_final_equiv; eauto.
     clear SEM2; rewrite M'; rewrite CONT' in CONT; intros (s1 & EQ & SEM2).
     exists s1; split.
     + eapply ssem_normal; eauto.
