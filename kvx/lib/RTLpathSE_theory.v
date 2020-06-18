@@ -1056,7 +1056,7 @@ Proof.
 Qed.
 
 (** * Symbolic execution of final step *)
-Definition sfstep (i: instruction) (prev: sistate_local): sfval := 
+Definition sexec_final (i: instruction) (prev: sistate_local): sfval := 
   match i with
   | Icall sig ros args res pc => 
     let svos := sum_left_map prev.(si_sreg) ros in
@@ -1078,13 +1078,13 @@ Definition sfstep (i: instruction) (prev: sistate_local): sfval :=
   | _ => Snone
   end.
 
-Lemma sfstep_correct pge ge sp i (f:function) pc st stack rs0 m0 t rs m s:
+Lemma sexec_final_correct pge ge sp i (f:function) pc st stack rs0 m0 t rs m s:
   (fn_code f) ! pc = Some i ->
   pc = st.(si_pc) ->
   ssem_local ge sp (si_local st) rs0 m0 rs m ->
   path_last_step ge pge stack f sp pc rs m t s ->
   siexec_inst i st = None -> 
-  sfmatch pge ge sp st stack f rs0 m0 (sfstep i (si_local st)) rs m t s.
+  sfmatch pge ge sp st stack f rs0 m0 (sexec_final i (si_local st)) rs m t s.
 Proof.
   intros PC1 PC2 (PRE&MEM&REG) LAST Hi. destruct LAST; subst; try_simplify_someHyps; simpl.
   + (* Snone *) destruct i; simpl in Hi |- *; unfold sist_set_local in Hi; try congruence.
@@ -1103,11 +1103,11 @@ Proof.
     destruct or; simpl; auto.
 Qed.
 
-Lemma sfstep_complete i (f:function) pc st ge pge sp stack rs0 m0 t rs m s:
+Lemma sexec_final_complete i (f:function) pc st ge pge sp stack rs0 m0 t rs m s:
   (fn_code f) ! pc = Some i ->
   pc = st.(si_pc) ->
   ssem_local ge sp (si_local st) rs0 m0 rs m ->
-  sfmatch pge ge sp st stack f rs0 m0 (sfstep i (si_local st)) rs m t s ->
+  sfmatch pge ge sp st stack f rs0 m0 (sexec_final i (si_local st)) rs m t s ->
   siexec_inst i st = None -> 
   path_last_step ge pge stack f sp pc rs m t s.
 Proof.
@@ -1160,7 +1160,7 @@ Definition sexec (f: function) (pc:node): option sstate :=
   SOME i <- (fn_code f)!(st.(si_pc)) IN
   Some (match siexec_inst i st with
        | Some st' => {| internal := st'; final := Snone |}
-       | None => {| internal := st; final := sfstep i st.(si_local) |}
+       | None => {| internal := st; final := sexec_final i st.(si_local) |}
        end).
 
 Lemma final_node_path_simpl f path pc:
@@ -1238,7 +1238,7 @@ Proof.
     + (* normal non-Snone instruction *) 
       eapply smatch_normal; eauto.
       * unfold ssem; simpl; rewrite CONT; intuition.
-      * simpl. eapply sfstep_correct; eauto.
+      * simpl. eapply sexec_final_correct; eauto.
         rewrite PC; auto.
 Qed.
 
@@ -1418,7 +1418,7 @@ Proof.
       rewrite ! EQ2 in * |-; clear EQ2.
       exists s'; intuition.
       eapply exec_normal_exit; eauto.
-      eapply sfstep_complete; eauto.
+      eapply sexec_final_complete; eauto.
       * congruence.
       * unfold ssem_local in * |- *. intuition try congruence.
 Admitted.
