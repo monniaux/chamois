@@ -165,7 +165,7 @@ Definition all_fallthrough_upto_exit ge sp ext lx' lx rs m : Prop :=
 
 (* Note: in RTLpath, is.(icontinue) = false iff we took an early exit *)
 
-Definition ssem (ge: RTL.genv) (sp:val) (st: sistate) (rs: regset) (m: mem) (is: istate): Prop :=
+Definition ssem_internal (ge: RTL.genv) (sp:val) (st: sistate) (rs: regset) (m: mem) (is: istate): Prop :=
   if (is.(icontinue)) 
   then 
     ssem_local ge sp st.(si_local) rs m is.(irs) is.(imem) 
@@ -181,21 +181,21 @@ Definition sabort (ge: RTL.genv) (sp: val) (st: sistate) (rs: regset) (m: mem): 
   (* OR we aborted on an evaluation of one of the early exits *)
   \/ (exists ext lx, all_fallthrough_upto_exit ge sp ext lx st.(si_exits) rs m /\ sabort_exit ge sp ext rs m).
 
-Definition ssem_opt ge sp (st: sistate) rs0 m0 (ois: option istate): Prop :=
+Definition ssem_internal_opt ge sp (st: sistate) rs0 m0 (ois: option istate): Prop :=
   match ois with
-  | Some is => ssem ge sp st rs0 m0 is
+  | Some is => ssem_internal ge sp st rs0 m0 is
   | None => sabort ge sp st rs0 m0
   end.
 
-Definition ssem_opt2 ge sp (ost: option sistate) rs0 m0 (ois: option istate) : Prop :=
+Definition ssem_internal_opt2 ge sp (ost: option sistate) rs0 m0 (ois: option istate) : Prop :=
   match ost with
-  | Some st => ssem_opt ge sp st rs0 m0 ois
+  | Some st => ssem_internal_opt ge sp st rs0 m0 ois
   | None => ois=None
   end.
 
 (** * An internal state represents a parallel program !
 
-     We prove below that the semantics [ssem_opt] is deterministic.
+     We prove below that the semantics [ssem_internal_opt] is deterministic.
 
  *)
 
@@ -218,15 +218,15 @@ Proof.
   discriminate.
 Qed.
 
-Lemma ssem_exclude_incompatible_continue ge sp st rs m is1 is2:
+Lemma ssem_internal_exclude_incompatible_continue ge sp st rs m is1 is2:
   is1.(icontinue) = true ->
   is2.(icontinue) = false ->
-  ssem ge sp st rs m is1 ->
-  ssem ge sp st rs m is2 ->
+  ssem_internal ge sp st rs m is1 ->
+  ssem_internal ge sp st rs m is2 ->
   False.
 Proof.
   Local Hint Resolve all_fallthrough_noexit: core.
-  unfold ssem.
+  unfold ssem_internal.
   intros CONT1 CONT2.
   rewrite CONT1, CONT2; simpl.
   intuition eauto.
@@ -235,12 +235,12 @@ Proof.
   eapply all_fallthrough_noexit; eauto.
 Qed.
 
-Lemma ssem_determ_continue ge sp st rs m is1 is2:
-   ssem ge sp st rs m is1 ->
-   ssem ge sp st rs m is2 ->
+Lemma ssem_internal_determ_continue ge sp st rs m is1 is2:
+   ssem_internal ge sp st rs m is1 ->
+   ssem_internal ge sp st rs m is2 ->
    is1.(icontinue) = is2.(icontinue).
 Proof.
-   Local Hint Resolve ssem_exclude_incompatible_continue: core.
+   Local Hint Resolve ssem_internal_exclude_incompatible_continue: core.
    destruct (Bool.bool_dec is1.(icontinue) is2.(icontinue)) as [|H]; auto.
    intros H1 H2. assert (absurd: False); intuition.
    destruct (icontinue is1) eqn: His1, (icontinue is2) eqn: His2; eauto.
@@ -303,15 +303,15 @@ Proof.
     + eapply is_tail_cons_left; eauto.
 Qed.
 
-Lemma ssem_determ ge sp st rs m is1 is2:
-  ssem ge sp st rs m is1 ->
-  ssem ge sp st rs m is2 ->
+Lemma ssem_internal_determ ge sp st rs m is1 is2:
+  ssem_internal ge sp st rs m is1 ->
+  ssem_internal ge sp st rs m is2 ->
   istate_eq is1 is2.
 Proof.
   unfold istate_eq.
   intros SEM1 SEM2. 
-  exploit (ssem_determ_continue ge sp st rs m is1 is2); eauto.
-  intros CONTEQ. unfold ssem in * |-. rewrite CONTEQ in * |- *.
+  exploit (ssem_internal_determ_continue ge sp st rs m is1 is2); eauto.
+  intros CONTEQ. unfold ssem_internal in * |-. rewrite CONTEQ in * |- *.
   destruct (icontinue is2).
   - destruct (ssem_local_determ ge sp (si_local st) rs m (irs is1) (imem is1) (irs is2) (imem is2)); 
     intuition (try congruence).
@@ -409,12 +409,12 @@ Proof.
     + destruct H0 as (INE & TAIL). eapply ALLFU2 in INE. destruct ABORT as [ABORT | (ABORT & ABORT')]; congruence.
 Qed.
 
-Lemma ssem_exclude_sabort ge sp st rs m is:
+Lemma ssem_internal_exclude_sabort ge sp st rs m is:
   sabort ge sp st rs m ->
-  ssem ge sp st rs m is -> False.
+  ssem_internal ge sp st rs m is -> False.
 Proof.
   intros ABORT SEM.
-  unfold ssem in SEM. destruct icontinue.
+  unfold ssem_internal in SEM. destruct icontinue.
   - destruct SEM as (SEM1 & SEM2 & SEM3).
     eapply ssem_local_exclude_sabort; eauto.
   - destruct SEM as (ext & lx & SEM1 & SEM2). eapply ssem_exit_exclude_sabort; eauto.
@@ -423,14 +423,14 @@ Qed.
 Definition istate_eq_opt ist1 oist :=
   exists ist2, oist = Some ist2 /\ istate_eq ist1 ist2.
 
-Lemma ssem_opt_determ ge sp st rs m ois is:
-  ssem_opt ge sp st rs m ois ->
-  ssem ge sp st rs m is ->
+Lemma ssem_internal_opt_determ ge sp st rs m ois is:
+  ssem_internal_opt ge sp st rs m ois ->
+  ssem_internal ge sp st rs m is ->
   istate_eq_opt is ois.
 Proof.
   destruct ois as [is1|]; simpl; eauto.
-  - intros; eexists; intuition; eapply ssem_determ; eauto.
-  - intros; exploit ssem_exclude_sabort; eauto. destruct 1.
+  - intros; eexists; intuition; eapply ssem_internal_determ; eauto.
+  - intros; exploit ssem_internal_exclude_sabort; eauto. destruct 1.
 Qed.
 
 (** * Symbolic execution of one internal step *)
@@ -608,7 +608,7 @@ Qed.
 Lemma siexec_inst_correct ge sp i st rs0 m0 rs m:
   ssem_local ge sp st.(si_local) rs0 m0 rs m ->
   all_fallthrough ge sp st.(si_exits) rs0 m0 ->
-  ssem_opt2 ge sp (siexec_inst i st) rs0 m0 (istep ge i sp rs m).
+  ssem_internal_opt2 ge sp (siexec_inst i st) rs0 m0 (istep ge i sp rs m).
 Proof.
   intros (PRE & MEM & REG) NYE.
   destruct i; simpl; auto.
@@ -633,14 +633,14 @@ Proof.
   + (* LOAD *) 
     inversion_SOME a0; intro ADD.
     { inversion_SOME v; intros LOAD; simpl. 
-      - explore_destruct; unfold ssem, ssem_local; simpl; intuition.
-        * unfold ssem. simpl. constructor; [|constructor]; auto.
+      - explore_destruct; unfold ssem_internal, ssem_local; simpl; intuition.
+        * unfold ssem_internal. simpl. constructor; [|constructor]; auto.
           constructor; constructor; simpl; auto. congruence. intro r0.
           destruct (Pos.eq_dec r r0); [|rewrite Regmap.gso; auto].
           subst; rewrite Regmap.gss; simpl.
           erewrite seval_list_sval_inj; simpl; auto.
           try_simplify_someHyps.
-        * unfold ssem. simpl. constructor; [|constructor]; auto.
+        * unfold ssem_internal. simpl. constructor; [|constructor]; auto.
           constructor; constructor; simpl; auto. congruence. intro r0.
           destruct (Pos.eq_dec r r0); [|rewrite Regmap.gso; auto].
           subst; rewrite Regmap.gss; simpl.
@@ -653,7 +653,7 @@ Proof.
           right. right. exists r. simpl. destruct (Pos.eq_dec r r); try congruence.
           simpl. erewrite seval_list_sval_inj; simpl; auto.
           rewrite ADD; simpl; auto. try_simplify_someHyps.
-        * unfold ssem. simpl. constructor; [|constructor]; auto.
+        * unfold ssem_internal. simpl. constructor; [|constructor]; auto.
           constructor; constructor; simpl; auto. congruence. intro r0.
           destruct (Pos.eq_dec r r0); [|rewrite Regmap.gso; auto].
           subst; rewrite Regmap.gss; simpl.
@@ -676,7 +676,7 @@ Proof.
   + (* STORE *)
     inversion_SOME a0; intros ADD.
     { inversion_SOME m'; intros STORE; simpl.
-      - unfold ssem, ssem_local; simpl; intuition.
+      - unfold ssem_internal, ssem_local; simpl; intuition.
         * congruence.
         * erewrite seval_list_sval_inj; simpl; auto.
           erewrite REG.
@@ -694,7 +694,7 @@ Proof.
     Local Hint Resolve is_tail_refl: core.
     Local Hint Unfold ssem_local: core.
     inversion_SOME b; intros COND.
-    { destruct b; simpl; unfold ssem, ssem_local; simpl.
+    { destruct b; simpl; unfold ssem_internal, ssem_local; simpl.
       - remember (mk_sistate_exit _ _ _ _) as ext. exists ext, (si_exits st).
         constructor; constructor; subst; simpl; auto.
         unfold seval_condition. subst; simpl.
@@ -721,7 +721,7 @@ Lemma siexec_inst_correct_None ge sp i st rs0 m0 rs m:
   istep ge i sp rs m = None.
 Proof.
   intros (PRE & MEM & REG).
-  destruct i; simpl; unfold sist_set_local, ssem, ssem_local; simpl; try_simplify_someHyps.
+  destruct i; simpl; unfold sist_set_local, ssem_internal, ssem_local; simpl; try_simplify_someHyps.
 Qed.
 
 (** * Symbolic execution of the internal steps of a path *)
@@ -755,9 +755,9 @@ Qed.
 Lemma siexec_path_correct_false ge sp f rs0 m0 st' is:
   forall path,
   is.(icontinue)=false ->
-  forall st, ssem ge sp st rs0 m0 is ->
+  forall st, ssem_internal ge sp st rs0 m0 is ->
   siexec_path path f st = Some st' ->
-  ssem ge sp st' rs0 m0 is.
+  ssem_internal ge sp st' rs0 m0 is.
 Proof.
   induction path; simpl.
   - intros. congruence.
@@ -765,9 +765,9 @@ Proof.
     destruct ((fn_code f) ! (si_pc st)) eqn:FIC; [|discriminate].
     destruct (siexec_inst _ _) eqn:SISTEP; [|discriminate].
     eapply IHpath. 3: eapply STEQ'. eauto.
-    unfold ssem in SSEM. rewrite ICF in SSEM.
+    unfold ssem_internal in SSEM. rewrite ICF in SSEM.
     destruct SSEM as (ext & lx & SEXIT & ALLFU).
-    unfold ssem. rewrite ICF. exists ext, lx.
+    unfold ssem_internal. rewrite ICF. exists ext, lx.
     constructor; auto. eapply siexec_inst_preserves_allfu; eauto.
 Qed.
 
@@ -805,19 +805,19 @@ Qed.
 
 Lemma siexec_path_correct_true ge sp path (f:function) rs0 m0: forall st is,
   is.(icontinue)=true ->
-  ssem ge sp st rs0 m0 is -> 
+  ssem_internal ge sp st rs0 m0 is -> 
   nth_default_succ (fn_code f) path st.(si_pc) <> None ->
-  ssem_opt2 ge sp (siexec_path path f st) rs0 m0
+  ssem_internal_opt2 ge sp (siexec_path path f st) rs0 m0
                          (isteps ge path f sp is.(irs) is.(imem) is.(ipc))
   .
 Proof.
   Local Hint Resolve siexec_path_correct_false siexec_path_preserves_sabort siexec_path_WF: core.
   induction path; simpl.
   + intros st is CONT INV WF;
-    unfold ssem, sist_set_local in * |- *;
+    unfold ssem_internal, sist_set_local in * |- *;
     try_simplify_someHyps. simpl.
     destruct is; simpl in * |- *; subst; intuition auto.
-  + intros st is CONT; unfold ssem at 1; rewrite CONT.
+  + intros st is CONT; unfold ssem_internal at 1; rewrite CONT.
     intros (LOCAL & PC & NYE) WF.
     rewrite <- PC.
     inversion_SOME i; intro Hi; rewrite Hi in WF |- *; simpl; auto.
@@ -981,11 +981,11 @@ Record sstate := { internal:> sistate; final: sfval }.
 Inductive smatch pge (ge: RTL.genv) (sp:val) (st: sstate) stack f (rs0: regset) (m0: mem): trace -> state -> Prop :=
   | smatch_early is:
      is.(icontinue) = false ->
-     ssem ge sp st rs0 m0 is -> 
+     ssem_internal ge sp st rs0 m0 is -> 
      smatch pge ge sp st stack f rs0 m0 E0 (State stack f sp is.(ipc) is.(irs) is.(imem))
   | smatch_normal is t s:
      is.(icontinue) = true ->
-     ssem ge sp st rs0 m0 is ->  
+     ssem_internal ge sp st rs0 m0 is ->  
      sfmatch pge ge sp st stack f rs0 m0 st.(final) is.(irs) is.(imem) t s ->
      smatch pge ge sp st stack f rs0 m0 t s 
   .
@@ -1149,9 +1149,9 @@ Definition init_sistate_local := {| si_pre:= fun _ _ _ _ => True; si_sreg:= fun 
 
 Definition init_sistate pc := {| si_pc:= pc; si_exits:=nil; si_local:= init_sistate_local |}.
 
-Lemma init_ssem ge sp pc rs m: ssem ge sp (init_sistate pc) rs m (mk_istate true pc rs m).
+Lemma init_ssem_internal ge sp pc rs m: ssem_internal ge sp (init_sistate pc) rs m (mk_istate true pc rs m).
 Proof.
-  unfold ssem, ssem_local, all_fallthrough; simpl. intuition.
+  unfold ssem_internal, ssem_local, all_fallthrough; simpl. intuition.
 Qed.
 
 Definition sexec (f: function) (pc:node): option sstate :=
@@ -1192,7 +1192,7 @@ Theorem sexec_correct f pc pge ge sp path stack rs m t s:
   path_step ge pge path.(psize) stack f sp rs m pc t s ->
   exists st, sexec f pc = Some st /\ smatch pge ge sp st stack f rs m t s.
 Proof.
-  Local Hint Resolve init_ssem: core.
+  Local Hint Resolve init_ssem_internal: core.
   intros PATH STEP; unfold sexec; rewrite PATH; simpl.
   lapply (final_node_path_simpl f path pc); eauto. intro WF.
   exploit (siexec_path_correct_true ge sp path.(psize) f rs m (init_sistate pc) (mk_istate true pc rs m)); simpl; eauto.
@@ -1200,9 +1200,9 @@ Proof.
   (destruct (nth_default_succ_inst (fn_code f) path.(psize) pc) as [i|] eqn: Hi; [clear WF|congruence]).
   destruct STEP as [sti STEPS CONT|sti t s STEPS CONT LAST];
   (* intro Hst *)
-  (rewrite STEPS; unfold ssem_opt2; destruct (siexec_path _ _ _) as [st|] eqn: Hst; try congruence);
+  (rewrite STEPS; unfold ssem_internal_opt2; destruct (siexec_path _ _ _) as [st|] eqn: Hst; try congruence);
   (* intro SEM *)
-  (simpl; unfold ssem; simpl; rewrite CONT; intro SEM);
+  (simpl; unfold ssem_internal; simpl; rewrite CONT; intro SEM);
   (* intro Hi' *)
   ( assert (Hi': (fn_code f) ! (si_pc st) = Some i); 
     [ unfold nth_default_succ_inst in Hi; 
@@ -1213,7 +1213,7 @@ Proof.
   (eexists; constructor; eauto).
   - (* early *)
     eapply smatch_early; eauto.
-    unfold ssem; simpl; rewrite CONT.
+    unfold ssem_internal; simpl; rewrite CONT.
     destruct (siexec_inst i st) as [st'|] eqn: Hst'; simpl; eauto.
     destruct SEM as (ext & lx & SEM & ALLFU). exists ext, lx.
     constructor; auto. eapply siexec_inst_preserves_allfu; eauto.
@@ -1229,7 +1229,7 @@ Proof.
       intro SEM; destruct (mk_istate.(icontinue)) eqn: CONT.
       { (* icontinue mk_istate = true *)
         eapply smatch_normal; simpl; eauto.
-        unfold ssem in SEM.
+        unfold ssem_internal in SEM.
         rewrite CONT in SEM.
         destruct SEM as (SEM & PC & HNYE).
         rewrite <- PC.
@@ -1237,7 +1237,7 @@ Proof.
       { eapply smatch_early; eauto. }
     + (* normal non-Snone instruction *) 
       eapply smatch_normal; eauto.
-      * unfold ssem; simpl; rewrite CONT; intuition.
+      * unfold ssem_internal; simpl; rewrite CONT; intuition.
       * simpl. eapply sexec_final_correct; eauto.
         rewrite PC; auto.
 Qed.
@@ -1350,7 +1350,7 @@ Theorem sexec_exact f pc pge ge sp path stack st rs m t s1:
   exists s2, path_step ge pge path.(psize) stack f sp rs m pc t s2 /\ 
              equiv_state s1 s2.
 Proof.
-  Local Hint Resolve init_ssem: core.
+  Local Hint Resolve init_ssem_internal: core.
   unfold sexec; intros PATH SSTEP SEM; rewrite PATH in SSTEP.
   lapply (final_node_path_simpl f path pc); eauto. intro WF.
   exploit (siexec_path_correct_true ge sp path.(psize) f rs m (init_sistate pc) (mk_istate true pc rs m)); simpl; eauto.
@@ -1367,7 +1367,7 @@ Proof.
   intros ISTEPS. try_simplify_someHyps.
   destruct (siexec_inst i st0) as [st'|] eqn:Hst'; simpl.
   + (* exit on Snone instruction *)
-    assert (SEM': t = E0 /\ exists is, ssem ge sp st' rs m is /\ s1 = (State stack f sp (if (icontinue is) then (si_pc st') else (ipc is)) (irs is) (imem is))).
+    assert (SEM': t = E0 /\ exists is, ssem_internal ge sp st' rs m is /\ s1 = (State stack f sp (if (icontinue is) then (si_pc st') else (ipc is)) (irs is) (imem is))).
     {  destruct SEM as [is CONT SEM|is t s CONT SEM1 SEM2]; simpl in * |- *.
        - repeat (econstructor; eauto).
          rewrite CONT; eauto.
@@ -1376,13 +1376,13 @@ Proof.
     clear SEM; subst. destruct SEM' as [X (is & SEM & X')]; subst.
     intros.
     destruct (isteps ge (psize path) f sp rs m pc) as [is0|] eqn:RISTEPS; simpl in *.
-    * unfold ssem in ISTEPS. destruct (icontinue is0) eqn: ICONT0. 
+    * unfold ssem_internal in ISTEPS. destruct (icontinue is0) eqn: ICONT0. 
       ** (* icontinue is0=true: path_step by normal_exit *)
          destruct ISTEPS as (SEMis0&H1&H2).
          rewrite H1 in * |-.
          exploit siexec_inst_correct; eauto.
          rewrite Hst'; simpl.
-         intros; exploit ssem_opt_determ; eauto.
+         intros; exploit ssem_internal_opt_determ; eauto.
          destruct 1 as (st & Hst & EQ1 & EQ2 & EQ3 & EQ4).
          eexists. econstructor 1.
          *** eapply exec_normal_exit; eauto.
@@ -1401,16 +1401,16 @@ Proof.
   + destruct SEM as [is CONT SEM|is t s CONT SEM1 SEM2]; simpl in * |- *.
     - (* early exit *)
       intros.
-      exploit ssem_opt_determ; eauto.
+      exploit ssem_internal_opt_determ; eauto.
       destruct 1 as (st & Hst & EQ1 & EQ2 & EQ3 & EQ4).
       eexists. econstructor 1.
       * eapply exec_early_exit; eauto.
       * rewrite EQ2, EQ4; eapply State_equiv. auto.
     - (* normal exit non-Snone instruction *)
       intros.
-      exploit ssem_opt_determ; eauto.
+      exploit ssem_internal_opt_determ; eauto.
       destruct 1 as (st & Hst & EQ1 & EQ2 & EQ3 & EQ4).
-      unfold ssem in SEM1.
+      unfold ssem_internal in SEM1.
       rewrite CONT in SEM1. destruct SEM1 as (SEM1 & PC0 & NYE0).
       exploit sfmatch_equiv; eauto.
       clear SEM2; destruct 1 as (s' & Ms' & SEM2).
@@ -1541,8 +1541,8 @@ Definition sistate_simu (f: RTLpath.function) (srce: PTree.t node) (st1 st2: sis
   forall sp ge1 ge2, 
   (forall s, Genv.find_symbol ge2 s = Genv.find_symbol ge1 s) ->
   liveness_ok_function f ->
-  forall rs m is1, ssem ge1 sp st1 rs m is1 -> 
-     exists is2, ssem ge2 sp st2 rs m is2 /\ istate_simu f srce is1 is2.
+  forall rs m is1, ssem_internal ge1 sp st1 rs m is1 -> 
+     exists is2, ssem_internal ge2 sp st2 rs m is2 /\ istate_simu f srce is1 is2.
 
 Definition sistate_simub (dm: PTree.t node) (f: RTLpath.function) (st1 st2: sistate) := OK tt.
 
