@@ -449,7 +449,7 @@ Definition sist_set_local (st: sistate) (pc: node) (nxt: sistate_local): option 
    Some {| si_pc := pc; si_exits := st.(si_exits); si_local:= nxt |}.
 
 
-Definition sistep (i: instruction) (st: sistate): option sistate := 
+Definition siexec_inst (i: instruction) (st: sistate): option sistate := 
   match i with
   | Inop pc' => 
       sist_set_local st pc' st.(si_local)
@@ -533,8 +533,8 @@ Proof.
   inv H1; eauto.
 Qed.
 
-Lemma sistep_preserves_sabort i ge sp rs m st st': 
-  sistep i st = Some st' ->
+Lemma siexec_inst_preserves_sabort i ge sp rs m st st': 
+  siexec_inst i st = Some st' ->
   sabort ge sp st rs m -> sabort ge sp st' rs m.
 Proof.
   intros SISTEP ABORT.
@@ -575,14 +575,14 @@ Proof.
     - right. exists ext0, lx0. constructor; eauto. eapply all_fallthrough_upto_exit_cons; eauto.
 Qed.
 
-Lemma sistep_WF i st:
-  sistep i st = None -> default_succ i = None.
+Lemma siexec_inst_WF i st:
+  siexec_inst i st = None -> default_succ i = None.
 Proof.
   destruct i; simpl; unfold sist_set_local; simpl; congruence.
 Qed.
 
-Lemma sistep_default_succ i st st':
-  sistep i st = Some st' -> default_succ i = Some (st'.(si_pc)).
+Lemma siexec_inst_default_succ i st st':
+  siexec_inst i st = Some st' -> default_succ i = Some (st'.(si_pc)).
 Proof.
   destruct i; simpl; unfold sist_set_local; simpl; try congruence;
   intro H; inversion_clear H; simpl; auto.
@@ -605,10 +605,10 @@ Proof.
     + intros. exploit (ALLR a); [constructor; eauto|]. congruence.
 Qed.
 
-Lemma sistep_correct ge sp i st rs0 m0 rs m:
+Lemma siexec_inst_correct ge sp i st rs0 m0 rs m:
   ssem_local ge sp st.(si_local) rs0 m0 rs m ->
   all_fallthrough ge sp st.(si_exits) rs0 m0 ->
-  ssem_opt2 ge sp (sistep i st) rs0 m0 (istep ge i sp rs m).
+  ssem_opt2 ge sp (siexec_inst i st) rs0 m0 (istep ge i sp rs m).
 Proof.
   intros (PRE & MEM & REG) NYE.
   destruct i; simpl; auto.
@@ -715,9 +715,9 @@ Proof.
 Qed.
 
 
-Lemma sistep_correct_None ge sp i st rs0 m0 rs m:
+Lemma siexec_inst_correct_None ge sp i st rs0 m0 rs m:
   ssem_local ge sp (st.(si_local)) rs0 m0 rs m ->
-  sistep i st = None -> 
+  siexec_inst i st = None -> 
   istep ge i sp rs m = None.
 Proof.
   intros (PRE & MEM & REG).
@@ -725,13 +725,13 @@ Proof.
 Qed.
 
 (** * Symbolic execution of the internal steps of a path *)
-Fixpoint sisteps (path:nat) (f: function) (st: sistate): option sistate :=
+Fixpoint siexec_path (path:nat) (f: function) (st: sistate): option sistate :=
   match path with
   | O => Some st
   | S p =>
     SOME i <- (fn_code f)!(st.(si_pc)) IN
-    SOME st1 <- sistep i st IN
-    sisteps p f st1
+    SOME st1 <- siexec_inst i st IN
+    siexec_path p f st1
   end.
 
 Lemma sist_set_local_preserves_si_exits st pc loc st':
@@ -741,9 +741,9 @@ Proof.
   intros. inv H. simpl. reflexivity.
 Qed.
 
-Lemma sistep_preserves_allfu ge sp ext lx rs0 m0 st st' i:
+Lemma siexec_inst_preserves_allfu ge sp ext lx rs0 m0 st st' i:
   all_fallthrough_upto_exit ge sp ext lx (si_exits st) rs0 m0 ->
-  sistep i st = Some st' ->
+  siexec_inst i st = Some st' ->
   all_fallthrough_upto_exit ge sp ext lx (si_exits st') rs0 m0.
 Proof.
   intros ALLFU SISTEP. destruct ALLFU as (ISTAIL & ALLF).
@@ -752,66 +752,66 @@ Proof.
   inv SISTEP. simpl. constructor. assumption.
 Qed.
 
-Lemma sisteps_correct_false ge sp f rs0 m0 st' is:
+Lemma siexec_path_correct_false ge sp f rs0 m0 st' is:
   forall path,
   is.(icontinue)=false ->
   forall st, ssem ge sp st rs0 m0 is ->
-  sisteps path f st = Some st' ->
+  siexec_path path f st = Some st' ->
   ssem ge sp st' rs0 m0 is.
 Proof.
   induction path; simpl.
   - intros. congruence.
   - intros ICF st SSEM STEQ'.
     destruct ((fn_code f) ! (si_pc st)) eqn:FIC; [|discriminate].
-    destruct (sistep _ _) eqn:SISTEP; [|discriminate].
+    destruct (siexec_inst _ _) eqn:SISTEP; [|discriminate].
     eapply IHpath. 3: eapply STEQ'. eauto.
     unfold ssem in SSEM. rewrite ICF in SSEM.
     destruct SSEM as (ext & lx & SEXIT & ALLFU).
     unfold ssem. rewrite ICF. exists ext, lx.
-    constructor; auto. eapply sistep_preserves_allfu; eauto.
+    constructor; auto. eapply siexec_inst_preserves_allfu; eauto.
 Qed.
 
-Lemma sisteps_preserves_sabort ge sp path f rs0 m0 st': forall st, 
-  sisteps path f st = Some st' ->
+Lemma siexec_path_preserves_sabort ge sp path f rs0 m0 st': forall st, 
+  siexec_path path f st = Some st' ->
   sabort ge sp st rs0 m0 -> sabort ge sp st' rs0 m0.
 Proof.
-  Local Hint Resolve sistep_preserves_sabort: core.
+  Local Hint Resolve siexec_inst_preserves_sabort: core.
   induction path; simpl.
   + unfold sist_set_local; try_simplify_someHyps.
   + intros st; inversion_SOME i.
     inversion_SOME st1; eauto.
 Qed.
 
-Lemma sisteps_WF path f: forall st,
-  sisteps path f st = None -> nth_default_succ (fn_code f) path st.(si_pc) = None.
+Lemma siexec_path_WF path f: forall st,
+  siexec_path path f st = None -> nth_default_succ (fn_code f) path st.(si_pc) = None.
 Proof.
   induction path; simpl.
   + unfold sist_set_local. intuition congruence.
   + intros st; destruct ((fn_code f) ! (si_pc st)); simpl; try tauto.
-    destruct (sistep i st) as [st1|] eqn: Hst1; simpl.
-    - intros; erewrite sistep_default_succ; eauto.
-    - intros; erewrite sistep_WF; eauto.
+    destruct (siexec_inst i st) as [st1|] eqn: Hst1; simpl.
+    - intros; erewrite siexec_inst_default_succ; eauto.
+    - intros; erewrite siexec_inst_WF; eauto.
 Qed.
 
-Lemma sisteps_default_succ path f st': forall st,
-  sisteps path f st = Some st' -> nth_default_succ (fn_code f) path st.(si_pc) = Some st'.(si_pc).
+Lemma siexec_path_default_succ path f st': forall st,
+  siexec_path path f st = Some st' -> nth_default_succ (fn_code f) path st.(si_pc) = Some st'.(si_pc).
 Proof.
   induction path; simpl.
   + unfold sist_set_local. intros st H. inversion_clear H; simpl; try congruence.
   + intros st; destruct ((fn_code f) ! (si_pc st)); simpl; try congruence.
-    destruct (sistep i st) as [st1|] eqn: Hst1; simpl; try congruence.
-    intros; erewrite sistep_default_succ; eauto.
+    destruct (siexec_inst i st) as [st1|] eqn: Hst1; simpl; try congruence.
+    intros; erewrite siexec_inst_default_succ; eauto.
 Qed.
 
-Lemma sisteps_correct_true ge sp path (f:function) rs0 m0: forall st is,
+Lemma siexec_path_correct_true ge sp path (f:function) rs0 m0: forall st is,
   is.(icontinue)=true ->
   ssem ge sp st rs0 m0 is -> 
   nth_default_succ (fn_code f) path st.(si_pc) <> None ->
-  ssem_opt2 ge sp (sisteps path f st) rs0 m0
+  ssem_opt2 ge sp (siexec_path path f st) rs0 m0
                          (isteps ge path f sp is.(irs) is.(imem) is.(ipc))
   .
 Proof.
-  Local Hint Resolve sisteps_correct_false sisteps_preserves_sabort sisteps_WF: core.
+  Local Hint Resolve siexec_path_correct_false siexec_path_preserves_sabort siexec_path_WF: core.
   induction path; simpl.
   + intros st is CONT INV WF;
     unfold ssem, sist_set_local in * |- *;
@@ -821,7 +821,7 @@ Proof.
     intros (LOCAL & PC & NYE) WF.
     rewrite <- PC.
     inversion_SOME i; intro Hi; rewrite Hi in WF |- *; simpl; auto.
-    exploit sistep_correct; eauto. 
+    exploit siexec_inst_correct; eauto. 
     inversion_SOME st1; intros Hst1; erewrite Hst1; simpl.
     - inversion_SOME is1; intros His1;rewrite His1; simpl. 
       * destruct (icontinue is1) eqn:CONT1.
@@ -829,18 +829,18 @@ Proof.
         intros; eapply IHpath; eauto.
         destruct i; simpl in * |- *; unfold sist_set_local in * |- *; try_simplify_someHyps.
         (* icontinue is0 = false -> EARLY EXIT *)
-        destruct (sisteps path f st1) as [st2|] eqn: Hst2; simpl; eauto.
-        destruct WF. erewrite sistep_default_succ; eauto.
+        destruct (siexec_path path f st1) as [st2|] eqn: Hst2; simpl; eauto.
+        destruct WF. erewrite siexec_inst_default_succ; eauto.
         (* try_simplify_someHyps; eauto. *)
-      * destruct (sisteps path f st1) as [st2|] eqn: Hst2; simpl; eauto.
+      * destruct (siexec_path path f st1) as [st2|] eqn: Hst2; simpl; eauto.
     - intros His1;rewrite His1; simpl; auto.
 Qed.
 
 (** REM: in the following two unused lemmas *)
 
-Lemma sisteps_right_assoc_decompose f path: forall st st',
-  sisteps (S path) f st = Some st' ->
-  exists st0, sisteps path f st = Some st0 /\ sisteps 1%nat f st0 = Some st'.
+Lemma siexec_path_right_assoc_decompose f path: forall st st',
+  siexec_path (S path) f st = Some st' ->
+  exists st0, siexec_path path f st = Some st0 /\ siexec_path 1%nat f st0 = Some st'.
 Proof.
   induction path; simpl; eauto.
   intros st st'.
@@ -849,10 +849,10 @@ Proof.
   try_simplify_someHyps; eauto.
 Qed.
 
-Lemma sisteps_right_assoc_compose f path: forall st st0 st',
-  sisteps path f st = Some st0 ->
-  sisteps 1%nat f st0 = Some st' ->
-  sisteps (S path) f st = Some st'.
+Lemma siexec_path_right_assoc_compose f path: forall st st0 st',
+  siexec_path path f st = Some st0 ->
+  siexec_path 1%nat f st0 = Some st' ->
+  siexec_path (S path) f st = Some st'.
 Proof.
   induction path.
   + intros st st0 st' H. simpl in H.
@@ -1083,7 +1083,7 @@ Lemma sfstep_correct pge ge sp i (f:function) pc st stack rs0 m0 t rs m s:
   pc = st.(si_pc) ->
   ssem_local ge sp (si_local st) rs0 m0 rs m ->
   path_last_step ge pge stack f sp pc rs m t s ->
-  sistep i st = None -> 
+  siexec_inst i st = None -> 
   sfmatch pge ge sp st stack f rs0 m0 (sfstep i (si_local st)) rs m t s.
 Proof.
   intros PC1 PC2 (PRE&MEM&REG) LAST Hi. destruct LAST; subst; try_simplify_someHyps; simpl.
@@ -1108,7 +1108,7 @@ Lemma sfstep_complete i (f:function) pc st ge pge sp stack rs0 m0 t rs m s:
   pc = st.(si_pc) ->
   ssem_local ge sp (si_local st) rs0 m0 rs m ->
   sfmatch pge ge sp st stack f rs0 m0 (sfstep i (si_local st)) rs m t s ->
-  sistep i st = None -> 
+  siexec_inst i st = None -> 
   path_last_step ge pge stack f sp pc rs m t s.
 Proof.
   intros PC1 PC2 (PRE&MEM&REG) LAST HSIS.
@@ -1154,11 +1154,11 @@ Proof.
   unfold ssem, ssem_local, all_fallthrough; simpl. intuition.
 Qed.
 
-Definition sstep (f: function) (pc:node): option sstate :=
+Definition sexec (f: function) (pc:node): option sstate :=
   SOME path <- (fn_path f)!pc IN
-  SOME st <- sisteps path.(psize) f (init_sistate pc) IN
+  SOME st <- siexec_path path.(psize) f (init_sistate pc) IN
   SOME i <- (fn_code f)!(st.(si_pc)) IN
-  Some (match sistep i st with
+  Some (match siexec_inst i st with
        | Some st' => {| internal := st'; final := Snone |}
        | None => {| internal := st; final := sfstep i st.(si_local) |}
        end).
@@ -1174,7 +1174,7 @@ Qed.
 Lemma symb_path_last_step i st st' ge pge stack (f:function) sp pc rs m t s: 
   (fn_code f) ! pc = Some i ->
   pc = st.(si_pc) ->
-  sistep i st = Some st' ->
+  siexec_inst i st = Some st' ->
   path_last_step ge pge stack f sp pc rs m t s ->
   exists mk_istate, 
      istep ge i sp rs m = Some mk_istate 
@@ -1184,29 +1184,29 @@ Proof.
   intros PC1 PC2 Hst' LAST; destruct LAST; subst; try_simplify_someHyps; simpl.
 Qed.
 
-(* NB: each concrete execution can be executed on the symbolic state (produced from [sstep]) 
-(sstep is a correct over-approximation)
+(* NB: each concrete execution can be executed on the symbolic state (produced from [sexec]) 
+(sexec is a correct over-approximation)
 *)
-Theorem sstep_correct f pc pge ge sp path stack rs m t s: 
+Theorem sexec_correct f pc pge ge sp path stack rs m t s: 
   (fn_path f)!pc = Some path ->
   path_step ge pge path.(psize) stack f sp rs m pc t s ->
-  exists st, sstep f pc = Some st /\ smatch pge ge sp st stack f rs m t s.
+  exists st, sexec f pc = Some st /\ smatch pge ge sp st stack f rs m t s.
 Proof.
   Local Hint Resolve init_ssem: core.
-  intros PATH STEP; unfold sstep; rewrite PATH; simpl.
+  intros PATH STEP; unfold sexec; rewrite PATH; simpl.
   lapply (final_node_path_simpl f path pc); eauto. intro WF.
-  exploit (sisteps_correct_true ge sp path.(psize) f rs m (init_sistate pc) (mk_istate true pc rs m)); simpl; eauto.
+  exploit (siexec_path_correct_true ge sp path.(psize) f rs m (init_sistate pc) (mk_istate true pc rs m)); simpl; eauto.
   { intros ABS. apply WF; unfold nth_default_succ_inst. rewrite ABS; auto. }
   (destruct (nth_default_succ_inst (fn_code f) path.(psize) pc) as [i|] eqn: Hi; [clear WF|congruence]).
   destruct STEP as [sti STEPS CONT|sti t s STEPS CONT LAST];
   (* intro Hst *)
-  (rewrite STEPS; unfold ssem_opt2; destruct (sisteps _ _ _) as [st|] eqn: Hst; try congruence);
+  (rewrite STEPS; unfold ssem_opt2; destruct (siexec_path _ _ _) as [st|] eqn: Hst; try congruence);
   (* intro SEM *)
   (simpl; unfold ssem; simpl; rewrite CONT; intro SEM);
   (* intro Hi' *)
   ( assert (Hi': (fn_code f) ! (si_pc st) = Some i); 
     [ unfold nth_default_succ_inst in Hi; 
-      exploit sisteps_default_succ; eauto; simpl;
+      exploit siexec_path_default_succ; eauto; simpl;
       intros DEF; rewrite DEF in Hi; auto 
       | clear Hi; rewrite Hi' ]);
   (* eexists *)
@@ -1214,16 +1214,16 @@ Proof.
   - (* early *)
     eapply smatch_early; eauto.
     unfold ssem; simpl; rewrite CONT.
-    destruct (sistep i st) as [st'|] eqn: Hst'; simpl; eauto.
+    destruct (siexec_inst i st) as [st'|] eqn: Hst'; simpl; eauto.
     destruct SEM as (ext & lx & SEM & ALLFU). exists ext, lx.
-    constructor; auto. eapply sistep_preserves_allfu; eauto.
+    constructor; auto. eapply siexec_inst_preserves_allfu; eauto.
   - destruct SEM as (SEM & PC & HNYE).
-    destruct (sistep i st) as [st'|] eqn: Hst'; simpl.
+    destruct (siexec_inst i st) as [st'|] eqn: Hst'; simpl.
     + (* normal on Snone *)
       rewrite <- PC in LAST.
       exploit symb_path_last_step; eauto; simpl.
       intros (mk_istate & ISTEP & Ht & Hs); subst.
-      exploit sistep_correct; eauto. simpl.
+      exploit siexec_inst_correct; eauto. simpl.
       erewrite Hst', ISTEP; simpl.
       clear LAST CONT STEPS PC SEM HNYE Hst Hi' Hst' ISTEP st sti i.
       intro SEM; destruct (mk_istate.(icontinue)) eqn: CONT.
@@ -1340,32 +1340,32 @@ Proof.
     eapply equiv_state_refl; eauto.
 Qed.
 
-(* NB: each execution of a symbolic state (produced from [sstep]) represents a concrete execution
-  (sstep is exact).
+(* NB: each execution of a symbolic state (produced from [sexec]) represents a concrete execution
+  (sexec is exact).
 *)
-Theorem sstep_exact f pc pge ge sp path stack st rs m t s1: 
+Theorem sexec_exact f pc pge ge sp path stack st rs m t s1: 
   (fn_path f)!pc = Some path ->
-  sstep f pc = Some st -> 
+  sexec f pc = Some st -> 
   smatch pge ge sp st stack f rs m t s1 ->
   exists s2, path_step ge pge path.(psize) stack f sp rs m pc t s2 /\ 
              equiv_state s1 s2.
 Proof.
   Local Hint Resolve init_ssem: core.
-  unfold sstep; intros PATH SSTEP SEM; rewrite PATH in SSTEP.
+  unfold sexec; intros PATH SSTEP SEM; rewrite PATH in SSTEP.
   lapply (final_node_path_simpl f path pc); eauto. intro WF.
-  exploit (sisteps_correct_true ge sp path.(psize) f rs m (init_sistate pc) (mk_istate true pc rs m)); simpl; eauto.
+  exploit (siexec_path_correct_true ge sp path.(psize) f rs m (init_sistate pc) (mk_istate true pc rs m)); simpl; eauto.
   { intros ABS. apply WF; unfold nth_default_succ_inst. rewrite ABS; auto. }
   (destruct (nth_default_succ_inst (fn_code f) path.(psize) pc) as [i|] eqn: Hi; [clear WF|congruence]).
   unfold nth_default_succ_inst in Hi.
-  destruct (sisteps path.(psize) f (init_sistate pc)) as [st0|] eqn: Hst0; simpl.
+  destruct (siexec_path path.(psize) f (init_sistate pc)) as [st0|] eqn: Hst0; simpl.
   2:{ (* absurd case *)
-      exploit sisteps_WF; eauto.
+      exploit siexec_path_WF; eauto.
       simpl; intros NDS; rewrite NDS in Hi; congruence. }
-  exploit sisteps_default_succ; eauto; simpl.
+  exploit siexec_path_default_succ; eauto; simpl.
   intros NDS; rewrite NDS in Hi.
   rewrite Hi in SSTEP.
   intros ISTEPS. try_simplify_someHyps.
-  destruct (sistep i st0) as [st'|] eqn:Hst'; simpl.
+  destruct (siexec_inst i st0) as [st'|] eqn:Hst'; simpl.
   + (* exit on Snone instruction *)
     assert (SEM': t = E0 /\ exists is, ssem ge sp st' rs m is /\ s1 = (State stack f sp (if (icontinue is) then (si_pc st') else (ipc is)) (irs is) (imem is))).
     {  destruct SEM as [is CONT SEM|is t s CONT SEM1 SEM2]; simpl in * |- *.
@@ -1380,7 +1380,7 @@ Proof.
       ** (* icontinue is0=true: path_step by normal_exit *)
          destruct ISTEPS as (SEMis0&H1&H2).
          rewrite H1 in * |-.
-         exploit sistep_correct; eauto.
+         exploit siexec_inst_correct; eauto.
          rewrite Hst'; simpl.
          intros; exploit ssem_opt_determ; eauto.
          destruct 1 as (st & Hst & EQ1 & EQ2 & EQ3 & EQ4).
@@ -1391,7 +1391,7 @@ Proof.
              cutrewrite ((ipc st) = (if icontinue st then si_pc st' else ipc is)).
              { rewrite EQ2, EQ4. eapply State_equiv; auto. }
              destruct (icontinue st) eqn:ICONT; auto.
-             exploit sistep_default_succ; eauto.
+             exploit siexec_inst_default_succ; eauto.
              erewrite istep_normal_exit; eauto.
              try_simplify_someHyps.
       ** (* The concrete execution has not reached "i" => early exit *) 
@@ -1640,7 +1640,7 @@ Proof.
   apply sfval_simub_correct; assumption.
 Qed.
 
-Definition sstep_simu dm (f1 f2: RTLpath.function) pc1 pc2: Prop :=
-    forall st1, sstep f1 pc1 = Some st1 -> 
-    exists st2, sstep f2 pc2 = Some st2 /\ sstate_simu dm f1 st1 st2.
+Definition sexec_simu dm (f1 f2: RTLpath.function) pc1 pc2: Prop :=
+    forall st1, sexec f1 pc1 = Some st1 -> 
+    exists st2, sexec f2 pc2 = Some st2 /\ sstate_simu dm f1 st1 st2.
 

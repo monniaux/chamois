@@ -265,13 +265,13 @@ Proof.
   exploit initialize_path. { eapply dupmap_path_entry2; eauto. }
   intros (path' & PATH').
   exists path'.
-  exploit (sstep_correct f pc pge ge sp path stk rs m t s); eauto.
+  exploit (sexec_correct f pc pge ge sp path stk rs m t s); eauto.
   intros (st & SYMB & SEM); clear STEP.
   exploit dupmap_correct; eauto.
   clear SYMB; intros (st' & SYMB & SIMU).
   exploit smatch_sstate_simu; eauto.
   intros (s0 & SEM0 & MATCH). 
-  exploit sstep_exact; eauto.
+  exploit sexec_exact; eauto.
   intros (s' & STEP' & EQ).
   exists s'; intuition.
   eapply match_states_equiv; eauto.
