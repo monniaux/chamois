@@ -697,7 +697,7 @@ echo "-R lib compcert.lib \
 -R MenhirLib compcert.MenhirLib" > _CoqProject
 case $arch in
     aarch64)
-        echo "-R kvx compcert.kvx" >> _CoqProject
+        echo "-R kvx/lib compcert.kvx.lib -R kvx/abstractbb compcert.kvx.abstractbb" >> _CoqProject  # import KVX libraries for aarch64
         ;;
     x86)
         echo "-R x86_${bitsize} compcert.x86_${bitsize}" >> _CoqProject
@@ -841,12 +841,13 @@ RESPONSEFILE="none"
 EOF
 fi
 
-if [ "$arch" = "aarch64" ]; then
+if [ "$arch" = "aarch64" ]; then # for aarch64 scheduling
 cat >> Makefile.config <<EOF
 ARCHDIRS=$arch kvx/lib kvx/abstractbb kvx/abstractbb/Impure
 BACKENDLIB=Machblock.v Machblockgen.v Machblockgenproof.v OptionMonad.v IterList.v PseudoAsmblock.v PseudoAsmblockproof.v ForwardSimulationBlock.v\\
     AbstractBasicBlocksDef.v SeqSimuTheory.v ImpSimuTest.v Parallelizability.v\\
     ImpConfig.v ImpCore.v ImpExtern.v ImpHCons.v ImpIO.v ImpLoops.v ImpMonads.v ImpPrelude.v\\
+    Asmblock.v\\
     Asmgenproof0.v Asmgenproof1.v Asmgenproof.v # TODO: CHANGE THIS
 EOF
 fi
