@@ -741,6 +741,15 @@ Proof.
   intros. inv H. simpl. reflexivity.
 Qed.
 
+Lemma siexec_inst_add_exits i st st':
+  siexec_inst i st = Some st' ->
+  ( si_exits st' = si_exits st \/ exists ext, si_exits st' = ext :: si_exits st ).
+Proof.
+  destruct i; simpl; try discriminate.
+  all: try (intros; left; eapply sist_set_local_preserves_si_exits; eauto; fail).
+  intros. inv H. right. simpl. eauto.
+Qed.
+
 Lemma siexec_inst_preserves_allfu ge sp ext lx rs0 m0 st st' i:
   all_fallthrough_upto_exit ge sp ext lx (si_exits st) rs0 m0 ->
   siexec_inst i st = Some st' ->
@@ -1340,6 +1349,78 @@ Proof.
     eapply equiv_state_refl; eauto.
 Qed.
 
+Lemma siexec_inst_early_exit_absurd i st st' ge sp rs m rs' m' pc':
+  siexec_inst i st = Some st' ->
+  (exists ext lx, ssem_exit ge sp ext rs m rs' m' pc' /\
+     all_fallthrough_upto_exit ge sp ext lx (si_exits st) rs m) ->
+  all_fallthrough ge sp (si_exits st') rs m ->
+  False.
+Proof.
+  intros SIEXEC (ext & lx & SSEME & ALLFU) ALLF. destruct ALLFU as (TAIL & _).
+  exploit siexec_inst_add_exits; eauto. destruct 1 as [SIEQ | (ext0 & SIEQ)].
+  - rewrite SIEQ in *. eapply all_fallthrough_noexit. eauto. 2: eapply ALLF. eapply is_tail_in. eassumption.
+  - rewrite SIEQ in *. eapply all_fallthrough_noexit. eauto. 2: eapply ALLF. eapply is_tail_in.
+    constructor. eassumption.
+Qed.
+
+Lemma is_tail_false {A: Type}: forall (l: list A) a, is_tail (a::l) nil -> False.
+Proof.
+  intros. eapply is_tail_incl in H. unfold incl in H. pose (H a).
+  assert (In a (a::l)) by (constructor; auto). assert (In a nil) by auto. apply in_nil in H1.
+  contradiction.
+Qed.
+
+Lemma cons_eq_false {A: Type}: forall (l: list A) a,
+  a :: l = l -> False.
+Proof.
+  induction l; intros.
+  - discriminate.
+  - inv H. apply IHl in H2. contradiction.
+Qed.
+
+Lemma app_cons_nil_eq {A: Type}: forall l' l (a:A),
+  (l' ++ a :: nil) ++ l = l' ++ a::l.
+Proof.
+  induction l'; intros.
+  - simpl. reflexivity.
+  - simpl. rewrite IHl'. reflexivity. 
+Qed.
+
+Lemma app_eq_false {A: Type}: forall l (l': list A) a,
+  l' ++ a :: l = l -> False.
+Proof.
+  induction l; intros.
+  - apply app_eq_nil in H. destruct H as (_ & H). apply cons_eq_false in H. contradiction.
+  - destruct l' as [|a' l'].
+    + simpl in H. apply cons_eq_false in H. contradiction.
+    + rewrite <- app_comm_cons in H. inv H.
+      apply (IHl (l' ++ (a0 :: nil)) a). rewrite app_cons_nil_eq. assumption.
+Qed.
+
+Lemma is_tail_false_gen {A: Type}: forall (l: list A) l' a, is_tail (l'++(a::l)) l -> False.
+Proof.
+  induction l.
+  - intros. destruct l' as [|a' l'].
+    + simpl in H. apply is_tail_false in H. contradiction.
+    + rewrite <- app_comm_cons in H. apply is_tail_false in H. contradiction.
+  - intros. inv H.
+    + apply app_eq_false in H2. contradiction.
+    + apply (IHl (l' ++ (a0 :: nil)) a). rewrite app_cons_nil_eq. assumption.
+Qed.
+
+Lemma is_tail_eq {A: Type}: forall (l l': list A),
+  is_tail l' l ->
+  is_tail l l' ->
+  l = l'.
+Proof.
+  destruct l as [|a l]; intros l' ITAIL ITAIL'.
+  - destruct l' as [|i' l']; auto. apply is_tail_false in ITAIL. contradiction.
+  - inv ITAIL; auto.
+    destruct l' as [|i' l']. { apply is_tail_false in ITAIL'. contradiction. }
+    exploit is_tail_trans. eapply ITAIL'. eauto. intro ABSURD.
+    apply (is_tail_false_gen l nil a) in ABSURD. contradiction.
+Qed.
+
 (* NB: each execution of a symbolic state (produced from [sexec]) represents a concrete execution
   (sexec is exact).
 *)
@@ -1367,7 +1448,8 @@ Proof.
   intros ISTEPS. try_simplify_someHyps.
   destruct (siexec_inst i st0) as [st'|] eqn:Hst'; simpl.
   + (* exit on Snone instruction *)
-    assert (SEM': t = E0 /\ exists is, ssem_internal ge sp st' rs m is /\ s1 = (State stack f sp (if (icontinue is) then (si_pc st') else (ipc is)) (irs is) (imem is))).
+    assert (SEM': t = E0 /\ exists is, ssem_internal ge sp st' rs m is
+           /\ s1 = (State stack f sp (if (icontinue is) then (si_pc st') else (ipc is)) (irs is) (imem is))).
     {  destruct SEM as [is CONT SEM|is t s CONT SEM1 SEM2]; simpl in * |- *.
        - repeat (econstructor; eauto).
          rewrite CONT; eauto.
@@ -1388,14 +1470,27 @@ Proof.
          *** eapply exec_normal_exit; eauto.
              eapply exec_istate; eauto.
          *** rewrite EQ1.
-             cutrewrite ((ipc st) = (if icontinue st then si_pc st' else ipc is)).
+             enough ((ipc st) = (if icontinue st then si_pc st' else ipc is)) as ->.
              { rewrite EQ2, EQ4. eapply State_equiv; auto. }
              destruct (icontinue st) eqn:ICONT; auto.
              exploit siexec_inst_default_succ; eauto.
              erewrite istep_normal_exit; eauto.
              try_simplify_someHyps.
       ** (* The concrete execution has not reached "i" => early exit *) 
-         admit.
+         unfold ssem_internal in SEM.
+         destruct (icontinue is) eqn:ICONT.
+         { destruct SEM as (SEML & SIPC & ALLF).
+           exploit siexec_inst_early_exit_absurd; eauto. contradiction. }
+         
+         eexists. econstructor 1.
+         *** eapply exec_early_exit; eauto.
+         *** destruct ISTEPS as (ext & lx & SSEME & ALLFU). destruct SEM as (ext' & lx' & SSEME' & ALLFU').
+             eapply siexec_inst_preserves_allfu in ALLFU; eauto.
+             exploit ssem_exit_fallthrough_upto_exit; eauto.
+             exploit ssem_exit_fallthrough_upto_exit. eapply SSEME. eapply ALLFU. eapply ALLFU'.
+             intros ITAIL ITAIL'. apply is_tail_eq in ITAIL; auto. clear ITAIL'.
+             inv ITAIL. exploit ssem_exit_determ. eapply SSEME. eapply SSEME'. intros (IPCEQ & IRSEQ & IMEMEQ).
+             rewrite <- IPCEQ. rewrite <- IMEMEQ. constructor. congruence. 
     * (* The concrete execution has not reached "i" => abort case *)
       admit.
   + destruct SEM as [is CONT SEM|is t s CONT SEM1 SEM2]; simpl in * |- *.
@@ -1422,6 +1517,7 @@ Proof.
       * congruence.
       * unfold ssem_local in * |- *. intuition try congruence.
 Admitted.
+
 
 (** * Simulation of RTLpath code w.r.t symbolic execution *)
 
