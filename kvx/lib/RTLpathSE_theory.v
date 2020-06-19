@@ -1492,7 +1492,8 @@ Proof.
              inv ITAIL. exploit ssem_exit_determ. eapply SSEME. eapply SSEME'. intros (IPCEQ & IRSEQ & IMEMEQ).
              rewrite <- IPCEQ. rewrite <- IMEMEQ. constructor. congruence. 
     * (* The concrete execution has not reached "i" => abort case *)
-      admit.
+      eapply siexec_inst_preserves_sabort in ISTEPS; eauto.
+      exploit ssem_internal_exclude_sabort; eauto. contradiction.
   + destruct SEM as [is CONT SEM|is t s CONT SEM1 SEM2]; simpl in * |- *.
     - (* early exit *)
       intros.
@@ -1516,8 +1517,7 @@ Proof.
       eapply sexec_final_complete; eauto.
       * congruence.
       * unfold ssem_local in * |- *. intuition try congruence.
-Admitted.
-
+Qed.
 
 (** * Simulation of RTLpath code w.r.t symbolic execution *)
 
