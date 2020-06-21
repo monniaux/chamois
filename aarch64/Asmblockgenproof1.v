@@ -1,3 +1,5 @@
+(* ORIGINAL aarch64/Asmgenproof1 file that needs to be adapted
+
 (* *********************************************************************)
 (*                                                                     *)
 (*              The Compcert verified compiler                         *)
@@ -2136,3 +2138,4 @@ Proof.
 Qed.
 
 End CONSTRUCTORS.
+*)
