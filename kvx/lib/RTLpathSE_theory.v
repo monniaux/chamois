@@ -1640,12 +1640,82 @@ Definition sistate_simu (f: RTLpath.function) (srce: PTree.t node) (st1 st2: sis
   forall rs m is1, ssem_internal ge1 sp st1 rs m is1 -> 
      exists is2, ssem_internal ge2 sp st2 rs m is2 /\ istate_simu f srce is1 is2.
 
-Definition sistate_simub (dm: PTree.t node) (f: RTLpath.function) (st1 st2: sistate) := OK tt.
+Definition silocal_simu (dm: PTree.t node) (f: RTLpath.function) (sl1 sl2: sistate_local): Prop :=
+  forall sp ge1 ge2, 
+  (forall s, Genv.find_symbol ge2 s = Genv.find_symbol ge1 s) ->
+  liveness_ok_function f ->
+  forall rs m is1, ssem_local ge1 sp sl1 rs m (irs is1) (imem is1) ->
+    exists is2,    ssem_local ge2 sp sl2 rs m (irs is2) (imem is2) /\ istate_simu f dm is1 is2.
+
+(* TODO *)
+Definition silocal_simub (dm: PTree.t node) (f: RTLpath.function) (sl1 sl2: sistate_local) := OK tt.
+
+Lemma silocal_simub_correct dm f sl1 sl2:
+  silocal_simub dm f sl1 sl2 = OK tt ->
+  silocal_simu dm f sl1 sl2.
+Proof.
+Admitted.
+
+Definition siexit_simu (dm: PTree.t node) (f: RTLpath.function) (se1 se2: sistate_exit) :=
+  forall sp ge1 ge2, 
+  (forall s, Genv.find_symbol ge2 s = Genv.find_symbol ge1 s) ->
+  liveness_ok_function f ->
+  forall rs m is1, ssem_exit ge1 sp se1 rs m (irs is1) (imem is1) (ipc is1) ->
+  exists is2,
+     ssem_exit ge2 sp se2 rs m (irs is2) (imem is2) (ipc is2)
+  /\ istate_simu f dm is1 is2.
+
+(* TODO *)
+Definition siexit_simub (dm: PTree.t node) (f: RTLpath.function) (se1 se2: sistate_exit) := OK tt.
+
+Lemma siexit_simub_correct dm f se1 se2:
+  siexit_simub dm f se1 se2 = OK tt ->
+  siexit_simu dm f se1 se2.
+Proof.
+Admitted.
+
+Definition siexits_simu (dm: PTree.t node) (f: RTLpath.function) (lse1 lse2: list sistate_exit) :=
+  forall sp ge1 ge2, 
+  (forall s, Genv.find_symbol ge2 s = Genv.find_symbol ge1 s) ->
+  liveness_ok_function f ->
+  forall rs m is1,
+  (exists ext1 lx1, ssem_exit ge1 sp ext1 rs m (irs is1) (imem is1) (ipc is1) /\
+                    all_fallthrough_upto_exit ge1 sp ext1 lx1 lse1 rs m) ->
+  exists is2,
+    (exists ext2 lx2, ssem_exit ge2 sp ext2 rs m (irs is2) (imem is2) (ipc is2) /\
+                      all_fallthrough_upto_exit ge2 sp ext2 lx2 lse2 rs m)
+    /\ istate_simu f dm is1 is2.
+
+Fixpoint siexits_simub (dm: PTree.t node) (f: RTLpath.function) (lse1 lse2: list sistate_exit) :=
+  match lse1 with
+  | nil => OK tt
+  | se1 :: lse1 =>
+      match lse2 with
+      | nil => Error (msg "siexits_simub: sle1 and sle2 lengths do not match")
+      | se2 :: lse2 =>
+          do _ <- siexit_simub dm f se1 se2;
+          do _ <- siexits_simub dm f lse1 lse2;
+          OK tt
+      end
+  end.
+
+Lemma siexits_simub_correct dm f lse1 lse2:
+  siexits_simub dm f lse1 lse2 = OK tt ->
+  siexits_simu dm f lse1 lse2.
+Proof.
+Admitted.
+
+Definition sistate_simub (dm: PTree.t node) (f: RTLpath.function) (st1 st2: sistate) :=
+  do _ <- silocal_simub dm f (si_local st1) (si_local st2);
+  do _ <- siexits_simub dm f (si_exits st1) (si_exits st2);
+  OK tt.
 
 Lemma sistate_simub_correct dm f st1 st2:
   sistate_simub dm f st1 st2 = OK tt ->
   sistate_simu f dm st1 st2.
 Proof.
+(*   unfold sistate_simub. intro. explore.
+  exploit silocal_simub_correct; eauto. *)
 Admitted.
 
 Fixpoint ptree_get_list (pt: PTree.t node) (lp: list positive) : option (list positive) :=
@@ -1731,7 +1801,7 @@ Lemma sstate_simub_correct dm f st1 st2:
   sstate_simub dm f st1 st2 = OK tt ->
   sstate_simu dm f st1 st2.
 Proof.
-  unfold sstate_simub. intro. explore. constructor.
+  unfold sstate_simub. intros. explore. constructor.
   apply sistate_simub_correct; assumption.
   apply sfval_simub_correct; assumption.
 Qed.
