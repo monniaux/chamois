@@ -136,6 +136,17 @@ Definition all_fallthrough ge sp (lx: list sistate_exit) rs0 m0: Prop :=
   forall ext, List.In ext lx ->
   seval_condition ge sp ext.(si_cond) ext.(si_scondargs) ext.(si_elocal).(si_smem) rs0 m0 = Some false.
 
+Lemma all_fallthrough_revcons ge sp ext rs m lx:
+  all_fallthrough ge sp (ext::lx) rs m ->
+  seval_condition ge sp (si_cond ext) (si_scondargs ext) (si_smem (si_elocal ext)) rs m = Some false
+  /\ all_fallthrough ge sp lx rs m.
+Proof.
+  intros ALLFU. constructor.
+  - assert (In ext (ext::lx)) by (constructor; auto). apply ALLFU in H. assumption.
+  - intros ext' INEXT. assert (In ext' (ext::lx)) by (apply in_cons; auto).
+    apply ALLFU in H. assumption.
+Qed.
+
 (** Semantic of an exit in pseudo code:
      if si_cond (si_condargs)
        si_elocal; goto if_so
@@ -1656,7 +1667,7 @@ Lemma silocal_simub_correct dm f sl1 sl2:
 Proof.
 Admitted.
 
-Definition siexit_simu (dm: PTree.t node) (f: RTLpath.function) (se1 se2: sistate_exit) :=
+Definition siexit_simu_ssem (dm: PTree.t node) (f: RTLpath.function) (se1 se2: sistate_exit) :=
   forall sp ge1 ge2, 
   (forall s, Genv.find_symbol ge2 s = Genv.find_symbol ge1 s) ->
   liveness_ok_function f ->
@@ -1664,6 +1675,16 @@ Definition siexit_simu (dm: PTree.t node) (f: RTLpath.function) (se1 se2: sistat
   exists is2,
      ssem_exit ge2 sp se2 rs m (irs is2) (imem is2) (ipc is2)
   /\ istate_simu f dm is1 is2.
+
+Definition siexit_simu_cond (dm: PTree.t node) (f: RTLpath.function) (se1 se2: sistate_exit) :=
+  forall sp ge1 ge2,
+  (forall s, Genv.find_symbol ge2 s = Genv.find_symbol ge1 s) ->
+  forall rs m,
+    seval_condition ge1 sp (si_cond se1) (si_scondargs se1) (si_smem (si_elocal se1)) rs m
+  = seval_condition ge2 sp (si_cond se2) (si_scondargs se2) (si_smem (si_elocal se2)) rs m.
+
+Definition siexit_simu (dm: PTree.t node) (f: RTLpath.function) (se1 se2: sistate_exit) :=
+  siexit_simu_ssem dm f se1 se2 /\ siexit_simu_cond dm f se1 se2.
 
 (* TODO *)
 Definition siexit_simub (dm: PTree.t node) (f: RTLpath.function) (se1 se2: sistate_exit) := OK tt.
@@ -1675,7 +1696,23 @@ Proof.
 Admitted.
 
 Definition siexits_simu (dm: PTree.t node) (f: RTLpath.function) (lse1 lse2: list sistate_exit) :=
-  forall sp ge1 ge2, 
+  list_forall2 (siexit_simu dm f) lse1 lse2.
+
+Lemma siexits_simu_all_fallthrough dm f ge1 ge2 sp rs m: forall lse1 lse2,
+  (forall s, Genv.find_symbol ge2 s = Genv.find_symbol ge1 s) ->
+  all_fallthrough ge1 sp lse1 rs m ->
+  siexits_simu dm f lse1 lse2 ->
+  all_fallthrough ge2 sp lse2 rs m.
+Proof.
+  induction 3; unfold all_fallthrough; [contradiction|].
+  intros ext INEXT. apply all_fallthrough_revcons in H0. destruct H0 as (SEVAL & ALLFU).
+  apply IHlist_forall2 in ALLFU.
+  destruct H1 as (_ & CONDSIMU).
+  inv INEXT; [|eauto].
+  erewrite <- CONDSIMU; eauto.
+Qed.
+
+(*   forall sp ge1 ge2, 
   (forall s, Genv.find_symbol ge2 s = Genv.find_symbol ge1 s) ->
   liveness_ok_function f ->
   forall rs m is1,
@@ -1684,7 +1721,7 @@ Definition siexits_simu (dm: PTree.t node) (f: RTLpath.function) (lse1 lse2: lis
   exists is2,
     (exists ext2 lx2, ssem_exit ge2 sp ext2 rs m (irs is2) (imem is2) (ipc is2) /\
                       all_fallthrough_upto_exit ge2 sp ext2 lx2 lse2 rs m)
-    /\ istate_simu f dm is1 is2.
+    /\ istate_simu f dm is1 is2. *)
 
 Fixpoint siexits_simub (dm: PTree.t node) (f: RTLpath.function) (lse1 lse2: list sistate_exit) :=
   match lse1 with
@@ -1714,8 +1751,20 @@ Lemma sistate_simub_correct dm f st1 st2:
   sistate_simub dm f st1 st2 = OK tt ->
   sistate_simu f dm st1 st2.
 Proof.
-(*   unfold sistate_simub. intro. explore.
-  exploit silocal_simub_correct; eauto. *)
+  unfold sistate_simub. intro. explore. unfold sistate_simu.
+  intros sp ge1 ge2 GFS LOK rs m is1 SEMI.
+  exploit siexits_simub_correct; eauto. intro ESIMU.
+  unfold ssem_internal in SEMI. destruct (icontinue _) eqn:ICONT.
+  - destruct SEMI as (SSEML & PCEQ & ALLFU).
+    exploit silocal_simub_correct; eauto. intros (is2 & SSEML' & ISIMU).
+    exists is2. constructor; auto. unfold ssem_internal.
+    unfold istate_simu in ISIMU. rewrite ICONT in ISIMU.
+    destruct ISIMU as (CONTEQ & RSEQ & MEMEQ).
+    rewrite <- CONTEQ. rewrite ICONT.
+    repeat (constructor; auto).
+    + admit. (* TODO - not sure what to do yet with that one *)
+    + eapply siexits_simu_all_fallthrough; eauto.
+  - admit.
 Admitted.
 
 Fixpoint ptree_get_list (pt: PTree.t node) (lp: list positive) : option (list positive) :=
