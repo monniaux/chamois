@@ -1638,16 +1638,21 @@ Definition istate_simu f (srce: PTree.t node) is1 is2: Prop :=
         Typiquement, pour connaître la frame des registres vivants, il faudra faire une propagation en arrière
         sur la dernière instruction du superblock. *)
      istate_simulive (fun _ => True) srce is1 is2
+     /\ srce!(is2.(ipc)) = Some is1.(ipc)
   else
      exists path, f.(fn_path)!(is1.(ipc)) = Some path 
      /\ istate_simulive (fun r => Regset.In r path.(input_regs)) srce is1 is2
      /\ srce!(is2.(ipc)) = Some is1.(ipc).
+
+Definition is_injective (dm: PTree.t node): Prop :=
+  forall x y, dm!x = dm!y -> x = y.
 
 (* NOTE: a pure semantic definition on [sistate], for a total freedom in refinements *)
 Definition sistate_simu (f: RTLpath.function) (srce: PTree.t node) (st1 st2: sistate): Prop :=
   forall sp ge1 ge2, 
   (forall s, Genv.find_symbol ge2 s = Genv.find_symbol ge1 s) ->
   liveness_ok_function f ->
+  is_injective srce ->
   forall rs m is1, ssem_internal ge1 sp st1 rs m is1 -> 
      exists is2, ssem_internal ge2 sp st2 rs m is2 /\ istate_simu f srce is1 is2.
 
@@ -1742,7 +1747,22 @@ Lemma siexits_simub_correct dm f lse1 lse2:
 Proof.
 Admitted.
 
+Definition revmap_check_single (dm: PTree.t node) (n tn: node) : res unit :=
+  match dm ! tn with
+  | None => Error (msg "revmap_check_single: no mapping for tn")
+  | Some res => if (Pos.eq_dec n res) then OK tt
+                else Error (msg "revmap_check_single: n and res do not match")
+  end.
+
+Lemma revmap_check_single_correct dm n tn:
+  revmap_check_single dm n tn = OK tt ->
+  dm ! tn = Some n.
+Proof.
+  unfold revmap_check_single. explore; try discriminate. congruence.
+Qed.
+
 Definition sistate_simub (dm: PTree.t node) (f: RTLpath.function) (st1 st2: sistate) :=
+  do _ <- revmap_check_single dm (si_pc st1) (si_pc st2);
   do _ <- silocal_simub dm f (si_local st1) (si_local st2);
   do _ <- siexits_simub dm f (si_exits st1) (si_exits st2);
   OK tt.
@@ -1752,17 +1772,19 @@ Lemma sistate_simub_correct dm f st1 st2:
   sistate_simu f dm st1 st2.
 Proof.
   unfold sistate_simub. intro. explore. unfold sistate_simu.
-  intros sp ge1 ge2 GFS LOK rs m is1 SEMI.
+  intros sp ge1 ge2 GFS LOK INJ rs m is1 SEMI.
   exploit siexits_simub_correct; eauto. intro ESIMU.
   unfold ssem_internal in SEMI. destruct (icontinue _) eqn:ICONT.
   - destruct SEMI as (SSEML & PCEQ & ALLFU).
     exploit silocal_simub_correct; eauto. intros (is2 & SSEML' & ISIMU).
     exists is2. constructor; auto. unfold ssem_internal.
     unfold istate_simu in ISIMU. rewrite ICONT in ISIMU.
-    destruct ISIMU as (CONTEQ & RSEQ & MEMEQ).
+    destruct ISIMU as ((CONTEQ & RSEQ & MEMEQ) & REVBIND).
     rewrite <- CONTEQ. rewrite ICONT.
     repeat (constructor; auto).
-    + admit. (* TODO - not sure what to do yet with that one *)
+    + eapply revmap_check_single_correct in EQ.
+      assert (DMEQ: dm ! (si_pc st2) = dm ! (ipc is2)) by congruence.
+      apply INJ. assumption.
     + eapply siexits_simu_all_fallthrough; eauto.
   - admit.
 Admitted.
