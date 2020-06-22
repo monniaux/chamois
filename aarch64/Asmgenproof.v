@@ -43,8 +43,17 @@ Hypothesis TRANSF: match_prog prog tprog.
 Let ge := Genv.globalenv prog.
 Let tge := Genv.globalenv tprog.
 
+Definition lk :aarch64_linker := {| Asmblock.symbol_low:=Asm.symbol_low tge; Asmblock.symbol_high:=Asm.symbol_high tge|}.
+
+Lemma symbol_high_low: forall (id: ident) (ofs: ptrofs),
+  Val.addl (Asmblock.symbol_high lk id ofs) (Asmblock.symbol_low lk id ofs) = Genv.symbol_address ge id ofs.
+Proof.
+  unfold lk; simpl. intros; rewrite Asm.symbol_high_low.
+Admitted.
+
+
 Lemma transf_program_correct:
-  forward_simulation (Asmblock.semantics prog) (Asm.semantics tprog).
+  forward_simulation (Asmblock.semantics lk prog) (Asm.semantics tprog).
 Admitted. (* TODO *)
 
 End PRESERVATION.
@@ -108,8 +117,10 @@ Proof.
   + apply PseudoAsmblockproof.transf_program_correct; eauto.
     - intros; apply Asmblockgenproof.next_progress.
     - intros; eapply Asmblockgenproof.functions_bound_max_pos; eauto.
+      { intros; eapply Asmblock_PRESERVATION.symbol_high_low; eauto. }
   + eapply compose_forward_simulations. apply Asmblockgenproof.transf_program_correct; eauto.
-    apply Asmblock_PRESERVATION.transf_program_correct. eauto.
+    { intros; eapply Asmblock_PRESERVATION.symbol_high_low; eauto. }
+     apply Asmblock_PRESERVATION.transf_program_correct. eauto.
 Qed.
 
 End PRESERVATION.
