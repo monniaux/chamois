@@ -845,10 +845,9 @@ if [ "$arch" = "aarch64" ]; then # for aarch64 scheduling
 cat >> Makefile.config <<EOF
 ARCHDIRS=$arch kvx/lib kvx/abstractbb kvx/abstractbb/Impure
 BACKENDLIB=Machblock.v Machblockgen.v Machblockgenproof.v OptionMonad.v IterList.v PseudoAsmblock.v PseudoAsmblockproof.v ForwardSimulationBlock.v\\
-    AbstractBasicBlocksDef.v SeqSimuTheory.v ImpSimuTest.v Parallelizability.v\\
+    AbstractBasicBlocksDef.v SeqSimuTheory.v ImpSimuTest.v\\
     ImpConfig.v ImpCore.v ImpExtern.v ImpHCons.v ImpIO.v ImpLoops.v ImpMonads.v ImpPrelude.v\\
-    Asmblock.v Asmblockgen.v\\
-    Asmgenproof.v # TODO: CHANGE THIS
+    Asmblock.v Asmblockgen.v Asmblockgenproof.v # TODO: UPDATE THIS
 EOF
 fi
 

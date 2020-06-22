@@ -52,6 +52,7 @@ End TRANSLATION.
 *)
 
 Require Import Linking.
+Import PseudoAsmblock.AsmNotations.
 
 Section PRESERVATION.
 
@@ -65,7 +66,6 @@ Proof.
 Qed.
 
 Local Open Scope Z_scope.
-Local Open Scope asm.
 Local Open Scope option_monad_scope.
 
 Variable prog: program.
