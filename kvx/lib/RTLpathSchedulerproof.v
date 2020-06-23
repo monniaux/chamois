@@ -159,12 +159,12 @@ Qed.
 Lemma sistate_simu f dupmap sp st st' rs m is:
   ssem_internal ge sp st rs m is ->
   liveness_ok_function f ->
-  is_injective dupmap ->
+(*   is_injective dupmap -> *)
   sistate_simu f dupmap st st' ->
   exists is',
     ssem_internal tge sp st' rs m is' /\ istate_simu f dupmap is is'.
 Proof.
-  intros SEM LIVE INJ X; eapply X; eauto.
+  intros SEM LIVE (* INJ *) X; eapply X; eauto.
 Qed.
 
 Lemma ssem_final_simu dm f f' stk stk' sp st st' rs0 m0 sv sv' rs m t s:
@@ -231,7 +231,7 @@ Theorem ssem_sstate_simu dm f f' stk stk' sp st st' rs m t s:
   exists s', ssem tpge tge sp st' stk' f' rs m t s' /\ match_states s s'.
 Proof.
   intros MFUNC LIVE STACKS SEM (SIMU1 & SIMU2).
-  assert (INJ: is_injective dm) by (inv MFUNC; assumption).
+(*   assert (INJ: is_injective dm) by (inv MFUNC; assumption). *)
   destruct SEM as [is CONT SEM|is t s' CONT SEM1 SEM2]; simpl.
   - (* sem_early *)
     exploit sistate_simu; eauto.
@@ -244,7 +244,7 @@ Proof.
   - (* sem_normal *)
     exploit sistate_simu; eauto.
     unfold istate_simu; rewrite CONT.
-    intros (is' & SEM' & (CONT' & RS' & M') & DMEQ).
+    intros (is' & SEM' & (CONT' & RS' & M')(*  & DMEQ *)).
     rewrite <- eqlive_reg_triv in RS'.
     exploit ssem_final_simu; eauto.
     clear SEM2; intros (s0 & SEM2 & MATCH0).

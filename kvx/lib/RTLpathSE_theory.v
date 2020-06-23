@@ -1761,7 +1761,6 @@ Proof.
 Qed.
 
 Definition sistate_simub (dm: PTree.t node) (f: RTLpath.function) (st1 st2: sistate) :=
-  do _ <- revmap_check_single dm (si_pc st1) (si_pc st2);
   do _ <- silocal_simub dm f (si_local st1) (si_local st2);
   do _ <- siexits_simub dm f (si_exits st1) (si_exits st2);
   OK tt.
@@ -1776,17 +1775,16 @@ Proof.
   unfold ssem_internal in SEMI. destruct (icontinue _) eqn:ICONT.
   - destruct SEMI as (SSEML & PCEQ & ALLFU).
     exploit silocal_simub_correct; eauto. intros (is2 & SSEML' & ISIMU).
-    exists is2. constructor; auto. unfold ssem_internal.
-    unfold istate_simu in ISIMU. rewrite ICONT in ISIMU.
-(*     destruct ISIMU as ((CONTEQ & RSEQ & MEMEQ) & REVBIND). *)
-    destruct ISIMU as (CONTEQ & RSEQ & MEMEQ).
-    rewrite <- CONTEQ. rewrite ICONT.
-    repeat (constructor; auto).
-    + admit.
-      (* eapply revmap_check_single_correct in EQ.
-      assert (DMEQ: dm ! (si_pc st2) = dm ! (ipc is2)) by congruence.
-      apply INJ. assumption. *)
-    + eapply siexits_simu_all_fallthrough; eauto.
+    destruct is2 as [icont2 ipc2 irs2 imem2]. simpl in *.
+    exists (mk_istate icont2 (si_pc st2) irs2 imem2). constructor; auto.
+    + unfold ssem_internal. simpl.
+      unfold istate_simu in ISIMU. rewrite ICONT in ISIMU.
+      destruct ISIMU as (CONTEQ & RSEQ & MEMEQ). simpl in *.
+      rewrite <- CONTEQ. rewrite ICONT.
+      repeat (constructor; auto).
+      eapply siexits_simu_all_fallthrough; eauto.
+    + unfold istate_simu in *; simpl in *. rewrite ICONT in ISIMU. rewrite ICONT.
+      destruct ISIMU as (A & B & C). simpl in *. constructor; auto.
   - admit.
 Admitted.
 
