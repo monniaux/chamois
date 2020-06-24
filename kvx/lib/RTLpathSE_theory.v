@@ -1716,36 +1716,26 @@ Proof.
   erewrite <- CONDSIMU; eauto.
 Qed.
 
-Lemma siexits_simu_all_fallthrough_upto dm f ge1 ge2 sp rs m ext1 lx1: forall lse1 lse2,
+Lemma siexits_simu_all_fallthrough_upto dm f ge1 ge2 sp rs m lse1 lse2:
   (forall s, Genv.find_symbol ge2 s = Genv.find_symbol ge1 s) ->
+  siexits_simu dm f lse1 lse2 -> forall ext1 lx1,
   all_fallthrough_upto_exit ge1 sp ext1 lx1 lse1 rs m ->
-  siexits_simu dm f lse1 lse2 ->
   exists ext2 lx2,
-    all_fallthrough_upto_exit ge2 sp ext2 lx2 lse2 rs m.
+    all_fallthrough_upto_exit ge2 sp ext2 lx2 lse2 rs m
+  /\ length lx1 = length lx2.
 Proof.
-  induction 3.
-  - destruct H0 as (ITAIL & ALLFU). apply is_tail_false in ITAIL. contradiction.
-  - destruct H0 as (ITAIL & ALLFU).
-(* 
-
-  intros GFS (ITAIL & ALLFU) SIMU.
-  assert (exists lx2, siexits_simu dm f lx1 lx2).
-  eapply siexits_simu_all_fallthrough in ALLFU. 3: eassumption. eauto.
-  eexists; eexists; constructor.
-  constructor. *)
-Admitted.
-
-
-(*   forall sp ge1 ge2, 
-  (forall s, Genv.find_symbol ge2 s = Genv.find_symbol ge1 s) ->
-  liveness_ok_function f ->
-  forall rs m is1,
-  (exists ext1 lx1, ssem_exit ge1 sp ext1 rs m (irs is1) (imem is1) (ipc is1) /\
-                    all_fallthrough_upto_exit ge1 sp ext1 lx1 lse1 rs m) ->
-  exists is2,
-    (exists ext2 lx2, ssem_exit ge2 sp ext2 rs m (irs is2) (imem is2) (ipc is2) /\
-                      all_fallthrough_upto_exit ge2 sp ext2 lx2 lse2 rs m)
-    /\ istate_simu f dm is1 is2. *)
+  induction 2.
+  - intros. destruct H0 as (ITAIL & ALLFU). apply is_tail_false in ITAIL. contradiction.
+  - intros ext1 lx1 ALLFUE.
+    destruct ALLFUE as (ITAIL & ALLFU). inv ITAIL.
+    + eexists; eexists.
+      constructor; [| eapply list_forall2_length; eauto].
+      constructor; auto. eapply siexits_simu_all_fallthrough; eauto.
+    + exploit IHlist_forall2; [constructor; eauto|].
+      intros (ext2 & lx2 & ALLFUE2 & LENEQ).
+      eexists; eexists. constructor; eauto.
+      eapply all_fallthrough_upto_exit_cons; eauto.
+Qed.
 
 Fixpoint siexits_simub (dm: PTree.t node) (f: RTLpath.function) (lse1 lse2: list sistate_exit) :=
   match lse1 with
@@ -1785,6 +1775,21 @@ Definition sistate_simub (dm: PTree.t node) (f: RTLpath.function) (st1 st2: sist
   do _ <- siexits_simub dm f (si_exits st1) (si_exits st2);
   OK tt.
 
+Lemma list_forall2_nth_error {A} (l1 l2: list A) P x1 x2 n:
+  list_forall2 P l1 l2 ->
+  nth_error l1 n = Some x1 ->
+  nth_error l2 n = Some x2 ->
+  P x1 x2.
+Proof.
+Admitted.
+
+Lemma is_tail_nth_error {A} (l1 l2: list A) x:
+  is_tail (x::l1) l2 ->
+     (* (length l1) < length l2 *)
+  nth_error l2 ((length l2) - length l1) = Some x.
+Proof.
+Admitted.
+
 Lemma sistate_simub_correct dm f st1 st2:
   sistate_simub dm f st1 st2 = OK tt ->
   sistate_simu f dm st1 st2.
@@ -1806,37 +1811,22 @@ Proof.
     + unfold istate_simu in *; simpl in *. rewrite ICONT in ISIMU. rewrite ICONT.
       destruct ISIMU as (A & B & C). simpl in *. constructor; auto.
   - destruct SEMI as (ext & lx & SSEME & ALLFU).
-    exploit siexits_simu_all_fallthrough_upto; eauto. intros (ext2 & lx2 & ALLFU2).
-    assert (INE: In ext (si_exits st1)). { inversion ALLFU. eapply is_tail_in; eauto. }
-    assert (INE2: In ext2 (si_exits st2)). { inversion ALLFU2. eapply is_tail_in; eauto. }
-    Search (list_nth_z _ _ -> list_forall2 _ _ _ -> _). admit.
-    (* IDEA :
-        1) extend siexits_simu_all_fallthrough_upto to include a conclusion list_nth_z (the position of the exit *is* determined)
-        2) prove a lemma with list_nth_z and list_forall2 to ensure the (exists ext) is actually the same one from the above lemma
-        3) continue
-    *)
-(* 
-
-    Search (list_forall2 _ _ _ -> In _ _ -> _).
-    eapply list_forall2_in_left in INE; eauto. destruct INE as (ext2 & INEXT2 & EXSIMU2).
-    destruct EXSIMU2 as (SEMSIMU & CONDSIMU).
-    eapply SEMSIMU in SSEME; eauto. destruct SSEME as (is2 & SSEME2 & ISIMU).
+    exploit siexits_simu_all_fallthrough_upto; eauto. intros (ext2 & lx2 & ALLFU2 & LENEQ).
+    assert (EXTSIMU: siexit_simu dm f ext ext2). {
+      eapply list_forall2_nth_error; eauto.
+      - destruct ALLFU as (ITAIL & _). eapply is_tail_nth_error; eauto.
+      - destruct ALLFU2 as (ITAIL & _). eapply is_tail_nth_error in ITAIL.
+        assert (LENEQ': length (si_exits st1) = length (si_exits st2)) by (eapply list_forall2_length; eauto).
+        congruence. }
+    destruct EXTSIMU as (SEMSIMU & _). eapply SEMSIMU in SSEME; eauto.
+    destruct SSEME as (is2 & SSEME2 & ISIMU).
     unfold istate_simu in ISIMU. rewrite ICONT in ISIMU. destruct ISIMU as (path & PATHEQ & SIMULIVE & REVBIND).
     destruct SIMULIVE as (CONTEQ & REGLIVE & MEMEQ).
-    (* TRY : is2 is the right one? *)
-    exists is2. constructor; auto.
-    + unfold ssem_internal. rewrite <- CONTEQ. rewrite ICONT.
-      exploit siexits_simu_all_fallthrough_upto; eauto.
-      exists ext2. eexists. constructor; eauto.
-
-      Search siexits_simu.
+    unfold ssem_internal. exists is2.
+    rewrite <- CONTEQ. rewrite ICONT. constructor; auto.
+    + eexists; eexists; constructor; eauto.
     + unfold istate_simu. rewrite ICONT. eexists. repeat (constructor; eauto).
-
-
-    exists (mk_istate (icont
-    eexists. constructor; auto.
-    + unfold ssem_internal.
- *)Admitted.
+Qed.
 
 Fixpoint ptree_get_list (pt: PTree.t node) (lp: list positive) : option (list positive) :=
   match lp with
