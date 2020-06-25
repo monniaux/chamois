@@ -1775,20 +1775,47 @@ Definition sistate_simub (dm: PTree.t node) (f: RTLpath.function) (st1 st2: sist
   do _ <- siexits_simub dm f (si_exits st1) (si_exits st2);
   OK tt.
 
-Lemma list_forall2_nth_error {A} (l1 l2: list A) P x1 x2 n:
+Lemma list_forall2_nth_error {A} (l1 l2: list A) P:
   list_forall2 P l1 l2 ->
+  forall x1 x2 n,
   nth_error l1 n = Some x1 ->
   nth_error l2 n = Some x2 ->
   P x1 x2.
 Proof.
-Admitted.
+  induction 1.
+  - intros. rewrite nth_error_nil in H. discriminate.
+  - intros x1 x2 n. destruct n as [|n]; simpl.
+    + intros. inv H1. inv H2. assumption.
+    + apply IHlist_forall2.
+Qed.
+
+Lemma is_tail_length {A} (l1 l2: list A):
+  is_tail l1 l2 ->
+  (length l1 <= length l2)%nat.
+Proof.
+  induction l2.
+  - intro. destruct l1; auto. apply is_tail_false in H. contradiction.
+  - intros ITAIL. inv ITAIL; auto.
+    apply IHl2 in H1. clear IHl2. simpl. omega.
+Qed.
 
 Lemma is_tail_nth_error {A} (l1 l2: list A) x:
   is_tail (x::l1) l2 ->
-     (* (length l1) < length l2 *)
-  nth_error l2 ((length l2) - length l1) = Some x.
+  nth_error l2 ((length l2) - length l1 - 1) = Some x.
 Proof.
-Admitted.
+  induction l2.
+  - intro ITAIL. apply is_tail_false in ITAIL. contradiction.
+  - intros ITAIL. assert (length (a::l2) = S (length l2)) by auto. rewrite H. clear H.
+    assert (forall n n', ((S n) - n' - 1)%nat = (n - n')%nat) by (intros; omega). rewrite H. clear H.
+    inv ITAIL.
+    + assert (forall n, (n - n)%nat = 0%nat) by (intro; omega). rewrite H.
+      simpl. reflexivity.
+    + exploit IHl2; eauto. intros. clear IHl2.
+      assert (forall n n', (n > n')%nat -> (n - n')%nat = S (n - n' - 1)%nat) by (intros; omega).
+      exploit (is_tail_length (x::l1)); eauto. intro. simpl in H2.
+      assert ((length l2 > length l1)%nat) by omega. clear H2.
+      rewrite H0; auto.
+Qed.
 
 Lemma sistate_simub_correct dm f st1 st2:
   sistate_simub dm f st1 st2 = OK tt ->
