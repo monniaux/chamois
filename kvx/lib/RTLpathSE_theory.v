@@ -8,7 +8,7 @@ Require Import Coqlib Maps.
 Require Import AST Integers Values Events Memory Globalenvs Smallstep.
 Require Import Op Registers.
 Require Import RTL RTLpath.
-Require Import Errors.
+Require Import Errors Duplicate.
 
 Local Open Scope error_monad_scope.
 
@@ -1915,13 +1915,103 @@ Inductive sfval_simu (dm: PTree.t node) (f: RTLpath.function) (opc1 opc2: node):
   | Sreturn_simu os:
       sfval_simu dm f opc1 opc2 (Sreturn os) (Sreturn os).
 
-(* TODO *)
-Definition sfval_simub (dm: PTree.t node) (f: RTLpath.function) (pc1 pc2: node) (fv1 fv2: sfval) := OK tt.
+Fixpoint sval_simub (sv1 sv2: sval) :=
+  match sv1 with
+  | Sinput r =>
+      match sv2 with
+      | Sinput r' => if (Pos.eq_dec r r') then OK tt else Error (msg "sval_simub: Sinput different registers")
+      | _ => Error (msg "sval_simub: Sinput expected")
+      end
+  | Sop op lsv sm =>
+      match sv2 with
+      | Sop op' lsv' sm' =>
+          if (eq_operation op op') then
+            do _ <- list_sval_simub lsv lsv';
+            smem_simub sm sm'
+          else Error (msg "sval_simub: different operations in Sop")
+      | _ => Error (msg "sval_simub: Sop expected")
+      end
+  | _ => OK tt (* TODO *)
+  end
+with list_sval_simub (lsv1 lsv2: list_sval) :=
+  match lsv1 with
+  | Snil =>
+      match lsv2 with
+      | Snil => OK tt
+      | _ => Error (msg "list_sval_simub: lists of different lengths (lsv2 is bigger)")
+      end
+  | Scons sv1 lsv1 =>
+      match lsv2 with
+      | Snil => Error (msg "list_sval_simub: lists of different lengths (lsv1 is bigger)")
+      | Scons sv2 lsv2 =>
+          do _ <- sval_simub sv1 sv2;
+          list_sval_simub lsv1 lsv2
+      end
+  end
+with smem_simub (sm1 sm2: smem) :=
+  match sm1 with
+  | Sinit =>
+      match sm2 with
+      | Sinit => OK tt
+      | _ => Error (msg "smem_simub: Sinit expected")
+      end
+  | Sstore sm chk addr lsv sv =>
+      match sm2 with
+      | Sstore sm' chk' addr' lsv' sv' => sval_simub sv sv' (* TODO *)
+      | _ => Error (msg "smem_simub: Sstore expected")
+      end
+  end.
+
+Lemma sval_simub_correct sv1 sv2:
+  sval_simub sv1 sv2 = OK tt -> sv1 = sv2.
+Proof.
+  unfold sval_simub. destruct sv1.
+  (* Sinput *)
+  - destruct sv2; try discriminate.
+    destruct (Pos.eq_dec r r0); try discriminate.
+    congruence.
+  (* Sop *)
+  - admit.
+  (* Sload *)
+  - admit.
+Admitted.
+
+Definition sfval_simub (dm: PTree.t node) (f: RTLpath.function) (pc1 pc2: node) (fv1 fv2: sfval) :=
+  match fv1 with
+  | Snone =>
+      match fv2 with
+      | Snone => revmap_check_single dm pc1 pc2
+      | _ => Error (msg "sfval_simub: Snone expected")
+      end
+  (* TODO - to fill once we have the sval_simub !! *)
+(*   | Scall sig svos lsv res pc1 =>
+      match fv2 with
+      | Scall sig2 svos2 lsv2 res2 pc2 =>
+          do _ <- revmap_check_single dm pc1 pc2;
+          if (signature_eq sig sig2) then
+            if (product_eq 
+          else Error (msg "sfval_simub: Scall different signatures") *)
+  | _ => OK tt
+  end.
 
 Lemma sfval_simub_correct dm f pc1 pc2 fv1 fv2:
   sfval_simub dm f pc1 pc2 fv1 fv2 = OK tt ->
   sfval_simu dm f pc1 pc2 fv1 fv2.
 Proof.
+  unfold sfval_simub. destruct fv1.
+  (* Snone *)
+  - destruct fv2; try discriminate. intro.
+    apply revmap_check_single_correct in H. constructor; auto.
+  (* Scall *)
+  - admit.
+  (* Stailcall *)
+  - admit.
+  (* Sbuiltin *)
+  - admit.
+  (* Sjumptable *)
+  - admit.
+  (* Sreturn *)
+  - admit.
 Admitted.
 
 Definition sstate_simu dm f (s1 s2: sstate): Prop :=
