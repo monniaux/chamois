@@ -244,10 +244,26 @@ Coercion PLoad: ld_instruction >-> basic.
 
 *)
 
+Inductive store_rs_a : Type :=
+  | Pstrw                                   (**r store int32 *)
+  | Pstrw_a                                 (**r store int32 as any32 *)
+  | Pstrx                                   (**r store int64 *)
+  | Pstrx_a                                 (**r store int64 as any64 *)
+  | Pstrb                                   (**r store int8 *)
+  | Pstrh                                   (**r store int16 *)
+  .
+(* Actually, Pstp is not used in the aarch64/Asm semantics!
+ * Thus we skip this particular case:
+ *   Inductive st_instruction : Type :=
+ *     | PSt_rs_a (st : store_rs_a) (rs : ireg) (a : addressing)
+ *     | Pstp (rs1 rs2: ireg) (a: addressing)  (**r store two int64 *)
+ *     .
+ *   Coercion PStore : st_instruction >-> basic.
+ *)
 Inductive basic : Type :=
   (* | PArith          (i: ar_instruction) *) (* TODO *)
   | PLoad (ld: load_rd_a) (rd: ireg) (a: addressing)
-  (* | PStore          (i: st_instruction) *) (* TODO *)
+  | PStore (st: store_rs_a) (r: ireg) (a: addressing)                 (**r TODO *)
   | Pallocframe (sz: Z) (linkofs: ptrofs)                             (**r allocate new stack frame *)
   | Pfreeframe (sz: Z) (linkofs: ptrofs)                              (**r deallocate stack frame and restore previous frame *)
   | Ploadsymbol (rd: ireg) (id: ident)                                (**r load the address of [id] *)
@@ -852,6 +868,16 @@ Definition chunk_load_rd_a (ld: load_rd_a): memory_chunk :=
   | Pldrsw => Mint32
   end.
 
+Definition chunk_store_rs_a (st: store_rs_a) : memory_chunk :=
+  match st with
+  | Pstrw   => Mint32
+  | Pstrw_a => Many32
+  | Pstrx   => Mint64
+  | Pstrx_a => Many64
+  | Pstrb   => Mint8unsigned
+  | Pstrh   => Mint16unsigned
+  end.
+
 Definition interp_load_rd_a (ld: load_rd_a): val -> val :=
   match ld with
   | Pldrb X => Val.longofintu
@@ -868,6 +894,7 @@ Definition interp_load_rd_a (ld: load_rd_a): val -> val :=
 Definition exec_basic (b: basic) (rs: regset) (m: mem): outcome :=
   match b with
   | PLoad ld rd a => exec_load (chunk_load_rd_a ld) (interp_load_rd_a ld) a rd rs m
+  | PStore st r a => exec_store (chunk_store_rs_a st) a rs#r rs m
   | Pallocframe sz pos =>
       let (m1, stk) := Mem.alloc m 0 sz in
       let sp := (Vptr stk Ptrofs.zero) in
