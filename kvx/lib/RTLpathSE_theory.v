@@ -1646,6 +1646,133 @@ Definition istate_simu f (srce: PTree.t node) is1 is2: Prop :=
 (* Definition is_injective (dm: PTree.t node): Prop :=
   forall x y, dm!x = dm!y -> x = y. *)
 
+Fixpoint sval_simub (sv1 sv2: sval) :=
+  match sv1 with
+  | Sinput r =>
+      match sv2 with
+      | Sinput r' => if (Pos.eq_dec r r') then OK tt else Error (msg "sval_simub: Sinput different registers")
+      | _ => Error (msg "sval_simub: Sinput expected")
+      end
+  | Sop op lsv sm =>
+      match sv2 with
+      | Sop op' lsv' sm' =>
+          if (eq_operation op op') then
+            do _ <- list_sval_simub lsv lsv';
+            smem_simub sm sm'
+          else Error (msg "sval_simub: different operations in Sop")
+      | _ => Error (msg "sval_simub: Sop expected")
+      end
+  | Sload sm trap chk addr lsv =>
+      match sv2 with
+      | Sload sm' trap' chk' addr' lsv' =>
+          if (trapping_mode_eq trap trap') then
+            if (chunk_eq chk chk') then
+              if (eq_addressing addr addr') then
+                do _ <- smem_simub sm sm';
+                list_sval_simub lsv lsv'
+              else Error (msg "sval_simub: addressings do not match")
+            else Error (msg "sval_simub: chunks do not match")
+          else Error (msg "sval_simub: trapping modes do not match")
+          (* FIXME - should be refined once we introduce non trapping loads *)
+      | _ => Error (msg "sval_simub: Sload expected")
+      end
+  end
+with list_sval_simub (lsv1 lsv2: list_sval) :=
+  match lsv1 with
+  | Snil =>
+      match lsv2 with
+      | Snil => OK tt
+      | _ => Error (msg "list_sval_simub: lists of different lengths (lsv2 is bigger)")
+      end
+  | Scons sv1 lsv1 =>
+      match lsv2 with
+      | Snil => Error (msg "list_sval_simub: lists of different lengths (lsv1 is bigger)")
+      | Scons sv2 lsv2 =>
+          do _ <- sval_simub sv1 sv2;
+          list_sval_simub lsv1 lsv2
+      end
+  end
+with smem_simub (sm1 sm2: smem) :=
+  match sm1 with
+  | Sinit =>
+      match sm2 with
+      | Sinit => OK tt
+      | _ => Error (msg "smem_simub: Sinit expected")
+      end
+  | Sstore sm chk addr lsv sv =>
+      match sm2 with
+      | Sstore sm' chk' addr' lsv' sv' => 
+          if (chunk_eq chk chk') then
+            if (eq_addressing addr addr') then
+              do _ <- smem_simub sm sm';
+              do _ <- list_sval_simub lsv lsv';
+              sval_simub sv sv'
+            else Error (msg "smem_simub: addressings do not match")
+          else Error (msg "smem_simub: chunks not match")
+      | _ => Error (msg "smem_simub: Sstore expected")
+      end
+  end.
+
+Lemma sval_simub_correct sv1: forall sv2,
+  sval_simub sv1 sv2 = OK tt -> sv1 = sv2.
+Proof.
+  induction sv1 using sval_mut with
+    (P0 := fun lsv1 => forall lsv2, list_sval_simub lsv1 lsv2 = OK tt -> lsv1 = lsv2)
+    (P1 := fun sm1 => forall sm2, smem_simub sm1 sm2 = OK tt -> sm1 = sm2); simpl; auto.
+  (* Sinput *)
+  - destruct sv2; try discriminate.
+    destruct (Pos.eq_dec r r0); [congruence|discriminate].
+  (* Sop *)
+  - destruct sv2; try discriminate.
+    destruct (eq_operation _ _); [|discriminate]. subst.
+    intro. explore. apply IHsv1 in EQ. apply IHsv0 in EQ0. congruence.
+  (* Sload *)
+  - destruct sv2; try discriminate.
+    destruct (trapping_mode_eq _ _); [|discriminate].
+    destruct (chunk_eq _ _); [|discriminate].
+    destruct (eq_addressing _ _); [|discriminate].
+    intro. explore. assert (sm = sm0) by auto. assert (lsv = lsv0) by auto.
+    congruence.
+  (* Snil *)
+  - destruct lsv2; [|discriminate]. congruence.
+  (* Scons *)
+  - destruct lsv2; [discriminate|]. intro. explore.
+    apply IHsv1 in EQ. apply IHsv0 in EQ0. congruence.
+  (* Sinit *)
+  - destruct sm2; [|discriminate]. congruence.
+  (* Sstore *)
+  - destruct sm2; [discriminate|].
+    destruct (chunk_eq _ _); [|discriminate].
+    destruct (eq_addressing _ _); [|discriminate].
+    intro. explore.
+    assert (sm = sm2) by auto. assert (lsv = lsv0) by auto. assert (sv1 = srce) by auto.
+    congruence.
+Qed.
+
+Lemma list_sval_simub_correct lsv1: forall lsv2,
+  list_sval_simub lsv1 lsv2 = OK tt -> lsv1 = lsv2.
+Proof.
+  induction lsv1; simpl; auto.
+  - destruct lsv2; try discriminate. reflexivity.
+  - destruct lsv2; try discriminate. intro. explore.
+    apply sval_simub_correct in EQ. assert (lsv1 = lsv2) by auto.
+    congruence.
+Qed.
+
+Definition revmap_check_single (dm: PTree.t node) (n tn: node) : res unit :=
+  match dm ! tn with
+  | None => Error (msg "revmap_check_single: no mapping for tn")
+  | Some res => if (Pos.eq_dec n res) then OK tt
+                else Error (msg "revmap_check_single: n and res do not match")
+  end.
+
+Lemma revmap_check_single_correct dm n tn:
+  revmap_check_single dm n tn = OK tt ->
+  dm ! tn = Some n.
+Proof.
+  unfold revmap_check_single. explore; try discriminate. congruence.
+Qed.
+
 (* NOTE: a pure semantic definition on [sistate], for a total freedom in refinements *)
 Definition sistate_simu (f: RTLpath.function) (srce: PTree.t node) (st1 st2: sistate): Prop :=
   forall sp ge1 ge2, 
@@ -1664,6 +1791,12 @@ Definition silocal_simu (dm: PTree.t node) (f: RTLpath.function) (sl1 sl2: sista
 
 (* TODO *)
 Definition silocal_simub (dm: PTree.t node) (f: RTLpath.function) (sl1 sl2: sistate_local) := OK tt.
+
+Lemma silocal_simub_eq dm f sl1 sl2:
+  silocal_simub dm f sl1 sl2 = OK tt ->
+  si_sreg sl1 = si_sreg sl2 /\ si_smem sl1 = si_smem sl2.
+Proof.
+Admitted.
 
 Lemma silocal_simub_correct dm f sl1 sl2:
   silocal_simub dm f sl1 sl2 = OK tt ->
@@ -1690,14 +1823,39 @@ Definition siexit_simu_cond (dm: PTree.t node) (f: RTLpath.function) (se1 se2: s
 Definition siexit_simu (dm: PTree.t node) (f: RTLpath.function) (se1 se2: sistate_exit) :=
   siexit_simu_ssem dm f se1 se2 /\ siexit_simu_cond dm f se1 se2.
 
-(* TODO *)
-Definition siexit_simub (dm: PTree.t node) (f: RTLpath.function) (se1 se2: sistate_exit) := OK tt.
+Definition siexit_simub (dm: PTree.t node) (f: RTLpath.function) (se1 se2: sistate_exit) :=
+  if (eq_condition (si_cond se1) (si_cond se2)) then
+    do _ <- list_sval_simub (si_scondargs se1) (si_scondargs se2);
+    do _ <- silocal_simub dm f (si_elocal se1) (si_elocal se2);
+    revmap_check_single dm (si_ifso se1) (si_ifso se2)
+  else Error (msg "siexit_simub: conditions do not match")
+.
 
 Lemma siexit_simub_correct dm f se1 se2:
   siexit_simub dm f se1 se2 = OK tt ->
   siexit_simu dm f se1 se2.
 Proof.
-Admitted.
+  unfold siexit_simub. intro. explore.
+  apply list_sval_simub_correct in EQ0. exploit silocal_simub_eq; eauto.
+  intros (SREGEQ & SMEMEQ).
+  apply silocal_simub_correct in EQ2.
+  apply revmap_check_single_correct in EQ3.
+  constructor.
+  - unfold siexit_simu_ssem. intros sp ge ge' GFS LOK rs m is SEMEXIT.
+    destruct SEMEXIT as (SCOND & SLOCAL & SIFSO).
+    let H0 := fresh "SLOCAL" in assert (H0 := SLOCAL).
+    eapply EQ2 in SLOCAL0; eauto. destruct SLOCAL0 as (is2 & SLOCAL' & ISIMU).
+    destruct is2 as [icont ipc irs imem]. simpl in *.
+    exists (mk_istate icont (si_ifso se2) irs imem). simpl.
+    constructor; auto.
+    + repeat (constructor; auto). 
+      rewrite <- EQ0. rewrite <- e. rewrite <- SMEMEQ. erewrite seval_condition_preserved; eauto.
+    + unfold istate_simu in *. destruct (icontinue is) eqn:ICONT.
+      * destruct ISIMU as (A & B & C). constructor; auto.
+      * destruct ISIMU as (path & PATHEQ & ISIMU & REVEQ). exists path.
+        repeat (constructor; auto). simpl in *. congruence.
+  - unfold siexit_simu_cond. intros sp ge ge' GFS rs m. erewrite seval_condition_preserved; eauto. congruence.
+Qed.
 
 Definition siexits_simu (dm: PTree.t node) (f: RTLpath.function) (lse1 lse2: list sistate_exit) :=
   list_forall2 (siexit_simu dm f) lse1 lse2.
@@ -1739,7 +1897,11 @@ Qed.
 
 Fixpoint siexits_simub (dm: PTree.t node) (f: RTLpath.function) (lse1 lse2: list sistate_exit) :=
   match lse1 with
-  | nil => OK tt
+  | nil =>
+      match lse2 with
+      | nil => OK tt
+      | _ => Error (msg "siexists_simub: sle1 and sle2 lengths do not match")
+      end
   | se1 :: lse1 =>
       match lse2 with
       | nil => Error (msg "siexits_simub: sle1 and sle2 lengths do not match")
@@ -1750,24 +1912,14 @@ Fixpoint siexits_simub (dm: PTree.t node) (f: RTLpath.function) (lse1 lse2: list
       end
   end.
 
-Lemma siexits_simub_correct dm f lse1 lse2:
+Lemma siexits_simub_correct dm f lse1: forall lse2,
   siexits_simub dm f lse1 lse2 = OK tt ->
   siexits_simu dm f lse1 lse2.
 Proof.
-Admitted.
-
-Definition revmap_check_single (dm: PTree.t node) (n tn: node) : res unit :=
-  match dm ! tn with
-  | None => Error (msg "revmap_check_single: no mapping for tn")
-  | Some res => if (Pos.eq_dec n res) then OK tt
-                else Error (msg "revmap_check_single: n and res do not match")
-  end.
-
-Lemma revmap_check_single_correct dm n tn:
-  revmap_check_single dm n tn = OK tt ->
-  dm ! tn = Some n.
-Proof.
-  unfold revmap_check_single. explore; try discriminate. congruence.
+  induction lse1.
+  - simpl. intros. destruct lse2; try discriminate. constructor.
+  - simpl. intros. destruct lse2; try discriminate. explore.
+    apply siexit_simub_correct in EQ. apply IHlse1 in EQ1. constructor; auto.
 Qed.
 
 Definition sistate_simub (dm: PTree.t node) (f: RTLpath.function) (st1 st2: sistate) :=
@@ -1938,119 +2090,6 @@ Inductive sfval_simu (dm: PTree.t node) (f: RTLpath.function) (opc1 opc2: node):
       sfval_simu dm f opc1 opc2 (Sjumptable sv lpc1) (Sjumptable sv lpc2)
   | Sreturn_simu os:
       sfval_simu dm f opc1 opc2 (Sreturn os) (Sreturn os).
-
-Fixpoint sval_simub (sv1 sv2: sval) :=
-  match sv1 with
-  | Sinput r =>
-      match sv2 with
-      | Sinput r' => if (Pos.eq_dec r r') then OK tt else Error (msg "sval_simub: Sinput different registers")
-      | _ => Error (msg "sval_simub: Sinput expected")
-      end
-  | Sop op lsv sm =>
-      match sv2 with
-      | Sop op' lsv' sm' =>
-          if (eq_operation op op') then
-            do _ <- list_sval_simub lsv lsv';
-            smem_simub sm sm'
-          else Error (msg "sval_simub: different operations in Sop")
-      | _ => Error (msg "sval_simub: Sop expected")
-      end
-  | Sload sm trap chk addr lsv =>
-      match sv2 with
-      | Sload sm' trap' chk' addr' lsv' =>
-          if (trapping_mode_eq trap trap') then
-            if (chunk_eq chk chk') then
-              if (eq_addressing addr addr') then
-                do _ <- smem_simub sm sm';
-                list_sval_simub lsv lsv'
-              else Error (msg "sval_simub: addressings do not match")
-            else Error (msg "sval_simub: chunks do not match")
-          else Error (msg "sval_simub: trapping modes do not match")
-          (* FIXME - should be refined once we introduce non trapping loads *)
-      | _ => Error (msg "sval_simub: Sload expected")
-      end
-  end
-with list_sval_simub (lsv1 lsv2: list_sval) :=
-  match lsv1 with
-  | Snil =>
-      match lsv2 with
-      | Snil => OK tt
-      | _ => Error (msg "list_sval_simub: lists of different lengths (lsv2 is bigger)")
-      end
-  | Scons sv1 lsv1 =>
-      match lsv2 with
-      | Snil => Error (msg "list_sval_simub: lists of different lengths (lsv1 is bigger)")
-      | Scons sv2 lsv2 =>
-          do _ <- sval_simub sv1 sv2;
-          list_sval_simub lsv1 lsv2
-      end
-  end
-with smem_simub (sm1 sm2: smem) :=
-  match sm1 with
-  | Sinit =>
-      match sm2 with
-      | Sinit => OK tt
-      | _ => Error (msg "smem_simub: Sinit expected")
-      end
-  | Sstore sm chk addr lsv sv =>
-      match sm2 with
-      | Sstore sm' chk' addr' lsv' sv' => 
-          if (chunk_eq chk chk') then
-            if (eq_addressing addr addr') then
-              do _ <- smem_simub sm sm';
-              do _ <- list_sval_simub lsv lsv';
-              sval_simub sv sv'
-            else Error (msg "smem_simub: addressings do not match")
-          else Error (msg "smem_simub: chunks not match")
-      | _ => Error (msg "smem_simub: Sstore expected")
-      end
-  end.
-
-Lemma sval_simub_correct sv1: forall sv2,
-  sval_simub sv1 sv2 = OK tt -> sv1 = sv2.
-Proof.
-  induction sv1 using sval_mut with
-    (P0 := fun lsv1 => forall lsv2, list_sval_simub lsv1 lsv2 = OK tt -> lsv1 = lsv2)
-    (P1 := fun sm1 => forall sm2, smem_simub sm1 sm2 = OK tt -> sm1 = sm2); simpl; auto.
-  (* Sinput *)
-  - destruct sv2; try discriminate.
-    destruct (Pos.eq_dec r r0); [congruence|discriminate].
-  (* Sop *)
-  - destruct sv2; try discriminate.
-    destruct (eq_operation _ _); [|discriminate]. subst.
-    intro. explore. apply IHsv1 in EQ. apply IHsv0 in EQ0. congruence.
-  (* Sload *)
-  - destruct sv2; try discriminate.
-    destruct (trapping_mode_eq _ _); [|discriminate].
-    destruct (chunk_eq _ _); [|discriminate].
-    destruct (eq_addressing _ _); [|discriminate].
-    intro. explore. assert (sm = sm0) by auto. assert (lsv = lsv0) by auto.
-    congruence.
-  (* Snil *)
-  - destruct lsv2; [|discriminate]. congruence.
-  (* Scons *)
-  - destruct lsv2; [discriminate|]. intro. explore.
-    apply IHsv1 in EQ. apply IHsv0 in EQ0. congruence.
-  (* Sinit *)
-  - destruct sm2; [|discriminate]. congruence.
-  (* Sstore *)
-  - destruct sm2; [discriminate|].
-    destruct (chunk_eq _ _); [|discriminate].
-    destruct (eq_addressing _ _); [|discriminate].
-    intro. explore.
-    assert (sm = sm2) by auto. assert (lsv = lsv0) by auto. assert (sv1 = srce) by auto.
-    congruence.
-Qed.
-
-Lemma list_sval_simub_correct lsv1: forall lsv2,
-  list_sval_simub lsv1 lsv2 = OK tt -> lsv1 = lsv2.
-Proof.
-  induction lsv1; simpl; auto.
-  - destruct lsv2; try discriminate. reflexivity.
-  - destruct lsv2; try discriminate. intro. explore.
-    apply sval_simub_correct in EQ. assert (lsv1 = lsv2) by auto.
-    congruence.
-Qed.
 
 Definition svos_simub (svos1 svos2: sval + ident) :=
   match svos1 with
