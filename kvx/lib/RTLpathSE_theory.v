@@ -2018,6 +2018,43 @@ Proof.
     congruence.
 Qed.
 
+Lemma list_sval_simub_correct lsv1: forall lsv2,
+  list_sval_simub lsv1 lsv2 = OK tt -> lsv1 = lsv2.
+Proof.
+  induction lsv1; simpl; auto.
+  - destruct lsv2; try discriminate. reflexivity.
+  - destruct lsv2; try discriminate. intro. explore.
+    apply sval_simub_correct in EQ. assert (lsv1 = lsv2) by auto.
+    congruence.
+Qed.
+
+Definition svos_simub (svos1 svos2: sval + ident) :=
+  match svos1 with
+  | inl sv1 =>
+      match svos2 with
+      | inl sv2 => sval_simub sv1 sv2
+      | _ => Error (msg "svos_simub: expected sval")
+      end
+  | inr id1 =>
+      match svos2 with
+      | inr id2 =>
+          if (ident_eq id1 id2) then OK tt
+          else Error (msg "svos_simub: ids do not match")
+      | _ => Error (msg "svos_simub: expected id")
+      end
+  end.
+
+Lemma svos_simub_correct svos1 svos2:
+  svos_simub svos1 svos2 = OK tt ->
+  svos1 = svos2.
+Proof.
+  destruct svos1.
+  - simpl. destruct svos2; [|discriminate].
+    intro. exploit sval_simub_correct; eauto. congruence.
+  - simpl. destruct svos2; [discriminate|].
+    intro. explore. reflexivity.
+Qed.
+
 Definition sfval_simub (dm: PTree.t node) (f: RTLpath.function) (pc1 pc2: node) (fv1 fv2: sfval) :=
   match fv1 with
   | Snone =>
@@ -2025,14 +2062,27 @@ Definition sfval_simub (dm: PTree.t node) (f: RTLpath.function) (pc1 pc2: node) 
       | Snone => revmap_check_single dm pc1 pc2
       | _ => Error (msg "sfval_simub: Snone expected")
       end
-  (* TODO - to fill once we have the sval_simub !! *)
-(*   | Scall sig svos lsv res pc1 =>
+  | Scall sig svos lsv res pc1 =>
       match fv2 with
       | Scall sig2 svos2 lsv2 res2 pc2 =>
           do _ <- revmap_check_single dm pc1 pc2;
           if (signature_eq sig sig2) then
-            if (product_eq 
-          else Error (msg "sfval_simub: Scall different signatures") *)
+            if (Pos.eq_dec res res2) then
+              do _ <- svos_simub svos svos2;
+              list_sval_simub lsv lsv2
+            else Error (msg "sfval_simub: Scall res do not match")
+          else Error (msg "sfval_simub: Scall different signatures")
+      | _ => Error (msg "sfval_simub: Scall expected")
+      end
+  | Stailcall sig svos lsv =>
+      match fv2 with
+      | Stailcall sig' svos' lsv' =>
+          if (signature_eq sig sig') then
+            do _ <- svos_simub svos svos';
+            list_sval_simub lsv lsv'
+          else Error (msg "sfval_simub: signatures do not match")
+      | _ => Error (msg "sfval_simub: Stailcall expected")
+      end
   | _ => OK tt
   end.
 
@@ -2045,9 +2095,13 @@ Proof.
   - destruct fv2; try discriminate. intro.
     apply revmap_check_single_correct in H. constructor; auto.
   (* Scall *)
-  - admit.
+  - destruct fv2; try discriminate. intro. explore.
+    apply svos_simub_correct in EQ3. apply list_sval_simub_correct in EQ4.
+    subst. apply revmap_check_single_correct in EQ. constructor; auto.
   (* Stailcall *)
-  - admit.
+  - destruct fv2; try discriminate. intro. explore.
+    apply svos_simub_correct in EQ0. apply list_sval_simub_correct in EQ1.
+    subst. constructor; auto.
   (* Sbuiltin *)
   - admit.
   (* Sjumptable *)
