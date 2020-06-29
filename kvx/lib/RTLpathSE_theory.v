@@ -1931,7 +1931,20 @@ Fixpoint sval_simub (sv1 sv2: sval) :=
           else Error (msg "sval_simub: different operations in Sop")
       | _ => Error (msg "sval_simub: Sop expected")
       end
-  | _ => OK tt (* TODO *)
+  | Sload sm trap chk addr lsv =>
+      match sv2 with
+      | Sload sm' trap' chk' addr' lsv' =>
+          if (trapping_mode_eq trap trap') then
+            if (chunk_eq chk chk') then
+              if (eq_addressing addr addr') then
+                do _ <- smem_simub sm sm';
+                list_sval_simub lsv lsv'
+              else Error (msg "sval_simub: addressings do not match")
+            else Error (msg "sval_simub: chunks do not match")
+          else Error (msg "sval_simub: trapping modes do not match")
+          (* FIXME - should be refined once we introduce non trapping loads *)
+      | _ => Error (msg "sval_simub: Sload expected")
+      end
   end
 with list_sval_simub (lsv1 lsv2: list_sval) :=
   match lsv1 with
@@ -1957,24 +1970,53 @@ with smem_simub (sm1 sm2: smem) :=
       end
   | Sstore sm chk addr lsv sv =>
       match sm2 with
-      | Sstore sm' chk' addr' lsv' sv' => sval_simub sv sv' (* TODO *)
+      | Sstore sm' chk' addr' lsv' sv' => 
+          if (chunk_eq chk chk') then
+            if (eq_addressing addr addr') then
+              do _ <- smem_simub sm sm';
+              do _ <- list_sval_simub lsv lsv';
+              sval_simub sv sv'
+            else Error (msg "smem_simub: addressings do not match")
+          else Error (msg "smem_simub: chunks not match")
       | _ => Error (msg "smem_simub: Sstore expected")
       end
   end.
 
-Lemma sval_simub_correct sv1 sv2:
+Lemma sval_simub_correct sv1: forall sv2,
   sval_simub sv1 sv2 = OK tt -> sv1 = sv2.
 Proof.
-  unfold sval_simub. destruct sv1.
+  induction sv1 using sval_mut with
+    (P0 := fun lsv1 => forall lsv2, list_sval_simub lsv1 lsv2 = OK tt -> lsv1 = lsv2)
+    (P1 := fun sm1 => forall sm2, smem_simub sm1 sm2 = OK tt -> sm1 = sm2); simpl; auto.
   (* Sinput *)
   - destruct sv2; try discriminate.
-    destruct (Pos.eq_dec r r0); try discriminate.
-    congruence.
+    destruct (Pos.eq_dec r r0); [congruence|discriminate].
   (* Sop *)
-  - admit.
+  - destruct sv2; try discriminate.
+    destruct (eq_operation _ _); [|discriminate]. subst.
+    intro. explore. apply IHsv1 in EQ. apply IHsv0 in EQ0. congruence.
   (* Sload *)
-  - admit.
-Admitted.
+  - destruct sv2; try discriminate.
+    destruct (trapping_mode_eq _ _); [|discriminate].
+    destruct (chunk_eq _ _); [|discriminate].
+    destruct (eq_addressing _ _); [|discriminate].
+    intro. explore. assert (sm = sm0) by auto. assert (lsv = lsv0) by auto.
+    congruence.
+  (* Snil *)
+  - destruct lsv2; [|discriminate]. congruence.
+  (* Scons *)
+  - destruct lsv2; [discriminate|]. intro. explore.
+    apply IHsv1 in EQ. apply IHsv0 in EQ0. congruence.
+  (* Sinit *)
+  - destruct sm2; [|discriminate]. congruence.
+  (* Sstore *)
+  - destruct sm2; [discriminate|].
+    destruct (chunk_eq _ _); [|discriminate].
+    destruct (eq_addressing _ _); [|discriminate].
+    intro. explore.
+    assert (sm = sm2) by auto. assert (lsv = lsv0) by auto. assert (sv1 = srce) by auto.
+    congruence.
+Qed.
 
 Definition sfval_simub (dm: PTree.t node) (f: RTLpath.function) (pc1 pc2: node) (fv1 fv2: sfval) :=
   match fv1 with
