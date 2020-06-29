@@ -4,7 +4,7 @@ NB: an efficient implementation with hash-consing will be defined in ...
 
 *)
 
-Require Import Coqlib Maps.
+Require Import Coqlib Maps Floats.
 Require Import AST Integers Values Events Memory Globalenvs Smallstep.
 Require Import Op Registers.
 Require Import RTL RTLpath.
@@ -1895,6 +1895,30 @@ Proof.
       constructor; eauto. congruence.
 Qed.
 
+Fixpoint revmap_check_list (dm: PTree.t node) (ln ln': list node): res unit :=
+  match ln with
+  | nil =>
+      match ln' with
+      | nil => OK tt
+      | _ => Error (msg "revmap_check_list: lists have different lengths")
+      end
+  | n::ln =>
+      match ln' with
+      | nil => Error (msg "revmap_check_list: lists have different lengths")
+      | n'::ln' => do _ <- revmap_check_single dm n n'; revmap_check_list dm ln ln'
+      end
+  end.
+
+Lemma revmap_check_list_correct dm ln: forall ln',
+  revmap_check_list dm ln ln' = OK tt ->
+  ptree_get_list dm ln' = Some ln.
+Proof.
+  induction ln.
+  - simpl. intros. destruct ln'; try discriminate. constructor; auto.
+  - simpl. intros; destruct ln'; try discriminate. explore.
+    apply IHln in EQ0. apply revmap_check_single_correct in EQ.
+    simpl. rewrite EQ. rewrite EQ0. reflexivity.
+Qed.
 
 (* NOTE: a syntactic definition on [sfval] in order to abstract the [match_states] *)
 Inductive sfval_simu (dm: PTree.t node) (f: RTLpath.function) (opc1 opc2: node): sfval -> sfval -> Prop :=
@@ -2055,6 +2079,112 @@ Proof.
     intro. explore. reflexivity.
 Qed.
 
+Fixpoint builtin_arg_simub (bs bs': builtin_arg sval) :=
+  match bs with
+  | BA sv =>
+      match bs' with
+      | BA sv' => sval_simub sv sv'
+      | _ => Error (msg "builtin_arg_simub: BA expected")
+      end
+  | BA_int n =>
+      match bs' with
+      | BA_int n' => if (Integers.int_eq n n') then OK tt else Error (msg "builtin_arg_simub: integers do not match")
+      | _ => Error (msg "buitin_arg_simub: BA_int expected")
+      end
+  | BA_long n =>
+      match bs' with
+      | BA_long n' => if (int64_eq n n') then OK tt else Error (msg "builtin_arg_simub: integers do not match")
+      | _ => Error (msg "buitin_arg_simub: BA_long expected")
+      end
+  | BA_float f =>
+      match bs' with
+      | BA_float f' => if (float_eq f f') then OK tt else Error (msg "builtin_arg_simub: floats do not match")
+      | _ => Error (msg "builtin_arg_simub: BA_float expected")
+      end
+  | BA_single f =>
+      match bs' with
+      | BA_single f' => if (float32_eq f f') then OK tt else Error (msg "builtin_arg_simub: floats do not match")
+      | _ => Error (msg "builtin_arg_simub: BA_single expected")
+      end
+  | BA_loadstack chk ptr =>
+      match bs' with
+      | BA_loadstack chk' ptr' =>
+          if (chunk_eq chk chk') then
+            if (ptrofs_eq ptr ptr') then OK tt
+            else Error (msg "builtin_arg_simub: ptr do not match")
+          else Error (msg "builtin_arg_simub: chunks do not match")
+      | _ => Error (msg "builtin_arg_simub: BA_loadstack expected")
+      end
+  | BA_addrstack ptr =>
+      match bs' with
+      | BA_addrstack ptr' => if (ptrofs_eq ptr ptr') then OK tt else Error (msg "builtin_arg_simub: ptr do not match")
+      | _ => Error (msg "builtin_arg_simub: BA_addrstack expected")
+      end
+  | BA_loadglobal chk id ofs =>
+      match bs' with
+      | BA_loadglobal chk' id' ofs' =>
+          if (chunk_eq chk chk') then
+            if (ident_eq id id') then
+              if (ptrofs_eq ofs ofs') then OK tt
+              else Error (msg "builtin_arg_simub: offsets do not match")
+            else Error (msg "builtin_arg_simub: identifiers do not match")
+          else Error (msg "builtin_arg_simub: chunks do not match")
+      | _ => Error (msg "builtin_arg_simub: BA_loadglobal expected")
+      end
+  | BA_addrglobal id ofs =>
+      match bs' with
+      | BA_addrglobal id' ofs' =>
+          if (ident_eq id id') then
+            if (ptrofs_eq ofs ofs') then OK tt
+            else Error (msg "builtin_arg_simub: offsets do not match")
+          else Error (msg "builtin_arg_simub: identifiers do not match")
+      | _ => Error (msg "builtin_arg_simub: BA_addrglobal expected")
+      end
+  | BA_splitlong lo hi =>
+      match bs' with
+      | BA_splitlong lo' hi' => do _ <- builtin_arg_simub lo lo'; builtin_arg_simub hi hi'
+      | _ => Error (msg "builtin_arg_simub: BA_splitlong expected")
+      end
+  | BA_addptr b1 b2 =>
+      match bs' with
+      | BA_addptr b1' b2' => do _ <- builtin_arg_simub b1 b1'; builtin_arg_simub b2 b2'
+      | _ => Error (msg "builtin_arg_simub: BA_addptr expected")
+      end
+  end.
+
+Lemma builtin_arg_simub_correct b1: forall b2,
+  builtin_arg_simub b1 b2 = OK tt -> b1 = b2.
+Proof.
+  induction b1; simpl; destruct b2; try discriminate; auto; intros; try (explore; congruence).
+  - apply sval_simub_correct in H. congruence.
+  - explore. assert (b1_1 = b2_1) by auto. assert (b1_2 = b2_2) by auto. congruence.
+  - explore. assert (b1_1 = b2_1) by auto. assert (b1_2 = b2_2) by auto. congruence.
+Qed.
+
+Fixpoint list_builtin_arg_simub lbs1 lbs2 :=
+  match lbs1 with
+  | nil =>
+      match lbs2 with
+      | nil => OK tt
+      | _ => Error (msg "list_builtin_arg_simub: lists of different lengths (lbs2 is bigger)")
+      end
+  | bs1::lbs1 =>
+      match lbs2 with
+      | nil => Error (msg "list_builtin_arg_simub: lists of different lengths (lbs1 is bigger)")
+      | bs2::lbs2 =>
+          do _ <- builtin_arg_simub bs1 bs2;
+          list_builtin_arg_simub lbs1 lbs2
+      end
+  end.
+
+Lemma list_builtin_arg_simub_correct lsb1: forall lsb2,
+  list_builtin_arg_simub lsb1 lsb2 = OK tt -> lsb1 = lsb2.
+Proof.
+  induction lsb1; intros; simpl; destruct lsb2; try discriminate; auto.
+  simpl in H. explore. apply builtin_arg_simub_correct in EQ.
+  assert (lsb1 = lsb2) by auto. congruence.
+Qed.
+
 Definition sfval_simub (dm: PTree.t node) (f: RTLpath.function) (pc1 pc2: node) (fv1 fv2: sfval) :=
   match fv1 with
   | Snone =>
@@ -2083,7 +2213,40 @@ Definition sfval_simub (dm: PTree.t node) (f: RTLpath.function) (pc1 pc2: node) 
           else Error (msg "sfval_simub: signatures do not match")
       | _ => Error (msg "sfval_simub: Stailcall expected")
       end
-  | _ => OK tt
+  | Sbuiltin ef lbs br pc =>
+      match fv2 with
+      | Sbuiltin ef' lbs' br' pc' =>
+          if (external_function_eq ef ef') then
+            if (builtin_res_eq_pos br br') then
+              do _ <- revmap_check_single dm pc pc';
+              list_builtin_arg_simub lbs lbs'
+            else Error (msg "sfval_simub: builtin res do not match")
+          else Error (msg "sfval_simub: external functions do not match")
+      | _ => Error (msg "sfval_simub: Sbuiltin expected")
+      end
+  | Sjumptable sv ln =>
+      match fv2 with
+      | Sjumptable sv' ln' =>
+          do _ <- revmap_check_list dm ln ln'; sval_simub sv sv'
+      | _ => Error (msg "sfval_simub: Sjumptable expected")
+      end
+  | Sreturn osv =>
+      match fv2 with
+      | Sreturn osv' =>
+          match osv with
+          | Some sv =>
+              match osv' with
+              | Some sv' => sval_simub sv sv'
+              | None => Error (msg "sfval_simub sv' expected")
+              end
+          | None =>
+              match osv' with
+              | Some sv' => Error (msg "None expected")
+              | None => OK tt
+              end
+          end
+      | _ => Error (msg "sfval_simub: Sreturn expected")
+      end
   end.
 
 Lemma sfval_simub_correct dm f pc1 pc2 fv1 fv2:
@@ -2103,12 +2266,18 @@ Proof.
     apply svos_simub_correct in EQ0. apply list_sval_simub_correct in EQ1.
     subst. constructor; auto.
   (* Sbuiltin *)
-  - admit.
+  - destruct fv2; try discriminate. intro. explore.
+    apply revmap_check_single_correct in EQ1. apply list_builtin_arg_simub_correct in EQ2.
+    subst. constructor; auto.
   (* Sjumptable *)
-  - admit.
+  - destruct fv2; try discriminate. intro. explore.
+    apply revmap_check_list_correct in EQ. apply sval_simub_correct in EQ0. subst.
+    constructor; auto.
   (* Sreturn *)
-  - admit.
-Admitted.
+  - destruct fv2; try discriminate. destruct o; destruct o0; try discriminate.
+    + intro. apply sval_simub_correct in H. subst. constructor; auto.
+    + constructor; auto.
+Qed.
 
 Definition sstate_simu dm f (s1 s2: sstate): Prop :=
        sistate_simu f dm s1.(internal) s2.(internal)
