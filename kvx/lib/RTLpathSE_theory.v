@@ -1789,8 +1789,10 @@ Definition silocal_simu (dm: PTree.t node) (f: RTLpath.function) (sl1 sl2: sista
   forall rs m is1, ssem_local ge1 sp sl1 rs m (irs is1) (imem is1) ->
     exists is2,    ssem_local ge2 sp sl2 rs m (irs is2) (imem is2) /\ istate_simu f dm is1 is2.
 
-(* TODO *)
-Definition silocal_simub (dm: PTree.t node) (f: RTLpath.function) (sl1 sl2: sistate_local) := OK tt.
+(* TODO - generalize it with a list of registers to test *)
+Definition silocal_simub (dm: PTree.t node) (f: RTLpath.function) (* (regs: list reg) *) (sl1 sl2: sistate_local) :=
+  OK tt
+.
 
 Lemma silocal_simub_eq dm f sl1 sl2:
   silocal_simub dm f sl1 sl2 = OK tt ->
@@ -1826,7 +1828,7 @@ Definition siexit_simu (dm: PTree.t node) (f: RTLpath.function) (se1 se2: sistat
 Definition siexit_simub (dm: PTree.t node) (f: RTLpath.function) (se1 se2: sistate_exit) :=
   if (eq_condition (si_cond se1) (si_cond se2)) then
     do _ <- list_sval_simub (si_scondargs se1) (si_scondargs se2);
-    do _ <- silocal_simub dm f (si_elocal se1) (si_elocal se2);
+    do _ <- silocal_simub dm f (si_elocal se1) (si_elocal se2); (* TODO - generalize it with a list of registers to test *)
     revmap_check_single dm (si_ifso se1) (si_ifso se2)
   else Error (msg "siexit_simub: conditions do not match")
 .
