@@ -39,7 +39,7 @@ Definition hsi_sval_get (hst: hsistate_local) r: sval :=
    end.
 
 (* NB: short cut for (seval_sval ge sp (hsi_sval_get hst r) rs0 m0) *)
-Definition hsi_sval_eval ge sp (hst: hsistate_local) r rs0 m0 : option val :=
+Definition hsi_sval_eval ge sp (hst: hsistate_local) r rs0 m0: option val :=
    match PTree.get r (hsi_ptree hst) with 
    | None => Some (Regmap.get r rs0)
    | Some sv => seval_sval ge sp sv rs0 m0
@@ -96,7 +96,7 @@ Definition hslocal_set_smem (hst:hsistate_local) (sm:smem) :=
      hsi_ptree:= hsi_ptree hst
   |}.
 
-
+(* NB: return [false] if the sv cannot fail *)
 Definition is_trapping (sv: sval): bool :=
   match sv with 
   (* | Sinput _ => false *) (* TODO: is it useful here ? *)
