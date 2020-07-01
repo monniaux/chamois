@@ -6,7 +6,7 @@ This module is inspired from [Duplicate] and [Duplicateproof]
 
 Require Import AST Linking Values Maps Globalenvs Smallstep Registers.
 Require Import Coqlib Maps Events Errors Op.
-Require Import RTL RTLpath RTLpathLivegen RTLpathLivegenproof RTLpathSE_theory.
+Require Import RTL RTLpath RTLpathLivegen RTLpathLivegenproof RTLpathSE_theory RTLpathSE_impl.
 
 
 Notation "'ASSERT' A 'WITH' MSG 'IN' B" := (if A then B else Error (msg MSG))
@@ -105,58 +105,6 @@ Lemma path_entry_check_correct dm pm tpm:
 Proof.
   unfold path_entry_check. intros. eapply PTree.elements_correct in H0.
   eapply path_entry_check_rec_correct; eassumption.
-Qed.
-
-Definition simu_check_single (dm: PTree.t node) (f: RTLpath.function) (tf: RTLpath.function) (m: node * node) :=
-  let (pc2, pc1) := m in
-  match (sexec f pc1) with
-  | None => Error (msg "simu_check_single: sexec f pc1 failed")
-  | Some st1 =>
-      match (sexec tf pc2) with
-      | None => Error (msg "simu_check_single: sexec tf pc2 failed")
-      | Some st2 => sstate_simub dm f st1 st2
-      end
-  end.
-
-Lemma simu_check_single_correct dm tf f pc1 pc2:
-  simu_check_single dm f tf (pc2, pc1) = OK tt ->
-  sexec_simu dm f tf pc1 pc2.
-Proof.
-  unfold simu_check_single. intro. explore.
-  unfold sexec_simu. intros st1 STEQ. assert (s = st1) by congruence. subst.
-  exists s0. constructor; auto.
-  apply sstate_simub_correct. assumption.
-Qed.
-
-Fixpoint simu_check_rec (dm: PTree.t node) (f: RTLpath.function) (tf: RTLpath.function) lm :=
-  match lm with
-  | nil => OK tt
-  | m :: lm => do u1 <- simu_check_single dm f tf m;
-               do u2 <- simu_check_rec dm f tf lm;
-               OK tt
-  end.
-
-Lemma simu_check_rec_correct dm f tf pc1 pc2: forall lm,
-  simu_check_rec dm f tf lm = OK tt ->
-  In (pc2, pc1) lm ->
-  sexec_simu dm f tf pc1 pc2.
-Proof.
-  induction lm.
-  - simpl. intuition.
-  - simpl. intros. explore. destruct H0.
-    + subst. eapply simu_check_single_correct; eauto.
-    + eapply IHlm; assumption.
-Qed.
-
-Definition simu_check (dm: PTree.t node) (f: RTLpath.function) (tf: RTLpath.function) := simu_check_rec dm f tf (PTree.elements dm).
-
-Lemma simu_check_correct dm f tf:
-  simu_check dm f tf = OK tt ->
-  forall pc1 pc2, dm ! pc2 = Some pc1 ->
-  sexec_simu dm f tf pc1 pc2.
-Proof.
-  unfold simu_check. intros. eapply PTree.elements_correct in H0.
-  eapply simu_check_rec_correct; eassumption.
 Qed.
 
 Definition function_equiv_checker (dm: PTree.t node) (f: RTLpath.function) (tf: RTLpath.function) : res unit :=
