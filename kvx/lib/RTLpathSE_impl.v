@@ -191,6 +191,15 @@ Lemma hsiexec_inst_complete i st st' hst:
 Proof.
 Admitted.
 
+Lemma hsiexec_inst_correct i hst hst' st:
+  hsiexec_inst i hst = Some hst' ->
+  hsistate_refines hst st ->
+  exists st',
+     siexec_inst i st = Some st'
+  /\ hsistate_refines hst' st'.
+Proof.
+Admitted.
+
 Fixpoint hsiexec_path (path:nat) (f: function) (hst: hsistate): option hsistate :=
   match path with
   | O => Some hst
@@ -205,6 +214,15 @@ Lemma hsiexec_path_complete ps f st st' hst:
   hsistate_refines hst st ->
   exists hst',
      hsiexec_path ps f hst = Some hst'
+  /\ hsistate_refines hst' st'.
+Proof.
+Admitted.
+
+Lemma hsiexec_path_correct ps f hst hst' st:
+  hsiexec_path ps f hst = Some hst' ->
+  hsistate_refines hst st ->
+  exists st',
+     siexec_path ps f st = Some st'
   /\ hsistate_refines hst' st'.
 Proof.
 Admitted.
@@ -261,11 +279,30 @@ Definition hsexec (f: function) (pc:node): option hsstate :=
        | None => {| hinternal := hst; hfinal := hsexec_final i hst.(hsi_local) |}
        end).
 
+(* FIXME - this lemma might be unprovable ? *)
+Lemma hsistate_refines_determ hst st st':
+  hsistate_refines hst st ->
+  hsistate_refines hst st' ->
+  st = st'.
+Proof.
+Admitted.
+
 Lemma hsexec_correct f pc st hst:
   hsexec f pc = Some hst ->
   hsstate_refines hst st ->
   sexec f pc = Some st.
 Proof.
+  unfold hsexec. intros H HREF. explore.
+  unfold sexec. rewrite EQ.
+  destruct (hsiexec_inst i h) eqn:HINST.
+  - destruct HREF as (HIREF & HFREF). simpl in *.
+    eapply hsiexec_path_correct in EQ0; [| apply init_hsistate_correct].
+    destruct EQ0 as (st2 & SIPATH & HIREF2). rewrite SIPATH.
+    erewrite <- hsistate_refines_pceq; eauto. rewrite EQ1.
+    eapply hsiexec_inst_correct in HINST; eauto. destruct HINST as (st' & SINST & HIREF').
+    rewrite SINST. destruct st as (sti & stf). simpl in *.
+    eapply hsistate_refines_determ in HIREF; eauto. congruence.
+  - admit.
 Admitted.
 
 Lemma hsexec_complete f pc st:
