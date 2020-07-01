@@ -13,17 +13,35 @@ Require Import Errors Duplicate.
 Local Open Scope error_monad_scope.
 
 (* Enhanced from kvx/Asmblockgenproof.v *)
-Ltac explore :=
+Ltac explore_hyp :=
   repeat match goal with
-  | [ H : match ?var with | _ => _ end = _ |- _ ] => (let EQ1 := fresh "EQ" in destruct var eqn:EQ1)
+  | [ H : match ?var with | _ => _ end = _ |- _ ] => (let EQ1 := fresh "EQ" in (destruct var eqn:EQ1; try discriminate))
   | [ H : OK _ = OK _ |- _ ] => monadInv H
-  | [ |- context[if ?b then _ else _] ] => (let EQ1 := fresh "EQ" in destruct b eqn:EQ1)
-  | [ |- context[match ?m with | _ => _ end] ] => destruct m
-  | [ |- context[match ?m as _ return _ with | _ => _ end]] => destruct m
   | [ H : bind _ _ = OK _ |- _ ] => monadInv H
   | [ H : Error _ = OK _ |- _ ] => inversion H
+  | [ H : Some _ = Some _ |- _ ] => inv H
   | [ x : unit |- _ ] => destruct x
   end.
+
+Ltac explore := explore_hyp;
+  repeat match goal with
+  | [ |- context[if ?b then _ else _] ] => (let EQ1 := fresh "IEQ" in destruct b eqn:EQ1)
+  | [ |- context[match ?m with | _ => _ end] ] => (let DEQ1 := fresh "DEQ" in destruct m eqn:DEQ1)
+  | [ |- context[match ?m as _ return _ with | _ => _ end]] => (let DREQ1 := fresh "DREQ" in destruct m eqn:DREQ1)
+  end.
+
+(* Ltac explore :=
+  repeat match goal with
+  | [ H : match ?var with | _ => _ end = _ |- _ ] => (let EQ1 := fresh "EQ" in (destruct var eqn:EQ1; try discriminate))
+  | [ H : OK _ = OK _ |- _ ] => monadInv H
+  | [ |- context[if ?b then _ else _] ] => (let EQ1 := fresh "IEQ" in destruct b eqn:EQ1)
+  | [ |- context[match ?m with | _ => _ end] ] => (let DEQ1 := fresh "DEQ" in destruct m eqn:DEQ1)
+  | [ |- context[match ?m as _ return _ with | _ => _ end]] => (let DREQ1 := fresh "DREQ" in destruct m eqn:DREQ1)
+  | [ H : bind _ _ = OK _ |- _ ] => monadInv H
+  | [ H : Error _ = OK _ |- _ ] => inversion H
+  | [ H : Some _ = Some _ |- _ ] => inv H
+  | [ x : unit |- _ ] => destruct x
+  end. *)
 
 (* NOTE for the implementation of the symbolic execution.
    It is important to remove dependency of Op on memory.
@@ -499,8 +517,6 @@ Proof.
   try_simplify_someHyps.
 Qed.
 
-(* TODO - continue updating the rest *)
-
 Lemma slocal_set_sreg_preserves_sabort_local ge sp st rs0 m0 r sv:
   sabort_local ge sp st rs0 m0 ->
   sabort_local ge sp (slocal_set_sreg st r sv) rs0 m0.
@@ -517,16 +533,6 @@ Lemma slocal_set_smem_preserves_sabort_local ge sp st rs0 m0 m:
 Proof.
   unfold sabort_local. simpl; intuition.
 Qed.
-
-Lemma sist_set_local_preserves_sabort ge sp rs0 m0 st st' loc' pc':
-  sist_set_local st pc' loc' = Some st' ->
-  sabort ge sp st rs0 m0 ->
-  sabort ge sp st' rs0 m0.
-Proof.
-  intros SSL ABORT. inv SSL. unfold sabort. simpl.
-  destruct ABORT as [(ALLF & ABORTL) | (ext0 & lx0 & ALLFU & ABORTE)].
-  - 
-Abort.
 
 Lemma all_fallthrough_upto_exit_cons ge sp ext lx ext' exits rs m:
   all_fallthrough_upto_exit ge sp ext lx exits rs m ->
@@ -2025,8 +2031,8 @@ Lemma ptree_get_list_nth dm p2: forall lp2 lp1,
 Proof.
   induction lp2.
   - simpl. intros. inv H. simpl in *. discriminate.
-  - intros lp1 PGL n LNZ. simpl in PGL. explore; try discriminate.
-    inv PGL. inv LNZ. destruct (zeq n 0) eqn:ZEQ.
+  - intros lp1 PGL n LNZ. simpl in PGL. explore.
+    inv LNZ. destruct (zeq n 0) eqn:ZEQ.
     + subst. inv H0. exists n0. simpl; constructor; auto.
     + exploit IHlp2; eauto. intros (p1 & LNZ & DMEQ).
       eexists. simpl. rewrite ZEQ.
@@ -2041,8 +2047,8 @@ Lemma ptree_get_list_nth_rev dm p1: forall lp2 lp1,
 Proof.
   induction lp2.
   - simpl. intros. inv H. simpl in *. discriminate.
-  - intros lp1 PGL n LNZ. simpl in PGL. explore; try discriminate.
-    inv PGL. inv LNZ. destruct (zeq n 0) eqn:ZEQ.
+  - intros lp1 PGL n LNZ. simpl in PGL. explore.
+    inv LNZ. destruct (zeq n 0) eqn:ZEQ.
     + subst. inv H0. exists a. simpl; constructor; auto.
     + exploit IHlp2; eauto. intros (p2 & LNZ & DMEQ).
       eexists. simpl. rewrite ZEQ.
