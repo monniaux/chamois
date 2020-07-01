@@ -102,6 +102,12 @@ Definition hsistate_refines (hst: hsistate) (st:sistate): Prop :=
   /\ list_forall2 hsistate_exit_refines (hsi_exits hst) (si_exits st)
   /\ hsistate_local_refines (hsi_local hst) (si_local st).
 
+Lemma hsistate_refines_pceq st hst:
+  hsistate_refines hst st ->
+  (hsi_pc hst) = (si_pc st).
+Proof.
+Admitted.
+
 (** * Symbolic execution of one internal step 
   TODO: to refine symbolic values/symbolic memories with hash-consed symbolic values + non-trapping operations + non-memory dependent operations 
 *)
@@ -169,18 +175,19 @@ Definition hsiexec_inst (i: instruction) (hst: hsistate): option hsistate :=
   | _ => None (* TODO jumptable ? *)
   end.
 
-(* (** Our refinement is correct ; ie it simulates the (non refined) symbolic states *)
-Lemma hsiexec_inst_correct i hst hst':
-  hsiexec_inst i hst = Some hst' -> 
-  forall st, hsistate_refines hst st ->
-  exists st', siexec_inst i st = Some st' /\ hsistate_refines hst' st'.
-Proof.
-Admitted. *)
-
-Lemma hsiexec_inst_none i hst st:
-  hsiexec_inst i hst = None ->
+Lemma hsiexec_inst_none i st hst:
+  siexec_inst i st = None ->
   hsistate_refines hst st ->
-  siexec_inst i st = None. 
+  hsiexec_inst i hst = None.
+Proof.
+Admitted.
+
+Lemma hsiexec_inst_complete i st st' hst:
+  siexec_inst i st = Some st' ->
+  hsistate_refines hst st ->
+  exists hst',
+     hsiexec_inst i hst = Some hst'
+  /\ hsistate_refines hst' st'.
 Proof.
 Admitted.
 
@@ -193,12 +200,14 @@ Fixpoint hsiexec_path (path:nat) (f: function) (hst: hsistate): option hsistate 
     hsiexec_path p f hst1
   end.
 
-(* Lemma hsiexec_path_correct path f hst hst':
-  hsiexec_path path f hst = Some hst' -> 
-  forall ge sp st, hsistate_refines ge sp hst st ->
-  exists st', siexec_path path f st = Some st' /\ hsistate_refines ge sp hst' st'.
+Lemma hsiexec_path_complete ps f st st' hst:
+  siexec_path ps f st = Some st' ->
+  hsistate_refines hst st ->
+  exists hst',
+     hsiexec_path ps f hst = Some hst'
+  /\ hsistate_refines hst' st'.
 Proof.
-Admitted. *)
+Admitted.
 
 Record hsstate := { hinternal:> hsistate; hfinal: sfval }.
 
@@ -252,28 +261,6 @@ Definition hsexec (f: function) (pc:node): option hsstate :=
        | None => {| hinternal := hst; hfinal := hsexec_final i hst.(hsi_local) |}
        end).
 
-(* Lemma hsexec_correct f pc hst:
-  hsexec f pc = Some hst -> forall ge sp,
-  exists st', sexec f pc = Some st' /\ hsstate_refines ge sp hst st'.
-Proof.
-  unfold hsexec. intros. explore_hyp.
-  eapply hsiexec_path_correct in EQ0; [|eapply init_hsistate_correct].
-  destruct EQ0 as (st & EPATH & SISREF).
-  destruct (hsiexec_inst i h) eqn:HEINST.
-  - eapply hsiexec_inst_correct in HEINST; eauto.
-    destruct HEINST as (st' & EINST & SISREF').
-    destruct SISREF as (PCEQ & EXREF & LOCREF).
-    destruct SISREF' as (PCEQ' & EXREF' & LOCREF').
-    eexists. constructor.
-    + unfold sexec. rewrite EQ. rewrite EPATH. rewrite <- PCEQ. rewrite EQ1. reflexivity.
-    + rewrite EINST. constructor; auto. constructor; [|constructor]; simpl; eauto.
-  - eapply hsiexec_inst_none in HEINST; eauto. assert (SISREF' := SISREF).
-    destruct SISREF' as (PCEQ & EXREF & LOCREF).
-    eexists. constructor.
-    + unfold sexec. rewrite EQ. rewrite EPATH. rewrite <- PCEQ. rewrite EQ1. reflexivity.
-    + rewrite HEINST. erewrite hsexec_final_correct; eauto. constructor; simpl; auto.
-Qed. *)
-
 Lemma hsexec_correct f pc st hst:
   hsexec f pc = Some hst ->
   hsstate_refines hst st ->
@@ -285,7 +272,19 @@ Lemma hsexec_complete f pc st:
   sexec f pc = Some st ->
   exists hst, hsexec f pc = Some hst /\ hsstate_refines hst st.
 Proof.
-Admitted.
+  unfold sexec. intro. explore_hyp.
+  eapply hsiexec_path_complete in EQ0; [| apply init_hsistate_correct].
+  destruct EQ0 as (hst & HPATH & HREF).
+  eexists. constructor.
+  + unfold hsexec. rewrite EQ. rewrite HPATH.
+    erewrite hsistate_refines_pceq; eauto. rewrite EQ1. reflexivity.
+  + destruct (siexec_inst i s) eqn:EINST.
+    - eapply hsiexec_inst_complete in EINST; eauto. destruct EINST as (hst' & HEINST & HREF').
+      rewrite HEINST. constructor; auto.
+    - eapply hsiexec_inst_none in EINST; eauto. rewrite EINST.
+      constructor; auto. simpl.
+      destruct HREF as (_ & _ & HLREF). apply hsexec_final_correct. assumption.
+Qed.
 
 Definition hsstate_simu dm f (hst1 hst2: hsstate): Prop :=
   forall st1,
