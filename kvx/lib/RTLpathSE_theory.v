@@ -43,22 +43,12 @@ Ltac explore := explore_hyp;
   | [ x : unit |- _ ] => destruct x
   end. *)
 
-(* NOTE for the implementation of the symbolic execution.
-   It is important to remove dependency of Op on memory.
-   Here is an way to formalize this 
-
-Parameter mem_irrel: operation -> bool.
-Hypothesis eval_operation_mem_irrel: forall (ge: RTL.genv) sp o args m1 m2, mem_irrel o = true -> eval_operation ge sp o args m1 = eval_operation ge sp o args m2.
-
-*)
-
 (** * Syntax and semantics of symbolic values *)
 
-(* FIXME - might have to add non trapping loads *)
 (* symbolic value *)
 Inductive sval :=
   | Sinput (r: reg)
-  | Sop (op:operation) (lsv: list_sval)  (sm: smem) (* TODO for the implementation: add an additionnal case without dependency on sm*)
+  | Sop (op:operation) (lsv: list_sval)  (sm: smem)
   | Sload (sm: smem) (trap: trapping_mode) (chunk:memory_chunk) (addr:addressing) (lsv:list_sval) 
 with list_sval := 
   | Snil
