@@ -23,7 +23,7 @@ Record hsistate_local :=
   { 
     (** [hsi_lsmem] represents the list of smem symbolic evaluations.
         The first one of the list is the current smem *)
-    hsi_lsmem: list smem;
+    hsi_lsmem:> list smem;
     (** For the values in registers:
         1) we store a list of sval evaluations
         2) we encode the symbolic regset by a PTree *)
@@ -44,15 +44,15 @@ Definition hsi_sreg_eval ge sp (hst: PTree.t sval) r rs0 m0: option val :=
    | Some sv => seval_sval ge sp sv rs0 m0
    end.
 
-Definition hsi_smem_get (hst: hsistate_local): smem :=
-   match hsi_lsmem hst with 
+Definition hsi_smem_get (hst: list smem): smem :=
+   match hst with 
    | nil => Sinit
    | sm::_ => sm
    end.
 
 (* NB: short cut for (seval_smem ge sp (hsi_smem_get hst) rs0 m0) *)
-Definition hsi_smem_eval ge sp (hst: hsistate_local) rs0 m0 : option mem :=
-   match hsi_lsmem hst with 
+Definition hsi_smem_eval ge sp (hst: list smem) rs0 m0 : option mem :=
+   match hst with 
    | nil => Some m0
    | sm::_ => seval_smem ge sp sm rs0 m0
    end.
@@ -64,8 +64,8 @@ Definition sok_local (ge: RTL.genv) (sp:val) (st: sistate_local) (rs0: regset) (
   /\ forall (r: reg), seval_sval ge sp (si_sreg st r) rs0 m0 <> None.
 
 Definition hsok_local ge sp (hst: hsistate_local) rs0 m0: Prop :=
-     forall sv, List.In sv (hsi_ok_lsval hst) -> seval_sval ge sp sv rs0 m0 <> None
-  /\ forall sm, List.In sm (hsi_lsmem hst) -> seval_smem ge sp sm rs0 m0 <> None.
+     (forall sv, List.In sv (hsi_ok_lsval hst) -> seval_sval ge sp sv rs0 m0 <> None)
+  /\ (forall sm, List.In sm (hsi_lsmem hst) -> seval_smem ge sp sm rs0 m0 <> None).
 
 (* refinement link between a (st: sistate_local) and (hst: hsistate_local) *)
 Definition hsistate_local_refines ge sp rs0 m0 (hst: hsistate_local) (st: sistate_local) :=
@@ -99,7 +99,7 @@ Proof.
 Admitted.
 
 (** * Symbolic execution of one internal step 
-  TODO: to refine symbolic values/symbolic memories with hash-consed symbolic values + non-trapping operations + non-memory dependent operations 
+  TODO: to refine symbolic values/symbolic memories with hash-consed symbolic values
 *)
 
 Definition hslocal_set_smem (hst:hsistate_local) (sm:smem) :=
@@ -108,28 +108,53 @@ Definition hslocal_set_smem (hst:hsistate_local) (sm:smem) :=
      hsi_sreg:= hsi_sreg hst
   |}.
 
+Lemma hsok_local_set_mem hst sm ge sp rs0 m0:
+  hsok_local ge sp (hslocal_set_smem hst sm) rs0 m0 
+  <-> (hsok_local ge sp hst rs0 m0 /\ seval_smem ge sp sm rs0 m0 <> None).
+Proof.
+  unfold hslocal_set_smem, hsok_local; simpl; intuition (subst; eauto).
+Qed.
+
+Lemma sok_local_set_mem st sm ge sp rs0 m0:
+  sok_local ge sp (slocal_set_smem st sm) rs0 m0 
+  <-> (sok_local ge sp st rs0 m0 /\ seval_smem ge sp sm rs0 m0 <> None).
+Proof.
+  unfold slocal_set_smem, sok_local; simpl; intuition (subst; eauto).
+Qed.
+
+Lemma hslocal_set_mem_correct ge sp rs0 m0 hst st sm:
+  hsistate_local_refines ge sp rs0 m0 hst st ->
+  hsistate_local_refines ge sp rs0 m0 (hslocal_set_smem hst sm) (slocal_set_smem st sm).
+Proof.
+  unfold hsistate_local_refines. 
+  intros (OK & MEM & VAL); simpl.
+  rewrite hsok_local_set_mem.
+  rewrite sok_local_set_mem.
+  rewrite! OK.
+  intuition.
+Qed.
+
+(* locally new symbolic values during symbolic execution *)
+Inductive root_sval: Type :=
+| Rop (op:operation)
+| Rload (trap: trapping_mode) (chunk:memory_chunk) (addr:addressing)
+.
+
+Definition root_apply (rsv: root_sval) (lsv: list sval) (sm: smem): sval :=
+  match rsv with
+  | Rop op => Sop op (list_sval_inj lsv) sm
+  | Rload trap chunk addr => Sload sm trap chunk addr (list_sval_inj lsv)
+  end.
+Coercion root_apply: root_sval >-> Funclass.
+
 Local Open Scope lazy_bool_scope.
 
-(* naive function but sufficient on small lists *)
-Fixpoint list_sval_expand (l: list_sval): list sval :=
-  match l with
-  | Snil => nil
-  | Scons v l => v::(list_sval_expand l)
-  end.
-
-(* NB: return [false] if the sv cannot fail *)
-Definition may_trap (sv: sval): bool :=
-  match sv with 
-  | Sload _ TRAP _ _ _ => true
-  | Sop op lsv _ => is_trapping_op op ||| negb (Nat.eqb (length (list_sval_expand lsv)) (args_of_operation op))  (* cf. lemma is_trapping_op_sound *)
+(* NB: return [false] if the rsv cannot fail *)
+Definition may_trap (rsv: root_sval) (lsv: list sval) (sm: smem): bool :=
+  match rsv with 
+  | Rop op => is_trapping_op op ||| negb (Nat.eqb (length lsv) (args_of_operation op))  (* cf. lemma is_trapping_op_sound *)
+  | Rload TRAP _ _  => true
   | _ => false
-  end.
-
-Definition ok_on_args (ge: RTL.genv) (sp:val) (sv: sval) (rs0: regset) (m0: mem) : Prop :=
-  match sv with
-  | Sinput r => True
-  | Sop op l sm => seval_list_sval ge sp l rs0 m0 <> None /\ seval_smem ge sp sm rs0 m0 <> None
-  | Sload sm trap chunk addr l => seval_list_sval ge sp l rs0 m0 <> None /\ seval_smem ge sp sm rs0 m0 <> None
   end.
 
 Lemma lazy_orb_negb_false (b1 b2:bool):
@@ -138,55 +163,53 @@ Proof.
   unfold negb; explore; simpl; intuition (try congruence).
 Qed.
 
-Lemma may_trap_correct (ge: RTL.genv) (sp:val) (sv: sval) (rs0: regset) (m0: mem):
-  may_trap sv = false -> 
-  ok_on_args ge sp sv rs0 m0 ->
-  seval_sval ge sp sv rs0 m0 <> None.
+Lemma may_trap_correct (ge: RTL.genv) (sp:val) (rsv: root_sval) (rs0: regset) (m0: mem) (lsv: list sval) (sm: smem):
+  may_trap rsv lsv sm = false -> 
+  seval_list_sval ge sp (list_sval_inj lsv) rs0 m0 <> None ->
+  seval_smem ge sp sm rs0 m0 <> None ->
+  seval_sval ge sp (rsv lsv sm) rs0 m0 <> None.
 Proof.
-  destruct sv; simpl; try congruence.
-  - rewrite lazy_orb_negb_false. intros (TRAP1 & TRAP2) (OK1 & OK2).
+  destruct rsv; simpl; try congruence.
+  - rewrite lazy_orb_negb_false. intros (TRAP1 & TRAP2) OK1 OK2.
     explore; try congruence.
     eapply is_trapping_op_sound; eauto.
     admit. (* TODO *)
-  - intros X (OK1 & OK2).
+  - intros X OK1 OK2.
     explore; try congruence.
 Admitted.
 
 (* simplify a symbolic value before assignment to a register *)
-Definition simplify (sv: sval): sval :=
-  match sv with
-  | Sload sm TRAP chunk addr lsv => Sload sm NOTRAP chunk addr lsv
-  | Sop op lsv sm =>
-     match is_move_operation op (list_sval_expand lsv) with
+Definition simplify (rsv: root_sval) lsv sm: sval :=
+  match rsv with
+  | Rload TRAP chunk addr => Sload sm NOTRAP chunk addr (list_sval_inj lsv)
+  | Rop op =>
+     match is_move_operation op lsv with
      | Some arg => arg  (* optimization of Omove *)
      | None => 
        if op_depends_on_memory op then
-          sv
+          rsv lsv sm
        else
-          Sop op lsv Sinit (* magically remove the dependency on sm ! *)
+          Sop op (list_sval_inj lsv) Sinit (* magically remove the dependency on sm ! *)
      end
-  | _ => sv
+  | _ => rsv lsv sm
   end.
 
-Lemma simplify_correct (ge: RTL.genv) (sp:val) (sv: sval) (rs0: regset) (m0: mem) v:
-  seval_sval ge sp sv rs0 m0 = Some v -> seval_sval ge sp (simplify sv) rs0 m0 = Some v.
+Lemma simplify_correct (rsv: root_sval) lsv sm (ge: RTL.genv) (sp:val) (rs0: regset) (m0: mem) v:
+  seval_sval ge sp (rsv lsv sm) rs0 m0 = Some v -> seval_sval ge sp (simplify rsv lsv sm) rs0 m0 = Some v.
 Proof.
-  destruct sv; simpl; auto.
-  - (* Sop *)
+  destruct rsv; simpl; auto.
+  - (* Rop *)
     destruct (seval_list_sval _ _ _ _) as [args|] eqn: Hargs; try congruence.
     destruct (seval_smem _ _ _ _) as [m|] eqn: Hm; try congruence.
     intros Hv.
-    destruct (is_move_operation op (list_sval_expand lsv)) eqn: Hmove.
+    destruct (is_move_operation _ _) eqn: Hmove.
     + exploit is_move_operation_correct; eauto.
       intros (Hop & Hlsv); subst; simpl in *.
-      destruct lsv as [|v0 lsv]; simpl in *; try congruence.
-      destruct lsv as [|v1 lsv]; simpl in *; try congruence.
-      inversion Hmove; subst; clear Hmove Hlsv.
       explore. auto.
     + clear Hmove; destruct (op_depends_on_memory op) eqn: Hop; simpl; explore; try congruence.
       inversion Hargs; subst.
       erewrite op_depends_on_memory_correct; eauto.
-  - (* Sload *)
+  - (* Rload *)
     destruct trap; simpl; auto.
     destruct (seval_list_sval _ _ _ _) as [args|] eqn: Hargs; try congruence.
     destruct (eval_addressing _ _ _ _) as [a|] eqn: Ha; try congruence.
@@ -215,17 +238,18 @@ Qed.
 (* naive version:
 
 @Cyril: tu peux utiliser la version naive dans un premier temps pour simplifier les preuves...
- 
-Definition naive_hslocal_set_sreg (hst:hsistate_local) (r:reg) (sv:sval) :=
-  {| hsi_lsmem := hsi_lsmem hst;
-     hsi_ok_lsval := sv::(hsi_ok_lsval hst);
-     hsi_sreg:= PTree.set r sv (hsi_sreg hst) |}. 
 *)
 
-Definition hslocal_set_sreg (hst:hsistate_local) (r:reg) (sv:sval) :=
+Definition naive_hslocal_set_sreg (hst:hsistate_local) (r:reg) (rsv:root_sval) lsv sm :=
+  let sv := rsv lsv sm in
   {| hsi_lsmem := hsi_lsmem hst;
-     hsi_ok_lsval := if may_trap sv then sv::(hsi_ok_lsval hst) else hsi_ok_lsval hst;
-     hsi_sreg := red_PTree_set r (simplify sv) (hsi_sreg hst) |}.
+     hsi_ok_lsval := sv::(hsi_ok_lsval hst);
+     hsi_sreg:= PTree.set r sv (hsi_sreg hst) |}.
+
+Definition hslocal_set_sreg (hst:hsistate_local) (r:reg) (rsv:root_sval) lsv sm :=
+  {| hsi_lsmem := hsi_lsmem hst;
+     hsi_ok_lsval := if may_trap rsv lsv sm then (rsv lsv sm)::(hsi_ok_lsval hst) else hsi_ok_lsval hst;
+     hsi_sreg := red_PTree_set r (simplify rsv lsv sm) (hsi_sreg hst) |}.
 
 Definition hsist_set_local (hst: hsistate) (pc: node) (nxt: hsistate_local): option hsistate :=
    Some {| hsi_pc := pc; hsi_exits := hst.(hsi_exits); hsi_local:= nxt |}.
@@ -236,18 +260,18 @@ Definition hsiexec_inst (i: instruction) (hst: hsistate): option hsistate :=
       hsist_set_local hst pc' hst.(hsi_local)
   | Iop op args dst pc' =>
       let prev := hst.(hsi_local) in
-      let vargs := list_sval_inj (List.map (hsi_sreg_get prev) args) in
-      let next := hslocal_set_sreg prev dst (Sop op vargs (hsi_smem_get prev)) in
+      let vargs := List.map (hsi_sreg_get prev) args in
+      let next := hslocal_set_sreg prev dst (Rop op) vargs (hsi_smem_get prev) in
+      hsist_set_local hst pc' next
+  | Iload trap chunk addr args dst pc' =>
+      let prev := hst.(hsi_local) in
+      let vargs := List.map (hsi_sreg_get prev) args in
+      let next := hslocal_set_sreg prev dst (Rload trap chunk addr) vargs (hsi_smem_get prev) in
       hsist_set_local hst pc' next
   | Istore chunk addr args src pc' =>
       let prev := hst.(hsi_local) in
       let vargs := list_sval_inj (List.map (hsi_sreg_get prev) args) in
       let next := hslocal_set_smem prev (Sstore (hsi_smem_get prev) chunk addr vargs (hsi_sreg_get prev src)) in
-      hsist_set_local hst pc' next
-  | Iload trap chunk addr args dst pc' =>
-      let prev := hst.(hsi_local) in
-      let vargs := list_sval_inj (List.map (hsi_sreg_get prev) args) in
-      let next := hslocal_set_sreg prev dst (Sload (hsi_smem_get prev) trap chunk addr vargs) in
       hsist_set_local hst pc' next
    | Icond cond args ifso ifnot _ =>
       let prev := hst.(hsi_local) in
