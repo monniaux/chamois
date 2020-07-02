@@ -337,9 +337,10 @@ Qed.
 *)
 
 Definition hsstate_simu dm f (hst1 hst2: hsstate): Prop :=
-  forall ge sp rs0 m0 st1 st2,
-  hsstate_refines ge sp rs0 m0 hst1 st1 ->
-  hsstate_refines ge sp rs0 m0 hst2 st2 -> sstate_simu dm f st1 st2.
+  forall ge1 ge2 sp rs0 m0 st1 st2,
+  (forall s : ident, Genv.find_symbol ge2 s = Genv.find_symbol ge1 s) ->
+  hsstate_refines ge1 sp rs0 m0 hst1 st1 ->
+  hsstate_refines ge2 sp rs0 m0 hst2 st2 -> sstate_simu dm f st1 st2.
 
 Definition hsstate_simub (dm: PTree.t node) (f: RTLpath.function) (hst1 hst2: hsstate) := OK tt. (* TODO *)
 
