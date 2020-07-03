@@ -374,7 +374,8 @@ Admitted.
 
 Record hsstate := { hinternal:> hsistate; hfinal: sfval }.
 
-Definition hsstate_refines ge sp rs0 m0 (hst: hsstate) (st:sstate): Prop :=
+(* CS: made hsstate_refines independent of ge, sp, rs0 and m0 *)
+Definition hsstate_refines (hst: hsstate) (st:sstate): Prop := forall ge sp rs0 m0,
   hsistate_refines ge sp rs0 m0 (hinternal hst) (internal st)
   /\ hfinal hst = final st. (* TODO *)
 
@@ -436,7 +437,7 @@ Admitted.
 Lemma hsexec_correct f pc hst:
   hsexec f pc = Some hst ->
   exists st, sexec f pc = Some st /\
-  forall ge sp rs0 m0, hsstate_refines ge sp rs0 m0 hst st.
+    hsstate_refines hst st.
 Admitted.
 (*
 Proof.
@@ -476,10 +477,11 @@ Qed.
 *)
 
 Definition hsstate_simu dm f (hst1 hst2: hsstate): Prop :=
-  forall ge1 ge2 sp rs0 m0 st1 st2,
-  (forall s : ident, Genv.find_symbol ge2 s = Genv.find_symbol ge1 s) ->
-  hsstate_refines ge1 sp rs0 m0 hst1 st1 ->
-  hsstate_refines ge2 sp rs0 m0 hst2 st2 -> sstate_simu dm f st1 st2.
+  forall st1 st2,
+  (* CS: this hypothesis is not needed? *)
+(*   (forall s : ident, Genv.find_symbol ge2 s = Genv.find_symbol ge1 s) -> *)
+  hsstate_refines hst1 st1 ->
+  hsstate_refines hst2 st2 -> sstate_simu dm f st1 st2.
 
 Definition hsstate_simub (dm: PTree.t node) (f: RTLpath.function) (hst1 hst2: hsstate) := OK tt. (* TODO *)
 
@@ -534,8 +536,7 @@ Proof.
   rewrite SEXEC1 in SEXEC; inversion SEXEC; subst.
   eexists; split; eauto.
   eapply hsstate_simub_correct; eauto.
-  (* SB: issue: remaining goals are on the shelf... *)
-Admitted.
+Qed.
 
 Fixpoint simu_check_rec (dm: PTree.t node) (f: RTLpath.function) (tf: RTLpath.function) lm :=
   match lm with
