@@ -131,16 +131,17 @@ Proof.
   unfold hslocal_set_smem, hsok_local; simpl; intuition (subst; eauto).
 Qed.
 
-Lemma hslocal_set_mem_correct ge sp rs0 m0 hst st sm:
+Lemma hslocal_set_mem_correct ge sp rs0 m0 hst st hsm sm:
   hsistate_local_refines ge sp rs0 m0 hst st ->
-  hsistate_local_refines ge sp rs0 m0 (hslocal_set_smem hst sm) (slocal_set_smem st sm).
+  (hsok_local ge sp hst rs0 m0 -> seval_smem ge sp hsm rs0 m0 = seval_smem ge sp sm rs0 m0) ->
+  hsistate_local_refines ge sp rs0 m0 (hslocal_set_smem hst hsm) (slocal_set_smem st sm).
 Proof.
   unfold hsistate_local_refines. 
-  intros (OK & MEM & VAL); simpl.
+  intros (OK & MEM & VAL) HSM; simpl.
   rewrite hsok_local_set_mem.
   rewrite sok_local_set_mem.
   rewrite! OK.
-  intuition.
+  intuition congruence.
 Qed.
 
 (** ** Assignment of local state *)
@@ -274,11 +275,13 @@ Definition hslocal_set_sreg (hst:hsistate_local) (r:reg) (rsv:root_sval) lsv sm 
      hsi_ok_lsval := if may_trap rsv lsv sm then (rsv lsv sm)::(hsi_ok_lsval hst) else hsi_ok_lsval hst;
      hsi_sreg := red_PTree_set r (simplify rsv lsv sm) (hsi_sreg hst) |}.
 
+Definition ok_args hst ge sp rs0 m0 lsv sm :=
+  hsok_local ge sp hst rs0 m0 ->  (seval_list_sval ge sp (list_sval_inj lsv) rs0 m0 <> None /\ seval_smem ge sp sm rs0 m0 <> None).
+
 Lemma hslocal_set_sreg_correct ge sp rs0 m0 hst st r (rsv:root_sval) lsv sm sv':
   hsistate_local_refines ge sp rs0 m0 hst st ->
-  seval_list_sval ge sp (list_sval_inj lsv) rs0 m0 <> None ->
-  seval_smem ge sp sm rs0 m0 <> None ->
-  sv' = rsv lsv sm ->
+  ok_args hst ge sp rs0 m0 lsv sm ->
+  (hsok_local ge sp hst rs0 m0 -> seval_sval ge sp sv' rs0 m0 = seval_sval ge sp (rsv lsv sm) rs0 m0)->
   hsistate_local_refines ge sp rs0 m0 (hslocal_set_sreg hst r rsv lsv sm) (slocal_set_sreg st r sv').
 Admitted.
 
@@ -311,28 +314,7 @@ Definition hsiexec_inst (i: instruction) (hst: hsistate): option hsistate :=
   | _ => None (* TODO jumptable ? *)
   end.
 
-(* SB: est-ce utile ?
-Lemma hsiexec_inst_none ge sp rs0 m0 i st hst:
-  siexec_inst i st = None ->
-  hsistate_refines ge sp rs0 m0 hst st ->
-  hsiexec_inst i hst = None.
-Proof.
-Admitted.
-*)
-
-(* SB: inutile en principe 
-Lemma hsiexec_inst_complete i st st' hst:
-  siexec_inst i st = Some st' ->
-  hsistate_refines hst st ->
-  exists hst',
-     hsiexec_inst i hst = Some hst'
-  /\ hsistate_refines hst' st'.
-Proof.
-Admitted.
-*)
-
-
-Local Hint Resolve hsist_set_local_correct hsistate_refines_imp_local_refines: core.
+Local Hint Resolve hsist_set_local_correct hsistate_refines_imp_local_refines hslocal_set_mem_correct: core.
 
 Lemma hsiexec_inst_correct ge sp rs0 m0 i hst hst' st:
   hsiexec_inst i hst = Some hst' ->
@@ -347,8 +329,18 @@ Proof.
     eapply hsist_set_local_correct; eauto.
     eapply hslocal_set_sreg_correct; eauto.
     + admit. (* TODO *)
+    + simpl. admit. (* TODO *)
+  - (* Iload *) intros REF; eexists; split; eauto.
+    eapply hsist_set_local_correct; eauto.
+    eapply hslocal_set_sreg_correct; eauto.
     + admit. (* TODO *)
-    + simpl. (* TODO *)
+    + simpl. admit. (* TODO *)
+  - (* Istore *) intros REF; eexists; split; eauto.
+    eapply hsist_set_local_correct; eauto.
+    eapply hslocal_set_mem_correct; eauto.
+    admit. (* TODO: the easiest case of all these TODO ? *)
+  - (* Icond *) intros REF; eexists; split; eauto.
+    admit. (* TODO *)
 Admitted.
 
 Fixpoint hsiexec_path (path:nat) (f: function) (hst: hsistate): option hsistate :=
