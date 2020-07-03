@@ -96,30 +96,39 @@ Lemma hsistate_refines_pceq ge sp rs0 m0 st hst:
   hsistate_refines ge sp rs0 m0 hst st ->
   (hsi_pc hst) = (si_pc st).
 Proof.
-Admitted.
+  unfold hsistate_refines; intuition.
+Qed.
+
+Lemma hsistate_refines_imp_local_refines ge sp rs0 m0 hst st:
+   hsistate_refines ge sp rs0 m0 hst st ->
+   hsistate_local_refines ge sp rs0 m0 (hsi_local hst) (si_local st).
+Proof.
+  unfold hsistate_refines; intuition.
+Qed.
 
 (** * Symbolic execution of one internal step 
   TODO: to refine symbolic values/symbolic memories with hash-consed symbolic values
 *)
 
+(** ** Assignment of memory *)
 Definition hslocal_set_smem (hst:hsistate_local) (sm:smem) :=
   {| hsi_lsmem := sm::hsi_lsmem hst;
      hsi_ok_lsval := hsi_ok_lsval hst;
      hsi_sreg:= hsi_sreg hst
   |}.
 
-Lemma hsok_local_set_mem hst sm ge sp rs0 m0:
-  hsok_local ge sp (hslocal_set_smem hst sm) rs0 m0 
-  <-> (hsok_local ge sp hst rs0 m0 /\ seval_smem ge sp sm rs0 m0 <> None).
-Proof.
-  unfold hslocal_set_smem, hsok_local; simpl; intuition (subst; eauto).
-Qed.
-
 Lemma sok_local_set_mem st sm ge sp rs0 m0:
   sok_local ge sp (slocal_set_smem st sm) rs0 m0 
   <-> (sok_local ge sp st rs0 m0 /\ seval_smem ge sp sm rs0 m0 <> None).
 Proof.
   unfold slocal_set_smem, sok_local; simpl; intuition (subst; eauto).
+Qed.
+
+Lemma hsok_local_set_mem hst sm ge sp rs0 m0:
+  hsok_local ge sp (hslocal_set_smem hst sm) rs0 m0 
+  <-> (hsok_local ge sp hst rs0 m0 /\ seval_smem ge sp sm rs0 m0 <> None).
+Proof.
+  unfold hslocal_set_smem, hsok_local; simpl; intuition (subst; eauto).
 Qed.
 
 Lemma hslocal_set_mem_correct ge sp rs0 m0 hst st sm:
@@ -133,6 +142,21 @@ Proof.
   rewrite! OK.
   intuition.
 Qed.
+
+(** ** Assignment of local state *)
+
+Definition hsist_set_local (hst: hsistate) (pc: node) (hnxt: hsistate_local): hsistate :=
+   {| hsi_pc := pc; hsi_exits := hst.(hsi_exits); hsi_local:= hnxt |}.
+
+Lemma hsist_set_local_correct ge sp rs0 m0 hst st pc hnxt nxt:
+  hsistate_refines ge sp rs0 m0 hst st ->
+  hsistate_local_refines ge sp rs0 m0 hnxt nxt ->
+  hsistate_refines ge sp rs0 m0 (hsist_set_local hst pc hnxt) (sist_set_local st pc nxt).
+Proof.
+  unfold hsistate_refines; simpl; intuition.
+Qed.
+
+(** ** Assignment of registers *)
 
 (* locally new symbolic values during symbolic execution *)
 Inductive root_sval: Type :=
@@ -236,43 +260,49 @@ Proof.
 Qed.
 
 (* naive version:
-
-@Cyril: tu peux utiliser la version naive dans un premier temps pour simplifier les preuves...
-*)
+@Cyril: éventuellement, tu peux utiliser la version naive dans un premier temps pour simplifier les preuves...
 
 Definition naive_hslocal_set_sreg (hst:hsistate_local) (r:reg) (rsv:root_sval) lsv sm :=
   let sv := rsv lsv sm in
   {| hsi_lsmem := hsi_lsmem hst;
      hsi_ok_lsval := sv::(hsi_ok_lsval hst);
      hsi_sreg:= PTree.set r sv (hsi_sreg hst) |}.
+*)
 
 Definition hslocal_set_sreg (hst:hsistate_local) (r:reg) (rsv:root_sval) lsv sm :=
   {| hsi_lsmem := hsi_lsmem hst;
      hsi_ok_lsval := if may_trap rsv lsv sm then (rsv lsv sm)::(hsi_ok_lsval hst) else hsi_ok_lsval hst;
      hsi_sreg := red_PTree_set r (simplify rsv lsv sm) (hsi_sreg hst) |}.
 
-Definition hsist_set_local (hst: hsistate) (pc: node) (nxt: hsistate_local): option hsistate :=
-   Some {| hsi_pc := pc; hsi_exits := hst.(hsi_exits); hsi_local:= nxt |}.
+Lemma hslocal_set_sreg_correct ge sp rs0 m0 hst st r (rsv:root_sval) lsv sm sv':
+  hsistate_local_refines ge sp rs0 m0 hst st ->
+  seval_list_sval ge sp (list_sval_inj lsv) rs0 m0 <> None ->
+  seval_smem ge sp sm rs0 m0 <> None ->
+  sv' = rsv lsv sm ->
+  hsistate_local_refines ge sp rs0 m0 (hslocal_set_sreg hst r rsv lsv sm) (slocal_set_sreg st r sv').
+Admitted.
+
+(** ** Execution of one instruction *)
 
 Definition hsiexec_inst (i: instruction) (hst: hsistate): option hsistate := 
   match i with
   | Inop pc' => 
-      hsist_set_local hst pc' hst.(hsi_local)
+      Some (hsist_set_local hst pc' hst.(hsi_local))
   | Iop op args dst pc' =>
       let prev := hst.(hsi_local) in
       let vargs := List.map (hsi_sreg_get prev) args in
       let next := hslocal_set_sreg prev dst (Rop op) vargs (hsi_smem_get prev) in
-      hsist_set_local hst pc' next
+      Some (hsist_set_local hst pc' next)
   | Iload trap chunk addr args dst pc' =>
       let prev := hst.(hsi_local) in
       let vargs := List.map (hsi_sreg_get prev) args in
       let next := hslocal_set_sreg prev dst (Rload trap chunk addr) vargs (hsi_smem_get prev) in
-      hsist_set_local hst pc' next
+      Some (hsist_set_local hst pc' next)
   | Istore chunk addr args src pc' =>
       let prev := hst.(hsi_local) in
       let vargs := list_sval_inj (List.map (hsi_sreg_get prev) args) in
       let next := hslocal_set_smem prev (Sstore (hsi_smem_get prev) chunk addr vargs (hsi_sreg_get prev src)) in
-      hsist_set_local hst pc' next
+      Some (hsist_set_local hst pc' next)
    | Icond cond args ifso ifnot _ =>
       let prev := hst.(hsi_local) in
       let vargs := list_sval_inj (List.map (hsi_sreg_get prev) args) in
@@ -301,6 +331,9 @@ Proof.
 Admitted.
 *)
 
+
+Local Hint Resolve hsist_set_local_correct hsistate_refines_imp_local_refines: core.
+
 Lemma hsiexec_inst_correct ge sp rs0 m0 i hst hst' st:
   hsiexec_inst i hst = Some hst' ->
   hsistate_refines ge sp rs0 m0 hst st ->
@@ -308,6 +341,14 @@ Lemma hsiexec_inst_correct ge sp rs0 m0 i hst hst' st:
      siexec_inst i st = Some st'
   /\ hsistate_refines ge sp rs0 m0 hst' st'.
 Proof.
+  destruct i; simpl; intros STEPI; inversion_clear STEPI; try (discriminate).
+  - (* Inop *) intros REF; eexists; split; eauto.
+  - (* Iop *) intros REF; eexists; split; eauto.
+    eapply hsist_set_local_correct; eauto.
+    eapply hslocal_set_sreg_correct; eauto.
+    + admit. (* TODO *)
+    + admit. (* TODO *)
+    + simpl. (* TODO *)
 Admitted.
 
 Fixpoint hsiexec_path (path:nat) (f: function) (hst: hsistate): option hsistate :=

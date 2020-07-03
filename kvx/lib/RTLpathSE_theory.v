@@ -353,6 +353,7 @@ Proof.
   inversion ABORT as [ABORT1 | [ABORT2 | ABORT3]]; [ | | inv ABORT3]; congruence.
 Qed.
 
+(* TODO: remove this JUNK ?
 Lemma ssem_local_exclude_sabort_exit ge sp st ext lx rs m rs' m':
   ssem_local ge sp (si_local st) rs m rs' m' ->
   all_fallthrough ge sp (si_exits st) rs m ->
@@ -367,6 +368,7 @@ Proof.
     but we NEVER actually evaluated the si_elocal from the sistate_exit ! So we cannot prove
     a lack of abort on the si_elocal.. We must change the definitions *)
 Abort.
+*)
 
 Lemma ssem_local_exclude_sabort ge sp st rs m rs' m':
   ssem_local ge sp (si_local st) rs m rs' m' ->
@@ -464,29 +466,29 @@ Definition slocal_set_smem (st:sistate_local) (sm:smem) :=
      si_sreg:= st.(si_sreg);
      si_smem:= sm |}.
 
-Definition sist_set_local (st: sistate) (pc: node) (nxt: sistate_local): option sistate :=
-   Some {| si_pc := pc; si_exits := st.(si_exits); si_local:= nxt |}.
+Definition sist_set_local (st: sistate) (pc: node) (nxt: sistate_local): sistate :=
+   {| si_pc := pc; si_exits := st.(si_exits); si_local:= nxt |}.
 
 
 Definition siexec_inst (i: instruction) (st: sistate): option sistate := 
   match i with
   | Inop pc' => 
-      sist_set_local st pc' st.(si_local)
+      Some (sist_set_local st pc' st.(si_local))
   | Iop op args dst pc' =>
       let prev := st.(si_local) in
       let vargs := list_sval_inj (List.map prev.(si_sreg) args) in
       let next := slocal_set_sreg prev dst (Sop op vargs prev.(si_smem)) in
-      sist_set_local st pc' next
+      Some (sist_set_local st pc' next)
   | Iload trap chunk addr args dst pc' =>
       let prev := st.(si_local) in
       let vargs := list_sval_inj (List.map prev.(si_sreg) args) in
       let next := slocal_set_sreg prev dst (Sload prev.(si_smem) trap chunk addr vargs) in
-      sist_set_local st pc' next
+      Some (sist_set_local st pc' next)
   | Istore chunk addr args src pc' =>
       let prev := st.(si_local) in
       let vargs := list_sval_inj (List.map prev.(si_sreg) args) in
       let next := slocal_set_smem prev (Sstore prev.(si_smem) chunk addr vargs (prev.(si_sreg) src)) in
-      sist_set_local st pc' next
+      Some (sist_set_local st pc' next)
    | Icond cond args ifso ifnot _ =>
       let prev := st.(si_local) in
       let vargs := list_sval_inj (List.map prev.(si_sreg) args) in
@@ -741,20 +743,11 @@ Fixpoint siexec_path (path:nat) (f: function) (st: sistate): option sistate :=
     siexec_path p f st1
   end.
 
-Lemma sist_set_local_preserves_si_exits st pc loc st':
-  sist_set_local st pc loc = Some st' ->
-  si_exits st' = si_exits st.
-Proof.
-  intros. inv H. simpl. reflexivity.
-Qed.
-
 Lemma siexec_inst_add_exits i st st':
   siexec_inst i st = Some st' ->
   ( si_exits st' = si_exits st \/ exists ext, si_exits st' = ext :: si_exits st ).
 Proof.
-  destruct i; simpl; try discriminate.
-  all: try (intros; left; eapply sist_set_local_preserves_si_exits; eauto; fail).
-  intros. inv H. right. simpl. eauto.
+  destruct i; simpl; intro SISTEP; inversion_clear SISTEP; unfold siexec_inst; simpl; (discriminate || eauto).
 Qed.
 
 Lemma siexec_inst_preserves_allfu ge sp ext lx rs0 m0 st st' i:
@@ -764,8 +757,7 @@ Lemma siexec_inst_preserves_allfu ge sp ext lx rs0 m0 st st' i:
 Proof.
   intros ALLFU SISTEP. destruct ALLFU as (ISTAIL & ALLF).
   constructor; eauto.
-  destruct i; try discriminate; simpl in SISTEP; try (erewrite sist_set_local_preserves_si_exits; eauto; fail).
-  inv SISTEP. simpl. constructor. assumption.
+  destruct i; simpl in SISTEP; inversion_clear SISTEP; simpl; (discriminate || eauto).
 Qed.
 
 Lemma siexec_path_correct_false ge sp f rs0 m0 st' is:
