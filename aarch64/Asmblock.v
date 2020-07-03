@@ -561,8 +561,8 @@ Inductive ar_instruction : Type :=
 
 Inductive basic : Type :=
   | PArith (i: ar_instruction)                                        (**r TODO *)
-  | PLoad (ld: load_rd_a) (rd: ireg) (a: addressing)                  (**r TODO *)
-  | PStore (st: store_rs_a) (r: ireg) (a: addressing)                 (**r TODO *)
+  | PLoad (ld: load_rd_a) (rd: preg) (a: addressing)                  (**r TODO *)
+  | PStore (st: store_rs_a) (r: preg) (a: addressing)                 (**r TODO *)
   | Pallocframe (sz: Z) (linkofs: ptrofs)                             (**r allocate new stack frame *)
   | Pfreeframe (sz: Z) (linkofs: ptrofs)                              (**r deallocate stack frame and restore previous frame *)
   | Ploadsymbol (rd: ireg) (id: ident)                                (**r load the address of [id] *)
@@ -1283,7 +1283,7 @@ Definition exec_cfi (f: function) (cfi: cf_instruction) (rs: regset) (m: mem) : 
       end
   end.
 
-Definition arith_eval_r i :=
+Definition arith_eval_r (i:arith_r): val :=
   match i with
   (* XXX change from ge to lk similar to ADadr change *)
   | Padrp id ofs => symbol_high lk id ofs
