@@ -438,22 +438,23 @@ Lemma hsexec_correct f pc hst:
   hsexec f pc = Some hst ->
   exists st, sexec f pc = Some st /\
     hsstate_refines hst st.
-Admitted.
-(*
 Proof.
-  unfold hsexec. intros H HREF. explore.
+  unfold hsexec. intro. explore_hyp.
   unfold sexec. rewrite EQ.
+  eapply hsiexec_path_correct in EQ0; [| apply init_hsistate_correct].
+  destruct EQ0 as (st0 & SPATH & REF0). rewrite SPATH.
+  erewrite <- hsistate_refines_pceq; eauto. rewrite EQ1.
   destruct (hsiexec_inst i h) eqn:HINST.
-  - destruct HREF as (HIREF & HFREF). simpl in *.
-    eapply hsiexec_path_correct in EQ0; [| apply init_hsistate_correct].
-    destruct EQ0 as (st2 & SIPATH & HIREF2). rewrite SIPATH.
-    erewrite <- hsistate_refines_pceq; eauto. rewrite EQ1.
-    eapply hsiexec_inst_correct in HINST; eauto. destruct HINST as (st' & SINST & HIREF').
-    rewrite SINST. destruct st as (sti & stf). simpl in *.
-    eapply hsistate_refines_determ in HIREF; eauto. congruence.
+  - destruct (siexec_inst i st0) eqn:SINST.
+    + eexists. constructor; [reflexivity|]. constructor; auto. simpl.
+      eapply hsiexec_inst_correct in HINST; eauto. destruct HINST as (st' & SINST' & HREF').
+      assert (s = st') by congruence. subst. admit. (* TODO - issue with scope ! *)
+    + (* absurd case *)
+      eapply hsiexec_inst_correct in HINST; eauto. destruct HINST as (st' & SINST' & _).
+      rewrite SINST in SINST'. discriminate.
   - admit.
 Admitted.
-*)
+
 
 
 (* NB: inutile en principe.
