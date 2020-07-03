@@ -68,7 +68,7 @@ Definition hsok_local ge sp (hst: hsistate_local) rs0 m0: Prop :=
   /\ (forall sm, List.In sm (hsi_lsmem hst) -> seval_smem ge sp sm rs0 m0 <> None).
 
 (* refinement link between a (st: sistate_local) and (hst: hsistate_local) *)
-Definition hsistate_local_refines ge sp rs0 m0 (hst: hsistate_local) (st: sistate_local) :=
+Definition hsistate_local_refines (hst: hsistate_local) (st: sistate_local) := forall ge sp rs0 m0,
      (sok_local ge sp st rs0 m0 <-> hsok_local ge sp hst rs0 m0)
   /\ (hsok_local ge sp hst rs0 m0 -> hsi_smem_eval ge sp hst rs0 m0 = seval_smem ge sp st.(si_smem) rs0 m0)
   /\ (hsok_local ge sp hst rs0 m0 -> forall r, hsi_sreg_eval ge sp hst r rs0 m0 = seval_sval ge sp (si_sreg st r) rs0 m0).
@@ -78,30 +78,30 @@ Definition hsistate_local_refines ge sp rs0 m0 (hst: hsistate_local) (st: sistat
 Record hsistate_exit := mk_hsistate_exit
   { hsi_cond: condition; hsi_scondargs: list_sval; hsi_elocal: hsistate_local; hsi_ifso: node }.
 
-Definition hsistate_exit_refines ge sp rs0 m0 (hext: hsistate_exit) (ext: sistate_exit): Prop :=
+Definition hsistate_exit_refines (hext: hsistate_exit) (ext: sistate_exit): Prop :=
   hsi_cond hext = si_cond ext
   /\ hsi_scondargs hext = si_scondargs ext
-  /\ hsistate_local_refines ge sp rs0 m0 (hsi_elocal hext) (si_elocal ext)
+  /\ hsistate_local_refines (hsi_elocal hext) (si_elocal ext)
   /\ hsi_ifso hext = si_ifso ext.
 
 (** * Syntax and Semantics of symbolic internal state *)
 Record hsistate := { hsi_pc: node; hsi_exits: list hsistate_exit; hsi_local: hsistate_local }.
 
-Definition hsistate_refines ge sp rs0 m0 (hst: hsistate) (st:sistate): Prop :=
+Definition hsistate_refines (hst: hsistate) (st:sistate): Prop :=
   hsi_pc hst = si_pc st
-  /\ list_forall2 (hsistate_exit_refines ge sp rs0 m0) (hsi_exits hst) (si_exits st)
-  /\ hsistate_local_refines ge sp rs0 m0 (hsi_local hst) (si_local st).
+  /\ list_forall2 hsistate_exit_refines (hsi_exits hst) (si_exits st)
+  /\ hsistate_local_refines (hsi_local hst) (si_local st).
 
-Lemma hsistate_refines_pceq ge sp rs0 m0 st hst:
-  hsistate_refines ge sp rs0 m0 hst st ->
+Lemma hsistate_refines_pceq st hst:
+  hsistate_refines hst st ->
   (hsi_pc hst) = (si_pc st).
 Proof.
   unfold hsistate_refines; intuition.
 Qed.
 
-Lemma hsistate_refines_imp_local_refines ge sp rs0 m0 hst st:
-   hsistate_refines ge sp rs0 m0 hst st ->
-   hsistate_local_refines ge sp rs0 m0 (hsi_local hst) (si_local st).
+Lemma hsistate_refines_imp_local_refines hst st:
+   hsistate_refines hst st ->
+   hsistate_local_refines (hsi_local hst) (si_local st).
 Proof.
   unfold hsistate_refines; intuition.
 Qed.
@@ -131,17 +131,32 @@ Proof.
   unfold hslocal_set_smem, hsok_local; simpl; intuition (subst; eauto).
 Qed.
 
-Lemma hslocal_set_mem_correct ge sp rs0 m0 hst st hsm sm:
-  hsistate_local_refines ge sp rs0 m0 hst st ->
-  (hsok_local ge sp hst rs0 m0 -> seval_smem ge sp hsm rs0 m0 = seval_smem ge sp sm rs0 m0) ->
-  hsistate_local_refines ge sp rs0 m0 (hslocal_set_smem hst hsm) (slocal_set_smem st sm).
+Lemma hslocal_set_mem_correct hst st hsm sm:
+  hsistate_local_refines hst st ->
+  (forall ge sp rs0 m0, hsok_local ge sp hst rs0 m0 -> seval_smem ge sp hsm rs0 m0 = seval_smem ge sp sm rs0 m0) ->
+  hsistate_local_refines (hslocal_set_smem hst hsm) (slocal_set_smem st sm).
 Proof.
-  unfold hsistate_local_refines. 
-  intros (OK & MEM & VAL) HSM; simpl.
+  intros LOCREF. intros SMEMEQ.
+  intros ge sp rs0 m0. edestruct LOCREF as (OKEQ & SMEMEQ' & REGEQ). constructor; [|constructor].
+  - rewrite hsok_local_set_mem.
+    rewrite sok_local_set_mem.
+    constructor.
+    + intros (OKL & SMEMN). constructor. 2: rewrite SMEMEQ; auto.
+      all: rewrite <- OKEQ; assumption.
+    + intros (HOKL & HSMEM). rewrite OKEQ. constructor; auto.
+      rewrite <- SMEMEQ; auto.
+  - rewrite hsok_local_set_mem. intros (HOKL & HSMEM).
+    simpl. apply SMEMEQ; assumption.
+  - rewrite hsok_local_set_mem. intros (HOKL & HSMEM).
+    simpl. intuition congruence.
+
+
+(*   unfold hsistate_local_refines. 
+  intros (OK & MEM & VAL) HSM; simpl. intros ge sp rs0 m0.
   rewrite hsok_local_set_mem.
   rewrite sok_local_set_mem.
   rewrite! OK.
-  intuition congruence.
+  intuition congruence. *)
 Qed.
 
 (** ** Assignment of local state *)
@@ -149,10 +164,10 @@ Qed.
 Definition hsist_set_local (hst: hsistate) (pc: node) (hnxt: hsistate_local): hsistate :=
    {| hsi_pc := pc; hsi_exits := hst.(hsi_exits); hsi_local:= hnxt |}.
 
-Lemma hsist_set_local_correct ge sp rs0 m0 hst st pc hnxt nxt:
-  hsistate_refines ge sp rs0 m0 hst st ->
-  hsistate_local_refines ge sp rs0 m0 hnxt nxt ->
-  hsistate_refines ge sp rs0 m0 (hsist_set_local hst pc hnxt) (sist_set_local st pc nxt).
+Lemma hsist_set_local_correct hst st pc hnxt nxt:
+  hsistate_refines hst st ->
+  hsistate_local_refines hnxt nxt ->
+  hsistate_refines (hsist_set_local hst pc hnxt) (sist_set_local st pc nxt).
 Proof.
   unfold hsistate_refines; simpl; intuition.
 Qed.
@@ -278,11 +293,12 @@ Definition hslocal_set_sreg (hst:hsistate_local) (r:reg) (rsv:root_sval) lsv sm 
 Definition ok_args hst ge sp rs0 m0 lsv sm :=
   hsok_local ge sp hst rs0 m0 ->  (seval_list_sval ge sp (list_sval_inj lsv) rs0 m0 <> None /\ seval_smem ge sp sm rs0 m0 <> None).
 
-Lemma hslocal_set_sreg_correct ge sp rs0 m0 hst st r (rsv:root_sval) lsv sm sv':
-  hsistate_local_refines ge sp rs0 m0 hst st ->
+Lemma hslocal_set_sreg_correct hst st r (rsv:root_sval) lsv sm sv':
+  hsistate_local_refines hst st ->
+  (forall ge sp rs0 m0,
   ok_args hst ge sp rs0 m0 lsv sm ->
-  (hsok_local ge sp hst rs0 m0 -> seval_sval ge sp sv' rs0 m0 = seval_sval ge sp (rsv lsv sm) rs0 m0)->
-  hsistate_local_refines ge sp rs0 m0 (hslocal_set_sreg hst r rsv lsv sm) (slocal_set_sreg st r sv').
+  (hsok_local ge sp hst rs0 m0 -> seval_sval ge sp sv' rs0 m0 = seval_sval ge sp (rsv lsv sm) rs0 m0) ) ->
+  hsistate_local_refines (hslocal_set_sreg hst r rsv lsv sm) (slocal_set_sreg st r sv').
 Admitted.
 
 (** ** Execution of one instruction *)
@@ -316,25 +332,25 @@ Definition hsiexec_inst (i: instruction) (hst: hsistate): option hsistate :=
 
 Local Hint Resolve hsist_set_local_correct hsistate_refines_imp_local_refines hslocal_set_mem_correct: core.
 
-Lemma hsiexec_inst_correct ge sp rs0 m0 i hst hst' st:
+Lemma hsiexec_inst_correct i hst hst' st:
   hsiexec_inst i hst = Some hst' ->
-  hsistate_refines ge sp rs0 m0 hst st ->
+  hsistate_refines hst st ->
   exists st',
      siexec_inst i st = Some st'
-  /\ hsistate_refines ge sp rs0 m0 hst' st'.
+  /\ hsistate_refines hst' st'.
 Proof.
   destruct i; simpl; intros STEPI; inversion_clear STEPI; try (discriminate).
   - (* Inop *) intros REF; eexists; split; eauto.
   - (* Iop *) intros REF; eexists; split; eauto.
     eapply hsist_set_local_correct; eauto.
-    eapply hslocal_set_sreg_correct; eauto.
-    + admit. (* TODO *)
-    + simpl. admit. (* TODO *)
+    eapply hslocal_set_sreg_correct; eauto. admit.
+(*     + admit. (* TODO *)
+    + simpl. admit. (* TODO *) *)
   - (* Iload *) intros REF; eexists; split; eauto.
     eapply hsist_set_local_correct; eauto.
-    eapply hslocal_set_sreg_correct; eauto.
-    + admit. (* TODO *)
-    + simpl. admit. (* TODO *)
+    eapply hslocal_set_sreg_correct; eauto. admit.
+(*     + admit. (* TODO *)
+    + simpl. admit. (* TODO *) *)
   - (* Istore *) intros REF; eexists; split; eauto.
     eapply hsist_set_local_correct; eauto.
     eapply hslocal_set_mem_correct; eauto.
@@ -365,18 +381,18 @@ Admitted.
 
 Lemma hsiexec_path_correct ps f hst hst' st:
   hsiexec_path ps f hst = Some hst' ->
-  forall ge sp rs0 m0, hsistate_refines ge sp rs0 m0 hst st ->
+  hsistate_refines hst st ->
   exists st',
      siexec_path ps f st = Some st'
-  /\ hsistate_refines ge sp rs0 m0 hst' st'.
+  /\ hsistate_refines hst' st'.
 Proof.
 Admitted.
 
 Record hsstate := { hinternal:> hsistate; hfinal: sfval }.
 
 (* CS: made hsstate_refines independent of ge, sp, rs0 and m0 *)
-Definition hsstate_refines (hst: hsstate) (st:sstate): Prop := forall ge sp rs0 m0,
-  hsistate_refines ge sp rs0 m0 (hinternal hst) (internal st)
+Definition hsstate_refines (hst: hsstate) (st:sstate): Prop :=
+  hsistate_refines (hinternal hst) (internal st)
   /\ hfinal hst = final st. (* TODO *)
 
 Definition hsexec_final (i: instruction) (prev: hsistate_local): sfval := 
@@ -401,8 +417,8 @@ Definition hsexec_final (i: instruction) (prev: hsistate_local): sfval :=
   | _ => Snone
   end.
 
-Lemma hsexec_final_correct ge sp rs0 m0 hsl sl i:
-  hsistate_local_refines ge sp rs0 m0 hsl sl ->
+Lemma hsexec_final_correct hsl sl i:
+  hsistate_local_refines hsl sl ->
   hsexec_final i hsl = sexec_final i sl.
 Proof.
 Admitted.
@@ -411,8 +427,8 @@ Definition init_hsistate_local := {| hsi_lsmem := Sinit::nil; hsi_ok_lsval := ni
 
 Definition init_hsistate pc := {| hsi_pc := pc; hsi_exits := nil; hsi_local := init_hsistate_local |}.
 
-Remark init_hsistate_correct ge sp rs0 m0 pc:
-  hsistate_refines ge sp rs0 m0 (init_hsistate pc) (init_sistate pc).
+Remark init_hsistate_correct pc:
+  hsistate_refines (init_hsistate pc) (init_sistate pc).
 Proof.
 Admitted.
 
@@ -448,7 +464,7 @@ Proof.
   - destruct (siexec_inst i st0) eqn:SINST.
     + eexists. constructor; [reflexivity|]. constructor; auto. simpl.
       eapply hsiexec_inst_correct in HINST; eauto. destruct HINST as (st' & SINST' & HREF').
-      assert (s = st') by congruence. subst. admit. (* TODO - issue with scope ! *)
+      assert (s = st') by congruence. subst. assumption. (* admit. (* TODO - issue with scope ! *) *)
     + (* absurd case *)
       eapply hsiexec_inst_correct in HINST; eauto. destruct HINST as (st' & SINST' & _).
       rewrite SINST in SINST'. discriminate.
