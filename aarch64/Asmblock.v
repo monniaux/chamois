@@ -282,6 +282,7 @@ Inductive arith_r : Type :=
 .
 
 (* Arithmetic instructions with conditional execution *)
+(* TODO matching case in ar_instruction *)
 Inductive arith_name_c_r : Type :=
   (** Conditional data processing *)
   | Pcset (c: testcond)                                    (**r set to 1/0 if cond is true/false *)
@@ -412,6 +413,7 @@ Inductive arith_name_rrr : Type :=
   | Pudiv (sz: isize)                                 (**r unsigned division *)
 .
 
+(* TODO matching case in ar_instruction *)
 Inductive arith_name_c_rrr : Type :=
   (** Conditional data processing *)
   | Pcsel (c: testcond)                               (**r int conditional move *)
@@ -457,6 +459,7 @@ Inductive arith_name_fff : Type :=
   | Pfsub (sz: fsize)                                (**r subtraction *)
 .
 
+(* TODO matching case in ar_instruction *)
 Inductive arith_name_c_fff : Type :=
   (** Floating-point conditional select *)
   | Pfsel (cond: testcond)
