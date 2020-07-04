@@ -390,14 +390,10 @@ Inductive arith_name_comparison_r : Type :=
   | Ptstimm (sz: isize) (n: Z)                        (**r and, then set flags *)
 .
 
-Inductive arith_name_ff32 : Type :=
+Inductive arith_name_f : Type :=
   (** Floating-point move *)
-  | Pfmovimms                                         (**r load float32 constant *)
-.
-
-Inductive arith_name_ff64 : Type :=
-  (** Floating-point move *)
-  | Pfmovimmd                                         (**r load float64 constant *)
+  | Pfmovimms (f: float32)                            (**r load float32 constant *)
+  | Pfmovimmd (f: float)                              (**r load float64 constant *)
 .
 
 Inductive arith_name_rrr : Type :=
@@ -542,9 +538,8 @@ Inductive ar_instruction : Type :=
   | PArithRspRsp (i : arith_name_rsprsp) (rd r1 : iregsp)
   | PArithWARRRR0 (i : arith_name_w_arrrr0) (rd r1 r2 : ireg) (r3 : ireg0)
   | PArithXARRRR0 (i : arith_name_x_arrrr0) (rd r1 r2 : ireg) (r3 : ireg0)
+  | PArithF (i : arith_name_f) (rd : freg)
   | PArithFF (i : arith_name_ff) (rd rs : freg)
-  | PArithFF32 (i : arith_name_ff32) (rd : freg) (f : float32)
-  | PArithFF64 (i : arith_name_ff64) (rd : freg) (f : float)
   | PArithFR (i : arith_name_fr) (rd : freg) (rs : ireg)
   | PArithSWFR0 (i : arith_name_sw_fr0) (rd : freg) (rs : ireg0)
   | PArithDXFR0 (i : arith_name_dx_fr0) (rd : freg) (rs : ireg0)
@@ -1427,14 +1422,10 @@ Definition arith_eval_ff n v :=
   | Pfneg D => Val.negf v
   end.
 
-Definition arith_eval_ff32 n i :=
-  match n with
-  | Pfmovimms => Vsingle i
-  end.
-
-Definition arith_eval_ff64 n i :=
-  match n with
-  | Pfmovimmd => Vfloat i
+Definition arith_eval_f i :=
+  match i with
+  | Pfmovimms f => Vsingle f
+  | Pfmovimmd f => Vfloat f
   end.
 
 Definition arith_eval_fr n v :=
@@ -1540,9 +1531,8 @@ Definition exec_arith_instr (ai: ar_instruction) (rs: regset): regset :=
   | PArithWARRRR0 n d s1 s2 s3 => rs#d <- (arith_eval_w_arrrr0 n rs#s1 rs#s2 rs##s3)
   | PArithXARRRR0 n d s1 s2 s3 => rs#d <- (arith_eval_x_arrrr0 n rs#s1 rs#s2 rs###s3)
 
+  | PArithF n d => rs#d <- (arith_eval_f n)
   | PArithFF n d s => rs#d <- (arith_eval_ff n rs#s)
-  | PArithFF32 n d i => rs#d <- (arith_eval_ff32 n i)
-  | PArithFF64 n d i => rs#d <- (arith_eval_ff64 n i)
   | PArithFR n d s => rs#d <- (arith_eval_fr n rs#s)
 
   | PArithSWFR0 n d s => rs#d <- (arith_eval_sw_fr0 n rs##s)
