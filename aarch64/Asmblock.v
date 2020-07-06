@@ -377,7 +377,7 @@ Inductive arith_dx_fr0 : Type :=
   | PfmoviDX                                          (**r copy int reg to FP reg *)
 .
 
-Inductive arith_rrr : Type :=
+Inductive arith_ppp : Type :=
   (** Variable shifts *)
   | Pasrv (sz: isize)                                 (**r arithmetic right shift *)
   | Plslv (sz: isize)                                 (**r left shift *)
@@ -388,18 +388,20 @@ Inductive arith_rrr : Type :=
   | Pumulh                                            (**r unsigned multiply high *)
   | Psdiv (sz: isize)                                 (**r signed division *)
   | Pudiv (sz: isize)                                 (**r unsigned division *)
+  (** Integer arithmetic, extending register *)
+  | Paddext (x: extend_op)                            (**r int64-int32 add *)
+  | Psubext (x: extend_op)                            (**r int64-int32 sub *)
+  (** Floating-point arithmetic *)
+  | Pfadd (sz: fsize)                                (**r addition *)
+  | Pfdiv (sz: fsize)                                (**r division *)
+  | Pfmul (sz: fsize)                                (**r multiplication *)
+  | Pfsub (sz: fsize)                                (**r subtraction *)
 .
 
 (* TODO matching case in ar_instruction *)
 Inductive arith_c_rrr : Type :=
   (** Conditional data processing *)
   | Pcsel                                             (**r int conditional move *)
-.
-
-Inductive arith_rsprspr : Type :=
-  (** Integer arithmetic, extending register *)
-  | Paddext (x: extend_op)                            (**r int64-int32 add *)
-  | Psubext (x: extend_op)                            (**r int64-int32 sub *)
 .
 
 Inductive arith_w_rr0r : Type :=
@@ -426,14 +428,6 @@ Inductive arith_x_rr0r : Type :=
   | PeorX (s: shift_op)                               (**r xor *)
   | PorrX (s: shift_op)                               (**r or *)
   | PornX (s: shift_op)                               (**r or-not *)
-.
-
-Inductive arith_fff : Type :=
-  (** Floating-point arithmetic *)
-  | Pfadd (sz: fsize)                                (**r addition *)
-  | Pfdiv (sz: fsize)                                (**r division *)
-  | Pfmul (sz: fsize)                                (**r multiplication *)
-  | Pfsub (sz: fsize)                                (**r subtraction *)
 .
 
 (* TODO matching case in ar_instruction *)
@@ -504,18 +498,16 @@ Inductive ar_instruction : Type :=
   | PArithP (i : arith_p) (rd : preg)
   | PArithCP (i : arith_c_p) (rd : preg) (c : testcond)
   | PArithPP (i : arith_pp) (rd rs : preg)
-  | PArithRRR (i : arith_rrr) (rd r1 r2 : ireg)
+  | PArithPPP (i : arith_ppp) (rd r1 r2 : preg)
   | PArithCRRR (i : arith_c_rrr) (rd r1 r2 : ireg) (c : testcond)
   | PArithWRR0R (i : arith_w_rr0r) (rd : ireg) (r1 : ireg0) (r2 : ireg)
   | PArithXRR0R (i : arith_x_rr0r) (rd : ireg) (r1 : ireg0) (r2 : ireg)
   | PArithWRR0 (i : arith_w_rr0) (rd : ireg) (r1 : ireg0)
   | PArithXRR0 (i : arith_x_rr0) (rd : ireg) (r1 : ireg0)
-  | PArithRspRspR (i : arith_rsprspr) (rd r1 : iregsp) (r2 : ireg)
   | PArithWARRRR0 (i : arith_w_arrrr0) (rd r1 r2 : ireg) (r3 : ireg0)
   | PArithXARRRR0 (i : arith_x_arrrr0) (rd r1 r2 : ireg) (r3 : ireg0)
   | PArithSWFR0 (i : arith_sw_fr0) (rd : freg) (rs : ireg0)
   | PArithDXFR0 (i : arith_dx_fr0) (rd : freg) (rs : ireg0)
-  | PArithFFF (i : arith_fff) (rd r1 r2 : freg)
   | PArithCFFF (i : arith_c_fff) (rd r1 r2 : freg) (c : testcond)
   | PArithAFFF (i : arith_afff) (rd r1 r2 : freg)
   (* Pfmadd and Pfmsub are currently not used by the semantics of aarch64/Asm
@@ -1319,7 +1311,7 @@ Definition arith_eval_pp i v :=
   | Pucvtf D X => Val.maketotal (Val.floatoflongu v)
   end.
 
-Definition arith_eval_rrr i v1 v2 :=
+Definition arith_eval_ppp i v1 v2 :=
   match i with
   | Pasrv W => Val.shr v1 v2
   | Pasrv X => Val.shrl v1 v2
@@ -1335,6 +1327,16 @@ Definition arith_eval_rrr i v1 v2 :=
   | Psdiv X => Val.maketotal (Val.divls v1 v2)
   | Pudiv W => Val.maketotal (Val.divu v1 v2)
   | Pudiv X => Val.maketotal (Val.divlu v1 v2)
+  | Paddext x => Val.addl v1 (eval_extend v2 x)
+  | Psubext x => Val.subl v2 (eval_extend v2 x)
+  | Pfadd S => Val.addfs v1 v2
+  | Pfadd D => Val.addf v1 v2
+  | Pfdiv S => Val.divfs v1 v2
+  | Pfdiv D => Val.divf v1 v2
+  | Pfmul S => Val.mulfs v1 v2
+  | Pfmul D => Val.mulf v1 v2
+  | Pfsub S => Val.subfs v1 v2
+  | Pfsub D => Val.subf v1 v2
   end.
 
 Definition arith_eval_c_rrr (i : arith_c_rrr) (v1 v2 : val) (c : option bool) :=
@@ -1389,12 +1391,6 @@ Definition arith_eval_x_rr0 i v :=
   | PorrimmX n => Val.orl v (Vlong (Int64.repr n))
   end.
 
-Definition arith_eval_rsprspr i v1 v2 :=
-  match i with
-  | Paddext x => Val.addl v1 (eval_extend v2 x)
-  | Psubext x => Val.subl v2 (eval_extend v2 x)
-  end.
-
 (* obtain v3 by rs##r3 *)
 Definition arith_eval_w_arrrr0 i v1 v2 v3 :=
   match i with
@@ -1419,18 +1415,6 @@ Definition arith_eval_sw_fr0 i v :=
 Definition arith_eval_dx_fr0 i v :=
   match i with
   | PfmoviDX => float64_of_bits v
-  end.
-
-Definition arith_eval_fff i v1 v2 :=
-  match i with
-  | Pfadd S => Val.addfs v1 v2
-  | Pfadd D => Val.addf v1 v2
-  | Pfdiv S => Val.divfs v1 v2
-  | Pfdiv D => Val.divf v1 v2
-  | Pfmul S => Val.mulfs v1 v2
-  | Pfmul D => Val.mulf v1 v2
-  | Pfsub S => Val.subfs v1 v2
-  | Pfsub D => Val.subf v1 v2
   end.
 
 Definition arith_eval_c_fff (i : arith_c_fff) (v1 v2 : val) (c : option bool) :=
@@ -1487,7 +1471,7 @@ Definition exec_arith_instr (ai: ar_instruction) (rs: regset): regset :=
   | PArithP i d => rs#d <- (arith_eval_p i)
   | PArithCP i d c => rs#d <- (arith_eval_c_p i (eval_testcond c rs))
   | PArithPP i d s => rs#d <- (arith_eval_pp i rs#s)
-  | PArithRRR i d s1 s2 => rs#d <- (arith_eval_rrr i rs#s1 rs#s2)
+  | PArithPPP i d s1 s2 => rs#d <- (arith_eval_ppp i rs#s1 rs#s2)
   | PArithCRRR i d s1 s2 c => rs#d <- (arith_eval_c_rrr i rs#s1 rs#s2 (eval_testcond c rs))
 
   | PArithWRR0R i d s1 s2 => rs#d <- (arith_eval_w_rr0r i rs##s1 rs#s2)
@@ -1496,15 +1480,12 @@ Definition exec_arith_instr (ai: ar_instruction) (rs: regset): regset :=
   | PArithWRR0 i d s => rs#d <- (arith_eval_w_rr0 i rs##s)
   | PArithXRR0 i d s => rs#d <- (arith_eval_x_rr0 i rs###s)
 
-  | PArithRspRspR i d s1 s2 => rs#d <- (arith_eval_rsprspr i rs#s1 rs#s2)
-
   | PArithWARRRR0 i d s1 s2 s3 => rs#d <- (arith_eval_w_arrrr0 i rs#s1 rs#s2 rs##s3)
   | PArithXARRRR0 i d s1 s2 s3 => rs#d <- (arith_eval_x_arrrr0 i rs#s1 rs#s2 rs###s3)
 
   | PArithSWFR0 i d s => rs#d <- (arith_eval_sw_fr0 i rs##s)
   | PArithDXFR0 i d s => rs#d <- (arith_eval_dx_fr0 i rs###s)
 
-  | PArithFFF i d s1 s2 => rs#d <- (arith_eval_fff i rs#s1 rs#s2)
   | PArithCFFF i d s1 s2 c => rs#d <- (arith_eval_c_fff i rs#s1 rs#s2 (eval_testcond c rs))
   | PArithAFFF i d s1 s2 => rs#d <- (arith_eval_afff i rs#s1 rs#s2)
 
