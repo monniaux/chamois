@@ -62,6 +62,9 @@ Coercion RR1: ireg >-> iregsp.
 Lemma ireg_eq: forall (x y: ireg), {x=y} + {x<>y}.
 Proof. decide equality. Defined.
 
+Lemma iregsp_eq: forall (x y: iregsp), {x=y} + {x<>y}.
+Proof. decide equality; apply ireg_eq. Defined.
+
 (** In assembly files, [Dn] denotes the low 64-bit of a vector register,
     and [Sn] the low 32 bits. *)
 
@@ -88,18 +91,19 @@ Proof. decide equality. Defined.
 (** We model the following registers of the ARM architecture. *)
 
 Inductive preg: Type :=
-  | IR: ireg -> preg   (**r 64- or 32-bit integer registers *)
-  | FR: freg -> preg   (**r double- or single-precision float registers *)
-  | CR: crbit -> preg  (**r bits in the condition register *)
-  | SP: preg           (**r register X31 used as stack pointer *)
-  | PC: preg.          (**r program counter *)
+  | IR: iregsp -> preg   (**r 64- or 32-bit integer registers *)
+  | FR: freg -> preg     (**r double- or single-precision float registers *)
+  | CR: crbit -> preg    (**r bits in the condition register *)
+  | PC: preg.            (**r program counter *)
 
-Coercion IR: ireg >-> preg.
+(* XXX: ireg no longer coerces to preg *)
+Coercion IR: iregsp >-> preg.
+Definition SP:preg := XSP.
 Coercion FR: freg >-> preg.
 Coercion CR: crbit >-> preg.
 
 Lemma preg_eq: forall (x y: preg), {x=y} + {x<>y}.
-Proof. decide equality. apply ireg_eq. apply freg_eq. apply crbit_eq. Defined.
+Proof. decide equality. apply iregsp_eq. apply freg_eq. apply crbit_eq. Defined.
 
 Module PregEq.
   Definition t := preg.
@@ -110,8 +114,6 @@ Module Pregmap := EMap(PregEq).
 
 Definition preg_of_iregsp (r: iregsp) : preg :=
   match r with RR1 r => IR r | XSP => SP end.
-
-Coercion preg_of_iregsp: iregsp >-> preg.
 
 (** Conventional name for return address ([RA]) *)
 
@@ -271,19 +273,22 @@ Inductive store_rs_a : Type :=
  *   Coercion PStore : st_instruction >-> basic.
  *)
 
-Inductive arith_r : Type :=
+Inductive arith_p : Type :=
   (** PC-relative addressing *)
   | Padrp (id: ident) (ofs: ptrofs)                        (**r set [rd] to high address of [id + ofs] *)
   (** Move wide immediate *)
   | Pmovz (sz: isize) (n: Z) (pos: Z)                      (**r move [n << pos] to [rd] *)
   | Pmovn (sz: isize) (n: Z) (pos: Z)                      (**r move [NOT(n << pos)] to [rd] *)
+  (** Floating-point move *)
+  | Pfmovimms (f: float32)                                 (**r load float32 constant *)
+  | Pfmovimmd (f: float)                                   (**r load float64 constant *)
   (* TODO? move to rri since we need the value of rd
   | Pmovk (sz: isize) (pos: Z)                        (**r insert 16 bits of [n] at [pos] in rd *) *)
 .
 
 (* Arithmetic instructions with conditional execution *)
 (* TODO matching case in ar_instruction *)
-Inductive arith_c_r : Type :=
+Inductive arith_c_p : Type :=
   (** Conditional data processing *)
   | Pcset                                       (**r set to 1/0 if cond is true/false *)
 (*
@@ -291,12 +296,17 @@ Inductive arith_c_r : Type :=
 *)
 .
 
-Inductive arith_comparison_f : Type :=
+Inductive arith_comparison_p : Type :=
   (** Floating-point comparison *)
   | Pfcmp0 (sz: fsize)                                     (**r compare [r1] and [+0.0] *)
+  (** Integer arithmetic, immediate *)
+  | Pcmpimm (sz: isize) (n: Z)                        (**r compare *)
+  | Pcmnimm (sz: isize) (n: Z)                        (**r compare negative *)
+  (** Logical, immediate *)
+  | Ptstimm (sz: isize) (n: Z)                        (**r and, then set flags *)
 .
 
-Inductive arith_rr : Type :=
+Inductive arith_pp : Type :=
   (** Move integer register *)
   | Pmov
   (** PC-relative addressing *)
@@ -313,6 +323,24 @@ Inductive arith_rr : Type :=
   | Prev (sz: isize)                            (**r reverse bytes *)
   | Prev16 (sz: isize)                          (**r reverse bytes in each 16-bit word *)
 *)
+  (** Floating-point move *)
+  | Pfmov
+  (** Floating-point conversions *)
+  | Pfcvtds                                           (**r convert float32 to float64 *)
+  | Pfcvtsd                                           (**r convert float64 to float32 *)
+  (** Floating-point arithmetic *)
+  | Pfabs (sz: fsize)                                 (**r absolute value *)
+  | Pfneg (sz: fsize)                                 (**r negation *)
+  (* Pfsqrt is not used in the semantics of aarch64/asm
+  | Pfsqrt (sz: fsize)                                (**r square root *) *)
+  (** Floating-point conversions *)
+  | Pscvtf (fsz: fsize) (isz: isize)                  (**r convert signed int to float *)
+  | Pucvtf (fsz: fsize) (isz: isize)                  (**r convert unsigned int to float *)
+  | Pfcvtzs (isz: isize) (fsz: fsize)                 (**r convert float to signed int *)
+  | Pfcvtzu (isz: isize) (fsz: fsize)                 (**r convert float to unsigned int *)
+  (** Integer arithmetic, immediate *)
+  | Paddimm (sz: isize) (n: Z)                        (**r addition *)
+  | Psubimm (sz: isize) (n: Z)                        (**r subtraction *)
 .
 
 Inductive arith_comparison_w_r0r : Type :=
@@ -331,38 +359,12 @@ Inductive arith_comparison_x_r0r : Type :=
   | PtstX (s: shift_op)             (**r and, then set flags *)
 .
 
-Inductive arith_comparison_rr : Type :=
+Inductive arith_comparison_pp : Type :=
   (** Integer arithmetic, extending register *)
   | Pcmpext (x: extend_op)                      (**r int64-int32 cmp *)
   | Pcmnext (x: extend_op)                      (**r int64-int32 cmn *)
-.
-
-Inductive arith_ff : Type :=
-  (** Floating-point move *)
-  | Pfmov
-  (** Floating-point conversions *)
-  | Pfcvtds                                           (**r convert float32 to float64 *)
-  | Pfcvtsd                                           (**r convert float64 to float32 *)
-  (** Floating-point arithmetic *)
-  | Pfabs (sz: fsize)                                 (**r absolute value *)
-  | Pfneg (sz: fsize)                                 (**r negation *)
-  (* Pfsqrt is not used in the semantics of aarch64/asm
-  | Pfsqrt (sz: fsize)                                (**r square root *) *)
-.
-
-Inductive arith_comparison_ff : Type :=
   (** Floating-point comparison *)
   | Pfcmp (sz: fsize)                                 (**r compare [r1] and [r2] *)
-.
-
-(* TODO? Can arith_fr and arith_rf be collapsed into one type
- * (switching the argument order when evaluating for one of them)?
- * Or must these be two different types since the target register is
- * either an integer or a floating point register? *)
-Inductive arith_fr : Type :=
-  (** Floating-point conversions *)
-  | Pscvtf (fsz: fsize) (isz: isize)                  (**r convert signed int to float *)
-  | Pucvtf (fsz: fsize) (isz: isize)                  (**r convert unsigned int to float *)
 .
 
 Inductive arith_sw_fr0 : Type :=
@@ -375,28 +377,7 @@ Inductive arith_dx_fr0 : Type :=
   | PfmoviDX                                          (**r copy int reg to FP reg *)
 .
 
-Inductive arith_rf : Type := 
-  (** Floating-point conversions *)
-  | Pfcvtzs (isz: isize) (fsz: fsize)                 (**r convert float to signed int *)
-  | Pfcvtzu (isz: isize) (fsz: fsize)                 (**r convert float to unsigned int *)
-.
-
-
-Inductive arith_comparison_r : Type :=
-  (** Integer arithmetic, immediate *)
-  | Pcmpimm (sz: isize) (n: Z)                        (**r compare *)
-  | Pcmnimm (sz: isize) (n: Z)                        (**r compare negative *)
-  (** Logical, immediate *)
-  | Ptstimm (sz: isize) (n: Z)                        (**r and, then set flags *)
-.
-
-Inductive arith_f : Type :=
-  (** Floating-point move *)
-  | Pfmovimms (f: float32)                            (**r load float32 constant *)
-  | Pfmovimmd (f: float)                              (**r load float64 constant *)
-.
-
-Inductive arith_rrr : Type :=
+Inductive arith_ppp : Type :=
   (** Variable shifts *)
   | Pasrv (sz: isize)                                 (**r arithmetic right shift *)
   | Plslv (sz: isize)                                 (**r left shift *)
@@ -407,18 +388,21 @@ Inductive arith_rrr : Type :=
   | Pumulh                                            (**r unsigned multiply high *)
   | Psdiv (sz: isize)                                 (**r signed division *)
   | Pudiv (sz: isize)                                 (**r unsigned division *)
-.
-
-(* TODO matching case in ar_instruction *)
-Inductive arith_c_rrr : Type :=
-  (** Conditional data processing *)
-  | Pcsel                                             (**r int conditional move *)
-.
-
-Inductive arith_rsprspr : Type :=
   (** Integer arithmetic, extending register *)
   | Paddext (x: extend_op)                            (**r int64-int32 add *)
   | Psubext (x: extend_op)                            (**r int64-int32 sub *)
+  (** Floating-point arithmetic *)
+  | Pfadd (sz: fsize)                                (**r addition *)
+  | Pfdiv (sz: fsize)                                (**r division *)
+  | Pfmul (sz: fsize)                                (**r multiplication *)
+  | Pfsub (sz: fsize)                                (**r subtraction *)
+.
+
+Inductive arith_c_ppp : Type :=
+  (** Conditional data processing *)
+  | Pcsel                                             (**r int conditional move *)
+  (** Floating-point conditional select *)
+  | Pfsel
 .
 
 Inductive arith_w_rr0r : Type :=
@@ -445,26 +429,6 @@ Inductive arith_x_rr0r : Type :=
   | PeorX (s: shift_op)                               (**r xor *)
   | PorrX (s: shift_op)                               (**r or *)
   | PornX (s: shift_op)                               (**r or-not *)
-.
-
-Inductive arith_fff : Type :=
-  (** Floating-point arithmetic *)
-  | Pfadd (sz: fsize)                                (**r addition *)
-  | Pfdiv (sz: fsize)                                (**r division *)
-  | Pfmul (sz: fsize)                                (**r multiplication *)
-  | Pfsub (sz: fsize)                                (**r subtraction *)
-.
-
-(* TODO matching case in ar_instruction *)
-Inductive arith_c_fff : Type :=
-  (** Floating-point conditional select *)
-  | Pfsel
-.
-
-Inductive arith_rsprsp : Type :=
-  (** Integer arithmetic, immediate *)
-  | Paddimm (sz: isize) (n: Z)                      (**r addition *)
-  | Psubimm (sz: isize) (n: Z)                      (**r subtraction *)
 .
 
 Inductive arith_w_rr0 : Type :=
@@ -494,22 +458,23 @@ Inductive arith_x_arrrr0 : Type :=
   | PmsubX                                          (**r multiply-sub *)
 .
 
-Inductive arith_afff : Type :=
+Inductive arith_appp : Type :=
   (** Floating-point arithmetic *)
   | Pfnmul (sz: fsize)                              (**r multiply-negate *)
 .
 
-Inductive arith_affff : Type :=
-  (** Floating-point arithmetic *)
-  | Pfmadd (sz: fsize)                              (**r [rd = r3 + r1 * r2] *)
-  | Pfmsub (sz: fsize)                              (**r [rd = r3 - r1 * r2] *)
-.
+(* Currently not used by the semantics of aarch64/Asm
+ * Inductive arith_apppp : Type :=
+ *   (** Floating-point arithmetic *)
+ *   | Pfmadd (sz: fsize)                              (**r [rd = r3 + r1 * r2] *)
+ *   | Pfmsub (sz: fsize)                              (**r [rd = r3 - r1 * r2] *)
+ * .
 
-Inductive arith_aaffff : Type :=
-  (** Floating-point arithmetic *)
-  | Pfnmadd (sz: fsize)                             (**r [rd = - r3 - r1 * r2] *)
-  | Pfnmsub (sz: fsize)                             (**r [rd = - r3 + r1 * r2] *)
-.
+ * Inductive arith_aapppp : Type :=
+ *   (** Floating-point arithmetic *)
+ *   | Pfnmadd (sz: fsize)                             (**r [rd = - r3 - r1 * r2] *)
+ *   | Pfnmsub (sz: fsize)                             (**r [rd = - r3 + r1 * r2] *)
+ * . *)
 
 (* Notes on the naming scheme used here:
  * R: ireg
@@ -526,38 +491,28 @@ Inductive arith_aaffff : Type :=
  *             Instead, the condition register is mutated.
  *)
 Inductive ar_instruction : Type :=
-  | PArithR (i : arith_r) (rd : ireg)
-  | PArithCR (i : arith_c_r) (rd : ireg) (c : testcond)
-  | PArithRR (i : arith_rr) (rd rs : ireg)
-  | PArithRF (i : arith_rf) (rd : ireg) (rs : freg)
-  | PArithRRR (i : arith_rrr) (rd r1 r2 : ireg)
-  | PArithCRRR (i : arith_c_rrr) (rd r1 r2 : ireg) (c : testcond)
+  | PArithP (i : arith_p) (rd : preg)
+  | PArithCP (i : arith_c_p) (rd : preg) (c : testcond)
+  | PArithPP (i : arith_pp) (rd rs : preg)
+  | PArithPPP (i : arith_ppp) (rd r1 r2 : preg)
+  | PArithCPPP (i : arith_c_ppp) (rd r1 r2 : preg) (c : testcond)
   | PArithWRR0R (i : arith_w_rr0r) (rd : ireg) (r1 : ireg0) (r2 : ireg)
   | PArithXRR0R (i : arith_x_rr0r) (rd : ireg) (r1 : ireg0) (r2 : ireg)
   | PArithWRR0 (i : arith_w_rr0) (rd : ireg) (r1 : ireg0)
   | PArithXRR0 (i : arith_x_rr0) (rd : ireg) (r1 : ireg0)
-  | PArithRspRspR (i : arith_rsprspr) (rd r1 : iregsp) (r2 : ireg)
-  | PArithRspRsp (i : arith_rsprsp) (rd r1 : iregsp)
   | PArithWARRRR0 (i : arith_w_arrrr0) (rd r1 r2 : ireg) (r3 : ireg0)
   | PArithXARRRR0 (i : arith_x_arrrr0) (rd r1 r2 : ireg) (r3 : ireg0)
-  | PArithF (i : arith_f) (rd : freg)
-  | PArithFF (i : arith_ff) (rd rs : freg)
-  | PArithFR (i : arith_fr) (rd : freg) (rs : ireg)
   | PArithSWFR0 (i : arith_sw_fr0) (rd : freg) (rs : ireg0)
   | PArithDXFR0 (i : arith_dx_fr0) (rd : freg) (rs : ireg0)
-  | PArithFFF (i : arith_fff) (rd r1 r2 : freg)
-  | PArithCFFF (i : arith_c_fff) (rd r1 r2 : freg) (c : testcond)
-  | PArithAFFF (i : arith_afff) (rd r1 r2 : freg)
+  | PArithAPPP (i : arith_appp) (rd r1 r2 : preg)
   (* Pfmadd and Pfmsub are currently not used by the semantics of aarch64/Asm
-  | PArithAFFFF (i : arith_affff) (rd r1 r2 r3 : freg) *)
+  | PArithAPPPP (i : arith_apppp) (rd r1 r2 r3 : preg) *)
   (* Pfnmadd and Pfnmsub are currently not used by the semantics of aarch64/Asm
-  | PArithAAFFFF (i : arith_aaffff) (rd r1 r2 r3 : freg) *)
-  | PArithComparisonRR (i : arith_comparison_rr) (r1 r2 : ireg)
+  | PArithAAPPPP (i : arith_aapppp) (rd r1 r2 r3 : preg) *)
+  | PArithComparisonPP (i : arith_comparison_pp) (r1 r2 : preg)
   | PArithComparisonWR0R (i : arith_comparison_w_r0r) (r1 : ireg0) (r2 : ireg)
   | PArithComparisonXR0R (i : arith_comparison_x_r0r) (r1 : ireg0) (r2 : ireg)
-  | PArithComparisonR (i : arith_comparison_r) (r1 : ireg)
-  | PArithComparisonF (i: arith_comparison_f) (r1 : freg)
-  | PArithComparisonFF (i : arith_comparison_ff) (rd rs : freg)
+  | PArithComparisonP (i : arith_comparison_p) (r1 : preg)
 .
 
 Inductive basic : Type :=
@@ -1284,21 +1239,23 @@ Definition exec_cfi (f: function) (cfi: cf_instruction) (rs: regset) (m: mem) : 
       end
   end.
 
-Definition arith_eval_r (i:arith_r): val :=
+Definition arith_eval_p (i : arith_p) : val :=
   match i with
-  (* XXX change from ge to lk similar to ADadr change *)
   | Padrp id ofs => symbol_high lk id ofs
   (** Move wide immediate *)
   | Pmovz W n pos => Vint (Int.repr (Z.shiftl n pos))
   | Pmovz X n pos => Vlong (Int64.repr (Z.shiftl n pos))
   | Pmovn W n pos => Vint (Int.repr (Z.lnot (Z.shiftl n pos)))
   | Pmovn X n pos => Vlong (Int64.repr (Z.lnot (Z.shiftl n pos)))
+  (** Floating-point move *)
+  | Pfmovimms f => Vsingle f
+  | Pfmovimmd f => Vfloat f
   (* TODO need to move Pmovk to rri to make rd's old value available
   | Pmovk W pos => insert_in_int rs#rd n pos 16
   | Pmovk X pos => insert_in_long rs#rd n pos 16 *)
   end.
 
-Definition arith_eval_c_r (i : arith_c_r) (c : option bool) : val :=
+Definition arith_eval_c_p (i : arith_c_p) (c : option bool) : val :=
   match i with
   | Pcset =>
     (match c with
@@ -1308,10 +1265,9 @@ Definition arith_eval_c_r (i : arith_c_r) (c : option bool) : val :=
     end)
   end.
 
-Definition arith_eval_rr i v :=
+Definition arith_eval_pp i v :=
   match i with
   | Pmov => v
-  (* XXX change from ge to lk *)
   | Paddadr id ofs => Val.addl v (symbol_low lk id ofs)
   | Psbfiz W r s => Val.shl (Val.sign_ext s v) (Vint r)
   | Psbfiz X r s => Val.shll (Val.sign_ext_l s v) (Vint r)
@@ -1321,11 +1277,13 @@ Definition arith_eval_rr i v :=
   | Pubfiz X r s => Val.shll (Val.zero_ext_l s v) (Vint r)
   | Pubfx W r s => Val.zero_ext s (Val.shru v (Vint r))
   | Pubfx X r s => Val.zero_ext_l s (Val.shrlu v (Vint r))
-  end.
-
-
-Definition arith_eval_rf i v :=
-  match i with
+  | Pfmov => v
+  | Pfcvtds => Val.floatofsingle v
+  | Pfcvtsd => Val.singleoffloat v
+  | Pfabs S => Val.absfs v
+  | Pfabs D => Val.absf v
+  | Pfneg S => Val.negfs v
+  | Pfneg D => Val.negf v
   | Pfcvtzs W S => Val.maketotal (Val.intofsingle v)
   | Pfcvtzs W D => Val.maketotal (Val.intoffloat v)
   | Pfcvtzs X S => Val.maketotal (Val.longofsingle v)
@@ -1334,9 +1292,21 @@ Definition arith_eval_rf i v :=
   | Pfcvtzu W D => Val.maketotal (Val.intuoffloat v)
   | Pfcvtzu X S => Val.maketotal (Val.longuofsingle v)
   | Pfcvtzu X D => Val.maketotal (Val.longuoffloat v)
+  | Paddimm W n => Val.add v (Vint (Int.repr n))
+  | Paddimm X n => Val.addl v (Vlong (Int64.repr n))
+  | Psubimm W n => Val.sub v (Vint (Int.repr n))
+  | Psubimm X n => Val.subl v (Vlong (Int64.repr n))
+  | Pscvtf S W => Val.maketotal (Val.singleofint v)
+  | Pscvtf D W => Val.maketotal (Val.floatofint v)
+  | Pscvtf S X => Val.maketotal (Val.singleoflong v)
+  | Pscvtf D X => Val.maketotal (Val.floatoflong v)
+  | Pucvtf S W => Val.maketotal (Val.singleofintu v)
+  | Pucvtf D W => Val.maketotal (Val.floatofintu v)
+  | Pucvtf S X => Val.maketotal (Val.singleoflongu v)
+  | Pucvtf D X => Val.maketotal (Val.floatoflongu v)
   end.
 
-Definition arith_eval_rrr i v1 v2 :=
+Definition arith_eval_ppp i v1 v2 :=
   match i with
   | Pasrv W => Val.shr v1 v2
   | Pasrv X => Val.shrl v1 v2
@@ -1352,11 +1322,27 @@ Definition arith_eval_rrr i v1 v2 :=
   | Psdiv X => Val.maketotal (Val.divls v1 v2)
   | Pudiv W => Val.maketotal (Val.divu v1 v2)
   | Pudiv X => Val.maketotal (Val.divlu v1 v2)
+  | Paddext x => Val.addl v1 (eval_extend v2 x)
+  | Psubext x => Val.subl v2 (eval_extend v2 x)
+  | Pfadd S => Val.addfs v1 v2
+  | Pfadd D => Val.addf v1 v2
+  | Pfdiv S => Val.divfs v1 v2
+  | Pfdiv D => Val.divf v1 v2
+  | Pfmul S => Val.mulfs v1 v2
+  | Pfmul D => Val.mulf v1 v2
+  | Pfsub S => Val.subfs v1 v2
+  | Pfsub D => Val.subf v1 v2
   end.
 
-Definition arith_eval_c_rrr (i : arith_c_rrr) (v1 v2 : val) (c : option bool) :=
+Definition arith_eval_c_ppp (i : arith_c_ppp) (v1 v2 : val) (c : option bool) :=
   match i with
   | Pcsel =>
+    (match c with
+    | Some true => v1
+    | Some false => v2
+    | None => Vundef
+    end)
+  | Pfsel =>
     (match c with
     | Some true => v1
     | Some false => v2
@@ -1406,20 +1392,6 @@ Definition arith_eval_x_rr0 i v :=
   | PorrimmX n => Val.orl v (Vlong (Int64.repr n))
   end.
 
-Definition arith_eval_rsprspr i v1 v2 :=
-  match i with
-  | Paddext x => Val.addl v1 (eval_extend v2 x)
-  | Psubext x => Val.subl v2 (eval_extend v2 x)
-  end.
-
-Definition arith_eval_rsprsp i v :=
-  match i with
-  | Paddimm W n => Val.add v (Vint (Int.repr n))
-  | Paddimm X n => Val.addl v (Vlong (Int64.repr n))
-  | Psubimm W n => Val.sub v (Vint (Int.repr n))
-  | Psubimm X n => Val.subl v (Vlong (Int64.repr n))
-  end.
-
 (* obtain v3 by rs##r3 *)
 Definition arith_eval_w_arrrr0 i v1 v2 v3 :=
   match i with
@@ -1434,35 +1406,6 @@ Definition arith_eval_x_arrrr0 i v1 v2 v3 :=
   | PmsubX => Val.subl v3 (Val.mull v1 v2)
   end.
 
-Definition arith_eval_ff i v :=
-  match i with
-  | Pfmov => v
-  | Pfcvtds => Val.floatofsingle v
-  | Pfcvtsd => Val.singleoffloat v
-  | Pfabs S => Val.absfs v
-  | Pfabs D => Val.absf v
-  | Pfneg S => Val.negfs v
-  | Pfneg D => Val.negf v
-  end.
-
-Definition arith_eval_f i :=
-  match i with
-  | Pfmovimms f => Vsingle f
-  | Pfmovimmd f => Vfloat f
-  end.
-
-Definition arith_eval_fr i v :=
-  match i with
-  | Pscvtf S W => Val.maketotal (Val.singleofint v)
-  | Pscvtf D W => Val.maketotal (Val.floatofint v)
-  | Pscvtf S X => Val.maketotal (Val.singleoflong v)
-  | Pscvtf D X => Val.maketotal (Val.floatoflong v)
-  | Pucvtf S W => Val.maketotal (Val.singleofintu v)
-  | Pucvtf D W => Val.maketotal (Val.floatofintu v)
-  | Pucvtf S X => Val.maketotal (Val.singleoflongu v)
-  | Pucvtf D X => Val.maketotal (Val.floatoflongu v)
-  end.
-
 (* obtain v via rs##r1 *)
 Definition arith_eval_sw_fr0 i v :=
   match i with
@@ -1475,38 +1418,17 @@ Definition arith_eval_dx_fr0 i v :=
   | PfmoviDX => float64_of_bits v
   end.
 
-Definition arith_eval_fff i v1 v2 :=
-  match i with
-  | Pfadd S => Val.addfs v1 v2
-  | Pfadd D => Val.addf v1 v2
-  | Pfdiv S => Val.divfs v1 v2
-  | Pfdiv D => Val.divf v1 v2
-  | Pfmul S => Val.mulfs v1 v2
-  | Pfmul D => Val.mulf v1 v2
-  | Pfsub S => Val.subfs v1 v2
-  | Pfsub D => Val.subf v1 v2
-  end.
-
-Definition arith_eval_c_fff (i : arith_c_fff) (v1 v2 : val) (c : option bool) :=
-  match i with
-  | Pfsel =>
-    (match c with
-    | Some true => v1
-    | Some false => v2
-    | None => Vundef
-    end)
-  end.
-
-Definition arith_eval_afff i v1 v2 :=
+Definition arith_eval_appp i v1 v2 :=
   match i with
   | Pfnmul S => Val.negfs (Val.mulfs v1 v2)
   | Pfnmul D => Val.negf (Val.mulf v1 v2)
   end.
 
-Definition arith_prepare_comparison_rr i (v1 v2 : val) :=
+Definition arith_prepare_comparison_pp i (v1 v2 : val) :=
   match i with
   | Pcmpext x => (v1, (eval_extend v2 x))
   | Pcmnext x => (v1, (Val.negl (eval_extend v2 x)))
+  | Pfcmp _ => (v1, v2)
   end.
 
 Definition arith_prepare_comparison_w_r0r i v1 v2 :=
@@ -1523,7 +1445,7 @@ Definition arith_prepare_comparison_x_r0r i v1 v2 :=
   | PtstX s => ((Val.andl v1 (eval_shift_op_long v2 s)), (Vlong Int64.zero))
   end.
 
-Definition arith_prepare_comparison_r i v :=
+Definition arith_prepare_comparison_p i v :=
   match i with
   | Pcmpimm W n => (v, (Vint (Int.repr n)))
   | Pcmpimm X n => (v, (Vlong (Int64.repr n)))
@@ -1531,28 +1453,17 @@ Definition arith_prepare_comparison_r i v :=
   | Pcmnimm X n => (v, (Vlong (Int64.neg (Int64.repr n))))
   | Ptstimm W n => ((Val.and v (Vint (Int.repr n))), (Vint Int.zero))
   | Ptstimm X n => ((Val.andl v (Vlong (Int64.repr n))), (Vlong Int64.zero))
-  end.
-
-(* Without val annotation unification fails *)
-Definition arith_prepare_comparison_f i (v : val) :=
-  match i with
   | Pfcmp0 S => (v, (Vsingle Float32.zero))
   | Pfcmp0 D => (v, (Vfloat Float.zero))
   end.
 
-Definition arith_prepare_comparison_ff i (v1 v2 : val) :=
-  match i with
-  | Pfcmp _ => (v1, v2)
-  end.
-
 Definition exec_arith_instr (ai: ar_instruction) (rs: regset): regset :=
   match ai with
-  | PArithR i d => rs#d <- (arith_eval_r i)
-  | PArithCR i d c => rs#d <- (arith_eval_c_r i (eval_testcond c rs))
-  | PArithRR i d s => rs#d <- (arith_eval_rr i rs#s)
-  | PArithRF i d s => rs#d <- (arith_eval_rf i rs#s)
-  | PArithRRR i d s1 s2 => rs#d <- (arith_eval_rrr i rs#s1 rs#s2)
-  | PArithCRRR i d s1 s2 c => rs#d <- (arith_eval_c_rrr i rs#s1 rs#s2 (eval_testcond c rs))
+  | PArithP i d => rs#d <- (arith_eval_p i)
+  | PArithCP i d c => rs#d <- (arith_eval_c_p i (eval_testcond c rs))
+  | PArithPP i d s => rs#d <- (arith_eval_pp i rs#s)
+  | PArithPPP i d s1 s2 => rs#d <- (arith_eval_ppp i rs#s1 rs#s2)
+  | PArithCPPP i d s1 s2 c => rs#d <- (arith_eval_c_ppp i rs#s1 rs#s2 (eval_testcond c rs))
 
   | PArithWRR0R i d s1 s2 => rs#d <- (arith_eval_w_rr0r i rs##s1 rs#s2)
   | PArithXRR0R i d s1 s2 => rs#d <- (arith_eval_x_rr0r i rs###s1 rs#s2)
@@ -1560,50 +1471,35 @@ Definition exec_arith_instr (ai: ar_instruction) (rs: regset): regset :=
   | PArithWRR0 i d s => rs#d <- (arith_eval_w_rr0 i rs##s)
   | PArithXRR0 i d s => rs#d <- (arith_eval_x_rr0 i rs###s)
 
-  | PArithRspRspR i d s1 s2 => rs#d <- (arith_eval_rsprspr i rs#s1 rs#s2)
-  | PArithRspRsp i d s => rs#d <- (arith_eval_rsprsp i rs#s)
-
   | PArithWARRRR0 i d s1 s2 s3 => rs#d <- (arith_eval_w_arrrr0 i rs#s1 rs#s2 rs##s3)
   | PArithXARRRR0 i d s1 s2 s3 => rs#d <- (arith_eval_x_arrrr0 i rs#s1 rs#s2 rs###s3)
-
-  | PArithF i d => rs#d <- (arith_eval_f i)
-  | PArithFF i d s => rs#d <- (arith_eval_ff i rs#s)
-  | PArithFR i d s => rs#d <- (arith_eval_fr i rs#s)
 
   | PArithSWFR0 i d s => rs#d <- (arith_eval_sw_fr0 i rs##s)
   | PArithDXFR0 i d s => rs#d <- (arith_eval_dx_fr0 i rs###s)
 
-  | PArithFFF i d s1 s2 => rs#d <- (arith_eval_fff i rs#s1 rs#s2)
-  | PArithCFFF i d s1 s2 c => rs#d <- (arith_eval_c_fff i rs#s1 rs#s2 (eval_testcond c rs))
-  | PArithAFFF i d s1 s2 => rs#d <- (arith_eval_afff i rs#s1 rs#s2)
+  | PArithAPPP i d s1 s2 => rs#d <- (arith_eval_appp i rs#s1 rs#s2)
 
-  | PArithComparisonRR i s1 s2 =>
-    let (v1, v2) := arith_prepare_comparison_rr i rs#s1 rs#s2 in
-      compare_long rs v1 v2
+  | PArithComparisonPP i s1 s2 =>
+    let (v1, v2) := arith_prepare_comparison_pp i rs#s1 rs#s2 in
+      (match i with
+      | Pcmpext _ | Pcmnext _ => compare_long rs v1 v2
+      | Pfcmp S => compare_single rs v1 v2
+      | Pfcmp D => compare_float rs v1 v2
+      end)
   | PArithComparisonWR0R i s1 s2 =>
     let (v1, v2) := arith_prepare_comparison_w_r0r i rs##s1 rs#s2 in
       compare_int rs v1 v2
   | PArithComparisonXR0R i s1 s2 =>
     let (v1, v2) := arith_prepare_comparison_x_r0r i rs###s1 rs#s2 in
       compare_long rs v1 v2
-  | PArithComparisonR i s =>
-    let (v1, v2) := arith_prepare_comparison_r i rs#s in
+  | PArithComparisonP i s =>
+    let (v1, v2) := arith_prepare_comparison_p i rs#s in
       (match i with
       | Pcmpimm W _ | Pcmnimm W _ | Ptstimm W _ => compare_int rs v1 v2
       | Pcmpimm X _ | Pcmnimm X _ | Ptstimm X _ => compare_long rs v1 v2
+      | Pfcmp0 S => compare_single rs v1 v2
+      | Pfcmp0 D => compare_float rs v1 v2
       end)
-  | PArithComparisonF i s =>
-    let (v1, v2) := arith_prepare_comparison_f i rs#s in
-    (match i with
-    | Pfcmp0 S => compare_single rs v1 v2
-    | Pfcmp0 D => compare_float rs v1 v2
-    end)
-  | PArithComparisonFF i s1 s2 =>
-    let (v1, v2) := arith_prepare_comparison_ff i rs#s1 rs#s2 in
-    (match i with
-    | Pfcmp S => compare_single rs v1 v2
-    | Pfcmp D => compare_float rs v1 v2
-    end)
   end.
 
 (* basic exec *)

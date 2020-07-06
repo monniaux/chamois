@@ -841,6 +841,6 @@ Definition data_preg (r: preg) : bool :=
   | IR _ => true
   | FR _ => true
   | CR _ => false
-  | SP => true
+  (* | SP => true; subsumed by IR (iregsp) *)
   | PC => false
   end.
