@@ -949,14 +949,14 @@ Qed.
 
 End SEVAL_BUILTIN_ARG.
 
-Inductive ssem_final (pge: RTLpath.genv) (ge: RTL.genv) (sp:val) (st: sistate) stack (f: function) (rs0: regset) (m0: mem): sfval -> regset -> mem -> trace -> state -> Prop :=
+Inductive ssem_final (pge: RTLpath.genv) (ge: RTL.genv) (sp:val) (npc: node) stack (f: function) (rs0: regset) (m0: mem): sfval -> regset -> mem -> trace -> state -> Prop :=
   | exec_Snone rs m:
-      ssem_final pge ge sp st stack f rs0 m0 Snone rs m E0 (State stack f sp st.(si_pc) rs m)
+      ssem_final pge ge sp npc stack f rs0 m0 Snone rs m E0 (State stack f sp npc rs m)
   | exec_Scall rs m sig svos lsv args res pc fd:
       sfind_function pge ge sp svos rs0 m0 = Some fd ->
       funsig fd = sig ->
       seval_list_sval ge sp lsv rs0 m0 = Some args ->
-      ssem_final pge ge sp st stack f rs0 m0 (Scall sig svos lsv res pc) rs m
+      ssem_final pge ge sp npc stack f rs0 m0 (Scall sig svos lsv res pc) rs m
         E0 (Callstate (Stackframe res f sp pc rs :: stack) fd args m)
   | exec_Stailcall stk rs m sig svos args fd m' lsv:
       sfind_function pge ge sp svos rs0 m0 = Some fd ->
@@ -964,23 +964,23 @@ Inductive ssem_final (pge: RTLpath.genv) (ge: RTL.genv) (sp:val) (st: sistate) s
       sp = Vptr stk Ptrofs.zero ->
       Mem.free m stk 0 f.(fn_stacksize) = Some m' ->
       seval_list_sval ge sp lsv rs0 m0 = Some args ->
-      ssem_final pge ge sp st stack f rs0 m0 (Stailcall sig svos lsv) rs m
+      ssem_final pge ge sp npc stack f rs0 m0 (Stailcall sig svos lsv) rs m
         E0 (Callstate stack fd args m')
   | exec_Sbuiltin m' rs m vres res pc t sargs ef vargs:
       seval_builtin_args ge sp m rs0 m0 sargs vargs ->
       external_call ef ge vargs m t vres m' ->
-      ssem_final pge ge sp st stack f rs0 m0 (Sbuiltin ef sargs res pc) rs m
+      ssem_final pge ge sp npc stack f rs0 m0 (Sbuiltin ef sargs res pc) rs m
         t (State stack f sp pc (regmap_setres res vres rs) m')
   | exec_Sjumptable sv tbl pc' n rs m:
       seval_sval ge sp sv rs0 m0 = Some (Vint n) ->
       list_nth_z tbl (Int.unsigned n) = Some pc' ->
-      ssem_final pge ge sp st stack f rs0 m0 (Sjumptable sv tbl) rs m
+      ssem_final pge ge sp npc stack f rs0 m0 (Sjumptable sv tbl) rs m
         E0 (State stack f sp pc' rs m)
   | exec_Sreturn stk osv rs m m' v:
       sp = (Vptr stk Ptrofs.zero) ->
       Mem.free m stk 0 f.(fn_stacksize) = Some m' ->
       match osv with Some sv => seval_sval ge sp sv rs0 m0 | None => Some Vundef end = Some v ->
-      ssem_final pge ge sp st stack f rs0 m0 (Sreturn osv) rs m 
+      ssem_final pge ge sp npc stack f rs0 m0 (Sreturn osv) rs m 
          E0 (Returnstate stack v m')
 .
 
@@ -994,7 +994,7 @@ Inductive ssem pge (ge: RTL.genv) (sp:val) (st: sstate) stack f (rs0: regset) (m
   | ssem_normal is t s:
      is.(icontinue) = true ->
      ssem_internal ge sp st rs0 m0 is ->  
-     ssem_final pge ge sp st stack f rs0 m0 st.(final) is.(irs) is.(imem) t s ->
+     ssem_final pge ge sp st.(si_pc) stack f rs0 m0 st.(final) is.(irs) is.(imem) t s ->
      ssem pge ge sp st stack f rs0 m0 t s 
   .
 
@@ -1092,7 +1092,7 @@ Lemma sexec_final_correct pge ge sp i (f:function) pc st stack rs0 m0 t rs m s:
   ssem_local ge sp (si_local st) rs0 m0 rs m ->
   path_last_step ge pge stack f sp pc rs m t s ->
   siexec_inst i st = None -> 
-  ssem_final pge ge sp st stack f rs0 m0 (sexec_final i (si_local st)) rs m t s.
+  ssem_final pge ge sp pc stack f rs0 m0 (sexec_final i (si_local st)) rs m t s.
 Proof.
   intros PC1 PC2 (PRE&MEM&REG) LAST Hi. destruct LAST; subst; try_simplify_someHyps; simpl.
   + (* Snone *) destruct i; simpl in Hi |- *; unfold sist_set_local in Hi; try congruence.
@@ -1115,7 +1115,7 @@ Lemma sexec_final_complete i (f:function) pc st ge pge sp stack rs0 m0 t rs m s:
   (fn_code f) ! pc = Some i ->
   pc = st.(si_pc) ->
   ssem_local ge sp (si_local st) rs0 m0 rs m ->
-  ssem_final pge ge sp st stack f rs0 m0 (sexec_final i (si_local st)) rs m t s ->
+  ssem_final pge ge sp pc stack f rs0 m0 (sexec_final i (si_local st)) rs m t s ->
   siexec_inst i st = None -> 
   path_last_step ge pge stack f sp pc rs m t s.
 Proof.
@@ -1515,7 +1515,10 @@ Proof.
       eapply exec_normal_exit; eauto.
       eapply sexec_final_complete; eauto.
       * congruence.
-      * unfold ssem_local in * |- *. intuition try congruence.
+      * unfold ssem_local in * |- *. 
+        destruct SEM1 as (A & B & C). constructor; [|constructor]; eauto.
+        intro r. congruence.
+      * congruence.
 Qed.
 
 (** * Simulation of RTLpath code w.r.t symbolic execution *)
