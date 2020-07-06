@@ -359,6 +359,13 @@ Proof.
     admit. (* TODO *)
 Admitted.
 
+Lemma hsiexec_inst_error i hst st:
+  hsiexec_inst i hst = None ->
+  hsistate_refines hst st ->
+  siexec_inst i st = None.
+Proof.
+Admitted.
+
 Fixpoint hsiexec_path (path:nat) (f: function) (hst: hsistate): option hsistate :=
   match path with
   | O => Some hst
@@ -425,12 +432,27 @@ Admitted.
 
 Definition init_hsistate_local := {| hsi_lsmem := Sinit::nil; hsi_ok_lsval := nil; hsi_sreg := PTree.empty sval |}.
 
+Remark init_hsistate_local_correct:
+  hsistate_local_refines init_hsistate_local init_sistate_local.
+Proof.
+  constructor; constructor.
+  - intro. destruct H as (_ & SMEM & SVAL). constructor; simpl in *; [contradiction|].
+    intros. destruct H; [|contradiction]. subst. discriminate.
+  - intro. destruct H as (SVAL & SMEM). constructor; [simpl; auto|].
+    constructor; simpl; discriminate.
+  - intro. reflexivity.
+  - intros. simpl. unfold hsi_sreg_eval. rewrite PTree.gempty. reflexivity.
+Qed.
+
 Definition init_hsistate pc := {| hsi_pc := pc; hsi_exits := nil; hsi_local := init_hsistate_local |}.
 
 Remark init_hsistate_correct pc:
   hsistate_refines (init_hsistate pc) (init_sistate pc).
 Proof.
-Admitted.
+  constructor; constructor; simpl; auto.
+  - apply list_forall2_nil.
+  - apply init_hsistate_local_correct.
+Qed.
 
 Definition hsexec (f: function) (pc:node): option hsstate :=
   SOME path <- (fn_path f)!pc IN
@@ -468,10 +490,12 @@ Proof.
     + (* absurd case *)
       eapply hsiexec_inst_correct in HINST; eauto. destruct HINST as (st' & SINST' & _).
       rewrite SINST in SINST'. discriminate.
-  - admit.
-Admitted.
-
-
+  - destruct (siexec_inst i st0) eqn:SINST.
+    + (* absurd *)
+      eapply hsiexec_inst_error in HINST; eauto. rewrite SINST in HINST. discriminate.
+    + eexists. constructor; [reflexivity|]. constructor; auto. simpl.
+      apply hsexec_final_correct; auto.
+Qed.
 
 (* NB: inutile en principe.
 Lemma hsexec_complete f pc st:
