@@ -388,9 +388,7 @@ Inductive arith_ppp : Type :=
 
 Inductive arith_c_ppp : Type :=
   (** Conditional data processing *)
-  | Pcsel                                             (**r int conditional move *)
-  (** Floating-point conditional select *)
-  | Pfsel
+  | Pcsel                                             (**r int/float conditional move *)
 .
 
 Inductive arith_rr0r : Type :=
