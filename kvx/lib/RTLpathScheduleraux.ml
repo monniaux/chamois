@@ -94,24 +94,14 @@ let get_superblocks code entry pm =
 end
 
 (* TODO David *)
-let compute_latency (insn : RTL.instruction) =
-  match insn with
-  | Inop(successor) -> 0
-  | Iop(op, args, dst, successor) -> OpWeights.latency_of_op op (List.length args)
-  | Iload(trap, chunk, addr, args, dst, successor) -> OpWeights.latency_of_load trap chunk addr (List.length args)
-  | Istore(chunk, addr, args, src, successor) -> 0
-  | Icond(cond, args, ifso, ifnot, suggestion) -> 0
-                                                
-  | Ijumptable(arg, targets) -> 0
-  | Itailcall(sign, ros, args) -> 0
-  | Icall(sign, ros, args, dst, successor) -> 0
-  | Ibuiltin(ef, args, res, successor) -> 0
-  | Ireturn(arg) -> 0;;
-                           
 let schedule_superblock sb code =
   let old_flag = !debug_flag in
   debug_flag := true;
   print_superblock sb code;
+  let _ = PrepassSchedulingOracle.schedule_sequence
+              (Array.map (fun i ->
+                   match PTree.get i code with Some ii -> ii | None -> failwith "RTLpathScheduleraux.schedule_superblock")
+                 sb.instructions) in
   debug_flag := old_flag;
   (* stub2: reverse function *)
   (*

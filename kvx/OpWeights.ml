@@ -23,6 +23,17 @@ let insn_of_op op nargs =
   | [] -> failwith "OpWeights.insn_of_op"
   | h::_ -> h;;
 
+let insns_of_cond (cond : condition) (nargs : int) =
+  match Asmblockgen.transl_cond_op cond
+           Asmvliw.GPR0 (bogus_inputs nargs) [] with
+  | Errors.Error msg -> failwith "OpWeights.insns_of_cond"
+  | Errors.OK insns -> insns;;
+
+let insn_of_cond cond nargs =
+  match insns_of_cond cond nargs with
+  | [] -> failwith "OpWeights.insn_of_cond"
+  | h::_ -> h;;
+
 let insns_of_load trap chunk addressing (nargs : int) =
   match Asmblockgen.transl_load trap chunk addressing
           (bogus_inputs nargs) bogus_register [] with
@@ -53,6 +64,11 @@ let latency_of_op (op : operation) (nargs : int) =
 
 let resources_of_op (op : operation) (nargs : int) =
   let insn = insn_of_op op nargs in
+  let record = basic_rec insn in
+  rec_to_usage record;;
+
+let resources_of_cond (cond : condition) (nargs : int) =
+  let insn = insn_of_cond cond nargs in
   let record = basic_rec insn in
   rec_to_usage record;;
 
