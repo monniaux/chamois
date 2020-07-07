@@ -285,7 +285,6 @@ Inductive arith_p : Type :=
 .
 
 (* Arithmetic instructions with conditional execution *)
-(* TODO matching case in ar_instruction *)
 Inductive arith_c_p : Type :=
   (** Conditional data processing *)
   | Pcset                                       (**r set to 1/0 if cond is true/false *)
