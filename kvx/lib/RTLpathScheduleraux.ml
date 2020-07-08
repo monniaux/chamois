@@ -127,6 +127,8 @@ let schedule_superblock sb code =
        debug_flag := true;
        print_instructions (Array.to_list ins') code;
        debug_flag := old_flag;
+       flush stdout;
+       assert ((Array.length sb.instructions) = (Array.length ins'));
        (*sb.instructions; *)
        ins';;
 
