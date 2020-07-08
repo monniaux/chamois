@@ -279,7 +279,7 @@ let print_path_info pi = begin
   dprintf "(psize=%d; " (Camlcoq.Nat.to_int pi.psize);
   dprintf "input_regs=";
   print_regset pi.input_regs;
-  dprintf "output_regs=";
+  dprintf "; output_regs=";
   print_regset pi.output_regs;
   dprintf ")"
 end
