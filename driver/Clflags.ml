@@ -36,6 +36,7 @@ let option_fredundancy = ref true
 let option_fduplicate = ref (-1)
 let option_finvertcond = ref true
 let option_ftracelinearize = ref false
+let option_fprepass = ref false
 let option_fpostpass = ref true
 let option_fpostpass_sched = ref "list"
 let option_fifconversion = ref true

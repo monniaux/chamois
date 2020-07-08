@@ -95,24 +95,27 @@ end
 
 (* TODO David *)
 let schedule_superblock sb code =
-  let old_flag = !debug_flag in
-  debug_flag := true;
-  print_endline "ORIGINAL SUPERBLOCK";
-  print_superblock sb code;
-  debug_flag := old_flag;
-  match PrepassSchedulingOracle.schedule_sequence
-              (Array.map (fun i ->
-                   match PTree.get i code with Some ii -> ii | None -> failwith "RTLpathScheduleraux.schedule_superblock")
-                 sb.instructions) with
-  | None -> sb.instructions
-  | Some order ->
-     let ins' = Array.map (fun i -> sb.instructions.(i)) order in
-     Printf.printf "REORDERED SUPERBLOCK %d\n" (Array.length ins');
-     debug_flag := true;
-     print_instructions (Array.to_list ins') code;
-     debug_flag := old_flag;
-     (*sb.instructions; *)
-     ins';;
+  if not !Clflags.option_fprepass
+  then sb.instructions
+  else
+    let old_flag = !debug_flag in
+    debug_flag := true;
+    print_endline "ORIGINAL SUPERBLOCK";
+    print_superblock sb code;
+    debug_flag := old_flag;
+    match PrepassSchedulingOracle.schedule_sequence
+            (Array.map (fun i ->
+                 match PTree.get i code with Some ii -> ii | None -> failwith "RTLpathScheduleraux.schedule_superblock")
+               sb.instructions) with
+    | None -> sb.instructions
+    | Some order ->
+       let ins' = Array.map (fun i -> sb.instructions.(i)) order in
+       Printf.printf "REORDERED SUPERBLOCK %d\n" (Array.length ins');
+       debug_flag := true;
+       print_instructions (Array.to_list ins') code;
+       debug_flag := old_flag;
+       (*sb.instructions; *)
+       ins';;
 
   (* stub2: reverse function *)
   (*
