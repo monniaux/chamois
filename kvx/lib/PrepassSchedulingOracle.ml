@@ -19,7 +19,7 @@ let length_of_chunk = function
 | Mfloat64 
 | Many64 -> 8;;
 
-let get_simple_dependencies (seqa : instruction array) =
+let get_simple_dependencies (seqa : (instruction*Regset.t) array) =
   let last_reg_reads : int list PTree.t ref = ref PTree.empty
   and last_reg_write : (int*int) PTree.t ref = ref PTree.empty
   and last_mem_reads : int list ref = ref []
@@ -123,7 +123,12 @@ let get_simple_dependencies (seqa : instruction array) =
   in
   Array.iteri
     begin
-      fun i insn ->
+      fun i (insn, other_uses) ->
+      List.iter (fun use ->
+          print_endline "add other use";
+          add_input_reg i use)
+        (Regset.elements other_uses);
+      
       match insn with
       | Inop _ -> ()
       | Iop(op, inputs, output, _) ->
@@ -384,13 +389,13 @@ let define_problem seqa =
   let simple_deps = get_simple_dependencies seqa in
   { max_latency = -1;
     resource_bounds = OpWeights.resource_bounds;
-    instruction_usages = Array.map resources_of_instruction seqa;
+    instruction_usages = Array.map resources_of_instruction (Array.map fst seqa);
     latency_constraints =
       (* if (use_alias_analysis ())
       then (get_alias_dependencies seqa) @ simple_deps
       else *) simple_deps };;
 
-let schedule_sequence (seqa : instruction array) =
+let schedule_sequence (seqa : (instruction*Regset.t) array) =
   try
     if (Array.length seqa) <= 1
     then None
@@ -399,7 +404,7 @@ let schedule_sequence (seqa : instruction array) =
       let nr_instructions = Array.length seqa in
       Printf.printf "prepass scheduling length = %d\n" (Array.length seqa);
       let problem = define_problem seqa in
-      print_sequence stdout seqa;
+      print_sequence stdout (Array.map fst seqa);
       print_problem stdout problem;
       match reverse_list_scheduler problem
       (* scheduler_by_name !Clflags.option_fprepass_sched problem *) with
