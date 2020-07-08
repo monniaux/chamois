@@ -560,6 +560,8 @@ Proof.
       apply hsexec_final_correct; auto.
 Qed.
 
+(** TODO: all this needs to be adapted
+
 Definition hsilocal_simub (dm: PTree.t node) (f: RTLpath.function) (hst1 hst2: hsistate_local) := OK tt.
 
 Definition hsilocal_simu dm f (hst1 hst2: hsistate_local): Prop := forall st1 st2,
@@ -800,14 +802,21 @@ Proof.
     + subst. eapply simu_check_single_correct; eauto.
     + eapply IHlm; assumption.
 Qed.
+*)
 
-Definition simu_check (dm: PTree.t node) (f: RTLpath.function) (tf: RTLpath.function) := simu_check_rec dm f tf (PTree.elements dm).
+Definition simu_check (dm: PTree.t node) (f: RTLpath.function) (tf: RTLpath.function) := 
+   (* TODO: adapt this
+   simu_check_rec dm f tf (PTree.elements dm)
+   *)
+   OK tt.
 
 Lemma simu_check_correct dm f tf:
   simu_check dm f tf = OK tt ->
   forall pc1 pc2, dm ! pc2 = Some pc1 ->
   sexec_simu dm f tf pc1 pc2.
+Admitted.
+(* TODO: adapt this.
 Proof.
   unfold simu_check. intros. eapply PTree.elements_correct in H0.
   eapply simu_check_rec_correct; eassumption.
-Qed.
+Qed.*)

@@ -136,48 +136,58 @@ Proof.
   erewrite RTLpath.symbols_preserved; eauto.
 Qed.
 
-Lemma s_find_function_preserved sp svos rs0 m0 fd:
-  sfind_function pge ge sp svos rs0 m0 = Some fd ->
-  exists fd', sfind_function tpge tge sp svos rs0 m0 = Some fd'
+Program Definition mkctx sp rs0 m0 {f1: RTLpath.function} (hyp: liveness_ok_function f1)
+   :  simu_proof_context f1
+   := {| the_ge1:= ge; the_ge2 := tge; the_sp:=sp; the_rs0:=rs0; the_m0:=m0 |}.
+Obligation 2.
+  eapply symbols_preserved_RTL.
+Qed.
+
+Lemma s_find_function_preserved f sp svos1 svos2 rs0 m0 fd
+  (LIVE: liveness_ok_function f):
+  (svident_simu f (mkctx sp rs0 m0 LIVE) svos1 svos2) ->
+  sfind_function pge ge sp svos1 rs0 m0 = Some fd ->
+  exists fd', sfind_function tpge tge sp svos2 rs0 m0 = Some fd'
               /\ transf_fundef fd = OK fd'
               /\ liveness_ok_fundef fd.
 Proof.
   Local Hint Resolve symbols_preserved_RTL: core.
-  unfold sfind_function. destruct svos; simpl.
-  + rewrite (seval_preserved ge tge); auto.
+  unfold sfind_function. intros [sv1 sv2 SIMU|]; simpl in *.
+  + rewrite !(seval_preserved ge tge) in *; eauto.
     destruct (seval_sval _ _ _ _); try congruence.
+    erewrite SIMU; try congruence. clear SIMU.
     intros; exploit functions_preserved; eauto.
-    intros (fd' & cunit & X). eexists. intuition eauto.
+    intros (fd' & cunit & (X1 & X2 & X3)). eexists.
+    repeat split; eauto.
     eapply find_funct_liveness_ok; eauto.
 (*     intros. eapply all_fundef_liveness_ok; eauto. *)
-  + rewrite symbols_preserved. destruct (Genv.find_symbol _ _); try congruence.
+  + subst. rewrite symbols_preserved. destruct (Genv.find_symbol _ _); try congruence.
     intros; exploit function_ptr_preserved; eauto.
     intros (fd' & X). eexists. intuition eauto.
 (*     intros. eapply all_fundef_liveness_ok; eauto. *)
 Qed.
 
-Lemma sistate_simu f dupmap sp st st' rs m is:
+Lemma sistate_simu f dupmap sp st st' rs m is 
+  (LIVE: liveness_ok_function f):
   ssem_internal ge sp st rs m is ->
-  liveness_ok_function f ->
-(*   is_injective dupmap -> *)
-  sistate_simu f dupmap st st' ->
+  sistate_simu dupmap f st st' (mkctx sp rs m LIVE)->
   exists is',
     ssem_internal tge sp st' rs m is' /\ istate_simu f dupmap is is'.
 Proof.
-  intros SEM LIVE (* INJ *) X; eapply X; eauto.
+  intros SEM X; eapply X; eauto.
 Qed.
 
-Lemma ssem_final_simu dm f f' stk stk' sp st st' rs0 m0 sv sv' rs m t s:
+Lemma ssem_final_simu dm f f' stk stk' sp st st' rs0 m0 sv sv' rs m t s
+  (LIVE: liveness_ok_function f):
   match_function dm f f' ->
-  liveness_ok_function f ->
   list_forall2 match_stackframes stk stk' ->
   (* s_istate_simu f dupmap st st' -> *)
-  sfval_simu dm f st.(si_pc) st'.(si_pc) sv sv' ->
+  sfval_simu dm f st.(si_pc) st'.(si_pc) (mkctx sp rs0 m0 LIVE) sv sv' ->
   ssem_final pge ge sp st.(si_pc) stk f rs0 m0 sv rs m t s ->
   exists s', ssem_final tpge tge sp st'.(si_pc) stk' f' rs0 m0 sv' rs m t s' /\ match_states s s'.
 Proof.
   Local Hint Resolve transf_fundef_correct: core.
-  intros FUN LIVE STK (* SIS *) SFV. destruct SFV; intros SEM; inv SEM; simpl.
+  intros FUN STK (* SIS *) SFV. destruct SFV; intros SEM; inv SEM; simpl in *.
   - (* Snone *)
     exploit initialize_path. { eapply dupmap_path_entry1; eauto. }
     intros (path & PATH).
@@ -190,7 +200,7 @@ Proof.
     exploit initialize_path. { eapply dupmap_path_entry1; eauto. }
     intros (path & PATH).
     eexists; split; econstructor; eauto.
-    + erewrite <- (list_sval_eval_preserved ge tge); auto.
+    + eapply opt_simu_Some; eauto.
     + simpl. repeat (econstructor; eauto).
   - (* Stailcall *)
     exploit s_find_function_preserved; eauto.
@@ -198,7 +208,7 @@ Proof.
     erewrite <- function_sig_preserved; eauto.
     eexists; split; econstructor; eauto.
     + erewrite <- preserv_fnstacksize; eauto.
-    + erewrite <- (list_sval_eval_preserved ge tge); auto.
+    + eapply opt_simu_Some; eauto.
   - (* Sbuiltin *)
     pose senv_preserved_RTL as SRTL.
     exploit initialize_path. { eapply dupmap_path_entry1; eauto. }
@@ -212,7 +222,7 @@ Proof.
     exploit initialize_path. { eapply dupmap_path_entry1; eauto. }
     intros (path & PATH).
     eexists; split; econstructor; eauto.
-    + erewrite <- (seval_preserved ge tge); eauto.
+    + eapply opt_simu_Some; eauto.
     + eapply eqlive_reg_refl.
   - (* Sreturn *)
     eexists; split; econstructor; eauto.
@@ -227,11 +237,11 @@ Theorem ssem_sstate_simu dm f f' stk stk' sp st st' rs m t s:
   liveness_ok_function f ->
   list_forall2 match_stackframes stk stk' ->
   ssem pge ge sp st stk f rs m t s ->
-  sstate_simu dm f st st' ->
+  (forall ctx: simu_proof_context f, sstate_simu dm f st st' ctx) ->
   exists s', ssem tpge tge sp st' stk' f' rs m t s' /\ match_states s s'.
 Proof.
-  intros MFUNC LIVE STACKS SEM (SIMU1 & SIMU2).
-(*   assert (INJ: is_injective dm) by (inv MFUNC; assumption). *)
+  intros MFUNC LIVE STACKS SEM SIMU.
+  destruct (SIMU (mkctx sp rs m LIVE)) as (SIMU1 & SIMU2); clear SIMU.
   destruct SEM as [is CONT SEM|is t s' CONT SEM1 SEM2]; simpl.
   - (* sem_early *)
     exploit sistate_simu; eauto.

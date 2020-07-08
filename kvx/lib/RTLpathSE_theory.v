@@ -1634,9 +1634,7 @@ Definition istate_simu f (srce: PTree.t node) is1 is2: Prop :=
      /\ istate_simulive (fun r => Regset.In r path.(input_regs)) srce is1 is2
      /\ srce!(is2.(ipc)) = Some is1.(ipc).
 
-(* Definition is_injective (dm: PTree.t node): Prop :=
-  forall x y, dm!x = dm!y -> x = y. *)
-
+(* TODO: code à adapter pour plus tard
 Fixpoint sval_simub (sv1 sv2: sval) :=
   match sv1 with
   | Sinput r =>
@@ -1749,6 +1747,7 @@ Proof.
     apply sval_simub_correct in EQ. assert (lsv1 = lsv2) by auto.
     congruence.
 Qed.
+*)
 
 Definition revmap_check_single (dm: PTree.t node) (n tn: node) : res unit :=
   match dm ! tn with
@@ -1764,21 +1763,135 @@ Proof.
   unfold revmap_check_single. explore; try discriminate. congruence.
 Qed.
 
-(* NOTE: a pure semantic definition on [sistate], for a total freedom in refinements *)
-Definition sistate_simu (f: RTLpath.function) (srce: PTree.t node) (st1 st2: sistate): Prop :=
-  forall sp ge1 ge2, 
-  (forall s, Genv.find_symbol ge2 s = Genv.find_symbol ge1 s) ->
-  liveness_ok_function f ->
-(*   is_injective srce -> *)
-  forall rs m is1, ssem_internal ge1 sp st1 rs m is1 -> 
-     exists is2, ssem_internal ge2 sp st2 rs m is2 /\ istate_simu f srce is1 is2.
+Record simu_proof_context {f1: RTLpath.function} := {
+   liveness_hyps: liveness_ok_function f1;
+   the_ge1: RTL.genv;
+   the_ge2: RTL.genv;
+   genv_match: forall s, Genv.find_symbol the_ge2 s = Genv.find_symbol the_ge1 s;
+   the_sp: val;
+   the_rs0: regset; 
+   the_m0: mem
+}.
+Arguments simu_proof_context: clear implicits.
 
-Definition silocal_simu (dm: PTree.t node) (f: RTLpath.function) (sl1 sl2: sistate_local): Prop :=
-  forall sp ge1 ge2, 
-  (forall s, Genv.find_symbol ge2 s = Genv.find_symbol ge1 s) ->
-  liveness_ok_function f ->
-  forall rs m is1, ssem_local ge1 sp sl1 rs m (irs is1) (imem is1) ->
-    exists is2,    ssem_local ge2 sp sl2 rs m (irs is2) (imem is2) /\ istate_simu f dm is1 is2.
+(* NOTE: a pure semantic definition on [sistate], for a total freedom in refinements *)
+Definition sistate_simu (dm: PTree.t node) (f: RTLpath.function) (st1 st2: sistate) (ctx: simu_proof_context f): Prop :=
+  forall is1, ssem_internal (the_ge1 ctx) (the_sp ctx) st1 (the_rs0 ctx) (the_m0 ctx) is1 -> 
+  exists is2, ssem_internal (the_ge2 ctx) (the_sp ctx) st2 (the_rs0 ctx) (the_m0 ctx) is2 
+              /\ istate_simu f dm is1 is2.
+
+Definition silocal_simu (dm: PTree.t node) (f: RTLpath.function) (sl1 sl2: sistate_local) (ctx: simu_proof_context f): Prop :=
+    forall is1, ssem_local (the_ge1 ctx) (the_sp ctx) sl1 (the_rs0 ctx) (the_m0 ctx) (irs is1) (imem is1) -> 
+    exists is2, ssem_local (the_ge2 ctx) (the_sp ctx) sl2 (the_rs0 ctx) (the_m0 ctx) (irs is2) (imem is2)
+                /\ istate_simu f dm is1 is2.
+
+Definition siexit_simu_ssem (dm: PTree.t node) (f: RTLpath.function) (se1 se2: sistate_exit) (ctx: simu_proof_context f):=
+  forall is1, ssem_exit (the_ge1 ctx) (the_sp ctx) se1 (the_rs0 ctx) (the_m0 ctx) (irs is1) (imem is1) (ipc is1) ->
+  exists is2,
+     ssem_exit (the_ge1 ctx) (the_sp ctx) se2 (the_rs0 ctx) (the_m0 ctx) (irs is1) (imem is1) (ipc is1)
+  /\ istate_simu f dm is1 is2.
+
+Definition siexit_simu (dm: PTree.t node) (f: RTLpath.function) (se1 se2: sistate_exit) (ctx: simu_proof_context f) :=
+  siexit_simu_ssem dm f se1 se2 ctx /\ (si_cond se1) = (si_cond se2).  (* NB on si_cond: a pure syntactic definition should suffice here *)
+
+Definition opt_simu {A} (o1: option A) (o2: option A) :=
+  o1 <> None -> o2 = o1.
+
+Lemma opt_simu_Some {A} (a:A) (o1: option A) (o2: option A):
+ opt_simu o1 o2 -> o1 = Some a -> o2 = Some a.
+Proof.
+  unfold opt_simu. intros H1 H2; subst; rewrite H1; congruence.
+Qed.
+
+Inductive svident_simu (f: RTLpath.function) (ctx: simu_proof_context f): (sval + ident) -> (sval + ident) -> Prop :=
+  | Sleft_simu sv1 sv2:
+     opt_simu (seval_sval (the_ge1 ctx) (the_sp ctx) sv1 (the_rs0 ctx) (the_m0 ctx)) 
+              (seval_sval (the_ge2 ctx) (the_sp ctx) sv2 (the_rs0 ctx) (the_m0 ctx))
+     -> svident_simu f ctx (inl sv1) (inl sv2)
+  | Sright_simu id1 id2:
+     id1 = id2
+     -> svident_simu f ctx (inr id1) (inr id2)
+  .
+
+
+Fixpoint ptree_get_list (pt: PTree.t node) (lp: list positive) : option (list positive) :=
+  match lp with
+  | nil => Some nil
+  | p1::lp => SOME p2 <- pt!p1 IN
+              SOME lp2 <- (ptree_get_list pt lp) IN
+              Some (p2 :: lp2)
+  end.
+
+Lemma ptree_get_list_nth dm p2: forall lp2 lp1,
+  ptree_get_list dm lp2 = Some lp1 ->
+  forall n, list_nth_z lp2 n = Some p2 ->
+  exists p1,
+    list_nth_z lp1 n = Some p1 /\ dm ! p2 = Some p1.
+Proof.
+  induction lp2.
+  - simpl. intros. inv H. simpl in *. discriminate.
+  - intros lp1 PGL n LNZ. simpl in PGL. explore.
+    inv LNZ. destruct (zeq n 0) eqn:ZEQ.
+    + subst. inv H0. exists n0. simpl; constructor; auto.
+    + exploit IHlp2; eauto. intros (p1 & LNZ & DMEQ).
+      eexists. simpl. rewrite ZEQ.
+      constructor; eauto.
+Qed.
+
+Lemma ptree_get_list_nth_rev dm p1: forall lp2 lp1,
+  ptree_get_list dm lp2 = Some lp1 ->
+  forall n, list_nth_z lp1 n = Some p1 ->
+  exists p2,
+    list_nth_z lp2 n = Some p2 /\ dm ! p2 = Some p1.
+Proof.
+  induction lp2.
+  - simpl. intros. inv H. simpl in *. discriminate.
+  - intros lp1 PGL n LNZ. simpl in PGL. explore.
+    inv LNZ. destruct (zeq n 0) eqn:ZEQ.
+    + subst. inv H0. exists a. simpl; constructor; auto.
+    + exploit IHlp2; eauto. intros (p2 & LNZ & DMEQ).
+      eexists. simpl. rewrite ZEQ.
+      constructor; eauto. congruence.
+Qed.
+
+(* NOTE: we need to mix semantical simulation and syntactic definition on [sfval] in order to abstract the [match_states] *)
+Inductive sfval_simu (dm: PTree.t node) (f: RTLpath.function) (opc1 opc2: node) (ctx: simu_proof_context f): sfval -> sfval -> Prop :=
+  | Snone_simu: 
+      dm!opc2 = Some opc1 -> 
+      sfval_simu dm f opc1 opc2 ctx Snone Snone
+  | Scall_simu sig svos1 svos2 lsv1 lsv2 res pc1 pc2:
+      dm!pc2 = Some pc1 ->
+      svident_simu f ctx svos1 svos2 ->
+      opt_simu (seval_list_sval (the_ge1 ctx) (the_sp ctx) lsv1 (the_rs0 ctx) (the_m0 ctx))
+               (seval_list_sval (the_ge2 ctx) (the_sp ctx) lsv2 (the_rs0 ctx) (the_m0 ctx)) ->
+      sfval_simu dm f opc1 opc2 ctx (Scall sig svos1 lsv1 res pc1) (Scall sig svos2 lsv2 res pc2)
+  | Stailcall_simu sig svos1 svos2 lsv1 lsv2:
+      svident_simu f ctx svos1 svos2 ->
+      opt_simu (seval_list_sval (the_ge1 ctx) (the_sp ctx) lsv1 (the_rs0 ctx) (the_m0 ctx))
+               (seval_list_sval (the_ge2 ctx) (the_sp ctx) lsv2 (the_rs0 ctx) (the_m0 ctx)) ->
+      sfval_simu dm f opc1 opc2 ctx (Stailcall sig svos1 lsv1) (Stailcall sig svos2 lsv2)
+  | Sbuiltin_simu ef lbs1 lbs2 br pc1 pc2:
+      dm!pc2 = Some pc1 ->
+      lbs1 = lbs2 -> (* FIXME: TOO STRONG *)
+      sfval_simu dm f opc1 opc2 ctx (Sbuiltin ef lbs1 br pc1) (Sbuiltin ef lbs2 br pc2)
+  | Sjumptable_simu sv1 sv2 lpc1 lpc2:
+      ptree_get_list dm lpc2 = Some lpc1 ->
+      opt_simu (seval_sval (the_ge1 ctx) (the_sp ctx) sv1 (the_rs0 ctx) (the_m0 ctx))
+               (seval_sval (the_ge2 ctx) (the_sp ctx) sv2 (the_rs0 ctx) (the_m0 ctx)) ->
+      sfval_simu dm f opc1 opc2 ctx (Sjumptable sv1 lpc1) (Sjumptable sv2 lpc2)
+  | Sreturn_simu os:
+      sfval_simu dm f opc1 opc2 ctx (Sreturn os) (Sreturn os).
+
+Definition sstate_simu dm f (s1 s2: sstate) (ctx: simu_proof_context f): Prop :=
+       sistate_simu dm f s1.(internal) s2.(internal) ctx
+    /\ sfval_simu dm f s1.(si_pc) s2.(si_pc) ctx s1.(final) s2.(final).
+
+Definition sexec_simu dm (f1 f2: RTLpath.function) pc1 pc2: Prop :=
+    forall st1, sexec f1 pc1 = Some st1 -> 
+    exists st2, sexec f2 pc2 = Some st2 /\ forall ctx, sstate_simu dm f1 st1 st2 ctx.
+
+(* TODO: all this needs to be adapted ....
+
 
 (* TODO - generalize it with a list of registers to test *)
 Definition silocal_simub (dm: PTree.t node) (f: RTLpath.function) (* (regs: list reg) *) (sl1 sl2: sistate_local) :=
@@ -1797,32 +1910,6 @@ Lemma silocal_simub_correct dm f sl1 sl2:
 Proof.
 Admitted.
 
-Definition siexit_simu_ssem (dm: PTree.t node) (f: RTLpath.function) (se1 se2: sistate_exit) :=
-  forall sp ge1 ge2, 
-  (forall s, Genv.find_symbol ge2 s = Genv.find_symbol ge1 s) ->
-  liveness_ok_function f ->
-  forall rs m is1, ssem_exit ge1 sp se1 rs m (irs is1) (imem is1) (ipc is1) ->
-  exists is2,
-     ssem_exit ge2 sp se2 rs m (irs is2) (imem is2) (ipc is2)
-  /\ istate_simu f dm is1 is2.
-
-Definition siexit_simu_cond (dm: PTree.t node) (f: RTLpath.function) (se1 se2: sistate_exit) :=
-  forall sp ge1 ge2,
-  (forall s, Genv.find_symbol ge2 s = Genv.find_symbol ge1 s) ->
-  forall rs m,
-    seval_condition ge1 sp (si_cond se1) (si_scondargs se1) (si_smem (si_elocal se1)) rs m
-  = seval_condition ge2 sp (si_cond se2) (si_scondargs se2) (si_smem (si_elocal se2)) rs m.
-
-Definition siexit_simu (dm: PTree.t node) (f: RTLpath.function) (se1 se2: sistate_exit) :=
-  siexit_simu_ssem dm f se1 se2 /\ siexit_simu_cond dm f se1 se2.
-
-Definition siexit_simub (dm: PTree.t node) (f: RTLpath.function) (se1 se2: sistate_exit) :=
-  if (eq_condition (si_cond se1) (si_cond se2)) then
-    do _ <- list_sval_simub (si_scondargs se1) (si_scondargs se2);
-    do _ <- silocal_simub dm f (si_elocal se1) (si_elocal se2); (* TODO - generalize it with a list of registers to test *)
-    revmap_check_single dm (si_ifso se1) (si_ifso se2)
-  else Error (msg "siexit_simub: conditions do not match")
-.
 
 Lemma siexit_simub_correct dm f se1 se2:
   siexit_simub dm f se1 se2 = OK tt ->
@@ -1887,6 +1974,15 @@ Proof.
       eexists; eexists. constructor; eauto.
       eapply all_fallthrough_upto_exit_cons; eauto.
 Qed.
+
+
+Definition siexit_simub (dm: PTree.t node) (f: RTLpath.function) (se1 se2: sistate_exit) :=
+  if (eq_condition (si_cond se1) (si_cond se2)) then
+    do _ <- list_sval_simub (si_scondargs se1) (si_scondargs se2);
+    do _ <- silocal_simub dm f (si_elocal se1) (si_elocal se2); (* TODO - generalize it with a list of registers to test *)
+    revmap_check_single dm (si_ifso se1) (si_ifso se2)
+  else Error (msg "siexit_simub: conditions do not match")
+.
 
 Fixpoint siexits_simub (dm: PTree.t node) (f: RTLpath.function) (lse1 lse2: list sistate_exit) :=
   match lse1 with
@@ -2000,46 +2096,6 @@ Proof.
     + unfold istate_simu. rewrite ICONT. eexists. repeat (constructor; eauto).
 Qed.
 
-Fixpoint ptree_get_list (pt: PTree.t node) (lp: list positive) : option (list positive) :=
-  match lp with
-  | nil => Some nil
-  | p1::lp => SOME p2 <- pt!p1 IN
-              SOME lp2 <- (ptree_get_list pt lp) IN
-              Some (p2 :: lp2)
-  end.
-
-Lemma ptree_get_list_nth dm p2: forall lp2 lp1,
-  ptree_get_list dm lp2 = Some lp1 ->
-  forall n, list_nth_z lp2 n = Some p2 ->
-  exists p1,
-    list_nth_z lp1 n = Some p1 /\ dm ! p2 = Some p1.
-Proof.
-  induction lp2.
-  - simpl. intros. inv H. simpl in *. discriminate.
-  - intros lp1 PGL n LNZ. simpl in PGL. explore.
-    inv LNZ. destruct (zeq n 0) eqn:ZEQ.
-    + subst. inv H0. exists n0. simpl; constructor; auto.
-    + exploit IHlp2; eauto. intros (p1 & LNZ & DMEQ).
-      eexists. simpl. rewrite ZEQ.
-      constructor; eauto.
-Qed.
-
-Lemma ptree_get_list_nth_rev dm p1: forall lp2 lp1,
-  ptree_get_list dm lp2 = Some lp1 ->
-  forall n, list_nth_z lp1 n = Some p1 ->
-  exists p2,
-    list_nth_z lp2 n = Some p2 /\ dm ! p2 = Some p1.
-Proof.
-  induction lp2.
-  - simpl. intros. inv H. simpl in *. discriminate.
-  - intros lp1 PGL n LNZ. simpl in PGL. explore.
-    inv LNZ. destruct (zeq n 0) eqn:ZEQ.
-    + subst. inv H0. exists a. simpl; constructor; auto.
-    + exploit IHlp2; eauto. intros (p2 & LNZ & DMEQ).
-      eexists. simpl. rewrite ZEQ.
-      constructor; eauto. congruence.
-Qed.
-
 Fixpoint revmap_check_list (dm: PTree.t node) (ln ln': list node): res unit :=
   match ln with
   | nil =>
@@ -2064,25 +2120,6 @@ Proof.
     apply IHln in EQ0. apply revmap_check_single_correct in EQ.
     simpl. rewrite EQ. rewrite EQ0. reflexivity.
 Qed.
-
-(* NOTE: a syntactic definition on [sfval] in order to abstract the [match_states] *)
-Inductive sfval_simu (dm: PTree.t node) (f: RTLpath.function) (opc1 opc2: node): sfval -> sfval -> Prop :=
-  | Snone_simu: 
-      dm!opc2 = Some opc1 -> 
-      sfval_simu dm f opc1 opc2 Snone Snone
-  | Scall_simu sig svos lsv res pc1 pc2:
-      dm!pc2 = Some pc1 ->
-      sfval_simu dm f opc1 opc2 (Scall sig svos lsv res pc1) (Scall sig svos lsv res pc2)
-  | Stailcall_simu sig svos lsv:
-      sfval_simu dm f opc1 opc2 (Stailcall sig svos lsv) (Stailcall sig svos lsv)
-  | Sbuiltin_simu ef lbs br pc1 pc2:
-      dm!pc2 = Some pc1 ->
-      sfval_simu dm f opc1 opc2 (Sbuiltin ef lbs br pc1) (Sbuiltin ef lbs br pc2)
-  | Sjumptable_simu sv lpc1 lpc2:
-      ptree_get_list dm lpc2 = Some lpc1 ->
-      sfval_simu dm f opc1 opc2 (Sjumptable sv lpc1) (Sjumptable sv lpc2)
-  | Sreturn_simu os:
-      sfval_simu dm f opc1 opc2 (Sreturn os) (Sreturn os).
 
 Definition svos_simub (svos1 svos2: sval + ident) :=
   match svos1 with
@@ -2311,10 +2348,6 @@ Proof.
     + constructor; auto.
 Qed.
 
-Definition sstate_simu dm f (s1 s2: sstate): Prop :=
-       sistate_simu f dm s1.(internal) s2.(internal)
-    /\ sfval_simu dm f s1.(si_pc) s2.(si_pc) s1.(final) s2.(final).
-
 (* Computable check of sstate_simu *)
 Definition sstate_simub (dm: PTree.t node) (f: RTLpath.function) (st1 st2: sstate) :=
   do u1 <- sistate_simub dm f (internal st1) (internal st2);
@@ -2323,14 +2356,11 @@ Definition sstate_simub (dm: PTree.t node) (f: RTLpath.function) (st1 st2: sstat
 
 Lemma sstate_simub_correct dm f st1 st2:
   sstate_simub dm f st1 st2 = OK tt ->
-  sstate_simu dm f st1 st2.
+  forall ctx, sstate_simu dm f st1 st2 ctx.
 Proof.
   unfold sstate_simub. intros. explore. constructor.
   apply sistate_simub_correct; assumption.
   apply sfval_simub_correct; assumption.
 Qed.
-
-Definition sexec_simu dm (f1 f2: RTLpath.function) pc1 pc2: Prop :=
-    forall st1, sexec f1 pc1 = Some st1 -> 
-    exists st2, sexec f2 pc2 = Some st2 /\ sstate_simu dm f1 st1 st2.
+*)
 
