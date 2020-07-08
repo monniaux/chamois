@@ -10,6 +10,8 @@ type superblock = {
   (* each predicted Pcb has its attached liveins *)
   (* This is indexed by the pc value *)
   liveins: Regset.t PTree.t;
+  (* Union of the input_regs of the last successors *)
+  output_regs: Regset.t
 }
 
 let print_instructions insts code =
@@ -23,9 +25,11 @@ let print_instructions insts code =
 let print_superblock sb code =
   let insts = sb.instructions in
   let li = sb.liveins in
+  let outs = sb.output_regs in
   begin
     dprintf "{ instructions = "; print_instructions (Array.to_list insts) code; dprintf "\n";
-    dprintf "  liveins = "; print_ptree_regset li; dprintf "}"
+    dprintf "  liveins = "; print_ptree_regset li; dprintf "\n";
+    dprintf "  output_regs = "; print_regset outs; dprintf "}"
   end
 
 let print_superblocks lsb code =
@@ -81,9 +85,10 @@ let get_superblocks code entry pm =
     in if (get_some @@ PTree.get pc !visited) then []
     else begin
       visited := PTree.set pc true !visited;
-      let n = (get_some @@ PTree.get pc pm).psize in
-      let (insts, nexts) = follow pc (Camlcoq.Nat.to_int n) in
-      let superblock = { instructions = Array.of_list insts; liveins = !liveins } in
+      let pi = get_some @@ PTree.get pc pm in
+      let (insts, nexts) = follow pc (Camlcoq.Nat.to_int pi.psize) in
+      let superblock = { instructions = Array.of_list insts; liveins = !liveins;
+        output_regs = pi.output_regs } in
       superblock :: (List.concat @@ List.map get_superblocks_rec nexts)
     end
   in let lsb = get_superblocks_rec entry in begin
