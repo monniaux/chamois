@@ -140,7 +140,7 @@ Program Definition mkctx sp rs0 m0 {f1: RTLpath.function} (hyp: liveness_ok_func
    :  simu_proof_context f1
    := {| the_ge1:= ge; the_ge2 := tge; the_sp:=sp; the_rs0:=rs0; the_m0:=m0 |}.
 Obligation 2.
-  eapply symbols_preserved_RTL.
+  erewrite symbols_preserved_RTL. eauto.
 Qed.
 
 Lemma s_find_function_preserved f sp svos1 svos2 rs0 m0 fd
