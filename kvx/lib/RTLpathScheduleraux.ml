@@ -11,7 +11,8 @@ type superblock = {
   (* This is indexed by the pc value *)
   liveins: Regset.t PTree.t;
   (* Union of the input_regs of the last successors *)
-  output_regs: Regset.t
+  output_regs: Regset.t;
+  typing: RTLtyping.regenv
 }
 
 let print_instructions insts code =
@@ -62,7 +63,7 @@ let print_arrayp arr = begin
   dprintf "|]"
 end
 
-let get_superblocks code entry pm =
+let get_superblocks code entry pm typing =
   let visited = ref (PTree.map (fun n i -> false) code) in
   let rec get_superblocks_rec pc =
     let liveins = ref (PTree.empty) in
@@ -88,7 +89,7 @@ let get_superblocks code entry pm =
       let pi = get_some @@ PTree.get pc pm in
       let (insts, nexts) = follow pc (Camlcoq.Nat.to_int pi.psize) in
       let superblock = { instructions = Array.of_list insts; liveins = !liveins;
-        output_regs = pi.output_regs } in
+        output_regs = pi.output_regs; typing = typing } in
       superblock :: (List.concat @@ List.map get_superblocks_rec nexts)
     end
   in let lsb = get_superblocks_rec entry in begin
@@ -227,11 +228,14 @@ let rec do_schedule code = function
         do_schedule new_code lsb
       end
 
+let get_ok r = match r with Errors.OK x -> x | _ -> failwith "Did not get OK"
+
 let scheduler f =
   let code = f.fn_RTL.fn_code in
   let id_ptree = PTree.map (fun n i -> n) (f.fn_path) in
   let entry = f.fn_RTL.fn_entrypoint in
   let pm = f.fn_path in
-  let lsb = get_superblocks code entry pm in
+  let typing = get_ok @@ RTLtyping.type_function f.fn_RTL in
+  let lsb = get_superblocks code entry pm typing in
   let tc = do_schedule code lsb in
   (((tc, entry), pm), id_ptree)
