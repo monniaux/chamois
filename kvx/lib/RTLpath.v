@@ -82,8 +82,11 @@ Definition early_exit (i: instruction): option node := (* FIXME: for jumptable, 
 *)
 
 Record path_info := { 
-   psize: nat; (* number minus 1 of instructions in the path *)
-   input_regs: Regset.t 
+    psize: nat; (* number minus 1 of instructions in the path *)
+    input_regs: Regset.t;
+    (** Registers that are used (as input_regs) by the "fallthrough successors" of the path *)
+    (** This field is not used by the verificator, but is helpful for the superblock scheduler *)
+    output_regs: Regset.t 
 }.
 
 Definition path_map: Type := PTree.t path_info.
