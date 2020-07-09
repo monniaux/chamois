@@ -489,8 +489,7 @@ Definition non_empty_exit (exit: option control): bool :=
 
 Definition non_empty_bblockb (body: list basic) (exit: option control): bool := non_empty_body body || non_empty_exit exit.
 
-(** A bblock is well-formed if he contains at least one instruction,
-    and if there is a builtin then it must be alone in this bblock. *)
+(** A bblock is well-formed if he contains at least one instruction. *)
 
 Record bblock := mk_bblock {
   header: list label;
