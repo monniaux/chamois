@@ -61,10 +61,10 @@ Definition basic_to_instruction (b: basic) : res Asm.instruction :=
                                             OK (Asm.Pfmovimmd rd' f)
 
   | PArith (PArithPP (Pmovk sz n pos) rd rs) =>
-    do rd' <- ireg_of_preg rd; do rs' <- ireg_of_preg rs;
-    if (Asmblock.preg_eq rd rs) then
+    if (Asmblock.preg_eq rd rs) then (
+      do rd' <- ireg_of_preg rd;
       OK (Asm.Pmovk sz rd' n pos)
-    else
+    ) else
       Error (msg "Asmgen.basic_to_instruction: Pmovk uses a single register as both source and target")
   | PArith (PArithPP Pmov rd rs)              => do rd' <- iregsp_of_preg rd;
                                                  do rs' <- iregsp_of_preg rs;
