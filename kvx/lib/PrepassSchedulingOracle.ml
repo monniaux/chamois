@@ -136,7 +136,6 @@ let get_simple_dependencies (seqa : (instruction*Regset.t) array) =
          add_output_reg i (latency_of_op op (List.length inputs)) output
       | Iload(trap, chunk, addressing, addr_regs, output, _) ->
          set_branch i;
-         (* (if trap=TRAP then set_branch i); *)
          add_input_mem i;
          add_input_regs i addr_regs;
          add_output_reg i (latency_of_load trap chunk addressing (List.length addr_regs)) output
@@ -174,6 +173,7 @@ let get_simple_dependencies (seqa : (instruction*Regset.t) array) =
          failwith "Ibuiltin"
       | Icond(cond, inputs, _, _, _) ->
          set_branch i;
+         add_input_mem i;
          add_input_regs i inputs
       | Ijumptable(input, _) ->
          set_branch i;
