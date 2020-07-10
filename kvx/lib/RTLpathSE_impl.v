@@ -805,16 +805,6 @@ Definition hsiexit_simu dm f hse1 hse2 (ctx: simu_proof_context f): Prop := fora
   hsistate_exit_refines_dyn (the_ge2 ctx) (the_sp ctx) (the_rs0 ctx) (the_m0 ctx) hse2 se2 ->
   siexit_simu dm f ctx se1 se2.
 
-(*
-Lemma seval_condition_refines hst st ge sp cond args rs m:
-  hsok_local ge sp rs0 m0 (hsi_elocal hext) ->
-  hsistate_local_refines ge sp rs m hst st ->
-  seval_condition ge sp cond args (hsi_smem_get hst) rs m = seval_condition ge sp cond args (si_smem st) rs m.
-Proof.
-  intros H & (_ & DEF). intuition.
-Qed.
-*)
-
 Local Hint Resolve genv_match ssem_local_refines_hok: core.
 
 Lemma hsiexit_simub_correct dm f hse1 hse2:
