@@ -77,6 +77,22 @@ Definition sok_local (ge: RTL.genv) (sp:val) (rs0: regset) (m0: mem) (st: sistat
   /\ seval_smem ge sp st.(si_smem) rs0 m0 <> None
   /\ forall (r: reg), seval_sval ge sp (si_sreg st r) rs0 m0 <> None.
 
+Lemma ssem_local_sok ge sp rs0 m0 st rs m:
+  ssem_local ge sp st rs0 m0 rs m -> sok_local ge sp rs0 m0 st.
+Proof.
+  unfold sok_local, ssem_local. 
+  intuition congruence.
+Qed.
+
+(*
+Lemma sok_local_no_abort ge sp rs0 m0 st:
+  sok_local ge sp rs0 m0 st -> sabort_local ge sp st rs0 m0 -> False.
+Proof.
+  unfold sok_local, sabort_local. 
+  intros (H1 & H2 & H3) [A1 | [A2 | (r & A3)]]; intuition eauto.
+Qed.
+*)
+
 Definition hsok_local ge sp rs0 m0 (hst: hsistate_local) : Prop :=
      (forall sv, List.In sv (hsi_ok_lsval hst) -> seval_sval ge sp sv rs0 m0 <> None)
   /\ (forall sm, List.In sm (hsi_lsmem hst) -> seval_smem ge sp sm rs0 m0 <> None).
@@ -86,6 +102,12 @@ Definition hsistate_local_refines ge sp rs0 m0 (hst: hsistate_local) (st: sistat
       (sok_local ge sp rs0 m0 st <-> hsok_local ge sp rs0 m0 hst) 
   /\  (hsok_local ge sp rs0 m0 hst -> hsi_smem_eval ge sp hst rs0 m0 = seval_smem ge sp st.(si_smem) rs0 m0)
   /\  (hsok_local ge sp rs0 m0 hst -> forall r, hsi_sreg_eval ge sp hst r rs0 m0 = seval_sval ge sp (si_sreg st r) rs0 m0).
+
+Lemma ssem_local_refines_hok ge sp rs0 m0 hst st rs m:
+  ssem_local ge sp st rs0 m0 rs m -> hsistate_local_refines ge sp rs0 m0 hst st -> hsok_local ge sp rs0 m0 hst.
+Proof.
+  intros H0 (H1 & _ & _). apply H1. eapply ssem_local_sok. eauto.
+Qed.
 
 (* Syntax and semantics of symbolic exit states *)
 (* TODO: add hash-consing *)
@@ -97,12 +119,13 @@ Record hsistate_exit := mk_hsistate_exit
    and a "dynamic" part -- that depends on it
 *)
 Definition hsistate_exit_refines_stat (hext: hsistate_exit) (ext: sistate_exit): Prop :=
-  hsi_cond hext = si_cond ext
-  /\ hsi_scondargs hext = si_scondargs ext
-  /\ hsi_ifso hext = si_ifso ext.
+   hsi_ifso hext = si_ifso ext.
 
 Definition hsistate_exit_refines_dyn ge sp rs0 m0 (hext: hsistate_exit) (ext: sistate_exit): Prop :=
-   hsistate_local_refines ge sp rs0 m0 (hsi_elocal hext) (si_elocal ext).
+   hsistate_local_refines ge sp rs0 m0 (hsi_elocal hext) (si_elocal ext)
+   /\ (hsok_local ge sp rs0 m0 (hsi_elocal hext) -> 
+        seval_condition ge sp (hsi_cond hext) (hsi_scondargs hext) (hsi_smem_get (hsi_elocal hext)) rs0 m0 
+         = seval_condition ge sp (si_cond ext) (si_scondargs ext) (si_smem (si_elocal ext)) rs0 m0).
 
 (** * Syntax and Semantics of symbolic internal state *)
 Record hsistate := { hsi_pc: node; hsi_exits: list hsistate_exit; hsi_local: hsistate_local }.
@@ -391,6 +414,15 @@ Proof.
   auto.
 Qed.
 
+Lemma seval_condition_refines hst st ge sp cond args rs m:
+  hsok_local ge sp rs m hst ->
+  hsistate_local_refines ge sp rs m hst st ->
+  seval_condition ge sp cond args (hsi_smem_get hst) rs m = seval_condition ge sp cond args (si_smem st) rs m.
+ Proof.
+  intros HOK (OKEQ & MEMEQ & RSEQ). unfold seval_condition.
+  rewrite <- MEMEQ; auto. rewrite hsi_smem_eval_correct. reflexivity.
+Qed.
+
 Lemma hsiexec_inst_correct_None i hst st:
   hsiexec_inst i hst = None -> siexec_inst i st = None.
 Proof.
@@ -606,6 +638,12 @@ Qed.
 (* TODO - generalize it with a list of registers to test ? *)
 Definition hsilocal_simub (dm: PTree.t node) (f: RTLpath.function) (hst1 hst2: hsistate_local) := OK tt.
 
+(* TODO: voilà les conditions que hsilocal_simub doit garantir *)
+Definition hsilocal_simu_core (hst1 hst2: hsistate_local):=
+    forall sm, List.In sm (hsi_lsmem hst2) -> List.In sm (hsi_lsmem hst1)
+ /\ forall sv, List.In sv (hsi_ok_lsval hst2) -> List.In sv (hsi_ok_lsval hst1)
+ /\ forall r, hsi_sreg_get hst2 r = hsi_sreg_get hst1 r.
+
 Definition hsilocal_simu dm f (hst1 hst2: hsistate_local) (ctx: simu_proof_context f): Prop := forall st1 st2,
   hsistate_local_refines (the_ge1 ctx) (the_sp ctx) (the_rs0 ctx) (the_m0 ctx) hst1 st1 ->
   hsistate_local_refines (the_ge2 ctx) (the_sp ctx) (the_rs0 ctx) (the_m0 ctx) hst2 st2 ->
@@ -767,14 +805,17 @@ Definition hsiexit_simu dm f hse1 hse2 (ctx: simu_proof_context f): Prop := fora
   hsistate_exit_refines_dyn (the_ge2 ctx) (the_sp ctx) (the_rs0 ctx) (the_m0 ctx) hse2 se2 ->
   siexit_simu dm f ctx se1 se2.
 
-
+(*
 Lemma seval_condition_refines hst st ge sp cond args rs m:
+  hsok_local ge sp rs0 m0 (hsi_elocal hext) ->
   hsistate_local_refines ge sp rs m hst st ->
   seval_condition ge sp cond args (hsi_smem_get hst) rs m = seval_condition ge sp cond args (si_smem st) rs m.
 Proof.
-Admitted.
+  intros H & (_ & DEF). intuition.
+Qed.
+*)
 
-Local Hint Resolve genv_match: core.
+Local Hint Resolve genv_match ssem_local_refines_hok: core.
 
 Lemma hsiexit_simub_correct dm f hse1 hse2:
   hsiexit_simub dm f hse1 hse2 = OK tt ->
@@ -785,31 +826,33 @@ Proof.
   intros (SREGEQ & SMEMEQ) ctx.
   eapply hsilocal_simub_correct in EQ2.
   apply revmap_check_single_correct in EQ3.
-  intros se1 se2 (HCOND1 & HARGS1 & HIFSO1) (HCOND2 & HARGS2 & HIFSO2) HLREF1 HLREF2.
-  unfold hsistate_exit_refines_dyn in *.
+  intros se1 se2 HIFSO1 HIFSO2 (HLREF1 & HCOND1) (HLREF2 & HCOND2).
+  unfold hsistate_exit_refines_stat in *.
+  intros is1 (SCOND & SLOCAL & SIFSO).
   constructor.
-  - unfold siexit_simu_ssem. intros is SEMEXIT.
-    destruct SEMEXIT as (SCOND & SLOCAL & SIFSO).
-    let H0 := fresh "SLOCAL" in assert (H0 := SLOCAL).
+  - rewrite <- HCOND1; eauto.
+    rewrite <- HCOND2; eauto.
+    rewrite SMEMEQ, EQ0, e. 
+    eapply seval_condition_preserved; eauto.
+    assert (X: hsok_local (the_ge1 ctx) (the_sp ctx) (the_rs0 ctx) (the_m0 ctx) (hsi_elocal hse1) -> 
+                 hsok_local (the_ge2 ctx) (the_sp ctx) (the_rs0 ctx) (the_m0 ctx) (hsi_elocal hse2)).
+    + admit. (* TODO: on doit savoir ça du fait que les états symboliques locaux se raffinent *)
+    + eauto.
+  - let H0 := fresh "SLOCAL" in assert (H0 := SLOCAL).
     eapply EQ2 in SLOCAL0; eauto. destruct SLOCAL0 as (is2 & SLOCAL' & ISIMU).
     destruct is2 as [icont ipc irs imem]. simpl in *.
     exists (mk_istate icont (si_ifso se2) irs imem). simpl.
     constructor; auto.
     + repeat (constructor; auto).
-      rewrite <- HARGS2. rewrite <- EQ0.
-      rewrite <- HCOND2. rewrite <- e.
-      erewrite <- seval_condition_refines; eauto. rewrite <- SMEMEQ.
+      rewrite <- HCOND2; eauto.
+      rewrite <- e, <- EQ0, <- SMEMEQ.
       erewrite seval_condition_preserved; eauto.
-      rewrite HARGS1. rewrite HCOND1. erewrite seval_condition_refines; eauto.
-    + unfold istate_simu in *. destruct (icontinue is) eqn:ICONT.
+      rewrite HCOND1; eauto.
+    + unfold istate_simu in *. destruct (icontinue is1) eqn:ICONT.
       * destruct ISIMU as (A & B & C). constructor; auto.
       * destruct ISIMU as (path & PATHEQ & ISIMU & REVEQ). exists path.
         repeat (constructor; auto). simpl in *. congruence.
-  - rewrite <- HARGS2. rewrite <- HCOND2. erewrite <- seval_condition_refines; eauto.
-    rewrite <- HARGS1. rewrite <- HCOND1. erewrite <- seval_condition_refines; eauto.
-    rewrite SMEMEQ, EQ0, e. 
-    eapply seval_condition_preserved; eauto.
-Qed.
+Admitted.
 
 Fixpoint hsiexits_simub (dm: PTree.t node) (f: RTLpath.function) (lhse1 lhse2: list hsistate_exit) :=
   match lhse1 with
@@ -869,10 +912,13 @@ Proof.
   induction 1; [unfold all_fallthrough; contradiction|].
   intros X ext INEXT. eapply all_fallthrough_revcons in X. destruct X as (SEVAL & ALLFU).
   apply IHlist_forall2 in ALLFU.
-  destruct H as (_ & CONDSIMU).
+Admitted.
+(* BROKEN!
+  destruct H as (_ & CONDSIMU). 
   inv INEXT; [|eauto].
   erewrite <- CONDSIMU; eauto.
 Qed.
+*)
 
 Lemma siexits_simu_all_fallthrough_upto dm f ctx lse1 lse2:
   siexits_simu dm f lse1 lse2 ctx -> forall ext1 lx1,
@@ -964,6 +1010,8 @@ Proof.
       - destruct ALLFU2 as (ITAIL & _). eapply is_tail_nth_error in ITAIL.
         assert (LENEQ': length (si_exits st1) = length (si_exits st2)) by (eapply list_forall2_length; eauto).
         congruence. }
+Admitted.
+(*
     destruct EXTSIMU as (SEMSIMU & _). eapply SEMSIMU in SSEME; eauto.
     destruct SSEME as (is2 & SSEME2 & ISIMU).
     unfold istate_simu in ISIMU. rewrite ICONT in ISIMU. destruct ISIMU as (path & PATHEQ & SIMULIVE & REVBIND).
@@ -973,6 +1021,7 @@ Proof.
     + eexists; eexists; constructor; eauto.
     + unfold istate_simu. rewrite ICONT. eexists. repeat (constructor; eauto).
 Qed.
+*)
 
 Definition hsstate_simu dm f (hst1 hst2: hsstate) ctx: Prop :=
   forall st1 st2,
