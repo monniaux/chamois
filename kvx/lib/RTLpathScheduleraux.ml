@@ -112,8 +112,11 @@ let schedule_superblock sb code =
     let nr_instr = Array.length sb.instructions in
     let trailer_length =
       match PTree.get (sb.instructions.(nr_instr-1)) code with
-      | Some (Ireturn _ | Itailcall _ | Ijumptable _ | Icall _) -> 1
-      | _ -> 0 in
+      | None -> 0
+      | Some ii ->
+         match predicted_successor ii with
+         | Some _ -> 0
+         | None -> 1 in
     match PrepassSchedulingOracle.schedule_sequence
             (Array.map (fun i ->
                  (match PTree.get i code with
