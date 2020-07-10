@@ -132,21 +132,21 @@ let get_simple_dependencies (seqa : (instruction*Regset.t) array) =
       match insn with
       | Inop _ -> ()
       | Iop(op, inputs, output, _) ->
-         (if Op.is_trapping_op op then irreversible_action i);
+         (if Op.is_trapping_op op then set_branch i);
          add_input_regs i inputs;
          add_output_reg i (latency_of_op op (List.length inputs)) output
       | Iload(trap, chunk, addressing, addr_regs, output, _) ->
-         (if trap=TRAP then irreversible_action i);
+         (if trap=TRAP then set_branch i);
          add_input_mem i;
          add_input_regs i addr_regs;
          add_output_reg i (latency_of_load trap chunk addressing (List.length addr_regs)) output
       | Istore(chunk, addressing, addr_regs, input, _) ->
-         irreversible_action i;
+         set_branch i;
          add_input_regs i addr_regs;
          add_input_reg i input;
          add_output_mem i
       | Icall(signature, ef, inputs, output, _) ->
-         irreversible_action i;
+         set_branch i;
          (match ef with
           | Datatypes.Coq_inl r -> add_input_reg i r
           | Datatypes.Coq_inr symbol -> ()
