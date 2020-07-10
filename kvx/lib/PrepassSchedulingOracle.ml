@@ -125,15 +125,13 @@ let get_simple_dependencies (seqa : (instruction*Regset.t) array) =
     begin
       fun i (insn, other_uses) ->
       List.iter (fun use ->
-          print_endline "add other use";
           add_input_reg i use)
         (Regset.elements other_uses);
       
       match insn with
       | Inop _ -> ()
       | Iop(op, inputs, output, _) ->
-         (* (if Op.is_trapping_op op then set_branch i); *)
-         set_branch i;
+         (if Op.is_trapping_op op then set_branch i);
          add_input_regs i inputs;
          add_output_reg i (latency_of_op op (List.length inputs)) output
       | Iload(trap, chunk, addressing, addr_regs, output, _) ->
