@@ -135,6 +135,7 @@ let get_simple_dependencies (seqa : (instruction*Regset.t) array) =
          add_input_regs i inputs;
          add_output_reg i (latency_of_op op (List.length inputs)) output
       | Iload(trap, chunk, addressing, addr_regs, output, _) ->
+         (if trap=TRAP then irreversible_action i);
          add_input_mem i;
          add_input_regs i addr_regs;
          add_output_reg i (latency_of_load trap chunk addressing (List.length addr_regs)) output
