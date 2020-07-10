@@ -826,7 +826,7 @@ Proof.
     eapply seval_condition_preserved; eauto.
     assert (X: hsok_local (the_ge1 ctx) (the_sp ctx) (the_rs0 ctx) (the_m0 ctx) (hsi_elocal hse1) -> 
                  hsok_local (the_ge2 ctx) (the_sp ctx) (the_rs0 ctx) (the_m0 ctx) (hsi_elocal hse2)).
-    + admit. (* TODO: on doit savoir ça du fait que les états symboliques locaux se raffinent *)
+    + admit. (* TODO: on doit savoir ça du fait que l'état symbolique de hse2 simule celui de hse1 *)
     + eauto.
   - let H0 := fresh "SLOCAL" in assert (H0 := SLOCAL).
     eapply EQ2 in SLOCAL0; eauto. destruct SLOCAL0 as (is2 & SLOCAL' & ISIMU).
