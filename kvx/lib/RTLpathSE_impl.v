@@ -14,9 +14,7 @@ Local Open Scope option_monad_scope.
 
 (** * TODO: refine symbolic values/symbolic memories with hash-consed symbolic values *)
 
-(** * Implementation of local symbolic internal states 
-TODO: use refined symbolic values instead of those from RTLpathSE_theory.
-*)
+(** * Implementation of local symbolic internal states *)
 
 (** name : Hash-consed Symbolic Internal state local. Later on we will use the
     refinement to introduce hash consing *)
@@ -109,11 +107,70 @@ Proof.
   intros H0 (H1 & _ & _). apply H1. eapply ssem_local_sok. eauto.
 Qed.
 
+Definition hsilocal_simu_core (hst1 hst2: hsistate_local) :=
+     (forall sm, List.In sm (hsi_lsmem hst2) -> List.In sm (hsi_lsmem hst1))
+  /\ (forall sv, List.In sv (hsi_ok_lsval hst2) -> List.In sv (hsi_ok_lsval hst1))
+  /\ (forall r, hsi_sreg_get hst2 r = hsi_sreg_get hst1 r)
+  /\ hsi_smem_get hst1 = hsi_smem_get hst2.
+
+Definition hsilocal_simu_coreb (hst1 hst2: hsistate_local) := OK tt.
+
+Theorem hsilocal_simu_coreb_correct hst1 hst2:
+  hsilocal_simu_coreb hst1 hst2 = OK tt ->
+  hsilocal_simu_core hst1 hst2.
+Proof.
+Admitted.
+
+Lemma hsilocal_simu_core_nofail ge1 ge2 sp rs0 m0 hst1 hst2:
+  hsilocal_simu_core hst1 hst2 ->
+  (forall s, Genv.find_symbol ge1 s = Genv.find_symbol ge2 s) ->
+  hsok_local ge1 sp rs0 m0 hst1 ->
+  hsok_local ge2 sp rs0 m0 hst2.
+Proof.
+  intros (MEMOK & RSOK & _ & _) GFS (OKV & OKM). constructor.
+  - intros sv INS. apply RSOK in INS. apply OKV in INS. erewrite seval_preserved; eauto.
+  - intros sm INS. apply MEMOK in INS. apply OKM in INS. erewrite smem_eval_preserved; eauto.
+Qed.
+
+Definition hsilocal_simu dm f ctx hst1 hst2 := forall st1 st2,
+  hsistate_local_refines (the_ge1 ctx) (the_sp ctx) (the_rs0 ctx) (the_m0 ctx) hst1 st1 ->
+  hsistate_local_refines (the_ge2 ctx) (the_sp ctx) (the_rs0 ctx) (the_m0 ctx) hst2 st2 ->
+  silocal_simu dm f st1 st2 ctx.
+
+Remark istate_simu_reflexive f dm is: istate_simu f dm is is.
+Proof.
+  unfold istate_simu. destruct (icontinue is).
+  - repeat (constructor; auto).
+  - eexists. constructor; [|constructor]. all: admit.
+Admitted. (* Problem : this remark is not true *)
+
+Lemma hsilocal_simu_core_correct hst1 hst2 f ctx dm:
+  hsilocal_simu_core hst1 hst2 ->
+  hsok_local (the_ge1 ctx) (the_sp ctx) (the_rs0 ctx) (the_m0 ctx) hst1 ->
+  hsilocal_simu dm f ctx hst1 hst2.
+Proof.
+  intros CORE HOK1 st1 st2 HREF1 HREF2.
+  exploit hsilocal_simu_core_nofail. 2: eapply ctx. all: eauto. intro HOK2.
+  intros is1 (PRE & MEMEQ & RSEQ).
+  eexists. constructor.
+  - constructor; [|constructor].
+    + destruct HREF2 as (OKEQ & _ & _). rewrite <- OKEQ in HOK2. apply HOK2.
+    + destruct HREF2 as (_ & MEMEQ2 & _). destruct HREF1 as (_ & MEMEQ1 & _).
+      destruct CORE as (_ & _ & _ & MEMEQ3).
+      rewrite <- MEMEQ2; auto. rewrite hsi_smem_eval_correct. rewrite <- MEMEQ3.
+      erewrite smem_eval_preserved; [| eapply ctx].
+      rewrite <- hsi_smem_eval_correct. rewrite MEMEQ1; auto. eassumption.
+    + intro r. destruct HREF2 as (_ & _ & A). destruct HREF1 as (_ & _ & B).
+      destruct CORE as (_ & _ & C & _). rewrite <- A; auto. rewrite hsi_sreg_eval_correct.
+      rewrite C. erewrite seval_preserved; [| eapply ctx]. rewrite <- hsi_sreg_eval_correct.
+      rewrite B; auto.
+  - apply istate_simu_reflexive.
+Qed.
+
 (* Syntax and semantics of symbolic exit states *)
 (* TODO: add hash-consing *)
 Record hsistate_exit := mk_hsistate_exit
   { hsi_cond: condition; hsi_scondargs: list_sval; hsi_elocal: hsistate_local; hsi_ifso: node }.
-
 
 (** NB: we split the refinement relation between a "static" part -- independendent of the initial context
    and a "dynamic" part -- that depends on it
@@ -638,7 +695,7 @@ Qed.
 (* TODO - generalize it with a list of registers to test ? *)
 Definition hsilocal_simub (dm: PTree.t node) (f: RTLpath.function) (hst1 hst2: hsistate_local) := OK tt.
 
-(* TODO: voilà les conditions que hsilocal_simub doit garantir *)
+(* (* TODO: voilà les conditions que hsilocal_simub doit garantir *)
 Definition hsilocal_simu_core (hst1 hst2: hsistate_local):=
     forall sm, List.In sm (hsi_lsmem hst2) -> List.In sm (hsi_lsmem hst1)
  /\ forall sv, List.In sv (hsi_ok_lsval hst2) -> List.In sv (hsi_ok_lsval hst1)
@@ -647,11 +704,11 @@ Definition hsilocal_simu_core (hst1 hst2: hsistate_local):=
 Definition hsilocal_simu dm f (hst1 hst2: hsistate_local) (ctx: simu_proof_context f): Prop := forall st1 st2,
   hsistate_local_refines (the_ge1 ctx) (the_sp ctx) (the_rs0 ctx) (the_m0 ctx) hst1 st1 ->
   hsistate_local_refines (the_ge2 ctx) (the_sp ctx) (the_rs0 ctx) (the_m0 ctx) hst2 st2 ->
-  silocal_simu dm f st1 st2 ctx.
+  silocal_simu dm f st1 st2 ctx. *)
 
 Lemma hsilocal_simub_correct dm f hst1 hst2:
   hsilocal_simub dm f hst1 hst2 = OK tt ->
-  forall ctx, hsilocal_simu dm f hst1 hst2 ctx.
+  forall ctx, hsilocal_simu dm f ctx hst1 hst2.
 Proof.
 Admitted.
 
