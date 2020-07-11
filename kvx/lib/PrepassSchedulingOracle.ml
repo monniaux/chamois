@@ -135,7 +135,7 @@ let get_simple_dependencies (seqa : (instruction*Regset.t) array) =
          add_input_regs i inputs;
          add_output_reg i (latency_of_op op (List.length inputs)) output
       | Iload(trap, chunk, addressing, addr_regs, output, _) ->
-         irreversible_action i;
+         (if trap=TRAP then irreversible_action i);
          add_input_mem i;
          add_input_regs i addr_regs;
          add_output_reg i (latency_of_load trap chunk addressing (List.length addr_regs)) output
@@ -414,7 +414,7 @@ let schedule_sequence (seqa : (instruction*Regset.t) array) =
       let problem = define_problem seqa in
       print_sequence stdout (Array.map fst seqa);
       print_problem stdout problem;
-      match reverse_list_scheduler problem
+      match (*reverse_list_scheduler*) list_scheduler problem
       (* scheduler_by_name !Clflags.option_fprepass_sched problem *) with
       | None -> Printf.printf "no solution in prepass scheduling\n";
                 None
