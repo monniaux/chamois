@@ -132,17 +132,54 @@ Proof.
   - intros sm INS. apply MEMOK in INS. apply OKM in INS. erewrite smem_eval_preserved; eauto.
 Qed.
 
+Remark istate_simulive_reflexive dm is: istate_simulive  (fun _ : Regset.elt => True) dm is is.
+Proof.
+  unfold istate_simulive. 
+  repeat (constructor; auto).
+Qed.
+
+Lemma hsilocal_simu_core_correct dm f hst1 hst2 (ctx: simu_proof_context f) st1 st2:
+  hsilocal_simu_core hst1 hst2 ->
+  hsistate_local_refines (the_ge1 ctx) (the_sp ctx) (the_rs0 ctx) (the_m0 ctx) hst1 st1 ->
+  hsistate_local_refines (the_ge2 ctx) (the_sp ctx) (the_rs0 ctx) (the_m0 ctx) hst2 st2 ->
+  forall is1, ssem_local (the_ge1 ctx) (the_sp ctx) st1 (the_rs0 ctx) (the_m0 ctx) (irs is1) (imem is1) -> 
+  exists is2, ssem_local (the_ge2 ctx) (the_sp ctx) st2 (the_rs0 ctx) (the_m0 ctx) (irs is2) (imem is2)
+              /\ istate_simulive (fun _ => True) dm is1 is2.
+Proof.
+  intros CORE HREF1 HREF2 is1 SEML.
+  exploit ssem_local_refines_hok; eauto.
+  intros HOK1.
+  exploit hsilocal_simu_core_nofail. 2: eapply ctx. all: eauto. intro HOK2.
+  destruct SEML as (PRE & MEMEQ & RSEQ).
+  eexists. constructor.
+  - constructor; [|constructor].
+    + destruct HREF2 as (OKEQ & _ & _). rewrite <- OKEQ in HOK2. apply HOK2.
+    + destruct HREF2 as (_ & MEMEQ2 & _). destruct HREF1 as (_ & MEMEQ1 & _).
+      destruct CORE as (_ & _ & _ & MEMEQ3).
+      rewrite <- MEMEQ2; auto. rewrite hsi_smem_eval_correct. rewrite <- MEMEQ3.
+      erewrite smem_eval_preserved; [| eapply ctx].
+      rewrite <- hsi_smem_eval_correct. rewrite MEMEQ1; auto. eassumption.
+    + intro r. destruct HREF2 as (_ & _ & A). destruct HREF1 as (_ & _ & B).
+      destruct CORE as (_ & _ & C & _). rewrite <- A; auto. rewrite hsi_sreg_eval_correct.
+      rewrite C. erewrite seval_preserved; [| eapply ctx]. rewrite <- hsi_sreg_eval_correct.
+      rewrite B; auto.
+  - apply istate_simulive_reflexive.
+Qed.
+
+
 Definition hsilocal_simu dm f ctx hst1 hst2 := forall st1 st2,
   hsistate_local_refines (the_ge1 ctx) (the_sp ctx) (the_rs0 ctx) (the_m0 ctx) hst1 st1 ->
   hsistate_local_refines (the_ge2 ctx) (the_sp ctx) (the_rs0 ctx) (the_m0 ctx) hst2 st2 ->
   silocal_simu dm f st1 st2 ctx.
 
+(* BELOW: this is wrong: il faut ajouter des conditions supplémentaire vis-à-vis de hsilocal_simu_core
 Remark istate_simu_reflexive f dm is: istate_simu f dm is is.
 Proof.
   unfold istate_simu. destruct (icontinue is).
   - repeat (constructor; auto).
   - eexists. constructor; [|constructor]. all: admit.
 Admitted. (* Problem : this remark is not true *)
+
 
 Lemma hsilocal_simu_core_correct hst1 hst2 f ctx dm:
   hsilocal_simu_core hst1 hst2 ->
@@ -166,6 +203,7 @@ Proof.
       rewrite B; auto.
   - apply istate_simu_reflexive.
 Qed.
+*)
 
 (* Syntax and semantics of symbolic exit states *)
 (* TODO: add hash-consing *)
