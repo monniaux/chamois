@@ -445,7 +445,7 @@ Inductive ar_instruction : Type :=
   (* PArithFR0 *)
   | Pfmovi (fsz : fsize) (rd : freg) (r1 : ireg0)                     (**r copy int reg to FP reg *)
   (* PArithCPPP *)
-  | Pcsel (rd r1 r2 : ireg) (c : testcond)                            (**r int/float conditional move *)
+  | Pcsel (rd r1 r2 : preg) (c : testcond)                            (**r int/float conditional move *)
   (* PArithAFFF *)
   | Pfnmul (fsz : fsize) (rd r1 r2 : freg)                            (**r multiply-negate *)
 .
