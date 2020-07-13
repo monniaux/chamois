@@ -167,7 +167,12 @@ let change_successors i = function
       | Icall (a,b,c,d,n) -> Icall (a,b,c,d,s)
       | Ibuiltin (a,b,c,n) -> Ibuiltin (a,b,c,s)
       | Ijumptable (a,[n]) -> Ijumptable (a,[s])
-      | Icond _ -> failwith "Icond Wrong instruction (2)"
+      | Icond (a,b,n1,n2,p) -> (
+          match p with
+          | Some true -> Icond (a,b,s,n2,p)
+          | Some false -> Icond (a,b,n1,s,p)
+          | None -> failwith "Icond Wrong instruction (2) ; should not happen?"
+        )
       | _ -> failwith "Wrong instruction (2)")
   | [s1; s2] -> (
       match i with
