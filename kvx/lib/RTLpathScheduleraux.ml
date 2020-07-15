@@ -221,20 +221,21 @@ let check_order code old_order new_order = begin
     | _ -> ()
 end
 
-let successors_inst_with_prediction = function
+let main_successors = function
+| Inop n | Iop (_,_,_,n) | Iload (_,_,_,_,_,n) | Istore (_,_,_,_,n) -> [n]
+| Icall (_,_,_,_,n) | Ibuiltin (_,_,_,n) -> [n]
 | Icond (_,_,n1,n2,p) -> (
     match p with
     | Some true -> [n1; n2]
-    | Some false -> [n2; n1]
-    | None -> [n1; n2]
-  )
-| i -> successors_inst i
+    | Some false ->  [n2; n1]
+    | None -> [n1; n2] )
+| Ijumptable _ | Itailcall _ | Ireturn _ -> []
 
 let apply_schedule code sb new_order =
   let tc = ref code in
   let old_order = sb.instructions in
   let last_node = Array.get old_order (Array.length old_order - 1) in
-  let last_successors = successors_inst_with_prediction
+  let last_successors = main_successors
     @@ get_some @@ PTree.get last_node code in
   begin
     check_order code old_order new_order;
@@ -274,5 +275,13 @@ let scheduler f =
   let pm = f.fn_path in
   let typing = get_ok @@ RTLtyping.type_function f.fn_RTL in
   let lsb = get_superblocks code entry pm typing in
-  let tc = do_schedule code lsb in
-  (((tc, entry), pm), id_ptree)
+  begin
+    (* debug_flag := true; *)
+    dprintf "Pathmap:\n"; dprintf "\n";
+    print_path_map pm;
+    dprintf "Superblocks:\n";
+    print_superblocks lsb code; dprintf "\n";
+    (* debug_flag := false; *)
+    let tc = do_schedule code lsb in
+    (((tc, entry), pm), id_ptree)
+  end
