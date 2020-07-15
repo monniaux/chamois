@@ -69,8 +69,14 @@ let get_superblocks code entry pm typing =
     let liveins = ref (PTree.empty) in
     let rec follow pc n =
       let inst = get_some @@ PTree.get pc code in
-      if (n == 0) then ([pc], successors_inst inst)
-      else 
+      if (n == 0) then begin
+        (match (non_predicted_successors inst) with
+          | [pcout] ->
+              let live = (get_some @@ PTree.get pcout pm).input_regs in
+                liveins := PTree.set pc live !liveins
+          | _ -> ());
+        ([pc], successors_inst inst)
+      end else
         let nexts_from_exit = match (non_predicted_successors inst) with
           | [pcout] -> 
               let live = (get_some @@ PTree.get pcout pm).input_regs in begin
