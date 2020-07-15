@@ -171,6 +171,13 @@ Proof.
     rewrite H; omega.
 Qed.
 
+Lemma one_le_max_unsigned:
+  1 <= Ptrofs.max_unsigned.
+Proof.
+  unfold Ptrofs.max_unsigned; simpl; unfold Ptrofs.wordsize;
+  unfold Wordsize_Ptrofs.wordsize; destruct Archi.ptr64; simpl; omega.
+Qed.
+
 Lemma match_internal_exec_label:
   forall n rs1 m1 rs2 m2 l fb f tf,
   Genv.find_funct_ptr ge fb = Some (Internal f) ->
@@ -193,8 +200,7 @@ Proof.
     rewrite Ptrofs.unsigned_repr. rewrite Ptrofs.unsigned_repr; trivial.
     + split.
       * apply Z.le_0_1.
-      * unfold Ptrofs.max_unsigned; simpl; unfold Ptrofs.wordsize;
-        unfold Wordsize_Ptrofs.wordsize; destruct Archi.ptr64; simpl; omega.
+      * apply one_le_max_unsigned.
     + split.
       * apply Z.ge_le; assumption.
       * rewrite <- functions_bound_max_pos; eauto; omega.
