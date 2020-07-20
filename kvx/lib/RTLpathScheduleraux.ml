@@ -159,6 +159,123 @@ let schedule_superblock sb code =
   end *)
   (* stub: identity function *)
 
+(**
+ * Perform basic checks on the new order :
+ * - must have the same length as the old order
+ * - non basic instructions (call, tailcall, return, jumptable, non predicted CB) must not move
+ *)
+let check_order code old_order new_order = begin
+  assert ((Array.length old_order) == (Array.length new_order));
+  let length = Array.length new_order in
+  if length > 0 then
+    let last_inst = Array.get old_order (length - 1) in
+    let instr = get_some @@ PTree.get last_inst code in
+    match predicted_successor instr with
+    | None ->
+        if (last_inst != Array.get new_order (length - 1)) then
+          failwith "The last instruction of the superblock is not basic, but was moved"
+    | _ -> ()
+end
+
+type sinst =
+  (* Each middle instruction has a direct successor *)
+  (* A Smid can be the last instruction of a superblock, but a Send cannot be moved *)
+  | Smid of RTL.instruction * node
+  | Send of RTL.instruction
+
+let rinst_to_sinst inst =
+  match inst with
+  | Inop n -> Smid(inst, n)
+  | Iop (_,_,_,n) -> Smid(inst, n)
+  | Iload (_,_,_,_,_,n) -> Smid(inst, n)
+  | Istore (_,_,_,_,n) -> Smid(inst, n)
+  | Icond (_,_,n1,n2,p) -> (
+      match p with
+      | Some true -> Smid(inst, n1)
+      | Some false -> Smid(inst, n2)
+      | None -> Send(inst)
+    )
+  | Icall _ | Ibuiltin _ | Ijumptable _ | Itailcall _ | Ireturn _ -> Send(inst)
+
+let change_predicted_successor s = function
+  | Smid(i, n) -> Smid(i, s)
+  | Send _ -> failwith "Called change_predicted_successor on Send. Are you trying to move a non-basic instruction in the middle of the block?"
+
+(* Forwards the successor changes into an RTL instruction *)
+let sinst_to_rinst = function
+  | Smid(inst, s) -> (
+      match inst with
+      | Inop n -> Inop s
+      | Iop (a,b,c,n) -> Iop (a,b,c,s)
+      | Iload (a,b,c,d,e,n) -> Iload (a,b,c,d,e,s)
+      | Istore (a,b,c,d,n) -> Istore (a,b,c,d,s)
+      | Icond (a,b,n1,n2,p) -> (
+        match p with
+        | Some true -> Icond(a, b, s, n2, p)
+        | Some false -> Icond(a, b, n1, s, p)
+        | None -> failwith "Non predicted Icond as a middle instruction!"
+        )
+      | _ -> failwith "That instruction shouldn't be a middle instruction"
+      )
+  | Send i -> i
+
+let apply_schedule code sb new_order =
+  let tc = ref code in
+  let old_order = sb.instructions in
+  begin
+    check_order code old_order new_order;
+    Array.iteri (fun i n' ->
+      let inst' = get_some @@ PTree.get n' code in
+      let iend = Array.length old_order - 1 in
+      let new_inst =
+        if (i == iend) then
+          let final_inst_node = Array.get old_order iend in
+          let sinst' = rinst_to_sinst inst' in
+          match sinst' with
+          (* The below assert fails if a Send is in the middle of the original superblock *)
+          | Send i -> (assert (final_inst_node == n'); i)
+          | Smid _ ->
+              let final_inst = get_some @@ PTree.get final_inst_node code in
+              match rinst_to_sinst final_inst with
+              | Smid (_, s') -> sinst_to_rinst @@ change_predicted_successor s' sinst'
+              | Send _ -> assert(false) (* should have failed earlier *)
+        else
+          sinst_to_rinst
+          (* this will fail if the moved instruction is a Send *)
+          @@ change_predicted_successor (Array.get old_order (i+1))
+          @@ rinst_to_sinst inst'
+      in tc := PTree.set (Array.get old_order i) new_inst !tc
+    ) new_order;
+    !tc
+  end
+
+  (*
+let main_successors = function
+| Inop n | Iop (_,_,_,n) | Iload (_,_,_,_,_,n) | Istore (_,_,_,_,n) -> [n]
+| Icall (_,_,_,_,n) | Ibuiltin (_,_,_,n) -> [n]
+| Icond (_,_,n1,n2,p) -> (
+    match p with
+    | Some true -> [n1; n2]
+    | Some false ->  [n2; n1]
+    | None -> [n1; n2] )
+| Ijumptable _ | Itailcall _ | Ireturn _ -> []
+
+let change_predicted_successor i s = match i with
+  | Itailcall _ | Ireturn _ -> failwith "Wrong instruction (5) - Tailcalls and returns should not be moved in the middle of a superblock"
+  | Ijumptable _ -> failwith "Wrong instruction (6) - Jumptables should not be moved in the middle of a superblock"
+  | Inop n -> Inop s
+  | Iop (a,b,c,n) -> Iop (a,b,c,s)
+  | Iload (a,b,c,d,e,n) -> Iload (a,b,c,d,e,s)
+  | Istore (a,b,c,d,n) -> Istore (a,b,c,d,s)
+  | Icall (a,b,c,d,n) -> Icall (a,b,c,d,s)
+  | Ibuiltin (a,b,c,n) -> Ibuiltin (a,b,c,s)
+  | Icond (a,b,n1,n2,p) -> (
+      match p with
+      | Some true -> Icond (a,b,s,n2,p)
+      | Some false -> Icond (a,b,n1,s,p)
+      | None -> failwith "Predicted a successor for an Icond with p=None - unpredicted CB should not be moved in the middle of the superblock"
+      )
+
 let rec change_successors i = function
   | [] -> (
       match i with
@@ -193,49 +310,6 @@ let rec change_successors i = function
         end
       | _ -> failwith "Wrong instruction (4)")
 
-let change_predicted_successor i s = match i with
-  | Itailcall _ | Ireturn _ -> failwith "Wrong instruction (5) - Tailcalls and returns should not be moved in the middle of a superblock"
-  | Ijumptable _ -> failwith "Wrong instruction (6) - Jumptables should not be moved in the middle of a superblock"
-  | Inop n -> Inop s
-  | Iop (a,b,c,n) -> Iop (a,b,c,s)
-  | Iload (a,b,c,d,e,n) -> Iload (a,b,c,d,e,s)
-  | Istore (a,b,c,d,n) -> Istore (a,b,c,d,s)
-  | Icall (a,b,c,d,n) -> Icall (a,b,c,d,s)
-  | Ibuiltin (a,b,c,n) -> Ibuiltin (a,b,c,s)
-  | Icond (a,b,n1,n2,p) -> (
-      match p with
-      | Some true -> Icond (a,b,s,n2,p)
-      | Some false -> Icond (a,b,n1,s,p)
-      | None -> failwith "Predicted a successor for an Icond with p=None - unpredicted CB should not be moved in the middle of the superblock"
-      )
-
-(**
- * Perform basic checks on the new order :
- * - must have the same length as the old order
- * - non basic instructions (call, tailcall, return, jumptable, non predicted CB) must not move
- *)
-let check_order code old_order new_order = begin
-  assert ((Array.length old_order) == (Array.length new_order));
-  let length = Array.length new_order in
-  if length > 0 then
-    let last_inst = Array.get old_order (length - 1) in
-    let instr = get_some @@ PTree.get last_inst code in
-    match predicted_successor instr with
-    | None ->
-        if (last_inst != Array.get new_order (length - 1)) then
-          failwith "The last instruction of the superblock is not basic, but was moved"
-    | _ -> ()
-end
-
-let main_successors = function
-| Inop n | Iop (_,_,_,n) | Iload (_,_,_,_,_,n) | Istore (_,_,_,_,n) -> [n]
-| Icall (_,_,_,_,n) | Ibuiltin (_,_,_,n) -> [n]
-| Icond (_,_,n1,n2,p) -> (
-    match p with
-    | Some true -> [n1; n2]
-    | Some false ->  [n2; n1]
-    | None -> [n1; n2] )
-| Ijumptable _ | Itailcall _ | Ireturn _ -> []
 
 let apply_schedule code sb new_order =
   let tc = ref code in
@@ -256,6 +330,7 @@ let apply_schedule code sb new_order =
     ) new_order;
     !tc
   end
+*)
 
 let rec do_schedule code = function
   | [] -> code
