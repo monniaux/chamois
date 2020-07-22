@@ -14,7 +14,7 @@ Local Open Scope option_monad_scope.
 
 (** * TODO: refine symbolic values/symbolic memories with hash-consed symbolic values *)
 
-(** * Implementation of local symbolic internal states *)
+(** * Implementation of local symbolic internal states - definitions and core simulation properties *)
 
 (** name : Hash-consed Symbolic Internal state local. Later on we will use the
     refinement to introduce hash consing *)
@@ -82,15 +82,6 @@ Proof.
   intuition congruence.
 Qed.
 
-(*
-Lemma sok_local_no_abort ge sp rs0 m0 st:
-  sok_local ge sp rs0 m0 st -> sabort_local ge sp st rs0 m0 -> False.
-Proof.
-  unfold sok_local, sabort_local. 
-  intros (H1 & H2 & H3) [A1 | [A2 | (r & A3)]]; intuition eauto.
-Qed.
-*)
-
 Definition hsok_local ge sp rs0 m0 (hst: hsistate_local) : Prop :=
      (forall sv, List.In sv (hsi_ok_lsval hst) -> seval_sval ge sp sv rs0 m0 <> None)
   /\ (forall sm, List.In sm (hsi_lsmem hst) -> seval_smem ge sp sm rs0 m0 <> None).
@@ -107,19 +98,13 @@ Proof.
   intros H0 (H1 & _ & _). apply H1. eapply ssem_local_sok. eauto.
 Qed.
 
+Definition is_subset {A: Type} (lv2 lv1: list A) := forall v, In v lv2 -> In v lv1.
+
 Definition hsilocal_simu_core (hst1 hst2: hsistate_local) :=
-     (forall sm, List.In sm (hsi_lsmem hst2) -> List.In sm (hsi_lsmem hst1))
-  /\ (forall sv, List.In sv (hsi_ok_lsval hst2) -> List.In sv (hsi_ok_lsval hst1))
+     is_subset (hsi_lsmem hst2) (hsi_lsmem hst1)
+  /\ is_subset (hsi_ok_lsval hst2) (hsi_ok_lsval hst1)
   /\ (forall r, hsi_sreg_get hst2 r = hsi_sreg_get hst1 r)
   /\ hsi_smem_get hst1 = hsi_smem_get hst2.
-
-Definition hsilocal_simu_coreb (hst1 hst2: hsistate_local) := OK tt.
-
-Theorem hsilocal_simu_coreb_correct hst1 hst2:
-  hsilocal_simu_coreb hst1 hst2 = OK tt ->
-  hsilocal_simu_core hst1 hst2.
-Proof.
-Admitted.
 
 Lemma hsilocal_simu_core_nofail ge1 ge2 sp rs0 m0 hst1 hst2:
   hsilocal_simu_core hst1 hst2 ->
@@ -194,9 +179,8 @@ Definition hsok_exit ge sp rs m hse := hsok_local ge sp rs m (hsi_elocal hse).
 
 Definition hsiexit_refines_dyn ge sp rs0 m0 (hext: hsistate_exit) (ext: sistate_exit): Prop :=
    hsilocal_refines ge sp rs0 m0 (hsi_elocal hext) (si_elocal ext)
-   /\ (hsok_exit ge sp rs0 m0 hext -> 
-        seval_condition ge sp (hsi_cond hext) (hsi_scondargs hext) (hsi_smem_get (hsi_elocal hext)) rs0 m0 
-         = seval_condition ge sp (si_cond ext) (si_scondargs ext) (si_smem (si_elocal ext)) rs0 m0).
+   /\ seval_condition ge sp (hsi_cond hext) (hsi_scondargs hext) (hsi_smem_get (hsi_elocal hext)) rs0 m0
+         = seval_condition ge sp (si_cond ext) (si_scondargs ext) (si_smem (si_elocal ext)) rs0 m0.
 
 Definition hsiexit_simu dm f (ctx: simu_proof_context f) hse1 hse2: Prop := forall se1 se2,
   hsiexit_refines_stat hse1 se1 ->
@@ -218,11 +202,9 @@ Qed.
 
 Theorem hsiexit_simu_core_correct dm f hse1 hse2 ctx:
   hsiexit_simu_core dm f hse1 hse2 ->
-  hsok_exit (the_ge1 ctx) (the_sp ctx) (the_rs0 ctx) (the_m0 ctx) hse1 ->
   hsiexit_simu dm f ctx hse1 hse2.
 Proof.
-  intros SIMUC HOK1 st1 st2 HREF1 HREF2 HDYN1 HDYN2.
-  exploit hsiexit_simu_core_nofail. 2: eapply ctx. all: eauto. intro HOK2.
+  intros SIMUC (* HOK1 *) st1 st2 HREF1 HREF2 HDYN1 HDYN2.
   assert (SEVALC:
     seval_condition (the_ge1 ctx) (the_sp ctx) (si_cond st1) (si_scondargs st1) (si_smem (si_elocal st1)) 
   (the_rs0 ctx) (the_m0 ctx) =
@@ -233,8 +215,11 @@ Proof.
     destruct SIMUC as (_ & _ & CONDEQ & ARGSEQ & LSIMU). destruct LSIMU as (_ & _ & _ & MEMEQ).
     rewrite CONDEQ. rewrite ARGSEQ. rewrite MEMEQ. erewrite <- seval_condition_preserved; eauto.
     eapply ctx. }
-  constructor; [assumption|].
-  intros is1 SSEME.
+  constructor; [assumption|]. intros is1 SSEME.
+  assert (HOK1: hsok_exit (the_ge1 ctx) (the_sp ctx) (the_rs0 ctx) (the_m0 ctx) hse1). {
+    unfold hsok_exit. destruct SSEME as (_ & SSEML & _). apply ssem_local_sok in SSEML.
+    destruct HDYN1 as (LREF & _). destruct LREF as (OKEQ & _ & _). rewrite <- OKEQ. assumption. }
+  exploit hsiexit_simu_core_nofail. 2: eapply ctx. all: eauto. intro HOK2.
   exists (mk_istate (icontinue is1) (si_ifso st2) (irs is1) (imem is1)). simpl. constructor.
   - constructor; [|constructor].
     + rewrite <- SEVALC. destruct SSEME as (SCOND & _ & _). assumption.
@@ -265,35 +250,18 @@ Proof.
   auto.
 Qed.
 
-Inductive hsok_exits ge sp rs m: list hsistate_exit -> Prop :=
-  | hsok_exits_nil: hsok_exits ge sp rs m nil
-  | hsok_exits_cons: forall he lhe,
-      hsok_exits ge sp rs m lhe ->
-      hsok_exit ge sp rs m he ->
-      hsok_exits ge sp rs m (he::lhe).
-
 Definition hsiexits_simu dm f (ctx: simu_proof_context f) lhse1 lhse2: Prop :=
   list_forall2 (hsiexit_simu dm f ctx) lhse1 lhse2.
 
 Definition hsiexits_simu_core dm f lhse1 lhse2: Prop :=
   list_forall2 (hsiexit_simu_core dm f) lhse1 lhse2.
 
-(* TODO *)
-Definition hsiexits_simu_coreb (dm: PTree.t node) (f: RTLpath.function) (lhse1 lhse2: list hsistate_exit) := OK tt.
-
-Theorem hsiexits_simu_coreb_correct dm f lhse1 lhse2:
-  hsiexits_simu_coreb dm f lhse1 lhse2 = OK tt ->
-  hsiexits_simu_core dm f lhse1 lhse2.
-Proof.
-Admitted.
-
 Theorem hsiexits_simu_core_correct dm f lhse1 lhse2 ctx:
   hsiexits_simu_core dm f lhse1 lhse2 ->
-  hsok_exits (the_ge1 ctx) (the_sp ctx) (the_rs0 ctx) (the_m0 ctx) lhse1 ->
   hsiexits_simu dm f ctx lhse1 lhse2.
 Proof.
   induction 1; [constructor|].
-  intros HOKS. inv HOKS. constructor; [|apply IHlist_forall2; assumption].
+  constructor; [|apply IHlist_forall2; assumption].
   apply hsiexit_simu_core_correct; assumption.
 Qed.
 
@@ -311,14 +279,6 @@ Definition hsistate_simu_core dm f (hse1 hse2: hsistate) :=
   /\ list_forall2 (hsiexit_simu_core dm f) (hsi_exits hse1) (hsi_exits hse2)
   /\ hsilocal_simu_core (hsi_local hse1) (hsi_local hse2).
 
-Definition hsistate_simu_coreb (dm: PTree.t node) (f: RTLpath.function) (hse1 hse2: hsistate) := OK tt. (* TODO *)
-
-Theorem hsistate_simu_coreb_correct dm f hse1 hse2:
-  hsistate_simu_coreb dm f hse1 hse2 = OK tt ->
-  hsistate_simu_core dm f hse1 hse2.
-Proof.
-Admitted.
-
 Definition hsistate_refines_stat (hst: hsistate) (st:sistate): Prop :=
   hsi_pc hst = si_pc st
   /\ hsiexits_refines_stat (hsi_exits hst) (si_exits st).
@@ -333,10 +293,6 @@ Definition hsistate_simu dm f (hst1 hst2: hsistate) (ctx: simu_proof_context f):
   hsistate_refines_dyn (the_ge1 ctx) (the_sp ctx) (the_rs0 ctx) (the_m0 ctx) hst1 st1 ->
   hsistate_refines_dyn (the_ge2 ctx) (the_sp ctx) (the_rs0 ctx) (the_m0 ctx) hst2 st2 ->
   sistate_simu dm f st1 st2 ctx.
-
-Definition hsok ge sp rs m hst := 
-     hsok_exits ge sp rs m (hsi_exits hst)
-  /\ hsok_local ge sp rs m (hsi_local hst).
 
 Lemma siexits_simu_all_fallthrough dm f ctx: forall lse1 lse2,
   siexits_simu dm f lse1 lse2 ctx ->
@@ -431,13 +387,12 @@ Qed.
 
 Theorem hsistate_simu_core_correct dm f hst1 hst2 ctx:
   hsistate_simu_core dm f hst1 hst2 ->
-  hsok (the_ge1 ctx) (the_sp ctx) (the_rs0 ctx) (the_m0 ctx) hst1 ->
   hsistate_simu dm f hst1 hst2 ctx.
 Proof.
-  intros SIMUC HOK st1 st2 HREF1 HREF2 DREF1 DREF2 is1 SEMI.
+  intros SIMUC st1 st2 HREF1 HREF2 DREF1 DREF2 is1 SEMI.
   destruct HREF1 as (PCREF1 & EREF1). destruct HREF2 as (PCREF2 & EREF2).
   destruct DREF1 as (DEREF1 & LREF1). destruct DREF2 as (DEREF2 & LREF2).
-  destruct SIMUC as (PCSIMU & ESIMU & LSIMU). destruct HOK as (EOK1 & LOK1).
+  destruct SIMUC as (PCSIMU & ESIMU & LSIMU).
   exploit hsiexits_simu_core_correct; eauto. intro HESIMU.
   unfold ssem_internal in SEMI. destruct (icontinue _) eqn:ICONT.
   - destruct SEMI as (SSEML & PCEQ & ALLFU).
@@ -468,12 +423,73 @@ Qed.
 (* Definition hfinal_refines hfv fv := forall pge ge sp npc stk f rs0 m0 rs' m' t s',
   ssem_final pge ge sp npc stk f rs0 m0 hfv rs' m' t s' <-> ssem_final pge ge sp npc stk f rs0 m0 fv rs' m' t s'. *)
 
-(* FIXME - too strong let's change it later.. *)
+(* FIXME - might be too strong, let's change it later.. *)
 Definition hfinal_refines (hfv fv: sfval) := hfv = fv.
 
 Remark hfinal_refines_snone: hfinal_refines Snone Snone.
 Proof.
   reflexivity.
+Qed.
+
+Definition hfinal_simu_core (dm: PTree.t node) (f: RTLpath.function) (hf1 hf2: sfval): Prop :=
+  match hf1 with
+  | Scall sig1 svos1 lsv1 res1 pc1 =>
+      match hf2 with
+      | Scall sig2 svos2 lsv2 res2 pc2 =>
+          dm ! pc2 = Some pc1 /\ sig1 = sig2 /\ svos1 = svos2 /\ lsv1 = lsv2 /\ res1 = res2
+      | _ => False
+      end
+  | Sbuiltin ef1 lbs1 br1 pc1 =>
+      match hf2 with
+      | Sbuiltin ef2 lbs2 br2 pc2 =>
+          dm ! pc2 = Some pc1 /\ ef1 = ef2 /\ lbs1 = lbs2 /\ br1 = br2
+      | _ => False
+      end
+  | Sjumptable sv1 lpc1 =>
+      match hf2 with
+      | Sjumptable sv2 lpc2 =>
+          ptree_get_list dm lpc2 = Some lpc1 /\ sv1 = sv2
+      | _ => False
+      end
+  (* Snone, Stailcall, Sreturn *)
+  | _ => hf1 = hf2
+  end.
+
+Lemma svident_simu_refl f ctx s:
+  svident_simu f ctx s s.
+Proof.
+  destruct s; constructor; [| reflexivity].
+  erewrite <- seval_preserved; [| eapply ctx]. constructor.
+Qed.
+
+Theorem hfinal_simu_core_correct dm f ctx opc1 opc2 hf1 hf2 f1 f2:
+  hfinal_simu_core dm f hf1 hf2 ->
+  hfinal_refines hf1 f1 ->
+  hfinal_refines hf2 f2 ->
+  dm ! opc2 = Some opc1 ->
+  sfval_simu dm f opc1 opc2 ctx f1 f2.
+Proof.
+  intros CORE FREF1 FREF2 OPCEQ.
+  rewrite <- FREF1. rewrite <- FREF2. clear FREF1. clear FREF2. (* FIXME - to change when the refinement is more complex *)
+  destruct hf1.
+  (* Snone *)
+  - simpl in CORE. rewrite <- CORE. constructor. assumption.
+  (* Scall *)
+  - simpl in CORE. destruct hf2; try contradiction. destruct CORE as (PCEQ & ? & ? & ? & ?). subst.
+    constructor; [assumption | apply svident_simu_refl|].
+    erewrite <- list_sval_eval_preserved; [| eapply ctx]. constructor.
+  (* Stailcall *)
+  - simpl in CORE. rewrite <- CORE. constructor; [apply svident_simu_refl|].
+    erewrite <- list_sval_eval_preserved; [| eapply ctx]. constructor.
+  (* Sbuiltin *)
+  - simpl in CORE. destruct hf2; try contradiction. destruct CORE as (PCEQ & ? & ? & ?). subst.
+    constructor; [assumption | reflexivity].
+  (* Sjumptable *)
+  - simpl in CORE. destruct hf2; try contradiction. destruct CORE as (PCEQ & ?). subst.
+    constructor; [assumption|].
+    erewrite <- seval_preserved; [| eapply ctx]. constructor.
+  (* Sreturn *)
+  - simpl in CORE. subst. constructor.
 Qed.
 
 Record hsstate := { hinternal:> hsistate; hfinal: sfval }.
@@ -485,37 +501,304 @@ Definition hsstate_refines (hst: hsstate) (st:sstate): Prop :=
 
 Definition hsstate_simu_core (dm: PTree.t node) (f: RTLpath.function) (hst1 hst2: hsstate) :=
      hsistate_simu_core dm f (hinternal hst1) (hinternal hst2)
-  /\ hfinal hst1 = hfinal hst2.
-
-Definition hok ge sp rs m hst := hsok ge sp rs m (hinternal hst).
+  /\ hfinal_simu_core dm f (hfinal hst1) (hfinal hst2).
 
 Definition hsstate_simu dm f (hst1 hst2: hsstate) ctx: Prop :=
   forall st1 st2,
   hsstate_refines hst1 st1 ->
   hsstate_refines hst2 st2 -> sstate_simu dm f st1 st2 ctx.
 
-Remark sfval_simu_reflexive dm f ctx pc1 pc2 hf:
-  dm ! pc2 = Some pc1 ->
-  sfval_simu dm f pc1 pc2 ctx hf hf.
-Proof.
-  intro DMEQ. destruct hf.
-  - constructor; auto.
-  - constructor; auto.
-Abort. (* theorem not true !! *)
-
 Theorem hsstate_simu_core_correct dm f ctx hst1 hst2:
   hsstate_simu_core dm f hst1 hst2 ->
-  hok (the_ge1 ctx) (the_sp ctx) (the_rs0 ctx) (the_m0 ctx) hst1 ->
   hsstate_simu dm f hst1 hst2 ctx.
 Proof.
-  intros (SCORE & FSIMU) HOK1. intros st1 st2 HREF1 HREF2.
+  intros (SCORE & FSIMU). intros st1 st2 HREF1 HREF2.
   destruct HREF1 as (SREF1 & DREF1 & FREF1). destruct HREF2 as (SREF2 & DREF2 & FREF2).
   assert (PCEQ: dm ! (hsi_pc hst2) = Some (hsi_pc hst1)) by apply SCORE.
-  eapply hsistate_simu_core_correct in SCORE; [|eassumption].
+  eapply hsistate_simu_core_correct in SCORE.
+  eapply hfinal_simu_core_correct in FSIMU; eauto.
   constructor; [apply SCORE; auto|].
-(*   rewrite <- FREF1. rewrite <- FREF2. rewrite FSIMU. (* FIXME - not that simple *)
-  apply sfval_simu_reflexive.
-  destruct SREF1 as (PC1 & _). destruct SREF2 as (PC2 & _). congruence. *)
+  destruct SREF1 as (PC1 & _). destruct SREF2 as (PC2 & _). rewrite <- PC1. rewrite <- PC2.
+  eapply FSIMU.
+Qed.
+
+(** * Verificators of *_simu_core properties *)
+
+(* WARNING: ce code va bouger pas mal quand on aura le hash-consing ! *)
+Fixpoint sval_simub (sv1 sv2: sval) :=
+  match sv1 with
+  | Sinput r =>
+      match sv2 with
+      | Sinput r' => if (Pos.eq_dec r r') then OK tt else Error (msg "sval_simub: Sinput different registers")
+      | _ => Error (msg "sval_simub: Sinput expected")
+      end
+  | Sop op lsv sm =>
+      match sv2 with
+      | Sop op' lsv' sm' =>
+          if (eq_operation op op') then
+            do _ <- list_sval_simub lsv lsv';
+            smem_simub sm sm'
+          else Error (msg "sval_simub: different operations in Sop")
+      | _ => Error (msg "sval_simub: Sop expected")
+      end
+  | Sload sm trap chk addr lsv =>
+      match sv2 with
+      | Sload sm' trap' chk' addr' lsv' =>
+          if (trapping_mode_eq trap trap') then
+            if (chunk_eq chk chk') then
+              if (eq_addressing addr addr') then
+                do _ <- smem_simub sm sm';
+                list_sval_simub lsv lsv'
+              else Error (msg "sval_simub: addressings do not match")
+            else Error (msg "sval_simub: chunks do not match")
+          else Error (msg "sval_simub: trapping modes do not match")
+          (* FIXME - should be refined once we introduce non trapping loads *)
+      | _ => Error (msg "sval_simub: Sload expected")
+      end
+  end
+with list_sval_simub (lsv1 lsv2: list_sval) :=
+  match lsv1 with
+  | Snil =>
+      match lsv2 with
+      | Snil => OK tt
+      | _ => Error (msg "list_sval_simub: lists of different lengths (lsv2 is bigger)")
+      end
+  | Scons sv1 lsv1 =>
+      match lsv2 with
+      | Snil => Error (msg "list_sval_simub: lists of different lengths (lsv1 is bigger)")
+      | Scons sv2 lsv2 =>
+          do _ <- sval_simub sv1 sv2;
+          list_sval_simub lsv1 lsv2
+      end
+  end
+with smem_simub (sm1 sm2: smem) :=
+  match sm1 with
+  | Sinit =>
+      match sm2 with
+      | Sinit => OK tt
+      | _ => Error (msg "smem_simub: Sinit expected")
+      end
+  | Sstore sm chk addr lsv sv =>
+      match sm2 with
+      | Sstore sm' chk' addr' lsv' sv' =>
+          if (chunk_eq chk chk') then
+            if (eq_addressing addr addr') then
+              do _ <- smem_simub sm sm';
+              do _ <- list_sval_simub lsv lsv';
+              sval_simub sv sv'
+            else Error (msg "smem_simub: addressings do not match")
+          else Error (msg "smem_simub: chunks not match")
+      | _ => Error (msg "smem_simub: Sstore expected")
+      end
+  end.
+
+Lemma sval_simub_correct sv1: forall sv2,
+  sval_simub sv1 sv2 = OK tt -> sv1 = sv2.
+Proof.
+  induction sv1 using sval_mut with
+    (P0 := fun lsv1 => forall lsv2, list_sval_simub lsv1 lsv2 = OK tt -> lsv1 = lsv2)
+    (P1 := fun sm1 => forall sm2, smem_simub sm1 sm2 = OK tt -> sm1 = sm2); simpl; auto.
+  (* Sinput *)
+  - destruct sv2; try discriminate.
+    destruct (Pos.eq_dec r r0); [congruence|discriminate].
+  (* Sop *)
+  - destruct sv2; try discriminate.
+    destruct (eq_operation _ _); [|discriminate]. subst.
+    intro. explore. apply IHsv1 in EQ. apply IHsv0 in EQ0. congruence.
+  (* Sload *)
+  - destruct sv2; try discriminate.
+    destruct (trapping_mode_eq _ _); [|discriminate].
+    destruct (chunk_eq _ _); [|discriminate].
+    destruct (eq_addressing _ _); [|discriminate].
+    intro. explore. assert (sm = sm0) by auto. assert (lsv = lsv0) by auto.
+    congruence.
+  (* Snil *)
+  - destruct lsv2; [|discriminate]. congruence.
+  (* Scons *)
+  - destruct lsv2; [discriminate|]. intro. explore.
+    apply IHsv1 in EQ. apply IHsv0 in EQ0. congruence.
+  (* Sinit *)
+  - destruct sm2; [|discriminate]. congruence.
+  (* Sstore *)
+  - destruct sm2; [discriminate|].
+    destruct (chunk_eq _ _); [|discriminate].
+    destruct (eq_addressing _ _); [|discriminate].
+    intro. explore.
+    assert (sm = sm2) by auto. assert (lsv = lsv0) by auto. assert (sv1 = srce) by auto.
+    congruence.
+Qed.
+
+Lemma list_sval_simub_correct lsv1: forall lsv2,
+  list_sval_simub lsv1 lsv2 = OK tt -> lsv1 = lsv2.
+Proof.
+  induction lsv1; simpl; auto.
+  - destruct lsv2; try discriminate. reflexivity.
+  - destruct lsv2; try discriminate. intro. explore.
+    apply sval_simub_correct in EQ. assert (lsv1 = lsv2) by auto.
+    congruence.
+Qed.
+
+Lemma smem_simub_correct sm1: forall sm2,
+  smem_simub sm1 sm2 = OK tt -> sm1 = sm2.
+Proof.
+  induction sm1; simpl; auto.
+  - destruct sm2; try discriminate. reflexivity.
+  - destruct sm2; try discriminate.
+    destruct (chunk_eq _ _); [|discriminate].
+    destruct (eq_addressing _ _); [|discriminate]. intro. explore.
+    apply sval_simub_correct in EQ2. apply list_sval_simub_correct in EQ1.
+    apply IHsm1 in EQ. congruence.
+Qed.
+
+Definition is_structural {A: Type} (cmp: A -> A -> bool) :=
+  forall x y, cmp x y = true -> x = y.
+
+Fixpoint is_part_of {A: Type} (cmp: A -> A -> bool) (elt: A) (lv: list A): bool :=
+  match lv with
+  | nil => false
+  | v::lv => if (cmp elt v) then true else is_part_of cmp elt lv
+  end.
+
+Lemma is_part_of_correct {A: Type} cmp lv (e: A):
+  is_structural cmp ->
+  is_part_of cmp e lv = true ->
+  In e lv.
+Proof.
+  induction lv.
+  - intros. simpl in H0. discriminate.
+  - intros. simpl in H0. destruct (cmp e a) eqn:CMP.
+    + apply H in CMP. subst. constructor; auto.
+    + right. apply IHlv; assumption.
+Qed.
+
+(* Checks if lv2 is a subset of lv1 *)
+Fixpoint is_subsetb {A: Type} (cmp: A -> A -> bool) (lv2 lv1: list A): bool :=
+  match lv2 with
+  | nil => true
+  | v2 :: lv2 => if (is_part_of cmp v2 lv1) then is_subsetb cmp lv2 lv1
+                 else false
+  end.
+
+Lemma is_subset_cons {A: Type} (x: A) lv lx:
+  In x lv /\ is_subset lx lv -> is_subset (x::lx) lv.
+Proof.
+  intros (ISIN & ISSUB). unfold is_subset.
+  intros. inv H.
+  - assumption.
+  - apply ISSUB. assumption.
+Qed.
+
+Lemma is_subset_correct {A: Type} cmp (lv2 lv1: list A):
+  is_structural cmp ->
+  is_subsetb cmp lv2 lv1 = true ->
+  is_subset lv2 lv1.
+Proof.
+  induction lv2.
+  - simpl. intros. intro. intro. apply in_nil in H1. contradiction.
+  - intros. simpl in H0. apply is_subset_cons.
+    explore. apply is_part_of_correct in EQ; [|assumption].
+    apply IHlv2 in H0; [|assumption]. constructor; assumption.
+Qed.
+
+Definition simub_bool {A: Type} (simub: A -> A -> res unit) (sv1 sv2: A) :=
+  match simub sv1 sv2 with
+  | OK tt => true
+  | _ => false
+  end.
+
+Lemma simub_bool_correct {A: Type} simub (sv1 sv2: A):
+  (forall x y, simub x y = OK tt -> x = y) ->
+  simub_bool simub sv1 sv2 = true -> sv1 = sv2.
+Proof.
+  intros. unfold simub_bool in H0. destruct (simub sv1 sv2) eqn:SIMU; explore.
+  - apply H. assumption.
+  - discriminate.
+Qed.
+
+Definition hsilocal_simu_coreb hst1 hst2 :=
+  if (is_subsetb (simub_bool smem_simub) (hsi_lsmem hst2) (hsi_lsmem hst1)) then
+    if (is_subsetb (simub_bool sval_simub) (hsi_ok_lsval hst2) (hsi_ok_lsval hst1)) then
+      (* TODO - compare on the whole ptree *) OK tt
+    else Error (msg "hsi_ok_lsval sets aren't included")
+  else Error (msg "hsi_lsmem sets aren't included").
+
+Theorem hsilocal_simu_coreb_correct hst1 hst2:
+  hsilocal_simu_coreb hst1 hst2 = OK tt ->
+  hsilocal_simu_core hst1 hst2.
+Proof.
+Admitted.
+
+(* Definition hsiexit_simub (dm: PTree.t node) (f: RTLpath.function) (hse1 hse2: hsistate_exit) :=
+  if (eq_condition (hsi_cond hse1) (hsi_cond hse2)) then
+    do _ <- list_sval_simub (hsi_scondargs hse1) (hsi_scondargs hse2);
+    do _ <- hsilocal_simub dm f (hsi_elocal hse1) (hsi_elocal hse2);
+    revmap_check_single dm (hsi_ifso hse1) (hsi_ifso hse2)
+  else Error (msg "siexit_simub: conditions do not match")
+. *)
+
+(* Fixpoint hsiexits_simub (dm: PTree.t node) (f: RTLpath.function) (lhse1 lhse2: list hsistate_exit) :=
+  match lhse1 with
+  | nil =>
+      match lhse2 with
+      | nil => OK tt
+      | _ => Error (msg "siexists_simub: sle1 and sle2 lengths do not match")
+      end
+  | hse1 :: lhse1 =>
+      match lhse2 with
+      | nil => Error (msg "siexits_simub: sle1 and sle2 lengths do not match")
+      | hse2 :: lhse2 =>
+          do _ <- hsiexit_simub dm f hse1 hse2;
+          do _ <- hsiexits_simub dm f lhse1 lhse2;
+          OK tt
+      end
+  end. *)
+
+(* Lemma hsiexits_simub_correct dm f ctx lhse1: forall lhse2,
+  hsiexits_simub dm f lhse1 lhse2 = OK tt ->
+  hsiexits_simu dm f ctx lhse1 lhse2.
+Proof.
+(*   induction lhse1.
+  - simpl. intros. destruct lhse2; try discriminate. intros se1 se2 HEREFS1 HEREFS2 _ _.
+    inv HEREFS1. inv HEREFS2. constructor.
+  - (* simpl. *) unfold hsiexits_simub. intros. destruct lhse2; try discriminate. explore.
+    fold hsiexits_simub in EQ1.
+    eapply hsiexit_simub_correct in EQ. apply IHlhse1 in EQ1.
+    intros se1 se2 HEREFS1 HEREFS2 HEREFD1 HEREFD2. inv HEREFS1. inv HEREFS2. inv HEREFD1. inv HEREFD2. constructor; auto.
+    apply EQ1; assumption. *)
+Admitted.
+ *)
+
+(* TODO *)
+Definition hsiexits_simu_coreb (dm: PTree.t node) (f: RTLpath.function) (lhse1 lhse2: list hsistate_exit) := OK tt.
+
+Theorem hsiexits_simu_coreb_correct dm f lhse1 lhse2:
+  hsiexits_simu_coreb dm f lhse1 lhse2 = OK tt ->
+  hsiexits_simu_core dm f lhse1 lhse2.
+Proof.
+Admitted.
+
+Definition hsistate_simu_coreb (dm: PTree.t node) (f: RTLpath.function) (hse1 hse2: hsistate) := OK tt. (* TODO *)
+
+Theorem hsistate_simu_coreb_correct dm f hse1 hse2:
+  hsistate_simu_coreb dm f hse1 hse2 = OK tt ->
+  hsistate_simu_core dm f hse1 hse2.
+Proof.
+Admitted.
+
+Definition hsstate_simu_coreb (dm: PTree.t node) (f: RTLpath.function) (hst1 hst2: hsstate) := OK tt. (* TODO *)
+
+Theorem hsstate_simu_coreb_correct dm f hst1 hst2:
+  hsstate_simu_coreb dm f hst1 hst2 = OK tt ->
+  hsstate_simu_core dm f hst1 hst2.
+Proof.
+Admitted.
+
+Definition hfinal_simu_coreb (dm: PTree.t node) (f: RTLpath.function) (hf1 hf2: sfval) := OK tt. (* TODO *)
+
+Theorem hfinal_simu_coreb_correct dm f hf1 hf2:
+  hfinal_simu_coreb dm f hf1 hf2 = OK tt ->
+  hfinal_simu_core dm f hf1 hf2.
+Proof.
 Admitted.
 
 Lemma hsistate_refines_stat_pceq st hst:
@@ -531,6 +814,8 @@ Lemma hsistate_refines_dyn_local_refines ge sp rs0 m0 hst st:
 Proof.
   unfold hsistate_refines_dyn; intuition.
 Qed.
+
+
 
 Local Hint Resolve hsistate_refines_dyn_local_refines: core.
 
@@ -1008,35 +1293,6 @@ Qed.
 
 (** * The simulation test of concrete symbolic execution *)
 
-(* TODO - generalize it with a list of registers to test ? *)
-Definition hsilocal_simub (dm: PTree.t node) (f: RTLpath.function) (hst1 hst2: hsistate_local) := OK tt.
-
-(* (* TODO: voilà les conditions que hsilocal_simub doit garantir *)
-Definition hsilocal_simu_core (hst1 hst2: hsistate_local):=
-    forall sm, List.In sm (hsi_lsmem hst2) -> List.In sm (hsi_lsmem hst1)
- /\ forall sv, List.In sv (hsi_ok_lsval hst2) -> List.In sv (hsi_ok_lsval hst1)
- /\ forall r, hsi_sreg_get hst2 r = hsi_sreg_get hst1 r.
-
-*)
-
-Definition hsilocal_simu dm f (hst1 hst2: hsistate_local) (ctx: simu_proof_context f): Prop := forall st1 st2,
-  hsilocal_refines (the_ge1 ctx) (the_sp ctx) (the_rs0 ctx) (the_m0 ctx) hst1 st1 ->
-  hsilocal_refines (the_ge2 ctx) (the_sp ctx) (the_rs0 ctx) (the_m0 ctx) hst2 st2 ->
-  silocal_simu dm f st1 st2 ctx. 
-
-Lemma hsilocal_simub_correct dm f hst1 hst2:
-  hsilocal_simub dm f hst1 hst2 = OK tt ->
-  forall ctx, hsilocal_simu dm f hst1 hst2 ctx.
-Proof.
-Admitted.
-
-Lemma hsilocal_simub_eq dm f hsl1 hsl2:
-  hsilocal_simub dm f hsl1 hsl2 = OK tt ->
-     hsi_sreg_get (hsi_sreg hsl1) = hsi_sreg_get (hsi_sreg hsl2) (* FIXME: a bit too strong ? *)
-  /\ hsi_smem_get (hsi_lsmem hsl1) = hsi_smem_get (hsi_lsmem hsl2).
-Proof.
-Admitted.
-
 Definition revmap_check_single (dm: PTree.t node) (n tn: node) : res unit :=
   match dm ! tn with
   | None => Error (msg "revmap_check_single: no mapping for tn")
@@ -1051,267 +1307,8 @@ Proof.
   unfold revmap_check_single. explore; try discriminate. congruence.
 Qed.
 
-(* WARNING: ce code va bouger pas mal quand on aura le hash-consing ! *)
-Fixpoint sval_simub (sv1 sv2: sval) :=
-  match sv1 with
-  | Sinput r =>
-      match sv2 with
-      | Sinput r' => if (Pos.eq_dec r r') then OK tt else Error (msg "sval_simub: Sinput different registers")
-      | _ => Error (msg "sval_simub: Sinput expected")
-      end
-  | Sop op lsv sm =>
-      match sv2 with
-      | Sop op' lsv' sm' =>
-          if (eq_operation op op') then
-            do _ <- list_sval_simub lsv lsv';
-            smem_simub sm sm'
-          else Error (msg "sval_simub: different operations in Sop")
-      | _ => Error (msg "sval_simub: Sop expected")
-      end
-  | Sload sm trap chk addr lsv =>
-      match sv2 with
-      | Sload sm' trap' chk' addr' lsv' =>
-          if (trapping_mode_eq trap trap') then
-            if (chunk_eq chk chk') then
-              if (eq_addressing addr addr') then
-                do _ <- smem_simub sm sm';
-                list_sval_simub lsv lsv'
-              else Error (msg "sval_simub: addressings do not match")
-            else Error (msg "sval_simub: chunks do not match")
-          else Error (msg "sval_simub: trapping modes do not match")
-          (* FIXME - should be refined once we introduce non trapping loads *)
-      | _ => Error (msg "sval_simub: Sload expected")
-      end
-  end
-with list_sval_simub (lsv1 lsv2: list_sval) :=
-  match lsv1 with
-  | Snil =>
-      match lsv2 with
-      | Snil => OK tt
-      | _ => Error (msg "list_sval_simub: lists of different lengths (lsv2 is bigger)")
-      end
-  | Scons sv1 lsv1 =>
-      match lsv2 with
-      | Snil => Error (msg "list_sval_simub: lists of different lengths (lsv1 is bigger)")
-      | Scons sv2 lsv2 =>
-          do _ <- sval_simub sv1 sv2;
-          list_sval_simub lsv1 lsv2
-      end
-  end
-with smem_simub (sm1 sm2: smem) :=
-  match sm1 with
-  | Sinit =>
-      match sm2 with
-      | Sinit => OK tt
-      | _ => Error (msg "smem_simub: Sinit expected")
-      end
-  | Sstore sm chk addr lsv sv =>
-      match sm2 with
-      | Sstore sm' chk' addr' lsv' sv' => 
-          if (chunk_eq chk chk') then
-            if (eq_addressing addr addr') then
-              do _ <- smem_simub sm sm';
-              do _ <- list_sval_simub lsv lsv';
-              sval_simub sv sv'
-            else Error (msg "smem_simub: addressings do not match")
-          else Error (msg "smem_simub: chunks not match")
-      | _ => Error (msg "smem_simub: Sstore expected")
-      end
-  end.
-
-Lemma sval_simub_correct sv1: forall sv2,
-  sval_simub sv1 sv2 = OK tt -> sv1 = sv2.
-Proof.
-  induction sv1 using sval_mut with
-    (P0 := fun lsv1 => forall lsv2, list_sval_simub lsv1 lsv2 = OK tt -> lsv1 = lsv2)
-    (P1 := fun sm1 => forall sm2, smem_simub sm1 sm2 = OK tt -> sm1 = sm2); simpl; auto.
-  (* Sinput *)
-  - destruct sv2; try discriminate.
-    destruct (Pos.eq_dec r r0); [congruence|discriminate].
-  (* Sop *)
-  - destruct sv2; try discriminate.
-    destruct (eq_operation _ _); [|discriminate]. subst.
-    intro. explore. apply IHsv1 in EQ. apply IHsv0 in EQ0. congruence.
-  (* Sload *)
-  - destruct sv2; try discriminate.
-    destruct (trapping_mode_eq _ _); [|discriminate].
-    destruct (chunk_eq _ _); [|discriminate].
-    destruct (eq_addressing _ _); [|discriminate].
-    intro. explore. assert (sm = sm0) by auto. assert (lsv = lsv0) by auto.
-    congruence.
-  (* Snil *)
-  - destruct lsv2; [|discriminate]. congruence.
-  (* Scons *)
-  - destruct lsv2; [discriminate|]. intro. explore.
-    apply IHsv1 in EQ. apply IHsv0 in EQ0. congruence.
-  (* Sinit *)
-  - destruct sm2; [|discriminate]. congruence.
-  (* Sstore *)
-  - destruct sm2; [discriminate|].
-    destruct (chunk_eq _ _); [|discriminate].
-    destruct (eq_addressing _ _); [|discriminate].
-    intro. explore.
-    assert (sm = sm2) by auto. assert (lsv = lsv0) by auto. assert (sv1 = srce) by auto.
-    congruence.
-Qed.
-
-Lemma list_sval_simub_correct lsv1: forall lsv2,
-  list_sval_simub lsv1 lsv2 = OK tt -> lsv1 = lsv2.
-Proof.
-  induction lsv1; simpl; auto.
-  - destruct lsv2; try discriminate. reflexivity.
-  - destruct lsv2; try discriminate. intro. explore.
-    apply sval_simub_correct in EQ. assert (lsv1 = lsv2) by auto.
-    congruence.
-Qed.
-
-Definition hsiexit_simub (dm: PTree.t node) (f: RTLpath.function) (hse1 hse2: hsistate_exit) :=
-  if (eq_condition (hsi_cond hse1) (hsi_cond hse2)) then
-    do _ <- list_sval_simub (hsi_scondargs hse1) (hsi_scondargs hse2);
-    do _ <- hsilocal_simub dm f (hsi_elocal hse1) (hsi_elocal hse2);
-    revmap_check_single dm (hsi_ifso hse1) (hsi_ifso hse2)
-  else Error (msg "siexit_simub: conditions do not match")
-.
-
-(* Definition hsiexit_simu dm f hse1 hse2 (ctx: simu_proof_context f): Prop := forall se1 se2,
-  hsiexit_refines_stat hse1 se1 ->
-  hsiexit_refines_stat hse2 se2 ->
-  hsiexit_refines_dyn (the_ge1 ctx) (the_sp ctx) (the_rs0 ctx) (the_m0 ctx) hse1 se1 ->
-  hsiexit_refines_dyn (the_ge2 ctx) (the_sp ctx) (the_rs0 ctx) (the_m0 ctx) hse2 se2 ->
-  siexit_simu dm f ctx se1 se2. *)
 
 Local Hint Resolve genv_match ssem_local_refines_hok: core.
-
-Lemma hsiexit_simub_correct dm f hse1 hse2:
-  hsiexit_simub dm f hse1 hse2 = OK tt ->
-  forall ctx, hsiexit_simu dm f ctx hse1 hse2.
-Proof.
-(*   unfold hsiexit_simub. intro. explore.
-  apply list_sval_simub_correct in EQ0. exploit hsilocal_simub_eq; eauto.
-  intros (SREGEQ & SMEMEQ) ctx.
-  eapply hsilocal_simub_correct in EQ2.
-  apply revmap_check_single_correct in EQ3.
-  intros se1 se2 HIFSO1 HIFSO2 (HLREF1 & HCOND1) (HLREF2 & HCOND2).
-  unfold hsiexit_refines_stat in *.
-  intros is1 (SCOND & SLOCAL & SIFSO).
-  constructor.
-  - rewrite <- HCOND1; eauto.
-    rewrite <- HCOND2; eauto.
-    rewrite SMEMEQ, EQ0, e. 
-    eapply seval_condition_preserved; eauto.
-    assert (X: hsok_local (the_ge1 ctx) (the_sp ctx) (the_rs0 ctx) (the_m0 ctx) (hsi_elocal hse1) -> 
-                 hsok_local (the_ge2 ctx) (the_sp ctx) (the_rs0 ctx) (the_m0 ctx) (hsi_elocal hse2)).
-    + admit. (* TODO: on doit savoir ça du fait que l'état symbolique de hse2 simule celui de hse1 *)
-    + eauto.
-  - let H0 := fresh "SLOCAL" in assert (H0 := SLOCAL).
-    eapply EQ2 in SLOCAL0; eauto. destruct SLOCAL0 as (is2 & SLOCAL' & ISIMU).
-    destruct is2 as [icont ipc irs imem]. simpl in *.
-    exists (mk_istate icont (si_ifso se2) irs imem). simpl.
-    constructor; auto.
-    + repeat (constructor; auto).
-      rewrite <- HCOND2; eauto.
-      rewrite <- e, <- EQ0, <- SMEMEQ.
-      erewrite seval_condition_preserved; eauto.
-      rewrite HCOND1; eauto.
-    + unfold istate_simu in *. destruct (icontinue is1) eqn:ICONT.
-      * destruct ISIMU as (A & B & C). constructor; auto.
-      * destruct ISIMU as (path & PATHEQ & ISIMU & REVEQ). exists path.
-        repeat (constructor; auto). simpl in *. congruence. *)
-Admitted.
-
-Fixpoint hsiexits_simub (dm: PTree.t node) (f: RTLpath.function) (lhse1 lhse2: list hsistate_exit) :=
-  match lhse1 with
-  | nil =>
-      match lhse2 with
-      | nil => OK tt
-      | _ => Error (msg "siexists_simub: sle1 and sle2 lengths do not match")
-      end
-  | hse1 :: lhse1 =>
-      match lhse2 with
-      | nil => Error (msg "siexits_simub: sle1 and sle2 lengths do not match")
-      | hse2 :: lhse2 =>
-          do _ <- hsiexit_simub dm f hse1 hse2;
-          do _ <- hsiexits_simub dm f lhse1 lhse2;
-          OK tt
-      end
-  end.
-
-Lemma hsiexits_simub_correct dm f ctx lhse1: forall lhse2,
-  hsiexits_simub dm f lhse1 lhse2 = OK tt ->
-  hsiexits_simu dm f ctx lhse1 lhse2.
-Proof.
-(*   induction lhse1.
-  - simpl. intros. destruct lhse2; try discriminate. intros se1 se2 HEREFS1 HEREFS2 _ _.
-    inv HEREFS1. inv HEREFS2. constructor.
-  - (* simpl. *) unfold hsiexits_simub. intros. destruct lhse2; try discriminate. explore.
-    fold hsiexits_simub in EQ1.
-    eapply hsiexit_simub_correct in EQ. apply IHlhse1 in EQ1.
-    intros se1 se2 HEREFS1 HEREFS2 HEREFD1 HEREFD2. inv HEREFS1. inv HEREFS2. inv HEREFD1. inv HEREFD2. constructor; auto.
-    apply EQ1; assumption. *)
-Admitted.
-
-Definition hsistate_simub (dm: PTree.t node) (f: RTLpath.function) (hst1 hst2: hsistate) :=
-  do _ <- hsilocal_simub dm f (hsi_local hst1) (hsi_local hst2);
-  do _ <- hsiexits_simub dm f (hsi_exits hst1) (hsi_exits hst2);
-  OK tt.
-
-(* Definition hsistate_simu dm f (hst1 hst2: hsistate) (ctx: simu_proof_context f): Prop := forall st1 st2,
-  hsistate_refines_stat hst1 st1 ->
-  hsistate_refines_stat hst2 st2 ->
-  hsistate_refines_dyn (the_ge1 ctx) (the_sp ctx) (the_rs0 ctx) (the_m0 ctx) hst1 st1 ->
-  hsistate_refines_dyn (the_ge2 ctx) (the_sp ctx) (the_rs0 ctx) (the_m0 ctx) hst2 st2 ->
-  sistate_simu dm f st1 st2 ctx. *)
-
-
-
-
-
-
-
-
-
-(* Very adapted from sistate_simub_correct ---> should delete sistate_simub_correct after *)
-Lemma hsistate_simub_correct dm f hst1 hst2:
-  hsistate_simub dm f hst1 hst2 = OK tt ->
-  forall ctx, hsistate_simu dm f hst1 hst2 ctx.
-Proof.
-(*   unfold hsistate_simub. intro. explore. unfold hsistate_simu.
-  intros ctx st1 st2 (PCEQ1 & HEREFD1) (PCEQ2 & HEREFD2) (HREF1 & HLREF1) (HREF2 & HLREF2) is1 SEMI.
-  exploit hsiexits_simub_correct; eauto. intro ESIMU.
-  unfold ssem_internal in SEMI. destruct (icontinue _) eqn:ICONT.
-  - destruct SEMI as (SSEML & PCEQ & ALLFU).
-    exploit hsilocal_simub_correct; eauto. intros (is2 & SSEML' & ISIMU).
-    destruct is2 as [icont2 ipc2 irs2 imem2]. simpl in *.
-    exists (mk_istate icont2 (si_pc st2) irs2 imem2). constructor; auto.
-    + unfold ssem_internal. simpl.
-      unfold istate_simu in ISIMU. rewrite ICONT in ISIMU.
-      destruct ISIMU as (CONTEQ & RSEQ & MEMEQ). simpl in *.
-      rewrite <- CONTEQ. rewrite ICONT.
-      constructor; [|constructor]; [eassumption | auto | eapply siexits_simu_all_fallthrough; eauto].
-    + unfold istate_simu in *; simpl in *. rewrite ICONT in ISIMU. rewrite ICONT.
-      destruct ISIMU as (A & B & C). simpl in *. constructor; auto.
-  - destruct SEMI as (ext & lx & SSEME & ALLFU).
-    exploit siexits_simu_all_fallthrough_upto; eauto. intros (ext2 & lx2 & ALLFU2 & LENEQ).
-    assert (EXTSIMU: siexit_simu dm f ctx ext ext2). {
-      eapply list_forall2_nth_error; eauto.
-      - destruct ALLFU as (ITAIL & _). eapply is_tail_nth_error; eauto.
-      - destruct ALLFU2 as (ITAIL & _). eapply is_tail_nth_error in ITAIL.
-        assert (LENEQ': length (si_exits st1) = length (si_exits st2)) by (eapply list_forall2_length; eauto).
-        congruence. } *)
-Admitted.
-(*
-    destruct EXTSIMU as (SEMSIMU & _). eapply SEMSIMU in SSEME; eauto.
-    destruct SSEME as (is2 & SSEME2 & ISIMU).
-    unfold istate_simu in ISIMU. rewrite ICONT in ISIMU. destruct ISIMU as (path & PATHEQ & SIMULIVE & REVBIND).
-    destruct SIMULIVE as (CONTEQ & REGLIVE & MEMEQ).
-    unfold ssem_internal. exists is2.
-    rewrite <- CONTEQ. rewrite ICONT. constructor; auto.
-    + eexists; eexists; constructor; eauto.
-    + unfold istate_simu. rewrite ICONT. eexists. repeat (constructor; eauto).
-Qed.
-*)
-
-
 
 Fixpoint revmap_check_list (dm: PTree.t node) (ln ln': list node): res unit :=
   match ln with
@@ -1571,25 +1568,6 @@ Proof.
     + constructor; auto.
 Admitted.
 
-Definition hsstate_simub (dm: PTree.t node) (f: RTLpath.function) (hst1 hst2: hsstate) :=
-  do u1 <- hsistate_simub dm f (hinternal hst1) (hinternal hst2);
-  do u2 <- sfval_simub dm f (hsi_pc hst1) (hsi_pc hst2) (hfinal hst1) (hfinal hst2);
-  OK tt.
-
-Lemma hsstate_simub_correct dm f hst1 hst2 ctx:
-  hsstate_simub dm f hst1 hst2 = OK tt ->
-  hsstate_simu dm f hst1 hst2 ctx.
-Proof.
-  unfold hsstate_simub. intro. explore.
-  eapply sfval_simub_correct in EQ1. eapply hsistate_simub_correct in EQ.
-  intros st1 st2 (SREF1 & LREF1 & FREF1) (SREF2 & LREF2 & FREF2).
-  constructor; [eauto |].
-  destruct SREF1 as (PCEQ1 & _ ). destruct SREF2 as (PCEQ2 & _ ).
-  rewrite <- PCEQ1. rewrite <- PCEQ2. rewrite <- FREF1. rewrite <- FREF2.
-  eauto.
-  (* FIXME - that proof will have to be changed once hfinal_refines is more complex *)
-Qed.
-
 Definition simu_check_single (dm: PTree.t node) (f: RTLpath.function) (tf: RTLpath.function) (m: node * node) :=
   let (pc2, pc1) := m in
   match (hsexec f pc1) with
@@ -1597,7 +1575,7 @@ Definition simu_check_single (dm: PTree.t node) (f: RTLpath.function) (tf: RTLpa
   | Some hst1 =>
       match (hsexec tf pc2) with
       | None => Error (msg "simu_check_single: hsexec tf pc2 failed")
-      | Some hst2 => hsstate_simub dm f hst1 hst2
+      | Some hst2 => hsstate_simu_coreb dm f hst1 hst2
       end
   end.
 
@@ -1616,7 +1594,8 @@ Proof.
   intros (st0 & SEXEC1 & REF1).
   rewrite SEXEC1 in SEXEC; inversion SEXEC; subst.
   eexists; split; eauto.
-  intros; eapply hsstate_simub_correct; eauto.
+  intros ctx. eapply hsstate_simu_coreb_correct in H.
+  eapply hsstate_simu_core_correct; eauto.
 Qed.
 
 Fixpoint simu_check_rec (dm: PTree.t node) (f: RTLpath.function) (tf: RTLpath.function) lm :=
