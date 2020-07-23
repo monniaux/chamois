@@ -1174,7 +1174,7 @@ Definition hsexec_final (i: instruction) (prev: hsistate_local): sfval :=
     let sargs := list_sval_inj (List.map (hsi_sreg_get prev) args) in
     Stailcall sig svos sargs
   | Ibuiltin ef args res pc =>
-    let sargs := List.map (builtin_arg_inj (hsi_sreg_get prev)) args in
+    let sargs := List.map (builtin_arg_map (hsi_sreg_get prev)) args in
     Sbuiltin ef sargs res pc
   | Ireturn or => 
     let sor := SOME r <- or IN Some (hsi_sreg_get prev r) in
