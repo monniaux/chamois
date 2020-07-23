@@ -452,7 +452,16 @@ Proof.
 Admitted.
 
 Lemma bblock_non_empty bb: body bb <> nil \/ exit bb <> None.
-Admitted.
+Proof.
+  destruct bb. simpl.
+  unfold non_empty_bblockb in correct.
+  unfold non_empty_body, non_empty_exit, Is_true in correct.
+  destruct body, exit.
+  - right. discriminate.
+  - contradiction.
+  - right. discriminate.
+  - left. discriminate.
+Qed.
 
 Lemma bblock_size_aux bb: size bb = list_length_z (header bb) + list_length_z (body bb) + Z.of_nat (length_opt (exit bb)).
 Admitted.
