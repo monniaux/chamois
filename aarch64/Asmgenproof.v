@@ -556,13 +556,13 @@ Proof.
     + eapply IHbbs; eauto.
 Qed.
 
-Lemma bblock_in_bblocks f bb: forall
+Lemma bblock_in_bblocks bbs bb: forall
   tc pos
-  (UNFOLD: unfold (fn_blocks f) = OK tc)
-  (FINDBB: find_bblock pos (fn_blocks f) = Some bb),
-  In bb (fn_blocks f).
+  (UNFOLD: unfold bbs = OK tc)
+  (FINDBB: find_bblock pos bbs = Some bb),
+  In bb bbs.
 Proof.
-  induction (fn_blocks f) as [| b bbs IH].
+  induction bbs as [| b bbs IH].
   - intros. inversion FINDBB.
   - destruct pos.
     + intros. inversion FINDBB as (EQ). rewrite <- EQ. apply in_eq.
@@ -577,15 +577,12 @@ Proof.
     + intros. inversion FINDBB.
 Qed.
 
-Lemma blocks_translated b pos f bb: forall
-  (FINDF: Genv.find_funct_ptr ge b = Some (Internal f))
-  (FINDBB: find_bblock pos (fn_blocks f) = Some bb),
+Lemma blocks_translated tc pos bbs bb: forall
+  (UNFOLD: unfold bbs = OK tc)
+  (FINDBB: find_bblock pos bbs = Some bb),
   exists tbb, unfold_bblock bb = OK tbb.
 Proof.
-  intros.
-  exploit internal_functions_unfold; eauto.
-  intros (tc & FINDtf & TRANStf & ?).
-  exploit bblock_in_bblocks; eauto. intros BB.
+  intros; exploit bblock_in_bblocks; eauto; intros;
   eapply all_blocks_translated; eauto.
 Qed.
 
