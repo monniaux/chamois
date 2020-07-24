@@ -678,8 +678,9 @@ Qed.
 Global Opaque simu_check_rec.
 Global Hint Resolve simu_check_rec_correct: wlp.
 
-Definition imp_simu_check (dm: PTree.t node) (f: RTLpath.function) (tf: RTLpath.function): ?? unit := 
-   simu_check_rec dm f tf (PTree.elements dm).
+Definition imp_simu_check (dm: PTree.t node) (f: RTLpath.function) (tf: RTLpath.function): ?? unit :=
+   simu_check_rec dm f tf (PTree.elements dm);;
+   println("simu_check OK!").
 
 Local Hint Resolve PTree.elements_correct: core.
 Lemma imp_simu_check_correct dm f tf:
