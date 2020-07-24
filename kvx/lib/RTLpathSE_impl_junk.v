@@ -543,7 +543,7 @@ Definition hsilocal_simu_check hst1 hst2 : ?? unit :=
 
 Definition revmap_check_single (dm: PTree.t node) (n tn: node) : ?? unit :=
   DO res <~ some_or_fail (dm ! tn) "revmap_check_single: no mapping for tn";;
-  phys_check n res "revmap_check_single: n and res are physically different".
+  struct_check n res "revmap_check_single: n and res are physically different".
 
 Definition hsilocal_frame_simu_check frame hst1 hst2 : ?? unit :=
   phys_check (hsi_smem hst2) (hsi_smem hst1) "hsilocal_frame_simu_check: hsi_smem sets aren't equiv";;
