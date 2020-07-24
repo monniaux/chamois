@@ -494,7 +494,12 @@ Proof.
 Qed.
 
 Lemma bblock_size_aux_pos bb: list_length_z (body bb) + Z.of_nat (length_opt (exit bb)) >= 1.
-Admitted. (* NB: from bblock_non_empty *)
+Proof.
+  destruct (bblock_non_empty bb), (body bb) as [|hd tl], (exit bb); simpl;
+  try (congruence || omega);
+  unfold list_length_z; simpl;
+  generalize (list_length_z_aux_increase _ tl 1); omega.
+Qed.
 
 Lemma bblock_size_aux bb: size bb = list_length_z (header bb) + list_length_z (body bb) + Z.of_nat (length_opt (exit bb)).
 Admitted.
