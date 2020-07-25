@@ -12,7 +12,7 @@ HOSTCC5="clang -Wimplicit -Wuninitialized -Werror -fsanitize=undefined -fsanitiz
 CFILES="picosat.c"
 SIMU="kvx-cluster --timeout=100000 -- "
 
-if ! $HOSTCC1 $CFILES -o picosat.cc0.host ;
+if ! $HOSTCC0 $CFILES -o picosat.cc0.host ;
 then exit 30 ;
 fi
 
