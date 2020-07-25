@@ -2,14 +2,19 @@ DEFINES="-DNALARM -DNZIP -DNGETRUSAGE -DNDEBUG"
 COMPCERT=/local/monniaux/Kalray/mppa-RTLpathSE-verif-hash-junk
 DATA=$COMPCERT/test/monniaux/picosat-965/tiny.dat
 CCOMP="$COMPCERT/ccomp -fbitfields -fduplicate 2 -fall-loads-nontrap $DEFINES"
-GCC="kvx-cos-gcc -O -Wimplicit -Wuninitialized -Werror $DEFINES"
-HOSTCC1="gcc -O -Wimplicit -Wuninitialized -Werror $DEFINES"
-HOSTCC2="gcc -O -Wimplicit -Wuninitialized -Werror -fsanitize=undefined -fsanitize=address $DEFINES"
-HOSTCC3="gcc -O3 -Wimplicit -Wuninitialized -Werror $DEFINES"
-HOSTCC4="clang -O -Wimplicit -Wuninitialized -Werror $DEFINES"
-HOSTCC5="clang -O -Wimplicit -Wuninitialized -Werror -fsanitize=undefined -fsanitize=address $DEFINES"
+GCC="kvx-cos-gcc -O -Wimplicit -Wuninitialized -Wmaybe-uninitialized -Werror $DEFINES"
+HOSTCC0="gcc -Wimplicit -Wuninitialized -Wmaybe-uninitialized -Werror $DEFINES"
+HOSTCC1="gcc -O -Wimplicit -Wuninitialized -Wmaybe-uninitialized -Werror $DEFINES"
+HOSTCC2="gcc -O -Wimplicit -Wuninitialized -Wmaybe-uninitialized -Werror -fsanitize=undefined -fsanitize=address $DEFINES"
+HOSTCC3="gcc -O3 -Wimplicit -Wuninitialized -Wmaybe-uninitialized -Werror $DEFINES"
+HOSTCC4="clang -Wimplicit -Wuninitialized -Werror $DEFINES"
+HOSTCC5="clang -Wimplicit -Wuninitialized -Werror -fsanitize=undefined -fsanitize=address $DEFINES"
 CFILES="picosat.c"
 SIMU="kvx-cluster --timeout=100000 -- "
+
+if ! $HOSTCC1 $CFILES -o picosat.cc0.host ;
+then exit 30 ;
+fi
 
 if ! $HOSTCC1 $CFILES -o picosat.cc1.host ;
 then exit 31 ;
@@ -29,6 +34,11 @@ fi
 
 if ! $HOSTCC5 $CFILES -o picosat.cc5.host ;
 then exit 35 ;
+fi
+
+timeout 1 ./picosat.cc0.host $DATA 2>&1 > picosat.cc0.out
+if [ $? -ge 100 ];
+then exit 40 ;
 fi
 
 timeout 1 ./picosat.cc1.host $DATA 2>&1 > picosat.cc1.out
@@ -59,6 +69,10 @@ fi
 timeout 1 ./picosat.cc5.host $DATA 2>&1 > picosat.cc5.out
 if [ $? -ge 100 ];
 then exit 45 ;
+fi
+
+if ! cmp picosat.cc0.out picosat.cc1.out ;
+then exit 60 ;
 fi
 
 if ! cmp picosat.cc1.out picosat.cc1.valgrind.out ;
