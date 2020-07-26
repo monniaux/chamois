@@ -1,5 +1,5 @@
 DEFINES="-DNALARM -DNZIP -DNGETRUSAGE -DNDEBUG"
-COMPCERT=/local/monniaux/Kalray/mppa-RTLpathSE-verif-hash-junk
+COMPCERT=/home/monniaux/work/Kalray/mppa-RTLpathSE-verif-hash-junk
 DATA=$COMPCERT/test/monniaux/picosat-965/tiny.dat
 CCOMP="$COMPCERT/ccomp -fbitfields -fduplicate 2 -fall-loads-nontrap $DEFINES"
 GCC="kvx-cos-gcc -O -Wimplicit -Wuninitialized -Wmaybe-uninitialized -Werror $DEFINES"
@@ -7,10 +7,10 @@ HOSTCC0="gcc -Wimplicit -Wuninitialized -Wmaybe-uninitialized -Werror $DEFINES"
 HOSTCC1="gcc -O -Wimplicit -Wuninitialized -Wmaybe-uninitialized -Werror $DEFINES"
 HOSTCC2="gcc -O -Wimplicit -Wuninitialized -Wmaybe-uninitialized -Werror -fsanitize=undefined -fsanitize=address $DEFINES"
 HOSTCC3="gcc -O3 -Wimplicit -Wuninitialized -Wmaybe-uninitialized -Werror $DEFINES"
-HOSTCC4="clang -Wimplicit -Wuninitialized -Werror $DEFINES"
-HOSTCC5="clang -Wimplicit -Wuninitialized -Werror -fsanitize=undefined -fsanitize=address $DEFINES"
+HOSTCC4="/usr/bin/clang -Wimplicit -Wuninitialized -Werror $DEFINES"
+HOSTCC5="/usr/bin/clang -Wimplicit -Wuninitialized -Werror -fsanitize=undefined -fsanitize=address $DEFINES"
 CFILES="reduced_picosat.c"
-SIMU="kvx-cluster --timeout=100000 -- "
+SIMU="kvx-cluster --timeout=10000000 -- "
 
 if ! $HOSTCC0 $CFILES -o picosat.cc0.host ;
 then exit 30 ;
