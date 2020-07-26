@@ -9,7 +9,7 @@ HOSTCC2="gcc -O -Wimplicit -Wuninitialized -Wmaybe-uninitialized -Werror -fsanit
 HOSTCC3="gcc -O3 -Wimplicit -Wuninitialized -Wmaybe-uninitialized -Werror $DEFINES"
 HOSTCC4="clang -Wimplicit -Wuninitialized -Werror $DEFINES"
 HOSTCC5="clang -Wimplicit -Wuninitialized -Werror -fsanitize=undefined -fsanitize=address $DEFINES"
-CFILES="picosat.c"
+CFILES="reduced_picosat.c"
 SIMU="kvx-cluster --timeout=100000 -- "
 
 if ! $HOSTCC0 $CFILES -o picosat.cc0.host ;
