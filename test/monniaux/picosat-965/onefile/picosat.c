@@ -6243,7 +6243,7 @@ flbcp (PS * ps)
 #endif
 }
 
-inline static INLINE int
+inline static int
 cmp_inverse_rnk (PS * ps, Rnk * a, Rnk * b)
 {
   (void) ps;
