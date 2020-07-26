@@ -5,11 +5,10 @@ struct b {
   int d, **clshead;
   int **ahead;
   unsigned h;
-} i;
-b *j();
+} glob;
 int k();
 int main() {
-  a = j();
+  a = &glob;
   k(a);
 }
 #define e(f) f - g->c
@@ -17,7 +16,6 @@ static void m(b *g, int *l) {
   if (g)
     *g->ahead = l;
 }
-b *j() { return &i; }
 int k(b *g) {
   if (g->d)
     m(g, e(g->clshead[-1]));
