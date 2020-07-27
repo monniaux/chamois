@@ -633,15 +633,15 @@ Proof.
 Admitted.
 
 Lemma find_instr_bblock:
-  forall lb pos n bb tlb
+  forall n lb pos bb tlb
   (FINDBB: find_bblock pos lb = Some bb)
   (UNFOLD: unfold lb = OK tlb)
   (SIZE: 0 <= n < size bb),
   exists i, is_nth_inst bb n i /\ Asm.find_instr (pos+n) tlb = Some i.
 Proof.
   induction lb.
-  - intros ? ? ? ? FINDBB. inversion FINDBB.
-  - intros pos n bb tlb FINDBB UNFOLD SIZE.
+  - intros. inversion FINDBB.
+  - intros pos bb tlb FINDBB UNFOLD SIZE.
     destruct pos.
     + admit.
     + unfold find_bblock in FINDBB; simpl in FINDBB; fold find_bblock in FINDBB.
@@ -650,7 +650,7 @@ Proof.
       apply bind_inversion in UNFOLD'. destruct UNFOLD' as (? & (UNFOLD' & TLB)).
       inversion TLB.
 
-      generalize (IHlb _ n _ _ FINDBB UNFOLD'). intros IH.
+      generalize (IHlb _ _ _ FINDBB UNFOLD'). intros IH.
       destruct IH as (? & (IH_is_nth & IH_find_instr)); eauto.
       eexists; split.
       * apply IH_is_nth.
