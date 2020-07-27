@@ -3,7 +3,7 @@ stages:
 
 check-admitted:
   stage: build
-  image: "coqorg/coq"
+  image: "coqorg/coq:8.11.2"
   before_script:
     - opam switch 4.07.1+flambda
     - eval `opam config env`
