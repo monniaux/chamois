@@ -1,5 +1,5 @@
 TARGET_CCOMP=../../../ccomp
-#TARGET_CC=kvx-cos-gcc
+TARGET_CC=gcc
 #EXECUTE=kvx-cluster -- 
 
 all:
