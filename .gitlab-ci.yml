@@ -3,9 +3,8 @@ stages:
 
 check-admitted:
   stage: build
-  image: "coqorg/coq:8.11.2"
+  image: coqorg/coq:8.11.2-ocaml-4.09.1-flambda
   before_script:
-    - opam switch 4.07.1+flambda
     - eval `opam config env`
     - opam update
     - opam install -y menhir
