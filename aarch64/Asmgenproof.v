@@ -468,6 +468,14 @@ Proof.
   intros n H; destruct (zeq _ _); (try eapply IHl); omega.
 Qed.
 
+Lemma find_bblock_neg bbs: forall pos,
+  pos < 0 -> find_bblock pos bbs = None.
+Proof.
+  induction bbs; simpl; auto.
+  intros. destruct (zlt pos 0). { reflexivity. }
+  destruct (zeq pos 0); contradiction.
+Qed.
+
 Lemma equal_header_size bb:
   length (header bb) = length (unfold_label (header bb)).
 Proof.
@@ -757,7 +765,24 @@ Proof.
            rewrite <- app_assoc. rewrite find_instr_past_header; auto.
            rewrite <- app_assoc. erewrite find_instr_past_body; eauto.
            remember (exit bb) as exit_opt eqn:EXIT. destruct exit_opt.
-           ++ admit.
+           ++ generalize n_beyond_body. intros.
+              assert (n >= Z.of_nat (Datatypes.length (header bb) + Datatypes.length (body bb))). { auto. }
+              assert (SIZE' := SIZE).
+              unfold size in SIZE. rewrite <- EXIT in SIZE. simpl in SIZE.
+              destruct SIZE as (LOWER & UPPER).
+              repeat (rewrite Nat2Z.inj_add in UPPER).
+              repeat (rewrite <- length_agree in UPPER). repeat (rewrite Nat2Z.inj_add in H2).
+              repeat (rewrite <- length_agree in H2). simpl in UPPER.
+              assert (n = list_length_z (header bb) + list_length_z (body bb)). { omega. }
+              assert (n = size bb - 1). {
+                unfold size. rewrite <- EXIT. simpl.
+                repeat (rewrite Nat2Z.inj_add). repeat (rewrite <- length_agree). simpl. omega.
+              }
+              symmetry in EXIT.
+              eexists; split.
+              ** eapply is_nth_ctlflow; eauto.
+              ** simpl. destruct (zeq (n - list_length_z (header bb) - list_length_z (body bb)) 0). 2: { (*absurd *) omega. }
+                 reflexivity.
            ++ (* absurd *)
               generalize n_beyond_body. intros.
               assert (n >= Z.of_nat (Datatypes.length (header bb) + Datatypes.length (body bb))). { auto. }
@@ -768,7 +793,6 @@ Proof.
       apply bind_inversion in UNFOLD'. destruct UNFOLD' as (? & (UNFOLD_BBLOCK' & UNFOLD')).
       apply bind_inversion in UNFOLD'. destruct UNFOLD' as (? & (UNFOLD' & TLB)).
       inversion TLB.
-
       generalize (IHlb _ _ _ FINDBB UNFOLD'). intros IH.
       destruct IH as (? & (IH_is_nth & IH_find_instr)); eauto.
       eexists; split.
@@ -777,7 +801,10 @@ Proof.
         eapply find_instr_bblock_tail; try assumption.
         replace (Z.pos p + n - size b) with (Z.pos p - size b + n) by omega.
         apply IH_find_instr.
-Admitted.
+    + (* absurd *)
+      generalize (Pos2Z.neg_is_neg p). intros. exploit (find_bblock_neg (b :: lb)); eauto.
+      rewrite FINDBB. intros CONTRA. inversion CONTRA.
+Qed.
 
 Lemma exec_header_simulation b ofs f bb rs m: forall
   (ATPC: rs PC = Vptr b ofs)
