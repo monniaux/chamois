@@ -16,9 +16,10 @@ It is based on a symbolic execution procedure of Abstract Basic Blocks with impe
 
 It also provides debugging information when the test fails.
 
+
 *)
 
-Require Export Impure.ImpHCons.
+Require Export Impure.ImpHCons. (**r Import the Impure library. See https://github.com/boulme/ImpureDemo *)
 Export Notations.
 Import HConsing.
 
