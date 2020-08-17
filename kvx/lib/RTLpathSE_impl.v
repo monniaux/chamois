@@ -6,7 +6,7 @@ Require Import AST Integers Values Events Memory Globalenvs Smallstep.
 Require Import Op Registers.
 Require Import RTL RTLpath.
 Require Import Errors Duplicate.
-Require Import RTLpathSE_theory.
+Require Import RTLpathSE_theory RTLpathLivegenproof.
 Require Import Axioms.
 
 Local Open Scope error_monad_scope.
@@ -90,7 +90,8 @@ Definition hsok_local ge sp rs0 m0 (hst: hsistate_local) : Prop :=
 Definition hsilocal_refines ge sp rs0 m0 (hst: hsistate_local) (st: sistate_local) :=
       (sok_local ge sp rs0 m0 st <-> hsok_local ge sp rs0 m0 hst) 
   /\  (hsok_local ge sp rs0 m0 hst -> hsi_smem_eval ge sp hst rs0 m0 = seval_smem ge sp st.(si_smem) rs0 m0)
-  /\  (hsok_local ge sp rs0 m0 hst -> forall r, hsi_sreg_eval ge sp hst r rs0 m0 = seval_sval ge sp (si_sreg st r) rs0 m0).
+  /\  (hsok_local ge sp rs0 m0 hst -> forall r, hsi_sreg_eval ge sp hst r rs0 m0 = seval_sval ge sp (si_sreg st r) rs0 m0)
+  /\  (forall r sv, hst ! r = Some sv -> In sv (hsi_ok_lsval hst)).
 
 Lemma ssem_local_refines_hok ge sp rs0 m0 hst st rs m:
   ssem_local ge sp st rs0 m0 rs m -> hsilocal_refines ge sp rs0 m0 hst st -> hsok_local ge sp rs0 m0 hst.
@@ -100,14 +101,20 @@ Qed.
 
 Definition is_subset {A: Type} (lv2 lv1: list A) := forall v, In v lv2 -> In v lv1.
 
-Definition hsilocal_simu_core (hst1 hst2: hsistate_local) :=
+(* Definition hsilocal_simu_core (hst1 hst2: hsistate_local) :=
      is_subset (hsi_lsmem hst2) (hsi_lsmem hst1)
   /\ is_subset (hsi_ok_lsval hst2) (hsi_ok_lsval hst1)
   /\ (forall r, hsi_sreg_get hst2 r = hsi_sreg_get hst1 r)
+  /\ hsi_smem_get hst1 = hsi_smem_get hst2. *)
+
+Definition hsilocal_simu_core (oalive: option Regset.t) (hst1 hst2: hsistate_local) :=
+     is_subset (hsi_lsmem hst2) (hsi_lsmem hst1)
+  /\ is_subset (hsi_ok_lsval hst2) (hsi_ok_lsval hst1)
+  /\ (forall r, (match oalive with Some alive => Regset.In r alive | _ => True end) -> hsi_sreg_get hst2 r = hsi_sreg_get hst1 r)
   /\ hsi_smem_get hst1 = hsi_smem_get hst2.
 
-Lemma hsilocal_simu_core_nofail ge1 ge2 sp rs0 m0 hst1 hst2:
-  hsilocal_simu_core hst1 hst2 ->
+Lemma hsilocal_simu_core_nofail ge1 ge2 of sp rs0 m0 hst1 hst2:
+  hsilocal_simu_core of hst1 hst2 ->
   (forall s, Genv.find_symbol ge1 s = Genv.find_symbol ge2 s) ->
   hsok_local ge1 sp rs0 m0 hst1 ->
   hsok_local ge2 sp rs0 m0 hst2.
@@ -123,30 +130,90 @@ Proof.
   repeat (constructor; auto).
 Qed.
 
-Theorem hsilocal_simu_core_correct hst1 hst2 ge1 ge2 sp rs0 m0 rs m st1 st2:
-  hsilocal_simu_core hst1 hst2 ->
+(* Fixpoint regset_alive_list (rs: regset) (lr: list positive) :=
+  match lr with
+  | nil => Regmap.init Vundef
+  | r::lr => Regmap.set r (Regmap.get r rs) (regset_alive_list rs lr)
+  end.
+
+Definition regset_alive (rs: regset) (alive: Regset.t) :=
+  regset_alive_list rs (Regset.elements alive).
+
+Lemma regset_alive_correct rs rs' alive:
+  regset_alive rs alive = rs' ->
+  eqlive_reg (fun r => Regset.In r alive) rs rs'.
+Proof.
+  intros. intro. intro. unfold regset_alive in H.
+  Search Regset.MSet.elements.
+Qed. *)
+
+Definition seval_sval_partial ge sp rs0 m0 sv :=
+  match seval_sval ge sp sv rs0 m0 with
+  | Some v => v
+  | None => Vundef
+  end.
+
+Definition seval_partial_regset ge sp rs0 m0 hrs :=
+  (Vundef, PTree.map1 (seval_sval_partial ge sp rs0 m0) hrs).
+
+Lemma seval_partial_regset_get ge sp rs0 m0 hrs r:
+  (seval_partial_regset ge sp rs0 m0 hrs) # r =
+  match (hrs ! r) with Some sv => seval_sval_partial ge sp rs0 m0 sv | None => Vundef end.
+Proof.
+  unfold seval_partial_regset. unfold Regmap.get. simpl. rewrite PTree.gmap1.
+  destruct (hrs ! r); simpl; reflexivity.
+Qed.
+
+Theorem hsilocal_simu_core_correct hst1 hst2 of ge1 ge2 sp rs0 m0 rs m st1 st2:
+  hsilocal_simu_core of hst1 hst2 ->
   hsilocal_refines ge1 sp rs0 m0 hst1 st1 ->
   hsilocal_refines ge2 sp rs0 m0 hst2 st2 ->
   (forall s, Genv.find_symbol ge1 s = Genv.find_symbol ge2 s) ->
   ssem_local ge1 sp st1 rs0 m0 rs m ->
-  ssem_local ge2 sp st2 rs0 m0 rs m.
+  match of with
+  | None => ssem_local ge2 sp st2 rs0 m0 rs m
+  | Some alive => 
+      let rs' := seval_partial_regset ge2 sp rs0 m0 (hsi_sreg hst2)
+      in ssem_local ge2 sp st2 rs0 m0 rs' m /\ eqlive_reg (fun r => Regset.In r alive) rs rs'
+  end.
 Proof.
   intros CORE HREF1 HREF2 GFS SEML.
   exploit ssem_local_refines_hok; eauto. intro HOK1.
   exploit hsilocal_simu_core_nofail; eauto. intro HOK2.
   destruct SEML as (PRE & MEMEQ & RSEQ).
-  constructor; [|constructor].
-  + destruct HREF2 as (OKEQ & _ & _). rewrite <- OKEQ in HOK2. apply HOK2.
-  + destruct HREF2 as (_ & MEMEQ2 & _). destruct HREF1 as (_ & MEMEQ1 & _).
+  assert (SIPRE: si_pre st2 ge2 sp rs0 m0). { destruct HREF2 as (OKEQ & _ & _). rewrite <- OKEQ in HOK2. apply HOK2. }
+  assert (SMEMEVAL: seval_smem ge2 sp (si_smem st2) rs0 m0 = Some m). {
+    destruct HREF2 as (_ & MEMEQ2 & _). destruct HREF1 as (_ & MEMEQ1 & _).
     destruct CORE as (_ & _ & _ & MEMEQ3).
     rewrite <- MEMEQ2; auto. rewrite hsi_smem_eval_correct. rewrite <- MEMEQ3.
     erewrite smem_eval_preserved; [| eapply GFS].
-    rewrite <- hsi_smem_eval_correct. rewrite MEMEQ1; auto.
-  + intro r. destruct HREF2 as (_ & _ & A). destruct HREF1 as (_ & _ & B).
-    destruct CORE as (_ & _ & C & _). rewrite <- A; auto. rewrite hsi_sreg_eval_correct.
-    rewrite C. erewrite seval_preserved; [| eapply GFS]. rewrite <- hsi_sreg_eval_correct.
-    rewrite B; auto.
-Qed.
+    rewrite <- hsi_smem_eval_correct. rewrite MEMEQ1; auto. }
+  destruct of.
+  - constructor.
+    + constructor; [assumption | constructor; [assumption|]].
+      destruct HREF2 as (B & _ & A & PT).
+      assert (forall r : positive, hsi_sreg_eval ge2 sp hst2 r rs0 m0 = seval_sval ge2 sp (si_sreg st2 r) rs0 m0) by auto.
+      intro r. rewrite <- H. clear H. rewrite hsi_sreg_eval_correct.
+      rewrite seval_partial_regset_get. unfold hsi_sreg_get.
+      destruct (hst2 ! r) eqn:HST2.
+      ++ unfold seval_sval_partial. destruct HOK2 as (C & _).
+         assert (seval_sval ge2 sp s rs0 m0 <> None) by eauto.
+         destruct (seval_sval ge2 sp s rs0 m0); [reflexivity | contradiction].
+      ++ simpl. (* TODO - need to modify seval_partial_regset to also take the PTree from rs0 *)
+         admit.
+    + admit.
+  - constructor; [|constructor].
+    + destruct HREF2 as (OKEQ & _ & _). rewrite <- OKEQ in HOK2. apply HOK2.
+    + destruct HREF2 as (_ & MEMEQ2 & _). destruct HREF1 as (_ & MEMEQ1 & _).
+      destruct CORE as (_ & _ & _ & MEMEQ3).
+      rewrite <- MEMEQ2; auto. rewrite hsi_smem_eval_correct. rewrite <- MEMEQ3.
+      erewrite smem_eval_preserved; [| eapply GFS].
+      rewrite <- hsi_smem_eval_correct. rewrite MEMEQ1; auto.
+    + intro r. destruct HREF2 as (_ & _ & A & _). destruct HREF1 as (_ & _ & B & _).
+      destruct CORE as (_ & _ & C & _). rewrite <- A; auto. rewrite hsi_sreg_eval_correct.
+      rewrite C; [|auto]. erewrite seval_preserved; [| eapply GFS]. rewrite <- hsi_sreg_eval_correct.
+      rewrite B; auto.
+Admitted.
 
 (* Syntax and semantics of symbolic exit states *)
 (* TODO: add hash-consing *)
@@ -154,19 +221,11 @@ Record hsistate_exit := mk_hsistate_exit
   { hsi_cond: condition; hsi_scondargs: list_sval; hsi_elocal: hsistate_local; hsi_ifso: node }.
 
 Definition hsiexit_simu_core dm f (hse1 hse2: hsistate_exit) :=
-  (exists path, (fn_path f) ! (hsi_ifso hse1) = Some path)
+  (exists path, (fn_path f) ! (hsi_ifso hse1) = Some path
+    /\ hsilocal_simu_core (Some path.(input_regs)) (hsi_elocal hse1) (hsi_elocal hse2))
   /\ dm ! (hsi_ifso hse2) = Some (hsi_ifso hse1)
   /\ hsi_cond hse1 = hsi_cond hse2
-  /\ hsi_scondargs hse1 = hsi_scondargs hse2 (* FIXME - should there be something about okvals ? *)
-  /\ hsilocal_simu_core (hsi_elocal hse1) (hsi_elocal hse2).
-
-Definition hsiexit_simu_coreb (dm: PTree.t node) (f: RTLpath.function) (hse1 hse2: hsistate_exit) := OK tt (* TODO *).
-
-Theorem hsiexit_simu_coreb_correct hse1 hse2 dm f:
-  hsiexit_simu_coreb dm f hse1 hse2 = OK tt ->
-  hsiexit_simu_core dm f hse1 hse2.
-Proof.
-Admitted.
+  /\ hsi_scondargs hse1 = hsi_scondargs hse2 (* FIXME - should there be something about okvals ? *).
 
 (** NB: we split the refinement relation between a "static" part -- independendent of the initial context
    and a "dynamic" part -- that depends on it
@@ -196,7 +255,7 @@ Lemma hsiexit_simu_core_nofail dm f hse1 hse2 ge1 ge2 sp rs m:
   hsok_exit ge2 sp rs m hse2.
 Proof.
   intros CORE GFS HOK1.
-  destruct CORE as (_ & _ & _ & _ & CORE).
+  destruct CORE as ((p & _ & CORE') & _ & _ & _).
   eapply hsilocal_simu_core_nofail; eauto.
 Qed.
 
@@ -212,7 +271,7 @@ Proof.
   (the_rs0 ctx) (the_m0 ctx)).
   { destruct HDYN1 as (_ & SCOND1). rewrite <- SCOND1 by assumption. clear SCOND1.
     destruct HDYN2 as (_ & SCOND2). rewrite <- SCOND2 by assumption. clear SCOND2.
-    destruct SIMUC as (_ & _ & CONDEQ & ARGSEQ & LSIMU). destruct LSIMU as (_ & _ & _ & MEMEQ).
+    destruct SIMUC as ((path & _ & LSIMU) & _ & CONDEQ & ARGSEQ). destruct LSIMU as (_ & _ & _ & MEMEQ).
     rewrite CONDEQ. rewrite ARGSEQ. rewrite MEMEQ. erewrite <- seval_condition_preserved; eauto.
     eapply ctx. }
   constructor; [assumption|]. intros is1 SSEME.
@@ -223,21 +282,22 @@ Proof.
   exists (mk_istate (icontinue is1) (si_ifso st2) (irs is1) (imem is1)). simpl. constructor.
   - constructor; [|constructor].
     + rewrite <- SEVALC. destruct SSEME as (SCOND & _ & _). assumption.
-    + destruct SSEME as (_ & SLOC & _). destruct SIMUC as (_ & _ & _ & _ & LSIMU).
-      destruct HDYN1 as (LREF1 & _). destruct HDYN2 as (LREF2 & _).
-      eapply hsilocal_simu_core_correct; eauto. apply ctx.
+    + destruct SSEME as (_ & SLOC & _). destruct SIMUC as ((path & _ & LSIMU) & _ & _ & _).
+      destruct HDYN1 as (LREF1 & _). destruct HDYN2 as (LREF2 & _). admit.
+(*       eapply hsilocal_simu_core_correct; eauto. apply ctx. *)
+  (* TODO - change that part (and the theorem ?) after hsilocal_simu_core_correct is done *)
     + reflexivity.
   - unfold istate_simu. destruct (icontinue is1) eqn:ICONT.
     * constructor; [|constructor]; simpl; auto.
       constructor; auto.
-    * simpl. destruct SIMUC as ((path & PATH) & REVEQ & _ & _ & _ & _).
+    * simpl. destruct SIMUC as ((path & PATH) & REVEQ & _).
       assert (PCEQ: hsi_ifso hse1 = ipc is1). { destruct SSEME as (_ & _ & PCEQ). destruct HREF1 as (_ & IFSO). congruence. }
       exists path. constructor; [|constructor].
-      + congruence.
+      + (* congruence. *) admit.
       + constructor; [|constructor]; simpl; auto.
         constructor; auto.
       + destruct HREF2 as (_ & IFSO). congruence.
-Qed.
+Admitted.
 
 Remark hsiexit_simu_siexit dm f ctx hse1 hse2 se1 se2:
   hsiexit_simu dm f ctx hse1 hse2 ->
@@ -736,6 +796,14 @@ Admitted.
   else Error (msg "siexit_simub: conditions do not match")
 . *)
 
+Definition hsiexit_simu_coreb (dm: PTree.t node) (f: RTLpath.function) (hse1 hse2: hsistate_exit) := OK tt (* TODO *).
+
+Theorem hsiexit_simu_coreb_correct hse1 hse2 dm f:
+  hsiexit_simu_coreb dm f hse1 hse2 = OK tt ->
+  hsiexit_simu_core dm f hse1 hse2.
+Proof.
+Admitted.
+
 (* Fixpoint hsiexits_simub (dm: PTree.t node) (f: RTLpath.function) (lhse1 lhse2: list hsistate_exit) :=
   match lhse1 with
   | nil =>
@@ -785,19 +853,19 @@ Theorem hsistate_simu_coreb_correct dm f hse1 hse2:
 Proof.
 Admitted.
 
-Definition hsstate_simu_coreb (dm: PTree.t node) (f: RTLpath.function) (hst1 hst2: hsstate) := OK tt. (* TODO *)
-
-Theorem hsstate_simu_coreb_correct dm f hst1 hst2:
-  hsstate_simu_coreb dm f hst1 hst2 = OK tt ->
-  hsstate_simu_core dm f hst1 hst2.
-Proof.
-Admitted.
-
 Definition hfinal_simu_coreb (dm: PTree.t node) (f: RTLpath.function) (hf1 hf2: sfval) := OK tt. (* TODO *)
 
 Theorem hfinal_simu_coreb_correct dm f hf1 hf2:
   hfinal_simu_coreb dm f hf1 hf2 = OK tt ->
   hfinal_simu_core dm f hf1 hf2.
+Proof.
+Admitted.
+
+Definition hsstate_simu_coreb (dm: PTree.t node) (f: RTLpath.function) (hst1 hst2: hsstate) := OK tt. (* TODO *)
+
+Theorem hsstate_simu_coreb_correct dm f hst1 hst2:
+  hsstate_simu_coreb dm f hst1 hst2 = OK tt ->
+  hsstate_simu_core dm f hst1 hst2.
 Proof.
 Admitted.
 
@@ -1204,7 +1272,7 @@ Admitted.
 
 Lemma hsexec_final_correct hsl sl i:
   (forall ge sp rs0 m0, hsilocal_refines ge sp rs0 m0 hsl sl) ->
-  hsexec_final i hsl = sexec_final i sl.
+  hsexec_final i hsl = sexec_final i sl. (* TODO : à raffiner *)
 Proof.
 (*   destruct i; simpl; intros HLREF; try (apply hfinal_refines_snone).
   (* Scall *)
