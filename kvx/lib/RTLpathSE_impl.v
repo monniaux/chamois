@@ -262,7 +262,7 @@ Theorem hsiexit_simu_core_correct dm f hse1 hse2 ctx:
   hsiexit_simu_core dm f hse1 hse2 ->
   hsiexit_simu dm f ctx hse1 hse2.
 Proof.
-  intros SIMUC (* HOK1 *) st1 st2 HREF1 HREF2 HDYN1 HDYN2.
+  intros SIMUC st1 st2 HREF1 HREF2 HDYN1 HDYN2.
   assert (SEVALC:
     seval_condition (the_ge1 ctx) (the_sp ctx) (si_cond st1) (si_scondargs st1) (si_smem (si_elocal st1)) 
   (the_rs0 ctx) (the_m0 ctx) =
@@ -330,7 +330,7 @@ Record hsistate := { hsi_pc: node; hsi_exits: list hsistate_exit; hsi_local: hsi
 Definition hsistate_simu_core dm f (hse1 hse2: hsistate) :=
      dm ! (hsi_pc hse2) = Some (hsi_pc hse1)
   /\ list_forall2 (hsiexit_simu_core dm f) (hsi_exits hse1) (hsi_exits hse2)
-  /\ hsilocal_simu_core (hsi_local hse1) (hsi_local hse2).
+  /\ hsilocal_simu_core None (hsi_local hse1) (hsi_local hse2).
 
 Definition hsistate_refines_stat (hst: hsistate) (st:sistate): Prop :=
   hsi_pc hst = si_pc st
@@ -449,7 +449,7 @@ Proof.
   exploit hsiexits_simu_core_correct; eauto. intro HESIMU.
   unfold ssem_internal in SEMI. destruct (icontinue _) eqn:ICONT.
   - destruct SEMI as (SSEML & PCEQ & ALLFU).
-    exploit hsilocal_simu_core_correct; eauto; [apply ctx|]. intro SSEML2.
+    exploit hsilocal_simu_core_correct; eauto; [apply ctx|]. simpl. intro SSEML2.
     exists (mk_istate (icontinue is1) (si_pc st2) (irs is1) (imem is1)). constructor.
     + unfold ssem_internal. simpl. rewrite ICONT. constructor; [assumption | constructor; [reflexivity |]].
       eapply siexits_simu_all_fallthrough; eauto. eapply hsiexits_simu_siexits; eauto.
@@ -465,7 +465,7 @@ Proof.
         assert (LENEQ': length (si_exits st1) = length (si_exits st2)) by (eapply list_forall2_length; eauto).
         congruence. }
     destruct EXTSIMU as (CONDEVAL & EXTSIMU).
-    apply EXTSIMU in SSEME. clear EXTSIMU. destruct SSEME as (is2 & SSEME2 & ISIMU).
+    apply EXTSIMU in SSEME; [|assumption]. clear EXTSIMU. destruct SSEME as (is2 & SSEME2 & ISIMU).
     exists (mk_istate (icontinue is1) (ipc is2) (irs is2) (imem is2)). constructor.
     + unfold ssem_internal. simpl. rewrite ICONT. exists ext2, lx2. constructor; assumption.
     + unfold istate_simu in *. rewrite ICONT in *. destruct ISIMU as (path & PATHEQ & ISIMULIVE & DMEQ).
