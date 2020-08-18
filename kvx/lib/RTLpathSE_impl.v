@@ -101,12 +101,6 @@ Qed.
 
 Definition is_subset {A: Type} (lv2 lv1: list A) := forall v, In v lv2 -> In v lv1.
 
-(* Definition hsilocal_simu_core (hst1 hst2: hsistate_local) :=
-     is_subset (hsi_lsmem hst2) (hsi_lsmem hst1)
-  /\ is_subset (hsi_ok_lsval hst2) (hsi_ok_lsval hst1)
-  /\ (forall r, hsi_sreg_get hst2 r = hsi_sreg_get hst1 r)
-  /\ hsi_smem_get hst1 = hsi_smem_get hst2. *)
-
 Definition hsilocal_simu_core (oalive: option Regset.t) (hst1 hst2: hsistate_local) :=
      is_subset (hsi_lsmem hst2) (hsi_lsmem hst1)
   /\ is_subset (hsi_ok_lsval hst2) (hsi_ok_lsval hst1)
@@ -129,23 +123,6 @@ Proof.
   unfold istate_simulive. 
   repeat (constructor; auto).
 Qed.
-
-(* Fixpoint regset_alive_list (rs: regset) (lr: list positive) :=
-  match lr with
-  | nil => Regmap.init Vundef
-  | r::lr => Regmap.set r (Regmap.get r rs) (regset_alive_list rs lr)
-  end.
-
-Definition regset_alive (rs: regset) (alive: Regset.t) :=
-  regset_alive_list rs (Regset.elements alive).
-
-Lemma regset_alive_correct rs rs' alive:
-  regset_alive rs alive = rs' ->
-  eqlive_reg (fun r => Regset.In r alive) rs rs'.
-Proof.
-  intros. intro. intro. unfold regset_alive in H.
-  Search Regset.MSet.elements.
-Qed. *)
 
 Definition seval_sval_partial ge sp rs0 m0 sv :=
   match seval_sval ge sp sv rs0 m0 with
@@ -301,23 +278,21 @@ Proof.
     unfold hsok_exit. destruct SSEME as (_ & SSEML & _). apply ssem_local_sok in SSEML.
     destruct HDYN1 as (LREF & _). destruct LREF as (OKEQ & _ & _). rewrite <- OKEQ. assumption. }
   exploit hsiexit_simu_core_nofail. 2: eapply ctx. all: eauto. intro HOK2.
-  exists (mk_istate (icontinue is1) (si_ifso st2) (irs is1) (imem is1)). simpl. constructor.
-  - constructor; [|constructor].
-    + rewrite <- SEVALC. destruct SSEME as (SCOND & _ & _). assumption.
-    + destruct SSEME as (_ & SLOC & _). destruct SIMUC as ((path & _ & LSIMU) & _ & _ & _).
-      destruct HDYN1 as (LREF1 & _). destruct HDYN2 as (LREF2 & _). admit.
-(*       eapply hsilocal_simu_core_correct; eauto. apply ctx. *)
-  (* TODO - change that part (and the theorem ?) after hsilocal_simu_core_correct is done *)
-    + reflexivity.
+  destruct SSEME as (SCOND & SLOC & PCEQ). destruct SIMUC as ((path & PATH & LSIMU) & REVEQ & _ & _).
+  destruct HDYN1 as (LREF1 & _). destruct HDYN2 as (LREF2 & _).
+  exploit hsilocal_simu_core_correct; eauto; [apply ctx|]. simpl.
+  intros (SSEML & EQREG).
+  eexists (mk_istate (icontinue is1) (si_ifso st2) _ (imem is1)). simpl. constructor.
+  - constructor; [|constructor]; [congruence | eassumption | reflexivity].
   - unfold istate_simu. destruct (icontinue is1) eqn:ICONT.
-    * constructor; [|constructor]; simpl; auto.
-      constructor; auto.
-    * simpl. destruct SIMUC as ((path & PATH) & REVEQ & _).
-      assert (PCEQ: hsi_ifso hse1 = ipc is1). { destruct SSEME as (_ & _ & PCEQ). destruct HREF1 as (_ & IFSO). congruence. }
+    * admit. (* FIXME - how to deal with this proof ?? *) 
+      (* constructor; [|constructor]; simpl; auto. assumption.
+      constructor; auto. *)
+    * simpl.
+      assert (PCEQ': hsi_ifso hse1 = ipc is1). { destruct HREF1 as (_ & IFSO). congruence. }
       exists path. constructor; [|constructor].
-      + (* congruence. *) admit.
+      + congruence.
       + constructor; [|constructor]; simpl; auto.
-        constructor; auto.
       + destruct HREF2 as (_ & IFSO). congruence.
 Admitted.
 
