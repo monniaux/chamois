@@ -153,15 +153,26 @@ Definition seval_sval_partial ge sp rs0 m0 sv :=
   | None => Vundef
   end.
 
+Definition select_first (ox oy: option val) :=
+  match ox with
+  | Some v => Some v
+  | None => SOME v <- oy IN Some v
+  end.
+
+(** If the register was computed by hrs, evaluate the symbolic value from hrs.
+    Else, take the value directly from rs0 *)
 Definition seval_partial_regset ge sp rs0 m0 hrs :=
-  (Vundef, PTree.map1 (seval_sval_partial ge sp rs0 m0) hrs).
+  let hrs_eval := PTree.map1 (seval_sval_partial ge sp rs0 m0) hrs in
+  (fst rs0, PTree.combine select_first hrs_eval (snd rs0)).
 
 Lemma seval_partial_regset_get ge sp rs0 m0 hrs r:
   (seval_partial_regset ge sp rs0 m0 hrs) # r =
-  match (hrs ! r) with Some sv => seval_sval_partial ge sp rs0 m0 sv | None => Vundef end.
+  match (hrs ! r) with Some sv => seval_sval_partial ge sp rs0 m0 sv | None => (rs0 # r) end.
 Proof.
-  unfold seval_partial_regset. unfold Regmap.get. simpl. rewrite PTree.gmap1.
-  destruct (hrs ! r); simpl; reflexivity.
+  unfold seval_partial_regset. unfold Regmap.get. simpl.
+  rewrite PTree.gcombine; [| simpl; reflexivity]. rewrite PTree.gmap1.
+  destruct (hrs ! r); simpl; [reflexivity|].
+  destruct ((snd rs0) ! r); reflexivity.
 Qed.
 
 Theorem hsilocal_simu_core_correct hst1 hst2 of ge1 ge2 sp rs0 m0 rs m st1 st2:
@@ -195,12 +206,10 @@ Proof.
       assert (forall r : positive, hsi_sreg_eval ge2 sp hst2 r rs0 m0 = seval_sval ge2 sp (si_sreg st2 r) rs0 m0) by auto.
       intro r. rewrite <- H. clear H. rewrite hsi_sreg_eval_correct.
       rewrite seval_partial_regset_get. unfold hsi_sreg_get.
-      destruct (hst2 ! r) eqn:HST2.
-      ++ unfold seval_sval_partial. destruct HOK2 as (C & _).
-         assert (seval_sval ge2 sp s rs0 m0 <> None) by eauto.
-         destruct (seval_sval ge2 sp s rs0 m0); [reflexivity | contradiction].
-      ++ simpl. (* TODO - need to modify seval_partial_regset to also take the PTree from rs0 *)
-         admit.
+      destruct (hst2 ! r) eqn:HST2; [| simpl; reflexivity].
+      unfold seval_sval_partial. destruct HOK2 as (C & _).
+      assert (seval_sval ge2 sp s rs0 m0 <> None) by eauto.
+      destruct (seval_sval ge2 sp s rs0 m0); [reflexivity | contradiction].
     + admit.
   - constructor; [|constructor].
     + destruct HREF2 as (OKEQ & _ & _). rewrite <- OKEQ in HOK2. apply HOK2.
