@@ -273,7 +273,7 @@ Proof.
     destruct SIMUC as ((path & _ & LSIMU) & _ & CONDEQ & ARGSEQ). destruct LSIMU as (_ & _ & _ & MEMEQ).
     rewrite CONDEQ. rewrite ARGSEQ. rewrite MEMEQ. erewrite <- seval_condition_preserved; eauto.
     eapply ctx. }
-  constructor; [assumption|]. intros is1 SSEME.
+  constructor; [assumption|]. intros is1 ICONT SSEME.
   assert (HOK1: hsok_exit (the_ge1 ctx) (the_sp ctx) (the_rs0 ctx) (the_m0 ctx) hse1). {
     unfold hsok_exit. destruct SSEME as (_ & SSEML & _). apply ssem_local_sok in SSEML.
     destruct HDYN1 as (LREF & _). destruct LREF as (OKEQ & _ & _). rewrite <- OKEQ. assumption. }
@@ -284,17 +284,13 @@ Proof.
   intros (SSEML & EQREG).
   eexists (mk_istate (icontinue is1) (si_ifso st2) _ (imem is1)). simpl. constructor.
   - constructor; [|constructor]; [congruence | eassumption | reflexivity].
-  - unfold istate_simu. destruct (icontinue is1) eqn:ICONT.
-    * admit. (* FIXME - how to deal with this proof ?? *) 
-      (* constructor; [|constructor]; simpl; auto. assumption.
-      constructor; auto. *)
-    * simpl.
-      assert (PCEQ': hsi_ifso hse1 = ipc is1). { destruct HREF1 as (_ & IFSO). congruence. }
-      exists path. constructor; [|constructor].
-      + congruence.
-      + constructor; [|constructor]; simpl; auto.
-      + destruct HREF2 as (_ & IFSO). congruence.
-Admitted.
+  - unfold istate_simu. rewrite ICONT.
+    simpl. assert (PCEQ': hsi_ifso hse1 = ipc is1). { destruct HREF1 as (_ & IFSO). congruence. }
+    exists path. constructor; [|constructor].
+    + congruence.
+    + constructor; [|constructor]; simpl; auto.
+    + destruct HREF2 as (_ & IFSO). congruence.
+Qed.
 
 Remark hsiexit_simu_siexit dm f ctx hse1 hse2 se1 se2:
   hsiexit_simu dm f ctx hse1 hse2 ->
