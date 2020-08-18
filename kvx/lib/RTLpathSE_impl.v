@@ -213,10 +213,15 @@ Proof.
       destruct (seval_sval ge2 sp s rs0 m0); [reflexivity | contradiction].
     + intros r ALIVE. destruct HREF2 as (_ & _ & A & _). destruct HREF1 as (_ & _ & B & _).
       destruct CORE as (_ & _ & C & _). rewrite seval_partial_regset_get.
-      destruct (hst2 ! r) eqn:HST2.
-      ++ admit.
-      ++ assert (Some rs#r = Some rs0#r -> rs#r = rs0#r) by congruence. apply H. clear H.
-         rewrite <- RSEQ. rewrite <- B; [|assumption]. rewrite hsi_sreg_eval_correct.
+      assert (OPT: forall (x y: val), Some x = Some y -> x = y) by congruence.
+      destruct (hst2 ! r) eqn:HST2; apply OPT; clear OPT.
+      ++ unfold seval_sval_partial.
+         assert (seval_sval ge2 sp s rs0 m0 = hsi_sreg_eval ge2 sp hst2 r rs0 m0). {
+           unfold hsi_sreg_eval. rewrite HST2. reflexivity. }
+         rewrite H. clear H. rewrite hsi_sreg_eval_correct. rewrite C; [|assumption].
+         erewrite seval_preserved; [| eapply GFS]. rewrite <- hsi_sreg_eval_correct.
+         rewrite B; [|assumption]. rewrite RSEQ. reflexivity.
+      ++ rewrite <- RSEQ. rewrite <- B; [|assumption]. rewrite hsi_sreg_eval_correct.
          rewrite <- C; [|assumption].  rewrite <- hsi_sreg_eval_correct. unfold hsi_sreg_eval.
          rewrite HST2. reflexivity.
   - constructor; [|constructor].
@@ -230,7 +235,7 @@ Proof.
       destruct CORE as (_ & _ & C & _). rewrite <- A; auto. rewrite hsi_sreg_eval_correct.
       rewrite C; [|auto]. erewrite seval_preserved; [| eapply GFS]. rewrite <- hsi_sreg_eval_correct.
       rewrite B; auto.
-Admitted.
+Qed.
 
 (* Syntax and semantics of symbolic exit states *)
 (* TODO: add hash-consing *)
