@@ -836,10 +836,10 @@ Qed.
 
 Definition data_preg (r: preg) : bool :=
   match r with
-  | IR X16 => false
-  | IR X30 => false
-  | IR _ => true
-  | FR _ => true
+  | DR (IR' X16) => false
+  | DR (IR' X30) => false
+  | DR (IR' _) => true
+  | DR (FR' _) => true
   | CR _ => false
   (* | SP => true; subsumed by IR (iregsp) *)
   | PC => false
