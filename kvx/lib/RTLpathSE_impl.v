@@ -775,11 +775,11 @@ Definition hsilocal_simu_coreb hst1 hst2 :=
     else Error (msg "hsi_ok_lsval sets aren't included")
   else Error (msg "hsi_lsmem sets aren't included").
 
-Theorem hsilocal_simu_coreb_correct hst1 hst2:
+(* Theorem hsilocal_simu_coreb_correct hst1 hst2:
   hsilocal_simu_coreb hst1 hst2 = OK tt ->
   hsilocal_simu_core hst1 hst2.
 Proof.
-Admitted.
+Admitted. *)
 
 (* Definition hsiexit_simub (dm: PTree.t node) (f: RTLpath.function) (hse1 hse2: hsistate_exit) :=
   if (eq_condition (hsi_cond hse1) (hsi_cond hse2)) then
@@ -923,9 +923,11 @@ Proof.
       rewrite <- SMEMEQ; auto.
   - rewrite! hsok_local_set_mem. intros (HOKL & HSMEM).
     simpl. apply SMEMEQ; assumption.
-  - rewrite hsok_local_set_mem. intros (HOKL & HSMEM).
-    simpl. intuition congruence.
-Qed.
+  - rewrite! hsok_local_set_mem.
+    constructor.
+    + intros (HOKL & HSMEM). simpl. intuition congruence.
+    + admit. (** No idea. The lemma might be wrong now *)
+Admitted.
 
 (** ** Assignment of local state *)
 
@@ -1118,6 +1120,8 @@ Lemma seval_sval_refines ge sp rs0 m0 hst st p:
 Proof.
   intros OKL HREF. destruct HREF as (_ & _ & RSEQ).
   rewrite <- hsi_sreg_eval_correct; eauto.
+  destruct RSEQ as (A & B).
+  auto.
 Qed.
 
 Lemma seval_list_sval_refines ge sp rs0 m0 hst st l:
@@ -1126,7 +1130,7 @@ Lemma seval_list_sval_refines ge sp rs0 m0 hst st l:
   seval_list_sval ge sp (list_sval_inj (map (hsi_sreg_get hst) l)) rs0 m0 =
   seval_list_sval ge sp (list_sval_inj (map (si_sreg st) l)) rs0 m0.
 Proof.
-  intros OKL HLREF. destruct HLREF as (_ & _ & RSEQ).
+  intros OKL HLREF. destruct HLREF as (_ & _ & RSEQ & _).
   induction l; simpl; auto.
   erewrite <- RSEQ; auto.
   rewrite IHl. 
@@ -1299,7 +1303,9 @@ Proof.
   - intro. destruct H as (SVAL & SMEM). constructor; [simpl; auto|].
     constructor; simpl; discriminate.
   - intros; simpl; reflexivity.
-  - intros. simpl. unfold hsi_sreg_eval. rewrite PTree.gempty. reflexivity.
+  - constructor.
+    + intros. simpl. unfold hsi_sreg_eval. rewrite PTree.gempty. reflexivity.
+    + intros r sv. rewrite PTree.gempty. discriminate.
 Qed.
 
 Definition init_hsistate pc := {| hsi_pc := pc; hsi_exits := nil; hsi_local := init_hsistate_local |}.
