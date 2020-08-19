@@ -16,6 +16,9 @@
 #ifndef __CCOMP_KIC_FIXES_H
 #define __CCOMP_KIC_FIXES_H
 
+#if ! (defined(__COMPCERT__) && defined (__KVX__))
+#error This header is solely for CompCert on KVX
+#endif
 
 #undef __GNUC__
 #define __thread _Thread_local
