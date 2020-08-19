@@ -65,10 +65,10 @@ val list_scheduler : problem -> solution option
 (** Schedule the problem using the order of instructions without any reordering *)
 val greedy_scheduler : problem -> solution option
 
-(** Schedule a problem using a scheduler applied in the opposite direction, e.g. for list scheduling from the end instead of the start. BUGGY *)
+(** Schedule a problem using a scheduler applied in the opposite direction, e.g. for list scheduling from the end instead of the start. *)
 val schedule_reversed : scheduler -> problem -> int array option
 
-(** Schedule a problem from the end using a list scheduler. BUGGY *)
+(** Schedule a problem from the end using a list scheduler. *)
 val reverse_list_scheduler : problem -> int array option
 
 (** Check that a problem is well-formed.
@@ -108,3 +108,6 @@ val smt_print_problem : out_channel -> problem -> unit;;
 val ilp_print_problem : out_channel -> problem -> pseudo_boolean_problem_type -> pseudo_boolean_mapper;;
 
 val ilp_scheduler : pseudo_boolean_problem_type -> problem -> solution option;;
+
+(** Schedule a problem using a scheduler given by a string name *)
+val scheduler_by_name : string -> problem -> int array option;;
