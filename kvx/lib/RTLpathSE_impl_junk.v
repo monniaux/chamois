@@ -9,7 +9,7 @@ Require Import AST Integers Values Events Memory Globalenvs Smallstep.
 Require Import Op Registers.
 Require Import RTL RTLpath.
 Require Import Errors Duplicate.
-Require Import RTLpathSE_theory.
+Require Import RTLpathSE_theory RTLpathLivegenproof.
 Require Import Axioms.
 
 Local Open Scope error_monad_scope.
@@ -190,23 +190,56 @@ Record hsistate := { hsi_pc: node; hsi_exits: list hsistate_exit; hsi_local: hsi
 (** ** Syntax and Semantics of symbolic state *)
 Record hsstate := { hinternal:> hsistate; hfinal: hsfval }.
 
+Fixpoint hsval_proj hsv :=
+  match hsv with
+  | HSinput r _ => Sinput r
+  | HSop op hl hm _ => Sop op (hsval_list_proj hl) (hsmem_proj hm)
+  | HSload hm t chk addr hl _ => Sload (hsmem_proj hm) t chk addr (hsval_list_proj hl)
+  end
+with hsval_list_proj hl :=
+  match hl with
+  | HSnil _ => Snil
+  | HScons hv hl _ => Scons (hsval_proj hv) (hsval_list_proj hl)
+  end
+with hsmem_proj hm :=
+  match hm with
+  | HSinit _ => Sinit
+  | HSstore hm chk addr hl hv _ => Sstore (hsmem_proj hm) chk addr (hsval_list_proj hl) (hsval_proj hv)
+  end.
 
 (** * Implementation of symbolic execution *)
 Section CanonBuilding.
 
 Variable hC_hsval: hashinfo hsval -> ?? hsval.
-(*Hypothesis hC_hsval_correct: TODO *)
+
+(** FIXME - maybe it's not what we want ? *)
+Hypothesis hC_hsval_correct: forall hs hsv rhsv,
+  hdata hs = hsv ->
+  hC_hsval hs ~~> rhsv ->
+  (hsval_proj hsv) = (hsval_proj rhsv).
 
 Variable hC_hlist_sval: hashinfo hlist_sval -> ?? hlist_sval.
-(*Hypothesis hC_hlist_sval_correct: TODO *)
+
+Hypothesis hC_hlist_sval_correct: forall hs hsv rhsv,
+  hdata hs = hsv ->
+  hC_hlist_sval hs ~~> rhsv ->
+  (hsval_list_proj hsv) = (hsval_list_proj rhsv).
 
 Variable hC_hsmem: hashinfo hsmem -> ?? hsmem.
-(*Hypothesis hC_hsval_correct: TODO *)
+
+Hypothesis hC_hsmem_correct: forall hs hsv rhsv,
+  hdata hs = hsv ->
+  hC_hsmem hs ~~> rhsv ->
+  (hsmem_proj hsv) = (hsmem_proj rhsv).
 
 (* First, we wrap constructors for hashed values !*)
 
+Definition reg_hcode := 1.
+Definition op_hcode := 2.
+Definition load_hcode := 3.
+
 Definition hSinput_hcodes (r: reg) :=
-   DO hc <~ hash 1;;
+   DO hc <~ hash reg_hcode;;
    DO hv <~ hash r;;
    RET [hc;hv].
 Extraction Inline hSinput_hcodes.
@@ -217,7 +250,7 @@ Definition hSinput (r:reg): ?? hsval :=
 
 
 Definition hSop_hcodes (op:operation) (hlsv: hlist_sval)  (hsm: hsmem) :=
-   DO hc <~ hash 2;;
+   DO hc <~ hash op_hcode;;
    DO hv <~ hash op;;
    RET [hc;hv;hlist_sval_get_hid hlsv; hsmem_get_hid hsm].
 Extraction Inline hSop_hcodes.
@@ -228,7 +261,7 @@ Definition hSop (op:operation) (hlsv: hlist_sval)  (hsm: hsmem): ?? hsval :=
 
 
 Definition hSload_hcodes (hsm: hsmem) (trap: trapping_mode) (chunk: memory_chunk) (addr:addressing) (hlsv:hlist_sval):=
-   DO hc <~ hash 3;;
+   DO hc <~ hash load_hcode;;
    DO hv1 <~ hash trap;;
    DO hv2 <~ hash chunk;;
    DO hv3 <~ hash addr;;
@@ -472,8 +505,6 @@ Definition hsexec (f: function) (pc:node): ?? hsstate :=
             RET {| hinternal := hst; hfinal := hsvf |}
   end.
 
-End CanonBuilding.
-
 (** * The simulation test of concrete hash-consed symbolic execution *)
 
 Definition phys_check {A} (x y:A) (msg: pstring): ?? unit :=
@@ -498,7 +529,7 @@ Proof.
   wlp_simplify.
 Qed.
 Global Opaque option_eq_check.
-Global Hint Resolve option_eq_check_correct:wlp.
+(* Global *) Hint Resolve option_eq_check_correct:wlp.
 
 Import PTree.
 
@@ -535,6 +566,195 @@ Proof.
   subst; auto.
 Qed.
 Global Opaque PTree_frame_eq_check.
+
+(** hsilocal_simu_check and properties *)
+
+(* negation of sabort_local *)
+Definition sok_local (ge: RTL.genv) (sp:val) (rs0: regset) (m0: mem) (st: sistate_local): Prop :=
+  (st.(si_pre) ge sp rs0 m0)
+  /\ seval_smem ge sp st.(si_smem) rs0 m0 <> None
+  /\ forall (r: reg), seval_sval ge sp (si_sreg st r) rs0 m0 <> None.
+
+Lemma ssem_local_sok ge sp rs0 m0 st rs m:
+  ssem_local ge sp st rs0 m0 rs m -> sok_local ge sp rs0 m0 st.
+Proof.
+  unfold sok_local, ssem_local. 
+  intuition congruence.
+Qed.
+
+Definition seval_hsval ge sp hsv rs0 m0 := seval_sval ge sp (hsval_proj hsv) rs0 m0.
+Definition seval_hsmem ge sp hsm rs0 m0 := seval_smem ge sp (hsmem_proj hsm) rs0 m0.
+
+Definition hsi_sreg_eval ge sp (hst: PTree.t hsval) r rs0 m0: option val :=
+   match PTree.get r hst with
+   | None => Some (Regmap.get r rs0)
+   | Some hsv => seval_hsval ge sp hsv rs0 m0
+   end.
+
+Lemma hsi_sreg_eval_correct ge sp hst r rs0 m0:
+  WHEN hsi_sreg_get hst r ~> hv THEN
+  hsi_sreg_eval ge sp hst r rs0 m0 = seval_hsval ge sp hv rs0 m0.
+Proof.
+  wlp_simplify.
+  - unfold hsi_sreg_eval. rewrite H. reflexivity.
+  - unfold hsi_sreg_eval. rewrite H. eapply hC_hsval_correct in Hexta1; [| simpl; eauto].
+    simpl in Hexta1. unfold seval_hsval. rewrite <- Hexta1. simpl. reflexivity.
+Qed.
+Global Opaque hsi_sreg_get.
+Hint Resolve hsi_sreg_eval_correct: wlp.
+
+Definition hsok_local ge sp rs0 m0 (hst: hsistate_local) : Prop :=
+     (forall hsv, List.In hsv (hsi_ok_lsval hst) -> seval_hsval ge sp hsv rs0 m0 <> None).
+
+(* refinement link between a (st: sistate_local) and (hst: hsistate_local) *)
+Definition hsilocal_refines ge sp rs0 m0 (hst: hsistate_local) (st: sistate_local) :=
+      (sok_local ge sp rs0 m0 st <-> hsok_local ge sp rs0 m0 hst) 
+  /\  (hsok_local ge sp rs0 m0 hst -> seval_hsmem ge sp (hsi_smem hst) rs0 m0 = seval_smem ge sp st.(si_smem) rs0 m0)
+  /\  (hsok_local ge sp rs0 m0 hst -> forall r, hsi_sreg_eval ge sp hst r rs0 m0 = seval_sval ge sp (si_sreg st r) rs0 m0)
+  /\  (forall r sv, hst ! r = Some sv -> In sv (hsi_ok_lsval hst)).
+
+Lemma ssem_local_refines_hok ge sp rs0 m0 hst st rs m:
+  ssem_local ge sp st rs0 m0 rs m -> hsilocal_refines ge sp rs0 m0 hst st -> hsok_local ge sp rs0 m0 hst.
+Proof.
+  intros H0 (H1 & _ & _). apply H1. eapply ssem_local_sok. eauto.
+Qed.
+
+Definition is_subset {A: Type} (lv2 lv1: list A) := forall v, In v lv2 -> In v lv1.
+
+Definition hsilocal_simu_core (oalive: option Regset.t) (hst1 hst2: hsistate_local) :=
+(*      is_subset (hsi_lsmem hst2) (hsi_lsmem hst1) *)
+     is_subset (hsi_ok_lsval hst2) (hsi_ok_lsval hst1)
+  /\ (forall r, (match oalive with Some alive => Regset.In r alive | _ => True end) -> hsi_sreg_get hst2 r = hsi_sreg_get hst1 r)
+  /\ hsi_smem hst1 = hsi_smem hst2.
+
+Lemma hseval_preserved ge ge' rs0 m0 sp hsv:
+  (forall s, Genv.find_symbol ge' s = Genv.find_symbol ge s) ->
+  seval_hsval ge sp hsv rs0 m0 = seval_hsval ge' sp hsv rs0 m0.
+Proof.
+  intros. unfold seval_hsval. erewrite seval_preserved; eauto.
+Qed.
+
+Lemma hsmem_eval_preserved ge ge' rs0 m0 sp hsm:
+  (forall s, Genv.find_symbol ge' s = Genv.find_symbol ge s) ->
+  seval_hsmem ge sp hsm rs0 m0 = seval_hsmem ge' sp hsm rs0 m0.
+Proof.
+  intros. unfold seval_hsmem. erewrite smem_eval_preserved; eauto.
+Qed.
+
+Lemma hsilocal_simu_core_nofail ge1 ge2 of sp rs0 m0 hst1 hst2:
+  hsilocal_simu_core of hst1 hst2 ->
+  (forall s, Genv.find_symbol ge1 s = Genv.find_symbol ge2 s) ->
+  hsok_local ge1 sp rs0 m0 hst1 ->
+  hsok_local ge2 sp rs0 m0 hst2.
+Proof.
+  intros (RSOK & _ & _) GFS OKV.
+  intros sv INS. apply RSOK in INS. apply OKV in INS. erewrite hseval_preserved; eauto.
+Qed.
+
+Remark istate_simulive_reflexive dm is: istate_simulive  (fun _ : Regset.elt => True) dm is is.
+Proof.
+  unfold istate_simulive. 
+  repeat (constructor; auto).
+Qed.
+
+Definition seval_sval_partial ge sp rs0 m0 hsv :=
+  match seval_hsval ge sp hsv rs0 m0 with
+  | Some v => v
+  | None => Vundef
+  end.
+
+Definition select_first (ox oy: option val) :=
+  match ox with
+  | Some v => Some v
+  | None => SOME v <- oy IN Some v
+  end.
+
+(** If the register was computed by hrs, evaluate the symbolic value from hrs.
+    Else, take the value directly from rs0 *)
+Definition seval_partial_regset ge sp rs0 m0 hrs :=
+  let hrs_eval := PTree.map1 (seval_sval_partial ge sp rs0 m0) hrs in
+  (fst rs0, PTree.combine select_first hrs_eval (snd rs0)).
+
+Lemma seval_partial_regset_get ge sp rs0 m0 hrs r:
+  (seval_partial_regset ge sp rs0 m0 hrs) # r =
+  match (hrs ! r) with Some sv => seval_sval_partial ge sp rs0 m0 sv | None => (rs0 # r) end.
+Proof.
+  unfold seval_partial_regset. unfold Regmap.get. simpl.
+  rewrite PTree.gcombine; [| simpl; reflexivity]. rewrite PTree.gmap1.
+  destruct (hrs ! r); simpl; [reflexivity|].
+  destruct ((snd rs0) ! r); reflexivity.
+Qed.
+
+Theorem hsilocal_simu_core_correct hst1 hst2 of ge1 ge2 sp rs0 m0 rs m st1 st2:
+  hsilocal_simu_core of hst1 hst2 ->
+  hsilocal_refines ge1 sp rs0 m0 hst1 st1 ->
+  hsilocal_refines ge2 sp rs0 m0 hst2 st2 ->
+  (forall s, Genv.find_symbol ge1 s = Genv.find_symbol ge2 s) ->
+  ssem_local ge1 sp st1 rs0 m0 rs m ->
+  match of with
+  | None => ssem_local ge2 sp st2 rs0 m0 rs m
+  | Some alive => 
+      let rs' := seval_partial_regset ge2 sp rs0 m0 (hsi_sreg hst2)
+      in ssem_local ge2 sp st2 rs0 m0 rs' m /\ eqlive_reg (fun r => Regset.In r alive) rs rs'
+  end.
+Proof.
+  intros CORE HREF1 HREF2 GFS SEML.
+  refine (modusponens _ _ (ssem_local_refines_hok _ _ _ _ _ _ _ _ _ _) _); eauto.
+  intro HOK1.
+  refine (modusponens _ _ (hsilocal_simu_core_nofail _ _ _ _ _ _ _ _ _ _ _) _); eauto.
+  intro HOK2.
+  destruct SEML as (PRE & MEMEQ & RSEQ).
+  assert (SIPRE: si_pre st2 ge2 sp rs0 m0). { destruct HREF2 as (OKEQ & _ & _). rewrite <- OKEQ in HOK2. apply HOK2. }
+  assert (SMEMEVAL: seval_smem ge2 sp (si_smem st2) rs0 m0 = Some m). {
+    destruct HREF2 as (_ & MEMEQ2 & _). destruct HREF1 as (_ & MEMEQ1 & _).
+    destruct CORE as (_ & _ & MEMEQ3).
+    rewrite <- MEMEQ2; auto. rewrite <- MEMEQ3.
+    erewrite hsmem_eval_preserved; [| eapply GFS].
+    rewrite MEMEQ1; auto. }
+  destruct of as [alive |].
+  - constructor.
+    + constructor; [assumption | constructor; [assumption|]].
+      destruct HREF2 as (B & _ & A & PT).
+      (** B, A and PT are used for the auto below *)
+      assert (forall r : positive, hsi_sreg_eval ge2 sp hst2 r rs0 m0 = seval_sval ge2 sp (si_sreg st2 r) rs0 m0) by auto.
+      intro r. rewrite <- H. clear H. rewrite seval_partial_regset_get. unfold hsi_sreg_eval.
+      destruct (hst2 ! r) eqn:HST2; [| simpl; reflexivity].
+      unfold seval_sval_partial.
+      assert (seval_hsval ge2 sp h rs0 m0 <> None) by eauto.
+      destruct (seval_hsval ge2 sp h rs0 m0); [reflexivity | contradiction].
+    + intros r ALIVE. destruct HREF2 as (_ & _ & A & _). destruct HREF1 as (_ & _ & B & _).
+      destruct CORE as (_ & C & _). rewrite seval_partial_regset_get.
+      assert (OPT: forall (x y: val), Some x = Some y -> x = y) by congruence.
+      destruct (hst2 ! r) eqn:HST2; apply OPT; clear OPT.
+      ++ unfold seval_sval_partial.
+         assert (seval_hsval ge2 sp h rs0 m0 = hsi_sreg_eval ge2 sp hst2 r rs0 m0). {
+           unfold hsi_sreg_eval. rewrite HST2. reflexivity. }
+         rewrite H. clear H. assert (TODO: exists hv, hsi_sreg_get hst2 r ~~> hv) by admit.
+         destruct TODO as (hv & HGET2). rewrite hsi_sreg_eval_correct; [|eassumption].
+         rewrite C in HGET2; [|assumption]. erewrite hseval_preserved; [| eapply GFS].
+         rewrite <- hsi_sreg_eval_correct; [|eassumption]. rewrite B; [|assumption].
+         rewrite RSEQ. reflexivity.
+      ++ rewrite <- RSEQ. rewrite <- B; [|assumption].
+         assert (TODO: exists hv, hsi_sreg_get hst1 r ~~> hv) by admit.
+         destruct TODO as (hv & HGET1). rewrite hsi_sreg_eval_correct; [|eassumption].
+         rewrite <- C in HGET1; [|assumption].  rewrite <- hsi_sreg_eval_correct; [|eassumption].
+         unfold hsi_sreg_eval. rewrite HST2. reflexivity.
+  - constructor; [|constructor].
+    + destruct HREF2 as (OKEQ & _ & _). rewrite <- OKEQ in HOK2. apply HOK2.
+    + destruct HREF2 as (_ & MEMEQ2 & _). destruct HREF1 as (_ & MEMEQ1 & _).
+      destruct CORE as (_ & _ & MEMEQ3).
+      rewrite <- MEMEQ2; auto. rewrite <- MEMEQ3. erewrite hsmem_eval_preserved; [| eapply GFS].
+      rewrite MEMEQ1; auto.
+    + intro r. destruct HREF2 as (_ & _ & A & _). destruct HREF1 as (_ & _ & B & _).
+      destruct CORE as (_ & C & _). rewrite <- A; auto.
+      assert (TODO: exists hv, hsi_sreg_get hst2 r ~~> hv) by admit. destruct TODO as (hv & HGET2).
+      rewrite hsi_sreg_eval_correct; [|eassumption].
+      rewrite C in HGET2; [|auto]. erewrite hseval_preserved; [| eapply GFS].
+      rewrite <- hsi_sreg_eval_correct; [|eassumption].
+      rewrite B; auto.
+Admitted. (** FIXME - requires to add some hypothesis that hsi_sreg_get may return something *)
+
+End CanonBuilding.
 
 Definition hsilocal_simu_check hst1 hst2 : ?? unit :=
   phys_check (hsi_smem hst2) (hsi_smem hst1) "hsilocal_simu_check: hsi_smem sets aren't equiv";;
