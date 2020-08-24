@@ -213,24 +213,21 @@ Section CanonBuilding.
 Variable hC_hsval: hashinfo hsval -> ?? hsval.
 
 (** FIXME - maybe it's not what we want ? *)
-Hypothesis hC_hsval_correct: forall hs hsv rhsv,
-  hdata hs = hsv ->
+Hypothesis hC_hsval_correct: forall hs rhsv,
   hC_hsval hs ~~> rhsv ->
-  (hsval_proj hsv) = (hsval_proj rhsv).
+  (hsval_proj (hdata hs)) = (hsval_proj rhsv).
 
 Variable hC_hlist_sval: hashinfo hlist_sval -> ?? hlist_sval.
 
-Hypothesis hC_hlist_sval_correct: forall hs hsv rhsv,
-  hdata hs = hsv ->
+Hypothesis hC_hlist_sval_correct: forall hs rhsv,
   hC_hlist_sval hs ~~> rhsv ->
-  (hsval_list_proj hsv) = (hsval_list_proj rhsv).
+  (hsval_list_proj (hdata hs)) = (hsval_list_proj rhsv).
 
 Variable hC_hsmem: hashinfo hsmem -> ?? hsmem.
 
-Hypothesis hC_hsmem_correct: forall hs hsv rhsv,
-  hdata hs = hsv ->
+Hypothesis hC_hsmem_correct: forall hs rhsv,
   hC_hsmem hs ~~> rhsv ->
-  (hsmem_proj hsv) = (hsmem_proj rhsv).
+  (hsmem_proj (hdata hs)) = (hsmem_proj rhsv).
 
 (* First, we wrap constructors for hashed values !*)
 
@@ -597,7 +594,7 @@ Lemma hsi_sreg_eval_correct ge sp hst r rs0 m0:
 Proof.
   wlp_simplify.
   - unfold hsi_sreg_eval. rewrite H. reflexivity.
-  - unfold hsi_sreg_eval. rewrite H. eapply hC_hsval_correct in Hexta1; [| simpl; eauto].
+  - unfold hsi_sreg_eval. rewrite H. eapply hC_hsval_correct in Hexta1.
     simpl in Hexta1. unfold seval_hsval. rewrite <- Hexta1. simpl. reflexivity.
 Qed.
 Hint Resolve hsi_sreg_eval_correct: wlp.
@@ -1405,11 +1402,11 @@ Proof.
   wlp_step_bind hC_hsmem HSMEM. wlp_step_bind hst1 HSEXEC1. wlp_step_bind hst2 HSEXEC2.
   wlp_intros u HSIMU.
   unfold sexec_simu. intros st1 SEXEC. explore.
-  assert (TODO1: forall hs hsv rhsv, hdata hs = hsv -> hC hC_sval hs ~~> rhsv -> hsval_proj hsv = hsval_proj rhsv)
+  assert (TODO1: forall hs rhsv, hC hC_sval hs ~~> rhsv -> hsval_proj (hdata hs) = hsval_proj rhsv)
     by admit.
-  assert (TODO2: forall hs hsv rhsv, hdata hs = hsv -> hC hC_hlist_sval hs ~~> rhsv -> hsval_list_proj hsv = hsval_list_proj rhsv)
+  assert (TODO2: forall hs rhsv, hC hC_hlist_sval hs ~~> rhsv -> hsval_list_proj (hdata hs) = hsval_list_proj rhsv)
     by admit.
-  assert (TODO3: forall hs hsv rhsv, hdata hs = hsv -> hC hC_hsmem hs ~~> rhsv -> hsmem_proj hsv = hsmem_proj rhsv)
+  assert (TODO3: forall hs rhsv, hC hC_hsmem hs ~~> rhsv -> hsmem_proj (hdata hs) = hsmem_proj rhsv)
     by admit.
   exploit hsexec_correct; eauto.
   intros (st2 & SEXEC2 & REF2).
