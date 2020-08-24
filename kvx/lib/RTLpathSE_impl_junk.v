@@ -24,6 +24,9 @@ Local Open Scope impure.
 Import ListNotations.
 Local Open Scope list_scope.
 
+Ltac wlp_intros varname hname := apply wlp_unfold; intros varname hname.
+Ltac wlp_step_bind varname hname := apply wlp_bind; wlp_intros varname hname.
+
 (** * Implementation of Data-structure use in Hash-consing *)
 
 (** ** Implementation of symbolic values/symbolic memories with hash-consing data *)
@@ -458,49 +461,7 @@ Definition hsum_left (hst: PTree.t hsval) (ros: reg + ident): ?? (hsval + ident)
   | inr s => RET (inr s)
   end.
 
-Definition hsexec_final (i: instruction) (hst: PTree.t hsval): ?? hsfval := 
-  match i with
-  | Icall sig ros args res pc => 
-    DO svos <~ hsum_left hst ros;;
-    DO sargs <~ hlist_args hst args;;
-    RET (HScall sig svos sargs res pc)
-  | Itailcall sig ros args =>
-    DO svos <~ hsum_left hst ros;;
-    DO sargs <~ hlist_args hst args;;
-    RET (HStailcall sig svos sargs)
-  | Ibuiltin ef args res pc =>
-    DO sargs <~ hbuiltin_args hst args;;
-    RET (HSbuiltin ef sargs res pc)
-  | Ijumptable reg tbl =>
-    DO sv <~ hsi_sreg_get hst reg;;
-    RET (HSjumptable sv tbl)
-  | Ireturn or => 
-    match or with
-    | Some r => DO hr <~ hsi_sreg_get hst r;; RET (HSreturn (Some hr))
-    | None => RET (HSreturn None)
-    end
-  | _ => RET (HSnone)
-  end.
 
-Definition init_hsistate_local (_:unit): ?? hsistate_local
-  := DO hm <~ hSinit ();;
-     RET {| hsi_smem := hm; hsi_ok_lsval := nil; hsi_sreg := PTree.empty hsval |}.
-
-Definition init_hsistate pc: ?? hsistate 
-  := DO hst <~ init_hsistate_local ();;
-     RET {| hsi_pc := pc; hsi_exits := nil; hsi_local := hst |}.
-
-Definition hsexec (f: function) (pc:node): ?? hsstate :=
-  DO path <~ some_or_fail ((fn_path f)!pc) "hsexec.internal_error.1";;
-  DO hinit <~ init_hsistate pc;;
-  DO hst <~ hsiexec_path path.(psize) f hinit;;
-  DO i <~ some_or_fail ((fn_code f)!(hst.(hsi_pc))) "hsexec.internal_error.2";;
-  DO ohst <~ hsiexec_inst i hst;;
-  match ohst with
-  | Some hst' => RET {| hinternal := hst'; hfinal := HSnone |}
-  | None => DO hsvf <~ hsexec_final i hst.(hsi_local);;
-            RET {| hinternal := hst; hfinal := hsvf |}
-  end.
 
 (** * The simulation test of concrete hash-consed symbolic execution *)
 
@@ -798,6 +759,32 @@ Qed.
 Hint Resolve hsilocal_frame_simu_check_correct: wlp.
 Global Opaque hsilocal_frame_simu_check.
 
+Definition init_hsistate_local (_:unit): ?? hsistate_local
+  := DO hm <~ hSinit ();;
+     RET {| hsi_smem := hm; hsi_ok_lsval := nil; hsi_sreg := PTree.empty hsval |}.
+
+Remark hsinit_seval_hsmem ge sp rs0 m0:
+  WHEN hSinit () ~> init THEN
+  seval_hsmem ge sp init rs0 m0 = Some m0.
+Proof.
+  wlp_simplify. unfold hSinit in Hexta. apply hC_hsmem_correct in Hexta. simpl in Hexta.
+  unfold seval_hsmem. rewrite <- Hexta. simpl. reflexivity.
+Qed.
+
+Remark init_hsistate_local_correct ge sp rs0 m0:
+  WHEN init_hsistate_local () ~> hsl THEN
+  hsilocal_refines ge sp rs0 m0 hsl init_sistate_local.
+Proof.
+  wlp_simplify.
+  constructor; constructor; simpl.
+  - intro. destruct H as (_ & SMEM & SVAL). unfold hsok_local. simpl. contradiction.
+  - intro. constructor; [simpl; auto|]. constructor; simpl; discriminate.
+  - unfold hsok_local. simpl. intros; simpl. apply hsinit_seval_hsmem. assumption.
+  - constructor.
+    + intros. simpl. unfold hsi_sreg_eval. rewrite PTree.gempty. reflexivity.
+    + intros r sv. rewrite PTree.gempty. discriminate.
+Qed.
+
 (** Simulation of exits *)
 
 Definition hsiexit_simu_core dm f (hse1 hse2: hsistate_exit) :=
@@ -980,6 +967,30 @@ Definition hsistate_simu dm f (hst1 hst2: hsistate) (ctx: simu_proof_context f):
   hsistate_refines_dyn (the_ge1 ctx) (the_sp ctx) (the_rs0 ctx) (the_m0 ctx) hst1 st1 ->
   hsistate_refines_dyn (the_ge2 ctx) (the_sp ctx) (the_rs0 ctx) (the_m0 ctx) hst2 st2 ->
   sistate_simu dm f st1 st2 ctx.
+
+Definition init_hsistate pc: ?? hsistate 
+  := DO hst <~ init_hsistate_local ();;
+     RET {| hsi_pc := pc; hsi_exits := nil; hsi_local := hst |}.
+
+Remark init_hsistate_correct_stat pc:
+  WHEN init_hsistate pc ~> hst THEN
+  hsistate_refines_stat hst (init_sistate pc).
+Proof.
+  wlp_simplify.
+  constructor; constructor; simpl; auto.
+Qed.
+Hint Resolve init_hsistate_correct_stat: wlp.
+
+Remark init_hsistate_correct_dyn ge sp rs0 m0 pc:
+  WHEN init_hsistate pc ~> hst THEN
+  hsistate_refines_dyn ge sp rs0 m0 hst (init_sistate pc).
+Proof.
+  unfold init_hsistate. wlp_step_bind hst HST.
+  wlp_simplify.
+  constructor; simpl; auto.
+  - apply list_forall2_nil.
+  - apply init_hsistate_local_correct. assumption.
+Qed.
 
 Lemma siexits_simu_all_fallthrough dm f ctx: forall lse1 lse2,
   siexits_simu dm f lse1 lse2 ctx ->
@@ -1234,6 +1245,58 @@ Proof.
   - destruct hf2; inv CORE. simpl. rewrite H0. constructor.
 Qed.
 
+Definition hsexec_final (i: instruction) (hst: PTree.t hsval): ?? hsfval := 
+  match i with
+  | Icall sig ros args res pc => 
+    DO svos <~ hsum_left hst ros;;
+    DO sargs <~ hlist_args hst args;;
+    RET (HScall sig svos sargs res pc)
+  | Itailcall sig ros args =>
+    DO svos <~ hsum_left hst ros;;
+    DO sargs <~ hlist_args hst args;;
+    RET (HStailcall sig svos sargs)
+  | Ibuiltin ef args res pc =>
+    DO sargs <~ hbuiltin_args hst args;;
+    RET (HSbuiltin ef sargs res pc)
+  | Ijumptable reg tbl =>
+    DO sv <~ hsi_sreg_get hst reg;;
+    RET (HSjumptable sv tbl)
+  | Ireturn or => 
+    match or with
+    | Some r => DO hr <~ hsi_sreg_get hst r;; RET (HSreturn (Some hr))
+    | None => RET (HSreturn None)
+    end
+  | _ => RET (HSnone)
+  end.
+
+(** TODO - figure out how to prove that stuff *)
+Lemma hsexec_final_correct hsl sl i:
+  (forall ge sp rs0 m0, hsilocal_refines ge sp rs0 m0 hsl sl) ->
+  WHEN hsexec_final i hsl ~> hsf THEN
+  hfinal_refines hsf (sexec_final i sl).
+Proof.
+  destruct i; simpl; intros HLREF; try (wlp_simplify; apply hfinal_refines_snone).
+  (* Scall *)
+  - wlp_step_bind svos SVOS. wlp_step_bind sargs SARGS. wlp_intros hsf HSF.
+    apply mayRet_ret in HSF. subst. unfold hfinal_refines. simpl.
+    
+(* 
+    + intro. inv H. constructor; auto.
+      ++ erewrite <- sfind_function_conserves; eauto.
+      ++ erewrite <- seval_list_sval_refines; eauto.
+    + intro. inv H. constructor; auto.
+      ++ erewrite sfind_function_conserves; eauto.
+      ++ erewrite seval_list_sval_refines; eauto.
+  (* Stailcall *)
+  - admit.
+  (* Sbuiltin *)
+  - admit.
+  (* Sjumptable *)
+  - admit.
+  (* Sreturn *)
+  - admit.
+ *)Admitted.
+
 Fixpoint revmap_check_list (dm: PTree.t node) (ln ln': list node): ?? unit :=
   match ln, ln' with
   | nil, nil => RET tt
@@ -1347,7 +1410,17 @@ Qed.
 Hint Resolve hsstate_simu_check_correct: wlp.
 Global Opaque hsstate_simu_core.
 
-(** Correctness of hsexec *)
+Definition hsexec (f: function) (pc:node): ?? hsstate :=
+  DO path <~ some_or_fail ((fn_path f)!pc) "hsexec.internal_error.1";;
+  DO hinit <~ init_hsistate pc;;
+  DO hst <~ hsiexec_path path.(psize) f hinit;;
+  DO i <~ some_or_fail ((fn_code f)!(hst.(hsi_pc))) "hsexec.internal_error.2";;
+  DO ohst <~ hsiexec_inst i hst;;
+  match ohst with
+  | Some hst' => RET {| hinternal := hst'; hfinal := HSnone |}
+  | None => DO hsvf <~ hsexec_final i hst.(hsi_local);;
+            RET {| hinternal := hst; hfinal := hsvf |}
+  end.
 
 (* Local Hint Resolve init_hsistate_correct_stat init_hsistate_correct_dyn hsexec_final_correct
   hsiexec_inst_correct_dyn hsiexec_path_correct_dyn hfinal_refines_snone: core. *)
@@ -1388,10 +1461,6 @@ Definition simu_check_single (dm: PTree.t node) (f: RTLpath.function) (tf: RTLpa
   DO hst2 <~ hsexec tf pc2;;
   (* comparing the executions *)
   hsstate_simu_check dm f hst1 hst2.
-
-Ltac wlp_intros varname hname := apply wlp_unfold; intros varname hname.
-
-Ltac wlp_step_bind varname hname := apply wlp_bind; wlp_intros varname hname.
 
 Lemma simu_check_single_correct dm tf f pc1 pc2:
   WHEN simu_check_single dm f tf (pc2, pc1) ~> _ THEN
