@@ -1238,6 +1238,26 @@ Proof. constructor. Qed.
 
 End HFINAL_REFINES.
 
+Lemma list_proj_refines_eq ge ge' sp rs0 m0: forall lsv hlsv,
+  (forall s, Genv.find_symbol ge s = Genv.find_symbol ge' s) ->
+  list_refines ge sp rs0 m0 hlsv lsv ->
+  forall hlsv' lsv',
+  list_refines ge' sp rs0 m0 hlsv' lsv' ->
+  hsval_list_proj hlsv = hsval_list_proj hlsv' ->
+  seval_list_sval ge sp lsv rs0 m0 = seval_list_sval ge' sp lsv' rs0 m0.
+Proof.
+  induction 2; rename H into GFS.
+  - simpl. intros. destruct hlsv'; try discriminate. clear H0.
+    inv H. simpl. reflexivity.
+  - simpl. intros. destruct hlsv'; try discriminate.
+    simpl in H2. inv H2. destruct lsv'; [inv H|].
+    inv H. simpl.
+    assert (SVALEQ: seval_sval ge sp sv rs0 m0 = seval_sval ge' sp sv0 rs0 m0). {
+      rewrite <- H10. rewrite <- H1. unfold seval_hsval. erewrite <- seval_preserved; [| eapply GFS]. congruence.
+    } rewrite SVALEQ.
+    erewrite IHlist_refines; eauto.
+Qed.
+
 Definition final_simu_core (dm: PTree.t node) (f: RTLpath.function) (pc1 pc2: node) (f1 f2: sfval): Prop :=
   match f1 with
   | Scall sig1 svos1 lsv1 res1 pc1 =>
@@ -1283,31 +1303,41 @@ Theorem hfinal_simu_core_correct dm f ctx opc1 opc2 hf1 hf2 f1 f2:
   hfinal_refines (the_ge2 ctx) (the_sp ctx) (the_rs0 ctx) (the_m0 ctx) hf2 f2 ->
   sfval_simu dm f opc1 opc2 ctx f1 f2.
 Proof.
+  assert (GFS: forall s : ident, Genv.find_symbol (the_ge1 ctx) s = Genv.find_symbol (the_ge2 ctx) s) by apply ctx.
   intros CORE FREF1 FREF2.
-Admitted. (* TODO - prove it *)
-(*   rewrite <- FREF1. rewrite <- FREF2. clear FREF1. clear FREF2. (* FIXME - to change when the refinement is more complex *)
-  destruct hf1.
+  destruct hf1; inv FREF1.
   (* Snone *)
-  - destruct hf2; try contradiction. simpl. inv CORE. constructor. assumption.
+  - destruct hf2; try contradiction. inv FREF2.
+    inv CORE. constructor. assumption.
   (* Scall *)
-  - destruct hf2; try contradiction. destruct CORE as (PCEQ & ? & ? & ? & ?). subst.
-    simpl. rewrite H0. rewrite H1. clear H0 H1.
-    constructor; [assumption | apply svident_simu_refl|].
-    erewrite <- list_sval_eval_preserved; [| eapply ctx]. constructor.
+  - rename H5 into SREF1. rename H6 into LREF1.
+    destruct hf2; try contradiction. inv FREF2.
+    rename H5 into SREF2. rename H6 into LREF2.
+    destruct CORE as (PCEQ & ? & ? & ? & ?). subst.
+    rename H0 into SVOSEQ. rename H1 into LSVEQ.
+    constructor; [assumption | |].
+    + destruct svos.
+      * destruct svos0; try discriminate. destruct ros; try contradiction.
+        destruct ros0; try contradiction. constructor.
+        simpl in SVOSEQ. inv SVOSEQ.
+        simpl in SREF1. simpl in SREF2.
+        rewrite <- SREF1. rewrite <- SREF2. unfold seval_hsval.
+        erewrite <- seval_preserved; [| eapply GFS]. congruence.
+      * destruct svos0; try discriminate. destruct ros; try contradiction.
+        destruct ros0; try contradiction. constructor.
+        simpl in SVOSEQ. inv SVOSEQ. congruence.
+    + erewrite list_proj_refines_eq; eauto. constructor.
   (* Stailcall *)
-  - rewrite <- CORE. constructor; [apply svident_simu_refl|].
-    erewrite <- list_sval_eval_preserved; [| eapply ctx]. constructor.
+  - admit.
   (* Sbuiltin *)
-  - destruct hf2; try contradiction. destruct CORE as (PCEQ & ? & ? & ?). subst.
-    simpl. rewrite H0. clear H0.
-    constructor; [assumption | reflexivity].
+  - admit.
   (* Sjumptable *)
-  - destruct hf2; try contradiction. destruct CORE as (PCEQ & ?).
-    simpl. rewrite H. clear H. constructor; [assumption|].
-    erewrite <- seval_preserved; [| eapply ctx]. constructor.
+  - admit.
   (* Sreturn *)
-  - destruct hf2; inv CORE. simpl. rewrite H0. constructor.
-Qed. *)
+  - admit.
+Admitted. (* TODO - prove it *)
+
+
 
 Definition hsexec_final (i: instruction) (hst: PTree.t hsval): ?? hsfval := 
   match i with
