@@ -873,15 +873,6 @@ Definition hslocal_set_smem (hst:hsistate_local) (sm:smem) :=
      hsi_sreg:= hsi_sreg hst
   |}.
 
-(*
-Definition hslocal_store (hst:hsistate_local) chunk addr args src: hsistate_local :=
-   let vargs := list_sval_inj (List.map (hsi_sreg_get hst) args) in
-   let sm := Sstore (hsi_smem hst) chunk addr vargs (hsi_sreg_get hst src) in
-   {| hsi_smem := sm;
-      hsi_ok_lsval := hsi_ok_lsval hst;
-      hsi_sreg:= hsi_sreg hst
-   |}.
-*)
 Lemma sok_local_set_mem ge sp rs0 m0 st sm:
   sok_local ge sp rs0 m0 (slocal_set_smem st sm) 
   <-> (sok_local ge sp rs0 m0 st /\ seval_smem ge sp sm rs0 m0 <> None).
@@ -1060,15 +1051,46 @@ Definition hslocal_set_sreg (hst:hsistate_local) (r:reg) (rsv:root_sval) lsv sm 
      hsi_ok_lsval := if may_trap rsv lsv sm then (rsv lsv sm)::(hsi_ok_lsval hst) else hsi_ok_lsval hst;
      hsi_sreg := red_PTree_set r (simplify rsv lsv sm) (hsi_sreg hst) |}.
 
+Lemma sok_local_set_sreg ge sp rs0 m0 st r (rsv:root_sval) lsv sm:
+  sok_local ge sp rs0 m0 (slocal_set_sreg st r (rsv lsv sm))
+  <-> (sok_local ge sp rs0 m0 st /\ seval_sval ge sp (rsv lsv sm) rs0 m0 <> None).
+Proof.
+  unfold slocal_set_sreg, sok_local; simpl; split.
+  + intros ((SVAL0 & PRE) & SMEM & SVAL).
+    repeat (split; try tauto).
+    - intros r0; generalize (SVAL r0); clear SVAL; destruct (Pos.eq_dec r r0); try congruence.
+    - generalize (SVAL r); clear SVAL; destruct (Pos.eq_dec r r); try congruence.
+  + intros ((PRE & SMEM & SVAL0) & SVAL).
+    repeat (split; try tauto; eauto).
+    intros r0;  destruct (Pos.eq_dec r r0); try congruence.
+Qed.
+
 Definition ok_args ge sp rs0 m0 hst lsv sm :=
   hsok_local ge sp rs0 m0 hst -> 
   (seval_list_sval ge sp (list_sval_inj lsv) rs0 m0 <> None /\ seval_smem ge sp sm rs0 m0 <> None).
+
+(*
+Lemma hsok_local_set_mem ge sp rs0 m0 hst sm:
+  (seval_smem ge sp (hsi_smem hst) rs0 m0 = None -> seval_smem ge sp sm rs0 m0 = None) ->
+  hsok_local ge sp rs0 m0 (hslocal_set_smem hst sm)
+  <-> (hsok_local ge sp rs0 m0 hst /\ seval_smem ge sp sm rs0 m0 <> None).
+Proof.
+  unfold hslocal_set_smem, hsok_local; simpl; intuition.
+Qed.
+*)
+
 
 Lemma hslocal_set_sreg_correct ge sp rs0 m0 hst st r (rsv:root_sval) lsv sm sv':
   hsilocal_refines ge sp rs0 m0 hst st ->
   (ok_args ge sp rs0 m0 hst lsv sm -> (hsok_local ge sp rs0 m0 hst -> seval_sval ge sp sv' rs0 m0 = seval_sval ge sp (rsv lsv sm) rs0 m0)) ->
   hsilocal_refines ge sp rs0 m0 (hslocal_set_sreg hst r rsv lsv sm) (slocal_set_sreg st r sv').
+Proof.
+  intros (ROK & RMEM & RVAL & RCOMPL) RSV.
+  unfold hsilocal_refines, hslocal_set_sreg; simpl.
 Admitted.
+
+
+
 (** ** Execution of one instruction *)
 
 Definition hsiexec_inst (i: instruction) (hst: hsistate): option hsistate := 
