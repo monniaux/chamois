@@ -158,7 +158,7 @@ Proof.
   - constructor.
     + constructor; [assumption | constructor; [assumption|]].
       destruct HREF2 as (B & _ & A & PT).
-      (** B, A and PT are used for the auto below *)
+      (** B and A are used for the auto below. PT is used for the eauto further down *)
       assert (forall r : positive, hsi_sreg_eval ge2 sp hst2 r rs0 m0 = seval_sval ge2 sp (si_sreg st2 r) rs0 m0) by auto.
       intro r. rewrite <- H. clear H. rewrite hsi_sreg_eval_correct.
       rewrite seval_partial_regset_get. unfold hsi_sreg_get.
