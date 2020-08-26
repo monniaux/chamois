@@ -70,8 +70,7 @@ Definition hsok_local ge sp rs0 m0 (hst: hsistate_local) : Prop :=
 Definition hsilocal_refines ge sp rs0 m0 (hst: hsistate_local) (st: sistate_local) :=
       (sok_local ge sp rs0 m0 st <-> hsok_local ge sp rs0 m0 hst) 
   /\  (hsok_local ge sp rs0 m0 hst -> seval_smem ge sp hst.(hsi_smem) rs0 m0 = seval_smem ge sp st.(si_smem) rs0 m0)
-  /\  (hsok_local ge sp rs0 m0 hst -> forall r, hsi_sreg_eval ge sp hst r rs0 m0 = seval_sval ge sp (si_sreg st r) rs0 m0)
-  /\  (forall r sv, hst ! r = Some sv -> In sv (hsi_ok_lsval hst)).
+  /\  (hsok_local ge sp rs0 m0 hst -> forall r, hsi_sreg_eval ge sp hst r rs0 m0 = seval_sval ge sp (si_sreg st r) rs0 m0).
 
 Lemma ssem_local_refines_hok ge sp rs0 m0 hst st rs m:
   ssem_local ge sp st rs0 m0 rs m -> hsilocal_refines ge sp rs0 m0 hst st -> hsok_local ge sp rs0 m0 hst.
@@ -157,16 +156,18 @@ Proof.
   destruct of as [alive |].
   - constructor.
     + constructor; [assumption | constructor; [assumption|]].
-      destruct HREF2 as (B & _ & A & PT).
-      (** B and A are used for the auto below. PT is used for the eauto further down *)
+      destruct HREF2 as (B & _ & A).
+      (** B is used for the auto below. *)
       assert (forall r : positive, hsi_sreg_eval ge2 sp hst2 r rs0 m0 = seval_sval ge2 sp (si_sreg st2 r) rs0 m0) by auto.
-      intro r. rewrite <- H. clear H. rewrite hsi_sreg_eval_correct.
-      rewrite seval_partial_regset_get. unfold hsi_sreg_get.
+      intro r. rewrite <- H. clear H. 
+      generalize (A HOK2 r). rewrite! hsi_sreg_eval_correct.
+      rewrite seval_partial_regset_get.
+      unfold hsi_sreg_get.
       destruct (hst2 ! r) eqn:HST2; [| simpl; reflexivity].
-      unfold seval_sval_partial. destruct HOK2 as (C & _). (** C used by eauto *)
-      assert (seval_sval ge2 sp s rs0 m0 <> None) by eauto.
+      unfold seval_sval_partial. generalize HOK2; rewrite <- B; intros (_ & _ & C) D.
+      assert (seval_sval ge2 sp s rs0 m0 <> None) by congruence.
       destruct (seval_sval ge2 sp s rs0 m0); [reflexivity | contradiction].
-    + intros r ALIVE. destruct HREF2 as (_ & _ & A & _). destruct HREF1 as (_ & _ & B & _).
+    + intros r ALIVE. destruct HREF2 as (_ & _ & A). destruct HREF1 as (_ & _ & B).
       destruct CORE as (_ & C & _). rewrite seval_partial_regset_get.
       assert (OPT: forall (x y: val), Some x = Some y -> x = y) by congruence.
       destruct (hst2 ! r) eqn:HST2; apply OPT; clear OPT.
@@ -186,7 +187,7 @@ Proof.
       rewrite <- MEMEQ2; auto. rewrite <- MEMEQ3.
       erewrite smem_eval_preserved; [| eapply GFS].
       rewrite MEMEQ1; auto.
-    + intro r. destruct HREF2 as (_ & _ & A & _). destruct HREF1 as (_ & _ & B & _).
+    + intro r. destruct HREF2 as (_ & _ & A). destruct HREF1 as (_ & _ & B).
       destruct CORE as (_ & C & _). rewrite <- A; auto. rewrite hsi_sreg_eval_correct.
       rewrite C; [|auto]. erewrite seval_preserved; [| eapply GFS]. rewrite <- hsi_sreg_eval_correct.
       rewrite B; auto.
@@ -906,9 +907,7 @@ Proof.
   - rewrite! hsok_local_set_mem; eauto. intros (HOKL & HSMEM).
     simpl. apply SMEMEQ; assumption.
   - rewrite! hsok_local_set_mem; eauto.
-    simpl; constructor.
-    + intros (HOKL & HSMEM). simpl. intuition congruence.
-    + intuition.
+    simpl. intuition.
 Qed.
 
 (** ** Assignment of local state *)
@@ -1085,7 +1084,7 @@ Lemma hslocal_set_sreg_correct ge sp rs0 m0 hst st r (rsv:root_sval) lsv sm sv':
   (ok_args ge sp rs0 m0 hst lsv sm -> (hsok_local ge sp rs0 m0 hst -> seval_sval ge sp sv' rs0 m0 = seval_sval ge sp (rsv lsv sm) rs0 m0)) ->
   hsilocal_refines ge sp rs0 m0 (hslocal_set_sreg hst r rsv lsv sm) (slocal_set_sreg st r sv').
 Proof.
-  intros (ROK & RMEM & RVAL & RCOMPL) RSV.
+  intros (ROK & RMEM & RVAL) RSV.
   unfold hsilocal_refines, hslocal_set_sreg; simpl.
 Admitted.
 
@@ -1130,8 +1129,6 @@ Lemma seval_sval_refines ge sp rs0 m0 hst st p:
 Proof.
   intros OKL HREF. destruct HREF as (_ & _ & RSEQ).
   rewrite <- hsi_sreg_eval_correct; eauto.
-  destruct RSEQ as (A & B).
-  auto.
 Qed.
 
 Lemma seval_list_sval_refines ge sp rs0 m0 hst st l:
@@ -1140,7 +1137,7 @@ Lemma seval_list_sval_refines ge sp rs0 m0 hst st l:
   seval_list_sval ge sp (list_sval_inj (map (hsi_sreg_get hst) l)) rs0 m0 =
   seval_list_sval ge sp (list_sval_inj (map (si_sreg st) l)) rs0 m0.
 Proof.
-  intros OKL HLREF. destruct HLREF as (_ & _ & RSEQ & _).
+  intros OKL HLREF. destruct HLREF as (_ & _ & RSEQ).
   induction l; simpl; auto.
   erewrite <- RSEQ; auto.
   rewrite IHl. 
@@ -1316,9 +1313,7 @@ Proof.
   - intro. destruct H as (SVAL & SMEM). constructor; [simpl; auto|].
     constructor; simpl; discriminate.
   - intros; simpl; reflexivity.
-  - constructor.
-    + intros. simpl. unfold hsi_sreg_eval. rewrite PTree.gempty. reflexivity.
-    + intros r sv. rewrite PTree.gempty. discriminate.
+  - intros. unfold hsi_sreg_eval. rewrite PTree.gempty. reflexivity.
 Qed.
 
 Definition init_hsistate pc := {| hsi_pc := pc; hsi_exits := nil; hsi_local := init_hsistate_local |}.
