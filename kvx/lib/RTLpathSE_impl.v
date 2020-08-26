@@ -20,9 +20,9 @@ Local Open Scope option_monad_scope.
     refinement to introduce hash consing *)
 Record hsistate_local := 
   { 
-    (** [hsi_lsmem] represents the list of smem symbolic evaluations.
-        The first one of the list is the current smem *)
-    hsi_lsmem:> list smem;
+    (** [hsi_smem] represents the current smem symbolic evaluations.
+        (we can recover the previous one from smem) *)
+    hsi_smem: smem;
     (** For the values in registers:
         1) we store a list of sval evaluations
         2) we encode the symbolic regset by a PTree *)
@@ -49,26 +49,6 @@ Proof.
   unfold hsi_sreg_eval, hsi_sreg_get; destruct (PTree.get r hst); simpl; auto.
 Qed.
 
-Definition hsi_smem_get (hst: list smem): smem :=
-   match hst with 
-   | nil => Sinit
-   | sm::_ => sm
-   end.
-
-(* NB: short cut *)
-Definition hsi_smem_eval ge sp (hst: list smem) rs0 m0 : option mem :=
-   match hst with 
-   | nil => Some m0
-   | sm::_ => seval_smem ge sp sm rs0 m0
-   end.
-
-Lemma hsi_smem_eval_correct ge sp hst rs0 m0:
-  hsi_smem_eval ge sp hst rs0 m0 = seval_smem ge sp (hsi_smem_get hst) rs0 m0.
-Proof.
-  unfold hsi_smem_eval, hsi_smem_get; destruct hst; simpl; auto.
-Qed.
-
-
 (* negation of sabort_local *)
 Definition sok_local (ge: RTL.genv) (sp:val) (rs0: regset) (m0: mem) (st: sistate_local): Prop :=
   (st.(si_pre) ge sp rs0 m0)
@@ -84,12 +64,12 @@ Qed.
 
 Definition hsok_local ge sp rs0 m0 (hst: hsistate_local) : Prop :=
      (forall sv, List.In sv (hsi_ok_lsval hst) -> seval_sval ge sp sv rs0 m0 <> None)
-  /\ (forall sm, List.In sm (hsi_lsmem hst) -> seval_smem ge sp sm rs0 m0 <> None).
+  /\ (seval_smem ge sp hst.(hsi_smem) rs0 m0 <> None).
 
 (* refinement link between a (st: sistate_local) and (hst: hsistate_local) *)
 Definition hsilocal_refines ge sp rs0 m0 (hst: hsistate_local) (st: sistate_local) :=
       (sok_local ge sp rs0 m0 st <-> hsok_local ge sp rs0 m0 hst) 
-  /\  (hsok_local ge sp rs0 m0 hst -> hsi_smem_eval ge sp hst rs0 m0 = seval_smem ge sp st.(si_smem) rs0 m0)
+  /\  (hsok_local ge sp rs0 m0 hst -> seval_smem ge sp hst.(hsi_smem) rs0 m0 = seval_smem ge sp st.(si_smem) rs0 m0)
   /\  (hsok_local ge sp rs0 m0 hst -> forall r, hsi_sreg_eval ge sp hst r rs0 m0 = seval_sval ge sp (si_sreg st r) rs0 m0)
   /\  (forall r sv, hst ! r = Some sv -> In sv (hsi_ok_lsval hst)).
 
@@ -102,10 +82,9 @@ Qed.
 Definition is_subset {A: Type} (lv2 lv1: list A) := forall v, In v lv2 -> In v lv1.
 
 Definition hsilocal_simu_core (oalive: option Regset.t) (hst1 hst2: hsistate_local) :=
-     is_subset (hsi_lsmem hst2) (hsi_lsmem hst1)
-  /\ is_subset (hsi_ok_lsval hst2) (hsi_ok_lsval hst1)
+     is_subset (hsi_ok_lsval hst2) (hsi_ok_lsval hst1)
   /\ (forall r, (match oalive with Some alive => Regset.In r alive | _ => True end) -> hsi_sreg_get hst2 r = hsi_sreg_get hst1 r)
-  /\ hsi_smem_get hst1 = hsi_smem_get hst2.
+  /\ hst1.(hsi_smem) = hst2.(hsi_smem).
 
 Lemma hsilocal_simu_core_nofail ge1 ge2 of sp rs0 m0 hst1 hst2:
   hsilocal_simu_core of hst1 hst2 ->
@@ -113,9 +92,9 @@ Lemma hsilocal_simu_core_nofail ge1 ge2 of sp rs0 m0 hst1 hst2:
   hsok_local ge1 sp rs0 m0 hst1 ->
   hsok_local ge2 sp rs0 m0 hst2.
 Proof.
-  intros (MEMOK & RSOK & _ & _) GFS (OKV & OKM). constructor.
+  intros (RSOK & _ & MEMOK) GFS (OKV & OKM). constructor.
   - intros sv INS. apply RSOK in INS. apply OKV in INS. erewrite seval_preserved; eauto.
-  - intros sm INS. apply MEMOK in INS. apply OKM in INS. erewrite smem_eval_preserved; eauto.
+  - erewrite MEMOK in OKM. erewrite smem_eval_preserved; eauto.
 Qed.
 
 Remark istate_simulive_reflexive dm is: istate_simulive  (fun _ : Regset.elt => True) dm is is.
@@ -133,7 +112,7 @@ Definition seval_sval_partial ge sp rs0 m0 sv :=
 Definition select_first (ox oy: option val) :=
   match ox with
   | Some v => Some v
-  | None => SOME v <- oy IN Some v
+  | None => oy
   end.
 
 (** If the register was computed by hrs, evaluate the symbolic value from hrs.
@@ -148,8 +127,7 @@ Lemma seval_partial_regset_get ge sp rs0 m0 hrs r:
 Proof.
   unfold seval_partial_regset. unfold Regmap.get. simpl.
   rewrite PTree.gcombine; [| simpl; reflexivity]. rewrite PTree.gmap1.
-  destruct (hrs ! r); simpl; [reflexivity|].
-  destruct ((snd rs0) ! r); reflexivity.
+  destruct (hrs ! r); simpl; auto.
 Qed.
 
 Theorem hsilocal_simu_core_correct hst1 hst2 of ge1 ge2 sp rs0 m0 rs m st1 st2:
@@ -172,10 +150,10 @@ Proof.
   assert (SIPRE: si_pre st2 ge2 sp rs0 m0). { destruct HREF2 as (OKEQ & _ & _). rewrite <- OKEQ in HOK2. apply HOK2. }
   assert (SMEMEVAL: seval_smem ge2 sp (si_smem st2) rs0 m0 = Some m). {
     destruct HREF2 as (_ & MEMEQ2 & _). destruct HREF1 as (_ & MEMEQ1 & _).
-    destruct CORE as (_ & _ & _ & MEMEQ3).
-    rewrite <- MEMEQ2; auto. rewrite hsi_smem_eval_correct. rewrite <- MEMEQ3.
+    destruct CORE as (_ & _ & MEMEQ3).
+    rewrite <- MEMEQ2; auto. rewrite <- MEMEQ3.
     erewrite smem_eval_preserved; [| eapply GFS].
-    rewrite <- hsi_smem_eval_correct. rewrite MEMEQ1; auto. }
+    rewrite MEMEQ1; auto. }
   destruct of as [alive |].
   - constructor.
     + constructor; [assumption | constructor; [assumption|]].
@@ -189,7 +167,7 @@ Proof.
       assert (seval_sval ge2 sp s rs0 m0 <> None) by eauto.
       destruct (seval_sval ge2 sp s rs0 m0); [reflexivity | contradiction].
     + intros r ALIVE. destruct HREF2 as (_ & _ & A & _). destruct HREF1 as (_ & _ & B & _).
-      destruct CORE as (_ & _ & C & _). rewrite seval_partial_regset_get.
+      destruct CORE as (_ & C & _). rewrite seval_partial_regset_get.
       assert (OPT: forall (x y: val), Some x = Some y -> x = y) by congruence.
       destruct (hst2 ! r) eqn:HST2; apply OPT; clear OPT.
       ++ unfold seval_sval_partial.
@@ -204,12 +182,12 @@ Proof.
   - constructor; [|constructor].
     + destruct HREF2 as (OKEQ & _ & _). rewrite <- OKEQ in HOK2. apply HOK2.
     + destruct HREF2 as (_ & MEMEQ2 & _). destruct HREF1 as (_ & MEMEQ1 & _).
-      destruct CORE as (_ & _ & _ & MEMEQ3).
-      rewrite <- MEMEQ2; auto. rewrite hsi_smem_eval_correct. rewrite <- MEMEQ3.
+      destruct CORE as (_ & _ & MEMEQ3).
+      rewrite <- MEMEQ2; auto. rewrite <- MEMEQ3.
       erewrite smem_eval_preserved; [| eapply GFS].
-      rewrite <- hsi_smem_eval_correct. rewrite MEMEQ1; auto.
+      rewrite MEMEQ1; auto.
     + intro r. destruct HREF2 as (_ & _ & A & _). destruct HREF1 as (_ & _ & B & _).
-      destruct CORE as (_ & _ & C & _). rewrite <- A; auto. rewrite hsi_sreg_eval_correct.
+      destruct CORE as (_ & C & _). rewrite <- A; auto. rewrite hsi_sreg_eval_correct.
       rewrite C; [|auto]. erewrite seval_preserved; [| eapply GFS]. rewrite <- hsi_sreg_eval_correct.
       rewrite B; auto.
 Qed.
@@ -237,7 +215,7 @@ Definition hsok_exit ge sp rs m hse := hsok_local ge sp rs m (hsi_elocal hse).
 
 Definition hsiexit_refines_dyn ge sp rs0 m0 (hext: hsistate_exit) (ext: sistate_exit): Prop :=
    hsilocal_refines ge sp rs0 m0 (hsi_elocal hext) (si_elocal ext)
-   /\ seval_condition ge sp (hsi_cond hext) (hsi_scondargs hext) (hsi_smem_get (hsi_elocal hext)) rs0 m0
+   /\ seval_condition ge sp (hsi_cond hext) (hsi_scondargs hext) (hsi_smem (hsi_elocal hext)) rs0 m0
          = seval_condition ge sp (si_cond ext) (si_scondargs ext) (si_smem (si_elocal ext)) rs0 m0.
 
 Definition hsiexit_simu dm f (ctx: simu_proof_context f) hse1 hse2: Prop := forall se1 se2,
@@ -270,7 +248,7 @@ Proof.
   (the_rs0 ctx) (the_m0 ctx)).
   { destruct HDYN1 as (_ & SCOND1). rewrite <- SCOND1 by assumption. clear SCOND1.
     destruct HDYN2 as (_ & SCOND2). rewrite <- SCOND2 by assumption. clear SCOND2.
-    destruct SIMUC as ((path & _ & LSIMU) & _ & CONDEQ & ARGSEQ). destruct LSIMU as (_ & _ & _ & MEMEQ).
+    destruct SIMUC as ((path & _ & LSIMU) & _ & CONDEQ & ARGSEQ). destruct LSIMU as (_ & _ & MEMEQ).
     rewrite CONDEQ. rewrite ARGSEQ. rewrite MEMEQ. erewrite <- seval_condition_preserved; eauto.
     eapply ctx. }
   constructor; [assumption|]. intros is1 ICONT SSEME.
@@ -768,12 +746,14 @@ Proof.
   - discriminate.
 Qed.
 
+(*
 Definition hsilocal_simu_coreb hst1 hst2 :=
   if (is_subsetb (simub_bool smem_simub) (hsi_lsmem hst2) (hsi_lsmem hst1)) then
     if (is_subsetb (simub_bool sval_simub) (hsi_ok_lsval hst2) (hsi_ok_lsval hst1)) then
       (* TODO - compare on the whole ptree *) OK tt
     else Error (msg "hsi_ok_lsval sets aren't included")
   else Error (msg "hsi_lsmem sets aren't included").
+*)
 
 (* Theorem hsilocal_simu_coreb_correct hst1 hst2:
   hsilocal_simu_coreb hst1 hst2 = OK tt ->
@@ -888,11 +868,20 @@ Local Hint Resolve hsistate_refines_dyn_local_refines: core.
 
 (** ** Assignment of memory *)
 Definition hslocal_set_smem (hst:hsistate_local) (sm:smem) :=
-  {| hsi_lsmem := sm::hsi_lsmem hst;
+  {| hsi_smem := sm;
      hsi_ok_lsval := hsi_ok_lsval hst;
      hsi_sreg:= hsi_sreg hst
   |}.
 
+(*
+Definition hslocal_store (hst:hsistate_local) chunk addr args src: hsistate_local :=
+   let vargs := list_sval_inj (List.map (hsi_sreg_get hst) args) in
+   let sm := Sstore (hsi_smem hst) chunk addr vargs (hsi_sreg_get hst src) in
+   {| hsi_smem := sm;
+      hsi_ok_lsval := hsi_ok_lsval hst;
+      hsi_sreg:= hsi_sreg hst
+   |}.
+*)
 Lemma sok_local_set_mem ge sp rs0 m0 st sm:
   sok_local ge sp rs0 m0 (slocal_set_smem st sm) 
   <-> (sok_local ge sp rs0 m0 st /\ seval_smem ge sp sm rs0 m0 <> None).
@@ -901,33 +890,35 @@ Proof.
 Qed.
 
 Lemma hsok_local_set_mem ge sp rs0 m0 hst sm:
+  (seval_smem ge sp (hsi_smem hst) rs0 m0 = None -> seval_smem ge sp sm rs0 m0 = None) ->
   hsok_local ge sp rs0 m0 (hslocal_set_smem hst sm)
   <-> (hsok_local ge sp rs0 m0 hst /\ seval_smem ge sp sm rs0 m0 <> None).
 Proof.
-  unfold hslocal_set_smem, hsok_local; simpl; intuition (subst; eauto).
+  unfold hslocal_set_smem, hsok_local; simpl; intuition.
 Qed.
 
 Lemma hslocal_set_mem_correct ge sp rs0 m0 hst st hsm sm:
+  (seval_smem ge sp (hsi_smem hst) rs0 m0 = None -> seval_smem ge sp hsm rs0 m0 = None) ->
   hsilocal_refines ge sp rs0 m0 hst st ->
   (hsok_local ge sp rs0 m0 hst -> seval_smem ge sp hsm rs0 m0 = seval_smem ge sp sm rs0 m0) ->
   hsilocal_refines ge sp rs0 m0 (hslocal_set_smem hst hsm) (slocal_set_smem st sm).
 Proof.
-  intros LOCREF. intros SMEMEQ.
+  intros PRESERV LOCREF. intros SMEMEQ.
   destruct LOCREF as (OKEQ & SMEMEQ' & REGEQ). constructor; [| constructor ].
-  - rewrite hsok_local_set_mem.
+  - rewrite hsok_local_set_mem; eauto.
     rewrite sok_local_set_mem.
     constructor.
     + intros (OKL & SMEMN). constructor. 2: rewrite SMEMEQ; auto.
       all: rewrite <- OKEQ; assumption.
     + intros (HOKL & HSMEM). rewrite OKEQ. constructor; auto.
       rewrite <- SMEMEQ; auto.
-  - rewrite! hsok_local_set_mem. intros (HOKL & HSMEM).
+  - rewrite! hsok_local_set_mem; eauto. intros (HOKL & HSMEM).
     simpl. apply SMEMEQ; assumption.
-  - rewrite! hsok_local_set_mem.
-    constructor.
+  - rewrite! hsok_local_set_mem; eauto.
+    simpl; constructor.
     + intros (HOKL & HSMEM). simpl. intuition congruence.
-    + admit. (** No idea. The lemma might be wrong now *)
-Admitted.
+    + intuition.
+Qed.
 
 (** ** Assignment of local state *)
 
@@ -1065,7 +1056,7 @@ Definition naive_hslocal_set_sreg (hst:hsistate_local) (r:reg) (rsv:root_sval) l
 *)
 
 Definition hslocal_set_sreg (hst:hsistate_local) (r:reg) (rsv:root_sval) lsv sm :=
-  {| hsi_lsmem := hsi_lsmem hst;
+  {| hsi_smem := hsi_smem hst;
      hsi_ok_lsval := if may_trap rsv lsv sm then (rsv lsv sm)::(hsi_ok_lsval hst) else hsi_ok_lsval hst;
      hsi_sreg := red_PTree_set r (simplify rsv lsv sm) (hsi_sreg hst) |}.
 
@@ -1090,17 +1081,17 @@ Definition hsiexec_inst (i: instruction) (hst: hsistate): option hsistate :=
   | Iop op args dst pc' =>
       let prev := hst.(hsi_local) in
       let vargs := List.map (hsi_sreg_get prev) args in
-      let next := hslocal_set_sreg prev dst (Rop op) vargs (hsi_smem_get prev) in
+      let next := hslocal_set_sreg prev dst (Rop op) vargs (hsi_smem prev) in
       Some (hsist_set_local hst pc' next)
   | Iload trap chunk addr args dst pc' =>
       let prev := hst.(hsi_local) in
       let vargs := List.map (hsi_sreg_get prev) args in
-      let next := hslocal_set_sreg prev dst (Rload trap chunk addr) vargs (hsi_smem_get prev) in
+      let next := hslocal_set_sreg prev dst (Rload trap chunk addr) vargs (hsi_smem prev) in
       Some (hsist_set_local hst pc' next)
   | Istore chunk addr args src pc' =>
       let prev := hst.(hsi_local) in
       let vargs := list_sval_inj (List.map (hsi_sreg_get prev) args) in
-      let next := hslocal_set_smem prev (Sstore (hsi_smem_get prev) chunk addr vargs (hsi_sreg_get prev src)) in
+      let next := hslocal_set_smem prev (Sstore (hsi_smem prev) chunk addr vargs (hsi_sreg_get prev src)) in
       Some (hsist_set_local hst pc' next)
    | Icond cond args ifso ifnot _ =>
       let prev := hst.(hsi_local) in
@@ -1141,21 +1132,20 @@ Qed.
 Lemma seval_smem_refines ge sp rs0 m0 hst st :
   hsok_local ge sp rs0 m0 hst ->
   hsilocal_refines ge sp rs0 m0 hst st ->
-  seval_smem ge sp (hsi_smem_get hst) rs0 m0 = seval_smem ge sp (si_smem st) rs0 m0.
+  seval_smem ge sp (hsi_smem hst) rs0 m0 = seval_smem ge sp (si_smem st) rs0 m0.
 Proof.
   intros OKL HLREF. destruct HLREF as (_ & MSEQ & _).
-  rewrite <- hsi_smem_eval_correct.
   auto.
 Qed.
 
 Lemma seval_condition_refines hst st ge sp cond args rs m:
   hsok_local ge sp rs m hst ->
   hsilocal_refines ge sp rs m hst st ->
-  seval_condition ge sp cond args (hsi_smem_get hst) rs m
+  seval_condition ge sp cond args (hsi_smem hst) rs m
   = seval_condition ge sp cond args (si_smem st) rs m.
  Proof.
   intros HOK (OKEQ & MEMEQ & RSEQ). unfold seval_condition.
-  rewrite <- MEMEQ; auto. rewrite hsi_smem_eval_correct. reflexivity.
+  rewrite <- MEMEQ; auto.
 Qed.
 
 Lemma hsiexec_inst_correct_None i hst st:
@@ -1192,10 +1182,11 @@ Proof.
   - (* Istore *)
     eapply hsist_set_local_correct_dyn; eauto.
     eapply hslocal_set_mem_correct; eauto.
-    intros. simpl.
-    erewrite seval_list_sval_refines; eauto.
-    erewrite seval_smem_refines; eauto.
-    erewrite seval_sval_refines; eauto.
+    + simpl. simplify_SOME x.
+    + intros. simpl.
+      erewrite seval_list_sval_refines; eauto.
+      erewrite seval_smem_refines; eauto.
+      erewrite seval_sval_refines; eauto.
   - (* Icond *)
     admit. (* TODO *)
 Admitted.
@@ -1291,15 +1282,14 @@ Proof.
 Admitted.
 
 
-Definition init_hsistate_local := {| hsi_lsmem := Sinit::nil;
-    hsi_ok_lsval := nil; hsi_sreg := PTree.empty sval |}.
+Definition init_hsistate_local := {| hsi_smem := Sinit; hsi_ok_lsval := nil; hsi_sreg := PTree.empty sval |}.
 
 Remark init_hsistate_local_correct ge sp rs0 m0:
   hsilocal_refines ge sp rs0 m0 init_hsistate_local init_sistate_local.
 Proof.
   constructor; constructor; simpl.
   - intro. destruct H as (_ & SMEM & SVAL). constructor; [contradiction|].
-    intros. destruct H; [|contradiction]. subst. discriminate. 
+    simpl. discriminate. 
   - intro. destruct H as (SVAL & SMEM). constructor; [simpl; auto|].
     constructor; simpl; discriminate.
   - intros; simpl; reflexivity.
