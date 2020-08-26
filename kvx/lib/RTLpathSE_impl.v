@@ -895,19 +895,10 @@ Lemma hslocal_set_mem_correct ge sp rs0 m0 hst st hsm sm:
   (hsok_local ge sp rs0 m0 hst -> seval_smem ge sp hsm rs0 m0 = seval_smem ge sp sm rs0 m0) ->
   hsilocal_refines ge sp rs0 m0 (hslocal_set_smem hst hsm) (slocal_set_smem st sm).
 Proof.
-  intros PRESERV LOCREF. intros SMEMEQ.
-  destruct LOCREF as (OKEQ & SMEMEQ' & REGEQ). constructor; [| constructor ].
-  - rewrite hsok_local_set_mem; eauto.
-    rewrite sok_local_set_mem.
-    constructor.
-    + intros (OKL & SMEMN). constructor. 2: rewrite SMEMEQ; auto.
-      all: rewrite <- OKEQ; assumption.
-    + intros (HOKL & HSMEM). rewrite OKEQ. constructor; auto.
-      rewrite <- SMEMEQ; auto.
-  - rewrite! hsok_local_set_mem; eauto. intros (HOKL & HSMEM).
-    simpl. apply SMEMEQ; assumption.
-  - rewrite! hsok_local_set_mem; eauto.
-    simpl. intuition.
+  intros PRESERV (OKEQ & SMEMEQ' & REGEQ) SMEMEQ.
+  split; rewrite! hsok_local_set_mem; eauto; try tauto.
+  rewrite sok_local_set_mem.
+  intuition congruence.
 Qed.
 
 (** ** Assignment of local state *)
@@ -961,7 +952,6 @@ Proof.
   unfold negb; explore; simpl; intuition (try congruence).
 Qed.
 
-(* not used yet *)
 Lemma may_trap_correct (ge: RTL.genv) (sp:val) (rsv: root_sval) (rs0: regset) (m0: mem) (lsv: list sval) (sm: smem):
   may_trap rsv lsv sm = false -> 
   seval_list_sval ge sp (list_sval_inj lsv) rs0 m0 <> None ->
@@ -1026,13 +1016,15 @@ Definition red_PTree_set (r:reg) (sv: sval) (hst: PTree.t sval): PTree.t sval :=
   | _ => PTree.set r sv hst
   end.
 
-Lemma red_PTree_set_correct (r:reg) (sv: sval) (hst: PTree.t sval) ge sp rs0 m0:
-  hsi_sreg_eval ge sp (red_PTree_set r sv hst) r rs0 m0 = hsi_sreg_eval ge sp (PTree.set r sv hst) r rs0 m0.
+Lemma red_PTree_set_correct (r r0:reg) (sv: sval) (hst: PTree.t sval) ge sp rs0 m0:
+  hsi_sreg_eval ge sp (red_PTree_set r sv hst) r0 rs0 m0 = hsi_sreg_eval ge sp (PTree.set r sv hst) r0 rs0 m0.
 Proof.
   destruct sv; simpl; auto.
-  destruct (Pos.eq_dec r r0); auto.
+  destruct (Pos.eq_dec r r1); auto.
   subst; unfold hsi_sreg_eval.
-  rewrite PTree.grs, PTree.gss; simpl; auto.
+  destruct (Pos.eq_dec r0 r1); auto.
+  - subst; rewrite PTree.grs, PTree.gss; simpl; auto.
+  - rewrite PTree.gro, PTree.gso; simpl; auto.
 Qed.
 
 (* naive version:
@@ -1045,16 +1037,17 @@ Definition naive_hslocal_set_sreg (hst:hsistate_local) (r:reg) (rsv:root_sval) l
      hsi_sreg:= PTree.set r sv (hsi_sreg hst) |}.
 *)
 
-Definition hslocal_set_sreg (hst:hsistate_local) (r:reg) (rsv:root_sval) lsv sm :=
+Definition hslocal_set_sreg (hst:hsistate_local) (r:reg) (rsv:root_sval) lsv :=
   {| hsi_smem := hsi_smem hst;
-     hsi_ok_lsval := if may_trap rsv lsv sm then (rsv lsv sm)::(hsi_ok_lsval hst) else hsi_ok_lsval hst;
-     hsi_sreg := red_PTree_set r (simplify rsv lsv sm) (hsi_sreg hst) |}.
+     hsi_ok_lsval := if may_trap rsv lsv (hsi_smem hst) then (rsv lsv (hsi_smem hst))::(hsi_ok_lsval hst) else hsi_ok_lsval hst;
+     hsi_sreg := red_PTree_set r (simplify rsv lsv (hsi_smem hst)) (hsi_sreg hst) |}.
 
-Lemma sok_local_set_sreg ge sp rs0 m0 st r (rsv:root_sval) lsv sm:
-  sok_local ge sp rs0 m0 (slocal_set_sreg st r (rsv lsv sm))
-  <-> (sok_local ge sp rs0 m0 st /\ seval_sval ge sp (rsv lsv sm) rs0 m0 <> None).
+Lemma sok_local_set_sreg ge sp rs0 m0 st r (rsv:root_sval) lsv sm sv':
+ (sok_local ge sp rs0 m0 st -> seval_sval ge sp sv' rs0 m0 = seval_sval ge sp (rsv lsv sm) rs0 m0) ->
+  sok_local ge sp rs0 m0 (slocal_set_sreg st r sv')
+  <-> (sok_local ge sp rs0 m0 st /\ seval_sval ge sp sv' rs0 m0 <> None).
 Proof.
-  unfold slocal_set_sreg, sok_local; simpl; split.
+  unfold slocal_set_sreg, sok_local; simpl; intro SV'; split.
   + intros ((SVAL0 & PRE) & SMEM & SVAL).
     repeat (split; try tauto).
     - intros r0; generalize (SVAL r0); clear SVAL; destruct (Pos.eq_dec r r0); try congruence.
@@ -1064,31 +1057,41 @@ Proof.
     intros r0;  destruct (Pos.eq_dec r r0); try congruence.
 Qed.
 
-Definition ok_args ge sp rs0 m0 hst lsv sm :=
+Definition ok_args ge sp rs0 m0 hst lsv :=
   hsok_local ge sp rs0 m0 hst -> 
-  (seval_list_sval ge sp (list_sval_inj lsv) rs0 m0 <> None /\ seval_smem ge sp sm rs0 m0 <> None).
+  (seval_list_sval ge sp (list_sval_inj lsv) rs0 m0 <> None).
 
-(*
-Lemma hsok_local_set_mem ge sp rs0 m0 hst sm:
-  (seval_smem ge sp (hsi_smem hst) rs0 m0 = None -> seval_smem ge sp sm rs0 m0 = None) ->
-  hsok_local ge sp rs0 m0 (hslocal_set_smem hst sm)
-  <-> (hsok_local ge sp rs0 m0 hst /\ seval_smem ge sp sm rs0 m0 <> None).
+Lemma hsok_local_set_sreg ge sp rs0 m0 hst r (rsv:root_sval) lsv:
+  ok_args ge sp rs0 m0 hst lsv ->
+  hsok_local ge sp rs0 m0 (hslocal_set_sreg hst r rsv lsv)
+  <-> (hsok_local ge sp rs0 m0 hst /\ seval_sval ge sp (rsv lsv (hsi_smem hst)) rs0 m0 <> None).
 Proof.
-  unfold hslocal_set_smem, hsok_local; simpl; intuition.
+  unfold hslocal_set_sreg, ok_args, hsok_local; simpl.
+  destruct may_trap eqn: MAYTRAP; simpl; intuition (subst; eauto).
+  eapply may_trap_correct; eauto.
 Qed.
-*)
 
-
-Lemma hslocal_set_sreg_correct ge sp rs0 m0 hst st r (rsv:root_sval) lsv sm sv':
+Lemma hslocal_set_sreg_correct ge sp rs0 m0 hst st r (rsv:root_sval) lsv sv':
   hsilocal_refines ge sp rs0 m0 hst st ->
-  (ok_args ge sp rs0 m0 hst lsv sm -> (hsok_local ge sp rs0 m0 hst -> seval_sval ge sp sv' rs0 m0 = seval_sval ge sp (rsv lsv sm) rs0 m0)) ->
-  hsilocal_refines ge sp rs0 m0 (hslocal_set_sreg hst r rsv lsv sm) (slocal_set_sreg st r sv').
+  ok_args ge sp rs0 m0 hst lsv -> 
+  (hsok_local ge sp rs0 m0 hst -> seval_sval ge sp sv' rs0 m0 = seval_sval ge sp (rsv lsv (hsi_smem hst)) rs0 m0) ->
+  hsilocal_refines ge sp rs0 m0 (hslocal_set_sreg hst r rsv lsv) (slocal_set_sreg st r sv').
 Proof.
-  intros (ROK & RMEM & RVAL) RSV.
-  unfold hsilocal_refines, hslocal_set_sreg; simpl.
-Admitted.
-
-
+  intros (ROK & RMEM & RVAL) OKA RSV.
+  unfold hsilocal_refines; simpl. rewrite! hsok_local_set_sreg; eauto. split.
+  + rewrite <- ROK in RSV; rewrite sok_local_set_sreg; eauto.
+    intuition congruence.
+  + split; try tauto.
+    intros (HOKL & RSV2) r0.
+    rewrite red_PTree_set_correct.
+    rewrite hsi_sreg_eval_correct. unfold hsi_sreg_get.
+    destruct (Pos.eq_dec r r0).
+    * subst. rewrite PTree.gss, RSV; auto.
+      destruct (seval_sval ge sp (rsv lsv (hsi_smem hst))) eqn: RSV3; simpl; try congruence.
+      eapply simplify_correct; eauto.
+    * intros; rewrite PTree.gso; auto.
+      rewrite <- RVAL, hsi_sreg_eval_correct; auto.
+Qed.
 
 (** ** Execution of one instruction *)
 
@@ -1099,12 +1102,12 @@ Definition hsiexec_inst (i: instruction) (hst: hsistate): option hsistate :=
   | Iop op args dst pc' =>
       let prev := hst.(hsi_local) in
       let vargs := List.map (hsi_sreg_get prev) args in
-      let next := hslocal_set_sreg prev dst (Rop op) vargs (hsi_smem prev) in
+      let next := hslocal_set_sreg prev dst (Rop op) vargs in
       Some (hsist_set_local hst pc' next)
   | Iload trap chunk addr args dst pc' =>
       let prev := hst.(hsi_local) in
       let vargs := List.map (hsi_sreg_get prev) args in
-      let next := hslocal_set_sreg prev dst (Rload trap chunk addr) vargs (hsi_smem prev) in
+      let next := hslocal_set_sreg prev dst (Rload trap chunk addr) vargs in
       Some (hsist_set_local hst pc' next)
   | Istore chunk addr args src pc' =>
       let prev := hst.(hsi_local) in
@@ -1180,6 +1183,21 @@ Proof.
  (* TODO *)
 Admitted.
 
+Lemma refines_okargs ge sp rs0 m0 hst st l: 
+ hsistate_refines_dyn ge sp rs0 m0 hst st ->
+ ok_args ge sp rs0 m0 (hsi_local hst) (map (hsi_sreg_get (hsi_local hst)) l).
+Proof.
+  unfold ok_args.
+  intros (_ & HLREF) OK.
+  erewrite seval_list_sval_refines; eauto.
+  destruct HLREF as (OKEQ & _ & _).
+  rewrite <- OKEQ in OK.
+  destruct OK as (_ & _ & OK).
+  clear OKEQ; induction l as [|r l]; simpl; try congruence.
+  simplify_SOME x. congruence.
+Qed.
+
+Local Hint Resolve refines_okargs: core.
 Lemma hsiexec_inst_correct_dyn ge sp rs0 m0 i hst st hst' st':
   hsiexec_inst i hst = Some hst' ->
   siexec_inst i st = Some st' ->
