@@ -307,9 +307,17 @@ Definition hsistate_refines_stat (hst: hsistate) (st:sistate): Prop :=
   hsi_pc hst = si_pc st
   /\ hsiexits_refines_stat (hsi_exits hst) (si_exits st).
 
+Inductive nested_sok ge sp rs0 m0: sistate_local -> list sistate_exit -> Prop :=
+    nsok_nil st: nested_sok ge sp rs0 m0 st nil
+  | nsok_cons st se lse:
+     (sok_local ge sp rs0 m0 st -> sok_local ge sp rs0 m0 (si_elocal se)) ->
+     nested_sok ge sp rs0 m0 (si_elocal se) lse ->
+     nested_sok ge sp rs0 m0 st (se::lse).
+
 Definition hsistate_refines_dyn ge sp rs0 m0 (hst: hsistate) (st:sistate): Prop :=
      hsiexits_refines_dyn ge sp rs0 m0 (hsi_exits hst) (si_exits st)
-  /\ hsilocal_refines ge sp rs0 m0 (hsi_local hst) (si_local st).
+  /\ hsilocal_refines ge sp rs0 m0 (hsi_local hst) (si_local st)
+  /\ nested_sok ge sp rs0 m0 (si_local st) (si_exits st).
 
 Definition hsistate_simu dm f (hst1 hst2: hsistate) (ctx: simu_proof_context f): Prop := forall st1 st2,
   hsistate_refines_stat hst1 st1 ->
@@ -415,12 +423,12 @@ Proof.
       rewrite H0; auto.
 Qed.
 
-
+(*
 Lemma ok_allexit ge sp hst st rs m:
   hsiexits_refines_dyn ge sp rs m hst st ->
   forall se, In se st -> sok_local ge sp rs m (si_elocal se).
 Admitted. (* TODO !! *)
-
+*)
 
 Theorem hsistate_simu_core_correct dm f hst1 hst2 ctx:
   hsistate_simu_core dm f hst1 hst2 ->
@@ -428,9 +436,11 @@ Theorem hsistate_simu_core_correct dm f hst1 hst2 ctx:
 Proof.
   intros SIMUC st1 st2 HREF1 HREF2 DREF1 DREF2 is1 SEMI.
   destruct HREF1 as (PCREF1 & EREF1). destruct HREF2 as (PCREF2 & EREF2).
-  destruct DREF1 as (DEREF1 & LREF1). destruct DREF2 as (DEREF2 & LREF2).
+  destruct DREF1 as (DEREF1 & LREF1 & NESTED). destruct DREF2 as (DEREF2 & LREF2 & _).
+(*
   generalize (ok_allexit _ _ _ _ _ _ DEREF1).
   intros EXOK.
+*)
   destruct SIMUC as (PCSIMU & ESIMU & LSIMU).
   exploit hsiexits_simu_core_correct; eauto. intro HESIMU.
   unfold ssem_internal in SEMI. destruct (icontinue _) eqn:ICONT.
@@ -439,26 +449,28 @@ Proof.
     exists (mk_istate (icontinue is1) (si_pc st2) (irs is1) (imem is1)). constructor.
     + unfold ssem_internal. simpl. rewrite ICONT. constructor; [assumption | constructor; [reflexivity |]].
       eapply siexits_simu_all_fallthrough; eauto.
-      eapply hsiexits_simu_siexits; eauto.
+      * eapply hsiexits_simu_siexits; eauto.
+      * admit.
     + unfold istate_simu. rewrite ICONT. constructor; [simpl; assumption | constructor; [| reflexivity]].
       constructor.
   - destruct SEMI as (ext & lx & SSEME & ALLFU).
     assert (SESIMU: siexits_simu dm f (si_exits st1) (si_exits st2) ctx) by (eapply hsiexits_simu_siexits; eauto).
     exploit siexits_simu_all_fallthrough_upto; eauto.
-    intros (ext2 & lx2 & ALLFU2 & LENEQ).
+    * admit.
+    * intros (ext2 & lx2 & ALLFU2 & LENEQ).
       assert (EXTSIMU: siexit_simu dm f ctx ext ext2). {
         eapply list_forall2_nth_error; eauto.
         - destruct ALLFU as (ITAIL & _). eapply is_tail_nth_error; eauto.
         - destruct ALLFU2 as (ITAIL & _). eapply is_tail_nth_error in ITAIL.
           assert (LENEQ': length (si_exits st1) = length (si_exits st2)) by (eapply list_forall2_length; eauto).
           congruence. }
-    destruct EXTSIMU as (CONDEVAL & EXTSIMU).
-    apply EXTSIMU in SSEME; [|assumption]. clear EXTSIMU. destruct SSEME as (is2 & SSEME2 & ISIMU).
-    exists (mk_istate (icontinue is1) (ipc is2) (irs is2) (imem is2)). constructor.
-    + unfold ssem_internal. simpl. rewrite ICONT. exists ext2, lx2. constructor; assumption.
-    + unfold istate_simu in *. rewrite ICONT in *. destruct ISIMU as (path & PATHEQ & ISIMULIVE & DMEQ).
-      destruct ISIMULIVE as (CONTEQ & REGEQ & MEMEQ).
-      exists path. repeat (constructor; auto).
+      destruct EXTSIMU as (CONDEVAL & EXTSIMU).
+      apply EXTSIMU in SSEME; [|assumption]. clear EXTSIMU. destruct SSEME as (is2 & SSEME2 & ISIMU).
+      exists (mk_istate (icontinue is1) (ipc is2) (irs is2) (imem is2)). constructor.
+      + unfold ssem_internal. simpl. rewrite ICONT. exists ext2, lx2. constructor; assumption.
+      + unfold istate_simu in *. rewrite ICONT in *. destruct ISIMU as (path & PATHEQ & ISIMULIVE & DMEQ).
+        destruct ISIMULIVE as (CONTEQ & REGEQ & MEMEQ).
+        exists path. repeat (constructor; auto).
 Qed.
 
 (* Definition hfinal_refines hfv fv := forall pge ge sp npc stk f rs0 m0 rs' m' t s',
@@ -925,9 +937,12 @@ Qed.
 Lemma hsist_set_local_correct_dyn ge sp rs0 m0 hst st pc hnxt nxt:
   hsistate_refines_dyn ge sp rs0 m0 hst st ->
   hsilocal_refines ge sp rs0 m0 hnxt nxt ->
+  (sok_local ge sp rs0 m0 nxt -> sok_local ge sp rs0 m0 (si_local st)) ->
   hsistate_refines_dyn ge sp rs0 m0 (hsist_set_local hst pc hnxt) (sist_set_local st pc nxt).
 Proof.
-  unfold hsistate_refines_dyn; simpl; intuition.
+  unfold hsistate_refines_dyn; simpl.
+  intros (EREF & LREF & NESTED) LREFN SOK; intuition.
+  destruct NESTED as [|st0 se lse TOP NEST]; econstructor; simpl; auto.
 Qed.
 
 (** ** Assignment of registers *)
@@ -1197,7 +1212,7 @@ Lemma refines_okargs ge sp rs0 m0 hst st l:
  ok_args ge sp rs0 m0 (hsi_local hst) (map (hsi_sreg_get (hsi_local hst)) l).
 Proof.
   unfold ok_args.
-  intros (_ & HLREF) OK.
+  intros (_ & HLREF & _) OK.
   erewrite seval_list_sval_refines; eauto.
   destruct HLREF as (OKEQ & _ & _).
   rewrite <- OKEQ in OK.
@@ -1216,31 +1231,44 @@ Proof.
     inversion_clear STEP2; discriminate || (intro REF; eauto).
   - (* Iop *)
     eapply hsist_set_local_correct_dyn; eauto.
-    eapply hslocal_set_sreg_correct; eauto.
-    simpl; intros.
-    erewrite seval_list_sval_refines; eauto.
-    erewrite seval_smem_refines; eauto.
-  - (* Iload *)
-    eapply hsist_set_local_correct_dyn; eauto.
-    eapply hslocal_set_sreg_correct; eauto.
-    simpl; intros.
-    erewrite seval_list_sval_refines; eauto.
-    erewrite seval_smem_refines; eauto.
-  - (* Istore *)
-    eapply hsist_set_local_correct_dyn; eauto.
-    eapply hslocal_set_mem_correct; eauto.
-    + simpl. simplify_SOME x.
-    + intros. simpl.
+    + eapply hslocal_set_sreg_correct; eauto.
+      simpl; intros.
       erewrite seval_list_sval_refines; eauto.
       erewrite seval_smem_refines; eauto.
-      erewrite seval_sval_refines; eauto.
+    + unfold sok_local; simpl; intros (PRE & MEM & REG).
+      intuition.
+      generalize (REG r0); clear REG.
+      destruct (Pos.eq_dec r r0); simpl; intuition (subst; eauto).
+  - (* Iload *)
+    eapply hsist_set_local_correct_dyn; eauto.
+    + eapply hslocal_set_sreg_correct; eauto.
+      simpl; intros.
+      erewrite seval_list_sval_refines; eauto.
+      erewrite seval_smem_refines; eauto.
+    + unfold sok_local; simpl; intros (PRE & MEM & REG).
+      intuition.
+      generalize (REG r0); clear REG.
+      destruct (Pos.eq_dec r r0); simpl; intuition (subst; eauto).
+  - (* Istore *)
+    eapply hsist_set_local_correct_dyn; eauto.
+    + eapply hslocal_set_mem_correct; eauto.
+      * simpl. simplify_SOME x.
+      * intros. simpl.
+        erewrite seval_list_sval_refines; eauto.
+        erewrite seval_smem_refines; eauto.
+        erewrite seval_sval_refines; eauto.
+    + unfold sok_local; simpl; intuition.
   - (* Icond *)
-    destruct REF as (EXREF & LREF). constructor; simpl; [|assumption].
-    constructor; [|assumption].
-    constructor; simpl; [assumption|].
-    intros; erewrite seval_condition_refines; eauto.
-    unfold seval_condition.
-    erewrite seval_list_sval_refines; eauto.
+    destruct REF as (EXREF & LREF & NEST).
+    split.
+    + constructor; simpl; auto.
+      constructor; simpl; auto.
+      intros; erewrite seval_condition_refines; eauto.
+      unfold seval_condition.
+      erewrite seval_list_sval_refines; eauto.
+    + split; simpl; auto.
+      destruct NEST as [|st0 se lse TOP NEST];
+      econstructor; simpl; auto; constructor; auto.
 Qed.
 
 Fixpoint hsiexec_path (path:nat) (f: function) (hst: hsistate): option hsistate :=
