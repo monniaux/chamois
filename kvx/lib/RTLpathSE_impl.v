@@ -995,6 +995,17 @@ Proof.
   unfold negb; explore; simpl; intuition (try congruence).
 Qed.
 
+Lemma seval_list_sval_length ge sp rs0 m0 l:
+  forall l', seval_list_sval ge sp (list_sval_inj l) rs0 m0 = Some l' ->
+  Datatypes.length l = Datatypes.length l'.
+Proof.
+  induction l.
+  - simpl. intros. inv H. reflexivity.
+  - simpl. intros. destruct (seval_sval _ _ _ _ _); [|discriminate].
+    destruct (seval_list_sval _ _ _ _ _) eqn:SLS; [|discriminate]. inv H. simpl.
+    erewrite IHl; eauto.
+Qed.
+
 Lemma may_trap_correct (ge: RTL.genv) (sp:val) (rsv: root_sval) (rs0: regset) (m0: mem) (lsv: list sval) (sm: smem):
   may_trap rsv lsv sm = false -> 
   seval_list_sval ge sp (list_sval_inj lsv) rs0 m0 <> None ->
@@ -1005,10 +1016,12 @@ Proof.
   - rewrite lazy_orb_negb_false. intros (TRAP1 & TRAP2) OK1 OK2.
     explore; try congruence.
     eapply is_trapping_op_sound; eauto.
-    admit. (* TODO *)
+    erewrite <- seval_list_sval_length; eauto.
+    apply Nat.eqb_eq in TRAP2.
+    assumption.
   - intros X OK1 OK2.
     explore; try congruence.
-Admitted.
+Qed.
 
 (* simplify a symbolic value before assignment to a register *)
 Definition simplify (rsv: root_sval) lsv sm: sval :=
