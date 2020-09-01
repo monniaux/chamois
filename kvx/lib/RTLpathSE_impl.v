@@ -359,22 +359,22 @@ Qed.
 
 Lemma siexits_simu_all_fallthrough_upto dm f ctx lse1 lse2:
   siexits_simu dm f lse1 lse2 ctx ->
-  (forall se1, In se1 lse1 -> sok_local (the_ge1 ctx) (the_sp ctx) (the_rs0 ctx) (the_m0 ctx) (si_elocal se1)) (* FIXME: semble bcp trop fort !*) ->
   forall ext1 lx1,
+  (forall se1, In se1 lx1 -> sok_local (the_ge1 ctx) (the_sp ctx) (the_rs0 ctx) (the_m0 ctx) (si_elocal se1)) ->
   all_fallthrough_upto_exit (the_ge1 ctx) (the_sp ctx) ext1 lx1 lse1 (the_rs0 ctx) (the_m0 ctx) ->
   exists ext2 lx2,
     all_fallthrough_upto_exit (the_ge2 ctx) (the_sp ctx) ext2 lx2 lse2 (the_rs0 ctx) (the_m0 ctx)
   /\ length lx1 = length lx2.
 Proof.
   induction 1.
-  - intros OK ext lx1 H. destruct H as (ITAIL & ALLFU). eapply is_tail_false in ITAIL. contradiction.
-  - simpl; intros OK ext1 lx1 ALLFUE.
+  - intros ext lx1. intros OK H. destruct H as (ITAIL & ALLFU). eapply is_tail_false in ITAIL. contradiction.
+  - simpl; intros ext lx1 OK ALLFUE.
     destruct ALLFUE as (ITAIL & ALLFU). inv ITAIL.
     + eexists; eexists.
       constructor; [| eapply list_forall2_length; eauto].
       constructor; [econstructor | eapply siexits_simu_all_fallthrough; eauto].
     + exploit IHlist_forall2.
-      * intuition.
+      * intuition. apply OK. eassumption.
       * constructor; eauto.
       * intros (ext2 & lx2 & ALLFUE2 & LENEQ).
         eexists; eexists. constructor; eauto.
@@ -431,6 +431,26 @@ Proof.
   induction 1; simpl; intuition (subst; eauto).
 Qed.
 
+Lemma nested_sok_elocal ge sp rs0 m0 st2 exits:
+  nested_sok ge sp rs0 m0 st2 exits ->
+  forall st1, (sok_local ge sp rs0 m0 st1 -> sok_local ge sp rs0 m0 st2) ->
+  nested_sok ge sp rs0 m0 st1 exits.
+Proof.
+  induction 1.
+  - intros. constructor.
+  - intros. constructor; auto.
+Qed.
+
+Lemma nested_sok_tail ge sp rs0 m0 st lx exits:
+  is_tail lx exits ->
+  nested_sok ge sp rs0 m0 st exits ->
+  nested_sok ge sp rs0 m0 st lx.
+Proof.
+  induction 1.
+  - auto.
+  - intros. inv H0. eapply IHis_tail. eapply nested_sok_elocal; eauto.
+Qed.
+
 Theorem hsistate_simu_core_correct dm f hst1 hst2 ctx:
   hsistate_simu_core dm f hst1 hst2 ->
   hsistate_simu dm f hst1 hst2 ctx.
@@ -454,7 +474,10 @@ Proof.
   - destruct SEMI as (ext & lx & SSEME & ALLFU).
     assert (SESIMU: siexits_simu dm f (si_exits st1) (si_exits st2) ctx) by (eapply hsiexits_simu_siexits; eauto).
     exploit siexits_simu_all_fallthrough_upto; eauto.
-    * admit.
+    * destruct ALLFU as (ITAIL & ALLF).
+      exploit nested_sok_tail; eauto. intros NESTED2.
+      inv NESTED2. destruct SSEME as (_ & SSEML & _). eapply ssem_local_sok in SSEML.
+      eapply nested_sok_prop; eauto.
     * intros (ext2 & lx2 & ALLFU2 & LENEQ).
       assert (EXTSIMU: siexit_simu dm f ctx ext ext2). {
         eapply list_forall2_nth_error; eauto.
@@ -469,7 +492,8 @@ Proof.
       + unfold istate_simu in *. rewrite ICONT in *. destruct ISIMU as (path & PATHEQ & ISIMULIVE & DMEQ).
         destruct ISIMULIVE as (CONTEQ & REGEQ & MEMEQ).
         exists path. repeat (constructor; auto).
-Admitted.
+Qed.
+
 
 (* Definition hfinal_refines hfv fv := forall pge ge sp npc stk f rs0 m0 rs' m' t s',
   ssem_final pge ge sp npc stk f rs0 m0 hfv rs' m' t s' <-> ssem_final pge ge sp npc stk f rs0 m0 fv rs' m' t s'. *)
