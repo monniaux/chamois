@@ -196,8 +196,7 @@ Definition hsiexit_simu_core dm f (hse1 hse2: hsistate_exit) :=
    and a "dynamic" part -- that depends on it
 *)
 Definition hsiexit_refines_stat (hext: hsistate_exit) (ext: sistate_exit): Prop :=
-     hsi_cond hext = si_cond ext
-  /\ hsi_ifso hext = si_ifso ext.
+  hsi_ifso hext = si_ifso ext.
 
 Definition hsok_exit ge sp rs m hse := hsok_local ge sp rs m (hsi_elocal hse).
 
@@ -256,11 +255,9 @@ Proof.
   eexists (mk_istate (icontinue is1) (si_ifso st2) _ (imem is1)). simpl. constructor.
   - constructor; intuition congruence || eauto.
   - unfold istate_simu. rewrite ICONT.
-    simpl. assert (PCEQ': hsi_ifso hse1 = ipc is1). { destruct HREF1 as (_ & IFSO). congruence. }
-    exists path. constructor; [|constructor].
-    + congruence.
-    + constructor; [|constructor]; simpl; auto.
-    + destruct HREF2 as (_ & IFSO). congruence.
+    simpl. assert (PCEQ': hsi_ifso hse1 = ipc is1) by congruence.
+    exists path. constructor; [|constructor]; [congruence| |congruence].
+    constructor; [|constructor]; simpl; auto.
 Qed.
 
 Remark hsiexit_simu_siexit dm f ctx hse1 hse2 se1 se2:
