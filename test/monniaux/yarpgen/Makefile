@@ -16,7 +16,7 @@ YARPGEN+=-m $(BITS)
 CFLAGS+=-m$(BITS)
 endif
 
-MAX=19 # AUXR bug should be 129
+MAX=129
 PREFIX=ran%06.f
 
 CCOMPOPTS=-static
