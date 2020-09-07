@@ -228,9 +228,7 @@ Proof.
     + eapply eqlive_reg_refl.
   - (* Sreturn *)
     eexists; split; econstructor; eauto.
-    + erewrite <- preserv_fnstacksize; eauto.
-    + destruct os; auto.
-      erewrite <- seval_preserved; eauto.
+    erewrite <- preserv_fnstacksize; eauto.
 Admitted.
 
 (* The main theorem on simulation of symbolic states ! *)

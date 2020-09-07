@@ -1460,15 +1460,21 @@ Proof.
   (* Sbuiltin *)
   - rename H4 into BREF1. destruct hf2; try (inv CORE; fail). inv FREF2.
     rename H4 into BREF2. inv CORE. destruct H0 as (? & ? & ?). subst.
-    rename H into PCEQ. rename H1 into ARGSEQ. constructor; [assumption|]. clear PCEQ.
-    admit. (* too strong to prove *)
+    rename H into PCEQ. rename H1 into ARGSEQ. constructor; [assumption|].
+    erewrite barg_proj_refines_eq; eauto. constructor.
   (* Sjumptable *)
-  - admit.
+  - rename H2 into SREF1. destruct hf2; try contradiction. inv FREF2.
+    rename H2 into SREF2. destruct CORE as (A & B). constructor; [assumption|].
+    erewrite sval_refines_proj; eauto. constructor.
   (* Sreturn *)
-  - admit.
-Admitted. (* TODO - prove it *)
-
-
+  - rename H0 into SREF1.
+    destruct hf2; try discriminate. inv CORE.
+    inv FREF2. destruct osv; destruct res; inv SREF1.
+    + destruct res0; try discriminate. destruct osv0; inv H1.
+      constructor. simpl in H0. inv H0. erewrite sval_refines_proj; eauto.
+      constructor.
+    + destruct res0; try discriminate. destruct osv0; inv H1. constructor.
+Qed.
 
 Definition hsexec_final (i: instruction) (hst: PTree.t hsval): ?? hsfval := 
   match i with

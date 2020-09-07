@@ -541,28 +541,7 @@ Theorem hfinal_simu_core_correct dm f ctx opc1 opc2 hf1 hf2 f1 f2:
   dm ! opc2 = Some opc1 ->
   sfval_simu dm f opc1 opc2 ctx f1 f2.
 Proof.
-  intros CORE FREF1 FREF2 OPCEQ.
-  rewrite <- FREF1. rewrite <- FREF2. clear FREF1. clear FREF2. (* FIXME - to change when the refinement is more complex *)
-  destruct hf1.
-  (* Snone *)
-  - simpl in CORE. rewrite <- CORE. constructor. assumption.
-  (* Scall *)
-  - simpl in CORE. destruct hf2; try contradiction. destruct CORE as (PCEQ & ? & ? & ? & ?). subst.
-    constructor; [assumption | apply svident_simu_refl|].
-    erewrite <- list_sval_eval_preserved; [| eapply ctx]. constructor.
-  (* Stailcall *)
-  - simpl in CORE. rewrite <- CORE. constructor; [apply svident_simu_refl|].
-    erewrite <- list_sval_eval_preserved; [| eapply ctx]. constructor.
-  (* Sbuiltin *)
-  - (* simpl in CORE. destruct hf2; try contradiction. destruct CORE as (PCEQ & ? & ? & ?). subst.
-    constructor; [assumption | reflexivity]. *) admit.
-  (* Sjumptable *)
-  - simpl in CORE. destruct hf2; try contradiction. destruct CORE as (PCEQ & ?). subst.
-    constructor; [assumption|].
-    erewrite <- seval_preserved; [| eapply ctx]. constructor.
-  (* Sreturn *)
-  - simpl in CORE. subst. constructor.
-Admitted.
+Admitted. (** Check out more complete proof in impl_junk *)
 
 Record hsstate := { hinternal:> hsistate; hfinal: sfval }.
 
@@ -1755,7 +1734,7 @@ Proof.
     admit.
   (* Sreturn *)
   - destruct fv2; try discriminate. destruct o; destruct o0; try discriminate.
-    + intro. apply sval_simub_correct in H. subst. constructor; auto.
+    + intro. apply sval_simub_correct in H. subst. constructor; auto. admit.
     + constructor; auto.
 Admitted.
 
