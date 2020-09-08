@@ -177,6 +177,23 @@ Proof.
   intros SEM X; eapply X; eauto.
 Qed.
 
+Lemma seval_builtin_sval_preserved sp rs m:
+  forall bs, seval_builtin_sval ge sp bs rs m = seval_builtin_sval tge sp bs rs m.
+Proof.
+  induction bs.
+  all: try (simpl; try reflexivity; erewrite seval_preserved by eapply symbols_preserved_RTL; reflexivity).
+  all: simpl; rewrite IHbs1; rewrite IHbs2; reflexivity.
+Qed.
+
+Lemma seval_list_builtin_sval_preserved sp rs m:
+  forall lbs,
+  seval_list_builtin_sval ge sp lbs rs m = seval_list_builtin_sval tge sp lbs rs m.
+Proof.
+  induction lbs; [simpl; reflexivity|].
+  simpl. rewrite seval_builtin_sval_preserved. rewrite IHlbs.
+  reflexivity.
+Qed.
+
 Lemma ssem_final_simu dm f f' stk stk' sp st st' rs0 m0 sv sv' rs m t s
   (LIVE: liveness_ok_function f):
   match_function dm f f' ->
@@ -216,7 +233,8 @@ Proof.
     eexists; split; econstructor; eauto.
     + eapply seval_builtin_args_preserved; eauto.
       eapply seval_list_builtin_sval_correct; eauto.
-      admit. (* something like seval_list_builtin_sval_preserved *)
+      intro. rewrite <- H0 by assumption.
+      erewrite seval_list_builtin_sval_preserved; eauto.
     + eapply external_call_symbols_preserved; eauto.
     + eapply eqlive_reg_refl.
   - (* Sjumptable *)
@@ -229,7 +247,11 @@ Proof.
   - (* Sreturn *)
     eexists; split; econstructor; eauto.
     erewrite <- preserv_fnstacksize; eauto.
-Admitted.
+  - (* Sreturn bis *)
+    eexists; split; econstructor; eauto.
+    + erewrite <- preserv_fnstacksize; eauto.
+    + rewrite H by congruence. erewrite <- seval_preserved; eauto.
+Qed.
 
 (* The main theorem on simulation of symbolic states ! *)
 Theorem ssem_sstate_simu dm f f' stk stk' sp st st' rs m t s:
