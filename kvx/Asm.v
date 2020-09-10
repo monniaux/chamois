@@ -13,7 +13,7 @@
 (*                                                             *)
 (* *************************************************************)
 
-(** * Abstract syntax for KVX textual assembly language.
+(** Abstract syntax for KVX textual assembly language.
 
     Each emittable instruction is defined here. ';;' is also defined as an instruction.
     The goal of this representation is to stay compatible with the rest of the generic backend of CompCert
@@ -49,7 +49,7 @@ Inductive addressing : Type :=
   | ARegXS (ro: ireg)
 .
 
-(** Syntax *)
+(** * Syntax *)
 Inductive instruction : Type :=
   (** pseudo instructions *)
   | Pallocframe (sz: Z) (pos: ptrofs)               (**r allocate new stack frame *)
@@ -104,7 +104,7 @@ Inductive instruction : Type :=
   | Pclzll (rd rs: ireg)
   | Pstsud (rd rs1 rs2: ireg)
             
-  (** Loads **)
+  (** Loads *)
   | Plb     (trap: trapping_mode) (rd: ireg) (ra: ireg) (ofs: addressing)     (**r load byte *)
   | Plbu    (trap: trapping_mode) (rd: ireg) (ra: ireg) (ofs: addressing)     (**r load byte unsigned *)
   | Plh     (trap: trapping_mode) (rd: ireg) (ra: ireg) (ofs: addressing)     (**r load half word *)
@@ -118,7 +118,7 @@ Inductive instruction : Type :=
   | Plq     (rs: gpreg_q) (ra: ireg) (ofs: addressing)  (**r load 2*64-bit *)
   | Plo     (rs: gpreg_o) (ra: ireg) (ofs: addressing)  (**r load 4*64-bit *)
 
-  (** Stores **)
+  (** Stores *)
   | Psb     (rs: ireg) (ra: ireg) (ofs: addressing)     (**r store byte *)
   | Psh     (rs: ireg) (ra: ireg) (ofs: addressing)     (**r store half byte *)
   | Psw     (rs: ireg) (ra: ireg) (ofs: addressing)     (**r store int32 *)
@@ -546,6 +546,8 @@ Definition basic_to_instruction (b: basic) :=
   | PStoreQRRO qrs ra ofs => Psq qrs ra (AOff ofs)
   | PStoreORRO qrs ra ofs => Pso qrs ra (AOff ofs)
   end.
+
+(** * Semantics (given through the existence of well-formed VLIW program) *)
 
 Section RELSEM.
 
