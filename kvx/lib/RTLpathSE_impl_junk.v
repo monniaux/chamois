@@ -23,6 +23,11 @@ Local Open Scope list_scope.
 Ltac wlp_intros varname hname := apply wlp_unfold; intros varname hname.
 Ltac wlp_step_bind varname hname := apply wlp_bind; wlp_intros varname hname.
 
+Ltac wlp_absurd := match goal with
+  | [ H : FAILWITH ?msg |- _ ] => eapply (_FAILWITH_correct _ _ (fun _ => False)) in H; inv H
+  | [ H : DO r <~ fail ?msg;; RET ?expr ~~> ?exta |- _ ] => eapply (_FAILWITH_correct _ _ (fun _ => False)) in H; inv H
+end.
+
 (** * Implementation of Data-structure use in Hash-consing *)
 
 (** ** Implementation of symbolic values/symbolic memories with hash-consing data *)
@@ -271,7 +276,6 @@ Definition hSload (hsm: hsmem) (trap: trapping_mode) (chunk: memory_chunk) (addr
    DO hv <~ hSload_hcodes hsm trap chunk addr hlsv;;
    hC_hsval {| hdata:=HSload hsm trap chunk addr hlsv unknown_hid; hcodes :=hv |}.
 
-
 Definition hSnil (_: unit): ?? hlist_sval :=
    hC_hlist_sval {| hdata:=HSnil unknown_hid; hcodes := nil |}.
 
@@ -469,10 +473,26 @@ Definition phys_check {A} (x y:A) (msg: pstring): ?? unit :=
   assert_b b msg;;
   RET tt.
 
+Lemma phys_check_correct {A} (a b: A) msg:
+  WHEN phys_check a b msg ~> tt THEN
+  a = b.
+Proof.
+  wlp_simplify.
+Qed.
+Global Opaque phys_check.
+Hint Resolve phys_check_correct: wlp.
+
 Definition struct_check {A} (x y:A) (msg: pstring): ?? unit :=
   DO b <~ struct_eq x y;;
   assert_b b msg;;
   RET tt.
+
+Lemma struct_check_correct {A} (a b: A) msg:
+  WHEN struct_check a b msg ~> tt THEN
+  a = b.
+Proof. wlp_simplify. Qed.
+Global Opaque struct_check.
+Hint Resolve struct_check_correct: wlp.
 
 Definition option_eq_check {A} (o1 o2: option A): ?? unit :=
   match o1, o2 with
@@ -483,10 +503,10 @@ Definition option_eq_check {A} (o1 o2: option A): ?? unit :=
 
 Lemma option_eq_check_correct A (o1 o2: option A): WHEN option_eq_check o1 o2 ~> _ THEN o1=o2.
 Proof.
-  wlp_simplify.
+  wlp_simplify. congruence.
 Qed.
 Global Opaque option_eq_check.
-(* Global *) Hint Resolve option_eq_check_correct:wlp.
+Hint Resolve option_eq_check_correct:wlp.
 
 Import PTree.
 
@@ -892,6 +912,15 @@ Qed.
 Definition revmap_check_single (dm: PTree.t node) (n tn: node) : ?? unit :=
   DO res <~ some_or_fail (dm ! tn) "revmap_check_single: no mapping for tn";;
   struct_check n res "revmap_check_single: n and res are physically different".
+
+Lemma revmap_check_single_correct dm pc1 pc2:
+  WHEN revmap_check_single dm pc1 pc2 ~> tt THEN
+  dm ! pc2 = Some pc1.
+Proof.
+  wlp_simplify. congruence.
+Qed.
+Hint Resolve revmap_check_single_correct: wlp.
+Global Opaque revmap_check_single.
 
 Definition hsiexit_simu_check (dm: PTree.t node) (f: RTLpath.function) (hse1 hse2: hsistate_exit): ?? unit :=
   struct_check (hsi_cond hse1) (hsi_cond hse2) "hsiexit_simu_check: conditions do not match";;
@@ -1664,6 +1693,17 @@ Fixpoint revmap_check_list (dm: PTree.t node) (ln ln': list node): ?? unit :=
   | _, _ => FAILWITH "revmap_check_list: lists have different lengths"
   end.
 
+Lemma revmap_check_list_correct dm: forall lpc lpc',
+  WHEN revmap_check_list dm lpc lpc' ~> tt THEN
+  ptree_get_list dm lpc' = Some lpc.
+Proof.
+  induction lpc.
+  - destruct lpc'; wlp_simplify.
+  - destruct lpc'; wlp_simplify. rewrite H. rewrite H0. reflexivity.
+Qed.
+Global Opaque revmap_check_list.
+Hint Resolve revmap_check_list_correct: wlp.
+
 Definition svos_simu_check (svos1 svos2: hsval + ident) :=
   match svos1, svos2 with
   | inl sv1, inl sv2 => phys_check sv1 sv2 "svos_simu_check: sval mismatch"
@@ -1671,17 +1711,61 @@ Definition svos_simu_check (svos1 svos2: hsval + ident) :=
   | _, _ => FAILWITH "svos_simu_check: type mismatch"
   end.
 
+Lemma svos_simu_check_correct svos1 svos2:
+  WHEN svos_simu_check svos1 svos2 ~> tt THEN
+  svos1 = svos2.
+Proof.
+  destruct svos1; destruct svos2; wlp_simplify; try wlp_absurd.
+  all: congruence.
+Qed.
+Global Opaque svos_simu_check.
+Hint Resolve svos_simu_check_correct: wlp.
+
 Fixpoint builtin_arg_simu_check (bs bs': builtin_arg hsval) :=
-  match bs, bs' with
-  | BA sv, BA sv' => phys_check sv sv' "builtin_arg_simu_check: sval mismatch"
-  | BA_splitlong lo hi, BA_splitlong lo' hi' => 
-      builtin_arg_simu_check lo lo';;
-      builtin_arg_simu_check hi hi'
-  | BA_addptr b1 b2, BA_addptr b1' b2' => 
-      builtin_arg_simu_check b1 b1';;
-      builtin_arg_simu_check b2 b2'
-  | _, _ => struct_check bs bs' "builtin_arg_simu_check: basic mismatch"
+  match bs with
+  | BA sv =>
+    match bs' with
+    | BA sv' => phys_check sv sv' "builtin_arg_simu_check: sval mismatch"
+    | _ => FAILWITH "builtin_arg_simu_check: BA mismatch"
+    end
+  | BA_splitlong lo hi =>
+    match bs' with
+    | BA_splitlong lo' hi' =>
+        builtin_arg_simu_check lo lo';;
+        builtin_arg_simu_check hi hi'
+    | _ => FAILWITH "builtin_arg_simu_check: BA_splitlong mismatch"
+    end
+  | BA_addptr b1 b2 =>
+    match bs' with
+    | BA_addptr b1' b2' =>
+        builtin_arg_simu_check b1 b1';;
+        builtin_arg_simu_check b2 b2'
+    | _ => FAILWITH "builtin_arg_simu_check: BA_addptr mismatch"
+    end
+  | bs => struct_check bs bs' "builtin_arg_simu_check: basic mismatch"
   end.
+
+Lemma builtin_arg_simu_check_correct: forall bs1 bs2,
+  WHEN builtin_arg_simu_check bs1 bs2 ~> tt THEN
+  barg_proj bs1 = barg_proj bs2.
+Proof.
+  induction bs1.
+  all: try (intros; simpl; wlp_simplify; subst; reflexivity).
+  (* BA *)
+  - destruct bs2; wlp_simplify; try wlp_absurd. congruence.
+  (* BA_splitlong *)
+  - destruct bs2; try (wlp_simplify; wlp_absurd). simpl.
+    wlp_step_bind b1 B1. wlp_intros b2 B2.
+    rewrite IHbs1_1 by eassumption. rewrite IHbs1_2 by eassumption.
+    reflexivity.
+  (* BA_addptr *)
+  - destruct bs2; try (wlp_simplify; wlp_absurd). simpl.
+    wlp_step_bind b1 B1. wlp_intros b2 B2.
+    rewrite IHbs1_1 by eassumption. rewrite IHbs1_2 by eassumption.
+    reflexivity.
+Qed.
+Global Opaque builtin_arg_simu_check.
+Hint Resolve builtin_arg_simu_check_correct: wlp.
 
 Fixpoint list_builtin_arg_simu_check lbs1 lbs2 :=
   match lbs1, lbs2 with
@@ -1691,6 +1775,19 @@ Fixpoint list_builtin_arg_simu_check lbs1 lbs2 :=
     list_builtin_arg_simu_check lbs1 lbs2
   | _, _ => FAILWITH "list_builtin_arg_simu_check: length mismatch"
   end.
+
+Lemma list_builtin_arg_simu_check_correct: forall lbs1 lbs2,
+  WHEN list_builtin_arg_simu_check lbs1 lbs2 ~> tt THEN
+  barg_list_proj lbs1 = barg_list_proj lbs2.
+Proof.
+  induction lbs1.
+  - wlp_simplify. destruct lbs2; [simpl; reflexivity|].
+    simpl in Hexta. wlp_absurd.
+  - destruct lbs2; wlp_simplify; try wlp_absurd.
+    congruence.
+Qed.
+Global Opaque list_builtin_arg_simu_check.
+Hint Resolve list_builtin_arg_simu_check_correct: wlp.
 
 Definition sfval_simu_check (dm: PTree.t node) (f: RTLpath.function) (opc1 opc2: node) (fv1 fv2: hsfval) :=
   match fv1, fv2 with
@@ -1718,12 +1815,33 @@ Definition sfval_simu_check (dm: PTree.t node) (f: RTLpath.function) (opc1 opc2:
   | _, _ => FAILWITH "sfval_simu_check: structure mismatch"
   end.
 
+
 Theorem sfval_simu_check_correct dm f opc1 opc2 fv1 fv2:
   WHEN sfval_simu_check dm f opc1 opc2 fv1 fv2 ~> tt THEN
   hfinal_simu_core dm f opc1 opc2 fv1 fv2.
 Proof.
-  wlp_simplify. destruct fv1. admit. (* needs to destruct fv2 and rule out the absurd cases *)
-Admitted.
+  destruct fv1; destruct fv2; try (wlp_simplify; simpl in Hexta; wlp_absurd).
+  (* HScall *)
+  - simpl. wlp_step_bind u1 REVMAP. wlp_step_bind u2 SIG. wlp_step_bind u3 RES.
+    wlp_step_bind u4 SVOS. wlp_intros u5 LSV.
+    apply phys_check_correct in SIG. apply phys_check_correct in RES.
+    apply revmap_check_single_correct in REVMAP. apply phys_check_correct in LSV.
+    apply svos_simu_check_correct in SVOS. subst. repeat (constructor; auto).
+  (* HStailcall *)
+  - simpl. wlp_step_bind u1 SIG. wlp_step_bind u2 SVOS. wlp_intros u3 LSV.
+    apply phys_check_correct in SIG. apply phys_check_correct in LSV.
+    apply svos_simu_check_correct in SVOS. subst. repeat (constructor; auto).
+  (* HSbuiltin *)
+  - simpl. wlp_step_bind u1 RMAP. wlp_step_bind u2 EF. wlp_step_bind u3 RES.
+    wlp_intros u4 SARGS.
+    apply phys_check_correct in EF. apply phys_check_correct in RES.
+    apply list_builtin_arg_simu_check_correct in SARGS. apply revmap_check_single_correct in RMAP.
+    subst. repeat (constructor; auto).
+  (* HSjumptable *)
+  - simpl. wlp_simplify. subst. constructor; auto.
+  (* HSreturn *)
+  - wlp_simplify. subst. reflexivity.
+Qed.
 Hint Resolve sfval_simu_check_correct: wlp.
 Global Opaque hfinal_simu_core.
 
