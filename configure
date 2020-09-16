@@ -689,6 +689,7 @@ echo "-R lib compcert.lib \
 -R common compcert.common \
 -R ${arch} compcert.${arch} \
 -R backend compcert.backend \
+-R scheduling compcert.scheduling \
 -R cfrontend compcert.cfrontend \
 -R driver compcert.driver \
 -R flocq compcert.flocq \
