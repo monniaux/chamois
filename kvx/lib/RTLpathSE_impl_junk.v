@@ -1604,7 +1604,6 @@ Proof.
   rewrite PROJ. enough (seval_sval ge sp (hsval_proj hsv') rs0 m0 = seval_hsval ge sp hsv' rs0 m0) as ->; [|reflexivity].
   erewrite hsi_sreg_get_refines; eauto.
 Qed.
-Global Opaque hsval_proj.
 Hint Resolve hsval_proj_correct: wlp.
 
 Lemma hlist_args_correct ge sp rs0 m0 hsl sl:
@@ -1621,7 +1620,6 @@ Proof.
     + eapply hsval_list_proj_correct; eauto.
     + eapply hsval_proj_correct; eauto.
 Qed.
-Global Opaque hsval_list_proj.
 Global Opaque hlist_args.
 Hint Resolve hlist_args_correct: wlp.
 
@@ -1884,17 +1882,32 @@ Global Opaque hsstate_simu_core.
 
 Definition seval_list_hsval ge sp lhsv rs m := seval_list_sval ge sp (hsval_list_proj lhsv) rs m.
 
-Definition hok_args ge sp rs0 m0 hst lhsv :=
+Definition hok_args ge sp rs0 m0 hst lr :=
+  WHEN hlist_args (hsi_sreg hst) lr ~> lhsv THEN
   hsok_local ge sp rs0 m0 hst -> 
   (seval_list_hsval ge sp lhsv rs0 m0 <> None).
 
-(* Lemma hslocal_set_sreg_correct ge sp rs0 m0 hst st r (rsv:root_sval) lhsv sv':
-  hsilocal_refines ge sp rs0 m0 hst st ->
-  hok_args ge sp rs0 m0 hst lhsv -> 
-  (hsok_local ge sp rs0 m0 hst -> seval_hsval ge sp hsv' rs0 m0 = seval_hsval ge sp (rsv lhsv (hsi_smem hst)) rs0 m0) ->
-  hsilocal_refines ge sp rs0 m0 (hslocal_set_sreg hst r rsv lsv) (slocal_set_sreg st r sv').
+Lemma hsist_set_local_correct_dyn ge sp rs0 m0 hst st pc hnxt nxt:
+  hsistate_refines_dyn ge sp rs0 m0 hst st ->
+  hsilocal_refines ge sp rs0 m0 hnxt nxt ->
+  (sok_local ge sp rs0 m0 nxt -> sok_local ge sp rs0 m0 (si_local st)) ->
+  hsistate_refines_dyn ge sp rs0 m0 (hsist_set_local hst pc hnxt) (sist_set_local st pc nxt).
 Proof.
-  intros (ROK & RMEM & RVAL) OKA RSV.
+  unfold hsistate_refines_dyn; simpl.
+  intros (EREF & LREF & NESTED) LREFN SOK; intuition.
+  destruct NESTED as [|st0 se lse TOP NEST]; econstructor; simpl; auto.
+Qed.
+
+Lemma hslocal_set_sreg_correct ge sp rs0 m0 hst st r (rsv:root_sval) lr sv':
+  WHEN hslocal_set_sreg hst r rsv lr ~> hst' THEN
+  hsilocal_refines ge sp rs0 m0 hst st ->
+  hok_args ge sp rs0 m0 hst lr ->
+  ( hsok_local ge sp rs0 m0 hst ->
+    WHEN root_apply rsv lr hst ~> hsv THEN
+    seval_sval ge sp sv' rs0 m0 = seval_hsval ge sp hsv rs0 m0) ->
+  hsilocal_refines ge sp rs0 m0 hst' (slocal_set_sreg st r sv').
+Proof.
+(*   intros (ROK & RMEM & RVAL) OKA RSV.
   unfold hsilocal_refines; simpl. rewrite! hsok_local_set_sreg; eauto. split.
   + rewrite <- ROK in RSV; rewrite sok_local_set_sreg; eauto.
     intuition congruence.
@@ -1907,34 +1920,75 @@ Proof.
       destruct (seval_sval ge sp (rsv lsv (hsi_smem hst))) eqn: RSV3; simpl; try congruence.
       eapply simplify_correct; eauto.
     * intros; rewrite PTree.gso; auto.
-      rewrite <- RVAL, hsi_sreg_eval_correct; auto.
-Qed. *)
+      rewrite <- RVAL, hsi_sreg_eval_correct; auto. *)
+Admitted.
 
-(* Lemma refines_hokargs ge sp rs0 m0 hst st l:
-  hsistate_refines_dyn ge sp rs0 m0 hst st ->
-  WHEN hlist_args (hsi_local hst) l ~> lhsv THEN
-  hok_args ge sp rs0 m0 (hsi_local hst) lhsv.
+Lemma seval_list_sval_proj ge sp rs0 m0: forall lhsv lsv,
+  list_refines ge sp rs0 m0 lhsv lsv ->
+  seval_list_sval ge sp (hsval_list_proj lhsv) rs0 m0 = seval_list_sval ge sp lsv rs0 m0.
 Proof.
-  unfold hok_args. intros (_ & HLREF & _).
-  wlp_intro lhsv LHSV. intros HOK.
-  eapply hlist_args_correct in LHSV; eauto.
+  induction lhsv.
+  - destruct lsv; simpl; intros H; [reflexivity | inv H].
+  - destruct lsv; [intro H; inv H|].
+    intros. inv H. simpl. erewrite IHlhsv; eauto.
+    rewrite H6. reflexivity.
+Qed.
 
+Lemma hSop_correct ge sp rs0 m0 op lhsv lsv hst st:
+  WHEN hSop op lhsv (hsi_smem hst) ~> hsv THEN
+  hsok_local ge sp rs0 m0 hst ->
+  list_refines ge sp rs0 m0 lhsv lsv ->
+  hsilocal_refines ge sp rs0 m0 hst st ->
+  seval_hsval ge sp hsv rs0 m0 = seval_sval ge sp (Sop op lsv (si_smem st)) rs0 m0.
+Proof.
+  wlp_simplify. apply hC_hsval_correct in Hexta1. simpl in *. unfold seval_hsval.
+  rewrite <- Hexta1. simpl. clear Hexta1.
+  erewrite seval_list_sval_proj; eauto. clear H0.
+  destruct H1 as (A & B & C & D). rewrite <- B; eauto.
+Qed.
 
-  intros (_ & HLREF & _) OK.
-  erewrite seval_list_sval_refines; eauto.
-  destruct HLREF as (OKEQ & _ & _).
-  rewrite <- OKEQ in OK.
-  destruct OK as (_ & _ & OK).
-  clear OKEQ; induction l as [|r l]; simpl; try congruence.
-  simplify_SOME x. congruence.
-Qed. *)
-
-(* Local Hint Resolve refines_okargs: core.
+(* Local Hint Resolve refines_okargs: core. *)
 Lemma hsiexec_inst_correct_dyn ge sp rs0 m0 i hst st hst' st':
-  hsiexec_inst i hst = Some hst' ->
+  WHEN hsiexec_inst i hst ~> ohst' THEN
+  ohst' = Some hst' ->
   siexec_inst i st = Some st' ->
   hsistate_refines_dyn ge sp rs0 m0 hst st -> hsistate_refines_dyn ge sp rs0 m0 hst' st'.
 Proof.
+  destruct i.
+  (* Inop *)
+  - wlp_simplify. inv H. inv H0. auto.
+  (* Iop *)
+  - simpl. wlp_bind next NEXT. wlp_simplify. inv H. inv H0.
+    eapply hsist_set_local_correct_dyn; eauto.
+    + destruct H1 as (A & B & C).
+      eapply hslocal_set_sreg_correct; eauto.
+      { admit. (* refines_okargs *) }
+      simpl. intro HOK. unfold root_apply. wlp_bind lhsv LHSV. wlp_intro hsv HSV.
+      eapply hlist_args_correct in LHSV; eauto.
+      erewrite hSop_correct; eauto. simpl. reflexivity.
+    + unfold sok_local; simpl; intros (PRE & MEM & REG).
+      intuition.
+      generalize (REG r0); clear REG.
+      destruct (Pos.eq_dec r r0); simpl; intuition (subst; eauto).
+  (* Iload *)
+  - admit.
+  (* Istore *)
+  - admit.
+  (* Icall *)
+  - admit.
+  (* Itailcall *)
+  - admit.
+  (* Ibuiltin *)
+  - admit.
+  (* Icond *)
+  - admit.
+  (* Ijumptable *)
+  - admit.
+  (* Ireturn *)
+  - admit.
+Admitted.
+
+(* PROOF from RTLpathSE_impl.v
   destruct i; simpl; intros STEP1 STEP2; inversion_clear STEP1;
     inversion_clear STEP2; discriminate || (intro REF; eauto).
   - (* Iop *)
@@ -1977,7 +2031,7 @@ Proof.
     + split; simpl; auto.
       destruct NEST as [|st0 se lse TOP NEST];
       econstructor; simpl; auto; constructor; auto.
-Qed. *)
+Qed.  *)
 
 Definition hsexec (f: function) (pc:node): ?? hsstate :=
   DO path <~ some_or_fail ((fn_path f)!pc) "hsexec.internal_error.1";;
