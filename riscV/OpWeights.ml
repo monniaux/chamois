@@ -19,7 +19,7 @@ let resources_of_op (op : operation) (nargs : int) =
     | Odiv | Odivu | Odivl | Odivlu -> [| 0 ; 0; 0; 1 |]                        
     | _ -> [| 1; 0; 0; 0 |];;
 
-let resources_of_cond (cond : condition) (nargs : int) = [| 1 |];;
+let resources_of_cond (cond : condition) (nargs : int) = [| 1; 0; 0; 0 |];;
 
 let latency_of_load trap chunk (addr : addressing) (nargs : int) = 3;;
 let latency_of_call _ _ = 6;;
