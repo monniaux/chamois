@@ -1986,6 +1986,19 @@ Proof.
   apply seval_list_sval_none. assumption.
 Qed.
 
+Lemma hSload_correct ge sp rs0 m0 lhsv lsv hst st trap addr chunk:
+  WHEN hSload (hsi_smem hst) trap chunk addr lhsv ~> hsv THEN
+  hsok_local ge sp rs0 m0 hst ->
+  list_refines ge sp rs0 m0 lhsv lsv ->
+  hsilocal_refines ge sp rs0 m0 hst st ->
+  seval_hsval ge sp hsv rs0 m0 = seval_sval ge sp (Sload (si_smem st) trap chunk addr lsv) rs0 m0.
+Proof.
+  wlp_simplify. apply hC_hsval_correct in Hexta3. simpl in *. unfold seval_hsval.
+  rewrite <- Hexta3. simpl. clear Hexta3.
+  erewrite seval_list_sval_proj; eauto. clear H0.
+  destruct H1 as (A & B & C & D). rewrite <- B; eauto.
+Qed.
+
 (* Local Hint Resolve refines_okargs: core. *)
 Lemma hsiexec_inst_correct_dyn ge sp rs0 m0 i hst st hst' st':
   WHEN hsiexec_inst i hst ~> ohst' THEN
@@ -2010,9 +2023,23 @@ Proof.
       generalize (REG r0); clear REG.
       destruct (Pos.eq_dec r r0); simpl; intuition (subst; eauto).
   (* Iload *)
-  - admit.
+  - simpl.  wlp_bind next NEXT. wlp_simplify. inv H. inv H0.
+    eapply hsist_set_local_correct_dyn; eauto.
+    + destruct H1 as (A & B & C).
+      eapply hslocal_set_sreg_correct; eauto.
+      { eapply refines_okargs. repeat (econstructor; eauto). }
+      simpl. intro HOK. unfold root_apply. wlp_bind lhsv LHSV. wlp_intro hsv HSV.
+      eapply hlist_args_correct in LHSV; eauto.
+      erewrite hSload_correct; eauto. simpl. reflexivity.
+    + unfold sok_local; simpl; intros (PRE & MEM & REG).
+      intuition.
+      generalize (REG r0); clear REG.
+      destruct (Pos.eq_dec r r0); simpl; intuition (subst; eauto).
   (* Istore *)
-  - admit.
+  - simpl. wlp_bind next NEXT. wlp_simplify. inv H. inv H0.
+    eapply hsist_set_local_correct_dyn; eauto.
+    + admit. (** TODO - port hslocal_set_smem_correct *)
+    + unfold sok_local; simpl; intuition.
   (* Icall *)
   - admit.
   (* Itailcall *)
@@ -2026,7 +2053,6 @@ Proof.
   (* Ireturn *)
   - admit.
 Admitted.
-
 
 
 (* PROOF from RTLpathSE_impl.v
