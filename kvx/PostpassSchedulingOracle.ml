@@ -921,7 +921,7 @@ let print_schedule sched =
 let do_schedule bb =
   let problem = build_problem bb in
   (if debug then print_problem stdout problem);
-  let solution = scheduler_by_name !Clflags.option_fpostpass_sched problem
+  let solution = scheduler_by_name (!Clflags.option_fpostpass_sched) problem
   in match solution with
   | None -> failwith "Could not find a valid schedule"
   | Some sol ->
