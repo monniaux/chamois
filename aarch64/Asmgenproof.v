@@ -878,6 +878,15 @@ Proof.
     generalize (list_length_z_aux_increase _ l1 2); omega.
 Qed.
 
+Lemma exec_basic_simulation:
+  forall tf n rs1 m1 rs1' m1' rs2 m2 bi tbi
+  (BASIC: exec_basic lk ge bi rs1 m1 = Next rs1' m1')
+  (MATCHI: match_internal n (State rs1 m1) (State rs2 m2))
+  (TRANSBI: basic_to_instruction bi = OK tbi),
+  exists rs2' m2', Asm.exec_instr tge tf tbi
+                                  rs2 m2 = Next rs2' m2'
+                   /\ match_internal (n + 1) (State rs1' m1') (State rs2' m2').
+Admitted.
 Lemma exec_body_simulation_plus b ofs f bb rs m s2 rs' m': forall
   (ATPC: rs PC = Vptr b ofs)
   (FINDF: Genv.find_funct_ptr ge b = Some (Internal f))
