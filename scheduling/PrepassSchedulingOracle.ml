@@ -403,6 +403,29 @@ let define_problem seqa =
       then (get_alias_dependencies seqa) @ simple_deps
       else *) simple_deps };;
 
+let zigzag_scheduler problem early_ones =
+  let nr_instructions = get_nr_instructions problem in
+  assert(nr_instructions = (Array.length early_ones));
+  match list_scheduler problem with
+  | Some fwd_schedule ->
+     let fwd_makespan = fwd_schedule.((Array.length fwd_schedule) - 1) in
+     let constraints' = ref problem.latency_constraints in
+     Array.iteri (fun i is_early ->
+         if is_early then
+           constraints' :=  {
+             instr_from = i;
+             instr_to = nr_instructions ;
+             latency = fwd_makespan - fwd_schedule.(i) } ::!constraints' )
+       early_ones;
+     validated_scheduler reverse_list_scheduler
+       { problem with latency_constraints = !constraints' }
+  | None -> None;;
+  
+let prepass_scheduler_by_name name problem early_ones =
+  match name with
+  | "zigzag" -> zigzag_scheduler problem early_ones
+  | _ -> scheduler_by_name name problem
+  
 let schedule_sequence (seqa : (instruction*Regset.t) array) =
   try
     if (Array.length seqa) <= 1
@@ -414,7 +437,13 @@ let schedule_sequence (seqa : (instruction*Regset.t) array) =
       let problem = define_problem seqa in
       print_sequence stdout (Array.map fst seqa);
       print_problem stdout problem;
-      match scheduler_by_name (!Clflags.option_fprepass_sched) problem with
+      match prepass_scheduler_by_name
+              (!Clflags.option_fprepass_sched)
+              problem
+              (Array.map (fun (ins, _) ->
+                   match ins with
+                   | Icond _ -> true
+                   | _ -> false) seqa) with
       | None -> Printf.printf "no solution in prepass scheduling\n";
                 None
       | Some solution ->
