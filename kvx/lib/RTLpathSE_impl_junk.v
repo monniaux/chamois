@@ -2030,22 +2030,54 @@ Proof.
     rewrite HEVAL. reflexivity.
 Admitted.
 
+Lemma hsok_local_set_sreg ge sp rs0 m0 hst r (rsv:root_sval) lr:
+  hok_args ge sp rs0 m0 hst lr ->
+  WHEN hslocal_set_sreg hst r rsv lr ~> hst' THEN
+  hsok_local ge sp rs0 m0 hst'
+  <-> (hsok_local ge sp rs0 m0 hst /\ 
+    (WHEN root_apply rsv lr hst ~> hsv' THEN seval_hsval ge sp hsv' rs0 m0 <> None)).
+Proof.
+(*   unfold hslocal_set_sreg, ok_args, hsok_local; simpl.
+  destruct may_trap eqn: MAYTRAP; simpl; intuition (subst; eauto).
+  eapply may_trap_correct; eauto. *)
+Admitted.
+
+Lemma slocal_set_sreg_preserves_sok ge sp rs m st r sv:
+  sok_local ge sp rs m st <-> sok_local ge sp rs m (slocal_set_sreg st r sv).
+Proof.
+Admitted.
+
+Lemma root_apply_none ge sp rsv rs m hst lr:
+  hsok_local ge sp rs m hst ->
+  WHEN root_apply rsv lr hst ~> hsv THEN
+  seval_hsval ge sp hsv rs m <> None.
+Proof.
+Admitted.
+
 (** TODO - express some lemma about root_apply_correct and simplify_correct
   * Figure out how to prove this stuff *)
 Lemma hslocal_set_sreg_correct ge sp rs0 m0 hst st r (rsv:root_sval) lr sv':
-  WHEN hslocal_set_sreg hst r rsv lr ~> hst' THEN
   hsilocal_refines ge sp rs0 m0 hst st ->
   hok_args ge sp rs0 m0 hst lr ->
   ( hsok_local ge sp rs0 m0 hst ->
     WHEN root_apply rsv lr hst ~> hsv THEN
     seval_sval ge sp sv' rs0 m0 = seval_hsval ge sp hsv rs0 m0) ->
+  WHEN hslocal_set_sreg hst r rsv lr ~> hst' THEN
   hsilocal_refines ge sp rs0 m0 hst' (slocal_set_sreg st r sv').
 Proof.
-  unfold hslocal_set_sreg. wlp_bind lhsvok. wlp_bind hsv. wlp_ret hst'.
-  intros (ROK & RMEM & RVAL) OKA RSV.
-  unfold hsilocal_refines. simpl.
-  split.
-  + rewrite <- ROK in RSV.
+  intros HREF HOK REVAL. wlp_intro hst'.
+  unfold hsilocal_refines. split; [|split; [|split]].
+  + symmetry. eapply iff_trans. eapply hsok_local_set_sreg; eauto.
+    constructor.
+    * intros (HOKL & REVAL'). apply slocal_set_sreg_preserves_sok.
+      destruct HREF as (A & _). apply A in HOKL. assumption.
+    * intros SOKL. rewrite <- slocal_set_sreg_preserves_sok in SOKL.
+      destruct HREF as (A & _). apply A in SOKL.
+      split; [assumption|].
+      eapply root_apply_none; eauto.
+  + admit.
+  + admit.
+  + admit.
 
 (*   intros (ROK & RMEM & RVAL) OKA RSV.
   unfold hsilocal_refines; simpl. rewrite! hsok_local_set_sreg; eauto. split.
@@ -2062,6 +2094,8 @@ Proof.
     * intros; rewrite PTree.gso; auto.
       rewrite <- RVAL, hsi_sreg_eval_correct; auto. *)
 Admitted.
+
+
 
 Lemma seval_list_hsval_refines ge sp rs0 m0 hst st lr:
   hsok_local ge sp rs0 m0 hst ->
