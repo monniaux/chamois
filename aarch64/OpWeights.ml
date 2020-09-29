@@ -298,6 +298,11 @@ let resources_of_op (op : operation) (nargs : int) =
         [| 1; 1; 1; 0 |]
      | _ -> [| 1; 1; 0; 0 |] );;
   
+let non_pipelined_resources_of_op (op : operation) (nargs : int) =
+  match op with
+  | Odiv | Odivu -> [| 29 |]
+  | Odivl | Odivlu -> [| 50 |]
+  | _ -> [| -1 |];;
 
 let resources_of_cond (cmp : condition) (nargs : int) =
       (match cmp with

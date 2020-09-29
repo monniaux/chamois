@@ -25,6 +25,8 @@ let get_simple_dependencies (seqa : (instruction*Regset.t) array) =
   and last_mem_reads : int list ref = ref []
   and last_mem_write : int option ref = ref None
   and last_branch : int option ref = ref None
+  and last_non_pipelined_op : int array = Array.make
+                                        nr_non_pipelined_units ( -1 )
   and latency_constraints : latency_constraint list ref = ref [] in
   let add_constraint instr_from instr_to latency =
     assert (instr_from <= instr_to);
@@ -119,7 +121,15 @@ let get_simple_dependencies (seqa : (instruction*Regset.t) array) =
     | Some j -> add_constraint j i 1 in
   let set_branch i =
     irreversible_action i;
-    last_branch := Some i
+    last_branch := Some i in
+  let add_non_pipelined_resources i resources =
+    Array.iter2
+      (fun latency last ->
+        if latency >= 0 && last >= 0 then add_constraint last i latency)
+      resources last_non_pipelined_op;
+    Array.iteri (fun rsc latency ->
+        if latency >= 0
+        then last_non_pipelined_op.(rsc) <- i) resources
   in
   Array.iteri
     begin
@@ -131,6 +141,8 @@ let get_simple_dependencies (seqa : (instruction*Regset.t) array) =
       match insn with
       | Inop _ -> ()
       | Iop(op, inputs, output, _) ->
+         add_non_pipelined_resources i
+           (non_pipelined_resources_of_op op (List.length inputs));
          (if Op.is_trapping_op op then irreversible_action i);
          add_input_regs i inputs;
          add_output_reg i (latency_of_op op (List.length inputs)) output
