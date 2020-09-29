@@ -63,7 +63,7 @@ Lemma frame_env_separated:
        ** P.
 Proof.
 Local Opaque Z.add Z.mul sepconj range.
-  intros; simpl.
+  intros; cbn.
   set (w := if Archi.ptr64 then 8 else 4).
   set (olink := align (4 * b.(bound_outgoing)) w).
   set (oretaddr := olink + w).
@@ -105,7 +105,7 @@ Lemma frame_env_range:
   let fe := make_env b in
   0 <= fe_stack_data fe /\ fe_stack_data fe + bound_stack_data b <= fe_size fe.
 Proof.
-  intros; simpl.
+  intros; cbn.
   set (w := if Archi.ptr64 then 8 else 4).
   set (olink := align (4 * b.(bound_outgoing)) w).
   set (oretaddr := olink + w).
@@ -133,7 +133,7 @@ Lemma frame_env_aligned:
   /\ (align_chunk Mptr | fe_ofs_link fe)
   /\ (align_chunk Mptr | fe_ofs_retaddr fe).
 Proof.
-  intros; simpl.
+  intros; cbn.
   set (w := if Archi.ptr64 then 8 else 4).
   set (olink := align (4 * b.(bound_outgoing)) w).
   set (oretaddr := olink + w).
