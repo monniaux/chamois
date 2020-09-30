@@ -926,8 +926,6 @@ Qed.
 
 Definition is_trapping_op (op : operation) :=
   match op with
-  | Odiv | Odivu | Odivl | Odivlu
-  | Oshrximm _  | Oshrlximm _
   | Ointoffloat | Ointuoffloat
   | Ointofsingle | Ointuofsingle
   | Ofloatofint | Ofloatofintu
