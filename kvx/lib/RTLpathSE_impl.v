@@ -961,6 +961,23 @@ Definition root_apply (rsv: root_sval) (lsv: list sval) (sm: smem): sval :=
   end.
 Coercion root_apply: root_sval >-> Funclass.
 
+
+Definition xapply (rsv: root_sval) (lsv: list sval) (sm: smem): sval :=
+  match rsv with
+  | Rop op => Sop op (list_sval_inj lsv) Sinit
+  | Rload trap chunk addr => Sload sm trap chunk addr (list_sval_inj lsv)
+  end.
+
+Lemma root_xapply_correct (rsv: root_sval) lsv sm (ge: RTL.genv) (sp:val) (rs0: regset) (m0: mem) v:
+  (forall m b ofs, seval_smem ge sp sm rs0 m0 = Some m -> Mem.valid_pointer m b ofs = Mem.valid_pointer m0 b ofs) ->
+  seval_sval ge sp (rsv lsv sm) rs0 m0 = Some v ->
+  seval_sval ge sp (xapply rsv lsv sm) rs0 m0 = Some v.
+Proof.
+  intros MVALID; destruct rsv; simpl; auto.
+  explore; try congruence.
+  erewrite op_valid_pointer_eq; eauto.
+Qed.
+
 Local Open Scope lazy_bool_scope.
 
 (* NB: return [false] if the rsv cannot fail *)
@@ -1018,22 +1035,18 @@ Definition simplify (rsv: root_sval) lsv sm: sval :=
   end.
 
 Lemma simplify_correct (rsv: root_sval) lsv sm (ge: RTL.genv) (sp:val) (rs0: regset) (m0: mem) v:
-  (forall m b ofs, seval_smem ge sp sm rs0 m0 = Some m -> Mem.valid_pointer m b ofs = Mem.valid_pointer m0 b ofs) ->
-  seval_sval ge sp (rsv lsv sm) rs0 m0 = Some v ->
+  seval_sval ge sp (xapply rsv lsv sm) rs0 m0 = Some v ->
   seval_sval ge sp (simplify rsv lsv sm) rs0 m0 = Some v.
 Proof.
-  intros MVALID; destruct rsv; simpl; auto.
+  destruct rsv; simpl; auto.
   - (* Rop *)
     destruct (seval_list_sval _ _ _ _) as [args|] eqn: Hargs; try congruence.
-    destruct (seval_smem _ _ _ _) as [m|] eqn: Hm; try congruence.
     intros Hv.
     destruct (is_move_operation _ _) eqn: Hmove.
     + exploit is_move_operation_correct; eauto.
       intros (Hop & Hlsv); subst; simpl in *.
       explore. auto.
-    + clear Hmove; simpl; explore; try congruence.
-      inversion Hargs; subst.
-      erewrite <- op_valid_pointer_eq; eauto.
+    + clear Hmove; simpl; rewrite Hargs; eauto.
   - (* Rload *)
     destruct trap; simpl; auto.
     destruct (seval_list_sval _ _ _ _) as [args|] eqn: Hargs; try congruence.
@@ -1064,11 +1077,11 @@ Qed.
 
 Definition hslocal_set_sreg (hst:hsistate_local) (r:reg) (rsv:root_sval) lsv :=
   {| hsi_smem := hsi_smem hst;
-     hsi_ok_lsval := if may_trap rsv lsv (hsi_smem hst) then (rsv lsv (hsi_smem hst))::(hsi_ok_lsval hst) else hsi_ok_lsval hst;
+     hsi_ok_lsval := if may_trap rsv lsv (hsi_smem hst) then (xapply rsv lsv (hsi_smem hst))::(hsi_ok_lsval hst) else hsi_ok_lsval hst;
      hsi_sreg := red_PTree_set r (simplify rsv lsv (hsi_smem hst)) (hsi_sreg hst) |}.
 
 Lemma sok_local_set_sreg ge sp rs0 m0 st r (rsv:root_sval) lsv sm sv':
- (sok_local ge sp rs0 m0 st -> seval_sval ge sp sv' rs0 m0 = seval_sval ge sp (rsv lsv sm) rs0 m0) ->
+ (sok_local ge sp rs0 m0 st -> seval_sval ge sp sv' rs0 m0 = seval_sval ge sp (xapply rsv lsv sm) rs0 m0) ->
   sok_local ge sp rs0 m0 (slocal_set_sreg st r sv')
   <-> (sok_local ge sp rs0 m0 st /\ seval_sval ge sp sv' rs0 m0 <> None).
 Proof.
@@ -1087,14 +1100,33 @@ Definition ok_args ge sp rs0 m0 hst lsv :=
   (seval_list_sval ge sp (list_sval_inj lsv) rs0 m0 <> None).
 
 Lemma hsok_local_set_sreg ge sp rs0 m0 hst r (rsv:root_sval) lsv:
+  (hsok_local ge sp rs0 m0 hst -> forall m b ofs, seval_smem ge sp (hsi_smem hst) rs0 m0 = Some m -> Mem.valid_pointer m b ofs = Mem.valid_pointer m0 b ofs) ->
   ok_args ge sp rs0 m0 hst lsv ->
   hsok_local ge sp rs0 m0 (hslocal_set_sreg hst r rsv lsv)
-  <-> (hsok_local ge sp rs0 m0 hst /\ seval_sval ge sp (rsv lsv (hsi_smem hst)) rs0 m0 <> None).
+  <-> (hsok_local ge sp rs0 m0 hst /\ seval_sval ge sp (xapply rsv lsv (hsi_smem hst)) rs0 m0 <> None).
 Proof.
-  unfold hslocal_set_sreg, ok_args, hsok_local; simpl.
+  intros MVALID. unfold hslocal_set_sreg, ok_args, hsok_local in *; simpl.
   destruct may_trap eqn: MAYTRAP; simpl; intuition (subst; eauto).
   eapply may_trap_correct; eauto.
+  destruct (seval_sval ge sp (rsv lsv (hsi_smem hst)) rs0 m0) eqn:X; try congruence.
+  exploit root_xapply_correct; eauto.
+  congruence.
 Qed.
+
+Lemma root_apply_memequiv (rsv:root_sval) lsv sm1 sm2 ge sp rs0 m0:
+   seval_smem ge sp sm1 rs0 m0 = seval_smem ge sp sm2 rs0 m0 ->
+   seval_sval ge sp (rsv lsv sm1) rs0 m0 = seval_sval ge sp (rsv lsv sm2) rs0 m0.
+Proof.
+  destruct rsv; simpl; explore; try congruence.
+Qed.
+
+Lemma xapply_memequiv (rsv:root_sval) lsv sm1 sm2 ge sp rs0 m0:
+   seval_smem ge sp sm1 rs0 m0 = seval_smem ge sp sm2 rs0 m0 ->
+   seval_sval ge sp (xapply rsv lsv sm1) rs0 m0 = seval_sval ge sp (xapply rsv lsv sm2) rs0 m0.
+Proof.
+  destruct rsv; simpl; explore; try congruence.
+Qed.
+
 
 Lemma hslocal_set_sreg_correct ge sp rs0 m0 hst st r (rsv:root_sval) lsv sv':
   hsilocal_refines ge sp rs0 m0 hst st ->
@@ -1102,7 +1134,19 @@ Lemma hslocal_set_sreg_correct ge sp rs0 m0 hst st r (rsv:root_sval) lsv sv':
   (hsok_local ge sp rs0 m0 hst -> seval_sval ge sp sv' rs0 m0 = seval_sval ge sp (rsv lsv (hsi_smem hst)) rs0 m0) ->
   hsilocal_refines ge sp rs0 m0 (hslocal_set_sreg hst r rsv lsv) (slocal_set_sreg st r sv').
 Proof.
-  intros (ROK & RMEM & RVAL & MVALID) OKA RSV.
+  intros (ROK & RMEM & RVAL & MVALID) OKA RSV0.
+  assert (RSV: hsok_local ge sp rs0 m0 hst -> seval_sval ge sp sv' rs0 m0 = seval_sval ge sp (xapply rsv lsv (hsi_smem hst)) rs0 m0).
+  {  intros X; erewrite RSV0; eauto. clear RSV0.
+     erewrite  root_apply_memequiv. 2:{ eapply RMEM; eauto. }
+     erewrite  xapply_memequiv. 2:{ eapply RMEM; eauto. }
+     destruct (seval_sval ge sp (rsv lsv (si_smem st)) rs0 m0) eqn: RSV3; simpl.
+     - exploit root_xapply_correct; eauto.
+     - clear RMEM RVAL. unfold ok_args in * |-. rewrite <- ROK in *.
+       destruct rsv; simpl in *; auto. explore; try congruence.
+       * erewrite <- op_valid_pointer_eq; eauto.
+       * destruct X; intuition.
+  }
+  clear RSV0.
   unfold hsilocal_refines; simpl. rewrite! hsok_local_set_sreg; eauto. split.
   + rewrite <- ROK in RSV; rewrite sok_local_set_sreg; eauto.
     intuition congruence.
@@ -1113,11 +1157,11 @@ Proof.
     rewrite hsi_sreg_eval_correct. unfold hsi_sreg_get.
     destruct (Pos.eq_dec r r0).
     * subst. rewrite PTree.gss, RSV; auto.
-      destruct (seval_sval ge sp (rsv lsv (hsi_smem hst))) eqn: RSV3; simpl; try congruence.
+      destruct (seval_sval ge sp (xapply rsv lsv (hsi_smem hst))) eqn: RSV3; simpl; try congruence.
       eapply simplify_correct; eauto.
-      intros m b ofs; rewrite RMEM; eauto.
     * intros; rewrite PTree.gso; auto.
       rewrite <- RVAL, hsi_sreg_eval_correct; auto.
+  + intros m b ofs; rewrite RMEM; eauto.
 Qed.
 
 (** ** Execution of one instruction *)
