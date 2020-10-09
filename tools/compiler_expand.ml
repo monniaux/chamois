@@ -20,7 +20,7 @@ TOTAL, (Option "profile_arcs"), (Some "Profiling insertion"), "Profiling";
 TOTAL, (Option "branch_probabilities"), (Some "Profiling use"), "ProfilingExploit";
 TOTAL, (Option "optim_move_loop_invariants"), (Some "Inserting initial nop"), "FirstNop";
 TOTAL, Always, (Some "Renumbering"), "Renumber";
-PARTIAL, (Option "optim_duplicate"),  (Some "Tail-duplicating"), "Duplicate";
+PARTIAL, Always, (Some "Tail-duplicating"), "Duplicate";
 TOTAL, Always, (Some "Renumbering pre constprop"), "Renumber";
 TOTAL, (Option "optim_constprop"), (Some "Constant propagation"), "Constprop";
 TOTAL, Always, (Some "Renumbering pre CSE"), "Renumber";
