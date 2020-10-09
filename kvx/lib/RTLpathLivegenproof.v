@@ -225,7 +225,7 @@ Proof.
   simpl; eauto.
 Qed.
 
-Local Hint Resolve Regset.mem_2 Regset.subset_2.
+Local Hint Resolve Regset.mem_2 Regset.subset_2: core.
 
 Lemma lazy_and_true (b1 b2: bool): b1 &&& b2 = true <-> b1 = true /\ b2 = true.
 Proof.

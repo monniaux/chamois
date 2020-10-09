@@ -258,7 +258,9 @@ Definition hsilocal_refines ge sp rs0 m0 (hst: hsistate_local) (st: sistate_loca
       (sok_local ge sp rs0 m0 st <-> hsok_local ge sp rs0 m0 hst)
   /\  (hsok_local ge sp rs0 m0 hst -> smem_refines ge sp rs0 m0 (hsi_smem hst) (st.(si_smem)))
   /\  (hsok_local ge sp rs0 m0 hst -> forall r, hsi_sreg_eval ge sp hst r rs0 m0 = seval_sval ge sp (si_sreg st r) rs0 m0)
-  /\  (forall r sv, hst ! r = Some sv -> In sv (hsi_ok_lsval hst)).
+  /\  (forall m b ofs, seval_smem ge sp st.(si_smem) rs0 m0 = Some m -> Mem.valid_pointer m b ofs = Mem.valid_pointer m0 b ofs)
+  .
+
 
 (*
 Lemma ssem_local_sok ge sp rs0 m0 st rs m:
@@ -274,6 +276,27 @@ Proof.
   intros H0 (H1 & _ & _). apply H1. eapply ssem_local_sok. eauto.
 Qed.
 *)
+
+Lemma hsilocal_refines_sreg ge sp rs0 m0 hst st:
+  hsilocal_refines ge sp rs0 m0 hst st -> hsok_local ge sp rs0 m0 hst -> forall r, hsi_sreg_eval ge sp hst r rs0 m0 = seval_sval ge sp (si_sreg st r) rs0 m0.
+Proof.
+  unfold hsilocal_refines; intuition.
+Qed.
+Local Hint Resolve hsilocal_refines_sreg: core.
+
+Lemma hsilocal_refines_valid_pointer ge sp rs0 m0 hst st:
+  hsilocal_refines ge sp rs0 m0 hst st -> forall m b ofs, seval_smem ge sp st.(si_smem) rs0 m0 = Some m -> Mem.valid_pointer m b ofs = Mem.valid_pointer m0 b ofs.
+Proof.
+  unfold hsilocal_refines; intuition.
+Qed.
+Local Hint Resolve hsilocal_refines_valid_pointer: core.
+
+Lemma hsilocal_refines_smem_refines ge sp rs0 m0 hst st:
+  hsilocal_refines ge sp rs0 m0 hst st -> hsok_local ge sp rs0 m0 hst -> smem_refines ge sp rs0 m0 (hsi_smem hst) (st.(si_smem)).
+Proof.
+  unfold hsilocal_refines; intuition.
+Qed.
+Local Hint Resolve hsilocal_refines_smem_refines: core.
 
 (** NB: we split the refinement relation between a "static" part -- independendent of the initial context
    and a "dynamic" part -- that depends on it
@@ -533,6 +556,7 @@ Fixpoint hlist_args (hst: PTree.t hsval) (l: list reg): ?? list_hsval :=
     hScons v lhsv
   end.
 
+
 Lemma hlist_args_correct hst l:
   WHEN hlist_args hst l ~> lhsv THEN forall ge sp rs0 m0 (f: reg -> sval),
     (forall r, hsi_sreg_eval ge sp hst r rs0 m0 = seval_sval ge sp (f r) rs0 m0) ->
@@ -543,6 +567,20 @@ Qed.
 Global Opaque hlist_args.
 Local Hint Resolve hlist_args_correct: wlp.
 
+(*
+Lemma hlist_args_correct (hst:hsistate_local) l:
+  WHEN hlist_args hst l ~> lhsv THEN forall ge sp rs0 m0 st,
+    hsilocal_refines ge sp rs0 m0 hst st ->
+    hsok_local ge sp rs0 m0 hst  ->
+    list_sval_refines ge sp rs0 m0 lhsv (list_sval_inj (List.map (si_sreg st) l)).
+Proof.
+  induction l; wlp_simplify.
+  assert (X: hsilocal_refines ge sp rs0 m0 hst st); eauto.
+  destruct X; intuition.
+Qed.
+Global Opaque hlist_args.
+Local Hint Resolve hlist_args_correct: wlp.
+*)
 
 (** ** Assignment of memory *)
 Definition hslocal_set_smem (hst:hsistate_local) hm :=
@@ -568,16 +606,16 @@ Qed.
 
 Lemma hslocal_set_mem_correct ge sp rs0 m0 hst st hsm sm:
   (seval_hsmem ge sp (hsi_smem hst) rs0 m0 = None -> seval_hsmem ge sp hsm rs0 m0 = None) ->
+  (forall m b ofs, seval_smem ge sp sm rs0 m0 = Some m -> Mem.valid_pointer m b ofs = Mem.valid_pointer m0 b ofs) ->
   hsilocal_refines ge sp rs0 m0 hst st ->
   (hsok_local ge sp rs0 m0 hst -> smem_refines ge sp rs0 m0 hsm sm) ->
   hsilocal_refines ge sp rs0 m0 (hslocal_set_smem hst hsm) (slocal_set_smem st sm).
 Proof.
-  intros PRESERV (OKEQ & SMEMEQ' & REGEQ) SMEMEQ.
-  split; rewrite! hsok_local_set_mem; eauto; try tauto.
+  intros PRESERV SMVALID (OKEQ & SMEMEQ' & REGEQ & MVALID) SMEMEQ.
+  split; rewrite! hsok_local_set_mem; simpl; eauto; try tauto.
   rewrite sok_local_set_mem.
   intuition congruence.
 Qed.
-Local Hint Resolve hslocal_set_mem_correct: wlp.
 
 Definition hslocal_store (hst: hsistate_local) chunk addr args src: ?? hsistate_local :=
    let pt := hst.(hsi_sreg) in
@@ -595,7 +633,11 @@ Proof.
   eapply hslocal_set_mem_correct; simpl; eauto.
   + intros X; erewrite H1; eauto.
     rewrite X. simplify_SOME z.
-  + unfold hsilocal_refines in * |-; intuition eauto.
+  + unfold hsilocal_refines in *; 
+    simplify_SOME z; intuition. 
+    erewrite <- Mem.storev_preserv_valid; [| eauto].
+    eauto.
+  + unfold hsilocal_refines in *; intuition eauto.
 Qed.
 Global Opaque hslocal_store.
 Local Hint Resolve hslocal_store_correct: wlp.
@@ -631,17 +673,57 @@ Inductive root_sval: Type :=
 | Rload (trap: trapping_mode) (chunk: memory_chunk) (addr: addressing)
 .
 
+Definition root_apply (rsv: root_sval) (lr: list reg) (st: sistate_local): sval :=
+  let lsv := list_sval_inj (List.map (si_sreg st) lr) in
+  let sm := si_smem st in
+  match rsv with
+  | Rop op => Sop op lsv sm
+  | Rload trap chunk addr => Sload sm trap chunk addr lsv
+  end.
+Coercion root_apply: root_sval >-> Funclass.
+
 Definition hSop_hSinit (op:operation) (lhsv: list_hsval): ?? hsval :=
   DO hsi <~ hSinit ();;
   hSop op lhsv hsi (** magically remove the dependency on sm ! *)
   .
 
-Definition root_apply (rsv: root_sval) (lr: list reg) (hst: hsistate_local) : ?? hsval :=
+Lemma hSop_hSinit_correct op lhsv:
+  WHEN hSop_hSinit op lhsv ~> hv THEN forall ge sp rs0 m0 lsv sm m,
+   seval_smem ge sp sm rs0 m0 = Some m -> 
+   (forall b ofs, Mem.valid_pointer m b ofs = Mem.valid_pointer m0 b ofs) ->
+   list_sval_refines ge sp rs0 m0 lhsv lsv ->
+   sval_refines ge sp rs0 m0 hv (Sop op lsv sm).
+Proof.
+  wlp_simplify.
+  erewrite H0; [ idtac | eauto | eauto ].
+  rewrite H, H1.
+  destruct (seval_list_sval _ _ lsv _); try congruence.
+  eapply op_valid_pointer_eq; eauto.
+Qed.
+Global Opaque hSop_hSinit.
+Local Hint Resolve hSop_hSinit_correct: wlp.
+
+Definition root_happly (rsv: root_sval) (lr: list reg) (hst: hsistate_local) : ?? hsval :=
   DO lhsv <~ hlist_args hst lr;;
   match rsv with
   | Rop op => hSop_hSinit op lhsv
   | Rload trap chunk addr => hSload hst trap chunk addr lhsv
   end.
+
+Lemma root_happly_correct (rsv: root_sval) lr hst:
+  WHEN root_happly rsv lr hst ~> hv' THEN forall ge sp rs0 m0 st,
+    hsilocal_refines ge sp rs0 m0 hst st ->
+    hsok_local ge sp rs0 m0 hst -> 
+    sval_refines ge sp rs0 m0 hv' (rsv lr st).
+Proof.
+   unfold hsilocal_refines, root_apply, root_happly; destruct rsv; wlp_simplify.
+   unfold sok_local in *.
+   generalize (H0 ge sp rs0 m0 (list_sval_inj (map (si_sreg st) lr)) (si_smem st)); clear H0.
+   destruct (seval_smem ge sp (si_smem st) rs0 m0) as [m|] eqn:X; eauto.
+   intuition congruence.
+Qed.
+Global Opaque root_happly.
+Hint Resolve root_happly_correct: wlp.
 
 Local Open Scope lazy_bool_scope.
 
@@ -659,8 +741,8 @@ Proof.
   unfold negb; explore; simpl; intuition (try congruence).
 Qed.
 
-Lemma seval_list_sval_length ge sp rs0 m0 l:
-  forall l', seval_list_sval ge sp (list_sval_inj l) rs0 m0 = Some l' ->
+Lemma seval_list_sval_length ge sp rs0 m0 (f: reg -> sval) (l:list reg):
+  forall l', seval_list_sval ge sp (list_sval_inj (List.map f l)) rs0 m0 = Some l' ->
   Datatypes.length l = Datatypes.length l'.
 Proof.
   induction l.
@@ -668,6 +750,23 @@ Proof.
   - simpl. intros. destruct (seval_sval _ _ _ _ _); [|discriminate].
     destruct (seval_list_sval _ _ _ _ _) eqn:SLS; [|discriminate]. inv H. simpl.
     erewrite IHl; eauto.
+Qed.
+
+Lemma may_trap_correct (ge: RTL.genv) (sp:val) (rsv: root_sval) (rs0: regset) (m0: mem) (lr: list reg) st:
+  may_trap rsv lr = false -> 
+  seval_list_sval ge sp (list_sval_inj (List.map (si_sreg st) lr)) rs0 m0 <> None ->
+  seval_smem ge sp (si_smem st) rs0 m0 <> None ->
+  seval_sval ge sp (rsv lr st) rs0 m0 <> None.
+Proof.
+  destruct rsv; simpl; try congruence.
+  - rewrite lazy_orb_negb_false. intros (TRAP1 & TRAP2) OK1 OK2.
+    explore; try congruence.
+    eapply is_trapping_op_sound; eauto.
+    erewrite <- seval_list_sval_length; eauto.
+    apply Nat.eqb_eq in TRAP2.
+    assumption.
+  - intros X OK1 OK2.
+    explore; try congruence.
 Qed.
 
 (** simplify a symbolic value before assignment to a register *)
@@ -685,6 +784,37 @@ Definition simplify (rsv: root_sval) (lr: list reg) (hst: hsistate_local): ?? hs
        hSload hst NOTRAP chunk addr lhsv
   end.
 
+Lemma simplify_correct rsv lr hst:
+  WHEN simplify rsv lr hst ~> hv THEN forall ge sp rs0 m0 st,
+    hsilocal_refines ge sp rs0 m0 hst st ->
+    hsok_local ge sp rs0 m0 hst ->
+    seval_sval ge sp (rsv lr st) rs0 m0 <> None ->
+    sval_refines ge sp rs0 m0 hv (rsv lr st).
+Proof.
+  destruct rsv; simpl; auto.
+  - (* Rop *)
+    destruct (is_move_operation _ _) eqn: Hmove; wlp_simplify.
+    + exploit is_move_operation_correct; eauto.
+      intros (Hop & Hlsv); subst; simpl in *.
+      simplify_SOME z.
+      * erewrite H; eauto.
+      * try_simplify_someHyps; congruence.
+      * congruence.
+    + clear Hmove.
+      generalize (H0 ge sp rs0 m0 (list_sval_inj (map (si_sreg st) lr)) (si_smem st)); clear H0.
+      destruct (seval_smem ge sp (si_smem st) rs0 m0) as [m|] eqn:X; eauto.
+      intro H0; clear H0; simplify_SOME z; congruence. (* absurd case *)
+  - (* Rload *)
+    destruct trap; wlp_simplify.
+    erewrite H0; eauto.
+    erewrite H; eauto.
+    erewrite hsilocal_refines_smem_refines; eauto.
+    destruct (seval_list_sval _ _ _ _) as [args|] eqn: Hargs; try congruence.
+    destruct (eval_addressing _ _ _ _) as [a|] eqn: Ha; try congruence.
+    destruct (seval_smem _ _ _ _) as [m|] eqn: Hm; try congruence.
+    destruct (Mem.loadv _ _ _); try congruence.
+Qed.
+
 Definition red_PTree_set (r: reg) (hsv: hsval) (hst: PTree.t hsval): PTree.t hsval :=
   match hsv with
   | HSinput r' _ =>
@@ -697,7 +827,7 @@ Definition red_PTree_set (r: reg) (hsv: hsval) (hst: PTree.t hsval): PTree.t hsv
 Definition hslocal_set_sreg (hst: hsistate_local) (r: reg) (rsv: root_sval) (lr: list reg): ?? hsistate_local :=
   DO ok_lhsv <~
    (if may_trap rsv lr
-    then DO hv <~ root_apply rsv lr hst;;
+    then DO hv <~ root_happly rsv lr hst;;
          XDEBUG hv (fun hv => DO hv_name <~ string_of_hashcode (hsval_get_hid hv);; RET ("-- insert undef behavior of hashcode:" +; (CamlStr hv_name))%string);;
          RET (hv::(hsi_ok_lsval hst))
     else RET (hsi_ok_lsval hst));;

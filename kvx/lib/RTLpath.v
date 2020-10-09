@@ -364,6 +364,7 @@ Ltac simplify_someHyp :=
   | H: Some _ <> None |- _ => clear H
   | H: None <> Some _ |- _ => clear H
   | H: _ = Some _ |- _ => (try rewrite !H in * |- *); generalize H; clear H
+  | H: _ = None |- _ => (try rewrite !H in * |- *); generalize H; clear H
   end.
 
 Ltac explore_destruct :=

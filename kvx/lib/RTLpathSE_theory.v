@@ -669,8 +669,7 @@ Proof.
           destruct (Pos.eq_dec r r0); [|rewrite Regmap.gso; auto].
           subst; rewrite Regmap.gss; simpl.
           erewrite seval_list_sval_inj; simpl; auto.
-          try_simplify_someHyps. intros SMEM SEVAL.
-          rewrite LOAD. reflexivity.
+          try_simplify_someHyps.
      } { rewrite ADD. destruct t.
           - simpl. left; eauto. simpl. econstructor; eauto.
             right. right. simpl. exists r. destruct (Pos.eq_dec r r); [|contradiction].
@@ -682,7 +681,7 @@ Proof.
             intro r0. destruct (Pos.eq_dec r r0); [|rewrite Regmap.gso; auto].
             subst. simpl. rewrite Regmap.gss.
             erewrite seval_list_sval_inj; simpl; auto.
-            try_simplify_someHyps. intro SMEM. rewrite ADD. reflexivity.
+            try_simplify_someHyps.
      }
   + (* STORE *)
     inversion_SOME a0; intros ADD.
@@ -1097,8 +1096,8 @@ Lemma sexec_final_correct pge ge sp i (f:function) pc st stack rs0 m0 t rs m s:
   siexec_inst i st = None -> 
   ssem_final pge ge sp pc stack f rs0 m0 (sexec_final i (si_local st)) rs m t s.
 Proof.
-  intros PC1 PC2 (PRE&MEM&REG) LAST Hi. destruct LAST; subst; try_simplify_someHyps; simpl.
-  + (* Snone *) destruct i; simpl in Hi |- *; unfold sist_set_local in Hi; try congruence.
+  intros PC1 PC2 (PRE&MEM&REG) LAST. destruct LAST; subst; try_simplify_someHyps; simpl.
+  + (* Snone *) intro Hi; destruct i; simpl in Hi |- *; unfold sist_set_local in Hi; try congruence.
   + (* Icall *) intros; eapply exec_Scall; auto.
     - destruct ros; simpl in * |- *; auto.
       rewrite REG; auto.
