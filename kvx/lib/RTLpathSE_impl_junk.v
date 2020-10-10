@@ -886,33 +886,37 @@ Lemma hslocal_set_sreg_correct hst r rsv lr:
     hsilocal_refines ge sp rs0 m0 hst' (slocal_set_sreg st r (rsv lr st)).
 Proof.
   wlp_simplify.
-  + assert (X: sok_local ge sp rs0 m0 (slocal_set_sreg st r (rsv lr st)) <->
+  + (* may_trap ~> true *)
+    assert (X: sok_local ge sp rs0 m0 (slocal_set_sreg st r (rsv lr st)) <->
                hsok_local ge sp rs0 m0 {| hsi_smem := hst; hsi_ok_lsval := exta :: hsi_ok_lsval hst; hsi_sreg := red_PTree_set r exta0 hst |}).
-   { rewrite sok_local_set_sreg; generalize REF.
-     intros (OKeq & MEM & REG & MVALID); rewrite OKeq; clear OKeq.
-     unfold hsok_local; simpl; intuition (subst; eauto);
-     erewrite <- H0 in *; eauto; unfold hsok_local; simpl; intuition eauto.
-   }
-   unfold hsilocal_refines; simpl; split; auto.
-   rewrite <- X, sok_local_set_sreg. intuition eauto.
-   - destruct REF; intuition eauto.
-   - generalize REF; intros (OKEQ & _). rewrite OKEQ in * |-; erewrite red_PTree_set_refines; eauto.
-  + assert (X: sok_local ge sp rs0 m0 (slocal_set_sreg st r (rsv lr st)) <->
-               hsok_local ge sp rs0 m0 {| hsi_smem := hst; hsi_ok_lsval := hsi_ok_lsval hst; hsi_sreg := red_PTree_set r exta hst |}).
-    { 
-     rewrite sok_local_set_sreg; generalize REF.
-     intros (OKeq & MEM & REG & MVALID); rewrite OKeq.
-     unfold hsok_local; simpl; intuition (subst; eauto).
-     assert (X0:hsok_local ge sp rs0 m0 hst). { unfold hsok_local; intuition. } 
-     exploit may_trap_correct; eauto.
-     intro X1. eapply seval_list_sval_inj_not_none. (* FIXME:  seval_list_sval_inj_not_none *)
-     admit.
+    { rewrite sok_local_set_sreg; generalize REF.
+      intros (OKeq & MEM & REG & MVALID); rewrite OKeq; clear OKeq.
+      unfold hsok_local; simpl; intuition (subst; eauto);
+      erewrite <- H0 in *; eauto; unfold hsok_local; simpl; intuition eauto.
     }
     unfold hsilocal_refines; simpl; split; auto.
-   rewrite <- X, sok_local_set_sreg. intuition eauto.
-   - destruct REF; intuition eauto.
-   - generalize REF; intros (OKEQ & _). rewrite OKEQ in * |-; erewrite red_PTree_set_refines; eauto.
-Admitted.
+    rewrite <- X, sok_local_set_sreg. intuition eauto.
+    - destruct REF; intuition eauto.
+    - generalize REF; intros (OKEQ & _). rewrite OKEQ in * |-; erewrite red_PTree_set_refines; eauto.
+  + (* may_trap ~> false *)
+    assert (X: sok_local ge sp rs0 m0 (slocal_set_sreg st r (rsv lr st)) <->
+               hsok_local ge sp rs0 m0 {| hsi_smem := hst; hsi_ok_lsval := hsi_ok_lsval hst; hsi_sreg := red_PTree_set r exta hst |}).
+    { 
+      rewrite sok_local_set_sreg; generalize REF.
+      intros (OKeq & MEM & REG & MVALID); rewrite OKeq.
+      unfold hsok_local; simpl; intuition (subst; eauto).
+      assert (X0:hsok_local ge sp rs0 m0 hst). { unfold hsok_local; intuition. }
+      exploit may_trap_correct; eauto.
+      * intro X1; eapply seval_list_sval_inj_not_none; eauto.
+        assert (X2: sok_local ge sp rs0 m0 st). { intuition. }
+        unfold sok_local in X2; intuition eauto.
+      * rewrite <- MEM; eauto.
+    }
+    unfold hsilocal_refines; simpl; split; auto.
+    rewrite <- X, sok_local_set_sreg. intuition eauto.
+    - destruct REF; intuition eauto.
+    - generalize REF; intros (OKEQ & _). rewrite OKEQ in * |-; erewrite red_PTree_set_refines; eauto.
+Qed.
 Global Opaque hslocal_set_sreg.
 Local Hint Resolve hslocal_set_sreg_correct: wlp.
 
@@ -957,24 +961,30 @@ Proof.
   rewrite sok_local_set_sreg; intuition.
 Qed.
 
-Lemma hsiexec_inst_correct_dyn i hst:
-  WHEN hsiexec_inst i hst ~> o THEN forall ge sp rs0 m0 st hst' st'
-    (EQo: o = Some hst')
-    (SIEXEC: siexec_inst i st = Some st')
-    (REF: hsistate_refines_dyn ge sp rs0 m0 hst st),
-    hsistate_refines_dyn ge sp rs0 m0 hst' st'.
+Local Hint Resolve hsist_set_local_correct_stat: core.
+
+Lemma hsiexec_inst_correct i hst:
+  WHEN hsiexec_inst i hst ~> o THEN forall hst' st,
+   o = Some hst' ->
+   exists st', siexec_inst i st = Some st'
+    /\ (forall (REF:hsistate_refines_stat hst st), hsistate_refines_stat hst' st')
+    /\ (forall ge sp rs0 m0 (REF:hsistate_refines_dyn ge sp rs0 m0 hst st), hsistate_refines_dyn ge sp rs0 m0 hst' st').
 Proof.
-  destruct i; simpl; wlp_simplify; try_simplify_someHyps.
-  - (* Iop *)
+  destruct i; simpl; wlp_simplify; try_simplify_someHyps; eexists; intuition eauto.
+  - (* refines_dyn Iop *)
     eapply hsist_set_local_correct_dyn; eauto.
     generalize (sok_local_set_sreg_simp (Rop o)); simpl; eauto.
-  - (* Iload *)
+  - (* refines_dyn Iload *)
     eapply hsist_set_local_correct_dyn; eauto.
     generalize (sok_local_set_sreg_simp (Rload t0 m a)); simpl; eauto.
-  - (* Istore *)
+  - (* refines_dyn Istore *)
     eapply hsist_set_local_correct_dyn; eauto.
     unfold sok_local; simpl; intuition.
-  - (* Icond *)
+  - (* refines_stat Icond *)
+    unfold hsistate_refines_stat, hsiexits_refines_stat in *; simpl; intuition.
+    constructor; simpl; eauto.
+    constructor.
+  - (* refines_dyn Icond *)
     destruct REF as (EXREF & LREF & NEST).
     split.
     + constructor; simpl; auto.
@@ -985,7 +995,7 @@ Proof.
       econstructor; simpl; auto; constructor; auto.
 Qed.
 Global Opaque hsiexec_inst.
-Local Hint Resolve hsiexec_inst_correct_dyn: wlp.
+Local Hint Resolve hsiexec_inst_correct: wlp.
 
 Definition some_or_fail {A} (o: option A) (msg: pstring): ?? A :=
   match o with
@@ -1004,6 +1014,25 @@ Fixpoint hsiexec_path (path:nat) (f: function) (hst: hsistate): ?? hsistate :=
     DO hst1 <~ some_or_fail ohst1 "hsiexec_path.internal_error.2";;
     hsiexec_path p f hst1
   end.
+
+Lemma hsiexec_path_correct path f: forall hst,
+  WHEN hsiexec_path path f hst ~> hst' THEN forall st
+  (RSTAT:hsistate_refines_stat hst st),
+  exists st', siexec_path path f st = Some st'
+    /\ hsistate_refines_stat hst' st'
+    /\ (forall ge sp rs0 m0 (REF:hsistate_refines_dyn ge sp rs0 m0 hst st), hsistate_refines_dyn ge sp rs0 m0 hst' st').
+Proof.
+  induction path; wlp_simplify; try_simplify_someHyps. clear IHpath.
+  generalize RSTAT; intros (PCEQ & _) INSTEQ.
+  rewrite <- PCEQ, INSTEQ; simpl.
+  exploit H0; eauto. clear H0.
+  intros (st0 & SINST & ISTAT & IDYN); erewrite SINST.
+  exploit H1; eauto. clear H1.
+  intros (st' & SPATH & PSTAT & PDYN).
+  eexists; intuition eauto.
+Qed.
+Global Opaque hsiexec_path_correct.
+Local Hint Resolve hsiexec_path_correct: wlp.
 
 Fixpoint hbuiltin_arg (hst: PTree.t hsval) (arg : builtin_arg reg): ?? builtin_arg hsval := 
   match arg with

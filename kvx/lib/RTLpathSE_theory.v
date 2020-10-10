@@ -600,20 +600,19 @@ Proof.
 Qed.
 
 
-Lemma seval_list_sval_inj_not_none ge sp st rs0 m0 rs: forall l,
-  (forall r, List.In r l -> seval_sval ge sp (si_sreg (si_local st) r) rs0 m0 = Some rs # r) ->
-  seval_list_sval ge sp (list_sval_inj (map (si_sreg (si_local st)) l)) rs0 m0 = None ->
-  False.
+Lemma seval_list_sval_inj_not_none ge sp st rs0 m0: forall l,
+  (forall r, List.In r l -> seval_sval ge sp (si_sreg st r) rs0 m0 = None -> False) ->
+  seval_list_sval ge sp (list_sval_inj (map (si_sreg st) l)) rs0 m0 = None -> False.
 Proof.
   induction l.
-  - intros. simpl in H0. discriminate.
+  - intuition discriminate.
   - intros ALLR. simpl.
     inversion_SOME v.
     + intro SVAL. inversion_SOME lv; [discriminate|].
-      assert (forall r : reg, In r l -> seval_sval ge sp (si_sreg (si_local st) r) rs0 m0 = Some rs # r).
+      assert (forall r : reg, In r l -> seval_sval ge sp (si_sreg st r) rs0 m0 = None -> False).
       { intros r INR. eapply ALLR. right. assumption. }
       intro SVALLIST. intro. eapply IHl; eauto.
-    + intros. exploit (ALLR a); [constructor; eauto|]. congruence.
+    + intros. exploit (ALLR a); simpl; eauto.
 Qed.
 
 Lemma siexec_inst_correct ge sp i st rs0 m0 rs m:
@@ -655,7 +654,8 @@ Proof.
           constructor; constructor; simpl; auto. congruence. intro r0.
           destruct (Pos.eq_dec r r0); [|rewrite Regmap.gso; auto].
           subst; rewrite Regmap.gss; simpl.
-          inversion_SOME args; intros ARGS; [|exploit seval_list_sval_inj_not_none; eauto; contradiction].
+          inversion_SOME args; intros ARGS.
+          2: { exploit seval_list_sval_inj_not_none; eauto; intuition congruence. }
           exploit seval_list_sval_inj; eauto. intro ARGS'. erewrite ARGS in ARGS'. inv ARGS'. rewrite ADD.
           inversion_SOME m2. intro SMEM.
           assert (m = m2) by congruence. subst. rewrite LOAD. reflexivity.
