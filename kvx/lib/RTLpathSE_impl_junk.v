@@ -585,21 +585,6 @@ Qed.
 Global Opaque hlist_args.
 Local Hint Resolve hlist_args_correct: wlp.
 
-(*
-Lemma hlist_args_correct (hst:hsistate_local) l:
-  WHEN hlist_args hst l ~> lhsv THEN forall ge sp rs0 m0 st,
-    hsilocal_refines ge sp rs0 m0 hst st ->
-    hsok_local ge sp rs0 m0 hst  ->
-    list_sval_refines ge sp rs0 m0 lhsv (list_sval_inj (List.map (si_sreg st) l)).
-Proof.
-  induction l; wlp_simplify.
-  assert (X: hsilocal_refines ge sp rs0 m0 hst st); eauto.
-  destruct X; intuition.
-Qed.
-Global Opaque hlist_args.
-Local Hint Resolve hlist_args_correct: wlp.
-*)
-
 (** ** Assignment of memory *)
 Definition hslocal_set_smem (hst:hsistate_local) hm :=
   {| hsi_smem := hm;
@@ -832,6 +817,8 @@ Proof.
     destruct (seval_smem _ _ _ _) as [m|] eqn: Hm; try congruence.
     destruct (Mem.loadv _ _ _); try congruence.
 Qed.
+Global Opaque simplify.
+Local Hint Resolve simplify_correct: wlp.
 
 Definition red_PTree_set (r: reg) (hsv: hsval) (hst: PTree.t hsval): PTree.t hsval :=
   match hsv with
@@ -853,13 +840,25 @@ Proof.
   - rewrite PTree.gro, PTree.gso; simpl; auto.
 Qed.
 
-(* TODO: a revoir --- simplifier! 
-Lemma sok_local_set_sreg ge sp rs0 m0 st r (rsv:root_sval) lr sv':
- (sok_local ge sp rs0 m0 st -> seval_sval ge sp sv' rs0 m0 = seval_sval ge sp (rsv lr st) rs0 m0) ->
-  sok_local ge sp rs0 m0 (slocal_set_sreg st r sv')
-  <-> (sok_local ge sp rs0 m0 st /\ seval_sval ge sp sv' rs0 m0 <> None).
+Lemma red_PTree_set_refines (r r0:reg) hsv hst sv st ge sp rs0 m0:
+ hsilocal_refines ge sp rs0 m0 hst st ->
+ sval_refines ge sp rs0 m0 hsv sv ->
+ hsok_local ge sp rs0 m0 hst ->
+ hsi_sreg_eval ge sp (red_PTree_set r hsv hst) r0 rs0 m0 = seval_sval ge sp (if Pos.eq_dec r r0 then sv else si_sreg st r0) rs0 m0.
 Proof.
-  unfold slocal_set_sreg, sok_local; simpl; intro SV'; split.
+  intros; rewrite red_PTree_set_correct.
+  exploit hsilocal_refines_sreg; eauto.
+  unfold hsi_sreg_eval.
+  destruct (Pos.eq_dec r r0); auto.
+  - subst. rewrite PTree.gss; simpl; auto.
+  - rewrite PTree.gso; simpl; eauto.
+Qed.
+
+Lemma sok_local_set_sreg (rsv:root_sval) ge sp rs0 m0 st r lr:
+  sok_local ge sp rs0 m0 (slocal_set_sreg st r (rsv lr st))
+  <-> (sok_local ge sp rs0 m0 st /\ seval_sval ge sp (rsv lr st) rs0 m0 <> None).
+Proof.
+  unfold slocal_set_sreg, sok_local; simpl; split.
   + intros ((SVAL0 & PRE) & SMEM & SVAL).
     repeat (split; try tauto).
     - intros r0; generalize (SVAL r0); clear SVAL; destruct (Pos.eq_dec r r0); try congruence.
@@ -868,7 +867,6 @@ Proof.
     repeat (split; try tauto; eauto).
     intros r0;  destruct (Pos.eq_dec r r0); try congruence.
 Qed.
-*)
 
 Definition hslocal_set_sreg (hst: hsistate_local) (r: reg) (rsv: root_sval) (lr: list reg): ?? hsistate_local :=
   DO ok_lhsv <~
@@ -882,7 +880,6 @@ Definition hslocal_set_sreg (hst: hsistate_local) (r: reg) (rsv: root_sval) (lr:
          hsi_ok_lsval := ok_lhsv;
          hsi_sreg := red_PTree_set r simp (hsi_sreg hst) |}.
 
-
 Lemma hslocal_set_sreg_correct hst r rsv lr:
   WHEN hslocal_set_sreg hst r rsv lr ~> hst' THEN forall ge sp rs0 m0 st
     (REF: hsilocal_refines ge sp rs0 m0 hst st),
@@ -891,15 +888,33 @@ Proof.
   wlp_simplify.
   + assert (X: sok_local ge sp rs0 m0 (slocal_set_sreg st r (rsv lr st)) <->
                hsok_local ge sp rs0 m0 {| hsi_smem := hst; hsi_ok_lsval := exta :: hsi_ok_lsval hst; hsi_sreg := red_PTree_set r exta0 hst |}).
-   { admit . }
-   unfold hsilocal_refines; split; auto.
-   
-   
+   { rewrite sok_local_set_sreg; generalize REF.
+     intros (OKeq & MEM & REG & MVALID); rewrite OKeq; clear OKeq.
+     unfold hsok_local; simpl; intuition (subst; eauto);
+     erewrite <- H0 in *; eauto; unfold hsok_local; simpl; intuition eauto.
+   }
+   unfold hsilocal_refines; simpl; split; auto.
+   rewrite <- X, sok_local_set_sreg. intuition eauto.
+   - destruct REF; intuition eauto.
+   - generalize REF; intros (OKEQ & _). rewrite OKEQ in * |-; erewrite red_PTree_set_refines; eauto.
+  + assert (X: sok_local ge sp rs0 m0 (slocal_set_sreg st r (rsv lr st)) <->
+               hsok_local ge sp rs0 m0 {| hsi_smem := hst; hsi_ok_lsval := hsi_ok_lsval hst; hsi_sreg := red_PTree_set r exta hst |}).
+    { 
+     rewrite sok_local_set_sreg; generalize REF.
+     intros (OKeq & MEM & REG & MVALID); rewrite OKeq.
+     unfold hsok_local; simpl; intuition (subst; eauto).
+     assert (X0:hsok_local ge sp rs0 m0 hst). { unfold hsok_local; intuition. } 
+     exploit may_trap_correct; eauto.
+     intro X1. eapply seval_list_sval_inj_not_none. (* FIXME:  seval_list_sval_inj_not_none *)
+     admit.
+    }
+    unfold hsilocal_refines; simpl; split; auto.
+   rewrite <- X, sok_local_set_sreg. intuition eauto.
+   - destruct REF; intuition eauto.
+   - generalize REF; intros (OKEQ & _). rewrite OKEQ in * |-; erewrite red_PTree_set_refines; eauto.
 Admitted.
 Global Opaque hslocal_set_sreg.
 Local Hint Resolve hslocal_set_sreg_correct: wlp.
-
-
 
 (** ** Execution of one instruction *)
 
@@ -935,6 +950,13 @@ Lemma seval_condition_refines hst st ge sp cond hargs args rs m:
   rewrite LR, <- MEMEQ; auto.
 Qed.
 
+Lemma sok_local_set_sreg_simp (rsv:root_sval) ge sp rs0 m0 st r lr:
+  sok_local ge sp rs0 m0 (slocal_set_sreg st r (rsv lr st))
+  -> sok_local ge sp rs0 m0 st.
+Proof.
+  rewrite sok_local_set_sreg; intuition.
+Qed.
+
 Lemma hsiexec_inst_correct_dyn i hst:
   WHEN hsiexec_inst i hst ~> o THEN forall ge sp rs0 m0 st hst' st'
     (EQo: o = Some hst')
@@ -945,16 +967,10 @@ Proof.
   destruct i; simpl; wlp_simplify; try_simplify_someHyps.
   - (* Iop *)
     eapply hsist_set_local_correct_dyn; eauto.
-    unfold sok_local; simpl; intros (PRE & MEM & REG).
-    intuition.
-    generalize (REG r0); clear REG.
-    destruct (Pos.eq_dec r r0); simpl; intuition (subst; eauto).
+    generalize (sok_local_set_sreg_simp (Rop o)); simpl; eauto.
   - (* Iload *)
     eapply hsist_set_local_correct_dyn; eauto.
-    unfold sok_local; simpl; intros (PRE & MEM & REG).
-    intuition.
-    generalize (REG r0); clear REG.
-    destruct (Pos.eq_dec r r0); simpl; intuition (subst; eauto).
+    generalize (sok_local_set_sreg_simp (Rload t0 m a)); simpl; eauto.
   - (* Istore *)
     eapply hsist_set_local_correct_dyn; eauto.
     unfold sok_local; simpl; intuition.
