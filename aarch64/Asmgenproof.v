@@ -977,6 +977,20 @@ Qed.
 
 Ltac next_stuck_cong := try (unfold Next, Stuck in *; congruence).
 
+Lemma load_preserved n rs1 m1 rs1' m1' rs2 m2 rd chk f a:
+  match_internal n (State rs1 m1) (State rs2 m2) ->
+  exec_load lk chk f a rd rs1 m1 = Next rs1' m1' ->
+  exists (rs2' : regset) (m2' : mem), Asm.exec_load tge chk f a rd rs2 m2 = Next rs2' m2'.
+Proof.
+  intros.
+  unfold exec_load, Asm.exec_load in *.
+  inversion H as [n0 r1 mx1 r2 mx2 EQM EQR EQPC]; subst.
+  rewrite <- (eval_addressing_preserved a rs1 rs2); auto.
+  destruct (Mem.loadv _ _ _).
+  + inversion H; auto. repeat (econstructor; eauto).
+  + next_stuck_cong.
+Qed.
+
 Lemma exec_basic_simulation:
   forall tf n rs1 m1 rs1' m1' rs2 m2 bi tbi
   (BASIC: exec_basic lk ge bi rs1 m1 = Next rs1' m1')
