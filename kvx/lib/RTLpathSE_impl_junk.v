@@ -2200,8 +2200,11 @@ Proof.
   exploit H2; clear H2. 1-3: wlp_simplify.
   intros (st2 & SEXEC2 & REF2). try_simplify_someHyps.
   exploit H3; clear H3. 1-3: wlp_simplify.
-  
-Admitted.
+  intros (st3 & SEXEC3 & REF3). try_simplify_someHyps.
+  eexists. split; eauto.
+  intros ctx.
+  eapply hsstate_simu_core_correct; eauto.
+Qed.
 Global Opaque simu_check_single.
 Global Hint Resolve simu_check_single_correct: wlp.
 
