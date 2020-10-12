@@ -479,9 +479,11 @@ End HFINAL_REFINES.
 
 Definition hsstate_refines (hst: hsstate) (st:sstate): Prop :=
    hsistate_refines_stat (hinternal hst) (internal st)
-  /\ (forall ge sp rs0 m0, hsistate_refines_dyn ge sp rs0 m0 (hinternal hst) (internal st)
-                        /\ hfinal_refines ge sp rs0 m0 (hfinal hst) (final st))
-.
+  /\ (forall ge sp rs0 m0, hsistate_refines_dyn ge sp rs0 m0 (hinternal hst) (internal st))
+  /\ forall ge sp rs0 m0, 
+      hsok_local ge sp rs0 m0 (hsi_local (hinternal hst)) (* hypothesis added by Sylvain, because needed to prove hsexec_correct ! *) 
+      -> hfinal_refines ge sp rs0 m0 (hfinal hst) (final st).
+
 (** * Implementation of symbolic execution *)
 Section CanonBuilding.
 
@@ -1309,12 +1311,7 @@ Proof.
    rewrite <- EQPC, H3; clear H3.
    erewrite hsiexec_inst_None_correct; eauto.
    eexists; intuition (simpl; eauto).
-   eapply H5; eauto. (* ISSUE HERE ! We cannot prove this. The definition of hsstate_refines seems too strong *)
-(*
-   exploit DREF; eauto.
-   intros (_ & (OKEQ & _ & _) & _).  
-*)
-Admitted.
+Qed.
 
 Global Opaque hsexec.
 
@@ -1788,6 +1785,11 @@ Proof.
   erewrite list_sval_eval_preserved; eauto.
 Qed.
 
+Lemma seval_list_builtin_sval_preserved ge ge' sp lsv rs0 m0:
+   (forall s : ident, Genv.find_symbol ge' s = Genv.find_symbol ge s) ->
+   seval_list_builtin_sval ge sp lsv rs0 m0 =  seval_list_builtin_sval ge' sp lsv rs0 m0.
+Admitted. (* TODO *)
+
 Lemma barg_proj_refines_eq ge ge' sp rs0 m0:
   (forall s, Genv.find_symbol ge s = Genv.find_symbol ge' s) ->
   forall lhsv lsv, bargs_refines ge sp rs0 m0 lhsv lsv ->
@@ -1797,7 +1799,8 @@ Lemma barg_proj_refines_eq ge ge' sp rs0 m0:
 Proof.
   unfold bargs_refines; intros GFS lhsv lsv H lhsv' lsv' H' H0.
   erewrite <- H, H0.
-Admitted.
+  erewrite seval_list_builtin_sval_preserved; eauto.
+Qed.
 
 Lemma sval_refines_proj ge ge' sp rs m hsv sv hsv' sv':
   (forall s, Genv.find_symbol ge s = Genv.find_symbol ge' s) ->
@@ -1900,10 +1903,12 @@ Proof.
   assert (PCEQ: dm ! (hsi_pc hst2) = Some (hsi_pc hst1)) by apply SCORE.
   eapply hsistate_simu_core_correct in SCORE.
   eapply hfinal_simu_core_correct in FSIMU; eauto.
-  constructor; [apply SCORE; auto|]. 1-2: eassumption.
-  destruct SREF1 as (PC1 & _). destruct SREF2 as (PC2 & _). rewrite <- PC1. rewrite <- PC2.
-  eapply FSIMU.
-Qed.
+  constructor; auto.
+  - destruct SREF1 as (PC1 & _). destruct SREF2 as (PC2 & _). rewrite <- PC1. rewrite <- PC2.
+    eapply FSIMU.
+  - admit. (* ISSUE here *)
+  - admit. (* ISSUE here *)
+Admitted.
 
 (** * Implementing the simulation test with concrete hash-consed symbolic execution *)
 
