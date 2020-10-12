@@ -1652,8 +1652,8 @@ Arguments simu_proof_context: clear implicits.
 
 (* NOTE: a pure semantic definition on [sistate], for a total freedom in refinements *)
 Definition sistate_simu (dm: PTree.t node) (f: RTLpath.function) (st1 st2: sistate) (ctx: simu_proof_context f): Prop :=
-  forall is1, ssem_internal (the_ge1 ctx) (the_sp ctx) st1 (the_rs0 ctx) (the_m0 ctx) is1 -> 
-  exists is2, ssem_internal (the_ge2 ctx) (the_sp ctx) st2 (the_rs0 ctx) (the_m0 ctx) is2 
+  forall is1, ssem_internal (the_ge1 ctx) (the_sp ctx) st1 (the_rs0 ctx) (the_m0 ctx) is1 ->
+  exists is2, ssem_internal (the_ge2 ctx) (the_sp ctx) st2 (the_rs0 ctx) (the_m0 ctx) is2
               /\ istate_simu f dm is1 is2.
 
 Definition opt_simu {A} (o1: option A) (o2: option A) :=
@@ -1854,7 +1854,10 @@ Inductive sfval_simu (dm: PTree.t node) (f: RTLpath.function) (opc1 opc2: node) 
 
 Definition sstate_simu dm f (s1 s2: sstate) (ctx: simu_proof_context f): Prop :=
        sistate_simu dm f s1.(internal) s2.(internal) ctx
-    /\ sfval_simu dm f s1.(si_pc) s2.(si_pc) ctx s1.(final) s2.(final).
+    /\ forall is1, 
+           ssem_internal (the_ge1 ctx) (the_sp ctx) s1 (the_rs0 ctx) (the_m0 ctx) is1 -> 
+           is1.(icontinue) = true ->
+           sfval_simu dm f s1.(si_pc) s2.(si_pc) ctx s1.(final) s2.(final).
 
 Definition sexec_simu dm (f1 f2: RTLpath.function) pc1 pc2: Prop :=
     forall st1, sexec f1 pc1 = Some st1 -> 
@@ -1899,4 +1902,3 @@ Definition siexit_simu (dm: PTree.t node) (f: RTLpath.function) (ctx: simu_proof
 
 Definition siexits_simu (dm: PTree.t node) (f: RTLpath.function) (lse1 lse2: list sistate_exit) (ctx: simu_proof_context f) :=
   list_forall2 (siexit_simu dm f ctx) lse1 lse2.
-

@@ -1901,14 +1901,21 @@ Proof.
   intros (SCORE & FSIMU). intros st1 st2 HREF1 HREF2.
   destruct HREF1 as (SREF1 & DREF1 & FREF1). destruct HREF2 as (SREF2 & DREF2 & FREF2).
   assert (PCEQ: dm ! (hsi_pc hst2) = Some (hsi_pc hst1)) by apply SCORE.
-  eapply hsistate_simu_core_correct in SCORE.
-  eapply hfinal_simu_core_correct in FSIMU; eauto.
+  generalize SCORE. intro SIMU; eapply hsistate_simu_core_correct in SIMU; eauto.
   constructor; auto.
+  intros is1 SEM1 CONT1.
+  unfold hsistate_simu in SIMU. exploit SIMU; clear SIMU; eauto.
+  unfold istate_simu, ssem_internal in *; intros (is2 & SEM2 & SIMU).
+  rewrite! CONT1 in *. destruct SIMU as (CONT2 & _).
+  rewrite! CONT1, <- CONT2 in *.
+  destruct SEM1 as (SEM1 & _ & _).
+  destruct SEM2 as (SEM2 & _ & _).
+  eapply hfinal_simu_core_correct in FSIMU; eauto.
   - destruct SREF1 as (PC1 & _). destruct SREF2 as (PC2 & _). rewrite <- PC1. rewrite <- PC2.
     eapply FSIMU.
-  - admit. (* ISSUE here *)
-  - admit. (* ISSUE here *)
-Admitted.
+  - eapply FREF1. exploit DREF1. intros (_ & (OK & _) & _). rewrite <- OK. eapply ssem_local_sok; eauto.
+  - eapply FREF2. exploit DREF2. intros (_ & (OK & _) & _). rewrite <- OK. eapply ssem_local_sok; eauto.
+Qed.
 
 (** * Implementing the simulation test with concrete hash-consed symbolic execution *)
 
