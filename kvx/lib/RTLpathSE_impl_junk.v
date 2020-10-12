@@ -287,8 +287,6 @@ Proof.
 Qed.
 Local Hint Resolve hsmem_set_hid_correct: core.
 
-
-
 Definition hsi_sreg_proj (hst: PTree.t hsval) r: sval :=
    match PTree.get r hst with
    | None => Sinput r
@@ -1033,6 +1031,13 @@ Definition hsiexec_inst (i: instruction) (hst: hsistate): ?? (option hsistate) :
   | _ => RET None (* TODO jumptable ? *)
   end.
 
+
+Remark hsiexec_inst_None_correct i hst:
+  WHEN hsiexec_inst i hst ~> o THEN forall st, o = None -> siexec_inst i st = None.
+Proof.
+  destruct i; wlp_simplify; congruence.
+Qed.
+
 Lemma seval_condition_refines hst st ge sp cond hargs args rs m:
   hsok_local ge sp rs m hst -> 
   hsilocal_refines ge sp rs m hst st ->
@@ -1086,6 +1091,7 @@ Proof.
 Qed.
 Global Opaque hsiexec_inst.
 Local Hint Resolve hsiexec_inst_correct: wlp.
+
 
 Definition some_or_fail {A} (o: option A) (msg: pstring): ?? A :=
   match o with
@@ -1148,25 +1154,16 @@ Fixpoint hbuiltin_arg (hst: PTree.t hsval) (arg : builtin_arg reg): ?? builtin_a
   end.
 
 Lemma hbuiltin_arg_correct hst arg:
-  WHEN hbuiltin_arg hst arg ~> hargs THEN forall ge sp rs0 m0 (f: reg -> sval) v m
+  WHEN hbuiltin_arg hst arg ~> hargs THEN forall ge sp rs0 m0 (f: reg -> sval)
     (RR: forall r, hsi_sreg_eval ge sp hst r rs0 m0 = seval_sval ge sp (f r) rs0 m0),
-    (seval_builtin_arg ge sp m rs0 m0 (builtin_arg_map hsval_proj hargs) v <-> seval_builtin_arg ge sp m rs0 m0 (builtin_arg_map f arg) v).
+    seval_builtin_sval ge sp (builtin_arg_map hsval_proj hargs) rs0 m0 = seval_builtin_sval ge sp (builtin_arg_map f arg) rs0 m0.
 Proof.
-  unfold hbuiltin_arg; induction arg; wlp_simplify.
-  + inversion H0. subst; econstructor. erewrite <- H; eauto.
-  + inversion H0. subst; econstructor. erewrite H; eauto.
-  + inversion H1. subst; econstructor.
-    * erewrite <- H; eauto.
-    * erewrite <- H0; eauto.
-  + inversion H1. subst; econstructor.
-    * erewrite H; eauto.
-    * erewrite H0; eauto.
-  + inversion H1. subst; econstructor.
-    * erewrite <- H; eauto.
-    * erewrite <- H0; eauto.
-  + inversion H1. subst; econstructor.
-    * erewrite H; eauto.
-    * erewrite H0; eauto.
+  induction arg; wlp_simplify.
+  + erewrite H; eauto.
+  + erewrite H; eauto.
+    erewrite H0; eauto.
+  + erewrite H; eauto.
+    erewrite H0; eauto.
 Qed.
 Global Opaque hbuiltin_arg.
 Local Hint Resolve hbuiltin_arg_correct: wlp.
@@ -1184,18 +1181,11 @@ Lemma hbuiltin_args_correct hst args:
   WHEN hbuiltin_args hst args ~> hargs THEN forall ge sp rs0 m0 (f: reg -> sval)
     (RR: forall r, hsi_sreg_eval ge sp hst r rs0 m0 = seval_sval ge sp (f r) rs0 m0),
     bargs_refines ge sp rs0 m0 hargs (List.map (builtin_arg_map f) args).
-Admitted.
-(* A REVOIR
 Proof.
-  unfold hbuiltin_args, bargs_refines, seval_builtin_args; induction args; wlp_simplify.
-  + inversion H1. subst; econstructor.
-    * erewrite <- H; eauto.
-    * erewrite <- H0; eauto.
-  + inversion H1. subst; econstructor.
-    * erewrite H; eauto.
-    * erewrite H0; eauto.
+  unfold bargs_refines, seval_builtin_args; induction args; wlp_simplify.
+  erewrite H; eauto.
+  erewrite H0; eauto.
 Qed.
-*)
 Global Opaque hbuiltin_args.
 Local Hint Resolve hbuiltin_args_correct: wlp.
 
@@ -1239,13 +1229,47 @@ Definition hsexec_final (i: instruction) (hst: PTree.t hsval): ?? hsfval :=
   | _ => RET (HSnone)
   end.
 
+Lemma hsexec_final_correct (hsl: hsistate_local) i:
+  WHEN hsexec_final i hsl ~> hsf THEN forall ge sp rs0 m0 sl
+   (OK:  hsok_local ge sp rs0 m0 hsl)
+   (REF: hsilocal_refines ge sp rs0 m0 hsl sl),
+   hfinal_refines ge sp rs0 m0 hsf (sexec_final i sl).
+Proof.
+  destruct i; wlp_simplify; try econstructor; simpl; eauto.
+Qed.
+Global Opaque hsexec_final.
+Local Hint Resolve hsexec_final_correct: wlp.
+
 Definition init_hsistate_local (_:unit): ?? hsistate_local
   := DO hm <~ hSinit ();;
      RET {| hsi_smem := hm; hsi_ok_lsval := nil; hsi_sreg := PTree.empty hsval |}.
 
+Lemma init_hsistate_local_correct:
+  WHEN init_hsistate_local () ~> hsl THEN forall ge sp rs0 m0,
+  hsilocal_refines ge sp rs0 m0 hsl init_sistate_local.
+Proof.
+  unfold hsilocal_refines; wlp_simplify.
+  - unfold hsok_local; simpl; intuition. erewrite H in *; congruence.
+  - unfold hsok_local, sok_local; simpl in *; intuition; try congruence.
+  - unfold hsi_sreg_eval, hsi_sreg_proj. rewrite PTree.gempty. reflexivity.
+  - try_simplify_someHyps.
+Qed.
+Global Opaque init_hsistate_local.
+Local Hint Resolve init_hsistate_local_correct: wlp.
+
 Definition init_hsistate pc: ?? hsistate
   := DO hst <~ init_hsistate_local ();;
      RET {| hsi_pc := pc; hsi_exits := nil; hsi_local := hst |}.
+
+Lemma init_hsistate_correct pc:
+  WHEN init_hsistate pc ~> hst THEN
+      hsistate_refines_stat hst (init_sistate pc)
+   /\ forall ge sp rs0 m0, hsistate_refines_dyn ge sp rs0 m0 hst (init_sistate pc).
+Proof.
+  unfold hsistate_refines_stat, hsistate_refines_dyn, hsiexits_refines_dyn; wlp_simplify; constructor.
+Qed.
+Global Opaque init_hsistate.
+Local Hint Resolve init_hsistate_correct: wlp.
 
 Definition hsexec (f: function) (pc:node): ?? hsstate :=
   DO path <~ some_or_fail ((fn_path f)!pc) "hsexec.internal_error.1";;
@@ -1262,7 +1286,36 @@ Definition hsexec (f: function) (pc:node): ?? hsstate :=
 Lemma hsexec_correct_aux f pc:
   WHEN hsexec f pc ~> hst THEN
   exists st, sexec f pc = Some st /\ hsstate_refines hst st.
+Proof.
+  unfold hsstate_refines, sexec; wlp_simplify.
+  - (* Some *)
+   rewrite H; clear H.
+   exploit H0; clear H0; eauto.
+   intros (st0 & EXECPATH & SREF & DREF).
+   rewrite EXECPATH; clear EXECPATH.
+   generalize SREF. intros (EQPC & _).
+   rewrite <- EQPC, H3; clear H3.
+   exploit H4; clear H4; eauto.
+   intros (st' & EXECL & SREF' & DREF').
+   try_simplify_someHyps.
+   eexists; intuition (simpl; eauto).
+   constructor.
+  - (* None *)
+   rewrite H; clear H H4.
+   exploit H0; clear H0; eauto.
+   intros (st0 & EXECPATH & SREF & DREF).
+   rewrite EXECPATH; clear EXECPATH.
+   generalize SREF. intros (EQPC & _).
+   rewrite <- EQPC, H3; clear H3.
+   erewrite hsiexec_inst_None_correct; eauto.
+   eexists; intuition (simpl; eauto).
+   eapply H5; eauto. (* ISSUE HERE ! We cannot prove this. The definition of hsstate_refines seems too strong *)
+(*
+   exploit DREF; eauto.
+   intros (_ & (OKEQ & _ & _) & _).  
+*)
 Admitted.
+
 Global Opaque hsexec.
 
 End CanonBuilding.
