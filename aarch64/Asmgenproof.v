@@ -1051,13 +1051,25 @@ Ltac reg_rwrt :=
 Ltac destruct_reg_inv :=
   repeat match goal with
   | [ H : match ?reg with _ => _ end = _ |- _ ]
-      => destruct reg; try congruence; try inv_ok_eq; try reg_rwrt
+      => simpl in *; destruct reg; try congruence; try inv_ok_eq; try reg_rwrt
   end.
 
 Ltac destruct_reg_size :=
   repeat match goal with
   | [ |- context [ match ?reg with _ => _ end = _ ] ]
       => destruct reg; try congruence
+  end.
+
+Ltac find_rwrt_ag :=
+  match goal with
+  | [ AG: forall r, r <> ?PC -> _ r = _ r |- _ ]
+      => repeat rewrite <- AG; try congruence
+  end.
+
+Ltac inv_matchi :=
+  match goal with
+  | [ MATCHI : match_internal _ _ _ |- _ ]
+      => inversion MATCHI; subst; find_rwrt_ag
   end.
 
 Lemma exec_basic_simulation:
@@ -1074,20 +1086,28 @@ Proof.
   destruct bi.
   - (* PArith *)
     simpl in *; destruct i.
-    + (* Padrp *)
-      destruct i; monadInv TRANSBI;
-      destruct rd as [[r|]|]; try congruence; inversion EQ; subst;
-      exploit next_inst_preserved; eauto;
-      intros; simpl in *; try destruct sz; eauto.
-    + (* Pmovz *)
+    + (* PArithP *)
       destruct i;
-      try ( destruct sumbool_rec; try congruence);
-      try (monadInv TRANSBI; simpl in *; destruct rd; try congruence; inversion EQ; subst);
+      monadInv TRANSBI;
       try (destruct_reg_inv);
-      try (inversion MATCHI; subst; rewrite <- AG; try congruence);
+      exploit next_inst_preserved; eauto;
+      try (destruct_reg_size).
+    + (* PArithPP *)
+      destruct i;
+      try (destruct sumbool_rec; try congruence);
+      try (monadInv TRANSBI);
+      try (destruct_reg_inv);
+      try (inv_matchi);
       try (exploit next_inst_preserved; eauto);
       try (destruct_reg_size).
-    + 
+    + (* PArithPPP *)
+      destruct i;
+      try (monadInv TRANSBI);
+      try (destruct_reg_inv);
+      try (inv_matchi);
+      try (exploit next_inst_preserved; eauto);
+      try (destruct_reg_size).
+    + (* PArithRR0R *)
 
       all:admit.
     all:admit.
