@@ -800,7 +800,7 @@ Proof.
       * destruct svos0; try discriminate. destruct ros; try contradiction.
         destruct ros0; try contradiction. constructor.
         simpl in SVOSEQ. inv SVOSEQ. congruence.
-    + erewrite list_proj_refines_eq; eauto. constructor.
+    + erewrite list_proj_refines_eq; eauto.
   (* Stailcall *)
   - rename H3 into SREF1. rename H4 into LREF1.
     destruct hf2; try (inv CORE; fail). inv FREF2.
@@ -817,7 +817,7 @@ Proof.
       * destruct svos0; try discriminate. destruct ros; try contradiction.
         destruct ros0; try contradiction. constructor.
         simpl in SVOSEQ. inv SVOSEQ. congruence.
-    + erewrite list_proj_refines_eq; eauto. constructor.
+    + erewrite list_proj_refines_eq; eauto.
   (* Sbuiltin *)
   - rename H4 into BREF1. destruct hf2; try (inv CORE; fail). inv FREF2.
     rename H4 into BREF2. inv CORE. destruct H0 as (? & ? & ?). subst.
@@ -826,14 +826,13 @@ Proof.
   (* Sjumptable *)
   - rename H2 into SREF1. destruct hf2; try contradiction. inv FREF2.
     rename H2 into SREF2. destruct CORE as (A & B). constructor; [assumption|].
-    erewrite sval_refines_proj; eauto. constructor.
+    erewrite sval_refines_proj; eauto.
   (* Sreturn *)
   - rename H0 into SREF1.
     destruct hf2; try discriminate. inv CORE.
     inv FREF2. destruct osv; destruct res; inv SREF1.
     + destruct res0; try discriminate. destruct osv0; inv H1.
       constructor. simpl in H0. inv H0. erewrite sval_refines_proj; eauto.
-      constructor.
     + destruct res0; try discriminate. destruct osv0; inv H1. constructor.
 Qed.
 

@@ -1656,19 +1656,9 @@ Definition sistate_simu (dm: PTree.t node) (f: RTLpath.function) (st1 st2: sista
   exists is2, ssem_internal (the_ge2 ctx) (the_sp ctx) st2 (the_rs0 ctx) (the_m0 ctx) is2
               /\ istate_simu f dm is1 is2.
 
-Definition opt_simu {A} (o1: option A) (o2: option A) :=
-  o1 <> None -> o2 = o1.
-
-Lemma opt_simu_Some {A} (a:A) (o1: option A) (o2: option A):
- opt_simu o1 o2 -> o1 = Some a -> o2 = Some a.
-Proof.
-  unfold opt_simu. intros H1 H2; subst; rewrite H1; congruence.
-Qed.
-
 Inductive svident_simu (f: RTLpath.function) (ctx: simu_proof_context f): (sval + ident) -> (sval + ident) -> Prop :=
   | Sleft_simu sv1 sv2:
-     opt_simu (seval_sval (the_ge1 ctx) (the_sp ctx) sv1 (the_rs0 ctx) (the_m0 ctx)) 
-              (seval_sval (the_ge2 ctx) (the_sp ctx) sv2 (the_rs0 ctx) (the_m0 ctx))
+     (seval_sval (the_ge1 ctx) (the_sp ctx) sv1 (the_rs0 ctx) (the_m0 ctx)) = (seval_sval (the_ge2 ctx) (the_sp ctx) sv2 (the_rs0 ctx) (the_m0 ctx))
      -> svident_simu f ctx (inl sv1) (inl sv2)
   | Sright_simu id1 id2:
      id1 = id2
@@ -1797,25 +1787,25 @@ Qed.
 
 Lemma seval_builtin_sval_correct ge sp m rs0 m0 v bs2: forall bs1,
   seval_builtin_arg ge sp m rs0 m0 bs1 v ->
-  opt_simu (seval_builtin_sval ge sp bs1 rs0 m0) (seval_builtin_sval ge sp bs2 rs0 m0) ->
+  (seval_builtin_sval ge sp bs1 rs0 m0) = (seval_builtin_sval ge sp bs2 rs0 m0) ->
   seval_builtin_arg ge sp m rs0 m0 bs2 v.
 Proof.
   induction 1.
-  - simpl. rewrite H. intros. lapply H0; [| discriminate]; clear H0; intro H0.
+  - simpl. rewrite H. intros. destruct bs2; simpl in *; try congruence.
 Admitted.
 
 Lemma seval_list_builtin_sval_correct ge sp m rs0 m0 vargs: forall lbs1,
   seval_builtin_args ge sp m rs0 m0 lbs1 vargs ->
-  forall lbs2, opt_simu (seval_list_builtin_sval ge sp lbs1 rs0 m0) (seval_list_builtin_sval ge sp lbs2 rs0 m0) ->
+  forall lbs2, (seval_list_builtin_sval ge sp lbs1 rs0 m0) = (seval_list_builtin_sval ge sp lbs2 rs0 m0) ->
   seval_builtin_args ge sp m rs0 m0 lbs2 vargs.
 Proof.
   induction 1.
-  - simpl. intros. unfold opt_simu in H. lapply H; [|discriminate]; clear H; intro H.
+  - simpl. intros.
     exploit seval_list_builtin_sval_nil; eauto. intro. subst. constructor.
   - eapply seval_builtin_arg_sval in H. destruct H as (ba & A & B).
     eapply seval_builtin_args_sval in H0. destruct H0 as (lba & A' & B').
     intros. destruct lbs2.
-    + simpl in H. rewrite A in H. rewrite A' in H. lapply H; [|discriminate]; clear H; intro H.
+    + simpl in H. rewrite A in H. rewrite A' in H.
       discriminate.
     + constructor. 2: apply IHlist_forall2. 2: admit.
 Admitted.
@@ -1828,28 +1818,28 @@ Inductive sfval_simu (dm: PTree.t node) (f: RTLpath.function) (opc1 opc2: node) 
   | Scall_simu sig svos1 svos2 lsv1 lsv2 res pc1 pc2:
       dm!pc2 = Some pc1 ->
       svident_simu f ctx svos1 svos2 ->
-      opt_simu (seval_list_sval (the_ge1 ctx) (the_sp ctx) lsv1 (the_rs0 ctx) (the_m0 ctx))
-               (seval_list_sval (the_ge2 ctx) (the_sp ctx) lsv2 (the_rs0 ctx) (the_m0 ctx)) ->
+      (seval_list_sval (the_ge1 ctx) (the_sp ctx) lsv1 (the_rs0 ctx) (the_m0 ctx))
+      = (seval_list_sval (the_ge2 ctx) (the_sp ctx) lsv2 (the_rs0 ctx) (the_m0 ctx)) ->
       sfval_simu dm f opc1 opc2 ctx (Scall sig svos1 lsv1 res pc1) (Scall sig svos2 lsv2 res pc2)
   | Stailcall_simu sig svos1 svos2 lsv1 lsv2:
       svident_simu f ctx svos1 svos2 ->
-      opt_simu (seval_list_sval (the_ge1 ctx) (the_sp ctx) lsv1 (the_rs0 ctx) (the_m0 ctx))
-               (seval_list_sval (the_ge2 ctx) (the_sp ctx) lsv2 (the_rs0 ctx) (the_m0 ctx)) ->
+      (seval_list_sval (the_ge1 ctx) (the_sp ctx) lsv1 (the_rs0 ctx) (the_m0 ctx))
+      = (seval_list_sval (the_ge2 ctx) (the_sp ctx) lsv2 (the_rs0 ctx) (the_m0 ctx)) ->
       sfval_simu dm f opc1 opc2 ctx (Stailcall sig svos1 lsv1) (Stailcall sig svos2 lsv2)
   | Sbuiltin_simu ef lbs1 lbs2 br pc1 pc2:
       dm!pc2 = Some pc1 ->
-      opt_simu (seval_list_builtin_sval (the_ge1 ctx) (the_sp ctx) lbs1 (the_rs0 ctx) (the_m0 ctx))
-               (seval_list_builtin_sval (the_ge2 ctx) (the_sp ctx) lbs2 (the_rs0 ctx) (the_m0 ctx)) ->
+      (seval_list_builtin_sval (the_ge1 ctx) (the_sp ctx) lbs1 (the_rs0 ctx) (the_m0 ctx))
+      = (seval_list_builtin_sval (the_ge2 ctx) (the_sp ctx) lbs2 (the_rs0 ctx) (the_m0 ctx)) ->
       sfval_simu dm f opc1 opc2 ctx (Sbuiltin ef lbs1 br pc1) (Sbuiltin ef lbs2 br pc2)
   | Sjumptable_simu sv1 sv2 lpc1 lpc2:
       ptree_get_list dm lpc2 = Some lpc1 ->
-      opt_simu (seval_sval (the_ge1 ctx) (the_sp ctx) sv1 (the_rs0 ctx) (the_m0 ctx))
-               (seval_sval (the_ge2 ctx) (the_sp ctx) sv2 (the_rs0 ctx) (the_m0 ctx)) ->
+      (seval_sval (the_ge1 ctx) (the_sp ctx) sv1 (the_rs0 ctx) (the_m0 ctx))
+      = (seval_sval (the_ge2 ctx) (the_sp ctx) sv2 (the_rs0 ctx) (the_m0 ctx)) ->
       sfval_simu dm f opc1 opc2 ctx (Sjumptable sv1 lpc1) (Sjumptable sv2 lpc2)
   | Sreturn_simu_none: sfval_simu dm f opc1 opc2 ctx (Sreturn None) (Sreturn None)
   | Sreturn_simu_some sv1 sv2:
-      opt_simu (seval_sval (the_ge1 ctx) (the_sp ctx) sv1 (the_rs0 ctx) (the_m0 ctx))
-               (seval_sval (the_ge2 ctx) (the_sp ctx) sv2 (the_rs0 ctx) (the_m0 ctx)) ->
+      (seval_sval (the_ge1 ctx) (the_sp ctx) sv1 (the_rs0 ctx) (the_m0 ctx))
+      = (seval_sval (the_ge2 ctx) (the_sp ctx) sv2 (the_rs0 ctx) (the_m0 ctx)) ->
       sfval_simu dm f opc1 opc2 ctx (Sreturn (Some sv1)) (Sreturn (Some sv2)).
 
 Definition sstate_simu dm f (s1 s2: sstate) (ctx: simu_proof_context f): Prop :=
