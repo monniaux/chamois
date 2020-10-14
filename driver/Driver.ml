@@ -207,15 +207,11 @@ Processing options:
   -fpostpass     Perform postpass scheduling (only for K1 architecture) [on]
   -fpostpass= <optim> Perform postpass scheduling with the specified optimization [list]
                    (<optim>=list: list scheduling, <optim>=ilp: ILP, <optim>=greedy: just packing bundles)
-  -fduplicate <nb_nodes> Perform tail duplication to form superblocks on predicted traces
-    nb_nodes control the heuristic deciding to duplicate or not
-    A value of -1 desactivates the entire pass (including branch prediction)
-    A value of 0 desactivates the duplication (but activates the branch prediction)
-    FIXME : this is desactivated by default for now
-    -finvertcond    Invert conditions based on predicted paths (to prefer fallthrough).
-                    Requires -fduplicate to be also activated [on]
-    -ftracelinearize Linearizes based on the traces identified by duplicate phase
-                    It is heavily recommended to activate -finvertcond with this pass [off]
+  -fpredict      Insert static branch prediction information [on]
+                 Also swaps ifso/ifnot branches accordingly at RTL level
+  -ftailduplicate n Perform tail duplication for RTL code blocks of size n (not counting Inops) [0]
+  -ftracelinearize  Uses branch prediction information to improve the Linearize [on]
+  -funrollsingle n  Unrolls a single iteration of innermost loops of size n (not counting Inops) [0]
   -fforward-moves   Forward moves after CSE
   -finline       Perform inlining of functions [on]
   -finline-functions-called-once Integrate functions only required by their
