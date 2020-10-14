@@ -1001,6 +1001,28 @@ Proof.
   + next_stuck_cong.
 Qed.
 
+Lemma store_preserved n rs1 m1 rs1' m1' rs2 m2 rd chk a: forall
+  (BOUNDED: 0 <= n <= Ptrofs.max_unsigned)
+  (MATCHI: match_internal n (State rs1 m1) (State rs2 m2))
+  (HSTORE: exec_store lk chk a rd rs1 m1 = Next rs1' m1'),
+  exists (rs2' : regset) (m2' : mem), Asm.exec_store tge chk a rd rs2 m2 = Next rs2' m2'
+  /\ match_internal (n + 1) (State rs1' m1') (State rs2' m2').
+Proof.
+  intros.
+  unfold exec_store, Asm.exec_store in *.
+  inversion MATCHI as [n0 r1 mx1 r2 mx2 EQM EQR EQPC]; subst.
+  rewrite <- (eval_addressing_preserved a rs1 rs2); auto.
+  destruct (Mem.storev _ _ _ _).
+  + inversion HSTORE; auto. repeat (econstructor; eauto).
+    * intros. unfold Asm.nextinstr. rewrite (Pregmap.gso (i := r) (j := PC)); auto.
+      subst. apply EQR. auto.
+    * unfold Asm.nextinstr. rewrite Pregmap.gss.
+      rewrite <- Ptrofs.unsigned_one. rewrite <- (Ptrofs.unsigned_repr n).
+      rewrite <- Ptrofs.add_unsigned. rewrite <- Val.offset_ptr_assoc. subst. rewrite EQPC.
+      reflexivity. omega.
+  + next_stuck_cong.
+Qed.
+
 Lemma next_inst_preserved n rs1 m1 rs1' m1' rs2 m2 (x: dreg) v: forall
   (BOUNDED: 0 <= n <= Ptrofs.max_unsigned)
   (MATCHI: match_internal n (State rs1 m1) (State rs2 m2))
@@ -1126,7 +1148,11 @@ Proof.
     + (* PArithComparisonPP *)
       (*destruct i.*)
 
-      (*-- monadInv TRANSBI.*)
+      (*-- try (monadInv TRANSBI).*)
+         (*[>try (inv_matchi).<]*)
+         (*[>try (destruct_reg_inv).<]*)
+         (*[>try (exploit next_inst_preserved; eauto);<]*)
+
          (*simpl in *. inversion MATCHI; subst.*)
          (*inversion BASIC. repeat (econstructor; eauto).*)
           (** intros. unfold Asm.nextinstr, compare_long.*)
@@ -1139,7 +1165,7 @@ Proof.
               (*destruct (PregEq.eq CV CC).*)
               (*{ *)
                 (*rewrite Pregmap.gso.*)
-                (*destruct (PregEq.eq CV CC).*)
+                (*destruct (PregEq.eq CV CZ).*)
                 (*{*)
                   (*rewrite Pregmap.gso.*)
                   (*destruct (PregEq.eq CV CN).*)
@@ -1158,7 +1184,31 @@ Proof.
                 (*{ rewrite !Pregmap.gso; try congruence. }*)
                 (*{ try congruence. }*)
               (*}*)
-              (*{  }*)
+              (*{ *)
+                (*rewrite Pregmap.gso.*)
+                (*destruct (PregEq.eq CV CZ).*)
+                (*{*)
+                  (*rewrite Pregmap.gso.*)
+                  (*destruct (PregEq.eq CV CN).*)
+                  (*{*)
+                    (*unfold Val.subl_overflow.*)
+                    (*destruct (rs2 x0); try congruence.*)
+                  (*}*)
+                  (*{*)
+                    (*unfold Val.subl_overflow.*)
+                    (*destruct (rs2 x0); try congruence.*)
+                  (*}*)
+                  (*{ *)
+                    (*try congruence.*)
+                  (*}*)
+                (*}*)
+                (*{ *)
+                  (*rewrite !Pregmap.gso; try congruence.*)
+                  (*unfold Val.subl_overflow.*)
+                  (*destruct (rs2 x0); try congruence.*)
+                (*}*)
+                (*{ try congruence. }*)
+              (*}*)
       all:admit.
     + (* PArithComparisonR0R *)
       all:admit.
@@ -1195,6 +1245,17 @@ Proof.
   - (* PLoad *)
     destruct ld; monadInv TRANSBI; destruct rd as [[r|]|]; try congruence; inversion EQ; subst; exploit load_preserved; eauto;
     intros; simpl in *; destruct sz; eauto.
+  - (* PStore *)
+    destruct st; monadInv TRANSBI; destruct r as [[r|]|]; try congruence; inversion EQ; subst; exploit store_preserved; eauto; simpl in *; inv_matchi; find_rwrt_ag.
+  - (* Pallocframe *)
+    monadInv TRANSBI.
+    simpl in *.
+    inv_matchi.
+    simpl in *.
+    inversion BASIC. repeat (econstructor; eauto).
+    destruct (Mem.store).
+    find_rwrt_ag.
+
   all:admit.
 Admitted.
 
