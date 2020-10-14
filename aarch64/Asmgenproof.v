@@ -1165,16 +1165,37 @@ Proof.
     + (* PArithComparisonP *)
       all:admit.
     + (* Pcset *)
-      simpl in *.
-      all:admit.
-
-    all:admit.
-
-  (*
+      try (monadInv TRANSBI);
+      try (inv_matchi);
+      try (exploit next_inst_preserved; eauto);
+      simpl in *; intros;
+      unfold if_opt_bool_val in *; unfold eval_testcond in *;
+      rewrite <- !AG; try congruence; eauto.
+    + (* Pfmovi *)
+      try (monadInv TRANSBI);
+      try (inv_matchi);
+      try (destruct_reg_size);
+      try (destruct_ir0_reg);
+      try (exploit next_inst_preserved; eauto).
+    + (* Pcsel *)
+      try (destruct_reg_inv);
+      try (monadInv TRANSBI);
+      try (destruct_reg_inv);
+      try (inv_matchi);
+      try (exploit next_inst_preserved; eauto);
+      simpl in *; intros;
+      unfold if_opt_bool_val in *; unfold eval_testcond in *;
+      rewrite <- !AG; try congruence; eauto.
+    + (* Pfnmul *)
+      try (monadInv TRANSBI);
+      try (inv_matchi);
+      try (destruct_reg_size);
+      try (exploit next_inst_preserved; eauto);
+      try (find_rwrt_ag).
   - (* PLoad *)
-    simpl in*. destruct ld; monadInv TRANSBI; destruct rd as [[r|]|]; try congruence; inversion EQ; subst; exploit load_preserved; eauto;
+    destruct ld; monadInv TRANSBI; destruct rd as [[r|]|]; try congruence; inversion EQ; subst; exploit load_preserved; eauto;
     intros; simpl in *; destruct sz; eauto.
-  *)
+  all:admit.
 Admitted.
 
 Lemma exec_body_simulation_star': forall
