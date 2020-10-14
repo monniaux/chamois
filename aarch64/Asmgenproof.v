@@ -1089,6 +1089,37 @@ Ltac destruct_ir0_reg :=
       => unfold ir0 in *; destruct r; find_rwrt_ag; eauto
   end.
 
+
+Lemma match_internal_nextinstr_switch:
+  forall n s rs2 m2 r v,
+  r <> PC ->
+  match_internal n s (State ((Asm.nextinstr rs2)#r <- v) m2) ->
+  match_internal n s (State (Asm.nextinstr (rs2#r <- v)) m2).
+Proof.
+  unfold Asm.nextinstr; intros n s rs2 m2 r v NOTPC1 MI.
+  inversion MI; subst; constructor; auto.
+  - intros r' NOTPC2;
+    rewrite Pregmap.gso; try congruence.
+    rewrite AG; try congruence.
+    destruct (PregEq.eq r r').
+    + subst. rewrite !Pregmap.gss; try congruence.
+    + rewrite !Pregmap.gso; try congruence.
+  - rewrite !Pregmap.gss, !Pregmap.gso; try congruence.
+    rewrite AGPC.
+    rewrite Pregmap.gso, Pregmap.gss; try congruence.
+Qed.
+
+Lemma match_internal_nextinstr_set_parallel:
+  forall n rs1 m1 rs2 m2 r v1 v2,
+  r <> PC ->
+  match_internal n (State rs1 m1) (State (Asm.nextinstr rs2) m2) ->
+  v1 = v2 ->
+  match_internal n (State (rs1#r <- v1) m1) (State (Asm.nextinstr (rs2#r <- v2)) m2).
+Proof.
+  intros; subst; eapply match_internal_nextinstr_switch; eauto.
+  intros; eapply match_internal_set_parallel; eauto.
+Qed.
+
 Lemma exec_basic_simulation:
   forall tf n rs1 m1 rs1' m1' rs2 m2 bi tbi
   (BOUNDED: 0 <= n <= Ptrofs.max_unsigned)
@@ -1146,8 +1177,16 @@ Proof.
       try (destruct_reg_size);
       try (destruct_ir0_reg).
     + (* PArithComparisonPP *)
-      (*destruct i.*)
-
+      destruct i;
+      try (monadInv TRANSBI);
+      try (inv_matchi);
+      try (destruct_reg_inv);
+      simpl in *;
+      inversion BASIC; clear BASIC; subst;
+       eexists; eexists; split; eauto;
+      unfold compare_long, compare_int, compare_float, compare_single;
+      repeat (eapply match_internal_nextinstr_set_parallel; [ congruence | idtac | try (rewrite !AG; congruence)]).
+      all: admit.
       (*-- try (monadInv TRANSBI).*)
          (*[>try (inv_matchi).<]*)
          (*[>try (destruct_reg_inv).<]*)
@@ -1271,6 +1310,8 @@ Proof.
 
   all:admit.
 Admitted.
+
+
 
 Lemma exec_body_simulation_star': forall
   b ofs f bb tc bis end_of_body rs_start m_start s_start rs_end m_end
