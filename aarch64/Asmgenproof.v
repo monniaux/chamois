@@ -1250,11 +1250,24 @@ Proof.
   - (* Pallocframe *)
     monadInv TRANSBI.
     simpl in *.
+
     inv_matchi.
     simpl in *.
     inversion BASIC. repeat (econstructor; eauto).
-    destruct (Mem.store).
-    find_rwrt_ag.
+    destruct (Mem.alloc m2 0 sz).
+    unfold Asm.nextinstr.
+    rewrite !Pregmap.gso; try congruence.
+    destruct (PregEq.eq SP PC).
+    { rewrite e in *.
+      rewrite <- AGPC. 
+      rewrite Val.offset_ptr_assoc.
+      (*rewrite <- Ptrofs.unsigned_one. rewrite <- (Ptrofs.unsigned_repr n); eauto.*)
+      rewrite (Ptrofs.add_unsigned (Ptrofs.repr n) (Ptrofs.one)). rewrite Ptrofs.unsigned_one.
+      rewrite Ptrofs.unsigned_repr.
+      unfold Next.
+    (* TODO *)
+    all:admit.
+
 
   all:admit.
 Admitted.
