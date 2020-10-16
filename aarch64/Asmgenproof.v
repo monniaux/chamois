@@ -1417,7 +1417,8 @@ Lemma exec_body_simulation_plus_alt li: forall b ofs f bb rs m s2 rs' m'
 Proof.
   induction li as [|a li]; simpl; try congruence.
   intros.
-  assert (BDYLENPOS: ((length li) < length (body bb))%nat). { 
+  (*assert (BDYLENPOS: ((length li) < length (body bb))%nat). { *)
+  assert (BDYLENPOS: (0 < length (body bb))%nat). { 
     (*apply is_tail_cons_left in BLI as BLI'.*)
     (*apply is_tail_incl in BLI as INCLBLI.*)
     (*apply NoDup_incl_length in INCLBLI as INCLBLILEN.*)
@@ -1431,10 +1432,16 @@ Proof.
   exploit find_basic_instructions; eauto.
   intros FINDBI.
   destruct FINDBI as (i_next & (bi_next' & (NTHBI & TRANSBI & FIND_INSTR))).
+  assert (NEMPTY_BODY': body bb <> nil). {
+    eapply is_tail_in in BLI as BLIIN.
+    unfold not. intros.
+    rewrite H in BLIIN.
+    eapply in_nil in BLIIN; eauto. }
 
+(* Il nous faut une hypothese type BDY: body bb = bi :: bis *)
 (* TODO: hum not -- very tedious here ? *)
 
-(*
+  (*
   inversion NTHBI; subst bi_next'.
   destruct (exec_basic _ _ _ _ _) eqn:EXEC_BASIC; next_stuck_cong.
   destruct s as (rs1 & m1); simpl in *.
@@ -1616,6 +1623,7 @@ Qed.
 Lemma exec_cfi_simulation:
   forall bb f tf rs1 m1 rs1' m1' rs2 m2 cfi
   (SIZE: size bb <= Ptrofs.max_unsigned)
+  (FINDF: transf_function f = OK tf)
   (* Warning: Asmblock's PC is assumed to be already pointing on the next instruction ! *)
   (CFI: exec_cfi ge f cfi (incrPC (Ptrofs.repr (size bb)) rs1) m1 = Next rs1' m1')
   (MATCHI: match_internal (size bb - 1) (State rs1 m1) (State rs2 m2)),
@@ -1625,7 +1633,10 @@ Lemma exec_cfi_simulation:
 Proof.
   intros.
   destruct cfi; inv CFI; simpl.
-  - (* Pb *) admit.
+  - (* Pb *)
+    (*eexists; eexists; split.*)
+    (*eauto.*)
+    admit.
   - (* Pbc *) admit.
   - (* Pbl *)
     eexists; eexists; split.
@@ -1762,6 +1773,43 @@ Proof.
     + constructor.
 *)
 Admitted.
+
+Lemma basic_block_header_length: forall bb,
+  (length (header bb) <= 1)%nat.
+Proof.
+Admitted.
+
+Lemma label_pos_preserved f lbl z tf: forall
+  (FINDF: transf_function f = OK tf),
+  label_pos lbl z (fn_blocks f) = Asm.label_pos lbl z (Asm.fn_code tf).
+Proof.
+Admitted.
+
+Lemma goto_label_preserved bb rs1 m1 rs1' m1' rs2 m2 lbl f tf v: forall
+  (FINDF: transf_function f = OK tf)
+  (BOUNDED: size bb <= Ptrofs.max_unsigned)
+  (MATCHI: match_internal (size bb - 1) (State rs1 m1) (State rs2 m2))
+  (HGOTO: goto_label f lbl (incrPC v rs1) m1 = Next rs1' m1'),
+  exists (rs2' : regset) (m2' : mem), Asm.goto_label tf lbl rs2 m2 = Next rs2' m2'
+  /\ match_states (State rs1' m1') (State rs2' m2').
+Proof.
+  intros.
+  unfold goto_label, Asm.goto_label in *.
+  rewrite <- (label_pos_preserved f); auto.
+  inversion MATCHI as [n0 r1 mx1 r2 mx2 EQM EQR EQPC]; subst.
+  destruct label_pos; next_stuck_cong.
+  destruct (incrPC v rs1 PC) eqn:INCRPC; next_stuck_cong.
+  inversion HGOTO; auto. repeat (econstructor; eauto).
+  rewrite <- EQPC.
+  unfold incrPC in *.
+  rewrite !Pregmap.gss in *.
+  destruct (rs1 PC) eqn:EQRS1; simpl in *; try congruence.
+  replace (rs2 # PC <- (Vptr b0 (Ptrofs.repr z))) with ((rs1 # PC <- (Vptr b0 (Ptrofs.add i0 v))) # PC <- (Vptr b (Ptrofs.repr z))); auto.
+  eapply functional_extensionality. intros.
+  destruct (PregEq.eq x PC); subst.
+  rewrite !Pregmap.gss. congruence.
+  rewrite !Pregmap.gso; auto.
+Qed.
 
 Lemma last_instruction_cannot_be_label bb:
   list_nth_z (header bb) (size bb - 1) = None.
