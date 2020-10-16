@@ -39,6 +39,7 @@ let option_fpredict = ref true (* insert static branch prediction information, a
 let option_ftailduplicate = ref 0 (* perform tail duplication for blocks of size n *)
 let option_ftracelinearize = ref true (* uses branch prediction information to improve the linearization *)
 let option_funrollsingle = ref 0 (* unroll a single iteration of innermost loops of size n *)
+let option_funrollbody = ref 0 (* unroll the body of innermost loops of size n *)
 
 let option_fpostpass = ref true
 let option_fpostpass_sched = ref "list"
