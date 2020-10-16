@@ -1,12 +1,12 @@
 SHELL := /bin/bash
 
-KVXC ?= k1-cos-gcc
+KVXC ?= kvx-elf-gcc
 CC ?= gcc
 CCOMP ?= ccomp
 CFLAGS ?= -O2 -Wno-varargs
-SIMU ?= k1-mppa
+SIMU ?= kvx-mppa
 TIMEOUT ?= --signal=SIGTERM 120s
-HARDRUN ?= k1-jtag-runner
+HARDRUN ?= kvx-jtag-runner
 
 DIR=./
 SRCDIR=$(DIR)

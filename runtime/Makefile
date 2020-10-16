@@ -38,11 +38,7 @@ OBJS=i64_dtos.o i64_dtou.o i64_sar.o i64_sdiv.o i64_shl.o \
   vararg.o
 endif
 
-ifeq ($(ARCH),kvx)
-	AR=kvx-elf-ar
-else
-	AR=ar
-endif
+AR=ar
 
 OBJS+=write_profiling_table.o
 

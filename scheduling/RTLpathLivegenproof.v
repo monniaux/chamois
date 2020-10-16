@@ -109,13 +109,13 @@ Proof.
     + (* Iop *) eapply exec_Iop; eauto.
       erewrite eval_operation_preserved; eauto.
     + (* Iload *) eapply exec_Iload; eauto. 
-     erewrite eval_addressing_preserved; eauto.
+      all: erewrite eval_addressing_preserved; eauto.
     + (* Iload notrap1 *) eapply exec_Iload_notrap1; eauto.
-      erewrite eval_addressing_preserved; eauto.
+      all: erewrite eval_addressing_preserved; eauto.
     + (* Iload notrap2 *) eapply exec_Iload_notrap2; eauto.
-      erewrite eval_addressing_preserved; eauto.
+      all: erewrite eval_addressing_preserved; eauto.
     + (* Istore *) eapply exec_Istore; eauto.
-      erewrite eval_addressing_preserved; eauto.
+      all: erewrite eval_addressing_preserved; eauto.
     + (* Icall *)
         eapply RTL.exec_Icall; eauto.
         eapply find_function_preserved; eauto.

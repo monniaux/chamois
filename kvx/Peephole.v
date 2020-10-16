@@ -153,6 +153,6 @@ Program Definition optimize_bblock (bb : bblock) :=
      exit := exit bb |}.
 Next Obligation.
   destruct (wf_bblockb (optimize_body (body bb))) eqn:Rwf.
-  - rewrite Rwf. simpl. trivial.
+  - rewrite Rwf. cbn. trivial.
   - exact (correct bb).
 Qed.
