@@ -114,7 +114,7 @@ BACKEND=\
   $(BACKENDLIB)
 
 SCHEDULING= \
-  RTLpathLivegenproof.v    RTLpathSE_impl_junk.v \
+  RTLpathLivegenproof.v    RTLpathSE_simu_specs.v \
   RTLpathLivegen.v         RTLpathSE_impl.v \
   RTLpathproof.v           RTLpathSE_theory.v \
   RTLpathSchedulerproof.v  RTLpath.v \
