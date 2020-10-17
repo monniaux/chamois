@@ -59,7 +59,7 @@ Definition siexits_simu (dm: PTree.t node) (f: RTLpath.function) (lse1 lse2: lis
 
 Inductive hsval :=
   | HSinput (r: reg) (hid: hashcode)
-  | HSop (op: operation) (lhsv: list_hsval)  (hsm: hsmem) (hid: hashcode)
+  | HSop (op: operation) (lhsv: list_hsval) (hid: hashcode) (** NB: does not depend on the memory ! *)
   | HSload (hsm: hsmem) (trap: trapping_mode) (chunk: memory_chunk) (addr: addressing) (lhsv: list_hsval) (hid: hashcode)
 with list_hsval :=
   | HSnil (hid: hashcode)
@@ -86,10 +86,11 @@ Inductive hsfval :=
   | HSreturn (res: option hsval)
 .
 
+(** * gives the semantics of hash-consed symbolic values *)
 Fixpoint hsval_proj hsv :=
   match hsv with
   | HSinput r _ => Sinput r
-  | HSop op hl hm _ => Sop op (hsval_list_proj hl) (hsmem_proj hm)
+  | HSop op hl _ => Sop op (hsval_list_proj hl) Sinit (** NB: use the initial memory of the path ! *)
   | HSload hm t chk addr hl _ => Sload (hsmem_proj hm) t chk addr (hsval_list_proj hl)
   end
 with hsval_list_proj hl :=
