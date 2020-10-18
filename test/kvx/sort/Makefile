@@ -3,7 +3,7 @@ CC ?= gcc
 CCOMP ?= ccomp
 CFLAGS ?= -O2
 SIMU ?= kvx-mppa
-TIMEOUT ?= 10s
+TIMEOUT ?= 20s
 
 KVXCPATH=$(shell which $(KVXC))
 CCPATH=$(shell which $(CC))
