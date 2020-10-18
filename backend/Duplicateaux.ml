@@ -29,6 +29,7 @@ let get_loop_headers = LICMaux.get_loop_headers
 let get_some = LICMaux.get_some
 let rtl_successors = LICMaux.rtl_successors
 
+(* Get list of nodes following a BFS of the code *)
 let bfs code entrypoint = begin
   debug "bfs\n";
   let visited = ref (PTree.map (fun n i -> false) code)
@@ -57,6 +58,7 @@ let optbool o = match o with Some _ -> true | None -> false
 
 let ptree_get_some n ptree = get_some @@ PTree.get n ptree
 
+(* Returns a PTree: node -> list of the predecessors of that node *)
 let get_predecessors_rtl code = begin
   debug "get_predecessors_rtl\n";
   let preds = ref (PTree.map (fun n i -> []) code) in
@@ -124,6 +126,10 @@ let rec look_ahead code node is_loop_header predicate =
           else look_ahead code n is_loop_header predicate
         )
     | _ -> false
+
+(** 
+ * Heuristics mostly based on the paper Branch Prediction for Free 
+ *)
 
 let do_call_heuristic code cond ifso ifnot is_loop_header =
   begin
@@ -253,7 +259,7 @@ let get_loop_info is_loop_header bfs_order code =
     !loop_info
   end
 
-(* Remark - compared to the original paper, we don't use the store heuristic *)
+(* Remark - compared to the original Branch Prediction for Free paper, we don't use the store heuristic *)
 let get_directions code entrypoint = begin
   debug "get_directions\n";
   let bfs_order = bfs code entrypoint in
@@ -777,7 +783,6 @@ let unroll_inner_loop_single code revmap iloop =
       debug "IHEAD: %d\n" (P.to_int iloop.head);
       code' := change_pointers !code' (iloop.head) head' (iloop.preds);
       code' := change_pointers !code' head' (iloop.head) [final'];
-      (* code' := PTree.set last_n' (change_single_next first_n @@ ptree_get_some last_n' !code') !code' *)
       (!code', revmap2)
     end
 
@@ -790,6 +795,42 @@ let unroll_inner_loops_single f code revmap =
     print_inner_loops inner_loops;
     List.iter (fun iloop ->
       let (new_code, new_revmap) = unroll_inner_loop_single !code' !revmap' iloop in
+      code' := new_code; revmap' := new_revmap
+    ) inner_loops;
+    (!code', !revmap')
+  end
+
+(* Unrolls the body of the inner loop once - duplicating the exit condition as well 
+ * 1) Clones body into body'
+ * 2) Links the last instruction of body into the first of body' 
+ * 3) Links the last instruction of body' into the first of body
+ *)
+let unroll_inner_loop_body code revmap iloop =
+  let body = HashedSet.PSet.elements (iloop.body) in
+  let limit = !Clflags.option_funrollbody in
+  if count_ignore_nops code body > limit then begin
+    debug "Too many nodes in the loop body (%d > %d)" (List.length body) limit;
+    (code, revmap)
+  end else
+    let (code2, revmap2, dupbody, fwmap) = clone code revmap body in
+    let code' = ref code2 in
+    let head' = apply_map fwmap (iloop.head) in
+    let final' = apply_map fwmap (iloop.final) in
+    begin
+      code' := change_pointers !code' iloop.head head' [iloop.final];
+      code' := change_pointers !code' head' iloop.head [final']; 
+      (!code', revmap2)
+    end
+
+let unroll_inner_loops_body f code revmap =
+  let is_loop_header = get_loop_headers code (f.fn_entrypoint) in
+  let inner_loops = get_inner_loops f code is_loop_header in
+  let code' = ref code in
+  let revmap' = ref revmap in
+  begin
+    print_inner_loops inner_loops;
+    List.iter (fun iloop ->
+      let (new_code, new_revmap) = unroll_inner_loop_body !code' !revmap' iloop in
       code' := new_code; revmap' := new_revmap
     ) inner_loops;
     (!code', !revmap')
@@ -811,6 +852,12 @@ let duplicate_aux f =
   let (code, revmap) =
     if !Clflags.option_funrollsingle > 0 then
       unroll_inner_loops_single f code revmap
+    else (code, revmap) in
+
+  (* unroll body *)
+  let (code, revmap) =
+    if !Clflags.option_funrollbody > 0 then
+      unroll_inner_loops_body f code revmap
     else (code, revmap) in
 
   (* static prediction bis *)
