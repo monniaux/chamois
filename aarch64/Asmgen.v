@@ -288,7 +288,7 @@ Definition cf_instruction_to_instruction (cfi: cf_instruction) : Asm.instruction
 Definition control_to_instruction (c: control) :=
   match c with
   | PCtlFlow i => cf_instruction_to_instruction i
-  | Pbuiltin ef args res => Asm.Pbuiltin ef args res
+  | Pbuiltin ef args res => Asm.Pbuiltin ef (List.map (map_builtin_arg DR) args) (map_builtin_res DR res)
   end.
 
 Fixpoint unfold_label (ll: list label) :=
