@@ -71,7 +71,7 @@ Section MEMORY_WRITE.
     unfold largest_size_chunk in *.
 
     rewrite ptrofs_modulus in *.
-    simpl in *.
+    cbn in *.
     inv ADDRR.
     inv ADDRW.
     destruct base; try discriminate.
@@ -126,12 +126,12 @@ Proof.
   { (* Aindexed / Aindexed *)
   destruct args as [ | base [ | ]]. 1,3: discriminate.
   destruct args' as [ | base' [ | ]]. 1,3: discriminate.
-  simpl in OVERLAP.
+  cbn in OVERLAP.
   destruct (peq base base'). 2: discriminate.
   subst base'.
   destruct (can_swap_accesses_ofs (Ptrofs.unsigned i0) chunk' (Ptrofs.unsigned i) chunk) eqn:SWAP.
   2: discriminate.
-  simpl in *.
+  cbn in *.
   eapply load_store_away with (F:=F) (V:=V) (genv:=genv) (sp:=sp); eassumption.
   }
 Qed.

@@ -1,5 +1,6 @@
 TARGET_CCOMP=../../../ccomp
 TARGET_CC=gcc
+#EXECUTE=kvx-cluster -- 
 
 all:
 
@@ -19,7 +20,7 @@ MAX=129
 PREFIX=ran%06.f
 
 CCOMPOPTS=-static
-CCOMPFLAGS+=-funprototyped -fbitfields -fno-cse2 -stdlib ../../../runtime # FIXME
+CCOMPFLAGS+= -funprototyped -fbitfields -fno-cse2 -stdlib ../../../runtime
 
 TESTS_C=$(shell seq --format $(PREFIX)/func.c 1 $(MAX)) \
 	$(shell seq --format $(PREFIX)/driver.c 1 $(MAX)) \
