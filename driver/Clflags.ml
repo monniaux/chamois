@@ -42,6 +42,8 @@ let option_funrollsingle = ref 0 (* unroll a single iteration of innermost loops
 let option_funrollbody = ref 0 (* unroll the body of innermost loops of size n *)
 
 (* Scheduling *)
+let option_mtune = ref ""
+                
 let option_fprepass = ref false
 let option_fprepass_sched = ref "list"
 
