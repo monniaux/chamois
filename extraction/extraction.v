@@ -13,6 +13,7 @@
 (*                                                                     *)
 (* *********************************************************************)
 
+Require Import ZArith PeanoNat.
 Require Coqlib.
 Require Wfsimpl.
 Require DecidableClass Decidableplus.
@@ -218,7 +219,8 @@ Set Extraction AccessOpaque.
 
 Cd "extraction".
 
-Separate Extraction
+Separate Extraction 
+   Z.ldiff Z.lnot Nat.leb
    CSE3analysis.internal_analysis CSE3analysis.eq_depends_on_mem
    Compiler.transf_c_program Compiler.transf_cminor_program
    Cexec.do_initial_state Cexec.do_step Cexec.at_final_state
