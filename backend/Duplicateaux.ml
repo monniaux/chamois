@@ -836,42 +836,48 @@ let unroll_inner_loops_body f code revmap =
     (!code', !revmap')
   end
 
-let duplicate_aux f =
-  (* initializing *)
+let static_predict f =
   let entrypoint = f.fn_entrypoint in
   let code = f.fn_code in
   let revmap = make_identity_ptree code in
-
-  (* static prediction *)
   let code =
     if !Clflags.option_fpredict then
       update_directions code entrypoint
     else code in
-
-  (* unroll single *)
-  let (code, revmap) =
-    if !Clflags.option_funrollsingle > 0 then
-      unroll_inner_loops_single f code revmap
-    else (code, revmap) in
-
-  (* unroll body *)
-  let (code, revmap) =
-    if !Clflags.option_funrollbody > 0 then
-      unroll_inner_loops_body f code revmap
-    else (code, revmap) in
-
-  (* static prediction bis *)
   let code =
     if !Clflags.option_fpredict then
       invert_iconds code
     else code in
+  ((code, entrypoint), revmap)
 
-  (* tail duplication *)
+let unroll_single f =
+  let entrypoint = f.fn_entrypoint in
+  let code = f.fn_code in
+  let revmap = make_identity_ptree code in
+  let (code, revmap) =
+    if !Clflags.option_funrollsingle > 0 then
+      unroll_inner_loops_single f code revmap
+    else (code, revmap) in
+  ((code, entrypoint), revmap)
+
+let unroll_body f =
+  let entrypoint = f.fn_entrypoint in
+  let code = f.fn_code in
+  let revmap = make_identity_ptree code in
+  let (code, revmap) =
+    if !Clflags.option_funrollbody > 0 then
+      unroll_inner_loops_body f code revmap
+    else (code, revmap) in
+  ((code, entrypoint), revmap)
+
+let tail_duplicate f =
+  let entrypoint = f.fn_entrypoint in
+  let code = f.fn_code in
+  let revmap = make_identity_ptree code in
   let (code, revmap) =
     if !Clflags.option_ftailduplicate > 0 then
       let traces = select_traces code entrypoint in
       let preds = get_predecessors_rtl code in
       superblockify_traces code preds traces revmap
     else (code, revmap) in
-
   ((code, entrypoint), revmap)

@@ -18,14 +18,28 @@
 Require Import AST RTL Maps Globalenvs.
 Require Import Coqlib Errors Op.
 
+
+
+Module Type DuplicateParam.
+
+  (** External oracle returning the new RTL code (entry point unchanged),
+    along with the new entrypoint, and a mapping of new nodes to old nodes *)
+  Parameter duplicate_aux: function -> code * node * (PTree.t node).
+
+End DuplicateParam.
+
+
+
+Module Duplicate (D: DuplicateParam).
+
+Export D.
+
+Definition duplicate_aux := duplicate_aux.
+
+(* Extract Constant duplicate_aux => "Duplicateaux.duplicate_aux". *)
+
 Local Open Scope error_monad_scope.
 Local Open Scope positive_scope.
-
-(** External oracle returning the new RTL code (entry point unchanged),
-    along with the new entrypoint, and a mapping of new nodes to old nodes *)
-Axiom duplicate_aux: function -> code * node * (PTree.t node).
-
-Extract Constant duplicate_aux => "Duplicateaux.duplicate_aux".
 
 (** * Verification of node duplications *)
 
@@ -215,3 +229,5 @@ Definition transf_fundef (f: fundef) : res fundef :=
 
 Definition transf_program (p: program) : res program :=
   transform_partial_program transf_fundef p.
+
+End Duplicate.
