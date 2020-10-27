@@ -54,6 +54,9 @@ Parameter optim_CSE3_across_merges: unit -> bool.
 (** Flag -fcse3-glb *)
 Parameter optim_CSE3_glb: unit -> bool.
 
+(** Flag -fcse3-trivial-ops. For DMonniaux's common subexpression elimination, simplify trivial operations as well. *)
+Parameter optim_CSE3_trivial_ops: unit -> bool.
+
 (** Flag -fmove-loop-invariants. *)
 Parameter optim_move_loop_invariants: unit -> bool.
 

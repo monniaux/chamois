@@ -27,11 +27,13 @@ let option_ftailcalls = ref true
 let option_fconstprop = ref true
 let option_fcse = ref true
 let option_fcse2 = ref false
+
 let option_fcse3 = ref true
 let option_fcse3_alias_analysis = ref true
 let option_fcse3_across_calls = ref false
 let option_fcse3_across_merges = ref true
 let option_fcse3_glb = ref true
+let option_fcse3_trivial_ops = ref false
 let option_fredundancy = ref true
 
 (** Options relative to superblock scheduling *)
