@@ -282,12 +282,14 @@ Section OPERATIONS.
 
   Definition oper2 (dst : reg) (op: sym_op)(args : list reg)
            (rel : RELATION.t) : RELATION.t :=
-    let rel' := kill_reg dst rel in
     match eq_find {| eq_lhs := dst;
                      eq_op  := op;
                      eq_args:= args |} with
-    | Some id => PSet.add id rel'
-    | None => rel'
+    | Some id =>
+      if PSet.contains rel id
+      then rel
+      else PSet.add id (kill_reg dst rel)
+    | None => kill_reg dst rel
     end.
 
   Definition oper1 (dst : reg) (op: sym_op) (args : list reg)
@@ -324,17 +326,20 @@ Section OPERATIONS.
       | _ => kill_reg dst rel
       end
     else
-      if is_trivial_sym_op op
+      (* if is_trivial_sym_op op
       then kill_reg dst rel
-      else
+      else *)
         let args' := forward_move_l rel args in
         match rhs_find op args' rel with
         | Some r =>
           if Compopts.optim_CSE3_glb tt
           then RELATION.glb (move r dst rel)
-                            (oper1 dst op args' rel)
-          else oper1 dst op args' rel
-        | None => oper1 dst op args' rel
+                             (RELATION.glb (oper1 dst op args' rel)
+                                           (oper1 dst op args rel))
+          else RELATION.glb (oper1 dst op args' rel)
+                             (oper1 dst op args rel)
+        | None => RELATION.glb (oper1 dst op args' rel)
+                               (oper1 dst op args rel)
         end.
   
   Definition clever_kill_store
