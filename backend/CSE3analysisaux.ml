@@ -88,7 +88,7 @@ let pp_equation hints chan x =
      print_eq chan  (P.to_int eq.eq_lhs, eq.eq_op, List.map P.to_int eq.eq_args);;
 
 let pp_relation hints chan rel =
-  pp_set ", " (pp_equation hints) chan rel;;
+  pp_set "; " (pp_equation hints) chan rel;;
 
 let pp_relation_b hints chan = function
   | None -> output_string chan "bot"
@@ -96,7 +96,7 @@ let pp_relation_b hints chan = function
 
 let pp_results f (invariants : RB.t PMap.t) hints chan =
   let max_pc = P.to_int (RTL.max_pc_function f) in
-  for pc=1 to max_pc
+  for pc=max_pc downto 1
   do
     Printf.fprintf chan "%d: %a\n" pc
       (pp_relation_b hints) (PMap.get (P.of_int pc) invariants)
