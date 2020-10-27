@@ -309,12 +309,6 @@ Section OPERATIONS.
       | Some eq_id => PSet.add eq_id (kill_reg dst rel)
       | None => kill_reg dst rel
       end.
-
-  Definition is_trivial_sym_op sop :=
-    match sop with
-    | SOp op => is_trivial_op op
-    | SLoad _ _ => false
-    end.
   
   Definition oper (dst : reg) (op: sym_op) (args : list reg)
              (rel : RELATION.t) : RELATION.t :=
@@ -326,21 +320,18 @@ Section OPERATIONS.
       | _ => kill_reg dst rel
       end
     else
-      (* if is_trivial_sym_op op
-      then kill_reg dst rel
-      else *)
-        let args' := forward_move_l rel args in
-        match rhs_find op args' rel with
-        | Some r =>
-          if Compopts.optim_CSE3_glb tt
-          then RELATION.glb (move r dst rel)
-                             (RELATION.glb (oper1 dst op args' rel)
-                                           (oper1 dst op args rel))
-          else RELATION.glb (oper1 dst op args' rel)
+      let args' := forward_move_l rel args in
+      match rhs_find op args' rel with
+      | Some r =>
+        if Compopts.optim_CSE3_glb tt
+        then RELATION.glb (move r dst rel)
+                          (RELATION.glb (oper1 dst op args' rel)
+                                        (oper1 dst op args rel))
+        else RELATION.glb (oper1 dst op args' rel)
+                          (oper1 dst op args rel)
+      | None => RELATION.glb (oper1 dst op args' rel)
                              (oper1 dst op args rel)
-        | None => RELATION.glb (oper1 dst op args' rel)
-                               (oper1 dst op args rel)
-        end.
+      end.
   
   Definition clever_kill_store
              (chunk : memory_chunk) (addr: addressing) (args : list reg)
