@@ -17,7 +17,7 @@ Require Import AST Linking Errors Globalenvs Smallstep.
 Require Import Coqlib Maps Events Values.
 Require Import Op RTL Duplicate.
 
-Module DuplicateProof (D: DuplicateParam).
+Module DuplicateProof (D: DuplicateOracle).
 Include Duplicate D.
 
 Local Open Scope positive_scope.
