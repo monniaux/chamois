@@ -20,7 +20,7 @@ int main (void) {
 int getint(void) {
   int a;
 
-  /*printf("Please enter an integer > ");*/
+  printf("Please enter an integer > ");
   scanf("%d", &a);
   return(a);
 }
