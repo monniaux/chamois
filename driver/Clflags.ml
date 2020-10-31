@@ -34,6 +34,7 @@ let option_fcse3_across_calls = ref false
 let option_fcse3_across_merges = ref true
 let option_fcse3_glb = ref true
 let option_fcse3_trivial_ops = ref false
+let option_fcse3_refine = ref true                             
 let option_fredundancy = ref true
 
 (** Options relative to superblock scheduling *)
