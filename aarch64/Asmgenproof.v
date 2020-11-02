@@ -19,7 +19,7 @@ Require Import Coqlib Errors.
 Require Import Integers Floats AST Linking.
 Require Import Values Memory Events Globalenvs Smallstep.
 Require Import Op Locations Machblock Conventions PseudoAsmblock Asm Asmblock.
-Require Machblockgenproof Asmblockgenproof.
+Require Machblockgenproof Asmblockgenproof PostpassSchedulingproof.
 Require Import Asmgen.
 Require Import Axioms.
 Require Import IterList.
@@ -2174,6 +2174,7 @@ Definition block_passes :=
       mkpass Machblockgenproof.match_prog
   ::: mkpass PseudoAsmblockproof.match_prog
   ::: mkpass Asmblockgenproof.match_prog
+  (*::: mkpass PostpassSchedulingproof.match_prog*)
   ::: mkpass Asmblock_PRESERVATION.match_prog
   ::: pass_nil _.
 

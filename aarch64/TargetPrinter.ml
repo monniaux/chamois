@@ -120,13 +120,13 @@ module Target : TARGET =
       output_string oc (match sz with D -> dreg_name r | S -> sreg_name r)
 
     let preg_asm oc ty = function
-      | DR (IR' (RR1 r)) -> if ty = Tint then wreg oc r else xreg oc r
-      | DR (FR' r) -> if ty = Tsingle then sreg oc r else dreg oc r
+      | DR (IR (RR1 r)) -> if ty = Tint then wreg oc r else xreg oc r
+      | DR (FR r) -> if ty = Tsingle then sreg oc r else dreg oc r
       | _    -> assert false
 
     let preg_annot = function
-      | DR (IR' (RR1 r)) -> xreg_name r
-      | DR (FR' r) -> dreg_name r
+      | DR (IR (RR1 r)) -> xreg_name r
+      | DR (FR r) -> dreg_name r
       | _ -> assert false
 
 (* Names of sections *)

@@ -36,6 +36,7 @@ Require Import Values Memory Events Globalenvs Smallstep.
 Require Import Locations Conventions.
 Require Stacklayout.
 Require Import OptionMonad Asm.
+Require Export Asm.
 
 Local Open Scope option_monad_scope.
 
