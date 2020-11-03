@@ -23,8 +23,7 @@ Require Import Axioms.
 
 Local Open Scope error_monad_scope.
 
-(*
-Definition match_prog (p tp: Asmvliw.program) :=
+Definition match_prog (p tp: Asmblock.program) :=
   match_program (fun _ f tf => transf_fundef f = OK tf) eq p tp.
 
 Lemma transf_program_match:
@@ -33,6 +32,7 @@ Proof.
   intros. eapply match_transform_partial_program; eauto.
 Qed.
 
+(*
 Lemma regset_double_set_id:
   forall r (rs: regset) v1 v2,
   (rs # r <- v1 # r <- v2) = (rs # r <- v2).

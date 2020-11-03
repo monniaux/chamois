@@ -360,5 +360,5 @@ Definition transf_program (p: Mach.program) : res Asm.program :=
   let mbp := Machblockgen.transf_program p in
   do mbp' <- PseudoAsmblockproof.transf_program mbp;
   do abp <- Asmblockgen.transf_program mbp';
-  (*do abp' <- (time "PostpassScheduling total oracle+verification" PostpassScheduling.transf_program) abp;*)
-  Asmblock_TRANSF.transf_program abp.
+  do abp' <- (time "PostpassScheduling total oracle+verification" PostpassScheduling.transf_program) abp;
+  Asmblock_TRANSF.transf_program abp'.
