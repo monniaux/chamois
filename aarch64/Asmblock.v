@@ -336,6 +336,13 @@ Inductive basic : Type :=
 *)
 .
 
+Inductive instruction : Type :=
+  | PBasic    (i: basic)
+  | PControl  (i: control).
+
+Coercion PBasic:    basic >-> instruction.
+Coercion PControl:  control >-> instruction.
+
 (** * Definition of a bblock
 
 A bblock must contain at least one instruction.

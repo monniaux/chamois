@@ -38,7 +38,7 @@ let is_immediate_float32 bits =
 
 (* Module containing the printing functions *)
 
-module Target : TARGET =
+module Target (*: TARGET*) =
   struct
 
 (* Basic printing functions *)
