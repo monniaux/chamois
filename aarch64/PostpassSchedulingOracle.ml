@@ -17,7 +17,7 @@ open Asmblock
 open OpWeightsAsm
 open InstructionScheduler
 
-let debug = true
+let debug = false
 
 (**
  * Extracting infos from Asm instructions
