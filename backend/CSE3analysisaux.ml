@@ -139,7 +139,8 @@ let refine_invariants
       if not (RB.beq cur nxt)
       then
         begin
-          Printf.printf "refining CSE3 node %d\n" (P.to_int pc);
+          (if !Clflags.option_debug_compcert > 4
+           then Printf.printf "refining CSE3 node %d\n" (P.to_int pc));
           List.iter add_todo (successors pc)
         end in
   (List.iter add_todo nodes);
