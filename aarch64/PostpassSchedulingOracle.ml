@@ -17,7 +17,7 @@ open Asmblock
 open OpWeightsAsm
 open InstructionScheduler
 
-let debug = false
+let debug = true
 
 (**
  * Extracting infos from Asm instructions
@@ -890,11 +890,11 @@ let smart_schedule bb =
   pack_result bb'
 
 let bblock_schedule bb =
-  if debug then (
+  let identity_mode = not !Clflags.option_fpostpass in
+  if (debug && not identity_mode) then (
     Printf.eprintf "###############################\n";
     Printf.eprintf "SCHEDULING\n" );
-  (*if Compopts.optim_postpass () then smart_schedule bb else dumb_schedule bb*)
-  smart_schedule bb
+  if identity_mode then pack_result bb else smart_schedule bb
 
 (** Called schedule function from Coq *)
 
