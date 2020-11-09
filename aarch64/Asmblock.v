@@ -1470,6 +1470,9 @@ Fixpoint exec_body (body: list basic) (rs: regset) (m: mem): outcome :=
 Definition incrPC size_b (rs: regset) :=
   rs#PC <- (Val.offset_ptr rs#PC size_b).
 
+Definition estep (f: function) cfi size_b (rs: regset) (m: mem) :=
+  exec_cfi f cfi (incrPC size_b rs) m.
+
 (**  execution of the exit instruction of a bblock *)
 Inductive exec_exit (f: function) size_b (rs: regset) (m: mem): (option control) -> trace -> regset -> mem -> Prop :=
   | none_step:
@@ -1485,6 +1488,12 @@ Inductive exec_exit (f: function) size_b (rs: regset) (m: mem): (option control)
                 (undef_regs (map preg_of (destroyed_by_builtin ef)) rs)) ->
       exec_exit f size_b rs m (Some (Pbuiltin ef args res)) t rs' m'
       .
+
+Definition bbstep f cfi size_b bdy rs m :=
+  match exec_body bdy rs m with
+  | Some (State rs' m') => estep f cfi size_b rs' m'
+  | Stuck => Stuck
+  end.
 
 Definition exec_bblock (f: function) (b: bblock) (rs: regset) (m: mem) (t:trace) (rs':regset) (m':mem): Prop
   := exists rs1 m1, exec_body (body b) rs m = Next rs1 m1 /\  exec_exit f (Ptrofs.repr (size b)) rs1 m1 (exit b) t rs' m'.
