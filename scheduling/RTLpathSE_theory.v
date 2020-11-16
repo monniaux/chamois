@@ -1785,13 +1785,24 @@ Proof.
     + constructor; assumption.
 Qed.
 
-Lemma seval_builtin_sval_correct ge sp m rs0 m0 v bs2: forall bs1,
+Lemma seval_builtin_sval_correct ge sp m rs0 m0: forall bs1 v bs2,
   seval_builtin_arg ge sp m rs0 m0 bs1 v ->
   (seval_builtin_sval ge sp bs1 rs0 m0) = (seval_builtin_sval ge sp bs2 rs0 m0) ->
   seval_builtin_arg ge sp m rs0 m0 bs2 v.
 Proof.
-  induction 1.
-  - simpl. rewrite H. intros. destruct bs2; simpl in *; try congruence.
+  induction bs1.
+  all: try(destruct bs2;
+    intros Hinv Hrew;
+    inv Hinv;
+    cbn in *;
+    try constructor;
+    repeat (destruct seval_sval; [idtac | discriminate]);
+    repeat (destruct seval_builtin_sval; [idtac | discriminate]);
+    try congruence;
+    inv Hrew;
+    constructor).
+  - admit.
+  - admit.
 Admitted.
 
 Lemma seval_list_builtin_sval_correct ge sp m rs0 m0 vargs: forall lbs1,
