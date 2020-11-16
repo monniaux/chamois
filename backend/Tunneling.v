@@ -54,7 +54,8 @@ Naively, we may define [branch_t f pc] as follows:
      L1: nop L1;
 >>
   or
-<<   L1: nop L2;
+<<
+     L1: nop L2;
      L2: nop L1;
 >>
   Coq warns us of this fact by not accepting the definition
