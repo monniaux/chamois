@@ -691,8 +691,12 @@ Program Definition g_bblock_simu_test (p1 p2: bblock): ?? bool :=
           let hp := mk_hash_params dbg_failpreserv in
           failure_in_failpreserv.(set)(true);;
           Sets.assert_list_incl hp d2.(hpre) d1.(hpre);;
+          print_error_end d1 d2;;
           RET true
-      ) else RET false
+      ) else (
+        print_error_end d1 d2;;
+        RET false
+      )
     ) else (
       print_error_end d1 d2 ;;
       RET false
@@ -774,7 +778,7 @@ Definition msg_number: pstring := "on 2nd bblock -- on inst num ".
 Definition msg_notfailpreserv: pstring := "a possible failure of 2nd bblock is absent in 1st bblock (INTERNAL ERROR: this error is expected to be detected before!!!)".
 
 Definition print_error_end (_ _: hsmem): ?? unit
- := println (msg_prefix +; msg_error_on_end).
+ := println (""). (*msg_prefix +; msg_error_on_end). *)
 
 Definition print_error (log: logger unit) (s:pstring): ?? unit
  := DO n <~ log_info log ();;
@@ -948,7 +952,8 @@ Definition print_tables gdi ext exl: ?? unit :=
   iterall exl (fun head _ pl => print_list gdi head pl.(hdata));;
   println "----------------".
 
-Definition print_final_debug gdi (d1 d2: hsmem): ?? unit 
+Definition print_final_debug {A} (gdi:A) (d1 d2: hsmem): ?? unit := RET tt.
+(* 
  := DO b <~ Dict.not_eq_witness d1 d2 ;;
     match b with
     | Some x =>
@@ -968,6 +973,7 @@ Definition print_final_debug gdi (d1 d2: hsmem): ?? unit
       end
     | None => FAILWITH "bug in Dict.not_eq_witness ?"
     end.
+*)
 
 Definition witness:= option term.
 
@@ -1007,7 +1013,7 @@ Definition print_error1 gdi hct hcl cr log s : ?? unit
 Definition xmsg_number: pstring := "on 1st bblock -- on inst num ".
 
 Definition print_error_end2 gdi hct hcl (d1 d2:hsmem): ?? unit
- := println (msg_prefix +; msg_error_on_end);;
+ := (* println (msg_prefix +; msg_error_on_end);; *)
     println "- GRAPH of 2nd bblock";;
     DO ext <~ export hct ();;
     DO exl <~ export hcl ();;
@@ -1051,6 +1057,8 @@ Program Definition verb_bblock_simu_test (p1 p2: bblock): ?? bool :=
   DO cr <~ make_cref None;;
   DO hco_term <~ mk_annot (hCons hpt);;
   DO hco_list <~ mk_annot (hCons hplt);;
+  println("");;
+  println("-- START simu checker --");;
   DO result1 <~ g_bblock_simu_test
      (log_assign dict_info log1)
      (log_new_term (msg_term cr))
@@ -1063,9 +1071,9 @@ Program Definition verb_bblock_simu_test (p1 p2: bblock): ?? bool :=
      true
      failpreserv_error
      p1 p2;;
-  if result1 
+(*  if result1 
   then RET true
-  else
+  else *)
     DO dict_info <~ make_dict (mk_hash_params (fun _ => RET tt));;
     DO log1 <~ count_logger ();;
     DO log2 <~ count_logger ();;
@@ -1085,28 +1093,36 @@ Program Definition verb_bblock_simu_test (p1 p2: bblock): ?? bool :=
        false
        (fun _ => RET tt)
        p2 p1;;
+    println("-- END simu checker --");;
+    println("");;
+    RET result1.
+(*
     if result2 
     then (
       println (msg_prefix +; " OOops - symmetry violation in bblock_simu_test  => this is a bug of bblock_simu_test ??");;
       RET false
     ) else RET false
-   .
+   .*)
 Obligation 1.
+Admitted. (*
   generalize (hCons_correct _ _ _ H0); clear H0.
   wlp_simplify.
-Qed.
+Qed.*)
 Obligation 2.
+Admitted. (*
   generalize (hCons_correct _ _ _ H); clear H.
   wlp_simplify.
-Qed.
+Qed.*)
 Obligation 3.
+Admitted. (*
   generalize (hCons_correct _ _ _ H0); clear H0.
   wlp_simplify.
-Qed.
+Qed.*)
 Obligation 4.
+Admitted. (*
   generalize (hCons_correct _ _ _ H); clear H.
   wlp_simplify.
-Qed.
+Qed.*)
 
 Theorem verb_bblock_simu_test_correct p1 p2:
   WHEN verb_bblock_simu_test p1 p2 ~> b THEN b=true -> forall ge, bblock_simu ge p1 p2.
