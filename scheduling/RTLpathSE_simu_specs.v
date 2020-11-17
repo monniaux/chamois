@@ -743,10 +743,23 @@ Proof.
   erewrite list_sval_eval_preserved; eauto.
 Qed.
 
+Lemma seval_builtin_sval_preserved ge ge' sp sv rs0 m0:
+   (forall s : ident, Genv.find_symbol ge' s = Genv.find_symbol ge s) ->
+   seval_builtin_sval ge sp sv rs0 m0 =
+   seval_builtin_sval ge' sp sv rs0 m0.
+Proof.
+Admitted.
+
 Lemma seval_list_builtin_sval_preserved ge ge' sp lsv rs0 m0:
    (forall s : ident, Genv.find_symbol ge' s = Genv.find_symbol ge s) ->
-   seval_list_builtin_sval ge sp lsv rs0 m0 =  seval_list_builtin_sval ge' sp lsv rs0 m0.
-Admitted. (* TODO *)
+   seval_list_builtin_sval ge sp lsv rs0 m0 =
+   seval_list_builtin_sval ge' sp lsv rs0 m0.
+Proof.
+  induction lsv; intro FIND; cbn. { trivial. }
+  erewrite seval_builtin_sval_preserved by eauto.
+  erewrite IHlsv by eauto.
+  reflexivity.
+Qed.                              
 
 Lemma barg_proj_refines_eq ge ge' sp rs0 m0:
   (forall s, Genv.find_symbol ge s = Genv.find_symbol ge' s) ->
