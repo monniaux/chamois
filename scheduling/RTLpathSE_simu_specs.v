@@ -748,7 +748,10 @@ Lemma seval_builtin_sval_preserved ge ge' sp sv rs0 m0:
    seval_builtin_sval ge sp sv rs0 m0 =
    seval_builtin_sval ge' sp sv rs0 m0.
 Proof.
-Admitted.
+  induction sv; intro FIND; cbn.
+  all: try (erewrite seval_preserved by eauto); trivial.
+  all: erewrite IHsv1 by eauto; erewrite IHsv2 by eauto; reflexivity.
+Qed.
 
 Lemma seval_list_builtin_sval_preserved ge ge' sp lsv rs0 m0:
    (forall s : ident, Genv.find_symbol ge' s = Genv.find_symbol ge s) ->
