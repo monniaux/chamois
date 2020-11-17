@@ -462,7 +462,7 @@ let builtin_rec ef args res =
   (* XXX verify this *)
   {
     inst = builtin_real;
-    write_locs = [];
+    write_locs = [ Mem ];
     read_locs = [ Mem ];
     is_control = true;
   }
