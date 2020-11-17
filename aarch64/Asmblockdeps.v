@@ -2685,7 +2685,7 @@ End SECT_BBLOCK_EQUIV.
 (** REWRITE RULES *)
 
 Definition is_constant (o: op): bool :=
-  match o with
+  match o with (* TODO *)
   | OArithP _ | OArithRR0_XZR _ _ | Ofmovi_XZR _ => true
   | _ => false
   end.
