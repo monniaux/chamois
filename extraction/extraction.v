@@ -128,6 +128,8 @@ Extract Constant Compopts.optim_CSE3_across_merges =>
   "fun _ -> !Clflags.option_fcse3_across_merges".
 Extract Constant Compopts.optim_CSE3_glb =>
   "fun _ -> !Clflags.option_fcse3_glb".
+Extract Constant Compopts.optim_CSE3_trivial_ops =>
+  "fun _ -> !Clflags.option_fcse3_trivial_ops".
 Extract Constant Compopts.optim_move_loop_invariants =>
   "fun _ -> !Clflags.option_fmove_loop_invariants".
 

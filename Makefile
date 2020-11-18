@@ -83,7 +83,7 @@ BACKEND=\
   Profiling.v Profilingproof.v \
   ProfilingExploit.v ProfilingExploitproof.v \
   Renumber.v Renumberproof.v \
-  Duplicate.v Duplicateproof.v \
+  Duplicate.v Duplicateproof.v Duplicatepasses.v \
   RTLtyping.v \
   Kildall.v Liveness.v \
   ValueDomain.v ValueAOp.v ValueAnalysis.v \
