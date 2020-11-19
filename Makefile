@@ -125,7 +125,7 @@ BACKEND=\
   Asm.v Asmgen.v Asmgenproof0.v Asmgenproof.v Asmaux.v \
   $(BACKENDLIB)
 
-ifneq ($(ARCH), "kvx")
+ifneq ($(ARCH),kvx)
   BACKEND += Asmgenproof1.v 
 endif
 
