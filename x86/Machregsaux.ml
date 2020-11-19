@@ -12,9 +12,6 @@
 
 (** Auxiliary functions on machine registers *)
 
-open Camlcoq
-open Machregs
-
 let is_scratch_register r = false
                                               
 let class_of_type = function
