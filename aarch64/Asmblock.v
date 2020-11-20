@@ -1481,7 +1481,7 @@ Definition incrPC size_b (rs: regset) :=
 Definition estep (f: function) oc size_b (rs: regset) (m: mem) :=
   match oc with
   | Some (PCtlFlow cfi) => exec_cfi f cfi (incrPC size_b rs) m
-  | Some (Pbuiltin ef args res) => None
+  | Some (Pbuiltin ef args res) => Next (incrPC size_b rs) m
   | None => Next (incrPC size_b rs) m
   end.
 
