@@ -25,8 +25,13 @@ Require Import Axioms.
 
 Definition bblock_simu (lk: aarch64_linker) (ge: Genv.t fundef unit) (f: function) (bb bb': bblock) :=
   forall rs m rs' m' t,
-    exec_bblock lk ge f bb rs m t rs' m' -> exec_bblock lk ge f bb rs m t rs' m'.
+    exec_bblock lk ge f bb rs m t rs' m' -> exec_bblock lk ge f bb' rs m t rs' m'.
     
+Definition bblock_simu_aux (lk: aarch64_linker) (ge: Genv.t fundef unit) (f: function) (bb bb': bblock) :=
+  forall rs m,
+    bbstep lk ge f bb rs m <> Stuck ->
+    bbstep lk ge f bb rs m = bbstep lk ge f bb' rs m.
+
 Hint Extern 2 (_ <> _) => congruence: asmgen.
 
 Lemma preg_of_data:
