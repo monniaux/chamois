@@ -327,11 +327,11 @@ Definition unfold_bblock (bb: bblock) :=
      * on the other hand could return a position pointing into the original
      * basic block.
      *)
-  (*if zle (list_length_z (header bb)) 1 then*)
+  if zle (list_length_z (header bb)) 1 then
     do bo_is <- unfold_body (body bb);
-    OK (lbl ++ bo_is ++ unfold_exit (exit bb)).
-  (*else*)
-    (*Error (msg "Asmgen.unfold_bblock: Multiple labels were generated.").*)
+    OK (lbl ++ bo_is ++ unfold_exit (exit bb))
+  else
+    Error (msg "Asmgen.unfold_bblock: Multiple labels were generated.").
 
 Fixpoint unfold (bbs: Asmblock.bblocks) : res Asm.code :=
   match bbs with
