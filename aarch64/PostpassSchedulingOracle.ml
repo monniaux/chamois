@@ -23,6 +23,8 @@ let debug = false
  * Extracting infos from Asm instructions
  *)
 
+type instruction = PBasic of basic | PControl of control
+
 type location = Reg of Asm.preg | Mem | IREG0_XZR
 
 type ab_inst_rec = {
@@ -40,7 +42,9 @@ let arith_p_real = function
   | Padrp (_, _) -> Adrp
   | Pmovz (_, _, _) -> Movz
   | Pmovn (_, _, _) -> Movn
-  | Pfmovimms _ -> Fmov (* XXX We could also use load, but Fmov may be more convenient for tuning *)
+  | Pfmovimms _ ->
+      Fmov
+      (* XXX We could also use load, but Fmov may be more convenient for tuning *)
   | Pfmovimmd _ -> Fmov
 
 let arith_pp_real = function

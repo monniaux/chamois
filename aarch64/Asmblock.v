@@ -336,12 +336,13 @@ Inductive basic : Type :=
 *)
 .
 
+(* Not used in Coq, declared in ocaml directly in PostpassSchedulingOracle.ml
 Inductive instruction : Type :=
   | PBasic    (i: basic)
   | PControl  (i: control).
 
 Coercion PBasic:    basic >-> instruction.
-Coercion PControl:  control >-> instruction.
+Coercion PControl:  control >-> instruction. *)
 
 (** * Definition of a bblock
 

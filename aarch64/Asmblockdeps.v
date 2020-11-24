@@ -23,7 +23,7 @@
 
 Require Import AST.
 Require Import Asm Asmblock.
-Require Import Asmblockgenproof0 Asmblockprops.
+Require Import Asmblockprops.
 Require Import Values.
 Require Import Globalenvs.
 Require Import Memory.
