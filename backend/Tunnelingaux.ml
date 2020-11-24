@@ -178,11 +178,11 @@ let final_export f c =
     ) else (
       n.dist <- undef_dist; (* force [dist] to compute the actual [n.dist] *)
       count := !count+1;
-      (tn, n)::acc
+      n::acc
     )
   in
   let nops = Hashtbl.fold filter_nops_init_dist c.nodes [] in
-  let res = List.fold_left (fun acc (tn,n) -> PTree.set (lab_p n) (lab_p tn, Z.of_uint (dist n)) acc) PTree.empty nops in
+  let res = List.fold_left (fun acc n -> PTree.set (lab_p n) (lab_p n.link, Z.of_uint (dist n)) acc) PTree.empty nops in
   debug "* Tunneling.branch_target: final number of eliminated nops = %d\n" !count;
   res
 
