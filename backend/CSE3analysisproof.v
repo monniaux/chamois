@@ -1027,12 +1027,10 @@ Section SOUNDNESS.
     unfold sem_eq in *.
     simpl in *.
     destruct eq_op as [op' | chunk' addr']; simpl.
-    - admit.
-    (* - destruct (op_depends_on_memory op') eqn:DEPENDS.
-      + erewrite ctx_kill_store_has_depends_on_store in CONTAINS by eauto.
-        discriminate.
-      + rewrite op_depends_on_memory_correct with (m2:=m); trivial.
-        apply REL; auto. *)
+    - rewrite op_valid_pointer_eq with (m2 := m).
+      + cbn in *.
+        apply REL; auto.
+      + eapply store_preserves_validity; eauto.
     - simpl in REL.
       erewrite ctx_kill_store_has_depends_on_store in CONTAINS by eauto.
       simpl in CONTAINS.
@@ -1041,7 +1039,7 @@ Section SOUNDNESS.
       + erewrite may_overlap_sound with (chunk:=chunk) (addr:=addr) (args:=args) (chunk':=chunk') (addr':=addr') (args':=eq_args); try eassumption.
         apply REL; auto.
       + apply REL; auto.
-  Admitted.
+  Qed.
 
   Hint Resolve clever_kill_store_sound : cse3.
 
