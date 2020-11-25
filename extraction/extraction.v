@@ -247,4 +247,6 @@ Separate Extraction
    Globalenvs.Senv.invert_symbol
    Parser.translation_unit_file
    Compopts.optim_postpass
-   Archi.has_notrap_loads.
+   Archi.has_notrap_loads
+   Asmgen.Asmgen_expand.loadimm32 Asmgen.Asmgen_expand.addimm64
+   Asmgen.Asmgen_expand.storeptr.

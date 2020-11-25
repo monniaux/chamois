@@ -34,13 +34,13 @@ let _m1 = Z.of_sint (-1)
 (* Emit instruction sequences that set or offset a register by a constant. *)
 
 let expand_loadimm32 (dst: ireg) n =
-  List.iter emit (OrigAsmgen.loadimm32 dst n [])
+  List.iter emit (Asmgen.Asmgen_expand.loadimm32 dst n [])
 
 let expand_addimm64 (dst: iregsp) (src: iregsp) n =
-  List.iter emit (OrigAsmgen.addimm64 dst src n [])
+  List.iter emit (Asmgen.Asmgen_expand.addimm64 dst src n [])
 
 let expand_storeptr (src: ireg) (base: iregsp) ofs =
-  List.iter emit (OrigAsmgen.storeptr src base ofs [])
+  List.iter emit (Asmgen.Asmgen_expand.storeptr src base ofs [])
 
 (* Handling of varargs *)
 
