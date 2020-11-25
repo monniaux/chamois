@@ -1053,7 +1053,7 @@ Section SOUNDNESS.
     unfold store2.
     intros.
     destruct (Compopts.optim_CSE3_alias_analysis tt); eauto with cse3.
-  Admitted.
+  Qed.
   
   Hint Resolve store2_sound : cse3.
 
