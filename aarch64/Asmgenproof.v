@@ -787,7 +787,7 @@ Proof.
   destruct ai; simpl; intros;
   try (rewrite <- BASIC; rewrite Pregmap.gso; auto; discriminate).
   - destruct i; simpl in BASIC;
-    unfold compare_long in BASIC; rewrite <- BASIC;
+    try destruct (negb _); rewrite <- BASIC;
     repeat rewrite Pregmap.gso; try discriminate; reflexivity.
   - destruct i; simpl in BASIC. 
     1,2: rewrite <- BASIC; repeat rewrite Pregmap.gso; try discriminate; reflexivity.
@@ -1169,6 +1169,8 @@ Proof.
         try (destruct_reg_inv);
         try (inv_matchi);
         inversion BASIC; clear BASIC; subst;
+        try (destruct (is_immediate_float64 _));
+        try (destruct (is_immediate_float32 _));
         eexists; eexists; split; eauto;
         repeat (eapply match_internal_nextinstr_set_parallel; try congruence);
         try (econstructor; eauto);

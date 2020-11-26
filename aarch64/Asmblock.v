@@ -757,7 +757,8 @@ Definition arith_eval_p (i : arith_p) : val :=
 
 Definition destroy_X16 (i : arith_p) : bool :=
   match i with
-  | Pfmovimms _ | Pfmovimmd _ => true (* TODO: we may refine this condition, according to the value of the immediate like in TargetPrinter *)
+  | Pfmovimms d => negb (is_immediate_float32 d)
+  | Pfmovimmd d => negb (is_immediate_float64 d)
   | _ => false
   end.
 
