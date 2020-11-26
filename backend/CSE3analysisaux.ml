@@ -199,7 +199,6 @@ let preanalysis (tenv : typing_env) (f : RTL.coq_function) =
   and cur_catalog = ref PTree.empty
   and eq_table = Hashtbl.create 100
   and rhs_table = Hashtbl.create 100
-  and cond_table = Hashtbl.create 100
   and cur_kill_reg = ref (PMap.init PSet.empty)
   and cur_kill_mem = ref PSet.empty
   and cur_kill_store = ref PSet.empty
@@ -239,9 +238,7 @@ let preanalysis (tenv : typing_env) (f : RTL.coq_function) =
           | Flat_equ(flat_eq_lhs, flat_eq_op, flat_eq_args) ->
              add_to_set_in_table rhs_table
                (flat_eq_op, flat_eq_args) coq_id
-          | Flat_cond(flat_eq_cond, flat_eq_args) ->
-             add_to_set_in_table cond_table
-               (flat_eq_cond, flat_eq_args) coq_id);
+          | Flat_cond(flat_eq_cond, flat_eq_args) -> ());
          (match eq with
           | Equ(lhs, sop, args) ->
              List.iter
