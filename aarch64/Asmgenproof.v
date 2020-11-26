@@ -2249,14 +2249,24 @@ Proof.
   eapply compose_forward_simulations.
   + apply PseudoAsmblockproof.transf_program_correct; eauto.
     - intros; apply Asmblockgenproof.next_progress.
-    - intros. eapply Asmblockgenproof.functions_bound_max_pos; eauto. admit.
-(*       { intros. eapply Asmblock_PRESERVATION.symbol_high_low; eauto. } *)
-  + eapply compose_forward_simulations. apply Asmblockgenproof.transf_program_correct; eauto. admit.
-(*     { intros; eapply Asmblock_PRESERVATION.symbol_high_low; eauto. } *)
+    - intros. eapply Asmblockgenproof.functions_bound_max_pos; eauto.
+    { intros.
+      unfold Genv.symbol_address.
+      erewrite <- PostpassSchedulingproof.symbols_preserved; eauto.
+      erewrite Asmblock_PRESERVATION.symbol_high_low; eauto.
+      reflexivity.
+     }
+  + eapply compose_forward_simulations. apply Asmblockgenproof.transf_program_correct; eauto.
+    { intros.
+      unfold Genv.symbol_address.
+      erewrite <- PostpassSchedulingproof.symbols_preserved; eauto.
+      erewrite Asmblock_PRESERVATION.symbol_high_low; eauto.
+      reflexivity.
+    }
     eapply compose_forward_simulations.
     - apply PostpassSchedulingproof.transf_program_correct; eauto.
     - apply Asmblock_PRESERVATION.transf_program_correct; eauto.
-Admitted.
+Qed.
 
 End PRESERVATION.
 
