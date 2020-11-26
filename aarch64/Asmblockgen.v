@@ -400,6 +400,9 @@ Definition arith_extended
 Definition shrx32 (rd r1: ireg) (n: int) (k: bcode) : bcode :=
   if Int.eq n Int.zero then
     Pmov rd r1 ::bi k
+  else if Int.eq n Int.one then
+    Padd W (SOlsr (Int.repr 31)) X16 r1 r1 ::bi
+    Porr W (SOasr n) rd XZR X16 ::bi k
   else
     Porr W (SOasr (Int.repr 31)) X16 XZR r1 ::bi
     Padd W (SOlsr (Int.sub Int.iwordsize n)) X16 r1 X16 ::bi
@@ -408,6 +411,9 @@ Definition shrx32 (rd r1: ireg) (n: int) (k: bcode) : bcode :=
 Definition shrx64 (rd r1: ireg) (n: int) (k: bcode) : bcode :=
   if Int.eq n Int.zero then
     Pmov rd r1 ::bi k
+  else if Int.eq n Int.one then
+    Padd X (SOlsr (Int.repr 63)) X16 r1 r1 ::bi
+    Porr X (SOasr n) rd XZR X16 ::bi k
   else
     Porr X (SOasr (Int.repr 63)) X16 XZR r1 ::bi
     Padd X (SOlsr (Int.sub Int64.iwordsize' n)) X16 r1 X16 ::bi

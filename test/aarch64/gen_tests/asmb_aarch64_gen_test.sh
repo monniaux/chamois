@@ -11,9 +11,9 @@ done
 
 DIRS=(
   ../c/*.c       # Special simple tests
-  ../../c/*.c 
+  #../../c/*.c 
   ../../clightgen/*.c
-  ../../compression/*.c
+  #../../compression/*.c
   ../../cse2/*.c
 
   # Monniaux test directory
@@ -36,7 +36,7 @@ DIRS=(
   ../../monniaux/lustrev4_lv6-en-2cgc_heater_control/*.c
   #../../monniaux/lustrev6-carlightV2/*.c                  # Warnings
   #../../monniaux/lustrev6-convertible-2cgc/*.c            # Unsupported feature?
-  ../../monniaux/lustrev6-convertible-en-2cgc/*.c
+  #../../monniaux/lustrev6-convertible-en-2cgc/*.c
   #../../monniaux/lustrev6-convertible/*.c                 # Warnings
   ../../monniaux/madd/*.c
   #../../monniaux/math/*.c                                 # Unsupported feature?
@@ -59,7 +59,7 @@ DIRS=(
 )
 #FILES=../c/*.c
 CCOMP_BBLOCKS="../../../ccomp -fno-postpass"
-CCOMP_REF="../../../../CompCert_aarch64-ref/ccomp"
+CCOMP_REF="../../../../CompCert_kvx/ccomp"
 COUNT=0
 
 if [ $WOFF -eq 1 ]
