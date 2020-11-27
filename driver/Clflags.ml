@@ -45,8 +45,15 @@ let option_funrollsingle = ref 0 (* unroll a single iteration of innermost loops
 let option_funrollbody = ref 0 (* unroll the body of innermost loops of size n *)
 let option_flooprotate = ref 0 (* rotate the innermost loops to have the condition inside the loop body *)
 
+(* Scheduling *)
+let option_mtune = ref ""
+                
+let option_fprepass = ref false
+let option_fprepass_sched = ref "list"
+
 let option_fpostpass = ref true
 let option_fpostpass_sched = ref "list"
+
 let option_fifconversion = ref true
 let option_Obranchless = ref false
 let option_falignfunctions = ref (None: int option)

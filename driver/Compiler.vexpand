@@ -298,6 +298,14 @@ EXPAND_ASM_SEMANTICS
     eapply RTLgenproof.transf_program_correct; eassumption.
 EXPAND_RTL_FORWARD_SIMULATIONS
   eapply compose_forward_simulations.
+    eapply RTLpathLivegenproof.transf_program_correct; eassumption.
+  pose proof RTLpathLivegenproof.all_fundef_liveness_ok as X.
+    refine (modusponens _ _ (X _ _ _) _); eauto. intro.
+  eapply compose_forward_simulations.
+    eapply RTLpathSchedulerproof.transf_program_correct; eassumption.
+  eapply compose_forward_simulations.
+    eapply RTLpathproof.transf_program_correct; eassumption.
+  eapply compose_forward_simulations.
     eapply Allocationproof.transf_program_correct; eassumption.
   eapply compose_forward_simulations.
     eapply Tunnelingproof.transf_program_correct; eassumption.
