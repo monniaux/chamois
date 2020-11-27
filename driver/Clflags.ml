@@ -48,7 +48,7 @@ let option_flooprotate = ref 0 (* rotate the innermost loops to have the conditi
 (* Scheduling *)
 let option_mtune = ref ""
                 
-let option_fprepass = ref false
+let option_fprepass = ref true
 let option_fprepass_sched = ref "list"
 
 let option_fpostpass = ref true
