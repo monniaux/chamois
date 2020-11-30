@@ -18,6 +18,7 @@ open OpWeightsAsm
 open InstructionScheduler
 
 let debug = false
+let stats = false
 
 (**
  * Extracting infos from Asm instructions
@@ -649,6 +650,10 @@ let bblock_schedule bb =
   if debug && not identity_mode then (
     Printf.eprintf "###############################\n";
     Printf.eprintf "SCHEDULING\n" );
+  if stats then (
+    let oc = open_out_gen [Open_append; Open_creat] 0o666 "oracle_stats.csv" in
+    Printf.fprintf oc "%d\n" (Camlcoq.Z.to_int (size bb));
+    close_out oc);
   if identity_mode then pack_result bb else smart_schedule bb
 
 (** Called schedule function from Coq *)
