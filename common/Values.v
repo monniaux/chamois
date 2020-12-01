@@ -2727,4 +2727,3 @@ Proof.
   destruct v2; try congruence;
   rewrite !EQ; auto.
 Qed.
-
