@@ -169,7 +169,7 @@ let expand_builtin_memcpy_small sz al src dst =
   let (rdst, odst) = memcpy_small_arg sz dst tdst in
   let rec copy osrc odst sz =
     if sz >= 16 then begin
-      emit (Pldp(X16, X30, ADimm(rsrc, osrc)));
+      emit (Pldpw(X16, X30, ADimm(rsrc, osrc)));
       emit (Pstp(X16, X30, ADimm(rdst, odst)));
       copy (Ptrofs.add osrc _16) (Ptrofs.add odst _16) (sz - 16)
     end
@@ -208,7 +208,7 @@ let expand_builtin_memcpy_big sz al src dst =
   let lbl = new_label () in
   expand_loadimm32 X15 (Z.of_uint (sz / 16));
   emit (Plabel lbl);
-  emit (Pldp(X16, X17, ADpostincr(RR1 X30, _16)));
+  emit (Pldpx(X16, X17, ADpostincr(RR1 X30, _16)));
   emit (Pstp(X16, X17, ADpostincr(RR1 X29, _16)));
   emit (Psubimm(W, RR1 X15, RR1 X15, _1));
   emit (Pcbnz(W, X15, lbl));

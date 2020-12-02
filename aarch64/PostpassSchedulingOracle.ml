@@ -148,15 +148,28 @@ let get_eval_addressing_rlocs a =
   | Asm.ADsxt (base, r, _) -> [ reg_of_iregsp base; reg_of_ireg r ]
   | Asm.ADuxt (base, r, _) -> [ reg_of_iregsp base; reg_of_ireg r ]
   | Asm.ADadr (base, _, _) -> [ reg_of_iregsp base ]
-  | Asm.ADpostincr (base, _) -> []
+  | Asm.ADpostincr (base, _) -> [ reg_of_iregsp base ]
 
-let load_rec ld rd a =
+let load_rd_a_rec ld rd a =
   {
     inst = ld;
     write_locs = [ rd ];
     read_locs = [ Mem ] @ get_eval_addressing_rlocs a;
     is_control = false;
   }
+
+let load_rd1_rd2_a_rec ld rd1 rd2 a =
+  {
+    inst = ld;
+    write_locs = [ rd1; rd2 ];
+    read_locs = [ Mem ] @ get_eval_addressing_rlocs a;
+    is_control = false;
+  }
+
+let load_rec ldi =
+  match ldi with
+  | PLd_rd_a (ld, rd, a) -> load_rd_a_rec (PBasic (PLoad ldi)) (reg_of_dreg rd) a
+  | Pldp (ld, rd1, rd2, a) -> load_rd1_rd2_a_rec (PBasic (PLoad ldi)) (reg_of_ireg rd1) (reg_of_ireg rd2) a
 
 let store_rec st r a =
   {
@@ -290,7 +303,7 @@ let arith_rec i =
 let basic_rec i =
   match i with
   | PArith i' -> arith_rec i'
-  | PLoad (ld, rd, a) -> load_rec (PBasic i) (reg_of_dreg rd) a
+  | PLoad ld -> load_rec ld
   | PStore (st, r, a) -> store_rec (PBasic i) (reg_of_dreg r) a
   | Pallocframe (sz, linkofs) -> allocframe_rec (PBasic i) sz linkofs
   | Pfreeframe (sz, linkofs) -> freeframe_rec (PBasic i) sz linkofs

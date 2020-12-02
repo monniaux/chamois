@@ -193,7 +193,8 @@ Inductive instruction: Type :=
   | Pldrsh (sz: isize) (rd: ireg) (a: addressing)                     (**r load int16, sign-extend *)
   | Pldrzw (rd: ireg) (a: addressing)                                 (**r load int32, zero-extend to int64 *)
   | Pldrsw (rd: ireg) (a: addressing)                                 (**r load int32, sign-extend to int64 *)
-  | Pldp (rd1 rd2: ireg) (a: addressing)                               (**r load two int64 *)
+  | Pldpw (rd1 rd2: ireg) (a: addressing)                               (**r load two int32 *)
+  | Pldpx (rd1 rd2: ireg) (a: addressing)                               (**r load two int64 *)
   | Pstrw (rs: ireg) (a: addressing)                                  (**r store int32 *)
   | Pstrw_a (rs: ireg) (a: addressing)                                (**r store int32 as any32 *)
   | Pstrx (rs: ireg) (a: addressing)                                  (**r store int64 *)
@@ -819,7 +820,13 @@ Definition eval_addressing (a: addressing) (rs: regset): val :=
   | ADsxt base r n => Val.addl rs#base (Val.shll (Val.longofint rs#r) (Vint n))
   | ADuxt base r n => Val.addl rs#base (Val.shll (Val.longofintu rs#r) (Vint n))
   | ADadr base id ofs => Val.addl rs#base (symbol_low ge id ofs)
-  | ADpostincr base n => Vundef (* not modeled yet *)
+  | ADpostincr base n => rs#base
+  end.
+
+Definition eval_addressing_update (a: addressing) (rs: regset): regset :=
+  match a with
+  | ADpostincr base n => rs#base <- (Vlong n)
+  | _ => rs
   end.
 
 (** Auxiliaries for memory accesses *)
@@ -830,6 +837,20 @@ Definition exec_load (chunk: memory_chunk) (transf: val -> val)
   | None => Stuck
   | Some v => Next (nextinstr (rs#r <- (transf v))) m
   end.
+
+Definition exec_load_double (chunk: memory_chunk) (transf: val -> val)
+                     (a: addressing) (rd1 rd2: preg) (rs: regset) (m: mem) :=
+  let addr := (eval_addressing a rs) in
+  let ofs := match chunk with | Mint32 => 4 | _ => 8 end in
+      match Mem.loadv Mint32 m addr with
+      | None => Stuck
+      | Some v1 =>
+          match Mem.loadv Mint32 m (Val.offset_ptr addr (Ptrofs.repr ofs)) with
+          | None => Stuck
+          | Some v2 =>
+              Next (nextinstr (((eval_addressing_update a rs)#rd1 <- (transf v1))#rd2 <- (transf v2))) m
+          end
+      end.
 
 Definition exec_store (chunk: memory_chunk)
                       (a: addressing) (v: val)
@@ -1265,7 +1286,10 @@ Definition exec_instr (f: function) (i: instruction) (rs: regset) (m: mem) : out
   | Pbuiltin ef args res => Stuck    (**r treated specially below *)
   (** The following instructions and directives are not generated directly
       by Asmgen, so we do not model them. *)
-  | Pldp _ _ _
+  | Pldpw rd1 rd2 a =>
+      exec_load_double Mint32 (fun v => v) a rd1 rd2 rs m
+  | Pldpx rd1 rd2 a =>
+      exec_load_double Mint64 (fun v => v) a rd1 rd2 rs m
   | Pstp _ _ _
   | Pcls _ _ _
   | Pclz _ _ _

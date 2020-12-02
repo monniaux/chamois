@@ -279,7 +279,9 @@ module Target (*: TARGET*) =
         (* the upper 32 bits of Xrd are set to 0, performing zero-extension *)
     | Pldrsw(rd, a) ->
         fprintf oc "	ldrsw	%a, %a\n" xreg rd addressing a
-    | Pldp(rd1, rd2, a) ->
+    | Pldpw(rd1, rd2, a) ->
+        fprintf oc "	ldp	%a, %a, %a\n" wreg rd1 wreg rd2 addressing a
+    | Pldpx(rd1, rd2, a) ->
         fprintf oc "	ldp	%a, %a, %a\n" xreg rd1 xreg rd2 addressing a
     | Pstrw(rs, a) | Pstrw_a(rs, a) ->
         fprintf oc "	str	%a, %a\n" wreg rs addressing a
