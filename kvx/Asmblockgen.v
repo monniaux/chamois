@@ -19,7 +19,7 @@
 Require Archi.
 Require Import Coqlib Errors.
 Require Import AST Integers Floats Memdata.
-Require Import Op Locations Machblock Asmblock.
+Require Import Op Locations Machblock Asmvliw Asmblock.
 Require ExtValues.
 Require Import Chunks.
 
@@ -35,12 +35,6 @@ Import PArithCoercions.
   recheck them during code generation and fail if they do not hold. *)
 
 (** Extracting integer or float registers. *)
-
-Definition ireg_of (r: mreg) : res ireg :=
-  match preg_of r with IR mr => OK mr | _ => Error(msg "Asmgenblock.ireg_of") end.
-
-Definition freg_of (r: mreg) : res freg :=
-  match preg_of r with IR mr => OK mr | _ => Error(msg "Asmgenblock.freg_of") end.
 
 Inductive immed32 : Type :=
   | Imm32_single (imm: int).

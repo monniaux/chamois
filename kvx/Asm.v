@@ -35,13 +35,12 @@ Require Import Smallstep.
 Require Import Locations.
 Require Stacklayout.
 Require Import Conventions.
-Require Import Asmvliw.
+Require Export Asmvliw.
 Require Import Linking.
 Require Import Errors.
 
 (** Definitions for OCaml code *)
 Definition label := positive.
-Definition preg := preg.
 
 Inductive addressing : Type :=
   | AOff (ofs: offset)
