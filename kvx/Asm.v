@@ -42,6 +42,9 @@ Require Import Errors.
 (** Definitions for OCaml code *)
 Definition label := positive.
 
+(* Necessary definition for Asmexpandaux.mli *)
+Definition preg := preg.
+
 Inductive addressing : Type :=
   | AOff (ofs: offset)
   | AReg (ro: ireg)
