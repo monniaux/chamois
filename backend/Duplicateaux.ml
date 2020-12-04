@@ -741,6 +741,7 @@ let rec find_last_node_before_loop code node trace is_loop_header =
   | [h] -> Some node
   | _ -> failwith "Multiple branches leading to a loop"
 
+(* The computation of sb_final requires to already have branch prediction *)
 let get_inner_loops f code is_loop_header =
   let fake_f = { fn_sig = f.fn_sig; fn_params = f.fn_params; 
     fn_stacksize = f.fn_stacksize; fn_code = code; fn_entrypoint = f.fn_entrypoint } in
