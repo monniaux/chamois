@@ -70,13 +70,14 @@ module Cortex_A53 = struct
     | PBasic (PArith (Pcset (_, _))) | PBasic (PArith (Pcsel (_, _, _, _))) -> 6
     | PBasic (PArith _) -> 1
     | PBasic (PLoad _) -> 3
-    | PBasic (PStore (_, _, _)) -> 3
+    | PBasic (PStore _) -> 3
     | PBasic (Pallocframe (_, _)) -> 3
     | PBasic (Pfreeframe (_, _)) -> 1
     | PBasic (Ploadsymbol (_, _)) -> 1
     | PBasic (Pcvtsw2x (_, _)) -> 2
     | PBasic (Pcvtuw2x (_, _)) -> 2
     | PBasic (Pcvtx2w _) -> 1
+    | PBasic (Pnop) -> 0
     | PControl _ -> 6
 
   let resources_of_op (i : instruction) (nargs : int) =
@@ -110,13 +111,14 @@ module Cortex_A53 = struct
     | PBasic (PArith (Pcset (_, _))) | PBasic (PArith (Pcsel (_, _, _, _))) -> [| 1; 1; 1; 0 |]
     | PBasic (PArith _) -> [| 1; 1; 0; 0 |]
     | PBasic (PLoad _) -> [| 1; 0; 0; 1 |]
-    | PBasic (PStore (_, _, _)) -> [| 1; 0; 0; 1 |]
+    | PBasic (PStore _) -> [| 1; 0; 0; 1 |]
     | PBasic (Pallocframe (_, _)) -> [| 1; 0; 0; 1 |]
     | PBasic (Pfreeframe (_, _)) -> [| 1; 1; 0; 0 |]
     | PBasic (Ploadsymbol (_, _)) -> [| 1; 1; 0; 0 |]
     | PBasic (Pcvtsw2x (_, _)) -> [| 1; 1; 0; 0 |]
     | PBasic (Pcvtuw2x (_, _)) -> [| 1; 1; 0; 0 |]
     | PBasic (Pcvtx2w _) -> [| 1; 1; 0; 0 |]
+    | PBasic (Pnop) -> [| 0; 0; 0; 0 |]
     | PControl _ -> resource_bounds
 
   (*let non_pipelined_resources_of_op (op : operation) (nargs : int) =

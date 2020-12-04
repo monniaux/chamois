@@ -291,7 +291,9 @@ module Target (*: TARGET*) =
         fprintf oc "	strb	%a, %a\n" wreg rs addressing a
     | Pstrh(rs, a) ->
         fprintf oc "	strh	%a, %a\n" wreg rs addressing a
-    | Pstp(rs1, rs2, a) ->
+    | Pstpw(rs1, rs2, a) ->
+        fprintf oc "	stp	%a, %a, %a\n" wreg rs1 wreg rs2 addressing a
+    | Pstpx(rs1, rs2, a) ->
         fprintf oc "	stp	%a, %a, %a\n" xreg rs1 xreg rs2 addressing a
     (* Integer arithmetic, immediate *)
     | Paddimm(sz, rd, r1, n) ->
@@ -485,8 +487,8 @@ module Target (*: TARGET*) =
     | Pfsel(rd, r1, r2, c) ->
         fprintf oc "	fcsel	%a, %a, %a, %s\n" dreg rd dreg r1 dreg r2 (condition_name c)
     (* No-op *)
-    | Pnop ->
-        fprintf oc "	nop\n"
+    | Pnop -> ()
+        (*fprintf oc "	nop\n"*)
     (* Pseudo-instructions expanded in Asmexpand *)
     | Pallocframe(sz, linkofs) -> assert false
     | Pfreeframe(sz, linkofs) -> assert false
