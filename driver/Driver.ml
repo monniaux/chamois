@@ -206,7 +206,11 @@ Processing options:
   -fcse3-refine         Refine CSE3 invariants by descending iteration [on]
   -fmove-loop-invariants Perform loop-invariant code motion [off]
   -fredundancy   Perform redundancy elimination [on]
-  -fpostpass     Perform postpass scheduling (only for K1 architecture) [on]
+  -mtune=         Type of CPU (for scheduling on some architectures)
+  -fprepass      Perform prepass scheduling (only on some architectures) [off]
+  -fprepass= <optim> Perform postpass scheduling with the specified optimization [list]
+                   (<optim>=list: list scheduling, <optim>=ilp: ILP, <optim>=greedy: just packing bundles)
+  -fpostpass     Perform postpass scheduling (only for K1 architecture) [on] 
   -fpostpass= <optim> Perform postpass scheduling with the specified optimization [list]
                    (<optim>=list: list scheduling, <optim>=ilp: ILP, <optim>=greedy: just packing bundles)
   -fpredict      Insert static branch prediction information [on]
@@ -416,6 +420,8 @@ let cmdline_actions =
   @ f_opt "cse3-refine" option_fcse3_refine
   @ f_opt "move-loop-invariants" option_fmove_loop_invariants
   @ f_opt "redundancy" option_fredundancy
+  @ [ Exact "-mtune", String (fun s -> option_mtune := s) ]
+  @ f_opt "prepass" option_fprepass
   @ f_opt "postpass" option_fpostpass
   @ [ Exact "-ftailduplicate", Integer (fun n -> option_ftailduplicate := n) ]
   @ f_opt "predict" option_fpredict
@@ -423,6 +429,7 @@ let cmdline_actions =
   @ [ Exact "-funrollbody", Integer (fun n -> option_funrollbody := n) ]
   @ [ Exact "-flooprotate", Integer (fun n -> option_flooprotate := n) ]
   @ f_opt "tracelinearize" option_ftracelinearize
+  @ f_opt_str "prepass" option_fprepass option_fprepass_sched
   @ f_opt_str "postpass" option_fpostpass option_fpostpass_sched
   @ f_opt "inline" option_finline
   @ f_opt "inline-functions-called-once" option_finline_functions_called_once

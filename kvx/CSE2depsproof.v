@@ -123,17 +123,24 @@ Proof.
   intros until rs.
   intros ADDR ADDR' OVERLAP STORE.
   destruct addr; destruct addr'; try discriminate.
-  { (* Aindexed / Aindexed *)
-  destruct args as [ | base [ | ]]. 1,3: discriminate.
-  destruct args' as [ | base' [ | ]]. 1,3: discriminate.
-  cbn in OVERLAP.
-  destruct (peq base base'). 2: discriminate.
-  subst base'.
-  destruct (can_swap_accesses_ofs (Ptrofs.unsigned i0) chunk' (Ptrofs.unsigned i) chunk) eqn:SWAP.
-  2: discriminate.
-  cbn in *.
-  eapply load_store_away with (F:=F) (V:=V) (genv:=genv) (sp:=sp); eassumption.
-  }
+  - (* Aindexed / Aindexed *)
+    destruct args as [ | base [ | ]]. 1,3: discriminate.
+    destruct args' as [ | base' [ | ]]. 1,3: discriminate.
+    cbn in OVERLAP.
+    destruct (peq base base'). 2: discriminate.
+    subst base'.
+    destruct (can_swap_accesses_ofs (Ptrofs.unsigned i0) chunk' (Ptrofs.unsigned i) chunk) eqn:SWAP.
+    2: discriminate.
+    cbn in *.
+    eapply load_store_away with (F:=F) (V:=V) (genv:=genv) (sp:=sp); eassumption.
+  - (* Ainstack / Ainstack *)
+    destruct args. 2: discriminate.
+    destruct args'. 2: discriminate.
+    cbn in OVERLAP.
+    destruct (can_swap_accesses_ofs (Ptrofs.unsigned i0) chunk' (Ptrofs.unsigned i) chunk) eqn:SWAP.
+    2: discriminate.
+    cbn in *.
+    eapply load_store_away with (F:=F) (V:=V) (genv:=genv) (sp:=sp); eassumption.
 Qed.
 
 End SOUNDNESS.
