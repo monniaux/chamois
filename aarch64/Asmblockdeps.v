@@ -1781,8 +1781,9 @@ Local Ltac preg_eq_discr r rd :=
       * rewrite e; rewrite Pregmap.gss, sr_gss; auto.
       * rewrite Pregmap.gso, !assign_diff; auto; apply ppos_discr in n; auto.
     + rewrite <- sp_xsp; rewrite MLOAD; reflexivity.
-(*Qed.*)
-Admitted.
+  - (* Nop *)
+    Simpl sr.
+Qed.
 
 Theorem bisimu_body:
   forall bdy rsr mr sr,
