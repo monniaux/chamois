@@ -44,8 +44,10 @@ int main(int argc, char ** argv)
   printf("fabs(%f) = %f\n", -a, __builtin_fabs(-a));
   printf("fabsf(%f) = %f\n", f, __builtin_fabsf(f));
   printf("fabsf(%f) = %f\n", -f, __builtin_fabsf(-f));
+#ifndef __KVX__ // no builtin FSQRT or SQRT on KVX
   printf("fsqrt(%f) = %f\n", a, __builtin_fsqrt(a));
   printf("sqrt(%f) = %f\n", a, __builtin_sqrt(a));
+#endif
 
   /* Make sure that ignoring the result of a builtin
      doesn't cause an internal error */

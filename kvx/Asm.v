@@ -104,6 +104,9 @@ Inductive instruction : Type :=
   | Palclrd (dst: ireg) (addr: ireg)
   | Palclrw (dst: ireg) (addr: ireg)
   | Pclzll (rd rs: ireg)
+  | Pclzw  (rd rs: ireg)
+  | Pctzll (rd rs: ireg)
+  | Pctzw  (rd rs: ireg)
   | Pstsud (rd rs1 rs2: ireg)
             
   (** Loads *)
