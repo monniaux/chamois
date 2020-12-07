@@ -160,7 +160,6 @@ Fixpoint pair_rep (insns : list basic) : list basic :=
   end.
 
 Definition optimize_body (insns : list basic) :=
-  (* TODO ADD A FLAG TO ENABLE PEEPHOLE *)
   if Compopts.optim_coalesce_mem tt
   then (pair_rep insns)
   else insns.

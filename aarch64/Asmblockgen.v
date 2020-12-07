@@ -157,18 +157,6 @@ Program Definition insert_basic (bi: basic) (k:bblocks): bblocks :=
 
 Notation "bi ::b k" := (insert_basic bi k) (at level 49, right associativity).
 
-(* TODO: Coercions to move in Asmblock ? *)
-Coercion PArithP: arith_p >-> Funclass.
-Coercion PArithPP: arith_pp >-> Funclass.
-Coercion PArithPPP: arith_ppp >-> Funclass.
-Coercion PArithRR0: arith_rr0 >-> Funclass.
-Coercion PArithRR0R: arith_rr0r >-> Funclass.
-Coercion PArithARRRR0: arith_arrrr0 >-> Funclass.
-Coercion PArithComparisonP: arith_comparison_p >-> Funclass.
-Coercion PArithComparisonPP: arith_comparison_pp >-> Funclass.
-Coercion PArithComparisonR0R: arith_comparison_r0r >-> Funclass.
-Coercion PArith: ar_instruction >-> basic.
-
 (* NB: this notation helps the Coq typechecker to infer coercion [PArith] in [bcode] expressions *)
 (** Alignment check for symbols *)
 Notation "i ::bi k" := (cons (A:=basic) i k) (at level 49, right associativity).
