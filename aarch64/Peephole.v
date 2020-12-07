@@ -115,11 +115,10 @@ Fixpoint stp_rep (insns : list basic) : list basic :=
   end.
 
 Definition optimize_body (insns : list basic) :=
-  stp_rep (ldp_rep insns).
   (* TODO ADD A FLAG TO ENABLE PEEPHOLE *)
-  (*if Compopts.optim_coalesce_mem tt*)
-  (*then ldp_rep insns*)
-  (*else insns.*)
+  if Compopts.optim_coalesce_mem tt
+  then stp_rep (ldp_rep insns)
+  else insns.
 
 Program Definition optimize_bblock (bb : bblock) :=
   let optimized := optimize_body (body bb) in
