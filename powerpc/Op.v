@@ -573,8 +573,7 @@ Definition is_trapping_op (op : operation) :=
   match op with
   | Odiv | Odivl | Odivu | Odivlu
   | Oshrximm _ | Oshrxlimm _
-  | Ointoffloat | Ointuoffloat
-  | Ofloatofint | Ofloatofintu
+  | Ointoffloat     
   | Olongoffloat
   | Ofloatoflong => true
   | _ => false
