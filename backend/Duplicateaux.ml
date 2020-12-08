@@ -732,10 +732,14 @@ let rec find_last_node_before_loop code node trace is_loop_header =
     get_some @@ PTree.get n is_loop_header && HashedSet.PSet.contains trace n) rtl_succ in 
   match headers with
   | [] -> (
-      let next_nodes = List.filter (fun n -> HashedSet.PSet.contains trace n)
-        (rtl_successors_pref @@ get_some @@ PTree.get node code) in
+      let next_nodes = rtl_successors_pref @@ get_some @@ PTree.get node code in
       match next_nodes with
-      | [n] -> find_last_node_before_loop code n trace is_loop_header
+      | [n] -> (
+          (* To prevent getting out of the superblock and loop infinitely when the prediction is false *)
+          if HashedSet.PSet.contains trace n then
+            find_last_node_before_loop code n trace is_loop_header
+          else None
+        )
       | _ -> None (* May happen when we predict that a loop is not taken *)
     )
   | [h] -> Some node
