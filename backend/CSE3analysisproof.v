@@ -1288,6 +1288,7 @@ Section SOUNDNESS.
 
   Hint Resolve external_call_sound : cse3.
 
+  (*
   Section INDUCTIVENESS.
     Variable fn : RTL.function.
     Variable tenv : typing_env.
@@ -1348,4 +1349,5 @@ Section SOUNDNESS.
   End INDUCTIVENESS.
 
   Hint Resolve checked_is_inductive_allstep checked_is_inductive_entry : cse3.
+  *)
 End SOUNDNESS.
