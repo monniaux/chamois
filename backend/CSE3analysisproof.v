@@ -1350,10 +1350,14 @@ Section SOUNDNESS.
   Proof.
     unfold apply_cond.
     intros.
-    pose proof (apply_cond1_sound pc cond args rel rs m COND REL) as SOUND1.
-    destruct apply_cond1 eqn:COND1.
-    { apply apply_cond0_sound; auto. }
-    exact SOUND1.
+    destruct (Compopts.optim_CSE3_conditions tt).
+    {
+      pose proof (apply_cond1_sound pc cond args rel rs m COND REL) as SOUND1.
+      destruct apply_cond1 eqn:COND1.
+      { apply apply_cond0_sound; auto. }
+      exact SOUND1.
+    }
+    exact REL.
   Qed.
   
   (*
