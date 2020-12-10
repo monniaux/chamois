@@ -74,7 +74,7 @@ let save_parameter_registers ir fr =
     let pos = 8*16 + !i*8 in
     if !i land 1 = 0 then begin
       emit (Pstpx(int_param_regs.(!i), int_param_regs.(!i + 1),
-                 ADimm(XSP, Z.of_uint pos)));
+                 Mint64, Mint64, ADimm(XSP, Z.of_uint pos)));
       i := !i + 2
     end else begin
       emit (Pstrx(int_param_regs.(!i), ADimm(XSP, Z.of_uint pos)));
@@ -169,8 +169,8 @@ let expand_builtin_memcpy_small sz al src dst =
   let (rdst, odst) = memcpy_small_arg sz dst tdst in
   let rec copy osrc odst sz =
     if sz >= 16 then begin
-      emit (Pldpx(X16, X30, ADimm(rsrc, osrc)));
-      emit (Pstpx(X16, X30, ADimm(rdst, odst)));
+      emit (Pldpx(X16, X30, Mint64, Mint64, ADimm(rsrc, osrc)));
+      emit (Pstpx(X16, X30, Mint64, Mint64, ADimm(rdst, odst)));
       copy (Ptrofs.add osrc _16) (Ptrofs.add odst _16) (sz - 16)
     end
     else if sz >= 8 then begin
@@ -208,8 +208,8 @@ let expand_builtin_memcpy_big sz al src dst =
   let lbl = new_label () in
   expand_loadimm32 X15 (Z.of_uint (sz / 16));
   emit (Plabel lbl);
-  emit (Pldpx(X16, X17, ADpostincr(RR1 X30, _16)));
-  emit (Pstpx(X16, X17, ADpostincr(RR1 X29, _16)));
+  emit (Pldpx(X16, X17, Mint64, Mint64, ADpostincr(RR1 X30, _16)));
+  emit (Pstpx(X16, X17, Mint64, Mint64, ADpostincr(RR1 X29, _16)));
   emit (Psubimm(W, RR1 X15, RR1 X15, _1));
   emit (Pcbnz(W, X15, lbl));
   if sz mod 16 >= 8 then begin

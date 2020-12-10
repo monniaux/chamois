@@ -279,9 +279,9 @@ module Target (*: TARGET*) =
         (* the upper 32 bits of Xrd are set to 0, performing zero-extension *)
     | Pldrsw(rd, a) ->
         fprintf oc "	ldrsw	%a, %a\n" xreg rd addressing a
-    | Pldpw(rd1, rd2, a) ->
+    | Pldpw(rd1, rd2, _, _, a) ->
         fprintf oc "	ldp	%a, %a, %a\n" wreg rd1 wreg rd2 addressing a
-    | Pldpx(rd1, rd2, a) ->
+    | Pldpx(rd1, rd2, _, _, a) ->
         fprintf oc "	ldp	%a, %a, %a\n" xreg rd1 xreg rd2 addressing a
     | Pstrw(rs, a) | Pstrw_a(rs, a) ->
         fprintf oc "	str	%a, %a\n" wreg rs addressing a
@@ -291,9 +291,9 @@ module Target (*: TARGET*) =
         fprintf oc "	strb	%a, %a\n" wreg rs addressing a
     | Pstrh(rs, a) ->
         fprintf oc "	strh	%a, %a\n" wreg rs addressing a
-    | Pstpw(rs1, rs2, a) ->
+    | Pstpw(rs1, rs2, _, _, a) ->
         fprintf oc "	stp	%a, %a, %a\n" wreg rs1 wreg rs2 addressing a
-    | Pstpx(rs1, rs2, a) ->
+    | Pstpx(rs1, rs2, _, _, a) ->
         fprintf oc "	stp	%a, %a, %a\n" xreg rs1 xreg rs2 addressing a
     (* Integer arithmetic, immediate *)
     | Paddimm(sz, rd, r1, n) ->
