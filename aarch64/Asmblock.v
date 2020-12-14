@@ -41,6 +41,8 @@ Require Export Asm.
 
 Local Open Scope option_monad_scope.
 
+Notation regset := Asm.regset.
+
 (** * Abstract syntax *)
 
 (* First task: splitting the big [instruction] type below into CFI and basic instructions.
