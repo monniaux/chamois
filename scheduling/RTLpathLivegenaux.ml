@@ -9,10 +9,12 @@ open Lattice
 
 let debug_flag = ref false
 
-let dprintf fmt = let open Printf in
+let dprintf fmt = let open Printf in begin
+  flush stdout;
   match !debug_flag with
   | true -> printf fmt
   | false -> ifprintf stdout fmt
+end
 
 let get_some = function
 | None -> failwith "Got None instead of Some _"
