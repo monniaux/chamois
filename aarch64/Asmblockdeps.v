@@ -39,8 +39,10 @@ Require Import Events.
 
 Require Import Lia.
 
-Open Scope impure.
+Import ListNotations.
+Local Open Scope list_scope.
 
+Open Scope impure.
 (** auxiliary treatments of builtins *)
 
 Definition is_builtin(ex: option control): bool :=
