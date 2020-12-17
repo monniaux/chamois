@@ -76,6 +76,7 @@
 /lib/Responsefile.ml
 /driver/Version.ml
 /driver/Compiler.v
+/extraction/extraction.v
 # Documentation
 /doc/coq2html
 /doc/coq2html.ml
