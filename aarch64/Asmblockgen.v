@@ -160,6 +160,7 @@ Notation "bi ::b k" := (insert_basic bi k) (at level 49, right associativity).
 (* NB: this notation helps the Coq typechecker to infer coercion [PArith] in [bcode] expressions *)
 (** Alignment check for symbols *)
 Notation "i ::bi k" := (cons (A:=basic) i k) (at level 49, right associativity).
+Notation "a @@ b" := (app a b) (at level 49, right associativity).
 
 (* The pop_bc and push_bc functions are used to adapt the output of some definitions
    in bblocks format and avoid some redefinitions. *)
@@ -388,9 +389,6 @@ Definition arith_extended
 Definition shrx32 (rd r1: ireg) (n: int) (k: bcode) : bcode :=
   if Int.eq n Int.zero then
     Pmov rd r1 ::bi k
-  else if Int.eq n Int.one then
-    Padd W (SOlsr (Int.repr 31)) X16 r1 r1 ::bi
-    Porr W (SOasr n) rd XZR X16 ::bi k
   else
     Porr W (SOasr (Int.repr 31)) X16 XZR r1 ::bi
     Padd W (SOlsr (Int.sub Int.iwordsize n)) X16 r1 X16 ::bi
@@ -399,9 +397,6 @@ Definition shrx32 (rd r1: ireg) (n: int) (k: bcode) : bcode :=
 Definition shrx64 (rd r1: ireg) (n: int) (k: bcode) : bcode :=
   if Int.eq n Int.zero then
     Pmov rd r1 ::bi k
-  else if Int.eq n Int.one then
-    Padd X (SOlsr (Int.repr 63)) X16 r1 r1 ::bi
-    Porr X (SOasr n) rd XZR X16 ::bi k
   else
     Porr X (SOasr (Int.repr 63)) X16 XZR r1 ::bi
     Padd X (SOlsr (Int.sub Int64.iwordsize' n)) X16 r1 X16 ::bi
@@ -578,47 +573,47 @@ Definition cond_for_cond (cond: condition) :=
   without setting then testing condition flags.  *)
 
 Definition transl_cond_branch_default
-  (c: condition) (args: list mreg) (lbl: label) (k: bcode) : res (bcode*control) :=
+  (c: condition) (args: list mreg) (lbl: label) (k: bcode) : res (bcode*cf_instruction) :=
   do ccode <- transl_cond c args k;
-  OK(ccode, PCtlFlow (Pbc (cond_for_cond c) lbl)).
+  OK(ccode, Pbc (cond_for_cond c) lbl).
  
 Definition transl_cond_branch
-  (c: condition) (args: list mreg) (lbl: label) (k: bcode) : res (bcode*control) :=
+  (c: condition) (args: list mreg) (lbl: label) (k: bcode) : res (bcode*cf_instruction) :=
   match args, c with
   | a1 :: nil, (Ccompimm Cne n | Ccompuimm Cne n) =>
       if Int.eq n Int.zero
-      then (do r1 <- ireg_of a1; OK (k, PCtlFlow (Pcbnz W r1 lbl)))
+      then (do r1 <- ireg_of a1; OK (k, Pcbnz W r1 lbl))
       else transl_cond_branch_default c args lbl k
   | a1 :: nil, (Ccompimm Ceq n | Ccompuimm Ceq n) =>
       if Int.eq n Int.zero
-      then (do r1 <- ireg_of a1; OK (k, PCtlFlow (Pcbz W r1 lbl)))
+      then (do r1 <- ireg_of a1; OK (k, Pcbz W r1 lbl))
       else transl_cond_branch_default c args lbl k
   | a1 :: nil, (Ccomplimm Cne n | Ccompluimm Cne n) =>
       if Int64.eq n Int64.zero
-      then (do r1 <- ireg_of a1; OK (k, PCtlFlow (Pcbnz X r1 lbl)))
+      then (do r1 <- ireg_of a1; OK (k, Pcbnz X r1 lbl))
       else transl_cond_branch_default c args lbl k
   | a1 :: nil, (Ccomplimm Ceq n | Ccompluimm Ceq n) =>
       if Int64.eq n Int64.zero
-      then (do r1 <- ireg_of a1; OK (k, PCtlFlow (Pcbz X r1 lbl)))
+      then (do r1 <- ireg_of a1; OK (k, Pcbz X r1 lbl))
       else transl_cond_branch_default c args lbl k
   | a1 :: nil, Cmaskzero n =>
       match Int.is_power2 n with
-      | Some bit => do r1 <- ireg_of a1; OK (k, PCtlFlow (Ptbz W r1 bit lbl))
+      | Some bit => do r1 <- ireg_of a1; OK (k, Ptbz W r1 bit lbl)
       | None => transl_cond_branch_default c args lbl k
       end
   | a1 :: nil, Cmasknotzero n =>
       match Int.is_power2 n with
-      | Some bit => do r1 <- ireg_of a1; OK (k, PCtlFlow (Ptbnz W r1 bit lbl))
+      | Some bit => do r1 <- ireg_of a1; OK (k, Ptbnz W r1 bit lbl)
       | None => transl_cond_branch_default c args lbl k
       end
   | a1 :: nil, Cmasklzero n =>
       match Int64.is_power2' n with
-      | Some bit => do r1 <- ireg_of a1; OK (k, PCtlFlow (Ptbz X r1 bit lbl))
+      | Some bit => do r1 <- ireg_of a1; OK (k, Ptbz X r1 bit lbl)
       | None => transl_cond_branch_default c args lbl k
       end
   | a1 :: nil, Cmasklnotzero n =>
       match Int64.is_power2' n with
-      | Some bit => do r1 <- ireg_of a1; OK (k, PCtlFlow (Ptbnz X r1 bit lbl))
+      | Some bit => do r1 <- ireg_of a1; OK (k, Ptbnz X r1 bit lbl)
       | None => transl_cond_branch_default c args lbl k
       end
   | _, _ =>
@@ -1140,8 +1135,11 @@ Definition transl_instr_basic (f: Machblock.function) (i: Machblock.basic_inst)
       OK (if ep then c else loadptr_bc XSP f.(fn_link_ofs) X29 c)
   | MBop op args res =>
       transl_op op args res k
-  | MBload _ chunk addr args dst =>
-      transl_load chunk addr args dst k
+  | MBload t chunk addr args dst =>
+      match t with
+      | TRAP => transl_load chunk addr args dst k
+      | NOTRAP => Error(msg "Asmgenblock.transl_instr_basic: NOTRAP load not supported in aarch64.")
+      end
   | MBstore chunk addr args src =>
       transl_store chunk addr args src k
   end.
@@ -1158,49 +1156,38 @@ Definition it1_is_parent (before: bool) (i: Machblock.basic_inst) : bool :=
   | _ => false
   end.
 
-Fixpoint transl_basic_code (f: Machblock.function) (il: list Machblock.basic_inst) (it1p: bool) (k: bcode):=
+Fixpoint transl_basic_code (f: Machblock.function) (il: list Machblock.basic_inst) (it1p: bool) :=
   match il with
-  | nil => OK (k)
+  | nil => OK (nil)
   | i1 :: il' =>
-      do k1 <- transl_basic_code f il' (it1_is_parent it1p i1) k;
+      do k1 <- transl_basic_code f il' (it1_is_parent it1p i1);
       transl_instr_basic f i1 it1p k1
   end.
 
-(** Translation of a whole function.  Note that we must check
-  that the generated code contains less than [2^64] instructions,
-  otherwise the offset part of the [PC] code pointer could wrap
-  around, leading to incorrect executions. *)
-
-(* NB Sylvain: this issue with PExpand seems specific to kvx -- and not necessary here *)
-(* gen_bblocks can generate two bblocks if the ctl is a PExpand (since the PExpand must be alone in its block) *)
-(*
-Program Definition gen_bblocks (hd: list label) (c: bcode) (ctl: list instruction) :=
-  match (extract_ctl ctl) with
-  | None => 
-      (* XXX Que faire du Pnop ? *)
-      match c with
-      | nil => {| header := hd; body := Pnop::nil; exit := None |} :: nil
-      | i :: c => {| header := hd; body := ((i :: c) ++ extract_basic ctl); exit := None |} :: nil
-      end
-  (*| Some (i) =>*)
-      (*match c with*)
-      (*| nil => {| header := hd; body := nil; exit := Some (PExpand (Pbuiltin ef args res)) |} :: nil*)
-      (*| _ => {| header := hd; body := c; exit := None |} *)
-              (*:: {| header := nil; body := nil; exit := Some (PExpand (Pbuiltin ef args res)) |} :: nil*)
-      (*end*)
-  | Some ex => {| header := hd; body := (c ++ extract_basic ctl); exit := Some ex |} :: nil
-  end
-.
-*)
-
-(* XXX: the simulation proof may be complex with this pattern. We may fix this later *)
-Program Definition cons_bblocks (ll: list label) (bdy: list basic) (ex: option control) (k:bblocks): bblocks :=
-  match non_empty_bblockb bdy ex with
-  | true => {| header := ll; body:= bdy; exit := ex |}::k
-  | false => k
+Program Definition cons_bblocks (ll: list label) (bdy: list basic) (ex: option control): bblocks :=
+  match ex with
+  | None =>
+    match bdy with
+    | nil => {| header := ll; body:= Pnop::nil; exit := None |} :: nil
+    | _ => {| header := ll; body:= bdy; exit := None |} :: nil
+    end
+  | _ =>
+    match bdy with
+    | nil => {| header := ll; body:= nil; exit := ex |} :: nil
+    | _ => {| header := ll; body:= bdy; exit := ex |} :: nil
+    end
   end.
-Obligation 1.
-  rewrite <- Heq_anonymous. constructor.
+Next Obligation.
+  induction bdy. congruence.
+  simpl. auto.
+Qed.
+Next Obligation.
+  destruct ex. simpl. auto.
+  congruence.
+Qed.
+Next Obligation.
+  induction bdy. congruence.
+  simpl. auto.
 Qed.
 
 Definition transl_control (f: Machblock.function) (ctl: control_flow_inst) : res (bcode*control) :=
@@ -1213,7 +1200,7 @@ Definition transl_control (f: Machblock.function) (ctl: control_flow_inst) : res
       OK (make_epilogue f, PCtlFlow (Pbr r1 sig))
   | MBbuiltin ef args res => OK (nil, Pbuiltin ef (List.map (map_builtin_arg dreg_of) args) (map_builtin_res dreg_of res))
   | MBgoto lbl => OK (nil, PCtlFlow (Pb lbl))
-  | MBcond cond args lbl => transl_cond_branch cond args lbl nil
+  | MBcond cond args lbl => do (bc, c) <- transl_cond_branch cond args lbl nil; OK (bc, PCtlFlow c)
   | MBreturn => OK (make_epilogue f, PCtlFlow (Pret RA))
   | MBjumptable arg tbl => do r <- ireg_of arg;
       OK (nil, PCtlFlow (Pbtbl r tbl))
@@ -1225,34 +1212,40 @@ Definition transl_exit (f: Machblock.function) (ext: option control_flow_inst) :
   | None => OK (nil, None)
   end.
 
-Definition transl_block (f: Machblock.function) (fb: Machblock.bblock) (ep: bool) (k:bblocks): res (list bblock) :=
-  let stub := false in
-  do (bdy, ex) <- transl_exit f fb.(Machblock.exit);
-  do bdy' <- transl_basic_code f fb.(Machblock.body) ep bdy;
-  OK (cons_bblocks fb.(Machblock.header) bdy' ex k) 
+Definition transl_block (f: Machblock.function) (fb: Machblock.bblock) (ep: bool) : res (list bblock) :=
+  do (bdy2, ex) <- transl_exit f fb.(Machblock.exit);
+  do bdy1 <- transl_basic_code f fb.(Machblock.body) ep;
+  OK (cons_bblocks fb.(Machblock.header) (bdy1 @@ bdy2) ex) 
   .
 
-Fixpoint transl_blocks (f: Machblock.function) (lmb: Machblock.code) (ep: bool): res bblocks :=
+Fixpoint transl_blocks (f: Machblock.function) (lmb: list Machblock.bblock) (ep: bool) :=
   match lmb with
   | nil => OK nil
   | mb :: lmb => 
-      do lb <- transl_blocks f lmb false;
-      transl_block f mb (if Machblock.header mb then ep else false) lb
-  end.
-  (* OK (make_epilogue f ((Pret X0)::c nil))*)
+      do lb <- transl_block f mb (if Machblock.header mb then ep else false);
+      do lb' <- transl_blocks f lmb false;
+      OK (lb @@ lb')
+  end
+.
 
-(* Currently, we assume to be after the PseudoAsmblockproof.transf_program pass... *)
 Program Definition make_prologue (f:  Machblock.function) (k:bblocks) :=
-   Pallocframe f.(fn_stacksize) f.(fn_link_ofs) ::b
-   push_bc (storeptr_bc RA XSP f.(fn_retaddr_ofs) (pop_bc k)) k.
-
+  {| header := nil; body := Pallocframe f.(fn_stacksize) f.(fn_link_ofs) ::bi
+      ((PSt_rs_a Pstrx RA) (ADimm XSP (Ptrofs.to_int64 (f.(fn_retaddr_ofs))))) ::bi nil;
+      exit := None |} :: k.
+  
 Definition transl_function (f: Machblock.function) : res Asmblock.function :=
   do lb <- transl_blocks f f.(Machblock.fn_code) true;
   OK (mkfunction f.(Machblock.fn_sig)
         (make_prologue f lb)).
 
+Definition transf_function (f: Machblock.function) : res Asmblock.function :=
+  do tf <- transl_function f;
+  if zlt Ptrofs.max_unsigned (size_blocks tf.(fn_blocks))
+  then Error (msg "code size exceeded")
+  else OK tf.
+
 Definition transf_fundef (f: Machblock.fundef) : res Asmblock.fundef :=
-  transf_partial_fundef transl_function f. (* TODO: do we need to check the size here ? (issue only in proofs) *)
+  transf_partial_fundef transf_function f. (* TODO: do we need to check the size here ? (issue only in proofs) *)
 
 Definition transf_program (p: Machblock.program) : res Asmblock.program :=
   transform_partial_program transf_fundef p.

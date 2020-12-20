@@ -18,7 +18,7 @@
 Require Import Recdef Coqlib Zwf Zbits.
 Require Import Errors AST Integers Floats Op.
 Require Import Locations Compopts.
-Require Import Mach Asm Asmblock Asmblockgen Machblockgen PseudoAsmblock PseudoAsmblockproof PostpassScheduling.
+Require Import Mach Asm Asmblock Asmblockgen Machblockgen PostpassScheduling.
 
 
 Local Open Scope error_monad_scope.
@@ -450,7 +450,6 @@ End Asmblock_TRANSF.
 
 Definition transf_program (p: Mach.program) : res Asm.program :=
   let mbp := Machblockgen.transf_program p in
-  do mbp' <- PseudoAsmblockproof.transf_program mbp;
-  do abp <- Asmblockgen.transf_program mbp';
+  do abp <- Asmblockgen.transf_program mbp;
   do abp' <- (time "PostpassScheduling total oracle+verification" PostpassScheduling.transf_program) abp;
   Asmblock_TRANSF.transf_program abp'.
