@@ -39,8 +39,10 @@ Require Import Events.
 
 Require Import Lia.
 
-Open Scope impure.
+Import ListNotations.
+Local Open Scope list_scope.
 
+Open Scope impure.
 (** auxiliary treatments of builtins *)
 
 Definition is_builtin(ex: option control): bool :=
@@ -1049,8 +1051,7 @@ Definition trans_control (ctl: control) : inst :=
   | Ptbz sz r n lbl => [(#PC, Op (Control (Otbz sz n lbl)) (PReg(#r) @ PReg(#PC) @ Enil))]
   | Pbtbl r tbl => [(#X16, Op (Constant Vundef) Enil);
                     (#PC, Op (Control (Obtbl tbl)) (PReg(#r) @ PReg(#PC) @ Enil));
-                    (#X16, Op (Constant Vundef) Enil);
-                    (#X17, Op (Constant Vundef) Enil)]
+                    (#X16, Op (Constant Vundef) Enil)]
   | Pbuiltin ef args res => []
   end.
 
@@ -1921,10 +1922,9 @@ Proof.
       try rewrite 2Pregmap.gso, Pregmap.gss; destruct (Val.offset_ptr (rsr PC) (Ptrofs.repr sz));
       try reflexivity; discriminate_ppos. Simpl sr.
       destruct (PregEq.eq X16 rr); [ subst; Simpl_update |];
-      destruct (PregEq.eq X17 rr); [ subst; Simpl_update |];
       destruct (PregEq.eq PC rr); [ subst; Simpl_update |].
       rewrite !Pregmap.gso; auto;
-      apply ppos_discr in n0; apply ppos_discr in n1; apply ppos_discr in n2;
+      apply ppos_discr in n0; apply ppos_discr in n1;
       rewrite !assign_diff; auto.
 Qed.
 
@@ -2042,11 +2042,11 @@ Proof.
 Qed.
 
 Lemma incrPC_undef_regs_commut l : forall d rs,
-  incrPC d (undef_regs (map preg_of l) rs) = undef_regs (map preg_of l) (incrPC d rs).
+  incrPC d (undef_regs l rs) = undef_regs l (incrPC d rs).
 Proof.
   induction l; simpl; auto.
   intros. rewrite IHl. unfold incrPC.
-  destruct (PregEq.eq (preg_of a) PC).
+  destruct (PregEq.eq a PC).
   - rewrite e. rewrite Pregmap.gss.
     simpl. apply f_equal. unfold Pregmap.set.
     apply functional_extensionality. intros x.
@@ -2054,7 +2054,9 @@ Proof.
   - rewrite Pregmap.gso; auto.
     apply f_equal. unfold Pregmap.set.
     apply functional_extensionality. intros x.
-    destruct (PregEq.eq x PC); subst; auto.
+    destruct (PregEq.eq x PC).
+    + subst. destruct a; simpl; auto. congruence.
+    + auto.
 Qed.
 
 Lemma bblock_simu_reduce:
