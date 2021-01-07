@@ -144,8 +144,8 @@ Proof.
   intros. unfold verify_match_inst in H.
   destruct i; try (inversion H; fail).
 (* Inop *)
-  - destruct i'; try (inversion H; fail). monadInv H.
-    destruct x. eapply verify_is_copy_correct in EQ.
+  - destruct i'; try (inversion H; fail).
+    eapply verify_is_copy_correct in H.
     constructor; eauto.
 (* Iop *)
   - destruct i'; try (inversion H; fail). monadInv H.
@@ -197,12 +197,12 @@ Proof.
     destruct (list_eq_dec _ _ _); try discriminate. subst.
     destruct (eq_condition _ _); try discriminate.
     + monadInv H. destruct x. eapply verify_is_copy_correct in EQ.
-      destruct x0. eapply verify_is_copy_correct in EQ1.
-      constructor; assumption.
+      eapply verify_is_copy_correct in EQ0.
+      subst; constructor; assumption.
     + destruct (eq_condition _ _); try discriminate.
       monadInv H. destruct x. eapply verify_is_copy_correct in EQ.
-      destruct x0. eapply verify_is_copy_correct in EQ1.
-      constructor; assumption.
+      eapply verify_is_copy_correct in EQ0.
+      subst; constructor; assumption.
 (* Ijumptable *)
   - destruct i'; try (inversion H; fail). monadInv H.
     destruct x. eapply verify_is_copy_list_correct in EQ.
@@ -257,7 +257,7 @@ Proof.
   exists mp; constructor 1; simpl; auto.
   + (* correct *) 
   intros until n'. intros REVM i FNC.
-  unfold verify_mapping_match_nodes in EQ. simpl in EQ. destruct x1.
+  unfold verify_mapping_match_nodes in EQ1. simpl in EQ1. destruct x.
   eapply verify_mapping_mn_rec_correct; eauto.
   simpl; eauto.
   + (* entrypoint *)
