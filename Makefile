@@ -274,10 +274,14 @@ latexdoc:
 	@tools/ndfun $*.vp > $*.v || { rm -f $*.v; exit 2; }
 	@chmod a-w $*.v
 
+# this trick aims to allow extraction to depend on the target processor
+# (currently: export extra Coq-functions for OCaml code, depending on the target)
 extraction/extraction.v: Makefile extraction/extraction.vexpand
-	cat extraction/extraction.vexpand > extraction/extraction.v
-	echo "$(EXTRA_EXTRACTION)" >> extraction/extraction.v
-	echo "." >> extraction/extraction.v
+	(echo "(* WARNING: this file is generated from extraction.vexpand *)"; \
+	 echo "(* by the Makefile -- target \"extraction/extraction.v\"   *)\n"; \
+	 cat extraction/extraction.vexpand; \
+	 echo "$(EXTRA_EXTRACTION)"; \
+	 echo ".") > extraction/extraction.v
 
 driver/Compiler.v: driver/Compiler.vexpand tools/compiler_expand
 	tools/compiler_expand driver/Compiler.vexpand $@
