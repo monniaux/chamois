@@ -311,7 +311,7 @@ let is_valid_ldr rd1 rd2 b1 b2 n1 n2 stype =
 
 let is_valid_str b1 b2 n1 n2 stype =
   match stype with
-  | "str32" -> is_valid_str32 b1 b2 n1 n2
+  | "str32" | "str32f" -> is_valid_str32 b1 b2 n1 n2
   | _ -> is_valid_str64 b1 b2 n1 n2
 
 (* Try to find the index of the first previous compatible
