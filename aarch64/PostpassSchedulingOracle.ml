@@ -137,8 +137,8 @@ let load_rec ldi =
   | PLd_rd_a (ld, rd, a) ->
       load_rd_a_rec (PBasic (PLoad ldi)) (reg_of_dreg rd) a
   | Pldp (ld, rd1, rd2, _, _, a) ->
-      load_rd1_rd2_a_rec (PBasic (PLoad ldi)) (reg_of_ireg rd1)
-        (reg_of_ireg rd2) a
+      load_rd1_rd2_a_rec (PBasic (PLoad ldi)) (reg_of_dreg rd1)
+        (reg_of_dreg rd2) a
 
 let store_rs_a_rec st rs a =
   {
@@ -161,8 +161,8 @@ let store_rec sti =
   | PSt_rs_a (st, rs, a) ->
       store_rs_a_rec (PBasic (PStore sti)) (reg_of_dreg rs) a
   | Pstp (st, rs1, rs2, _, _, a) ->
-      store_rs1_rs2_a_rec (PBasic (PStore sti)) (reg_of_ireg rs1)
-        (reg_of_ireg rs2) a
+      store_rs1_rs2_a_rec (PBasic (PStore sti)) (reg_of_dreg rs1)
+        (reg_of_dreg rs2) a
 
 let loadsymbol_rec i rd id =
   { inst = i; write_locs = [ rd ]; read_locs = [ Mem ]; is_control = false }
