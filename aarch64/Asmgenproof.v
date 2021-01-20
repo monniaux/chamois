@@ -2226,8 +2226,7 @@ Proof.
   - apply senv_preserved.
   - eexact transf_initial_states.
   - eexact transf_final_states.
-  - (* TODO step_simulation *)
-    unfold match_states.
+  - unfold match_states.
     simpl; intros; subst; eexists; split; eauto.
     eapply step_simulation; eauto.
 Qed.

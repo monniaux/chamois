@@ -136,7 +136,8 @@ Inductive store_rs_a : Type :=
 Inductive store_rs1_rs2_a : Type :=
   | Pstpw
   | Pstpx
-  (* TODO *)
+  | Pstps
+  | Pstpd
   .
 
 Inductive st_instruction : Type :=
