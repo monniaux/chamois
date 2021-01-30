@@ -104,7 +104,7 @@ module SweRV_EH1 =
       | Omul  | Omulhs  | Omulhu
         | Omull | Omullhs | Omullhu -> [| 1 ; 0 ; 1 |]
       | Odiv | Odivu | Odivl | Odivlu -> [| 0 ; 0; 0 |]                        
-      | _ -> [| 1; 0; 0; 0 |];;
+      | _ -> [| 1; 0; 0 |];;
     
     let non_pipelined_resources_of_op (op : operation) (nargs : int) =
       match op with
