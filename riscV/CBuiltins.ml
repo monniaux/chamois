@@ -50,6 +50,10 @@ let builtins = {
       (TInt(IULong, []), [TFloat(FDouble, [])], false);
     "__builtin_bits_of_float",
       (TInt(IUInt, []), [TFloat(FFloat, [])], false);
+    "__builtin_double_of_bits",
+      (TFloat(FDouble, []), [TInt(IULong, [])], false);
+    "__builtin_float_of_bits",
+      (TFloat(FFloat, []), [TInt(IUInt, [])], false);
   ]
 }
 
