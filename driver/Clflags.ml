@@ -57,7 +57,7 @@ let option_fpostpass = ref true
 let option_fpostpass_sched = ref "list"
 
 let option_fifconversion = ref true
-let option_Obranchless = ref true (* DM TODO *)
+let option_Obranchless = ref false
 let option_falignfunctions = ref (None: int option)
 let option_falignbranchtargets = ref 0
 let option_faligncondbranchs = ref 0
