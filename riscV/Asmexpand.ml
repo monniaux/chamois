@@ -591,8 +591,13 @@ let expand_instruction instr =
      else
        if ireg0_eq rt rf then
          begin
-           if not (ireg0_eq (X rd) rt) then
-             emit (Paddil(rd, rt, Int64.zero))
+           if ireg0_eq (X rd) rt then
+             begin
+             end
+           else
+             begin
+               emit (Paddl(rd, X0, rt))
+             end
          end
        else
          if (ireg0_eq (X rd) rt) then
