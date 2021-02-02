@@ -592,7 +592,14 @@ let expand_instruction instr =
        if not (ireg0_eq rt rf)
        then
          if (ireg0_eq (X rd) rt) 
-         then failwith "Pselectl rd=rt"
+         then
+           begin
+             emit (Psubl(X31, X0, rb));
+             emit (Pandl(X31, X X31, rt));
+             emit (Paddil(rd, rb, Int64.mone));
+             emit (Pandl(rd, X rd, rf));
+             emit (Porl(rd, X rd, X X31))
+           end
          else
            if (ireg0_eq (X rd) rf)
            then
