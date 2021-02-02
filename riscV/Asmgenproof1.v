@@ -1138,6 +1138,17 @@ Opaque Int.eq.
 - (* cond *)
   exploit transl_cond_op_correct; eauto. intros (rs' & A & B & C).
   exists rs'; split. eexact A. eauto with asmgen.
+- destruct optR0 as [[]|]; unfold apply_bin_r0_r0r0, apply_bin_r0;
+  econstructor; split; try apply exec_straight_one; simpl; eauto;
+  split; intros; Simpl.
+- destruct optR0 as [[]|]; unfold apply_bin_r0_r0r0, apply_bin_r0;
+  econstructor; split; try apply exec_straight_one; simpl; eauto;
+  split; intros; Simpl.
+- destruct optR0 as [[]|]; unfold apply_bin_r0_r0r0, apply_bin_r0;
+  econstructor; split; try apply exec_straight_one; simpl; eauto;
+  split; intros; Simpl.
+- econstructor; split; try apply exec_straight_one; simpl; eauto;
+  split; intros; Simpl. rewrite Int.add_commut. auto.
 Qed.
 
 (** Memory accesses *)
