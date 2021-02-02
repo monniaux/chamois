@@ -943,50 +943,43 @@ Proof.
   destruct Archi.ptr64 eqn:PTR64.
   2: discriminate.
   destruct ty; cbn in *; try discriminate.
-  - inv H. TrivialExists.
-    + cbn. constructor.
-      { econstructor.
-        { constructor.
-          { econstructor. eassumption. cbn. rewrite H3. reflexivity. }
-          constructor. econstructor. constructor. eassumption.
-          constructor. cbn. reflexivity.
-          constructor. econstructor. constructor. eassumption. constructor.
-          cbn. reflexivity. constructor.
-        }
-        constructor.
-      }
-      constructor.
+  - (* Tint *)
+    inv H. TrivialExists.
+    + cbn. repeat econstructor; eassumption.
     + cbn. f_equal. rewrite ExtValues.normalize_select01.
-      destruct b.
+      rewrite H3. destruct b.
       * rewrite ExtValues.select01_long_true. apply normalize_low_long; assumption.
       * rewrite ExtValues.select01_long_false. apply normalize_low_long; assumption.
-  - inv H. TrivialExists.
-    + cbn. constructor.
-      { econstructor.
-        { constructor.
-          { econstructor. eassumption. cbn. rewrite H3. reflexivity. }
-          constructor. econstructor. constructor. eassumption.
-          constructor. cbn. reflexivity.
-          constructor. econstructor. constructor. eassumption. constructor.
-          cbn. reflexivity. constructor.
-        }
-        constructor.
-      }
-      constructor.
+        
+  - (* Tfloat *)
+    inv H. TrivialExists.
+    + cbn. repeat econstructor; eassumption.
     + cbn. f_equal. rewrite ExtValues.normalize_select01.
-      destruct b.
+      rewrite H3. destruct b.
       * rewrite ExtValues.select01_long_true.
         apply ExtValues.float_bits_normalize.
       * rewrite ExtValues.select01_long_false.
         apply ExtValues.float_bits_normalize.
-  - inv H. TrivialExists.
-    + cbn. constructor.
-      { econstructor. eassumption. cbn. rewrite H3. cbn. reflexivity. }
-      constructor. eassumption. constructor. eassumption. constructor.
+
+  - (* Tlong *)
+    inv H. TrivialExists.
+    + cbn. repeat econstructor; eassumption.
     + cbn. f_equal. rewrite ExtValues.normalize_select01.
-      destruct b.
+      rewrite H3. destruct b.
       * rewrite ExtValues.select01_long_true. reflexivity.
       * rewrite ExtValues.select01_long_false. reflexivity.
+
+  - (* Tsingle *)
+    inv H. TrivialExists.
+    + cbn. repeat econstructor; eassumption.
+    + cbn. f_equal. rewrite ExtValues.normalize_select01.
+      rewrite H3. destruct b.
+      * rewrite ExtValues.select01_long_true.
+        rewrite normalize_low_long by assumption.
+        apply ExtValues.single_bits_normalize.
+      * rewrite ExtValues.select01_long_false.
+        rewrite normalize_low_long by assumption.
+        apply ExtValues.single_bits_normalize.
 Qed.
 
 Theorem eval_addressing:
