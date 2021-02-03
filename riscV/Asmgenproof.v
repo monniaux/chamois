@@ -219,7 +219,7 @@ Remark transl_cond_op_label:
   transl_cond_op cond r args k = OK c -> tail_nolabel k c.
 Proof.
   intros. unfold transl_cond_op in H; destruct cond; TailNoLabel.
-- destruct c0; simpl; TailNoLabel.
+  (* TODO - destruct c0; simpl; TailNoLabel.
 - destruct c0; simpl; TailNoLabel. 
 - unfold transl_condimm_int32s.
   destruct (Int.eq n Int.zero).
@@ -238,7 +238,7 @@ Proof.
   try (eapply tail_nolabel_trans; [apply loadimm32_label | TailNoLabel]).
   apply opimm32_label; intros; exact I.
 - destruct c0; simpl; TailNoLabel.
-- destruct c0; simpl; TailNoLabel. 
+     - destruct c0; simpl; TailNoLabel.
 - unfold transl_condimm_int64s.
   destruct (Int64.eq n Int64.zero).
 + destruct c0; simpl; TailNoLabel.
@@ -254,7 +254,7 @@ Proof.
 + destruct c0; simpl; TailNoLabel.
 + destruct c0; simpl; 
   try (eapply tail_nolabel_trans; [apply loadimm64_label | TailNoLabel]).
-  apply opimm64_label; intros; exact I.
+     apply opimm64_label; intros; exact I.*)
 - destruct (transl_cond_float c0 r x x0) as [insn normal] eqn:F; inv EQ2.
   apply tail_nolabel_cons. eapply transl_cond_float_nolabel; eauto. 
   destruct normal; TailNoLabel.
@@ -292,6 +292,10 @@ Opaque Int.eq.
 - apply opimm64_label; intros; exact I.
 - destruct (Int.eq n Int.zero); try destruct (Int.eq n Int.one); TailNoLabel.
 - eapply transl_cond_op_label; eauto.
+- destruct optR0 as [[]|]; simpl; TailNoLabel.
+- destruct optR0 as [[]|]; simpl; TailNoLabel.
+- destruct optR0 as [[]|]; simpl; TailNoLabel.
+- destruct optR0 as [[]|]; simpl; TailNoLabel.
 - destruct optR0 as [[]|]; simpl; TailNoLabel.
 - destruct optR0 as [[]|]; simpl; TailNoLabel.
 - destruct optR0 as [[]|]; simpl; TailNoLabel.

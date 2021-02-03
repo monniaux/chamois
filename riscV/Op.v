@@ -158,10 +158,20 @@ Inductive operation : Type :=
   | OEsltw (optR0: option bool)                  (**r set-less-than *)
   | OEsltuw (optR0: option bool)                 (**r set-less-than unsigned *)
   | OEsltiw (n: int)                             (**r set-less-than immediate *)
-  | OEsltiuw (n: int)                             (**r set-less-than unsigned immediate *)
+  | OEsltiuw (n: int)                            (**r set-less-than unsigned immediate *)
   | OExoriw (n: int)                             (**r xor immediate *)
   | OEluiw (n: int)                              (**r load upper-immediate *)
-  | OEaddiwr0 (n: int).                          (**r add immediate *)
+  | OEaddiwr0 (n: int)                           (**r add immediate *)
+  | OEseql (optR0: option bool)                  (**r [rd <- rs1 == rs2] (pseudo) *)
+  | OEsnel (optR0: option bool)                  (**r [rd <- rs1 != rs2] (pseudo) *)
+  | OEsltl (optR0: option bool)                  (**r set-less-than *)
+  | OEsltul (optR0: option bool)                 (**r set-less-than unsigned *)
+  | OEsltil (n: int64)                           (**r set-less-than immediate *)
+  | OEsltiul (n: int64)                          (**r set-less-than unsigned immediate *)
+  | OExoril (n: int64)                           (**r xor immediate *)
+  | OEluil (n: int64)                            (**r load upper-immediate *)
+  | OEaddilr0 (n: int64)                         (**r add immediate *)
+  | OEloadli (n: int64).                         (**r load an immediate int64 *)
 
 (** Addressing modes.  [r1], [r2], etc, are the arguments to the
   addressing. *)
@@ -215,6 +225,7 @@ Global Opaque eq_condition eq_addressing eq_operation.
   [eval_operation] and [eval_addressing] return a value. *)
   
 Definition zero32 := (Vint Int.zero).
+Definition zero64 := (Vlong Int64.zero).
   
 Definition apply_bin_r0 {B} (optR0: option bool) (sem: val -> val -> B) (v1 v2 vz: val): B :=
   match optR0 with
@@ -346,6 +357,16 @@ Definition eval_operation
   | OExoriw n, v1::nil => Some (Val.xor v1 (Vint n))
   | OEluiw n, nil => Some(Vint (Int.shl n (Int.repr 12)))
   | OEaddiwr0 n, nil => Some (Val.add (Vint n) zero32)
+  | OEseql optR0, v1::v2::nil => Some (Val.maketotal (apply_bin_r0 optR0 (Val.cmplu (Mem.valid_pointer m) Ceq) v1 v2 zero64))
+  | OEsnel optR0, v1::v2::nil => Some (Val.maketotal (apply_bin_r0 optR0 (Val.cmplu (Mem.valid_pointer m) Cne) v1 v2 zero64))
+  | OEsltl optR0, v1::v2::nil => Some (Val.maketotal (apply_bin_r0 optR0 (Val.cmpl Clt) v1 v2 zero64))
+  | OEsltul optR0, v1::v2::nil => Some (Val.maketotal (apply_bin_r0 optR0 (Val.cmplu (Mem.valid_pointer m) Clt) v1 v2 zero64))
+  | OEsltil n, v1::nil => Some (Val.maketotal (Val.cmpl Clt v1 (Vlong n)))
+  | OEsltiul n, v1::nil => Some (Val.maketotal (Val.cmplu (Mem.valid_pointer m) Clt v1 (Vlong n)))
+  | OExoril n, v1::nil => Some (Val.xorl v1 (Vlong n))
+  | OEluil n, nil => Some(Vlong (Int64.sign_ext 32 (Int64.shl n (Int64.repr 12))))
+  | OEaddilr0 n, nil => Some (Val.addl (Vlong n) zero64)
+  | OEloadli n, nil => Some (Vlong n)
   | _, _ => None
   end.
 
@@ -511,6 +532,16 @@ Definition type_of_operation (op: operation) : list typ * typ :=
   | OExoriw _ => (Tint :: nil, Tint)
   | OEluiw _ => (nil, Tint)
   | OEaddiwr0 _ => (nil, Tint)
+  | OEseql _ => (Tlong :: Tlong :: nil, Tint)
+  | OEsnel _ => (Tlong :: Tlong :: nil, Tint)
+  | OEsltl _ => (Tlong :: Tlong :: nil, Tint)
+  | OEsltul _ => (Tlong :: Tlong :: nil, Tint)
+  | OEsltil _ => (Tlong :: nil, Tint)
+  | OEsltiul _ => (Tlong :: nil, Tint)
+  | OExoril _ => (Tlong :: nil, Tlong)
+  | OEluil _ => (nil, Tlong)
+  | OEaddilr0 _ => (nil, Tlong)
+  | OEloadli _ => (nil, Tlong)
   end.
 
 Definition type_of_addressing (addr: addressing) : list typ :=
@@ -732,6 +763,21 @@ Proof with (try exact I; try reflexivity; auto using Val.Vptr_has_type).
 - destruct v0...
 - trivial.
 - trivial.
+- destruct optR0 as [[]|]; simpl; unfold Val.cmplu;
+  destruct Val.cmplu_bool... all: destruct b...
+- destruct optR0 as [[]|]; simpl; unfold Val.cmplu;
+  destruct Val.cmplu_bool... all: destruct b...
+- destruct optR0 as [[]|]; simpl; unfold Val.cmpl;
+  destruct Val.cmpl_bool... all: destruct b...
+- destruct optR0 as [[]|]; simpl; unfold Val.cmplu;
+  destruct Val.cmplu_bool... all: destruct b...
+- unfold Val.cmpl; destruct Val.cmpl_bool...
+  all: destruct b...
+- unfold Val.cmplu; destruct Val.cmplu_bool... destruct b...
+- destruct v0...
+- trivial.
+- trivial.
+- trivial.
 Qed.
 
 (* This should not be simplified to "false" because it breaks proofs elsewhere. *)
@@ -926,6 +972,10 @@ Definition op_depends_on_memory (op: operation) : bool :=
   | OEsnew _ => negb Archi.ptr64
   | OEsltiuw _ => negb Archi.ptr64
   | OEsltuw _ => negb Archi.ptr64
+  | OEseql _ => Archi.ptr64
+  | OEsnel _ => Archi.ptr64
+  | OEsltul _ => Archi.ptr64
+  | OEsltiul _ => Archi.ptr64
   | _ => false
   end.
 
@@ -950,10 +1000,10 @@ Proof.
   intro DEPEND.
   f_equal. f_equal. apply cond_depends_on_memory_correct; trivial.
   all: intros; repeat (destruct args; auto);
-       unfold Val.cmpu, Val.cmpu_bool;
+       unfold Val.cmpu, Val.cmpu_bool, Val.cmplu, Val.cmplu_bool;
        try destruct optR0 as [[]|]; simpl;
        destruct v; try destruct v0; simpl; auto;
-       apply negb_false_iff in H; try rewrite H; auto.
+       try apply negb_false_iff in H; try rewrite H; auto.
 Qed.
 
 Lemma cond_valid_pointer_eq:
@@ -976,7 +1026,7 @@ Proof.
     erewrite cmpu_bool_valid_pointer_eq || erewrite cmplu_bool_valid_pointer_eq; eauto.
   all: intros MEM; repeat (destruct args; simpl; try congruence);
        try destruct optR0 as [[]|]; simpl; try destruct v, v0; try rewrite !MEM; auto;
-       unfold Val.cmpu;
+       unfold Val.cmpu, Val.cmplu;
        erewrite cmpu_bool_valid_pointer_eq || erewrite cmplu_bool_valid_pointer_eq; eauto.
 Qed.
 
@@ -1143,6 +1193,47 @@ Proof.
   + exploit eval_cmpu_bool_inj'. eapply HV1. eapply HVI. eapply Heqo.
     intros EQ; rewrite EQ; destruct b; simpl; constructor; eauto.
   + exploit eval_cmpu_bool_inj'. eapply HV1. eapply HV2. eapply Heqo.
+    intros EQ; rewrite EQ; destruct b; simpl; constructor; eauto.
+Qed.
+
+Lemma eval_cmplu_bool_inj': forall b c v v' v0 v0',
+  Val.inject f v v' ->
+  Val.inject f v0 v0' ->
+  Val.cmplu_bool (Mem.valid_pointer m1) c v v0 = Some b ->
+  Val.cmplu_bool (Mem.valid_pointer m2) c v' v0' = Some b.
+Proof.
+  intros.
+  eauto 3 using Val.cmplu_bool_inject, Mem.valid_pointer_implies.
+Qed.
+
+Lemma eval_cmplu_bool_inj: forall c v v' v0 v'0,
+  Val.inject f v v' ->
+  Val.inject f v0 v'0 ->
+  Val.inject f (Val.maketotal (Val.cmplu (Mem.valid_pointer m1) c v v0))
+  (Val.maketotal (Val.cmplu (Mem.valid_pointer m2) c v' v'0)).
+Proof.
+  intros until v'0. intros HV1 HV2.
+  unfold Val.cmplu; 
+  destruct (Val.cmplu_bool (Mem.valid_pointer m1) c _ _) eqn:?; eauto.
+  exploit eval_cmplu_bool_inj'. eapply HV1. eapply HV2. eapply Heqo.
+  intros EQ; rewrite EQ; destruct b; simpl; constructor; eauto.
+Qed.
+
+Lemma eval_cmplu_bool_inj_opt: forall c v v' v0 v'0 optR0,
+  Val.inject f v v' ->
+  Val.inject f v0 v'0 ->
+  Val.inject f (Val.maketotal (apply_bin_r0 optR0 (Val.cmplu (Mem.valid_pointer m1) c) v v0 zero64))
+  (Val.maketotal (apply_bin_r0 optR0 (Val.cmplu (Mem.valid_pointer m2) c) v' v'0 zero64)).
+Proof.
+  intros until optR0. intros HV1 HV2.
+  destruct optR0 as [[]|]; simpl; unfold zero64, Val.cmplu; 
+  destruct (Val.cmplu_bool (Mem.valid_pointer m1) c _ _) eqn:?; eauto;
+  assert (HVI: Val.inject f (Vlong Int64.zero) (Vlong Int64.zero)) by apply Val.inject_long.
+  + exploit eval_cmplu_bool_inj'. eapply HVI. eapply HV1. eapply Heqo.
+    intros EQ; rewrite EQ; destruct b; simpl; constructor; eauto.
+  + exploit eval_cmplu_bool_inj'. eapply HV1. eapply HVI. eapply Heqo.
+    intros EQ; rewrite EQ; destruct b; simpl; constructor; eauto.
+  + exploit eval_cmplu_bool_inj'. eapply HV1. eapply HV2. eapply Heqo.
     intros EQ; rewrite EQ; destruct b; simpl; constructor; eauto.
 Qed.
 
@@ -1361,6 +1452,15 @@ Proof.
   - apply eval_cmpu_bool_inj_opt; auto.
   - inv H4; simpl; cbn; auto; try destruct (Int.lt _ _); apply Val.inject_int.
   - apply eval_cmpu_bool_inj; auto.
+  - inv H4; simpl; auto.
+  - apply eval_cmplu_bool_inj_opt; auto.
+  - apply eval_cmplu_bool_inj_opt; auto.
+  - destruct optR0 as [[]|]; simpl; unfold zero64, Val.cmpl;
+    inv H4; inv H2; simpl; try destruct (Int64.lt _ _); simpl; cbn; auto;
+    try apply Val.inject_int.
+  - apply eval_cmplu_bool_inj_opt; auto.
+  - inv H4; simpl; cbn; auto; try destruct (Int64.lt _ _); apply Val.inject_int.
+  - apply eval_cmplu_bool_inj; auto.
   - inv H4; simpl; auto.
 Qed.
 

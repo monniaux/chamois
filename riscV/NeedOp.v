@@ -96,6 +96,16 @@ Definition needs_of_operation (op: operation) (nv: nval): list nval :=
   | OExoriw n => op1 (bitwise nv)
   | OEluiw n => op1 (default nv)
   | OEaddiwr0 n => op1 (modarith nv)
+  | OEseql _ => op2 (default nv)
+  | OEsnel _ => op2 (default nv)
+  | OEsltl _ => op2 (default nv)
+  | OEsltul _ => op2 (default nv)
+  | OEsltil n => op1 (default nv)
+  | OEsltiul n => op1 (default nv)
+  | OExoril n => op1 (default nv)
+  | OEluil n => op1 (default nv)
+  | OEaddilr0 n => op1 (modarith nv)
+  | OEloadli n => op1 (default nv)
   end.
 
 Definition operation_is_redundant (op: operation) (nv: nval): bool :=
@@ -164,6 +174,7 @@ Proof.
 - apply shrimm_sound; auto.
 - apply shruimm_sound; auto.
 - apply xor_sound; auto with na.
+- auto with na.
 - auto with na.
 Qed.
 
