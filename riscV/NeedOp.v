@@ -106,6 +106,12 @@ Definition needs_of_operation (op: operation) (nv: nval): list nval :=
   | OEluil n => op1 (default nv)
   | OEaddilr0 n => op1 (modarith nv)
   | OEloadli n => op1 (default nv)
+  | OEfeqd => op2 (default nv)
+  | OEfltd => op2 (default nv)
+  | OEfled => op2 (default nv)
+  | OEfeqs => op2 (default nv)
+  | OEflts => op2 (default nv)
+  | OEfles => op2 (default nv)
   end.
 
 Definition operation_is_redundant (op: operation) (nv: nval): bool :=
