@@ -957,7 +957,8 @@ Definition exec_instr (f: function) (i: instruction) (rs: regset) (m: mem) : out
       end
   | Pselectl rd rb rt rf =>
     Next (nextinstr (rs#rd <- (ExtValues.select01_long
-                                (rs###rb) (rs###rt) (rs###rf)))) m
+                                 (rs###rb) (rs###rt) (rs###rf)))
+                     #X31 <- Vundef) m
   | Plabel lbl =>
       Next (nextinstr rs) m
   | Ploadsymbol rd s ofs =>
