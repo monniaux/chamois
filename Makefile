@@ -140,7 +140,7 @@ SCHEDULING= \
   RTLpathLivegen.v         RTLpathSE_impl.v \
   RTLpathproof.v           RTLpathSE_theory.v \
   RTLpathSchedulerproof.v  RTLpath.v \
-  RTLpathScheduler.v
+  RTLpathScheduler.v       RTLpathWFcheck.v
 
 # C front-end modules (in cfrontend/)
 
@@ -278,7 +278,7 @@ latexdoc:
 # (currently: export extra Coq-functions for OCaml code, depending on the target)
 extraction/extraction.v: Makefile extraction/extraction.vexpand
 	(echo "(* WARNING: this file is generated from extraction.vexpand *)"; \
-	 echo "(* by the Makefile -- target \"extraction/extraction.v\"   *)\n"; \
+	 echo "(* by the Makefile -- target \"extraction/extraction.v\"   *)"; \
 	 cat extraction/extraction.vexpand; \
 	 echo "$(EXTRA_EXTRACTION)"; \
 	 echo ".") > extraction/extraction.v
