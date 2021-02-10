@@ -158,7 +158,7 @@ Definition verified_scheduler (f: RTLpath.function) : res (RTLpath.function * (P
   let (tc, te) := tcte in
   let tfr := mkfunction (fn_sig f) (fn_params f) (fn_stacksize f) tc te in
   do tf <- proj1_sig (function_builder tfr tpm);
-  (* TODO do tt <- function_equiv_checker dm f tf; *)
+  do tt <- function_equiv_checker dm f tf; 
   OK (tf, dm).
 
 Theorem verified_scheduler_correct f tf dm:
@@ -179,12 +179,8 @@ Proof.
   destruct (function_builder _ _) as [res H]; simpl in * |- *; auto.
     apply H in EQ2. rewrite EQ2. simpl.
   repeat (constructor; eauto).
-  - admit. (*  exploit function_equiv_checker_entrypoint. eapply EQ4. rewrite EQ2. intuition. *)
-  - admit.
-  - admit.
-  - admit.
-  Admitted.
-(* Qed. *)
+  exploit function_equiv_checker_entrypoint. eapply EQ4. rewrite EQ2. intuition.
+Qed. 
 
 Record match_function (dupmap: PTree.t node) (f1 f2: RTLpath.function): Prop := {
   preserv_fnsig: fn_sig f1 = fn_sig f2;
