@@ -370,6 +370,7 @@ let rec write_tree exp current code' new_order =
   | _ -> failwith "ExpansionOracle.write_tree: inconsistent instruction."
 
 let expanse (sb : superblock) code pm =
+  (*debug_flag := true;*)
   let new_order = ref [] in
   let liveins = ref sb.liveins in
   let exp = ref [] in
@@ -431,7 +432,7 @@ let expanse (sb : superblock) code pm =
           debug "Iop/Cnotcompfs\n";
           exp := expanse_cond_fp true cond_single c f1 f2 dest succ [];
           was_exp := true
-      (*| Icond (Ccomp c, a1 :: a2 :: nil, succ1, succ2, info) ->
+      | Icond (Ccomp c, a1 :: a2 :: nil, succ1, succ2, info) ->
           debug "Icond/Ccomp\n";
           exp := cbranch_int32s false c a1 a2 info succ1 succ2 [];
           was_branch := true;
@@ -441,7 +442,7 @@ let expanse (sb : superblock) code pm =
           exp := cbranch_int32u false c a1 a2 info succ1 succ2 [];
           was_branch := true;
           was_exp := true
-      | Icond (Ccompimm (c, imm), a1 :: nil, succ1, succ2, info) ->
+      (*| Icond (Ccompimm (c, imm), a1 :: nil, succ1, succ2, info) ->
           debug "Icond/Ccompimm\n";
           exp := expanse_cbranchimm_int32s c a1 imm info succ1 succ2 [];
           was_branch := true;
@@ -450,7 +451,7 @@ let expanse (sb : superblock) code pm =
           debug "Icond/Ccompuimm\n";
           exp := expanse_cbranchimm_int32u c a1 imm info succ1 succ2 [];
           was_branch := true;
-          was_exp := true
+          was_exp := true*)
       | Icond (Ccompl c, a1 :: a2 :: nil, succ1, succ2, info) ->
           debug "Icond/Ccompl\n";
           exp := cbranch_int64s false c a1 a2 info succ1 succ2 [];
@@ -461,7 +462,7 @@ let expanse (sb : superblock) code pm =
           exp := cbranch_int64u false c a1 a2 info succ1 succ2 [];
           was_branch := true;
           was_exp := true
-      | Icond (Ccomplimm (c, imm), a1 :: nil, succ1, succ2, info) ->
+      (*| Icond (Ccomplimm (c, imm), a1 :: nil, succ1, succ2, info) ->
           debug "Icond/Ccomplimm\n";
           exp := expanse_cbranchimm_int64s c a1 imm info succ1 succ2 [];
           was_branch := true;
@@ -508,6 +509,7 @@ let expanse (sb : superblock) code pm =
     sb.instructions;
   sb.instructions <- Array.of_list (List.rev !new_order);
   sb.liveins <- !liveins;
+  (*debug_flag := false;*)
   (!code', !pm')
 
 let rec find_last_node_reg = function
