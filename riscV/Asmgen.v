@@ -281,6 +281,12 @@ Definition transl_cbranch
   | CEbnew optR0, a1 :: a2 :: nil =>
       do r1 <- ireg_of a1; do r2 <- ireg_of a2;
       OK (apply_bin_r0_r0r0lbl optR0 Pbnew r1 r2 lbl :: k)
+  | CEbequw optR0, a1 :: a2 :: nil =>
+      do r1 <- ireg_of a1; do r2 <- ireg_of a2;
+      OK (apply_bin_r0_r0r0lbl optR0 Pbeqw r1 r2 lbl :: k)
+  | CEbneuw optR0, a1 :: a2 :: nil =>
+      do r1 <- ireg_of a1; do r2 <- ireg_of a2;
+      OK (apply_bin_r0_r0r0lbl optR0 Pbnew r1 r2 lbl :: k)
   | CEbltw optR0, a1 :: a2 :: nil =>
       do r1 <- ireg_of a1; do r2 <- ireg_of a2;
       OK (apply_bin_r0_r0r0lbl optR0 Pbltw r1 r2 lbl :: k)
@@ -297,6 +303,12 @@ Definition transl_cbranch
       do r1 <- ireg_of a1; do r2 <- ireg_of a2;
       OK (apply_bin_r0_r0r0lbl optR0 Pbeql r1 r2 lbl :: k)
   | CEbnel optR0, a1 :: a2 :: nil =>
+      do r1 <- ireg_of a1; do r2 <- ireg_of a2;
+      OK (apply_bin_r0_r0r0lbl optR0 Pbnel r1 r2 lbl :: k)
+  | CEbequl optR0, a1 :: a2 :: nil =>
+      do r1 <- ireg_of a1; do r2 <- ireg_of a2;
+      OK (apply_bin_r0_r0r0lbl optR0 Pbeql r1 r2 lbl :: k)
+  | CEbneul optR0, a1 :: a2 :: nil =>
       do r1 <- ireg_of a1; do r2 <- ireg_of a2;
       OK (apply_bin_r0_r0r0lbl optR0 Pbnel r1 r2 lbl :: k)
   | CEbltl optR0, a1 :: a2 :: nil =>
@@ -768,6 +780,16 @@ Definition transl_op
       do rs1 <- ireg_of a1;
       do rs2 <- ireg_of a2;
       OK (apply_bin_r0_r0r0 optR0 (Psnew rd) rs1 rs2 :: k)
+  | OEsequw optR0, a1 :: a2 :: nil =>
+      do rd <- ireg_of res;
+      do rs1 <- ireg_of a1;
+      do rs2 <- ireg_of a2;
+      OK (apply_bin_r0_r0r0 optR0 (Pseqw rd) rs1 rs2 :: k)
+  | OEsneuw optR0, a1 :: a2 :: nil =>
+      do rd <- ireg_of res;
+      do rs1 <- ireg_of a1;
+      do rs2 <- ireg_of a2;
+      OK (apply_bin_r0_r0r0 optR0 (Psnew rd) rs1 rs2 :: k)
   | OEsltw optR0, a1 :: a2 :: nil =>
       do rd <- ireg_of res;
       do rs1 <- ireg_of a1;
@@ -802,6 +824,16 @@ Definition transl_op
       do rs2 <- ireg_of a2;
       OK (apply_bin_r0_r0r0 optR0 (Pseql rd) rs1 rs2 :: k)
   | OEsnel optR0, a1 :: a2 :: nil =>
+      do rd <- ireg_of res;
+      do rs1 <- ireg_of a1;
+      do rs2 <- ireg_of a2;
+      OK (apply_bin_r0_r0r0 optR0 (Psnel rd) rs1 rs2 :: k)
+  | OEsequl optR0, a1 :: a2 :: nil =>
+      do rd <- ireg_of res;
+      do rs1 <- ireg_of a1;
+      do rs2 <- ireg_of a2;
+      OK (apply_bin_r0_r0r0 optR0 (Pseql rd) rs1 rs2 :: k)
+  | OEsneul optR0, a1 :: a2 :: nil =>
       do rd <- ireg_of res;
       do rs1 <- ireg_of a1;
       do rs2 <- ireg_of a2;

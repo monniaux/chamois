@@ -59,12 +59,16 @@ module Rocket =
             | Ccompluimm _
             | CEbeqw _
             | CEbnew _
+            | CEbequw _
+            | CEbneuw _
             | CEbltw _
             | CEbltuw _
             | CEbgew _
             | CEbgeuw _ 
             | CEbeql _
             | CEbnel _
+            | CEbequl _
+            | CEbneul _
             | CEbltl _
             | CEbltul _
             | CEbgel _
