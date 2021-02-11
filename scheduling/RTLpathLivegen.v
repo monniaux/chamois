@@ -185,7 +185,6 @@ Proof.
   try (generalize CHECK; clear CHECK; try (inversion_SOME path); repeat inversion_ASSERT; try_simplify_someHyps).
 Qed.
 
-
 Definition inst_checker (pm: path_map) (alive: Regset.t) (i: instruction): option unit :=
    match iinst_checker pm alive i with
    | Some res =>
@@ -216,6 +215,29 @@ Definition path_checker (f: RTL.function) pm (pc: node) (path:path_info): option
 
 (* TODO: replace the implementation of [path_checker] above by this one in order to check [path.(pre_output_regs)]
 
+Definition final_inst_checker (pm: path_map) (alive por: Regset.t) (i: instruction): option unit :=
+   match i with
+   | Icall sig ros args res pc' =>
+      ASSERT list_mem args alive IN
+      ASSERT reg_sum_mem ros alive IN
+      exit_checker pm (Regset.add res por) pc' tt
+   | Itailcall sig ros args =>
+      ASSERT list_mem args alive IN
+      ASSERT reg_sum_mem ros alive IN
+      Some tt
+   | Ibuiltin ef args res pc' =>
+      ASSERT list_mem (params_of_builtin_args args) alive IN
+      exit_checker pm (reg_builtin_res res por) pc' tt
+   | Ijumptable arg tbl =>
+      ASSERT Regset.mem arg alive IN
+      ASSERT exit_list_checker pm por tbl IN
+      Some tt
+   | Ireturn optarg =>
+      ASSERT (reg_option_mem optarg) alive IN
+      Some tt
+   | _ => None
+   end.
+
 Definition inst_checker (pm: path_map) (alive por: Regset.t) (i: instruction): option unit :=
    match iinst_checker pm alive i with
    | Some res =>
@@ -223,7 +245,7 @@ Definition inst_checker (pm: path_map) (alive por: Regset.t) (i: instruction): o
       exit_checker pm por (snd res) tt
    | _ => 
       ASSERT Regset.subset por alive IN
-      final_inst_checker pm por i
+      final_inst_checker pm alive por i
    end.
 
 Definition path_checker (f: RTL.function) pm (pc: node) (path:path_info): option unit :=
