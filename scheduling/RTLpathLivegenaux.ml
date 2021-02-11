@@ -99,7 +99,7 @@ let get_path_map code entry join_points =
                 dig_path_rec n'
               end
           | None -> Some ({ psize = (Camlcoq.Nat.of_int !psize);
-                            input_regs = Regset.empty; output_regs = Regset.empty },
+                            input_regs = Regset.empty; pre_output_regs = Regset.empty; output_regs = Regset.empty },
                         !path_successors @ successors_inst inst)
         end
       else None
@@ -240,7 +240,7 @@ let set_pathmap_liveness f pm =
       let inputs = get_some @@ PTree.get n liveness in
       let outputs = get_outputs liveness code n pi in
       new_pm := PTree.set n
-        {psize=pi.psize; input_regs=inputs; output_regs=outputs} !new_pm
+                  {psize=pi.psize; input_regs=inputs; pre_output_regs=outputs; output_regs=outputs} !new_pm (* FIXME: STUB *)
     ) (PTree.elements pm);
     !new_pm
   end

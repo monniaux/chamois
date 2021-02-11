@@ -167,12 +167,12 @@ Proof.
 (*     intros. eapply all_fundef_liveness_ok; eauto. *)
 Qed.
 
-Lemma sistate_simu f dupmap sp st st' rs m is 
+Lemma sistate_simu f dupmap outframe sp st st' rs m is 
   (LIVE: liveness_ok_function f):
   ssem_internal ge sp st rs m is ->
-  sistate_simu dupmap f st st' (mkctx sp rs m LIVE)->
+  sistate_simu dupmap f outframe st st' (mkctx sp rs m LIVE)->
   exists is',
-    ssem_internal tge sp st' rs m is' /\ istate_simu f dupmap is is'.
+    ssem_internal tge sp st' rs m is' /\ istate_simu f dupmap outframe is is'.
 Proof.
   intros SEM X; eapply X; eauto.
 Qed.
@@ -198,13 +198,12 @@ Lemma ssem_final_simu dm f f' stk stk' sp st st' rs0 m0 sv sv' rs m t s
   (LIVE: liveness_ok_function f):
   match_function dm f f' ->
   list_forall2 match_stackframes stk stk' ->
-  (* s_istate_simu f dupmap st st' -> *)
   sfval_simu dm f st.(si_pc) st'.(si_pc) (mkctx sp rs0 m0 LIVE) sv sv' ->
   ssem_final pge ge sp st.(si_pc) stk f rs0 m0 sv rs m t s ->
   exists s', ssem_final tpge tge sp st'.(si_pc) stk' f' rs0 m0 sv' rs m t s' /\ match_states s s'.
 Proof.
   Local Hint Resolve transf_fundef_correct: core.
-  intros FUN STK (* SIS *) SFV. destruct SFV; intros SEM; inv SEM; simpl in *.
+  intros FUN STK SFV. destruct SFV; intros SEM; inv SEM; simpl in *.
   - (* Snone *)
     exploit initialize_path. { eapply dupmap_path_entry1; eauto. }
     intros (path & PATH).
@@ -253,18 +252,29 @@ Proof.
     + rewrite <- H. erewrite <- seval_preserved; eauto.
 Qed.
 
+Lemma pre_output_regs_correct f pc0 path0 stk sp (st:sstate) rs0 m0 t s' rs m rs':
+  (liveness_ok_function f) ->
+  (fn_path f) ! pc0 = Some path0 ->
+  path_step ge pge (psize path0) stk f sp rs0 m0 pc0 t s' ->
+  ssem_final pge ge sp (si_pc st) stk f rs0 m0 (final st) rs m t s' ->
+  eqlive_reg (fun r : Regset.elt => Regset.In r (pre_output_regs path0)) rs rs' ->
+  ssem_final pge ge sp (si_pc st) stk f rs0 m0 (final st) rs' m t s'.
+Admitted.
+
 (* The main theorem on simulation of symbolic states ! *)
-Theorem ssem_sstate_simu dm f f' stk stk' sp st st' rs m t s:
+Theorem ssem_sstate_simu dm f f' pc0 path0 stk stk' sp st st' rs m t s:
+  (fn_path f) ! pc0 = Some path0 ->
+  path_step ge pge (psize path0) stk f sp rs m pc0 t s -> 
   match_function dm f f' ->
   liveness_ok_function f ->
   list_forall2 match_stackframes stk stk' ->
   ssem pge ge sp st stk f rs m t s ->
-  (forall ctx: simu_proof_context f, sstate_simu dm f st st' ctx) ->
+  (forall ctx: simu_proof_context f, sstate_simu dm f (pre_output_regs path0) st st' ctx) ->
   exists s', ssem tpge tge sp st' stk' f' rs m t s' /\ match_states s s'.
 Proof.
-  intros MFUNC LIVE STACKS SEM SIMU.
+  intros PATH0 STEP MFUNC LIVE STACKS SEM SIMU.
   destruct (SIMU (mkctx sp rs m LIVE)) as (SIMU1 & SIMU2); clear SIMU.
-  destruct SEM as [is CONT SEM|is t s' CONT SEM1 SEM2]; simpl.
+  destruct SEM as [is CONT SEM|is t s' CONT SEM1 SEM2]; simpl in *.
   - (* sem_early *)
     exploit sistate_simu; eauto.
     unfold istate_simu; rewrite CONT.
@@ -277,7 +287,9 @@ Proof.
     exploit sistate_simu; eauto.
     unfold istate_simu; rewrite CONT.
     intros (is' & SEM' & (CONT' & RS' & M')(*  & DMEQ *)).
-    rewrite <- eqlive_reg_triv in RS'.
+    exploit pre_output_regs_correct; eauto. 
+    clear SEM2; intros SEM2.
+    (* exploit SIMU2; eauto. *)
     exploit ssem_final_simu; eauto.
     clear SEM2; intros (s0 & SEM2 & MATCH0).
     exploit ssem_final_equiv; eauto.
@@ -301,12 +313,13 @@ Proof.
   intros (path' & PATH').
   exists path'.
   exploit (sexec_correct f pc pge ge sp path stk rs m t s); eauto.
-  intros (st & SYMB & SEM); clear STEP.
+  intros (st & SYMB & SEM).
   exploit dupmap_correct; eauto.
-  clear SYMB; intros (st' & SYMB & SIMU).
+  clear SYMB; intros (path0 & st' & PATH0 & SYMB & SIMU).
+  rewrite PATH0 in PATH; inversion PATH; subst.
   exploit ssem_sstate_simu; eauto.
   intros (s0 & SEM0 & MATCH). 
-  exploit sexec_exact; eauto.
+  exploit (sexec_exact f'); eauto.
   intros (s' & STEP' & EQ).
   exists s'; intuition.
   eapply match_states_equiv; eauto.

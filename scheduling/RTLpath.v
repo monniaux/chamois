@@ -85,6 +85,7 @@ Record path_info := {
     psize: nat; (* number minus 1 of instructions in the path *)
     input_regs: Regset.t;
     (** Registers that are used (as input_regs) by the "fallthrough successors" of the path *)
+    pre_output_regs: Regset.t;
     (** This field is not used by the verificator, but is helpful for the superblock scheduler *)
     output_regs: Regset.t 
 }.
