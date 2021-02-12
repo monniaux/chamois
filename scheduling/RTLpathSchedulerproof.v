@@ -288,6 +288,61 @@ Proof.
     erewrite iinst_checker_default_succ; eauto.
 Qed.
 
+Lemma siexec_snone_por_correct rs' is t s alive path0 i sp s0 st0 stk stk' f rs0 m0: forall
+  (SSEM2 : ssem_final pge ge sp (si_pc s0) stk f rs0 m0 Snone
+          (irs is) (imem is) t s)
+  (SIEXEC : siexec_inst i st0 = Some s0)
+  (ICHK : inst_checker (fn_path f) alive (pre_output_regs path0) i = Some tt),
+  (liveness_ok_function f) ->
+  list_forall2 match_stackframes stk stk' ->
+  eqlive_reg (fun r : Regset.elt => Regset.In r (pre_output_regs path0)) (irs is) rs' ->
+  exists s' : state,
+    ssem_final pge ge sp (si_pc s0) stk f rs0 m0 Snone rs' (imem is) t s' /\
+    eqlive_states s s'.
+Proof.
+  Local Hint Resolve eqlive_stacks_refl: core.
+  intros ? ? ? LIVE STK EQLIVE.
+  inversion SSEM2; subst; clear SSEM2.
+  eexists; split.
+  * econstructor.
+  * generalize ICHK.
+    unfold inst_checker. destruct i; simpl in *;
+    unfold exit_checker; try discriminate.
+    all:
+      try destruct (list_mem _ _); simpl;
+      try (destruct (Regset.subset _ _) eqn:SUB_ALIVE; try congruence; fail).
+    4,5:
+      destruct (Regset.mem _ _); destruct (Regset.subset _ _) eqn:SUB_ALIVE; try congruence.
+    1,2,3,4: assert (NPC: n=(si_pc s0)).
+    all: try (inv SIEXEC; simpl; auto; fail).
+    1,2,3,4:
+      try (destruct (Regset.subset _ _) eqn:SUB_ALIVE; try congruence);
+      simpl; inversion_SOME p;
+      destruct (Regset.subset (input_regs p) (pre_output_regs path0)) eqn:SUB_PATH; try congruence;
+      intros NPATH _; econstructor; eauto;
+      try (instantiate (1:=p); rewrite <- NPC; auto; fail).
+    1,2,3,4:
+      eapply eqlive_reg_monotonic; eauto; simpl;
+      intros; apply Regset.subset_2 in SUB_PATH;
+      unfold Regset.Subset in SUB_PATH;
+      apply SUB_PATH in H; auto.
+    assert (NPC: n0=(si_pc s0)). { inv SIEXEC; simpl; auto. }
+    inversion_SOME p.
+    2: { destruct (Regset.subset _ _) eqn:?; try congruence. }
+    destruct (Regset.subset _ _) eqn:SUB_ALIVE; try congruence.
+    2: { destruct (Regset.subset (pre_output_regs path0) alive) eqn:?; try congruence. }
+    simpl.
+    destruct (Regset.subset (pre_output_regs path0) alive) eqn:SUB_ALIVE'; try congruence.
+    inversion_SOME p'.
+    destruct (Regset.subset (input_regs p') (pre_output_regs path0)) eqn:SUB_PATH; try congruence.
+    intros NPATH NPATH' _. econstructor; eauto.
+    instantiate (1:=p'). rewrite <- NPC; auto.
+    eapply eqlive_reg_monotonic; eauto; simpl.
+    intros. apply Regset.subset_2 in SUB_PATH.
+    unfold Regset.Subset in SUB_PATH.
+    apply SUB_PATH in H; auto.
+Qed.
+
 Lemma pre_output_regs_correct f pc0 path0 stk stk' sp (st:sstate) rs0 m0 t s is rs':
   (liveness_ok_function f) ->
   (fn_path f) ! pc0 = Some path0 ->
@@ -317,18 +372,10 @@ Proof.
   clear DEFSUCC. destruct res as [alive pc1]. simpl in *.
   try_simplify_someHyps.
   destruct (siexec_inst i st0) eqn: SIEXEC; try_simplify_someHyps; intros.
-  { (* Snone *)
-    inversion SSEM2; subst; clear SSEM2.
-    eexists; split.
-    * econstructor.
-    * econstructor; eauto.
-      - admit. (* wf *)
-      - (* TODO: condition sur pre_output_regs a revoir *)
-        eapply eqlive_reg_monotonic; eauto; simpl.
-        admit.
- }
- destruct i; try_simplify_someHyps; try congruence;
- inversion SSEM2; subst; clear SSEM2; simpl in *.
+  (* Snone *)
+  eapply siexec_snone_por_correct; eauto.
+  destruct i; try_simplify_someHyps; try congruence;
+  inversion SSEM2; subst; clear SSEM2; simpl in *.
  + (* Scall *)
     eexists; split.
     * econstructor; eauto.

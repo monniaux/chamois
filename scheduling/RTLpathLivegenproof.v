@@ -600,14 +600,14 @@ Qed.
 Lemma final_inst_checker_eqlive (f: function) sp alive por pc i rs1 rs2 m stk1 stk2 t s1:
   list_forall2 eqlive_stackframes stk1 stk2 ->
   eqlive_reg (ext alive) rs1 rs2 -> 
-  eqlive_reg (ext por) rs1 rs2 -> 
+  Regset.Subset por alive ->
   liveness_ok_function f ->
   (fn_code f) ! pc = Some i ->
   path_last_step ge pge stk1 f sp pc rs1 m t s1 ->
   final_inst_checker (fn_path f) alive por i = Some tt -> 
   exists s2, path_last_step ge pge stk2 f sp pc rs2 m t s2 /\ eqlive_states s1 s2.
-Proof. Admitted. (*
-  intros STACKS EQLIVE LIVENESS PC; 
+Proof.
+  intros STACKS EQLIVE SUB LIVENESS PC; 
   destruct 1 as [i' sp pc rs1 m st1|
                  sp pc rs1 m sig ros args res pc' fd|
                  st1 pc rs1 m sig ros args fd m'|
@@ -621,6 +621,7 @@ Proof. Admitted. (*
   + (* Icall *)
     repeat inversion_ASSERT. intros.
     exploit exit_checker_eqlive_ext1; eauto.
+    eapply eqlive_reg_monotonic; eauto.
     intros (path & PATH & EQLIVE2).
     eexists; split.
     - eapply exec_Icall; eauto.
@@ -640,6 +641,7 @@ Proof. Admitted. (*
   + (* Ibuiltin *)
     repeat inversion_ASSERT. intros.
     exploit exit_checker_eqlive_builtin_res; eauto.
+    eapply eqlive_reg_monotonic; eauto.
     intros (path & PATH & EQLIVE2).
     eexists; split.
     - eapply exec_Ibuiltin; eauto.
@@ -649,6 +651,7 @@ Proof. Admitted. (*
   + (* Ijumptable *)
     repeat inversion_ASSERT. intros.
     exploit exit_list_checker_eqlive; eauto.
+    eapply eqlive_reg_monotonic; eauto.
     intros (path & PATH & EQLIVE2).
     eexists; split.
     - eapply exec_Ijumptable; eauto.
@@ -662,8 +665,9 @@ Proof. Admitted. (*
       * erewrite (EQLIVE r); eauto.
         eapply eqlive_states_return; eauto.
       * eapply eqlive_states_return; eauto.
-     Qed.*)
+Qed.
 
+(* TODO useless?
 Lemma subset_contra: forall por alive inputs,
   Regset.Subset por alive ->
   Regset.subset inputs alive = false ->
@@ -736,7 +740,7 @@ Proof.
       intros CONTRA; inv CONTRA.
   - exploit (exit_list_checker_subset_contra por alive f l); eauto;
     intros CONTRA; inv CONTRA.
-Qed.
+Qed.*)
 
 Lemma inst_checker_eqlive (f: function) sp alive por pc i rs1 rs2 m stk1 stk2 t s1:
   list_forall2 eqlive_stackframes stk1 stk2 ->
@@ -774,7 +778,6 @@ Proof.
       eapply eqlive_states_intro; eauto.
   + inversion_ASSERT.
     intros; exploit final_inst_checker_eqlive; eauto.
-    eapply final_inst_checker_trans; eauto.
 Qed.
 
 Lemma path_step_eqlive path stk1 f sp rs1 m pc t s1 stk2 rs2:
