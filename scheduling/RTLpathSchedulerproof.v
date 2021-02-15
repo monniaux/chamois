@@ -260,21 +260,6 @@ Proof.
     + rewrite <- H. erewrite <- seval_preserved; eauto.
 Qed.
 
-(* TODO: deux lemmes à deplacer dans RTLpathLivegen ou RTLpathLivegenproof ? *)
-Lemma iinst_checker_default_succ f alive i res:
-  iinst_checker (fn_path f) alive i = Some res -> default_succ i = Some (snd res).
-Proof.
-  destruct i; simpl; try_simplify_someHyps.
-  + destruct (list_mem _ _); try_simplify_someHyps.
-  + destruct (list_mem _ _); try_simplify_someHyps.
-  + destruct (Regset.mem _ _); try_simplify_someHyps.
-    destruct (list_mem _ _); try_simplify_someHyps.
-  + destruct (list_mem _ _); try_simplify_someHyps.
-    unfold exit_checker.
-    inversion_SOME path.
-    destruct (Regset.subset _ _); try_simplify_someHyps.
-Qed.
-
 Lemma ipath_checker_default_succ (f: RTLpath.function) path: forall alive pc res,
   ipath_checker path f (fn_path f) alive pc = Some res
   -> nth_default_succ (fn_code f) path pc = Some (snd res).

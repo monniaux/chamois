@@ -152,29 +152,6 @@ Qed.
 
 Local Hint Resolve exit_list_checker_correct: core.
 
-(* TODO REMOVE (REPLACED) Definition final_inst_checker (pm: path_map) (alive: Regset.t) (i: instruction): option unit :=
-   match i with
-   | Icall sig ros args res pc' =>
-      ASSERT list_mem args alive IN
-      ASSERT reg_sum_mem ros alive IN
-      exit_checker pm (Regset.add res alive) pc' tt
-   | Itailcall sig ros args =>
-      ASSERT list_mem args alive IN
-      ASSERT reg_sum_mem ros alive IN
-      Some tt
-   | Ibuiltin ef args res pc' =>
-      ASSERT list_mem (params_of_builtin_args args) alive IN 
-      exit_checker pm (reg_builtin_res res alive) pc' tt
-   | Ijumptable arg tbl =>
-      ASSERT Regset.mem arg alive IN
-      ASSERT exit_list_checker pm alive tbl IN
-      Some tt
-   | Ireturn optarg =>
-      ASSERT (reg_option_mem optarg) alive IN
-      Some tt
-   | _ => None
-   end.*)
-
 Definition final_inst_checker (pm: path_map) (alive por: Regset.t) (i: instruction): option unit :=
    match i with
    | Icall sig ros args res pc' =>
@@ -208,14 +185,6 @@ Proof.
   try (generalize CHECK; clear CHECK; try (inversion_SOME path); repeat inversion_ASSERT; try_simplify_someHyps).
 Qed.
 
-(* TODO (REPLACED) Definition inst_checker (pm: path_map) (alive: Regset.t) (i: instruction): option unit :=
-   match iinst_checker pm alive i with
-   | Some res =>
-      exit_checker pm (fst res) (snd res) tt
-   | _ => 
-      final_inst_checker pm alive i
-   end.*)
-
 Definition inst_checker (pm: path_map) (alive por: Regset.t) (i: instruction): option unit :=
    match iinst_checker pm alive i with
    | Some res =>
@@ -241,11 +210,6 @@ Proof.
   - simpl; intros CHECK2 PC. eapply final_inst_checker_wellformed; eauto.
     generalize CHECK2. clear CHECK2. inversion_ASSERT. try_simplify_someHyps.
 Qed.
-
-(* TODO (REPLACED) Definition path_checker (f: RTL.function) pm (pc: node) (path:path_info): option unit :=
-   SOME res <- ipath_checker (path.(psize)) f pm (path.(input_regs)) pc  IN
-   SOME i <- f.(fn_code)!(snd res) IN
-   inst_checker pm (fst res) i. *)
 
 Definition path_checker (f: RTL.function) pm (pc: node) (path:path_info): option unit :=
    SOME res <- ipath_checker (path.(psize)) f pm (path.(input_regs)) pc  IN
