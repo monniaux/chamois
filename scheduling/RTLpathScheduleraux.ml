@@ -284,7 +284,9 @@ let rec do_schedule code pm = function
   | [] -> (code, pm)
   | sb :: lsb ->
       (*debug_flag := true;*)
-      let (code_exp, pm) = expanse sb code pm in
+      let (code_exp, pm) =
+        if !Clflags.option_fexpanse_rtlcond then (expanse sb code pm)
+        else (code, pm) in
       (*debug_flag := false;*)
       (* Trick: instead of turning loads into non trap as needed..
        * First, we turn them all into non-trap.
