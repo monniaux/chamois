@@ -345,30 +345,12 @@ Qed.
 
 Lemma ssem_local_exclude_sabort_local ge sp loc rs m rs' m':
   ssem_local ge sp loc rs m rs' m' ->
-(*   all_fallthrough ge sp (si_exits st) rs m -> *)
   sabort_local ge sp loc rs m ->
   False.
 Proof.
-  intros SIML (* ALLF *) ABORT. inv SIML. destruct H0 as (H0 & H0').
+  intros SIML ABORT. inv SIML. destruct H0 as (H0 & H0').
   inversion ABORT as [ABORT1 | [ABORT2 | ABORT3]]; [ | | inv ABORT3]; congruence.
 Qed.
-
-(* TODO: remove this JUNK ?
-Lemma ssem_local_exclude_sabort_exit ge sp st ext lx rs m rs' m':
-  ssem_local ge sp (si_local st) rs m rs' m' ->
-  all_fallthrough ge sp (si_exits st) rs m ->
-  is_tail (ext :: lx) (si_exits st) ->
-  sabort_exit ge sp ext rs m ->
-  False.
-Proof.
-  intros SSEML ALLF TAIL ABORT.
-  inv ABORT.
-  - exploit ALLF; eauto. congruence.
-  - (* FIXME Problem : if we have a ssem_local, this means we ONLY evaluated the conditions,
-    but we NEVER actually evaluated the si_elocal from the sistate_exit ! So we cannot prove
-    a lack of abort on the si_elocal.. We must change the definitions *)
-Abort.
-*)
 
 Lemma ssem_local_exclude_sabort ge sp st rs m rs' m':
   ssem_local ge sp (si_local st) rs m rs' m' ->
@@ -497,7 +479,7 @@ Definition siexec_inst (i: instruction) (st: sistate): option sistate :=
       let vargs := list_sval_inj (List.map prev.(si_sreg) args) in
       let ex := {| si_cond:=cond; si_scondargs:=vargs; si_elocal := prev; si_ifso := ifso |} in
       Some {| si_pc := ifnot; si_exits := ex::st.(si_exits); si_local := prev |}
-  | _ => None (* TODO jumptable ? *)
+  | _ => None
   end.
 
 Lemma seval_list_sval_inj ge sp l rs0 m0 (sreg: reg -> sval) rs: 
