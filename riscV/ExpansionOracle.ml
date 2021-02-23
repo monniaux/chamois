@@ -370,7 +370,7 @@ let rec write_tree exp current code' new_order =
   | _ -> failwith "ExpansionOracle.write_tree: inconsistent instruction."
 
 let expanse (sb : superblock) code pm =
-  (*debug_flag := true;*)
+  debug_flag := true;
   let new_order = ref [] in
   let liveins = ref sb.liveins in
   let exp = ref [] in
@@ -388,7 +388,7 @@ let expanse (sb : superblock) code pm =
           debug "Iop/Ccomp\n";
           exp := cond_int32s false c a1 a2 dest succ [];
           was_exp := true
-      | Iop (Ocmp (Ccompu c), a1 :: a2 :: nil, dest, succ) ->
+      (*| Iop (Ocmp (Ccompu c), a1 :: a2 :: nil, dest, succ) ->
           debug "Iop/Ccompu\n";
           exp := cond_int32u false c a1 a2 dest succ [];
           was_exp := true
@@ -492,7 +492,7 @@ let expanse (sb : superblock) code pm =
           debug "Icond/Cnotcompfs\n";
           exp := expanse_cbranch_fp true cond_single c f1 f2 info succ1 succ2 [];
           was_branch := true;
-          was_exp := true
+          was_exp := true*)
       | _ -> new_order := n :: !new_order);
       if !was_exp then (
         node := !node + 1;
@@ -510,7 +510,7 @@ let expanse (sb : superblock) code pm =
     sb.instructions;
   sb.instructions <- Array.of_list (List.rev !new_order);
   sb.liveins <- !liveins;
-  (*debug_flag := false;*)
+  debug_flag := false;
   (!code', !pm')
 
 let rec find_last_node_reg = function
