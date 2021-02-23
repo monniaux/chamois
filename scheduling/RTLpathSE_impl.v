@@ -484,6 +484,11 @@ Definition fScons (hsv: hsval) (lhsv: list_hsval): list_hsval :=
 
 (* TODO: Lemma fScons_correct *)
 
+(* END "fake" hsval ... *)
+
+
+(** Convert a "fake" hash-consed term into a "real" hash-consed term *)
+
 Fixpoint fsval_proj hsv: ?? hsval :=
   match hsv with
   | HSinput r hc => 
@@ -523,8 +528,6 @@ Lemma fsval_proj_correct hsv:
 Admitted.
 Global Opaque fsval_proj.
 Local Hint Resolve fsval_proj_correct: wlp.
-
-(* END "fake" hsval ... *)
 
 (** ** Assignment of memory *)
 Definition hslocal_set_smem (hst:hsistate_local) hm :=
