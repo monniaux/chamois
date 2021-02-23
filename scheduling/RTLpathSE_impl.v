@@ -8,7 +8,7 @@ Require Import Errors.
 Require Import RTLpathSE_theory RTLpathLivegenproof.
 Require Import Axioms RTLpathSE_simu_specs.
 Require Import Asmgen Asmgenproof1.
-Require Import Axioms RTLpathSE_simu_specs RTLpathSE_simplify.
+Require Import RTLpathSE_simplify.
 
 Local Open Scope error_monad_scope.
 Local Open Scope option_monad_scope.
