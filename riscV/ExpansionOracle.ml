@@ -388,7 +388,7 @@ let expanse (sb : superblock) code pm =
           debug "Iop/Ccomp\n";
           exp := cond_int32s false c a1 a2 dest succ [];
           was_exp := true
-      (*| Iop (Ocmp (Ccompu c), a1 :: a2 :: nil, dest, succ) ->
+      | Iop (Ocmp (Ccompu c), a1 :: a2 :: nil, dest, succ) ->
           debug "Iop/Ccompu\n";
           exp := cond_int32u false c a1 a2 dest succ [];
           was_exp := true
@@ -432,7 +432,7 @@ let expanse (sb : superblock) code pm =
           debug "Iop/Cnotcompfs\n";
           exp := expanse_cond_fp true cond_single c f1 f2 dest succ [];
           was_exp := true
-      | Icond (Ccomp c, a1 :: a2 :: nil, succ1, succ2, info) ->
+      (*| Icond (Ccomp c, a1 :: a2 :: nil, succ1, succ2, info) ->
           debug "Icond/Ccomp\n";
           exp := cbranch_int32s false c a1 a2 info succ1 succ2 [];
           was_branch := true;
