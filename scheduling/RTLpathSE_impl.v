@@ -933,23 +933,7 @@ Proof.
   destruct (Float.cmp _ _ _); simpl; auto.
 Qed.
 
-Lemma cmp_ltle_add_one: forall v n,
-  Int.eq n (Int.repr Int.max_signed) = false ->
-  Some (Val.of_optbool (Val.cmp_bool Clt v (Vint (Int.add n Int.one)))) =
-  Some (Val.of_optbool (Val.cmp_bool Cle v (Vint n))).
-Proof.
-  intros v n EQMAX. unfold Val.cmp_bool; destruct v; simpl; auto.
-  unfold Int.lt. replace (Int.signed (Int.add n Int.one)) with (Int.signed n + 1).
-  destruct (zlt (Int.signed n) (Int.signed i)).
-  rewrite zlt_false by omega. auto.
-  rewrite zlt_true by omega. auto.
-  rewrite Int.add_signed. symmetry; apply Int.signed_repr. 
-  specialize (Int.eq_spec n (Int.repr Int.max_signed)).
-  rewrite EQMAX; simpl; intros.
-  assert (Int.signed n <> Int.max_signed).
-  { red; intros E. elim H. rewrite <- (Int.repr_signed n). rewrite E. auto. }
-  generalize (Int.signed_range n); omega.
-Qed.
+
 
 (* TODO gourdinl Lemma cmp_le_max: forall v*)
   (*(CONTRA: Some*)
@@ -1161,7 +1145,7 @@ Proof.
     rewrite Int.add_zero_l in *. apply cmp_ltle_add_one; auto. }
   { rewrite <- H.
     rewrite (Int.add_commut (Int.shl hi (Int.repr 12)) Int.zero) in *.
-    rewrite Int.add_zero_l in *. apply cmp_ltle_add_one; auto. }
+   rewrite Int.add_zero_l in *. apply cmp_ltle_add_one; auto. }
   { apply cmp_ltle_add_one; auto. }
   { apply Int.same_if_eq in H2; subst.
     rewrite (Int.add_commut (Int.shl hi0 (Int.repr 12)) Int.zero) in H.
