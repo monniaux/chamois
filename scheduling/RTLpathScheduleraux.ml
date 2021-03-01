@@ -303,7 +303,7 @@ let rec do_schedule code pm = function
         debug "\nSchedule to apply: "; print_arrayp schedule;
         debug "\nNew Code: "; print_code new_code;
         debug "\n";
-        (* debug_flag := false; *)
+        (*debug_flag := false; *)
         do_schedule new_code pm lsb
       end
 
