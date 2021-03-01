@@ -35,29 +35,29 @@ let n2pi () =
 
 type immt = Xoriw | Xoril | Sltiw | Sltiuw | Sltil | Sltiul
 
-let load_hilo32 dest hi lo succ k =
-  if Int.eq lo Int.zero then Iop (OEluiw hi, [], dest, succ) :: k
+let load_hilo32 a1 dest hi lo succ is_long k =
+  if Int.eq lo Int.zero then Iop (OEluiw (hi, is_long), [a1], dest, succ) :: k
   else
-    Iop (OEluiw hi, [], dest, n2pi ())
+    Iop (OEluiw (hi, is_long), [a1], dest, n2pi ())
     :: Iop (Oaddimm lo, [ dest ], dest, succ)
     :: k
 
-let load_hilo64 dest hi lo succ k =
-  if Int64.eq lo Int64.zero then Iop (OEluil hi, [], dest, succ) :: k
+let load_hilo64 a1 dest hi lo succ k =
+  if Int64.eq lo Int64.zero then Iop (OEluil hi, [a1], dest, succ) :: k
   else
-    Iop (OEluil hi, [], dest, n2pi ())
+    Iop (OEluil hi, [a1], dest, n2pi ())
     :: Iop (Oaddlimm lo, [ dest ], dest, succ)
     :: k
 
-let loadimm32 dest n succ k =
+let loadimm32 a1 dest n succ is_long k =
   match make_immed32 n with
-  | Imm32_single imm -> Iop (OEaddiwr0 imm, [], dest, succ) :: k
-  | Imm32_pair (hi, lo) -> load_hilo32 dest hi lo succ k
+  | Imm32_single imm -> Iop (OEaddiwr0 (imm, is_long), [a1], dest, succ) :: k
+  | Imm32_pair (hi, lo) -> load_hilo32 a1 dest hi lo succ is_long k
 
-let loadimm64 dest n succ k =
+let loadimm64 a1 dest n succ k =
   match make_immed64 n with
-  | Imm64_single imm -> Iop (OEaddilr0 imm, [], dest, succ) :: k
-  | Imm64_pair (hi, lo) -> load_hilo64 dest hi lo succ k
+  | Imm64_single imm -> Iop (OEaddilr0 imm, [a1], dest, succ) :: k
+  | Imm64_pair (hi, lo) -> load_hilo64 a1 dest hi lo succ k
   | Imm64_large imm -> Iop (OEloadli imm, [], dest, succ) :: k
 
 let get_opimm imm = function
@@ -68,12 +68,12 @@ let get_opimm imm = function
   | Sltil -> OEsltil imm
   | Sltiul -> OEsltiul imm
 
-let opimm32 a1 dest n succ k op opimm =
+let opimm32 a1 dest n succ is_long k op opimm =
   match make_immed32 n with
   | Imm32_single imm -> Iop (get_opimm imm opimm, [ a1 ], dest, succ) :: k
   | Imm32_pair (hi, lo) ->
       reg := !reg + 1;
-      load_hilo32 (r2p ()) hi lo (n2pi ())
+      load_hilo32 a1 (r2p ()) hi lo (n2pi ()) is_long
         (Iop (op, [ a1; r2p () ], dest, succ) :: k)
 
 let opimm64 a1 dest n succ k op opimm =
@@ -81,7 +81,7 @@ let opimm64 a1 dest n succ k op opimm =
   | Imm64_single imm -> Iop (get_opimm imm opimm, [ a1 ], dest, succ) :: k
   | Imm64_pair (hi, lo) ->
       reg := !reg + 1;
-      load_hilo64 (r2p ()) hi lo (n2pi ())
+      load_hilo64 a1 (r2p ()) hi lo (n2pi ())
         (Iop (op, [ a1; r2p () ], dest, succ) :: k)
   | Imm64_large imm ->
       reg := !reg + 1;
@@ -89,11 +89,11 @@ let opimm64 a1 dest n succ k op opimm =
       :: Iop (op, [ a1; r2p () ], dest, succ)
       :: k
 
-let xorimm32 a1 dest n succ k = opimm32 a1 dest n succ k Oxor Xoriw
+let xorimm32 a1 dest n succ is_long k = opimm32 a1 dest n succ is_long k Oxor Xoriw
 
-let sltimm32 a1 dest n succ k = opimm32 a1 dest n succ k (OEsltw None) Sltiw
+let sltimm32 a1 dest n succ is_long k = opimm32 a1 dest n succ is_long k (OEsltw None) Sltiw
 
-let sltuimm32 a1 dest n succ k = opimm32 a1 dest n succ k (OEsltuw None) Sltiuw
+let sltuimm32 a1 dest n succ is_long k = opimm32 a1 dest n succ is_long k (OEsltuw None) Sltiuw
 
 let xorimm64 a1 dest n succ k = opimm64 a1 dest n succ k Oxorl Xoril
 
@@ -233,28 +233,28 @@ let expanse_cbranchimm_int32s cmp a1 n info succ1 succ2 k =
   if Int.eq n Int.zero then cbranch_int32s true cmp a1 a1 info succ1 succ2 k
   else (
     reg := !reg + 1;
-    loadimm32 (r2p ()) n (n2pi ())
+    loadimm32 a1 (r2p ()) n (n2pi ()) false
       (cbranch_int32s false cmp a1 (r2p ()) info succ1 succ2 k))
 
 let expanse_cbranchimm_int32u cmp a1 n info succ1 succ2 k =
   if Int.eq n Int.zero then cbranch_int32u true cmp a1 a1 info succ1 succ2 k
   else (
     reg := !reg + 1;
-    loadimm32 (r2p ()) n (n2pi ())
+    loadimm32 a1 (r2p ()) n (n2pi ()) false
       (cbranch_int32u false cmp a1 (r2p ()) info succ1 succ2 k))
 
 let expanse_cbranchimm_int64s cmp a1 n info succ1 succ2 k =
   if Int64.eq n Int64.zero then cbranch_int64s true cmp a1 a1 info succ1 succ2 k
   else (
     reg := !reg + 1;
-    loadimm64 (r2p ()) n (n2pi ())
+    loadimm64 a1 (r2p ()) n (n2pi ())
       (cbranch_int64s false cmp a1 (r2p ()) info succ1 succ2 k))
 
 let expanse_cbranchimm_int64u cmp a1 n info succ1 succ2 k =
   if Int64.eq n Int64.zero then cbranch_int64u true cmp a1 a1 info succ1 succ2 k
   else (
     reg := !reg + 1;
-    loadimm64 (r2p ()) n (n2pi ())
+    loadimm64 a1 (r2p ()) n (n2pi ())
       (cbranch_int64u false cmp a1 (r2p ()) info succ1 succ2 k))
 
 let expanse_condimm_int32s cmp a1 n dest succ k =
@@ -262,25 +262,25 @@ let expanse_condimm_int32s cmp a1 n dest succ k =
   else
     match cmp with
     | Ceq | Cne ->
-        xorimm32 a1 dest n (n2pi ())
+        xorimm32 a1 dest n (n2pi ()) false
           (cond_int32s true cmp dest dest dest succ k)
-    | Clt -> sltimm32 a1 dest n succ k
+    | Clt -> sltimm32 a1 dest n succ false k
     | Cle ->
-        if Int.eq n (Int.repr Int.max_signed) then loadimm32 dest Int.one succ k
-        else sltimm32 a1 dest (Int.add n Int.one) succ k
+        if Int.eq n (Int.repr Int.max_signed) then loadimm32 a1 dest Int.one succ false k
+        else sltimm32 a1 dest (Int.add n Int.one) succ false k
     | _ ->
         reg := !reg + 1;
-        loadimm32 (r2p ()) n (n2pi ())
+        loadimm32 a1 (r2p ()) n (n2pi ()) false
           (cond_int32s false cmp a1 (r2p ()) dest succ k)
 
 let expanse_condimm_int32u cmp a1 n dest succ k =
   if Int.eq n Int.zero then cond_int32u true cmp a1 a1 dest succ k
   else
     match cmp with
-    | Clt -> sltuimm32 a1 dest n succ k
+    | Clt -> sltuimm32 a1 dest n succ false k
     | _ ->
         reg := !reg + 1;
-        loadimm32 (r2p ()) n (n2pi ())
+        loadimm32 a1 (r2p ()) n (n2pi ()) false
           (cond_int32u false cmp a1 (r2p ()) dest succ k)
 
 let expanse_condimm_int64s cmp a1 n dest succ k =
@@ -294,11 +294,11 @@ let expanse_condimm_int64s cmp a1 n dest succ k =
     | Clt -> sltimm64 a1 dest n succ k
     | Cle ->
         if Int64.eq n (Int64.repr Int64.max_signed) then
-          loadimm32 dest Int.one succ k
+          loadimm32 a1 dest Int.one succ true k
         else sltimm64 a1 dest (Int64.add n Int64.one) succ k
     | _ ->
         reg := !reg + 1;
-        loadimm64 (r2p ()) n (n2pi ())
+        loadimm64 a1 (r2p ()) n (n2pi ())
           (cond_int64s false cmp a1 (r2p ()) dest succ k)
 
 let expanse_condimm_int64u cmp a1 n dest succ k =
@@ -308,7 +308,7 @@ let expanse_condimm_int64u cmp a1 n dest succ k =
     | Clt -> sltuimm64 a1 dest n succ k
     | _ ->
         reg := !reg + 1;
-        loadimm64 (r2p ()) n (n2pi ())
+        loadimm64 a1 (r2p ()) n (n2pi ())
           (cond_int64u false cmp a1 (r2p ()) dest succ k)
 
 let expanse_cond_fp cnot fn_cond cmp f1 f2 dest succ k =
@@ -370,7 +370,7 @@ let rec write_tree exp current code' new_order =
   | _ -> failwith "ExpansionOracle.write_tree: inconsistent instruction."
 
 let expanse (sb : superblock) code pm =
-  debug_flag := true;
+  (*debug_flag := true;*)
   let new_order = ref [] in
   let liveins = ref sb.liveins in
   let exp = ref [] in
@@ -510,7 +510,8 @@ let expanse (sb : superblock) code pm =
     sb.instructions;
   sb.instructions <- Array.of_list (List.rev !new_order);
   sb.liveins <- !liveins;
-  debug_flag := false;
+  print_ptree_regset !liveins;
+  (*debug_flag := false;*)
   (!code', !pm')
 
 let rec find_last_node_reg = function
