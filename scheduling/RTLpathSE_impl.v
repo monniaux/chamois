@@ -823,22 +823,6 @@ Proof.
 Global Opaque hslocal_set_sreg.
 Local Hint Resolve hslocal_set_sreg_correct: wlp.
 
-(* TODO gourdinl MOVE ELSEWHERE Branch expansion *)
-
-(* TODO gourdinl NOT SURE IF THIS DEF IS NEEDED
- * SHOULD WE TAKE THE PREV STATE INTO ACCOUNT HERE?
-Definition make_lr_prev_cmp (is_inv: bool) (a1 a2: reg) (prev: hsistate_local) : ?? list_hsval :=
-  if is_inv then
-   hlist_args prev*)
-
-(*
-
-
-
-  
-Definition cbranch_expanse (prev: hsistate_local) (cond: condition) (args: list reg) : ?? (condition * list_hsval) :=
- *)
-
 (** ** Execution of one instruction *)
 
 (* TODO gourdinl
@@ -871,13 +855,13 @@ Lemma cbranch_expanse_correct hst c l:
   (OK: hsok_local ge sp rs0 m0 hst),
   seval_condition ge sp (fst r) (hsval_list_proj (snd r)) (si_smem st) rs0 m0 =
   seval_condition ge sp c (list_sval_inj (map (si_sreg st) l)) (si_smem st) rs0 m0.
-Proof. Admitted. (*
+Proof.
   unfold cbranch_expanse.
-  destruct (target_cbranch_expanse _ _ _) eqn: TARGET; wlp_simplify.
-  + destruct p as [c' l']; simpl.
-    exploit target_cbranch_expanse_correct; eauto.
-  + unfold seval_condition; erewrite H; eauto.
-                    Qed.*)
+  destruct (target_cbranch_expanse _ _ _) eqn: TARGET; wlp_simplify;
+  unfold seval_condition; erewrite <- H; eauto.
+  destruct p as [c' l']; simpl.
+  exploit target_cbranch_expanse_correct; eauto.
+Qed.
 Local Hint Resolve cbranch_expanse_correct: wlp.
 Global Opaque cbranch_expanse.
 
