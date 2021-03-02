@@ -106,6 +106,7 @@ let option_div_i32 = ref "stsud"
 let option_div_i64 = ref "stsud" 
 let option_fcoalesce_mem = ref true
 let option_fexpanse_rtlcond = ref true
+let option_fexpanse_fpconst = ref true
 let option_fforward_moves = ref false
 let option_fmove_loop_invariants = ref false
 let option_fnontrap_loads = ref true
