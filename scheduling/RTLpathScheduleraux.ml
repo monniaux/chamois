@@ -300,10 +300,10 @@ let rec do_schedule code pm = function
         (*debug_flag := true;*)
         debug "Old Code: "; print_code code;
         debug "Exp Code: "; print_code code_exp;
+        (*debug_flag := false; *)
         debug "\nSchedule to apply: "; print_arrayp schedule;
         debug "\nNew Code: "; print_code new_code;
         debug "\n";
-        (*debug_flag := false; *)
         do_schedule new_code pm lsb
       end
 
