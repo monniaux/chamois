@@ -10,7 +10,7 @@ open ExpansionOracle
 
 let config = Machine.config
 
-let print_superblock sb code =
+let print_superblock (sb: superblock) code =
   let insts = sb.instructions in
   let li = sb.liveins in
   let outs = sb.s_output_regs in
