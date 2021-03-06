@@ -298,11 +298,11 @@ let rec do_schedule code pm = function
       let new_code = apply_schedule code' sb schedule in
       begin
         (*debug_flag := true;*)
+        if code != code_exp then (
         debug "Old Code: "; print_code code;
-        debug "Exp Code: "; print_code code_exp;
-        (*debug_flag := false; *)
-        debug "\nSchedule to apply: "; print_arrayp schedule;
-        debug "\nNew Code: "; print_code new_code;
+        debug "Exp Code: "; print_code code_exp);
+        (*debug "\nSchedule to apply: "; print_arrayp schedule;*)
+        (*debug "\nNew Code: "; print_code new_code;*)
         debug "\n";
         do_schedule new_code pm lsb
       end
