@@ -256,10 +256,17 @@ Inductive instruction : Type :=
 
   (* floating point register move *)
   | Pfmv     (rd: freg) (rs: freg)                  (**r move *)
+<<<<<<< HEAD
   | Pfmvxs   (rd: ireg) (rs: freg)                  (**r bitwise move FP single to integer register *)
   | Pfmvxd   (rd: ireg) (rs: freg)                  (**r bitwise move FP double to integer register *)
   | Pfmvsx   (rd: freg) (rs: ireg)                  (**r bitwise move integer register to FP single *)
   | Pfmvdx   (rd: freg) (rs: ireg)                  (**r bitwise move integer register to FP double*)
+=======
+  | Pfmvxs   (rd: ireg) (rs: freg)                  (**r move FP single to integer register *)
+  | Pfmvsx   (rd: freg) (rs: ireg)                  (**r move integer register to FP single *)
+  | Pfmvxd   (rd: ireg) (rs: freg)                  (**r move FP double to integer register *)
+  | Pfmvdx   (rd: freg) (rs: ireg)                  (**r move integer register to FP double *)
+>>>>>>> master
 
   (* 32-bit (single-precision) floating point *)
   | Pfls     (rd: freg) (ra: ireg) (ofs: offset)    (**r load float *)
@@ -987,6 +994,14 @@ Definition exec_instr (f: function) (i: instruction) (rs: regset) (m: mem) : out
       so we do not model them. *)
   | Pfence
 
+<<<<<<< HEAD
+=======
+  | Pfmvxs _ _
+  | Pfmvsx _ _
+  | Pfmvxd _ _
+  | Pfmvdx _ _
+
+>>>>>>> master
   | Pfmins _ _ _
   | Pfmaxs _ _ _
   | Pfsqrts _ _
@@ -1173,7 +1188,7 @@ Ltac Equalities :=
   split. auto. intros. destruct B; auto. subst. auto.
 - (* trace length *)
   red; intros. inv H; simpl.
-  omega.
+  lia.
   eapply external_call_trace_length; eauto.
   eapply external_call_trace_length; eauto.
 - (* initial states *)

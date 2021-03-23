@@ -73,7 +73,7 @@ val ilp32ll64 : t
 val i32lpll64 : t
 val il32pll64 : t
 val x86_32 : t
-val x86_32_macosx : t
+val x86_32_macos : t
 val x86_32_bsd : t
 val x86_64 : t
 val win32 : t
@@ -90,6 +90,7 @@ val rv32 : t
 val rv64 : t
 val kvx : t
 val aarch64 : t
+val aarch64_apple : t
 
 val gcc_extensions : t -> t
 val compcert_interpreter : t -> t
