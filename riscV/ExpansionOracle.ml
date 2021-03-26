@@ -59,14 +59,15 @@ type immt =
   | Sltil
   | Sltiul
 
-let find_or_addnmove op args rd succ map_consts node_dec =
+let find_or_addnmove op args rd succ map_consts not_final =
   let sop = Sop (op, args) in
   match Hashtbl.find_opt map_consts sop with
   | Some r ->
-      if node_dec then node := !node - 1;
+      if not_final then node := !node - 1;
       Sr (P.of_int r)
   | None ->
-      Hashtbl.add map_consts sop (p2i rd);
+      if not (List.exists (fun a -> a = rd) args) && not_final then
+        Hashtbl.add map_consts sop (p2i rd);
       Si (Iop (op, args, rd, succ))
 
 let build_head_tuple head sv =
@@ -75,59 +76,62 @@ let build_head_tuple head sv =
 let unzip_head_tuple ht r = match ht with l, Some r' -> r' | l, None -> r
 
 let unzip_head_tuple_move ht r succ =
-  match ht with l, Some r' -> [ Iop (Omove, [ r' ], r, succ) ] | l, None -> l
+  match ht with
+  | l, Some r' ->
+      if r' != r then [ Iop (Omove, [ r' ], r, succ) ] else [ Inop succ ]
+  | l, None -> l
 
 let build_full_ilist op args dest succ hd k map_consts =
   let sv = find_or_addnmove op args dest succ map_consts false in
   let ht = build_head_tuple hd sv in
   unzip_head_tuple_move ht dest succ @ k
 
-let load_hilo32 dest hi lo succ map_consts node_dec =
+let load_hilo32 dest hi lo succ map_consts not_final =
   let op1 = OEluiw hi in
   if Int.eq lo Int.zero then
-    let sv = find_or_addnmove op1 [] dest succ map_consts node_dec in
+    let sv = find_or_addnmove op1 [] dest succ map_consts not_final in
     build_head_tuple [] sv
   else
     let r = r2pi () in
-    let sv1 = find_or_addnmove op1 [] r (n2pi ()) map_consts node_dec in
+    let sv1 = find_or_addnmove op1 [] r (n2pi ()) map_consts not_final in
     let ht1 = build_head_tuple [] sv1 in
     let r' = unzip_head_tuple ht1 r in
     let op2 = OEaddiw lo in
-    let sv2 = find_or_addnmove op2 [ r' ] dest succ map_consts node_dec in
+    let sv2 = find_or_addnmove op2 [ r' ] dest succ map_consts not_final in
     build_head_tuple (fst ht1) sv2
 
-let load_hilo64 dest hi lo succ map_consts node_dec =
+let load_hilo64 dest hi lo succ map_consts not_final =
   let op1 = OEluil hi in
   if Int64.eq lo Int64.zero then
-    let sv = find_or_addnmove op1 [] dest succ map_consts node_dec in
+    let sv = find_or_addnmove op1 [] dest succ map_consts not_final in
     build_head_tuple [] sv
   else
     let r = r2pi () in
-    let sv1 = find_or_addnmove op1 [] r (n2pi ()) map_consts node_dec in
+    let sv1 = find_or_addnmove op1 [] r (n2pi ()) map_consts not_final in
     let ht1 = build_head_tuple [] sv1 in
     let r' = unzip_head_tuple ht1 r in
     let op2 = OEaddil lo in
-    let sv2 = find_or_addnmove op2 [ r' ] dest succ map_consts node_dec in
+    let sv2 = find_or_addnmove op2 [ r' ] dest succ map_consts not_final in
     build_head_tuple (fst ht1) sv2
 
-let loadimm32 dest n succ map_consts node_dec =
+let loadimm32 dest n succ map_consts not_final =
   match make_immed32 n with
   | Imm32_single imm ->
       let op1 = OEaddiwr0 imm in
-      let sv = find_or_addnmove op1 [] dest succ map_consts node_dec in
+      let sv = find_or_addnmove op1 [] dest succ map_consts not_final in
       build_head_tuple [] sv
-  | Imm32_pair (hi, lo) -> load_hilo32 dest hi lo succ map_consts node_dec
+  | Imm32_pair (hi, lo) -> load_hilo32 dest hi lo succ map_consts not_final
 
-let loadimm64 dest n succ map_consts node_dec =
+let loadimm64 dest n succ map_consts not_final =
   match make_immed64 n with
   | Imm64_single imm ->
       let op1 = OEaddilr0 imm in
-      let sv = find_or_addnmove op1 [] dest succ map_consts node_dec in
+      let sv = find_or_addnmove op1 [] dest succ map_consts not_final in
       build_head_tuple [] sv
-  | Imm64_pair (hi, lo) -> load_hilo64 dest hi lo succ map_consts node_dec
+  | Imm64_pair (hi, lo) -> load_hilo64 dest hi lo succ map_consts not_final
   | Imm64_large imm ->
       let op1 = OEloadli imm in
-      let sv = find_or_addnmove op1 [] dest succ map_consts node_dec in
+      let sv = find_or_addnmove op1 [] dest succ map_consts not_final in
       build_head_tuple [] sv
 
 let get_opimm imm = function
