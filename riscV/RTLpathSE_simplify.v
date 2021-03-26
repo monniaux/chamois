@@ -1955,8 +1955,7 @@ Proof.
   - eapply simplify_ccompfs_correct; eauto.
   (* Cnotcompfs *)
   - eapply simplify_cnotcompfs_correct; eauto.
-(*Qed.*)
-Admitted.
+Qed.
 
 Lemma target_cbranch_expanse_correct hst c l ge sp rs0 m0 st c' l': forall
   (TARGET: target_cbranch_expanse hst c l = Some (c', l'))
