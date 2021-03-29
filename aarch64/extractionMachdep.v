@@ -19,6 +19,9 @@ Require Archi Asm Asmgen SelectOp.
 
 (* Archi *)
 
+
+Extract Constant Archi.pic_code => "fun () -> false".  (* for the time being *)
+
 Extract Constant Archi.abi =>
   "match Configuration.abi with
     | ""apple"" -> Apple
@@ -35,11 +38,4 @@ Extract Constant SelectOp.symbol_is_relocatable =>
 
 Extract Constant Asm.symbol_low => "fun _ _ _ -> assert false".
 Extract Constant Asm.symbol_high => "fun _ _ _ -> assert false".
-<<<<<<< HEAD
 Extract Constant Asmblockgen.symbol_is_aligned => "C2C.atom_is_aligned".
-=======
-
-(* Asmgen *)
-
-Extract Constant Asmgen.symbol_is_aligned => "C2C.atom_is_aligned".
->>>>>>> master
