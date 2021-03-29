@@ -192,6 +192,8 @@ build_rv64:
   script:
     - ./config_rv64.sh
     - make -j "$NJOBS"
+    - export LD_LIBRARY_PATH=/usr/riscv64-linux-gnu/lib
+    - sudo ln -s /usr/riscv64-linux-gnu/lib/ld-linux-riscv64-lp64d.so.1 /lib
     - make -C test CCOMPOPTS=-static SIMU='qemu-riscv64' EXECUTE='qemu-riscv64' all test
     - ulimit -s65536 && make -C test/monniaux/yarpgen TARGET_CC='riscv64-linux-gnu-gcc' EXECUTE='qemu-riscv64' CCOMPOPTS='-static' TARGET_CFLAGS='-static'
   rules:

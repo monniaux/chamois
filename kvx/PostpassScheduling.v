@@ -18,6 +18,7 @@ Require Import Coqlib Errors AST Integers.
 Require Import Asmblock Axioms Memory Globalenvs.
 Require Import Asmblockdeps Asmblockgenproof0 Asmblockprops.
 Require Peephole.
+Require Import Lia.
 
 Local Open Scope error_monad_scope.
 
@@ -87,8 +88,8 @@ Lemma concat2_zlt_size:
 Proof.
   intros. monadInv H.
   split.
-  - unfold check_size in EQ. destruct (zlt Ptrofs.max_unsigned (size a)); monadInv EQ. omega.
-  - unfold check_size in EQ1. destruct (zlt Ptrofs.max_unsigned (size b)); monadInv EQ1. omega.
+  - unfold check_size in EQ. destruct (zlt Ptrofs.max_unsigned (size a)); monadInv EQ. lia.
+  - unfold check_size in EQ1. destruct (zlt Ptrofs.max_unsigned (size b)); monadInv EQ1. lia.
 Qed.
 
 Lemma concat2_noexit:
@@ -436,7 +437,7 @@ Lemma verified_schedule_size:
 Proof.
   intros. unfold verified_schedule in H. destruct (exit bb). destruct c. destruct i.
   all: try (apply verified_schedule_nob_size; auto; fail).
-  inv H. simpl. omega.
+  inv H. simpl. lia.
 Qed.
 
 Lemma verified_schedule_no_header_in_middle:
