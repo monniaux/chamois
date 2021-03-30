@@ -50,14 +50,14 @@ Definition load_hilo64 (hi lo: int64) :=
 Definition loadimm32 (n: int) :=
   match make_immed32 n with
   | Imm32_single imm =>
-      fSop (OEaddiwr0 imm) fSnil
+      fSop (OEimmR0 (OPimmADD imm)) fSnil
   | Imm32_pair hi lo => load_hilo32 hi lo
   end.
 
 Definition loadimm64 (n: int64) :=
   match make_immed64 n with
   | Imm64_single imm =>
-      fSop (OEaddilr0 imm) fSnil
+      fSop (OEimmR0 (OPimmADDL imm)) fSnil
   | Imm64_pair hi lo => load_hilo64 hi lo
   | Imm64_large imm => fSop (OEloadli imm) fSnil
   end.

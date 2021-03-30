@@ -36,6 +36,10 @@ let mu_name pp = function
   | MUshrx i -> fprintf pp "MUshrx(%ld)" (camlint_of_coqint i)
   | MUshrxl i -> fprintf pp "MUshrxl(%ld)" (camlint_of_coqint i)
 
+let get_immR0 pp = function
+  | OPimmADD i -> fprintf pp "OPimmADD(%ld)" (camlint_of_coqint i)
+  | OPimmADDL i -> fprintf pp "OPimmADDL(%ld)" (camlint_of_coqint i)
+
 let get_optR0_s c reg pp r1 r2 = function
   | None -> fprintf pp "(%a %s %a)" reg r1 (comparison_name c) reg r2
   | Some true -> fprintf pp "(X0 %s %a)" (comparison_name c) reg r1
@@ -203,6 +207,7 @@ let print_operation reg pp = function
   | Osingleoflong, [r1] -> fprintf pp "singleoflong(%a)" reg r1
   | Osingleoflongu, [r1] -> fprintf pp "singleoflongu(%a)" reg r1
   | Ocmp c, args -> print_condition reg pp (c, args)
+  | OEimmR0 opi, [] -> fprintf pp "OEimmR0(%a)" get_immR0 opi
   | OEseqw optR0, [r1;r2] -> fprintf pp "OEseqw"; (get_optR0_s Ceq reg pp r1 r2 optR0)
   | OEsnew optR0, [r1;r2] -> fprintf pp "OEsnew"; (get_optR0_s Cne reg pp r1 r2 optR0)
   | OEsequw optR0, [r1;r2] -> fprintf pp "OEsequw"; (get_optR0_s Ceq reg pp r1 r2 optR0)
@@ -214,7 +219,6 @@ let print_operation reg pp = function
   | OExoriw n, [r1] -> fprintf pp "OExoriw(%a,%ld)" reg r1 (camlint_of_coqint n)
   | OEluiw n, _ -> fprintf pp "OEluiw(%ld)" (camlint_of_coqint n)
   | OEaddiw n, [r1] -> fprintf pp "OEaddiw(%a,%ld)" reg r1 (camlint_of_coqint n)
-  | OEaddiwr0 n, [] -> fprintf pp "OEaddiwr0(X0,%ld)" (camlint_of_coqint n)
   | OEandiw n, [r1] -> fprintf pp "OEandiw(%a,%ld)" reg r1 (camlint_of_coqint n)
   | OEoriw n, [r1] -> fprintf pp "OEoriw(%a,%ld)" reg r1 (camlint_of_coqint n)
   | OEseql optR0, [r1;r2] -> fprintf pp "OEseql"; (get_optR0_s Ceq reg pp r1 r2 optR0)
@@ -228,7 +232,6 @@ let print_operation reg pp = function
   | OExoril n, [r1] -> fprintf pp "OExoril(%a,%ld)" reg r1 (camlint_of_coqint n)
   | OEluil n, _ -> fprintf pp "OEluil(%ld)" (camlint_of_coqint n)
   | OEaddil n, [r1] -> fprintf pp "OEaddil(%a,%ld)" reg r1 (camlint_of_coqint n)
-  | OEaddilr0 n, [] -> fprintf pp "OEaddilr0(X0,%ld)" (camlint_of_coqint n)
   | OEandil n, [r1] -> fprintf pp "OEandil(%a,%ld)" reg r1 (camlint_of_coqint n)
   | OEoril n, [r1] -> fprintf pp "OEoril(%a,%ld)" reg r1 (camlint_of_coqint n)
   | OEloadli n, _ -> fprintf pp "OEloadli(%ld)" (camlint_of_coqint n)
