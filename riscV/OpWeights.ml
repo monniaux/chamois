@@ -63,6 +63,7 @@ module Rocket = struct
             1
         | Ccompf _ | Cnotcompf _ -> 2
         | Ccompfs _ | Cnotcompfs _ -> 2)
+    | OEmayundef _ -> 0
     | _ -> 1
 
   let resources_of_op (op : operation) (nargs : int) = resource_bounds
