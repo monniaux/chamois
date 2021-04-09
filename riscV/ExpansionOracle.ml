@@ -885,6 +885,16 @@ let expanse (sb : superblock) code pm =
            exp := orimm64 vn a1 dest n;
            exp := extract_final vn !exp dest succ;
            was_exp := true
+       | Iop (Oxorimm n, a1 :: nil, dest, succ) ->
+           if exp_debug then eprintf "Iop/Oxorimm\n";
+           exp := xorimm32 vn a1 dest n;
+           exp := extract_final vn !exp dest succ;
+           was_exp := true
+       | Iop (Oxorlimm n, a1 :: nil, dest, succ) ->
+           if exp_debug then eprintf "Iop/Oxorlimm\n";
+           exp := xorimm64 vn a1 dest n;
+           exp := extract_final vn !exp dest succ;
+           was_exp := true
        | Iop (Ocast8signed, a1 :: nil, dest, succ) ->
            if exp_debug then eprintf "Iop/cast8signed\n";
            let op = Oshlimm (Int.repr (Z.of_sint 24)) in
