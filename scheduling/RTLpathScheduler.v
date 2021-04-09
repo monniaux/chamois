@@ -180,7 +180,7 @@ Proof.
     apply H in EQ2. rewrite EQ2. simpl.
   repeat (constructor; eauto).
   exploit function_equiv_checker_entrypoint. eapply EQ4. rewrite EQ2. intuition.
-Qed. 
+Qed.
 
 Record match_function (dupmap: PTree.t node) (f1 f2: RTLpath.function): Prop := {
   preserv_fnsig: fn_sig f1 = fn_sig f2;

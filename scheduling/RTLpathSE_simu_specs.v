@@ -309,7 +309,6 @@ End HFINAL_REFINES.
 Section FAKE_HSVAL.
 (* BEGIN "fake" hsval without real hash-consing *)
 (* TODO: 
-  1) put these definitions elsewhere ? in RTLpathSE_simu_specs.v ? 
   2) reuse these definitions in hSinput, hSop, etc 
      in order to factorize proofs ?
 *)

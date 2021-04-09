@@ -129,22 +129,6 @@ Proof.
   intros; Simpl.
 Qed.
 
-Lemma loadimm32_correct:
-  forall rd n k rs m,
-  exists rs',
-     exec_straight ge fn (loadimm32 rd n k) rs m k rs' m
-  /\ rs'#rd = Vint n
-  /\ forall r, r <> PC -> r <> rd -> rs'#r = rs#r.
-Proof.
-  unfold loadimm32; intros. generalize (make_immed32_sound n); intros E.
-  destruct (make_immed32 n). 
-- subst imm. econstructor; split. 
-  apply exec_straight_one. simpl; eauto. auto.
-  split. rewrite Int.add_zero_l; Simpl. 
-  intros; Simpl.
-- rewrite E. apply load_hilo32_correct.
-Qed.
-
 Lemma opimm32_correct:
   forall (op: ireg -> ireg0 -> ireg0 -> instruction)
          (opi: ireg -> ireg0 -> int -> instruction)
@@ -191,27 +175,6 @@ Proof.
   intros; Simpl.
 - econstructor; split.
   eapply exec_straight_two. simpl; eauto. simpl; eauto. auto. auto. 
-  split. Simpl. 
-  intros; Simpl.
-Qed.
-
-Lemma loadimm64_correct:
-  forall rd n k rs m,
-  exists rs',
-     exec_straight ge fn (loadimm64 rd n k) rs m k rs' m
-  /\ rs'#rd = Vlong n
-  /\ forall r, r <> PC -> r <> rd -> r <> X31 -> rs'#r = rs#r.
-Proof.
-  unfold loadimm64; intros. generalize (make_immed64_sound n); intros E.
-  destruct (make_immed64 n). 
-- subst imm. econstructor; split. 
-  apply exec_straight_one. simpl; eauto. auto.
-  split. rewrite Int64.add_zero_l; Simpl. 
-  intros; Simpl.
-- exploit load_hilo64_correct; eauto. intros (rs' & A & B & C).
-  rewrite E. exists rs'; eauto.
-- subst imm. econstructor; split. 
-  apply exec_straight_one. simpl; eauto. auto.
   split. Simpl. 
   intros; Simpl.
 Qed.
@@ -321,84 +284,46 @@ Proof.
   { apply eval_condition_lessdef with (map ms args) m; auto. eapply preg_vals; eauto. }
   clear EVAL MEXT AG.
   destruct cond; simpl in TRANSL; ArgsInv.
-  (* Pbeqw / Cmp *)
-  { destruct optR0 as [[]|];
-    unfold apply_bin_r0, apply_bin_r0_r0r0lbl in *;
+  all:
+    destruct optR as [[]|];
+    unfold apply_bin_oreg_ireg0, apply_bin_oreg in *;
     unfold zero32, Op.zero32 in *;
+    unfold zero64, Op.zero64 in *; inv EQ2;
+    try (destruct (rs x); simpl in EVAL'; discriminate; fail);
+    try (eexists; eexists; eauto; split; constructor;
+    simpl in *; try rewrite EVAL'; auto; fail).
+  all:
+    destruct (rs x) eqn:EQRS; simpl in *; try congruence;
     eexists; eexists; eauto; split; constructor; auto;
-    simpl in *.
-    + destruct (rs x); simpl in *; try congruence.
-      assert (HB: (Int.eq Int.zero i) = b) by congruence.
-      rewrite HB; destruct b; simpl; auto.
-    + destruct (rs x); simpl in *; try congruence.
-      assert (HB: (Int.eq i Int.zero) = b) by congruence.
-      rewrite HB; destruct b; simpl; auto.
-    + destruct (rs x); simpl in *; try congruence.
-      destruct (rs x0); try congruence.
-      assert (HB: (Int.eq i i0) = b) by congruence.
-      rewrite HB; destruct b; simpl; auto. }
-  (* Pbnew / Cmp *)
-  { destruct optR0 as [[]|];
-    unfold apply_bin_r0, apply_bin_r0_r0r0lbl in *;
-    unfold zero32, Op.zero32 in *;
-    eexists; eexists; eauto; split; constructor; auto;
-    simpl in *.
-    + destruct (rs x); simpl in *; try congruence.
-      assert (HB: negb (Int.eq Int.zero i) = b) by congruence.
-      rewrite HB; destruct b; simpl; auto.
-    + destruct (rs x); simpl in *; try congruence.
-      assert (HB: negb (Int.eq i Int.zero) = b) by congruence.
-      rewrite HB; destruct b; simpl; auto.
-    + destruct (rs x); simpl in *; try congruence.
-      destruct (rs x0); try congruence.
-      assert (HB: negb (Int.eq i i0) = b) by congruence.
-      rewrite HB; destruct b; simpl; auto. }
-  (* Pbeqw, Pbnew, Pbltw, Pbtluw, Pbgew, Pbgeuw / Cmpu *)
-  1-6:
-    destruct optR0 as [[]|];
-    unfold apply_bin_r0, apply_bin_r0_r0r0lbl in *;
-    unfold zero32, Op.zero32 in *;
-    eexists; eexists; eauto; split; constructor;
-    simpl in *; try rewrite EVAL'; auto.
-  (* Pbeql / Cmpl *)
-  { destruct optR0 as [[]|];
-    unfold apply_bin_r0, apply_bin_r0_r0r0lbl in *;
-    unfold zero64, Op.zero64 in *;
-    eexists; eexists; eauto; split; constructor;
-    simpl in *; auto.
-    + destruct (rs x); simpl in *; try congruence.
-      assert (HB: (Int64.eq Int64.zero i) = b) by congruence.
-      rewrite HB; destruct b; simpl; auto.
-    + destruct (rs x); simpl in *; try congruence.
-      assert (HB: (Int64.eq i Int64.zero) = b) by congruence.
-      rewrite HB; destruct b; simpl; auto.
-    + destruct (rs x); simpl in *; try congruence.
-      destruct (rs x0); try congruence.
-      assert (HB: (Int64.eq i i0) = b) by congruence.
-      rewrite HB; destruct b; simpl; auto. }
-  (* Pbnel / Cmpl *)
-  { destruct optR0 as [[]|];
-    unfold apply_bin_r0, apply_bin_r0_r0r0lbl in *;
-    unfold zero64, Op.zero64 in *;
-    eexists; eexists; eauto; split; constructor;
-    simpl in *; auto.
-    + destruct (rs x); simpl in *; try congruence.
-      assert (HB: negb (Int64.eq Int64.zero i) = b) by congruence.
-      rewrite HB; destruct b; simpl; auto.
-    + destruct (rs x); simpl in *; try congruence.
-      assert (HB: negb (Int64.eq i Int64.zero) = b) by congruence.
-      rewrite HB; destruct b; simpl; auto.
-    + destruct (rs x); simpl in *; try congruence.
-      destruct (rs x0); try congruence.
-      assert (HB: negb (Int64.eq i i0) = b) by congruence.
-      rewrite HB; destruct b; simpl; auto. }
-  (* Pbeql, Pbnel, Pbltl, Pbtlul, Pbgel, Pbgeul / Cmplu *)
-  1-6:
-    destruct optR0 as [[]|];
-    unfold apply_bin_r0, apply_bin_r0_r0r0lbl in *;
-    unfold zero64, Op.zero64 in *;
-    eexists; eexists; eauto; split; constructor;
-    simpl in *; try rewrite EVAL'; auto.
+    simpl in *; rewrite EQRS.
+  - assert (HB: (Int.eq Int.zero i) = b) by congruence;
+    rewrite HB; destruct b; simpl; auto.
+  - assert (HB: (Int.eq i Int.zero) = b) by congruence.
+    rewrite <- HB; destruct b; simpl; auto.
+  - destruct (rs x0); try congruence.
+    assert (HB: (Int.eq i i0) = b) by congruence.
+    rewrite <- HB; destruct b; simpl; auto.
+  - assert (HB: negb (Int.eq Int.zero i) = b) by congruence.
+    rewrite HB; destruct b; simpl; auto.
+  - assert (HB: negb (Int.eq i Int.zero) = b) by congruence.
+    rewrite <- HB; destruct b; simpl; auto.
+  - destruct (rs x0); try congruence.
+    assert (HB: negb (Int.eq i i0) = b) by congruence.
+    rewrite <- HB; destruct b; simpl; auto.
+  - assert (HB: (Int64.eq Int64.zero i) = b) by congruence.
+    rewrite HB; destruct b; simpl; auto.
+  - assert (HB: (Int64.eq i Int64.zero) = b) by congruence.
+    rewrite <- HB; destruct b; simpl; auto.
+  - destruct (rs x0); try congruence.
+    assert (HB: (Int64.eq i i0) = b) by congruence.
+    rewrite <- HB; destruct b; simpl; auto.
+  - assert (HB: negb (Int64.eq Int64.zero i) = b) by congruence.
+    rewrite HB; destruct b; simpl; auto.
+  - assert (HB: negb (Int64.eq i Int64.zero) = b) by congruence.
+    rewrite <- HB; destruct b; simpl; auto.
+  - destruct (rs x0); try congruence.
+    assert (HB: negb (Int64.eq i i0) = b) by congruence.
+    rewrite <- HB; destruct b; simpl; auto.
 Qed.
 
 Lemma transl_cbranch_correct_true:
@@ -432,18 +357,6 @@ Proof.
   intros; Simpl. 
 Qed.
 
-(** Some arithmetic properties. *)
-
-Remark cast32unsigned_from_cast32signed:
-  forall i, Int64.repr (Int.unsigned i) = Int64.zero_ext 32 (Int64.repr (Int.signed i)).
-Proof.
-  intros. apply Int64.same_bits_eq; intros. 
-  rewrite Int64.bits_zero_ext, !Int64.testbit_repr by tauto.
-  rewrite Int.bits_signed by tauto. fold (Int.testbit i i0).
-  change Int.zwordsize with 32.
-  destruct (zlt i0 32). auto. apply Int.bits_above. auto.
-Qed.
-
 (* Translation of arithmetic operations *)
 
 Ltac SimplEval H :=
@@ -473,28 +386,6 @@ Opaque Int.eq.
   unfold transl_op in TR; destruct op; ArgsInv; simpl in EV; SimplEval EV; try TranslOpSimpl.
   (* move *)
   { destruct (preg_of res), (preg_of m0); inv TR; TranslOpSimpl. }
-  (* intconst *)
-  { exploit loadimm32_correct; eauto. intros (rs' & A & B & C).
-  exists rs'; split; eauto. rewrite B; auto with asmgen. }
-  (* longconst *)
-  { exploit loadimm64_correct; eauto. intros (rs' & A & B & C).
-  exists rs'; split; eauto. rewrite B; auto with asmgen. }
-  (* floatconst *)
-  { destruct (Float.eq_dec n Float.zero).
-    + subst n. econstructor; split. 
-      apply exec_straight_one. simpl; eauto. auto.
-      split; intros; Simpl. 
-    + econstructor; split. 
-      apply exec_straight_one. simpl; eauto. auto.
-      split; intros; Simpl. }
-  (* singleconst *)
-  { destruct (Float32.eq_dec n Float32.zero).
-    + subst n. econstructor; split. 
-      apply exec_straight_one. simpl; eauto. auto.
-      split; intros; Simpl. 
-    + econstructor; split. 
-      apply exec_straight_one. simpl; eauto. auto.
-      split; intros; Simpl. }
   (* addrsymbol *)
   { destruct (Archi.pic_code tt && negb (Ptrofs.eq ofs Ptrofs.zero)).
     + set (rs1 := nextinstr (rs#x <- (Genv.symbol_address ge id Ptrofs.zero))).
@@ -511,147 +402,50 @@ Opaque Int.eq.
   (* stackoffset *)
   { exploit addptrofs_correct. instantiate (1 := X2); auto with asmgen. intros (rs' & A & B & C).
   exists rs'; split; eauto. auto with asmgen. }
-  (* cast8signed *)
-  { econstructor; split.
-  eapply exec_straight_two. simpl;eauto. simpl;eauto. auto. auto.
-  split; intros; Simpl.
-  assert (A: Int.ltu (Int.repr 24) Int.iwordsize = true) by auto.
-  destruct (rs x0); auto; simpl. rewrite A; simpl. rewrite A. 
-  apply Val.lessdef_same. f_equal. apply Int.sign_ext_shr_shl. split; reflexivity. }
-  (* cast16signed *)
-  { econstructor; split.
-  eapply exec_straight_two. simpl;eauto. simpl;eauto. auto. auto.
-  split; intros; Simpl.
-  assert (A: Int.ltu (Int.repr 16) Int.iwordsize = true) by auto.
-  destruct (rs x0); auto; simpl. rewrite A; simpl. rewrite A. 
-  apply Val.lessdef_same. f_equal. apply Int.sign_ext_shr_shl. split; reflexivity. }
-  (* addimm *)
-  { exploit (opimm32_correct Paddw Paddiw Val.add); auto. instantiate (1 := x0); eauto with asmgen.
-  intros (rs' & A & B & C).
-  exists rs'; split; eauto. rewrite B; auto with asmgen. }
-  (* andimm *)
-  { exploit (opimm32_correct Pandw Pandiw Val.and); auto. instantiate (1 := x0); eauto with asmgen.
-  intros (rs' & A & B & C).
-  exists rs'; split; eauto. rewrite B; auto with asmgen. }
-  (* orimm *)
-  exploit (opimm32_correct Porw Poriw Val.or); auto. instantiate (1 := x0); eauto with asmgen.
-  { intros (rs' & A & B & C).
-  exists rs'; split; eauto. rewrite B; auto with asmgen. }
-  (* xorimm *)
-  { exploit (opimm32_correct Pxorw Pxoriw Val.xor); auto. instantiate (1 := x0); eauto with asmgen.
-  intros (rs' & A & B & C).
-  exists rs'; split; eauto. rewrite B; auto with asmgen. }
-  (* shrximm *)
-  { destruct (Val.shrx (rs x0) (Vint n)) eqn:TOTAL; cbn.
-    {
-    exploit Val.shrx_shr_3; eauto. intros E; subst v.
-    destruct (Int.eq n Int.zero).
-  + econstructor; split. apply exec_straight_one. simpl; eauto. auto.
-    split; intros; Simpl. 
-  + destruct (Int.eq n Int.one).
-    * econstructor; split.
-      eapply exec_straight_step. simpl; reflexivity. auto.
-      eapply exec_straight_step. simpl; reflexivity. auto.
-      apply exec_straight_one. simpl; reflexivity. auto.
-      split; intros; Simpl.
-    * change (Int.repr 32) with Int.iwordsize. set (n' := Int.sub Int.iwordsize n).
-      econstructor; split.
-      eapply exec_straight_step. simpl; reflexivity. auto. 
-      eapply exec_straight_step. simpl; reflexivity. auto. 
-      eapply exec_straight_step. simpl; reflexivity. auto. 
-      apply exec_straight_one. simpl; reflexivity. auto. 
-      split; intros; Simpl.
-    }
-    destruct (Int.eq n Int.zero).
-  + econstructor; split. apply exec_straight_one. simpl; eauto. auto.
-    split; intros; Simpl. 
-  + destruct (Int.eq n Int.one).
-    * econstructor; split.
-      eapply exec_straight_step. simpl; reflexivity. auto.
-      eapply exec_straight_step. simpl; reflexivity. auto.
-      apply exec_straight_one. simpl; reflexivity. auto.
-      split; intros; Simpl.
-    * change (Int.repr 32) with Int.iwordsize. set (n' := Int.sub Int.iwordsize n).
-      econstructor; split.
-      eapply exec_straight_step. simpl; reflexivity. auto. 
-      eapply exec_straight_step. simpl; reflexivity. auto. 
-      eapply exec_straight_step. simpl; reflexivity. auto. 
-      apply exec_straight_one. simpl; reflexivity. auto. 
-      split; intros; Simpl. }
-  (* longofintu *)
-  { econstructor; split.
-  eapply exec_straight_three. simpl; eauto. simpl; eauto. simpl; eauto. auto. auto. auto.
-  split; intros; Simpl. destruct (rs x0); auto. simpl. 
-  assert (A: Int.ltu (Int.repr 32) Int64.iwordsize' = true) by auto.
-  rewrite A; simpl. rewrite A. apply Val.lessdef_same. f_equal.
-  rewrite cast32unsigned_from_cast32signed. apply Int64.zero_ext_shru_shl. compute; auto. }
-  (* addlimm *)
-  { exploit (opimm64_correct Paddl Paddil Val.addl); auto. instantiate (1 := x0); eauto with asmgen.
-  intros (rs' & A & B & C).
-  exists rs'; split; eauto. rewrite B; auto with asmgen. }
-  (* andimm *)
-  { exploit (opimm64_correct Pandl Pandil Val.andl); auto. instantiate (1 := x0); eauto with asmgen.
-  intros (rs' & A & B & C).
-  exists rs'; split; eauto. rewrite B; auto with asmgen. }
-  (* orimm *)
-  { exploit (opimm64_correct Porl Poril Val.orl); auto. instantiate (1 := x0); eauto with asmgen.
-  intros (rs' & A & B & C).
-  exists rs'; split; eauto. rewrite B; auto with asmgen. }
-  (* xorimm *)
-  { exploit (opimm64_correct Pxorl Pxoril Val.xorl); auto. instantiate (1 := x0); eauto with asmgen.
-  intros (rs' & A & B & C).
-  exists rs'; split; eauto. rewrite B; auto with asmgen. }
-  (* shrxlimm *)
-  { destruct (Val.shrxl (rs x0) (Vint n)) eqn:TOTAL.
-    {
-     exploit Val.shrxl_shrl_3; eauto. intros E; subst v.
-    destruct (Int.eq n Int.zero).
-  + econstructor; split. apply exec_straight_one. simpl; eauto. auto.
-    split; intros; Simpl. 
-  + destruct (Int.eq n Int.one).
-    * econstructor; split.
-      eapply exec_straight_step. simpl; reflexivity. auto.
-      eapply exec_straight_step. simpl; reflexivity. auto.
-      apply exec_straight_one. simpl; reflexivity. auto.
-      split; intros; Simpl.
-
-    * change (Int.repr 64) with Int64.iwordsize'. set (n' := Int.sub Int64.iwordsize' n).
-      econstructor; split.
-      eapply exec_straight_step. simpl; reflexivity. auto. 
-      eapply exec_straight_step. simpl; reflexivity. auto. 
-      eapply exec_straight_step. simpl; reflexivity. auto. 
-      apply exec_straight_one. simpl; reflexivity. auto. 
-      split; intros; Simpl.
-    }
-    destruct (Int.eq n Int.zero).
-  + econstructor; split. apply exec_straight_one. simpl; eauto. auto.
-    split; intros; Simpl. 
-  + destruct (Int.eq n Int.one).
-    * econstructor; split.
-      eapply exec_straight_step. simpl; reflexivity. auto.
-      eapply exec_straight_step. simpl; reflexivity. auto.
-      apply exec_straight_one. simpl; reflexivity. auto.
-      split; intros; Simpl.
-
-    * change (Int.repr 64) with Int64.iwordsize'. set (n' := Int.sub Int64.iwordsize' n).
-      econstructor; split.
-      eapply exec_straight_step. simpl; reflexivity. auto. 
-      eapply exec_straight_step. simpl; reflexivity. auto. 
-      eapply exec_straight_step. simpl; reflexivity. auto. 
-      apply exec_straight_one. simpl; reflexivity. auto. 
-      split; intros; Simpl. }
   (* Expanded instructions from RTL *)
-  7,8,15,16:
+  9,10,19,20:
     econstructor; split; try apply exec_straight_one; simpl; eauto;
-    split; intros; Simpl; unfold may_undef_int; try destruct is_long; simpl;
-    try rewrite Int.add_commut; try rewrite Int64.add_commut;
-    destruct (rs (preg_of m0)); try discriminate; eauto.
-  1-12:
-    destruct optR0 as [[]|]; unfold apply_bin_r0_r0r0, apply_bin_r0;
+    split; intros; Simpl; try destruct (rs x0);
+    try rewrite Int64.add_commut;
+    try rewrite Int.add_commut; auto;
+    try rewrite Int64.and_commut;
+    try rewrite Int.and_commut; auto;
+    try rewrite Int64.or_commut;
+    try rewrite Int.or_commut; auto.
+  1-16:
+    destruct optR as [[]|]; try discriminate;
+    unfold apply_bin_oreg_ireg0, apply_bin_oreg in *; try inv EQ3; try inv EQ2;
+    try destruct (Int.eq _ _) eqn:A; try inv H0;
+    try destruct (Int64.eq _ _) eqn:A; try inv H1;
     econstructor; split; try apply exec_straight_one; simpl; eauto;
     split; intros; Simpl;
-    destruct (rs x0); auto;
-    destruct (rs x1); auto.
+    try apply Int.same_if_eq in A; subst;
+    try apply Int64.same_if_eq in A; subst;
+    unfold get_sp;
+    try destruct (rs x0); auto;
+    try destruct (rs x1); auto;
+    try destruct (rs X2); auto;
+    try destruct Archi.ptr64 eqn:B;
+    try fold (Val.add (Vint Int.zero) (get_sp (rs X2)));
+    try fold (Val.addl (Vlong Int64.zero) (get_sp (rs X2)));
+    try rewrite Val.add_commut; auto;
+    try rewrite Val.addl_commut; auto;
+    try rewrite Int.add_commut; auto;
+    try rewrite Int64.add_commut; auto;
+    replace (Ptrofs.of_int Int.zero) with (Ptrofs.zero) by auto;
+    replace (Ptrofs.of_int64 Int64.zero) with (Ptrofs.zero) by auto;
+    try rewrite Ptrofs.add_zero; auto.
+  (* mayundef *)
+  { destruct (ireg_eq x x0); inv EQ2;
+    econstructor; split;
+    try apply exec_straight_one; simpl; eauto;
+    split; unfold eval_may_undef;
+    destruct mu eqn:EQMU; simpl; intros; Simpl; auto.
+    all:
+      destruct (rs (preg_of m0)) eqn:EQM0; simpl; auto;
+      destruct (rs x0); simpl; auto; Simpl;
+      try destruct (Int.ltu _ _); simpl;
+      Simpl; auto. }
   (* select *)
   { econstructor; split. apply exec_straight_one. simpl; eauto. auto.
   split; intros; Simpl.
