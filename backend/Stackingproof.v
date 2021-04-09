@@ -869,7 +869,6 @@ Remark transl_destroyed_by_op:
   forall op e, destroyed_by_op (transl_op e op) = destroyed_by_op op.
 Proof.
   intros; destruct op; try reflexivity; simpl.
-  all: destruct optR as [[]|]; simpl; try reflexivity.
 Qed.
 
 Remark transl_destroyed_by_load:
