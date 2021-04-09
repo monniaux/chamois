@@ -87,7 +87,6 @@ Definition needs_of_operation (op: operation) (nv: nval): list nval :=
   | Ointofsingle | Ointuofsingle | Osingleofint | Osingleofintu => op1 (default nv)
   | Olongofsingle | Olonguofsingle | Osingleoflong | Osingleoflongu => op1 (default nv)
   | Ocmp c => needs_of_condition c
-  | OEmoveSP => nil
   | OEseqw _ => op2 (default nv)
   | OEsnew _ => op2 (default nv)
   | OEsequw _ => op2 (default nv)

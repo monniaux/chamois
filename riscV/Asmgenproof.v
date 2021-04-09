@@ -320,8 +320,6 @@ Opaque Int.eq.
 - destruct optR as [[]|]; simpl in *; TailNoLabel.
 - destruct optR as [[]|]; simpl in *; TailNoLabel.
 - destruct optR as [[]|]; simpl in *; TailNoLabel.
-- destruct optR as [[]|]; simpl in *; TailNoLabel.
-- destruct optR as [[]|]; simpl in *; TailNoLabel.
 Qed.
 
 Remark indexed_memory_access_label:
