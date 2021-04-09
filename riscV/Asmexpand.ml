@@ -23,6 +23,7 @@ open Asm
 open Asmexpandaux
 open AST
 open Camlcoq
+open Asmgen
 open! Integers
 
 exception Error of string
@@ -44,11 +45,13 @@ let align n a = (n + a - 1) land (-a)
 (* Emit instruction sequences that set or offset a register by a constant. *)
 
 let expand_loadimm32 dst n =
-  List.iter emit (Asmgen.loadimm32 dst n [])
+  match make_immed32 n with
+  | Imm32_single imm -> emit (Paddiw (dst, X0, imm))
+  | Imm32_pair (hi, lo) -> List.iter emit (load_hilo32 dst hi lo [])
 let expand_addptrofs dst src n =
-  List.iter emit (Asmgen.addptrofs dst src n [])
+  List.iter emit (addptrofs dst src n [])
 let expand_storeind_ptr src base ofs =
-  List.iter emit (Asmgen.storeind_ptr src base ofs [])
+  List.iter emit (storeind_ptr src base ofs [])
 
 (* Built-ins.  They come in two flavors:
    - annotation statements: take their arguments in registers or stack
