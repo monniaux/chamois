@@ -13,6 +13,12 @@ Local Open Scope option_monad_scope.
 
 (** Simple tactics for option-monad *)
 
+Ltac autodestruct := 
+  let EQ := fresh "EQ" in 
+  match goal with
+  | |- context f [match ?expr with | _ => _ end] => destruct expr eqn:EQ; generalize EQ; clear EQ; congruence || trivial
+  end.
+
 Lemma destruct_SOME A B (P: option B -> Prop) (e: option A) (f: A -> option B):
   (forall x, e = Some x -> P (f x)) -> (e = None -> P None) -> (P (SOME x <- e IN f x)).
 Proof.
