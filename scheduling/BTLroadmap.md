@@ -25,7 +25,7 @@ Two possibility of branch duplications (e.g tail-duplication, loop unrolling, et
 
 Branch factorization should also be possible in BTL -> RTL pass. Example: revert "loop-unrolling".
 
-**IMPLEM NOTE** a single verifier for RTL -> BTL and BTL -> RTL simulations, with a dupmap: BTL block-entries -> RTL nodes.
+**IMPLEM NOTE:** a single verifier for RTL -> BTL and BTL -> RTL simulations, with a dupmap: BTL block-entries -> RTL nodes.
 
 **CURRENT STATUS** 
 
@@ -41,6 +41,8 @@ IMPLEM PLAN in two steps:
 2. Support a "SVundef" symbolic value, and implement symbolic simulation wrt "less_undef" relation. 
 This will allow more general rewriting rules and will generalize modulo-liveness (see next section).
 
+**IMPLEM NOTE:** use a symbolic execution in Continuation-Passing Style, in order to have of simple handling of "side-exits" within "branch unfolding". 
+
 ## Simulation modulo liveness
 
 Extends BTL with the possibility of destroying a set of registers at each exit (a destroyed register is simply set to Vundef).
@@ -53,6 +55,11 @@ In the symbolic execution, destroying a register corresponds to associate it SVu
 NB: this approach through "destroyed registers" and "SVundef" seems more modular (thus simpler) and more general than the current approach on RTLpath.
 
 The proof of "simulation modulo liveness" of a BTL B1 by a BTL B2 will simply corresponds to compose two forward simulations:  B1 --> MarkUnused(B1) --> B2.
+
+**IMPLEM NOTE:** "MarkUnused" checks the correctness of liveness informations while performing its transformation.
+It should computes alive register from block entry, by forward proceeding of "internal instructions" (like in RTLPathLivegen).
+When arriving on a final instruction, we marked as "destroyed" all alive registers that are not in the input registers of the exit
+Semantically, the destruction of registers happens "in parallel" of the final step of the block.
 
 ## Port of RTLpath optimizations to BTL
 
