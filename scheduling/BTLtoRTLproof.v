@@ -219,26 +219,28 @@ Lemma iblock_step_simulation sp dupmap stack stack' f f' ib rs0 m0 rs1 m1 pc0 fi
  :exists s', plus RTL.step tge (RTL.State stack' f' sp pc0 rs0 m0) t s' /\ match_states s s'.
 Proof.
   intros; exploit iblock_istep_simulation; eauto.
-  simpl. intros (isfst' & pc1 & MI & STAR). inv MI.
-  - (* Final instruction except Bgoto *)
-    inv FS.
-    + (* absurd case *) inv H3.
-    + inv H3. inv STAR.
-      *
-      eexists; split. eapply plus_one.
-      eapply exec_Ireturn; eauto.
+  simpl. intros (isfst' & pc1 & MI & STAR).
+  induction FS.
+  - inv MI.
+    + inv STAR; inv H3.
+    + inv STAR; try discriminate.
+      eexists; split. eauto.
+      econstructor; eauto.
+  - inv MI.
+    inv STAR.
+    + inv H5. eexists; split.
+      eapply plus_one. eapply exec_Ireturn; eauto.
       erewrite <- preserv_fnstacksize; eauto.
       econstructor; eauto.
-      * inv H.
-        admit.
-    + admit.
-    + admit.
-    + admit.
-    + admit.
-  - (* Bgoto *)
-    inv STAR; try discriminate. inv FS.
-    eexists; split. eauto.
-    econstructor; eauto.
+    + inv H5. eexists; split.
+      eapply plus_trans. eauto.
+      eapply plus_one. eapply exec_Ireturn; eauto.
+      erewrite <- preserv_fnstacksize; eauto. eauto.
+      econstructor; eauto.
+  - admit.
+  - admit.
+  - admit.
+  - admit.
 Admitted.
 
 (* BROUILLON
