@@ -131,7 +131,6 @@ Proof.
   eapply plus_trans; eauto.
 Qed.
 
-(* suggestion *)
 Lemma iblock_istep_simulation sp dupmap stack' f' rs0 m0 ib rs1 m1 ofin
  (IBIS: iblock_istep ge sp rs0 m0 ib rs1 m1 ofin):
  forall pc0 opc isfst
@@ -220,7 +219,26 @@ Lemma iblock_step_simulation sp dupmap stack stack' f f' ib rs0 m0 rs1 m1 pc0 fi
  :exists s', plus RTL.step tge (RTL.State stack' f' sp pc0 rs0 m0) t s' /\ match_states s s'.
 Proof.
   intros; exploit iblock_istep_simulation; eauto.
-  simpl.
+  simpl. intros (isfst' & pc1 & MI & STAR). inv MI.
+  - (* Final instruction except Bgoto *)
+    inv FS.
+    + (* absurd case *) inv H3.
+    + inv H3. inv STAR.
+      *
+      eexists; split. eapply plus_one.
+      eapply exec_Ireturn; eauto.
+      erewrite <- preserv_fnstacksize; eauto.
+      econstructor; eauto.
+      * inv H.
+        admit.
+    + admit.
+    + admit.
+    + admit.
+    + admit.
+  - (* Bgoto *)
+    inv STAR; try discriminate. inv FS.
+    eexists; split. eauto.
+    econstructor; eauto.
 Admitted.
 
 (* BROUILLON
@@ -328,7 +346,6 @@ Proof.
     + eapply plus_one. constructor.
     + inv H1. econstructor; eauto.
 Qed.
-(* Admitted. *)
 
 Theorem transf_program_correct:
   forward_simulation (semantics prog) (RTL.semantics tprog).
