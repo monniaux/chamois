@@ -143,7 +143,7 @@ SCHEDULING= \
   RTLpathproof.v           RTLpathSE_theory.v \
   RTLpathSchedulerproof.v  RTLpath.v \
   RTLpathScheduler.v       RTLpathWFcheck.v \
-  BTL.v BTLtoRTL.v BTLtoRTLproof.v \
+  BTL.v BTLtoRTL.v BTLtoRTLproof.v RTLtoBTL.v RTLtoBTLproof.v
 
 # C front-end modules (in cfrontend/)
 
