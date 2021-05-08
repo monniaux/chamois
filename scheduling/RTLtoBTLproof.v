@@ -6,6 +6,8 @@ Require Import Errors Linking RTLtoBTL.
 
 Require Import Linking.
 
+(* TODO: remplacer "right_assoc" par "expand" ci-dessous *)
+
 Record match_function dupmap (f:RTL.function) (tf: BTL.function): Prop := {
   dupmap_correct: match_cfg dupmap (fn_code tf) (RTL.fn_code f);
   dupmap_entrypoint: dupmap!(fn_entrypoint tf) = Some (RTL.fn_entrypoint f);
