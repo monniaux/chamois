@@ -12,6 +12,9 @@ Local Open Scope error_monad_scope.
 Definition transf_function (f: RTL.function) : res BTL.function :=
   let (tcte, dupmap) := rtl2btl f in
   let (tc, te) := tcte in
+  (* TODO, pour finir la preuve: remplacer ci-dessous "right_assoc_code" par "expand_code" 
+     on s'arrangera pour éliminer cette transformation "coûteuse" à la fin !
+  *)
   let f' := BTL.mkfunction (RTL.fn_sig f) (RTL.fn_params f) (RTL.fn_stacksize f) (right_assoc_code tc) te in
   do u <- verify_function dupmap f' f;
   OK f'.
