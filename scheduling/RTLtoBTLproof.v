@@ -264,12 +264,13 @@ Proof.
   - (* mib_BF *)
     admit.
   - (* mib_exit *)
-    (* destruct t.
-    2: { 
+    (*
+      simpl in *.
+      eapply iblock_istep_run_equiv in BTL_RUN.
+      inv BTL_RUN.
     eexists; left. eexists; split.
     + eapply exec_iblock; eauto.
       econstructor; repeat eexists.
-      eapply iblock_istep_run_equiv; eauto.
       inv STEP.
        eapply exec_Bgoto.*) admit.
   - (* mib_seq *)
