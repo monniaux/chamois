@@ -786,6 +786,11 @@ Definition verify_function dupmap f f' : res unit :=
   do _ <- verify_is_copy dupmap (fn_entrypoint f) (RTL.fn_entrypoint f');
   verify_cfg dupmap (fn_code f) (RTL.fn_code f').
 
+Definition is_goto (ib: iblock): bool :=
+  match ib with
+  | Bgoto _ => true
+  | _ => false
+  end.
 
 Definition is_atom (ib: iblock): bool :=
  match ib with
