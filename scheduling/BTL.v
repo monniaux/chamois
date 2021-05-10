@@ -153,7 +153,7 @@ Inductive state : Type :=
       state.
 
 (** outcome of a block execution *)
-Record outcome := {
+Record outcome := out {
    _rs: regset;
    _m: mem;
    _fin: option final 
