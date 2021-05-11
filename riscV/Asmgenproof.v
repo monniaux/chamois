@@ -352,7 +352,8 @@ Inductive match_states: Mach.state -> Asm.state -> Prop :=
         (MEXT: Mem.extends m m')
         (AT: transl_code_at_pc ge (rs PC) fb f c ep tf tc)
         (AG: agree ms sp rs)
-        (DXP: ep = true -> rs#X30 = parent_sp s),
+        (DXP: ep = true -> rs#X30 = parent_sp s)
+        (LEAF: is_leaf_function f = true -> rs#RA = parent_ra s),
       match_states (Mach.State s fb sp c ms m)
                    (Asm.State rs m')
   | match_states_call:
@@ -379,20 +380,24 @@ Lemma exec_straight_steps:
   Mem.extends m2 m2' ->
   Genv.find_funct_ptr ge fb = Some (Internal f) ->
   transl_code_at_pc ge (rs1 PC) fb f (i :: c) ep tf tc ->
+  forall (LEAF : is_leaf_function f = true -> rs1#RA = parent_ra s),
   (forall k c (TR: transl_instr f i ep k = OK c),
    exists rs2,
        exec_straight tge tf c rs1 m1' k rs2 m2'
     /\ agree ms2 sp rs2
-    /\ (it1_is_parent ep i = true -> rs2#X30 = parent_sp s)) ->
+    /\ (it1_is_parent ep i = true -> rs2#X30 = parent_sp s)
+    /\ rs2#RA = rs1#RA) ->
   exists st',
   plus step tge (State rs1 m1') E0 st' /\
   match_states (Mach.State s fb sp c ms2 m2) st'.
 Proof.
   intros. inversion H2. subst. monadInv H7.
-  exploit H3; eauto. intros [rs2 [A [B C]]].
+  exploit H3; eauto. intros [rs2 [A [B [C D]]]].
   exists (State rs2 m2'); split.
-  eapply exec_straight_exec; eauto.
-  econstructor; eauto. eapply exec_straight_at; eauto.
+  { eapply exec_straight_exec; eauto. }
+  econstructor; eauto.
+  { eapply exec_straight_at; eauto. }
+  rewrite D; exact LEAF.
 Qed.
 
 Lemma exec_straight_steps_goto:
@@ -403,17 +408,19 @@ Lemma exec_straight_steps_goto:
   Mach.find_label lbl f.(Mach.fn_code) = Some c' ->
   transl_code_at_pc ge (rs1 PC) fb f (i :: c) ep tf tc ->
   it1_is_parent ep i = false ->
+  forall (LEAF : (is_leaf_function f = true -> rs1#RA = parent_ra s)),
   (forall k c (TR: transl_instr f i ep k = OK c),
    exists jmp, exists k', exists rs2,
        exec_straight tge tf c rs1 m1' (jmp :: k') rs2 m2'
     /\ agree ms2 sp rs2
-    /\ exec_instr tge tf jmp rs2 m2' = goto_label tf lbl rs2 m2') ->
+    /\ exec_instr tge tf jmp rs2 m2' = goto_label tf lbl rs2 m2'
+    /\ rs2#RA = rs1#RA) ->
   exists st',
   plus step tge (State rs1 m1') E0 st' /\
   match_states (Mach.State s fb sp c' ms2 m2) st'.
 Proof.
   intros. inversion H3. subst. monadInv H9.
-  exploit H5; eauto. intros [jmp [k' [rs2 [A [B C]]]]].
+  exploit H5; eauto. intros [jmp [k' [rs2 [A [B [C D]]]]]].
   generalize (functions_transl _ _ _ H7 H8); intro FN.
   generalize (transf_function_no_overflow _ _ H8); intro NOOV.
   exploit exec_straight_steps_2; eauto.
@@ -430,6 +437,8 @@ Proof.
   econstructor; eauto.
   apply agree_exten with rs2; auto with asmgen.
   congruence.
+  { rewrite OTH by congruence.
+    rewrite D. exact LEAF. }
 Qed.
 
 Lemma exec_straight_opt_steps_goto:
@@ -440,17 +449,19 @@ Lemma exec_straight_opt_steps_goto:
   Mach.find_label lbl f.(Mach.fn_code) = Some c' ->
   transl_code_at_pc ge (rs1 PC) fb f (i :: c) ep tf tc ->
   it1_is_parent ep i = false ->
+  forall (LEAF : (is_leaf_function f = true -> rs1#RA = parent_ra s)),
   (forall k c (TR: transl_instr f i ep k = OK c),
    exists jmp, exists k', exists rs2,
        exec_straight_opt tge tf c rs1 m1' (jmp :: k') rs2 m2'
     /\ agree ms2 sp rs2
-    /\ exec_instr tge tf jmp rs2 m2' = goto_label tf lbl rs2 m2') ->
+    /\ exec_instr tge tf jmp rs2 m2' = goto_label tf lbl rs2 m2'
+    /\ rs2#RA = rs1#RA) ->
   exists st',
   plus step tge (State rs1 m1') E0 st' /\
   match_states (Mach.State s fb sp c' ms2 m2) st'.
 Proof.
   intros. inversion H3. subst. monadInv H9.
-  exploit H5; eauto. intros [jmp [k' [rs2 [A [B C]]]]].
+  exploit H5; eauto. intros [jmp [k' [rs2 [A [B [C D]]]]]].
   generalize (functions_transl _ _ _ H7 H8); intro FN.
   generalize (transf_function_no_overflow _ _ H8); intro NOOV.
   inv A.
@@ -463,6 +474,7 @@ Proof.
   econstructor; eauto.
   apply agree_exten with rs2; auto with asmgen.
   congruence.
+  { rewrite OTH by congruence. exact LEAF. }
 - exploit exec_straight_steps_2; eauto.
   intros [ofs' [PC2 CT2]].
   exploit find_label_goto_label; eauto.
@@ -477,6 +489,8 @@ Proof.
   econstructor; eauto.
   apply agree_exten with rs2; auto with asmgen.
   congruence.
+  { rewrite OTH by congruence.
+    rewrite D. exact LEAF. }
 Qed.
 
 (** We need to show that, in the simulation diagram, we cannot
@@ -493,6 +507,12 @@ Definition measure (s: Mach.state) : nat :=
   | Mach.Callstate _ _ _ _ => 0%nat
   | Mach.Returnstate _ _ _ => 1%nat
   end.
+
+Remark preg_of_not_X1: forall r, IR X1 <> preg_of r.                            Proof.
+  destruct r; cbn; discriminate.
+Qed.
+
+Hint Resolve preg_of_not_X1 : asmgen.
 
 Remark preg_of_not_X30: forall r, negb (mreg_eq r R30) = true -> IR X30 <> preg_of r.
 Proof.
@@ -513,8 +533,9 @@ Proof.
 - (* Mlabel *)
   left; eapply exec_straight_steps; eauto; intros.
   monadInv TR. econstructor; split. apply exec_straight_one. simpl; eauto. auto.
-  split. apply agree_nextinstr; auto. simpl; congruence.
-
+  split. apply agree_nextinstr; auto.
+  split. simpl; congruence.
+  auto with asmgen.
 - (* Mgetstack *)
   unfold load_stack in H.
   exploit Mem.loadv_extends; eauto. intros [v' [A B]].
@@ -523,8 +544,8 @@ Proof.
   exploit loadind_correct; eauto with asmgen. intros [rs' [P [Q R]]].
   exists rs'; split. eauto.
   split. eapply agree_set_mreg; eauto with asmgen. congruence.
-  simpl; congruence.
-
+  split. simpl; congruence.
+  { rewrite R; auto with asmgen. }
 - (* Msetstack *)
   unfold store_stack in H.
   assert (Val.lessdef (rs src) (rs0 (preg_of src))). eapply preg_val; eauto.
@@ -552,9 +573,12 @@ Opaque loadind.
   instantiate (2 := rs0). rewrite DXP; eauto. congruence.
   intros [rs1 [P [Q R]]].
   exists rs1; split. eauto.
-  split. eapply agree_set_mreg. eapply agree_set_mreg; eauto. congruence. auto with asmgen.
-  simpl; intros. rewrite R; auto with asmgen.
-  apply preg_of_not_X30; auto.
+  split.
+  { eapply agree_set_mreg. eapply agree_set_mreg; eauto. congruence. auto with asmgen. }
+  split.
+  { simpl; intros. rewrite R; auto with asmgen.
+    apply preg_of_not_X30; auto. }
+  { rewrite R; auto with asmgen. }
 (* GPR11 does not contain parent *)
   rewrite chunk_of_Tptr in A. 
   exploit loadind_ptr_correct. eexact A. congruence. intros [rs1 [P [Q R]]].
@@ -566,9 +590,10 @@ Opaque loadind.
   rewrite Pregmap.gso; auto with asmgen.
   congruence.
   intros. unfold Pregmap.set. destruct (PregEq.eq r' X30). congruence. auto with asmgen.
-  simpl; intros. rewrite U; auto with asmgen.
-  apply preg_of_not_X30; auto.
-
+  split.
+  { simpl; intros. rewrite U; auto with asmgen.
+    apply preg_of_not_X30; auto. }
+  { rewrite U; auto with asmgen. }
 - (* Mop *)
   assert (eval_operation tge sp op (map rs args) m = Some v).
     rewrite <- H. apply eval_operation_preserved. exact symbols_preserved.
@@ -579,11 +604,13 @@ Opaque loadind.
   exists rs2; split. eauto. split. auto.
   apply agree_set_undef_mreg with rs0; auto. 
   apply Val.lessdef_trans with v'; auto.
+  split.
+  {
   simpl; intros. destruct (andb_prop _ _ H1); clear H1.
   rewrite R; auto. apply preg_of_not_X30; auto.
 Local Transparent destroyed_by_op.
   destruct op; simpl; auto; congruence.
-
+  }
 - (* Mload *)
   assert (eval_addressing tge sp addr (map rs args) = Some a).
     rewrite <- H. apply eval_addressing_preserved. exact symbols_preserved.
