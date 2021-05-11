@@ -307,6 +307,6 @@ This should enable to represent SSA-forms in BTL IR, more or less like in MLIR.
 
 ## Alias analysis in the symbolic simulation
 
-...
+A REGARDER [papier pointé par Justus](https://vbpf.github.io/assets/prevail-paper.pdf)
 
 
