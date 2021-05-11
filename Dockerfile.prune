@@ -1,0 +1,4 @@
+FROM compcert_kvx
+USER root
+RUN apt -y remove opam && apt -y autoremove
+RUN rm -rf /home/appuser/.opam /home/appuser/CompCert
