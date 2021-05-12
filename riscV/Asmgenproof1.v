@@ -435,11 +435,12 @@ Opaque Int.eq.
     + TranslOpSimpl. }
   (* stackoffset *)
   { exploit addptrofs_correct. instantiate (1 := X2); auto with asmgen. intros (rs' & A & B & C).
-  exists rs'; split; eauto. auto with asmgen. }
+    exists rs'; split; eauto. split. eauto with asmgen.
+    split. auto with asmgen. apply C; eauto with asmgen. }
   (* Expanded instructions from RTL *)
   9,10,19,20:
     econstructor; split; try apply exec_straight_one; simpl; eauto;
-    split; intros; Simpl; try destruct (rs x0);
+    repeat split; intros; Simpl; try destruct (rs x0);
     try rewrite Int64.add_commut;
     try rewrite Int.add_commut; auto;
     try rewrite Int64.and_commut;
@@ -452,7 +453,7 @@ Opaque Int.eq.
     try destruct (Int.eq _ _) eqn:A; try inv H0;
     try destruct (Int64.eq _ _) eqn:A; try inv H1;
     econstructor; split; try apply exec_straight_one; simpl; eauto;
-    split; intros; Simpl;
+    repeat split; intros; Simpl;
     try apply Int.same_if_eq in A; subst;
     try apply Int64.same_if_eq in A; subst;
     unfold get_sp;
@@ -473,7 +474,7 @@ Opaque Int.eq.
   { destruct (ireg_eq x x0); inv EQ2;
     econstructor; split;
     try apply exec_straight_one; simpl; eauto;
-    split; unfold eval_may_undef;
+    repeat split; unfold eval_may_undef;
     destruct mu eqn:EQMU; simpl; intros; Simpl; auto.
     all:
       destruct (rs (preg_of m0)) eqn:EQM0; simpl; auto;
@@ -482,7 +483,7 @@ Opaque Int.eq.
       Simpl; auto. }
   (* select *)
   { econstructor; split. apply exec_straight_one. simpl; eauto. auto.
-  split; intros; Simpl.
+  repeat split; intros; Simpl.
   apply Val.lessdef_normalize. }
 Qed.
 
