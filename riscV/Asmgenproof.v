@@ -797,9 +797,9 @@ Local Transparent destroyed_by_op.
   eapply find_instr_tail; eauto.
   simpl; eauto.
   econstructor; eauto.
-  eapply agree_exten; eauto with asmgen.
-  congruence.
-
+  { eapply agree_exten; eauto with asmgen. }
+  { congruence. }
+  rewrite INV by congruence. exact LEAF.
 - (* Mcond true *)
   assert (f0 = f) by congruence. subst f0.
   exploit eval_condition_lessdef. eapply preg_vals; eauto. eauto. eauto. intros EC.
@@ -808,9 +808,11 @@ Local Transparent destroyed_by_op.
   exploit transl_cbranch_correct_true; eauto. intros (rs' & jmp & A & B & C).
   exists jmp; exists k; exists rs'.
   split. eexact A. 
-  split. apply agree_exten with rs0; auto with asmgen.
-  exact B. 
-
+  split.
+  { apply agree_exten with rs0; auto with asmgen. }
+  split.
+  { exact B. }
+  apply C; congruence.
 - (* Mcond false *)
   exploit eval_condition_lessdef. eapply preg_vals; eauto. eauto. eauto. intros EC.
   left; eapply exec_straight_steps; eauto. intros. simpl in TR.
@@ -818,8 +820,11 @@ Local Transparent destroyed_by_op.
   exists rs'.
   split. eexact A.
   split. apply agree_exten with rs0; auto with asmgen.
-  simpl. congruence.
-
+  simpl.
+  split.
+  { congruence. }
+  apply B; congruence.
+  
 - (* Mjumptable *)
   assert (f0 = f) by congruence. subst f0.
   inv AT. monadInv H6.
@@ -836,10 +841,14 @@ Local Transparent destroyed_by_op.
   eapply find_instr_tail; eauto.
   simpl. rewrite <- H9. unfold Mach.label in H0; unfold label; rewrite H0. eexact A.
   econstructor; eauto.
-  eapply agree_undef_regs; eauto.
-  simpl. intros. rewrite C; auto with asmgen. Simpl.
-  congruence.
-
+  { eapply agree_undef_regs; eauto. 
+  simpl. intros. rewrite C; auto with asmgen. Simpl. }
+  { congruence. }
+  rewrite C by congruence.
+  rewrite Pregmap.gso by congruence.
+  rewrite Pregmap.gso by congruence.
+  exact LEAF.
+  
 - (* Mreturn *)
   assert (f0 = f) by congruence. subst f0.
   inversion AT; subst. simpl in H6; monadInv H6.
@@ -905,8 +914,8 @@ Local Transparent destroyed_by_op.
 Local Transparent destroyed_at_function_entry.
   simpl; intros; Simpl.
   unfold sp; congruence.
-  intros. rewrite V by auto with asmgen. reflexivity.
-
+  { intros. rewrite V by auto with asmgen. reflexivity. }
+  intros. rewrite V by auto with asmgen. unfold rs2; Simpl.
 - (* external function *)
   exploit functions_translated; eauto.
   intros [tf [A B]]. simpl in B. inv B.
