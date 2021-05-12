@@ -364,12 +364,44 @@ Ltac SimplEval H :=
   | Some _ = None _ => discriminate
   | Some _ = Some _ => inv H
   | ?a = Some ?b => let A := fresh in assert (A: Val.maketotal a = b) by (rewrite H; reflexivity)
-end.
+  end.
 
+Lemma keep_X1 :
+  forall rs res (v : val),
+    rs # (preg_of res) <- v X1 = rs X1.
+Proof.
+  intros. apply Pregmap.gso.
+  destruct res; cbn; discriminate.
+Qed.
+
+Lemma keep_X1' :
+  forall rs res i (v : val),
+    preg_of res = i ->
+    rs # i <- v X1 = rs X1.
+Proof.
+  intros. rewrite <- H. apply keep_X1.
+Qed.
+
+Hint Resolve keep_X1 : asmgen.
+
+Lemma ireg_of_not_X1':
+  forall res x,
+    ireg_of res = OK x -> IR X1 <> x.
+Proof.
+  cbn; destruct res; cbn in *; congruence.
+Qed.
+
+Hint Resolve ireg_of_not_X1' : asmgen.
+                 
 Ltac TranslOpSimpl :=
   econstructor; split;
   [ apply exec_straight_one; [simpl; eauto | reflexivity]
-  | split; [ apply Val.lessdef_same; Simpl; fail | intros; Simpl; fail ] ].
+  | split; [ apply Val.lessdef_same; Simpl; fail | split; [intros; Simpl; fail  | Simpl; eapply keep_X1'; eassumption]] ].
+
+(*
+        econstructor; split;
+  [ apply exec_straight_one; [simpl; eauto | reflexivity]
+  | split; [ apply Val.lessdef_same; Simpl; fail | intros; Simpl; fail ] ]. *)
 
 Lemma transl_op_correct:
   forall op args res k (rs: regset) m v c,
@@ -378,14 +410,16 @@ Lemma transl_op_correct:
   exists rs',
      exec_straight ge fn c rs m k rs' m
   /\ Val.lessdef v rs'#(preg_of res)
-  /\ forall r, data_preg r = true -> r <> preg_of res -> preg_notin r (destroyed_by_op op) -> rs' r = rs r.
+  /\ (forall r, data_preg r = true -> r <> preg_of res -> preg_notin r (destroyed_by_op op) -> rs' r = rs r)
+  /\ rs' RA = rs RA.
 Proof.
   assert (SAME: forall v1 v2, v1 = v2 -> Val.lessdef v2 v1). { intros; subst; auto. }
 Opaque Int.eq.
   intros until c; intros TR EV.
   unfold transl_op in TR; destruct op; ArgsInv; simpl in EV; SimplEval EV; try TranslOpSimpl.
   (* move *)
-  { destruct (preg_of res), (preg_of m0); inv TR; TranslOpSimpl. }
+  { destruct (preg_of res) eqn:RES, (preg_of m0); inv TR; TranslOpSimpl.
+  }
   (* addrsymbol *)
   { destruct (Archi.pic_code tt && negb (Ptrofs.eq ofs Ptrofs.zero)).
     + set (rs1 := nextinstr (rs#x <- (Genv.symbol_address ge id Ptrofs.zero))).
@@ -397,7 +431,7 @@ Opaque Int.eq.
       rewrite Genv.shift_symbol_address.
       replace (rs1 x) with (Genv.symbol_address ge id Ptrofs.zero) in B by (unfold rs1; Simpl).
       exact B.
-      intros. rewrite C by eauto with asmgen. unfold rs1; Simpl.  
+      split; intros; rewrite C by eauto with asmgen; unfold rs1; Simpl.
     + TranslOpSimpl. }
   (* stackoffset *)
   { exploit addptrofs_correct. instantiate (1 := X2); auto with asmgen. intros (rs' & A & B & C).
