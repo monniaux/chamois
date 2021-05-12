@@ -183,7 +183,7 @@ let expand_builtin_memcpy_big sz al src dst =
     if dst <> BA (IR X5) then (X5, X6) else (X6, X5) in
   memcpy_big_arg sz src s;
   memcpy_big_arg sz dst d;
-  (* Use X7 as loop count, X1 and F0 as ld/st temporaries. *)
+  (* Use X7 as loop count, X31 and F0 as ld/st temporaries. *)
   let (load, store, chunksize) =
     if al >= 8 then
       (Pfld (F0, s, Ofsimm _0), Pfsd (F0, d, Ofsimm _0), 8)
