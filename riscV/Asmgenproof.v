@@ -622,8 +622,9 @@ Local Transparent destroyed_by_op.
   exists rs2; split. eauto.
   split. eapply agree_set_undef_mreg; eauto. congruence.
   intros; auto with asmgen.
-  simpl; congruence.
-
+  split.
+  { simpl; congruence. }
+  apply R; auto with asmgen.
 - (* Mload notrap *) (* isn't there a nicer way? *)
   inv AT. simpl in *. unfold bind in *. destruct (transl_code _ _ _) in *; discriminate.
 
@@ -641,7 +642,9 @@ Local Transparent destroyed_by_op.
   intros. simpl in TR. exploit transl_store_correct; eauto. intros [rs2 [P Q]].
   exists rs2; split. eauto.
   split. eapply agree_undef_regs; eauto with asmgen.
-  simpl; congruence.
+  split.
+  { simpl; congruence. }
+  apply Q; auto with asmgen.
 
 - (* Mcall *)
   assert (f0 = f) by congruence.  subst f0.
