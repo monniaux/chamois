@@ -365,17 +365,17 @@ let expand_bswap32 d s =
        | (((s >> 8) & 0xFF) << 16)
        | (((s >> 16) & 0xFF) << 8)
        | (s >> 24)  *)
-  emit (Pslliw(X1, X s, coqint_of_camlint 24l));
+  emit (Pslliw(X8, X s, coqint_of_camlint 24l));
   emit (Psrliw(X31, X s, _8));
   emit (Pandiw(X31, X X31, coqint_of_camlint 0xFFl));
   emit (Pslliw(X31, X X31, _16));
-  emit (Porw(X1, X X1, X X31));
+  emit (Porw(X8, X X8, X X31));
   emit (Psrliw(X31, X s, _16));
   emit (Pandiw(X31, X X31, coqint_of_camlint 0xFFl));
   emit (Pslliw(X31, X X31, _8));
-  emit (Porw(X1, X X1, X X31));
+  emit (Porw(X8, X X8, X X31));
   emit (Psrliw(X31, X s, coqint_of_camlint 24l));
-  emit (Porw(d, X X1, X X31))
+  emit (Porw(d, X X8, X X31))
 
 let expand_bswap64 d s =
   (* d = s << 56
@@ -386,16 +386,16 @@ let expand_bswap64 d s =
          | (((s >> 40) & 0xFF) << 16)
          | (((s >> 48) & 0xFF) << 8)
          | s >> 56 *)
-  emit (Psllil(X1, X s, coqint_of_camlint 56l));
+  emit (Psllil(X8, X s, coqint_of_camlint 56l));
   List.iter
     (fun (n1, n2) ->
       emit (Psrlil(X31, X s, coqint_of_camlint n1));
       emit (Pandil(X31, X X31, coqint_of_camlint 0xFFl));
       emit (Psllil(X31, X X31, coqint_of_camlint n2));
-      emit (Porl(X1, X X1, X X31)))
+      emit (Porl(X8, X X8, X X31)))
     [(8l,48l); (16l,40l); (24l,32l); (32l,24l); (40l,16l); (48l,8l)];
   emit (Psrlil(X31, X s, coqint_of_camlint 56l));
-  emit (Porl(d, X X1, X X31))
+  emit (Porl(d, X X8, X X31))
 
 (* Count leading zeros.  Algorithm 5-7 from Hacker's Delight,
    re-rolled as a loop to produce more compact code. *)
