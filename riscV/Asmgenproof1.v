@@ -771,7 +771,24 @@ Proof.
   intros until tm; intros LP LRA FREE AG MEXT MCS.
   unfold make_epilogue.
   destruct (is_leaf_function f).
-  { admit. }
+  { exploit Mem.loadv_extends. eauto. eexact LP. auto. simpl. intros (parent' & LP' & LDP').
+    exploit lessdef_parent_sp; eauto. intros EQ; subst parent'; clear LDP'.
+    exploit Mem.free_parallel_extends; eauto. intros (tm' & FREE' & MEXT').
+    rewrite chunk_of_Tptr in *.
+    econstructor; econstructor; split.
+    apply exec_straight_one. simpl.
+    rewrite <- (sp_val _ _ _ AG). simpl; rewrite LP'. 
+    rewrite FREE'. eauto. auto. 
+  split. apply agree_nextinstr. apply agree_set_other; auto with asmgen. 
+    apply agree_change_sp with (Vptr stk soff).
+    apply agree_exten with rs; auto.
+    eapply parent_sp_def; eauto.
+  split. auto.
+  split. Simpl. 
+  split. Simpl. 
+  intros. Simpl.
+  }
+  
   exploit Mem.loadv_extends. eauto. eexact LP. auto. simpl. intros (parent' & LP' & LDP').
   exploit Mem.loadv_extends. eauto. eexact LRA. auto. simpl. intros (ra' & LRA' & LDRA').
   exploit lessdef_parent_sp; eauto. intros EQ; subst parent'; clear LDP'.
@@ -793,6 +810,6 @@ Proof.
   split. Simpl. 
   split. Simpl. 
   intros. Simpl. 
-Admitted.
+Qed.
 
 End CONSTRUCTORS.
