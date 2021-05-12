@@ -202,9 +202,11 @@ Definition destroyed_by_builtin (ef: external_function): list mreg :=
       else if string_dec name "__builtin_ctz"
       || string_dec name "__builtin_ctzl"
       || string_dec name "__builtin_ctzll" then
-        R6 :: R8 :: R9 :: nil
-      else
-        nil
+             R6 :: R8 :: R9 :: nil
+      else if string_dec name "__builtin_bswap"
+      || string_dec name "__builtin_bswap32"
+      || string_dec name "__builtin_bswap64" then R8 :: nil
+      else nil
   | _ => nil
   end.
 
