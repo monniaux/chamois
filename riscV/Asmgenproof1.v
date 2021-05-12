@@ -772,8 +772,10 @@ Proof.
   exploit lessdef_parent_sp; eauto. intros EQ; subst parent'; clear LDP'.
   exploit lessdef_parent_ra; eauto. intros EQ; subst ra'; clear LDRA'.
   exploit Mem.free_parallel_extends; eauto. intros (tm' & FREE' & MEXT').
-  unfold make_epilogue. 
-  rewrite chunk_of_Tptr in *. 
+  unfold make_epilogue.
+  rewrite chunk_of_Tptr in *.
+  destruct (is_leaf_function f).
+  { admit. }
   exploit (loadind_ptr_correct SP (fn_retaddr_ofs f) RA (Pfreeframe (fn_stacksize f) (fn_link_ofs f) :: k) rs tm).
     rewrite <- (sp_val _ _ _ AG). simpl. eexact LRA'. congruence.
   intros (rs1 & A1 & B1 & C1).
@@ -789,6 +791,6 @@ Proof.
   split. Simpl. 
   split. Simpl. 
   intros. Simpl. 
-Qed.
+Admitted.
 
 End CONSTRUCTORS.

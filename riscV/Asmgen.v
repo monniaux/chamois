@@ -777,8 +777,11 @@ Definition transl_store (chunk: memory_chunk) (addr: addressing)
 (** Function epilogue *)
 
 Definition make_epilogue (f: Mach.function) (k: code) :=
-  loadind_ptr SP f.(fn_retaddr_ofs) RA
-    (Pfreeframe f.(fn_stacksize) f.(fn_link_ofs) :: k).
+  if is_leaf_function f
+  then  (Pfreeframe f.(fn_stacksize) f.(fn_link_ofs) :: k)
+  else
+    loadind_ptr SP f.(fn_retaddr_ofs) RA
+        (Pfreeframe f.(fn_stacksize) f.(fn_link_ofs) :: k).
 
 (** Translation of a Mach instruction. *)
 
