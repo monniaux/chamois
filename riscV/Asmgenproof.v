@@ -520,6 +520,36 @@ Proof.
   exploit preg_of_injective; eauto. intros; subst r; discriminate.
 Qed.
 
+Lemma preg_notin_X1_cons:
+  forall (r : mreg) (l : list mreg),
+  preg_notin X1 l ->
+  preg_notin X1 (r :: l).
+Proof.
+  cbn. intros.
+  destruct l. apply preg_of_not_X1.
+  split. apply preg_of_not_X1. assumption.
+Qed.
+
+Lemma preg_notin_X1_destroyed_by_clobber:
+  forall clobbers,
+    preg_notin X1 (destroyed_by_clobber clobbers).
+Proof.
+  induction clobbers; cbn; trivial.
+  repeat (destruct string_dec; [apply preg_notin_X1_cons; assumption | idtac]).
+  exact IHclobbers.
+Qed.
+
+Lemma preg_notin_X1_destroyed_by_builtin:
+  forall ef,
+    preg_notin X1 (destroyed_by_builtin ef).
+Proof.
+  Local Transparent destroyed_by_builtin.
+  destruct ef; cbn; trivial.
+  { repeat destruct (_ || _); cbn; intuition congruence. }
+  { intuition congruence. }
+  apply preg_notin_X1_destroyed_by_clobber.
+Qed.
+  
 (** This is the simulation diagram.  We prove it by case analysis on the Mach transition. *)
 
 Theorem step_simulation:
@@ -741,6 +771,7 @@ Local Transparent destroyed_by_op.
   eapply external_call_symbols_preserved; eauto. apply senv_preserved.
   eauto.
   econstructor; eauto.
+  {
   instantiate (2 := tf); instantiate (1 := x).
   unfold nextinstr. rewrite Pregmap.gss.
   rewrite set_res_other. rewrite undef_regs_other_2. rewrite Pregmap.gso by congruence. 
@@ -748,10 +779,14 @@ Local Transparent destroyed_by_op.
   eapply code_tail_next_int; eauto.
   rewrite preg_notin_charact. intros. auto with asmgen.
   auto with asmgen.
-  apply agree_nextinstr. eapply agree_set_res; auto.
-  eapply agree_undef_regs; eauto. intros. rewrite undef_regs_other_2; auto. apply Pregmap.gso; auto with asmgen.
-  congruence.
-
+  }
+  { apply agree_nextinstr. eapply agree_set_res; auto.
+  eapply agree_undef_regs; eauto. intros. rewrite undef_regs_other_2; auto. apply Pregmap.gso; auto with asmgen. }
+  { congruence. }
+  intro. Simpl. rewrite set_res_other by trivial.
+  rewrite undef_regs_other_2.
+  rewrite Pregmap.gso by congruence. auto.
+  apply preg_notin_X1_destroyed_by_builtin.
 - (* Mgoto *)
   assert (f0 = f) by congruence. subst f0.
   inv AT. monadInv H4.
