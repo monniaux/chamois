@@ -81,11 +81,14 @@ Parameter optim_xsaddr: unit -> bool.
 (** FIXME TEMPORARY Flag -fcoaelesce-mem. Fuse (default true) *)
 Parameter optim_coalesce_mem: unit -> bool.
 
-(* FIXME TEMPORARY Flag -faddx. Fuse (default true) *)
+(* FIXME TEMPORARY Flag -fmadd. Fuse (default true) *)
 Parameter optim_madd: unit -> bool.
 
 (** FIXME TEMPORARY Flag -faddx. Fuse (default false) *)
 Parameter optim_addx: unit -> bool.
+
+(* leaf function optimization *)
+Parameter optim_leaf: unit -> bool.
 
 (** Flag -fthumb.  For the ARM back-end. *)
 Parameter thumb: unit -> bool.

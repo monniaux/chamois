@@ -39,6 +39,8 @@ let option_fcse3_conditions = ref true
                         
 let option_fredundancy = ref true
 
+let option_fleaf = ref true
+                 
 (** Options relative to superblock scheduling *)
 let option_fpredict = ref true (* insert static branch prediction information, and swaps ifso/ifnot branches accordingly *)
 let option_ftailduplicate = ref 0 (* perform tail duplication for blocks of size n *)

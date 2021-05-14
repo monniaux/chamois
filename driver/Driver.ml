@@ -229,6 +229,7 @@ Processing options:
   -fif-conversion Perform if-conversion (generation of conditional moves) [on]
 Code generation options: (use -fno-<opt> to turn off -f<opt>)
   -ffpu          Use FP registers for some integer operations [on]
+  -fleaf         Optimize leaf functions [on]
   -fsmall-data <n>  Set maximal size <n> for allocation in small data area
   -fsmall-const <n>  Set maximal size <n> for allocation in small constant area
   -falign-functions <n>  Set alignment (in bytes) of function entry points
@@ -451,6 +452,7 @@ let cmdline_actions =
   @ f_opt "branch-probabilities" option_fbranch_probabilities
   @ f_opt "fpu" option_ffpu
   @ f_opt "sse" option_ffpu (* backward compatibility *)
+  @ f_opt "leaf" option_fleaf
   @ [
 (* Catch options that are not handled *)
   Prefix "-", Self (fun s ->

@@ -17,6 +17,7 @@ Require Import Integers Floats AST Linking.
 Require Import Values Memory Events Globalenvs Smallstep.
 Require Import Op Locations Mach Conventions Asm.
 Require Import Asmgen Asmgenproof0 Asmgenproof1.
+Require Compopts.
 
 Definition match_prog (p: Mach.program) (tp: Asm.program) :=
   match_program (fun _ f tf => transf_fundef f = OK tf) eq p tp.
@@ -218,7 +219,7 @@ Remark make_epilogue_label:
   forall f k, tail_nolabel k (make_epilogue f k).
 Proof.
   unfold make_epilogue; intros.
-  destruct (is_leaf_function f).
+  destruct (Compopts.optim_leaf tt && is_leaf_function f).
   - TailNoLabel.
   - eapply tail_nolabel_trans. apply loadind_ptr_label. TailNoLabel.
 Qed.
@@ -356,7 +357,7 @@ Inductive match_states: Mach.state -> Asm.state -> Prop :=
         (AT: transl_code_at_pc ge (rs PC) fb f c ep tf tc)
         (AG: agree ms sp rs)
         (DXP: ep = true -> rs#X30 = parent_sp s)
-        (LEAF: is_leaf_function f = true -> rs#RA = parent_ra s),
+        (LEAF: Compopts.optim_leaf tt && is_leaf_function f = true -> rs#RA = parent_ra s),
       match_states (Mach.State s fb sp c ms m)
                    (Asm.State rs m')
   | match_states_call:
@@ -383,7 +384,7 @@ Lemma exec_straight_steps:
   Mem.extends m2 m2' ->
   Genv.find_funct_ptr ge fb = Some (Internal f) ->
   transl_code_at_pc ge (rs1 PC) fb f (i :: c) ep tf tc ->
-  forall (LEAF : is_leaf_function f = true -> rs1#RA = parent_ra s),
+  forall (LEAF : Compopts.optim_leaf tt && is_leaf_function f = true -> rs1#RA = parent_ra s),
   (forall k c (TR: transl_instr f i ep k = OK c),
    exists rs2,
        exec_straight tge tf c rs1 m1' k rs2 m2'
@@ -411,7 +412,7 @@ Lemma exec_straight_steps_goto:
   Mach.find_label lbl f.(Mach.fn_code) = Some c' ->
   transl_code_at_pc ge (rs1 PC) fb f (i :: c) ep tf tc ->
   it1_is_parent ep i = false ->
-  forall (LEAF : (is_leaf_function f = true -> rs1#RA = parent_ra s)),
+  forall (LEAF : (Compopts.optim_leaf tt && is_leaf_function f = true -> rs1#RA = parent_ra s)),
   (forall k c (TR: transl_instr f i ep k = OK c),
    exists jmp, exists k', exists rs2,
        exec_straight tge tf c rs1 m1' (jmp :: k') rs2 m2'
@@ -452,7 +453,7 @@ Lemma exec_straight_opt_steps_goto:
   Mach.find_label lbl f.(Mach.fn_code) = Some c' ->
   transl_code_at_pc ge (rs1 PC) fb f (i :: c) ep tf tc ->
   it1_is_parent ep i = false ->
-  forall (LEAF : (is_leaf_function f = true -> rs1#RA = parent_ra s)),
+  forall (LEAF : (Compopts.optim_leaf tt && is_leaf_function f = true -> rs1#RA = parent_ra s)),
   (forall k c (TR: transl_instr f i ep k = OK c),
    exists jmp, exists k', exists rs2,
        exec_straight_opt tge tf c rs1 m1' (jmp :: k') rs2 m2'
@@ -732,7 +733,7 @@ Local Transparent destroyed_by_op.
   assert (rs0 x0 = Vptr f' Ptrofs.zero).
     exploit ireg_val; eauto. rewrite H7; intros LD; inv LD; auto.
   exploit make_epilogue_correct; eauto.
-  { destruct (is_leaf_function f); auto. }  
+  { destruct (Compopts.optim_leaf tt && is_leaf_function f); auto. }  
   intros (rs1 & m1 & U & V & W & X & Y & Z). 
   exploit exec_straight_steps_2; eauto using functions_transl.                      
   intros (ofs' & P & Q).
@@ -748,7 +749,7 @@ Local Transparent destroyed_by_op.
   Simpl. rewrite Z by (rewrite <- (ireg_of_eq _ _ EQ1); eauto with asmgen). assumption. 
 + (* Direct call *)
   exploit make_epilogue_correct; eauto.
-  { destruct (is_leaf_function f); auto. }  
+  { destruct (Compopts.optim_leaf tt && is_leaf_function f); auto. }  
   intros (rs1 & m1 & U & V & W & X & Y & Z). 
   exploit exec_straight_steps_2; eauto using functions_transl.                      
   intros (ofs' & P & Q).
@@ -862,7 +863,7 @@ Local Transparent destroyed_by_op.
   assert (NOOV: list_length_z tf.(fn_code) <= Ptrofs.max_unsigned).
     eapply transf_function_no_overflow; eauto.
   exploit make_epilogue_correct; eauto.
-  { destruct (is_leaf_function f); auto. }  
+  { destruct (Compopts.optim_leaf tt && is_leaf_function f); auto. }  
   intros (rs1 & m1 & U & V & W & X & Y & Z).
   exploit exec_straight_steps_2; eauto using functions_transl.                      
   intros (ofs' & P & Q).
@@ -947,6 +948,7 @@ Local Transparent destroyed_at_function_entry.
   inv WF.
   inv STACK.
   inv H1.
+  rewrite andb_true_iff; intros [Z1 Z2].
   congruence.
 Qed.
 

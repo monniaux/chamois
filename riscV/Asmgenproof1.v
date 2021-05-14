@@ -753,7 +753,7 @@ Qed.
 Lemma make_epilogue_correct:
   forall ge0 f m stk soff cs m' ms rs k tm,
   load_stack m (Vptr stk soff) Tptr f.(fn_link_ofs) = Some (parent_sp cs) ->
-  (if is_leaf_function f
+  (if Compopts.optim_leaf tt && is_leaf_function f
    then (rs (IR X1)) = parent_ra cs
    else load_stack m (Vptr stk soff) Tptr f.(fn_retaddr_ofs) = Some (parent_ra cs)) ->
   Mem.free m stk 0 f.(fn_stacksize) = Some m' ->
@@ -770,7 +770,7 @@ Lemma make_epilogue_correct:
 Proof.
   intros until tm; intros LP LRA FREE AG MEXT MCS.
   unfold make_epilogue.
-  destruct (is_leaf_function f).
+  destruct (Compopts.optim_leaf tt && is_leaf_function f).
   { exploit Mem.loadv_extends. eauto. eexact LP. auto. simpl. intros (parent' & LP' & LDP').
     exploit lessdef_parent_sp; eauto. intros EQ; subst parent'; clear LDP'.
     exploit Mem.free_parallel_extends; eauto. intros (tm' & FREE' & MEXT').
