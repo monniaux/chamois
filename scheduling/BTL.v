@@ -819,6 +819,7 @@ Fixpoint expand (ib: iblock) (k: option iblock): iblock :=
   | Bseq ib1 ib2 => expand ib1 (Some (expand ib2 k))
   | Bcond cond args ib1 ib2 i => 
      Bcond cond args (expand ib1 k) (expand ib2 k) i
+  | BF fin => fin
   | ib => 
     match k with 
     | None => ib
