@@ -231,6 +231,7 @@ Proof.
   induction ib; simpl; auto; lia.
 Qed.
 
+(* TODO gourdinl remove useless lemma? *)
 Lemma entry_isnt_goto dupmap f pc ib:
   match_iblock dupmap (RTL.fn_code f) true pc (entry ib) None ->
   is_goto (entry ib) = false.
@@ -244,12 +245,10 @@ Lemma expand_entry_isnt_goto dupmap f pc ib:
   match_iblock dupmap (RTL.fn_code f) true pc (expand (entry ib) None) None ->
   is_goto (expand (entry ib) None) = false.
 Proof.
-  destruct (is_goto (expand (entry ib) None))eqn:EQG.
-  - destruct (expand (entry ib) None);
-    try destruct fi; try discriminate; trivial.
-    intros; inv H; inv H4.
-  - destruct (expand (entry ib) None);
-    try destruct fi; try discriminate; trivial.
+  destruct (is_goto (expand (entry ib) None))eqn:EQG;
+  destruct (expand (entry ib) None);
+  try destruct fi; try discriminate; trivial.
+  intros; inv H; inv H4.
 Qed.
 
 Lemma list_nth_z_rev_dupmap:

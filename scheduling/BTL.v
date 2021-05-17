@@ -463,8 +463,8 @@ Local Open Scope error_monad_scope.
 
 Definition verify_is_copy dupmap n n' :=
   match dupmap!n with
-  | None => Error(msg "verify_is_copy None")
-  | Some revn => match (Pos.compare n' revn) with Eq => OK tt | _ => Error(msg "verify_is_copy invalid map") end
+  | None => Error(msg "BTL.verify_is_copy None")
+  | Some revn => match (Pos.compare n' revn) with Eq => OK tt | _ => Error(msg "BTL.verify_is_copy invalid map") end
   end.
 
 Fixpoint verify_is_copy_list dupmap ln ln' :=
@@ -472,9 +472,9 @@ Fixpoint verify_is_copy_list dupmap ln ln' :=
   | n::ln => match ln' with
              | n'::ln' => do _ <- verify_is_copy dupmap n n';
                           verify_is_copy_list dupmap ln ln'
-             | nil => Error (msg "verify_is_copy_list: ln' bigger than ln") end
+             | nil => Error (msg "BTL.verify_is_copy_list: ln' bigger than ln") end
   | nil => match ln' with
-          | n :: ln' => Error (msg "verify_is_copy_list: ln bigger than ln'")
+          | n :: ln' => Error (msg "BTL.verify_is_copy_list: ln bigger than ln'")
           | nil => OK tt end
   end.
 

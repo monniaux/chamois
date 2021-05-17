@@ -5,7 +5,9 @@ Require Import RTL Op Registers OptionMonad BTL.
 Require Import Errors Linking.
 
 (** External oracle *)
-Parameter btl2rtl: function -> RTL.code * node * (PTree.t node).
+Axiom btl2rtl: function -> RTL.code * node * (PTree.t node).
+
+Extract Constant btl2rtl => "BTLtoRTLaux.btl2rtl".
 
 Local Open Scope error_monad_scope.
 
