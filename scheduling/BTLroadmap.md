@@ -54,8 +54,12 @@ Branch factorization should also be possible in BTL -> RTL pass. Example: revert
 **CURRENT STATUS** 
 
 - verifier: implemented and proved w.r.t match_iblock specification.
-- BTL -> RTL: done.
-- RTL -> BTL: started.
+- Proof:
+  - BTL -> RTL: done.
+  - RTL -> BTL: done.
+- Oracles:
+  - BTL -> RTL: TODO.
+  - RTL -> BTL: started.
 
 **TODO**
 
