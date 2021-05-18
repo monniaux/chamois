@@ -83,6 +83,9 @@ let rec print_iblock pp is_rec pref ib =
         print_iblock pp is_rec pref ib2)
       else fprintf pp "Bseq...\n"
 
+let print_btl_inst pp ib =
+  print_iblock pp false "  " ib
+
 let print_btl_code pp btl is_rec =
   fprintf pp "\n";
   List.iter (fun (n,ibf) ->
