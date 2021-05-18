@@ -314,7 +314,7 @@ Proof.
   destruct ofin; simpl; auto.
 Qed.
 
-(* TODO useless? *)
+(* TODO gourdinl useless? *)
 Lemma expand_iblock_istep_run_Some_rec sp ib rs0 m0 rs1 m1 ofin1:
   forall (ISTEP: iblock_istep_run tge sp ib rs0 m0 =
   Some {| _rs := rs1; _m := m1; _fin := ofin1 |})
