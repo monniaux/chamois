@@ -23,38 +23,48 @@ let ros pp = function
 let print_succ pp s =
   fprintf pp "\tsucc %d\n" (P.to_int s)
 
+let print_pref pp pref =
+  fprintf pp "%s" pref
+
 let rec print_iblock pp is_rec pref ib =
-  fprintf pp "%s" pref;
   match ib with
   | Bnop ->
+      print_pref pp pref;
       fprintf pp "Bnop\n"
   | Bop(op, args, res) ->
+      print_pref pp pref;
       fprintf pp "Bop: %a = %a\n"
          reg res (PrintOp.print_operation reg) (op, args)
   | Bload(trap, chunk, addr, args, dst) ->
+      print_pref pp pref;
       fprintf pp "Bload: %a = %s[%a]%a\n"
          reg dst (name_of_chunk chunk)
          (PrintOp.print_addressing reg) (addr, args)
          print_trapping_mode trap
   | Bstore(chunk, addr, args, src) ->
+      print_pref pp pref;
       fprintf pp "Bstore: %s[%a] = %a\n"
          (name_of_chunk chunk)
          (PrintOp.print_addressing reg) (addr, args)
          reg src
   | BF (Bcall(sg, fn, args, res, s)) ->
+      print_pref pp pref;
       fprintf pp "Bcall: %a = %a(%a)\n"
         reg res ros fn regs args;
       print_succ pp s
   | BF (Btailcall(sg, fn, args)) ->
+      print_pref pp pref;
       fprintf pp "Btailcall: %a(%a)\n"
         ros fn regs args
   | BF (Bbuiltin(ef, args, res, s)) ->
+      print_pref pp pref;
       fprintf pp "Bbuiltin: %a = %s(%a)\n"
         (print_builtin_res reg) res
         (name_of_external ef)
         (print_builtin_args reg) args;
       print_succ pp s
   | Bcond(cond, args, ib1, ib2, info) ->
+      print_pref pp pref;
       fprintf pp "Bcond: (%a) (prediction: %s)\n"
         (PrintOp.print_condition reg) (cond, args)
         (match info with None -> "none" | Some true -> "branch" | Some false -> "fallthrough");
@@ -67,15 +77,19 @@ let rec print_iblock pp is_rec pref ib =
         fprintf pp "%s]\n" pref
   | BF (Bjumptable(arg, tbl)) ->
       let tbl = Array.of_list tbl in
+      print_pref pp pref;
       fprintf pp "Bjumptable: (%a)\n" reg arg;
       for i = 0 to Array.length tbl - 1 do
         fprintf pp "\t\tcase %d: goto %d\n" i (P.to_int tbl.(i))
       done
   | BF (Breturn None) ->
+      print_pref pp pref;
       fprintf pp "Breturn\n"
   | BF (Breturn (Some arg)) ->
+      print_pref pp pref;
       fprintf pp "Breturn: %a\n" reg arg
   | BF (Bgoto s) ->
+      print_pref pp pref;
       fprintf pp "Bgoto: %d\n" (P.to_int s)
   | Bseq (ib1, ib2) ->
       if is_rec then (
