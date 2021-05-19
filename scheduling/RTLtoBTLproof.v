@@ -215,7 +215,7 @@ type defined below. Intuitively, each RTL step corresponds to either
 Fixpoint measure ib: nat :=
   match ib with
   | Bseq ib1 ib2
-  | Bcond _ _ ib1 ib2 _ => measure ib1 + measure ib2
+  | Bcond _ _ ib1 ib2 _ _ => measure ib1 + measure ib2
   | ib => 1
   end.
 

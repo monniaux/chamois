@@ -263,7 +263,7 @@ Proof.
       eapply plus_trans; eauto.
   - (* exec_cond *)
     inv MIB.
-    rename H10 into JOIN. (* is_join_opt opc1 opc2 opc *)
+    rename H11 into JOIN. (* is_join_opt opc1 opc2 opc *)
     destruct b; exploit IHIBIS; eauto.
     + (* taking ifso *)
       destruct ofin; simpl.
@@ -305,14 +305,14 @@ Proof.
     erewrite <- preserv_fnstacksize; eauto.
     econstructor; eauto.
   - (* call *)
-    rename H7 into FIND.
+    rename H8 into FIND.
     exploit find_function_preserved; eauto.
     intros (fd' & FIND' & TRANSFU).
     eexists; split. eapply exec_Icall; eauto.
     apply function_sig_translated. assumption.
     repeat (econstructor; eauto).
   - (* tailcall *)
-    rename H2 into FIND.
+    rename H3 into FIND.
     exploit find_function_preserved; eauto.
     intros (fd' & FIND' & TRANSFU).
     eexists; split. eapply exec_Itailcall; eauto.
