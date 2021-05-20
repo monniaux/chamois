@@ -1,5 +1,8 @@
 open RTL
 open Maps
+open Camlcoq
+
+let p2i r = P.to_int r
 
 let get_some = function
   | None -> failwith "Got None instead of Some _"

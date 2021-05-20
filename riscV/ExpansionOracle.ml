@@ -23,6 +23,7 @@ open Camlcoq
 open Option
 open AST
 open DebugPrint
+open AuxTools
 
 (** Mini CSE (a dynamic numbering is applied during expansion. 
     The CSE algorithm is inspired by the "static" one used in backend/CSE.v *)
@@ -32,8 +33,6 @@ open DebugPrint
 let reg = ref 1
 
 let node = ref 1
-
-let p2i r = P.to_int r
 
 let r2p () = P.of_int !reg
 
