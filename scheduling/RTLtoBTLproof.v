@@ -231,25 +231,24 @@ Proof.
   induction ib; simpl; auto; lia.
 Qed.
 
+(* TODO gourdinl remove useless lemma? *)
 Lemma entry_isnt_goto dupmap f pc ib:
   match_iblock dupmap (RTL.fn_code f) true pc (entry ib) None ->
   is_goto (entry ib) = false.
 Proof.
   intros.
   destruct (entry ib); trivial.
-  destruct fi; trivial. inv H. inv H4.
+  destruct fi; trivial. inv H. inv H5.
 Qed.
 
 Lemma expand_entry_isnt_goto dupmap f pc ib:
   match_iblock dupmap (RTL.fn_code f) true pc (expand (entry ib) None) None ->
   is_goto (expand (entry ib) None) = false.
 Proof.
-  destruct (is_goto (expand (entry ib) None))eqn:EQG.
-  - destruct (expand (entry ib) None);
-    try destruct fi; try discriminate; trivial.
-    intros; inv H; inv H4.
-  - destruct (expand (entry ib) None);
-    try destruct fi; try discriminate; trivial.
+  destruct (is_goto (expand (entry ib) None))eqn:EQG;
+  destruct (expand (entry ib) None);
+  try destruct fi; try discriminate; trivial.
+  intros; inv H; inv H5.
 Qed.
 
 Lemma list_nth_z_rev_dupmap:
@@ -315,7 +314,7 @@ Proof.
   destruct ofin; simpl; auto.
 Qed.
 
-(* TODO useless? *)
+(* TODO gourdinl useless? *)
 Lemma expand_iblock_istep_run_Some_rec sp ib rs0 m0 rs1 m1 ofin1:
   forall (ISTEP: iblock_istep_run tge sp ib rs0 m0 =
   Some {| _rs := rs1; _m := m1; _fin := ofin1 |})
@@ -500,10 +499,10 @@ Proof.
   destruct (is_goto ib2) eqn:GT.
   destruct ib2; try destruct fi; try discriminate.
   - (* Bgoto *)
-    inv MSS2. inversion MIB; subst; try inv H3.
-    remember H0 as ODUPLIC; clear HeqODUPLIC.
+    inv MSS2. inversion MIB; subst; try inv H4.
+    remember H2 as ODUPLIC; clear HeqODUPLIC.
     eapply dupmap_correct in TRANSF as DMC. unfold match_cfg in DMC.
-    apply DMC in H0 as [ib [FNC MI]]; clear DMC.
+    apply DMC in H2 as [ib [FNC MI]]; clear DMC.
     eexists; left; eexists; split.
     + repeat econstructor; eauto.
       apply iblock_istep_run_equiv in BTL_RUN; eauto.
