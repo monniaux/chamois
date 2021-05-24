@@ -2,7 +2,7 @@ open Maps
 open BTL
 open RTL
 open Camlcoq
-open AuxTools
+open RTLcommonaux
 open DebugPrint
 open BTLaux
 

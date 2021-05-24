@@ -7,7 +7,7 @@ open RTL
 open Maps
 open Registers
 open ExpansionOracle
-open AuxTools
+open RTLcommonaux
 
 let config = Machine.config
 

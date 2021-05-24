@@ -1,7 +1,7 @@
 (* XXX uncomment
 open !BTL
 open DebugPrint
-open AuxTools
+open RTLcommonaux
 open Maps*)
 
 (** A quick note on the BTL renumber algorithm

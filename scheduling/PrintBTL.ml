@@ -101,6 +101,8 @@ let print_btl_code pp btl is_rec =
     fprintf pp "\n";
     List.iter
       (fun (n, ibf) ->
+        fprintf pp "[BTL Liveness]\n";
+        print_regset ibf.input_regs;
         fprintf pp "[BTL block %d]\n" (P.to_int n);
         print_iblock pp is_rec "  " ibf.entry;
         fprintf pp "\n")

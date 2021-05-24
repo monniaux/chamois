@@ -1,7 +1,7 @@
 open Maps
 open Camlcoq
 open Registers
-open AuxTools
+open RTLcommonaux
 
 let debug_flag = ref false
 

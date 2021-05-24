@@ -17,7 +17,7 @@ open Kildall;;
 open HashedSet;;
 open Inject;;
 open DebugPrint;;
-open AuxTools;;
+open RTLcommonaux;;
 
 type reg = P.t;;
 

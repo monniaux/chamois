@@ -23,7 +23,7 @@ open RTL
 open Maps
 open Camlcoq
 open DebugPrint
-open AuxTools
+open RTLcommonaux
 
 let stats_oc = ref None
 

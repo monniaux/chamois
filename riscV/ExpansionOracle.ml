@@ -23,7 +23,7 @@ open Camlcoq
 open Option
 open AST
 open DebugPrint
-open AuxTools
+open RTLcommonaux
 
 (** Mini CSE (a dynamic numbering is applied during expansion. 
     The CSE algorithm is inspired by the "static" one used in backend/CSE.v *)
