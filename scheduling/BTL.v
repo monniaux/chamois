@@ -391,9 +391,10 @@ Definition semantics (p: program) :=
 (** The "functional" small-step semantics for a BTL program. 
     at each exit, we only transfer register in "input_regs" (i.e. "alive" registers).
 *)
-
 Definition transfer_regs (inputs: list reg) (rs: regset): regset :=
   init_regs (rs##inputs) inputs.
+
+(* TODO: LEMMA BELOW ON transfer_regs USEFUL ? *)
 
 Lemma transfer_regs_inputs inputs rs r:
   List.In r inputs -> (transfer_regs inputs rs)#r = rs#r.
@@ -455,6 +456,9 @@ Definition inputs_exit (f:function) (tbl: list exit) (or: option reg): Regset.t 
 
 Definition tr_inputs (f:function) (tbl: list exit) (or:option reg): regset -> regset 
   := transfer_regs (Regset.elements (inputs_exit f tbl or)).
+
+(* TODO: BELOW, LEMMA on tr_inputs USEFUL ? *)
+
 
 (* TODO: move this elsewhere *)
 Lemma SetoidList_InA_eq_equiv A (l: list A): forall x,
@@ -518,6 +522,7 @@ Definition poly_tr {A} (tr: function -> list exit -> option reg -> A) f (i: fina
 Definition tr_regs: function -> final -> regset -> regset :=
   poly_tr tr_inputs.
 
+(* TODO: NOT USEFUL ?
 Definition liveout: function -> final -> Regset.t :=
   poly_tr inputs_exit.
 
@@ -533,7 +538,7 @@ Proof.
    Local Opaque inputs_exit.
    destruct fi; simpl; auto.
 Qed.
-
+*)
 
 (** TODO: est-ce qu'il faudrait déplacer ceci dans une librairie du genre "BTLlib" ? *)
 
