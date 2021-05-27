@@ -6,6 +6,7 @@ open Kildall
 open Lattice
 
 let p2i r = P.to_int r
+let i2p i = P.of_int i
 
 let get_some = function
   | None -> failwith "Got None instead of Some _"
