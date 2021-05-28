@@ -1,7 +1,7 @@
 Require Import Coqlib Maps.
 Require Import AST Integers Values Events Memory Globalenvs Smallstep.
 Require Import RTL Op Registers OptionMonad BTL.
-Require Export BTLmatchRTL.
+Require Export BTLmatchRTL BTL_Livecheck.
 
 Require Import Errors Linking.
 
@@ -17,6 +17,7 @@ Definition transf_function (f: RTL.function) : res BTL.function :=
   let (tc, te) := tcte in
   let f' := BTL.mkfunction (RTL.fn_sig f) (RTL.fn_params f) (RTL.fn_stacksize f) tc te in
   do u <- verify_function dupmap f' f;
+  do u <- liveness_checker f';
   OK f'.
 
 Definition transf_fundef (f: RTL.fundef) : res fundef :=
