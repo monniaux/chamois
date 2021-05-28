@@ -390,14 +390,22 @@ Proof.
     + inv H1. econstructor; eauto.
 Qed.
 
-Theorem transf_program_correct:
-  forward_simulation (semantics prog) (RTL.semantics tprog).
+Theorem transf_program_correct_cfg:
+  forward_simulation (BTL.cfgsem prog) (RTL.semantics tprog).
 Proof.
   eapply forward_simulation_plus with match_states.
   - eapply senv_preserved.
   - eapply transf_initial_states.
   - eapply transf_final_states.
   - eapply plus_simulation.
+Qed.
+
+Theorem transf_program_correct:
+  forward_simulation (BTL.fsem prog) (RTL.semantics tprog).
+Proof.
+  eapply compose_forward_simulations.
+  - eapply fsem2cfgsem.
+  - eapply transf_program_correct_cfg.
 Qed.
 
 End RTL_SIMULATES_BTL.
