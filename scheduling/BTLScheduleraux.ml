@@ -80,7 +80,6 @@ let build_constraints_and_resources (opweights : opweights) insts btl =
   in
   Array.iteri
     (fun i inst ->
-      (* TODO gourdinl liveins for Bcond *)
       match inst with
       | Bnop _ ->
           let rs = Array.map (fun _ -> 0) opweights.pipelined_resource_bounds in
@@ -203,13 +202,13 @@ let flatten_blk_basics ibf =
     | BF (_, _) ->
         last := Some ib;
         []
-    | Bseq (ib1, ib2) -> traverse_blk ib1 @ traverse_blk ib2
-    | Bcond (_, _, _, _, iinfo) -> (
+    | Bseq ((Bcond (_, _, _, _, iinfo) as ib1), ib2) -> (
         match iinfo.pcond with
-        | Some _ -> [ ib ]
+        | Some _ -> [ ib1 ] @ traverse_blk ib2
         | None ->
             last := Some ib;
             [])
+    | Bseq (ib1, ib2) -> traverse_blk ib1 @ traverse_blk ib2
     | _ -> [ ib ]
   in
   let ibl = traverse_blk ib in
