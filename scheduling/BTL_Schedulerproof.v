@@ -24,6 +24,8 @@ Let tpge := Genv.globalenv tprog.
 
 Theorem transf_program_correct:
   forward_simulation (fsem prog) (fsem tprog).
+Proof.
+  eapply forward_simulation_step with equiv_state. (* lock-step with respect to equiv_states *)
 Admitted.
 
 End PRESERVATION.
