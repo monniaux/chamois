@@ -554,6 +554,7 @@ Proof.
     eexists; left; eexists; split; eauto.
     repeat econstructor; eauto.
     apply iblock_istep_run_equiv in BTL_RUN; eauto.
+    econstructor.
   - (* Others *)
     exists (Some ib2); right; split.
     simpl; auto.

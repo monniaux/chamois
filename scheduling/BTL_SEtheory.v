@@ -731,7 +731,7 @@ pour représenter l'ensemble des chemins.
 
 Fixpoint sexec_rec f ib sis (k: sistate -> sstate): sstate := 
   match ib with
-  | BF fin => Sfinal (tr_sis f fin sis) (sexec_final_sfv fin sis)
+  | BF fin _ => Sfinal (tr_sis f fin sis) (sexec_final_sfv fin sis)
   (* basic instructions *)
   | Bnop _ => k sis
   | Bop op args res _ => k (sexec_op op args res sis)

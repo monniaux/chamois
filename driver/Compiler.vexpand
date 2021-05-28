@@ -300,7 +300,7 @@ EXPAND_RTL_FORWARD_SIMULATIONS
   eapply compose_forward_simulations.
     eapply RTLtoBTLproof.transf_program_correct; eassumption.
   eapply compose_forward_simulations.
-    eapply BTLtoRTLproof.transf_program_correct; eassumption.
+    eapply BTLtoRTLproof.transf_program_correct_cfg; eassumption.
   eapply compose_forward_simulations.
     eapply Allocationproof.transf_program_correct; eassumption.
   eapply compose_forward_simulations.
