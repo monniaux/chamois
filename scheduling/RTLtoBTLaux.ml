@@ -101,8 +101,8 @@ let rtl2btl (f : RTL.coq_function) =
   let btl = translate_function code entry join_points liveness in
   let dm = PTree.map (fun n i -> n) btl in
   (* TODO gourdinl move elsewhere *)
-  debug "Entry %d\n" (p2i entry);
   (*debug_flag := true;*)
+  debug "Entry %d\n" (p2i entry);
   debug "RTL Code: ";
   print_code code;
   debug "BTL Code:\n";
