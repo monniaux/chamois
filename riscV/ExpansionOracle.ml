@@ -696,7 +696,6 @@ let expanse (sb : superblock) code pm =
       was_exp := false;
       let inst = get_some @@ PTree.get n code in
       (if !Clflags.option_fexpanse_rtlcond then
-         debug "We are checking node %d\n" (p2i n);
        match inst with
        (* Expansion of conditions - Ocmp *)
        | Iop (Ocmp (Ccomp c), a1 :: a2 :: nil, dest, succ) ->
