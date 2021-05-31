@@ -6,7 +6,6 @@ open RTLcommonaux
 open DebugPrint
 open BTLtypes
 open BTLcommonaux
-open BTLScheduleraux
 
 let encaps_final inst osucc =
   match inst with
@@ -102,19 +101,16 @@ let rtl2btl (f : RTL.coq_function) =
   let btl = translate_function code entry join_points liveness in
   let dm = PTree.map (fun n i -> n) btl in
   (* TODO gourdinl move elsewhere *)
-  let btl' = btl_scheduler btl in
   debug "Entry %d\n" (p2i entry);
   (*debug_flag := true;*)
   debug "RTL Code: ";
   print_code code;
   debug "BTL Code:\n";
   print_btl_code stderr btl;
-  debug "Scheduled BTL Code:\n";
-  print_btl_code stderr btl';
   (*debug_flag := false;*)
   debug "Dupmap:\n";
   print_ptree print_pint dm;
   debug "Join points: ";
   print_true_nodes join_points;
   debug "\n";
-  ((btl', entry), dm)
+  ((btl, entry), dm)

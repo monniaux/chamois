@@ -4,6 +4,7 @@ open Registers
 open BTL
 open BTLtypes
 open DebugPrint
+open PrintBTL
 open RTLcommonaux
 open InstructionScheduler
 open PrepassSchedulingOracleDeps
@@ -243,8 +244,11 @@ let rec do_schedule btl = function
       let btl' = schedule_blk n ibf btl in
       do_schedule btl' blks
 
-let btl_scheduler btl =
+let btl_scheduler f =
+  let btl = f.fn_code in
   (*debug_flag := true;*)
   let btl' = do_schedule btl (PTree.elements btl) in
+  debug "Scheduled BTL Code:\n";
+  print_btl_code stderr btl';
   (*debug_flag := false;*)
   btl'

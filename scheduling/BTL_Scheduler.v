@@ -7,6 +7,8 @@ Require Import Errors Linking BTL_SEtheory.
 (** External oracle *)
 Axiom scheduler: BTL.function -> BTL.code.
 
+Extract Constant scheduler => "BTLScheduleraux.btl_scheduler".
+
 (* a specification of the verification to do on each function *)
 Record match_function (f1 f2: BTL.function): Prop := {
   preserv_fnsig: fn_sig f1 = fn_sig f2;
