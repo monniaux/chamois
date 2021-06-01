@@ -119,6 +119,7 @@ let init () =
                    else Machine.rv32
     | "kvx" -> if Configuration.os = "cos" then Machine.kvxcos
                else if Configuration.os = "mbr" then Machine.kvxmbr
+               else if Configuration.os = "elf" then Machine.kvxelf
                else (Printf.eprintf "Configuration OS = %s\n" Configuration.os;
                  failwith "Wrong OS configuration for KVX")
     | "aarch64" -> if Configuration.abi = "apple"

@@ -91,6 +91,7 @@ val rv32 : t
 val rv64 : t
 val kvxmbr : t
 val kvxcos : t
+val kvxelf : t
 val aarch64 : t
 val aarch64_apple : t
 

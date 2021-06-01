@@ -287,6 +287,8 @@ let kvxmbr =
   { kvxbase with has_non_trapping_loads = true;
 }
 
+let kvxelf = kvxmbr
+
 let aarch64 =
   { i32lpll64 with name = "aarch64";
                    struct_passing_style = SP_ref_callee; (* Wrong *)
