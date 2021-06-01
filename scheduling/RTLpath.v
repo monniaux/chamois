@@ -28,8 +28,6 @@ Require Import Op Registers.
 Require Import RTL Linking.
 Require Import Lia.
 
-Declare Scope option_monad_scope.
-
 Notation "'SOME' X <- A 'IN' B" := (match A with Some X => B | None => None end)
          (at level 200, X ident, A at level 100, B at level 200)
          : option_monad_scope.

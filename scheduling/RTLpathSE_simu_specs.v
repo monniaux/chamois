@@ -106,13 +106,12 @@ with hsmem_proj hm :=
   | HSstore hm chk addr hl hv _ => Sstore (hsmem_proj hm) chk addr (hsval_list_proj hl) (hsval_proj hv)
   end.
 
-Declare Scope hse.
-Local Open Scope hse.
-
-
 (** We use a Notation instead a Definition, in order to get more automation "for free" *)
 Notation "'seval_hsval' ge sp hsv" := (seval_sval ge sp (hsval_proj hsv))
   (only parsing, at level 0, ge at next level, sp at next level, hsv at next level): hse.
+
+Local Open Scope hse.
+
 Notation "'seval_list_hsval' ge sp lhv" := (seval_list_sval ge sp (hsval_list_proj lhv))
   (only parsing, at level 0, ge at next level, sp at next level, lhv at next level): hse.
 Notation "'seval_hsmem' ge sp hsm" := (seval_smem ge sp (hsmem_proj hsm))
@@ -310,7 +309,6 @@ End HFINAL_REFINES.
 Section FAKE_HSVAL.
 (* BEGIN "fake" hsval without real hash-consing *)
 (* TODO: 
-  1) put these definitions elsewhere ? in RTLpathSE_simu_specs.v ? 
   2) reuse these definitions in hSinput, hSop, etc 
      in order to factorize proofs ?
 *)
