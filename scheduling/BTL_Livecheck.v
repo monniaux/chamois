@@ -126,6 +126,18 @@ Definition liveness_checker (f: BTL.function): res unit :=
   | false => Error (msg "BTL_Livecheck: liveness_checker failed")
   end.
 
+Lemma liveness_checker_correct f n ibf:
+  liveness_checker f = OK tt ->
+  f.(fn_code)!n = Some ibf ->
+  iblock_checker f.(fn_code) ibf.(entry) ibf.(input_regs) = Some tt.
+Proof.
+  unfold liveness_checker.
+  destruct list_iblock_checker eqn:EQL; try congruence.
+  intros _ P. exploit list_iblock_checker_correct; eauto.
+  - eapply PTree.elements_correct; eauto.
+  - simpl; auto.
+Qed.
+
 Definition liveness_ok_function (f: BTL.function): Prop := liveness_checker f = OK tt.
 
 (** TODO: adapt stuff RTLpathLivegenproof *)
