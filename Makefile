@@ -144,7 +144,7 @@ BACKEND=\
   Allnontrap.v Allnontrapproof.v \
   Allocation.v Allocationproof.v \
   Tunneling.v Tunnelingproof.v \
-  RTLTunneling.v \
+  RTLTunneling.v RTLTunnelingproof.v \
   Linear.v Lineartyping.v \
   Linearize.v Linearizeproof.v \
   CleanupLabels.v CleanupLabelsproof.v \
