@@ -410,6 +410,7 @@ let define_problem (opweights : opweights) seqa =
   let simple_deps = get_simple_dependencies opweights seqa in
   { max_latency = -1;
     resource_bounds = opweights.pipelined_resource_bounds;
+    live_regs_entry = Regset.empty; (* PLACEHOLDER *)
     instruction_usages = Array.map (resources_of_instruction opweights) (Array.map fst seqa);
     latency_constraints =
       (* if (use_alias_analysis ())
@@ -439,7 +440,8 @@ let prepass_scheduler_by_name name problem early_ones =
   | "zigzag" -> zigzag_scheduler problem early_ones
   | _ -> scheduler_by_name name problem
   
-let schedule_sequence (seqa : (instruction*Regset.t) array) =
+let schedule_sequence (seqa : (instruction*Regset.t) array)
+  (live_regs_entry : Registers.Regset.t)=
   let opweights = OpWeights.get_opweights () in
   try
     if (Array.length seqa) <= 1

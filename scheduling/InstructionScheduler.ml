@@ -33,6 +33,7 @@ type latency_constraint = {
 type problem = {
   max_latency : int;
   resource_bounds : int array;
+  live_regs_entry : Registers.Regset.t;
   instruction_usages : int array array;
   latency_constraints : latency_constraint list;
   };;
@@ -438,6 +439,7 @@ let reverse_problem problem =
   {
     max_latency = problem.max_latency;
     resource_bounds = problem.resource_bounds;
+    live_regs_entry = Registers.Regset.empty; (* PLACEHOLDER *)
     instruction_usages = Array.init (nr_instructions + 1)
       (fun i ->
         if i=0

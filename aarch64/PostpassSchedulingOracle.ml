@@ -507,6 +507,7 @@ let build_problem bb =
   {
     max_latency = -1;
     resource_bounds = opweights.pipelined_resource_bounds;
+    live_regs_entry = Registers.Regset.empty; (* PLACEHOLDER *)
     instruction_usages = instruction_usages bb;
     latency_constraints = latency_constraints bb;
   }

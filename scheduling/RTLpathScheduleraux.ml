@@ -72,6 +72,11 @@ let get_superblocks code entry pm typing =
     lsb
 end
 
+(* PLACEHOLDER *)
+let get_live_regs_entry (sb : superblock) =
+  Registers.Regset.empty
+  
+
 (* TODO David *)
 let schedule_superblock sb code =
   if not !Clflags.option_fprepass
@@ -90,6 +95,7 @@ let schedule_superblock sb code =
          match predicted_successor ii with
          | Some _ -> 0
          | None -> 1 in
+    let live_regs_entry = get_live_regs_entry sb in
     match PrepassSchedulingOracle.schedule_sequence
             (Array.map (fun i ->
                  (match PTree.get i code with
@@ -98,7 +104,8 @@ let schedule_superblock sb code =
                  (match PTree.get i sb.liveins with
                  | Some s -> s
                  | None -> Regset.empty))
-               (Array.sub sb.instructions 0 (nr_instr-trailer_length))) with
+               (Array.sub sb.instructions 0 (nr_instr-trailer_length)))
+            live_regs_entry with
     | None -> sb.instructions
     | Some order ->
        let ins' =
