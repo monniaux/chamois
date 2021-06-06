@@ -393,7 +393,9 @@ exécution symbolique que le bloc `ib1` est simulé par `ib2` modulo
 `TRANSFER` sur l'entrée `pc` se ramène à montrer `ib1[TRANSFER]` avec
 `TRANSFER(pc); ib2` pour la simulation symbolique usuelle.
  
- Ci-dessus `ib1[TRANSFER]` dit qu'on a appliqué `TRANSFER(pc')` sur chacune des sorties `pc'` de `ib1`.
+Ci-dessus `ib1[TRANSFER]` dit qu'on a appliqué `TRANSFER(pc')` sur chacune des sorties `pc'` de `ib1`.
+
+**REM** pour que ce soit correct, il faut sans doute vérifier une condition du style `ok(ib1) => ok(ib1[TRANSFER])`...
 
 ## Support of SSA-optimizations
 
