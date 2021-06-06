@@ -37,6 +37,7 @@ Require Import Values Memory Events Globalenvs Smallstep.
 Require Import Locations Conventions.
 Require Stacklayout.
 Require Import OptionMonad Asm.
+Require Import Lia.
 Require Export Asm.
 
 Local Open Scope option_monad_scope.
@@ -437,7 +438,7 @@ Qed.
 Lemma size_positive (b:bblock): size b > 0.
 Proof.
   unfold size. destruct b as [hd bdy ex cor]. cbn.
-  destruct ex; destruct bdy; try (apply to_nat_pos; rewrite Nat2Z.id; cbn; omega);
+  destruct ex; destruct bdy; try (apply to_nat_pos; rewrite Nat2Z.id; cbn; lia);
   unfold non_empty_bblockb in cor; simpl in cor.
   inversion cor.
 Qed.

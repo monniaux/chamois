@@ -121,7 +121,7 @@ module Printer(Target:TARGET) =
           let sec =
             match C2C.atom_sections name with
             | [s] -> s
-            |  _  -> Section_data (true, false)
+            |  _  -> Section_data (Init, false)  (* FIX Sylvain: not sure of this fix *) 
           and align =
             match C2C.atom_alignof name with
             | Some a -> a
