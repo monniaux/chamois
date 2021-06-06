@@ -96,15 +96,15 @@ let get_live_regs_entry (sb : superblock) code =
       | Icall (_, fn, args, dest, _) ->
          List.fold_left (fun set reg -> Registers.Regset.add reg set)
            ((match fn with
-             | Coq_inl reg -> (Registers.Regset.add reg)
-             | Coq_inr _ -> (fun x -> x))
+             | Datatypes.Coq_inl reg -> (Registers.Regset.add reg)
+             | Datatypes.Coq_inr _ -> (fun x -> x))
               (Registers.Regset.remove dest regset))
            args
       | Itailcall (_, fn, args) ->
          List.fold_left (fun set reg -> Registers.Regset.add reg set)
            (match fn with
-            | Coq_inl reg -> (Registers.Regset.add reg regset)
-            | Coq_inr _ -> regset)
+            | Datatypes.Coq_inl reg -> (Registers.Regset.add reg regset)
+            | Datatypes.Coq_inr _ -> regset)
            args
       | Ibuiltin (_, args, dest, _) ->
          List.fold_left (fun set reg ->
@@ -112,7 +112,8 @@ let get_live_regs_entry (sb : superblock) code =
            | AST.BA r -> Registers.Regset.add r set
            | _ -> set)
            (match dest with
-            | AST.BR r -> Registers.Regset.remove r regset)
+            | AST.BR r -> Registers.Regset.remove r regset
+            | _ -> regset)
            args
       | Icond (_, args, _, _, _) ->
          List.fold_left (fun set reg ->
