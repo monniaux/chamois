@@ -57,7 +57,8 @@ int main() {
   for(int i=0; i<1000; i++) {    
     uint32_t x = dm_biased_random_uint32();
     uint32_t y = dm_biased_random_uint32();
-
+    if (y == 0) continue;
+    
     cycle_t cycle_a, cycle_b, cycle_c;
     
     uint32_t q1, q2;
@@ -68,7 +69,7 @@ int main() {
     cycle_c = get_cycle();
 
     if(q1 != q2) {
-      printf("%u %u\n", q1, q2);
+      printf("ERREUR %u %u\n", q1, q2);
     }
     
     time_native += cycle_b - cycle_a;
