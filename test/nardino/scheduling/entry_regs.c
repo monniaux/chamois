@@ -1,7 +1,10 @@
 #include <stdio.h>
 
 int f(int n) {
-	return n;
+	if (n > 0) 
+		return 42;
+	else
+		return n;
 }
 
 
