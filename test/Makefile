@@ -1,12 +1,13 @@
 include ../Makefile.config
 
-#DIRS=c compression raytracer spass regression
+#DIRS=c compression raytracer spass regression abi
 
 # Kalray note - removing compression, raytracer and spass that cannot be executed by the simulator in reasonable time
+# TODO: abi for Kalray ?
 ifeq ($(ARCH),kvx)
 	DIRS=c regression
 else
-	DIRS=c compression raytracer spass regression
+	DIRS=c compression raytracer spass regression abi
 endif
 
 ifeq ($(CLIGHTGEN),true)
