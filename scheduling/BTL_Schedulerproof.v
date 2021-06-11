@@ -22,10 +22,12 @@ Hypothesis TRANSL: match_prog prog tprog.
 Let pge := Genv.globalenv prog.
 Let tpge := Genv.globalenv tprog.
 
+Inductive match_states (s1 s2: BTL.state): Prop :=. (* STUB *)
+
 Theorem transf_program_correct:
   forward_simulation (fsem prog) (fsem tprog).
 Proof.
-  eapply forward_simulation_step with equiv_state. (* lock-step with respect to equiv_states *)
+  eapply forward_simulation_step with match_states. (* lock-step with respect to match_states *)
 Admitted.
 
 End PRESERVATION.
