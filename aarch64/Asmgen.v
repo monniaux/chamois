@@ -20,7 +20,6 @@ Require Import Errors AST Integers Floats Op.
 Require Import Locations Compopts.
 Require Import Mach Asm Asmblock Asmblockgen Machblockgen PostpassScheduling.
 
-
 Local Open Scope error_monad_scope.
 
 (** Functions called by the Asmexpand ocaml file, inspired and adapted from Asmblockgen.v *)

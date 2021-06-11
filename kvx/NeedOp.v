@@ -18,6 +18,7 @@ Require Import AST Integers Floats.
 Require Import Values Memory Globalenvs.
 Require Import Op RTL.
 Require Import NeedDomain.
+Require Import Lia.
 
 (** Neededness analysis for RISC-V operators *)
 
@@ -405,8 +406,8 @@ Lemma operation_is_redundant_sound:
   vagree v arg1' nv.
 Proof.
   intros. destruct op; cbn in *; try discriminate; inv H1; FuncInv; subst.
-- apply sign_ext_redundant_sound; auto. omega.
-- apply sign_ext_redundant_sound; auto. omega.
+- apply sign_ext_redundant_sound; auto. lia.
+- apply sign_ext_redundant_sound; auto. lia.
 - apply andimm_redundant_sound; auto.
 - apply orimm_redundant_sound; auto.
 Qed.

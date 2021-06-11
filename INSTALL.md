@@ -34,12 +34,21 @@ Install dependencies available through opam
 opam install coq menhir
 ```
 
+Note: it may happen that a newer version of Coq is not supported yet.
+You may downgrade to solve the problem:
+```
+opam pin add coq 8.11.0 # example of Coq version
+```
+
 ## Compilation
 Pre-compilation configure replace the placeholder with your desired platform
 (for Kalray Coolidge it is `kvx-cos`)
 ```
-./configure <platform>
+./configure -prefix ~/.usr <platform>
 ```
+
+`PREFIX` is where CompCert will be installed after `make install`
+
 If using Kalray's platform, make sure that the kvx tools are on your path
 Compile (adapt -j# to the number of cores and available RAM)
 ```
@@ -48,7 +57,7 @@ make install
 ```
 
 ## Utilization
-`ccomp` binaries are installed at `$(HOME)/.usr/bin`
+`ccomp` binaries are installed at `$(PREFIX)/bin`
 Make sure to add that to your path to ease its use
 Now you may use it like a regular compiler
 ```
