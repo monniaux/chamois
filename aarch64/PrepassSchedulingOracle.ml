@@ -201,6 +201,7 @@ let get_simple_dependencies (opweights : opweights) (seqa : (instruction*Regset.
     end seqa;
   !latency_constraints;;
 
+
 let get_pressure_deltas (seqa : (instruction * Regset.t) array)
   (typing : RTLtyping.regenv)
     : int array array =
@@ -459,7 +460,8 @@ let define_problem (opweights : opweights) (live_entry_regs : Regset.t)
     resource_bounds = opweights.pipelined_resource_bounds;
     live_regs_entry = live_entry_regs;
     typing = typing;
-    instruction_usages = Array.map (resources_of_instruction opweights) (Array.map fst seqa);
+    pressure_deltas = get_pressure_deltas seqa typing;
+      instruction_usages = Array.map (resources_of_instruction opweights) (Array.map fst seqa);
     latency_constraints =
       (* if (use_alias_analysis ())
       then (get_alias_dependencies seqa) @ simple_deps

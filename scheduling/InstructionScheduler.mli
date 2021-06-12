@@ -29,6 +29,10 @@ type problem = {
     typing : RTLtyping.regenv;
     (** Register type map. *)
     
+    pressure_deltas : int array array;
+    (** At index (i, j), the pressure delta for instruction i, for
+    register class j. *)
+    
     instruction_usages: int array array;
     (** At index {i i} the vector of resources used by instruction number {i i}. It must be the same length as [resource_bounds] *)
 
