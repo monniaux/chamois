@@ -509,7 +509,7 @@ let build_problem bb =
     resource_bounds = opweights.pipelined_resource_bounds;
     live_regs_entry = Registers.Regset.empty; (* unused here *)
     typing = (fun x -> AST.Tint);                (* unused here *)
-    pressure_deltas = [| [| |] |] ;
+    reference_counting = None;
     instruction_usages = instruction_usages bb;
     latency_constraints = latency_constraints bb;
   }
