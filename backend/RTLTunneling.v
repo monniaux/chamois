@@ -25,6 +25,7 @@ Definition UF := PTree.t (node * Z).
 
 (* The oracle returns a map of "nop" node to their target with a distance (ie the number of the "nop" node on the path) to the target. *)
 Axiom branch_target: RTL.function -> UF.
+Extract Constant branch_target => "RTLTunnelingaux.branch_target".
 (* TODO: add an extraction command to link branch_target with its implementation *)
 
 Local Open Scope error_monad_scope.

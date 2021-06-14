@@ -149,6 +149,11 @@ Definition match_prog (p tp: program) :=
    *     `p` et `tp` sont les programmes donc on doit dire s'ils match
    *)
 
+ (**) Lemma transf_program_match:
+  forall prog tprog, transf_program prog = OK tprog -> match_prog prog tprog.
+Proof.
+  intros. eapply match_transform_partial_program_contextual; eauto.
+Qed.
 
 
 Section PRESERVATION.
