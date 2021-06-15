@@ -13,6 +13,8 @@ type print_result = Noprint | Print of string;;
 type when_triggered = Always | Option of string;;
 type needs_require = Require | NoRequire;;
 
+let rtl_tunneling = PARTIAL, Always, Require, (Some "RTL Branch Tunneling"), "RTLTunneling"
+
 (* FIXME - The gestion of NoRequire is a bit ugly right now. *)
 let rtl_passes =
 [|
@@ -47,7 +49,7 @@ PARTIAL, (Option "optim_move_loop_invariants"), NoRequire, (Some "CSE3 for LICM"
 PARTIAL, (Option "optim_move_loop_invariants"), NoRequire, (Some "Redundancy elimination for LICM"), "Deadcode";
 TOTAL, (Option "all_loads_nontrap"), Require, None, "Allnontrap";
 PARTIAL, Always, Require, (Some "Unused globals"), "Unusedglob";
-PARTIAL, Always, Require, (Some "RTL Branch Tunneling"), "RTLTunneling"
+rtl_tunneling;
 |];;
 
 let post_rtl_passes =
