@@ -76,12 +76,17 @@ end
  ** [(r,(t, n)], where [r] is a pseudo-register (Registers.reg),
  ** [t] is its class (according to [typing]), and [n] the number of
  ** times it's referenced as an argument in instructions of [seqa] ;
- ** and an arrray containg the argument regset of each instruction *)
+ ** and an arrray containg the list of regs referenced by each
+ ** instruction, with a boolean to know whether it's as arg or dest *)
 let reference_counting (seqa : (instruction * Regset.t) array)
       (out_regs : Registers.Regset.t) (typing : RTLtyping.regenv) :
-      (Registers.reg, int * int) Hashtbl.t * Registers.reg list array =
+      (Registers.reg, int * int) Hashtbl.t *
+        (Registers.reg * bool) list  array =
   let retl = Hashtbl.create 42 in
   let retr = Array.make (Array.length seqa) [] in
+  (* retr.(i) : (r, b) -> (r', b') -> ...
+     where b = true if seen as arg, false if seen as dest
+   *)
   List.iter (fun reg ->
       Hashtbl.add retl
         reg (Machregsaux.class_of_type (typing reg), 1)
@@ -92,35 +97,53 @@ let reference_counting (seqa : (instruction * Regset.t) array)
     | None -> Hashtbl.add retl reg (Machregsaux.class_of_type
                                     (typing reg), 1)
   in
+  let map_true = List.map (fun r -> r, true) in
   Array.iteri (fun i  (ins, _) ->
       match ins with
-      | Iop(_,args,_,_) | Iload(_,_,_,args,_,_)
+      | Iop(_,args,dest,_) | Iload(_,_,_,args,dest,_) ->
+         List.iter (add_reg) args;
+         retr.(i) <- (dest, false)::(map_true args)
       | Icond(_,args,_,_,_) ->
          List.iter (add_reg) args;
-         retr.(i) <- args
+         retr.(i) <- map_true args
       | Istore(_,_,args,src,_) ->
          List.iter (add_reg) args;
          add_reg src;
-         retr.(i) <- src::args
-      | Icall(_,fn,args,_,_) | Itailcall(_,fn,args) ->
+         retr.(i) <- (src, true)::(map_true args)
+      | Icall(_,fn,args,dest,_) ->
          List.iter (add_reg) args;
          retr.(i) <- (match fn with
                      | Datatypes.Coq_inl reg ->
                         add_reg reg;
-                        reg::args
-                     | _ -> args)
-      | Ibuiltin(_,args,_,_) ->
+                        (dest,false)::(reg, true)::(map_true args)
+                     | _ -> (dest,false)::(map_true args))
+
+        | Itailcall(_,fn,args) ->
+         List.iter (add_reg) args;
+         retr.(i) <- (match fn with
+                     | Datatypes.Coq_inl reg ->
+                        add_reg reg;
+                        (reg, true)::(map_true args)
+                     | _ -> map_true args)
+      | Ibuiltin(_,args,dest,_) ->
          let rec bar = function
            | AST.BA r -> add_reg r;
-                        retr.(i) <- r::retr.(i)
+                        retr.(i) <- (r, true)::retr.(i)
            | AST.BA_splitlong  (hi, lo) | AST.BA_addptr (hi, lo) ->
               bar hi; bar lo
            | _ -> ()
          in
-         List.iter (bar) args
+         List.iter (bar) args;
+         let rec bad = function
+           | AST.BR r -> retr.(i) <- (r, false)::retr.(i)
+           | AST.BR_splitlong (hi, lo) ->
+              bad hi; bad lo
+           | _ -> ()
+         in
+         bad dest;
       | Ijumptable (reg,_) | Ireturn (Some reg) ->
          add_reg reg;
-         retr.(i) <- [reg]
+         retr.(i) <- [reg, true]
       | _ -> ()
     ) seqa;
   retl, retr

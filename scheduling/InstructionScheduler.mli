@@ -30,7 +30,7 @@ type problem = {
     (** Register type map. *)
     
     reference_counting : ((Registers.reg, int * int) Hashtbl.t
-                       * (Registers.reg list array)) option;
+                       * ((Registers.reg * bool) list array)) option;
     (** See RTLpathScheduleraux.reference_counting. *)
     
     instruction_usages: int array array;
