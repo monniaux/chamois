@@ -146,20 +146,20 @@ let reference_counting (seqa : (instruction * Regset.t) array)
          retr.(i) <- [reg, true]
       | _ -> ()
     ) seqa;
-  print_string "mentions\n";
-  Array.iteri (fun i l ->
-      print_int i;
-      print_string ": [";
-      List.iter (fun (r, b) ->
-          print_int (Camlcoq.P.to_int r);
-          print_string ":";
-          print_string (if b then "a:" else "d");
-          if b then print_int (snd (Hashtbl.find retl r));
-          print_string ", "
-        ) l;
-      print_string "]\n";
-      flush stdout;
-    ) retr;
+  (* print_string "mentions\n";
+   * Array.iteri (fun i l ->
+   *     print_int i;
+   *     print_string ": [";
+   *     List.iter (fun (r, b) ->
+   *         print_int (Camlcoq.P.to_int r);
+   *         print_string ":";
+   *         print_string (if b then "a:" else "d");
+   *         if b then print_int (snd (Hashtbl.find retl r));
+   *         print_string ", "
+   *       ) l;
+   *     print_string "]\n";
+   *     flush stdout;
+   *   ) retr; *)
   retl, retr
 
   
