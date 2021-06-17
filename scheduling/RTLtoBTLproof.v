@@ -743,7 +743,7 @@ Theorem transf_program_correct:
 Proof.
   eapply compose_forward_simulations.
   - eapply transf_program_correct_cfg.
-  - eapply cfgsem2fsem.
+  - eapply cfgsem2fsem. eauto.
 Admitted.
 
 End BTL_SIMULATES_RTL.
