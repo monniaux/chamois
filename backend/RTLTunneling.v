@@ -19,7 +19,7 @@ Require Import Coqlib Maps Errors.
 Require Import AST.
 Require Import RTL.
 
-(* This is a port of tunneling for LTL. See Tunneling.v *)
+(* This is a port of tunneling for LTL. See LTLTunneling.v *)
 
 Definition UF := PTree.t (node * Z).
 

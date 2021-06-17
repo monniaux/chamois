@@ -143,7 +143,7 @@ BACKEND=\
   FirstNop.v FirstNopproof.v \
   Allnontrap.v Allnontrapproof.v \
   Allocation.v Allocationproof.v \
-  Tunneling.v Tunnelingproof.v \
+  LTLTunneling.v LTLTunnelingproof.v \
   RTLTunneling.v RTLTunnelingproof.v \
   Linear.v Lineartyping.v \
   Linearize.v Linearizeproof.v \

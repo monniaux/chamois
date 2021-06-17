@@ -17,7 +17,7 @@ Require Import Coqlib Maps Errors.
 Require Import AST Linking.
 Require Import Values Memory Events Globalenvs Smallstep.
 Require Import Op Locations LTL.
-Require Import Tunneling.
+Require Import LTLTunneling.
 
 Local Open Scope nat.
 

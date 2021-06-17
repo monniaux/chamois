@@ -15,7 +15,7 @@
 This file implements the [branch_target] oracle that identifies "nop" branches in a LTL function,
 and computes their target node with the distance (ie the number of cummulated nops) toward this target.
 
-See [Tunneling.v]
+See [LTLTunneling.v]
 
 *)
 
