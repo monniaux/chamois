@@ -1,5 +1,7 @@
 include ../Makefile.config
 
+.PRECIOUS: .s
+
 CFLAGS=-O1 -Wall
 
 ifeq ($(ARCH),x86)
