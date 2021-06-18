@@ -80,7 +80,6 @@ Lemma match_stack_equiv stk1 stk2:
   forall stk3, list_forall2 equiv_stackframe stk2 stk3 -> 
   list_forall2 match_stackframes stk1 stk3.
 Proof.
-  (*Local Hint Resolve match_stackframes_equiv: core.*)
   induction 1; intros stk3 EQ; inv EQ; constructor; eauto.
   inv H3; inv H; econstructor; eauto.
   intros; rewrite <- EQUIV; auto.
@@ -297,17 +296,13 @@ Qed.
 
 End SYMBOLIC_CTX.
 
-Lemma iblock_step_eqregs sp ib:
-  forall rs rs'
+Lemma iblock_step_eqregs stk sp f ib:
+  forall rs rs' m s t
   (EQREGS: forall r, rs # r = rs' # r)
-  fin m rs2 m2 (ISTEP: iblock_istep tpge sp rs m ib rs2 m2 (Some fin)),
-  iblock_istep tpge sp rs' m ib rs2 m2 (Some fin).
+  (STEP: iblock_step tr_inputs tpge stk f sp rs m ib s t),
+  iblock_step tr_inputs tpge stk f sp rs' m ib s t.
 Proof.
-  induction ib; intros; inv ISTEP.
-  - 
-    admit.
-  - econstructor; eauto.
-  - econstructor. eapply IHib1; eauto.
+
 Admitted.
 
 Lemma iblock_step_simulation stk1 stk2 f1 f2 sp rs rs' m ibf t s pc
@@ -325,9 +320,7 @@ Proof.
   exploit symbolic_simu_correct; repeat (eauto; simpl).
   intros (s' & STEP2 & MS).
   exists ib2; exists s'. repeat split; auto.
-  destruct STEP2 as (rs2 & m2 & fin & ISTEP2 & FSTEP2).
-  unfold iblock_step. exists rs2; exists m2; exists fin.
-  split; auto.
+  eapply iblock_step_eqregs; eauto.
 Admitted.
 
 Local Hint Constructors step: core.
