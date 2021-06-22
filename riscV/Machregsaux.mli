@@ -15,5 +15,6 @@
 val is_scratch_register: string -> bool
 
 val class_of_type: AST.typ -> int
-
-val nr_regs: int array
+  
+(* Number of registers in each class *)
+val nr_regs : int array
