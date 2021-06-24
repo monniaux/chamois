@@ -81,6 +81,8 @@ val list_scheduler : problem -> solution option
 (** WIP : Same as list_scheduler, but schedules instructions which decrease
 register pressure when it gets too high. *)
 val reg_pres_scheduler : problem -> solution option
+
+val reg_pres_scheduler_bis : problem -> solution option
   
 (** Schedule the problem using the order of instructions without any reordering *)
 val greedy_scheduler : problem -> solution option
