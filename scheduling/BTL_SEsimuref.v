@@ -20,7 +20,7 @@ Record ristate :=
   { 
     (** [ris_smem] represents the current smem symbolic evaluations.
         (we also recover the history of smem in ris_smem)  *)
-    ris_smem: smem;
+    ris_smem:> smem;
     (** For the values in registers:
         1) we store a list of sval evaluations
         2) we encode the symbolic regset by a PTree + a boolean indicating the default sval
