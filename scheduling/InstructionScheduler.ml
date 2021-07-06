@@ -502,6 +502,8 @@ let reg_pres_scheduler (problem : problem) : solution option =
            * flush stdout; *)
           if avlregs <= regs_thresholds.(i)
           then (
+            if !Clflags.option_debug_compcert > 6 then
+              DebugPrint.debug "REGPRES: high pres class %d\n" i;
             let maybe = InstrSet.sched_CSR i ready usages in
             (* print_string "maybe\n";
              * print_int maybe;
