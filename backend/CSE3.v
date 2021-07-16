@@ -25,7 +25,6 @@ Record cse3params : Type :=
   mkcse3params
     { cse3_conditions : bool;
       cse3_operations : bool;
-      cse3_loads      : bool;
       cse3_trivial_ops: bool;
     }.
 
@@ -147,7 +146,6 @@ End PARAMS.
 Definition cmdline_params (_ : unit) :=
   {| cse3_conditions := Compopts.optim_CSE3_conditions tt;
      cse3_operations := true;
-     cse3_loads      := true;
      cse3_trivial_ops:= Compopts.optim_CSE3_trivial_ops tt |}.
 
 Definition transf_program p := param_transf_program (cmdline_params tt) p.
