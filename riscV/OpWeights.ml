@@ -66,7 +66,8 @@ module Rocket = struct
     | OEmayundef _ -> 0
     | _ -> 1
 
-  let resources_of_op (op : operation) (nargs : int) = resource_bounds
+  let resources_of_op (op : operation) (nargs : int) =
+    match op with OEmayundef _ -> [| 0 |] | _ -> resource_bounds
 
   let non_pipelined_resources_of_op (op : operation) (nargs : int) =
     match op with

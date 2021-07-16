@@ -41,8 +41,6 @@ Require Export Memdata.
 Require Export Memtype.
 Require Import Lia.
 
-Definition default_notrap_load_value (chunk : memory_chunk) := Vundef.
-
 
 (* To avoid useless definitions of inductors in extracted code. *)
 Local Unset Elimination Schemes.

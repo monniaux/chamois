@@ -87,11 +87,11 @@ Fixpoint seval_sval (ge: RTL.genv) (sp:val) (sv: sval) (rs0: regset) (m0: mem): 
       | NOTRAP =>
           SOME args <- seval_list_sval ge sp lsv rs0 m0 IN
           match (eval_addressing ge sp addr args) with
-          | None => Some (default_notrap_load_value chunk)
+          | None => Some Vundef
           | Some a =>
               SOME m <- seval_smem ge sp sm rs0 m0 IN
               match (Mem.loadv chunk m a) with
-              | None => Some (default_notrap_load_value chunk)
+              | None => Some Vundef
               | Some val => Some val
               end
           end
