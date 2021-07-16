@@ -24,6 +24,7 @@ Axiom preanalysis : typing_env -> RTL.function -> invariants * analysis_hints.
 Record cse3params : Type :=
   mkcse3params
     { cse3_conditions : bool;
+      cse3_trivial_ops : bool;
     }.
 
 Section PARAMS.
@@ -63,7 +64,7 @@ Definition subst_args fmap pc xl :=
   forward_move_l_b (PMap.get pc fmap) xl.
 
 Definition find_cond_in_fmap fmap pc cond args :=
-  if cse3_conditions params
+  if params.(cse3_conditions)
   then
     match PMap.get pc fmap with
     | Some rel =>
@@ -88,7 +89,7 @@ Definition param_transf_instr (fmap : PMap.t RB.t)
   match instr with
   | Iop op args dst s =>
     let args' := subst_args fmap pc args in
-    match (if (negb (Compopts.optim_CSE3_trivial_ops tt)) && (is_trivial_op op)
+    match (if (negb params.(cse3_trivial_ops)) && (is_trivial_op op)
            then None else find_op_in_fmap fmap pc op args') with
     | None => Iop op args' dst s
     | Some src => Iop Omove (src::nil) dst s
@@ -142,7 +143,7 @@ Definition param_transf_program (p: program) : res program :=
 End PARAMS.
 
 Definition cmdline_params (_ : unit) :=
-  mkcse3params
-    (Compopts.optim_CSE3_conditions tt).
+  {| cse3_conditions := Compopts.optim_CSE3_conditions tt;
+     cse3_trivial_ops := Compopts.optim_CSE3_trivial_ops tt |}.
 
 Definition transf_program p := param_transf_program (cmdline_params tt) p.
