@@ -526,7 +526,7 @@ let reg_pres_scheduler (problem : problem) : solution option =
                (vector_subtract usages.(maybe) current_resources;
                 result := maybe)
              else
-               if not !Clflags.option_regpres_temp
+               if not !Clflags.option_regpres_wait_window
                then
                  (InstrSet.iter (fun ins ->
                       if vector_less_equal usages.(ins) current_resources &&
@@ -565,7 +565,7 @@ let reg_pres_scheduler (problem : problem) : solution option =
              if !csr_b && !Clflags.option_debug_compcert > 6 then
                DebugPrint.debug "REGPRES: high pres class %d\n" i;
              csr_b := false;
-             if !Clflags.option_regpres_temp then
+             if !Clflags.option_regpres_wait_window then
                cnt := 0;
              List.iter (fun (r,b) ->
                  if b then
