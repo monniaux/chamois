@@ -349,8 +349,6 @@ let _ = fun x -> priority_list_scheduler INSTRUCTION_ORDER x;;
 
 (* A scheduler sensitive to register pressure *)
 let reg_pres_scheduler (problem : problem) : solution option =
-  DebugPrint.debug_flag := true;
-
   let nr_instructions = get_nr_instructions problem in
 
   if !Clflags.option_debug_compcert > 6 then
@@ -615,11 +613,9 @@ let reg_pres_scheduler (problem : problem) : solution option =
         if target_time > !final_time then
           final_time := target_time) predecessors.(nr_instructions);
     times.(nr_instructions) <- !final_time;
-    DebugPrint.debug_flag := false;
     Some times
   with Exit ->
     DebugPrint.debug "reg_pres_sched failed\n";
-    DebugPrint.debug_flag := false;
     None
               
 ;;
@@ -628,7 +624,6 @@ let reg_pres_scheduler (problem : problem) : solution option =
 (********************************************************************)
 
 let reg_pres_scheduler_bis (problem : problem) : solution option =
-  DebugPrint.debug_flag := true;
   Printf.printf "\nNEW\n\n";
   let nr_instructions = get_nr_instructions problem in
   let successors = get_successors problem
@@ -814,11 +809,9 @@ let reg_pres_scheduler_bis (problem : problem) : solution option =
         if target_time > !final_time then
           final_time := target_time) predecessors.(nr_instructions);
     times.(nr_instructions) <- !final_time;
-    DebugPrint.debug_flag := false;
     Some times
   with Exit ->
     DebugPrint.debug "reg_pres_sched failed\n";
-    DebugPrint.debug_flag := false;
     None
               
 ;;
