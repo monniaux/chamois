@@ -624,7 +624,7 @@ let reg_pres_scheduler (problem : problem) : solution option =
 (********************************************************************)
 
 let reg_pres_scheduler_bis (problem : problem) : solution option =
-  Printf.printf "\nNEW\n\n";
+  (* Printf.printf "\nNEW\n\n"; *)
   let nr_instructions = get_nr_instructions problem in
   let successors = get_successors problem
   and predecessors = get_predecessors problem
