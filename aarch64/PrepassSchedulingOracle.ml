@@ -482,7 +482,8 @@ let schedule_sequence (seqa : (instruction*Regset.t) array)
                    | Icond _ -> true
                    | _ -> false) seqa) with
       | None -> Printf.printf "no solution in prepass scheduling\n";
-                None
+                Stdlib.exit 1
+               (* TODO None *)
       | Some solution ->
          let positions = Array.init nr_instructions (fun i -> i) in
          Array.sort (fun i j ->
