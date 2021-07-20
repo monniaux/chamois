@@ -152,15 +152,10 @@ BACKEND=\
   Mach.v \
   Bounds.v Stacklayout.v Stacking.v Stackingproof.v \
   Asm.v Asmgen.v Asmgenproof.v Asmaux.v \
-	RTLpathSE_simplify.v BTL_SEsimplify.v \
+	BTL_SEsimplify.v \
   $(BACKENDLIB)
 
 SCHEDULING= \
-  RTLpathLivegenproof.v    RTLpathSE_simu_specs.v \
-  RTLpathLivegen.v         RTLpathSE_impl.v \
-  RTLpathproof.v           RTLpathSE_theory.v \
-  RTLpathSchedulerproof.v  RTLpath.v \
-  RTLpathScheduler.v       RTLpathWFcheck.v \
   BTL.v BTLmatchRTL.v BTLtoRTL.v BTLtoRTLproof.v RTLtoBTL.v RTLtoBTLproof.v \
   BTL_Livecheck.v BTL_Scheduler.v BTL_Schedulerproof.v\
 	BTL_SEtheory.v BTL_SEsimuref.v BTL_SEimpl.v

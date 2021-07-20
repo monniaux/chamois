@@ -1,5 +1,3 @@
-open RTL
-open Registers
 
 (* Do not do anything *)
-let schedule_sequence (seqa : (instruction*Regset.t) array) = None
+let schedule_sequence inst btl = None

@@ -231,13 +231,13 @@ Proof.
   - (* exec_load *)
     inv MIB. exists pc'; split; auto; constructor.
     apply plus_one. eapply exec_Iload; eauto.
-    erewrite <- eval_addressing_preserved; eauto.
-    intros; rewrite symbols_preserved; trivial.
+    all: erewrite <- eval_addressing_preserved; eauto;
+         intros; rewrite symbols_preserved; trivial.
   - (* exec_store *)
     inv MIB. exists pc'; split; auto; constructor.
     apply plus_one. eapply exec_Istore; eauto.
-    erewrite <- eval_addressing_preserved; eauto.
-    intros; rewrite symbols_preserved; trivial.
+    all: erewrite <- eval_addressing_preserved; eauto;
+         intros; rewrite symbols_preserved; trivial.
   - (* exec_seq_stop *)
     inv MIB; eauto.
   - (* exec_seq_continue *)
