@@ -60,7 +60,9 @@ let rec do_schedule btl = function
 let btl_scheduler f =
   let btl = f.fn_code in
   (*debug_flag := true;*)
-  let btl' = do_schedule btl (PTree.elements btl) in
+  let elts = PTree.elements btl in
+  find_last_reg elts;
+  let btl' = do_schedule btl elts in
   debug "Scheduled BTL Code:\n";
   print_btl_code stderr btl';
   (*debug_flag := false;*)
