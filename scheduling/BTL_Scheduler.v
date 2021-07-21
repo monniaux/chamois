@@ -113,7 +113,7 @@ Qed.
 
 Definition transf_function (f: BTL.function) :=
   let tf := BTL.mkfunction (fn_sig f) (fn_params f) (fn_stacksize f) (scheduler f) (fn_entrypoint f) in
-  (*do _ <- check_symbolic_simu f tf;*)
+  do _ <- check_symbolic_simu f tf;
   OK tf.
 
 Definition transf_fundef (f: fundef) : res fundef :=

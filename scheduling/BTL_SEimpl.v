@@ -613,7 +613,11 @@ Proof.
     { wlp_simplify; exploit is_move_operation_correct; eauto.
       intros (Hop & Hlsv); subst; simpl in *. inv REF.
       simplify_SOME z; erewrite H; eauto. }
-    wlp_simplify; inv REF. erewrite H0; eauto.
+    destruct (target_op_simplify _ _ _) eqn: Htarget_op_simp; wlp_simplify.
+    { destruct (eval_list_sval _ _) eqn: OKlist; try congruence.
+      rewrite <- H; exploit target_op_simplify_correct; eauto. }
+    inv REF; clear Htarget_op_simp.
+    intuition eauto.
   - (* Rload *)
     destruct trap; wlp_simplify; inv REF.
     + erewrite H0; eauto.
