@@ -12,4 +12,4 @@
 
 let expanse n ibf btl = btl
 
-let find_last_node_reg c = ()
+let find_last_reg c = ()
