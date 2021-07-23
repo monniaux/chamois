@@ -48,11 +48,15 @@ Proof.
     do 2 eexists; rewrite EVAL'. repeat (split; eauto).
     eapply set_reg_lessdef; eauto.
   - (* Bload *)
-    exploit (@eval_addressing_lessdef _ _ ge sp addr (rs ## args)); eauto.
-    intros (v2 & EVAL' & LESSDEF). exploit Mem.loadv_extends; eauto.
-    intros (v3 & LOAD' & LESSDEF').
-    do 2 eexists; rewrite EVAL', LOAD'. repeat (split; eauto).
-    eapply set_reg_lessdef; eauto.
+    inv LOAD.
+    + exploit (@eval_addressing_lessdef _ _ ge sp addr (rs ## args)); eauto.
+      intros (v2 & EVAL' & LESSDEF). exploit Mem.loadv_extends; eauto.
+      intros (v3 & LOAD' & LESSDEF'); autodestruct;
+      do 2 eexists; rewrite EVAL', LOAD';
+      repeat (split; eauto); eapply set_reg_lessdef; eauto.
+    + destruct (eval_addressing ge sp addr rs ## args) eqn:EQA;
+      repeat autodestruct; do 2 eexists;
+      repeat (split; eauto); eapply set_reg_lessdef; eauto.
   - (* Bstore *)
     exploit (@eval_addressing_lessdef _ _ ge sp addr (rs ## args)); eauto.
     intros (v2 & EVAL' & LESSDEF). exploit Mem.storev_extends; eauto.

@@ -354,7 +354,7 @@ Proof.
   - repeat econstructor; eauto.
   - repeat econstructor; eauto.
     erewrite args_eqregs; eauto.
-  - repeat econstructor; eauto.
+  - inv LOAD; repeat econstructor; eauto;
     erewrite args_eqregs; eauto.
   - repeat econstructor; eauto.
     erewrite args_eqregs; eauto.
