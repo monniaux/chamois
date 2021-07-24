@@ -1914,7 +1914,7 @@ Lemma transl_load_access2_correct_notrap2:
   Mem.loadv chunk m v = None ->
   exists rs',
      exec_straight ge (basics_to_code c) rs m (basics_to_code k) rs' m
-  /\ rs'#rd = concrete_default_notrap_load_value chunk
+  /\ rs'#rd = Vundef
   /\ forall r, r <> PC -> r <> RTMP -> r <> rd -> rs'#r = rs#r.
 Proof.
   intros until ro; intros ARGS IREGE INSTR TR EV LOAD. 
@@ -1963,7 +1963,7 @@ Lemma transl_load_access2XS_correct_notrap2:
   Mem.loadv chunk m v = None ->
   exists rs',
      exec_straight ge (basics_to_code c) rs m (basics_to_code k) rs' m
-  /\ rs'#rd = concrete_default_notrap_load_value chunk
+  /\ rs'#rd = Vundef
   /\ forall r, r <> PC -> r <> RTMP -> r <> rd -> rs'#r = rs#r.
 Proof.
   intros until ro; intros ARGS IREGE INSTR TR EV LOAD. 
@@ -2008,7 +2008,7 @@ Lemma transl_load_access_correct_notrap2:
   Mem.loadv chunk m v = None ->
   exists rs',
      exec_straight ge (basics_to_code c) rs m (basics_to_code k) rs' m
-  /\ rs'#rd = concrete_default_notrap_load_value chunk
+  /\ rs'#rd = Vundef
   /\ forall r, r <> PC -> r <> RTMP -> r <> rd -> rs'#r = rs#r.
 Proof.
   intros until v; intros INSTR TR EV LOAD. 
@@ -2185,7 +2185,7 @@ Lemma transl_load_correct_notrap2:
   Mem.loadv chunk m a = None ->
   exists rs',
      exec_straight ge (basics_to_code c) rs m (basics_to_code k) rs' m
-  /\ rs'#(preg_of dst) = (concrete_default_notrap_load_value chunk)
+  /\ rs'#(preg_of dst) = Vundef
   /\ forall r, r <> PC -> r <> RTMP -> r <> preg_of dst -> rs'#r = rs#r.
 Proof.
   intros until a; intros TR EV LOAD. destruct addr.

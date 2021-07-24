@@ -132,10 +132,10 @@ let print_instructions insts code =
   | None -> failwith "Did not get some"
   | Some thing -> thing
   in if (!debug_flag) then begin
-    debug "[ ";
+    debug "[\n";
     List.iter (
       fun n -> (PrintRTL.print_instruction stdout (P.to_int n, get_some @@ PTree.get n code))
-    ) insts; debug "]"
+    ) insts; debug "  ]"
   end
 
 let print_arrayp arr = begin

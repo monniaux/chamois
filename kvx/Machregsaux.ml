@@ -31,3 +31,5 @@ let class_of_type = function
   | AST.Tint | AST.Tlong 
   | AST.Tfloat | AST.Tsingle -> 0
   | AST.Tany32 | AST.Tany64 -> assert false
+
+let nr_regs = [| 59 |]
