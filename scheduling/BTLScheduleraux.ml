@@ -105,18 +105,20 @@ let apply_schedule bseq olast positions =
   build_iblock ibl
 
 let schedule_blk n ibf btl =
-  let bseq, olast = flatten_blk_basics ibf in
-  match schedule_sequence bseq btl with
-  | Some positions ->
-      debug "%d," (p2i n);
-      Array.iter (fun p -> debug "%d " p) positions;
-      debug "\n";
-      let new_ib = apply_schedule bseq olast positions in
-      let new_ibf =
-        { entry = new_ib; binfo = ibf.binfo; input_regs = ibf.input_regs }
-      in
-      PTree.set n new_ibf btl
-  | None -> btl
+  if not !Clflags.option_fprepass then btl
+  else
+    let bseq, olast = flatten_blk_basics ibf in
+    match schedule_sequence bseq btl with
+    | Some positions ->
+        debug "%d," (p2i n);
+        Array.iter (fun p -> debug "%d " p) positions;
+        debug "\n";
+        let new_ib = apply_schedule bseq olast positions in
+        let new_ibf =
+          { entry = new_ib; binfo = ibf.binfo; input_regs = ibf.input_regs }
+        in
+        PTree.set n new_ibf btl
+    | None -> btl
 
 let turn_all_loads_nontrap n ibf btl =
   if not !config.has_non_trapping_loads then btl
