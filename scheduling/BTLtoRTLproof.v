@@ -230,7 +230,8 @@ Proof.
     intros; rewrite symbols_preserved; trivial.
   - (* exec_load *)
     inv MIB. exists pc'; split; auto; constructor.
-    apply plus_one. eapply exec_Iload; eauto.
+    apply plus_one. inv LOAD.
+    eapply exec_Iload; eauto.
     all: erewrite <- eval_addressing_preserved; eauto;
          intros; rewrite symbols_preserved; trivial.
   - (* exec_store *)

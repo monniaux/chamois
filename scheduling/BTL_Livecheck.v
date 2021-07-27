@@ -546,12 +546,14 @@ Proof.
   - (* Bload *)
     erewrite <- eqlive_reg_listmem; eauto.
     try_simplify_someHyps; intros.
-    rewrite LOAD; eauto.
-    repeat econstructor.
-    apply eqlive_reg_update.
-    eapply eqlive_reg_monotonic; eauto.
-    intros r0; rewrite regset_add_spec. 
-    intuition.
+    destruct trap; inv LOAD;
+    rewrite EVAL, LOAD0 || (autodestruct; try rewrite LOAD0; auto).
+    all:
+      repeat econstructor;
+      apply eqlive_reg_update;
+      eapply eqlive_reg_monotonic; eauto;
+      intros r0; rewrite regset_add_spec; 
+      intuition.
   - (* Bstore *)
     erewrite <- eqlive_reg_listmem; eauto.
     rewrite <- (REGS src); auto.
