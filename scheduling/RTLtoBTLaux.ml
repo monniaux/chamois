@@ -67,7 +67,6 @@ let translate_function code entry join_points liveness =
         | Some s -> (
             match inst with
             | Icond (cond, lr, ifso, ifnot, info) ->
-                (* TODO gourdinl remove this *)
                 assert (s = ifnot);
                 next_nodes := !next_nodes @ non_predicted_successors inst psucc;
                 iinfo.pcond <- info;
@@ -100,7 +99,6 @@ let rtl2btl (f : RTL.coq_function) =
   let liveness = analyze f in
   let btl = translate_function code entry join_points liveness in
   let dm = PTree.map (fun n i -> n) btl in
-  (* TODO gourdinl move elsewhere *)
   (*debug_flag := true;*)
   debug "Entry %d\n" (p2i entry);
   debug "RTL Code: ";

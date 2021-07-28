@@ -116,16 +116,3 @@ let print_btl_code pp btl =
       (PTree.elements btl);
     fprintf pp "\n")
   else ()
-
-(* TODO gourdinl remove or adapt this?
-let print_function pp id f =
-  fprintf pp "%s(%a) {\n" (extern_atom id) regs f.fn_params;
-  let instrs = List.map (fun (n, i) -> i.entry) (PTree.elements f.fn_code) in
-  List.iter (print_iblock pp true "") instrs;
-  fprintf pp "}\n\n"
-
-let print_globdef pp (id, gd) =
-  match gd with Gfun (Internal f) -> print_function pp id f | _ -> ()
-
-let print_program pp (prog : BTL.program) =
-  List.iter (print_globdef pp) prog.prog_defs*)

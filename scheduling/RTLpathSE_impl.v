@@ -825,20 +825,6 @@ Local Hint Resolve hslocal_set_sreg_correct: wlp.
 
 (** ** Execution of one instruction *)
 
-(* TODO gourdinl
- * This is just useful for debugging fake values hashcode projection *)
-Fixpoint check_no_uhid lhsv :=
-  match lhsv with
-  | HSnil hc =>
-      DO b <~ phys_eq hc unknown_hid;;
-      assert_b (negb b) "fail no uhid";;
-      RET tt
-  | HScons hsv lhsv' hc =>
-      DO b <~ phys_eq hc unknown_hid;;
-      assert_b (negb b) "fail no uhid";;
-      check_no_uhid lhsv'
-  end.
-
 Definition cbranch_expanse (prev: hsistate_local) (cond: condition) (args: list reg): ?? (condition * list_hsval) :=
     match target_cbranch_expanse prev cond args with
     | Some (cond', vargs) => 

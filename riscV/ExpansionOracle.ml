@@ -24,7 +24,6 @@ open Asmgen
 
 (** Tools *)
 
-(** TODO gourdinl move to BTLcommonaux *)
 let rec iblock_to_list ib =
   match ib with
   | Bseq (ib1, ib2) -> iblock_to_list ib1 @ iblock_to_list ib2

@@ -107,7 +107,6 @@ let build_constraints_and_resources (opweights : opweights) insts btl =
           let rs = opweights.resources_of_store chk addr (List.length lr) in
           resources := rs :: !resources
       | Bcond (cond, lr, BF (Bgoto s, _), ibnot, _) ->
-          (* TODO gourdinl test with/out this line *)
           let live = (get_some @@ PTree.get s btl).input_regs in
           add_input_regs i (Regset.elements live);
           set_branch i;
