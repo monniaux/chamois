@@ -3,7 +3,7 @@
 (*             The Compcert verified compiler                  *)
 (*                                                             *)
 (*           Sylvain Boulmé  Grenoble-INP, VERIMAG             *)
-(*           TODO: Proper author information                   *)
+(*           Pierre Goutagny ENS-Lyon, VERIMAG                 *)
 (*                                                             *)
 (*  Copyright VERIMAG. All rights reserved.                    *)
 (*  This file is distributed under the terms of the INRIA      *)
@@ -16,7 +16,7 @@
 This file implements the core functions of the tunneling passes, for both RTL
 and LTL, by using a simplified CFG as a transparent interface
 
-See [LTLTunneling.v] and [RTLTunneling.v]
+See [LTLTunneling.v]/[LTLTunnelingaux.ml] and [RTLTunneling.v]/[RTLTunnelingaux.ml].
 
 *)
 
