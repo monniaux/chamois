@@ -3,6 +3,7 @@
 (*             The Compcert verified compiler                  *)
 (*                                                             *)
 (*           Sylvain Boulmé  Grenoble-INP, VERIMAG             *)
+(*           Pierre Goutagny ENS-Lyon, VERIMAG                 *)
 (*                                                             *)
 (*  Copyright VERIMAG. All rights reserved.                    *)
 (*  This file is distributed under the terms of the INRIA      *)
