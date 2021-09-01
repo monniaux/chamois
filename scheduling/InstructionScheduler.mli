@@ -31,7 +31,7 @@ type problem = {
     
     reference_counting : ((Registers.reg, int * int) Hashtbl.t
                        * ((Registers.reg * bool) list array)) option;
-    (** See RTLpathScheduleraux.reference_counting. *)
+    (** See BTLScheduleraux.reference_counting. *)
     
     instruction_usages: int array array;
     (** At index {i i} the vector of resources used by instruction number {i i}. It must be the same length as [resource_bounds] *)
