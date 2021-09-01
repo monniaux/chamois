@@ -28,12 +28,14 @@ Require Import Registers Op RTL.
 Require Import CSE3 CSE3analysis CSE3analysisproof.
 Require Import RTLtyping.
 
-
-Definition match_prog (p tp: RTL.program) :=
-  match_program (fun ctx f tf => transf_fundef f = OK tf) eq p tp.
+Section PARAMS.
+  Variable params : cse3params.
+  
+Definition param_match_prog (p tp: RTL.program) :=
+  match_program (fun ctx f tf => param_transf_fundef params f = OK tf) eq p tp.
 
 Lemma transf_program_match:
-  forall p tp, transf_program p = OK tp -> match_prog p tp.
+  forall p tp, param_transf_program params p = OK tp -> param_match_prog p tp.
 Proof.
   intros. eapply match_transform_partial_program; eauto.
 Qed.
@@ -41,7 +43,7 @@ Qed.
 Section PRESERVATION.
 
 Variables prog tprog: program.
-Hypothesis TRANSF: match_prog prog tprog.
+Hypothesis TRANSF: param_match_prog prog tprog.
 Let ge := Genv.globalenv prog.
 Let tge := Genv.globalenv tprog.
 
@@ -111,7 +113,7 @@ Lemma functions_translated:
   forall (v: val) (f: RTL.fundef),
   Genv.find_funct ge v = Some f ->
   exists tf,
-    Genv.find_funct tge v = Some tf /\ transf_fundef f = OK tf.
+    Genv.find_funct tge v = Some tf /\ param_transf_fundef params f = OK tf.
 Proof.
   apply (Genv.find_funct_transf_partial TRANSF).
 Qed.
@@ -120,7 +122,7 @@ Lemma function_ptr_translated:
   forall (b: block) (f: RTL.fundef),
   Genv.find_funct_ptr ge b = Some f ->
   exists tf,
-  Genv.find_funct_ptr tge b = Some tf /\ transf_fundef f = OK tf.
+  Genv.find_funct_ptr tge b = Some tf /\ param_transf_fundef params f = OK tf.
 Proof.
   apply (Genv.find_funct_ptr_transf_partial TRANSF).
 Qed.
@@ -139,7 +141,7 @@ Proof.
 Qed.
 
 Lemma sig_preserved:
-  forall f tf, transf_fundef f = OK tf -> funsig tf = funsig f.
+  forall f tf, param_transf_fundef params f = OK tf -> funsig tf = funsig f.
 Proof.
   destruct f; simpl; intros.
   - monadInv H.
@@ -154,7 +156,7 @@ Proof.
 Qed.
 
 Lemma stacksize_preserved:
-  forall f tf, transf_function f = OK tf -> fn_stacksize tf = fn_stacksize f.
+  forall f tf, param_transf_function params f = OK tf -> fn_stacksize tf = fn_stacksize f.
 Proof.
   unfold transf_function; destruct f; simpl; intros.
   monadInv H.
@@ -166,7 +168,7 @@ Proof.
 Qed.
 
 Lemma params_preserved:
-  forall f tf, transf_function f = OK tf -> fn_params tf = fn_params f.
+  forall f tf, param_transf_function params f = OK tf -> fn_params tf = fn_params f.
 Proof.
   unfold transf_function; destruct f; simpl; intros.
   monadInv H.
@@ -178,7 +180,7 @@ Proof.
 Qed.
 
 Lemma entrypoint_preserved:
-  forall f tf, transf_function f = OK tf -> fn_entrypoint tf = fn_entrypoint f.
+  forall f tf, param_transf_function params f = OK tf -> fn_entrypoint tf = fn_entrypoint f.
 Proof.
   unfold transf_function; destruct f; simpl; intros.
   monadInv H.
@@ -190,7 +192,7 @@ Proof.
 Qed.
 
 Lemma sig_preserved2:
-  forall f tf, transf_function f = OK tf -> fn_sig tf = fn_sig f.
+  forall f tf, param_transf_function params f = OK tf -> fn_sig tf = fn_sig f.
 Proof.
   unfold transf_function; destruct f; simpl; intros.
   monadInv H.
@@ -202,7 +204,7 @@ Proof.
 Qed.
 
 Lemma transf_function_is_typable:
-  forall f tf, transf_function f = OK tf ->
+  forall f tf, param_transf_function params f = OK tf ->
                exists tenv, type_function f = OK tenv.
 Proof.
   unfold transf_function; destruct f; simpl; intros.
@@ -211,7 +213,7 @@ Proof.
   assumption.
 Qed.
 Lemma transf_function_invariants_inductive:
-  forall f tf tenv, transf_function f = OK tf ->
+  forall f tf tenv, param_transf_function params f = OK tf ->
     type_function f = OK tenv ->
     check_inductiveness (ctx:=(context_from_hints (snd (preanalysis tenv f))))
                         f tenv (fst (preanalysis tenv f)) = true.
@@ -228,7 +230,7 @@ Lemma find_function_translated:
   forall ros rs fd,
     find_function ge ros rs = Some fd ->
     exists tfd,
-      find_function tge ros rs = Some tfd /\ transf_fundef fd = OK tfd.
+      find_function tge ros rs = Some tfd /\ param_transf_fundef params fd = OK tfd.
 Proof.
   unfold find_function; intros. destruct ros as [r|id].
   eapply functions_translated; eauto.
@@ -243,7 +245,7 @@ Inductive match_stackframes: list stackframe -> list stackframe -> signature -> 
   | match_stackframes_cons:
       forall res f sp pc rs s tf ts sg tenv
         (STACKS: match_stackframes s ts (fn_sig tf))
-        (FUN: transf_function f = OK tf)
+        (FUN: param_transf_function params f = OK tf)
         (WTF: type_function f = OK tenv)
         (WTRS: wt_regset tenv rs)
         (WTRES: tenv res = proj_sig_res sg)
@@ -260,7 +262,7 @@ Inductive match_states: state -> state -> Prop :=
   | match_states_intro:
       forall s f sp pc rs m ts tf tenv
         (STACKS: match_stackframes s ts (fn_sig tf))
-        (FUN: transf_function f = OK tf)
+        (FUN: param_transf_function params f = OK tf)
         (WTF: type_function f = OK tenv)
         (WTRS: wt_regset tenv rs)
         (REL: sem_rel_b sp (context_from_hints (snd (preanalysis tenv f))) ((fst (preanalysis tenv f))#pc) rs m),
@@ -269,7 +271,7 @@ Inductive match_states: state -> state -> Prop :=
   | match_states_call:
       forall s f args m ts tf
         (STACKS: match_stackframes s ts (funsig tf))
-        (FUN: transf_fundef f = OK tf)
+        (FUN: param_transf_fundef params f = OK tf)
         (WTARGS: Val.has_type_list args (sig_args (funsig tf))),
       match_states (Callstate s f args m)
                    (Callstate ts tf args m)
@@ -294,12 +296,12 @@ Qed.
 
 Lemma transf_function_at:
   forall f tf pc tenv instr
-    (TF : transf_function f = OK tf)
+    (TF : param_transf_function params f = OK tf)
     (TYPE : type_function f = OK tenv)
     (PC : (fn_code f) ! pc = Some instr),
-    (fn_code tf) ! pc = Some (transf_instr
+    (fn_code tf) ! pc = Some (param_transf_instr
        (ctx := (context_from_hints (snd (preanalysis tenv f))))
-       (fst (preanalysis tenv f))
+       params (fst (preanalysis tenv f))
        pc instr).
 Proof.
   intros.
@@ -498,18 +500,18 @@ Proof.
       
   - (* Iop *)
     exists (State ts tf sp pc' (rs # res <- v) m). split.
-    + pose (transf_instr (ctx:=(context_from_hints (snd (preanalysis tenv f)))) (fst (preanalysis tenv f)) pc (Iop op args res pc')) as instr'.
-      assert (instr' = (transf_instr (ctx:=(context_from_hints (snd (preanalysis tenv f)))) (fst (preanalysis tenv f)) pc (Iop op args res pc'))) by reflexivity.
-      unfold transf_instr, find_op_in_fmap in instr'.
+    + pose (param_transf_instr (ctx:=(context_from_hints (snd (preanalysis tenv f)))) params (fst (preanalysis tenv f)) pc (Iop op args res pc')) as instr'.
+      assert (instr' = (param_transf_instr (ctx:=(context_from_hints (snd (preanalysis tenv f)))) params (fst (preanalysis tenv f)) pc (Iop op args res pc'))) by reflexivity.
+      unfold param_transf_instr, find_op_in_fmap in instr'.
       destruct (@PMap.get (option RELATION.t) pc) eqn:INV_PC.
       pose proof (rhs_find_sound (sp:=sp) (genv:=ge) (ctx:=(context_from_hints (snd (preanalysis tenv f)))) pc (SOp op)
                 (subst_args (ctx:=(context_from_hints (snd (preanalysis tenv f)))) (fst (preanalysis tenv f)) pc args) t) as FIND_SOUND.
-      * destruct (if (negb (Compopts.optim_CSE3_trivial_ops tt)) && (is_trivial_op op)
+      * destruct (if (negb params.(cse3_operations) || (negb (params.(cse3_trivial_ops))) && (is_trivial_op op))
                then None
                else
                 rhs_find pc (SOp op)
                   (subst_args (fst (preanalysis tenv f)) pc args) t) eqn:FIND.
-        ** destruct ((negb (Compopts.optim_CSE3_trivial_ops tt)) && (is_trivial_op op)). discriminate.
+        ** destruct (negb params.(cse3_operations) || ((negb (params.(cse3_trivial_ops))) && (is_trivial_op op))). discriminate.
            apply exec_Iop with (op := Omove) (args := r :: nil).
            TR_AT.
            subst instr'.
@@ -581,9 +583,9 @@ Proof.
       (* END INVARIANT *)
   - (* Iload *)
     exists (State ts tf sp pc' (rs # dst <- v) m). split.
-    + pose (transf_instr (ctx:=(context_from_hints (snd (preanalysis tenv f)))) (fst (preanalysis tenv f)) pc (Iload trap chunk addr args dst pc')) as instr'.
-      assert (instr' = (transf_instr (ctx:=(context_from_hints (snd (preanalysis tenv f)))) (fst (preanalysis tenv f)) pc (Iload trap chunk addr args dst pc'))) by reflexivity.
-      unfold transf_instr, find_load_in_fmap in instr'.
+    + pose (param_transf_instr (ctx:=(context_from_hints (snd (preanalysis tenv f)))) params (fst (preanalysis tenv f)) pc (Iload trap chunk addr args dst pc')) as instr'.
+      assert (instr' = (param_transf_instr (ctx:=(context_from_hints (snd (preanalysis tenv f)))) params (fst (preanalysis tenv f)) pc (Iload trap chunk addr args dst pc'))) by reflexivity.
+      unfold param_transf_instr, find_load_in_fmap in instr'.
       destruct (@PMap.get (option RELATION.t) pc) eqn:INV_PC.
       pose proof (rhs_find_sound (sp:=sp) (genv:=ge) (ctx:=(context_from_hints (snd (preanalysis tenv f)))) pc (SLoad chunk addr)
                 (subst_args (ctx:=(context_from_hints (snd (preanalysis tenv f)))) (fst (preanalysis tenv f)) pc args) t) as FIND_SOUND.
@@ -659,9 +661,9 @@ Proof.
         
   - (* Iload notrap1 *)
     exists (State ts tf sp pc' (rs # dst <- Vundef) m). split.
-    + pose (transf_instr (ctx:=(context_from_hints (snd (preanalysis tenv f)))) (fst (preanalysis tenv f)) pc (Iload NOTRAP chunk addr args dst pc')) as instr'.
-      assert (instr' = (transf_instr (ctx:=(context_from_hints (snd (preanalysis tenv f)))) (fst (preanalysis tenv f)) pc (Iload NOTRAP chunk addr args dst pc'))) by reflexivity.
-      unfold transf_instr, find_load_in_fmap in instr'.
+    + pose (param_transf_instr (ctx:=(context_from_hints (snd (preanalysis tenv f)))) params (fst (preanalysis tenv f)) pc (Iload NOTRAP chunk addr args dst pc')) as instr'.
+      assert (instr' = (param_transf_instr (ctx:=(context_from_hints (snd (preanalysis tenv f)))) params (fst (preanalysis tenv f)) pc (Iload NOTRAP chunk addr args dst pc'))) by reflexivity.
+      unfold param_transf_instr, find_load_in_fmap in instr'.
       destruct (@PMap.get (option RELATION.t) pc) eqn:INV_PC.
       pose proof (rhs_find_sound (sp:=sp) (genv:=ge) (ctx:=(context_from_hints (snd (preanalysis tenv f)))) pc (SLoad chunk addr)
                 (subst_args (ctx:=(context_from_hints (snd (preanalysis tenv f)))) (fst (preanalysis tenv f)) pc args) t) as FIND_SOUND.
@@ -735,9 +737,9 @@ Proof.
         
   - (* Iload notrap2 *)
     exists (State ts tf sp pc' (rs # dst <- Vundef) m). split.
-    + pose (transf_instr (ctx:=(context_from_hints (snd (preanalysis tenv f)))) (fst (preanalysis tenv f)) pc (Iload NOTRAP chunk addr args dst pc')) as instr'.
-      assert (instr' = (transf_instr (ctx:=(context_from_hints (snd (preanalysis tenv f)))) (fst (preanalysis tenv f)) pc (Iload NOTRAP chunk addr args dst pc'))) by reflexivity.
-      unfold transf_instr, find_load_in_fmap in instr'.
+    + pose (param_transf_instr (ctx:=(context_from_hints (snd (preanalysis tenv f)))) params (fst (preanalysis tenv f)) pc (Iload NOTRAP chunk addr args dst pc')) as instr'.
+      assert (instr' = (param_transf_instr (ctx:=(context_from_hints (snd (preanalysis tenv f)))) params (fst (preanalysis tenv f)) pc (Iload NOTRAP chunk addr args dst pc'))) by reflexivity.
+      unfold param_transf_instr, find_load_in_fmap in instr'.
       destruct (@PMap.get (option RELATION.t) pc) eqn:INV_PC.
       pose proof (rhs_find_sound (sp:=sp) (genv:=ge) (ctx:=(context_from_hints (snd (preanalysis tenv f)))) pc (SLoad chunk addr)
                 (subst_args (ctx:=(context_from_hints (snd (preanalysis tenv f)))) (fst (preanalysis tenv f)) pc args) t) as FIND_SOUND.
@@ -941,10 +943,10 @@ Proof.
         eapply external_call_sound; unfold ctx; eauto with cse3.
         
   - (* Icond *)
-    destruct (find_cond_in_fmap (ctx := ctx) invs pc cond args) as [bfound | ] eqn:FIND_COND.                                                                    
+    destruct (find_cond_in_fmap (ctx := ctx) params invs pc cond args) as [bfound | ] eqn:FIND_COND.                                                                    
     + econstructor; split.
       * eapply exec_Inop; try eassumption.
-        TR_AT. unfold transf_instr. fold invs. fold ctx. rewrite FIND_COND. reflexivity.
+        TR_AT. unfold param_transf_instr. fold invs. fold ctx. rewrite FIND_COND. reflexivity.
       * replace bfound with b.
         { econstructor; eauto.
           (* BEGIN INVARIANT *)
@@ -983,7 +985,7 @@ Proof.
         unfold find_cond_in_fmap in FIND_COND.
         change (@PMap.get (option RELATION.t)) with (@Regmap.get RB.t) in FIND_COND.
         rewrite FIND_REL in FIND_COND.
-        destruct (Compopts.optim_CSE3_conditions tt).
+        destruct (params.(cse3_conditions)).
         2: discriminate.
         destruct (is_condition_present pc rel cond args).
         { rewrite COND_PRESENT_TRUE in H0 by trivial.
@@ -1035,7 +1037,7 @@ Proof.
         discriminate.
    + econstructor; split.        
       * eapply exec_Icond with (args := (subst_args (ctx:=(context_from_hints (snd (preanalysis tenv f)))) (fst (preanalysis tenv f)) pc args)); try eassumption.
-        ** TR_AT. unfold transf_instr. fold invs. fold ctx.
+        ** TR_AT. unfold param_transf_instr. fold invs. fold ctx.
            rewrite FIND_COND.
            reflexivity.
         ** rewrite subst_args_ok with (sp:=sp) (m:=m) by trivial.
@@ -1214,3 +1216,6 @@ Proof.
 Qed.
 
 End PRESERVATION.
+End PARAMS.
+
+Definition match_prog := param_match_prog (cmdline_params tt).
