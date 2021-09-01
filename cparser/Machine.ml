@@ -280,7 +280,7 @@ let kvxbase =
 }
 
 let kvxcos =
-  { kvxbase with has_non_trapping_loads = false;
+  { kvxbase with has_non_trapping_loads = true;
 }
 
 let kvxmbr =

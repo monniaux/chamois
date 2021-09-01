@@ -23,6 +23,7 @@ open RTL
 open Maps
 open Camlcoq
 open DebugPrint
+open RTLcommonaux
 
 let stats_oc = ref None
 
@@ -91,7 +92,6 @@ let write_stats_oc () =
     end
 
 let get_loop_headers = LICMaux.get_loop_headers
-let get_some = LICMaux.get_some
 let rtl_successors = LICMaux.rtl_successors
 
 (* Get list of nodes following a BFS of the code *)
