@@ -54,9 +54,9 @@ PARTIAL, Always, Require, (Some "Unused globals"), "Unusedglob";
 
 let post_rtl_passes =
 [|
-  PARTIAL, Always, Require, (Some "RTLpath generation"), "RTLpathLivegen", Noprint;
-  PARTIAL, Always, Require, (Some "Prepass scheduling"), "RTLpathScheduler", Noprint;
-  TOTAL, Always, Require,  (Some "Projection to RTL"), "RTLpath", (Print (Printf.sprintf "RTL %d" ((Array.length rtl_passes) + 1)));
+  PARTIAL, Always, Require, (Some "BTL generation"), "RTLtoBTL", Noprint;
+  PARTIAL, Always, Require, (Some "Prepass scheduling"), "BTL_Scheduler", Noprint;
+  PARTIAL, Always, Require,  (Some "Projection to RTL"), "BTLtoRTL", (Print (Printf.sprintf "RTL %d" ((Array.length rtl_passes) + 1)));
   PARTIAL, Always, Require, (Some "Register allocation"), "Allocation", (Print "LTL 1");
   PARTIAL, Always, Require, (Some "LTL Branch tunneling"), "LTLTunneling", (Print "LTL 2");
   PARTIAL, Always, Require, (Some "CFG linearization"), "Linearize", Noprint;

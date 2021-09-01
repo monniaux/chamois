@@ -17,15 +17,12 @@ open Kildall;;
 open HashedSet;;
 open Inject;;
 open DebugPrint;;
+open RTLcommonaux;;
 
 type reg = P.t;;
 
 (** get_loop_headers moved from Duplicateaux.ml to LICMaux.ml to prevent cycle dependencies *)
 type vstate = Unvisited | Processed | Visited
-
-let get_some = function
-| None -> failwith "Did not get some"
-| Some thing -> thing
 
 let rtl_successors = function
 | Itailcall _ | Ireturn _ -> []
