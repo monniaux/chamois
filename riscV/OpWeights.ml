@@ -260,7 +260,7 @@ end
 
 let get_opweights () : opweights =
   match !Clflags.option_mtune with
-  | "rocket" ->
+  | "rocket" | "" ->
       {
         pipelined_resource_bounds = Rocket.resource_bounds;
         nr_non_pipelined_units = Rocket.nr_non_pipelined_units;
