@@ -290,7 +290,7 @@ let get_opweights () : opweights =
         resources_of_call = SweRV_EH1.resources_of_call;
         resources_of_builtin = SweRV_EH1.resources_of_builtin;
       }
-  | "FU74" | "" ->
+  | "FU74" | "sifive-u74" ->
       {
         pipelined_resource_bounds = FU74.resource_bounds;
         nr_non_pipelined_units = FU74.nr_non_pipelined_units;
