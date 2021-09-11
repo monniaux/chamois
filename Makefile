@@ -401,7 +401,7 @@ check-admitted: $(FILES)
 	@grep -w 'admit\|Admitted\|ADMITTED' $^ || echo "Nothing admitted."
 
 check-proof: $(FILES)
-	$(COQCHK) compcert.driver.Complements
+	$(COQCHK) -o compcert.driver.Complements
 
 print-includes:
 	@echo $(COQINCLUDES)
