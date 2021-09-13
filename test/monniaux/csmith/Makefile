@@ -11,7 +11,7 @@ ifndef CSMITH
 CSMITH=csmith
 endif
 
-MAX=10
+MAX=300
 PREFIX=ran%06.f
 
 CCOMPOTS=-static
