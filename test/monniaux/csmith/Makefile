@@ -12,7 +12,7 @@ ifndef CSMITH
 CSMITH=csmith/bin/csmith
 endif
 
-MAX=30
+MAX=300
 PREFIX=ran%06.f
 
 CCOMPOTS=-static
