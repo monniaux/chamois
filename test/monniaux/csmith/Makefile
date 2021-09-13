@@ -1,4 +1,4 @@
-INCLUDES=-I/usr/include/csmith
+INCLUDES=-I csmith/include/csmith-2.3.0/
 TARGET_CCOMP=../../../ccomp
 TARGET_CC=gcc
 
@@ -9,7 +9,7 @@ endif
 CFLAGS += -Wno-incompatible-pointer-types
 
 ifndef CSMITH
-CSMITH=csmith
+CSMITH=csmith/bin/csmith
 endif
 
 MAX=30
@@ -30,6 +30,8 @@ TESTS_CMP=$(shell seq --format $(PREFIX)/example.target.cmp 1 $(MAX)) # $(shell 
 
 
 all:	$(TESTS_CCOMP_TARGET_OUT) $(TESTS_GCC_TARGET_OUT) $(TESTS_CCOMP_TARGET_S) $(TESTS_GCC_TARGET_S) $(TESTS_CMP) $(TESTS_C)
+
+$(TESTS_C): $(CSMITH)
 
 tests_c: $(TESTS_C)
 
@@ -79,3 +81,8 @@ ran%/example.host_target.cmp : ran%/example.gcc.host.out ran%/example.ccomp.targ
 
 clean:
 	-rm -rf ran*
+
+csmith/bin/csmith:
+	curl -L -o csmith-2.3.0.tar.gz https://embed.cs.utah.edu/csmith/csmith-2.3.0.tar.gz
+	tar xfz csmith-2.3.0.tar.gz
+	WD=`pwd` && cd csmith-2.3.0 && ./configure --prefix=$$WD/csmith && make install
