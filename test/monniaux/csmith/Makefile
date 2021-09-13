@@ -1,17 +1,18 @@
 INCLUDES=-I/usr/include/csmith
 TARGET_CCOMP=../../../ccomp
 TARGET_CC=gcc
-#EXECUTE=kvx-cluster -- 
 
-all:
+ifndef EXECUTE
+EXECUTE=timeout 2s
+endif
 
-.SECONDARY:
+CFLAGS += -Wno-incompatible-pointer-types
 
 ifndef CSMITH
 CSMITH=csmith
 endif
 
-MAX=300
+MAX=30
 PREFIX=ran%06.f
 
 CCOMPOTS=-static
@@ -38,7 +39,7 @@ tests_s: $(TESTS_CCOMP_TARGET_S)
 	$(TARGET_CCOMP) $(INCLUDES) $(CCOMPOPTS) $(CCOMPFLAGS) -S -o $@ $<
 
 %.gcc.target.s : %.c
-	$(TARGET_CC) $(INCLUDES) $(CCOMPOPTS) -S -o $@ $<
+	$(TARGET_CC) $(INCLUDES) $(CFLAGS) -S -o $@ $<
 
 %.gcc.host.s : %.c
 	$(CC) $(INCLUDES) $(CFLAGS) -S -o $@ $<
