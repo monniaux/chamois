@@ -95,9 +95,9 @@ module FU74 = struct
         | CEbneuw _ | CEbltw _ | CEbltuw _ | CEbgew _ | CEbgeuw _ | CEbeql _
         | CEbnel _ | CEbequl _ | CEbneul _ | CEbltl _ | CEbltul _ | CEbgel _
         | CEbgeul _ ->
-            [| 1; 0; 1; 0; 0 |]
+            [| 1; 0; 0; 0; 0 |]
         | Ccompf _ | Cnotcompf _ | Ccompfs _ | Cnotcompfs _ ->
-            [| 1; 0; 1; 1; 0 |])
+            [| 1; 0; 0; 1; 0 |])
     | _ -> [| 1; 0; 0; 0; 0 |]
 
   let non_pipelined_resources_of_op (op : operation) (nargs : int) =
