@@ -272,7 +272,7 @@ let schedule_blk n ibf btl =
     | None -> btl
 
 let turn_all_loads_nontrap n ibf btl =
-  if not !config.has_non_trapping_loads then btl
+  if not !config.has_non_trapping_loads || not !Clflags.option_fnontrap_loads then btl
   else
     let rec traverse_rec ib =
       match ib with
