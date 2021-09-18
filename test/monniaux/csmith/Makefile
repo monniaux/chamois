@@ -20,7 +20,7 @@ CSMITH=csmith/bin/csmith
 endif
 CSMITHOPT=--max-funcs 10
 
-MAX=10000
+MAX=5000
 PREFIX=ran%06.f
 
 CCOMPOTS=-static
