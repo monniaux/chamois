@@ -7,6 +7,8 @@ open Op
 open HashedSet
 open Printf
 open DebugPrint
+open Lattice
+open Kildall
 open! Integers
 
 type rid = Const of BinNums.positive | Var of BinNums.positive
@@ -14,6 +16,9 @@ type rid = Const of BinNums.positive | Var of BinNums.positive
 type mult2_cand = { ops : rid * rid; mutable lhs_s : PSet.t }
 
 type cand = Mult2 of mult2_cand
+
+let get_rid_id = function
+  | Var p | Const p -> p
 
 let mk_mult2 c1 c2 pc =
   let pset = PSet.empty in
@@ -35,6 +40,9 @@ let print_cand = function
       debug "(n=[%a], %a * %a) / " print_pset m.lhs_s print_rid r1 print_rid r2
 
 let cand_of_var p = function true -> Var p | false -> Const p
+
+let is_cand_node pc = function
+  | Mult2 m -> PSet.contains m.lhs_s pc
 
 let loop_vars = Hashtbl.create 100
 
@@ -139,53 +147,30 @@ let is_candidate_operator_rv = function
   | Omul | Omulhs | Omulhu | Omull | Omullhs | Omullhu | Omulf | Omulfs -> true
   | _ -> false
 
-(*type predicate =*)
-(*| Used | Transp | SRTransp | Injured*)
+module BDS  = Backward_Dataflow_Solver (LBoolean) (NodeSetBackward)
 
-(*module DSafe =*)
-(*struct*)
-(*type t =*)
-(*| *)
-
-(*module FDFS = Dataflow_Solver*)
-
-let transp dst cand_set = PSet.contains cand_set dst
+let transp dst = function
+  | Mult2 m -> let (c1, c2) = m.ops in
+    (get_rid_id c1) != dst && (get_rid_id c2) != dst
 
 let rec transp_list args cand_set =
   match args with
   | [] -> true
   | p :: l -> transp p cand_set && transp_list l cand_set
 
-let dsafe_tf f pc after cand_set =
+let dsafe_tf f cand pc after =
   match PTree.get pc f.fn_code with
   | Some i -> (
       match i with
       | Inop _ -> after
       | Iop (op, args, dst, _) ->
-          if is_candidate_operator_rv op then (
-            let sk = ref PSet.empty in
-            let in_loop = ref None in
-            Hashtbl.iter
-              (fun k v ->
-                if not (PSet.contains !sk k) then (
-                  sk := PSet.add k !sk;
-                  if PSet.contains v pc then in_loop := Some v))
-              loop_vars;
-            match !in_loop with
-            | None -> transp_list args cand_set && after
-            | Some vars -> (
-                match args with
-                | [ r1; r2 ] ->
-                    let vars_r1 = PSet.contains vars r1 in
-                    let vars_r2 = PSet.contains vars r2 in
-                    not (vars_r1 && vars_r2)
-                | _ -> failwith "dsafe_tf: wrong number of args in Op"))
-          else transp dst cand_set && after
-      | Iload (_, _, _, _, dst, _) -> transp dst cand_set && after
+          if is_cand_node pc cand then true
+          else transp dst cand && after
+      | Iload (_, _, _, _, dst, _) -> transp dst cand && after
       | Istore (_, _, _, _, _) -> after
-      | Icall (_, _, _, dst, _) -> transp dst cand_set && after
+      | Icall (_, _, _, dst, _) -> transp dst cand && after
       | Ibuiltin (_, _, bdst, _) ->
-          transp_list (AST.params_of_builtin_res bdst) cand_set && after
+          transp_list (AST.params_of_builtin_res bdst) cand && after
       | Icond (_, _, _, _, _)
       | Itailcall (_, _, _)
       | Ijumptable (_, _)
@@ -274,6 +259,22 @@ let init_loop_trees lil =
       Hashtbl.add loop_cands h [])
     lil
 
+let name_me_later f =
+  let sk = ref PSet.empty in
+  Hashtbl.iter (fun k v ->
+      if not (PSet.contains !sk k) then (
+        sk := PSet.add k !sk;
+        List.iter (fun cand ->
+          let dsafe_map = get_some @@ BDS.fixpoint f.fn_code successors_instr (dsafe_tf f cand) in
+          debug "End FP for cand "; print_cand cand; debug "\n";
+          List.iter (fun (n, _) ->
+              let dsafe = PMap.get n dsafe_map in
+              debug "%d -> %b\n" (p2i n) dsafe
+          ) (List.sort (fun (a, _) (b, _) -> compare (p2i a) (p2i b)) (PTree.elements f.fn_code))
+        ) v
+      )
+    ) loop_cands
+
 let proto_test_manual =
   Hashtbl.clear loop_vars;
   Hashtbl.clear loop_cands;
@@ -289,4 +290,5 @@ let proto_test_manual =
   debug_flag := true;
   print_loop_vars ();
   print_candidates ();
+  name_me_later example_knoop;
   debug_flag := false
