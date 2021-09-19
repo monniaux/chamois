@@ -26,7 +26,7 @@ let loop_cands = Hashtbl.create 100
  * b=7
  * c=8
  * z=9
-*)
+ *)
 
 let example_knoop =
   let ex = ref PTree.empty in
@@ -124,50 +124,51 @@ let is_candidate_operator_rv = function
 (*| *)
 
 (*module FDFS = Dataflow_Solver*)
-(*
- * let transp res =
- *
- *
- * let transp_list res = false
- *
- * let dsafe_tf f pc after =
- *   match PTree.get pc f.fn_code with
- *     | Some i -> (
- *           match i with
- *                 | Inop _ -> after
- *                       | Iop (op, args, res, _) ->
- *                                 if is_candidate_operator_rv op then (
- *                                             let sk = ref PSet.empty in
- *                                                         let in_loop = ref None in
- *                                                                     Hashtbl.iter
- *                                                                                   (fun k v ->
- *                                                                                                   if not (PSet.contains !sk k) then (
- *                                                                                                                     sk := PSet.add k !sk;
- *                                                                                                                                       if PSet.contains v pc then in_loop := Some v))
- *                                                                                                                                                     loop_vars;
- *                                                                                                                                                                 match !in_loop with
- *                                                                                                                                                                             | None -> transp_list args && after
- *                                                                                                                                                                                         | Some vars -> (
- *                                                                                                                                                                                                         match args with
- *                                                                                                                                                                                                                         | [ r1; r2 ] ->
- *                                                                                                                                                                                                                                             let vars_r1 = PSet.contains vars r1 in
- *                                                                                                                                                                                                                                                                 let vars_r2 = PSet.contains vars r2 in
- *                                                                                                                                                                                                                                                                                     not (vars_r1 && vars_r2)
- *                                                                                                                                                                                                                                                                                                     | _ -> failwith "dsafe_tf: wrong number of args in Op"))
- *                                                                                                                                                                                                                                                                                                               else transp res && after
- *                                                                                                                                                                                                                                                                                                                     | Iload (_, _, _, _, dest, _) -> transp dest && after
- *                                                                                                                                                                                                                                                                                                                           | Istore (_, _, _, _, _) -> after
- *                                                                                                                                                                                                                                                                                                                                 | Icall (_, _, _, res, _) -> transp res && after
- *                                                                                                                                                                                                                                                                                                                                       | Ibuiltin (_, _, res, _) ->
- *                                                                                                                                                                                                                                                                                                                                                 transp_list (AST.params_of_builtin_res res) && after
- *                                                                                                                                                                                                                                                                                                                                                       | Icond (_, _, _, _, _)
- *                                                                                                                                                                                                                                                                                                                                                             | Itailcall (_, _, _)
- *                                                                                                                                                                                                                                                                                                                                                                   | Ijumptable (_, _)
- *                                                                                                                                                                                                                                                                                                                                                                         | Ireturn _ ->
- *                                                                                                                                                                                                                                                                                                                                                                                   after)
- *                                                                                                                                                                                                                                                                                                                                                                                     | None -> false*)
 
-let vars_body_node header = function
+(*
+let transp res = false
+
+let transp_list res = false
+
+let dsafe_tf f pc after =
+  match PTree.get pc f.fn_code with
+  | Some i -> (
+      match i with
+      | Inop _ -> after
+      | Iop (op, args, res, _) ->
+          if is_candidate_operator_rv op then (
+            let sk = ref PSet.empty in
+            let in_loop = ref None in
+            Hashtbl.iter
+              (fun k v ->
+                if not (PSet.contains !sk k) then (
+                  sk := PSet.add k !sk;
+                  if PSet.contains v pc then in_loop := Some v))
+              loop_vars;
+            match !in_loop with
+            | None -> transp_list args && after
+            | Some vars -> (
+                match args with
+                | [ r1; r2 ] ->
+                    let vars_r1 = PSet.contains vars r1 in
+                    let vars_r2 = PSet.contains vars r2 in
+                    not (vars_r1 && vars_r2)
+                | _ -> failwith "dsafe_tf: wrong number of args in Op"))
+          else transp res && after
+      | Iload (_, _, _, _, dest, _) -> transp dest && after
+      | Istore (_, _, _, _, _) -> after
+      | Icall (_, _, _, res, _) -> transp res && after
+      | Ibuiltin (_, _, res, _) ->
+          transp_list (AST.params_of_builtin_res res) && after
+      | Icond (_, _, _, _, _)
+      | Itailcall (_, _, _)
+      | Ijumptable (_, _)
+      | Ireturn _ ->
+          after)
+  | None -> false
+*)
+
+let vars_body_node header pc = function
   | Inop _
   | Istore (_, _, _, _, _)
   | Itailcall (_, _, _)
@@ -190,8 +191,7 @@ let add_candidate cands pc = function
       if is_candidate_operator_rv op then PSet.add pc cands else cands
   | _ -> cands
 
-let update_cands header pc node =
-  match node with
+let update_cands header pc = function
   | Iop (op, [ r1; r2 ], _, _) ->
       if is_candidate_operator_rv op then
         let vars = Hashtbl.find loop_vars header in
@@ -205,25 +205,15 @@ let update_cands header pc node =
           then Hashtbl.add loop_cands header ((cand1, cand2) :: olds)
   | _ -> ()
 
-let rec find_candidates code = function
+let rec analyse_inner_loops code f = function
   | [] -> ()
   | (header, nodes) :: l ->
       List.iter
         (fun pc ->
           let node = get_some @@ PTree.get pc code in
-          update_cands header pc node)
+          f header pc node)
         (PSet.elements nodes);
-      find_candidates code l
-
-let rec compute_loop_vars code = function
-  | [] -> ()
-  | (header, nodes) :: l ->
-      List.iter
-        (fun pc ->
-          let node = get_some @@ PTree.get pc code in
-          vars_body_node header node)
-        (PSet.elements nodes);
-      compute_loop_vars code l
+      analyse_inner_loops code f l
 
 let print_loop_vars () =
   let sk = ref PSet.empty in
@@ -273,8 +263,8 @@ let proto_test_manual =
        l)
   in
   init_loop_trees lil;
-  compute_loop_vars example_knoop.fn_code lil;
-  find_candidates example_knoop.fn_code lil;
+  analyse_inner_loops example_knoop.fn_code vars_body_node lil;
+  analyse_inner_loops example_knoop.fn_code update_cands lil;
   debug_flag := true;
   print_loop_vars ();
   print_candidates ();
