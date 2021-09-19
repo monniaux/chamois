@@ -16,8 +16,8 @@ type rid = Const of BinNums.positive | Var of BinNums.positive
 type mult2_cand = { ops : rid * rid; mutable lhs_s : PSet.t }
 
 type predicates = {
-  mutable dsafe_CM : bool option;
-  mutable earliest_CM : bool option;
+  mutable dsafe_CM : bool PMap.t option;
+  mutable earliest_CM : bool PMap.t option;
 }
 
 type cand = Mult2 of mult2_cand * predicates
@@ -193,7 +193,7 @@ let earliest_tf f cand preds dsafe_map pc before =
           (fun pred ->
             let transp = transp_inst cand i in
             let dsafe = PMap.get pred dsafe_map in
-            transp || (dsafe && before))
+            (not transp) || ((not dsafe) && before))
           preds_list
     | None -> false
 
@@ -291,6 +291,8 @@ let name_me_later f =
               get_some
               @@ BDS.fixpoint f.fn_code successors_instr (dsafe_tf f cand)
             in
+            (match cand with
+             | Mult2 (_, p) -> p.dsafe_CM <- Some dsafe_map);
             debug "End FP for cand ";
             print_cand cand;
             debug "\n";
