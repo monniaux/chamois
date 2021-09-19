@@ -5,10 +5,34 @@ open RTL
 open Camlcoq
 open Op
 open HashedSet
+open Printf
 open DebugPrint
 open! Integers
 
-type cand = Const of BinNums.positive | Var of BinNums.positive
+type rid = Const of BinNums.positive | Var of BinNums.positive
+
+type mult2_cand = { ops : rid * rid; mutable lhs_s : PSet.t }
+
+type cand = Mult2 of mult2_cand
+
+let mk_mult2 c1 c2 pc =
+  let pset = PSet.empty in
+  Mult2 { ops = (c1, c2); lhs_s = PSet.add pc pset }
+
+let compare_cand c1 c2 =
+  match (c1, c2) with Mult2 m1, Mult2 m2 -> m1.ops = m2.ops
+
+let print_pset pp ps =
+  List.iter (fun p -> fprintf pp "%d " (p2i p)) (PSet.elements ps)
+
+let print_rid pp = function
+  | Const c -> fprintf pp "Const %d " (p2i c)
+  | Var c -> fprintf pp "Var %d " (p2i c)
+
+let print_cand = function
+  | Mult2 m ->
+      let r1, r2 = m.ops in
+      debug "(n=[%a], %a * %a) / " print_pset m.lhs_s print_rid r1 print_rid r2
 
 let cand_of_var p = function true -> Var p | false -> Const p
 
@@ -125,17 +149,19 @@ let is_candidate_operator_rv = function
 
 (*module FDFS = Dataflow_Solver*)
 
-(*
-let transp res = false
+let transp dst cand_set = PSet.contains cand_set dst
 
-let transp_list res = false
+let rec transp_list args cand_set =
+  match args with
+  | [] -> true
+  | p :: l -> transp p cand_set && transp_list l cand_set
 
-let dsafe_tf f pc after =
+let dsafe_tf f pc after cand_set =
   match PTree.get pc f.fn_code with
   | Some i -> (
       match i with
       | Inop _ -> after
-      | Iop (op, args, res, _) ->
+      | Iop (op, args, dst, _) ->
           if is_candidate_operator_rv op then (
             let sk = ref PSet.empty in
             let in_loop = ref None in
@@ -146,7 +172,7 @@ let dsafe_tf f pc after =
                   if PSet.contains v pc then in_loop := Some v))
               loop_vars;
             match !in_loop with
-            | None -> transp_list args && after
+            | None -> transp_list args cand_set && after
             | Some vars -> (
                 match args with
                 | [ r1; r2 ] ->
@@ -154,19 +180,18 @@ let dsafe_tf f pc after =
                     let vars_r2 = PSet.contains vars r2 in
                     not (vars_r1 && vars_r2)
                 | _ -> failwith "dsafe_tf: wrong number of args in Op"))
-          else transp res && after
-      | Iload (_, _, _, _, dest, _) -> transp dest && after
+          else transp dst cand_set && after
+      | Iload (_, _, _, _, dst, _) -> transp dst cand_set && after
       | Istore (_, _, _, _, _) -> after
-      | Icall (_, _, _, res, _) -> transp res && after
-      | Ibuiltin (_, _, res, _) ->
-          transp_list (AST.params_of_builtin_res res) && after
+      | Icall (_, _, _, dst, _) -> transp dst cand_set && after
+      | Ibuiltin (_, _, bdst, _) ->
+          transp_list (AST.params_of_builtin_res bdst) cand_set && after
       | Icond (_, _, _, _, _)
       | Itailcall (_, _, _)
       | Ijumptable (_, _)
       | Ireturn _ ->
           after)
   | None -> false
-*)
 
 let vars_body_node header pc = function
   | Inop _
@@ -192,7 +217,7 @@ let add_candidate cands pc = function
   | _ -> cands
 
 let update_cands header pc = function
-  | Iop (op, [ r1; r2 ], _, _) ->
+  | Iop (op, [ r1; r2 ], _, _) -> (
       if is_candidate_operator_rv op then
         let vars = Hashtbl.find loop_vars header in
         let vars_r1 = PSet.contains vars r1 in
@@ -201,8 +226,13 @@ let update_cands header pc = function
           let olds = Hashtbl.find loop_cands header in
           let cand1 = cand_of_var r1 vars_r1 in
           let cand2 = cand_of_var r2 vars_r2 in
-          if not (List.exists (fun (c1, c2) -> c1 = cand1 && c2 = cand2) olds)
-          then Hashtbl.add loop_cands header ((cand1, cand2) :: olds)
+          let mult2 = mk_mult2 cand1 cand2 pc in
+          if not (List.exists (fun c -> compare_cand c mult2) olds) then
+            Hashtbl.add loop_cands header (mult2 :: olds)
+          else
+            let old_cand = List.find (fun c -> compare_cand c mult2) olds in
+            match old_cand with
+            | Mult2 old_mult2 -> old_mult2.lhs_s <- PSet.add pc old_mult2.lhs_s)
   | _ -> ()
 
 let rec analyse_inner_loops code f = function
@@ -226,10 +256,6 @@ let print_loop_vars () =
         debug "\n"))
     loop_vars
 
-let print_cand_var = function
-  | Const c -> debug "Const %d " (p2i c)
-  | Var c -> debug "Var %d " (p2i c)
-
 let print_candidates () =
   let sk = ref PSet.empty in
   Hashtbl.iter
@@ -237,12 +263,7 @@ let print_candidates () =
       if not (PSet.contains !sk k) then (
         sk := PSet.add k !sk;
         debug "for loop %d: " (p2i k);
-        List.iter
-          (fun (c1, c2) ->
-            print_cand_var c1;
-            print_cand_var c2;
-            debug "/ ")
-          v;
+        List.iter (fun c -> print_cand c) v;
         debug "\n"))
     loop_cands
 
