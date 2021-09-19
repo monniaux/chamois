@@ -7,6 +7,8 @@ open DebugPrint
 open BTLtypes
 open BTLcommonaux
 
+open SRproto
+
 let encaps_final inst osucc =
   match inst with
   | BF _ -> inst
@@ -99,6 +101,10 @@ let translate_function code entry join_points liveness (typing : RTLtyping.regen
 let rtl2btl (f : RTL.coq_function) =
   let code = f.fn_code in
   let entry = f.fn_entrypoint in
+
+  proto_test_manual;
+  (*let (code', entry') = proto_test_manual (code, entry) in*)
+
   let join_points = get_join_points code entry in
   let liveness = analyze f in
   let typing = get_ok @@ RTLtyping.type_function f in
