@@ -91,7 +91,7 @@ clean:
 	-rm -rf ran*
 
 csmith-2.3.0.tar.gz:
-	curl -L -O $@  https://embed.cs.utah.edu/csmith/csmith-2.3.0.tar.gz
+	curl -L -o $@  https://embed.cs.utah.edu/csmith/csmith-2.3.0.tar.gz
 
 csmith/bin/csmith: csmith-2.3.0.tar.gz
 	tar xfz csmith-2.3.0.tar.gz
