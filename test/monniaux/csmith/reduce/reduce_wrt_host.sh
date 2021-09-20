@@ -9,9 +9,14 @@ then
 	    if $COMPCERT/ccomp $INCLUDE -fall -fno-cse -fno-cse2 -fno-cse3 source.c -o source.ccomp.target
 	    then
 		qemu-aarch64 -L /usr/aarch64-linux-gnu source.ccomp.target >& source.ccomp.target.out
-		if grep checksum source.ccomp.target.out > source.ccomp.target.check && diff source.ccomp.target.check source.gcc.target.check
-		then exit 40
-		else exit 0
+		if grep checksum source.ccomp.target.out > source.ccomp.target.check
+		then
+		  if diff	source.ccomp.target.check source.gcc.target.check
+		  then exit 40
+		  else exit 0
+		  fi
+		else
+	          exit 50
 		fi
 	    else
 		exit 2
