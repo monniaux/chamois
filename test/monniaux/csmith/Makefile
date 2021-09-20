@@ -6,7 +6,7 @@ INCLUDES=-I csmith/include/csmith-2.3.0/
 TARGET_CCOMP=../../../ccomp
 
 ifndef TARGET_CC
-TARGET_CC=kvx-cos-gcc
+TARGET_CC=gcc
 endif
 
 ifndef EXECUTE
@@ -20,7 +20,7 @@ CSMITH=csmith/bin/csmith
 endif
 CSMITHOPT=--max-funcs 10
 
-MAX=10000
+MAX=5000
 PREFIX=ran%06.f
 
 CCOMPOTS=-static
