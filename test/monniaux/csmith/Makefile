@@ -90,7 +90,9 @@ ran%/example.host_target.cmp : ran%/example.gcc.host.out ran%/example.ccomp.targ
 clean:
 	-rm -rf ran*
 
-csmith/bin/csmith:
-	curl -L -o csmith-2.3.0.tar.gz https://embed.cs.utah.edu/csmith/csmith-2.3.0.tar.gz
+csmith-2.3.0.tar.gz:
+	curl -L -O $@  https://embed.cs.utah.edu/csmith/csmith-2.3.0.tar.gz
+
+csmith/bin/csmith: csmith-2.3.0.tar.gz
 	tar xfz csmith-2.3.0.tar.gz
 	WD=`pwd` && cd csmith-2.3.0 && ./configure --prefix=$$WD/csmith && make install
