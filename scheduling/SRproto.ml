@@ -246,13 +246,15 @@ let transp_inst ckind = function
   | Ibuiltin (_, _, bdst, _) ->
       transp_list (AST.params_of_builtin_res bdst) ckind
 
-let dsafe_tf f ckind cand pc after =
+let dsafe_tf f ckind cand preds_list pc after =
   debug "\nDsafe analyzing %d\n" (p2i pc);
   match PTree.get pc f.fn_code with
   | Some i ->
-    let res = if is_cand_node pc cand then true
-      else transp_inst ckind i && after in
-        debug "\tconcluding %b" res; res
+      let res =
+        if is_cand_node pc cand then true else transp_inst ckind i && after
+      in
+      debug "\tconcluding %b" res;
+      res
   | None -> false
 
 let earliest_tf f ckind cand preds_list pc before =
@@ -283,53 +285,31 @@ module OrdPS = Set.Make (struct
   type t = P.t
 end)
 
-let forward_round_robin f tf ckind cand preds =
+let round_robin f tf is_fwd ckind cand preds =
   let sol = ref (PMap.init false) in
   let wl =
     ref (OrdPS.of_list (List.map (fun t -> fst t) (PTree.elements f.fn_code)))
   in
+  let pick = if is_fwd then OrdPS.max_elt_opt else OrdPS.min_elt_opt in
   let rec fixpoint () =
-    match OrdPS.max_elt_opt !wl with
+    match pick !wl with
     | None -> ()
     | Some pc ->
         wl := OrdPS.remove pc !wl;
         let inst = get_some @@ PTree.get pc f.fn_code in
         let succs_list = successors_instr inst in
-        let before = ref false in
         let preds_list =
           match PTree.get pc preds with Some l -> l | None -> []
         in
-        before := List.exists (fun pred -> PMap.get pred !sol) preds_list;
-        let out = tf f ckind cand preds_list pc !before in
-        sol := PMap.set pc out !sol;
-        List.iter
-          (fun succ ->
-            let preds_list = get_some @@ PTree.get succ preds in
-            if List.length preds_list = 1 then (
-              sol := PMap.set succ out !sol;
-              wl := OrdPS.union !wl (OrdPS.singleton succ)))
-          succs_list;
-        fixpoint ()
-  in
-  fixpoint ();
-  !sol
-
-let backward_round_robin f tf ckind cand preds =
-  let sol = ref (PMap.init false) in
-  let wl =
-    ref (OrdPS.of_list (List.map (fun t -> fst t) (PTree.elements f.fn_code)))
-  in
-  let rec fixpoint () =
-    match OrdPS.min_elt_opt !wl with
-    | None -> ()
-    | Some pc ->
-        wl := OrdPS.remove pc !wl;
-        let inst = get_some @@ PTree.get pc f.fn_code in
-        let succs_list = successors_instr inst in
-        let after = ref true in
-        if List.length succs_list = 0 then after := false
-        else after := List.for_all (fun succ -> PMap.get succ !sol) succs_list;
-        let out = tf f ckind cand pc !after in
+        let neighbor = ref false in
+        if is_fwd then
+          neighbor := List.exists (fun pred -> PMap.get pred !sol) preds_list
+        else (
+          neighbor := true;
+          if List.length succs_list = 0 then neighbor := false
+          else
+            neighbor := List.for_all (fun succ -> PMap.get succ !sol) succs_list);
+        let out = tf f ckind cand preds_list pc !neighbor in
         sol := PMap.set pc out !sol;
         List.iter
           (fun succ ->
@@ -420,9 +400,9 @@ let name_me_later f =
   Hashtbl.iter
     (fun ckind cand ->
       let preds = make_predecessors f.fn_code successors_instr in
-      let dsafe_map = backward_round_robin f dsafe_tf ckind cand preds in
+      let dsafe_map = round_robin f dsafe_tf false ckind cand preds in
       set_dsafe_CM_cand dsafe_map cand;
-      let earliest_map = forward_round_robin f earliest_tf ckind cand preds in
+      let earliest_map = round_robin f earliest_tf true ckind cand preds in
       set_earliest_CM_cand earliest_map cand;
       compute_insert_CM f.fn_code cand;
       let insert_map = get_insert_CM_cand cand in
