@@ -18,13 +18,17 @@ type predicates = {
   mutable insert_CM : Bitv.t option;
 }
 
-type cand_kind = Mult2 of rid * rid
+type cand_kind = Mult2 of operation * rid * rid
 
 type cand_t = { mutable lhs_s : PSet.t; state : predicates }
 
 let loop_vars = Hashtbl.create 100
 
 let candidates = Hashtbl.create 100
+
+let is_candidate_operator_rv = function
+  | Omul | Omulhs | Omulhu | Omull | Omullhs | Omullhu | Omulf | Omulfs -> true
+  | _ -> false
 
 let get_rid_id = function Var p | Const p -> p
 
@@ -44,7 +48,7 @@ let print_rid pp = function
 
 let print_cand ckind cand =
   match ckind with
-  | Mult2 (c1, c2) ->
+  | Mult2 (_, c1, c2) ->
       debug "Mult2 (n=[%a], %a * %a) / " print_pset cand.lhs_s print_rid c1
         print_rid c2
 
@@ -71,6 +75,8 @@ let compute_insert_CM code cand =
   set_insert_CM_cand insert_CM cand
 
 let p2i_m1 p = (p2i p) - 1
+
+let i2p_p1 i = (i2p (i + 1))
 (*
  * i=1
  * v=2
@@ -214,13 +220,9 @@ let example_knoop =
     fn_entrypoint = i2p 1;
   }
 
-let is_candidate_operator_rv = function
-  | Omul | Omulhs | Omulhu | Omull | Omullhs | Omullhu | Omulf | Omulfs -> true
-  | _ -> false
-
 let transp_dst dst ckind =
   match ckind with
-  | Mult2 (c1, c2) ->
+  | Mult2 (_, c1, c2) ->
       (not (P.( = ) (get_rid_id c1) dst)) && not (P.( = ) (get_rid_id c2) dst)
 
 let rec transp_list args ck_set =
@@ -341,7 +343,7 @@ let update_cands pc = function
       if is_candidate_operator_rv op then
         let cand1 = cand_of_var r1 true in
         let cand2 = cand_of_var r2 true in
-        let mult2 = Mult2 (cand1, cand2) in
+        let mult2 = Mult2 (op, cand1, cand2) in
         match Hashtbl.find_opt candidates mult2 with
         | None -> Hashtbl.replace candidates mult2 (mk_cand pc)
         | Some old_cand -> old_cand.lhs_s <- PSet.add pc old_cand.lhs_s)
@@ -391,7 +393,7 @@ let print_candidates () =
 let init_loop_tbls lil =
   List.iter (fun (h, _) -> Hashtbl.replace loop_vars h PSet.empty) lil
 
-let name_me_later f =
+let code_motion_analysis f =
   Hashtbl.iter
     (fun ckind cand ->
       let preds = make_predecessors f.fn_code successors_instr in
@@ -415,11 +417,38 @@ let name_me_later f =
            (PTree.elements f.fn_code)))
     candidates
 
+let code_motion_app code entrypoint =
+  let code_cm = ref code in
+  let new_entry = ref entrypoint in
+  Hashtbl.iter
+    (fun ckind cand ->
+       match ckind with
+       | Mult2 (op, c1, c2) ->
+         let dst = r2pi () in
+         let insert_CM = get_insert_CM_cand cand in
+         Bitv.iteri_true (fun i ->
+           let new_pos = n2pi () in
+           let cand_pos = i2p_p1 i in
+           let vaux = Iop (op, [get_rid_id c1; get_rid_id c2], dst, cand_pos) in
+           code_cm := PTree.set new_pos vaux !code_cm;
+           let preds = make_predecessors !code_cm successors_instr in
+           match PTree.get cand_pos preds with
+           | Some preds_list ->
+             List.iter (fun p ->
+             let inst = get_some @@ (PTree.get p !code_cm) in
+             let new_inst = change_successor cand_pos new_pos inst in
+             code_cm := PTree.set p new_inst !code_cm
+               ) preds_list
+           | None -> assert (entrypoint = cand_pos);
+                new_entry := new_pos
+         ) insert_CM
+    ) candidates
+
 let proto_test_manual =
   Hashtbl.clear loop_vars;
   Hashtbl.clear candidates;
   debug_flag := true;
-  (*let f = example_earliest in*)
+  (* TODO gourdinl add a real CompCert pass here *)
   let f = Renumber.transf_function example_earliest in
   print_code f.fn_code;
   let open LICMaux in
@@ -438,5 +467,7 @@ let proto_test_manual =
   debug "Start debug SRproto...\n";
   print_loop_vars ();
   print_candidates ();
-  name_me_later f;
+  code_motion_analysis f;
+  find_last_node_reg (PTree.elements f.fn_code);
+  (*let code_cm = code_motion_app f.fn_code in*)
   debug_flag := false

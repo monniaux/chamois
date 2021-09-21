@@ -6,8 +6,75 @@ open RTLcommonaux
 open DebugPrint
 open BTLtypes
 open BTLcommonaux
+open Registers
+open Lattice
+open Kildall
 
 open SRproto
+
+(* adapted from Linearizeaux.get_join_points *)
+let get_join_points code entry =
+  let reached = ref (PTree.map (fun n i -> false) code) in
+  let reached_twice = ref (PTree.map (fun n i -> false) code) in
+  let rec traverse pc =
+    if get_some @@ PTree.get pc !reached then (
+      if not (get_some @@ PTree.get pc !reached_twice) then
+        reached_twice := PTree.set pc true !reached_twice)
+    else (
+      reached := PTree.set pc true !reached;
+      traverse_succs (successors_instr @@ get_some @@ PTree.get pc code))
+  and traverse_succs = function
+    | [] -> ()
+    | [ pc ] -> traverse pc
+    | pc :: l ->
+        traverse pc;
+        traverse_succs l
+  in
+  traverse entry;
+  !reached_twice
+
+let transfer (f: RTL.coq_function) pc after =
+  let open Liveness in
+  match PTree.get pc f.fn_code with
+  | Some i -> (
+      match i with
+      | Inop _ -> after
+      | Iop (_, args, res, _) -> reg_list_live args (Regset.remove res after)
+      | Iload (_, _, _, args, dst, _) ->
+          reg_list_live args (Regset.remove dst after)
+      | Istore (_, _, args, src, _) -> reg_list_live args (Regset.add src after)
+      | Icall (_, ros, args, res, _) ->
+          reg_list_live args (reg_sum_live ros (Regset.remove res after))
+      | Itailcall (_, ros, args) ->
+          reg_list_live args (reg_sum_live ros Regset.empty)
+      | Ibuiltin (_, args, res, _) ->
+          reg_list_live
+            (AST.params_of_builtin_args args)
+            (reg_list_dead (AST.params_of_builtin_res res) after)
+      | Icond (_, args, _, _, _) -> reg_list_live args after
+      | Ijumptable (arg, _) -> Regset.add arg after
+      | Ireturn optarg -> reg_option_live optarg Regset.empty)
+  | None -> Regset.empty
+
+module RegsetLat = LFSet (Regset)
+module DS = Backward_Dataflow_Solver (RegsetLat) (NodeSetBackward)
+
+let analyze_liveness (f: RTL.coq_function) =
+  let liveouts =
+    get_some @@ DS.fixpoint f.fn_code successors_instr (transfer f)
+  in
+  PTree.map
+    (fun n _ ->
+      let lo = PMap.get n liveouts in
+      transfer f n lo)
+    f.fn_code
+
+let get_outputs liveness n last =
+  let path_last_successors = successors_instr last in
+  let list_input_regs =
+    List.map (fun n -> get_some @@ PTree.get n liveness) path_last_successors
+  in
+  List.fold_left Regset.union Regset.empty list_input_regs
 
 let encaps_final inst osucc =
   match inst with
@@ -106,7 +173,7 @@ let rtl2btl (f : RTL.coq_function) =
   (*let (code', entry') = proto_test_manual (code, entry) in*)
 
   let join_points = get_join_points code entry in
-  let liveness = analyze f in
+  let liveness = analyze_liveness f in
   let typing = get_ok @@ RTLtyping.type_function f in
   let btl = translate_function code entry join_points liveness typing in
   let dm = PTree.map (fun n i -> n) btl in
