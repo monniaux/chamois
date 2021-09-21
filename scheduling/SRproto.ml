@@ -7,7 +7,6 @@ open Op
 open HashedSet
 open Printf
 open DebugPrint
-open Lattice
 open Kildall
 open! Integers
 
@@ -224,12 +223,10 @@ let is_candidate_operator_rv = function
   | Omul | Omulhs | Omulhu | Omull | Omullhs | Omullhu | Omulf | Omulfs -> true
   | _ -> false
 
-module FDS = Dataflow_Solver (LBoolean) (NodeSetForward)
-
 let transp_dst dst ckind =
   match ckind with
   | Mult2 (c1, c2) ->
-      not (P.( = ) (get_rid_id c1) dst) && not (P.( = ) (get_rid_id c2) dst)
+      (not (P.( = ) (get_rid_id c1) dst)) && not (P.( = ) (get_rid_id c2) dst)
 
 let rec transp_list args ck_set =
   match args with
@@ -253,29 +250,31 @@ let dsafe_tf f ckind cand pc after =
   debug "\nDsafe analyzing %d\n" (p2i pc);
   match PTree.get pc f.fn_code with
   | Some i ->
-      let res =
-        if is_cand_node pc cand || p2i pc = 2 then true
-        else (
-          debug "node %d isn't a candidate...\n" (p2i pc);
-          debug "after is %b\n" after;
-          transp_inst ckind i && after)
-      in
-      debug "\tconcluding %b" res;
-      res
+    let res = if is_cand_node pc cand then true
+      else transp_inst ckind i && after in
+        debug "\tconcluding %b" res; res
   | None -> false
 
-let earliest_tf f ckind cand preds pc before =
-  if pc = f.fn_entrypoint then true
+let earliest_tf f ckind cand preds_list pc before =
+  debug "\nEarl analyzing %d\n" (p2i pc);
+  if pc = f.fn_entrypoint then (
+    debug "\tentrypoint\n";
+    true)
   else
     match PTree.get pc f.fn_code with
     | Some i ->
-        let preds_list = get_some @@ PTree.get pc preds in
-        List.exists
-          (fun pred ->
-            let transp = transp_inst ckind i in
-            let dsafe = PMap.get pred (get_dsafe_CM_cand cand) in
-            (not transp) || ((not dsafe) && before))
-          preds_list
+        let res =
+          List.exists
+            (fun pred ->
+              let transp = transp_inst ckind i in
+              debug "\ttransp is %b\n" transp;
+              let dsafe = PMap.get pred (get_dsafe_CM_cand cand) in
+              debug "\tdsafe is %b and before is %b\n" dsafe before;
+              (not transp) || ((not dsafe) && before))
+            preds_list
+        in
+        debug "\tconcluding %b" res;
+        res
     | None -> false
 
 module OrdPS = Set.Make (struct
@@ -284,7 +283,38 @@ module OrdPS = Set.Make (struct
   type t = P.t
 end)
 
-let round_robin_bool f tf ckind cand preds =
+let forward_round_robin f tf ckind cand preds =
+  let sol = ref (PMap.init false) in
+  let wl =
+    ref (OrdPS.of_list (List.map (fun t -> fst t) (PTree.elements f.fn_code)))
+  in
+  let rec fixpoint () =
+    match OrdPS.max_elt_opt !wl with
+    | None -> ()
+    | Some pc ->
+        wl := OrdPS.remove pc !wl;
+        let inst = get_some @@ PTree.get pc f.fn_code in
+        let succs_list = successors_instr inst in
+        let before = ref false in
+        let preds_list =
+          match PTree.get pc preds with Some l -> l | None -> []
+        in
+        before := List.exists (fun pred -> PMap.get pred !sol) preds_list;
+        let out = tf f ckind cand preds_list pc !before in
+        sol := PMap.set pc out !sol;
+        List.iter
+          (fun succ ->
+            let preds_list = get_some @@ PTree.get succ preds in
+            if List.length preds_list = 1 then (
+              sol := PMap.set succ out !sol;
+              wl := OrdPS.union !wl (OrdPS.singleton succ)))
+          succs_list;
+        fixpoint ()
+  in
+  fixpoint ();
+  !sol
+
+let backward_round_robin f tf ckind cand preds =
   let sol = ref (PMap.init false) in
   let wl =
     ref (OrdPS.of_list (List.map (fun t -> fst t) (PTree.elements f.fn_code)))
@@ -297,8 +327,8 @@ let round_robin_bool f tf ckind cand preds =
         let inst = get_some @@ PTree.get pc f.fn_code in
         let succs_list = successors_instr inst in
         let after = ref true in
-        if List.length succs_list = 0 then after := false;
-        List.iter (fun succ -> after := !after && PMap.get succ !sol) succs_list;
+        if List.length succs_list = 0 then after := false
+        else after := List.for_all (fun succ -> PMap.get succ !sol) succs_list;
         let out = tf f ckind cand pc !after in
         sol := PMap.set pc out !sol;
         List.iter
@@ -390,14 +420,9 @@ let name_me_later f =
   Hashtbl.iter
     (fun ckind cand ->
       let preds = make_predecessors f.fn_code successors_instr in
-      let dsafe_map = round_robin_bool f dsafe_tf ckind cand preds in
+      let dsafe_map = backward_round_robin f dsafe_tf ckind cand preds in
       set_dsafe_CM_cand dsafe_map cand;
-      let earliest_map =
-        get_some
-        @@ FDS.fixpoint f.fn_code successors_instr
-             (earliest_tf f ckind cand preds)
-             f.fn_entrypoint LBoolean.top
-      in
+      let earliest_map = forward_round_robin f earliest_tf ckind cand preds in
       set_earliest_CM_cand earliest_map cand;
       compute_insert_CM f.fn_code cand;
       let insert_map = get_insert_CM_cand cand in
