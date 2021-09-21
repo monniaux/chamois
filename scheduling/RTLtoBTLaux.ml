@@ -80,7 +80,7 @@ let translate_function code entry join_points liveness (typing : RTLtyping.regen
             | _ -> Bseq (translate_inst iinfo inst false, build_btl_block s))
         | None ->
             debug "BLOCK END.\n";
-            next_nodes := !next_nodes @ successors_inst inst;
+            next_nodes := !next_nodes @ successors_instr inst;
             last := Some inst;
             translate_inst iinfo inst true
       in

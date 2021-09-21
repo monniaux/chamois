@@ -13,55 +13,57 @@ open! Integers
 
 type rid = Const of BinNums.positive | Var of BinNums.positive
 
-type mult2_cand = { ops : rid * rid; mutable lhs_s : PSet.t }
-
 type predicates = {
   mutable dsafe_CM : bool PMap.t option;
   mutable earliest_CM : bool PMap.t option;
   mutable insert_CM : bool PMap.t option;
 }
 
-type cand = Mult2 of mult2_cand * predicates
+type cand_kind = Mult2 of rid * rid
+
+type cand_t = { mutable lhs_s : PSet.t; state : predicates }
+
+let loop_vars = Hashtbl.create 100
+
+let candidates = Hashtbl.create 100
 
 let get_rid_id = function Var p | Const p -> p
 
 let mk_def_predicates () =
   { dsafe_CM = None; earliest_CM = None; insert_CM = None }
 
-let mk_mult2 c1 c2 pc =
+let mk_cand pc =
   let pset = PSet.empty in
-  Mult2 ({ ops = (c1, c2); lhs_s = PSet.add pc pset }, mk_def_predicates ())
-
-let compare_cand c1 c2 =
-  match (c1, c2) with Mult2 (m1, _), Mult2 (m2, _) -> m1.ops = m2.ops
+  { lhs_s = PSet.add pc pset; state = mk_def_predicates () }
 
 let print_pset pp ps =
   List.iter (fun p -> fprintf pp "%d " (p2i p)) (PSet.elements ps)
 
 let print_rid pp = function
-  | Const c -> fprintf pp "Const %d " (p2i c)
-  | Var c -> fprintf pp "Var %d " (p2i c)
+  | Const p -> fprintf pp "Const %d " (p2i p)
+  | Var p -> fprintf pp "Var %d " (p2i p)
 
-let print_cand = function
-  | Mult2 (m, _) ->
-      let r1, r2 = m.ops in
-      debug "(n=[%a], %a * %a) / " print_pset m.lhs_s print_rid r1 print_rid r2
+let print_cand ckind cand =
+  match ckind with
+  | Mult2 (c1, c2) ->
+      debug "Mult2 (n=[%a], %a * %a) / " print_pset cand.lhs_s print_rid c1
+        print_rid c2
 
 let cand_of_var p = function true -> Var p | false -> Const p
 
-let is_cand_node pc = function Mult2 (m, _) -> PSet.contains m.lhs_s pc
+let is_cand_node pc cand = PSet.contains cand.lhs_s pc
 
-let get_dsafe_CM_cand = function Mult2 (_, p) -> get_some @@ p.dsafe_CM
+let get_dsafe_CM_cand cand = get_some @@ cand.state.dsafe_CM
 
-let get_earliest_CM_cand = function Mult2 (_, p) -> get_some @@ p.earliest_CM
+let get_earliest_CM_cand cand = get_some @@ cand.state.earliest_CM
 
-let get_insert_CM_cand = function Mult2 (_, p) -> get_some @@ p.insert_CM
+let get_insert_CM_cand cand = get_some @@ cand.state.insert_CM
 
-let set_dsafe_CM_cand m = function Mult2 (_, p) -> p.dsafe_CM <- Some m
+let set_dsafe_CM_cand m cand = cand.state.dsafe_CM <- Some m
 
-let set_earliest_CM_cand m = function Mult2 (_, p) -> p.earliest_CM <- Some m
+let set_earliest_CM_cand m cand = cand.state.earliest_CM <- Some m
 
-let set_insert_CM_cand m = function Mult2 (_, p) -> p.insert_CM <- Some m
+let set_insert_CM_cand m cand = cand.state.insert_CM <- Some m
 
 let compute_insert_CM code cand =
   let dsafe_map = get_dsafe_CM_cand cand in
@@ -74,10 +76,6 @@ let compute_insert_CM code cand =
       insert_CM := PMap.set n (dsafe && earliest) !insert_CM)
     (PTree.elements code);
   set_insert_CM_cand !insert_CM cand
-
-let loop_vars = Hashtbl.create 100
-
-let loop_cands = Hashtbl.create 100
 
 (*
  * i=1
@@ -226,20 +224,19 @@ let is_candidate_operator_rv = function
   | Omul | Omulhs | Omulhu | Omull | Omullhs | Omullhu | Omulf | Omulfs -> true
   | _ -> false
 
-module BDS = Backward_Dataflow_Solver (LBoolean) (NodeSetBackward)
 module FDS = Dataflow_Solver (LBoolean) (NodeSetForward)
 
-let transp_dst dst = function
-  | Mult2 (m, _) ->
-      let c1, c2 = m.ops in
-      get_rid_id c1 != dst && get_rid_id c2 != dst
+let transp_dst dst ckind =
+  match ckind with
+  | Mult2 (c1, c2) ->
+      not (P.( = ) (get_rid_id c1) dst) && not (P.( = ) (get_rid_id c2) dst)
 
-let rec transp_list args cand_set =
+let rec transp_list args ck_set =
   match args with
   | [] -> true
-  | p :: l -> transp_dst p cand_set && transp_list l cand_set
+  | p :: l -> transp_dst p ck_set && transp_list l ck_set
 
-let transp_inst cand = function
+let transp_inst ckind = function
   | Inop _
   | Istore (_, _, _, _, _)
   | Icond (_, _, _, _, _)
@@ -248,16 +245,26 @@ let transp_inst cand = function
   | Ireturn _ ->
       true
   | Iop (_, _, dst, _) | Iload (_, _, _, _, dst, _) | Icall (_, _, _, dst, _) ->
-      transp_dst dst cand
+      transp_dst dst ckind
   | Ibuiltin (_, _, bdst, _) ->
-      transp_list (AST.params_of_builtin_res bdst) cand
+      transp_list (AST.params_of_builtin_res bdst) ckind
 
-let dsafe_tf f cand pc after =
+let dsafe_tf f ckind cand pc after =
+  debug "\nDsafe analyzing %d\n" (p2i pc);
   match PTree.get pc f.fn_code with
-  | Some i -> if is_cand_node pc cand then true else transp_inst cand i && after
+  | Some i ->
+      let res =
+        if is_cand_node pc cand || p2i pc = 2 then true
+        else (
+          debug "node %d isn't a candidate...\n" (p2i pc);
+          debug "after is %b\n" after;
+          transp_inst ckind i && after)
+      in
+      debug "\tconcluding %b" res;
+      res
   | None -> false
 
-let earliest_tf f cand preds pc before =
+let earliest_tf f ckind cand preds pc before =
   if pc = f.fn_entrypoint then true
   else
     match PTree.get pc f.fn_code with
@@ -265,11 +272,46 @@ let earliest_tf f cand preds pc before =
         let preds_list = get_some @@ PTree.get pc preds in
         List.exists
           (fun pred ->
-            let transp = transp_inst cand i in
+            let transp = transp_inst ckind i in
             let dsafe = PMap.get pred (get_dsafe_CM_cand cand) in
             (not transp) || ((not dsafe) && before))
           preds_list
     | None -> false
+
+module OrdPS = Set.Make (struct
+  let compare = P.compare
+
+  type t = P.t
+end)
+
+let round_robin_bool f tf ckind cand preds =
+  let sol = ref (PMap.init false) in
+  let wl =
+    ref (OrdPS.of_list (List.map (fun t -> fst t) (PTree.elements f.fn_code)))
+  in
+  let rec fixpoint () =
+    match OrdPS.min_elt_opt !wl with
+    | None -> ()
+    | Some pc ->
+        wl := OrdPS.remove pc !wl;
+        let inst = get_some @@ PTree.get pc f.fn_code in
+        let succs_list = successors_instr inst in
+        let after = ref true in
+        if List.length succs_list = 0 then after := false;
+        List.iter (fun succ -> after := !after && PMap.get succ !sol) succs_list;
+        let out = tf f ckind cand pc !after in
+        sol := PMap.set pc out !sol;
+        List.iter
+          (fun succ ->
+            let preds_list = get_some @@ PTree.get succ preds in
+            if List.length preds_list = 1 then (
+              sol := PMap.set succ out !sol;
+              wl := OrdPS.union !wl (OrdPS.singleton succ)))
+          succs_list;
+        fixpoint ()
+  in
+  fixpoint ();
+  !sol
 
 let vars_body_node header pc = function
   | Inop _
@@ -280,39 +322,24 @@ let vars_body_node header pc = function
   | Ireturn _ ->
       ()
   | Iop (_, _, dst, _) | Iload (_, _, _, _, dst, _) | Icall (_, _, _, dst, _) ->
-      Hashtbl.add loop_vars header
+      Hashtbl.replace loop_vars header
         (PSet.add dst (Hashtbl.find loop_vars header))
   | Ibuiltin (_, _, bdst, _) ->
       List.iter
         (fun dst ->
-          Hashtbl.add loop_vars header
+          Hashtbl.replace loop_vars header
             (PSet.add dst (Hashtbl.find loop_vars header)))
         (AST.params_of_builtin_res bdst)
 
-(* TODO remove? *)
-let add_candidate cands pc = function
-  | Iop (op, args, dst, _) ->
-      if is_candidate_operator_rv op then PSet.add pc cands else cands
-  | _ -> cands
-
-let update_cands header pc = function
+let update_cands pc = function
   | Iop (op, [ r1; r2 ], _, _) -> (
       if is_candidate_operator_rv op then
-        let vars = Hashtbl.find loop_vars header in
-        let vars_r1 = PSet.contains vars r1 in
-        let vars_r2 = PSet.contains vars r2 in
-        if not (vars_r1 && vars_r2) then
-          let olds = Hashtbl.find loop_cands header in
-          let cand1 = cand_of_var r1 vars_r1 in
-          let cand2 = cand_of_var r2 vars_r2 in
-          let mult2 = mk_mult2 cand1 cand2 pc in
-          if not (List.exists (fun c -> compare_cand c mult2) olds) then
-            Hashtbl.add loop_cands header (mult2 :: olds)
-          else
-            let old_cand = List.find (fun c -> compare_cand c mult2) olds in
-            match old_cand with
-            | Mult2 (old_mult2, _) ->
-                old_mult2.lhs_s <- PSet.add pc old_mult2.lhs_s)
+        let cand1 = cand_of_var r1 true in
+        let cand2 = cand_of_var r2 true in
+        let mult2 = Mult2 (cand1, cand2) in
+        match Hashtbl.find_opt candidates mult2 with
+        | None -> Hashtbl.replace candidates mult2 (mk_cand pc)
+        | Some old_cand -> old_cand.lhs_s <- PSet.add pc old_cand.lhs_s)
   | _ -> ()
 
 let rec analyse_inner_loops code f = function
@@ -324,6 +351,19 @@ let rec analyse_inner_loops code f = function
           f header pc node)
         (PSet.elements nodes);
       analyse_inner_loops code f l
+
+let find_candidates f lil =
+  let visited = ref (PTree.map (fun _ _ -> false) f.fn_code) in
+  let rec traverse_rec code pc =
+    if not (get_some @@ PTree.get pc !visited) then (
+      visited := PTree.set pc true !visited;
+      let node = get_some @@ PTree.get pc f.fn_code in
+      update_cands pc node;
+      let succs_list = successors_instr node in
+      List.iter (fun pc' -> traverse_rec code pc') succs_list)
+    else ()
+  in
+  traverse_rec f.fn_code f.fn_entrypoint
 
 let print_loop_vars () =
   let sk = ref PSet.empty in
@@ -337,75 +377,64 @@ let print_loop_vars () =
     loop_vars
 
 let print_candidates () =
-  let sk = ref PSet.empty in
   Hashtbl.iter
-    (fun k v ->
-      if not (PSet.contains !sk k) then (
-        sk := PSet.add k !sk;
-        debug "for loop %d: " (p2i k);
-        List.iter (fun c -> print_cand c) v;
-        debug "\n"))
-    loop_cands
+    (fun ckind cand ->
+      print_cand ckind cand;
+      debug "\n")
+    candidates
 
-let init_loop_trees lil =
-  List.iter
-    (fun (h, _) ->
-      Hashtbl.add loop_vars h PSet.empty;
-      Hashtbl.add loop_cands h [])
-    lil
+let init_loop_tbls lil =
+  List.iter (fun (h, _) -> Hashtbl.replace loop_vars h PSet.empty) lil
 
 let name_me_later f =
-  let sk = ref PSet.empty in
   Hashtbl.iter
-    (fun k v ->
-      if not (PSet.contains !sk k) then (
-        sk := PSet.add k !sk;
-        List.iter
-          (fun cand ->
-            let dsafe_map =
-              get_some
-              @@ BDS.fixpoint f.fn_code successors_instr (dsafe_tf f cand)
-            in
-            set_dsafe_CM_cand dsafe_map cand;
-            let preds = make_predecessors f.fn_code successors_instr in
-            let earliest_map =
-              get_some
-              @@ FDS.fixpoint f.fn_code successors_instr
-                   (earliest_tf f cand preds) f.fn_entrypoint LBoolean.top
-            in
-            set_earliest_CM_cand earliest_map cand;
-            compute_insert_CM f.fn_code cand;
-            let insert_map = get_insert_CM_cand cand in
-            debug "End FP for cand ";
-            print_cand cand;
-            debug "\n";
-            List.iter
-              (fun (n, _) ->
-                let dsafe = PMap.get n dsafe_map in
-                let earliest = PMap.get n earliest_map in
-                let insert = PMap.get n insert_map in
-                debug "%d -> [%b; %b; %b]\n" (p2i n) dsafe earliest insert)
-              (List.sort
-                 (fun (a, _) (b, _) -> compare (p2i a) (p2i b))
-                 (PTree.elements f.fn_code)))
-          v))
-    loop_cands
+    (fun ckind cand ->
+      let preds = make_predecessors f.fn_code successors_instr in
+      let dsafe_map = round_robin_bool f dsafe_tf ckind cand preds in
+      set_dsafe_CM_cand dsafe_map cand;
+      let earliest_map =
+        get_some
+        @@ FDS.fixpoint f.fn_code successors_instr
+             (earliest_tf f ckind cand preds)
+             f.fn_entrypoint LBoolean.top
+      in
+      set_earliest_CM_cand earliest_map cand;
+      compute_insert_CM f.fn_code cand;
+      let insert_map = get_insert_CM_cand cand in
+      debug "End FP for cand ";
+      print_cand ckind cand;
+      debug "\n";
+      List.iter
+        (fun (n, _) ->
+          let dsafe = PMap.get n dsafe_map in
+          let earliest = PMap.get n earliest_map in
+          let insert = PMap.get n insert_map in
+          debug "%d -> [%b; %b; %b]\n" (p2i n) dsafe earliest insert)
+        (List.sort
+           (fun (a, _) (b, _) -> compare (p2i a) (p2i b))
+           (PTree.elements f.fn_code)))
+    candidates
 
 let proto_test_manual =
   Hashtbl.clear loop_vars;
-  Hashtbl.clear loop_cands;
-  let f = example_earliest in
+  Hashtbl.clear candidates;
+  debug_flag := true;
+  (*let f = example_earliest in*)
+  let f = Renumber.transf_function example_earliest in
+  print_code f.fn_code;
   let open LICMaux in
+  debug "Inner Loops:\n";
   print_inner_loops stderr f;
   let lil =
     PTree.elements
       (let _, _, l = inner_loops f in
        l)
   in
-  init_loop_trees lil;
-  analyse_inner_loops f.fn_code vars_body_node lil;
-  analyse_inner_loops f.fn_code update_cands lil;
-  debug_flag := true;
+
+  if List.length lil > 0 then (
+    init_loop_tbls lil;
+    analyse_inner_loops f.fn_code vars_body_node lil);
+  find_candidates f lil;
   debug "Start debug SRproto...\n";
   print_loop_vars ();
   print_candidates ();

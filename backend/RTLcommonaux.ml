@@ -15,18 +15,6 @@ let get_some = function
 
 let get_ok r = match r with Errors.OK x -> x | _ -> failwith "Did not get OK"
 
-let successors_inst = function
-  | Inop n
-  | Iop (_, _, _, n)
-  | Iload (_, _, _, _, _, n)
-  | Istore (_, _, _, _, n)
-  | Icall (_, _, _, _, n)
-  | Ibuiltin (_, _, _, n) ->
-      [ n ]
-  | Icond (_, _, n1, n2, _) -> [ n1; n2 ]
-  | Ijumptable (_, l) -> l
-  | Itailcall _ | Ireturn _ -> []
-
 let predicted_successor = function
   | Inop n | Iop (_, _, _, n) | Iload (_, _, _, _, _, n) | Istore (_, _, _, _, n)
     ->
@@ -37,8 +25,8 @@ let predicted_successor = function
   | Ijumptable _ | Itailcall _ | Ireturn _ -> None
 
 let non_predicted_successors i = function
-  | None -> successors_inst i
-  | Some ps -> List.filter (fun s -> s != ps) (successors_inst i)
+  | None -> successors_instr i
+  | Some ps -> List.filter (fun s -> s != ps) (successors_instr i)
 
 (* adapted from Linearizeaux.get_join_points *)
 let get_join_points code entry =
@@ -50,7 +38,7 @@ let get_join_points code entry =
         reached_twice := PTree.set pc true !reached_twice)
     else (
       reached := PTree.set pc true !reached;
-      traverse_succs (successors_inst @@ get_some @@ PTree.get pc code))
+      traverse_succs (successors_instr @@ get_some @@ PTree.get pc code))
   and traverse_succs = function
     | [] -> ()
     | [ pc ] -> traverse pc
@@ -98,7 +86,7 @@ let analyze f =
     f.fn_code
 
 let get_outputs liveness n last =
-  let path_last_successors = successors_inst last in
+  let path_last_successors = successors_instr last in
   let list_input_regs =
     List.map (fun n -> get_some @@ PTree.get n liveness) path_last_successors
   in
