@@ -18,7 +18,7 @@ CFLAGS += -Wno-incompatible-pointer-types
 ifndef CSMITH
 CSMITH=csmith/bin/csmith
 endif
-CSMITHOPT=--max-funcs 10 --no-unions
+CSMITHOPT=--max-funcs 10 --no-packed-struct
 
 MAX=500
 PREFIX=ran%06.f
