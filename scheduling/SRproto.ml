@@ -13,9 +13,9 @@ open! Integers
 type rid = Const of BinNums.positive | Var of BinNums.positive
 
 type predicates = {
-  mutable dsafe_CM : bool PMap.t option;
-  mutable earliest_CM : bool PMap.t option;
-  mutable insert_CM : bool PMap.t option;
+  mutable dsafe_CM : Bitv.t option;
+  mutable earliest_CM : Bitv.t option;
+  mutable insert_CM : Bitv.t option;
 }
 
 type cand_kind = Mult2 of rid * rid
@@ -67,15 +67,10 @@ let set_insert_CM_cand m cand = cand.state.insert_CM <- Some m
 let compute_insert_CM code cand =
   let dsafe_map = get_dsafe_CM_cand cand in
   let earliest_map = get_earliest_CM_cand cand in
-  let insert_CM = ref (PMap.init false) in
-  List.iter
-    (fun (n, _) ->
-      let dsafe = PMap.get n dsafe_map in
-      let earliest = PMap.get n earliest_map in
-      insert_CM := PMap.set n (dsafe && earliest) !insert_CM)
-    (PTree.elements code);
-  set_insert_CM_cand !insert_CM cand
+  let insert_CM = Bitv.bw_and dsafe_map earliest_map in
+  set_insert_CM_cand insert_CM cand
 
+let p2i_m1 p = (p2i p) - 1
 (*
  * i=1
  * v=2
@@ -270,7 +265,7 @@ let earliest_tf f ckind cand preds_list pc before =
             (fun pred ->
               let transp = transp_inst ckind i in
               debug "\ttransp is %b\n" transp;
-              let dsafe = PMap.get pred (get_dsafe_CM_cand cand) in
+              let dsafe = Bitv.get (get_dsafe_CM_cand cand) (p2i_m1 pred) in
               debug "\tdsafe is %b and before is %b\n" dsafe before;
               (not transp) || ((not dsafe) && before))
             preds_list
@@ -286,10 +281,10 @@ module OrdPS = Set.Make (struct
 end)
 
 let round_robin f tf is_fwd ckind cand preds =
-  let sol = ref (PMap.init false) in
   let wl =
     ref (OrdPS.of_list (List.map (fun t -> fst t) (PTree.elements f.fn_code)))
   in
+  let sol = Bitv.create (OrdPS.cardinal !wl) false in
   let pick = if is_fwd then OrdPS.max_elt_opt else OrdPS.min_elt_opt in
   let rec fixpoint () =
     match pick !wl with
@@ -303,25 +298,25 @@ let round_robin f tf is_fwd ckind cand preds =
         in
         let neighbor = ref false in
         if is_fwd then
-          neighbor := List.exists (fun pred -> PMap.get pred !sol) preds_list
+          neighbor := List.exists (fun pred -> Bitv.get sol (p2i_m1 pred)) preds_list
         else (
           neighbor := true;
           if List.length succs_list = 0 then neighbor := false
           else
-            neighbor := List.for_all (fun succ -> PMap.get succ !sol) succs_list);
+            neighbor := List.for_all (fun succ -> Bitv.get sol (p2i_m1 succ)) succs_list);
         let out = tf f ckind cand preds_list pc !neighbor in
-        sol := PMap.set pc out !sol;
+        Bitv.set sol (p2i_m1 pc) out;
         List.iter
           (fun succ ->
             let preds_list = get_some @@ PTree.get succ preds in
             if List.length preds_list = 1 then (
-              sol := PMap.set succ out !sol;
+              Bitv.set sol (p2i_m1 succ) out;
               wl := OrdPS.union !wl (OrdPS.singleton succ)))
           succs_list;
         fixpoint ()
   in
   fixpoint ();
-  !sol
+  sol
 
 let vars_body_node header pc = function
   | Inop _
@@ -411,9 +406,9 @@ let name_me_later f =
       debug "\n";
       List.iter
         (fun (n, _) ->
-          let dsafe = PMap.get n dsafe_map in
-          let earliest = PMap.get n earliest_map in
-          let insert = PMap.get n insert_map in
+          let dsafe = Bitv.get dsafe_map (p2i_m1 n) in
+          let earliest = Bitv.get earliest_map (p2i_m1 n) in
+          let insert = Bitv.get insert_map (p2i_m1 n) in
           debug "%d -> [%b; %b; %b]\n" (p2i n) dsafe earliest insert)
         (List.sort
            (fun (a, _) (b, _) -> compare (p2i a) (p2i b))
