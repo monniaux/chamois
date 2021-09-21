@@ -10,6 +10,7 @@ open DebugPrint
 open Kildall
 open! Integers
 
+(** Type of register id (Const is never used for now, as we only process ops taking registers as arguments *)
 type rid = Const of BinNums.positive | Var of BinNums.positive
 
 type predicates = {
@@ -17,15 +18,23 @@ type predicates = {
   mutable earliest_CM : Bitv.t option;
   mutable insert_CM : Bitv.t option;
 }
+(** Each candidate for CM/SR have a list of bitvector predicates *)
 
+(** Kind of candidates for CM/SR (only multiplication with two operands for now) *)
 type cand_kind = Mult2 of operation * rid * rid
 
 type cand_t = { mutable lhs_s : PSet.t; state : predicates }
+(** A candidate is a struct with
+ * - the bitvector predicates
+ * - a set of nodes where the operation occurs *)
 
+(** Maps loop headers to positive sets of variables *)
 let loop_vars = Hashtbl.create 100
 
+(** Maps candidates kind to candidate type (cand_t) *)
 let candidates = Hashtbl.create 100
 
+(** Recognized operators for now (depend on arch, TODO gourdinl move elsewhere) *)
 let is_candidate_operator_rv = function
   | Omul | Omulhs | Omulhu | Omull | Omullhs | Omullhu | Omulf | Omulfs -> true
   | _ -> false
@@ -68,16 +77,19 @@ let set_earliest_CM_cand m cand = cand.state.earliest_CM <- Some m
 
 let set_insert_CM_cand m cand = cand.state.insert_CM <- Some m
 
+(** Compute InsertCM from DsafeCM and EarliestCM *)
 let compute_insert_CM code cand =
   let dsafe_map = get_dsafe_CM_cand cand in
   let earliest_map = get_earliest_CM_cand cand in
   let insert_CM = Bitv.bw_and dsafe_map earliest_map in
   set_insert_CM_cand insert_CM cand
 
-let p2i_m1 p = (p2i p) - 1
+(** Functions to shift node ids to bitvector indices *)
+let p2i_m1 p = p2i p - 1
 
-let i2p_p1 i = (i2p (i + 1))
-(*
+let i2p_p1 i = i2p (i + 1)
+
+(** Example from Knoop et al. n°1
  * i=1
  * v=2
  * m=3
@@ -125,7 +137,7 @@ let example_earliest =
     fn_entrypoint = i2p 1;
   }
 
-(*
+(** Example from Knoop et al. n°2
  * p=1
  * i=2
  * q=3
@@ -220,6 +232,7 @@ let example_knoop =
     fn_entrypoint = i2p 1;
   }
 
+(** Transp predicate *)
 let transp_dst dst ckind =
   match ckind with
   | Mult2 (_, c1, c2) ->
@@ -243,6 +256,7 @@ let transp_inst ckind = function
   | Ibuiltin (_, _, bdst, _) ->
       transp_list (AST.params_of_builtin_res bdst) ckind
 
+(** DsafeCM transfer function *)
 let dsafe_tf f ckind cand preds_list pc after =
   debug "\nDsafe analyzing %d\n" (p2i pc);
   match PTree.get pc f.fn_code with
@@ -254,6 +268,7 @@ let dsafe_tf f ckind cand preds_list pc after =
       res
   | None -> false
 
+(** EarliestCM transfer function *)
 let earliest_tf f ckind cand preds_list pc before =
   debug "\nEarl analyzing %d\n" (p2i pc);
   if pc = f.fn_entrypoint then (
@@ -276,18 +291,26 @@ let earliest_tf f ckind cand preds_list pc before =
         res
     | None -> false
 
+(** Ordered set of positives for worklist efficiency *)
 module OrdPS = Set.Make (struct
   let compare = P.compare
 
   type t = P.t
 end)
 
+(** Main dataflow function: a unidirectionnal round-robin worklist based dataflow algorithm
+ * taking a transfer function as parameter, and working on a single candidate at a time *)
 let round_robin f tf is_fwd ckind cand preds =
+  (* The worklist is made from CFG nodes *)
   let wl =
     ref (OrdPS.of_list (List.map (fun t -> fst t) (PTree.elements f.fn_code)))
   in
+  (* The output will be a bitvector *)
   let sol = Bitv.create (OrdPS.cardinal !wl) false in
+  (* Pick function depends on forward/backward analysis: on a renumbered code,
+   * for forward analysis, we select the max elt first, and for backward, the min *)
   let pick = if is_fwd then OrdPS.max_elt_opt else OrdPS.min_elt_opt in
+  (* Try to converge on a fixpoint *)
   let rec fixpoint () =
     match pick !wl with
     | None -> ()
@@ -298,16 +321,24 @@ let round_robin f tf is_fwd ckind cand preds =
         let preds_list =
           match PTree.get pc preds with Some l -> l | None -> []
         in
+        (* Neighbor is either the predicate for the node before or after depending on the analysis direction *)
         let neighbor = ref false in
         if is_fwd then
-          neighbor := List.exists (fun pred -> Bitv.get sol (p2i_m1 pred)) preds_list
+          (* List.exists computes a disjunction *)
+          neighbor :=
+            List.exists (fun pred -> Bitv.get sol (p2i_m1 pred)) preds_list
         else (
           neighbor := true;
           if List.length succs_list = 0 then neighbor := false
           else
-            neighbor := List.for_all (fun succ -> Bitv.get sol (p2i_m1 succ)) succs_list);
+          (* List.for_all computes a conjunction *)
+            neighbor :=
+              List.for_all (fun succ -> Bitv.get sol (p2i_m1 succ)) succs_list);
+        (* Apply the transfer function here *)
         let out = tf f ckind cand preds_list pc !neighbor in
         Bitv.set sol (p2i_m1 pc) out;
+        (* For each successor with only one predecessor, we fix the solution and add
+         * it to the worklist (this is similar to the Kildall algorithm) *)
         List.iter
           (fun succ ->
             let preds_list = get_some @@ PTree.get succ preds in
@@ -320,6 +351,7 @@ let round_robin f tf is_fwd ckind cand preds =
   fixpoint ();
   sol
 
+(** Finds loop's variables *)
 let vars_body_node header pc = function
   | Inop _
   | Istore (_, _, _, _, _)
@@ -349,6 +381,7 @@ let update_cands pc = function
         | Some old_cand -> old_cand.lhs_s <- PSet.add pc old_cand.lhs_s)
   | _ -> ()
 
+(** Generic function taking a transfer function to apply on each loop node, for each detected inner loop *)
 let rec analyse_inner_loops code f = function
   | [] -> ()
   | (header, nodes) :: l ->
@@ -359,6 +392,7 @@ let rec analyse_inner_loops code f = function
         (PSet.elements nodes);
       analyse_inner_loops code f l
 
+(** Finding CM/SR candidates *)
 let find_candidates f lil =
   let visited = ref (PTree.map (fun _ _ -> false) f.fn_code) in
   let rec traverse_rec code pc =
@@ -393,6 +427,10 @@ let print_candidates () =
 let init_loop_tbls lil =
   List.iter (fun (h, _) -> Hashtbl.replace loop_vars h PSet.empty) lil
 
+(** Lazy code motion analysis:
+ * 1. Compute DsafeCM on candidates
+ * 2. Compute EarliestCM on candidates
+ * 3. Deduce InsertCM *)
 let code_motion_analysis f =
   Hashtbl.iter
     (fun ckind cand ->
@@ -417,32 +455,38 @@ let code_motion_analysis f =
            (PTree.elements f.fn_code)))
     candidates
 
+(** Apply the code motion transformation based on previous analysis *)
 let code_motion_app code entrypoint =
   let code_cm = ref code in
   let new_entry = ref entrypoint in
   Hashtbl.iter
     (fun ckind cand ->
-       match ckind with
-       | Mult2 (op, c1, c2) ->
-         let dst = r2pi () in
-         let insert_CM = get_insert_CM_cand cand in
-         Bitv.iteri_true (fun i ->
-           let new_pos = n2pi () in
-           let cand_pos = i2p_p1 i in
-           let vaux = Iop (op, [get_rid_id c1; get_rid_id c2], dst, cand_pos) in
-           code_cm := PTree.set new_pos vaux !code_cm;
-           let preds = make_predecessors !code_cm successors_instr in
-           match PTree.get cand_pos preds with
-           | Some preds_list ->
-             List.iter (fun p ->
-             let inst = get_some @@ (PTree.get p !code_cm) in
-             let new_inst = change_successor cand_pos new_pos inst in
-             code_cm := PTree.set p new_inst !code_cm
-               ) preds_list
-           | None -> assert (entrypoint = cand_pos);
-                new_entry := new_pos
-         ) insert_CM
-    ) candidates
+      match ckind with
+      | Mult2 (op, c1, c2) ->
+          let dst = r2pi () in
+          let insert_CM = get_insert_CM_cand cand in
+          Bitv.iteri_true
+            (fun i ->
+              let new_pos = n2pi () in
+              let cand_pos = i2p_p1 i in
+              let vaux =
+                Iop (op, [ get_rid_id c1; get_rid_id c2 ], dst, cand_pos)
+              in
+              code_cm := PTree.set new_pos vaux !code_cm;
+              let preds = make_predecessors !code_cm successors_instr in
+              match PTree.get cand_pos preds with
+              | Some preds_list ->
+                  List.iter
+                    (fun p ->
+                      let inst = get_some @@ PTree.get p !code_cm in
+                      let new_inst = change_successor cand_pos new_pos inst in
+                      code_cm := PTree.set p new_inst !code_cm)
+                    preds_list
+              | None ->
+                  assert (entrypoint = cand_pos);
+                  new_entry := new_pos)
+            insert_CM)
+    candidates
 
 let proto_test_manual =
   Hashtbl.clear loop_vars;
