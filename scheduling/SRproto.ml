@@ -17,6 +17,10 @@ type predicates = {
   mutable dsafe_CM : Bitv.t option;
   mutable earliest_CM : Bitv.t option;
   mutable insert_CM : Bitv.t option;
+  mutable dsafe_SR : Bitv.t option;
+  mutable earliest_SR : Bitv.t option;
+  mutable insert_SR : Bitv.t option;
+  mutable injured : Bitv.t option;
 }
 (** Each candidate for CM/SR have a list of bitvector predicates *)
 
@@ -39,10 +43,20 @@ let is_candidate_operator_rv = function
   | Omul | Omulhs | Omulhu | Omull | Omullhs | Omullhu | Omulf | Omulfs -> true
   | _ -> false
 
+(** TODO gourdinl: for now we will only support injuring ops of the
+ * form v + c where v is a variable and c a constant
+ * In the future, we may support substractions and form where both
+ * operands are variables, if it scales on large programs... *)
+let is_injuring_operator_rv = function
+  | Oaddimm _ | Oaddlimm _ -> true
+  | _ -> false
+
 let get_rid_id = function Var p | Const p -> p
 
 let mk_def_predicates () =
-  { dsafe_CM = None; earliest_CM = None; insert_CM = None }
+  { dsafe_CM = None; earliest_CM = None; insert_CM = None;
+    dsafe_SR = None; earliest_SR = None; insert_SR = None;
+    injured = None }
 
 let mk_cand pc =
   let pset = PSet.empty in
@@ -77,11 +91,23 @@ let set_earliest_CM_cand m cand = cand.state.earliest_CM <- Some m
 
 let set_insert_CM_cand m cand = cand.state.insert_CM <- Some m
 
+let get_dsafe_SR_cand cand = get_some @@ cand.state.dsafe_SR
+
+let get_earliest_SR_cand cand = get_some @@ cand.state.earliest_SR
+
+let get_insert_SR_cand cand = get_some @@ cand.state.insert_SR
+
+let set_dsafe_SR_cand m cand = cand.state.dsafe_SR <- Some m
+
+let set_earliest_SR_cand m cand = cand.state.earliest_SR <- Some m
+
+let set_insert_SR_cand m cand = cand.state.insert_SR <- Some m
+
 (** Compute InsertCM from DsafeCM and EarliestCM *)
 let compute_insert_CM code cand =
-  let dsafe_map = get_dsafe_CM_cand cand in
-  let earliest_map = get_earliest_CM_cand cand in
-  let insert_CM = Bitv.bw_and dsafe_map earliest_map in
+  let dsafeCM_map = get_dsafe_CM_cand cand in
+  let earliestCM_map = get_earliest_CM_cand cand in
+  let insert_CM = Bitv.bw_and dsafeCM_map earliestCM_map in
   set_insert_CM_cand insert_CM cand;
   insert_CM
 
@@ -257,20 +283,31 @@ let transp_inst ckind = function
   | Ibuiltin (_, _, bdst, _) ->
       transp_list (AST.params_of_builtin_res bdst) ckind
 
-(** DsafeCM transfer function *)
-let dsafe_tf f ckind cand preds_list pc after =
+(** SRTransp predicate *)
+let sr_transp tp ckind i =
+  if tp then true else (
+    match i with
+    | Iop (op, args, _, _) -> is_injuring_operator_rv op
+    | _ -> false
+  )
+
+(** Dsafe transfer function *)
+let dsafe_tf f ckind cand preds_list is_SR pc after =
   debug "\nDsafe analyzing %d\n" (p2i pc);
   match PTree.get pc f.fn_code with
   | Some i ->
       let res =
-        if is_cand_node pc cand then true else transp_inst ckind i && after
+        if is_cand_node pc cand then true else
+          let tp = transp_inst ckind i in
+          if is_SR then sr_transp tp ckind i && after
+          else tp && after
       in
       debug "\tconcluding %b" res;
       res
   | None -> false
 
-(** EarliestCM transfer function *)
-let earliest_tf f ckind cand preds_list pc before =
+(** Earliest transfer function *)
+let earliest_tf f ckind cand preds_list is_SR pc before =
   debug "\nEarl analyzing %d\n" (p2i pc);
   if pc = f.fn_entrypoint then (
     debug "\tentrypoint\n";
@@ -281,11 +318,14 @@ let earliest_tf f ckind cand preds_list pc before =
         let res =
           List.exists
             (fun pred ->
-              let transp = transp_inst ckind i in
-              debug "\ttransp is %b\n" transp;
-              let dsafe = Bitv.get (get_dsafe_CM_cand cand) (p2i_m1 pred) in
+              let tp = transp_inst ckind i in
+              debug "\ttransp is %b\n" tp;
+              let dsafe =
+                if is_SR then Bitv.get (get_dsafe_SR_cand cand) (p2i_m1 pred)
+                else Bitv.get (get_dsafe_CM_cand cand) (p2i_m1 pred) in
               debug "\tdsafe is %b and before is %b\n" dsafe before;
-              (not transp) || ((not dsafe) && before))
+              let left = if is_SR then sr_transp tp ckind i else tp in
+              (not left) || ((not dsafe) && before))
             preds_list
         in
         debug "\tconcluding %b" res;
@@ -301,7 +341,7 @@ end)
 
 (** Main dataflow function: a unidirectionnal round-robin worklist based dataflow algorithm
  * taking a transfer function as parameter, and working on a single candidate at a time *)
-let round_robin f tf is_fwd ckind cand preds =
+let round_robin f tf is_fwd is_SR ckind cand preds =
   (* The worklist is made from CFG nodes *)
   let wl =
     ref (OrdPS.of_list (List.map (fun t -> fst t) (PTree.elements f.fn_code)))
@@ -336,7 +376,7 @@ let round_robin f tf is_fwd ckind cand preds =
             neighbor :=
               List.for_all (fun succ -> Bitv.get sol (p2i_m1 succ)) succs_list);
         (* Apply the transfer function here *)
-        let out = tf f ckind cand preds_list pc !neighbor in
+        let out = tf f ckind cand preds_list is_SR pc !neighbor in
         Bitv.set sol (p2i_m1 pc) out;
         (* For each successor with only one predecessor, we fix the solution and add
          * it to the worklist (this is similar to the Kildall algorithm) *)
@@ -436,20 +476,20 @@ let code_motion_analysis f =
   Hashtbl.iter
     (fun ckind cand ->
       let preds = make_predecessors f.fn_code successors_instr in
-      let dsafe_map = round_robin f dsafe_tf false ckind cand preds in
-      set_dsafe_CM_cand dsafe_map cand;
-      let earliest_map = round_robin f earliest_tf true ckind cand preds in
-      set_earliest_CM_cand earliest_map cand;
-      let insert_map = compute_insert_CM f.fn_code cand in
+      let dsafeCM_map = round_robin f dsafe_tf false false ckind cand preds in
+      set_dsafe_CM_cand dsafeCM_map cand;
+      let earliestCM_map = round_robin f earliest_tf true false ckind cand preds in
+      set_earliest_CM_cand earliestCM_map cand;
+      let insertCM_map = compute_insert_CM f.fn_code cand in
       debug "End FP for cand ";
       print_cand ckind cand;
       debug "\n[DsafeCM; EarliestCM; InsertCM]\n";
       List.iter
         (fun (n, _) ->
-          let dsafe = Bitv.get dsafe_map (p2i_m1 n) in
-          let earliest = Bitv.get earliest_map (p2i_m1 n) in
-          let insert = Bitv.get insert_map (p2i_m1 n) in
-          debug "%d -> [%b; %b; %b]\n" (p2i n) dsafe earliest insert)
+          let dsafeCM = Bitv.get dsafeCM_map (p2i_m1 n) in
+          let earliestCM = Bitv.get earliestCM_map (p2i_m1 n) in
+          let insertCM = Bitv.get insertCM_map (p2i_m1 n) in
+          debug "%d -> [%b; %b; %b]\n" (p2i n) dsafeCM earliestCM insertCM)
         (List.sort
            (fun (a, _) (b, _) -> compare (p2i a) (p2i b))
            (PTree.elements f.fn_code)))
@@ -466,28 +506,29 @@ let code_motion_app code entrypoint =
       | Mult2 (op, c1, c2) ->
           let dst = r2pi () in
           let insert_CM = get_insert_CM_cand cand in
+          debug "applying for candidate\n"; print_cand ckind cand;
           (* For each valid InsertCM node *)
           Bitv.iteri_true
             (fun i ->
               count_rep := !count_rep + 1;
               let new_pos = n2pi () in
               let ins_target = i2p_p1 i in
-              debug "bitv ind is %d; ins_target is %d\n" i (p2i ins_target);
+              debug "new_pos is %d; bitv ind is %d; ins_target is %d\n" (p2i new_pos) i (p2i ins_target);
               (* Make an auxiliary variable holding the candidate *)
               let vaux =
                 Iop (op, [ get_rid_id c1; get_rid_id c2 ], dst, ins_target)
               in
               (* Insert it *)
+              let preds = make_predecessors !code_cm successors_instr in
               code_cm := PTree.set new_pos vaux !code_cm;
               (* Change predecessors of original node to point on the new variable *)
-              let preds = make_predecessors code successors_instr in
               match PTree.get ins_target preds with
               | Some preds_list ->
                   debug "preds of %d are [" (p2i ins_target);
                   List.iter
                     (fun p ->
                       debug "%d " (p2i p);
-                      let inst = get_some @@ PTree.get p code in
+                      let inst = get_some @@ PTree.get p !code_cm in
                       let new_inst = change_successor ins_target new_pos inst in
                       code_cm := PTree.set p new_inst !code_cm)
                     preds_list;
@@ -499,26 +540,24 @@ let code_motion_app code entrypoint =
           List.iter
             (fun cand_pos ->
               (* Replace every original occurence by vaux *)
-              let orig_cand = get_some @@ PTree.get cand_pos code in
+              let orig_cand = get_some @@ PTree.get cand_pos !code_cm in
               let succ = List.hd (successors_instr orig_cand) in
               let target_dst = List.hd (get_regs_inst orig_cand) in
               let repl_inst = Iop (Omove, [ dst ], target_dst, succ) in
               code_cm := PTree.set cand_pos repl_inst !code_cm)
             (PSet.elements cand.lhs_s))
     candidates;
-  debug "LCM made %d replacements!\n" !count_rep;
+  debug_flag := true;
+  debug "LCM %d\n" !count_rep;
+  debug_flag := false;
   (!code_cm, !new_entry)
 
-let proto_test_manual =
+let proto_test_manual f =
   Hashtbl.clear loop_vars;
   Hashtbl.clear candidates;
-  debug_flag := true;
   (* TODO gourdinl add a real CompCert pass here *)
-  let f = Renumber.transf_function example_earliest in
-  print_code f.fn_code;
+  (*let f = Renumber.transf_function example_earliest in*)
   let open LICMaux in
-  debug "Inner Loops:\n";
-  print_inner_loops stderr f;
   let lil =
     PTree.elements
       (let _, _, l = inner_loops f in
@@ -531,9 +570,15 @@ let proto_test_manual =
   find_candidates f lil;
   debug "Start debug SRproto...\n";
   print_loop_vars ();
+  (*debug_flag := true;*)
+  print_code f.fn_code;
+  (*debug_flag := false;*)
   print_candidates ();
   code_motion_analysis f;
   find_last_node_reg (PTree.elements f.fn_code);
+  (*debug_flag := true;*)
   let code_cm, entry_cm = code_motion_app f.fn_code f.fn_entrypoint in
+  let f' = { fn_sig = f.fn_sig; fn_params = f.fn_params; fn_stacksize = f.fn_stacksize; fn_code = code_cm; fn_entrypoint = entry_cm } in
   print_code code_cm;
-  debug_flag := false
+  (*debug_flag := false;*)
+  Renumber.transf_function f'
