@@ -166,15 +166,12 @@ let translate_function code entry join_points liveness (typing : RTLtyping.regen
   !btl_code
 
 let rtl2btl (f : RTL.coq_function) =
-  let code = f.fn_code in
-  let entry = f.fn_entrypoint in
-
-  proto_test_manual;
-  (*let (code', entry') = proto_test_manual (code, entry) in*)
-
+  let f' = proto_test_manual f in
+  let code = f'.fn_code in
+  let entry = f'.fn_entrypoint in
   let join_points = get_join_points code entry in
-  let liveness = analyze_liveness f in
-  let typing = get_ok @@ RTLtyping.type_function f in
+  let liveness = analyze_liveness f' in
+  let typing = get_ok @@ RTLtyping.type_function f' in
   let btl = translate_function code entry join_points liveness typing in
   let dm = PTree.map (fun n i -> n) btl in
   (*debug_flag := true;*)
