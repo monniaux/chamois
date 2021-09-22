@@ -192,12 +192,12 @@ let example_knoop =
     PTree.set (i2p 4)
       (Iop (Oaddimm (Z.of_sint (-1)), [ i2p 1 ], i2p 1, i2p 3))
       !ex;
-  ex := PTree.set (i2p 5) (Iop (Ointconst (Z.of_sint 1), [], i2p 2, i2p 6)) !ex;
+  ex := PTree.set (i2p 5) (Inop (i2p 6)) !ex;
   ex := PTree.set (i2p 6) (Iop (Ointconst (Z.of_sint 12), [], i2p 3, i2p 7)) !ex;
-  ex := PTree.set (i2p 7) (Iop (Oadd, [ i2p 1; i2p 3 ], i2p 1, i2p 12)) !ex;
-  ex := PTree.set (i2p 8) (Iop (Osub, [ i2p 1; i2p 3 ], i2p 1, i2p 7)) !ex;
+  ex := PTree.set (i2p 7) (Inop (i2p 12)) !ex;
+  ex := PTree.set (i2p 8) (Iop (Osub, [ i2p 1; i2p 3 ], i2p 1, i2p 12)) !ex;
   ex :=
-    PTree.set (i2p 9) (Iop (Oaddimm (Z.of_sint 1), [ i2p 1 ], i2p 1, i2p 7)) !ex;
+    PTree.set (i2p 9) (Inop (i2p 12)) !ex;
   ex :=
     PTree.set (i2p 10)
       (Iop (Oaddimm (Z.of_sint 5), [ i2p 2 ], i2p 2, i2p 9))
@@ -257,7 +257,7 @@ let example_knoop =
         sig_res = Tvoid;
         sig_cc = { cc_vararg = None; cc_unproto = false; cc_structret = false };
       };
-    fn_params = [ i2p 4; i2p 5; i2p 6; i2p 7; i2p 8 ];
+    fn_params = [ i2p 2; i2p 4; i2p 5 ];
     fn_stacksize = Z.of_sint 0;
     fn_code = !ex;
     fn_entrypoint = i2p 1;
@@ -307,7 +307,9 @@ let dsafe_tf f ckind cand preds_list is_SR pc after =
             let srtp = sr_transp tp ckind i in
             Bitv.set (get_injured_cand cand) (p2i_m1 pc) srtp;
             srtp && after)
-          else tp && after
+              else(
+                debug "\ttransp is %b; after is %b\n" tp after;
+                tp && after)
       in
       debug "\tconcluding %b" res;
       res
@@ -315,9 +317,9 @@ let dsafe_tf f ckind cand preds_list is_SR pc after =
 
 (** Earliest transfer function *)
 let earliest_tf f ckind cand preds_list is_SR pc before =
-  debug "\nEarl analyzing %d\n" (p2i pc);
+  (*debug "\nEarl analyzing %d\n" (p2i pc);*)
   if pc = f.fn_entrypoint then (
-    debug "\tentrypoint\n";
+    (*debug "\tentrypoint\n";*)
     true)
   else
     match PTree.get pc f.fn_code with
@@ -326,16 +328,16 @@ let earliest_tf f ckind cand preds_list is_SR pc before =
           List.exists
             (fun pred ->
               let tp = transp_inst ckind i in
-              debug "\ttransp is %b\n" tp;
+              (*debug "\ttransp is %b\n" tp;*)
               let dsafe =
                 if is_SR then Bitv.get (get_dsafe_SR_cand cand) (p2i_m1 pred)
                 else Bitv.get (get_dsafe_CM_cand cand) (p2i_m1 pred) in
-              debug "\tdsafe is %b and before is %b\n" dsafe before;
+              (*debug "\tdsafe is %b and before is %b\n" dsafe before;*)
               let left = if is_SR then sr_transp tp ckind i else tp in
               (not left) || ((not dsafe) && before))
             preds_list
         in
-        debug "\tconcluding %b" res;
+        (*debug "\tconcluding %b" res;*)
         res
     | None -> false
 
@@ -353,8 +355,10 @@ let round_robin f tf is_fwd is_SR ckind cand preds =
   let wl =
     ref (OrdPS.of_list (List.map (fun t -> fst t) (PTree.elements f.fn_code)))
   in
+  let visited = ref (PTree.map (fun _ _ -> false) f.fn_code) in
   (* The output will be a bitvector *)
-  let sol = Bitv.create (OrdPS.cardinal !wl) false in
+  let def = not is_fwd in
+  let sol = Bitv.create (OrdPS.cardinal !wl) def in
   (* Pick function depends on forward/backward analysis: on a renumbered code,
    * for forward analysis, we select the max elt first, and for backward, the min *)
   let pick = if is_fwd then OrdPS.max_elt_opt else OrdPS.min_elt_opt in
@@ -383,17 +387,16 @@ let round_robin f tf is_fwd is_SR ckind cand preds =
             neighbor :=
               List.for_all (fun succ -> Bitv.get sol (p2i_m1 succ)) succs_list);
         (* Apply the transfer function here *)
+        let old_out = Bitv.get sol (p2i_m1 pc) in
         let out = tf f ckind cand preds_list is_SR pc !neighbor in
-        Bitv.set sol (p2i_m1 pc) out;
-        (* For each successor with only one predecessor, we fix the solution and add
-         * it to the worklist (this is similar to the Kildall algorithm) *)
-        List.iter
-          (fun succ ->
-            let preds_list = get_some @@ PTree.get succ preds in
-            if List.length preds_list = 1 then (
-              Bitv.set sol (p2i_m1 succ) out;
-              wl := OrdPS.union !wl (OrdPS.singleton succ)))
-          succs_list;
+        if old_out != out || not (get_some @@ PTree.get pc !visited) then (
+          visited := PTree.set pc true !visited;
+          let nlist = if is_fwd then succs_list else preds_list in
+          Bitv.set sol (p2i_m1 pc) out;
+          List.iter
+            (fun n ->
+                wl := OrdPS.union !wl (OrdPS.singleton n))
+          nlist);
         fixpoint ()
   in
   fixpoint ();
@@ -502,6 +505,35 @@ let code_motion_analysis f =
            (PTree.elements f.fn_code)))
     candidates
 
+(*
+(** Lazy strength reduction analysis:
+ * 1. Compute DsafeSR on candidates
+ * 2. Compute EarliestSR on candidates
+ * 3. Deduce InsertSR *)
+let strength_reduction_analysis f =
+  Hashtbl.iter
+    (fun ckind cand ->
+      let preds = make_predecessors f.fn_code successors_instr in
+      let dsafeSR_map = round_robin f dsafe_tf false true ckind cand preds in
+      set_dsafe_SR_cand dsafeSR_map cand;
+      let earliestSR_map = round_robin f earliest_tf true true ckind cand preds in
+      set_earliest_SR_cand earliestSR_map cand;
+      let insertSR_map = compute_insert_SR f.fn_code cand in
+      debug "End FP for cand ";
+      print_cand ckind cand;
+      debug "\n[DsafeSR; EarliestSR; InsertSR]\n";
+      List.iter
+        (fun (n, _) ->
+          let dsafeSR = Bitv.get dsafeSR_map (p2i_m1 n) in
+          let earliestSR = Bitv.get earliestSR_map (p2i_m1 n) in
+          let insertSR = Bitv.get insertSR_map (p2i_m1 n) in
+          debug "%d -> [%b; %b; %b]\n" (p2i n) dsafeSR earliestSR insertSR)
+        (List.sort
+           (fun (a, _) (b, _) -> compare (p2i a) (p2i b))
+           (PTree.elements f.fn_code)))
+    candidates
+*)
+
 (** Apply the code motion transformation based on previous analysis *)
 let code_motion_app code entrypoint =
   let code_cm = ref code in
@@ -563,7 +595,7 @@ let proto_test_manual f =
   Hashtbl.clear loop_vars;
   Hashtbl.clear candidates;
   (* TODO gourdinl add a real CompCert pass here *)
-  (*let f = Renumber.transf_function example_earliest in*)
+  let f = Renumber.transf_function example_knoop in
   let open LICMaux in
   let lil =
     PTree.elements
@@ -577,7 +609,7 @@ let proto_test_manual f =
   find_candidates f lil;
   debug "Start debug SRproto...\n";
   print_loop_vars ();
-  (*debug_flag := true;*)
+  debug_flag := true;
   print_code f.fn_code;
   (*debug_flag := false;*)
   print_candidates ();
@@ -587,5 +619,5 @@ let proto_test_manual f =
   let code_cm, entry_cm = code_motion_app f.fn_code f.fn_entrypoint in
   let f' = { fn_sig = f.fn_sig; fn_params = f.fn_params; fn_stacksize = f.fn_stacksize; fn_code = code_cm; fn_entrypoint = entry_cm } in
   print_code code_cm;
-  (*debug_flag := false;*)
+  debug_flag := false;
   Renumber.transf_function f'
