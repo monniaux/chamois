@@ -85,11 +85,11 @@ let get_earliest_CM_cand cand = get_some @@ cand.state.earliest_CM
 
 let get_insert_CM_cand cand = get_some @@ cand.state.insert_CM
 
-let set_dsafe_CM_cand m cand = cand.state.dsafe_CM <- Some m
+let set_dsafe_CM_cand bv cand = cand.state.dsafe_CM <- Some bv
 
-let set_earliest_CM_cand m cand = cand.state.earliest_CM <- Some m
+let set_earliest_CM_cand bv cand = cand.state.earliest_CM <- Some bv
 
-let set_insert_CM_cand m cand = cand.state.insert_CM <- Some m
+let set_insert_CM_cand bv cand = cand.state.insert_CM <- Some bv
 
 let get_dsafe_SR_cand cand = get_some @@ cand.state.dsafe_SR
 
@@ -97,11 +97,15 @@ let get_earliest_SR_cand cand = get_some @@ cand.state.earliest_SR
 
 let get_insert_SR_cand cand = get_some @@ cand.state.insert_SR
 
-let set_dsafe_SR_cand m cand = cand.state.dsafe_SR <- Some m
+let get_injured_cand cand = get_some @@ cand.state.injured
 
-let set_earliest_SR_cand m cand = cand.state.earliest_SR <- Some m
+let set_dsafe_SR_cand bv cand = cand.state.dsafe_SR <- Some bv
 
-let set_insert_SR_cand m cand = cand.state.insert_SR <- Some m
+let set_earliest_SR_cand bv cand = cand.state.earliest_SR <- Some bv
+
+let set_insert_SR_cand bv cand = cand.state.insert_SR <- Some bv
+
+let set_injured_cand bv cand = cand.state.injured <- Some bv
 
 (** Compute InsertCM from DsafeCM and EarliestCM *)
 let compute_insert_CM code cand =
@@ -299,7 +303,10 @@ let dsafe_tf f ckind cand preds_list is_SR pc after =
       let res =
         if is_cand_node pc cand then true else
           let tp = transp_inst ckind i in
-          if is_SR then sr_transp tp ckind i && after
+          if is_SR then (
+            let srtp = sr_transp tp ckind i in
+            Bitv.set (get_injured_cand cand) (p2i_m1 pc) srtp;
+            srtp && after)
           else tp && after
       in
       debug "\tconcluding %b" res;
