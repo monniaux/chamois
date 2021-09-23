@@ -558,6 +558,27 @@ let print_predicates f is_SR =
            (PTree.elements f.fn_code)))
     candidates
 
+(** Insert a new node in the CFG *)
+let insert_node code new_pos inst ins_target entry =
+  (* Insert it *)
+  let preds = make_predecessors !code successors_instr in
+  code := PTree.set new_pos inst !code;
+  (* Change predecessors of original node to point on the new variable *)
+  match PTree.get ins_target preds with
+  | Some preds_list ->
+      debug "preds of %d are [" (p2i ins_target);
+      List.iter
+        (fun p ->
+          debug "%d " (p2i p);
+          let inst = get_some @@ PTree.get p !code in
+          let new_inst = change_successor ins_target new_pos inst in
+          code := PTree.set p new_inst !code)
+        preds_list;
+      debug "]\n"
+  | None ->
+      assert (!entry = ins_target);
+      entry := new_pos
+
 (** Apply the code motion transformation based on previous analysis *)
 let code_motion_app code entrypoint =
   let code_cm = ref code in
@@ -568,7 +589,7 @@ let code_motion_app code entrypoint =
       match ckind with
       | Mult2 (op, c1, c2) ->
           let dst = r2pi () in
-          let insert_CM = get_insert_cand cand false in
+          let insert_CM_bv = get_insert_cand cand false in
           debug "applying for candidate\n";
           print_cand ckind cand;
           (* For each valid InsertCM node *)
@@ -583,25 +604,69 @@ let code_motion_app code entrypoint =
               let vaux =
                 Iop (op, [ get_rid_id c1; get_rid_id c2 ], dst, ins_target)
               in
-              (* Insert it *)
-              let preds = make_predecessors !code_cm successors_instr in
-              code_cm := PTree.set new_pos vaux !code_cm;
-              (* Change predecessors of original node to point on the new variable *)
-              match PTree.get ins_target preds with
-              | Some preds_list ->
-                  debug "preds of %d are [" (p2i ins_target);
-                  List.iter
-                    (fun p ->
-                      debug "%d " (p2i p);
-                      let inst = get_some @@ PTree.get p !code_cm in
-                      let new_inst = change_successor ins_target new_pos inst in
-                      code_cm := PTree.set p new_inst !code_cm)
-                    preds_list;
-                  debug "]\n"
-              | None ->
-                  assert (entrypoint = ins_target);
-                  new_entry := new_pos)
-            insert_CM;
+              insert_node code_cm new_pos vaux ins_target new_entry)
+            insert_CM_bv;
+          List.iter
+            (fun cand_pos ->
+              (* Replace every original occurence by vaux *)
+              let orig_cand = get_some @@ PTree.get cand_pos !code_cm in
+              let succ = List.hd (successors_instr orig_cand) in
+              let target_dst = List.hd (get_regs_inst orig_cand) in
+              let repl_inst = Iop (Omove, [ dst ], target_dst, succ) in
+              code_cm := PTree.set cand_pos repl_inst !code_cm)
+            (PSet.elements cand.lhs_s))
+    candidates;
+  debug "LCM %d\n" !count_rep;
+  (!code_cm, !new_entry)
+
+(*
+(** Apply the strength_reduction transformation based on previous analysis *)
+let strength_reduction_app code entrypoint =
+  let code_cm = ref code in
+  let new_entry = ref entrypoint in
+  let count_rep = ref 0 in
+  Hashtbl.iter
+    (fun ckind cand ->
+      match ckind with
+      | Mult2 (op, c1, c2) ->
+          let dst = r2pi () in
+          let insert_SR_bv = get_insert_cand cand true in
+          let insupd_bv = get_insupd_cand cand in
+          debug "applying for candidate\n";
+          print_cand ckind cand;
+          (* For each node *)
+          Bitv.iteri
+            (fun i insert ->
+              count_rep := !count_rep + 1;
+
+              if insert then (
+                let new_pos = n2pi () in
+                let ins_target = i2p_p1 i in
+                debug "new_pos is %d; bitv ind is %d; ins_target is %d\n"
+                (p2i new_pos) i (p2i ins_target);
+                (* Make an auxiliary variable holding the candidate *)
+                let vaux =
+                  Iop (op, [ get_rid_id c1; get_rid_id c2 ], dst, ins_target)
+                in
+                (* Insert it *)
+                let preds = make_predecessors !code_cm successors_instr in
+                code_cm := PTree.set new_pos vaux !code_cm;
+                (* Change predecessors of original node to point on the new variable *)
+                match PTree.get ins_target preds with
+                | Some preds_list ->
+                    debug "preds of %d are [" (p2i ins_target);
+                    List.iter
+                      (fun p ->
+                        debug "%d " (p2i p);
+                        let inst = get_some @@ PTree.get p !code_cm in
+                        let new_inst = change_successor ins_target new_pos inst in
+                        code_cm := PTree.set p new_inst !code_cm)
+                      preds_list;
+                    debug "]\n"
+                | None ->
+                    assert (entrypoint = ins_target);
+                    new_entry := new_pos)
+          insert_SR_bv;
           List.iter
             (fun cand_pos ->
               (* Replace every original occurence by vaux *)
@@ -616,12 +681,13 @@ let code_motion_app code entrypoint =
   debug "LCM %d\n" !count_rep;
   debug_flag := false;
   (!code_cm, !new_entry)
+*)
 
 let proto_test_manual f =
   Hashtbl.clear loop_vars;
   Hashtbl.clear candidates;
   (* TODO gourdinl add a real CompCert pass here *)
-  let f = Renumber.transf_function example_knoop in
+  let f = Renumber.transf_function example_earliest in
   let open LICMaux in
   let lil =
     PTree.elements
@@ -635,13 +701,13 @@ let proto_test_manual f =
   find_candidates f lil;
   debug "Start debug SRproto...\n";
   print_loop_vars ();
-  print_code f.fn_code;
   print_candidates ();
   dataflow_analysis f false;
-  debug_flag := true;
   dataflow_analysis f true;
   print_predicates f true;
   find_last_node_reg (PTree.elements f.fn_code);
+  debug_flag := true;
+  print_code f.fn_code;
   (*debug_flag := true;*)
   let code_cm, entry_cm = code_motion_app f.fn_code f.fn_entrypoint in
   let f' =
