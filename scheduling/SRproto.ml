@@ -109,9 +109,9 @@ let set_injured_cand bv cand = cand.state.injured <- Some bv
 
 (** Compute InsertCM from DsafeCM and EarliestCM *)
 let compute_insert_CM code cand =
-  let dsafeCM_map = get_dsafe_CM_cand cand in
-  let earliestCM_map = get_earliest_CM_cand cand in
-  let insert_CM = Bitv.bw_and dsafeCM_map earliestCM_map in
+  let dsafeCM_bv = get_dsafe_CM_cand cand in
+  let earliestCM_bv = get_earliest_CM_cand cand in
+  let insert_CM = Bitv.bw_and dsafeCM_bv earliestCM_bv in
   set_insert_CM_cand insert_CM cand;
   insert_CM
 
@@ -297,7 +297,7 @@ let sr_transp tp ckind i =
 
 (** Dsafe transfer function *)
 let dsafe_tf f ckind cand preds_list is_SR pc after =
-  debug "\nDsafe analyzing %d\n" (p2i pc);
+  (*debug "\nDsafe analyzing %d\n" (p2i pc);*)
   match PTree.get pc f.fn_code with
   | Some i ->
       let res =
@@ -308,18 +308,18 @@ let dsafe_tf f ckind cand preds_list is_SR pc after =
             Bitv.set (get_injured_cand cand) (p2i_m1 pc) srtp;
             srtp && after)
               else(
-                debug "\ttransp is %b; after is %b\n" tp after;
+                (*debug "\ttransp is %b; after is %b\n" tp after;*)
                 tp && after)
       in
-      debug "\tconcluding %b" res;
+      (*debug "\tconcluding %b" res;*)
       res
   | None -> false
 
 (** Earliest transfer function *)
 let earliest_tf f ckind cand preds_list is_SR pc before =
-  (*debug "\nEarl analyzing %d\n" (p2i pc);*)
+  debug "\nEarl analyzing %d\n" (p2i pc);
   if pc = f.fn_entrypoint then (
-    (*debug "\tentrypoint\n";*)
+    debug "\tentrypoint\n";
     true)
   else
     match PTree.get pc f.fn_code with
@@ -327,17 +327,18 @@ let earliest_tf f ckind cand preds_list is_SR pc before =
         let res =
           List.exists
             (fun pred ->
-              let tp = transp_inst ckind i in
-              (*debug "\ttransp is %b\n" tp;*)
+               let ipred = get_some @@ PTree.get pred f.fn_code in
+              let tp = transp_inst ckind ipred in
+              debug "\ttransp is %b\n" tp;
               let dsafe =
                 if is_SR then Bitv.get (get_dsafe_SR_cand cand) (p2i_m1 pred)
                 else Bitv.get (get_dsafe_CM_cand cand) (p2i_m1 pred) in
-              (*debug "\tdsafe is %b and before is %b\n" dsafe before;*)
-              let left = if is_SR then sr_transp tp ckind i else tp in
+              debug "\tdsafe is %b and before is %b\n" dsafe before;
+              let left = if is_SR then sr_transp tp ckind ipred else tp in
               (not left) || ((not dsafe) && before))
             preds_list
         in
-        (*debug "\tconcluding %b" res;*)
+        debug "\tconcluding %b" res;
         res
     | None -> false
 
@@ -486,19 +487,19 @@ let code_motion_analysis f =
   Hashtbl.iter
     (fun ckind cand ->
       let preds = make_predecessors f.fn_code successors_instr in
-      let dsafeCM_map = round_robin f dsafe_tf false false ckind cand preds in
-      set_dsafe_CM_cand dsafeCM_map cand;
-      let earliestCM_map = round_robin f earliest_tf true false ckind cand preds in
-      set_earliest_CM_cand earliestCM_map cand;
-      let insertCM_map = compute_insert_CM f.fn_code cand in
+      let dsafeCM_bv = round_robin f dsafe_tf false false ckind cand preds in
+      set_dsafe_CM_cand dsafeCM_bv cand;
+      let earliestCM_bv = round_robin f earliest_tf true false ckind cand preds in
+      set_earliest_CM_cand earliestCM_bv cand;
+      let insertCM_bv = compute_insert_CM f.fn_code cand in
       debug "End FP for cand ";
       print_cand ckind cand;
       debug "\n[DsafeCM; EarliestCM; InsertCM]\n";
       List.iter
         (fun (n, _) ->
-          let dsafeCM = Bitv.get dsafeCM_map (p2i_m1 n) in
-          let earliestCM = Bitv.get earliestCM_map (p2i_m1 n) in
-          let insertCM = Bitv.get insertCM_map (p2i_m1 n) in
+          let dsafeCM = Bitv.get dsafeCM_bv (p2i_m1 n) in
+          let earliestCM = Bitv.get earliestCM_bv (p2i_m1 n) in
+          let insertCM = Bitv.get insertCM_bv (p2i_m1 n) in
           debug "%d -> [%b; %b; %b]\n" (p2i n) dsafeCM earliestCM insertCM)
         (List.sort
            (fun (a, _) (b, _) -> compare (p2i a) (p2i b))
@@ -514,19 +515,19 @@ let strength_reduction_analysis f =
   Hashtbl.iter
     (fun ckind cand ->
       let preds = make_predecessors f.fn_code successors_instr in
-      let dsafeSR_map = round_robin f dsafe_tf false true ckind cand preds in
-      set_dsafe_SR_cand dsafeSR_map cand;
-      let earliestSR_map = round_robin f earliest_tf true true ckind cand preds in
-      set_earliest_SR_cand earliestSR_map cand;
-      let insertSR_map = compute_insert_SR f.fn_code cand in
+      let dsafeSR_bv = round_robin f dsafe_tf false true ckind cand preds in
+      set_dsafe_SR_cand dsafeSR_bv cand;
+      let earliestSR_bv = round_robin f earliest_tf true true ckind cand preds in
+      set_earliest_SR_cand earliestSR_bv cand;
+      let insertSR_bv = compute_insert_SR f.fn_code cand in
       debug "End FP for cand ";
       print_cand ckind cand;
       debug "\n[DsafeSR; EarliestSR; InsertSR]\n";
       List.iter
         (fun (n, _) ->
-          let dsafeSR = Bitv.get dsafeSR_map (p2i_m1 n) in
-          let earliestSR = Bitv.get earliestSR_map (p2i_m1 n) in
-          let insertSR = Bitv.get insertSR_map (p2i_m1 n) in
+          let dsafeSR = Bitv.get dsafeSR_bv (p2i_m1 n) in
+          let earliestSR = Bitv.get earliestSR_bv (p2i_m1 n) in
+          let insertSR = Bitv.get insertSR_bv (p2i_m1 n) in
           debug "%d -> [%b; %b; %b]\n" (p2i n) dsafeSR earliestSR insertSR)
         (List.sort
            (fun (a, _) (b, _) -> compare (p2i a) (p2i b))
