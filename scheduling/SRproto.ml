@@ -356,7 +356,9 @@ let round_robin f tf is_fwd is_SR ckind cand preds =
   let visited = ref (PTree.map (fun _ _ -> false) f.fn_code) in
   (* The output will be a bitvector *)
   let def = not is_fwd in
-  let sol = Bitv.create (OrdPS.cardinal !wl) def in
+  let card = (OrdPS.cardinal !wl) in
+  let sol = Bitv.create card def in
+  if not is_fwd && is_SR then set_injured_cand (Bitv.create card false) cand;
   (* Pick function depends on forward/backward analysis: on a renumbered code,
    * for forward analysis, we select the max elt first, and for backward, the min *)
   let pick = if is_fwd then OrdPS.max_elt_opt else OrdPS.min_elt_opt in
@@ -581,8 +583,9 @@ let proto_test_manual f =
   print_loop_vars ();
   print_code f.fn_code;
   print_candidates ();
-  debug_flag := true;
   dataflow_analysis f false;
+  debug_flag := true;
+  dataflow_analysis f true;
   find_last_node_reg (PTree.elements f.fn_code);
   (*debug_flag := true;*)
   let code_cm, entry_cm = code_motion_app f.fn_code f.fn_entrypoint in
