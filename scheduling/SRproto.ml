@@ -457,11 +457,21 @@ let vars_body_node header pc = function
             (PSet.add dst (Hashtbl.find loop_vars header)))
         (AST.params_of_builtin_res bdst)
 
+let is_loop_var r =
+  Seq.fold_left
+    (fun res nodes -> res || PSet.contains nodes r)
+    false
+    (Hashtbl.to_seq_values loop_vars)
+
 let update_cands pc = function
   | Iop (op, [ r1; r2 ], _, _) -> (
-      if is_candidate_operator_rv op then
-        let cand1 = cand_of_var r1 true in
-        let cand2 = cand_of_var r2 true in
+      let is_lv_r1 = is_loop_var r1 in
+      let is_lv_r2 = is_loop_var r2 in
+      debug "r1=%d and r2=%d [%b; %b]\n" (p2i r1) (p2i r2) is_lv_r1 is_lv_r2;
+      let loop_vars_check = not (is_lv_r1 && is_lv_r2) in
+      if is_candidate_operator_rv op && loop_vars_check then
+        let cand1 = cand_of_var r1 is_lv_r1 in
+        let cand2 = cand_of_var r2 is_lv_r2 in
         let mult2 = Mult2 (op, cand1, cand2) in
         match Hashtbl.find_opt candidates mult2 with
         | None -> Hashtbl.replace candidates mult2 (mk_cand pc)
@@ -480,7 +490,7 @@ let rec analyse_inner_loops code f = function
       analyse_inner_loops code f l
 
 (** Finding CM/SR candidates *)
-let find_candidates f lil =
+let find_candidates f =
   let visited = ref (PTree.map (fun _ _ -> false) f.fn_code) in
   let rec traverse_rec code pc =
     if not (get_some @@ PTree.get pc !visited) then (
@@ -494,14 +504,11 @@ let find_candidates f lil =
   traverse_rec f.fn_code f.fn_entrypoint
 
 let print_loop_vars () =
-  let sk = ref PSet.empty in
   Hashtbl.iter
     (fun k v ->
-      if not (PSet.contains !sk k) then (
-        sk := PSet.add k !sk;
-        debug "for loop %d: " (p2i k);
-        List.iter (fun p -> debug "%d " (p2i p)) (PSet.elements v);
-        debug "\n"))
+      debug "for loop %d: " (p2i k);
+      List.iter (fun p -> debug "%d " (p2i p)) (PSet.elements v);
+      debug "\n")
     loop_vars
 
 let print_candidates () =
@@ -559,7 +566,8 @@ let print_predicates f is_SR =
     candidates
 
 (** Insert a new node in the CFG *)
-let insert_node code new_pos inst ins_target entry =
+let insert_node code inst ins_target entry =
+  let new_pos = n2pi () in
   (* Insert it *)
   let preds = make_predecessors !code successors_instr in
   code := PTree.set new_pos inst !code;
@@ -579,6 +587,18 @@ let insert_node code new_pos inst ins_target entry =
       assert (!entry = ins_target);
       entry := new_pos
 
+(* Replace original candidates by a move using the new auxiliary variable *)
+let replace_original_occurences code cand dst =
+  List.iter
+    (fun cand_pos ->
+      (* Replace every original occurence by vaux *)
+      let orig_cand = get_some @@ PTree.get cand_pos !code in
+      let succ = List.hd (successors_instr orig_cand) in
+      let target_dst = List.hd (get_regs_inst orig_cand) in
+      let repl_inst = Iop (Omove, [ dst ], target_dst, succ) in
+      code := PTree.set cand_pos repl_inst !code)
+    (PSet.elements cand.lhs_s)
+
 (** Apply the code motion transformation based on previous analysis *)
 let code_motion_app code entrypoint =
   let code_cm = ref code in
@@ -596,25 +616,15 @@ let code_motion_app code entrypoint =
           Bitv.iteri_true
             (fun i ->
               count_rep := !count_rep + 1;
-              let new_pos = n2pi () in
               let ins_target = i2p_p1 i in
-              debug "new_pos is %d; bitv ind is %d; ins_target is %d\n"
-                (p2i new_pos) i (p2i ins_target);
+              debug "bitv ind is %d; ins_target is %d\n" i (p2i ins_target);
               (* Make an auxiliary variable holding the candidate *)
               let vaux =
                 Iop (op, [ get_rid_id c1; get_rid_id c2 ], dst, ins_target)
               in
-              insert_node code_cm new_pos vaux ins_target new_entry)
+              insert_node code_cm vaux ins_target new_entry)
             insert_CM_bv;
-          List.iter
-            (fun cand_pos ->
-              (* Replace every original occurence by vaux *)
-              let orig_cand = get_some @@ PTree.get cand_pos !code_cm in
-              let succ = List.hd (successors_instr orig_cand) in
-              let target_dst = List.hd (get_regs_inst orig_cand) in
-              let repl_inst = Iop (Omove, [ dst ], target_dst, succ) in
-              code_cm := PTree.set cand_pos repl_inst !code_cm)
-            (PSet.elements cand.lhs_s))
+          replace_original_occurences code_cm cand dst)
     candidates;
   debug "LCM %d\n" !count_rep;
   (!code_cm, !new_entry)
@@ -636,37 +646,21 @@ let strength_reduction_app code entrypoint =
           print_cand ckind cand;
           (* For each node *)
           Bitv.iteri
-            (fun i insert ->
+            (fun i insupd ->
               count_rep := !count_rep + 1;
-
-              if insert then (
-                let new_pos = n2pi () in
+              if insupd then (
                 let ins_target = i2p_p1 i in
-                debug "new_pos is %d; bitv ind is %d; ins_target is %d\n"
-                (p2i new_pos) i (p2i ins_target);
+                debug "bitv ind is %d; ins_target is %d\n"
+                i (p2i ins_target);
                 (* Make an auxiliary variable holding the candidate *)
                 let vaux =
                   Iop (op, [ get_rid_id c1; get_rid_id c2 ], dst, ins_target)
                 in
-                (* Insert it *)
-                let preds = make_predecessors !code_cm successors_instr in
-                code_cm := PTree.set new_pos vaux !code_cm;
-                (* Change predecessors of original node to point on the new variable *)
-                match PTree.get ins_target preds with
-                | Some preds_list ->
-                    debug "preds of %d are [" (p2i ins_target);
-                    List.iter
-                      (fun p ->
-                        debug "%d " (p2i p);
-                        let inst = get_some @@ PTree.get p !code_cm in
-                        let new_inst = change_successor ins_target new_pos inst in
-                        code_cm := PTree.set p new_inst !code_cm)
-                      preds_list;
-                    debug "]\n"
-                | None ->
-                    assert (entrypoint = ins_target);
-                    new_entry := new_pos)
-          insert_SR_bv;
+                insert_node code_cm vaux ins_target new_entry);
+              if Bitv.get insupd_bv i then (
+                let ins_target = if was_insert then 
+              ))
+          insupd_bv;
           List.iter
             (fun cand_pos ->
               (* Replace every original occurence by vaux *)
@@ -687,7 +681,7 @@ let proto_test_manual f =
   Hashtbl.clear loop_vars;
   Hashtbl.clear candidates;
   (* TODO gourdinl add a real CompCert pass here *)
-  let f = Renumber.transf_function example_earliest in
+  let f = Renumber.transf_function example_knoop in
   let open LICMaux in
   let lil =
     PTree.elements
@@ -695,18 +689,17 @@ let proto_test_manual f =
        l)
   in
 
-  if List.length lil > 0 then (
-    init_loop_tbls lil;
-    analyse_inner_loops f.fn_code vars_body_node lil);
-  find_candidates f lil;
+  init_loop_tbls lil;
+  analyse_inner_loops f.fn_code vars_body_node lil;
+  debug_flag := true;
   debug "Start debug SRproto...\n";
   print_loop_vars ();
+  find_candidates f;
   print_candidates ();
   dataflow_analysis f false;
   dataflow_analysis f true;
   print_predicates f true;
   find_last_node_reg (PTree.elements f.fn_code);
-  debug_flag := true;
   print_code f.fn_code;
   (*debug_flag := true;*)
   let code_cm, entry_cm = code_motion_app f.fn_code f.fn_entrypoint in
