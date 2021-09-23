@@ -6,7 +6,7 @@ INCLUDES=-I csmith/include/csmith-2.3.0/
 TARGET_CCOMP=../../../ccomp
 
 ifndef TARGET_CC
-TARGET_CC=gcc # kvx-cos-gcc
+TARGET_CC=kvx-cos-gcc
 endif
 
 ifndef EXECUTE
