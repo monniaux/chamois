@@ -21,6 +21,8 @@ type predicates = {
   mutable earliest_SR : Bitv.t option;
   mutable insert_SR : Bitv.t option;
   mutable injured : Bitv.t option;
+  mutable update : Bitv.t option;
+  mutable insupd : Bitv.t option;
 }
 (** Each candidate for CM/SR have a list of bitvector predicates *)
 
@@ -62,6 +64,8 @@ let mk_def_predicates () =
     earliest_SR = None;
     insert_SR = None;
     injured = None;
+    update = None;
+    insupd = None;
   }
 
 let mk_cand pc =
@@ -96,6 +100,10 @@ let get_insert_cand cand is_SR =
 
 let get_injured_cand cand = get_some @@ cand.state.injured
 
+let get_update_cand cand = get_some @@ cand.state.update
+
+let get_insupd_cand cand = get_some @@ cand.state.insupd
+
 let set_dsafe_cand bv cand is_SR =
   if is_SR then cand.state.dsafe_SR <- Some bv
   else cand.state.dsafe_CM <- Some bv
@@ -110,13 +118,23 @@ let set_insert_cand bv cand is_SR =
 
 let set_injured_cand bv cand = cand.state.injured <- Some bv
 
+let set_update_cand bv cand = cand.state.update <- Some bv
+
+let set_insupd_cand bv cand = cand.state.insupd <- Some bv
+
 (** Compute Insert from Dsafe and Earliest *)
 let compute_insert code cand is_SR =
   let dsafe_bv = get_dsafe_cand cand is_SR in
   let earliest_bv = get_earliest_cand cand is_SR in
   let insert_bv = Bitv.bw_and dsafe_bv earliest_bv in
-  set_insert_cand insert_bv cand is_SR;
-  insert_bv
+  set_insert_cand insert_bv cand is_SR
+
+(** Compute InsUpd from Injured and Update *)
+let compute_insupd code cand =
+  let injured_bv = get_injured_cand cand in
+  let update_bv = get_update_cand cand in
+  let insupd_bv = Bitv.bw_and injured_bv update_bv in
+  set_insupd_cand insupd_bv cand
 
 (** Functions to shift node ids to bitvector indices *)
 let p2i_m1 p = p2i p - 1
@@ -299,17 +317,17 @@ let transp ckind i is_SR =
   else tp
 
 (** Dsafe transfer function *)
-let dsafe_tf f ckind cand preds_list is_SR pc after =
+let dsafe_tf f ckind cand succs_list is_SR pc after =
   (*debug "\nDsafe analyzing %d\n" (p2i pc);*)
   match PTree.get pc f.fn_code with
   | Some i ->
       let res =
         if is_cand_node pc cand then true
         else
-            let tp = transp ckind i is_SR in
-            if is_SR then Bitv.set (get_injured_cand cand) (p2i_m1 pc) tp;
-            tp && after
-(*debug "\ttransp is %b; after is %b\n" tp after;*)
+          let tp = transp ckind i is_SR in
+          if is_SR then Bitv.set (get_injured_cand cand) (p2i_m1 pc) tp;
+          tp && after
+        (*debug "\ttransp is %b; after is %b\n" tp after;*)
       in
       (*debug "\tconcluding %b" res;*)
       res
@@ -317,10 +335,9 @@ let dsafe_tf f ckind cand preds_list is_SR pc after =
 
 (** Earliest transfer function *)
 let earliest_tf f ckind cand preds_list is_SR pc before =
-  debug "\nEarl analyzing %d\n" (p2i pc);
-  if pc = f.fn_entrypoint then (
-    debug "\tentrypoint\n";
-    true)
+  (*debug "\nEarl analyzing %d\n" (p2i pc);*)
+  if pc = f.fn_entrypoint then (*debug "\tentrypoint\n";*)
+    true
   else
     match PTree.get pc f.fn_code with
     | Some i ->
@@ -329,15 +346,36 @@ let earliest_tf f ckind cand preds_list is_SR pc before =
             (fun pred ->
               let ipred = get_some @@ PTree.get pred f.fn_code in
               let dsafe = Bitv.get (get_dsafe_cand cand is_SR) (p2i_m1 pred) in
-              debug "\tdsafe is %b and before is %b\n" dsafe before;
+              (*debug "\tdsafe is %b and before is %b\n" dsafe before;*)
               let tp = transp ckind ipred is_SR in
-              debug "\ttransp is %b\n" tp;
+              (*debug "\ttransp is %b\n" tp;*)
               (not tp) || ((not dsafe) && before))
             preds_list
         in
-        debug "\tconcluding %b" res;
+        (*debug "\tconcluding %b" res;*)
         res
     | None -> false
+
+(** Update transfer function *)
+let update_tf f ckind cand succs_list is_SR pc after =
+  debug "\nUpdate analyzing %d\n" (p2i pc);
+  match PTree.get pc f.fn_code with
+  | Some i ->
+      let res =
+        if is_cand_node pc cand then true
+        else
+          List.exists
+            (fun pred ->
+              let insert =
+                Bitv.get (get_insert_cand cand is_SR) (p2i_m1 pred)
+              in
+              debug "\t insert is %b and after is %b\n" insert after;
+              (not insert) && after)
+            succs_list
+      in
+      debug "\tconcluding %b" res;
+      res
+  | None -> false
 
 (** Ordered set of positives for worklist efficiency *)
 module OrdPS = Set.Make (struct
@@ -356,9 +394,9 @@ let round_robin f tf is_fwd is_SR ckind cand preds =
   let visited = ref (PTree.map (fun _ _ -> false) f.fn_code) in
   (* The output will be a bitvector *)
   let def = not is_fwd in
-  let card = (OrdPS.cardinal !wl) in
+  let card = OrdPS.cardinal !wl in
   let sol = Bitv.create card def in
-  if not is_fwd && is_SR then set_injured_cand (Bitv.create card false) cand;
+  if (not is_fwd) && is_SR then set_injured_cand (Bitv.create card false) cand;
   (* Pick function depends on forward/backward analysis: on a renumbered code,
    * for forward analysis, we select the max elt first, and for backward, the min *)
   let pick = if is_fwd then OrdPS.max_elt_opt else OrdPS.min_elt_opt in
@@ -388,7 +426,8 @@ let round_robin f tf is_fwd is_SR ckind cand preds =
               List.for_all (fun succ -> Bitv.get sol (p2i_m1 succ)) succs_list);
         (* Apply the transfer function here *)
         let old_out = Bitv.get sol (p2i_m1 pc) in
-        let out = tf f ckind cand preds_list is_SR pc !neighbor in
+        let alist = if is_fwd then preds_list else succs_list in
+        let out = tf f ckind cand alist is_SR pc !neighbor in
         if old_out != out || not (get_some @@ PTree.get pc !visited) then (
           visited := PTree.set pc true !visited;
           let nlist = if is_fwd then succs_list else preds_list in
@@ -485,20 +524,35 @@ let dataflow_analysis f is_SR =
       let preds = make_predecessors f.fn_code successors_instr in
       let dsafe_bv = round_robin f dsafe_tf false is_SR ckind cand preds in
       set_dsafe_cand dsafe_bv cand is_SR;
-      let earliest_bv =
-        round_robin f earliest_tf true is_SR ckind cand preds
-      in
+      let earliest_bv = round_robin f earliest_tf true is_SR ckind cand preds in
       set_earliest_cand earliest_bv cand is_SR;
-      let insert_bv = compute_insert f.fn_code cand is_SR in
-      debug "End FP for cand ";
+      compute_insert f.fn_code cand is_SR;
+
+      if is_SR then (
+        let update_bv = round_robin f update_tf false is_SR ckind cand preds in
+        set_update_cand update_bv cand;
+        compute_insupd f.fn_code cand))
+    candidates
+
+let print_predicates f is_SR =
+  Hashtbl.iter
+    (fun ckind cand ->
       print_cand ckind cand;
-      debug "\n[Dsafe; Earliest; Insert] (is_SR is %b)\n" is_SR;
+      debug "\n[Dsafe; Earliest; Insert; Update; InsUpd] (is_SR is %b)\n" is_SR;
       List.iter
         (fun (n, _) ->
-          let dsafe = Bitv.get dsafe_bv (p2i_m1 n) in
-          let earliest = Bitv.get earliest_bv (p2i_m1 n) in
-          let insert = Bitv.get insert_bv (p2i_m1 n) in
-          debug "%d -> [%b; %b; %b]\n" (p2i n) dsafe earliest insert)
+          let index = p2i_m1 n in
+          let dsafe = Bitv.get (get_dsafe_cand cand is_SR) index in
+          let earliest = Bitv.get (get_earliest_cand cand is_SR) index in
+          let insert = Bitv.get (get_insert_cand cand is_SR) index in
+          let update, insupd =
+            if is_SR then
+              ( Bitv.get (get_update_cand cand) index,
+                Bitv.get (get_insupd_cand cand) index )
+            else (false, false)
+          in
+          debug "%d -> [%b; %b; %b; %b; %b]\n" (p2i n) dsafe earliest insert
+            update insupd)
         (List.sort
            (fun (a, _) (b, _) -> compare (p2i a) (p2i b))
            (PTree.elements f.fn_code)))
@@ -586,6 +640,7 @@ let proto_test_manual f =
   dataflow_analysis f false;
   debug_flag := true;
   dataflow_analysis f true;
+  print_predicates f true;
   find_last_node_reg (PTree.elements f.fn_code);
   (*debug_flag := true;*)
   let code_cm, entry_cm = code_motion_app f.fn_code f.fn_entrypoint in
