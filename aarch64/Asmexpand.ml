@@ -185,14 +185,15 @@ let memcpy_small_arg sz arg tmp =
   | BA_addrstack ofs ->
       if offset_in_range ofs
       && offset_in_range (Ptrofs.add ofs (Ptrofs.repr (Z.of_uint sz)))
+      && (Z.to_int ofs) mod 8 = 0
       then (XSP, ofs)
       else begin expand_addimm64 (RR1 tmp) XSP ofs; (RR1 tmp, _0) end
   | _ ->
       assert false
 
 let expand_builtin_memcpy_small sz al src dst =
-  let (tsrc, tdst) =
-    if dst <> BA (DR(IR(RR1 X17))) then (X17, X29) else (X29, X17) in
+  let tsrc = if dst <> BA (DR(IR(RR1 X17))) then X17 else X29 in
+  let tdst = if src <> BA (DR(IR(RR1 X29))) then X29 else X17 in
   let (rsrc, osrc) = memcpy_small_arg sz src tsrc in
   let (rdst, odst) = memcpy_small_arg sz dst tdst in
   let rec copy osrc odst sz =
