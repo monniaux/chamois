@@ -68,7 +68,7 @@ let is_injuring_operator_rv = function
   | Oaddimm _ | Oaddlimm _ -> true
   | _ -> false
 
-let create_injuring_operator_rv rd const inj =
+let create_injuring_operator_rv const inj =
   let cop = get_some @@ Hashtbl.find_opt constants const in
   match (cop, inj) with
   | Ointconst n, Oaddimm d
@@ -281,7 +281,7 @@ let example_knoop =
       !ex;
   ex :=
     PTree.set (i2p 22)
-      (Iop (Oaddimm (Z.of_sint 3), [ i2p 2 ], i2p 2, i2p 14))
+      (Iop (Oaddimm (Z.of_sint 3), [ i2p 2 ], i2p 2, i2p 11))
       !ex;
   ex :=
     PTree.set (i2p 23)
@@ -337,9 +337,10 @@ let transp ckind i is_SR =
   let tp = transp_inst ckind i in
   if is_SR && not tp then
     match i with
-    | Iop (op, [ c ], dst, _) -> is_injuring_operator_rv op
-    | _ -> false
-  else tp
+    | Iop (op, [ c ], dst, _) -> let inj = is_injuring_operator_rv op in
+      (inj, inj)
+    | _ -> (false, false)
+  else (tp, false)
 
 (** Dsafe transfer function *)
 let dsafe_tf f ckind cand succs_list is_SR pc after =
@@ -348,11 +349,11 @@ let dsafe_tf f ckind cand succs_list is_SR pc after =
   | Some i ->
       let res =
         if is_cand_node pc cand then true
-        else
-          let tp = transp ckind i is_SR in
-          if is_SR then Bitv.set (get_injured_cand cand) (p2i_m1 pc) tp;
-          tp && after
-        (*debug "\ttransp is %b; after is %b\n" tp after;*)
+        else(
+          let tp, inj = transp ckind i is_SR in
+          if inj then Bitv.set (get_injured_cand cand) (p2i_m1 pc) inj;
+          (*debug "\ttransp is %b; after is %b\n" tp after;*)
+      tp && after)
       in
       (*debug "\tconcluding %b" res;*)
       res
@@ -372,7 +373,7 @@ let earliest_tf f ckind cand preds_list is_SR pc before =
               let ipred = get_some @@ PTree.get pred f.fn_code in
               let dsafe = Bitv.get (get_dsafe_cand cand is_SR) (p2i_m1 pred) in
               (*debug "\tdsafe is %b and before is %b\n" dsafe before;*)
-              let tp = transp ckind ipred is_SR in
+              let tp, _ = transp ckind ipred is_SR in
               (*debug "\ttransp is %b\n" tp;*)
               (not tp) || ((not dsafe) && before))
             preds_list
@@ -390,9 +391,9 @@ let update_tf f ckind cand succs_list is_SR pc after =
         if is_cand_node pc cand then true
         else
           List.exists
-            (fun pred ->
+            (fun succ ->
               let insert =
-                Bitv.get (get_insert_cand cand is_SR) (p2i_m1 pred)
+                Bitv.get (get_insert_cand cand is_SR) (p2i_m1 succ)
               in
               debug "\t insert is %b and after is %b\n" insert after;
               (not insert) && after)
@@ -411,17 +412,13 @@ end)
 
 (** Main dataflow function: a unidirectionnal round-robin worklist based dataflow algorithm
  * taking a transfer function as parameter, and working on a single candidate at a time *)
-let round_robin f tf is_fwd is_SR ckind cand preds =
+let round_robin f tf worklist card is_fwd is_SR ckind cand preds =
   (* The worklist is made from CFG nodes *)
-  let wl =
-    ref (OrdPS.of_list (List.map (fun t -> fst t) (PTree.elements f.fn_code)))
-  in
+  let wl = ref worklist in
   let visited = ref (PTree.map (fun _ _ -> false) f.fn_code) in
   (* The output will be a bitvector *)
   let def = not is_fwd in
-  let card = OrdPS.cardinal !wl in
   let sol = Bitv.create card def in
-  if (not is_fwd) && is_SR then set_injured_cand (Bitv.create card false) cand;
   (* Pick function depends on forward/backward analysis: on a renumbered code,
    * for forward analysis, we select the max elt first, and for backward, the min *)
   let pick = if is_fwd then OrdPS.max_elt_opt else OrdPS.min_elt_opt in
@@ -580,15 +577,26 @@ let init_loop_tbls lil =
 let dataflow_analysis f is_SR =
   Hashtbl.iter
     (fun ckind cand ->
+      let wl =
+        OrdPS.of_list (List.map (fun t -> fst t) (PTree.elements f.fn_code))
+      in
+      let card = OrdPS.cardinal wl in
+      if is_SR then set_injured_cand (Bitv.create card false) cand;
       let preds = make_predecessors f.fn_code successors_instr in
-      let dsafe_bv = round_robin f dsafe_tf false is_SR ckind cand preds in
+      let dsafe_bv =
+        round_robin f dsafe_tf wl card false is_SR ckind cand preds
+      in
       set_dsafe_cand dsafe_bv cand is_SR;
-      let earliest_bv = round_robin f earliest_tf true is_SR ckind cand preds in
+      let earliest_bv =
+        round_robin f earliest_tf wl card true is_SR ckind cand preds
+      in
       set_earliest_cand earliest_bv cand is_SR;
       compute_insert f.fn_code cand is_SR;
 
       if is_SR then (
-        let update_bv = round_robin f update_tf false is_SR ckind cand preds in
+        let update_bv =
+          round_robin f update_tf wl card false is_SR ckind cand preds
+        in
         set_update_cand update_bv cand;
         compute_insupd f.fn_code cand))
     candidates
@@ -597,21 +605,24 @@ let print_predicates f is_SR =
   Hashtbl.iter
     (fun ckind cand ->
       print_cand ckind cand;
-      debug "\n[Dsafe; Earliest; Insert; Update; InsUpd] (is_SR is %b)\n" is_SR;
+      debug
+        "\n[Dsafe; Earliest; Insert; Injured; Update; InsUpd] (is_SR is %b)\n"
+        is_SR;
       List.iter
         (fun (n, _) ->
           let index = p2i_m1 n in
           let dsafe = Bitv.get (get_dsafe_cand cand is_SR) index in
           let earliest = Bitv.get (get_earliest_cand cand is_SR) index in
           let insert = Bitv.get (get_insert_cand cand is_SR) index in
-          let update, insupd =
+          let injured, update, insupd =
             if is_SR then
-              ( Bitv.get (get_update_cand cand) index,
+              ( Bitv.get (get_injured_cand cand) index,
+                Bitv.get (get_update_cand cand) index,
                 Bitv.get (get_insupd_cand cand) index )
-            else (false, false)
+            else (false, false, false)
           in
-          debug "%d -> [%b; %b; %b; %b; %b]\n" (p2i n) dsafe earliest insert
-            update insupd)
+          debug "%d -> [%b; %b; %b; %b; %b; %b]\n" (p2i n) dsafe earliest insert
+            injured update insupd)
         (List.sort
            (fun (a, _) (b, _) -> compare (p2i a) (p2i b))
            (PTree.elements f.fn_code)))
@@ -651,16 +662,15 @@ let replace_original_occurences code cand dst =
       code := PTree.set cand_pos repl_inst !code)
     (PSet.elements cand.lhs_s)
 
-(*
-let get_update_assignment h succ c1 c2 =
-  match c1, c2 with
-  | Var _, Const c
-  | Const c, Var _
-  | Const c, Const _ ->
-    let op = get_some @@ create_injuring_operator_rv c in
-    Iop (op, [h], h, succ)
+let get_update_assignment inj_inst succ c1 c2 =
+  match (c1, c2) with
+  | Var _, Const c | Const c, Var _ | Const c, Const _ -> (
+      match inj_inst with
+      | Iop (inj, [], h, _) ->
+          let op = get_some @@ create_injuring_operator_rv (Const c) inj in
+          Iop (op, [ h ], h, succ)
+      | _ -> failwith "get_update_assignment: unsupported injuring assignment")
   | _, _ -> failwith "get_update_assignment: can't have to variables"
-*)
 
 (** Apply the code motion transformation based on previous analysis *)
 let code_motion_app code entrypoint =
@@ -692,7 +702,6 @@ let code_motion_app code entrypoint =
   debug "LCM %d\n" !count_rep;
   (!code_cm, !new_entry)
 
-(*
 (** Apply the strength_reduction transformation based on previous analysis *)
 let strength_reduction_app code entrypoint =
   let code_cm = ref code in
@@ -713,17 +722,22 @@ let strength_reduction_app code entrypoint =
               count_rep := !count_rep + 1;
               if insupd then (
                 let ins_target = i2p_p1 i in
-                debug "bitv ind is %d; ins_target is %d\n"
-                i (p2i ins_target);
+                debug "UPDATE bitv ind is %d; ins_target is %d\n" i
+                  (p2i ins_target);
+                let inj_inst = get_some @@ PTree.get ins_target !code_cm in
+                (* Make an update variable *)
+                let updinst = get_update_assignment inj_inst ins_target c1 c2 in
+                insert_node code_cm updinst ins_target new_entry);
+              if Bitv.get insert_SR_bv i then (
+                let ins_target = if insupd then n2p () else i2p_p1 i in
+                debug "INSERT bitv ind is %d; ins_target is %d\n" i
+                  (p2i ins_target);
                 (* Make an auxiliary variable holding the candidate *)
                 let vaux =
                   Iop (op, [ get_rid_id c1; get_rid_id c2 ], dst, ins_target)
                 in
-                insert_node code_cm vaux ins_target new_entry);
-              if Bitv.get insupd_bv i then (
-                let ins_target = if was_insert then 
-              ))
-          insupd_bv;
+                insert_node code_cm vaux ins_target new_entry))
+            insupd_bv;
           List.iter
             (fun cand_pos ->
               (* Replace every original occurence by vaux *)
@@ -734,11 +748,8 @@ let strength_reduction_app code entrypoint =
               code_cm := PTree.set cand_pos repl_inst !code_cm)
             (PSet.elements cand.lhs_s))
     candidates;
-  debug_flag := true;
-  debug "LCM %d\n" !count_rep;
-  debug_flag := false;
+  debug "LSR %d\n" !count_rep;
   (!code_cm, !new_entry)
-*)
 
 let proto_test_manual f =
   Hashtbl.clear loop_vars;
@@ -767,16 +778,17 @@ let proto_test_manual f =
   find_last_node_reg (PTree.elements f.fn_code);
   print_code f.fn_code;
   (*debug_flag := true;*)
-  let code_cm, entry_cm = code_motion_app f.fn_code f.fn_entrypoint in
+  (*let code_cm, entry_cm = code_motion_app f.fn_code f.fn_entrypoint in*)
+  let code_sr, entry_sr = strength_reduction_app f.fn_code f.fn_entrypoint in
   let f' =
     {
       fn_sig = f.fn_sig;
       fn_params = f.fn_params;
       fn_stacksize = f.fn_stacksize;
-      fn_code = code_cm;
-      fn_entrypoint = entry_cm;
+      fn_code = code_sr;
+      fn_entrypoint = entry_sr;
     }
   in
-  print_code code_cm;
+  print_code code_sr;
   debug_flag := false;
   Renumber.transf_function f'
