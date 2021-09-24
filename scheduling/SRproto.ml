@@ -490,8 +490,9 @@ let detect_constants_aux dst oop =
   if Option.is_some (Hashtbl.find_opt constants const) then
     Hashtbl.remove constants const
   else
-    let op = get_some @@ oop in
-    if is_constant_rv op then Hashtbl.replace constants const op
+    match oop with
+    | Some op -> if is_constant_rv op then Hashtbl.replace constants const op
+    | None -> ()
 
 let detect_constants pc = function
   | Iop (op, _, dst, _) -> detect_constants_aux dst (Some op)
@@ -755,7 +756,7 @@ let proto_test_manual f =
   Hashtbl.clear loop_vars;
   Hashtbl.clear candidates;
   (* TODO gourdinl add a real CompCert pass here *)
-  let f = Renumber.transf_function example_knoop in
+  (*let f = Renumber.transf_function example_knoop in*)
   let open LICMaux in
   let lil =
     PTree.elements
@@ -765,7 +766,7 @@ let proto_test_manual f =
 
   init_loop_tbls lil;
   analyse_inner_loops f.fn_code vars_body_node lil;
-  debug_flag := true;
+  (*debug_flag := true;*)
   debug "Start debug SRproto...\n";
   print_loop_vars ();
   analyse_whole_function f detect_constants;
@@ -790,5 +791,5 @@ let proto_test_manual f =
     }
   in
   print_code code_sr;
-  debug_flag := false;
+  (*debug_flag := false;*)
   Renumber.transf_function f'
