@@ -662,11 +662,11 @@ let replace_original_occurences code cand dst =
       code := PTree.set cand_pos repl_inst !code)
     (PSet.elements cand.lhs_s)
 
-let get_update_assignment inj_inst succ c1 c2 =
+let get_update_assignment inj_inst succ h c1 c2 =
   match (c1, c2) with
   | Var _, Const c | Const c, Var _ | Const c, Const _ -> (
       match inj_inst with
-      | Iop (inj, [], h, _) ->
+      | Iop (inj, [r], _, _) ->
           let op = get_some @@ create_injuring_operator_rv (Const c) inj in
           Iop (op, [ h ], h, succ)
       | _ -> failwith "get_update_assignment: unsupported injuring assignment")
@@ -726,7 +726,7 @@ let strength_reduction_app code entrypoint =
                   (p2i ins_target);
                 let inj_inst = get_some @@ PTree.get ins_target !code_cm in
                 (* Make an update variable *)
-                let updinst = get_update_assignment inj_inst ins_target c1 c2 in
+                let updinst = get_update_assignment inj_inst ins_target dst c1 c2 in
                 insert_node code_cm updinst ins_target new_entry);
               if Bitv.get insert_SR_bv i then (
                 let ins_target = if insupd then n2p () else i2p_p1 i in
