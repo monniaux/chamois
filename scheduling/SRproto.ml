@@ -71,7 +71,8 @@ let is_injuring_operator_rv = function
 let create_injuring_operator_rv const inj =
   let cop = get_some @@ Hashtbl.find_opt constants const in
   match (cop, inj) with
-  | Ointconst n, Oaddimm d
+  | Ointconst n, Oaddimm d ->
+      Some (Oaddimm (Z.( * ) n d))
   | Olongconst n, Oaddimm d
   | Ointconst n, Oaddlimm d
   | Olongconst n, Oaddlimm d ->
