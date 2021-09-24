@@ -69,13 +69,13 @@ let is_injuring_operator_rv = function
   | _ -> false
 
 let create_injuring_operator_rv rd const inj =
-  let cop = get_some @@ (Hashtbl.find_opt constants const) in
-  match cop, inj with
+  let cop = get_some @@ Hashtbl.find_opt constants const in
+  match (cop, inj) with
   | Ointconst n, Oaddimm d
   | Olongconst n, Oaddimm d
   | Ointconst n, Oaddlimm d
   | Olongconst n, Oaddlimm d ->
-    Some (Oaddlimm (Z.( * ) n d))
+      Some (Oaddlimm (Z.( * ) n d))
   | _, _ -> None
 
 let get_rid_id = function Var p | Const p -> p
@@ -337,7 +337,7 @@ let transp ckind i is_SR =
   let tp = transp_inst ckind i in
   if is_SR && not tp then
     match i with
-    | Iop (op, [c], dst, _) -> Option.is_some (create_injuring_operator_rv dst (Const c) op)
+    | Iop (op, [ c ], dst, _) -> is_injuring_operator_rv op
     | _ -> false
   else tp
 
@@ -488,12 +488,13 @@ let is_loop_var r =
     false
     (Hashtbl.to_seq_values loop_vars)
 
-let detect_constants_aux dst op =
+let detect_constants_aux dst oop =
   let const = Const dst in
   if Option.is_some (Hashtbl.find_opt constants const) then
     Hashtbl.remove constants const
-  else if is_constant_rv (get_some @@ op) then
-    Hashtbl.replace constants const op
+  else
+    let op = get_some @@ oop in
+    if is_constant_rv op then Hashtbl.replace constants const op
 
 let detect_constants pc = function
   | Iop (op, _, dst, _) -> detect_constants_aux dst (Some op)
@@ -505,19 +506,23 @@ let detect_constants pc = function
         (AST.params_of_builtin_res bdst)
   | _ -> ()
 
+let loop_vars_check r1 r2 =
+  let is_lv_r1 = Option.is_none (Hashtbl.find_opt constants (Const r1)) in
+  let is_lv_r2 = Option.is_none (Hashtbl.find_opt constants (Const r2)) in
+  debug "r1=%d and r2=%d [%b; %b]\n" (p2i r1) (p2i r2) is_lv_r1 is_lv_r2;
+  if is_lv_r1 && is_lv_r2 then None
+  else Some (cand_of_var r1 is_lv_r1, cand_of_var r2 is_lv_r2)
+
 let update_cands pc = function
   | Iop (op, [ r1; r2 ], _, _) -> (
-      let is_lv_r1 = not (is_constant r1) in
-      let is_lv_r2 = not (is_constant r2) in
-      debug "r1=%d and r2=%d [%b; %b]\n" (p2i r1) (p2i r2) is_lv_r1 is_lv_r2;
-      let loop_vars_check = not (is_lv_r1 && is_lv_r2) in
-      if is_candidate_operator_rv op && loop_vars_check then
-        let cand1 = cand_of_var r1 is_lv_r1 in
-        let cand2 = cand_of_var r2 is_lv_r2 in
-        let mult2 = Mult2 (op, cand1, cand2) in
-        match Hashtbl.find_opt candidates mult2 with
-        | None -> Hashtbl.replace candidates mult2 (mk_cand pc)
-        | Some old_cand -> old_cand.lhs_s <- PSet.add pc old_cand.lhs_s)
+      if is_candidate_operator_rv op then
+        match loop_vars_check r1 r2 with
+        | Some (c1, c2) -> (
+            let mult2 = Mult2 (op, c1, c2) in
+            match Hashtbl.find_opt candidates mult2 with
+            | None -> Hashtbl.replace candidates mult2 (mk_cand pc)
+            | Some old_cand -> old_cand.lhs_s <- PSet.add pc old_cand.lhs_s)
+        | None -> ())
   | _ -> ()
 
 (** Generic function taking a transfer function to apply on each loop node, for each detected inner loop *)
@@ -555,8 +560,7 @@ let print_loop_vars () =
 
 let print_constants () =
   Hashtbl.iter
-    (fun dst _ ->
-       debug "Constant dst=%d \n" (p2i (get_rid_id dst)))
+    (fun dst _ -> debug "Constant dst=%d \n" (p2i (get_rid_id dst)))
     constants
 
 let print_candidates () =
