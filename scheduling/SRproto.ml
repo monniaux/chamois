@@ -49,23 +49,34 @@ let is_candidate_operator_rv = function Omul | Omull -> true | _ -> false
 (** Detect constants *)
 let is_constant_rv op =
   match op with
-  | Ointconst _ | Olongconst _ | Ofloatconst _ | Osingleconst _ -> true
+  | Ointconst _ | Olongconst _ -> true
+  | Ofloatconst _ | Osingleconst _ -> false (* TODO Support this later! *)
   | _ -> false
 
-(* TODO
- * Une constante, elle est immédiate au départ, et le registre destination est constant dans les boucles.
- * Détecter les constantes en parcourant le graph
- * Vérifier qu'elles ne sont pas dans des boucle si interposées
- * Le tout pendant la détection de candidats "injuring": il faut donc faire un "produit" des types pour la compatibilité.
- * Supporter les flottants ! on devrait pas être limité sur un seul type.
- *)
+(** TODO
+ * Pour le moment, pour tester rapidement le proto, on ne regarde que les variables
+ * qui peuvent être maj avec une addition immédiate. A terme, il faudrait supporter plus:
+ * si une variable est multipliée par un flottant, on pourrait faire un chargement
+ * de constante flottante c * d puis une addition flottante sur le résultat, pour augmenter
+ * la portée de l'algo... *)
 
-(** TODO gourdinl: for now we will only support injuring ops of the
+(** TODO : for now we will only support injuring ops of the
  * form v + c where v is a variable and c a constant
  * In the future, we may support substractions and form where both
  * operands are variables, if it scales on large programs... *)
-let create_injuring_operator_rv inj =
-  match inj with Oaddimm n | Oaddlimm n -> Some n | _ -> None
+let is_injuring_operator_rv = function
+  | Oaddimm _ | Oaddlimm _ -> true
+  | _ -> false
+
+let create_injuring_operator_rv rd const inj =
+  let cop = get_some @@ (Hashtbl.find_opt constants const) in
+  match cop, inj with
+  | Ointconst n, Oaddimm d
+  | Olongconst n, Oaddimm d
+  | Ointconst n, Oaddlimm d
+  | Olongconst n, Oaddlimm d ->
+    Some (Oaddlimm (Z.( * ) n d))
+  | _, _ -> None
 
 let get_rid_id = function Var p | Const p -> p
 
@@ -326,7 +337,7 @@ let transp ckind i is_SR =
   let tp = transp_inst ckind i in
   if is_SR && not tp then
     match i with
-    | Iop (op, args, _, _) -> Option.is_some (create_injuring_operator_rv op)
+    | Iop (op, [c], dst, _) -> Option.is_some (create_injuring_operator_rv dst (Const c) op)
     | _ -> false
   else tp
 
@@ -496,8 +507,8 @@ let detect_constants pc = function
 
 let update_cands pc = function
   | Iop (op, [ r1; r2 ], _, _) -> (
-      let is_lv_r1 = is_loop_var r1 in
-      let is_lv_r2 = is_loop_var r2 in
+      let is_lv_r1 = not (is_constant r1) in
+      let is_lv_r2 = not (is_constant r2) in
       debug "r1=%d and r2=%d [%b; %b]\n" (p2i r1) (p2i r2) is_lv_r1 is_lv_r2;
       let loop_vars_check = not (is_lv_r1 && is_lv_r2) in
       if is_candidate_operator_rv op && loop_vars_check then
