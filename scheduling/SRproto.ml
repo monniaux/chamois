@@ -10,7 +10,7 @@ open DebugPrint
 open Kildall
 open! Integers
 
-(** Type of register id (Const is never used for now, as we only process ops taking registers as arguments *)
+(** Type of register id *)
 type rid = Const of BinNums.positive | Var of BinNums.positive
 
 type predicates = {
@@ -37,21 +37,35 @@ type cand_t = { mutable lhs_s : PSet.t; state : predicates }
 (** Maps loop headers to positive sets of variables *)
 let loop_vars = Hashtbl.create 100
 
+(** Maps rid/Const type to immediate constant operation *)
+let constants = Hashtbl.create 100
+
 (** Maps candidates kind to candidate type (cand_t) *)
 let candidates = Hashtbl.create 100
 
 (** Recognized operators for now (depend on arch, TODO gourdinl move elsewhere) *)
-let is_candidate_operator_rv = function
-  | Omul | Omulhs | Omulhu | Omull | Omullhs | Omullhu | Omulf | Omulfs -> true
+let is_candidate_operator_rv = function Omul | Omull -> true | _ -> false
+
+(** Detect constants *)
+let is_constant_rv op =
+  match op with
+  | Ointconst _ | Olongconst _ | Ofloatconst _ | Osingleconst _ -> true
   | _ -> false
+
+(* TODO
+ * Une constante, elle est immédiate au départ, et le registre destination est constant dans les boucles.
+ * Détecter les constantes en parcourant le graph
+ * Vérifier qu'elles ne sont pas dans des boucle si interposées
+ * Le tout pendant la détection de candidats "injuring": il faut donc faire un "produit" des types pour la compatibilité.
+ * Supporter les flottants ! on devrait pas être limité sur un seul type.
+ *)
 
 (** TODO gourdinl: for now we will only support injuring ops of the
  * form v + c where v is a variable and c a constant
  * In the future, we may support substractions and form where both
  * operands are variables, if it scales on large programs... *)
-let is_injuring_operator_rv = function
-  | Oaddimm _ | Oaddlimm _ -> true
-  | _ -> false
+let create_injuring_operator_rv inj =
+  match inj with Oaddimm n | Oaddlimm n -> Some n | _ -> None
 
 let get_rid_id = function Var p | Const p -> p
 
@@ -312,7 +326,7 @@ let transp ckind i is_SR =
   let tp = transp_inst ckind i in
   if is_SR && not tp then
     match i with
-    | Iop (op, args, _, _) -> is_injuring_operator_rv op
+    | Iop (op, args, _, _) -> Option.is_some (create_injuring_operator_rv op)
     | _ -> false
   else tp
 
@@ -463,6 +477,23 @@ let is_loop_var r =
     false
     (Hashtbl.to_seq_values loop_vars)
 
+let detect_constants_aux dst op =
+  let const = Const dst in
+  if Option.is_some (Hashtbl.find_opt constants const) then
+    Hashtbl.remove constants const
+  else if is_constant_rv (get_some @@ op) then
+    Hashtbl.replace constants const op
+
+let detect_constants pc = function
+  | Iop (op, _, dst, _) -> detect_constants_aux dst (Some op)
+  | Iload (_, _, _, _, dst, _) | Icall (_, _, _, dst, _) ->
+      detect_constants_aux dst None
+  | Ibuiltin (_, _, bdst, _) ->
+      List.iter
+        (fun dst -> detect_constants_aux dst None)
+        (AST.params_of_builtin_res bdst)
+  | _ -> ()
+
 let update_cands pc = function
   | Iop (op, [ r1; r2 ], _, _) -> (
       let is_lv_r1 = is_loop_var r1 in
@@ -489,14 +520,14 @@ let rec analyse_inner_loops code f = function
         (PSet.elements nodes);
       analyse_inner_loops code f l
 
-(** Finding CM/SR candidates *)
-let find_candidates f =
+(** Finding CM/SR candidates or constant based on tf *)
+let analyse_whole_function f tf =
   let visited = ref (PTree.map (fun _ _ -> false) f.fn_code) in
   let rec traverse_rec code pc =
     if not (get_some @@ PTree.get pc !visited) then (
       visited := PTree.set pc true !visited;
       let node = get_some @@ PTree.get pc f.fn_code in
-      update_cands pc node;
+      tf pc node;
       let succs_list = successors_instr node in
       List.iter (fun pc' -> traverse_rec code pc') succs_list)
     else ()
@@ -510,6 +541,12 @@ let print_loop_vars () =
       List.iter (fun p -> debug "%d " (p2i p)) (PSet.elements v);
       debug "\n")
     loop_vars
+
+let print_constants () =
+  Hashtbl.iter
+    (fun dst _ ->
+       debug "Constant dst=%d \n" (p2i (get_rid_id dst)))
+    constants
 
 let print_candidates () =
   Hashtbl.iter
@@ -598,6 +635,17 @@ let replace_original_occurences code cand dst =
       let repl_inst = Iop (Omove, [ dst ], target_dst, succ) in
       code := PTree.set cand_pos repl_inst !code)
     (PSet.elements cand.lhs_s)
+
+(*
+let get_update_assignment h succ c1 c2 =
+  match c1, c2 with
+  | Var _, Const c
+  | Const c, Var _
+  | Const c, Const _ ->
+    let op = get_some @@ create_injuring_operator_rv c in
+    Iop (op, [h], h, succ)
+  | _, _ -> failwith "get_update_assignment: can't have to variables"
+*)
 
 (** Apply the code motion transformation based on previous analysis *)
 let code_motion_app code entrypoint =
@@ -694,7 +742,9 @@ let proto_test_manual f =
   debug_flag := true;
   debug "Start debug SRproto...\n";
   print_loop_vars ();
-  find_candidates f;
+  analyse_whole_function f detect_constants;
+  analyse_whole_function f update_cands;
+  print_constants ();
   print_candidates ();
   dataflow_analysis f false;
   dataflow_analysis f true;
