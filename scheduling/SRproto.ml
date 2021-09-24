@@ -477,10 +477,21 @@ let is_loop_var r =
     false
     (Hashtbl.to_seq_values loop_vars)
 
+let detect_constants_aux dst op =
+  let const = Const dst in
+  if Option.is_some (Hashtbl.find_opt constants const) then
+    Hashtbl.remove constants const
+  else if is_constant_rv (get_some @@ op) then
+    Hashtbl.replace constants const op
+
 let detect_constants pc = function
-  | Iop (op, _, dst, _) ->
-    if is_constant_rv op && not (is_loop_var dst) then
-      Hashtbl.replace constants (Const dst) op
+  | Iop (op, _, dst, _) -> detect_constants_aux dst (Some op)
+  | Iload (_, _, _, _, dst, _) | Icall (_, _, _, dst, _) ->
+      detect_constants_aux dst None
+  | Ibuiltin (_, _, bdst, _) ->
+      List.iter
+        (fun dst -> detect_constants_aux dst None)
+        (AST.params_of_builtin_res bdst)
   | _ -> ()
 
 let update_cands pc = function
