@@ -240,7 +240,9 @@ let earliest_tf f ckind cand preds_list predicate pc before =
             (fun pred ->
               let ipred = get_some @@ PTree.get pred f.fn_code in
               let dsafe =
-                let dsafe_p = if is_SR_predicate predicate then DsafeSR else DsafeCM in
+                let dsafe_p =
+                  if is_SR_predicate predicate then DsafeSR else DsafeCM
+                in
                 Bitv.get (get_predicate_cand cand dsafe_p) (p2i_m1 pred)
               in
               (*debug "\tdsafe is %b and before is %b\n" dsafe before;*)
@@ -467,7 +469,7 @@ let init_loop_tbls lil =
   List.iter (fun (h, _) -> Hashtbl.replace loop_vars h PSet.empty) lil
 
 (** Main dataflow analysis *)
-let dataflow_analysis f predicate =
+let dataflow_analysis f =
   Hashtbl.iter
     (fun ckind cand ->
       let wl =
@@ -502,15 +504,13 @@ let dataflow_analysis f predicate =
       compute_bwand cand Injured Update InsUpd)
     candidates
 
-let print_predicates f is_SR =
+let print_predicates f =
   Hashtbl.iter
     (fun ckind cand ->
       print_cand ckind cand;
       debug
         "\n\
-         [DsafeCM;\tEarliestCM;\tInsertCM;\tDsafeSR;\tEarliestSR;\tInsertSR;\tInjured;\tUpdate;\tInsUpd] \
-         (is_SR is %b)\n"
-        is_SR;
+         [DsafeCM;\tEarliestCM;\tInsertCM;\tDsafeSR;\tEarliestSR;\tInsertSR;\tInjured;\tUpdate;\tInsUpd]\n";
       List.iter
         (fun (n, _) ->
           let index = p2i_m1 n in
@@ -654,6 +654,7 @@ let proto_test_manual f =
   Hashtbl.clear loop_vars;
   Hashtbl.clear candidates;
   (* TODO gourdinl add a real CompCert pass here *)
+  (*let open StrengthRedExamples in*)
   (*let f = Renumber.transf_function example_knoop in*)
   let open LICMaux in
   let lil =
@@ -671,9 +672,8 @@ let proto_test_manual f =
   analyse_whole_function f update_cands;
   print_constants ();
   print_candidates ();
-  dataflow_analysis f false;
-  dataflow_analysis f true;
-  print_predicates f true;
+  dataflow_analysis f;
+  print_predicates f;
   find_last_node_reg (PTree.elements f.fn_code);
   print_code f.fn_code;
   (*debug_flag := true;*)

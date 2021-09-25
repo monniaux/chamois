@@ -3,6 +3,8 @@ open RTL
 open RTLcommonaux
 open Maps
 open Camlcoq
+open AST
+open !Integers
 
 (* Example from Knoop et al. n°1
  * i=1
