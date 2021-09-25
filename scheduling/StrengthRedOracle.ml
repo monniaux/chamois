@@ -1,6 +1,5 @@
 open RTLcommonaux
 open Maps
-open AST
 open RTL
 open Camlcoq
 open Op
@@ -8,10 +7,10 @@ open HashedSet
 open Printf
 open DebugPrint
 open Kildall
-open! Integers
+
+type rid = Const of BinNums.positive | Var of BinNums.positive
 
 (** Type of register id *)
-type rid = Const of BinNums.positive | Var of BinNums.positive
 
 type predicates = {
   mutable dsafe_CM : Bitv.t option;
@@ -26,13 +25,14 @@ type predicates = {
 }
 (** Each candidate for CM/SR have a list of bitvector predicates *)
 
-(** Kind of candidates for CM/SR (only multiplication with two operands for now) *)
 type cand_kind = Mult2 of operation * rid * rid
+
+(** Kind of candidates for CM/SR (only multiplication with two operands for now) *)
 
 type cand_t = { mutable lhs_s : PSet.t; state : predicates }
 (** A candidate is a struct with
- * - the bitvector predicates
- * - a set of nodes where the operation occurs *)
+ * - the bitvector predicates in [state]
+ * - a set of nodes where the operation occurs in [lhs_s] *)
 
 (** Maps loop headers to positive sets of variables *)
 let loop_vars = Hashtbl.create 100
@@ -71,11 +71,9 @@ let is_injuring_operator_rv = function
 let create_injuring_operator_rv const inj =
   let cop = get_some @@ Hashtbl.find_opt constants const in
   match (cop, inj) with
-  | Ointconst n, Oaddimm d ->
-      Some (Oaddimm (Z.( * ) n d))
-  | Olongconst n, Oaddimm d
-  | Ointconst n, Oaddlimm d
-  | Olongconst n, Oaddlimm d ->
+  | Ointconst n, Oaddimm d -> Some (Oaddimm (Z.( * ) n d))
+  | Olongconst n, Oaddimm d | Ointconst n, Oaddlimm d | Olongconst n, Oaddlimm d
+    ->
       Some (Oaddlimm (Z.( * ) n d))
   | _, _ -> None
 
@@ -167,148 +165,6 @@ let p2i_m1 p = p2i p - 1
 
 let i2p_p1 i = i2p (i + 1)
 
-(** Example from Knoop et al. n°1
- * i=1
- * v=2
- * m=3
- * c=4
- * x=5
- * y=6
- * z=7
- *)
-
-let example_earliest =
-  let ex = ref PTree.empty in
-  ex := PTree.set (i2p 1) (Iop (Ointconst (Z.of_sint 0), [], i2p 1, i2p 2)) !ex;
-  ex :=
-    PTree.set (i2p 2)
-      (Icond (Ccompimm (Clt, Z.of_sint 10), [ i2p 2 ], i2p 3, i2p 4, None))
-      !ex;
-  ex := PTree.set (i2p 3) (Inop (i2p 6)) !ex;
-  ex :=
-    PTree.set (i2p 4)
-      (Icond (Ccompimm (Cgt, Z.of_sint 5), [ i2p 2 ], i2p 7, i2p 5, None))
-      !ex;
-  ex := PTree.set (i2p 5) (Inop (i2p 8)) !ex;
-  ex := PTree.set (i2p 6) (Iop (Odiv, [ i2p 2; i2p 3 ], i2p 2, i2p 9)) !ex;
-  ex := PTree.set (i2p 7) (Inop (i2p 10)) !ex;
-  ex := PTree.set (i2p 8) (Iop (Omul, [ i2p 2; i2p 4 ], i2p 5, i2p 10)) !ex;
-  ex := PTree.set (i2p 9) (Iop (Omul, [ i2p 2; i2p 4 ], i2p 6, i2p 12)) !ex;
-  ex :=
-    PTree.set (i2p 10)
-      (Icond (Ccomp Cgt, [ i2p 5; i2p 2 ], i2p 11, i2p 14, None))
-      !ex;
-  ex := PTree.set (i2p 11) (Inop (i2p 12)) !ex;
-  ex := PTree.set (i2p 12) (Inop (i2p 13)) !ex;
-  ex := PTree.set (i2p 13) (Iop (Omul, [ i2p 2; i2p 4 ], i2p 7, i2p 14)) !ex;
-  ex := PTree.set (i2p 14) (Ireturn None) !ex;
-  {
-    fn_sig =
-      {
-        sig_args = [];
-        sig_res = Tvoid;
-        sig_cc = { cc_vararg = None; cc_unproto = false; cc_structret = false };
-      };
-    fn_params = [ i2p 2; i2p 3; i2p 4 ];
-    fn_stacksize = Z.of_sint 0;
-    fn_code = !ex;
-    fn_entrypoint = i2p 1;
-  }
-
-(** Example from Knoop et al. n°2
- * p=1
- * i=2
- * q=3
- * m=4
- * l=5
- * a=6
- * b=7
- * c=8
- * z=9
- *)
-
-let example_knoop =
-  let ex = ref PTree.empty in
-  ex := PTree.set (i2p 1) (Iop (Ointconst (Z.of_sint 10), [], i2p 9, i2p 2)) !ex;
-  ex := PTree.set (i2p 2) (Iop (Ointconst (Z.of_sint 5), [], i2p 1, i2p 3)) !ex;
-  ex :=
-    PTree.set (i2p 3)
-      (Icond (Ccompimm (Cgt, Z.of_sint 3), [ i2p 1 ], i2p 5, i2p 4, None))
-      !ex;
-  ex :=
-    PTree.set (i2p 4)
-      (Iop (Oaddimm (Z.of_sint (-1)), [ i2p 1 ], i2p 1, i2p 3))
-      !ex;
-  ex := PTree.set (i2p 5) (Inop (i2p 6)) !ex;
-  ex := PTree.set (i2p 6) (Iop (Ointconst (Z.of_sint 12), [], i2p 3, i2p 7)) !ex;
-  ex := PTree.set (i2p 7) (Inop (i2p 12)) !ex;
-  ex := PTree.set (i2p 8) (Iop (Osub, [ i2p 1; i2p 3 ], i2p 1, i2p 12)) !ex;
-  ex := PTree.set (i2p 9) (Inop (i2p 12)) !ex;
-  ex :=
-    PTree.set (i2p 10)
-      (Iop (Oaddimm (Z.of_sint 5), [ i2p 2 ], i2p 2, i2p 9))
-      !ex;
-  ex :=
-    PTree.set (i2p 11)
-      (Iop (Oaddimm (Z.of_sint 1), [ i2p 2 ], i2p 2, i2p 8))
-      !ex;
-  ex :=
-    PTree.set (i2p 12)
-      (Icond (Ccompimm (Cgt, Z.of_sint 20), [ i2p 1 ], i2p 15, i2p 16, None))
-      !ex;
-  ex :=
-    PTree.set (i2p 13)
-      (Iop (Oaddimm (Z.of_sint 2), [ i2p 2 ], i2p 2, i2p 10))
-      !ex;
-  ex :=
-    PTree.set (i2p 14)
-      (Iop (Oaddimm (Z.of_sint 5), [ i2p 3 ], i2p 3, i2p 11))
-      !ex;
-  ex := PTree.set (i2p 15) (Iop (Omul, [ i2p 2; i2p 9 ], i2p 6, i2p 18)) !ex;
-  ex := PTree.set (i2p 16) (Iop (Omul, [ i2p 2; i2p 9 ], i2p 7, i2p 19)) !ex;
-  ex :=
-    PTree.set (i2p 17)
-      (Iop (Oaddimm (Z.of_sint 1), [ i2p 2 ], i2p 2, i2p 13))
-      !ex;
-  ex :=
-    PTree.set (i2p 18)
-      (Icond (Ccompimm (Cgt, Z.of_sint 100), [ i2p 6 ], i2p 20, i2p 19, None))
-      !ex;
-  ex := PTree.set (i2p 19) (Iop (Omul, [ i2p 4; i2p 5 ], i2p 4, i2p 21)) !ex;
-  ex := PTree.set (i2p 20) (Iop (Odiv, [ i2p 4; i2p 5 ], i2p 2, i2p 14)) !ex;
-  ex :=
-    PTree.set (i2p 21)
-      (Icond (Ccomp Ceq, [ i2p 4; i2p 3 ], i2p 23, i2p 17, None))
-      !ex;
-  ex :=
-    PTree.set (i2p 22)
-      (Iop (Oaddimm (Z.of_sint 3), [ i2p 2 ], i2p 2, i2p 11))
-      !ex;
-  ex :=
-    PTree.set (i2p 23)
-      (Icond (Ccomp Cgt, [ i2p 5; i2p 3 ], i2p 22, i2p 24, None))
-      !ex;
-  ex := PTree.set (i2p 24) (Iop (Omul, [ i2p 4; i2p 5 ], i2p 2, i2p 25)) !ex;
-  ex := PTree.set (i2p 25) (Iop (Omove, [ i2p 1 ], i2p 3, i2p 26)) !ex;
-  ex := PTree.set (i2p 26) (Iop (Omul, [ i2p 2; i2p 9 ], i2p 8, i2p 27)) !ex;
-  ex :=
-    PTree.set (i2p 27)
-      (Iop (Oaddimm (Z.of_sint 3), [ i2p 1 ], i2p 1, i2p 28))
-      !ex;
-  ex := PTree.set (i2p 28) (Ireturn None) !ex;
-  {
-    fn_sig =
-      {
-        sig_args = [];
-        sig_res = Tvoid;
-        sig_cc = { cc_vararg = None; cc_unproto = false; cc_structret = false };
-      };
-    fn_params = [ i2p 2; i2p 4; i2p 5 ];
-    fn_stacksize = Z.of_sint 0;
-    fn_code = !ex;
-    fn_entrypoint = i2p 1;
-  }
-
 (** Transp predicate *)
 let transp_dst dst ckind =
   match ckind with
@@ -338,8 +194,9 @@ let transp ckind i is_SR =
   let tp = transp_inst ckind i in
   if is_SR && not tp then
     match i with
-    | Iop (op, [ c ], dst, _) -> let inj = is_injuring_operator_rv op in
-      (inj, inj)
+    | Iop (op, [ c ], dst, _) ->
+        let inj = is_injuring_operator_rv op in
+        (inj, inj)
     | _ -> (false, false)
   else (tp, false)
 
@@ -350,11 +207,11 @@ let dsafe_tf f ckind cand succs_list is_SR pc after =
   | Some i ->
       let res =
         if is_cand_node pc cand then true
-        else(
+        else
           let tp, inj = transp ckind i is_SR in
           if inj then Bitv.set (get_injured_cand cand) (p2i_m1 pc) inj;
           (*debug "\ttransp is %b; after is %b\n" tp after;*)
-      tp && after)
+          tp && after
       in
       (*debug "\tconcluding %b" res;*)
       res
@@ -480,11 +337,13 @@ let vars_body_node header pc = function
             (PSet.add dst (Hashtbl.find loop_vars header)))
         (AST.params_of_builtin_res bdst)
 
+(*
 let is_loop_var r =
   Seq.fold_left
     (fun res nodes -> res || PSet.contains nodes r)
     false
     (Hashtbl.to_seq_values loop_vars)
+*)
 
 let detect_constants_aux dst oop =
   let const = Const dst in
@@ -668,12 +527,13 @@ let get_update_assignment inj_inst succ h c1 c2 =
   match (c1, c2) with
   | Var _, Const c | Const c, Var _ | Const c, Const _ -> (
       match inj_inst with
-      | Iop (inj, [r], _, _) ->
+      | Iop (inj, [ r ], _, _) ->
           let op = get_some @@ create_injuring_operator_rv (Const c) inj in
           Iop (op, [ h ], h, succ)
       | _ -> failwith "get_update_assignment: unsupported injuring assignment")
-  | _, _ -> failwith "get_update_assignment: can't have to variables"
+  | _, _ -> failwith "get_update_assignment: can't have two variables"
 
+(*
 (** Apply the code motion transformation based on previous analysis *)
 let code_motion_app code entrypoint =
   let code_cm = ref code in
@@ -703,6 +563,7 @@ let code_motion_app code entrypoint =
     candidates;
   debug "LCM %d\n" !count_rep;
   (!code_cm, !new_entry)
+*)
 
 (** Apply the strength_reduction transformation based on previous analysis *)
 let strength_reduction_app code entrypoint =
@@ -728,7 +589,9 @@ let strength_reduction_app code entrypoint =
                   (p2i ins_target);
                 let inj_inst = get_some @@ PTree.get ins_target !code_cm in
                 (* Make an update variable *)
-                let updinst = get_update_assignment inj_inst ins_target dst c1 c2 in
+                let updinst =
+                  get_update_assignment inj_inst ins_target dst c1 c2
+                in
                 insert_node code_cm updinst ins_target new_entry);
               if Bitv.get insert_SR_bv i then (
                 let ins_target = if insupd then n2p () else i2p_p1 i in
@@ -740,15 +603,7 @@ let strength_reduction_app code entrypoint =
                 in
                 insert_node code_cm vaux ins_target new_entry))
             insupd_bv;
-          List.iter
-            (fun cand_pos ->
-              (* Replace every original occurence by vaux *)
-              let orig_cand = get_some @@ PTree.get cand_pos !code_cm in
-              let succ = List.hd (successors_instr orig_cand) in
-              let target_dst = List.hd (get_regs_inst orig_cand) in
-              let repl_inst = Iop (Omove, [ dst ], target_dst, succ) in
-              code_cm := PTree.set cand_pos repl_inst !code_cm)
-            (PSet.elements cand.lhs_s))
+          replace_original_occurences code_cm cand dst)
     candidates;
   debug "LSR %d\n" !count_rep;
   (!code_cm, !new_entry)

@@ -10,7 +10,7 @@ open Registers
 open Lattice
 open Kildall
 
-open SRproto
+open StrengthRedOracle
 
 (* adapted from Linearizeaux.get_join_points *)
 let get_join_points code entry =
