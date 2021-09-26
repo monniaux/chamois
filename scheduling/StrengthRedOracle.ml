@@ -23,6 +23,9 @@ type predicates = {
   mutable update : Bitv.t option;
   mutable insupd : Bitv.t option;
   mutable critical : Bitv.t option;
+  mutable critins : Bitv.t option;
+  mutable substcrit : Bitv.t option;
+  mutable insertR1 : Bitv.t option;
 }
 (** Each candidate for CM/SR have a list of bitvector predicates *)
 
@@ -37,6 +40,9 @@ type predicate_t =
   | Update
   | InsUpd
   | Critical
+  | CritIns
+  | SubstCrit
+  | InsertR1
 
 type cand_kind = Mult2 of operation * rid * rid
 
@@ -116,6 +122,9 @@ let mk_def_predicates () =
     update = None;
     insupd = None;
     critical = None;
+    critins = None;
+    substcrit = None;
+    insertR1 = None;
   }
 
 let mk_cand pc =
@@ -150,6 +159,9 @@ let get_predicate_cand cand = function
   | Update -> get_some @@ cand.state.update
   | InsUpd -> get_some @@ cand.state.insupd
   | Critical -> get_some @@ cand.state.critical
+  | CritIns -> get_some @@ cand.state.critins
+  | SubstCrit -> get_some @@ cand.state.substcrit
+  | InsertR1 -> get_some @@ cand.state.insertR1
 
 let set_predicate_cand cand bv = function
   | DsafeCM -> cand.state.dsafe_CM <- Some bv
@@ -162,6 +174,9 @@ let set_predicate_cand cand bv = function
   | Update -> cand.state.update <- Some bv
   | InsUpd -> cand.state.insupd <- Some bv
   | Critical -> cand.state.critical <- Some bv
+  | CritIns -> cand.state.critins <- Some bv
+  | SubstCrit -> cand.state.substcrit <- Some bv
+  | InsertR1 -> cand.state.insertR1 <- Some bv
 
 (** [compute_bwand cand p q r] computes bitwise and from predicates [p] and [q] of cand, and stores the result in predicate [r] of cand. *)
 let compute_bwand cand p q r =
@@ -276,26 +291,31 @@ let update_tf f ckind cand succs_list predicate pc after =
       res
   | None -> false
 
-(*
-let critical_tf f ckind cand succs_list is_SR pc after =
-  debug "\nUpdate analyzing %d\n" (p2i pc);
+let critical_tf f ckind cand succs_list predicate pc after =
+  debug "\nCritical analyzing %d\n" (p2i pc);
   match PTree.get pc f.fn_code with
   | Some i ->
       let res =
         let ntp = not (fst (transp ckind i DsafeCM)) in
         let nused = not (is_cand_node pc cand) in
-        List.exists
-            (fun succ ->
-                Bitv.get (get_insert_cand cand is_SR) (p2i_m1 succ)
-              in
-              debug "\t insert is %b and after is %b\n" insert after;
-              (not insert) && after)
-            succs_list
+        nused && (ntp || after)
       in
       debug "\tconcluding %b" res;
       res
   | None -> false
-*)
+
+let substcrit_tf f ckind cand preds_list predicate pc before =
+  debug "\nCritical analyzing %d\n" (p2i pc);
+  match PTree.get pc f.fn_code with
+  | Some i ->
+      let res =
+        if Bitv.get (get_predicate_cand cand CritIns) (p2i_m1 pc) then true
+        else
+          List.exists (fun pred -> is_cand_node pred cand && before) preds_list
+      in
+      debug "\tconcluding %b" res;
+      res
+  | None -> false
 
 (** Ordered set of positives for worklist efficiency *)
 module OrdPS = Set.Make (struct
@@ -501,7 +521,18 @@ let dataflow_analysis f =
 
       let update_bv = round_robin f update_tf wl card Update ckind cand preds in
       set_predicate_cand cand update_bv Update;
-      compute_bwand cand Injured Update InsUpd)
+      compute_bwand cand Injured Update InsUpd;
+
+      let critical_bv =
+        round_robin f critical_tf wl card Critical ckind cand preds
+      in
+      set_predicate_cand cand critical_bv Critical;
+      compute_bwand cand InsertSR Critical CritIns;
+
+      let substcrit_bv =
+        round_robin f substcrit_tf wl card SubstCrit ckind cand preds
+      in
+      set_predicate_cand cand substcrit_bv SubstCrit)
     candidates
 
 let print_predicates f =
@@ -510,7 +541,7 @@ let print_predicates f =
       print_cand ckind cand;
       debug
         "\n\
-         [DsafeCM;\tEarliestCM;\tInsertCM;\tDsafeSR;\tEarliestSR;\tInsertSR;\tInjured;\tUpdate;\tInsUpd]\n";
+         [DsafeCM;EarliestCM;InsertCM;DsafeSR;EarliestSR;InsertSR;Injured;Update;InsUpd;Critical;CritIns;SubstCrit]\n";
       List.iter
         (fun (n, _) ->
           let index = p2i_m1 n in
@@ -522,10 +553,13 @@ let print_predicates f =
           and insertSR = Bitv.get (get_predicate_cand cand InsertSR) index
           and injured = Bitv.get (get_predicate_cand cand Injured) index
           and update = Bitv.get (get_predicate_cand cand Update) index
-          and insupd = Bitv.get (get_predicate_cand cand InsUpd) index in
-          debug "%d -> [%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b]\n" (p2i n)
+          and insupd = Bitv.get (get_predicate_cand cand InsUpd) index
+          and critical = Bitv.get (get_predicate_cand cand Critical) index
+          and critins = Bitv.get (get_predicate_cand cand CritIns) index
+          and substcrit = Bitv.get (get_predicate_cand cand SubstCrit) index in
+          debug "%d -> [%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b]\n" (p2i n)
             dsafeCM earliestCM insertCM dsafeSR earliestSR insertSR injured
-            update insupd)
+            update insupd critical critins substcrit)
         (List.sort
            (fun (a, _) (b, _) -> compare (p2i a) (p2i b))
            (PTree.elements f.fn_code)))
