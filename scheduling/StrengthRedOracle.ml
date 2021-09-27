@@ -8,10 +8,10 @@ open Printf
 open DebugPrint
 open Kildall
 
+(** Type of register id *)
 type rid = Const of BinNums.positive | Var of BinNums.positive
 
-(** Type of register id *)
-
+(** Each candidate for CM/SR have a list of bitvector predicates *)
 type predicates = {
   mutable dsafe_CM : Bitv.t option;
   mutable earliest_CM : Bitv.t option;
@@ -27,7 +27,6 @@ type predicates = {
   mutable substcrit : Bitv.t option;
   mutable insertR1 : Bitv.t option;
 }
-(** Each candidate for CM/SR have a list of bitvector predicates *)
 
 type predicate_t =
   | DsafeCM
@@ -44,14 +43,13 @@ type predicate_t =
   | SubstCrit
   | InsertR1
 
+(** Kind of candidates for CM/SR (only multiplication with two operands for now) *)
 type cand_kind = Mult2 of operation * rid * rid
 
-(** Kind of candidates for CM/SR (only multiplication with two operands for now) *)
-
-type cand_t = { mutable lhs_s : PSet.t; state : predicates }
 (** A candidate is a struct with
  * - the bitvector predicates in [state]
  * - a set of nodes where the operation occurs in [lhs_s] *)
+type cand_t = { mutable lhs_s : PSet.t; state : predicates }
 
 (** Maps loop headers to positive sets of variables *)
 let loop_vars = Hashtbl.create 100
@@ -72,14 +70,18 @@ let is_constant_rv op =
   | Ofloatconst _ | Osingleconst _ -> false (* TODO Support this later! *)
   | _ -> false
 
+(** This helps in transfer functions to differenciate CM and SR predicates *)
 let is_SR_predicate = function
   | DsafeCM | EarliestCM | InsertCM -> false
   | _ -> true
 
+(** Is the predicate requiring a forward analysis? *)
 let is_fwd_predicate = function
   | DsafeCM | DsafeSR | Update | Critical -> false
   | _ -> true
 
+(** Is the before/after parameter in dataflow analysis computed using a conjunction or a
+ * disjunction of the neighborhood (predecessors or successors) nodes? *)
 let is_neighborhood_conjunction_predicate = function
   | DsafeCM | DsafeSR -> true
   | _ -> false
@@ -99,6 +101,8 @@ let is_injuring_operator_rv = function
   | Oaddimm _ | Oaddlimm _ -> true
   | _ -> false
 
+(** This function takes a constant and an injuring operation, and computes the update operation
+ * needed by the SR algorithm. *)
 let create_injuring_operator_rv const inj =
   let cop = get_some @@ Hashtbl.find_opt constants const in
   match (cop, inj) with
@@ -108,8 +112,10 @@ let create_injuring_operator_rv const inj =
       Some (Oaddlimm (Z.( * ) n d))
   | _, _ -> None
 
+(** Simply extract the id of a variable or constant *)
 let get_rid_id = function Var p | Const p -> p
 
+(** At the beginning, every predicate option is set to None *)
 let mk_def_predicates () =
   {
     dsafe_CM = None;
@@ -127,6 +133,7 @@ let mk_def_predicates () =
     insertR1 = None;
   }
 
+(** Initialize a new candidate appearing at node [pc] with default predicate values *)
 let mk_cand pc =
   let pset = PSet.empty in
   { lhs_s = PSet.add pc pset; state = mk_def_predicates () }
@@ -144,10 +151,14 @@ let print_cand ckind cand =
       debug "Mult2 (n=[%a], %a * %a) / " print_pset cand.lhs_s print_rid c1
         print_rid c2
 
+(** Build a rid for a variable or constant *)
 let cand_of_var p = function true -> Var p | false -> Const p
 
+(** This checks if node pc is in the candidate lhs set.
+ * It corresponds to the "Used" predicate in analysis. *)
 let is_cand_node pc cand = PSet.contains cand.lhs_s pc
 
+(** Read and write a selected predicate in [cand] *)
 let get_predicate_cand cand = function
   | DsafeCM -> get_some @@ cand.state.dsafe_CM
   | DsafeSR -> get_some @@ cand.state.dsafe_SR
@@ -180,17 +191,27 @@ let set_predicate_cand cand bv = function
 
 (** [compute_bwand cand p q r] computes bitwise and from predicates [p] and [q] of cand, and stores the result in predicate [r] of cand. *)
 let compute_bwand cand p q r =
-  let p = get_predicate_cand cand p in
-  let q = get_predicate_cand cand q in
+  let p = get_predicate_cand cand p
+  and q = get_predicate_cand cand q in
   let r_bv = Bitv.bw_and p q in
   set_predicate_cand cand r_bv r
 
-(** Functions to shift node ids to bitvector indices *)
+let compute_insertR1 cand =
+  let insertSR_bv = get_predicate_cand cand InsertSR
+  and critical_bv = get_predicate_cand cand Critical
+  and insertCM_bv = get_predicate_cand cand InsertCM
+  and substcrit_bv = get_predicate_cand cand SubstCrit in
+  let insertR1_bv = Bitv.bw_or (Bitv.bw_and insertSR_bv (Bitv.bw_not critical_bv)) (Bitv.bw_and insertCM_bv substcrit_bv) in
+  set_predicate_cand cand insertR1_bv InsertR1
+
+(** Functions to shift node ids to bitvector indices:
+ * In the RTL CFG, nodes are numbered starting from 1, but in the Bitv module, we start counting
+ * from 0. *)
 let p2i_m1 p = p2i p - 1
 
 let i2p_p1 i = i2p (i + 1)
 
-(** Transp predicate *)
+(** Transp predicate on register [dst] *)
 let transp_dst dst ckind =
   match ckind with
   | Mult2 (_, c1, c2) ->
@@ -214,7 +235,8 @@ let transp_inst ckind = function
   | Ibuiltin (_, _, bdst, _) ->
       transp_list (AST.params_of_builtin_res bdst) ckind
 
-(** SRTransp predicate *)
+(** SRTransp or Transp predicate depending on [p],
+ * returns a tuple where fst is tp/srtp and snd is the injuring predicate (in the SR case only). *)
 let transp ckind i p =
   let tp = transp_inst ckind i in
   if is_SR_predicate p && not tp then
@@ -272,7 +294,7 @@ let earliest_tf f ckind cand preds_list predicate pc before =
 
 (** Update transfer function *)
 let update_tf f ckind cand succs_list predicate pc after =
-  debug "\nUpdate analyzing %d\n" (p2i pc);
+  (*debug "\nUpdate analyzing %d\n" (p2i pc);*)
   match PTree.get pc f.fn_code with
   | Some i ->
       let res =
@@ -281,18 +303,19 @@ let update_tf f ckind cand succs_list predicate pc after =
           List.exists
             (fun succ ->
               let insert =
-                Bitv.get (get_predicate_cand cand InsertSR) (p2i_m1 succ)
+                Bitv.get (get_predicate_cand cand InsertR1) (p2i_m1 succ)
               in
-              debug "\t insert is %b and after is %b\n" insert after;
+              (*debug "\t insert is %b and after is %b\n" insert after;*)
               (not insert) && after)
             succs_list
       in
-      debug "\tconcluding %b" res;
+      (*debug "\tconcluding %b" res;*)
       res
   | None -> false
 
+(** Critical transfer function *)
 let critical_tf f ckind cand succs_list predicate pc after =
-  debug "\nCritical analyzing %d\n" (p2i pc);
+  (*debug "\nCritical analyzing %d\n" (p2i pc);*)
   match PTree.get pc f.fn_code with
   | Some i ->
       let res =
@@ -300,18 +323,19 @@ let critical_tf f ckind cand succs_list predicate pc after =
         let nused = not (is_cand_node pc cand) in
         nused && (ntp || after)
       in
-      debug "\tconcluding %b" res;
+      (*debug "\tconcluding %b" res;*)
       res
   | None -> false
 
+(** SubstCrit transfer function *)
 let substcrit_tf f ckind cand preds_list predicate pc before =
-  debug "\nCritical analyzing %d\n" (p2i pc);
+  debug "\nSubstCrit analyzing %d\n" (p2i pc);
   match PTree.get pc f.fn_code with
   | Some i ->
       let res =
-        if Bitv.get (get_predicate_cand cand CritIns) (p2i_m1 pc) then true
+        if Bitv.get (get_predicate_cand cand CritIns) (p2i_m1 pc) then (debug "\tCritIns is true\n"; true)
         else
-          List.exists (fun pred -> is_cand_node pred cand && before) preds_list
+          List.exists (fun pred -> not (is_cand_node pred cand) && before) preds_list
       in
       debug "\tconcluding %b" res;
       res
@@ -332,8 +356,8 @@ let round_robin f tf worklist card predicate ckind cand preds =
   let visited = ref (PTree.map (fun _ _ -> false) f.fn_code) in
   (* The output will be a bitvector *)
   let is_fwd = is_fwd_predicate predicate in
-  let def = not is_fwd in
-  let sol = Bitv.create card def in
+  let is_conj = is_neighborhood_conjunction_predicate predicate in
+  let sol = Bitv.create card is_conj in
   (* Pick function depends on forward/backward analysis: on a renumbered code,
    * for forward analysis, we select the max elt first, and for backward, the min *)
   let pick = if is_fwd then OrdPS.max_elt_opt else OrdPS.min_elt_opt in
@@ -348,23 +372,20 @@ let round_robin f tf worklist card predicate ckind cand preds =
         let preds_list =
           match PTree.get pc preds with Some l -> l | None -> []
         in
+        let alist = if is_fwd then preds_list else succs_list in
         (* Neighbor is either the predicate for the node before or after depending on the analysis direction *)
-        let neighbor = ref false in
-        if not (is_neighborhood_conjunction_predicate predicate) then
+        let neighbor = 
+          if not (is_conj) then
           (* List.exists computes a disjunction *)
-          neighbor :=
-            List.exists (fun pred -> Bitv.get sol (p2i_m1 pred)) preds_list
+            List.exists (fun pred -> Bitv.get sol (p2i_m1 pred)) alist
         else (
-          neighbor := true;
-          if List.length succs_list = 0 then neighbor := false
+          if List.length succs_list = 0 then false
           else
             (* List.for_all computes a conjunction *)
-            neighbor :=
-              List.for_all (fun succ -> Bitv.get sol (p2i_m1 succ)) succs_list);
+              List.for_all (fun succ -> Bitv.get sol (p2i_m1 succ)) alist) in
         (* Apply the transfer function here *)
         let old_out = Bitv.get sol (p2i_m1 pc) in
-        let alist = if is_fwd then preds_list else succs_list in
-        let out = tf f ckind cand alist predicate pc !neighbor in
+        let out = tf f ckind cand alist predicate pc neighbor in
         if old_out != out || not (get_some @@ PTree.get pc !visited) then (
           visited := PTree.set pc true !visited;
           let nlist = if is_fwd then succs_list else preds_list in
@@ -402,6 +423,7 @@ let is_loop_var r =
     (Hashtbl.to_seq_values loop_vars)
 *)
 
+(** Update the constants table *)
 let detect_constants_aux dst oop =
   let const = Const dst in
   if Option.is_some (Hashtbl.find_opt constants const) then
@@ -411,6 +433,7 @@ let detect_constants_aux dst oop =
     | Some op -> if is_constant_rv op then Hashtbl.replace constants const op
     | None -> ()
 
+(** Detect constants transfer function *)
 let detect_constants pc = function
   | Iop (op, _, dst, _) -> detect_constants_aux dst (Some op)
   | Iload (_, _, _, _, dst, _) | Icall (_, _, _, dst, _) ->
@@ -421,6 +444,7 @@ let detect_constants pc = function
         (AST.params_of_builtin_res bdst)
   | _ -> ()
 
+(** Checks if at least one of the operands is a constant *)
 let loop_vars_check r1 r2 =
   let is_lv_r1 = Option.is_none (Hashtbl.find_opt constants (Const r1)) in
   let is_lv_r2 = Option.is_none (Hashtbl.find_opt constants (Const r2)) in
@@ -428,6 +452,7 @@ let loop_vars_check r1 r2 =
   if is_lv_r1 && is_lv_r2 then None
   else Some (cand_of_var r1 is_lv_r1, cand_of_var r2 is_lv_r2)
 
+(** Update cands transfer function *)
 let update_cands pc = function
   | Iop (op, [ r1; r2 ], _, _) -> (
       if is_candidate_operator_rv op then
@@ -440,7 +465,8 @@ let update_cands pc = function
         | None -> ())
   | _ -> ()
 
-(** Generic function taking a transfer function to apply on each loop node, for each detected inner loop *)
+(** Generic function taking a transfer function to apply on each loop node,
+ * for each detected inner loop *)
 let rec analyse_inner_loops code f = function
   | [] -> ()
   | (header, nodes) :: l ->
@@ -451,7 +477,7 @@ let rec analyse_inner_loops code f = function
         (PSet.elements nodes);
       analyse_inner_loops code f l
 
-(** Finding CM/SR candidates or constant based on tf *)
+(** Analyze the whole RTL function based on a given transfer function *)
 let analyse_whole_function f tf =
   let visited = ref (PTree.map (fun _ _ -> false) f.fn_code) in
   let rec traverse_rec code pc =
@@ -485,6 +511,7 @@ let print_candidates () =
       debug "\n")
     candidates
 
+(** Initialize loop_vars table with empty sets *)
 let init_loop_tbls lil =
   List.iter (fun (h, _) -> Hashtbl.replace loop_vars h PSet.empty) lil
 
@@ -519,10 +546,6 @@ let dataflow_analysis f =
       set_predicate_cand cand earliestSR_bv EarliestSR;
       compute_bwand cand DsafeSR EarliestSR InsertSR;
 
-      let update_bv = round_robin f update_tf wl card Update ckind cand preds in
-      set_predicate_cand cand update_bv Update;
-      compute_bwand cand Injured Update InsUpd;
-
       let critical_bv =
         round_robin f critical_tf wl card Critical ckind cand preds
       in
@@ -532,7 +555,13 @@ let dataflow_analysis f =
       let substcrit_bv =
         round_robin f substcrit_tf wl card SubstCrit ckind cand preds
       in
-      set_predicate_cand cand substcrit_bv SubstCrit)
+      set_predicate_cand cand substcrit_bv SubstCrit;
+      compute_insertR1 cand;
+
+      let update_bv = round_robin f update_tf wl card Update ckind cand preds in
+      set_predicate_cand cand update_bv Update;
+      compute_bwand cand Injured Update InsUpd;
+    )
     candidates
 
 let print_predicates f =
@@ -541,7 +570,7 @@ let print_predicates f =
       print_cand ckind cand;
       debug
         "\n\
-         [DsafeCM;EarliestCM;InsertCM;DsafeSR;EarliestSR;InsertSR;Injured;Update;InsUpd;Critical;CritIns;SubstCrit]\n";
+         [DsafeCM;EarliestCM;InsertCM;DsafeSR;EarliestSR;InsertSR;Injured;Update;InsUpd;Critical;CritIns;SubstCrit;InsertR1]\n";
       List.iter
         (fun (n, _) ->
           let index = p2i_m1 n in
@@ -556,10 +585,12 @@ let print_predicates f =
           and insupd = Bitv.get (get_predicate_cand cand InsUpd) index
           and critical = Bitv.get (get_predicate_cand cand Critical) index
           and critins = Bitv.get (get_predicate_cand cand CritIns) index
-          and substcrit = Bitv.get (get_predicate_cand cand SubstCrit) index in
-          debug "%d -> [%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b]\n" (p2i n)
-            dsafeCM earliestCM insertCM dsafeSR earliestSR insertSR injured
-            update insupd critical critins substcrit)
+          and substcrit = Bitv.get (get_predicate_cand cand SubstCrit) index
+          and insertR1 = Bitv.get (get_predicate_cand cand InsertR1) index in
+          debug
+            "%d -> [%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b]\n"
+            (p2i n) dsafeCM earliestCM insertCM dsafeSR earliestSR insertSR
+            injured update insupd critical critins substcrit insertR1)
         (List.sort
            (fun (a, _) (b, _) -> compare (p2i a) (p2i b))
            (PTree.elements f.fn_code)))
@@ -599,6 +630,7 @@ let replace_original_occurences code cand dst =
       code := PTree.set cand_pos repl_inst !code)
     (PSet.elements cand.lhs_s)
 
+(** Generate the full update assignment for an injuried induction variable *)
 let get_update_assignment inj_inst succ h c1 c2 =
   match (c1, c2) with
   | Var _, Const c | Const c, Var _ | Const c, Const _ -> (
@@ -651,7 +683,7 @@ let strength_reduction_app code entrypoint =
       match ckind with
       | Mult2 (op, c1, c2) ->
           let dst = r2pi () in
-          let insert_SR_bv = get_predicate_cand cand InsertSR in
+          let insert_R1_bv = get_predicate_cand cand InsertR1 in
           let insupd_bv = get_predicate_cand cand InsUpd in
           debug "applying for candidate\n";
           print_cand ckind cand;
@@ -669,7 +701,7 @@ let strength_reduction_app code entrypoint =
                   get_update_assignment inj_inst ins_target dst c1 c2
                 in
                 insert_node code_cm updinst ins_target new_entry);
-              if Bitv.get insert_SR_bv i then (
+              if Bitv.get insert_R1_bv i then (
                 let ins_target = if insupd then n2p () else i2p_p1 i in
                 debug "INSERT bitv ind is %d; ins_target is %d\n" i
                   (p2i ins_target);
