@@ -5,6 +5,7 @@ open Maps
 open Camlcoq
 open AST
 open !Integers
+open StrengthRedCore
 
 (* Example from Knoop et al. n°1
  * i=1
@@ -52,6 +53,112 @@ let example_earliest =
     fn_code = !ex;
     fn_entrypoint = i2p 1;
   }
+
+let map_example_knoop_nbr = function
+  | 1 -> 3
+  | 2 -> 9
+  | 3 -> 6
+  | 4 -> 12
+  | 5 -> 15
+  | 6 -> 7
+  | 7 -> 4
+  | 8 -> 18
+  | 9 -> 22
+  | 10 -> 22
+  | 11 -> 21
+  | 12 -> 20
+  | 13 -> 19
+  | 14 -> 19
+  | 15 -> 17
+  | 16 -> 17
+  | 17 -> 10
+  | 18 -> 16
+  | 19 -> 16
+  | 20 -> 13
+  | 21 -> 14
+  | 22 -> 11
+  | 23 -> 8
+  | 24 -> 5
+  | 25 -> 5
+  | 26 -> 2
+  | 27 -> 1
+  | 28 -> 1
+  | _ -> failwith "map_example_knoop_nbr: id doesn't exist"
+
+let check_example_knoop_result cand p =
+  match p with
+  | DsafeCM ->
+      let corr = [0;1;1;1;0;1;1;0;1;1;1;0;1;0;1;1;0;0;0;0;0;0;0;0;1;1;0;0] in
+      let res = Bitv.to_list (get_predicate_cand cand p) in
+      res = corr
+  | DsafeSR ->
+      let corr = [] in
+      let res = Bitv.to_list (get_predicate_cand cand p) in
+      res = corr
+  | EarliestCM ->
+      let corr = [] in
+      let res = Bitv.to_list (get_predicate_cand cand p) in
+      res = corr
+  | EarliestSR ->
+      let corr = [] in
+      let res = Bitv.to_list (get_predicate_cand cand p) in
+      res = corr
+  | InsertCM ->
+      let corr = [] in
+      let res = Bitv.to_list (get_predicate_cand cand p) in
+      res = corr
+  | InsertSR ->
+      let corr = [] in
+      let res = Bitv.to_list (get_predicate_cand cand p) in
+      res = corr
+  | Injured ->
+      let corr = [] in
+      let res = Bitv.to_list (get_predicate_cand cand p) in
+      res = corr
+  | Update ->
+      let corr = [] in
+      let res = Bitv.to_list (get_predicate_cand cand p) in
+      res = corr
+  | InsUpd ->
+      let corr = [] in
+      let res = Bitv.to_list (get_predicate_cand cand p) in
+      res = corr
+  | Critical ->
+      let corr = [] in
+      let res = Bitv.to_list (get_predicate_cand cand p) in
+      res = corr
+  | CritIns ->
+      let corr = [] in
+      let res = Bitv.to_list (get_predicate_cand cand p) in
+      res = corr
+  | SubstCrit ->
+      let corr = [] in
+      let res = Bitv.to_list (get_predicate_cand cand p) in
+      res = corr
+  | InsertR1 ->
+      let corr = [] in
+      let res = Bitv.to_list (get_predicate_cand cand p) in
+      res = corr
+  | InsertR2 ->
+      let corr = [] in
+      let res = Bitv.to_list (get_predicate_cand cand p) in
+      res = corr
+  | Delay ->
+      let corr = [] in
+      let res = Bitv.to_list (get_predicate_cand cand p) in
+      res = corr
+  | Latest ->
+      let corr = [] in
+      let res = Bitv.to_list (get_predicate_cand cand p) in
+      res = corr
+  | Isolated ->
+      let corr = [] in
+      let res = Bitv.to_list (get_predicate_cand cand p) in
+      res = corr
+  | DeleteR2 ->
+      let corr = [] in
+      let res = Bitv.to_list (get_predicate_cand cand p) in
+      res = corr
 
 (* Example from Knoop et al. n°2
  * p=1
