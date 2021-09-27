@@ -288,7 +288,7 @@ let external_function p = function
               signatur sg
               (print_list coqstring) clob
   | EF_profiling(id, kind) ->
-     fprintf p "EF_profiling" (* should not happen *)
+     failwith "EF_profiling in ExportClight" (* should not happen *)
 
 (* Expressions *)
 
