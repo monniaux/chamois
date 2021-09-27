@@ -11,7 +11,7 @@ else
 endif
 
 ifeq ($(CLIGHTGEN),true)
-DIRS+=clightgen
+DIRS+=export
 endif
 
 all:
