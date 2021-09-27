@@ -788,6 +788,29 @@ Proof.
       * apply DEFAULT.
     + apply DEFAULT.
   - set (zstop := (int_highest_bit mask)).
+    set (zstart := (Int.unsigned start)).
+    destruct (is_bitfield _ _) eqn:Risbitfield.
+    + destruct (and_dec _ _) as [[Rmask Rnmask] | ].
+      * simpl in H6.
+        injection H6.
+        clear H6.
+        intro. subst y. subst x.
+        TrivialExists.
+        rewrite Val.or_commut.
+        simpl. f_equal.
+        unfold insf.
+        rewrite Risbitfield.
+        rewrite Rmask.
+        rewrite Rnmask.
+        simpl.
+        unfold bitfield_mask.
+        subst v1.
+        subst zstart.
+        rewrite Int.repr_unsigned.
+        reflexivity.
+      * apply DEFAULT.
+    + apply DEFAULT.
+  - set (zstop := (int_highest_bit mask)).
     set (zstart := 0).
     destruct (is_bitfield _ _) eqn:Risbitfield.
     + destruct (and_dec _ _) as [[Rmask Rnmask] | ].
@@ -816,8 +839,40 @@ Proof.
         ** unfold Int.max_unsigned, Int.modulus.
            simpl.
            lia.
-      * apply DEFAULT.
-    + apply DEFAULT.
+      * clear Risbitfield. clear o.
+        clear zstop.
+        set (zstop := (int_highest_bit nmask)).
+        destruct (is_bitfield _ _) eqn:Risbitfield.
+        ++ destruct (and_dec _ _) as [[Rmask Rnmask] | ].
+           ** subst y. subst x.
+              TrivialExists. simpl. f_equal.
+              rewrite Val.or_commut.
+              unfold insf.
+              rewrite Risbitfield.
+              rewrite Rmask.
+              rewrite Rnmask.
+              simpl.
+              unfold bitfield_mask.
+              subst zstart.
+              rewrite (Val.or_commut (Val.and v0 _)).
+              rewrite (Val.or_commut (Val.and v0 _)).
+              destruct v1; simpl; trivial.
+              unfold Int.ltu, Int.iwordsize, Int.zwordsize.
+              rewrite Int.unsigned_repr.
+              *** rewrite Int.unsigned_repr.
+                  **** simpl.
+                       rewrite Int.shl_zero.
+                       reflexivity.
+                  **** simpl.
+                       unfold Int.max_unsigned, Int.modulus.
+                       simpl.
+                       lia.
+              *** unfold Int.max_unsigned, Int.modulus.
+                  simpl.
+                  lia.
+           ** apply DEFAULT.
+        ++ apply DEFAULT.
+      + apply DEFAULT.
   - apply DEFAULT.
 Qed.
 
