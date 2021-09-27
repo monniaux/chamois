@@ -56,10 +56,11 @@ type predicate_t =
 (** Kind of candidates for CM/SR (only multiplication with two operands for now) *)
 type cand_kind = Mult2 of operation * rid * rid
 
-type cand_t = { mutable lhs_s : PSet.t; state : predicates }
 (** A candidate is a struct with
  * - the bitvector predicates in [state]
  * - a set of nodes where the operation occurs in [lhs_s] *)
+
+type cand_t = { mutable lhs_s : PSet.t; state : predicates }
 
 (** Maps loop headers to positive sets of variables *)
 let loop_vars = Hashtbl.create 100
@@ -288,7 +289,7 @@ let transp ckind i p =
 
 (** Dsafe transfer function *)
 let dsafe_tf f ckind cand succs_list predicate pc after =
-  (*debug "\nDsafe analyzing %d\n" (p2i pc);*)
+  debug "\nDsafe analyzing %d\n" (p2i pc);
   match PTree.get pc f.fn_code with
   | Some i ->
       let res =
@@ -296,18 +297,19 @@ let dsafe_tf f ckind cand succs_list predicate pc after =
         else
           let tp, inj = transp ckind i predicate in
           if inj then Bitv.set (get_predicate_cand cand Injured) (p2i_m1 pc) inj;
-          (*debug "\ttransp is %b; after is %b\n" tp after;*)
+          debug "\ttransp is %b; after is %b\n" tp after;
           tp && after
       in
-      (*debug "\tconcluding %b" res;*)
+      debug "\tconcluding %b" res;
       res
   | None -> false
 
 (** Earliest transfer function *)
 let earliest_tf f ckind cand preds_list predicate pc before =
-  (*debug "\nEarl analyzing %d\n" (p2i pc);*)
-  if pc = f.fn_entrypoint then (*debug "\tentrypoint\n";*)
-    true
+  debug "\nEarl analyzing %d\n" (p2i pc);
+  if pc = f.fn_entrypoint then (
+    debug "\tentrypoint\n";
+    true)
   else
     match PTree.get pc f.fn_code with
     | Some i ->
@@ -321,19 +323,19 @@ let earliest_tf f ckind cand preds_list predicate pc before =
                 in
                 Bitv.get (get_predicate_cand cand dsafe_p) (p2i_m1 pred)
               in
-              (*debug "\tdsafe is %b and before is %b\n" dsafe before;*)
+              debug "\tdsafe is %b and before is %b\n" dsafe before;
               let tp, _ = transp ckind ipred predicate in
-              (*debug "\ttransp is %b\n" tp;*)
+              debug "\ttransp is %b\n" tp;
               (not tp) || ((not dsafe) && before))
             preds_list
         in
-        (*debug "\tconcluding %b" res;*)
+        debug "\tconcluding %b" res;
         res
     | None -> false
 
 (** Update transfer function *)
 let update_tf f ckind cand succs_list predicate pc after =
-  (*debug "\nUpdate analyzing %d\n" (p2i pc);*)
+  debug "\nUpdate analyzing %d\n" (p2i pc);
   match PTree.get pc f.fn_code with
   | Some i ->
       let res =
@@ -344,40 +346,44 @@ let update_tf f ckind cand succs_list predicate pc after =
               let insert =
                 Bitv.get (get_predicate_cand cand InsertR1) (p2i_m1 succ)
               in
-              (*debug "\t insert is %b and after is %b\n" insert after;*)
+              debug "\t insert is %b and after is %b\n" insert after;
               (not insert) && after)
             succs_list
       in
-      (*debug "\tconcluding %b" res;*)
+      debug "\tconcluding %b" res;
       res
   | None -> false
 
 (** Critical transfer function *)
 let critical_tf f ckind cand succs_list predicate pc after =
-  (*debug "\nCritical analyzing %d\n" (p2i pc);*)
+  debug "\nCritical analyzing %d\n" (p2i pc);
   match PTree.get pc f.fn_code with
   | Some i ->
       let res =
         let ntp = not (fst (transp ckind i DsafeCM)) in
         let nused = not (is_cand_node pc cand) in
+        debug "\tnused is %b, ntp is %b, and after is %b\n" nused ntp after;
         nused && (ntp || after)
       in
-      (*debug "\tconcluding %b" res;*)
+      debug "\tconcluding %b" res;
       res
   | None -> false
 
 (** SubstCrit transfer function *)
 let substcrit_tf f ckind cand preds_list predicate pc before =
-  (*debug "\nSubstCrit analyzing %d\n" (p2i pc);*)
+  debug "\nSubstCrit analyzing %d\n" (p2i pc);
   match PTree.get pc f.fn_code with
   | Some i ->
       let res =
-        if Bitv.get (get_predicate_cand cand CritIns) (p2i_m1 pc) then
-          (*debug "\tCritIns is true\n";*)
-          true
+        if Bitv.get (get_predicate_cand cand CritIns) (p2i_m1 pc) then (
+          debug "\tCritIns is true\n";
+          true)
         else
           List.exists
-            (fun pred -> (not (is_cand_node pred cand)) && before)
+            (fun pred ->
+              let nused = not (is_cand_node pred cand) in
+              debug "\tnused is %b\n" nused;
+              nused && before)
             preds_list
       in
       (*debug "\tconcluding %b" res;*)
@@ -386,20 +392,23 @@ let substcrit_tf f ckind cand preds_list predicate pc before =
 
 (** Delay transfer function *)
 let delay_tf f ckind cand preds_list predicate pc before =
-  (*debug "\nDelay analyzing %d\n" (p2i pc);*)
-  if Bitv.get (get_predicate_cand cand InsertR1) (p2i_m1 pc) then
-    (*debug "\tinsertR1 is true, returns true\n";*)
-    true
+  debug "\nDelay analyzing %d\n" (p2i pc);
+  if Bitv.get (get_predicate_cand cand InsertR1) (p2i_m1 pc) then (
+    debug "\tinsertR1 is true, returns true\n";
+    true)
   else if pc = f.fn_entrypoint then false
   else
     match PTree.get pc f.fn_code with
     | Some i ->
         let res =
           List.for_all
-            (fun pred -> (not (is_cand_node pred cand)) && before)
+            (fun pred ->
+              let nused = not (is_cand_node pred cand) in
+              debug "\tnused is %b\n" nused;
+              nused && before)
             preds_list
         in
-        (*debug "\tconcluding %b" res;*)
+        debug "\tconcluding %b" res;
         res
     | None -> false
 
@@ -755,38 +764,6 @@ let get_update_assignment inj_inst succ h c1 c2 =
           Iop (op, [ h ], h, succ)
       | _ -> failwith "get_update_assignment: unsupported injuring assignment")
   | _, _ -> failwith "get_update_assignment: can't have two variables"
-
-(*
-(** Apply the code motion transformation based on previous analysis *)
-let code_motion_app code entrypoint =
-  let code_cm = ref code in
-  let new_entry = ref entrypoint in
-  let count_rep = ref 0 in
-  Hashtbl.iter
-    (fun ckind cand ->
-      match ckind with
-      | Mult2 (op, c1, c2) ->
-          let dst = r2pi () in
-          let insert_CM_bv = get_insert_cand cand false in
-          debug "applying for candidate\n";
-          print_cand ckind cand;
-          (* For each valid InsertCM node *)
-          Bitv.iteri_true
-            (fun i ->
-              count_rep := !count_rep + 1;
-              let ins_target = i2p_p1 i in
-              debug "bitv ind is %d; ins_target is %d\n" i (p2i ins_target);
-              (* Make an auxiliary variable holding the candidate *)
-              let vaux =
-                Iop (op, [ get_rid_id c1; get_rid_id c2 ], dst, ins_target)
-              in
-              insert_node code_cm vaux ins_target new_entry)
-            insert_CM_bv;
-          replace_original_occurences code_cm cand dst)
-    candidates;
-  debug "LCM %d\n" !count_rep;
-  (!code_cm, !new_entry)
-*)
 
 (** Apply the strength_reduction transformation based on previous analysis *)
 let strength_reduction_app code entrypoint =
