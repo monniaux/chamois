@@ -50,6 +50,7 @@ let name_binop = function
   | Ogt -> "Ogt"
   | Ole -> "Ole"
   | Oge -> "Oge"
+  | Oexpect -> "Oexpect"
 
 let rec expr p = function
   | Evar(id, t) ->

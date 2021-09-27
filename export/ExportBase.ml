@@ -219,6 +219,7 @@ let external_function p = function
               coqstring text
               signatur sg
               (print_list coqstring) clob
+  | EF_profiling(_ ,_) -> failwith "EF_profiling in export"
 
 (* Variables *)
 

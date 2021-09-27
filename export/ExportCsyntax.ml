@@ -54,6 +54,7 @@ let name_binop = function
   | Ogt -> "Ogt"
   | Ole -> "Ole"
   | Oge -> "Oge"
+  | Oexpect -> "Oexpect"
 
 let name_incr_or_decr = function
   | Incr -> "Incr"
