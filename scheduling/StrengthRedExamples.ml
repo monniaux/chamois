@@ -144,9 +144,13 @@ let check_example_knoop_result cand =
   let insertR2_cor = [0;0;0;0;0;1;0;0;0;0;0;0;0;0;0;0;0;0;0;0;0;0;1;0;0;0;0;0]
   and insertR2_res = Bitv.fold_right bf (get_predicate_cand cand InsertR2) [] in
   debug "insertR2 CHECK is %b\n" (insertR2_res = insertR2_cor);
-  let deleteR2_cor = [1;1;1;1;1;1;1;1;1;1;0;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1]
-  and deleteR2_res = Bitv.fold_right bf (get_predicate_cand cand DeleteR2) [] in
-  debug "deleteR2 CHECK is %b\n" (deleteR2_res = deleteR2_cor)
+  let delete_cor = [1;1;1;1;1;1;1;1;1;1;0;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1]
+  and delete_res = Bitv.fold_right bf (get_predicate_cand cand Delete) [] in
+  debug "delete CHECK is %b\n" (delete_res = delete_cor);
+
+  let accumulating_cor = [1;1;0;0;0;1;0;0;0;0;1;0;0;0;1;0;0;0;1;1;1;1;1;0;0;1;1;0]
+  and accumulating_res = Bitv.fold_right bf (get_predicate_cand cand Accumulating) [] in
+  debug "accumulating CHECK is %b\n" (accumulating_res = accumulating_cor)
 
 (* Example from Knoop et al. n°2
  * p=1

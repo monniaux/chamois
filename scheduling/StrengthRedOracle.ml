@@ -10,6 +10,8 @@ open StrengthRedCore
 
 (** #Architecture dependent functions *)
 
+type inj_size = InjInt | InjLong
+
 (** Recognized operators for now (depend on arch, TODO gourdinl move elsewhere) *)
 let is_candidate_operator_rv = function Omul | Omull -> true | _ -> false
 
@@ -21,11 +23,12 @@ let is_constant_rv op =
   | _ -> false
 
 (** TODO
- * Pour le moment, pour tester rapidement le proto, on ne regarde que les variables
- * qui peuvent être maj avec une addition immédiate. A terme, il faudrait supporter plus:
- * si une variable est multipliée par un flottant, on pourrait faire un chargement
- * de constante flottante c * d puis une addition flottante sur le résultat, pour augmenter
- * la portée de l'algo... *)
+ * Pour le moment, pour tester rapidement le proto, on ne regarde que les
+ * variables qui peuvent être maj avec une addition immédiate. A terme, il
+ * faudrait supporter plus:
+ * si une variable est multipliée par un flottant, on pourrait faire un
+ * chargement de constante flottante c * d puis une addition flottante sur le
+ * résultat, pour augmenter la portée de l'algo... *)
 
 (** TODO : for now we will only support injuring ops of the
  * form v + c where v is a variable and c a constant
@@ -35,20 +38,26 @@ let is_injuring_operator_rv = function
   | Oaddimm _ | Oaddlimm _ -> true
   | _ -> false
 
-(** This function takes a constant and an injuring operation, and computes the update operation
- * needed by the SR algorithm. *)
-let create_injuring_operator_rv const inj =
+(** This function takes a constant and an injuring operation, and returns a
+ * tuple (n, d) where n is the constant and d the injuring value. *)
+let get_injuring_values_rv const inj =
   let cop = get_some @@ Hashtbl.find_opt constants const in
   match (cop, inj) with
-  | Ointconst n, Oaddimm d -> Some (Oaddimm (Z.( * ) n d))
-  | Olongconst n, Oaddimm d | Ointconst n, Oaddlimm d | Olongconst n, Oaddlimm d
-    ->
-      Some (Oaddlimm (Z.( * ) n d))
-  | _, _ -> None
+  | Ointconst n, Some (Oaddimm d) -> (InjInt, n, d)
+  | Olongconst n, Some (Oaddimm d)
+  | Ointconst n, Some (Oaddlimm d)
+  | Olongconst n, Some (Oaddlimm d) ->
+      (InjLong, n, d)
+  | _, _ -> (InjInt, Z.of_sint 0, Z.of_sint 0)
+
+let create_injuring_operator_rv nv = function
+  | InjInt -> Oaddimm nv
+  | InjLong -> Oaddlimm nv
 
 (** #Predicates computation functions *)
 
-(** [compute_bwand cand p q r] computes bitwise and from predicates [p] and [q] of cand, and stores the result in predicate [r] of cand. *)
+(** [compute_bwand cand p q r] computes bitwise and from predicates [p] and [q]
+ * of cand, and stores the result in predicate [r] of cand. *)
 let compute_bwand cand p q r =
   let p = get_predicate_cand cand p and q = get_predicate_cand cand q in
   let r_bv = Bitv.bw_and p q in
@@ -70,9 +79,9 @@ let compute_insdelR2 cand =
   let latest_bv = get_predicate_cand cand Latest
   and isolated_bv = get_predicate_cand cand Isolated in
   let insertR2_bv = Bitv.bw_and latest_bv (Bitv.bw_not isolated_bv) in
-  let deleteR2_bv = Bitv.bw_not (Bitv.bw_and latest_bv isolated_bv) in
+  let delete_bv = Bitv.bw_not (Bitv.bw_and latest_bv isolated_bv) in
   set_predicate_cand cand insertR2_bv InsertR2;
-  set_predicate_cand cand deleteR2_bv DeleteR2
+  set_predicate_cand cand delete_bv Delete
 
 (** Transp predicate on register [dst] *)
 let transp_dst dst ckind =
@@ -98,8 +107,8 @@ let transp_inst ckind = function
   | Ibuiltin (_, _, bdst, _) ->
       transp_list (AST.params_of_builtin_res bdst) ckind
 
-(** SRTransp or Transp predicate depending on [p],
- * returns a tuple where fst is tp/srtp and snd is the injuring predicate (in the SR case only). *)
+(** SRTransp or Transp predicate depending on [p], returns a tuple where fst
+ * is tp/srtp and snd is the injuring predicate (in the SR case only). *)
 let transp ckind i p =
   let tp = transp_inst ckind i in
   if is_SR_predicate p && not tp then
@@ -278,8 +287,9 @@ module OrdPS = Set.Make (struct
   type t = P.t
 end)
 
-(** Main dataflow function: a unidirectionnal round-robin worklist based dataflow algorithm
- * taking a transfer function as parameter, and working on a single candidate at a time *)
+(** Main dataflow function: a unidirectionnal round-robin worklist based
+ * dataflow algorithm taking a transfer function as parameter, and working on
+ * a single candidate at a time *)
 let round_robin f tf worklist card predicate ckind cand preds =
   (* The worklist is made from CFG nodes *)
   let wl = ref worklist
@@ -397,6 +407,22 @@ let compute_latest cand f pc node =
   in
   Bitv.set latest_bv (p2i_m1 pc) (delay_n && (used_n || not delay_succs))
 
+let compute_accumulating ebb_predicates preds cand f pc node =
+  let update = Bitv.get (get_predicate_cand cand Update) (p2i_m1 pc)
+  and used = is_cand_node pc cand
+  and is_entry = Bitv.get ebb_predicates.entries (p2i_m1 pc) in
+  let is_exit = Bitv.get ebb_predicates.exits (p2i_m1 pc)
+  and accumulating_bv = get_predicate_cand cand Accumulating
+  and accumterm_bv = get_predicate_cand cand AccumTerm
+  and preds_list =
+    if not is_entry then get_some @@ PTree.get pc preds else []
+  in
+  let used_preds =
+    List.exists (fun pred -> is_cand_node pred cand) preds_list
+  in
+  Bitv.set accumulating_bv (p2i_m1 pc) (update && (used || is_exit));
+  Bitv.set accumterm_bv (p2i_m1 pc) (is_entry || used_preds)
+
 let entries_extd_bb ebb_predicates preds f pc node =
   let is_entry =
     if pc = f.fn_entrypoint then true
@@ -456,15 +482,13 @@ let analyse_whole_function f tf =
   traverse_rec f.fn_code f.fn_entrypoint
 
 (** Main dataflow analysis *)
-let dataflow_analysis f =
+let dataflow_analysis f preds =
+  let wl =
+    OrdPS.of_list (List.map (fun t -> fst t) (PTree.elements f.fn_code))
+  in
+  let card = OrdPS.cardinal wl in
   Hashtbl.iter
     (fun ckind cand ->
-      let wl =
-        OrdPS.of_list (List.map (fun t -> fst t) (PTree.elements f.fn_code))
-      in
-      let card = OrdPS.cardinal wl in
-      let preds = make_predecessors f.fn_code successors_instr in
-
       let dsafeCM_bv =
         round_robin f dsafe_tf wl card DsafeCM ckind cand preds
       in
@@ -518,8 +542,52 @@ let dataflow_analysis f =
       let ebb_predicates = mk_extd_bb_predicates card in
       analyse_whole_function f (entries_extd_bb ebb_predicates preds);
       analyse_whole_function f (exits_extd_bb ebb_predicates);
+
+      set_predicate_cand cand (Bitv.create card false) Accumulating;
+      set_predicate_cand cand (Bitv.create card false) AccumTerm;
+      analyse_whole_function f (compute_accumulating ebb_predicates preds cand);
+
       print_extd_blocks_predicates ebb_predicates)
     candidates
+
+(** #Strength-reduction update functions *)
+
+let extract_injuring_op f pc =
+  match get_some @@ PTree.get pc f.fn_code with
+  | Iop (inj, [ r ], _, _) -> Some inj
+  | _ -> None
+
+let eff cand pc n d =
+  if Bitv.get (get_predicate_cand cand Injured) (p2i_m1 pc) then Z.( * ) n d
+  else Z.of_sint 0
+
+let rec accum_eff f cand pc preds inj_fct c =
+  debug "AccumEff called for pc=%d\n" (p2i pc);
+  let update_bv = get_predicate_cand cand Update in
+  if not (Bitv.get update_bv (p2i_m1 pc)) then (Z.of_sint 0, InjInt)
+  else
+    let sop = extract_injuring_op f pc in
+    let sz, n, d = inj_fct (Const c) sop in
+    let accumterm_bv = get_predicate_cand cand AccumTerm in
+    if Bitv.get accumterm_bv (p2i_m1 pc) then (eff cand pc n d, sz)
+    else
+      let pred = List.hd (get_some @@ PTree.get pc preds) in
+      let acc, sz' = accum_eff f cand pred preds inj_fct c in
+      let eff = Z.( + ) (eff cand pc n d) acc in
+      (eff, sz')
+
+(** Extract a candidate constant and compute accum_eff if all verifications
+ * are valid for replacement. *)
+let check_eff_update f preds inj_fct pc c1 c2 cand =
+  match (c1, c2) with
+  | Var _, Const c | Const c, Var _ | Const c, Const _ ->
+      accum_eff f cand pc preds inj_fct c
+  | _, _ -> failwith "check_eff_update: can't have two variables"
+
+(** Generate the full update assignment for an injuried induction variable *)
+let get_update_assignment upd_op_fct pc h nv sz =
+  let op = upd_op_fct nv sz in
+  Iop (op, [ h ], h, pc)
 
 (** #CFG manipulation functions *)
 
@@ -549,7 +617,7 @@ let insert_node code inst ins_target entry =
 let replace_original_occurences code cand dst =
   List.iter
     (fun cand_pos ->
-      if Bitv.get (get_predicate_cand cand DeleteR2) (p2i_m1 cand_pos) then
+      if Bitv.get (get_predicate_cand cand Delete) (p2i_m1 cand_pos) then
         (* Replace every original occurence by vaux *)
         let orig_cand = get_some @@ PTree.get cand_pos !code in
         let succ = List.hd (successors_instr orig_cand) in
@@ -558,21 +626,10 @@ let replace_original_occurences code cand dst =
         code := PTree.set cand_pos repl_inst !code)
     (PSet.elements cand.lhs_s)
 
-(** Generate the full update assignment for an injuried induction variable *)
-let get_update_assignment inj_inst succ h c1 c2 =
-  match (c1, c2) with
-  | Var _, Const c | Const c, Var _ | Const c, Const _ -> (
-      match inj_inst with
-      | Iop (inj, [ r ], _, _) ->
-          let op = get_some @@ create_injuring_operator_rv (Const c) inj in
-          Iop (op, [ h ], h, succ)
-      | _ -> failwith "get_update_assignment: unsupported injuring assignment")
-  | _, _ -> failwith "get_update_assignment: can't have two variables"
-
 (** Apply the strength_reduction transformation based on previous analysis *)
-let strength_reduction_app code entrypoint =
-  let code_cm = ref code in
-  let new_entry = ref entrypoint in
+let strength_reduction_app f preds =
+  let code_cm = ref f.fn_code in
+  let new_entry = ref f.fn_entrypoint in
   let count_rep = ref 0 in
   Hashtbl.iter
     (fun ckind cand ->
@@ -580,25 +637,32 @@ let strength_reduction_app code entrypoint =
       | Mult2 (op, c1, c2) ->
           let dst = r2pi () in
           let insert_R2_bv = get_predicate_cand cand InsertR2 in
-          let insupd_bv = get_predicate_cand cand InsUpd in
+          let accumulating_bv = get_predicate_cand cand Accumulating in
           debug "applying for candidate\n";
           print_cand ckind cand;
           (* For each node *)
           Bitv.iteri
-            (fun i insupd ->
+            (fun i accumulating ->
               count_rep := !count_rep + 1;
-              if insupd then (
-                let ins_target = i2p_p1 i in
-                debug "UPDATE bitv ind is %d; ins_target is %d\n" i
-                  (p2i ins_target);
-                let inj_inst = get_some @@ PTree.get ins_target !code_cm in
-                (* Make an update variable *)
-                let updinst =
-                  get_update_assignment inj_inst ins_target dst c1 c2
-                in
-                insert_node code_cm updinst ins_target new_entry);
+              let was_upd = ref false in
+              (if accumulating then
+               let ins_target = i2p_p1 i in
+               let nv, sz =
+                 check_eff_update f preds get_injuring_values_rv ins_target c1
+                   c2 cand
+               in
+               if not (Z.( = ) nv (Z.of_sint 0)) then (
+                 debug "UPDATE bitv ind is %d; ins_target is %d\n" i
+                   (p2i ins_target);
+                 (* Make an update variable *)
+                 let updinst =
+                   get_update_assignment create_injuring_operator_rv ins_target
+                     dst nv sz
+                 in
+                 was_upd := true;
+                 insert_node code_cm updinst ins_target new_entry));
               if Bitv.get insert_R2_bv i then (
-                let ins_target = if insupd then n2p () else i2p_p1 i in
+                let ins_target = if !was_upd then n2p () else i2p_p1 i in
                 debug "INSERT bitv ind is %d; ins_target is %d\n" i
                   (p2i ins_target);
                 (* Make an auxiliary variable holding the candidate *)
@@ -606,7 +670,7 @@ let strength_reduction_app code entrypoint =
                   Iop (op, [ get_rid_id c1; get_rid_id c2 ], dst, ins_target)
                 in
                 insert_node code_cm vaux ins_target new_entry))
-            insupd_bv;
+            accumulating_bv;
           replace_original_occurences code_cm cand dst)
     candidates;
   debug "LSR %d\n" !count_rep;
@@ -617,30 +681,31 @@ let proto_test_manual f =
   Hashtbl.clear loop_vars;
   Hashtbl.clear candidates;
   (* TODO gourdinl add a real CompCert pass here *)
-  let open StrengthRedExamples in
-  let f = Renumber.transf_function example_knoop in
+  (*let open StrengthRedExamples in*)
+  (*let f = Renumber.transf_function example_knoop in*)
   let open LICMaux in
   let lil =
     PTree.elements
       (let _, _, l = inner_loops f in
        l)
   in
+  let preds = make_predecessors f.fn_code successors_instr in
 
   init_loop_tbls lil;
   analyse_inner_loops f vars_body_node lil;
-  debug_flag := true;
+  (*debug_flag := true;*)
   debug "Start debug SRproto...\n";
-  print_loop_vars ();
+  (*print_loop_vars ();*)
   analyse_whole_function f detect_constants;
   analyse_whole_function f update_cands;
-  print_constants ();
-  print_candidates ();
-  dataflow_analysis f;
-  print_predicates f map_example_knoop_nbr check_example_knoop_result;
-  print_predicates f (fun i -> i) (fun _ -> ());
+  (*print_constants ();*)
+  (*print_candidates ();*)
+  dataflow_analysis f preds;
+  (*print_predicates f map_example_knoop_nbr check_example_knoop_result;*)
+  (*print_predicates f (fun i -> i) (fun _ -> ());*)
   find_last_node_reg (PTree.elements f.fn_code);
   print_code f.fn_code;
-  let code_sr, entry_sr = strength_reduction_app f.fn_code f.fn_entrypoint in
+  let code_sr, entry_sr = strength_reduction_app f preds in
   let f' =
     {
       fn_sig = f.fn_sig;
@@ -651,5 +716,5 @@ let proto_test_manual f =
     }
   in
   print_code code_sr;
-  debug_flag := false;
+  (*debug_flag := false;*)
   Renumber.transf_function f'

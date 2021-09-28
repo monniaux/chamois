@@ -31,7 +31,9 @@ type df_predicates = {
   mutable delay : Bitv.t option;
   mutable latest : Bitv.t option;
   mutable isolated : Bitv.t option;
-  mutable deleteR2 : Bitv.t option;
+  mutable delete : Bitv.t option;
+  mutable accumulating : Bitv.t option;
+  mutable accumterm : Bitv.t option;
 }
 (** Each candidate for CM/SR have a list of bitvector predicates *)
 
@@ -53,24 +55,22 @@ type df_predicate_t =
   | Delay
   | Latest
   | Isolated
-  | DeleteR2
+  | Delete
+  | Accumulating
+  | AccumTerm
 
-type extd_bb_predicate_t =
-  | Entries | Exits
+type extd_bb_predicate_t = Entries | Exits
 
-type cand_kind =
-  | Mult2 of operation * rid * rid
-      (** Kind of candidates for CM/SR (only multiplication with two operands for now) *)
+type cand_kind = Mult2 of operation * rid * rid
+
+(** Kind of candidates for CM/SR (only multiplication with two operands for now) *)
 
 type cand_t = { mutable lhs_s : PSet.t; state : df_predicates }
 (** A candidate is a struct with
  * - the bitvector predicates in [state]
  * - a set of nodes where the operation occurs in [lhs_s] *)
 
-type extd_bb_predicates = {
-  mutable entries : Bitv.t;
-  mutable exits : Bitv.t;
-}
+type extd_bb_predicates = { mutable entries : Bitv.t; mutable exits : Bitv.t }
 (** A type to represent predicates on extended basic blocks *)
 
 (** #Tools for managing variables and predicates *)
@@ -126,23 +126,23 @@ let mk_def_df_predicates () =
     delay = None;
     latest = None;
     isolated = None;
-    deleteR2 = None;
+    delete = None;
+    accumulating = None;
+    accumterm = None;
   }
 
 let mk_extd_bb_predicates card =
-  {
-    entries = Bitv.create card false;
-    exits = Bitv.create card false;
-  }
+  { entries = Bitv.create card false; exits = Bitv.create card false }
 
 (** Functions to shift node ids to bitvector indices:
- * In the RTL CFG, nodes are numbered starting from 1, but in the Bitv module, we start counting
- * from 0. *)
+ * In the RTL CFG, nodes are numbered starting from 1, but in the Bitv module,
+ * we start counting from 0. *)
 let p2i_m1 p = p2i p - 1
 
 let i2p_p1 i = i2p (i + 1)
 
-(** Initialize a new candidate appearing at node [pc] with default predicate values *)
+(** Initialize a new candidate appearing at node [pc] with default predicate
+ * values *)
 let mk_cand pc =
   let pset = PSet.empty in
   { lhs_s = PSet.add pc pset; state = mk_def_df_predicates () }
@@ -173,7 +173,9 @@ let get_predicate_cand cand = function
   | Delay -> get_some @@ cand.state.delay
   | Latest -> get_some @@ cand.state.latest
   | Isolated -> get_some @@ cand.state.isolated
-  | DeleteR2 -> get_some @@ cand.state.deleteR2
+  | Delete -> get_some @@ cand.state.delete
+  | Accumulating -> get_some @@ cand.state.accumulating
+  | AccumTerm -> get_some @@ cand.state.accumterm
 
 let set_predicate_cand cand bv = function
   | DsafeCM -> cand.state.dsafe_CM <- Some bv
@@ -193,7 +195,9 @@ let set_predicate_cand cand bv = function
   | Delay -> cand.state.delay <- Some bv
   | Latest -> cand.state.latest <- Some bv
   | Isolated -> cand.state.isolated <- Some bv
-  | DeleteR2 -> cand.state.deleteR2 <- Some bv
+  | Delete -> cand.state.delete <- Some bv
+  | Accumulating -> cand.state.accumulating <- Some bv
+  | AccumTerm -> cand.state.accumterm <- Some bv
 
 (** #Debugging functions*)
 
@@ -216,7 +220,7 @@ let print_predicates f mtf check_res =
       print_cand ckind cand;
       debug
         "\n\
-         [DsafeCM;EarliestCM;InsertCM;DsafeSR;EarliestSR;InsertSR;Injured;Update;InsUpd;Critical;CritIns;SubstCrit;InsertR1;Delay;Latest;Isolated;InsertR2;DeleteR2]\n";
+         [DsafeCM;EarliestCM;InsertCM;DsafeSR;EarliestSR;InsertSR;Injured;Update;InsUpd;Critical;CritIns;SubstCrit;InsertR1;Delay;Latest;Isolated;InsertR2;Delete;Accumulating;AccumTerm]\n";
       let indexes =
         ref
           (List.map
@@ -245,13 +249,15 @@ let print_predicates f mtf check_res =
           and latest = Bitv.get (get_predicate_cand cand Latest) index
           and isolated = Bitv.get (get_predicate_cand cand Isolated) index
           and insertR2 = Bitv.get (get_predicate_cand cand InsertR2) index
-          and deleteR2 = Bitv.get (get_predicate_cand cand DeleteR2) index in
+          and delete = Bitv.get (get_predicate_cand cand Delete) index
+          and accumulating = Bitv.get (get_predicate_cand cand Accumulating) index
+          and accumterm = Bitv.get (get_predicate_cand cand AccumTerm) index in
           debug
             "%d -> \
-             [%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b]\n"
+             [%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b]\n"
             n dsafeCM earliestCM insertCM dsafeSR earliestSR insertSR injured
             update insupd critical critins substcrit insertR1 delay latest
-            isolated insertR2 deleteR2)
+            isolated insertR2 delete accumulating accumterm)
         !indexes;
       check_res cand)
     candidates
@@ -278,7 +284,7 @@ let print_candidates () =
 
 let print_extd_blocks_predicates ebb_predicates =
   debug "Entries are [";
-  Bitv.iteri_true (fun i -> debug "%d; " (i+1)) ebb_predicates.entries;
+  Bitv.iteri_true (fun i -> debug "%d; " (i + 1)) ebb_predicates.entries;
   debug "]\nExits are [";
-  Bitv.iteri_true (fun i -> debug "%d; " (i+1)) ebb_predicates.exits;
+  Bitv.iteri_true (fun i -> debug "%d; " (i + 1)) ebb_predicates.exits;
   debug "]\n"
