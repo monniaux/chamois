@@ -13,7 +13,7 @@ type rid = Const of BinNums.positive | Var of BinNums.positive
 
 (** Type of register id *)
 
-type predicates = {
+type df_predicates = {
   mutable dsafe_CM : Bitv.t option;
   mutable earliest_CM : Bitv.t option;
   mutable insert_CM : Bitv.t option;
@@ -35,7 +35,7 @@ type predicates = {
 }
 (** Each candidate for CM/SR have a list of bitvector predicates *)
 
-type predicate_t =
+type df_predicate_t =
   | DsafeCM
   | DsafeSR
   | EarliestCM
@@ -55,14 +55,23 @@ type predicate_t =
   | Isolated
   | DeleteR2
 
+type extd_bb_predicate_t =
+  | Entries | Exits
+
 type cand_kind =
   | Mult2 of operation * rid * rid
       (** Kind of candidates for CM/SR (only multiplication with two operands for now) *)
 
-type cand_t = { mutable lhs_s : PSet.t; state : predicates }
+type cand_t = { mutable lhs_s : PSet.t; state : df_predicates }
 (** A candidate is a struct with
  * - the bitvector predicates in [state]
  * - a set of nodes where the operation occurs in [lhs_s] *)
+
+type extd_bb_predicates = {
+  mutable entries : Bitv.t;
+  mutable exits : Bitv.t;
+}
+(** A type to represent predicates on extended basic blocks *)
 
 (** #Tools for managing variables and predicates *)
 
@@ -98,7 +107,7 @@ let is_fwd_predicate = function
 let get_rid_id = function Var p | Const p -> p
 
 (** At the beginning, every predicate option is set to None *)
-let mk_def_predicates () =
+let mk_def_df_predicates () =
   {
     dsafe_CM = None;
     earliest_CM = None;
@@ -120,6 +129,12 @@ let mk_def_predicates () =
     deleteR2 = None;
   }
 
+let mk_extd_bb_predicates card =
+  {
+    entries = Bitv.create card false;
+    exits = Bitv.create card false;
+  }
+
 (** Functions to shift node ids to bitvector indices:
  * In the RTL CFG, nodes are numbered starting from 1, but in the Bitv module, we start counting
  * from 0. *)
@@ -130,7 +145,7 @@ let i2p_p1 i = i2p (i + 1)
 (** Initialize a new candidate appearing at node [pc] with default predicate values *)
 let mk_cand pc =
   let pset = PSet.empty in
-  { lhs_s = PSet.add pc pset; state = mk_def_predicates () }
+  { lhs_s = PSet.add pc pset; state = mk_def_df_predicates () }
 
 (** Build a rid for a variable or constant *)
 let cand_of_var p = function true -> Var p | false -> Const p
@@ -260,3 +275,10 @@ let print_candidates () =
       print_cand ckind cand;
       debug "\n")
     candidates
+
+let print_extd_blocks_predicates ebb_predicates =
+  debug "Entries are [";
+  Bitv.iteri_true (fun i -> debug "%d; " (i+1)) ebb_predicates.entries;
+  debug "]\nExits are [";
+  Bitv.iteri_true (fun i -> debug "%d; " (i+1)) ebb_predicates.exits;
+  debug "]\n"

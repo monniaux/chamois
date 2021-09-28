@@ -74,18 +74,6 @@ let compute_insdelR2 cand =
   set_predicate_cand cand insertR2_bv InsertR2;
   set_predicate_cand cand deleteR2_bv DeleteR2
 
-let compute_latest cand pc node =
-  let delay_bv = get_predicate_cand cand Delay in
-  let delay_n = Bitv.get delay_bv (p2i_m1 pc)
-  and used_n = is_cand_node pc cand
-  and latest_bv = get_predicate_cand cand Latest in
-  let delay_succs =
-    List.for_all
-      (fun succ -> Bitv.get delay_bv (p2i_m1 succ))
-      (successors_instr node)
-  in
-  Bitv.set latest_bv (p2i_m1 pc) (delay_n && (used_n || not delay_succs))
-
 (** Transp predicate on register [dst] *)
 let transp_dst dst ckind =
   match ckind with
@@ -126,7 +114,7 @@ let transp ckind i p =
 
 (** Dsafe transfer function *)
 let dsafe_tf f ckind cand succs_list predicate pc sol =
-  debug "\nDsafe analyzing %d\n" (p2i pc);
+  debug "Dsafe analyzing %d\n" (p2i pc);
   match PTree.get pc f.fn_code with
   | Some i ->
       let res =
@@ -135,17 +123,19 @@ let dsafe_tf f ckind cand succs_list predicate pc sol =
         else
           let tp, inj = transp ckind i predicate in
           if inj then Bitv.set (get_predicate_cand cand Injured) (p2i_m1 pc) inj;
-          let after = List.for_all (fun succ -> Bitv.get sol (p2i_m1 succ)) succs_list in
+          let after =
+            List.for_all (fun succ -> Bitv.get sol (p2i_m1 succ)) succs_list
+          in
           debug "\ttransp is %b; after is %b\n" tp after;
           tp && after
-    in
-      debug "\tconcluding %b" res;
+      in
+      debug "\tconcluding %b\n" res;
       res
   | None -> false
 
 (** Earliest transfer function *)
 let earliest_tf f ckind cand preds_list predicate pc sol =
-  debug "\nEarl analyzing %d\n" (p2i pc);
+  debug "Earl analyzing %d\n" (p2i pc);
   if pc = f.fn_entrypoint then (
     debug "\tentrypoint\n";
     true)
@@ -164,17 +154,18 @@ let earliest_tf f ckind cand preds_list predicate pc sol =
               in
               let tp, _ = transp ckind ipred predicate in
               let before = Bitv.get sol (p2i_m1 pred) in
-              debug "\ttransp is %b, dsafe is %b and before is %b\n" tp dsafe before;
+              debug "\ttransp is %b, dsafe is %b and before is %b\n" tp dsafe
+                before;
               (not tp) || ((not dsafe) && before))
             preds_list
         in
-        debug "\tconcluding %b" res;
+        debug "\tconcluding %b\n" res;
         res
     | None -> false
 
 (** Update transfer function *)
 let update_tf f ckind cand succs_list predicate pc sol =
-  debug "\nUpdate analyzing %d\n" (p2i pc);
+  debug "Update analyzing %d\n" (p2i pc);
   match PTree.get pc f.fn_code with
   | Some i ->
       let res =
@@ -190,29 +181,31 @@ let update_tf f ckind cand succs_list predicate pc sol =
               (not insert) && after)
             succs_list
       in
-      debug "\tconcluding %b" res;
+      debug "\tconcluding %b\n" res;
       res
   | None -> false
 
 (** Critical transfer function *)
 let critical_tf f ckind cand succs_list predicate pc sol =
-  debug "\nCritical analyzing %d\n" (p2i pc);
+  debug "Critical analyzing %d\n" (p2i pc);
   match PTree.get pc f.fn_code with
   | Some i ->
       let res =
         let ntp = not (fst (transp ckind i DsafeCM)) in
         let nused = not (is_cand_node pc cand) in
-        let after = List.exists (fun succ -> Bitv.get sol (p2i_m1 succ)) succs_list in
+        let after =
+          List.exists (fun succ -> Bitv.get sol (p2i_m1 succ)) succs_list
+        in
         debug "\tnused is %b, ntp is %b, and after is %b\n" nused ntp after;
         nused && (ntp || after)
       in
-      debug "\tconcluding %b" res;
+      debug "\tconcluding %b\n" res;
       res
   | None -> false
 
 (** SubstCrit transfer function *)
 let substcrit_tf f ckind cand preds_list predicate pc sol =
-  debug "\nSubstCrit analyzing %d\n" (p2i pc);
+  debug "SubstCrit analyzing %d\n" (p2i pc);
   match PTree.get pc f.fn_code with
   | Some i ->
       let res =
@@ -228,13 +221,13 @@ let substcrit_tf f ckind cand preds_list predicate pc sol =
               nused && before)
             preds_list
       in
-      debug "\tconcluding %b" res;
+      debug "\tconcluding %b\n" res;
       res
   | None -> false
 
 (** Delay transfer function *)
 let delay_tf f ckind cand preds_list predicate pc sol =
-  debug "\nDelay analyzing %d\n" (p2i pc);
+  debug "Delay analyzing %d\n" (p2i pc);
   if Bitv.get (get_predicate_cand cand InsertR1) (p2i_m1 pc) then (
     debug "\tinsertR1 is true, returns true\n";
     true)
@@ -251,13 +244,13 @@ let delay_tf f ckind cand preds_list predicate pc sol =
               nused && before)
             preds_list
         in
-        debug "\tconcluding %b" res;
+        debug "\tconcluding %b\n" res;
         res
     | None -> false
 
 (** Isolated transfer function *)
 let isolated_tf f ckind cand succs_list predicate pc sol =
-  debug "\nIsolated analyzing %d\n" (p2i pc);
+  debug "Isolated analyzing %d\n" (p2i pc);
   match PTree.get pc f.fn_code with
   | Some i ->
       let succs_list = successors_instr i in
@@ -272,7 +265,7 @@ let isolated_tf f ckind cand succs_list predicate pc sol =
             latest || (nused && after))
           succs_list
       in
-      debug "\tconcluding %b" res;
+      debug "\tconcluding %b\n" res;
       res
   | None -> false
 
@@ -361,7 +354,7 @@ let detect_constants_aux dst oop =
     | None -> ()
 
 (** Detect constants (transfer function to be used with analyse_whole_function) *)
-let detect_constants pc = function
+let detect_constants f pc = function
   | Iop (op, _, dst, _) -> detect_constants_aux dst (Some op)
   | Iload (_, _, _, _, dst, _) | Icall (_, _, _, dst, _) ->
       detect_constants_aux dst None
@@ -380,7 +373,7 @@ let loop_vars_check r1 r2 =
   else Some (cand_of_var r1 is_lv_r1, cand_of_var r2 is_lv_r2)
 
 (** Update cands (transfer function to be used with analyse_whole_function) *)
-let update_cands pc = function
+let update_cands f pc = function
   | Iop (op, [ r1; r2 ], _, _) -> (
       if is_candidate_operator_rv op then
         match loop_vars_check r1 r2 with
@@ -391,6 +384,50 @@ let update_cands pc = function
             | Some old_cand -> old_cand.lhs_s <- PSet.add pc old_cand.lhs_s)
         | None -> ())
   | _ -> ()
+
+let compute_latest cand f pc node =
+  let delay_bv = get_predicate_cand cand Delay in
+  let delay_n = Bitv.get delay_bv (p2i_m1 pc)
+  and used_n = is_cand_node pc cand
+  and latest_bv = get_predicate_cand cand Latest in
+  let delay_succs =
+    List.for_all
+      (fun succ -> Bitv.get delay_bv (p2i_m1 succ))
+      (successors_instr node)
+  in
+  Bitv.set latest_bv (p2i_m1 pc) (delay_n && (used_n || not delay_succs))
+
+let entries_extd_bb ebb_predicates preds f pc node =
+  let is_entry =
+    if pc = f.fn_entrypoint then true
+    else
+      let preds_list = get_some @@ PTree.get pc preds in
+      List.exists
+        (fun pred ->
+          let ipred = get_some @@ PTree.get pred f.fn_code in
+          let succs_list = successors_instr ipred in
+          let card =
+            List.fold_right
+              (fun succ n ->
+                let preds_of_succ = get_some @@ PTree.get succ preds in
+                List.length preds_of_succ + n)
+              succs_list 0
+          in
+          card > 1)
+        preds_list
+  in
+  Bitv.set ebb_predicates.entries (p2i_m1 pc) is_entry
+
+let exits_extd_bb ebb_predicates f pc node =
+  let succs_list = successors_instr node in
+  let is_exit =
+    if List.length succs_list = 0 then true
+    else
+      List.exists
+        (fun succ -> Bitv.get ebb_predicates.entries (p2i_m1 succ))
+        succs_list
+  in
+  Bitv.set ebb_predicates.exits (p2i_m1 pc) is_exit
 
 (** Generic function taking a transfer function to apply on each loop node,
  * for each detected inner loop *)
@@ -411,7 +448,7 @@ let analyse_whole_function f tf =
     if not (get_some @@ PTree.get pc !visited) then (
       visited := PTree.set pc true !visited;
       let node = get_some @@ PTree.get pc f.fn_code in
-      tf pc node;
+      tf f pc node;
       let succs_list = successors_instr node in
       List.iter (fun pc' -> traverse_rec code pc') succs_list)
     else ()
@@ -476,7 +513,12 @@ let dataflow_analysis f =
       in
       set_predicate_cand cand isolated_bv Isolated;
 
-      compute_insdelR2 cand)
+      compute_insdelR2 cand;
+
+      let ebb_predicates = mk_extd_bb_predicates card in
+      analyse_whole_function f (entries_extd_bb ebb_predicates preds);
+      analyse_whole_function f (exits_extd_bb ebb_predicates);
+      print_extd_blocks_predicates ebb_predicates)
     candidates
 
 (** #CFG manipulation functions *)
