@@ -70,13 +70,6 @@ let compute_insdelR2 cand =
   set_predicate_cand cand insertR2_bv InsertR2;
   set_predicate_cand cand deleteR2_bv DeleteR2
 
-(** Functions to shift node ids to bitvector indices:
- * In the RTL CFG, nodes are numbered starting from 1, but in the Bitv module, we start counting
- * from 0. *)
-let p2i_m1 p = p2i p - 1
-
-let i2p_p1 i = i2p (i + 1)
-
 (** Transp predicate on register [dst] *)
 let transp_dst dst ckind =
   match ckind with
@@ -114,24 +107,26 @@ let transp ckind i p =
   else (tp, false)
 
 (** Dsafe transfer function *)
-let dsafe_tf f ckind cand succs_list predicate pc after =
+let dsafe_tf f ckind cand succs_list predicate pc sol =
   debug "\nDsafe analyzing %d\n" (p2i pc);
   match PTree.get pc f.fn_code with
   | Some i ->
       let res =
         if is_cand_node pc cand then true
+        else if List.length succs_list = 0 then false
         else
           let tp, inj = transp ckind i predicate in
           if inj then Bitv.set (get_predicate_cand cand Injured) (p2i_m1 pc) inj;
+          let after = List.for_all (fun succ -> Bitv.get sol (p2i_m1 succ)) succs_list in
           debug "\ttransp is %b; after is %b\n" tp after;
           tp && after
-      in
+    in
       debug "\tconcluding %b" res;
       res
   | None -> false
 
 (** Earliest transfer function *)
-let earliest_tf f ckind cand preds_list predicate pc before =
+let earliest_tf f ckind cand preds_list predicate pc sol =
   debug "\nEarl analyzing %d\n" (p2i pc);
   if pc = f.fn_entrypoint then (
     debug "\tentrypoint\n";
@@ -149,9 +144,9 @@ let earliest_tf f ckind cand preds_list predicate pc before =
                 in
                 Bitv.get (get_predicate_cand cand dsafe_p) (p2i_m1 pred)
               in
-              debug "\tdsafe is %b and before is %b\n" dsafe before;
               let tp, _ = transp ckind ipred predicate in
-              debug "\ttransp is %b\n" tp;
+              let before = Bitv.get sol (p2i_m1 pred) in
+              debug "\ttransp is %b, dsafe is %b and before is %b\n" tp dsafe before;
               (not tp) || ((not dsafe) && before))
             preds_list
         in
@@ -160,7 +155,7 @@ let earliest_tf f ckind cand preds_list predicate pc before =
     | None -> false
 
 (** Update transfer function *)
-let update_tf f ckind cand succs_list predicate pc after =
+let update_tf f ckind cand succs_list predicate pc sol =
   debug "\nUpdate analyzing %d\n" (p2i pc);
   match PTree.get pc f.fn_code with
   | Some i ->
@@ -172,6 +167,7 @@ let update_tf f ckind cand succs_list predicate pc after =
               let insert =
                 Bitv.get (get_predicate_cand cand InsertR1) (p2i_m1 succ)
               in
+              let after = Bitv.get sol (p2i_m1 succ) in
               debug "\t insert is %b and after is %b\n" insert after;
               (not insert) && after)
             succs_list
@@ -181,13 +177,14 @@ let update_tf f ckind cand succs_list predicate pc after =
   | None -> false
 
 (** Critical transfer function *)
-let critical_tf f ckind cand succs_list predicate pc after =
+let critical_tf f ckind cand succs_list predicate pc sol =
   debug "\nCritical analyzing %d\n" (p2i pc);
   match PTree.get pc f.fn_code with
   | Some i ->
       let res =
         let ntp = not (fst (transp ckind i DsafeCM)) in
         let nused = not (is_cand_node pc cand) in
+        let after = List.exists (fun succ -> Bitv.get sol (p2i_m1 succ)) succs_list in
         debug "\tnused is %b, ntp is %b, and after is %b\n" nused ntp after;
         nused && (ntp || after)
       in
@@ -196,7 +193,7 @@ let critical_tf f ckind cand succs_list predicate pc after =
   | None -> false
 
 (** SubstCrit transfer function *)
-let substcrit_tf f ckind cand preds_list predicate pc before =
+let substcrit_tf f ckind cand preds_list predicate pc sol =
   debug "\nSubstCrit analyzing %d\n" (p2i pc);
   match PTree.get pc f.fn_code with
   | Some i ->
@@ -208,16 +205,17 @@ let substcrit_tf f ckind cand preds_list predicate pc before =
           List.exists
             (fun pred ->
               let nused = not (is_cand_node pred cand) in
-              debug "\tnused is %b\n" nused;
+              let before = Bitv.get sol (p2i_m1 pred) in
+              debug "\tnused is %b and before is %b\n" nused before;
               nused && before)
             preds_list
       in
-      (*debug "\tconcluding %b" res;*)
+      debug "\tconcluding %b" res;
       res
   | None -> false
 
 (** Delay transfer function *)
-let delay_tf f ckind cand preds_list predicate pc before =
+let delay_tf f ckind cand preds_list predicate pc sol =
   debug "\nDelay analyzing %d\n" (p2i pc);
   if Bitv.get (get_predicate_cand cand InsertR1) (p2i_m1 pc) then (
     debug "\tinsertR1 is true, returns true\n";
@@ -230,7 +228,8 @@ let delay_tf f ckind cand preds_list predicate pc before =
           List.for_all
             (fun pred ->
               let nused = not (is_cand_node pred cand) in
-              debug "\tnused is %b\n" nused;
+              let before = Bitv.get sol (p2i_m1 pred) in
+              debug "\tnused is %b and before is %b\n" nused before;
               nused && before)
             preds_list
         in
@@ -239,7 +238,7 @@ let delay_tf f ckind cand preds_list predicate pc before =
     | None -> false
 
 (** Isolated transfer function *)
-let isolated_tf f ckind cand succs_list predicate pc after =
+let isolated_tf f ckind cand succs_list predicate pc sol =
   debug "\nIsolated analyzing %d\n" (p2i pc);
   match PTree.get pc f.fn_code with
   | Some i ->
@@ -248,7 +247,8 @@ let isolated_tf f ckind cand succs_list predicate pc after =
         List.for_all
           (fun succ ->
             let latest = Bitv.get (get_predicate_cand cand Latest) (p2i_m1 succ)
-            and nused = not (is_cand_node succ cand) in
+            and nused = not (is_cand_node succ cand)
+            and after = Bitv.get sol (p2i_m1 succ) in
             debug "\tlatest is %b, nused is %b and after is %b\n" latest nused
               after;
             latest || (nused && after))
@@ -273,7 +273,6 @@ let round_robin f tf worklist card predicate ckind cand preds =
   and visited = ref (PTree.map (fun _ _ -> false) f.fn_code)
   (* The output will be a bitvector *)
   and is_fwd = is_fwd_predicate predicate
-  and is_conj = is_neighborhood_conjunction_predicate predicate
   and def = default_predicate_value predicate in
   let sol = Bitv.create card def in
   (* Pick function depends on forward/backward analysis: on a renumbered code,
@@ -291,19 +290,9 @@ let round_robin f tf worklist card predicate ckind cand preds =
           match PTree.get pc preds with Some l -> l | None -> []
         in
         let alist = if is_fwd then preds_list else succs_list in
-        (* Neighbor is either the predicate for the node before or after depending on the analysis direction *)
-        let neighbor =
-          if not is_conj then
-            (* List.exists computes a disjunction *)
-            List.exists (fun pred -> Bitv.get sol (p2i_m1 pred)) alist
-          else if List.length succs_list = 0 then false
-          else
-            (* List.for_all computes a conjunction *)
-            List.for_all (fun succ -> Bitv.get sol (p2i_m1 succ)) alist
-        in
         (* Apply the transfer function here *)
         let old_out = Bitv.get sol (p2i_m1 pc) in
-        let out = tf f ckind cand alist predicate pc neighbor in
+        let out = tf f ckind cand alist predicate pc sol in
         if old_out != out || not (get_some @@ PTree.get pc !visited) then (
           visited := PTree.set pc true !visited;
           let nlist = if is_fwd then succs_list else preds_list in
@@ -506,46 +495,7 @@ let dataflow_analysis f =
       compute_insdelR2 cand)
     candidates
 
-let print_predicates f mtf =
-  Hashtbl.iter
-    (fun ckind cand ->
-      print_cand ckind cand;
-      debug
-        "\n\
-         [DsafeCM;EarliestCM;InsertCM;DsafeSR;EarliestSR;InsertSR;Injured;Update;InsUpd;Critical;CritIns;SubstCrit;InsertR1;Delay;Latest;Isolated;InsertR2;DeleteR2]\n";
-      let indexes = ref (List.map
-        (fun (n, _) ->
-          let index = p2i_m1 n in
-          (mtf (p2i n), index)
-        ) (PTree.elements f.fn_code)) in
-      indexes := List.sort (fun (a, _) (b, _) -> compare a b) !indexes;
-      List.iter (fun (n, index) ->
-          let dsafeCM = Bitv.get (get_predicate_cand cand DsafeCM) index
-          and earliestCM = Bitv.get (get_predicate_cand cand EarliestCM) index
-          and insertCM = Bitv.get (get_predicate_cand cand InsertCM) index
-          and dsafeSR = Bitv.get (get_predicate_cand cand DsafeSR) index
-          and earliestSR = Bitv.get (get_predicate_cand cand EarliestSR) index
-          and insertSR = Bitv.get (get_predicate_cand cand InsertSR) index
-          and injured = Bitv.get (get_predicate_cand cand Injured) index
-          and update = Bitv.get (get_predicate_cand cand Update) index
-          and insupd = Bitv.get (get_predicate_cand cand InsUpd) index
-          and critical = Bitv.get (get_predicate_cand cand Critical) index
-          and critins = Bitv.get (get_predicate_cand cand CritIns) index
-          and substcrit = Bitv.get (get_predicate_cand cand SubstCrit) index
-          and insertR1 = Bitv.get (get_predicate_cand cand InsertR1) index
-          and delay = Bitv.get (get_predicate_cand cand Delay) index
-          and latest = Bitv.get (get_predicate_cand cand Latest) index
-          and isolated = Bitv.get (get_predicate_cand cand Isolated) index
-          and insertR2 = Bitv.get (get_predicate_cand cand InsertR2) index
-          and deleteR2 = Bitv.get (get_predicate_cand cand DeleteR2) index in
-          debug
-            "%d -> \
-             [%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b]\n"
-            n dsafeCM earliestCM insertCM dsafeSR earliestSR insertSR
-            injured update insupd critical critins substcrit insertR1 delay
-            latest isolated insertR2 deleteR2)
-         !indexes)
-    candidates
+
 
 (** Insert a new node in the CFG *)
 let insert_node code inst ins_target entry =
@@ -659,7 +609,8 @@ let proto_test_manual f =
   print_constants ();
   print_candidates ();
   dataflow_analysis f;
-  print_predicates f map_example_knoop_nbr;
+  print_predicates f map_example_knoop_nbr check_example_knoop_result;
+  print_predicates f (fun i -> i) (fun _ -> ());
   find_last_node_reg (PTree.elements f.fn_code);
   print_code f.fn_code;
   (*debug_flag := true;*)

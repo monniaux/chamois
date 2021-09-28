@@ -4,7 +4,8 @@ open RTLcommonaux
 open Maps
 open Camlcoq
 open AST
-open !Integers
+open! Integers
+open DebugPrint
 open StrengthRedCore
 
 (* Example from Knoop et al. n°1
@@ -85,80 +86,67 @@ let map_example_knoop_nbr = function
   | 28 -> 1
   | _ -> failwith "map_example_knoop_nbr: id doesn't exist"
 
-let check_example_knoop_result cand p =
-  match p with
-  | DsafeCM ->
-      let corr = [0;1;1;1;0;1;1;0;1;1;1;0;1;0;1;1;0;0;0;0;0;0;0;0;1;1;0;0] in
-      let res = Bitv.to_list (get_predicate_cand cand p) in
-      res = corr
-  | DsafeSR ->
-      let corr = [] in
-      let res = Bitv.to_list (get_predicate_cand cand p) in
-      res = corr
-  | EarliestCM ->
-      let corr = [] in
-      let res = Bitv.to_list (get_predicate_cand cand p) in
-      res = corr
-  | EarliestSR ->
-      let corr = [] in
-      let res = Bitv.to_list (get_predicate_cand cand p) in
-      res = corr
-  | InsertCM ->
-      let corr = [] in
-      let res = Bitv.to_list (get_predicate_cand cand p) in
-      res = corr
-  | InsertSR ->
-      let corr = [] in
-      let res = Bitv.to_list (get_predicate_cand cand p) in
-      res = corr
-  | Injured ->
-      let corr = [] in
-      let res = Bitv.to_list (get_predicate_cand cand p) in
-      res = corr
-  | Update ->
-      let corr = [] in
-      let res = Bitv.to_list (get_predicate_cand cand p) in
-      res = corr
-  | InsUpd ->
-      let corr = [] in
-      let res = Bitv.to_list (get_predicate_cand cand p) in
-      res = corr
-  | Critical ->
-      let corr = [] in
-      let res = Bitv.to_list (get_predicate_cand cand p) in
-      res = corr
-  | CritIns ->
-      let corr = [] in
-      let res = Bitv.to_list (get_predicate_cand cand p) in
-      res = corr
-  | SubstCrit ->
-      let corr = [] in
-      let res = Bitv.to_list (get_predicate_cand cand p) in
-      res = corr
-  | InsertR1 ->
-      let corr = [] in
-      let res = Bitv.to_list (get_predicate_cand cand p) in
-      res = corr
-  | InsertR2 ->
-      let corr = [] in
-      let res = Bitv.to_list (get_predicate_cand cand p) in
-      res = corr
-  | Delay ->
-      let corr = [] in
-      let res = Bitv.to_list (get_predicate_cand cand p) in
-      res = corr
-  | Latest ->
-      let corr = [] in
-      let res = Bitv.to_list (get_predicate_cand cand p) in
-      res = corr
-  | Isolated ->
-      let corr = [] in
-      let res = Bitv.to_list (get_predicate_cand cand p) in
-      res = corr
-  | DeleteR2 ->
-      let corr = [] in
-      let res = Bitv.to_list (get_predicate_cand cand p) in
-      res = corr
+let check_example_knoop_result cand =
+  let bf = (fun b l -> if b then 1::l else 0::l) in
+  let dsafeCM_cor = [1;1;0;0;0;1;0;0;0;0;1;1;0;0;0;0;0;0;0;1;1;1;1;1;1;1;1;0]
+  and dsafeCM_res = Bitv.fold_right bf (get_predicate_cand cand DsafeCM) [] in
+  debug "dsafeCM CHECK is %b\n" (dsafeCM_res = dsafeCM_cor);
+  let earliestCM_cor = [0;1;1;1;0;1;1;0;0;0;0;1;0;0;0;0;1;0;0;0;0;0;0;0;0;0;1;1]
+  and earliestCM_res = Bitv.fold_right bf (get_predicate_cand cand EarliestCM) [] in
+  debug "earliestCM CHECK is %b\n" (earliestCM_res = earliestCM_cor);
+  let insertCM_cor = [0;1;0;0;0;1;0;0;0;0;0;1;0;0;0;0;0;0;0;0;0;0;0;0;0;0;1;0]
+  and insertCM_res = Bitv.fold_right bf (get_predicate_cand cand InsertCM) [] in
+  debug "insertCM CHECK is %b\n" (insertCM_res = insertCM_cor);
+
+  let dsafeSR_cor = [1;1;1;1;1;1;1;1;0;0;1;1;0;0;0;0;1;0;0;1;1;1;1;1;1;1;1;0]
+  and dsafeSR_res = Bitv.fold_right bf (get_predicate_cand cand DsafeSR) [] in
+  debug "dsafeSR CHECK is %b\n" (dsafeSR_res = dsafeSR_cor);
+  let earliestSR_cor = [0;0;0;0;0;0;0;0;0;0;0;1;0;0;0;0;1;0;0;0;0;0;0;0;0;0;1;1]
+  and earliestSR_res = Bitv.fold_right bf (get_predicate_cand cand EarliestSR) [] in
+  debug "earliestSR CHECK is %b\n" (earliestSR_res = earliestSR_cor);
+  let insertSR_cor = [0;0;0;0;0;0;0;0;0;0;0;1;0;0;0;0;1;0;0;0;0;0;0;0;0;0;1;0]
+  and insertSR_res = Bitv.fold_right bf (get_predicate_cand cand InsertSR) [] in
+  debug "insertSR CHECK is %b\n" (insertSR_res = insertSR_cor);
+
+  let injured_cor = [0;0;1;1;1;0;1;1;0;0;0;0;0;0;0;0;0;0;0;0;0;0;0;0;0;0;0;0]
+  and injured_res = Bitv.fold_right bf (get_predicate_cand cand Injured) [] in
+  debug "injured CHECK is %b\n" (injured_res = injured_cor);
+  let update_cor = [1;1;1;1;1;1;0;0;0;0;1;1;0;0;1;1;0;0;1;1;1;1;1;1;1;1;1;0]
+  and update_res = Bitv.fold_right bf (get_predicate_cand cand Update) [] in
+  debug "update CHECK is %b\n" (update_res = update_cor);
+  let insupd_cor = [0;0;1;1;1;0;0;0;0;0;0;0;0;0;0;0;0;0;0;0;0;0;0;0;0;0;0;0]
+  and insupd_res = Bitv.fold_right bf (get_predicate_cand cand InsUpd) [] in
+  debug "insupd CHECK is %b\n" (insupd_res = insupd_cor);
+
+  let critical_cor = [0;0;1;1;1;0;1;1;0;0;0;0;1;1;1;1;1;1;1;0;0;0;0;0;0;0;0;1]
+  and critical_res = Bitv.fold_right bf (get_predicate_cand cand Critical) [] in
+  debug "critical CHECK is %b\n" (critical_res = critical_cor);
+  let critins_cor = [0;0;0;0;0;0;0;0;0;0;0;0;0;0;0;0;1;0;0;0;0;0;0;0;0;0;0;0]
+  and critins_res = Bitv.fold_right bf (get_predicate_cand cand CritIns) [] in
+  debug "critins CHECK is %b\n" (critins_res = critins_cor);
+  let substcrit_cor = [0;0;0;0;0;1;1;0;0;0;0;0;0;0;0;0;1;0;0;1;1;1;0;0;0;0;0;0]
+  and substcrit_res = Bitv.fold_right bf (get_predicate_cand cand SubstCrit) [] in
+  debug "substcrit CHECK is %b\n" (substcrit_res = substcrit_cor);
+  
+  let insertR1_cor = [0;0;0;0;0;1;0;0;0;0;0;1;0;0;0;0;0;0;0;0;0;0;0;0;0;0;1;0]
+  and insertR1_res = Bitv.fold_right bf (get_predicate_cand cand InsertR1) [] in
+  debug "insertR1 CHECK is %b\n" (insertR1_res = insertR1_cor);
+  let delay_cor = [1;0;0;0;0;1;0;0;0;0;1;1;0;0;0;0;0;0;0;0;0;0;1;1;1;1;1;0]
+  and delay_res = Bitv.fold_right bf (get_predicate_cand cand Delay) [] in
+  debug "delay CHECK is %b\n" (delay_res = delay_cor);
+  let latest_cor = [0;0;0;0;0;1;0;0;0;0;1;0;0;0;0;0;0;0;0;0;0;0;1;0;0;0;0;0]
+  and latest_res = Bitv.fold_right bf (get_predicate_cand cand Latest) [] in
+  debug "latest CHECK is %b\n" (latest_res = latest_cor);
+  
+  let isolated_cor = [1;0;0;0;0;0;1;1;1;1;1;1;1;1;0;0;1;1;0;0;0;0;0;1;1;1;1;1]
+  and isolated_res = Bitv.fold_right bf (get_predicate_cand cand Isolated) [] in
+  debug "isolated CHECK is %b\n" (isolated_res = isolated_cor);
+  let insertR2_cor = [0;0;0;0;0;1;0;0;0;0;0;0;0;0;0;0;0;0;0;0;0;0;1;0;0;0;0;0]
+  and insertR2_res = Bitv.fold_right bf (get_predicate_cand cand InsertR2) [] in
+  debug "insertR2 CHECK is %b\n" (insertR2_res = insertR2_cor);
+  let deleteR2_cor = [1;1;1;1;1;1;1;1;1;1;0;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1]
+  and deleteR2_res = Bitv.fold_right bf (get_predicate_cand cand DeleteR2) [] in
+  debug "deleteR2 CHECK is %b\n" (deleteR2_res = deleteR2_cor)
 
 (* Example from Knoop et al. n°2
  * p=1
@@ -252,5 +240,3 @@ let example_knoop =
     fn_code = !ex;
     fn_entrypoint = i2p 1;
   }
-
-

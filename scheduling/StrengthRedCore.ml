@@ -4,6 +4,8 @@ open RTLcommonaux
 open Printf
 open DebugPrint
 open Camlcoq
+open Maps
+open RTL
 
 type rid = Const of BinNums.positive | Var of BinNums.positive
 
@@ -51,8 +53,9 @@ type predicate_t =
   | Isolated
   | DeleteR2
 
-type cand_kind = Mult2 of operation * rid * rid
-(** Kind of candidates for CM/SR (only multiplication with two operands for now) *)
+type cand_kind =
+  | Mult2 of operation * rid * rid
+      (** Kind of candidates for CM/SR (only multiplication with two operands for now) *)
 
 type cand_t = { mutable lhs_s : PSet.t; state : predicates }
 (** A candidate is a struct with
@@ -60,13 +63,13 @@ type cand_t = { mutable lhs_s : PSet.t; state : predicates }
  * - a set of nodes where the operation occurs in [lhs_s] *)
 
 (** Maps loop headers to positive sets of variables *)
-let loop_vars: (P.t, PSet.t) Hashtbl.t = Hashtbl.create 100
+let loop_vars : (P.t, PSet.t) Hashtbl.t = Hashtbl.create 100
 
 (** Maps rid/Const type to immediate constant operation *)
-let constants: (rid,operation) Hashtbl.t = Hashtbl.create 100
+let constants : (rid, operation) Hashtbl.t = Hashtbl.create 100
 
 (** Maps candidates kind to candidate type (cand_t) *)
-let candidates: (cand_kind, cand_t) Hashtbl.t = Hashtbl.create 100
+let candidates : (cand_kind, cand_t) Hashtbl.t = Hashtbl.create 100
 
 (** This helps in transfer functions to differenciate CM and SR predicates *)
 let is_SR_predicate = function
@@ -74,18 +77,12 @@ let is_SR_predicate = function
   | _ -> true
 
 (** Default predicate value *)
-let default_predicate_value = function DsafeCM | DsafeSR -> true | _ -> false
+let default_predicate_value = function DsafeCM | DsafeSR | Delay | Isolated -> true | _ -> false
 
 (** Is the predicate requiring a forward analysis? *)
 let is_fwd_predicate = function
   | DsafeCM | DsafeSR | Update | Critical | Isolated -> false
   | _ -> true
-
-(** Is the before/after parameter in dataflow analysis computed using a conjunction or a
- * disjunction of the neighborhood (predecessors or successors) nodes? *)
-let is_neighborhood_conjunction_predicate = function
-  | DsafeCM | DsafeSR | Delay | Isolated -> true
-  | _ -> false
 
 (** Simply extract the id of a variable or constant *)
 let get_rid_id = function Var p | Const p -> p
@@ -113,23 +110,17 @@ let mk_def_predicates () =
     deleteR2 = None;
   }
 
+(** Functions to shift node ids to bitvector indices:
+ * In the RTL CFG, nodes are numbered starting from 1, but in the Bitv module, we start counting
+ * from 0. *)
+let p2i_m1 p = p2i p - 1
+
+let i2p_p1 i = i2p (i + 1)
+
 (** Initialize a new candidate appearing at node [pc] with default predicate values *)
 let mk_cand pc =
   let pset = PSet.empty in
   { lhs_s = PSet.add pc pset; state = mk_def_predicates () }
-
-let print_pset pp ps =
-  List.iter (fun p -> fprintf pp "%d " (p2i p)) (PSet.elements ps)
-
-let print_rid pp = function
-  | Const p -> fprintf pp "Const %d " (p2i p)
-  | Var p -> fprintf pp "Var %d " (p2i p)
-
-let print_cand ckind cand =
-  match ckind with
-  | Mult2 (_, c1, c2) ->
-      debug "Mult2 (n=[%a], %a * %a) / " print_pset cand.lhs_s print_rid c1
-        print_rid c2
 
 (** Build a rid for a variable or constant *)
 let cand_of_var p = function true -> Var p | false -> Const p
@@ -179,4 +170,61 @@ let set_predicate_cand cand bv = function
   | Isolated -> cand.state.isolated <- Some bv
   | DeleteR2 -> cand.state.deleteR2 <- Some bv
 
+let print_pset pp ps =
+  List.iter (fun p -> fprintf pp "%d " (p2i p)) (PSet.elements ps)
 
+let print_rid pp = function
+  | Const p -> fprintf pp "Const %d " (p2i p)
+  | Var p -> fprintf pp "Var %d " (p2i p)
+
+let print_cand ckind cand =
+  match ckind with
+  | Mult2 (_, c1, c2) ->
+      debug "Mult2 (n=[%a], %a * %a) / " print_pset cand.lhs_s print_rid c1
+        print_rid c2
+
+let print_predicates f mtf check_res =
+  Hashtbl.iter
+    (fun ckind cand ->
+      print_cand ckind cand;
+      debug
+        "\n\
+         [DsafeCM;EarliestCM;InsertCM;DsafeSR;EarliestSR;InsertSR;Injured;Update;InsUpd;Critical;CritIns;SubstCrit;InsertR1;Delay;Latest;Isolated;InsertR2;DeleteR2]\n";
+      let indexes =
+        ref
+          (List.map
+             (fun (n, _) ->
+               let index = p2i_m1 n in
+               (mtf (p2i n), index))
+             (PTree.elements f.fn_code))
+      in
+      indexes := List.sort (fun (a, _) (b, _) -> compare a b) !indexes;
+      List.iter
+        (fun (n, index) ->
+          let dsafeCM = Bitv.get (get_predicate_cand cand DsafeCM) index
+          and earliestCM = Bitv.get (get_predicate_cand cand EarliestCM) index
+          and insertCM = Bitv.get (get_predicate_cand cand InsertCM) index
+          and dsafeSR = Bitv.get (get_predicate_cand cand DsafeSR) index
+          and earliestSR = Bitv.get (get_predicate_cand cand EarliestSR) index
+          and insertSR = Bitv.get (get_predicate_cand cand InsertSR) index
+          and injured = Bitv.get (get_predicate_cand cand Injured) index
+          and update = Bitv.get (get_predicate_cand cand Update) index
+          and insupd = Bitv.get (get_predicate_cand cand InsUpd) index
+          and critical = Bitv.get (get_predicate_cand cand Critical) index
+          and critins = Bitv.get (get_predicate_cand cand CritIns) index
+          and substcrit = Bitv.get (get_predicate_cand cand SubstCrit) index
+          and insertR1 = Bitv.get (get_predicate_cand cand InsertR1) index
+          and delay = Bitv.get (get_predicate_cand cand Delay) index
+          and latest = Bitv.get (get_predicate_cand cand Latest) index
+          and isolated = Bitv.get (get_predicate_cand cand Isolated) index
+          and insertR2 = Bitv.get (get_predicate_cand cand InsertR2) index
+          and deleteR2 = Bitv.get (get_predicate_cand cand DeleteR2) index in
+          debug
+            "%d -> \
+             [%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b]\n"
+            n dsafeCM earliestCM insertCM dsafeSR earliestSR insertSR injured
+            update insupd critical critins substcrit insertR1 delay latest
+            isolated insertR2 deleteR2)
+        !indexes;
+      check_res cand)
+    candidates
