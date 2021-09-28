@@ -8,6 +8,8 @@ open DebugPrint
 open Kildall
 open StrengthRedCore
 
+(** #Architecture dependent functions *)
+
 (** Recognized operators for now (depend on arch, TODO gourdinl move elsewhere) *)
 let is_candidate_operator_rv = function Omul | Omull -> true | _ -> false
 
@@ -44,6 +46,8 @@ let create_injuring_operator_rv const inj =
       Some (Oaddlimm (Z.( * ) n d))
   | _, _ -> None
 
+(** #Predicates computation functions *)
+
 (** [compute_bwand cand p q r] computes bitwise and from predicates [p] and [q] of cand, and stores the result in predicate [r] of cand. *)
 let compute_bwand cand p q r =
   let p = get_predicate_cand cand p and q = get_predicate_cand cand q in
@@ -69,6 +73,18 @@ let compute_insdelR2 cand =
   let deleteR2_bv = Bitv.bw_not (Bitv.bw_and latest_bv isolated_bv) in
   set_predicate_cand cand insertR2_bv InsertR2;
   set_predicate_cand cand deleteR2_bv DeleteR2
+
+let compute_latest cand pc node =
+  let delay_bv = get_predicate_cand cand Delay in
+  let delay_n = Bitv.get delay_bv (p2i_m1 pc)
+  and used_n = is_cand_node pc cand
+  and latest_bv = get_predicate_cand cand Latest in
+  let delay_succs =
+    List.for_all
+      (fun succ -> Bitv.get delay_bv (p2i_m1 succ))
+      (successors_instr node)
+  in
+  Bitv.set latest_bv (p2i_m1 pc) (delay_n && (used_n || not delay_succs))
 
 (** Transp predicate on register [dst] *)
 let transp_dst dst ckind =
@@ -105,6 +121,8 @@ let transp ckind i p =
         (inj, inj)
     | _ -> (false, false)
   else (tp, false)
+
+(** #Predicates transfer functions (to be used with round-robin algorithm) *)
 
 (** Dsafe transfer function *)
 let dsafe_tf f ckind cand succs_list predicate pc sol =
@@ -258,6 +276,8 @@ let isolated_tf f ckind cand succs_list predicate pc sol =
       res
   | None -> false
 
+(** #Dataflow analysis part *)
+
 (** Ordered set of positives for worklist efficiency *)
 module OrdPS = Set.Make (struct
   let compare = P.compare
@@ -303,7 +323,7 @@ let round_robin f tf worklist card predicate ckind cand preds =
   fixpoint ();
   sol
 
-(** Finds loop's variables *)
+(** Finds loop's variables (transfer function to be used with analyse_inner_loops) *)
 let vars_body_node header pc = function
   | Inop _
   | Istore (_, _, _, _, _)
@@ -330,7 +350,7 @@ let is_loop_var r =
     (Hashtbl.to_seq_values loop_vars)
 *)
 
-(** Update the constants table *)
+(** Update the constants table (auxililary function) *)
 let detect_constants_aux dst oop =
   let const = Const dst in
   if Option.is_some (Hashtbl.find_opt constants const) then
@@ -340,7 +360,7 @@ let detect_constants_aux dst oop =
     | Some op -> if is_constant_rv op then Hashtbl.replace constants const op
     | None -> ()
 
-(** Detect constants transfer function *)
+(** Detect constants (transfer function to be used with analyse_whole_function) *)
 let detect_constants pc = function
   | Iop (op, _, dst, _) -> detect_constants_aux dst (Some op)
   | Iload (_, _, _, _, dst, _) | Icall (_, _, _, dst, _) ->
@@ -359,7 +379,7 @@ let loop_vars_check r1 r2 =
   if is_lv_r1 && is_lv_r2 then None
   else Some (cand_of_var r1 is_lv_r1, cand_of_var r2 is_lv_r2)
 
-(** Update cands transfer function *)
+(** Update cands (transfer function to be used with analyse_whole_function) *)
 let update_cands pc = function
   | Iop (op, [ r1; r2 ], _, _) -> (
       if is_candidate_operator_rv op then
@@ -371,18 +391,6 @@ let update_cands pc = function
             | Some old_cand -> old_cand.lhs_s <- PSet.add pc old_cand.lhs_s)
         | None -> ())
   | _ -> ()
-
-let compute_latest cand pc node =
-  let delay_bv = get_predicate_cand cand Delay in
-  let delay_n = Bitv.get delay_bv (p2i_m1 pc)
-  and used_n = is_cand_node pc cand
-  and latest_bv = get_predicate_cand cand Latest in
-  let delay_succs =
-    List.for_all
-      (fun succ -> Bitv.get delay_bv (p2i_m1 succ))
-      (successors_instr node)
-  in
-  Bitv.set latest_bv (p2i_m1 pc) (delay_n && (used_n || not delay_succs))
 
 (** Generic function taking a transfer function to apply on each loop node,
  * for each detected inner loop *)
@@ -409,30 +417,6 @@ let analyse_whole_function f tf =
     else ()
   in
   traverse_rec f.fn_code f.fn_entrypoint
-
-let print_loop_vars () =
-  Hashtbl.iter
-    (fun k v ->
-      debug "for loop %d: " (p2i k);
-      List.iter (fun p -> debug "%d " (p2i p)) (PSet.elements v);
-      debug "\n")
-    loop_vars
-
-let print_constants () =
-  Hashtbl.iter
-    (fun dst _ -> debug "Constant dst=%d \n" (p2i (get_rid_id dst)))
-    constants
-
-let print_candidates () =
-  Hashtbl.iter
-    (fun ckind cand ->
-      print_cand ckind cand;
-      debug "\n")
-    candidates
-
-(** Initialize loop_vars table with empty sets *)
-let init_loop_tbls lil =
-  List.iter (fun (h, _) -> Hashtbl.replace loop_vars h PSet.empty) lil
 
 (** Main dataflow analysis *)
 let dataflow_analysis f =
@@ -495,7 +479,7 @@ let dataflow_analysis f =
       compute_insdelR2 cand)
     candidates
 
-
+(** #CFG manipulation functions *)
 
 (** Insert a new node in the CFG *)
 let insert_node code inst ins_target entry =
@@ -586,6 +570,7 @@ let strength_reduction_app code entrypoint =
   debug "LSR %d\n" !count_rep;
   (!code_cm, !new_entry)
 
+(** #Main *)
 let proto_test_manual f =
   Hashtbl.clear loop_vars;
   Hashtbl.clear candidates;
@@ -613,8 +598,6 @@ let proto_test_manual f =
   print_predicates f (fun i -> i) (fun _ -> ());
   find_last_node_reg (PTree.elements f.fn_code);
   print_code f.fn_code;
-  (*debug_flag := true;*)
-  (*let code_cm, entry_cm = code_motion_app f.fn_code f.fn_entrypoint in*)
   let code_sr, entry_sr = strength_reduction_app f.fn_code f.fn_entrypoint in
   let f' =
     {

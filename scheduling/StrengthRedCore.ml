@@ -7,6 +7,8 @@ open Camlcoq
 open Maps
 open RTL
 
+(** #Types *)
+
 type rid = Const of BinNums.positive | Var of BinNums.positive
 
 (** Type of register id *)
@@ -62,6 +64,8 @@ type cand_t = { mutable lhs_s : PSet.t; state : predicates }
  * - the bitvector predicates in [state]
  * - a set of nodes where the operation occurs in [lhs_s] *)
 
+(** #Tools for managing variables and predicates *)
+
 (** Maps loop headers to positive sets of variables *)
 let loop_vars : (P.t, PSet.t) Hashtbl.t = Hashtbl.create 100
 
@@ -71,13 +75,19 @@ let constants : (rid, operation) Hashtbl.t = Hashtbl.create 100
 (** Maps candidates kind to candidate type (cand_t) *)
 let candidates : (cand_kind, cand_t) Hashtbl.t = Hashtbl.create 100
 
+(** Initialize loop_vars table with empty sets *)
+let init_loop_tbls lil =
+  List.iter (fun (h, _) -> Hashtbl.replace loop_vars h PSet.empty) lil
+
 (** This helps in transfer functions to differenciate CM and SR predicates *)
 let is_SR_predicate = function
   | DsafeCM | EarliestCM | InsertCM -> false
   | _ -> true
 
 (** Default predicate value *)
-let default_predicate_value = function DsafeCM | DsafeSR | Delay | Isolated -> true | _ -> false
+let default_predicate_value = function
+  | DsafeCM | DsafeSR | Delay | Isolated -> true
+  | _ -> false
 
 (** Is the predicate requiring a forward analysis? *)
 let is_fwd_predicate = function
@@ -170,6 +180,8 @@ let set_predicate_cand cand bv = function
   | Isolated -> cand.state.isolated <- Some bv
   | DeleteR2 -> cand.state.deleteR2 <- Some bv
 
+(** #Debugging functions*)
+
 let print_pset pp ps =
   List.iter (fun p -> fprintf pp "%d " (p2i p)) (PSet.elements ps)
 
@@ -227,4 +239,24 @@ let print_predicates f mtf check_res =
             isolated insertR2 deleteR2)
         !indexes;
       check_res cand)
+    candidates
+
+let print_loop_vars () =
+  Hashtbl.iter
+    (fun k v ->
+      debug "for loop %d: " (p2i k);
+      List.iter (fun p -> debug "%d " (p2i p)) (PSet.elements v);
+      debug "\n")
+    loop_vars
+
+let print_constants () =
+  Hashtbl.iter
+    (fun dst _ -> debug "Constant dst=%d \n" (p2i (get_rid_id dst)))
+    constants
+
+let print_candidates () =
+  Hashtbl.iter
+    (fun ckind cand ->
+      print_cand ckind cand;
+      debug "\n")
     candidates
