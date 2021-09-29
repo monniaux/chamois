@@ -6,6 +6,7 @@ open DebugPrint
 open Camlcoq
 open Maps
 open RTL
+open PrintOp
 
 (** #Types *)
 
@@ -224,11 +225,17 @@ let print_rid pp = function
 let print_cand ckind cand =
   if !debug_flag then
     match ckind with
-    | Mult2 (_, c1, c2) ->
-        debug "Mult2 (n=[%a], %a * %a) / " print_pset cand.lhs_s print_rid c1
-          print_rid c2
-    | _ -> ()
-(* TODO *)
+    | Mult2 (op, c1, c2) | Any2 (op, c1, c2) ->
+        debug "%a (n=[%a], %a * %a) / " (print_operation PrintRTL.reg)
+          (op, [ get_rid_id c1; get_rid_id c2 ])
+          print_pset cand.lhs_s print_rid c1 print_rid c2
+    | Any1 (op, c) ->
+        debug "%a (n=[%a], %a) / " (print_operation PrintRTL.reg)
+          (op, [ get_rid_id c ])
+          print_pset cand.lhs_s print_rid c
+    | Any0 op ->
+        debug "%a (n=[%a]) / " (print_operation PrintRTL.reg) (op, []) print_pset
+          cand.lhs_s
 
 let print_predicates f mtf check_res =
   if !debug_flag then

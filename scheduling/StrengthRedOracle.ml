@@ -11,14 +11,7 @@ open StrengthRedCore
 (** #Architecture dependent functions *)
 
 (** Recognized operators for now (depend on arch, TODO gourdinl move elsewhere) *)
-let is_candidate_operator_rv = function
-  | Omul | Omull | Oadd | Oaddl | Osub | Osubl | Odiv | Odivl | Odivu | Odivlu
-  | Omulhs | Omullhs | Omulhu | Omullhu | Omod | Omodl | Omodu | Omodlu | Oand
-  | Oandl | Oor | Oorl | Oxor | Oxorl | Oshl | Oshll | Oshr | Oshrl | Oshru
-  | Oshrlu | Omakelong | Oaddf | Oaddfs | Osubf | Osubfs | Omulf | Omulfs
-  | Odivf | Odivfs ->
-      true
-  | _ -> false
+let is_candidate_operator_rv = function Omul | Omull -> true | _ -> false
 
 (** Detect constants *)
 let is_constant_rv op =
@@ -93,7 +86,7 @@ let transp_dst dst ckind =
   match ckind with
   | Mult2 (_, c1, c2) | Any2 (_, c1, c2) ->
       (not (P.( = ) (get_rid_id c1) dst)) && not (P.( = ) (get_rid_id c2) dst)
-  | Any1 (_, c1) -> not (P.( = ) (get_rid_id c1) dst)
+  | Any1 (_, c) -> not (P.( = ) (get_rid_id c) dst)
   | _ -> true
 
 let rec transp_list args ck_set =
@@ -390,22 +383,32 @@ let loop_vars_check r1 r2 =
   if is_lv_r1 && is_lv_r2 then None
   else Some (cand_of_var r1 is_lv_r1, cand_of_var r2 is_lv_r2)
 
-let build_cand op r1 r2 =
+let build_cand1 op r =
+  let is_lv_r = Option.is_none (Hashtbl.find_opt constants (Const r)) in
+  Any1 (op, cand_of_var r is_lv_r)
+
+let build_cand2 op r1 r2 =
   let is_lv_r1 = Option.is_none (Hashtbl.find_opt constants (Const r1))
   and is_lv_r2 = Option.is_none (Hashtbl.find_opt constants (Const r2)) in
   let c1 = cand_of_var r1 is_lv_r1 and c2 = cand_of_var r2 is_lv_r2 in
-  if is_lv_r1 && is_lv_r2 then Any2 (op, c1, c2)
-  else
-    match op with Omul | Omull -> Mult2 (op, c1, c2) | _ -> Any2 (op, c1, c2)
+  if is_candidate_operator_rv op && not (is_lv_r1 && is_lv_r2) then
+    Mult2 (op, c1, c2)
+  else Any2 (op, c1, c2)
+
+let insert_cand cand pc =
+  match Hashtbl.find_opt candidates cand with
+  | None -> Hashtbl.replace candidates cand (mk_cand pc)
+  | Some old_cand -> old_cand.lhs_s <- PSet.add pc old_cand.lhs_s
 
 (** Update cands (transfer function to be used with analyse_whole_function) *)
 let update_cands f pc = function
-  | Iop (op, [ r1; r2 ], _, _) -> (
-      if is_candidate_operator_rv op then
-        let cand = build_cand op r1 r2 in
-        match Hashtbl.find_opt candidates cand with
-        | None -> Hashtbl.replace candidates cand (mk_cand pc)
-        | Some old_cand -> old_cand.lhs_s <- PSet.add pc old_cand.lhs_s)
+  | Iop (op, [], _, _) -> insert_cand (Any0 op) pc
+  | Iop (op, [ r ], _, _) ->
+      let cand = build_cand1 op r in
+      insert_cand cand pc
+  | Iop (op, [ r1; r2 ], _, _) ->
+      let cand = build_cand2 op r1 r2 in
+      insert_cand cand pc
   | _ -> ()
 
 let compute_latest cand f pc node =
