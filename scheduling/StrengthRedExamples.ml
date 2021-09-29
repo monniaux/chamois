@@ -8,7 +8,49 @@ open! Integers
 open DebugPrint
 open StrengthRedCore
 
-(* Example from Knoop et al. n°1
+(* Example from Knoop et al.
+ * c=1
+ * a=2
+ * b=3
+ * x=4
+ * y=5
+ * z=6
+ *)
+let example_motion =
+  let ex = ref PTree.empty in
+  ex := PTree.set (i2p 1) (Icond (Ccompimm (Cgt, Z.of_sint 0), [ i2p 1 ], i2p 2, i2p 4, None)) !ex;
+  ex := PTree.set (i2p 2) (Iop (Omove, [ i2p 1 ], i2p 2, i2p 3)) !ex;
+  ex := PTree.set (i2p 3) (Iop (Oadd, [ i2p 2; i2p 3 ], i2p 4, i2p 5)) !ex;
+  ex := PTree.set (i2p 4) (Inop (i2p 5)) !ex;
+  ex := PTree.set (i2p 5) (Icond (Ccompimm (Clt, Z.of_sint 100), [ i2p 4 ], i2p 6, i2p 7, None)) !ex;
+  ex := PTree.set (i2p 6) (Icond (Ccompimm (Clt, Z.of_sint 20), [ i2p 4 ], i2p 8, i2p 9, None)) !ex;
+  ex := PTree.set (i2p 7) (Inop (i2p 19)) !ex;
+  ex := PTree.set (i2p 8) (Inop (i2p 11)) !ex;
+  ex := PTree.set (i2p 9) (Inop (i2p 12)) !ex;
+  ex := PTree.set (i2p 10) (Iop (Oadd, [ i2p 2; i2p 3 ], i2p 5, i2p 11)) !ex;
+  ex := PTree.set (i2p 11) (Icond (Ccomp Ceq, [ i2p 4; i2p 5 ], i2p 14, i2p 10, None)) !ex;
+  ex := PTree.set (i2p 12) (Icond (Ccomp Clt, [ i2p 5; i2p 1 ], i2p 15, i2p 13, None)) !ex;
+  ex := PTree.set (i2p 13) (Inop (i2p 12)) !ex;
+  ex := PTree.set (i2p 14) (Inop (i2p 18)) !ex;
+  ex := PTree.set (i2p 15) (Icond (Ccomp Clt, [ i2p 2; i2p 3 ], i2p 16, i2p 17, None)) !ex;
+  ex := PTree.set (i2p 16) (Iop (Oadd, [ i2p 2; i2p 3 ], i2p 5, i2p 18)) !ex;
+  ex := PTree.set (i2p 17) (Iop (Oadd, [ i2p 2; i2p 3 ], i2p 4, i2p 19)) !ex;
+  ex := PTree.set (i2p 18) (Iop (Oadd, [ i2p 2; i2p 3 ], i2p 6, i2p 19)) !ex;
+  ex := PTree.set (i2p 19) (Ireturn None) !ex;
+  {
+    fn_sig =
+      {
+        sig_args = [];
+        sig_res = Tvoid;
+        sig_cc = { cc_vararg = None; cc_unproto = false; cc_structret = false };
+      };
+    fn_params = [ i2p 1; i2p 2; i2p 3; i2p 4; i2p 5 ];
+    fn_stacksize = Z.of_sint 0;
+    fn_code = !ex;
+    fn_entrypoint = i2p 1;
+  }
+
+(* Example from Knoop et al.
  * i=1
  * v=2
  * m=3
@@ -152,7 +194,7 @@ let check_example_knoop_result cand =
   and accumulating_res = Bitv.fold_right bf (get_predicate_cand cand Accumulating) [] in
   debug "accumulating CHECK is %b\n" (accumulating_res = accumulating_cor)
 
-(* Example from Knoop et al. n°2
+(* Example from Knoop et al.
  * p=1
  * i=2
  * q=3

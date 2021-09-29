@@ -9,6 +9,8 @@ open RTL
 
 (** #Types *)
 
+type inj_size = InjInt | InjLong
+
 type rid = Const of BinNums.positive | Var of BinNums.positive
 
 (** Type of register id *)
@@ -61,7 +63,11 @@ type df_predicate_t =
 
 type extd_bb_predicate_t = Entries | Exits
 
-type cand_kind = Mult2 of operation * rid * rid
+type cand_kind =
+  | Mult2 of operation * rid * rid
+  | Any2 of operation * rid * rid
+  | Any1 of operation * rid
+  | Any0 of operation
 
 (** Kind of candidates for CM/SR (only multiplication with two operands for now) *)
 
@@ -83,6 +89,12 @@ let constants : (rid, operation) Hashtbl.t = Hashtbl.create 100
 
 (** Maps candidates kind to candidate type (cand_t) *)
 let candidates : (cand_kind, cand_t) Hashtbl.t = Hashtbl.create 100
+
+let is_SR = ref true
+
+let is_SR_candidate = function
+  | Any2 (_, _, _) | Any1 (_, _) | Any0 _ -> false
+  | _ -> true
 
 (** Initialize loop_vars table with empty sets *)
 let init_loop_tbls lil =
@@ -202,89 +214,111 @@ let set_predicate_cand cand bv = function
 (** #Debugging functions*)
 
 let print_pset pp ps =
-  List.iter (fun p -> fprintf pp "%d " (p2i p)) (PSet.elements ps)
+  if !debug_flag then
+    List.iter (fun p -> fprintf pp "%d " (p2i p)) (PSet.elements ps)
 
 let print_rid pp = function
   | Const p -> fprintf pp "Const %d " (p2i p)
   | Var p -> fprintf pp "Var %d " (p2i p)
 
 let print_cand ckind cand =
-  match ckind with
-  | Mult2 (_, c1, c2) ->
-      debug "Mult2 (n=[%a], %a * %a) / " print_pset cand.lhs_s print_rid c1
-        print_rid c2
+  if !debug_flag then
+    match ckind with
+    | Mult2 (_, c1, c2) ->
+        debug "Mult2 (n=[%a], %a * %a) / " print_pset cand.lhs_s print_rid c1
+          print_rid c2
+    | _ -> ()
+(* TODO *)
 
 let print_predicates f mtf check_res =
-  Hashtbl.iter
-    (fun ckind cand ->
-      print_cand ckind cand;
-      debug
-        "\n\
-         [DsafeCM;EarliestCM;InsertCM;DsafeSR;EarliestSR;InsertSR;Injured;Update;InsUpd;Critical;CritIns;SubstCrit;InsertR1;Delay;Latest;Isolated;InsertR2;Delete;Accumulating;AccumTerm]\n";
-      let indexes =
-        ref
-          (List.map
-             (fun (n, _) ->
-               let index = p2i_m1 n in
-               (mtf (p2i n), index))
-             (PTree.elements f.fn_code))
-      in
-      indexes := List.sort (fun (a, _) (b, _) -> compare a b) !indexes;
-      List.iter
-        (fun (n, index) ->
-          let dsafeCM = Bitv.get (get_predicate_cand cand DsafeCM) index
-          and earliestCM = Bitv.get (get_predicate_cand cand EarliestCM) index
-          and insertCM = Bitv.get (get_predicate_cand cand InsertCM) index
-          and dsafeSR = Bitv.get (get_predicate_cand cand DsafeSR) index
-          and earliestSR = Bitv.get (get_predicate_cand cand EarliestSR) index
-          and insertSR = Bitv.get (get_predicate_cand cand InsertSR) index
-          and injured = Bitv.get (get_predicate_cand cand Injured) index
-          and update = Bitv.get (get_predicate_cand cand Update) index
-          and insupd = Bitv.get (get_predicate_cand cand InsUpd) index
-          and critical = Bitv.get (get_predicate_cand cand Critical) index
-          and critins = Bitv.get (get_predicate_cand cand CritIns) index
-          and substcrit = Bitv.get (get_predicate_cand cand SubstCrit) index
-          and insertR1 = Bitv.get (get_predicate_cand cand InsertR1) index
-          and delay = Bitv.get (get_predicate_cand cand Delay) index
-          and latest = Bitv.get (get_predicate_cand cand Latest) index
-          and isolated = Bitv.get (get_predicate_cand cand Isolated) index
-          and insertR2 = Bitv.get (get_predicate_cand cand InsertR2) index
-          and delete = Bitv.get (get_predicate_cand cand Delete) index
-          and accumulating = Bitv.get (get_predicate_cand cand Accumulating) index
-          and accumterm = Bitv.get (get_predicate_cand cand AccumTerm) index in
+  if !debug_flag then
+    Hashtbl.iter
+      (fun ckind cand ->
+        print_cand ckind cand;
+        if !is_SR then
           debug
-            "%d -> \
-             [%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b]\n"
-            n dsafeCM earliestCM insertCM dsafeSR earliestSR insertSR injured
-            update insupd critical critins substcrit insertR1 delay latest
-            isolated insertR2 delete accumulating accumterm)
-        !indexes;
-      check_res cand)
-    candidates
+            "\n\
+             [DsafeCM;EarliestCM;InsertCM;Delay;Latest;Isolated;InsertR2;Delete]"
+        else
+          debug
+            "\n\
+             [DsafeCM;EarliestCM;InsertCM;DsafeSR;EarliestSR;InsertSR;Injured;Update;InsUpd;Critical;CritIns;SubstCrit;InsertR1;Delay;Latest;Isolated;InsertR2;Delete;Accumulating;AccumTerm]\n";
+        let indexes =
+          ref
+            (List.map
+               (fun (n, _) ->
+                 let index = p2i_m1 n in
+                 (mtf (p2i n), index))
+               (PTree.elements f.fn_code))
+        in
+        indexes := List.sort (fun (a, _) (b, _) -> compare a b) !indexes;
+        List.iter
+          (fun (n, index) ->
+            let dsafeCM = Bitv.get (get_predicate_cand cand DsafeCM) index
+            and earliestCM = Bitv.get (get_predicate_cand cand EarliestCM) index
+            and insertCM = Bitv.get (get_predicate_cand cand InsertCM) index
+            and delay = Bitv.get (get_predicate_cand cand Delay) index
+            and latest = Bitv.get (get_predicate_cand cand Latest) index
+            and isolated = Bitv.get (get_predicate_cand cand Isolated) index
+            and insertR2 = Bitv.get (get_predicate_cand cand InsertR2) index
+            and delete = Bitv.get (get_predicate_cand cand Delete) index in
+            if !is_SR then
+              let dsafeSR = Bitv.get (get_predicate_cand cand DsafeSR) index
+              and earliestSR =
+                Bitv.get (get_predicate_cand cand EarliestSR) index
+              and insertSR = Bitv.get (get_predicate_cand cand InsertSR) index
+              and injured = Bitv.get (get_predicate_cand cand Injured) index
+              and update = Bitv.get (get_predicate_cand cand Update) index
+              and insupd = Bitv.get (get_predicate_cand cand InsUpd) index
+              and critical = Bitv.get (get_predicate_cand cand Critical) index
+              and critins = Bitv.get (get_predicate_cand cand CritIns) index
+              and substcrit = Bitv.get (get_predicate_cand cand SubstCrit) index
+              and insertR1 = Bitv.get (get_predicate_cand cand InsertR1) index
+              and accumulating =
+                Bitv.get (get_predicate_cand cand Accumulating) index
+              and accumterm =
+                Bitv.get (get_predicate_cand cand AccumTerm) index
+              in
+              debug
+                "%d -> \
+                 [%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b]\n"
+                n dsafeCM earliestCM insertCM dsafeSR earliestSR insertSR
+                injured update insupd critical critins substcrit insertR1 delay
+                latest isolated insertR2 delete accumulating accumterm
+            else
+              debug "%d -> [%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b]\n" n dsafeCM
+                earliestCM insertCM delay latest isolated insertR2 delete)
+          !indexes;
+        check_res cand)
+      candidates
 
 let print_loop_vars () =
-  Hashtbl.iter
-    (fun k v ->
-      debug "for loop %d: " (p2i k);
-      List.iter (fun p -> debug "%d " (p2i p)) (PSet.elements v);
-      debug "\n")
-    loop_vars
+  if !debug_flag then
+    Hashtbl.iter
+      (fun k v ->
+        debug "for loop %d: " (p2i k);
+        List.iter (fun p -> debug "%d " (p2i p)) (PSet.elements v);
+        debug "\n")
+      loop_vars
 
 let print_constants () =
-  Hashtbl.iter
-    (fun dst _ -> debug "Constant dst=%d \n" (p2i (get_rid_id dst)))
-    constants
+  if !debug_flag then
+    Hashtbl.iter
+      (fun dst _ -> debug "Constant dst=%d \n" (p2i (get_rid_id dst)))
+      constants
 
 let print_candidates () =
-  Hashtbl.iter
-    (fun ckind cand ->
-      print_cand ckind cand;
-      debug "\n")
-    candidates
+  if !debug_flag then
+    Hashtbl.iter
+      (fun ckind cand ->
+        print_cand ckind cand;
+        debug "\n")
+      candidates
 
 let print_extd_blocks_predicates ebb_predicates =
-  debug "Entries are [";
-  Bitv.iteri_true (fun i -> debug "%d; " (i + 1)) ebb_predicates.entries;
-  debug "]\nExits are [";
-  Bitv.iteri_true (fun i -> debug "%d; " (i + 1)) ebb_predicates.exits;
-  debug "]\n"
+  if !debug_flag then (
+    debug "Entries are [";
+    Bitv.iteri_true (fun i -> debug "%d; " (i + 1)) ebb_predicates.entries;
+    debug "]\nExits are [";
+    Bitv.iteri_true (fun i -> debug "%d; " (i + 1)) ebb_predicates.exits;
+    debug "]\n")
