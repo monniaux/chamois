@@ -647,70 +647,77 @@ let replace_original_occurences code cand dst =
         code := PTree.set cand_pos repl_inst !code)
     (PSet.elements cand.lhs_s)
 
-(** Apply the strength_reduction transformation based on previous analysis *)
+(** Aux function for code motion *)
+let code_motion count_rep code new_entry cand op args dst =
+  let insertR2_bv = get_predicate_cand cand InsertR2 in
+  (* For each node *)
+  Bitv.iteri_true
+    (fun i ->
+      count_rep := !count_rep + 1;
+      let ins_target = i2p_p1 i in
+      debug_flag := true;
+      debug "CMREP\n";
+      debug_flag := false;
+      (* Make an auxiliary variable holding the candidate *)
+      let vaux = Iop (op, args, dst, ins_target) in
+      insert_node code vaux ins_target new_entry)
+    insertR2_bv
+
+let strength_reduction count_rep f preds code new_entry cand op c1 c2 dst =
+  let insertR2_bv = get_predicate_cand cand InsertR2 in
+  let accumulating_bv = get_predicate_cand cand Accumulating in
+  (* For each node *)
+  Bitv.iteri
+    (fun i accumulating ->
+      count_rep := !count_rep + 1;
+      let was_upd = ref false in
+      (if accumulating then
+       let ins_target = i2p_p1 i in
+       let nv, sz =
+         check_eff_update f preds get_injuring_values_rv ins_target c1 c2 cand
+       in
+       if not (Z.( = ) nv (Z.of_sint 0)) then (
+         debug "UPDATE bitv ind is %d; ins_target is %d\n" i (p2i ins_target);
+         (* Make an update variable *)
+         let updinst =
+           get_update_assignment create_injuring_operator_rv ins_target dst nv
+             sz
+         in
+         was_upd := true;
+         insert_node code updinst ins_target new_entry));
+      if Bitv.get insertR2_bv i then (
+        let ins_target = if !was_upd then n2p () else i2p_p1 i in
+        debug "INSERT bitv ind is %d; ins_target is %d\n" i (p2i ins_target);
+        (* Make an auxiliary variable holding the candidate *)
+        let vaux =
+          Iop (op, [ get_rid_id c1; get_rid_id c2 ], dst, ins_target)
+        in
+        insert_node code vaux ins_target new_entry))
+    accumulating_bv
+
+(** Apply the transformation based on previous analysis *)
 let rewrite_graph f preds =
   let code = ref f.fn_code in
   let new_entry = ref f.fn_entrypoint in
   let count_rep = ref 0 in
   Hashtbl.iter
     (fun ckind cand ->
-      match ckind with
+      debug "applying for candidate\n";
+      print_cand ckind cand;
+      let dst = r2pi () in
+      (match ckind with
       | Mult2 (op, c1, c2) | Any2 (op, c1, c2) ->
-          let dst = r2pi () in
-          debug "applying for candidate\n";
-          print_cand ckind cand;
-          (if !is_SR && is_SR_candidate ckind then
-           let insertR2_bv = get_predicate_cand cand InsertR2 in
-           let accumulating_bv = get_predicate_cand cand Accumulating in
-           (* For each node *)
-           Bitv.iteri
-             (fun i accumulating ->
-               count_rep := !count_rep + 1;
-               let was_upd = ref false in
-               (if accumulating then
-                let ins_target = i2p_p1 i in
-                let nv, sz =
-                  check_eff_update f preds get_injuring_values_rv ins_target c1
-                    c2 cand
-                in
-                if not (Z.( = ) nv (Z.of_sint 0)) then (
-                  debug "UPDATE bitv ind is %d; ins_target is %d\n" i
-                    (p2i ins_target);
-                  (* Make an update variable *)
-                  let updinst =
-                    get_update_assignment create_injuring_operator_rv ins_target
-                      dst nv sz
-                  in
-                  was_upd := true;
-                  insert_node code updinst ins_target new_entry));
-               if Bitv.get insertR2_bv i then (
-                 let ins_target = if !was_upd then n2p () else i2p_p1 i in
-                 debug "INSERT bitv ind is %d; ins_target is %d\n" i
-                   (p2i ins_target);
-                 (* Make an auxiliary variable holding the candidate *)
-                 let vaux =
-                   Iop (op, [ get_rid_id c1; get_rid_id c2 ], dst, ins_target)
-                 in
-                 insert_node code vaux ins_target new_entry))
-             accumulating_bv
+          if !is_SR && is_SR_candidate ckind then
+            strength_reduction count_rep f preds code new_entry cand op c1 c2
+              dst
           else
-            let insertR2_bv = get_predicate_cand cand InsertR2 in
-            (* For each node *)
-            Bitv.iteri_true
-              (fun i ->
-                count_rep := !count_rep + 1;
-                let ins_target = i2p_p1 i in
-                debug_flag := true;
-                debug "CMREP\n";
-                debug_flag := false;
-                (* Make an auxiliary variable holding the candidate *)
-                let vaux =
-                  Iop (op, [ get_rid_id c1; get_rid_id c2 ], dst, ins_target)
-                in
-                insert_node code vaux ins_target new_entry)
-              insertR2_bv);
-          replace_original_occurences code cand dst
-      | _ -> ())
+            code_motion count_rep code new_entry cand op
+              [ get_rid_id c1; get_rid_id c2 ]
+              dst
+      | Any1 (op, c) ->
+          code_motion count_rep code new_entry cand op [ get_rid_id c ] dst
+      | Any0 op -> code_motion count_rep code new_entry cand op [] dst);
+      replace_original_occurences code cand dst)
     candidates;
   (!code, !new_entry)
 
