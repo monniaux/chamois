@@ -225,31 +225,39 @@ let print_rid pp = function
 let print_cand ckind cand =
   if !debug_flag then
     match ckind with
-    | Mult2 (op, c1, c2) | Any2 (op, c1, c2) ->
-        debug "%a (n=[%a], %a * %a) / " (print_operation PrintRTL.reg)
+    | Mult2 (op, c1, c2) ->
+        debug "[Mult2] %a (n=[%a], %a * %a) / "
+          (print_operation PrintRTL.reg)
+          (op, [ get_rid_id c1; get_rid_id c2 ])
+          print_pset cand.lhs_s print_rid c1 print_rid c2
+    | Any2 (op, c1, c2) ->
+        debug "[Any2] %a (n=[%a], %a * %a) / "
+          (print_operation PrintRTL.reg)
           (op, [ get_rid_id c1; get_rid_id c2 ])
           print_pset cand.lhs_s print_rid c1 print_rid c2
     | Any1 (op, c) ->
-        debug "%a (n=[%a], %a) / " (print_operation PrintRTL.reg)
+        debug "[Any1] %a (n=[%a], %a) / "
+          (print_operation PrintRTL.reg)
           (op, [ get_rid_id c ])
           print_pset cand.lhs_s print_rid c
     | Any0 op ->
-        debug "%a (n=[%a]) / " (print_operation PrintRTL.reg) (op, []) print_pset
-          cand.lhs_s
+        debug "[Any0] %a (n=[%a]) / "
+          (print_operation PrintRTL.reg)
+          (op, []) print_pset cand.lhs_s
 
 let print_predicates f mtf check_res =
   if !debug_flag then
     Hashtbl.iter
       (fun ckind cand ->
         print_cand ckind cand;
-        if !is_SR then
+        if !is_SR && is_SR_candidate ckind then
           debug
             "\n\
-             [DsafeCM;EarliestCM;InsertCM;Delay;Latest;Isolated;InsertR2;Delete]"
+             [DsafeCM;EarliestCM;InsertCM;DsafeSR;EarliestSR;InsertSR;Injured;Update;InsUpd;Critical;CritIns;SubstCrit;InsertR1;Delay;Latest;Isolated;InsertR2;Delete;Accumulating;AccumTerm]\n"
         else
           debug
             "\n\
-             [DsafeCM;EarliestCM;InsertCM;DsafeSR;EarliestSR;InsertSR;Injured;Update;InsUpd;Critical;CritIns;SubstCrit;InsertR1;Delay;Latest;Isolated;InsertR2;Delete;Accumulating;AccumTerm]\n";
+             [DsafeCM;EarliestCM;InsertCM;Delay;Latest;Isolated;InsertR2;Delete]\n";
         let indexes =
           ref
             (List.map
@@ -269,7 +277,7 @@ let print_predicates f mtf check_res =
             and isolated = Bitv.get (get_predicate_cand cand Isolated) index
             and insertR2 = Bitv.get (get_predicate_cand cand InsertR2) index
             and delete = Bitv.get (get_predicate_cand cand Delete) index in
-            if !is_SR then
+            if !is_SR && is_SR_candidate ckind then
               let dsafeSR = Bitv.get (get_predicate_cand cand DsafeSR) index
               and earliestSR =
                 Bitv.get (get_predicate_cand cand EarliestSR) index

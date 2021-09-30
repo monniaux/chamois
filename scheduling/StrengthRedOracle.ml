@@ -237,7 +237,9 @@ let substcrit_tf f ckind cand preds_list predicate pc sol =
 (** Delay transfer function *)
 let delay_tf f ckind cand preds_list predicate pc sol =
   debug "Delay analyzing %d\n" (p2i pc);
-  let insertP = if !is_SR then InsertR1 else InsertCM in
+  let insertP =
+    if !is_SR && is_SR_candidate ckind then InsertR1 else InsertCM
+  in
   if Bitv.get (get_predicate_cand cand insertP) (p2i_m1 pc) then (
     debug "\tinsertP is true, returns true\n";
     true)
@@ -391,8 +393,10 @@ let build_cand2 op r1 r2 =
   let is_lv_r1 = Option.is_none (Hashtbl.find_opt constants (Const r1))
   and is_lv_r2 = Option.is_none (Hashtbl.find_opt constants (Const r2)) in
   let c1 = cand_of_var r1 is_lv_r1 and c2 = cand_of_var r2 is_lv_r2 in
-  if is_candidate_operator_rv op && not (is_lv_r1 && is_lv_r2) then
-    Mult2 (op, c1, c2)
+  if is_candidate_operator_rv op && not (is_lv_r1 && is_lv_r2) then (
+    debug "build_cand2: is_candidate_operator_rv=%b\n"
+      (is_candidate_operator_rv op);
+    Mult2 (op, c1, c2))
   else Any2 (op, c1, c2)
 
 let insert_cand cand pc =
@@ -407,6 +411,7 @@ let update_cands f pc = function
       let cand = build_cand1 op r in
       insert_cand cand pc
   | Iop (op, [ r1; r2 ], _, _) ->
+      debug "update_cands: two operands...\n";
       let cand = build_cand2 op r1 r2 in
       insert_cand cand pc
   | _ -> ()
@@ -686,6 +691,9 @@ let strength_reduction count_rep f preds code new_entry cand op c1 c2 dst =
          was_upd := true;
          insert_node code updinst ins_target new_entry));
       if Bitv.get insertR2_bv i then (
+        debug_flag := true;
+        debug "SRREP\n";
+        debug_flag := false;
         let ins_target = if !was_upd then n2p () else i2p_p1 i in
         debug "INSERT bitv ind is %d; ins_target is %d\n" i (p2i ins_target);
         (* Make an auxiliary variable holding the candidate *)
@@ -702,8 +710,9 @@ let rewrite_graph f preds =
   let count_rep = ref 0 in
   Hashtbl.iter
     (fun ckind cand ->
-      debug "applying for candidate\n";
+      debug "applying for candidate ";
       print_cand ckind cand;
+      debug "\n";
       let dst = r2pi () in
       (match ckind with
       | Mult2 (op, c1, c2) | Any2 (op, c1, c2) ->
@@ -727,7 +736,7 @@ let lazy_optim f =
   Hashtbl.clear candidates;
   (* TODO gourdinl add a real CompCert pass here *)
   (*let open StrengthRedExamples in*)
-  (*let f = Renumber.transf_function example_motion in*)
+  (*let f = Renumber.transf_function example_knoop in*)
   let open LICMaux in
   let lil =
     PTree.elements
@@ -745,7 +754,9 @@ let lazy_optim f =
   analyse_whole_function f update_cands;
   print_constants ();
   print_candidates ();
+  (*debug_flag := false;*)
   dataflow_analysis f preds;
+  (*debug_flag := true;*)
   (*print_predicates f map_example_knoop_nbr check_example_knoop_result;*)
   print_predicates f (fun i -> i) (fun _ -> ());
   find_last_node_reg (PTree.elements f.fn_code);
