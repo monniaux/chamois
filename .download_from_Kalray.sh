@@ -9,7 +9,7 @@ cd download
 VERSION=ACE4.6.0
 FILE=$VERSION.tgz
 DEBPATH=$VERSION/ACE-acceleration/ubuntu1804/tools/DEB
-sshpass "-p$KALRAY_SFTP_PASSWORD" rsync -e 'ssh -o "StrictHostKeyChecking=no"' --progress -a certicompil@pressembois.imag.fr:Kalray/ACE4.6.0.tgz .
+sshpass "-p$KALRAY_SFTP_PASSWORD" rsync -e 'ssh -vvv -o "StrictHostKeyChecking=no"' --progress -a certicompil@pressembois.imag.fr:Kalray/ACE4.6.0.tgz .
 tar xvfz $FILE $DEBPATH/
 mv $DEBPATH/*.deb .
 rm -rf $VERSION
