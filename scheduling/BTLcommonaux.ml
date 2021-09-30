@@ -6,9 +6,9 @@ open RTLcommonaux
 
 let undef_node = -1
 
-let mk_iinfo _inumb _pcond = { inumb = _inumb; pcond = _pcond; visited = false; liveins = Regset.empty }
+let mk_iinfo _inumb _opt_info = { inumb = _inumb; opt_info = _opt_info; visited = false; liveins = Regset.empty }
 
-let def_iinfo () = { inumb = undef_node; pcond = None; visited = false; liveins = Regset.empty }
+let def_iinfo () = { inumb = undef_node; opt_info = None; visited = false; liveins = Regset.empty }
 
 let mk_binfo _bnumb _s_output_regs _typing =
   {

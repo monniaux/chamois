@@ -22,7 +22,7 @@ let translate_function btl entry =
       match ib with
       | Bcond (cond, lr, BF (Bgoto s1, _), Bnop None, iinfo) ->
           Some
-            ( Icond (cond, lr, s1, get_ib_num (get_some k), iinfo.pcond),
+            ( Icond (cond, lr, s1, get_ib_num (get_some k), iinfo.opt_info),
               get_inumb iinfo )
       | Bcond (_, _, _, _, _) ->
           failwith "translate_function: unsupported Bcond"
