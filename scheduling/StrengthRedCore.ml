@@ -62,8 +62,6 @@ type df_predicate_t =
   | Accumulating
   | AccumTerm
 
-type extd_bb_predicate_t = Entries | Exits
-
 type cand_kind =
   | Mult2 of operation * rid * rid
   | Any2 of operation * rid * rid

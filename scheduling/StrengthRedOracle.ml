@@ -617,6 +617,46 @@ let get_update_assignment upd_op_fct pc h nv sz =
 
 (** #CFG manipulation functions *)
 
+(** TODO gourdinl: do this using duplicate... *)
+let insert_synthetic_nodes f =
+  find_last_node_reg (PTree.elements f.fn_code);
+  let preds = ref (make_predecessors f.fn_code successors_instr)
+  and code = ref f.fn_code
+  and visited = ref (PTree.map (fun _ _ -> false) f.fn_code) in
+  print_code !code;
+  let rec traverse_rec pc =
+    if not (get_some @@ PTree.get pc !visited) then (
+      visited := PTree.set pc true !visited;
+      let preds_list =
+        match PTree.get pc !preds with Some l -> l | None -> []
+      in
+      debug "Visiting node %d\n" (p2i pc);
+      if List.length preds_list > 1 then (
+        debug "It has more than one pred\n";
+        debug "Inserting synth node at %d\n" (p2i (n2p()));
+        List.iter
+          (fun pred ->
+            let new_pos = n2pi () and new_node = Inop pc in
+            code := PTree.set new_pos new_node !code;
+            let ipred = get_some @@ PTree.get pred f.fn_code in
+            let new_inst = change_successor pc new_pos ipred in
+            code := PTree.set pred new_inst !code)
+          preds_list;
+        preds := PTree.remove pc !preds);
+        let node = get_some @@ PTree.get pc f.fn_code in
+        List.iter (fun succ -> traverse_rec succ) (successors_instr node))
+    else ()
+  in
+  traverse_rec f.fn_entrypoint;
+  print_code !code;
+  {
+    fn_sig = f.fn_sig;
+    fn_params = f.fn_params;
+    fn_stacksize = f.fn_stacksize;
+    fn_code = !code;
+    fn_entrypoint = f.fn_entrypoint;
+  }
+
 (** Insert a new node in the CFG *)
 let insert_node code inst ins_target entry =
   let new_pos = n2pi () in
@@ -737,36 +777,43 @@ let lazy_optim f =
   (* TODO gourdinl add a real CompCert pass here *)
   (*let open StrengthRedExamples in*)
   (*let f = Renumber.transf_function example_knoop in*)
+  (*debug_flag := true;*)
+  let f_synth =
+    Renumber.transf_function (insert_synthetic_nodes f)
+  in
+  (*let f_synth = f in*)
+  let preds = make_predecessors f_synth.fn_code successors_instr in
+  (*debug_flag := false;*)
+
   let open LICMaux in
   let lil =
     PTree.elements
-      (let _, _, l = inner_loops f in
+      (let _, _, l = inner_loops f_synth in
        l)
   in
-  let preds = make_predecessors f.fn_code successors_instr in
 
   init_loop_tbls lil;
-  analyse_inner_loops f vars_body_node lil;
+  analyse_inner_loops f_synth vars_body_node lil;
   (*debug_flag := true;*)
   debug "Start debug SRproto...\n";
   print_loop_vars ();
-  analyse_whole_function f detect_constants;
-  analyse_whole_function f update_cands;
+  analyse_whole_function f_synth detect_constants;
+  analyse_whole_function f_synth update_cands;
   print_constants ();
   print_candidates ();
   (*debug_flag := false;*)
-  dataflow_analysis f preds;
+  dataflow_analysis f_synth preds;
   (*debug_flag := true;*)
-  (*print_predicates f map_example_knoop_nbr check_example_knoop_result;*)
-  print_predicates f (fun i -> i) (fun _ -> ());
-  find_last_node_reg (PTree.elements f.fn_code);
-  print_code f.fn_code;
-  let code_sr, entry_sr = rewrite_graph f preds in
+  (*print_predicates f_synth map_example_knoop_nbr check_example_knoop_result;*)
+  print_predicates f_synth (fun i -> i) (fun _ -> ());
+  find_last_node_reg (PTree.elements f_synth.fn_code);
+  print_code f_synth.fn_code;
+  let code_sr, entry_sr = rewrite_graph f_synth preds in
   let f' =
     {
-      fn_sig = f.fn_sig;
-      fn_params = f.fn_params;
-      fn_stacksize = f.fn_stacksize;
+      fn_sig = f_synth.fn_sig;
+      fn_params = f_synth.fn_params;
+      fn_stacksize = f_synth.fn_stacksize;
       fn_code = code_sr;
       fn_entrypoint = entry_sr;
     }
