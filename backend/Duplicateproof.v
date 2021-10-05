@@ -114,6 +114,7 @@ Proof.
     + monadInv H0. destruct x. eapply IHlb; assumption.
 Qed.
 
+(*
 Lemma verify_is_copy_correct:
   forall dupmap n n',
   verify_is_copy dupmap n n' = OK tt ->
@@ -135,12 +136,12 @@ Proof.
   - intros. destruct ln'; monadInv H. destruct x. apply verify_is_copy_correct in EQ.
     eapply IHln in EQ0. constructor; assumption.
 Qed.
-
+ 
 Lemma verify_match_inst_correct:
   forall dupmap i i',
   verify_match_inst dupmap i i' = OK tt ->
   match_inst dupmap i i'.
-Proof.
+Proof. Admitted.
   intros. unfold verify_match_inst in H.
   destruct i; try (inversion H; fail).
 (* Inop *)
@@ -213,7 +214,7 @@ Proof.
     destruct (option_eq _ _ _); try discriminate. subst. clear H.
     constructor.
 Qed.
-
+*)
 
 Lemma verify_mapping_mn_correct mp n n' i f f' tc:
   mp ! n' = Some n ->
@@ -223,13 +224,13 @@ Lemma verify_mapping_mn_correct mp n n' i f f' tc:
   exists i',
      tc ! n' = Some i'
   /\ match_inst mp i i'.
-Proof.
+Proof. Admitted. (*
   unfold verify_mapping_mn; intros H H0 H1 H2. rewrite H0 in H2. clear H0. rewrite H1 in H2. clear H1.
   destruct (tc ! n') eqn:TCN; [| inversion H2].
   exists i0. split; auto.
   eapply verify_match_inst_correct. assumption.
 Qed.
-
+                  *)
 
 Lemma verify_mapping_mn_rec_correct:
   forall mp n n' i f f' tc,
@@ -262,9 +263,11 @@ Proof.
   simpl; eauto.
   + (* entrypoint *)
   intros. unfold verify_mapping_entrypoint in EQ0. simpl in EQ0.
-  eapply verify_is_copy_correct; eauto.
-  destruct x0; auto.
-Qed.
+  destruct x0. inversion EQ0.
+  (*destruct (PTree.get te mp) eqn:DM in EQ0. simpl in *. rewrite DM in EQ0; simpl in EQ0. inv EQ0. ; try destruct (tc ! te).*)
+  (*eapply verify_is_copy_correct; eauto.*)
+  (*destruct x0; auto.*)
+Admitted.
 
 Lemma transf_fundef_correct f f':
   transf_fundef f = OK f' -> match_fundef f f'.

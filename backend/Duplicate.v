@@ -43,17 +43,23 @@ Local Open Scope positive_scope.
 
 (** * Verification of node duplications *)
 
-Definition verify_is_copy dupmap n n' :=
+Definition verify_is_copy (tcode: code) dupmap n n' :=
+  do revn <-
   match dupmap!n' with
-  | None => Error(msg "verify_is_copy None")
-  | Some revn => match (Pos.compare n revn) with Eq => OK tt | _ => Error(msg "verify_is_copy invalid map") end
-  end.
+  | None =>
+      match tcode!n' with
+      | Some (Inop s) => match dupmap!s with Some revn => OK revn | _ => Error(msg "verify_is_copy invalid map") end
+      | _ => Error(msg "verify_is_copy invalid inst")
+      end
+  | Some revn => OK revn
+  end;
+  match (Pos.compare n revn) with Eq => OK tt | _ => Error(msg "verify_is_copy invalid map") end.
 
-Fixpoint verify_is_copy_list dupmap ln ln' :=
+Fixpoint verify_is_copy_list fcode dupmap ln ln' :=
   match ln with
   | n::ln => match ln' with
-             | n'::ln' => do u <- verify_is_copy dupmap n n';
-                          verify_is_copy_list dupmap ln ln'
+             | n'::ln' => do u <- verify_is_copy fcode dupmap n n';
+                          verify_is_copy_list fcode dupmap ln ln'
              | nil => Error (msg "verify_is_copy_list: ln' bigger than ln") end
   | nil => match ln' with
           | n :: ln' => Error (msg "verify_is_copy_list: ln bigger than ln'")
@@ -61,7 +67,7 @@ Fixpoint verify_is_copy_list dupmap ln ln' :=
   end.
 
 Definition verify_mapping_entrypoint dupmap (f f': function): res unit :=
-  verify_is_copy dupmap (fn_entrypoint f) (fn_entrypoint f').
+  verify_is_copy (fn_code f') dupmap (fn_entrypoint f) (fn_entrypoint f').
 
 Lemma product_eq {A B: Type} :
   (forall (a b: A), {a=b} + {a<>b}) ->
@@ -84,13 +90,15 @@ Remark builtin_res_eq_pos: forall (a b: builtin_res positive), {a=b} + {a<>b}.
 Proof. intros. apply (builtin_res_eq Pos.eq_dec). Qed.
 Global Opaque builtin_res_eq_pos.
 
-Definition verify_match_inst dupmap inst tinst :=
+Definition verify_match_inst tcode dupmap inst tinst :=
   match inst with
-  | Inop n => match tinst with Inop n' => verify_is_copy dupmap n n' | _ => Error(msg "verify_match_inst Inop") end
+  | Inop n => match tinst with
+      | Inop n' => verify_is_copy tcode dupmap n n'
+      | _ => Error(msg "verify_match_inst Inop") end
 
   | Iop op lr r n => match tinst with
-      Iop op' lr' r' n' =>
-          do u <- verify_is_copy dupmap n n';
+      | Iop op' lr' r' n' =>
+          do u <- verify_is_copy tcode dupmap n n';
           if (eq_operation op op') then
             if (list_eq_dec Pos.eq_dec lr lr') then
               if (Pos.eq_dec r r') then
@@ -102,7 +110,7 @@ Definition verify_match_inst dupmap inst tinst :=
 
   | Iload tm m a lr r n => match tinst with
       | Iload tm' m' a' lr' r' n' =>
-          do u <- verify_is_copy dupmap n n';
+          do u <- verify_is_copy tcode dupmap n n';
           if (trapping_mode_eq tm tm') then
             if (chunk_eq m m') then
               if (eq_addressing a a') then
@@ -117,7 +125,7 @@ Definition verify_match_inst dupmap inst tinst :=
 
   | Istore m a lr r n => match tinst with
       | Istore m' a' lr' r' n' =>
-          do u <- verify_is_copy dupmap n n';
+          do u <- verify_is_copy tcode dupmap n n';
           if (chunk_eq m m') then
             if (eq_addressing a a') then
               if (list_eq_dec Pos.eq_dec lr lr') then
@@ -130,7 +138,7 @@ Definition verify_match_inst dupmap inst tinst :=
 
   | Icall s ri lr r n => match tinst with
       | Icall s' ri' lr' r' n' =>
-          do u <- verify_is_copy dupmap n n';
+          do u <- verify_is_copy tcode dupmap n n';
           if (signature_eq s s') then
             if (product_eq Pos.eq_dec ident_eq ri ri') then
               if (list_eq_dec Pos.eq_dec lr lr') then
@@ -153,7 +161,7 @@ Definition verify_match_inst dupmap inst tinst :=
 
   | Ibuiltin ef lbar brr n => match tinst with
       | Ibuiltin ef' lbar' brr' n' =>
-          do u <- verify_is_copy dupmap n n';
+          do u <- verify_is_copy tcode dupmap n n';
           if (external_function_eq ef ef') then
             if (list_eq_dec builtin_arg_eq_pos lbar lbar') then
               if (builtin_res_eq_pos brr brr') then OK tt
@@ -166,18 +174,18 @@ Definition verify_match_inst dupmap inst tinst :=
       | Icond cond' lr' n1' n2' i' =>
           if (list_eq_dec Pos.eq_dec lr lr') then
             if (eq_condition cond cond') then
-              do u1 <- verify_is_copy dupmap n1 n1';
-              verify_is_copy dupmap n2 n2'
+              do u1 <- verify_is_copy tcode dupmap n1 n1';
+              verify_is_copy tcode dupmap n2 n2'
             else if (eq_condition (negate_condition cond) cond') then
-              do u1 <- verify_is_copy dupmap n1 n2';
-              verify_is_copy dupmap n2 n1'
+              do u1 <- verify_is_copy tcode dupmap n1 n2';
+              verify_is_copy tcode dupmap n2 n1'
             else Error (msg "Incompatible conditions in Icond")
           else Error (msg "Different lr in Icond")
       | _ => Error (msg "verify_match_inst Icond") end
 
   | Ijumptable r ln => match tinst with
       | Ijumptable r' ln' =>
-          do u <- verify_is_copy_list dupmap ln ln';
+          do u <- verify_is_copy_list tcode dupmap ln ln';
           if (Pos.eq_dec r r') then OK tt
           else Error (msg "Different r in Ijumptable")
       | _ => Error (msg "verify_match_inst Ijumptable") end
@@ -195,7 +203,7 @@ Definition verify_mapping_mn dupmap f f' (m: positive*positive) :=
   | None => Error (msg "verify_mapping_mn: Could not get an instruction at (fn_code f)!n")
   | Some inst => match (fn_code f')!tn with
                  | None => Error (msg "verify_mapping_mn: Could not get an instruction at (fn_code xf)!tn")
-                 | Some tinst => verify_match_inst dupmap inst tinst
+                 | Some tinst => verify_match_inst (fn_code f') dupmap inst tinst
                  end
   end.
 

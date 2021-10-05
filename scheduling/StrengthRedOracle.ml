@@ -778,42 +778,41 @@ let lazy_optim f =
   (*let open StrengthRedExamples in*)
   (*let f = Renumber.transf_function example_knoop in*)
   (*debug_flag := true;*)
-  let f_synth =
-    Renumber.transf_function (insert_synthetic_nodes f)
-  in
-  (*let f_synth = f in*)
-  let preds = make_predecessors f_synth.fn_code successors_instr in
+  (*let f_synth =*)
+    (*Renumber.transf_function (insert_synthetic_nodes f)*)
+  (*in*)
+  let preds = make_predecessors f.fn_code successors_instr in
   (*debug_flag := false;*)
 
   let open LICMaux in
   let lil =
     PTree.elements
-      (let _, _, l = inner_loops f_synth in
+      (let _, _, l = inner_loops f in
        l)
   in
 
   init_loop_tbls lil;
-  analyse_inner_loops f_synth vars_body_node lil;
+  analyse_inner_loops f vars_body_node lil;
   (*debug_flag := true;*)
   debug "Start debug SRproto...\n";
   print_loop_vars ();
-  analyse_whole_function f_synth detect_constants;
-  analyse_whole_function f_synth update_cands;
+  analyse_whole_function f detect_constants;
+  analyse_whole_function f update_cands;
   print_constants ();
   print_candidates ();
   (*debug_flag := false;*)
-  dataflow_analysis f_synth preds;
+  dataflow_analysis f preds;
   (*debug_flag := true;*)
-  (*print_predicates f_synth map_example_knoop_nbr check_example_knoop_result;*)
-  print_predicates f_synth (fun i -> i) (fun _ -> ());
-  find_last_node_reg (PTree.elements f_synth.fn_code);
-  print_code f_synth.fn_code;
-  let code_sr, entry_sr = rewrite_graph f_synth preds in
+  (*print_predicates f map_example_knoop_nbr check_example_knoop_result;*)
+  print_predicates f (fun i -> i) (fun _ -> ());
+  find_last_node_reg (PTree.elements f.fn_code);
+  print_code f.fn_code;
+  let code_sr, entry_sr = rewrite_graph f preds in
   let f' =
     {
-      fn_sig = f_synth.fn_sig;
-      fn_params = f_synth.fn_params;
-      fn_stacksize = f_synth.fn_stacksize;
+      fn_sig = f.fn_sig;
+      fn_params = f.fn_params;
+      fn_stacksize = f.fn_stacksize;
       fn_code = code_sr;
       fn_entrypoint = entry_sr;
     }
