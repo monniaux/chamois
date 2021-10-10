@@ -843,92 +843,11 @@ Qed.
 Global Opaque hrs_sreg_set hrexec_store.
 Local Hint Resolve hrs_sreg_set_correct: wlp.
 
-(* transfer *)
-
 Lemma ok_hrset_red_sreg ctx r rsv hrs:
   ris_ok ctx (ris_sreg_set hrs (red_PTree_set r rsv hrs))
   <-> (ris_ok ctx hrs).
 Proof.
    split; destruct 1; econstructor; simpl in *; eauto.
-Qed.
-
-Fixpoint transfer_hrs (inputs: list reg) (hrs: ristate): ?? ristate :=
-  match inputs with
-  | nil => RET {| ris_smem := hrs.(ris_smem);
-                  ris_input_init := false;
-                  ok_rsval := hrs.(ok_rsval);
-                  ris_sreg:= PTree.empty _
-               |}
-  | r::l =>
-      DO hrs' <~ transfer_hrs l hrs;;
-      DO sv <~ hrs_sreg_get hrs r;;
-      RET (ris_sreg_set hrs' (red_PTree_set r sv hrs'))
-  end.
-
-Lemma ok_transfer_hrs ctx inputs hrs:
-  WHEN transfer_hrs inputs hrs ~> hrs' THEN
-  ris_ok ctx hrs'
-  <-> (ris_ok ctx hrs).
-Proof.
-  induction inputs as [|r l]; simpl; wlp_simplify;
-  try (inv H; econstructor; eauto; fail).
-  + apply H0; rewrite <- ok_hrset_red_sreg; eauto.
-  + rewrite ok_hrset_red_sreg; auto.
-Qed.
-Local Hint Resolve ok_transfer_hrs: wlp.
-
-Lemma transfer_hrs_correct ctx inputs hrs sis:
-  WHEN transfer_hrs inputs hrs ~> hrs' THEN
-  ris_refines ctx hrs sis ->
-  ris_refines ctx hrs' (transfer_sis inputs sis).
-Proof.
-  unfold transfer_hrs;
-  induction inputs as [|r l]; wlp_simplify.
-  inversion H.
-  + constructor.
-    * erewrite ok_transfer_sis; split; intros X.
-      - constructor; simpl; rewrite OK_EQUIV in X; inv X; assumption.
-      - rewrite OK_EQUIV; constructor; inv X; assumption.
-    * intros X; inv X; simpl; apply MEM_EQ; constructor; auto.
-    * simpl. unfold ris_sreg_get.
-      intros;rewrite PTree.gempty. simpl; auto.
-  + constructor.
-    * erewrite ok_hrset_red_sreg; eauto.
-      inv H2. rewrite <- OK_EQUIV.
-      erewrite !ok_transfer_sis; reflexivity.
-    * intros X; inversion X; simpl in *.
-      rewrite ok_hrset_red_sreg in X.
-      inv H2; rewrite MEM_EQ; auto.
-    * simpl; intros X r0. inversion H2.
-      rewrite ok_hrset_red_sreg in X.
-      erewrite red_PTree_set_refines; eauto.
-      destruct (Pos.eq_dec); auto.
-      inv H1. rewrite ok_transfer_sis in OK_EQUIV.
-      rewrite <- OK_EQUIV, OK_EQUIV0 in X.
-      erewrite H0; eauto.
-Qed.
-
-Definition tr_hrs := poly_tr (fun f tbl or => transfer_hrs (Regset.elements (pre_inputs f tbl or))).
-
-Local Hint Resolve transfer_hrs_correct ok_transfer_hrs: core.
-Local Opaque transfer_hrs.
-
-Lemma ok_tr_hrs ctx fi hrs:
-  WHEN tr_hrs (cf ctx) fi hrs ~> hrs' THEN
-  ris_ok ctx hrs'
-  <-> (ris_ok ctx hrs).
-Proof.
-   destruct fi; simpl; eauto.
-Qed.
-
-Lemma tr_hrs_correct ctx fi hrs sis:
-  WHEN tr_hrs (cf ctx) fi hrs ~> hrs' THEN
-  ris_refines ctx hrs sis ->
-  ris_refines ctx hrs' (tr_sis (cf ctx) fi sis).
-Proof.
-  unfold tr_hrs, poly_tr; destruct fi; wlp_simplify;
-  exploit transfer_hrs_correct; eauto.
-  Unshelve. all: auto.
 Qed.
 
 Fixpoint hbuiltin_arg (hrs: ristate) (arg : builtin_arg reg): ?? builtin_arg sval := 
@@ -1042,12 +961,11 @@ Proof.
   try inversion REF; try erewrite H; eauto.
 Qed.
 
-Fixpoint hrexec_rec f ib hrs (k: ristate -> ?? rstate): ?? rstate := 
+Fixpoint hrexec_rec ib hrs (k: ristate -> ?? rstate): ?? rstate := 
   match ib with
   | BF fin _ =>
       DO sfv <~ hrexec_final_sfv fin hrs;;
-      DO hrs' <~ tr_hrs f fin hrs;;
-      RET (Rfinal hrs' sfv)
+      RET (Rfinal hrs sfv)
   (* basic instructions *)
   | Bnop _ => k hrs
   | Bop op args dst _ =>
@@ -1061,21 +979,21 @@ Fixpoint hrexec_rec f ib hrs (k: ristate -> ?? rstate): ?? rstate :=
       k next
  (* composed instructions *)
   | Bseq ib1 ib2 =>
-      hrexec_rec f ib1 hrs (fun hrs2 => hrexec_rec f ib2 hrs2 k)
+      hrexec_rec ib1 hrs (fun hrs2 => hrexec_rec ib2 hrs2 k)
   | Bcond cond args ifso ifnot _ =>
       DO res <~ cbranch_expanse hrs cond args;;
       let (cond, vargs) := res in
-      DO ifso <~ hrexec_rec f ifso hrs k;;
-      DO ifnot <~ hrexec_rec f ifnot hrs k;;
+      DO ifso <~ hrexec_rec ifso hrs k;;
+      DO ifnot <~ hrexec_rec ifnot hrs k;;
       RET (Rcond cond vargs ifso ifnot)
   end
   .
 
-Definition hrexec f ib :=
+Definition hrexec ib :=
   DO init <~ hrs_init;;
-  hrexec_rec f ib init (fun _ => RET Rabort).
+  hrexec_rec ib init (fun _ => RET Rabort).
 
-Local Hint Resolve exec_final_refpreserv ok_tr_hrs: core.
+Local Hint Resolve exec_final_refpreserv: core.
 Local Hint Constructors rst_refines: core.
 
 Lemma hrexec_rec_correct1 ctx ib: 
@@ -1090,18 +1008,17 @@ Lemma hrexec_rec_correct1 ctx ib:
     rst_refines ctx rst (k sis))
   hrs sis lsis sfv st
   (REF: ris_refines ctx hrs sis)
-  (EXEC: sexec_rec (cf ctx) ib sis k = st)
+  (EXEC: sexec_rec ib sis k = st)
   (SOUT: get_soutcome ctx st = Some (sout lsis sfv))
   (OK: si_ok ctx lsis),
-  WHEN hrexec_rec (cf ctx) ib hrs rk ~> rst THEN
+  WHEN hrexec_rec ib hrs rk ~> rst THEN
   rst_refines ctx rst st.
 Proof.
   induction ib; try (wlp_simplify; try (eapply CONT; eauto); fail).
   - (* BF *)
-    wlp_simplify; exploit tr_hrs_correct; eauto.
+    wlp_simplify; eauto.
     intros; constructor; auto.
-    intros X; apply H0 in X.
-    exploit hrexec_final_sfv_correct; eauto.
+    intros; exploit hrexec_final_sfv_correct; eauto.
   - (* Bseq *)
     wlp_simplify.
     eapply IHib1. 3-7: eauto.
@@ -1114,7 +1031,7 @@ Proof.
       eapply sexec_rec_okpreserv with (ib:=(Bcond cond args ib1 ib2 iinfo)); simpl; eauto.
     }
     exploit (Refcond ctx (fst exta) cond (snd exta) (list_sval_inj (map sis args)) exta0 exta1
-              (sexec_rec (cf ctx) ib1 sis k) (sexec_rec (cf ctx) ib2 sis k));
+              (sexec_rec ib1 sis k) (sexec_rec ib2 sis k));
     exploit H; eauto; intros SEVAL; auto.
     all:
       simpl in SOUT; generalize SOUT; clear SOUT;
@@ -1124,10 +1041,10 @@ Proof.
 Qed.
 
 Lemma hrexec_correct1 ctx ib sis sfv:
-  get_soutcome ctx (sexec (cf ctx) ib) = Some (sout sis sfv) ->
+  get_soutcome ctx (sexec ib) = Some (sout sis sfv) ->
   (si_ok ctx sis) ->
-  WHEN hrexec (cf ctx) ib ~> rst THEN
-  rst_refines ctx rst (sexec (cf ctx) ib).
+  WHEN hrexec ib ~> rst THEN
+  rst_refines ctx rst (sexec ib).
 Proof.
   unfold sexec; intros; wlp_simplify.
   eapply hrexec_rec_correct1; eauto; simpl; congruence.
@@ -1141,7 +1058,7 @@ Lemma hrexec_rec_okpreserv ctx ib:
     ris_ok ctx lhrs ->
     ris_ok ctx hrs)
   hrs lhrs rfv,
-  WHEN hrexec_rec (cf ctx) ib hrs k ~> rst THEN
+  WHEN hrexec_rec ib hrs k ~> rst THEN
   get_routcome ctx rst = Some (rout lhrs rfv) ->
   ris_ok ctx lhrs ->
   ris_ok ctx hrs.
@@ -1174,17 +1091,16 @@ Lemma hrexec_rec_correct2 ctx ib:
     rst_refines ctx rst (k sis))
   hrs sis lhrs rfv
   (REF: ris_refines ctx hrs sis),
-  WHEN hrexec_rec (cf ctx) ib hrs rk ~> rst THEN
+  WHEN hrexec_rec ib hrs rk ~> rst THEN
   get_routcome ctx rst = Some (rout lhrs rfv) ->
   ris_ok ctx lhrs ->
-  rst_refines ctx rst (sexec_rec (cf ctx) ib sis k).
+  rst_refines ctx rst (sexec_rec ib sis k).
 Proof.
   induction ib; try (wlp_simplify; fail).
   - (* BF *)
-    wlp_simplify; exploit tr_hrs_correct; eauto.
+    wlp_simplify; eauto.
     intros; constructor; auto.
-    intros X; apply H0 in X.
-    exploit hrexec_final_sfv_correct; eauto.
+    intros X; exploit hrexec_final_sfv_correct; eauto.
   - (* Bnop *) wlp_simplify; eapply CONT; eauto.
   - (* Bseq *)
     wlp_simplify.
@@ -1197,7 +1113,7 @@ Proof.
       simpl in H2; generalize H2; inversion_SOME b0; destruct b0; try_simplify_someHyps.
     }
     exploit (Refcond ctx (fst exta) cond (snd exta) (list_sval_inj (map sis args)) exta0 exta1
-              (sexec_rec (cf ctx) ib1 sis k) (sexec_rec (cf ctx) ib2 sis k));
+              (sexec_rec ib1 sis k) (sexec_rec ib2 sis k));
     exploit H; eauto; intros SEVAL; auto.
     all:
       simpl in H2; generalize H2; clear H2;
@@ -1208,10 +1124,10 @@ Proof.
 Qed.
 
 Lemma hrexec_correct2 ctx ib hrs rfv:
-  WHEN hrexec (cf ctx) ib ~> rst THEN
+  WHEN hrexec ib ~> rst THEN
   get_routcome ctx rst = Some (rout hrs rfv) ->
   (ris_ok ctx hrs) ->
-  rst_refines ctx rst (sexec (cf ctx) ib).
+  rst_refines ctx rst (sexec ib).
 Proof.
   unfold hrexec; intros; wlp_simplify.
   eapply hrexec_rec_correct2; eauto; simpl;
@@ -1447,8 +1363,8 @@ Definition simu_check_single (f1 f2: function) (ibf1 ibf2: iblock_info): ?? unit
   DO hC_hsmem <~ hCons hSMEM;;
   let hrexec := hrexec hC_sval.(hC) hC_list_hsval.(hC) hC_hsmem.(hC) in
   (* performing the hash-consed executions *)
-  DO hst1 <~ hrexec f1 ibf1.(entry);;
-  DO hst2 <~ hrexec f2 ibf2.(entry);;
+  DO hst1 <~ hrexec ibf1.(entry);;
+  DO hst2 <~ hrexec ibf2.(entry);;
   (* comparing the executions *)
   rst_simu_check hst1 hst2.
 

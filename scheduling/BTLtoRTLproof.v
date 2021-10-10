@@ -286,7 +286,7 @@ Qed.
 Lemma final_simu_except_goto sp dupmap stack stack' f f' rs1 m1 pc1 fin t s
   (STACKS : list_forall2 match_stackframes stack stack')
   (TRANSF : match_function dupmap f f')
-  (FS : final_step tid ge stack f sp rs1 m1 fin t s)
+  (FS : final_step ge stack f sp rs1 m1 fin t s)
   (i : instruction)
   (ATpc1 : (RTL.fn_code f') ! pc1 = Some i)
   (MF : match_final_inst dupmap fin i)
@@ -332,7 +332,7 @@ Lemma iblock_step_simulation sp dupmap stack stack' f f' ib rs0 m0 rs1 m1 pc0 fi
   (TRANSF: match_function dupmap f f')
   (IBIS: iblock_istep ge sp rs0 m0 ib rs1 m1 (Some fin))
   (MIB : match_iblock dupmap (RTL.fn_code f') true pc0 ib None)
-  (FS : final_step tid ge stack f sp rs1 m1 fin t s)
+  (FS : final_step ge stack f sp rs1 m1 fin t s)
   : exists s', plus RTL.step tge (RTL.State stack' f' sp pc0 rs0 m0) t s' /\ match_states s s'.
 Proof.
   intros; exploit iblock_istep_simulation; eauto.
@@ -353,7 +353,7 @@ Proof.
 Qed.
 
 Theorem plus_simulation s1 t s1':
-  step tid ge s1 t s1' ->
+  step ge s1 t s1' ->
   forall s2 (MS: match_states s1 s2),
   exists s2',
      plus RTL.step tge s2 t s2'
@@ -384,22 +384,14 @@ Proof.
     + inv H1. econstructor; eauto.
 Qed.
 
-Theorem transf_program_correct_cfg:
-  forward_simulation (BTLmatchRTL.cfgsem prog) (RTL.semantics tprog).
+Theorem transf_program_correct:
+  forward_simulation (BTL.sem prog) (RTL.semantics tprog).
 Proof.
   eapply forward_simulation_plus with match_states.
   - eapply senv_preserved.
   - eapply transf_initial_states.
   - eapply transf_final_states.
   - eapply plus_simulation.
-Qed.
-
-Theorem transf_program_correct:
-  forward_simulation (BTL.fsem prog) (RTL.semantics tprog).
-Proof.
-  eapply compose_forward_simulations.
-  - eapply fsem2cfgsem.
-  - eapply transf_program_correct_cfg.
 Qed.
 
 End RTL_SIMULATES_BTL.

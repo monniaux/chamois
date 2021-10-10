@@ -117,16 +117,6 @@ Qed.
 
 Let ctx := Sctx f1 f2 pge tpge symbols_preserved_rev sp0 rs0 m0.
 
-Lemma str_regs_equiv sfv1 sfv2 rs:
-  sfv_simu ctx sfv1 sfv2 ->
-  match_function f1 f2 ->
-  str_regs (cf (bctx1 ctx)) sfv1 rs = str_regs (cf (bctx2 ctx)) sfv2 rs.
-Proof.
-  intros SFV MF; inv MF.
-  inv SFV; simpl;
-  erewrite equiv_input_regs_tr_inputs; auto.
-Qed.
-
 Lemma sfind_function_preserved ros1 ros2 fd:
   svident_simu ctx ros1 ros2 ->
   sfind_function (bctx1 ctx) ros1 = Some fd ->
@@ -167,22 +157,18 @@ Proof.
   inversion EQSFV; subst; inversion SF; subst.
   - (* goto *)
     exploit (run_sem_sstate (bctx2 ctx) st' sis2 EQSFV2); eauto.
-    + erewrite <- str_regs_equiv; simpl; eauto.
     + econstructor.
     + intros SST2. eexists; split; eauto.
       econstructor; simpl; eauto.
-      erewrite equiv_input_regs_tr_inputs; eauto.
   - (* call *)
     exploit sfind_function_preserved; eauto. intros (fd' & SFIND & FUND).
     exploit (run_sem_sstate (bctx2 ctx) st' sis2 EQSFV2); eauto.
-    + erewrite <- str_regs_equiv; eauto.
     + econstructor; eauto.
       * apply function_sig_translated; auto.
       * erewrite <- ARGS; eauto.
     + intros SST2. eexists; split; eauto.
       econstructor; simpl; eauto.
-      * erewrite equiv_input_regs_tr_inputs; eauto.
-        repeat (econstructor; eauto).
+      * repeat (econstructor; eauto).
       * apply transf_fundef_correct; auto.
   - (* tailcall *)
     exploit sfind_function_preserved; eauto. intros (fd' & SFIND & FUND).
@@ -196,7 +182,6 @@ Proof.
       apply transf_fundef_correct; auto.
   - (* builtin *)
     exploit (run_sem_sstate (bctx2 ctx) st' sis2 EQSFV2); eauto.
-    + erewrite <- str_regs_equiv; simpl; eauto.
     + econstructor.
       * eapply eval_builtin_sargs_preserved.
         eapply senv_preserved.
@@ -207,15 +192,12 @@ Proof.
         eapply senv_preserved.
     + intros SST2. eexists; split; eauto.
       econstructor; simpl; eauto.
-      erewrite equiv_input_regs_tr_inputs; eauto.
   - (* jumptable *)
     exploit (run_sem_sstate (bctx2 ctx) st' sis2 EQSFV2); eauto.
-    + erewrite <- str_regs_equiv; simpl; eauto.
     + econstructor; eauto.
       rewrite <- VAL; auto.
     + intros SST2. eexists; split; eauto.
       econstructor; simpl; eauto.
-      erewrite equiv_input_regs_tr_inputs; eauto.
   - (* return *)
     exploit (run_sem_sstate (bctx2 ctx) st' sis2 EQSFV2); eauto.
     + econstructor; eauto.
@@ -228,12 +210,12 @@ Proof.
 Qed.
 
 Theorem symbolic_simu_correct stk1 stk2 ibf1 ibf2 s t:
-  sstate_simu ctx (sexec f1 ibf1.(entry)) (sexec f2 ibf2.(entry)) ->
-  iblock_step tr_inputs (sge1 ctx) stk1 f1 (ssp ctx) (srs0 ctx) (sm0 ctx) ibf1.(entry) t s ->
+  sstate_simu ctx (sexec ibf1.(entry)) (sexec ibf2.(entry)) ->
+  iblock_step (sge1 ctx) stk1 f1 (ssp ctx) (srs0 ctx) (sm0 ctx) ibf1.(entry) t s ->
   list_forall2 match_stackframes stk1 stk2 ->
   match_function f1 f2 ->
   exists s',
-    iblock_step tr_inputs (sge2 ctx) stk2 f2 (ssp ctx) (srs0 ctx) (sm0 ctx) ibf2.(entry) t s'
+    iblock_step (sge2 ctx) stk2 f2 (ssp ctx) (srs0 ctx) (sm0 ctx) ibf2.(entry) t s'
     /\ match_states s s'.
 Proof.
   unfold sstate_simu.
@@ -248,16 +230,6 @@ Proof.
 Qed.
 
 End SYMBOLIC_CTX.
-
-Lemma tr_inputs_eqregs_list f tbl: forall rs rs' r' ores,
-  (forall r : positive, rs # r = rs' # r) ->
-  (tr_inputs f tbl ores rs) # r' =
-  (tr_inputs f tbl ores rs') # r'.
-Proof.
-  induction tbl as [|pc tbl IHtbl];
-  intros; destruct ores; simpl;
-  rewrite !tr_inputs_get; autodestruct.
-Qed.
 
 Lemma find_function_eqregs rs rs' ros fd:
   (forall r : positive, rs # r = rs' # r) ->
@@ -294,7 +266,7 @@ Proof.
     * rewrite !Regmap.gso; auto.
 Qed.
 
-Local Hint Resolve equiv_stack_refl tr_inputs_eqregs_list find_function_eqregs eqregs_update: core.
+Local Hint Resolve equiv_stack_refl find_function_eqregs eqregs_update: core.
 
 Lemma iblock_istep_eqregs_None sp ib: forall rs m rs' rs1 m1
   (EQREGS: forall r, rs # r = rs' # r)
@@ -329,9 +301,9 @@ Qed.
 
 Lemma iblock_step_eqregs stk sp f ib: forall rs rs' m t s
   (EQREGS: forall r, rs # r = rs' # r)
-  (STEP: iblock_step tr_inputs tpge stk f sp rs m ib t s),
+  (STEP: iblock_step tpge stk f sp rs m ib t s),
   exists s',
-    iblock_step tr_inputs tpge stk f sp rs' m ib t s'
+    iblock_step tpge stk f sp rs' m ib t s'
     /\ equiv_state s s'.
 Proof.
   induction ib; intros;
@@ -371,14 +343,14 @@ Proof.
 Qed.
 
 Lemma iblock_step_simulation stk1 stk2 f1 f2 sp rs rs' m ibf t s1 pc
-  (STEP: iblock_step tr_inputs pge stk1 f1 sp rs m ibf.(entry) t s1)
+  (STEP: iblock_step pge stk1 f1 sp rs m ibf.(entry) t s1)
   (PC: (fn_code f1) ! pc = Some ibf)
   (EQREGS: forall r : positive, rs # r = rs' # r)
   (STACKS: list_forall2 match_stackframes stk1 stk2)
   (TRANSF: match_function f1 f2)
   :exists ibf' s2,
     (fn_code f2) ! pc = Some ibf'
-    /\ iblock_step tr_inputs tpge stk2 f2 sp rs' m ibf'.(entry) t s2
+    /\ iblock_step tpge stk2 f2 sp rs' m ibf'.(entry) t s2
     /\ match_states s1 s2.
 Proof.
   exploit symbolic_simu_ok; eauto. intros (ib2 & PC' & SYMBS).
@@ -392,10 +364,10 @@ Qed.
 Local Hint Constructors step: core.
 
 Theorem step_simulation s1 s1' t s2
-  (STEP: step tr_inputs pge s1 t s1')
+  (STEP: step pge s1 t s1')
   (MS: match_states s1 s2)
   :exists s2',
-    step tr_inputs tpge s2 t s2'
+    step tpge s2 t s2'
   /\ match_states s1' s2'.
 Proof.
   destruct STEP as [stack ibf f sp n rs m t s PC STEP | | | ]; inv MS.
@@ -422,7 +394,7 @@ Proof.
 Qed.
 
 Theorem transf_program_correct:
-  forward_simulation (fsem prog) (fsem tprog).
+  forward_simulation (sem prog) (sem tprog).
 Proof.
   eapply forward_simulation_step with match_states; simpl; eauto. (* lock-step with respect to match_states *)
   - eapply senv_preserved.

@@ -358,19 +358,14 @@ Proof.
   unfold sexec_store. rewrite ok_set_mem. intuition.
 Qed.
 
-Lemma si_ok_tr_okpreserv ctx fi sis: si_ok ctx (tr_sis (cf ctx) fi sis) -> si_ok ctx sis.
-Proof.
-  unfold tr_sis. intros OK; inv OK. simpl in *. intuition.
-Qed.
-
 (* These lemmas are very bad for eauto: we put them into a dedicated basis. *)
-Local Hint Resolve si_ok_tr_okpreserv si_ok_op_okpreserv si_ok_load_okpreserv si_ok_store_okpreserv: sis_ok.
+Local Hint Resolve si_ok_op_okpreserv si_ok_load_okpreserv si_ok_store_okpreserv: sis_ok.
 
 Lemma sexec_rec_okpreserv ctx ib: 
   forall k
   (CONT: forall sis lsis sfv, get_soutcome ctx (k sis) = Some (sout lsis sfv) ->  si_ok ctx lsis -> si_ok ctx sis)
   sis lsis sfv
-  (SOUT: get_soutcome ctx (sexec_rec (cf ctx) ib sis k) = Some (sout lsis sfv))
+  (SOUT: get_soutcome ctx (sexec_rec ib sis k) = Some (sout lsis sfv))
   (OK: si_ok ctx lsis)
   ,si_ok ctx sis.
 Proof.
@@ -381,37 +376,6 @@ Proof.
   - intros k CONT sis lsis sfv.
     do 2 autodestruct; eauto.
 Qed.
-
-(* an alternative tr_sis *)
-
-Definition transfer_sis (inputs: list reg) (sis:sistate): sistate :=
-   {| si_pre := fun ctx => (sis.(si_pre) ctx /\ forall r, eval_sval ctx (sis.(si_sreg) r) <> None);
-      si_sreg := transfer_sreg inputs sis;
-      si_smem := sis.(si_smem) |}.
-
-Lemma ok_transfer_sis ctx inputs sis:
-  si_ok ctx (transfer_sis inputs sis)
-  <-> (si_ok ctx sis).
-Proof.
-  unfold transfer_sis. induction inputs as [|r l]; simpl.
-  + split; destruct 1; econstructor; simpl in *; intuition eauto. congruence.
-  + split.
-    * destruct 1; econstructor; simpl in *; intuition eauto.
-    * intros X; generalize X. rewrite <- IHl in X; clear IHl.
-      intros [PRE SMEM SREG].
-      econstructor; simpl; eauto.
-      intros r0;  destruct (Pos.eq_dec r r0); try congruence.
-      intros H; eapply OK_SREG; eauto.
-Qed.
-
-Definition alt_tr_sis := poly_tr (fun f tbl or => transfer_sis (Regset.elements (pre_inputs f tbl or))).
-
-Lemma tr_sis_alt_def f fi sis:
-  alt_tr_sis f fi sis = tr_sis f fi sis.
-Proof.
-  unfold tr_sis, str_inputs. destruct fi; simpl; auto.
-Qed.
-
 
 (** * Refinement of the symbolic execution (e.g. refinement of [sexec] into [rexec]).
 
@@ -627,81 +591,11 @@ Proof.
     * rewrite PTree.gso; eauto.
 Qed.
 
-Fixpoint transfer_ris (inputs: list reg) (ris:ristate): ristate :=
-  match inputs with
-  | nil =>   {| ris_smem := ris.(ris_smem);
-                ris_input_init := false;
-                ok_rsval := ris.(ok_rsval);
-                ris_sreg:= PTree.empty _
-             |}
-  | r::l => rseto_sreg r (ris_sreg_get ris r) (transfer_ris l ris)
-  end.
-
-Lemma ok_transfer_ris ctx inputs ris:
-  ris_ok ctx (transfer_ris inputs ris)
-  <-> (ris_ok ctx ris).
-Proof.
-  induction inputs as [|r l]; simpl.
-  + split; destruct 1; econstructor; simpl in *; intuition eauto.
-  + rewrite ok_rseto_sreg. auto.
-Qed.
-
-Lemma transfer_ris_correct ctx inputs ris sis:
-  ris_refines ctx ris sis ->
-  ris_refines ctx (transfer_ris inputs ris) (transfer_sis inputs sis).
-Proof.
-  destruct 1; intros.
-  induction inputs as [|r l].
-  + econstructor; eauto.
-    * erewrite ok_transfer_sis, ok_transfer_ris; eauto.
-    * erewrite ok_transfer_ris; eauto.
-    * erewrite ok_transfer_ris; simpl; unfold ris_sreg_get; simpl; eauto.
-      intros; rewrite PTree.gempty. simpl; auto.
-  + econstructor; eauto.
-    * erewrite ok_transfer_sis, ok_transfer_ris; eauto.
-    * erewrite ok_transfer_ris; simpl.
-      intros; erewrite MEM_EQ. 2: eauto.
-      - unfold transfer_sis; simpl; eauto.
-      - rewrite ok_transfer_ris; simpl; eauto.
-    * erewrite ok_transfer_ris; simpl.
-      intros H r0.
-      erewrite REG_EQ. 2: eapply rseto_reg_correct; eauto.
-      - unfold set_sreg; simpl; auto.
-        destruct (Pos.eq_dec _ _); simpl; auto.
-      - intros. rewrite REG_EQ0; auto. apply OK_SREG; tauto.
-      - rewrite ok_rseto_sreg, ok_transfer_ris. auto.
-Qed.
-
-Definition tr_ris := poly_tr (fun f tbl or => transfer_ris (Regset.elements (pre_inputs f tbl or))).
-
-Local Hint Resolve transfer_ris_correct ok_transfer_ris: core.
-Local Opaque transfer_ris.
-
-Lemma ok_tr_ris ctx fi ris:
-  ris_ok ctx (tr_ris (cf ctx) fi ris)
-  <-> (ris_ok ctx ris).
-Proof.
-   destruct fi; simpl; eauto.
-Qed.
-
-Lemma ris_ok_tr_okpreserv ctx fi ris: ris_ok ctx (tr_ris (cf ctx) fi ris) -> ris_ok ctx ris.
-Proof.
-  rewrite ok_tr_ris; auto.
-Qed.
-
-Lemma tr_ris_correct ctx fi ris sis:
-  ris_refines ctx ris sis ->
-  ris_refines ctx (tr_ris (cf ctx) fi ris) (tr_sis (cf ctx) fi sis).
-Proof.
-  intros REF. rewrite <- tr_sis_alt_def.
-  destruct fi; simpl; eauto.
-Qed.
-
 (** RAFFINEMENT EXEC SYMBOLIQUE **)
 
-Fixpoint rexec_rec f ib ris (k: ristate -> rstate): rstate := 
+Fixpoint rexec_rec ib ris (k: ristate -> rstate): rstate := 
   match ib with
-  | BF fin _ => Rfinal (tr_ris f fin ris) (sexec_final_sfv fin ris)
+  | BF fin _ => Rfinal ris (sexec_final_sfv fin ris)
   (* basic instructions *)
   | Bnop _ => k ris
   | Bop op args res _ => k (rexec_op op args res ris)
@@ -709,19 +603,19 @@ Fixpoint rexec_rec f ib ris (k: ristate -> rstate): rstate :=
   | Bstore chunk addr args src _ => k (rexec_store chunk addr args src ris)
  (* composed instructions *)
   | Bseq ib1 ib2 =>
-      rexec_rec f ib1 ris (fun ris2 => rexec_rec f ib2 ris2 k)
+      rexec_rec ib1 ris (fun ris2 => rexec_rec ib2 ris2 k)
   | Bcond cond args ifso ifnot _ =>
       let args := list_sval_inj (List.map ris args) in
-      let ifso := rexec_rec f ifso ris k in
-      let ifnot := rexec_rec f ifnot ris k in
+      let ifso := rexec_rec ifso ris k in
+      let ifnot := rexec_rec ifnot ris k in
       Rcond cond args ifso ifnot
   end
   .
 
-Definition rexec f ib := rexec_rec f ib ris_init (fun _ => Rabort).
+Definition rexec ib := rexec_rec ib ris_init (fun _ => Rabort).
 
 
-Local Hint Resolve ris_init_correct exec_final_refpreserv tr_ris_correct ris_ok_tr_okpreserv
+Local Hint Resolve ris_init_correct exec_final_refpreserv
   rexec_op_correct rexec_load_correct rexec_store_correct: core.
 
 Local Hint Constructors rst_refines: core.
@@ -732,10 +626,10 @@ Lemma rexec_rec_correct1 ctx ib:
   (CONT: forall ris sis lsis sfv st, ris_refines ctx ris sis -> k sis = st -> get_soutcome ctx (k sis) = Some (sout lsis sfv) -> si_ok ctx lsis -> rst_refines ctx (rk ris) (k sis))
   ris sis lsis sfv st
   (REF: ris_refines ctx ris sis)
-  (EXEC: sexec_rec (cf ctx) ib sis k = st)
+  (EXEC: sexec_rec ib sis k = st)
   (SOUT: get_soutcome ctx st = Some (sout lsis sfv))
   (OK: si_ok ctx lsis)
-  , rst_refines ctx (rexec_rec (cf ctx) ib ris rk) st.
+  , rst_refines ctx (rexec_rec ib ris rk) st.
 Proof.
   induction ib; simpl; try (intros; subst; eauto; fail).
   - (* seq *)
@@ -757,9 +651,9 @@ Proof.
 Qed.
 
 Lemma rexec_correct1 ctx ib sis sfv:
-  get_soutcome ctx (sexec (cf ctx) ib) = Some (sout sis sfv) ->
+  get_soutcome ctx (sexec ib) = Some (sout sis sfv) ->
   (si_ok ctx sis) ->
-  rst_refines ctx (rexec (cf ctx) ib) (sexec (cf ctx) ib).
+  rst_refines ctx (rexec ib) (sexec ib).
 Proof.
   unfold sexec; intros; eapply rexec_rec_correct1; eauto; simpl; congruence.
 Qed.
@@ -792,7 +686,7 @@ Lemma rexec_rec_okpreserv ctx ib:
   forall k
   (CONT: forall ris lris rfv, get_routcome ctx (k ris) = Some (rout lris rfv) ->  ris_ok ctx lris -> ris_ok ctx ris)
   ris lris rfv
-  (ROUT: get_routcome ctx (rexec_rec (cf ctx) ib ris k) = Some (rout lris rfv))
+  (ROUT: get_routcome ctx (rexec_rec ib ris k) = Some (rout lris rfv))
   (OK: ris_ok ctx lris)
   ,ris_ok ctx ris.
 Proof.
@@ -810,10 +704,10 @@ Lemma rexec_rec_correct2 ctx ib:
   (CONT: forall ris sis lris rfv st, ris_refines ctx ris sis -> rk ris = st -> get_routcome ctx (rk ris) = Some (rout lris rfv) -> ris_ok ctx lris -> rst_refines ctx (rk ris) (k sis))
   ris sis lris rfv st
   (REF: ris_refines ctx ris sis)
-  (EXEC: rexec_rec (cf ctx) ib ris rk = st)
+  (EXEC: rexec_rec ib ris rk = st)
   (SOUT: get_routcome ctx st = Some (rout lris rfv))
   (OK: ris_ok ctx lris)
-  , rst_refines ctx st (sexec_rec (cf ctx) ib sis k).
+  , rst_refines ctx st (sexec_rec ib sis k).
 Proof.
   induction ib; simpl; try (intros; subst; eauto; fail).
   - (* seq *)
@@ -834,15 +728,15 @@ Proof.
 Qed.
 
 Lemma rexec_correct2 ctx ib ris rfv:
-  get_routcome ctx (rexec (cf ctx) ib) = Some (rout ris rfv) ->
+  get_routcome ctx (rexec ib) = Some (rout ris rfv) ->
   (ris_ok ctx ris) ->
-  rst_refines ctx (rexec (cf ctx) ib) (sexec (cf ctx) ib).
+  rst_refines ctx (rexec ib) (sexec ib).
 Proof.
   unfold rexec; intros; eapply rexec_rec_correct2; eauto; simpl; congruence.
 Qed.
 
 Theorem rexec_simu_correct f1 f2 ib1 ib2:
-  rst_simu (rexec f1 ib1) (rexec f2 ib2) ->
+  rst_simu (rexec ib1) (rexec ib2) ->
   symbolic_simu f1 f2 ib1 ib2.
 Proof.
   intros SIMU ctx.

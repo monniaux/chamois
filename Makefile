@@ -158,7 +158,7 @@ BACKEND=\
 
 SCHEDULING= \
   BTL.v BTLmatchRTL.v BTLtoRTL.v BTLtoRTLproof.v RTLtoBTL.v RTLtoBTLproof.v \
-  BTL_Livecheck.v BTL_Scheduler.v BTL_Schedulerproof.v\
+  BTL_Scheduler.v BTL_Schedulerproof.v\
 	BTL_SEtheory.v BTL_SEsimuref.v BTL_SEimpl.v
 
 # C front-end modules (in cfrontend/)

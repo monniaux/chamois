@@ -233,12 +233,8 @@ Qed.
 (** * Matching relation on functions *)
 
 (* we simply switch [f] and [tf] in the usual way *)
-Record match_function dupmap (f:RTL.function) (tf: BTL.function): Prop := {
-  matchRTL:> BTLmatchRTL.match_function dupmap tf f;
-  liveness_ok: liveness_ok_function tf;
-}.
-
-Local Hint Resolve matchRTL: core.
+Definition match_function dupmap (f:RTL.function) (tf: BTL.function): Prop :=
+  BTLmatchRTL.match_function dupmap tf f.
 
 Inductive match_fundef: RTL.fundef -> BTL.fundef -> Prop :=
   | match_Internal dupmap f f': match_function dupmap f f' -> match_fundef (Internal f) (Internal f')
@@ -255,9 +251,8 @@ Lemma transf_function_correct f f':
   transf_function f = OK f' -> exists dupmap, match_function dupmap f f'.
 Proof.
   unfold transf_function; unfold bind. repeat autodestruct.
-  intros LIVE VER _ _ X. inv X. eexists; econstructor.
-  - eapply verify_function_correct; simpl; eauto.
-  - unfold liveness_ok_function; destruct u0; auto.
+  intros VER _ _ X. inv X. eexists.
+  eapply verify_function_correct; simpl; eauto.
 Qed.
 
 Lemma transf_fundef_correct f f':
@@ -529,7 +524,7 @@ Lemma match_strong_state_simu
   (MSS2 : match_strong_state dupmap st st' f f' sp rs2 m2 rs0 m0 pcB0 pcR0 pcR2 ib2 ib0 false)
   (MES  : measure ib2 < n)
   : exists (oib' : option iblock),
-      (exists s2', step tid tge (State st' f' sp pcB0 rs0 m0) E0 s2'
+      (exists s2', step tge (State st' f' sp pcB0 rs0 m0) E0 s2'
           /\ match_states oib' s1' s2')
           \/ (omeasure oib' < n /\ t=E0
           /\ match_states oib' s1' (State st' f' sp pcB0 rs0 m0)).
@@ -545,7 +540,6 @@ Proof.
     eexists; left; eexists; split; eauto.
     repeat econstructor; eauto.
     apply iblock_istep_run_equiv in BTL_RUN; eauto.
-    econstructor.
   - (* Others *)
     exists (Some ib2); right; split.
     simpl; auto.
@@ -558,7 +552,7 @@ Lemma opt_simu_intro
   (MSTRONG : match_strong_state dupmap st st' f f' sp rs m rs0 m0 pcB0 pcR0 pcR1 ib ib0 isfst)
   (NGOTO : is_goto ib = false)
   : exists (oib' : option iblock),
-     (exists s2', step tid tge (State st' f' sp pcB0 rs0 m0) t s2' /\ match_states oib' s1' s2')
+     (exists s2', step tge (State st' f' sp pcB0 rs0 m0) t s2' /\ match_states oib' s1' s2')
   \/ (omeasure oib' < omeasure (Some ib) /\ t=E0 /\ match_states oib' s1' (State st' f' sp pcB0 rs0 m0)).
 Proof.
   inv MSTRONG; subst. inv MIB.
@@ -680,7 +674,7 @@ Theorem opt_simu s1 t s1' oib s2:
  RTL.step ge s1 t s1' ->
  match_states oib s1 s2 ->
  exists (oib' : option iblock),
-     (exists s2', step tid tge s2 t s2' /\ match_states oib' s1' s2')
+     (exists s2', step tge s2 t s2' /\ match_states oib' s1' s2')
   \/ (omeasure oib' < omeasure oib /\ t=E0 /\ match_states oib' s1' s2) 
  .
 Proof.
@@ -716,10 +710,10 @@ Qed.
 
 Local Hint Resolve plus_one star_refl: core.
 
-Theorem transf_program_correct_cfg:
-  forward_simulation (RTL.semantics prog) (BTLmatchRTL.cfgsem tprog).
+Theorem transf_program_correct:
+  forward_simulation (RTL.semantics prog) (BTL.sem tprog).
 Proof.
-  eapply (Forward_simulation (L1:=RTL.semantics prog) (L2:=cfgsem tprog) (ltof _ omeasure) match_states).
+  eapply (Forward_simulation (L1:=RTL.semantics prog) (L2:=BTL.sem tprog) (ltof _ omeasure) match_states).
   constructor 1; simpl.
   - apply well_founded_ltof.
   - eapply transf_initial_states.
@@ -729,30 +723,6 @@ Proof.
     + repeat eexists; eauto.
     + subst. repeat eexists; eauto.
   - eapply senv_preserved.
-Qed.
-
-Theorem all_fundef_liveness_ok b f:
-  Genv.find_funct_ptr tge b = Some f -> liveness_ok_fundef f.
-Proof.
-  unfold match_prog, match_program in TRANSL.
-  unfold Genv.find_funct_ptr, tge; simpl; intro X.
-  destruct (Genv.find_def_match_2 TRANSL b) as [|f0 y H]; try congruence.
-  destruct y as [tf0|]; try congruence.
-  inversion X as [H1]. subst. clear X.
-  remember (@Gfun fundef unit f) as f2.
-  destruct H as [ctx' f1 f2 H0|]; try congruence.
-  inversion Heqf2 as [H2]. subst; clear Heqf2.
-  exploit transf_fundef_correct; eauto.
-  destruct f; econstructor.
-  inv H1; eapply liveness_ok; eauto.
-Qed.
-
-Theorem transf_program_correct:
-  forward_simulation (RTL.semantics prog) (BTL.fsem tprog).
-Proof.
-  eapply compose_forward_simulations.
-  - eapply transf_program_correct_cfg.
-  - eapply cfgsem2fsem. apply all_fundef_liveness_ok.
 Qed.
 
 End BTL_SIMULATES_RTL.
