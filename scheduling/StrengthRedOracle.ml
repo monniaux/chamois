@@ -87,6 +87,8 @@ let transp_dst dst ckind =
   | Mult2 (_, c1, c2) | Any2 (_, c1, c2) ->
       (not (P.( = ) (get_rid_id c1) dst)) && not (P.( = ) (get_rid_id c2) dst)
   | Any1 (_, c) -> not (P.( = ) (get_rid_id c) dst)
+  | Load (_, _, _, rids) ->
+      List.for_all (fun arg -> not (P.( = ) arg dst)) (args_of_rids rids)
   | _ -> true
 
 let rec transp_list args ck_set =
@@ -94,18 +96,16 @@ let rec transp_list args ck_set =
   | [] -> true
   | p :: l -> transp_dst p ck_set && transp_list l ck_set
 
-let transp_inst ckind = function
-  | Inop _
-  | Istore (_, _, _, _, _)
-  | Icond (_, _, _, _, _)
-  | Itailcall (_, _, _)
-  | Ijumptable (_, _)
-  | Ireturn _ ->
-      true
+let transp_inst ckind i =
+  let cancel_tp_load =
+    not (is_memory_dependent_candidate ckind &&
+       is_writing_memory i) in
+  match i with
   | Iop (_, _, dst, _) | Iload (_, _, _, _, dst, _) | Icall (_, _, _, dst, _) ->
-      transp_dst dst ckind
+      transp_dst dst ckind && cancel_tp_load
   | Ibuiltin (_, _, bdst, _) ->
-      transp_list (AST.params_of_builtin_res bdst) ckind
+      transp_list (AST.params_of_builtin_res bdst) ckind && cancel_tp_load
+  | _ -> cancel_tp_load
 
 (** SRTransp or Transp predicate depending on [p], returns a tuple where fst
  * is tp/srtp and snd is the injuring predicate (in the SR case only). *)
@@ -399,6 +399,18 @@ let build_cand2 op r1 r2 =
     Mult2 (op, c1, c2))
   else Any2 (op, c1, c2)
 
+let build_cand_load tm chk addr args =
+  let rids =
+    List.fold_right
+      (fun arg lcand ->
+        let is_lv_arg =
+          Option.is_some (Hashtbl.find_opt constants (Const arg))
+        in
+        cand_of_var arg is_lv_arg :: lcand)
+      args []
+  in
+  Load (tm, chk, addr, rids)
+
 let insert_cand cand pc =
   match Hashtbl.find_opt candidates cand with
   | None -> Hashtbl.replace candidates cand (mk_cand pc)
@@ -413,6 +425,9 @@ let update_cands f pc = function
   | Iop (op, [ r1; r2 ], _, _) ->
       debug "update_cands: two operands...\n";
       let cand = build_cand2 op r1 r2 in
+      insert_cand cand pc
+  | Iload (tm, chk, addr, args, _, _) ->
+      let cand = build_cand_load tm chk addr args in
       insert_cand cand pc
   | _ -> ()
 
@@ -652,8 +667,19 @@ let replace_original_occurences code cand dst =
         code := PTree.set cand_pos repl_inst !code)
     (PSet.elements cand.lhs_s)
 
+let build_vaux dst ins_target = function
+  | Mult2 (op, c1, c2) | Any2 (op, c1, c2) ->
+      Iop (op, args_of_rids [ c1; c2 ], dst, ins_target)
+  | Any1 (op, c) -> Iop (op, [ get_rid_id c ], dst, ins_target)
+  | Any0 op -> Iop (op, [], dst, ins_target)
+  | Load (tm, chk, addr, rids) ->
+      debug_flag := true;
+      debug "CMLOAD\n";
+      debug_flag := false;
+      Iload (tm, chk, addr, args_of_rids rids, dst, ins_target)
+
 (** Aux function for code motion *)
-let code_motion count_rep code new_entry cand op args dst =
+let code_motion count_rep code new_entry ckind cand dst =
   let insertR2_bv = get_predicate_cand cand InsertR2 in
   (* For each node *)
   Bitv.iteri_true
@@ -664,7 +690,7 @@ let code_motion count_rep code new_entry cand op args dst =
       debug "CMREP\n";
       debug_flag := false;
       (* Make an auxiliary variable holding the candidate *)
-      let vaux = Iop (op, args, dst, ins_target) in
+      let vaux = build_vaux dst ins_target ckind in
       insert_node code vaux ins_target new_entry)
     insertR2_bv
 
@@ -719,13 +745,9 @@ let rewrite_graph f preds =
           if !is_SR && is_SR_candidate ckind then
             strength_reduction count_rep f preds code new_entry cand op c1 c2
               dst
-          else
-            code_motion count_rep code new_entry cand op
-              [ get_rid_id c1; get_rid_id c2 ]
-              dst
-      | Any1 (op, c) ->
-          code_motion count_rep code new_entry cand op [ get_rid_id c ] dst
-      | Any0 op -> code_motion count_rep code new_entry cand op [] dst);
+          else code_motion count_rep code new_entry ckind cand dst
+      | Any1 (_, _) | Any0 _ | Load (_, _, _, _) ->
+          code_motion count_rep code new_entry ckind cand dst);
       replace_original_occurences code cand dst)
     candidates;
   (!code, !new_entry)
@@ -739,11 +761,11 @@ let lazy_optim f =
   (*let f = Renumber.transf_function example_knoop in*)
   (*debug_flag := true;*)
   (*let f_synth =*)
-    (*Renumber.transf_function (insert_synthetic_nodes f)*)
+  (*Renumber.transf_function (insert_synthetic_nodes f)*)
   (*in*)
   let preds = make_predecessors f.fn_code successors_instr in
-  (*debug_flag := false;*)
 
+  (*debug_flag := false;*)
   let open LICMaux in
   let lil =
     PTree.elements
