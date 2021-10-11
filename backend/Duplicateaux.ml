@@ -1143,11 +1143,11 @@ let insert_synth_nodes f =
   let preds = ref (Kildall.make_predecessors f.fn_code successors_instr)
   and code = ref f.fn_code
   and visited = ref (PTree.map (fun _ _ -> false) f.fn_code)
-  (*and entry = n2pi ()*)
-  (*and new_inst = Inop (f.fn_entrypoint)*)
+  and entry = n2pi ()
+  and new_inst = Inop (f.fn_entrypoint)
   and revmap = ref (make_identity_ptree f.fn_code) in
   (*and enode = get_some @@ PTree.get f.fn_entrypoint f.fn_code in*)
-  (* TODO code := PTree.set entry new_inst !code;*)
+  code := PTree.set entry new_inst !code;
   (*let esucc = List.hd (successors_instr enode) in*)
   (*debug "entry=%d, phi(entry)=%d\n" (P.to_int f.fn_entrypoint) (P.to_int (get_some @@ PTree.get f.fn_entrypoint !revmap));*)
   let rec traverse_rec pc =
@@ -1176,4 +1176,4 @@ let insert_synth_nodes f =
   traverse_rec f.fn_entrypoint;
   print_code !code;
   (*debug_flag := false;*)
-  ((!code, f.fn_entrypoint), !revmap)
+  ((!code, entry), !revmap)

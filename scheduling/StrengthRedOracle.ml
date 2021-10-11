@@ -617,46 +617,6 @@ let get_update_assignment upd_op_fct pc h nv sz =
 
 (** #CFG manipulation functions *)
 
-(** TODO gourdinl: do this using duplicate... *)
-let insert_synthetic_nodes f =
-  find_last_node_reg (PTree.elements f.fn_code);
-  let preds = ref (make_predecessors f.fn_code successors_instr)
-  and code = ref f.fn_code
-  and visited = ref (PTree.map (fun _ _ -> false) f.fn_code) in
-  print_code !code;
-  let rec traverse_rec pc =
-    if not (get_some @@ PTree.get pc !visited) then (
-      visited := PTree.set pc true !visited;
-      let preds_list =
-        match PTree.get pc !preds with Some l -> l | None -> []
-      in
-      debug "Visiting node %d\n" (p2i pc);
-      if List.length preds_list > 1 then (
-        debug "It has more than one pred\n";
-        debug "Inserting synth node at %d\n" (p2i (n2p()));
-        List.iter
-          (fun pred ->
-            let new_pos = n2pi () and new_node = Inop pc in
-            code := PTree.set new_pos new_node !code;
-            let ipred = get_some @@ PTree.get pred f.fn_code in
-            let new_inst = change_successor pc new_pos ipred in
-            code := PTree.set pred new_inst !code)
-          preds_list;
-        preds := PTree.remove pc !preds);
-        let node = get_some @@ PTree.get pc f.fn_code in
-        List.iter (fun succ -> traverse_rec succ) (successors_instr node))
-    else ()
-  in
-  traverse_rec f.fn_entrypoint;
-  print_code !code;
-  {
-    fn_sig = f.fn_sig;
-    fn_params = f.fn_params;
-    fn_stacksize = f.fn_stacksize;
-    fn_code = !code;
-    fn_entrypoint = f.fn_entrypoint;
-  }
-
 (** Insert a new node in the CFG *)
 let insert_node code inst ins_target entry =
   let new_pos = n2pi () in
