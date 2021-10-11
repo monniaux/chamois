@@ -50,6 +50,8 @@ PARTIAL, (Option "optim_move_loop_invariants"), NoRequire, (Some "CSE3 for LICM"
 PARTIAL, (Option "optim_move_loop_invariants"), NoRequire, (Some "Redundancy elimination for LICM"), "Deadcode";
 TOTAL, (Option "all_loads_nontrap"), Require, None, "Allnontrap";
 PARTIAL, Always, Require, (Some "Unused globals"), "Unusedglob";
+PARTIAL, Always, NoRequire, (Some "Synthetic nodes insertion"), "Syntheticnodes";
+TOTAL, Always, Require, (Some "Renumbering for LCM/LSR"), "Renumber";
 |];;
 
 let post_rtl_passes =
