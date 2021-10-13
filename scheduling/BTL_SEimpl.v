@@ -1380,7 +1380,7 @@ Qed.
 Global Opaque simu_check_single.
 Global Hint Resolve simu_check_single_correct: wlp.
 
-Program Definition aux_simu_check (f1 f2: function) (ibf1 ibf2: iblock_info): ?? bool :=
+Program Definition aux_simu_check (f1 f2: function) (ibf1 ibf2: iblock_info) (gluing_invariants: invmap): ?? bool :=
    DO r <~ 
      (TRY 
        simu_check_single f1 f2 ibf1 ibf2;; 
@@ -1394,8 +1394,8 @@ Obligation 1.
   split; wlp_simplify. discriminate.
 Qed.
 
-Lemma aux_simu_check_correct (f1 f2: function) (ibf1 ibf2: iblock_info):
-  WHEN aux_simu_check f1 f2 ibf1 ibf2 ~> b THEN
+Lemma aux_simu_check_correct (f1 f2: function) (ibf1 ibf2: iblock_info) (gluing_invariants: invmap):
+  WHEN aux_simu_check f1 f2 ibf1 ibf2 gluing_invariants ~> b THEN
   b=true -> symbolic_simu f1 f2 ibf1.(entry) ibf2.(entry).
 Proof.
   unfold aux_simu_check; wlp_simplify.
@@ -1406,18 +1406,18 @@ Qed.
 
 Import UnsafeImpure.
 
-Definition simu_check (f1 f2: function) (ibf1 ibf2: iblock_info): res unit := 
-  match unsafe_coerce (aux_simu_check f1 f2 ibf1 ibf2) with
+Definition simu_check (f1 f2: function) (ibf1 ibf2: iblock_info) (gluing_invariants: invmap): res unit := 
+  match unsafe_coerce (aux_simu_check f1 f2 ibf1 ibf2 gluing_invariants) with
   | Some true => OK tt
   | _ => Error (msg "simu_check has failed")
   end.
 
-Lemma simu_check_correct f1 f2 ibf1 ibf2:
-  simu_check f1 f2 ibf1 ibf2 = OK tt ->
+Lemma simu_check_correct f1 f2 ibf1 ibf2 gluing_invariants:
+  simu_check f1 f2 ibf1 ibf2 gluing_invariants = OK tt ->
   symbolic_simu f1 f2 ibf1.(entry) ibf2.(entry).
 Proof.
   unfold simu_check.
-  destruct (unsafe_coerce (aux_simu_check f1 f2 ibf1 ibf2)) as [[|]|] eqn:Hres; simpl; try discriminate.
+  destruct (unsafe_coerce (aux_simu_check f1 f2 ibf1 ibf2 gluing_invariants)) as [[|]|] eqn:Hres; simpl; try discriminate.
   intros; eapply aux_simu_check_correct; eauto.
   eapply unsafe_coerce_not_really_correct; eauto.
 Qed.

@@ -319,11 +319,13 @@ let compute_liveins n ibf btl =
   in
   traverse_rec ibf.entry
 
-let mk_gluing_invariants liveregs gluing_inv =
-  Regset.fold
-    (fun reg ptree ->
-      PTree.set reg (Sinput (reg, HConsingDefs.unknown_hid)) ptree)
-    liveregs gluing_inv
+let mk_gluing_invariants n liveregs gluing_inv =
+  let submap = ref (PMap.init (Sundef HConsingDefs.unknown_hid)) in
+  submap := Regset.fold
+    (fun reg pmap ->
+      PMap.set reg (Sinput (reg, HConsingDefs.unknown_hid)) pmap)
+    liveregs !submap;
+  PTree.set n !submap gluing_inv
 
 let do_schedule btl elts =
   let gluing_inv = ref PTree.empty in
@@ -331,7 +333,7 @@ let do_schedule btl elts =
     | [] -> btl
     | (n, ibf) :: blks ->
         compute_liveins n ibf btl;
-        gluing_inv := mk_gluing_invariants ibf.input_regs !gluing_inv;
+        gluing_inv := mk_gluing_invariants n ibf.input_regs !gluing_inv;
         let code_exp = expanse n ibf btl in
         let ibf_exp = get_some @@ PTree.get n code_exp in
         let code_nt = turn_all_loads_nontrap n ibf_exp code_exp in

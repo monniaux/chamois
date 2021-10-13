@@ -44,6 +44,8 @@ with smem :=
   | Sstore (sm: smem) (chunk:memory_chunk) (addr:addressing) (lsv:list_sval) (srce: sval) (hid: hashcode)
 .
 
+Definition invmap := PTree.t (PMap.t sval).
+
 Scheme sval_mut := Induction for sval Sort Prop
 with list_sval_mut := Induction for list_sval Sort Prop
 with smem_mut := Induction for smem Sort Prop.

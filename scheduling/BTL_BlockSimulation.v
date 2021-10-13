@@ -5,7 +5,7 @@ Require Import RTL Op Registers OptionMonad BTL.
 Require Import Errors Linking BTL_SEtheory BTL_SEimpl.
 
 (** External oracle *)
-Axiom oracletosplit: BTL.function -> BTL.code * (PTree.t sval).
+Axiom oracletosplit: BTL.function -> BTL.code * invmap.
 
 Extract Constant oracletosplit => "BTL_Scheduleraux.btl_scheduler".
 
@@ -72,14 +72,14 @@ Qed.
 
 Local Open Scope error_monad_scope.
 
-Fixpoint check_symbolic_simu_rec (f1 f2: BTL.function) (lpc: list node): res unit :=
+Fixpoint check_symbolic_simu_rec (f1 f2: BTL.function) (lpc: list node) (gluing_invariants: invmap): res unit :=
   match lpc with
   | nil => OK tt
   | pc :: lpc' =>
       match (fn_code f1)!pc, (fn_code f2)!pc with
       | Some ibf1, Some ibf2 =>
-          do _ <- simu_check f1 f2 ibf1 ibf2;
-          check_symbolic_simu_rec f1 f2 lpc'
+          do _ <- simu_check f1 f2 ibf1 ibf2 gluing_invariants;
+          check_symbolic_simu_rec f1 f2 lpc' gluing_invariants
       | _, _ => Error (msg "check_symbolic_simu_rec: code tree mismatch")
       end
   end.
@@ -107,22 +107,22 @@ Proof.
 Qed.
 Global Opaque erase_input_regs.
 
-Definition check_symbolic_simu (f1 f2: BTL.function): res unit :=
-  check_symbolic_simu_rec f1 f2 (List.map (fun elt => fst elt) (PTree.elements (fn_code f1))).
+Definition check_symbolic_simu (f1 f2: BTL.function) (gluing_invariants: invmap): res unit :=
+  check_symbolic_simu_rec f1 f2 (List.map (fun elt => fst elt) (PTree.elements (fn_code f1))) gluing_invariants.
 
 Definition transf_function (f: BTL.function) :=
   let (tc, gi) := oracletosplit f in
   let tf := BTL.mkfunction (fn_sig f) (fn_params f) (fn_stacksize f) tc (fn_entrypoint f) in
   let tf' := erase_input_regs f tf in
-  do _ <- check_symbolic_simu f tf';
+  do _ <- check_symbolic_simu f tf' gi;
   OK tf'.
 
-Lemma check_symbolic_simu_rec_correct lpc: forall f1 f2 x,
-  check_symbolic_simu_rec f1 f2 lpc = OK x ->
+Lemma check_symbolic_simu_rec_correct lpc: forall f1 f2 x gluing_invariants,
+  check_symbolic_simu_rec f1 f2 lpc gluing_invariants = OK x ->
   forall pc ib1, (fn_code f1)!pc = Some ib1 /\ In pc lpc ->
        exists ib2, (fn_code f2)!pc = Some ib2 /\ symbolic_simu f1 f2 (entry ib1) (entry ib2).
 Proof.
-  induction lpc; simpl; intros f1 f2 x X pc ib1 (PC & HIN); try contradiction.
+  induction lpc; simpl; intros f1 f2 x gi X pc ib1 (PC & HIN); try contradiction.
   destruct HIN; subst.
   - rewrite PC in X; destruct ((fn_code f2)!pc); monadInv X.
     exists i; split; auto. destruct x0. eapply simu_check_correct; eauto.
@@ -130,8 +130,8 @@ Proof.
     eapply IHlpc; eauto.
 Qed.
 
-Lemma check_symbolic_simu_correct x f1 f2:
-  check_symbolic_simu f1 f2 = OK x ->
+Lemma check_symbolic_simu_correct x f1 f2 gluing_invariants:
+  check_symbolic_simu f1 f2 gluing_invariants = OK x ->
   forall pc ib1, (fn_code f1)!pc = Some ib1 ->
        exists ib2, (fn_code f2)!pc = Some ib2 /\ symbolic_simu f1 f2 (entry ib1) (entry ib2).
 Proof.
@@ -140,9 +140,9 @@ Proof.
   apply PTree.elements_correct in PC. eapply (in_map fst) in PC; auto.
 Qed.
 
-Lemma check_symbolic_simu_input_equiv x f1 f2:
+Lemma check_symbolic_simu_input_equiv x f1 f2 gluing_invariants:
   transf_function f1 = OK f2 ->
-  check_symbolic_simu f1 f2 = OK x -> equiv_input_regs f1 f2.
+  check_symbolic_simu f1 f2 gluing_invariants = OK x -> equiv_input_regs f1 f2.
 Proof.
   unfold transf_function; intros TRANSF X; destruct (oracletosplit f1); monadInv TRANSF.
   exploit erase_input_regs_correct; eauto.
