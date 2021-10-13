@@ -406,7 +406,7 @@ Definition sem (p: program) :=
 
 (* * Comparing BTL semantics modulo extensionality of [regset].
 
-NB: This is at least used in BTL_SEtheory (and probably in the future BTL_SchedulerProof).
+NB: This is at least used in BTL_SEtheory (and probably in the future BTL_BlockSimulationproof).
 
 *)
 Inductive equiv_stackframe: stackframe -> stackframe -> Prop :=

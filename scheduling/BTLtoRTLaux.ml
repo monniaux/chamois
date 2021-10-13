@@ -7,7 +7,7 @@ open DebugPrint
 open PrintBTL
 open BTLcommonaux
 open BTLtypes
-open BTLRenumber
+open BTL_Renumber
 
 let get_inumb iinfo = P.of_int iinfo.inumb
 

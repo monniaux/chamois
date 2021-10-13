@@ -1050,7 +1050,7 @@ Definition bctx1 {f1 f2} (ctx: simu_proof_context f1 f2):= Bctx ctx.(sge1) f1 ct
 Definition bctx2 {f1 f2} (ctx: simu_proof_context f1 f2):= Bctx ctx.(sge2) f2 ctx.(ssp) ctx.(srs0) ctx.(sm0).
 
 (* NOTE: we need to mix semantical simulation and syntactic definition on [sfval] in order to abstract 
-         the [match_states] of BTL_Schedulerproof.
+         the [match_states] of BTL_BlockSimulationproof.
 
   Indeed, the [match_states] involves [match_function] in [match_stackframe].
   And, here, we aim to define a notion of simulation for defining [match_function].

@@ -1,7 +1,7 @@
 Require Import AST Linking Values Maps Globalenvs Smallstep Registers.
 Require Import Coqlib Maps Events Errors Op OptionMonad.
 Require Import RTL BTL BTL_SEtheory.
-Require Import BTLmatchRTL BTL_Scheduler.
+Require Import BTLmatchRTL BTL_BlockSimulation.
 
 Definition match_prog (p tp: program) :=
   match_program (fun _ f tf => transf_fundef f = OK tf) eq p tp.
@@ -49,7 +49,7 @@ Lemma transf_function_correct f f':
   transf_function f = OK f' -> match_function f f'.
 Proof.
   unfold transf_function. intros H.
-  assert (OH: transf_function f = OK f') by auto. destruct (scheduler f); monadInv H.
+  assert (OH: transf_function f = OK f') by auto. destruct (oracletosplit f); monadInv H.
   econstructor; eauto.
   eapply check_symbolic_simu_input_equiv; eauto.
   eapply check_symbolic_simu_correct; eauto.
