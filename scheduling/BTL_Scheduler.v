@@ -5,7 +5,7 @@ Require Import RTL Op Registers OptionMonad BTL.
 Require Import Errors Linking BTL_SEtheory BTL_SEimpl.
 
 (** External oracle *)
-Axiom scheduler: BTL.function -> BTL.code.
+Axiom scheduler: BTL.function -> BTL.code * (PTree.t sval).
 
 Extract Constant scheduler => "BTLScheduleraux.btl_scheduler".
 
@@ -111,7 +111,8 @@ Definition check_symbolic_simu (f1 f2: BTL.function): res unit :=
   check_symbolic_simu_rec f1 f2 (List.map (fun elt => fst elt) (PTree.elements (fn_code f1))).
 
 Definition transf_function (f: BTL.function) :=
-  let tf := BTL.mkfunction (fn_sig f) (fn_params f) (fn_stacksize f) (scheduler f) (fn_entrypoint f) in
+  let (tc, gi) := scheduler f in
+  let tf := BTL.mkfunction (fn_sig f) (fn_params f) (fn_stacksize f) tc (fn_entrypoint f) in
   let tf' := erase_input_regs f tf in
   do _ <- check_symbolic_simu f tf';
   OK tf'.
@@ -143,7 +144,7 @@ Lemma check_symbolic_simu_input_equiv x f1 f2:
   transf_function f1 = OK f2 ->
   check_symbolic_simu f1 f2 = OK x -> equiv_input_regs f1 f2.
 Proof.
-  unfold transf_function; intros TRANSF X; monadInv TRANSF.
+  unfold transf_function; intros TRANSF X; destruct (scheduler f1); monadInv TRANSF.
   exploit erase_input_regs_correct; eauto.
 Qed.
 

@@ -49,7 +49,7 @@ Lemma transf_function_correct f f':
   transf_function f = OK f' -> match_function f f'.
 Proof.
   unfold transf_function. intros H.
-  assert (OH: transf_function f = OK f') by auto. monadInv H.
+  assert (OH: transf_function f = OK f') by auto. destruct (scheduler f); monadInv H.
   econstructor; eauto.
   eapply check_symbolic_simu_input_equiv; eauto.
   eapply check_symbolic_simu_correct; eauto.
