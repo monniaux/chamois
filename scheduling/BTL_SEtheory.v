@@ -34,8 +34,61 @@ with smem :=
   | Sstore (sm: smem) (chunk:memory_chunk) (addr:addressing) (lsv:list_sval) (srce: sval) (hid: hashcode)
 .
 
-Definition invmap := PMap.t sval.
-Definition invmaptree := PTree.t invmap.
+(*
+
+A CLARIFIER:
+
+Le test de simulation va comparer deux processus d'exécutions symboliques:
+ - un pour le bloc "source" qui se termine par l'exécution des "invariants de collage" (un invariant pour chaque "pc" de sortie)
+ - un pour le bloc "généré" qui se comment par l'exécution de "l'invariant de collage" sur le "pc" d'entrée.
+
+QUESTIONS:
+
+ - c'est quoi un invariant de collage ? intuition: une relation entre pseudo-registres (on laisse la mémoire de côté pour l'instant).
+
+   Mais en pratique, on va vouloir des "Sload" dans ces invariants. e.g. "x := Sload ..." 
+   pour dire  qu'un Sload a été calculé dans une variable "x"
+
+   Sur le point d'entrée du test de simulation, on sait qu'un tel Sload n'échoue pas (puisqu'il a été calculé dans la variable "x").
+   Ça ressemble à une précondition à traiter séparemment du reste de la relation de collage proprement dite...
+   Exemple: ça devrait être dans le "pre" de l'état symbolique initial du source !
+
+   Sur les points de sortie de la simulation, il faudra vérifier que cette précondition est établie !
+
+   => dans une première étape de développement (centrée sur le paradigme "liveness as gluing invariant") 
+      on peut peut-être ignorer ce pb (à voir).
+
+ - comment factoriser au mieux la partie commune entre les deux processus d'exécutions symboliques ?
+   dans un premier temps: décrire l'intervention des invariants de collage dans des opérations à part de l'exécution symbolique.
+
+ - quelles sont ces opérations sur les invariants de collage ?
+   + calcul de l'état symbolique interne initial du bloc source (cf. le pb de la précondition ci-dessus).
+   + calcul de l'état symbolique interne initial du bloc transformé.
+   + calcul de l'état symbolique final du bloc source.
+   + calcul de l'état symbolique final du bloc transformé.
+
+***)
+
+(* TODO: pour "liveness as gluing invariant", 
+  on va avoir besoin de comparer les états symboliques modulo lessdef (au moins au niveau BTL_SEtheory)
+  au lieu de l'égalité syntaxique comme actuellement.
+
+La question est comment définir cette relation ? Est-ce que la définition très grossière ci-dessus suffit 
+(sans avoir besoin d'expliciter un mécansime de propagation des Sundef) ?
+
+J'ai l'impression que oui, si en pratique, l'oracle ne s'amuse pas à généré des expressions symbolique "Sinput(x) + Sundef"
+...
+
+*)
+
+Inductive slessdef: sval -> sval -> Prop :=
+   slessdef_refl: forall sv, slessdef sv sv
+ | slessdef_undef: forall hid sv, slessdef (Sundef hid) sv 
+ .
+
+
+Definition invmap := PMap.t sval.         (* a renommer en glueinv ? C'est le type de l'invariant de collage en un point de controle *)
+Definition invmaptree := PTree.t invmap.  (* a renommer en gluemap ? C'est le type de la map des invariants de collages *)
 
 (** The semantics of symbolic execution is parametrized by the context of the execution of a block *)
 Record iblock_exec_context := Bctx {
@@ -149,6 +202,8 @@ Qed.
 Definition eval_scondition ctx (cond: condition) (lsv: list_sval): option bool :=
   SOME args <- eval_list_sval ctx lsv IN
   eval_condition cond args (cm0 ctx).
+
+
 
 
 (** * Auxiliary definitions on Builtins *)
@@ -1038,6 +1093,8 @@ Proof.
 Qed.
 
 (** * High-Level specification of the symbolic simulation test as predicate [symbolic_simu] *)
+
+(** TODO: in *_simu definitions below, use slessdef instead of equality to compare symbolic values ! *)
 
 Record simu_proof_context {f1 f2: BTL.function} := Sctx {
    sge1: BTL.genv;
