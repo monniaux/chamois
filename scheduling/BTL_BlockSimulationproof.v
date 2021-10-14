@@ -109,13 +109,14 @@ Variables f1 f2: function.
 Variable sp0: val.
 Variable rs0: regset.
 Variable m0: Memory.Mem.mem.
+Variable gi: invmap.
 
 Lemma symbols_preserved_rev s: Genv.find_symbol pge s = Genv.find_symbol tpge s.
 Proof.
   symmetry; apply symbols_preserved.
 Qed.
 
-Let ctx := Sctx f1 f2 pge tpge symbols_preserved_rev sp0 rs0 m0.
+Let ctx := Sctx f1 f2 pge tpge symbols_preserved_rev sp0 rs0 m0 gi.
 
 Lemma sfind_function_preserved ros1 ros2 fd:
   svident_simu ctx ros1 ros2 ->
@@ -359,6 +360,7 @@ Proof.
   exploit iblock_step_eqregs; eauto. intros (s3 & STEP3 & EQUIV).
   clear STEP2. exists ib2; exists s3. repeat split; auto.
   eapply match_states_equiv; eauto.
+  Unshelve. simpl.
 Qed.
 
 Local Hint Constructors step: core.

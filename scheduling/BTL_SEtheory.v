@@ -18,16 +18,6 @@ Import HConsing.
 
 (** * Syntax and semantics of symbolic values *)
 
-(** The semantics of symbolic execution is parametrized by the context of the execution of a block *)
-Record iblock_exec_context := Bctx {
-  cge: BTL.genv; (** usual environment for identifiers *)
-  cf: function;  (** ambient function of the block *)
-  csp: val;      (** stack pointer *)
-  crs0: regset;  (** initial state of registers (at the block entry) *)
-  cm0: mem       (** initial memory state *)
-}.
-
-
 (** symbolic value *)
 Inductive sval :=
   | Sundef (hid: hashcode)
@@ -44,7 +34,17 @@ with smem :=
   | Sstore (sm: smem) (chunk:memory_chunk) (addr:addressing) (lsv:list_sval) (srce: sval) (hid: hashcode)
 .
 
-Definition invmap := PTree.t (PMap.t sval).
+Definition invmap := PMap.t sval.
+Definition invmaptree := PTree.t invmap.
+
+(** The semantics of symbolic execution is parametrized by the context of the execution of a block *)
+Record iblock_exec_context := Bctx {
+  cge: BTL.genv;   (** usual environment for identifiers *)
+  cf: function;    (** ambient function of the block *)
+  csp: val;        (** stack pointer *)
+  crs0: regset;    (** initial state of registers (at the block entry) *)
+  cm0: mem         (** initial memory state *)
+}.
 
 Scheme sval_mut := Induction for sval Sort Prop
 with list_sval_mut := Induction for list_sval Sort Prop
@@ -737,7 +737,6 @@ Proof.
   autodestruct; eauto.
 Qed.
 
-
 (** * Model of Symbolic Execution with Continuation Passing Style 
 
 Parameter [k] is the continuation, i.e. the [sstate] construction that will be applied in each execution branch.
@@ -764,7 +763,7 @@ Fixpoint sexec_rec ib sis (k: sistate -> sstate): sstate :=
   end
   .
 
-Definition sexec ib := sexec_rec ib sis_init (fun _ => Sabort).
+Definition sexec ib sinit := sexec_rec ib sinit (fun _ => Sabort).
 
 Local Hint Constructors sem_sstate: core.
 Local Hint Resolve sexec_op_correct sexec_final_sfv_correct
@@ -792,11 +791,12 @@ Qed.
 (* NB: each concrete execution can be executed on the symbolic state (produced from [sexec]) 
   (sexec is a correct over-approximation)
 *)
-Theorem sexec_correct ctx stk ib t s: 
+Theorem sexec_correct ctx stk ib t s sinit:
   iblock_step (cge ctx) stk (cf ctx) (csp ctx) (crs0 ctx) (cm0 ctx) ib t s ->
-  sem_sstate ctx stk t s (sexec ib).
+  sem_sistate ctx sinit (crs0 ctx) (cm0 ctx) ->
+  sem_sstate ctx stk t s (sexec ib sinit).
 Proof.
-  destruct 1 as (rs' & m' & fin & ISTEP & FSTEP).
+  destruct 1 as (rs' & m' & fin & ISTEP & FSTEP). intros.
   eapply sexec_rec_correct; simpl; eauto.
 Qed.
 
@@ -1020,13 +1020,14 @@ Qed.
 (* NB: each execution of a symbolic state (produced from [sexec]) represents a concrete execution
   (sexec is exact).
 *)
-Theorem sexec_exact ctx stk ib t s1: 
-  sem_sstate ctx stk t s1 (sexec ib) ->
+Theorem sexec_exact ctx stk ib t s1 sinit:
+  sem_sistate ctx sinit (crs0 ctx) (cm0 ctx) ->
+  sem_sstate ctx stk t s1 (sexec ib sinit) ->
   exists s2, iblock_step (cge ctx) stk (cf ctx) (csp ctx) (crs0 ctx) (cm0 ctx) ib t s2
              /\ equiv_state s1 s2.
 Proof.
   intros; exploit sexec_rec_exact; eauto.
-  { intros sis' SEXEC; inversion SEXEC. }
+  { intros sis SEXEC; inversion SEXEC. }
   repeat autodestruct; simpl; try tauto.
   - intros D1 D2 ISTEP (s2 & FSTEP & EQSTEP); subst.
     eexists; split; eauto.
@@ -1044,12 +1045,13 @@ Record simu_proof_context {f1 f2: BTL.function} := Sctx {
    sge_match: forall s, Genv.find_symbol sge1 s = Genv.find_symbol sge2 s;
    ssp: val;
    srs0: regset; 
-   sm0: mem
+   sm0: mem;
+   sgi: invmaptree
 }.
 Arguments simu_proof_context: clear implicits.
 
-Definition bctx1 {f1 f2} (ctx: simu_proof_context f1 f2):= Bctx ctx.(sge1) f1 ctx.(ssp) ctx.(srs0) ctx.(sm0).
-Definition bctx2 {f1 f2} (ctx: simu_proof_context f1 f2):= Bctx ctx.(sge2) f2 ctx.(ssp) ctx.(srs0) ctx.(sm0).
+Definition bctx1 {f1 f2} (ctx: simu_proof_context f1 f2) := Bctx ctx.(sge1) f1 ctx.(ssp) ctx.(srs0) ctx.(sm0).
+Definition bctx2 {f1 f2} (ctx: simu_proof_context f1 f2) := Bctx ctx.(sge2) f2 ctx.(ssp) ctx.(srs0) ctx.(sm0).
 
 (* NOTE: we need to mix semantical simulation and syntactic definition on [sfval] in order to abstract 
          the [match_states] of BTL_BlockSimulationproof.
@@ -1061,14 +1063,14 @@ Definition bctx2 {f1 f2} (ctx: simu_proof_context f1 f2):= Bctx ctx.(sge2) f2 ct
 
 *)
 
-Inductive optsv_simu {f1 f2: function} (ctx: simu_proof_context f1 f2): (option sval) -> (option sval) -> Prop :=
+Inductive optsv_simu {f1 f2} (ctx: simu_proof_context f1 f2): (option sval) -> (option sval) -> Prop :=
   | Ssome_simu sv1 sv2
      (SIMU:eval_sval (bctx1 ctx) sv1 = eval_sval (bctx2 ctx) sv2)
      :optsv_simu ctx (Some sv1) (Some sv2)
   | Snone_simu: optsv_simu ctx None None
   .
 
-Inductive svident_simu {f1 f2: function} (ctx: simu_proof_context f1 f2): (sval + ident) -> (sval + ident) -> Prop :=
+Inductive svident_simu {f1 f2} (ctx: simu_proof_context f1 f2): (sval + ident) -> (sval + ident) -> Prop :=
   | Sleft_simu sv1 sv2
      (SIMU:eval_sval (bctx1 ctx) sv1 = eval_sval (bctx2 ctx) sv2)
      :svident_simu ctx (inl sv1) (inl sv2)
@@ -1077,7 +1079,7 @@ Inductive svident_simu {f1 f2: function} (ctx: simu_proof_context f1 f2): (sval 
      :svident_simu ctx (inr id1) (inr id2)
   .
 
-Definition bargs_simu {f1 f2: function} (ctx: simu_proof_context f1 f2) (args1 args2: list (builtin_arg sval)): Prop :=
+Definition bargs_simu {f1 f2} (ctx: simu_proof_context f1 f2) (args1 args2: list (builtin_arg sval)): Prop :=
   eval_list_builtin_sval (bctx1 ctx) args1 = eval_list_builtin_sval (bctx2 ctx) args2.
 
 Inductive sfv_simu {f1 f2} (ctx: simu_proof_context f1 f2): sfval -> sfval -> Prop :=
@@ -1118,20 +1120,66 @@ Proof.
   intuition congruence.
 Qed.
 
-Definition sstate_simu {f1 f2} (ctx: simu_proof_context f1 f2) (st1 st2:sstate): Prop :=
+Definition tr_sis (sis: sistate) (gi: invmap): sistate :=
+  {| si_pre := sis.(si_pre);
+     si_sreg := (fun r : reg => gi!!r);
+     si_smem := sis.(si_smem) |}.
+
+Fixpoint tr_sfv_union {f1 f2} (ctx: simu_proof_context f1 f2) lpc sis :=
+  match lpc with
+  | nil => Some sis
+  | pc :: lpc' =>
+      match ctx.(sgi)!pc with
+      | Some gi => let sis' :=
+          {| si_pre := sis.(si_pre);
+             si_sreg := (fun r : reg =>
+              match sis.(si_sreg) r with
+              | Sundef unknown_hid => gi!!r
+              | x => x
+              end);
+             si_smem := sis.(si_smem) |} in
+          tr_sfv_union ctx lpc' sis'
+      | None => None
+      end
+  end.
+
+Inductive tr_sfv_sis {f1 f2} (ctx: simu_proof_context f1 f2): sistate -> sfval -> sistate -> Prop :=
+  | tr_Sgoto_sis sfv sis gi pc:
+      sfv = (Sgoto pc) ->
+      ctx.(sgi)!pc = Some gi ->
+      tr_sfv_sis ctx sis sfv (tr_sis sis gi)
+  | tr_Scall_sis sfv sis gi pc sig svid sv r:
+      sfv = (Scall sig svid sv r pc) ->
+      ctx.(sgi)!pc = Some gi ->
+      tr_sfv_sis ctx sis sfv (tr_sis sis gi)
+  | tr_Sbuiltin_sis sfv sis gi pc ef bargs br:
+      sfv = (Sbuiltin ef bargs br pc) ->
+      ctx.(sgi)!pc = Some gi ->
+      tr_sfv_sis ctx sis sfv (tr_sis sis gi)
+  | tr_Sjumptable_sis sfv sis sis' lpc sv:
+      sfv = (Sjumptable sv lpc) ->
+      tr_sfv_union ctx lpc sis = Some sis' ->
+      tr_sfv_sis ctx sis sfv sis'.
+
+Definition sstate_simu {f1 f2} (ctx: simu_proof_context f1 f2) (st1 st2:sstate) (gi: invmap): Prop :=
   forall sis1 sfv1, get_soutcome (bctx1 ctx) st1 = Some (sout sis1 sfv1) -> si_ok (bctx1 ctx) sis1 ->
-  exists sis2 sfv2, get_soutcome (bctx2 ctx) st2 = Some (sout sis2 sfv2) 
-                   /\ sistate_simu ctx sis1 sis2
+  exists sis2 sis2' sfv2, get_soutcome (bctx2 ctx) st2 = Some (sout sis2 sfv2) 
+                   /\ tr_sfv_sis ctx sis2 sfv2 sis2'
+                   /\ sistate_simu ctx sis1 sis2'
                    /\ (forall rs m, sem_sistate (bctx1 ctx) sis1 rs m -> sfv_simu ctx sfv1 sfv2)
   .
 
-Definition symbolic_simu f1 f2 ib1 ib2: Prop := forall (ctx: simu_proof_context f1 f2), sstate_simu ctx (sexec ib1) (sexec ib2).
+Definition symbolic_simu f1 f2 ib1 ib2 pc: Prop := forall (ctx: simu_proof_context f1 f2),
+  forall bgi, ctx.(sgi)!pc = Some bgi ->
+  si_ok (bctx1 ctx) (tr_sis sis_init bgi) ->
+  sstate_simu ctx (sexec ib1 (tr_sis sis_init bgi)) (sexec ib2 sis_init) bgi.
 
 (** * Preservation properties under a [simu_proof_context] *)
 
 Section SymbValPreserved.
 
 Variable f1 f2: function.
+Variable bgi: PMap.t sval.
 
 Hypothesis ctx: simu_proof_context f1 f2.
 Local Hint Resolve sge_match: core.

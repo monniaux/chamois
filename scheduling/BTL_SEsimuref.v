@@ -295,11 +295,11 @@ Qed.
 
 Local Hint Resolve ris_simu_correct rvf_simu_correct: core.
 
-Lemma rst_simu_correct f1 f2 (ctx: simu_proof_context f1 f2) rst1 rst2 st1 st2
-   (SIMU: rst_simu rst1 rst2) 
+Lemma rst_simu_correct f1 f2 (ctx: simu_proof_context f1 f2) rst1 rst2 st1 st2 pc
+   (SIMU: rst_simu rst1 rst2)
    (REF1: forall sis sfv, get_soutcome (bctx1 ctx) st1 = Some (sout sis sfv) -> si_ok (bctx1 ctx) sis -> rst_refines (bctx1 ctx) rst1 st1)
    (REF2: forall ris rfv, get_routcome (bctx2 ctx) rst2 = Some (rout ris rfv) -> ris_ok (bctx2 ctx) ris -> rst_refines (bctx2 ctx) rst2 st2)
-   :sstate_simu ctx st1 st2.
+   :sstate_simu ctx st1 st2 pc.
 Proof.
   intros sis1 sfv1 SOUT OK1.
   exploit REF1; eauto.
@@ -315,8 +315,9 @@ Proof.
   exploit REF2; eauto. clear REF2; intros REF2.
   exploit rst_refines_outcome_up; eauto.
   intros (sis2 & sfv2 & SOUT & REFI2 & REFF2).
-  do 2 eexists; split; eauto.
-Qed.
+  do 3 eexists; repeat (split; eauto).
+  admit.
+Admitted.
 
 
 (** * Properties of the (abstract) operators involved in symbolic execution *)
@@ -612,7 +613,7 @@ Fixpoint rexec_rec ib ris (k: ristate -> rstate): rstate :=
   end
   .
 
-Definition rexec ib := rexec_rec ib ris_init (fun _ => Rabort).
+Definition rexec ib rinit := rexec_rec ib rinit (fun _ => Rabort).
 
 
 Local Hint Resolve ris_init_correct exec_final_refpreserv
@@ -650,10 +651,11 @@ Proof.
     econstructor; try_simplify_someHyps.
 Qed.
 
-Lemma rexec_correct1 ctx ib sis sfv:
-  get_soutcome ctx (sexec ib) = Some (sout sis sfv) ->
+Lemma rexec_correct1 ctx ib sis sfv rinit sinit:
+  get_soutcome ctx (sexec ib sinit) = Some (sout sis sfv) ->
   (si_ok ctx sis) ->
-  rst_refines ctx (rexec ib) (sexec ib).
+  ris_refines ctx rinit sinit ->
+  rst_refines ctx (rexec ib rinit) (sexec ib sinit).
 Proof.
   unfold sexec; intros; eapply rexec_rec_correct1; eauto; simpl; congruence.
 Qed.
@@ -727,20 +729,23 @@ Proof.
     econstructor; try_simplify_someHyps.
 Qed.
 
-Lemma rexec_correct2 ctx ib ris rfv:
-  get_routcome ctx (rexec ib) = Some (rout ris rfv) ->
+Lemma rexec_correct2 ctx ib ris rfv rinit sinit:
+  get_routcome ctx (rexec ib rinit) = Some (rout ris rfv) ->
   (ris_ok ctx ris) ->
-  rst_refines ctx (rexec ib) (sexec ib).
+  ris_refines ctx rinit sinit ->
+  rst_refines ctx (rexec ib rinit) (sexec ib sinit).
 Proof.
   unfold rexec; intros; eapply rexec_rec_correct2; eauto; simpl; congruence.
 Qed.
 
-Theorem rexec_simu_correct f1 f2 ib1 ib2:
-  rst_simu (rexec ib1) (rexec ib2) ->
-  symbolic_simu f1 f2 ib1 ib2.
+Theorem rexec_simu_correct f1 f2 ib1 ib2 rinit1 pc:
+  (*rst_refines ctx rinit sinit ->*)
+  rst_simu (rexec ib1 rinit1) (rexec ib2 ris_init) ->
+  symbolic_simu f1 f2 ib1 ib2 pc.
 Proof.
-  intros SIMU ctx.
+  intros SIMU ctx bgi HGI SIOK.
   eapply rst_simu_correct; eauto.
   + intros; eapply rexec_correct1; eauto.
+    constructor.
   + intros; eapply rexec_correct2; eauto.
 Qed.
