@@ -81,15 +81,10 @@ J'ai l'impression que oui, si en pratique, l'oracle ne s'amuse pas à généré 
 
 *)
 
-Inductive vlessdef: val -> val -> Prop :=
-   slessdef_refl: forall v, vlessdef v v
- | slessdef_undef: forall v, vlessdef Vundef v 
- .
-
 Inductive opt_vlessdef: option val -> option val -> Prop :=
   | opt_vlessdef_Some: forall ov1 ov2 v1 v2,
       ov1 = Some v1 -> ov2 = Some v2 ->
-      vlessdef v1 v2 ->
+      Val.lessdef v1 v2 ->
       opt_vlessdef ov1 ov2
   | opt_vlessdef_None: forall ov1 ov2,
       ov1 = None -> ov2 = None ->
@@ -101,7 +96,7 @@ Inductive opt_list_vlessdef: option (list val) -> option (list val) -> Prop :=
       opt_list_vlessdef olv1 olv2
   | opt_list_vlessdef_Some: forall olv1 olv2 lv1 lv2,
       olv1 = Some lv1 -> olv2 = Some lv2 ->
-      list_forall2 vlessdef lv1 lv2 ->
+      list_forall2 Val.lessdef lv1 lv2 ->
       opt_list_vlessdef olv1 olv2.
 
 Definition glueinv := PMap.t sval.      (* gluing invariant at one control point *)
@@ -347,6 +342,7 @@ Proof.
     eapply eval_builtin_sarg_exact; eauto.
 Qed.
 
+(* TODO cleanup things about builtins *)
 Fixpoint eval_builtin_sval ctx bsv :=
   match bsv with
   | BA sv => SOME v <- eval_sval ctx sv IN Some (BA v)
@@ -1225,7 +1221,7 @@ Definition tr_sis (sis: sistate) (gi: glueinv) (oreg: option reg): sistate :=
         end);
      si_smem := sis.(si_smem) |}.
 
-(*
+(* TODO remove
 Fixpoint tr_sfv_union {f1 f2} (ctx: simu_proof_context f1 f2) lpc sis :=
   match lpc with
   | nil => Some sis
