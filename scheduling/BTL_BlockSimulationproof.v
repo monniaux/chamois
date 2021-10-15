@@ -109,14 +109,14 @@ Variables f1 f2: function.
 Variable sp0: val.
 Variable rs0: regset.
 Variable m0: Memory.Mem.mem.
-Variable gi: invmap.
+Variable gm: gluemap.
 
 Lemma symbols_preserved_rev s: Genv.find_symbol pge s = Genv.find_symbol tpge s.
 Proof.
   symmetry; apply symbols_preserved.
 Qed.
 
-Let ctx := Sctx f1 f2 pge tpge symbols_preserved_rev sp0 rs0 m0 gi.
+Let ctx := Sctx f1 f2 pge tpge symbols_preserved_rev sp0 rs0 m0 gm.
 
 Lemma sfind_function_preserved ros1 ros2 fd:
   svident_simu ctx ros1 ros2 ->
@@ -126,16 +126,17 @@ Lemma sfind_function_preserved ros1 ros2 fd:
     /\ transf_fundef fd = OK fd'.
 Proof.
   unfold sfind_function. intros [sv1 sv2 SIMU|]; simpl in *.
-  + rewrite !SIMU. clear SIMU.
-    destruct (eval_sval _ _); try congruence.
-    intros; exploit functions_preserved; eauto.
-    intros (fd' & cunit & (X1 & X2 & X3)). eexists; eauto.
+  + inv SIMU; rewrite H, H0; try congruence. inv H1;
+    intros; exploit functions_preserved; eauto;
+    intros (fd' & cunit & (X1 & X2 & X3)).
+    - eexists; eauto.
+    - inv X2.
   + subst. rewrite symbols_preserved. destruct (Genv.find_symbol _ _); try congruence.
     intros; exploit function_ptr_preserved; eauto.
 Qed.
 
-Theorem symbolic_simu_ssem stk1 stk2 st st' s t:
-  sstate_simu ctx st st' ->
+Theorem symbolic_simu_ssem stk1 stk2 st st' s t gi:
+  sstate_simu ctx st st' gi ->
   sem_sstate (bctx1 ctx) stk1 t s st ->
   list_forall2 match_stackframes stk1 stk2 ->
   match_function f1 f2 ->
@@ -148,9 +149,11 @@ Proof.
   intros (sis1 & sfv1 & rs' & m' & SOUT1 & SIS1 & SF).
   exploit sem_si_ok; eauto. intros SOK.
   exploit SIMU; simpl; eauto.
-  intros (sis2 & sfv2 & SOUT2 & SSIMU & SFVSIM).
+  intros (sis2 & sis1' & sfv2 & SOUT2 & TRSFV & SSIMU & SFVSIM).
   remember SIS1 as EQSFV. clear HeqEQSFV.
   eapply SFVSIM in EQSFV.
+Admitted.
+(*
   exploit SSIMU; eauto. intros SIS2.
   destruct SIS1 as (PRE1 & SMEM1 & SREGS1).
   try_simplify_someHyps; intros.
@@ -208,10 +211,10 @@ Proof.
     + intros SST2. eexists; split; eauto.
       econstructor; simpl; eauto.
   Unshelve. all: auto.
-Qed.
+   Qed.*)
 
-Theorem symbolic_simu_correct stk1 stk2 ibf1 ibf2 s t:
-  sstate_simu ctx (sexec ibf1.(entry)) (sexec ibf2.(entry)) ->
+Theorem symbolic_simu_correct stk1 stk2 ibf1 ibf2 s t gi:
+  sstate_simu ctx (sexec ibf1.(entry) sis_init) (sexec ibf2.(entry) (tr_sis sis_init gi None)) gi ->
   iblock_step (sge1 ctx) stk1 f1 (ssp ctx) (srs0 ctx) (sm0 ctx) ibf1.(entry) t s ->
   list_forall2 match_stackframes stk1 stk2 ->
   match_function f1 f2 ->
@@ -222,13 +225,22 @@ Proof.
   unfold sstate_simu.
   intros SIMU STEP1 STACKS MF.
   exploit (sexec_correct (bctx1 ctx)); simpl; eauto.
+  { instantiate (1:=sis_init); repeat econstructor. }
   intros SST1. exploit symbolic_simu_ssem; eauto.
   intros (s2 & SST2 & MS).
   exploit (sexec_exact (bctx2 ctx)); simpl; eauto.
+Admitted.
+  (* TODO 
+  - inv SST2.
+    + inv SIS.
+  econstructor. econstructor.
+  econstructor. econstructor. simpl. eauto.
+  econstructor. econstructor.
   intros (s3 & STEP & EQUIV).
   exists s3. intuition eauto.
   eapply match_states_equiv; eauto.
 Qed.
+   *)
 
 End SYMBOLIC_CTX.
 

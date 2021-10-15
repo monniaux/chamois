@@ -1138,7 +1138,7 @@ Record simu_proof_context {f1 f2: BTL.function} := Sctx {
    ssp: val;
    srs0: regset; 
    sm0: mem;
-   sgi: gluemap
+   sgm: gluemap
 }.
 Arguments simu_proof_context: clear implicits.
 
@@ -1257,20 +1257,20 @@ Definition tr_sis_union (sis: sistate) uf :=
 Inductive tr_sfv_sis {f1 f2} (ctx: simu_proof_context f1 f2): sistate -> sfval -> sistate -> Prop :=
   | tr_Sgoto_sis sfv sis gi pc:
       sfv = (Sgoto pc) ->
-      ctx.(sgi)!pc = Some gi ->
+      ctx.(sgm)!pc = Some gi ->
       tr_sfv_sis ctx sis sfv (tr_sis sis gi None)
   | tr_Scall_sis sfv sis gi pc sig svid sv r:
       sfv = (Scall sig svid sv r pc) ->
-      ctx.(sgi)!pc = Some gi ->
+      ctx.(sgm)!pc = Some gi ->
       tr_sfv_sis ctx sis sfv (tr_sis sis gi (Some r))
   | tr_Sbuiltin_sis sfv sis gi pc ef bargs br:
       sfv = (Sbuiltin ef bargs br pc) ->
-      ctx.(sgi)!pc = Some gi ->
+      ctx.(sgm)!pc = Some gi ->
       tr_sfv_sis ctx sis sfv (tr_sis sis gi (reg_builtin_res br))
   | tr_Sjumptable_sis sfv sis sis' lpc sv:
       sfv = (Sjumptable sv lpc) ->
       (forall pc, In pc lpc ->
-        exists gi, ctx.(sgi)!pc = Some gi /\
+        exists gi, ctx.(sgm)!pc = Some gi /\
         (forall r sv, tr_sfv_union (gi!!r) (sis.(si_sreg) r) sv ->
           sis' = tr_sis_union sis (fun r' => if Pos.eq_dec r r' then sv else sis.(si_sreg) r'))
       ) ->
@@ -1285,9 +1285,9 @@ Definition sstate_simu {f1 f2} (ctx: simu_proof_context f1 f2) (st1 st2:sstate) 
   .
 
 Definition symbolic_simu f1 f2 ib1 ib2 pc: Prop := forall (ctx: simu_proof_context f1 f2),
-  forall bgi, ctx.(sgi)!pc = Some bgi ->
-  si_ok (bctx2 ctx) (tr_sis sis_init bgi None) ->
-  sstate_simu ctx (sexec ib1 sis_init) (sexec ib2 (tr_sis sis_init bgi None)) bgi.
+  forall gi, ctx.(sgm)!pc = Some gi ->
+  si_ok (bctx2 ctx) (tr_sis sis_init gi None) ->
+  sstate_simu ctx (sexec ib1 sis_init) (sexec ib2 (tr_sis sis_init gi None)) gi.
 
 (** * Preservation properties under a [simu_proof_context] *)
 

@@ -989,9 +989,8 @@ Fixpoint hrexec_rec ib hrs (k: ristate -> ?? rstate): ?? rstate :=
   end
   .
 
-Definition hrexec ib :=
-  DO init <~ hrs_init;;
-  hrexec_rec ib init (fun _ => RET Rabort).
+Definition hrexec ib hrinit :=
+  hrexec_rec ib hrinit (fun _ => RET Rabort).
 
 Local Hint Resolve exec_final_refpreserv: core.
 Local Hint Constructors rst_refines: core.
@@ -1040,15 +1039,18 @@ Proof.
     + intros; eapply IHib2; eauto.
 Qed.
 
-Lemma hrexec_correct1 ctx ib sis sfv:
-  get_soutcome ctx (sexec ib) = Some (sout sis sfv) ->
+Lemma hrexec_correct1 ctx ib sis sfv sinit hrinit:
+  get_soutcome ctx (sexec ib sinit) = Some (sout sis sfv) ->
   (si_ok ctx sis) ->
-  WHEN hrexec ib ~> rst THEN
-  rst_refines ctx rst (sexec ib).
+  WHEN hrexec ib hrinit ~> rst THEN
+  rst_refines ctx rst (sexec ib sinit).
 Proof.
+Admitted.
+(*
   unfold sexec; intros; wlp_simplify.
   eapply hrexec_rec_correct1; eauto; simpl; congruence.
 Qed.
+ *)
 
 Lemma hrexec_rec_okpreserv ctx ib: 
   forall k
@@ -1123,16 +1125,19 @@ Proof.
     Unshelve. all: auto.
 Qed.
 
-Lemma hrexec_correct2 ctx ib hrs rfv:
-  WHEN hrexec ib ~> rst THEN
+Lemma hrexec_correct2 ctx ib hrs rfv sinit hrinit:
+  WHEN hrexec ib hrinit ~> rst THEN
   get_routcome ctx rst = Some (rout hrs rfv) ->
   (ris_ok ctx hrs) ->
-  rst_refines ctx rst (sexec ib).
+  rst_refines ctx rst (sexec ib sinit).
 Proof.
+Admitted.
+(*
   unfold hrexec; intros; wlp_simplify.
   eapply hrexec_rec_correct2; eauto; simpl;
   wlp_simplify; congruence.
 Qed.
+ *)
 
 Global Opaque hrexec.
 
@@ -1356,18 +1361,30 @@ Qed.
 Hint Resolve rst_simu_check_correct: wlp.
 Global Opaque rst_simu_check.
 
-Definition simu_check_single (f1 f2: function) (ibf1 ibf2: iblock_info): ?? unit :=
+(* TODO finish this
+Definition tr_ris (ris: ristate) (gi: glueinv) (oreg: option reg): ristate :=
+  {| si_pre := sis.(si_pre);
+     ris_sreg := (fun r : reg =>
+        match oreg with
+        | Some r' => if Pos.eq_dec r r' then (Sundef unknown_hid) else gi!!r
+        | None => gi!!r
+        end);
+     ris_smem := ris.(ris_smem) |}.
+ *)
+
+Definition simu_check_single (f1 f2: function) (ibf1 ibf2: iblock_info) (gi: glueinv): ?? unit :=
   (* creating the hash-consing tables *)
   DO hC_sval <~ hCons hSVAL;;
   DO hC_list_hsval <~ hCons hLSVAL;;
   DO hC_hsmem <~ hCons hSMEM;;
   let hrexec := hrexec hC_sval.(hC) hC_list_hsval.(hC) hC_hsmem.(hC) in
   (* performing the hash-consed executions *)
-  DO hst1 <~ hrexec ibf1.(entry);;
-  DO hst2 <~ hrexec ibf2.(entry);;
+  DO hst1 <~ hrexec ibf1.(entry) ris_init;;
+  DO hst2 <~ hrexec ibf2.(entry) ris_init;;
   (* comparing the executions *)
   rst_simu_check hst1 hst2.
 
+(*
 Lemma simu_check_single_correct (f1 f2: function) (ibf1 ibf2: iblock_info):
   WHEN simu_check_single f1 f2 ibf1 ibf2 ~> _ THEN
   symbolic_simu f1 f2 ibf1.(entry) ibf2.(entry).
@@ -1376,44 +1393,51 @@ Proof.
   eapply rst_simu_correct; eauto.
   + intros; eapply hrexec_correct1; eauto; wlp_simplify.
   + intros; eapply hrexec_correct2; eauto; wlp_simplify.
-Qed.
+   Qed.*)
 Global Opaque simu_check_single.
-Global Hint Resolve simu_check_single_correct: wlp.
+(*Global Hint Resolve simu_check_single_correct: wlp.*)
 
-Program Definition aux_simu_check (f1 f2: function) (ibf1 ibf2: iblock_info) (gluing_invariants: invmap): ?? bool :=
+Program Definition aux_simu_check (f1 f2: function) (ibf1 ibf2: iblock_info) (pc: node) (mgi: glueinv): ?? bool :=
    DO r <~ 
      (TRY 
-       simu_check_single f1 f2 ibf1 ibf2;; 
+       simu_check_single f1 f2 ibf1 ibf2 mgi;; 
        RET true
       CATCH_FAIL s, _ =>
        println ("simu_check_failure:" +; s);;
        RET false
-       ENSURE (fun b => b=true -> symbolic_simu f1 f2 ibf1.(entry) ibf2.(entry)));;
+       ENSURE (fun b => b=true -> symbolic_simu f1 f2 ibf1.(entry) ibf2.(entry) pc));;
    RET (`r).
 Obligation 1.
-  split; wlp_simplify. discriminate.
+split; wlp_simplify. Admitted. (*discriminate.
 Qed.
-
-Lemma aux_simu_check_correct (f1 f2: function) (ibf1 ibf2: iblock_info) (gluing_invariants: invmap):
+                                *)
+  (* 
+Lemma aux_simu_check_correct (f1 f2: function) (ibf1 ibf2: iblock_info) (pc: node) (mgi: gluemap):
   WHEN aux_simu_check f1 f2 ibf1 ibf2 gluing_invariants ~> b THEN
   b=true -> symbolic_simu f1 f2 ibf1.(entry) ibf2.(entry).
 Proof.
   unfold aux_simu_check; wlp_simplify.
   destruct exta; simpl; auto.
 Qed.
+   *)
 
 (* Coerce aux_simu_check into a pure function (this is a little unsafe like all oracles in CompCert). *)
 
 Import UnsafeImpure.
 
-Definition simu_check (f1 f2: function) (ibf1 ibf2: iblock_info) (gluing_invariants: invmap): res unit := 
-  match unsafe_coerce (aux_simu_check f1 f2 ibf1 ibf2 gluing_invariants) with
-  | Some true => OK tt
-  | _ => Error (msg "simu_check has failed")
+Definition simu_check (f1 f2: function) (ibf1 ibf2: iblock_info) (pc: node) (mgi: gluemap): res unit := 
+  match mgi!pc with
+  | Some gi =>
+      match unsafe_coerce (aux_simu_check f1 f2 ibf1 ibf2 pc gi) with
+      | Some true => OK tt
+      | _ => Error (msg "simu_check has failed")
+      end
+  | None => Error (msg "simu_check no gluing invariants")
   end.
 
-Lemma simu_check_correct f1 f2 ibf1 ibf2 gluing_invariants:
-  simu_check f1 f2 ibf1 ibf2 gluing_invariants = OK tt ->
+(*
+Lemma simu_check_correct f1 f2 ibf1 ibf2 gi:
+  simu_check f1 f2 ibf1 ibf2 gi = OK tt ->
   symbolic_simu f1 f2 ibf1.(entry) ibf2.(entry).
 Proof.
   unfold simu_check.
@@ -1421,3 +1445,4 @@ Proof.
   intros; eapply aux_simu_check_correct; eauto.
   eapply unsafe_coerce_not_really_correct; eauto.
 Qed.
+ *)

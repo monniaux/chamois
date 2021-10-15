@@ -5,7 +5,7 @@ Require Import RTL Op Registers OptionMonad BTL.
 Require Import Errors Linking BTL_SEtheory BTL_SEimpl.
 
 (** External oracle *)
-Axiom oracletosplit: BTL.function -> BTL.code * invmap.
+Axiom oracletosplit: BTL.function -> BTL.code * gluemap.
 
 Extract Constant oracletosplit => "BTL_Scheduleraux.btl_scheduler".
 
@@ -21,8 +21,21 @@ Record match_function (f1 f2: BTL.function): Prop := {
   preserv_entrypoint: fn_entrypoint f1 = fn_entrypoint f2;
   preserv_inputs: equiv_input_regs f1 f2;
   symbolic_simu_ok: forall pc ib1, (fn_code f1)!pc = Some ib1 ->
-                    exists ib2, (fn_code f2)!pc = Some ib2 /\ symbolic_simu f1 f2 (entry ib1) (entry ib2);
+                    exists ib2, (fn_code f2)!pc = Some ib2 /\ symbolic_simu f1 f2 (entry ib1) (entry ib2) pc;
 }.
+
+Definition apply_gluinv (gi: glueinv) (r: reg): option reg :=
+  match gi!!r with
+  | Sinput r' _ => Some r'
+  | Sundef _ => Some r
+  | _ => None
+  end.
+
+Inductive match_gi: glueinv -> regset -> regset -> Prop :=
+  | match_gi_Glue gi rs rs': forall r r',
+      apply_gluinv gi r = Some r' ->
+      rs # r = rs' # r' ->
+      match_gi gi rs rs'.
 
 Inductive match_fundef: fundef -> fundef -> Prop :=
   | match_Internal f f': match_function f f' -> match_fundef (Internal f) (Internal f')
@@ -30,15 +43,17 @@ Inductive match_fundef: fundef -> fundef -> Prop :=
 
 Inductive match_stackframes: stackframe -> stackframe -> Prop :=
   | match_stackframe_intro 
-      res f sp pc rs rs' f'
-      (EQREGS: forall r, rs # r = rs' # r)
+      res f sp pc rs rs' f' gm gi
+      (GLUEINV: gm!pc = Some gi)
+      (MATCHGI: match_gi gi rs rs')
       (TRANSF: match_function f f')
       : match_stackframes (BTL.Stackframe res f sp pc rs) (BTL.Stackframe res f' sp pc rs').
 
 Inductive match_states: state -> state -> Prop :=
   | match_states_intro 
-      st f sp pc rs rs' m st' f'
-      (EQREGS: forall r, rs # r = rs' # r)
+      st f sp pc rs rs' m st' f' gm gi
+      (GLUEINV: gm!pc = Some gi)
+      (MATCHGI: match_gi gi rs rs')
       (STACKS: list_forall2 match_stackframes st st')
       (TRANSF: match_function f f')
       : match_states (State st f sp pc rs m) (State st' f' sp pc rs' m)
@@ -60,26 +75,28 @@ Lemma match_stack_equiv stk1 stk2:
 Proof.
   induction 1; intros stk3 EQ; inv EQ; constructor; eauto.
   inv H3; inv H; econstructor; eauto.
-  intros; rewrite <- EQUIV; auto.
+  inv MATCHGI. econstructor; eauto.
+  rewrite <- EQUIV; auto.
 Qed.
 
 Lemma match_states_equiv s1 s2 s3: match_states s1 s2 -> equiv_state s2 s3 -> match_states s1 s3.
 Proof.
   Local Hint Resolve match_stack_equiv: core.
   destruct 1; intros EQ; inv EQ; econstructor; eauto.
-  intros; rewrite <- EQUIV; auto.
+  inv MATCHGI. econstructor; eauto.
+  rewrite <- EQUIV; auto.
 Qed.
 
 Local Open Scope error_monad_scope.
 
-Fixpoint check_symbolic_simu_rec (f1 f2: BTL.function) (lpc: list node) (gluing_invariants: invmap): res unit :=
+Fixpoint check_symbolic_simu_rec (f1 f2: BTL.function) (lpc: list node) (gm: gluemap): res unit :=
   match lpc with
   | nil => OK tt
   | pc :: lpc' =>
       match (fn_code f1)!pc, (fn_code f2)!pc with
       | Some ibf1, Some ibf2 =>
-          do _ <- simu_check f1 f2 ibf1 ibf2 gluing_invariants;
-          check_symbolic_simu_rec f1 f2 lpc' gluing_invariants
+          do _ <- simu_check f1 f2 ibf1 ibf2 pc gm;
+          check_symbolic_simu_rec f1 f2 lpc' gm
       | _, _ => Error (msg "check_symbolic_simu_rec: code tree mismatch")
       end
   end.
@@ -107,21 +124,22 @@ Proof.
 Qed.
 Global Opaque erase_input_regs.
 
-Definition check_symbolic_simu (f1 f2: BTL.function) (gluing_invariants: invmap): res unit :=
-  check_symbolic_simu_rec f1 f2 (List.map (fun elt => fst elt) (PTree.elements (fn_code f1))) gluing_invariants.
+Definition check_symbolic_simu (f1 f2: BTL.function) (gm: gluemap): res unit :=
+  check_symbolic_simu_rec f1 f2 (List.map (fun elt => fst elt) (PTree.elements (fn_code f1))) gm.
 
 Definition transf_function (f: BTL.function) :=
-  let (tc, gi) := oracletosplit f in
+  let (tc, gm) := oracletosplit f in
   let tf := BTL.mkfunction (fn_sig f) (fn_params f) (fn_stacksize f) tc (fn_entrypoint f) in
   let tf' := erase_input_regs f tf in
-  do _ <- check_symbolic_simu f tf' gi;
+  do _ <- check_symbolic_simu f tf' gm;
   OK tf'.
 
-Lemma check_symbolic_simu_rec_correct lpc: forall f1 f2 x gluing_invariants,
-  check_symbolic_simu_rec f1 f2 lpc gluing_invariants = OK x ->
+Lemma check_symbolic_simu_rec_correct lpc: forall f1 f2 x gm,
+  check_symbolic_simu_rec f1 f2 lpc gm = OK x ->
   forall pc ib1, (fn_code f1)!pc = Some ib1 /\ In pc lpc ->
-       exists ib2, (fn_code f2)!pc = Some ib2 /\ symbolic_simu f1 f2 (entry ib1) (entry ib2).
+       exists ib2, (fn_code f2)!pc = Some ib2 /\ symbolic_simu f1 f2 (entry ib1) (entry ib2) pc.
 Proof.
+Admitted. (*
   induction lpc; simpl; intros f1 f2 x gi X pc ib1 (PC & HIN); try contradiction.
   destruct HIN; subst.
   - rewrite PC in X; destruct ((fn_code f2)!pc); monadInv X.
@@ -129,20 +147,20 @@ Proof.
   - destruct ((fn_code f1)!a), ((fn_code f2)!a); monadInv X.
     eapply IHlpc; eauto.
 Qed.
-
-Lemma check_symbolic_simu_correct x f1 f2 gluing_invariants:
-  check_symbolic_simu f1 f2 gluing_invariants = OK x ->
+           *)
+Lemma check_symbolic_simu_correct x f1 f2 gm:
+  check_symbolic_simu f1 f2 gm = OK x ->
   forall pc ib1, (fn_code f1)!pc = Some ib1 ->
-       exists ib2, (fn_code f2)!pc = Some ib2 /\ symbolic_simu f1 f2 (entry ib1) (entry ib2).
+       exists ib2, (fn_code f2)!pc = Some ib2 /\ symbolic_simu f1 f2 (entry ib1) (entry ib2) pc.
 Proof.
   unfold check_symbolic_simu; intros X pc ib1 PC.
   eapply check_symbolic_simu_rec_correct; intuition eauto.
   apply PTree.elements_correct in PC. eapply (in_map fst) in PC; auto.
 Qed.
 
-Lemma check_symbolic_simu_input_equiv x f1 f2 gluing_invariants:
+Lemma check_symbolic_simu_input_equiv x f1 f2 gm:
   transf_function f1 = OK f2 ->
-  check_symbolic_simu f1 f2 gluing_invariants = OK x -> equiv_input_regs f1 f2.
+  check_symbolic_simu f1 f2 gm = OK x -> equiv_input_regs f1 f2.
 Proof.
   unfold transf_function; intros TRANSF X; destruct (oracletosplit f1); monadInv TRANSF.
   exploit erase_input_regs_correct; eauto.
