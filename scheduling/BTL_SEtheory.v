@@ -103,12 +103,16 @@ Definition glueinv := PMap.t sval.      (* gluing invariant at one control point
 Definition gluemap := PTree.t glueinv.  (* gluing invariants map *)
 
 (** The semantics of symbolic execution is parametrized by the context of the execution of a block *)
-Record iblock_exec_context := Bctx {
-  cge: BTL.genv;   (** usual environment for identifiers *)
-  cf: function;    (** ambient function of the block *)
-  csp: val;        (** stack pointer *)
-  crs0: regset;    (** initial state of registers (at the block entry) *)
-  cm0: mem         (** initial memory state *)
+Record iblock_common_context := Bcctx {
+  cge:> BTL.genv;   (** usual environment for identifiers *)
+  csp:> val;        (** stack pointer *)
+  crs0:> regset;    (** initial state of registers (at the block entry) *)
+  cm0:> mem         (** initial memory state *)
+}.
+
+Record iblock_function_context := Bfctx {
+  cf:> function;
+  cc:> iblock_common_context
 }.
 
 Scheme sval_mut := Induction for sval Sort Prop
@@ -223,7 +227,7 @@ Definition eval_scondition ctx (cond: condition) (lsv: list_sval): option bool :
 
 Section EVAL_BUILTIN_SARG. (* adapted from Events.v *)
 
-Variable ctx: iblock_exec_context.
+Variable ctx: iblock_common_context.
 Variable m: mem.
 
 Inductive eval_builtin_sarg: builtin_arg sval -> val -> Prop :=
@@ -570,10 +574,10 @@ Inductive sem_sfval ctx stk: sfval -> regset -> mem -> trace -> state -> Prop :=
 
 (* Syntax and Semantics of symbolic internal states *)
 (* [si_pre] is a precondition on initial context *)
-Record sistate := { si_pre: iblock_exec_context -> Prop; si_sreg:> reg -> sval; si_smem: smem }.
+Record sistate := { si_pre: iblock_common_context -> Prop; si_sreg:> reg -> sval; si_smem: smem }.
 
 (* Predicate on which (rs, m) is a possible final state after evaluating [st] on ((crs0 ctx), (cm0 ctx)) *)
-Definition sem_sistate ctx (sis: sistate) (rs: regset) (m: mem): Prop :=
+Definition sem_sistate (ctx: iblock_function_context) (sis: sistate) (rs: regset) (m: mem): Prop :=
   sis.(si_pre) ctx
   /\ eval_smem ctx sis.(si_smem) = Some m
   /\ forall (r:reg), eval_sval ctx (sis.(si_sreg) r) = Some (rs#r).
@@ -603,7 +607,7 @@ Definition sexec_final_sfv (i: final) (sreg: reg -> sval): sfval :=
 
 Local Hint Constructors sem_sfval: core.
 
-Lemma sexec_final_sfv_correct ctx stk i sis t rs m s:
+Lemma sexec_final_sfv_correct (ctx: iblock_function_context) stk i sis t rs m s:
   sem_sistate ctx sis rs m ->
   final_step (cge ctx) stk (cf ctx) (csp ctx) rs m i t s -> 
   sem_sfval ctx stk (sexec_final_sfv i sis) rs m t s.
@@ -626,7 +630,7 @@ Qed.
 Local Hint Constructors final_step: core.
 Local Hint Resolve eval_builtin_sargs_exact: core.
 
-Lemma sexec_final_sfv_exact ctx stk i sis t rs m s:
+Lemma sexec_final_sfv_exact (ctx: iblock_function_context) stk i sis t rs m s:
   sem_sistate ctx sis rs m ->
   sem_sfval ctx stk (sexec_final_sfv i sis) rs m t s
   -> final_step (cge ctx) stk (cf ctx) (csp ctx) rs m i t s.
@@ -700,7 +704,7 @@ Definition sexec_op op args dst sis: sistate :=
    let args := list_sval_inj (List.map sis.(si_sreg) args) in
    set_sreg dst (fSop op args) sis.
 
-Lemma sexec_op_correct ctx op args dst sis rs m v
+Lemma sexec_op_correct (ctx: iblock_function_context) op args dst sis rs m v
  (EVAL: eval_operation (cge ctx) (csp ctx) op rs ## args m = Some v)
  (SIS: sem_sistate ctx sis rs m)
  :(sem_sistate ctx (sexec_op op args dst sis) (rs#dst <- v) m).
@@ -718,7 +722,7 @@ Definition sexec_load trap chunk addr args dst sis: sistate :=
    let args := list_sval_inj (List.map sis.(si_sreg) args) in
    set_sreg dst (fSload sis.(si_smem) trap chunk addr args) sis.
 
-Lemma sexec_load_correct ctx chunk addr args dst sis rs m v trap
+Lemma sexec_load_correct (ctx: iblock_function_context) chunk addr args dst sis rs m v trap
  (HLOAD: has_loaded (cge ctx) (csp ctx) rs m chunk addr args v trap)
  (SIS: sem_sistate ctx sis rs m)
  :(sem_sistate ctx (sexec_load trap chunk addr args dst sis) (rs#dst <- v) m).
@@ -742,7 +746,7 @@ Definition sexec_store chunk addr args src sis: sistate :=
    let sm := fSstore sis.(si_smem) chunk addr args src in
    set_smem sm sis.
 
-Lemma sexec_store_correct ctx chunk addr args src sis rs m m' a
+Lemma sexec_store_correct (ctx: iblock_function_context) chunk addr args src sis rs m m' a
  (EVAL: eval_addressing (cge ctx) (csp ctx) addr rs ## args = Some a)
  (STORE: Mem.storev chunk m a (rs # src) = Some m')
  (SIS: sem_sistate ctx sis rs m)
@@ -814,7 +818,7 @@ Qed.
 
 Local Hint Resolve sem_Sfinal: core.
 
-Lemma run_sem_sstate ctx st sis sfv:
+Lemma run_sem_sstate (ctx: iblock_function_context) st sis sfv:
   get_soutcome ctx st = Some (sout sis sfv) ->
   forall rs m stk s t, 
   sem_sistate ctx sis rs m ->
@@ -859,7 +863,7 @@ Local Hint Constructors sem_sstate: core.
 Local Hint Resolve sexec_op_correct sexec_final_sfv_correct
                    sexec_load_correct sexec_store_correct sis_init_correct: core.
 
-Lemma sexec_rec_correct ctx stk t s ib rs m rs1 m1 ofin
+Lemma sexec_rec_correct (ctx: iblock_function_context) stk t s ib rs m rs1 m1 ofin
   (ISTEP: iblock_istep (cge ctx) (csp ctx) rs m ib rs1 m1 ofin): forall sis k
   (SIS: sem_sistate ctx sis rs m)
   (CONT: match ofin with
@@ -881,7 +885,7 @@ Qed.
 (* NB: each concrete execution can be executed on the symbolic state (produced from [sexec]) 
   (sexec is a correct over-approximation)
 *)
-Theorem sexec_correct ctx stk ib t s sinit:
+Theorem sexec_correct (ctx: iblock_function_context) stk ib t s sinit:
   iblock_step (cge ctx) stk (cf ctx) (csp ctx) (crs0 ctx) (cm0 ctx) ib t s ->
   sem_sistate ctx sinit (crs0 ctx) (cm0 ctx) ->
   sem_sstate ctx stk t s (sexec ib sinit).
@@ -1003,7 +1007,7 @@ Proof.
   exists dst; destruct (Pos.eq_dec dst dst); simpl; try congruence.
 Qed.
 
-Lemma sexec_op_abort ctx sis op args dest rs m
+Lemma sexec_op_abort (ctx: iblock_function_context) sis op args dest rs m
   (EVAL: eval_operation (cge ctx) (csp ctx) op rs ## args m = None)
   (SIS: sem_sistate ctx sis rs m)
   : abort_sistate ctx (sexec_op op args dest sis).
@@ -1015,7 +1019,7 @@ Proof.
   intros; erewrite op_valid_pointer_eq; eauto.
 Qed.
 
-Lemma sexec_load_TRAP_abort ctx chunk addr args dst sis rs m
+Lemma sexec_load_TRAP_abort (ctx: iblock_function_context) chunk addr args dst sis rs m
  (EVAL: forall a, eval_addressing (cge ctx) (csp ctx) addr rs ## args = Some a -> Mem.loadv chunk m a = None)
  (SIS: sem_sistate ctx sis rs m)
  : abort_sistate ctx (sexec_load TRAP chunk addr args dst sis).
@@ -1036,7 +1040,7 @@ Proof.
   tauto.
 Qed.
 
-Lemma sexec_store_abort ctx chunk addr args src sis rs m
+Lemma sexec_store_abort (ctx: iblock_function_context) chunk addr args src sis rs m
  (EVAL: forall a, eval_addressing (cge ctx) (csp ctx) addr rs ## args = Some a -> Mem.storev chunk m a (rs # src) = None)
  (SIS: sem_sistate ctx sis rs m)
  :abort_sistate ctx (sexec_store chunk addr args src sis).
@@ -1142,8 +1146,8 @@ Record simu_proof_context {f1 f2: BTL.function} := Sctx {
 }.
 Arguments simu_proof_context: clear implicits.
 
-Definition bctx1 {f1 f2} (ctx: simu_proof_context f1 f2) := Bctx ctx.(sge1) f1 ctx.(ssp) ctx.(srs0) ctx.(sm0).
-Definition bctx2 {f1 f2} (ctx: simu_proof_context f1 f2) := Bctx ctx.(sge2) f2 ctx.(ssp) ctx.(srs0) ctx.(sm0).
+Definition bctx1 {f1 f2} (ctx: simu_proof_context f1 f2) := Bfctx f1 (Bcctx ctx.(sge1) ctx.(ssp) ctx.(srs0) ctx.(sm0)).
+Definition bctx2 {f1 f2} (ctx: simu_proof_context f1 f2) := Bfctx f2 (Bcctx ctx.(sge2) ctx.(ssp) ctx.(srs0) ctx.(sm0)).
 
 (* NOTE: we need to mix semantical simulation and syntactic definition on [sfval] in order to abstract 
          the [match_states] of BTL_BlockSimulationproof.
@@ -1303,7 +1307,7 @@ Lemma eval_sval_preserved sv:
   eval_sval (bctx1 ctx) sv = eval_sval (bctx2 ctx) sv.
 Proof.
   induction sv using sval_mut with (P0 := fun lsv => eval_list_sval (bctx1 ctx) lsv = eval_list_sval (bctx2 ctx) lsv)
-                                   (P1 := fun sm => eval_smem (bctx1 ctx) sm = eval_smem (bctx2 ctx) sm); simpl; auto.
+  (P1 := fun sm => eval_smem (bctx1 ctx) sm = eval_smem (bctx2 ctx) sm); simpl in *; auto.
   + rewrite IHsv; clear IHsv. destruct (eval_list_sval _ _); auto.
     erewrite eval_operation_preserved; eauto.
   + rewrite IHsv0; clear IHsv0. destruct (eval_list_sval _ _); auto.
@@ -1322,7 +1326,7 @@ Qed.
 Lemma list_sval_eval_preserved lsv: 
   eval_list_sval (bctx1 ctx) lsv = eval_list_sval (bctx2 ctx) lsv.
 Proof.
-  induction lsv; simpl; auto.
+  induction lsv; simpl in *; auto.
   rewrite eval_sval_preserved. destruct (eval_sval _ _); auto.
   rewrite IHlsv; auto.
 Qed.
@@ -1330,7 +1334,7 @@ Qed.
 Lemma smem_eval_preserved sm: 
   eval_smem (bctx1 ctx) sm = eval_smem (bctx2 ctx) sm.
 Proof.
-  induction sm; simpl; auto.
+  induction sm; simpl in *; auto.
   rewrite list_sval_eval_preserved. destruct (eval_list_sval _ _); auto.
   erewrite eval_addressing_preserved; eauto.
   destruct (eval_addressing _ _ _ _); auto.
@@ -1341,7 +1345,7 @@ Qed.
 Lemma eval_builtin_sval_preserved sv:
    eval_builtin_sval (bctx1 ctx) sv = eval_builtin_sval (bctx2 ctx) sv.
 Proof.
-  induction sv; simpl; auto.
+  induction sv; simpl in *; auto.
   all: try (erewrite eval_sval_preserved by eauto); trivial.
   all: erewrite IHsv1 by eauto; erewrite IHsv2 by eauto; reflexivity.
 Qed.
@@ -1349,7 +1353,7 @@ Qed.
 Lemma eval_list_builtin_sval_preserved lsv:
    eval_list_builtin_sval (bctx1 ctx) lsv = eval_list_builtin_sval (bctx2 ctx) lsv.
 Proof.
-  induction lsv; simpl; auto.
+  induction lsv; simpl in *; auto.
   erewrite eval_builtin_sval_preserved by eauto.
   erewrite IHlsv by eauto.
   reflexivity.
