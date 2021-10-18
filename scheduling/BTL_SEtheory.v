@@ -1277,18 +1277,20 @@ Proof.
 Qed.
 
 Inductive tr_sfv_sis {f1 f2} (ctx: simu_proof_context f1 f2): sistate -> sfval -> sistate -> Prop :=
-  | tr_Sgoto_sis sfv sis gi pc:
-      sfv = (Sgoto pc) ->
-      ctx.(sgm)!pc = Some gi ->
-      match_gi (bcctx1 ctx) gi (srs0 ctx) ->
+  | tr_Sgoto_sis sfv sis gi pc
+      (SFV: sfv = (Sgoto pc))
+      (HGI: ctx.(sgm)!pc = Some gi)
+      (MGI: match_gi (bcctx1 ctx) gi (srs0 ctx)):
       tr_sfv_sis ctx sis sfv (tr_sis sis gi None)
-  | tr_Scall_sis sfv sis gi pc sig svid sv r:
-      sfv = (Scall sig svid sv r pc) ->
-      ctx.(sgm)!pc = Some gi ->
+  | tr_Scall_sis sfv sis gi pc sig svid sv r
+      (SFV: sfv = (Scall sig svid sv r pc))
+      (HGI: ctx.(sgm)!pc = Some gi)
+      (MGI: match_gi (bcctx1 ctx) gi (srs0 ctx)):
       tr_sfv_sis ctx sis sfv (tr_sis sis gi (Some r))
-  | tr_Sbuiltin_sis sfv sis gi pc ef bargs br:
-      sfv = (Sbuiltin ef bargs br pc) ->
-      ctx.(sgm)!pc = Some gi ->
+  | tr_Sbuiltin_sis sfv sis gi pc ef bargs br
+      (SFV: sfv = (Sbuiltin ef bargs br pc))
+      (HGI: ctx.(sgm)!pc = Some gi)
+      (MGI: match_gi (bcctx1 ctx) gi (srs0 ctx)):
       tr_sfv_sis ctx sis sfv (tr_sis sis gi (reg_builtin_res br))
   | tr_Sjumptable_sis sfv sis sis' lpc sv:
       sfv = (Sjumptable sv lpc) ->
@@ -1304,10 +1306,12 @@ Lemma tr_sfv_sis_correct {f1 f2} (ctx: simu_proof_context f1 f2) sis sis' sfv rs
   tr_sfv_sis ctx sis sfv sis' ->
   exists rs', sem_sistate (bcctx1 ctx) sis' rs' m.
 Proof.
-  intros SIS1 TRSFV; inv TRSFV. unfold tr_sis, sem_sistate in *.
-  destruct SIS1 as [PRE [SMEM SREG]].
-  - eexists.
-    repeat (split; simpl; auto).
+  intros SIS1 TRSFV. unfold tr_sis, sem_sistate in *.
+  destruct SIS1 as [PRE [SMEM SREG]]. inv TRSFV.
+  - eexists. repeat (split; simpl; auto).
+  - eexists. repeat (split; simpl; auto).
+    intros. destruct (Pos.eq_dec r0 r); subst; auto.
+    unfold match_gi in MGI. simpl. eauto.
 Admitted.
 
 Definition sstate_simu {f1 f2} (ctx: simu_proof_context f1 f2) (st1 st2:sstate): Prop :=
