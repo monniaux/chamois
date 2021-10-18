@@ -38,12 +38,12 @@ Inductive match_stackframes: stackframe -> stackframe -> Prop :=
 
 Inductive match_states: state -> state -> Prop :=
   | match_states_intro 
-      ctx st f pc rs2 st' f' gm gi
+      ctx st f pc sp rs1 rs2 m st' f' gm gi
       (GLUEINV: gm!pc = Some gi)
       (MATCHGI: match_gi ctx gi rs2)
       (STACKS: list_forall2 match_stackframes st st')
       (TRANSF: match_function f f')
-      : match_states (State st f (csp ctx) pc (crs0 ctx) (cm0 ctx)) (State st' f' (csp ctx) pc rs2 (cm0 ctx))
+      : match_states (State st f sp pc rs1 m) (State st' f' sp pc rs2 m)
   | match_states_call
       st st' f f' args m
       (STACKS: list_forall2 match_stackframes st st')

@@ -104,14 +104,14 @@ Definition gluemap := PTree.t glueinv.  (* gluing invariants map *)
 
 (** The semantics of symbolic execution is parametrized by the context of the execution of a block *)
 Record iblock_common_context := Bcctx {
-  cge:> BTL.genv;   (** usual environment for identifiers *)
-  csp:> val;        (** stack pointer *)
-  crs0:> regset;    (** initial state of registers (at the block entry) *)
-  cm0:> mem         (** initial memory state *)
+  cge: BTL.genv;   (** usual environment for identifiers *)
+  csp: val;        (** stack pointer *)
+  crs0: regset;    (** initial state of registers (at the block entry) *)
+  cm0: mem         (** initial memory state *)
 }.
 
 Record iblock_function_context := Bfctx {
-  cf:> function;
+  cf: function;
   cc: iblock_common_context
 }.
 
@@ -1277,29 +1277,25 @@ Proof.
 Qed.
 
 Inductive tr_sfv_sis {f1 f2} (ctx: simu_proof_context f1 f2): sistate -> sfval -> sistate -> Prop :=
-  | tr_Sgoto_sis sfv sis gi pc
-      (SFV: sfv = (Sgoto pc))
+  | tr_Sgoto_sis sis gi pc
       (HGI: ctx.(sgm)!pc = Some gi)
       (MGI: match_gi (bcctx1 ctx) gi (srs0 ctx)):
-      tr_sfv_sis ctx sis sfv (tr_sis sis gi None)
-  | tr_Scall_sis sfv sis gi pc sig svid sv r
-      (SFV: sfv = (Scall sig svid sv r pc))
+      tr_sfv_sis ctx sis (Sgoto pc) (tr_sis sis gi None)
+  | tr_Scall_sis sis gi pc sig svid sv r
       (HGI: ctx.(sgm)!pc = Some gi)
       (MGI: match_gi (bcctx1 ctx) gi (srs0 ctx)):
-      tr_sfv_sis ctx sis sfv (tr_sis sis gi (Some r))
-  | tr_Sbuiltin_sis sfv sis gi pc ef bargs br
-      (SFV: sfv = (Sbuiltin ef bargs br pc))
+      tr_sfv_sis ctx sis (Scall sig svid sv r pc) (tr_sis sis gi (Some r))
+  | tr_Sbuiltin_sis sis gi pc ef bargs br
       (HGI: ctx.(sgm)!pc = Some gi)
       (MGI: match_gi (bcctx1 ctx) gi (srs0 ctx)):
-      tr_sfv_sis ctx sis sfv (tr_sis sis gi (reg_builtin_res br))
-  | tr_Sjumptable_sis sfv sis sis' lpc sv:
-      sfv = (Sjumptable sv lpc) ->
+      tr_sfv_sis ctx sis (Sbuiltin ef bargs br pc) (tr_sis sis gi (reg_builtin_res br))
+  | tr_Sjumptable_sis sis sis' lpc sv:
       (forall pc, In pc lpc ->
         exists gi, ctx.(sgm)!pc = Some gi /\
         (forall r sv, tr_sfv_union (gi!!r) (sis.(si_sreg) r) sv ->
           sis' = set_sreg_fct sis (fun r' => if Pos.eq_dec r r' then sv else sis.(si_sreg) r'))
       ) ->
-      tr_sfv_sis ctx sis sfv sis'.
+      tr_sfv_sis ctx sis (Sjumptable sv lpc) sis'.
 
 Lemma tr_sfv_sis_correct {f1 f2} (ctx: simu_proof_context f1 f2) sis sis' sfv rs m:
   sem_sistate (bcctx1 ctx) sis rs m ->

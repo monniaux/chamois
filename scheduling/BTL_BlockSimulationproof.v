@@ -146,24 +146,24 @@ Theorem symbolic_simu_ssem stk1 stk2 st st' s t:
 Proof.
   intros SIMU SST1 STACKS MF. inversion MF.
   exploit sem_sstate_run; eauto.
-  intros (sis1 & sfv1 & rs & m & SOUT1 & SIS1 & SF).
+  intros (sis1 & sfv1 & rs1 & m & SOUT1 & SIS1 & SF).
   exploit sem_si_ok; eauto. intros SOK.
   exploit SIMU; simpl; eauto.
   intros (sis2 & sis1' & sfv2 & SOUT2 & TRSFV & SSIMU & SFVSIM).
-  (*remember SIS1 as EQSFV. clear HeqEQSFV.*)
-  (*eapply SFVSIM in EQSFV.*)
   (*unfold match_gi in MGI.*)
   (*unfold sem_sistate in SIS1.*)
   (*destruct SIS1 as [PRE [SMEM SREG]].*)
-  exploit SSIMU; eauto. unfold sem_sistate.
-  split; auto.
-  intros SIS2.
-  destruct SIS1 as (PRE1 & SMEM1 & SREGS1).
+  eapply tr_sfv_sis_correct in SIS1 as SIS1'; eauto.
+  destruct SIS1' as [rs' SIS1'].
+  exploit SSIMU; eauto. intros (rs2 & SIS2 & LD).
+  remember SIS1' as EQSFV. clear HeqEQSFV.
+  eapply SFVSIM in EQSFV.
   try_simplify_someHyps; intros.
   set (EQSFV2:=sfv2).
   inversion EQSFV; subst; inversion SF; subst.
   - (* goto *)
-    exploit (run_sem_sstate (bcctx2 ctx) st' sis2 EQSFV2); eauto.
+    inv TRSFV.
+    exploit (run_sem_sstate (bfctxN f2 (bcctx2 ctx)) st' sis2 EQSFV2); eauto.
     + econstructor.
     + intros SST2. eexists; split; eauto.
       econstructor; simpl; eauto.
