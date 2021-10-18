@@ -120,9 +120,9 @@ Let ctx := Sctx f1 f2 pge tpge symbols_preserved_rev sp0 rs0 m0 gm.
 
 Lemma sfind_function_preserved ros1 ros2 fd:
   svident_simu ctx ros1 ros2 ->
-  sfind_function (bctx1 ctx) ros1 = Some fd ->
+  sfind_function (bcctx1 ctx) ros1 = Some fd ->
   exists fd',
-    sfind_function (bctx2 ctx) ros2 = Some fd'
+    sfind_function (bcctx2 ctx) ros2 = Some fd'
     /\ transf_fundef fd = OK fd'.
 Proof.
   unfold sfind_function. intros [sv1 sv2 SIMU|]; simpl in *.
@@ -135,38 +135,41 @@ Proof.
     intros; exploit function_ptr_preserved; eauto.
 Qed.
 
-Theorem symbolic_simu_ssem stk1 stk2 st st' s t gi:
-  sstate_simu ctx st st' gi ->
-  sem_sstate (bctx1 ctx) stk1 t s st ->
+Theorem symbolic_simu_ssem stk1 stk2 st st' s t:
+  sstate_simu ctx st st' ->
+  sem_sstate (bfctxN f1 (bcctx1 ctx)) stk1 t s st ->
   list_forall2 match_stackframes stk1 stk2 ->
   match_function f1 f2 ->
   exists s',
-    sem_sstate (bctx2 ctx) stk2 t s' st'
+    sem_sstate (bfctxN f2 (bcctx2 ctx)) stk2 t s' st'
     /\ match_states s s'.
 Proof.
   intros SIMU SST1 STACKS MF. inversion MF.
   exploit sem_sstate_run; eauto.
-  intros (sis1 & sfv1 & rs' & m' & SOUT1 & SIS1 & SF).
+  intros (sis1 & sfv1 & rs & m & SOUT1 & SIS1 & SF).
   exploit sem_si_ok; eauto. intros SOK.
   exploit SIMU; simpl; eauto.
   intros (sis2 & sis1' & sfv2 & SOUT2 & TRSFV & SSIMU & SFVSIM).
-  remember SIS1 as EQSFV. clear HeqEQSFV.
-  eapply SFVSIM in EQSFV.
-Admitted.
-(*
-  exploit SSIMU; eauto. intros SIS2.
+  (*remember SIS1 as EQSFV. clear HeqEQSFV.*)
+  (*eapply SFVSIM in EQSFV.*)
+  (*unfold match_gi in MGI.*)
+  (*unfold sem_sistate in SIS1.*)
+  (*destruct SIS1 as [PRE [SMEM SREG]].*)
+  exploit SSIMU; eauto. unfold sem_sistate.
+  split; auto.
+  intros SIS2.
   destruct SIS1 as (PRE1 & SMEM1 & SREGS1).
   try_simplify_someHyps; intros.
   set (EQSFV2:=sfv2).
   inversion EQSFV; subst; inversion SF; subst.
   - (* goto *)
-    exploit (run_sem_sstate (bctx2 ctx) st' sis2 EQSFV2); eauto.
+    exploit (run_sem_sstate (bcctx2 ctx) st' sis2 EQSFV2); eauto.
     + econstructor.
     + intros SST2. eexists; split; eauto.
       econstructor; simpl; eauto.
   - (* call *)
     exploit sfind_function_preserved; eauto. intros (fd' & SFIND & FUND).
-    exploit (run_sem_sstate (bctx2 ctx) st' sis2 EQSFV2); eauto.
+    exploit (run_sem_sstate (bcctx2 ctx) st' sis2 EQSFV2); eauto.
     + econstructor; eauto.
       * apply function_sig_translated; auto.
       * erewrite <- ARGS; eauto.
@@ -176,7 +179,7 @@ Admitted.
       * apply transf_fundef_correct; auto.
   - (* tailcall *)
     exploit sfind_function_preserved; eauto. intros (fd' & SFIND & FUND).
-    exploit (run_sem_sstate (bctx2 ctx) st' sis2 EQSFV2); eauto.
+    exploit (run_sem_sstate (bcctx2 ctx) st' sis2 EQSFV2); eauto.
     + econstructor; eauto.
       * apply function_sig_translated; auto.
       * simpl; erewrite <- preserv_fnstacksize; eauto.
@@ -185,7 +188,7 @@ Admitted.
       econstructor; simpl; eauto.
       apply transf_fundef_correct; auto.
   - (* builtin *)
-    exploit (run_sem_sstate (bctx2 ctx) st' sis2 EQSFV2); eauto.
+    exploit (run_sem_sstate (bcctx2 ctx) st' sis2 EQSFV2); eauto.
     + econstructor.
       * eapply eval_builtin_sargs_preserved.
         eapply senv_preserved.
@@ -197,13 +200,13 @@ Admitted.
     + intros SST2. eexists; split; eauto.
       econstructor; simpl; eauto.
   - (* jumptable *)
-    exploit (run_sem_sstate (bctx2 ctx) st' sis2 EQSFV2); eauto.
+    exploit (run_sem_sstate (bcctx2 ctx) st' sis2 EQSFV2); eauto.
     + econstructor; eauto.
       rewrite <- VAL; auto.
     + intros SST2. eexists; split; eauto.
       econstructor; simpl; eauto.
   - (* return *)
-    exploit (run_sem_sstate (bctx2 ctx) st' sis2 EQSFV2); eauto.
+    exploit (run_sem_sstate (bcctx2 ctx) st' sis2 EQSFV2); eauto.
     + econstructor; eauto.
       * simpl; erewrite <- preserv_fnstacksize; eauto.
       * inv OPT; eauto.
@@ -224,11 +227,11 @@ Theorem symbolic_simu_correct stk1 stk2 ibf1 ibf2 s t gi:
 Proof.
   unfold sstate_simu.
   intros SIMU STEP1 STACKS MF.
-  exploit (sexec_correct (bctx1 ctx)); simpl; eauto.
+  exploit (sexec_correct (bcctx1 ctx)); simpl; eauto.
   { instantiate (1:=sis_init); repeat econstructor. }
   intros SST1. exploit symbolic_simu_ssem; eauto.
   intros (s2 & SST2 & MS).
-  exploit (sexec_exact (bctx2 ctx)); simpl; eauto.
+  exploit (sexec_exact (bcctx2 ctx)); simpl; eauto.
 Admitted.
   (* TODO 
   - inv SST2.

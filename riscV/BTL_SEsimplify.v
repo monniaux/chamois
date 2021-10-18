@@ -856,7 +856,7 @@ Local Hint Resolve optbool_mktotal: core.
 
 (** * Intermediates lemmas on each expanded instruction *)
 
-Lemma simplify_ccomp_correct (ctx: iblock_exec_context) (hrs: ristate) (st: sistate)
+Lemma simplify_ccomp_correct (ctx: iblock_common_context) (hrs: ristate) (st: sistate)
   c r r0 v v0: forall
   (REG_EQ : forall r : positive, eval_sval ctx (hrs r) = eval_sval ctx (st r))
   (OKv1 : eval_sval ctx (st r) = Some v)
@@ -875,7 +875,7 @@ Proof.
     rewrite Val.negate_cmp_bool; eauto.
 Qed.
 
-Lemma simplify_ccompu_correct (ctx: iblock_exec_context) (hrs: ristate) (st: sistate)
+Lemma simplify_ccompu_correct (ctx: iblock_common_context) (hrs: ristate) (st: sistate)
   c r r0 v v0: forall
   (REG_EQ : forall r : positive, eval_sval ctx (hrs r) = eval_sval ctx (st r))
   (OKv1 : eval_sval ctx (st r) = Some v)
@@ -894,7 +894,7 @@ Proof.
     rewrite Val.negate_cmpu_bool; eauto.
 Qed.
 
-Lemma simplify_ccompimm_correct (ctx: iblock_exec_context) (hrs: ristate) (st: sistate)
+Lemma simplify_ccompimm_correct (ctx: iblock_common_context) (hrs: ristate) (st: sistate)
   c r v n: forall
   (REG_EQ : forall r : positive, eval_sval ctx (hrs r) = eval_sval ctx (st r))
   (OKv1 : eval_sval ctx (st r) = Some v),
@@ -943,7 +943,7 @@ Proof.
     simpl; trivial; try discriminate; fail).
 Qed.
 
-Lemma simplify_ccompuimm_correct (ctx: iblock_exec_context) (hrs: ristate) (st: sistate)
+Lemma simplify_ccompuimm_correct (ctx: iblock_common_context) (hrs: ristate) (st: sistate)
   c r v n: forall
   (REG_EQ : forall r : positive, eval_sval ctx (hrs r) = eval_sval ctx (st r))
   (OKv1 : eval_sval ctx (st r) = Some v),
@@ -975,7 +975,7 @@ Proof.
     try rewrite EQARCH; trivial.
 Qed.
 
-Lemma simplify_ccompl_correct (ctx: iblock_exec_context) (hrs: ristate) (st: sistate)
+Lemma simplify_ccompl_correct (ctx: iblock_common_context) (hrs: ristate) (st: sistate)
   c r r0 v v0: forall
   (REG_EQ : forall r : positive, eval_sval ctx (hrs r) = eval_sval ctx (st r))
   (OKv1 : eval_sval ctx (st r) = Some v)
@@ -994,7 +994,7 @@ Proof.
   rewrite optbool_mktotal; trivial.
 Qed.
 
-Lemma simplify_ccomplu_correct (ctx: iblock_exec_context) (hrs: ristate) (st: sistate)
+Lemma simplify_ccomplu_correct (ctx: iblock_common_context) (hrs: ristate) (st: sistate)
   c r r0 v v0: forall
   (REG_EQ : forall r : positive, eval_sval ctx (hrs r) = eval_sval ctx (st r))
   (OKv1 : eval_sval ctx (st r) = Some v)
@@ -1013,7 +1013,7 @@ Proof.
   rewrite optbool_mktotal; trivial.
 Qed.
 
-Lemma simplify_ccomplimm_correct (ctx: iblock_exec_context) (hrs: ristate) (st: sistate)
+Lemma simplify_ccomplimm_correct (ctx: iblock_common_context) (hrs: ristate) (st: sistate)
   c r v n: forall
   (REG_EQ : forall r : positive, eval_sval ctx (hrs r) = eval_sval ctx (st r))
   (OKv1 : eval_sval ctx (st r) = Some v),
@@ -1068,7 +1068,7 @@ Proof.
     simpl; trivial.
 Qed.
 
-Lemma simplify_ccompluimm_correct (ctx: iblock_exec_context) (hrs: ristate) (st: sistate)
+Lemma simplify_ccompluimm_correct (ctx: iblock_common_context) (hrs: ristate) (st: sistate)
   c r v n: forall
   (REG_EQ : forall r : positive, eval_sval ctx (hrs r) = eval_sval ctx (st r))
   (OKv1 : eval_sval ctx (st r) = Some v),
@@ -1108,7 +1108,7 @@ Proof.
     try rewrite <- optbool_mktotal; trivial.
 Qed.
 
-Lemma simplify_ccompf_correct (ctx: iblock_exec_context) (hrs: ristate) (st: sistate)
+Lemma simplify_ccompf_correct (ctx: iblock_common_context) (hrs: ristate) (st: sistate)
   c r r0 v v0: forall
   (REG_EQ : forall r : positive, eval_sval ctx (hrs r) = eval_sval ctx (st r))
   (OKv1 : eval_sval ctx (st r) = Some v)
@@ -1128,7 +1128,7 @@ Proof.
     rewrite Val.swap_cmpf_bool; trivial.
 Qed.
 
-Lemma simplify_cnotcompf_correct (ctx: iblock_exec_context) (hrs: ristate) (st: sistate)
+Lemma simplify_cnotcompf_correct (ctx: iblock_common_context) (hrs: ristate) (st: sistate)
   c r r0 v v0: forall
   (REG_EQ : forall r : positive, eval_sval ctx (hrs r) = eval_sval ctx (st r))
   (OKv1 : eval_sval ctx (st r) = Some v)
@@ -1150,7 +1150,7 @@ Proof.
   all: destruct (Float.cmp _ _ _); trivial.
 Qed.
 
-Lemma simplify_ccompfs_correct (ctx: iblock_exec_context) (hrs: ristate) (st: sistate)
+Lemma simplify_ccompfs_correct (ctx: iblock_common_context) (hrs: ristate) (st: sistate)
   c r r0 v v0: forall
   (REG_EQ : forall r : positive, eval_sval ctx (hrs r) = eval_sval ctx (st r))
   (OKv1 : eval_sval ctx (st r) = Some v)
@@ -1169,7 +1169,7 @@ Proof.
     rewrite Val.swap_cmpfs_bool; trivial.
 Qed.
 
-Lemma simplify_cnotcompfs_correct (ctx: iblock_exec_context) (hrs: ristate) (st: sistate)
+Lemma simplify_cnotcompfs_correct (ctx: iblock_common_context) (hrs: ristate) (st: sistate)
   c r r0 v v0: forall
   (REG_EQ : forall r : positive, eval_sval ctx (hrs r) = eval_sval ctx (st r))
   (OKv1 : eval_sval ctx (st r) = Some v)
@@ -1191,7 +1191,7 @@ Proof.
   all: destruct (Float32.cmp _ _ _); trivial.
 Qed.
 
-Lemma simplify_intconst_correct (ctx: iblock_exec_context) (hrs: ristate) (st: sistate)
+Lemma simplify_intconst_correct (ctx: iblock_common_context) (hrs: ristate) (st: sistate)
   args fsv lr n: forall
   (H : match lr with
        | nil => Some (loadimm32 n)
@@ -1213,7 +1213,7 @@ Proof.
   try rewrite ltu_12_wordsize; try rewrite H; trivial.
 Qed.
 
-Lemma simplify_longconst_correct (ctx: iblock_exec_context) (hrs: ristate) (st: sistate)
+Lemma simplify_longconst_correct (ctx: iblock_common_context) (hrs: ristate) (st: sistate)
   args fsv lr n: forall
   (H : match lr with
        | nil => Some (loadimm64 n)
@@ -1236,7 +1236,7 @@ Proof.
   try rewrite ltu_12_wordsize; try rewrite H; trivial.
 Qed.
 
-Lemma simplify_floatconst_correct (ctx: iblock_exec_context) (hrs: ristate) (st: sistate)
+Lemma simplify_floatconst_correct (ctx: iblock_common_context) (hrs: ristate) (st: sistate)
   args fsv lr n: forall
   (H : match lr with
        | nil =>
@@ -1266,7 +1266,7 @@ Proof.
   - rewrite <- H; try rewrite Float.of_to_bits; trivial.
 Qed.
 
-Lemma simplify_singleconst_correct (ctx: iblock_exec_context) (hrs: ristate) (st: sistate)
+Lemma simplify_singleconst_correct (ctx: iblock_common_context) (hrs: ristate) (st: sistate)
   args fsv lr n: forall
   (H : match lr with
        | nil =>
@@ -1296,7 +1296,7 @@ Proof.
     try rewrite Float32.of_to_bits; trivial.
 Qed.
 
-Lemma simplify_cast8signed_correct (ctx: iblock_exec_context) (hrs: ristate) (st: sistate)
+Lemma simplify_cast8signed_correct (ctx: iblock_common_context) (hrs: ristate) (st: sistate)
   args fsv lr: forall
   (REG_EQ : forall r : positive, eval_sval ctx (hrs r) = eval_sval ctx (st r))
   (H : match lr with
@@ -1323,7 +1323,7 @@ Proof.
   rewrite A. rewrite Int.sign_ext_shr_shl; simpl; trivial. cbn; lia.
 Qed.
 
-Lemma simplify_cast16signed_correct (ctx: iblock_exec_context) (hrs: ristate) (st: sistate)
+Lemma simplify_cast16signed_correct (ctx: iblock_common_context) (hrs: ristate) (st: sistate)
   args fsv lr: forall
   (REG_EQ : forall r : positive, eval_sval ctx (hrs r) = eval_sval ctx (st r))
   (H : match lr with
@@ -1350,7 +1350,7 @@ Proof.
   rewrite A. rewrite Int.sign_ext_shr_shl; simpl; trivial. cbn; lia.
 Qed.
 
-Lemma simplify_addimm_correct (ctx: iblock_exec_context) (hrs: ristate) (st: sistate)
+Lemma simplify_addimm_correct (ctx: iblock_common_context) (hrs: ristate) (st: sistate)
   args fsv lr n: forall
   (REG_EQ : forall r : positive, eval_sval ctx (hrs r) = eval_sval ctx (st r))
   (H : match lr with
@@ -1376,7 +1376,7 @@ Proof.
   rewrite ltu_12_wordsize; trivial.
 Qed.
 
-Lemma simplify_andimm_correct (ctx: iblock_exec_context) (hrs: ristate) (st: sistate)
+Lemma simplify_andimm_correct (ctx: iblock_common_context) (hrs: ristate) (st: sistate)
   args fsv lr n: forall
   (REG_EQ : forall r : positive, eval_sval ctx (hrs r) = eval_sval ctx (st r))
   (H : match lr with
@@ -1403,7 +1403,7 @@ Proof.
   rewrite ltu_12_wordsize; trivial.
 Qed.
 
-Lemma simplify_orimm_correct (ctx: iblock_exec_context) (hrs: ristate) (st: sistate)
+Lemma simplify_orimm_correct (ctx: iblock_common_context) (hrs: ristate) (st: sistate)
   args fsv lr n: forall
   (REG_EQ : forall r : positive, eval_sval ctx (hrs r) = eval_sval ctx (st r))
   (H : match lr with
@@ -1430,7 +1430,7 @@ Proof.
   rewrite ltu_12_wordsize; trivial.
 Qed.
 
-Lemma simplify_xorimm_correct (ctx: iblock_exec_context) (hrs: ristate) (st: sistate)
+Lemma simplify_xorimm_correct (ctx: iblock_common_context) (hrs: ristate) (st: sistate)
   args fsv lr n: forall
   (REG_EQ : forall r : positive, eval_sval ctx (hrs r) = eval_sval ctx (st r))
   (H : match lr with
@@ -1456,7 +1456,7 @@ Proof.
   rewrite ltu_12_wordsize; trivial.
 Qed.
 
-Lemma simplify_shrximm_correct (ctx: iblock_exec_context) (hrs: ristate) (st: sistate)
+Lemma simplify_shrximm_correct (ctx: iblock_common_context) (hrs: ristate) (st: sistate)
   args fsv lr n: forall
   (REG_EQ : forall r : positive, eval_sval ctx (hrs r) = eval_sval ctx (st r))
   (H : match lr with
@@ -1555,7 +1555,7 @@ Proof.
     reflexivity.
 Qed.
 
-Lemma simplify_cast32unsigned_correct (ctx: iblock_exec_context) (hrs: ristate) (st: sistate)
+Lemma simplify_cast32unsigned_correct (ctx: iblock_common_context) (hrs: ristate) (st: sistate)
   args fsv lr: forall
   (REG_EQ : forall r : positive, eval_sval ctx (hrs r) = eval_sval ctx (st r))
   (H : match lr with
@@ -1590,7 +1590,7 @@ Proof.
   rewrite Int64.shru'_zero. reflexivity.
 Qed.
 
-Lemma simplify_addlimm_correct (ctx: iblock_exec_context) (hrs: ristate) (st: sistate)
+Lemma simplify_addlimm_correct (ctx: iblock_common_context) (hrs: ristate) (st: sistate)
   args fsv lr n: forall
   (REG_EQ : forall r : positive, eval_sval ctx (hrs r) = eval_sval ctx (st r))
   (H : match lr with
@@ -1615,7 +1615,7 @@ Proof.
   rewrite Int64.add_commut, Int64.add_zero_l; trivial.
 Qed.
 
-Lemma simplify_andlimm_correct (ctx: iblock_exec_context) (hrs: ristate) (st: sistate)
+Lemma simplify_andlimm_correct (ctx: iblock_common_context) (hrs: ristate) (st: sistate)
   args fsv lr n: forall
   (REG_EQ : forall r : positive, eval_sval ctx (hrs r) = eval_sval ctx (st r))
   (H : match lr with
@@ -1641,7 +1641,7 @@ Proof.
   rewrite Int64.add_commut, Int64.add_zero_l; trivial.
 Qed.
 
-Lemma simplify_orlimm_correct (ctx: iblock_exec_context) (hrs: ristate) (st: sistate)
+Lemma simplify_orlimm_correct (ctx: iblock_common_context) (hrs: ristate) (st: sistate)
   args fsv lr n: forall
   (REG_EQ : forall r : positive, eval_sval ctx (hrs r) = eval_sval ctx (st r))
   (H : match lr with
@@ -1667,7 +1667,7 @@ Proof.
   rewrite Int64.add_commut, Int64.add_zero_l; trivial.
 Qed.
 
-Lemma simplify_xorlimm_correct (ctx: iblock_exec_context) (hrs: ristate) (st: sistate)
+Lemma simplify_xorlimm_correct (ctx: iblock_common_context) (hrs: ristate) (st: sistate)
   args fsv lr n: forall
   (REG_EQ : forall r : positive, eval_sval ctx (hrs r) = eval_sval ctx (st r))
   (H : match lr with
@@ -1692,7 +1692,7 @@ Proof.
   rewrite Int64.add_commut, Int64.add_zero_l; trivial.
 Qed.
 
-Lemma simplify_shrxlimm_correct (ctx: iblock_exec_context) (hrs: ristate) (st: sistate)
+Lemma simplify_shrxlimm_correct (ctx: iblock_common_context) (hrs: ristate) (st: sistate)
   args fsv lr n: forall
   (REG_EQ : forall r : positive, eval_sval ctx (hrs r) = eval_sval ctx (st r))
   (H : match lr with

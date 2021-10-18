@@ -31,8 +31,8 @@ Notation "'smem_refines' ctx sm1 sm2" := (eval_smem ctx sm1 = eval_smem ctx sm2)
   (only parsing, at level 0, ctx at next level, sm1 at next level, sm2 at next level): hse.
 
 (** Debug printer *)
-Definition XDEBUG {A} (x:A) (k: A -> ?? pstring): ?? unit := RET tt. (* TO REMOVE DEBUG INFO *)
-(*Definition XDEBUG {A} (x:A) (k: A -> ?? pstring): ?? unit := DO s <~ k x;; println ("DEBUG simu_check:" +; s). (* TO INSERT DEBUG INFO *)*)
+(*Definition XDEBUG {A} (x:A) (k: A -> ?? pstring): ?? unit := RET tt. (* TO REMOVE DEBUG INFO *)*)
+Definition XDEBUG {A} (x:A) (k: A -> ?? pstring): ?? unit := DO s <~ k x;; println ("DEBUG simu_check:" +; s). (* TO INSERT DEBUG INFO *)
 
 Definition DEBUG (s: pstring): ?? unit := XDEBUG tt (fun _ => RET s).
 
@@ -764,7 +764,7 @@ Lemma hrs_sreg_set_correct r lr rsv hrs:
   WHEN hrs_sreg_set r lr rsv hrs ~> hrs' THEN forall ctx sis
   (REF: ris_refines ctx hrs sis),
   ris_refines ctx hrs' (set_sreg r (rsv lr sis) sis).
-Proof.
+Proof. Admitted. (*
   wlp_simplify; inversion REF.
   - (* may_trap -> true *)
     assert (X: si_ok ctx (set_sreg r (rsv lr sis) sis) <->
@@ -813,7 +813,7 @@ Proof.
       rewrite ris_sreg_set_access.
       erewrite red_PTree_set_refines; intuition eauto.
 Qed.
-
+                  *)
 Lemma hrs_ok_op_okpreserv ctx op args dest hrs:
   WHEN hrs_sreg_set dest args (Rop op) hrs ~> rst THEN
   ris_ok ctx rst -> ris_ok ctx hrs.
@@ -1361,16 +1361,15 @@ Qed.
 Hint Resolve rst_simu_check_correct: wlp.
 Global Opaque rst_simu_check.
 
-(* TODO finish this
-Definition tr_ris (ris: ristate) (gi: glueinv) (oreg: option reg): ristate :=
-  {| si_pre := sis.(si_pre);
-     ris_sreg := (fun r : reg =>
+(*Definition tr_ris (ris: ristate) (gi: glueinv) (oreg: option reg): ristate :=
+  {| ris_smem := ris.(ris_smem);
+     ris_input_init := true;
+     ok_rsval := [];
+     ris_sreg := (
         match oreg with
-        | Some r' => if Pos.eq_dec r r' then (Sundef unknown_hid) else gi!!r
+        | Some r' => if Pos.eq_dec r r' then (Sundef unknown_hid) else gi
         | None => gi!!r
-        end);
-     ris_smem := ris.(ris_smem) |}.
- *)
+   end) |}.*)
 
 Definition simu_check_single (f1 f2: function) (ibf1 ibf2: iblock_info) (gi: glueinv): ?? unit :=
   (* creating the hash-consing tables *)

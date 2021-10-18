@@ -24,39 +24,26 @@ Record match_function (f1 f2: BTL.function): Prop := {
                     exists ib2, (fn_code f2)!pc = Some ib2 /\ symbolic_simu f1 f2 (entry ib1) (entry ib2) pc;
 }.
 
-Definition apply_gluinv (gi: glueinv) (r: reg): option reg :=
-  match gi!!r with
-  | Sinput r' _ => Some r'
-  | Sundef _ => Some r
-  | _ => None
-  end.
-
-Inductive match_gi: glueinv -> regset -> regset -> Prop :=
-  | match_gi_Glue gi rs rs': forall r r',
-      apply_gluinv gi r = Some r' ->
-      rs # r = rs' # r' ->
-      match_gi gi rs rs'.
-
 Inductive match_fundef: fundef -> fundef -> Prop :=
   | match_Internal f f': match_function f f' -> match_fundef (Internal f) (Internal f')
   | match_External ef: match_fundef (External ef) (External ef).
 
 Inductive match_stackframes: stackframe -> stackframe -> Prop :=
   | match_stackframe_intro 
-      res f sp pc rs rs' f' gm gi
+      ctx res f pc rs2 f' gm gi
       (GLUEINV: gm!pc = Some gi)
-      (MATCHGI: match_gi gi rs rs')
+      (MATCHGI: match_gi ctx gi rs2)
       (TRANSF: match_function f f')
-      : match_stackframes (BTL.Stackframe res f sp pc rs) (BTL.Stackframe res f' sp pc rs').
+      : match_stackframes (BTL.Stackframe res f (csp ctx) pc (crs0 ctx)) (BTL.Stackframe res f' (csp ctx) pc rs2).
 
 Inductive match_states: state -> state -> Prop :=
   | match_states_intro 
-      st f sp pc rs rs' m st' f' gm gi
+      ctx st f pc rs2 st' f' gm gi
       (GLUEINV: gm!pc = Some gi)
-      (MATCHGI: match_gi gi rs rs')
+      (MATCHGI: match_gi ctx gi rs2)
       (STACKS: list_forall2 match_stackframes st st')
       (TRANSF: match_function f f')
-      : match_states (State st f sp pc rs m) (State st' f' sp pc rs' m)
+      : match_states (State st f (csp ctx) pc (crs0 ctx) (cm0 ctx)) (State st' f' (csp ctx) pc rs2 (cm0 ctx))
   | match_states_call
       st st' f f' args m
       (STACKS: list_forall2 match_stackframes st st')
@@ -75,16 +62,16 @@ Lemma match_stack_equiv stk1 stk2:
 Proof.
   induction 1; intros stk3 EQ; inv EQ; constructor; eauto.
   inv H3; inv H; econstructor; eauto.
-  inv MATCHGI. econstructor; eauto.
-  rewrite <- EQUIV; auto.
+  unfold match_gi in *.
+  intros; rewrite <- EQUIV; auto.
 Qed.
 
 Lemma match_states_equiv s1 s2 s3: match_states s1 s2 -> equiv_state s2 s3 -> match_states s1 s3.
 Proof.
   Local Hint Resolve match_stack_equiv: core.
   destruct 1; intros EQ; inv EQ; econstructor; eauto.
-  inv MATCHGI. econstructor; eauto.
-  rewrite <- EQUIV; auto.
+  unfold match_gi in *.
+  intros; rewrite <- EQUIV; auto.
 Qed.
 
 Local Open Scope error_monad_scope.

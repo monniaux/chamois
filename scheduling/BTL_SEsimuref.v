@@ -28,6 +28,7 @@ Record ristate :=
      *)
     ris_input_init: bool;
     ok_rsval: list sval;
+    (* TODO replace this by a PMap ?? *)
     ris_sreg:> PTree.t sval
   }.
 
@@ -102,7 +103,7 @@ Local Hint Constructors ris_simu: core.
 Local Hint Resolve sge_match: core.
 
 Lemma ris_simu_ok_preserv f1 f2 ris1 ris2 (ctx:simu_proof_context f1 f2):
-  ris_simu ris1 ris2 -> ris_ok (bctx1 ctx) ris1 -> ris_ok (bctx2 ctx) ris2.
+  ris_simu ris1 ris2 -> ris_ok (bcctx1 ctx) ris1 -> ris_ok (bcctx2 ctx) ris2.
 Proof.
   intros SIMU OK; econstructor; eauto.
   - erewrite <- SIMU_MEM; eauto.
@@ -112,10 +113,11 @@ Qed.
 
 Lemma ris_simu_correct f1 f2 ris1 ris2 (ctx:simu_proof_context f1 f2) sis1 sis2: 
   ris_simu ris1 ris2 ->
-  ris_refines (bctx1 ctx) ris1 sis1 ->
-  ris_refines (bctx2 ctx) ris2 sis2 ->
+  ris_refines (bcctx1 ctx) ris1 sis1 ->
+  ris_refines (bcctx2 ctx) ris2 sis2 ->
   sistate_simu ctx sis1 sis2.
 Proof.
+Admitted. (*
   intros RIS REF1 REF2 rs m SEM.
   exploit sem_si_ok; eauto.
   erewrite OK_EQUIV; eauto.
@@ -131,7 +133,7 @@ Proof.
   + erewrite <- REG_EQ, <- SIMU_REG; eauto.
     erewrite <- eval_sval_preserved; eauto.
     erewrite REG_EQ; eauto.
-Qed.
+             Qed.*)
 
 Inductive optrsv_refines ctx: (option sval) -> (option sval) -> Prop :=
   | RefSome rsv sv
@@ -179,13 +181,13 @@ Local Hint Resolve eval_sval_preserved list_sval_eval_preserved smem_eval_preser
 
 Lemma rvf_simu_correct f1 f2 rfv1 rfv2 (ctx: simu_proof_context f1 f2) sfv1 sfv2: 
   rfv_simu rfv1 rfv2 ->
-  rfv_refines (bctx1 ctx) rfv1 sfv1 ->
-  rfv_refines (bctx2 ctx) rfv2 sfv2 ->
+  rfv_refines (bcctx1 ctx) rfv1 sfv1 ->
+  rfv_refines (bcctx2 ctx) rfv2 sfv2 ->
   sfv_simu ctx sfv1 sfv2.
 Proof.
 Admitted. (*
   unfold rfv_simu; intros X REF1 REF2. subst.
-  unfold bctx2; destruct REF1; inv REF2; simpl; econstructor; eauto.
+  unfold bcctx2; destruct REF1; inv REF2; simpl; econstructor; eauto.
   - (* call svid *)
     inv SV; inv SV0; econstructor; eauto.
     rewrite <- REF, <- REF0; eauto.
@@ -248,8 +250,8 @@ Inductive rst_simu: rstate -> rstate -> Prop :=
 Lemma rst_simu_lroutcome rst1 rst2:
    rst_simu rst1 rst2 ->
    forall f1 f2 (ctx: simu_proof_context f1 f2) ris1 rfv1,
-   get_routcome (bctx1 ctx) rst1 = Some (rout ris1 rfv1) ->
-   exists ris2 rfv2, get_routcome (bctx2 ctx) rst2 = Some (rout ris2 rfv2) /\ ris_simu ris1 ris2 /\ rfv_simu rfv1 rfv2.
+   get_routcome (bcctx1 ctx) rst1 = Some (rout ris1 rfv1) ->
+   exists ris2 rfv2, get_routcome (bcctx2 ctx) rst2 = Some (rout ris2 rfv2) /\ ris_simu ris1 ris2 /\ rfv_simu rfv1 rfv2.
 Proof.
   induction 1; simpl; intros f1 f2 ctx lris1 lrfv1 ROUT; try_simplify_someHyps.
   erewrite <- eval_scondition_preserved.
@@ -297,11 +299,11 @@ Qed.
 
 Local Hint Resolve ris_simu_correct rvf_simu_correct: core.
 
-Lemma rst_simu_correct f1 f2 (ctx: simu_proof_context f1 f2) rst1 rst2 st1 st2 pc
+Lemma rst_simu_correct f1 f2 (ctx: simu_proof_context f1 f2) rst1 rst2 st1 st2
    (SIMU: rst_simu rst1 rst2)
-   (REF1: forall sis sfv, get_soutcome (bctx1 ctx) st1 = Some (sout sis sfv) -> si_ok (bctx1 ctx) sis -> rst_refines (bctx1 ctx) rst1 st1)
-   (REF2: forall ris rfv, get_routcome (bctx2 ctx) rst2 = Some (rout ris rfv) -> ris_ok (bctx2 ctx) ris -> rst_refines (bctx2 ctx) rst2 st2)
-   :sstate_simu ctx st1 st2 pc.
+   (REF1: forall sis sfv, get_soutcome (bcctx1 ctx) st1 = Some (sout sis sfv) -> si_ok (bcctx1 ctx) sis -> rst_refines (bcctx1 ctx) rst1 st1)
+   (REF2: forall ris rfv, get_routcome (bcctx2 ctx) rst2 = Some (rout ris rfv) -> ris_ok (bcctx2 ctx) ris -> rst_refines (bcctx2 ctx) rst2 st2)
+   :sstate_simu ctx st1 st2.
 Proof.
   intros sis1 sfv1 SOUT OK1.
   exploit REF1; eauto.
@@ -318,9 +320,8 @@ Proof.
   exploit rst_refines_outcome_up; eauto.
   intros (sis2 & sfv2 & SOUT & REFI2 & REFF2).
   do 3 eexists; repeat (split; eauto).
-  admit.
+  unfold match_gi.
 Admitted.
-
 
 (** * Properties of the (abstract) operators involved in symbolic execution *)
 
@@ -745,7 +746,7 @@ Theorem rexec_simu_correct f1 f2 ib1 ib2 rinit1 pc:
   rst_simu (rexec ib1 rinit1) (rexec ib2 ris_init) ->
   symbolic_simu f1 f2 ib1 ib2 pc.
 Proof.
-  intros SIMU ctx bgi HGI SIOK.
+  intros SIMU ctx gi HGI.
   eapply rst_simu_correct; eauto.
   all: admit. Admitted.
 (*
