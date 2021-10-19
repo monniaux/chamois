@@ -46,21 +46,23 @@ Proof.
 Qed.
 
 Lemma transf_function_correct f f':
-  transf_function f = OK f' -> match_function f f'.
+  transf_function f = OK f' -> exists gm, match_function gm f f'.
 Proof.
   unfold transf_function. intros H.
   assert (OH: transf_function f = OK f') by auto. destruct (oracletosplit f); monadInv H.
   econstructor; eauto.
+Admitted. (*
   eapply check_symbolic_simu_input_equiv; eauto.
   eapply check_symbolic_simu_correct; eauto.
 Qed.
+*)
 
 Lemma transf_fundef_correct f f':
   transf_fundef f = OK f' -> match_fundef f f'.
 Proof.
   intros TRANSF; destruct f; simpl; inv TRANSF.
   + monadInv H0. exploit transf_function_correct; eauto.
-    constructor; auto.
+    intros (gm & MATCH). econstructor; eauto.
   + eapply match_External.
 Qed.
 
@@ -82,7 +84,7 @@ Qed.
 
 Theorem transf_initial_states:
   forall s1, initial_state prog s1 ->
-  exists s2, initial_state tprog s2 /\ match_states s1 s2.
+  exists s2, initial_state tprog s2 /\ match_states pge s1 s2.
 Proof.
   intros. inv H.
   exploit function_ptr_preserved; eauto. intros (tf & FIND &  TRANSF).
@@ -98,7 +100,7 @@ Proof.
 Qed.
 
 Lemma transf_final_states s1 s2 r:
-  match_states s1 s2 -> final_state s1 r -> final_state s2 r.
+  match_states pge s1 s2 -> final_state s1 r -> final_state s2 r.
 Proof.
   intros. inv H0. inv H. inv STACKS. constructor.
 Qed.
@@ -116,7 +118,7 @@ Proof.
   symmetry; apply symbols_preserved.
 Qed.
 
-Let ctx := Sctx f1 f2 pge tpge symbols_preserved_rev sp0 rs0 m0 gm.
+Let ctx := Sctx f1 f2 pge tpge symbols_preserved_rev sp0 rs0 m0. (* gm. *)
 
 Lemma sfind_function_preserved ros1 ros2 fd:
   svident_simu ctx ros1 ros2 ->
@@ -126,22 +128,22 @@ Lemma sfind_function_preserved ros1 ros2 fd:
     /\ transf_fundef fd = OK fd'.
 Proof.
   unfold sfind_function. intros [sv1 sv2 SIMU|]; simpl in *.
-  + inv SIMU; rewrite H, H0; try congruence. inv H1;
+  + destruct SIMU; try congruence. destruct H; simpl.
     intros; exploit functions_preserved; eauto;
     intros (fd' & cunit & (X1 & X2 & X3)).
     - eexists; eauto.
-    - inv X2.
+    - congruence.
   + subst. rewrite symbols_preserved. destruct (Genv.find_symbol _ _); try congruence.
     intros; exploit function_ptr_preserved; eauto.
 Qed.
 
 Theorem symbolic_simu_ssem stk1 stk2 st st' s t:
   sstate_simu ctx st st' ->
-  sem_sstate (bfctxN f1 (bcctx1 ctx)) stk1 t s st ->
+  sem_sstate (Bfctx f1 (bcctx1 ctx)) stk1 t s st ->
   list_forall2 match_stackframes stk1 stk2 ->
-  match_function f1 f2 ->
+  match_function gm f1 f2 ->
   exists s',
-    sem_sstate (bfctxN f2 (bcctx2 ctx)) stk2 t s' st'
+    sem_sstate (Bfctx f2 (bcctx2 ctx)) stk2 t s' st'
     /\ match_states s s'.
 Proof.
   intros SIMU SST1 STACKS MF. inversion MF.
@@ -149,22 +151,19 @@ Proof.
   intros (sis1 & sfv1 & rs1 & m & SOUT1 & SIS1 & SF).
   exploit sem_si_ok; eauto. intros SOK.
   exploit SIMU; simpl; eauto.
-  intros (sis2 & sis1' & sfv2 & SOUT2 & TRSFV & SSIMU & SFVSIM).
-  (*unfold match_gi in MGI.*)
-  (*unfold sem_sistate in SIS1.*)
-  (*destruct SIS1 as [PRE [SMEM SREG]].*)
-  eapply tr_sfv_sis_correct in SIS1 as SIS1'; eauto.
-  destruct SIS1' as [rs' SIS1'].
-  exploit SSIMU; eauto. intros (rs2 & SIS2 & LD).
-  remember SIS1' as EQSFV. clear HeqEQSFV.
+  intros (sis2 & sfv2 & SOUT2 & SSIMU & SFVSIM).
+  remember SIS1 as EQSFV. clear HeqEQSFV.
   eapply SFVSIM in EQSFV.
+  exploit SSIMU; eauto. intros SIS2.
+  destruct SIS1 as (PRE1 & SMEM1 & SREGS1).
   try_simplify_someHyps; intros.
   set (EQSFV2:=sfv2).
+Admitted.
+(*
   inversion EQSFV; subst; inversion SF; subst.
   - (* goto *)
-    inv TRSFV.
-    exploit (run_sem_sstate (bfctxN f2 (bcctx2 ctx)) st' sis2 EQSFV2); eauto.
-    + econstructor.
+    exploit (run_sem_sstate (Bfctx f2 (bcctx2 ctx)) st' sis2 EQSFV2); eauto.
+    + admit.
     + intros SST2. eexists; split; eauto.
       econstructor; simpl; eauto.
   - (* call *)
@@ -214,7 +213,7 @@ Proof.
     + intros SST2. eexists; split; eauto.
       econstructor; simpl; eauto.
   Unshelve. all: auto.
-   Qed.*)
+Qed.
 
 Theorem symbolic_simu_correct stk1 stk2 ibf1 ibf2 s t gi:
   sstate_simu ctx (sexec ibf1.(entry) sis_init) (sexec ibf2.(entry) (tr_sis sis_init gi None)) gi ->
@@ -244,9 +243,11 @@ Admitted.
   eapply match_states_equiv; eauto.
 Qed.
    *)
+*)
 
 End SYMBOLIC_CTX.
 
+(* TODO: A REVOIR COMPLETEMENT ...
 Lemma find_function_eqregs rs rs' ros fd:
   (forall r : positive, rs # r = rs' # r) ->
   find_function tpge ros rs = Some fd ->
@@ -357,17 +358,19 @@ Proof.
       do 2 eexists; split; eauto;
       eapply exec_cond; try erewrite args_eqregs; eauto.
 Qed.
+*)
 
-Lemma iblock_step_simulation stk1 stk2 f1 f2 sp rs rs' m ibf t s1 pc
-  (STEP: iblock_step pge stk1 f1 sp rs m ibf.(entry) t s1)
-  (PC: (fn_code f1) ! pc = Some ibf)
-  (EQREGS: forall r : positive, rs # r = rs' # r)
-  (STACKS: list_forall2 match_stackframes stk1 stk2)
-  (TRANSF: match_function f1 f2)
-  :exists ibf' s2,
-    (fn_code f2) ! pc = Some ibf'
-    /\ iblock_step tpge stk2 f2 sp rs' m ibf'.(entry) t s2
-    /\ match_states s1 s2.
+Lemma iblock_step_simulation stk1 stk2 f1 f2 sp rs1 rs2 m ibf1 t s1 pc gm gi
+  (STEP: iblock_step pge stk1 f1 sp rs1 m ibf1.(entry) t s1)
+  (PC: (fn_code f1) ! pc = Some ibf1)
+  (GLUEINV: gm!pc = Some gi)
+  (MATCHGI: match_gi (Bcctx pge sp rs1 m) gi rs2)
+  (STACKS: list_forall2 (match_stackframes pge) stk1 stk2)
+  (TRANSF: match_function gm f1 f2)
+  :exists ibf2 s2,
+    (fn_code f2) ! pc = Some ibf2
+    /\ iblock_step tpge stk2 f2 sp rs2 m ibf2.(entry) t s2
+    /\ match_states pge s1 s2.
 Proof.
 Admitted.
 (*
@@ -384,15 +387,14 @@ Local Hint Constructors step: core.
 
 Theorem step_simulation s1 s1' t s2
   (STEP: step pge s1 t s1')
-  (MS: match_states s1 s2)
+  (MS: match_states pge s1 s2)
   :exists s2',
     step tpge s2 t s2'
-  /\ match_states s1' s2'.
-Proof. Admitted.
-  (*
+  /\ match_states pge s1' s2'.
+Proof.
   destruct STEP as [stack ibf f sp n rs m t s PC STEP | | | ]; inv MS.
   - (* iblock *)
-    simplify_someHyps. intros PC.
+    simplify_someHyps. intros PC GLUEINV.
     exploit iblock_step_simulation; eauto.
     intros (ibf' & s2 & PC2 & STEP2 & MS2). 
     eexists; split; eauto.
@@ -400,9 +402,12 @@ Proof. Admitted.
     inversion TRANSF as [xf tf MF |]; subst.
     eexists; split.
     + econstructor. erewrite <- preserv_fnstacksize; eauto.
-    + erewrite preserv_fnparams; eauto.
+    + exploit trivial_glueinv_entrypoint; eauto.
+      erewrite preserv_fnparams; eauto.
       erewrite preserv_entrypoint; eauto.
-      econstructor; eauto. 
+      intros (gi & GLUEINV & MATCHGI).
+      econstructor; eauto.
+      eapply only_liveness_match_gi; eauto.
   - (* function external *)
     inv TRANSF. eexists; split; econstructor; eauto.
     eapply external_call_symbols_preserved; eauto. apply senv_preserved.
@@ -412,11 +417,11 @@ Proof. Admitted.
     + econstructor.
     + inv H1. econstructor; eauto.
 Qed.
-   *)
+
 Theorem transf_program_correct:
   forward_simulation (sem prog) (sem tprog).
 Proof.
-  eapply forward_simulation_step with match_states; simpl; eauto. (* lock-step with respect to match_states *)
+  eapply forward_simulation_step with (match_states pge); simpl; eauto. (* lock-step with respect to match_states *)
   - eapply senv_preserved.
   - eapply transf_initial_states.
   - eapply transf_final_states.

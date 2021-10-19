@@ -14,6 +14,8 @@ Local Open Scope impure.
 Import ListNotations.
 Local Open Scope list_scope.
 
+(** TODO
+
 (** Tactics *)
 
 Ltac simplify_SOME x := repeat inversion_SOME x; try_simplify_someHyps.
@@ -139,7 +141,7 @@ Lemma sval_hash_eq_correct x y:
   WHEN sval_hash_eq x y ~> b THEN 
    b = true -> sval_set_hid x unknown_hid = sval_set_hid y unknown_hid.
 Proof.
-  destruct x, y; wlp_simplify; try (rewrite !and_true_split in *); intuition; subst; try congruence.
+  destruct x, y; wlp_simplify; try ( rewrite !and_true_split in * ); intuition; subst; try congruence.
 Qed.
 Global Opaque sval_hash_eq.
 Local Hint Resolve sval_hash_eq_correct: wlp.
@@ -159,7 +161,7 @@ Lemma list_sval_hash_eq_correct x y:
   WHEN list_sval_hash_eq x y ~> b THEN 
    b = true -> list_sval_set_hid x unknown_hid = list_sval_set_hid y unknown_hid.
 Proof.
-  destruct x, y; wlp_simplify; try (rewrite !and_true_split in *); intuition; subst; try congruence.
+  destruct x, y; wlp_simplify; try ( rewrite !and_true_split in * ); intuition; subst; try congruence.
 Qed.
 Global Opaque list_sval_hash_eq.
 Local Hint Resolve list_sval_hash_eq_correct: wlp.
@@ -182,7 +184,7 @@ Lemma smem_hash_eq_correct x y:
   WHEN smem_hash_eq x y ~> b THEN 
    b = true -> smem_set_hid x unknown_hid = smem_set_hid y unknown_hid.
 Proof.
-  destruct x, y; wlp_simplify; try (rewrite !and_true_split in *); intuition; subst; try congruence.
+  destruct x, y; wlp_simplify; try ( rewrite !and_true_split in * ); intuition; subst; try congruence.
 Qed.
 Global Opaque smem_hash_eq.
 Local Hint Resolve smem_hash_eq_correct: wlp.
@@ -1433,6 +1435,15 @@ Definition simu_check (f1 f2: function) (ibf1 ibf2: iblock_info) (pc: node) (mgi
       end
   | None => Error (msg "simu_check no gluing invariants")
   end.
+*)
+
+Parameter simu_check: forall (f1 f2: function) (ibf1 ibf2: iblock_info) (pc: node) (gm: gluemap), res unit.
+
+Lemma simu_check_correct f1 f2 ibf1 ibf2 pc gm:
+  simu_check f1 f2 ibf1 ibf2 pc gm = OK tt ->
+  symbolic_simu f1 f2 ibf1.(entry) ibf2.(entry).
+Admitted.
+
 
 (*
 Lemma simu_check_correct f1 f2 ibf1 ibf2 gi:

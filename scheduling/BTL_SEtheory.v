@@ -13,214 +13,19 @@ Require Import Coqlib Maps Floats.
 Require Import AST Integers Values Events Memory Globalenvs Smallstep.
 Require Import Op Registers.
 Require Import RTL BTL OptionMonad.
-Require Export Impure.ImpHCons.
+Require Export BTL_GluingInvariants.
 Import HConsing.
-
-(** * Syntax and semantics of symbolic values *)
-
-(** symbolic value *)
-Inductive sval :=
-  | Sundef (hid: hashcode)
-  | Sinput (r: reg) (hid: hashcode)
-  | Sop (op:operation) (lsv: list_sval) (hid: hashcode)
-  | Sload (sm: smem) (trap: trapping_mode) (chunk:memory_chunk) (addr:addressing) (lsv:list_sval) (hid: hashcode)
-(** list of symbolic values *)
-with list_sval :=
-  | Snil (hid: hashcode)
-  | Scons (sv: sval) (lsv: list_sval) (hid: hashcode)
-(** symbolic memory *)
-with smem :=
-  | Sinit (hid: hashcode)
-  | Sstore (sm: smem) (chunk:memory_chunk) (addr:addressing) (lsv:list_sval) (srce: sval) (hid: hashcode)
-.
-
-(*
-
-A CLARIFIER:
-
-Le test de simulation va comparer deux processus d'exécutions symboliques:
- - un pour le bloc "source" qui se termine par l'exécution des "invariants de collage" (un invariant pour chaque "pc" de sortie)
- - un pour le bloc "généré" qui se comment par l'exécution de "l'invariant de collage" sur le "pc" d'entrée.
-
-QUESTIONS:
-
- - c'est quoi un invariant de collage ? intuition: une relation entre pseudo-registres (on laisse la mémoire de côté pour l'instant).
-
-   Mais en pratique, on va vouloir des "Sload" dans ces invariants. e.g. "x := Sload ..." 
-   pour dire  qu'un Sload a été calculé dans une variable "x"
-
-   Sur le point d'entrée du test de simulation, on sait qu'un tel Sload n'échoue pas (puisqu'il a été calculé dans la variable "x").
-   Ça ressemble à une précondition à traiter séparemment du reste de la relation de collage proprement dite...
-   Exemple: ça devrait être dans le "pre" de l'état symbolique initial du source !
-
-   Sur les points de sortie de la simulation, il faudra vérifier que cette précondition est établie !
-
-   => dans une première étape de développement (centrée sur le paradigme "liveness as gluing invariant") 
-      on peut peut-être ignorer ce pb (à voir).
-
- - comment factoriser au mieux la partie commune entre les deux processus d'exécutions symboliques ?
-   dans un premier temps: décrire l'intervention des invariants de collage dans des opérations à part de l'exécution symbolique.
-
- - quelles sont ces opérations sur les invariants de collage ?
-   + calcul de l'état symbolique interne initial du bloc source (cf. le pb de la précondition ci-dessus).
-   + calcul de l'état symbolique interne initial du bloc transformé.
-   + calcul de l'état symbolique final du bloc source.
-   + calcul de l'état symbolique final du bloc transformé.
-
-***)
-
-(* TODO: pour "liveness as gluing invariant", 
-  on va avoir besoin de comparer les états symboliques modulo lessdef (au moins au niveau BTL_SEtheory)
-  au lieu de l'égalité syntaxique comme actuellement.
-
-La question est comment définir cette relation ? Est-ce que la définition très grossière ci-dessus suffit 
-(sans avoir besoin d'expliciter un mécansime de propagation des Sundef) ?
-
-J'ai l'impression que oui, si en pratique, l'oracle ne s'amuse pas à généré des expressions symbolique "Sinput(x) + Sundef"
-...
-
-*)
-
-Inductive opt_vlessdef: option val -> option val -> Prop :=
-  | opt_vlessdef_Some: forall ov1 ov2 v1 v2,
-      ov1 = Some v1 -> ov2 = Some v2 ->
-      Val.lessdef v1 v2 ->
-      opt_vlessdef ov1 ov2
-  | opt_vlessdef_None: forall ov1 ov2,
-      ov1 = None -> ov2 = None ->
-      opt_vlessdef ov1 ov2.
-
-Inductive opt_list_vlessdef: option (list val) -> option (list val) -> Prop :=
-  | opt_list_vlessdef_None: forall olv1 olv2,
-      olv1 = None -> olv2 = None ->
-      opt_list_vlessdef olv1 olv2
-  | opt_list_vlessdef_Some: forall olv1 olv2 lv1 lv2,
-      olv1 = Some lv1 -> olv2 = Some lv2 ->
-      list_forall2 Val.lessdef lv1 lv2 ->
-      opt_list_vlessdef olv1 olv2.
-
-Definition glueinv := PMap.t sval.      (* gluing invariant at one control point *)
-Definition gluemap := PTree.t glueinv.  (* gluing invariants map *)
-
-(** The semantics of symbolic execution is parametrized by the context of the execution of a block *)
-Record iblock_common_context := Bcctx {
-  cge: BTL.genv;   (** usual environment for identifiers *)
-  csp: val;        (** stack pointer *)
-  crs0: regset;    (** initial state of registers (at the block entry) *)
-  cm0: mem         (** initial memory state *)
-}.
 
 Record iblock_function_context := Bfctx {
   cf: function;
   cc: iblock_common_context
 }.
 
-Scheme sval_mut := Induction for sval Sort Prop
-with list_sval_mut := Induction for list_sval Sort Prop
-with smem_mut := Induction for smem Sort Prop.
-
-(** "fake" smart-constructors using an [unknown_hid] instead of the one provided by hash-consing.
-These smart-constructors are those used in the abstract model of symbolic execution.
-They will also appear in the implementation of rewriting rules (in order to avoid hash-consing handling 
-in proofs of rewriting rules).
-*)
-
-Definition fSundef := Sundef unknown_hid.
-Definition fSinput (r: reg) := Sinput r unknown_hid.
-Definition fSop (op:operation) (lsv: list_sval) := Sop op lsv unknown_hid.
-Definition fSload (sm: smem) (trap: trapping_mode) (chunk:memory_chunk) (addr:addressing) (lsv:list_sval)
- := Sload sm trap chunk addr lsv unknown_hid.
-
-Definition fSnil := Snil unknown_hid.
-Definition fScons (sv: sval) (lsv: list_sval) := Scons sv lsv unknown_hid.
-
-Definition fSinit := Sinit unknown_hid.
-Definition fSstore (sm: smem) (chunk:memory_chunk) (addr:addressing) (lsv:list_sval) (srce: sval) 
-  := Sstore sm chunk addr lsv srce unknown_hid.
-
-Fixpoint list_sval_inj (l: list sval): list_sval :=
-  match l with
-  | nil => fSnil
-  | v::l => fScons v (list_sval_inj l)
-  end.
-
 Local Open Scope option_monad_scope.
-
-(** Semantics *)
-Fixpoint eval_sval ctx (sv: sval): option val :=
-  match sv with
-  | Sundef _ => Some Vundef
-  | Sinput r _ => Some ((crs0 ctx)#r)
-  | Sop op l _ =>
-     SOME args <- eval_list_sval ctx l IN
-     eval_operation (cge ctx) (csp ctx) op args (cm0 ctx)
-  | Sload sm trap chunk addr lsv _ =>
-      match trap with
-      | TRAP =>
-          SOME args <- eval_list_sval ctx lsv IN
-          SOME a <- eval_addressing (cge ctx) (csp ctx) addr args IN
-          SOME m <- eval_smem ctx sm IN
-          Mem.loadv chunk m a
-      | NOTRAP =>
-          SOME args <- eval_list_sval ctx lsv IN
-          match (eval_addressing (cge ctx) (csp ctx) addr args) with
-          | None => Some Vundef
-          | Some a =>
-              SOME m <- eval_smem ctx sm IN
-              match (Mem.loadv chunk m a) with
-              | None => Some Vundef
-              | Some val => Some val
-              end
-          end
-      end
-  end
-with eval_list_sval ctx (lsv: list_sval): option (list val) :=
-  match lsv with
-  | Snil _ => Some nil
-  | Scons sv lsv' _ => 
-    SOME v <- eval_sval ctx sv IN
-    SOME lv <- eval_list_sval ctx lsv' IN
-    Some (v::lv)
-  end
-with eval_smem ctx (sm: smem): option mem :=
-  match sm with
-  | Sinit _ => Some (cm0 ctx)
-  | Sstore sm chunk addr lsv srce _ =>
-     SOME args <- eval_list_sval ctx lsv IN
-     SOME a <- eval_addressing (cge ctx) (csp ctx) addr args IN
-     SOME m <- eval_smem ctx sm IN
-     SOME sv <- eval_sval ctx srce IN
-     Mem.storev chunk m a sv
-  end.
-
-(** The symbolic memory preserves predicate Mem.valid_pointer with respect to initial memory. 
-    Hence, arithmetic operations and Boolean conditions do not depend on the current memory of the block
-   (their semantics only depends on the initial memory of the block).
-
-   The correctness of this idea is proved on lemmas [sexec_op_correct] and [eval_scondition_eq].
-*)
-Lemma valid_pointer_preserv ctx sm:
-  forall m b ofs, eval_smem ctx sm = Some m -> Mem.valid_pointer (cm0 ctx) b ofs = Mem.valid_pointer m b ofs.
-Proof.
-  induction sm; simpl; intros; try_simplify_someHyps; auto.
-  repeat autodestruct; intros; erewrite IHsm by reflexivity.
-  eapply Mem.storev_preserv_valid; eauto.
-Qed.
-Local Hint Resolve valid_pointer_preserv: core.
-
-Lemma eval_list_sval_inj ctx l (sreg: reg -> sval) rs: 
-  (forall r : reg, eval_sval ctx (sreg r) = Some (rs # r)) ->
-  eval_list_sval ctx (list_sval_inj (map sreg l)) = Some (rs ## l).
-Proof.
-  intros H; induction l as [|r l]; simpl; repeat autodestruct; auto.
-Qed.
 
 Definition eval_scondition ctx (cond: condition) (lsv: list_sval): option bool :=
   SOME args <- eval_list_sval ctx lsv IN
   eval_condition cond args (cm0 ctx).
-
-
-
 
 (** * Auxiliary definitions on Builtins *)
 (* TODO: clean this. Some generic stuffs could be put in [AST.v] *)
@@ -379,7 +184,7 @@ Fixpoint eval_list_builtin_sval ctx lbsv :=
 Inductive builtin_svals bcctx1 bcctx2: builtin_arg sval -> builtin_arg sval -> Prop :=
   | BSV_sv bsv1 bsv2 sv1 sv2:
       bsv1 = BA sv1 -> bsv2 = BA sv2 ->
-      opt_vlessdef (eval_sval bcctx1 sv1) (eval_sval bcctx2 sv2) ->
+      opt_lessdef (eval_sval bcctx1 sv1) (eval_sval bcctx2 sv2) ->
       builtin_svals bcctx1 bcctx2 bsv1 bsv2
   | BSV_splitlong bsv1 bsv2 sv1 sv1' sv2 sv2':
       bsv1 = BA_splitlong sv1 sv1' -> bsv2 = BA_splitlong sv2 sv2' ->
@@ -704,6 +509,7 @@ Definition sexec_op op args dst sis: sistate :=
    let args := list_sval_inj (List.map sis.(si_sreg) args) in
    set_sreg dst (fSop op args) sis.
 
+Local Hint Resolve valid_pointer_preserv: core.
 Lemma sexec_op_correct ctx op args dst sis rs m v
  (EVAL: eval_operation (cge ctx) (csp ctx) op rs ## args m = Some v)
  (SIS: sem_sistate ctx sis rs m)
@@ -1140,16 +946,19 @@ Record simu_proof_context {f1 f2: BTL.function} := Sctx {
    sge2: BTL.genv;
    sge_match: forall s, Genv.find_symbol sge1 s = Genv.find_symbol sge2 s;
    ssp: val;
-   srs0: regset; 
+   srs0: regset;
+   (* srs2: regset; *)
    sm0: mem;
+(*
+   sgi: glueinv; (* invariant at the block entry *)
+   srs2_matchgi: match_gi (Bcctx sge1 ssp srs1 sm0) sgi srs2;
    sgm: gluemap
+*)
 }.
 Arguments simu_proof_context: clear implicits.
 
 Definition bcctx1 {f1 f2} (ctx: simu_proof_context f1 f2) := Bcctx ctx.(sge1) ctx.(ssp) ctx.(srs0) ctx.(sm0).
 Definition bcctx2 {f1 f2} (ctx: simu_proof_context f1 f2) := Bcctx ctx.(sge2) ctx.(ssp) ctx.(srs0) ctx.(sm0).
-
-Definition bfctxN fN cctxN := Bfctx fN cctxN.
 
 (* NOTE: we need to mix semantical simulation and syntactic definition on [sfval] in order to abstract 
          the [match_states] of BTL_BlockSimulationproof.
@@ -1163,14 +972,14 @@ Definition bfctxN fN cctxN := Bfctx fN cctxN.
 
 Inductive optsv_simu {f1 f2} (ctx: simu_proof_context f1 f2): (option sval) -> (option sval) -> Prop :=
   | Ssome_simu sv1 sv2
-      (SIMU: opt_vlessdef (eval_sval (bcctx1 ctx) sv1) (eval_sval (bcctx2 ctx) sv2))
+      (SIMU: opt_lessdef (eval_sval (bcctx1 ctx) sv1) (eval_sval (bcctx2 ctx) sv2))
      :optsv_simu ctx (Some sv1) (Some sv2)
   | Snone_simu: optsv_simu ctx None None
   .
 
 Inductive svident_simu {f1 f2} (ctx: simu_proof_context f1 f2): (sval + ident) -> (sval + ident) -> Prop :=
   | Sleft_simu sv1 sv2
-      (SIMU: opt_vlessdef (eval_sval (bcctx1 ctx) sv1) (eval_sval (bcctx2 ctx) sv2))
+      (SIMU: opt_lessdef (eval_sval (bcctx1 ctx) sv1) (eval_sval (bcctx2 ctx) sv2))
       :svident_simu ctx (inl sv1) (inl sv2)
   | Sright_simu id1 id2
       (IDSIMU: id1 = id2)
@@ -1184,17 +993,17 @@ Inductive sfv_simu {f1 f2} (ctx: simu_proof_context f1 f2): sfval -> sfval -> Pr
   | Sgoto_simu pc: sfv_simu ctx (Sgoto pc) (Sgoto pc)
   | Scall_simu sig ros1 ros2 args1 args2 r pc
       (SVID: svident_simu ctx ros1 ros2)
-      (ARGS: opt_list_vlessdef (eval_list_sval (bcctx1 ctx) args1) (eval_list_sval (bcctx2 ctx) args2))
+      (ARGS: opt_list_lessdef (eval_list_sval (bcctx1 ctx) args1) (eval_list_sval (bcctx2 ctx) args2))
       :sfv_simu ctx (Scall sig ros1 args1 r pc) (Scall sig ros2 args2 r pc)
   | Stailcall_simu sig ros1 ros2 args1 args2
       (SVID: svident_simu ctx ros1 ros2)
-      (ARGS: opt_list_vlessdef (eval_list_sval (bcctx1 ctx) args1) (eval_list_sval (bcctx2 ctx) args2))
+      (ARGS: opt_list_lessdef (eval_list_sval (bcctx1 ctx) args1) (eval_list_sval (bcctx2 ctx) args2))
       :sfv_simu ctx (Stailcall sig ros1 args1) (Stailcall sig ros2 args2)
   | Sbuiltin_simu ef lba1 lba2 br pc
       (BARGS: bargs_simu ctx lba1 lba2)
       :sfv_simu ctx (Sbuiltin ef lba1 br pc) (Sbuiltin ef lba2 br pc)
   | Sjumptable_simu sv1 sv2 lpc
-      (VAL: opt_vlessdef (eval_sval (bcctx1 ctx) sv1) (eval_sval (bcctx2 ctx) sv2))
+      (VAL: opt_lessdef (eval_sval (bcctx1 ctx) sv1) (eval_sval (bcctx2 ctx) sv2))
       :sfv_simu ctx (Sjumptable sv1 lpc) (Sjumptable sv2 lpc)
   | simu_Sreturn osv1 osv2
       (OPT:optsv_simu ctx osv1 osv2)
@@ -1203,7 +1012,8 @@ Inductive sfv_simu {f1 f2} (ctx: simu_proof_context f1 f2): sfval -> sfval -> Pr
 
 Definition sistate_simu {f1 f2} (ctx: simu_proof_context f1 f2) (sis1 sis2:sistate): Prop :=
   forall rs1 m, sem_sistate (bcctx1 ctx) sis1 rs1 m ->
-  exists rs2, sem_sistate (bcctx2 ctx) sis2 rs2 m /\ forall r, Val.lessdef rs1#r rs2#r.
+  exists rs2, sem_sistate (bcctx2 ctx) sis2 rs2 m 
+  /\ forall r, Val.lessdef rs1#r rs2#r.
 
 Record si_ok ctx (sis: sistate): Prop := {
   OK_PRE: (sis.(si_pre) ctx);
@@ -1219,6 +1029,21 @@ Proof.
   intuition congruence.
 Qed.
 
+
+Definition sstate_simu {f1 f2} (ctx: simu_proof_context f1 f2) (st1 st2:sstate): Prop :=
+  forall sis1 sfv1, 
+    get_soutcome (bcctx1 ctx) st1 = Some (sout sis1 sfv1) -> 
+    si_ok (bcctx1 ctx) sis1 -> 
+    exists sis2 sfv2, get_soutcome (bcctx2 ctx) st2 = Some (sout sis2 sfv2) 
+                   /\ sistate_simu ctx sis1 sis2
+                   /\ (forall rs m, sem_sistate (bcctx1 ctx) sis1 rs m -> sfv_simu ctx sfv1 sfv2)
+  .
+
+Definition symbolic_simu f1 f2 ib1 ib2: Prop := forall (ctx: simu_proof_context f1 f2),
+  sstate_simu ctx (sexec ib1 sis_init) (sexec ib2 sis_init).
+
+
+(* TODO: ADAPT THIS AGAIN 
 Inductive tr_sfv_union: sval -> sval -> sval -> Prop :=
   | SunionL hid sv:
       tr_sfv_union (Sundef hid) sv sv
@@ -1259,11 +1084,7 @@ Fixpoint tr_sfv_union {f1 f2} (ctx: simu_proof_context f1 f2) lpc sis :=
       | None => None
       end
   end.
- 
- *)
-
-Definition match_gi ctx (gi: glueinv) (rs: regset): Prop :=
-  forall r, eval_sval ctx gi!!r = Some rs#r.
+*)
 
 Lemma match_gi_sem_sistate ctx gi rs2:
   match_gi ctx gi rs2 <->
@@ -1309,19 +1130,7 @@ Proof.
     intros. destruct (Pos.eq_dec r0 r); subst; auto.
     unfold match_gi in MGI. simpl. eauto.
 Admitted.
-
-Definition sstate_simu {f1 f2} (ctx: simu_proof_context f1 f2) (st1 st2:sstate): Prop :=
-  forall sis1 sfv1, get_soutcome (bcctx1 ctx) st1 = Some (sout sis1 sfv1) -> si_ok (bcctx1 ctx) sis1 ->
-  exists sis2 sis1' sfv2, get_soutcome (bcctx2 ctx) st2 = Some (sout sis2 sfv2) 
-                   /\ tr_sfv_sis ctx sis1 sfv1 sis1'
-                   /\ sistate_simu ctx sis1' sis2
-                   (*/\ match_gi (bcctx2 ctx) gi (srs0 ctx)*)
-                   /\ (forall rs m, sem_sistate (bcctx1 ctx) sis1' rs m -> sfv_simu ctx sfv1 sfv2)
-  .
-
-Definition symbolic_simu f1 f2 ib1 ib2 pc: Prop := forall (ctx: simu_proof_context f1 f2),
-  forall gi, ctx.(sgm) ! pc = Some gi ->
-  sstate_simu ctx (sexec ib1 sis_init) (sexec ib2 (tr_sis sis_init gi None)).
+*)
 
 (** * Preservation properties under a [simu_proof_context] *)
 

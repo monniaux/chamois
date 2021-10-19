@@ -741,6 +741,8 @@ Proof.
   unfold rexec; intros; eapply rexec_rec_correct2; eauto; simpl; congruence.
 Qed.
 
+(* TODO: ADAPT THIS AGAIN
+
 Theorem rexec_simu_correct f1 f2 ib1 ib2 rinit1 pc:
   (*rst_refines ctx rinit sinit ->*)
   rst_simu (rexec ib1 rinit1) (rexec ib2 ris_init) ->
@@ -754,3 +756,4 @@ Proof.
     constructor.
   + intros; eapply rexec_correct2; eauto.
    Qed.*)
+*)
