@@ -1125,10 +1125,23 @@ Proof.
     (*inv H1; auto.*)
    Admitted.
 
+(** A CLARIFIER:
+
+L'hypothèse "si_ok (bcctx1 ctx) sis1" dans sstate_simu me semble trop forte...
+Ou alors, il faut ajouter une autre condition dans symbolic_simu...
+
+En effet, il manque une garantie qq part que 
+pour tout pc2 de sortie de (sexec ib1 sis_init),  
+l'invariant de collage sur pc2 n'échoue pas... 
+
+On va peut-être voir émerger cette condition dans la preuve de symbolic_simu_correct ?
+
+**)
+
 Definition sstate_simu {gm} (ctx: simu_proof_context gm) (st1 st2:sstate): Prop :=
   forall sis1 sfv1, 
     get_soutcome (bcctx1 ctx) st1 = Some (sout sis1 sfv1) -> 
-    si_ok (bcctx1 ctx) sis1 -> 
+    si_ok (bcctx1 ctx) sis1 ->
     exists sis2 sfv2, get_soutcome (bcctx2 ctx) st2 = Some (sout sis2 sfv2) 
                    /\ sistate_simu ctx sis1 sis2
                    /\ (forall rs m, sem_sistate (bcctx1 ctx) sis1 rs m -> sfv_simu ctx sfv1 sfv2)
