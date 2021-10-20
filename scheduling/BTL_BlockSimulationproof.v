@@ -218,7 +218,7 @@ Qed.
 
 Theorem symbolic_simu_correct stk1 stk2 ibf1 ibf2 st1 gi rs2 s1 t:
   tr_sfv_sis ctx (sexec (entry ibf1) sis_init) st1 ->
-  sstate_simu ctx st1 (sexec (entry ibf2) (tr_sis sis_init gi None)) ->
+  sstate_simu ctx st1 (sexec (entry ibf2) (tr_sis sis_init gi)) ->
   match_gi (bcctx1 ctx) gi rs2 ->
   iblock_step (sge1 ctx) stk1 f1 (ssp ctx) (srs0 ctx) (sm0 ctx) ibf1.(entry) t s1 ->
   list_forall2 (match_stackframes pge) stk1 stk2 ->

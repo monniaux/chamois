@@ -1044,13 +1044,9 @@ Definition set_sreg_fct (sis: sistate) f :=
      si_sreg := f;
      si_smem := sis.(si_smem) |}.
 
-Definition tr_sis (sis: sistate) (gi: glueinv) (oreg: option reg): sistate :=
+Definition tr_sis (sis: sistate) (gi: glueinv): sistate :=
   {| si_pre := sis.(si_pre);
-     si_sreg := (fun r : reg =>
-        match oreg with
-        | Some r' => if Pos.eq_dec r r' then (Sundef unknown_hid) else gi r
-        | None => gi r
-        end);
+     si_sreg := (fun r : reg => gi r);
      si_smem := sis.(si_smem) |}.
 
 (* TODO remove
@@ -1089,17 +1085,19 @@ Inductive tr_sfv_sis {gm} (ctx: simu_proof_context gm): sstate -> sstate -> Prop
       (HGI: gm!pc = Some gi)
       (MGI: match_sfv_gi (bcctx1 ctx) gi (crs0 (bcctx1 ctx)))
       (OUT: get_soutcome (bcctx1 ctx) st = Some (sout sis (Sgoto pc))):
-      tr_sfv_sis ctx st (Sfinal (tr_sis sis gi None) (Sgoto pc))
+      tr_sfv_sis ctx st (Sfinal (tr_sis sis gi) (Sgoto pc))
   | tr_Scall_sis st sis gi pc sig svid sv r
       (HGI: gm!pc = Some gi)
       (MGI: match_sfv_gi (bcctx1 ctx) gi (crs0 (bcctx1 ctx)))
       (OUT: get_soutcome (bcctx1 ctx) st = Some (sout sis (Scall sig svid sv r pc))):
-      tr_sfv_sis ctx st (Sfinal (tr_sis sis gi (Some r)) (Scall sig svid sv r pc))
-  | tr_Sbuiltin_sis st sis gi pc ef bargs br
+      tr_sfv_sis ctx st (Sfinal (tr_sis sis (PTree.remove r gi)) (Scall sig svid sv r pc))
+  | tr_Sbuiltin_sis st sis gi gi' pc ef bargs br
       (HGI: gm!pc = Some gi)
       (MGI: match_sfv_gi (bcctx1 ctx) gi (crs0 (bcctx1 ctx)))
+      (REG: gi' = match reg_builtin_res br with
+                  | Some r => PTree.remove r gi | None => gi end)
       (OUT: get_soutcome (bcctx1 ctx) st = Some (sout sis (Sbuiltin ef bargs br pc))):
-      tr_sfv_sis ctx st (Sfinal (tr_sis sis gi (reg_builtin_res br)) (Sbuiltin ef bargs br pc)).
+      tr_sfv_sis ctx st (Sfinal (tr_sis sis gi) (Sbuiltin ef bargs br pc)).
   (*| tr_Sjumptable_sis sis sis' lpc sv:*)
       (*(forall pc, In pc lpc ->*)
         (*exists gi, gm!pc = Some gi /\*)
@@ -1108,19 +1106,20 @@ Inductive tr_sfv_sis {gm} (ctx: simu_proof_context gm): sstate -> sstate -> Prop
       (*) ->*)
       (*tr_sfv_sis ctx sis (Sjumptable sv lpc) sis'.*)
 
-Lemma tr_sfv_sis_correct {gm} (ctx: simu_proof_context gm) f1 stk1 t s1 st1 st1' ibf1:
-  st1 = (sexec (entry ibf1) sis_init) ->
+Lemma tr_sfv_sis_correct {gm} (ctx: simu_proof_context gm) f1 stk1 t s1 st1:
+  (*st1 = (sexec (entry ibf1) sis_init) ->*)
   sem_sstate (Bfctx f1 (bcctx1 ctx)) stk1 t s1 st1 ->
+  forall st1',
   tr_sfv_sis ctx st1 st1' ->
   exists s1', sem_sstate (Bfctx f1 (bcctx1 ctx)) stk1 t s1' st1'.
 Proof.
-  induction 2.
-  - intros TRSFV; inv TRSFV; inv OUT.
+  induction 1.
+  - intros st1' TRSFV; inv TRSFV; inv OUT.
     + destruct SIS as [PRE [SMEM SREG]]; simpl in *. inv SFV.
       repeat (econstructor; simpl; eauto).
     + admit.
     + admit.
-  - intros TRSFV; inv TRSFV.
+  - intros st1' TRSFV.
     all: admit.
    Admitted.
 
@@ -1149,7 +1148,7 @@ Definition sstate_simu {gm} (ctx: simu_proof_context gm) (st1 st2:sstate): Prop 
 Definition symbolic_simu gm ib1 ib2 pc: Prop := forall (ctx: simu_proof_context gm) gi,
   gm!pc = Some gi ->
   exists st1, tr_sfv_sis ctx (sexec ib1 sis_init) st1 /\
-  sstate_simu ctx st1 (sexec ib2 (tr_sis sis_init gi None)).
+  sstate_simu ctx st1 (sexec ib2 (tr_sis sis_init gi)).
 
 (** * Preservation properties under a [simu_proof_context] *)
 
