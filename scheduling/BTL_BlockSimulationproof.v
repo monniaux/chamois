@@ -216,151 +216,25 @@ Admitted. (*
 Qed.
    *)
 
-Theorem symbolic_simu_correct stk1 stk2 ibf1 ibf2 st1 gi s1 t:
+Theorem symbolic_simu_correct stk1 stk2 ibf1 ibf2 st1 gi rs2 s t:
   tr_sfv_sis ctx (sexec (entry ibf1) sis_init) st1 ->
   sstate_simu ctx st1 (sexec (entry ibf2) (tr_sis sis_init gi None)) ->
-  iblock_step (sge1 ctx) stk1 f1 (ssp ctx) (srs0 ctx) (sm0 ctx) ibf1.(entry) t s1->
+  match_gi (bcctx1 ctx) gi rs2 ->
+  iblock_step (sge1 ctx) stk1 f1 (ssp ctx) (srs0 ctx) (sm0 ctx) ibf1.(entry) t s ->
   list_forall2 (match_stackframes pge) stk1 stk2 ->
   match_function gm f1 f2 ->
-  exists s2,
-    iblock_step (sge2 ctx) stk2 f2 (ssp ctx) (srs0 ctx) (sm0 ctx) ibf2.(entry) t s2
-    /\ match_states pge s1 s2.
+  exists s',
+    iblock_step (sge2 ctx) stk2 f2 (ssp ctx) rs2 (sm0 ctx) ibf2.(entry) t s'
+    /\ match_states pge s s'.
 Proof.
   unfold sstate_simu.
-  intros TRSFV SIMU STEP1 STACKS MF.
+  intros TRSFV SIMU MATCHGI STEP1 STACKS MF.
   exploit (sexec_correct (Bfctx f1 (bcctx1 ctx))); simpl; eauto.
   { instantiate (1:=sis_init); repeat econstructor. }
-  intros SST1.
-  exploit (tr_sfv_sis_correct ctx); eauto.
-  intros SST1'.
-  exploit symbolic_simu_ssem; eauto.
-  intros (s2 & SST2 & MS).
-  exploit (sexec_exact (Bfctx f2 (bcctx2 ctx))); simpl; eauto.
-  { inv SST2.
-    + destruct SIS as [PRE [SMEM SREG]].
-  econstructor. econstructor.
-  econstructor. econstructor. simpl. eauto.
-  econstructor. econstructor.
-  intros (s3 & STEP & EQUIV).
-  exists s3. intuition eauto.
-  eapply match_states_equiv; eauto.
-Qed.
-   *)
+  intros SST1. exploit symbolic_simu_ssem; eauto.
+Admitted.
 
 End SYMBOLIC_CTX.
-
-(* TODO: A REVOIR COMPLETEMENT ...
-Lemma find_function_eqregs rs rs' ros fd:
-  (forall r : positive, rs # r = rs' # r) ->
-  find_function tpge ros rs = Some fd ->
-  find_function tpge ros rs' = Some fd.
-Proof.
-  intros EQREGS; destruct ros; simpl.
-  rewrite EQREGS; auto.
-  autodestruct.
-Qed.
-
-Lemma args_eqregs (args: list reg): forall (rs rs': regset),
-  (forall r : positive, rs # r = rs' # r) ->
-  rs ## args = rs' ## args.
-Proof.
-  induction args; simpl; trivial.
-  intros rs rs' EQREGS; rewrite EQREGS.
-  apply f_equal; eauto.
-Qed.
-
-Lemma f_arg_eqregs (rs rs': regset):
-  (forall r : positive, rs # r = rs' # r) ->
-  (fun r : positive => rs # r) = (fun r : positive => rs' # r).
-Proof.
-  intros EQREGS; apply functional_extensionality; eauto.
-Qed.
-
-Lemma eqregs_update (rs rs': regset) v dest:
-  (forall r, rs # r = rs' # r) ->
-  (forall r, (rs # dest <- v) # r = (rs' # dest <- v) # r).
-Proof.
-  intros EQREGS r; destruct (Pos.eq_dec dest r); subst.
-    * rewrite !Regmap.gss; reflexivity.
-    * rewrite !Regmap.gso; auto.
-Qed.
-
-Local Hint Resolve equiv_stack_refl find_function_eqregs eqregs_update: core.
-
-Lemma iblock_istep_eqregs_None sp ib: forall rs m rs' rs1 m1
-  (EQREGS: forall r, rs # r = rs' # r)
-  (ISTEP: iblock_istep tpge sp rs m ib rs1 m1 None),
-  exists rs1',
-    iblock_istep tpge sp rs' m ib rs1' m1 None
-    /\ (forall r, rs1 # r = rs1' # r).
-Proof.
-  induction ib; intros; inv ISTEP.
-  - repeat econstructor; eauto.
-  - repeat econstructor; eauto.
-    erewrite args_eqregs; eauto.
-  - inv LOAD; repeat econstructor; eauto;
-    erewrite args_eqregs; eauto.
-  - repeat econstructor; eauto.
-    erewrite args_eqregs; eauto.
-    rewrite <- EQREGS; eauto.
-  - exploit IHib1; eauto.
-    intros (rs1' & ISTEP1 & EQREGS1).
-    exploit IHib2; eauto.
-    intros (rs2' & ISTEP2 & EQREGS2).
-    eexists; split. econstructor; eauto.
-    eauto.
-  - destruct b.
-    1: exploit IHib1; eauto.
-    2: exploit IHib2; eauto.
-    all:
-      intros (rs1' & ISTEP & EQREGS');
-      eexists; split; try eapply exec_cond;
-      try erewrite args_eqregs; eauto.
-Qed.
-
-Lemma iblock_step_eqregs stk sp f ib: forall rs rs' m t s
-  (EQREGS: forall r, rs # r = rs' # r)
-  (STEP: iblock_step tpge stk f sp rs m ib t s),
-  exists s',
-    iblock_step tpge stk f sp rs' m ib t s'
-    /\ equiv_state s s'.
-Proof.
-  induction ib; intros;
-  destruct STEP as (rs2 & m2 & fin & ISTEP & FSTEP); inv ISTEP.
-  - inv FSTEP;
-    eexists; split; repeat econstructor; eauto.
-    + destruct (or); simpl; try rewrite EQREGS; constructor; eauto.
-    + erewrite args_eqregs; eauto. repeat econstructor; eauto.
-    + erewrite args_eqregs; eauto. econstructor; eauto.
-    + erewrite f_arg_eqregs; eauto.
-    + destruct res; simpl; eauto.
-    + rewrite <- EQREGS; auto.
-  - exploit IHib1; eauto.
-    + econstructor. do 2 eexists; split; eauto.
-    + intros (s' & STEP & EQUIV). clear FSTEP.
-      destruct STEP as (rs3 & m3 & fin2 & ISTEP & FSTEP).
-      repeat (econstructor; eauto).
-  - exploit iblock_istep_eqregs_None; eauto.
-    intros (rs1' & ISTEP1 & EQREGS1).
-    exploit IHib2; eauto.
-    + econstructor. do 2 eexists; split; eauto.
-    + intros (s' & STEP & EQUIV). clear FSTEP.
-      destruct STEP as (rs3 & m3 & fin2 & ISTEP & FSTEP).
-      eexists; split; eauto.
-      econstructor; do 2 eexists; split; eauto.
-      eapply exec_seq_continue; eauto.
-  - destruct b.
-    1: exploit IHib1; eauto.
-    3: exploit IHib2; eauto.
-    1,3: econstructor; do 2 eexists; split; eauto.
-    all:
-      intros (s' & STEP & EQUIV); clear FSTEP;
-      destruct STEP as (rs3 & m3 & fin2 & ISTEP & FSTEP);
-      eexists; split; eauto; econstructor;
-      do 2 eexists; split; eauto;
-      eapply exec_cond; try erewrite args_eqregs; eauto.
-Qed.
-*)
 
 Lemma iblock_step_simulation stk1 stk2 f1 f2 sp rs1 rs2 m ibf1 t s1 pc gm gi
   (STEP: iblock_step pge stk1 f1 sp rs1 m ibf1.(entry) t s1)
@@ -374,15 +248,15 @@ Lemma iblock_step_simulation stk1 stk2 f1 f2 sp rs1 rs2 m ibf1 t s1 pc gm gi
     /\ iblock_step tpge stk2 f2 sp rs2 m ibf2.(entry) t s2
     /\ match_states pge s1 s2.
 Proof.
-  exploit symbolic_simu_ok; eauto. intros (ibf2 & PC' & SYMBS).
+  exploit symbolic_simu_ok; eauto. 
+  unfold symbolic_simu. 
+  intros (ibf2 & PC' & SYMBS).
+  exploit SYMBS; eauto.
+  intros (st1 & TR_SFV_SIS & SSTATE_SIMU).
   exploit symbolic_simu_correct; repeat (eauto; simpl).
-Admitted.
-  (*intros (s2 & STEP2 & MS).
-  exploit iblock_step_eqregs; eauto. intros (s3 & STEP3 & EQUIV).
-  clear STEP2. exists ib2; exists s3. repeat split; auto.
-  eapply match_states_equiv; eauto.
-  Unshelve. simpl.
-   Qed.*)
+  intros (s2 & STEP2 & MS).
+  repeat (econstructor; eauto).
+Qed.
 
 Local Hint Constructors step: core.
 
