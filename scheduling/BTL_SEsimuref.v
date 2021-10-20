@@ -102,7 +102,7 @@ Local Hint Resolve SIMU_FAILS SIMU_MEM SIMU_REG: core.
 Local Hint Constructors ris_simu: core.
 Local Hint Resolve sge_match: core.
 
-Lemma ris_simu_ok_preserv f1 f2 ris1 ris2 (ctx:simu_proof_context f1 f2):
+Lemma ris_simu_ok_preserv gm ris1 ris2 (ctx:simu_proof_context gm):
   ris_simu ris1 ris2 -> ris_ok (bcctx1 ctx) ris1 -> ris_ok (bcctx2 ctx) ris2.
 Proof.
   intros SIMU OK; econstructor; eauto.
@@ -111,7 +111,7 @@ Proof.
   - intros; erewrite <- eval_sval_preserved; eauto.
 Qed.
 
-Lemma ris_simu_correct f1 f2 ris1 ris2 (ctx:simu_proof_context f1 f2) sis1 sis2: 
+Lemma ris_simu_correct gm ris1 ris2 (ctx:simu_proof_context gm) sis1 sis2: 
   ris_simu ris1 ris2 ->
   ris_refines (bcctx1 ctx) ris1 sis1 ->
   ris_refines (bcctx2 ctx) ris2 sis2 ->
@@ -179,7 +179,7 @@ Definition rfv_simu (rfv1 rfv2: sfval): Prop := rfv1 = rfv2.
 
 Local Hint Resolve eval_sval_preserved list_sval_eval_preserved smem_eval_preserved eval_list_builtin_sval_preserved: core.
 
-Lemma rvf_simu_correct f1 f2 rfv1 rfv2 (ctx: simu_proof_context f1 f2) sfv1 sfv2: 
+Lemma rvf_simu_correct gm rfv1 rfv2 (ctx: simu_proof_context gm) sfv1 sfv2: 
   rfv_simu rfv1 rfv2 ->
   rfv_refines (bcctx1 ctx) rfv1 sfv1 ->
   rfv_refines (bcctx2 ctx) rfv2 sfv2 ->
@@ -249,11 +249,11 @@ Inductive rst_simu: rstate -> rstate -> Prop :=
 
 Lemma rst_simu_lroutcome rst1 rst2:
    rst_simu rst1 rst2 ->
-   forall f1 f2 (ctx: simu_proof_context f1 f2) ris1 rfv1,
+   forall gm (ctx: simu_proof_context gm) ris1 rfv1,
    get_routcome (bcctx1 ctx) rst1 = Some (rout ris1 rfv1) ->
    exists ris2 rfv2, get_routcome (bcctx2 ctx) rst2 = Some (rout ris2 rfv2) /\ ris_simu ris1 ris2 /\ rfv_simu rfv1 rfv2.
 Proof.
-  induction 1; simpl; intros f1 f2 ctx lris1 lrfv1 ROUT; try_simplify_someHyps.
+  induction 1; simpl; intros gm ctx lris1 lrfv1 ROUT; try_simplify_someHyps.
   erewrite <- eval_scondition_preserved.
   autodestruct.
   destruct b; simpl; auto.
@@ -299,7 +299,7 @@ Qed.
 
 Local Hint Resolve ris_simu_correct rvf_simu_correct: core.
 
-Lemma rst_simu_correct f1 f2 (ctx: simu_proof_context f1 f2) rst1 rst2 st1 st2
+Lemma rst_simu_correct gm (ctx: simu_proof_context gm) rst1 rst2 st1 st2
    (SIMU: rst_simu rst1 rst2)
    (REF1: forall sis sfv, get_soutcome (bcctx1 ctx) st1 = Some (sout sis sfv) -> si_ok (bcctx1 ctx) sis -> rst_refines (bcctx1 ctx) rst1 st1)
    (REF2: forall ris rfv, get_routcome (bcctx2 ctx) rst2 = Some (rout ris rfv) -> ris_ok (bcctx2 ctx) ris -> rst_refines (bcctx2 ctx) rst2 st2)

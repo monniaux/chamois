@@ -1437,11 +1437,11 @@ Definition simu_check (f1 f2: function) (ibf1 ibf2: iblock_info) (pc: node) (mgi
   end.
 *)
 
-Parameter simu_check: forall (f1 f2: function) (ibf1 ibf2: iblock_info) (pc: node) (gm: gluemap), res unit.
+Parameter simu_check: forall (gm: gluemap) (ibf1 ibf2: iblock_info) (pc: node), res unit.
 
-Lemma simu_check_correct f1 f2 ibf1 ibf2 pc gm:
-  simu_check f1 f2 ibf1 ibf2 pc gm = OK tt ->
-  symbolic_simu f1 f2 ibf1.(entry) ibf2.(entry).
+Lemma simu_check_correct gm ibf1 ibf2 pc:
+  simu_check gm ibf1 ibf2 pc = OK tt ->
+  symbolic_simu gm ibf1.(entry) ibf2.(entry) pc.
 Admitted.
 
 

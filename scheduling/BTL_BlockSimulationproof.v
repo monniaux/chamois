@@ -118,7 +118,7 @@ Proof.
   symmetry; apply symbols_preserved.
 Qed.
 
-Let ctx := Sctx f1 f2 pge tpge symbols_preserved_rev sp0 rs0 m0. (* gm. *)
+Let ctx := Sctx gm pge tpge symbols_preserved_rev sp0 rs0 m0.
 
 Lemma sfind_function_preserved ros1 ros2 fd:
   svident_simu ctx ros1 ros2 ->
@@ -140,11 +140,11 @@ Qed.
 Theorem symbolic_simu_ssem stk1 stk2 st st' s t:
   sstate_simu ctx st st' ->
   sem_sstate (Bfctx f1 (bcctx1 ctx)) stk1 t s st ->
-  list_forall2 match_stackframes stk1 stk2 ->
+  list_forall2 (match_stackframes pge) stk1 stk2 ->
   match_function gm f1 f2 ->
   exists s',
     sem_sstate (Bfctx f2 (bcctx2 ctx)) stk2 t s' st'
-    /\ match_states s s'.
+    /\ match_states pge s s'.
 Proof.
   intros SIMU SST1 STACKS MF. inversion MF.
   exploit sem_sstate_run; eauto.
@@ -154,16 +154,14 @@ Proof.
   intros (sis2 & sfv2 & SOUT2 & SSIMU & SFVSIM).
   remember SIS1 as EQSFV. clear HeqEQSFV.
   eapply SFVSIM in EQSFV.
-  exploit SSIMU; eauto. intros SIS2.
+  exploit SSIMU; eauto. intros (rs2 & SIS2 & LD).
   destruct SIS1 as (PRE1 & SMEM1 & SREGS1).
   try_simplify_someHyps; intros.
   set (EQSFV2:=sfv2).
-Admitted.
-(*
   inversion EQSFV; subst; inversion SF; subst.
   - (* goto *)
     exploit (run_sem_sstate (Bfctx f2 (bcctx2 ctx)) st' sis2 EQSFV2); eauto.
-    + admit.
+    + econstructor.
     + intros SST2. eexists; split; eauto.
       econstructor; simpl; eauto.
   - (* call *)
@@ -214,16 +212,19 @@ Admitted.
       econstructor; simpl; eauto.
   Unshelve. all: auto.
 Qed.
+   *)
 
 Theorem symbolic_simu_correct stk1 stk2 ibf1 ibf2 s t gi:
-  sstate_simu ctx (sexec ibf1.(entry) sis_init) (sexec ibf2.(entry) (tr_sis sis_init gi None)) gi ->
+  sstate_simu ctx (sexec ibf1.(entry) sis_init) (sexec ibf2.(entry) (tr_sis sis_init gi None)) ->
   iblock_step (sge1 ctx) stk1 f1 (ssp ctx) (srs0 ctx) (sm0 ctx) ibf1.(entry) t s ->
-  list_forall2 match_stackframes stk1 stk2 ->
-  match_function f1 f2 ->
+  list_forall2 (match_stackframes pge) stk1 stk2 ->
+  match_function gm f1 f2 ->
   exists s',
     iblock_step (sge2 ctx) stk2 f2 (ssp ctx) (srs0 ctx) (sm0 ctx) ibf2.(entry) t s'
-    /\ match_states s s'.
+    /\ match_states pge s s'.
 Proof.
+Admitted.
+  (* TODO 
   unfold sstate_simu.
   intros SIMU STEP1 STACKS MF.
   exploit (sexec_correct (bcctx1 ctx)); simpl; eauto.
@@ -231,8 +232,6 @@ Proof.
   intros SST1. exploit symbolic_simu_ssem; eauto.
   intros (s2 & SST2 & MS).
   exploit (sexec_exact (bcctx2 ctx)); simpl; eauto.
-Admitted.
-  (* TODO 
   - inv SST2.
     + inv SIS.
   econstructor. econstructor.
@@ -243,7 +242,6 @@ Admitted.
   eapply match_states_equiv; eauto.
 Qed.
    *)
-*)
 
 End SYMBOLIC_CTX.
 
@@ -372,11 +370,10 @@ Lemma iblock_step_simulation stk1 stk2 f1 f2 sp rs1 rs2 m ibf1 t s1 pc gm gi
     /\ iblock_step tpge stk2 f2 sp rs2 m ibf2.(entry) t s2
     /\ match_states pge s1 s2.
 Proof.
-Admitted.
-(*
-  exploit symbolic_simu_ok; eauto. intros (ib2 & PC' & SYMBS).
+  exploit symbolic_simu_ok; eauto. intros (ibf2 & PC' & SYMBS).
   exploit symbolic_simu_correct; repeat (eauto; simpl).
-  intros (s2 & STEP2 & MS).
+Admitted.
+  (*intros (s2 & STEP2 & MS).
   exploit iblock_step_eqregs; eauto. intros (s3 & STEP3 & EQUIV).
   clear STEP2. exists ib2; exists s3. repeat split; auto.
   eapply match_states_equiv; eauto.

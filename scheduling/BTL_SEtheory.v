@@ -941,24 +941,26 @@ Qed.
 
 (** TODO: in *_simu definitions below, use slessdef instead of equality to compare symbolic values ! *)
 
-Record simu_proof_context {f1 f2: BTL.function} := Sctx {
+Record simu_proof_context {gm: gluemap} := Sctx {
    sge1: BTL.genv;
    sge2: BTL.genv;
    sge_match: forall s, Genv.find_symbol sge1 s = Genv.find_symbol sge2 s;
    ssp: val;
    srs0: regset;
    (* srs2: regset; *)
-   sm0: mem;
+   sm0: mem
 (*
    sgi: glueinv; (* invariant at the block entry *)
    srs2_matchgi: match_gi (Bcctx sge1 ssp srs1 sm0) sgi srs2;
-   sgm: gluemap
 *)
 }.
 Arguments simu_proof_context: clear implicits.
 
-Definition bcctx1 {f1 f2} (ctx: simu_proof_context f1 f2) := Bcctx ctx.(sge1) ctx.(ssp) ctx.(srs0) ctx.(sm0).
-Definition bcctx2 {f1 f2} (ctx: simu_proof_context f1 f2) := Bcctx ctx.(sge2) ctx.(ssp) ctx.(srs0) ctx.(sm0).
+Definition bcctx1 {gm} (ctx: simu_proof_context gm) := Bcctx ctx.(sge1) ctx.(ssp) ctx.(srs0) ctx.(sm0).
+Definition bcctx2 {gm} (ctx: simu_proof_context gm) := Bcctx ctx.(sge2) ctx.(ssp) ctx.(srs0) ctx.(sm0).
+
+Definition mk_sfv_ctx {gm} (ctx: simu_proof_context gm) rs m :=
+  Sctx gm ctx.(sge1) ctx.(sge2) ctx.(sge_match) ctx.(ssp) rs m.
 
 (* NOTE: we need to mix semantical simulation and syntactic definition on [sfval] in order to abstract 
          the [match_states] of BTL_BlockSimulationproof.
@@ -970,14 +972,14 @@ Definition bcctx2 {f1 f2} (ctx: simu_proof_context f1 f2) := Bcctx ctx.(sge2) ct
 
 *)
 
-Inductive optsv_simu {f1 f2} (ctx: simu_proof_context f1 f2): (option sval) -> (option sval) -> Prop :=
+Inductive optsv_simu {gm} (ctx: simu_proof_context gm): (option sval) -> (option sval) -> Prop :=
   | Ssome_simu sv1 sv2
       (SIMU: opt_lessdef (eval_sval (bcctx1 ctx) sv1) (eval_sval (bcctx2 ctx) sv2))
      :optsv_simu ctx (Some sv1) (Some sv2)
   | Snone_simu: optsv_simu ctx None None
   .
 
-Inductive svident_simu {f1 f2} (ctx: simu_proof_context f1 f2): (sval + ident) -> (sval + ident) -> Prop :=
+Inductive svident_simu {gm} (ctx: simu_proof_context gm): (sval + ident) -> (sval + ident) -> Prop :=
   | Sleft_simu sv1 sv2
       (SIMU: opt_lessdef (eval_sval (bcctx1 ctx) sv1) (eval_sval (bcctx2 ctx) sv2))
       :svident_simu ctx (inl sv1) (inl sv2)
@@ -986,10 +988,10 @@ Inductive svident_simu {f1 f2} (ctx: simu_proof_context f1 f2): (sval + ident) -
       :svident_simu ctx (inr id1) (inr id2)
   .
 
-Definition bargs_simu {f1 f2} (ctx: simu_proof_context f1 f2) (args1 args2: list (builtin_arg sval)): Prop :=
+Definition bargs_simu {gm} (ctx: simu_proof_context gm) (args1 args2: list (builtin_arg sval)): Prop :=
   list_builtin_svals (bcctx1 ctx) (bcctx2 ctx) args1 args2.
 
-Inductive sfv_simu {f1 f2} (ctx: simu_proof_context f1 f2): sfval -> sfval -> Prop :=
+Inductive sfv_simu {gm} (ctx: simu_proof_context gm): sfval -> sfval -> Prop :=
   | Sgoto_simu pc: sfv_simu ctx (Sgoto pc) (Sgoto pc)
   | Scall_simu sig ros1 ros2 args1 args2 r pc
       (SVID: svident_simu ctx ros1 ros2)
@@ -1010,7 +1012,7 @@ Inductive sfv_simu {f1 f2} (ctx: simu_proof_context f1 f2): sfval -> sfval -> Pr
       :sfv_simu ctx (Sreturn osv1) (Sreturn osv2)
 .
 
-Definition sistate_simu {f1 f2} (ctx: simu_proof_context f1 f2) (sis1 sis2:sistate): Prop :=
+Definition sistate_simu {gm} (ctx: simu_proof_context gm) (sis1 sis2:sistate): Prop :=
   forall rs1 m, sem_sistate (bcctx1 ctx) sis1 rs1 m ->
   exists rs2, sem_sistate (bcctx2 ctx) sis2 rs2 m 
   /\ forall r, Val.lessdef rs1#r rs2#r.
@@ -1029,21 +1031,6 @@ Proof.
   intuition congruence.
 Qed.
 
-
-Definition sstate_simu {f1 f2} (ctx: simu_proof_context f1 f2) (st1 st2:sstate): Prop :=
-  forall sis1 sfv1, 
-    get_soutcome (bcctx1 ctx) st1 = Some (sout sis1 sfv1) -> 
-    si_ok (bcctx1 ctx) sis1 -> 
-    exists sis2 sfv2, get_soutcome (bcctx2 ctx) st2 = Some (sout sis2 sfv2) 
-                   /\ sistate_simu ctx sis1 sis2
-                   /\ (forall rs m, sem_sistate (bcctx1 ctx) sis1 rs m -> sfv_simu ctx sfv1 sfv2)
-  .
-
-Definition symbolic_simu f1 f2 ib1 ib2: Prop := forall (ctx: simu_proof_context f1 f2),
-  sstate_simu ctx (sexec ib1 sis_init) (sexec ib2 sis_init).
-
-
-(* TODO: ADAPT THIS AGAIN 
 Inductive tr_sfv_union: sval -> sval -> sval -> Prop :=
   | SunionL hid sv:
       tr_sfv_union (Sundef hid) sv sv
@@ -1061,13 +1048,13 @@ Definition tr_sis (sis: sistate) (gi: glueinv) (oreg: option reg): sistate :=
   {| si_pre := sis.(si_pre);
      si_sreg := (fun r : reg =>
         match oreg with
-        | Some r' => if Pos.eq_dec r r' then (Sundef unknown_hid) else gi!!r
-        | None => gi!!r
+        | Some r' => if Pos.eq_dec r r' then (Sundef unknown_hid) else gi r
+        | None => gi r
         end);
      si_smem := sis.(si_smem) |}.
 
 (* TODO remove
-Fixpoint tr_sfv_union {f1 f2} (ctx: simu_proof_context f1 f2) lpc sis :=
+Fixpoint tr_sfv_union {gm} (ctx: simu_proof_context gm) lpc sis :=
   match lpc with
   | nil => Some sis
   | pc :: lpc' =>
@@ -1084,7 +1071,6 @@ Fixpoint tr_sfv_union {f1 f2} (ctx: simu_proof_context f1 f2) lpc sis :=
       | None => None
       end
   end.
-*)
 
 Lemma match_gi_sem_sistate ctx gi rs2:
   match_gi ctx gi rs2 <->
@@ -1096,50 +1082,70 @@ Proof.
   - destruct H as [PRE [SMEM SREG]]. unfold tr_sis in SREG; simpl in SREG.
     eauto.
 Qed.
+ *)
 
-Inductive tr_sfv_sis {f1 f2} (ctx: simu_proof_context f1 f2): sistate -> sfval -> sistate -> Prop :=
-  | tr_Sgoto_sis sis gi pc
-      (HGI: ctx.(sgm)!pc = Some gi)
-      (MGI: match_gi (bcctx1 ctx) gi (srs0 ctx)):
-      tr_sfv_sis ctx sis (Sgoto pc) (tr_sis sis gi None)
-  | tr_Scall_sis sis gi pc sig svid sv r
-      (HGI: ctx.(sgm)!pc = Some gi)
-      (MGI: match_gi (bcctx1 ctx) gi (srs0 ctx)):
-      tr_sfv_sis ctx sis (Scall sig svid sv r pc) (tr_sis sis gi (Some r))
-  | tr_Sbuiltin_sis sis gi pc ef bargs br
-      (HGI: ctx.(sgm)!pc = Some gi)
-      (MGI: match_gi (bcctx1 ctx) gi (srs0 ctx)):
-      tr_sfv_sis ctx sis (Sbuiltin ef bargs br pc) (tr_sis sis gi (reg_builtin_res br))
-  | tr_Sjumptable_sis sis sis' lpc sv:
-      (forall pc, In pc lpc ->
-        exists gi, ctx.(sgm)!pc = Some gi /\
-        (forall r sv, tr_sfv_union (gi!!r) (sis.(si_sreg) r) sv ->
-          sis' = set_sreg_fct sis (fun r' => if Pos.eq_dec r r' then sv else sis.(si_sreg) r'))
-      ) ->
-      tr_sfv_sis ctx sis (Sjumptable sv lpc) sis'.
+Inductive tr_sfv_sis {gm} (ctx: simu_proof_context gm): sstate -> sstate -> Prop :=
+  | tr_Sgoto_sis st sis gi pc sfv
+      (HGI: gm!pc = Some gi)
+      (MGI: match_gi (bcctx1 ctx) gi (srs0 ctx))
+      (OUT: get_soutcome (bcctx1 ctx) st = Some (sout sis (Sgoto pc))):
+      tr_sfv_sis ctx st (Sfinal (tr_sis sis gi None) sfv)
+  | tr_Scall_sis st sis gi pc sig svid sv r sfv
+      (HGI: gm!pc = Some gi)
+      (MGI: match_gi (bcctx1 ctx) gi (srs0 ctx))
+      (OUT: get_soutcome (bcctx1 ctx) st = Some (sout sis (Scall sig svid sv r pc))):
+      tr_sfv_sis ctx st (Sfinal (tr_sis sis gi (Some r)) sfv)
+  | tr_Sbuiltin_sis st sis gi pc ef bargs br sfv
+      (HGI: gm!pc = Some gi)
+      (MGI: match_gi (bcctx1 ctx) gi (srs0 ctx))
+      (OUT: get_soutcome (bcctx1 ctx) st = Some (sout sis (Sbuiltin ef bargs br pc))):
+      tr_sfv_sis ctx st (Sfinal (tr_sis sis gi (reg_builtin_res br)) sfv).
+  (*| tr_Sjumptable_sis sis sis' lpc sv:*)
+      (*(forall pc, In pc lpc ->*)
+        (*exists gi, gm!pc = Some gi /\*)
+        (*(forall r sv, tr_sfv_union (gi r) (sis.(si_sreg) r) sv ->*)
+          (*sis' = set_sreg_fct sis (fun r' => if Pos.eq_dec r r' then sv else sis.(si_sreg) r'))*)
+      (*) ->*)
+      (*tr_sfv_sis ctx sis (Sjumptable sv lpc) sis'.*)
 
-Lemma tr_sfv_sis_correct {f1 f2} (ctx: simu_proof_context f1 f2) sis sis' sfv rs m:
-  sem_sistate (bcctx1 ctx) sis rs m ->
-  tr_sfv_sis ctx sis sfv sis' ->
-  exists rs', sem_sistate (bcctx1 ctx) sis' rs' m.
+(*
+Lemma tr_sfv_sis_correct {gm} (ctx: simu_proof_context gm) ctx_sfv sis sis' sfv rs m:
+  ctx_sfv = (mk_sfv_ctx ctx rs m) ->
+  sem_sistate (bcctx1 ctx_sfv) sis rs m ->
+  tr_sfv_sis ctx_sfv sis sfv sis' ->
+  sem_sistate (bcctx1 ctx_sfv) sis' rs m.
 Proof.
-  intros SIS1 TRSFV. unfold tr_sis, sem_sistate in *.
-  destruct SIS1 as [PRE [SMEM SREG]]. inv TRSFV.
-  - eexists. repeat (split; simpl; auto).
-  - eexists. repeat (split; simpl; auto).
-    intros. destruct (Pos.eq_dec r0 r); subst; auto.
-    unfold match_gi in MGI. simpl. eauto.
-Admitted.
-*)
+  intros HCTX SIS1 TRSFV. unfold sem_sistate in *.
+  destruct SIS1 as [PRE [SMEM SREG]].
+  inv TRSFV; unfold tr_sis; simpl.
+  - repeat (split; simpl; auto).
+    unfold match_gi in MGI; simpl in MGI.
+    intro r; specialize MGI with r. inv MGI.
+    inv H1; auto.
+   Admitted.
+ *)
+
+Definition sstate_simu {gm} (ctx: simu_proof_context gm) (st1 st2:sstate): Prop :=
+  forall sis1 sfv1, 
+    get_soutcome (bcctx1 ctx) st1 = Some (sout sis1 sfv1) -> 
+    si_ok (bcctx1 ctx) sis1 -> 
+    exists sis2 sfv2, get_soutcome (bcctx2 ctx) st2 = Some (sout sis2 sfv2) 
+                   /\ sistate_simu ctx sis1 sis2
+                   /\ (forall rs m, sem_sistate (bcctx1 ctx) sis1 rs m -> sfv_simu ctx sfv1 sfv2)
+  .
+
+Definition symbolic_simu gm ib1 ib2 pc: Prop := forall (ctx: simu_proof_context gm) gi,
+  gm!pc = Some gi ->
+  exists st1, tr_sfv_sis ctx (sexec ib1 sis_init) st1 /\
+  sstate_simu ctx st1 (sexec ib2 (tr_sis sis_init gi None)).
 
 (** * Preservation properties under a [simu_proof_context] *)
 
 Section SymbValPreserved.
 
-Variable f1 f2: function.
-Variable bgi: PMap.t sval.
+Variable gm: gluemap.
 
-Hypothesis ctx: simu_proof_context f1 f2.
+Hypothesis ctx: simu_proof_context gm.
 Local Hint Resolve sge_match: core.
 
 Lemma eval_sval_preserved sv:
