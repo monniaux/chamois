@@ -1087,17 +1087,17 @@ Qed.
 Inductive tr_sfv_sis {gm} (ctx: simu_proof_context gm): sstate -> sstate -> Prop :=
   | tr_Sgoto_sis st sis gi pc
       (HGI: gm!pc = Some gi)
-      (MGI: match_sfv_gi (bcctx1 ctx) gi (srs0 ctx))
+      (MGI: match_sfv_gi (bcctx1 ctx) gi (crs0 (bcctx1 ctx)))
       (OUT: get_soutcome (bcctx1 ctx) st = Some (sout sis (Sgoto pc))):
       tr_sfv_sis ctx st (Sfinal (tr_sis sis gi None) (Sgoto pc))
   | tr_Scall_sis st sis gi pc sig svid sv r
       (HGI: gm!pc = Some gi)
-      (MGI: match_sfv_gi (bcctx1 ctx) gi (srs0 ctx))
+      (MGI: match_sfv_gi (bcctx1 ctx) gi (crs0 (bcctx1 ctx)))
       (OUT: get_soutcome (bcctx1 ctx) st = Some (sout sis (Scall sig svid sv r pc))):
       tr_sfv_sis ctx st (Sfinal (tr_sis sis gi (Some r)) (Scall sig svid sv r pc))
   | tr_Sbuiltin_sis st sis gi pc ef bargs br
       (HGI: gm!pc = Some gi)
-      (MGI: match_sfv_gi (bcctx1 ctx) gi (srs0 ctx))
+      (MGI: match_sfv_gi (bcctx1 ctx) gi (crs0 (bcctx1 ctx)))
       (OUT: get_soutcome (bcctx1 ctx) st = Some (sout sis (Sbuiltin ef bargs br pc))):
       tr_sfv_sis ctx st (Sfinal (tr_sis sis gi (reg_builtin_res br)) (Sbuiltin ef bargs br pc)).
   (*| tr_Sjumptable_sis sis sis' lpc sv:*)
@@ -1108,21 +1108,20 @@ Inductive tr_sfv_sis {gm} (ctx: simu_proof_context gm): sstate -> sstate -> Prop
       (*) ->*)
       (*tr_sfv_sis ctx sis (Sjumptable sv lpc) sis'.*)
 
-Lemma tr_sfv_sis_correct {gm} (ctx: simu_proof_context gm) f1 stk1 t s st1 st1' ibf1:
+Lemma tr_sfv_sis_correct {gm} (ctx: simu_proof_context gm) f1 stk1 t s1 st1 st1' ibf1:
   st1 = (sexec (entry ibf1) sis_init) ->
-  sem_sstate (Bfctx f1 (bcctx1 ctx)) stk1 t s st1 ->
+  sem_sstate (Bfctx f1 (bcctx1 ctx)) stk1 t s1 st1 ->
   tr_sfv_sis ctx st1 st1' ->
-  sem_sstate (Bfctx f1 (bcctx1 ctx)) stk1 t s st1'.
+  exists s1', sem_sstate (Bfctx f1 (bcctx1 ctx)) stk1 t s1' st1'.
 Proof.
-  intros HST SST1 TRSFV.
-  inv TRSFV; unfold tr_sis; simpl.
-  - inv SST1.
-    + rewrite <- H0 in OUT; simpl in OUT; inv OUT.
-      destruct SIS as [PRE [SMEM SREG]]. econstructor.
-      * repeat (econstructor; eauto).
-      * inv SFV; simpl.
-        unfold match_sfv_gi in MGI.
-        (*econstructor. repeat (econstructor; eauto).*)
+  induction 2.
+  - intros TRSFV; inv TRSFV; inv OUT.
+    + destruct SIS as [PRE [SMEM SREG]]; simpl in *. inv SFV.
+      repeat (econstructor; simpl; eauto).
+    + admit.
+    + admit.
+  - intros TRSFV; inv TRSFV.
+    all: admit.
    Admitted.
 
 (** A CLARIFIER:

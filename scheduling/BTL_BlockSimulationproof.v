@@ -216,22 +216,35 @@ Admitted. (*
 Qed.
    *)
 
-Theorem symbolic_simu_correct stk1 stk2 ibf1 ibf2 st1 gi rs2 s t:
+Theorem symbolic_simu_correct stk1 stk2 ibf1 ibf2 st1 gi rs2 s1 t:
   tr_sfv_sis ctx (sexec (entry ibf1) sis_init) st1 ->
   sstate_simu ctx st1 (sexec (entry ibf2) (tr_sis sis_init gi None)) ->
   match_gi (bcctx1 ctx) gi rs2 ->
-  iblock_step (sge1 ctx) stk1 f1 (ssp ctx) (srs0 ctx) (sm0 ctx) ibf1.(entry) t s ->
+  iblock_step (sge1 ctx) stk1 f1 (ssp ctx) (srs0 ctx) (sm0 ctx) ibf1.(entry) t s1 ->
   list_forall2 (match_stackframes pge) stk1 stk2 ->
   match_function gm f1 f2 ->
-  exists s',
-    iblock_step (sge2 ctx) stk2 f2 (ssp ctx) rs2 (sm0 ctx) ibf2.(entry) t s'
-    /\ match_states pge s s'.
+  exists s2,
+    iblock_step (sge2 ctx) stk2 f2 (ssp ctx) rs2 (sm0 ctx) ibf2.(entry) t s2
+    /\ match_states pge s1 s2.
 Proof.
   unfold sstate_simu.
   intros TRSFV SIMU MATCHGI STEP1 STACKS MF.
   exploit (sexec_correct (Bfctx f1 (bcctx1 ctx))); simpl; eauto.
   { instantiate (1:=sis_init); repeat econstructor. }
-  intros SST1. exploit symbolic_simu_ssem; eauto.
+  intros SST1. exploit (tr_sfv_sis_correct ctx); eauto.
+  intros (s1' & SST1'); exploit symbolic_simu_ssem; eauto.
+  intros (s2 & SST2 & MS).
+
+  exploit (sexec_exact (Bfctx f2 (bcctx2 ctx))); eauto.
+  { simpl. admit. }
+  simpl. intros (s3 & STEP2 & EQUIV).
+  unfold match_gi in MATCHGI.
+  exists s3; split.
+  - simpl. inv SST2.
+    + destruct SIS as [PRE [SMEM SREG]].
+      econstructor; simpl; eauto.
+      econstructor; simpl; eauto.
+      econstructor; simpl; eauto.
 Admitted.
 
 End SYMBOLIC_CTX.
