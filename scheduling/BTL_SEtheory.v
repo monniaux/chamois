@@ -1080,48 +1080,55 @@ Proof.
 Qed.
  *)
 
-Inductive tr_sfv_sis {gm} (ctx: simu_proof_context gm): sstate -> sstate -> Prop :=
-  | tr_Sgoto_sis st sis gi pc
+Inductive match_sstates {gm} (ctx: simu_proof_context gm): sstate -> sstate -> Prop :=
+  | match_Sgoto_st sis gi pc
       (HGI: gm!pc = Some gi)
-      (MGI: match_sfv_gi (bcctx1 ctx) gi (crs0 (bcctx1 ctx)))
-      (OUT: get_soutcome (bcctx1 ctx) st = Some (sout sis (Sgoto pc))):
-      tr_sfv_sis ctx st (Sfinal (tr_sis sis gi) (Sgoto pc))
-  | tr_Scall_sis st sis gi pc sig svid sv r
+      (MGI: match_sfv_gi (bcctx1 ctx) gi (crs0 (bcctx1 ctx))):
+      match_sstates ctx (Sfinal sis (Sgoto pc)) (Sfinal (tr_sis sis gi) (Sgoto pc))
+  | match_Scall_st sis gi pc sig svid sv r
       (HGI: gm!pc = Some gi)
-      (MGI: match_sfv_gi (bcctx1 ctx) gi (crs0 (bcctx1 ctx)))
-      (OUT: get_soutcome (bcctx1 ctx) st = Some (sout sis (Scall sig svid sv r pc))):
-      tr_sfv_sis ctx st (Sfinal (tr_sis sis (PTree.remove r gi)) (Scall sig svid sv r pc))
-  | tr_Sbuiltin_sis st sis gi gi' pc ef bargs br
+      (MGI: match_sfv_gi (bcctx1 ctx) gi (crs0 (bcctx1 ctx))):
+      match_sstates ctx (Sfinal sis (Scall sig svid sv r pc)) (Sfinal (tr_sis sis (PTree.remove r gi)) (Scall sig svid sv r pc))
+  | match_Sbuiltin_st sis gi gi' pc ef bargs br
       (HGI: gm!pc = Some gi)
       (MGI: match_sfv_gi (bcctx1 ctx) gi (crs0 (bcctx1 ctx)))
       (REG: gi' = match reg_builtin_res br with
-                  | Some r => PTree.remove r gi | None => gi end)
-      (OUT: get_soutcome (bcctx1 ctx) st = Some (sout sis (Sbuiltin ef bargs br pc))):
-      tr_sfv_sis ctx st (Sfinal (tr_sis sis gi) (Sbuiltin ef bargs br pc)).
-  (*| tr_Sjumptable_sis sis sis' lpc sv:*)
+                  | Some r => PTree.remove r gi | None => gi end):
+      match_sstates ctx (Sfinal sis (Sbuiltin ef bargs br pc)) (Sfinal (tr_sis sis gi) (Sbuiltin ef bargs br pc))
+  | match_Stailcall_st sis sig svid lsv:
+      match_sstates ctx (Sfinal sis (Stailcall sig svid lsv)) (Sfinal sis (Stailcall sig svid lsv))
+  | match_Sreturn_st sis osv:
+      match_sstates ctx (Sfinal sis (Sreturn osv)) (Sfinal sis (Sreturn osv))
+  (*| match_Scond_st st cond args ifso ifnot*)
+      (*(MSS_SO: match_sstates ctx st ifso)*)
+      (*(MSS_NOT: match_sstates ctx st ifnot):*)
+      (*match_sstates ctx (Scond cond args ifso ifnot) (Scond cond args ifso ifnot)*)
+  (*| match_Sjumptable_st sis sis' lpc sv:*)
       (*(forall pc, In pc lpc ->*)
         (*exists gi, gm!pc = Some gi /\*)
         (*(forall r sv, tr_sfv_union (gi r) (sis.(si_sreg) r) sv ->*)
           (*sis' = set_sreg_fct sis (fun r' => if Pos.eq_dec r r' then sv else sis.(si_sreg) r'))*)
       (*) ->*)
-      (*tr_sfv_sis ctx sis (Sjumptable sv lpc) sis'.*)
+      (*match_sstate ctx sis (Sjumptable sv lpc) sis'.*)
+  .
+
+Inductive match_gi_states (gm: gluemap) (ge: genv): state -> state -> Prop :=
+  | match_gi_st_intro st f sp pc rs1 rs2 m:
+      match_gi_states gm ge (State st f sp pc rs1 m) (State st f sp pc rs2 m)
+  .
 
 Lemma tr_sfv_sis_correct {gm} (ctx: simu_proof_context gm) f1 stk1 t s1 st1:
-  (*st1 = (sexec (entry ibf1) sis_init) ->*)
   sem_sstate (Bfctx f1 (bcctx1 ctx)) stk1 t s1 st1 ->
-  forall st1',
-  tr_sfv_sis ctx st1 st1' ->
-  exists s1', sem_sstate (Bfctx f1 (bcctx1 ctx)) stk1 t s1' st1'.
+  forall st1', match_sstates ctx st1 st1' ->
+  exists s1', match_gi_states gm (sge1 ctx) s1 s1'
+    /\ sem_sstate (Bfctx f1 (bcctx1 ctx)) stk1 t s1' st1'.
 Proof.
   induction 1.
-  - intros st1' TRSFV; inv TRSFV; inv OUT.
-    + destruct SIS as [PRE [SMEM SREG]]; simpl in *. inv SFV.
-      repeat (econstructor; simpl; eauto).
-    + admit.
-    + admit.
-  - intros st1' TRSFV.
-    all: admit.
-   Admitted.
+  - inv SFV.
+    { intros st1' MSS; inv MSS.
+      destruct SIS as [PRE [SMEM SREG]]; simpl in *.
+      repeat (econstructor; simpl; eauto). }
+Admitted.
 
 (** A CLARIFIER:
 
@@ -1147,7 +1154,7 @@ Definition sstate_simu {gm} (ctx: simu_proof_context gm) (st1 st2:sstate): Prop 
 
 Definition symbolic_simu gm ib1 ib2 pc: Prop := forall (ctx: simu_proof_context gm) gi,
   gm!pc = Some gi ->
-  exists st1, tr_sfv_sis ctx (sexec ib1 sis_init) st1 /\
+  exists st1, match_sstates ctx (sexec ib1 sis_init) st1 /\
   sstate_simu ctx st1 (sexec ib2 (tr_sis sis_init gi)).
 
 (** * Preservation properties under a [simu_proof_context] *)
