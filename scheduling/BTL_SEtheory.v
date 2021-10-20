@@ -1108,22 +1108,22 @@ Inductive tr_sfv_sis {gm} (ctx: simu_proof_context gm): sstate -> sstate -> Prop
       (*) ->*)
       (*tr_sfv_sis ctx sis (Sjumptable sv lpc) sis'.*)
 
-(*
-Lemma tr_sfv_sis_correct {gm} (ctx: simu_proof_context gm) ctx_sfv sis sis' sfv rs m:
-  ctx_sfv = (mk_sfv_ctx ctx rs m) ->
-  sem_sistate (bcctx1 ctx_sfv) sis rs m ->
-  tr_sfv_sis ctx_sfv sis sfv sis' ->
-  sem_sistate (bcctx1 ctx_sfv) sis' rs m.
+Lemma tr_sfv_sis_correct {gm} (ctx: simu_proof_context gm) f1 stk1 t s st1 st1' ibf1:
+  st1 = (sexec (entry ibf1) sis_init) ->
+  sem_sstate (Bfctx f1 (bcctx1 ctx)) stk1 t s st1 ->
+  tr_sfv_sis ctx st1 st1' ->
+  sem_sstate (Bfctx f1 (bcctx1 ctx)) stk1 t s st1'.
 Proof.
-  intros HCTX SIS1 TRSFV. unfold sem_sistate in *.
-  destruct SIS1 as [PRE [SMEM SREG]].
+  intros HST SST1 TRSFV.
   inv TRSFV; unfold tr_sis; simpl.
-  - repeat (split; simpl; auto).
-    unfold match_gi in MGI; simpl in MGI.
-    intro r; specialize MGI with r. inv MGI.
-    inv H1; auto.
+  - inv SST1.
+    + rewrite <- H0 in OUT; simpl in OUT; inv OUT.
+      destruct SIS as [PRE [SMEM SREG]].
+      econstructor. repeat (econstructor; eauto).
+    (*unfold match_gi in MGI; simpl in MGI.*)
+    (*intro r; specialize MGI with r. inv MGI.*)
+    (*inv H1; auto.*)
    Admitted.
- *)
 
 Definition sstate_simu {gm} (ctx: simu_proof_context gm) (st1 st2:sstate): Prop :=
   forall sis1 sfv1, 
