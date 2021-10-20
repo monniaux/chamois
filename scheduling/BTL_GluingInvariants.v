@@ -228,6 +228,9 @@ Coercion apply_gi: glueinv >-> Funclass.
 Definition match_gi ctx (gi: glueinv) (rs: regset): Prop :=
   forall r, opt_lessdef (eval_sval ctx (gi r)) (Some rs#r).
 
+Definition match_sfv_gi ctx (gi: glueinv) (rs: regset): Prop :=
+  forall r, eval_sval ctx (gi r) = Some rs#r.
+
 (* gluing invariant at the function entry-point:
    should only contain liveness information.
 *)

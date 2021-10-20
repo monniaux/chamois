@@ -1085,21 +1085,21 @@ Qed.
  *)
 
 Inductive tr_sfv_sis {gm} (ctx: simu_proof_context gm): sstate -> sstate -> Prop :=
-  | tr_Sgoto_sis st sis gi pc sfv
+  | tr_Sgoto_sis st sis gi pc
       (HGI: gm!pc = Some gi)
-      (MGI: match_gi (bcctx1 ctx) gi (srs0 ctx))
+      (MGI: match_sfv_gi (bcctx1 ctx) gi (srs0 ctx))
       (OUT: get_soutcome (bcctx1 ctx) st = Some (sout sis (Sgoto pc))):
-      tr_sfv_sis ctx st (Sfinal (tr_sis sis gi None) sfv)
-  | tr_Scall_sis st sis gi pc sig svid sv r sfv
+      tr_sfv_sis ctx st (Sfinal (tr_sis sis gi None) (Sgoto pc))
+  | tr_Scall_sis st sis gi pc sig svid sv r
       (HGI: gm!pc = Some gi)
-      (MGI: match_gi (bcctx1 ctx) gi (srs0 ctx))
+      (MGI: match_sfv_gi (bcctx1 ctx) gi (srs0 ctx))
       (OUT: get_soutcome (bcctx1 ctx) st = Some (sout sis (Scall sig svid sv r pc))):
-      tr_sfv_sis ctx st (Sfinal (tr_sis sis gi (Some r)) sfv)
-  | tr_Sbuiltin_sis st sis gi pc ef bargs br sfv
+      tr_sfv_sis ctx st (Sfinal (tr_sis sis gi (Some r)) (Scall sig svid sv r pc))
+  | tr_Sbuiltin_sis st sis gi pc ef bargs br
       (HGI: gm!pc = Some gi)
-      (MGI: match_gi (bcctx1 ctx) gi (srs0 ctx))
+      (MGI: match_sfv_gi (bcctx1 ctx) gi (srs0 ctx))
       (OUT: get_soutcome (bcctx1 ctx) st = Some (sout sis (Sbuiltin ef bargs br pc))):
-      tr_sfv_sis ctx st (Sfinal (tr_sis sis gi (reg_builtin_res br)) sfv).
+      tr_sfv_sis ctx st (Sfinal (tr_sis sis gi (reg_builtin_res br)) (Sbuiltin ef bargs br pc)).
   (*| tr_Sjumptable_sis sis sis' lpc sv:*)
       (*(forall pc, In pc lpc ->*)
         (*exists gi, gm!pc = Some gi /\*)
@@ -1118,11 +1118,11 @@ Proof.
   inv TRSFV; unfold tr_sis; simpl.
   - inv SST1.
     + rewrite <- H0 in OUT; simpl in OUT; inv OUT.
-      destruct SIS as [PRE [SMEM SREG]].
-      econstructor. repeat (econstructor; eauto).
-    (*unfold match_gi in MGI; simpl in MGI.*)
-    (*intro r; specialize MGI with r. inv MGI.*)
-    (*inv H1; auto.*)
+      destruct SIS as [PRE [SMEM SREG]]. econstructor.
+      * repeat (econstructor; eauto).
+      * inv SFV; simpl.
+        unfold match_sfv_gi in MGI.
+        (*econstructor. repeat (econstructor; eauto).*)
    Admitted.
 
 Definition sstate_simu {gm} (ctx: simu_proof_context gm) (st1 st2:sstate): Prop :=
