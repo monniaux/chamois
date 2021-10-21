@@ -1117,7 +1117,7 @@ Inductive match_gi_states (gm: gluemap) (ge: genv): state -> state -> Prop :=
       match_gi_states gm ge (State st f sp pc rs1 m) (State st f sp pc rs2 m)
   .
 
-Lemma tr_sfv_sis_correct {gm} (ctx: simu_proof_context gm) f1 stk1 t s1 st1:
+Lemma match_sstates_correct {gm} (ctx: simu_proof_context gm) f1 stk1 t s1 st1:
   sem_sstate (Bfctx f1 (bcctx1 ctx)) stk1 t s1 st1 ->
   forall st1', match_sstates ctx st1 st1' ->
   exists s1', match_gi_states gm (sge1 ctx) s1 s1'

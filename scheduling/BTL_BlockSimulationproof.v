@@ -216,24 +216,49 @@ Admitted. (*
 Qed.
    *)
 
-Theorem symbolic_simu_correct stk1 stk2 ibf1 ibf2 st1 gi rs2 s1 t:
-  tr_sfv_sis ctx (sexec (entry ibf1) sis_init) st1 ->
-  sstate_simu ctx st1 (sexec (entry ibf2) (tr_sis sis_init gi)) ->
+(** Simulation diagram:
+
+  [sS, stS, rsS] -----------------> [sI, stI, rsI]
+        |                                 |
+        |                                 | 
+        |                                 |
+        |                                 |
+        |                                 |
+        |                                 |
+        |                                 \/
+        |                           [sIE, stIE, rsIE]
+        \/                                 ~
+  [sE, stE, rsE] -----------------> [sEI, stEI, rsEI]
+
+  Legend:
+    - *S -> Start
+    - *E -> Exec
+    - *I -> Invariant
+    - *EI -> Exec then Invariant
+    - *IE -> Invariant then Exec
+
+*)
+Theorem symbolic_simu_correct stk1 stk2 ibf1 ibf2 stEI gi rs2 sEI t:
+  match_sstates ctx (sexec (entry ibf1) sis_init) stEI ->
+  sstate_simu ctx stEI (sexec (entry ibf2) (tr_sis sis_init gi)) ->
   match_gi (bcctx1 ctx) gi rs2 ->
-  iblock_step (sge1 ctx) stk1 f1 (ssp ctx) (srs0 ctx) (sm0 ctx) ibf1.(entry) t s1 ->
+  iblock_step (sge1 ctx) stk1 f1 (ssp ctx) (srs0 ctx) (sm0 ctx) ibf1.(entry) t sEI ->
   list_forall2 (match_stackframes pge) stk1 stk2 ->
   match_function gm f1 f2 ->
-  exists s2,
-    iblock_step (sge2 ctx) stk2 f2 (ssp ctx) rs2 (sm0 ctx) ibf2.(entry) t s2
-    /\ match_states pge s1 s2.
+  exists sIE,
+    iblock_step (sge2 ctx) stk2 f2 (ssp ctx) rs2 (sm0 ctx) ibf2.(entry) t sIE
+    /\ match_states pge sEI sIE.
 Proof.
   unfold sstate_simu.
-  intros TRSFV SIMU MATCHGI STEP1 STACKS MF.
+  intros MSS SIMU MATCHGI STEP1 STACKS MF.
+  (* TODO
+     Here we need to modify the lemma sexec_correct to include the invariant application on the
+     symb. exec. resulting state? *)
   exploit (sexec_correct (Bfctx f1 (bcctx1 ctx))); simpl; eauto.
   { instantiate (1:=sis_init); repeat econstructor. }
-  intros SST1. exploit (tr_sfv_sis_correct ctx); eauto.
-  intros (s1' & SST1'); exploit symbolic_simu_ssem; eauto.
-  intros (s2 & SST2 & MS).
+  intros SST1. exploit (match_sstates_correct ctx); eauto.
+  intros (s2' & MGIS & SST1'); exploit symbolic_simu_ssem; eauto.
+  intros (s2' & SST2 & MS).
 
   exploit (sexec_exact (Bfctx f2 (bcctx2 ctx))); eauto.
   { simpl. admit. }
