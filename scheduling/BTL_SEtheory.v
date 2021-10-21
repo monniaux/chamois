@@ -1080,37 +1080,43 @@ Proof.
 Qed.
  *)
 
-Inductive match_sstates {gm} (ctx: simu_proof_context gm): sstate -> sstate -> Prop :=
-  | match_Sgoto_st sis gi pc
+Inductive match_sfv (gm: gluemap) (sis: sistate): sistate -> sfval -> Prop :=
+  | match_Sgoto gi pc
+      (HGI: gm!pc = Some gi):
+      match_sfv gm sis (tr_sis sis gi) (Sgoto pc)
+  | match_Scall gi pc sig svid sv r
       (HGI: gm!pc = Some gi)
-      (MGI: match_sfv_gi (bcctx1 ctx) gi (crs0 (bcctx1 ctx))):
-      match_sstates ctx (Sfinal sis (Sgoto pc)) (Sfinal (tr_sis sis gi) (Sgoto pc))
-  | match_Scall_st sis gi pc sig svid sv r
+      (COMPAT: is_call_compat gi r):
+      match_sfv gm sis (tr_sis sis (gi_remove r gi)) (Scall sig svid sv r pc) 
+  | match_Sbuiltin gi gi' pc ef bargs br
       (HGI: gm!pc = Some gi)
-      (MGI: match_sfv_gi (bcctx1 ctx) gi (crs0 (bcctx1 ctx))):
-      match_sstates ctx (Sfinal sis (Scall sig svid sv r pc)) (Sfinal (tr_sis sis (gi_remove r gi)) (Scall sig svid sv r pc))
-  | match_Sbuiltin_st sis gi gi' pc ef bargs br
-      (HGI: gm!pc = Some gi)
-      (MGI: match_sfv_gi (bcctx1 ctx) gi (crs0 (bcctx1 ctx)))
       (REG: gi' = match reg_builtin_res br with
                   | Some r => gi_remove r gi | None => gi end):
-      match_sstates ctx (Sfinal sis (Sbuiltin ef bargs br pc)) (Sfinal (tr_sis sis gi) (Sbuiltin ef bargs br pc))
-  | match_Stailcall_st sis sig svid lsv:
-      match_sstates ctx (Sfinal sis (Stailcall sig svid lsv)) (Sfinal sis (Stailcall sig svid lsv))
-  | match_Sreturn_st sis osv:
-      match_sstates ctx (Sfinal sis (Sreturn osv)) (Sfinal sis (Sreturn osv))
-  (*| match_Scond_st st cond args ifso ifnot*)
-      (*(MSS_SO: match_sstates ctx st ifso)*)
-      (*(MSS_NOT: match_sstates ctx st ifnot):*)
-      (*match_sstates ctx (Scond cond args ifso ifnot) (Scond cond args ifso ifnot)*)
-  (*| match_Sjumptable_st sis sis' lpc sv:*)
+      match_sfv gm sis (tr_sis sis gi') (Sbuiltin ef bargs br pc)
+  | match_Stailcall sig svid lsv:
+      match_sfv gm sis sis (Stailcall sig svid lsv)
+  | match_Sreturn osv:
+      match_sfv gm sis sis (Sreturn osv)
+(*| match_Sjumptable sis' lpc sv:*)
       (*(forall pc, In pc lpc ->*)
         (*exists gi, gm!pc = Some gi /\*)
         (*(forall r sv, tr_sfv_union (gi r) (sis.(si_sreg) r) sv ->*)
           (*sis' = set_sreg_fct sis (fun r' => if Pos.eq_dec r r' then sv else sis.(si_sreg) r'))*)
       (*) ->*)
-      (*match_sstate ctx sis (Sjumptable sv lpc) sis'.*)
+      (*match_sfv ctx sis (Sjumptable sv lpc) sis'.*)
   .
+
+Inductive match_sstates (gm: gluemap): sstate -> sstate -> Prop :=
+  | match_Sfinal_st sis sis' sfv
+      (MSFV: match_sfv gm sis sis' sfv):
+      match_sstates gm (Sfinal sis sfv) (Sfinal sis' sfv)
+  | match_Scond_st st cond args ifso ifso' ifnot ifnot'
+      (MSS_SO: match_sstates gm ifso ifso')
+      (MSS_NOT: match_sstates st ifnot ifnot'):
+      match_sstates gm (Scond cond args ifso ifnot) (Scond cond args ifso' ifnot')
+  | match_Sabort_st:
+      match_sstates gm Sabort Sabort
+    .
 
 Inductive match_gi_states (gm: gluemap) (ge: genv): state -> state -> Prop :=
   | match_gi_st_intro st f sp pc rs1 rs2 m:
@@ -1119,15 +1125,16 @@ Inductive match_gi_states (gm: gluemap) (ge: genv): state -> state -> Prop :=
 
 Lemma match_sstates_correct {gm} (ctx: simu_proof_context gm) f1 stk1 t s1 st1:
   sem_sstate (Bfctx f1 (bcctx1 ctx)) stk1 t s1 st1 ->
-  forall st1', match_sstates ctx st1 st1' ->
+  forall st1', match_sstates gm st1 st1' ->
   exists s1', match_gi_states gm (sge1 ctx) s1 s1'
     /\ sem_sstate (Bfctx f1 (bcctx1 ctx)) stk1 t s1' st1'.
 Proof.
   induction 1.
   - inv SFV.
-    { intros st1' MSS; inv MSS.
+    + intros st1' MSS; inv MSS.
       destruct SIS as [PRE [SMEM SREG]]; simpl in *.
-      repeat (econstructor; simpl; eauto). }
+      inv MSFV.
+      repeat (econstructor; simpl; eauto).
 Admitted.
 
 (** A CLARIFIER:
