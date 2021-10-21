@@ -34,21 +34,24 @@ Inductive match_stackframes (ge: genv) : stackframe -> stackframe -> Prop :=
 
 Inductive match_states (ge: genv): state -> state -> Prop :=
   | match_states_intro 
-      st f pc sp rs1 rs2 m st' f' gm gi
+      st f pc sp rs1 rs2 m1 m2 st' f' gm gi
       (GLUEINV: gm!pc = Some gi)
-      (MATCHGI: match_gi (Bcctx ge sp rs1 m) gi rs2)
+      (MATCHGI: match_gi (Bcctx ge sp rs1 m1) gi rs2)
       (STACKS: list_forall2 (match_stackframes ge) st st')
       (TRANSF: match_function gm f f')
-      : match_states ge (State st f sp pc rs1 m) (State st' f' sp pc rs2 m)
+      (MEMS: Mem.extends m1 m2)
+      : match_states ge (State st f sp pc rs1 m1) (State st' f' sp pc rs2 m2)
   | match_states_call
-      st st' f f' args m
+      st st' f f' args m1 m2
       (STACKS: list_forall2 (match_stackframes ge) st st')
       (TRANSF: match_fundef f f')
-      : match_states ge (Callstate st f args m) (Callstate st' f' args m)
+      (MEMS: Mem.extends m1 m2)
+      : match_states ge (Callstate st f args m1) (Callstate st' f' args m2)
   | match_states_return
-      st st' v m
+      st st' v m1 m2
       (STACKS: list_forall2 (match_stackframes ge) st st')
-      : match_states ge (Returnstate st v m) (Returnstate st' v m)
+      (MEMS: Mem.extends m1 m2)
+      : match_states ge (Returnstate st v m1) (Returnstate st' v m2)
    .
 
 (* TODO: SUITE A REVOIR

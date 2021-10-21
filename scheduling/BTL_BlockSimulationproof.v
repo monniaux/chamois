@@ -2,6 +2,7 @@ Require Import AST Linking Values Maps Globalenvs Smallstep Registers.
 Require Import Coqlib Maps Events Errors Op OptionMonad.
 Require Import RTL BTL BTL_SEtheory.
 Require Import BTLmatchRTL BTL_BlockSimulation.
+Require Import Lia.
 
 Definition match_prog (p tp: program) :=
   match_program (fun _ f tf => transf_fundef f = OK tf) eq p tp.
@@ -97,6 +98,7 @@ Proof.
   - constructor; eauto.
     + constructor.
     + apply transf_fundef_correct; auto.
+    + apply Memory.Mem.extends_refl.
 Qed.
 
 Lemma transf_final_states s1 s2 r:
@@ -225,17 +227,17 @@ Qed.
 
 (** Simulation diagram:
 
-  [sS, stS, rs0] -----------------------------------------> [sI, stI, rsI]
-        |                                                         |
-        |                                                         | 
-        |                                                         |
-        |                                                         |
-        |                                                         |
-        |                                                         |
-        |                                                         |
-        |                                                         |
-        \/                                                       \/ 
-  [sE, stE, rsE] -----------------> [sEI, stEI, rsEI]  <=  [sIE, stIE, rsIE]
+  [sS, stS, rs0, m0] ---------------------------------> [sI, stI, rsI, m0] <= [rsI, m1]
+        |                                                                         |
+        |                                                                         | 
+        |                                                                         |
+        |                                                                         |
+        |                                                                         |
+        |                                                                         |
+        |                                                                         |
+        |                                                                         |
+        \/                                                                        \/ 
+  [sE, stE, rsE] -----------------> [sEI, stEI, rsEI]  <=  [sIE, stIE, rsIE] <= [sIE']
 
   Legend:
     - *S -> Start
@@ -248,7 +250,7 @@ Qed.
   Remark:
    - sS = <sp,rs0,m0>
 *)
-Theorem match_sexec_correct stk1 stk2 ibf1 ibf2 stEI gi rsI sE t:
+Theorem match_sexec_correct stk1 stk2 ibf1 ibf2 stEI gi rsI m1 sE t:
   match_sstates gm (sexec (entry ibf1) sis_init) stEI ->
   lessdef_sstates ctx stEI (sexec (entry ibf2) (tr_sis sis_init gi)) ->
   match_gi (bcctx1 ctx) gi rsI ->
@@ -256,7 +258,7 @@ Theorem match_sexec_correct stk1 stk2 ibf1 ibf2 stEI gi rsI sE t:
   list_forall2 (match_stackframes pge) stk1 stk2 ->
   match_function gm f1 f2 ->
   exists sIE,
-    iblock_step (sge2 ctx) stk2 f2 (ssp ctx) rsI (sm0 ctx) ibf2.(entry) t sIE
+    iblock_step (sge2 ctx) stk2 f2 (ssp ctx) rsI m1 ibf2.(entry) t sIE
     /\ match_states pge sE sIE.
 Proof.
   unfold lessdef_sstates.
@@ -286,16 +288,16 @@ Admitted.
 
 End SYMBOLIC_CTX.
 
-Lemma iblock_step_simulation stk1 stk2 f1 f2 sp rs1 rs2 m ibf1 t s1 pc gm gi
-  (STEP: iblock_step pge stk1 f1 sp rs1 m ibf1.(entry) t s1)
+Lemma iblock_step_simulation stk1 stk2 f1 f2 sp rs1 rs2 m1 m2 ibf1 t s1 pc gm gi
+  (STEP: iblock_step pge stk1 f1 sp rs1 m1 ibf1.(entry) t s1)
   (PC: (fn_code f1) ! pc = Some ibf1)
   (GLUEINV: gm!pc = Some gi)
-  (MATCHGI: match_gi (Bcctx pge sp rs1 m) gi rs2)
+  (MATCHGI: match_gi (Bcctx pge sp rs1 m1) gi rs2)
   (STACKS: list_forall2 (match_stackframes pge) stk1 stk2)
   (TRANSF: match_function gm f1 f2)
   :exists ibf2 s2,
     (fn_code f2) ! pc = Some ibf2
-    /\ iblock_step tpge stk2 f2 sp rs2 m ibf2.(entry) t s2
+    /\ iblock_step tpge stk2 f2 sp rs2 m2 ibf2.(entry) t s2
     /\ match_states pge s1 s2.
 Proof.
   exploit match_sexec_ok; eauto. 
@@ -324,6 +326,8 @@ Proof.
     intros (ibf' & s2 & PC2 & STEP2 & MS2). 
     eexists; split; eauto.
   - (* function internal *)
+    exploit (Memory.Mem.alloc_extends m m2 0 (fn_stacksize f) stk m' 0 (fn_stacksize f));
+    eauto; try lia. intros (m2' & ALLOC' & MEMS'); eauto.
     inversion TRANSF as [xf tf MF |]; subst.
     eexists; split.
     + econstructor. erewrite <- preserv_fnstacksize; eauto.
@@ -334,14 +338,18 @@ Proof.
       econstructor; eauto.
       eapply only_liveness_match_gi; eauto.
   - (* function external *)
+    eapply external_call_mem_extends in EXTCALL; eauto.
+    2: instantiate (1:=args); apply lessdef_list_refl.
+    destruct EXTCALL as (vres' & m2' & EXTCALL' & LD & MEMS' & MEMU).
     inv TRANSF. eexists; split; econstructor; eauto.
     eapply external_call_symbols_preserved; eauto. apply senv_preserved.
+    admit. (* TODO? *)
   - (* return *)
     inv STACKS. destruct b1 as [res' f' sp' pc' rs'].
     eexists; split.
     + econstructor.
     + inv H1. econstructor; eauto.
-Qed.
+Admitted.
 
 Theorem transf_program_correct:
   forward_simulation (sem prog) (sem tprog).
