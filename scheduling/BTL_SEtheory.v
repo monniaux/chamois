@@ -1119,7 +1119,9 @@ Inductive match_sstates (gm: gluemap): sstate -> sstate -> Prop :=
     .
 
 Inductive match_gi_states (gm: gluemap) (ge: genv): state -> state -> Prop :=
-  | match_gi_st_intro st f sp pc rs1 rs2 m:
+  | match_gi_st_intro gi st f sp pc rs1 rs2 m
+      (HGI: gm!pc = Some gi)
+      (MGI: match_sfv_gi (Bcctx ge sp rs1 m) gi rs2):
       match_gi_states gm ge (State st f sp pc rs1 m) (State st f sp pc rs2 m)
   .
 
@@ -1161,7 +1163,7 @@ Definition sstate_simu {gm} (ctx: simu_proof_context gm) (st1 st2:sstate): Prop 
 
 Definition symbolic_simu gm ib1 ib2 pc: Prop := forall (ctx: simu_proof_context gm) gi,
   gm!pc = Some gi ->
-  exists st1, match_sstates ctx (sexec ib1 sis_init) st1 /\
+  exists st1, match_sstates gm (sexec ib1 sis_init) st1 /\
   sstate_simu ctx st1 (sexec ib2 (tr_sis sis_init gi)).
 
 (** * Preservation properties under a [simu_proof_context] *)
