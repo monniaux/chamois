@@ -1441,7 +1441,7 @@ Parameter simu_check: forall (gm: gluemap) (ibf1 ibf2: iblock_info) (pc: node), 
 
 Lemma simu_check_correct gm ibf1 ibf2 pc:
   simu_check gm ibf1 ibf2 pc = OK tt ->
-  symbolic_simu gm ibf1.(entry) ibf2.(entry) pc.
+  match_sexec gm ibf1.(entry) ibf2.(entry) pc.
 Admitted.
 
 
