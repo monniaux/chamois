@@ -49,8 +49,8 @@ Inductive opt_lessdef: option val -> option val -> Prop :=
   | opt_lessdef_Some v1 v2:
       Val.lessdef v1 v2 ->
       opt_lessdef (Some v1) (Some v2)
-  | opt_lessdef_None:
-      opt_lessdef None None.
+  | opt_lessdef_None v:
+      opt_lessdef None v.
 
 Lemma opt_lessdef_Some_eq ov1 ov2 v1 v2:
       ov1 = Some v1 -> ov2 = Some v2 ->
@@ -61,7 +61,7 @@ Proof.
 Qed.
 
 Lemma opt_lessdef_None_eq ov1 ov2:
-      ov1 = None -> ov2 = None ->
+      ov1 = None ->
       opt_lessdef ov1 ov2.
 Proof.
   intros; subst; constructor; auto.
@@ -69,22 +69,24 @@ Qed.
 Local Hint Resolve opt_lessdef_Some_eq opt_lessdef_None_eq: core.
 
 Lemma opt_lessdef_altdef (o1 o2: option val):
- opt_lessdef o1 o2 <-> (o1 = o2 \/ (o1 = Some Vundef /\ o2 <> None)).
+ opt_lessdef o1 o2 <-> ((o1 <> None -> o1 = o2) \/ (o1 = Some Vundef /\ o2 <> None)).
 Proof.
   constructor.
   + intros [v1 v2 [|]|]; intuition congruence.
   + destruct o1 as [v1|]; intros [EQ|(EQ&DIFF)]; eauto.
+    - rewrite <- EQ; try congruence.
+      repeat (constructor; auto).
     - destruct o2 as [v2|]; try congruence.
-      inversion EQ. repeat (constructor; auto).
-    - congruence.
+      inversion EQ.
+      repeat (constructor; auto).
 Qed.
 
 Inductive opt_list_lessdef: option (list val) -> option (list val) -> Prop :=
   | opt_list_lessdef_Some lv1 lv2:
       list_forall2 Val.lessdef lv1 lv2 ->
       opt_list_lessdef (Some lv1) (Some lv2)
-  | opt_list_lessdef_None:
-      opt_list_lessdef None None
+  | opt_list_lessdef_None olv:
+      opt_list_lessdef None olv
   .
 
 
@@ -218,12 +220,22 @@ Proof.
   intros H; induction l as [|r l]; simpl; repeat autodestruct; auto.
 Qed.
 
-Definition apply_gi (gi: glueinv) (r: reg) :=
+Definition gi_apply (gi: glueinv) (r: reg) :=
   match gi!r with
   | Some sv => sv
   | _ => fSundef
   end.
-Coercion apply_gi: glueinv >-> Funclass.
+Coercion gi_apply: glueinv >-> Funclass.
+
+Definition gi_remove (r: reg) (gi: glueinv): glueinv :=
+  PTree.remove r gi.
+
+Lemma gi_gro ctx gi r1 r2: 
+  r1 <> r2 -> eval_sval ctx ((gi_remove r1 gi) r2) = eval_sval ctx (gi r2).
+Proof.
+  unfold gi_apply, gi_remove.
+  intros; rewrite PTree.gro; auto.
+Qed.
 
 Definition match_gi ctx (gi: glueinv) (rs: regset): Prop :=
   forall r, opt_lessdef (eval_sval ctx (gi r)) (Some rs#r).
@@ -246,4 +258,64 @@ Proof.
   rewrite EQREG.
   destruct (ONLY r) as [ONLYr|ONLYr]; 
   rewrite ONLYr; simpl; repeat (constructor; auto).
+Qed.
+
+Fixpoint svfree (sv: sval) (r:reg): Prop :=
+  match sv with
+  | Sundef _ => True
+  | Sinput r' _ => r <> r'
+  | Sop _ l _ =>
+     lsvfree l r
+  | Sload sm _ _ _ lsv _ =>
+     smfree sm r /\ lsvfree lsv r
+  end
+with lsvfree (lsv: list_sval) (r: reg): Prop :=
+  match lsv with
+  | Snil _ => True
+  | Scons sv lsv' _ =>
+    svfree sv r /\ lsvfree lsv' r
+  end
+with smfree (sm: smem) (r: reg): Prop :=
+  match sm with
+  | Sinit _ => True
+  | Sstore sm _ _ lsv srce _ =>
+     smfree sm r /\ lsvfree lsv r /\ svfree srce r
+  end.
+
+Lemma svfree_preserv ge sp rs1 rs2 m r sv
+  (EQREGS: forall r0, r0 <> r -> rs1#r0 = rs2#r0):
+  svfree sv r -> 
+  eval_sval (Bcctx ge sp rs1 m) sv = eval_sval (Bcctx ge sp rs2 m) sv.
+Proof.
+  induction sv using sval_mut with (P0 := fun lsv => lsvfree lsv r -> eval_list_sval (Bcctx ge sp rs1 m) lsv = eval_list_sval (Bcctx ge sp rs2 m) lsv)
+  (P1 := fun sm => smfree sm r -> eval_smem (Bcctx ge sp rs1 m) sm = eval_smem (Bcctx ge sp rs2 m) sm); simpl in *; auto.
+  + intros. rewrite EQREGS; auto.
+  + intros. rewrite IHsv; auto.
+  + intros (SMF & LSVF). rewrite IHsv, IHsv0; auto.
+  + intros (SVF & LSVF). rewrite IHsv, IHsv0; auto.
+  + intros (SMF & LSVF & SVF). rewrite IHsv, IHsv0, IHsv1; auto.
+Qed.
+
+Definition gifree (gi: glueinv) (r: reg): Prop :=
+  forall r0, svfree (gi r0) r.
+
+Lemma matchgi_update_r ge sp rs1 rs2 m r (gi: glueinv)
+   (FREE: gifree (gi_remove r gi) r)
+   (ONLYLIVEr: gi r = fSundef \/ gi r = fSinput r)
+   (MATCH: match_gi (Bcctx ge sp rs1 m) (gi_remove r gi) rs2)
+   :
+    forall v, match_gi (Bcctx ge sp (rs1#r <- v) m) gi (rs2#r <- v).
+Proof.
+  unfold match_gi, gifree in *.
+  intros v r0.
+  destruct (Pos.eq_dec r r0) as [EQ|DIFF].
+  + subst.
+    rewrite PMap.gss.
+    destruct ONLYLIVEr as [H|H]; rewrite H; simpl.
+    - repeat econstructor; eauto.
+    - rewrite PMap.gss; repeat econstructor; eauto.
+  + rewrite PMap.gso; eauto.
+    erewrite <- gi_gro; eauto.
+    erewrite svfree_preserv; eauto.
+    intros; rewrite PMap.gso; eauto.
 Qed.
