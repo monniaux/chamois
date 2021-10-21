@@ -417,6 +417,47 @@ Proof.
   destruct COMPAT. eapply matchgi_update_r; eauto.
 Qed.
 
+(* substitutions in invariants *)
 
+Fixpoint sv_subst (subst: reg -> sval) (sv: sval): sval :=
+  match sv with
+  | Sundef _ => fSundef
+  | Sinput r _ => subst r
+  | Sop op lsv _ =>
+     let lsv' := lsv_subst subst lsv in
+     fSop op lsv'
+  | Sload sm trap chunk addr lsv _ =>
+     let sm' := sm_subst subst sm in
+     let lsv' := lsv_subst subst lsv in
+     fSload sm' trap chunk addr lsv'
+  end
+with lsv_subst (subst: reg -> sval) (lsv0: list_sval): list_sval :=
+  match lsv0 with
+  | Snil _ => fSnil
+  | Scons sv lsv _ => 
+    let sv' := sv_subst subst sv in
+    let lsv' := lsv_subst subst lsv in
+    fScons sv' lsv'
+  end
+with sm_subst (subst: reg -> sval) (sm0: smem): smem :=
+  match sm0 with
+  | Sinit _ => fSinit
+  | Sstore sm chunk addr lsv sv _ =>
+     let sm' := sm_subst subst sm in
+     let lsv' := lsv_subst subst lsv in
+     let sv' := sv_subst subst sv in
+     fSstore sm' chunk addr lsv' sv'
+  end.
 
+(* TODO: est-ce vraiment utile ?*)
+Definition gi_subst (subst: reg -> sval) (gi: glueinv): glueinv 
+  := PTree.map1 (sv_subst subst) gi.
+
+Lemma gi_subst_apply subst gi r:
+  gi_subst subst gi r = sv_subst subst (gi r).
+Proof.
+  unfold gi_apply, gi_subst. rewrite PTree.gmap1.
+  unfold option_map.
+  autodestruct.
+Qed.
 

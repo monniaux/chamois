@@ -1045,8 +1045,8 @@ Definition set_sreg_fct (sis: sistate) f :=
      si_smem := sis.(si_smem) |}.
 
 Definition tr_sis (sis: sistate) (gi: glueinv): sistate :=
-  {| si_pre := sis.(si_pre);
-     si_sreg := (fun r : reg => gi r);
+  {| si_pre := fun ctx => (sis.(si_pre) ctx /\ forall r, eval_sval ctx (sis.(si_sreg) r) <> None);  (* cf tr_sis de kvx_work *) 
+     si_sreg := fun r : reg => sv_subst (sis.(si_sreg)) (gi r);
      si_smem := sis.(si_smem) |}.
 
 (* TODO remove
