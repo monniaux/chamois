@@ -248,8 +248,8 @@ Coercion gi_apply: glueinv >-> Funclass.
 Definition gi_remove (r: reg) (gi: glueinv): glueinv :=
   PTree.remove r gi.
 
-Lemma gi_gro ctx gi r1 r2: 
-  r1 <> r2 -> eval_sval ctx ((gi_remove r1 gi) r2) = eval_sval ctx (gi r2).
+Lemma gi_gro gi r1 r2: 
+  r1 <> r2 -> ((gi_remove r1 gi) r2) = (gi r2).
 Proof.
   unfold gi_apply, gi_remove.
   intros; rewrite PTree.gro; auto.
@@ -349,3 +349,72 @@ Proof.
     erewrite svfree_preserv; eauto.
     intros; rewrite PMap.gso; eauto.
 Qed.
+
+Fixpoint svfreem (sv: sval): Prop :=
+  match sv with
+  | Sop op l _ =>
+     op_depends_on_memory op = false
+     /\ lsvfreem l
+  | Sload _ _ _ _ _ _ => False
+  | _ => True
+  end
+with lsvfreem (lsv: list_sval): Prop :=
+  match lsv with
+  | Snil _ => True
+  | Scons sv lsv' _ =>
+    svfreem sv /\ lsvfreem lsv'
+  end.
+
+Lemma svfreem_preserv ge sp rs m1 m2 sv:
+  svfreem sv -> 
+  eval_sval (Bcctx ge sp rs m1) sv = eval_sval (Bcctx ge sp rs m2) sv.
+Proof.
+  induction sv using sval_mut with (P0 := fun lsv => lsvfreem lsv -> eval_list_sval (Bcctx ge sp rs m1) lsv = eval_list_sval (Bcctx ge sp rs m2) lsv)
+  (P1 := fun sm => True); simpl in *; try tauto.
+  + intros (SMF & LSVF). rewrite IHsv; auto.
+    autodestruct.
+    intros; eapply op_depends_on_memory_correct; eauto.
+  + intros (SVF & LSVF). rewrite IHsv, IHsv0; auto.
+Qed.
+
+Definition gifreem (gi: glueinv): Prop :=
+  forall r, svfreem (gi r).
+
+Lemma matchgi_update_m ge sp rs1 rs2 m1 m2 (gi: glueinv)
+   (FREEm: gifreem gi)
+   (MATCH: match_gi (Bcctx ge sp rs1 m1) gi rs2)
+   :
+    match_gi (Bcctx ge sp rs1 m2) gi rs2.
+Proof.
+  unfold match_gi, gifreem in *.
+  intros; erewrite svfreem_preserv; eauto.
+Qed.
+
+Record is_call_compat (gi: glueinv) (res: reg): Prop := { 
+  res_is_free: gifree (gi_remove res gi) res;
+  mem_is_free: gifreem (gi_remove res gi);
+  res_only_live: only_live_input res (gi res)
+}.
+
+Lemma is_call_compat_gifreem gi res: is_call_compat gi res -> gifreem gi.
+Proof.
+  intros [_ FREEm ONLY].
+  unfold gifreem in *.
+  intros r; destruct (Pos.eq_dec r res) as [EQ|DIFF].
+  + subst. inversion ONLY; simpl; auto.
+  + erewrite <- gi_gro; eauto.
+Qed.
+Local Hint Resolve is_call_compat_gifreem: core.
+
+Lemma is_call_compat_matchgi_preserv ge sp rs1 rs2 m1 gi res:
+  is_call_compat gi res ->
+  match_gi (Bcctx ge sp rs1 m1) (gi_remove res gi) rs2 ->
+  forall v m2, match_gi (Bcctx ge sp (rs1#res <- v) m2) gi (rs2#res <- v).
+Proof.
+  intros COMPAT MATCHGI v m2; eapply matchgi_update_m; eauto.
+  destruct COMPAT. eapply matchgi_update_r; eauto.
+Qed.
+
+
+
+
