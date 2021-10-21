@@ -1054,23 +1054,23 @@ Fixpoint tr_sfv_union {gm} (ctx: simu_proof_context gm) lpc sis :=
   end.
  *)
 
-Inductive match_sfv (gm: gluemap) (sis: sistate): sistate -> sfval -> Prop :=
+Inductive match_sfv (gm: gluemap): glueinv -> sfval -> Prop :=
   | match_Sgoto gi pc
       (HGI: gm!pc = Some gi):
-      match_sfv gm sis (tr_sis sis gi) (Sgoto pc)
+      match_sfv gm gi (Sgoto pc)
   | match_Scall gi pc sig svid sv r
       (HGI: gm!pc = Some gi)
       (COMPAT: is_call_compat gi r):
-      match_sfv gm sis (tr_sis sis (gi_remove r gi)) (Scall sig svid sv r pc) 
+      match_sfv gm (gi_remove r gi) (Scall sig svid sv r pc) 
   | match_Sbuiltin gi gi' pc ef bargs br
       (HGI: gm!pc = Some gi)
       (REG: gi' = match reg_builtin_res br with
                   | Some r => gi_remove r gi | None => gi end):
-      match_sfv gm sis (tr_sis sis gi') (Sbuiltin ef bargs br pc)
+      match_sfv gm gi' (Sbuiltin ef bargs br pc)
   | match_Stailcall sig svid lsv:
-      match_sfv gm sis sis (Stailcall sig svid lsv)
+      match_sfv gm gi_empty (Stailcall sig svid lsv)
   | match_Sreturn osv:
-      match_sfv gm sis sis (Sreturn osv)
+      match_sfv gm gi_empty (Sreturn osv)
 (*| match_Sjumptable sis' lpc sv:*)
       (*(forall pc, In pc lpc ->*)
         (*exists gi, gm!pc = Some gi /\*)
@@ -1081,9 +1081,9 @@ Inductive match_sfv (gm: gluemap) (sis: sistate): sistate -> sfval -> Prop :=
   .
 
 Inductive match_sstates (gm: gluemap): sstate -> sstate -> Prop :=
-  | match_Sfinal_st sis sis' sfv
-      (MSFV: match_sfv gm sis sis' sfv):
-      match_sstates gm (Sfinal sis sfv) (Sfinal sis' sfv)
+  | match_Sfinal_st sis gi sfv
+      (MSFV: match_sfv gm gi sfv):
+      match_sstates gm (Sfinal sis sfv) (Sfinal (tr_sis sis gi) sfv)
   | match_Scond_st st cond args ifso ifso' ifnot ifnot'
       (MSS_SO: match_sstates gm ifso ifso')
       (MSS_NOT: match_sstates st ifnot ifnot'):

@@ -255,6 +255,8 @@ Proof.
   intros; rewrite PTree.gro; auto.
 Qed.
 
+Definition gi_empty: glueinv := (@PTree.empty _).
+
 Definition match_gi ctx (gi: glueinv) (rs: regset): Prop :=
   forall r, opt_lessdef (eval_sval ctx (gi r)) (Some rs#r).
 
