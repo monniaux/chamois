@@ -1088,12 +1088,12 @@ Inductive match_sstates {gm} (ctx: simu_proof_context gm): sstate -> sstate -> P
   | match_Scall_st sis gi pc sig svid sv r
       (HGI: gm!pc = Some gi)
       (MGI: match_sfv_gi (bcctx1 ctx) gi (crs0 (bcctx1 ctx))):
-      match_sstates ctx (Sfinal sis (Scall sig svid sv r pc)) (Sfinal (tr_sis sis (PTree.remove r gi)) (Scall sig svid sv r pc))
+      match_sstates ctx (Sfinal sis (Scall sig svid sv r pc)) (Sfinal (tr_sis sis (gi_remove r gi)) (Scall sig svid sv r pc))
   | match_Sbuiltin_st sis gi gi' pc ef bargs br
       (HGI: gm!pc = Some gi)
       (MGI: match_sfv_gi (bcctx1 ctx) gi (crs0 (bcctx1 ctx)))
       (REG: gi' = match reg_builtin_res br with
-                  | Some r => PTree.remove r gi | None => gi end):
+                  | Some r => gi_remove r gi | None => gi end):
       match_sstates ctx (Sfinal sis (Sbuiltin ef bargs br pc)) (Sfinal (tr_sis sis gi) (Sbuiltin ef bargs br pc))
   | match_Stailcall_st sis sig svid lsv:
       match_sstates ctx (Sfinal sis (Stailcall sig svid lsv)) (Sfinal sis (Stailcall sig svid lsv))
