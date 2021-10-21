@@ -52,6 +52,9 @@ Inductive opt_lessdef: option val -> option val -> Prop :=
   | opt_lessdef_None v:
       opt_lessdef None v.
 
+Local Hint Constructors opt_lessdef: core.
+
+(*
 Lemma opt_lessdef_Some_eq ov1 ov2 v1 v2:
       ov1 = Some v1 -> ov2 = Some v2 ->
       Val.lessdef v1 v2 ->
@@ -66,7 +69,14 @@ Lemma opt_lessdef_None_eq ov1 ov2:
 Proof.
   intros; subst; constructor; auto.
 Qed.
-Local Hint Resolve opt_lessdef_Some_eq opt_lessdef_None_eq: core.
+*)
+
+Lemma opt_lessdef_refl o:
+  opt_lessdef o o.
+Proof.
+  destruct o; eauto.
+Qed.
+Local Hint Resolve opt_lessdef_refl: core.
 
 Lemma opt_lessdef_altdef (o1 o2: option val):
  opt_lessdef o1 o2 <-> ((o1 <> None -> o1 = o2) \/ (o1 = Some Vundef /\ o2 <> None)).
@@ -79,6 +89,14 @@ Proof.
     - destruct o2 as [v2|]; try congruence.
       inversion EQ.
       repeat (constructor; auto).
+Qed.
+
+Lemma opt_lessdef_trans (o1 o2 o3: option val):
+  opt_lessdef o1 o2 -> opt_lessdef o2 o3 -> opt_lessdef o1 o3.
+Proof.
+  intros [v1 v2 H1|v].
+  - intros H2; inversion H2; subst. econstructor. eapply Val.lessdef_trans; eauto.
+  - econstructor; eauto.
 Qed.
 
 Inductive opt_list_lessdef: option (list val) -> option (list val) -> Prop :=
@@ -243,11 +261,25 @@ Definition match_gi ctx (gi: glueinv) (rs: regset): Prop :=
 Definition match_sfv_gi ctx (gi: glueinv) (rs: regset): Prop :=
   forall r, eval_sval ctx (gi r) = Some rs#r.
 
+
 (* gluing invariant at the function entry-point:
    should only contain liveness information.
 *)
+Inductive only_live_input (r: reg): sval -> Prop :=
+ | oli_Sundef hid: only_live_input r (Sundef hid) 
+ | oli_Sinput hid: only_live_input r (Sinput r hid)
+ .
+
+Lemma only_live_input_eval ctx r sv:
+  only_live_input r sv ->
+  opt_lessdef (eval_sval ctx sv) (Some ((crs0 ctx)#r)).
+Proof.
+  destruct 1; simpl; eauto.
+Qed.
+Local Hint Resolve only_live_input_eval: core.
+
 Definition only_liveness (gi: glueinv): Prop :=
-  forall r, gi r = fSundef \/ gi r = fSinput r.
+  forall r, only_live_input r (gi r).
 
 Lemma only_liveness_match_gi ctx gi rs 
   (ONLY: only_liveness gi)
@@ -255,9 +287,7 @@ Lemma only_liveness_match_gi ctx gi rs
   match_gi ctx gi rs.
 Proof.
   intros r. 
-  rewrite EQREG.
-  destruct (ONLY r) as [ONLYr|ONLYr]; 
-  rewrite ONLYr; simpl; repeat (constructor; auto).
+  rewrite EQREG; eauto.
 Qed.
 
 Fixpoint svfree (sv: sval) (r:reg): Prop :=
@@ -301,7 +331,7 @@ Definition gifree (gi: glueinv) (r: reg): Prop :=
 
 Lemma matchgi_update_r ge sp rs1 rs2 m r (gi: glueinv)
    (FREE: gifree (gi_remove r gi) r)
-   (ONLYLIVEr: gi r = fSundef \/ gi r = fSinput r)
+   (ONLYLIVEr: only_live_input r (gi r))
    (MATCH: match_gi (Bcctx ge sp rs1 m) (gi_remove r gi) rs2)
    :
     forall v, match_gi (Bcctx ge sp (rs1#r <- v) m) gi (rs2#r <- v).
@@ -311,9 +341,9 @@ Proof.
   destruct (Pos.eq_dec r r0) as [EQ|DIFF].
   + subst.
     rewrite PMap.gss.
-    destruct ONLYLIVEr as [H|H]; rewrite H; simpl.
-    - repeat econstructor; eauto.
-    - rewrite PMap.gss; repeat econstructor; eauto.
+    eapply opt_lessdef_trans.
+    - eapply  only_live_input_eval; eauto.
+    - simpl. rewrite PMap.gss; eauto.
   + rewrite PMap.gso; eauto.
     erewrite <- gi_gro; eauto.
     erewrite svfree_preserv; eauto.
