@@ -1,12 +1,4 @@
 (** A theory of symbolic simulation (i.e. simulation of symbolic executions) on BTL blocks.
-
-NB: an efficient implementation with hash-consing will be defined in another file (some day)
-
-The main theorem of this file is [symbolic_simu_correct] stating
-that the abstract definition of symbolic simulation of two BTL blocks
-implies the simulation for BTL.fsem block-steps.
-
-
 *)
 
 Require Import Coqlib Maps Floats.
@@ -937,9 +929,7 @@ Proof.
     inversion SEXEC.
 Qed.
 
-(** * High-Level specification of the symbolic simulation test as predicate [symbolic_simu] *)
-
-(** TODO: in *_simu definitions below, use slessdef instead of equality to compare symbolic values ! *)
+(** * High-Level specification of the symbolic simulation test as predicate [match_sexec] *)
 
 Record simu_proof_context {gm: gluemap} := Sctx {
    sge1: BTL.genv;
@@ -947,12 +937,7 @@ Record simu_proof_context {gm: gluemap} := Sctx {
    sge_match: forall s, Genv.find_symbol sge1 s = Genv.find_symbol sge2 s;
    ssp: val;
    srs0: regset;
-   (* srs2: regset; *)
    sm0: mem
-(*
-   sgi: glueinv; (* invariant at the block entry *)
-   srs2_matchgi: match_gi (Bcctx sge1 ssp srs1 sm0) sgi srs2;
-*)
 }.
 Arguments simu_proof_context: clear implicits.
 
@@ -963,7 +948,7 @@ Definition mk_sfv_ctx {gm} (ctx: simu_proof_context gm) rs m :=
   Sctx gm ctx.(sge1) ctx.(sge2) ctx.(sge_match) ctx.(ssp) rs m.
 
 (* NOTE: we need to mix semantical simulation and syntactic definition on [sfval] in order to abstract 
-         the [match_states] of BTL_BlockSimulationproof.
+         the [match_states] of BTL_BlockSimulation.
 
   Indeed, the [match_states] involves [match_function] in [match_stackframe].
   And, here, we aim to define a notion of simulation for defining [match_function].
@@ -1067,17 +1052,6 @@ Fixpoint tr_sfv_union {gm} (ctx: simu_proof_context gm) lpc sis :=
       | None => None
       end
   end.
-
-Lemma match_gi_sem_sistate ctx gi rs2:
-  match_gi ctx gi rs2 <->
-  sem_sistate ctx (tr_sis sis_init gi None) rs2 (cm0 ctx).
-Proof.
-  split; unfold match_gi, sem_sistate; intros.
-  - repeat (split; econstructor).
-    unfold tr_sis. simpl. eauto.
-  - destruct H as [PRE [SMEM SREG]]. unfold tr_sis in SREG; simpl in SREG.
-    eauto.
-Qed.
  *)
 
 Inductive match_sfv (gm: gluemap) (sis: sistate): sistate -> sfval -> Prop :=
@@ -1118,41 +1092,19 @@ Inductive match_sstates (gm: gluemap): sstate -> sstate -> Prop :=
       match_sstates gm Sabort Sabort
     .
 
-Inductive match_gi_states (gm: gluemap) (ge: genv): state -> state -> Prop :=
-  | match_gi_st_intro gi st f sp pc rs1 rs2 m
-      (HGI: gm!pc = Some gi)
-      (MGI: match_sfv_gi (Bcctx ge sp rs1 m) gi rs2):
-      match_gi_states gm ge (State st f sp pc rs1 m) (State st f sp pc rs2 m)
-  .
-
-Lemma match_sstates_correct {gm} (ctx: simu_proof_context gm) f1 stk1 t s1 st1:
-  sem_sstate (Bfctx f1 (bcctx1 ctx)) stk1 t s1 st1 ->
-  forall st1', match_sstates gm st1 st1' ->
-  exists s1', match_gi_states gm (sge1 ctx) s1 s1'
-    /\ sem_sstate (Bfctx f1 (bcctx1 ctx)) stk1 t s1' st1'.
-Proof.
-  induction 1.
-  - inv SFV.
-    + intros st1' MSS; inv MSS.
-      destruct SIS as [PRE [SMEM SREG]]; simpl in *.
-      inv MSFV.
-      repeat (econstructor; simpl; eauto).
-Admitted.
-
 (** A CLARIFIER:
 
-L'hypothèse "si_ok (bcctx1 ctx) sis1" dans sstate_simu me semble trop forte...
+L'hypothèse "si_ok (bcctx1 ctx) sis1" dans lessdef_sstates me semble trop forte...
 Ou alors, il faut ajouter une autre condition dans symbolic_simu...
 
 En effet, il manque une garantie qq part que 
 pour tout pc2 de sortie de (sexec ib1 sis_init),  
 l'invariant de collage sur pc2 n'échoue pas... 
 
-On va peut-être voir émerger cette condition dans la preuve de symbolic_simu_correct ?
-
 **)
 
-Definition sstate_simu {gm} (ctx: simu_proof_context gm) (st1 st2:sstate): Prop :=
+(* Symbolic simulation modulo lessdef *)
+Definition lessdef_sstates {gm} (ctx: simu_proof_context gm) (st1 st2:sstate): Prop :=
   forall sis1 sfv1, 
     get_soutcome (bcctx1 ctx) st1 = Some (sout sis1 sfv1) -> 
     si_ok (bcctx1 ctx) sis1 ->
@@ -1161,10 +1113,11 @@ Definition sstate_simu {gm} (ctx: simu_proof_context gm) (st1 st2:sstate): Prop 
                    /\ (forall rs m, sem_sistate (bcctx1 ctx) sis1 rs m -> sfv_simu ctx sfv1 sfv2)
   .
 
-Definition symbolic_simu gm ib1 ib2 pc: Prop := forall (ctx: simu_proof_context gm) gi,
+(* Symbolic simulation modulo gluing invariants *)
+Definition match_sexec gm ib1 ib2 pc: Prop := forall (ctx: simu_proof_context gm) gi,
   gm!pc = Some gi ->
   exists st1, match_sstates gm (sexec ib1 sis_init) st1 /\
-  sstate_simu ctx st1 (sexec ib2 (tr_sis sis_init gi)).
+  lessdef_sstates ctx st1 (sexec ib2 (tr_sis sis_init gi)).
 
 (** * Preservation properties under a [simu_proof_context] *)
 

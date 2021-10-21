@@ -137,6 +137,13 @@ Proof.
     intros; exploit function_ptr_preserved; eauto.
 Qed.
 
+Lemma match_sstates_correct sE sEI sIE:
+  match_states pge sE sEI ->
+  BTL.lessdef_state sEI sIE ->
+  match_states pge sE sIE.
+Admitted.
+
+(* TODO refactor this lemma
 Theorem symbolic_simu_ssem stk1 stk2 st st' s t:
   sstate_simu ctx st st' ->
   sem_sstate (Bfctx f1 (bcctx1 ctx)) stk1 t s st ->
@@ -164,8 +171,8 @@ Proof.
     + econstructor.
     + intros SST2. eexists; split; eauto.
       econstructor; simpl; eauto.
-
-Admitted. (*
+ 
+   Admitted.*) (*
   - (* call *)
     exploit sfind_function_preserved; eauto. intros (fd' & SFIND & FUND).
     exploit (run_sem_sstate (bcctx2 ctx) st' sis2 EQSFV2); eauto.
@@ -241,9 +248,9 @@ Qed.
   Remark:
    - sS = <sp,rs0,m0>
 *)
-Theorem symbolic_simu_correct stk1 stk2 ibf1 ibf2 stEI gi rsI sE t:
+Theorem match_sexec_correct stk1 stk2 ibf1 ibf2 stEI gi rsI sE t:
   match_sstates gm (sexec (entry ibf1) sis_init) stEI ->
-  sstate_simu ctx stEI (sexec (entry ibf2) (tr_sis sis_init gi)) ->
+  lessdef_sstates ctx stEI (sexec (entry ibf2) (tr_sis sis_init gi)) ->
   match_gi (bcctx1 ctx) gi rsI ->
   iblock_step (sge1 ctx) stk1 f1 (ssp ctx) (srs0 ctx) (sm0 ctx) ibf1.(entry) t sE ->
   list_forall2 (match_stackframes pge) stk1 stk2 ->
@@ -252,7 +259,7 @@ Theorem symbolic_simu_correct stk1 stk2 ibf1 ibf2 stEI gi rsI sE t:
     iblock_step (sge2 ctx) stk2 f2 (ssp ctx) rsI (sm0 ctx) ibf2.(entry) t sIE
     /\ match_states pge sE sIE.
 Proof.
-  unfold sstate_simu.
+  unfold lessdef_sstates.
 
   intros MSS SIMU MATCHGI STEP1 STACKS MF.
   exploit (sexec_correct (Bfctx f1 (bcctx1 ctx))); simpl; eauto.
@@ -261,7 +268,7 @@ Proof.
   generalize (sexec (entry ibf1) sis_init).
   intros stE MSS SST1.
 
-  exploit (match_sstates_correct ctx); eauto.
+  (* exploit (match_sstates_correct ctx); eauto.
   intros (s2' & MGIS & SST1'); exploit symbolic_simu_ssem; eauto.
   intros (sx & SST2 & MS).
 
@@ -274,7 +281,7 @@ Proof.
     + destruct SIS as [PRE [SMEM SREG]].
       econstructor; simpl; eauto.
       econstructor; simpl; eauto.
-      econstructor; simpl; eauto.
+     econstructor; simpl; eauto.*)
 Admitted.
 
 End SYMBOLIC_CTX.
@@ -291,12 +298,12 @@ Lemma iblock_step_simulation stk1 stk2 f1 f2 sp rs1 rs2 m ibf1 t s1 pc gm gi
     /\ iblock_step tpge stk2 f2 sp rs2 m ibf2.(entry) t s2
     /\ match_states pge s1 s2.
 Proof.
-  exploit symbolic_simu_ok; eauto. 
-  unfold symbolic_simu. 
+  exploit match_sexec_ok; eauto. 
+  unfold match_sexec. 
   intros (ibf2 & PC' & SYMBS).
   exploit SYMBS; eauto.
   intros (st1 & TR_SFV_SIS & SSTATE_SIMU).
-  exploit symbolic_simu_correct; repeat (eauto; simpl).
+  exploit match_sexec_correct; repeat (eauto; simpl).
   intros (s2 & STEP2 & MS).
   repeat (econstructor; eauto).
 Qed.
