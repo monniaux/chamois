@@ -218,17 +218,17 @@ Qed.
 
 (** Simulation diagram:
 
-  [sS, stS, rsS] -----------------> [sI, stI, rsI]
-        |                                 |
-        |                                 | 
-        |                                 |
-        |                                 |
-        |                                 |
-        |                                 |
-        |                                 \/
-        |                           [sIE, stIE, rsIE]
-        \/                                 ~
-  [sE, stE, rsE] -----------------> [sEI, stEI, rsEI]
+  [sS, stS, rs0] -----------------------------------------> [sI, stI, rsI]
+        |                                                         |
+        |                                                         | 
+        |                                                         |
+        |                                                         |
+        |                                                         |
+        |                                                         |
+        |                                                         |
+        |                                                         |
+        \/                                                       \/ 
+  [sE, stE, rsE] -----------------> [sEI, stEI, rsEI]  <=  [sIE, stIE, rsIE]
 
   Legend:
     - *S -> Start
@@ -236,29 +236,34 @@ Qed.
     - *I -> Invariant
     - *EI -> Exec then Invariant
     - *IE -> Invariant then Exec
+    - "<=" means opt_lessdef  (e.g. None <= Some Vundef <= Some _)
 
+  Remark:
+   - sS = <sp,rs0,m0>
 *)
-Theorem symbolic_simu_correct stk1 stk2 ibf1 ibf2 stEI gi rs2 sEI t:
+Theorem symbolic_simu_correct stk1 stk2 ibf1 ibf2 stEI gi rsI sE t:
   match_sstates gm (sexec (entry ibf1) sis_init) stEI ->
   sstate_simu ctx stEI (sexec (entry ibf2) (tr_sis sis_init gi)) ->
-  match_gi (bcctx1 ctx) gi rs2 ->
-  iblock_step (sge1 ctx) stk1 f1 (ssp ctx) (srs0 ctx) (sm0 ctx) ibf1.(entry) t sEI ->
+  match_gi (bcctx1 ctx) gi rsI ->
+  iblock_step (sge1 ctx) stk1 f1 (ssp ctx) (srs0 ctx) (sm0 ctx) ibf1.(entry) t sE ->
   list_forall2 (match_stackframes pge) stk1 stk2 ->
   match_function gm f1 f2 ->
   exists sIE,
-    iblock_step (sge2 ctx) stk2 f2 (ssp ctx) rs2 (sm0 ctx) ibf2.(entry) t sIE
-    /\ match_states pge sEI sIE.
+    iblock_step (sge2 ctx) stk2 f2 (ssp ctx) rsI (sm0 ctx) ibf2.(entry) t sIE
+    /\ match_states pge sE sIE.
 Proof.
   unfold sstate_simu.
+
   intros MSS SIMU MATCHGI STEP1 STACKS MF.
-  (* TODO
-     Here we need to modify the lemma sexec_correct to include the invariant application on the
-     symb. exec. resulting state? *)
   exploit (sexec_correct (Bfctx f1 (bcctx1 ctx))); simpl; eauto.
   { instantiate (1:=sis_init); repeat econstructor. }
-  intros SST1. exploit (match_sstates_correct ctx); eauto.
+  generalize MSS; clear MSS.
+  generalize (sexec (entry ibf1) sis_init).
+  intros stE MSS SST1.
+
+  exploit (match_sstates_correct ctx); eauto.
   intros (s2' & MGIS & SST1'); exploit symbolic_simu_ssem; eauto.
-  intros (s2' & SST2 & MS).
+  intros (sx & SST2 & MS).
 
   exploit (sexec_exact (Bfctx f2 (bcctx2 ctx))); eauto.
   { simpl. admit. }
