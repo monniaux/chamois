@@ -1054,40 +1054,42 @@ Fixpoint tr_sfv_union {gm} (ctx: simu_proof_context gm) lpc sis :=
   end.
  *)
 
-Inductive match_sfv (gm: gluemap): glueinv -> sfval -> Prop :=
-  | match_Sgoto gi pc
+Inductive gi_sfv (gm: gluemap): glueinv -> sfval -> Prop :=
+  | gi_Sgoto gi pc
       (HGI: gm!pc = Some gi):
-      match_sfv gm gi (Sgoto pc)
-  | match_Scall gi pc sig svid sv r
+      gi_sfv gm gi (Sgoto pc)
+  | gi_Scall gi pc sig svid sv r
       (HGI: gm!pc = Some gi)
       (COMPAT: is_call_compat gi r):
-      match_sfv gm (gi_remove r gi) (Scall sig svid sv r pc) 
-  | match_Sbuiltin gi gi' pc ef bargs br
+      gi_sfv gm (gi_remove r gi) (Scall sig svid sv r pc) 
+  | gi_Sbuiltin gi gi' pc ef bargs br
       (HGI: gm!pc = Some gi)
       (REG: gi' = match reg_builtin_res br with
                   | Some r => gi_remove r gi | None => gi end):
-      match_sfv gm gi' (Sbuiltin ef bargs br pc)
-  | match_Stailcall sig svid lsv:
-      match_sfv gm gi_empty (Stailcall sig svid lsv)
-  | match_Sreturn osv:
-      match_sfv gm gi_empty (Sreturn osv)
-(*| match_Sjumptable sis' lpc sv:*)
+      gi_sfv gm gi' (Sbuiltin ef bargs br pc)
+  | gi_Stailcall sig svid lsv:
+      gi_sfv gm gi_empty (Stailcall sig svid lsv)
+  | gi_Sreturn osv:
+      gi_sfv gm gi_empty (Sreturn osv)
+(*| gi_Sjumptable sis' lpc sv:*)
       (*(forall pc, In pc lpc ->*)
         (*exists gi, gm!pc = Some gi /\*)
         (*(forall r sv, tr_sfv_union (gi r) (sis.(si_sreg) r) sv ->*)
           (*sis' = set_sreg_fct sis (fun r' => if Pos.eq_dec r r' then sv else sis.(si_sreg) r'))*)
       (*) ->*)
-      (*match_sfv ctx sis (Sjumptable sv lpc) sis'.*)
+      (*gi_sfv ctx sis (Sjumptable sv lpc) sis'.*)
   .
 
 Inductive match_sstates (gm: gluemap): sstate -> sstate -> Prop :=
-  | match_Sfinal_st sis gi sfv
-      (MSFV: match_sfv gm gi sfv):
-      match_sstates gm (Sfinal sis sfv) (Sfinal (tr_sis sis gi) sfv)
+  | match_Sfinal_st sis gi sfv sis'
+      (MSFV: gi_sfv gm gi sfv)
+      (SIS': sis' = tr_sis sis gi)
+      (GIOK: forall ctx r, sis'.(si_pre) ctx -> eval_sval ctx (si_sreg sis' r) <> None)
+      : match_sstates gm (Sfinal sis sfv) (Sfinal sis' sfv)
   | match_Scond_st st cond args ifso ifso' ifnot ifnot'
       (MSS_SO: match_sstates gm ifso ifso')
-      (MSS_NOT: match_sstates st ifnot ifnot'):
-      match_sstates gm (Scond cond args ifso ifnot) (Scond cond args ifso' ifnot')
+      (MSS_NOT: match_sstates st ifnot ifnot')
+      : match_sstates gm (Scond cond args ifso ifnot) (Scond cond args ifso' ifnot')
   | match_Sabort_st:
       match_sstates gm Sabort Sabort
     .
