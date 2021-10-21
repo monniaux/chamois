@@ -139,21 +139,40 @@ Proof.
     intros; exploit function_ptr_preserved; eauto.
 Qed.
 
-Lemma match_sstates_correct sE sEI sIE:
+Lemma match_sstates_correct stk1 stk2 gi rsI stE stEI m1:
+  match_sstates gm gi stE stEI ->
+  match_gi (bcctx1 ctx) gi rsI ->
+  list_forall2 (match_stackframes pge) stk1 stk2 ->
+  match_function gm f1 f2 ->
+  Memory.Mem.extends (sm0 ctx) m1 ->
+  exists sE sEI, match_states pge sE sEI.
+Proof.
+  intros MSS MATCHGI STACKS MF MEMS; inv MSS.
+  - inv GISFV.
+    + repeat (econstructor; eauto).
+    + repeat (econstructor; eauto).
+      eapply clobbered_compat_matchgi_preserv; eauto.
+    + repeat (econstructor; eauto).
+      eapply clobbered_compat_matchgi_preserv; eauto.
+    + repeat (econstructor; eauto).
+    + repeat (econstructor; eauto).
+Admitted.     
+
+  
+Lemma match_states_lessdef sE sEI sIE:
   match_states pge sE sEI ->
   BTL.lessdef_state sEI sIE ->
   match_states pge sE sIE.
 Admitted.
 
-(* TODO refactor this lemma
-Theorem symbolic_simu_ssem stk1 stk2 st st' s t:
-  sstate_simu ctx st st' ->
+Theorem lessdef_sstates_ssem stk1 stk2 st st' s t:
+  lessdef_sstates ctx st st' ->
   sem_sstate (Bfctx f1 (bcctx1 ctx)) stk1 t s st ->
   list_forall2 (match_stackframes pge) stk1 stk2 ->
   match_function gm f1 f2 ->
   exists s',
     sem_sstate (Bfctx f2 (bcctx2 ctx)) stk2 t s' st'
-    /\ match_states pge s s'.
+    /\ BTL.lessdef_state s s'.
 Proof.
   intros SIMU SST1 STACKS MF. inversion MF.
   exploit sem_sstate_run; eauto.
@@ -172,9 +191,8 @@ Proof.
     exploit (run_sem_sstate (Bfctx f2 (bcctx2 ctx)) st' sis2 EQSFV2); eauto.
     + econstructor.
     + intros SST2. eexists; split; eauto.
-      econstructor; simpl; eauto.
  
-   Admitted.*) (*
+   Admitted. (*
   - (* call *)
     exploit sfind_function_preserved; eauto. intros (fd' & SFIND & FUND).
     exploit (run_sem_sstate (bcctx2 ctx) st' sis2 EQSFV2); eauto.
@@ -250,27 +268,25 @@ Qed.
   Remark:
    - sS = <sp,rs0,m0>
 *)
-Theorem match_sexec_correct stk1 stk2 ibf1 ibf2 stEI gi rsI m1 sE t:
-  match_sstates gm (sexec (entry ibf1) sis_init) stEI ->
-  lessdef_sstates ctx stEI (sexec (entry ibf2) (tr_sis sis_init gi)) ->
-  match_gi (bcctx1 ctx) gi rsI ->
-  iblock_step (sge1 ctx) stk1 f1 (ssp ctx) (srs0 ctx) (sm0 ctx) ibf1.(entry) t sE ->
-  list_forall2 (match_stackframes pge) stk1 stk2 ->
-  match_function gm f1 f2 ->
+Theorem match_sexec_correct stk1 stk2 ibf1 ibf2 stEI gi rsI m1 sE t
+  (MSS: match_sstates gm gi (sexec (entry ibf1) sis_init) stEI)
+  (LDSS: lessdef_sstates ctx stEI (sexec (entry ibf2) (tr_sis sis_init gi)))
+  (MATCHGI: match_gi (bcctx1 ctx) gi rsI)
+  (STEP: iblock_step (sge1 ctx) stk1 f1 (ssp ctx) (srs0 ctx) (sm0 ctx) ibf1.(entry) t sE)
+  (STACKS: list_forall2 (match_stackframes pge) stk1 stk2)
+  (MF: match_function gm f1 f2)
+  (MEMS: Memory.Mem.extends (sm0 ctx) m1):
   exists sIE,
     iblock_step (sge2 ctx) stk2 f2 (ssp ctx) rsI m1 ibf2.(entry) t sIE
     /\ match_states pge sE sIE.
 Proof.
-  unfold lessdef_sstates.
-
-  intros MSS SIMU MATCHGI STEP1 STACKS MF.
+  unfold lessdef_sstates in LDSS.
   exploit (sexec_correct (Bfctx f1 (bcctx1 ctx))); simpl; eauto.
   { instantiate (1:=sis_init); repeat econstructor. }
   generalize MSS; clear MSS.
   generalize (sexec (entry ibf1) sis_init).
-  intros stE MSS SST1.
-
-  (* exploit (match_sstates_correct ctx); eauto.
+  intros stE MSS SST1. (* destruct 
+  exploit (match_sstates_correct sE s); eauto.
   intros (s2' & MGIS & SST1'); exploit symbolic_simu_ssem; eauto.
   intros (sx & SST2 & MS).
 
@@ -294,7 +310,8 @@ Lemma iblock_step_simulation stk1 stk2 f1 f2 sp rs1 rs2 m1 m2 ibf1 t s1 pc gm gi
   (GLUEINV: gm!pc = Some gi)
   (MATCHGI: match_gi (Bcctx pge sp rs1 m1) gi rs2)
   (STACKS: list_forall2 (match_stackframes pge) stk1 stk2)
-  (TRANSF: match_function gm f1 f2)
+  (MF: match_function gm f1 f2)
+  (MEMS: Memory.Mem.extends m1 m2)
   :exists ibf2 s2,
     (fn_code f2) ! pc = Some ibf2
     /\ iblock_step tpge stk2 f2 sp rs2 m2 ibf2.(entry) t s2

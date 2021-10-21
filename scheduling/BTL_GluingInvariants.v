@@ -392,13 +392,13 @@ Proof.
   intros; erewrite svfreem_preserv; eauto.
 Qed.
 
-Record is_call_compat (gi: glueinv) (res: reg): Prop := { 
+Record clobbered_compat (gi: glueinv) (res: reg): Prop := { 
   res_is_free: gifree (gi_remove res gi) res;
   mem_is_free: gifreem (gi_remove res gi);
   res_only_live: only_live_input res (gi res)
 }.
 
-Lemma is_call_compat_gifreem gi res: is_call_compat gi res -> gifreem gi.
+Lemma clobbered_compat_gifreem gi res: clobbered_compat gi res -> gifreem gi.
 Proof.
   intros [_ FREEm ONLY].
   unfold gifreem in *.
@@ -406,10 +406,10 @@ Proof.
   + subst. inversion ONLY; simpl; auto.
   + erewrite <- gi_gro; eauto.
 Qed.
-Local Hint Resolve is_call_compat_gifreem: core.
+Local Hint Resolve clobbered_compat_gifreem: core.
 
-Lemma is_call_compat_matchgi_preserv ge sp rs1 rs2 m1 gi res:
-  is_call_compat gi res ->
+Lemma clobbered_compat_matchgi_preserv ge sp rs1 rs2 m1 gi res:
+  clobbered_compat gi res ->
   match_gi (Bcctx ge sp rs1 m1) (gi_remove res gi) rs2 ->
   forall v m2, match_gi (Bcctx ge sp (rs1#res <- v) m2) gi (rs2#res <- v).
 Proof.

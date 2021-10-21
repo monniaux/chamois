@@ -35,6 +35,14 @@ Inductive match_stackframes (ge: genv) : stackframe -> stackframe -> Prop :=
 Inductive match_states (ge: genv): state -> state -> Prop :=
   | match_states_intro 
       st f pc sp rs1 rs2 m1 m2 st' f' gm gi
+      (* TODO: I think we need to replace the below hypothesis by something more flexible;
+         such as a function like
+         (fun gm pc =>
+            match gm!pc with
+            | Some gi => Some gi
+            | None => Some gi_empty
+            end)
+         cf. match_sstates_correct proof for reference... *)
       (GLUEINV: gm!pc = Some gi)
       (MATCHGI: match_gi (Bcctx ge sp rs1 m1) gi rs2)
       (STACKS: list_forall2 (match_stackframes ge) st st')

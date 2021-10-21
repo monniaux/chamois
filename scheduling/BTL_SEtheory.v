@@ -1060,13 +1060,17 @@ Inductive gi_sfv (gm: gluemap): glueinv -> sfval -> Prop :=
       gi_sfv gm gi (Sgoto pc)
   | gi_Scall gi pc sig svid sv r
       (HGI: gm!pc = Some gi)
-      (COMPAT: is_call_compat gi r):
+      (COMPAT: clobbered_compat gi r):
       gi_sfv gm (gi_remove r gi) (Scall sig svid sv r pc) 
-  | gi_Sbuiltin gi gi' pc ef bargs br
+  | gi_Sbuiltin_Some gi pc ef bargs br r
       (HGI: gm!pc = Some gi)
-      (REG: gi' = match reg_builtin_res br with
-                  | Some r => gi_remove r gi | None => gi end):
-      gi_sfv gm gi' (Sbuiltin ef bargs br pc)
+      (RES: reg_builtin_res br = Some r)
+      (COMPAT: clobbered_compat gi r):
+      gi_sfv gm (gi_remove r gi) (Sbuiltin ef bargs br pc)
+  | gi_Sbuiltin_None gi pc ef bargs br
+      (HGI: gm!pc = Some gi)
+      (RES: reg_builtin_res br = None):
+      gi_sfv gm gi (Sbuiltin ef bargs br pc)
   | gi_Stailcall sig svid lsv:
       gi_sfv gm gi_empty (Stailcall sig svid lsv)
   | gi_Sreturn osv:
@@ -1080,18 +1084,18 @@ Inductive gi_sfv (gm: gluemap): glueinv -> sfval -> Prop :=
       (*gi_sfv ctx sis (Sjumptable sv lpc) sis'.*)
   .
 
-Inductive match_sstates (gm: gluemap): sstate -> sstate -> Prop :=
+Inductive match_sstates (gm: gluemap): glueinv -> sstate -> sstate -> Prop :=
   | match_Sfinal_st sis gi sfv sis'
-      (MSFV: gi_sfv gm gi sfv)
+      (GISFV: gi_sfv gm gi sfv)
       (SIS': sis' = tr_sis sis gi)
       (GIOK: forall ctx r, sis'.(si_pre) ctx -> eval_sval ctx (si_sreg sis' r) <> None)
-      : match_sstates gm (Sfinal sis sfv) (Sfinal sis' sfv)
+      : match_sstates gm gi (Sfinal sis sfv) (Sfinal sis' sfv)
   | match_Scond_st st cond args ifso ifso' ifnot ifnot'
-      (MSS_SO: match_sstates gm ifso ifso')
-      (MSS_NOT: match_sstates st ifnot ifnot')
-      : match_sstates gm (Scond cond args ifso ifnot) (Scond cond args ifso' ifnot')
+      (MSS_SO: match_sstates gm gi_empty ifso ifso')
+      (MSS_NOT: match_sstates st gi_empty ifnot ifnot')
+      : match_sstates gm gi_empty (Scond cond args ifso ifnot) (Scond cond args ifso' ifnot')
   | match_Sabort_st:
-      match_sstates gm Sabort Sabort
+      match_sstates gm gi_empty Sabort Sabort
     .
 
 (** A CLARIFIER:
@@ -1118,7 +1122,7 @@ Definition lessdef_sstates {gm} (ctx: simu_proof_context gm) (st1 st2:sstate): P
 (* Symbolic simulation modulo gluing invariants *)
 Definition match_sexec gm ib1 ib2 pc: Prop := forall (ctx: simu_proof_context gm) gi,
   gm!pc = Some gi ->
-  exists st1, match_sstates gm (sexec ib1 sis_init) st1 /\
+  exists st1, match_sstates gm gi (sexec ib1 sis_init) st1 /\
   lessdef_sstates ctx st1 (sexec ib2 (tr_sis sis_init gi)).
 
 (** * Preservation properties under a [simu_proof_context] *)
