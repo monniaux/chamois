@@ -24,10 +24,16 @@ Inductive match_fundef: fundef -> fundef -> Prop :=
   | match_Internal gm f f': match_function gm f f' -> match_fundef (Internal f) (Internal f')
   | match_External ef: match_fundef (External ef) (External ef).
 
+Definition glueinv_or_def gm pc :=
+  match gm!pc with
+  | Some gi => Some gi
+  | None => Some gi_empty
+  end.
+
 Inductive match_stackframes (ge: genv) : stackframe -> stackframe -> Prop :=
   | match_stackframe_intro 
       sp res f pc rs1 rs2 f' gm gi
-      (GLUEINV: gm!pc = Some gi)
+      (GLUEINV: glueinv_or_def gm pc = Some gi)
       (MATCHGI: forall v m, match_gi (Bcctx ge sp (rs1#res <- v) m) gi (rs2#res <- v))
       (TRANSF: match_function gm f f')
       : match_stackframes ge (BTL.Stackframe res f sp pc rs1) (BTL.Stackframe res f' sp pc rs2).
@@ -43,7 +49,8 @@ Inductive match_states (ge: genv): state -> state -> Prop :=
             | None => Some gi_empty
             end)
          cf. match_sstates_correct proof for reference... *)
-      (GLUEINV: gm!pc = Some gi)
+
+      (GLUEINV: glueinv_or_def gm pc = Some gi)
       (MATCHGI: match_gi (Bcctx ge sp rs1 m1) gi rs2)
       (STACKS: list_forall2 (match_stackframes ge) st st')
       (TRANSF: match_function gm f f')

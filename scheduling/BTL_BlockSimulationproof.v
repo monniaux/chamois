@@ -139,23 +139,30 @@ Proof.
     intros; exploit function_ptr_preserved; eauto.
 Qed.
 
-Lemma match_sstates_correct stk1 stk2 gi rsI stE stEI m1:
-  match_sstates gm gi stE stEI ->
-  match_gi (bcctx1 ctx) gi rsI ->
-  list_forall2 (match_stackframes pge) stk1 stk2 ->
-  match_function gm f1 f2 ->
-  Memory.Mem.extends (sm0 ctx) m1 ->
-  exists sE sEI, match_states pge sE sEI.
+Hint Constructors match_states: core.
+
+Lemma match_sstates_correct stk1 stk2 gi rsI t stE stEI sE m1
+  (MSS: match_sstates gm gi stE stEI)
+  (SST: sem_sstate (Bfctx f1 (bcctx1 ctx)) stk1 t sE stE)
+  (MATCHGI: match_gi (bcctx1 ctx) gi rsI)
+  (STACKS: list_forall2 (match_stackframes pge) stk1 stk2)
+  (MF: match_function gm f1 f2)
+  (MEMS: Memory.Mem.extends (sm0 ctx) m1):
+  exists sEI,
+  sem_sstate (Bfctx f1 (bcctx1 ctx)) stk1 t sEI stEI
+  /\ match_states pge sE sEI.
 Proof.
-  intros MSS MATCHGI STACKS MF MEMS; inv MSS.
-  - inv GISFV.
-    + repeat (econstructor; eauto).
-    + repeat (econstructor; eauto).
-      eapply clobbered_compat_matchgi_preserv; eauto.
-    + repeat (econstructor; eauto).
-      eapply clobbered_compat_matchgi_preserv; eauto.
-    + repeat (econstructor; eauto).
-    + repeat (econstructor; eauto).
+  inv MSS.
+  - inv GISFV; inv SST;
+    destruct SIS as [PRE [SMEM SREG]].
+    + eexists; split.
+      * econstructor.
+        econstructor.
+        simpl. econstructor.
+        eauto. eauto.
+        intros r; simpl in SREG; congruence.
+        
+      intuition eauto.
 Admitted.     
 
   
@@ -285,11 +292,12 @@ Proof.
   { instantiate (1:=sis_init); repeat econstructor. }
   generalize MSS; clear MSS.
   generalize (sexec (entry ibf1) sis_init).
-  intros stE MSS SST1. (* destruct 
-  exploit (match_sstates_correct sE s); eauto.
-  intros (s2' & MGIS & SST1'); exploit symbolic_simu_ssem; eauto.
-  intros (sx & SST2 & MS).
-
+  intros stE MSS SST_sE.
+  exploit match_sstates_correct; eauto.
+  intros (sEI & SST_sEI & MS).
+  exploit lessdef_sstates_ssem; eauto.
+  intros (sIE & SST_sIE & LDS).
+  (*
   exploit (sexec_exact (Bfctx f2 (bcctx2 ctx))); eauto.
   { simpl. admit. }
   simpl. intros (s3 & STEP2 & EQUIV).
