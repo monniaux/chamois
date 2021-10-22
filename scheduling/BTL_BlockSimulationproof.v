@@ -161,17 +161,35 @@ Proof.
       intuition eauto.
 Admitted.
 
-Hint Resolve match_gi_eqlive: core.
+Lemma eqlive_match_stackframes stf1 stf2 stf3:
+  match_stackframes pge stf1 stf2 -> eqlive_stackframes stf2 stf3 -> match_stackframes pge stf1 stf3.
+Proof.
+  destruct 1; intros MS; inv MS; try econstructor; eauto.
+  inv TRANSF. rewrite frame_tree_ok in EQUIV.
+  intros; eapply match_gi_eqlive; eauto.
+Qed.
+
+Lemma eqlive_match_stack stk1 stk2:
+  list_forall2 (match_stackframes pge) stk1 stk2 -> 
+  forall stk3, list_forall2 eqlive_stackframes stk2 stk3 -> 
+  list_forall2 (match_stackframes pge) stk1 stk3.
+Proof.
+  induction 1; intros stk3 MS; inv MS; econstructor; eauto.
+  eapply eqlive_match_stackframes; eauto.
+Qed.
+
+Hint Resolve match_gi_eqlive eqlive_match_stack: core.
 
 Lemma match_states_eqlive sE sEI sIE:
   match_states pge sE sEI ->
   eqlive_states sEI sIE ->
   match_states pge sE sIE.
 Proof.
-  intros MS EQUIV; inv MS; inv EQUIV.
-  - inversion TRANSF. rewrite frame_tree_ok in EQUIV0.
-    econstructor; eauto.
-Admitted.
+  intros MS EQUIV; inv MS; inv EQUIV;
+  try (econstructor; eauto; fail).
+  inversion TRANSF. rewrite frame_tree_ok in EQUIV0.
+  econstructor; eauto.
+Qed.
 
 Theorem eqlive_sstates_ssem stk1 stk2 st st' s t:
   eqlive_sstates ctx st st' ->
