@@ -73,6 +73,17 @@
      SJ res: { ok(load[z1]);  y := x }
      IT res: { ok(load[Undef]); y := x }
 
+  Example of valid transformation (dead code elimination):
+
+            { x := x } 
+     y := load [z1];    versus
+     y := x        ;    versus   y := x
+            { y := y }
+
+     SJ res: { ok(load[z1]);  y := x }
+     IT res: { y := x }
+
+
 *)
 
 
