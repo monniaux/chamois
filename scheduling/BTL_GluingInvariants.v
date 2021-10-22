@@ -54,6 +54,19 @@
      SI res: { z := x + 1} 
      IT res: { z := x }
 
+
+
+TODO  Unclear. The following is valid. Is this an issue !
+
+
+           { } 
+      y:=x  versus  y:=x
+          { y:=y }
+
+      SI res: {  y := Undef }
+      IT res: {  y := Undef }
+
+
 *)
 
 
