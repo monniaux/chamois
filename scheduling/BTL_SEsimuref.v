@@ -34,7 +34,7 @@ Record ristate :=
 
 Definition ris_sreg_get (ris: ristate) r: sval :=
    match PTree.get r ris with
-   | None => if ris_input_init ris then fSinput r else fSundef
+   | None => if ris_input_init ris then fSinput r else fSdead
    | Some sv => sv
    end.
 Coercion ris_sreg_get: ristate >-> Funclass.
@@ -303,7 +303,7 @@ Lemma rst_simu_correct gm (ctx: simu_proof_context gm) rst1 rst2 st1 st2
    (SIMU: rst_simu rst1 rst2)
    (REF1: forall sis sfv, get_soutcome (bcctx1 ctx) st1 = Some (sout sis sfv) -> si_ok (bcctx1 ctx) sis -> rst_refines (bcctx1 ctx) rst1 st1)
    (REF2: forall ris rfv, get_routcome (bcctx2 ctx) rst2 = Some (rout ris rfv) -> ris_ok (bcctx2 ctx) ris -> rst_refines (bcctx2 ctx) rst2 st2)
-   :lessdef_sstates ctx st1 st2.
+   :lessdead_sstates ctx st1 st2.
 Proof.
   intros sis1 sfv1 SOUT OK1.
   exploit REF1; eauto.

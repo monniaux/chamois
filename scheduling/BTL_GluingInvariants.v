@@ -15,7 +15,7 @@
   - I : input invariant
   - J : ouput invariant
   - T : symbolic execution of the target
-  - <= : is a kind of "less def" relation (TO BE PRECISE)
+  - <= : is a kind a "lessdead" relation
 
   Liveness is checked from GIs preservation.
 
@@ -100,7 +100,7 @@ Import HConsing.
 
 (** symbolic value *)
 Inductive sval :=
-  | Sundef (hid: hashcode)
+  | Sdead (hid: hashcode)
   | Sinput (r: reg) (hid: hashcode)
   | Sop (op:operation) (lsv: list_sval) (hid: hashcode)
   | Sload (sm: smem) (trap: trapping_mode) (chunk:memory_chunk) (addr:addressing) (lsv:list_sval) (hid: hashcode)
@@ -136,7 +136,7 @@ They will also appear in the implementation of rewriting rules (in order to avoi
 in proofs of rewriting rules).
 *)
 
-Definition fSundef := Sundef unknown_hid.
+Definition fSdead := Sdead unknown_hid.
 Definition fSinput (r: reg) := Sinput r unknown_hid.
 Definition fSop (op:operation) (lsv: list_sval) := Sop op lsv unknown_hid.
 Definition fSload (sm: smem) (trap: trapping_mode) (chunk:memory_chunk) (addr:addressing) (lsv:list_sval)
@@ -160,7 +160,7 @@ Local Open Scope option_monad_scope.
 (** Semantics *)
 Fixpoint eval_sval ctx (sv: sval): option val :=
   match sv with
-  | Sundef _ => Some Vundef
+  | Sdead _ => Some Vundef
   | Sinput r _ => Some ((crs0 ctx)#r)
   | Sop op l _ =>
      SOME args <- eval_list_sval ctx l IN
@@ -238,7 +238,7 @@ Coercion gm_apply: gluemap >-> Funclass.
 Definition gi_apply (gi: glueinv) (r: reg) :=
   match gi!r with
   | Some sv => sv
-  | _ => fSundef
+  | _ => fSdead
   end.
 Coercion gi_apply: glueinv >-> Funclass.
 
@@ -252,10 +252,10 @@ Proof.
   intros; rewrite PTree.gro; auto.
 Qed.
 
-Inductive is_Sundef: sval -> Prop :=
-  is_Sundef_intro hid: is_Sundef (Sundef hid).
+Inductive is_Sdead: sval -> Prop :=
+  is_Sdead_intro hid: is_Sdead (Sdead hid).
 
-Lemma is_Sundef_dec sv: { is_Sundef sv } + { ~(is_Sundef sv)}.
+Lemma is_Sdead_dec sv: { is_Sdead sv } + { ~(is_Sdead sv)}.
 Proof.
   destruct sv; try (left; constructor).
   all: right; intro X; inv X.
@@ -263,23 +263,23 @@ Qed.
 
 (** The semantics of GIs.
 
-Remark: having x not defined and  x:= Sundef in GI is the same.
-        but it is not to the same than x:=Sundef + 1.
+Remark: having x not defined and  x:= Sdead in GI is the same.
+        but it is not to the same than x:=Sdead + 1.
 
-  x := Sundef + 1 constraints to the concrete value of x to be exactly Vundef
+  x := Sdead + 1 constraints to the concrete value of x to be exactly Vundef
   whereas x not defined in GI allows the concrete value to be anything.
 
 *)
 
 Definition match_gi ctx (gi: glueinv) (rs: regset): Prop :=
-  forall r, ~(is_Sundef (gi r)) -> eval_sval ctx (gi r) = Some (rs#r).
+  forall r, ~(is_Sdead (gi r)) -> eval_sval ctx (gi r) = Some (rs#r).
 
 
 (* gluing invariant at the function entry-point:
    should only contain liveness information.
 *)
 Definition only_live_input (r: reg) (sv: sval): Prop :=
-  ~(is_Sundef sv) -> sv = fSinput r.
+  ~(is_Sdead sv) -> sv = fSinput r.
 
 Definition only_liveness (gi: glueinv): Prop :=
   forall r, only_live_input r (gi r).
@@ -294,7 +294,7 @@ Qed.
 
 Fixpoint svfree (sv: sval) (r:reg): Prop :=
   match sv with
-  | Sundef _ => True
+  | Sdead _ => True
   | Sinput r' _ => r <> r'
   | Sop _ l _ =>
      lsvfree l r
@@ -406,7 +406,7 @@ Proof.
   unfold gifreem, gi_remove in *.
   intros r; destruct (Pos.eq_dec r res) as [EQ|DIFF].
   + subst. 
-    destruct (is_Sundef_dec (gi res)) as [X|X].
+    destruct (is_Sdead_dec (gi res)) as [X|X].
     - inv X; simpl; auto.
     - rewrite ONLY; simpl; auto.
   + erewrite <- gi_gro; eauto.
@@ -426,7 +426,7 @@ Qed.
 
 Fixpoint sv_subst (subst: reg -> sval) (sv: sval): sval :=
   match sv with
-  | Sundef _ => fSundef
+  | Sdead _ => fSdead
   | Sinput r _ => subst r
   | Sop op lsv _ =>
      let lsv' := lsv_subst subst lsv in

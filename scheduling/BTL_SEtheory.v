@@ -996,9 +996,9 @@ Qed.
 
 Inductive tr_sfv_union: sval -> sval -> sval -> Prop :=
   | SunionL hid sv:
-      tr_sfv_union (Sundef hid) sv sv
+      tr_sfv_union (Sdead hid) sv sv
   | SunionR hid sv:
-      tr_sfv_union sv (Sundef hid) sv
+      tr_sfv_union sv (Sdead hid) sv
   | SunionE sv:
       tr_sfv_union sv sv sv.
  
@@ -1024,7 +1024,7 @@ Fixpoint tr_sfv_union {gm} (ctx: simu_proof_context gm) lpc sis :=
           {| si_pre := sis.(si_pre);
              si_sreg := (fun r : reg =>
               match sis.(si_sreg) r with
-              | Sundef unknown_hid => gi!!r
+              | Sdead unknown_hid => gi!!r
               | x => x
               end);
              si_smem := sis.(si_smem) |} in
@@ -1074,7 +1074,7 @@ Inductive match_sstates (gm: gluemap): glueinv -> sstate -> sstate -> Prop :=
 
 TODO: a revoir. C'est plutôt du "simu on live registers" qu'il nous faut ?
 *)
-Definition lessdef_sstates {gm} (ctx: simu_proof_context gm) (st1 st2:sstate): Prop :=
+Definition lessdead_sstates {gm} (ctx: simu_proof_context gm) (st1 st2:sstate): Prop :=
   forall sis1 sfv1, 
     get_soutcome (bcctx1 ctx) st1 = Some (sout sis1 sfv1) -> 
     si_ok (bcctx1 ctx) sis1 ->
@@ -1086,7 +1086,7 @@ Definition lessdef_sstates {gm} (ctx: simu_proof_context gm) (st1 st2:sstate): P
 (* Symbolic simulation modulo gluing invariants *)
 Definition match_sexec gm ib1 ib2 pc: Prop := forall (ctx: simu_proof_context gm),
   exists st1, match_sstates gm (gm pc) (sexec ib1 sis_init) st1 /\
-  lessdef_sstates ctx st1 (sexec ib2 (tr_sis sis_init (gm pc))).
+  lessdead_sstates ctx st1 (sexec ib2 (tr_sis sis_init (gm pc))).
 
 (** * Preservation properties under a [simu_proof_context] *)
 

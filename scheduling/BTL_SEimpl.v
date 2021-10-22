@@ -42,7 +42,7 @@ Definition DEBUG (s: pstring): ?? unit := XDEBUG tt (fun _ => RET s).
 
 Definition sval_get_hid (sv: sval): hashcode :=
   match sv with
-  | Sundef hid => hid
+  | Sdead hid => hid
   | Sinput _ hid => hid
   | Sop _ _ hid => hid
   | Sload _ _ _ _ _ hid => hid
@@ -62,7 +62,7 @@ Definition smem_get_hid (sm: smem): hashcode :=
 
 Definition sval_set_hid (sv: sval) (hid: hashcode): sval :=
   match sv with
-  | Sundef _ => Sundef hid
+  | Sdead _ => Sdead hid
   | Sinput r _ => Sinput r hid
   | Sop o lsv _ => Sop o lsv hid
   | Sload sm trap chunk addr lsv _ => Sload sm trap chunk addr lsv hid
@@ -303,23 +303,23 @@ Qed.
 Global Opaque hSload.
 Local Hint Resolve hSload_correct: wlp.
 
-Definition hSundef_hcodes :=
+Definition hSdead_hcodes :=
    DO hc <~ hash undef_code;;
    RET [hc].
-Extraction Inline hSundef_hcodes.
+Extraction Inline hSdead_hcodes.
 
-Definition hSundef : ?? sval :=
-   DO sv <~ hSundef_hcodes;;
-   hC_sval {| hdata:=Sundef unknown_hid; hcodes :=sv; |}.
+Definition hSdead : ?? sval :=
+   DO sv <~ hSdead_hcodes;;
+   hC_sval {| hdata:=Sdead unknown_hid; hcodes :=sv; |}.
 
-Lemma hSundef_correct:
-  WHEN hSundef ~> sv THEN forall ctx,
-    sval_refines ctx sv (Sundef unknown_hid).
+Lemma hSdead_correct:
+  WHEN hSdead ~> sv THEN forall ctx,
+    sval_refines ctx sv (Sdead unknown_hid).
 Proof.
   wlp_simplify.
 Qed.
-Global Opaque hSundef.
-Local Hint Resolve hSundef_correct: wlp.
+Global Opaque hSdead.
+Local Hint Resolve hSdead_correct: wlp.
 
 Definition hSnil (_: unit): ?? list_sval :=
    hC_list_sval {| hdata := Snil unknown_hid; hcodes := nil |}.
@@ -387,7 +387,7 @@ Local Hint Resolve hSstore_correct: wlp.
 
 Definition hrs_sreg_get (hrs: ristate) r: ?? sval :=
    match PTree.get r hrs with
-   | None => if ris_input_init hrs then hSinput r else hSundef
+   | None => if ris_input_init hrs then hSinput r else hSdead
    | Some sv => RET sv
    end.
 
@@ -425,9 +425,9 @@ Local Hint Resolve hlist_args_correct: wlp.
 
 Fixpoint fsval_proj sv: ?? sval :=
   match sv with
-  | Sundef hc =>
+  | Sdead hc =>
       DO b <~ phys_eq hc unknown_hid;;
-      if b then hSundef else RET sv
+      if b then hSdead else RET sv
   | Sinput r hc => 
       DO b <~ phys_eq hc unknown_hid;;
       if b then hSinput r (* was not yet really hash-consed *)
@@ -639,7 +639,7 @@ Definition red_PTree_set (r: reg) (sv: sval) (hrs: ristate): PTree.t sval :=
       if Pos.eq_dec r r' 
       then PTree.remove r' hrs
       else PTree.set r sv hrs
-  | false, Sundef _ =>
+  | false, Sdead _ =>
       PTree.remove r hrs
   | _, _ => PTree.set r sv hrs
   end.
@@ -1369,7 +1369,7 @@ Global Opaque rst_simu_check.
      ok_rsval := [];
      ris_sreg := (
         match oreg with
-        | Some r' => if Pos.eq_dec r r' then (Sundef unknown_hid) else gi
+        | Some r' => if Pos.eq_dec r r' then (Sdead unknown_hid) else gi
         | None => gi!!r
    end) |}.*)
 
