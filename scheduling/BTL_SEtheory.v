@@ -675,7 +675,7 @@ Qed.
    And, nothing in their representation as (val * PTree.t val) enforces that
      (forall r, rs1#r = rs2#r) -> rs1 = rs2
 *)
-Lemma sem_sistate_tr_sis_determ ctx sis rs1 m1 rs2 m2:
+Lemma sem_sistate_determ ctx sis rs1 m1 rs2 m2:
   sem_sistate ctx sis rs1 m1 ->
   sem_sistate ctx sis rs2 m2 ->
      (forall r, rs2#r = rs1#r)
@@ -745,7 +745,7 @@ Proof.
   intros; eapply set_smem_preserves_abort; eauto.
 Qed.
 
-Lemma sem_sistate_tr_sis_exclude_abort ctx sis rs m:
+Lemma sem_sistate_exclude_abort ctx sis rs m:
   sem_sistate ctx sis rs m ->
   abort_sistate ctx sis ->
   False.
@@ -755,7 +755,7 @@ Proof.
 Qed.
 
 Local Hint Resolve sexec_op_preserves_abort sexec_load_preserves_abort
-  sexec_store_preserves_abort sem_sistate_tr_sis_exclude_abort: core.
+  sexec_store_preserves_abort sem_sistate_exclude_abort: core.
 
 Lemma sexec_exclude_abort ctx stk ib t s1: forall sis k
   (SEXEC: sem_sstate ctx stk t s1 (sexec_rec ib sis k))
@@ -847,7 +847,7 @@ Proof.
   induction ib; simpl; intros; eauto.
   - (* final *)
     inv SEXEC.
-    exploit (sem_sistate_tr_sis_determ (cc ctx) sis rs m); eauto.
+    exploit (sem_sistate_determ (cc ctx) sis rs m); eauto.
     intros (REG&MEM); subst.
     exploit (sem_sfval_equiv rs0 rs); eauto.
     intros (s2 & EQUIV & SFV'); eauto.
@@ -1008,8 +1008,22 @@ Definition set_sreg_fct (sis: sistate) f :=
      si_sreg := f;
      si_smem := sis.(si_smem) |}.
 
+Definition tr_sis_init (gi: glueinv): sistate :=
+  {| si_pre := fun ctx => True;
+     si_sreg := gi ; 
+     si_smem := fSinit |}.
 
-(* TODO: a REVOIR si_sreg... *)
+Lemma tr_sis_init_correct ctx gi rs:
+  match_gi ctx gi rs ->
+  sem_sistate ctx (tr_sis_init gi) rs (cm0 ctx).
+Proof.
+  unfold tr_sis_init, sem_sistate, match_gi, gi_apply; simpl; intuition eauto.
+  autodestruct.
+  (* AARGH: souci, il faut changer le sistate
+     pour maintenir aussi une frame ???
+  *)
+Abort.
+
 Definition tr_sis (sis: sistate) (gi: glueinv): sistate :=
   {| si_pre := fun ctx => (sis.(si_pre) ctx /\ forall r, eval_sval ctx (sis.(si_sreg) r) <> None);  (* cf tr_sis de kvx_work *) 
      si_sreg := fun r => sv_subst (sis.(si_sreg)) (gi r); 
