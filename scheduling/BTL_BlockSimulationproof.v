@@ -165,20 +165,20 @@ Admitted.
 (* TODO: à revoir remplacer BTL.lessdef_state !
   c'est plutôt eqlive !
 *)
-Lemma match_states_lessdef sE sEI sIE:
+Lemma match_states_eqlive frame sE sEI sIE:
   match_states pge sE sEI ->
-  BTL.lessdef_state sEI sIE ->
+  eqlive_states frame sEI sIE ->
   match_states pge sE sIE.
 Admitted.
 
-Theorem lessdead_sstates_ssem stk1 stk2 st st' s t:
+Theorem eqlive_sstates_ssem stk1 stk2 st st' s t:
   eqlive_sstates ctx st st' ->
   sem_sstate (Bfctx f1 (bcctx1 ctx)) stk1 t s st ->
   list_forall2 (match_stackframes pge) stk1 stk2 ->
   match_function gm f1 f2 ->
-  exists s',
+  exists frame s',
     sem_sstate (Bfctx f2 (bcctx2 ctx)) stk2 t s' st'
-    /\ BTL.lessdef_state s s'.
+    /\ eqlive_states frame s s'.
 Proof.
   intros SIMU SST1 STACKS MF. inversion MF.
   exploit sem_sstate_run; eauto.
@@ -196,7 +196,7 @@ Proof.
   - (* goto *)
     exploit (run_sem_sstate (Bfctx f2 (bcctx2 ctx)) st' frame sis2 EQSFV2); eauto.
     + econstructor.
-    + intros SST2. eexists; split; eauto.
+    + intros SST2.
  
    Admitted. (*
   - (* call *)
@@ -293,14 +293,18 @@ Proof.
   generalize (sexec (entry ibf1) sis_init).
   intros stE MSS SST_sE.
   exploit match_sstates_correct; eauto.
-  intros (sEI & SST_sEI & MS).
-  exploit lessdead_sstates_ssem; eauto.
-  intros (sIE & SST_sIE & LDS).
-  (*
-  exploit (sexec_exact (Bfctx f2 (bcctx2 ctx))); eauto.
+  intros (sEI & SST_sEI & MS_E_EI).
+  exploit eqlive_sstates_ssem; eauto.
+  intros (frame & sIE & SST_sIE & EQUIV).
+  exploit match_states_eqlive; eauto.
+  intros MS_E_IE.
+  exists sIE; split; auto.
+  unfold match_gi in MATCHGI.
+  econstructor. exists (sm0 ctx); eexists.
+  split; eauto.
+  exploit (sexec_exact (Bfctx f2 (bcctx2 ctx))); eauto; simpl.
   { simpl. admit. }
   simpl. intros (s3 & STEP2 & EQUIV).
-  unfold match_gi in MATCHGI.
   exists s3; split.
   - simpl. inv SST2.
     + destruct SIS as [PRE [SMEM SREG]].

@@ -976,9 +976,6 @@ Inductive sfv_simu {gm} (ctx: simu_proof_context gm): sfval -> sfval -> Prop :=
       :sfv_simu ctx (Sreturn osv1) (Sreturn osv2)
 .
 
-Definition eqlive_reg (frame: Regset.elt -> Prop) (rs1 rs2: regset): Prop :=
- forall r, (frame r) -> rs1#r = rs2#r.
-
 Definition sistate_simu {gm} (ctx: simu_proof_context gm) (frame: reg -> Prop) (sis1 sis2:sistate): Prop :=
   forall rs1 m, sem_sistate (bcctx1 ctx) sis1 rs1 m ->
   exists rs2, sem_sistate (bcctx2 ctx) sis2 rs2 m 
@@ -1060,8 +1057,7 @@ Inductive gi_sfv (gm: gluemap): glueinv -> sfval -> Prop :=
       (*gi_sfv ctx sis (Sjumptable sv lpc) sis'.*)
   .
 
-Definition build_frame (gi: glueinv) (r: reg): Prop :=
-  forall sv, gi!r = Some sv -> True.
+Definition build_frame (gi: glueinv) (r: reg): Prop := gi!r <> None.
 
 Inductive match_sstates (gm: gluemap): glueinv -> sstate -> sstate -> Prop :=
   | match_Sfinal_st frame sis gi sfv sis'

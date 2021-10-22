@@ -408,6 +408,8 @@ Definition sem (p: program) :=
 
 NB: This is at least used in BTL_SEtheory (and probably in the future BTL_BlockSimulationproof).
 
+TODO remove?
+
 *)
 Inductive equiv_stackframe: stackframe -> stackframe -> Prop :=
   | equiv_stackframe_intro res f sp pc (rs1 rs2: regset)
@@ -479,10 +481,37 @@ Proof.
   - repeat (rewrite Regmap.gso); auto.
 Qed.
 
+(* * Comparing BTL semantics modulo [eqlive_regs]. *)
+
+Definition eqlive_reg (frame: Regset.elt -> Prop) (rs1 rs2: regset): Prop :=
+ forall r, (frame r) -> rs1#r = rs2#r.
+
+Inductive eqlive_stackframes (frame: node -> reg -> Prop): stackframe -> stackframe -> Prop :=
+  | eqlive_stackframes_intro ibf res f sp pc rs1 rs2
+      (ENTRY: f.(fn_code)!pc = Some ibf)
+      (EQUIV: forall v, eqlive_reg (frame pc) (rs1 # res <- v) (rs2 # res <- v)):
+       eqlive_stackframes frame (Stackframe res f sp pc rs1) (Stackframe res f sp pc rs2). 
+
+Inductive eqlive_states (frame: node -> reg -> Prop): state -> state -> Prop :=
+  | eqlive_states_intro 
+      ibf st1 st2 f sp pc rs1 rs2 m
+      (STACKS: list_forall2 (eqlive_stackframes frame) st1 st2)
+      (PATH: f.(fn_code)!pc = Some ibf)
+      (EQUIV: eqlive_reg (frame pc) rs1 rs2):
+      eqlive_states frame (State st1 f sp pc rs1 m) (State st2 f sp pc rs2 m)
+  | eqlive_states_call st1 st2 f args m
+      (STACKS: list_forall2 (eqlive_stackframes frame) st1 st2):
+      eqlive_states frame (Callstate st1 f args m) (Callstate st2 f args m)
+  | eqlive_states_return st1 st2 v m
+      (STACKS: list_forall2 (eqlive_stackframes frame) st1 st2):
+      eqlive_states frame (Returnstate st1 v m) (Returnstate st2 v m).
+
 (* * Comparing BTL semantics modulo [regs_lessdef].
 
 This extends the previous [equiv_*] stuff for [Val.lessdef]. Here, we need to also compare memories
 for Mem.extends, because Vundef values are propagated in memory through stores, allocation, etc.
+
+TODO remove?
 
 *)
 
