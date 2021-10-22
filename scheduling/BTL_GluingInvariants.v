@@ -9,10 +9,11 @@
   A GI (empty by default) is a map associating to some target variable a symbolic value on the source variables.
 
   The symbolic simulation verifies the preservation of GIs by the following comparison:
-      S;I <= I;T
+      S;J <= I;T
   where 
   - S : symbolic execution of the source
-  - I : application of the invariant
+  - I : input invariant
+  - J : ouput invariant
   - T : symbolic execution of the target
   - <= : is a kind of "less def" relation (TO BE PRECISE)
 
@@ -20,52 +21,57 @@
 
   Example of valid liveness checking:  {x} y := x+1 {y}
      input GI: {x := x}  output GI: { y := y }
-     SI res: { y := x+1 } 
+     SJ res: { y := x+1 } 
      IT res: { y := x+1 }
 
   Example of invalid liveness checking: {} y := x+1 {y}
      input GI: { }  output GI: { y := y }
-     SI res: { y := x+1 } 
+     SJ res: { y := x+1 } 
      IT res: { y := Undef+1 }
 
   Example of valid liveness checking: {} y := x+1 {}
      input GI: { }  output GI: { }
-     SI res: { } 
+     SJ res: { } 
      IT res: { y := Undef+1 }
 
   Example of valid renaming:  
                { y := x }
      y := x + 1     versus    z := y + 1
                { z := y }
-     SI res: { z := x+1 } 
+     SJ res: { z := x+1 } 
      IT res: { z := x+1 }
 
   Example of valid renaming (but with wrong liveness info):  
                { }
      y := x + 1     versus    z := y + 1
                { z := y }
-     SI res: { z := x + 1} 
+     SJ res: { z := x + 1} 
      IT res: { z := Undef+1 }
 
   Example of invalid renaming (but with good liveness info):
                { y := x }
      y := x + 1     versus    z := y
                { z := y }
-     SI res: { z := x + 1} 
+     SJ res: { z := x + 1} 
      IT res: { z := x }
 
 
+  Example of invalid transformation (with bad liveness info):
 
-TODO  Unclear. The following is valid. Is this an issue !
+            { } 
+     y := x        ;    versus   y := z
+            { y := y }
+     SJ res: { y := x }
+     IT res: { y := Undef }
 
+  Example of invalid transformation (with bad liveness info):
 
-           { } 
-      y:=x  versus  y:=x
-          { y:=y }
-
-      SI res: {  y := Undef }
-      IT res: {  y := Undef }
-
+            { x := x } 
+     y := load [z1];    versus   y := load [z2];
+     y := x        ;    versus   y := x
+            { y := y }
+     SJ res: { ok(load[z1]);  y := x }
+     IT res: { ok(load[Undef]; y := x }
 
 *)
 
