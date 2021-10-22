@@ -71,7 +71,7 @@
      y := x        ;    versus   y := x
             { y := y }
      SJ res: { ok(load[z1]);  y := x }
-     IT res: { ok(load[Undef]; y := x }
+     IT res: { ok(load[Undef]); y := x }
 
 *)
 
