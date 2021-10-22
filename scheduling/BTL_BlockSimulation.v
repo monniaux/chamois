@@ -16,6 +16,7 @@ Record match_function (gm: gluemap) (f1 f2: BTL.function) : Prop := {
   preserv_fnstacksize: fn_stacksize f1 = fn_stacksize f2;
   preserv_entrypoint: fn_entrypoint f1 = fn_entrypoint f2;
   trivial_glueinv_entrypoint: only_liveness (gm (fn_entrypoint f1));
+  frame_tree_ok: forall pc, (frame_tree f2) pc = build_frame (gm pc);
   match_sexec_ok: forall pc ib1, (fn_code f1)!pc = Some ib1 ->
                     exists ib2, (fn_code f2)!pc = Some ib2 /\ match_sexec gm (entry ib1) (entry ib2) pc;
 }.
@@ -92,7 +93,7 @@ Definition check_symbolic_simu (f1 f2: BTL.function) (gm: gluemap): res unit :=
 
 Definition transf_function (f: BTL.function) :=
   let (tc, gm) := oracletosplit f in
-  let tf := BTL.mkfunction (fn_sig f) (fn_params f) (fn_stacksize f) tc (fn_entrypoint f) (fun pc r => False) in
+  let tf := BTL.mkfunction (fn_sig f) (fn_params f) (fn_stacksize f) tc (fn_entrypoint f) (fun pc r => (build_frame (gm pc)) r) in
   do _ <- check_symbolic_simu f tf gm;
   OK tf.
 

@@ -161,10 +161,16 @@ Proof.
       intuition eauto.
 Admitted.
 
+Hint Resolve match_gi_eqlive: core.
+
 Lemma match_states_eqlive sE sEI sIE:
   match_states pge sE sEI ->
   eqlive_states sEI sIE ->
   match_states pge sE sIE.
+Proof.
+  intros MS EQUIV; inv MS; inv EQUIV.
+  - inversion TRANSF. rewrite frame_tree_ok in EQUIV0.
+    econstructor; eauto.
 Admitted.
 
 Theorem eqlive_sstates_ssem stk1 stk2 st st' s t:
@@ -172,8 +178,8 @@ Theorem eqlive_sstates_ssem stk1 stk2 st st' s t:
   sem_sstate (Bfctx f1 (bcctx1 ctx)) stk1 t s st ->
   list_forall2 (match_stackframes pge) stk1 stk2 ->
   match_function gm f1 f2 ->
-  exists s',
-    sem_sstate (Bfctx f2 (bcctx2 ctx)) stk2 t s' st'
+  exists rsI s',
+    sem_sstate (Bfctx f2 (Bcctx (sge2 ctx) (ssp ctx) rsI (sm0 ctx))) stk2 t s' st'
     /\ eqlive_states s s'.
 Proof.
   intros SIMU SST1 STACKS MF. inversion MF.
@@ -291,10 +297,10 @@ Proof.
   exploit match_sstates_correct; eauto.
   intros (sEI & SST_sEI & MS_E_EI).
   exploit eqlive_sstates_ssem; eauto.
-  intros (frame & sIE & SST_sIE & EQUIV).
+  intros (sIE & SST_sIE & EQUIV).
   exploit match_states_eqlive; eauto.
   intros MS_E_IE.
-  exploit (sexec_exact (Bfctx f2 (bcctx2 ctx))); eauto; simpl.
+  exploit (sexec_exact (Bfctx f2 (Bcctx (sge2 ctx) (ssp ctx) rsI (sm0 ctx)))); eauto; simpl.
   { simpl. admit. }
   simpl. intros (s3 & STEP2 & EQUIV).
   exists s3; split.
