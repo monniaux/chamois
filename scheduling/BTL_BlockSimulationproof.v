@@ -172,7 +172,7 @@ Lemma match_states_lessdef sE sEI sIE:
 Admitted.
 
 Theorem lessdead_sstates_ssem stk1 stk2 st st' s t:
-  lessdead_sstates ctx st st' ->
+  eqlive_sstates ctx st st' ->
   sem_sstate (Bfctx f1 (bcctx1 ctx)) stk1 t s st ->
   list_forall2 (match_stackframes pge) stk1 stk2 ->
   match_function gm f1 f2 ->
@@ -182,7 +182,7 @@ Theorem lessdead_sstates_ssem stk1 stk2 st st' s t:
 Proof.
   intros SIMU SST1 STACKS MF. inversion MF.
   exploit sem_sstate_run; eauto.
-  intros (sis1 & sfv1 & rs1 & m & SOUT1 & SIS1 & SF).
+  intros (frame & sis1 & sfv1 & rs1 & m & SOUT1 & SIS1 & SF).
   exploit sem_si_ok; eauto. intros SOK.
   exploit SIMU; simpl; eauto.
   intros (sis2 & sfv2 & SOUT2 & SSIMU & SFVSIM).
@@ -194,7 +194,7 @@ Proof.
   set (EQSFV2:=sfv2).
   inversion EQSFV; subst; inversion SF; subst.
   - (* goto *)
-    exploit (run_sem_sstate (Bfctx f2 (bcctx2 ctx)) st' sis2 EQSFV2); eauto.
+    exploit (run_sem_sstate (Bfctx f2 (bcctx2 ctx)) st' frame sis2 EQSFV2); eauto.
     + econstructor.
     + intros SST2. eexists; split; eauto.
  
@@ -277,7 +277,7 @@ Qed.
 *)
 Theorem match_sexec_correct stk1 stk2 ibf1 ibf2 stEI gi rsI sE t
   (MSS: match_sstates gm gi (sexec (entry ibf1) sis_init) stEI)
-  (LDSS: lessdead_sstates ctx stEI (sexec (entry ibf2) (tr_sis sis_init gi)))
+  (SIMU: eqlive_sstates ctx stEI (sexec (entry ibf2) (tr_sis sis_init gi)))
   (MATCHGI: match_gi (bcctx1 ctx) gi rsI)
   (STEP: iblock_step (sge1 ctx) stk1 f1 (ssp ctx) (srs0 ctx) (sm0 ctx) ibf1.(entry) t sE)
   (STACKS: list_forall2 (match_stackframes pge) stk1 stk2)
@@ -286,7 +286,7 @@ Theorem match_sexec_correct stk1 stk2 ibf1 ibf2 stEI gi rsI sE t
     iblock_step (sge2 ctx) stk2 f2 (ssp ctx) rsI (sm0 ctx) ibf2.(entry) t sIE
     /\ match_states pge sE sIE.
 Proof.
-  unfold lessdead_sstates in LDSS.
+  unfold eqlive_sstates in SIMU.
   exploit (sexec_correct (Bfctx f1 (bcctx1 ctx))); simpl; eauto.
   { instantiate (1:=sis_init); repeat econstructor. }
   generalize MSS; clear MSS.

@@ -111,6 +111,8 @@ Proof.
   - intros; erewrite <- eval_sval_preserved; eauto.
 Qed.
 
+(*
+
 Lemma ris_simu_correct gm ris1 ris2 (ctx:simu_proof_context gm) sis1 sis2: 
   ris_simu ris1 ris2 ->
   ris_refines (bcctx1 ctx) ris1 sis1 ->
@@ -740,8 +742,6 @@ Lemma rexec_correct2 ctx ib ris rfv rinit sinit:
 Proof.
   unfold rexec; intros; eapply rexec_rec_correct2; eauto; simpl; congruence.
 Qed.
-
-(* TODO: ADAPT THIS AGAIN
 
 Theorem rexec_simu_correct f1 f2 ib1 ib2 rinit1 pc:
   (*rst_refines ctx rinit sinit ->*)

@@ -548,20 +548,21 @@ Qed.
 
 (* symbolic state *)
 Inductive sstate :=
-  | Sfinal (sis: sistate) (sfv: sfval)
+  | Sfinal (frame: reg -> Prop) (sis: sistate) (sfv: sfval)
   | Scond (cond: condition) (args: list_sval) (ifso ifnot: sstate)
   | Sabort
  .
 
 (* outcome of a symbolic execution path *)
 Record soutcome := sout {
+   _frame: reg -> Prop;
    _sis: sistate;
    _sfv: sfval;
 }.
 
 Fixpoint get_soutcome ctx (st:sstate): option soutcome :=
   match st with
-  | Sfinal sis sfv => Some (sout sis sfv)
+  | Sfinal frame sis sfv => Some (sout frame sis sfv)
   | Scond cond args ifso ifnot =>
      SOME b <- eval_scondition ctx cond args IN
      get_soutcome ctx (if b then ifso else ifnot)
@@ -570,10 +571,10 @@ Fixpoint get_soutcome ctx (st:sstate): option soutcome :=
 
 (* transition (t,s) produced by a sstate in initial context ctx *)
 Inductive sem_sstate ctx stk t s: sstate -> Prop :=
-  | sem_Sfinal sis sfv rs m 
+  | sem_Sfinal frame sis sfv rs m 
      (SIS: sem_sistate (cc ctx) sis rs m)
      (SFV: sem_sfval ctx stk sfv rs m t s)
-     : sem_sstate ctx stk t s (Sfinal sis sfv)
+     : sem_sstate ctx stk t s (Sfinal frame sis sfv)
   | sem_Scond b cond args ifso ifnot
      (SEVAL: eval_scondition (cc ctx) cond args = Some b)
      (SELECT: sem_sstate ctx stk t s (if b then ifso else ifnot))
@@ -583,8 +584,8 @@ Inductive sem_sstate ctx stk t s: sstate -> Prop :=
 
 Lemma sem_sstate_run ctx stk st t s:
   sem_sstate ctx stk t s st -> 
-  exists sis sfv rs m, 
-      get_soutcome (cc ctx) st = Some (sout sis sfv)
+  exists frame sis sfv rs m, 
+      get_soutcome (cc ctx) st = Some (sout frame sis sfv)
    /\ sem_sistate (cc ctx) sis rs m
    /\ sem_sfval ctx stk sfv rs m t s
    .
@@ -594,8 +595,8 @@ Qed.
 
 Local Hint Resolve sem_Sfinal: core.
 
-Lemma run_sem_sstate (ctx: iblock_function_context) st sis sfv:
-  get_soutcome (cc ctx) st = Some (sout sis sfv) ->
+Lemma run_sem_sstate (ctx: iblock_function_context) st frame sis sfv:
+  get_soutcome (cc ctx) st = Some (sout frame sis sfv) ->
   forall rs m stk s t, 
   sem_sistate (cc ctx) sis rs m ->
   sem_sfval ctx stk sfv rs m t s ->
@@ -616,7 +617,7 @@ Its input parameter is the symbolic internal state of the branch.
 
 Fixpoint sexec_rec ib sis (k: sistate -> sstate): sstate := 
   match ib with
-  | BF fin _ => Sfinal sis (sexec_final_sfv fin sis)
+  | BF fin _ => Sfinal (fun r => False) sis (sexec_final_sfv fin sis)
   (* basic instructions *)
   | Bnop _ => k sis
   | Bop op args res _ => k (sexec_op op args res sis)
@@ -975,10 +976,13 @@ Inductive sfv_simu {gm} (ctx: simu_proof_context gm): sfval -> sfval -> Prop :=
       :sfv_simu ctx (Sreturn osv1) (Sreturn osv2)
 .
 
-Definition sistate_simu {gm} (ctx: simu_proof_context gm) (sis1 sis2:sistate): Prop :=
+Definition eqlive_reg (frame: Regset.elt -> Prop) (rs1 rs2: regset): Prop :=
+ forall r, (frame r) -> rs1#r = rs2#r.
+
+Definition sistate_simu {gm} (ctx: simu_proof_context gm) (frame: reg -> Prop) (sis1 sis2:sistate): Prop :=
   forall rs1 m, sem_sistate (bcctx1 ctx) sis1 rs1 m ->
   exists rs2, sem_sistate (bcctx2 ctx) sis2 rs2 m 
-  /\ forall r, Val.lessdef rs1#r rs2#r.
+  /\ eqlive_reg frame rs1 rs2.
 
 Record si_ok ctx (sis: sistate): Prop := {
   OK_PRE: (sis.(si_pre) ctx);
@@ -1056,12 +1060,15 @@ Inductive gi_sfv (gm: gluemap): glueinv -> sfval -> Prop :=
       (*gi_sfv ctx sis (Sjumptable sv lpc) sis'.*)
   .
 
+Definition build_frame (gi: glueinv) (r: reg): Prop :=
+  forall sv, gi!r = Some sv -> True.
+
 Inductive match_sstates (gm: gluemap): glueinv -> sstate -> sstate -> Prop :=
-  | match_Sfinal_st sis gi sfv sis'
+  | match_Sfinal_st frame sis gi sfv sis'
       (GISFV: gi_sfv gm gi sfv)
       (SIS': sis' = tr_sis sis gi)
       (GIOK: forall ctx r, sis'.(si_pre) ctx -> eval_sval ctx (si_sreg sis' r) <> None)
-      : match_sstates gm gi (Sfinal sis sfv) (Sfinal sis' sfv)
+      : match_sstates gm gi (Sfinal frame sis sfv) (Sfinal (build_frame gi) sis' sfv)
   | match_Scond_st st cond args ifso ifso' ifnot ifnot'
       (MSS_SO: match_sstates gm gi_empty ifso ifso')
       (MSS_NOT: match_sstates st gi_empty ifnot ifnot')
@@ -1070,23 +1077,22 @@ Inductive match_sstates (gm: gluemap): glueinv -> sstate -> sstate -> Prop :=
       match_sstates gm gi_empty Sabort Sabort
     .
 
-(* Symbolic simulation modulo lessdef 
-
-TODO: a revoir. C'est plutôt du "simu on live registers" qu'il nous faut ?
+(* Symbolic simulation modulo live registers
 *)
-Definition lessdead_sstates {gm} (ctx: simu_proof_context gm) (st1 st2:sstate): Prop :=
-  forall sis1 sfv1, 
-    get_soutcome (bcctx1 ctx) st1 = Some (sout sis1 sfv1) -> 
+Definition eqlive_sstates {gm} (ctx: simu_proof_context gm) (st1 st2:sstate): Prop :=
+  forall frame sis1 sfv1, 
+    get_soutcome (bcctx1 ctx) st1 = Some (sout frame sis1 sfv1) -> 
     si_ok (bcctx1 ctx) sis1 ->
-    exists sis2 sfv2, get_soutcome (bcctx2 ctx) st2 = Some (sout sis2 sfv2) 
-                   /\ sistate_simu ctx sis1 sis2
+    forall x,
+    exists sis2 sfv2, get_soutcome (bcctx2 ctx) st2 = Some (sout x sis2 sfv2) 
+                   /\ sistate_simu ctx frame sis1 sis2
                    /\ (forall rs m, sem_sistate (bcctx1 ctx) sis1 rs m -> sfv_simu ctx sfv1 sfv2)
   .
 
 (* Symbolic simulation modulo gluing invariants *)
 Definition match_sexec gm ib1 ib2 pc: Prop := forall (ctx: simu_proof_context gm),
   exists st1, match_sstates gm (gm pc) (sexec ib1 sis_init) st1 /\
-  lessdead_sstates ctx st1 (sexec ib2 (tr_sis sis_init (gm pc))).
+  eqlive_sstates ctx st1 (sexec ib2 (tr_sis sis_init (gm pc))).
 
 (** * Preservation properties under a [simu_proof_context] *)
 
