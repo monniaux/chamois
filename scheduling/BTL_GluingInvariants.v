@@ -9,13 +9,13 @@
   A GI (empty by default) is a map associating to some target variable a symbolic value on the source variables.
 
   The symbolic simulation verifies the preservation of GIs by the following comparison:
-      S;J <= I;T
+      S;J => I;T
   where 
   - S : symbolic execution of the source
   - I : input invariant
   - J : ouput invariant
   - T : symbolic execution of the target
-  - <= : is a kind a "lessdead" relation
+  - => : is a relation on the target variables.
 
   Liveness is checked from GIs preservation.
 
@@ -27,12 +27,12 @@
   Example of invalid liveness checking: {} y := x+1 {y}
      input GI: { }  output GI: { y := y }
      SJ res: { y := x+1 } 
-     IT res: { y := Undef+1 }
+     IT res: { y := dead+1 }
 
   Example of valid liveness checking: {} y := x+1 {}
      input GI: { }  output GI: { }
      SJ res: { } 
-     IT res: { y := Undef+1 }
+     IT res: { y := dead+1 }
 
   Example of valid renaming:  
                { y := x }
@@ -46,7 +46,7 @@
      y := x + 1     versus    z := y + 1
                { z := y }
      SJ res: { z := x + 1} 
-     IT res: { z := Undef+1 }
+     IT res: { z := dead+1 }
 
   Example of invalid renaming (but with good liveness info):
                { y := x }
@@ -62,7 +62,16 @@
      y := x        ;    versus   y := z
             { y := y }
      SJ res: { y := x }
-     IT res: { y := Undef }
+     IT res: { y := dead }
+
+  Example of valid transformation (dead code elimination):
+
+            { x := x } 
+     y := load [x];    versus z := load[x]
+            { z := y }
+
+     SJ res: { ok(load[x]); z := x }
+     IT res: { ok(load[x]); z := x }
 
   Example of invalid transformation (with bad liveness info):
 
@@ -71,7 +80,7 @@
      y := x        ;    versus   y := x
             { y := y }
      SJ res: { ok(load[z1]);  y := x }
-     IT res: { ok(load[Undef]); y := x }
+     IT res: { ok(load[dead]); y := x }
 
   Example of valid transformation (dead code elimination):
 
@@ -245,51 +254,41 @@ Coercion gi_apply: glueinv >-> Funclass.
 Definition gi_remove (r: reg) (gi: glueinv): glueinv :=
   PTree.remove r gi.
 
+(* not useful ?
 Lemma gi_gro gi r1 r2:
   r1 <> r2 -> ((gi_remove r1 gi) r2) = (gi r2).
 Proof.
   unfold gi_apply, gi_remove.
   intros; rewrite PTree.gro; auto.
 Qed.
-
-Inductive is_Sdead: sval -> Prop :=
-  is_Sdead_intro hid: is_Sdead (Sdead hid).
-
-Lemma is_Sdead_dec sv: { is_Sdead sv } + { ~(is_Sdead sv)}.
-Proof.
-  destruct sv; try (left; constructor).
-  all: right; intro X; inv X.
-Qed.
+*)
 
 (** The semantics of GIs.
 
-Remark: having x not defined and  x:= Sdead in GI is the same.
-        but it is not to the same than x:=Sdead + 1.
+Remark: having x not defined is not the same than x:= Sdead in GI.
 
-  x := Sdead + 1 constraints to the concrete value of x to be exactly Vundef
+  x := Sdead constraints to the concrete value of x to be exactly Vundef
   whereas x not defined in GI allows the concrete value to be anything.
 
 *)
-
 Definition match_gi ctx (gi: glueinv) (rs: regset): Prop :=
-  forall r, ~(is_Sdead (gi r)) -> eval_sval ctx (gi r) = Some (rs#r).
-
+  forall r sv, (gi!r)=Some sv -> eval_sval ctx sv = Some (rs#r).
 
 (* gluing invariant at the function entry-point:
    should only contain liveness information.
 *)
-Definition only_live_input (r: reg) (sv: sval): Prop :=
-  ~(is_Sdead sv) -> sv = fSinput r.
+Definition only_live_input (r: reg) (osv: option sval): Prop :=
+  forall sv, osv = Some sv-> sv = fSinput r.
 
 Definition only_liveness (gi: glueinv): Prop :=
-  forall r, only_live_input r (gi r).
+  forall r, only_live_input r (gi!r).
 
 Lemma only_liveness_match_gi ctx gi 
   (ONLY: only_liveness gi):
   match_gi ctx gi (crs0 ctx).
 Proof.
-  intros r DIFF.
-  rewrite ONLY; simpl; eauto.
+  intros r sv EQ.
+  rewrite (ONLY r sv); simpl; eauto.
 Qed.
 
 Fixpoint svfree (sv: sval) (r:reg): Prop :=
@@ -329,29 +328,27 @@ Proof.
 Qed.
 
 Definition gifree (gi: glueinv) (res: reg): Prop :=
-  forall r, svfree (gi r) res.
+  forall r sv, (gi!r) = Some sv -> svfree sv res.
 
 Lemma matchgi_update_r ge sp rs1 rs2 m res (gi: glueinv)
    (FREE: gifree (gi_remove res gi) res)
-   (ONLYLIVEr: only_live_input res (gi res))
+   (ONLYLIVEr: only_live_input res (gi!res))
    (MATCH: match_gi (Bcctx ge sp rs1 m) (gi_remove res gi) rs2)
    :
     forall v, match_gi (Bcctx ge sp (rs1#res <- v) m) gi (rs2#res <- v).
 Proof.
-  unfold match_gi, gifree in *.
+  unfold match_gi, gifree, gi_remove in *.
   intros v r.
   destruct (Pos.eq_dec res r) as [EQ|DIFF].
   + subst.
     rewrite PMap.gss.
-    intros DIFF; rewrite ONLYLIVEr; simpl; auto.
+    intros sv EQ; rewrite ONLYLIVEr; simpl; auto.
     rewrite PMap.gss; eauto.
   + rewrite PMap.gso; eauto.
-    intros.
-    erewrite <- gi_gro; eauto.
-    erewrite <- MATCH.
-    * intros; erewrite svfree_preserv; eauto.
-      intros; rewrite PMap.gso; eauto.
-    * erewrite gi_gro; eauto.
+    intros sv EQ; erewrite <- PTree.gro in EQ; eauto.
+    erewrite <- MATCH; eauto.
+    intros; erewrite svfree_preserv; eauto.
+    intros; rewrite PMap.gso; eauto.
 Qed.
 
 Fixpoint svfreem (sv: sval): Prop :=
@@ -382,7 +379,7 @@ Proof.
 Qed.
 
 Definition gifreem (gi: glueinv): Prop :=
-  forall r, svfreem (gi r).
+  forall r sv, gi!r=Some sv -> svfreem sv.
 
 Lemma matchgi_update_m ge sp rs1 rs2 m1 m2 (gi: glueinv)
    (FREEm: gifreem gi)
@@ -397,7 +394,7 @@ Qed.
 Record clobbered_compat (gi: glueinv) (res: reg): Prop := { 
   res_is_free: gifree (gi_remove res gi) res;
   mem_is_free: gifreem (gi_remove res gi);
-  res_only_live: only_live_input res (gi res)
+  res_only_live: only_live_input res (gi!res)
 }.
 
 Lemma clobbered_compat_gifreem gi res: clobbered_compat gi res -> gifreem gi.
@@ -405,11 +402,9 @@ Proof.
   intros [_ FREEm ONLY].
   unfold gifreem, gi_remove in *.
   intros r; destruct (Pos.eq_dec r res) as [EQ|DIFF].
-  + subst. 
-    destruct (is_Sdead_dec (gi res)) as [X|X].
-    - inv X; simpl; auto.
-    - rewrite ONLY; simpl; auto.
-  + erewrite <- gi_gro; eauto.
+  + subst. intros sv EQ.
+    rewrite (ONLY sv); simpl; auto.
+  + erewrite <- PTree.gro; eauto.
 Qed.
 Local Hint Resolve clobbered_compat_gifreem: core.
 
@@ -454,5 +449,7 @@ with sm_subst (subst: reg -> sval) (sm0: smem): smem :=
      fSstore sm' chunk addr lsv' sv'
   end.
 
+(* not useful ?
 Definition gi_subst (subst: reg -> sval) (gi: glueinv): glueinv 
   := PTree.map1 (sv_subst subst) gi.
+*)

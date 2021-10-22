@@ -261,7 +261,7 @@ Qed.
         |                                                          |
         |                                                          |
         \/                                                         \/ 
-  [sE, stE, rsE] -----------------> [sEI, stEI, rsEI]  <=  [sIE, stIE, rsIE]
+  [sE, stE, rsE] -----------------> [sEI, stEI, rsEI]  =>  [sIE, stIE, rsIE]
 
   Legend:
     - *S -> Start
@@ -269,7 +269,8 @@ Qed.
     - *I -> Invariant
     - *EI -> Exec then Invariant
     - *IE -> Invariant then Exec
-    - "<=" means "simu on live registers"
+    - "--->" is the match_states (modulo invariant)
+    - "=>" means "simu on live variables of the targets"
 
   Remark:
    - sS = <sp,rs0,m0>
