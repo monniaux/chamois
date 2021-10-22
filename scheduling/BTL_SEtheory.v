@@ -1057,8 +1057,6 @@ Inductive gi_sfv (gm: gluemap): glueinv -> sfval -> Prop :=
       (*gi_sfv ctx sis (Sjumptable sv lpc) sis'.*)
   .
 
-Definition build_frame (gi: glueinv) (r: reg): Prop := gi!r <> None.
-
 Inductive match_sstates (gm: gluemap): sstate -> sstate -> Prop :=
   | match_Sfinal_st frame sis gi sfv sis'
       (GISFV: gi_sfv gm gi sfv)

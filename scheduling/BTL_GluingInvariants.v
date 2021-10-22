@@ -417,6 +417,19 @@ Proof.
   destruct COMPAT. eapply matchgi_update_r; eauto.
 Qed.
 
+Definition build_frame (gi: glueinv) (r: reg): Prop := gi!r <> None.
+
+Lemma match_gi_eqlive ctx (gi:glueinv) rs1 rs2:
+  match_gi ctx gi rs1 ->
+  eqlive_reg (build_frame gi) rs1 rs2 ->
+  match_gi ctx gi rs2.
+Proof.
+  unfold match_gi, eqlive_reg, build_frame.
+  intros MATCH EQLIVE r sv EQ.
+  erewrite <- EQLIVE, <- MATCH; eauto.
+  congruence.
+Qed.
+
 (* substitutions in invariants *)
 
 Fixpoint sv_subst (subst: reg -> sval) (sv: sval): sval :=
