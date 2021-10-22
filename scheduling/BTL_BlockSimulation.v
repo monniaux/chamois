@@ -92,7 +92,7 @@ Definition check_symbolic_simu (f1 f2: BTL.function) (gm: gluemap): res unit :=
 
 Definition transf_function (f: BTL.function) :=
   let (tc, gm) := oracletosplit f in
-  let tf := BTL.mkfunction (fn_sig f) (fn_params f) (fn_stacksize f) tc (fn_entrypoint f) in
+  let tf := BTL.mkfunction (fn_sig f) (fn_params f) (fn_stacksize f) tc (fn_entrypoint f) (fun pc r => False) in
   do _ <- check_symbolic_simu f tf gm;
   OK tf.
 

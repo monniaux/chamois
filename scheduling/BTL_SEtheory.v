@@ -1059,18 +1059,18 @@ Inductive gi_sfv (gm: gluemap): glueinv -> sfval -> Prop :=
 
 Definition build_frame (gi: glueinv) (r: reg): Prop := gi!r <> None.
 
-Inductive match_sstates (gm: gluemap): glueinv -> sstate -> sstate -> Prop :=
+Inductive match_sstates (gm: gluemap): sstate -> sstate -> Prop :=
   | match_Sfinal_st frame sis gi sfv sis'
       (GISFV: gi_sfv gm gi sfv)
       (SIS': sis' = tr_sis sis gi)
       (GIOK: forall ctx r, sis'.(si_pre) ctx -> eval_sval ctx (si_sreg sis' r) <> None)
-      : match_sstates gm gi (Sfinal frame sis sfv) (Sfinal (build_frame gi) sis' sfv)
+      : match_sstates gm (Sfinal frame sis sfv) (Sfinal (build_frame gi) sis' sfv)
   | match_Scond_st st cond args ifso ifso' ifnot ifnot'
-      (MSS_SO: match_sstates gm gi_empty ifso ifso')
-      (MSS_NOT: match_sstates st gi_empty ifnot ifnot')
-      : match_sstates gm gi_empty (Scond cond args ifso ifnot) (Scond cond args ifso' ifnot')
+      (MSS_SO: match_sstates gm ifso ifso')
+      (MSS_NOT: match_sstates st ifnot ifnot')
+      : match_sstates gm (Scond cond args ifso ifnot) (Scond cond args ifso' ifnot')
   | match_Sabort_st:
-      match_sstates gm gi_empty Sabort Sabort
+      match_sstates gm Sabort Sabort
     .
 
 (* Symbolic simulation modulo live registers
@@ -1087,7 +1087,7 @@ Definition eqlive_sstates {gm} (ctx: simu_proof_context gm) (st1 st2:sstate): Pr
 
 (* Symbolic simulation modulo gluing invariants *)
 Definition match_sexec gm ib1 ib2 pc: Prop := forall (ctx: simu_proof_context gm),
-  exists st1, match_sstates gm (gm pc) (sexec ib1 sis_init) st1 /\
+  exists st1, match_sstates gm (sexec ib1 sis_init) st1 /\
   eqlive_sstates ctx st1 (sexec ib2 (tr_sis sis_init (gm pc))).
 
 (** * Preservation properties under a [simu_proof_context] *)

@@ -139,10 +139,9 @@ Qed.
 
 Hint Constructors match_states: core.
 
-Lemma match_sstates_correct stk1 stk2 gi rsI t stE stEI sE
-  (MSS: match_sstates gm gi stE stEI)
+Lemma match_sstates_correct stk1 stk2 t stE stEI sE
+  (MSS: match_sstates gm stE stEI)
   (SST: sem_sstate (Bfctx f1 (bcctx1 ctx)) stk1 t sE stE)
-  (MATCHGI: match_gi (bcctx1 ctx) gi rsI)
   (STACKS: list_forall2 (match_stackframes pge) stk1 stk2)
   (MF: match_function gm f1 f2):
   exists sEI,
@@ -162,12 +161,9 @@ Proof.
       intuition eauto.
 Admitted.
 
-(* TODO: à revoir remplacer BTL.lessdef_state !
-  c'est plutôt eqlive !
-*)
-Lemma match_states_eqlive frame sE sEI sIE:
+Lemma match_states_eqlive sE sEI sIE:
   match_states pge sE sEI ->
-  eqlive_states frame sEI sIE ->
+  eqlive_states sEI sIE ->
   match_states pge sE sIE.
 Admitted.
 
@@ -176,9 +172,9 @@ Theorem eqlive_sstates_ssem stk1 stk2 st st' s t:
   sem_sstate (Bfctx f1 (bcctx1 ctx)) stk1 t s st ->
   list_forall2 (match_stackframes pge) stk1 stk2 ->
   match_function gm f1 f2 ->
-  exists frame s',
+  exists s',
     sem_sstate (Bfctx f2 (bcctx2 ctx)) stk2 t s' st'
-    /\ eqlive_states frame s s'.
+    /\ eqlive_states s s'.
 Proof.
   intros SIMU SST1 STACKS MF. inversion MF.
   exploit sem_sstate_run; eauto.
@@ -276,7 +272,7 @@ Qed.
    - sS = <sp,rs0,m0>
 *)
 Theorem match_sexec_correct stk1 stk2 ibf1 ibf2 stEI gi rsI sE t
-  (MSS: match_sstates gm gi (sexec (entry ibf1) sis_init) stEI)
+  (MSS: match_sstates gm (sexec (entry ibf1) sis_init) stEI)
   (SIMU: eqlive_sstates ctx stEI (sexec (entry ibf2) (tr_sis sis_init gi)))
   (MATCHGI: match_gi (bcctx1 ctx) gi rsI)
   (STEP: iblock_step (sge1 ctx) stk1 f1 (ssp ctx) (srs0 ctx) (sm0 ctx) ibf1.(entry) t sE)
@@ -298,10 +294,6 @@ Proof.
   intros (frame & sIE & SST_sIE & EQUIV).
   exploit match_states_eqlive; eauto.
   intros MS_E_IE.
-  exists sIE; split; auto.
-  unfold match_gi in MATCHGI.
-  econstructor. exists (sm0 ctx); eexists.
-  split; eauto.
   exploit (sexec_exact (Bfctx f2 (bcctx2 ctx))); eauto; simpl.
   { simpl. admit. }
   simpl. intros (s3 & STEP2 & EQUIV).

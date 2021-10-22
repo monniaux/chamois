@@ -103,7 +103,8 @@ Record function: Type := mkfunction {
   fn_params: list reg;
   fn_stacksize: Z;
   fn_code: code;
-  fn_entrypoint: node
+  fn_entrypoint: node;
+  frame_tree: node -> reg -> Prop
 }.
 
 (** A function description comprises a control-flow graph (CFG) [fn_code]
@@ -486,25 +487,25 @@ Qed.
 Definition eqlive_reg (frame: Regset.elt -> Prop) (rs1 rs2: regset): Prop :=
  forall r, (frame r) -> rs1#r = rs2#r.
 
-Inductive eqlive_stackframes (frame: node -> reg -> Prop): stackframe -> stackframe -> Prop :=
+Inductive eqlive_stackframes: stackframe -> stackframe -> Prop :=
   | eqlive_stackframes_intro ibf res f sp pc rs1 rs2
       (ENTRY: f.(fn_code)!pc = Some ibf)
-      (EQUIV: forall v, eqlive_reg (frame pc) (rs1 # res <- v) (rs2 # res <- v)):
-       eqlive_stackframes frame (Stackframe res f sp pc rs1) (Stackframe res f sp pc rs2). 
+      (EQUIV: forall v, eqlive_reg (f.(frame_tree) pc) (rs1 # res <- v) (rs2 # res <- v)):
+       eqlive_stackframes (Stackframe res f sp pc rs1) (Stackframe res f sp pc rs2). 
 
-Inductive eqlive_states (frame: node -> reg -> Prop): state -> state -> Prop :=
+Inductive eqlive_states: state -> state -> Prop :=
   | eqlive_states_intro 
       ibf st1 st2 f sp pc rs1 rs2 m
-      (STACKS: list_forall2 (eqlive_stackframes frame) st1 st2)
+      (STACKS: list_forall2 eqlive_stackframes st1 st2)
       (PATH: f.(fn_code)!pc = Some ibf)
-      (EQUIV: eqlive_reg (frame pc) rs1 rs2):
-      eqlive_states frame (State st1 f sp pc rs1 m) (State st2 f sp pc rs2 m)
+      (EQUIV: eqlive_reg (f.(frame_tree) pc) rs1 rs2):
+      eqlive_states (State st1 f sp pc rs1 m) (State st2 f sp pc rs2 m)
   | eqlive_states_call st1 st2 f args m
-      (STACKS: list_forall2 (eqlive_stackframes frame) st1 st2):
-      eqlive_states frame (Callstate st1 f args m) (Callstate st2 f args m)
+      (STACKS: list_forall2 eqlive_stackframes st1 st2):
+      eqlive_states (Callstate st1 f args m) (Callstate st2 f args m)
   | eqlive_states_return st1 st2 v m
-      (STACKS: list_forall2 (eqlive_stackframes frame) st1 st2):
-      eqlive_states frame (Returnstate st1 v m) (Returnstate st2 v m).
+      (STACKS: list_forall2 eqlive_stackframes st1 st2):
+      eqlive_states (Returnstate st1 v m) (Returnstate st2 v m).
 
 (* * Comparing BTL semantics modulo [regs_lessdef].
 

@@ -15,7 +15,7 @@ Local Open Scope error_monad_scope.
 Definition transf_function (f: RTL.function) : res BTL.function :=
   let (tcte, dupmap) := rtl2btl f in
   let (tc, te) := tcte in
-  let f' := BTL.mkfunction (RTL.fn_sig f) (RTL.fn_params f) (RTL.fn_stacksize f) tc te in
+  let f' := BTL.mkfunction (RTL.fn_sig f) (RTL.fn_params f) (RTL.fn_stacksize f) tc te (fun pc r => False) in
   do u <- verify_function dupmap f' f;
   OK f'.
 
