@@ -98,7 +98,6 @@ Proof.
   - constructor; eauto.
     + constructor.
     + apply transf_fundef_correct; auto.
-    + apply Memory.Mem.extends_refl.
 Qed.
 
 Lemma transf_final_states s1 s2 r:
@@ -130,24 +129,22 @@ Lemma sfind_function_preserved ros1 ros2 fd:
     /\ transf_fundef fd = OK fd'.
 Proof.
   unfold sfind_function. intros [sv1 sv2 SIMU|]; simpl in *.
-  + destruct SIMU; try congruence. destruct H; simpl.
+  + rewrite SIMU; clear SIMU. autodestruct; simpl.
     intros; exploit functions_preserved; eauto;
     intros (fd' & cunit & (X1 & X2 & X3)).
-    - eexists; eauto.
-    - congruence.
+    eexists; eauto.
   + subst. rewrite symbols_preserved. destruct (Genv.find_symbol _ _); try congruence.
     intros; exploit function_ptr_preserved; eauto.
 Qed.
 
 Hint Constructors match_states: core.
 
-Lemma match_sstates_correct stk1 stk2 gi rsI t stE stEI sE m1
+Lemma match_sstates_correct stk1 stk2 gi rsI t stE stEI sE
   (MSS: match_sstates gm gi stE stEI)
   (SST: sem_sstate (Bfctx f1 (bcctx1 ctx)) stk1 t sE stE)
   (MATCHGI: match_gi (bcctx1 ctx) gi rsI)
   (STACKS: list_forall2 (match_stackframes pge) stk1 stk2)
-  (MF: match_function gm f1 f2)
-  (MEMS: Memory.Mem.extends (sm0 ctx) m1):
+  (MF: match_function gm f1 f2):
   exists sEI,
   sem_sstate (Bfctx f1 (bcctx1 ctx)) stk1 t sEI stEI
   /\ match_states pge sE sEI.
@@ -163,9 +160,11 @@ Proof.
         intros r; simpl in SREG; congruence.
         
       intuition eauto.
-Admitted.     
+Admitted.
 
-  
+(* TODO: à revoir remplacer BTL.lessdef_state !
+  c'est plutôt eqlive !
+*)
 Lemma match_states_lessdef sE sEI sIE:
   match_states pge sE sEI ->
   BTL.lessdef_state sEI sIE ->
@@ -252,17 +251,17 @@ Qed.
 
 (** Simulation diagram:
 
-  [sS, stS, rs0, m0] ---------------------------------> [sI, stI, rsI, m0] <= [rsI, m1]
-        |                                                                         |
-        |                                                                         | 
-        |                                                                         |
-        |                                                                         |
-        |                                                                         |
-        |                                                                         |
-        |                                                                         |
-        |                                                                         |
-        \/                                                                        \/ 
-  [sE, stE, rsE] -----------------> [sEI, stEI, rsEI]  <=  [sIE, stIE, rsIE] <= [sIE']
+  [sS, stS, rs0, m0] ---------------------------------> [sI, stI, rsI, m0]
+        |                                                          |
+        |                                                          | 
+        |                                                          |
+        |                                                          |
+        |                                                          |
+        |                                                          |
+        |                                                          |
+        |                                                          |
+        \/                                                         \/ 
+  [sE, stE, rsE] -----------------> [sEI, stEI, rsEI]  <=  [sIE, stIE, rsIE]
 
   Legend:
     - *S -> Start
@@ -270,21 +269,20 @@ Qed.
     - *I -> Invariant
     - *EI -> Exec then Invariant
     - *IE -> Invariant then Exec
-    - "<=" means opt_lessdef  (e.g. None <= Some Vundef <= Some _)
+    - "<=" means "simu on live registers"
 
   Remark:
    - sS = <sp,rs0,m0>
 *)
-Theorem match_sexec_correct stk1 stk2 ibf1 ibf2 stEI gi rsI m1 sE t
+Theorem match_sexec_correct stk1 stk2 ibf1 ibf2 stEI gi rsI sE t
   (MSS: match_sstates gm gi (sexec (entry ibf1) sis_init) stEI)
   (LDSS: lessdef_sstates ctx stEI (sexec (entry ibf2) (tr_sis sis_init gi)))
   (MATCHGI: match_gi (bcctx1 ctx) gi rsI)
   (STEP: iblock_step (sge1 ctx) stk1 f1 (ssp ctx) (srs0 ctx) (sm0 ctx) ibf1.(entry) t sE)
   (STACKS: list_forall2 (match_stackframes pge) stk1 stk2)
-  (MF: match_function gm f1 f2)
-  (MEMS: Memory.Mem.extends (sm0 ctx) m1):
+  (MF: match_function gm f1 f2):
   exists sIE,
-    iblock_step (sge2 ctx) stk2 f2 (ssp ctx) rsI m1 ibf2.(entry) t sIE
+    iblock_step (sge2 ctx) stk2 f2 (ssp ctx) rsI (sm0 ctx) ibf2.(entry) t sIE
     /\ match_states pge sE sIE.
 Proof.
   unfold lessdef_sstates in LDSS.
@@ -312,21 +310,19 @@ Admitted.
 
 End SYMBOLIC_CTX.
 
-Lemma iblock_step_simulation stk1 stk2 f1 f2 sp rs1 rs2 m1 m2 ibf1 t s1 pc gm gi
-  (STEP: iblock_step pge stk1 f1 sp rs1 m1 ibf1.(entry) t s1)
+Lemma iblock_step_simulation stk1 stk2 f1 f2 sp rs1 rs2 m ibf1 t s1 pc gm
+  (STEP: iblock_step pge stk1 f1 sp rs1 m ibf1.(entry) t s1)
   (PC: (fn_code f1) ! pc = Some ibf1)
-  (GLUEINV: gm!pc = Some gi)
-  (MATCHGI: match_gi (Bcctx pge sp rs1 m1) gi rs2)
-  (STACKS: list_forall2 (match_stackframes pge) stk1 stk2)
   (MF: match_function gm f1 f2)
-  (MEMS: Memory.Mem.extends m1 m2)
+  (MATCHGI: match_gi (Bcctx pge sp rs1 m) (gm pc) rs2)
+  (STACKS: list_forall2 (match_stackframes pge) stk1 stk2)
   :exists ibf2 s2,
     (fn_code f2) ! pc = Some ibf2
-    /\ iblock_step tpge stk2 f2 sp rs2 m2 ibf2.(entry) t s2
+    /\ iblock_step tpge stk2 f2 sp rs2 m ibf2.(entry) t s2
     /\ match_states pge s1 s2.
 Proof.
   exploit match_sexec_ok; eauto. 
-  unfold match_sexec. 
+  unfold match_sexec.
   intros (ibf2 & PC' & SYMBS).
   exploit SYMBS; eauto.
   intros (st1 & TR_SFV_SIS & SSTATE_SIMU).
@@ -346,35 +342,29 @@ Theorem step_simulation s1 s1' t s2
 Proof.
   destruct STEP as [stack ibf f sp n rs m t s PC STEP | | | ]; inv MS.
   - (* iblock *)
-    simplify_someHyps. intros PC GLUEINV.
+    simplify_someHyps. intros PC.
     exploit iblock_step_simulation; eauto.
     intros (ibf' & s2 & PC2 & STEP2 & MS2). 
     eexists; split; eauto.
   - (* function internal *)
-    exploit (Memory.Mem.alloc_extends m m2 0 (fn_stacksize f) stk m' 0 (fn_stacksize f));
-    eauto; try lia. intros (m2' & ALLOC' & MEMS'); eauto.
-    inversion TRANSF as [xf tf MF |]; subst.
+    inversion TRANSF as [gm xf tf MF |]; subst.
     eexists; split.
     + econstructor. erewrite <- preserv_fnstacksize; eauto.
-    + exploit trivial_glueinv_entrypoint; eauto.
+    + generalize (trivial_glueinv_entrypoint _ _ _ MF); eauto.
       erewrite preserv_fnparams; eauto.
       erewrite preserv_entrypoint; eauto.
-      intros (gi & GLUEINV & MATCHGI).
+      intros ONLY.
       econstructor; eauto.
       eapply only_liveness_match_gi; eauto.
   - (* function external *)
-    eapply external_call_mem_extends in EXTCALL; eauto.
-    2: instantiate (1:=args); apply lessdef_list_refl.
-    destruct EXTCALL as (vres' & m2' & EXTCALL' & LD & MEMS' & MEMU).
     inv TRANSF. eexists; split; econstructor; eauto.
     eapply external_call_symbols_preserved; eauto. apply senv_preserved.
-    admit. (* TODO? *)
   - (* return *)
     inv STACKS. destruct b1 as [res' f' sp' pc' rs'].
     eexists; split.
     + econstructor.
     + inv H1. econstructor; eauto.
-Admitted.
+Qed.
 
 Theorem transf_program_correct:
   forward_simulation (sem prog) (sem tprog).

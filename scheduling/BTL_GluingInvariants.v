@@ -1,40 +1,63 @@
-(** Definitions and Operations on Gluing Invariants
+(** Definitions and Operations on Symbolic Values and Gluing Invariants
+
+ TODO: a few words on symbolic values ?
+
+  We add a "Gluing Invariant" (GI) to each entry block, 
+  relating the source variables (variables of the source function)
+  to the target variables (variables of the target function).
+
+  A GI (empty by default) is a map associating to some target variable a symbolic value on the source variables.
+
+  The symbolic simulation verifies the preservation of GIs by the following comparison:
+      S;I <= I;T
+  where 
+  - S : symbolic execution of the source
+  - I : application of the invariant
+  - T : symbolic execution of the target
+  - <= : is a kind of "less def" relation (TO BE PRECISE)
+
+  Liveness is checked from GIs preservation.
+
+  Example of valid liveness checking:  {x} y := x+1 {y}
+     input GI: {x := x}  output GI: { y := y }
+     SI res: { y := x+1 } 
+     IT res: { y := x+1 }
+
+  Example of invalid liveness checking: {} y := x+1 {y}
+     input GI: { }  output GI: { y := y }
+     SI res: { y := x+1 } 
+     IT res: { y := Undef+1 }
+
+  Example of valid liveness checking: {} y := x+1 {}
+     input GI: { }  output GI: { }
+     SI res: { } 
+     IT res: { y := Undef+1 }
+
+  Example of valid renaming:  
+               { y := x }
+     y := x + 1     versus    z := y + 1
+               { z := y }
+     SI res: { z := x+1 } 
+     IT res: { z := x+1 }
+
+  Example of valid renaming (but with wrong liveness info):  
+               { }
+     y := x + 1     versus    z := y + 1
+               { z := y }
+     SI res: { z := x + 1} 
+     IT res: { z := Undef+1 }
+
+  Example of invalid renaming (but with good liveness info):
+               { y := x }
+     y := x + 1     versus    z := y
+               { z := y }
+     SI res: { z := x + 1} 
+     IT res: { z := x }
+
 *)
 
-(*
 
-A CLARIFIER:
 
-Le test de simulation va comparer deux processus d'exécutions symboliques:
- - un pour le bloc "source" qui se termine par l'exécution des "invariants de collage" (un invariant pour chaque "pc" de sortie)
- - un pour le bloc "généré" qui se comment par l'exécution de "l'invariant de collage" sur le "pc" d'entrée.
-
-QUESTIONS:
-
- - c'est quoi un invariant de collage ? intuition: une relation entre pseudo-registres (on laisse la mémoire de côté pour l'instant).
-
-   Mais en pratique, on va vouloir des "Sload" dans ces invariants. e.g. "x := Sload ..." 
-   pour dire  qu'un Sload a été calculé dans une variable "x"
-
-   Sur le point d'entrée du test de simulation, on sait qu'un tel Sload n'échoue pas (puisqu'il a été calculé dans la variable "x").
-   Ça ressemble à une précondition à traiter séparemment du reste de la relation de collage proprement dite...
-   Exemple: ça devrait être dans le "pre" de l'état symbolique initial du source !
-
-   Sur les points de sortie de la simulation, il faudra vérifier que cette précondition est établie !
-
-   => dans une première étape de développement (centrée sur le paradigme "liveness as gluing invariant") 
-      on peut peut-être ignorer ce pb (à voir).
-
- - comment factoriser au mieux la partie commune entre les deux processus d'exécutions symboliques ?
-   dans un premier temps: décrire l'intervention des invariants de collage dans des opérations à part de l'exécution symbolique.
-
- - quelles sont ces opérations sur les invariants de collage ?
-   + calcul de l'état symbolique interne initial du bloc source (cf. le pb de la précondition ci-dessus).
-   + calcul de l'état symbolique interne initial du bloc transformé.
-   + calcul de l'état symbolique final du bloc source.
-   + calcul de l'état symbolique final du bloc transformé.
-
-***)
 
 Require Import Coqlib Maps Floats.
 Require Import AST Integers Values Events Memory Globalenvs Smallstep.
@@ -42,71 +65,6 @@ Require Import Op Registers.
 Require Import RTL BTL OptionMonad.
 Require Export Impure.ImpHCons.
 Import HConsing.
-
-
-(** TODO: move this lessdef stuff within Values module ? *)
-Inductive opt_lessdef: option val -> option val -> Prop :=
-  | opt_lessdef_Some v1 v2:
-      Val.lessdef v1 v2 ->
-      opt_lessdef (Some v1) (Some v2)
-  | opt_lessdef_None v:
-      opt_lessdef None v.
-
-Local Hint Constructors opt_lessdef: core.
-
-(*
-Lemma opt_lessdef_Some_eq ov1 ov2 v1 v2:
-      ov1 = Some v1 -> ov2 = Some v2 ->
-      Val.lessdef v1 v2 ->
-      opt_lessdef ov1 ov2.
-Proof.
-  intros; subst; constructor; auto.
-Qed.
-
-Lemma opt_lessdef_None_eq ov1 ov2:
-      ov1 = None ->
-      opt_lessdef ov1 ov2.
-Proof.
-  intros; subst; constructor; auto.
-Qed.
-*)
-
-Lemma opt_lessdef_refl o:
-  opt_lessdef o o.
-Proof.
-  destruct o; eauto.
-Qed.
-Local Hint Resolve opt_lessdef_refl: core.
-
-Lemma opt_lessdef_altdef (o1 o2: option val):
- opt_lessdef o1 o2 <-> ((o1 <> None -> o1 = o2) \/ (o1 = Some Vundef /\ o2 <> None)).
-Proof.
-  constructor.
-  + intros [v1 v2 [|]|]; intuition congruence.
-  + destruct o1 as [v1|]; intros [EQ|(EQ&DIFF)]; eauto.
-    - rewrite <- EQ; try congruence.
-      repeat (constructor; auto).
-    - destruct o2 as [v2|]; try congruence.
-      inversion EQ.
-      repeat (constructor; auto).
-Qed.
-
-Lemma opt_lessdef_trans (o1 o2 o3: option val):
-  opt_lessdef o1 o2 -> opt_lessdef o2 o3 -> opt_lessdef o1 o3.
-Proof.
-  intros [v1 v2 H1|v].
-  - intros H2; inversion H2; subst. econstructor. eapply Val.lessdef_trans; eauto.
-  - econstructor; eauto.
-Qed.
-
-Inductive opt_list_lessdef: option (list val) -> option (list val) -> Prop :=
-  | opt_list_lessdef_Some lv1 lv2:
-      list_forall2 Val.lessdef lv1 lv2 ->
-      opt_list_lessdef (Some lv1) (Some lv2)
-  | opt_list_lessdef_None olv:
-      opt_list_lessdef None olv
-  .
-
 
 (** * Syntax and semantics of symbolic values *)
 
@@ -238,6 +196,15 @@ Proof.
   intros H; induction l as [|r l]; simpl; repeat autodestruct; auto.
 Qed.
 
+Definition gi_empty: glueinv := (@PTree.empty _).
+
+Definition gm_apply (gm: gluemap) (pc: node) :=
+  match gm!pc with
+  | Some gi => gi
+  | _ => gi_empty  (* by default: the gi is empty *)
+  end.
+Coercion gm_apply: gluemap >-> Funclass.
+
 Definition gi_apply (gi: glueinv) (r: reg) :=
   match gi!r with
   | Some sv => sv
@@ -248,48 +215,51 @@ Coercion gi_apply: glueinv >-> Funclass.
 Definition gi_remove (r: reg) (gi: glueinv): glueinv :=
   PTree.remove r gi.
 
-Lemma gi_gro gi r1 r2: 
+Lemma gi_gro gi r1 r2:
   r1 <> r2 -> ((gi_remove r1 gi) r2) = (gi r2).
 Proof.
   unfold gi_apply, gi_remove.
   intros; rewrite PTree.gro; auto.
 Qed.
 
-Definition gi_empty: glueinv := (@PTree.empty _).
+Inductive is_Sundef: sval -> Prop :=
+  is_Sundef_intro hid: is_Sundef (Sundef hid).
+
+Lemma is_Sundef_dec sv: { is_Sundef sv } + { ~(is_Sundef sv)}.
+Proof.
+  destruct sv; try (left; constructor).
+  all: right; intro X; inv X.
+Qed.
+
+(** The semantics of GIs.
+
+Remark: having x not defined and  x:= Sundef in GI is the same.
+        but it is not to the same than x:=Sundef + 1.
+
+  x := Sundef + 1 constraints to the concrete value of x to be exactly Vundef
+  whereas x not defined in GI allows the concrete value to be anything.
+
+*)
 
 Definition match_gi ctx (gi: glueinv) (rs: regset): Prop :=
-  forall r, opt_lessdef (eval_sval ctx (gi r)) (Some rs#r).
-
-Definition match_sfv_gi ctx (gi: glueinv) (rs: regset): Prop :=
-  forall r, eval_sval ctx (gi r) = Some rs#r.
+  forall r, ~(is_Sundef (gi r)) -> eval_sval ctx (gi r) = Some (rs#r).
 
 
 (* gluing invariant at the function entry-point:
    should only contain liveness information.
 *)
-Inductive only_live_input (r: reg): sval -> Prop :=
- | oli_Sundef hid: only_live_input r (Sundef hid) 
- | oli_Sinput hid: only_live_input r (Sinput r hid)
- .
-
-Lemma only_live_input_eval ctx r sv:
-  only_live_input r sv ->
-  opt_lessdef (eval_sval ctx sv) (Some ((crs0 ctx)#r)).
-Proof.
-  destruct 1; simpl; eauto.
-Qed.
-Local Hint Resolve only_live_input_eval: core.
+Definition only_live_input (r: reg) (sv: sval): Prop :=
+  ~(is_Sundef sv) -> sv = fSinput r.
 
 Definition only_liveness (gi: glueinv): Prop :=
   forall r, only_live_input r (gi r).
 
-Lemma only_liveness_match_gi ctx gi rs 
-  (ONLY: only_liveness gi)
-  (EQREG: forall r, rs#r = (crs0 ctx)#r):
-  match_gi ctx gi rs.
+Lemma only_liveness_match_gi ctx gi 
+  (ONLY: only_liveness gi):
+  match_gi ctx gi (crs0 ctx).
 Proof.
-  intros r. 
-  rewrite EQREG; eauto.
+  intros r DIFF.
+  rewrite ONLY; simpl; eauto.
 Qed.
 
 Fixpoint svfree (sv: sval) (r:reg): Prop :=
@@ -328,28 +298,30 @@ Proof.
   + intros (SMF & LSVF & SVF). rewrite IHsv, IHsv0, IHsv1; auto.
 Qed.
 
-Definition gifree (gi: glueinv) (r: reg): Prop :=
-  forall r0, svfree (gi r0) r.
+Definition gifree (gi: glueinv) (res: reg): Prop :=
+  forall r, svfree (gi r) res.
 
-Lemma matchgi_update_r ge sp rs1 rs2 m r (gi: glueinv)
-   (FREE: gifree (gi_remove r gi) r)
-   (ONLYLIVEr: only_live_input r (gi r))
-   (MATCH: match_gi (Bcctx ge sp rs1 m) (gi_remove r gi) rs2)
+Lemma matchgi_update_r ge sp rs1 rs2 m res (gi: glueinv)
+   (FREE: gifree (gi_remove res gi) res)
+   (ONLYLIVEr: only_live_input res (gi res))
+   (MATCH: match_gi (Bcctx ge sp rs1 m) (gi_remove res gi) rs2)
    :
-    forall v, match_gi (Bcctx ge sp (rs1#r <- v) m) gi (rs2#r <- v).
+    forall v, match_gi (Bcctx ge sp (rs1#res <- v) m) gi (rs2#res <- v).
 Proof.
   unfold match_gi, gifree in *.
-  intros v r0.
-  destruct (Pos.eq_dec r r0) as [EQ|DIFF].
+  intros v r.
+  destruct (Pos.eq_dec res r) as [EQ|DIFF].
   + subst.
     rewrite PMap.gss.
-    eapply opt_lessdef_trans.
-    - eapply  only_live_input_eval; eauto.
-    - simpl. rewrite PMap.gss; eauto.
+    intros DIFF; rewrite ONLYLIVEr; simpl; auto.
+    rewrite PMap.gss; eauto.
   + rewrite PMap.gso; eauto.
+    intros.
     erewrite <- gi_gro; eauto.
-    erewrite svfree_preserv; eauto.
-    intros; rewrite PMap.gso; eauto.
+    erewrite <- MATCH.
+    * intros; erewrite svfree_preserv; eauto.
+      intros; rewrite PMap.gso; eauto.
+    * erewrite gi_gro; eauto.
 Qed.
 
 Fixpoint svfreem (sv: sval): Prop :=
@@ -401,9 +373,12 @@ Record clobbered_compat (gi: glueinv) (res: reg): Prop := {
 Lemma clobbered_compat_gifreem gi res: clobbered_compat gi res -> gifreem gi.
 Proof.
   intros [_ FREEm ONLY].
-  unfold gifreem in *.
+  unfold gifreem, gi_remove in *.
   intros r; destruct (Pos.eq_dec r res) as [EQ|DIFF].
-  + subst. inversion ONLY; simpl; auto.
+  + subst. 
+    destruct (is_Sundef_dec (gi res)) as [X|X].
+    - inv X; simpl; auto.
+    - rewrite ONLY; simpl; auto.
   + erewrite <- gi_gro; eauto.
 Qed.
 Local Hint Resolve clobbered_compat_gifreem: core.
@@ -449,15 +424,5 @@ with sm_subst (subst: reg -> sval) (sm0: smem): smem :=
      fSstore sm' chunk addr lsv' sv'
   end.
 
-(* TODO: est-ce vraiment utile ?*)
 Definition gi_subst (subst: reg -> sval) (gi: glueinv): glueinv 
   := PTree.map1 (sv_subst subst) gi.
-
-Lemma gi_subst_apply subst gi r:
-  gi_subst subst gi r = sv_subst subst (gi r).
-Proof.
-  unfold gi_apply, gi_subst. rewrite PTree.gmap1.
-  unfold option_map.
-  autodestruct.
-Qed.
-

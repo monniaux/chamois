@@ -15,7 +15,7 @@ Record match_function (gm: gluemap) (f1 f2: BTL.function) : Prop := {
   preserv_fnparams: fn_params f1 = fn_params f2;
   preserv_fnstacksize: fn_stacksize f1 = fn_stacksize f2;
   preserv_entrypoint: fn_entrypoint f1 = fn_entrypoint f2;
-  trivial_glueinv_entrypoint: exists gi, gm!(fn_entrypoint f1) = Some gi /\ only_liveness gi;
+  trivial_glueinv_entrypoint: only_liveness (gm (fn_entrypoint f1));
   match_sexec_ok: forall pc ib1, (fn_code f1)!pc = Some ib1 ->
                     exists ib2, (fn_code f2)!pc = Some ib2 /\ match_sexec gm (entry ib1) (entry ib2) pc;
 }.
@@ -24,49 +24,29 @@ Inductive match_fundef: fundef -> fundef -> Prop :=
   | match_Internal gm f f': match_function gm f f' -> match_fundef (Internal f) (Internal f')
   | match_External ef: match_fundef (External ef) (External ef).
 
-Definition glueinv_or_def gm pc :=
-  match gm!pc with
-  | Some gi => Some gi
-  | None => Some gi_empty
-  end.
-
 Inductive match_stackframes (ge: genv) : stackframe -> stackframe -> Prop :=
   | match_stackframe_intro 
-      sp res f pc rs1 rs2 f' gm gi
-      (GLUEINV: glueinv_or_def gm pc = Some gi)
-      (MATCHGI: forall v m, match_gi (Bcctx ge sp (rs1#res <- v) m) gi (rs2#res <- v))
+      sp res f pc rs1 rs2 f' gm
       (TRANSF: match_function gm f f')
+      (MATCHGI: forall v m, match_gi (Bcctx ge sp (rs1#res <- v) m) (gm pc) (rs2#res <- v))
       : match_stackframes ge (BTL.Stackframe res f sp pc rs1) (BTL.Stackframe res f' sp pc rs2).
 
 Inductive match_states (ge: genv): state -> state -> Prop :=
   | match_states_intro 
-      st f pc sp rs1 rs2 m1 m2 st' f' gm gi
-      (* TODO: I think we need to replace the below hypothesis by something more flexible;
-         such as a function like
-         (fun gm pc =>
-            match gm!pc with
-            | Some gi => Some gi
-            | None => Some gi_empty
-            end)
-         cf. match_sstates_correct proof for reference... *)
-
-      (GLUEINV: glueinv_or_def gm pc = Some gi)
-      (MATCHGI: match_gi (Bcctx ge sp rs1 m1) gi rs2)
-      (STACKS: list_forall2 (match_stackframes ge) st st')
+      st f pc sp rs1 rs2 m st' f' gm
       (TRANSF: match_function gm f f')
-      (MEMS: Mem.extends m1 m2)
-      : match_states ge (State st f sp pc rs1 m1) (State st' f' sp pc rs2 m2)
+      (MATCHGI: match_gi (Bcctx ge sp rs1 m) (gm pc) rs2)
+      (STACKS: list_forall2 (match_stackframes ge) st st')
+      : match_states ge (State st f sp pc rs1 m) (State st' f' sp pc rs2 m)
   | match_states_call
-      st st' f f' args m1 m2
+      st st' f f' args m
       (STACKS: list_forall2 (match_stackframes ge) st st')
       (TRANSF: match_fundef f f')
-      (MEMS: Mem.extends m1 m2)
-      : match_states ge (Callstate st f args m1) (Callstate st' f' args m2)
+      : match_states ge (Callstate st f args m) (Callstate st' f' args m)
   | match_states_return
-      st st' v m1 m2
+      st st' v m
       (STACKS: list_forall2 (match_stackframes ge) st st')
-      (MEMS: Mem.extends m1 m2)
-      : match_states ge (Returnstate st v m1) (Returnstate st' v m2)
+      : match_states ge (Returnstate st v m) (Returnstate st' v m)
    .
 
 (* TODO: SUITE A REVOIR

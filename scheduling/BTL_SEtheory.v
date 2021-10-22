@@ -173,28 +173,6 @@ Fixpoint eval_list_builtin_sval ctx lbsv :=
                  Some (v::lv)
   end.
 
-Inductive builtin_svals bcctx1 bcctx2: builtin_arg sval -> builtin_arg sval -> Prop :=
-  | BSV_sv bsv1 bsv2 sv1 sv2:
-      bsv1 = BA sv1 -> bsv2 = BA sv2 ->
-      opt_lessdef (eval_sval bcctx1 sv1) (eval_sval bcctx2 sv2) ->
-      builtin_svals bcctx1 bcctx2 bsv1 bsv2
-  | BSV_splitlong bsv1 bsv2 sv1 sv1' sv2 sv2':
-      bsv1 = BA_splitlong sv1 sv1' -> bsv2 = BA_splitlong sv2 sv2' ->
-      builtin_svals bcctx1 bcctx2 sv1 sv1' ->
-      builtin_svals bcctx1 bcctx2 sv2 sv2' ->
-      builtin_svals bcctx1 bcctx2 bsv1 bsv2
-  | BSV_addptr bsv1 bsv2 sv1 sv1' sv2 sv2':
-      bsv1 = BA_addptr sv1 sv1' -> bsv2 = BA_addptr sv2 sv2' ->
-      builtin_svals bcctx1 bcctx2 sv1 sv1' ->
-      builtin_svals bcctx1 bcctx2 sv2 sv2' ->
-      builtin_svals bcctx1 bcctx2 bsv1 bsv2
-  | BSV_other bsv1 bsv2:
-      bsv1 = bsv2 ->
-      builtin_svals bcctx1 bcctx2 bsv1 bsv2.
-
-Definition list_builtin_svals bcctx1 bcctx2 lbsv1 lbsv2 :=
-   list_forall2 (builtin_svals bcctx1 bcctx2) lbsv1 lbsv2.
-
 Lemma eval_list_builtin_sval_nil ctx lbs2:
   eval_list_builtin_sval ctx lbs2 = Some nil ->
   lbs2 = nil.
@@ -959,14 +937,14 @@ Definition mk_sfv_ctx {gm} (ctx: simu_proof_context gm) rs m :=
 
 Inductive optsv_simu {gm} (ctx: simu_proof_context gm): (option sval) -> (option sval) -> Prop :=
   | Ssome_simu sv1 sv2
-      (SIMU: opt_lessdef (eval_sval (bcctx1 ctx) sv1) (eval_sval (bcctx2 ctx) sv2))
+      (SIMU: eval_sval (bcctx1 ctx) sv1 = eval_sval (bcctx2 ctx) sv2)
      :optsv_simu ctx (Some sv1) (Some sv2)
   | Snone_simu: optsv_simu ctx None None
   .
 
 Inductive svident_simu {gm} (ctx: simu_proof_context gm): (sval + ident) -> (sval + ident) -> Prop :=
   | Sleft_simu sv1 sv2
-      (SIMU: opt_lessdef (eval_sval (bcctx1 ctx) sv1) (eval_sval (bcctx2 ctx) sv2))
+      (SIMU: eval_sval (bcctx1 ctx) sv1 = eval_sval (bcctx2 ctx) sv2)
       :svident_simu ctx (inl sv1) (inl sv2)
   | Sright_simu id1 id2
       (IDSIMU: id1 = id2)
@@ -974,23 +952,23 @@ Inductive svident_simu {gm} (ctx: simu_proof_context gm): (sval + ident) -> (sva
   .
 
 Definition bargs_simu {gm} (ctx: simu_proof_context gm) (args1 args2: list (builtin_arg sval)): Prop :=
-  list_builtin_svals (bcctx1 ctx) (bcctx2 ctx) args1 args2.
+  eval_list_builtin_sval (bcctx1 ctx) args1 = eval_list_builtin_sval (bcctx2 ctx) args2.
 
 Inductive sfv_simu {gm} (ctx: simu_proof_context gm): sfval -> sfval -> Prop :=
   | Sgoto_simu pc: sfv_simu ctx (Sgoto pc) (Sgoto pc)
   | Scall_simu sig ros1 ros2 args1 args2 r pc
       (SVID: svident_simu ctx ros1 ros2)
-      (ARGS: opt_list_lessdef (eval_list_sval (bcctx1 ctx) args1) (eval_list_sval (bcctx2 ctx) args2))
+      (ARGS: eval_list_sval (bcctx1 ctx) args1 = eval_list_sval (bcctx2 ctx) args2)
       :sfv_simu ctx (Scall sig ros1 args1 r pc) (Scall sig ros2 args2 r pc)
   | Stailcall_simu sig ros1 ros2 args1 args2
       (SVID: svident_simu ctx ros1 ros2)
-      (ARGS: opt_list_lessdef (eval_list_sval (bcctx1 ctx) args1) (eval_list_sval (bcctx2 ctx) args2))
+      (ARGS: eval_list_sval (bcctx1 ctx) args1 = eval_list_sval (bcctx2 ctx) args2)
       :sfv_simu ctx (Stailcall sig ros1 args1) (Stailcall sig ros2 args2)
   | Sbuiltin_simu ef lba1 lba2 br pc
       (BARGS: bargs_simu ctx lba1 lba2)
       :sfv_simu ctx (Sbuiltin ef lba1 br pc) (Sbuiltin ef lba2 br pc)
   | Sjumptable_simu sv1 sv2 lpc
-      (VAL: opt_lessdef (eval_sval (bcctx1 ctx) sv1) (eval_sval (bcctx2 ctx) sv2))
+      (VAL: eval_sval (bcctx1 ctx) sv1 = eval_sval (bcctx2 ctx) sv2)
       :sfv_simu ctx (Sjumptable sv1 lpc) (Sjumptable sv2 lpc)
   | simu_Sreturn osv1 osv2
       (OPT:optsv_simu ctx osv1 osv2)
@@ -1029,9 +1007,11 @@ Definition set_sreg_fct (sis: sistate) f :=
      si_sreg := f;
      si_smem := sis.(si_smem) |}.
 
+
+(* TODO: a REVOIR si_sreg... *)
 Definition tr_sis (sis: sistate) (gi: glueinv): sistate :=
   {| si_pre := fun ctx => (sis.(si_pre) ctx /\ forall r, eval_sval ctx (sis.(si_sreg) r) <> None);  (* cf tr_sis de kvx_work *) 
-     si_sreg := fun r : reg => sv_subst (sis.(si_sreg)) (gi r);
+     si_sreg := fun r => sv_subst (sis.(si_sreg)) (gi r); 
      si_smem := sis.(si_smem) |}.
 
 (* TODO remove
@@ -1055,22 +1035,14 @@ Fixpoint tr_sfv_union {gm} (ctx: simu_proof_context gm) lpc sis :=
  *)
 
 Inductive gi_sfv (gm: gluemap): glueinv -> sfval -> Prop :=
-  | gi_Sgoto gi pc
-      (HGI: gm!pc = Some gi):
-      gi_sfv gm gi (Sgoto pc)
-  | gi_Scall gi pc sig svid sv r
-      (HGI: gm!pc = Some gi)
-      (COMPAT: clobbered_compat gi r):
-      gi_sfv gm (gi_remove r gi) (Scall sig svid sv r pc) 
-  | gi_Sbuiltin_Some gi pc ef bargs br r
-      (HGI: gm!pc = Some gi)
-      (RES: reg_builtin_res br = Some r)
-      (COMPAT: clobbered_compat gi r):
-      gi_sfv gm (gi_remove r gi) (Sbuiltin ef bargs br pc)
-  | gi_Sbuiltin_None gi pc ef bargs br
-      (HGI: gm!pc = Some gi)
-      (RES: reg_builtin_res br = None):
-      gi_sfv gm gi (Sbuiltin ef bargs br pc)
+  | gi_Sgoto pc:
+      gi_sfv gm (gm pc) (Sgoto pc)
+  | gi_Scall pc sig svid sv r
+      (COMPAT: clobbered_compat (gm pc) r):
+      gi_sfv gm (gi_remove r (gm pc)) (Scall sig svid sv r pc) 
+  | gi_Sbuiltin pc ef bargs br r
+      (RES: forall r, reg_builtin_res br = Some r -> clobbered_compat (gm pc) r):
+      gi_sfv gm (gi_remove r (gm pc)) (Sbuiltin ef bargs br pc)
   | gi_Stailcall sig svid lsv:
       gi_sfv gm gi_empty (Stailcall sig svid lsv)
   | gi_Sreturn osv:
@@ -1098,18 +1070,10 @@ Inductive match_sstates (gm: gluemap): glueinv -> sstate -> sstate -> Prop :=
       match_sstates gm gi_empty Sabort Sabort
     .
 
-(** A CLARIFIER:
+(* Symbolic simulation modulo lessdef 
 
-L'hypothèse "si_ok (bcctx1 ctx) sis1" dans lessdef_sstates me semble trop forte...
-Ou alors, il faut ajouter une autre condition dans symbolic_simu...
-
-En effet, il manque une garantie qq part que 
-pour tout pc2 de sortie de (sexec ib1 sis_init),  
-l'invariant de collage sur pc2 n'échoue pas... 
-
-**)
-
-(* Symbolic simulation modulo lessdef *)
+TODO: a revoir. C'est plutôt du "simu on live registers" qu'il nous faut ?
+*)
 Definition lessdef_sstates {gm} (ctx: simu_proof_context gm) (st1 st2:sstate): Prop :=
   forall sis1 sfv1, 
     get_soutcome (bcctx1 ctx) st1 = Some (sout sis1 sfv1) -> 
@@ -1120,10 +1084,9 @@ Definition lessdef_sstates {gm} (ctx: simu_proof_context gm) (st1 st2:sstate): P
   .
 
 (* Symbolic simulation modulo gluing invariants *)
-Definition match_sexec gm ib1 ib2 pc: Prop := forall (ctx: simu_proof_context gm) gi,
-  gm!pc = Some gi ->
-  exists st1, match_sstates gm gi (sexec ib1 sis_init) st1 /\
-  lessdef_sstates ctx st1 (sexec ib2 (tr_sis sis_init gi)).
+Definition match_sexec gm ib1 ib2 pc: Prop := forall (ctx: simu_proof_context gm),
+  exists st1, match_sstates gm (gm pc) (sexec ib1 sis_init) st1 /\
+  lessdef_sstates ctx st1 (sexec ib2 (tr_sis sis_init (gm pc))).
 
 (** * Preservation properties under a [simu_proof_context] *)
 
