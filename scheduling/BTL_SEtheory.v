@@ -891,11 +891,12 @@ Qed.
 (* NB: each execution of a symbolic state (produced from [sexec]) represents a concrete execution
   (sexec is exact).
 *)
-Theorem sexec_exact ctx stk ib t s1 sinit:
-  sem_sistate (cc ctx) sinit (crs0 (cc ctx)) (cm0 (cc ctx)) ->
+Theorem sexec_exact ctx stk ib t s1 sinit rs m:
+  sem_sistate (cc ctx) sinit rs m ->
   sem_sstate ctx stk t s1 (sexec ib sinit) ->
-  exists s2, iblock_step (cge (cc ctx)) stk (cf ctx) (csp (cc ctx)) (crs0 (cc ctx)) (cm0 (cc ctx)) ib t s2
-             /\ equiv_state s1 s2.
+  exists s2, iblock_step (cge (cc ctx)) stk (cf ctx) (csp (cc ctx)) rs m ib t s2
+             /\ equiv_state s1 s2. (* FIXME: quand on aura mis les frames dans l'exécution symbolique, 
+                                      on a aura plutôt un eqlive_states ici ! *)
 Proof.
   intros; exploit sexec_rec_exact; eauto.
   { intros sis SEXEC; inversion SEXEC. }

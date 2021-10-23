@@ -198,13 +198,15 @@ Proof.
   econstructor; eauto.
 Qed.
 
+
 Theorem eqlive_sstates_ssem stk1 stk2 st st' s t:
   eqlive_sstates ctx st st' ->
   sem_sstate (Bfctx f1 (bcctx1 ctx)) stk1 t s st ->
   list_forall2 (match_stackframes pge) stk1 stk2 ->
   match_function gm f1 f2 ->
-  exists rsI s',
-    sem_sstate (Bfctx f2 (Bcctx (sge2 ctx) (ssp ctx) rsI (sm0 ctx))) stk2 t s' st'
+  exists s',
+    (* TODO: le contexte à mettre ici n'est pas clair, cf. admit dans match_sexec_correct *)
+    sem_sstate (Bfctx f2 (bcctx1 ctx)) stk2 t s' st'
     /\ eqlive_states s s'.
 Proof.
   intros SIMU SST1 STACKS MF. inversion MF.
@@ -322,20 +324,17 @@ Proof.
   exploit match_sstates_correct; eauto.
   intros (sEI & SST_sEI & MS_E_EI).
   exploit eqlive_sstates_ssem; eauto.
-  intros (sIE & SST_sIE & SEM_sIT & EQUIV_SEI).
+  intros (sIE & SST_sIE & EQLIVE1).
   exploit match_states_eqlive; eauto.
   intros MS_E_IE; simpl in *.
-  (* TODO: sexec_exact needs to be generalized. *)
-  exploit (sexec_exact (Bfctx f2 (Bcctx (sge2 ctx) (ssp ctx) rsI (sm0 ctx)))); simpl.
-  { exploit tr_sis_init_correct; eauto. admit. } (* stK2 (entry ibf2) t SST_sIE *)
-  { admit. }
-  simpl. intros (s3 & STEP2 & EQUIV).
-  exists s3; split. (*
-  - simpl. inv SST2.
-    + destruct SIS as [PRE [SMEM SREG]].
-      econstructor; simpl; eauto.
-      econstructor; simpl; eauto.
-     econstructor; simpl; eauto.*)
+  (* TODO: à revoir le contexte à mettre ici n'est pas clair ! *)
+  exploit (sexec_exact (Bfctx f2 (bcctx1 ctx))); simpl; eauto.
+  { eapply tr_sis_init_correct; eauto. }
+  simpl. intros (s3 & STEP2 & EQLIVE2).
+  exists s3; split; eauto.
+  - admit. (* TODO: on a un pb avec pge versus tpge ! *)
+  - eapply match_states_eqlive; eauto.
+    admit. (* OK: on pourra prouver ça par transitivité depuis EQLIVE1 et EQLIVE2. *)
 Admitted. 
 
 End SYMBOLIC_CTX.
