@@ -205,8 +205,7 @@ Theorem eqlive_sstates_ssem stk1 stk2 st st' s t:
   list_forall2 (match_stackframes pge) stk1 stk2 ->
   match_function gm f1 f2 ->
   exists s',
-    (* TODO: le contexte à mettre ici n'est pas clair, cf. admit dans match_sexec_correct *)
-    sem_sstate (Bfctx f2 (bcctx1 ctx)) stk2 t s' st'
+    sem_sstate (Bfctx f2 (bcctx2 ctx)) stk2 t s' st'
     /\ eqlive_states s s'.
 Proof.
   intros SIMU SST1 STACKS MF. inversion MF.
@@ -327,15 +326,15 @@ Proof.
   intros (sIE & SST_sIE & EQLIVE1).
   exploit match_states_eqlive; eauto.
   intros MS_E_IE; simpl in *.
-  (* TODO: à revoir le contexte à mettre ici n'est pas clair ! *)
-  exploit (sexec_exact (Bfctx f2 (bcctx1 ctx))); simpl; eauto.
-  { eapply tr_sis_init_correct; eauto. }
+  exploit (sexec_exact (Bfctx f2 (bcctx2 ctx))); simpl; eauto.
+  { eapply tr_sis_init_correct; eauto.
+    eapply match_gi_preserved; eauto.
+  }
   simpl. intros (s3 & STEP2 & EQLIVE2).
   exists s3; split; eauto.
-  - admit. (* TODO: on a un pb avec pge versus tpge ! *)
-  - eapply match_states_eqlive; eauto.
-    admit. (* OK: on pourra prouver ça par transitivité depuis EQLIVE1 et EQLIVE2. *)
-Admitted. 
+  eapply match_states_eqlive; eauto.
+  (* OK: on pourra prouver ça par transitivité depuis EQLIVE2. *)
+Admitted.
 
 End SYMBOLIC_CTX.
 

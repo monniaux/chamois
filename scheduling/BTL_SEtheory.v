@@ -1178,6 +1178,13 @@ Proof.
   rewrite list_sval_eval_preserved. destruct (eval_list_sval _ _); auto.
 Qed.
 
+
+Lemma match_gi_preserved gi rs:
+  match_gi (bcctx1 ctx) gi rs -> match_gi (bcctx2 ctx) gi rs.
+Proof.
+  unfold match_gi; intros MATCH r sv. rewrite <- eval_sval_preserved; eauto.
+Qed.
+
 (* additional preservation properties under this additional hypothesis *)
 Hypothesis senv_preserved_BTL: Senv.equiv (sge1 ctx) (sge2 ctx).
 
