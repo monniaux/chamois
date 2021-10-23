@@ -161,6 +161,13 @@ Proof.
       intuition eauto.
 Admitted.
 
+(* TODO: for clarity,
+  move eqlive_match_stackframes, eqlive_match_stack, and match_states_eqlive
+  out of the section PRESERVATION.
+
+  e.g: in BTL_BlockSimulation or above the section
+
+*)
 Lemma eqlive_match_stackframes stf1 stf2 stf3:
   match_stackframes pge stf1 stf2 -> eqlive_stackframes stf2 stf3 -> match_stackframes pge stf1 stf3.
 Proof.
@@ -297,7 +304,7 @@ Qed.
 *)
 Theorem match_sexec_correct stk1 stk2 ibf1 ibf2 stEI gi rsI sE t
   (MSS: match_sstates gm (sexec (entry ibf1) sis_init) stEI)
-  (SIMU: eqlive_sstates ctx stEI (sexec (entry ibf2) (tr_sis sis_init gi)))
+  (SIMU: eqlive_sstates ctx stEI (sexec (entry ibf2) (tr_sis_init gi)))
   (MATCHGI: match_gi (bcctx1 ctx) gi rsI)
   (STEP: iblock_step (sge1 ctx) stk1 f1 (ssp ctx) (srs0 ctx) (sm0 ctx) ibf1.(entry) t sE)
   (STACKS: list_forall2 (match_stackframes pge) stk1 stk2)
@@ -315,19 +322,21 @@ Proof.
   exploit match_sstates_correct; eauto.
   intros (sEI & SST_sEI & MS_E_EI).
   exploit eqlive_sstates_ssem; eauto.
-  intros (sIE & SST_sIE & EQUIV).
+  intros (sIE & SST_sIE & SEM_sIT & EQUIV_SEI).
   exploit match_states_eqlive; eauto.
-  intros MS_E_IE.
-  exploit (sexec_exact (Bfctx f2 (Bcctx (sge2 ctx) (ssp ctx) rsI (sm0 ctx)))); eauto; simpl.
-  { simpl. admit. }
+  intros MS_E_IE; simpl in *.
+  (* TODO: sexec_exact needs to be generalized. *)
+  exploit (sexec_exact (Bfctx f2 (Bcctx (sge2 ctx) (ssp ctx) rsI (sm0 ctx)))); simpl.
+  { exploit tr_sis_init_correct; eauto. admit. } (* stK2 (entry ibf2) t SST_sIE *)
+  { admit. }
   simpl. intros (s3 & STEP2 & EQUIV).
-  exists s3; split.
+  exists s3; split. (*
   - simpl. inv SST2.
     + destruct SIS as [PRE [SMEM SREG]].
       econstructor; simpl; eauto.
       econstructor; simpl; eauto.
      econstructor; simpl; eauto.*)
-Admitted.
+Admitted. 
 
 End SYMBOLIC_CTX.
 

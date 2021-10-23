@@ -1008,6 +1008,7 @@ Definition set_sreg_fct (sis: sistate) f :=
      si_sreg := f;
      si_smem := sis.(si_smem) |}.
 
+(* TODO: rename this with a clearer name, like "sinit_from_gi" ? *)
 Definition tr_sis_init (gi: glueinv): sistate :=
   {| si_pre := fun ctx => True;
      si_sreg := gi ; 
@@ -1017,12 +1018,14 @@ Lemma tr_sis_init_correct ctx gi rs:
   match_gi ctx gi rs ->
   sem_sistate ctx (tr_sis_init gi) rs (cm0 ctx).
 Proof.
-  unfold tr_sis_init, sem_sistate, match_gi, gi_apply; simpl; intuition eauto.
-  autodestruct.
+  unfold tr_sis_init, sem_sistate, match_gi, gi_apply; simpl; intros MATCH; intuition eauto.
+  autodestruct; simpl; intros EQ.
+  - erewrite <- MATCH; eauto.
+  - admit.
   (* AARGH: souci, il faut changer le sistate
      pour maintenir aussi une frame ???
   *)
-Abort.
+Admitted.
 
 Definition tr_sis (sis: sistate) (gi: glueinv): sistate :=
   {| si_pre := fun ctx => (sis.(si_pre) ctx /\ forall r, eval_sval ctx (sis.(si_sreg) r) <> None);  (* cf tr_sis de kvx_work *) 
@@ -1100,7 +1103,7 @@ Definition eqlive_sstates {gm} (ctx: simu_proof_context gm) (st1 st2:sstate): Pr
 (* Symbolic simulation modulo gluing invariants *)
 Definition match_sexec gm ib1 ib2 pc: Prop := forall (ctx: simu_proof_context gm),
   exists st1, match_sstates gm (sexec ib1 sis_init) st1 /\
-  eqlive_sstates ctx st1 (sexec ib2 (tr_sis sis_init (gm pc))).
+  eqlive_sstates ctx st1 (sexec ib2 (tr_sis_init (gm pc))).
 
 (** * Preservation properties under a [simu_proof_context] *)
 
