@@ -158,12 +158,6 @@ Definition fSinit := Sinit unknown_hid.
 Definition fSstore (sm: smem) (chunk:memory_chunk) (addr:addressing) (lsv:list_sval) (srce: sval) 
   := Sstore sm chunk addr lsv srce unknown_hid.
 
-Fixpoint list_sval_inj (l: list sval): list_sval :=
-  match l with
-  | nil => fSnil
-  | v::l => fScons v (list_sval_inj l)
-  end.
-
 Local Open Scope option_monad_scope.
 
 (** Semantics *)
@@ -228,13 +222,6 @@ Proof.
 Qed.
 Local Hint Resolve valid_pointer_preserv: core.
 
-Lemma eval_list_sval_inj ctx l (sreg: reg -> sval) rs: 
-  (forall r : reg, eval_sval ctx (sreg r) = Some (rs # r)) ->
-  eval_list_sval ctx (list_sval_inj (map sreg l)) = Some (rs ## l).
-Proof.
-  intros H; induction l as [|r l]; simpl; repeat autodestruct; auto.
-Qed.
-
 Definition gi_empty: glueinv := (@PTree.empty _).
 
 Definition gm_apply (gm: gluemap) (pc: node) :=
@@ -290,6 +277,29 @@ Proof.
   intros r sv EQ.
   rewrite (ONLY r sv); simpl; eauto.
 Qed.
+
+Fixpoint svalive (sv: sval): Prop :=
+  match sv with
+  | Sdead _ => False
+  | Sinput _ _ => True
+  | Sop _ l _ =>
+     lsvalive l
+  | Sload sm _ _ _ lsv _ =>
+     smalive sm /\ lsvalive lsv
+  end
+with lsvalive (lsv: list_sval): Prop :=
+  match lsv with
+  | Snil _ => True
+  | Scons sv lsv' _ =>
+    svalive sv /\ lsvalive lsv'
+  end
+with smalive (sm: smem): Prop :=
+  match sm with
+  | Sinit _ => True
+  | Sstore sm _ _ lsv srce _ =>
+     smalive sm /\ lsvalive lsv /\ svalive srce
+  end.
+
 
 Fixpoint svfree (sv: sval) (r:reg): Prop :=
   match sv with

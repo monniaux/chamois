@@ -349,13 +349,63 @@ Inductive sem_sfval ctx stk: sfval -> regset -> mem -> trace -> state -> Prop :=
 
 (* Syntax and Semantics of symbolic internal states *)
 (* [si_pre] is a precondition on initial context *)
-Record sistate := { si_pre: iblock_common_context -> Prop; si_sreg:> reg -> sval; si_smem: smem }.
+Record sistate := 
+  { si_pre: iblock_common_context -> Prop; 
+    si_sreg:> reg -> sval; 
+    si_smem: smem }.
 
 (* Predicate on which (rs, m) is a possible final state after evaluating [st] on ((crs0 ctx), (cm0 ctx)) *)
 Definition sem_sistate ctx (sis: sistate) (rs: regset) (m: mem): Prop :=
   sis.(si_pre) ctx
   /\ eval_smem ctx sis.(si_smem) = Some m
-  /\ forall (r:reg), eval_sval ctx (sis.(si_sreg) r) = Some (rs#r).
+  /\ forall (r:reg), svalive (sis.(si_sreg) r) -> eval_sval ctx (sis.(si_sreg) r) = Some (rs#r).
+
+(** DEBUT ESSAIS SUR sis_init et tr_sis_init *)
+
+Definition sis_init : sistate := {| 
+  si_pre:= fun _ => True;
+  si_sreg:= fun r => fSinput r; 
+  si_smem:= fSinit |}.
+
+Lemma sis_init_correct ctx:
+  sem_sistate ctx sis_init (crs0 ctx) (cm0 ctx).
+Proof.
+  unfold sis_init, sem_sistate; simpl; intuition eauto.
+Qed.
+
+Definition tr_sis_init (gi: glueinv): sistate :=
+  {| si_pre := fun ctx => True;
+     si_sreg := gi;
+     si_smem := fSinit 
+|}.
+
+Lemma tr_sis_init_correct ctx gi rs:
+  match_gi ctx gi rs ->
+  sem_sistate ctx (tr_sis_init gi) rs (cm0 ctx).
+Proof.
+  unfold tr_sis_init, sem_sistate, match_gi, gi_apply; simpl; intros MATCH; intuition eauto.
+  autodestruct; simpl; intros EQ.
+  - erewrite <- MATCH; eauto.
+  - simpl in *; tauto.
+Qed.
+
+(** FIN ESSAIS SUR sis_init et tr_sis_init *)
+
+Fixpoint list_sval_inj (l: list sval): list_sval :=
+  match l with
+  | nil => fSnil
+  | v::l => fScons v (list_sval_inj l)
+  end.
+
+Lemma eval_list_sval_inj ctx l (sreg: reg -> sval) rs: 
+  (forall r : reg, svalive (sreg r) -> eval_sval ctx (sreg r) = Some (rs # r)) ->
+  lsvalive (list_sval_inj (map sreg l)) ->
+  eval_list_sval ctx (list_sval_inj (map sreg l)) = Some (rs ## l).
+Proof.
+  intros H; induction l as [|r l]; simpl; repeat autodestruct; intuition try_simplify_someHyps.
+  + intros; erewrite H in *; eauto. try_simplify_someHyps.
+  + intros; erewrite H in *; eauto. try_simplify_someHyps.
+Qed.
 
 (** * Symbolic execution of final step *)
 Definition sexec_final_sfv (i: final) (sreg: reg -> sval): sfval := 
@@ -382,28 +432,52 @@ Definition sexec_final_sfv (i: final) (sreg: reg -> sval): sfval :=
 
 Local Hint Constructors sem_sfval: core.
 
+Definition svosalive (x: sval + ident): Prop :=
+  match x with
+  | inl sv => svalive sv
+  | inr _ => True
+  end.
+
+Definition sfvalive sfv: Prop :=
+  match sfv with
+  | Sgoto _ => True
+  | Scall _ svos lsv _ _ =>
+    svosalive svos /\ lsvalive lsv
+  | Stailcall _ svos lsv =>
+    svosalive svos /\ lsvalive lsv
+  | Sjumptable sv _ => svalive sv
+  | Sreturn None => True 
+  | Sreturn (Some sv) => svalive sv
+  | _ => False (* TODO: SBuiltin *)
+  end
+.
+
 Lemma sexec_final_sfv_correct (ctx: iblock_function_context) stk i sis t rs m s:
   sem_sistate (cc ctx) sis rs m ->
-  final_step (cge (cc ctx)) stk (cf ctx) (csp (cc ctx)) rs m i t s -> 
+  final_step (cge (cc ctx)) stk (cf ctx) (csp (cc ctx)) rs m i t s ->
+  sfvalive (sexec_final_sfv i sis) ->
   sem_sfval ctx stk (sexec_final_sfv i sis) rs m t s.
 Proof.
   intros (PRE&MEM&REG).
-  destruct 1; subst; try_simplify_someHyps; simpl; intros; try autodestruct; eauto.
-  + (* Bcall *) intros; eapply exec_Scall; auto.
+  destruct 1; subst; try_simplify_someHyps; simpl; intros; try autodestruct; intuition eauto.
+  + (* Bcall *) eapply exec_Scall; auto.
     - destruct ros; simpl in * |- *; auto.
-      rewrite REG; auto.
-    - erewrite eval_list_sval_inj; simpl; auto.
+      rewrite REG; intuition auto.
+    - erewrite eval_list_sval_inj; simpl; intuition eauto.
   + (* Btailcall *) intros. eapply exec_Stailcall; eauto.
     - destruct ros; simpl in * |- *; eauto.
       rewrite REG; eauto.
     - erewrite eval_list_sval_inj; simpl; auto.
-  + (* Bbuiltin *) intros. eapply exec_Sbuiltin; eauto.
-    eapply eval_builtin_sargs_correct; eauto.
-  + (* Bjumptable *) intros. eapply exec_Sjumptable; eauto. congruence.
+  (*TODO: + (* Bbuiltin *) intros. eapply exec_Sbuiltin; eauto.
+    eapply eval_builtin_sargs_correct; eauto. *)
+  + (* Bjumptable *) intros. eapply exec_Sjumptable; eauto.
+    rewrite REG; congruence.
 Qed.
 
 Local Hint Constructors final_step: core.
 Local Hint Resolve eval_builtin_sargs_exact: core.
+
+(*** SUITE A REVOIR ***)
 
 Lemma sexec_final_sfv_exact (ctx: iblock_function_context) stk i sis t rs m s:
   sem_sistate (cc ctx) sis rs m ->
