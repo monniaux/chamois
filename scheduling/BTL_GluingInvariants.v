@@ -116,7 +116,7 @@
 
    The issue in this example: 
      the symbolic states in results only differ in the syntax
-     but they are equivalent in the semantics !
+     but they are equivalent in the naive semantics !
 
 
   Example: liveness check may now use rewriting rules !
