@@ -827,9 +827,10 @@ Lemma sexec_store_preserves_abort ctx chunk addr args src sis sis':
   sexec_store chunk addr args src sis = Some sis' ->
   abort_sistate ctx sis'.
 Proof.
-Admitted. (*
-  intros; eapply set_smem_preserves_abort; eauto.
-Qed.*)
+  unfold sexec_store. intros SABORT SEXEC.
+  destruct (smalive_dec _); try discriminate.
+  inv SEXEC. eapply set_smem_preserves_abort; eauto.
+Qed.
 
 Local Hint Resolve sexec_op_preserves_abort sexec_load_preserves_abort
   sexec_store_preserves_abort sem_sistate_exclude_abort: core.
@@ -842,17 +843,20 @@ Lemma sexec_exclude_abort ctx stk ib t s1: forall sis k
 Proof.
   induction ib; simpl; intros; eauto.
   - (* final *) inversion SEXEC; subst; eauto.
-  - (* store *) admit.
+  - (* store *)
+    destruct (sexec_store _ _ _ _ _) eqn:STORE; simpl in SEXEC.
+    + apply CONT in SEXEC; try congruence.
+      eapply sexec_store_preserves_abort; eauto.
+    + inv SEXEC.
   - (* seq *)
     eapply IHib1; eauto.
     simpl. eauto.
   - (* cond *)
-    inversion SEXEC; subst; eauto. clear SEXEC.
-(*
-    destruct b; eauto.
+    destruct (lsvalive_dec _).
+    + inversion SEXEC; subst; eauto. clear SEXEC.
+      destruct b; eauto.
+    + inv SEXEC.
 Qed.
-*)
-Admitted.
 
 Lemma set_sreg_abort ctx dst sv sis rs m:
   sem_sistate ctx sis rs m ->
@@ -872,10 +876,10 @@ Lemma sexec_op_abort ctx sis op args dest rs m
   : abort_sistate ctx (sexec_op op args dest sis).
 Proof.
   eapply set_sreg_abort; eauto.
-  simpl. destruct SIS as (PRE&MEM&REG).
-  erewrite eval_list_sval_inj; simpl; auto.
-  try_simplify_someHyps.
-  intros; erewrite op_valid_pointer_eq; eauto.
+  - simpl. destruct SIS as (PRE&MEM&REG).
+    erewrite eval_list_sval_inj; simpl; auto.
+    + erewrite op_valid_pointer_eq; eauto.
+
 Admitted.
 
 Lemma sexec_load_TRAP_abort ctx chunk addr args dst sis rs m
@@ -886,7 +890,8 @@ Proof.
   eapply set_sreg_abort; eauto.
   simpl. destruct SIS as (PRE&MEM&REG).
   erewrite eval_list_sval_inj; simpl; auto.
-  intros; autodestruct; try_simplify_someHyps.
+  autodestruct; try_simplify_someHyps.
+  induction args; simpl; auto.
 Admitted.
 
 Lemma set_smem_abort ctx sm sis rs m:
