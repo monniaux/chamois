@@ -289,11 +289,25 @@ with list_sval_mutT := Induction for list_sval Sort Type
 with smem_mutT := Induction for smem Sort Type.
 
 (* svalive is decidable, but its cost is prohibitive, for use in the implementation *)
-Lemma svalive_dec (sv: sval): { svalive sv } + { ~svalive sv }.
+Lemma svalive_dec sv: { svalive sv } + { ~svalive sv }.
 Proof.
   induction sv using sval_mutT with (P0 := fun lsv =>  { lsvalive lsv } + { ~lsvalive lsv })
   (P1 := fun sm => { smalive sm } + { ~smalive sm } ); simpl in *; intuition auto.
 Qed.
+
+Lemma lsvalive_dec lsv: { lsvalive lsv } + { ~lsvalive lsv }.
+Proof.
+  induction lsv; simpl; intuition auto.
+  destruct (svalive_dec sv); intuition auto.
+Qed.
+
+Lemma smalive_dec sm: { smalive sm } + { ~smalive sm }.
+Proof.
+  induction sm; simpl; intuition auto.
+  destruct (svalive_dec srce); intuition auto.
+  destruct (lsvalive_dec lsv); intuition auto.
+Qed.
+
 
 (** Operations on GIs *)
 

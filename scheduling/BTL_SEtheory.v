@@ -290,9 +290,6 @@ Qed.
 
 (** * Symbolic (final) value of a block *)
 
-(** TODO: faut-il hash-conser les valeurs symboliques finales. Pas très utile si pas de join interne. 
-Mais peut être utile dans le cas contraire. *)
-
 Inductive sfval :=
   | Sgoto (pc: exit)
   | Scall (sig:signature) (svos: sval + ident) (lsv:list_sval) (res:reg) (pc:exit)
@@ -450,7 +447,7 @@ Proof.
     eapply eval_builtin_sargs_correct; eauto. *)
   + (* Bjumptable *) intros. eapply exec_Sjumptable; eauto.
     rewrite REG; congruence.
-Qed.
+Admitted.
 
 Local Hint Constructors final_step: core.
 Local Hint Resolve eval_builtin_sargs_exact: core.
@@ -494,12 +491,12 @@ Qed.
 
 Definition set_sreg (r:reg) (sv:sval) (sis:sistate): sistate :=
   {| si_pre:=(fun ctx => (sis_frame sis r -> eval_sval ctx (sis.(si_sreg) r) <> None) /\ (sis.(si_pre) ctx));
-       si_sreg:=fun y => if Pos.eq_dec r y then sv else sis.(si_sreg) y;
-       si_smem:= sis.(si_smem) |}.
+     si_sreg:=fun y => if Pos.eq_dec r y then sv else sis.(si_sreg) y;
+     si_smem:= sis.(si_smem) |}.
 
 Lemma set_sreg_correct ctx dst sv sis (rs rs': regset) m:
   sem_sistate ctx sis rs m -> 
-  (eval_sval ctx sv = Some rs' # dst) ->
+  (svalive sv -> eval_sval ctx sv = Some rs' # dst) ->
   (forall r, sis_frame sis r -> r <> dst -> rs'#r = rs#r) ->
   sem_sistate ctx (set_sreg dst sv sis) rs' m.
 Proof.
@@ -519,7 +516,7 @@ Definition set_smem (sm:smem) (sis:sistate): sistate :=
 
 Lemma set_smem_correct ctx sm sis rs m m':
   sem_sistate ctx sis rs m ->
-  eval_smem ctx sm = Some m' ->
+  (eval_smem ctx sm = Some m') ->
   sem_sistate ctx (set_smem sm sis) rs m'.
 Proof.
   intros (PRE&MEM&REG) NEW.
@@ -528,7 +525,6 @@ Proof.
   rewrite MEM in *; congruence.
 Qed.
 
-(* TODO: faut-il échouer si pas live ? *)
 Definition sexec_op op args dst sis: sistate :=
    let args := list_sval_inj (List.map sis.(si_sreg) args) in
    set_sreg dst (fSop op args) sis.
@@ -540,16 +536,13 @@ Lemma sexec_op_correct ctx op args dst sis rs m v
  :(sem_sistate ctx (sexec_op op args dst sis) (rs#dst <- v) m).
 Proof.
   eapply set_sreg_correct; eauto.
-  - simpl. destruct SIS as (PRE&MEM&REG).
+  - simpl. intros ALIVE. destruct SIS as (PRE&MEM&REG).
     rewrite Regmap.gss; simpl; auto.
-    erewrite eval_list_sval_inj_ext; simpl; auto.
+    erewrite eval_list_sval_inj; simpl; auto.
     try_simplify_someHyps.
     intros; erewrite op_valid_pointer_eq; eauto.
-(* TODO
   - intros; rewrite Regmap.gso; auto.
 Qed.
-*)
-Admitted.
 
 Definition sexec_load trap chunk addr args dst sis: sistate :=
    let args := list_sval_inj (List.map sis.(si_sreg) args) in
@@ -562,46 +555,48 @@ Lemma sexec_load_correct ctx chunk addr args dst sis rs m v trap
 Proof.
   inv HLOAD; eapply set_sreg_correct; eauto.
   2,4: intros; rewrite Regmap.gso; auto.
-  - simpl. destruct SIS as (PRE&MEM&REG).
+  - simpl. intros (ALIVE1&ALIVE2). destruct SIS as (PRE&MEM&REG).
     destruct trap; rewrite Regmap.gss; simpl; auto;
     erewrite eval_list_sval_inj; simpl; auto;
     try_simplify_someHyps.
-(*
     intros. rewrite LOAD; auto.
-  - simpl. destruct SIS as (PRE&MEM&REG).
+  - simpl. intros (ALIVE1&ALIVE2). destruct SIS as (PRE&MEM&REG).
     rewrite Regmap.gss; simpl; auto.
     erewrite eval_list_sval_inj; simpl; auto.
-    autodestruct; rewrite MEM, LOAD; auto.
-*)
-Admitted.
+    intros. autodestruct; rewrite MEM, LOAD; auto.
+Qed.
 
-Definition sexec_store chunk addr args src sis: sistate :=
+(** We do not store a dead memory in order to avoid Mem.extends reasoning ! *)
+Definition sexec_store chunk addr args src sis: option sistate :=
    let args := list_sval_inj (List.map sis.(si_sreg) args) in
    let src := sis.(si_sreg) src in
    let sm := fSstore sis.(si_smem) chunk addr args src in
-   set_smem sm sis.
+   if smalive_dec sm then Some (set_smem sm sis) else None.
 
-Lemma sexec_store_correct ctx chunk addr args src sis rs m m' a
+Lemma sexec_store_correct ctx chunk addr args src sis sis' rs m m' a
  (EVAL: eval_addressing (cge ctx) (csp ctx) addr rs ## args = Some a)
  (STORE: Mem.storev chunk m a (rs # src) = Some m')
- (SIS: sem_sistate ctx sis rs m)
- :(sem_sistate ctx (sexec_store chunk addr args src sis) rs m').
+ (SIS: sem_sistate ctx sis rs m):
+ sexec_store chunk addr args src sis = Some sis' -> sem_sistate ctx sis' rs m'.
 Proof.
+  unfold sexec_store; autodestruct; try_simplify_someHyps. clear EQ.
+  intuition.
   eapply set_smem_correct; eauto.
   simpl. destruct SIS as (PRE&MEM&REG).
-  erewrite eval_list_sval_inj; simpl; auto.
+  erewrite eval_list_sval_inj; simpl; intuition auto.
   try_simplify_someHyps.
   rewrite REG; auto.
-Admitted. (* TODO *)
+Qed.
 
 Lemma eval_scondition_eq ctx cond args sis rs m
   (SIS : sem_sistate ctx sis rs m)
+  (ALIVE: lsvalive (list_sval_inj (map sis args)))
   :eval_scondition ctx cond (list_sval_inj (map (si_sreg sis) args)) = eval_condition cond rs ## args m.
 Proof.
   destruct SIS as (PRE&MEM&REG); unfold eval_scondition; simpl.
   erewrite eval_list_sval_inj; simpl; auto.
   eapply cond_valid_pointer_eq; eauto.
-Admitted.
+Qed.
 
 (** * symbolic execution of blocks *)
 
@@ -673,6 +668,12 @@ Its input parameter is the symbolic internal state of the branch.
 
 *)
 
+Definition sstate_bind {A} (o: option A) (k: A -> sstate): sstate
+ := match o with
+    | Some x => k x
+    | None => Sabort
+    end.
+
 Fixpoint sexec_rec ib sis (k: sistate -> sstate): sstate := 
   match ib with
   | BF fin _ => Sfinal sis (sexec_final_sfv fin sis)
@@ -680,7 +681,8 @@ Fixpoint sexec_rec ib sis (k: sistate -> sstate): sstate :=
   | Bnop _ => k sis
   | Bop op args res _ => k (sexec_op op args res sis)
   | Bload trap chunk addr args dst _ => k (sexec_load trap chunk addr args dst sis)
-  | Bstore chunk addr args src _ => k (sexec_store chunk addr args src sis)
+  | Bstore chunk addr args src _ => 
+    sstate_bind (sexec_store chunk addr args src sis) k
  (* composed instructions *)
   | Bseq ib1 ib2 =>
       sexec_rec ib1 sis (fun sis2 => sexec_rec ib2 sis2 k) 
@@ -688,7 +690,7 @@ Fixpoint sexec_rec ib sis (k: sistate -> sstate): sstate :=
       let args := list_sval_inj (List.map sis.(si_sreg) args) in
       let ifso := sexec_rec ifso sis k in
       let ifnot := sexec_rec ifnot sis k in
-      Scond cond args ifso ifnot
+      if lsvalive_dec args then Scond cond args ifso ifnot else Sabort
   end
   .
 
@@ -820,12 +822,14 @@ Proof.
   unfold abort_sistate; simpl; try tauto.
 Qed.
 
-Lemma sexec_store_preserves_abort ctx chunk addr args src sis:
-  abort_sistate ctx sis
-  -> abort_sistate ctx (sexec_store chunk addr args src sis).
+Lemma sexec_store_preserves_abort ctx chunk addr args src sis sis':
+  abort_sistate ctx sis ->
+  sexec_store chunk addr args src sis = Some sis' ->
+  abort_sistate ctx sis'.
 Proof.
+Admitted. (*
   intros; eapply set_smem_preserves_abort; eauto.
-Qed.
+Qed.*)
 
 Local Hint Resolve sexec_op_preserves_abort sexec_load_preserves_abort
   sexec_store_preserves_abort sem_sistate_exclude_abort: core.
@@ -838,13 +842,17 @@ Lemma sexec_exclude_abort ctx stk ib t s1: forall sis k
 Proof.
   induction ib; simpl; intros; eauto.
   - (* final *) inversion SEXEC; subst; eauto.
+  - (* store *) admit.
   - (* seq *)
     eapply IHib1; eauto.
     simpl. eauto.
   - (* cond *)
     inversion SEXEC; subst; eauto. clear SEXEC.
+(*
     destruct b; eauto.
 Qed.
+*)
+Admitted.
 
 Lemma set_sreg_abort ctx dst sv sis rs m:
   sem_sistate ctx sis rs m ->
@@ -891,19 +899,19 @@ Proof.
   tauto.
 Qed.
 
-Lemma sexec_store_abort ctx chunk addr args src sis rs m
+Lemma sexec_store_abort ctx chunk addr args src sis sis' rs m
  (EVAL: forall a, eval_addressing (cge ctx) (csp ctx) addr rs ## args = Some a -> Mem.storev chunk m a (rs # src) = None)
  (SIS: sem_sistate ctx sis rs m)
- :abort_sistate ctx (sexec_store chunk addr args src sis).
+ :sexec_store chunk addr args src sis = Some sis' -> abort_sistate ctx sis'.
 Proof.
+Admitted. (*
   eapply set_smem_abort; eauto.
   simpl. destruct SIS as (PRE&MEM&REG).
   erewrite eval_list_sval_inj; simpl; auto.
-  try_simplify_someHyps. (*
+  try_simplify_someHyps.
   intros; rewrite REG; autodestruct; try_simplify_someHyps.
 Qed.
 *)
-Admitted.
 
 Local Hint Resolve sexec_op_abort sexec_load_TRAP_abort sexec_store_abort sexec_final_sfv_exact: core.
 
