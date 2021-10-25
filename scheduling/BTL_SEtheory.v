@@ -382,6 +382,14 @@ Proof.
   + intros; erewrite H in *; eauto. try_simplify_someHyps.
 Qed.
 
+Lemma list_sval_inj_TRIV_alive args sis
+  (TRIV: forall r, sis_frame sis r)
+  :lsvalive (list_sval_inj (map sis args)).
+Proof.
+  induction args; simpl; intuition auto.
+Qed.
+Local Hint Resolve list_sval_inj_TRIV_alive: core.
+
 (** * Symbolic execution of final step *)
 Definition sexec_final_sfv (i: final) (sreg: reg -> sval): sfval := 
   match i with
@@ -427,6 +435,20 @@ Definition sfvalive sfv: Prop :=
   end
 .
 
+Lemma sfvalive_dec sfv: { sfvalive sfv } + { ~sfvalive sfv }.
+Proof.
+  induction sfv; simpl; intuition auto.
+  - simpl. destruct (svalive_dec a); intuition auto.
+    destruct (lsvalive_dec lsv); intuition auto.
+  - simpl. destruct (lsvalive_dec lsv); intuition auto.
+  - simpl. destruct (svalive_dec a); intuition auto.
+    destruct (lsvalive_dec l); intuition auto.
+  - simpl. destruct (lsvalive_dec l); intuition auto.
+  - destruct (svalive_dec sv); intuition auto.
+  - autodestruct; intuition auto.
+    destruct (svalive_dec s); intuition auto.
+Qed.
+
 Lemma sexec_final_sfv_correct (ctx: iblock_function_context) stk i sis t rs m s:
   sem_sistate (cc ctx) sis rs m ->
   final_step (cge (cc ctx)) stk (cf ctx) (csp (cc ctx)) rs m i t s ->
@@ -451,6 +473,15 @@ Admitted.
 
 Local Hint Constructors final_step: core.
 Local Hint Resolve eval_builtin_sargs_exact: core.
+
+Lemma sexec_final_sfv_TRIV_alive i sis
+  (TRIVFRAME: forall r, sis_frame sis r)
+  :sfvalive (sexec_final_sfv i sis).
+Proof.
+  destruct i; simpl; repeat (autodestruct; simpl); intuition (simpl; auto).
+  (* TODO: Bbuiltin *)
+Admitted.
+Local Hint Resolve sexec_final_sfv_TRIV_alive: core.
 
 Lemma sexec_final_sfv_exact (ctx: iblock_function_context) stk i sis t rs m s:
   sem_sistate (cc ctx) sis rs m ->
@@ -667,22 +698,27 @@ Parameter [k] is the continuation, i.e. the [sstate] construction that will be a
 Its input parameter is the symbolic internal state of the branch.
 
 *)
+Notation "'STBIND' X <- A 'IN' B" := (match A with Some X => B | None => Sabort end)
+         (at level 200, X name, A at level 100, B at level 200)
+         : option_monad_scope.
 
-Definition sstate_bind {A} (o: option A) (k: A -> sstate): sstate
- := match o with
-    | Some x => k x
-    | None => Sabort
-    end.
+Notation "'STASSERT' A 'IN' B" := (if A then B else Sabort)
+         (at level 200, A at level 100, B at level 200)
+         : option_monad_scope.
 
-Fixpoint sexec_rec ib sis (k: sistate -> sstate): sstate := 
+Fixpoint sexec_rec ib (sis:sistate) (k: sistate -> sstate): sstate := 
   match ib with
-  | BF fin _ => Sfinal sis (sexec_final_sfv fin sis)
+  | BF fin _ =>
+    let sfv := sexec_final_sfv fin sis in
+    STASSERT sfvalive_dec sfv IN
+    Sfinal sis sfv
   (* basic instructions *)
   | Bnop _ => k sis
   | Bop op args res _ => k (sexec_op op args res sis)
   | Bload trap chunk addr args dst _ => k (sexec_load trap chunk addr args dst sis)
   | Bstore chunk addr args src _ => 
-    sstate_bind (sexec_store chunk addr args src sis) k
+     STBIND sis' <- sexec_store chunk addr args src sis IN
+     k sis'
  (* composed instructions *)
   | Bseq ib1 ib2 =>
       sexec_rec ib1 sis (fun sis2 => sexec_rec ib2 sis2 k) 
@@ -690,7 +726,8 @@ Fixpoint sexec_rec ib sis (k: sistate -> sstate): sstate :=
       let args := list_sval_inj (List.map sis.(si_sreg) args) in
       let ifso := sexec_rec ifso sis k in
       let ifnot := sexec_rec ifnot sis k in
-      if lsvalive_dec args then Scond cond args ifso ifnot else Sabort
+      STASSERT lsvalive_dec args IN
+      Scond cond args ifso ifnot
   end
   .
 
@@ -700,16 +737,23 @@ Local Hint Constructors sem_sstate: core.
 Local Hint Resolve sexec_op_correct sexec_final_sfv_correct
                    sexec_load_correct sexec_store_correct sis_init_correct: core.
 
+Lemma intro_False_sem_sstate ctx stk t s st: False -> sem_sstate ctx stk t s st.
+  destruct 1.
+Qed.
+Local Hint Resolve intro_False_sem_sstate: core.
+
 Lemma sexec_rec_correct (ctx: iblock_function_context) stk t s ib rs m rs1 m1 ofin
   (ISTEP: iblock_istep (cge (cc ctx)) (csp (cc ctx)) rs m ib rs1 m1 ofin): forall sis k
   (SIS: sem_sistate (cc ctx) sis rs m)
+  (FRAME: forall r, sis_frame sis r)
   (CONT: match ofin with
          | None => forall sis', sem_sistate (cc ctx) sis' rs1 m1 -> sem_sstate ctx stk t s (k sis')
          | Some fin => final_step (cge (cc ctx)) stk (cf ctx) (csp (cc ctx)) rs1 m1 fin t s
          end),
   sem_sstate ctx stk t s (sexec_rec ib sis k).
 Proof.
-  induction ISTEP; simpl; try autodestruct; eauto.
+  induction ISTEP; simpl; try autodestruct; try_simplify_someHyps; eauto.
+  - (* final *) autodestruct; intuition eauto.
 (*
   (* condition *)
   all: intros;
@@ -724,10 +768,9 @@ Admitted.
 (* NB: each concrete execution can be executed on the symbolic state (produced from [sexec]) 
   (sexec is a correct over-approximation)
 *)
-Theorem sexec_correct (ctx: iblock_function_context) stk ib t s sinit:
+Theorem sexec_correct (ctx: iblock_function_context) stk ib t s:
   iblock_step (cge (cc ctx)) stk (cf ctx) (csp (cc ctx)) (crs0 (cc ctx)) (cm0 (cc ctx)) ib t s ->
-  sem_sistate (cc ctx) sinit (crs0 (cc ctx)) (cm0 (cc ctx)) ->
-  sem_sstate ctx stk t s (sexec ib sinit).
+  sem_sstate ctx stk t s (sexec ib sis_init).
 Proof.
   destruct 1 as (rs' & m' & fin & ISTEP & FSTEP). intros.
   eapply sexec_rec_correct; simpl; eauto.
@@ -842,7 +885,9 @@ Lemma sexec_exclude_abort ctx stk ib t s1: forall sis k
   False.
 Proof.
   induction ib; simpl; intros; eauto.
-  - (* final *) inversion SEXEC; subst; eauto.
+  - (* final *)
+     generalize SEXEC; clear SEXEC.
+     autodestruct; simpl; intros _ SEXEC; inv SEXEC; eauto. 
   - (* store *)
     destruct (sexec_store _ _ _ _ _) eqn:STORE; simpl in SEXEC.
     + apply CONT in SEXEC; try congruence.
