@@ -596,7 +596,7 @@ Proof.
   - simpl. intros (ALIVE1&ALIVE2). destruct SIS as (PRE&MEM&REG).
     rewrite Regmap.gss; simpl; auto.
     erewrite eval_list_sval_inj; simpl; auto.
-    intros. autodestruct; rewrite MEM, LOAD; auto.
+    rewrite MEM; simpl. autodestruct. rewrite LOAD; auto.
 Qed.
 
 (** We do not store a dead memory in order to avoid Mem.extends reasoning ! *)
@@ -747,7 +747,7 @@ Local Hint Resolve intro_False_sem_sstate: core.
 Lemma sexec_rec_correct (ctx: iblock_function_context) stk t s ib rs m rs1 m1 ofin
   (ISTEP: iblock_istep (cge (cc ctx)) (csp (cc ctx)) rs m ib rs1 m1 ofin): forall sis k
   (SIS: sem_sistate (cc ctx) sis rs m)
-  (FRAME: forall r, sis_frame sis r)
+  (TRIVFRAME: forall r, sis_frame sis r)
   (CONT: match ofin with
          | None => forall sis', sem_sistate (cc ctx) sis' rs1 m1 -> sem_sstate ctx stk t s (k sis')
          | Some fin => final_step (cge (cc ctx)) stk (cf ctx) (csp (cc ctx)) rs1 m1 fin t s
@@ -1252,10 +1252,10 @@ Proof.
   (P1 := fun sm => eval_smem (bcctx1 ctx) sm = eval_smem (bcctx2 ctx) sm); simpl in *; auto.
   + rewrite IHsv; clear IHsv. destruct (eval_list_sval _ _); auto.
     erewrite eval_operation_preserved; eauto.
-  + rewrite IHsv0; clear IHsv0. destruct (eval_list_sval _ _); auto.
-    erewrite eval_addressing_preserved;  eauto.
-    destruct (eval_addressing _ _ _ _); auto.
-    rewrite IHsv; auto.
+  + rewrite IHsv0; clear IHsv0. 
+    autodestruct; intros.
+    erewrite IHsv; do 2 autodestruct;
+    erewrite eval_addressing_preserved; eauto.
   + rewrite IHsv; clear IHsv. destruct (eval_sval _ _); auto.
     rewrite IHsv0; auto.
   + rewrite IHsv0; clear IHsv0. destruct (eval_list_sval _ _); auto.

@@ -103,14 +103,14 @@
   dead symbolic expressions is necessary:
 
                     { } 
-     y := loads[0];  versus  y := x;
+     y := loads[0];  versus  y := loads[x];
                    { y := y }
 
-     SJ res: { y := loads *0 }
-     IT res: { y := dead }
+     SJ res: { y := loads[0] }
+     IT res: { y := loads[dead] }
 
    where "loads" is KVX speculative load
-   such that "loads[0]" is Vundef.
+   such that "loads[0]" and "loads[dead]" are Some Vundef.
 
    We need to reject this invalid transformation.
 
@@ -201,25 +201,23 @@ Local Open Scope option_monad_scope.
 (** Semantics *)
 Fixpoint eval_sval ctx (sv: sval): option val :=
   match sv with
-  | Sdead _ => Some Vundef
+  | Sdead _ => None
   | Sinput r _ => Some ((crs0 ctx)#r)
   | Sop op l _ =>
      SOME args <- eval_list_sval ctx l IN
      eval_operation (cge ctx) (csp ctx) op args (cm0 ctx)
   | Sload sm trap chunk addr lsv _ =>
+      SOME args <- eval_list_sval ctx lsv IN
+      SOME m <- eval_smem ctx sm IN
       match trap with
       | TRAP =>
-          SOME args <- eval_list_sval ctx lsv IN
           SOME a <- eval_addressing (cge ctx) (csp ctx) addr args IN
-          SOME m <- eval_smem ctx sm IN
           Mem.loadv chunk m a
       | NOTRAP =>
-          SOME args <- eval_list_sval ctx lsv IN
-          match (eval_addressing (cge ctx) (csp ctx) addr args) with
+          match eval_addressing (cge ctx) (csp ctx) addr args with
           | None => Some Vundef
           | Some a =>
-              SOME m <- eval_smem ctx sm IN
-              match (Mem.loadv chunk m a) with
+              match Mem.loadv chunk m a with
               | None => Some Vundef
               | Some val => Some val
               end
@@ -308,6 +306,25 @@ Proof.
   destruct (lsvalive_dec lsv); intuition auto.
 Qed.
 
+Lemma neg_svalive_on_Vundef sv ge sp m:
+  ~(svalive sv) -> eval_sval (Bcctx ge sp (Regmap.init Vundef) m) sv = None.
+Proof.
+  induction sv using sval_mut with (P0 := fun lsv => ~lsvalive lsv -> eval_list_sval (Bcctx ge sp (Regmap.init Vundef) m) lsv = None)
+  (P1 := fun sm => ~smalive sm -> eval_smem (Bcctx ge sp (Regmap.init Vundef) m) sm = None); simpl in *; 
+   intuition auto.
+  + autodestruct; congruence.
+  + destruct (smalive_dec sm); intuition auto.
+    - rewrite H0; simpl; auto.
+    - rewrite H; simpl; repeat autodestruct.
+  + destruct (svalive_dec sv); intuition auto.
+    - rewrite H0; simpl; repeat autodestruct.
+    - rewrite H; simpl; repeat autodestruct; auto.
+  + destruct (smalive_dec sm); intuition auto.
+    - destruct (lsvalive_dec lsv); intuition auto.
+      * rewrite H0; simpl; repeat autodestruct.
+      * rewrite H; simpl; repeat autodestruct; auto.
+    - rewrite H; simpl; repeat autodestruct; auto.
+Qed.
 
 (** Operations on GIs *)
 
