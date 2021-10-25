@@ -51,104 +51,11 @@ Two possibility of branch duplications (e.g tail-duplication, loop unrolling, et
 
 Branch factorization should also be possible in BTL -> RTL pass. Example: revert "loop-unrolling".
 
-**IMPLEM NOTE:** a single verifier for RTL -> BTL and BTL -> RTL simulations, with a dupmap: BTL block-entries -> RTL nodes.
-
-
-**CURRENT STATUS** 
-
-- verifier: implemented and proved w.r.t match_iblock specification.
-- Proof:
-  - BTL -> RTL: done.
-  - RTL -> BTL: done.
-- Oracles:
-  - BTL -> RTL: TODO.
-  - RTL -> BTL: started.
-
-## Simulation modulo liveness and "Functional" semantics of BTL blocks
-
-L'approche suivie pour réaliser la simulation modulo liveness dans
-RTLpath est compliquée à adapter sur BTL.  En effet, un état
-symbolique RTLpath correspond à un état symbolique BTL très
-particulier: toutes les "feuilles" (les `Sfinal`) sont des `Sgoto`
-sauf éventuellement une.  Or, dans RTLpath, le traitement de l'info de
-liveness sur cette feuille particulière est très adhoc et laborieux
-(cf. le traitement de `pre_output_regs` dans RTLpathScheduler, etc).
-On n'a pas envie de généraliser cette usine à gaz.
-
-On cherche donc une façon plus abstraite de faire... On a l'idée de
-coder la "simulation modulo liveness" dans une "simulation
-less_def".  Ça peut rendre le cadre du test de simulation plus
-simple et plus général.
-
-**Idée_Informelle** à côté de la sémantique "à la RTL" pour BTL
-[BTLmatch.cfgsem], on définit une sémantique [BTL.fsem], où c'est
-juste "l'entrée dans un bloc" qui change de sémantique. Intuitivement,
-cette sémantique considère chaque bloc comme une sorte de
-fonction paramétrée par les `input_regs` et appelée uniquement en
-"tailcall" (via les "goto").  C'est ce qu'on va appeler la "functional
-semantics" de BTL (l'autre étant appelée qqchose comme "CFG semantics"
-?).
-
-Autrement dit, sur l'entrée dans un bloc pour un état (rs,m), on pourrait moralement
-commencer par mettre à Vundef tous les registres qui ne sont pas dans l'`input_regs`.
-
-**NOTE** cette idée de voir les blocs comme des "fonctions" correpond
-bien à la représentation "SSA" à la Appel/MLIR.  Donc cette sémantique
-peut servir de base pour un support de formes SSA (partielles ou
-totales) dans BTL.  Pour l'encodage de SSA, il suffira d'étendre le
-mécanisme d'initialisation du "rs0" d'un bloc avec un passage de
-paramètres.
-
-**REM** pour le test d'exécution symbolique, il semble plus adapté de
-mettre les Vundef juste à la fin de la transition (précédente) plutôt
-qu'au début (de la suivante): c'est d'ailleurs plus proche de la vision SSA.  
-
-En fait, on pourrait faire les deux (dans le détail, ça ne ferait pas
-exactement deux fois la même chose: par exemple, quand on sort sur un
-call ou un builtin, le résultat du call/builtin n'est jamais dans le
-liveout puisqu'il va être écrasé de toute façon pendant la transition,
-mais il peut être -- ou pas -- dans le livein de la transition
-suivante dans ce même bloc).
-
-Avoir une initialisation à Vundef en début de bloc permettrait de
-faire une analyse des expressions mal initialisées - par exemple à
-partir du bloc d'entrée de la fonction. Ça semble complémentaire de
-l'analyse de "liveout". Mais utilisable uniquement dans le cadre d'une
-combinaison "exécution symbolique"+"value analysis" (donc pas tout de suite).
-
-Donc, dans un premier temps, la BTL.fsem encode/abstrait la notion de
-"liveout" pour le test d'exécution symbolique.  Les définitions des
-deux sémantiques (symbolique et "functional") se font donc en
-simultanée.
-
-**STATUS**
-
-DONE.
-
-## "Basic" symbolic execution / symbolic simulation
-
-We will implement a "basic" (e.g without rewriting rules) simulation test for BTL.fsem. 
-Dans un premier temps: pas besoin de "less_undef lockstep", on peut se contenter de tester l'égalité des registres de chaque côté: les registres hors liveout seront égaux à Vundef de chaque côté.
-
-**STATUS**
-
-- BTL_SEtheory: DONE
- - model of symbolic execution in Continuation-Passing Style for BTL with "correctness" and "completness" thms wrt BTL.fsem
- - high-level specification [sstate_simu] of "symbolic simulation" over iblocks (wrt BTL.fsem).
-
-- BTL_SEsimuref.v: DONE (raffinement de la notion d'état symbolique)
-
-- BTL_Schedulerproof: DONE (preuve que les simulations symboliques locales de blocks/blocks garantissent la simulation globale du programme pour BTL.fsem).
-
-**TODO**
-
-implem du hash-consing.
-
 ## Port of RTLpath optimizations to BTL
 
-- Generalize superblock scheduling for a notion of "extended-blocks" such that each instruction of a block, except the block entry, has a single predecessor in the block. 
-- Port rewriting rules of RTLpath.
+- Superblock scheduling + Port rewriting rules of RTLpath: **DONE**
 - Justus's "poor man SSA" + if-lifting.
+- Generalize superblock scheduling for a notion of "extended-blocks" such that each instruction of a block, except the block entry, has a single predecessor in the block. 
 
 ## Efficient comparison (guided by oracles) of "if-then-else" sequences.
 
@@ -350,32 +257,6 @@ Au final, on obtient deux BDD identiques sur cet exemple (sans explosion combina
 
 **Rem** les mécanismes de propagation/réécritures décrits ci-dessus peuvent être aussi très utile pour la simulation symbolique modulo invariants (cf. ci-dessous) !
 
-## Peut-on coder l'égalité modulo liveness comme un cas simple d'invariant symbolique (et faire la vérif de liveneness par execution symbolique) ?
-
-On peut peut-être simplifier le cadre actuel pour rendre l'intégration des invariants symboliques plus facile !! Une piste à creuser...
-
-Si la sémantique `BTL.fsem` a permis de rendre l'architecture un peu plus modulaire (mais sans vraiment simplifier sur le fond). 
-Elle ne simplifie pas vraiment l'intégration de la liveness avec les invariants.
-Une approche qui pourrait réellement simplifier: voir le raisonnement modulo liveness comme un cas particulier d'invariant symbolique. 
-
-**Idée** pour tout chemin d'exécution passant de `pc` et `pc'`, on ramène la simulation modulo liveness de `ib1` par `ib2` au test:
-    
-    [ib1;str_inputs(pc')] lessdef [str_inputs(pc);ib2]
-    
-**Avantages possibles**
-
-- plus de verif de liveness spécifique.
-- plus de sémantique `BTL.fsem`
-- les `str_inputs` ne seraient plus dans l'exécution symbolique, mais dans le test de simulation: ça évite les difficultés sur les jumptables.
-
-Par contre, il faut réintroduire une preuve `lessdef` modulo liveness dans `BTL_Schedulerproof`.
-
-### Plan d'implem. incrémentale (dans une branche)
-
-1. Repartir d'une version de BTL sans info de liveness pour simplifier au maximum!! (ie on supprime la semantique fsem et on repart sur cfgsem).
-2. Introduire la preuve `lessdef` modulo liveness dans `BTL_Schedulerproof` en *supposant* qu'on a le test de simulation symbolique qui nous arrange. 
-   L'idée est de dégager des conditions suffisantes sur le test de simulation symbolique.
-3. Réaliser le test de simulation symbolique.
 
 ## Symbolic Invariants at block entry
 
@@ -426,13 +307,12 @@ Ci-dessus `ib1[TRANSFER]` dit qu'on a appliqué `TRANSFER(pc')` sur chacune des 
 
 **REM** pour que ce soit correct, il faut sans doute vérifier une condition du style `ok(ib1) => ok(ib1[TRANSFER])`...
 
-### Comment gérer le cas des registres résultat de call et builtin ?
-
-Rem: c'est la gestion de ces cas particuliers qui conduit à la notion de `pre_output_regs` (ou `BTL.pre_input`) dans la verif de la simulation modulo liveness.
-On va retrouver ça dans la verif de la simulation modulo invariants symboliques.
-Mais pas évident à éviter. 
+### THÉORIE EN COURS DE DEV:
 
 Concrètement, on ne pourra pas mettre d'invariant qui porte sur le résultat d'un call ou d'un builtin (à part un pur renommage de registre).
+- Les invariants = affectations symboliques des variables sources vers les variables cibles.
+- La vérif de liveness est intégrée à l'exécution symbolique, pendant celle du block cible.
+- On a introduit une valeur spéciale SDead pour éviter d'avoir à manipuler des (option sval) ce qui complique la BTL_SEtheory...
 
 ### GENERALISATION (What comes next ?)
 

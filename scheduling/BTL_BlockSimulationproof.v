@@ -156,9 +156,10 @@ Proof.
         econstructor.
         simpl. econstructor.
         eauto. eauto.
+(*
         intros r; simpl in SREG; congruence.
         
-      intuition eauto.
+      intuition eauto. *)
 Admitted.
 
 (* TODO: for clarity,
@@ -210,7 +211,7 @@ Theorem eqlive_sstates_ssem stk1 stk2 st st' s t:
 Proof.
   intros SIMU SST1 STACKS MF. inversion MF.
   exploit sem_sstate_run; eauto.
-  intros (frame & sis1 & sfv1 & rs1 & m & SOUT1 & SIS1 & SF).
+  intros (sis1 & sfv1 & rs1 & m & SOUT1 & SIS1 & SF).
   exploit sem_si_ok; eauto. intros SOK.
   exploit SIMU; simpl; eauto.
   intros (sis2 & sfv2 & SOUT2 & SSIMU & SFVSIM).
@@ -222,7 +223,7 @@ Proof.
   set (EQSFV2:=sfv2).
   inversion EQSFV; subst; inversion SF; subst.
   - (* goto *)
-    exploit (run_sem_sstate (Bfctx f2 (bcctx2 ctx)) st' frame sis2 EQSFV2); eauto.
+    exploit (run_sem_sstate (Bfctx f2 (bcctx2 ctx)) st' sis2 EQSFV2); eauto.
     + econstructor.
     + intros SST2.
  
@@ -333,8 +334,7 @@ Proof.
   simpl. intros (s3 & STEP2 & EQLIVE2).
   exists s3; split; eauto.
   eapply match_states_eqlive; eauto.
-  (* OK: on pourra prouver ça par transitivité depuis EQLIVE2. *)
-Admitted.
+Qed.
 
 End SYMBOLIC_CTX.
 

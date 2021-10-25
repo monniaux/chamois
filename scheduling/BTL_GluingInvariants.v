@@ -27,12 +27,12 @@
   Example of invalid liveness checking: {} y := x+1 {y}
      input GI: { }  output GI: { y := y }
      SJ res: { y := x+1 } 
-     IT res: { y := dead+1 }
+     IT res: { y := dead+1 }  REJECTED
 
-  Example of valid liveness checking: {} y := x+1 {}
+  Example of invalid liveness checking: {} y := x+1 {}
      input GI: { }  output GI: { }
      SJ res: { } 
-     IT res: { y := dead+1 }
+     IT res: { y := dead+1 }  REJECTED
 
   Example of valid renaming:  
                { y := x }
@@ -46,7 +46,7 @@
      y := x + 1     versus    z := y + 1
                { z := y }
      SJ res: { z := x + 1} 
-     IT res: { z := dead+1 }
+     IT res: { z := dead+1 } REJECTED
 
   Example of invalid renaming (but with good liveness info):
                { y := x }
@@ -56,15 +56,7 @@
      IT res: { z := x }
 
 
-  Example of invalid transformation (with bad liveness info):
-
-            { } 
-     y := x        ;    versus   y := z
-            { y := y }
-     SJ res: { y := x }
-     IT res: { y := dead }
-
-  Example of valid transformation (dead code elimination):
+  Example of valid transformation:
 
             { x := x } 
      y := load [x];    versus z := load[x]
@@ -80,7 +72,7 @@
      y := x        ;    versus   y := x
             { y := y }
      SJ res: { ok(load[z1]);  y := x }
-     IT res: { ok(load[dead]); y := x }
+     IT res: { ok(load[dead]); y := x } REJECTED
 
   Example of valid transformation (dead code elimination):
 
@@ -91,6 +83,52 @@
 
      SJ res: { ok(load[z1]);  y := x }
      IT res: { y := x }
+
+
+  Example of weird but valid transformation:
+
+              { x } 
+     y := x  versus  y := x+1
+            { y := x+1 }
+
+     SJ res: { y := x+1 }
+     IT res: { y := x+1 }
+
+  Rem: this transformation simply considers 
+  that the "y" on the source code is dead
+  and use "y" as a precomputation on the target code.
+
+
+  Example explaining while syntactic rejection of 
+  dead symbolic expressions is necessary:
+
+                    { } 
+     y := loads[0];  versus  y := x;
+                   { y := y }
+
+     SJ res: { y := loads *0 }
+     IT res: { y := dead }
+
+   where "loads" is KVX speculative load
+   such that "loads[0]" is Vundef.
+
+   We need to reject this invalid transformation.
+
+   The issue in this example: 
+     the symbolic states in results only differ in the syntax
+     but they are equivalent in the semantics !
+
+
+  Example: liveness check may now use rewriting rules !
+
+                    {  }
+      y := x-x      versus   y := 0
+                    { y := y }
+      with a rewriting rule:  x-x -> 0
+
+      SJ res: { y := 0 }
+      IT res: { y := 0 }
+
 
 
 *)
@@ -222,6 +260,43 @@ Proof.
 Qed.
 Local Hint Resolve valid_pointer_preserv: core.
 
+
+(** Symbolic values not containing "Sdead" syntactically *)
+Fixpoint svalive (sv: sval): Prop :=
+  match sv with
+  | Sdead _ => False
+  | Sinput _ _ => True
+  | Sop _ l _ =>
+     lsvalive l
+  | Sload sm _ _ _ lsv _ =>
+     smalive sm /\ lsvalive lsv
+  end
+with lsvalive (lsv: list_sval): Prop :=
+  match lsv with
+  | Snil _ => True
+  | Scons sv lsv' _ =>
+    svalive sv /\ lsvalive lsv'
+  end
+with smalive (sm: smem): Prop :=
+  match sm with
+  | Sinit _ => True
+  | Sstore sm _ _ lsv srce _ =>
+     smalive sm /\ lsvalive lsv /\ svalive srce
+  end.
+
+Scheme sval_mutT := Induction for sval Sort Type
+with list_sval_mutT := Induction for list_sval Sort Type
+with smem_mutT := Induction for smem Sort Type.
+
+(* svalive is decidable, but its cost is prohibitive, for use in the implementation *)
+Lemma svalive_dec (sv: sval): { svalive sv } + { ~svalive sv }.
+Proof.
+  induction sv using sval_mutT with (P0 := fun lsv =>  { lsvalive lsv } + { ~lsvalive lsv })
+  (P1 := fun sm => { smalive sm } + { ~smalive sm } ); simpl in *; intuition auto.
+Qed.
+
+(** Operations on GIs *)
+
 Definition gi_empty: glueinv := (@PTree.empty _).
 
 Definition gm_apply (gm: gluemap) (pc: node) :=
@@ -277,28 +352,6 @@ Proof.
   intros r sv EQ.
   rewrite (ONLY r sv); simpl; eauto.
 Qed.
-
-Fixpoint svalive (sv: sval): Prop :=
-  match sv with
-  | Sdead _ => False
-  | Sinput _ _ => True
-  | Sop _ l _ =>
-     lsvalive l
-  | Sload sm _ _ _ lsv _ =>
-     smalive sm /\ lsvalive lsv
-  end
-with lsvalive (lsv: list_sval): Prop :=
-  match lsv with
-  | Snil _ => True
-  | Scons sv lsv' _ =>
-    svalive sv /\ lsvalive lsv'
-  end
-with smalive (sm: smem): Prop :=
-  match sm with
-  | Sinit _ => True
-  | Sstore sm _ _ lsv srce _ =>
-     smalive sm /\ lsvalive lsv /\ svalive srce
-  end.
 
 
 Fixpoint svfree (sv: sval) (r:reg): Prop :=
