@@ -469,7 +469,7 @@ Proof.
     eapply eval_builtin_sargs_correct; eauto. *)
   + (* Bjumptable *) intros. eapply exec_Sjumptable; eauto.
     rewrite REG; congruence.
-Admitted.
+Qed.
 
 Local Hint Constructors final_step: core.
 Local Hint Resolve eval_builtin_sargs_exact: core.
@@ -485,15 +485,18 @@ Local Hint Resolve sexec_final_sfv_TRIV_alive: core.
 
 Lemma sexec_final_sfv_exact (ctx: iblock_function_context) stk i sis t rs m s:
   sem_sistate (cc ctx) sis rs m ->
-  sem_sfval ctx stk (sexec_final_sfv i sis) rs m t s
-  -> final_step (cge (cc ctx)) stk (cf ctx) (csp (cc ctx)) rs m i t s.
+  sem_sfval ctx stk (sexec_final_sfv i sis) rs m t s ->
+  sfvalive (sexec_final_sfv i sis) ->
+  final_step (cge (cc ctx)) stk (cf ctx) (csp (cc ctx)) rs m i t s.
 Proof.
   intros (PRE&MEM&REG).
-  destruct i; simpl; intros LAST; inv LAST; eauto.
+  destruct i; simpl; intros LAST; inv LAST; simpl in *; intuition eauto.
   + (* Breturn *)
-    enough (v=regmap_optget res Vundef rs) as ->; eauto.
-(* TODO
-    destruct res; simpl in *; try congruence.
+    destruct res as [res|].
+    - erewrite REG in *; try_simplify_someHyps.
+      intros; fold (regmap_optget (Some res) Vundef rs); eauto.
+    - try_simplify_someHyps.
+      fold (regmap_optget None Vundef rs); eauto.
   + (* Bcall *)
     erewrite eval_list_sval_inj in *; try_simplify_someHyps.
     intros; eapply exec_Bcall; eauto.
@@ -506,9 +509,8 @@ Proof.
     rewrite REG in * |- ; auto.
   + (* Bjumptable *)
     eapply exec_Bjumptable; eauto.
-    congruence.
-*)
-Admitted.
+    erewrite REG in *; try_simplify_someHyps.
+Qed.
 
 (** * symbolic execution of basic instructions *)
 
