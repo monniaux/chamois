@@ -484,7 +484,7 @@ Qed.
 
 (* * Comparing BTL semantics modulo [eqlive_regs]. *)
 
-Definition eqlive_reg (frame: Regset.elt -> Prop) (rs1 rs2: regset): Prop :=
+Definition eqlive_reg (frame: reg -> Prop) (rs1 rs2: regset): Prop :=
  forall r, (frame r) -> rs1#r = rs2#r.
 
 Inductive eqlive_stackframes: stackframe -> stackframe -> Prop :=
@@ -506,6 +506,59 @@ Inductive eqlive_states: state -> state -> Prop :=
   | eqlive_states_return st1 st2 v m
       (STACKS: list_forall2 eqlive_stackframes st1 st2):
       eqlive_states (Returnstate st1 v m) (Returnstate st2 v m).
+
+
+Lemma eqlive_reg_update (alive: reg -> Prop) rs1 rs2 r v: eqlive_reg (fun r1 => r1 <> r /\ alive r1) rs1 rs2 -> eqlive_reg alive (rs1 # r <- v) (rs2 # r <- v).
+Proof.
+  unfold eqlive_reg; intros EQLIVE r0 ALIVE.
+  destruct (Pos.eq_dec r r0) as [H|H].
+  - subst. rewrite! Regmap.gss. auto.
+  - rewrite! Regmap.gso; auto.
+Qed.
+
+Lemma eqlive_reg_update_gso alive rs1 rs2 res r: forall v : val,
+  eqlive_reg alive rs1 # res <- v rs2 # res <- v ->
+  res <> r -> alive r ->
+  rs1 # r = rs2 # r.
+Proof.
+  intros v REGS NRES INR. unfold eqlive_reg in REGS.
+  specialize REGS with r. apply REGS in INR.
+  rewrite !Regmap.gso in INR; auto.
+Qed.
+
+Lemma eqlive_reg_monotonic (alive1 alive2: reg -> Prop) rs1 rs2: eqlive_reg alive2 rs1 rs2 -> (forall r, alive1 r -> alive2 r) ->  eqlive_reg alive1 rs1 rs2.
+Proof.
+  unfold eqlive_reg; intuition.
+Qed.
+
+Lemma eqlive_reg_list (alive: reg -> Prop) args rs1 rs2: eqlive_reg alive rs1 rs2 -> (forall r, List.In r args -> (alive r)) -> rs1##args = rs2##args.
+Proof.
+  induction args; simpl; auto.
+  intros EQLIVE ALIVE; rewrite IHargs; auto.
+  unfold eqlive_reg in EQLIVE.
+  rewrite EQLIVE; auto.
+Qed.
+
+Lemma eqlive_reg_refl alive rs: eqlive_reg alive rs rs.
+Proof.
+  intros r; auto.
+Qed.
+Global Hint Resolve eqlive_reg_refl: core.
+
+Lemma eqlive_reg_trans alive rs1 rs2 rs3: eqlive_reg alive rs1 rs2 -> eqlive_reg alive rs2 rs3 -> eqlive_reg alive rs1 rs3.
+Proof.
+  unfold eqlive_reg; intros H1 H2 r ALIVE. rewrite H1; eauto.
+Qed.
+
+Lemma find_function_eqlive ge alive ros rs1 rs2:
+  eqlive_reg alive rs1 rs2 ->
+  (forall r, ros = inl r -> alive r) ->
+  find_function ge ros rs1 = find_function ge ros rs2.
+Proof.
+  intros EQLIVE.
+  destruct ros; simpl; auto.
+  intros H; erewrite (EQLIVE r); eauto.
+Qed.
 
 (* * Comparing BTL semantics modulo [regs_lessdef].
 
