@@ -13,6 +13,71 @@ Proof.
   intros. eapply match_transform_partial_program_contextual; eauto.
 Qed.
 
+Local Hint Resolve match_gi_eqlive: core.
+
+Lemma eqlive_match_stackframes pge b stf1 stf2 stf3:
+  match_stackframes pge b stf1 stf2 -> eqlive_stackframes stf2 stf3 -> match_stackframes pge b stf1 stf3.
+Proof.
+  destruct 1; intros MS; inv MS; try econstructor; eauto.
+  inv TRANSF. rewrite frame_tree_ok in EQUIV.
+  autodestruct; intros; eauto.
+  (* TODO *)
+Admitted.
+
+Lemma eqlive_match_stack pge b stk1 stk2:
+  list_forall2 (match_stackframes b pge) stk1 stk2 -> 
+  forall stk3, list_forall2 eqlive_stackframes stk2 stk3 -> 
+  list_forall2 (match_stackframes b pge) stk1 stk3.
+Proof.
+  induction 1; intros stk3 MS; inv MS; econstructor; eauto.
+  eapply eqlive_match_stackframes; eauto.
+Qed.
+
+Local Hint Resolve eqlive_match_stack: core.
+
+Lemma match_states_eqlive pge b sE sEI sIE:
+  match_states pge b sE sEI ->
+  eqlive_states sEI sIE ->
+  match_states pge b sE sIE.
+Proof.
+  intros MS EQUIV; inv MS; inv EQUIV;
+  try (econstructor; eauto; fail).
+  inversion TRANSF. rewrite frame_tree_ok in EQUIV0.
+  econstructor; eauto.
+  autodestruct; eauto.
+  admit. (* TODO: transitivity of eqlive_reg *)
+Admitted.
+
+Lemma match_stackframes_split pge stk1 stk2:
+  match_stackframes pge true stk1 stk2 ->
+  exists stk1I,
+    eqlive_stackframes stk1 stk1I
+    /\ match_stackframes pge false stk1I stk2.
+Proof.
+  destruct 1.
+  exists (Stackframe res f sp pc rs2); split.
+  +  inv TRANSF; intros; econstructor; eauto. 
+    - admit.
+    - admit.
+  + econstructor; eauto. 
+    unfold eqlive_reg; simpl; auto.
+Admitted.
+
+Lemma list_forall_match_stackframes_split pge stk1 stk2:
+  list_forall2 (match_stackframes pge true) stk1 stk2 ->
+  exists stk1I, 
+    list_forall2 eqlive_stackframes stk1 stk1I
+    /\ list_forall2 (match_stackframes pge false) stk1I stk2.
+Proof.
+  induction 1.
+  - repeat (econstructor; eauto).
+  - exploit match_stackframes_split; eauto.
+    intros (st & EQ & MATCH).
+    destruct IHlist_forall2 as (stk1I & EQ1I & MATCH1I).
+    repeat (econstructor; eauto).
+Qed.
+
+
 Section PRESERVATION.
 
 Variable prog: program.
@@ -106,60 +171,6 @@ Proof.
   intros. inv H0. inv H. inv STACKS. constructor.
 Qed.
 
-(*
-Lemma match_stackframes_with_gi stk1 stk2:
-  match_stackframes pge true stk1 stk2 ->
-  match_stackframes pge false stk1 stk2.
-Proof.
-  intros. inv H; econstructor; eauto.
-  inv TRANSF; intros. rewrite frame_tree_ok.
-  unfold match_gi in HMATCH. unfold eqlive_reg.
-  unfold build_frame; intros.
-  rewrite <- HMATCH.
-Qed.
-
-Lemma list_forall_match_stackframes_with_gi stk1 stk2:
-  list_forall2 (match_stackframes pge true) stk1 stk2 ->
-  list_forall2 (match_stackframes pge true) stk1 stk2.
-Proof.
-  induction 1; econstructor; auto.
-Qed.
-
-Hint Resolve match_stackframes_with_gi list_forall_match_stackframes_with_gi: core.
- *)
-(*
-Lemma eqlive_match_stackframes stf1 stf2 stf3:
-  match_stackframes pge true stf1 stf2 -> match_stackframes pge false stf2 stf3 -> match_stackframes pge true stf1 stf3.
-Proof.
-  destruct 1. intros MS; inv MS; try econstructor; eauto.
-  inv TRANSF. rewrite frame_tree_ok in EQUIV.
-  intros; eapply match_gi_eqlive; eauto.
-Qed.
-
-Lemma eqlive_match_stack stk1 stk2:
-  list_forall2 (match_stackframes pge true) stk1 stk2 -> 
-  forall stk3, list_forall2 eqlive_stackframes stk2 stk3 -> 
-  list_forall2 (match_stackframes pge true) stk1 stk3.
-Proof.
-  induction 1; intros stk3 MS; inv MS; econstructor; eauto.
-  eapply eqlive_match_stackframes; eauto.
-Qed.
-
-Hint Resolve match_gi_eqlive eqlive_match_stack: core.
- *)
-Lemma match_states_eqlive sE sEI sIE:
-  match_states pge true sE sEI ->
-  match_states pge false sEI sIE ->
-  match_states pge true sE sIE.
-Proof.
-  intros. inv H; inv H0.
-  econstructor; eauto.
-  inversion TRANSF. rewrite frame_tree_ok in HMATCH0.
-  unfold match_gi in *; intros. rewrite <- HMATCH0.
-  - apply HMATCH; assumption.
-  - unfold build_frame; congruence.
-Qed.
-
 Section SYMBOLIC_CTX.
 
 Variables f1 f2: function.
@@ -217,7 +228,7 @@ Admitted.
 Theorem eqlive_sstates_ssem stk1 stk2 st st' s t:
   eqlive_sstates ctx st st' ->
   sem_sstate (Bfctx f1 (bcctx1 ctx)) stk1 t s st ->
-  list_forall2 (match_stackframes pge true) stk1 stk2 ->
+  list_forall2 (match_stackframes pge false (* TODO: true is probably needed here *)) stk1 stk2 -> 
   match_function gm f1 f2 ->
   exists s',
     sem_sstate (Bfctx f2 (bcctx2 ctx)) stk2 t s' st'
@@ -241,12 +252,10 @@ Proof.
     + econstructor.
     + intros SST2; eexists; split; eauto.
       econstructor; eauto.
-      * simpl. rewrite frame_tree_ok.
-        unfold eqlive_reg in *; intros.
-        rewrite EQLIVE; trivial.
-Admitted.
-(*
-    repeat (econstructor; eauto).
+      simpl. rewrite frame_tree_ok.
+      unfold eqlive_reg in *; intros.
+      rewrite EQLIVE; trivial.
+      admit. (* morally ok, even if it is not yet clear how we get the info *)
   - (* call *)
     exploit sfind_function_preserved; eauto. intros (fd' & SFIND & FUND).
     exploit (run_sem_sstate (Bfctx f2 (bcctx2 ctx)) st' sis2 EQSFV2); eauto.
@@ -256,6 +265,7 @@ Admitted.
     + intros SST2. eexists; split; eauto.
       econstructor; simpl; eauto.
       * repeat (econstructor; eauto).
+        admit.
       * apply transf_fundef_correct; auto.
   - (* tailcall *)
     exploit sfind_function_preserved; eauto. intros (fd' & SFIND & FUND).
@@ -279,12 +289,14 @@ Admitted.
         eapply senv_preserved.
     + intros SST2. eexists; split; eauto.
       econstructor; simpl; eauto.
+      admit.
   - (* jumptable *)
     exploit (run_sem_sstate (Bfctx f2 (bcctx2 ctx)) st' sis2 EQSFV2); eauto.
     + econstructor; eauto.
       simpl; rewrite <- VAL; auto.
     + intros SST2. eexists; split; eauto.
       econstructor; simpl; eauto.
+      admit.
   - (* return *)
     exploit (run_sem_sstate (Bfctx f2 (bcctx2 ctx)) st' sis2 EQSFV2); eauto.
     + econstructor; eauto.
@@ -293,8 +305,8 @@ Admitted.
         simpl; rewrite <- SIMU0; auto.
     + intros SST2. eexists; split; eauto.
       econstructor; simpl; eauto.
-Qed.
- *)
+Admitted.
+
 (** Simulation diagram:
 
   [sS, stS, rs0, m0] ---------------------------------> [sI, stI, rsI, m0]
@@ -340,6 +352,8 @@ Proof.
   exploit match_sstates_correct; eauto.
   intros (sEI & SST_sEI & MS_E_EI).
   exploit eqlive_sstates_ssem; eauto.
+  (* TODO *) admit. (* we need to prove the existence of such a stack frame here *)
+(*
   intros (sIE & SST_sIE & EQLIVE1).
   exploit match_states_eqlive; eauto.
   intros MS_E_IE; simpl in *.
@@ -351,6 +365,8 @@ Proof.
   exists s3; split; eauto.
   eapply match_states_eqlive; eauto.
 Qed.
+*)
+Admitted.
 
 End SYMBOLIC_CTX.
 
@@ -359,11 +375,11 @@ Lemma iblock_step_simulation stk1 stk2 f1 f2 sp rs1 rs2 m ibf1 t s1 pc gm
   (PC: (fn_code f1) ! pc = Some ibf1)
   (MF: match_function gm f1 f2)
   (MATCHGI: match_gi (Bcctx pge sp rs1 m) (gm pc) rs2)
-  (STACKS: list_forall2 (match_stackframes pge) stk1 stk2)
+  (STACKS: list_forall2 (match_stackframes pge true) stk1 stk2)
   :exists ibf2 s2,
     (fn_code f2) ! pc = Some ibf2
     /\ iblock_step tpge stk2 f2 sp rs2 m ibf2.(entry) t s2
-    /\ match_states pge s1 s2.
+    /\ match_states pge true s1 s2.
 Proof.
   exploit match_sexec_ok; eauto. 
   unfold match_sexec.
@@ -379,10 +395,10 @@ Local Hint Constructors step: core.
 
 Theorem step_simulation s1 s1' t s2
   (STEP: step pge s1 t s1')
-  (MS: match_states pge s1 s2)
+  (MS: match_states pge true s1 s2)
   :exists s2',
     step tpge s2 t s2'
-  /\ match_states pge s1' s2'.
+  /\ match_states pge true s1' s2'.
 Proof.
   destruct STEP as [stack ibf f sp n rs m t s PC STEP | | | ]; inv MS.
   - (* iblock *)
@@ -413,7 +429,7 @@ Qed.
 Theorem transf_program_correct:
   forward_simulation (sem prog) (sem tprog).
 Proof.
-  eapply forward_simulation_step with (match_states pge); simpl; eauto. (* lock-step with respect to match_states *)
+  eapply forward_simulation_step with (match_states pge true); simpl; eauto. (* lock-step with respect to match_states *)
   - eapply senv_preserved.
   - eapply transf_initial_states.
   - eapply transf_final_states.
