@@ -334,7 +334,6 @@ Theorem match_sexec_correct stk1 stk2 ibf1 ibf2 stEI gi rsI sE t
 Proof.
   unfold eqlive_sstates in SIMU.
   exploit (sexec_correct (Bfctx f1 (bcctx1 ctx))); simpl; eauto.
-  { instantiate (1:=sis_init); repeat econstructor. }
   generalize MSS; clear MSS.
   generalize (sexec (entry ibf1) sis_init).
   intros stE MSS SST_sE.
