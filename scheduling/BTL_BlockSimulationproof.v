@@ -85,7 +85,7 @@ Qed.
 
 Theorem transf_initial_states:
   forall s1, initial_state prog s1 ->
-  exists s2, initial_state tprog s2 /\ match_states pge s1 s2.
+  exists s2, initial_state tprog s2 /\ match_states pge true s1 s2.
 Proof.
   intros. inv H.
   exploit function_ptr_preserved; eauto. intros (tf & FIND &  TRANSF).
@@ -101,9 +101,63 @@ Proof.
 Qed.
 
 Lemma transf_final_states s1 s2 r:
-  match_states pge s1 s2 -> final_state s1 r -> final_state s2 r.
+  match_states pge true s1 s2 -> final_state s1 r -> final_state s2 r.
 Proof.
   intros. inv H0. inv H. inv STACKS. constructor.
+Qed.
+
+(*
+Lemma match_stackframes_with_gi stk1 stk2:
+  match_stackframes pge true stk1 stk2 ->
+  match_stackframes pge false stk1 stk2.
+Proof.
+  intros. inv H; econstructor; eauto.
+  inv TRANSF; intros. rewrite frame_tree_ok.
+  unfold match_gi in HMATCH. unfold eqlive_reg.
+  unfold build_frame; intros.
+  rewrite <- HMATCH.
+Qed.
+
+Lemma list_forall_match_stackframes_with_gi stk1 stk2:
+  list_forall2 (match_stackframes pge true) stk1 stk2 ->
+  list_forall2 (match_stackframes pge true) stk1 stk2.
+Proof.
+  induction 1; econstructor; auto.
+Qed.
+
+Hint Resolve match_stackframes_with_gi list_forall_match_stackframes_with_gi: core.
+ *)
+(*
+Lemma eqlive_match_stackframes stf1 stf2 stf3:
+  match_stackframes pge true stf1 stf2 -> match_stackframes pge false stf2 stf3 -> match_stackframes pge true stf1 stf3.
+Proof.
+  destruct 1. intros MS; inv MS; try econstructor; eauto.
+  inv TRANSF. rewrite frame_tree_ok in EQUIV.
+  intros; eapply match_gi_eqlive; eauto.
+Qed.
+
+Lemma eqlive_match_stack stk1 stk2:
+  list_forall2 (match_stackframes pge true) stk1 stk2 -> 
+  forall stk3, list_forall2 eqlive_stackframes stk2 stk3 -> 
+  list_forall2 (match_stackframes pge true) stk1 stk3.
+Proof.
+  induction 1; intros stk3 MS; inv MS; econstructor; eauto.
+  eapply eqlive_match_stackframes; eauto.
+Qed.
+
+Hint Resolve match_gi_eqlive eqlive_match_stack: core.
+ *)
+Lemma match_states_eqlive sE sEI sIE:
+  match_states pge true sE sEI ->
+  match_states pge false sEI sIE ->
+  match_states pge true sE sIE.
+Proof.
+  intros. inv H; inv H0.
+  econstructor; eauto.
+  inversion TRANSF. rewrite frame_tree_ok in HMATCH0.
+  unfold match_gi in *; intros. rewrite <- HMATCH0.
+  - apply HMATCH; assumption.
+  - unfold build_frame; congruence.
 Qed.
 
 Section SYMBOLIC_CTX.
@@ -137,16 +191,14 @@ Proof.
     intros; exploit function_ptr_preserved; eauto.
 Qed.
 
-Hint Constructors match_states: core.
-
 Lemma match_sstates_correct stk1 stk2 t stE stEI sE
   (MSS: match_sstates gm stE stEI)
   (SST: sem_sstate (Bfctx f1 (bcctx1 ctx)) stk1 t sE stE)
-  (STACKS: list_forall2 (match_stackframes pge) stk1 stk2)
+  (STACKS: list_forall2 (match_stackframes pge true) stk1 stk2)
   (MF: match_function gm f1 f2):
   exists sEI,
   sem_sstate (Bfctx f1 (bcctx1 ctx)) stk1 t sEI stEI
-  /\ match_states pge sE sEI.
+  /\ match_states pge true sE sEI.
 Proof.
   inv MSS.
   - inv GISFV; inv SST;
@@ -162,52 +214,14 @@ Proof.
       intuition eauto. *)
 Admitted.
 
-(* TODO: for clarity,
-  move eqlive_match_stackframes, eqlive_match_stack, and match_states_eqlive
-  out of the section PRESERVATION.
-
-  e.g: in BTL_BlockSimulation or above the section
-
-*)
-Lemma eqlive_match_stackframes stf1 stf2 stf3:
-  match_stackframes pge stf1 stf2 -> eqlive_stackframes stf2 stf3 -> match_stackframes pge stf1 stf3.
-Proof.
-  destruct 1; intros MS; inv MS; try econstructor; eauto.
-  inv TRANSF. rewrite frame_tree_ok in EQUIV.
-  intros; eapply match_gi_eqlive; eauto.
-Qed.
-
-Lemma eqlive_match_stack stk1 stk2:
-  list_forall2 (match_stackframes pge) stk1 stk2 -> 
-  forall stk3, list_forall2 eqlive_stackframes stk2 stk3 -> 
-  list_forall2 (match_stackframes pge) stk1 stk3.
-Proof.
-  induction 1; intros stk3 MS; inv MS; econstructor; eauto.
-  eapply eqlive_match_stackframes; eauto.
-Qed.
-
-Hint Resolve match_gi_eqlive eqlive_match_stack: core.
-
-Lemma match_states_eqlive sE sEI sIE:
-  match_states pge sE sEI ->
-  eqlive_states sEI sIE ->
-  match_states pge sE sIE.
-Proof.
-  intros MS EQUIV; inv MS; inv EQUIV;
-  try (econstructor; eauto; fail).
-  inversion TRANSF. rewrite frame_tree_ok in EQUIV0.
-  econstructor; eauto.
-Qed.
-
-
 Theorem eqlive_sstates_ssem stk1 stk2 st st' s t:
   eqlive_sstates ctx st st' ->
   sem_sstate (Bfctx f1 (bcctx1 ctx)) stk1 t s st ->
-  list_forall2 (match_stackframes pge) stk1 stk2 ->
+  list_forall2 (match_stackframes pge true) stk1 stk2 ->
   match_function gm f1 f2 ->
   exists s',
     sem_sstate (Bfctx f2 (bcctx2 ctx)) stk2 t s' st'
-    /\ eqlive_states s s'.
+    /\ match_states pge false s s'.
 Proof.
   intros SIMU SST1 STACKS MF. inversion MF.
   exploit sem_sstate_run; eauto.
@@ -217,7 +231,7 @@ Proof.
   intros (sis2 & sfv2 & SOUT2 & SSIMU & SFVSIM).
   remember SIS1 as EQSFV. clear HeqEQSFV.
   eapply SFVSIM in EQSFV.
-  exploit SSIMU; eauto. intros (rs2 & SIS2 & LD).
+  exploit SSIMU; eauto. intros (rs2 & SIS2 & EQLIVE & SVALIVE).
   destruct SIS1 as (PRE1 & SMEM1 & SREGS1).
   try_simplify_someHyps; intros.
   set (EQSFV2:=sfv2).
@@ -225,31 +239,36 @@ Proof.
   - (* goto *)
     exploit (run_sem_sstate (Bfctx f2 (bcctx2 ctx)) st' sis2 EQSFV2); eauto.
     + econstructor.
-    + intros SST2.
- 
-   Admitted. (*
+    + intros SST2; eexists; split; eauto.
+      econstructor; eauto.
+      * simpl. rewrite frame_tree_ok.
+        unfold eqlive_reg in *; intros.
+        rewrite EQLIVE; trivial.
+Admitted.
+(*
+    repeat (econstructor; eauto).
   - (* call *)
     exploit sfind_function_preserved; eauto. intros (fd' & SFIND & FUND).
-    exploit (run_sem_sstate (bcctx2 ctx) st' sis2 EQSFV2); eauto.
+    exploit (run_sem_sstate (Bfctx f2 (bcctx2 ctx)) st' sis2 EQSFV2); eauto.
     + econstructor; eauto.
       * apply function_sig_translated; auto.
-      * erewrite <- ARGS; eauto.
+      * simpl; erewrite <- ARGS; eauto.
     + intros SST2. eexists; split; eauto.
       econstructor; simpl; eauto.
       * repeat (econstructor; eauto).
       * apply transf_fundef_correct; auto.
   - (* tailcall *)
     exploit sfind_function_preserved; eauto. intros (fd' & SFIND & FUND).
-    exploit (run_sem_sstate (bcctx2 ctx) st' sis2 EQSFV2); eauto.
+    exploit (run_sem_sstate (Bfctx f2 (bcctx2 ctx)) st' sis2 EQSFV2); eauto.
     + econstructor; eauto.
       * apply function_sig_translated; auto.
       * simpl; erewrite <- preserv_fnstacksize; eauto.
-      * erewrite <- ARGS; eauto.
+      * simpl; erewrite <- ARGS; eauto.
     + intros SST2. eexists; split; eauto.
       econstructor; simpl; eauto.
       apply transf_fundef_correct; auto.
   - (* builtin *)
-    exploit (run_sem_sstate (bcctx2 ctx) st' sis2 EQSFV2); eauto.
+    exploit (run_sem_sstate (Bfctx f2 (bcctx2 ctx)) st' sis2 EQSFV2); eauto.
     + econstructor.
       * eapply eval_builtin_sargs_preserved.
         eapply senv_preserved.
@@ -261,23 +280,21 @@ Proof.
     + intros SST2. eexists; split; eauto.
       econstructor; simpl; eauto.
   - (* jumptable *)
-    exploit (run_sem_sstate (bcctx2 ctx) st' sis2 EQSFV2); eauto.
+    exploit (run_sem_sstate (Bfctx f2 (bcctx2 ctx)) st' sis2 EQSFV2); eauto.
     + econstructor; eauto.
-      rewrite <- VAL; auto.
+      simpl; rewrite <- VAL; auto.
     + intros SST2. eexists; split; eauto.
       econstructor; simpl; eauto.
   - (* return *)
-    exploit (run_sem_sstate (bcctx2 ctx) st' sis2 EQSFV2); eauto.
+    exploit (run_sem_sstate (Bfctx f2 (bcctx2 ctx)) st' sis2 EQSFV2); eauto.
     + econstructor; eauto.
       * simpl; erewrite <- preserv_fnstacksize; eauto.
       * inv OPT; eauto.
-        rewrite <- SIMU0; auto.
+        simpl; rewrite <- SIMU0; auto.
     + intros SST2. eexists; split; eauto.
       econstructor; simpl; eauto.
-  Unshelve. all: auto.
 Qed.
-   *)
-
+ *)
 (** Simulation diagram:
 
   [sS, stS, rs0, m0] ---------------------------------> [sI, stI, rsI, m0]
@@ -309,11 +326,11 @@ Theorem match_sexec_correct stk1 stk2 ibf1 ibf2 stEI gi rsI sE t
   (SIMU: eqlive_sstates ctx stEI (sexec (entry ibf2) (tr_sis_init gi)))
   (MATCHGI: match_gi (bcctx1 ctx) gi rsI)
   (STEP: iblock_step (sge1 ctx) stk1 f1 (ssp ctx) (srs0 ctx) (sm0 ctx) ibf1.(entry) t sE)
-  (STACKS: list_forall2 (match_stackframes pge) stk1 stk2)
+  (STACKS: list_forall2 (match_stackframes pge true) stk1 stk2)
   (MF: match_function gm f1 f2):
   exists sIE,
     iblock_step (sge2 ctx) stk2 f2 (ssp ctx) rsI (sm0 ctx) ibf2.(entry) t sIE
-    /\ match_states pge sE sIE.
+    /\ match_states pge true sE sIE.
 Proof.
   unfold eqlive_sstates in SIMU.
   exploit (sexec_correct (Bfctx f1 (bcctx1 ctx))); simpl; eauto.

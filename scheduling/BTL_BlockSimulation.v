@@ -25,29 +25,35 @@ Inductive match_fundef: fundef -> fundef -> Prop :=
   | match_Internal gm f f': match_function gm f f' -> match_fundef (Internal f) (Internal f')
   | match_External ef: match_fundef (External ef) (External ef).
 
-Inductive match_stackframes (ge: genv) : stackframe -> stackframe -> Prop :=
+Inductive match_stackframes (ge: genv) (b_eqlive: bool): stackframe -> stackframe -> Prop :=
   | match_stackframe_intro 
-      sp res f pc rs1 rs2 f' gm
+      f f' sp res pc rs1 rs2 gm
       (TRANSF: match_function gm f f')
-      (MATCHGI: forall v m, match_gi (Bcctx ge sp (rs1#res <- v) m) (gm pc) (rs2#res <- v))
-      : match_stackframes ge (BTL.Stackframe res f sp pc rs1) (BTL.Stackframe res f' sp pc rs2).
+      (HMATCH: if b_eqlive then
+          (forall v m, match_gi (Bcctx ge sp (rs1#res <- v) m) (gm pc) (rs2#res <- v))
+        else
+          (forall v, eqlive_reg (f'.(frame_tree) pc) (rs1 # res <- v) (rs2 # res <- v)))
+      : match_stackframes ge b_eqlive (BTL.Stackframe res f sp pc rs1) (BTL.Stackframe res f' sp pc rs2).
 
-Inductive match_states (ge: genv): state -> state -> Prop :=
+Inductive match_states (ge: genv) (b_eqlive: bool): state -> state -> Prop :=
   | match_states_intro 
-      st f pc sp rs1 rs2 m st' f' gm
+      f f' st pc sp rs1 rs2 m st' gm
       (TRANSF: match_function gm f f')
-      (MATCHGI: match_gi (Bcctx ge sp rs1 m) (gm pc) rs2)
-      (STACKS: list_forall2 (match_stackframes ge) st st')
-      : match_states ge (State st f sp pc rs1 m) (State st' f' sp pc rs2 m)
+      (HMATCH: if b_eqlive then
+          match_gi (Bcctx ge sp rs1 m) (gm pc) rs2
+        else
+          eqlive_reg (f'.(frame_tree) pc) rs1 rs2)
+      (STACKS: list_forall2 (match_stackframes ge b_eqlive) st st')
+      : match_states ge b_eqlive (State st f sp pc rs1 m) (State st' f' sp pc rs2 m)
   | match_states_call
       st st' f f' args m
-      (STACKS: list_forall2 (match_stackframes ge) st st')
+      (STACKS: list_forall2 (match_stackframes ge b_eqlive) st st')
       (TRANSF: match_fundef f f')
-      : match_states ge (Callstate st f args m) (Callstate st' f' args m)
+      : match_states ge b_eqlive (Callstate st f args m) (Callstate st' f' args m)
   | match_states_return
       st st' v m
-      (STACKS: list_forall2 (match_stackframes ge) st st')
-      : match_states ge (Returnstate st v m) (Returnstate st' v m)
+      (STACKS: list_forall2 (match_stackframes ge b_eqlive) st st')
+      : match_states ge b_eqlive (Returnstate st v m) (Returnstate st' v m)
    .
 
 (* TODO: SUITE A REVOIR
