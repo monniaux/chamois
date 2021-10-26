@@ -342,22 +342,22 @@ Proof.
 Qed.
 
 (* a simple semantics way to ensure alive *)
-Lemma svalive_from_eval sv ctx:
-  eval_sval ctx sv <> None -> svalive sv.
+Lemma svalive_from_eval sv ctx v:
+  eval_sval ctx sv = Some v -> svalive sv.
 Proof.
   destruct (svalive_dec sv); eauto.
   rewrite neg_svalive_eval_None; congruence.
 Qed.
 
-Lemma lsvalive_from_eval lsv ctx:
-  eval_list_sval ctx lsv <> None -> lsvalive lsv.
+Lemma lsvalive_from_eval lsv ctx l:
+  eval_list_sval ctx lsv = Some l -> lsvalive lsv.
 Proof.
   destruct (lsvalive_dec lsv); eauto.
   rewrite neg_lsvalive_eval_None; congruence.
 Qed.
 
-Lemma smalive_from_eval sm ctx:
-  eval_smem ctx sm <> None -> smalive sm.
+Lemma smalive_from_eval sm ctx m:
+  eval_smem ctx sm = Some m -> smalive sm.
 Proof.
   destruct (smalive_dec sm); eauto.
   rewrite neg_smalive_eval_None; congruence.

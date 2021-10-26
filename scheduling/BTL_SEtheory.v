@@ -351,7 +351,7 @@ Record sistate :=
     si_sreg:> reg -> sval; 
     si_smem: smem }.
 
-Notation "'sis_frame' sis" := (fun r => svalive (sis.(si_sreg) r)) (at level 0).
+Definition sis_frame sis r := svalive (sis.(si_sreg) r).
 
 (* Predicate on which (rs, m) is a possible final state after evaluating [st] on ((crs0 ctx), (cm0 ctx)) *)
 Definition sem_sistate ctx (sis: sistate) (rs: regset) (m: mem): Prop :=
@@ -359,11 +359,14 @@ Definition sem_sistate ctx (sis: sistate) (rs: regset) (m: mem): Prop :=
   /\ eval_smem ctx sis.(si_smem) = Some m
   /\ forall (r:reg), sis_frame sis r -> eval_sval ctx (sis.(si_sreg) r) = Some (rs#r).
 
+Local Hint Resolve svalive_from_eval lsvalive_from_eval smalive_from_eval: core.
+
 Lemma sem_sistate_smalive ctx sis rs m:
   sem_sistate ctx sis rs m -> smalive sis.(si_smem).
 Proof.
-  intros (_&MEM&_); eapply smalive_from_eval; erewrite MEM; congruence.
+  intros (_&MEM&_); eauto.
 Qed.
+Local Hint Resolve sem_sistate_smalive: core.
 
 Fixpoint list_sval_inj (l: list sval): list_sval :=
   match l with
@@ -392,7 +395,7 @@ Lemma list_sval_inj_TRIV_alive args sis
   (TRIV: forall r, sis_frame sis r)
   :lsvalive (list_sval_inj (map sis args)).
 Proof.
-  induction args; simpl; intuition auto.
+  unfold sis_frame in *; induction args; simpl; intuition auto.
 Qed.
 Local Hint Resolve list_sval_inj_TRIV_alive: core.
 
@@ -474,7 +477,7 @@ Proof.
   (*TODO: + (* Bbuiltin *) intros. eapply exec_Sbuiltin; eauto.
     eapply eval_builtin_sargs_correct; eauto. *)
   + (* Bjumptable *) intros. eapply exec_Sjumptable; eauto.
-    rewrite REG; congruence.
+    rewrite REG; congruence || auto.
 Qed.
 
 Local Hint Constructors final_step: core.
@@ -543,9 +546,19 @@ Proof.
   unfold sem_sistate; simpl.
   intuition.
   - erewrite REG in *; eauto. congruence.
-  - destruct (Pos.eq_dec dst r); simpl; subst; eauto.
-    rewrite REG in *. rewrite OLD; eauto.
-    auto.
+  - unfold sis_frame in *; simpl in *; destruct (Pos.eq_dec dst r); simpl; subst; eauto.
+    rewrite REG in *; auto.
+    rewrite OLD; eauto.
+Qed.
+
+Lemma set_sreg_TRIV_alive ctx dst sv sis rs m
+  (TRIVFRAME: forall r, sis_frame sis r)
+  (SIS: sem_sistate ctx sis rs m)
+  (ALIVE: svalive sv)
+  :forall r, sis_frame (set_sreg dst sv sis) r.
+Proof.
+  unfold sis_frame in *; simpl in *; unfold set_sreg.
+  intros; autodestruct.
 Qed.
 
 Definition set_smem (sm:smem) (sis:sistate): sistate :=
@@ -568,6 +581,15 @@ Definition sexec_op op args dst sis: sistate :=
    let args := list_sval_inj (List.map sis.(si_sreg) args) in
    set_sreg dst (fSop op args) sis.
 
+Lemma sexec_op_TRIV_alive ctx op args dst sis rs m
+  (TRIVFRAME: forall r, sis_frame sis r)
+  (SIS: sem_sistate ctx sis rs m)
+  :forall r, sis_frame (sexec_op op args dst sis) r.
+Proof.
+  unfold sexec_op; eapply set_sreg_TRIV_alive; simpl; eauto.
+Qed.
+Local Hint Resolve sexec_op_TRIV_alive: core.
+
 Local Hint Resolve valid_pointer_preserv: core.
 Lemma sexec_op_correct ctx op args dst sis rs m v
  (EVAL: eval_operation (cge ctx) (csp ctx) op rs ## args m = Some v)
@@ -586,6 +608,16 @@ Qed.
 Definition sexec_load trap chunk addr args dst sis: sistate :=
    let args := list_sval_inj (List.map sis.(si_sreg) args) in
    set_sreg dst (fSload sis.(si_smem) trap chunk addr args) sis.
+
+Lemma sexec_load_TRIV_alive ctx trap chunk addr args dst sis rs m
+  (TRIVFRAME: forall r, sis_frame sis r)
+  (SIS: sem_sistate ctx sis rs m)
+  :forall r, sis_frame (sexec_load trap chunk addr args dst sis) r.
+Proof.
+  unfold sexec_load; eapply set_sreg_TRIV_alive; simpl; intuition eauto.
+Qed.
+Local Hint Resolve sexec_load_TRIV_alive: core.
+
 
 Lemma sexec_load_correct ctx chunk addr args dst sis rs m v trap
  (HLOAD: has_loaded (cge ctx) (csp ctx) rs m chunk addr args v trap)
@@ -612,6 +644,18 @@ Definition sexec_store chunk addr args src sis: option sistate :=
    let sm := fSstore sis.(si_smem) chunk addr args src in
    if smalive_dec sm then Some (set_smem sm sis) else None.
 
+Lemma sexec_store_TRIV_alive sis chunk addr args src ctx rs m
+  (TRIVFRAME: forall r, sis_frame sis r)
+  (SIS: sem_sistate ctx sis rs m)
+  :exists sis', sexec_store chunk addr args src sis = Some sis' 
+   /\ forall r, sis_frame sis' r.
+Proof.
+  unfold sis_frame, sexec_store in *.
+  autodestruct; intros _; simpl in *; intuition.
+  - exploit sem_sistate_smalive; intuition eauto.
+  - elimtype False. intuition eauto.
+Qed.
+
 Lemma sexec_store_correct ctx chunk addr args src sis sis' rs m m' a
  (EVAL: eval_addressing (cge ctx) (csp ctx) addr rs ## args = Some a)
  (STORE: Mem.storev chunk m a (rs # src) = Some m')
@@ -626,17 +670,6 @@ Proof.
   try_simplify_someHyps.
   rewrite REG; auto.
 Qed.
-
-Lemma sexec_store_TRIV_alive sis chunk addr args src ctx rs m
-  (TRIVFRAME: forall r, sis_frame sis r)
-  (SIS: sem_sistate ctx sis rs m)
-  :sexec_store chunk addr args src sis = None -> False.
-Proof.
-  unfold sexec_store.
-  autodestruct. intros _. simpl in *; intuition.
-  exploit sem_sistate_smalive; intuition eauto.
-Qed.
-Local Hint Resolve sexec_store_TRIV_alive: core.
 
 Lemma eval_scondition_eq ctx cond args sis rs m
   (SIS : sem_sistate ctx sis rs m)
@@ -766,25 +799,23 @@ Lemma sexec_rec_correct (ctx: iblock_function_context) stk t s ib rs m rs1 m1 of
   (SIS: sem_sistate (cc ctx) sis rs m)
   (TRIVFRAME: forall r, sis_frame sis r)
   (CONT: match ofin with
-         | None => forall sis', sem_sistate (cc ctx) sis' rs1 m1 -> sem_sstate ctx stk t s (k sis')
+         | None => forall sis', sem_sistate (cc ctx) sis' rs1 m1 -> (forall r, sis_frame sis' r) -> sem_sstate ctx stk t s (k sis')
          | Some fin => final_step (cge (cc ctx)) stk (cf ctx) (csp (cc ctx)) rs1 m1 fin t s
          end),
   sem_sstate ctx stk t s (sexec_rec ib sis k).
 Proof.
-  induction ISTEP; simpl; try autodestruct; try_simplify_someHyps; eauto.
+  induction ISTEP; simpl; try_simplify_someHyps; eauto; intros.
   - (* final *) autodestruct; intuition eauto.
-  - (* store *) autodestruct; intuition eauto.
-  - (* seq *)
-(*
-  (* condition *)
-  all: intros;
-    eapply sem_Scond; eauto; [
-      erewrite eval_scondition_eq; eauto |
-      replace (if b then sexec_rec ifso sis k else sexec_rec ifnot sis k) with (sexec_rec (if b then ifso else ifnot) sis k); 
-      try autodestruct; eauto ].
-Qed.*)
-Admitted.
-
+  - (* store *) 
+     exploit sexec_store_TRIV_alive; eauto.
+     intros (sis' & EQ & TRIV); try_simplify_someHyps.
+  - (* condition *)
+    autodestruct; intros _; eauto.
+    eapply sem_Scond; eauto.
+      * erewrite eval_scondition_eq; eauto.
+      * replace (if b then sexec_rec ifso sis k else sexec_rec ifnot sis k) with (sexec_rec (if b then ifso else ifnot) sis k);
+        try autodestruct; eauto.
+Qed.
 
 (* NB: each concrete execution can be executed on the symbolic state (produced from [sexec]) 
   (sexec is a correct over-approximation)
@@ -795,6 +826,7 @@ Theorem sexec_correct (ctx: iblock_function_context) stk ib t s:
 Proof.
   destruct 1 as (rs' & m' & fin & ISTEP & FSTEP). intros.
   eapply sexec_rec_correct; simpl; eauto.
+  unfold sis_frame; simpl; auto.
 Qed.
 
 (* Remark that we want to reason modulo "extensionality" wrt Regmap.get about regsets.
@@ -863,7 +895,7 @@ Proof.
   destruct (Pos.eq_dec dst r) as [TEST|TEST] eqn: HTEST.
   - subst; rewrite REG; tauto.
   - right. right. eexists; rewrite HTEST. auto.
-Qed.
+Admitted.
 
 Lemma sexec_op_preserves_abort ctx op args dest sis:
   abort_sistate ctx sis
@@ -930,8 +962,7 @@ Lemma set_sreg_abort ctx dst sv sis rs m:
   svalive sv ->
   abort_sistate ctx (set_sreg dst sv sis).
 Proof.
-  intros (PRE&MEM&REG) NEW ALIVE.
-  unfold sem_sistate, abort_sistate; simpl.
+  intros (PRE&MEM&REG) NEW ALIVE. unfold abort_sistate, sis_frame in *; simpl.
   right; right.
   exists dst; destruct (Pos.eq_dec dst dst); simpl; try intuition congruence.
 Qed.
@@ -1174,7 +1205,7 @@ Lemma tr_sis_init_correct ctx gi rs:
   match_gi ctx gi rs ->
   sem_sistate ctx (tr_sis_init gi) rs (cm0 ctx).
 Proof.
-  unfold tr_sis_init, sem_sistate, match_gi, gi_apply; simpl; intros MATCH; intuition eauto.
+  unfold tr_sis_init, sem_sistate, sis_frame, match_gi, gi_apply; simpl; intros MATCH; intuition eauto.
   autodestruct; simpl; intros EQ.
   - erewrite <- MATCH; eauto.
   - simpl in *; tauto.
