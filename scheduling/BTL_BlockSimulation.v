@@ -25,60 +25,39 @@ Inductive match_fundef: fundef -> fundef -> Prop :=
   | match_Internal gm f f': match_function gm f f' -> match_fundef (Internal f) (Internal f')
   | match_External ef: match_fundef (External ef) (External ef).
 
-Inductive match_stackframes (ge: genv) (b_eqlive: bool): stackframe -> stackframe -> Prop :=
+Inductive match_stackframes (P: function -> function -> regset -> Prop) (ge: genv): stackframe -> stackframe -> Prop :=
   | match_stackframe_intro 
       f f' sp res pc rs1 rs2 gm
       (TRANSF: match_function gm f f')
-      (HMATCH: if b_eqlive then
-          (forall v m, match_gi (Bcctx ge sp (rs1#res <- v) m) (gm pc) (rs2#res <- v))
-        else
-          (forall v, eqlive_reg (f'.(frame_tree) pc) (rs1 # res <- v) (rs2 # res <- v)))
-      : match_stackframes ge b_eqlive (BTL.Stackframe res f sp pc rs1) (BTL.Stackframe res f' sp pc rs2).
+      (HMATCH: P f f' rs2)
+      : match_stackframes P ge (BTL.Stackframe res f sp pc rs1) (BTL.Stackframe res f' sp pc rs2).
 
-Inductive match_states (ge: genv) (b_eqlive: bool): state -> state -> Prop :=
+Inductive match_states (P: function -> function -> regset -> Prop) (ge: genv): state -> state -> Prop :=
   | match_states_intro 
       f f' st pc sp rs1 rs2 m st' gm
       (TRANSF: match_function gm f f')
-      (HMATCH: if b_eqlive then
-          match_gi (Bcctx ge sp rs1 m) (gm pc) rs2
-        else
-          eqlive_reg (f'.(frame_tree) pc) rs1 rs2)
-      (STACKS: list_forall2 (match_stackframes ge b_eqlive) st st')
-      : match_states ge b_eqlive (State st f sp pc rs1 m) (State st' f' sp pc rs2 m)
+      (HMATCH: P f f' rs2)
+      (STACKS: list_forall2 (match_stackframes P ge) st st')
+      : match_states P ge (State st f sp pc rs1 m) (State st' f' sp pc rs2 m)
   | match_states_call
       st st' f f' args m
-      (STACKS: list_forall2 (match_stackframes ge b_eqlive) st st')
+      (STACKS: list_forall2 (match_stackframes P ge) st st')
       (TRANSF: match_fundef f f')
-      : match_states ge b_eqlive (Callstate st f args m) (Callstate st' f' args m)
+      : match_states P ge (Callstate st f args m) (Callstate st' f' args m)
   | match_states_return
       st st' v m
-      (STACKS: list_forall2 (match_stackframes ge b_eqlive) st st')
-      : match_states ge b_eqlive (Returnstate st v m) (Returnstate st' v m)
+      (STACKS: list_forall2 (match_stackframes P ge) st st')
+      : match_states P ge (Returnstate st v m) (Returnstate st' v m)
    .
 
-(* TODO: SUITE A REVOIR
-Lemma match_stack_equiv stk1 stk2:
-  list_forall2 match_stackframes stk1 stk2 -> 
-  forall stk3, list_forall2 equiv_stackframe stk2 stk3 -> 
-  list_forall2 match_stackframes stk1 stk3.
-Proof.
-  induction 1; intros stk3 EQ; inv EQ; constructor; eauto.
-  inv H3; inv H; econstructor; eauto.
-  unfold match_gi in *.
-Admitted.
-(*
-  intros; rewrite <- EQUIV; auto.
-Qed.
-*)
+Definition ms_pred_total (f f': function) (rs2: regset): Prop :=
+  forall gi ge sp rs1 m, match_gi (Bcctx ge sp rs1 m) gi rs2.
 
-Lemma match_states_equiv s1 s2 s3: match_states s1 s2 -> equiv_state s2 s3 -> match_states s1 s3.
-Proof.
-  Local Hint Resolve match_stack_equiv: core.
-  destruct 1; intros EQ; inv EQ; econstructor; eauto.
-  unfold match_gi in *.
-  intros; rewrite <- EQUIV; auto.
-Qed.
-*)
+Definition ms_pred_step1 (f f': function) (rs2: regset): Prop :=
+  ms_pred_total f' f' rs2.
+
+Definition ms_pred_step2 (f f': function) (rs2: regset): Prop :=
+  exists pc rs1, eqlive_reg (f'.(frame_tree) pc) rs1 rs2.
 
 Local Open Scope error_monad_scope.
 
