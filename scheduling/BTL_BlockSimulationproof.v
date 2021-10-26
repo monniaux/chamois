@@ -56,11 +56,9 @@ Lemma match_stackframes_split pge stk1 stk2:
 Proof.
   destruct 1.
   exists (Stackframe res f sp pc rs2); split.
-  +  inv TRANSF; intros; econstructor; eauto. 
-    - admit.
-    - admit.
+  +  inv TRANSF; intros; econstructor; eauto.
+     admit.
   + econstructor; eauto. 
-    unfold eqlive_reg; simpl; auto.
 Admitted.
 
 Lemma list_forall_match_stackframes_split pge stk1 stk2:
@@ -74,7 +72,7 @@ Proof.
   - exploit match_stackframes_split; eauto.
     intros (st & EQ & MATCH).
     destruct IHlist_forall2 as (stk1I & EQ1I & MATCH1I).
-    repeat (econstructor; eauto).
+    exists (st::stk1I). repeat (econstructor; eauto).
 Qed.
 
 

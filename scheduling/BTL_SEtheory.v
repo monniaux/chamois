@@ -855,20 +855,15 @@ Definition sfv_frame f sfv: reg -> Prop :=
   | _ => fun r => True (* TODO: intersections of the frame on the pcs ! cf. BTL_Livenesscheck *)
   end.
 
-(* TODO:
-Local Hint Constructors equiv_stackframe list_forall2: core.
-Local Hint Resolve regmap_setres_eq equiv_stack_refl equiv_stack_refl: core.
-*)
+Local Hint Constructors eqlive_stackframes list_forall2: core.
+Local Hint Resolve eqlive_reg_update equiv_stack_refl: core.
 
 Lemma sem_sfval_equiv rs1 rs2 ctx stk sfv m t s:
   sem_sfval ctx stk sfv rs1 m t s ->
   (eqlive_reg (sfv_frame (cf ctx) sfv) rs1 rs2) ->
   exists s', sem_sfval ctx stk sfv rs2 m t s' /\ eqlive_states s s'.
 Proof.
-(*
   destruct 1; simpl in *; intros; subst; eexists; split; econstructor; eauto; try congruence.
-Qed.
-*)
 Admitted.
 
 Definition abort_sistate ctx (sis: sistate): Prop :=

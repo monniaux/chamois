@@ -488,16 +488,14 @@ Definition eqlive_reg (frame: reg -> Prop) (rs1 rs2: regset): Prop :=
  forall r, (frame r) -> rs1#r = rs2#r.
 
 Inductive eqlive_stackframes: stackframe -> stackframe -> Prop :=
-  | eqlive_stackframes_intro ibf res f sp pc rs1 rs2
-      (ENTRY: f.(fn_code)!pc = Some ibf)
+  | eqlive_stackframes_intro res f sp pc rs1 rs2
       (EQUIV: forall v, eqlive_reg (f.(frame_tree) pc) (rs1 # res <- v) (rs2 # res <- v)):
        eqlive_stackframes (Stackframe res f sp pc rs1) (Stackframe res f sp pc rs2). 
 
 Inductive eqlive_states: state -> state -> Prop :=
   | eqlive_states_intro 
-      ibf st1 st2 f sp pc rs1 rs2 m
+      st1 st2 f sp pc rs1 rs2 m
       (STACKS: list_forall2 eqlive_stackframes st1 st2)
-      (PATH: f.(fn_code)!pc = Some ibf)
       (EQUIV: eqlive_reg (f.(frame_tree) pc) rs1 rs2):
       eqlive_states (State st1 f sp pc rs1 m) (State st2 f sp pc rs2 m)
   | eqlive_states_call st1 st2 f args m
@@ -559,6 +557,26 @@ Proof.
   destruct ros; simpl; auto.
   intros H; erewrite (EQLIVE r); eauto.
 Qed.
+
+Local Hint Constructors eqlive_stackframes eqlive_states: core.
+
+Lemma eqlive_stackframes_refl stf: eqlive_stackframes stf stf.
+Proof.
+  destruct stf; econstructor; eauto.
+Qed.
+Global Hint Resolve eqlive_stackframes_refl: core.
+
+Lemma eqlive_stack_refl stk: list_forall2 eqlive_stackframes stk stk.
+Proof.
+  induction stk; simpl; constructor; auto.
+Qed.
+Global Hint Resolve eqlive_stack_refl: core.
+
+Lemma eqlive_states_refl s: eqlive_states s s.
+Proof.
+  induction s; simpl; econstructor; auto.
+Qed.
+
 
 (* * Comparing BTL semantics modulo [regs_lessdef].
 
