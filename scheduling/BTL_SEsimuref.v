@@ -34,7 +34,7 @@ Record ristate :=
 
 Definition ris_sreg_get (ris: ristate) r: sval :=
    match PTree.get r ris with
-   | None => if ris_input_init ris then fSinput r else fSdead
+   | None => if ris_input_init ris then fSinput r else Sdead
    | Some sv => sv
    end.
 Coercion ris_sreg_get: ristate >-> Funclass.

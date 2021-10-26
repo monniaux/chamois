@@ -140,7 +140,9 @@ Import HConsing.
 
 (** symbolic value *)
 Inductive sval :=
-  | Sdead (hid: hashcode)
+  | Sdead (** NB: Sdead has no hid, because it is only used in the abstract model 
+                  -- as a kind of lazy livenesschecking error -- 
+                  not in the hash-consing implementation *)
   | Sinput (r: reg) (hid: hashcode)
   | Sop (op:operation) (lsv: list_sval) (hid: hashcode)
   | Sload (sm: smem) (trap: trapping_mode) (chunk:memory_chunk) (addr:addressing) (lsv:list_sval) (hid: hashcode)
@@ -176,7 +178,6 @@ They will also appear in the implementation of rewriting rules (in order to avoi
 in proofs of rewriting rules).
 *)
 
-Definition fSdead := Sdead unknown_hid.
 Definition fSinput (r: reg) := Sinput r unknown_hid.
 Definition fSop (op:operation) (lsv: list_sval) := Sop op lsv unknown_hid.
 Definition fSload (sm: smem) (trap: trapping_mode) (chunk:memory_chunk) (addr:addressing) (lsv:list_sval)
@@ -194,7 +195,7 @@ Local Open Scope option_monad_scope.
 (** Semantics *)
 Fixpoint eval_sval ctx (sv: sval): option val :=
   match sv with
-  | Sdead _ => None
+  | Sdead => None
   | Sinput r _ => Some ((crs0 ctx)#r)
   | Sop op l _ =>
      SOME args <- eval_list_sval ctx l IN
@@ -256,7 +257,7 @@ Local Hint Resolve valid_pointer_preserv: core.
 
 Fixpoint svalive (sv: sval): Prop :=
   match sv with
-  | Sdead _ => False
+  | Sdead => False
   | Sinput _ _ => True
   | Sop _ l _ =>
      lsvalive l
@@ -376,7 +377,7 @@ Coercion gm_apply: gluemap >-> Funclass.
 Definition gi_apply (gi: glueinv) (r: reg) :=
   match gi!r with
   | Some sv => sv
-  | _ => fSdead
+  | _ => Sdead
   end.
 Coercion gi_apply: glueinv >-> Funclass.
 
@@ -423,7 +424,7 @@ Qed.
 
 Fixpoint svfree (sv: sval) (r:reg): Prop :=
   match sv with
-  | Sdead _ => True
+  | Sdead => True
   | Sinput r' _ => r <> r'
   | Sop _ l _ =>
      lsvfree l r
@@ -564,7 +565,7 @@ Qed.
 
 Fixpoint sv_subst (subst: reg -> sval) (sv: sval): sval :=
   match sv with
-  | Sdead _ => fSdead
+  | Sdead => Sdead
   | Sinput r _ => subst r
   | Sop op lsv _ =>
      let lsv' := lsv_subst subst lsv in

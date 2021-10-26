@@ -1153,13 +1153,15 @@ Proof.
   intuition (try (erewrite SREG in *; eauto); congruence).
 Qed.
 
+(* TODO: REVOIR union sur Sdead (pas utile ?)
 Inductive tr_sfv_union: sval -> sval -> sval -> Prop :=
-  | SunionL hid sv:
-      tr_sfv_union (Sdead hid) sv sv
+  | SunionL sv:
+      tr_sfv_union Sdead sv sv
   | SunionR hid sv:
-      tr_sfv_union sv (Sdead hid) sv
+      tr_sfv_union sv Sdead sv
   | SunionE sv:
       tr_sfv_union sv sv sv.
+*)
 
 (* TODO: rename this with a clearer name, like "sinit_from_gi" ? *)
 Definition tr_sis_init (gi: glueinv): sistate :=
