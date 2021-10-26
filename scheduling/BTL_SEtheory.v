@@ -856,15 +856,21 @@ Definition sfv_frame f sfv: reg -> Prop :=
   end.
 
 Local Hint Constructors eqlive_stackframes list_forall2: core.
-Local Hint Resolve eqlive_reg_update equiv_stack_refl: core.
+Local Hint Resolve eqlive_reg_update eqlive_reg_monotonic equiv_stack_refl: core.
 
 Lemma sem_sfval_equiv rs1 rs2 ctx stk sfv m t s:
   sem_sfval ctx stk sfv rs1 m t s ->
   (eqlive_reg (sfv_frame (cf ctx) sfv) rs1 rs2) ->
   exists s', sem_sfval ctx stk sfv rs2 m t s' /\ eqlive_states s s'.
 Proof.
-  destruct 1; simpl in *; intros; subst; eexists; split; econstructor; eauto; try congruence.
-Admitted.
+  destruct 1; simpl in *; intros; subst; eexists; split; econstructor; eauto.
+  + repeat (econstructor; eauto).
+    intros; eapply eqlive_reg_update.
+    intros; eapply eqlive_reg_monotonic; intuition eauto.
+  + unfold regmap_setres; autodestruct; 
+    intros; try (apply eqlive_reg_update; intros); eapply eqlive_reg_monotonic; intuition eauto.
+  + eapply eqlive_reg_monotonic; intuition eauto.
+Qed.
 
 Definition abort_sistate ctx (sis: sistate): Prop :=
   ~(sis.(si_pre) ctx)
@@ -889,8 +895,8 @@ Proof.
   unfold abort_sistate; simpl; intros [PRE|[MEM|(r & FRAME & REG)]]; try tauto.
   destruct (Pos.eq_dec dst r) as [TEST|TEST] eqn: HTEST.
   - subst; rewrite REG; tauto.
-  - right. right. eexists; rewrite HTEST. auto.
-Admitted.
+  - right. right. eexists; unfold sis_frame in *; simpl; rewrite HTEST; intuition.
+Qed.
 
 Lemma sexec_op_preserves_abort ctx op args dest sis:
   abort_sistate ctx sis
@@ -951,6 +957,12 @@ Proof.
     + inv SEXEC.
 Qed.
 
+(** TODO: comment se traduit le fait qu'on vérifie in fine 
+          les erreurs propagées de façon "lazy" ?
+
+Ci-dessous, il faut une hypothèse qui exprime que cette vérification va avoir lieu...
+
+**)
 Lemma set_sreg_abort ctx dst sv sis rs m:
   sem_sistate ctx sis rs m ->
   eval_sval ctx sv = None ->
@@ -965,14 +977,14 @@ Qed.
 Lemma sexec_op_abort ctx sis op args dest rs m
   (EVAL: eval_operation (cge ctx) (csp ctx) op rs ## args m = None)
   (SIS: sem_sistate ctx sis rs m)
+  (ALIVE: svalive (fSop op (list_sval_inj (map sis args))))
   : abort_sistate ctx (sexec_op op args dest sis).
 Proof.
-  eapply set_sreg_abort; eauto.
-  - simpl. destruct SIS as (PRE&MEM&REG).
-    erewrite eval_list_sval_inj; simpl; auto.
-    + erewrite op_valid_pointer_eq; eauto.
-
-Admitted.
+  eapply set_sreg_abort; try eassumption.
+  simpl. destruct SIS as (PRE&MEM&REG).
+  erewrite eval_list_sval_inj; simpl; auto.
+  erewrite op_valid_pointer_eq; eauto.
+Qed.
 
 Lemma sexec_load_TRAP_abort ctx chunk addr args dst sis rs m
  (EVAL: forall a, eval_addressing (cge ctx) (csp ctx) addr rs ## args = Some a -> Mem.loadv chunk m a = None)
