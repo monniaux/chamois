@@ -359,6 +359,12 @@ Definition sem_sistate ctx (sis: sistate) (rs: regset) (m: mem): Prop :=
   /\ eval_smem ctx sis.(si_smem) = Some m
   /\ forall (r:reg), sis_frame sis r -> eval_sval ctx (sis.(si_sreg) r) = Some (rs#r).
 
+Lemma sem_sistate_smalive ctx sis rs m:
+  sem_sistate ctx sis rs m -> smalive sis.(si_smem).
+Proof.
+  intros (_&MEM&_); eapply smalive_from_eval; erewrite MEM; congruence.
+Qed.
+
 Fixpoint list_sval_inj (l: list sval): list_sval :=
   match l with
   | nil => fSnil
@@ -621,6 +627,17 @@ Proof.
   rewrite REG; auto.
 Qed.
 
+Lemma sexec_store_TRIV_alive sis chunk addr args src ctx rs m
+  (TRIVFRAME: forall r, sis_frame sis r)
+  (SIS: sem_sistate ctx sis rs m)
+  :sexec_store chunk addr args src sis = None -> False.
+Proof.
+  unfold sexec_store.
+  autodestruct. intros _. simpl in *; intuition.
+  exploit sem_sistate_smalive; intuition eauto.
+Qed.
+Local Hint Resolve sexec_store_TRIV_alive: core.
+
 Lemma eval_scondition_eq ctx cond args sis rs m
   (SIS : sem_sistate ctx sis rs m)
   (ALIVE: lsvalive (list_sval_inj (map sis args)))
@@ -756,6 +773,8 @@ Lemma sexec_rec_correct (ctx: iblock_function_context) stk t s ib rs m rs1 m1 of
 Proof.
   induction ISTEP; simpl; try autodestruct; try_simplify_someHyps; eauto.
   - (* final *) autodestruct; intuition eauto.
+  - (* store *) autodestruct; intuition eauto.
+  - (* seq *)
 (*
   (* condition *)
   all: intros;

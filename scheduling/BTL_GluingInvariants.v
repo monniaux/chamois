@@ -103,33 +103,26 @@
   dead symbolic expressions is necessary:
 
                     { } 
-     y := loads[0];  versus  y := loads[x];
+     y := load[0];  versus  y := load[x];
                    { y := y }
 
-     SJ res: { y := loads[0] }
-     IT res: { y := loads[dead] }
+     SJ res: { y := load[0] }
+     IT res: { y := load[dead] }  REJECTED  (this is needed !)
 
-   where "loads" is KVX speculative load
-   such that "loads[0]" and "loads[dead]" are Some Vundef.
-
-   We need to reject this invalid transformation.
-
-   The issue in this example: 
-     the symbolic states in results only differ in the syntax
-     but they are equivalent in the naive semantics !
+    The issue in this example: 
+      the symbolic value of [y] differs in the syntax
+      but they are equivalent in the semantics (evaluation to None). 
 
 
-  Example: liveness check may now use rewriting rules !
+  REM: liveness check cannot use rewriting rules ??? (TODO: a verifier avec Léo).
 
                     {  }
-      y := x-x      versus   y := 0
+      y := x-x      versus   y := mayundef x 0
                     { y := y }
-      with a rewriting rule:  x-x -> 0
+      with a rewriting rule:  x-x -> mayundef x 0
 
-      SJ res: { y := 0 }
-      IT res: { y := 0 }
-
-
+      SJ res: { y := mayundef x 0 }
+      IT res: { y := mayundef dead 0 }  REJECTED
 
 *)
 
@@ -259,7 +252,8 @@ Qed.
 Local Hint Resolve valid_pointer_preserv: core.
 
 
-(** Symbolic values not containing "Sdead" syntactically *)
+(** * Theory of "alive" symbolic values, e.g. not containing "Sdead" syntactically *)
+
 Fixpoint svalive (sv: sval): Prop :=
   match sv with
   | Sdead _ => False
@@ -286,7 +280,7 @@ Scheme sval_mutT := Induction for sval Sort Type
 with list_sval_mutT := Induction for list_sval Sort Type
 with smem_mutT := Induction for smem Sort Type.
 
-(* svalive is decidable, but its cost is prohibitive, for use in the implementation *)
+(* svalive is decidable, but its (linear) cost is prohibitive, for use in the implementation *)
 Lemma svalive_dec sv: { svalive sv } + { ~svalive sv }.
 Proof.
   induction sv using sval_mutT with (P0 := fun lsv =>  { lsvalive lsv } + { ~lsvalive lsv })
@@ -306,11 +300,11 @@ Proof.
   destruct (lsvalive_dec lsv); intuition auto.
 Qed.
 
-Lemma neg_svalive_on_Vundef sv ge sp m:
-  ~(svalive sv) -> eval_sval (Bcctx ge sp (Regmap.init Vundef) m) sv = None.
+Lemma neg_svalive_eval_None sv ctx:
+  ~(svalive sv) -> eval_sval ctx sv = None.
 Proof.
-  induction sv using sval_mut with (P0 := fun lsv => ~lsvalive lsv -> eval_list_sval (Bcctx ge sp (Regmap.init Vundef) m) lsv = None)
-  (P1 := fun sm => ~smalive sm -> eval_smem (Bcctx ge sp (Regmap.init Vundef) m) sm = None); simpl in *; 
+  induction sv using sval_mut with (P0 := fun lsv => ~lsvalive lsv -> eval_list_sval ctx lsv = None)
+  (P1 := fun sm => ~smalive sm -> eval_smem ctx sm = None); simpl in *; 
    intuition auto.
   + autodestruct; congruence.
   + destruct (smalive_dec sm); intuition auto.
@@ -324,6 +318,48 @@ Proof.
       * rewrite H0; simpl; repeat autodestruct.
       * rewrite H; simpl; repeat autodestruct; auto.
     - rewrite H; simpl; repeat autodestruct; auto.
+Qed.
+
+Lemma neg_lsvalive_eval_None lsv ctx:
+  ~(lsvalive lsv) -> eval_list_sval ctx lsv = None.
+Proof.
+  induction lsv; simpl; intuition auto.
+  + destruct (svalive_dec sv); intuition auto.
+    - rewrite H0; simpl; repeat autodestruct.
+    - rewrite neg_svalive_eval_None; simpl; eauto.
+Qed.
+
+Lemma neg_smalive_eval_None sm ctx:
+  ~(smalive sm) -> eval_smem ctx sm = None.
+Proof.
+  induction sm; simpl; intuition auto.
+  + destruct (smalive_dec sm); intuition auto.
+    - destruct (lsvalive_dec lsv); intuition auto.
+      * rewrite neg_svalive_eval_None; simpl; repeat autodestruct; auto.
+      * rewrite neg_lsvalive_eval_None; simpl; repeat autodestruct; auto.
+    - rewrite H; simpl; repeat autodestruct; auto.
+Qed.
+
+(* a simple semantics way to ensure alive *)
+Lemma svalive_from_eval sv ctx:
+  eval_sval ctx sv <> None -> svalive sv.
+Proof.
+  destruct (svalive_dec sv); eauto.
+  rewrite neg_svalive_eval_None; congruence.
+Qed.
+
+Lemma lsvalive_from_eval lsv ctx:
+  eval_list_sval ctx lsv <> None -> lsvalive lsv.
+Proof.
+  destruct (lsvalive_dec lsv); eauto.
+  rewrite neg_lsvalive_eval_None; congruence.
+Qed.
+
+Lemma smalive_from_eval sm ctx:
+  eval_smem ctx sm <> None -> smalive sm.
+Proof.
+  destruct (smalive_dec sm); eauto.
+  rewrite neg_smalive_eval_None; congruence.
 Qed.
 
 (** Operations on GIs *)
