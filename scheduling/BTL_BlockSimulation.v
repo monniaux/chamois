@@ -54,7 +54,20 @@ Proof.
   erewrite match_gi_equiv_eqlive; eauto.
 Qed.
 
-Local Hint Resolve match_stackframes_compose: core.
+Lemma match_stackframes_eqlive ge gm f0 stf1 stf2:
+  match_stackframes ge MF_total gm_apply gm f0 stf1 stf2 ->
+  forall stf3, eqlive_stackframes stf2 stf3 ->
+  match_stackframes ge MF_total gm_apply gm f0 stf1 stf3.
+Proof.
+  unfold MF_total.
+  destruct 1; intros stf3 EQUIV; inv EQUIV; intuition subst.
+  econstructor; eauto. unfold match_gi in *; intros.
+  inversion H0. erewrite frame_tree_ok in EQUIV0; eauto.
+  rewrite <- EQUIV0; eauto.
+  unfold build_frame. rewrite H. trivial.
+Qed.
+
+Local Hint Resolve match_stackframes_compose match_stackframes_eqlive: core.
 
 Inductive match_stacks ge MF glue: list (gluemap * function) -> list stackframe -> list stackframe -> Prop :=
    | match_stacks_nil: match_stacks ge MF glue nil nil nil
@@ -70,6 +83,16 @@ Lemma match_stacks_compose ge gstk stk1 stk2:
 Proof.
   induction 1; intros stk3 MATCH0; inv MATCH0; econstructor; eauto.
 Qed.
+
+Lemma match_stacks_eqlive ge gstk stk1 stk2:
+  match_stacks ge MF_total gm_apply gstk stk1 stk2 ->
+  forall stk3, list_forall2 eqlive_stackframes stk2 stk3 ->
+  match_stacks ge MF_total gm_apply gstk stk1 stk3.
+Proof.
+  induction 1; intros stk3 EQLIVE; inv EQLIVE; econstructor; eauto.
+Qed.
+
+Local Hint Resolve match_stacks_compose match_stacks_eqlive: core.
 
 Inductive match_states ge MF glue: list (gluemap * function) -> state -> state -> Prop :=
   | match_states_intro 
@@ -100,12 +123,23 @@ Lemma match_states_compose ge gstk s1 s2:
 Proof.
   unfold MF_eq, MF_total, glue_eqlive.
   destruct 1; intros stf3 MATCH0; inv MATCH0; intuition subst;
-  econstructor; eauto; try (eapply match_stacks_compose; eauto).
+  econstructor; eauto.
   eapply match_gi_eqlive; eauto.
-  generalize HMATCH0.
   erewrite match_gi_equiv_eqlive in *; eauto.
 Qed.
 
+Local Hint Resolve match_gi_eqlive: core.
+
+Lemma match_states_eqlive ge gstk s1 s2 s3:
+  match_states ge MF_total gm_apply gstk s1 s2 ->
+  eqlive_states s2 s3 ->
+  match_states ge MF_total gm_apply gstk s1 s3.
+Proof.
+  intros MS EQUIV. destruct MS; inv EQUIV;
+  econstructor; eauto.
+  inv TRANSF; subst. inversion H0.
+  erewrite frame_tree_ok in EQUIV0; eauto.
+Qed.
 
 Local Open Scope error_monad_scope.
 
