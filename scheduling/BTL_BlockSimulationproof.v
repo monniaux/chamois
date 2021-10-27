@@ -83,9 +83,9 @@ Proof.
   symmetry; erewrite preserv_fnsig; eauto.
 Qed.
 
-Theorem transf_initial_states gstk:
+Theorem transf_initial_states:
   forall s1, initial_state prog s1 ->
-  exists s2, initial_state tprog s2 /\ match_states pge MF_total gm_apply gstk s1 s2.
+  exists s2, initial_state tprog s2 /\ exists gstk, match_states pge MF_total gm_apply gstk s1 s2.
 Proof.
   intros. inv H.
   exploit function_ptr_preserved; eauto. intros (tf & FIND &  TRANSF).
@@ -95,13 +95,9 @@ Proof.
     + replace (prog_main tprog) with (prog_main prog). rewrite symbols_preserved. eauto.
       symmetry. eapply match_program_main. eauto.
     + erewrite function_sig_translated; eauto.
-  - destruct f, tf; monadInv TRANSF.
-Admitted.
-(*
-    + eapply match_states_call_internal.
-    + constructor.
-    + apply transf_fundef_correct; auto.
-   Qed.*)
+  - apply transf_fundef_correct in TRANSF. inv TRANSF;
+    repeat (econstructor; eauto).
+Qed.
 
 Lemma transf_final_states gstk s1 s2 r:
   match_states pge MF_total gm_apply gstk s1 s2 -> final_state s1 r -> final_state s2 r.
@@ -332,7 +328,7 @@ Theorem step_simulation gstk s1 s1' t s2
   (MS: match_states pge MF_total gm_apply gstk s1 s2)
   :exists s2',
     step tpge s2 t s2'
-  /\ match_states pge MF_total gm_apply gstk s1' s2'.
+  /\ exists gstk', match_states pge MF_total gm_apply gstk' s1' s2'.
 Proof.
   destruct STEP as [stack ibf f sp n rs m t s PC STEP | | | ]; inv MS.
   - (* iblock *)
@@ -341,28 +337,23 @@ Proof.
     intros (ibf' & s2 & PC2 & STEP2 & MS2). 
     eexists; split; eauto.
   - (* function internal *)
-    inversion TRANSF as [gm xf tf MF |]; subst.
+    inv TRANSF. inversion H0.
     eexists; split.
     + econstructor. erewrite <- preserv_fnstacksize; eauto.
-    + generalize (trivial_glueinv_entrypoint _ _ _ MF); eauto.
+    + generalize (trivial_glueinv_entrypoint); eauto.
       erewrite preserv_fnparams; eauto.
       erewrite preserv_entrypoint; eauto.
-      intros ONLY.
-      econstructor; eauto.
-      unfold ms_pred_total; intros; simpl.
-      (* TODO  ...
+      intros ONLY. repeat (econstructor; eauto).
       eapply only_liveness_match_gi; eauto.
   - (* function external *)
-    inv TRANSF. eexists; split; econstructor; eauto.
+    eexists; split; repeat (econstructor; eauto).
     eapply external_call_symbols_preserved; eauto. apply senv_preserved.
   - (* return *)
-    inv STACKS. destruct b1 as [res' f' sp' pc' rs'].
+    inv STACKS. destruct stf' as [res' f' sp' pc' rs'].
     eexists; split.
     + econstructor.
-    + inv H1. econstructor; eauto.
+    + inv H2. repeat (econstructor; eauto).
 Qed.
-       *)
-Admitted.
 
 Theorem transf_program_correct:
   forward_simulation (sem prog) (sem tprog).
