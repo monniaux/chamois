@@ -554,17 +554,28 @@ Proof.
   destruct COMPAT. eapply matchgi_update_r; eauto.
 Qed.
 
-Definition build_frame (gi: glueinv) (r: reg): Prop := gi!r <> None.
+Definition build_frame {A} (gi: reg -> option A) (r: reg): Prop := if gi r then True else False.
 
-Lemma match_gi_eqlive ctx (gi:glueinv) rs1 rs2:
+Lemma match_gi_eqlive ctx gi rs1 rs2:
   match_gi ctx gi rs1 ->
   eqlive_reg (build_frame gi) rs1 rs2 ->
   match_gi ctx gi rs2.
 Proof.
-  unfold match_gi, gi_get, eqlive_reg, build_frame.
+  unfold match_gi, eqlive_reg, build_frame.
   intros MATCH EQLIVE r sv EQ.
   erewrite <- EQLIVE, <- MATCH; eauto.
-  congruence.
+  try_simplify_someHyps.
+Qed.
+
+Definition gi_eqlive (gi: glueinv) (r: reg): option sval 
+  := SOME _ <- gi r IN Some (fSinput r).
+
+Lemma match_gi_equiv_eqlive ctx gi rs:
+  match_gi ctx (gi_eqlive gi) rs <-> eqlive_reg (build_frame gi) (crs0 ctx) rs.
+Proof.
+  unfold match_gi, eqlive_reg, build_frame, gi_eqlive; simpl; split;
+  intros H r; generalize (H r); clear H; autodestruct; try_simplify_someHyps; intuition (try congruence).
+  exploit H; eauto. try_simplify_someHyps; congruence.
 Qed.
 
 (* substitutions in invariants *)

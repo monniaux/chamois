@@ -25,37 +25,87 @@ Inductive match_fundef: fundef -> fundef -> Prop :=
   | match_Internal gm f f': match_function gm f f' -> match_fundef (Internal f) (Internal f')
   | match_External ef: match_fundef (External ef) (External ef).
 
-Inductive match_stackframes (glue: gluemap -> node -> reg -> option sval) (ge: genv): stackframe -> stackframe -> Prop :=
-  | match_stackframe_intro 
-      f f' sp res pc rs1 rs2 gm
-      (TRANSF: match_function gm f f')
-      (HMATCH: forall v m, match_gi (Bcctx ge sp (rs1#res <- v) m) (glue gm pc) (rs2#res <- v))
-      : match_stackframes glue ge (BTL.Stackframe res f sp pc rs1) (BTL.Stackframe res f' sp pc rs2).
-
-Inductive match_states glue (ge: genv): state -> state -> Prop :=
-  | match_states_intro 
-      f f' st pc sp rs1 rs2 m st' gm
-      (STACKS: list_forall2 (match_stackframes glue ge) st st')
-      (TRANSF: match_function gm f f')
-      (HMATCH: match_gi (Bcctx ge sp rs1 m) (glue gm pc) rs2)
-      : match_states glue ge (State st f sp pc rs1 m) (State st' f' sp pc rs2 m)
-  | match_states_call
-      st st' f f' args m
-      (STACKS: list_forall2 (match_stackframes glue ge) st st')
-      (TRANSF: match_fundef f f')
-      : match_states glue ge (Callstate st f args m) (Callstate st' f' args m)
-  | match_states_return
-      st st' v m
-      (STACKS: list_forall2 (match_stackframes glue ge) st st')
-      : match_states glue ge (Returnstate st v m) (Returnstate st' v m)
-   .
-
-Definition glue_total (gm: gluemap) pc := gm pc.
-
 Local Open Scope option_monad_scope.
 
-Definition glue_eqlive (gm: gluemap) pc (r: reg): option sval 
-  := SOME _ <- gm pc r IN Some (fSinput r). 
+Inductive match_stackframes (ge: genv) (MF: gluemap -> function -> function -> function -> Prop) (glue: gluemap -> node -> reg -> option sval) gm f0:
+  stackframe -> stackframe -> Prop :=
+  | match_stackframe_intro 
+      f f' pc sp res rs rs'
+      (TRANSF: MF gm f0 f f')
+      (HMATCH: forall v m, match_gi (Bcctx ge sp (rs#res <- v) m) (glue gm pc) (rs'#res <- v))
+      : match_stackframes ge MF glue gm f0 (BTL.Stackframe res f sp pc rs) (BTL.Stackframe res f' sp pc rs').
+
+Definition glue_eqlive (gm: gluemap) pc := gi_eqlive (gm pc).
+
+Definition MF_total (gm: gluemap) (f0 f f': function) := f = f0 /\ match_function gm f0 f'.
+
+Definition MF_eq (gm: gluemap) (f0 f f': function) := f = f'.
+
+Lemma match_stackframes_compose ge gm f0 stf1 stf2:
+  match_stackframes ge MF_eq gm_apply gm f0 stf1 stf2 ->
+  forall stf3, match_stackframes ge MF_total glue_eqlive gm f0 stf2 stf3 ->
+  match_stackframes ge MF_total gm_apply gm f0 stf1 stf3.
+Proof.
+  unfold MF_eq, MF_total, glue_eqlive.
+  destruct 1; intros stf3 MATCH0; inv MATCH0; intuition subst.
+  econstructor; eauto.
+  intros; eapply match_gi_eqlive; eauto.
+  generalize (HMATCH0 v m).
+  erewrite match_gi_equiv_eqlive; eauto.
+Qed.
+
+Local Hint Resolve match_stackframes_compose: core.
+
+Inductive match_stacks ge MF glue: list (gluemap * function) -> list stackframe -> list stackframe -> Prop :=
+   | match_stacks_nil: match_stacks ge MF glue nil nil nil
+   | match_stacks_cons gm f0 stf stf' gstk stk stk': 
+      match_stackframes ge MF glue gm f0 stf stf' ->
+      match_stacks ge MF glue gstk stk stk' ->
+      match_stacks ge MF glue ((gm,f0)::gstk) (stf::stk) (stf'::stk').
+
+Lemma match_stacks_compose ge gstk stk1 stk2:
+  match_stacks ge MF_eq gm_apply gstk stk1 stk2 ->
+  forall stk3, match_stacks ge MF_total glue_eqlive gstk stk2 stk3 ->
+  match_stacks ge MF_total gm_apply gstk stk1 stk3.
+Proof.
+  induction 1; intros stk3 MATCH0; inv MATCH0; econstructor; eauto.
+Qed.
+
+Inductive match_states ge MF glue: list (gluemap * function) -> state -> state -> Prop :=
+  | match_states_intro 
+      gm f0 f f' gstk stk stk' pc sp rs rs' m
+      (STACKS: match_stacks ge MF glue gstk stk stk')
+      (TRANSF: MF gm f0 f f')
+      (HMATCH: match_gi (Bcctx ge sp rs m) (glue gm pc) rs')
+      : match_states ge MF glue ((gm,f0)::gstk) (State stk f sp pc rs m) (State stk' f' sp pc rs' m)
+  | match_states_call_internal
+      gm f0 f f' gstk stk stk' args m
+      (STACKS: match_stacks ge MF glue gstk stk stk')
+      (TRANSF: MF gm f0 f f')
+      : match_states ge MF glue ((gm,f0)::gstk) (Callstate stk (Internal f) args m) (Callstate stk' (Internal f') args m)
+  | match_states_call_external
+      gstk ef stk stk' args m
+      (STACKS: match_stacks ge MF glue gstk stk stk')
+      : match_states ge MF glue gstk (Callstate stk (External ef) args m) (Callstate stk' (External ef) args m)
+  | match_states_return
+      gstk stk stk' v m
+      (STACKS: match_stacks ge MF glue gstk stk stk')
+      : match_states ge MF glue gstk (Returnstate stk v m) (Returnstate stk' v m)
+   .
+
+Lemma match_states_compose ge gstk s1 s2:
+  match_states ge MF_eq gm_apply gstk s1 s2 ->
+  forall s3, match_states ge MF_total glue_eqlive gstk s2 s3 ->
+  match_states ge MF_total gm_apply gstk s1 s3.
+Proof.
+  unfold MF_eq, MF_total, glue_eqlive.
+  destruct 1; intros stf3 MATCH0; inv MATCH0; intuition subst;
+  econstructor; eauto; try (eapply match_stacks_compose; eauto).
+  eapply match_gi_eqlive; eauto.
+  generalize HMATCH0.
+  erewrite match_gi_equiv_eqlive in *; eauto.
+Qed.
+
 
 Local Open Scope error_monad_scope.
 
