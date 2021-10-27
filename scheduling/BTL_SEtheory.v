@@ -872,13 +872,15 @@ Qed.
 
 Definition sfv_frame f sfv: reg -> Prop :=
   match sfv with
-  | Sgoto pc => (f.(frame_tree) pc)
+  | Sgoto pc => f.(frame_tree) pc
   | Sreturn _ | Stailcall _ _ _ => fun r => False
-  | _ => fun r => True (* TODO: intersections of the frame on the pcs ! cf. BTL_Livenesscheck *)
+  | Scall _ _ _ res pc => fun r => r <> res /\ f.(frame_tree) pc r
+  | Sjumptable _ tbl => fun r => exists pc, List.In pc tbl /\ f.(frame_tree) pc r  (* union des frames *)
+  | Sbuiltin _ _ res pc => fun r => True (* TODO *)
   end.
 
 Local Hint Constructors eqlive_stackframes list_forall2: core.
-Local Hint Resolve eqlive_reg_update eqlive_reg_monotonic equiv_stack_refl: core.
+Local Hint Resolve eqlive_reg_update eqlive_reg_monotonic equiv_stack_refl list_nth_z_in: core.
 
 Lemma sem_sfval_equiv rs1 rs2 ctx stk sfv m t s:
   sem_sfval ctx stk sfv rs1 m t s ->
@@ -886,12 +888,11 @@ Lemma sem_sfval_equiv rs1 rs2 ctx stk sfv m t s:
   exists s', sem_sfval ctx stk sfv rs2 m t s' /\ eqlive_states s s'.
 Proof.
   destruct 1; simpl in *; intros; subst; eexists; split; econstructor; eauto.
-  + repeat (econstructor; eauto).
-    intros; eapply eqlive_reg_update.
-    intros; eapply eqlive_reg_monotonic; intuition eauto.
-  + unfold regmap_setres; autodestruct; 
+  + (* Builtin *)
+    unfold regmap_setres; autodestruct; 
     intros; try (apply eqlive_reg_update; intros); eapply eqlive_reg_monotonic; intuition eauto.
-  + eapply eqlive_reg_monotonic; intuition eauto.
+  + (* Jumptable *)
+     eapply eqlive_reg_monotonic; intuition eauto.
 Qed.
 
 Definition abort_sistate ctx (sis: sistate): Prop :=
