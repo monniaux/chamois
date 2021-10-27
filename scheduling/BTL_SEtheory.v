@@ -1298,7 +1298,7 @@ Inductive match_sstates (gm: gluemap): sstate -> sstate -> Prop :=
 
 (* Symbolic simulation modulo live registers
 *)
-Definition eqlive_sstates {gm} (ctx: simu_proof_context gm) (st1 st2:sstate): Prop :=
+Definition match_sexec_live {gm} (ctx: simu_proof_context gm) (st1 st2:sstate): Prop :=
   forall sis1 sfv1, 
     get_soutcome (bcctx1 ctx) st1 = Some (sout sis1 sfv1) -> 
     si_ok (bcctx1 ctx) sis1 ->
@@ -1309,9 +1309,9 @@ Definition eqlive_sstates {gm} (ctx: simu_proof_context gm) (st1 st2:sstate): Pr
   .
 
 (* Symbolic simulation modulo gluing invariants *)
-Definition match_sexec gm ib1 ib2 pc: Prop := forall (ctx: simu_proof_context gm),
+Definition match_sexec_gi gm ib1 ib2 pc: Prop := forall (ctx: simu_proof_context gm),
   exists st1, match_sstates gm (sexec ib1 sis_init) st1 /\
-  eqlive_sstates ctx st1 (sexec ib2 (tr_sis_init (gm pc))).
+  match_sexec_live ctx st1 (sexec ib2 (tr_sis_init (gm pc))).
 
 (** * Preservation properties under a [simu_proof_context] *)
 

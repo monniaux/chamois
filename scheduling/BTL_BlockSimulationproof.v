@@ -141,10 +141,10 @@ Lemma match_sstates_correct stk1 stk2 t stE stEI sE
   (MSS: match_sstates gm stE stEI)
   (SST: sem_sstate (Bfctx f1 (bcctx1 ctx)) stk1 t sE stE)
   (STACKS : match_stacks pge MF_total (fun (gm : gluemap) (pc : node) => gm pc) gstk stk1 stk2)
-  (MF: match_function gm f1 f2):
-  exists sEI,
-  sem_sstate (Bfctx f1 (bcctx1 ctx)) stk1 t sEI stEI
-  /\ match_states pge MF_eq gm_apply gstk sE sEI.
+  (MF: match_function gm f1 f2)
+  :exists sEI,
+    sem_sstate (Bfctx f1 (bcctx1 ctx)) stk1 t sEI stEI
+    /\ match_states pge MF_eq gm_apply gstk sE sEI.
 Proof.
   inv MSS.
   - inv GISFV; inv SST;
@@ -160,20 +160,19 @@ Proof.
       intuition eauto. *)
 Admitted.
 
-Theorem eqlive_sstates_ssem stk1 stk2 st st' s t:
-  eqlive_sstates ctx st st' ->
-  sem_sstate (Bfctx f1 (bcctx1 ctx)) stk1 t s st ->
-  match_stacks pge MF_total (fun (gm : gluemap) (pc : node) => gm pc) gstk stk1 stk2 ->
-  match_function gm f1 f2 ->
-  exists s',
+Theorem match_sexec_live_correct stk1 stk2 st st' s t
+  (SEL: match_sexec_live ctx st st')
+  (SST1: sem_sstate (Bfctx f1 (bcctx1 ctx)) stk1 t s st)
+  (STACKS: match_stacks pge MF_total (fun (gm : gluemap) (pc : node) => gm pc) gstk stk1 stk2)
+  (MF: match_function gm f1 f2)
+  :exists s',
     sem_sstate (Bfctx f2 (bcctx2 ctx)) stk2 t s' st'
-    /\ match_states pge MF_total glue_eqlive gstk s s'.
+    /\ exists gstk', match_states pge MF_total glue_eqlive gstk' s s'.
 Proof.
-  intros SIMU SST1 STACKS MF. inversion MF.
-  exploit sem_sstate_run; eauto.
+  inversion MF. exploit sem_sstate_run; eauto.
   intros (sis1 & sfv1 & rs1 & m & SOUT1 & SIS1 & SF).
   exploit sem_si_ok; eauto. intros SOK.
-  exploit SIMU; simpl; eauto.
+  exploit SEL; simpl; eauto.
   intros (sis2 & sfv2 & SOUT2 & LIVEOK & SSIMU & SFVSIM).
   remember SIS1 as EQSFV. clear HeqEQSFV.
   eapply SFVSIM in EQSFV.
@@ -184,9 +183,16 @@ Proof.
   - (* goto *)
     exploit (run_sem_sstate (Bfctx f2 (bcctx2 ctx)) st' sis2); eauto; simpl; eauto.
     + intros; eapply LIVEOK.
-      admit. (* morally ok, even if it is not yet clear how we get the info *)
+      admit.
     + econstructor.
-    + intros SST2; eexists; split; eauto.
+    + intros SST2. eexists; split; eauto.
+      simpl; eexists.
+      econstructor; eauto.
+      2: { econstructor; eauto. }
+      2: { unfold match_gi; intros. admit. }
+
+  
+    (*+ intros SST2; eexists; split; eauto.*)
       admit. (* morally ok, even if it is not yet clear how we get the info *)
 (*
   - (* call *)
@@ -267,33 +273,33 @@ Admitted.
   Remark:
    - sS = <sp,rs0,m0>
 *)
-Theorem match_sexec_correct stk1 stk2 ibf1 ibf2 stEI gi rsI sE t
+Theorem match_sexec_gi_correct stk1 stk2 ibf1 ibf2 stEI gi rsI sE t
   (MSS: match_sstates gm (sexec (entry ibf1) sis_init) stEI)
-  (SIMU: eqlive_sstates ctx stEI (sexec (entry ibf2) (tr_sis_init gi)))
+  (SEL: match_sexec_live ctx stEI (sexec (entry ibf2) (tr_sis_init gi)))
   (MATCHGI: match_gi (bcctx1 ctx) gi rsI)
-  (STEP: iblock_step (sge1 ctx) stk1 f1 (ssp ctx) (srs0 ctx) (sm0 ctx) ibf1.(entry) t sE)
+  (ISTEP: iblock_step (sge1 ctx) stk1 f1 (ssp ctx) (srs0 ctx) (sm0 ctx) ibf1.(entry) t sE)
   (STACKS: match_stacks pge MF_total gm_apply gstk stk1 stk2)
-  (MF: match_function gm f1 f2):
-  exists sIE,
+  (MF: match_function gm f1 f2)
+  :exists sIE,
     iblock_step (sge2 ctx) stk2 f2 (ssp ctx) rsI (sm0 ctx) ibf2.(entry) t sIE
     /\ match_states pge MF_total gm_apply gstk sE sIE.
 Proof.
-  unfold eqlive_sstates in SIMU.
+  unfold match_sexec_live in SEL.
   exploit (sexec_correct (Bfctx f1 (bcctx1 ctx))); simpl; eauto.
   generalize MSS; clear MSS.
   generalize (sexec (entry ibf1) sis_init).
   intros stE MSS SST_sE.
   exploit match_sstates_correct; eauto.
   intros (sEI & SST_sEI & MS_E_EI).
-  exploit eqlive_sstates_ssem; eauto.
-  intros (sIE & SST_sIE & EQLIVE1).
+  exploit match_sexec_live_correct; eauto.
+  intros (sIE & SST_sIE & MS_EI_IE).
   exploit match_states_compose; eauto.
   intros MS_E_IE; simpl in *.
   exploit (sexec_exact (Bfctx f2 (bcctx2 ctx))); simpl; eauto.
   { eapply tr_sis_init_correct; eauto.
     eapply match_gi_preserved; eauto.
   }
-  simpl. intros (sIE' & STEP2 & EQLIVE2).
+  simpl. intros (sIE' & ISTEP2 & EQLIVE).
   exists sIE'; split; eauto.
   eapply match_states_eqlive; eauto.
 Qed.
@@ -301,7 +307,7 @@ Qed.
 End SYMBOLIC_CTX.
 
 Lemma iblock_step_simulation gstk stk1 stk2 f1 f2 sp rs1 rs2 m ibf1 t s1 pc gm
-  (STEP: iblock_step pge stk1 f1 sp rs1 m ibf1.(entry) t s1)
+  (ISTEP: iblock_step pge stk1 f1 sp rs1 m ibf1.(entry) t s1)
   (PC: (fn_code f1) ! pc = Some ibf1)
   (MF: match_function gm f1 f2)
   (MATCHGI: match_gi (Bcctx pge sp rs1 m) (gm pc) rs2)
@@ -312,11 +318,11 @@ Lemma iblock_step_simulation gstk stk1 stk2 f1 f2 sp rs1 rs2 m ibf1 t s1 pc gm
     /\ match_states pge MF_total gm_apply gstk s1 s2.
 Proof.
   exploit match_sexec_ok; eauto. 
-  unfold match_sexec.
+  unfold match_sexec_gi.
   intros (ibf2 & PC' & SYMBS).
   exploit SYMBS; eauto.
   intros (st1 & TR_SFV_SIS & SSTATE_SIMU).
-  exploit match_sexec_correct; repeat (eauto; simpl).
+  exploit match_sexec_gi_correct; repeat (eauto; simpl).
   intros (s2 & STEP2 & MS).
   repeat (econstructor; eauto).
 Qed.
@@ -358,9 +364,11 @@ Qed.
 Theorem transf_program_correct:
   forward_simulation (sem prog) (sem tprog).
 Proof.
-  eapply forward_simulation_step with (match_states ms_pred_total pge); simpl; eauto. (* lock-step with respect to match_states *)
+  eapply forward_simulation_step with (match_states pge MF_total gm_apply _); simpl; eauto. (* lock-step with respect to match_states *)
   - eapply senv_preserved.
-  - eapply transf_initial_states.
+  - intros; exploit transf_initial_states; eauto.
+    intros (s2 & INIT & (gstk & MS)).
+    eexists; split; eauto. eapply MS.
   - eapply transf_final_states.
   - intros; eapply step_simulation; eauto.
 Qed.
