@@ -83,9 +83,9 @@ Proof.
   symmetry; erewrite preserv_fnsig; eauto.
 Qed.
 
-Theorem transf_initial_states gm f0:
+Theorem transf_initial_states gstk:
   forall s1, initial_state prog s1 ->
-  exists s2, initial_state tprog s2 /\ match_states pge MF_total gm_apply ((gm, f0)::nil) s1 s2.
+  exists s2, initial_state tprog s2 /\ match_states pge MF_total gm_apply gstk s1 s2.
 Proof.
   intros. inv H.
   exploit function_ptr_preserved; eauto. intros (tf & FIND &  TRANSF).
@@ -96,8 +96,6 @@ Proof.
       symmetry. eapply match_program_main. eauto.
     + erewrite function_sig_translated; eauto.
   - destruct f, tf; monadInv TRANSF.
-    econstructor; eauto.
-    econstructor; eauto.
 Admitted.
 (*
     + eapply match_states_call_internal.
@@ -146,7 +144,7 @@ Qed.
 Lemma match_sstates_correct stk1 stk2 t stE stEI sE
   (MSS: match_sstates gm stE stEI)
   (SST: sem_sstate (Bfctx f1 (bcctx1 ctx)) stk1 t sE stE)
-  (STACKS: list_forall2 (match_stackframes pge MF_total gm_apply gm f1) stk1 stk2)
+  (STACKS : match_stacks pge MF_total (fun (gm : gluemap) (pc : node) => gm pc) gstk stk1 stk2)
   (MF: match_function gm f1 f2):
   exists sEI,
   sem_sstate (Bfctx f1 (bcctx1 ctx)) stk1 t sEI stEI
@@ -169,7 +167,7 @@ Admitted.
 Theorem eqlive_sstates_ssem stk1 stk2 st st' s t:
   eqlive_sstates ctx st st' ->
   sem_sstate (Bfctx f1 (bcctx1 ctx)) stk1 t s st ->
-  list_forall2 (match_stackframes pge MF_total gm_apply gm f1) stk1 stk2 -> 
+  match_stacks pge MF_total (fun (gm : gluemap) (pc : node) => gm pc) gstk stk1 stk2 ->
   match_function gm f1 f2 ->
   exists s',
     sem_sstate (Bfctx f2 (bcctx2 ctx)) stk2 t s' st'
@@ -278,7 +276,7 @@ Theorem match_sexec_correct stk1 stk2 ibf1 ibf2 stEI gi rsI sE t
   (SIMU: eqlive_sstates ctx stEI (sexec (entry ibf2) (tr_sis_init gi)))
   (MATCHGI: match_gi (bcctx1 ctx) gi rsI)
   (STEP: iblock_step (sge1 ctx) stk1 f1 (ssp ctx) (srs0 ctx) (sm0 ctx) ibf1.(entry) t sE)
-  (STACKS: list_forall2 (match_stackframes pge MF_total gm_apply gm f1) stk1 stk2)
+  (STACKS: match_stacks pge MF_total gm_apply gstk stk1 stk2)
   (MF: match_function gm f1 f2):
   exists sIE,
     iblock_step (sge2 ctx) stk2 f2 (ssp ctx) rsI (sm0 ctx) ibf2.(entry) t sIE
@@ -303,21 +301,19 @@ Proof.
   exists sIE'; split; eauto.
   eapply match_states_eqlive; eauto.
 Qed.
-*)
-Admitted.
 
 End SYMBOLIC_CTX.
 
-Lemma iblock_step_simulation stk1 stk2 f1 f2 sp rs1 rs2 m ibf1 t s1 pc gm
+Lemma iblock_step_simulation gstk stk1 stk2 f1 f2 sp rs1 rs2 m ibf1 t s1 pc gm
   (STEP: iblock_step pge stk1 f1 sp rs1 m ibf1.(entry) t s1)
   (PC: (fn_code f1) ! pc = Some ibf1)
   (MF: match_function gm f1 f2)
   (MATCHGI: match_gi (Bcctx pge sp rs1 m) (gm pc) rs2)
-  (STACKS: list_forall2 (match_stackframes ms_pred_total pge) stk1 stk2)
+  (STACKS: match_stacks pge MF_total gm_apply gstk stk1 stk2)
   :exists ibf2 s2,
     (fn_code f2) ! pc = Some ibf2
     /\ iblock_step tpge stk2 f2 sp rs2 m ibf2.(entry) t s2
-    /\ match_states ms_pred_total pge s1 s2.
+    /\ match_states pge MF_total gm_apply gstk s1 s2.
 Proof.
   exploit match_sexec_ok; eauto. 
   unfold match_sexec.
@@ -331,17 +327,17 @@ Qed.
 
 Local Hint Constructors step: core.
 
-Theorem step_simulation s1 s1' t s2
+Theorem step_simulation gstk s1 s1' t s2
   (STEP: step pge s1 t s1')
-  (MS: match_states ms_pred_total pge s1 s2)
+  (MS: match_states pge MF_total gm_apply gstk s1 s2)
   :exists s2',
     step tpge s2 t s2'
-  /\ match_states ms_pred_total pge s1' s2'.
+  /\ match_states pge MF_total gm_apply gstk s1' s2'.
 Proof.
   destruct STEP as [stack ibf f sp n rs m t s PC STEP | | | ]; inv MS.
   - (* iblock *)
     simplify_someHyps. intros PC.
-    exploit iblock_step_simulation; eauto.
+    inv TRANSF; exploit iblock_step_simulation; eauto.
     intros (ibf' & s2 & PC2 & STEP2 & MS2). 
     eexists; split; eauto.
   - (* function internal *)
