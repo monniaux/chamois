@@ -25,39 +25,37 @@ Inductive match_fundef: fundef -> fundef -> Prop :=
   | match_Internal gm f f': match_function gm f f' -> match_fundef (Internal f) (Internal f')
   | match_External ef: match_fundef (External ef) (External ef).
 
-Inductive match_stackframes (P: function -> function -> regset -> Prop) (ge: genv): stackframe -> stackframe -> Prop :=
+Inductive match_stackframes (glue: gluemap -> node -> reg -> option sval) (ge: genv): stackframe -> stackframe -> Prop :=
   | match_stackframe_intro 
       f f' sp res pc rs1 rs2 gm
       (TRANSF: match_function gm f f')
-      (HMATCH: P f f' rs2)
-      : match_stackframes P ge (BTL.Stackframe res f sp pc rs1) (BTL.Stackframe res f' sp pc rs2).
+      (HMATCH: forall v m, match_gi (Bcctx ge sp (rs1#res <- v) m) (glue gm pc) (rs2#res <- v))
+      : match_stackframes glue ge (BTL.Stackframe res f sp pc rs1) (BTL.Stackframe res f' sp pc rs2).
 
-Inductive match_states (P: function -> function -> regset -> Prop) (ge: genv): state -> state -> Prop :=
+Inductive match_states glue (ge: genv): state -> state -> Prop :=
   | match_states_intro 
       f f' st pc sp rs1 rs2 m st' gm
+      (STACKS: list_forall2 (match_stackframes glue ge) st st')
       (TRANSF: match_function gm f f')
-      (HMATCH: P f f' rs2)
-      (STACKS: list_forall2 (match_stackframes P ge) st st')
-      : match_states P ge (State st f sp pc rs1 m) (State st' f' sp pc rs2 m)
+      (HMATCH: match_gi (Bcctx ge sp rs1 m) (glue gm pc) rs2)
+      : match_states glue ge (State st f sp pc rs1 m) (State st' f' sp pc rs2 m)
   | match_states_call
       st st' f f' args m
-      (STACKS: list_forall2 (match_stackframes P ge) st st')
+      (STACKS: list_forall2 (match_stackframes glue ge) st st')
       (TRANSF: match_fundef f f')
-      : match_states P ge (Callstate st f args m) (Callstate st' f' args m)
+      : match_states glue ge (Callstate st f args m) (Callstate st' f' args m)
   | match_states_return
       st st' v m
-      (STACKS: list_forall2 (match_stackframes P ge) st st')
-      : match_states P ge (Returnstate st v m) (Returnstate st' v m)
+      (STACKS: list_forall2 (match_stackframes glue ge) st st')
+      : match_states glue ge (Returnstate st v m) (Returnstate st' v m)
    .
 
-Definition ms_pred_total (f f': function) (rs2: regset): Prop :=
-  forall gi ge sp rs1 m, match_gi (Bcctx ge sp rs1 m) gi rs2.
+Definition glue_total (gm: gluemap) pc := gm pc.
 
-Definition ms_pred_step1 (f f': function) (rs2: regset): Prop :=
-  ms_pred_total f' f' rs2.
+Local Open Scope option_monad_scope.
 
-Definition ms_pred_step2 (f f': function) (rs2: regset): Prop :=
-  exists pc rs1, eqlive_reg (f'.(frame_tree) pc) rs1 rs2.
+Definition glue_eqlive (gm: gluemap) pc (r: reg): option sval 
+  := SOME _ <- gm pc r IN Some (fSinput r). 
 
 Local Open Scope error_monad_scope.
 

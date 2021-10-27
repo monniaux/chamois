@@ -1219,13 +1219,13 @@ Proof.
 Qed.
 
 (* TODO: rename this with a clearer name, like "sinit_from_gi" ? *)
-Definition tr_sis_init (gi: glueinv): sistate :=
+Definition tr_sis_init gi: sistate :=
   {| si_pre := fun ctx => True;
-     si_sreg := gi;
+     si_sreg := gi_apply gi;
      si_smem := fSinit 
 |}.
 
-Lemma tr_sis_init_correct ctx gi rs:
+Lemma tr_sis_init_correct ctx (gi: glueinv) rs:
   match_gi ctx gi rs ->
   sem_sistate ctx (tr_sis_init gi) rs (cm0 ctx).
 Proof.
@@ -1237,7 +1237,7 @@ Qed.
 
 Definition tr_sis (sis: sistate) (gi: glueinv): sistate :=
   {| si_pre := fun ctx => (sis.(si_pre) ctx /\ forall r, eval_sval ctx (sis.(si_sreg) r) <> None);  (* cf tr_sis de kvx_work *) 
-     si_sreg := fun r => sv_subst (sis.(si_sreg)) (gi r); 
+     si_sreg := fun r => sv_subst (sis.(si_sreg)) (gi_apply gi r); 
      si_smem := sis.(si_smem) |}.
 
 (* TODO remove

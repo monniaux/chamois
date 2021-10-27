@@ -379,7 +379,12 @@ Definition gi_apply (gi: glueinv) (r: reg) :=
   | Some sv => sv
   | _ => Sdead
   end.
+(*
 Coercion gi_apply: glueinv >-> Funclass.
+*)
+
+Definition gi_get (gi: glueinv) r: option sval := gi!r.
+Coercion gi_get: glueinv >-> Funclass.
 
 Definition gi_remove (r: reg) (gi: glueinv): glueinv :=
   PTree.remove r gi.
@@ -401,8 +406,9 @@ Remark: having x not defined is not the same than x:= Sdead in GI.
   whereas x not defined in GI allows the concrete value to be anything.
 
 *)
-Definition match_gi ctx (gi: glueinv) (rs: regset): Prop :=
-  forall r sv, (gi!r)=Some sv -> eval_sval ctx sv = Some (rs#r).
+Definition match_gi ctx (gi: reg -> option sval) (rs: regset): Prop :=
+  forall r sv, (gi r)=Some sv -> eval_sval ctx sv = Some (rs#r).
+
 
 (* gluing invariant at the function entry-point:
    should only contain liveness information.
@@ -468,7 +474,7 @@ Lemma matchgi_update_r ge sp rs1 rs2 m res (gi: glueinv)
    :
     forall v, match_gi (Bcctx ge sp (rs1#res <- v) m) gi (rs2#res <- v).
 Proof.
-  unfold match_gi, gifree, gi_remove in *.
+  unfold match_gi, gifree, gi_remove, gi_get in *.
   intros v r.
   destruct (Pos.eq_dec res r) as [EQ|DIFF].
   + subst.
@@ -555,7 +561,7 @@ Lemma match_gi_eqlive ctx (gi:glueinv) rs1 rs2:
   eqlive_reg (build_frame gi) rs1 rs2 ->
   match_gi ctx gi rs2.
 Proof.
-  unfold match_gi, eqlive_reg, build_frame.
+  unfold match_gi, gi_get, eqlive_reg, build_frame.
   intros MATCH EQLIVE r sv EQ.
   erewrite <- EQLIVE, <- MATCH; eauto.
   congruence.
