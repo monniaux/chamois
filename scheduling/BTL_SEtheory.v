@@ -717,10 +717,20 @@ Fixpoint get_soutcome ctx (st:sstate): option soutcome :=
   | Sabort => None
   end.
 
+Definition sfv_frame f sfv: reg -> Prop :=
+  match sfv with
+  | Sgoto pc => f.(frame_tree) pc
+  | Sreturn _ | Stailcall _ _ _ => fun r => False
+  | Scall _ _ _ res pc => fun r => r <> res /\ f.(frame_tree) pc r
+  | Sjumptable _ tbl => fun r => exists pc, List.In pc tbl /\ f.(frame_tree) pc r  (* union des frames *)
+  | Sbuiltin _ _ res pc => fun r => True (* TODO *)
+  end.
+
 (* transition (t,s) produced by a sstate in initial context ctx *)
 Inductive sem_sstate ctx stk t s: sstate -> Prop :=
-  | sem_Sfinal sis sfv rs m 
+  | sem_Sfinal sis sfv rs m
      (SIS: sem_sistate (cc ctx) sis rs m)
+     (LIVEOK: forall r, sfv_frame (cf ctx) sfv r -> sis_frame sis r)
      (SFV: sem_sfval ctx stk sfv rs m t s)
      : sem_sstate ctx stk t s (Sfinal sis sfv)
   | sem_Scond b cond args ifso ifnot
@@ -735,6 +745,7 @@ Lemma sem_sstate_run ctx stk st t s:
   exists sis sfv rs m, 
       get_soutcome (cc ctx) st = Some (sout sis sfv)
    /\ sem_sistate (cc ctx) sis rs m
+  (* /\ (forall r, sfv_frame (cf ctx) sfv r -> sis_frame sis r) *) (* SHOULD BE USELESS IN PRATICE *)
    /\ sem_sfval ctx stk sfv rs m t s
    .
 Proof.
@@ -747,6 +758,7 @@ Lemma run_sem_sstate (ctx: iblock_function_context) st sis sfv:
   get_soutcome (cc ctx) st = Some (sout sis sfv) ->
   forall rs m stk s t, 
   sem_sistate (cc ctx) sis rs m ->
+  (forall r, sfv_frame (cf ctx) sfv r -> sis_frame sis r) ->
   sem_sfval ctx stk sfv rs m t s ->
   sem_sstate ctx stk t s st
   .
@@ -869,15 +881,6 @@ Proof.
   { congruence. }
   rewrite <- REG2; auto.
 Qed.
-
-Definition sfv_frame f sfv: reg -> Prop :=
-  match sfv with
-  | Sgoto pc => f.(frame_tree) pc
-  | Sreturn _ | Stailcall _ _ _ => fun r => False
-  | Scall _ _ _ res pc => fun r => r <> res /\ f.(frame_tree) pc r
-  | Sjumptable _ tbl => fun r => exists pc, List.In pc tbl /\ f.(frame_tree) pc r  (* union des frames *)
-  | Sbuiltin _ _ res pc => fun r => True (* TODO *)
-  end.
 
 Local Hint Constructors eqlive_stackframes list_forall2: core.
 Local Hint Resolve eqlive_reg_update eqlive_reg_monotonic equiv_stack_refl list_nth_z_in: core.
@@ -1069,11 +1072,8 @@ Proof.
     inv SEXEC.
     intros; exploit (sem_sistate_determ (cc ctx) sis rs m); eauto.
     intros (REG&MEM); subst.
-    admit. (* TODO: needs an additional hypothesis on the final frame test inclusion *)
-(*
     exploit (sem_sfval_equiv rs0 rs); eauto.
     intros (s2 & EQUIV & SFV'); eauto.
-*)
   - (* Bop *)
      autodestruct; eauto.
   - (* Bload *)
@@ -1110,7 +1110,7 @@ Proof.
     destruct b.
     + exploit IHib1; eauto.
     + exploit IHib2; eauto.
-Admitted.
+Qed.
 
 (* NB: each execution of a symbolic state (produced from [sexec]) represents a concrete execution
   (sexec is exact).
@@ -1202,8 +1202,7 @@ Inductive sfv_simu {gm} (ctx: simu_proof_context gm): sfval -> sfval -> Prop :=
 Definition sistate_simu {gm} (ctx: simu_proof_context gm) (sis1 sis2:sistate): Prop :=
   forall rs1 m, sem_sistate (bcctx1 ctx) sis1 rs1 m ->
   exists rs2, sem_sistate (bcctx2 ctx) sis2 rs2 m 
-  /\ eqlive_reg (sis_frame sis1) rs1 rs2
-  /\ forall r, sis_frame sis1 r -> sis_frame sis2 r.
+  /\ eqlive_reg (sis_frame sis1) rs1 rs2.
 
 Record si_ok ctx (sis: sistate): Prop := {
   OK_PRE: (sis.(si_pre) ctx);
@@ -1218,16 +1217,6 @@ Proof.
   econstructor;
   intuition (try (erewrite SREG in *; eauto); congruence).
 Qed.
-
-(* TODO: REVOIR union sur Sdead (pas utile ?)
-Inductive tr_sfv_union: sval -> sval -> sval -> Prop :=
-  | SunionL sv:
-      tr_sfv_union Sdead sv sv
-  | SunionR hid sv:
-      tr_sfv_union sv Sdead sv
-  | SunionE sv:
-      tr_sfv_union sv sv sv.
-*)
 
 (* TODO: rename this with a clearer name, like "sinit_from_gi" ? *)
 Definition tr_sis_init (gi: glueinv): sistate :=
@@ -1313,7 +1302,8 @@ Definition eqlive_sstates {gm} (ctx: simu_proof_context gm) (st1 st2:sstate): Pr
   forall sis1 sfv1, 
     get_soutcome (bcctx1 ctx) st1 = Some (sout sis1 sfv1) -> 
     si_ok (bcctx1 ctx) sis1 ->
-    exists sis2 sfv2, get_soutcome (bcctx2 ctx) st2 = Some (sout sis2 sfv2) 
+    exists sis2 sfv2, get_soutcome (bcctx2 ctx) st2 = Some (sout sis2 sfv2)
+                   /\ (forall r, sis_frame sis1 r -> sis_frame sis2 r)
                    /\ sistate_simu ctx sis1 sis2
                    /\ (forall rs m, sem_sistate (bcctx1 ctx) sis1 rs m -> sfv_simu ctx sfv1 sfv2)
   .

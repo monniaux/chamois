@@ -238,16 +238,17 @@ Proof.
   intros (sis1 & sfv1 & rs1 & m & SOUT1 & SIS1 & SF).
   exploit sem_si_ok; eauto. intros SOK.
   exploit SIMU; simpl; eauto.
-  intros (sis2 & sfv2 & SOUT2 & SSIMU & SFVSIM).
+  intros (sis2 & sfv2 & SOUT2 & LIVEOK & SSIMU & SFVSIM).
   remember SIS1 as EQSFV. clear HeqEQSFV.
   eapply SFVSIM in EQSFV.
-  exploit SSIMU; eauto. intros (rs2 & SIS2 & EQLIVE & SVALIVE).
+  exploit SSIMU; eauto. intros (rs2 & SIS2 & EQLIVE).
   destruct SIS1 as (PRE1 & SMEM1 & SREGS1).
   try_simplify_someHyps; intros.
-  set (EQSFV2:=sfv2).
-  inversion EQSFV; subst; inversion SF; subst.
+  inversion EQSFV; subst; inversion SF; subst; simpl in *.
   - (* goto *)
-    exploit (run_sem_sstate (Bfctx f2 (bcctx2 ctx)) st' sis2 EQSFV2); eauto.
+    exploit (run_sem_sstate (Bfctx f2 (bcctx2 ctx)) st' sis2); eauto; simpl; eauto.
+    + intros; eapply LIVEOK.
+      admit. (* morally ok, even if it is not yet clear how we get the info *)
     + econstructor.
     + intros SST2; eexists; split; eauto.
       econstructor; eauto.
