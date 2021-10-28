@@ -745,7 +745,7 @@ Lemma sem_sstate_run ctx stk st t s:
   exists sis sfv rs m, 
       get_soutcome (cc ctx) st = Some (sout sis sfv)
    /\ sem_sistate (cc ctx) sis rs m
-  (* /\ (forall r, sfv_frame (cf ctx) sfv r -> sis_frame sis r) *) (* SHOULD BE USELESS IN PRATICE *)
+   /\ (forall r, sfv_frame (cf ctx) sfv r -> sis_frame sis r)
    /\ sem_sfval ctx stk sfv rs m t s
    .
 Proof.

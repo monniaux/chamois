@@ -140,7 +140,7 @@ Qed.
 Lemma match_sstates_correct stk1 stk2 t stE stEI sE
   (MSS: match_sstates gm stE stEI)
   (SST: sem_sstate (Bfctx f1 (bcctx1 ctx)) stk1 t sE stE)
-  (STACKS : match_stacks pge MF_total (fun (gm : gluemap) (pc : node) => gm pc) gstk stk1 stk2)
+  (STACKS : match_stacks pge MF_total gm_apply gstk stk1 stk2)
   (MF: match_function gm f1 f2)
   :exists sEI,
     sem_sstate (Bfctx f1 (bcctx1 ctx)) stk1 t sEI stEI
@@ -162,15 +162,16 @@ Admitted.
 
 Theorem match_sexec_live_correct stk1 stk2 st st' s t
   (SEL: match_sexec_live ctx st st')
-  (SST1: sem_sstate (Bfctx f1 (bcctx1 ctx)) stk1 t s st)
-  (STACKS: match_stacks pge MF_total (fun (gm : gluemap) (pc : node) => gm pc) gstk stk1 stk2)
+  (SST1: sem_sstate (Bfctx f2 (bcctx1 ctx)) stk1 t s st) (* ISSUE HERE: we need f2. SEE BELOW ! *)
+  (STACKS: match_stacks pge MF_total gm_apply gstk stk1 stk2)
   (MF: match_function gm f1 f2)
   :exists s',
     sem_sstate (Bfctx f2 (bcctx2 ctx)) stk2 t s' st'
     /\ exists gstk', match_states pge MF_total glue_eqlive gstk' s s'.
 Proof.
   inversion MF. exploit sem_sstate_run; eauto.
-  intros (sis1 & sfv1 & rs1 & m & SOUT1 & SIS1 & SF).
+  simpl; intros (sis1 & sfv1 & rs1 & m & SOUT1 & SIS1 & SISFRAME & SF).
+  (* HERE: SISFRAME need to speaks about on f2, because sfv_frame f1 is not known. *)
   exploit sem_si_ok; eauto. intros SOK.
   exploit SEL; simpl; eauto.
   intros (sis2 & sfv2 & SOUT2 & LIVEOK & SSIMU & SFVSIM).
@@ -182,14 +183,10 @@ Proof.
   inversion EQSFV; subst; inversion SF; subst; simpl in *.
   - (* goto *)
     exploit (run_sem_sstate (Bfctx f2 (bcctx2 ctx)) st' sis2); eauto; simpl; eauto.
-    + intros; eapply LIVEOK.
-      admit.
     + econstructor.
-    + intros SST2. eexists; split; eauto.
-      simpl; eexists.
-      econstructor; eauto.
-      2: { econstructor; eauto. }
-      2: { unfold match_gi; intros. admit. }
+    + simpl. intros SST2. eexists; split; eauto.
+      eexists. eapply match_states_intro; eauto.
+      admit. (* ISSUE *)
 
   
     (*+ intros SST2; eexists; split; eauto.*)
