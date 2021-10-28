@@ -140,7 +140,7 @@ Qed.
 Lemma match_sstates_correct stk1 stk2 t stE stEI sE
   (MSS: match_sstates gm stE stEI)
   (SST: sem_sstate (Bfctx f2 (bcctx1 ctx)) stk1 t sE stE)
-  (STACKS : match_stacks pge MF_total match_gi gstk stk1 stk2)
+  (STACKS : match_stacks pge MF_eqright match_gi gstk stk1 stk2)
   (MF: match_function gm f1 f2)
   :exists sEI,
     sem_sstate (Bfctx f2 (bcctx1 ctx)) stk1 t sEI stEI
@@ -162,12 +162,12 @@ Admitted.
 
 Theorem match_sexec_live_correct stk1 stk2 st st' s t
   (SEL: match_sexec_live ctx st st')
-  (SST1: sem_sstate (Bfctx f2 (bcctx1 ctx)) stk1 t s st) (* ISSUE HERE: we need f2. SEE BELOW ! *)
-  (STACKS: match_stacks pge MF_total match_gi gstk stk1 stk2)
+  (SST1: sem_sstate (Bfctx f2 (bcctx1 ctx)) stk1 t s st)
+  (STACKS: match_stacks pge MF_eqright glue_eqlive gstk stk1 stk2)
   (MF: match_function gm f1 f2)
   :exists s',
     sem_sstate (Bfctx f2 (bcctx2 ctx)) stk2 t s' st'
-    /\ exists gstk', match_states pge MF_total glue_eqlive gstk' s s'.
+    /\ exists gstk', match_states pge MF_eqright glue_eqlive gstk' s s'.
 Proof.
   inversion MF. exploit sem_sstate_run; eauto.
   simpl; intros (sis1 & sfv1 & rs1 & m & SOUT1 & SIS1 & SISFRAME & SF).
@@ -186,15 +186,12 @@ Proof.
     + econstructor.
     + simpl. intros SST2. eexists; split; eauto.
       eexists. eapply match_states_intro; eauto.
-      admit. (* ISSUE *)
-
-  
-    (*+ intros SST2; eexists; split; eauto.*)
-      admit. (* morally ok, even if it is not yet clear how we get the info *)
-(*
+      * unfold MF_eqright; eauto.
+      * unfold glue_eqlive; eauto. simpl. erewrite <- frame_tree_ok; eauto.
+        eapply eqlive_reg_monotonic; eauto.
   - (* call *)
     exploit sfind_function_preserved; eauto. intros (fd' & SFIND & FUND).
-    exploit (run_sem_sstate (Bfctx f2 (bcctx2 ctx)) st' sis2 EQSFV2); eauto.
+    exploit (run_sem_sstate (Bfctx f2 (bcctx2 ctx)) st' sis2); eauto.
     + econstructor; eauto.
       * apply function_sig_translated; auto.
       * simpl; erewrite <- ARGS; eauto.
@@ -202,19 +199,17 @@ Proof.
       econstructor; simpl; eauto.
       * repeat (econstructor; eauto).
         admit.
-      * apply transf_fundef_correct; auto.
   - (* tailcall *)
     exploit sfind_function_preserved; eauto. intros (fd' & SFIND & FUND).
-    exploit (run_sem_sstate (Bfctx f2 (bcctx2 ctx)) st' sis2 EQSFV2); eauto.
+    exploit (run_sem_sstate (Bfctx f2 (bcctx2 ctx)) st' sis2); eauto.
     + econstructor; eauto.
       * apply function_sig_translated; auto.
-      * simpl; erewrite <- preserv_fnstacksize; eauto.
       * simpl; erewrite <- ARGS; eauto.
     + intros SST2. eexists; split; eauto.
       econstructor; simpl; eauto.
-      apply transf_fundef_correct; auto.
+      admit.
   - (* builtin *)
-    exploit (run_sem_sstate (Bfctx f2 (bcctx2 ctx)) st' sis2 EQSFV2); eauto.
+    exploit (run_sem_sstate (Bfctx f2 (bcctx2 ctx)) st' sis2); eauto.
     + econstructor.
       * eapply eval_builtin_sargs_preserved.
         eapply senv_preserved.
@@ -227,14 +222,14 @@ Proof.
       econstructor; simpl; eauto.
       admit.
   - (* jumptable *)
-    exploit (run_sem_sstate (Bfctx f2 (bcctx2 ctx)) st' sis2 EQSFV2); eauto.
+    exploit (run_sem_sstate (Bfctx f2 (bcctx2 ctx)) st' sis2); eauto.
     + econstructor; eauto.
       simpl; rewrite <- VAL; auto.
     + intros SST2. eexists; split; eauto.
       econstructor; simpl; eauto.
       admit.
-  - (* return *)
-    exploit (run_sem_sstate (Bfctx f2 (bcctx2 ctx)) st' sis2 EQSFV2); eauto.
+  - admit. (* return 
+    exploit (run_sem_sstate (Bfctx f2 (bcctx2 ctx)) st' sis2); eauto.
     + econstructor; eauto.
       * simpl; erewrite <- preserv_fnstacksize; eauto.
       * inv OPT; eauto.

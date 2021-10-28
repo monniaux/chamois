@@ -55,6 +55,7 @@ Proof.
   simpl; eauto.
 Qed.
 
+(*
 Lemma match_stackframes_compose ge gm f0 stf1 stf2:
   match_stackframes ge MF_eqright match_gi gm f0 stf1 stf2 ->
   forall stf3, match_stackframes ge MF_total glue_eqlive gm f0 stf2 stf3 ->
@@ -65,19 +66,14 @@ Proof.
   simpl in *; econstructor; eauto.
   intros; eapply match_gi_eqlive; eauto.
 Qed.
-
-(* TODO: change MF_total by MF_eqright 
-
-Do we still need eqlive_stackframes ?
-We should have eqlive_stackframes <-> (match_stackframes ge MF_eqright glue_eqlive)
- 
 *)
+
 Lemma match_stackframes_eqlive ge gm f0 stf1 stf2:
-  match_stackframes ge MF_total match_gi gm f0 stf1 stf2 ->
+  match_stackframes ge MF_eqright match_gi gm f0 stf1 stf2 ->
   forall stf3, eqlive_stackframes stf2 stf3 ->
-  match_stackframes ge MF_total match_gi gm f0 stf1 stf3.
+  match_stackframes ge MF_eqright match_gi gm f0 stf1 stf3.
 Proof.
-  unfold MF_total.
+  unfold MF_eqright.
   destruct 1; intros stf3 EQUIV; inv EQUIV; intuition subst.
   econstructor; eauto. unfold match_gi in *; intros.
   inversion H0. erewrite frame_tree_ok in EQUIV0; eauto.
@@ -85,7 +81,7 @@ Proof.
   unfold build_frame. rewrite H. trivial.
 Qed.
 
-Local Hint Resolve match_stackframes_compose match_stackframes_left_right match_stackframes_eqlive: core.
+Local Hint Resolve (* match_stackframes_compose *) match_stackframes_left_right match_stackframes_eqlive: core.
 
 Inductive match_stacks ge MF glue: list (gluemap * function) -> list stackframe -> list stackframe -> Prop :=
    | match_stacks_nil: match_stacks ge MF glue nil nil nil
@@ -102,6 +98,7 @@ Proof.
   induction 1; intros stk3 MATCH0; inv MATCH0; econstructor; eauto.
 Qed.
 
+(*
 Lemma match_stacks_compose ge gstk stk1 stk2:
   match_stacks ge MF_eqright match_gi gstk stk1 stk2 ->
   forall stk3, match_stacks ge MF_total glue_eqlive gstk stk2 stk3 ->
@@ -109,16 +106,17 @@ Lemma match_stacks_compose ge gstk stk1 stk2:
 Proof.
   induction 1; intros stk3 MATCH0; inv MATCH0; econstructor; eauto.
 Qed.
+*)
 
 Lemma match_stacks_eqlive ge gstk stk1 stk2:
-  match_stacks ge MF_total match_gi gstk stk1 stk2 ->
+  match_stacks ge MF_eqright match_gi gstk stk1 stk2 ->
   forall stk3, list_forall2 eqlive_stackframes stk2 stk3 ->
-  match_stacks ge MF_total match_gi gstk stk1 stk3.
+  match_stacks ge MF_eqright match_gi gstk stk1 stk3.
 Proof.
   induction 1; intros stk3 EQLIVE; inv EQLIVE; econstructor; eauto.
 Qed.
 
-Local Hint Resolve match_stacks_compose match_stacks_left_right match_stacks_eqlive: core.
+Local Hint Resolve (* match_stacks_compose *) match_stacks_left_right match_stacks_eqlive: core.
 
 Inductive match_states ge MF glue: list (gluemap * function) -> state -> state -> Prop :=
   | match_states_intro 
@@ -168,9 +166,9 @@ Qed.
 Local Hint Resolve match_gi_eqlive: core.
 
 Lemma match_states_eqlive ge gstk s1 s2 s3:
-  match_states ge MF_total match_gi gstk s1 s2 ->
+  match_states ge MF_eqright match_gi gstk s1 s2 ->
   eqlive_states s2 s3 ->
-  match_states ge MF_total match_gi gstk s1 s3.
+  match_states ge MF_eqright match_gi gstk s1 s3.
 Proof.
   intros MS EQUIV. destruct MS; inv EQUIV;
   econstructor; eauto.
