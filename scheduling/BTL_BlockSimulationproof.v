@@ -137,29 +137,6 @@ Proof.
     intros; exploit function_ptr_preserved; eauto.
 Qed.
 
-Lemma match_sstates_correct stk1 stk2 t stE stEI sE
-  (MSS: match_sstates gm stE stEI)
-  (SST: sem_sstate (Bfctx f2 (bcctx1 ctx)) stk1 t sE stE)
-  (STACKS : match_stacks pge MF_eqright match_gi gstk stk1 stk2)
-  (MF: match_function gm f1 f2)
-  :exists sEI,
-    sem_sstate (Bfctx f2 (bcctx1 ctx)) stk1 t sEI stEI
-    /\ match_states pge MF_eqright match_gi gstk sE sEI.
-Proof.
-  inv MSS.
-  - inv GISFV; inv SST;
-    destruct SIS as [PRE [SMEM SREG]].
-    + eexists; split.
-      * econstructor.
-        econstructor.
-        simpl. econstructor.
-        eauto. eauto.
-(*
-        intros r; simpl in SREG; congruence.
-        
-      intuition eauto. *)
-Admitted.
-
 Theorem match_sexec_live_correct stk1 stk2 st st' s t
   (SEL: match_sexec_live ctx st st')
   (SST1: sem_sstate (Bfctx f2 (bcctx1 ctx)) stk1 t s st)
@@ -239,7 +216,33 @@ Proof.
  *)
 Admitted.
 
-(** Simulation diagram:
+
+(** Simulation diagram: 
+
+(1) = réécriture stackframes.
+(2) = exec symbolique source (mais sur la frame du target): sexec_correct
+(3) = application de l'invariant sur le source: match_sstate_correct
+(4) = comparaison avec l'exécution symbolique du target.
+(5) = retour dans le concret: sexec_exact.
+
+
+             (1)             (2)                                    (5)
+        f             f'            f'                       f'            f'
+        s0 ---------> s0' -------->   --------------------> stI  --------> sI
+        |             |             |                        |             |
+        |             |             |                        |             |
+        |             |             |                        |             |
+        |             |             |                        |             |
+        |             |             |                        |             |
+        |             |             |                   (4)  |             |
+        |             |             |                        |             |
+        |             |             |                        |             |
+        \/            \/           \/                        \/           \/
+       sE  --------> sE'---------> stE --------> stEI ====> stIE -------> sIE
+                                         (3)      sEI
+
+Old Simulation Diagram:
+
 
   [sS, stS, rs0, m0] ---------------------------------> [sI, stI, rsI, m0]
         |                                                          |
@@ -265,6 +268,32 @@ Admitted.
   Remark:
    - sS = <sp,rs0,m0>
 *)
+
+
+Lemma match_sstates_correct stk1 stk2 t stE stEI sE
+  (MSS: match_sstates gm stE stEI)
+  (SST: sem_sstate (Bfctx f2 (bcctx1 ctx)) stk1 t sE stE)
+  (STACKS : match_stacks pge MF_eqright match_gi gstk stk1 stk2)
+  (MF: match_function gm f1 f2)
+  :exists sEI,
+    sem_sstate (Bfctx f2 (bcctx1 ctx)) stk1 t sEI stEI
+    /\ match_states pge MF_eqright match_gi gstk sE sEI.
+Proof.
+  inv MSS.
+  - inv GISFV; inv SST;
+    destruct SIS as [PRE [SMEM SREG]].
+    + eexists; split.
+      * econstructor.
+        econstructor.
+        simpl. econstructor.
+        eauto. eauto.
+(*
+        intros r; simpl in SREG; congruence.
+        
+      intuition eauto. *)
+Admitted.
+
+
 Theorem match_sexec_gi_correct stk1 stk2 ibf1 ibf2 stEI gi rsI sE t
   (MSS: match_sstates gm (sexec (entry ibf1) sis_init) stEI)
   (SEL: match_sexec_live ctx stEI (sexec (entry ibf2) (tr_sis_init gi)))
