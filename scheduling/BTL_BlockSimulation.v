@@ -38,15 +38,15 @@ Inductive match_stackframes (ge: genv) (MF: gluemap -> function -> function -> f
 Definition glue_eqlive (gm: gluemap) pc := gi_eqlive (gm pc).
 
 Definition MF_total (gm: gluemap) (f0 f f': function) := f = f0 /\ match_function gm f0 f'.
-
-Definition MF_eq (gm: gluemap) (f0 f f': function) := f = f'.
+Definition MF_eqleft (gm: gluemap) (f0 f f': function) := f = f0.
+Definition MF_eqright (gm: gluemap) (f0 f f': function) := f = f' /\ match_function gm f0 f'.
 
 Lemma match_stackframes_compose ge gm f0 stf1 stf2:
-  match_stackframes ge MF_eq gm_apply gm f0 stf1 stf2 ->
+  match_stackframes ge MF_eqright gm_apply gm f0 stf1 stf2 ->
   forall stf3, match_stackframes ge MF_total glue_eqlive gm f0 stf2 stf3 ->
   match_stackframes ge MF_total gm_apply gm f0 stf1 stf3.
 Proof.
-  unfold MF_eq, MF_total, glue_eqlive.
+  unfold MF_eqright, MF_total, glue_eqlive.
   destruct 1; intros stf3 MATCH0; inv MATCH0; intuition subst.
   econstructor; eauto.
   intros; eapply match_gi_eqlive; eauto.
@@ -77,7 +77,7 @@ Inductive match_stacks ge MF glue: list (gluemap * function) -> list stackframe 
       match_stacks ge MF glue ((gm,f0)::gstk) (stf::stk) (stf'::stk').
 
 Lemma match_stacks_compose ge gstk stk1 stk2:
-  match_stacks ge MF_eq gm_apply gstk stk1 stk2 ->
+  match_stacks ge MF_eqright gm_apply gstk stk1 stk2 ->
   forall stk3, match_stacks ge MF_total glue_eqlive gstk stk2 stk3 ->
   match_stacks ge MF_total gm_apply gstk stk1 stk3.
 Proof.
@@ -117,11 +117,11 @@ Inductive match_states ge MF glue: list (gluemap * function) -> state -> state -
    .
 
 Lemma match_states_compose ge gstk s1 s2:
-  match_states ge MF_eq gm_apply gstk s1 s2 ->
+  match_states ge MF_eqright gm_apply gstk s1 s2 ->
   forall s3, match_states ge MF_total glue_eqlive gstk s2 s3 ->
   match_states ge MF_total gm_apply gstk s1 s3.
 Proof.
-  unfold MF_eq, MF_total, glue_eqlive.
+  unfold MF_eqright, MF_total, glue_eqlive.
   destruct 1; intros stf3 MATCH0; inv MATCH0; intuition subst;
   econstructor; eauto.
   eapply match_gi_eqlive; eauto.

@@ -139,12 +139,12 @@ Qed.
 
 Lemma match_sstates_correct stk1 stk2 t stE stEI sE
   (MSS: match_sstates gm stE stEI)
-  (SST: sem_sstate (Bfctx f1 (bcctx1 ctx)) stk1 t sE stE)
+  (SST: sem_sstate (Bfctx f2 (bcctx1 ctx)) stk1 t sE stE)
   (STACKS : match_stacks pge MF_total gm_apply gstk stk1 stk2)
   (MF: match_function gm f1 f2)
   :exists sEI,
-    sem_sstate (Bfctx f1 (bcctx1 ctx)) stk1 t sEI stEI
-    /\ match_states pge MF_eq gm_apply gstk sE sEI.
+    sem_sstate (Bfctx f2 (bcctx1 ctx)) stk1 t sEI stEI
+    /\ match_states pge MF_eqright gm_apply gstk sE sEI.
 Proof.
   inv MSS.
   - inv GISFV; inv SST;
