@@ -55,6 +55,16 @@ Proof.
   simpl; eauto.
 Qed.
 
+Lemma match_stackframes_decompose ge gm f0 stf1 stf3:
+  match_stackframes ge MF_total match_gi gm f0 stf1 stf3 ->
+  exists stf2, match_stackframes ge MF_eqleft glue_eqext gm f0 stf1 stf2
+   /\ match_stackframes ge MF_eqright match_gi gm f0 stf2 stf3.
+Proof.
+  unfold MF_eqleft, MF_eqright, MF_total, glue_eqext.
+  destruct 1; intuition; subst.
+  econstructor; split; econstructor; simpl; eauto.
+Qed.
+
 (*
 Lemma match_stackframes_compose ge gm f0 stf1 stf2:
   match_stackframes ge MF_eqright match_gi gm f0 stf1 stf2 ->
