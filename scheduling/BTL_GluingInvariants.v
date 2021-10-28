@@ -383,9 +383,6 @@ Definition gi_apply (gi: glueinv) (r: reg) :=
 Coercion gi_apply: glueinv >-> Funclass.
 *)
 
-Definition gi_get (gi: glueinv) r: option sval := gi!r.
-Coercion gi_get: glueinv >-> Funclass.
-
 Definition gi_remove (r: reg) (gi: glueinv): glueinv :=
   PTree.remove r gi.
 
@@ -406,8 +403,8 @@ Remark: having x not defined is not the same than x:= Sdead in GI.
   whereas x not defined in GI allows the concrete value to be anything.
 
 *)
-Definition match_gi ctx (gi: reg -> option sval) (rs: regset): Prop :=
-  forall r sv, (gi r)=Some sv -> eval_sval ctx sv = Some (rs#r).
+Definition match_gi ctx (gi: glueinv) (rs: regset): Prop :=
+  forall r sv, gi!r=Some sv -> eval_sval ctx sv = Some (rs#r).
 
 
 (* gluing invariant at the function entry-point:
@@ -474,7 +471,7 @@ Lemma matchgi_update_r ge sp rs1 rs2 m res (gi: glueinv)
    :
     forall v, match_gi (Bcctx ge sp (rs1#res <- v) m) gi (rs2#res <- v).
 Proof.
-  unfold match_gi, gifree, gi_remove, gi_get in *.
+  unfold match_gi, gifree, gi_remove in *.
   intros v r.
   destruct (Pos.eq_dec res r) as [EQ|DIFF].
   + subst.
@@ -554,7 +551,9 @@ Proof.
   destruct COMPAT. eapply matchgi_update_r; eauto.
 Qed.
 
-Definition build_frame {A} (gi: reg -> option A) (r: reg): Prop := if gi r then True else False.
+(** * A theory of build_frame and eqlive_reg *) 
+
+Definition build_frame (gi: glueinv) (r: reg): Prop := if gi!r then True else False.
 
 Lemma match_gi_eqlive ctx gi rs1 rs2:
   match_gi ctx gi rs1 ->
@@ -567,15 +566,23 @@ Proof.
   try_simplify_someHyps.
 Qed.
 
-Definition gi_eqlive (gi: glueinv) (r: reg): option sval 
-  := SOME _ <- gi r IN Some (fSinput r).
-
-Lemma match_gi_equiv_eqlive ctx gi rs:
-  match_gi ctx (gi_eqlive gi) rs <-> eqlive_reg (build_frame gi) (crs0 ctx) rs.
+Lemma eval_sval_ext ctx rs sv:
+  eqlive_reg (fun _ => True) (crs0 ctx) rs ->
+  eval_sval ctx sv = eval_sval (Bcctx (cge ctx) (csp ctx) rs (cm0 ctx)) sv.
 Proof.
-  unfold match_gi, eqlive_reg, build_frame, gi_eqlive; simpl; split;
-  intros H r; generalize (H r); clear H; autodestruct; try_simplify_someHyps; intuition (try congruence).
-  exploit H; eauto. try_simplify_someHyps; congruence.
+  unfold eqlive_reg; simpl; intros EXT.
+  induction sv using sval_mut with (P0 := fun lsv => eval_list_sval ctx lsv = eval_list_sval (Bcctx (cge ctx) (csp ctx) rs (cm0 ctx)) lsv)
+  (P1 := fun sm => eval_smem ctx sm = eval_smem (Bcctx (cge ctx) (csp ctx) rs (cm0 ctx)) sm); simpl in *; repeat autodestruct; try congruence.
+  rewrite EXT; auto.
+Qed.
+
+Lemma eq_ext_match_gi ctx gi rs1 rs2:
+  eqlive_reg (fun _ => True) (crs0 ctx) rs1 ->
+  match_gi (Bcctx (cge ctx) (csp ctx) rs1 (cm0 ctx)) gi rs2 ->
+  match_gi ctx gi rs2.
+Proof.
+  intros EXT MATCH r sv EQ.
+  erewrite <- MATCH, eval_sval_ext; eauto.
 Qed.
 
 (* substitutions in invariants *)
