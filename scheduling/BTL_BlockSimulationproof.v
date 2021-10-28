@@ -219,10 +219,10 @@ Admitted.
 
 (** Simulation diagram: 
 
-(1) = réécriture stackframes.
+(1) = réécriture stackframes: ?
 (2) = exec symbolique source (mais sur la frame du target): sexec_correct
 (3) = application de l'invariant sur le source: match_sstate_correct
-(4) = comparaison avec l'exécution symbolique du target.
+(4) = comparaison avec l'exécution symbolique du target: match_sexec_live_correct.
 (5) = retour dans le concret: sexec_exact.
 
 
