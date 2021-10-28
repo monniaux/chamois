@@ -140,12 +140,13 @@ Qed.
 Theorem match_sexec_live_correct stk1 stk2 stEI stIE sEI t
   (SEL: match_sexec_live ctx stEI stIE)
   (SST1: sem_sstate (Bfctx f2 (bcctx1 ctx)) stk1 t sEI stEI)
-  (STACKS: match_stacks pge MF_eqright glue_eqlive gstk stk1 stk2)
+  (STACKS: match_stacks pge MF_eqright match_gi gstk stk1 stk2)
   (MF: match_function gm f1 f2)
   :exists sIE,
     sem_sstate (Bfctx f2 (bcctx2 ctx)) stk2 t sIE stIE
     /\ exists gstk', match_states pge MF_eqright glue_eqlive gstk' sEI sIE.
 Proof.
+  (*
   inversion MF. exploit sem_sstate_run; eauto.
   simpl; intros (sis1 & sfv1 & rs1 & m & SOUT1 & SIS1 & SISFRAME & SF).
   (* HERE: SISFRAME need to speaks about on f2, because sfv_frame f1 is not known. *)
@@ -205,7 +206,7 @@ Proof.
     + intros SST2. eexists; split; eauto.
       econstructor; simpl; eauto.
       admit.
-  - admit. (* return 
+  - admit. return 
     exploit (run_sem_sstate (Bfctx f2 (bcctx2 ctx)) st' sis2); eauto.
     + econstructor; eauto.
       * simpl; erewrite <- preserv_fnstacksize; eauto.
@@ -312,7 +313,6 @@ Proof.
   exploit match_sstates_correct; eauto.
   intros (sEI & SST_sEI & MS_E_EI).
   exploit match_sexec_live_correct; eauto.
-  { admit. }
   intros (sIE & SST_sIE & gstk' & MS_EI_IE).
   exploit (sexec_exact (Bfctx f2 (bcctx2 ctx))); simpl; eauto.
   { eapply tr_sis_init_correct; eauto.
@@ -321,7 +321,8 @@ Proof.
   simpl. intros (sIE' & ISTEP2 & EQLIVE).
   exists sIE'; split; eauto.
   eapply match_states_eqlive; eauto.
-Admitted.
+  eapply match_states_compose; eauto.
+Qed.
 
 End SYMBOLIC_CTX.
 

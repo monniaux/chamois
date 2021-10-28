@@ -230,14 +230,15 @@ Qed.
 
 Local Hint Resolve match_gi_eqlive: core.
 
-(*
-Lemma match_states_compose_right ge gstk s1 s2:
+Lemma match_states_compose ge gstk gstk' s1 s2:
   match_states ge MF_eqright match_gi gstk s1 s2 ->
-  forall s3, match_states ge MF_eqright glue_eqlive gstk s2 s3 ->
-  match_states ge MF_eqright match_gi gstk s1 s3.
+  forall s3 gm f1, match_states ge MF_eqright glue_eqlive gstk' s2 s3 ->
+  match_states ge MF_eqright match_gi (update_gstk gm f1 gstk s1) s1 s3.
 Proof.
-  unfold MF_eqright, glue_eqlive.
-  destruct 1; intros stf3 MATCH0; inv MATCH0; intuition subst;
+Admitted.
+(* TODO is it possible to prove that? do we need the match_function as an hypothesis here?
+  destruct 1.
+  - intros s3 gm0 f1 f2 MATCH0 MF. inv MATCH0; intuition subst;
   econstructor; eauto.
 Qed.
 *)
