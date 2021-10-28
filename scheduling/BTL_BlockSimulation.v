@@ -55,6 +55,7 @@ Proof.
   simpl; eauto.
 Qed.
 
+(* TODO useless?
 Lemma match_stackframes_left_right_dec ge gm f0 stf1 stf3:
   match_stackframes ge MF_total match_gi gm f0 stf1 stf3 ->
   exists stf2, match_stackframes ge MF_eqleft glue_eqext gm f0 stf1 stf2
@@ -64,8 +65,8 @@ Proof.
   destruct 1; intuition; subst.
   econstructor; split; econstructor; simpl; eauto.
 Qed.
+*)
 
-(*
 Lemma match_stackframes_compose_right ge gm f0 stf1 stf2:
   match_stackframes ge MF_eqright match_gi gm f0 stf1 stf2 ->
   forall stf3, match_stackframes ge MF_eqright glue_eqlive gm f0 stf2 stf3 ->
@@ -76,7 +77,6 @@ Proof.
   simpl in *; econstructor; eauto.
   intros; eapply match_gi_eqlive; eauto.
 Qed.
-*)
 
 Lemma match_stackframes_eqlive ge gm f0 stf1 stf2:
   match_stackframes ge MF_eqright match_gi gm f0 stf1 stf2 ->
@@ -91,7 +91,7 @@ Proof.
   unfold build_frame. rewrite H. trivial.
 Qed.
 
-Local Hint Resolve (* match_stackframes_compose_right *) match_stackframes_left_right match_stackframes_eqlive: core.
+Local Hint Resolve match_stackframes_compose_right match_stackframes_left_right match_stackframes_eqlive: core.
 
 Inductive match_stacks ge MF glue: list (gluemap * function) -> list stackframe -> list stackframe -> Prop :=
    | match_stacks_nil: match_stacks ge MF glue nil nil nil
@@ -108,6 +108,7 @@ Proof.
   induction 1; intros stk3 MATCH0; inv MATCH0; econstructor; eauto.
 Qed.
 
+(* TODO useless?
 Lemma match_stacks_left_right_dec ge gstk stk1 stk3:
   match_stacks ge MF_total match_gi gstk stk1 stk3 ->
   exists stk2, match_stacks ge MF_eqleft glue_eqext gstk stk1 stk2
@@ -120,8 +121,8 @@ Proof.
     intros (stf2 & F1 & F2).
     eexists; split; econstructor; eauto.
 Qed.
+*)
 
-(*
 Lemma match_stacks_compose_right ge gstk stk1 stk2:
   match_stacks ge MF_eqright match_gi gstk stk1 stk2 ->
   forall stk3, match_stacks ge MF_eqright glue_eqlive gstk stk2 stk3 ->
@@ -129,7 +130,6 @@ Lemma match_stacks_compose_right ge gstk stk1 stk2:
 Proof.
   induction 1; intros stk3 MATCH0; inv MATCH0; econstructor; eauto.
 Qed.
-*)
 
 Lemma match_stacks_eqlive ge gstk stk1 stk2:
   match_stacks ge MF_eqright match_gi gstk stk1 stk2 ->
@@ -139,7 +139,7 @@ Proof.
   induction 1; intros stk3 EQLIVE; inv EQLIVE; econstructor; eauto.
 Qed.
 
-Local Hint Resolve (* match_stacks_compose_right *) match_stacks_left_right match_stacks_eqlive: core.
+Local Hint Resolve match_stacks_compose_right match_stacks_left_right match_stacks_eqlive: core.
 
 Inductive match_states ge MF glue: list (gluemap * function) -> state -> state -> Prop :=
   | match_states_intro 
@@ -188,6 +188,7 @@ Proof.
 Admitted.
 
 Local Hint Unfold MF_eqleft MF_total MF_eqright glue_eqext glue_eqlive: core.
+Local Hint Resolve match_gi_eqlive: core.
 
 (*
 Lemma match_states_left_right_dec ge gstk s1 s3:
@@ -201,6 +202,27 @@ Proof.
   eexists; split; econstructor; eauto.
 Qed.
 *)
+
+Lemma match_states_compose_right ge gstk s1 s2:
+  match_states ge MF_eqright match_gi gstk s1 s2 ->
+  forall s3, match_states ge MF_eqright glue_eqlive gstk s2 s3 ->
+  match_states ge MF_eqright match_gi gstk s1 s3.
+Proof.
+  unfold MF_eqright, glue_eqlive.
+  destruct 1; intros stf3 MATCH0; inv MATCH0; intuition subst;
+  econstructor; eauto.
+Qed.
+
+Lemma match_states_eqlive ge gstk s1 s2 s3:
+  match_states ge MF_eqright match_gi gstk s1 s2 ->
+  eqlive_states s2 s3 ->
+  match_states ge MF_eqright match_gi gstk s1 s3.
+Proof.
+  intros MS EQUIV. destruct MS; inv EQUIV;
+  econstructor; eauto.
+  inv TRANSF; subst. inversion H0.
+  erewrite frame_tree_ok in EQUIV0; eauto.
+Qed.
 
 Lemma final_step_restack ge stk1 f1 sp rs m fin t s1 gm f2 gstk stk2 
   (FSTEP: final_step ge stk1 f1 sp rs m fin t s1)
@@ -226,32 +248,6 @@ Proof.
   exploit final_step_restack; eauto.
   intros (s2 & FSTEP2 & MST2).
   eexists; split; eauto. try (econstructor; eauto).
-Qed.
-
-Local Hint Resolve match_gi_eqlive: core.
-
-Lemma match_states_compose ge gstk gstk' s1 s2:
-  match_states ge MF_eqright match_gi gstk s1 s2 ->
-  forall s3 gm f1, match_states ge MF_eqright glue_eqlive gstk' s2 s3 ->
-  match_states ge MF_eqright match_gi (update_gstk gm f1 gstk s1) s1 s3.
-Proof.
-Admitted.
-(* TODO is it possible to prove that? do we need the match_function as an hypothesis here?
-  destruct 1.
-  - intros s3 gm0 f1 f2 MATCH0 MF. inv MATCH0; intuition subst;
-  econstructor; eauto.
-Qed.
-*)
-
-Lemma match_states_eqlive ge gstk s1 s2 s3:
-  match_states ge MF_eqright match_gi gstk s1 s2 ->
-  eqlive_states s2 s3 ->
-  match_states ge MF_eqright match_gi gstk s1 s3.
-Proof.
-  intros MS EQUIV. destruct MS; inv EQUIV;
-  econstructor; eauto.
-  inv TRANSF; subst. inversion H0.
-  erewrite frame_tree_ok in EQUIV0; eauto.
 Qed.
 
 Local Open Scope error_monad_scope.

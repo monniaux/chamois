@@ -144,7 +144,7 @@ Theorem match_sexec_live_correct stk1 stk2 stEI stIE sEI t
   (MF: match_function gm f1 f2)
   :exists sIE,
     sem_sstate (Bfctx f2 (bcctx2 ctx)) stk2 t sIE stIE
-    /\ exists gstk', match_states pge MF_eqright glue_eqlive gstk' sEI sIE.
+    /\ match_states pge MF_eqright glue_eqlive (update_gstk gm f1 gstk sEI) sEI sIE.
 Proof.
   (*
   inversion MF. exploit sem_sstate_run; eauto.
@@ -278,7 +278,7 @@ Lemma match_sstates_correct stk1 stk2 t stE stEI sE'
   (MF: match_function gm f1 f2)
   :exists sEI,
     sem_sstate (Bfctx f2 (bcctx1 ctx)) stk1 t sEI stEI
-    /\ match_states pge MF_eqright match_gi gstk sE' sEI.
+    /\ match_states pge MF_eqright match_gi (update_gstk gm f1 gstk sE') sE' sEI.
 Proof.
   inv MSS.
   - inv GISFV; inv SST;
@@ -313,15 +313,16 @@ Proof.
   exploit match_sstates_correct; eauto.
   intros (sEI & SST_sEI & MS_E_EI).
   exploit match_sexec_live_correct; eauto.
-  intros (sIE & SST_sIE & gstk' & MS_EI_IE).
+  intros (sIE & SST_sIE & MS_EI_IE).
   exploit (sexec_exact (Bfctx f2 (bcctx2 ctx))); simpl; eauto.
   { eapply tr_sis_init_correct; eauto.
     eapply match_gi_preserved; eauto.
   }
   simpl. intros (sIE' & ISTEP2 & EQLIVE).
   exists sIE'; split; eauto.
-  eapply match_states_eqlive; eauto.
-  eapply match_states_compose; eauto.
+  erewrite <- (update_gstk_eq _ _ _ _ _ _ MS_E_EI) in MS_EI_IE; eauto.
+  eapply (match_states_eqlive _ _ sE' sIE sIE'); eauto.
+  eapply match_states_compose_right; eauto.
 Qed.
 
 End SYMBOLIC_CTX.
