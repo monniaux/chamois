@@ -293,6 +293,15 @@ Proof.
       intuition eauto. *)
 Admitted.
 
+Lemma rewrite_stackframes stk1 stk2 t sE stE
+  (SST_sE : sem_sstate (Bfctx f1 (bcctx1 ctx)) stk1 t sE stE)
+  (STACKS : match_stacks pge MF_total match_gi gstk stk1 stk2)
+  (MF : match_function gm f1 f2)
+  :sem_sstate (Bfctx f2 (bcctx1 ctx)) stk1 t sE stE
+   /\ match_stacks pge MF_eqright match_gi gstk stk1 stk2.
+Proof.
+Admitted.
+
 
 Theorem match_sexec_gi_correct stk1 stk2 ibf1 ibf2 stEI gi rsI sE t
   (MSS: match_sstates gm (sexec (entry ibf1) sis_init) stEI)

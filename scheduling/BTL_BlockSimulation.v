@@ -108,6 +108,20 @@ Proof.
   induction 1; intros stk3 MATCH0; inv MATCH0; econstructor; eauto.
 Qed.
 
+Lemma match_stacks_decompose ge gstk stk1 stk3:
+  match_stacks ge MF_total match_gi gstk stk1 stk3 ->
+  exists stk2, match_stacks ge MF_eqleft glue_eqext gstk stk1 stk2
+  /\ match_stacks ge MF_eqright match_gi gstk stk2 stk3.
+Proof.
+  unfold MF_eqleft, MF_eqright, MF_total, glue_eqext.
+  induction 1.
+  - eexists; split; econstructor; eauto.
+  - eapply match_stackframes_decompose in H.
+    destruct H as (stf2 & STKL & STKR).
+    destruct IHmatch_stacks as (stk2 & IHL & IHR).
+    eexists; split; econstructor; eauto.
+Qed.
+
 (*
 Lemma match_stacks_compose ge gstk stk1 stk2:
   match_stacks ge MF_eqright match_gi gstk stk1 stk2 ->
