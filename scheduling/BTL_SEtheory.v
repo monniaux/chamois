@@ -77,6 +77,23 @@ Qed.
 
 End EVAL_BUILTIN_SARG.
 
+Fixpoint list_sval_inj (l: list sval): list_sval :=
+  match l with
+  | nil => fSnil
+  | v::l => fScons v (list_sval_inj l)
+  end.
+
+Lemma lsvalive_lsvinj_app_split l1 l2:
+  lsvalive (list_sval_inj (l1 ++ l2)) ->
+  lsvalive (list_sval_inj l1) /\ lsvalive (list_sval_inj l2).
+Proof.
+  induction l1.
+  - intros; simpl in *; repeat econstructor. assumption.
+  - intros. simpl in *. destruct H as (SVA & LSVA).
+    apply IHl1 in LSVA. destruct LSVA as (LSVA1 & LSVA2).
+    repeat (split; auto).
+Qed.
+
 (* NB: generic function that could be put into [AST] file *)
 Fixpoint builtin_arg_map {A B} (f: A -> B) (arg: builtin_arg A) : builtin_arg B :=
   match arg with
@@ -94,28 +111,41 @@ Fixpoint builtin_arg_map {A B} (f: A -> B) (arg: builtin_arg A) : builtin_arg B 
   end.
 
 Lemma eval_builtin_sarg_correct ctx rs m sreg: forall arg varg,
-  (forall r, eval_sval ctx (sreg r) = Some rs # r) ->
+  (forall r, svalive (sreg r) -> eval_sval ctx (sreg r) = Some rs # r) ->
   eval_builtin_arg (cge ctx) (fun r => rs # r) (csp ctx) m arg varg ->
+  lsvalive (list_sval_inj (params_of_builtin_arg (builtin_arg_map sreg arg))) ->
   eval_builtin_sarg ctx m (builtin_arg_map sreg arg) varg.
 Proof.
   induction arg.
-  all: try (intros varg SEVAL BARG; inv BARG; constructor; congruence).
-  - intros varg SEVAL BARG. inv BARG. simpl. constructor.
-    eapply IHarg1; eauto. eapply IHarg2; eauto.
-  - intros varg SEVAL BARG. inv BARG. simpl. constructor.
-    eapply IHarg1; eauto. eapply IHarg2; eauto.
+  all: try (intros varg SEVAL BARG LSVA; inv BARG; constructor; congruence).
+  - intros varg SEVAL BARG LSVA; inv BARG; constructor; simpl in *.
+    destruct LSVA as (SVA & _); eauto.
+  - intros varg SEVAL BARG LSVA; inv BARG; simpl in *.
+    apply lsvalive_lsvinj_app_split in LSVA as (LSVA1 & LSVA2).
+    constructor.
+    + eapply IHarg1; eauto.
+    + eapply IHarg2; eauto.
+  - intros varg SEVAL BARG LSVA; inv BARG; simpl in *.
+    apply lsvalive_lsvinj_app_split in LSVA as (LSVA1 & LSVA2).
+    constructor.
+    + eapply IHarg1; eauto.
+    + eapply IHarg2; eauto.
 Qed.
 
 Lemma eval_builtin_sargs_correct ctx rs m sreg args vargs:
-  (forall r, eval_sval ctx (sreg r) = Some rs # r) ->
+  (forall r, svalive (sreg r) -> eval_sval ctx (sreg r) = Some rs # r) ->
   eval_builtin_args (cge ctx) (fun r => rs # r) (csp ctx) m args vargs ->
+  lsvalive (list_sval_inj (params_of_builtin_args (map (builtin_arg_map sreg) args))) ->
   eval_builtin_sargs ctx m (map (builtin_arg_map sreg) args) vargs.
 Proof.
   induction 2.
   - constructor.
-  - simpl. constructor; [| assumption].
+  - simpl.
+Admitted.
+(*
+    constructor; [| assumption].
     eapply eval_builtin_sarg_correct; eauto.
-Qed.
+Qed.*)
 
 Lemma eval_builtin_sarg_exact ctx rs m sreg: forall arg varg,
   (forall r, eval_sval ctx (sreg r) = Some rs # r) ->
@@ -368,12 +398,6 @@ Proof.
 Qed.
 Local Hint Resolve sem_sistate_smalive: core.
 
-Fixpoint list_sval_inj (l: list sval): list_sval :=
-  match l with
-  | nil => fSnil
-  | v::l => fScons v (list_sval_inj l)
-  end.
-
 Lemma eval_list_sval_inj_ext ctx l (sreg: reg -> sval) rs: 
   (forall r : reg, eval_sval ctx (sreg r) = Some (rs # r)) ->
   eval_list_sval ctx (list_sval_inj (map sreg l)) = Some (rs ## l).
@@ -438,9 +462,11 @@ Definition sfvalive sfv: Prop :=
   | Stailcall _ svos lsv =>
     svosalive svos /\ lsvalive lsv
   | Sjumptable sv _ => svalive sv
+  | Sbuiltin _ sargs _ _ => 
+    let lsv := list_sval_inj (params_of_builtin_args sargs) in
+    lsvalive lsv
   | Sreturn None => True 
   | Sreturn (Some sv) => svalive sv
-  | _ => False (* TODO: SBuiltin *)
   end
 .
 
@@ -453,6 +479,7 @@ Proof.
   - simpl. destruct (svalive_dec a); intuition auto.
     destruct (lsvalive_dec l); intuition auto.
   - simpl. destruct (lsvalive_dec l); intuition auto.
+  - simpl. destruct (lsvalive_dec (list_sval_inj (params_of_builtin_args sargs))); intuition auto.
   - destruct (svalive_dec sv); intuition auto.
   - autodestruct; intuition auto.
     destruct (svalive_dec s); intuition auto.
@@ -474,8 +501,8 @@ Proof.
     - destruct ros; simpl in * |- *; eauto.
       rewrite REG; eauto.
     - erewrite eval_list_sval_inj; simpl; auto.
-  (*TODO: + (* Bbuiltin *) intros. eapply exec_Sbuiltin; eauto.
-    eapply eval_builtin_sargs_correct; eauto. *)
+  + (* Bbuiltin *) intros. eapply exec_Sbuiltin; eauto.
+    eapply eval_builtin_sargs_correct; eauto.
   + (* Bjumptable *) intros. eapply exec_Sjumptable; eauto.
     rewrite REG; congruence || auto.
 Qed.
@@ -516,10 +543,11 @@ Proof.
     intros; eapply exec_Btailcall; eauto.
     destruct fn; simpl in * |- *; auto.
     rewrite REG in * |- ; auto.
+  + admit. (* TODO *)
   + (* Bjumptable *)
     eapply exec_Bjumptable; eauto.
     erewrite REG in *; try_simplify_someHyps.
-Qed.
+Admitted.
 
 (** * symbolic execution of basic instructions *)
 
