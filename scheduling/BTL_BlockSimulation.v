@@ -38,16 +38,15 @@ Inductive match_stackframes (ge: genv) (MF: gluemap -> function -> function -> f
 Definition glue_eqext ctx (gi: glueinv) rs := eqlive_reg (fun _ => True) (crs0 ctx) rs.
 Definition glue_eqlive ctx (gi: glueinv) rs:= eqlive_reg (build_frame gi) (crs0 ctx) rs.
 
-Definition MF_total (gm: gluemap) (f0 f f': function) := f = f0 /\ match_function gm f0 f'.
-Definition MF_eqleft (gm: gluemap) (f0 f f': function) := f = f0.
-Definition MF_eqright (gm: gluemap) (f0 f f': function) := f = f' /\ match_function gm f0 f'.
+Definition MF_both (gm: gluemap) (f0 f f': function) := f = f0 /\ match_function gm f0 f'.
+Definition MF_target (gm: gluemap) (f0 f f': function) := f = f' /\ match_function gm f0 f'.
 
-Lemma match_stackframes_left_right ge gm f0 stf1 stf2:
-  match_stackframes ge MF_eqleft glue_eqext gm f0 stf1 stf2 ->
-  forall stf3, match_stackframes ge MF_eqright match_gi gm f0 stf2 stf3 ->
-  match_stackframes ge MF_total match_gi gm f0 stf1 stf3.
+Lemma match_stackframes_compose_eqext ge gm f0 stf1 stf2:
+  match_stackframes ge MF_both glue_eqext gm f0 stf1 stf2 ->
+  forall stf3, match_stackframes ge MF_target match_gi gm f0 stf2 stf3 ->
+  match_stackframes ge MF_both match_gi gm f0 stf1 stf3.
 Proof.
-  unfold MF_eqleft, MF_eqright, MF_total, glue_eqext.
+  unfold MF_target, MF_both, glue_eqext.
   destruct 1; intros stf3 MATCH0; inv MATCH0; intuition subst.
   simpl in *. econstructor; eauto.
   intros; generalize (HMATCH v m).
@@ -55,33 +54,33 @@ Proof.
   simpl; eauto.
 Qed.
 
-Lemma match_stackframes_left_right_dec ge gm f0 stf1 stf3:
-  match_stackframes ge MF_total match_gi gm f0 stf1 stf3 ->
-  exists stf2, match_stackframes ge MF_eqleft glue_eqext gm f0 stf1 stf2
-   /\ match_stackframes ge MF_eqright match_gi gm f0 stf2 stf3.
+Lemma match_stackframes_decompose_eqext ge gm f0 stf1 stf3:
+  match_stackframes ge MF_both match_gi gm f0 stf1 stf3 ->
+  exists stf2, match_stackframes ge MF_both glue_eqext gm f0 stf1 stf2
+   /\ match_stackframes ge MF_target match_gi gm f0 stf2 stf3.
 Proof.
-  unfold MF_eqleft, MF_eqright, MF_total, glue_eqext.
+  unfold MF_target, MF_both, glue_eqext.
   destruct 1; intuition; subst.
   econstructor; split; econstructor; simpl; eauto.
 Qed.
 
-Lemma match_stackframes_compose_right ge gm f0 stf1 stf2:
-  match_stackframes ge MF_eqright match_gi gm f0 stf1 stf2 ->
-  forall stf3, match_stackframes ge MF_eqright glue_eqlive gm f0 stf2 stf3 ->
-  match_stackframes ge MF_eqright match_gi gm f0 stf1 stf3.
+Lemma match_stackframes_compose_eqlive ge gm f0 stf1 stf2:
+  match_stackframes ge MF_target match_gi gm f0 stf1 stf2 ->
+  forall stf3, match_stackframes ge MF_target glue_eqlive gm f0 stf2 stf3 ->
+  match_stackframes ge MF_target match_gi gm f0 stf1 stf3.
 Proof.
-  unfold MF_eqright, glue_eqlive.
+  unfold MF_target, glue_eqlive.
   destruct 1; intros stf3 MATCH0; inv MATCH0; intuition subst.
   simpl in *; econstructor; eauto.
   intros; eapply match_gi_eqlive; eauto.
 Qed.
 
 Lemma match_stackframes_eqlive ge gm f0 stf1 stf2:
-  match_stackframes ge MF_eqright match_gi gm f0 stf1 stf2 ->
+  match_stackframes ge MF_target match_gi gm f0 stf1 stf2 ->
   forall stf3, eqlive_stackframes stf2 stf3 ->
-  match_stackframes ge MF_eqright match_gi gm f0 stf1 stf3.
+  match_stackframes ge MF_target match_gi gm f0 stf1 stf3.
 Proof.
-  unfold MF_eqright.
+  unfold MF_target.
   destruct 1; intros stf3 EQUIV; inv EQUIV; intuition subst.
   econstructor; eauto. unfold match_gi in *; intros.
   inversion H0. erewrite frame_tree_ok in EQUIV0; eauto.
@@ -89,7 +88,7 @@ Proof.
   unfold build_frame. rewrite H. trivial.
 Qed.
 
-Local Hint Resolve match_stackframes_compose_right match_stackframes_left_right match_stackframes_eqlive: core.
+Local Hint Resolve match_stackframes_compose_eqlive match_stackframes_compose_eqext match_stackframes_eqlive: core.
 
 Inductive match_stacks ge MF glue: list (gluemap * function) -> list stackframe -> list stackframe -> Prop :=
    | match_stacks_nil: match_stacks ge MF glue nil nil nil
@@ -98,44 +97,44 @@ Inductive match_stacks ge MF glue: list (gluemap * function) -> list stackframe 
       match_stacks ge MF glue gstk stk stk' ->
       match_stacks ge MF glue ((gm,f0)::gstk) (stf::stk) (stf'::stk').
 
-Lemma match_stacks_left_right ge gstk stk1 stk2:
-  match_stacks ge MF_eqleft glue_eqext gstk stk1 stk2 ->
-  forall stk3, match_stacks ge MF_eqright match_gi gstk stk2 stk3 ->
-  match_stacks ge MF_total match_gi gstk stk1 stk3.
+Lemma match_stacks_compose_eqext ge gstk stk1 stk2:
+  match_stacks ge MF_both glue_eqext gstk stk1 stk2 ->
+  forall stk3, match_stacks ge MF_target match_gi gstk stk2 stk3 ->
+  match_stacks ge MF_both match_gi gstk stk1 stk3.
 Proof.
   induction 1; intros stk3 MATCH0; inv MATCH0; econstructor; eauto.
 Qed.
 
-Lemma match_stacks_left_right_dec ge gstk stk1 stk3:
-  match_stacks ge MF_total match_gi gstk stk1 stk3 ->
-  exists stk2, match_stacks ge MF_eqleft glue_eqext gstk stk1 stk2
-   /\ match_stacks ge MF_eqright match_gi gstk stk2 stk3.
+Lemma match_stacks_decompose_eqext ge gstk stk1 stk3:
+  match_stacks ge MF_both match_gi gstk stk1 stk3 ->
+  exists stk2, match_stacks ge MF_both glue_eqext gstk stk1 stk2
+   /\ match_stacks ge MF_target match_gi gstk stk2 stk3.
 Proof.
   induction 1.
   - eexists; split; econstructor.
   - destruct IHmatch_stacks as (stk2 & K1 & K2).
-    exploit match_stackframes_left_right_dec; eauto.
+    exploit match_stackframes_decompose_eqext; eauto.
     intros (stf2 & F1 & F2).
     eexists; split; econstructor; eauto.
 Qed.
 
-Lemma match_stacks_compose_right ge gstk stk1 stk2:
-  match_stacks ge MF_eqright match_gi gstk stk1 stk2 ->
-  forall stk3, match_stacks ge MF_eqright glue_eqlive gstk stk2 stk3 ->
-  match_stacks ge MF_eqright match_gi gstk stk1 stk3.
+Lemma match_stacks_compose_eqlive ge gstk stk1 stk2:
+  match_stacks ge MF_target match_gi gstk stk1 stk2 ->
+  forall stk3, match_stacks ge MF_target glue_eqlive gstk stk2 stk3 ->
+  match_stacks ge MF_target match_gi gstk stk1 stk3.
 Proof.
   induction 1; intros stk3 MATCH0; inv MATCH0; econstructor; eauto.
 Qed.
 
 Lemma match_stacks_eqlive ge gstk stk1 stk2:
-  match_stacks ge MF_eqright match_gi gstk stk1 stk2 ->
+  match_stacks ge MF_target match_gi gstk stk1 stk2 ->
   forall stk3, list_forall2 eqlive_stackframes stk2 stk3 ->
-  match_stacks ge MF_eqright match_gi gstk stk1 stk3.
+  match_stacks ge MF_target match_gi gstk stk1 stk3.
 Proof.
   induction 1; intros stk3 EQLIVE; inv EQLIVE; econstructor; eauto.
 Qed.
 
-Local Hint Resolve match_stacks_compose_right match_stacks_left_right match_stacks_eqlive: core.
+Local Hint Resolve match_stacks_compose_eqlive match_stacks_compose_eqext match_stacks_eqlive: core.
 
 Inductive match_states ge MF glue: list (gluemap * function) -> state -> state -> Prop :=
   | match_states_intro 
@@ -173,46 +172,46 @@ Proof.
 Qed.
 
 
-Lemma match_states_left_right ge gstk s1 s2:
-  match_states ge MF_eqleft glue_eqext gstk s1 s2 ->
-  forall s3, match_states ge MF_eqright match_gi gstk s2 s3 ->
-  match_states ge MF_total match_gi gstk s1 s3.
+Lemma match_states_compose_eqext ge gstk s1 s2:
+  match_states ge MF_both glue_eqext gstk s1 s2 ->
+  forall s3, match_states ge MF_target match_gi gstk s2 s3 ->
+  match_states ge MF_both match_gi gstk s1 s3.
 Proof.
-  unfold MF_eqleft, MF_eqright, MF_total, glue_eqext.
+  unfold MF_target, MF_both, glue_eqext.
   destruct 1; intros stf3 MATCH0; inv MATCH0; intuition subst;
   econstructor; eauto.
 Admitted.
 
-Local Hint Unfold MF_eqleft MF_total MF_eqright glue_eqext glue_eqlive: core.
+Local Hint Unfold MF_both MF_target glue_eqext glue_eqlive: core.
 Local Hint Resolve match_gi_eqlive: core.
 
-(*
-Lemma match_states_left_right_dec ge gstk s1 s3:
-  match_states ge MF_total match_gi gstk s1 s3 ->
-  exists s2, match_states ge MF_eqleft glue_eqext gstk s1 s2
-   /\ match_states ge MF_eqright match_gi gstk s2 s3.
+(* TODO useless?
+Lemma match_states_decompose_eqext ge gstk s1 s3:
+  match_states ge MF_both match_gi gstk s1 s3 ->
+  exists s2, match_states ge MF_both glue_eqext gstk s1 s2
+   /\ match_states ge MF_target match_gi gstk s2 s3.
 Proof.
   destruct 1; try (generalize TRANSF; destruct 1; intros; subst);
-  try (exploit match_stackframes_left_right_dec; eauto; intros (stf2 & F1 & F2));
-  try (exploit match_stacks_left_right_dec; eauto; intros (stk2 & K1 & K2));
+  try (exploit match_stackframes_compose_dec; eauto; intros (stf2 & F1 & F2));
+  try (exploit match_stacks_compose_dec; eauto; intros (stk2 & K1 & K2));
   eexists; split; econstructor; eauto.
 Qed.
 *)
 
-Lemma match_states_compose_right ge gstk s1 s2:
-  match_states ge MF_eqright match_gi gstk s1 s2 ->
-  forall s3, match_states ge MF_eqright glue_eqlive gstk s2 s3 ->
-  match_states ge MF_eqright match_gi gstk s1 s3.
+Lemma match_states_compose_eqlive ge gstk s1 s2:
+  match_states ge MF_target match_gi gstk s1 s2 ->
+  forall s3, match_states ge MF_target glue_eqlive gstk s2 s3 ->
+  match_states ge MF_target match_gi gstk s1 s3.
 Proof.
-  unfold MF_eqright, glue_eqlive.
+  unfold MF_target, glue_eqlive.
   destruct 1; intros stf3 MATCH0; inv MATCH0; intuition subst;
   econstructor; eauto.
 Qed.
 
 Lemma match_states_eqlive ge gstk s1 s2 s3:
-  match_states ge MF_eqright match_gi gstk s1 s2 ->
+  match_states ge MF_target match_gi gstk s1 s2 ->
   eqlive_states s2 s3 ->
-  match_states ge MF_eqright match_gi gstk s1 s3.
+  match_states ge MF_target match_gi gstk s1 s3.
 Proof.
   intros MS EQUIV. destruct MS; inv EQUIV;
   econstructor; eauto.
@@ -223,10 +222,10 @@ Qed.
 Lemma final_step_restack ge stk1 f1 sp rs m fin t s1 gm f2 gstk stk2 
   (FSTEP: final_step ge stk1 f1 sp rs m fin t s1)
   (MF: match_function gm f1 f2)
-  (STACKS: match_stacks ge MF_eqleft glue_eqext gstk stk1 stk2)
+  (STACKS: match_stacks ge MF_both glue_eqext gstk stk1 stk2)
   :exists s2,
         final_step ge stk2 f2 sp rs m fin t s2
-     /\ match_states ge MF_eqleft glue_eqext (update_gstk gm f1 gstk s1) s1 s2.
+     /\ match_states ge MF_both glue_eqext (update_gstk gm f1 gstk s1) s1 s2.
 Proof.
   destruct FSTEP; simpl; eexists; split; try (econstructor; eauto; fail).
 Admitted.
@@ -235,10 +234,10 @@ Admitted.
 Lemma iblock_step_restack ge stk1 f1 sp rs0 m0 ibf t s1 gm f2 gstk stk2 
   (ISTEP: iblock_step ge stk1 f1 sp rs0 m0 ibf t s1)
   (MF: match_function gm f1 f2)
-  (STACKS: match_stacks ge MF_eqleft glue_eqext gstk stk1 stk2)
+  (STACKS: match_stacks ge MF_both glue_eqext gstk stk1 stk2)
   :exists s2,
      iblock_step ge stk2 f2 sp rs0 m0 ibf t s2
-     /\ match_states ge MF_eqleft glue_eqext (update_gstk gm f1 gstk s1) s1 s2.
+     /\ match_states ge MF_both glue_eqext (update_gstk gm f1 gstk s1) s1 s2.
 Proof.
   destruct ISTEP as (rs' & m' & fin' & IISETP & FSTEP).
   exploit final_step_restack; eauto.
