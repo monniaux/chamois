@@ -55,7 +55,6 @@ Proof.
   simpl; eauto.
 Qed.
 
-(* TODO useless?
 Lemma match_stackframes_left_right_dec ge gm f0 stf1 stf3:
   match_stackframes ge MF_total match_gi gm f0 stf1 stf3 ->
   exists stf2, match_stackframes ge MF_eqleft glue_eqext gm f0 stf1 stf2
@@ -65,7 +64,6 @@ Proof.
   destruct 1; intuition; subst.
   econstructor; split; econstructor; simpl; eauto.
 Qed.
-*)
 
 Lemma match_stackframes_compose_right ge gm f0 stf1 stf2:
   match_stackframes ge MF_eqright match_gi gm f0 stf1 stf2 ->
@@ -108,7 +106,6 @@ Proof.
   induction 1; intros stk3 MATCH0; inv MATCH0; econstructor; eauto.
 Qed.
 
-(* TODO useless?
 Lemma match_stacks_left_right_dec ge gstk stk1 stk3:
   match_stacks ge MF_total match_gi gstk stk1 stk3 ->
   exists stk2, match_stacks ge MF_eqleft glue_eqext gstk stk1 stk2
@@ -121,7 +118,6 @@ Proof.
     intros (stf2 & F1 & F2).
     eexists; split; econstructor; eauto.
 Qed.
-*)
 
 Lemma match_stacks_compose_right ge gstk stk1 stk2:
   match_stacks ge MF_eqright match_gi gstk stk1 stk2 ->

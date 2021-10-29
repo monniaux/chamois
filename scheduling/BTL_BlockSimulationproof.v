@@ -220,7 +220,7 @@ Admitted.
 
 (** Simulation diagram: 
 
-(1) = réécriture stackframes: ?
+(1) = réécriture stackframes: iblock_step_simulation
 (2) = exec symbolique source (mais sur la frame du target): sexec_correct
 (3) = application de l'invariant sur le source: match_sstates_correct
 (4) = comparaison avec l'exécution symbolique du target: match_sexec_live_correct.
@@ -228,7 +228,7 @@ Admitted.
 
 
         f             f'            f'                       f'            f'
-        s0 ---------> s0' -------->   --------------------> stI  --------> sI
+        sS ---------> sS' -------->   --------------------> stI  --------> sI
         |             |             |                        |             |
         |             |             |                        |             |
         |             |             |                        |             |
@@ -238,24 +238,10 @@ Admitted.
         |             |             |                        |             |
         |             |             |                        |             |
         \/            \/           \/                        \/           \/
-       sE  --------> sE'---------> stE --------> stEI ====> stIE -------> sIE
+       sE  --------> sE'---------> stE --------> stEI ====> stIE -------> sIE'
                        \                 (3)      |    (4)   |
                         \                         |          |
-                         -----------------------> sEI ====>  s
-Old Simulation Diagram:
-
-
-  [sS, stS, rs0, m0] ---------------------------------> [sI, stI, rsI, m0]
-        |                                                          |
-        |                                                          | 
-        |                                                          |
-        |                                                          |
-        |                                                          |
-        |                                                          |
-        |                                                          |
-        |                                                          |
-        \/                                                         \/ 
-  [sE, stE, rsE] -----------------> [sEI, stEI, rsEI]  =>  [sIE, stIE, rsIE]
+                         -----------------------> sEI ====> sIE
 
   Legend:
     - *S -> Start
