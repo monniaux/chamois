@@ -75,6 +75,17 @@ Proof.
   intros; eapply match_gi_eqlive; eauto.
 Qed.
 
+Lemma match_stackframes_decompose_eqlive ge gm f0 stf1 stf3:
+  match_stackframes ge MF_target match_gi gm f0 stf1 stf3 ->
+  exists stf2, match_stackframes ge MF_target match_gi gm f0 stf1 stf2
+   /\ match_stackframes ge MF_target glue_eqlive gm f0 stf2 stf3.
+Proof.
+  unfold MF_target, glue_eqlive.
+  destruct 1; intuition; subst.
+  econstructor; split; econstructor; simpl; eauto.
+Qed.
+
+(* TODO remove this when doing simplification on eqlive *)
 Lemma match_stackframes_eqlive ge gm f0 stf1 stf2:
   match_stackframes ge MF_target match_gi gm f0 stf1 stf2 ->
   forall stf3, eqlive_stackframes stf2 stf3 ->
@@ -126,6 +137,20 @@ Proof.
   induction 1; intros stk3 MATCH0; inv MATCH0; econstructor; eauto.
 Qed.
 
+Lemma match_stacks_decompose_eqlive ge gstk stk1 stk3:
+  match_stacks ge MF_target match_gi gstk stk1 stk3 ->
+  exists stk2, match_stacks ge MF_target match_gi gstk stk1 stk2
+   /\ match_stacks ge MF_target glue_eqlive gstk stk2 stk3.
+Proof.
+  induction 1.
+  - eexists; split; econstructor.
+  - destruct IHmatch_stacks as (stk2 & K1 & K2).
+    exploit match_stackframes_decompose_eqlive; eauto.
+    intros (stf2 & F1 & F2).
+    eexists; split; econstructor; eauto.
+Qed.
+
+(* TODO remove this when doing simplification on eqlive *)
 Lemma match_stacks_eqlive ge gstk stk1 stk2:
   match_stacks ge MF_target match_gi gstk stk1 stk2 ->
   forall stk3, list_forall2 eqlive_stackframes stk2 stk3 ->
@@ -208,6 +233,7 @@ Proof.
   econstructor; eauto.
 Qed.
 
+(* TODO remove this when doing simplification on eqlive *)
 Lemma match_states_eqlive ge gstk s1 s2 s3:
   match_states ge MF_target match_gi gstk s1 s2 ->
   eqlive_states s2 s3 ->
