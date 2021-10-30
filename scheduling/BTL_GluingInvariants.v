@@ -140,3 +140,5 @@ with smem :=
 
 Definition glueinv := PTree.t sval.     (* gluing invariant at one control point *)
 Definition gluemap := PTree.t glueinv.  (* gluing invariants map *)
+
+Definition gm_empty: gluemap := (@PTree.empty _).

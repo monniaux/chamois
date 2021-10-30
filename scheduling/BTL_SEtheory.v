@@ -116,19 +116,7 @@ Proof.
 Qed.
 
 
-(** Operations on GIs *)
-
 Definition gi_empty: glueinv := (@PTree.empty _).
-
-Definition gm_apply (gm: gluemap) (pc: node) :=
-  match gm!pc with
-  | Some gi => gi
-  | _ => gi_empty  (* by default: the gi is empty *)
-  end.
-Coercion gm_apply: gluemap >-> Funclass.
-
-Definition gi_apply (gi: glueinv) r: option sval := gi!r.
-Coercion gi_apply: glueinv >-> Funclass.
 
 Definition gi_remove (r: reg) (gi: glueinv): glueinv :=
   PTree.remove r gi.
@@ -143,13 +131,18 @@ Qed.
 *)
 
 (** The semantics of GIs.
-
-Remark: having x not defined is not the same than x:= Sdead in GI.
-
-  x := Sdead constraints to the concrete value of x to be exactly Vundef
-  whereas x not defined in GI allows the concrete value to be anything.
-
 *)
+
+Definition gm_apply (gm: gluemap) (pc: node) :=
+  match gm!pc with
+  | Some gi => gi
+  | _ => gi_empty  (* by default: the gi is empty *)
+  end.
+Coercion gm_apply: gluemap >-> Funclass.
+
+Definition gi_apply (gi: glueinv) r: option sval := gi!r.
+Coercion gi_apply: glueinv >-> Funclass.
+
 Definition match_gi ctx (gi: glueinv) (rs: regset): Prop :=
   forall r sv, gi!r=Some sv -> eval_sval ctx sv = Some (rs#r).
 
@@ -315,6 +308,10 @@ Qed.
 
 Definition build_frame (gi: glueinv) (r: reg): Prop := if gi!r then True else False.
 
+Definition eqlive_reg (frame: reg -> Prop) (rs1 rs2: regset): Prop :=
+ forall r, (frame r) -> rs1#r = rs2#r.
+
+
 Lemma match_gi_eqlive ctx gi rs1 rs2:
   match_gi ctx gi rs1 ->
   eqlive_reg (build_frame gi) rs1 rs2 ->
@@ -326,6 +323,7 @@ Proof.
   try_simplify_someHyps.
 Qed.
 
+(* TODO: useful ? *)
 Lemma eval_sval_ext ctx rs sv:
   eqlive_reg (fun _ => True) (crs0 ctx) rs ->
   eval_sval ctx sv = eval_sval (Bcctx (cge ctx) (csp ctx) rs (cm0 ctx)) sv.
@@ -336,6 +334,7 @@ Proof.
   rewrite EXT; auto.
 Qed.
 
+(* TODO: useful ? *)
 Lemma eq_ext_match_gi ctx gi rs1 rs2:
   eqlive_reg (fun _ => True) (crs0 ctx) rs1 ->
   match_gi (Bcctx (cge ctx) (csp ctx) rs1 (cm0 ctx)) gi rs2 ->
@@ -343,6 +342,95 @@ Lemma eq_ext_match_gi ctx gi rs1 rs2:
 Proof.
   intros EXT MATCH r sv EQ.
   erewrite <- MATCH, eval_sval_ext; eauto.
+Qed.
+
+Lemma eqlive_reg_update (alive: reg -> Prop) rs1 rs2 r v: eqlive_reg (fun r1 => r1 <> r /\ alive r1) rs1 rs2 -> eqlive_reg alive (rs1 # r <- v) (rs2 # r <- v).
+Proof.
+  unfold eqlive_reg; intros EQLIVE r0 ALIVE.
+  destruct (Pos.eq_dec r r0) as [H|H].
+  - subst. rewrite! Regmap.gss. auto.
+  - rewrite! Regmap.gso; auto.
+Qed.
+
+Lemma eqlive_reg_update_gso alive rs1 rs2 res r: forall v : val,
+  eqlive_reg alive rs1 # res <- v rs2 # res <- v ->
+  res <> r -> alive r ->
+  rs1 # r = rs2 # r.
+Proof.
+  intros v REGS NRES INR. unfold eqlive_reg in REGS.
+  specialize REGS with r. apply REGS in INR.
+  rewrite !Regmap.gso in INR; auto.
+Qed.
+
+Lemma eqlive_reg_monotonic (alive1 alive2: reg -> Prop) rs1 rs2: eqlive_reg alive2 rs1 rs2 -> (forall r, alive1 r -> alive2 r) ->  eqlive_reg alive1 rs1 rs2.
+Proof.
+  unfold eqlive_reg; intuition.
+Qed.
+
+Lemma eqlive_reg_list (alive: reg -> Prop) args rs1 rs2: eqlive_reg alive rs1 rs2 -> (forall r, List.In r args -> (alive r)) -> rs1##args = rs2##args.
+Proof.
+  induction args; simpl; auto.
+  intros EQLIVE ALIVE; rewrite IHargs; auto.
+  unfold eqlive_reg in EQLIVE.
+  rewrite EQLIVE; auto.
+Qed.
+
+Lemma eqlive_reg_refl alive rs: eqlive_reg alive rs rs.
+Proof.
+  intros r; auto.
+Qed.
+Global Hint Resolve eqlive_reg_refl: core.
+
+Lemma eqlive_reg_trans alive rs1 rs2 rs3: eqlive_reg alive rs1 rs2 -> eqlive_reg alive rs2 rs3 -> eqlive_reg alive rs1 rs3.
+Proof.
+  unfold eqlive_reg; intros H1 H2 r ALIVE. rewrite H1; eauto.
+Qed.
+
+Lemma find_function_eqlive ge alive ros rs1 rs2:
+  eqlive_reg alive rs1 rs2 ->
+  (forall r, ros = inl r -> alive r) ->
+  find_function ge ros rs1 = find_function ge ros rs2.
+Proof.
+  intros EQLIVE.
+  destruct ros; simpl; auto.
+  intros H; erewrite (EQLIVE r); eauto.
+Qed.
+
+Inductive eqlive_stackframes: stackframe -> stackframe -> Prop :=
+  | eqlive_stackframes_intro res f sp pc rs1 rs2
+      (EQUIV: forall v, eqlive_reg (build_frame (f.(fn_gm) pc)) (rs1 # res <- v) (rs2 # res <- v)):
+       eqlive_stackframes (Stackframe res f sp pc rs1) (Stackframe res f sp pc rs2).
+
+Inductive eqlive_states: state -> state -> Prop :=
+  | eqlive_states_intro 
+      st1 st2 f sp pc rs1 rs2 m
+      (STACKS: list_forall2 eqlive_stackframes st1 st2)
+      (EQUIV: eqlive_reg (build_frame (f.(fn_gm) pc)) rs1 rs2):
+      eqlive_states (State st1 f sp pc rs1 m) (State st2 f sp pc rs2 m)
+  | eqlive_states_call st1 st2 f args m
+      (STACKS: list_forall2 eqlive_stackframes st1 st2):
+      eqlive_states (Callstate st1 f args m) (Callstate st2 f args m)
+  | eqlive_states_return st1 st2 v m
+      (STACKS: list_forall2 eqlive_stackframes st1 st2):
+      eqlive_states (Returnstate st1 v m) (Returnstate st2 v m).
+
+Local Hint Constructors eqlive_stackframes eqlive_states: core.
+
+Lemma eqlive_stackframes_refl stf: eqlive_stackframes stf stf.
+Proof.
+  destruct stf; econstructor; eauto.
+Qed.
+Global Hint Resolve eqlive_stackframes_refl: core.
+
+Lemma eqlive_stack_refl stk: list_forall2 eqlive_stackframes stk stk.
+Proof.
+  induction stk; simpl; constructor; auto.
+Qed.
+Global Hint Resolve eqlive_stack_refl: core.
+
+Lemma eqlive_states_refl s: eqlive_states s s.
+Proof.
+  induction s; simpl; econstructor; auto.
 Qed.
 
 (* substitutions in invariants *)
@@ -1065,10 +1153,10 @@ Fixpoint get_soutcome ctx (st:sstate): option soutcome :=
 
 Definition sfv_frame f sfv: reg -> Prop :=
   match sfv with
-  | Sgoto pc => f.(frame_tree) pc
+  | Sgoto pc => build_frame (f.(fn_gm) pc)
   | Sreturn _ | Stailcall _ _ _ => fun r => False
-  | Scall _ _ _ res pc => fun r => r <> res /\ f.(frame_tree) pc r
-  | Sjumptable _ tbl => fun r => exists pc, List.In pc tbl /\ f.(frame_tree) pc r  (* union des frames *)
+  | Scall _ _ _ res pc => fun r => r <> res /\ build_frame (f.(fn_gm) pc) r
+  | Sjumptable _ tbl => fun r => exists pc, List.In pc tbl /\ build_frame (f.(fn_gm) pc) r  (* union des frames *)
   | Sbuiltin _ _ res pc => fun r => True (* TODO *)
   end.
 
