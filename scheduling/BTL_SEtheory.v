@@ -1195,7 +1195,7 @@ Proof.
 Qed.
 
 (* TODO: rename this with a clearer name, like "sinit_from_gi" ? *)
-Definition tr_sis_init gi: sistate :=
+Definition tr_sis_init (gi: glueinv): sistate :=
   {| si_pre := fun ctx => True;
      si_sreg := gi;
      si_smem := fSinit 
