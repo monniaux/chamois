@@ -8,6 +8,376 @@ Require Import RTL BTL OptionMonad.
 Require Export BTL_GluingInvariants.
 Import HConsing.
 
+(** * Semantics of Symbolic Values *)
+
+(** The semantics of symbolic execution is parametrized by the context of the execution of a block *)
+Record iblock_common_context := Bcctx {
+  cge: BTL.genv;   (** usual environment for identifiers *)
+  csp: val;        (** stack pointer *)
+  crs0: regset;    (** initial state of registers (at the block entry) *)
+  cm0: mem         (** initial memory state *)
+}.
+
+Scheme sval_mut := Induction for sval Sort Prop
+with list_sval_mut := Induction for list_sval Sort Prop
+with smem_mut := Induction for smem Sort Prop.
+
+(** "fake" smart-constructors using an [unknown_hid] instead of the one provided by hash-consing.
+These smart-constructors are those used in the abstract model of symbolic execution.
+They will also appear in the implementation of rewriting rules (in order to avoid hash-consing handling 
+in proofs of rewriting rules).
+*)
+
+Definition fSinput (r: reg) := Sinput r unknown_hid.
+Definition fSop (op:operation) (lsv: list_sval) := Sop op lsv unknown_hid.
+Definition fSload (sm: smem) (trap: trapping_mode) (chunk:memory_chunk) (addr:addressing) (lsv:list_sval)
+ := Sload sm trap chunk addr lsv unknown_hid.
+
+Definition fSnil := Snil unknown_hid.
+Definition fScons (sv: sval) (lsv: list_sval) := Scons sv lsv unknown_hid.
+
+Definition fSinit := Sinit unknown_hid.
+Definition fSstore (sm: smem) (chunk:memory_chunk) (addr:addressing) (lsv:list_sval) (srce: sval) 
+  := Sstore sm chunk addr lsv srce unknown_hid.
+
+Local Open Scope option_monad_scope.
+
+(** Semantics *)
+Fixpoint eval_sval ctx (sv: sval): option val :=
+  match sv with
+  | Sinput r _ => Some ((crs0 ctx)#r)
+  | Sop op l _ =>
+     SOME args <- eval_list_sval ctx l IN
+     eval_operation (cge ctx) (csp ctx) op args (cm0 ctx)
+  | Sload sm trap chunk addr lsv _ =>
+      SOME args <- eval_list_sval ctx lsv IN
+      SOME m <- eval_smem ctx sm IN
+      match trap with
+      | TRAP =>
+          SOME a <- eval_addressing (cge ctx) (csp ctx) addr args IN
+          Mem.loadv chunk m a
+      | NOTRAP =>
+          match eval_addressing (cge ctx) (csp ctx) addr args with
+          | None => Some Vundef
+          | Some a =>
+              match Mem.loadv chunk m a with
+              | None => Some Vundef
+              | Some val => Some val
+              end
+          end
+      end
+  end
+with eval_list_sval ctx (lsv: list_sval): option (list val) :=
+  match lsv with
+  | Snil _ => Some nil
+  | Scons sv lsv' _ => 
+    SOME v <- eval_sval ctx sv IN
+    SOME lv <- eval_list_sval ctx lsv' IN
+    Some (v::lv)
+  end
+with eval_smem ctx (sm: smem): option mem :=
+  match sm with
+  | Sinit _ => Some (cm0 ctx)
+  | Sstore sm chunk addr lsv srce _ =>
+     SOME args <- eval_list_sval ctx lsv IN
+     SOME a <- eval_addressing (cge ctx) (csp ctx) addr args IN
+     SOME m <- eval_smem ctx sm IN
+     SOME sv <- eval_sval ctx srce IN
+     Mem.storev chunk m a sv
+  end.
+
+(** The symbolic memory preserves predicate Mem.valid_pointer with respect to initial memory. 
+    Hence, arithmetic operations and Boolean conditions do not depend on the current memory of the block
+   (their semantics only depends on the initial memory of the block).
+
+   The correctness of this idea is proved on lemmas [sexec_op_correct] and [eval_scondition_eq].
+*)
+Lemma valid_pointer_preserv ctx sm:
+  forall m b ofs, eval_smem ctx sm = Some m -> Mem.valid_pointer (cm0 ctx) b ofs = Mem.valid_pointer m b ofs.
+Proof.
+  induction sm; simpl; intros; try_simplify_someHyps; auto.
+  repeat autodestruct; intros; erewrite IHsm by reflexivity.
+  eapply Mem.storev_preserv_valid; eauto.
+Qed.
+Local Hint Resolve valid_pointer_preserv: core.
+
+(* TODO: is it still useful ? *)
+Fixpoint list_sval_inj (l: list sval): list_sval :=
+  match l with
+  | nil => fSnil
+  | v::l => fScons v (list_sval_inj l)
+  end.
+
+Lemma eval_list_sval_inj ctx l (sreg: reg -> sval) rs: 
+  (forall r : reg, eval_sval ctx (sreg r) = Some (rs # r)) ->
+  eval_list_sval ctx (list_sval_inj (map sreg l)) = Some (rs ## l).
+Proof.
+  intros H; induction l as [|r l]; simpl; repeat autodestruct; auto.
+Qed.
+
+
+(** Operations on GIs *)
+
+Definition gi_empty: glueinv := (@PTree.empty _).
+
+Definition gm_apply (gm: gluemap) (pc: node) :=
+  match gm!pc with
+  | Some gi => gi
+  | _ => gi_empty  (* by default: the gi is empty *)
+  end.
+Coercion gm_apply: gluemap >-> Funclass.
+
+Definition gi_apply (gi: glueinv) r: option sval := gi!r.
+Coercion gi_apply: glueinv >-> Funclass.
+
+Definition gi_remove (r: reg) (gi: glueinv): glueinv :=
+  PTree.remove r gi.
+
+(* not useful ?
+Lemma gi_gro gi r1 r2:
+  r1 <> r2 -> ((gi_remove r1 gi) r2) = (gi r2).
+Proof.
+  unfold gi_apply, gi_remove.
+  intros; rewrite PTree.gro; auto.
+Qed.
+*)
+
+(** The semantics of GIs.
+
+Remark: having x not defined is not the same than x:= Sdead in GI.
+
+  x := Sdead constraints to the concrete value of x to be exactly Vundef
+  whereas x not defined in GI allows the concrete value to be anything.
+
+*)
+Definition match_gi ctx (gi: glueinv) (rs: regset): Prop :=
+  forall r sv, gi!r=Some sv -> eval_sval ctx sv = Some (rs#r).
+
+
+(* gluing invariant at the function entry-point:
+   should only contain liveness information.
+*)
+Definition only_live_input (r: reg) (osv: option sval): Prop :=
+  forall sv, osv = Some sv-> sv = fSinput r.
+
+Definition only_liveness (gi: glueinv): Prop :=
+  forall r, only_live_input r (gi!r).
+
+Lemma only_liveness_match_gi ctx gi 
+  (ONLY: only_liveness gi):
+  match_gi ctx gi (crs0 ctx).
+Proof.
+  intros r sv EQ.
+  rewrite (ONLY r sv); simpl; eauto.
+Qed.
+
+
+Fixpoint svfree (sv: sval) (r:reg): Prop :=
+  match sv with
+  | Sinput r' _ => r <> r'
+  | Sop _ l _ =>
+     lsvfree l r
+  | Sload sm _ _ _ lsv _ =>
+     smfree sm r /\ lsvfree lsv r
+  end
+with lsvfree (lsv: list_sval) (r: reg): Prop :=
+  match lsv with
+  | Snil _ => True
+  | Scons sv lsv' _ =>
+    svfree sv r /\ lsvfree lsv' r
+  end
+with smfree (sm: smem) (r: reg): Prop :=
+  match sm with
+  | Sinit _ => True
+  | Sstore sm _ _ lsv srce _ =>
+     smfree sm r /\ lsvfree lsv r /\ svfree srce r
+  end.
+
+Lemma svfree_preserv ge sp rs1 rs2 m r sv
+  (EQREGS: forall r0, r0 <> r -> rs1#r0 = rs2#r0):
+  svfree sv r -> 
+  eval_sval (Bcctx ge sp rs1 m) sv = eval_sval (Bcctx ge sp rs2 m) sv.
+Proof.
+  induction sv using sval_mut with (P0 := fun lsv => lsvfree lsv r -> eval_list_sval (Bcctx ge sp rs1 m) lsv = eval_list_sval (Bcctx ge sp rs2 m) lsv)
+  (P1 := fun sm => smfree sm r -> eval_smem (Bcctx ge sp rs1 m) sm = eval_smem (Bcctx ge sp rs2 m) sm); simpl in *; auto.
+  + intros. rewrite EQREGS; auto.
+  + intros. rewrite IHsv; auto.
+  + intros (SMF & LSVF). rewrite IHsv, IHsv0; auto.
+  + intros (SVF & LSVF). rewrite IHsv, IHsv0; auto.
+  + intros (SMF & LSVF & SVF). rewrite IHsv, IHsv0, IHsv1; auto.
+Qed.
+
+
+(* TODO: useful ? *)
+
+Scheme sval_mutT := Induction for sval Sort Type
+with list_sval_mutT := Induction for list_sval Sort Type
+with smem_mutT := Induction for smem Sort Type.
+
+Lemma svfree_dec sv r: { svfree sv r } + { ~(svfree sv r) }.
+Proof.
+  induction sv using sval_mutT with (P0 := fun lsv =>  { lsvfree lsv r } + { ~lsvfree lsv r })
+  (P1 := fun sm => { smfree sm r } + { ~smfree sm r } ); simpl in *; intuition auto.
+  destruct (Pos.eq_dec r r0); auto.
+Qed.
+
+Definition gifree (gi: glueinv) (res: reg): Prop :=
+  forall r sv, (gi!r) = Some sv -> svfree sv res.
+
+Lemma matchgi_update_r ge sp rs1 rs2 m res (gi: glueinv)
+   (FREE: gifree (gi_remove res gi) res)
+   (ONLYLIVEr: only_live_input res (gi!res))
+   (MATCH: match_gi (Bcctx ge sp rs1 m) (gi_remove res gi) rs2)
+   :
+    forall v, match_gi (Bcctx ge sp (rs1#res <- v) m) gi (rs2#res <- v).
+Proof.
+  unfold match_gi, gifree, gi_remove, gi_apply in *.
+  intros v r.
+  destruct (Pos.eq_dec res r) as [EQ|DIFF].
+  + subst.
+    rewrite PMap.gss.
+    intros sv EQ; rewrite ONLYLIVEr; simpl; auto.
+    rewrite PMap.gss; eauto.
+  + rewrite PMap.gso; eauto.
+    intros sv EQ; erewrite <- PTree.gro in EQ; eauto.
+    erewrite <- MATCH; eauto.
+    intros; erewrite svfree_preserv; eauto.
+    intros; rewrite PMap.gso; eauto.
+Qed.
+
+Fixpoint svfreem (sv: sval): Prop :=
+  match sv with
+  | Sop op l _ =>
+     op_depends_on_memory op = false
+     /\ lsvfreem l
+  | Sload _ _ _ _ _ _ => False
+  | _ => True
+  end
+with lsvfreem (lsv: list_sval): Prop :=
+  match lsv with
+  | Snil _ => True
+  | Scons sv lsv' _ =>
+    svfreem sv /\ lsvfreem lsv'
+  end.
+
+Lemma svfreem_preserv ge sp rs m1 m2 sv:
+  svfreem sv -> 
+  eval_sval (Bcctx ge sp rs m1) sv = eval_sval (Bcctx ge sp rs m2) sv.
+Proof.
+  induction sv using sval_mut with (P0 := fun lsv => lsvfreem lsv -> eval_list_sval (Bcctx ge sp rs m1) lsv = eval_list_sval (Bcctx ge sp rs m2) lsv)
+  (P1 := fun sm => True); simpl in *; try tauto.
+  + intros (SMF & LSVF). rewrite IHsv; auto.
+    autodestruct.
+    intros; eapply op_depends_on_memory_correct; eauto.
+  + intros (SVF & LSVF). rewrite IHsv, IHsv0; auto.
+Qed.
+
+Definition gifreem (gi: glueinv): Prop :=
+  forall r sv, gi!r=Some sv -> svfreem sv.
+
+Lemma matchgi_update_m ge sp rs1 rs2 m1 m2 (gi: glueinv)
+   (FREEm: gifreem gi)
+   (MATCH: match_gi (Bcctx ge sp rs1 m1) gi rs2)
+   :
+    match_gi (Bcctx ge sp rs1 m2) gi rs2.
+Proof.
+  unfold match_gi, gifreem in *.
+  intros; erewrite svfreem_preserv; eauto.
+Qed.
+
+Record clobbered_compat (gi: glueinv) (res: reg): Prop := { 
+  res_is_free: gifree (gi_remove res gi) res;
+  mem_is_free: gifreem (gi_remove res gi);
+  res_only_live: only_live_input res (gi!res)
+}.
+
+Lemma clobbered_compat_gifreem gi res: clobbered_compat gi res -> gifreem gi.
+Proof.
+  intros [_ FREEm ONLY].
+  unfold gifreem, gi_remove in *.
+  intros r; destruct (Pos.eq_dec r res) as [EQ|DIFF].
+  + subst. intros sv EQ.
+    rewrite (ONLY sv); simpl; auto.
+  + erewrite <- PTree.gro; eauto.
+Qed.
+Local Hint Resolve clobbered_compat_gifreem: core.
+
+Lemma clobbered_compat_matchgi_preserv ge sp rs1 rs2 m1 gi res:
+  clobbered_compat gi res ->
+  match_gi (Bcctx ge sp rs1 m1) (gi_remove res gi) rs2 ->
+  forall v m2, match_gi (Bcctx ge sp (rs1#res <- v) m2) gi (rs2#res <- v).
+Proof.
+  intros COMPAT MATCHGI v m2; eapply matchgi_update_m; eauto.
+  destruct COMPAT. eapply matchgi_update_r; eauto.
+Qed.
+
+(** * A theory of build_frame and eqlive_reg *) 
+
+Definition build_frame (gi: glueinv) (r: reg): Prop := if gi!r then True else False.
+
+Lemma match_gi_eqlive ctx gi rs1 rs2:
+  match_gi ctx gi rs1 ->
+  eqlive_reg (build_frame gi) rs1 rs2 ->
+  match_gi ctx gi rs2.
+Proof.
+  unfold match_gi, eqlive_reg, build_frame.
+  intros MATCH EQLIVE r sv EQ.
+  erewrite <- EQLIVE, <- MATCH; eauto.
+  try_simplify_someHyps.
+Qed.
+
+Lemma eval_sval_ext ctx rs sv:
+  eqlive_reg (fun _ => True) (crs0 ctx) rs ->
+  eval_sval ctx sv = eval_sval (Bcctx (cge ctx) (csp ctx) rs (cm0 ctx)) sv.
+Proof.
+  unfold eqlive_reg; simpl; intros EXT.
+  induction sv using sval_mut with (P0 := fun lsv => eval_list_sval ctx lsv = eval_list_sval (Bcctx (cge ctx) (csp ctx) rs (cm0 ctx)) lsv)
+  (P1 := fun sm => eval_smem ctx sm = eval_smem (Bcctx (cge ctx) (csp ctx) rs (cm0 ctx)) sm); simpl in *; repeat autodestruct; try congruence.
+  rewrite EXT; auto.
+Qed.
+
+Lemma eq_ext_match_gi ctx gi rs1 rs2:
+  eqlive_reg (fun _ => True) (crs0 ctx) rs1 ->
+  match_gi (Bcctx (cge ctx) (csp ctx) rs1 (cm0 ctx)) gi rs2 ->
+  match_gi ctx gi rs2.
+Proof.
+  intros EXT MATCH r sv EQ.
+  erewrite <- MATCH, eval_sval_ext; eauto.
+Qed.
+
+(* substitutions in invariants *)
+
+Fixpoint sv_subst (subst: reg -> option sval) (sv: sval): option sval :=
+  match sv with
+  | Sinput r _ => subst r
+  | Sop op lsv _ =>
+     SOME lsv' <- lsv_subst subst lsv IN
+     Some (fSop op lsv')
+  | Sload sm trap chunk addr lsv _ =>
+     SOME sm' <- sm_subst subst sm IN
+     SOME lsv' <- lsv_subst subst lsv IN
+     Some (fSload sm' trap chunk addr lsv')
+  end
+with lsv_subst (subst: reg -> option sval) (lsv0: list_sval): option list_sval :=
+  match lsv0 with
+  | Snil _ => Some fSnil
+  | Scons sv lsv _ => 
+    SOME sv' <- sv_subst subst sv IN
+    SOME lsv' <- lsv_subst subst lsv IN
+    Some (fScons sv' lsv')
+  end
+with sm_subst (subst: reg -> option sval) (sm0: smem): option smem :=
+  match sm0 with
+  | Sinit _ => Some fSinit
+  | Sstore sm chunk addr lsv sv _ =>
+     SOME sm' <- sm_subst subst sm IN
+     SOME lsv' <- lsv_subst subst lsv IN
+     SOME sv' <- sv_subst subst sv IN
+     Some (fSstore sm' chunk addr lsv' sv')
+  end.
+
+(** * Auxiliary definition of final symbolic values *)
+
 Record iblock_function_context := Bfctx {
   cf: function;
   cc: iblock_common_context
