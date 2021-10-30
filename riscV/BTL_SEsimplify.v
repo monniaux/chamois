@@ -308,7 +308,7 @@ Definition expanse_cbranch_fp (cnot: bool) fn_cond cmp (lfsv: list_sval) : (cond
   if normal' then ((CEbnew (Some X0_R)), lfsv') else ((CEbeqw (Some X0_R)), lfsv').
 
 (** Target op simplifications using "fake" values *)
-
+(*
 Definition target_op_simplify (op: operation) (lr: list reg) (hrs: ristate): option sval :=
   match op, lr with
   | Ocmp (Ccomp c), a1 :: a2 :: nil =>
@@ -1920,4 +1920,4 @@ Proof.
     simpl; trivial.
 Qed.
 Global Opaque target_op_simplify.
-Global Opaque target_cbranch_expanse.
+Global Opaque target_cbranch_expanse.*)

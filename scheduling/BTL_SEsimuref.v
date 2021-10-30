@@ -28,14 +28,13 @@ Record ristate :=
      *)
     ris_input_init: bool;
     ok_rsval: list sval;
-    (* TODO replace this by a PMap ?? *)
     ris_sreg:> PTree.t sval
   }.
 
-Definition ris_sreg_get (ris: ristate) r: sval :=
+Definition ris_sreg_get (ris: ristate) r: option sval :=
    match PTree.get r ris with
-   | None => if ris_input_init ris then fSinput r else Sdead
-   | Some sv => sv
+   | None => ASSERT ris_input_init ris IN Some (fSinput r)
+   | Some sv => Some sv
    end.
 Coercion ris_sreg_get: ristate >-> Funclass.
 
@@ -62,7 +61,7 @@ Record ris_ok ctx (ris: ristate) : Prop := {
 }.
 Local Hint Resolve OK_RMEM OK_RREG: core.
 Local Hint Constructors ris_ok: core.
-
+(*
 (**
    NOTE that this refinement relation *cannot* be decomposed into a abstraction function of type 
    ristate -> sistate & an equivalence relation on istate.
@@ -756,4 +755,4 @@ Proof.
     constructor.
   + intros; eapply rexec_correct2; eauto.
    Qed.*)
-*)
+*) *)

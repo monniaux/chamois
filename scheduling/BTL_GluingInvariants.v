@@ -98,22 +98,6 @@
   that the "y" on the source code is dead
   and use "y" as a precomputation on the target code.
 
-
-  Example explaining while syntactic rejection of 
-  dead symbolic expressions is necessary:
-
-                    { } 
-     y := load[0];  versus  y := load[x];
-                   { y := y }
-
-     SJ res: { y := load[0] }
-     IT res: { y := load[dead] }  REJECTED  (this is needed !)
-
-    The issue in this example: 
-      the symbolic value of [y] differs in the syntax
-      but they are equivalent in the semantics (evaluation to None). 
-
-
   REM: liveness check cannot use rewriting rules ??? (TODO: a verifier avec Léo).
 
                     {  }
@@ -140,9 +124,6 @@ Import HConsing.
 
 (** symbolic value *)
 Inductive sval :=
-  | Sdead (** NB: Sdead has no hid, because it is only used in the abstract model 
-                  -- as a kind of lazy livenesschecking error -- 
-                  not in the hash-consing implementation *)
   | Sinput (r: reg) (hid: hashcode)
   | Sop (op:operation) (lsv: list_sval) (hid: hashcode)
   | Sload (sm: smem) (trap: trapping_mode) (chunk:memory_chunk) (addr:addressing) (lsv:list_sval) (hid: hashcode)
@@ -195,7 +176,6 @@ Local Open Scope option_monad_scope.
 (** Semantics *)
 Fixpoint eval_sval ctx (sv: sval): option val :=
   match sv with
-  | Sdead => None
   | Sinput r _ => Some ((crs0 ctx)#r)
   | Sop op l _ =>
      SOME args <- eval_list_sval ctx l IN
@@ -252,116 +232,20 @@ Proof.
 Qed.
 Local Hint Resolve valid_pointer_preserv: core.
 
-
-(** * Theory of "alive" symbolic values, e.g. not containing "Sdead" syntactically *)
-
-Fixpoint svalive (sv: sval): Prop :=
-  match sv with
-  | Sdead => False
-  | Sinput _ _ => True
-  | Sop _ l _ =>
-     lsvalive l
-  | Sload sm _ _ _ lsv _ =>
-     smalive sm /\ lsvalive lsv
-  end
-with lsvalive (lsv: list_sval): Prop :=
-  match lsv with
-  | Snil _ => True
-  | Scons sv lsv' _ =>
-    svalive sv /\ lsvalive lsv'
-  end
-with smalive (sm: smem): Prop :=
-  match sm with
-  | Sinit _ => True
-  | Sstore sm _ _ lsv srce _ =>
-     smalive sm /\ lsvalive lsv /\ svalive srce
+(* TODO: is it still useful ? *)
+Fixpoint list_sval_inj (l: list sval): list_sval :=
+  match l with
+  | nil => fSnil
+  | v::l => fScons v (list_sval_inj l)
   end.
 
-Scheme sval_mutT := Induction for sval Sort Type
-with list_sval_mutT := Induction for list_sval Sort Type
-with smem_mutT := Induction for smem Sort Type.
-
-(* svalive is decidable, but its (linear) cost is prohibitive, for use in the implementation *)
-Lemma svalive_dec sv: { svalive sv } + { ~svalive sv }.
+Lemma eval_list_sval_inj ctx l (sreg: reg -> sval) rs: 
+  (forall r : reg, eval_sval ctx (sreg r) = Some (rs # r)) ->
+  eval_list_sval ctx (list_sval_inj (map sreg l)) = Some (rs ## l).
 Proof.
-  induction sv using sval_mutT with (P0 := fun lsv =>  { lsvalive lsv } + { ~lsvalive lsv })
-  (P1 := fun sm => { smalive sm } + { ~smalive sm } ); simpl in *; intuition auto.
+  intros H; induction l as [|r l]; simpl; repeat autodestruct; auto.
 Qed.
 
-Lemma lsvalive_dec lsv: { lsvalive lsv } + { ~lsvalive lsv }.
-Proof.
-  induction lsv; simpl; intuition auto.
-  destruct (svalive_dec sv); intuition auto.
-Qed.
-
-Lemma smalive_dec sm: { smalive sm } + { ~smalive sm }.
-Proof.
-  induction sm; simpl; intuition auto.
-  destruct (svalive_dec srce); intuition auto.
-  destruct (lsvalive_dec lsv); intuition auto.
-Qed.
-
-Lemma neg_svalive_eval_None sv ctx:
-  ~(svalive sv) -> eval_sval ctx sv = None.
-Proof.
-  induction sv using sval_mut with (P0 := fun lsv => ~lsvalive lsv -> eval_list_sval ctx lsv = None)
-  (P1 := fun sm => ~smalive sm -> eval_smem ctx sm = None); simpl in *; 
-   intuition auto.
-  + autodestruct; congruence.
-  + destruct (smalive_dec sm); intuition auto.
-    - rewrite H0; simpl; auto.
-    - rewrite H; simpl; repeat autodestruct.
-  + destruct (svalive_dec sv); intuition auto.
-    - rewrite H0; simpl; repeat autodestruct.
-    - rewrite H; simpl; repeat autodestruct; auto.
-  + destruct (smalive_dec sm); intuition auto.
-    - destruct (lsvalive_dec lsv); intuition auto.
-      * rewrite H0; simpl; repeat autodestruct.
-      * rewrite H; simpl; repeat autodestruct; auto.
-    - rewrite H; simpl; repeat autodestruct; auto.
-Qed.
-
-Lemma neg_lsvalive_eval_None lsv ctx:
-  ~(lsvalive lsv) -> eval_list_sval ctx lsv = None.
-Proof.
-  induction lsv; simpl; intuition auto.
-  + destruct (svalive_dec sv); intuition auto.
-    - rewrite H0; simpl; repeat autodestruct.
-    - rewrite neg_svalive_eval_None; simpl; eauto.
-Qed.
-
-Lemma neg_smalive_eval_None sm ctx:
-  ~(smalive sm) -> eval_smem ctx sm = None.
-Proof.
-  induction sm; simpl; intuition auto.
-  + destruct (smalive_dec sm); intuition auto.
-    - destruct (lsvalive_dec lsv); intuition auto.
-      * rewrite neg_svalive_eval_None; simpl; repeat autodestruct; auto.
-      * rewrite neg_lsvalive_eval_None; simpl; repeat autodestruct; auto.
-    - rewrite H; simpl; repeat autodestruct; auto.
-Qed.
-
-(* a simple semantics way to ensure alive *)
-Lemma svalive_from_eval sv ctx v:
-  eval_sval ctx sv = Some v -> svalive sv.
-Proof.
-  destruct (svalive_dec sv); eauto.
-  rewrite neg_svalive_eval_None; congruence.
-Qed.
-
-Lemma lsvalive_from_eval lsv ctx l:
-  eval_list_sval ctx lsv = Some l -> lsvalive lsv.
-Proof.
-  destruct (lsvalive_dec lsv); eauto.
-  rewrite neg_lsvalive_eval_None; congruence.
-Qed.
-
-Lemma smalive_from_eval sm ctx m:
-  eval_smem ctx sm = Some m -> smalive sm.
-Proof.
-  destruct (smalive_dec sm); eauto.
-  rewrite neg_smalive_eval_None; congruence.
-Qed.
 
 (** Operations on GIs *)
 
@@ -374,14 +258,8 @@ Definition gm_apply (gm: gluemap) (pc: node) :=
   end.
 Coercion gm_apply: gluemap >-> Funclass.
 
-Definition gi_apply (gi: glueinv) (r: reg) :=
-  match gi!r with
-  | Some sv => sv
-  | _ => Sdead
-  end.
-(*
+Definition gi_apply (gi: glueinv) r: option sval := gi!r.
 Coercion gi_apply: glueinv >-> Funclass.
-*)
 
 Definition gi_remove (r: reg) (gi: glueinv): glueinv :=
   PTree.remove r gi.
@@ -427,7 +305,6 @@ Qed.
 
 Fixpoint svfree (sv: sval) (r:reg): Prop :=
   match sv with
-  | Sdead => True
   | Sinput r' _ => r <> r'
   | Sop _ l _ =>
      lsvfree l r
@@ -461,6 +338,20 @@ Proof.
   + intros (SMF & LSVF & SVF). rewrite IHsv, IHsv0, IHsv1; auto.
 Qed.
 
+
+(* TODO: useful ? *)
+
+Scheme sval_mutT := Induction for sval Sort Type
+with list_sval_mutT := Induction for list_sval Sort Type
+with smem_mutT := Induction for smem Sort Type.
+
+Lemma svfree_dec sv r: { svfree sv r } + { ~(svfree sv r) }.
+Proof.
+  induction sv using sval_mutT with (P0 := fun lsv =>  { lsvfree lsv r } + { ~lsvfree lsv r })
+  (P1 := fun sm => { smfree sm r } + { ~smfree sm r } ); simpl in *; intuition auto.
+  destruct (Pos.eq_dec r r0); auto.
+Qed.
+
 Definition gifree (gi: glueinv) (res: reg): Prop :=
   forall r sv, (gi!r) = Some sv -> svfree sv res.
 
@@ -471,7 +362,7 @@ Lemma matchgi_update_r ge sp rs1 rs2 m res (gi: glueinv)
    :
     forall v, match_gi (Bcctx ge sp (rs1#res <- v) m) gi (rs2#res <- v).
 Proof.
-  unfold match_gi, gifree, gi_remove in *.
+  unfold match_gi, gifree, gi_remove, gi_apply in *.
   intros v r.
   destruct (Pos.eq_dec res r) as [EQ|DIFF].
   + subst.
@@ -587,37 +478,31 @@ Qed.
 
 (* substitutions in invariants *)
 
-Fixpoint sv_subst (subst: reg -> sval) (sv: sval): sval :=
+Fixpoint sv_subst (subst: reg -> option sval) (sv: sval): option sval :=
   match sv with
-  | Sdead => Sdead
   | Sinput r _ => subst r
   | Sop op lsv _ =>
-     let lsv' := lsv_subst subst lsv in
-     fSop op lsv'
+     SOME lsv' <- lsv_subst subst lsv IN
+     Some (fSop op lsv')
   | Sload sm trap chunk addr lsv _ =>
-     let sm' := sm_subst subst sm in
-     let lsv' := lsv_subst subst lsv in
-     fSload sm' trap chunk addr lsv'
+     SOME sm' <- sm_subst subst sm IN
+     SOME lsv' <- lsv_subst subst lsv IN
+     Some (fSload sm' trap chunk addr lsv')
   end
-with lsv_subst (subst: reg -> sval) (lsv0: list_sval): list_sval :=
+with lsv_subst (subst: reg -> option sval) (lsv0: list_sval): option list_sval :=
   match lsv0 with
-  | Snil _ => fSnil
+  | Snil _ => Some fSnil
   | Scons sv lsv _ => 
-    let sv' := sv_subst subst sv in
-    let lsv' := lsv_subst subst lsv in
-    fScons sv' lsv'
+    SOME sv' <- sv_subst subst sv IN
+    SOME lsv' <- lsv_subst subst lsv IN
+    Some (fScons sv' lsv')
   end
-with sm_subst (subst: reg -> sval) (sm0: smem): smem :=
+with sm_subst (subst: reg -> option sval) (sm0: smem): option smem :=
   match sm0 with
-  | Sinit _ => fSinit
+  | Sinit _ => Some fSinit
   | Sstore sm chunk addr lsv sv _ =>
-     let sm' := sm_subst subst sm in
-     let lsv' := lsv_subst subst lsv in
-     let sv' := sv_subst subst sv in
-     fSstore sm' chunk addr lsv' sv'
+     SOME sm' <- sm_subst subst sm IN
+     SOME lsv' <- lsv_subst subst lsv IN
+     SOME sv' <- sv_subst subst sv IN
+     Some (fSstore sm' chunk addr lsv' sv')
   end.
-
-(* not useful ?
-Definition gi_subst (subst: reg -> sval) (gi: glueinv): glueinv 
-  := PTree.map1 (sv_subst subst) gi.
-*)
