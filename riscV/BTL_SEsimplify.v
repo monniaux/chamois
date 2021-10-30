@@ -308,8 +308,17 @@ Definition expanse_cbranch_fp (cnot: bool) fn_cond cmp (lfsv: list_sval) : (cond
   if normal' then ((CEbnew (Some X0_R)), lfsv') else ((CEbeqw (Some X0_R)), lfsv').
 
 (** Target op simplifications using "fake" values *)
+
+(* TODO: pour adapter ça à la nouvelle exécution symbolique, 
+     il faudrait mieux avoir remplacer le "lr" par un "list sval" au lieu d'un "list reg" !
+     => la vérif de liveness aurait lieu AVANT l'application de la règle de réécriture.
+     (il n'y aurait donc plus de ris_sreg_get ci-dessous).
+
+On voudrait bien un "list sval" et non pas un "list_sval" (pas de hash-consing de la liste elle-même).
+
+*)
 (*
-Definition target_op_simplify (op: operation) (lr: list reg) (hrs: ristate): option sval :=
+Definition target_op_simplify (op: operation) (lr: list reg) (hrs: ristate): sval :=
   match op, lr with
   | Ocmp (Ccomp c), a1 :: a2 :: nil =>
       let fsv1 := ris_sreg_get hrs a1 in
