@@ -119,33 +119,24 @@ Qed.
 
 Let ctx := Sctx pge tpge symbols_preserved_rev sp0 rs0 m0.
 
-Lemma sfind_function_preserved ros1 ros2 fd:
-  svident_simu ctx ros1 ros2 ->
-  sfind_function (bcctx1 ctx) ros1 = Some fd ->
-  exists fd',
-    sfind_function (bcctx2 ctx) ros2 = Some fd'
-    /\ transf_fundef fd = OK fd'.
+Lemma sfind_function_preserved ros1 ros2:
+  svident_simu (bcctx2 ctx) ros1 ros2 ->
+  sfind_function (bcctx2 ctx) ros1 = sfind_function (bcctx2 ctx) ros2.
 Proof.
-  unfold sfind_function. intros [sv1 sv2 SIMU|]; simpl in *.
-  + rewrite SIMU; clear SIMU. autodestruct; simpl.
-    intros; exploit functions_preserved; eauto;
-    intros (fd' & cunit & (X1 & X2 & X3)).
-    eexists; eauto.
-  + subst. rewrite symbols_preserved. destruct (Genv.find_symbol _ _); try congruence.
-    intros; exploit function_ptr_preserved; eauto.
+  unfold sfind_function. intros [sv1 sv2 SIMU|]; simpl in *; subst; auto.
+  rewrite SIMU; auto.
 Qed.
 
 Local Hint Constructors sem_sfval: core.
+Local Hint Resolve eqlive_reg_update eqlive_reg_monotonic list_nth_z_in: core.
 
-(* A REVOIR 
-Theorem match_sexec_live_correct stk3 stk4 stEI stIE sEI t
-  (SEL: match_sexec_live ctx stEI stIE)
-  (SST1: sem_sstate (Bfctx f1 (bcctx1 ctx)) stk3 t sEI stEI)
-  (STACKS : list_forall2 (match_stackframes pge) stk3 stk4)
+Theorem match_sexec_live_correct stk stEI stIE sEI t
+  (SEL: match_sexec_live (Bfctx f2 (bcctx2 ctx)) stEI stIE)
+  (SST1: sem_sstate (Bfctx f2 (bcctx2 ctx)) stk t sEI stEI)
   (MF: match_function f1 f2)
   :exists sIE,
-    sem_sstate (Bfctx f2 (bcctx2 ctx)) stk4 t sIE stIE
-    /\ match_states pge sEI sIE.
+    sem_sstate (Bfctx f2 (bcctx2 ctx)) stk t sIE stIE
+    /\ eqlive_states sEI sIE.
 Proof.
   inversion MF. exploit sem_sstate_run; eauto.
   simpl; intros (sis1 & sfv1 & rs1 & m & SOUT1 & SIS1 & SISFRAME & SF).
@@ -161,51 +152,33 @@ Proof.
   - (* goto *)
     exploit (run_sem_sstate (Bfctx f2 (bcctx2 ctx)) stIE sis2); simpl; eauto.
     intros SST2. eexists; split; eauto.
-    eapply match_states_intro; eauto.
-    unfold glue_eqlive; eauto. simpl. erewrite <- frame_tree_ok; eauto.
-    eapply eqlive_reg_monotonic; eauto.
+    eapply eqlive_states_intro; eauto.
   - (* call *)
-    exploit sfind_function_preserved; eauto. intros (fd' & SFIND & FUND).
+    erewrite sfind_function_preserved in *; eauto.
     exploit (run_sem_sstate (Bfctx f2 (bcctx2 ctx)) stIE sis2); eauto.
     + econstructor; eauto.
-      * apply function_sig_translated; auto.
-      * simpl; erewrite <- ARGS; eauto.
-    + intros SST2. eexists; split; eauto.
-      apply transf_fundef_correct in FUND.
-      inv FUND.
-        all: admit.
+      simpl; erewrite <- ARGS; eauto.
+    + intros SST2. repeat (simpl; econstructor; eauto).
   - (* tailcall *)
-    exploit sfind_function_preserved; eauto. intros (fd' & SFIND & FUND).
+    erewrite sfind_function_preserved in *; eauto.
     exploit (run_sem_sstate (Bfctx f2 (bcctx2 ctx)) stIE sis2); eauto.
     + econstructor; eauto.
-      * apply function_sig_translated; auto.
-      * simpl; erewrite <- ARGS; eauto.
-    + intros SST2. eexists; split; eauto.
-      admit. (* TODO 
-      econstructor; simpl; eauto.
-                admit. *)
+      simpl; erewrite <- ARGS; eauto.
+    + intros SST2. repeat (simpl; econstructor; eauto).
   - (* builtin *)
     exploit (run_sem_sstate (Bfctx f2 (bcctx2 ctx)) stIE sis2); eauto.
-    + econstructor.
-      * eapply eval_builtin_sargs_preserved.
-        eapply senv_preserved.
-        eapply eval_list_builtin_sval_correct; eauto.
-        inv BARGS.
-        erewrite <- eval_list_builtin_sval_preserved in H0; auto.
-      * simpl in *; eapply external_call_symbols_preserved; eauto.
-        eapply senv_preserved.
-    + intros SST2. eexists; split; eauto.
-      econstructor; simpl; eauto.
-      unfold glue_eqlive; eauto. simpl. erewrite <- frame_tree_ok; eauto.
-      eapply eqlive_reg_monotonic; eauto.
-      all: admit.
-  - (* jumptable *)
+    + econstructor; eauto.
+      inv BARGS.
+      eapply eval_list_builtin_sval_correct; eauto.
+    + intros SST2. repeat (simpl; econstructor; eauto).
+      unfold regmap_setres; autodestruct; 
+      intros; try (apply eqlive_reg_update; intros); eapply eqlive_reg_monotonic; intuition eauto.
+ - (* jumptable *)
     exploit (run_sem_sstate (Bfctx f2 (bcctx2 ctx)) stIE sis2); eauto.
     + econstructor; eauto.
       simpl; rewrite <- VAL; auto.
-    + intros SST2. eexists; split; eauto.
-      econstructor; simpl; eauto.
-      all: admit.
+    + intros SST2. repeat (simpl; econstructor; eauto).
+      eapply eqlive_reg_monotonic; intuition eauto.
   - (* return *)
     exploit (run_sem_sstate (Bfctx f2 (bcctx2 ctx)) stIE sis2); eauto.
     + econstructor; eauto.
@@ -213,33 +186,32 @@ Proof.
       simpl; rewrite <- SIMU; auto.
     + intros SST2. eexists; split; eauto.
       econstructor; simpl; eauto.
-Admitted.
+Qed.
 
 
 (** Simulation diagram: 
 
-(1) = réécriture stackframes: iblock_step_simulation
-(2) = exec symbolique source (mais sur la frame du target): sexec_correct
-(3) = application de l'invariant sur le source: match_sstates_correct
-(4) = comparaison avec l'exécution symbolique du target: match_sexec_live_correct.
-(5) = retour dans le concret: sexec_exact.
+(1) = exec symbolique source (mais sur la frame du target): sexec_correct
+(2) = application de l'invariant sur le source: match_sstates_correct
+(3) = comparaison avec l'exécution symbolique du target: match_sexec_live_correct.
+(4) = retour dans le concret: sexec_exact.
 
-
-        f             f'            f'                       f'            f'
-        sS ---------> sS' -------->   --------------------> stI  --------> sI
-        |             |             |                        |             |
-        |             |             |                        |             |
-        |             |             |                        |             |
-        |    (1)      |    (2)      |                        |             |
-        |             |             |                        |      (5)    |
-        |             |             |                        |             |
-        |             |             |                        |             |
-        |             |             |                        |             |
-        \/            \/           \/                        \/           \/
-       sE  --------> sE'---------> stE --------> stEI ====> stIE -------> sIE'
-                       \                 (3)      |    (4)   |
-                        \                         |          |
-                         -----------------------> sEI ====> sIE
+        stk          stk           stk'                     stk'
+        f             f                        f'            f'
+        sS  -------->   --------------------> stI  --------> sI
+        |             |                        |             |
+        |             |                        |             |
+        |             |                        |             |
+        |    (1)      |                        |             |
+        |             |                        |      (4)    |
+        |             |                        |             |
+        |             |                        |             |
+        |             |                        |             |
+        \/           \/                        \/           \/
+        sE---------> stE --------> stEI ====> stIE -------> sIE'
+        \                 (2)      |    (3)   |
+         \                         |          |
+          -----------------------> sEI ====> sIE
 
   Legend:
     - *S -> Start
@@ -254,14 +226,14 @@ Admitted.
    - sS = <sp,rs0,m0>
 *)
 
-Theorem match_sstates_correct stk2 stk3 t stE stEI sE'
-  (MSS: match_sstates stE stEI)
-  (SST: sem_sstate (Bfctx f2 (bcctx1 ctx)) stk2 t sE' stE)
-  (STACKS : match_stacks pge MF_target match_gi gstk stk2 stk3)
-  (MF: match_function gm f1 f2)
+Theorem match_sstates_correct stk1 stk2 t stE stEI sE'
+  (MSS: match_sstates f2.(fn_gm) stE stEI)
+  (SST: sem_sstate (Bfctx f1 (bcctx1 ctx)) stk1 t sE' stE)
+  (STACKS : list_forall2 (match_stackframes pge) stk1 stk2)
+  (MF: match_function f1 f2)
   :exists sEI,
-    sem_sstate (Bfctx f2 (bcctx1 ctx)) stk3 t sEI stEI
-    /\ match_states pge MF_target match_gi (update_gstk gm f1 gstk sE') sE' sEI.
+    sem_sstate (Bfctx f2 (bcctx2 ctx)) stk2 t sEI stEI
+    /\ match_states pge sE' sEI.
 Proof.
   inv MSS.
   - inv GISFV; inv SST;
@@ -276,11 +248,10 @@ Proof.
         
       intuition eauto. *)
 Admitted.
-*)
 
 Theorem match_sexec_gi_correct stk2 stk4 ib1 ib2 stEI gi rsI sE' t
   (MSS: match_sstates (f2.(fn_gm)) (sexec ib1 sis_init) stEI)
-  (SEL: match_sexec_live ctx stEI (sexec ib2 (tr_sis_init gi)))
+  (SEL: match_sexec_live (Bfctx f2 (bcctx2 ctx)) stEI (sexec ib2 (tr_sis_init gi)))
   (MATCHGI: match_gi (bcctx1 ctx) gi rsI)
   (ISTEP: iblock_step (sge1 ctx) stk2 f1 (ssp ctx) (srs0 ctx) (sm0 ctx) ib1 t sE')
   (STACKS: list_forall2 (match_stackframes pge) stk2 stk4)
@@ -293,13 +264,11 @@ Proof.
   exploit (sexec_correct (Bfctx f1 (bcctx1 ctx))); simpl; eauto.
   generalize MSS; clear MSS.
   generalize (sexec ib1 sis_init).
-(*
-  exploit match_sstates_correct; eauto.
+  intros sS MSS SEMSS.
+  intros; exploit match_sstates_correct; eauto.
   intros (sEI & SST_sEI & MS_E_EI).
-  exploit eqlive_sstates_ssem; eauto.
+  exploit match_sexec_live_correct; eauto.
   intros (sIE & SST_sIE & EQLIVE1).
-  exploit match_states_eqlive; eauto.
-  intros MS_E_IE; simpl in *.
   exploit (sexec_exact (Bfctx f2 (bcctx2 ctx))); simpl; eauto.
   { eapply tr_sis_init_correct; eauto.
     eapply match_gi_preserved; eauto.
@@ -307,9 +276,8 @@ Proof.
   simpl. intros (s3 & STEP2 & EQLIVE2).
   exists s3; split; eauto.
   eapply match_states_eqlive; eauto.
+  eapply eqlive_states_trans; eauto.
 Qed.
-*)
-Admitted.
 
 End SYMBOLIC_CTX.
 

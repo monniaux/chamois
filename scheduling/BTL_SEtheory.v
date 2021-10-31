@@ -433,11 +433,45 @@ Proof.
   induction s; simpl; econstructor; auto.
 Qed.
 
+
+Lemma eqlive_stackframes_trans stf1 stf2:
+  eqlive_stackframes stf1 stf2 ->
+  forall stf3, eqlive_stackframes stf2 stf3 ->
+  eqlive_stackframes stf1 stf3.
+Proof.
+  destruct 1; intros stf3 EQLIVE; inv EQLIVE; intuition subst.
+  simpl in *; econstructor; eauto.
+  intros; eapply eqlive_reg_trans; eauto.
+Qed.
+
+Lemma eqlive_stacks_trans stk1 stk2:
+  list_forall2 eqlive_stackframes stk1 stk2 ->
+  forall stk3, list_forall2 eqlive_stackframes stk2 stk3 ->
+  list_forall2 eqlive_stackframes stk1 stk3.
+Proof.
+  induction 1; intros stk3 EQLIVE; inv EQLIVE; econstructor; eauto.
+  intros; eapply eqlive_stackframes_trans; eauto.
+Qed.
+
+Local Hint Resolve eqlive_stacks_trans: core.
+
+Lemma eqlive_states_trans s1 s2:
+  eqlive_states s1 s2 ->
+  forall s3, eqlive_states s2 s3 ->
+  eqlive_states s1 s3.
+Proof.
+  destruct 1; intros s3 EQLIVE; inv EQLIVE; intuition subst;
+  econstructor; eauto.
+  intros; eapply eqlive_reg_trans; eauto.
+Qed.
+
+
+
 (** * Auxiliary definition of final symbolic values *)
 
 Record iblock_function_context := Bfctx {
   cf: function;
-  cc: iblock_common_context
+  cc:> iblock_common_context
 }.
 
 Local Open Scope option_monad_scope.
@@ -1536,19 +1570,6 @@ Qed.
 
 (** * High-Level specification of the symbolic simulation test as predicate [match_sexec] *)
 
-Record simu_proof_context := Sctx {
-   sge1: BTL.genv;
-   sge2: BTL.genv;
-   sge_match: forall s, Genv.find_symbol sge1 s = Genv.find_symbol sge2 s;
-   ssp: val;
-   srs0: regset;
-   sm0: mem
-}.
-Arguments simu_proof_context: clear implicits.
-
-Definition bcctx1 (ctx: simu_proof_context) := Bcctx ctx.(sge1) ctx.(ssp) ctx.(srs0) ctx.(sm0).
-Definition bcctx2 (ctx: simu_proof_context) := Bcctx ctx.(sge2) ctx.(ssp) ctx.(srs0) ctx.(sm0).
-
 (* NOTE: we need to mix semantical simulation and syntactic definition on [sfval] in order to abstract 
          the [match_states] of BTL_BlockSimulation.
 
@@ -1559,49 +1580,49 @@ Definition bcctx2 (ctx: simu_proof_context) := Bcctx ctx.(sge2) ctx.(ssp) ctx.(s
 
 *)
 
-Inductive optsv_simu (ctx: simu_proof_context): (option sval) -> (option sval) -> Prop :=
+Inductive optsv_simu ctx: (option sval) -> (option sval) -> Prop :=
   | Ssome_simu sv1 sv2
-      (SIMU: eval_sval (bcctx1 ctx) sv1 = eval_sval (bcctx2 ctx) sv2)
+      (SIMU: eval_sval ctx sv1 = eval_sval ctx sv2)
      :optsv_simu ctx (Some sv1) (Some sv2)
   | Snone_simu: optsv_simu ctx None None
   .
 
-Inductive svident_simu (ctx: simu_proof_context): (sval + ident) -> (sval + ident) -> Prop :=
+Inductive svident_simu ctx: (sval + ident) -> (sval + ident) -> Prop :=
   | Sleft_simu sv1 sv2
-      (SIMU: eval_sval (bcctx1 ctx) sv1 = eval_sval (bcctx2 ctx) sv2)
+      (SIMU: eval_sval ctx sv1 = eval_sval ctx sv2)
       :svident_simu ctx (inl sv1) (inl sv2)
   | Sright_simu id1 id2
       (IDSIMU: id1 = id2)
       :svident_simu ctx (inr id1) (inr id2)
   .
 
-Definition bargs_simu (ctx: simu_proof_context) (args1 args2: list (builtin_arg sval)): Prop :=
-  eval_list_builtin_sval (bcctx1 ctx) args1 = eval_list_builtin_sval (bcctx2 ctx) args2.
+Definition bargs_simu ctx (args1 args2: list (builtin_arg sval)): Prop :=
+  eval_list_builtin_sval ctx args1 = eval_list_builtin_sval ctx args2.
 
-Inductive sfv_simu  (ctx: simu_proof_context): sfval -> sfval -> Prop :=
+Inductive sfv_simu ctx: sfval -> sfval -> Prop :=
   | Sgoto_simu pc: sfv_simu ctx (Sgoto pc) (Sgoto pc)
   | Scall_simu sig ros1 ros2 args1 args2 r pc
       (SVID: svident_simu ctx ros1 ros2)
-      (ARGS: eval_list_sval (bcctx1 ctx) args1 = eval_list_sval (bcctx2 ctx) args2)
+      (ARGS: eval_list_sval ctx args1 = eval_list_sval ctx args2)
       :sfv_simu ctx (Scall sig ros1 args1 r pc) (Scall sig ros2 args2 r pc)
   | Stailcall_simu sig ros1 ros2 args1 args2
       (SVID: svident_simu ctx ros1 ros2)
-      (ARGS: eval_list_sval (bcctx1 ctx) args1 = eval_list_sval (bcctx2 ctx) args2)
+      (ARGS: eval_list_sval ctx args1 = eval_list_sval ctx args2)
       :sfv_simu ctx (Stailcall sig ros1 args1) (Stailcall sig ros2 args2)
   | Sbuiltin_simu ef lba1 lba2 br pc
       (BARGS: bargs_simu ctx lba1 lba2)
       :sfv_simu ctx (Sbuiltin ef lba1 br pc) (Sbuiltin ef lba2 br pc)
   | Sjumptable_simu sv1 sv2 lpc
-      (VAL: eval_sval (bcctx1 ctx) sv1 = eval_sval (bcctx2 ctx) sv2)
+      (VAL: eval_sval ctx sv1 = eval_sval ctx sv2)
       :sfv_simu ctx (Sjumptable sv1 lpc) (Sjumptable sv2 lpc)
   | simu_Sreturn osv1 osv2
       (OPT:optsv_simu ctx osv1 osv2)
       :sfv_simu ctx (Sreturn osv1) (Sreturn osv2)
 .
 
-Definition sistate_simu (ctx: simu_proof_context) (sis1 sis2:sistate): Prop :=
-  forall rs1 m, sem_sistate (bcctx1 ctx) sis1 rs1 m ->
-  exists rs2, sem_sistate (bcctx2 ctx) sis2 rs2 m 
+Definition sistate_simu ctx (sis1 sis2:sistate): Prop :=
+  forall rs1 m, sem_sistate ctx sis1 rs1 m ->
+  exists rs2, sem_sistate ctx sis2 rs2 m 
   /\ eqlive_reg (sis_frame sis1) rs1 rs2.
 
 Record si_ok ctx (sis: sistate): Prop := {
@@ -1784,20 +1805,32 @@ Inductive match_sstates (gm: gluemap): sstate -> sstate -> Prop :=
 
 (* Symbolic simulation modulo live registers
 *)
-Definition match_sexec_live (ctx: simu_proof_context) (st1 st2:sstate): Prop :=
+Definition match_sexec_live ctx (st1 st2:sstate): Prop :=
   forall sis1 sfv1, 
-    get_soutcome (bcctx1 ctx) st1 = Some (sout sis1 sfv1) -> 
-    si_ok (bcctx1 ctx) sis1 ->
-    exists sis2 sfv2, get_soutcome (bcctx2 ctx) st2 = Some (sout sis2 sfv2)
+    get_soutcome ctx st1 = Some (sout sis1 sfv1) -> 
+    si_ok ctx sis1 ->
+    exists sis2 sfv2, get_soutcome ctx st2 = Some (sout sis2 sfv2)
                    /\ (forall r, sis_frame sis1 r -> sis_frame sis2 r)
                    /\ sistate_simu ctx sis1 sis2
-                   /\ (forall rs m, sem_sistate (bcctx1 ctx) sis1 rs m -> sfv_simu ctx sfv1 sfv2)
+                   /\ (forall rs m, sem_sistate ctx sis1 rs m -> sfv_simu ctx sfv1 sfv2)
   .
 
 (* Symbolic simulation modulo gluing invariants *)
-Definition match_sexec_gi gm ib1 ib2 pc: Prop := forall (ctx: simu_proof_context),
+Definition match_sexec_gi gm ib1 ib2 pc: Prop := forall ctx,
   exists st1, match_sstates gm (sexec ib1 sis_init) st1 /\
   match_sexec_live ctx st1 (sexec ib2 (tr_sis_init (gm pc))).
+
+Record simu_proof_context := Sctx {
+   sge1: BTL.genv;
+   sge2: BTL.genv;
+   sge_match: forall s, Genv.find_symbol sge1 s = Genv.find_symbol sge2 s;
+   ssp: val;
+   srs0: regset;
+   sm0: mem
+}.
+
+Definition bcctx1 (ctx: simu_proof_context) := Bcctx ctx.(sge1) ctx.(ssp) ctx.(srs0) ctx.(sm0).
+Definition bcctx2 (ctx: simu_proof_context) := Bcctx ctx.(sge2) ctx.(ssp) ctx.(srs0) ctx.(sm0).
 
 (** * Preservation properties under a [simu_proof_context] *)
 
