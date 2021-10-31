@@ -433,37 +433,6 @@ Proof.
   induction s; simpl; econstructor; auto.
 Qed.
 
-(* substitutions in invariants *)
-
-Fixpoint sv_subst (subst: reg -> option sval) (sv: sval): option sval :=
-  match sv with
-  | Sinput r _ => subst r
-  | Sop op lsv _ =>
-     SOME lsv' <- lsv_subst subst lsv IN
-     Some (fSop op lsv')
-  | Sload sm trap chunk addr lsv _ =>
-     SOME sm' <- sm_subst subst sm IN
-     SOME lsv' <- lsv_subst subst lsv IN
-     Some (fSload sm' trap chunk addr lsv')
-  end
-with lsv_subst (subst: reg -> option sval) (lsv0: list_sval): option list_sval :=
-  match lsv0 with
-  | Snil _ => Some fSnil
-  | Scons sv lsv _ => 
-    SOME sv' <- sv_subst subst sv IN
-    SOME lsv' <- lsv_subst subst lsv IN
-    Some (fScons sv' lsv')
-  end
-with sm_subst (subst: reg -> option sval) (sm0: smem): option smem :=
-  match sm0 with
-  | Sinit _ => Some fSinit
-  | Sstore sm chunk addr lsv sv _ =>
-     SOME sm' <- sm_subst subst sm IN
-     SOME lsv' <- lsv_subst subst lsv IN
-     SOME sv' <- sv_subst subst sv IN
-     Some (fSstore sm' chunk addr lsv' sv')
-  end.
-
 (** * Auxiliary definition of final symbolic values *)
 
 Record iblock_function_context := Bfctx {
@@ -1319,22 +1288,6 @@ Proof.
   erewrite <- REG2; eauto.
 Qed.
 
-Local Hint Constructors eqlive_stackframes list_forall2: core.
-Local Hint Resolve eqlive_reg_update eqlive_reg_monotonic equiv_stack_refl list_nth_z_in: core.
-
-Lemma sem_sfval_equiv rs1 rs2 ctx stk sfv m t s:
-  sem_sfval ctx stk sfv rs1 m t s ->
-  (eqlive_reg (sfv_frame (cf ctx) sfv) rs1 rs2) ->
-  exists s', sem_sfval ctx stk sfv rs2 m t s' /\ eqlive_states s s'.
-Proof.
-  destruct 1; simpl in *; intros; subst; eexists; split; econstructor; eauto.
-  + (* Builtin *)
-    unfold regmap_setres; autodestruct; 
-    intros; try (apply eqlive_reg_update; intros); eapply eqlive_reg_monotonic; intuition eauto.
-  + (* Jumptable *)
-     eapply eqlive_reg_monotonic; intuition eauto.
-Qed.
-
 Definition abort_sistate ctx (sis: sistate): Prop :=
   ~(sis.(si_pre) ctx)
   \/ eval_smem ctx sis.(si_smem) = None
@@ -1482,6 +1435,23 @@ Proof.
   intros; erewrite REG; eauto. 
   try_simplify_someHyps.
   intros; autodestruct; eauto.
+Qed.
+
+
+Local Hint Constructors eqlive_stackframes list_forall2: core.
+Local Hint Resolve eqlive_reg_update eqlive_reg_monotonic equiv_stack_refl list_nth_z_in: core.
+
+Lemma sem_sfval_equiv rs1 rs2 ctx stk sfv m t s:
+  sem_sfval ctx stk sfv rs1 m t s ->
+  (eqlive_reg (sfv_frame (cf ctx) sfv) rs1 rs2) ->
+  exists s', sem_sfval ctx stk sfv rs2 m t s' /\ eqlive_states s s'.
+Proof.
+  destruct 1; simpl in *; intros; subst; eexists; split; econstructor; eauto.
+  + (* Builtin *)
+    unfold regmap_setres; autodestruct; 
+    intros; try (apply eqlive_reg_update; intros); eapply eqlive_reg_monotonic; intuition eauto.
+  + (* Jumptable *)
+     eapply eqlive_reg_monotonic; intuition eauto.
 Qed.
 
 Local Hint Resolve sexec_op_abort sexec_load_TRAP_abort sexec_store_abort sexec_final_sfv_exact: core.
@@ -1666,10 +1636,99 @@ Proof.
   unfold tr_sis_init, sem_sistate, sis_frame, match_gi, gi_apply; simpl; intros MATCH; intuition eauto.
 Qed.
 
+(* Substitutions in invariants 
+
+We apply it only on the source: [subst] should never return [None].
+
+Below, we enforce here a [sval] result (instead of an [option sval]) to simplify proofs.
+
+*)
+
+Fixpoint sv_subst (subst: reg -> option sval) (sv: sval): sval :=
+  match sv with
+  | Sinput r _ => 
+      match subst r with 
+      | Some sv' => sv' 
+      | None => fSinput r
+      end
+  | Sop op lsv _ =>
+     let lsv' := lsv_subst subst lsv in
+     fSop op lsv'
+  | Sload sm trap chunk addr lsv _ =>
+     let sm' := sm_subst subst sm in
+     let lsv' := lsv_subst subst lsv in
+     fSload sm' trap chunk addr lsv'
+  end
+with lsv_subst (subst: reg -> option sval) (lsv0: list_sval): list_sval :=
+  match lsv0 with
+  | Snil _ => fSnil
+  | Scons sv lsv _ => 
+    let sv' := sv_subst subst sv in
+    let lsv' := lsv_subst subst lsv in
+    fScons sv' lsv'
+  end
+with sm_subst (subst: reg -> option sval) (sm0: smem): smem :=
+  match sm0 with
+  | Sinit _ => fSinit
+  | Sstore sm chunk addr lsv sv _ =>
+     let sm' := sm_subst subst sm in
+     let lsv' := lsv_subst subst lsv in
+     let sv' := sv_subst subst sv in
+     fSstore sm' chunk addr lsv' sv'
+  end.
+
+
+(* we build the regset obtained by evaluating in [ctx] the result of [subst] on [gi] *) 
+Definition eval_subst_gi (ctx:iblock_common_context)  (subst: reg -> option sval) (gi: glueinv): regset :=
+  let default  := fst (crs0 ctx) in
+  let map := PTree.map (fun r sv =>
+       match eval_sval ctx (sv_subst subst sv) with 
+       | Some v => v
+       | None => (crs0 ctx)#r end) gi
+  in (default, map).
+
+Lemma eval_subst_gi_correct ctx subst gi sv r: 
+  gi!r = Some sv ->
+  (eval_subst_gi ctx subst gi)#r = 
+       match eval_sval ctx (sv_subst subst sv) with 
+       | Some v => v
+       | None => (crs0 ctx)#r 
+       end.
+Proof.
+  unfold eval_subst_gi, Regmap.get; simpl.
+  rewrite PTree.gmap; unfold option_map.
+  try_simplify_someHyps.
+Qed.
+
+Definition eval_osv ctx (osv: option sval): option val :=
+  SOME sv' <- osv IN eval_sval ctx sv'. 
+
 Definition tr_sis (sis: sistate) (gi: glueinv): sistate :=
-  {| si_pre := fun ctx => (sis.(si_pre) ctx /\ forall r, exists sv, sis r = Some sv /\ eval_sval ctx sv <> None);  (* cf tr_sis de kvx_work *) 
-     si_sreg := fun r => SOME sv <- gi r IN sv_subst sis sv; 
+  {| si_pre := fun ctx => (sis.(si_pre) ctx /\ forall r, eval_osv ctx (sis r) <> None);  (* cf tr_sis de kvx_work *) 
+     si_sreg := fun r => SOME sv <- gi!r IN Some (sv_subst sis sv); 
      si_smem := sis.(si_smem) |}.
+
+Lemma tr_sis_correct ctx sis (gi: glueinv) rs m
+  (TRIVFRAME: forall r, sis_frame sis r)
+  (SIS: sem_sistate ctx sis rs m)
+  (GI_DONT_TRAP: forall r sv, sis.(si_pre) ctx -> gi!r = Some sv -> eval_sval ctx (sv_subst sis sv) <> None)
+  : exists rs', sem_sistate ctx (tr_sis sis gi) rs' m /\ match_gi (Bcctx (cge ctx) (csp ctx) rs m) gi rs'. 
+Proof.
+  unfold tr_sis_init, sem_sistate, sis_frame, match_gi, gi_apply in *; simpl in *.
+  destruct SIS as (PRE & MEM & REG).
+  exists (eval_subst_gi ctx sis gi); intuition eauto.
+  - generalize (TRIVFRAME r); destruct (sis r) eqn: SISr; simpl in *; intuition eauto.
+    erewrite REG in *; eauto. congruence.
+  - destruct (gi!r) eqn: GIr; simpl in *; try_simplify_someHyps.
+    intros; erewrite eval_subst_gi_correct; eauto.
+    try_simplify_someHyps.
+    autodestruct.
+    intros; exploit GI_DONT_TRAP; intuition eauto.
+  - erewrite eval_subst_gi_correct; eauto.
+    autodestruct.
+    + admit.  (* an expected property of sv_subst *)
+    + intros; exploit GI_DONT_TRAP; intuition eauto.
+Admitted.
 
 (* TODO remove
 Fixpoint tr_sfv_union {gm} (ctx: simu_proof_context gm) lpc sis :=
