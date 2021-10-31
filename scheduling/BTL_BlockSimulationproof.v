@@ -117,7 +117,7 @@ Proof.
   symmetry; apply symbols_preserved.
 Qed.
 
-Let ctx := Sctx f2.(fn_gm) pge tpge symbols_preserved_rev sp0 rs0 m0.
+Let ctx := Sctx pge tpge symbols_preserved_rev sp0 rs0 m0.
 
 Lemma sfind_function_preserved ros1 ros2 fd:
   svident_simu ctx ros1 ros2 ->

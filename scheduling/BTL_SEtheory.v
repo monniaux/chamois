@@ -1437,7 +1437,6 @@ Proof.
   intros; autodestruct; eauto.
 Qed.
 
-
 Local Hint Constructors eqlive_stackframes list_forall2: core.
 Local Hint Resolve eqlive_reg_update eqlive_reg_monotonic equiv_stack_refl list_nth_z_in: core.
 
@@ -1537,7 +1536,7 @@ Qed.
 
 (** * High-Level specification of the symbolic simulation test as predicate [match_sexec] *)
 
-Record simu_proof_context {gm: gluemap} := Sctx {
+Record simu_proof_context := Sctx {
    sge1: BTL.genv;
    sge2: BTL.genv;
    sge_match: forall s, Genv.find_symbol sge1 s = Genv.find_symbol sge2 s;
@@ -1547,11 +1546,8 @@ Record simu_proof_context {gm: gluemap} := Sctx {
 }.
 Arguments simu_proof_context: clear implicits.
 
-Definition bcctx1 {gm} (ctx: simu_proof_context gm) := Bcctx ctx.(sge1) ctx.(ssp) ctx.(srs0) ctx.(sm0).
-Definition bcctx2 {gm} (ctx: simu_proof_context gm) := Bcctx ctx.(sge2) ctx.(ssp) ctx.(srs0) ctx.(sm0).
-
-Definition mk_sfv_ctx {gm} (ctx: simu_proof_context gm) rs m :=
-  Sctx gm ctx.(sge1) ctx.(sge2) ctx.(sge_match) ctx.(ssp) rs m.
+Definition bcctx1 (ctx: simu_proof_context) := Bcctx ctx.(sge1) ctx.(ssp) ctx.(srs0) ctx.(sm0).
+Definition bcctx2 (ctx: simu_proof_context) := Bcctx ctx.(sge2) ctx.(ssp) ctx.(srs0) ctx.(sm0).
 
 (* NOTE: we need to mix semantical simulation and syntactic definition on [sfval] in order to abstract 
          the [match_states] of BTL_BlockSimulation.
@@ -1563,14 +1559,14 @@ Definition mk_sfv_ctx {gm} (ctx: simu_proof_context gm) rs m :=
 
 *)
 
-Inductive optsv_simu {gm} (ctx: simu_proof_context gm): (option sval) -> (option sval) -> Prop :=
+Inductive optsv_simu (ctx: simu_proof_context): (option sval) -> (option sval) -> Prop :=
   | Ssome_simu sv1 sv2
       (SIMU: eval_sval (bcctx1 ctx) sv1 = eval_sval (bcctx2 ctx) sv2)
      :optsv_simu ctx (Some sv1) (Some sv2)
   | Snone_simu: optsv_simu ctx None None
   .
 
-Inductive svident_simu {gm} (ctx: simu_proof_context gm): (sval + ident) -> (sval + ident) -> Prop :=
+Inductive svident_simu (ctx: simu_proof_context): (sval + ident) -> (sval + ident) -> Prop :=
   | Sleft_simu sv1 sv2
       (SIMU: eval_sval (bcctx1 ctx) sv1 = eval_sval (bcctx2 ctx) sv2)
       :svident_simu ctx (inl sv1) (inl sv2)
@@ -1579,10 +1575,10 @@ Inductive svident_simu {gm} (ctx: simu_proof_context gm): (sval + ident) -> (sva
       :svident_simu ctx (inr id1) (inr id2)
   .
 
-Definition bargs_simu {gm} (ctx: simu_proof_context gm) (args1 args2: list (builtin_arg sval)): Prop :=
+Definition bargs_simu (ctx: simu_proof_context) (args1 args2: list (builtin_arg sval)): Prop :=
   eval_list_builtin_sval (bcctx1 ctx) args1 = eval_list_builtin_sval (bcctx2 ctx) args2.
 
-Inductive sfv_simu {gm} (ctx: simu_proof_context gm): sfval -> sfval -> Prop :=
+Inductive sfv_simu  (ctx: simu_proof_context): sfval -> sfval -> Prop :=
   | Sgoto_simu pc: sfv_simu ctx (Sgoto pc) (Sgoto pc)
   | Scall_simu sig ros1 ros2 args1 args2 r pc
       (SVID: svident_simu ctx ros1 ros2)
@@ -1603,7 +1599,7 @@ Inductive sfv_simu {gm} (ctx: simu_proof_context gm): sfval -> sfval -> Prop :=
       :sfv_simu ctx (Sreturn osv1) (Sreturn osv2)
 .
 
-Definition sistate_simu {gm} (ctx: simu_proof_context gm) (sis1 sis2:sistate): Prop :=
+Definition sistate_simu (ctx: simu_proof_context) (sis1 sis2:sistate): Prop :=
   forall rs1 m, sem_sistate (bcctx1 ctx) sis1 rs1 m ->
   exists rs2, sem_sistate (bcctx2 ctx) sis2 rs2 m 
   /\ eqlive_reg (sis_frame sis1) rs1 rs2.
@@ -1788,7 +1784,7 @@ Inductive match_sstates (gm: gluemap): sstate -> sstate -> Prop :=
 
 (* Symbolic simulation modulo live registers
 *)
-Definition match_sexec_live {gm} (ctx: simu_proof_context gm) (st1 st2:sstate): Prop :=
+Definition match_sexec_live (ctx: simu_proof_context) (st1 st2:sstate): Prop :=
   forall sis1 sfv1, 
     get_soutcome (bcctx1 ctx) st1 = Some (sout sis1 sfv1) -> 
     si_ok (bcctx1 ctx) sis1 ->
@@ -1799,7 +1795,7 @@ Definition match_sexec_live {gm} (ctx: simu_proof_context gm) (st1 st2:sstate): 
   .
 
 (* Symbolic simulation modulo gluing invariants *)
-Definition match_sexec_gi gm ib1 ib2 pc: Prop := forall (ctx: simu_proof_context gm),
+Definition match_sexec_gi gm ib1 ib2 pc: Prop := forall (ctx: simu_proof_context),
   exists st1, match_sstates gm (sexec ib1 sis_init) st1 /\
   match_sexec_live ctx st1 (sexec ib2 (tr_sis_init (gm pc))).
 
@@ -1809,7 +1805,7 @@ Section SymbValPreserved.
 
 Variable gm: gluemap.
 
-Hypothesis ctx: simu_proof_context gm.
+Hypothesis ctx: simu_proof_context.
 Local Hint Resolve sge_match: core.
 
 Lemma eval_sval_preserved sv:
