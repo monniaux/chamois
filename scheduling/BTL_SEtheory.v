@@ -816,6 +816,133 @@ Inductive sem_sfval ctx stk: sfval -> regset -> mem -> trace -> state -> Prop :=
         E0 (State stk (cf ctx) (csp ctx) pc' rs m)
 .
 
+
+(** * Preservation properties under a [simu_proof_context] *)
+
+Record simu_proof_context := Sctx {
+   sge1: BTL.genv;
+   sge2: BTL.genv;
+   sge_match: forall s, Genv.find_symbol sge1 s = Genv.find_symbol sge2 s;
+   ssp: val;
+   srs0: regset;
+   sm0: mem
+}.
+
+Definition bcctx1 (ctx: simu_proof_context) := Bcctx ctx.(sge1) ctx.(ssp) ctx.(srs0) ctx.(sm0).
+Definition bcctx2 (ctx: simu_proof_context) := Bcctx ctx.(sge2) ctx.(ssp) ctx.(srs0) ctx.(sm0).
+
+Section SymbValPreserved.
+
+Hypothesis ctx: simu_proof_context.
+Local Hint Resolve sge_match: core.
+
+Lemma eval_sval_preserved sv:
+  eval_sval (bcctx1 ctx) sv = eval_sval (bcctx2 ctx) sv.
+Proof.
+  induction sv using sval_mut with (P0 := fun lsv => eval_list_sval (bcctx1 ctx) lsv = eval_list_sval (bcctx2 ctx) lsv)
+  (P1 := fun sm => eval_smem (bcctx1 ctx) sm = eval_smem (bcctx2 ctx) sm); simpl in *; auto.
+  + rewrite IHsv; clear IHsv. destruct (eval_list_sval _ _); auto.
+    erewrite eval_operation_preserved; eauto.
+  + rewrite IHsv0; clear IHsv0. 
+    autodestruct; intros.
+    erewrite IHsv; do 2 autodestruct;
+    erewrite eval_addressing_preserved; eauto.
+  + rewrite IHsv; clear IHsv. destruct (eval_sval _ _); auto.
+    rewrite IHsv0; auto.
+  + rewrite IHsv0; clear IHsv0. destruct (eval_list_sval _ _); auto.
+    erewrite eval_addressing_preserved; eauto.
+    destruct (eval_addressing _ _ _ _); auto.
+    rewrite IHsv; clear IHsv. destruct (eval_smem _ _); auto.
+    rewrite IHsv1; auto.
+Qed.
+
+Lemma list_sval_eval_preserved lsv: 
+  eval_list_sval (bcctx1 ctx) lsv = eval_list_sval (bcctx2 ctx) lsv.
+Proof.
+  induction lsv; simpl in *; auto.
+  rewrite eval_sval_preserved. destruct (eval_sval _ _); auto.
+  rewrite IHlsv; auto.
+Qed.
+
+Lemma smem_eval_preserved sm: 
+  eval_smem (bcctx1 ctx) sm = eval_smem (bcctx2 ctx) sm.
+Proof.
+  induction sm; simpl in *; auto.
+  rewrite list_sval_eval_preserved. destruct (eval_list_sval _ _); auto.
+  erewrite eval_addressing_preserved; eauto.
+  destruct (eval_addressing _ _ _ _); auto.
+  rewrite IHsm; clear IHsm. destruct (eval_smem _ _); auto.
+  rewrite eval_sval_preserved; auto.
+Qed.
+
+Lemma eval_builtin_sval_preserved sv:
+   eval_builtin_sval (bcctx1 ctx) sv = eval_builtin_sval (bcctx2 ctx) sv.
+Proof.
+  induction sv; simpl in *; auto.
+  all: try (erewrite eval_sval_preserved by eauto); trivial.
+  all: erewrite IHsv1 by eauto; erewrite IHsv2 by eauto; reflexivity.
+Qed.
+
+Lemma eval_list_builtin_sval_preserved lsv:
+   eval_list_builtin_sval (bcctx1 ctx) lsv = eval_list_builtin_sval (bcctx2 ctx) lsv.
+Proof.
+  induction lsv; simpl in *; auto.
+  erewrite eval_builtin_sval_preserved by eauto.
+  erewrite IHlsv by eauto.
+  reflexivity.
+Qed.
+
+Lemma eval_scondition_preserved cond lsv:
+  eval_scondition (bcctx1 ctx) cond lsv = eval_scondition (bcctx2 ctx) cond lsv.
+Proof.
+  unfold eval_scondition.
+  rewrite list_sval_eval_preserved. destruct (eval_list_sval _ _); auto.
+Qed.
+
+Lemma match_gi_preserved gi rs:
+  match_gi (bcctx1 ctx) gi rs -> match_gi (bcctx2 ctx) gi rs.
+Proof.
+  unfold match_gi; intros MATCH r sv. rewrite <- eval_sval_preserved; eauto.
+Qed.
+
+(* additional preservation properties under this additional hypothesis *)
+Hypothesis senv_preserved_BTL: Senv.equiv (sge1 ctx) (sge2 ctx).
+
+Lemma senv_find_symbol_preserved id:
+  Senv.find_symbol (sge1 ctx) id = Senv.find_symbol (sge2 ctx) id.
+Proof.
+  destruct senv_preserved_BTL as (A & B & C). congruence.
+Qed.
+
+Lemma senv_symbol_address_preserved id ofs:
+  Senv.symbol_address (sge1 ctx) id ofs = Senv.symbol_address (sge2 ctx) id ofs.
+Proof.
+  unfold Senv.symbol_address. rewrite senv_find_symbol_preserved.
+  reflexivity.
+Qed.
+
+Lemma eval_builtin_sarg_preserved m: forall bs varg,
+  eval_builtin_sarg (bcctx1 ctx) m bs varg ->
+  eval_builtin_sarg (bcctx2 ctx) m bs varg.
+Proof.
+  induction 1; simpl.
+  all: try (constructor; auto).
+  - rewrite <- eval_sval_preserved. assumption.
+  - rewrite <- senv_symbol_address_preserved. assumption.
+  - rewrite senv_symbol_address_preserved. eapply seval_BA_addrglobal.
+Qed.
+
+Lemma eval_builtin_sargs_preserved m lbs vargs:
+  eval_builtin_sargs (bcctx1 ctx) m lbs vargs ->
+  eval_builtin_sargs (bcctx2 ctx) m lbs vargs.
+Proof.
+  induction 1; constructor; eauto.
+  eapply eval_builtin_sarg_preserved; auto.
+Qed.
+
+End SymbValPreserved.
+
+
 (* Syntax and Semantics of symbolic internal states *)
 (* [si_pre] is a precondition on initial context *)
 Record sistate := 
@@ -827,7 +954,20 @@ Record sistate :=
 Definition sem_sistate ctx (sis: sistate) (rs: regset) (m: mem): Prop :=
   sis.(si_pre) ctx
   /\ eval_smem ctx sis.(si_smem) = Some m
-  /\ match_gi ctx sis rs.
+  /\ match_gi ctx sis rs
+ (* TODO: add this extra-invariant below:
+   /\ (forall pctx, sis.(si_pre) (bcctx1 pctx) -> sis.(si_pre) (bcctx2 pctx)) *)
+.
+
+Lemma sem_sistate_preserved ctx sis rs m:
+  sem_sistate (bcctx1 ctx) sis rs m -> sem_sistate (bcctx2 ctx) sis rs m.
+Proof.
+   intros (PRE & MEM & REG); constructor; intuition eauto.
+   + admit. (* in order to remove this admit, we need the extra-invariant !! *)
+   + erewrite <- smem_eval_preserved; eauto.
+   + eapply match_gi_preserved; eauto.
+Admitted.
+
 
 Fixpoint lmap_sv {A} (sreg: A -> option sval) (l: list A): option list_sval :=
   match l with
@@ -1830,138 +1970,4 @@ Definition match_sexec_live ctx (st1 st2:sstate): Prop :=
 Definition match_sexec_gi gm ib1 ib2 pc: Prop := forall ctx,
   exists st1, match_sstates gm (sexec ib1 sis_init) st1 /\
   match_sexec_live ctx st1 (sexec ib2 (tr_sis_init (gm pc))).
-
-Record simu_proof_context := Sctx {
-   sge1: BTL.genv;
-   sge2: BTL.genv;
-   sge_match: forall s, Genv.find_symbol sge1 s = Genv.find_symbol sge2 s;
-   ssp: val;
-   srs0: regset;
-   sm0: mem
-}.
-
-Definition bcctx1 (ctx: simu_proof_context) := Bcctx ctx.(sge1) ctx.(ssp) ctx.(srs0) ctx.(sm0).
-Definition bcctx2 (ctx: simu_proof_context) := Bcctx ctx.(sge2) ctx.(ssp) ctx.(srs0) ctx.(sm0).
-
-(** * Preservation properties under a [simu_proof_context] *)
-
-Section SymbValPreserved.
-
-Hypothesis ctx: simu_proof_context.
-Local Hint Resolve sge_match: core.
-
-Lemma eval_sval_preserved sv:
-  eval_sval (bcctx1 ctx) sv = eval_sval (bcctx2 ctx) sv.
-Proof.
-  induction sv using sval_mut with (P0 := fun lsv => eval_list_sval (bcctx1 ctx) lsv = eval_list_sval (bcctx2 ctx) lsv)
-  (P1 := fun sm => eval_smem (bcctx1 ctx) sm = eval_smem (bcctx2 ctx) sm); simpl in *; auto.
-  + rewrite IHsv; clear IHsv. destruct (eval_list_sval _ _); auto.
-    erewrite eval_operation_preserved; eauto.
-  + rewrite IHsv0; clear IHsv0. 
-    autodestruct; intros.
-    erewrite IHsv; do 2 autodestruct;
-    erewrite eval_addressing_preserved; eauto.
-  + rewrite IHsv; clear IHsv. destruct (eval_sval _ _); auto.
-    rewrite IHsv0; auto.
-  + rewrite IHsv0; clear IHsv0. destruct (eval_list_sval _ _); auto.
-    erewrite eval_addressing_preserved; eauto.
-    destruct (eval_addressing _ _ _ _); auto.
-    rewrite IHsv; clear IHsv. destruct (eval_smem _ _); auto.
-    rewrite IHsv1; auto.
-Qed.
-
-Lemma list_sval_eval_preserved lsv: 
-  eval_list_sval (bcctx1 ctx) lsv = eval_list_sval (bcctx2 ctx) lsv.
-Proof.
-  induction lsv; simpl in *; auto.
-  rewrite eval_sval_preserved. destruct (eval_sval _ _); auto.
-  rewrite IHlsv; auto.
-Qed.
-
-Lemma smem_eval_preserved sm: 
-  eval_smem (bcctx1 ctx) sm = eval_smem (bcctx2 ctx) sm.
-Proof.
-  induction sm; simpl in *; auto.
-  rewrite list_sval_eval_preserved. destruct (eval_list_sval _ _); auto.
-  erewrite eval_addressing_preserved; eauto.
-  destruct (eval_addressing _ _ _ _); auto.
-  rewrite IHsm; clear IHsm. destruct (eval_smem _ _); auto.
-  rewrite eval_sval_preserved; auto.
-Qed.
-
-Lemma eval_builtin_sval_preserved sv:
-   eval_builtin_sval (bcctx1 ctx) sv = eval_builtin_sval (bcctx2 ctx) sv.
-Proof.
-  induction sv; simpl in *; auto.
-  all: try (erewrite eval_sval_preserved by eauto); trivial.
-  all: erewrite IHsv1 by eauto; erewrite IHsv2 by eauto; reflexivity.
-Qed.
-
-Lemma eval_list_builtin_sval_preserved lsv:
-   eval_list_builtin_sval (bcctx1 ctx) lsv = eval_list_builtin_sval (bcctx2 ctx) lsv.
-Proof.
-  induction lsv; simpl in *; auto.
-  erewrite eval_builtin_sval_preserved by eauto.
-  erewrite IHlsv by eauto.
-  reflexivity.
-Qed.
-
-Lemma eval_scondition_preserved cond lsv:
-  eval_scondition (bcctx1 ctx) cond lsv = eval_scondition (bcctx2 ctx) cond lsv.
-Proof.
-  unfold eval_scondition.
-  rewrite list_sval_eval_preserved. destruct (eval_list_sval _ _); auto.
-Qed.
-
-Lemma match_gi_preserved gi rs:
-  match_gi (bcctx1 ctx) gi rs -> match_gi (bcctx2 ctx) gi rs.
-Proof.
-  unfold match_gi; intros MATCH r sv. rewrite <- eval_sval_preserved; eauto.
-Qed.
-
-(* additional preservation properties under this additional hypothesis *)
-Hypothesis senv_preserved_BTL: Senv.equiv (sge1 ctx) (sge2 ctx).
-
-Lemma senv_find_symbol_preserved id:
-  Senv.find_symbol (sge1 ctx) id = Senv.find_symbol (sge2 ctx) id.
-Proof.
-  destruct senv_preserved_BTL as (A & B & C). congruence.
-Qed.
-
-Lemma senv_symbol_address_preserved id ofs:
-  Senv.symbol_address (sge1 ctx) id ofs = Senv.symbol_address (sge2 ctx) id ofs.
-Proof.
-  unfold Senv.symbol_address. rewrite senv_find_symbol_preserved.
-  reflexivity.
-Qed.
-
-Lemma eval_builtin_sarg_preserved m: forall bs varg,
-  eval_builtin_sarg (bcctx1 ctx) m bs varg ->
-  eval_builtin_sarg (bcctx2 ctx) m bs varg.
-Proof.
-  induction 1; simpl.
-  all: try (constructor; auto).
-  - rewrite <- eval_sval_preserved. assumption.
-  - rewrite <- senv_symbol_address_preserved. assumption.
-  - rewrite senv_symbol_address_preserved. eapply seval_BA_addrglobal.
-Qed.
-
-Lemma eval_builtin_sargs_preserved m lbs vargs:
-  eval_builtin_sargs (bcctx1 ctx) m lbs vargs ->
-  eval_builtin_sargs (bcctx2 ctx) m lbs vargs.
-Proof.
-  induction 1; constructor; eauto.
-  eapply eval_builtin_sarg_preserved; auto.
-Qed.
-
-End SymbValPreserved.
-
-Lemma sem_sistate_preserved ctx sis rs m:
-  sem_sistate (bcctx1 ctx) sis rs m -> sem_sistate (bcctx2 ctx) sis rs m.
-Proof.
-   intros (PRE & MEM & REG); constructor; intuition eauto.
-   + admit. (* in order to prove this, we need this as an extra-invariant in sem_sistate !! *)
-   + erewrite <- smem_eval_preserved; eauto.
-   + eapply match_gi_preserved; eauto.
-Admitted.
 
