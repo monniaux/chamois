@@ -260,7 +260,134 @@ Au final, on obtient deux BDD identiques sur cet exemple (sans explosion combina
 
 ## Symbolic Invariants at block entry
 
-Extends the symbolic simulation test to support invariants at block entry, including global renaming of registers. Case-study: support of strength-reduction.
+Extends the symbolic simulation test to support invariants at block entry, including global renaming of registers. 
+Case-study: support of loop invariant code motion, and strength-reduction.
+
+### THÉORIE EN COURS DE DEV:
+
+Concrètement, on ne pourra pas mettre d'invariant qui porte sur le résultat d'un call ou d'un builtin (à part un pur renommage de registre).
+- Les invariants = affectations symboliques des variables sources vers les variables cibles.
+- La vérif de liveness est intégrée à l'exécution symbolique, pendant celle du block cible.
+
+### APPLICATION au "Loop Invariant Code Motion without useless duplications"
+
+Intérêt de BTL: par rapport à l'approche actuelle (Duplicate + CSE3), deux avantages:
+- on ajoute une passe de **factorisation** de code (BTL -> RTL)
+- on utilise notre vérificateur de simulation générique (et donc on
+  peut potentiellement combiner avec ses autres features, comme
+  l'analyse de liveness, la réécriture...)
+
+On considère le code RTL d'entrée:
+
+    // entry = loop
+    loop:
+           if z > 1000 goto exit
+           x = y*y
+           z = z + x
+           goto loop
+    exit: // live variables: z, y.
+
+1) Sélection du code BTL, après déroulage de la 1ère itération de la boucle
+   vérificateur: RTL <-> BTL.
+   
+    // entry = iter1
+    iter1:
+            if z > 1000
+            then:
+                goto exit
+            else:
+                x = y*y
+                z = z + x
+                goto loop
+    loop:
+            if z > 1000
+            then:
+                goto exit
+            else:
+                x = y*y
+                z = z + x
+                goto loop
+    exit:
+    
+2) BTL après oracle de CSE
+   vérificateur: Block simulation modulo Gluing Invariants. (GI)
+   
+    // entry = iter1
+    iter1: // GI: { y:=y | z := z } 
+            x = y*y
+            if z > 1000
+            then:
+                goto exit
+            else:
+                z = z + x
+                goto loop
+    loop: // GI: { y:=y | z := z | x := y*y }
+            if z > 1000
+            then:
+                goto exit
+            else:
+                z = z + x
+                goto loop
+    exit: // GI: { y:=y | z := z }
+    
+3) RTL après factorisation de la 1ère itération de la boucle
+   vérificateur: RTL <-> BTL.
+   
+    // entry = iter1
+    iter1:
+            x = y*y
+            goto loop
+    loop:
+            if z > 1000 goto exit
+            z = z + x
+            goto loop
+    exit:
+   
+ **Remarques** 
+  si x est live dans `exit`, on peut appliquer (pendant CSE)
+    un renommage avec une variable pas live (*poor-man's-SSA* de Justus)
+  ou si au lieu de `x = y*y`, on a une opération qui trappe potentiellement comme `x = y[5]`
+     on peut appliquer un *if-lifting* de Justus (duplication du `if z > 100`)
+     (sauf qu'on ne cherche pas forcément à éliminer les if-redondants
+     si on veut pouvoir factoriser la première itération derrière).
+     
+Par exemple, après CSE, on se retrouve avec:
+
+    // entry = iter1
+    iter1: // GI: { y:=y | z := z } 
+            if z > 1000
+            then:
+                goto exit
+            else:
+                x = y[5]
+                if z > 1000
+                then:
+                   goto exit
+                else:
+                   z = z + x
+                   goto loop
+    loop: // GI: { y:=y | z := z | x := y[5] }
+            if z > 1000
+            then:
+                goto exit
+            else:
+                z = z + x
+                goto loop
+    exit: // GI: { y:=y | z := z }
+
+Le code RTL finalement obtenu est:
+
+    // entry = iter1
+    iter1:
+            if z > 1000 goto exit
+            x = y*y
+            goto loop
+    loop:
+            if z > 1000 goto exit
+            z = z + x
+            goto loop
+    exit:
+
 
 
 ### EXAMPLE OF STRENGTH REDUCTION
@@ -290,13 +417,14 @@ au code C2:
         
 Pour donner la correspondance entre les variables des 2 blocs, pour chaque entrée "pc", on introduit une "fonction" de C1@pc.(inputs) -> C2@pc.(inputs).
 
-Typiquement, cette fonction est codable comme un map associant une valeur symbolique sur les C1@pc.(inputs) aux variables de C2@pc.(inputs). Exemple:
+Typiquement, cette fonction est codable comme un map associant une valeur symbolique sur les C1@pc.(inputs) aux variables de C2@pc.(inputs). 
+Les variables en dehors du map sont dead.
 
-    init: // map vide (identité)
-    loop:
-        ti = t+i
-        tn = t+n
-    exit: // map vide (identité)
+Exemple:
+
+    init: // { t := t | n := n | s := s }
+    loop: // { t := t | n := n | s := s | i:=i | ti := t+i | tn := t }
+    exit: // { t := t | s := s }
  
 Si on note `TRANSFER` cette fonction, alors la vérification par
 exécution symbolique que le bloc `ib1` est simulé par `ib2` modulo
@@ -307,12 +435,7 @@ Ci-dessus `ib1[TRANSFER]` dit qu'on a appliqué `TRANSFER(pc')` sur chacune des 
 
 **REM** pour que ce soit correct, il faut sans doute vérifier une condition du style `ok(ib1) => ok(ib1[TRANSFER])`...
 
-### THÉORIE EN COURS DE DEV:
 
-Concrètement, on ne pourra pas mettre d'invariant qui porte sur le résultat d'un call ou d'un builtin (à part un pur renommage de registre).
-- Les invariants = affectations symboliques des variables sources vers les variables cibles.
-- La vérif de liveness est intégrée à l'exécution symbolique, pendant celle du block cible.
-- On a introduit une valeur spéciale SDead pour éviter d'avoir à manipuler des (option sval) ce qui complique la BTL_SEtheory...
 
 ### GENERALISATION (What comes next ?)
 
