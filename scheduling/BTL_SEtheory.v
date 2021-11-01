@@ -307,7 +307,7 @@ Qed.
 
 (** * A theory of build_frame and eqlive_reg *) 
 
-Notation "'alive' o" := (o = None -> False) (at level 0).
+Local Notation "'alive' o" := (o = None -> False) (at level 0).
 
 Definition build_frame {A} (gi: reg -> option A) (r: reg): Prop := alive (gi r).
 
@@ -322,7 +322,6 @@ Local Hint Resolve build_frame_intro: core.
 Definition eqlive_reg (frame: reg -> Prop) (rs1 rs2: regset): Prop :=
  forall r, (frame r) -> rs1#r = rs2#r.
 
-
 Lemma match_gi_eqlive ctx gi rs1 rs2:
   match_gi ctx gi rs1 ->
   eqlive_reg (build_frame gi) rs1 rs2 ->
@@ -332,27 +331,6 @@ Proof.
   intros MATCH EQLIVE r sv EQ.
   erewrite <- EQLIVE, <- MATCH; eauto.
   try_simplify_someHyps.
-Qed.
-
-(* TODO: useful ? *)
-Lemma eval_sval_ext ctx rs sv:
-  eqlive_reg (fun _ => True) (crs0 ctx) rs ->
-  eval_sval ctx sv = eval_sval (Bcctx (cge ctx) (csp ctx) rs (cm0 ctx)) sv.
-Proof.
-  unfold eqlive_reg; simpl; intros EXT.
-  induction sv using sval_mut with (P0 := fun lsv => eval_list_sval ctx lsv = eval_list_sval (Bcctx (cge ctx) (csp ctx) rs (cm0 ctx)) lsv)
-  (P1 := fun sm => eval_smem ctx sm = eval_smem (Bcctx (cge ctx) (csp ctx) rs (cm0 ctx)) sm); simpl in *; repeat autodestruct; try congruence.
-  rewrite EXT; auto.
-Qed.
-
-(* TODO: useful ? *)
-Lemma eq_ext_match_gi ctx gi rs1 rs2:
-  eqlive_reg (fun _ => True) (crs0 ctx) rs1 ->
-  match_gi (Bcctx (cge ctx) (csp ctx) rs1 (cm0 ctx)) gi rs2 ->
-  match_gi ctx gi rs2.
-Proof.
-  intros EXT MATCH r sv EQ.
-  erewrite <- MATCH, eval_sval_ext; eauto.
 Qed.
 
 Lemma eqlive_reg_update (frame: reg -> Prop) rs1 rs2 r v: eqlive_reg (fun r1 => r1 <> r /\ frame r1) rs1 rs2 -> eqlive_reg frame (rs1 # r <- v) (rs2 # r <- v).
