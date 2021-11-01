@@ -1,3 +1,47 @@
+(** Proof of BTL Block Simulation modulo Gluing (Symbolic) Invariants.
+
+ Simulation diagram (for the "main" lemma [iblock_step_simulation])
+
+TODO: translate in French.
+
+(0) = test de simulation symbolique
+(1) = exec symbolique source (mais sur la frame du target): sexec_correct
+(2) = application de l'invariant sur le source: match_sstates_correct
+      c'est ici qu'il y a changement de contexte de la stack stk1 vers la stack stk2
+(3) = comparaison avec l'exécution symbolique du target: match_sexec_live_correct.
+(4) = retour dans le concret: sexec_exact.
+
+       stk1           stk1           stk2                   stk2
+        f1            f1                       f2            f2
+        sS ++++++++++   --------------------> stI ++++++++++ sI
+        |             |                        |             |
+        |             |                        |             |
+        |             |                        |             |
+        |    (1)      |          (0)           |             |
+        |             |                        |      (4)    |
+        |             |                        |             |
+        |             |                        |             |
+        |             |                        |             |
+        \/           \/                        \/           \/
+        sE +++++++++ stE --------> stEI ===> stIE ++++++++ sIE'
+        \                 (2)      +    (3)   +    (4)     //
+         \                         +          +           //
+          -----------------------> sEI ===>  sIE ========//
+
+  Legend:
+    - *S -> Start
+    - *E -> Exec
+    - *I -> Invariant
+    - *EI -> Exec then Invariant
+    - *IE -> Invariant then Exec
+    - "--->" is the match_states (modulo invariant)
+    - "++++" is sem_sstates
+    - "==>" means "simu on live variables of the targets"
+
+  Remark:
+   - sS = <sp,rs0,m0>
+*)
+
 Require Import AST Linking Values Maps Globalenvs Smallstep Registers.
 Require Import Coqlib Maps Events Errors Op OptionMonad.
 Require Import RTL BTL BTL_SEtheory.
@@ -188,47 +232,6 @@ Proof.
       econstructor; simpl; eauto.
 Qed.
 
-
-(** Simulation diagram: 
-
-(0) = test de simulation symbolique
-(1) = exec symbolique source (mais sur la frame du target): sexec_correct
-(2) = application de l'invariant sur le source: match_sstates_correct
-      c'est ici qu'il y a changement de contexte de la stack stk1 vers la stack stk2
-(3) = comparaison avec l'exécution symbolique du target: match_sexec_live_correct.
-(4) = retour dans le concret: sexec_exact.
-
-       stk1           stk1           stk2                   stk2
-        f1            f1                       f2            f2
-        sS ++++++++++   --------------------> stI ++++++++++ sI
-        |             |                        |             |
-        |             |                        |             |
-        |             |                        |             |
-        |    (1)      |          (0)           |             |
-        |             |                        |      (4)    |
-        |             |                        |             |
-        |             |                        |             |
-        |             |                        |             |
-        \/           \/                        \/           \/
-        sE +++++++++ stE --------> stEI ===> stIE ++++++++ sIE'
-        \                 (2)      +    (3)   +    (4)     //
-         \                         +          +           //
-          -----------------------> sEI ===>  sIE ========//
-
-  Legend:
-    - *S -> Start
-    - *E -> Exec
-    - *I -> Invariant
-    - *EI -> Exec then Invariant
-    - *IE -> Invariant then Exec
-    - "--->" is the match_states (modulo invariant)
-    - "++++" is sem_sstates
-    - "==>" means "simu on live variables of the targets"
-
-  Remark:
-   - sS = <sp,rs0,m0>
-*)
-
 Theorem match_sstates_correct stk1 t sE' stE 
   (SST: sem_sstate triv_frame (Bfctx f1 (bcctx1 ctx)) stk1 t sE' stE):
   forall stk2 stEI
@@ -258,15 +261,15 @@ Proof.
    + (* call *)
 Admitted.
 
-Theorem match_sexec_gi_correct stk2 stk4 ib1 ib2 stEI gi rsI sE' t
+Theorem match_sexec_gi_correct stk1 stk2 ib1 ib2 stEI gi rsI sE' t
   (MSS: match_sstates (f2.(fn_gm)) (sexec ib1 sis_init) stEI)
   (SEL: match_sexec_live (Bfctx f2 (bcctx2 ctx)) stEI (sexec ib2 (tr_sis_init gi)))
   (MATCHGI: match_gi (bcctx1 ctx) gi rsI)
-  (ISTEP: iblock_step (sge1 ctx) stk2 f1 (ssp ctx) (srs0 ctx) (sm0 ctx) ib1 t sE')
-  (STACKS: list_forall2 (match_stackframes pge) stk2 stk4)
+  (ISTEP: iblock_step (sge1 ctx) stk1 f1 (ssp ctx) (srs0 ctx) (sm0 ctx) ib1 t sE')
+  (STACKS: list_forall2 (match_stackframes pge) stk1 stk2)
   (MF: match_function f1 f2)
   :exists sIE',
-    iblock_step (sge2 ctx) stk4 f2 (ssp ctx) rsI (sm0 ctx) ib2 t sIE'
+    iblock_step (sge2 ctx) stk2 f2 (ssp ctx) rsI (sm0 ctx) ib2 t sIE'
     /\ match_states pge sE' sIE'.
 Proof.
   unfold match_sexec_live in SEL.
@@ -290,15 +293,15 @@ Qed.
 
 End SYMBOLIC_CTX.
 
-Theorem iblock_step_simulation stk1 stk3 f1 f2 sp rsS rsI m ibf1 t sE pc
+Theorem iblock_step_simulation stk1 stk2 f1 f2 sp rsS rsI m ibf1 t sE pc
   (ISTEP: iblock_step pge stk1 f1 sp rsS m ibf1.(entry) t sE)
   (PC: (fn_code f1) ! pc = Some ibf1)
   (MF: match_function f1 f2)
   (MATCHGI: match_gi (Bcctx pge sp rsS m) (f2.(fn_gm) pc) rsI)
-  (STACKS: list_forall2 (match_stackframes pge) stk1 stk3)
+  (STACKS: list_forall2 (match_stackframes pge) stk1 stk2)
   :exists ibf2 sIE',
     (fn_code f2) ! pc = Some ibf2
-    /\ iblock_step tpge stk3 f2 sp rsI m ibf2.(entry) t sIE'
+    /\ iblock_step tpge stk2 f2 sp rsI m ibf2.(entry) t sIE'
     /\ match_states pge sE sIE'.
 Proof.
   exploit match_sexec_ok; eauto. 
