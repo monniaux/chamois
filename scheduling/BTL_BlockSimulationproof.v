@@ -130,12 +130,12 @@ Qed.
 Local Hint Constructors sem_sfval: core.
 Local Hint Resolve eqlive_reg_update eqlive_reg_monotonic list_nth_z_in: core.
 
-Theorem match_sexec_live_correct stk stEI stIE sEI t
+Theorem match_sexec_live_correct stk2 stEI stIE sEI t
   (SEL: match_sexec_live (Bfctx f2 (bcctx2 ctx)) stEI stIE)
-  (SST1: sem_sstate (Bfctx f2 (bcctx2 ctx)) stk t sEI stEI)
+  (SST1: sem_sstate sfv_frame (Bfctx f2 (bcctx2 ctx)) stk2 t sEI stEI)
   (MF: match_function f1 f2)
   :exists sIE,
-    sem_sstate (Bfctx f2 (bcctx2 ctx)) stk t sIE stIE
+    sem_sstate sfv_frame (Bfctx f2 (bcctx2 ctx)) stk2 t sIE stIE
     /\ eqlive_states sEI sIE.
 Proof.
   inversion MF. exploit sem_sstate_run; eauto.
@@ -150,23 +150,23 @@ Proof.
   try_simplify_someHyps; intros.
   inversion EQSFV; subst; inversion SF; subst; simpl in *.
   - (* goto *)
-    exploit (run_sem_sstate (Bfctx f2 (bcctx2 ctx)) stIE sis2); simpl; eauto.
+    exploit (run_sem_sstate sfv_frame (Bfctx f2 (bcctx2 ctx)) stIE); simpl; eauto.
     intros SST2. eexists; split; eauto.
     eapply eqlive_states_intro; eauto.
   - (* call *)
     erewrite sfind_function_preserved in *; eauto.
-    exploit (run_sem_sstate (Bfctx f2 (bcctx2 ctx)) stIE sis2); eauto.
+    exploit (run_sem_sstate sfv_frame (Bfctx f2 (bcctx2 ctx)) stIE); eauto.
     + econstructor; eauto.
       simpl; erewrite <- ARGS; eauto.
     + intros SST2. repeat (simpl; econstructor; eauto).
   - (* tailcall *)
     erewrite sfind_function_preserved in *; eauto.
-    exploit (run_sem_sstate (Bfctx f2 (bcctx2 ctx)) stIE sis2); eauto.
+    exploit (run_sem_sstate sfv_frame (Bfctx f2 (bcctx2 ctx)) stIE); eauto.
     + econstructor; eauto.
       simpl; erewrite <- ARGS; eauto.
     + intros SST2. repeat (simpl; econstructor; eauto).
   - (* builtin *)
-    exploit (run_sem_sstate (Bfctx f2 (bcctx2 ctx)) stIE sis2); eauto.
+    exploit (run_sem_sstate sfv_frame (Bfctx f2 (bcctx2 ctx)) stIE); eauto.
     + econstructor; eauto.
       inv BARGS.
       eapply eval_list_builtin_sval_correct; eauto.
@@ -174,13 +174,13 @@ Proof.
       unfold regmap_setres; autodestruct; 
       intros; try (apply eqlive_reg_update; intros); eapply eqlive_reg_monotonic; intuition eauto.
  - (* jumptable *)
-    exploit (run_sem_sstate (Bfctx f2 (bcctx2 ctx)) stIE sis2); eauto.
+    exploit (run_sem_sstate sfv_frame (Bfctx f2 (bcctx2 ctx)) stIE); eauto.
     + econstructor; eauto.
       simpl; rewrite <- VAL; auto.
     + intros SST2. repeat (simpl; econstructor; eauto).
       eapply eqlive_reg_monotonic; intuition eauto.
   - (* return *)
-    exploit (run_sem_sstate (Bfctx f2 (bcctx2 ctx)) stIE sis2); eauto.
+    exploit (run_sem_sstate sfv_frame (Bfctx f2 (bcctx2 ctx)) stIE); eauto.
     + econstructor; eauto.
       inv OPT; eauto.
       simpl; rewrite <- SIMU; auto.
@@ -191,27 +191,29 @@ Qed.
 
 (** Simulation diagram: 
 
+(0) = test de simulation symbolique
 (1) = exec symbolique source (mais sur la frame du target): sexec_correct
 (2) = application de l'invariant sur le source: match_sstates_correct
+      c'est ici qu'il y a changement de contexte de la stack stk1 vers la stack stk2
 (3) = comparaison avec l'exécution symbolique du target: match_sexec_live_correct.
 (4) = retour dans le concret: sexec_exact.
 
-        stk          stk           stk'                     stk'
-        f             f                        f'            f'
-        sS  -------->   --------------------> stI  --------> sI
+       stk1           stk1           stk2                   stk2
+        f1            f1                       f2            f2
+        sS ++++++++++   --------------------> stI ++++++++++ sI
         |             |                        |             |
         |             |                        |             |
         |             |                        |             |
-        |    (1)      |                        |             |
+        |    (1)      |          (0)           |             |
         |             |                        |      (4)    |
         |             |                        |             |
         |             |                        |             |
         |             |                        |             |
         \/           \/                        \/           \/
-        sE---------> stE --------> stEI ====> stIE -------> sIE'
-        \                 (2)      |    (3)   |
-         \                         |          |
-          -----------------------> sEI ====> sIE
+        sE +++++++++ stE --------> stEI ===> stIE ++++++++ sIE'
+        \                 (2)      +    (3)   +    (4)     //
+         \                         +          +           //
+          -----------------------> sEI ===>  sIE ========//
 
   Legend:
     - *S -> Start
@@ -220,33 +222,40 @@ Qed.
     - *EI -> Exec then Invariant
     - *IE -> Invariant then Exec
     - "--->" is the match_states (modulo invariant)
-    - "=>" means "simu on live variables of the targets"
+    - "++++" is sem_sstates
+    - "==>" means "simu on live variables of the targets"
 
   Remark:
    - sS = <sp,rs0,m0>
 *)
 
-Theorem match_sstates_correct stk1 stk2 t stE stEI sE'
+Theorem match_sstates_correct stk1 t sE' stE 
+  (SST: sem_sstate triv_frame (Bfctx f1 (bcctx1 ctx)) stk1 t sE' stE):
+  forall stk2 stEI
   (MSS: match_sstates f2.(fn_gm) stE stEI)
-  (SST: sem_sstate (Bfctx f1 (bcctx1 ctx)) stk1 t sE' stE)
   (STACKS : list_forall2 (match_stackframes pge) stk1 stk2)
   (MF: match_function f1 f2)
-  :exists sEI,
-    sem_sstate (Bfctx f2 (bcctx2 ctx)) stk2 t sEI stEI
+  , exists sEI,
+    sem_sstate sfv_frame (Bfctx f2 (bcctx2 ctx)) stk2 t sEI stEI
     /\ match_states pge sE' sEI.
 Proof.
-  inv MSS.
-  - inv GISFV; inv SST;
-    destruct SIS as [PRE [SMEM SREG]].
-    + eexists; split.
-      * econstructor.
-        econstructor.
-        simpl. econstructor.
-        eauto. eauto.
-(*
-        intros r; simpl in SREG; congruence.
-        
-      intuition eauto. *)
+  unfold triv_frame in *.
+  induction SST; simpl in *; intros.
+  - inv MSS; inv GISFV; inv SFV; simpl in *.
+    + (* goto *)
+      exploit (tr_sis_correct sis (fn_gm f2 pc) (bcctx1 ctx)); eauto.
+      * destruct SIS as (PRE & _ & REG).
+        intro r0; intros. eapply GIOK; intuition try_simplify_someHyps.
+        destruct (sis r) eqn: SIS; simpl in *; try_simplify_someHyps.
+        ++ intros; rewrite (REG r) in *; congruence.
+        ++ destruct (LIVEOK r); eauto.
+      * intros (SEM1 & MATCH1).
+        eexists; split.
+        ++ eapply sem_Sfinal with (rs:=(eval_subst_gi (bcctx1 ctx) sis (fn_gm f2 pc))); simpl; eauto.
+           { eapply sem_sistate_preserved; eauto. }
+           unfold build_frame; intros r; simpl; autodestruct.
+        ++ simpl; econstructor; eauto.
+   + (* call *)
 Admitted.
 
 Theorem match_sexec_gi_correct stk2 stk4 ib1 ib2 stEI gi rsI sE' t
