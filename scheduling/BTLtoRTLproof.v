@@ -230,12 +230,20 @@ Proof.
     intros; rewrite symbols_preserved; trivial.
   - (* exec_load *)
     inv MIB. exists pc'; split; auto; constructor.
-    apply plus_one. inv LOAD.
-    eapply exec_Iload; eauto.
-    all: try (destruct (eval_addressing _ _ _ _) eqn:EVAL;
-         [ eapply exec_Iload_notrap2 | eapply exec_Iload_notrap1]; eauto).
-    all: erewrite <- eval_addressing_preserved; eauto;
-         intros; rewrite symbols_preserved; trivial.
+    apply plus_one. inversion LOAD; subst.
+    + eapply exec_Iload; eauto. eapply has_loaded_normal; eauto.
+      rewrite <- EVAL. erewrite <- eval_addressing_preserved; eauto.
+      intros; rewrite symbols_preserved; trivial.
+    + destruct (eval_addressing) eqn:EVAL in LOAD0.
+      * specialize (LOAD0 v).
+        eapply exec_Iload; eauto. eapply has_loaded_default; eauto.
+        rewrite eval_addressing_preserved with (ge1:=ge).
+        intros a EVAL'; rewrite EVAL in EVAL'; inv EVAL'. apply LOAD0; auto.
+        intros; rewrite symbols_preserved; trivial.
+      * eapply exec_Iload; eauto. eapply has_loaded_default; eauto.
+        rewrite eval_addressing_preserved with (ge1:=ge).
+        intros a EVAL'; rewrite EVAL in EVAL'; inv EVAL'.
+        intros; rewrite symbols_preserved; trivial.
   - (* exec_store *)
     inv MIB. exists pc'; split; auto; constructor.
     apply plus_one. eapply exec_Istore; eauto.

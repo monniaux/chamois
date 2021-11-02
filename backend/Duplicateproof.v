@@ -414,25 +414,19 @@ Proof.
 (* Iload *)
   - eapply dupmap_correct in DUPLIC; eauto.
     destruct DUPLIC as (i' & H2 & H3). inv H3.
-    pose symbols_preserved as SYMPRES.
-    eexists. split.
-    + eapply exec_Iload; eauto; (* is the follow still needed?*) erewrite eval_addressing_preserved; eauto.
-    + econstructor; eauto.
-(* Iload notrap1 *)
-  - eapply dupmap_correct in DUPLIC; eauto.
-    destruct DUPLIC as (i' & H2 & H3). inv H3.
-    pose symbols_preserved as SYMPRES.
-    eexists. split.
-    + eapply exec_Iload_notrap1; eauto; erewrite eval_addressing_preserved; eauto. 
-    + econstructor; eauto.
-(* Iload notrap2 *)
-  - eapply dupmap_correct in DUPLIC; eauto.
-    destruct DUPLIC as (i' & H2 & H3). inv H3.
-    pose symbols_preserved as SYMPRES.
-    eexists. split.
-    + eapply exec_Iload_notrap2; eauto; erewrite eval_addressing_preserved; eauto.
-    + econstructor; eauto.
-      
+    pose symbols_preserved as SYMPRES. inv H0.
+    + eexists; split.
+      * eapply exec_Iload; eauto. eapply has_loaded_normal; eauto. erewrite eval_addressing_preserved; eauto.
+      * econstructor; eauto.
+    + destruct (eval_addressing) eqn:EVAL in LOAD.
+      * specialize (LOAD v). eexists; split.
+        -- eapply exec_Iload; eauto. eapply has_loaded_default; eauto. erewrite eval_addressing_preserved; eauto.
+           intros a EVAL'; rewrite EVAL in EVAL'; inv EVAL'. apply LOAD; auto.
+        -- econstructor; eauto.
+      * eexists; split.
+        -- eapply exec_Iload; eauto. eapply has_loaded_default; eauto. erewrite eval_addressing_preserved; eauto.
+           intros a EVAL'; rewrite EVAL in EVAL'; inv EVAL'.
+        -- econstructor; eauto.
 (* Istore *)
   - eapply dupmap_correct in DUPLIC; eauto.
     destruct DUPLIC as (i' & H2 & H3). inv H3.
