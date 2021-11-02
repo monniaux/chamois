@@ -270,16 +270,15 @@ Case-study: support of loop invariant code motion, and strength-reduction.
 - La vérif de liveness est intégrée à l'exécution symbolique, pendant celle du bloc cible: les variables live sont celles affectées par l'invariant d'entrée.
   Autrement dit, l'info de liveness usuelle correspond juste à invariant trivial `x:=x` (mais il faut bien mettre celles qui sont nécessaires, sinon la vérif échoue).
 - Le point d'entrée de la fonction ne pourra contenir qu'un invariant de liveness (sur les paramètres de la fonction).
+- Dans notre première version, on ne peut pas mettre d'opération
+  trappante dans les invariants, mais dès que notre première version
+  sera fonctionnelle, on enlevera cette restriction... Une opération
+  trappante dans un invariant ne peut pas échouer au point
+  considéré: elle doit correspondre à une opération déjà effectuée dans
+  l'exécution du source, qui a été mémorisée.
 - L'invariant derrière un call ou un builtin ne pourra pas contraindre la mémoire (pas de `load`), 
   et ne pourra contraindre le résultat du call ou du builtin que sous la forme d'un invariant de liveness `r:=r`.
   
-Dans notre première version, on ne peut pas mettre d'opération
-trappante dans les invariants, mais dès que notre première version
-sera fonctionnelle, on enlevera cette restriction... Une opération
-trappante dans un invariant ne peut pas échouer au point
-considéré: elle doit correspondre à une opération déjà effectuée dans
-l'exécution du source, qui a été mémorisée.
-
 Rem: on ne peut donc "anticiper" sur les calculs trappants qu'en
 combinant la verif d'invariant avec des techniques de
 duplication/factorisation de code (voir ci-dessous).
