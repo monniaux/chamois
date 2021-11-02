@@ -586,8 +586,8 @@ Proof.
   exists (rs1#rd <- v'); exists tm1.
 (* Exec *)
   split. eapply star_right. eexact EX1. eapply exec_Iload. eauto.
-  econstructor; eauto. rewrite <- H3.
-  apply eval_addressing_preserved. exact symbols_preserved.
+  econstructor; eauto. try (rewrite <- H3;
+  apply eval_addressing_preserved; exact symbols_preserved).
   auto.
 (* Match-env *)
   split. eauto with rtlg.

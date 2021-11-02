@@ -992,8 +992,8 @@ Proof.
       fold (saddr ctx addr). intros [a' [P Q]].
       destruct (Mem.loadv chunk m' a') eqn:Hload'.
       -- left; econstructor; split.
-         ++ eapply plus_one. eapply exec_Iload; eauto. eapply has_loaded_normal; eauto.
-            try (rewrite <- P; apply eval_addressing_preserved; exact symbols_preserved).
+         ++ eapply plus_one. try (eapply exec_Iload; eauto; eapply has_loaded_normal; eauto;
+            rewrite <- P; apply eval_addressing_preserved; exact symbols_preserved).
          ++ econstructor; eauto. apply match_stacks_inside_set_reg; auto.
             apply agree_set_reg; auto.
       -- left; econstructor; split.

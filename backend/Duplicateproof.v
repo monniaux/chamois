@@ -416,7 +416,7 @@ Proof.
     destruct DUPLIC as (i' & H2 & H3). inv H3.
     pose symbols_preserved as SYMPRES. inv H0.
     + eexists; split.
-      * eapply exec_Iload; eauto. eapply has_loaded_normal; eauto. erewrite eval_addressing_preserved; eauto.
+      * try (eapply exec_Iload; eauto; eapply has_loaded_normal; eauto; erewrite eval_addressing_preserved; eauto).
       * econstructor; eauto.
     + destruct (eval_addressing) eqn:EVAL in LOAD.
       * specialize (LOAD v). eexists; split.

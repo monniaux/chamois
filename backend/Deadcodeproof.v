@@ -822,9 +822,8 @@ Ltac UseTransfer :=
   intros. apply nlive_add with bc i; assumption.
   intros (tv & P & Q).
   econstructor; split.
-  eapply exec_Iload; eauto. eapply has_loaded_normal; eauto.
-  rewrite <- U. apply eval_addressing_preserved. exact symbols_preserved.
-  eauto.
+  try (eapply exec_Iload; eauto; eapply has_loaded_normal; eauto;
+  [ rewrite <- U; apply eval_addressing_preserved; exact symbols_preserved | eauto]).
   eapply match_succ_states; eauto. simpl; auto.
   apply eagree_update; eauto 2 with na.
   eapply magree_monotone; eauto. intros. apply incl_nmem_add; auto.
@@ -851,10 +850,8 @@ Ltac UseTransfer :=
   destruct (Mem.loadv chunk tm ta) eqn:Hchunk2.
   {
   econstructor; split.
-  eapply exec_Iload. eauto. eapply has_loaded_normal; eauto.
-  erewrite eval_addressing_preserved with (ge1 := ge).
-  assumption.
-  exact symbols_preserved.
+  try (eapply exec_Iload; eauto; eapply has_loaded_normal; eauto;
+  erewrite eval_addressing_preserved with (ge1 := ge); [ assumption | exact symbols_preserved]).
   eapply match_succ_states; eauto. simpl; auto.
   apply eagree_update; eauto 2 with na.
   eapply magree_monotone; eauto. intros. apply incl_nmem_add; auto.

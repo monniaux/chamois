@@ -172,8 +172,8 @@ Proof.
 (* load *)
   - inv H0.
     + econstructor; split.
-      * eapply exec_Iload; eauto. eapply has_loaded_normal; eauto.
-        rewrite <- EVAL. apply eval_addressing_preserved. exact symbols_preserved.
+      * try (eapply exec_Iload; eauto; eapply has_loaded_normal; eauto;
+        rewrite <- EVAL; apply eval_addressing_preserved; exact symbols_preserved).
       * econstructor; eauto. eapply reach_succ; eauto. simpl; auto.
     + destruct (eval_addressing) eqn:EVAL in LOAD.
       * specialize (LOAD v). econstructor; split.
