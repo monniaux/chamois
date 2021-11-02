@@ -286,7 +286,7 @@ duplication/factorisation de code (voir ci-dessous).
 Si `I` est l'invariant de collage d'entrée, `J` celui de sortie.
 Si `S` est le bloc source et `T` le bloc cible.
 La vérification consiste à vérifier la simulation des exécutions symboliques `S; J <= I; T` 
-où `<=` est une relation `moins de trap modulo variables live`
+où `<=` est une relation `moins de trap + égalité des registres modulo variables affectées par J`
 
 
 ### LOOP INVARIANT CODE MOTION without useless duplications
@@ -369,7 +369,7 @@ On considère le code RTL d'entrée:
             goto loop
     exit:
    
-#### Variation sur l'exemple
+#### Variation 1: LICM d'un calcul trappant.
  
 Ci-dessus, si `x` est live dans `exit`, on peut appliquer (pendant CSE)
 un renommage avec une variable pas live: ça élimine le pb...
@@ -445,6 +445,37 @@ potentiellement comme `x = y[5]`, il est intéressant de faire un
 
 (REM: en principe la linearisation vers Linear s'occupera d'inverser la condition, non ?)
 
+### Variation 2: LICM d'un calcul non-trappant sans duplication/factorisation.
+
+En fait, on peut faire le premier LICM sans duplication ni factorisation. 
+Il suffit d'insérer un bloc réduit à Inop avant la boucle.
+C'est ce Inop qui va être simulé par le code déplacé.
+
+    entry: goto loop
+    loop:
+            if z > 1000
+            then:
+                goto exit
+            else:
+                x = y*y
+                z = z + x
+                goto loop
+    exit:
+
+est directement simulé par:
+
+    entry: { y:=y | z := z } 
+            x = y*y
+    loop: { y:=y | z := z | x := y*y }
+            if z > 1000
+            then:
+                goto exit
+            else:
+                z = z + x
+                goto loop
+    exit: { y:=y | z := z }
+
+
 ### EXAMPLE OF STRENGTH REDUCTION
 
 On veut passer du code C1:
@@ -473,46 +504,6 @@ au code C2 (annoté avec les invariants de collage):
 REM: la transfo ci-dessus n'est sans doute pas complètement valide, car l'arithmétique de pointeur introduit des undefined behavior.
 Pour éviter le pb, il faut dérouler déroulement de la première itération + loop-rotate. cf exemple du LICM ci-dessus.
 
-### Support des variables (cibles) fantômes.
-
-Dans les invariants de collages, on peut indiquer que certaines variables cibles sont fantômes (ghost variables) dans le source.
-L'exécution symbolique du source doit donc vérifier que ces variables fantômes sont dead (verif de liveness).
-Et la comparaison des états symboliques ne considère que les variables non-fantômes.
-
-Ça permet de faire le premier LICM sans duplication/factorisation:
-
-    entry: goto loop
-    loop:
-            if z > 1000
-            then:
-                goto exit
-            else:
-                x = y*y
-                z = z + x
-                goto loop
-    exit:
-
-est directement simulé par:
-
-
-    entry: { y:=y | z := z } 
-            x = y*y
-    loop: { y:=y | z := z | ghost x := y*y }
-            if z > 1000
-            then:
-                goto exit
-            else:
-                z = z + x
-                goto loop
-    exit: { y:=y | z := z }
-
-Ça peut donc être très pratique pour anticiper un calcul non trappant...
-
-**REM** l'extension aux variables ghosts qui font des calculs trappants comme `ghost x:=y[5]` n'est pas simple.
-Il faudrait ajouter une notion de "prophécie" qui dit que ce calcul va nécessairement arriver dans toutes les futures branches d'exécution.
-
-Mais supporter des variables ghosts qui font des calculs non-trappants semble une généralisation assez facile.
-A voir si c'est utile...
 
 
 ### AUTRES GENERALISATIONS (What comes next ?)
