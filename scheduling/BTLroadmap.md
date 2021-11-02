@@ -310,146 +310,10 @@ On considère le code RTL d'entrée:
            goto loop
     exit: // live variables: z, y.  (x dead!)
 
-
-(1) Sélection du code BTL, après déroulage de la 1ère itération de la boucle.
-   **Vérificateur** RTL <-> BTL.
-   
-    // entry = iter1
-    iter1:
-            if z > 1000
-            then:
-                goto exit
-            else:
-                x = y*y
-                z = z + x
-                goto loop
-    loop:
-            if z > 1000
-            then:
-                goto exit
-            else:
-                x = y*y
-                z = z + x
-                goto loop
-    exit:
-
-
-(2) BTL après oracle de CSE.
-   **Vérificateur** Block simulation modulo Gluing Invariants. (GI)
-   
-    // entry = iter1
-    iter1: // GI: { y:=y | z := z } 
-            x = y*y
-            if z > 1000
-            then:
-                goto exit
-            else:
-                z = z + x
-                goto loop
-    loop: // GI: { y:=y | z := z | x := y*y }
-            if z > 1000
-            then:
-                goto exit
-            else:
-                z = z + x
-                goto loop
-    exit: // GI: { y:=y | z := z }
-
-
-(3) RTL après factorisation de la 1ère itération de la boucle.
-   **Vérificateur** RTL <-> BTL.
-   
-    // entry = iter1
-    iter1:
-            x = y*y
-            goto loop
-    loop:
-            if z > 1000 goto exit
-            z = z + x
-            goto loop
-    exit:
-   
-#### Variation 1: LICM d'un calcul trappant.
- 
-Ci-dessus, si `x` est live dans `exit`, on peut appliquer (pendant CSE)
-un renommage avec une variable pas live: ça élimine le pb...
-    
-Par contre, si au lieu de `x = y*y`, on a une opération qui trappe
-potentiellement comme `x = y[5]`, il est intéressant de faire un
-**loop-rotate** après le premier déroulement de boucle.
-
-
-(1) Autrement dit, on part du BTL suivant:
-
-    // entry = iter1
-    iter1:
-            if z > 1000
-            then:
-                goto exit
-            else:
-                x = y[5]
-                z = z + x
-                if z > 1000
-                then:
-                  goto exit
-                else:
-                  goto loop
-    loop:
-            x = y[5]
-            z = z + x
-            if z > 1000
-            then:
-                goto exit
-            else:
-                goto loop
-    exit:
- 
-
-(2) Après CSE, on se retrouve avec:
-
-    // entry = iter1
-    iter1: // GI: { y:=y | z := z } 
-            if z > 1000
-            then:
-                goto exit
-            else:
-                x = y[5]
-                z = z + x
-                if z > 1000
-                then:
-                   goto exit
-                else:
-                   goto loop
-    loop: // GI: { y:=y | z := z | x := y[5] }
-            z = z + x
-            if z > 1000
-            then:
-                goto exit
-            else:
-                goto loop
-    exit: // GI: { y:=y | z := z }
-
-
-(3) Le code RTL après factorisation de la première itération est:
-
-    // entry = iter1
-    iter1:
-            if z > 1000 goto exit
-            x = y[5]
-            goto loop
-    loop:
-            z = z + x
-            if z > 1000 goto exit
-            goto loop
-    exit:
-
-(REM: en principe la linearisation vers Linear s'occupera d'inverser la condition, non ?)
-
-### Variation 2: LICM d'un calcul non-trappant sans duplication/factorisation.
-
-En fait, on peut faire le premier LICM sans duplication ni factorisation. 
-Il suffit d'insérer un bloc réduit à Inop avant la boucle.
+Pour montrer le LICM, il suffit d'insérer un bloc réduit à Inop avant la boucle.
 C'est ce Inop qui va être simulé par le code déplacé.
+
+Le BTL suivant:
 
     entry: goto loop
     loop:
@@ -476,6 +340,95 @@ est directement simulé par:
                 goto loop
     exit: { y:=y | z := z }
 
+   
+#### Variation: LICM d'un calcul trappant.
+ 
+Ci-dessus, si `x` est live dans `exit`, on peut appliquer (pendant CSE)
+un renommage avec une variable pas live: ça élimine le pb...
+    
+Par contre, si au lieu de `x = y*y`, on a une opération qui trappe
+potentiellement comme `x = y[5]`, c'est plus compliqué.  Pour s'en
+sortir, il faut passer par des phases de déroulement et factorisation
+de boucle lors du passage RTL<->BTL.
+
+On considère le code RTL d'entrée:
+
+    // entry = loop
+    loop:
+           if z > 1000 goto exit
+           x = y[5]
+           z = z + x
+           goto loop
+    exit: // live variables: z, y, x
+
+
+(1) Sélection du code BTL, après déroulage de la 1ère itération de la boucle et loop-rotate.
+   **Vérificateur** RTL <-> BTL.
+
+    // entry = iter1
+    iter1:
+            if z > 1000
+            then:
+                goto exit
+            else:
+                x = y[5]
+                z = z + x
+                if z > 1000
+                then:
+                  goto exit
+                else:
+                  goto loop
+    loop:
+            x = y[5]
+            z = z + x
+            if z > 1000
+            then:
+                goto exit
+            else:
+                goto loop
+    exit:
+ 
+
+(2) BTL après CSE.
+   **Vérificateur** Block simulation modulo Gluing Invariants. (GI)
+
+    // entry = iter1
+    iter1: // GI: { y:=y | z := z } 
+            if z > 1000
+            then:
+                goto exit
+            else:
+                x = y[5]
+                z = z + x
+                if z > 1000
+                then:
+                   goto exit
+                else:
+                   goto loop
+    loop: // GI: { y:=y | z := z | x := y[5] }
+            z = z + x
+            if z > 1000
+            then:
+                goto exit
+            else:
+                goto loop
+    exit: // GI: { y:=y | z := z | x := x}
+
+
+(3) Le code RTL après factorisation de la première itération est:
+
+    // entry = iter1
+    iter1:
+            if z > 1000 goto exit
+            x = y[5]
+            goto loop
+    loop:
+            z = z + x
+            if z > 1000 goto exit
+            goto loop
+    exit:
+
+(REM: en principe la linearisation vers Linear s'occupera d'inverser la condition, non ?)
 
 ### EXAMPLE OF STRENGTH REDUCTION
 
