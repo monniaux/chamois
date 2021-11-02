@@ -306,8 +306,8 @@ On considère le code RTL d'entrée:
     exit: // live variables: z, y.  (x dead!)
 
 
-(1) Sélection du code BTL, après déroulage de la 1ère itération de la boucle
-   vérificateur: RTL <-> BTL.
+(1) Sélection du code BTL, après déroulage de la 1ère itération de la boucle.
+   **Vérificateur** RTL <-> BTL.
    
     // entry = iter1
     iter1:
@@ -329,8 +329,8 @@ On considère le code RTL d'entrée:
     exit:
 
 
-(2) BTL après oracle de CSE
-   vérificateur: Block simulation modulo Gluing Invariants. (GI)
+(2) BTL après oracle de CSE.
+   **Vérificateur** Block simulation modulo Gluing Invariants. (GI)
    
     // entry = iter1
     iter1: // GI: { y:=y | z := z } 
@@ -351,8 +351,8 @@ On considère le code RTL d'entrée:
     exit: // GI: { y:=y | z := z }
 
 
-(3) RTL après factorisation de la 1ère itération de la boucle
-   vérificateur: RTL <-> BTL.
+(3) RTL après factorisation de la 1ère itération de la boucle.
+   **Vérificateur** RTL <-> BTL.
    
     // entry = iter1
     iter1:
