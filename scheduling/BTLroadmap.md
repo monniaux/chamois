@@ -260,15 +260,15 @@ Au final, on obtient deux BDD identiques sur cet exemple (sans explosion combina
 
 ## Symbolic Invariants at block entry
 
-Extends the symbolic simulation test to support invariants at block entry, including global renaming of registers. 
+Extends the symbolic simulation test to support "gluing" invariants at block entry, including global renaming of registers. 
 Case-study: support of loop invariant code motion, and strength-reduction.
 
 ### THÉORIE (EN COURS DE DEV):
 
-- Les invariants sont des affectations symboliques des variables sources vers les variables cibles. 
+- Un invariant de collage est une affectation parallèle de valeurs symboliques du source dans les variables de la cible. 
   Par exemple, l'invariant `x := y*y` à l'entrée d'un bloc veut dire que la variable `x` du bloc cible vaut la valeur symbolique `y*y` interprétée dans le bloc source.
 - La vérif de liveness est intégrée à l'exécution symbolique, pendant celle du bloc cible: les variables live sont celles affectées par l'invariant d'entrée.
-  Autrement, l'info de liveness usuelle correspond juste à invariant trivial `x:=x` (mais il faut bien mettre celles qui sont nécessaires, sinon la vérif échoue).
+  Autrement dit, l'info de liveness usuelle correspond juste à invariant trivial `x:=x` (mais il faut bien mettre celles qui sont nécessaires, sinon la vérif échoue).
 - Le point d'entrée de la fonction ne pourra contenir qu'un invariant de liveness (sur les paramètres de la fonction).
 - L'invariant derrière un call ou un builtin ne pourra pas contraindre la mémoire (pas de `load`), 
   et ne pourra contraindre le résultat du call ou du builtin que sous la forme d'un invariant de liveness `r:=r`.
@@ -446,45 +446,27 @@ On veut passer du code C1:
 
     init: // inputs: int *t,  int n, int s 
     int i=0;
-    loop: // inputs: int *t,  int n, int s, int i 
+    loop: 
         if (i >= n) goto exit;
         s += t[i];
         i += 1;
         goto loop;
     exit: // inputs: int *t,  int s
     
-au code C2:
+au code C2 (annoté avec les invariants de collage):
 
-    init: // inputs: int *t,  int n, int s 
+    init: // { t := t | n := n | s := s }
     int *ti = t;
     int *tn = t+n;
-    loop: // inputs: int *t,  int s, int *ti, int *tn
+    loop: // { t := t | s := s | ti := t+i | tn := t+n }
         if (ti >= tn) goto exit;
         s += *ti;
         ti += 1; // i.e. sizeof(int)
         goto loop;
-    exit; // inputs: int *t,  int s
-        
-Pour donner la correspondance entre les variables des 2 blocs, pour chaque entrée "pc", on introduit une "fonction" de C1@pc.(inputs) -> C2@pc.(inputs).
+    exit; // { t := t | s := s }
 
-Typiquement, cette fonction est codable comme un map associant une valeur symbolique sur les C1@pc.(inputs) aux variables de C2@pc.(inputs). 
-Les variables en dehors du map sont dead.
-
-Exemple:
-
-    init: // { t := t | n := n | s := s }
-    loop: // { t := t | n := n | s := s | i:=i | ti := t+i | tn := t }
-    exit: // { t := t | s := s }
- 
-Si on note `TRANSFER` cette fonction, alors la vérification par
-exécution symbolique que le bloc `ib1` est simulé par `ib2` modulo
-`TRANSFER` sur l'entrée `pc` se ramène à montrer `ib1[TRANSFER]` avec
-`TRANSFER(pc); ib2` pour la simulation symbolique usuelle.
- 
-Ci-dessus `ib1[TRANSFER]` dit qu'on a appliqué `TRANSFER(pc')` sur chacune des sorties `pc'` de `ib1`.
-
-**REM** pour que ce soit correct, il faut sans doute vérifier une condition du style `ok(ib1) => ok(ib1[TRANSFER])`...
-
+REM: la transfo ci-dessus n'est sans doute pas complètement valide, car l'arithmétique de pointeur introduit des undefined behavior.
+Pour éviter le pb, il faut dérouler déroulement de la première itération + loop-rotate. cf exemple du LICM ci-dessus.
 
 
 ### GENERALISATION (What comes next ?)
