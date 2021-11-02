@@ -283,6 +283,12 @@ Rem: on ne peut donc "anticiper" sur les calculs trappants qu'en
 combinant la verif d'invariant avec des techniques de
 duplication/factorisation de code (voir ci-dessous).
 
+Si `I` est l'invariant de collage d'entrée, `J` celui de sortie.
+Si `S` est le bloc source et `T` le bloc cible.
+La vérification consiste à vérifier la simulation des exécutions symboliques `S; J <= I; T` 
+où `<=` est une relation `moins de trap modulo variables live`
+
+
 ### LOOP INVARIANT CODE MOTION without useless duplications
 
 Par rapport à l'approche actuelle (Duplicate + CSE3), BTL apporte deux améliorations:
@@ -467,8 +473,49 @@ au code C2 (annoté avec les invariants de collage):
 REM: la transfo ci-dessus n'est sans doute pas complètement valide, car l'arithmétique de pointeur introduit des undefined behavior.
 Pour éviter le pb, il faut dérouler déroulement de la première itération + loop-rotate. cf exemple du LICM ci-dessus.
 
+### Support des variables (cibles) fantômes.
 
-### GENERALISATION (What comes next ?)
+Dans les invariants de collages, on peut indiquer que certaines variables cibles sont fantômes (ghost variables) dans le source.
+L'exécution symbolique du source doit donc vérifier que ces variables fantômes sont dead (verif de liveness).
+Et la comparaison des états symboliques ne considère que les variables non-fantômes.
+
+Ça permet de faire le premier LICM sans duplication/factorisation:
+
+    entry: goto loop
+    loop:
+            if z > 1000
+            then:
+                goto exit
+            else:
+                x = y*y
+                z = z + x
+                goto loop
+    exit:
+
+est directement simulé par:
+
+
+    entry: { y:=y | z := z } 
+            x = y*y
+    loop: { y:=y | z := z | ghost x := y*y }
+            if z > 1000
+            then:
+                goto exit
+            else:
+                z = z + x
+                goto loop
+    exit: { y:=y | z := z }
+
+Ça peut donc être très pratique pour anticiper un calcul non trappant...
+
+**REM** l'extension aux variables ghosts qui font des calculs trappants comme `ghost x:=y[5]` n'est pas simple.
+Il faudrait ajouter une notion de "prophécie" qui dit que ce calcul va nécessairement arriver dans toutes les futures branches d'exécution.
+
+Mais supporter des variables ghosts qui font des calculs non-trappants semble une généralisation assez facile.
+A voir si c'est utile...
+
+
+### AUTRES GENERALISATIONS (What comes next ?)
 
 Est-ce qu'il ne faut pas envisager une combinaison "execution symbolique + value analysis" ? La value analysis pourrait se faire directement sur la sémantique symbolique (donc en sortie de l'exécution symbolique), avec un mécanisme de mémoïsation (pour éviter les calculs redondants dus à la duplication de termes dans l'état symbolique). Intérêts: la value analysis ne se ferait que sur les registres live. Elle serait aussi plus sans doute un peu simple (par exemple inutile d'avoir un "join": on peut se contenter d'un test d'inclusion sur chacun des chemins).
 
