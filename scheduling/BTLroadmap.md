@@ -466,6 +466,7 @@ est directement simulé par:
 
     entry: { y:=y | z := z } 
             x = y*y
+            goto loop
     loop: { y:=y | z := z | x := y*y }
             if z > 1000
             then:
