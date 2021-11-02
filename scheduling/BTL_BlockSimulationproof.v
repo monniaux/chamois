@@ -247,7 +247,7 @@ Proof.
   - inv MSS; inv GISFV; inv SFV; simpl in *.
     + (* goto *)
       exploit (tr_sis_correct sis (fn_gm f2 pc) (bcctx1 ctx)); eauto.
-      * destruct SIS as (PRE & _ & REG).
+      * destruct SIS as (PRE&_&REG&PREINV).
         intro r0; intros. eapply GIOK; intuition try_simplify_someHyps.
         destruct (sis r) eqn: SIS; simpl in *; try_simplify_someHyps.
         ++ intros; rewrite (REG r) in *; congruence.
