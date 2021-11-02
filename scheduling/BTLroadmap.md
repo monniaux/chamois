@@ -263,19 +263,37 @@ Au final, on obtient deux BDD identiques sur cet exemple (sans explosion combina
 Extends the symbolic simulation test to support invariants at block entry, including global renaming of registers. 
 Case-study: support of loop invariant code motion, and strength-reduction.
 
-### THÉORIE EN COURS DE DEV:
+### THÉORIE (EN COURS DE DEV):
 
-Concrètement, on ne pourra pas mettre d'invariant qui porte sur le résultat d'un call ou d'un builtin (à part un pur renommage de registre).
-- Les invariants = affectations symboliques des variables sources vers les variables cibles.
-- La vérif de liveness est intégrée à l'exécution symbolique, pendant celle du block cible.
+- Les invariants sont des affectations symboliques des variables sources vers les variables cibles. 
+  Par exemple, l'invariant `x := y*y` à l'entrée d'un bloc veut dire que la variable `x` du bloc cible vaut la valeur symbolique `y*y` interprétée dans le bloc source.
+- La vérif de liveness est intégrée à l'exécution symbolique, pendant celle du bloc cible: les variables live sont celles affectées par l'invariant d'entrée.
+  Autrement, l'info de liveness usuelle correspond juste à invariant trivial `x:=x` (mais il faut bien mettre celles qui sont nécessaires, sinon la vérif échoue).
+- Le point d'entrée de la fonction ne pourra contenir qu'un invariant de liveness (sur les paramètres de la fonction).
+- L'invariant derrière un call ou un builtin ne pourra pas contraindre la mémoire (pas de `load`), 
+  et ne pourra contraindre le résultat du call ou du builtin que sous la forme d'un invariant de liveness `r:=r`.
+  
+Dans notre première version, on ne peut pas mettre d'opération
+trappante dans les invariants, mais dès que notre première version
+sera fonctionnelle, on enlevera cette restriction... Une opération
+trappante dans un invariant ne peut pas échouer au point
+considéré: elle doit correspondre à une opération déjà effectuée dans
+l'exécution du source, qui a été mémorisée.
 
-### APPLICATION au "Loop Invariant Code Motion without useless duplications"
+Rem: on ne peut donc "anticiper" sur les calculs trappants qu'en
+combinant la verif d'invariant avec des techniques de
+duplication/factorisation de code (voir ci-dessous).
 
-Intérêt de BTL: par rapport à l'approche actuelle (Duplicate + CSE3), deux avantages:
-- on ajoute une passe de **factorisation** de code (BTL -> RTL)
+### LOOP INVARIANT CODE MOTION without useless duplications
+
+Par rapport à l'approche actuelle (Duplicate + CSE3), BTL apporte deux améliorations:
+
+- une passe de **factorisation** de code lors de BTL -> RTL, réalisée avec le *même* vérificateur que la passe de duplication RTL -> BTL.
 - on utilise notre vérificateur de simulation générique (et donc on
   peut potentiellement combiner avec ses autres features, comme
   l'analyse de liveness, la réécriture...)
+
+#### Exemple de base
 
 On considère le code RTL d'entrée:
 
@@ -285,9 +303,10 @@ On considère le code RTL d'entrée:
            x = y*y
            z = z + x
            goto loop
-    exit: // live variables: z, y.
+    exit: // live variables: z, y.  (x dead!)
 
-1) Sélection du code BTL, après déroulage de la 1ère itération de la boucle
+
+(1) Sélection du code BTL, après déroulage de la 1ère itération de la boucle
    vérificateur: RTL <-> BTL.
    
     // entry = iter1
@@ -308,8 +327,9 @@ On considère le code RTL d'entrée:
                 z = z + x
                 goto loop
     exit:
-    
-2) BTL après oracle de CSE
+
+
+(2) BTL après oracle de CSE
    vérificateur: Block simulation modulo Gluing Invariants. (GI)
    
     // entry = iter1
@@ -329,8 +349,9 @@ On considère le code RTL d'entrée:
                 z = z + x
                 goto loop
     exit: // GI: { y:=y | z := z }
-    
-3) RTL après factorisation de la 1ère itération de la boucle
+
+
+(3) RTL après factorisation de la 1ère itération de la boucle
    vérificateur: RTL <-> BTL.
    
     // entry = iter1
@@ -343,15 +364,43 @@ On considère le code RTL d'entrée:
             goto loop
     exit:
    
- **Remarques** 
-  si x est live dans `exit`, on peut appliquer (pendant CSE)
-    un renommage avec une variable pas live (*poor-man's-SSA* de Justus)
-  ou si au lieu de `x = y*y`, on a une opération qui trappe potentiellement comme `x = y[5]`
-     on peut appliquer un *if-lifting* de Justus (duplication du `if z > 100`)
-     (sauf qu'on ne cherche pas forcément à éliminer les if-redondants
-     si on veut pouvoir factoriser la première itération derrière).
-     
-Par exemple, après CSE, on se retrouve avec:
+#### Variation sur l'exemple
+ 
+Ci-dessus, si `x` est live dans `exit`, on peut appliquer (pendant CSE)
+un renommage avec une variable pas live: ça élimine le pb...
+    
+Par contre, si au lieu de `x = y*y`, on a une opération qui trappe
+potentiellement comme `x = y[5]`, il est intéressant de faire un
+**loop-rotate** après le premier déroulement de boucle.
+
+
+(1) Autrement dit, on part du BTL suivant:
+
+    // entry = iter1
+    iter1:
+            if z > 1000
+            then:
+                goto exit
+            else:
+                x = y[5]
+                z = z + x
+                if z > 1000
+                then:
+                  goto exit
+                else:
+                  goto loop
+    loop:
+            x = y[5]
+            z = z + x
+            if z > 1000
+            then:
+                goto exit
+            else:
+                goto loop
+    exit:
+ 
+
+(2) Après CSE, on se retrouve avec:
 
     // entry = iter1
     iter1: // GI: { y:=y | z := z } 
@@ -360,35 +409,36 @@ Par exemple, après CSE, on se retrouve avec:
                 goto exit
             else:
                 x = y[5]
+                z = z + x
                 if z > 1000
                 then:
                    goto exit
                 else:
-                   z = z + x
                    goto loop
     loop: // GI: { y:=y | z := z | x := y[5] }
+            z = z + x
             if z > 1000
             then:
                 goto exit
             else:
-                z = z + x
                 goto loop
     exit: // GI: { y:=y | z := z }
 
-Le code RTL finalement obtenu est:
+
+(3) Le code RTL après factorisation de la première itération est:
 
     // entry = iter1
     iter1:
             if z > 1000 goto exit
-            x = y*y
+            x = y[5]
             goto loop
     loop:
-            if z > 1000 goto exit
             z = z + x
+            if z > 1000 goto exit
             goto loop
     exit:
 
-
+(REM: en principe la linearisation vers Linear s'occupera d'inverser la condition, non ?)
 
 ### EXAMPLE OF STRENGTH REDUCTION
 
