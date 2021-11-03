@@ -1325,7 +1325,7 @@ Definition sfv_frame f sfv: reg -> Prop :=
   | Sreturn _ | Stailcall _ _ _ => fun r => False
   | Scall _ _ _ res pc => fun r => r <> res /\ build_frame (f.(fn_gm) pc) r
   | Sjumptable _ tbl => fun r => exists pc, List.In pc tbl /\ build_frame (f.(fn_gm) pc) r  (* union des frames *)
-  | Sbuiltin _ _ res pc => fun r => True (* TODO *)
+  | Sbuiltin _ _ bres pc => fun r => (forall res, reg_builtin_res bres = Some res -> r <> res) /\ build_frame (f.(fn_gm) pc) r
   end.
 
 Definition triv_frame (f: function) (sfv: sfval) (r: reg):= True.
@@ -1648,7 +1648,9 @@ Proof.
   destruct 1; simpl in *; intros; subst; eexists; split; econstructor; eauto.
   + (* Builtin *)
     unfold regmap_setres; autodestruct; 
-    intros; try (apply eqlive_reg_update; intros); eapply eqlive_reg_monotonic; intuition eauto.
+    intros; try (apply eqlive_reg_update; intros); eapply eqlive_reg_monotonic; intuition subst; eauto.
+    inv H2; contradiction.
+    all: intuition; inv H3.
   + (* Jumptable *)
      eapply eqlive_reg_monotonic; intuition eauto.
 Qed.
@@ -1952,9 +1954,11 @@ Inductive gi_sfv (gm: gluemap): glueinv -> sfval -> Prop :=
   | gi_Scall pc sig svid sv r
       (COMPAT: clobbered_compat (gm pc) r):
       gi_sfv gm (gi_remove r (gm pc)) (Scall sig svid sv r pc) 
-  | gi_Sbuiltin pc ef bargs br r
-      (RES: forall r, reg_builtin_res br = Some r -> clobbered_compat (gm pc) r):
-      gi_sfv gm (gi_remove r (gm pc)) (Sbuiltin ef bargs br pc)
+  | gi_Sbuiltin gi pc ef bargs br
+      (RESSOME: forall r, reg_builtin_res br = Some r ->
+        clobbered_compat (gm pc) r /\ gi = gi_remove r (gm pc))
+      (RESNONE: reg_builtin_res br = None -> gifreem gi /\ gi = gm pc):
+      gi_sfv gm gi (Sbuiltin ef bargs br pc)
   | gi_Stailcall sig svid lsv:
       gi_sfv gm gi_empty (Stailcall sig svid lsv)
   | gi_Sreturn osv:
