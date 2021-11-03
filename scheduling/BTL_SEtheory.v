@@ -543,6 +543,28 @@ Fixpoint builtin_arg_map {A B} (f: A -> B) (arg: builtin_arg A) : builtin_arg B 
   | BA_addptr ba1 ba2 => BA_addptr (builtin_arg_map f ba1) (builtin_arg_map f ba2)
   end.
 
+(* NB: generic function that could be put into [AST] file *)
+Fixpoint builtin_arg_opt_map {A B} (f: A -> option B) (arg: builtin_arg A) : option (builtin_arg B) :=
+  match arg with
+  | BA x => SOME res <- (f x) IN Some (BA res)
+  | BA_int n => Some (BA_int n)
+  | BA_long n => Some (BA_long n)
+  | BA_float f => Some (BA_float f)
+  | BA_single s => Some (BA_single s)
+  | BA_loadstack chunk ptr => Some (BA_loadstack chunk ptr)
+  | BA_addrstack ptr => Some (BA_addrstack ptr)
+  | BA_loadglobal chunk id ptr => Some (BA_loadglobal chunk id ptr)
+  | BA_addrglobal id ptr => Some (BA_addrglobal id ptr)
+  | BA_splitlong ba1 ba2 => 
+      SOME ba1' <- builtin_arg_opt_map f ba1 IN
+      SOME ba2' <- builtin_arg_opt_map f ba2 IN
+      Some (BA_splitlong ba1' ba2')
+  | BA_addptr ba1 ba2 =>
+      SOME ba1' <- builtin_arg_opt_map f ba1 IN
+      SOME ba2' <- builtin_arg_opt_map f ba2 IN
+      Some (BA_addptr ba1' ba2')
+  end.
+
 Lemma eval_builtin_sarg_correct ctx rs m sreg: forall arg varg,
   (forall r, eval_sval ctx (sreg r) = Some rs # r) ->
   eval_builtin_arg (cge ctx) (fun r => rs # r) (csp ctx) m arg varg ->
@@ -953,6 +975,15 @@ Fixpoint lmap_sv {A} (sreg: A -> option sval) (l: list A): option list_sval :=
      Some (fScons sv lsv)
   end.
 
+Fixpoint bamap_opt {A B} (f: builtin_arg A-> option (builtin_arg B)) (l: list (builtin_arg A)): option (list (builtin_arg B)) :=
+  match l with
+  | nil => Some (nil)
+  | ba::l' =>
+     SOME v <- f ba IN 
+     SOME lv <- bamap_opt f l' IN
+     Some (v :: lv)
+  end.
+
 Lemma eval_lmap_sv ctx (sreg: reg -> option sval) l rs: 
   (forall r sv, sreg r = Some sv -> eval_sval ctx sv = Some (rs # r)) ->
   forall lsv, lmap_sv sreg l = Some lsv ->
@@ -966,7 +997,23 @@ Proof.
     intros; erewrite H, IHl; eauto.
 Qed.
 
-Lemma lmap_sv_TRIV_alive args (sis:sistate)
+Lemma eval_bamap_opt ctx rs m args vargs:
+  eval_builtin_args (cge ctx) (fun r : positive => rs # r) 
+    (csp ctx) m args vargs ->
+  forall sis l,
+    bamap_opt (builtin_arg_opt_map sis) args = Some l ->
+  (*external_call ef (cge ctx) vargs m t0 vres m'*)
+  (*MEM : eval_smem ctx (si_smem sis) = Some m*)
+  eval_builtin_sargs ctx m l vargs.
+Proof.
+  induction 1.
+  - intros. inv H. constructor.
+  - simpl. intros sis l. repeat autodestruct; intros. inv H1.
+    econstructor.
+    + inv EQ0.
+Admitted.
+
+Lemma lmap_sv_TRIV_alive args sis
   (TRIV: forall r, build_frame sis r)
   : alive (lmap_sv sis args).
 Proof.
@@ -994,11 +1041,9 @@ Definition sexec_final_sfv (i: final) (sreg: reg -> option  sval): option sfval 
     SOME svos <- sum_left_optmap sreg ros IN
     SOME sargs <- lmap_sv sreg args IN
     Some (Stailcall sig svos sargs)
-  | Bbuiltin ef args res pc => None
-(* TODO
-    let sargs := List.map (builtin_arg_map sreg) args in
-    Sbuiltin ef sargs res pc
-*)
+  | Bbuiltin ef args res pc =>
+    SOME sargs <- bamap_opt (builtin_arg_opt_map sreg) args IN
+    Some (Sbuiltin ef sargs res pc)
   | Breturn None => Some (Sreturn None)
   | Breturn (Some r) =>
     SOME sv <- sreg r IN
@@ -1028,8 +1073,8 @@ Proof.
     - unfold sum_left_optmap in *; try_simplify_someHyps; repeat autodestruct; try_simplify_someHyps.
       intros; erewrite REG; eauto.
     - erewrite eval_lmap_sv; simpl; intuition eauto.
-  (*TODO: + (* Bbuiltin *) intros. eapply exec_Sbuiltin; eauto.
-    eapply eval_builtin_sargs_correct; eauto. *)
+  + (* Bbuiltin *) intros. eapply exec_Sbuiltin; eauto.
+    eapply eval_bamap_opt; eauto.
   + (* Bjumptable *) intros. eapply exec_Sjumptable; eauto.
     erewrite REG; eauto. congruence.
 Qed.
@@ -1038,8 +1083,10 @@ Lemma sexec_final_sfv_TRIV_alive i sis
   (TRIVFRAME: forall r, build_frame sis r)
   :alive (sexec_final_sfv i sis).
 Proof.
-  destruct i; simpl; try unfold sum_left_optmap; 
-  repeat autodestruct; intuition (congruence || eauto).
+  destruct i; simpl; try unfold sum_left_optmap. 
+  all: repeat autodestruct; intuition (congruence || eauto).
+  generalize dependent args. clear H.
+  induction args. intros EQ; inv EQ.
   (* TODO: Bbuiltin *)
 Admitted.
 Local Hint Resolve sexec_final_sfv_TRIV_alive: core.
@@ -1078,10 +1125,12 @@ Proof.
     destruct fn; simpl in * |- *; try_simplify_someHyps.
     autodestruct. try_simplify_someHyps.
     intros; erewrite REG in *; eauto.
+  + (* Bbuiltin *)
+    admit.
   + (* Bjumptable *)
     eapply exec_Bjumptable; eauto.
     erewrite REG in *; try_simplify_someHyps.
-Qed.
+Admitted.
 
 
 (** * symbolic execution of basic instructions *)
