@@ -276,7 +276,7 @@ Case-study: support of loop invariant code motion, and strength-reduction.
   première version ne permet pas de propager complètement la
   mémorisation des opérations trappantes dans les invariants (dans les
   blocs "successeurs"), mais quand notre première version sera
-  fonctionnelle, on enlevera cette restriction (voir la discussion après les invariants d'historique ci-dessous...)
+  fonctionnelle, on enlevera cette restriction (voir la discussion après les invariants d'histoire ci-dessous...)
 - L'invariant derrière un call ou un builtin ne pourra pas contraindre la mémoire (pas de `load`), 
   et ne pourra contraindre le résultat du call ou du builtin que sous la forme d'un invariant de liveness `r:=r`.
   (On ne peut donc pas renommer le résultat d'un call ou d'un builtin).
@@ -612,13 +612,13 @@ La comparaison modulo liveness se fait sur les variables de HJ. Côté source, l
 Potentiellement, nos invariants (de collage ou d'histoire) risquent de contenir de nombreuses sous-expressions communes.
 Exemple:
 
-    { x:=y[5]+x | z:=y[5]+z }
+    { x:=y[5]+z | z:=y[5]+x }
 
 Pour répresenter ces invariants de manière compacte, on peut les encoder dans des séquences d'affectation, au lieu d'une affectations en parallèle 
-(l'affectation parallèle sera reconstruite par exécution des invariants).
-Par exemple, on peut coder l'invariant ci-dessus dans une sequence `list (reg * option(sval))` avec
+(l'affectation parallèle sera reconstruite par exécution des invariants). 
+Il est sans doute commode d'introduire l'opérateur `Old` de AbstractBasicBlocks dans les valeurs symboliques (mais celui-ci ne sera utilisé que pour passer de la représentation "compacte" des invariants à la représentation interne des invariants). Par exemple, on peut coder l'invariant ci-dessus dans une sequence `list (reg * option(sval))` avec
 
-    { a := Some(y[5]); x:=Some(a+x); z:=Some(a+z); a:=None }
+    { a := Some(y[5]); x:=Some(a+Old(z)); z:=Some(a+Old(x)); a:=None }
 
 On peut ainsi introduire des variables temporaires pour factoriser la construction des valeurs symboliques, qui sont détruites à la fin.
   
