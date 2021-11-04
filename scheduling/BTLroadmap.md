@@ -270,14 +270,16 @@ Case-study: support of loop invariant code motion, and strength-reduction.
 - La vérif de liveness est intégrée à l'exécution symbolique, pendant celle du bloc cible: les variables live sont celles affectées par l'invariant d'entrée.
   Autrement dit, l'info de liveness usuelle correspond juste à invariant trivial `x:=x` (mais il faut bien mettre celles qui sont nécessaires, sinon la vérif échoue).
 - Le point d'entrée de la fonction ne pourra contenir qu'un invariant de liveness (sur les paramètres de la fonction).
-- Dans notre première version, on ne peut pas mettre d'opération
-  trappante dans les invariants, mais dès que notre première version
-  sera fonctionnelle, on enlevera cette restriction... Une opération
-  trappante dans un invariant ne peut pas échouer au point
-  considéré: elle doit correspondre à une opération déjà effectuée dans
-  l'exécution du source, qui a été mémorisée.
+- Une opération trappante dans un invariant ne peut pas échouer au
+  point considéré: elle doit correspondre à une opération déjà
+  effectuée dans l'exécution du source, qui a été mémorisée. Notre
+  première version ne permet pas de propager complètement la
+  mémorisation des opérations trappantes dans les invariants (dans les
+  blocs "successeurs"), mais dès que notre première version sera
+  fonctionnelle, on enlevera cette restriction...
 - L'invariant derrière un call ou un builtin ne pourra pas contraindre la mémoire (pas de `load`), 
   et ne pourra contraindre le résultat du call ou du builtin que sous la forme d'un invariant de liveness `r:=r`.
+  (On ne peut donc pas renommer le résultat d'un call ou d'un builtin).
   
 Rem: on ne peut donc "anticiper" sur les calculs trappants qu'en
 combinant la verif d'invariant avec des techniques de
@@ -458,6 +460,119 @@ au code C2 (annoté avec les invariants de collage):
 REM: la transfo ci-dessus n'est sans doute pas complètement valide, car l'arithmétique de pointeur introduit des undefined behavior.
 Pour éviter le pb, il faut dérouler déroulement de la première itération + loop-rotate. cf exemple du LICM ci-dessus.
 
+
+### Généralisation avec des invariants d'historiques.
+
+Les invariants ci-dessus permettent d'anticiper des calculs
+non-trappants (pour les factoriser), de mémoriser des calculs
+trappants effectués, et d'éliminer du code mort.  Par contre, en
+l'état, ils ne permettent pas de mémoriser qu'une certaine variable du
+source a une certaine valeur ce qui est une grosse limitation pour
+certaines transformation de CSE (voir exemple 1 ci-dessous).
+
+Une solution est d'ajouter des invariants d'histoire (en plus des
+invariants de collage).  Les invariants d'histoire portent uniquement
+sur des variables du source, et sont exécutées dans une phase
+préliminaire des deux exécutions symboliques (pour partager un
+"contexte historique" commun).  En sortie, la validité des invariants
+d'histoire est vérifiée de manière indépendante des invariants de collage...
+
+Autrement dit, si l'invariant d'entrée est un couple `(HI;GI)` et celui de sortie
+est `(HJ;GJ)`, on devrait vérifier qqchose comme:
+
+1. Vérif de l'invariant d'historique `HJ`:
+
+        (HI; S)_{dom(HJ)} <= HJ
+
+La comparaison modulo liveness se fait sur les variables de HJ. Côté source, les variables de `HJ` doivent donc être live !
+
+2. Vérif de l'invariant de collage `GJ`:
+
+        (HI; S; GJ)_{dom(GI)} <= (HI; GI)_{dom(GI)}; T
+
+L'analyse de liveness dans l'exécution symbolique côté cible
+considère que les variables de `HI` ne sont vivantes que dans
+l'exécution de `GI`, (sauf si elles ont été redéfinies dans `GI`).
+La comparaison modulo liveness se fait sur les variables de GJ.
+
+Exemple 1:
+
+    A: 
+        goto Loop
+    Loop:
+        x = y*y
+        if z > 100 goto B
+        z = z+x
+        goto Loop
+    B:
+        y = x+y*y   // ici: un CSE malin se souvient que x et y*y sont la même chose !
+        z = z+y
+        goto C
+    C: // variables lives: x, y, z
+
+est simulé par
+    
+    A: // { y := y | z := z }
+        x0 = y * y
+        goto Loop
+    Loop:  // { x0 := y*y | y := y | z := z }
+        if z > 100 goto B
+        z = z+x0
+        goto Loop
+    B:  // history { x := y*y }; { x0 := x | z:=z }
+        y = x0+x0
+        z = z+y
+        goto C
+    C: // history { x := y*y }; { x0 := x | y:=y | z := z }
+
+Ci-dessus j'ai renommé le `x` du source en `x0` dans la cible, mais ce
+n'est pas obligatoire (c'est juste pour montrer qu'un tel renommage
+est possible, et qu'il clarifie la preuve de raffinement).
+
+**Rem** pour des raisons d'efficacité, il semble préférable de coder
+un invariant d'historique comme une séquence d'affectations
+symboliques plutôt que comme une affectation parallèle. La
+représentation séquentielle permettrait d'éviter de dupliquer de
+grosses expressions symboliques dans les invariants HI comme GI.
+Autrement dit, le rôle d'un invariant d'historique est de rejouer un
+résumé du passé de l'exécution du source...
+
+Exemple 2
+
+    A: 
+        goto Loop
+    Loop:
+        x = y*y  // calcul inutile quand on est dans la boucle - on peut retarder ce calcul dans B.
+        if z > 100 goto B
+        x = y+1
+        z = z+x
+        goto Loop
+    B:
+        y = x+y*y
+        z = z+y
+        goto C
+    C: // variables lives: x, y, z
+
+est simulé par
+
+    A: 
+        x=y+1
+        goto Loop
+    Loop:  // { x:=y+1 | y := y | z := z }
+        if z > 100 goto B
+        z = z+x
+        goto Loop
+    B:  // history { x := y*y }; { y:=y | z:=z }
+        p = y*y 
+        y = p+p
+        z = z+y
+    C: // { y:=y | z:=z | p := x }
+
+Rem: ci-dessus, j'ai utilisé `p` (comme prophécie), mais on
+aurait pu tout aussi bien réutiliser `x` (c'était juste pour clarifier).
+
+Cet exemple suggère que les invariants d'histoires (côté source) peuvent être interprétés comme des prophécies (côté cible) !
+cf. les prophécies de [The existence of refinement mappings](https://www.sciencedirect.com/science/article/pii/030439759190224P) de Abadi and Lamport (TCS'91).
 
 
 ### AUTRES GENERALISATIONS (What comes next ?)
