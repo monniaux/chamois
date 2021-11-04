@@ -461,7 +461,7 @@ REM: la transfo ci-dessus n'est sans doute pas complètement valide, car l'arith
 Pour éviter le pb, il faut dérouler déroulement de la première itération + loop-rotate. cf exemple du LICM ci-dessus.
 
 
-### Généralisation avec des invariants d'historique (ou "history invariants").
+### Généralisation avec des invariants d'histoire (ou "history invariants").
 
 Les invariants ci-dessus permettent d'anticiper des calculs
 non-trappants (pour les factoriser), de mémoriser des calculs
@@ -474,13 +474,15 @@ Une solution est d'ajouter des invariants d'histoire (en plus des
 invariants de collage).  Les invariants d'histoire portent uniquement
 sur des variables du source, et sont exécutées dans une phase
 préliminaire des deux exécutions symboliques (pour partager un
-"contexte historique" commun).  En sortie, la validité des invariants
+"contexte histoire" commun). Leur rôle d'un invariant d'histoire est de rejouer un
+résumé du passé de l'exécution du source...
+ En sortie, la validité des invariants
 d'histoire est vérifiée de manière indépendante des invariants de collage...
 
 Autrement dit, si l'invariant d'entrée est un couple `(HI;GI)` et celui de sortie
 est `(HJ;GJ)`, on devrait vérifier qqchose comme:
 
-1. Vérif de l'invariant d'historique `HJ`:
+1. Vérif de l'invariant d'histoire `HJ`:
 
         (HI; S) =>_dom(HJ) HJ
 
@@ -529,14 +531,6 @@ Ci-dessus j'ai renommé le `x` du source en `x0` dans la cible, mais ce
 n'est pas obligatoire (c'est juste pour montrer qu'un tel renommage
 est possible, et qu'il clarifie la preuve de raffinement).
 
-**Rem** pour des raisons d'efficacité, il semble préférable de coder
-un invariant d'historique comme une séquence d'affectations
-symboliques plutôt que comme une affectation parallèle. La
-représentation séquentielle permettrait d'éviter de dupliquer de
-grosses expressions symboliques dans les invariants HI comme GI.
-Autrement dit, le rôle d'un invariant d'historique est de rejouer un
-résumé du passé de l'exécution du source...
-
 Exemple 2
 
     A: 
@@ -571,10 +565,10 @@ est simulé par
 Rem: ci-dessus, j'ai utilisé `p` (comme prophécie), mais on
 aurait pu tout aussi bien réutiliser `x` (c'était juste pour clarifier).
 
-Cet exemple suggère que les invariants d'historique (côté source) peuvent être interprétés comme des prophécies (côté cible) !
+Cet exemple suggère que les invariants d'histoire (côté source) peuvent être interprétés comme des prophécies (côté cible) !
 cf. les prophécies de [The existence of refinement mappings](https://www.sciencedirect.com/science/article/pii/030439759190224P) de Abadi and Lamport (TCS'91).
 
-### Traps dans les GI et invariants d'historique
+### Traps dans les GI et invariants d'histoire
 
 On veut montrer que l'entrée suivante:
 
@@ -599,11 +593,11 @@ En effet, dans cette première version, notre test de simulation `S; GJ =>_dom(G
 
 Une solution pour accepter l'exemple ci-dessus est de généraliser le test  `(GI)_\emptyset; S; GJ =>_dom(GJ) GI; T` en vérifiant aussi `(GI)_\emptyset;S =>_\emptyset GJ`.
 
-En présence des invariants d'historique, on peut donc voir conceptuellement le `(GI)_\emptyset` comme une part "implicite" de l'invariant d'historique
+En présence des invariants d'histoire, on peut donc voir conceptuellement le `(GI)_\emptyset` comme une part "implicite" de l'invariant d'histoire
 (ce qui est cohérent, avec l'idée que `(GI)_\emptyset` mémorise que les calculs trappant de  `GI` n'ont pas échoué).
 
 
-1. Vérif de l'invariant d'historique:
+1. Vérif de l'invariant d'histoire:
 
         (HI; (GI)_\emptyset; S)  =>_dom(HJ)  HJ; (GJ)_\emptyset
 
@@ -613,6 +607,23 @@ La comparaison modulo liveness se fait sur les variables de HJ. Côté source, l
 
         (HI; (GI)_\emptyset; S; GJ)  =>_dom(GJ)  (HI; GI)_dom(GI); T 
         
+### Représentation compacte des invariants
+
+Potentiellement, nos invariants (de collage ou d'histoire) risque de contenir de nombreuses sous-expressions communes.
+Exemple:
+
+    { x:=y[5]+x | z:=y[5]+z }
+
+Pour répresenter ces invariants de manière compacte, on peut les encoder dans des séquences d'affectation, au lieu d'une affectations en parallèle 
+(l'affectation parallèle sera reconstruite par exécution des invariants).
+Par exemple, on peut coder l'invariant ci-dessus dans une sequence `list (reg * option(sval))` avec
+
+    { a := Some(y[5]); x:=Some(a+x); z:=Some(a+z); a:=None }
+
+On peut ainsi introduire des variables temporaires pour factoriser la construction des valeurs symboliques, qui sont détruites à la fin.
+  
+Au niveau oracle, ça semble assez simple de construire un telle séquence en partant d'une représentation hash-consée des invariants (e.g. on introduit une variable par sous-terme partagé).
+
 
 
 ### AUTRES GENERALISATIONS (What comes next ?)
