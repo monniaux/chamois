@@ -327,8 +327,6 @@ Proof.
       { exploit (tr_sis_correct sis (fn_gm f2 pc) (bcctx1 ctx)); eauto;
         [ intros r0; intros | intros (SEM & MATCH) ].
         all: 
-             (*exploit RESNONE; auto; intros GIR;*)
-             (*rewrite GIR in *;*)
              destruct RESNONE as (GIFREE&GIR); auto; subst;
              destruct SIS as (PRE&_&REG&PREINV).
         * eapply GIOK; intuition try_simplify_someHyps.
@@ -348,7 +346,25 @@ Proof.
           ++ simpl; repeat (econstructor; eauto).
              destruct br; simpl in EQBR; inv EQBR; simpl in *;
              eapply matchgi_update_m; eauto. }
-
+    + (* tailcall *)
+      exploit (tr_sis_correct sis gi_empty (bcctx1 ctx)); eauto.
+      * destruct SIS as (PRE&_&REG&PREINV).
+        intro r0; intros. eapply GIOK; intuition try_simplify_someHyps.
+        destruct (sis r) eqn:SIS; simpl in *; try_simplify_someHyps.
+        ++ intros; rewrite (REG r) in *; congruence.
+        ++ destruct (LIVEOK r); eauto.
+      * intros (SEM & MATCH).
+        exploit sfind_function_ctx_preserved; eauto.
+        intros (tf & SF & TF). eexists; split.
+        ++ eapply sem_Sfinal with (rs:=(eval_subst_gi (bcctx1 ctx) sis gi_empty)); simpl; eauto.
+           -- eapply sem_sistate_preserved; eauto.
+           -- unfold build_frame; intros r; simpl; autodestruct.
+           -- econstructor; eauto.
+              { apply function_sig_translated; auto. }
+              { simpl; erewrite <- preserv_fnstacksize; eauto. }
+              { simpl; rewrite <- list_sval_eval_preserved; eauto. }
+        ++ apply transf_fundef_correct in TF.
+           simpl; repeat (econstructor; eauto).
 Admitted.
 
 Theorem match_sexec_gi_correct stk1 stk2 ib1 ib2 stEI gi rsI sE t
