@@ -275,8 +275,8 @@ Case-study: support of loop invariant code motion, and strength-reduction.
   effectuée dans l'exécution du source, qui a été mémorisée. Notre
   première version ne permet pas de propager complètement la
   mémorisation des opérations trappantes dans les invariants (dans les
-  blocs "successeurs"), mais dès que notre première version sera
-  fonctionnelle, on enlevera cette restriction...
+  blocs "successeurs"), mais quand notre première version sera
+  fonctionnelle, on enlevera cette restriction (voir la discussion après les invariants d'historique ci-dessous...)
 - L'invariant derrière un call ou un builtin ne pourra pas contraindre la mémoire (pas de `load`), 
   et ne pourra contraindre le résultat du call ou du builtin que sous la forme d'un invariant de liveness `r:=r`.
   (On ne peut donc pas renommer le résultat d'un call ou d'un builtin).
@@ -287,8 +287,8 @@ duplication/factorisation de code (voir ci-dessous).
 
 Si `I` est l'invariant de collage d'entrée, `J` celui de sortie.
 Si `S` est le bloc source et `T` le bloc cible.
-La vérification consiste à vérifier la simulation des exécutions symboliques `S; J <= I; T` 
-où `<=` est une relation `moins de trap + égalité des registres modulo variables affectées par J`
+La vérification consiste à vérifier la simulation des exécutions symboliques `S; J =>_dom(J) I; T` 
+où `=>_E` est une relation `plus de trap (à gauche qu'à droite) + égalité sur les variables de E` (`E` est donc l'ensemble des variables live dans la cible).
 
 
 ### LOOP INVARIANT CODE MOTION without useless duplications
@@ -482,18 +482,18 @@ est `(HJ;GJ)`, on devrait vérifier qqchose comme:
 
 1. Vérif de l'invariant d'historique `HJ`:
 
-        (HI; S)_{dom(HJ)} <= HJ
+        (HI; S) =>_dom(HJ) HJ
 
 La comparaison modulo liveness se fait sur les variables de HJ. Côté source, les variables de `HJ` doivent donc être live !
 
 2. Vérif de l'invariant de collage `GJ`:
 
-        (HI; S; GJ)_{dom(GI)} <= (HI; GI)_{dom(GI)}; T
+        (HI; S; GJ) =>_dom(GJ) (HI; GI)_dom(GI); T
 
 L'analyse de liveness dans l'exécution symbolique côté cible
 considère que les variables de `HI` ne sont vivantes que dans
 l'exécution de `GI`, (sauf si elles ont été redéfinies dans `GI`).
-La comparaison modulo liveness se fait sur les variables de GJ.
+La comparaison modulo liveness se fait sur les variables de `GJ`.
 
 Exemple 1:
 
@@ -573,6 +573,46 @@ aurait pu tout aussi bien réutiliser `x` (c'était juste pour clarifier).
 
 Cet exemple suggère que les invariants d'historique (côté source) peuvent être interprétés comme des prophécies (côté cible) !
 cf. les prophécies de [The existence of refinement mappings](https://www.sciencedirect.com/science/article/pii/030439759190224P) de Abadi and Lamport (TCS'91).
+
+### Traps dans les GI et invariants d'historique
+
+On veut montrer que l'entrée suivante:
+
+    A: 
+        x = y[5]; goto B
+    B: 
+        z = 1; goto C
+    C: 
+        t = y[5]; ...
+    
+est simulée par:
+
+    A: // { y := y }
+        x = y[5]; goto B
+    B: // { x := y[5] | y := y }
+        z = 1; goto C
+    C: // { x := y[5] | y := y | z := z }
+        t = x; ...
+        
+Cette preuve n'est pas acceptée par la première version de notre vérificateur, car lors de l'exécution symbolique du source B, le `x := y[5]` est considéré comme trappant
+En effet, dans cette première version, notre test de simulation `S; GJ =>_dom(GJ) GI; T` doit en fait aussi verifier `S =>_\emptyset GJ` pour être correct.
+
+Une solution pour accepter l'exemple ci-dessus est de généraliser le test  `(GI)_\emptyset; S; GJ =>_dom(GJ) GI; T` en vérifiant aussi `(GI)_\emptyset;S =>_\emptyset GJ`.
+
+En présence des invariants d'historique, on peut donc voir conceptuellement le `(GI)_\emptyset` comme une part "implicite" de l'invariant d'historique
+(ce qui est cohérent, avec l'idée que `(GI)_\emptyset` mémorise que les calculs trappant de  `GI` n'ont pas échoué).
+
+
+1. Vérif de l'invariant d'historique:
+
+        (HI; (GI)_\emptyset; S)  =>_dom(HJ)  HJ; (GJ)_\emptyset
+
+La comparaison modulo liveness se fait sur les variables de HJ. Côté source, les variables de `HJ` doivent donc être live !
+
+2. Vérif de l'invariant de collage:
+
+        (HI; (GI)_\emptyset; S; GJ)  =>_dom(GJ)  (HI; GI)_dom(GI); T 
+        
 
 
 ### AUTRES GENERALISATIONS (What comes next ?)
