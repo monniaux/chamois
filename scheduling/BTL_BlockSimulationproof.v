@@ -365,6 +365,23 @@ Proof.
               { simpl; rewrite <- list_sval_eval_preserved; eauto. }
         ++ apply transf_fundef_correct in TF.
            simpl; repeat (econstructor; eauto).
+    + (* return *)
+      exploit (tr_sis_correct sis gi_empty (bcctx1 ctx)); eauto.
+      * destruct SIS as (PRE&_&REG&PREINV).
+        intro r0; intros. eapply GIOK; intuition try_simplify_someHyps.
+        destruct (sis r) eqn:SIS; simpl in *; try_simplify_someHyps.
+        ++ intros; rewrite (REG r) in *; congruence.
+        ++ destruct (LIVEOK r); eauto.
+      * intros (SEM & MATCH).
+        eexists; split.
+        ++ eapply sem_Sfinal with (rs:=(eval_subst_gi (bcctx1 ctx) sis gi_empty)); simpl; eauto.
+           -- eapply sem_sistate_preserved; eauto.
+           -- unfold build_frame; intros r; simpl; autodestruct.
+           -- econstructor; eauto.
+              { simpl; erewrite <- preserv_fnstacksize; eauto. }
+              { destruct osv; eauto. simpl; rewrite <- eval_sval_preserved; eauto. }
+        ++ simpl; repeat (econstructor; eauto).
+
 Admitted.
 
 Theorem match_sexec_gi_correct stk1 stk2 ib1 ib2 stEI gi rsI sE t
