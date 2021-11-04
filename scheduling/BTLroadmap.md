@@ -461,7 +461,7 @@ REM: la transfo ci-dessus n'est sans doute pas complètement valide, car l'arith
 Pour éviter le pb, il faut dérouler déroulement de la première itération + loop-rotate. cf exemple du LICM ci-dessus.
 
 
-### Généralisation avec des invariants d'historiques.
+### Généralisation avec des invariants d'historique (ou "history invariants").
 
 Les invariants ci-dessus permettent d'anticiper des calculs
 non-trappants (pour les factoriser), de mémoriser des calculs
@@ -571,7 +571,7 @@ est simulé par
 Rem: ci-dessus, j'ai utilisé `p` (comme prophécie), mais on
 aurait pu tout aussi bien réutiliser `x` (c'était juste pour clarifier).
 
-Cet exemple suggère que les invariants d'histoires (côté source) peuvent être interprétés comme des prophécies (côté cible) !
+Cet exemple suggère que les invariants d'historique (côté source) peuvent être interprétés comme des prophécies (côté cible) !
 cf. les prophécies de [The existence of refinement mappings](https://www.sciencedirect.com/science/article/pii/030439759190224P) de Abadi and Lamport (TCS'91).
 
 
