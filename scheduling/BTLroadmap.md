@@ -609,7 +609,7 @@ La comparaison modulo liveness se fait sur les variables de HJ. Côté source, l
         
 ### Représentation compacte des invariants
 
-Potentiellement, nos invariants (de collage ou d'histoire) risque de contenir de nombreuses sous-expressions communes.
+Potentiellement, nos invariants (de collage ou d'histoire) risquent de contenir de nombreuses sous-expressions communes.
 Exemple:
 
     { x:=y[5]+x | z:=y[5]+z }
