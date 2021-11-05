@@ -1040,21 +1040,39 @@ Proof.
     intros; erewrite H, IHl; eauto.
 Qed.
 
+Lemma builtin_arg_opt_map_correct ctx rs m a1 b1:
+  eval_builtin_arg (cge ctx) (fun r : positive => rs # r) (csp ctx) m a1 b1 ->
+  forall (sis: reg -> option sval) (b: builtin_arg sval), builtin_arg_opt_map sis a1 = Some b -> 
+  match_gi ctx sis rs ->
+  eval_builtin_sarg ctx m b b1.
+Proof.
+  induction 1; simpl; intros sis b.
+  all: try (intros B MGI; inv B; econstructor; auto; fail).
+  { autodestruct.
+    intros SREG B MGI. inv B.
+    econstructor. rewrite MGI; eauto. }
+  all: do 2 autodestruct;
+       intros BMAP2 BMAP1 B MGI; inv B;
+       econstructor;
+       [ eapply IHeval_builtin_arg1; eauto |
+         eapply IHeval_builtin_arg2; eauto ].
+Qed.
+
 Lemma eval_bamap_opt ctx rs m args vargs:
   eval_builtin_args (cge ctx) (fun r : positive => rs # r) 
     (csp ctx) m args vargs ->
   forall sis l,
     bamap_opt (builtin_arg_opt_map sis) args = Some l ->
-  (*external_call ef (cge ctx) vargs m t0 vres m'*)
-  (*MEM : eval_smem ctx (si_smem sis) = Some m*)
+    match_gi ctx sis rs ->
   eval_builtin_sargs ctx m l vargs.
 Proof.
   induction 1.
   - intros. inv H. constructor.
   - simpl. intros sis l. repeat autodestruct; intros. inv H1.
     econstructor.
-    + inv EQ0.
-Admitted.
+    + eapply builtin_arg_opt_map_correct; eauto.
+    + eapply IHlist_forall2; eauto.
+Qed.
 
 Lemma lmap_sv_TRIV_alive args sis
   (TRIV: forall r, build_frame sis r)
@@ -2015,9 +2033,9 @@ Inductive match_sstates (gm: gluemap): sstate -> sstate -> Prop :=
       (SIS': sis' = tr_sis sis gi)
       (GIOK: forall ctx r sv, sis'.(si_pre) ctx -> sis' r = Some sv -> eval_sval ctx sv <> None)
       : match_sstates gm (Sfinal sis sfv) (Sfinal sis' sfv)
-  | match_Scond_st st cond args ifso ifso' ifnot ifnot'
+  | match_Scond_st cond args ifso ifso' ifnot ifnot'
       (MSS_SO: match_sstates gm ifso ifso')
-      (MSS_NOT: match_sstates st ifnot ifnot')
+      (MSS_NOT: match_sstates gm ifnot ifnot')
       : match_sstates gm (Scond cond args ifso ifnot) (Scond cond args ifso' ifnot')
   | match_Sabort_st:
       match_sstates gm Sabort Sabort
