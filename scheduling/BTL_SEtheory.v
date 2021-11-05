@@ -146,7 +146,50 @@ Coercion gi_apply: glueinv >-> Funclass.
 Definition match_gi ctx (gi: reg -> option sval) (rs: regset): Prop :=
   forall r sv, gi r=Some sv -> eval_sval ctx sv = Some (rs#r).
 
+Definition gi_ok (gi: reg -> option sval) ctx: Prop := forall r sv, gi r = Some sv -> eval_sval ctx sv <> None.
+
+Lemma match_gi_ok ctx gi rs:
+  match_gi ctx gi rs -> gi_ok gi ctx.
+Proof.
+  intros MATCH r sv H; erewrite MATCH; eauto. congruence.
+Qed.
+Local Hint Resolve match_gi_ok: core.
+
+(* we build the regset obtained by evaluating in [ctx] the result of [map] on [gi] *) 
+Definition eval_map_gi (ctx:iblock_common_context)  (map: sval -> sval) (gi: glueinv): regset :=
+  let default  := fst (crs0 ctx) in
+  let rsmap := PTree.map (fun r sv =>
+       match eval_sval ctx (map sv) with 
+       | Some v => v
+       | None => (crs0 ctx)#r end) gi
+  in (default, rsmap).
+
+Lemma eval_map_gi_correct ctx map gi sv r: 
+  gi!r = Some sv ->
+  (eval_map_gi ctx map gi)#r = 
+       match eval_sval ctx (map sv) with 
+       | Some v => v
+       | None => (crs0 ctx)#r 
+       end.
+Proof.
+  unfold eval_map_gi, Regmap.get; simpl.
+  rewrite PTree.gmap; unfold option_map.
+  try_simplify_someHyps.
+Qed.
+
+
 Local Hint Unfold match_gi: core.
+
+Lemma gi_ok_match_gi ctx (gi: glueinv):
+  gi_ok gi ctx -> match_gi ctx gi (eval_map_gi ctx (fun sv => sv) gi).
+Proof.
+  intros OK r sv H; generalize (OK r sv H).
+  intros OKsv. erewrite eval_map_gi_correct; eauto.
+  autodestruct.
+Qed.
+
+Local Hint Resolve match_gi_ok: core.
+
 
 (* gluing invariant at the function entry-point:
    should only contain liveness information.
@@ -1135,13 +1178,17 @@ Admitted.
 
 (** * symbolic execution of basic instructions *)
 
-Definition sis_init : sistate := {| si_pre:= fun _ => True; si_sreg:= fun r => Some (fSinput r); si_smem:= fSinit |}.
+(* TODO: à renommer en sis_source ? *)
+Definition sis_init gi: sistate 
+ := {| si_pre:= gi_ok gi ; si_sreg:= fun r => Some (fSinput r); si_smem:= fSinit |}.
 
-Lemma sis_init_correct ctx:
-  sem_sistate ctx sis_init (crs0 ctx) (cm0 ctx).
+Lemma sis_init_correct gi ctx:
+  gi_ok gi ctx -> 
+  sem_sistate ctx (sis_init gi) (crs0 ctx) (cm0 ctx).
 Proof.
   unfold sis_init, sem_sistate, match_gi; simpl; intuition eauto.
-  try_simplify_someHyps; eauto.
+  - try_simplify_someHyps; eauto.
+  - unfold gi_ok in *. intros; erewrite <- eval_sval_preserved; eauto.
 Qed.
 
 Definition set_sreg (r:reg) (sv:sval) (sis:sistate): sistate :=
@@ -1796,20 +1843,19 @@ Definition sistate_simu ctx (sis1 sis2:sistate): Prop :=
   /\ eqlive_reg (build_frame sis1) rs1 rs2.
 
 Record si_ok ctx (sis: sistate): Prop := {
-  OK_PRE: (sis.(si_pre) ctx);
+  OK_PRE: sis.(si_pre) ctx;
   OK_SMEM: eval_smem ctx sis.(si_smem) <> None;
-  OK_SREG: forall r sv, sis r = Some sv -> eval_sval ctx sv <> None
+  OK_SREG: gi_ok sis ctx
 }.
 
 Lemma sem_si_ok ctx sis rs m:
   sem_sistate ctx sis rs m ->  si_ok ctx sis.
 Proof.
   intros (PRE&MEM&REG&PREINV).
-  econstructor;
-  intuition (try (erewrite REG in *; eauto); congruence).
+  econstructor; eauto || congruence.
 Qed.
 
-(* TODO: rename this with a clearer name, like "sinit_from_gi" ? *)
+(* TODO: rename this with a clearer name, like "sis_target" ? *)
 Definition tr_sis_init (gi: glueinv): sistate :=
   {| si_pre := fun ctx => True;
      si_sreg := gi;
@@ -1864,15 +1910,8 @@ with sm_subst (subst: reg -> option sval) (sm0: smem): smem :=
      fSstore sm' chunk addr lsv' sv'
   end.
 
-
 (* we build the regset obtained by evaluating in [ctx] the result of [subst] on [gi] *) 
-Definition eval_subst_gi (ctx:iblock_common_context)  (subst: reg -> option sval) (gi: glueinv): regset :=
-  let default  := fst (crs0 ctx) in
-  let map := PTree.map (fun r sv =>
-       match eval_sval ctx (sv_subst subst sv) with 
-       | Some v => v
-       | None => (crs0 ctx)#r end) gi
-  in (default, map).
+Definition eval_subst_gi ctx subst := eval_map_gi ctx (sv_subst subst).
 
 Lemma eval_subst_gi_correct ctx subst gi sv r: 
   gi!r = Some sv ->
@@ -1881,11 +1920,7 @@ Lemma eval_subst_gi_correct ctx subst gi sv r:
        | Some v => v
        | None => (crs0 ctx)#r 
        end.
-Proof.
-  unfold eval_subst_gi, Regmap.get; simpl.
-  rewrite PTree.gmap; unfold option_map.
-  try_simplify_someHyps.
-Qed.
+Proof eval_map_gi_correct ctx (sv_subst subst) gi sv r.
 
 Definition eval_osv ctx (osv: option sval): option val :=
   SOME sv' <- osv IN eval_sval ctx sv'. 
@@ -2002,6 +2037,6 @@ Definition match_sexec_live ctx (st1 st2:sstate): Prop :=
 
 (* Symbolic simulation modulo gluing invariants *)
 Definition match_sexec_gi gm ib1 ib2 pc: Prop := forall ctx,
-  exists st1, match_sstates gm (sexec ib1 sis_init) st1 /\
+  exists st1, match_sstates gm (sexec ib1 (sis_init (gm pc))) st1 /\
   match_sexec_live ctx st1 (sexec ib2 (tr_sis_init (gm pc))).
 
