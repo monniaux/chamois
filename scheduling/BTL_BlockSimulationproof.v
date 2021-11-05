@@ -363,7 +363,8 @@ Theorem match_sexec_gi_correct stk1 stk2 ib1 ib2 stEI gi rsI sE t
     /\ match_states pge sE sIE'.
 Proof.
   unfold match_sexec_live in SEL.
-  exploit (sexec_correct (Bfctx f1 (bcctx1 ctx))); simpl; eauto.
+  exploit (sexec_correct (Bfctx f1 (bcctx1 ctx)) sis_init); simpl; congruence || eauto.
+  { intros; eapply sis_init_correct; eauto. }
   generalize MSS; clear MSS.
   generalize (sexec ib1 sis_init).
   intros sS MSS SEMSS.

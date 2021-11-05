@@ -1420,8 +1420,7 @@ Definition sexec ib sinit := sexec_rec ib sinit (fun _ => Sabort).
 
 Local Hint Constructors sem_sstate: core.
 
-Local Hint Resolve sexec_op_correct sexec_final_sfv_correct
-                   sexec_load_correct sexec_store_correct sis_init_correct: core.
+Local Hint Resolve sexec_op_correct sexec_final_sfv_correct sexec_load_correct sexec_store_correct: core.
 
 Lemma intro_False_sem_sstate SVFF ctx stk t s st: False -> sem_sstate SVFF ctx stk t s st.
   destruct 1.
@@ -1460,11 +1459,14 @@ Qed.
 (* NB: each concrete execution can be executed on the symbolic state (produced from [sexec]) 
   (sexec is a correct over-approximation)
 *)
-Theorem sexec_correct (ctx: iblock_function_context) stk ib t s:
+Theorem sexec_correct (ctx: iblock_function_context) sinit stk ib t s:
   iblock_step (cge ctx) stk (cf ctx) (csp ctx) (crs0 ctx) (cm0 ctx) ib t s ->
-  sem_sstate triv_frame ctx stk t s (sexec ib sis_init).
+  (** NB: the two properties below gives the correctness property of an "history invariant" *)
+  sem_sistate ctx sinit (crs0 ctx) (cm0 ctx) -> (* prop 1 *)
+  (forall r : reg, build_frame sinit r) ->      (* prop 2 *) 
+  sem_sstate triv_frame ctx stk t s (sexec ib sinit).
 Proof.
-  destruct 1 as (rs' & m' & fin & ISTEP & FSTEP). intros.
+  intros (rs' & m' & fin & ISTEP & FSTEP) SIS TRIVFRAME.
   eapply sexec_rec_correct; simpl; eauto.
 Qed.
 
