@@ -578,6 +578,24 @@ Proof.
     eapply IHarg1; eauto. eapply IHarg2; eauto.
 Qed.
 
+Lemma builtin_arg_opt_map_correct ctx rs m arg varg:
+  eval_builtin_arg (cge ctx) (fun r => rs # r) (csp ctx) m arg varg ->
+  forall (sreg: reg -> option sval) (b: builtin_arg sval), builtin_arg_opt_map sreg arg = Some b -> 
+  match_gi ctx sreg rs ->
+  eval_builtin_sarg ctx m b varg.
+Proof.
+  induction 1; simpl; intros sis b.
+  all: try (intros B MGI; inv B; econstructor; auto; fail).
+  { autodestruct.
+    intros SREG B MGI. inv B.
+    econstructor. rewrite MGI; eauto. }
+  all: do 2 autodestruct;
+       intros BMAP2 BMAP1 B MGI; inv B;
+       econstructor;
+       [ eapply IHeval_builtin_arg1; eauto |
+         eapply IHeval_builtin_arg2; eauto ].
+Qed.
+
 Lemma eval_builtin_sargs_correct ctx rs m sreg args vargs:
   (forall r, eval_sval ctx (sreg r) = Some rs # r) ->
   eval_builtin_args (cge ctx) (fun r => rs # r) (csp ctx) m args vargs ->
@@ -997,24 +1015,6 @@ Proof.
     intros; erewrite H, IHl; eauto.
 Qed.
 
-Lemma builtin_arg_opt_map_correct ctx rs m a1 b1:
-  eval_builtin_arg (cge ctx) (fun r : positive => rs # r) (csp ctx) m a1 b1 ->
-  forall (sis: reg -> option sval) (b: builtin_arg sval), builtin_arg_opt_map sis a1 = Some b -> 
-  match_gi ctx sis rs ->
-  eval_builtin_sarg ctx m b b1.
-Proof.
-  induction 1; simpl; intros sis b.
-  all: try (intros B MGI; inv B; econstructor; auto; fail).
-  { autodestruct.
-    intros SREG B MGI. inv B.
-    econstructor. rewrite MGI; eauto. }
-  all: do 2 autodestruct;
-       intros BMAP2 BMAP1 B MGI; inv B;
-       econstructor;
-       [ eapply IHeval_builtin_arg1; eauto |
-         eapply IHeval_builtin_arg2; eauto ].
-Qed.
-
 Lemma eval_bamap_opt ctx rs m args vargs:
   eval_builtin_args (cge ctx) (fun r : positive => rs # r) 
     (csp ctx) m args vargs ->
@@ -1097,16 +1097,31 @@ Proof.
     erewrite REG; eauto. congruence.
 Qed.
 
+Lemma builtin_arg_opt_map_trivframe (A: Type) (sis: reg -> option A) args
+  (TRIVFRAME : forall r : reg, build_frame sis r)
+  (LBMAP: bamap_opt (builtin_arg_opt_map sis) args = None)
+  :False.
+Proof.
+  induction args.
+  - inv LBMAP.
+  - generalize LBMAP. simpl; repeat autodestruct.
+    generalize dependent a.
+    induction a; try (simpl; repeat autodestruct; congruence; fail).
+    all: simpl; repeat autodestruct;
+         [ intros BMAP2 _ _ _; apply IHa2; auto; simpl;
+           rewrite BMAP2; reflexivity
+         | intros BMAP1 _ _; apply IHa1; auto; simpl;
+           rewrite BMAP1; reflexivity ].
+Qed.
+
 Lemma sexec_final_sfv_TRIV_alive i sis
   (TRIVFRAME: forall r, build_frame sis r)
   :alive (sexec_final_sfv i sis).
 Proof.
-  destruct i; simpl; try unfold sum_left_optmap. 
+  destruct i; simpl; try unfold sum_left_optmap.
   all: repeat autodestruct; intuition (congruence || eauto).
-  generalize dependent args. clear H.
-  induction args. intros EQ; inv EQ.
-  (* TODO: Bbuiltin *)
-Admitted.
+  eapply builtin_arg_opt_map_trivframe; eauto.
+Qed.
 Local Hint Resolve sexec_final_sfv_TRIV_alive: core.
 
 Local Hint Constructors final_step: core.
