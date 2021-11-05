@@ -1978,9 +1978,9 @@ Inductive match_sstates (gm: gluemap): sstate -> sstate -> Prop :=
       (SIS': sis' = tr_sis sis gi)
       (GIOK: forall ctx r sv, sis'.(si_pre) ctx -> sis' r = Some sv -> eval_sval ctx sv <> None)
       : match_sstates gm (Sfinal sis sfv) (Sfinal sis' sfv)
-  | match_Scond_st st cond args ifso ifso' ifnot ifnot'
+  | match_Scond_st cond args ifso ifso' ifnot ifnot'
       (MSS_SO: match_sstates gm ifso ifso')
-      (MSS_NOT: match_sstates st ifnot ifnot')
+      (MSS_NOT: match_sstates gm ifnot ifnot')
       : match_sstates gm (Scond cond args ifso ifnot) (Scond cond args ifso' ifnot')
   | match_Sabort_st:
       match_sstates gm Sabort Sabort

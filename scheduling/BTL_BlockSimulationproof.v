@@ -259,7 +259,7 @@ Theorem match_sstates_correct stk1 t sE stE
 Proof.
   unfold triv_frame in *.
   induction SST; simpl in *; intros.
-  - inv MSS; inv GISFV; inv SFV; simpl in *.
+  - (* Sfinal *) inv MSS; inv GISFV; inv SFV; simpl in *.
     + (* goto *)
       exploit (tr_sis_correct sis (fn_gm f2 pc) (bcctx1 ctx)); eauto.
       * destruct SIS as (PRE&_&REG&PREINV).
@@ -326,8 +326,7 @@ Proof.
              eapply clobbered_compat_matchgi_preserv; eauto. }
       { exploit (tr_sis_correct sis (fn_gm f2 pc) (bcctx1 ctx)); eauto;
         [ intros r0; intros | intros (SEM & MATCH) ].
-        all: 
-             destruct RESNONE as (GIFREE&GIR); auto; subst;
+        all: destruct RESNONE as (GIFREE&GIR); auto; subst;
              destruct SIS as (PRE&_&REG&PREINV).
         * eapply GIOK; intuition try_simplify_someHyps.
           destruct (sis r) eqn:SIS; simpl in *; try_simplify_someHyps.
@@ -381,8 +380,12 @@ Proof.
               { simpl; erewrite <- preserv_fnstacksize; eauto. }
               { destruct osv; eauto. simpl; rewrite <- eval_sval_preserved; eauto. }
         ++ simpl; repeat (econstructor; eauto).
-
-Admitted.
+  - (* Scond *)
+    inv MSS. destruct b eqn:EQB; exploit IHSST; eauto;
+      intros (sEI & SST_SO & MS_SO); eexists; split; eauto.
+      all: eapply sem_Scond with (b:=b); rewrite EQB; simpl; eauto;
+           rewrite <- eval_scondition_preserved; simpl; eauto.
+Qed.
 
 Theorem match_sexec_gi_correct stk1 stk2 ib1 ib2 stEI gi rsI sE t
   (MSS: match_sstates (f2.(fn_gm)) (sexec ib1 sis_init) stEI)
