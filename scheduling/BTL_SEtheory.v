@@ -627,7 +627,7 @@ Lemma builtin_arg_opt_map_correct ctx rs m arg varg:
   match_gi ctx sreg rs ->
   eval_builtin_sarg ctx m b varg.
 Proof.
-  induction 1; simpl; intros sis b.
+  induction 1; simpl; intros sreg b.
   all: try (intros B MGI; inv B; econstructor; auto; fail).
   { autodestruct.
     intros SREG B MGI. inv B.
@@ -635,8 +635,28 @@ Proof.
   all: do 2 autodestruct;
        intros BMAP2 BMAP1 B MGI; inv B;
        econstructor;
-       [ eapply IHeval_builtin_arg1; eauto |
-         eapply IHeval_builtin_arg2; eauto ].
+       [ eapply IHeval_builtin_arg1; eauto
+       | eapply IHeval_builtin_arg2; eauto ].
+Qed.
+
+Lemma builtin_arg_opt_map_exact arg:
+  forall (sreg: reg -> option sval) b,
+  builtin_arg_opt_map sreg arg = Some b -> 
+  forall ctx rs m varg, eval_builtin_sarg ctx m b varg ->
+  match_gi ctx sreg rs ->
+  eval_builtin_arg (cge ctx) (fun r => rs # r) (csp ctx) m arg varg.
+Proof.
+  induction arg; simpl; intros sreg b.
+  all: try (intros B ctx rs m varg EVAL MGI; inv B; inv EVAL; econstructor; auto; fail).
+  { autodestruct.
+    intros SREG B ctx rs m varg EVAL MGI.
+    inv B; inv EVAL. rewrite MGI in H0; eauto.
+    inv H0. econstructor. }
+  all: do 2 autodestruct;
+       intros BMAP2 BMAP1 B ctx rs m varg EVAL MGI;
+       inv B; inv EVAL; econstructor;
+       [ eapply IHarg1; eauto
+       | eapply IHarg2; eauto].
 Qed.
 
 Lemma eval_builtin_sargs_correct ctx rs m sreg args vargs:
@@ -1058,8 +1078,8 @@ Proof.
     intros; erewrite H, IHl; eauto.
 Qed.
 
-Lemma eval_bamap_opt ctx rs m args vargs:
-  eval_builtin_args (cge ctx) (fun r : positive => rs # r) 
+Lemma eval_bamap_opt_correct ctx rs m args vargs:
+  eval_builtin_args (cge ctx) (fun r : positive => rs # r)
     (csp ctx) m args vargs ->
   forall sis l,
     bamap_opt (builtin_arg_opt_map sis) args = Some l ->
@@ -1071,6 +1091,26 @@ Proof.
   - simpl. intros sis l. repeat autodestruct; intros. inv H1.
     econstructor.
     + eapply builtin_arg_opt_map_correct; eauto.
+    + eapply IHlist_forall2; eauto.
+Qed.
+
+Lemma eval_bamap_opt_exact ctx m l vargs:
+  eval_builtin_sargs ctx m l vargs ->
+  forall sis rs args,
+    bamap_opt (builtin_arg_opt_map sis) args = Some l ->
+    match_gi ctx sis rs ->
+  eval_builtin_args (cge ctx) (fun r : positive => rs # r)
+    (csp ctx) m args vargs.
+Proof.
+  induction 1; intros sis rs args LBMAP MGI.
+  - destruct args; inv LBMAP.
+    + constructor.
+    + generalize H0; repeat autodestruct.
+  - destruct args; inv LBMAP.
+    generalize H2; repeat autodestruct.
+    inv H2. intros LBMAP BMAP _.
+    constructor.
+    + eapply builtin_arg_opt_map_exact; eauto.
     + eapply IHlist_forall2; eauto.
 Qed.
 
@@ -1135,7 +1175,7 @@ Proof.
       intros; erewrite REG; eauto.
     - erewrite eval_lmap_sv; simpl; intuition eauto.
   + (* Bbuiltin *) intros. eapply exec_Sbuiltin; eauto.
-    eapply eval_bamap_opt; eauto.
+    eapply eval_bamap_opt_correct; eauto.
   + (* Bjumptable *) intros. eapply exec_Sjumptable; eauto.
     erewrite REG; eauto. congruence.
 Qed.
@@ -1202,12 +1242,12 @@ Proof.
     autodestruct. try_simplify_someHyps.
     intros; erewrite REG in *; eauto.
   + (* Bbuiltin *)
-    admit.
+    eapply exec_Bbuiltin; eauto.
+    eapply eval_bamap_opt_exact; eauto.
   + (* Bjumptable *)
     eapply exec_Bjumptable; eauto.
     erewrite REG in *; try_simplify_someHyps.
-Admitted.
-
+Qed.
 
 (** * symbolic execution of basic instructions *)
 
