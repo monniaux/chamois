@@ -1998,26 +1998,6 @@ Proof.
     + intros; exploit GI_DONT_TRAP; intuition eauto.
 Admitted.
 
-(* TODO remove
-Fixpoint tr_sfv_union {gm} (ctx: simu_proof_context gm) lpc sis :=
-  match lpc with
-  | nil => Some sis
-  | pc :: lpc' =>
-      match ctx.(sgi)!pc with
-      | Some gi => let sis' :=
-          {| si_pre := sis.(si_pre);
-             si_sreg := (fun r : reg =>
-              match sis.(si_sreg) r with
-              | Sdead unknown_hid => gi!!r
-              | x => x
-              end);
-             si_smem := sis.(si_smem) |} in
-          tr_sfv_union ctx lpc' sis'
-      | None => None
-      end
-  end.
- *)
-
 Inductive gi_sfv (gm: gluemap): glueinv -> sfval -> Prop :=
   | gi_Sgoto pc:
       gi_sfv gm (gm pc) (Sgoto pc)
@@ -2033,14 +2013,10 @@ Inductive gi_sfv (gm: gluemap): glueinv -> sfval -> Prop :=
       gi_sfv gm gi_empty (Stailcall sig svid lsv)
   | gi_Sreturn osv:
       gi_sfv gm gi_empty (Sreturn osv)
-(*| gi_Sjumptable sis' lpc sv:*)
-      (*(forall pc, In pc lpc ->*)
-        (*exists gi, gm!pc = Some gi /\*)
-        (*(forall r sv, tr_sfv_union (gi r) (sis.(si_sreg) r) sv ->*)
-          (*sis' = set_sreg_fct sis (fun r' => if Pos.eq_dec r r' then sv else sis.(si_sreg) r'))*)
-      (*) ->*)
-      (*gi_sfv ctx sis (Sjumptable sv lpc) sis'.*)
-  .
+  | gi_Sjumptable sv lpc (gi:glueinv)
+      (INCLUDES_UNION: forall pc r, build_frame (gm pc) r -> gi r = gm pc r)
+      :gi_sfv gm gi (Sjumptable sv lpc)
+ .
 
 Inductive match_sstates (gm: gluemap): sstate -> sstate -> Prop :=
   | match_Sfinal_st sis gi sfv sis'

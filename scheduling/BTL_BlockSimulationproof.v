@@ -380,6 +380,25 @@ Proof.
               { simpl; erewrite <- preserv_fnstacksize; eauto. }
               { destruct osv; eauto. simpl; rewrite <- eval_sval_preserved; eauto. }
         ++ simpl; repeat (econstructor; eauto).
+    + (* sjumptable *)
+      exploit (tr_sis_correct sis gi (bcctx1 ctx)); eauto.
+      * destruct SIS as (PRE&_&REG&PREINV).
+        intro r0; intros. eapply GIOK; intuition try_simplify_someHyps.
+        destruct (sis r) eqn:SIS; simpl in *; try_simplify_someHyps.
+        ++ intros; erewrite (REG r s) in *; congruence.
+        ++ destruct (LIVEOK r); eauto.
+      * intros (SEM & MATCH).
+        eexists; split.
+        ++ eapply sem_Sfinal with (rs:=(eval_subst_gi (bcctx1 ctx) sis gi)); simpl; eauto.
+           -- eapply sem_sistate_preserved; eauto.
+           -- intros r (pc0 & LIST_IN & FRAME).
+              unfold build_frame. erewrite INCLUDES_UNION; eauto.
+              autodestruct.
+           -- econstructor; eauto. simpl. erewrite <- eval_sval_preserved; eauto.
+        ++ simpl in *; repeat (econstructor; eauto).
+           intros r sv0 Hsv0. generalize (MATCH r sv0); clear MATCH.
+           erewrite INCLUDES_UNION; eauto.
+           unfold build_frame. try_simplify_someHyps.
   - (* Scond *)
     inv MSS. destruct b eqn:EQB; exploit IHSST; eauto;
       intros (sEI & SST_SO & MS_SO); eexists; split; eauto.
