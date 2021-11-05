@@ -272,11 +272,7 @@ Case-study: support of loop invariant code motion, and strength-reduction.
 - Le point d'entrée de la fonction ne pourra contenir qu'un invariant de liveness (sur les paramètres de la fonction).
 - Une opération trappante dans un invariant ne peut pas échouer au
   point considéré: elle doit correspondre à une opération déjà
-  effectuée dans l'exécution du source, qui a été mémorisée. Notre
-  première version ne permet pas de propager complètement la
-  mémorisation des opérations trappantes dans les invariants (dans les
-  blocs "successeurs"), mais quand notre première version sera
-  fonctionnelle, on enlevera cette restriction (voir la discussion après les invariants d'histoire ci-dessous...)
+  effectuée dans l'exécution du source, qui a été mémorisée. 
 - L'invariant derrière un call ou un builtin ne pourra pas contraindre la mémoire (pas de `load`), 
   et ne pourra contraindre le résultat du call ou du builtin que sous la forme d'un invariant de liveness `r:=r`.
   (On ne peut donc pas renommer le résultat d'un call ou d'un builtin).
@@ -588,24 +584,24 @@ est simulée par:
     C: // { x := y[5] | y := y | z := z }
         t = x; ...
         
-Cette preuve n'est pas acceptée par la première version de notre vérificateur, car lors de l'exécution symbolique du source B, le `x := y[5]` est considéré comme trappant
-En effet, dans cette première version, notre test de simulation `S; GJ =>_dom(GJ) GI; T` doit en fait aussi verifier `S =>_\emptyset GJ` pour être correct.
+Cette preuve n'est pas acceptée par la première version de notre théorie, car lors de l'exécution symbolique du source B, le `x := y[5]` est considéré comme trappant
+En effet, dans cette première version, notre test de simulation `S; GJ =>_dom(GJ) GI; T` doit en fait aussi verifier `ok(S) => ok(GJ)` pour être correct.
 
-Une solution pour accepter l'exemple ci-dessus est de généraliser le test  `(GI)_\emptyset; S; GJ =>_dom(GJ) GI; T` en vérifiant aussi `(GI)_\emptyset;S =>_\emptyset GJ`.
+Une solution pour accepter l'exemple ci-dessus est de généraliser le test  `ok(GI); S; GJ =>_dom(GJ) GI; T` en vérifiant aussi `ok(GI);S => ok(GJ)`.
 
-En présence des invariants d'histoire, on peut donc voir conceptuellement le `(GI)_\emptyset` comme une part "implicite" de l'invariant d'histoire
-(ce qui est cohérent, avec l'idée que `(GI)_\emptyset` mémorise que les calculs trappant de  `GI` n'ont pas échoué).
+En présence des invariants d'histoire, on peut donc voir conceptuellement le `ok(GI)` comme une part "implicite" de l'invariant d'histoire
+(ce qui est cohérent, avec l'idée que `ok(GI)` mémorise que les calculs trappant de  `GI` n'ont pas échoué).
 
 
 1. Vérif de l'invariant d'histoire:
 
-        (HI; (GI)_\emptyset; S)  =>_dom(HJ)  HJ; (GJ)_\emptyset
+        (HI; ok(GI); S)  =>_dom(HJ)  HJ; ok(GJ)
 
 La comparaison modulo liveness se fait sur les variables de HJ. Côté source, les variables de `HJ` doivent donc être live !
 
 2. Vérif de l'invariant de collage:
 
-        (HI; (GI)_\emptyset; S; GJ)  =>_dom(GJ)  (HI; GI)_dom(GI); T 
+        (HI; ok(GI); S; GJ)  =>_dom(GJ)  (HI; GI)_dom(GI); T 
         
 ### Représentation compacte des invariants
 

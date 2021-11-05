@@ -387,8 +387,8 @@ Proof.
            rewrite <- eval_scondition_preserved; simpl; eauto.
 Qed.
 
-Theorem match_sexec_gi_correct stk1 stk2 ib1 ib2 stEI gi rsI sE t
-  (MSS: match_sstates (f2.(fn_gm)) (sexec ib1 sis_init) stEI)
+Theorem match_sexec_gi_correct stk1 stk2 ib1 ib2 stEI (gi: glueinv) rsI sE t
+  (MSS: match_sstates (f2.(fn_gm)) (sexec ib1 (sis_init gi)) stEI)
   (SEL: match_sexec_live (Bfctx f2 (bcctx2 ctx)) stEI (sexec ib2 (tr_sis_init gi)))
   (MATCHGI: match_gi (bcctx1 ctx) gi rsI)
   (ISTEP: iblock_step (sge1 ctx) stk1 f1 (ssp ctx) (srs0 ctx) (sm0 ctx) ib1 t sE)
@@ -399,9 +399,10 @@ Theorem match_sexec_gi_correct stk1 stk2 ib1 ib2 stEI gi rsI sE t
     /\ match_states pge sE sIE'.
 Proof.
   unfold match_sexec_live in SEL.
-  exploit (sexec_correct (Bfctx f1 (bcctx1 ctx))); simpl; eauto.
+  exploit (sexec_correct (Bfctx f1 (bcctx1 ctx)) (sis_init gi)); simpl; congruence || eauto.
+  { intros; eapply sis_init_correct. eapply match_gi_ok; eauto. }
   generalize MSS; clear MSS.
-  generalize (sexec ib1 sis_init).
+  generalize (sexec ib1 (sis_init gi)).
   intros sS MSS SEMSS.
   intros; exploit match_sstates_correct; eauto.
   intros (sEI & SST_sEI & MS_E_EI).
