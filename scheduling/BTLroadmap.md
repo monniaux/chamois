@@ -612,9 +612,9 @@ Exemple:
 
 Pour répresenter ces invariants de manière compacte, on peut les encoder dans des séquences d'affectation, au lieu d'une affectations en parallèle 
 (l'affectation parallèle sera reconstruite par exécution des invariants). 
-Il est sans doute commode d'introduire l'opérateur `Old` de AbstractBasicBlocks dans les valeurs symboliques (mais celui-ci ne sera utilisé que pour passer de la représentation "compacte" des invariants à la représentation interne des invariants). Par exemple, on peut coder l'invariant ci-dessus dans une sequence `list (reg * option(sval))` avec
+Il est sans doute commode d'introduire l'opérateur `Old` de AbstractBasicBlocks dans les valeurs symboliques (mais celui-ci ne sera utilisé que pour passer de la représentation "compacte" des invariants à la représentation interne des invariants). Par exemple, on peut coder l'invariant ci-dessus dans une sequence `list (reg * sval)` terminée par ensemble de variables "alive" avec
 
-    { a := Some(y[5]); x:=Some(a+Old(z)); z:=Some(a+Old(x)); a:=None }
+    a := y[5]; x:=a+Old(z); z:=a+Old(x); alive: {x,z}
 
 On peut ainsi introduire des variables temporaires pour factoriser la construction des valeurs symboliques, qui sont détruites à la fin.
   

@@ -1944,13 +1944,17 @@ Qed.
 
 (* Substitutions in invariants 
 
-We apply it only on the source: [subst] should never return [None].
+- Parameter [substm] is the new symbolic memory.
+- Parameter [subst] represent the new symbolic registers.
+
+We apply it only on a source sistate: [subst] should never return [None].
 
 Below, we enforce here a [sval] result (instead of an [option sval]) to simplify proofs.
 
+
 *)
 
-Fixpoint sv_subst (subst: reg -> option sval) (sv: sval): sval :=
+Fixpoint sv_subst (substm: smem) (subst: reg -> option sval) (sv: sval): sval :=
   match sv with
   | Sinput r _ => 
       match subst r with 
@@ -1958,49 +1962,49 @@ Fixpoint sv_subst (subst: reg -> option sval) (sv: sval): sval :=
       | None => fSinput r
       end
   | Sop op lsv _ =>
-     let lsv' := lsv_subst subst lsv in
+     let lsv' := lsv_subst substm subst lsv in
      fSop op lsv'
   | Sload sm trap chunk addr lsv _ =>
-     let sm' := sm_subst subst sm in
-     let lsv' := lsv_subst subst lsv in
+     let sm' := sm_subst substm subst sm in
+     let lsv' := lsv_subst substm subst lsv in
      fSload sm' trap chunk addr lsv'
   end
-with lsv_subst (subst: reg -> option sval) (lsv0: list_sval): list_sval :=
+with lsv_subst (substm: smem) (subst: reg -> option sval) (lsv0: list_sval): list_sval :=
   match lsv0 with
   | Snil _ => fSnil
   | Scons sv lsv _ => 
-    let sv' := sv_subst subst sv in
-    let lsv' := lsv_subst subst lsv in
+    let sv' := sv_subst substm subst sv in
+    let lsv' := lsv_subst substm subst lsv in
     fScons sv' lsv'
   end
-with sm_subst (subst: reg -> option sval) (sm0: smem): smem :=
+with sm_subst substm (subst: reg -> option sval) (sm0: smem): smem :=
   match sm0 with
-  | Sinit _ => fSinit
+  | Sinit _ => substm
   | Sstore sm chunk addr lsv sv _ =>
-     let sm' := sm_subst subst sm in
-     let lsv' := lsv_subst subst lsv in
-     let sv' := sv_subst subst sv in
+     let sm' := sm_subst substm subst sm in
+     let lsv' := lsv_subst substm subst lsv in
+     let sv' := sv_subst substm subst sv in
      fSstore sm' chunk addr lsv' sv'
   end.
 
-(* we build the regset obtained by evaluating in [ctx] the result of [subst] on [gi] *) 
-Definition eval_subst_gi ctx subst := eval_map_gi ctx (sv_subst subst).
+(* we build the regset obtained by evaluating in [ctx] the result of [sis] on [gi] *) 
+Definition eval_subst_gi ctx (sis:sistate) := eval_map_gi ctx (sv_subst sis.(si_smem) sis).
 
-Lemma eval_subst_gi_correct ctx subst gi sv r: 
+Lemma eval_subst_gi_correct ctx sis gi sv r: 
   gi!r = Some sv ->
-  (eval_subst_gi ctx subst gi)#r = 
-       match eval_sval ctx (sv_subst subst sv) with 
+  (eval_subst_gi ctx sis gi)#r = 
+       match eval_sval ctx (sv_subst sis.(si_smem) sis sv) with 
        | Some v => v
        | None => (crs0 ctx)#r 
        end.
-Proof eval_map_gi_correct ctx (sv_subst subst) gi sv r.
+Proof eval_map_gi_correct ctx (sv_subst sis.(si_smem) sis) gi sv r.
 
 Definition eval_osv ctx (osv: option sval): option val :=
-  SOME sv' <- osv IN eval_sval ctx sv'. 
+  SOME sv' <- osv IN eval_sval ctx sv'.
 
 Definition tr_sis (sis: sistate) (gi: glueinv): sistate :=
   {| si_pre := fun ctx => (sis.(si_pre) ctx /\ forall r, eval_osv ctx (sis r) <> None);  (* cf tr_sis de kvx_work *) 
-     si_sreg := fun r => SOME sv <- gi r IN Some (sv_subst sis sv); 
+     si_sreg := fun r => SOME sv <- gi r IN Some (sv_subst sis.(si_smem) sis sv); 
      si_smem := sis.(si_smem) |}.
 
 
@@ -2015,32 +2019,24 @@ Proof.
   erewrite REG in *; eauto. congruence.
 Qed.
 
-Lemma sv_subst_preserved ctx (sis: sistate) sv v rs m:
-  eval_sval ctx (sv_subst sis sv) = Some v ->
-  eval_smem ctx (si_smem sis) = Some m ->
-  forall r (gi: glueinv),
-    (forall r sv, sis r = Some sv -> eval_sval ctx sv = Some rs # r) ->
-    (forall r : reg, alive (sis r)) ->
-  gi r = Some sv ->
-  eval_sval (Bcctx (cge ctx) (csp ctx) rs m) sv = Some v.
+Lemma sv_subst_correct ctx substm subst sv rs m:
+  (eval_smem ctx substm = Some m) ->
+  (forall r, eval_osv ctx (subst r) = Some (rs#r)) -> 
+  eval_sval ctx (sv_subst substm subst sv) = eval_sval (Bcctx (cge ctx) (csp ctx) rs m) sv.
 Proof.
+  intros EVAL_MEM EVAL_REG.
   induction sv using sval_mut with
-    (P0:=(fun lsv => eval_list_sval (Bcctx (cge ctx) (csp ctx) rs m) lsv = eval_list_sval ctx (lsv_subst sis lsv))) 
-    (P1:=(fun sm => eval_smem ctx sm = Some m)).
-    (*(P1:=(fun sm => eval_smem (Bcctx (cge ctx) (csp ctx) rs m) sm = eval_smem ctx (sm_subst sis sm))).*)
-  - simpl. autodestruct; intros.
-    erewrite <- H1; eauto.
-  - simpl. do 2 (autodestruct; intros).
-    inv IHsv. destruct (op_depends_on_memory op) eqn:MEMD.
-    + destruct op; inv MEMD; simpl in *.
-      * destruct cond; simpl in *; eauto.
-    inv H0.
-    Admitted.
+    (P0:=(fun lsv => eval_list_sval ctx (lsv_subst substm subst lsv) = eval_list_sval (Bcctx (cge ctx) (csp ctx) rs m) lsv)) 
+    (P1:=(fun sm => eval_smem ctx (sm_subst substm subst sm) = eval_smem (Bcctx (cge ctx) (csp ctx) rs m) sm));
+    simpl; try (rewrite IHsv); try (rewrite IHsv0); try (rewrite IHsv1); eauto.
+  - generalize (EVAL_REG r); autodestruct; simpl; try_simplify_someHyps.
+  - autodestruct. intros; eapply op_valid_pointer_eq; eauto.
+Qed.
 
 Lemma tr_sis_correct sis (gi: glueinv) ctx rs m
   (SIS: sem_sistate ctx sis rs m)
   (TRIVFRAME: forall r, build_frame sis r)
-  (GI_DONT_TRAP: forall r sv, sis.(si_pre) ctx -> gi r = Some sv -> eval_sval ctx (sv_subst sis sv) <> None)
+  (GI_DONT_TRAP: forall r sv, sis.(si_pre) ctx -> gi r = Some sv -> eval_sval ctx (sv_subst sis.(si_smem) sis sv) <> None)
   : sem_sistate ctx (tr_sis sis gi) (eval_subst_gi ctx sis gi) m 
     /\ match_gi (Bcctx (cge ctx) (csp ctx) rs m) gi (eval_subst_gi ctx sis gi).
 Proof.
@@ -2055,12 +2051,13 @@ Proof.
   * unfold eval_osv in *. specialize H3 with r.
     destruct (sis r); try rewrite eval_sval_preserved in H3; congruence.
   * erewrite eval_subst_gi_correct; eauto.
+    intros; generalize (GI_DONT_TRAP r sv).
+    exploit (sv_subst_correct ctx sis.(si_smem) sis sv rs); eauto.
+    { intros r0; generalize (H1 r0); unfold eval_osv; autodestruct.
+      intros; erewrite REG; eauto. }
+    intros X; rewrite !X; intuition eauto.
     autodestruct.
-    + intros.
-      admit.
-
-    + intros; exploit GI_DONT_TRAP; intuition eauto.
-Admitted.
+Qed.
 
 Inductive gi_sfv (gm: gluemap): glueinv -> sfval -> Prop :=
   | gi_Sgoto pc:
