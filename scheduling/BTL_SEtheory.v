@@ -2015,6 +2015,28 @@ Proof.
   erewrite REG in *; eauto. congruence.
 Qed.
 
+Lemma sv_subst_preserved ctx (sis: sistate) sv v rs m:
+  eval_sval ctx (sv_subst sis sv) = Some v ->
+  eval_smem ctx (si_smem sis) = Some m ->
+  forall r (gi: glueinv),
+    (forall r sv, sis r = Some sv -> eval_sval ctx sv = Some rs # r) ->
+    (forall r : reg, alive (sis r)) ->
+  gi r = Some sv ->
+  eval_sval (Bcctx (cge ctx) (csp ctx) rs m) sv = Some v.
+Proof.
+  induction sv using sval_mut with
+    (P0:=(fun lsv => eval_list_sval (Bcctx (cge ctx) (csp ctx) rs m) lsv = eval_list_sval ctx (lsv_subst sis lsv))) 
+    (P1:=(fun sm => eval_smem ctx sm = Some m)).
+    (*(P1:=(fun sm => eval_smem (Bcctx (cge ctx) (csp ctx) rs m) sm = eval_smem ctx (sm_subst sis sm))).*)
+  - simpl. autodestruct; intros.
+    erewrite <- H1; eauto.
+  - simpl. do 2 (autodestruct; intros).
+    inv IHsv. destruct (op_depends_on_memory op) eqn:MEMD.
+    + destruct op; inv MEMD; simpl in *.
+      * destruct cond; simpl in *; eauto.
+    inv H0.
+    Admitted.
+
 Lemma tr_sis_correct sis (gi: glueinv) ctx rs m
   (SIS: sem_sistate ctx sis rs m)
   (TRIVFRAME: forall r, build_frame sis r)
@@ -2034,7 +2056,9 @@ Proof.
     destruct (sis r); try rewrite eval_sval_preserved in H3; congruence.
   * erewrite eval_subst_gi_correct; eauto.
     autodestruct.
-    + admit.  (* an expected property of sv_subst *)
+    + intros.
+      admit.
+
     + intros; exploit GI_DONT_TRAP; intuition eauto.
 Admitted.
 
