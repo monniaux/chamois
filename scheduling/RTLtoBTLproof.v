@@ -625,9 +625,13 @@ Proof.
       erewrite eval_operation_preserved in H12.
       erewrite H12 in BTL_RUN; simpl in BTL_RUN; auto.
       intros; rewrite <- symbols_preserved; trivial. }
-    all: (* Bload / Bstore *)
-      erewrite eval_addressing_preserved in H12;
-      try erewrite H12 in BTL_RUN; try erewrite H13 in BTL_RUN;
+    (* Bload/Bstore *)
+    inv H12; [ idtac | destruct (eval_addressing) eqn:EVAL in LOAD;[ specialize (LOAD v) |] ];
+    rename LOAD into MEMT.
+    4: rename H12 into EVAL; rename H13 into MEMT.
+    all:
+      erewrite eval_addressing_preserved in EVAL;
+      try erewrite EVAL in BTL_RUN; try erewrite MEMT in BTL_RUN;
       simpl in BTL_RUN; try destruct trap; auto;
       intros; rewrite <- symbols_preserved; trivial.
   - (* mib_cond *)
