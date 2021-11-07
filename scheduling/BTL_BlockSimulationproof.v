@@ -231,7 +231,7 @@ Proof.
     + intros SST2. repeat (simpl; econstructor; eauto).
       unfold regmap_setres; autodestruct; 
       intros; try (apply eqlive_reg_update; intros); eapply eqlive_reg_monotonic; intuition eauto.
-      all: apply SISFRAME; intuition; try inv H2; inv H1; try contradiction.
+      all: apply SISFRAME; intuition subst; (inv H || inv H0); try contradiction.
  - (* jumptable *)
     exploit (run_sem_sstate sfv_frame (Bfctx f2 (bcctx2 ctx)) stIE); eauto.
     + econstructor; eauto.
@@ -262,7 +262,7 @@ Proof.
   - (* Sfinal *) inv MSS; inv GISFV; inv SFV; simpl in *.
     + (* goto *)
       exploit (tr_sis_correct sis (fn_gm f2 pc) (bcctx1 ctx)); eauto.
-      * destruct SIS as (PRE&_&REG&PREINV).
+      * destruct SIS as (PRE&_&REG).
         intro r0; intros. eapply GIOK; intuition try_simplify_someHyps.
         destruct (sis r) eqn:SIS; simpl in *; try_simplify_someHyps.
         ++ intros; rewrite (REG r) in *; congruence.
@@ -275,7 +275,7 @@ Proof.
         ++ simpl; econstructor; eauto.
     + (* call *)
       exploit (tr_sis_correct sis (gi_remove r (fn_gm f2 pc)) (bcctx1 ctx)); eauto.
-       * destruct SIS as (PRE&_&REG&PREINV).
+       * destruct SIS as (PRE&_&REG).
          intro r0; intros. eapply GIOK; intuition try_simplify_someHyps.
          destruct (sis r1) eqn:SIS; simpl in *; try_simplify_someHyps.
          ++ intros; rewrite (REG r1) in *; auto; congruence.
@@ -301,7 +301,7 @@ Proof.
         [ intros r0; intros | intros (SEM & MATCH) ].
         all: specialize RESSOME with r;
              destruct RESSOME as (CLB&GIR); auto; subst;
-             destruct SIS as (PRE&_&REG&PREINV).
+             destruct SIS as (PRE&_&REG).
         * eapply GIOK; intuition try_simplify_someHyps.
           destruct (sis r1) eqn:SIS; simpl in *; try_simplify_someHyps.
           ++ intros; rewrite (REG r1) in *; auto; congruence.
@@ -327,7 +327,7 @@ Proof.
       { exploit (tr_sis_correct sis (fn_gm f2 pc) (bcctx1 ctx)); eauto;
         [ intros r0; intros | intros (SEM & MATCH) ].
         all: destruct RESNONE as (GIFREE&GIR); auto; subst;
-             destruct SIS as (PRE&_&REG&PREINV).
+             destruct SIS as (PRE&_&REG).
         * eapply GIOK; intuition try_simplify_someHyps.
           destruct (sis r) eqn:SIS; simpl in *; try_simplify_someHyps.
           ++ intros; rewrite (REG r) in *; congruence.
@@ -347,7 +347,7 @@ Proof.
              eapply matchgi_update_m; eauto. }
     + (* tailcall *)
       exploit (tr_sis_correct sis gi_empty (bcctx1 ctx)); eauto.
-      * destruct SIS as (PRE&_&REG&PREINV).
+      * destruct SIS as (PRE&_&REG).
         intro r0; intros. eapply GIOK; intuition try_simplify_someHyps.
         destruct (sis r) eqn:SIS; simpl in *; try_simplify_someHyps.
         ++ intros; rewrite (REG r) in *; congruence.
@@ -366,7 +366,7 @@ Proof.
            simpl; repeat (econstructor; eauto).
     + (* return *)
       exploit (tr_sis_correct sis gi_empty (bcctx1 ctx)); eauto.
-      * destruct SIS as (PRE&_&REG&PREINV).
+      * destruct SIS as (PRE&_&REG).
         intro r0; intros. eapply GIOK; intuition try_simplify_someHyps.
         destruct (sis r) eqn:SIS; simpl in *; try_simplify_someHyps.
         ++ intros; rewrite (REG r) in *; congruence.
@@ -382,7 +382,7 @@ Proof.
         ++ simpl; repeat (econstructor; eauto).
     + (* sjumptable *)
       exploit (tr_sis_correct sis gi (bcctx1 ctx)); eauto.
-      * destruct SIS as (PRE&_&REG&PREINV).
+      * destruct SIS as (PRE&_&REG).
         intro r0; intros. eapply GIOK; intuition try_simplify_someHyps.
         destruct (sis r) eqn:SIS; simpl in *; try_simplify_someHyps.
         ++ intros; erewrite (REG r s) in *; congruence.

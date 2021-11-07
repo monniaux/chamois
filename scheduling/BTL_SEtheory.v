@@ -1035,22 +1035,23 @@ End SymbValPreserved.
 Record sistate := 
   { si_pre: iblock_common_context -> Prop;
     si_sreg:> reg -> option sval;
-    si_smem: smem }.
+    si_smem: smem;
+    si_pre_preserved: forall pctx, si_pre (bcctx1 pctx) -> si_pre (bcctx2 pctx)
+  }.
+Local Hint Resolve si_pre_preserved match_gi_preserved: core.
 
 (* Predicate on which (rs, m) is a possible final state after evaluating [st] on ((crs0 ctx), (cm0 ctx)) *)
 Definition sem_sistate ctx (sis: sistate) (rs: regset) (m: mem): Prop :=
   sis.(si_pre) ctx
   /\ eval_smem ctx sis.(si_smem) = Some m
   /\ match_gi ctx sis rs
-  /\ (forall pctx, sis.(si_pre) (bcctx1 pctx) -> sis.(si_pre) (bcctx2 pctx))
 .
 
 Lemma sem_sistate_preserved ctx sis rs m:
   sem_sistate (bcctx1 ctx) sis rs m -> sem_sistate (bcctx2 ctx) sis rs m.
 Proof.
-   intros (PRE & MEM & REG); constructor; intuition eauto.
-   + erewrite <- smem_eval_preserved; eauto.
-   + eapply match_gi_preserved; eauto.
+   intros (PRE & MEM & REG); repeat split; eauto.
+   erewrite <- smem_eval_preserved; eauto.
 Qed.
 
 Fixpoint lmap_sv {A} (sreg: A -> option sval) (l: list A): option list_sval :=
@@ -1168,7 +1169,7 @@ Lemma sexec_final_sfv_correct (ctx: iblock_function_context) stk i sis t rs m s 
   sexec_final_sfv i sis = Some sfv ->
   sem_sfval ctx stk sfv rs m t s.
 Proof.
-  intros (PRE&MEM&REG&PREINV).
+  intros (PRE&MEM&REG).
   destruct 1; subst; simpl; intros; intuition eauto;
   try_simplify_someHyps; repeat autodestruct; try_simplify_someHyps.
   + (* Bcall *) 
@@ -1222,7 +1223,7 @@ Lemma sexec_final_sfv_exact (ctx: iblock_function_context) stk i sis t rs m s sf
   sem_sfval ctx stk sfv rs m t s
   -> final_step (cge ctx) stk (cf ctx) (csp ctx) rs m i t s.
 Proof.
-  intros (PRE&MEM&REG&PREINV) SEXEC LAST.
+  intros (PRE&MEM&REG) SEXEC LAST.
   destruct i; simpl in *; try_simplify_someHyps;
   repeat autodestruct; try_simplify_someHyps; intros; inv LAST; eauto.
   + (* Breturn Some *)
@@ -1258,22 +1259,27 @@ Qed.
 (** * symbolic execution of basic instructions *)
 
 (* TODO: à renommer en sis_source ? *)
-Definition sis_init gi: sistate 
+Program Definition sis_init gi: sistate 
  := {| si_pre:= gi_ok gi ; si_sreg:= fun r => Some (fSinput r); si_smem:= fSinit |}.
+Obligation 1.
+  unfold gi_ok in *. intros; erewrite <- eval_sval_preserved; eauto.
+Qed.
 
 Lemma sis_init_correct gi ctx:
   gi_ok gi ctx -> 
   sem_sistate ctx (sis_init gi) (crs0 ctx) (cm0 ctx).
 Proof.
   unfold sis_init, sem_sistate, match_gi; simpl; intuition eauto.
-  - try_simplify_someHyps; eauto.
-  - unfold gi_ok in *. intros; erewrite <- eval_sval_preserved; eauto.
+  try_simplify_someHyps; eauto.
 Qed.
 
-Definition set_sreg (r:reg) (sv:sval) (sis:sistate): sistate :=
+Program Definition set_sreg (r:reg) (sv:sval) (sis:sistate): sistate :=
   {| si_pre:=(fun ctx => (forall sv, sis r = Some sv -> eval_sval ctx sv <> None) /\ (sis.(si_pre) ctx));
      si_sreg:=fun y => if Pos.eq_dec r y then Some sv else sis y;
      si_smem:= sis.(si_smem)|}.
+Obligation 1.
+  intuition eauto. exploit H; eauto. rewrite eval_sval_preserved. auto.
+Qed.
 
 Lemma set_sreg_correct ctx dst sv sis (rs rs': regset) m:
   sem_sistate ctx sis rs m -> 
@@ -1281,12 +1287,11 @@ Lemma set_sreg_correct ctx dst sv sis (rs rs': regset) m:
   (forall r, build_frame sis r -> r <> dst -> rs'#r = rs#r) ->
   sem_sistate ctx (set_sreg dst sv sis) rs' m.
 Proof.
-  unfold sem_sistate, match_gi, set_sreg; intros (PRE&MEM&REG&PREINV) NEW OLD; simpl.
+  unfold sem_sistate, match_gi, set_sreg; intros (PRE&MEM&REG) NEW OLD; simpl.
   intuition.
   - clear NEW; erewrite REG in *; eauto. congruence.
   - destruct (Pos.eq_dec dst r); try_simplify_someHyps; eauto.
     intros; clear NEW. erewrite REG; eauto. rewrite OLD; eauto.
-  - eapply H0 in H. contradiction. rewrite eval_sval_preserved. auto.
 Qed.
 
 Lemma set_sreg_TRIV_alive ctx dst sv sis rs m
@@ -1321,7 +1326,7 @@ Lemma sexec_op_correct ctx op args dst sis sis' rs m v
 Proof.
   unfold sexec_op; autodestruct; try_simplify_someHyps.
   intros; eapply set_sreg_correct; eauto.
-  - simpl. destruct SIS as (PRE&MEM&REG&PREINV).
+  - simpl. destruct SIS as (PRE&MEM&REG).
     rewrite Regmap.gss; simpl; auto.
     erewrite eval_lmap_sv; simpl; eauto.
     try_simplify_someHyps.
@@ -1353,32 +1358,34 @@ Proof.
   unfold sexec_load; autodestruct; try_simplify_someHyps.
   intros; inv HLOAD; eapply set_sreg_correct; eauto.
   2,4: intros; rewrite Regmap.gso; auto.
-  - simpl. destruct SIS as (PRE&MEM&REG&PREINV).
+  - simpl. destruct SIS as (PRE&MEM&REG).
     destruct trap; rewrite Regmap.gss; simpl; auto;
     erewrite eval_lmap_sv; simpl; eauto;
     try_simplify_someHyps.
     intros. rewrite LOAD; auto.
-  - simpl. destruct SIS as (PRE&MEM&REG&PREINV).
+  - simpl. destruct SIS as (PRE&MEM&REG).
     rewrite Regmap.gss; simpl; auto.
     erewrite eval_lmap_sv; simpl; eauto.
     rewrite MEM; simpl. autodestruct. rewrite LOAD; auto.
 Qed.
 
-Definition set_smem (sm:smem) (sis:sistate): sistate :=
+Program Definition set_smem (sm:smem) (sis:sistate): sistate :=
   {| si_pre:=(fun ctx => eval_smem ctx sis.(si_smem) <> None /\ (sis.(si_pre) ctx));
      si_sreg:= sis.(si_sreg);
      si_smem:= sm |}.
+Obligation 1.
+  intuition eauto. rewrite smem_eval_preserved in *; congruence.
+Qed.
 
 Lemma set_smem_correct ctx sm sis rs m m':
   sem_sistate ctx sis rs m ->
   (eval_smem ctx sm = Some m') ->
   sem_sistate ctx (set_smem sm sis) rs m'.
 Proof.
-  intros (PRE&MEM&REG&PREINV) NEW.
+  intros (PRE&MEM&REG) NEW.
   unfold sem_sistate; simpl.
   intuition.
-  - rewrite MEM in *; congruence.
-  - rewrite smem_eval_preserved in H0; congruence.
+  rewrite MEM in *; congruence.
 Qed.
 
 Definition sexec_store chunk addr args src (sis: sistate): option sistate :=
@@ -1405,7 +1412,7 @@ Lemma sexec_store_correct ctx chunk addr args src sis sis' rs m m' a
 Proof.
   unfold sexec_store; repeat autodestruct; try_simplify_someHyps.
   intros; eapply set_smem_correct; eauto.
-  destruct SIS as (PRE&MEM&REG&PREINV).
+  destruct SIS as (PRE&MEM&REG).
   simpl. erewrite eval_lmap_sv; simpl; eauto.
   try_simplify_someHyps.
   intros; erewrite REG; eauto.
@@ -1416,7 +1423,7 @@ Lemma eval_scondition_eq ctx cond args sis rs m lsv
   (ARGS: lmap_sv sis args = Some lsv)
   :eval_scondition ctx cond lsv = eval_condition cond rs ## args m.
 Proof.
-  destruct SIS as (PRE&MEM&REG&PREINV); unfold eval_scondition; simpl.
+  destruct SIS as (PRE&MEM&REG); unfold eval_scondition; simpl.
   erewrite eval_lmap_sv; simpl; eauto.
   eapply cond_valid_pointer_eq; eauto.
 Qed.
@@ -1607,8 +1614,8 @@ Lemma sem_sistate_determ ctx sis rs1 m1 rs2 m2:
   /\ m1 = m2.
 Proof.
   intros H1 H2.
-  destruct H1 as (_&MEM1&REG1&PREINV1).
-  destruct H2 as (_&MEM2&REG2&PREINV2); simpl in *.
+  destruct H1 as (_&MEM1&REG1).
+  destruct H2 as (_&MEM2&REG2); simpl in *.
   intuition try congruence.
   intros r. unfold build_frame. destruct (sis r) eqn: EQ; try congruence.
   cut (Some rs2 # r = Some rs1#r).
@@ -1627,7 +1634,7 @@ Lemma sem_sistate_exclude_abort ctx sis rs m:
   abort_sistate ctx sis ->
   False.
 Proof.
-  intros (PRE&MEM&REG&PREINV); simpl in *.
+  intros (PRE&MEM&REG); simpl in *.
   intros [ABORT1 | [ABORT2 | (r & sv & FRAME & REG2)]]; try congruence.
   erewrite REG in *; eauto. congruence.
 Qed.
@@ -1720,7 +1727,7 @@ Proof.
   unfold sexec_op; autodestruct.
   simpl; try_simplify_someHyps.
   intros; eapply set_sreg_abort; try eassumption.
-  simpl. destruct SIS as (PRE&MEM&REG&PREINV).
+  simpl. destruct SIS as (PRE&MEM&REG).
   erewrite eval_lmap_sv; simpl; eauto.
   erewrite op_valid_pointer_eq; eauto.
 Qed.
@@ -1733,7 +1740,7 @@ Proof.
   unfold sexec_load; autodestruct.
   simpl; try_simplify_someHyps.
   intros; eapply set_sreg_abort; eauto.
-  simpl. destruct SIS as (PRE&MEM&REG&PREINV).
+  simpl. destruct SIS as (PRE&MEM&REG).
   erewrite eval_lmap_sv; simpl; eauto.
   try_simplify_someHyps.
   intros; autodestruct; try_simplify_someHyps.
@@ -1757,7 +1764,7 @@ Proof.
   unfold sexec_store; repeat autodestruct. 
   simpl in *; intuition; try_simplify_someHyps.
   intros; eapply set_smem_abort; eauto.
-  simpl. destruct SIS as (PRE&MEM&REG&PREINV).
+  simpl. destruct SIS as (PRE&MEM&REG).
   erewrite eval_lmap_sv; simpl; eauto.
   try_simplify_someHyps.
   intros; erewrite REG; eauto. 
@@ -1930,12 +1937,12 @@ Record si_ok ctx (sis: sistate): Prop := {
 Lemma sem_si_ok ctx sis rs m:
   sem_sistate ctx sis rs m ->  si_ok ctx sis.
 Proof.
-  intros (PRE&MEM&REG&PREINV).
+  intros (PRE&MEM&REG).
   econstructor; eauto || congruence.
 Qed.
 
 (* TODO: rename this with a clearer name, like "sis_target" ? *)
-Definition tr_sis_init (gi: glueinv): sistate :=
+Program Definition tr_sis_init (gi: glueinv): sistate :=
   {| si_pre := fun ctx => True;
      si_sreg := gi;
      si_smem := fSinit 
@@ -2008,11 +2015,16 @@ Proof eval_map_gi_correct ctx (sv_subst sis.(si_smem) sis) gi sv r.
 Definition eval_osv ctx (osv: option sval): option val :=
   SOME sv' <- osv IN eval_sval ctx sv'.
 
-Definition tr_sis (sis: sistate) (gi: glueinv): sistate :=
+Program Definition tr_sis (sis: sistate) (gi: glueinv): sistate :=
   {| si_pre := fun ctx => (sis.(si_pre) ctx /\ forall r, eval_osv ctx (sis r) <> None);  (* cf tr_sis de kvx_work *) 
      si_sreg := fun r => SOME sv <- gi r IN Some (sv_subst sis.(si_smem) sis sv); 
      si_smem := sis.(si_smem) |}.
-
+Obligation 1.
+  intuition eauto.
+  apply (H0 r).
+  destruct (sis r) eqn: X; simpl in *; try congruence.
+  rewrite eval_sval_preserved; eauto.
+Qed.
 
 Lemma tr_sis_correct_pre sis (gi: glueinv) ctx rs m
   (SIS: sem_sistate ctx sis rs m)
@@ -2020,7 +2032,7 @@ Lemma tr_sis_correct_pre sis (gi: glueinv) ctx rs m
   : si_pre (tr_sis sis gi) ctx.
 Proof.
   unfold tr_sis_init, sem_sistate, build_frame, match_gi in *; simpl in *.
-  simpl; destruct SIS as (PRE&_&REG&PREINV); intuition eauto.
+  simpl; destruct SIS as (PRE&_&REG); intuition eauto.
   destruct (sis r) eqn: SISr; simpl in *; intuition eauto.
   erewrite REG in *; eauto. congruence.
 Qed.
@@ -2048,14 +2060,12 @@ Lemma tr_sis_correct sis (gi: glueinv) ctx rs m
 Proof.
   exploit (tr_sis_correct_pre sis gi); eauto.
   unfold tr_sis_init, sem_sistate, build_frame, match_gi in *; simpl in *.
-  simpl; destruct SIS as (PRE&MEM&REG&PREINV); intuition eauto.
+  simpl; destruct SIS as (PRE&MEM&REG); intuition eauto.
   * destruct (gi r) eqn: GIr; simpl in *; try_simplify_someHyps.
     intros; erewrite eval_subst_gi_correct; eauto.
     try_simplify_someHyps.
     autodestruct.
     intros; exploit GI_DONT_TRAP; intuition eauto.
-  * unfold eval_osv in *. specialize H3 with r.
-    destruct (sis r); try rewrite eval_sval_preserved in H3; congruence.
   * erewrite eval_subst_gi_correct; eauto.
     intros; generalize (GI_DONT_TRAP r sv).
     exploit (sv_subst_correct ctx sis.(si_smem) sis sv rs); eauto.

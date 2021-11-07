@@ -210,7 +210,7 @@ Proof.
   intros ROK1.
   exploit ris_simu_ok_preserv; eauto.
   intros SOK2.
-  destruct SEM as (PRE & SMEM & SREG & PRESERV).
+  destruct SEM as (PRE & SMEM & SREG).
   exploit ris_simu_match_gi_preserv; eauto.
   { erewrite ris_refines_match_gi; eauto. }
   intros (rs2 & MATCH & EQLIVE).
@@ -219,12 +219,26 @@ Proof.
   + erewrite <- MEM_EQ, <- SIMU_MEM; eauto.
     erewrite MEM_EQ; eauto.
   + erewrite <- ris_refines_match_gi; eauto.
-  + admit. (* SERIOUS ISSUE: needs to change BTL_SEtheory ! *)
   + intros; eapply eqlive_reg_monotonic; eauto.
     intros; erewrite ris_refines_build_frame; eauto.
-Admitted.
+Qed.
 
-(*
+Lemma ris_simu_correct_build_frame ris1 ris2 ctx sis1 sis2: 
+  ris_simu ris1 ris2 ->
+  ris_refines ctx ris1 sis1 ->
+  ris_refines ctx ris2 sis2 ->
+  ris_ok ctx ris1 ->
+  forall r, build_frame sis1 r -> build_frame sis2 r.
+Proof.
+  intros RIS REF1 REF2 ROK1.
+  exploit ris_simu_ok_preserv; eauto.
+  intros ROK2 r.
+  erewrite <- ris_refines_build_frame; eauto.
+  erewrite <- (ris_refines_build_frame ctx ris2 sis2); eauto.
+  destruct (ris1 r) eqn: X; auto.
+  erewrite SIMU_REG in X; eauto.
+  try_simplify_someHyps.
+Qed.
 
 Inductive optrsv_refines ctx: (option sval) -> (option sval) -> Prop :=
   | RefSome rsv sv
@@ -270,10 +284,10 @@ Definition rfv_simu (rfv1 rfv2: sfval): Prop := rfv1 = rfv2.
 
 Local Hint Resolve eval_sval_preserved list_sval_eval_preserved smem_eval_preserved eval_list_builtin_sval_preserved: core.
 
-Lemma rvf_simu_correct gm rfv1 rfv2 (ctx: simu_proof_context gm) sfv1 sfv2: 
+Lemma rvf_simu_correct rfv1 rfv2 ctx sfv1 sfv2: 
   rfv_simu rfv1 rfv2 ->
-  rfv_refines (bcctx1 ctx) rfv1 sfv1 ->
-  rfv_refines (bcctx2 ctx) rfv2 sfv2 ->
+  rfv_refines ctx rfv1 sfv1 ->
+  rfv_refines ctx rfv2 sfv2 ->
   sfv_simu ctx sfv1 sfv2.
 Proof.
 Admitted. (*
@@ -340,32 +354,32 @@ Inductive rst_simu: rstate -> rstate -> Prop :=
 
 Lemma rst_simu_lroutcome rst1 rst2:
    rst_simu rst1 rst2 ->
-   forall gm (ctx: simu_proof_context gm) ris1 rfv1,
-   get_routcome (bcctx1 ctx) rst1 = Some (rout ris1 rfv1) ->
-   exists ris2 rfv2, get_routcome (bcctx2 ctx) rst2 = Some (rout ris2 rfv2) /\ ris_simu ris1 ris2 /\ rfv_simu rfv1 rfv2.
+   forall ctx ris1 rfv1,
+   get_routcome ctx rst1 = Some (rout ris1 rfv1) ->
+   exists ris2 rfv2, get_routcome ctx rst2 = Some (rout ris2 rfv2) /\ ris_simu ris1 ris2 /\ rfv_simu rfv1 rfv2.
 Proof.
-  induction 1; simpl; intros gm ctx lris1 lrfv1 ROUT; try_simplify_someHyps.
-  erewrite <- eval_scondition_preserved.
+  induction 1; simpl; intros ctx lris1 lrfv1 ROUT; try_simplify_someHyps.
   autodestruct.
   destruct b; simpl; auto.
 Qed.
 
-Inductive rst_refines ctx: rstate -> sstate -> Prop :=
+Inductive rst_refines (input_init: bool) ctx: rstate -> sstate -> Prop :=
   | Reffinal ris sis rfv sfv
       (RIS: ris_refines ctx ris sis)
+      (RIS_init: ris_input_init ris = input_init)
       (RFV: ris_ok ctx ris -> rfv_refines ctx rfv sfv)
-      : rst_refines ctx (Rfinal ris rfv) (Sfinal sis sfv)
+      : rst_refines input_init ctx (Rfinal ris rfv) (Sfinal sis sfv)
   | Refcond rcond cond rargs args rifso rifnot ifso ifnot
       (RCOND: eval_scondition ctx rcond rargs = eval_scondition ctx cond args)
-      (REFso: eval_scondition ctx rcond rargs = Some true -> rst_refines ctx rifso ifso)
-      (REFnot: eval_scondition ctx rcond rargs = Some false -> rst_refines ctx rifnot ifnot)
-      : rst_refines ctx (Rcond rcond rargs rifso rifnot) (Scond cond args ifso ifnot)
+      (REFso: eval_scondition ctx rcond rargs = Some true -> rst_refines input_init ctx rifso ifso)
+      (REFnot: eval_scondition ctx rcond rargs = Some false -> rst_refines input_init ctx rifnot ifnot)
+      : rst_refines input_init ctx (Rcond rcond rargs rifso rifnot) (Scond cond args ifso ifnot)
   | Refabort
-      : rst_refines ctx Rabort Sabort
+      : rst_refines input_init ctx Rabort Sabort
   .
 
-Lemma rst_refines_outcome_up ctx rst st:
-   rst_refines ctx rst st ->
+Lemma rst_refines_outcome_up input_init ctx rst st:
+   rst_refines input_init ctx rst st ->
    forall ris rfv,
    get_routcome ctx rst = Some (rout ris rfv) ->
    exists sis sfv, get_soutcome ctx st = Some (sout sis sfv) /\ ris_refines ctx ris sis /\ (ris_ok ctx ris -> rfv_refines ctx rfv sfv).
@@ -376,8 +390,8 @@ Proof.
   destruct b; simpl; auto.
 Qed.
 
-Lemma rst_refines_outcome_okpreserv ctx rst st:
-   rst_refines ctx rst st ->
+Lemma rst_refines_outcome_okpreserv input_init ctx rst st:
+   rst_refines input_init ctx rst st ->
    forall sis sfv,
    get_soutcome ctx st = Some (sout sis sfv) ->
    exists ris rfv, get_routcome ctx rst = Some (rout ris rfv) /\ ris_refines ctx ris sis /\ (ris_ok ctx ris -> rfv_refines ctx rfv sfv).
@@ -390,11 +404,12 @@ Qed.
 
 Local Hint Resolve ris_simu_correct rvf_simu_correct: core.
 
-Lemma rst_simu_correct gm (ctx: simu_proof_context gm) rst1 rst2 st1 st2
+(* NB: b1 and b2 are no relevant below, because there is already a similar condition in rst_simu *)
+Lemma rst_simu_correct b1 b2 ctx rst1 rst2 st1 st2 
    (SIMU: rst_simu rst1 rst2)
-   (REF1: forall sis sfv, get_soutcome (bcctx1 ctx) st1 = Some (sout sis sfv) -> si_ok (bcctx1 ctx) sis -> rst_refines (bcctx1 ctx) rst1 st1)
-   (REF2: forall ris rfv, get_routcome (bcctx2 ctx) rst2 = Some (rout ris rfv) -> ris_ok (bcctx2 ctx) ris -> rst_refines (bcctx2 ctx) rst2 st2)
-   :lessdead_sstates ctx st1 st2.
+   (REF1: forall sis sfv, get_soutcome ctx st1 = Some (sout sis sfv) -> si_ok ctx sis -> rst_refines b1 ctx rst1 st1)
+   (REF2: forall ris rfv, get_routcome ctx rst2 = Some (rout ris rfv) -> ris_ok ctx ris -> rst_refines b2 ctx rst2 st2)
+   :match_sexec_live ctx st1 st2.
 Proof.
   intros sis1 sfv1 SOUT OK1.
   exploit REF1; eauto.
@@ -406,13 +421,13 @@ Proof.
   exploit rst_simu_lroutcome; eauto.
   intros (ris2 & rfv2 & ROUT2 & SIMUI & SIMUF). clear ROUT1.
   exploit ris_simu_ok_preserv; eauto.
-  clear OK1. intros OK2.
+  intros OK2.
   exploit REF2; eauto. clear REF2; intros REF2.
   exploit rst_refines_outcome_up; eauto.
   intros (sis2 & sfv2 & SOUT & REFI2 & REFF2).
-  do 3 eexists; repeat (split; eauto).
-  unfold match_gi.
-Admitted.
+  exists sis2; exists sfv2; repeat (split; eauto).
+  intros; eapply ris_simu_correct_build_frame; eauto.
+Qed.
 
 (** * Properties of the (abstract) operators involved in symbolic execution *)
 
@@ -424,6 +439,7 @@ Proof.
   intuition eauto.
 Qed.
 
+(* SUITE A REVOIR 
 Lemma ok_set_sreg ctx r sv sis:
   si_ok ctx (set_sreg r sv sis)
   <-> (si_ok ctx sis /\ eval_sval ctx sv <> None).
