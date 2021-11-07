@@ -350,7 +350,13 @@ Qed.
 
 (** * A theory of build_frame and eqlive_reg *) 
 
-Local Notation "'alive' o" := (o = None -> False) (at level 0).
+Module AliveNotation.
+
+Notation "'alive' o" := (o = None -> False) (at level 0).
+
+End AliveNotation.
+Import AliveNotation.
+
 
 Definition build_frame {A} (gi: reg -> option A) (r: reg): Prop := alive (gi r).
 

@@ -23,7 +23,7 @@ Record ristate :=
     ris_smem:> smem;
     (** For the values in registers:
         1) we store a list of sval evaluations
-        2) we encode the symbolic regset by a PTree + a boolean indicating the default sval
+        2) we encode the symbolic regset by a PTree + a boolean indicating the default option sval
         See [ris_sreg_get] below.
      *)
     ris_input_init: bool;
@@ -61,7 +61,7 @@ Record ris_ok ctx (ris: ristate) : Prop := {
 }.
 Local Hint Resolve OK_RMEM OK_RREG: core.
 Local Hint Constructors ris_ok: core.
-(*
+
 (**
    NOTE that this refinement relation *cannot* be decomposed into a abstraction function of type 
    ristate -> sistate & an equivalence relation on istate.
@@ -84,57 +84,147 @@ Local Hint Constructors ris_ok: core.
   would be really simpler.
 
 *)
+
+
+Import AliveNotation.
+
 Record ris_refines ctx (ris: ristate) (sis: sistate): Prop := {
   OK_EQUIV: si_ok ctx sis <-> ris_ok ctx ris;
   MEM_EQ: ris_ok ctx ris ->  eval_smem ctx ris.(ris_smem) = eval_smem ctx sis.(si_smem);
-  REG_EQ: ris_ok ctx ris -> forall r, eval_sval ctx (ris r) = eval_sval ctx (sis r)
+  ALIVE_EQ: ris_ok ctx ris -> forall r, ris r = None <-> sis r = None;
+  REG_EQ: ris_ok ctx ris -> forall r, eval_osv ctx (ris r) = eval_osv ctx (sis r)
 }.
 Local Hint Resolve OK_EQUIV MEM_EQ REG_EQ: core.
 Local Hint Constructors ris_refines: core.
+Local Hint Unfold build_frame: core.
+Local Hint Resolve build_frame_intro: core.
+
+Lemma eval_osv_match_gi ctx gi1 gi2:
+  (forall r, gi1 r = None -> gi2 r = None) ->
+  (forall r, eval_osv ctx (gi1 r) = eval_osv ctx (gi2 r)) ->
+  forall rs, match_gi ctx gi1 rs -> match_gi ctx gi2 rs.
+Proof.
+  unfold match_gi; intros ALIVE EVAL rs MATCH r sv H.
+  generalize (EVAL r); intros EVALr; try_simplify_someHyps.
+  intros; rewrite <- EVALr.
+  unfold eval_osv; autodestruct; simpl in *; try_simplify_someHyps.
+  intros; exploit ALIVE; eauto. congruence.
+Qed.
+
+Lemma ris_refines_build_frame ctx ris sis:
+  ris_refines ctx ris sis ->
+  ris_ok ctx ris -> 
+  forall r, (build_frame ris r) <-> (build_frame sis r).
+Proof.
+  unfold build_frame; intros REF OK r. erewrite ALIVE_EQ; eauto; intuition.
+Qed.
+
+Lemma ris_TRIV_alive ris:
+  ris_input_init ris = true -> forall r, build_frame ris r.
+Proof.
+  unfold build_frame, ris_sreg_get; intros INIT r. rewrite INIT.
+  autodestruct.
+Qed.
+
+Lemma ris_refines_match_gi ctx ris sis:
+  ris_refines ctx ris sis ->
+  ris_ok ctx ris ->
+  forall rs, match_gi ctx ris rs <-> match_gi ctx sis rs.
+Proof.
+  intros REF OK0 rs. split; eapply eval_osv_match_gi.
+  - intros; erewrite <- ALIVE_EQ; eauto.
+  - intros; erewrite REG_EQ; eauto.
+  - intros; erewrite ALIVE_EQ; eauto.
+  - intros; erewrite REG_EQ; eauto.
+Qed.
+
+Lemma ris_refines_ok ctx ris sis:
+  ris_refines ctx ris sis ->
+  ris_ok ctx ris ->
+  gi_ok ris ctx.
+Proof.
+  intros REF OK0 r sv H1 H2.
+  exploit REG_EQ; eauto. 
+  erewrite H1; simpl.
+  generalize OK0.
+  erewrite <- OK_EQUIV; eauto.
+  erewrite H2. intros;  destruct (sis r) eqn: SISr; simpl in *; try congruence.
+  + exploit OK_SREG; eauto.
+  + erewrite <- ALIVE_EQ in SISr; eauto. congruence.
+Qed.
+Local Hint Resolve ris_refines_ok: core.
 
 Record ris_simu ris1 ris2: Prop := {
   SIMU_FAILS: forall sv, List.In sv ris2.(ok_rsval) -> List.In sv ris1.(ok_rsval);
   SIMU_MEM: ris1.(ris_smem) = ris2.(ris_smem);
-  SIMU_REG: forall r, ris1 r = ris2 r
+  SIMU_INIT: ris2.(ris_input_init) = false; (* simulation is only tested on targets !*)
+  SIMU_REG: forall r, alive (ris1 r) -> ris1 r = ris2 r  (* simulation only on live variables *)
 }.
 Local Hint Resolve SIMU_FAILS SIMU_MEM SIMU_REG: core.
 Local Hint Constructors ris_simu: core.
 Local Hint Resolve sge_match: core.
 
-Lemma ris_simu_ok_preserv gm ris1 ris2 (ctx:simu_proof_context gm):
-  ris_simu ris1 ris2 -> ris_ok (bcctx1 ctx) ris1 -> ris_ok (bcctx2 ctx) ris2.
+
+(* NB: this lemma should only need to work on iblock_common_context, 
+       because now, the simulation is tested only in the target context ! *)
+Lemma ris_simu_ok_preserv ris1 ris2 ctx:
+  ris_simu ris1 ris2 -> ris_ok ctx ris1 -> ris_ok ctx ris2.
 Proof.
   intros SIMU OK; econstructor; eauto.
-  - erewrite <- SIMU_MEM; eauto.
-    erewrite <- smem_eval_preserved; eauto.
-  - intros; erewrite <- eval_sval_preserved; eauto.
+  erewrite <- SIMU_MEM; eauto.
 Qed.
 
-(*
-
-Lemma ris_simu_correct gm ris1 ris2 (ctx:simu_proof_context gm) sis1 sis2: 
+Lemma ris_simu_match_gi_preserv ris1 ris2 ctx rs:
   ris_simu ris1 ris2 ->
-  ris_refines (bcctx1 ctx) ris1 sis1 ->
-  ris_refines (bcctx2 ctx) ris2 sis2 ->
+  gi_ok ris2 ctx ->
+  match_gi ctx ris1 rs -> 
+  exists rs', match_gi ctx ris2 rs' /\ eqlive_reg (build_frame ris1) rs rs'.
+Proof.
+  intros SIMU OK MATCH.
+  exists (eval_map_gi ctx (fun x => x) ris2.(ris_sreg)); split.
+  + intros r sv H. generalize H. unfold ris_sreg_get.
+    erewrite SIMU_INIT; eauto.
+    autodestruct; try_simplify_someHyps.
+    intros; erewrite eval_map_gi_correct; eauto.
+    autodestruct.
+    intros; exploit OK; eauto. intuition.
+  + unfold build_frame; intros r H.
+    exploit SIMU_REG; eauto.
+    destruct (ris1 r) eqn: X; try congruence.
+    unfold ris_sreg_get.
+    erewrite SIMU_INIT; eauto.
+    autodestruct; try_simplify_someHyps.
+    intros; erewrite eval_map_gi_correct; eauto.
+    erewrite MATCH; eauto.
+Qed.
+
+Lemma ris_simu_correct ris1 ris2 ctx sis1 sis2: 
+  ris_simu ris1 ris2 ->
+  ris_refines ctx ris1 sis1 ->
+  ris_refines ctx ris2 sis2 ->
   sistate_simu ctx sis1 sis2.
 Proof.
-Admitted. (*
   intros RIS REF1 REF2 rs m SEM.
   exploit sem_si_ok; eauto.
   erewrite OK_EQUIV; eauto.
   intros ROK1.
   exploit ris_simu_ok_preserv; eauto.
-  intros ROK2. generalize ROK2; erewrite <- OK_EQUIV; eauto.
   intros SOK2.
-  destruct SEM as (PRE & SMEM & SREG).
-  unfold sem_sistate; intuition eauto.
+  destruct SEM as (PRE & SMEM & SREG & PRESERV).
+  exploit ris_simu_match_gi_preserv; eauto.
+  { erewrite ris_refines_match_gi; eauto. }
+  intros (rs2 & MATCH & EQLIVE).
+  exists rs2; unfold sem_sistate; repeat split.
+  + eapply OK_EQUIV; eauto.
   + erewrite <- MEM_EQ, <- SIMU_MEM; eauto.
-    erewrite <- smem_eval_preserved; eauto.
     erewrite MEM_EQ; eauto.
-  + erewrite <- REG_EQ, <- SIMU_REG; eauto.
-    erewrite <- eval_sval_preserved; eauto.
-    erewrite REG_EQ; eauto.
-             Qed.*)
+  + erewrite <- ris_refines_match_gi; eauto.
+  + admit. (* SERIOUS ISSUE: needs to change BTL_SEtheory ! *)
+  + intros; eapply eqlive_reg_monotonic; eauto.
+    intros; erewrite ris_refines_build_frame; eauto.
+Admitted.
+
+(*
 
 Inductive optrsv_refines ctx: (option sval) -> (option sval) -> Prop :=
   | RefSome rsv sv
@@ -755,4 +845,4 @@ Proof.
     constructor.
   + intros; eapply rexec_correct2; eauto.
    Qed.*)
-*) *)
+*)
