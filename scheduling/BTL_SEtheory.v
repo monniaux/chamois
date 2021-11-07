@@ -18,10 +18,6 @@ Record iblock_common_context := Bcctx {
   cm0: mem         (** initial memory state *)
 }.
 
-Scheme sval_mut := Induction for sval Sort Prop
-with list_sval_mut := Induction for list_sval Sort Prop
-with smem_mut := Induction for smem Sort Prop.
-
 (** "fake" smart-constructors using an [unknown_hid] instead of the one provided by hash-consing.
 These smart-constructors are those used in the abstract model of symbolic execution.
 They will also appear in the implementation of rewriting rules (in order to avoid hash-consing handling 
@@ -115,33 +111,8 @@ Proof.
   intros H; induction l as [|r l]; simpl; repeat autodestruct; auto.
 Qed.
 
-
-Definition gi_empty: glueinv := (@PTree.empty _).
-
-Definition gi_remove (r: reg) (gi: glueinv): glueinv :=
-  PTree.remove r gi.
-
-(* not useful ?
-Lemma gi_gro gi r1 r2:
-  r1 <> r2 -> ((gi_remove r1 gi) r2) = (gi r2).
-Proof.
-  unfold gi_apply, gi_remove.
-  intros; rewrite PTree.gro; auto.
-Qed.
-*)
-
 (** The semantics of GIs.
 *)
-
-Definition gm_apply (gm: gluemap) (pc: node) :=
-  match gm!pc with
-  | Some gi => gi
-  | _ => gi_empty  (* by default: the gi is empty *)
-  end.
-Coercion gm_apply: gluemap >-> Funclass.
-
-Definition gi_apply (gi: glueinv) r: option sval := gi!r.
-Coercion gi_apply: glueinv >-> Funclass.
 
 Definition match_gi ctx (gi: reg -> option sval) (rs: regset): Prop :=
   forall r sv, gi r=Some sv -> eval_sval ctx sv = Some (rs#r).
@@ -190,45 +161,14 @@ Qed.
 
 Local Hint Resolve match_gi_ok: core.
 
-
-(* gluing invariant at the function entry-point:
-   should only contain liveness information.
-*)
-Definition only_live_input (r: reg) (osv: option sval): Prop :=
-  forall sv, osv = Some sv-> sv = fSinput r.
-
-Definition only_liveness (gi: glueinv): Prop :=
-  forall r, only_live_input r (gi r).
-
 Lemma only_liveness_match_gi ctx gi 
   (ONLY: only_liveness gi):
   match_gi ctx gi (crs0 ctx).
 Proof.
   intros r sv EQ.
-  rewrite (ONLY r sv); simpl; eauto.
+  exploit ONLY; eauto.
+  intros X; inv X. simpl; auto.
 Qed.
-
-
-Fixpoint svfree (sv: sval) (r:reg): Prop :=
-  match sv with
-  | Sinput r' _ => r <> r'
-  | Sop _ l _ =>
-     lsvfree l r
-  | Sload sm _ _ _ lsv _ =>
-     smfree sm r /\ lsvfree lsv r
-  end
-with lsvfree (lsv: list_sval) (r: reg): Prop :=
-  match lsv with
-  | Snil _ => True
-  | Scons sv lsv' _ =>
-    svfree sv r /\ lsvfree lsv' r
-  end
-with smfree (sm: smem) (r: reg): Prop :=
-  match sm with
-  | Sinit _ => True
-  | Sstore sm _ _ lsv srce _ =>
-     smfree sm r /\ lsvfree lsv r /\ svfree srce r
-  end.
 
 Lemma svfree_preserv ge sp rs1 rs2 m r sv
   (EQREGS: forall r0, r0 <> r -> rs1#r0 = rs2#r0):
@@ -244,26 +184,9 @@ Proof.
   + intros (SMF & LSVF & SVF). rewrite IHsv, IHsv0, IHsv1; auto.
 Qed.
 
-
-(* TODO: useful ? *)
-
-Scheme sval_mutT := Induction for sval Sort Type
-with list_sval_mutT := Induction for list_sval Sort Type
-with smem_mutT := Induction for smem Sort Type.
-
-Lemma svfree_dec sv r: { svfree sv r } + { ~(svfree sv r) }.
-Proof.
-  induction sv using sval_mutT with (P0 := fun lsv =>  { lsvfree lsv r } + { ~lsvfree lsv r })
-  (P1 := fun sm => { smfree sm r } + { ~smfree sm r } ); simpl in *; intuition auto.
-  destruct (Pos.eq_dec r r0); auto.
-Qed.
-
-Definition gifree (gi: glueinv) (res: reg): Prop :=
-  forall r sv, (gi!r) = Some sv -> svfree sv res.
-
 Lemma matchgi_update_r ge sp rs1 rs2 m res (gi: glueinv)
    (FREE: gifree (gi_remove res gi) res)
-   (ONLYLIVEr: only_live_input res (gi!res))
+   (ONLYLIVEr: forall sv, gi!res = Some sv -> only_live_input res sv)
    (MATCH: match_gi (Bcctx ge sp rs1 m) (gi_remove res gi) rs2)
    :
     forall v, match_gi (Bcctx ge sp (rs1#res <- v) m) gi (rs2#res <- v).
@@ -273,7 +196,8 @@ Proof.
   destruct (Pos.eq_dec res r) as [EQ|DIFF].
   + subst.
     rewrite PMap.gss.
-    intros sv EQ; rewrite ONLYLIVEr; simpl; auto.
+    intros sv EQ; exploit ONLYLIVEr; simpl; eauto.
+    intros X; inv X; simpl in *.
     rewrite PMap.gss; eauto.
   + rewrite PMap.gso; eauto.
     intros sv EQ; erewrite <- PTree.gro in EQ; eauto.
@@ -281,21 +205,6 @@ Proof.
     intros; erewrite svfree_preserv; eauto.
     intros; rewrite PMap.gso; eauto.
 Qed.
-
-Fixpoint svfreem (sv: sval): Prop :=
-  match sv with
-  | Sop op l _ =>
-     op_depends_on_memory op = false
-     /\ lsvfreem l
-  | Sload _ _ _ _ _ _ => False
-  | _ => True
-  end
-with lsvfreem (lsv: list_sval): Prop :=
-  match lsv with
-  | Snil _ => True
-  | Scons sv lsv' _ =>
-    svfreem sv /\ lsvfreem lsv'
-  end.
 
 Lemma svfreem_preserv ge sp rs m1 m2 sv:
   svfreem sv -> 
@@ -309,9 +218,6 @@ Proof.
   + intros (SVF & LSVF). rewrite IHsv, IHsv0; auto.
 Qed.
 
-Definition gifreem (gi: glueinv): Prop :=
-  forall r sv, gi!r=Some sv -> svfreem sv.
-
 Lemma matchgi_update_m ge sp rs1 rs2 m1 m2 (gi: glueinv)
    (FREEm: gifreem gi)
    (MATCH: match_gi (Bcctx ge sp rs1 m1) gi rs2)
@@ -322,19 +228,14 @@ Proof.
   intros; erewrite svfreem_preserv; eauto.
 Qed.
 
-Record clobbered_compat (gi: glueinv) (res: reg): Prop := { 
-  res_is_free: gifree (gi_remove res gi) res;
-  mem_is_free: gifreem (gi_remove res gi);
-  res_only_live: only_live_input res (gi!res)
-}.
-
 Lemma clobbered_compat_gifreem gi res: clobbered_compat gi res -> gifreem gi.
 Proof.
   intros [_ FREEm ONLY].
   unfold gifreem, gi_remove in *.
   intros r; destruct (Pos.eq_dec r res) as [EQ|DIFF].
   + subst. intros sv EQ.
-    rewrite (ONLY sv); simpl; auto.
+    exploit (ONLY sv); auto.
+    intros X; inv X; simpl. auto.
   + erewrite <- PTree.gro; eauto.
 Qed.
 Local Hint Resolve clobbered_compat_gifreem: core.
