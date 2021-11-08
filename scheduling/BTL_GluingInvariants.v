@@ -120,13 +120,14 @@ Require Import OptionMonad.
 Require Export Impure.ImpHCons.
 Import HConsing.
 
-(** * Syntax of symbolic values and Invariants *)
+(** * Syntax of symbolic values *)
 
 (** symbolic value *)
 Inductive sval :=
   | Sinput (r: reg) (hid: hashcode)
   | Sop (op:operation) (lsv: list_sval) (hid: hashcode)
   | Sload (sm: smem) (trap: trapping_mode) (chunk:memory_chunk) (addr:addressing) (lsv:list_sval) (hid: hashcode)
+  | Sold (sv:sval) (* NO HID because this is not expected to be in hash-consed nodes, only in "sequential" invariants *)
 (** list of symbolic values *)
 with list_sval :=
   | Snil (hid: hashcode)
@@ -137,12 +138,119 @@ with smem :=
   | Sstore (sm: smem) (chunk:memory_chunk) (addr:addressing) (lsv:list_sval) (srce: sval) (hid: hashcode)
 .
 
+(** "fake" smart-constructors using an [unknown_hid] instead of the one provided by hash-consing.
+These smart-constructors are those used in the abstract model of symbolic execution.
+They will also appear in the implementation of rewriting rules (in order to avoid hash-consing handling 
+in proofs of rewriting rules).
+*)
+
+Definition fSinput (r: reg) := Sinput r unknown_hid.
+Definition fSop (op:operation) (lsv: list_sval) := Sop op lsv unknown_hid.
+Definition fSload (sm: smem) (trap: trapping_mode) (chunk:memory_chunk) (addr:addressing) (lsv:list_sval)
+ := Sload sm trap chunk addr lsv unknown_hid.
+
+Definition fSnil := Snil unknown_hid.
+Definition fScons (sv: sval) (lsv: list_sval) := Scons sv lsv unknown_hid.
+
+Definition fSinit := Sinit unknown_hid.
+Definition fSstore (sm: smem) (chunk:memory_chunk) (addr:addressing) (lsv:list_sval) (srce: sval) 
+  := Sstore sm chunk addr lsv srce unknown_hid.
 
 Scheme sval_mut := Induction for sval Sort Prop
 with list_sval_mut := Induction for list_sval Sort Prop
 with smem_mut := Induction for smem Sort Prop.
 
-Definition glueinv := PTree.t sval.     (* gluing invariant at one control point *)
+(** * Representations and syntax of symbolic invariants *)
+
+(* TODO: rename "glueinv" into "fpasv" (finite parallel assignment of symbolic values)
+
+This is an "abstract" representation of symbolic invariants as finite "parallel assignments" of symbolic values (into registers).
+
+In other words, such an invariants relates (a finite set) of "output" variables in function of "input" variables and an "input" memory.
+Such invariant also express an implicit precondition on the "inputs" that the symbolic values do not trap. 
+
+*)
+Definition glueinv := PTree.t sval.
+
+(* implicit coercion into an even more abstract representation as [reg -> option sval] (here we loose the information that there is a finite set of output variables) *)
+Definition gi_apply (gi: glueinv) r: option sval := gi!r.
+Coercion gi_apply: glueinv >-> Funclass.
+
+Definition gi_empty: glueinv := (@PTree.empty _).
+
+Definition gi_remove (r: reg) (gi: glueinv): glueinv :=
+  PTree.remove r gi.
+
+Lemma gi_gro gi r1 r2:
+  r1 <> r2 -> ((gi_remove r1 gi) r2) = (gi r2).
+Proof.
+  unfold gi_apply, gi_remove.
+  intros; rewrite PTree.gro; auto.
+Qed.
+
+Lemma gi_grs gi r: (gi_remove r gi) r = None.
+Proof.
+  unfold gi_apply, gi_remove.
+  intros; rewrite PTree.grs; auto.
+Qed.
+
+(* a more "compact" (and "dynamic") representation of symbolic invariants as a sequential assignments of symbolic values, with a finite output *) 
+Record sasv := {
+  seq: list (reg * sval);
+  outputs: Regset.t;
+}.
+
+Definition default (gi: reg -> option sval) (r: reg): sval :=
+  match gi r with 
+  | Some sv' => sv' 
+  | None => fSinput r
+  end.
+
+
+(* subst in invariants except under Old operator *)
+
+Fixpoint sv_subst_xold (subst: reg -> sval) (sv: sval): sval :=
+  match sv with
+  | Sinput r _ => subst r
+  | Sop op lsv _ =>
+     let lsv' := lsv_subst_xold subst lsv in
+     fSop op lsv'
+  | Sload sm trap chunk addr lsv _ =>
+     let sm' := sm_subst_xold subst sm in
+     let lsv' := lsv_subst_xold subst lsv in
+     fSload sm' trap chunk addr lsv'
+  | Sold sv => sv
+  end
+with lsv_subst_xold (subst: reg -> sval) (lsv0: list_sval): list_sval :=
+  match lsv0 with
+  | Snil _ => fSnil
+  | Scons sv lsv _ => 
+    let sv' := sv_subst_xold subst sv in
+    let lsv' := lsv_subst_xold subst lsv in
+    fScons sv' lsv'
+  end
+with sm_subst_xold (subst: reg -> sval) (sm0: smem): smem :=
+  match sm0 with
+  | Sinit _ => fSinit
+  | Sstore sm chunk addr lsv sv _ =>
+     let sm' := sm_subst_xold subst sm in
+     let lsv' := lsv_subst_xold subst lsv in
+     let sv' := sv_subst_xold subst sv in
+     fSstore sm' chunk addr lsv' sv'
+  end.
+
+Fixpoint sasv_exec_rec (l: list (reg*sval)) (gi: glueinv): glueinv :=
+  match l with
+  | nil => gi
+  | (r,sv)::l => sasv_exec_rec l (PTree.set r (sv_subst_xold (default gi) sv) gi)
+  end.
+
+Definition sasv_run (si: sasv): glueinv :=
+  let gi := sasv_exec_rec si.(seq) gi_empty in
+  Regset.fold (fun r acc => PTree.set r (default gi r) acc) si.(outputs) gi_empty.
+Coercion sasv_run: sasv >-> glueinv.
+
+(** TODO: suite a revoir pour mettre un sasv dans le gmap plutot qu'un glueinv **)
 
 (** * A few syntactic properties on invariants *)
 
@@ -159,6 +267,7 @@ Fixpoint svfree (sv: sval) (r:reg): Prop :=
      lsvfree l r
   | Sload sm _ _ _ lsv _ =>
      smfree sm r /\ lsvfree lsv r
+  | Sold sv => svfree sv r
   end
 with lsvfree (lsv: list_sval) (r: reg): Prop :=
   match lsv with
@@ -179,6 +288,7 @@ Fixpoint svfreem (sv: sval): Prop :=
      op_depends_on_memory op = false
      /\ lsvfreem l
   | Sload _ _ _ _ _ _ => False
+  | Sold sv => svfreem sv
   | _ => True
   end
 with lsvfreem (lsv: list_sval): Prop :=
@@ -218,6 +328,7 @@ Fixpoint svupdate_info (sv: sval) (svi:svinfo): svinfo :=
      lsvupdate_info lsv {| svi_inputs := smupdate_inputs sm svi.(svi_inputs);
                            svi_nomem := false;
                            svi_isinput := None |}
+  | Sold sv => svupdate_info sv svi
   end
 with lsvupdate_info (lsv: list_sval) (svi:svinfo): svinfo :=
   match lsv with
@@ -280,27 +391,6 @@ Proof.
          simpl in *; autorewrite with bools in *; intuition.
 Admitted.
 
-
-Definition gi_apply (gi: glueinv) r: option sval := gi!r.
-Coercion gi_apply: glueinv >-> Funclass.
-
-Definition gi_empty: glueinv := (@PTree.empty _).
-
-Definition gi_remove (r: reg) (gi: glueinv): glueinv :=
-  PTree.remove r gi.
-
-Lemma gi_gro gi r1 r2:
-  r1 <> r2 -> ((gi_remove r1 gi) r2) = (gi r2).
-Proof.
-  unfold gi_apply, gi_remove.
-  intros; rewrite PTree.gro; auto.
-Qed.
-
-Lemma gi_grs gi r: (gi_remove r gi) r = None.
-Proof.
-  unfold gi_apply, gi_remove.
-  intros; rewrite PTree.grs; auto.
-Qed.
 
 
 Record xglueinv:= {

@@ -18,23 +18,6 @@ Record iblock_common_context := Bcctx {
   cm0: mem         (** initial memory state *)
 }.
 
-(** "fake" smart-constructors using an [unknown_hid] instead of the one provided by hash-consing.
-These smart-constructors are those used in the abstract model of symbolic execution.
-They will also appear in the implementation of rewriting rules (in order to avoid hash-consing handling 
-in proofs of rewriting rules).
-*)
-
-Definition fSinput (r: reg) := Sinput r unknown_hid.
-Definition fSop (op:operation) (lsv: list_sval) := Sop op lsv unknown_hid.
-Definition fSload (sm: smem) (trap: trapping_mode) (chunk:memory_chunk) (addr:addressing) (lsv:list_sval)
- := Sload sm trap chunk addr lsv unknown_hid.
-
-Definition fSnil := Snil unknown_hid.
-Definition fScons (sv: sval) (lsv: list_sval) := Scons sv lsv unknown_hid.
-
-Definition fSinit := Sinit unknown_hid.
-Definition fSstore (sm: smem) (chunk:memory_chunk) (addr:addressing) (lsv:list_sval) (srce: sval) 
-  := Sstore sm chunk addr lsv srce unknown_hid.
 
 Local Open Scope option_monad_scope.
 
@@ -62,6 +45,7 @@ Fixpoint eval_sval ctx (sv: sval): option val :=
               end
           end
       end
+  | Sold sv => eval_sval ctx sv
   end
 with eval_list_sval ctx (lsv: list_sval): option (list val) :=
   match lsv with
@@ -1856,7 +1840,7 @@ Proof.
   unfold tr_sis_init, sem_sistate, build_frame, match_gi, gi_apply; simpl; intros MATCH; intuition eauto.
 Qed.
 
-(* Substitutions in invariants 
+(* Substitutions in parallel symbolic invariants 
 
 - Parameter [substm] is the new symbolic memory.
 - Parameter [subst] represent the new symbolic registers.
@@ -1864,7 +1848,6 @@ Qed.
 We apply it only on a source sistate: [subst] should never return [None].
 
 Below, we enforce here a [sval] result (instead of an [option sval]) to simplify proofs.
-
 
 *)
 
@@ -1882,6 +1865,7 @@ Fixpoint sv_subst (substm: smem) (subst: reg -> option sval) (sv: sval): sval :=
      let sm' := sm_subst substm subst sm in
      let lsv' := lsv_subst substm subst lsv in
      fSload sm' trap chunk addr lsv'
+  | Sold sv => sv_subst substm subst sv
   end
 with lsv_subst (substm: smem) (subst: reg -> option sval) (lsv0: list_sval): list_sval :=
   match lsv0 with
