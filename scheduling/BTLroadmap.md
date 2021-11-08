@@ -470,10 +470,10 @@ Une solution est d'ajouter des invariants d'histoire (en plus des
 invariants de collage).  Les invariants d'histoire portent uniquement
 sur des variables du source, et sont exécutées dans une phase
 préliminaire des deux exécutions symboliques (pour partager un
-"contexte histoire" commun). Leur rôle d'un invariant d'histoire est de rejouer un
-résumé du passé de l'exécution du source...
- En sortie, la validité des invariants
-d'histoire est vérifiée de manière indépendante des invariants de collage...
+"contexte histoire" commun). Leur rôle d'un invariant d'histoire est
+de rejouer un résumé du passé de l'exécution du source...  En sortie,
+la validité des invariants d'histoire est vérifiée de manière
+indépendante des invariants de collage...
 
 Autrement dit, si l'invariant d'entrée est un couple `(HI;GI)` et celui de sortie
 est `(HJ;GJ)`, on devrait vérifier qqchose comme:
@@ -482,7 +482,9 @@ est `(HJ;GJ)`, on devrait vérifier qqchose comme:
 
         (HI; S) =>_dom(HJ) HJ
 
-La comparaison modulo liveness se fait sur les variables de HJ. Côté source, les variables de `HJ` doivent donc être live !
+La comparaison modulo liveness se fait sur les variables de HJ ?
+(ce qui reviendrait à dire qu'il n'y a pas de condition de liveness ici
+car côté exécution symbolique du source, tout est live).
 
 2. Vérif de l'invariant de collage `GJ`:
 
@@ -597,13 +599,13 @@ En présence des invariants d'histoire, on peut donc voir conceptuellement le `o
 
         (HI; ok(GI); S)  =>_dom(HJ)  HJ; ok(GJ)
 
-La comparaison modulo liveness se fait sur les variables de HJ. Côté source, les variables de `HJ` doivent donc être live !
+(pas vraiment de condition de liveness ici).
 
 2. Vérif de l'invariant de collage:
 
         (HI; ok(GI); S; GJ)  =>_dom(GJ)  (HI; GI)_dom(GI); T 
         
-### Représentation compacte des invariants
+### Représentation compacte (séquentielle) des invariants
 
 Potentiellement, nos invariants (de collage ou d'histoire) risquent de contenir de nombreuses sous-expressions communes.
 Exemple:
@@ -612,21 +614,38 @@ Exemple:
 
 Pour répresenter ces invariants de manière compacte, on peut les encoder dans des séquences d'affectation, au lieu d'une affectations en parallèle 
 (l'affectation parallèle sera reconstruite par exécution des invariants). 
-Il est sans doute commode d'introduire l'opérateur `Old` de AbstractBasicBlocks dans les valeurs symboliques (mais celui-ci ne sera utilisé que pour passer de la représentation "compacte" des invariants à la représentation interne des invariants). Par exemple, on peut coder l'invariant ci-dessus dans une sequence `list (reg * sval)` terminée par ensemble de variables "alive" avec
+Il est sans doute commode d'introduire l'opérateur `Old` de AbstractBasicBlocks dans les valeurs symboliques (mais celui-ci ne sera utilisé que pour "exécuter" la représentation "compacte" des invariants lors de l'exécution symbolique). Par exemple, on peut coder l'invariant ci-dessus dans une sequence `list (reg * sval)` terminée par ensemble de variables "alive" avec
 
     a := y[5]; x:=a+Old(z); z:=a+Old(x); alive: {x,z}
 
 On peut ainsi introduire des variables temporaires pour factoriser la construction des valeurs symboliques, qui sont détruites à la fin.
   
-Au niveau oracle, ça semble assez simple de construire un telle séquence en partant d'une représentation hash-consée des invariants (e.g. on introduit une variable par sous-terme partagé).
+Au niveau oracle, ça semble assez simple de construire une telle séquence en partant d'une représentation déjà hash-consée des invariants (e.g. on introduit une variable par sous-terme partagé).
 
+### Règles de réécriture
+
+L'interaction des règles de réécriture avec les invariants n'est pas encore très claire. Deux pistes:
+
+1. Il est sans doute préférable de paramétrer BlockSimulation par le
+système de réécriture (à part certaines qu'on peut fixer en dure,
+comme les loads non-trappants).  Rem: en pratique, le système de
+réécriture n'est introduit que dans BTL_SEimpl (mais la dépendance
+remonte à BlockSimulation, car l'implem du test de simulation
+symbolique aura donc le système de réécriture en paramètre).
+
+2. Les régles de réécriture doivent-elles être appliquées à l'exécution symbolique des invariants ? 
+Ça semble cohérent de faire ça (un système de réécriture est juste un façon de ramener une relation d'équivalence entre termes à de l'égalité syntaxique: il semble donc logique d'appliquer la relation d'équivalence aussi dans les invariants, sinon, ça risque de donner un résultat bizarre !)
+Avec la représentation séquentielle des invariants, ça semble assez simple. 
+Finalement, on fait la même chose que pour l'exécution symbolique du BTL (mais sur une séquence d'affectations symboliques au lieu d'une séquence d'affections concrète). 
 
 
 ### AUTRES GENERALISATIONS (What comes next ?)
 
-Est-ce qu'il ne faut pas envisager une combinaison "execution symbolique + value analysis" ? La value analysis pourrait se faire directement sur la sémantique symbolique (donc en sortie de l'exécution symbolique), avec un mécanisme de mémoïsation (pour éviter les calculs redondants dus à la duplication de termes dans l'état symbolique). Intérêts: la value analysis ne se ferait que sur les registres live. Elle serait aussi plus sans doute un peu simple (par exemple inutile d'avoir un "join": on peut se contenter d'un test d'inclusion sur chacun des chemins).
+Est-ce qu'il ne faut pas envisager une combinaison "execution symbolique + value analysis" ? La value analysis pourrait se faire directement sur la sémantique symbolique (car on sait que la sémantique symbolique est équivalente à la sémantique concrète). On pourrait donc faire l'abstraction en sortie de l'exécution symbolique, avec un mécanisme de mémoïsation (pour éviter les calculs redondants dus à la duplication de termes dans l'état symbolique). Intérêts: la value analysis ne se ferait que sur les registres live + on passerait d'invariants purement symboliques à des invariants combinant valeurs symboliques et valeurs abstraites.
 
-En gros, on pourrait passer d'invariants purement symboliques à des invariants combinant valeurs symboliques et valeurs abstraites.
+Il faut bien sûr que l'abstraction des états symboliques satisfasse la propriété usuelle: la simulation des états abstraits implique celle des états concrets (qui seraient ici les états symboliques).
+
+En pratique, une telle value analysis pourraient servir à montrer que certains calculs ne trappent pas (e.g. on peut donc les anticiper tranquillement), ou à identifier des termes (e.g. analyse d'alias.
 
 ## Support of SSA-optimizations
 
