@@ -1,47 +1,5 @@
 # BTL Development Roadmap
 
-BTL aims to be an IR dedicated to defensive certification of middle-end optimizations (before register allocation).
-It provides a CFG of "loop-free" blocks, where each block is run in one step emitting at most a single observational event.
-The "local" optimizations (i.e. preserving "locally" the semantics of such blocks) would be checked by symbolic execution with rewriting rules.
-The main info required from oracles: a "dupmap" mapping block entries (and maybe strategies for controlling path explosion during symbolic execution -- see below).
-Moreover, the "global" optimizations would require some invariants annotations at block entry (provided by oracles).
-
-Examples of optimizations that we aim to support:
-
- - instruction scheduling
- - instruction rewritings (instruction selection)
- - branch duplication, "if-lifting" (e.g. side-exit moved up in "traces").
- - strength-reduction
- - SSA optimizations
-
-We sketch below the various kinds of supported optimizations in development order...
-
-Remark that we may port most of the current optimizations from RTL to BTL (even maybe, register allocation).
-However, RTL will probably remain useful for "fine-tuned" duplication that crosses block boundaries (e.g. Duplicate module).
-
-## Introduction
-
-En gros la syntaxe d'un bloc BTL est définie par:
-
-    Inductive iblock: Type :=
-    | ... (* instructions basiques ou "finales" (call, return, goto, etc) *)
-    | Bseq (b1 b2: iblock)  (* séquence de deux blocs *)
-    | Bcond (cond:condition) (args:list reg) (ifso ifnot: iblock)  (* if-then-else *)
-
-Le modèle de base de l'exécution symbolique représente un tel bloc par un état symbolique de type:
-
-    Inductive sstate :=
-    | Sfinal (sis: sistate) (sfv: sfval)
-    | Scond (cond: condition) (args: list_sval) (ifso ifnot: sstate)
-    | Sabort
-    .
-
-où `sistate` est un PPA (preconditioned parallel assignment) des registres et `sfval` représente un branchement (call, return, goto, etc).
-    
-Autrement dit, un état symbolique représente tous les chemins
-d'exécution possibles par une sorte de gros BDD ayant sur les feuilles
-un `Sfinal` (ou un `Sabort` s'il manque une instruction de branchement sur ce chemin).
-
 ## Block boundaries, branch duplication or factorization
 
 Two possibility of branch duplications (e.g tail-duplication, loop unrolling, etc):
