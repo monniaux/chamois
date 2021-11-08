@@ -290,13 +290,11 @@ Lemma rvf_simu_correct rfv1 rfv2 ctx sfv1 sfv2:
   rfv_refines ctx rfv2 sfv2 ->
   sfv_simu ctx sfv1 sfv2.
 Proof.
-Admitted. (*
   unfold rfv_simu; intros X REF1 REF2. subst.
-  unfold bcctx2; destruct REF1; inv REF2; simpl; econstructor; eauto.
+  destruct REF1; inv REF2; simpl; econstructor; eauto.
   - (* call svid *)
     inv SV; inv SV0; econstructor; eauto.
     rewrite <- REF, <- REF0; eauto.
-    admit.
   - (* call args *)
     rewrite <- LIST, <- LIST0; eauto.
   - (* taillcall svid *)
@@ -307,12 +305,13 @@ Admitted. (*
   - (* builtin args *)
     unfold bargs_refines, bargs_simu in *.
     rewrite <- BARGS, <- BARGS0; eauto.
-  - rewrite <- VAL, <- VAL0; eauto.
+  - (* jumptable arg *)
+    rewrite <- VAL, <- VAL0; eauto.
   - (* return *)
     inv OPT; inv OPT0; econstructor; eauto.
     rewrite <- REF, <- REF0; eauto.
 Qed.
-           *)
+
 (* refinement of (symbolic) state *)
 Inductive rstate :=
   | Rfinal (ris: ristate) (rfv: sfval)
@@ -439,7 +438,6 @@ Proof.
   intuition eauto.
 Qed.
 
-(* SUITE A REVOIR 
 Lemma ok_set_sreg ctx r sv sis:
   si_ok ctx (set_sreg r sv sis)
   <-> (si_ok ctx sis /\ eval_sval ctx sv <> None).
@@ -447,13 +445,16 @@ Proof.
   unfold set_sreg; split.
   + intros [(SVAL & PRE) SMEM SREG]; simpl in *; split.
     - econstructor; eauto.
-      intros r0; generalize (SREG r0); destruct (Pos.eq_dec r r0); try congruence.
-    - generalize (SREG r); destruct (Pos.eq_dec r r); try congruence.
+      intros r0; generalize (SREG r0); destruct (Pos.eq_dec r r0);
+      intuition subst. specialize (SVAL sv0); auto.
+    - generalize (SREG r sv); destruct (Pos.eq_dec r r); auto.
   + intros ([PRE SMEM SREG] & SVAL).
     econstructor; simpl; eauto.
-    intros r0;  destruct (Pos.eq_dec r r0); try congruence.
+    intros r0; destruct (Pos.eq_dec r r0); try congruence.
+    intros; specialize (SREG r0 sv0); auto.
 Qed.
 
+(* TODO adapt this
 Lemma si_ok_op_okpreserv ctx op args dest sis: si_ok ctx (sexec_op op args dest sis) -> si_ok ctx sis.
 Proof.
   unfold sexec_op. rewrite ok_set_sreg. intuition.
