@@ -520,20 +520,28 @@ en programmation fonctionnelle pure (exemple: usage de l'égalité de pointeur c
 
 Local Hint Constructors rfv_refines optrsv_refines rsvident_refines rsvident_refines: core.
 
-(*
 Lemma eval_list_sval_refpreserv ctx args ris sis:
   ris_refines ctx ris sis ->
   ris_ok ctx ris ->
-  eval_list_sval ctx (list_sval_inj (map ris args)) =
-  eval_list_sval ctx (list_sval_inj (map (si_sreg sis) args)).
+  forall lsv lsv',
+  lmap_sv ris args = Some lsv ->
+  lmap_sv (si_sreg sis) args = Some lsv' ->
+  eval_list_sval ctx lsv =
+  eval_list_sval ctx lsv'.
 Proof.
   intros REF OK.
-  induction args; simpl; eauto.
-  intros; erewrite REG_EQ, IHargs; eauto.
+  induction args; simpl; try_simplify_someHyps.
+  repeat autodestruct; intros.
+  try_simplify_someHyps; intros.
+  fold (eval_osv ctx (Some s)) in *.
+  fold (eval_osv ctx (Some s0)) in *.
+  rewrite <- EQ0, <- EQ2 in *.
+  erewrite REG_EQ in *; eauto. erewrite IHargs; eauto.
 Qed.
 
 Local Hint Resolve eval_list_sval_refpreserv: core.
 
+(*
 Lemma eval_builtin_sval_refpreserv ctx arg ris sis:
   ris_refines ctx ris sis ->
   ris_ok ctx ris ->
@@ -564,18 +572,23 @@ Lemma exec_final_refpreserv ctx i ris sis:
 Proof.
   destruct i; simpl; unfold sum_left_map; try autodestruct; eauto.
 Qed.
+ *)
+Definition ris_init (gi: glueinv): ristate := {| ris_smem:= fSinit; ris_input_init:=true; ok_rsval := PTree.fold (fun l r sv => sv :: l) gi nil; ris_sreg := PTree.empty _ |}.
 
-Definition ris_init: ristate := {| ris_smem:= fSinit; ris_input_init:=true; ok_rsval := nil; ris_sreg := PTree.empty _ |}.
-
-Lemma ris_init_correct ctx:
-  ris_refines ctx ris_init sis_init.
+Lemma ris_init_correct ctx gi:
+  ris_refines ctx (ris_init gi) (sis_init gi).
 Proof.
-  unfold ris_init, sis_init; econstructor; simpl in *; eauto.
+  unfold ris_init, sis_init; econstructor.
   + split; destruct 1; econstructor; simpl in *; eauto.
-    congruence.
-  + destruct 1; simpl in *. unfold ris_sreg_get; simpl.
+    * intros. rewrite PTree.fold_spec in H.
+      unfold gi_ok in *. eapply OK_PRE.
+      induction (PTree.elements gi). inv H.
+Admitted.
+(*
+  + destruct 1; simpl in *. reflexivity. unfold ris_sreg_get; simpl.
     intros; rewrite PTree.gempty; eauto.
 Qed.
+ *)
 
 Definition rset_smem rm (ris:ristate): ristate :=
   {| ris_smem := rm;
@@ -599,27 +612,33 @@ Lemma rset_mem_correct ctx rm sm ris sis:
   ris_refines ctx (rset_smem rm ris) (set_smem sm sis).
 Proof.
   destruct 2; intros.
-  econstructor; eauto.
-  + rewrite ok_set_mem, ok_rset_mem; intuition congruence.
-  + rewrite ok_rset_mem; intuition eauto.
-  + rewrite ok_rset_mem; intuition eauto.
+  econstructor; eauto;
+  try (rewrite ok_rset_mem; intuition eauto; fail).
+  rewrite ok_set_mem, ok_rset_mem; intuition congruence.
 Qed.
 
-Definition rexec_store chunk addr args src ris: ristate :=
-   let args := list_sval_inj (List.map (ris_sreg_get ris) args) in
-   let src := ris_sreg_get ris src in
-   let rm := fSstore ris.(ris_smem) chunk addr args src in
-   rset_smem rm ris.
+Definition rexec_store chunk addr args src (ris: ristate): option ristate :=
+  SOME args <- lmap_sv ris args IN
+  SOME src <- ris_sreg_get ris src IN
+  Some (rset_smem (fSstore ris.(ris_smem) chunk addr args src) ris).
 
-Lemma rexec_store_correct ctx chunk addr args src ris sis:
+Lemma rexec_store_correct ctx chunk addr args src ris sis ris' sis':
   ris_refines ctx ris sis ->
-  ris_refines ctx (rexec_store chunk addr args src ris) (sexec_store chunk addr args src sis).
+  rexec_store chunk addr args src ris = Some ris' ->
+  sexec_store chunk addr args src sis = Some sis' ->
+  ris_refines ctx ris' sis'.
 Proof.
-  intros REF; eapply rset_mem_correct; simpl; eauto.
+  intros REF. unfold rexec_store, sexec_store.
+  repeat autodestruct; try_simplify_someHyps; intros.
+  eapply rset_mem_correct; simpl; eauto.
   + intros X; rewrite X. repeat autodestruct; eauto.
-  + intros OK; erewrite eval_list_sval_refpreserv, MEM_EQ, REG_EQ; eauto.
+  + intros OK.
+    fold (eval_osv ctx (Some s)).
+    fold (eval_osv ctx (Some s0)).
+    rewrite <- EQ, <- EQ1.
+    erewrite eval_list_sval_refpreserv, MEM_EQ, REG_EQ; eauto.
 Qed.
- *)
+
 (* TODO: reintroduire le "root_apply" ? *)
 
 Definition rset_sreg r rsv (ris:ristate): ristate :=
