@@ -678,35 +678,45 @@ Proof.
     * rewrite PTree.gso in *; eauto.
 Qed.
 
-(*
-Definition rexec_op op args dst (ris:ristate): ristate :=
-   let args := list_sval_inj (List.map ris args) in
-   rset_sreg dst (fSop op args) ris.
+Definition rexec_op op args dst (ris:ristate): option ristate :=
+  SOME args <- lmap_sv ris args IN
+  Some (rset_sreg dst (fSop op args) ris).
 
-Lemma rexec_op_correct ctx op args dst ris sis:
+Lemma rexec_op_correct ctx op args dst ris sis ris' sis':
   ris_refines ctx ris sis ->
-  ris_refines ctx (rexec_op op args dst ris) (sexec_op op args dst sis).
+  rexec_op op args dst ris = Some ris' ->
+  sexec_op op args dst sis = Some sis' ->
+  ris_refines ctx ris' sis'.
 Proof.
-  intros REF; eapply rset_reg_correct; simpl; eauto.
+  intros REF; unfold rexec_op, sexec_op.
+  repeat autodestruct; try_simplify_someHyps; intros.
+  eapply rset_reg_correct; simpl; eauto.
   intros OK; erewrite eval_list_sval_refpreserv; eauto.
 Qed.
 
-Definition rexec_load trap chunk addr args dst (ris:ristate): ristate :=
-   let args := list_sval_inj (List.map ris args) in
-   rset_sreg dst (fSload ris.(ris_smem) trap chunk addr args) ris.
+Definition rexec_load trap chunk addr args dst (ris:ristate): option ristate :=
+  SOME args <- lmap_sv ris args IN
+  Some (rset_sreg dst (fSload ris.(ris_smem) trap chunk addr args) ris).
 
-Lemma rexec_load_correct ctx trap chunk addr args dst ris sis:
+Lemma rexec_load_correct ctx trap chunk addr args dst ris sis ris' sis':
   ris_refines ctx ris sis ->
-  ris_refines ctx (rexec_load trap chunk addr args dst ris) (sexec_load trap chunk addr args dst sis).
+  rexec_load trap chunk addr args dst ris = Some ris' ->
+  sexec_load trap chunk addr args dst sis = Some sis' ->
+  ris_refines ctx ris' sis'.
 Proof.
-  intros REF; eapply rset_reg_correct; simpl; eauto.
+  intros REF; unfold rexec_load, sexec_load.
+  repeat autodestruct; try_simplify_someHyps; intros.
+  eapply rset_reg_correct; simpl; eauto.
   intros OK; erewrite eval_list_sval_refpreserv, MEM_EQ; eauto.
 Qed.
 
 Lemma eval_scondition_refpreserv ctx cond args ris sis:
   ris_refines ctx ris sis ->
   ris_ok ctx ris ->
-  eval_scondition ctx cond (list_sval_inj (map ris args)) = eval_scondition ctx cond (list_sval_inj (map sis args)).
+  forall lsv lsv',
+  lmap_sv ris args = Some lsv ->
+  lmap_sv sis args = Some lsv' ->
+  eval_scondition ctx cond lsv = eval_scondition ctx cond lsv'.
 Proof.
   intros; unfold eval_scondition.
   erewrite eval_list_sval_refpreserv; eauto.
@@ -740,9 +750,15 @@ Proof.
   + rewrite ok_set_sreg, ok_rseto_sreg; intuition congruence.
   + rewrite ok_rseto_sreg; intuition eauto.
   + rewrite ok_rseto_sreg. intros; unfold rseto_sreg, set_sreg, ris_sreg_get; simpl. intuition eauto.
+    all:
+      destruct (Pos.eq_dec _ _);
+      [ subst; rewrite PTree.gss in *; discriminate
+      | rewrite PTree.gso in *; auto;
+        rewrite <- H5 in *; unfold ris_sreg_get; assumption ].
+  + rewrite ok_rseto_sreg. intros; unfold rseto_sreg, set_sreg, ris_sreg_get; simpl. intuition eauto.
     destruct (Pos.eq_dec _ _).
-    * subst; rewrite PTree.gss; eauto.
-    * rewrite PTree.gso; eauto.
+    * subst; rewrite PTree.gss in *; eauto.
+    * rewrite PTree.gso in *; eauto.
 Qed.
 
 (** RAFFINEMENT EXEC SYMBOLIQUE **)
