@@ -454,20 +454,33 @@ Proof.
     intros; specialize (SREG r0 sv0); auto.
 Qed.
 
-(* TODO adapt this
-Lemma si_ok_op_okpreserv ctx op args dest sis: si_ok ctx (sexec_op op args dest sis) -> si_ok ctx sis.
+Lemma si_ok_op_okpreserv ctx op args dest sis sis':
+  sexec_op op args dest sis = Some sis' ->
+  si_ok ctx sis' -> si_ok ctx sis.
 Proof.
-  unfold sexec_op. rewrite ok_set_sreg. intuition.
+  unfold sexec_op. autodestruct.
+  intros H1 H2; inv H2.
+  rewrite ok_set_sreg. intuition.
 Qed.
 
-Lemma si_ok_load_okpreserv ctx chunk addr args dest sis trap: si_ok ctx (sexec_load trap chunk addr args dest sis) -> si_ok ctx sis.
+Lemma si_ok_load_okpreserv ctx chunk addr args dest sis sis' trap:
+  sexec_load trap chunk addr args dest sis = Some sis' ->
+  si_ok ctx sis' ->
+  si_ok ctx sis.
 Proof.
-  unfold sexec_load. rewrite ok_set_sreg. intuition.
+  unfold sexec_load. autodestruct. 
+  intros H1 H2; inv H2.
+  rewrite ok_set_sreg. intuition.
 Qed.
 
-Lemma si_ok_store_okpreserv ctx chunk addr args src sis: si_ok ctx (sexec_store chunk addr args src sis) -> si_ok ctx sis.
+Lemma si_ok_store_okpreserv ctx chunk addr args src sis sis':
+  sexec_store chunk addr args src sis = Some sis' ->
+  si_ok ctx sis' ->
+  si_ok ctx sis.
 Proof.
-  unfold sexec_store. rewrite ok_set_mem. intuition.
+  unfold sexec_store. repeat autodestruct. 
+  intros H1 H2 H3; inv H1; inv H3.
+  rewrite ok_set_mem. intuition.
 Qed.
 
 (* These lemmas are very bad for eauto: we put them into a dedicated basis. *)
@@ -481,12 +494,14 @@ Lemma sexec_rec_okpreserv ctx ib:
   (OK: si_ok ctx lsis)
   ,si_ok ctx sis.
 Proof.
-  induction ib; simpl; try (autodestruct; simpl).
-  1-6: try_simplify_someHyps; eauto with sis_ok.
+  induction ib; simpl.
+  1-5: try_simplify_someHyps; try autodestruct; eauto with sis_ok; try discriminate.
+  - simpl. intros; inv SOUT. eauto.
   - intros. eapply IHib1. 2-3: eauto.
     eapply IHib2; eauto.
   - intros k CONT sis lsis sfv.
-    do 2 autodestruct; eauto.
+    repeat (intros; try_simplify_someHyps; autodestruct).
+    simpl; congruence.
 Qed.
 
 (** * Refinement of the symbolic execution (e.g. refinement of [sexec] into [rexec]).
@@ -505,6 +520,7 @@ en programmation fonctionnelle pure (exemple: usage de l'égalité de pointeur c
 
 Local Hint Constructors rfv_refines optrsv_refines rsvident_refines rsvident_refines: core.
 
+(*
 Lemma eval_list_sval_refpreserv ctx args ris sis:
   ris_refines ctx ris sis ->
   ris_ok ctx ris ->
@@ -603,7 +619,7 @@ Proof.
   + intros X; rewrite X. repeat autodestruct; eauto.
   + intros OK; erewrite eval_list_sval_refpreserv, MEM_EQ, REG_EQ; eauto.
 Qed.
-
+ *)
 (* TODO: reintroduire le "root_apply" ? *)
 
 Definition rset_sreg r rsv (ris:ristate): ristate :=
@@ -632,11 +648,18 @@ Proof.
   + rewrite ok_set_sreg, ok_rset_sreg; intuition congruence.
   + rewrite ok_rset_sreg; intuition eauto.
   + rewrite ok_rset_sreg. intros; unfold rset_sreg, set_sreg, ris_sreg_get; simpl. intuition eauto.
+    all:
+      destruct (Pos.eq_dec _ _);
+      [ subst; rewrite PTree.gss in *; discriminate
+      | rewrite PTree.gso in *; auto;
+        rewrite <- H5 in *; unfold ris_sreg_get; assumption ].
+  + rewrite ok_rset_sreg. intros; unfold rset_sreg, set_sreg, ris_sreg_get; simpl. intuition eauto.
     destruct (Pos.eq_dec _ _).
-    * subst; rewrite PTree.gss; eauto.
-    * rewrite PTree.gso; eauto.
+    * subst; rewrite PTree.gss in *; eauto.
+    * rewrite PTree.gso in *; eauto.
 Qed.
 
+(*
 Definition rexec_op op args dst (ris:ristate): ristate :=
    let args := list_sval_inj (List.map ris args) in
    rset_sreg dst (fSop op args) ris.
