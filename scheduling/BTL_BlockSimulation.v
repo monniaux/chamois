@@ -17,7 +17,7 @@ Record match_function (f1 f2: BTL.function) : Prop := {
   preserv_entrypoint: fn_entrypoint f1 = fn_entrypoint f2;
   trivial_glueinv_entrypoint: only_liveness (f2.(fn_gm) (fn_entrypoint f1));
   match_sexec_ok: forall pc ib1, (fn_code f1)!pc = Some ib1 ->
-                    exists ib2, (fn_code f2)!pc = Some ib2 /\ match_sexec_gi f2.(fn_gm) (entry ib1) (entry ib2) pc;
+                    exists ib2, (fn_code f2)!pc = Some ib2 /\ match_sexec_si f2.(fn_gm) (entry ib1) (entry ib2) pc;
 }.
 
 Inductive match_fundef: fundef -> fundef -> Prop :=
@@ -30,14 +30,14 @@ Inductive match_stackframes (ge: genv): stackframe -> stackframe -> Prop :=
   | match_stackframe_intro 
       sp res f pc rs1 rs2 f'
       (TRANSF: match_function f f')
-      (MATCHGI: forall v m, match_gi (Bcctx ge sp (rs1#res <- v) m) (f'.(fn_gm) pc) (rs2#res <- v))
+      (MATCHGI: forall v m, match_si (Bcctx ge sp (rs1#res <- v) m) (f'.(fn_gm) pc) (rs2#res <- v))
       : match_stackframes ge (BTL.Stackframe res f sp pc rs1) (BTL.Stackframe res f' sp pc rs2).
 
 Inductive match_states (ge: genv): state -> state -> Prop :=
   | match_states_intro 
       st f pc sp rs1 rs2 m st' f'
       (TRANSF: match_function f f')
-      (MATCHGI: match_gi (Bcctx ge sp rs1 m) (f'.(fn_gm) pc) rs2)
+      (MATCHGI: match_si (Bcctx ge sp rs1 m) (f'.(fn_gm) pc) rs2)
       (STACKS: list_forall2 (match_stackframes ge) st st')
       : match_states ge (State st f sp pc rs1 m) (State st' f' sp pc rs2 m)
   | match_states_call
@@ -59,7 +59,7 @@ Lemma match_stackframes_eqlive ge stf1 stf2:
 Proof.
   destruct 1; intros stf3 EQLIVE; inv EQLIVE; intuition subst.
   simpl in *; econstructor; eauto.
-  intros; eapply match_gi_eqlive; eauto.
+  intros; eapply match_si_eqlive; eauto.
 Qed.
 
 Local Hint Resolve match_stackframes_eqlive: core.
@@ -82,7 +82,7 @@ Lemma match_states_eqlive ge s1 s2:
 Proof.
   destruct 1; intros s3 EQLIVE; inv EQLIVE; intuition subst;
   econstructor; eauto.
-  intros; eapply match_gi_eqlive; eauto.
+  intros; eapply match_si_eqlive; eauto.
 Qed.
 
 Local Open Scope error_monad_scope.
@@ -111,10 +111,10 @@ Definition transf_function (f: BTL.function) :=
 Lemma check_symbolic_simu_rec_correct lpc: forall f1 f2 x gm,
   check_symbolic_simu_rec f1 f2 lpc gm = OK x ->
   forall pc ib1, (fn_code f1)!pc = Some ib1 /\ In pc lpc ->
-       exists ib2, (fn_code f2)!pc = Some ib2 /\ match_sexec_gi gm (entry ib1) (entry ib2) pc.
+       exists ib2, (fn_code f2)!pc = Some ib2 /\ match_sexec_si gm (entry ib1) (entry ib2) pc.
 Proof.
 Admitted. (*
-  induction lpc; simpl; intros f1 f2 x gi X pc ib1 (PC & HIN); try contradiction.
+  induction lpc; simpl; intros f1 f2 x si X pc ib1 (PC & HIN); try contradiction.
   destruct HIN; subst.
   - rewrite PC in X; destruct ((fn_code f2)!pc); monadInv X.
     exists i; split; auto. destruct x0. eapply simu_check_correct; eauto.
@@ -126,7 +126,7 @@ Qed.
 Lemma check_symbolic_simu_correct x f1 f2 gm:
   check_symbolic_simu f1 f2 gm = OK x ->
   forall pc ib1, (fn_code f1)!pc = Some ib1 ->
-       exists ib2, (fn_code f2)!pc = Some ib2 /\ match_sexec_gi gm (entry ib1) (entry ib2) pc.
+       exists ib2, (fn_code f2)!pc = Some ib2 /\ match_sexec_si gm (entry ib1) (entry ib2) pc.
 Proof.
   unfold check_symbolic_simu; intros X pc ib1 PC.
   eapply check_symbolic_simu_rec_correct; intuition eauto.

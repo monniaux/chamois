@@ -13,7 +13,7 @@ Local Open Scope option_monad_scope.
 (** * Refinement of data-structures and of the specification of the simulation test *)
 
 Local Hint Resolve OK_PRE OK_SMEM OK_SREG: core.
-Local Hint Constructors si_ok: core.
+Local Hint Constructors sis_ok: core.
 
 (* NB: refinement of (symbolic) internal state *)
 Record ristate := 
@@ -66,7 +66,7 @@ Local Hint Constructors ris_ok: core.
    NOTE that this refinement relation *cannot* be decomposed into a abstraction function of type 
    ristate -> sistate & an equivalence relation on istate.
 
-   Indeed, any [sis] satisfies [forall ctx r, si_ok ctx sis -> eval_sval ctx (sis r) <> None].
+   Indeed, any [sis] satisfies [forall ctx r, sis_ok ctx sis -> eval_sval ctx (sis r) <> None].
    whereas this is generally not true for [ris] that [forall ctx r, ris_ok ctx ris -> eval_sval ctx (ris r) <> None], 
    except when, precisely, [ris_refines ris sis].
 
@@ -89,7 +89,7 @@ Local Hint Constructors ris_ok: core.
 Import AliveNotation.
 
 Record ris_refines ctx (ris: ristate) (sis: sistate): Prop := {
-  OK_EQUIV: si_ok ctx sis <-> ris_ok ctx ris;
+  OK_EQUIV: sis_ok ctx sis <-> ris_ok ctx ris;
   MEM_EQ: ris_ok ctx ris ->  eval_smem ctx ris.(ris_smem) = eval_smem ctx sis.(si_smem);
   ALIVE_EQ: ris_ok ctx ris -> forall r, ris r = None <-> sis r = None;
   REG_EQ: ris_ok ctx ris -> forall r, eval_osv ctx (ris r) = eval_osv ctx (sis r)
@@ -99,12 +99,12 @@ Local Hint Constructors ris_refines: core.
 Local Hint Unfold build_frame: core.
 Local Hint Resolve build_frame_intro: core.
 
-Lemma eval_osv_match_gi ctx gi1 gi2:
-  (forall r, gi1 r = None -> gi2 r = None) ->
-  (forall r, eval_osv ctx (gi1 r) = eval_osv ctx (gi2 r)) ->
-  forall rs, match_gi ctx gi1 rs -> match_gi ctx gi2 rs.
+Lemma eval_osv_match_si ctx si1 si2:
+  (forall r, si1 r = None -> si2 r = None) ->
+  (forall r, eval_osv ctx (si1 r) = eval_osv ctx (si2 r)) ->
+  forall rs, match_si ctx si1 rs -> match_si ctx si2 rs.
 Proof.
-  unfold match_gi; intros ALIVE EVAL rs MATCH r sv H.
+  unfold match_si; intros ALIVE EVAL rs MATCH r sv H.
   generalize (EVAL r); intros EVALr; try_simplify_someHyps.
   intros; rewrite <- EVALr.
   unfold eval_osv; autodestruct; simpl in *; try_simplify_someHyps.
@@ -126,12 +126,12 @@ Proof.
   autodestruct.
 Qed.
 
-Lemma ris_refines_match_gi ctx ris sis:
+Lemma ris_refines_match_si ctx ris sis:
   ris_refines ctx ris sis ->
   ris_ok ctx ris ->
-  forall rs, match_gi ctx ris rs <-> match_gi ctx sis rs.
+  forall rs, match_si ctx ris rs <-> match_si ctx sis rs.
 Proof.
-  intros REF OK0 rs. split; eapply eval_osv_match_gi.
+  intros REF OK0 rs. split; eapply eval_osv_match_si.
   - intros; erewrite <- ALIVE_EQ; eauto.
   - intros; erewrite REG_EQ; eauto.
   - intros; erewrite ALIVE_EQ; eauto.
@@ -141,7 +141,7 @@ Qed.
 Lemma ris_refines_ok ctx ris sis:
   ris_refines ctx ris sis ->
   ris_ok ctx ris ->
-  gi_ok ris ctx.
+  si_ok ris ctx.
 Proof.
   intros REF OK0 r sv H1 H2.
   exploit REG_EQ; eauto. 
@@ -174,18 +174,18 @@ Proof.
   erewrite <- SIMU_MEM; eauto.
 Qed.
 
-Lemma ris_simu_match_gi_preserv ris1 ris2 ctx rs:
+Lemma ris_simu_match_si_preserv ris1 ris2 ctx rs:
   ris_simu ris1 ris2 ->
-  gi_ok ris2 ctx ->
-  match_gi ctx ris1 rs -> 
-  exists rs', match_gi ctx ris2 rs' /\ eqlive_reg (build_frame ris1) rs rs'.
+  si_ok ris2 ctx ->
+  match_si ctx ris1 rs -> 
+  exists rs', match_si ctx ris2 rs' /\ eqlive_reg (build_frame ris1) rs rs'.
 Proof.
   intros SIMU OK MATCH.
-  exists (eval_map_gi ctx (fun x => x) ris2.(ris_sreg)); split.
+  exists (eval_map_si ctx (fun x => x) ris2.(ris_sreg)); split.
   + intros r sv H. generalize H. unfold ris_sreg_get.
     erewrite SIMU_INIT; eauto.
     autodestruct; try_simplify_someHyps.
-    intros; erewrite eval_map_gi_correct; eauto.
+    intros; erewrite eval_map_si_correct; eauto.
     autodestruct.
     intros; exploit OK; eauto. intuition.
   + unfold build_frame; intros r H.
@@ -194,7 +194,7 @@ Proof.
     unfold ris_sreg_get.
     erewrite SIMU_INIT; eauto.
     autodestruct; try_simplify_someHyps.
-    intros; erewrite eval_map_gi_correct; eauto.
+    intros; erewrite eval_map_si_correct; eauto.
     erewrite MATCH; eauto.
 Qed.
 
@@ -205,20 +205,20 @@ Lemma ris_simu_correct ris1 ris2 ctx sis1 sis2:
   sistate_simu ctx sis1 sis2.
 Proof.
   intros RIS REF1 REF2 rs m SEM.
-  exploit sem_si_ok; eauto.
+  exploit sem_sis_ok; eauto.
   erewrite OK_EQUIV; eauto.
   intros ROK1.
   exploit ris_simu_ok_preserv; eauto.
   intros SOK2.
   destruct SEM as (PRE & SMEM & SREG).
-  exploit ris_simu_match_gi_preserv; eauto.
-  { erewrite ris_refines_match_gi; eauto. }
+  exploit ris_simu_match_si_preserv; eauto.
+  { erewrite ris_refines_match_si; eauto. }
   intros (rs2 & MATCH & EQLIVE).
   exists rs2; unfold sem_sistate; repeat split.
   + eapply OK_EQUIV; eauto.
   + erewrite <- MEM_EQ, <- SIMU_MEM; eauto.
     erewrite MEM_EQ; eauto.
-  + erewrite <- ris_refines_match_gi; eauto.
+  + erewrite <- ris_refines_match_si; eauto.
   + intros; eapply eqlive_reg_monotonic; eauto.
     intros; erewrite ris_refines_build_frame; eauto.
 Qed.
@@ -407,7 +407,7 @@ Local Hint Resolve ris_simu_correct rvf_simu_correct: core.
 (* NB: b1 and b2 are no relevant below, because there is already a similar condition in rst_simu *)
 Lemma rst_simu_correct b1 b2 ctx rst1 rst2 st1 st2 
    (SIMU: rst_simu rst1 rst2)
-   (REF1: forall sis sfv, get_soutcome ctx st1 = Some (sout sis sfv) -> si_ok ctx sis -> rst_refines b1 ctx rst1 st1)
+   (REF1: forall sis sfv, get_soutcome ctx st1 = Some (sout sis sfv) -> sis_ok ctx sis -> rst_refines b1 ctx rst1 st1)
    (REF2: forall ris rfv, get_routcome ctx rst2 = Some (rout ris rfv) -> ris_ok ctx ris -> rst_refines b2 ctx rst2 st2)
    :match_sexec_live ctx st1 st2.
 Proof.
@@ -432,8 +432,8 @@ Qed.
 (** * Properties of the (abstract) operators involved in symbolic execution *)
 
 Lemma ok_set_mem ctx sm sis:
-  si_ok ctx (set_smem sm sis)
-  <-> (si_ok ctx sis /\ eval_smem ctx sm <> None).
+  sis_ok ctx (set_smem sm sis)
+  <-> (sis_ok ctx sis /\ eval_smem ctx sm <> None).
 Proof.
   split; destruct 1; econstructor; simpl in *; eauto.
   intuition eauto.
@@ -441,8 +441,8 @@ Qed.
 
 (* SUITE A REVOIR 
 Lemma ok_set_sreg ctx r sv sis:
-  si_ok ctx (set_sreg r sv sis)
-  <-> (si_ok ctx sis /\ eval_sval ctx sv <> None).
+  sis_ok ctx (set_sreg r sv sis)
+  <-> (sis_ok ctx sis /\ eval_sval ctx sv <> None).
 Proof.
   unfold set_sreg; split.
   + intros [(SVAL & PRE) SMEM SREG]; simpl in *; split.
@@ -454,31 +454,31 @@ Proof.
     intros r0;  destruct (Pos.eq_dec r r0); try congruence.
 Qed.
 
-Lemma si_ok_op_okpreserv ctx op args dest sis: si_ok ctx (sexec_op op args dest sis) -> si_ok ctx sis.
+Lemma sis_ok_op_okpreserv ctx op args dest sis: sis_ok ctx (sexec_op op args dest sis) -> sis_ok ctx sis.
 Proof.
   unfold sexec_op. rewrite ok_set_sreg. intuition.
 Qed.
 
-Lemma si_ok_load_okpreserv ctx chunk addr args dest sis trap: si_ok ctx (sexec_load trap chunk addr args dest sis) -> si_ok ctx sis.
+Lemma sis_ok_load_okpreserv ctx chunk addr args dest sis trap: sis_ok ctx (sexec_load trap chunk addr args dest sis) -> sis_ok ctx sis.
 Proof.
   unfold sexec_load. rewrite ok_set_sreg. intuition.
 Qed.
 
-Lemma si_ok_store_okpreserv ctx chunk addr args src sis: si_ok ctx (sexec_store chunk addr args src sis) -> si_ok ctx sis.
+Lemma sis_ok_store_okpreserv ctx chunk addr args src sis: sis_ok ctx (sexec_store chunk addr args src sis) -> sis_ok ctx sis.
 Proof.
   unfold sexec_store. rewrite ok_set_mem. intuition.
 Qed.
 
 (* These lemmas are very bad for eauto: we put them into a dedicated basis. *)
-Local Hint Resolve si_ok_op_okpreserv si_ok_load_okpreserv si_ok_store_okpreserv: sis_ok.
+Local Hint Resolve sis_ok_op_okpreserv sis_ok_load_okpreserv sis_ok_store_okpreserv: sis_ok.
 
 Lemma sexec_rec_okpreserv ctx ib: 
   forall k
-  (CONT: forall sis lsis sfv, get_soutcome ctx (k sis) = Some (sout lsis sfv) ->  si_ok ctx lsis -> si_ok ctx sis)
+  (CONT: forall sis lsis sfv, get_soutcome ctx (k sis) = Some (sout lsis sfv) ->  sis_ok ctx lsis -> sis_ok ctx sis)
   sis lsis sfv
   (SOUT: get_soutcome ctx (sexec_rec ib sis k) = Some (sout lsis sfv))
-  (OK: si_ok ctx lsis)
-  ,si_ok ctx sis.
+  (OK: sis_ok ctx lsis)
+  ,sis_ok ctx sis.
 Proof.
   induction ib; simpl; try (autodestruct; simpl).
   1-6: try_simplify_someHyps; eauto with sis_ok.
@@ -733,13 +733,13 @@ Local Hint Constructors rst_refines: core.
 
 Lemma rexec_rec_correct1 ctx ib: 
   forall rk k
-  (CONTh: forall sis lsis sfv, get_soutcome ctx (k sis) = Some (sout lsis sfv) ->  si_ok ctx lsis -> si_ok ctx sis)
-  (CONT: forall ris sis lsis sfv st, ris_refines ctx ris sis -> k sis = st -> get_soutcome ctx (k sis) = Some (sout lsis sfv) -> si_ok ctx lsis -> rst_refines ctx (rk ris) (k sis))
+  (CONTh: forall sis lsis sfv, get_soutcome ctx (k sis) = Some (sout lsis sfv) ->  sis_ok ctx lsis -> sis_ok ctx sis)
+  (CONT: forall ris sis lsis sfv st, ris_refines ctx ris sis -> k sis = st -> get_soutcome ctx (k sis) = Some (sout lsis sfv) -> sis_ok ctx lsis -> rst_refines ctx (rk ris) (k sis))
   ris sis lsis sfv st
   (REF: ris_refines ctx ris sis)
   (EXEC: sexec_rec ib sis k = st)
   (SOUT: get_soutcome ctx st = Some (sout lsis sfv))
-  (OK: si_ok ctx lsis)
+  (OK: sis_ok ctx lsis)
   , rst_refines ctx (rexec_rec ib ris rk) st.
 Proof.
   induction ib; simpl; try (intros; subst; eauto; fail).
@@ -763,7 +763,7 @@ Qed.
 
 Lemma rexec_correct1 ctx ib sis sfv rinit sinit:
   get_soutcome ctx (sexec ib sinit) = Some (sout sis sfv) ->
-  (si_ok ctx sis) ->
+  (sis_ok ctx sis) ->
   ris_refines ctx rinit sinit ->
   rst_refines ctx (rexec ib rinit) (sexec ib sinit).
 Proof.
@@ -853,7 +853,7 @@ Theorem rexec_simu_correct f1 f2 ib1 ib2 rinit1 pc:
   rst_simu (rexec ib1 rinit1) (rexec ib2 ris_init) ->
   symbolic_simu f1 f2 ib1 ib2 pc.
 Proof.
-  intros SIMU ctx gi HGI.
+  intros SIMU ctx si HGI.
   eapply rst_simu_correct; eauto.
   all: admit. Admitted.
 (*
