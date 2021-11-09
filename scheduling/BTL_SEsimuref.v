@@ -520,6 +520,17 @@ en programmation fonctionnelle pure (exemple: usage de l'égalité de pointeur c
 
 Local Hint Constructors rfv_refines optrsv_refines rsvident_refines rsvident_refines: core.
 
+Lemma refines_opt_sv ctx ris sis r sS sR:
+  ris_refines ctx ris sis ->
+  ris_ok ctx ris ->
+  sis r = Some sS -> ris r = Some sR ->
+  eval_sval ctx sR = eval_sval ctx sS.
+Proof.
+  intros. destruct H.
+  specialize REG_EQ0 with r. rewrite H1, H2 in REG_EQ0.
+  simpl in REG_EQ0. auto.
+Qed.
+
 Lemma eval_list_sval_refpreserv ctx args ris sis:
   ris_refines ctx ris sis ->
   ris_ok ctx ris ->
@@ -533,46 +544,54 @@ Proof.
   induction args; simpl; try_simplify_someHyps.
   repeat autodestruct; intros.
   try_simplify_someHyps; intros.
-  fold (eval_osv ctx (Some s)) in *.
-  fold (eval_osv ctx (Some s0)) in *.
-  rewrite <- EQ0, <- EQ2 in *.
-  erewrite REG_EQ in *; eauto. erewrite IHargs; eauto.
+  erewrite refines_opt_sv; eauto.
+  erewrite IHargs; eauto.
 Qed.
 
 Local Hint Resolve eval_list_sval_refpreserv: core.
 
-(*
 Lemma eval_builtin_sval_refpreserv ctx arg ris sis:
   ris_refines ctx ris sis ->
   ris_ok ctx ris ->
-  eval_builtin_sval ctx (builtin_arg_map ris arg) = eval_builtin_sval ctx (builtin_arg_map sis arg).
+  forall ba ba',
+  builtin_arg_opt_map ris arg = Some ba ->
+  builtin_arg_opt_map sis arg = Some ba' ->
+  eval_builtin_sval ctx ba = eval_builtin_sval ctx ba'.
 Proof.
-  intros REF OK; induction arg; simpl; eauto.
-  + erewrite REG_EQ; eauto.
-  + erewrite IHarg1, IHarg2; eauto.
-  + erewrite IHarg1, IHarg2; eauto.
+  induction arg; simpl; repeat autodestruct; try_simplify_someHyps.
+  - intros; erewrite refines_opt_sv; eauto.
+  - intros; erewrite (IHarg1 _ _ b b1), (IHarg2 _ _ b0 b2); eauto.
+  - intros; erewrite (IHarg1 _ _ b b1), (IHarg2 _ _ b0 b2); eauto.
+  Unshelve. all: auto.
 Qed.
 
 Lemma bargs_refpreserv ctx args ris sis:
   ris_refines ctx ris sis ->
   ris_ok ctx ris ->
-  bargs_refines ctx (map (builtin_arg_map ris) args) (map (builtin_arg_map sis) args).
+  forall lba lba',
+  bamap_opt (builtin_arg_opt_map ris) args = Some lba ->
+  bamap_opt (builtin_arg_opt_map sis) args = Some lba' ->
+  bargs_refines ctx lba lba'.
 Proof.
   unfold bargs_refines. intros REF OK.
-  induction args; simpl; eauto.
-  erewrite eval_builtin_sval_refpreserv, IHargs; eauto.
+  induction args; simpl; try_simplify_someHyps.
+  repeat autodestruct; try_simplify_someHyps.
+  intros; erewrite eval_builtin_sval_refpreserv, IHargs; eauto.
 Qed.
 
-Local Hint Resolve bargs_refpreserv: core.
+Local Hint Resolve bargs_refpreserv refines_opt_sv: core.
 
-Lemma exec_final_refpreserv ctx i ris sis:
+Lemma exec_final_refpreserv ctx i ris sis sfv sfv':
   ris_refines ctx ris sis ->
   ris_ok ctx ris ->
-  rfv_refines ctx (sexec_final_sfv i ris) (sexec_final_sfv i sis).
+  sexec_final_sfv i ris = Some sfv ->
+  sexec_final_sfv i sis = Some sfv' ->
+  rfv_refines ctx sfv sfv'.
 Proof.
-  destruct i; simpl; unfold sum_left_map; try autodestruct; eauto.
+  destruct i; simpl; unfold sum_left_optmap;
+  repeat autodestruct; try_simplify_someHyps; eauto.
 Qed.
- *)
+
 Definition ris_init (gi: glueinv): ristate := {| ris_smem:= fSinit; ris_input_init:=true; ok_rsval := PTree.fold (fun l r sv => sv :: l) gi nil; ris_sreg := PTree.empty _ |}.
 
 Lemma ris_init_correct ctx gi:
@@ -763,21 +782,33 @@ Qed.
 
 (** RAFFINEMENT EXEC SYMBOLIQUE **)
 
-Fixpoint rexec_rec ib ris (k: ristate -> rstate): rstate := 
+Notation "'RTBIND' X <- A 'IN' B" := (match A with Some X => B | None => Rabort end)
+         (at level 200, X name, A at level 100, B at level 200)
+         : option_monad_scope.
+
+Fixpoint rexec_rec ib (ris: ristate) (k: ristate -> rstate): rstate := 
   match ib with
-  | BF fin _ => Rfinal ris (sexec_final_sfv fin ris)
+  | BF fin _ =>
+      RTBIND sfv <- sexec_final_sfv fin ris IN
+      Rfinal ris sfv
   (* basic instructions *)
   | Bnop _ => k ris
-  | Bop op args res _ => k (rexec_op op args res ris)
-  | Bload trap chunk addr args dst _ => k (rexec_load trap chunk addr args dst ris)
-  | Bstore chunk addr args src _ => k (rexec_store chunk addr args src ris)
+  | Bop op args res _ =>
+      RTBIND ris' <- rexec_op op args res ris IN
+      k ris'
+  | Bload trap chunk addr args dst _ =>
+      RTBIND ris' <- rexec_load trap chunk addr args dst ris IN
+      k ris'
+  | Bstore chunk addr args src _ =>
+      RTBIND ris' <- rexec_store chunk addr args src ris IN
+      k ris'
  (* composed instructions *)
   | Bseq ib1 ib2 =>
       rexec_rec ib1 ris (fun ris2 => rexec_rec ib2 ris2 k)
   | Bcond cond args ifso ifnot _ =>
-      let args := list_sval_inj (List.map ris args) in
       let ifso := rexec_rec ifso ris k in
       let ifnot := rexec_rec ifnot ris k in
+      RTBIND args <- lmap_sv ris args IN
       Rcond cond args ifso ifnot
   end
   .
