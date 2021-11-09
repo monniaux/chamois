@@ -822,17 +822,19 @@ Local Hint Resolve ris_init_correct exec_final_refpreserv
 Local Hint Constructors rst_refines: core.
 
 Lemma rexec_rec_correct1 ctx ib: 
-  forall rk k
+  forall rk k input_init
   (CONTh: forall sis lsis sfv, get_soutcome ctx (k sis) = Some (sout lsis sfv) ->  si_ok ctx lsis -> si_ok ctx sis)
-  (CONT: forall ris sis lsis sfv st, ris_refines ctx ris sis -> k sis = st -> get_soutcome ctx (k sis) = Some (sout lsis sfv) -> si_ok ctx lsis -> rst_refines ctx (rk ris) (k sis))
+  (CONT: forall ris sis lsis sfv st, ris_refines ctx ris sis -> k sis = st -> get_soutcome ctx (k sis) = Some (sout lsis sfv) -> si_ok ctx lsis -> rst_refines input_init ctx (rk ris) (k sis))
   ris sis lsis sfv st
   (REF: ris_refines ctx ris sis)
   (EXEC: sexec_rec ib sis k = st)
   (SOUT: get_soutcome ctx st = Some (sout lsis sfv))
   (OK: si_ok ctx lsis)
-  , rst_refines ctx (rexec_rec ib ris rk) st.
+  , rst_refines input_init ctx (rexec_rec ib ris rk) st.
 Proof.
   induction ib; simpl; try (intros; subst; eauto; fail).
+Admitted.
+(*
   - (* seq *)
     intros; subst.
     eapply IHib1. 3-6: eauto.
@@ -849,36 +851,46 @@ Proof.
     intros COND; generalize COND.
     erewrite <- eval_scondition_refpreserv; eauto.
     econstructor; try_simplify_someHyps.
-Qed.
+   Qed.*)
 
-Lemma rexec_correct1 ctx ib sis sfv rinit sinit:
+Lemma rexec_correct1 ctx ib sis sfv rinit sinit input_init:
   get_soutcome ctx (sexec ib sinit) = Some (sout sis sfv) ->
   (si_ok ctx sis) ->
   ris_refines ctx rinit sinit ->
-  rst_refines ctx (rexec ib rinit) (sexec ib sinit).
+  rst_refines input_init ctx (rexec ib rinit) (sexec ib sinit).
 Proof.
   unfold sexec; intros; eapply rexec_rec_correct1; eauto; simpl; congruence.
 Qed.
 
-
 (** COPIER-COLLER ... Y a-t-il moyen de l'eviter ? **)
-
-Lemma ris_ok_op_okpreserv ctx op args dest ris: ris_ok ctx (rexec_op op args dest ris) -> ris_ok ctx ris.
+Lemma ris_ok_op_okpreserv ctx op args dest ris ris':
+  rexec_op op args dest ris = Some ris' ->
+  ris_ok ctx ris' -> ris_ok ctx ris.
 Proof.
-  unfold rexec_op. rewrite ok_rset_sreg. intuition.
+  unfold rexec_op. autodestruct.
+  intros H1 H2; inv H2.
+  rewrite ok_rset_sreg. intuition.
 Qed.
 
-Lemma ris_ok_load_okpreserv ctx chunk addr args dest ris trap: ris_ok ctx (rexec_load trap chunk addr args dest ris) -> ris_ok ctx ris.
+Lemma ris_ok_load_okpreserv ctx chunk addr args dest ris ris' trap:
+  rexec_load trap chunk addr args dest ris = Some ris' ->
+  ris_ok ctx ris' ->
+  ris_ok ctx ris.
 Proof.
-  unfold rexec_load. rewrite ok_rset_sreg. intuition.
+  unfold rexec_load. autodestruct. 
+  intros H1 H2; inv H2.
+  rewrite ok_rset_sreg. intuition.
 Qed.
 
-Lemma ris_ok_store_okpreserv ctx chunk addr args src ris: ris_ok ctx (rexec_store chunk addr args src ris) -> ris_ok ctx ris.
+Lemma ris_ok_store_okpreserv ctx chunk addr args src ris ris':
+  rexec_store chunk addr args src ris = Some ris' ->
+  ris_ok ctx ris' ->
+  ris_ok ctx ris.
 Proof.
-  unfold rexec_store. rewrite ok_rset_mem; simpl. 
-  + intuition.
-  + intros X; rewrite X; simpl.
-    repeat autodestruct.
+  unfold rexec_store. repeat autodestruct. 
+  intros H1 H2 H3; inv H1; inv H3.
+  rewrite ok_rset_mem. intuition.
+  intros; simpl; rewrite H; repeat autodestruct.
 Qed.
 
 (* These lemmas are very bad for eauto: we put them into a dedicated basis. *)
@@ -892,26 +904,30 @@ Lemma rexec_rec_okpreserv ctx ib:
   (OK: ris_ok ctx lris)
   ,ris_ok ctx ris.
 Proof.
-  induction ib; simpl; try (autodestruct; simpl).
-  1-6: try_simplify_someHyps; eauto with ris_ok.
+  induction ib; simpl.
+  1-5: try_simplify_someHyps; try autodestruct; eauto with ris_ok; try discriminate.
+  - simpl. intros; inv ROUT. eauto.
   - intros. eapply IHib1. 2-3: eauto.
     eapply IHib2; eauto.
-  - intros k CONT sis lsis sfv.
-    do 2 autodestruct; eauto.
+  - intros k CONT ris lris sfv.
+    repeat (intros; try_simplify_someHyps; autodestruct).
+    simpl; congruence.
 Qed.
 
 Lemma rexec_rec_correct2 ctx ib: 
-  forall rk k
+  forall rk k input_init
   (CONTh: forall ris lris rfv, get_routcome ctx (rk ris) = Some (rout lris rfv) ->  ris_ok ctx lris -> ris_ok ctx ris)
-  (CONT: forall ris sis lris rfv st, ris_refines ctx ris sis -> rk ris = st -> get_routcome ctx (rk ris) = Some (rout lris rfv) -> ris_ok ctx lris -> rst_refines ctx (rk ris) (k sis))
+  (CONT: forall ris sis lris rfv st, ris_refines ctx ris sis -> rk ris = st -> get_routcome ctx (rk ris) = Some (rout lris rfv) -> ris_ok ctx lris -> rst_refines input_init ctx (rk ris) (k sis))
   ris sis lris rfv st
   (REF: ris_refines ctx ris sis)
   (EXEC: rexec_rec ib ris rk = st)
   (SOUT: get_routcome ctx st = Some (rout lris rfv))
   (OK: ris_ok ctx lris)
-  , rst_refines ctx st (sexec_rec ib sis k).
+  , rst_refines input_init ctx st (sexec_rec ib sis k).
 Proof.
   induction ib; simpl; try (intros; subst; eauto; fail).
+Admitted.
+(*
   - (* seq *)
     intros; subst.
     eapply IHib1. 3-6: eauto.
@@ -927,17 +943,18 @@ Proof.
     intros COND; generalize COND.
     erewrite eval_scondition_refpreserv; eauto.
     econstructor; try_simplify_someHyps.
-Qed.
+   Qed.*)
 
-Lemma rexec_correct2 ctx ib ris rfv rinit sinit:
+Lemma rexec_correct2 ctx ib ris rfv rinit sinit input_init:
   get_routcome ctx (rexec ib rinit) = Some (rout ris rfv) ->
   (ris_ok ctx ris) ->
   ris_refines ctx rinit sinit ->
-  rst_refines ctx (rexec ib rinit) (sexec ib sinit).
+  rst_refines input_init ctx (rexec ib rinit) (sexec ib sinit).
 Proof.
   unfold rexec; intros; eapply rexec_rec_correct2; eauto; simpl; congruence.
 Qed.
 
+(*
 Theorem rexec_simu_correct f1 f2 ib1 ib2 rinit1 pc:
   (*rst_refines ctx rinit sinit ->*)
   rst_simu (rexec ib1 rinit1) (rexec ib2 ris_init) ->
