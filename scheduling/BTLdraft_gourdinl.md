@@ -4,9 +4,9 @@ BTL (stands for "Block Transfer Language") aims to be an IR dedicated to defensi
 middle-end optimizations (before register allocation). It provides a CFG of "loop-free" blocks,
 where each block is run in one step emitting at most a single observational event.
 
-The local optimizations (i.e. preserving "locally" the semantics of such blocks) would be checked
-by symbolic execution with rewriting rules. Global optimizations (i.e. preserving "globally"
-the semantics but not always "locally") require invariants annotations at each block entry.
+The local optimizations (i.e. preserving "locally" the semantics of such blocks) would be checked by
+symbolic execution with rewriting rules. Global optimizations (i.e. preserving "globally" the
+semantics but not always "locally") require invariants annotations at each block entry.
 
 The main info required from oracles: a "dupmap" mapping block entries (and maybe strategies for
 controlling path explosion during symbolic execution -- see below).
@@ -23,9 +23,9 @@ global transformation, the verifier of C. Six is not sufficient.
 BTL address two distinct issues of the work proposed by C. Six:
 - Firstly, our IR aims to enlarge the size of the blocks to be verified (i.e. we would like to
     support a more complicated form of blocks). An _extended basic blocks_ is the maximal loop-free
-    sequence of code, such that at most the first node has more than one predecessor: so the block does
-    not contain any internal join (TODO except enventually on the exit point). Hence, an _extended basic
-    block_ is a maximal _tree_ of nodes, with control entering at its root.
+    sequence of code, such that at most the first node has more than one predecessor: so the block
+    does not contain any internal join (TODO except enventually on the exit point). Hence, an
+    _extended basic block_ is a maximal _tree_ of nodes, with control entering at its root.
 - Secondly, we introduce with BTL the notion of _gluing_ and _history_ invariants (defined below) in
     order to support global optimizations.
 
@@ -38,9 +38,8 @@ several arguments that make this idea interesting. Indeed, without such a cuttin
 verify **every** invariants at **each** instruction of the code to certify a global optimization.
 On the other hand, the block structure allows us to limit this verification to block entries, and
 thus the overall checker will be significantly less costly (see the paper of Leroy and Tristan on
-LCM for reference).
-Another point is that our approach may be a first step to unify CompCert's optimizations
-passes.
+LCM for reference).  Another point is that our approach may be a first step to unify CompCert's
+optimizations passes.
 
 In the long term, we may port most of the current optimizations from RTL to BTL (even maybe,
 register allocation). However, RTL will probably remain useful for "fine-tuned" duplication that
@@ -56,7 +55,7 @@ Examples of optimizations that we aim to support:
 - CSE
 - SSA optimizations
 
-## Syntax
+## BTL Syntax
 
 The syntax of a BTL block is sketched below:
 
@@ -86,8 +85,8 @@ instruction.
 An RTL `(Inop pc)` ending a branch of block is encoded by `(Bseq Bnop (Bgoto pc))` (the same
 trick appears for conditions).
 
-The BTL function embeds a parameter named `gluemap` (TODO ref), which is a tree containing the _gluing
-invariants_ mapping for each block in the function.
+The BTL function embeds a parameter named `gluemap` (TODO ref), which is a tree containing the
+_gluing invariants_ mapping for each block in the function.
 
 BTL blocks constructed by `iblock` are not directly stored in the code tree, but rather encapsulated
 in a record (where we remember the first `iblock` instruction as the entry) containing a ghost
@@ -99,15 +98,11 @@ generalized into the run of one `iblock`.
 Remark: as the BTL function contains the gluing invariant mapping for each block, symbolic values
 must be defined beforehand. This is done in the `BTL_GluingInvariants.v` file.
 
-## Symbolic execution theory
+## Verifier by symbolic execution
 
 This section explains the theory of our symbolic execution with invariants.
 
-### Introduction
-
-TODO explain the cutting in theory/ref/impl
-
-### Definitions dependencies
+### Data-refinement structure
 
 Before entering in too many details, let's look at the dependency graph of our Coq files (the order
 of definitions):
@@ -271,9 +266,35 @@ The above definition is then reused to define a notion of state equivalence modu
 
 The semantics of symbolic execution is parametrized by the context of the execution of the target
 block. This includes the environment for identifiers, the stack pointer, and the initial registers
-and memory states. However, as the RTL function is sometimes needed in the execution of final values (e.g. in calls), we define another context which additionally links the function.
+and memory states. However, as the RTL function is sometimes needed in the execution of final values
+(e.g. in calls), we define another context which additionally links the function.
 
 To demonstrate several preservation properties on contexts, we build a "dual" simulation context
 containing both environment (from source and target block - along with a matching property between
 them) where the others elements (i.e. the stack pointer, and the registers and memory states) are
 shared.
+
+As the context will change (from the source to the transformed context) when applying the invariant
+on the source block, the final simulation property relates only to the context of the
+transformed block. Thanks to the above-mentionned "dual" context, along with the preservations
+lemmas, we are able to prove correct this context switch.
+
+A high-level view of this simulation diagram is represented below:
+
+```
+             GI_app
+   S / T --------------->
+     |                  |
+     |                  |
+ SE  |                  |  SE
+     |                  |
+     |                  |
+     \/                 \/
+     ------------> S' ~ T'
+        GI_app
+
+where:
+  * S / S' and T / T' = Source (resp. Transformed) block before / after simulation
+  * SE = Symbolic Execution
+  * GI_app = Gluing Invariant application
+```
