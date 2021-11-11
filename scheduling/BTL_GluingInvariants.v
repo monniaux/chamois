@@ -299,6 +299,16 @@ Qed.
 
 (** * A few syntactic properties on invariants that we need to check on invariants during the symbolic test *)
 
+Inductive only_live_input (r: reg): sval -> Prop :=
+  | only_live_input_intro hid: only_live_input r (Sinput r hid).
+
+Lemma only_live_input_dec r sv: { only_live_input r sv } + { ~(only_live_input r sv) }.
+Proof.
+  destruct sv; try (right; intro H; inv H; fail).
+  destruct (Pos.eq_dec r r0); try (right; intro H; inv H; congruence).
+  subst. left; constructor.
+Qed.
+
 Fixpoint svfree (sv: sval) (r:reg): Prop :=
   match sv with
   | Sinput r' _ => r <> r'
@@ -337,11 +347,12 @@ with lsvfreem (lsv: list_sval): Prop :=
     svfreem sv /\ lsvfreem lsv'
   end.
 
+(* WARNING: free except in "live inputs" constraints *)
 Definition sifree (si: reg -> option sval) (res: reg): Prop :=
-  forall r sv, si r = Some sv -> (* ~(only_live_input r sv) -> *) svfree sv res.
+  forall r sv, si r = Some sv -> ~(only_live_input r sv) -> svfree sv res.
 
 Definition sifreem (si: reg -> option sval): Prop :=
-  forall r sv, si r = Some sv -> (* ~(only_live_input r sv) -> *) svfreem sv.
+  forall r sv, si r = Some sv -> svfreem sv.
 
 (** An internal representation of invariants in the simulation checker.
 
@@ -781,18 +792,21 @@ Proof.
   intros; exploit (svi_exec_rec_correct (seq osi)); eauto.
   repeat autodestruct; simpl.
   intros ALIVE EXECREC (INFOS&INSEQ&DOM). unfold siof. repeat constructor; simpl in *.
-  - intros r H r1 sv H1.
+  - intros r H r1 sv H1 NOLIVENESS.
     exploit build_alive_alive; eauto.
     intros; exploit build_alive_In; eauto.
     erewrite H1; try_simplify_someHyps.
     intros; eapply INFOS.
     unfold ext. autodestruct.
-    + intros H2 INPUTS. eapply H. clear H.
+    + intros H3 INPUTS. eapply H. clear H.
       exploit (svi_alive_inputs (PTree.elements t0) (outputs osi) r1); eauto.
       { rewrite RegsetIn_elements_equiv; auto. }
-      rewrite ALIVE; simpl. auto. 
-    + intros X H2. exploit Regset.singleton_1; eauto.
-      admit.
+      rewrite ALIVE; simpl. auto.
+    + (* absurd case because of NOLIVENESS hypothesis from sifree definition ! *)
+      intros X H2. exploit Regset.singleton_1; eauto.
+      intros; subst. apply NOLIVENESS.
+      unfold default, si_apply. rewrite DOM in X.
+      rewrite X. constructor.
   - intros H r sv H1; subst.
     exploit build_alive_alive; eauto.
     intros; exploit build_alive_In; eauto.
@@ -802,7 +816,7 @@ Proof.
     destruct H. exploit (svi_alive_in_seq (PTree.elements t0) (outputs osi) r).
     + rewrite in_map_iff. exists (r, s); intuition auto.
     + rewrite ALIVE; simpl; auto.
-Admitted.
+Qed.
 
 
 Program Definition make_xsi (osi: sasv) : xsasv :=
@@ -818,3 +832,20 @@ Obligation 2.
   rewrite <- Heq_anonymous in *. simpl in *. auto.
 Qed.
 
+(*
+(** SIMPLE TESTS OF xsi_clobber (checking that it does not return always "None") *)
+Local Open Scope positive.
+Import ListNotations.
+
+Definition essai := Eval vm_compute in (make_xsi {| seq := [(2,(fSinput 3))]; outputs := Regset.add 1 (Regset.add 2 (Regset.singleton 3)) |}).
+
+Eval vm_compute in (essai 1).
+Eval vm_compute in (essai 2).
+Eval vm_compute in (essai 3).
+Eval vm_compute in (essai 4).
+
+Eval vm_compute in (SOME xsi <- xsi_clobber 1 essai IN Some (siof xsi)).
+Eval vm_compute in (SOME xsi <- xsi_clobber 2 essai IN Some (siof xsi)).
+Eval vm_compute in (SOME xsi <- xsi_clobber 3 essai IN Some (siof xsi)).
+Eval vm_compute in (SOME xsi <- xsi_clobber 4 essai IN Some (siof xsi)).
+*)

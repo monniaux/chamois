@@ -186,6 +186,8 @@ Proof.
   + rewrite PMap.gso; eauto.
     intros sv EQ; erewrite <- xsi_gro in EQ; eauto.
     erewrite <- MATCH; eauto.
+    destruct (only_live_input_dec r sv) as [H|H].
+    { inv H; simpl. rewrite PMap.gso; eauto. }
     intros; erewrite svfree_preserv; eauto.
     intros; rewrite PMap.gso; eauto.
 Qed.
