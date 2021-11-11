@@ -625,14 +625,10 @@ Un invariant de liveness pur est donc codé juste par un ensemble d'outputs.
 Au niveau oracle, ça semble assez simple de construire une telle séquence en partant d'une représentation déjà hash-consée des invariants (e.g. on introduit une variable par sous-terme partagé).
 
 Pour calculer les conditions du type `clobbered_compat` (sur les
-invariants en sortie d'un call ou d'un builtin), on fait un précalcul
-initial sur l'ensemble des invariants (avant le test de simulation
-bloc par bloc). 
+invariants en sortie d'un call ou d'un builtin), on utilise un calcul
+à coût linéaire en fonction de la taille de l'invariant.
 
-Coût dans le pire cas du précalcul: quadratique dans le pire cas (en fonction de la taille des invariants).
-Coût du test `clobbered_compat` : quasi-constant (borné par la taille des variables).
-
-Exemple de pire cas:
+Exemple:
 
     x1 := x0+y1+x0
     x2 := x1+y2+x1
@@ -640,13 +636,8 @@ Exemple de pire cas:
     x4 := x3+y4+x3
     ...
     
-Si on expanse sous forme d'affectations parallèles: l'analyse de l'arbre obtenu est exponentielle
+Si on expanse cet invariant sous forme d'affectations parallèles: l'analyse de l'arbre obtenu est exponentielle
 (ce qu'on évite donc de faire !).
-
-Dans notre précalcul, le coût du calcul de l'ensemble des inputs
-(i.e. `{x0,y1,y2,y3,y4, ...}`) est quadratique (le coût de l'union des
-inputs sur chaque affectation est linéaire en fonction de l'ensemble
-de variables sous-jacent).
 
 ### Règles de réécriture
 

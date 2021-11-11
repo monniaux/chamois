@@ -168,12 +168,12 @@ Proof.
   + intros (SMF & LSVF & SVF). rewrite IHsv, IHsv0, IHsv1; auto.
 Qed.
 
-Lemma matchsi_update_r ge sp rs1 rs2 m res (xsi: xsasv)
-   (FREE: sifree (xsi_remove res xsi) res)
-   (ONLYLIVEr: forall sv, xsi res = Some sv -> sv = fSinput res)
-   (MATCH: match_si (Bcctx ge sp rs1 m) (xsi_remove res xsi) rs2)
+Lemma matchsi_update_r ge sp rs1 rs2 m res (csi: csasv)
+   (FREE: sifree csi res)
+   (ONLYLIVEr: forall sv, csi res = Some sv -> sv = fSinput res)
+   (MATCH: match_si (Bcctx ge sp rs1 m) (csi_remove res csi) rs2)
    :
-    forall v, match_si (Bcctx ge sp (rs1#res <- v) m) xsi (rs2#res <- v).
+    forall v, match_si (Bcctx ge sp (rs1#res <- v) m) csi (rs2#res <- v).
 Proof.
   unfold match_si, sifree.
   intros v r.
@@ -184,7 +184,9 @@ Proof.
     intros X; inv X; simpl in *.
     rewrite PMap.gss; eauto.
   + rewrite PMap.gso; eauto.
-    intros sv EQ; erewrite <- xsi_gro in EQ; eauto.
+    intros sv EQ.
+    generalize EQ. erewrite <- csi_gro; eauto.
+    intros EQr.
     erewrite <- MATCH; eauto.
     destruct (only_live_input_dec r sv) as [H|H].
     { inv H; simpl. rewrite PMap.gso; eauto. }
@@ -214,22 +216,26 @@ Proof.
   intros; erewrite svfreem_preserv; eauto.
 Qed.
 
-Lemma clobbered_compat_sifreem xsi res: clobbered_compat xsi res -> sifreem xsi.
+Lemma clobbered_compat_sifreem csi res: clobbered_compat csi res -> sifreem csi.
 Proof.
-  intros [_ FREEm ONLY].
+  intros [_ FREEm _]; auto.
+Qed.
+
+Lemma clobbered_compat_sifreem_remove csi res: clobbered_compat csi res -> sifreem (csi_remove res csi).
+Proof.
+  intros [_ FREEm _]; auto.
   unfold sifreem in *.
   intros r; destruct (Pos.eq_dec r res) as [EQ|DIFF].
-  + subst. intros sv EQ.
-    exploit (ONLY sv); auto.
-    intros X; inv X; simpl. auto.
-  + erewrite <- xsi_gro; eauto.
+  + subst. intros sv. rewrite csi_grs. congruence.
+  + intros sv. rewrite csi_gro; eauto.
 Qed.
-Local Hint Resolve clobbered_compat_sifreem: core.
 
-Lemma clobbered_compat_matchsi_preserv ge sp rs1 rs2 m1 xsi res:
-  clobbered_compat xsi res ->
-  match_si (Bcctx ge sp rs1 m1) (xsi_remove res xsi) rs2 ->
-  forall v m2, match_si (Bcctx ge sp (rs1#res <- v) m2) xsi (rs2#res <- v).
+Local Hint Resolve clobbered_compat_sifreem clobbered_compat_sifreem_remove: core.
+
+Lemma clobbered_compat_matchsi_preserv ge sp rs1 rs2 m1 csi res:
+  clobbered_compat csi res ->
+  match_si (Bcctx ge sp rs1 m1) (csi_remove res csi) rs2 ->
+  forall v m2, match_si (Bcctx ge sp (rs1#res <- v) m2) csi (rs2#res <- v).
 Proof.
   intros COMPAT MATCHGI v m2; eapply matchsi_update_m; eauto.
   destruct COMPAT. eapply matchsi_update_r; eauto.
@@ -1967,12 +1973,12 @@ Inductive si_sfv (gm: gluemap): glueinv -> sfval -> Prop :=
       si_sfv gm (gm pc) (Sgoto pc)
   | si_Scall pc sig svid sv r
       (COMPAT: clobbered_compat (gm pc) r):
-      si_sfv gm (xsi_remove r (gm pc)) (Scall sig svid sv r pc) 
-  | si_Sbuiltin xsi pc ef bargs br
+      si_sfv gm (csi_remove r (gm pc)) (Scall sig svid sv r pc) 
+  | si_Sbuiltin csi pc ef bargs br
       (RESSOME: forall r, reg_builtin_res br = Some r ->
-        clobbered_compat (gm pc) r /\ xsi = xsi_remove r (gm pc))
-      (RESNONE: reg_builtin_res br = None -> sifreem xsi /\ xsi = gm pc):
-      si_sfv gm xsi (Sbuiltin ef bargs br pc)
+        clobbered_compat (gm pc) r /\ csi = csi_remove r (gm pc))
+      (RESNONE: reg_builtin_res br = None -> sifreem csi /\ csi = gm pc):
+      si_sfv gm csi (Sbuiltin ef bargs br pc)
   | si_Stailcall sig svid lsv:
       si_sfv gm si_empty (Stailcall sig svid lsv)
   | si_Sreturn osv:

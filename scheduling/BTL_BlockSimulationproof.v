@@ -274,7 +274,7 @@ Proof.
            unfold build_frame; intros r; simpl; autodestruct.
         ++ simpl; econstructor; eauto.
     + (* call *)
-      exploit (tr_sis_correct sis (xsi_remove r (fn_gm f2 pc)) (bcctx1 ctx)); eauto.
+      exploit (tr_sis_correct sis (csi_remove r (fn_gm f2 pc)) (bcctx1 ctx)); eauto.
        * destruct SIS as (PRE&_&REG).
          intro r0; intros. eapply GIOK; intuition try_simplify_someHyps.
          destruct (sis r1) eqn:SIS; simpl in *; try_simplify_someHyps.
@@ -283,11 +283,11 @@ Proof.
        * intros (SEM & MATCH).
          exploit sfind_function_ctx_preserved; eauto.
          intros (tf & SF & TF). eexists; split.
-         ++ eapply sem_Sfinal with (rs:=(eval_subst_si (bcctx1 ctx) sis (xsi_remove r (fn_gm f2 pc)))); simpl; eauto.
+         ++ eapply sem_Sfinal with (rs:=(eval_subst_si (bcctx1 ctx) sis (csi_remove r (fn_gm f2 pc)))); simpl; eauto.
             -- eapply sem_sistate_preserved; eauto.
             -- unfold build_frame; intros r0; simpl; autodestruct.
                intros GIR (NEQ & GISOME) _.
-               rewrite xsi_gro in GIR;
+               rewrite csi_gro in GIR;
                intuition auto.
             -- econstructor; eauto.
                apply function_sig_translated; auto.
@@ -297,7 +297,7 @@ Proof.
             eapply clobbered_compat_matchsi_preserv; eauto.
     + (* builtin *)
       destruct (reg_builtin_res br) eqn:EQBR.
-      { exploit (tr_sis_correct sis (xsi_remove r (fn_gm f2 pc)) (bcctx1 ctx)); eauto;
+      { exploit (tr_sis_correct sis (csi_remove r (fn_gm f2 pc)) (bcctx1 ctx)); eauto;
         [ intros r0; intros | intros (SEM & MATCH) ].
         all: specialize RESSOME with r;
              destruct RESSOME as (CLB&GIR); auto; subst;
@@ -307,12 +307,12 @@ Proof.
           ++ intros; rewrite (REG r1) in *; auto; congruence.
           ++ destruct (LIVEOK r1); eauto.
         * eexists; split.
-          ++ eapply sem_Sfinal with (rs:=(eval_subst_si (bcctx1 ctx) sis (xsi_remove r (fn_gm f2 pc)))); simpl; eauto.
+          ++ eapply sem_Sfinal with (rs:=(eval_subst_si (bcctx1 ctx) sis (csi_remove r (fn_gm f2 pc)))); simpl; eauto.
              -- eapply sem_sistate_preserved; eauto.
              -- unfold build_frame; intros r0; simpl; autodestruct.
                 intros GIR (NEQ & GISOME) _.
                 specialize NEQ with r.
-                rewrite xsi_gro in GIR;
+                rewrite csi_gro in GIR;
                 intuition auto.
              -- econstructor; eauto.
                 { apply eval_builtin_sargs_preserved; eauto.
