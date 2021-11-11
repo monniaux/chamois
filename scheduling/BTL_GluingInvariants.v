@@ -770,7 +770,6 @@ Proof.
   autodestruct; simpl; auto.
 Qed.
 
-
 Definition make_infos (osi: sasv): svinfo * Regset.t :=
   let (inputs, nomem) := svi_exec_rec osi.(seq) (PTree.empty _) true in
   let (is, i) := svi_alive osi.(outputs) (PTree.elements inputs) in

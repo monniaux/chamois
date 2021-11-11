@@ -610,17 +610,43 @@ En présence des invariants d'histoire, on peut donc voir conceptuellement le `o
 Potentiellement, nos invariants (de collage ou d'histoire) risquent de contenir de nombreuses sous-expressions communes.
 Exemple:
 
-    { x:=y[5]+z | z:=y[5]+x }
+    { x:=y[5]+z | z:=y[5]+x | t := t }
 
-Pour répresenter ces invariants de manière compacte, on peut les encoder dans des séquences d'affectation, au lieu d'une affectations en parallèle 
+Pour répresenter ces invariants de manière compacte, on les encode dans des séquences d'affectation, au lieu d'une affectations en parallèle 
 (l'affectation parallèle sera reconstruite par exécution des invariants). 
-Il est sans doute commode d'introduire l'opérateur `Old` de AbstractBasicBlocks dans les valeurs symboliques (mais celui-ci ne sera utilisé que pour "exécuter" la représentation "compacte" des invariants lors de l'exécution symbolique). Par exemple, on peut coder l'invariant ci-dessus dans une sequence `list (reg * sval)` terminée par ensemble de variables "alive" avec
+On introduit l'opérateur `Old` de AbstractBasicBlocks dans les valeurs symboliques (mais celui-ci ne sera utilisé que pour "exécuter" la représentation "compacte" des invariants lors de l'exécution symbolique). Par exemple, on peut coder l'invariant ci-dessus dans une sequence `list (reg * sval)` terminée par ensemble de variables "outputs" avec
 
-    a := y[5]; x:=a+Old(z); z:=a+Old(x); alive: {x,z}
+    a := y[5]; x:=a+Old(z); z:=a+Old(x); output: {x,z,t}
 
 On peut ainsi introduire des variables temporaires pour factoriser la construction des valeurs symboliques, qui sont détruites à la fin.
-  
+Rem: par convention, les contraintes de liveness "pures" n'apparaissent pas dans la liste d'affectations.
+Un invariant de liveness pur est donc codé juste par un ensemble d'outputs.
+
 Au niveau oracle, ça semble assez simple de construire une telle séquence en partant d'une représentation déjà hash-consée des invariants (e.g. on introduit une variable par sous-terme partagé).
+
+Pour calculer les conditions du type `clobbered_compat` (sur les
+invariants en sortie d'un call ou d'un builtin), on fait un précalcul
+initial sur l'ensemble des invariants (avant le test de simulation
+bloc par bloc). 
+
+Coût dans le pire cas du précalcul: quadratique dans le pire cas (en fonction de la taille des invariants).
+Coût du test `clobbered_compat` : quasi-constant (borné par la taille des variables).
+
+Exemple de pire cas:
+
+    x1 := x0+y1+x0
+    x2 := x1+y2+x1
+    x3 := x2+y3+x2
+    x4 := x3+y4+x3
+    ...
+    
+Si on expanse sous forme d'affectations parallèles: l'analyse de l'arbre obtenu est exponentielle
+(ce qu'on évite donc de faire !).
+
+Dans notre précalcul, le coût du calcul de l'ensemble des inputs
+(i.e. `{x0,y1,y2,y3,y4, ...}`) est quadratique (le coût de l'union des
+inputs sur chaque affectation est linéaire en fonction de l'ensemble
+de variables sous-jacent).
 
 ### Règles de réécriture
 
