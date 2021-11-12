@@ -419,7 +419,9 @@ with lsvfreem (lsv: list_sval): Prop :=
     svfreem sv /\ lsvfreem lsv'
   end.
 
-(* WARNING: free except in "live inputs" constraints *)
+(* NB: in this definition, a constraint in [si] written [r := Sinput r] is considered
+       as not constraining [r] (in input), because it is considered as a trivial equation "r = r".
+*)
 Definition sifree (si: reg -> option sval) (res: reg): Prop :=
   forall r sv, si r = Some sv -> ~(only_live_input r sv) -> svfree sv res.
 
