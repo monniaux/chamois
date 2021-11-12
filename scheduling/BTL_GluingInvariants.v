@@ -162,10 +162,55 @@ with smem_mut := Induction for smem Sort Prop.
 
 (** * Representations and syntax of symbolic invariants *)
 
+(** registers in invariant *)
+Record ireg := { force_input: bool; regof:> reg }.
+
+(** [input r] is the input value of [r] in the block; [aux r] is (possibly) an auxiliary "local" variable of the invariant *)
+Definition input (r:reg) := {| force_input := true; regof := r |}.
+Definition aux (r:reg) := {| force_input := false; regof := r |}.
+
+Definition ir_subst(subst: reg -> sval) ir: sval :=
+  if ir.(force_input) then fSinput ir else subst ir.
+
+(** TODO: copied from [root_sval] of BTL_SEimpl. Avoid the duplication by renaming [root_sval] into [root_op] *)
+(** operations in invariant *)
+Inductive root_op: Type :=
+| Rop (op: operation)
+| Rload (trap: trapping_mode) (chunk: memory_chunk) (addr: addressing)
+.
+
+(** values in invariant *)
+Inductive ival: Type :=
+ | Ireg (ir: ireg)
+ | Iop (rop: root_op) (args: list ireg)
+ .
+
+Fixpoint lsvof subst (l: list ireg): list_sval :=
+  match l with
+  | nil => fSnil
+  | ir::l => fScons (ir_subst subst ir) (lsvof subst l)
+  end.
+
+Definition rop_subst subst (rop: root_op) (lr: list ireg): sval :=
+  let lsv := lsvof subst lr in
+  match rop with
+  | Rop op => fSop op lsv
+  | Rload trap chunk addr => fSload fSinit trap chunk addr lsv
+  end.
+
+Definition iv_subst subst (iv: ival): sval :=
+  match iv with
+  | Ireg ir => ir_subst subst ir
+  | Iop rop args => rop_subst subst rop args
+  end.
+
+Definition svof iv := iv_subst fSinput iv.
+Coercion svof: ival >-> sval.
+
 (* TODO: rename "glueinv" into "fpasv" (finite parallel assignment of symbolic values)
          also rename "gi" in "si" (for symbolic invariant).
 
-This is an "abstract" representation of symbolic invariants as finite "parallel assignments" of symbolic values (into registers).
+This is an "abstract" representation of symbolic invariants as finite "parallel assignments" of invariant values (into registers).
 
 In other words, such an invariants relates (a finite set) of "output" variables in function of "input" variables and an "input" memory.
 Such invariant also express an implicit precondition on the "inputs" that the symbolic values do not trap. 
@@ -173,7 +218,9 @@ Such invariant also express an implicit precondition on the "inputs" that the sy
 *)
 Definition glueinv := PTree.t sval.
 
-(* implicit coercion into an even more abstract representation as [reg -> option sval] (here we loose the information that there is a finite set of output variables) *)
+Local Open Scope option_monad_scope.
+
+(* implicit coercion into an even more abstract representation as [reg -> option sval] *)
 Definition si_apply (si: glueinv) r: option sval := si!r.
 Coercion si_apply: glueinv >-> Funclass.
 
@@ -194,52 +241,20 @@ More generally, "useless" assignments in [seq] should be avoided.
 *)
 
 Record csasv := {
-  seq: list (reg * sval);
+  seq: list (reg * ival);
   outputs: Regset.t;
 }.
 
-Definition default (si: reg -> option sval) (r: reg): sval :=
-  match si r with 
-  | Some sv' => sv' 
+Definition ext (si: reg -> option sval) (r: reg): sval :=
+  match si r with
+  | Some iv => iv
   | None => fSinput r
   end.
 
-(* Subst in invariants except under [Sold] operator (semantics of [Sold] in invariants) *)
-Fixpoint sv_subst_xold (subst: reg -> sval) (sv: sval): sval :=
-  match sv with
-  | Sinput r _ => subst r
-  | Sop op lsv _ =>
-     let lsv' := lsv_subst_xold subst lsv in
-     fSop op lsv'
-  | Sload sm trap chunk addr lsv _ =>
-     let sm' := sm_subst_xold subst sm in
-     let lsv' := lsv_subst_xold subst lsv in
-     fSload sm' trap chunk addr lsv'
-  | Sold sv => sv_subst_xold fSinput sv
-    (* NOTE: this is equivalent to [sv] but probably more convenient in proofs *)
-  end
-with lsv_subst_xold (subst: reg -> sval) (lsv0: list_sval): list_sval :=
-  match lsv0 with
-  | Snil _ => fSnil
-  | Scons sv lsv _ => 
-    let sv' := sv_subst_xold subst sv in
-    let lsv' := lsv_subst_xold subst lsv in
-    fScons sv' lsv'
-  end
-with sm_subst_xold (subst: reg -> sval) (sm0: smem): smem :=
-  match sm0 with
-  | Sinit _ => fSinit
-  | Sstore sm chunk addr lsv sv _ =>
-     let sm' := sm_subst_xold subst sm in
-     let lsv' := lsv_subst_xold subst lsv in
-     let sv' := sv_subst_xold subst sv in
-     fSstore sm' chunk addr lsv' sv'
-  end.
-
-Fixpoint csasv_exec_seq (l: list (reg*sval)) (si: glueinv): glueinv :=
+Fixpoint exec_seq (l: list (reg*ival)) (si: glueinv): glueinv :=
   match l with
   | nil => si
-  | (r,sv)::l => csasv_exec_seq l (PTree.set r (sv_subst_xold (default si) sv) si)
+  | (r,iv)::l => exec_seq l (PTree.set r (iv_subst (ext si) iv) si)
   end.
 
 Definition si_empty: glueinv := (@PTree.empty _).
@@ -257,8 +272,8 @@ Fixpoint build_alive (subst: reg -> sval) (l: list reg) :=
 
 (** Semantics of csasv as "abstract" symbolic invariants *)
 Definition siof (csi: csasv): glueinv :=
-  let si := csasv_exec_seq csi.(seq) si_empty in
-  build_alive (default si) (Regset.elements csi.(outputs)).
+  let si := exec_seq csi.(seq) si_empty in
+  build_alive (ext si) (Regset.elements csi.(outputs)).
 Coercion siof: csasv >-> glueinv.
 
 (** * Some basic properties about sequential invariants *)
@@ -296,7 +311,7 @@ Proof.
 Qed.
 
 Lemma csi_In (csi: csasv) r:
-  Regset.In r csi.(outputs) -> csi r = Some (default (csasv_exec_seq csi.(seq) si_empty) r).
+  Regset.In r csi.(outputs) -> csi r = Some (ext (exec_seq csi.(seq) si_empty) r).
 Proof.
   intros; eapply build_alive_In; simpl.
   rewrite <- RegsetIn_elements_equiv; eauto.
@@ -310,7 +325,7 @@ Proof.
 Qed.
 
 Lemma csi_alive_get (csi: csasv) r sv:
-  csi r = Some sv -> sv = default (csasv_exec_seq csi.(seq) si_empty) r.
+  csi r = Some sv -> sv = ext (exec_seq csi.(seq) si_empty) r.
 Proof.
   intros; exploit csi_alive; eauto.
   intros; exploit csi_In; eauto.
@@ -369,7 +384,10 @@ Definition gm_apply (gm: gluemap) (pc: positive) :=
   end.
 Coercion gm_apply: gluemap >-> Funclass.
 
-(** * A few syntactic properties on invariants that we need to check on invariants during the symbolic test *)
+(** * A few syntactic properties on invariants that we need to check on invariants during the symbolic test 
+
+NOTE: some notions below are defined on abstract invariants (this may help for future generalizations ?)
+*)
 
 Inductive only_live_input (r: reg): sval -> Prop :=
   | only_live_input_intro hid: only_live_input r (Sinput r hid).
@@ -448,23 +466,33 @@ Qed.
 
 Hint Rewrite andb_rew negb_rew Pos.eqb_neq Pos.eqb_eq: bools.
 
+Ltac simplify_ir_subst :=
+  simpl; unfold ir_subst, rop_subst in *;
+  repeat autodestruct; simpl in *;
+  intros; autorewrite with bools in *;
+  intuition (congruence || eauto).
 
-Lemma sv_subst_preserv_freem sv: forall (subst: reg -> sval),
-  svfreem sv ->
+Lemma iv_subst_preserv_lsvfreem (lr: list ireg): forall (subst: reg -> sval),
+  lsvfreem (lsvof fSinput lr) ->
   (forall r, svfreem (subst r)) ->
-  svfreem (sv_subst_xold subst sv).
+  lsvfreem (lsvof subst lr).
 Proof.
-  induction sv using sval_mut with
-    (P0 := fun lsv => forall subst, lsvfreem lsv -> (forall r, svfreem (subst r)) -> lsvfreem (lsv_subst_xold subst lsv))
-    (P1 := fun sm => True);
-  simpl; intuition eauto.
-  exploit IHsv. 3: eauto. all: simpl; eauto.
+  induction lr; simplify_ir_subst.
+Qed.
+Local Hint Resolve iv_subst_preserv_lsvfreem: core.
+
+Lemma iv_subst_preserv_freem (iv: ival): forall (subst: reg -> sval),
+  svfreem iv ->
+  (forall r, svfreem (subst r)) ->
+  svfreem (iv_subst subst iv).
+Proof.
+  destruct iv; simplify_ir_subst.
 Qed.
 
-Lemma default_preserves_freem si r:
-  sifreem si -> svfreem (default si r).
+Lemma ext_preserves_freem si r:
+  sifreem si -> svfreem (ext si r).
 Proof.
-  unfold default, sifreem; autodestruct; simpl; eauto.
+  unfold ext, sifreem; autodestruct; simpl; eauto.
 Qed.
 
 Lemma sifreem_si_empty: sifreem si_empty.
@@ -472,42 +500,39 @@ Proof.
   intros r sv H. rewrite si_gempty in *. congruence.
 Qed.
 
-Fixpoint test_svfreem (sv: sval): bool :=
-  match sv with
-  | Sop op l _ => negb (op_depends_on_memory op) &&& test_lsvfreem l
-  | Sload _ _ _ _ _ _ => false
-  | Sold sv => test_svfreem sv
+Definition test_ivfreem (iv: ival): bool :=
+  match iv with
+  | Iop (Rop op) _ => negb (op_depends_on_memory op)
+  | Iop (Rload _ _ _) _ => false
   | _ => true
-  end
-with test_lsvfreem (lsv: list_sval): bool :=
-  match lsv with
-  | Snil _ => true
-  | Scons sv lsv' _ => test_svfreem sv &&& test_lsvfreem lsv'
   end.
 
-Lemma test_svfreem_correct sv: test_svfreem sv = true -> svfreem sv.
+Lemma lsvfreem_fSinput lr: lsvfreem (lsvof fSinput lr).
 Proof.
-  induction sv using sval_mut with
-    (P0 := fun lsv => test_lsvfreem lsv = true -> lsvfreem lsv)
-    (P1 := fun sm => True); simpl; autorewrite with bools; 
-  intuition (congruence || eauto).
+  induction lr; simplify_ir_subst.
+Qed.
+Local Hint Resolve lsvfreem_fSinput: core.
+
+Lemma test_ivfreem_correct iv: test_ivfreem iv = true -> svfreem iv.
+Proof.
+  destruct iv; simplify_ir_subst.
 Qed.
 
-Fixpoint test_seqfreem (l: list (reg*sval)): bool :=
+Fixpoint test_seqfreem (l: list (reg*ival)): bool :=
   match l with
   | nil => true
-  | (_,sv)::l => test_svfreem sv &&& test_seqfreem l
+  | (_,iv)::l => test_ivfreem iv &&& test_seqfreem l
   end.
 
-Local Hint Resolve sifreem_si_empty sv_subst_preserv_freem default_preserves_freem: core.
+Local Hint Resolve sifreem_si_empty iv_subst_preserv_freem ext_preserves_freem: core.
 
-Lemma test_seqfreem_correct (l: list (reg*sval)): forall (si: glueinv),
-  sifreem si -> (test_seqfreem l = true -> sifreem (csasv_exec_seq l si)).
+Lemma test_seqfreem_correct (l: list (reg*ival)): forall (si: glueinv),
+  sifreem si -> (test_seqfreem l = true -> sifreem (exec_seq l si)).
 Proof.
   induction l as [|(r,sv) l]; simpl; auto.
   intros si FREEsi; autorewrite with bools.
   intros (TESTSV & TESTL).
-  apply test_svfreem_correct in TESTSV.
+  apply test_ivfreem_correct in TESTSV.
   intros r1 sv1.
   eapply IHl in TESTL; eauto. clear r1 sv1.
   intros r1 sv1.
@@ -529,63 +554,52 @@ Proof.
   erewrite csi_alive_get; eauto.
 Qed.
 
-
-
-Fixpoint test_svfree sv (r:reg): bool :=
-  match sv with
-  | Sinput r' _ => negb (Pos.eqb r r')
-  | Sop op l _ => test_lsvfree l r
-  | Sload sm _ _ _ lsv _ => 
-       test_smfree sm r
-       &&& test_lsvfree lsv r
-  | Sold sv => test_svfree sv r
-  end
-with test_lsvfree (lsv: list_sval) r: bool :=
-  match lsv with
-  | Snil _ => true
-  | Scons sv lsv _ =>
-      test_svfree sv r
-      &&& test_lsvfree lsv r
-  end
-with test_smfree (sm: smem) r: bool :=
-  match sm with
-  | Sinit _ => true
-  | Sstore sm _ _ lsv srce _ =>
-      test_smfree sm r
-      &&& test_lsvfree lsv r
-      &&& test_svfree srce r
+Fixpoint test_lirfree (lir: list ireg) r: bool :=
+  match lir with
+  | nil => true
+  | iv::lir =>
+      negb (Pos.eqb r (regof iv))
+      &&& test_lirfree lir r
   end.
 
-Lemma test_svfree_correct sv r:
+Lemma test_lirfree_correct lir r:
   forall subst,
   (forall r', r <> r' -> svfree (subst r') r) ->
-  test_svfree sv r = true -> svfree (sv_subst_xold subst sv) r.
+  test_lirfree lir r = true -> lsvfree (lsvof subst lir) r.
 Proof.
-  induction sv using sval_mut with
-    (P0 := fun lsv => forall subst, 
-                      (forall r', r <> r' -> svfree (subst r') r) ->
-                      test_lsvfree lsv r = true -> lsvfree (lsv_subst_xold subst lsv) r)
-    (P1 := fun sm => forall subst,
-                      (forall r', r <> r' -> svfree (subst r') r) ->
-                      test_smfree sm r = true -> smfree (sm_subst_xold subst sm) r);
-    simpl; intros; autorewrite with bools in *; intuition (congruence || eauto).
+  induction lir; simplify_ir_subst.
+Qed.
+Local Hint Resolve test_lirfree_correct: core.
+
+Definition test_ivfree iv (r:reg): bool :=
+  match iv with
+  | Ireg ir => negb (Pos.eqb r (regof ir))
+  | Iop _ lir => test_lirfree lir r
+  end.
+
+Lemma test_ivfree_correct iv r:
+  forall subst,
+  (forall r', r <> r' -> svfree (subst r') r) ->
+  test_ivfree iv r = true -> svfree (iv_subst subst iv) r.
+Proof.
+  destruct iv; simplify_ir_subst.
 Qed.
 
-Fixpoint test_seq_rclobberable (l: list (reg*sval)) r: bool :=
+Fixpoint test_seq_rclobberable (l: list (reg*ival)) r: bool :=
   match l with
   | nil => true
-  | (r',sv)::l => 
+  | (r',iv)::l => 
       negb (Pos.eqb r r')
-      &&& test_svfree sv r
+      &&& test_ivfree iv r
       &&& test_seq_rclobberable l r
   end.
 
-Lemma default_preserves_free si r r':
+Lemma ext_preserves_free si r r':
   r <> r' ->
   sifree si r -> 
-  svfree (default si r') r.
+  svfree (ext si r') r.
 Proof.
-  unfold default, sifree.
+  unfold ext, sifree.
   intros DIFF H.
   autodestruct.
   intros EQ.
@@ -594,12 +608,12 @@ Proof.
   eapply H; eauto.
 Qed.
 
-Local Hint Resolve test_svfree_correct default_preserves_free si_gempty: core.
+Local Hint Resolve test_ivfree_correct ext_preserves_free si_gempty: core.
 
-Lemma test_seq_rclobberable_correct (l: list (reg*sval)) r: forall (si: glueinv),
+Lemma test_seq_rclobberable_correct (l: list (reg*ival)) r: forall (si: glueinv),
   sifree si r ->
   si r = None ->
-  test_seq_rclobberable l r = true -> sifree (csasv_exec_seq l si) r /\ (csasv_exec_seq l si r)=None.
+  test_seq_rclobberable l r = true -> sifree (exec_seq l si) r /\ (exec_seq l si r)=None.
 Proof.
   induction l as [|(r',sv) l]; simpl; auto.
   intros si SVFREE EQNONE1; autorewrite with bools.
@@ -624,7 +638,7 @@ Proof.
   + destruct SEQ as (_&EQNONE).
     exploit csi_alive_get; eauto.
     intros; subst.
-    unfold default. rewrite EQNONE. auto.
+    unfold ext. rewrite EQNONE. auto.
   + intros r' sv'. erewrite si_gempty. congruence.
 Qed.
 
@@ -642,7 +656,7 @@ Proof.
   eapply (test_seq_rclobberable_correct (seq csi) r si_empty) in SEQ; eauto.
   destruct SEQ as (SIFREE&EQNONE).
   generalize ONLY; clear ONLY.
-  unfold default.
+  unfold ext.
   autodestruct.
   - intros; exploit SIFREE; eauto.
   - simpl. intros ONLY X H; subst. destruct X. constructor.
@@ -659,7 +673,7 @@ Proof.
   unfold test_only_liveness; intros H1 r sv H2.
   exploit csi_alive_get; eauto. intros; subst.
   destruct (seq csi); try congruence.
-  unfold default; simpl. rewrite si_gempty; auto.
+  unfold ext; simpl. rewrite si_gempty; auto.
 Qed.
 
 Definition test_clobberable (csi: csasv) (res: reg): bool 
@@ -679,7 +693,7 @@ Qed.
 Local Open Scope positive.
 Import ListNotations.
 
-Definition essai := Eval vm_compute in {| seq := [(2,(fSinput 3))]; outputs := Regset.add 1 (Regset.add 2 (Regset.singleton 3)) |}.
+Definition essai := Eval vm_compute in {| seq := [(2,Ireg (input 3))]; outputs := Regset.add 1 (Regset.add 2 (Regset.singleton 3)) |}.
 
 Eval vm_compute in (essai 1).
 Eval vm_compute in (essai 2).
