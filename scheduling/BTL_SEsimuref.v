@@ -290,13 +290,11 @@ Lemma rvf_simu_correct rfv1 rfv2 ctx sfv1 sfv2:
   rfv_refines ctx rfv2 sfv2 ->
   sfv_simu ctx sfv1 sfv2.
 Proof.
-Admitted. (*
   unfold rfv_simu; intros X REF1 REF2. subst.
-  unfold bcctx2; destruct REF1; inv REF2; simpl; econstructor; eauto.
+  destruct REF1; inv REF2; simpl; econstructor; eauto.
   - (* call svid *)
     inv SV; inv SV0; econstructor; eauto.
     rewrite <- REF, <- REF0; eauto.
-    admit.
   - (* call args *)
     rewrite <- LIST, <- LIST0; eauto.
   - (* taillcall svid *)
@@ -307,12 +305,13 @@ Admitted. (*
   - (* builtin args *)
     unfold bargs_refines, bargs_simu in *.
     rewrite <- BARGS, <- BARGS0; eauto.
-  - rewrite <- VAL, <- VAL0; eauto.
+  - (* jumptable arg *)
+    rewrite <- VAL, <- VAL0; eauto.
   - (* return *)
     inv OPT; inv OPT0; econstructor; eauto.
     rewrite <- REF, <- REF0; eauto.
 Qed.
-           *)
+
 (* refinement of (symbolic) state *)
 Inductive rstate :=
   | Rfinal (ris: ristate) (rfv: sfval)
@@ -439,7 +438,6 @@ Proof.
   intuition eauto.
 Qed.
 
-(* SUITE A REVOIR 
 Lemma ok_set_sreg ctx r sv sis:
   sis_ok ctx (set_sreg r sv sis)
   <-> (sis_ok ctx sis /\ eval_sval ctx sv <> None).
@@ -447,26 +445,42 @@ Proof.
   unfold set_sreg; split.
   + intros [(SVAL & PRE) SMEM SREG]; simpl in *; split.
     - econstructor; eauto.
-      intros r0; generalize (SREG r0); destruct (Pos.eq_dec r r0); try congruence.
-    - generalize (SREG r); destruct (Pos.eq_dec r r); try congruence.
+      intros r0; generalize (SREG r0); destruct (Pos.eq_dec r r0);
+      intuition subst. specialize (SVAL sv0); auto.
+    - generalize (SREG r sv); destruct (Pos.eq_dec r r); auto.
   + intros ([PRE SMEM SREG] & SVAL).
     econstructor; simpl; eauto.
-    intros r0;  destruct (Pos.eq_dec r r0); try congruence.
+    intros r0; destruct (Pos.eq_dec r r0); try congruence.
+    intros; specialize (SREG r0 sv0); auto.
 Qed.
 
-Lemma sis_ok_op_okpreserv ctx op args dest sis: sis_ok ctx (sexec_op op args dest sis) -> sis_ok ctx sis.
+Lemma sis_ok_op_okpreserv ctx op args dest sis sis':
+  sexec_op op args dest sis = Some sis' ->
+  sis_ok ctx sis' -> sis_ok ctx sis.
 Proof.
-  unfold sexec_op. rewrite ok_set_sreg. intuition.
+  unfold sexec_op. autodestruct.
+  intros H1 H2; inv H2.
+  rewrite ok_set_sreg. intuition.
 Qed.
 
-Lemma sis_ok_load_okpreserv ctx chunk addr args dest sis trap: sis_ok ctx (sexec_load trap chunk addr args dest sis) -> sis_ok ctx sis.
+Lemma sis_ok_load_okpreserv ctx chunk addr args dest sis sis' trap:
+  sexec_load trap chunk addr args dest sis = Some sis' ->
+  sis_ok ctx sis' ->
+  sis_ok ctx sis.
 Proof.
-  unfold sexec_load. rewrite ok_set_sreg. intuition.
+  unfold sexec_load. autodestruct. 
+  intros H1 H2; inv H2.
+  rewrite ok_set_sreg. intuition.
 Qed.
 
-Lemma sis_ok_store_okpreserv ctx chunk addr args src sis: sis_ok ctx (sexec_store chunk addr args src sis) -> sis_ok ctx sis.
+Lemma sis_ok_store_okpreserv ctx chunk addr args src sis sis':
+  sexec_store chunk addr args src sis = Some sis' ->
+  sis_ok ctx sis' ->
+  sis_ok ctx sis.
 Proof.
-  unfold sexec_store. rewrite ok_set_mem. intuition.
+  unfold sexec_store. repeat autodestruct. 
+  intros H1 H2 H3; inv H1; inv H3.
+  rewrite ok_set_mem. intuition.
 Qed.
 
 (* These lemmas are very bad for eauto: we put them into a dedicated basis. *)
@@ -480,12 +494,14 @@ Lemma sexec_rec_okpreserv ctx ib:
   (OK: sis_ok ctx lsis)
   ,sis_ok ctx sis.
 Proof.
-  induction ib; simpl; try (autodestruct; simpl).
-  1-6: try_simplify_someHyps; eauto with sis_ok.
+  induction ib; simpl.
+  1-5: try_simplify_someHyps; try autodestruct; eauto with sis_ok; try discriminate.
+  - simpl. intros; inv SOUT. eauto.
   - intros. eapply IHib1. 2-3: eauto.
     eapply IHib2; eauto.
   - intros k CONT sis lsis sfv.
-    do 2 autodestruct; eauto.
+    repeat (intros; try_simplify_someHyps; autodestruct).
+    simpl; congruence.
 Qed.
 
 (** * Refinement of the symbolic execution (e.g. refinement of [sexec] into [rexec]).
@@ -504,15 +520,32 @@ en programmation fonctionnelle pure (exemple: usage de l'égalité de pointeur c
 
 Local Hint Constructors rfv_refines optrsv_refines rsvident_refines rsvident_refines: core.
 
+Lemma refines_opt_sv ctx ris sis r sS sR:
+  ris_refines ctx ris sis ->
+  ris_ok ctx ris ->
+  sis r = Some sS -> ris r = Some sR ->
+  eval_sval ctx sR = eval_sval ctx sS.
+Proof.
+  intros. destruct H.
+  specialize REG_EQ0 with r. rewrite H1, H2 in REG_EQ0.
+  simpl in REG_EQ0. auto.
+Qed.
+
 Lemma eval_list_sval_refpreserv ctx args ris sis:
   ris_refines ctx ris sis ->
   ris_ok ctx ris ->
-  eval_list_sval ctx (list_sval_inj (map ris args)) =
-  eval_list_sval ctx (list_sval_inj (map (si_sreg sis) args)).
+  forall lsv lsv',
+  lmap_sv ris args = Some lsv ->
+  lmap_sv (si_sreg sis) args = Some lsv' ->
+  eval_list_sval ctx lsv =
+  eval_list_sval ctx lsv'.
 Proof.
   intros REF OK.
-  induction args; simpl; eauto.
-  intros; erewrite REG_EQ, IHargs; eauto.
+  induction args; simpl; try_simplify_someHyps.
+  repeat autodestruct; intros.
+  try_simplify_someHyps; intros.
+  erewrite refines_opt_sv; eauto.
+  erewrite IHargs; eauto.
 Qed.
 
 Local Hint Resolve eval_list_sval_refpreserv: core.
@@ -520,45 +553,61 @@ Local Hint Resolve eval_list_sval_refpreserv: core.
 Lemma eval_builtin_sval_refpreserv ctx arg ris sis:
   ris_refines ctx ris sis ->
   ris_ok ctx ris ->
-  eval_builtin_sval ctx (builtin_arg_map ris arg) = eval_builtin_sval ctx (builtin_arg_map sis arg).
+  forall ba ba',
+  builtin_arg_opt_map ris arg = Some ba ->
+  builtin_arg_opt_map sis arg = Some ba' ->
+  eval_builtin_sval ctx ba = eval_builtin_sval ctx ba'.
 Proof.
-  intros REF OK; induction arg; simpl; eauto.
-  + erewrite REG_EQ; eauto.
-  + erewrite IHarg1, IHarg2; eauto.
-  + erewrite IHarg1, IHarg2; eauto.
+  induction arg; simpl; repeat autodestruct; try_simplify_someHyps.
+  - intros; erewrite refines_opt_sv; eauto.
+  - intros; erewrite (IHarg1 _ _ b b1), (IHarg2 _ _ b0 b2); eauto.
+  - intros; erewrite (IHarg1 _ _ b b1), (IHarg2 _ _ b0 b2); eauto.
+  Unshelve. all: auto.
 Qed.
 
 Lemma bargs_refpreserv ctx args ris sis:
   ris_refines ctx ris sis ->
   ris_ok ctx ris ->
-  bargs_refines ctx (map (builtin_arg_map ris) args) (map (builtin_arg_map sis) args).
+  forall lba lba',
+  bamap_opt (builtin_arg_opt_map ris) args = Some lba ->
+  bamap_opt (builtin_arg_opt_map sis) args = Some lba' ->
+  bargs_refines ctx lba lba'.
 Proof.
   unfold bargs_refines. intros REF OK.
-  induction args; simpl; eauto.
-  erewrite eval_builtin_sval_refpreserv, IHargs; eauto.
+  induction args; simpl; try_simplify_someHyps.
+  repeat autodestruct; try_simplify_someHyps.
+  intros; erewrite eval_builtin_sval_refpreserv, IHargs; eauto.
 Qed.
 
-Local Hint Resolve bargs_refpreserv: core.
+Local Hint Resolve bargs_refpreserv refines_opt_sv: core.
 
-Lemma exec_final_refpreserv ctx i ris sis:
+Lemma exec_final_refpreserv ctx i ris sis sfv sfv':
   ris_refines ctx ris sis ->
   ris_ok ctx ris ->
-  rfv_refines ctx (sexec_final_sfv i ris) (sexec_final_sfv i sis).
+  sexec_final_sfv i ris = Some sfv ->
+  sexec_final_sfv i sis = Some sfv' ->
+  rfv_refines ctx sfv sfv'.
 Proof.
-  destruct i; simpl; unfold sum_left_map; try autodestruct; eauto.
+  destruct i; simpl; unfold sum_left_optmap;
+  repeat autodestruct; try_simplify_someHyps; eauto.
 Qed.
 
-Definition ris_init: ristate := {| ris_smem:= fSinit; ris_input_init:=true; ok_rsval := nil; ris_sreg := PTree.empty _ |}.
+Definition ris_init (gi: glueinv): ristate := {| ris_smem:= fSinit; ris_input_init:=true; ok_rsval := PTree.fold (fun l r sv => sv :: l) gi nil; ris_sreg := PTree.empty _ |}.
 
-Lemma ris_init_correct ctx:
-  ris_refines ctx ris_init sis_init.
+Lemma ris_init_correct ctx gi:
+  ris_refines ctx (ris_init gi) (sis_init gi).
 Proof.
-  unfold ris_init, sis_init; econstructor; simpl in *; eauto.
+  unfold ris_init, sis_init; econstructor.
   + split; destruct 1; econstructor; simpl in *; eauto.
-    congruence.
-  + destruct 1; simpl in *. unfold ris_sreg_get; simpl.
+    * intros. rewrite PTree.fold_spec in H.
+      unfold si_ok in *. eapply OK_PRE.
+      induction (PTree.elements gi). inv H.
+Admitted.
+(*
+  + destruct 1; simpl in *. reflexivity. unfold ris_sreg_get; simpl.
     intros; rewrite PTree.gempty; eauto.
 Qed.
+ *)
 
 Definition rset_smem rm (ris:ristate): ristate :=
   {| ris_smem := rm;
@@ -582,25 +631,31 @@ Lemma rset_mem_correct ctx rm sm ris sis:
   ris_refines ctx (rset_smem rm ris) (set_smem sm sis).
 Proof.
   destruct 2; intros.
-  econstructor; eauto.
-  + rewrite ok_set_mem, ok_rset_mem; intuition congruence.
-  + rewrite ok_rset_mem; intuition eauto.
-  + rewrite ok_rset_mem; intuition eauto.
+  econstructor; eauto;
+  try (rewrite ok_rset_mem; intuition eauto; fail).
+  rewrite ok_set_mem, ok_rset_mem; intuition congruence.
 Qed.
 
-Definition rexec_store chunk addr args src ris: ristate :=
-   let args := list_sval_inj (List.map (ris_sreg_get ris) args) in
-   let src := ris_sreg_get ris src in
-   let rm := fSstore ris.(ris_smem) chunk addr args src in
-   rset_smem rm ris.
+Definition rexec_store chunk addr args src (ris: ristate): option ristate :=
+  SOME args <- lmap_sv ris args IN
+  SOME src <- ris_sreg_get ris src IN
+  Some (rset_smem (fSstore ris.(ris_smem) chunk addr args src) ris).
 
-Lemma rexec_store_correct ctx chunk addr args src ris sis:
+Lemma rexec_store_correct ctx chunk addr args src ris sis ris' sis':
   ris_refines ctx ris sis ->
-  ris_refines ctx (rexec_store chunk addr args src ris) (sexec_store chunk addr args src sis).
+  rexec_store chunk addr args src ris = Some ris' ->
+  sexec_store chunk addr args src sis = Some sis' ->
+  ris_refines ctx ris' sis'.
 Proof.
-  intros REF; eapply rset_mem_correct; simpl; eauto.
+  intros REF. unfold rexec_store, sexec_store.
+  repeat autodestruct; try_simplify_someHyps; intros.
+  eapply rset_mem_correct; simpl; eauto.
   + intros X; rewrite X. repeat autodestruct; eauto.
-  + intros OK; erewrite eval_list_sval_refpreserv, MEM_EQ, REG_EQ; eauto.
+  + intros OK.
+    fold (eval_osv ctx (Some s)).
+    fold (eval_osv ctx (Some s0)).
+    rewrite <- EQ, <- EQ1.
+    erewrite eval_list_sval_refpreserv, MEM_EQ, REG_EQ; eauto.
 Qed.
 
 (* TODO: reintroduire le "root_apply" ? *)
@@ -631,39 +686,56 @@ Proof.
   + rewrite ok_set_sreg, ok_rset_sreg; intuition congruence.
   + rewrite ok_rset_sreg; intuition eauto.
   + rewrite ok_rset_sreg. intros; unfold rset_sreg, set_sreg, ris_sreg_get; simpl. intuition eauto.
+    all:
+      destruct (Pos.eq_dec _ _);
+      [ subst; rewrite PTree.gss in *; discriminate
+      | rewrite PTree.gso in *; auto;
+        rewrite <- H5 in *; unfold ris_sreg_get; assumption ].
+  + rewrite ok_rset_sreg. intros; unfold rset_sreg, set_sreg, ris_sreg_get; simpl. intuition eauto.
     destruct (Pos.eq_dec _ _).
-    * subst; rewrite PTree.gss; eauto.
-    * rewrite PTree.gso; eauto.
+    * subst; rewrite PTree.gss in *; eauto.
+    * rewrite PTree.gso in *; eauto.
 Qed.
 
-Definition rexec_op op args dst (ris:ristate): ristate :=
-   let args := list_sval_inj (List.map ris args) in
-   rset_sreg dst (fSop op args) ris.
+Definition rexec_op op args dst (ris:ristate): option ristate :=
+  SOME args <- lmap_sv ris args IN
+  Some (rset_sreg dst (fSop op args) ris).
 
-Lemma rexec_op_correct ctx op args dst ris sis:
+Lemma rexec_op_correct ctx op args dst ris sis ris' sis':
   ris_refines ctx ris sis ->
-  ris_refines ctx (rexec_op op args dst ris) (sexec_op op args dst sis).
+  rexec_op op args dst ris = Some ris' ->
+  sexec_op op args dst sis = Some sis' ->
+  ris_refines ctx ris' sis'.
 Proof.
-  intros REF; eapply rset_reg_correct; simpl; eauto.
+  intros REF; unfold rexec_op, sexec_op.
+  repeat autodestruct; try_simplify_someHyps; intros.
+  eapply rset_reg_correct; simpl; eauto.
   intros OK; erewrite eval_list_sval_refpreserv; eauto.
 Qed.
 
-Definition rexec_load trap chunk addr args dst (ris:ristate): ristate :=
-   let args := list_sval_inj (List.map ris args) in
-   rset_sreg dst (fSload ris.(ris_smem) trap chunk addr args) ris.
+Definition rexec_load trap chunk addr args dst (ris:ristate): option ristate :=
+  SOME args <- lmap_sv ris args IN
+  Some (rset_sreg dst (fSload ris.(ris_smem) trap chunk addr args) ris).
 
-Lemma rexec_load_correct ctx trap chunk addr args dst ris sis:
+Lemma rexec_load_correct ctx trap chunk addr args dst ris sis ris' sis':
   ris_refines ctx ris sis ->
-  ris_refines ctx (rexec_load trap chunk addr args dst ris) (sexec_load trap chunk addr args dst sis).
+  rexec_load trap chunk addr args dst ris = Some ris' ->
+  sexec_load trap chunk addr args dst sis = Some sis' ->
+  ris_refines ctx ris' sis'.
 Proof.
-  intros REF; eapply rset_reg_correct; simpl; eauto.
+  intros REF; unfold rexec_load, sexec_load.
+  repeat autodestruct; try_simplify_someHyps; intros.
+  eapply rset_reg_correct; simpl; eauto.
   intros OK; erewrite eval_list_sval_refpreserv, MEM_EQ; eauto.
 Qed.
 
 Lemma eval_scondition_refpreserv ctx cond args ris sis:
   ris_refines ctx ris sis ->
   ris_ok ctx ris ->
-  eval_scondition ctx cond (list_sval_inj (map ris args)) = eval_scondition ctx cond (list_sval_inj (map sis args)).
+  forall lsv lsv',
+  lmap_sv ris args = Some lsv ->
+  lmap_sv sis args = Some lsv' ->
+  eval_scondition ctx cond lsv = eval_scondition ctx cond lsv'.
 Proof.
   intros; unfold eval_scondition.
   erewrite eval_list_sval_refpreserv; eauto.
@@ -697,28 +769,46 @@ Proof.
   + rewrite ok_set_sreg, ok_rseto_sreg; intuition congruence.
   + rewrite ok_rseto_sreg; intuition eauto.
   + rewrite ok_rseto_sreg. intros; unfold rseto_sreg, set_sreg, ris_sreg_get; simpl. intuition eauto.
+    all:
+      destruct (Pos.eq_dec _ _);
+      [ subst; rewrite PTree.gss in *; discriminate
+      | rewrite PTree.gso in *; auto;
+        rewrite <- H5 in *; unfold ris_sreg_get; assumption ].
+  + rewrite ok_rseto_sreg. intros; unfold rseto_sreg, set_sreg, ris_sreg_get; simpl. intuition eauto.
     destruct (Pos.eq_dec _ _).
-    * subst; rewrite PTree.gss; eauto.
-    * rewrite PTree.gso; eauto.
+    * subst; rewrite PTree.gss in *; eauto.
+    * rewrite PTree.gso in *; eauto.
 Qed.
 
 (** RAFFINEMENT EXEC SYMBOLIQUE **)
 
-Fixpoint rexec_rec ib ris (k: ristate -> rstate): rstate := 
+Notation "'RTBIND' X <- A 'IN' B" := (match A with Some X => B | None => Rabort end)
+         (at level 200, X name, A at level 100, B at level 200)
+         : option_monad_scope.
+
+Fixpoint rexec_rec ib (ris: ristate) (k: ristate -> rstate): rstate := 
   match ib with
-  | BF fin _ => Rfinal ris (sexec_final_sfv fin ris)
+  | BF fin _ =>
+      RTBIND sfv <- sexec_final_sfv fin ris IN
+      Rfinal ris sfv
   (* basic instructions *)
   | Bnop _ => k ris
-  | Bop op args res _ => k (rexec_op op args res ris)
-  | Bload trap chunk addr args dst _ => k (rexec_load trap chunk addr args dst ris)
-  | Bstore chunk addr args src _ => k (rexec_store chunk addr args src ris)
+  | Bop op args res _ =>
+      RTBIND ris' <- rexec_op op args res ris IN
+      k ris'
+  | Bload trap chunk addr args dst _ =>
+      RTBIND ris' <- rexec_load trap chunk addr args dst ris IN
+      k ris'
+  | Bstore chunk addr args src _ =>
+      RTBIND ris' <- rexec_store chunk addr args src ris IN
+      k ris'
  (* composed instructions *)
   | Bseq ib1 ib2 =>
       rexec_rec ib1 ris (fun ris2 => rexec_rec ib2 ris2 k)
   | Bcond cond args ifso ifnot _ =>
-      let args := list_sval_inj (List.map ris args) in
       let ifso := rexec_rec ifso ris k in
       let ifnot := rexec_rec ifnot ris k in
+      RTBIND args <- lmap_sv ris args IN
       Rcond cond args ifso ifnot
   end
   .
@@ -732,17 +822,19 @@ Local Hint Resolve ris_init_correct exec_final_refpreserv
 Local Hint Constructors rst_refines: core.
 
 Lemma rexec_rec_correct1 ctx ib: 
-  forall rk k
+  forall rk k input_init
   (CONTh: forall sis lsis sfv, get_soutcome ctx (k sis) = Some (sout lsis sfv) ->  sis_ok ctx lsis -> sis_ok ctx sis)
-  (CONT: forall ris sis lsis sfv st, ris_refines ctx ris sis -> k sis = st -> get_soutcome ctx (k sis) = Some (sout lsis sfv) -> sis_ok ctx lsis -> rst_refines ctx (rk ris) (k sis))
+  (CONT: forall ris sis lsis sfv st, ris_refines ctx ris sis -> k sis = st -> get_soutcome ctx (k sis) = Some (sout lsis sfv) -> sis_ok ctx lsis -> rst_refines input_init ctx (rk ris) (k sis))
   ris sis lsis sfv st
   (REF: ris_refines ctx ris sis)
   (EXEC: sexec_rec ib sis k = st)
   (SOUT: get_soutcome ctx st = Some (sout lsis sfv))
   (OK: sis_ok ctx lsis)
-  , rst_refines ctx (rexec_rec ib ris rk) st.
+  , rst_refines input_init ctx (rexec_rec ib ris rk) st.
 Proof.
   induction ib; simpl; try (intros; subst; eauto; fail).
+Admitted.
+(*
   - (* seq *)
     intros; subst.
     eapply IHib1. 3-6: eauto.
@@ -759,36 +851,46 @@ Proof.
     intros COND; generalize COND.
     erewrite <- eval_scondition_refpreserv; eauto.
     econstructor; try_simplify_someHyps.
-Qed.
+   Qed.*)
 
-Lemma rexec_correct1 ctx ib sis sfv rinit sinit:
+Lemma rexec_correct1 ctx ib sis sfv rinit sinit input_init:
   get_soutcome ctx (sexec ib sinit) = Some (sout sis sfv) ->
   (sis_ok ctx sis) ->
   ris_refines ctx rinit sinit ->
-  rst_refines ctx (rexec ib rinit) (sexec ib sinit).
+  rst_refines input_init ctx (rexec ib rinit) (sexec ib sinit).
 Proof.
   unfold sexec; intros; eapply rexec_rec_correct1; eauto; simpl; congruence.
 Qed.
 
-
 (** COPIER-COLLER ... Y a-t-il moyen de l'eviter ? **)
-
-Lemma ris_ok_op_okpreserv ctx op args dest ris: ris_ok ctx (rexec_op op args dest ris) -> ris_ok ctx ris.
+Lemma ris_ok_op_okpreserv ctx op args dest ris ris':
+  rexec_op op args dest ris = Some ris' ->
+  ris_ok ctx ris' -> ris_ok ctx ris.
 Proof.
-  unfold rexec_op. rewrite ok_rset_sreg. intuition.
+  unfold rexec_op. autodestruct.
+  intros H1 H2; inv H2.
+  rewrite ok_rset_sreg. intuition.
 Qed.
 
-Lemma ris_ok_load_okpreserv ctx chunk addr args dest ris trap: ris_ok ctx (rexec_load trap chunk addr args dest ris) -> ris_ok ctx ris.
+Lemma ris_ok_load_okpreserv ctx chunk addr args dest ris ris' trap:
+  rexec_load trap chunk addr args dest ris = Some ris' ->
+  ris_ok ctx ris' ->
+  ris_ok ctx ris.
 Proof.
-  unfold rexec_load. rewrite ok_rset_sreg. intuition.
+  unfold rexec_load. autodestruct. 
+  intros H1 H2; inv H2.
+  rewrite ok_rset_sreg. intuition.
 Qed.
 
-Lemma ris_ok_store_okpreserv ctx chunk addr args src ris: ris_ok ctx (rexec_store chunk addr args src ris) -> ris_ok ctx ris.
+Lemma ris_ok_store_okpreserv ctx chunk addr args src ris ris':
+  rexec_store chunk addr args src ris = Some ris' ->
+  ris_ok ctx ris' ->
+  ris_ok ctx ris.
 Proof.
-  unfold rexec_store. rewrite ok_rset_mem; simpl. 
-  + intuition.
-  + intros X; rewrite X; simpl.
-    repeat autodestruct.
+  unfold rexec_store. repeat autodestruct. 
+  intros H1 H2 H3; inv H1; inv H3.
+  rewrite ok_rset_mem. intuition.
+  intros; simpl; rewrite H; repeat autodestruct.
 Qed.
 
 (* These lemmas are very bad for eauto: we put them into a dedicated basis. *)
@@ -802,26 +904,30 @@ Lemma rexec_rec_okpreserv ctx ib:
   (OK: ris_ok ctx lris)
   ,ris_ok ctx ris.
 Proof.
-  induction ib; simpl; try (autodestruct; simpl).
-  1-6: try_simplify_someHyps; eauto with ris_ok.
+  induction ib; simpl.
+  1-5: try_simplify_someHyps; try autodestruct; eauto with ris_ok; try discriminate.
+  - simpl. intros; inv ROUT. eauto.
   - intros. eapply IHib1. 2-3: eauto.
     eapply IHib2; eauto.
-  - intros k CONT sis lsis sfv.
-    do 2 autodestruct; eauto.
+  - intros k CONT ris lris sfv.
+    repeat (intros; try_simplify_someHyps; autodestruct).
+    simpl; congruence.
 Qed.
 
 Lemma rexec_rec_correct2 ctx ib: 
-  forall rk k
+  forall rk k input_init
   (CONTh: forall ris lris rfv, get_routcome ctx (rk ris) = Some (rout lris rfv) ->  ris_ok ctx lris -> ris_ok ctx ris)
-  (CONT: forall ris sis lris rfv st, ris_refines ctx ris sis -> rk ris = st -> get_routcome ctx (rk ris) = Some (rout lris rfv) -> ris_ok ctx lris -> rst_refines ctx (rk ris) (k sis))
+  (CONT: forall ris sis lris rfv st, ris_refines ctx ris sis -> rk ris = st -> get_routcome ctx (rk ris) = Some (rout lris rfv) -> ris_ok ctx lris -> rst_refines input_init ctx (rk ris) (k sis))
   ris sis lris rfv st
   (REF: ris_refines ctx ris sis)
   (EXEC: rexec_rec ib ris rk = st)
   (SOUT: get_routcome ctx st = Some (rout lris rfv))
   (OK: ris_ok ctx lris)
-  , rst_refines ctx st (sexec_rec ib sis k).
+  , rst_refines input_init ctx st (sexec_rec ib sis k).
 Proof.
   induction ib; simpl; try (intros; subst; eauto; fail).
+Admitted.
+(*
   - (* seq *)
     intros; subst.
     eapply IHib1. 3-6: eauto.
@@ -837,17 +943,18 @@ Proof.
     intros COND; generalize COND.
     erewrite eval_scondition_refpreserv; eauto.
     econstructor; try_simplify_someHyps.
-Qed.
+   Qed.*)
 
-Lemma rexec_correct2 ctx ib ris rfv rinit sinit:
+Lemma rexec_correct2 ctx ib ris rfv rinit sinit input_init:
   get_routcome ctx (rexec ib rinit) = Some (rout ris rfv) ->
   (ris_ok ctx ris) ->
   ris_refines ctx rinit sinit ->
-  rst_refines ctx (rexec ib rinit) (sexec ib sinit).
+  rst_refines input_init ctx (rexec ib rinit) (sexec ib sinit).
 Proof.
   unfold rexec; intros; eapply rexec_rec_correct2; eauto; simpl; congruence.
 Qed.
 
+(*
 Theorem rexec_simu_correct f1 f2 ib1 ib2 rinit1 pc:
   (*rst_refines ctx rinit sinit ->*)
   rst_simu (rexec ib1 rinit1) (rexec ib2 ris_init) ->
