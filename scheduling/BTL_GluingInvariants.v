@@ -165,9 +165,9 @@ with smem_mut := Induction for smem Sort Prop.
 (** registers in invariant *)
 Record ireg := { force_input: bool; regof:> reg }.
 
-(** [input r] is the input value of [r] in the block; [aux r] is (possibly) an auxiliary "local" variable of the invariant *)
+(** [input r] is the input value of [r] in the block; [last r] is the last value of the variable in the invariant *)
 Definition input (r:reg) := {| force_input := true; regof := r |}.
-Definition aux (r:reg) := {| force_input := false; regof := r |}.
+Definition last (r:reg) := {| force_input := false; regof := r |}.
 
 Definition ir_subst(subst: reg -> sval) ir: sval :=
   if ir.(force_input) then fSinput ir else subst ir.
@@ -234,10 +234,15 @@ In the set of output registers, we distinguish those not defined in [seq] (which
 
 Important remark: lazily, the simulation checker will consider that the set of register [r] such that [r = fSinput r] is those not defined in [seq] !
 
-This means that an oracle should not put in [seq] an assignment like [r := Old(fSinput r)].
+This means that an oracle should not put in [seq] an assignment like [r := input r].
 This may lead the simulation checker to reject the invariant while checking "only liveness" constraints.
 
-More generally, "useless" assignments in [seq] should be avoided.
+In the same spirit, at the return address of a "call/builtin" putting its result in [r], the [seq] should not contain 
+any reference to [r], even as an auxiliary variable when [r] is dead afterwards (i.e. not in [outputs]). This would complicate 
+a bit [test_seq_rclobberable] to support this feature (and this does not seem very useful).
+
+Perhaps a good strategy for the oracle, is to use "fresh" names in the context for auxiliary variables (it would be easier for debugging).
+
 *)
 
 Record csasv := {

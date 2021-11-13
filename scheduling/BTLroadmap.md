@@ -692,7 +692,7 @@ Exemple:
 
 Pour répresenter ces invariants de manière compacte, on les encode dans des séquences d'affectation, au lieu d'une affectations en parallèle 
 (l'affectation parallèle sera reconstruite par exécution des invariants). 
-On duplique l'espace des variables avec `input(x)` pour désigner la valeur initiale de `x` et `aux(x)` (ou `x`) pour sa valeur courante.
+On duplique l'espace des variables avec `input(x)` pour désigner la valeur initiale de `x` et `last(x)` (ou `x`) pour sa valeur courante.
 On encode l'invariant ci-dessus dans une sequence `list (reg * ival)` (où `ival` est un "sous-type" de `sval`)  terminée par ensemble de variables "outputs" avec
 
     a := y[5]; x:=a+input(z); z:=a+input(x); output: {x,z,t}
