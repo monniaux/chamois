@@ -475,22 +475,20 @@ behavior alors `ti+1` non plus ! Techniquement, pour incorporer ça
 dans l'exécution symbolique, il faut incorporer un mécanisme de
 réécriture dans la liste `ok_rsval`: on réécrit tous les `*ti` en
 `ti+1` ou l'inverse, et on doit prouver que cette réécriture préserve
-les undefined behavior! Ça permettrait de justifier la simulation vers:
+les undefined behavior! Ça permettrait de justifier que:
+    
+    s += *ti;
+    if (i >= n) goto exit;
+    ti += 1;
+         
+est ici équivalent à:
 
-    init:
-        if (0 >= n) goto exit;
-        i=0;
-        ti = t;
-        goto loop;
-    loop: 
-        s += *ti;
-        i +=1;
-        ti += 1;
-        if (i >= n) goto exit;
-        goto loop;
-    exit; 
+    s += *ti;
+    ti += 1;
+    if (i >= n) goto exit;
 
-Est-ce que ça vaut le coup de s'embêter ??? (C'est pas clair qu'on gagne vraiment qqchose sur le code assembleur final).
+Ça n'a pas l'air monstrueusement compliqué, et ça permet de faire des
+plus gros basics blocs (moins nombreux).
 
 
 Par contre, pour faire apparaître le `tn` (pour éliminer une incrémentation
@@ -500,14 +498,41 @@ sémantique formelle de CompCert que ce `tn = t+n` a le droit de
 remonter au-dessus de la boucle (même si c'est intuitivement le cas).
 
 En gros: si `t+n` est un pointeur qui n'est pas "weak-valid" (à
-l'entrée de boucle), alors `t+n-1` n'est pas "valid" et l'opération 
-`s += *ti` à la dernière itération provoque un undefined behavior.  Comme
+l'entrée de boucle), alors `t+n-1` n'est pas "valid" et l'opération `s
++= *ti` à la dernière itération provoque un undefined behavior.  Comme
 la boucle est sans événement observable et que "exit" est la seule
-sortie possible de la boucle, ce undefined behavior est indistinguable
-d'un autre undefined behavior qui aurait pu apparaître sur `*(t+i)` avec `i < n-1`.
+sortie possible de la boucle, remonter ce undefined behavior au-dessus
+de la boucle est inobservable.
 
-Ça fait une analyse très compliquée pour un gain faible ? On est déjà
-content de juste changer le mode d'adressage sur cet exemple ?
+Pour vérifier ça formellement avec une technique d'invariants, il faut en effet
+faire deux preuves par induction sur la boucle. Une preuve uniquement
+sur la boucle "source" (qui concernerait donc uniquement un invariant d'histoire).
+    
+    ti = t;
+    s += *ti;
+    i = 1;
+    ti +=1 ;
+    if (i >= n) goto exit;
+    loop: { 1 <= i < n && ok(t+i) }
+        s += *ti;
+        i +=1;
+        ti += 1;
+        if (i >= n) goto exit;
+        goto loop;
+    exit: { n >= 1 ==> ok(t+n) } 
+
+On peut donc ici remonter le `t+n` juste au-dessus de `loop` en
+injectant une sorte de "prophécie de boucle" `ok(t+n)` dans la vérif
+de l'invariant de collage sur l'entrée `loop`: une telle "prophécie de
+boucle" ajouterait automatiquement `ok(t+n)` dans le `ok_rsval` côté
+source... Comme dit ci-dessus, la validité d'une telle "prophécie de
+boucle" repose sur le fait que la boucle ne contient pas d'évènement
+qui peuvent observer qu'elle n'est pas encore réalisée, et qu'elle est
+satisfaite par toutes les sorties de la boucle.
+
+Ça fait une analyse quand même très compliquée pour un gain assez
+faible ici ?  On est déjà content de juste changer le mode d'adressage
+sur cet exemple ?
 
 
 ### Généralisation avec des invariants d'histoire (ou "history invariants").
