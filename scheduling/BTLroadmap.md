@@ -388,7 +388,7 @@ On considère le code RTL d'entrée:
 
 ### EXAMPLE OF STRENGTH REDUCTION
 
-On veut passer du code C1:
+On aimerait passer du code C1:
 
     init: // inputs: int *t,  int n, int s 
     int i=0;
@@ -411,8 +411,103 @@ au code C2 (annoté avec les invariants de collage):
         goto loop;
     exit; // { t := t | s := s }
 
-REM: la transfo ci-dessus n'est sans doute pas complètement valide, car l'arithmétique de pointeur introduit des undefined behavior.
-Pour éviter le pb, il faut dérouler déroulement de la première itération + loop-rotate. cf exemple du LICM ci-dessus.
+REM: la transfo ci-dessus **n'est pas complètement valide**, car
+l'arithmétique de pointeur introduit des **undefined behaviors**.  Pour
+éviter les pbs, il faut **au minimum** dérouler la première
+itération + loop-rotate.
+
+Par exemple en partant du code initial, en fusionant le bloc d'entrée
+de la première itération de boucle avec son unique prédécesseur (c'est
+sans ça l'histoire du "best-predecessor" de la thèse de Cyril ?) puis
+avec loop-rotate, on obtient:
+
+    init: // inputs: int *t,  int n, int s 
+        i=0;
+        if (i >= n) goto exit;
+        s += t[i];
+        i += 1;
+        if (i >= n) goto exit;
+        goto loop;
+    loop: 
+        s += t[i];
+        i += 1;
+        if (i >= n) goto exit;
+        goto loop;
+    exit: // inputs: int *t,  int s
+
+On peut donc facilement faire apparaître:
+
+    init: // { t := t | n := n | s := s }
+        if (0 >= n) goto exit; // pas clair que la propagation de constante soit utile ici ?
+        i=0;
+        ti = t;
+        s += *ti;
+        i += 1;
+        if (i >= n) goto exit;
+        ti += 1;  // code de compensation si j'ai bien compris ?
+        goto loop;
+    loop: // { t := t | s := s | i:=i | ti := t+i }
+        s += *ti;
+        i +=1;
+        if (i >= n) goto exit;
+        ti += 1;
+        goto loop;
+    exit; // { t := t | s := s }
+
+Et replier ensuite en:
+
+    init:
+        if (0 >= n) goto exit;
+        i=0;
+        ti = t;
+        goto loop;
+    loop: 
+        s += *ti;
+        i +=1;
+        if (i >= n) goto exit;
+        ti += 1;
+        goto loop;
+    exit; 
+
+Bon, en utilisant, la notion de "weak-valid-pointer" en CompCert, on
+peut peut-être justifier que si `*ti` ne fait pas de undefined
+behavior alors `ti+1` non plus ! Techniquement, pour incorporer ça
+dans l'exécution symbolique, il faut incorporer un mécanisme de
+réécriture dans la liste `ok_rsval`: on réécrit tous les `*ti` en
+`ti+1` ou l'inverse, et on doit prouver que cette réécriture préserve
+les undefined behavior! Ça permettrait de justifier la simulation vers:
+
+    init:
+        if (0 >= n) goto exit;
+        i=0;
+        ti = t;
+        goto loop;
+    loop: 
+        s += *ti;
+        i +=1;
+        ti += 1;
+        if (i >= n) goto exit;
+        goto loop;
+    exit; 
+
+Est-ce que ça vaut le coup de s'embêter ??? (C'est pas clair qu'on gagne vraiment qqchose sur le code assembleur final).
+
+
+Par contre, pour faire apparaître le `tn` (pour éliminer une incrémentation
+variable dans la boucle), on pourrait avoir l'idée de dérouler la
+dernière itération. Mais il semble très compliqué de prouver dans la
+sémantique formelle de CompCert que ce `tn = t+n` a le droit de
+remonter au-dessus de la boucle (même si c'est intuitivement le cas).
+
+En gros: si `t+n` est un pointeur qui n'est pas "weak-valid" (à
+l'entrée de boucle), alors `t+n-1` n'est pas "valid" et l'opération 
+`s += *ti` à la dernière itération provoque un undefined behavior.  Comme
+la boucle est sans événement observable et que "exit" est la seule
+sortie possible de la boucle, ce undefined behavior est indistinguable
+d'un autre undefined behavior qui aurait pu apparaître sur `*(t+i)` avec `i < n-1`.
+
+Ça fait une analyse très compliquée pour un gain faible ? On est déjà
+content de juste changer le mode d'adressage sur cet exemple ?
 
 
 ### Généralisation avec des invariants d'histoire (ou "history invariants").
@@ -572,9 +667,10 @@ Exemple:
 
 Pour répresenter ces invariants de manière compacte, on les encode dans des séquences d'affectation, au lieu d'une affectations en parallèle 
 (l'affectation parallèle sera reconstruite par exécution des invariants). 
-On introduit l'opérateur `Old` de AbstractBasicBlocks dans les valeurs symboliques (mais celui-ci ne sera utilisé que pour "exécuter" la représentation "compacte" des invariants lors de l'exécution symbolique). Par exemple, on peut coder l'invariant ci-dessus dans une sequence `list (reg * sval)` terminée par ensemble de variables "outputs" avec
+On duplique l'espace des variables avec `input(x)` pour désigner la valeur initiale de `x` et `aux(x)` (ou `x`) pour sa valeur courante.
+On encode l'invariant ci-dessus dans une sequence `list (reg * ival)` (où `ival` est un "sous-type" de `sval`)  terminée par ensemble de variables "outputs" avec
 
-    a := y[5]; x:=a+Old(z); z:=a+Old(x); output: {x,z,t}
+    a := y[5]; x:=a+input(z); z:=a+input(x); output: {x,z,t}
 
 On peut ainsi introduire des variables temporaires pour factoriser la construction des valeurs symboliques, qui sont détruites à la fin.
 Rem: par convention, les contraintes de liveness "pures" n'apparaissent pas dans la liste d'affectations.
@@ -584,7 +680,9 @@ Au niveau oracle, ça semble assez simple de construire une telle séquence en p
 
 Pour calculer les conditions du type `clobbered_compat` (sur les
 invariants en sortie d'un call ou d'un builtin), on utilise un calcul
-à coût linéaire en fonction de la taille de l'invariant.
+à coût linéaire (dans le pire cas) en fonction de la taille de
+l'invariant. Dans le meilleur cas (invariant de liveness pur), il est
+constant.
 
 Exemple:
 
