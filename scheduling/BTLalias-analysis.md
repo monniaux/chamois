@@ -186,15 +186,104 @@ recouvre un autre chunk de taille 8 aux adresses 32 et 24. En 32 bits,
 c'est plus simple, un chunk de 4 octets ne peut pas recouvir un autre
 chunk de 4 octets. Adresses impactées par `Mfloat64` à l'adresse 28: tous les octets entre les adresses 24 et 35 incluses.
 
-Peut-on utiliser un PTree pour stocker le dictionnaire des
-`offset_tree`, en utilisant une représentation des offsets sous forme
-de positive, telle que les adresses potentiellement impactées soient
-"voisines" dans l'arbre (par exemple, en parcourant le PTree en
-commençant par les poids forts au lieu des poids faibles comme
-actuellement) ??? On veut donc typiquement une opération dans le
-dictionnaire qui retourne l'ensemble des données dans un intervalle
-d'adresse (quand avant de mettre à jour un `offset_tree`, on regarde
-les recouvrement potentiels qu'on enlève de l'arbre pour les insérer
-dans le `list(offset_tree)`).  Et il faut convertir les offsets
-négatifs en positive.
+
+Voilà une idée de structure de données (ici en `ocaml`) pour les
+`offset_tree` dans lesquels les offsets sont des listes de bits de
+taille fixe, avec poids forts en tête. En un seul parcours de l'arbre,
+on peut extraire un sous-ensemble dont les offsets sont inclus dans un
+certain range (opération `get_range`). On pourrait facilement aussi
+retourner le complémentaire (qui ferait donc l'opération d'effacer un
+tel sous ensemble).
+
+
+    (* radix-tree by list of bits encoding of non-overlapping offsets *)
+    type 'a offsetTree =
+      Empty
+    | Single of 'a
+    | Sum of 'a offsetTree * 'a offsetTree;; 
+
+    let rec get key ot =
+      match key, ot with
+      | [], Single x -> x
+      | (b::k'), Sum(l, r) ->
+         if not b then get k' l else get k' r
+      | _ -> raise Not_found;;
+
+    let rec add key x ot = 
+      match key, ot with
+      | [], Empty -> Single x
+      | (b::k'), Empty ->
+         if not b
+         then Sum (add k' x Empty, Empty)
+         else Sum (Empty, add k' x Empty)
+      | (b::k'), Sum(l, r) ->
+         if not b
+         then Sum (add k' x l, r)
+         else Sum (l, add k' x r)
+      | _ -> failwith "incoherent (key,ot)"
+    ;;
+
+    let smartSum ot1 ot2 =
+      match ot1, ot2 with
+      | Empty, Empty -> Empty
+      | _, _ -> Sum(ot1, ot2);;
+
+    let rec get_up key ot =
+      match key, ot with
+      | [], Single x -> ot
+      | (b::k'), Sum(l, r) ->
+         if not b then smartSum(get_up k' l) r else smartSum Empty (get_up k' r)
+      | _ -> Empty;;
+      
+    let rec get_down key ot =
+      match key, ot with
+      | [], Single x -> ot
+      | (b::k'), Sum(l, r) ->
+         if not b then smartSum(get_down k' l) Empty else smartSum l (get_down k' r) 
+      | _ -> Empty;;
+
+    let rec get_range down up ot =
+      match down, up, ot with
+      | [], [], Single x -> ot
+      | b1::k1, b2::k2, Sum(l,r) ->
+         if b1 > b2 then
+           Empty (* up < down *)
+         else if not b2 then
+           smartSum (get_range k1 k2 l) Empty
+         else if b1 then
+           smartSum Empty (get_range k1 k2 r)
+         else
+           smartSum (get_up k1 l) (get_down k2 r)
+      | _ -> Empty;;
+
+    (** tests *)
+
+    (* binary encoding of "x" on "n" bits, most significant bit first *) 
+    let bits n0 x0: bool list =
+      let rec bits_rec n x acc =
+        if n=0 then (
+          if (x<>0) then (failwith (Printf.sprintf "%d not on %d bits" x0 n0));
+          acc
+        ) else
+          bits_rec (n-1) (x/2) (((x mod 2)=1)::acc)  
+      in bits_rec n0 x0 [];;
+
+
+    let get5 k = get (bits 5 k);;
+    let add5 k = add (bits 5 k) (string_of_int k);;
+    let getu5 k = get_up (bits 5 k);;
+    let getd5 k = get_down (bits 5 k);;
+    let getr5 k1 k2 = get_range (bits 5 k1) (bits 5 k2);;
+
+    let t = ref Empty;;
+    for i=0 to 10 do
+      t := add5 (2*i+5) !t;
+    done;;
+    let t = add5 26 (add5 14 (add5 6 (add5 10 !t)));;
+
+    getd5 21 (getu5 11 t);;
+    getu5 11 (getd5 21 t);;
+    getu5 21 (getd5 11 t);;
+    getr5 11 21 t;;
+    getr5 21 11 t;;
 
