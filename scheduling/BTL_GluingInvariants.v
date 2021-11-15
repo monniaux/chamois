@@ -172,7 +172,6 @@ Definition last (r:reg) := {| force_input := false; regof := r |}.
 Definition ir_subst(subst: reg -> sval) ir: sval :=
   if ir.(force_input) then fSinput ir else subst ir.
 
-(** TODO: copied from [root_sval] of BTL_SEimpl. Avoid the duplication by renaming [root_sval] into [root_op] *)
 (** operations in invariant *)
 Inductive root_op: Type :=
 | Rop (op: operation)

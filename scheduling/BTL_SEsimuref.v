@@ -38,22 +38,12 @@ Definition ris_sreg_get (ris: ristate) r: option sval :=
    end.
 Coercion ris_sreg_get: ristate >-> Funclass.
 
-Definition ris_sreg_set (ris: ristate) (sreg: PTree.t sval): ristate :=
-  {| ris_smem := ris_smem ris;
-     ris_input_init := ris_input_init ris;
-     ok_rsval := ok_rsval ris;
-     ris_sreg := sreg |}.
-
-Lemma ris_sreg_set_access (ris: ristate) (sreg: PTree.t sval) r smem rsval:
-  {| ris_smem := smem;
-     ris_input_init := ris_input_init ris;
-     ok_rsval := rsval;
-     ris_sreg := sreg |} r =
-  ris_sreg_set ris sreg r.
-Proof.
-  unfold ris_sreg_set, ris_sreg_get; simpl.
-  reflexivity.
-Qed.
+Definition rset_smem rm (ris:ristate): ristate :=
+  {| ris_smem := rm;
+     ris_input_init := ris.(ris_input_init);
+     ok_rsval := ris.(ok_rsval);
+     ris_sreg:= ris.(ris_sreg)
+  |}.
 
 Record ris_ok ctx (ris: ristate) : Prop := {
   OK_RMEM: (eval_smem ctx (ris_smem ris)) <> None;
@@ -85,7 +75,6 @@ Local Hint Constructors ris_ok: core.
 
 *)
 
-
 Import AliveNotation.
 
 Record ris_refines ctx (ris: ristate) (sis: sistate): Prop := {
@@ -98,6 +87,61 @@ Local Hint Resolve OK_EQUIV MEM_EQ REG_EQ: core.
 Local Hint Constructors ris_refines: core.
 Local Hint Unfold build_frame: core.
 Local Hint Resolve build_frame_intro: core.
+
+(** * Properties of the (abstract) operators involved in symbolic execution *)
+
+Lemma ok_set_mem ctx sm sis:
+  sis_ok ctx (set_smem sm sis)
+  <-> (sis_ok ctx sis /\ eval_smem ctx sm <> None).
+Proof.
+  split; destruct 1; econstructor; simpl in *; eauto.
+  intuition eauto.
+Qed.
+
+Lemma ok_rset_mem ctx rm (ris: ristate):
+  (eval_smem ctx ris.(ris_smem) = None -> eval_smem ctx rm = None) ->
+  ris_ok ctx (rset_smem rm ris)
+  <-> (ris_ok ctx ris /\ eval_smem ctx rm <> None).
+Proof.
+   split; destruct 1; econstructor; simpl in *; eauto.
+Qed.
+
+Lemma rset_mem_correct ctx rm sm ris sis:
+  (eval_smem ctx ris.(ris_smem) = None -> eval_smem ctx rm = None) ->
+  ris_refines ctx ris sis ->
+  (ris_ok ctx ris -> eval_smem ctx rm = eval_smem ctx sm) ->
+  ris_refines ctx (rset_smem rm ris) (set_smem sm sis).
+Proof.
+  destruct 2; intros.
+  econstructor; eauto;
+  try (rewrite ok_rset_mem; intuition eauto; fail).
+  rewrite ok_set_mem, ok_rset_mem; intuition congruence.
+Qed.
+
+
+(* XXX
+
+##################################################################################################################################
+
+Definition ris_sreg_set (ris: ristate) (sreg: PTree.t sval): ristate :=
+  {| ris_smem := ris_smem ris;
+     ris_input_init := ris_input_init ris;
+     ok_rsval := ok_rsval ris;
+     ris_sreg := sreg |}.
+
+Lemma ris_sreg_set_access (ris: ristate) (sreg: PTree.t sval) r smem rsval:
+  {| ris_smem := smem;
+     ris_input_init := ris_input_init ris;
+     ok_rsval := rsval;
+     ris_sreg := sreg |} r =
+  ris_sreg_set ris sreg r.
+Proof.
+  unfold ris_sreg_set, ris_sreg_get; simpl.
+  reflexivity.
+Qed.
+
+
+
 
 Lemma eval_osv_match_si ctx si1 si2:
   (forall r, si1 r = None -> si2 r = None) ->
@@ -608,34 +652,6 @@ Admitted.
     intros; rewrite PTree.gempty; eauto.
 Qed.
  *)
-
-Definition rset_smem rm (ris:ristate): ristate :=
-  {| ris_smem := rm;
-     ris_input_init := ris.(ris_input_init);
-     ok_rsval := ris.(ok_rsval);
-     ris_sreg:= ris.(ris_sreg)
-  |}.
-
-Lemma ok_rset_mem ctx rm (ris: ristate):
-  (eval_smem ctx ris.(ris_smem) = None -> eval_smem ctx rm = None) ->
-  ris_ok ctx (rset_smem rm ris)
-  <-> (ris_ok ctx ris /\ eval_smem ctx rm <> None).
-Proof.
-   split; destruct 1; econstructor; simpl in *; eauto.
-Qed.
-
-Lemma rset_mem_correct ctx rm sm ris sis:
-  (eval_smem ctx ris.(ris_smem) = None -> eval_smem ctx rm = None) ->
-  ris_refines ctx ris sis ->
-  (ris_ok ctx ris -> eval_smem ctx rm = eval_smem ctx sm) ->
-  ris_refines ctx (rset_smem rm ris) (set_smem sm sis).
-Proof.
-  destruct 2; intros.
-  econstructor; eauto;
-  try (rewrite ok_rset_mem; intuition eauto; fail).
-  rewrite ok_set_mem, ok_rset_mem; intuition congruence.
-Qed.
-
 Definition rexec_store chunk addr args src (ris: ristate): option ristate :=
   SOME args <- lmap_sv ris args IN
   SOME src <- ris_sreg_get ris src IN
@@ -968,4 +984,5 @@ Proof.
     constructor.
   + intros; eapply rexec_correct2; eauto.
    Qed.*)
+*)
 *)

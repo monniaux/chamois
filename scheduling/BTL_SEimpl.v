@@ -14,13 +14,14 @@ Local Open Scope impure.
 Import ListNotations.
 Local Open Scope list_scope.
 
-(** TODO
-
 (** Notations to make lemmas more readable *)
 Notation "'sval_refines' ctx sv1 sv2" := (eval_sval ctx sv1 = eval_sval ctx sv2)
   (only parsing, at level 0, ctx at next level, sv1 at next level, sv2 at next level): hse.
 
 Local Open Scope hse.
+
+Notation "'osval_refines' ctx osv1 osv2" := (eval_osv ctx osv1 = eval_osv ctx osv2)
+  (only parsing, at level 0, ctx at next level, osv1 at next level, osv2 at next level): hse.
 
 Notation "'list_sval_refines' ctx lsv1 lsv2" := (eval_list_sval ctx lsv1 = eval_list_sval ctx lsv2)
   (only parsing, at level 0, ctx at next level, lsv1 at next level, lsv2 at next level): hse.
@@ -38,7 +39,7 @@ Definition DEBUG (s: pstring): ?? unit := XDEBUG tt (fun _ => RET s).
 
 Definition sval_get_hid (sv: sval): hashcode :=
   match sv with
-  | Sdead hid => hid
+  | Sold _ => unknown_hid
   | Sinput _ hid => hid
   | Sop _ _ hid => hid
   | Sload _ _ _ _ _ hid => hid
@@ -58,7 +59,7 @@ Definition smem_get_hid (sm: smem): hashcode :=
 
 Definition sval_set_hid (sv: sval) (hid: hashcode): sval :=
   match sv with
-  | Sdead _ => Sdead hid
+  | Sold sv => Sold sv
   | Sinput r _ => Sinput r hid
   | Sop o lsv _ => Sop o lsv hid
   | Sload sm trap chunk addr lsv _ => Sload sm trap chunk addr lsv hid
@@ -299,24 +300,6 @@ Qed.
 Global Opaque hSload.
 Local Hint Resolve hSload_correct: wlp.
 
-Definition hSdead_hcodes :=
-   DO hc <~ hash undef_code;;
-   RET [hc].
-Extraction Inline hSdead_hcodes.
-
-Definition hSdead : ?? sval :=
-   DO sv <~ hSdead_hcodes;;
-   hC_sval {| hdata:=Sdead unknown_hid; hcodes :=sv; |}.
-
-Lemma hSdead_correct:
-  WHEN hSdead ~> sv THEN forall ctx,
-    sval_refines ctx sv (Sdead unknown_hid).
-Proof.
-  wlp_simplify.
-Qed.
-Global Opaque hSdead.
-Local Hint Resolve hSdead_correct: wlp.
-
 Definition hSnil (_: unit): ?? list_sval :=
    hC_list_sval {| hdata := Snil unknown_hid; hcodes := nil |}.
 
@@ -383,17 +366,20 @@ Local Hint Resolve hSstore_correct: wlp.
 
 Definition hrs_sreg_get (hrs: ristate) r: ?? sval :=
    match PTree.get r hrs with
-   | None => if ris_input_init hrs then hSinput r else hSdead
+   | None => if ris_input_init hrs then hSinput r
+             else FAILWITH "hrs_sreg_get: dead variable"
    | Some sv => RET sv
    end.
 
 Lemma hrs_sreg_get_correct hrs r:
-  WHEN hrs_sreg_get hrs r ~> sv THEN forall ctx (f: reg -> sval)
-  (RR: forall r, sval_refines ctx (hrs r) (f r)),
-  sval_refines ctx sv (f r).
+  WHEN hrs_sreg_get hrs r ~> hsv THEN forall ctx (sreg: reg -> option sval) sv
+  (RR: forall r, osval_refines ctx (hrs r) (sreg r)),
+  sreg r = Some sv ->
+  sval_refines ctx hsv sv.
 Proof.
-  unfold ris_sreg_get; wlp_simplify; rewrite <- RR; rewrite H; auto;
-  rewrite H0, H1; simpl; auto.
+  unfold ris_sreg_get; wlp_simplify; specialize RR with r;
+  rewrite H in RR; try_simplify_someHyps.
+  rewrite H0 in RR. rewrite <- RR; simpl; auto.
 Qed.
 Global Opaque hrs_sreg_get.
 Local Hint Resolve hrs_sreg_get_correct: wlp.
@@ -407,12 +393,19 @@ Fixpoint hlist_args (hrs: ristate) (l: list reg): ?? list_sval :=
     hScons v lsv
   end.
 
+(*Local Hint Unfold osval_refines: core.*)
+
 Lemma hlist_args_correct hrs l:
-  WHEN hlist_args hrs l ~> lsv THEN forall ctx (f: reg -> sval)
-    (RR: forall r, sval_refines ctx (hrs r) (f r)),
-    list_sval_refines ctx lsv (list_sval_inj (List.map f l)).
+  WHEN hlist_args hrs l ~> lsv THEN forall ctx (sreg: reg -> option sval) lsv'
+  (RR: forall r, osval_refines ctx (hrs r) (sreg r)),
+  lmap_sv sreg l = Some lsv' ->
+  list_sval_refines ctx lsv lsv'.
 Proof.
   induction l; wlp_simplify.
+  - inv H0; auto.
+  - generalize H2; clear H2.
+    repeat autodestruct; intros. inv H2; simpl.
+    erewrite H1; eauto.
 Qed.
 Global Opaque hlist_args.
 Local Hint Resolve hlist_args_correct: wlp.
@@ -421,9 +414,7 @@ Local Hint Resolve hlist_args_correct: wlp.
 
 Fixpoint fsval_proj sv: ?? sval :=
   match sv with
-  | Sdead hc =>
-      DO b <~ phys_eq hc unknown_hid;;
-      if b then hSdead else RET sv
+  | Sold _ => RET sv
   | Sinput r hc => 
       DO b <~ phys_eq hc unknown_hid;;
       if b then hSinput r (* was not yet really hash-consed *)
@@ -486,12 +477,14 @@ Definition hrexec_store chunk addr args src hrs: ?? ristate :=
   RET (rset_smem hm hrs).
 
 Lemma hrexec_store_correct chunk addr args src hrs:
-  WHEN hrexec_store chunk addr args src hrs ~> hrs' THEN forall ctx sis
+  WHEN hrexec_store chunk addr args src hrs ~> hrs' THEN forall ctx sis sis'
+  (SEXEC: sexec_store chunk addr args src sis = Some sis')
   (REF: ris_refines ctx hrs sis),
-  ris_refines ctx hrs' (sexec_store chunk addr args src sis).
+  ris_refines ctx hrs' sis'.
 Proof.
-  wlp_simplify.
-  eapply rset_mem_correct; simpl; eauto.
+  wlp_simplify. generalize SEXEC; clear SEXEC.
+  unfold sexec_store; repeat autodestruct; intros.
+  inv SEXEC; eapply rset_mem_correct; simpl; eauto.
   - intros X; erewrite H1; eauto.
     simplify_option.
   - intros X; inversion REF.
@@ -501,36 +494,32 @@ Local Hint Resolve hrexec_store_correct: wlp.
 
 (** ** Assignment of registers *)
 
-(** locally new symbolic values during symbolic execution *)
-Inductive root_sval: Type :=
-| Rop (op: operation)
-| Rload (trap: trapping_mode) (chunk: memory_chunk) (addr: addressing)
-.
-
-Definition root_apply (rsv: root_sval) (lr: list reg) (st: sistate): sval :=
-  let lsv := list_sval_inj (List.map (si_sreg st) lr) in
+Definition root_apply (rsv: root_op) (lr: list reg) (st: sistate): option sval :=
+  SOME lsv <- lmap_sv st lr IN
   let sm := si_smem st in
   match rsv with
-  | Rop op => fSop op lsv
-  | Rload trap chunk addr => fSload sm trap chunk addr lsv
+  | Rop op => Some (fSop op lsv)
+  | Rload trap chunk addr => Some (fSload sm trap chunk addr lsv)
   end.
-Coercion root_apply: root_sval >-> Funclass.
+Coercion root_apply: root_op >-> Funclass.
 
-Definition root_happly (rsv: root_sval) (lr: list reg) (hrs: ristate): ?? sval :=
+Definition root_happly (rsv: root_op) (lr: list reg) (hrs: ristate): ?? sval :=
   DO lsv <~ hlist_args hrs lr;;
   match rsv with
   | Rop op => hSop op lsv
   | Rload trap chunk addr => hSload hrs trap chunk addr lsv
   end.
 
-Lemma root_happly_correct (rsv: root_sval) lr hrs:
-  WHEN root_happly rsv lr hrs ~> sv THEN forall ctx sis
+Lemma root_happly_correct (rsv: root_op) lr hrs:
+  WHEN root_happly rsv lr hrs ~> sv THEN forall ctx sis sv'
   (REF: ris_refines ctx hrs sis)
-  (OK: ris_ok ctx hrs),
-  sval_refines ctx sv (rsv lr sis).
+  (OK: ris_ok ctx hrs)
+  (RA: rsv lr sis = Some sv'),
+  sval_refines ctx sv sv'.
 Proof.
-  unfold root_apply, root_happly; destruct rsv; wlp_simplify; inv REF;
-  erewrite H0, H; eauto.
+  unfold root_apply, root_happly; destruct rsv; wlp_simplify;
+  generalize RA; clear RA; autodestruct; intros; inv RA; inv REF.
+  all: simpl; erewrite H0; eauto.
 Qed.
 Global Opaque root_happly.
 Hint Resolve root_happly_correct: wlp.
@@ -538,7 +527,7 @@ Hint Resolve root_happly_correct: wlp.
 Local Open Scope lazy_bool_scope.
 
 (* NB: return [false] if the rsv cannot fail *)
-Definition may_trap (rsv: root_sval) (lr: list reg): bool :=
+Definition may_trap (rsv: root_op) (lr: list reg): bool :=
   match rsv with 
   | Rop op => is_trapping_op op ||| negb (Nat.eqb (length lr) (args_of_operation op))  (* cf. lemma is_trapping_op_sound *)
   | Rload TRAP _ _  => true
@@ -562,7 +551,9 @@ Proof.
     erewrite IHl; eauto.
 Qed.
 
-Lemma may_trap_correct ctx (rsv: root_sval) (lr: list reg) st:
+(* TODO from here
+
+Lemma may_trap_correct ctx (rsv: root_op) (lr: list reg) st:
   may_trap rsv lr = false -> 
   eval_list_sval ctx (list_sval_inj (List.map (si_sreg st) lr)) <> None ->
   eval_smem ctx (si_smem st) <> None ->
@@ -580,7 +571,7 @@ Proof.
 Qed.
 
 (** simplify a symbolic value before assignment to a register *)
-Definition simplify (rsv: root_sval) (lr: list reg) (hrs: ristate): ?? sval :=
+Definition simplify (rsv: root_op) (lr: list reg) (hrs: ristate): ?? sval :=
   match rsv with
   | Rop op =>
      match is_move_operation op lr with
@@ -726,7 +717,7 @@ Definition hrs_sreg_set r lr rsv (hrs: ristate): ?? ristate :=
          ok_rsval := ok_lsv;
          ris_sreg:= red_PTree_set r simp hrs |}.
 
-Lemma ok_hrset_sreg (rsv:root_sval) ctx (st: sistate) r lr:
+Lemma ok_hrset_sreg (rsv:root_op) ctx (st: sistate) r lr:
   si_ok ctx (set_sreg r (rsv lr st) st)
   <-> (si_ok ctx st /\ eval_sval ctx (rsv lr st) <> None).
 Proof.
@@ -1131,8 +1122,11 @@ Qed.
  *)
 
 Global Opaque hrexec.
+ *)
 
 End CanonBuilding.
+
+(*
 
 (** * Implementing the simulation test with concrete hash-consed symbolic execution *)
 
