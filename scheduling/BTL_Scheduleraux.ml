@@ -9,8 +9,6 @@ open RTLcommonaux
 open BTLcommonaux
 open ExpansionOracle
 open PrepassSchedulingOracle
-open BTL_SEtheory
-open ImpPrelude
 
 let flatten_blk_basics ibf =
   let ib = ibf.entry in
@@ -319,21 +317,12 @@ let compute_liveins n ibf btl =
   in
   traverse_rec ibf.entry
 
-let mk_gluing_invariants n liveregs gluing_inv =
-  let submap = ref (PMap.init (Sundef HConsingDefs.unknown_hid)) in
-  submap := Regset.fold
-    (fun reg pmap ->
-      PMap.set reg (Sinput (reg, HConsingDefs.unknown_hid)) pmap)
-    liveregs !submap;
-  PTree.set n !submap gluing_inv
-
 let do_schedule btl elts =
   let gluing_inv = ref PTree.empty in
   let rec do_schedule_rec btl = function
     | [] -> btl
     | (n, ibf) :: blks ->
         compute_liveins n ibf btl;
-        gluing_inv := mk_gluing_invariants n ibf.input_regs !gluing_inv;
         let code_exp = expanse n ibf btl in
         let ibf_exp = get_some @@ PTree.get n code_exp in
         let code_nt = turn_all_loads_nontrap n ibf_exp code_exp in

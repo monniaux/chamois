@@ -2014,7 +2014,7 @@ Definition match_sexec_live ctx (st1 st2:sstate): Prop :=
                    /\ (forall rs m, sem_sistate ctx sis1 rs m -> sfv_simu ctx sfv1 sfv2)
   .
 
-(* Symbolic simulation modulo gluing invariants *)
+(* Symbolic simulation modulo abstract symbolic invariants *)
 Definition match_sexec_si gm ib1 ib2 pc: Prop := forall ctx,
   exists st1, match_sstates gm (sexec ib1 (sis_init (gm pc))) st1 /\
   match_sexec_live ctx st1 (sexec ib2 (tr_sis_init (gm pc))).
