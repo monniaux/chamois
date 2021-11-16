@@ -540,33 +540,35 @@ Proof.
   unfold negb. repeat autodestruct; simpl; intuition (try congruence).
 Qed.
 
-Lemma eval_list_sval_length ctx (f: reg -> sval) (l:list reg):
-  forall l', eval_list_sval ctx (list_sval_inj (List.map f l)) = Some l' ->
-  Datatypes.length l = Datatypes.length l'.
+Lemma eval_list_sval_length ctx (sreg: reg -> option sval) (lr:list reg):
+  forall l,
+  lmap_sv sreg lr = Some l ->
+  forall l', eval_list_sval ctx l = Some l' ->
+  Datatypes.length lr = Datatypes.length l'.
 Proof.
-  induction l.
-  - simpl. intros. inv H. reflexivity.
-  - simpl. intros. destruct (eval_sval _ _); [|discriminate].
-    destruct (eval_list_sval _ _) eqn:SLS; [|discriminate]. inv H. simpl.
-    erewrite IHl; eauto.
+  induction lr; simplify_option.
+  simpl. intros. inv H0. reflexivity.
 Qed.
 
-(* TODO from here
-
-Lemma may_trap_correct ctx (rsv: root_op) (lr: list reg) st:
+Lemma may_trap_correct ctx (rsv: root_op) (lr: list reg) (st: sistate):
+  forall lsv sv,
   may_trap rsv lr = false -> 
-  eval_list_sval ctx (list_sval_inj (List.map (si_sreg st) lr)) <> None ->
+  lmap_sv st lr = Some lsv ->
+  eval_list_sval ctx lsv <> None ->
   eval_smem ctx (si_smem st) <> None ->
-  eval_sval ctx (rsv lr st) <> None.
+  rsv lr st = Some sv ->
+  eval_sval ctx sv <> None.
 Proof.
-  destruct rsv; simpl; try congruence.
-  - rewrite lazy_orb_negb_false. intros (TRAP1 & LEN) OK1 OK2.
+  destruct rsv; unfold root_apply; simpl; try congruence; intros lsv sv.
+  - rewrite lazy_orb_negb_false. intros (TRAP1 & LEN) LMAP OK1 OK2.
+    rewrite LMAP. intros H; inv H; simpl.
     autodestruct; try congruence. intros.
     eapply is_trapping_op_sound; eauto.
     erewrite <- eval_list_sval_length; eauto.
     apply Nat.eqb_eq in LEN.
     assumption.
-  - intros X OK1 OK2.
+  - intros X LMAP OK1 OK2.
+    rewrite LMAP. intros H; inv H; simpl.
     repeat autodestruct; try congruence.
 Qed.
 
@@ -577,12 +579,12 @@ Definition simplify (rsv: root_op) (lr: list reg) (hrs: ristate): ?? sval :=
      match is_move_operation op lr with
      | Some arg => hrs_sreg_get hrs arg (* optimization of Omove *)
      | None =>
-       match target_op_simplify op lr hrs with
-       | Some fsv => fsval_proj fsv
-       | None =>
+       (*match target_op_simplify op lr hrs with*)
+       (*| Some fsv => fsval_proj fsv*)
+       (*| None =>*)
         DO lhsv <~ hlist_args hrs lr;;
         hSop op lhsv
-        end
+        (*end*)
      end
   | Rload _ chunk addr => 
        DO lsv <~ hlist_args hrs lr;;
@@ -590,30 +592,31 @@ Definition simplify (rsv: root_op) (lr: list reg) (hrs: ristate): ?? sval :=
   end.
 
 Lemma simplify_correct rsv lr hrs:
-  WHEN simplify rsv lr hrs ~> sv THEN forall ctx sis
+  WHEN simplify rsv lr hrs ~> sv THEN forall ctx sis sv'
     (REF: ris_refines ctx hrs sis)
+    (RA: rsv lr sis = Some sv')
     (OK0: ris_ok ctx hrs)
-    (OK1: eval_sval ctx (rsv lr sis) <> None),
-    sval_refines ctx sv (rsv lr sis).
+    (OK1: eval_sval ctx sv' <> None),
+    sval_refines ctx sv sv'.
 Proof.
-  destruct rsv; simpl; auto.
+  destruct rsv; unfold root_apply; simpl; auto.
   - (* Rop *)
     destruct (is_move_operation _ _) eqn: Hmove.
     { wlp_simplify; exploit is_move_operation_correct; eauto.
       intros (Hop & Hlsv); subst; simpl in *. inv REF.
-      simplify_option. erewrite H; eauto. }
-    destruct (target_op_simplify _ _ _) eqn: Htarget_op_simp; wlp_simplify.
+      simplify_option. intros. erewrite (H ctx sis _); eauto. }
+    wlp_simplify; inv REF; simplify_option.
+    (* TODO destruct (target_op_simplify _ _ _) eqn: Htarget_op_simp; wlp_simplify.
     { destruct (eval_list_sval _ _) eqn: OKlist; try congruence.
       rewrite <- H; exploit target_op_simplify_correct; eauto. }
     inv REF; clear Htarget_op_simp.
-    intuition eauto.
+       intuition eauto. *)
   - (* Rload *)
-    destruct trap; wlp_simplify; inv REF.
-    + erewrite H0; eauto.
-      erewrite H; [|eapply REG_EQ; eauto].
-      erewrite MEM_EQ; eauto.
-      simplify_option.
-    + erewrite H0; eauto.
+    destruct trap; wlp_simplify; inv REF; simplify_option; intros.
+    erewrite H0; eauto.
+    erewrite H; try eapply REG_EQ; eauto.
+    erewrite MEM_EQ; eauto.
+    simplify_option.
 Qed.
 Global Opaque simplify.
 Local Hint Resolve simplify_correct: wlp.
@@ -624,45 +627,61 @@ Definition red_PTree_set (r: reg) (sv: sval) (hrs: ristate): PTree.t sval :=
       if Pos.eq_dec r r' 
       then PTree.remove r' hrs
       else PTree.set r sv hrs
-  | false, Sdead _ =>
-      PTree.remove r hrs
+  (* TODO | false, Sdead _ =>*)
+      (*PTree.remove r hrs*)
   | _, _ => PTree.set r sv hrs
   end.
 
-Lemma red_PTree_set_correct (r r0:reg) sv (hrs: ristate) ctx:
-  sval_refines ctx ((ris_sreg_set hrs (red_PTree_set r sv hrs)) r0) ((ris_sreg_set hrs (PTree.set r sv hrs)) r0).
+Lemma red_PTree_set_correct (r r0:reg) sv usv usv' (hrs: ristate) ctx:
+  (ris_sreg_set hrs (red_PTree_set r sv hrs)) r0 = Some usv ->
+  (ris_sreg_set hrs (PTree.set r sv hrs)) r0 = Some usv' ->
+  sval_refines ctx usv usv'.
 Proof.
   unfold red_PTree_set, ris_sreg_set, ris_sreg_get; simpl.
   destruct (ris_input_init hrs) eqn:Hinit, sv; simpl; auto.
-  1: destruct (Pos.eq_dec r r1); auto; subst;
-     rename r1 into r.
+  1: destruct (Pos.eq_dec r r1); auto; subst; [ rename r1 into r |].
   all: destruct (Pos.eq_dec r r0); auto;
-       [ subst; rewrite PTree.grs, PTree.gss; simpl; auto |
-         rewrite PTree.gro, PTree.gso; simpl; auto].
+       [ subst; rewrite PTree.gss; try rewrite PTree.grs; try_simplify_someHyps |
+         rewrite PTree.gso; try rewrite PTree.gro; simpl; auto; autodestruct ].
+  (* TODO all: destruct (Pos.eq_dec r r0); auto;*)
+       (*[ subst; rewrite PTree.grs, PTree.gss; simpl; auto |*)
+         (*rewrite PTree.gro, PTree.gso; simpl; auto].*)
 Qed.
 
-Lemma red_PTree_set_refines (r r0:reg) ctx hrs sis sv1 sv2:
- ris_refines ctx hrs sis ->
- sval_refines ctx sv1 sv2 ->
- ris_ok ctx hrs ->
- sval_refines ctx (ris_sreg_set hrs (red_PTree_set r sv1 hrs) r0) (if Pos.eq_dec r r0 then sv2 else si_sreg sis r0).
+Lemma red_PTree_set_refines (r r0:reg) ctx hrs sis sv1 sv2 sv3 usv:
+  ris_refines ctx hrs sis ->
+  sval_refines ctx sv1 sv2 ->
+  ris_ok ctx hrs ->
+  ris_sreg_set hrs (red_PTree_set r sv1 hrs) r0 = Some usv ->
+  si_sreg sis r0 = Some sv3 ->
+  sval_refines ctx usv (if Pos.eq_dec r r0 then sv2 else sv3).
 Proof.
-  intros REF SREF OK; rewrite red_PTree_set_correct.
-  unfold ris_sreg_set, ris_sreg_get.
+  intros REF SREF OK HUSV1 HSREG.
+  assert (HUSV2: exists usv', (ris_sreg_set hrs (PTree.set r sv1 hrs)) r0 = Some usv').
+  { generalize HUSV1; clear HUSV1. unfold red_PTree_set, ris_sreg_set, ris_sreg_get.
+    simplify_option. }
+  destruct HUSV2 as (usv' & HUSV2).
+  erewrite red_PTree_set_correct with (usv':=usv'); eauto.
+  generalize HUSV2; clear HUSV2. unfold ris_sreg_set, ris_sreg_get.
   destruct (Pos.eq_dec r r0).
   - subst; simpl. rewrite PTree.gss; simpl; auto.
-  - inv REF; simpl. rewrite PTree.gso; simpl; eauto.
+    intro SSV; inv SSV; assumption.
+  - inv REF; simpl. rewrite PTree.gso; simpl; auto.
+    fold (ris_sreg_get hrs r0); intros HSREG'.
+    fold (eval_osv ctx (Some usv')).
+    fold (eval_osv ctx (Some sv3)).
+    rewrite <- HSREG, <- HSREG', <- REG_EQ; auto.
 Qed.
 
 Definition cbranch_expanse (prev: ristate) (cond: condition) (args: list reg): ?? (condition * list_sval) :=
-  match target_cbranch_expanse prev cond args with
-    | Some (cond', vargs) => 
-      DO vargs' <~ fsval_list_proj vargs;;
-      RET (cond', vargs')
-     | None =>
+  (*match target_cbranch_expanse prev cond args with*)
+    (*| Some (cond', vargs) => *)
+      (*DO vargs' <~ fsval_list_proj vargs;;*)
+      (*RET (cond', vargs')*)
+     (*| None =>*)
       DO vargs <~ hlist_args prev args ;;
       RET (cond, vargs)
-  end.
+  (*end.*).
 
 Lemma cbranch_expanse_correct hrs c l:
  WHEN cbranch_expanse hrs c l ~> r THEN forall ctx sis

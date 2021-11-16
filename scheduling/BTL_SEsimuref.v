@@ -38,6 +38,12 @@ Definition ris_sreg_get (ris: ristate) r: option sval :=
    end.
 Coercion ris_sreg_get: ristate >-> Funclass.
 
+Definition ris_sreg_set (ris: ristate) (sreg: PTree.t sval): ristate :=
+  {| ris_smem := ris_smem ris;
+     ris_input_init := ris_input_init ris;
+     ok_rsval := ok_rsval ris;
+     ris_sreg := sreg |}.
+
 Definition rset_smem rm (ris:ristate): ristate :=
   {| ris_smem := rm;
      ris_input_init := ris.(ris_input_init);
@@ -122,12 +128,6 @@ Qed.
 (* XXX
 
 ##################################################################################################################################
-
-Definition ris_sreg_set (ris: ristate) (sreg: PTree.t sval): ristate :=
-  {| ris_smem := ris_smem ris;
-     ris_input_init := ris_input_init ris;
-     ok_rsval := ok_rsval ris;
-     ris_sreg := sreg |}.
 
 Lemma ris_sreg_set_access (ris: ristate) (sreg: PTree.t sval) r smem rsval:
   {| ris_smem := smem;
@@ -750,7 +750,7 @@ Lemma eval_scondition_refpreserv ctx cond args ris sis:
   ris_ok ctx ris ->
   forall lsv lsv',
   lmap_sv ris args = Some lsv ->
-  lmap_sv sis args = Some lsv' ->
+  lamap_sv sis args = Some lsv' ->
   eval_scondition ctx cond lsv = eval_scondition ctx cond lsv'.
 Proof.
   intros; unfold eval_scondition.
