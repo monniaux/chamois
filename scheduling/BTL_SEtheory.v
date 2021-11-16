@@ -1025,7 +1025,7 @@ Qed.
 Local Hint Resolve lmap_sv_TRIV_alive: core.
 (** * Symbolic execution of final step *)
 
-Definition sum_left_optmap {A B C } (f : A -> option B) (x : A + C) :=
+Definition sum_left_optmap {A B C} (f : A -> option B) (x : A + C): option (B + C) :=
   match x with
   | inl y => SOME r <- f y IN Some (inl r)
   | inr z => Some (inr z)

@@ -372,10 +372,9 @@ Definition hrs_sreg_get (hrs: ristate) r: ?? sval :=
    end.
 
 Lemma hrs_sreg_get_correct hrs r:
-  WHEN hrs_sreg_get hrs r ~> hsv THEN forall ctx (sreg: reg -> option sval) sv
+  WHEN hrs_sreg_get hrs r ~> hsv THEN forall ctx (sreg: reg -> option sval)
   (RR: forall r, osval_refines ctx (hrs r) (sreg r)),
-  sreg r = Some sv ->
-  sval_refines ctx hsv sv.
+  osval_refines ctx (Some hsv) (sreg r).
 Proof.
   unfold ris_sreg_get; wlp_simplify; specialize RR with r;
   rewrite H in RR; try_simplify_someHyps.
@@ -405,7 +404,7 @@ Proof.
   - inv H0; auto.
   - generalize H2; clear H2.
     repeat autodestruct; intros. inv H2; simpl.
-    erewrite H1; eauto.
+    erewrite H1; eauto. erewrite H, EQ0; eauto.
 Qed.
 Global Opaque hlist_args.
 Local Hint Resolve hlist_args_correct: wlp.
@@ -488,7 +487,7 @@ Proof.
   - intros X; erewrite H1; eauto.
     simplify_option.
   - intros X; inversion REF.
-    erewrite H1; eauto.
+    erewrite H1; eauto. erewrite H0 with (sreg:=sis), EQ; eauto.
 Qed.
 Local Hint Resolve hrexec_store_correct: wlp.
 
@@ -604,7 +603,7 @@ Proof.
     destruct (is_move_operation _ _) eqn: Hmove.
     { wlp_simplify; exploit is_move_operation_correct; eauto.
       intros (Hop & Hlsv); subst; simpl in *. inv REF.
-      simplify_option. intros. erewrite (H ctx sis _); eauto. }
+      simplify_option. intros. erewrite H with (sreg:=sis), EQ0; eauto. }
     wlp_simplify; inv REF; simplify_option.
     (* TODO destruct (target_op_simplify _ _ _) eqn: Htarget_op_simp; wlp_simplify.
     { destruct (eval_list_sval _ _) eqn: OKlist; try congruence.
@@ -684,17 +683,18 @@ Definition cbranch_expanse (prev: ristate) (cond: condition) (args: list reg): ?
   (*end.*).
 
 Lemma cbranch_expanse_correct hrs c l:
- WHEN cbranch_expanse hrs c l ~> r THEN forall ctx sis
-  (REF : ris_refines ctx hrs sis)
-  (OK: ris_ok ctx hrs),
+ WHEN cbranch_expanse hrs c l ~> r THEN forall ctx sis l'
+  (REF: ris_refines ctx hrs sis)
+  (OK: ris_ok ctx hrs)
+  (LMAP: lmap_sv sis l = Some l'),
   eval_scondition ctx (fst r) (snd r) =
-  eval_scondition ctx c (list_sval_inj (map (si_sreg sis) l)).
+  eval_scondition ctx c l'.
 Proof.
   unfold cbranch_expanse.
-  destruct (target_cbranch_expanse _ _ _) eqn: TARGET; wlp_simplify;
-  unfold eval_scondition; try erewrite <- H; inversion REF; eauto.
-  destruct p as [c' l']; simpl.
-  exploit target_cbranch_expanse_correct; eauto.
+  (* TODO destruct (target_cbranch_expanse _ _ _) eqn: TARGET;*)
+  wlp_simplify; unfold eval_scondition; inv REF. erewrite H with (sreg:=sis); eauto.
+  (*destruct p as [c' l']; simpl.*)
+  (*exploit target_cbranch_expanse_correct; eauto.*)
 Qed.
 Local Hint Resolve cbranch_expanse_correct: wlp.
 Global Opaque cbranch_expanse.
@@ -709,6 +709,7 @@ Definition hrs_init: ?? ristate
   := DO hm <~ hSinit ();;
      RET {| ris_smem := hm; ris_input_init := true; ok_rsval := nil; ris_sreg := PTree.empty _ |}.
 
+(*
 Lemma hrs_init_correct:
   WHEN hrs_init ~> hrs THEN
   forall ctx, ris_refines ctx hrs sis_init.
@@ -722,6 +723,7 @@ Proof.
 Qed.
 Local Hint Resolve hrs_init_correct: wlp.
 Global Opaque hrs_init.
+ *)
 
 Definition hrs_sreg_set r lr rsv (hrs: ristate): ?? ristate :=
   DO ok_lsv <~
@@ -736,6 +738,7 @@ Definition hrs_sreg_set r lr rsv (hrs: ristate): ?? ristate :=
          ok_rsval := ok_lsv;
          ris_sreg:= red_PTree_set r simp hrs |}.
 
+(*
 Lemma ok_hrset_sreg (rsv:root_op) ctx (st: sistate) r lr:
   si_ok ctx (set_sreg r (rsv lr st) st)
   <-> (si_ok ctx st /\ eval_sval ctx (rsv lr st) <> None).
@@ -760,11 +763,13 @@ Proof.
   - intros ALLR. simpl.
     simplify_option.
 Qed.
+ *)
 
 Lemma hrs_sreg_set_correct r lr rsv hrs:
-  WHEN hrs_sreg_set r lr rsv hrs ~> hrs' THEN forall ctx sis
-  (REF: ris_refines ctx hrs sis),
-  ris_refines ctx hrs' (set_sreg r (rsv lr sis) sis).
+  WHEN hrs_sreg_set r lr rsv hrs ~> hrs' THEN forall ctx sis sv
+  (REF: ris_refines ctx hrs sis)
+  (RA: rsv lr sis = Some sv),
+  ris_refines ctx hrs' (set_sreg r sv sis).
 Proof. Admitted. (*
   wlp_simplify; inversion REF.
   - (* may_trap -> true *)
@@ -875,16 +880,24 @@ Fixpoint hbuiltin_arg (hrs: ristate) (arg : builtin_arg reg): ?? builtin_arg sva
   end.
 
 Lemma hbuiltin_arg_correct hrs arg:
-  WHEN hbuiltin_arg hrs arg ~> hargs THEN forall ctx (f: reg -> sval)
-    (RR: forall r, sval_refines ctx (hrs r) (f r)),
-    eval_builtin_sval ctx hargs = eval_builtin_sval ctx (builtin_arg_map f arg).
+  WHEN hbuiltin_arg hrs arg ~> hargs THEN forall ctx (sreg: reg -> option sval)
+  (RR: forall r, osval_refines ctx (hrs r) (sreg r))
+  sarg (SARG: builtin_arg_opt_map sreg arg = Some sarg),
+  eval_builtin_sval ctx hargs = eval_builtin_sval ctx sarg.
 Proof.
-  induction arg; wlp_simplify.
+  induction arg; wlp_simplify; try (inv SARG; eauto; fail).
   + erewrite H; eauto.
-  + erewrite H; eauto.
+    simplify_option.
+  + generalize SARG; clear SARG.
+    do 2 autodestruct; intros.
+    erewrite H; eauto.
     erewrite H0; eauto.
-  + erewrite H; eauto.
+    simplify_option.
+  + generalize SARG; clear SARG.
+    do 2 autodestruct; intros.
+    erewrite H; eauto.
     erewrite H0; eauto.
+    simplify_option.
 Qed.
 Global Opaque hbuiltin_arg.
 Local Hint Resolve hbuiltin_arg_correct: wlp.
@@ -898,6 +911,7 @@ Fixpoint hbuiltin_args hrs (args: list (builtin_arg reg)): ?? list (builtin_arg 
     RET (ha::hl)
     end.
 
+(* TODO
 Lemma hbuiltin_args_correct hrs args:
   WHEN hbuiltin_args hrs args ~> hargs THEN forall ctx (f: reg -> sval)
     (RR: forall r, sval_refines ctx (hrs r) (f r)),
@@ -909,34 +923,36 @@ Proof.
 Qed.
 Global Opaque hbuiltin_args.
 Local Hint Resolve hbuiltin_args_correct: wlp.
-
-Definition hsum_left hrs (ros: reg + ident): ?? (sval + ident) :=
-  match ros with
-  | inl r => DO hr <~ hrs_sreg_get hrs r;; RET (inl hr) 
+ *)
+Definition hsum_left_optmap {A B C} (f: A -> ?? B) (x: A + C): ?? (B + C) :=
+  match x with
+  | inl r => DO hr <~ f r;; RET (inl hr)
   | inr s => RET (inr s)
   end.
 
-Lemma hsum_left_correct hrs ros:
-  WHEN hsum_left hrs ros ~> hsi THEN forall ctx (f: reg -> sval)
-    (RR: forall r, sval_refines ctx (hrs r) (f r)),
-    rsvident_refines ctx hsi (sum_left_map f ros).
+Lemma hsum_left_optmap_correct hrs ros:
+  WHEN hsum_left_optmap (hrs_sreg_get hrs) ros ~> hsi THEN forall ctx (sreg: reg -> option sval) (svi: sval + ident)
+  (RR: forall r, osval_refines ctx (hrs r) (sreg r))
+  (SUM: sum_left_optmap sreg ros = Some svi),
+  rsvident_refines ctx hsi svi.
 Proof.
   destruct ros; wlp_simplify;
-  econstructor; eauto.
+  simplify_option; econstructor; eauto.
+  erewrite H, EQ; eauto.
 Qed.
-Global Opaque hsum_left.
-Local Hint Resolve hsum_left_correct: wlp.
+Global Opaque hsum_left_optmap.
+Local Hint Resolve hsum_left_optmap_correct: wlp.
 
 (** * Symbolic execution of final step *)
 Definition hrexec_final_sfv (i: final) hrs: ?? sfval := 
   match i with
   | Bgoto pc => RET (Sgoto pc)
   | Bcall sig ros args res pc => 
-      DO svos <~ hsum_left hrs ros;;
+      DO svos <~ hsum_left_optmap (hrs_sreg_get hrs) ros;;
       DO sargs <~ hlist_args hrs args;;
       RET (Scall sig svos sargs res pc)
   | Btailcall sig ros args =>
-      DO svos <~ hsum_left hrs ros;;
+      DO svos <~ hsum_left_optmap (hrs_sreg_get hrs) ros;;
       DO sargs <~ hlist_args hrs args;;
       RET (Stailcall sig svos sargs)
   | Bbuiltin ef args res pc =>
@@ -953,13 +969,33 @@ Definition hrexec_final_sfv (i: final) hrs: ?? sfval :=
   end.
 
 Lemma hrexec_final_sfv_correct ctx fi hrs sis:
-  WHEN hrexec_final_sfv fi hrs ~> hrs' THEN forall
+  WHEN hrexec_final_sfv fi hrs ~> hrs' THEN forall sfv
   (REF: ris_refines ctx hrs sis)
-  (OK: ris_ok ctx hrs),
-  rfv_refines ctx hrs' (sexec_final_sfv fi sis).
+  (OK: ris_ok ctx hrs)
+  (SFV: sexec_final_sfv fi sis = Some sfv),
+  rfv_refines ctx hrs' sfv.
 Proof.
-  destruct fi; simpl; wlp_simplify; repeat econstructor;
-  try inversion REF; try erewrite H; eauto.
+  destruct fi; simpl; wlp_simplify; inv SFV; inversion REF.
+  - repeat econstructor.
+  - simplify_option; intros SREG; repeat econstructor.
+    erewrite H; eauto;
+    fold (eval_osv ctx (Some s)); rewrite <- SREG; eauto.
+  - simplify_option. repeat econstructor.
+  - simplify_option; intros SREG; repeat econstructor.
+    eapply H with (sreg:=sis); eauto; autodestruct.
+    erewrite H0 with (sreg:=sis); eauto.
+  - simplify_option; intros SREG; repeat econstructor.
+    eapply H with (sreg:=sis); eauto; autodestruct.
+    erewrite H0 with (sreg:=sis); eauto.
+  - simplify_option; intros SREG; repeat econstructor.
+    eapply H with (sreg:=sis); eauto; autodestruct.
+    erewrite H0 with (sreg:=sis); eauto.
+  - simplify_option; intros SREG; repeat econstructor.
+    eapply H with (sreg:=sis); eauto; autodestruct.
+    erewrite H0 with (sreg:=sis); eauto.
+  - simplify_option; intros SREG; repeat econstructor.
+    eapply H with (sreg:=sis); eauto; autodestruct.
+    erewrite H0 with (sreg:=sis); eauto.
 Qed.
 
 Fixpoint hrexec_rec ib hrs (k: ristate -> ?? rstate): ?? rstate := 

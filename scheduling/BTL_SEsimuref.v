@@ -124,6 +124,46 @@ Proof.
   rewrite ok_set_mem, ok_rset_mem; intuition congruence.
 Qed.
 
+Inductive rsvident_refines ctx: (sval + ident) -> (sval + ident) -> Prop :=
+  | RefLeft rsv sv
+     (REF:eval_sval ctx rsv = eval_sval ctx sv)
+     :rsvident_refines ctx (inl rsv) (inl sv)
+  | RefRight id1 id2
+     (IDSIMU: id1 = id2)
+     :rsvident_refines ctx (inr id1) (inr id2)
+  .
+
+Inductive optrsv_refines ctx: (option sval) -> (option sval) -> Prop :=
+  | RefSome rsv sv
+     (REF:eval_sval ctx rsv = eval_sval ctx sv)
+     :optrsv_refines ctx (Some rsv) (Some sv)
+  | RefNone: optrsv_refines ctx None None
+  .
+
+Definition bargs_refines ctx (rargs: list (builtin_arg sval)) (args: list (builtin_arg sval)): Prop :=
+  eval_list_builtin_sval ctx rargs = eval_list_builtin_sval ctx args.
+
+Inductive rfv_refines ctx: sfval -> sfval -> Prop :=
+  | RefGoto pc: rfv_refines ctx (Sgoto pc) (Sgoto pc)
+  | RefCall sig rvos ros rargs args r pc
+      (SV:rsvident_refines ctx rvos ros)
+      (LIST:eval_list_sval ctx rargs = eval_list_sval ctx args)
+      :rfv_refines ctx (Scall sig rvos rargs r pc) (Scall sig ros args r pc)
+  | RefTailcall sig rvos ros rargs args
+      (SV:rsvident_refines ctx rvos ros)
+      (LIST:eval_list_sval ctx rargs = eval_list_sval ctx args)
+      :rfv_refines ctx (Stailcall sig rvos rargs) (Stailcall sig ros args)
+  | RefBuiltin ef lbra lba br pc
+      (BARGS: bargs_refines ctx lbra lba)
+      :rfv_refines ctx (Sbuiltin ef lbra br pc) (Sbuiltin ef lba br pc)
+  | RefJumptable rsv sv lpc
+      (VAL: eval_sval ctx rsv = eval_sval ctx sv)
+      :rfv_refines ctx (Sjumptable rsv lpc) (Sjumptable sv lpc)
+  | RefReturn orsv osv
+      (OPT:optrsv_refines ctx orsv osv)
+      :rfv_refines ctx (Sreturn orsv) (Sreturn osv)
+.
+
 
 (* XXX
 
@@ -284,45 +324,6 @@ Proof.
   try_simplify_someHyps.
 Qed.
 
-Inductive optrsv_refines ctx: (option sval) -> (option sval) -> Prop :=
-  | RefSome rsv sv
-     (REF:eval_sval ctx rsv = eval_sval ctx sv)
-     :optrsv_refines ctx (Some rsv) (Some sv)
-  | RefNone: optrsv_refines ctx None None
-  .
-
-Inductive rsvident_refines ctx: (sval + ident) -> (sval + ident) -> Prop :=
-  | RefLeft rsv sv
-     (REF:eval_sval ctx rsv = eval_sval ctx sv)
-     :rsvident_refines ctx (inl rsv) (inl sv)
-  | RefRight id1 id2
-     (IDSIMU: id1 = id2)
-     :rsvident_refines ctx (inr id1) (inr id2)
-  .
-
-Definition bargs_refines ctx (rargs: list (builtin_arg sval)) (args: list (builtin_arg sval)): Prop :=
-  eval_list_builtin_sval ctx rargs = eval_list_builtin_sval ctx args.
-
-Inductive rfv_refines ctx: sfval -> sfval -> Prop :=
-  | RefGoto pc: rfv_refines ctx (Sgoto pc) (Sgoto pc)
-  | RefCall sig rvos ros rargs args r pc
-      (SV:rsvident_refines ctx rvos ros)
-      (LIST:eval_list_sval ctx rargs = eval_list_sval ctx args)
-      :rfv_refines ctx (Scall sig rvos rargs r pc) (Scall sig ros args r pc)
-  | RefTailcall sig rvos ros rargs args
-      (SV:rsvident_refines ctx rvos ros)
-      (LIST:eval_list_sval ctx rargs = eval_list_sval ctx args)
-      :rfv_refines ctx (Stailcall sig rvos rargs) (Stailcall sig ros args)
-  | RefBuiltin ef lbra lba br pc
-      (BARGS: bargs_refines ctx lbra lba)
-      :rfv_refines ctx (Sbuiltin ef lbra br pc) (Sbuiltin ef lba br pc)
-  | RefJumptable rsv sv lpc
-      (VAL: eval_sval ctx rsv = eval_sval ctx sv)
-      :rfv_refines ctx (Sjumptable rsv lpc) (Sjumptable sv lpc)
-  | RefReturn orsv osv
-      (OPT:optrsv_refines ctx orsv osv)
-      :rfv_refines ctx (Sreturn orsv) (Sreturn osv)
-.
 
 Definition rfv_simu (rfv1 rfv2: sfval): Prop := rfv1 = rfv2.
 
