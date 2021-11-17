@@ -306,6 +306,19 @@ Fixpoint get_routcome ctx (rst:rstate): option routcome :=
 
 Definition ris_init := {| ris_smem:= fSinit; ris_input_init:=true; ok_rsval := nil; ris_sreg := PTree.empty _ |}.
 
+Lemma ris_sreg_set_access (ris: ristate) (sreg: PTree.t sval) r smem rsval:
+  {| ris_smem := smem;
+     ris_input_init := ris_input_init ris;
+     ok_rsval := rsval;
+     ris_sreg := sreg |} r =
+  ris_sreg_set ris sreg r.
+Proof.
+  unfold ris_sreg_set, ris_sreg_get; simpl.
+  reflexivity.
+Qed.
+
+
+
 (*
 Lemma ris_init_correct ctx gi:
   ris_refines ctx (ris_init) (sis_init gi).
@@ -325,19 +338,8 @@ Qed.
 
 ##################################################################################################################################
 
-Lemma ris_sreg_set_access (ris: ristate) (sreg: PTree.t sval) r smem rsval:
-  {| ris_smem := smem;
-     ris_input_init := ris_input_init ris;
-     ok_rsval := rsval;
-     ris_sreg := sreg |} r =
-  ris_sreg_set ris sreg r.
-Proof.
-  unfold ris_sreg_set, ris_sreg_get; simpl.
-  reflexivity.
-Qed.
 
-
-
+ *)
 
 Lemma eval_osv_match_si ctx si1 si2:
   (forall r, si1 r = None -> si2 r = None) ->
@@ -359,6 +361,7 @@ Proof.
   unfold build_frame; intros REF OK r. erewrite ALIVE_EQ; eauto; intuition.
 Qed.
 
+(*
 Lemma ris_TRIV_alive ris:
   ris_input_init ris = true -> forall r, build_frame ris r.
 Proof.
@@ -366,6 +369,7 @@ Proof.
   autodestruct.
 Qed.
 
+ *)
 Lemma ris_refines_match_si ctx ris sis:
   ris_refines ctx ris sis ->
   ris_ok ctx ris ->
@@ -378,12 +382,7 @@ Proof.
   - intros; erewrite REG_EQ; eauto.
 Qed.
 
-Lemma ris_refines_ok ct(* refinement of (symbolic) state *)
-Inductive rstate :=
-  | Rfinal (ris: ristate) (rfv: sfval)
-  | Rcond (cond: condition) (rargs: list_sval) (rifso rifnot: rstate)
-  | Rabort
-  .x ris sis:
+Lemma ris_refines_ok ctx ris sis:
   ris_refines ctx ris sis ->
   ris_ok ctx ris ->
   si_ok ris ctx.
@@ -573,6 +572,8 @@ Proof.
   exists sis2; exists sfv2; repeat (split; eauto).
   intros; eapply ris_simu_correct_build_frame; eauto.
 Qed.
+
+(*
 
 (** * Properties of the (abstract) operators involved in symbolic execution *)
 

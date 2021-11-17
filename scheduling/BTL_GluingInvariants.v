@@ -244,6 +244,7 @@ Perhaps a good strategy for the oracle, is to use "fresh" names in the context f
 
 *)
 
+(* CSASV stands for "Compact Sequence Assignments of Symbolic Values" *)
 Record csasv := {
   seq: list (reg * ival);
   outputs: Regset.t;

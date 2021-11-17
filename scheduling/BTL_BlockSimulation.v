@@ -93,7 +93,7 @@ Fixpoint check_symbolic_simu_rec (f1 f2: BTL.function) (lpc: list node) (gm: glu
   | pc :: lpc' =>
       match (fn_code f1)!pc, (fn_code f2)!pc with
       | Some ibf1, Some ibf2 =>
-          do _ <- simu_check f1 f2 ibf1 ibf2 pc gm;
+          do _ <- simu_check f1 f2 ibf1 ibf2 gm pc;
           check_symbolic_simu_rec f1 f2 lpc' gm
       | _, _ => Error (msg "check_symbolic_simu_rec: code tree mismatch")
       end

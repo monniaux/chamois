@@ -738,22 +738,25 @@ Definition hrs_sreg_set r lr rsv (hrs: ristate): ?? ristate :=
          ok_rsval := ok_lsv;
          ris_sreg:= red_PTree_set r simp hrs |}.
 
-(*
-Lemma ok_hrset_sreg (rsv:root_op) ctx (st: sistate) r lr:
-  si_ok ctx (set_sreg r (rsv lr st) st)
-  <-> (si_ok ctx st /\ eval_sval ctx (rsv lr st) <> None).
+Lemma ok_hrset_sreg (rsv:root_op) ctx (st: sistate) r lr sv:
+  rsv lr st = Some sv ->
+  sis_ok ctx (set_sreg r sv st)
+  <-> (sis_ok ctx st /\ eval_sval ctx sv <> None).
 Proof.
   unfold set_sreg; simpl; split.
-  - intros. destruct H as [[OK_SV OK_PRE] OK_SMEM OK_SREG]; simpl in *.
+  - intros. destruct H0 as [[OK_SV OK_PRE] OK_SMEM OK_SREG]; simpl in *.
     repeat (split; try tauto).
-    + intros r0; generalize (OK_SREG r0); clear OK_SREG; destruct (Pos.eq_dec r r0); try congruence.
-    + generalize (OK_SREG r); clear OK_SREG; destruct (Pos.eq_dec r r); try congruence.
+    + admit.
+      (*intros r0; generalize (OK_SREG r0); clear OK_SREG; destruct (Pos.eq_dec r r0); try congruence.*)
+    + admit.
+      (*generalize (OK_SREG r); clear OK_SREG; destruct (Pos.eq_dec r r); try congruence.*)
   - intros (OK & SEVAL). inv OK.
     repeat (split; try tauto; eauto).
     intros r0; destruct (Pos.eq_dec r r0) eqn:Heq; simpl;
     rewrite Heq; eauto.
-Qed.
+Admitted.
 
+(*
 Lemma eval_list_sval_inj_not_none ctx st: forall l,
   (forall r, List.In r l -> eval_sval ctx (si_sreg st r) = None -> False) ->
   eval_list_sval ctx (list_sval_inj (map (si_sreg st) l)) = None -> False.
@@ -770,16 +773,18 @@ Lemma hrs_sreg_set_correct r lr rsv hrs:
   (REF: ris_refines ctx hrs sis)
   (RA: rsv lr sis = Some sv),
   ris_refines ctx hrs' (set_sreg r sv sis).
-Proof. Admitted. (*
+Proof.
+Admitted.
+(*
   wlp_simplify; inversion REF.
   - (* may_trap -> true *)
-    assert (X: si_ok ctx (set_sreg r (rsv lr sis) sis) <->
+    assert (X: sis_ok ctx (set_sreg r sv sis) <->
                ris_ok ctx {| ris_smem := hrs;
                              ris_input_init := ris_input_init hrs;
                              ok_rsval := exta :: ok_rsval hrs;
-                             ris_sreg := red_PTree_set r exta0 hrs |}).
+                             ris_sreg := red_PTree_set r exta2 hrs |}).
     {
-      rewrite ok_hrset_sreg, OK_EQUIV.
+      rewrite ok_hrset_sreg, OK_EQUIV; eauto.
       split.
       + intros (ROK & SEVAL); inv ROK.
         assert (ROK: ris_ok ctx hrs) by (econstructor; eauto).
@@ -789,11 +794,18 @@ Proof. Admitted. (*
       + intros (OK_RMEM & OK_RREG); simpl in *.
         assert (ROK: ris_ok ctx hrs) by (econstructor; eauto).
         erewrite <- H0 in *; eauto. }
-    split; auto; rewrite <- X, ok_hrset_sreg.
+    split; auto; rewrite <- X, ok_hrset_sreg; eauto.
     + intuition eauto.
+    + admit.
     + intros (SOK & SEVAL) r0.
-      rewrite ris_sreg_set_access.
-      erewrite red_PTree_set_refines; intuition eauto.
+      rewrite ris_sreg_set_access. unfold eval_osv.
+      do 2 autodestruct.
+      * intros. simpl in EQ. erewrite red_PTree_set_refines. intuition eauto.
+        all: admit.
+      * intros; simpl in *. destruct (Pos.eq_dec r r0); try discriminate.
+        (*rewrite <- ALIVE_EQ in EQ; auto.*)
+        unfold ris_sreg_set, red_PTree_set in EQ0; simpl in EQ0.
+        destruct (ris_input_init hrs).
   - (* may_trap -> false *)
     assert (X: si_ok ctx (set_sreg r (rsv lr sis) sis) <->
                ris_ok ctx {| ris_smem := hrs;
@@ -970,11 +982,11 @@ Definition hrexec_final_sfv (i: final) hrs: ?? sfval :=
   end.
 
 Lemma hrexec_final_sfv_correct ctx fi hrs sis:
-  WHEN hrexec_final_sfv fi hrs ~> hrs' THEN forall sfv
+  WHEN hrexec_final_sfv fi hrs ~> sfv THEN forall sfv'
   (REF: ris_refines ctx hrs sis)
   (OK: ris_ok ctx hrs)
-  (SFV: sexec_final_sfv fi sis = Some sfv),
-  rfv_refines ctx hrs' sfv.
+  (SFV: sexec_final_sfv fi sis = Some sfv'),
+  rfv_refines ctx sfv sfv'.
 Proof.
   destruct fi; simpl; wlp_simplify; inv SFV; inversion REF.
   1,3: simplify_option; repeat econstructor.
@@ -1020,7 +1032,7 @@ Definition hrexec ib hrinit :=
 Local Hint Resolve exec_final_refpreserv: core.
 Local Hint Constructors rst_refines: core.
 
-Lemma hrexec_rec_correct1 ctx ib: 
+Lemma hrexec_rec_correct1 ctx ib input_init: 
   forall rk k
   (CONTh: forall sis lsis sfv, get_soutcome ctx (k sis) = Some (sout lsis sfv) ->  si_ok lsis ctx -> si_ok sis ctx)
   (CONT: forall hrs sis lsis sfv st,
@@ -1029,23 +1041,22 @@ Lemma hrexec_rec_correct1 ctx ib:
     get_soutcome ctx (k sis) = Some (sout lsis sfv) ->
     si_ok lsis ctx ->
     WHEN rk hrs ~> rst THEN
-    rst_refines true ctx rst (k sis))
+    rst_refines input_init ctx rst (k sis))
   hrs sis lsis sfv st
   (REF: ris_refines ctx hrs sis)
   (EXEC: sexec_rec ib sis k = st)
   (SOUT: get_soutcome ctx st = Some (sout lsis sfv))
   (OK: si_ok lsis ctx),
   WHEN hrexec_rec ib hrs rk ~> rst THEN
-  rst_refines true ctx rst st.
+  rst_refines input_init ctx rst st.
 Proof.
 Admitted.
   (*
   induction ib; try (wlp_simplify; try (eapply CONT; eauto); fail).
   - (* BF *)
-    wlp_simplify; eauto.
-    autodestruct.
-    intros; constructor; auto.
+    wlp_simplify; simpl in *; autodestruct; try (inv SOUT; fail); inversion REF.
     intros; exploit hrexec_final_sfv_correct; eauto.
+    intros; constructor; auto.
   - (* Bseq *)
     wlp_simplify.
     eapply IHib1. 3-7: eauto.
@@ -1228,7 +1239,8 @@ Local Hint Resolve PTree_eq_check_correct: wlp.
 Definition hrs_simu_check (hrs1 hrs2: ristate) : ?? unit :=
   DEBUG("? hrs_simu_check");;
   phys_check (ris_smem hrs1) (ris_smem hrs2) "hrs_simu_check: ris_smem sets aren't equiv";;
-  phys_check false (ris_input_init hrs2) "hrs_simu_check: ris_input_init bools aren't equiv";;
+  phys_check (ris_input_init hrs1) (ris_input_init hrs2) "hrs_simu_check: ris_input_init bools aren't equiv";;
+  phys_check (ris_input_init hrs2) false "hrs_simu_check: ris_input_init bools aren't false";;
   (* TODO phys_check (ris_input_init hrs1) (ris_input_init hrs2) "hrs_simu_check: ris_input_init bools aren't equiv";;*)
   PTree_eq_check (ris_sreg hrs1) (ris_sreg hrs2);;
   Sets.assert_list_incl mk_hash_params (ok_rsval hrs2) (ok_rsval hrs1);;
@@ -1257,11 +1269,9 @@ Lemma hrs_simu_check_correct hrs1 hrs2:
   ris_simu hrs1 hrs2.
 Proof.
   wlp_simplify; constructor; auto.
-  unfold ris_sreg_get; intros r. rewrite H.
-Admitted. (*
-  rewrite H0. ; reflexivity.
+  unfold ris_sreg_get; intros r. rewrite H, H1, H2;
+  autodestruct.
 Qed.
-           *)
 Hint Resolve hrs_simu_check_correct: wlp.
 Global Opaque hrs_simu_check.
 
@@ -1428,12 +1438,16 @@ Definition ri_sfv gm sfv :=
   | Sjumptable sv lpc => FAILWITH "ri_sfv: Sjumptable TODO"
   end.
 
-Fixpoint match_rstates (gm: gluemap) rst: ?? rstate :=
+Fixpoint tr_rstate (gm: gluemap) rst: ?? rstate :=
   match rst with
   | Rfinal ris sfv =>
       DO csi <~ ri_sfv gm sfv;;
       RET (Rfinal (tr_ris ris csi) sfv)
-  | _ => RET Rabort
+  | Rcond cond args ifso ifnot =>
+      DO ifso' <~ tr_rstate gm ifso;;
+      DO ifnot' <~ tr_rstate gm ifnot;;
+      RET (Rcond cond args ifso' ifnot')
+  | Rabort => RET Rabort
   end.
 
 Definition simu_check_single (f1 f2: function) (ibf1 ibf2: iblock_info) (gm: gluemap) pc: ?? unit :=
@@ -1445,24 +1459,26 @@ Definition simu_check_single (f1 f2: function) (ibf1 ibf2: iblock_info) (gm: glu
   (* performing the hash-consed executions *)
   DO hst1_i <~ hrexec ibf1.(entry) ris_init;;
   DO hst2 <~ hrexec ibf2.(entry) (tr_ris ris_init (gm pc));;
-  DO hst1 <~ match_rstates gm hst1_i;;
+  DO hst1 <~ tr_rstate gm hst1_i;;
   (* comparing the executions *)
   rst_simu_check hst1 hst2.
 
-(*
-Lemma simu_check_single_correct (f1 f2: function) (ibf1 ibf2: iblock_info):
-  WHEN simu_check_single f1 f2 ibf1 ibf2 ~> _ THEN
-  symbolic_simu f1 f2 ibf1.(entry) ibf2.(entry).
+Lemma simu_check_single_correct (f1 f2: function) (ibf1 ibf2: iblock_info) (gm: gluemap) pc:
+  WHEN simu_check_single f1 f2 ibf1 ibf2 gm pc ~> _ THEN
+  match_sexec_si gm ibf1.(entry) ibf2.(entry) pc.
 Proof.
-  unfold symbolic_simu; wlp_simplify.
+  unfold match_sexec_si; wlp_simplify.
+  eexists; split; [admit|].
   eapply rst_simu_correct; eauto.
+Admitted.
+  (*
   + intros; eapply hrexec_correct1; eauto; wlp_simplify.
   + intros; eapply hrexec_correct2; eauto; wlp_simplify.
    Qed.*)
 Global Opaque simu_check_single.
-(*Global Hint Resolve simu_check_single_correct: wlp.*)
+Global Hint Resolve simu_check_single_correct: wlp.
 
-Program Definition aux_simu_check (f1 f2: function) (ibf1 ibf2: iblock_info) (pc: node) (gm: gluemap): ?? bool :=
+Program Definition aux_simu_check (f1 f2: function) (ibf1 ibf2: iblock_info) (gm: gluemap) (pc: node): ?? bool :=
    DO r <~ 
      (TRY 
        simu_check_single f1 f2 ibf1 ibf2 gm pc;; 
@@ -1476,40 +1492,31 @@ Obligation 1.
 split; wlp_simplify. Admitted. (*discriminate.
 Qed.
                                 *)
-  (* 
-Lemma aux_simu_check_correct (f1 f2: function) (ibf1 ibf2: iblock_info) (pc: node) (mgi: gluemap):
-  WHEN aux_simu_check f1 f2 ibf1 ibf2 gluing_invariants ~> b THEN
-  b=true -> symbolic_simu f1 f2 ibf1.(entry) ibf2.(entry).
+
+Lemma aux_simu_check_correct (f1 f2: function) (ibf1 ibf2: iblock_info) (gm: gluemap) (pc: node):
+  WHEN aux_simu_check f1 f2 ibf1 ibf2 gm pc ~> b THEN
+  b=true -> match_sexec_si gm ibf1.(entry) ibf2.(entry) pc.
 Proof.
   unfold aux_simu_check; wlp_simplify.
   destruct exta; simpl; auto.
 Qed.
-   *)
 
 (* Coerce aux_simu_check into a pure function (this is a little unsafe like all oracles in CompCert). *)
 
 Import UnsafeImpure.
 
-Definition simu_check (f1 f2: function) (ibf1 ibf2: iblock_info) (pc: node) (gm: gluemap): res unit := 
-  match unsafe_coerce (aux_simu_check f1 f2 ibf1 ibf2 pc gm) with
+Definition simu_check (f1 f2: function) (ibf1 ibf2: iblock_info) (gm: gluemap) (pc: node): res unit := 
+  match unsafe_coerce (aux_simu_check f1 f2 ibf1 ibf2 gm pc) with
   | Some true => OK tt
   | _ => Error (msg "simu_check has failed")
   end.
 
-Lemma simu_check_correct f1 f2 ibf1 ibf2 pc gm:
-  simu_check f1 f2 ibf1 ibf2 pc gm = OK tt ->
+Lemma simu_check_correct f1 f2 ibf1 ibf2 gm pc:
+  simu_check f1 f2 ibf1 ibf2 gm pc = OK tt ->
   match_sexec_si gm ibf1.(entry) ibf2.(entry) pc.
-Admitted.
-
-
-(*
-Lemma simu_check_correct f1 f2 ibf1 ibf2 gi:
-  simu_check f1 f2 ibf1 ibf2 gi = OK tt ->
-  symbolic_simu f1 f2 ibf1.(entry) ibf2.(entry).
 Proof.
   unfold simu_check.
-  destruct (unsafe_coerce (aux_simu_check f1 f2 ibf1 ibf2 gluing_invariants)) as [[|]|] eqn:Hres; simpl; try discriminate.
+  destruct (unsafe_coerce (aux_simu_check f1 f2 ibf1 ibf2 gm pc)) as [[|]|] eqn:Hres; simpl; try discriminate.
   intros; eapply aux_simu_check_correct; eauto.
   eapply unsafe_coerce_not_really_correct; eauto.
 Qed.
- *)
