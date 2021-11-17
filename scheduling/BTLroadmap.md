@@ -398,8 +398,21 @@ On aimerait passer du code C1:
         i += 1;
         goto loop;
     exit: // inputs: int *t,  int s
-    
+   
 au code C2 (annoté avec les invariants de collage):
+
+    init: // { t := t | n := n | s := s }
+        int i=0;
+        int *ti = t;
+    loop: // { t := t | s := s | ti := t+i | tn := t+n }
+        if (i >= n) goto exit;
+        s += *ti;
+        i +=1;
+        ti += 1;
+        goto loop;
+    exit; 
+
+**ATTENTION** l'optimisation suivante avec le code C3 est subtilement **incorrecte**:
 
     init: // { t := t | n := n | s := s }
     int *ti = t;
@@ -411,9 +424,17 @@ au code C2 (annoté avec les invariants de collage):
         goto loop;
     exit; // { t := t | s := s }
 
-REM: la transfo ci-dessus **n'est pas complètement valide**, car
-l'arithmétique de pointeur introduit des **undefined behaviors**.  Pour
-éviter les pbs, il faut **au minimum** dérouler la première
+Cette incorrection est détectée dans la sémantique formelle par le
+fait que le test `ti >= tn` introduit potentiellement des **undefined
+behaviors**.
+
+Ici il y a quand même **réel bug**: si on prend `t:=NULL` et `n:=-1`,
+alors C1 et C2 ne rentrent pas dans la boucle, et il n'y a pas de
+segfault.  Mais C3 fait un segfault (avec un `s += *NULL`). En effet,
+la comparaison de pointeurs s'effectue dans l'arithmétique non-signée.
+D'où `NULL < NULL-1` (à cause d'un débordement arithmétique).
+
+Sur cet exemple, pour éviter les pbs, il faut **au minimum** dérouler la première
 itération + loop-rotate.
 
 Par exemple en partant du code initial, en fusionant le bloc d'entrée
@@ -443,15 +464,15 @@ On peut donc facilement faire apparaître:
         ti = t;
         s += *ti;
         i += 1;
+        ti += 1;
         if (i >= n) goto exit;
-        ti += 1;  // code de compensation si j'ai bien compris ?
         goto loop;
     loop: // { t := t | s := s | i:=i | ti := t+i }
         s += *ti;
         i +=1;
-        if (i >= n) goto exit;
         ti += 1;
-        goto loop;
+        if (i >= n) goto exit;
+       goto loop;
     exit; // { t := t | s := s }
 
 Et replier ensuite en:
@@ -464,76 +485,16 @@ Et replier ensuite en:
     loop: 
         s += *ti;
         i +=1;
-        if (i >= n) goto exit;
         ti += 1;
+        if (i >= n) goto exit;
         goto loop;
     exit; 
 
-Bon, en utilisant, la notion de "weak-valid-pointer" en CompCert, on
-peut peut-être justifier que si `*ti` ne fait pas de undefined
-behavior alors `ti+1` non plus ! Techniquement, pour incorporer ça
-dans l'exécution symbolique, il faut incorporer un mécanisme de
-réécriture dans la liste `ok_rsval`: on réécrit tous les `*ti` en
-`ti+1` ou l'inverse, et on doit prouver que cette réécriture préserve
-les undefined behavior! Ça permettrait de justifier que:
-    
-    s += *ti;
-    if (i >= n) goto exit;
-    ti += 1;
-         
-est ici équivalent à:
+Bon ici: protégé par le test `0 >= n`, on a *peut-être* le droit d'introduire le `tn := t+n` de C3 et de remplacer le `i>=n` par `ti >= tn`.
+Mais c'est sans doute pas évident à prouver ! 
+Les cas de wraparound semblent toujours possibles, mais ils auraient plutôt tendance à faire éviter un segfault qu'à en un ajouter un ?
 
-    s += *ti;
-    ti += 1;
-    if (i >= n) goto exit;
-
-Ça n'a pas l'air monstrueusement compliqué, et ça permet de faire des
-plus gros basics blocs (moins nombreux).
-
-
-Par contre, pour faire apparaître le `tn` (pour éliminer une incrémentation
-variable dans la boucle), on pourrait avoir l'idée de dérouler la
-dernière itération. Mais il semble très compliqué de prouver dans la
-sémantique formelle de CompCert que ce `tn = t+n` a le droit de
-remonter au-dessus de la boucle (même si c'est intuitivement le cas).
-
-En gros: si `t+n` est un pointeur qui n'est pas "weak-valid" (à
-l'entrée de boucle), alors `t+n-1` n'est pas "valid" et l'opération `s
-+= *ti` à la dernière itération provoque un undefined behavior.  Comme
-la boucle est sans événement observable et que "exit" est la seule
-sortie possible de la boucle, remonter ce undefined behavior au-dessus
-de la boucle est inobservable.
-
-Pour vérifier ça formellement avec une technique d'invariants, il faut en effet
-faire deux preuves par induction sur la boucle. Une preuve uniquement
-sur la boucle "source" (qui concernerait donc uniquement un invariant d'histoire).
-    
-    ti = t;
-    s += *ti;
-    i = 1;
-    ti +=1 ;
-    if (i >= n) goto exit;
-    loop: { 1 <= i < n && ok(t+i) }
-        s += *ti;
-        i +=1;
-        ti += 1;
-        if (i >= n) goto exit;
-        goto loop;
-    exit: { n >= 1 ==> ok(t+n) } 
-
-On peut donc ici remonter le `t+n` juste au-dessus de `loop` en
-injectant une sorte de "prophécie de boucle" `ok(t+n)` dans la vérif
-de l'invariant de collage sur l'entrée `loop`: une telle "prophécie de
-boucle" ajouterait automatiquement `ok(t+n)` dans le `ok_rsval` côté
-source... Comme dit ci-dessus, la validité d'une telle "prophécie de
-boucle" repose sur le fait que la boucle ne contient pas d'évènement
-qui peuvent observer qu'elle n'est pas encore réalisée, et qu'elle est
-satisfaite par toutes les sorties de la boucle.
-
-Ça fait une analyse quand même très compliquée pour un gain assez
-faible ici ?  On est déjà content de juste changer le mode d'adressage
-sur cet exemple ?
-
+Le bénéfice de l'élimination du `i` ne vaut clairement pas la complexité du raisonnement en jeu !
 
 ### Généralisation avec des invariants d'histoire (ou "history invariants").
 

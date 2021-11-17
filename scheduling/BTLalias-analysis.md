@@ -405,3 +405,58 @@ ensemble) et aussi coder l'union de deux `offset_map`.
     let t1 = get_range (-17) 7 !t;;
     let t2 = get_range 15 16 !t;;
     let t3 = get_range 14 16 !t;;
+
+### Utilisation de conteneurs génériques pour dans le raffinement des mémoires symboliques
+
+Remarquons qu'au niveau de BTL_SEtheory, il semble intéressant de
+continuer à utiliser une notion "abstraite" de mémoire symbolique
+définie comme actuellement (car on n'a pas besoin de décrire les
+réécritures sur la mémoire à ce niveau). Et ne faire apparaître la
+structure de données plus effective (et les réécritures) que dans un
+raffinement.
+
+Il peut être pratique d'utiliser des conteneurs génériques pour
+décomposer les preuves et l'implémentation.
+
+Exemple:
+
+    Require Import List.
+
+    Inductive rtree: Type :=
+      | Single (x:nat)
+      | Bunch (l: list rtree).
+
+    (* my own induction lemma *)
+    Lemma rtree_mut_ind (P : rtree -> Prop):
+        (forall x, P (Single x)) ->
+        (P (Bunch nil)) ->
+        (forall r l, P r -> P (Bunch l) -> P (Bunch (r::l))) -> 
+        forall r, P r.
+    Proof.
+      intros Ps Pnil Pcons. fix rtree_mut_ind 1.
+      intros [x|l].
+      - eapply Ps.
+      - generalize l; fix aux 1. clear l.
+        intros [|r l].
+        + eapply Pnil.
+        + eapply Pcons.
+          * eapply rtree_mut_ind.
+          * eapply aux.
+    Qed.
+
+    Definition rmap (f: nat -> nat) :=
+      fix rmap (r:rtree) : rtree := 
+      match r with
+      | Single x => Single (f x)
+      | Bunch l => Bunch (List.map rmap l)
+      end.
+
+    Lemma rmap_rmap f g r:
+      rmap f (rmap g r) = rmap (fun x => f (g x)) r.
+    Proof.
+      induction r using rtree_mut_ind; simpl in *; auto.
+      rewrite IHr.
+      inversion IHr0. auto.
+    Qed.
+
+Voir aussi https://hal.inria.fr/hal-01897468
