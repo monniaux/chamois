@@ -38,6 +38,12 @@ Definition ris_sreg_get (ris: ristate) r: option sval :=
    end.
 Coercion ris_sreg_get: ristate >-> Funclass.
 
+Definition ris_sreg_set (ris: ristate) (sreg: PTree.t sval): ristate :=
+  {| ris_smem := ris_smem ris;
+     ris_input_init := ris_input_init ris;
+     ok_rsval := ok_rsval ris;
+     ris_sreg := sreg |}.
+
 Definition rset_smem rm (ris:ristate): ristate :=
   {| ris_smem := rm;
      ris_input_init := ris.(ris_input_init);
@@ -118,16 +124,206 @@ Proof.
   rewrite ok_set_mem, ok_rset_mem; intuition congruence.
 Qed.
 
+Inductive rsvident_refines ctx: (sval + ident) -> (sval + ident) -> Prop :=
+  | RefLeft rsv sv
+     (REF:eval_sval ctx rsv = eval_sval ctx sv)
+     :rsvident_refines ctx (inl rsv) (inl sv)
+  | RefRight id1 id2
+     (IDSIMU: id1 = id2)
+     :rsvident_refines ctx (inr id1) (inr id2)
+  .
 
+Inductive optrsv_refines ctx: (option sval) -> (option sval) -> Prop :=
+  | RefSome rsv sv
+     (REF:eval_sval ctx rsv = eval_sval ctx sv)
+     :optrsv_refines ctx (Some rsv) (Some sv)
+  | RefNone: optrsv_refines ctx None None
+  .
+
+Definition bargs_refines ctx (rargs: list (builtin_arg sval)) (args: list (builtin_arg sval)): Prop :=
+  eval_list_builtin_sval ctx rargs = eval_list_builtin_sval ctx args.
+
+Inductive rfv_refines ctx: sfval -> sfval -> Prop :=
+  | RefGoto pc: rfv_refines ctx (Sgoto pc) (Sgoto pc)
+  | RefCall sig rvos ros rargs args r pc
+      (SV:rsvident_refines ctx rvos ros)
+      (LIST:eval_list_sval ctx rargs = eval_list_sval ctx args)
+      :rfv_refines ctx (Scall sig rvos rargs r pc) (Scall sig ros args r pc)
+  | RefTailcall sig rvos ros rargs args
+      (SV:rsvident_refines ctx rvos ros)
+      (LIST:eval_list_sval ctx rargs = eval_list_sval ctx args)
+      :rfv_refines ctx (Stailcall sig rvos rargs) (Stailcall sig ros args)
+  | RefBuiltin ef lbra lba br pc
+      (BARGS: bargs_refines ctx lbra lba)
+      :rfv_refines ctx (Sbuiltin ef lbra br pc) (Sbuiltin ef lba br pc)
+  | RefJumptable rsv sv lpc
+      (VAL: eval_sval ctx rsv = eval_sval ctx sv)
+      :rfv_refines ctx (Sjumptable rsv lpc) (Sjumptable sv lpc)
+  | RefReturn orsv osv
+      (OPT:optrsv_refines ctx orsv osv)
+      :rfv_refines ctx (Sreturn orsv) (Sreturn osv)
+.
+
+(* refinement of (symbolic) state *)
+Inductive rstate :=
+  | Rfinal (ris: ristate) (rfv: sfval)
+  | Rcond (cond: condition) (rargs: list_sval) (rifso rifnot: rstate)
+  | Rabort
+  .
+
+Local Hint Constructors rfv_refines optrsv_refines rsvident_refines rsvident_refines: core.
+
+Lemma refines_opt_sv ctx ris sis r sS sR:
+  ris_refines ctx ris sis ->
+  ris_ok ctx ris ->
+  sis r = Some sS -> ris r = Some sR ->
+  eval_sval ctx sR = eval_sval ctx sS.
+Proof.
+  intros. destruct H.
+  specialize REG_EQ0 with r. rewrite H1, H2 in REG_EQ0.
+  simpl in REG_EQ0. auto.
+Qed.
+
+Lemma eval_list_sval_refpreserv ctx args ris sis:
+  ris_refines ctx ris sis ->
+  ris_ok ctx ris ->
+  forall lsv lsv',
+  lmap_sv ris args = Some lsv ->
+  lmap_sv (si_sreg sis) args = Some lsv' ->
+  eval_list_sval ctx lsv =
+  eval_list_sval ctx lsv'.
+Proof.
+  intros REF OK.
+  induction args; simpl; try_simplify_someHyps.
+  repeat autodestruct; intros.
+  try_simplify_someHyps; intros.
+  erewrite refines_opt_sv; eauto.
+  erewrite IHargs; eauto.
+Qed.
+
+Local Hint Resolve eval_list_sval_refpreserv: core.
+
+Lemma eval_builtin_sval_refpreserv ctx arg ris sis:
+  ris_refines ctx ris sis ->
+  ris_ok ctx ris ->
+  forall ba ba',
+  builtin_arg_opt_map ris arg = Some ba ->
+  builtin_arg_opt_map sis arg = Some ba' ->
+  eval_builtin_sval ctx ba = eval_builtin_sval ctx ba'.
+Proof.
+  induction arg; simpl; repeat autodestruct; try_simplify_someHyps.
+  - intros; erewrite refines_opt_sv; eauto.
+  - intros; erewrite (IHarg1 _ _ b b1), (IHarg2 _ _ b0 b2); eauto.
+  - intros; erewrite (IHarg1 _ _ b b1), (IHarg2 _ _ b0 b2); eauto.
+  Unshelve. all: auto.
+Qed.
+
+Lemma bargs_refpreserv ctx args ris sis:
+  ris_refines ctx ris sis ->
+  ris_ok ctx ris ->
+  forall lba lba',
+  bamap_opt (builtin_arg_opt_map ris) args = Some lba ->
+  bamap_opt (builtin_arg_opt_map sis) args = Some lba' ->
+  bargs_refines ctx lba lba'.
+Proof.
+  unfold bargs_refines. intros REF OK.
+  induction args; simpl; try_simplify_someHyps.
+  repeat autodestruct; try_simplify_someHyps.
+  intros; erewrite eval_builtin_sval_refpreserv, IHargs; eauto.
+Qed.
+
+Local Hint Resolve bargs_refpreserv refines_opt_sv: core.
+
+Lemma exec_final_refpreserv ctx i ris sis sfv sfv':
+  ris_refines ctx ris sis ->
+  ris_ok ctx ris ->
+  sexec_final_sfv i ris = Some sfv ->
+  sexec_final_sfv i sis = Some sfv' ->
+  rfv_refines ctx sfv sfv'.
+Proof.
+  destruct i; simpl; unfold sum_left_optmap;
+  repeat autodestruct; try_simplify_someHyps; eauto.
+Qed.
+
+Inductive rst_refines (input_init: bool) ctx: rstate -> sstate -> Prop :=
+  | Reffinal ris sis rfv sfv
+      (RIS: ris_refines ctx ris sis)
+      (RIS_init: ris_input_init ris = input_init)
+      (RFV: ris_ok ctx ris -> rfv_refines ctx rfv sfv)
+      : rst_refines input_init ctx (Rfinal ris rfv) (Sfinal sis sfv)
+  | Refcond rcond cond rargs args rifso rifnot ifso ifnot
+      (RCOND: eval_scondition ctx rcond rargs = eval_scondition ctx cond args)
+      (REFso: eval_scondition ctx rcond rargs = Some true -> rst_refines input_init ctx rifso ifso)
+      (REFnot: eval_scondition ctx rcond rargs = Some false -> rst_refines input_init ctx rifnot ifnot)
+      : rst_refines input_init ctx (Rcond rcond rargs rifso rifnot) (Scond cond args ifso ifnot)
+  | Refabort
+      : rst_refines input_init ctx Rabort Sabort
+  .
+
+Record ris_simu ris1 ris2: Prop := {
+  SIMU_FAILS: forall sv, List.In sv ris2.(ok_rsval) -> List.In sv ris1.(ok_rsval);
+  SIMU_MEM: ris1.(ris_smem) = ris2.(ris_smem);
+  SIMU_INIT: ris2.(ris_input_init) = false; (* simulation is only tested on targets !*)
+  SIMU_REG: forall r, alive (ris1 r) -> ris1 r = ris2 r  (* simulation only on live variables *)
+}.
+Local Hint Resolve SIMU_FAILS SIMU_MEM SIMU_REG: core.
+Local Hint Constructors ris_simu: core.
+Local Hint Resolve sge_match: core.
+
+Definition rfv_simu (rfv1 rfv2: sfval): Prop := rfv1 = rfv2.
+
+Inductive rst_simu: rstate -> rstate -> Prop :=
+  | Rfinal_simu ris1 ris2 rfv1 rfv2
+      (RIS: ris_simu ris1 ris2)
+      (RFV: rfv_simu rfv1 rfv2)
+      : rst_simu (Rfinal ris1 rfv1) (Rfinal ris2 rfv2)
+  | Rcond_simu cond rargs rifso1 rifnot1 rifso2 rifnot2
+      (IFSO: rst_simu rifso1 rifso2)
+      (IFNOT: rst_simu rifnot1 rifnot2)
+      : rst_simu (Rcond cond rargs rifso1 rifnot1) (Rcond cond rargs rifso2 rifnot2)
+  | Rabort_simu: rst_simu Rabort Rabort
+(* TODO: extension à voir dans un second temps !
+  | Rcond_skip cond rargs rifso1 rifnot1 rst:
+      rst_simu rifso1 rst ->
+      rst_simu rifnot1 rst ->
+      rst_simu (Rcond cond rargs rifso1 rifnot1) rst
+*)
+  .
+
+Record routcome := rout {
+  _ris: ristate;
+  _rfv: sfval;
+}.
+
+Fixpoint get_routcome ctx (rst:rstate): option routcome :=
+  match rst with
+  | Rfinal ris rfv => Some (rout ris rfv)
+  | Rcond cond args ifso ifnot =>
+     SOME b <- eval_scondition ctx cond args IN
+     get_routcome ctx (if b then ifso else ifnot)
+  | Rabort => None
+  end.
+
+Definition ris_init := {| ris_smem:= fSinit; ris_input_init:=true; ok_rsval := nil; ris_sreg := PTree.empty _ |}.
+
+(*
+Lemma ris_init_correct ctx gi:
+  ris_refines ctx (ris_init) (sis_init gi).
+Proof.
+  unfold ris_init, sis_init; econstructor.
+  + split; destruct 1; econstructor; simpl in *; eauto.
+    unfold si_ok. intuition.
+    * intros. rewrite PTree.fold_spec in H.
+      unfold si_ok in *. eapply OK_PRE.
+      induction (PTree.elements gi). inv H.
+Admitted.
+  + destruct 1; simpl in *. reflexivity. unfold ris_sreg_get; simpl.
+    intros; rewrite PTree.gempty; eauto.
+Qed.
+ *)
 (* XXX
 
 ##################################################################################################################################
-
-Definition ris_sreg_set (ris: ristate) (sreg: PTree.t sval): ristate :=
-  {| ris_smem := ris_smem ris;
-     ris_input_init := ris_input_init ris;
-     ok_rsval := ok_rsval ris;
-     ris_sreg := sreg |}.
 
 Lemma ris_sreg_set_access (ris: ristate) (sreg: PTree.t sval) r smem rsval:
   {| ris_smem := smem;
@@ -182,7 +378,12 @@ Proof.
   - intros; erewrite REG_EQ; eauto.
 Qed.
 
-Lemma ris_refines_ok ctx ris sis:
+Lemma ris_refines_ok ct(* refinement of (symbolic) state *)
+Inductive rstate :=
+  | Rfinal (ris: ristate) (rfv: sfval)
+  | Rcond (cond: condition) (rargs: list_sval) (rifso rifnot: rstate)
+  | Rabort
+  .x ris sis:
   ris_refines ctx ris sis ->
   ris_ok ctx ris ->
   si_ok ris ctx.
@@ -197,17 +398,6 @@ Proof.
   + erewrite <- ALIVE_EQ in SISr; eauto. congruence.
 Qed.
 Local Hint Resolve ris_refines_ok: core.
-
-Record ris_simu ris1 ris2: Prop := {
-  SIMU_FAILS: forall sv, List.In sv ris2.(ok_rsval) -> List.In sv ris1.(ok_rsval);
-  SIMU_MEM: ris1.(ris_smem) = ris2.(ris_smem);
-  SIMU_INIT: ris2.(ris_input_init) = false; (* simulation is only tested on targets !*)
-  SIMU_REG: forall r, alive (ris1 r) -> ris1 r = ris2 r  (* simulation only on live variables *)
-}.
-Local Hint Resolve SIMU_FAILS SIMU_MEM SIMU_REG: core.
-Local Hint Constructors ris_simu: core.
-Local Hint Resolve sge_match: core.
-
 
 (* NB: this lemma should only need to work on iblock_common_context, 
        because now, the simulation is tested only in the target context ! *)
@@ -284,47 +474,7 @@ Proof.
   try_simplify_someHyps.
 Qed.
 
-Inductive optrsv_refines ctx: (option sval) -> (option sval) -> Prop :=
-  | RefSome rsv sv
-     (REF:eval_sval ctx rsv = eval_sval ctx sv)
-     :optrsv_refines ctx (Some rsv) (Some sv)
-  | RefNone: optrsv_refines ctx None None
-  .
 
-Inductive rsvident_refines ctx: (sval + ident) -> (sval + ident) -> Prop :=
-  | RefLeft rsv sv
-     (REF:eval_sval ctx rsv = eval_sval ctx sv)
-     :rsvident_refines ctx (inl rsv) (inl sv)
-  | RefRight id1 id2
-     (IDSIMU: id1 = id2)
-     :rsvident_refines ctx (inr id1) (inr id2)
-  .
-
-Definition bargs_refines ctx (rargs: list (builtin_arg sval)) (args: list (builtin_arg sval)): Prop :=
-  eval_list_builtin_sval ctx rargs = eval_list_builtin_sval ctx args.
-
-Inductive rfv_refines ctx: sfval -> sfval -> Prop :=
-  | RefGoto pc: rfv_refines ctx (Sgoto pc) (Sgoto pc)
-  | RefCall sig rvos ros rargs args r pc
-      (SV:rsvident_refines ctx rvos ros)
-      (LIST:eval_list_sval ctx rargs = eval_list_sval ctx args)
-      :rfv_refines ctx (Scall sig rvos rargs r pc) (Scall sig ros args r pc)
-  | RefTailcall sig rvos ros rargs args
-      (SV:rsvident_refines ctx rvos ros)
-      (LIST:eval_list_sval ctx rargs = eval_list_sval ctx args)
-      :rfv_refines ctx (Stailcall sig rvos rargs) (Stailcall sig ros args)
-  | RefBuiltin ef lbra lba br pc
-      (BARGS: bargs_refines ctx lbra lba)
-      :rfv_refines ctx (Sbuiltin ef lbra br pc) (Sbuiltin ef lba br pc)
-  | RefJumptable rsv sv lpc
-      (VAL: eval_sval ctx rsv = eval_sval ctx sv)
-      :rfv_refines ctx (Sjumptable rsv lpc) (Sjumptable sv lpc)
-  | RefReturn orsv osv
-      (OPT:optrsv_refines ctx orsv osv)
-      :rfv_refines ctx (Sreturn orsv) (Sreturn osv)
-.
-
-Definition rfv_simu (rfv1 rfv2: sfval): Prop := rfv1 = rfv2.
 
 Local Hint Resolve eval_sval_preserved list_sval_eval_preserved smem_eval_preserved eval_list_builtin_sval_preserved: core.
 
@@ -356,44 +506,10 @@ Proof.
     rewrite <- REF, <- REF0; eauto.
 Qed.
 
-(* refinement of (symbolic) state *)
-Inductive rstate :=
-  | Rfinal (ris: ristate) (rfv: sfval)
-  | Rcond (cond: condition) (rargs: list_sval) (rifso rifnot: rstate)
-  | Rabort
-  .
 
-Record routcome := rout {
-  _ris: ristate;
-  _rfv: sfval;
-}.
 
-Fixpoint get_routcome ctx (rst:rstate): option routcome :=
-  match rst with
-  | Rfinal ris rfv => Some (rout ris rfv)
-  | Rcond cond args ifso ifnot =>
-     SOME b <- eval_scondition ctx cond args IN
-     get_routcome ctx (if b then ifso else ifnot)
-  | Rabort => None
-  end.
 
-Inductive rst_simu: rstate -> rstate -> Prop :=
-  | Rfinal_simu ris1 ris2 rfv1 rfv2
-      (RIS: ris_simu ris1 ris2)
-      (RFV: rfv_simu rfv1 rfv2)
-      : rst_simu (Rfinal ris1 rfv1) (Rfinal ris2 rfv2)
-  | Rcond_simu cond rargs rifso1 rifnot1 rifso2 rifnot2
-      (IFSO: rst_simu rifso1 rifso2)
-      (IFNOT: rst_simu rifnot1 rifnot2)
-      : rst_simu (Rcond cond rargs rifso1 rifnot1) (Rcond cond rargs rifso2 rifnot2)
-  | Rabort_simu: rst_simu Rabort Rabort
-(* TODO: extension à voir dans un second temps !
-  | Rcond_skip cond rargs rifso1 rifnot1 rst:
-      rst_simu rifso1 rst ->
-      rst_simu rifnot1 rst ->
-      rst_simu (Rcond cond rargs rifso1 rifnot1) rst
-*)
-  .
+
 
 Lemma rst_simu_lroutcome rst1 rst2:
    rst_simu rst1 rst2 ->
@@ -406,20 +522,6 @@ Proof.
   destruct b; simpl; auto.
 Qed.
 
-Inductive rst_refines (input_init: bool) ctx: rstate -> sstate -> Prop :=
-  | Reffinal ris sis rfv sfv
-      (RIS: ris_refines ctx ris sis)
-      (RIS_init: ris_input_init ris = input_init)
-      (RFV: ris_ok ctx ris -> rfv_refines ctx rfv sfv)
-      : rst_refines input_init ctx (Rfinal ris rfv) (Sfinal sis sfv)
-  | Refcond rcond cond rargs args rifso rifnot ifso ifnot
-      (RCOND: eval_scondition ctx rcond rargs = eval_scondition ctx cond args)
-      (REFso: eval_scondition ctx rcond rargs = Some true -> rst_refines input_init ctx rifso ifso)
-      (REFnot: eval_scondition ctx rcond rargs = Some false -> rst_refines input_init ctx rifnot ifnot)
-      : rst_refines input_init ctx (Rcond rcond rargs rifso rifnot) (Scond cond args ifso ifnot)
-  | Refabort
-      : rst_refines input_init ctx Rabort Sabort
-  .
 
 Lemma rst_refines_outcome_up input_init ctx rst st:
    rst_refines input_init ctx rst st ->
@@ -562,96 +664,9 @@ en programmation fonctionnelle pure (exemple: usage de l'égalité de pointeur c
 
 *)
 
-Local Hint Constructors rfv_refines optrsv_refines rsvident_refines rsvident_refines: core.
 
-Lemma refines_opt_sv ctx ris sis r sS sR:
-  ris_refines ctx ris sis ->
-  ris_ok ctx ris ->
-  sis r = Some sS -> ris r = Some sR ->
-  eval_sval ctx sR = eval_sval ctx sS.
-Proof.
-  intros. destruct H.
-  specialize REG_EQ0 with r. rewrite H1, H2 in REG_EQ0.
-  simpl in REG_EQ0. auto.
-Qed.
 
-Lemma eval_list_sval_refpreserv ctx args ris sis:
-  ris_refines ctx ris sis ->
-  ris_ok ctx ris ->
-  forall lsv lsv',
-  lmap_sv ris args = Some lsv ->
-  lmap_sv (si_sreg sis) args = Some lsv' ->
-  eval_list_sval ctx lsv =
-  eval_list_sval ctx lsv'.
-Proof.
-  intros REF OK.
-  induction args; simpl; try_simplify_someHyps.
-  repeat autodestruct; intros.
-  try_simplify_someHyps; intros.
-  erewrite refines_opt_sv; eauto.
-  erewrite IHargs; eauto.
-Qed.
 
-Local Hint Resolve eval_list_sval_refpreserv: core.
-
-Lemma eval_builtin_sval_refpreserv ctx arg ris sis:
-  ris_refines ctx ris sis ->
-  ris_ok ctx ris ->
-  forall ba ba',
-  builtin_arg_opt_map ris arg = Some ba ->
-  builtin_arg_opt_map sis arg = Some ba' ->
-  eval_builtin_sval ctx ba = eval_builtin_sval ctx ba'.
-Proof.
-  induction arg; simpl; repeat autodestruct; try_simplify_someHyps.
-  - intros; erewrite refines_opt_sv; eauto.
-  - intros; erewrite (IHarg1 _ _ b b1), (IHarg2 _ _ b0 b2); eauto.
-  - intros; erewrite (IHarg1 _ _ b b1), (IHarg2 _ _ b0 b2); eauto.
-  Unshelve. all: auto.
-Qed.
-
-Lemma bargs_refpreserv ctx args ris sis:
-  ris_refines ctx ris sis ->
-  ris_ok ctx ris ->
-  forall lba lba',
-  bamap_opt (builtin_arg_opt_map ris) args = Some lba ->
-  bamap_opt (builtin_arg_opt_map sis) args = Some lba' ->
-  bargs_refines ctx lba lba'.
-Proof.
-  unfold bargs_refines. intros REF OK.
-  induction args; simpl; try_simplify_someHyps.
-  repeat autodestruct; try_simplify_someHyps.
-  intros; erewrite eval_builtin_sval_refpreserv, IHargs; eauto.
-Qed.
-
-Local Hint Resolve bargs_refpreserv refines_opt_sv: core.
-
-Lemma exec_final_refpreserv ctx i ris sis sfv sfv':
-  ris_refines ctx ris sis ->
-  ris_ok ctx ris ->
-  sexec_final_sfv i ris = Some sfv ->
-  sexec_final_sfv i sis = Some sfv' ->
-  rfv_refines ctx sfv sfv'.
-Proof.
-  destruct i; simpl; unfold sum_left_optmap;
-  repeat autodestruct; try_simplify_someHyps; eauto.
-Qed.
-
-Definition ris_init (gi: glueinv): ristate := {| ris_smem:= fSinit; ris_input_init:=true; ok_rsval := PTree.fold (fun l r sv => sv :: l) gi nil; ris_sreg := PTree.empty _ |}.
-
-Lemma ris_init_correct ctx gi:
-  ris_refines ctx (ris_init gi) (sis_init gi).
-Proof.
-  unfold ris_init, sis_init; econstructor.
-  + split; destruct 1; econstructor; simpl in *; eauto.
-    * intros. rewrite PTree.fold_spec in H.
-      unfold si_ok in *. eapply OK_PRE.
-      induction (PTree.elements gi). inv H.
-Admitted.
-(*
-  + destruct 1; simpl in *. reflexivity. unfold ris_sreg_get; simpl.
-    intros; rewrite PTree.gempty; eauto.
-Qed.
- *)
 Definition rexec_store chunk addr args src (ris: ristate): option ristate :=
   SOME args <- lmap_sv ris args IN
   SOME src <- ris_sreg_get ris src IN
@@ -750,7 +765,7 @@ Lemma eval_scondition_refpreserv ctx cond args ris sis:
   ris_ok ctx ris ->
   forall lsv lsv',
   lmap_sv ris args = Some lsv ->
-  lmap_sv sis args = Some lsv' ->
+  lamap_sv sis args = Some lsv' ->
   eval_scondition ctx cond lsv = eval_scondition ctx cond lsv'.
 Proof.
   intros; unfold eval_scondition.
