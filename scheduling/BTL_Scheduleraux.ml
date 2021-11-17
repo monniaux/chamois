@@ -9,6 +9,7 @@ open RTLcommonaux
 open BTLcommonaux
 open ExpansionOracle
 open PrepassSchedulingOracle
+open BTL_GluingInvariants
 
 let flatten_blk_basics ibf =
   let ib = ibf.entry in
@@ -317,12 +318,20 @@ let compute_liveins n ibf btl =
   in
   traverse_rec ibf.entry
 
+let update_gluemap gm n ibf =
+  (* TODO
+   * move elsewhere?
+   * generalize to support more than just liveness *)
+  let csi = { seq = []; outputs = ibf.input_regs } in
+  PTree.set n csi !gm
+
 let do_schedule btl elts =
-  let gluing_inv = ref PTree.empty in
+  let gluemap = ref PTree.empty in
   let rec do_schedule_rec btl = function
     | [] -> btl
     | (n, ibf) :: blks ->
         compute_liveins n ibf btl;
+        gluemap := update_gluemap gluemap n ibf;
         let code_exp = expanse n ibf btl in
         let ibf_exp = get_some @@ PTree.get n code_exp in
         let code_nt = turn_all_loads_nontrap n ibf_exp code_exp in
@@ -335,7 +344,7 @@ let do_schedule btl elts =
         do_schedule_rec btl' blks
   in
   let btl' = do_schedule_rec btl elts in
-  (btl', !gluing_inv)
+  (btl', !gluemap)
 
 let btl_scheduler f =
   let btl = f.fn_code in
