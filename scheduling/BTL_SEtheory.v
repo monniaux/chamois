@@ -2014,16 +2014,17 @@ Definition match_sexec_live ctx (st1 st2:sstate): Prop :=
                    /\ (forall rs m, sem_sistate ctx sis1 rs m -> sfv_simu ctx sfv1 sfv2)
   .
 
-Definition trss_final_si_ok st :=
+Fixpoint trss_ok st :=
   st <> Sabort /\
   match st with
   | Sfinal sis _ => forall ctx r sv, sis.(si_pre) ctx -> sis r = Some sv -> eval_sval ctx sv <> None  
+  | Scond cond args ifso ifnot => trss_ok ifso /\ trss_ok ifnot
   | _ => True
   end.
 
 (* Symbolic simulation modulo abstract symbolic invariants *)
 Definition match_sexec_si gm ib1 ib2 pc: Prop := forall ctx,
   let st1 := tr_sstate gm (sexec ib1 (sis_init (gm pc))) in
-  trss_final_si_ok st1 /\
+  trss_ok st1 /\
   match_sexec_live ctx st1 (sexec ib2 (tr_sis_init (gm pc))).
 
