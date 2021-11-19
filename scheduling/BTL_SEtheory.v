@@ -1968,39 +1968,39 @@ Proof.
     autodestruct.
 Qed.
 
-Inductive si_sfv (gm: gluemap): glueinv -> sfval -> Prop :=
-  | si_Sgoto pc:
-      si_sfv gm (gm pc) (Sgoto pc)
-  | si_Scall pc sig svid sv r
-      (COMPAT: clobbered_compat (gm pc) r):
-      si_sfv gm (csi_remove r (gm pc)) (Scall sig svid sv r pc) 
-  | si_Sbuiltin csi pc ef bargs br
-      (RESSOME: forall r, reg_builtin_res br = Some r ->
-        clobbered_compat (gm pc) r /\ csi = csi_remove r (gm pc))
-      (RESNONE: reg_builtin_res br = None -> sifreem csi /\ csi = gm pc):
-      si_sfv gm csi (Sbuiltin ef bargs br pc)
-  | si_Stailcall sig svid lsv:
-      si_sfv gm si_empty (Stailcall sig svid lsv)
-  | si_Sreturn osv:
-      si_sfv gm si_empty (Sreturn osv)
-  | si_Sjumptable sv lpc (si:glueinv)
-      (INCLUDES_UNION: forall pc r, build_frame (gm pc) r -> si r = gm pc r)
-      :si_sfv gm si (Sjumptable sv lpc)
- .
+Definition si_sfv (gm: gluemap) sfv: option csasv :=
+  match sfv with
+  | Sgoto pc => Some (gm pc)
+  | Scall sig svid args res pc =>
+      if test_clobberable (gm pc) res then
+        Some (csi_remove res (gm pc))
+      else None
+  | Sbuiltin ef args bres pc =>
+      match reg_builtin_res bres with
+      | Some r =>
+          if test_clobberable (gm pc) r then
+            Some (csi_remove r (gm pc))
+          else None
+      | None =>
+          if test_csifreem (gm pc) then Some (gm pc)
+          else None
+      end
+  | Stailcall sig svid args => Some (csi_empty)
+  | Sreturn osv => Some (csi_empty)
+  | Sjumptable sv lpc => None
+  end.
 
-Inductive match_sstates (gm: gluemap): sstate -> sstate -> Prop :=
-  | match_Sfinal_st sis si sfv sis'
-      (GISFV: si_sfv gm si sfv)
-      (SIS': sis' = tr_sis sis si)
-      (GIOK: forall ctx r sv, sis'.(si_pre) ctx -> sis' r = Some sv -> eval_sval ctx sv <> None)
-      : match_sstates gm (Sfinal sis sfv) (Sfinal sis' sfv)
-  | match_Scond_st cond args ifso ifso' ifnot ifnot'
-      (MSS_SO: match_sstates gm ifso ifso')
-      (MSS_NOT: match_sstates gm ifnot ifnot')
-      : match_sstates gm (Scond cond args ifso ifnot) (Scond cond args ifso' ifnot')
-  | match_Sabort_st:
-      match_sstates gm Sabort Sabort
-    .
+Fixpoint tr_sstate (gm: gluemap) st: sstate :=
+  match st with
+  | Sfinal sis sfv =>
+      STBIND csi <- si_sfv gm sfv IN
+      Sfinal (tr_sis sis csi) sfv
+  | Scond cond args ifso ifnot =>
+      let ifso' := tr_sstate gm ifso in
+      let ifnot' := tr_sstate gm ifnot in
+      Scond cond args ifso' ifnot'
+  | Sabort => Sabort
+  end. 
 
 (* Symbolic simulation modulo live registers
 *)
@@ -2014,8 +2014,16 @@ Definition match_sexec_live ctx (st1 st2:sstate): Prop :=
                    /\ (forall rs m, sem_sistate ctx sis1 rs m -> sfv_simu ctx sfv1 sfv2)
   .
 
+Definition trss_final_si_ok st :=
+  st <> Sabort /\
+  match st with
+  | Sfinal sis _ => forall ctx r sv, sis.(si_pre) ctx -> sis r = Some sv -> eval_sval ctx sv <> None  
+  | _ => True
+  end.
+
 (* Symbolic simulation modulo abstract symbolic invariants *)
 Definition match_sexec_si gm ib1 ib2 pc: Prop := forall ctx,
-  exists st1, match_sstates gm (sexec ib1 (sis_init (gm pc))) st1 /\
+  let st1 := tr_sstate gm (sexec ib1 (sis_init (gm pc))) in
+  trss_final_si_ok st1 /\
   match_sexec_live ctx st1 (sexec ib2 (tr_sis_init (gm pc))).
 
