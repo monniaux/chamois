@@ -131,9 +131,9 @@ let dsafe_tf f ckind cand succs_list predicate pc sol =
         else if List.length succs_list = 0 then false
         else
           let tp, inj = transp ckind i predicate in
-          if inj then Bitv.set (get_predicate_cand cand Injured) (p2i_m1 pc) inj;
+          if inj then Bitv.set (get_predicate_cand cand Injured) (p2id pc) inj;
           let after =
-            List.for_all (fun succ -> Bitv.get sol (p2i_m1 succ)) succs_list
+            List.for_all (fun succ -> Bitv.get sol (p2id succ)) succs_list
           in
           debug "\ttransp is %b; after is %b\n" tp after;
           tp && after
@@ -159,10 +159,10 @@ let earliest_tf f ckind cand preds_list predicate pc sol =
                 let dsafe_p =
                   if is_SR_predicate predicate then DsafeSR else DsafeCM
                 in
-                Bitv.get (get_predicate_cand cand dsafe_p) (p2i_m1 pred)
+                Bitv.get (get_predicate_cand cand dsafe_p) (p2id pred)
               in
               let tp, _ = transp ckind ipred predicate in
-              let before = Bitv.get sol (p2i_m1 pred) in
+              let before = Bitv.get sol (p2id pred) in
               debug "\ttransp is %b, dsafe is %b and before is %b\n" tp dsafe
                 before;
               (not tp) || ((not dsafe) && before))
@@ -183,9 +183,9 @@ let update_tf f ckind cand succs_list predicate pc sol =
           List.exists
             (fun succ ->
               let insert =
-                Bitv.get (get_predicate_cand cand InsertR1) (p2i_m1 succ)
+                Bitv.get (get_predicate_cand cand InsertR1) (p2id succ)
               in
-              let after = Bitv.get sol (p2i_m1 succ) in
+              let after = Bitv.get sol (p2id succ) in
               debug "\t insert is %b and after is %b\n" insert after;
               (not insert) && after)
             succs_list
@@ -203,7 +203,7 @@ let critical_tf f ckind cand succs_list predicate pc sol =
         let ntp = not (fst (transp ckind i DsafeCM)) in
         let nused = not (is_cand_node pc cand) in
         let after =
-          List.exists (fun succ -> Bitv.get sol (p2i_m1 succ)) succs_list
+          List.exists (fun succ -> Bitv.get sol (p2id succ)) succs_list
         in
         debug "\tnused is %b, ntp is %b, and after is %b\n" nused ntp after;
         nused && (ntp || after)
@@ -218,14 +218,14 @@ let substcrit_tf f ckind cand preds_list predicate pc sol =
   match PTree.get pc f.fn_code with
   | Some i ->
       let res =
-        if Bitv.get (get_predicate_cand cand CritIns) (p2i_m1 pc) then (
+        if Bitv.get (get_predicate_cand cand CritIns) (p2id pc) then (
           debug "\tCritIns is true\n";
           true)
         else
           List.exists
             (fun pred ->
               let nused = not (is_cand_node pred cand) in
-              let before = Bitv.get sol (p2i_m1 pred) in
+              let before = Bitv.get sol (p2id pred) in
               debug "\tnused is %b and before is %b\n" nused before;
               nused && before)
             preds_list
@@ -240,7 +240,7 @@ let delay_tf f ckind cand preds_list predicate pc sol =
   let insertP =
     if !is_SR && is_SR_candidate ckind then InsertR1 else InsertCM
   in
-  if Bitv.get (get_predicate_cand cand insertP) (p2i_m1 pc) then (
+  if Bitv.get (get_predicate_cand cand insertP) (p2id pc) then (
     debug "\tinsertP is true, returns true\n";
     true)
   else if pc = f.fn_entrypoint then false
@@ -251,7 +251,7 @@ let delay_tf f ckind cand preds_list predicate pc sol =
           List.for_all
             (fun pred ->
               let nused = not (is_cand_node pred cand) in
-              let before = Bitv.get sol (p2i_m1 pred) in
+              let before = Bitv.get sol (p2id pred) in
               debug "\tnused is %b and before is %b\n" nused before;
               nused && before)
             preds_list
@@ -269,9 +269,9 @@ let isolated_tf f ckind cand succs_list predicate pc sol =
       let res =
         List.for_all
           (fun succ ->
-            let latest = Bitv.get (get_predicate_cand cand Latest) (p2i_m1 succ)
+            let latest = Bitv.get (get_predicate_cand cand Latest) (p2id succ)
             and nused = not (is_cand_node succ cand)
-            and after = Bitv.get sol (p2i_m1 succ) in
+            and after = Bitv.get sol (p2id succ) in
             debug "\tlatest is %b, nused is %b and after is %b\n" latest nused
               after;
             latest || (nused && after))
@@ -317,12 +317,12 @@ let round_robin f tf worklist card predicate ckind cand preds =
         in
         let alist = if is_fwd then preds_list else succs_list in
         (* Apply the transfer function here *)
-        let old_out = Bitv.get sol (p2i_m1 pc) in
+        let old_out = Bitv.get sol (p2id pc) in
         let out = tf f ckind cand alist predicate pc sol in
         if old_out != out || not (get_some @@ PTree.get pc !visited) then (
           visited := PTree.set pc true !visited;
           let nlist = if is_fwd then succs_list else preds_list in
-          Bitv.set sol (p2i_m1 pc) out;
+          Bitv.set sol (p2id pc) out;
           List.iter (fun n -> wl := OrdPS.union !wl (OrdPS.singleton n)) nlist);
         fixpoint ()
   in
@@ -418,21 +418,21 @@ let update_cands f pc = function
 
 let compute_latest cand f pc node =
   let delay_bv = get_predicate_cand cand Delay in
-  let delay_n = Bitv.get delay_bv (p2i_m1 pc)
+  let delay_n = Bitv.get delay_bv (p2id pc)
   and used_n = is_cand_node pc cand
   and latest_bv = get_predicate_cand cand Latest in
   let delay_succs =
     List.for_all
-      (fun succ -> Bitv.get delay_bv (p2i_m1 succ))
+      (fun succ -> Bitv.get delay_bv (p2id succ))
       (successors_instr node)
   in
-  Bitv.set latest_bv (p2i_m1 pc) (delay_n && (used_n || not delay_succs))
+  Bitv.set latest_bv (p2id pc) (delay_n && (used_n || not delay_succs))
 
 let compute_accumulating ebb_predicates preds cand f pc node =
-  let update = Bitv.get (get_predicate_cand cand Update) (p2i_m1 pc)
+  let update = Bitv.get (get_predicate_cand cand Update) (p2id pc)
   and used = is_cand_node pc cand
-  and is_entry = Bitv.get ebb_predicates.entries (p2i_m1 pc) in
-  let is_exit = Bitv.get ebb_predicates.exits (p2i_m1 pc)
+  and is_entry = Bitv.get ebb_predicates.entries (p2id pc) in
+  let is_exit = Bitv.get ebb_predicates.exits (p2id pc)
   and accumulating_bv = get_predicate_cand cand Accumulating
   and accumterm_bv = get_predicate_cand cand AccumTerm
   and preds_list =
@@ -441,8 +441,8 @@ let compute_accumulating ebb_predicates preds cand f pc node =
   let used_preds =
     List.exists (fun pred -> is_cand_node pred cand) preds_list
   in
-  Bitv.set accumulating_bv (p2i_m1 pc) (update && (used || is_exit));
-  Bitv.set accumterm_bv (p2i_m1 pc) (is_entry || used_preds)
+  Bitv.set accumulating_bv (p2id pc) (update && (used || is_exit));
+  Bitv.set accumterm_bv (p2id pc) (is_entry || used_preds)
 
 let entries_extd_bb ebb_predicates preds f pc node =
   let is_entry =
@@ -463,7 +463,7 @@ let entries_extd_bb ebb_predicates preds f pc node =
           card > 1)
         preds_list
   in
-  Bitv.set ebb_predicates.entries (p2i_m1 pc) is_entry
+  Bitv.set ebb_predicates.entries (p2id pc) is_entry
 
 let exits_extd_bb ebb_predicates f pc node =
   let succs_list = successors_instr node in
@@ -471,10 +471,10 @@ let exits_extd_bb ebb_predicates f pc node =
     if List.length succs_list = 0 then true
     else
       List.exists
-        (fun succ -> Bitv.get ebb_predicates.entries (p2i_m1 succ))
+        (fun succ -> Bitv.get ebb_predicates.entries (p2id succ))
         succs_list
   in
-  Bitv.set ebb_predicates.exits (p2i_m1 pc) is_exit
+  Bitv.set ebb_predicates.exits (p2id pc) is_exit
 
 (** Generic function taking a transfer function to apply on each loop node,
  * for each detected inner loop *)
@@ -584,18 +584,18 @@ let extract_injuring_op f pc =
   | _ -> None
 
 let eff cand pc n d =
-  if Bitv.get (get_predicate_cand cand Injured) (p2i_m1 pc) then Z.( * ) n d
+  if Bitv.get (get_predicate_cand cand Injured) (p2id pc) then Z.( * ) n d
   else Z.of_sint 0
 
 let rec accum_eff f cand pc preds inj_fct c =
   debug "AccumEff called for pc=%d\n" (p2i pc);
   let update_bv = get_predicate_cand cand Update in
-  if not (Bitv.get update_bv (p2i_m1 pc)) then (Z.of_sint 0, InjInt)
+  if not (Bitv.get update_bv (p2id pc)) then (Z.of_sint 0, InjInt)
   else
     let sop = extract_injuring_op f pc in
     let sz, n, d = inj_fct (Const c) sop in
     let accumterm_bv = get_predicate_cand cand AccumTerm in
-    if Bitv.get accumterm_bv (p2i_m1 pc) then (eff cand pc n d, sz)
+    if Bitv.get accumterm_bv (p2id pc) then (eff cand pc n d, sz)
     else
       let pred = List.hd (get_some @@ PTree.get pc preds) in
       let acc, sz' = accum_eff f cand pred preds inj_fct c in
@@ -643,7 +643,7 @@ let insert_node code inst ins_target entry =
 let replace_original_occurences code cand dst =
   List.iter
     (fun cand_pos ->
-      if Bitv.get (get_predicate_cand cand Delete) (p2i_m1 cand_pos) then
+      if Bitv.get (get_predicate_cand cand Delete) (p2id cand_pos) then
         (* Replace every original occurence by vaux *)
         let orig_cand = get_some @@ PTree.get cand_pos !code in
         let succ = List.hd (successors_instr orig_cand) in
@@ -654,21 +654,23 @@ let replace_original_occurences code cand dst =
 
 (** Aux function for code motion *)
 let code_motion count_rep code new_entry cand op args dst =
+  let dst_used = ref false in
   let insertR2_bv = get_predicate_cand cand InsertR2 in
   (* For each node *)
   Bitv.iteri_true
     (fun i ->
       count_rep := !count_rep + 1;
-      let ins_target = i2p_p1 i in
-      debug_flag := true;
+      let ins_target = i2pi i in
       debug "CMREP\n";
-      debug_flag := false;
+      dst_used := true;
       (* Make an auxiliary variable holding the candidate *)
       let vaux = Iop (op, args, dst, ins_target) in
       insert_node code vaux ins_target new_entry)
-    insertR2_bv
+    insertR2_bv;
+  !dst_used
 
 let strength_reduction count_rep f preds code new_entry cand op c1 c2 dst =
+  let dst_used = ref false in
   let insertR2_bv = get_predicate_cand cand InsertR2 in
   let accumulating_bv = get_predicate_cand cand Accumulating in
   (* For each node *)
@@ -677,7 +679,7 @@ let strength_reduction count_rep f preds code new_entry cand op c1 c2 dst =
       count_rep := !count_rep + 1;
       let was_upd = ref false in
       (if accumulating then
-       let ins_target = i2p_p1 i in
+       let ins_target = i2pi i in
        let nv, sz =
          check_eff_update f preds get_injuring_values_rv ins_target c1 c2 cand
        in
@@ -691,17 +693,17 @@ let strength_reduction count_rep f preds code new_entry cand op c1 c2 dst =
          was_upd := true;
          insert_node code updinst ins_target new_entry));
       if Bitv.get insertR2_bv i then (
-        debug_flag := true;
         debug "SRREP\n";
-        debug_flag := false;
-        let ins_target = if !was_upd then n2p () else i2p_p1 i in
+        dst_used := true;
+        let ins_target = if !was_upd then n2p () else i2pi i in
         debug "INSERT bitv ind is %d; ins_target is %d\n" i (p2i ins_target);
         (* Make an auxiliary variable holding the candidate *)
         let vaux =
           Iop (op, [ get_rid_id c1; get_rid_id c2 ], dst, ins_target)
         in
         insert_node code vaux ins_target new_entry))
-    accumulating_bv
+    accumulating_bv;
+  !dst_used
 
 (** Apply the transformation based on previous analysis *)
 let rewrite_graph f preds =
@@ -714,6 +716,7 @@ let rewrite_graph f preds =
       print_cand ckind cand;
       debug "\n";
       let dst = r2pi () in
+      let dst_used =
       (match ckind with
       | Mult2 (op, c1, c2) | Any2 (op, c1, c2) ->
           if !is_SR && is_SR_candidate ckind then
@@ -725,8 +728,8 @@ let rewrite_graph f preds =
               dst
       | Any1 (op, c) ->
           code_motion count_rep code new_entry cand op [ get_rid_id c ] dst
-      | Any0 op -> code_motion count_rep code new_entry cand op [] dst);
-      replace_original_occurences code cand dst)
+      | Any0 op -> code_motion count_rep code new_entry cand op [] dst) in
+      if dst_used then replace_original_occurences code cand dst else regd ())
     candidates;
   (!code, !new_entry)
 
@@ -753,7 +756,7 @@ let lazy_optim f =
 
   init_loop_tbls lil;
   analyse_inner_loops f vars_body_node lil;
-  (*debug_flag := true;*)
+  debug_flag := true;
   debug "Start debug SRproto...\n";
   print_loop_vars ();
   analyse_whole_function f detect_constants;
@@ -762,10 +765,10 @@ let lazy_optim f =
   print_candidates ();
   (*debug_flag := false;*)
   dataflow_analysis f preds;
-  (*debug_flag := true;*)
   (*print_predicates f map_example_knoop_nbr check_example_knoop_result;*)
   print_predicates f (fun i -> i) (fun _ -> ());
   find_last_node_reg (PTree.elements f.fn_code);
+  debug "orig code\n";
   print_code f.fn_code;
   let code_sr, entry_sr = rewrite_graph f preds in
   let f' =
@@ -777,8 +780,9 @@ let lazy_optim f =
       fn_entrypoint = entry_sr;
     }
   in
+  debug "trans code\n";
   print_code code_sr;
-  (*debug_flag := false;*)
+  debug_flag := false;
   Renumber.transf_function f'
 
 let proto_test_manual f =

@@ -148,9 +148,9 @@ let mk_extd_bb_predicates card =
 (** Functions to shift node ids to bitvector indices:
  * In the RTL CFG, nodes are numbered starting from 1, but in the Bitv module,
  * we start counting from 0. *)
-let p2i_m1 p = p2i p - 1
+let p2id p = p2i p - 1
 
-let i2p_p1 i = i2p (i + 1)
+let i2pi i = i2p (i + 1)
 
 (** Initialize a new candidate appearing at node [pc] with default predicate
  * values *)
@@ -260,7 +260,7 @@ let print_predicates f mtf check_res =
           ref
             (List.map
                (fun (n, _) ->
-                 let index = p2i_m1 n in
+                 let index = p2id n in
                  (mtf (p2i n), index))
                (PTree.elements f.fn_code))
         in

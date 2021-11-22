@@ -18,6 +18,9 @@ let r2pi () =
   reg := !reg + 1;
   r2p ()
 
+let regd () =
+  reg := !reg - 1
+
 let n2pi () =
   node := !node + 1;
   n2p ()
