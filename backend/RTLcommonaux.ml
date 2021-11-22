@@ -18,8 +18,7 @@ let r2pi () =
   reg := !reg + 1;
   r2p ()
 
-let regd () =
-  reg := !reg - 1
+let regd () = reg := !reg - 1
 
 let n2pi () =
   node := !node + 1;
@@ -91,7 +90,7 @@ let is_writing_memory = function
 
 (** Compute the last used node and reg indexs *)
 
-let rec find_last_node_reg = function
+let rec find_last_node_reg_rec = function
   | [] -> ()
   | (pc, i) :: k ->
       let rec traverse_list var = function
@@ -103,4 +102,9 @@ let rec find_last_node_reg = function
       in
       traverse_list node [ pc ];
       traverse_list reg (get_regs_inst i);
-      find_last_node_reg k
+      find_last_node_reg_rec k
+
+let find_last_node_reg code =
+  node := 1;
+  reg := 1;
+  find_last_node_reg_rec code
