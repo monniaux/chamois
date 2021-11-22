@@ -1462,13 +1462,15 @@ Fixpoint tr_rstate (gm: gluemap) rst: ?? rstate :=
   | Rabort => RET Rabort
   end.
 
-(*
-Lemma tr_rstate_correct ctx1 ctx2 gm rst1:
-  WHEN tr_rstate gm rst1 ~> rst2 THEN forall st1,
+(* TODO
+Lemma tr_rstate_correct ctx1 gm rst1:
+  WHEN tr_rstate gm rst1 ~> rst2 THEN forall st1 ctx2,
   rst_refines true ctx1 rst1 st1 ->
-  rst_refines false ctx2 rst2 (tr_sstate gm st1).
+  trss_ok st2
+  /\ rst_refines false ctx2 rst2 st2.
 Proof.
   induction rst1; wlp_simplify.
+  - subst. inv H0. simpl.
   - destruct rfv; simpl in H; inv H.
     + inv H0; simpl.
       destruct sfv.
@@ -1495,6 +1497,7 @@ Proof.
     + eexists; split.
       * econstructor. eapply 
   - inv H; eexists; split; econstructor.
+Admitted.
 Global Opaque tr_rstate_correct.
 Global Hint Resolve tr_rstate_correct: wlp.
    *)
@@ -1512,25 +1515,15 @@ Definition simu_check_single (f1 f2: function) (ibf1 ibf2: iblock_info) (gm: glu
   (* comparing the executions *)
   rst_simu_check hst1 hst2.
 
-(*
-Lemma simu_check_single_live (f1 f2: function) (ibf1 ibf2: iblock_info) (gm: gluemap) pc:
-  WHEN simu_check_single f1 f2 ibf1 ibf2 gm pc ~> _ THEN forall ctx,
-  exists rst,
-    rst_refines true ctx rst (sexec (entry ibf1) (sis_init (gm pc))).
-Proof.
-  wlp_simplify. eexists.
-  eapply hrexec_correct1; eauto; wlp_simplify.
-  
-   Qed.*)
-
 Lemma simu_check_single_correct (f1 f2: function) (ibf1 ibf2: iblock_info) (gm: gluemap) pc:
   WHEN simu_check_single f1 f2 ibf1 ibf2 gm pc ~> _ THEN
   match_sexec_si gm ibf1.(entry) ibf2.(entry) pc. 
 Proof.
-  unfold match_sexec_si; wlp_simplify.
-  (*eapply rst_simu_correct; eauto.*)
-  (*    eapply hrexec_correct1; eauto; wlp_simplify.
-     simpl.*)
+  wlp_simplify.
+  unfold match_sexec_si.
+  (*exploit (H2 (sexec (entry ibf1) (sis_init (gm pc)))).*)
+  (*eapply hrexec_rec_correct1; eauto; wlp_simplify.*)
+  admit.
 Admitted.
 Global Opaque simu_check_single.
 Global Hint Resolve simu_check_single_correct: wlp.

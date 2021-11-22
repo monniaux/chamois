@@ -247,6 +247,7 @@ Proof.
       econstructor; simpl; eauto.
 Qed.
 
+(* TODO move in theory *)
 Lemma trss_ok_nofail sis si rs m
   (SIS : sem_sistate (bcctx1 ctx) sis rs m)
   (LIVEOK : forall r : reg, True -> build_frame sis r)
@@ -265,14 +266,6 @@ Proof.
   - destruct (LIVEOK r); eauto.
 Qed.
 
-(*
-Lemma trss_ok_cond_decomp cond args ifso ifnot gm
-  (TRSS_OK : trss_ok (Scond cond args (tr_sstate gm ifso) (tr_sstate gm ifnot))):
-  trss_ok ifso /\ trss_ok ifnot.
-Proof.
-  split; econstructor.
-  intuition subst. simpl in TRSS_OK. inv TRSS_OK.
- *)
 Local Hint Resolve test_clobberable_correct test_csifreem_correct trss_ok_nofail: core.
 
 Theorem tr_sstate_correct stk1 t sE stE 
