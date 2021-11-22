@@ -50,6 +50,7 @@ Examples of optimizations that we aim to support:
 - instruction scheduling
 - instruction rewritings (instruction selection)
 - branch duplication, "if-lifting" (e.g. side-exit moved up in "traces").
+- code motion
 - strength-reduction
 - LICM
 - CSE
@@ -85,8 +86,8 @@ instruction.
 An RTL `(Inop pc)` ending a branch of block is encoded by `(Bseq Bnop (Bgoto pc))` (the same
 trick appears for conditions).
 
-The BTL function embeds a parameter named `gluemap` (TODO ref), which is a tree containing the
-_gluing invariants_ mapping for each block in the function.
+The BTL function embeds a tree containing the
+_symbolic invariants (SI)_ mapping for each block in the function.
 
 BTL blocks constructed by `iblock` are not directly stored in the code tree, but rather encapsulated
 in a record (where we remember the first `iblock` instruction as the entry) containing a ghost
@@ -95,7 +96,7 @@ field useful for the oracle (TODO ref).
 The dynamic semantics of BTL is similar to RTL, except that the step of one instruction is
 generalized into the run of one `iblock`.
 
-Remark: as the BTL function contains the gluing invariant mapping for each block, symbolic values
+Remark: as the BTL function contains a symbolic invariant mapping for each block, symbolic values
 must be defined beforehand. This is done in the `BTL_GluingInvariants.v` file.
 
 ## Verifier by symbolic execution
@@ -138,7 +139,7 @@ Remark: we also introduce the corresponding smart-constructors for "fake" symbol
 model of symbolic execution, and in rewriting rules (in order to avoid hash-consing handling in
 proofs of rewriting rules).
  
-The semantics of symbolic values is defined using the option monad, as the execution may fail on
+The evaluation of symbolic values is defined using the option monad, as the execution may fail on
 several cases.
 
 The symbolic execution of a whole block is represented by a symbolic state defined as follows:
@@ -164,6 +165,12 @@ TODO details internal states?
 Both history and gluing invariants are sharing the same definitions, and are syntactically
 identicals. The only difference between them lies in the interpretation made by our symbolic
 execution framework.
+An invariant is a function of a variable from the target block expressed in the data context of the
+source block. Note that the data context here corresponds to the registers and memory states of the
+block. In our symbolic execution model, such an invariant is thus a map defined as follows: `reg ->
+option sval`. The codomain of the function is represented using the option monad, in order to model
+invariants as finite parallel assignments of symbolic values (into registers). Those also
+express an implicit precondition on the "inputs" that the symbolic values do not trap.
 
 #### History Invariants
 
@@ -173,43 +180,12 @@ TODO
 
 The notion of Gluing Invariant (GI) was inspired from the Rodin tool
 [documentation](https://www3.hhu.de/stups/handbook/rodin/current/html/tut_refinement.html) on
-refinement. Such an invariant is added to each block entry, relating source variables to target
-variables. The gluing invariant is a map associating to some target variable a symbolic value on the
-source variables.
+refinement.
 
-#### Storing and pre-computing information
+#### Structure
 
-As mentionned above, the BTL function owns a tree of GI, indexed by the `pc` of the corresponding
-block for each GI. This is declared as
-
-```coq
-Definition gluemap := PTree.t xglueinv.  (* gluing invariants map *)
-```
-
-where `xglueinv` is an encapsulation record for a specific GI, storing global information about
-each invariant in a `svinfo` tree along with a correctness property concerning the latter. This
-record is a way to pre-compute information on invariants in order to speed up later syntactic
-checks. TODO update with compact representation?
-
-```coq
-Definition glueinv := PTree.t sval.     (* gluing invariant at one control point *)
-
-Record svinfo: Type := {
-  svi_inputs: Regset.t ;
-  svi_nomem: bool;
-  svi_isinput: option reg;
-}.
-
-Definition svinfo_correct (svi: svinfo) (FREEr ISINPUT: reg -> Prop) (FREEM: Prop) : Prop :=
-  (forall r, ~Regset.In r (svi_inputs svi) -> FREEr r) /\ (forall r, svi_isinput svi = Some r -> ISINPUT r) /\ (svi_nomem svi = true -> FREEM).
-
-Record xglueinv:= {
-  the_gi:> glueinv;
-  svinfos: PTree.t svinfo;
-  svinfos_correct: forall r sv, the_gi r = Some sv -> 
-   exists svi, svinfos!r = Some svi /\ svinfo_correct svi (svfree sv) (fun r => only_live_input r sv) (svfreem sv) 
-}.
-```
+As mentionned above, the BTL function owns a tree of SI, indexed by the `pc` of the corresponding
+block for each GI. TODO something about the compact structure of invariants.
 
 #### Syntactic properties on GI
 
