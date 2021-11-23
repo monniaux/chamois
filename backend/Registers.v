@@ -2,7 +2,8 @@
 (*                                                                     *)
 (*              The Compcert verified compiler                         *)
 (*                                                                     *)
-(*          Xavier Leroy, INRIA Paris-Rocquencourt                     *)
+(*          Xavier Leroy,   INRIA Paris-Rocquencourt                   *)
+(*          Sylvain Boulmé, Grenoble-INP, VERIMAG                      *)
 (*                                                                     *)
 (*  Copyright Institut National de Recherche en Informatique et en     *)
 (*  Automatique.  All rights reserved.  This file is distributed       *)
@@ -98,3 +99,15 @@ Qed.
 (** Sets of registers *)
 
 Module Regset := FSetAVL.Make(OrderedPositive).
+
+Lemma RegsetIn_elements_equiv x (s: Regset.t):
+  Regset.In x s <-> List.In x (Regset.elements s).
+Proof.
+  split.
+  - intros; exploit Regset.elements_1; eauto.
+    generalize (Regset.elements s); simpl.
+    induction 1; simpl; intuition.
+  - intros H0; exploit Regset.elements_2; eauto.
+    generalize H0; clear H0.
+    induction (Regset.elements s); simpl; intuition eauto.
+Qed.

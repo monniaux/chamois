@@ -111,7 +111,7 @@ Qed.
 Local Hint Resolve match_si_ok: core.
 
 (* we build the regset obtained by evaluating in [ctx] the result of [map] on [si] *) 
-Definition eval_map_si (ctx:iblock_common_context)  (map: sval -> sval) (si: glueinv): regset :=
+Definition eval_map_si (ctx:iblock_common_context)  (map: sval -> sval) (si: fpasv): regset :=
   let default  := fst (crs0 ctx) in
   let rsmap := PTree.map (fun r sv =>
        match eval_sval ctx (map sv) with 
@@ -135,7 +135,7 @@ Qed.
 
 Local Hint Unfold match_si: core.
 
-Lemma si_ok_match_si ctx (si: glueinv):
+Lemma si_ok_match_si ctx (si: fpasv):
   si_ok si ctx -> match_si ctx si (eval_map_si ctx (fun sv => sv) si).
 Proof.
   intros OK r sv H; generalize (OK r sv H).
@@ -206,7 +206,7 @@ Proof.
   + intros (SVF & LSVF). rewrite IHsv, IHsv0; auto.
 Qed.
 
-Lemma matchsi_update_m ge sp rs1 rs2 m1 m2 (si: glueinv)
+Lemma matchsi_update_m ge sp rs1 rs2 m1 m2 (si: fpasv)
    (FREEm: sifreem si)
    (MATCH: match_si (Bcctx ge sp rs1 m1) si rs2)
    :
@@ -1151,18 +1151,17 @@ Qed.
 
 (** * symbolic execution of basic instructions *)
 
-(* TODO: à renommer en sis_source ? *)
-Program Definition sis_init si: sistate 
+Program Definition sis_source si: sistate 
  := {| si_pre:= si_ok si ; si_sreg:= fun r => Some (fSinput r); si_smem:= fSinit |}.
 Obligation 1.
   unfold si_ok in *. intros; erewrite <- eval_sval_preserved; eauto.
 Qed.
 
-Lemma sis_init_correct si ctx:
+Lemma sis_source_correct si ctx:
   si_ok si ctx -> 
-  sem_sistate ctx (sis_init si) (crs0 ctx) (cm0 ctx).
+  sem_sistate ctx (sis_source si) (crs0 ctx) (cm0 ctx).
 Proof.
-  unfold sis_init, sem_sistate, match_si; simpl; intuition eauto.
+  unfold sis_source, sem_sistate, match_si; simpl; intuition eauto.
   try_simplify_someHyps; eauto.
 Qed.
 
@@ -1834,18 +1833,17 @@ Proof.
   econstructor; eauto || congruence.
 Qed.
 
-(* TODO: rename this with a clearer name, like "sis_target" ? *)
-Program Definition tr_sis_init (si: glueinv): sistate :=
+Program Definition sis_target (si: fpasv): sistate :=
   {| si_pre := fun ctx => True;
      si_sreg := si;
      si_smem := fSinit 
 |}.
 
-Lemma tr_sis_init_correct ctx (si: glueinv) rs:
+Lemma sis_target_correct ctx (si: fpasv) rs:
   match_si ctx si rs ->
-  sem_sistate ctx (tr_sis_init si) rs (cm0 ctx).
+  sem_sistate ctx (sis_target si) rs (cm0 ctx).
 Proof.
-  unfold tr_sis_init, sem_sistate, build_frame, match_si, si_apply; simpl; intros MATCH; intuition eauto.
+  unfold sis_target, sem_sistate, build_frame, match_si, si_apply; simpl; intros MATCH; intuition eauto.
 Qed.
 
 (* Substitutions in parallel symbolic invariants 
@@ -1908,7 +1906,7 @@ Proof eval_map_si_correct ctx (sv_subst sis.(si_smem) sis) si sv r.
 Definition eval_osv ctx (osv: option sval): option val :=
   SOME sv' <- osv IN eval_sval ctx sv'.
 
-Program Definition tr_sis (sis: sistate) (si: glueinv): sistate :=
+Program Definition tr_sis (sis: sistate) (si: fpasv): sistate :=
   {| si_pre := fun ctx => (sis.(si_pre) ctx /\ forall r, eval_osv ctx (sis r) <> None);  (* cf tr_sis de kvx_work *) 
      si_sreg := fun r => SOME sv <- si r IN Some (sv_subst sis.(si_smem) sis sv); 
      si_smem := sis.(si_smem) |}.
@@ -1919,12 +1917,12 @@ Obligation 1.
   rewrite eval_sval_preserved; eauto.
 Qed.
 
-Lemma tr_sis_correct_pre sis (si: glueinv) ctx rs m
+Lemma tr_sis_correct_pre sis (si: fpasv) ctx rs m
   (SIS: sem_sistate ctx sis rs m)
   (TRIVFRAME: forall r, build_frame sis r)
   : si_pre (tr_sis sis si) ctx.
 Proof.
-  unfold tr_sis_init, sem_sistate, build_frame, match_si in *; simpl in *.
+  unfold sis_target, sem_sistate, build_frame, match_si in *; simpl in *.
   simpl; destruct SIS as (PRE&_&REG); intuition eauto.
   destruct (sis r) eqn: SISr; simpl in *; intuition eauto.
   erewrite REG in *; eauto. congruence.
@@ -1944,7 +1942,7 @@ Proof.
   - autodestruct. intros; eapply op_valid_pointer_eq; eauto.
 Qed.
 
-Lemma tr_sis_correct sis (si: glueinv) ctx rs m
+Lemma tr_sis_correct sis (si: fpasv) ctx rs m
   (SIS: sem_sistate ctx sis rs m)
   (TRIVFRAME: forall r, build_frame sis r)
   (GI_DONT_TRAP: forall r sv, sis.(si_pre) ctx -> si r = Some sv -> eval_sval ctx (sv_subst sis.(si_smem) sis sv) <> None)
@@ -1952,7 +1950,7 @@ Lemma tr_sis_correct sis (si: glueinv) ctx rs m
     /\ match_si (Bcctx (cge ctx) (csp ctx) rs m) si (eval_subst_si ctx sis si).
 Proof.
   exploit (tr_sis_correct_pre sis si); eauto.
-  unfold tr_sis_init, sem_sistate, build_frame, match_si in *; simpl in *.
+  unfold sis_target, sem_sistate, build_frame, match_si in *; simpl in *.
   simpl; destruct SIS as (PRE&MEM&REG); intuition eauto.
   * destruct (si r) eqn: GIr; simpl in *; try_simplify_someHyps.
     intros; erewrite eval_subst_si_correct; eauto.
@@ -2024,7 +2022,7 @@ Fixpoint trss_ok st :=
 
 (* Symbolic simulation modulo abstract symbolic invariants *)
 Definition match_sexec_si gm ib1 ib2 pc: Prop := forall ctx,
-  let st1 := tr_sstate gm (sexec ib1 (sis_init (gm pc))) in
+  let st1 := tr_sstate gm (sexec ib1 (sis_source (gm pc))) in
   trss_ok st1 /\
-  match_sexec_live ctx st1 (sexec ib2 (tr_sis_init (gm pc))).
+  match_sexec_live ctx st1 (sexec ib2 (sis_target (gm pc))).
 

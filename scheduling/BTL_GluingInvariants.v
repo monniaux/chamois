@@ -206,7 +206,7 @@ Definition iv_subst subst (iv: ival): sval :=
 Definition svof iv := iv_subst fSinput iv.
 Coercion svof: ival >-> sval.
 
-(* TODO: rename "glueinv" into "fpasv" (finite parallel assignment of symbolic values)
+(*
          also rename "gi" in "si" (for symbolic invariant).
 
 This is an "abstract" representation of symbolic invariants as finite "parallel assignments" of invariant values (into registers).
@@ -215,13 +215,14 @@ In other words, such an invariants relates (a finite set) of "output" variables 
 Such invariant also express an implicit precondition on the "inputs" that the symbolic values do not trap. 
 
 *)
-Definition glueinv := PTree.t sval.
+(* FPASV stands for "Finite Parallel Assignment of Symbolic Values" *)
+Definition fpasv := PTree.t sval.
 
 Local Open Scope option_monad_scope.
 
 (* implicit coercion into an even more abstract representation as [reg -> option sval] *)
-Definition si_apply (si: glueinv) r: option sval := si!r.
-Coercion si_apply: glueinv >-> Funclass.
+Definition si_apply (si: fpasv) r: option sval := si!r.
+Coercion si_apply: fpasv >-> Funclass.
 
 (** * A more "compact" (and "dynamic") representation of symbolic invariants as:
  - a sequence [seq] of assignments of symbolic values
@@ -256,13 +257,13 @@ Definition ext (si: reg -> option sval) (r: reg): sval :=
   | None => fSinput r
   end.
 
-Fixpoint exec_seq (l: list (reg*ival)) (si: glueinv): glueinv :=
+Fixpoint exec_seq (l: list (reg*ival)) (si: fpasv): fpasv :=
   match l with
   | nil => si
   | (r,iv)::l => exec_seq l (PTree.set r (iv_subst (ext si) iv) si)
   end.
 
-Definition si_empty: glueinv := (@PTree.empty _).
+Definition si_empty: fpasv := (@PTree.empty _).
 
 Lemma si_gempty r: si_empty r = None.
 Proof.
@@ -276,10 +277,10 @@ Fixpoint build_alive (subst: reg -> sval) (l: list reg) :=
   end.
 
 (** Semantics of csasv as "abstract" symbolic invariants *)
-Definition siof (csi: csasv): glueinv :=
+Definition siof (csi: csasv): fpasv :=
   let si := exec_seq csi.(seq) si_empty in
   build_alive (ext si) (Regset.elements csi.(outputs)).
-Coercion siof: csasv >-> glueinv.
+Coercion siof: csasv >-> fpasv.
 
 (** * Some basic properties about sequential invariants *)
 
@@ -299,20 +300,6 @@ Proof.
   - destruct (Pos.eq_dec a r).
     + subst; intuition.
     + rewrite PTree.gso; eauto.
-Qed.
-
-
-(* TODO: move this in Register ? *)
-Lemma RegsetIn_elements_equiv x (s: Regset.t):
-  Regset.In x s <-> List.In x (Regset.elements s).
-Proof.
-  split.
-  - intros; exploit Regset.elements_1; eauto.
-    generalize (Regset.elements s); simpl.
-    induction 1; simpl; intuition.
-  - intros H0; exploit Regset.elements_2; eauto.
-    generalize H0; clear H0.
-    induction (Regset.elements s); simpl; intuition eauto.
 Qed.
 
 Lemma csi_In (csi: csasv) r:
@@ -531,7 +518,7 @@ Fixpoint test_seqfreem (l: list (reg*ival)): bool :=
 
 Local Hint Resolve sifreem_si_empty iv_subst_preserv_freem ext_preserves_freem: core.
 
-Lemma test_seqfreem_correct (l: list (reg*ival)): forall (si: glueinv),
+Lemma test_seqfreem_correct (l: list (reg*ival)): forall (si: fpasv),
   sifreem si -> (test_seqfreem l = true -> sifreem (exec_seq l si)).
 Proof.
   induction l as [|(r,sv) l]; simpl; auto.
@@ -615,7 +602,7 @@ Qed.
 
 Local Hint Resolve test_ivfree_correct ext_preserves_free si_gempty: core.
 
-Lemma test_seq_rclobberable_correct (l: list (reg*ival)) r: forall (si: glueinv),
+Lemma test_seq_rclobberable_correct (l: list (reg*ival)) r: forall (si: fpasv),
   sifree si r ->
   si r = None ->
   test_seq_rclobberable l r = true -> sifree (exec_seq l si) r /\ (exec_seq l si r)=None.
@@ -668,7 +655,7 @@ Proof.
 Qed.
 
 
-Definition only_liveness (si: glueinv): Prop :=
+Definition only_liveness (si: fpasv): Prop :=
   forall r sv, si r = Some sv -> sv=fSinput r.
 
 Definition test_only_liveness (csi: csasv): bool := csi.(seq) &&& true.

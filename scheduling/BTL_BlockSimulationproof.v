@@ -399,9 +399,9 @@ Proof.
          rewrite <- eval_scondition_preserved; simpl; eauto.
 Qed.
 
-Theorem match_sexec_si_correct stk1 stk2 ib1 ib2 stEI (si: glueinv) rsI sE t
-  (TRSS: tr_sstate (f2.(fn_gm)) (sexec ib1 (sis_init si)) = stEI)
-  (SEL: match_sexec_live (Bfctx f2 (bcctx2 ctx)) stEI (sexec ib2 (tr_sis_init si)))
+Theorem match_sexec_si_correct stk1 stk2 ib1 ib2 stEI (si: fpasv) rsI sE t
+  (TRSS: tr_sstate (f2.(fn_gm)) (sexec ib1 (sis_source si)) = stEI)
+  (SEL: match_sexec_live (Bfctx f2 (bcctx2 ctx)) stEI (sexec ib2 (sis_target si)))
   (MATCHSI: match_si (bcctx1 ctx) si rsI)
   (TRSS_OK: trss_ok stEI)
   (ISTEP: iblock_step (sge1 ctx) stk1 f1 (ssp ctx) (srs0 ctx) (sm0 ctx) ib1 t sE)
@@ -412,17 +412,17 @@ Theorem match_sexec_si_correct stk1 stk2 ib1 ib2 stEI (si: glueinv) rsI sE t
     /\ match_states pge sE sIE'.
 Proof.
   unfold match_sexec_live in SEL.
-  exploit (sexec_correct (Bfctx f1 (bcctx1 ctx)) (sis_init si)); simpl; congruence || eauto.
-  { intros; eapply sis_init_correct. eapply match_si_ok; eauto. }
+  exploit (sexec_correct (Bfctx f1 (bcctx1 ctx)) (sis_source si)); simpl; congruence || eauto.
+  { intros; eapply sis_source_correct. eapply match_si_ok; eauto. }
   generalize TRSS; clear TRSS.
-  generalize (sexec ib1 (sis_init si)).
+  generalize (sexec ib1 (sis_source si)).
   intros sS TRSS SEMSS.
   intros; exploit tr_sstate_correct; eauto.
   intros (sEI & SST_sEI & MS_E_EI).
   exploit match_sexec_live_correct; eauto.
   intros (sIE & SST_sIE & EQLIVE1).
   exploit (sexec_exact (Bfctx f2 (bcctx2 ctx))); simpl; eauto.
-  { eapply tr_sis_init_correct; eauto.
+  { eapply sis_target_correct; eauto.
     eapply match_si_preserved; eauto.
   }
   simpl. intros (s3 & STEP2 & EQLIVE2).
