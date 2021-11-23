@@ -1236,13 +1236,29 @@ Qed.
 Global Opaque PTree_eq_check.
 Local Hint Resolve PTree_eq_check_correct: wlp.
 
+Fixpoint PTree_frame_eq_check {A} (frame: list positive) (d1 d2: PTree.t A): ?? unit :=
+  match frame with
+  | nil => RET tt
+  | k::l => 
+      option_eq_check (PTree.get k d1) (PTree.get k d2);;
+      PTree_frame_eq_check l d1 d2
+  end.
+
+Lemma PTree_frame_eq_check_correct A l (d1 d2: t A):
+  WHEN PTree_frame_eq_check l d1 d2 ~> _ THEN forall x, List.In x l -> PTree.get x d1 = PTree.get x d2.
+Proof.
+  induction l as [|k l]; simpl; wlp_simplify.
+  subst; auto.
+Qed.
+Global Opaque PTree_frame_eq_check.
+Local Hint Resolve PTree_frame_eq_check_correct: wlp.
+
 Definition hrs_simu_check (hrs1 hrs2: ristate) : ?? unit :=
   DEBUG("? hrs_simu_check");;
   phys_check (ris_smem hrs1) (ris_smem hrs2) "hrs_simu_check: ris_smem sets aren't equiv";;
   phys_check (ris_input_init hrs1) (ris_input_init hrs2) "hrs_simu_check: ris_input_init bools aren't equiv";;
   phys_check (ris_input_init hrs2) false "hrs_simu_check: ris_input_init bools aren't false";;
-  (* TODO phys_check (ris_input_init hrs1) (ris_input_init hrs2) "hrs_simu_check: ris_input_init bools aren't equiv";;*)
-  PTree_eq_check (ris_sreg hrs1) (ris_sreg hrs2);;
+  PTree_frame_eq_check (List.map fst (PTree.elements (ris_sreg hrs1))) (ris_sreg hrs1) (ris_sreg hrs2);;
   Sets.assert_list_incl mk_hash_params (ok_rsval hrs2) (ok_rsval hrs1);;
   DEBUG("=> hrs_simu_check: OK").
 
@@ -1269,8 +1285,12 @@ Lemma hrs_simu_check_correct hrs1 hrs2:
   ris_simu hrs1 hrs2.
 Proof.
   wlp_simplify; constructor; auto.
-  unfold ris_sreg_get; intros r. rewrite H, H1, H2;
-  autodestruct.
+  intros r ALIVE; unfold ris_sreg_get in *.
+  rewrite H, H1, H2; [ autodestruct |].
+  destruct (hrs1 ! r) eqn:EQR;
+  [ clear ALIVE | rewrite H1, H2 in ALIVE; congruence ].
+  apply elements_correct in EQR.
+  apply (in_map fst) in EQR; auto.
 Qed.
 Hint Resolve hrs_simu_check_correct: wlp.
 Global Opaque hrs_simu_check.
@@ -1509,8 +1529,8 @@ Definition simu_check_single (f1 f2: function) (ibf1 ibf2: iblock_info) (gm: glu
   DO hC_hsmem <~ hCons hSMEM;;
   let hrexec := hrexec hC_sval.(hC) hC_list_hsval.(hC) hC_hsmem.(hC) in
   (* performing the hash-consed executions *)
-  DO hst1_i <~ hrexec ibf1.(entry) ris_init;;
-  DO hst2 <~ hrexec ibf2.(entry) (tr_ris ris_init (gm pc));;
+  DO hst1_i <~ hrexec ibf1.(entry) ris_empty;;
+  DO hst2 <~ hrexec ibf2.(entry) (tr_ris ris_empty (gm pc));;
   DO hst1 <~ tr_rstate gm hst1_i;;
   (* comparing the executions *)
   rst_simu_check hst1 hst2.

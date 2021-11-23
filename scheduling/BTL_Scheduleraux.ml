@@ -337,10 +337,11 @@ let do_schedule btl elts =
         let code_nt = turn_all_loads_nontrap n ibf_exp code_exp in
         let ibf_nt = get_some @@ PTree.get n code_nt in
         let btl' = schedule_blk n ibf_nt code_nt in
-        (*debug_flag := true;*)
+        debug_flag := true;
         print_btl_code stderr btl;
         print_btl_code stderr btl';
-        (*debug_flag := false;*)
+        print_regset (get_some @@ PTree.get n !gluemap).outputs;
+        debug_flag := false;
         do_schedule_rec btl' blks
   in
   let btl' = do_schedule_rec btl elts in

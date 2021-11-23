@@ -304,7 +304,7 @@ Fixpoint get_routcome ctx (rst:rstate): option routcome :=
   | Rabort => None
   end.
 
-Definition ris_init := {| ris_smem:= fSinit; ris_input_init:=true; ok_rsval := nil; ris_sreg := PTree.empty _ |}.
+Definition ris_empty := {| ris_smem:= fSinit; ris_input_init:=true; ok_rsval := nil; ris_sreg := PTree.empty _ |}.
 
 Lemma ris_sreg_set_access (ris: ristate) (sreg: PTree.t sval) r smem rsval:
   {| ris_smem := smem;
