@@ -364,51 +364,6 @@ Qed.
 Global Opaque hSstore.
 Local Hint Resolve hSstore_correct: wlp.
 
-Definition hrs_sreg_get (hrs: ristate) r: ?? sval :=
-   match PTree.get r hrs with
-   | None => if ris_input_init hrs then hSinput r
-             else FAILWITH "hrs_sreg_get: dead variable"
-   | Some sv => RET sv
-   end.
-
-Lemma hrs_sreg_get_correct hrs r:
-  WHEN hrs_sreg_get hrs r ~> hsv THEN forall ctx (sreg: reg -> option sval)
-  (RR: forall r, osval_refines ctx (hrs r) (sreg r)),
-  osval_refines ctx (Some hsv) (sreg r).
-Proof.
-  unfold ris_sreg_get; wlp_simplify; specialize RR with r;
-  rewrite H in RR; try_simplify_someHyps.
-  rewrite H0 in RR. rewrite <- RR; simpl; auto.
-Qed.
-Global Opaque hrs_sreg_get.
-Local Hint Resolve hrs_sreg_get_correct: wlp.
-
-Fixpoint hlist_args (hrs: ristate) (l: list reg): ?? list_sval :=
-  match l with
-  | nil => hSnil()
-  | r::l =>
-    DO v <~ hrs_sreg_get hrs r;;
-    DO lsv <~ hlist_args hrs l;;
-    hScons v lsv
-  end.
-
-(*Local Hint Unfold osval_refines: core.*)
-
-Lemma hlist_args_correct hrs l:
-  WHEN hlist_args hrs l ~> lsv THEN forall ctx (sreg: reg -> option sval) lsv'
-  (RR: forall r, osval_refines ctx (hrs r) (sreg r)),
-  lmap_sv sreg l = Some lsv' ->
-  list_sval_refines ctx lsv lsv'.
-Proof.
-  induction l; wlp_simplify.
-  - inv H0; auto.
-  - generalize H2; clear H2.
-    repeat autodestruct; intros. inv H2; simpl.
-    erewrite H1; eauto. erewrite H, EQ0; eauto.
-Qed.
-Global Opaque hlist_args.
-Local Hint Resolve hlist_args_correct: wlp.
-
 (** Convert a "fake" hash-consed term into a "real" hash-consed term *)
 
 Fixpoint fsval_proj sv: ?? sval :=
@@ -466,6 +421,51 @@ Proof.
 Qed.
 Global Opaque fsval_list_proj.
 Local Hint Resolve fsval_list_proj_correct: wlp.
+
+Definition hrs_sreg_get (hrs: ristate) r: ?? sval :=
+   match PTree.get r hrs with
+   | None => if ris_input_init hrs then hSinput r
+             else FAILWITH "hrs_sreg_get: dead variable"
+   | Some sv => fsval_proj sv
+   end.
+
+Lemma hrs_sreg_get_correct hrs r:
+  WHEN hrs_sreg_get hrs r ~> hsv THEN forall ctx (sreg: reg -> option sval)
+  (RR: forall r, osval_refines ctx (hrs r) (sreg r)),
+  osval_refines ctx (Some hsv) (sreg r).
+Proof.
+  unfold ris_sreg_get; wlp_simplify; specialize RR with r;
+  rewrite H in RR; try_simplify_someHyps;
+  rewrite H0 in RR; rewrite <- RR; simpl; auto.
+Qed.
+Global Opaque hrs_sreg_get.
+Local Hint Resolve hrs_sreg_get_correct: wlp.
+
+Fixpoint hlist_args (hrs: ristate) (l: list reg): ?? list_sval :=
+  match l with
+  | nil => hSnil()
+  | r::l =>
+    DO v <~ hrs_sreg_get hrs r;;
+    DO lsv <~ hlist_args hrs l;;
+    hScons v lsv
+  end.
+
+(*Local Hint Unfold osval_refines: core.*)
+
+Lemma hlist_args_correct hrs l:
+  WHEN hlist_args hrs l ~> lsv THEN forall ctx (sreg: reg -> option sval) lsv'
+  (RR: forall r, osval_refines ctx (hrs r) (sreg r)),
+  lmap_sv sreg l = Some lsv' ->
+  list_sval_refines ctx lsv lsv'.
+Proof.
+  induction l; wlp_simplify.
+  - inv H0; auto.
+  - generalize H2; clear H2.
+    repeat autodestruct; intros. inv H2; simpl.
+    erewrite H1; eauto. erewrite H, EQ0; eauto.
+Qed.
+Global Opaque hlist_args.
+Local Hint Resolve hlist_args_correct: wlp.
 
 (** ** Assignment of memory *)
 
@@ -605,6 +605,8 @@ Proof.
       intros (Hop & Hlsv); subst; simpl in *. inv REF.
       simplify_option. intros. erewrite H with (sreg:=sis), EQ0; eauto. }
     wlp_simplify; inv REF; simplify_option.
+    (*intros.*)
+    (*erewrite H1, <- H0, (H ctx sis), EQ; eauto.*)
     (* TODO destruct (target_op_simplify _ _ _) eqn: Htarget_op_simp; wlp_simplify.
     { destruct (eval_list_sval _ _) eqn: OKlist; try congruence.
       rewrite <- H; exploit target_op_simplify_correct; eauto. }
