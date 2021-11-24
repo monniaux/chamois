@@ -1903,6 +1903,20 @@ Proof eval_map_si_correct ctx (sv_subst sis.(si_smem) sis) si sv r.
 Definition eval_osv ctx (osv: option sval): option val :=
   SOME sv' <- osv IN eval_sval ctx sv'.
 
+Lemma sv_subst_correct ctx substm subst sv rs m:
+  (eval_smem ctx substm = Some m) ->
+  (forall r, eval_osv ctx (subst r) = Some (rs#r)) -> 
+  eval_sval ctx (sv_subst substm subst sv) = eval_sval (Bcctx (cge ctx) (csp ctx) rs m) sv.
+Proof.
+  intros EVAL_MEM EVAL_REG.
+  induction sv using sval_mut with
+    (P0:=(fun lsv => eval_list_sval ctx (lsv_subst substm subst lsv) = eval_list_sval (Bcctx (cge ctx) (csp ctx) rs m) lsv)) 
+    (P1:=(fun sm => eval_smem ctx (sm_subst substm subst sm) = eval_smem (Bcctx (cge ctx) (csp ctx) rs m) sm));
+    simpl; try (rewrite IHsv); try (rewrite IHsv0); try (rewrite IHsv1); eauto.
+  - generalize (EVAL_REG r); autodestruct; simpl; try_simplify_someHyps.
+  - autodestruct. intros; eapply op_valid_pointer_eq; eauto.
+Qed.
+
 Program Definition tr_sis (sis: sistate) (si: fpasv): sistate :=
   {| si_pre := fun ctx => (sis.(si_pre) ctx /\ forall r, eval_osv ctx (sis r) <> None);  (* cf tr_sis de kvx_work *) 
      si_sreg := fun r => SOME sv <- si r IN Some (sv_subst sis.(si_smem) sis sv); 
@@ -1923,20 +1937,6 @@ Proof.
   simpl; destruct SIS as (PRE&_&REG); intuition eauto.
   destruct (sis r) eqn: SISr; simpl in *; intuition eauto.
   erewrite REG in *; eauto. congruence.
-Qed.
-
-Lemma sv_subst_correct ctx substm subst sv rs m:
-  (eval_smem ctx substm = Some m) ->
-  (forall r, eval_osv ctx (subst r) = Some (rs#r)) -> 
-  eval_sval ctx (sv_subst substm subst sv) = eval_sval (Bcctx (cge ctx) (csp ctx) rs m) sv.
-Proof.
-  intros EVAL_MEM EVAL_REG.
-  induction sv using sval_mut with
-    (P0:=(fun lsv => eval_list_sval ctx (lsv_subst substm subst lsv) = eval_list_sval (Bcctx (cge ctx) (csp ctx) rs m) lsv)) 
-    (P1:=(fun sm => eval_smem ctx (sm_subst substm subst sm) = eval_smem (Bcctx (cge ctx) (csp ctx) rs m) sm));
-    simpl; try (rewrite IHsv); try (rewrite IHsv0); try (rewrite IHsv1); eauto.
-  - generalize (EVAL_REG r); autodestruct; simpl; try_simplify_someHyps.
-  - autodestruct. intros; eapply op_valid_pointer_eq; eauto.
 Qed.
 
 Lemma tr_sis_correct sis (si: fpasv) ctx rs m
