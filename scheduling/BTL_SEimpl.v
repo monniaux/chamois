@@ -1208,11 +1208,7 @@ Fixpoint build_liveness_ptree (loutputs: list reg) (sreg: PTree.t sval) (hrs: ri
   match loutputs with
   | nil => RET sreg
   | r :: tl =>
-      DO new_hsv <~
-      match hrs r with
-      | Some hsv => RET hsv
-      | None => hSinput r
-      end;;
+      DO new_hsv <~ hrs_sreg_get hrs r;;
       build_liveness_ptree tl (PTree.set r new_hsv sreg) hrs
   end.
 
