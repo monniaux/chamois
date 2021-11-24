@@ -366,6 +366,7 @@ Local Hint Resolve hSstore_correct: wlp.
 
 (** Convert a "fake" hash-consed term into a "real" hash-consed term *)
 
+(* TODO we should not use this while our SE does not support expansions
 Fixpoint fsval_proj sv: ?? sval :=
   match sv with
   | Sold _ => RET sv
@@ -421,12 +422,33 @@ Proof.
 Qed.
 Global Opaque fsval_list_proj.
 Local Hint Resolve fsval_list_proj_correct: wlp.
+ *)
+
+Fixpoint is_hash_consed sv: ?? bool :=
+  match sv with
+  | Sold _ => RET true
+  | Sinput _ hc
+  | Sop _ _ hc
+  | Sload _ _ _ _ _ hc =>
+      DO b <~ phys_eq hc unknown_hid;;
+      RET (negb b)
+  end
+with fsval_list_proj sl: ?? bool :=
+  match sl with
+  | Snil hc
+  | Scons _ _ hc => 
+      DO b <~ phys_eq hc unknown_hid;;
+      RET (negb b)
+  end.
 
 Definition hrs_sreg_get (hrs: ristate) r: ?? sval :=
    match PTree.get r hrs with
    | None => if ris_input_init hrs then hSinput r
              else FAILWITH "hrs_sreg_get: dead variable"
-   | Some sv => fsval_proj sv
+   | Some sv =>
+       (* TODO to remove: this is a defensive check to assert
+        * that every value is already hash-consed. *)
+       DO is_hc <~ is_hash_consed sv;; RET sv
    end.
 
 Lemma hrs_sreg_get_correct hrs r:
@@ -1182,6 +1204,74 @@ Qed.
 
 Global Opaque hrexec.
 
+Fixpoint build_liveness_ptree (loutputs: list reg) (sreg: PTree.t sval) (hrs: ristate): ?? (PTree.t sval) :=
+  match loutputs with
+  | nil => RET sreg
+  | r :: tl =>
+      DO new_hsv <~
+      match hrs r with
+      | Some hsv => RET hsv
+      | None => hSinput r
+      end;;
+      build_liveness_ptree tl (PTree.set r new_hsv sreg) hrs
+  end.
+
+Definition tr_hrs (hrs: ristate) (csi: csasv): ?? ristate :=
+  DO sreg <~ build_liveness_ptree (Regset.elements csi.(outputs)) (PTree.empty _) hrs;;
+  RET
+  {| ris_smem := hrs.(ris_smem);
+     ris_input_init := false;
+     ok_rsval := hrs.(ok_rsval);
+     ris_sreg := sreg
+  |}.
+
+Definition ri_sfv gm sfv: ?? csasv :=
+  match sfv with
+  | Sgoto pc => RET (gm pc)
+  | Scall sig svid args res pc =>
+      if test_clobberable (gm pc) res then
+        RET (csi_remove res (gm pc))
+      else FAILWITH "ri_sfv: Scall res not clobberable"
+  | Sbuiltin ef args bres pc =>
+      match reg_builtin_res bres with
+      | Some r =>
+          if test_clobberable (gm pc) r then
+            RET (csi_remove r (gm pc))
+          else FAILWITH "ri_sfv: Sbuiltin res not clobberable"
+      | None =>
+          if test_csifreem (gm pc) then RET (gm pc)
+          else FAILWITH "ri_sfv: Sbuiltin memory dependent"
+      end
+  | Stailcall sig svid args => RET (csi_empty)
+  | Sreturn osv => RET (csi_empty)
+  | Sjumptable sv lpc => FAILWITH "ri_sfv: Sjumptable TODO NYI"
+  end.
+
+Local Hint Resolve test_clobberable_correct test_csifreem_correct: core.
+
+Lemma ri_sfv_correct (gm: gluemap) sfv:
+  WHEN ri_sfv gm sfv ~> si THEN
+  si_sfv gm sfv = Some si.
+Proof.
+  destruct sfv; wlp_simplify;
+  try rewrite H; try rewrite H0; reflexivity.
+Qed.
+Global Opaque ri_sfv_correct.
+Hint Resolve ri_sfv_correct: wlp.
+
+Fixpoint tr_hstate (gm: gluemap) hst: ?? rstate :=
+  match hst with
+  | Rfinal hrs sfv =>
+      DO csi <~ ri_sfv gm sfv;;
+      DO hrs' <~ tr_hrs hrs csi;;
+      RET (Rfinal hrs' sfv)
+  | Rcond cond args ifso ifnot =>
+      DO ifso' <~ tr_hstate gm ifso;;
+      DO ifnot' <~ tr_hstate gm ifnot;;
+      RET (Rcond cond args ifso' ifnot')
+  | Rabort => RET Rabort
+  end.
+
 End CanonBuilding.
 
 (** * Implementing the simulation test with concrete hash-consed symbolic execution *)
@@ -1425,65 +1515,6 @@ Qed.
 Hint Resolve rst_simu_check_correct: wlp.
 Global Opaque rst_simu_check.
 
-Fixpoint build_liveness_ptree loutputs sreg :=
-  match loutputs with
-  | nil => sreg
-  | r :: tl => PTree.set r (fSinput r) sreg
-  end.
-
-Definition tr_ris (ris: ristate) (csi: csasv): ristate :=
-  {| ris_smem := ris.(ris_smem);
-     ris_input_init := false;
-     ok_rsval := ris.(ok_rsval);
-     ris_sreg := build_liveness_ptree (Regset.elements csi.(outputs)) (PTree.empty _)
-  |}.
-
-Definition ri_sfv gm sfv :=
-  match sfv with
-  | Sgoto pc => RET (gm pc)
-  | Scall sig svid args res pc =>
-      if test_clobberable (gm pc) res then
-        RET (csi_remove res (gm pc))
-      else FAILWITH "ri_sfv: Scall res not clobberable"
-  | Sbuiltin ef args bres pc =>
-      match reg_builtin_res bres with
-      | Some r =>
-          if test_clobberable (gm pc) r then
-            RET (csi_remove r (gm pc))
-          else FAILWITH "ri_sfv: Sbuiltin res not clobberable"
-      | None =>
-          if test_csifreem (gm pc) then RET (gm pc)
-          else FAILWITH "ri_sfv: Sbuiltin memory dependent"
-      end
-  | Stailcall sig svid args => RET (csi_empty)
-  | Sreturn osv => RET (csi_empty)
-  | Sjumptable sv lpc => FAILWITH "ri_sfv: Sjumptable TODO"
-  end.
-
-Local Hint Resolve test_clobberable_correct test_csifreem_correct: core.
-
-Lemma ri_sfv_correct (gm: gluemap) sfv:
-  WHEN ri_sfv gm sfv ~> si THEN
-  si_sfv gm sfv = Some si.
-Proof.
-  destruct sfv; wlp_simplify;
-  try rewrite H; try rewrite H0; reflexivity.
-Qed.
-Global Opaque ri_sfv_correct.
-Global Hint Resolve ri_sfv_correct: wlp.
-
-Fixpoint tr_rstate (gm: gluemap) rst: ?? rstate :=
-  match rst with
-  | Rfinal ris sfv =>
-      DO csi <~ ri_sfv gm sfv;;
-      RET (Rfinal (tr_ris ris csi) sfv)
-  | Rcond cond args ifso ifnot =>
-      DO ifso' <~ tr_rstate gm ifso;;
-      DO ifnot' <~ tr_rstate gm ifnot;;
-      RET (Rcond cond args ifso' ifnot')
-  | Rabort => RET Rabort
-  end.
-
 (* TODO
 Lemma tr_rstate_correct ctx1 gm rst1:
   WHEN tr_rstate gm rst1 ~> rst2 THEN forall st1 ctx2,
@@ -1531,11 +1562,12 @@ Definition simu_check_single (f1 f2: function) (ibf1 ibf2: iblock_info) (gm: glu
   DO hC_hsmem <~ hCons hSMEM;;
   let hrexec := hrexec hC_sval.(hC) hC_list_hsval.(hC) hC_hsmem.(hC) in
   (* performing the hash-consed executions *)
-  DO hst1_i <~ hrexec ibf1.(entry) ris_empty;;
-  DO hst2 <~ hrexec ibf2.(entry) (tr_ris ris_empty (gm pc));;
-  DO hst1 <~ tr_rstate gm hst1_i;;
+  DO hst1_E <~ hrexec ibf1.(entry) ris_empty;;
+  DO hst2_I <~ tr_hrs hC_sval.(hC) ris_empty (gm pc);;
+  DO hst2_IE <~ hrexec ibf2.(entry) hst2_I;;
+  DO hst1_EI <~ tr_hstate hC_sval.(hC) gm hst1_E;;
   (* comparing the executions *)
-  rst_simu_check hst1 hst2.
+  rst_simu_check hst1_EI hst2_IE.
 
 Lemma simu_check_single_correct (f1 f2: function) (ibf1 ibf2: iblock_info) (gm: gluemap) pc:
   WHEN simu_check_single f1 f2 ibf1 ibf2 gm pc ~> _ THEN
