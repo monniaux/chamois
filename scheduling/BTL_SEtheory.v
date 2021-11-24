@@ -2041,4 +2041,21 @@ Definition match_sexec_live_ref gm ctx (st1 st2:sstate): Prop :=
 Definition match_sexec_si_ref gm ib1 ib2 pc: Prop := forall ctx,
   match_sexec_live_ref gm ctx (sexec ib1 (sis_source (gm pc))) (sexec ib2 (sis_target (gm pc))).
 
-(*Lemma match_sexec_si_implies*)
+Theorem match_sexec_si_ref_imp gm ib1 ib2 pc:
+  match_sexec_si_ref gm ib1 ib2 pc ->
+  match_sexec_si gm ib1 ib2 pc.
+Proof.
+  unfold match_sexec_si_ref, match_sexec_si, match_sexec_live_ref.
+  induction (sexec ib1 (sis_source (gm pc))).
+  - simpl; intros.
+Admitted.
+(*
+  2: { simpl; intros SES ctx.
+       specialize (SES ctx).
+       destruct (eval_scondition ctx _ _) eqn:SCOND.
+       2: { intuition.
+       - exploit 
+       - 
+  intros SES; exploit SES.
+  intuition.
+   - *)

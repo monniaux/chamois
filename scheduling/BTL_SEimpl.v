@@ -1268,6 +1268,43 @@ Fixpoint tr_hstate (gm: gluemap) hst: ?? rstate :=
   | Rabort => RET Rabort
   end.
 
+Lemma tr_hstate_correct ctx1 gm hst1_E:
+  WHEN tr_hstate gm hst1_E ~> hst1_EI THEN forall st1E ctx2,
+  rst_refines true ctx1 hst1_E st1E ->
+  exists st1EI,
+  tr_sstate gm st1E = st1EI
+  /\ rst_refines false ctx2 hst1_EI st1EI.
+Proof.
+Admitted.
+  (* induction hst1_E; wlp_simplify.
+  - destruct rfv; simpl in H; inv H.
+    + inv H0; simpl.
+      destruct sfv.
+      2: { assert (ris_ok ctx1 ris). { admit. }
+           apply RFV in H. inv H.
+    inv H0.
+    eapply rst_refines_outcome_up in H0; [| econstructor ].
+    destruct H0 as (sis & sfv & OUT & REF & RFV).
+    destruct sfv.
+    + inv H.
+    eexists; split.
+    econstructor; eauto.
+
+    destruct rfv.
+    + inversion H; subst. inv H0.
+      destruct sfv.
+      eexists; split.
+      econstructor; eauto.
+  - inv H1.
+    destruct (eval_scondition ctx1 cond rargs) as [[]|] eqn:SCOND.
+    + eexists; split; econstructor.
+      inv REFso.
+      * exploit H.
+    + eexists; split.
+      * econstructor. eapply 
+  - inv H; eexists; split; econstructor.
+   *)
+
 End CanonBuilding.
 
 (** * Implementing the simulation test with concrete hash-consed symbolic execution *)
@@ -1511,46 +1548,6 @@ Qed.
 Hint Resolve rst_simu_check_correct: wlp.
 Global Opaque rst_simu_check.
 
-(* TODO
-Lemma tr_rstate_correct ctx1 gm rst1:
-  WHEN tr_rstate gm rst1 ~> rst2 THEN forall st1 ctx2,
-  rst_refines true ctx1 rst1 st1 ->
-  trss_ok st2
-  /\ rst_refines false ctx2 rst2 st2.
-Proof.
-  induction rst1; wlp_simplify.
-  - subst. inv H0. simpl.
-  - destruct rfv; simpl in H; inv H.
-    + inv H0; simpl.
-      destruct sfv.
-      2: { assert (ris_ok ctx1 ris). { admit. }
-           apply RFV in H. inv H.
-    inv H0.
-    eapply rst_refines_outcome_up in H0; [| econstructor ].
-    destruct H0 as (sis & sfv & OUT & REF & RFV).
-    destruct sfv.
-    + inv H.
-    eexists; split.
-    econstructor; eauto.
-
-    destruct rfv.
-    + inversion H; subst. inv H0.
-      destruct sfv.
-      eexists; split.
-      econstructor; eauto.
-  - inv H1.
-    destruct (eval_scondition ctx1 cond rargs) as [[]|] eqn:SCOND.
-    + eexists; split; econstructor.
-      inv REFso.
-      * exploit H.
-    + eexists; split.
-      * econstructor. eapply 
-  - inv H; eexists; split; econstructor.
-Admitted.
-Global Opaque tr_rstate_correct.
-Global Hint Resolve tr_rstate_correct: wlp.
-   *)
-
 Definition simu_check_single (f1 f2: function) (ibf1 ibf2: iblock_info) (gm: gluemap) pc: ?? unit :=
   (* creating the hash-consing tables *)
   DO hC_sval <~ hCons hSVAL;;
@@ -1567,12 +1564,16 @@ Definition simu_check_single (f1 f2: function) (ibf1 ibf2: iblock_info) (gm: glu
 
 Lemma simu_check_single_correct (f1 f2: function) (ibf1 ibf2: iblock_info) (gm: gluemap) pc:
   WHEN simu_check_single f1 f2 ibf1 ibf2 gm pc ~> _ THEN
-  match_sexec_si gm ibf1.(entry) ibf2.(entry) pc. 
+  match_sexec_si_ref gm ibf1.(entry) ibf2.(entry) pc. 
 Proof.
-  wlp_simplify.
-  unfold match_sexec_si.
-  (*exploit (H2 (sexec (entry ibf1) (sis_init (gm pc)))).*)
-  (*eapply hrexec_rec_correct1; eauto; wlp_simplify.*)
+  unfold match_sexec_si_ref; wlp_simplify.
+  unfold match_sexec_live_ref.
+  intros sis1 sfv1 SOUT1 SOK1.
+  assert (REF1E: rst_refines true ctx exta2 (sexec (entry ibf1) (sis_source (gm pc)))) by
+  (eapply hrexec_correct1; eauto; wlp_simplify).
+  exploit rst_refines_outcome_okpreserv; eauto.
+  intros (ris1 & rfv1 & ROUT1 & RR1 & ROK1).
+  exploit tr_hstate_correct; eauto; wlp_simplify;
   admit.
 Admitted.
 Global Opaque simu_check_single.
