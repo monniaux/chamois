@@ -1268,17 +1268,28 @@ Fixpoint tr_hstate (gm: gluemap) hst: ?? rstate :=
   | Rabort => RET Rabort
   end.
 
+(* TODO
+ * Ajouter un lemme pour le build_liveness_ptree qui dit que ça produit un état
+   équivalent à la version théorique
+ * Voir si le lemme est prouvable
+ *)
 Lemma tr_hstate_correct ctx1 gm hst1_E:
-  WHEN tr_hstate gm hst1_E ~> hst1_EI THEN forall st1E ctx2,
-  rst_refines true ctx1 hst1_E st1E ->
+  WHEN tr_hstate gm hst1_E ~> hst1_EI THEN forall st1E sis1 sfv1 ctx2
+  (SOUT: get_soutcome ctx1 st1E = Some {| _sis := sis1; _sfv := sfv1 |})
+  (SOK : sis_ok ctx1 sis1)
+  (REF: rst_refines true ctx1 hst1_E st1E),
   exists st1EI,
-  tr_sstate gm st1E = st1EI
-  /\ rst_refines false ctx2 hst1_EI st1EI.
+    tr_sstate gm st1E = st1EI
+    /\ rst_refines false ctx2 hst1_EI st1EI.
 Proof.
 Admitted.
-  (* induction hst1_E; wlp_simplify.
-  - destruct rfv; simpl in H; inv H.
-    + inv H0; simpl.
+(*
+  induction hst1_E; wlp_simplify.
+  - inv REF; inv RIS. rewrite <- OK_EQUIV in RFV.
+    destruct rfv; inv H; simpl in *; inv SOUT;
+    apply RFV in SOK; clear RFV; rename SOK into RFV; inv RFV; simpl.
+    + eexists; split; eauto; econstructor.
+      * econstructor.
       destruct sfv.
       2: { assert (ris_ok ctx1 ris). { admit. }
            apply RFV in H. inv H.
@@ -1569,11 +1580,14 @@ Proof.
   unfold match_sexec_si_ref; wlp_simplify.
   unfold match_sexec_live_ref.
   intros sis1 sfv1 SOUT1 SOK1.
-  assert (REF1E: rst_refines true ctx exta2 (sexec (entry ibf1) (sis_source (gm pc)))) by
+  set (stE := (sexec (entry ibf1) (sis_source (gm pc)))).
+  assert (REF1E: rst_refines true ctx exta2 stE) by
   (eapply hrexec_correct1; eauto; wlp_simplify).
-  exploit rst_refines_outcome_okpreserv; eauto.
-  intros (ris1 & rfv1 & ROUT1 & RR1 & ROK1).
-  exploit tr_hstate_correct; eauto; wlp_simplify;
+  exploit tr_hstate_correct; eauto; wlp_simplify.
+  intros (st1EI & TRSS & REF1EI).
+  (* TODO
+   * Ajouter un lemme qui dit que si on a tr_sstate, alors on a si_sfv = Some csi
+   * Faut-il la même chose pour tr_sis ? à voir ... *)
   admit.
 Admitted.
 Global Opaque simu_check_single.
