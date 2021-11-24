@@ -110,9 +110,6 @@
 
 *)
 
-
-
-
 Require Import Coqlib Maps Floats.
 Require Import AST Integers Values Events Memory Globalenvs Smallstep.
 Require Import Op Registers.
@@ -206,15 +203,13 @@ Definition iv_subst subst (iv: ival): sval :=
 Definition svof iv := iv_subst fSinput iv.
 Coercion svof: ival >-> sval.
 
-(*
-         also rename "gi" in "si" (for symbolic invariant).
-
-This is an "abstract" representation of symbolic invariants as finite "parallel assignments" of invariant values (into registers).
+(* This is an "abstract" representation of symbolic invariants as finite "parallel assignments" of invariant values (into registers).
 
 In other words, such an invariants relates (a finite set) of "output" variables in function of "input" variables and an "input" memory.
 Such invariant also express an implicit precondition on the "inputs" that the symbolic values do not trap. 
 
 *)
+
 (* FPASV stands for "Finite Parallel Assignment of Symbolic Values" *)
 Definition fpasv := PTree.t sval.
 
@@ -376,10 +371,13 @@ Definition gm_apply (gm: gluemap) (pc: positive) :=
   end.
 Coercion gm_apply: gluemap >-> Funclass.
 
-(** * A few syntactic properties on invariants that we need to check on invariants during the symbolic test 
+(** * A few syntactic properties on invariants that we need to check during the symbolic test 
 
 NOTE: some notions below are defined on abstract invariants (this may help for future generalizations ?)
 *)
+
+Definition only_liveness (si: fpasv): Prop :=
+  forall r sv, si r = Some sv -> sv=fSinput r.
 
 Inductive only_live_input (r: reg): sval -> Prop :=
   | only_live_input_intro hid: only_live_input r (Sinput r hid).
@@ -491,6 +489,8 @@ Lemma sifreem_si_empty: sifreem si_empty.
 Proof.
   intros r sv H. rewrite si_gempty in *. congruence.
 Qed.
+
+(** * Functional checkers corresponding to the above properties. *)
 
 Definition test_ivfreem (iv: ival): bool :=
   match iv with
@@ -653,10 +653,6 @@ Proof.
   - intros; exploit SIFREE; eauto.
   - simpl. intros ONLY X H; subst. destruct X. constructor.
 Qed.
-
-
-Definition only_liveness (si: fpasv): Prop :=
-  forall r sv, si r = Some sv -> sv=fSinput r.
 
 Definition test_only_liveness (csi: csasv): bool := csi.(seq) &&& true.
 

@@ -95,7 +95,7 @@ Proof.
   intros H; induction l as [|r l]; simpl; repeat autodestruct; auto.
 Qed.
 
-(** The semantics of GIs.
+(** The semantics of SIs.
 *)
 
 Definition match_si ctx (si: reg -> option sval) (rs: regset): Prop :=
@@ -395,10 +395,6 @@ Proof.
   econstructor; eauto.
   intros; eapply eqlive_reg_trans; eauto.
 Qed.
-
-
-
-(** * Auxiliary definition of final symbolic values *)
 
 Record iblock_function_context := Bfctx {
   cf: function;
@@ -1023,6 +1019,7 @@ Proof.
   - repeat autodestruct; simpl.
 Qed.
 Local Hint Resolve lmap_sv_TRIV_alive: core.
+
 (** * Symbolic execution of final step *)
 
 Definition sum_left_optmap {A B C} (f : A -> option B) (x : A + C): option (B + C) :=
