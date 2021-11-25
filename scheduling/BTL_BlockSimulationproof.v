@@ -262,8 +262,8 @@ Proof.
   destruct SIS as (PRE&_&REG); simpl in *.
   intro r0; intros. eapply TRSS_OK; intuition try_simplify_someHyps.
   destruct (sis r) eqn:CONTRA; simpl in *; try_simplify_someHyps.
-  - intros; rewrite (REG r) in *; congruence.
-  - destruct (LIVEOK r); eauto.
+  intros; rewrite (REG r) in *; congruence.
+  (*- destruct (LIVEOK r); eauto.*)
 Qed.
 
 Local Hint Resolve test_clobberable_correct test_csifreem_correct trss_ok_nofail: core.

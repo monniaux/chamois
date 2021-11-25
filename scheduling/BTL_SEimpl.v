@@ -762,6 +762,7 @@ Definition hrs_sreg_set r lr rsv (hrs: ristate): ?? ristate :=
          ok_rsval := ok_lsv;
          ris_sreg:= red_PTree_set r simp hrs |}.
 
+(*
 Lemma ok_hrset_sreg (rsv:root_op) ctx (st: sistate) r lr sv:
   rsv lr st = Some sv ->
   sis_ok ctx (set_sreg r sv st)
@@ -780,7 +781,6 @@ Proof.
     rewrite Heq; eauto.
 Admitted.
 
-(*
 Lemma eval_list_sval_inj_not_none ctx st: forall l,
   (forall r, List.In r l -> eval_sval ctx (si_sreg st r) = None -> False) ->
   eval_list_sval ctx (list_sval_inj (map (si_sreg st) l)) = None -> False.
@@ -792,6 +792,7 @@ Proof.
 Qed.
  *)
 
+(*
 Lemma hrs_sreg_set_correct r lr rsv hrs:
   WHEN hrs_sreg_set r lr rsv hrs ~> hrs' THEN forall ctx sis sv
   (REF: ris_refines ctx hrs sis)
@@ -855,7 +856,7 @@ Admitted.
       rewrite ris_sreg_set_access.
       erewrite red_PTree_set_refines; intuition eauto.
 Qed.
-                  *)
+ *)*)
 Lemma hrs_ok_op_okpreserv ctx op args dest hrs:
   WHEN hrs_sreg_set dest args (Rop op) hrs ~> rst THEN
   ris_ok ctx rst -> ris_ok ctx hrs.
@@ -883,7 +884,7 @@ Proof.
 Qed.
 
 Global Opaque hrs_sreg_set hrexec_store.
-Local Hint Resolve hrs_sreg_set_correct: wlp.
+(*Local Hint Resolve hrs_sreg_set_correct: wlp.*)
 
 Lemma ok_hrset_red_sreg ctx r rsv hrs:
   ris_ok ctx (ris_sreg_set hrs (red_PTree_set r rsv hrs))
@@ -1246,6 +1247,22 @@ Fixpoint build_liveness_ptree (loutputs: list reg) (sreg: PTree.t sval) (hrs: ri
       build_liveness_ptree tl (PTree.set r new_hsv sreg) hrs
   end.
 
+Lemma build_liveness_ptree_correct csi l: forall ctx hrs sis,
+  ris_refines ctx hrs sis ->
+  l = (Regset.elements (outputs csi)) ->
+  WHEN build_liveness_ptree l (PTree.empty _) hrs ~> sreg THEN
+  forall r, sreg!r = (tr_sis sis csi) r.
+Proof.
+  induction l; simpl; wlp_simplify; subst; inv H.
+  - assert(NOTIN: ~(Regset.In r csi.(outputs))).
+    rewrite RegsetIn_elements_equiv, <- H0; auto.
+    apply csi_notIn in NOTIN. rewrite NOTIN, PTree.gempty; reflexivity.
+  - 
+Admitted.
+
+Global Opaque build_liveness_ptree_correct.
+Hint Resolve build_liveness_ptree_correct: wlp.
+
 Definition tr_hrs (hrs: ristate) (csi: csasv): ?? ristate :=
   DO sreg <~ build_liveness_ptree (Regset.elements csi.(outputs)) (PTree.empty _) hrs;;
   RET
@@ -1256,22 +1273,42 @@ Definition tr_hrs (hrs: ristate) (csi: csasv): ?? ristate :=
   |}.
 
 Lemma tr_hrs_correct ctx hrs sis csi:
-  sis_ok ctx sis ->
-  ris_refines ctx hrs sis ->
-  WHEN tr_hrs hrs csi ~> hrs' THEN
-  ris_refines ctx hrs' (tr_sis sis csi).
+  WHEN tr_hrs hrs csi ~> hrs' THEN forall
+  (SOK1: sis_ok ctx sis)
+  (RR1: ris_refines ctx hrs sis),
+  ris_refines ctx hrs' (tr_sis sis csi)
+  /\ ris_input_init hrs' = false.
 Proof.
-  wlp_simplify; inversion H; inv H0.
-  apply OK_EQUIV in H as ROK.
+  wlp_simplify; inversion SOK1; inversion RR1; subst.
+  apply OK_EQUIV in SOK1 as ROK1.
   econstructor.
-  - split; intros OK; inversion OK;
-    inversion ROK; econstructor; simpl;
-    intuition.
+  - set (hrs' := {| ris_smem := hrs;
+                    ris_input_init := false;
+                    ok_rsval := ok_rsval hrs;
+                    ris_sreg := exta |}).
+    assert(OK_TR_HRS: ris_ok ctx hrs' <-> ris_ok ctx hrs) by
+    (split; intro H0; inv H0; econstructor; eauto).
+    rewrite OK_TR_HRS, <- OK_EQUIV, ok_tr_sis; reflexivity.
+  - simpl; auto.
+  - intros. exploit build_liveness_ptree_correct; eauto; intros EQR.
+    rewrite <- EQR. unfold ris_sreg_get; simpl; auto.
+    autodestruct; split; congruence.
+  - simpl.
 Admitted.
-(*
+    (*
+    split; intros XOK2; inversion XOK2;
+    inversion ROK1;
+    [ econstructor; simpl; intuition | econstructor ].
+    + simpl in *.
+    + inv H4. unfold si_ok in OK_SREG0.
+      rewrite <- H3 in H0.
+      destruct (sis r) eqn:EQR.
+      * specialize (OK_SREG0 r s); intuition.
+      * try_simplify_someHyps.
     + rewrite <- OK_EQUIV in OK.
     repeat simpl; econstructor.
  *)
+
 Fixpoint tr_hstate (gm: gluemap) hst: ?? rstate :=
   match hst with
   | Rfinal hrs sfv =>
@@ -1290,41 +1327,28 @@ Fixpoint tr_hstate (gm: gluemap) hst: ?? rstate :=
    équivalent à la version théorique
  * Voir si le lemme est prouvable
  *)
-Lemma tr_hstate_correct ctx1 gm hst1_E:
+Lemma tr_hstate_correct ctx gm hst1_E:
   WHEN tr_hstate gm hst1_E ~> hst1_EI THEN forall st1E sis1 sfv1
-  (SOUT: get_soutcome ctx1 st1E = Some {| _sis := sis1; _sfv := sfv1 |})
-  (SOK : sis_ok ctx1 sis1)
-  (REF: rst_refines true ctx1 hst1_E st1E),
+  (SOUT: get_soutcome ctx st1E = Some {| _sis := sis1; _sfv := sfv1 |})
+  (SOK : sis_ok ctx sis1)
+  (REF: rst_refines true ctx hst1_E st1E),
   exists st1EI,
     tr_sstate gm st1E = st1EI
-    /\ rst_refines false ctx1 hst1_EI st1EI.
+    /\ rst_refines false ctx hst1_EI st1EI.
 Proof.
-Admitted. (*
-  induction hst1_E; wlp_simplify.
-  - inv REF; inversion RIS. rewrite <- OK_EQUIV in RFV.
+  Opaque tr_hrs.
+  unfold tr_hstate; induction hst1_E; wlp_simplify.
+  - 
+    inv REF; inversion RIS. rewrite <- OK_EQUIV in RFV.
     destruct rfv.
     all:
       inv H; simpl in *; inv SOUT;
       exploit RFV; auto; clear RFV; intros RFV;
       inversion RFV; subst; simpl.
-    + eexists; split; econstructor; simpl; auto.
-      * econstructor.
-      destruct sfv.
-      2: { assert (ris_ok ctx1 ris). { admit. }
-           apply RFV in H. inv H.
-    inv H0.
-    eapply rst_refines_outcome_up in H0; [| econstructor ].
-    destruct H0 as (sis & sfv & OUT & REF & RFV).
-    destruct sfv.
-    + inv H.
-    eexists; split.
-    econstructor; eauto.
-
-    destruct rfv.
-    + inversion H; subst. inv H0.
-      destruct sfv.
-      eexists; split.
-      econstructor; eauto.
+    { exploit tr_hrs_correct; eauto; intros (RIS' & RINIT).
+      eexists; split; econstructor; simpl; auto. }
+    all: admit.
+  Admitted. (*
   - inv H1.
     destruct (eval_scondition ctx1 cond rargs) as [[]|] eqn:SCOND.
     + eexists; split; econstructor.
@@ -1592,6 +1616,12 @@ Definition simu_check_single (f1 f2: function) (ibf1 ibf2: iblock_info) (gm: glu
   (* comparing the executions *)
   rst_simu_check hst1_EI hst2_IE.
 
+Lemma tr_sstate_csi gm ctx st st' sis sfv
+  (SOUT1 : get_soutcome ctx st = Some {| _sis := sis; _sfv := sfv |})
+  (TRSS : tr_sstate gm st = st')
+  : exists csi, si_sfv gm sfv = Some csi.
+Admitted.
+
 Lemma simu_check_single_correct (f1 f2: function) (ibf1 ibf2: iblock_info) (gm: gluemap) pc:
   WHEN simu_check_single f1 f2 ibf1 ibf2 gm pc ~> _ THEN
   match_sexec_si_ref gm ibf1.(entry) ibf2.(entry) pc. 
@@ -1604,6 +1634,9 @@ Proof.
   (eapply hrexec_correct1; eauto; wlp_simplify).
   exploit tr_hstate_correct; eauto; wlp_simplify.
   intros (st1EI & TRSS & REF1EI).
+  exploit tr_sstate_csi; eauto.
+  intros (csi & SISFV).
+  exists csi; split; auto.
   (* TODO
    * Ajouter un lemme qui dit que si on a tr_sstate, alors on a si_sfv = Some csi
    * Faut-il la même chose pour tr_sis ? à voir ... *)

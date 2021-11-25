@@ -1918,15 +1918,42 @@ Proof.
 Qed.
 
 Program Definition tr_sis (sis: sistate) (si: fpasv): sistate :=
-  {| si_pre := fun ctx => (sis.(si_pre) ctx /\ forall r, eval_osv ctx (sis r) <> None);  (* cf tr_sis de kvx_work *) 
+  {| si_pre := fun ctx => (sis.(si_pre) ctx /\ forall r sv, sis r = Some sv -> eval_sval ctx sv <> None);  (* cf tr_sis de kvx_work *) 
      si_sreg := fun r => SOME sv <- si r IN Some (sv_subst sis.(si_smem) sis sv); 
      si_smem := sis.(si_smem) |}.
 Obligation 1.
   intuition eauto.
-  apply (H0 r).
-  destruct (sis r) eqn: X; simpl in *; try congruence.
+  apply (H0 r sv); auto.
+  (*destruct (sis r) eqn: X; simpl in *; try congruence.*)
   rewrite eval_sval_preserved; eauto.
 Qed.
+
+Lemma ok_tr_sis ctx sis si:
+  sis_ok ctx (tr_sis sis si) <-> sis_ok ctx sis.
+Proof.
+  split; intro H; inv H; econstructor; eauto;
+  unfold si_ok, tr_sis in *; simpl in *; intuition.
+  destruct (si r) eqn:EQSI; inv H.
+  generalize dependent s.
+  induction s; simpl.
+  - autodestruct; intros.
+    eapply OK_SREG0; eauto.
+    simpl in H0; congruence.
+  - autodestruct; intros.
+    
+    eapply OK_SREG0; eauto.
+
+
+
+
+
+
+  eapply eval_subst_si_correct in EQSI.
+Admitted.
+(*
+    eapply OK_SREG0; eauto.
+    apply OK_SREG0 in EQ; auto.
+ *)
 
 Lemma tr_sis_correct_pre sis (si: fpasv) ctx rs m
   (SIS: sem_sistate ctx sis rs m)
@@ -1935,7 +1962,7 @@ Lemma tr_sis_correct_pre sis (si: fpasv) ctx rs m
 Proof.
   unfold sis_target, sem_sistate, build_frame, match_si in *; simpl in *.
   simpl; destruct SIS as (PRE&_&REG); intuition eauto.
-  destruct (sis r) eqn: SISr; simpl in *; intuition eauto.
+  (*destruct (sis r) eqn: SISr; simpl in *; intuition eauto.*)
   erewrite REG in *; eauto. congruence.
 Qed.
 
