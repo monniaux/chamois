@@ -424,7 +424,7 @@ Global Opaque fsval_list_proj.
 Local Hint Resolve fsval_list_proj_correct: wlp.
  *)
 
-Fixpoint is_hash_consed sv: ?? bool :=
+Definition is_hash_consed sv: ?? bool :=
   match sv with
   | Sold _ => RET true
   | Sinput _ hc
@@ -432,14 +432,17 @@ Fixpoint is_hash_consed sv: ?? bool :=
   | Sload _ _ _ _ _ hc =>
       DO b <~ phys_eq hc unknown_hid;;
       RET (negb b)
-  end
-with fsval_list_proj sl: ?? bool :=
+  end.
+
+(* TODO remove?
+Definition is_hash_consed_list sl: ?? bool :=
   match sl with
   | Snil hc
   | Scons _ _ hc => 
       DO b <~ phys_eq hc unknown_hid;;
       RET (negb b)
   end.
+ *)
 
 Definition hrs_sreg_get (hrs: ristate) r: ?? sval :=
    match PTree.get r hrs with
@@ -1263,7 +1266,20 @@ Admitted.
 Global Opaque build_liveness_ptree_correct.
 Hint Resolve build_liveness_ptree_correct: wlp.
 
+Definition chk_list_empty {A} (l: list A): ?? unit :=
+  match l with nil => RET tt | _ => FAILWITH "chk_list_empty: non-empty list" end.
+
+Lemma chk_list_empty_correct A l:
+  WHEN @chk_list_empty A l ~> _ THEN
+  l = nil.
+Proof.
+  induction l; wlp_simplify.
+Qed.
+Global Opaque chk_list_empty_correct.
+Hint Resolve chk_list_empty_correct: wlp.
+
 Definition tr_hrs (hrs: ristate) (csi: csasv): ?? ristate :=
+  DO _ <~ chk_list_empty (csi.(BTL_GluingInvariants.seq));;
   DO sreg <~ build_liveness_ptree (Regset.elements csi.(outputs)) (PTree.empty _) hrs;;
   RET
   {| ris_smem := hrs.(ris_smem);
@@ -1285,10 +1301,17 @@ Proof.
   - set (hrs' := {| ris_smem := hrs;
                     ris_input_init := false;
                     ok_rsval := ok_rsval hrs;
-                    ris_sreg := exta |}).
+                    ris_sreg := exta0 |}).
     assert(OK_TR_HRS: ris_ok ctx hrs' <-> ris_ok ctx hrs) by
-    (split; intro H0; inv H0; econstructor; eauto).
-    rewrite OK_TR_HRS, <- OK_EQUIV, ok_tr_sis; reflexivity.
+    (split; intro OK; inv OK; econstructor; eauto).
+    rewrite OK_TR_HRS, <- OK_EQUIV.
+    apply ok_tr_sis; intros r sv PRE HCSI.
+    apply csi_alive_get in HCSI.
+    rewrite H in HCSI; simpl in HCSI.
+    unfold ext in HCSI; rewrite si_gempty in HCSI.
+    rewrite HCSI; simpl; autodestruct.
+    + apply OK_SREG.
+    + simpl; congruence.
   - simpl; auto.
   - intros. exploit build_liveness_ptree_correct; eauto; intros EQR.
     rewrite <- EQR. unfold ris_sreg_get; simpl; auto.

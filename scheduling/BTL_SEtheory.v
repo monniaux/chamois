@@ -237,7 +237,7 @@ Lemma clobbered_compat_matchsi_preserv ge sp rs1 rs2 m1 csi res:
   match_si (Bcctx ge sp rs1 m1) (csi_remove res csi) rs2 ->
   forall v m2, match_si (Bcctx ge sp (rs1#res <- v) m2) csi (rs2#res <- v).
 Proof.
-  intros COMPAT MATCHGI v m2; eapply matchsi_update_m; eauto.
+  intros COMPAT MATCHSI v m2; eapply matchsi_update_m; eauto.
   destruct COMPAT. eapply matchsi_update_r; eauto.
 Qed.
 
@@ -523,12 +523,12 @@ Lemma builtin_arg_opt_map_correct ctx rs m arg varg:
   eval_builtin_sarg ctx m b varg.
 Proof.
   induction 1; simpl; intros sreg b.
-  all: try (intros B MGI; inv B; econstructor; auto; fail).
+  all: try (intros B MSI; inv B; econstructor; auto; fail).
   { autodestruct.
-    intros SREG B MGI. inv B.
-    econstructor. rewrite MGI; eauto. }
+    intros SREG B MSI. inv B.
+    econstructor. rewrite MSI; eauto. }
   all: do 2 autodestruct;
-       intros BMAP2 BMAP1 B MGI; inv B;
+       intros BMAP2 BMAP1 B MSI; inv B;
        econstructor;
        [ eapply IHeval_builtin_arg1; eauto
        | eapply IHeval_builtin_arg2; eauto ].
@@ -542,13 +542,13 @@ Lemma builtin_arg_opt_map_exact arg:
   eval_builtin_arg (cge ctx) (fun r => rs # r) (csp ctx) m arg varg.
 Proof.
   induction arg; simpl; intros sreg b.
-  all: try (intros B ctx rs m varg EVAL MGI; inv B; inv EVAL; econstructor; auto; fail).
+  all: try (intros B ctx rs m varg EVAL MSI; inv B; inv EVAL; econstructor; auto; fail).
   { autodestruct.
-    intros SREG B ctx rs m varg EVAL MGI.
-    inv B; inv EVAL. rewrite MGI in H0; eauto.
+    intros SREG B ctx rs m varg EVAL MSI.
+    inv B; inv EVAL. rewrite MSI in H0; eauto.
     inv H0. econstructor. }
   all: do 2 autodestruct;
-       intros BMAP2 BMAP1 B ctx rs m varg EVAL MGI;
+       intros BMAP2 BMAP1 B ctx rs m varg EVAL MSI;
        inv B; inv EVAL; econstructor;
        [ eapply IHarg1; eauto
        | eapply IHarg2; eauto].
@@ -998,7 +998,7 @@ Lemma eval_bamap_opt_exact ctx m l vargs:
   eval_builtin_args (cge ctx) (fun r : positive => rs # r)
     (csp ctx) m args vargs.
 Proof.
-  induction 1; intros sis rs args LBMAP MGI.
+  induction 1; intros sis rs args LBMAP MSI.
   - destruct args; inv LBMAP.
     + constructor.
     + generalize H0; repeat autodestruct.
@@ -1928,61 +1928,42 @@ Obligation 1.
   rewrite eval_sval_preserved; eauto.
 Qed.
 
-Lemma ok_tr_sis ctx sis si:
-  sis_ok ctx (tr_sis sis si) <-> sis_ok ctx sis.
+Lemma ok_tr_sis ctx sis (si: fpasv)
+  (SI_DONT_TRAP: forall r sv, sis.(si_pre) ctx -> si r = Some sv -> eval_sval ctx (sv_subst sis.(si_smem) sis sv) <> None)
+  : sis_ok ctx (tr_sis sis si) <-> sis_ok ctx sis.
 Proof.
   split; intro H; inv H; econstructor; eauto;
   unfold si_ok, tr_sis in *; simpl in *; intuition.
   destruct (si r) eqn:EQSI; inv H.
-  generalize dependent s.
-  induction s; simpl.
-  - autodestruct; intros.
-    eapply OK_SREG0; eauto.
-    simpl in H0; congruence.
-  - autodestruct; intros.
-    
-    eapply OK_SREG0; eauto.
-
-
-
-
-
-
-  eapply eval_subst_si_correct in EQSI.
-Admitted.
-(*
-    eapply OK_SREG0; eauto.
-    apply OK_SREG0 in EQ; auto.
- *)
+  eapply SI_DONT_TRAP; eauto.
+Qed.
 
 Lemma tr_sis_correct_pre sis (si: fpasv) ctx rs m
   (SIS: sem_sistate ctx sis rs m)
-  (TRIVFRAME: forall r, build_frame sis r)
   : si_pre (tr_sis sis si) ctx.
 Proof.
   unfold sis_target, sem_sistate, build_frame, match_si in *; simpl in *.
   simpl; destruct SIS as (PRE&_&REG); intuition eauto.
-  (*destruct (sis r) eqn: SISr; simpl in *; intuition eauto.*)
   erewrite REG in *; eauto. congruence.
 Qed.
 
 Lemma tr_sis_correct sis (si: fpasv) ctx rs m
   (SIS: sem_sistate ctx sis rs m)
   (TRIVFRAME: forall r, build_frame sis r)
-  (GI_DONT_TRAP: forall r sv, sis.(si_pre) ctx -> si r = Some sv -> eval_sval ctx (sv_subst sis.(si_smem) sis sv) <> None)
+  (SI_DONT_TRAP: forall r sv, sis.(si_pre) ctx -> si r = Some sv -> eval_sval ctx (sv_subst sis.(si_smem) sis sv) <> None)
   : sem_sistate ctx (tr_sis sis si) (eval_subst_si ctx sis si) m 
     /\ match_si (Bcctx (cge ctx) (csp ctx) rs m) si (eval_subst_si ctx sis si).
 Proof.
   exploit (tr_sis_correct_pre sis si); eauto.
   unfold sis_target, sem_sistate, build_frame, match_si in *; simpl in *.
   simpl; destruct SIS as (PRE&MEM&REG); intuition eauto.
-  * destruct (si r) eqn: GIr; simpl in *; try_simplify_someHyps.
+  * destruct (si r) eqn: SIr; simpl in *; try_simplify_someHyps.
     intros; erewrite eval_subst_si_correct; eauto.
     try_simplify_someHyps.
     autodestruct.
-    intros; exploit GI_DONT_TRAP; intuition eauto.
+    intros; exploit SI_DONT_TRAP; intuition eauto.
   * erewrite eval_subst_si_correct; eauto.
-    intros; generalize (GI_DONT_TRAP r sv).
+    intros; generalize (SI_DONT_TRAP r sv).
     exploit (sv_subst_correct ctx sis.(si_smem) sis sv rs); eauto.
     { intros r0; generalize (H1 r0); unfold eval_osv; autodestruct.
       intros; erewrite REG; eauto. }
