@@ -1413,11 +1413,6 @@ Fixpoint tr_hstate (gm: gluemap) hst: ?? rstate :=
   | Rabort => RET Rabort
   end.
 
-(* TODO
- * Ajouter un lemme pour le build_liveness_ptree qui dit que ça produit un état
-   équivalent à la version théorique
- * Voir si le lemme est prouvable
- *)
 Lemma tr_hstate_correct ctx gm hst1_E:
   WHEN tr_hstate gm hst1_E ~> hst1_EI THEN forall st1E sis1 sfv1
   (SOUT: get_soutcome ctx st1E = Some {| _sis := sis1; _sfv := sfv1 |})
@@ -1428,29 +1423,25 @@ Lemma tr_hstate_correct ctx gm hst1_E:
     /\ rst_refines false ctx hst1_EI st1EI.
 Proof.
   unfold tr_hstate; induction hst1_E; wlp_simplify.
-  - 
-    inv REF; inversion RIS. rewrite <- OK_EQUIV in RFV.
+  - inv REF; inversion RIS. rewrite <- OK_EQUIV in RFV.
     destruct rfv.
     all:
       inv H; simpl in *; inv SOUT;
       exploit RFV; auto; clear RFV; intros RFV;
-      inversion RFV; subst; simpl.
-    { exploit tr_hrs_correct; eauto. intros (RIS' & RINIT).
-      eexists; split; econstructor; simpl; auto. }
-    { autodestruct.
-    { exploit tr_hrs_correct; eauto; intros (RIS' & RINIT).
-      eexists; split; econstructor; simpl; auto. try_simplify_someHyps. }
-    all: admit.
-  Admitted. (*
-  - inv H1.
-    destruct (eval_scondition ctx1 cond rargs) as [[]|] eqn:SCOND.
-    + eexists; split; econstructor.
-      inv REFso.
-      * exploit H.
-    + eexists; split.
-      * econstructor. eapply 
-  - inv H; eexists; split; econstructor.
-   *)
+      inversion RFV; subst; simpl;
+      repeat autodestruct;
+      exploit tr_hrs_correct; eauto; intros (RIS' & RINIT);
+      eexists; split; econstructor; simpl; auto; try_simplify_someHyps.
+  - inversion REF; subst.
+    eexists; split; constructor; auto; intros COND;
+    inv SOUT; rewrite <- RCOND, COND in H2;
+    [ exploit H; eauto | exploit H0; eauto ].
+    all:
+      intros (st1EI & TRSS & REF'); simpl in *;
+      (fold (tr_sstate gm ifso) || fold (tr_sstate gm ifnot));
+      rewrite TRSS; auto.
+  - inv REF; eexists; split; econstructor.
+Qed.
 
 End CanonBuilding.
 
