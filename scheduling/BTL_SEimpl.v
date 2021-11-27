@@ -1357,12 +1357,28 @@ Proof.
   - rewrite !PTree.gso; eauto.
 Qed.
 
+Lemma si_dont_trap_correct ctx sis csi r sv:
+  sis_ok ctx sis ->
+  BTL_GluingInvariants.seq csi = [] ->
+  csi r = Some sv ->
+  eval_sval ctx (sv_subst (si_smem sis) sis sv) <> None.
+Proof.
+  intros. 
+  apply csi_alive_get in H1.
+  rewrite H0 in H1; simpl in H1.
+  unfold ext in H1; rewrite si_gempty in H1.
+  rewrite H1; simpl; autodestruct.  + apply OK_SREG; auto.
+  + simpl; congruence.
+Qed.
+Hint Resolve si_dont_trap_correct: core.
+
 Lemma tr_hrs_correct ctx hrs sis csi:
   WHEN tr_hrs hrs csi ~> hrs' THEN forall
   (SOK1: sis_ok ctx sis)
   (RR1: ris_refines ctx hrs sis),
   ris_refines ctx hrs' (tr_sis sis csi)
-  /\ ris_input_init hrs' = false.
+  /\ ris_input_init hrs' = false
+  /\ csi.(BTL_GluingInvariants.seq) = [].
 Proof.
   wlp_simplify; inversion SOK1; inversion RR1; subst.
   apply OK_EQUIV in SOK1 as ROK1.
@@ -1374,13 +1390,7 @@ Proof.
     assert(OK_TR_HRS: ris_ok ctx hrs' <-> ris_ok ctx hrs) by
     (split; intro OK; inv OK; econstructor; eauto).
     rewrite OK_TR_HRS, <- OK_EQUIV.
-    apply ok_tr_sis; intros r sv PRE HCSI.
-    apply csi_alive_get in HCSI.
-    rewrite H0 in HCSI; simpl in HCSI.
-    unfold ext in HCSI; rewrite si_gempty in HCSI.
-    rewrite HCSI; simpl; autodestruct.
-    + apply OK_SREG.
-    + simpl; congruence.
+    apply ok_tr_sis; eauto.
   - simpl; auto.
   - intros; unfold ris_sreg_get, tr_sis, siof.
     exploit build_liveness_ptree_alive_eq; eauto; simpl.
@@ -1413,34 +1423,59 @@ Fixpoint tr_hstate (gm: gluemap) hst: ?? rstate :=
   | Rabort => RET Rabort
   end.
 
+Lemma ok_tr_sis_only_live ctx sis (csi: csasv) sis':
+  sis_ok ctx sis ->
+  tr_sis sis csi = sis' ->
+  BTL_GluingInvariants.seq csi = [] ->
+  sis_ok ctx sis'.
+Proof.
+  intros SOK TRS ONLY_LIVE; rewrite <- (ok_tr_sis ctx sis) in SOK; eauto;
+  inv SOK. econstructor; eauto.
+Qed.
+Hint Resolve ok_tr_sis_only_live: core.
+
 Lemma tr_hstate_correct ctx gm hst1_E:
   WHEN tr_hstate gm hst1_E ~> hst1_EI THEN forall st1E sis1 sfv1
   (SOUT: get_soutcome ctx st1E = Some {| _sis := sis1; _sfv := sfv1 |})
   (SOK : sis_ok ctx sis1)
-  (REF: rst_refines true ctx hst1_E st1E),
+  (REF1E: rst_refines true ctx hst1_E st1E),
   exists st1EI,
     tr_sstate gm st1E = st1EI
-    /\ rst_refines false ctx hst1_EI st1EI.
+    /\ rst_refines false ctx hst1_EI st1EI
+    /\ exists sis1', get_soutcome ctx st1EI = Some {| _sis := sis1'; _sfv := sfv1 |}
+        /\ sis_ok ctx sis1'.
 Proof.
   unfold tr_hstate; induction hst1_E; wlp_simplify.
-  - inv REF; inversion RIS. rewrite <- OK_EQUIV in RFV.
+  - inv REF1E; inversion RIS. rewrite <- OK_EQUIV in RFV.
     destruct rfv.
     all:
       inv H; simpl in *; inv SOUT;
       exploit RFV; auto; clear RFV; intros RFV;
       inversion RFV; subst; simpl;
       repeat autodestruct;
-      exploit tr_hrs_correct; eauto; intros (RIS' & RINIT);
-      eexists; split; econstructor; simpl; auto; try_simplify_someHyps.
-  - inversion REF; subst.
-    eexists; split; constructor; auto; intros COND;
-    inv SOUT; rewrite <- RCOND, COND in H2;
-    [ exploit H; eauto | exploit H0; eauto ].
-    all:
-      intros (st1EI & TRSS & REF'); simpl in *;
-      (fold (tr_sstate gm ifso) || fold (tr_sstate gm ifnot));
-      rewrite TRSS; auto.
-  - inv REF; eexists; split; econstructor.
+      exploit tr_hrs_correct; eauto; intros (RIS' & RINIT & ONLY_LIVE);
+      eexists; split; econstructor;
+      simpl; auto; try_simplify_someHyps.
+  - inversion REF1E; subst.
+    inv SOUT. generalize H2; clear H2; repeat autodestruct; intros;
+    [ apply REFso in RCOND as REF1E1; exploit H; eauto 
+    | apply REFnot in RCOND as REF1E1; exploit H0; eauto ];
+    intros (st1EI & TRSS & REF1EI & (sis1' & SOUT)); simpl in *.
+    + eexists; split; eauto. split.
+      * simpl. econstructor;
+        [ rewrite RCOND, EQ0; auto
+        | rewrite TRSS; auto
+        | intros CONTRA; rewrite RCOND in CONTRA; discriminate ].
+      * exists sis1'; simpl.
+        rewrite EQ0, TRSS; auto.
+    + eexists; split; eauto. split.
+      * simpl. econstructor;
+        [ rewrite RCOND, EQ0; auto
+        | intros CONTRA; try rewrite RCOND in CONTRA; try discriminate
+        | try rewrite TRSS; auto ].
+      * exists sis1'; simpl.
+        rewrite EQ0, TRSS; auto.
+  - inv REF1E; try_simplify_someHyps; congruence.
 Qed.
 
 End CanonBuilding.
@@ -1700,32 +1735,24 @@ Definition simu_check_single (f1 f2: function) (ibf1 ibf2: iblock_info) (gm: glu
   (* comparing the executions *)
   rst_simu_check hst1_EI hst2_IE.
 
-Lemma tr_sstate_csi gm ctx st st' sis sfv
-  (SOUT1 : get_soutcome ctx st = Some {| _sis := sis; _sfv := sfv |})
-  (TRSS : tr_sstate gm st = st')
-  : exists csi, si_sfv gm sfv = Some csi.
-Admitted.
-
 Lemma simu_check_single_correct (f1 f2: function) (ibf1 ibf2: iblock_info) (gm: gluemap) pc:
   WHEN simu_check_single f1 f2 ibf1 ibf2 gm pc ~> _ THEN
   match_sexec_si_ref gm ibf1.(entry) ibf2.(entry) pc. 
 Proof.
   unfold match_sexec_si_ref; wlp_simplify.
   unfold match_sexec_live_ref.
-  intros sis1 sfv1 SOUT1 SOK1.
+  intros sis1 sfv1 SOUT1E SOK1E.
   set (stE := (sexec (entry ibf1) (sis_source (gm pc)))).
   assert (REF1E: rst_refines true ctx exta2 stE) by
   (eapply hrexec_correct1; eauto; wlp_simplify).
   exploit tr_hstate_correct; eauto; wlp_simplify.
-  intros (st1EI & TRSS & REF1EI).
-  exploit tr_sstate_csi; eauto.
-  intros (csi & SISFV).
-  exists csi; split; auto.
-  (* TODO
-   * Ajouter un lemme qui dit que si on a tr_sstate, alors on a si_sfv = Some csi
-   * Faut-il la même chose pour tr_sis ? à voir ... *)
-  admit.
-Admitted.
+  intros (st1EI & TRSS & REF1EI & (sis1' & SOUT1EI & SOK1EI)).
+  exists st1EI; split; auto.
+  exists sis1'; split; auto.
+  inversion SOK1EI; subst; split; auto.
+  eapply rst_simu_correct; eauto.
+  intros; eapply hrexec_correct2; eauto; wlp_simplify.
+Qed.
 Global Opaque simu_check_single.
 Global Hint Resolve simu_check_single_correct: wlp.
 

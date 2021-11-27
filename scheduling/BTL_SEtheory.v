@@ -2036,13 +2036,13 @@ Definition match_sexec_live_ref gm ctx (st1 st2:sstate): Prop :=
   forall sis1 sfv1, 
     get_soutcome ctx st1 = Some (sout sis1 sfv1) -> 
     sis_ok ctx sis1 -> (* TODO move below let in? *)
-    exists csi, si_sfv gm sfv1 = Some csi /\
-    let sis1' := tr_sis sis1 csi in
-    (forall r sv, sis1' r = Some sv -> eval_sval ctx sv <> None) /\
-    exists sis2 sfv2, get_soutcome ctx st2 = Some (sout sis2 sfv2)
-                   /\ (forall r, build_frame sis1' r -> build_frame sis2 r)
-                   /\ sistate_simu ctx sis1' sis2
-                   /\ (forall rs m, sem_sistate ctx sis1' rs m -> sfv_simu ctx sfv1 sfv2)
+    exists st1', tr_sstate gm st1 = st1'
+      /\ exists sis1', get_soutcome ctx st1' = Some (sout sis1' sfv1)
+          /\ (forall r sv, sis1' r = Some sv -> eval_sval ctx sv <> None)
+          /\ exists sis2 sfv2, get_soutcome ctx st2 = Some (sout sis2 sfv2)
+              /\ (forall r, build_frame sis1' r -> build_frame sis2 r)
+              /\ sistate_simu ctx sis1' sis2
+              /\ (forall rs m, sem_sistate ctx sis1' rs m -> sfv_simu ctx sfv1 sfv2)
   .
 
 (* Symbolic simulation modulo abstract symbolic invariants *)
