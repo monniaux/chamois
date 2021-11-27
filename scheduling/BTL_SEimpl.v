@@ -1300,7 +1300,8 @@ Definition tr_hrs (hrs: ristate) (csi: csasv): ?? ristate :=
      ris_sreg := sreg
   |}.
 
-Lemma build_alive_notIn l: forall subst1 subst2 r s,
+(* TODO Move those in theory or in gluinginvariants *)
+Lemma build_alive_nofail l: forall subst1 subst2 r s,
   build_alive subst1 l r = None ->
   build_alive subst2 l r = Some s ->
   False.
@@ -1309,6 +1310,20 @@ Proof.
   destruct (Pos.eq_dec a r); subst; unfold si_apply in *.
   + rewrite PTree.gss in *; congruence.
   + rewrite PTree.gso in *; auto. eapply IHl; eauto.
+Qed.
+
+Lemma build_alive_sv_subst l: forall ctx (sis: sistate) r s1 s2,
+  build_alive (ext si_empty) l r = Some s1 ->
+  build_alive (ext sis) l r = Some s2 ->
+  eval_sval ctx s2 = eval_sval ctx (sv_subst (si_smem sis) sis s1).
+Proof.
+  induction l; simpl; intros until s2.
+  - rewrite si_gempty; discriminate.
+  - unfold si_apply, ext, si_empty.
+    destruct (Pos.eq_dec a r); subst.
+    + rewrite !PTree.gss, PTree.gempty.
+      intros H1 H2; inv H1. simpl; autodestruct.
+    + rewrite !PTree.gso; eauto.
 Qed.
 
 Lemma tr_hrs_correct ctx hrs sis csi:
@@ -1338,32 +1353,19 @@ Proof.
   - simpl; auto.
   - intros; unfold ris_sreg_get, tr_sis, siof.
     erewrite H0; eauto; simpl.
-    rewrite H; simpl; split.
-    all:
-      autodestruct; intros BA1 _;
-      autodestruct; intros BA2;
-      exploit build_alive_notIn; eauto;
-      contradiction.
+    rewrite H; simpl.
+    split;
+    autodestruct; intros BA1 _;
+    autodestruct; intros BA2;
+    exploit build_alive_nofail; eauto;
+    contradiction.
   - intros; unfold ris_sreg_get, tr_sis, siof.
     erewrite H0; eauto; simpl.
     rewrite H; simpl.
     repeat autodestruct; simpl;
-    try (intros; exploit build_alive_notIn; eauto; contradiction; fail).
-    intros BA1 BA2. destruct (sis r) eqn:EQR.
-Admitted.
-    (*
-    split; intros XOK2; inversion XOK2;
-    inversion ROK1;
-    [ econstructor; simpl; intuition | econstructor ].
-    + simpl in *.
-    + inv H4. unfold si_ok in OK_SREG0.
-      rewrite <- H3 in H0.
-      destruct (sis r) eqn:EQR.
-      * specialize (OK_SREG0 r s); intuition.
-      * try_simplify_someHyps.
-    + rewrite <- OK_EQUIV in OK.
-    repeat simpl; econstructor.
- *)
+    try (intros; exploit build_alive_nofail; eauto; contradiction; fail).
+    intros BA1 BA2. eapply build_alive_sv_subst; eauto.
+Qed.
 Global Opaque tr_hrs.
 
 Fixpoint tr_hstate (gm: gluemap) hst: ?? rstate :=
