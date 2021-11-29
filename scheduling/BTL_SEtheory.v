@@ -68,9 +68,9 @@ with eval_smem ctx (sm: smem): option mem :=
 
 (** The symbolic memory preserves predicate Mem.valid_pointer with respect to initial memory. 
     Hence, arithmetic operations and Boolean conditions do not depend on the current memory of the block
-   (their semantics only depends on the initial memory of the block).
+    (their semantics only depends on the initial memory of the block).
 
-   The correctness of this idea is proved on lemmas [sexec_op_correct] and [eval_scondition_eq].
+    The correctness of this idea is proved on lemmas [sexec_op_correct] and [eval_scondition_eq].
 *)
 Lemma valid_pointer_preserv ctx sm:
   forall m b ofs, eval_smem ctx sm = Some m -> Mem.valid_pointer (cm0 ctx) b ofs = Mem.valid_pointer m b ofs.
@@ -81,22 +81,7 @@ Proof.
 Qed.
 Local Hint Resolve valid_pointer_preserv: core.
 
-(* TODO: is it still useful ? *)
-Fixpoint list_sval_inj (l: list sval): list_sval :=
-  match l with
-  | nil => fSnil
-  | v::l => fScons v (list_sval_inj l)
-  end.
-
-Lemma eval_list_sval_inj ctx l (sreg: reg -> sval) rs: 
-  (forall r : reg, eval_sval ctx (sreg r) = Some (rs # r)) ->
-  eval_list_sval ctx (list_sval_inj (map sreg l)) = Some (rs ## l).
-Proof.
-  intros H; induction l as [|r l]; simpl; repeat autodestruct; auto.
-Qed.
-
-(** The semantics of SIs.
-*)
+(** The semantics of SIs. *)
 
 Definition match_si ctx (si: reg -> option sval) (rs: regset): Prop :=
   forall r sv, si r=Some sv -> eval_sval ctx sv = Some (rs#r).
@@ -131,7 +116,6 @@ Proof.
   rewrite PTree.gmap; unfold option_map.
   try_simplify_someHyps.
 Qed.
-
 
 Local Hint Unfold match_si: core.
 
@@ -250,7 +234,6 @@ Notation "'alive' o" := (o = None -> False) (at level 0).
 End AliveNotation.
 Import AliveNotation.
 
-
 Definition build_frame {A} (si: reg -> option A) (r: reg): Prop := alive (si r).
 
 Lemma build_frame_intro {A} (si: reg -> option A) r sv: si r = Some sv -> build_frame si r.
@@ -363,7 +346,6 @@ Lemma eqlive_states_refl s: eqlive_states s s.
 Proof.
   induction s; simpl; econstructor; auto.
 Qed.
-
 
 Lemma eqlive_stackframes_trans stf1 stf2:
   eqlive_stackframes stf1 stf2 ->
@@ -591,7 +573,6 @@ Proof.
     eapply eval_builtin_sarg_exact; eauto.
 Qed.
 
-(* TODO cleanup things about builtins *)
 Fixpoint eval_builtin_sval ctx bsv :=
   match bsv with
   | BA sv => SOME v <- eval_sval ctx sv IN Some (BA v)
@@ -629,31 +610,31 @@ Proof.
 Qed.
 
 Lemma eval_builtin_sval_arg ctx bs:
-   forall ba m v, 
-   eval_builtin_sval ctx bs = Some ba ->
-   eval_builtin_arg (cge ctx) (fun id => id) (csp ctx) m ba v ->
-   eval_builtin_sarg ctx m bs v.
+  forall ba m v, 
+  eval_builtin_sval ctx bs = Some ba ->
+  eval_builtin_arg (cge ctx) (fun id => id) (csp ctx) m ba v ->
+  eval_builtin_sarg ctx m bs v.
 Proof.
-   induction bs; simpl; 
-   try (intros ba m v H; inversion H; subst; clear H;
-        intros H; inversion H; subst;
-        econstructor; auto; fail).
-   - intros ba m v; destruct (eval_sval _ _) eqn: SV;
-     intros H; inversion H; subst; clear H.
-     intros H; inversion H; subst.
-     econstructor; auto.
-   - intros ba m v. 
-     destruct (eval_builtin_sval _ bs1) eqn: SV1; try congruence.
-     destruct (eval_builtin_sval _ bs2) eqn: SV2; try congruence.
-     intros H; inversion H; subst; clear H.
-     intros H; inversion H; subst.
-     econstructor; eauto.
-   - intros ba m v. 
-     destruct (eval_builtin_sval _ bs1) eqn: SV1; try congruence.
-     destruct (eval_builtin_sval _ bs2) eqn: SV2; try congruence.
-     intros H; inversion H; subst; clear H.
-     intros H; inversion H; subst.
-     econstructor; eauto.
+  induction bs; simpl; 
+  try (intros ba m v H; inversion H; subst; clear H;
+       intros H; inversion H; subst;
+       econstructor; auto; fail).
+  - intros ba m v; destruct (eval_sval _ _) eqn: SV;
+    intros H; inversion H; subst; clear H.
+    intros H; inversion H; subst.
+    econstructor; auto.
+  - intros ba m v. 
+    destruct (eval_builtin_sval _ bs1) eqn: SV1; try congruence.
+    destruct (eval_builtin_sval _ bs2) eqn: SV2; try congruence.
+    intros H; inversion H; subst; clear H.
+    intros H; inversion H; subst.
+    econstructor; eauto.
+  - intros ba m v. 
+    destruct (eval_builtin_sval _ bs1) eqn: SV1; try congruence.
+    destruct (eval_builtin_sval _ bs2) eqn: SV2; try congruence.
+    intros H; inversion H; subst; clear H.
+    intros H; inversion H; subst.
+    econstructor; eauto.
 Qed.
 
 Lemma eval_builtin_sarg_sval ctx m v: forall bs,
@@ -792,7 +773,6 @@ Inductive sem_sfval ctx stk: sfval -> regset -> mem -> trace -> state -> Prop :=
         E0 (State stk (cf ctx) (csp ctx) pc' rs m)
 .
 
-
 (** * Preservation properties under a [simu_proof_context] *)
 
 Record simu_proof_context := Sctx {
@@ -917,7 +897,6 @@ Proof.
 Qed.
 
 End SymbValPreserved.
-
 
 (* Syntax and Semantics of symbolic internal states *)
 (* [si_pre] is a precondition on initial context *)
@@ -1766,18 +1745,6 @@ Proof.
     inversion SEXEC.
 Qed.
 
-(** * High-Level specification of the symbolic simulation test as predicate [match_sexec] *)
-
-(* NOTE: we need to mix semantical simulation and syntactic definition on [sfval] in order to abstract 
-         the [match_states] of BTL_BlockSimulation.
-
-  Indeed, the [match_states] involves [match_function] in [match_stackframe].
-  And, here, we aim to define a notion of simulation for defining [match_function].
-
-  A syntactic definition of the simulation on [sfval] avoids the circularity issue.
-
-*)
-
 Inductive optsv_simu ctx: (option sval) -> (option sval) -> Prop :=
   | Ssome_simu sv1 sv2
       (SIMU: eval_sval ctx sv1 = eval_sval ctx sv2)
@@ -2023,6 +1990,17 @@ Fixpoint tr_sstate (gm: gluemap) st: sstate :=
 (* Symbolic simulation modulo live registers
 *)
 
+(** * High-Level specification of the symbolic simulation test as predicate [match_sexec] *)
+
+(* NOTE: we need to mix semantical simulation and syntactic definition on [sfval] in order to abstract 
+         the [match_states] of BTL_BlockSimulation.
+
+  Indeed, the [match_states] involves [match_function] in [match_stackframe].
+  And, here, we aim to define a notion of simulation for defining [match_function].
+
+  A syntactic definition of the simulation on [sfval] avoids the circularity issue.
+
+*)
 Definition symb_exec_ok ctx st sis sfv :=
   get_soutcome ctx st = Some (sout sis sfv) /\ sis_ok ctx sis.
 
