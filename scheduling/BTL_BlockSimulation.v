@@ -17,7 +17,7 @@ Record match_function (f1 f2: BTL.function) : Prop := {
   preserv_entrypoint: fn_entrypoint f1 = fn_entrypoint f2;
   trivial_glueinv_entrypoint: only_liveness (f2.(fn_gm) (fn_entrypoint f1));
   match_sexec_ok: forall pc ib1, (fn_code f1)!pc = Some ib1 ->
-                    exists ib2, (fn_code f2)!pc = Some ib2 /\ match_sexec_si f2.(fn_gm) (entry ib1) (entry ib2) pc;
+                    exists ib2, (fn_code f2)!pc = Some ib2 /\ instantiate_context match_sexec_si f2.(fn_gm) (entry ib1) (entry ib2) pc;
 }.
 
 Inductive match_fundef: fundef -> fundef -> Prop :=
@@ -111,7 +111,7 @@ Definition transf_function (f: BTL.function) :=
 Lemma check_symbolic_simu_rec_correct lpc: forall f1 f2 x gm,
   check_symbolic_simu_rec f1 f2 lpc gm = OK x ->
   forall pc ib1, (fn_code f1)!pc = Some ib1 /\ In pc lpc ->
-       exists ib2, (fn_code f2)!pc = Some ib2 /\ match_sexec_si gm (entry ib1) (entry ib2) pc.
+       exists ib2, (fn_code f2)!pc = Some ib2 /\ instantiate_context match_sexec_si gm (entry ib1) (entry ib2) pc.
 Proof.
 Admitted. (*
   induction lpc; simpl; intros f1 f2 x si X pc ib1 (PC & HIN); try contradiction.
@@ -126,7 +126,7 @@ Qed.
 Lemma check_symbolic_simu_correct x f1 f2 gm:
   check_symbolic_simu f1 f2 gm = OK x ->
   forall pc ib1, (fn_code f1)!pc = Some ib1 ->
-       exists ib2, (fn_code f2)!pc = Some ib2 /\ match_sexec_si gm (entry ib1) (entry ib2) pc.
+       exists ib2, (fn_code f2)!pc = Some ib2 /\ instantiate_context match_sexec_si gm (entry ib1) (entry ib2) pc.
 Proof.
   unfold check_symbolic_simu; intros X pc ib1 PC.
   eapply check_symbolic_simu_rec_correct; intuition eauto.

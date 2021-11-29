@@ -925,7 +925,7 @@ Record sistate :=
   { si_pre: iblock_common_context -> Prop;
     si_sreg:> reg -> option sval;
     si_smem: smem;
-    si_pre_preserved: forall pctx, si_pre (bcctx1 pctx) -> si_pre (bcctx2 pctx)
+    si_pre_preserved: forall pctx, si_pre (bcctx1 pctx) <-> si_pre (bcctx2 pctx)
   }.
 Local Hint Resolve si_pre_preserved match_si_preserved: core.
 
@@ -940,6 +940,7 @@ Lemma sem_sistate_preserved ctx sis rs m:
   sem_sistate (bcctx1 ctx) sis rs m -> sem_sistate (bcctx2 ctx) sis rs m.
 Proof.
    intros (PRE & MEM & REG); repeat split; eauto.
+   apply si_pre_preserved; auto.
    erewrite <- smem_eval_preserved; eauto.
 Qed.
 
@@ -1151,7 +1152,8 @@ Qed.
 Program Definition sis_source si: sistate 
  := {| si_pre:= si_ok si ; si_sreg:= fun r => Some (fSinput r); si_smem:= fSinit |}.
 Obligation 1.
-  unfold si_ok in *. intros; erewrite <- eval_sval_preserved; eauto.
+  unfold si_ok in *. split; intros;
+  erewrite <- eval_sval_preserved || erewrite eval_sval_preserved; eauto.
 Qed.
 
 Lemma sis_source_correct si ctx:
@@ -1167,7 +1169,9 @@ Program Definition set_sreg (r:reg) (sv:sval) (sis:sistate): sistate :=
      si_sreg:=fun y => if Pos.eq_dec r y then Some sv else sis y;
      si_smem:= sis.(si_smem)|}.
 Obligation 1.
-  intuition eauto. exploit H; eauto. rewrite eval_sval_preserved. auto.
+  intuition eauto;
+  try (rewrite eval_sval_preserved in H2 || rewrite <- eval_sval_preserved in H2);
+  try apply si_pre_preserved; eauto.
 Qed.
 
 Lemma set_sreg_correct ctx dst sv sis (rs rs': regset) m:
@@ -1263,7 +1267,9 @@ Program Definition set_smem (sm:smem) (sis:sistate): sistate :=
      si_sreg:= sis.(si_sreg);
      si_smem:= sm |}.
 Obligation 1.
-  intuition eauto. rewrite smem_eval_preserved in *; congruence.
+  intuition eauto;
+  try (rewrite smem_eval_preserved in H || rewrite <- smem_eval_preserved in H; congruence);
+  try apply si_pre_preserved; eauto.
 Qed.
 
 Lemma set_smem_correct ctx sm sis rs m m':
@@ -1823,6 +1829,15 @@ Record sis_ok ctx (sis: sistate): Prop := {
   OK_SREG: si_ok sis ctx
 }.
 
+Lemma sis_ok_preserved ctx sis:
+  sis_ok (bcctx1 ctx) sis <-> sis_ok (bcctx2 ctx) sis.
+Proof.
+  split; intros H; inv H; econstructor;
+  try (apply si_pre_preserved; auto);
+  try (rewrite smem_eval_preserved in * || rewrite <- smem_eval_preserved; auto);
+  unfold si_ok in *; intros; rewrite eval_sval_preserved || rewrite <- eval_sval_preserved; eauto.
+Qed.
+
 Lemma sem_sis_ok ctx sis rs m:
   sem_sistate ctx sis rs m ->  sis_ok ctx sis.
 Proof.
@@ -1835,6 +1850,7 @@ Program Definition sis_target (si: fpasv): sistate :=
      si_sreg := si;
      si_smem := fSinit 
 |}.
+Obligation 1. intuition. Qed.
 
 Lemma sis_target_correct ctx (si: fpasv) rs:
   match_si ctx si rs ->
@@ -1922,10 +1938,9 @@ Program Definition tr_sis (sis: sistate) (si: fpasv): sistate :=
      si_sreg := fun r => SOME sv <- si r IN Some (sv_subst sis.(si_smem) sis sv); 
      si_smem := sis.(si_smem) |}.
 Obligation 1.
-  intuition eauto.
-  apply (H0 r sv); auto.
-  (*destruct (sis r) eqn: X; simpl in *; try congruence.*)
-  rewrite eval_sval_preserved; eauto.
+  intuition eauto;
+  try (rewrite eval_sval_preserved in H2 || rewrite <- eval_sval_preserved in H2; eauto);
+  try (apply si_pre_preserved; auto).
 Qed.
 
 Lemma ok_tr_sis ctx sis (si: fpasv)
@@ -2007,63 +2022,69 @@ Fixpoint tr_sstate (gm: gluemap) st: sstate :=
 
 (* Symbolic simulation modulo live registers
 *)
+
+Definition symb_exec_ok ctx st sis sfv :=
+  get_soutcome ctx st = Some (sout sis sfv) /\ sis_ok ctx sis.
+
 Definition match_sexec_live ctx (st1 st2:sstate): Prop :=
-  forall sis1 sfv1, 
-    get_soutcome ctx st1 = Some (sout sis1 sfv1) -> 
-    sis_ok ctx sis1 ->
-    
+  forall sis1 sfv1, symb_exec_ok ctx st1 sis1 sfv1 ->
     exists sis2 sfv2, get_soutcome ctx st2 = Some (sout sis2 sfv2)
                    /\ (forall r, build_frame sis1 r -> build_frame sis2 r)
                    /\ sistate_simu ctx sis1 sis2
                    /\ (forall rs m, sem_sistate ctx sis1 rs m -> sfv_simu ctx sfv1 sfv2)
   .
 
-Fixpoint trss_ok st :=
+Fixpoint trss_ok ctx st :=
   st <> Sabort /\
   match st with
-  | Sfinal sis _ => forall ctx r sv, sis.(si_pre) ctx -> sis r = Some sv -> eval_sval ctx sv <> None  
-  | Scond cond args ifso ifnot => trss_ok ifso /\ trss_ok ifnot
+  | Sfinal sis _ => forall r sv, sis.(si_pre) ctx -> sis r = Some sv -> eval_sval ctx sv <> None  
+  | Scond cond args ifso ifnot =>
+      match eval_scondition ctx cond args with
+      | Some true => trss_ok ctx ifso
+      | Some false => trss_ok ctx ifnot
+      | None => False
+      end
   | _ => True
   end.
 
 (* Symbolic simulation modulo abstract symbolic invariants *)
-Definition match_sexec_si gm ib1 ib2 pc: Prop := forall ctx,
-  let st1 := tr_sstate gm (sexec ib1 (sis_source (gm pc))) in
-  trss_ok st1 /\
-  match_sexec_live ctx st1 (sexec ib2 (sis_target (gm pc))).
+Definition match_sexec_si ctx (gm: gluemap) ib1 ib2 pc: Prop := forall sis1E sfv1E,
+  let st1E := sexec ib1 (sis_source (gm pc)) in
+  symb_exec_ok (bcctx1 ctx) st1E sis1E sfv1E ->
+  let st1EI := tr_sstate gm st1E in
+  trss_ok (bcctx1 ctx) st1EI /\
+  match_sexec_live (bcctx2 ctx) st1EI (sexec ib2 (sis_target (gm pc))).
 
-Definition match_sexec_live_ref gm ctx (st1 st2:sstate): Prop :=
-  forall sis1 sfv1, 
-    get_soutcome ctx st1 = Some (sout sis1 sfv1) -> 
-    sis_ok ctx sis1 -> (* TODO move below let in? *)
-    exists st1', tr_sstate gm st1 = st1'
-      /\ exists sis1', get_soutcome ctx st1' = Some (sout sis1' sfv1)
-          /\ (forall r sv, sis1' r = Some sv -> eval_sval ctx sv <> None)
-          /\ exists sis2 sfv2, get_soutcome ctx st2 = Some (sout sis2 sfv2)
+Definition match_sexec_live_ref ctx gm (st1 st2:sstate): Prop :=
+  forall sis1 sfv1,
+  symb_exec_ok (bcctx1 ctx) st1 sis1 sfv1 ->
+    exists st1', tr_sstate gm st1 = st1' /\ trss_ok (bcctx1 ctx) st1'
+      /\ exists sis1', get_soutcome (bcctx2 ctx) st1' = Some (sout sis1' sfv1)
+          /\ (forall r sv, sis1' r = Some sv -> eval_sval (bcctx1 ctx) sv <> None)
+          /\ exists sis2 sfv2, get_soutcome (bcctx2 ctx) st2 = Some (sout sis2 sfv2)
               /\ (forall r, build_frame sis1' r -> build_frame sis2 r)
-              /\ sistate_simu ctx sis1' sis2
-              /\ (forall rs m, sem_sistate ctx sis1' rs m -> sfv_simu ctx sfv1 sfv2)
+              /\ sistate_simu (bcctx2 ctx) sis1' sis2
+              /\ (forall rs m, sem_sistate (bcctx2 ctx) sis1' rs m -> sfv_simu (bcctx2 ctx) sfv1 sfv2)
   .
 
 (* Symbolic simulation modulo abstract symbolic invariants *)
-Definition match_sexec_si_ref gm ib1 ib2 pc: Prop := forall ctx,
-  match_sexec_live_ref gm ctx (sexec ib1 (sis_source (gm pc))) (sexec ib2 (sis_target (gm pc))).
+Definition match_sexec_si_ref ctx gm ib1 ib2 pc: Prop :=
+  match_sexec_live_ref ctx gm (sexec ib1 (sis_source (gm pc))) (sexec ib2 (sis_target (gm pc))).
 
-Theorem match_sexec_si_ref_imp gm ib1 ib2 pc:
-  match_sexec_si_ref gm ib1 ib2 pc ->
-  match_sexec_si gm ib1 ib2 pc.
+Definition instantiate_context (P: simu_proof_context -> gluemap -> iblock -> iblock -> node -> Prop)
+  gm ib1 ib2 pc: Prop := forall ctx, P ctx gm ib1 ib2 pc.
+
+Theorem match_sexec_si_ref_imp ctx gm ib1 ib2 pc:
+  match_sexec_si_ref ctx gm ib1 ib2 pc ->
+  match_sexec_si ctx gm ib1 ib2 pc.
 Proof.
-  unfold match_sexec_si_ref, match_sexec_si, match_sexec_live_ref.
-  induction (sexec ib1 (sis_source (gm pc))).
-  - simpl; intros.
-Admitted.
-(*
-  2: { simpl; intros SES ctx.
-       specialize (SES ctx).
-       destruct (eval_scondition ctx _ _) eqn:SCOND.
-       2: { intuition.
-       - exploit 
-       - 
-  intros SES; exploit SES.
-  intuition.
-   - *)
+  unfold match_sexec_si_ref, match_sexec_si, match_sexec_live_ref, match_sexec_live, symb_exec_ok.
+  intros SES sis1E sfv1E (SOUT1E & SOK1E).
+  exploit SES; eauto. intros (st1EI & TRSS & TRSS_OK & sis1EI & SOUT1EI & SI_DONT_TRAP & sis2 & sfv2 & SOUT2 & BUILDF & SSIMU & SEMSIS).
+  split.
+  - intuition subst; auto.
+  - intros sis1EI' sfv1E' (SOUT1EI' & SOK1EI).
+    exists sis2; exists sfv2; split; auto.
+    rewrite <- TRSS in SOUT1EI. rewrite SOUT1EI in SOUT1EI'; inv SOUT1EI'.
+    split; auto.
+Qed.

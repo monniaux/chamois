@@ -58,6 +58,22 @@ Record ris_ok ctx (ris: ristate) : Prop := {
 Local Hint Resolve OK_RMEM OK_RREG: core.
 Local Hint Constructors ris_ok: core.
 
+Lemma ris_ok_preserved ctx ris:
+  ris_ok (bcctx1 ctx) ris <-> ris_ok (bcctx2 ctx) ris.
+Proof.
+  split; intros H; inv H; econstructor; eauto;
+  try (rewrite smem_eval_preserved in *; auto);
+  try (intros; (rewrite eval_sval_preserved || rewrite <- eval_sval_preserved); auto).
+Qed.
+
+Ltac simplify_ctx :=
+  try erewrite <- !sis_ok_preserved in *;
+  try erewrite <- !ris_ok_preserved in *;
+  try erewrite <- !smem_eval_preserved in *;
+  try erewrite <- !eval_sval_preserved in *;
+  try erewrite <- !eval_scondition_preserved in *;
+  try erewrite <- !si_pre_preserved in *.
+
 (**
    NOTE that this refinement relation *cannot* be decomposed into a abstraction function of type 
    ristate -> sistate & an equivalence relation on istate.
@@ -93,6 +109,15 @@ Local Hint Resolve OK_EQUIV MEM_EQ REG_EQ: core.
 Local Hint Constructors ris_refines: core.
 Local Hint Unfold build_frame: core.
 Local Hint Resolve build_frame_intro: core.
+
+Lemma ris_refines_preserved ctx ris sis:
+  ris_refines (bcctx1 ctx) ris sis <-> ris_refines (bcctx2 ctx) ris sis.
+Proof.
+  intuition; econstructor; inv H; simplify_ctx; auto.
+  all:
+    intros H r; specialize REG_EQ0 with r; apply REG_EQ0 in H;
+    unfold eval_osv in *; intros; repeat autodestruct; simplify_ctx; auto.
+Qed.
 
 (** * Properties of the (abstract) operators involved in symbolic execution *)
 
@@ -133,6 +158,12 @@ Inductive rsvident_refines ctx: (sval + ident) -> (sval + ident) -> Prop :=
      :rsvident_refines ctx (inr id1) (inr id2)
   .
 
+Lemma rsvident_refines_preserved ctx rvos ros:
+  rsvident_refines (bcctx1 ctx) rvos ros <-> rsvident_refines (bcctx2 ctx) rvos ros.
+Proof.
+  split; intros H; inv H; econstructor; simplify_ctx; eauto.
+Qed.
+
 Inductive optrsv_refines ctx: (option sval) -> (option sval) -> Prop :=
   | RefSome rsv sv
      (REF:eval_sval ctx rsv = eval_sval ctx sv)
@@ -163,6 +194,18 @@ Inductive rfv_refines ctx: sfval -> sfval -> Prop :=
       (OPT:optrsv_refines ctx orsv osv)
       :rfv_refines ctx (Sreturn orsv) (Sreturn osv)
 .
+
+Lemma rfv_refines_preserved ctx sfv1 sfv2:
+  rfv_refines (bcctx1 ctx) sfv1 sfv2 <-> rfv_refines (bcctx2 ctx) sfv1 sfv2.
+Proof.
+  split; intros H; inv H; econstructor; eauto;
+  unfold bargs_refines in *;
+  try (apply rsvident_refines_preserved; auto);
+  try (rewrite !list_sval_eval_preserved in *; auto);
+  try (rewrite !eval_list_builtin_sval_preserved in *; auto);
+  try (inv OPT; econstructor);
+  simplify_ctx; auto.
+Qed.
 
 (* refinement of (symbolic) state *)
 Inductive rstate :=
@@ -259,6 +302,17 @@ Inductive rst_refines (input_init: bool) ctx: rstate -> sstate -> Prop :=
   | Refabort
       : rst_refines input_init ctx Rabort Sabort
   .
+
+Lemma rst_refines_trsis_final_preserved ctx csi sis1 sis2 sfv1 sfv2:
+  rfv_refines (bcctx1 ctx) sfv1 sfv2 ->
+  ris_refines (bcctx2 ctx) sis1 (tr_sis sis2 csi) ->
+  ris_input_init sis1 = false ->
+  rst_refines false (bcctx2 ctx) (Rfinal sis1 sfv1) (Sfinal (tr_sis sis2 csi) sfv2).
+Proof.
+  econstructor; eauto.
+  intros; apply rfv_refines_preserved; auto.
+Qed.
+Hint Resolve rst_refines_trsis_final_preserved: core.
 
 Record ris_simu ris1 ris2: Prop := {
   SIMU_FAILS: forall sv, List.In sv ris2.(ok_rsval) -> List.In sv ris1.(ok_rsval);
@@ -555,7 +609,8 @@ Lemma rst_simu_correct b1 b2 ctx rst1 rst2 st1 st2
    (REF2: forall ris rfv, get_routcome ctx rst2 = Some (rout ris rfv) -> ris_ok ctx ris -> rst_refines b2 ctx rst2 st2)
    :match_sexec_live ctx st1 st2.
 Proof.
-  intros sis1 sfv1 SOUT OK1.
+  unfold match_sexec_live.
+  intros sis1 sfv1 (SOUT & OK1).
   exploit REF1; eauto.
   clear REF1; intros REF1.
   exploit rst_refines_outcome_okpreserv; eauto. clear REF1 SOUT.
