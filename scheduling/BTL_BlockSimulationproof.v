@@ -252,19 +252,14 @@ Qed.
 Lemma trss_ok_nofail sis si rs m
   (SIS : sem_sistate (bcctx1 ctx) sis rs m)
   (LIVEOK : forall r : reg, True -> build_frame sis r)
-  (TRSS_OK : forall (r : reg) (sv : sval),
-            si_pre (tr_sis sis si) (bcctx1 ctx) ->
-            tr_sis sis si r = Some sv -> eval_sval (bcctx1 ctx) sv <> None):
-  forall (r : positive) (sv : sval),
+  (TRSOK : sis_ok (bcctx1 ctx) (tr_sis sis si))
+  : forall (r : positive) (sv : sval),
   si_pre sis (bcctx1 ctx) ->
   si r = Some sv ->
   eval_sval (bcctx1 ctx) (sv_subst (si_smem sis) sis sv) <> None.
 Proof.
-  destruct SIS as (PRE&_&REG); simpl in *.
-  intro r0; intros. eapply TRSS_OK; intuition try_simplify_someHyps.
-  destruct (sis r) eqn:CONTRA; simpl in *; try_simplify_someHyps.
-  intros; rewrite (REG r) in *; congruence.
-  (*- destruct (LIVEOK r); eauto.*)
+  destruct SIS as (PRE&_&REG); simpl in *; inv TRSOK.
+  intros. eapply OK_SREG; simpl. rewrite H0; reflexivity.
 Qed.
 
 Local Hint Resolve test_clobberable_correct test_csifreem_correct trss_ok_nofail: core.
@@ -283,8 +278,8 @@ Proof.
   unfold triv_frame in *.
   induction SST; simpl in *; intros.
   - (* Sfinal *)
-    inv TRSS; autodestruct; inv TRSS_OK; try congruence; inv SFV;
-    intros SISFV; inv SISFV; rename H0 into TRSS_OK; rename H into NOFAIL.
+    inv TRSS; autodestruct; destruct TRSS_OK as (sis' & sfv' & SOUT & TRSOK);
+    simpl in SOUT; inv SOUT. inv SFV; intros SISFV; inv SISFV.
     + (* goto *)
       exploit (tr_sis_correct sis (fn_gm f2 pc) (bcctx1 ctx)); eauto.
       intros (SEM & MATCH).
@@ -305,7 +300,7 @@ Proof.
            { destruct osv; eauto. simpl; rewrite <- eval_sval_preserved; eauto. }
       * simpl; repeat (econstructor; eauto).
     + (* call *)
-      generalize H4; autodestruct; inv H4.
+      generalize H2; autodestruct; inv H2.
       exploit (tr_sis_correct sis (csi_remove res (fn_gm f2 pc)) (bcctx1 ctx)); eauto.
       intros (SEM & MATCH).
       exploit sfind_function_ctx_preserved; eauto.
@@ -338,7 +333,7 @@ Proof.
         simpl; repeat (econstructor; eauto).
     + (* builtin *)
       destruct (reg_builtin_res res) eqn:EQBR.
-      all: generalize H4; autodestruct; inv H4; intros.
+      all: generalize H2; autodestruct; inv H2; intros.
       { exploit (tr_sis_correct sis (csi_remove r (fn_gm f2 pc)) (bcctx1 ctx)); eauto.
         intros (SEM & MATCH); eexists; split.
         * eapply sem_Sfinal with (rs:=(eval_subst_si (bcctx1 ctx) sis (csi_remove r (fn_gm f2 pc)))); simpl; eauto.
@@ -393,9 +388,9 @@ Proof.
            unfold build_frame. try_simplify_someHyps.
  *)
   - (* Scond *)
-    inv TRSS; destruct TRSS_OK as (NOFAIL & TRSS_COND).
-    destruct b eqn:EQB; rewrite SEVAL in TRSS_COND;
-    exploit IHSST; eauto; intros (sEI & SST_SO & MS_SO); eexists; split; eauto.
+    inv TRSS; destruct TRSS_OK as (sis & sfv & SOUT & TRSOK); inv SOUT.
+    destruct b eqn:EQB; rewrite SEVAL in H0; exploit IHSST; unfold trss_ok;
+    eauto; intros (sEI & SST_SO & MS_SO); eexists; split; eauto.
     all: eapply sem_Scond with (b:=b); rewrite EQB; simpl; eauto;
          rewrite <- eval_scondition_preserved; simpl; eauto.
 Qed.

@@ -171,15 +171,15 @@ Definition ir_subst(subst: reg -> sval) ir: sval :=
 
 (** operations in invariant *)
 Inductive root_op: Type :=
-| Rop (op: operation)
-| Rload (trap: trapping_mode) (chunk: memory_chunk) (addr: addressing)
-.
+  | Rop (op: operation)
+  | Rload (trap: trapping_mode) (chunk: memory_chunk) (addr: addressing)
+  .
 
 (** values in invariant *)
 Inductive ival: Type :=
- | Ireg (ir: ireg)
- | Iop (rop: root_op) (args: list ireg)
- .
+  | Ireg (ir: ireg)
+  | Iop (rop: root_op) (args: list ireg)
+  .
 
 Fixpoint lsvof subst (l: list ireg): list_sval :=
   match l with

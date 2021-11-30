@@ -1434,23 +1434,13 @@ Proof.
 Qed.
 Hint Resolve ok_tr_sis_only_live: core.
 
-(*
-Lemma empty_seq_remove csi res:
-  BTL_GluingInvariants.seq csi = [] ->
-  BTL_GluingInvariants.seq (csi_remove res csi) = [].
-Proof.
-  induction 1; simpl; reflexivity.
-Qed.
-Hint Resolve empty_seq_remove: core.*)
-
 Lemma trss_ok_final ctx csi sis sfv:
   sis_ok ctx sis ->
   BTL_GluingInvariants.seq csi = [] ->
   trss_ok ctx (Sfinal (tr_sis sis csi) sfv).
 Proof.
-  intros; simpl; split; [ congruence |].
-  intros r sv (PRE & SI_DONT_TRAP); autodestruct.
-  try_simplify_someHyps.
+  intros; simpl; unfold symb_exec_ok;
+  do 2 eexists; split; simpl; eauto.
 Qed.
 Hint Resolve trss_ok_final: core.
 
@@ -1464,14 +1454,12 @@ Lemma tr_hstate_final_aux ctx sis ris' (csi: csasv) sfv1 sfv2
     Sfinal (tr_sis sis csi) sfv2 = st /\
     trss_ok (bcctx1 ctx) st /\
     rst_refines false (bcctx2 ctx) (Rfinal ris' sfv1) st /\
-    (exists sis' : sistate,
-       get_soutcome (bcctx2 ctx) st =
-       Some {| _sis := sis'; _sfv := sfv2 |} /\ 
-       sis_ok (bcctx1 ctx) sis').
+    (exists sis' : sistate, symb_exec_ok (bcctx2 ctx) st sis' sfv2).
 Proof.
+  unfold symb_exec_ok.
   eexists; repeat (split; eauto).
   eexists; intuition eauto.
-Qed.
+Admitted.
 Hint Resolve tr_hstate_final_aux: core.
 
 Lemma tr_hstate_correct ctx gm hst1_E:
@@ -1483,9 +1471,9 @@ Lemma tr_hstate_correct ctx gm hst1_E:
     tr_sstate gm st1E = st1EI
     /\ trss_ok (bcctx1 ctx) st1EI
     /\ rst_refines false (bcctx2 ctx) hst1_EI st1EI
-    /\ exists sis1', get_soutcome (bcctx2 ctx) st1EI = Some {| _sis := sis1'; _sfv := sfv1 |}
-        /\ sis_ok (bcctx1 ctx) sis1'.
-Proof.
+    /\ exists sis1', symb_exec_ok (bcctx2 ctx) st1EI sis1' sfv1.
+Proof. Admitted.
+  (*
   unfold tr_hstate; induction hst1_E; wlp_simplify.
   - inv REF1E; inversion RIS. rewrite <- OK_EQUIV in RFV.
     destruct rfv.
@@ -1513,7 +1501,7 @@ Proof.
       | try rewrite TRSS; auto ].
   - inv REF1E; try_simplify_someHyps; congruence.
 Qed.
-
+       *)
 End CanonBuilding.
 
 (** * Implementing the simulation test with concrete hash-consed symbolic execution *)
@@ -1781,10 +1769,9 @@ Proof.
   assert (REF1E: rst_refines true (bcctx1 ctx) exta2 stE) by
   (eapply hrexec_correct1; eauto; wlp_simplify).
   exploit tr_hstate_correct; eauto; wlp_simplify.
-  intros (st1EI & TRSS & TRSS_OK & REF1EI & (sis1' & SOUT1EI & SOK1EI)).
+  intros (st1EI & TRSS & TRSS_OK & REF1EI & (sis1EI & SOUT1EI & SOK1EI)).
   exists st1EI; do 2 (split; auto).
-  exists sis1'; split; auto.
-  inversion SOK1EI; subst; split; auto.
+  exists sis1EI; exists sfv1E; split; auto.
   eapply rst_simu_correct; unfold symb_exec_ok; simplify_ctx;  intuition eauto.
   intros; eapply hrexec_correct2; eauto; wlp_simplify.
 Qed.

@@ -1953,6 +1953,28 @@ Proof.
     autodestruct.
 Qed.
 
+(*Definition most_defined_sv sv1 sv2 := if sveq sv1 sv2 then Some sv1 else None.*)
+
+(*Definition most_defined_osv osv1 osv2 :=*)
+  (*match osv1, osv2 with*)
+  (*| Some sv1, Some sv2 => most_defined_sv sv1 sv2*)
+  (*| Some sv, None*)
+  (*| None, Some sv => Some sv*)
+  (*| None, None => None*)
+  (*end.*)
+
+(*Fixpoint union_sitree si1 si2: fpasv :=*)
+  (*PTree.combine most_defined_osv si1 si2.*)
+
+(*Fixpoint union_si (gm: gluemap) lpc: fpasv :=*)
+  (*match lpc with*)
+  (*| nil => si_empty*)
+  (*| pc :: l =>*)
+      (*let si2 := union_si gm l in*)
+      (*let si1 := siof (gm pc) in*)
+      (*union_sitree si1 si2*)
+  (*end.*)
+
 Definition si_sfv (gm: gluemap) sfv: option csasv :=
   match sfv with
   | Sgoto pc => Some (gm pc)
@@ -2004,26 +2026,17 @@ Fixpoint tr_sstate (gm: gluemap) st: sstate :=
 Definition symb_exec_ok ctx st sis sfv :=
   get_soutcome ctx st = Some (sout sis sfv) /\ sis_ok ctx sis.
 
-Definition match_sexec_live ctx (st1 st2:sstate): Prop :=
-  forall sis1 sfv1, symb_exec_ok ctx st1 sis1 sfv1 ->
-    exists sis2 sfv2, get_soutcome ctx st2 = Some (sout sis2 sfv2)
-                   /\ (forall r, build_frame sis1 r -> build_frame sis2 r)
-                   /\ sistate_simu ctx sis1 sis2
-                   /\ (forall rs m, sem_sistate ctx sis1 rs m -> sfv_simu ctx sfv1 sfv2)
-  .
+Definition trss_ok ctx st := exists sis sfv, symb_exec_ok ctx st sis sfv.
 
-Fixpoint trss_ok ctx st :=
-  st <> Sabort /\
-  match st with
-  | Sfinal sis _ => forall r sv, sis.(si_pre) ctx -> sis r = Some sv -> eval_sval ctx sv <> None  
-  | Scond cond args ifso ifnot =>
-      match eval_scondition ctx cond args with
-      | Some true => trss_ok ctx ifso
-      | Some false => trss_ok ctx ifnot
-      | None => False
-      end
-  | _ => True
-  end.
+Definition match_sexec_target ctx (sis1EI: sistate) sfv1EI st2IE: Prop :=
+  exists sis2IE sfv2IE, get_soutcome ctx st2IE = Some (sout sis2IE sfv2IE)
+    /\ (forall r, build_frame sis1EI r -> build_frame sis2IE r)
+    /\ sistate_simu ctx sis1EI sis2IE
+    /\ (forall rs m, sem_sistate ctx sis1EI rs m -> sfv_simu ctx sfv1EI sfv2IE).
+
+Definition match_sexec_live ctx (st1EI st2IE:sstate): Prop :=
+  forall sis1EI sfv1EI, symb_exec_ok ctx st1EI sis1EI sfv1EI ->
+  match_sexec_target ctx sis1EI sfv1EI st2IE.
 
 (* Symbolic simulation modulo abstract symbolic invariants *)
 Definition match_sexec_si ctx (gm: gluemap) ib1 ib2 pc: Prop := forall sis1E sfv1E,
@@ -2033,17 +2046,11 @@ Definition match_sexec_si ctx (gm: gluemap) ib1 ib2 pc: Prop := forall sis1E sfv
   trss_ok (bcctx1 ctx) st1EI /\
   match_sexec_live (bcctx2 ctx) st1EI (sexec ib2 (sis_target (gm pc))).
 
-Definition match_sexec_live_ref ctx gm (st1 st2:sstate): Prop :=
-  forall sis1 sfv1,
-  symb_exec_ok (bcctx1 ctx) st1 sis1 sfv1 ->
-    exists st1', tr_sstate gm st1 = st1' /\ trss_ok (bcctx1 ctx) st1'
-      /\ exists sis1', get_soutcome (bcctx2 ctx) st1' = Some (sout sis1' sfv1)
-          /\ (forall r sv, sis1' r = Some sv -> eval_sval (bcctx1 ctx) sv <> None)
-          /\ exists sis2 sfv2, get_soutcome (bcctx2 ctx) st2 = Some (sout sis2 sfv2)
-              /\ (forall r, build_frame sis1' r -> build_frame sis2 r)
-              /\ sistate_simu (bcctx2 ctx) sis1' sis2
-              /\ (forall rs m, sem_sistate (bcctx2 ctx) sis1' rs m -> sfv_simu (bcctx2 ctx) sfv1 sfv2)
-  .
+Definition match_sexec_live_ref ctx gm (st1E st2IE:sstate): Prop :=
+  forall sis1E sfv1E, symb_exec_ok (bcctx1 ctx) st1E sis1E sfv1E ->
+    exists st1EI, tr_sstate gm st1E = st1EI /\ trss_ok (bcctx1 ctx) st1EI
+      /\ exists sis1EI sfv1EI, symb_exec_ok (bcctx2 ctx) st1EI sis1EI sfv1EI
+          /\ match_sexec_target (bcctx2 ctx) sis1EI sfv1EI st2IE.
 
 (* Symbolic simulation modulo abstract symbolic invariants *)
 Definition match_sexec_si_ref ctx gm ib1 ib2 pc: Prop :=
@@ -2058,10 +2065,10 @@ Theorem match_sexec_si_ref_imp ctx gm ib1 ib2 pc:
 Proof.
   unfold match_sexec_si_ref, match_sexec_si, match_sexec_live_ref, match_sexec_live, symb_exec_ok.
   intros SES sis1E sfv1E (SOUT1E & SOK1E).
-  exploit SES; eauto. intros (st1EI & TRSS & TRSS_OK & sis1EI & SOUT1EI & SI_DONT_TRAP & sis2 & sfv2 & SOUT2 & BUILDF & SSIMU & SEMSIS).
+  exploit SES; eauto. intros (st1EI & TRSS & TRSS_OK & sis1EI & sfv1EI & (SOUT1EI & SOK1EI) & sis2 & sfv2 & SOUT2 & BUILDF & SSIMU & SEMSIS).
   split.
   - intuition subst; auto.
-  - intros sis1EI' sfv1E' (SOUT1EI' & SOK1EI).
+  - intros sis1EI' sfv1E' (SOUT1EI' & SOK1EI').
     exists sis2; exists sfv2; split; auto.
     rewrite <- TRSS in SOUT1EI. rewrite SOUT1EI in SOUT1EI'; inv SOUT1EI'.
     split; auto.
