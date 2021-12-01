@@ -1953,48 +1953,98 @@ Proof.
     autodestruct.
 Qed.
 
-(*Definition most_defined_sv sv1 sv2 := if sveq sv1 sv2 then Some sv1 else None.*)
+Definition most_defined_sv (sv1 sv2: sval): option sval := if sveq sv1 sv2 then Some sv1 else None.
 
-(*Definition most_defined_osv osv1 osv2 :=*)
-  (*match osv1, osv2 with*)
-  (*| Some sv1, Some sv2 => most_defined_sv sv1 sv2*)
-  (*| Some sv, None*)
-  (*| None, Some sv => Some sv*)
-  (*| None, None => None*)
-  (*end.*)
+Definition most_defined_osv (osv1 osv2: option sval): option (option sval) :=
+  match osv1, osv2 with
+  | Some sv1, Some sv2 =>
+      SOME sv <- most_defined_sv sv1 sv2 IN Some (Some sv)
+  | Some sv, None
+  | None, Some sv => Some (Some sv)
+  | None, None => Some None
+  end.
 
-(*Fixpoint union_sitree si1 si2: fpasv :=*)
-  (*PTree.combine most_defined_osv si1 si2.*)
+Fixpoint union_si (gm: gluemap) lpc: option fpasv :=
+  match lpc with
+  | nil => Some si_empty
+  | pc :: l =>
+      SOME si2 <- union_si gm l IN
+      let si1 := siof (gm pc) in
+      PTree.combine_opt most_defined_osv si1 si2
+  end.
 
-(*Fixpoint union_si (gm: gluemap) lpc: fpasv :=*)
-  (*match lpc with*)
-  (*| nil => si_empty*)
-  (*| pc :: l =>*)
-      (*let si2 := union_si gm l in*)
-      (*let si1 := siof (gm pc) in*)
-      (*union_sitree si1 si2*)
-  (*end.*)
+Lemma combine_opt_alive_r s: forall si r,
+  PTree.xcombine_r_opt most_defined_osv s = Some si ->
+  alive (s!r) -> alive (si!r).
+Proof.
+  induction s; simpl; intros.
+  - rewrite PTree.gleaf in H0; congruence.
+  - generalize H; clear H; repeat autodestruct;
+    intros; inv H; rewrite PTree.gnode' in H1;
+    destruct r; simpl in *.
+    (* NOTE: Using "eauto" can solve all the goals here, but it is very slow.
+       To compute the proof faster, I prefer to "manually" use the right tactics. *)
+    2,5: eapply IHs1; eauto.
+    1,3: eapply IHs2; eauto.
+    all: congruence.
+Qed.
 
-Definition si_sfv (gm: gluemap) sfv: option csasv :=
+Lemma combine_opt_alive s1: forall s2 si r,
+  PTree.combine_opt most_defined_osv s1 s2 = Some si ->
+  alive (s2!r) -> alive (si!r).
+Proof.
+  induction s1; simpl; intros.
+  - eapply combine_opt_alive_r; eauto.
+  - destruct s2; simpl.
+    + rewrite PTree.gleaf in H0; congruence.
+    + generalize H; clear H; repeat autodestruct.
+      intros; inv H. rewrite PTree.gnode' in H1.
+      destruct r; simpl in *; [ eapply IHs1_2; eauto | eapply IHs1_1; eauto | subst ].
+      generalize EQ; clear EQ. unfold most_defined_osv.
+      repeat autodestruct.
+Qed.
+
+Lemma union_si_frame lpc: forall (gm:gluemap) pc r si,
+  In pc lpc -> build_frame (gm pc) r ->
+  union_si gm lpc = Some si ->
+  si r = None -> False.
+Proof.
+  induction lpc; simpl; try congruence.
+  unfold si_apply, build_frame.
+  intros gm pc r si HIN BF. autodestruct; intros HCSI COMBINE.
+  destruct HIN; subst.
+  - erewrite PTree.gcombine_opt; eauto; simpl; auto.
+    unfold most_defined_osv, most_defined_sv; auto.
+    repeat autodestruct; intros.
+    exploit PTree.fcombine_opt; eauto; simpl; auto.
+    + rewrite EQ0, EQ1; simpl; autodestruct.
+      unfold most_defined_sv. rewrite EQ. congruence.
+    + contradiction.
+  - assert (FR: alive (f!r)).
+    { specialize (IHlpc gm pc r f). apply IHlpc; auto. }
+    eapply combine_opt_alive; eauto.
+Qed.
+
+Definition si_sfv (gm: gluemap) sfv: option fpasv :=
   match sfv with
-  | Sgoto pc => Some (gm pc)
+  | Sgoto pc => Some (siof (gm pc))
   | Scall sig svid args res pc =>
       if test_clobberable (gm pc) res then
-        Some (csi_remove res (gm pc))
+        Some (siof (csi_remove res (gm pc)))
       else None
   | Sbuiltin ef args bres pc =>
       match reg_builtin_res bres with
       | Some r =>
           if test_clobberable (gm pc) r then
-            Some (csi_remove r (gm pc))
+            Some (siof (csi_remove r (gm pc)))
           else None
       | None =>
-          if test_csifreem (gm pc) then Some (gm pc)
+          if test_csifreem (gm pc) then Some (siof (gm pc))
           else None
       end
-  | Stailcall sig svid args => Some (csi_empty)
-  | Sreturn osv => Some (csi_empty)
-  | Sjumptable sv lpc => None
+  | Stailcall sig svid args => Some (si_empty)
+  | Sreturn osv => Some (si_empty)
+  | Sjumptable sv lpc => union_si gm lpc
   end.
 
 Fixpoint tr_sstate (gm: gluemap) st: sstate :=

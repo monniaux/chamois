@@ -34,13 +34,15 @@
 *)
 
 Require Import Equivalence EquivDec.
-Require Import Coqlib.
+Require Import Coqlib OptionMonad.
 
 (* To avoid useless definitions of inductors in extracted code. *)
 Local Unset Elimination Schemes.
 Local Unset Case Analysis Schemes.
 
 Set Implicit Arguments.
+
+Local Open Scope option_monad_scope.
 
 (** * The abstract signatures of trees *)
 
@@ -117,6 +119,25 @@ Module Type TREE.
     forall (m1: t A) (m2: t B) (i: elt),
     get i (combine f m1 m2) = f (get i m1) (get i m2).
 
+  (** A combine version that may fail. *)
+  Parameter combine_opt:
+    forall (A B C: Type), (option A -> option B -> option (option C)) -> t A -> t B -> option (t C).
+  Axiom gcombine_opt:
+    forall (A B C: Type) (f: option A -> option B -> option (option C)),
+    f None None = Some None ->
+    forall (m1: t A) (m2: t B) (mF: t C) (v: option C) (i: elt),
+    combine_opt f m1 m2 = Some mF ->
+    f (get i m1) (get i m2) = Some v ->
+    get i mF = v.
+  Axiom fcombine_opt:
+    forall (A B C: Type) (f: option A -> option B -> option (option C)),
+    f None None = Some None ->
+    forall (m1: t A) (m2: t B) (mF: t C) (i: elt),
+    combine_opt f m1 m2 = Some mF ->
+    f (get i m1) (get i m2) = None ->
+    False.
+
+  (** Combining only if the value is defined on both trees. *)
   Parameter combine_null :
     forall (A B C: Type) (f: A -> B -> option C),
     t A -> t B -> t C.
@@ -629,6 +650,138 @@ Module PTree <: TREE.
   Qed.
 
   End COMBINE.
+ 
+  Section COMBINE_OPT.
+
+  Variables A B C: Type.
+  Variable f: option A -> option B -> option (option C).
+  Hypothesis f_none_none: f None None = Some None.
+
+  Fixpoint xcombine_l_opt (m : t A) {struct m} : option (t C) :=
+      match m with
+      | Leaf => Some Leaf
+      | Node l o r =>
+          SOME l' <- xcombine_l_opt l IN
+          SOME r' <- xcombine_l_opt r IN
+          SOME o' <- f o None IN
+          Some (Node' l' o' r')
+      end.
+
+  Lemma xgcombine_l_opt :
+          forall (m: t A) (mF: t C) (v: option C) (i : positive),
+          xcombine_l_opt m = Some mF ->
+          f (get i m) None = Some v ->
+          get i mF = v.
+    Proof.
+      induction m; intros; simpl.
+      - inv H. repeat rewrite gleaf in *.
+        rewrite f_none_none in H0. inv H0.
+        reflexivity.
+      - generalize H; clear H; simpl; repeat autodestruct.
+        intros; inv H; rewrite gnode'. destruct i; simpl; auto.
+        inv H0. rewrite EQ in H1. inv H1. reflexivity.
+    Qed.
+
+  Lemma xfcombine_l_opt :
+          forall (m: t A) (mF: t C) (i : positive),
+          xcombine_l_opt m = Some mF ->
+          f (get i m) None = None ->
+          False.
+    Proof.
+      induction m; intros; simpl.
+      - inv H. repeat rewrite gleaf in *.
+        rewrite f_none_none in H0. inv H0.
+      - generalize H; clear H; simpl; repeat autodestruct.
+        intros. destruct i; simpl in *; eauto.
+        rewrite H0 in EQ. inv EQ.
+    Qed.
+
+  Fixpoint xcombine_r_opt (m : t B) {struct m} : option (t C) :=
+      match m with
+      | Leaf => Some Leaf
+      | Node l o r =>
+          SOME l' <- xcombine_r_opt l IN
+          SOME r' <- xcombine_r_opt r IN
+          SOME o' <- f None o IN
+          Some (Node' l' o' r')
+      end.
+
+  Lemma xgcombine_r_opt :
+          forall (m: t B) (mF: t C) (v: option C) (i : positive),
+          xcombine_r_opt m = Some mF ->
+          f None (get i m) = Some v ->
+          get i mF = v.
+    Proof.
+      induction m; intros; simpl.
+      - inv H. repeat rewrite gleaf in *.
+        rewrite f_none_none in H0. inv H0.
+        reflexivity.
+      - generalize H; clear H; simpl; repeat autodestruct.
+        intros; inv H; rewrite gnode'. destruct i; simpl; auto.
+        inv H0. rewrite EQ in H1. inv H1. reflexivity.
+    Qed.
+
+  Lemma xfcombine_r_opt :
+          forall (m: t B) (mF: t C) (i : positive),
+          xcombine_r_opt m = Some mF ->
+          f None (get i m) = None ->
+          False.
+    Proof.
+      induction m; intros; simpl.
+      - inv H. repeat rewrite gleaf in *.
+        rewrite f_none_none in H0. inv H0.
+      - generalize H; clear H; simpl; repeat autodestruct.
+        intros. destruct i; simpl in *; eauto.
+        rewrite H0 in EQ. inv EQ.
+    Qed.
+
+  Fixpoint combine_opt (m1: t A) (m2: t B) {struct m1} : option (t C) :=
+    match m1 with
+    | Leaf => xcombine_r_opt m2
+    | Node l1 o1 r1 =>
+        match m2 with
+        | Leaf => xcombine_l_opt m1
+        | Node l2 o2 r2 =>
+            SOME l <- combine_opt l1 l2 IN
+            SOME r <- combine_opt r1 r2 IN
+            SOME o <- f o1 o2 IN
+            Some (Node' l o r)
+        end
+    end.
+
+  Theorem gcombine_opt:
+      forall (m1: t A) (m2: t B) (mF: t C) (v: option C) (i: positive),
+      combine_opt m1 m2 = Some mF ->
+      f (get i m1) (get i m2) = Some v ->
+      get i mF = v.
+  Proof.
+    induction m1; intros; simpl in *.
+    - rewrite gleaf in H0. apply (xgcombine_r_opt m2); auto.
+    - destruct m2; simpl.
+      + rewrite gleaf in H0. erewrite xgcombine_l_opt; eauto.
+        simpl; repeat autodestruct.
+      + generalize H; clear H; repeat autodestruct; intros.
+        inv H. repeat rewrite gnode'. destruct i; simpl in *; eauto.
+        rewrite H0 in EQ; inv EQ. reflexivity.
+  Qed.
+
+  Theorem fcombine_opt:
+      forall (m1: t A) (m2: t B) (mF: t C) (i: positive),
+      combine_opt m1 m2 = Some mF ->
+      f (get i m1) (get i m2) = None ->
+      False.
+  Proof.
+    induction m1; intros; simpl in *.
+    - rewrite gleaf in H0. eapply xfcombine_r_opt; eauto.
+    - destruct m2; simpl.
+      + rewrite gleaf in H0. eapply xfcombine_l_opt; eauto.
+        simpl; repeat autodestruct; eauto.
+      + generalize H; clear H; repeat autodestruct; intros.
+        destruct i; simpl in *; eauto.
+        rewrite H0 in EQ; inv EQ.
+  Qed.
+
+  End COMBINE_OPT.
 
   Lemma xcombine_lr :
     forall (A B: Type) (f g : option A -> option A -> option B) (m : t A),

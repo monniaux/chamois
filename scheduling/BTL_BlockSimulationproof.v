@@ -367,23 +367,20 @@ Proof.
         * simpl; repeat (econstructor; eauto).
           destruct res; simpl in EQBR; inv EQBR; simpl in *;
           eapply matchsi_update_m; eauto. }
-(* TODO   + (* sjumptable *)
-      exploit (tr_sis_correct sis si (bcctx1 ctx)); eauto.
-      * destruct SIS as (PRE&_&REG).
-        intro r0; intros. eapply GIOK; intuition try_simplify_someHyps.
-        destruct (sis r) eqn:SIS; simpl in *; try_simplify_someHyps.
-        ++ intros; erewrite (REG r s) in *; congruence.
-        ++ destruct (LIVEOK r); eauto.
+    + (* sjumptable *)
+      admit. (*
+      exploit (tr_sis_correct sis f (bcctx1 ctx)); eauto.
       * intros (SEM & MATCH).
         eexists; split.
-        ++ eapply sem_Sfinal with (rs:=(eval_subst_si (bcctx1 ctx) sis si)); simpl; eauto.
+        ++ eapply sem_Sfinal with (rs:=(eval_subst_si (bcctx1 ctx) sis f)); simpl; eauto.
            -- eapply sem_sistate_preserved; eauto.
            -- intros r (pc0 & LIST_IN & FRAME).
-              unfold build_frame. erewrite INCLUDES_UNION; eauto.
-              autodestruct.
+              unfold build_frame; autodestruct; intros SIR _.
+              exploit union_si_frame; eauto.
            -- econstructor; eauto. simpl. erewrite <- eval_sval_preserved; eauto.
         ++ simpl in *; repeat (econstructor; eauto).
-           intros r sv0 Hsv0. generalize (MATCH r sv0); clear MATCH.
+           intros r sv0 Hsv0. specialize (MATCH r sv0).
+           apply list_nth_z_in in H0.
            erewrite INCLUDES_UNION; eauto.
            unfold build_frame. try_simplify_someHyps.
  *)
@@ -393,7 +390,7 @@ Proof.
     eauto; intros (sEI & SST_SO & MS_SO); eexists; split; eauto.
     all: eapply sem_Scond with (b:=b); rewrite EQB; simpl; eauto;
          rewrite <- eval_scondition_preserved; simpl; eauto.
-Qed.
+Admitted.
 
 Theorem match_sexec_si_correct stk1 stk2 ib1 ib2 stEI (si: fpasv) rsI sE t
   (TRSS: tr_sstate (f2.(fn_gm)) (sexec ib1 (sis_source si)) = stEI)
