@@ -419,8 +419,7 @@ Lemma transfer_regs_dead inputs rs r:
   ~List.In r inputs -> (transfer_regs inputs rs)#r = Vundef.
 Proof.
   unfold transfer_regs; induction inputs; simpl; intuition subst.
-  - rewrite Regmap.gi; auto.
-  - rewrite Regmap.gso; auto.
+  rewrite Regmap.gso; auto.
 Qed.
 
 Fixpoint union_inputs (f:function) (tbl: list exit): Regset.t :=
