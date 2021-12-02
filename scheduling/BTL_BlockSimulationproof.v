@@ -368,29 +368,26 @@ Proof.
           destruct res; simpl in EQBR; inv EQBR; simpl in *;
           eapply matchsi_update_m; eauto. }
     + (* sjumptable *)
-      admit. (*
       exploit (tr_sis_correct sis f (bcctx1 ctx)); eauto.
-      * intros (SEM & MATCH).
-        eexists; split.
-        ++ eapply sem_Sfinal with (rs:=(eval_subst_si (bcctx1 ctx) sis f)); simpl; eauto.
-           -- eapply sem_sistate_preserved; eauto.
-           -- intros r (pc0 & LIST_IN & FRAME).
-              unfold build_frame; autodestruct; intros SIR _.
-              exploit union_si_frame; eauto.
-           -- econstructor; eauto. simpl. erewrite <- eval_sval_preserved; eauto.
-        ++ simpl in *; repeat (econstructor; eauto).
-           intros r sv0 Hsv0. specialize (MATCH r sv0).
-           apply list_nth_z_in in H0.
-           erewrite INCLUDES_UNION; eauto.
-           unfold build_frame. try_simplify_someHyps.
- *)
+      intros (SEM & MATCH).
+      eexists; split.
+      * eapply sem_Sfinal with (rs:=(eval_subst_si (bcctx1 ctx) sis f)); simpl; eauto.
+        -- eapply sem_sistate_preserved; eauto.
+        -- intros r (pc0 & LIST_IN & FRAME).
+           unfold build_frame; autodestruct; intros SIR _.
+           exploit union_si_frame_none; eauto.
+        -- econstructor; eauto. simpl. erewrite <- eval_sval_preserved; eauto.
+      * simpl in *; repeat (econstructor; eauto).
+        intros r sv0 Hsv0. specialize (MATCH r sv0).
+        apply list_nth_z_in in H0. apply MATCH.
+        exploit union_si_frame_some; eauto.
   - (* Scond *)
     inv TRSS; destruct TRSS_OK as (sis & sfv & SOUT & TRSOK); inv SOUT.
     destruct b eqn:EQB; rewrite SEVAL in H0; exploit IHSST; unfold trss_ok;
     eauto; intros (sEI & SST_SO & MS_SO); eexists; split; eauto.
     all: eapply sem_Scond with (b:=b); rewrite EQB; simpl; eauto;
          rewrite <- eval_scondition_preserved; simpl; eauto.
-Admitted.
+Qed.
 
 Theorem match_sexec_si_correct stk1 stk2 ib1 ib2 stEI (si: fpasv) rsI sE t
   (TRSS: tr_sstate (f2.(fn_gm)) (sexec ib1 (sis_source si)) = stEI)

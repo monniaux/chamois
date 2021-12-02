@@ -1973,45 +1973,41 @@ Fixpoint union_si (gm: gluemap) lpc: option fpasv :=
       PTree.combine_opt most_defined_osv si1 si2
   end.
 
-Lemma combine_opt_alive_r s: forall si r,
+Lemma combine_opt_alive_r s: forall si v r,
   PTree.xcombine_r_opt most_defined_osv s = Some si ->
-  alive (s!r) -> alive (si!r).
+  s!r = Some v -> si!r = Some v.
 Proof.
   induction s; simpl; intros.
   - rewrite PTree.gleaf in H0; congruence.
   - generalize H; clear H; repeat autodestruct;
-    intros; inv H; rewrite PTree.gnode' in H1;
-    destruct r; simpl in *.
-    (* NOTE: Using "eauto" can solve all the goals here, but it is very slow.
-       To compute the proof faster, I prefer to "manually" use the right tactics. *)
-    2,5: eapply IHs1; eauto.
-    1,3: eapply IHs2; eauto.
-    all: congruence.
+    intros; inv H; rewrite PTree.gnode';
+    destruct r; simpl in *; eauto.
 Qed.
 
-Lemma combine_opt_alive s1: forall s2 si r,
+Lemma combine_opt_alive s1: forall s2 si v r,
   PTree.combine_opt most_defined_osv s1 s2 = Some si ->
-  alive (s2!r) -> alive (si!r).
+  s2!r = Some v -> si!r = Some v.
 Proof.
   induction s1; simpl; intros.
   - eapply combine_opt_alive_r; eauto.
   - destruct s2; simpl.
     + rewrite PTree.gleaf in H0; congruence.
     + generalize H; clear H; repeat autodestruct.
-      intros; inv H. rewrite PTree.gnode' in H1.
+      intros; inv H. rewrite PTree.gnode'.
       destruct r; simpl in *; [ eapply IHs1_2; eauto | eapply IHs1_1; eauto | subst ].
-      generalize EQ; clear EQ. unfold most_defined_osv.
-      repeat autodestruct.
+      generalize EQ; clear EQ. unfold most_defined_osv, most_defined_sv.
+      repeat autodestruct; intros.
+      inv EQ2; inv EQ3. apply sveq_correct in EQ; subst; reflexivity.
 Qed.
 
-Lemma union_si_frame lpc: forall (gm:gluemap) pc r si,
+Lemma union_si_frame_none lpc: forall (gm:gluemap) pc r si,
   In pc lpc -> build_frame (gm pc) r ->
   union_si gm lpc = Some si ->
   si r = None -> False.
 Proof.
-  induction lpc; simpl; try congruence.
+  induction lpc; simpl; try contradiction.
   unfold si_apply, build_frame.
-  intros gm pc r si HIN BF. autodestruct; intros HCSI COMBINE.
+  intros gm pc r si HIN BF. autodestruct; intros HSI COMBINE.
   destruct HIN; subst.
   - erewrite PTree.gcombine_opt; eauto; simpl; auto.
     unfold most_defined_osv, most_defined_sv; auto.
@@ -2020,8 +2016,30 @@ Proof.
     + rewrite EQ0, EQ1; simpl; autodestruct.
       unfold most_defined_sv. rewrite EQ. congruence.
     + contradiction.
-  - assert (FR: alive (f!r)).
+  - assert (AFR: alive (f!r)).
     { specialize (IHlpc gm pc r f). apply IHlpc; auto. }
+    destruct (f!r) eqn:EQFR; try congruence.
+    eapply combine_opt_alive in EQFR; eauto; intuition congruence.
+Qed.
+
+Lemma union_si_frame_some lpc: forall (gm:gluemap) pc sv r si,
+  In pc lpc -> (gm pc) r = Some sv ->
+  union_si gm lpc = Some si ->
+  si r = Some sv.
+Proof.
+  induction lpc; simpl; try contradiction.
+  unfold si_apply.
+  intros gm pc sv r si HIN GET. autodestruct; intros HSI COMBINE.
+  destruct HIN; subst.
+  - erewrite PTree.gcombine_opt; eauto; simpl; auto.
+    unfold most_defined_osv, most_defined_sv; auto.
+    repeat autodestruct; intros.
+    exploit PTree.fcombine_opt; eauto; simpl; auto.
+    + rewrite EQ0, EQ1; simpl; autodestruct.
+      unfold most_defined_sv. rewrite EQ. congruence.
+    + contradiction.
+  - assert (EQFR: f!r = Some sv).
+    { specialize (IHlpc gm pc sv r f). apply IHlpc; auto. }
     eapply combine_opt_alive; eauto.
 Qed.
 
