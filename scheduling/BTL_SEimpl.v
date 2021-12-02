@@ -30,8 +30,8 @@ Notation "'smem_refines' ctx sm1 sm2" := (eval_smem ctx sm1 = eval_smem ctx sm2)
   (only parsing, at level 0, ctx at next level, sm1 at next level, sm2 at next level): hse.
 
 (** Debug printer *)
-(*Definition XDEBUG {A} (x:A) (k: A -> ?? pstring): ?? unit := RET tt. (* TO REMOVE DEBUG INFO *)*)
-Definition XDEBUG {A} (x:A) (k: A -> ?? pstring): ?? unit := DO s <~ k x;; println ("DEBUG simu_check:" +; s). (* TO INSERT DEBUG INFO *)
+Definition XDEBUG {A} (x:A) (k: A -> ?? pstring): ?? unit := RET tt. (* TO REMOVE DEBUG INFO *)
+(*Definition XDEBUG {A} (x:A) (k: A -> ?? pstring): ?? unit := DO s <~ k x;; println ("DEBUG simu_check:" +; s). (* TO INSERT DEBUG INFO *)*)
 
 Definition DEBUG (s: pstring): ?? unit := XDEBUG tt (fun _ => RET s).
 
@@ -1291,19 +1291,78 @@ Proof. wlp_simplify. Qed.
 Global Opaque chk_input_init.
 Hint Resolve chk_input_init_correct: wlp.
 
-Definition tr_hrs (hrs: ristate) (lcsi: list csasv): ?? ristate :=
-  RET hrs.
-  (* TODO remove
-  DO _ <~ chk_input_init hrs;;
-  DO _ <~ chk_list_empty (csi.(BTL_GluingInvariants.seq));;
-  DO sreg <~ build_liveness_ptree (Regset.elements csi.(outputs)) hrs;;
-  RET
-  {| ris_smem := hrs.(ris_smem);
-     ris_input_init := false;
-     ok_rsval := hrs.(ok_rsval);
-     ris_sreg := sreg
-  |}.
-   *)
+(** TODO this is just to see if it works, but I think it may be worth
+    to wait for the new ptrees instead of proving (in impure, as the pure
+    version is already proven in the theory) all of this. *)
+
+  Definition most_defined_sv_imp (sv1 sv2: sval): ?? sval :=
+    if sveq sv1 sv2 then RET sv1
+    else FAILWITH "most_defined_sv_imp: no most defined symbolic value".
+
+  Definition most_defined_osv_imp (osv1 osv2: option sval): ?? (option sval) :=
+    match osv1, osv2 with
+    | Some sv1, Some sv2 =>
+        DO sv <~ most_defined_sv_imp sv1 sv2;; RET (Some sv)
+    | Some sv, None
+    | None, Some sv => RET (Some sv)
+    | None, None => RET None
+  end.
+
+  Fixpoint xcombine_l_opt_imp (m : PTree.t sval) {struct m} : ?? (PTree.t sval) :=
+      match m with
+      | PTree.Leaf => RET PTree.Leaf
+      | PTree.Node l o r =>
+          DO l' <~ xcombine_l_opt_imp l;;
+          DO r' <~ xcombine_l_opt_imp r;;
+          DO o' <~ most_defined_osv_imp o None;;
+          RET (PTree.Node' l' o' r')
+      end.
+
+  Fixpoint xcombine_r_opt_imp (m : PTree.t sval) {struct m} : ?? (PTree.t sval) :=
+      match m with
+      | PTree.Leaf => RET PTree.Leaf
+      | PTree.Node l o r =>
+          DO l' <~ xcombine_r_opt_imp l;;
+          DO r' <~ xcombine_r_opt_imp r;;
+          DO o' <~ most_defined_osv_imp None o;;
+          RET (PTree.Node' l' o' r')
+      end.
+
+  Fixpoint combine_opt_imp (m1: PTree.t sval) (m2: PTree.t sval) {struct m1} : ?? (PTree.t sval) :=
+    match m1 with
+    | PTree.Leaf => xcombine_r_opt_imp m2
+    | PTree.Node l1 o1 r1 =>
+        match m2 with
+        | PTree.Leaf => xcombine_l_opt_imp m1
+        | PTree.Node l2 o2 r2 =>
+            DO l <~ combine_opt_imp l1 l2;;
+            DO r <~ combine_opt_imp r1 r2;;
+            DO o <~ most_defined_osv_imp o1 o2;;
+            RET (PTree.Node' l o r)
+        end
+    end.
+
+Fixpoint tr_hrs (hrs: ristate) (lcsi: list csasv): ?? ristate :=
+  match lcsi with
+  | nil => RET
+      {| ris_smem := hrs.(ris_smem);
+         ris_input_init := false;
+         ok_rsval := hrs.(ok_rsval);
+         ris_sreg := hrs.(ris_sreg)
+      |}
+  | csi :: lcsi' =>
+      DO _ <~ chk_input_init hrs;;
+      DO _ <~ chk_list_empty (csi.(BTL_GluingInvariants.seq));;
+      DO sreg <~ build_liveness_ptree (Regset.elements csi.(outputs)) hrs;;
+      DO union <~ combine_opt_imp sreg (ris_sreg hrs);;
+      let hrs' :=
+      {| ris_smem := hrs.(ris_smem);
+         ris_input_init := hrs.(ris_input_init);
+         ok_rsval := hrs.(ok_rsval);
+         ris_sreg := union
+      |} in
+      tr_hrs hrs' lcsi'
+  end.
 
 (* TODO Move those in theory or in gluinginvariants *)
 Lemma build_alive_nofail l: forall subst1 subst2 r s,
@@ -1397,7 +1456,13 @@ Qed.
 Global Opaque tr_hrs.
  *)
 
-Fixpoint tr_sfv hrs gm sfv: ?? ristate :=
+Fixpoint list_jumptable_csi (gm: gluemap) lpc :=
+  match lpc with
+  | nil => nil
+  | pc :: lpc' => (gm pc) :: list_jumptable_csi gm lpc'
+  end.
+
+Definition tr_sfv hrs (gm: gluemap) sfv: ?? ristate :=
   match sfv with
   | Sgoto pc => tr_hrs hrs [(gm pc)]
   | Scall sig svid args res pc =>
@@ -1416,9 +1481,8 @@ Fixpoint tr_sfv hrs gm sfv: ?? ristate :=
       end
   | Stailcall sig svid args => tr_hrs hrs [csi_empty] (* TODO this or nil? *)
   | Sreturn osv => tr_hrs hrs [csi_empty] (* TODO same as above *)
-  | Sjumptable sv lpc => FAILWITH "ri_sfv: Sjumptable TODO NYI"
+  | Sjumptable sv lpc => tr_hrs hrs (list_jumptable_csi gm lpc)
   end.
-
 
 Fixpoint tr_hstate (gm: gluemap) hst: ?? rstate :=
   match hst with
@@ -1764,9 +1828,9 @@ Definition simu_check_single (f1 f2: function) (ibf1 ibf2: iblock_info) (gm: glu
   let hrexec := hrexec hC_sval.(hC) hC_list_hsval.(hC) hC_hsmem.(hC) in
   (* performing the hash-consed executions *)
   DO hst1_E <~ hrexec ibf1.(entry) ris_empty;;
-  DO hst2_I <~ tr_hrs ris_empty [(gm pc)];;
+  DO hst2_I <~ tr_hrs hC_sval.(hC) ris_empty [(gm pc)];;
   DO hst2_IE <~ hrexec ibf2.(entry) hst2_I;;
-  DO hst1_EI <~ tr_hstate gm hst1_E;;
+  DO hst1_EI <~ tr_hstate hC_sval.(hC) gm hst1_E;;
   (* comparing the executions *)
   rst_simu_check hst1_EI hst2_IE.
 
