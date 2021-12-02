@@ -628,18 +628,6 @@ Proof.
   intros; eapply ris_simu_correct_build_frame; eauto.
 Qed.
 
-(*
-
-(** * Properties of the (abstract) operators involved in symbolic execution *)
-
-Lemma ok_set_mem ctx sm sis:
-  sis_ok ctx (set_smem sm sis)
-  <-> (sis_ok ctx sis /\ eval_smem ctx sm <> None).
-Proof.
-  split; destruct 1; econstructor; simpl in *; eauto.
-  intuition eauto.
-Qed.
-
 Lemma ok_set_sreg ctx r sv sis:
   sis_ok ctx (set_sreg r sv sis)
   <-> (sis_ok ctx sis /\ eval_sval ctx sv <> None).
@@ -693,8 +681,8 @@ Lemma sexec_rec_okpreserv ctx ib:
   (CONT: forall sis lsis sfv, get_soutcome ctx (k sis) = Some (sout lsis sfv) ->  sis_ok ctx lsis -> sis_ok ctx sis)
   sis lsis sfv
   (SOUT: get_soutcome ctx (sexec_rec ib sis k) = Some (sout lsis sfv))
-  (OK: sis_ok ctx lsis)
-  ,sis_ok ctx sis.
+  (SOK: sis_ok ctx lsis),
+  sis_ok ctx sis.
 Proof.
   induction ib; simpl.
   1-5: try_simplify_someHyps; try autodestruct; eauto with sis_ok; try discriminate.
@@ -705,7 +693,7 @@ Proof.
     repeat (intros; try_simplify_someHyps; autodestruct).
     simpl; congruence.
 Qed.
-
+(*
 (** * Refinement of the symbolic execution (e.g. refinement of [sexec] into [rexec]).
 
 TODO: Est-ce qu'on garde cette vision purement fonctionnelle de l'implementation ?

@@ -30,8 +30,8 @@ Notation "'smem_refines' ctx sm1 sm2" := (eval_smem ctx sm1 = eval_smem ctx sm2)
   (only parsing, at level 0, ctx at next level, sm1 at next level, sm2 at next level): hse.
 
 (** Debug printer *)
-Definition XDEBUG {A} (x:A) (k: A -> ?? pstring): ?? unit := RET tt. (* TO REMOVE DEBUG INFO *)
-(*Definition XDEBUG {A} (x:A) (k: A -> ?? pstring): ?? unit := DO s <~ k x;; println ("DEBUG simu_check:" +; s). (* TO INSERT DEBUG INFO *)*)
+(*Definition XDEBUG {A} (x:A) (k: A -> ?? pstring): ?? unit := RET tt. (* TO REMOVE DEBUG INFO *)*)
+Definition XDEBUG {A} (x:A) (k: A -> ?? pstring): ?? unit := DO s <~ k x;; println ("DEBUG simu_check:" +; s). (* TO INSERT DEBUG INFO *)
 
 Definition DEBUG (s: pstring): ?? unit := XDEBUG tt (fun _ => RET s).
 
@@ -501,6 +501,14 @@ Definition hrexec_store chunk addr args src hrs: ?? ristate :=
   DO hm <~ hSstore hrs chunk addr hargs hsrc;;
   RET (rset_smem hm hrs).
 
+Lemma hrexec_store_preserv_rinitr chunk addr args src hrs b:
+  WHEN hrexec_store chunk addr args src hrs ~> hrs' THEN
+  ris_input_init hrs = b ->
+  ris_input_init hrs' = b.
+Proof.
+  wlp_simplify.
+Qed.
+
 Lemma hrexec_store_correct chunk addr args src hrs:
   WHEN hrexec_store chunk addr args src hrs ~> hrs' THEN forall ctx sis sis'
   (SEXEC: sexec_store chunk addr args src sis = Some sis')
@@ -766,7 +774,6 @@ Definition hrs_sreg_set r lr rsv (hrs: ristate): ?? ristate :=
          ok_rsval := ok_lsv;
          ris_sreg:= red_PTree_set r simp hrs |}.
 
-(*
 Lemma ok_hrset_sreg (rsv:root_op) ctx (st: sistate) r lr sv:
   rsv lr st = Some sv ->
   sis_ok ctx (set_sreg r sv st)
@@ -775,16 +782,16 @@ Proof.
   unfold set_sreg; simpl; split.
   - intros. destruct H0 as [[OK_SV OK_PRE] OK_SMEM OK_SREG]; simpl in *.
     repeat (split; try tauto).
-    + admit.
-      (*intros r0; generalize (OK_SREG r0); clear OK_SREG; destruct (Pos.eq_dec r r0); try congruence.*)
-    + admit.
-      (*generalize (OK_SREG r); clear OK_SREG; destruct (Pos.eq_dec r r); try congruence.*)
+    + intros r0 sv0; generalize (OK_SREG r0 sv0); clear OK_SREG;
+      destruct (Pos.eq_dec r r0); subst; intros; try_simplify_someHyps.
+    + generalize (OK_SREG r sv); clear OK_SREG; destruct (Pos.eq_dec r r); try_simplify_someHyps.
   - intros (OK & SEVAL). inv OK.
     repeat (split; try tauto; eauto).
-    intros r0; destruct (Pos.eq_dec r r0) eqn:Heq; simpl;
-    rewrite Heq; eauto.
-Admitted.
+    intros r0 sv0; destruct (Pos.eq_dec r r0) eqn:Heq; subst; simpl;
+    rewrite Heq; eauto. intros HSV; inv HSV; assumption.
+Qed.
 
+(*
 Lemma eval_list_sval_inj_not_none ctx st: forall l,
   (forall r, List.In r l -> eval_sval ctx (si_sreg st r) = None -> False) ->
   eval_list_sval ctx (list_sval_inj (map (si_sreg st) l)) = None -> False.
@@ -795,16 +802,20 @@ Proof.
     simplify_option.
 Qed.
  *)
+Lemma hrs_sreg_set_preserv_rinitr r lr rsv hrs b:
+  WHEN hrs_sreg_set r lr rsv hrs ~> hrs' THEN
+  ris_input_init hrs = b -> ris_input_init hrs' = b.
+Proof.
+  wlp_simplify.
+Qed.
 
-(*
 Lemma hrs_sreg_set_correct r lr rsv hrs:
   WHEN hrs_sreg_set r lr rsv hrs ~> hrs' THEN forall ctx sis sv
   (REF: ris_refines ctx hrs sis)
   (RA: rsv lr sis = Some sv),
   ris_refines ctx hrs' (set_sreg r sv sis).
 Proof.
-Admitted.
-(*
+  (*
   wlp_simplify; inversion REF.
   - (* may_trap -> true *)
     assert (X: sis_ok ctx (set_sreg r sv sis) <->
@@ -822,10 +833,28 @@ Admitted.
         erewrite H0 in *; eauto.
       + intros (OK_RMEM & OK_RREG); simpl in *.
         assert (ROK: ris_ok ctx hrs) by (econstructor; eauto).
-        erewrite <- H0 in *; eauto. }
+        erewrite <- H0 in *; eauto.}
     split; auto; rewrite <- X, ok_hrset_sreg; eauto.
     + intuition eauto.
-    + admit.
+    + intros (SOK & SEVAL) r0.
+      rewrite ris_sreg_set_access.
+      unfold ris_sreg_get, set_sreg, si_sreg.
+      destruct (Pos.eq_dec r r0); subst; simpl.
+      * autodestruct.
+        -- split; try congruence.
+        -- autodestruct; split; try congruence.
+           unfold red_PTree_set in EQ0.
+           rewrite EQ in EQ0.
+           rewrite PTree.gss in EQ0.
+           congruence.
+      * autodestruct.
+        -- split; try congruence.
+           unfold red_PTree_set in EQ.
+           destruct (ris_input_init _).
+           all: admit.
+     -- all: admit.*)
+Admitted.
+          (*
     + intros (SOK & SEVAL) r0.
       rewrite ris_sreg_set_access. unfold eval_osv.
       do 2 autodestruct.
@@ -860,7 +889,7 @@ Admitted.
       rewrite ris_sreg_set_access.
       erewrite red_PTree_set_refines; intuition eauto.
 Qed.
- *)*)
+ *)
 Lemma hrs_ok_op_okpreserv ctx op args dest hrs:
   WHEN hrs_sreg_set dest args (Rop op) hrs ~> rst THEN
   ris_ok ctx rst -> ris_ok ctx hrs.
@@ -888,7 +917,7 @@ Proof.
 Qed.
 
 Global Opaque hrs_sreg_set hrexec_store.
-(*Local Hint Resolve hrs_sreg_set_correct: wlp.*)
+Hint Resolve hrs_sreg_set_correct: wlp.
 
 Lemma ok_hrset_red_sreg ctx r rsv hrs:
   ris_ok ctx (ris_sreg_set hrs (red_PTree_set r rsv hrs))
@@ -1061,51 +1090,64 @@ Definition hrexec ib hrinit :=
 Local Hint Resolve exec_final_refpreserv: core.
 Local Hint Constructors rst_refines: core.
 
-Lemma hrexec_rec_correct1 ctx ib input_init: 
+Lemma hrexec_rec_correct1 ctx ib: 
   forall rk k
-  (CONTh: forall sis lsis sfv, get_soutcome ctx (k sis) = Some (sout lsis sfv) ->  si_ok lsis ctx -> si_ok sis ctx)
+  (CONTh: forall sis lsis sfv, get_soutcome ctx (k sis) = Some (sout lsis sfv) ->  sis_ok ctx lsis -> sis_ok ctx sis)
   (CONT: forall hrs sis lsis sfv st,
     ris_refines ctx hrs sis ->
     k sis = st ->
     get_soutcome ctx (k sis) = Some (sout lsis sfv) ->
-    si_ok lsis ctx ->
+    sis_ok ctx lsis ->
+    ris_input_init hrs = true ->
     WHEN rk hrs ~> rst THEN
-    rst_refines input_init ctx rst (k sis))
+    rst_refines true ctx rst (k sis))
   hrs sis lsis sfv st
   (REF: ris_refines ctx hrs sis)
   (EXEC: sexec_rec ib sis k = st)
   (SOUT: get_soutcome ctx st = Some (sout lsis sfv))
-  (OK: si_ok lsis ctx),
+  (SOK: sis_ok ctx lsis)
+  (INIT: ris_input_init hrs = true),
   WHEN hrexec_rec ib hrs rk ~> rst THEN
-  rst_refines input_init ctx rst st.
+  rst_refines true ctx rst st.
 Proof.
-Admitted.
-  (*
-  induction ib; try (wlp_simplify; try (eapply CONT; eauto); fail).
+  induction ib; wlp_simplify; simpl in *;
+  try (autodestruct; [| inv SOUT; fail ]); inversion REF.
   - (* BF *)
-    wlp_simplify; simpl in *; autodestruct; try (inv SOUT; fail); inversion REF.
+    inv SOUT. apply OK_EQUIV in SOK.
     intros; exploit hrexec_final_sfv_correct; eauto.
-    intros; constructor; auto.
+  - (* Bop *)
+    intros; eapply CONT with (hrs:=exta); eauto.
+    + generalize EQ; clear EQ; unfold sexec_op.
+      autodestruct; intros. inv EQ0. apply H; auto.
+      unfold root_apply. rewrite EQ. reflexivity.
+    + eapply hrs_sreg_set_preserv_rinitr; eauto.
+  - (* Bload *)
+    intros; eapply CONT with (hrs:=exta); eauto.
+    + generalize EQ; clear EQ; unfold sexec_load.
+      autodestruct; intros. inv EQ0. apply H; auto.
+      unfold root_apply. rewrite EQ. reflexivity.
+    + eapply hrs_sreg_set_preserv_rinitr; eauto.
+  - (* Bstore *)
+    intros; eapply CONT; eauto.
+    eapply hrexec_store_preserv_rinitr; eauto.
   - (* Bseq *)
-    wlp_simplify.
-    eapply IHib1. 3-7: eauto.
+    eapply IHib1. 3-8: eauto.
     + simpl. eapply sexec_rec_okpreserv; eauto.
     + intros; eapply IHib2; eauto.
   - (* Bcond *)
-    simpl; intros; wlp_simplify.
-    assert (rOK: ris_ok ctx hrs). {
-      erewrite <- OK_EQUIV. 2: eauto.
+    intros. assert (rOK: ris_ok ctx hrs).
+    { erewrite <- OK_EQUIV.
       eapply sexec_rec_okpreserv with (ib:=(Bcond cond args ib1 ib2 iinfo)); simpl; eauto.
-    }
-    exploit (Refcond ctx (fst exta) cond (snd exta) (list_sval_inj (map sis args)) exta0 exta1
-              (sexec_rec ib1 sis k) (sexec_rec ib2 sis k));
+      rewrite EQ; eauto. }
+    exploit (Refcond true ctx (fst exta) cond (snd exta) l exta0 exta1
+            (sexec_rec ib1 sis k) (sexec_rec ib2 sis k));
     exploit H; eauto; intros SEVAL; auto.
     all:
       simpl in SOUT; generalize SOUT; clear SOUT;
       simplify_option.
     + intros; eapply IHib1; eauto.
     + intros; eapply IHib2; eauto.
-     Qed.*)
+Qed.
 
 Lemma hrexec_correct1 ctx ib sis sfv sinit hrinit:
   get_soutcome ctx (sexec ib sinit) = Some (sout sis sfv) ->
@@ -1113,12 +1155,11 @@ Lemma hrexec_correct1 ctx ib sis sfv sinit hrinit:
   WHEN hrexec ib hrinit ~> rst THEN
   rst_refines true ctx rst (sexec ib sinit).
 Proof.
-Admitted.
-(*
   unfold sexec; intros; wlp_simplify.
-  eapply hrexec_rec_correct1; eauto; simpl; congruence.
-Qed.
- *)
+  eapply hrexec_rec_correct1; eauto; simpl.
+  congruence.
+  congruence.
+Admitted.
 
 Lemma hrexec_rec_okpreserv ctx ib: 
   forall k
@@ -1628,7 +1669,7 @@ Lemma PTree_eq_check_correct A d1: forall (d2: t A),
  WHEN PTree_eq_check d1 d2 ~> _ THEN forall x, PTree.get x d1 = PTree.get x d2.
 Proof.
   induction d1 as [|l1 Hl1 o1 r1 Hr1]; destruct d2 as [|l2 o2 r2]; simpl; 
-  wlp_simplify. destruct x; simpl; auto.
+  wlp_simplify; destruct x; simpl; auto.
 Qed.
 Global Opaque PTree_eq_check.
 Local Hint Resolve PTree_eq_check_correct: wlp.
@@ -1833,6 +1874,19 @@ Definition simu_check_single (f1 f2: function) (ibf1 ibf2: iblock_info) (gm: glu
   DO hst1_EI <~ tr_hstate hC_sval.(hC) gm hst1_E;;
   (* comparing the executions *)
   rst_simu_check hst1_EI hst2_IE.
+
+(* TODO move in simuref *)
+(*Definition ris_source *)
+(* TODO we need a property like this along with the value of
+   ris_input_init *)
+Lemma sis_source_test: forall ctx si,
+  ris_refines ctx ris_empty (sis_source si).
+Proof.
+  econstructor.
+  - repeat econstructor; inv H; simpl; eauto.
+    + unfold si_ok. intros; apply OK_RREG.
+      unfold ris_empty; simpl.
+Admitted.
 
 Lemma simu_check_single_correct (f1 f2: function) (ibf1 ibf2: iblock_info) (gm: gluemap) pc:
   WHEN simu_check_single f1 f2 ibf1 ibf2 gm pc ~> _ THEN
