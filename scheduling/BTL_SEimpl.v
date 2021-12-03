@@ -1199,14 +1199,18 @@ Lemma hrexec_rec_correct2 ctx ib:
     WHEN rk hrs ~> rst THEN
     get_routcome ctx rst = Some (rout lhrs rfv) ->
     ris_ok ctx lhrs ->
+    ris_input_init hrs = false ->
     rst_refines false ctx rst (k sis))
   hrs sis lhrs rfv
   (REF: ris_refines ctx hrs sis),
-  WHEN hrexec_rec ib hrs rk ~> rst THEN
-  get_routcome ctx rst = Some (rout lhrs rfv) ->
-  ris_ok ctx lhrs ->
+  WHEN hrexec_rec ib hrs rk ~> rst THEN forall
+  (ROUT: get_routcome ctx rst = Some (rout lhrs rfv))
+  (ROK: ris_ok ctx lhrs)
+  (INIT: ris_input_init hrs = false),
   rst_refines false ctx rst (sexec_rec ib sis k).
-Proof. Admitted. (*
+Proof.
+Admitted.
+(*
   induction ib; try (wlp_simplify; fail).
   - (* BF *)
     wlp_simplify; eauto.
@@ -1383,26 +1387,25 @@ Hint Resolve chk_input_init_correct: wlp.
         end
     end.
 
-Fixpoint tr_hrs (hrs: ristate) (lcsi: list csasv): ?? ristate :=
-  match lcsi with
-  | nil => RET
-      {| ris_smem := hrs.(ris_smem);
+Definition tr_hrs_single (hrs: ristate) (csi: csasv): ?? ristate :=
+  DO _ <~ chk_input_init hrs;;
+  DO sreg <~ build_liveness_ptree (Regset.elements csi.(outputs)) hrs;;
+  RET {| ris_smem := hrs.(ris_smem);
          ris_input_init := false;
          ok_rsval := hrs.(ok_rsval);
-         ris_sreg := hrs.(ris_sreg)
-      |}
-  | csi :: lcsi' =>
-      DO _ <~ chk_input_init hrs;;
-      DO _ <~ chk_list_empty (csi.(BTL_GluingInvariants.seq));;
-      DO sreg <~ build_liveness_ptree (Regset.elements csi.(outputs)) hrs;;
-      DO union <~ combine_opt_imp sreg (ris_sreg hrs);;
-      let hrs' :=
-      {| ris_smem := hrs.(ris_smem);
-         ris_input_init := hrs.(ris_input_init);
-         ok_rsval := hrs.(ok_rsval);
-         ris_sreg := union
-      |} in
-      tr_hrs hrs' lcsi'
+         ris_sreg := sreg |}.
+
+Fixpoint tr_hrs_union (hrs: ristate) (lcsi: list csasv) {struct lcsi}: ?? ristate :=
+  match lcsi with
+  | nil => tr_hrs_single hrs csi_empty
+  | csi :: nil =>
+      tr_hrs_single hrs csi
+  | csi1 :: csi2 :: lcsi' =>
+      DO sreg1 <~ build_liveness_ptree (Regset.elements csi1.(outputs)) hrs;;
+      DO sreg2 <~ build_liveness_ptree (Regset.elements csi2.(outputs)) hrs;;
+      DO union <~ combine_opt_imp sreg1 sreg2;;
+      let hrs' := ris_sreg_set hrs union in
+      tr_hrs_union hrs' lcsi'
   end.
 
 (* TODO Move those in theory or in gluinginvariants *)
@@ -1505,24 +1508,24 @@ Fixpoint list_jumptable_csi (gm: gluemap) lpc :=
 
 Definition tr_sfv hrs (gm: gluemap) sfv: ?? ristate :=
   match sfv with
-  | Sgoto pc => tr_hrs hrs [(gm pc)]
+  | Sgoto pc => tr_hrs_single hrs (gm pc)
   | Scall sig svid args res pc =>
       if test_clobberable (gm pc) res then
-        tr_hrs hrs [(csi_remove res (gm pc))]
+        tr_hrs_single hrs (csi_remove res (gm pc))
       else FAILWITH "ri_sfv: Scall res not clobberable"
   | Sbuiltin ef args bres pc =>
       match reg_builtin_res bres with
       | Some r =>
           if test_clobberable (gm pc) r then
-            tr_hrs hrs [(csi_remove r (gm pc))]
+            tr_hrs_single hrs (csi_remove r (gm pc))
           else FAILWITH "ri_sfv: Sbuiltin res not clobberable"
       | None =>
-          if test_csifreem (gm pc) then tr_hrs hrs [(gm pc)]
+          if test_csifreem (gm pc) then tr_hrs_single hrs (gm pc)
           else FAILWITH "ri_sfv: Sbuiltin memory dependent"
       end
-  | Stailcall sig svid args => tr_hrs hrs [csi_empty] (* TODO this or nil? *)
-  | Sreturn osv => tr_hrs hrs [csi_empty] (* TODO same as above *)
-  | Sjumptable sv lpc => tr_hrs hrs (list_jumptable_csi gm lpc)
+  | Stailcall sig svid args => tr_hrs_single hrs csi_empty
+  | Sreturn osv => tr_hrs_single hrs csi_empty
+  | Sjumptable sv lpc => tr_hrs_union hrs (list_jumptable_csi gm lpc)
   end.
 
 Fixpoint tr_hstate (gm: gluemap) hst: ?? rstate :=
@@ -1653,50 +1656,49 @@ Qed.
 Global Opaque option_eq_check.
 Local Hint Resolve option_eq_check_correct:wlp.
 
-Import PTree.
-
-Fixpoint PTree_eq_check {A} (d1 d2: PTree.t A): ?? unit :=
-  match d1, d2 with
-  | Leaf, Leaf => RET tt
-  | Node l1 o1 r1, Node l2 o2 r2 =>
-      option_eq_check o1 o2;;
-      PTree_eq_check l1 l2;;
-      PTree_eq_check r1 r2
-  | _, _ => FAILWITH "PTree_eq_check: some key is absent"
+Definition option_incl_check {A} (o1 o2: option A): ?? unit :=
+  match o1, o2 with
+  | Some x1, Some x2 => phys_check x1 x2 "option_incl_check: data physically differ"
+  | None, _ => RET tt
+  | _, _ => FAILWITH "option_incl_check: structure differs"
   end.
 
-Lemma PTree_eq_check_correct A d1: forall (d2: t A),
- WHEN PTree_eq_check d1 d2 ~> _ THEN forall x, PTree.get x d1 = PTree.get x d2.
+Lemma option_incl_check_correct A (o1 o2: option A): WHEN option_incl_check o1 o2 ~> _ THEN
+  o1=o2 \/ o1 = None.
+Proof.
+  wlp_simplify.
+Qed.
+Global Opaque option_incl_check.
+Local Hint Resolve option_incl_check_correct:wlp.
+
+Import PTree.
+
+Fixpoint PTree_incl_check {A} (d1 d2: PTree.t A): ?? unit :=
+  match d1, d2 with
+  | Leaf, _ => RET tt
+  | Node l1 o1 r1, Node l2 o2 r2 =>
+      option_incl_check o1 o2;;
+      PTree_incl_check l1 l2;;
+      PTree_incl_check r1 r2
+  | _, _ => FAILWITH "PTree_incl_check: some key is absent"
+  end.
+
+Lemma PTree_incl_check_correct A d1: forall (d2: t A),
+ WHEN PTree_incl_check d1 d2 ~> _ THEN forall x,
+ d1!x = d2!x \/ d1!x = None.
 Proof.
   induction d1 as [|l1 Hl1 o1 r1 Hr1]; destruct d2 as [|l2 o2 r2]; simpl; 
   wlp_simplify; destruct x; simpl; auto.
 Qed.
-Global Opaque PTree_eq_check.
-Local Hint Resolve PTree_eq_check_correct: wlp.
-
-Fixpoint PTree_frame_eq_check {A} (frame: list positive) (d1 d2: PTree.t A): ?? unit :=
-  match frame with
-  | nil => RET tt
-  | k::l => 
-      option_eq_check (PTree.get k d1) (PTree.get k d2);;
-      PTree_frame_eq_check l d1 d2
-  end.
-
-Lemma PTree_frame_eq_check_correct A l (d1 d2: t A):
-  WHEN PTree_frame_eq_check l d1 d2 ~> _ THEN forall x, List.In x l -> PTree.get x d1 = PTree.get x d2.
-Proof.
-  induction l as [|k l]; simpl; wlp_simplify.
-  subst; auto.
-Qed.
-Global Opaque PTree_frame_eq_check.
-Local Hint Resolve PTree_frame_eq_check_correct: wlp.
+Global Opaque PTree_incl_check.
+Local Hint Resolve PTree_incl_check_correct: wlp.
 
 Definition hrs_simu_check (hrs1 hrs2: ristate) : ?? unit :=
   DEBUG("? hrs_simu_check");;
   phys_check (ris_smem hrs1) (ris_smem hrs2) "hrs_simu_check: ris_smem sets aren't equiv";;
   phys_check (ris_input_init hrs1) (ris_input_init hrs2) "hrs_simu_check: ris_input_init bools aren't equiv";;
   phys_check (ris_input_init hrs2) false "hrs_simu_check: ris_input_init bools aren't false";;
-  PTree_frame_eq_check (List.map fst (PTree.elements (ris_sreg hrs1))) (ris_sreg hrs1) (ris_sreg hrs2);;
+  PTree_incl_check (ris_sreg hrs1) (ris_sreg hrs2);;
   Sets.assert_list_incl mk_hash_params (ok_rsval hrs2) (ok_rsval hrs1);;
   DEBUG("=> hrs_simu_check: OK").
 
@@ -1724,11 +1726,9 @@ Lemma hrs_simu_check_correct hrs1 hrs2:
 Proof.
   wlp_simplify; constructor; auto.
   intros r ALIVE; unfold ris_sreg_get in *.
-  rewrite H, H1, H2; [ autodestruct |].
-  destruct (hrs1 ! r) eqn:EQR;
-  [ clear ALIVE | rewrite H1, H2 in ALIVE; congruence ].
-  apply elements_correct in EQR.
-  apply (in_map fst) in EQR; auto.
+  repeat autodestruct;
+  specialize H with r; destruct H;
+  try congruence.
 Qed.
 Local Hint Resolve hrs_simu_check_correct: wlp.
 Global Opaque hrs_simu_check.
@@ -1869,14 +1869,14 @@ Definition simu_check_single (f1 f2: function) (ibf1 ibf2: iblock_info) (gm: glu
   let hrexec := hrexec hC_sval.(hC) hC_list_hsval.(hC) hC_hsmem.(hC) in
   (* performing the hash-consed executions *)
   DO hst1_E <~ hrexec ibf1.(entry) ris_empty;;
-  DO hst2_I <~ tr_hrs hC_sval.(hC) ris_empty [(gm pc)];;
+  DO hst2_I <~ tr_hrs_single hC_sval.(hC) ris_empty (gm pc);;
   DO hst2_IE <~ hrexec ibf2.(entry) hst2_I;;
   DO hst1_EI <~ tr_hstate hC_sval.(hC) gm hst1_E;;
   (* comparing the executions *)
   rst_simu_check hst1_EI hst2_IE.
 
 (* TODO move in simuref *)
-(*Definition ris_source *)
+Definition ris_source := {| ris_smem:= fSinit; ris_input_init:=true; ok_rsval := nil; ris_sreg := PTree.empty _ |}.
 (* TODO we need a property like this along with the value of
    ris_input_init *)
 Lemma sis_source_test: forall ctx si,
