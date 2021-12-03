@@ -1149,17 +1149,18 @@ Proof.
     + intros; eapply IHib2; eauto.
 Qed.
 
-Lemma hrexec_correct1 ctx ib sis sfv sinit hrinit:
-  get_soutcome ctx (sexec ib sinit) = Some (sout sis sfv) ->
-  (sis_ok ctx sis) ->
+Lemma hrexec_correct1 ctx ib sis sfv sinit hrinit
+  (SOUT: get_soutcome ctx (sexec ib sinit) = Some (sout sis sfv))
+  (SOK: sis_ok ctx sis)
+  (REF: ris_refines ctx hrinit sinit)
+  (INIT: ris_input_init hrinit = true):
   WHEN hrexec ib hrinit ~> rst THEN
   rst_refines true ctx rst (sexec ib sinit).
 Proof.
   unfold sexec; intros; wlp_simplify.
   eapply hrexec_rec_correct1; eauto; simpl.
-  congruence.
-  congruence.
-Admitted.
+  all: congruence.
+Qed.
 
 Lemma hrexec_rec_okpreserv ctx ib: 
   forall k
@@ -1445,7 +1446,23 @@ Proof.
   - rewrite !PTree.gso; eauto.
 Qed.
 
-Lemma si_dont_trap_correct ctx sis csi r sv:
+Lemma si_dont_trap_input csi: forall ctx r sv,
+  BTL_GluingInvariants.seq csi = [] ->
+  csi r = Some sv ->
+  eval_sval ctx sv <> None.
+Proof.
+  unfold siof, ext, si_apply, si_empty.
+  induction (Regset.elements (outputs csi)); simpl; intros.
+  - rewrite PTree.gleaf in H0; congruence.
+  - rewrite H in *; simpl in *.
+    destruct (Pos.eq_dec a r); subst.
+    + rewrite PTree.gss, PTree.gempty in H0; inv H0.
+      simpl; congruence.
+    + rewrite PTree.gso in H0; eauto.
+Qed.
+Hint Resolve si_dont_trap_input: core.
+
+Lemma si_dont_trap_subst ctx sis csi r sv:
   sis_ok ctx sis ->
   BTL_GluingInvariants.seq csi = [] ->
   csi r = Some sv ->
@@ -1458,7 +1475,7 @@ Proof.
   rewrite H1; simpl; autodestruct.  + apply OK_SREG; auto.
   + simpl; congruence.
 Qed.
-Hint Resolve si_dont_trap_correct: core.
+Hint Resolve si_dont_trap_subst: core.
 
 (* TODO
 Lemma tr_hrs_correct ctx hrs sis csi:
@@ -1619,6 +1636,39 @@ Proof. Admitted.
   - inv REF1E; try_simplify_someHyps; congruence.
 Qed.
        *)
+
+Definition ris_source csi :=
+  DO _ <~ chk_list_empty csi.(BTL_GluingInvariants.seq);;
+  RET {| ris_smem:= fSinit; ris_input_init:=true; ok_rsval := nil; ris_sreg := PTree.empty _ |}.
+
+Lemma ris_source_sis_source ctx (si: csasv):
+  WHEN ris_source si ~> rsrc THEN
+  ris_refines ctx rsrc (sis_source si).
+Proof.
+  unfold ris_source; wlp_simplify; split.
+  - split; intros OK; inv OK; repeat econstructor; simpl; eauto;
+    intros r sv SIR; try (inv SIR; simpl; congruence); eauto.
+  - intros ROK; inv ROK; eauto.
+  - intros ROK; inv ROK; split; unfold ris_sreg_get; simpl; autodestruct.
+  - intros ROK; inv ROK; unfold ris_sreg_get; simpl; intros; autodestruct.
+    rewrite PTree.gempty; congruence.
+Qed.
+
+Lemma ris_source_init (si: csasv):
+  WHEN ris_source si ~> rsrc THEN
+  ris_input_init rsrc = true.
+Proof. wlp_simplify. Qed.
+Global Opaque ris_source.
+
+Lemma ris_source_correct ctx (si: csasv):
+  WHEN ris_source si ~> rsrc THEN
+  ris_refines ctx rsrc (sis_source si) /\ ris_input_init rsrc = true.
+Proof.
+  wlp_simplify.
+  eapply ris_source_sis_source; eauto.
+  eapply ris_source_init; eauto.
+Qed.
+
 (* ########################################### Under construction ###########################################*)
 
 End CanonBuilding.
@@ -1868,25 +1918,13 @@ Definition simu_check_single (f1 f2: function) (ibf1 ibf2: iblock_info) (gm: glu
   DO hC_hsmem <~ hCons hSMEM;;
   let hrexec := hrexec hC_sval.(hC) hC_list_hsval.(hC) hC_hsmem.(hC) in
   (* performing the hash-consed executions *)
-  DO hst1_E <~ hrexec ibf1.(entry) ris_empty;;
+  DO src1 <~ ris_source (gm pc);;
+  DO hst1_E <~ hrexec ibf1.(entry) src1;;
   DO hst2_I <~ tr_hrs_single hC_sval.(hC) ris_empty (gm pc);;
   DO hst2_IE <~ hrexec ibf2.(entry) hst2_I;;
   DO hst1_EI <~ tr_hstate hC_sval.(hC) gm hst1_E;;
   (* comparing the executions *)
   rst_simu_check hst1_EI hst2_IE.
-
-(* TODO move in simuref *)
-Definition ris_source := {| ris_smem:= fSinit; ris_input_init:=true; ok_rsval := nil; ris_sreg := PTree.empty _ |}.
-(* TODO we need a property like this along with the value of
-   ris_input_init *)
-Lemma sis_source_test: forall ctx si,
-  ris_refines ctx ris_empty (sis_source si).
-Proof.
-  econstructor.
-  - repeat econstructor; inv H; simpl; eauto.
-    + unfold si_ok. intros; apply OK_RREG.
-      unfold ris_empty; simpl.
-Admitted.
 
 Lemma simu_check_single_correct (f1 f2: function) (ibf1 ibf2: iblock_info) (gm: gluemap) pc:
   WHEN simu_check_single f1 f2 ibf1 ibf2 gm pc ~> _ THEN
@@ -1895,7 +1933,8 @@ Proof.
   unfold instantiate_context, match_sexec_si_ref, match_sexec_live_ref, symb_exec_ok; wlp_simplify.
   rename H4 into SOUT1E; rename H5 into SOK1E.
   set (stE := (sexec (entry ibf1) (sis_source (gm pc)))).
-  assert (REF1E: rst_refines true (bcctx1 ctx) exta2 stE) by
+  exploit ris_source_correct; eauto; intros (REFSRC & INITSRC).
+  assert (REF1E: rst_refines true (bcctx1 ctx) exta3 stE) by
   (eapply hrexec_correct1; eauto; wlp_simplify).
   exploit tr_hstate_correct; eauto; wlp_simplify.
   intros (st1EI & TRSS & TRSS_OK & REF1EI & (sis1EI & SOUT1EI & SOK1EI)).
