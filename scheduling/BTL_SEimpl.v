@@ -454,6 +454,19 @@ Definition hrs_sreg_get (hrs: ristate) r: ?? sval :=
        DO is_hc <~ is_hash_consed sv;; RET sv
    end.
 
+Lemma hrs_sreg_get_nofail hrs r:
+  WHEN hrs_sreg_get hrs r ~> hsv THEN forall ctx sis
+  (ROK: ris_ok ctx hrs)
+  (REF: ris_refines ctx hrs sis),
+  sis r = None -> False.
+Proof.
+  wlp_simplify; inv REF;
+  rewrite <- ALIVE_EQ in *; auto;
+  unfold ris_sreg_get in *.
+  - rewrite H in H0; congruence.
+  - rewrite H, H0 in H2; congruence.
+Qed.
+
 Lemma hrs_sreg_get_correct hrs r:
   WHEN hrs_sreg_get hrs r ~> hsv THEN forall ctx (sreg: reg -> option sval)
   (RR: forall r, osval_refines ctx (hrs r) (sreg r)),
@@ -477,6 +490,19 @@ Fixpoint hlist_args (hrs: ristate) (l: list reg): ?? list_sval :=
   end.
 
 (*Local Hint Unfold osval_refines: core.*)
+
+Lemma hlist_args_nofail hrs l:
+  WHEN hlist_args hrs l ~> lsv THEN forall ctx sis
+  (ROK: ris_ok ctx hrs)
+  (REF: ris_refines ctx hrs sis),
+  lmap_sv sis l = None -> False.
+Proof.
+  induction l; wlp_simplify.
+  - inv H0.
+  - generalize H2; clear H2.
+    repeat autodestruct; intros; eauto.
+    exploit hrs_sreg_get_nofail; eauto.
+Qed.
 
 Lemma hlist_args_correct hrs l:
   WHEN hlist_args hrs l ~> lsv THEN forall ctx (sreg: reg -> option sval) lsv'
@@ -543,10 +569,22 @@ Definition root_happly (rsv: root_op) (lr: list reg) (hrs: ristate): ?? sval :=
   | Rload trap chunk addr => hSload hrs trap chunk addr lsv
   end.
 
+(* TODO move *)
+Ltac wlp_exploit hint := try intros; exploit hint; eauto.
+
+Lemma root_happly_nofail (rsv: root_op) lr hrs:
+  WHEN root_happly rsv lr hrs ~> sv THEN forall ctx sis
+  (ROK: ris_ok ctx hrs)
+  (REF: ris_refines ctx hrs sis),
+  lmap_sv sis lr = None -> False.
+Proof.
+  wlp_simplify. wlp_exploit hlist_args_nofail.
+Qed.
+
 Lemma root_happly_correct (rsv: root_op) lr hrs:
   WHEN root_happly rsv lr hrs ~> sv THEN forall ctx sis sv'
   (REF: ris_refines ctx hrs sis)
-  (OK: ris_ok ctx hrs)
+  (ROK: ris_ok ctx hrs)
   (RA: rsv lr sis = Some sv'),
   sval_refines ctx sv sv'.
 Proof.
@@ -624,6 +662,22 @@ Definition simplify (rsv: root_op) (lr: list reg) (hrs: ristate): ?? sval :=
        hSload hrs NOTRAP chunk addr lsv
   end.
 
+Lemma simplify_nofail rsv lr hrs:
+  WHEN simplify rsv lr hrs ~> sv THEN forall ctx sis
+  (ROK: ris_ok ctx hrs)
+  (REF: ris_refines ctx hrs sis),
+  lmap_sv sis lr = None -> False.
+Proof.
+  destruct rsv; wlp_simplify;
+  try (wlp_exploit hlist_args_nofail; fail).
+  destruct lr; simpl in *; try congruence.
+  unfold is_move_operation in H; simpl in H.
+  generalize H; clear H; repeat autodestruct.
+  generalize H1; clear H1; repeat autodestruct.
+  + simpl; congruence.
+  + wlp_exploit hrs_sreg_get_nofail. congruence.
+Qed.
+    
 Lemma simplify_correct rsv lr hrs:
   WHEN simplify rsv lr hrs ~> sv THEN forall ctx sis sv'
     (REF: ris_refines ctx hrs sis)
@@ -809,6 +863,17 @@ Proof.
   wlp_simplify.
 Qed.
 
+Lemma hrs_sreg_set_lmap_nofail dest args rop hrs:
+  WHEN hrs_sreg_set dest args rop hrs ~> hsv THEN forall ctx sis
+  (ROK: ris_ok ctx hrs)
+  (REF: ris_refines ctx hrs sis),
+  lmap_sv sis args = None -> False.
+Proof.
+  wlp_simplify.
+  - wlp_exploit root_happly_nofail.
+  - wlp_exploit simplify_nofail.
+Qed.
+
 Lemma hrs_sreg_set_correct r lr rsv hrs:
   WHEN hrs_sreg_set r lr rsv hrs ~> hrs' THEN forall ctx sis sv
   (REF: ris_refines ctx hrs sis)
@@ -949,6 +1014,18 @@ Fixpoint hbuiltin_arg (hrs: ristate) (arg : builtin_arg reg): ?? builtin_arg sva
     RET (BA_addptr v1 v2)
   end.
 
+Lemma hbuiltin_arg_nofail hrs arg:
+  WHEN hbuiltin_arg hrs arg ~> hargs THEN forall ctx sis
+  (ROK: ris_ok ctx hrs)
+  (REF: ris_refines ctx hrs sis),
+  builtin_arg_opt_map sis arg = None -> False.
+Proof.
+  induction arg; wlp_simplify; try (inv H; fail);
+  try (generalize H1; clear H1; repeat autodestruct; intros; eauto; fail).
+  generalize H0; clear H0; autodestruct; intros.
+  exploit hrs_sreg_get_nofail; eauto.
+Qed.
+
 Lemma hbuiltin_arg_correct hrs arg:
   WHEN hbuiltin_arg hrs arg ~> hargs THEN forall ctx (sreg: reg -> option sval)
   (RR: forall r, osval_refines ctx (hrs r) (sreg r))
@@ -981,6 +1058,17 @@ Fixpoint hbuiltin_args hrs (args: list (builtin_arg reg)): ?? list (builtin_arg 
     RET (ha::hl)
     end.
 
+Lemma hbuiltin_args_nofail hrs args:
+  WHEN hbuiltin_args hrs args ~> hargs THEN forall ctx sis
+  (ROK: ris_ok ctx hrs)
+  (REF: ris_refines ctx hrs sis),
+  bamap_opt (builtin_arg_opt_map sis) args = None -> False.
+Proof.
+  unfold bargs_refines; induction args; wlp_simplify; try (inv H; fail).
+  generalize H1; clear H1. repeat autodestruct; intros; inv H1; eauto.
+  exploit hbuiltin_arg_nofail; eauto.
+Qed.
+
 Lemma hbuiltin_args_correct hrs args:
   WHEN hbuiltin_args hrs args ~> hargs THEN forall ctx (sreg: reg -> option sval)
   (RR: forall r, osval_refines ctx (hrs r) (sreg r))
@@ -1000,6 +1088,17 @@ Definition hsum_left_optmap {A B C} (f: A -> ?? B) (x: A + C): ?? (B + C) :=
   | inl r => DO hr <~ f r;; RET (inl hr)
   | inr s => RET (inr s)
   end.
+
+Lemma hsum_left_optmap_nofail hrs (ros: reg + ident):
+  WHEN hsum_left_optmap (hrs_sreg_get hrs) ros ~> hsi THEN forall ctx (sis: sistate)
+  (ROK: ris_ok ctx hrs)
+  (REF: ris_refines ctx hrs sis),
+  sum_left_optmap sis ros = None -> False.
+Proof.
+  destruct ros; wlp_simplify; try congruence.
+  destruct (sis r) eqn:EQ; inv H0.
+  exploit hrs_sreg_get_nofail; eauto.
+Qed.
 
 Lemma hsum_left_optmap_correct hrs ros:
   WHEN hsum_left_optmap (hrs_sreg_get hrs) ros ~> hsi THEN forall ctx (sreg: reg -> option sval) (svi: sval + ident)
@@ -1039,10 +1138,28 @@ Definition hrexec_final_sfv (i: final) hrs: ?? sfval :=
       RET (Sjumptable sv tbl)
   end.
 
+Lemma hrexec_final_sfv_nofail ctx fi hrs sis:
+  WHEN hrexec_final_sfv fi hrs ~> sfv THEN forall
+  (ROK: ris_ok ctx hrs)
+  (REF: ris_refines ctx hrs sis)
+  (SEXEC: sexec_final_sfv fi sis = None),
+  False.
+Proof.
+  destruct fi; simpl; wlp_simplify; inversion REF.
+  1,3: simplify_option; repeat econstructor.
+  all:
+    generalize SEXEC; clear SEXEC; repeat autodestruct;
+    try (wlp_exploit hrs_sreg_get_nofail; fail);
+    try (wlp_exploit hlist_args_nofail; fail);
+    try (wlp_exploit hsum_left_optmap_nofail; simpl;
+         rewrite EQ; auto; fail);
+    try (wlp_exploit hbuiltin_args_nofail; fail).
+Qed.
+
 Lemma hrexec_final_sfv_correct ctx fi hrs sis:
   WHEN hrexec_final_sfv fi hrs ~> sfv THEN forall sfv'
   (REF: ris_refines ctx hrs sis)
-  (OK: ris_ok ctx hrs)
+  (ROK: ris_ok ctx hrs)
   (SFV: sexec_final_sfv fi sis = Some sfv'),
   rfv_refines ctx sfv sfv'.
 Proof.
@@ -1120,16 +1237,16 @@ Proof.
     + generalize EQ; clear EQ; unfold sexec_op.
       autodestruct; intros. inv EQ0. apply H; auto.
       unfold root_apply. rewrite EQ. reflexivity.
-    + eapply hrs_sreg_set_preserv_rinitr; eauto.
+    + wlp_exploit hrs_sreg_set_preserv_rinitr.
   - (* Bload *)
     intros; eapply CONT with (hrs:=exta); eauto.
     + generalize EQ; clear EQ; unfold sexec_load.
       autodestruct; intros. inv EQ0. apply H; auto.
       unfold root_apply. rewrite EQ. reflexivity.
-    + eapply hrs_sreg_set_preserv_rinitr; eauto.
+    + wlp_exploit hrs_sreg_set_preserv_rinitr.
   - (* Bstore *)
     intros; eapply CONT; eauto.
-    eapply hrexec_store_preserv_rinitr; eauto.
+    wlp_exploit hrexec_store_preserv_rinitr.
   - (* Bseq *)
     eapply IHib1. 3-8: eauto.
     + simpl. eapply sexec_rec_okpreserv; eauto.
@@ -1210,15 +1327,25 @@ Lemma hrexec_rec_correct2 ctx ib:
   (INIT: ris_input_init hrs = false),
   rst_refines false ctx rst (sexec_rec ib sis k).
 Proof.
-Admitted.
-(*
   induction ib; try (wlp_simplify; fail).
   - (* BF *)
     wlp_simplify; eauto.
-    intros; constructor; auto.
-    intros X; exploit hrexec_final_sfv_correct; eauto.
+    inv ROUT. autodestruct; intros.
+    exploit hrexec_final_sfv_correct; eauto.
+    exploit hrexec_final_sfv_nofail; eauto; contradiction.
   - (* Bnop *) wlp_simplify; eapply CONT; eauto.
+  - (* Bop *)
+    wlp_simplify; unfold sexec_op.
+    repeat autodestruct.
+    + intros; eapply CONT; eauto.
+      * eapply H; eauto.
+        unfold root_apply. rewrite EQ. reflexivity.
+      * wlp_exploit hrs_sreg_set_preserv_rinitr.
+    + wlp_exploit hrs_sreg_set_lmap_nofail; try contradiction.
+      exploit hrs_ok_op_okpreserv; eauto.
   - (* Bseq *)
+Admitted.
+(*
     wlp_simplify.
     eapply IHib1. 3-6: eauto.
     + simpl; eapply hrexec_rec_okpreserv; eauto.
