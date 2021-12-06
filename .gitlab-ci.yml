@@ -311,14 +311,19 @@ pages: # TODO: change to "deploy" when "build" succeeds (or integrate with "buil
     - opam repo add coq-released https://coq.inria.fr/opam/released
     - opam install coq-coq2html
   script:
+    - mkdir public
     - source /opt/kalray/accesscore/kalray.sh && ./config_kvx.sh
     - source /opt/kalray/accesscore/kalray.sh && make -j "$NJOBS"
     - make -j "$NJOBS" clightgen
     - source /opt/kalray/accesscore/kalray.sh && make documentation
-    - mkdir public
-    - cp -r doc/* public/
-    - tools/fix_html_date.sh doc/index-verimag.html " (" ")" > public/index.html
-    - rm public/index-verimag.html
+    - cp -rf doc/* public/
+    - make distclean
+    - ./config_aarch64.sh
+    - make -j "$NJOBS"
+    - make -j "$NJOBS" clightgen
+    - make documentation
+    - cp -rf doc/* public/
+    - mv doc/index-verimag.html public/index.html
   artifacts:
     paths:
     - public
