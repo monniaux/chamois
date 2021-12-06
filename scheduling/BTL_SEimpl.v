@@ -535,6 +535,27 @@ Proof.
   wlp_simplify.
 Qed.
 
+(* TODO move *)
+Ltac wlp_exploit hint := try intros; exploit hint; eauto; try contradiction.
+
+Lemma hrexec_store_nofail chunk addr args src hrs:
+  WHEN hrexec_store chunk addr args src hrs ~> hrs' THEN forall ctx sis
+  (ROK: ris_ok ctx hrs)
+  (REF: ris_refines ctx hrs sis),
+  sis src = None -> False.
+Proof.
+  wlp_simplify. wlp_exploit hrs_sreg_get_nofail.
+Qed.
+
+Lemma hrexec_store_lmap_nofail chunk addr args src hrs:
+  WHEN hrexec_store chunk addr args src hrs ~> hrs' THEN forall ctx sis
+  (ROK: ris_ok ctx hrs)
+  (REF: ris_refines ctx hrs sis),
+  lmap_sv sis args = None -> False.
+Proof.
+  wlp_simplify. wlp_exploit hlist_args_nofail.
+Qed.
+
 Lemma hrexec_store_correct chunk addr args src hrs:
   WHEN hrexec_store chunk addr args src hrs ~> hrs' THEN forall ctx sis sis'
   (SEXEC: sexec_store chunk addr args src sis = Some sis')
@@ -568,9 +589,6 @@ Definition root_happly (rsv: root_op) (lr: list reg) (hrs: ristate): ?? sval :=
   | Rop op => hSop op lsv
   | Rload trap chunk addr => hSload hrs trap chunk addr lsv
   end.
-
-(* TODO move *)
-Ltac wlp_exploit hint := try intros; exploit hint; eauto.
 
 Lemma root_happly_nofail (rsv: root_op) lr hrs:
   WHEN root_happly rsv lr hrs ~> sv THEN forall ctx sis
@@ -772,15 +790,23 @@ Definition cbranch_expanse (prev: ristate) (cond: condition) (args: list reg): ?
       RET (cond, vargs)
   (*end.*).
 
+Lemma cbranch_expanse_lmap_nofail hrs c l:
+  WHEN cbranch_expanse hrs c l ~> r THEN forall ctx sis
+  (ROK: ris_ok ctx hrs)
+  (REF: ris_refines ctx hrs sis),
+  lmap_sv sis l = None -> False.
+Proof.
+  wlp_simplify. wlp_exploit hlist_args_nofail.
+Qed.
+  
 Lemma cbranch_expanse_correct hrs c l:
- WHEN cbranch_expanse hrs c l ~> r THEN forall ctx sis l'
+  WHEN cbranch_expanse hrs c l ~> r THEN forall ctx sis l'
   (REF: ris_refines ctx hrs sis)
   (OK: ris_ok ctx hrs)
   (LMAP: lmap_sv sis l = Some l'),
   eval_scondition ctx (fst r) (snd r) =
   eval_scondition ctx c l'.
 Proof.
-  unfold cbranch_expanse.
   (* TODO destruct (target_cbranch_expanse _ _ _) eqn: TARGET;*)
   wlp_simplify; unfold eval_scondition; inv REF. erewrite H with (sreg:=sis); eauto.
   (*destruct p as [c' l']; simpl.*)
@@ -1252,7 +1278,7 @@ Proof.
     + simpl. eapply sexec_rec_okpreserv; eauto.
     + intros; eapply IHib2; eauto.
   - (* Bcond *)
-    intros. assert (rOK: ris_ok ctx hrs).
+    intros. assert (ROK': ris_ok ctx hrs).
     { erewrite <- OK_EQUIV.
       eapply sexec_rec_okpreserv with (ib:=(Bcond cond args ib1 ib2 iinfo)); simpl; eauto.
       rewrite EQ; eauto. }
@@ -1275,8 +1301,8 @@ Lemma hrexec_correct1 ctx ib sis sfv sinit hrinit
   rst_refines true ctx rst (sexec ib sinit).
 Proof.
   unfold sexec; intros; wlp_simplify.
-  eapply hrexec_rec_correct1; eauto; simpl.
-  all: congruence.
+  eapply hrexec_rec_correct1; eauto; simpl;
+  congruence.
 Qed.
 
 Lemma hrexec_rec_okpreserv ctx ib: 
@@ -1327,58 +1353,73 @@ Lemma hrexec_rec_correct2 ctx ib:
   (INIT: ris_input_init hrs = false),
   rst_refines false ctx rst (sexec_rec ib sis k).
 Proof.
-  induction ib; try (wlp_simplify; fail).
+  induction ib; simpl; intros; wlp_simplify; eauto.
   - (* BF *)
-    wlp_simplify; eauto.
     inv ROUT. autodestruct; intros.
     exploit hrexec_final_sfv_correct; eauto.
     exploit hrexec_final_sfv_nofail; eauto; contradiction.
-  - (* Bnop *) wlp_simplify; eapply CONT; eauto.
+  - (* Bnop *) eapply CONT; eauto.
   - (* Bop *)
-    wlp_simplify; unfold sexec_op.
+    unfold sexec_op.
     repeat autodestruct.
     + intros; eapply CONT; eauto.
       * eapply H; eauto.
         unfold root_apply. rewrite EQ. reflexivity.
       * wlp_exploit hrs_sreg_set_preserv_rinitr.
-    + wlp_exploit hrs_sreg_set_lmap_nofail; try contradiction.
+    + wlp_exploit hrs_sreg_set_lmap_nofail.
       exploit hrs_ok_op_okpreserv; eauto.
+  - (* Bload *)
+    unfold sexec_load.
+    repeat autodestruct.
+    + intros; eapply CONT; eauto.
+      * eapply H; eauto.
+        unfold root_apply. rewrite EQ. reflexivity.
+      * wlp_exploit hrs_sreg_set_preserv_rinitr.
+    + wlp_exploit hrs_sreg_set_lmap_nofail.
+      exploit hrs_ok_load_okpreserv; eauto.
+  - (* Bstore *)
+    unfold sexec_store in *.
+    repeat autodestruct.
+    + intros; eapply CONT; eauto.
+      * eapply H; eauto.
+        rewrite EQ, EQ0. reflexivity.
+      * wlp_exploit hrexec_store_preserv_rinitr.
+    + wlp_exploit hrexec_store_nofail.
+      exploit hrs_ok_store_okpreserv; eauto.
+    + wlp_exploit hrexec_store_lmap_nofail.
+      exploit hrs_ok_store_okpreserv; eauto.
   - (* Bseq *)
-Admitted.
-(*
-    wlp_simplify.
-    eapply IHib1. 3-6: eauto.
+    eapply IHib1. 3-7: eauto.
     + simpl; eapply hrexec_rec_okpreserv; eauto.
     + intros; eapply IHib2; eauto.
   - (* Bcond *)
-    simpl; intros; wlp_simplify.
-    assert (rOK: ris_ok ctx hrs). {
-      simpl in H2; generalize H2; simplify_option.
-    }
-    exploit (Refcond ctx (fst exta) cond (snd exta) (list_sval_inj (map sis args)) exta0 exta1
-              (sexec_rec ib1 sis k) (sexec_rec ib2 sis k));
+    autodestruct; [ intros | wlp_exploit cbranch_expanse_lmap_nofail;
+        generalize H1; clear H1; simplify_option ].
+    assert (ROK': ris_ok ctx hrs).
+    { simpl in ROUT; generalize ROUT; simplify_option. }
+    exploit (Refcond false ctx (fst exta) cond (snd exta) l exta0 exta1
+            (sexec_rec ib1 sis k) (sexec_rec ib2 sis k));
     exploit H; eauto; intros SEVAL; auto.
     all:
-      simpl in H2; generalize H2; clear H2;
+      simpl in ROUT; generalize ROUT; clear ROUT;
       simplify_option.
     + intros; eapply IHib1; eauto.
     + intros; eapply IHib2; eauto.
     Unshelve. all: auto.
-                    Qed.*)
+Qed.
 
 Lemma hrexec_correct2 ctx ib hrs rfv sinit hrinit:
   WHEN hrexec ib hrinit ~> rst THEN
   get_routcome ctx rst = Some (rout hrs rfv) ->
   (ris_ok ctx hrs) ->
+  ris_refines ctx hrinit sinit ->
+  ris_input_init hrinit = false ->
   rst_refines false ctx rst (sexec ib sinit).
 Proof.
-Admitted.
-(*
   unfold hrexec; intros; wlp_simplify.
   eapply hrexec_rec_correct2; eauto; simpl;
   wlp_simplify; congruence.
 Qed.
- *)
 
 Global Opaque hrexec.
 
@@ -2067,9 +2108,11 @@ Proof.
   intros (st1EI & TRSS & TRSS_OK & REF1EI & (sis1EI & SOUT1EI & SOK1EI)).
   exists st1EI; do 2 (split; auto).
   exists sis1EI; exists sfv1E; split; auto.
-  eapply rst_simu_correct; unfold symb_exec_ok; simplify_ctx;  intuition eauto.
+  eapply rst_simu_correct; unfold symb_exec_ok; simplify_ctx; intuition eauto.
+Admitted.
+(*
   intros; eapply hrexec_correct2; eauto; wlp_simplify.
-Qed.
+   Qed.*)
 Global Opaque simu_check_single.
 Local Hint Resolve simu_check_single_correct: wlp.
 
