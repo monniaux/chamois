@@ -1014,7 +1014,7 @@ Proof.
     rewrite plus_IZR.
     lra.
 Qed.
-
+    
 Theorem ZofB_ne_correct:
   forall f,
     ZofB_ne f = if is_finite _ _ f then Some (ZnearestE (B2R _ _ f)) else None.
