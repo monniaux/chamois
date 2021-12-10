@@ -24,6 +24,8 @@ Require Import Psatz.
 Require Import Bool.
 Require Import Eqdep_dec.
 
+Require Import Coq.Logic.FunctionalExtensionality.
+
 Local Open Scope Z_scope.
 
 Section Extra_ops.
@@ -936,6 +938,23 @@ Proof.
   reflexivity.
 Qed.
 
+Lemma ZnearestE_opp
+     : forall x : R, ZnearestE (- x) = - ZnearestE x.
+Proof.
+  intro.
+  rewrite Znearest_opp.
+  f_equal.
+  f_equal.
+  apply functional_extensionality.
+  intro.
+  rewrite Z.even_opp.
+  fold (Z.succ x0).
+  rewrite Z.even_succ.
+  f_equal.
+  apply Z.negb_odd.
+Qed.
+
+(** more complicated way of proving
 Lemma Zceil_non_floor:
   forall x : R, (x > IZR(Zfloor x))%R -> Zceil x = Z.succ(Zfloor x).
 Proof.
@@ -969,7 +988,6 @@ Proof.
   lra.
 Qed.    
 
-(* Can be also done with Znearest_opp and functional extensionality *)
 Lemma ZnearestE_opp
      : forall x : R, ZnearestE (- x) = - ZnearestE x.
 Proof.
@@ -1020,6 +1038,7 @@ Proof.
     rewrite plus_IZR.
     lra.
 Qed.
+ *)
 
 Ltac field_simplify_den := field_simplify ; [idtac | lra].
 Ltac Rdiv_lt_0_den := apply Rdiv_lt_0_compat ; [idtac | lra].
