@@ -587,13 +587,13 @@ module Target (*: TARGET*) =
       | Pfixedudrzz(rd, rs) | Pfixedudrzz_i32(rd, rs) ->
          fprintf oc "	fixedud.rz	%a = %a, 0\n" ireg rd ireg rs
       | Pfixedudrne(rd, rs) ->
-         fprintf oc "	fixedud.ne	%a = %a, 0\n" ireg rd ireg rs
+         fprintf oc "	fixedud.rn	%a = %a, 0\n" ireg rd ireg rs
       | Pfixeddrne(rd, rs) ->
-         fprintf oc "	fixedd.ne	%a = %a, 0\n" ireg rd ireg rs
+         fprintf oc "	fixedd.rn	%a = %a, 0\n" ireg rd ireg rs
       | Pfixeduwrne(rd, rs) ->
-         fprintf oc "	fixeduw.ne	%a = %a, 0\n" ireg rd ireg rs
+         fprintf oc "	fixeduw.rn	%a = %a, 0\n" ireg rd ireg rs
       | Pfixedwrne(rd, rs) ->
-         fprintf oc "	fixedw.ne	%a = %a, 0\n" ireg rd ireg rs
+         fprintf oc "	fixedw.rn	%a = %a, 0\n" ireg rd ireg rs
 
       (* Arith RI32 instructions *)
       | Pmake (rd, imm) ->
