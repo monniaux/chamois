@@ -445,7 +445,7 @@ Definition is_hash_consed_list sl: ?? bool :=
  *)
 
 Definition hrs_sreg_get (hrs: ristate) r: ?? sval :=
-   match PTree.get r hrs with
+   match hrs.(ris_sreg)!r with
    | None => if ris_input_init hrs then hSinput r
              else FAILWITH "hrs_sreg_get: dead variable"
    | Some sv =>
@@ -732,16 +732,16 @@ Definition red_PTree_set (r: reg) (sv: sval) (hrs: ristate): PTree.t sval :=
   match (ris_input_init hrs), sv with
   | true, Sinput r' _ =>
       if Pos.eq_dec r r' 
-      then PTree.remove r' hrs
-      else PTree.set r sv hrs
+      then PTree.remove r' hrs.(ris_sreg)
+      else PTree.set r sv hrs.(ris_sreg)
   (* TODO | false, Sdead _ =>*)
       (*PTree.remove r hrs*)
-  | _, _ => PTree.set r sv hrs
+  | _, _ => PTree.set r sv hrs.(ris_sreg)
   end.
 
 Lemma red_PTree_set_correct (r r0:reg) sv usv usv' (hrs: ristate) ctx:
   (ris_sreg_set hrs (red_PTree_set r sv hrs)) r0 = Some usv ->
-  (ris_sreg_set hrs (PTree.set r sv hrs)) r0 = Some usv' ->
+  (ris_sreg_set hrs (PTree.set r sv hrs.(ris_sreg))) r0 = Some usv' ->
   sval_refines ctx usv usv'.
 Proof.
   unfold red_PTree_set, ris_sreg_set, ris_sreg_get; simpl.
@@ -764,7 +764,7 @@ Lemma red_PTree_set_refines (r r0:reg) ctx hrs sis sv1 sv2 sv3 usv:
   sval_refines ctx usv (if Pos.eq_dec r r0 then sv2 else sv3).
 Proof.
   intros REF SREF OK HUSV1 HSREG.
-  assert (HUSV2: exists usv', (ris_sreg_set hrs (PTree.set r sv1 hrs)) r0 = Some usv').
+  assert (HUSV2: exists usv', (ris_sreg_set hrs (PTree.set r sv1 hrs.(ris_sreg))) r0 = Some usv').
   { generalize HUSV1; clear HUSV1. unfold red_PTree_set, ris_sreg_set, ris_sreg_get.
     simplify_option. }
   destruct HUSV2 as (usv' & HUSV2).
@@ -832,10 +832,8 @@ Lemma hrs_init_correct:
 Proof.
   unfold hrs_init, sis_init; wlp_simplify.
   econstructor; simpl in *; eauto.
-  + split; destruct 1; econstructor; simpl in *;
+  split; destruct 1; econstructor; simpl in *;
     try rewrite H; try congruence; trivial.
-  + destruct 1; simpl in *. unfold ris_sreg_get; simpl.
-    intros; rewrite PTree.gempty; eauto.
 Qed.
 Local Hint Resolve hrs_init_correct: wlp.
 Global Opaque hrs_init.
@@ -1470,7 +1468,7 @@ Proof.
   destruct (Pos.eq_dec a r); subst.
   - rewrite !PTree.gss; unfold eval_osv.
     erewrite H0; eauto. unfold ris_sreg_get, ext.
-    destruct (hrs!r) eqn:HRSR, (sis r) eqn:SISR.
+    destruct (hrs.(ris_sreg)!r) eqn:HRSR, (sis r) eqn:SISR.
     1,3:
       specialize REG_EQ with r;
       unfold ris_sreg_get in REG_EQ;
@@ -1505,10 +1503,6 @@ Proof. wlp_simplify. Qed.
 Global Opaque chk_input_init.
 Hint Resolve chk_input_init_correct: wlp.
 
-(** TODO this is just to see if it works, but I think it may be worth
-    to wait for the new ptrees instead of proving (in impure, as the pure
-    version is already proven in the theory) all of this. *)
-
   Definition most_defined_sv_imp (sv1 sv2: sval): ?? sval :=
     if sveq sv1 sv2 then RET sv1
     else FAILWITH "most_defined_sv_imp: no most defined symbolic value".
@@ -1521,26 +1515,6 @@ Hint Resolve chk_input_init_correct: wlp.
     | None, Some sv => RET (Some sv)
     | None, None => RET None
   end.
-
-  Fixpoint xcombine_l_opt_imp (m : PTree.t sval) {struct m} : ?? (PTree.t sval) :=
-      match m with
-      | PTree.Leaf => RET PTree.Leaf
-      | PTree.Node l o r =>
-          DO l' <~ xcombine_l_opt_imp l;;
-          DO r' <~ xcombine_l_opt_imp r;;
-          DO o' <~ most_defined_osv_imp o None;;
-          RET (PTree.Node' l' o' r')
-      end.
-
-  Fixpoint xcombine_r_opt_imp (m : PTree.t sval) {struct m} : ?? (PTree.t sval) :=
-      match m with
-      | PTree.Leaf => RET PTree.Leaf
-      | PTree.Node l o r =>
-          DO l' <~ xcombine_r_opt_imp l;;
-          DO r' <~ xcombine_r_opt_imp r;;
-          DO o' <~ most_defined_osv_imp None o;;
-          RET (PTree.Node' l' o' r')
-      end.
 
   Fixpoint combine_opt_imp (m1: PTree.t sval) (m2: PTree.t sval) {struct m1} : ?? (PTree.t sval) :=
     match m1 with
@@ -1889,7 +1863,34 @@ Qed.
 Global Opaque option_incl_check.
 Local Hint Resolve option_incl_check_correct:wlp.
 
-Import PTree.
+Import PTree.                           
+
+Fixpoint PTree_eq_check' {A} (d1 d2: PTree.tree' A): ?? unit :=
+  DO phy <~ phys_eq d1 d2;;
+  if phy
+  then
+    RET tt
+  else
+    match d1, d2 with
+    | Node001 r1, Node001 r2 => PTree_eq_check' r1 r2
+    | Node010 x1, Node010 x2 =>
+        phys_check x1 x2 "PTree_eq_check': data physically differ"
+    | Node011 x1 r1, Node011 x2 r2 =>
+        phys_check x1 x2 "PTree_eq_check': data physically differ" ;;
+        PTree_eq_check' r1 r2
+    | Node100 l1, Node100 l2 => PTree_eq_check' l1 l2
+    | Node101 l1 r1, Node101 l2 r2 =>
+        PTree_eq_check' l1 l2 ;;
+        PTree_eq_check' r1 r2
+    | Node110 l1 x1, Node110 l2 x2 =>
+        phys_check x1 x2 "PTree_eq_check': data physically differ" ;;
+        PTree_eq_check' l1 l2
+    | Node111 l1 x1 r1, Node111 l2 x2 r2  =>
+        phys_check x1 x2 "PTree_eq_check': data physically differ" ;;
+        PTree_eq_check' l1 l2 ;;
+        PTree_eq_check' r1 r2
+    | _, _ => FAILWITH "PTree_eq_check': different shapes"
+    end.
 
 Fixpoint PTree_incl_check {A} (d1 d2: PTree.t A): ?? unit :=
   match d1, d2 with

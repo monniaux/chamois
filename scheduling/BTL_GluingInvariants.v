@@ -693,7 +693,7 @@ Proof.
   unfold test_only_liveness; intros H1 r sv H2.
   exploit csi_alive_get; eauto. intros; subst.
   destruct (seq csi); try congruence.
-  unfold ext; simpl. rewrite si_gempty; auto.
+  unfold ext; simpl; auto.
 Qed.
 
 Definition test_clobberable (csi: csasv) (res: reg): bool 

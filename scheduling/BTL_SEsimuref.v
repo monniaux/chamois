@@ -28,14 +28,15 @@ Record ristate :=
      *)
     ris_input_init: bool;
     ok_rsval: list sval;
-    ris_sreg:> PTree.t sval
+    ris_sreg: PTree.t sval
   }.
 
 Definition ris_sreg_get (ris: ristate) r: option sval :=
-   match PTree.get r ris with
+   match ris.(ris_sreg)!r with
    | None => ASSERT ris_input_init ris IN Some (fSinput r)
    | Some sv => Some sv
    end.
+
 Coercion ris_sreg_get: ristate >-> Funclass.
 
 Definition ris_sreg_set (ris: ristate) (sreg: PTree.t sval): ristate :=

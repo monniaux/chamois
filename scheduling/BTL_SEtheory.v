@@ -1955,51 +1955,16 @@ Qed.
 
 Definition most_defined_sv (sv1 sv2: sval): option sval := if sveq sv1 sv2 then Some sv1 else None.
 
-Definition most_defined_osv (osv1 osv2: option sval): option (option sval) :=
-  match osv1, osv2 with
-  | Some sv1, Some sv2 =>
-      SOME sv <- most_defined_sv sv1 sv2 IN Some (Some sv)
-  | Some sv, None
-  | None, Some sv => Some (Some sv)
-  | None, None => Some None
-  end.
-
 Fixpoint union_si (gm: gluemap) lpc: option fpasv :=
   match lpc with
   | nil => Some si_empty
   | pc :: l =>
       SOME si2 <- union_si gm l IN
       let si1 := siof (gm pc) in
-      PTree.combine_opt most_defined_osv si1 si2
+      PTree.combine_mostdef most_defined_sv si1 si2
   end.
 
-Lemma combine_opt_alive_r s: forall si v r,
-  PTree.xcombine_r_opt most_defined_osv s = Some si ->
-  s!r = Some v -> si!r = Some v.
-Proof.
-  induction s; simpl; intros.
-  - rewrite PTree.gleaf in H0; congruence.
-  - generalize H; clear H; repeat autodestruct;
-    intros; inv H; rewrite PTree.gnode';
-    destruct r; simpl in *; eauto.
-Qed.
-
-Lemma combine_opt_alive s1: forall s2 si v r,
-  PTree.combine_opt most_defined_osv s1 s2 = Some si ->
-  s2!r = Some v -> si!r = Some v.
-Proof.
-  induction s1; simpl; intros.
-  - eapply combine_opt_alive_r; eauto.
-  - destruct s2; simpl.
-    + rewrite PTree.gleaf in H0; congruence.
-    + generalize H; clear H; repeat autodestruct.
-      intros; inv H. rewrite PTree.gnode'.
-      destruct r; simpl in *; [ eapply IHs1_2; eauto | eapply IHs1_1; eauto | subst ].
-      generalize EQ; clear EQ. unfold most_defined_osv, most_defined_sv.
-      repeat autodestruct; intros.
-      inv EQ2; inv EQ3. apply sveq_correct in EQ; subst; reflexivity.
-Qed.
-
+(*
 Lemma union_si_frame_none lpc: forall (gm:gluemap) pc r si,
   In pc lpc -> build_frame (gm pc) r ->
   union_si gm lpc = Some si ->
@@ -2009,18 +1974,23 @@ Proof.
   unfold si_apply, build_frame.
   intros gm pc r si HIN BF. autodestruct; intros HSI COMBINE.
   destruct HIN; subst.
-  - erewrite PTree.gcombine_opt; eauto; simpl; auto.
-    unfold most_defined_osv, most_defined_sv; auto.
+  - erewrite PTree.gcombine_mostdef; eauto; simpl; auto.
+    unfold PTree.f_mostdef, most_defined_sv.
     repeat autodestruct; intros.
-    exploit PTree.fcombine_opt; eauto; simpl; auto.
-    + rewrite EQ0, EQ1; simpl; autodestruct.
-      unfold most_defined_sv. rewrite EQ. congruence.
-    + contradiction.
+    exploit PTree.fcombine_mostdef; eauto; try contradiction.
+    rewrite EQ0, EQ1; simpl; autodestruct.
+    unfold most_defined_sv. rewrite EQ. congruence.
   - assert (AFR: alive (f!r)).
     { specialize (IHlpc gm pc r f). apply IHlpc; auto. }
     destruct (f!r) eqn:EQFR; try congruence.
-    eapply combine_opt_alive in EQFR; eauto; intuition congruence.
+    eapply PTree.gcombine_mostdef_ok_r in EQFR; eauto; simpl; try congruence.
+    unfold PTree.f_mostdef, most_defined_sv.
+    repeat autodestruct; intros.
+    + apply sveq_correct in EQ; subst; reflexivity.
+    + exploit PTree.fcombine_mostdef_lr; eauto; try contradiction.
+      unfold most_defined_sv; rewrite EQ; auto.
 Qed.
+ *)
 
 Lemma union_si_frame_some lpc: forall (gm:gluemap) pc sv r si,
   In pc lpc -> (gm pc) r = Some sv ->
@@ -2031,16 +2001,20 @@ Proof.
   unfold si_apply.
   intros gm pc sv r si HIN GET. autodestruct; intros HSI COMBINE.
   destruct HIN; subst.
-  - erewrite PTree.gcombine_opt; eauto; simpl; auto.
-    unfold most_defined_osv, most_defined_sv; auto.
+  - erewrite PTree.gcombine_mostdef; eauto; simpl; auto.
+    unfold PTree.f_mostdef, most_defined_sv.
     repeat autodestruct; intros.
-    exploit PTree.fcombine_opt; eauto; simpl; auto.
-    + rewrite EQ0, EQ1; simpl; autodestruct.
-      unfold most_defined_sv. rewrite EQ. congruence.
-    + contradiction.
+    exploit PTree.fcombine_mostdef; eauto; try contradiction.
+    rewrite EQ0, EQ1; simpl; autodestruct.
+    unfold most_defined_sv. rewrite EQ. congruence.
   - assert (EQFR: f!r = Some sv).
     { specialize (IHlpc gm pc sv r f). apply IHlpc; auto. }
-    eapply combine_opt_alive; eauto.
+    eapply PTree.gcombine_mostdef_ok_r in EQFR; eauto; simpl; try congruence.
+    unfold PTree.f_mostdef, most_defined_sv.
+    repeat autodestruct; intros.
+    + apply sveq_correct in EQ; subst; reflexivity.
+    + exploit PTree.fcombine_mostdef_lr; eauto; try contradiction.
+      unfold most_defined_sv; rewrite EQ; auto.
 Qed.
 
 Definition si_sfv (gm: gluemap) sfv: option fpasv :=
