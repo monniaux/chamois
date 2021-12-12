@@ -960,8 +960,8 @@ Definition arith_eval_rr n v :=
   | Pfixedudrzz_i32 => Val.maketotal (Val.intuoffloat v)
   | Pfixedudrne => Val.maketotal (Val.longuoffloat_ne v)
   | Pfixeddrne => Val.maketotal (Val.longoffloat_ne v)
-  | Pfixeduwrne => Val.maketotal (Val.intuoffloat_ne v)
-  | Pfixedwrne => Val.maketotal (Val.intoffloat_ne v)
+  | Pfixeduwrne => Val.maketotal (Val.intuofsingle_ne v)
+  | Pfixedwrne => Val.maketotal (Val.intofsingle_ne v)
   end.
 
 Definition arith_eval_ri32 n i :=
