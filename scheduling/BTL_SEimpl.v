@@ -1503,32 +1503,18 @@ Proof. wlp_simplify. Qed.
 Global Opaque chk_input_init.
 Hint Resolve chk_input_init_correct: wlp.
 
-  Definition most_defined_sv_imp (sv1 sv2: sval): ?? sval :=
-    if sveq sv1 sv2 then RET sv1
-    else FAILWITH "most_defined_sv_imp: no most defined symbolic value".
 
-  Definition most_defined_osv_imp (osv1 osv2: option sval): ?? (option sval) :=
-    match osv1, osv2 with
-    | Some sv1, Some sv2 =>
-        DO sv <~ most_defined_sv_imp sv1 sv2;; RET (Some sv)
-    | Some sv, None
-    | None, Some sv => RET (Some sv)
-    | None, None => RET None
-  end.
+Definition most_defined_sv_imp (sv1 sv2: sval): ?? sval :=
+  if sveq sv1 sv2 then RET sv1
+  else FAILWITH "most_defined_sv_imp: no most defined symbolic value".
 
-  Fixpoint combine_opt_imp (m1: PTree.t sval) (m2: PTree.t sval) {struct m1} : ?? (PTree.t sval) :=
-    match m1 with
-    | PTree.Leaf => xcombine_r_opt_imp m2
-    | PTree.Node l1 o1 r1 =>
-        match m2 with
-        | PTree.Leaf => xcombine_l_opt_imp m1
-        | PTree.Node l2 o2 r2 =>
-            DO l <~ combine_opt_imp l1 l2;;
-            DO r <~ combine_opt_imp r1 r2;;
-            DO o <~ most_defined_osv_imp o1 o2;;
-            RET (PTree.Node' l o r)
-        end
-    end.
+Lemma most_defined_sv_determ: forall sv1 sv2,
+  WHEN most_defined_sv_imp sv1 sv2 ~> sv3 THEN
+  WHEN most_defined_sv_imp sv1 sv2 ~> sv3' THEN
+  sv3 = sv3'.
+Proof.
+  unfold most_defined_sv_imp; wlp_simplify.
+Qed.
 
 Definition tr_hrs_single (hrs: ristate) (csi: csasv): ?? ristate :=
   DO _ <~ chk_input_init hrs;;
@@ -1546,7 +1532,7 @@ Fixpoint tr_hrs_union (hrs: ristate) (lcsi: list csasv) {struct lcsi}: ?? ristat
   | csi1 :: csi2 :: lcsi' =>
       DO sreg1 <~ build_liveness_ptree (Regset.elements csi1.(outputs)) hrs;;
       DO sreg2 <~ build_liveness_ptree (Regset.elements csi2.(outputs)) hrs;;
-      DO union <~ combine_opt_imp sreg1 sreg2;;
+      DO union <~ PTree.combine_imp_mostdef most_defined_sv_imp sreg1 sreg2;;
       let hrs' := ris_sreg_set hrs union in
       tr_hrs_union hrs' lcsi'
   end.
@@ -1569,7 +1555,7 @@ Lemma build_alive_sv_subst l: forall ctx (sis: sistate) r s1 s2,
   eval_sval ctx s2 = eval_sval ctx (sv_subst (si_smem sis) sis s1).
 Proof.
   induction l; simpl; intros until s2.
-  - rewrite si_gempty; discriminate.
+  - discriminate.
   - unfold si_apply, ext, si_empty.
     destruct (Pos.eq_dec a r); subst.
     + rewrite !PTree.gss, PTree.gempty.
@@ -1593,12 +1579,13 @@ Lemma si_dont_trap_input csi: forall ctx r sv,
   csi r = Some sv ->
   eval_sval ctx sv <> None.
 Proof.
-  unfold siof, ext, si_apply, si_empty.
+  unfold siof, ext.
   induction (Regset.elements (outputs csi)); simpl; intros.
-  - rewrite PTree.gleaf in H0; congruence.
+  - discriminate.
   - rewrite H in *; simpl in *.
+    unfold si_apply in H0.
     destruct (Pos.eq_dec a r); subst.
-    + rewrite PTree.gss, PTree.gempty in H0; inv H0.
+    + rewrite PTree.gss in H0; inv H0.
       simpl; congruence.
     + rewrite PTree.gso in H0; eauto.
 Qed.
@@ -1791,15 +1778,16 @@ Proof.
   - split; intros OK; inv OK; repeat econstructor; simpl; eauto;
     intros r sv SIR; try (inv SIR; simpl; congruence); eauto.
   - intros ROK; inv ROK; eauto.
-  - intros ROK; inv ROK; split; unfold ris_sreg_get; simpl; autodestruct.
-  - intros ROK; inv ROK; unfold ris_sreg_get; simpl; intros; autodestruct.
-    rewrite PTree.gempty; congruence.
+  - intros ROK; inv ROK; split; unfold ris_sreg_get; simpl; discriminate.
+  - intros ROK; inv ROK; unfold ris_sreg_get; simpl; intros; auto.
 Qed.
 
 Lemma ris_source_init (si: csasv):
   WHEN ris_source si ~> rsrc THEN
   ris_input_init rsrc = true.
-Proof. wlp_simplify. Qed.
+Proof.
+  wlp_simplify.
+Qed.
 Global Opaque ris_source.
 
 Lemma ris_source_correct ctx (si: csasv):
@@ -1865,42 +1853,56 @@ Local Hint Resolve option_incl_check_correct:wlp.
 
 Import PTree.                           
 
-Fixpoint PTree_eq_check' {A} (d1 d2: PTree.tree' A): ?? unit :=
+(* TODO useless
+Fixpoint PTree_eq_check {A} (d1 d2: PTree.tree' A): ?? unit :=
   DO phy <~ phys_eq d1 d2;;
-  if phy
-  then
-    RET tt
-  else
+  if phy then RET tt else
     match d1, d2 with
-    | Node001 r1, Node001 r2 => PTree_eq_check' r1 r2
+    | Node001 r1, Node001 r2 => PTree_eq_check r1 r2
     | Node010 x1, Node010 x2 =>
         phys_check x1 x2 "PTree_eq_check': data physically differ"
     | Node011 x1 r1, Node011 x2 r2 =>
         phys_check x1 x2 "PTree_eq_check': data physically differ" ;;
-        PTree_eq_check' r1 r2
-    | Node100 l1, Node100 l2 => PTree_eq_check' l1 l2
+        PTree_eq_check r1 r2
+    | Node100 l1, Node100 l2 => PTree_eq_check l1 l2
     | Node101 l1 r1, Node101 l2 r2 =>
-        PTree_eq_check' l1 l2 ;;
-        PTree_eq_check' r1 r2
+        PTree_eq_check l1 l2 ;;
+        PTree_eq_check r1 r2
     | Node110 l1 x1, Node110 l2 x2 =>
         phys_check x1 x2 "PTree_eq_check': data physically differ" ;;
-        PTree_eq_check' l1 l2
+        PTree_eq_check l1 l2
     | Node111 l1 x1 r1, Node111 l2 x2 r2  =>
         phys_check x1 x2 "PTree_eq_check': data physically differ" ;;
-        PTree_eq_check' l1 l2 ;;
-        PTree_eq_check' r1 r2
+        PTree_eq_check l1 l2 ;;
+        PTree_eq_check r1 r2
     | _, _ => FAILWITH "PTree_eq_check': different shapes"
     end.
+ *)
 
-Fixpoint PTree_incl_check {A} (d1 d2: PTree.t A): ?? unit :=
-  match d1, d2 with
-  | Leaf, _ => RET tt
-  | Node l1 o1 r1, Node l2 o2 r2 =>
-      option_incl_check o1 o2;;
-      PTree_incl_check l1 l2;;
-      PTree_incl_check r1 r2
-  | _, _ => FAILWITH "PTree_incl_check: some key is absent"
-  end.
+Fixpoint PTree_incl_check_nodes {A} (d1 d2: PTree.tree' A): ?? unit :=
+  DO phy <~ phys_eq d1 d2;;
+  if phy then RET tt else
+    match d1, d2 with
+    | Node001 r1, Node001 r2 => PTree_incl_check_nodes r1 r2
+    | Node010 x1, Node010 x2 =>
+        phys_check x1 x2 "PTree_incl_check_nodes: data physically differ"
+    | Node011 x1 r1, Node011 x2 r2 =>
+        phys_check x1 x2 "PTree_incl_check_nodes: data physically differ" ;;
+        PTree_incl_check_nodes r1 r2
+    | Node100 l1, Node100 l2 => PTree_incl_check_nodes l1 l2
+    | Node101 l1 r1, Node101 l2 r2 =>
+        PTree_incl_check_nodes l1 l2 ;;
+        PTree_incl_check_nodes r1 r2
+    | Node110 l1 x1, Node110 l2 x2 =>
+        phys_check x1 x2 "PTree_incl_check_nodes: data physically differ" ;;
+        PTree_incl_check_nodes l1 l2
+    | Node111 l1 x1 r1, Node111 l2 x2 r2  =>
+        phys_check x1 x2 "PTree_incl_check_nodes: data physically differ" ;;
+        PTree_incl_check_nodes l1 l2 ;;
+        PTree_incl_check_nodes r1 r2
+    | _, _ => FAILWITH "PTree_incl_check_nodes: different shapes"
+    end.
+
 
 Lemma PTree_incl_check_correct A d1: forall (d2: t A),
  WHEN PTree_incl_check d1 d2 ~> _ THEN forall x,
