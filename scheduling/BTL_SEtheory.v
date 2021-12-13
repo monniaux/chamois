@@ -1964,7 +1964,7 @@ Fixpoint union_si (gm: gluemap) lpc: option fpasv :=
       PTree.combine_mostdef most_defined_sv si1 si2
   end.
 
-(*
+(* TODO how to factorize this ? *)
 Lemma union_si_frame_none lpc: forall (gm:gluemap) pc r si,
   In pc lpc -> build_frame (gm pc) r ->
   union_si gm lpc = Some si ->
@@ -1990,7 +1990,6 @@ Proof.
     + exploit PTree.fcombine_mostdef_lr; eauto; try contradiction.
       unfold most_defined_sv; rewrite EQ; auto.
 Qed.
- *)
 
 Lemma union_si_frame_some lpc: forall (gm:gluemap) pc sv r si,
   In pc lpc -> (gm pc) r = Some sv ->

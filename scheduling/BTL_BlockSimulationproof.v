@@ -294,7 +294,7 @@ Proof.
       eexists; split.
       * eapply sem_Sfinal with (rs:=(eval_subst_si (bcctx1 ctx) sis si_empty)); simpl; eauto.
         -- eapply sem_sistate_preserved; eauto.
-        -- unfold build_frame; intros r; simpl; autodestruct.
+        -- contradiction.
         -- econstructor; eauto.
            { simpl; erewrite <- preserv_fnstacksize; eauto. }
            { destruct osv; eauto. simpl; rewrite <- eval_sval_preserved; eauto. }
@@ -324,7 +324,7 @@ Proof.
       intros (tf & SF & TF). eexists; split.
       * eapply sem_Sfinal with (rs:=(eval_subst_si (bcctx1 ctx) sis si_empty)); simpl; eauto.
         -- eapply sem_sistate_preserved; eauto.
-        -- unfold build_frame; intros r; simpl; autodestruct.
+        -- contradiction.
         -- econstructor; eauto.
            { apply function_sig_translated; auto. }
            { simpl; erewrite <- preserv_fnstacksize; eauto. }

@@ -1879,39 +1879,31 @@ Fixpoint PTree_eq_check {A} (d1 d2: PTree.tree' A): ?? unit :=
     end.
  *)
 
-Fixpoint PTree_incl_check_nodes {A} (d1 d2: PTree.tree' A): ?? unit :=
-  DO phy <~ phys_eq d1 d2;;
-  if phy then RET tt else
-    match d1, d2 with
-    | Node001 r1, Node001 r2 => PTree_incl_check_nodes r1 r2
-    | Node010 x1, Node010 x2 =>
-        phys_check x1 x2 "PTree_incl_check_nodes: data physically differ"
-    | Node011 x1 r1, Node011 x2 r2 =>
-        phys_check x1 x2 "PTree_incl_check_nodes: data physically differ" ;;
-        PTree_incl_check_nodes r1 r2
-    | Node100 l1, Node100 l2 => PTree_incl_check_nodes l1 l2
-    | Node101 l1 r1, Node101 l2 r2 =>
-        PTree_incl_check_nodes l1 l2 ;;
-        PTree_incl_check_nodes r1 r2
-    | Node110 l1 x1, Node110 l2 x2 =>
-        phys_check x1 x2 "PTree_incl_check_nodes: data physically differ" ;;
-        PTree_incl_check_nodes l1 l2
-    | Node111 l1 x1 r1, Node111 l2 x2 r2  =>
-        phys_check x1 x2 "PTree_incl_check_nodes: data physically differ" ;;
-        PTree_incl_check_nodes l1 l2 ;;
-        PTree_incl_check_nodes r1 r2
-    | _, _ => FAILWITH "PTree_incl_check_nodes: different shapes"
-    end.
+Definition PTree_incl_check {A} (m1 m2: PTree.t A): ?? unit :=
+  PTree.tree_rec2
+    RET tt
+    (fun t => RET tt)
+    (fun t => FAILWITH "PTree_incl_check")
+    (fun l1 o1 r1 l2 o2 r2 olrec orrec =>
+      DO lrec <~ olrec;;
+      DO rrec <~ orrec;;
+      DO oc <~ option_incl_check o1 o2;;
+      RET tt)
+    m1 m2.
 
-
-Lemma PTree_incl_check_correct A d1: forall (d2: t A),
- WHEN PTree_incl_check d1 d2 ~> _ THEN forall x,
- d1!x = d2!x \/ d1!x = None.
+Lemma PTree_incl_check_correct A: forall (m1 m2: PTree.t A),
+ WHEN PTree_incl_check m1 m2 ~> _ THEN forall x,
+ m1!x = m2!x \/ m1!x = None.
 Proof.
-  induction d1 as [|l1 Hl1 o1 r1 Hr1]; destruct d2 as [|l2 o2 r2]; simpl; 
-  wlp_simplify; destruct x; simpl; auto.
+  unfold PTree_incl_check.
+  induction m1 using PTree.tree_ind; induction m2 using PTree.tree_ind; intros;
+  try (wlp_simplify; fail).
+  - rewrite unroll_tree_rec2_NE by auto; wlp_simplify.
+  - rewrite unroll_tree_rec2_NN by auto; wlp_simplify.
+    all:
+      rewrite !gNode; destruct x;
+      [ eapply IHm0; eauto | eapply IHm1; eauto | intuition ].
 Qed.
-Global Opaque PTree_incl_check.
 Local Hint Resolve PTree_incl_check_correct: wlp.
 
 Definition hrs_simu_check (hrs1 hrs2: ristate) : ?? unit :=
