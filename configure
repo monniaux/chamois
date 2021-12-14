@@ -548,7 +548,7 @@ case "$coq_ver" in
         if $ignore_coq_version; then
             echo "Warning: this version of Coq is unsupported, proceed at your own risks."
         else
-            echo "Error: CompCert requires a version of Coq between 8.9.0 and 8.14.0"
+            echo "Error: CompCert requires a version of Coq between 8.9.0 and 8.14.1"
             missingtools=true
         fi;;
   "")
