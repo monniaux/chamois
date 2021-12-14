@@ -1518,6 +1518,7 @@ Qed.
 
 Definition tr_hrs_single (hrs: ristate) (csi: csasv): ?? ristate :=
   DO _ <~ chk_input_init hrs;;
+  DO _ <~ chk_list_empty (BTL_GluingInvariants.seq csi);;
   DO sreg <~ build_liveness_ptree (Regset.elements csi.(outputs)) hrs;;
   RET {| ris_smem := hrs.(ris_smem);
          ris_input_init := false;
@@ -1606,9 +1607,8 @@ Proof.
 Qed.
 Hint Resolve si_dont_trap_subst: core.
 
-(* TODO
-Lemma tr_hrs_correct ctx hrs sis csi:
-  WHEN tr_hrs hrs csi ~> hrs' THEN forall
+Lemma tr_hrs_single_correct ctx hrs sis csi:
+  WHEN tr_hrs_single hrs csi ~> hrs' THEN forall
   (SOK1: sis_ok (bcctx1 ctx) sis)
   (RR1: ris_refines (bcctx1 ctx) hrs sis),
   ris_refines (bcctx2 ctx) hrs' (tr_sis sis csi)
@@ -1643,8 +1643,7 @@ Proof.
     try (intros; exploit build_alive_nofail; eauto; contradiction; fail).
     intros BA1 BA2. eapply build_alive_sv_subst; eauto.
 Qed.
-Global Opaque tr_hrs.
- *)
+Global Opaque tr_hrs_single.
 
 Fixpoint list_jumptable_csi (gm: gluemap) lpc :=
   match lpc with
@@ -1725,29 +1724,46 @@ Proof.
 Admitted.
 Hint Resolve tr_hstate_final_aux: core.
 
-Lemma tr_hstate_correct ctx gm hst1_E:
-  WHEN tr_hstate gm hst1_E ~> hst1_EI THEN forall st1E sis1 sfv1
+Lemma tr_sfv_correct ctx gm st1E ris rfv sis1 sfv1
+  (SOUT : get_soutcome (bcctx1 ctx) st1E = Some {| _sis := sis1; _sfv := sfv1 |})
+  (SOK : sis_ok (bcctx1 ctx) sis1)
+  (REF1E : rst_refines true (bcctx1 ctx) (Rfinal ris rfv) st1E)
+  :WHEN tr_sfv ris gm rfv ~> hst1_EI THEN
+  exists st1EI : sstate,
+    tr_sstate gm st1E = st1EI
+    /\ trss_ok (bcctx1 ctx) st1EI
+    /\ rst_refines false (bcctx2 ctx) (Rfinal hst1_EI rfv) st1EI
+    /\ exists sis1' : sistate, symb_exec_ok (bcctx2 ctx) st1EI sis1' sfv1.
+Proof.
+  inv REF1E; inversion RIS; rewrite <- OK_EQUIV in RFV.
+  simpl in *; inv SOUT.
+  exploit RFV; auto; clear RFV; intros RFV.
+  unfold tr_sfv; destruct rfv; wlp_simplify;
+  inversion RFV; subst; simpl;
+  repeat autodestruct.
+  all: try replace si_empty with (siof csi_empty) by auto; eauto.
+  1-5,8:
+    exploit tr_hrs_single_correct; eauto; intros (RIS' & RINIT & ONLY_LIVE);
+    try_simplify_someHyps; eauto.
+Admitted.
+Opaque tr_sfv.
+Hint Resolve tr_sfv_correct: wlp.
+
+Lemma tr_hstate_correct ctx gm hst1_E st1E sis1 sfv1
   (SOUT: get_soutcome (bcctx1 ctx) st1E = Some {| _sis := sis1; _sfv := sfv1 |})
   (SOK : sis_ok (bcctx1 ctx) sis1)
-  (REF1E: rst_refines true (bcctx1 ctx) hst1_E st1E),
+  (REF1E: rst_refines true (bcctx1 ctx) hst1_E st1E)
+  :WHEN tr_hstate gm hst1_E ~> hst1_EI THEN
   exists st1EI,
     tr_sstate gm st1E = st1EI
     /\ trss_ok (bcctx1 ctx) st1EI
     /\ rst_refines false (bcctx2 ctx) hst1_EI st1EI
     /\ exists sis1', symb_exec_ok (bcctx2 ctx) st1EI sis1' sfv1.
-Proof. Admitted.
-  (*
-  unfold tr_hstate; induction hst1_E; wlp_simplify.
-  - inv REF1E; inversion RIS. rewrite <- OK_EQUIV in RFV.
-    destruct rfv.
-    all:
-      inv H; simpl in *; inv SOUT;
-      exploit RFV; auto; clear RFV; intros RFV;
-      inversion RFV; subst; simpl;
-      repeat autodestruct;
-      exploit tr_hrs_correct; eauto; intros (RIS' & RINIT & ONLY_LIVE);
-      try_simplify_someHyps; eauto.
-  - inversion REF1E; subst.
+Proof.
+  unfold tr_hstate; induction hst1_E.
+  - wlp_simplify.
+Admitted.
+    (*  - inversion REF1E; subst.
     inv SOUT. generalize H2; clear H2; repeat autodestruct; intros;
     [ apply REFso in RCOND as REF1E1; exploit H; eauto 
     | apply REFnot in RCOND as REF1E1; exploit H0; eauto ];
@@ -2104,10 +2120,8 @@ Proof.
   exists st1EI; do 2 (split; auto).
   exists sis1EI; exists sfv1E; split; auto.
   eapply rst_simu_correct; unfold symb_exec_ok; simplify_ctx; intuition eauto.
-Admitted.
-(*
   intros; eapply hrexec_correct2; eauto; wlp_simplify.
-   Qed.*)
+Admitted.
 Global Opaque simu_check_single.
 Local Hint Resolve simu_check_single_correct: wlp.
 
