@@ -1,3 +1,5 @@
+From Flocq Require Import Core Digits Operations Round Bracket Sterbenz
+                          Binary Round_odd.
 Require Archi.
 Require Import Coqlib.
 Require Import Compopts.
@@ -33,11 +35,15 @@ Theorem approx_inv_correct :
   forall (ge : genv)  (sp: val) cmenv memenv
          (le : letenv) (expr_b : expr) b
          (EVAL_b : eval_expr ge sp cmenv memenv le expr_b (Vint b)),
-    eval_expr ge sp cmenv memenv le (approx_inv expr_b)
-              (Vfloat ExtFloat.one).
+    exists f : float,
+      eval_expr ge sp cmenv memenv le (approx_inv expr_b) (Vfloat f) /\
+        is_finite _ _ f = true /\ (Rabs((B2R _ _ f) - (1 / IZR (Int.unsigned b))) <= 0.1)%R.
 Proof.
   intros. unfold approx_inv.
   repeat econstructor.
   { eassumption. }
-  cbn.
-Abort.
+  { reflexivity. }
+  all: set (invb_d := (Float.of_single (ExtFloat32.inv (Float32.of_intu b)))).
+  all: set (b_d := (Float.of_longu (Int64.repr (Int.unsigned b)))).
+  all: cbn.
+Admitted.
