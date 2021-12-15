@@ -191,19 +191,10 @@ Proof.
   rewrite Int64.unsigned_repr by lia.
   rewrite C4E.
   cbn.
-  set (rnd_d := round radix2 (FLT_exp (-1074) 53) ZnearestE).
-  set (rnd_s := round radix2 (FLT_exp (-149) 24) ZnearestE).
+  set (rd := round radix2 (FLT_exp (-1074) 53) ZnearestE).
+  set (rs := round radix2 (FLT_exp (-149) 24) ZnearestE).
   set (bi := IZR b').
-  replace (- rnd_d (rnd_s (1 / rnd_s bi)) * rnd_d bi + 1)%R
-    with ((- rnd_d (rnd_s (1 / rnd_s bi)) + 1 / rnd_d bi) / (1 /rnd_d bi))%R;
-    cycle 1.
-  { field.
-    cut (1 <= bi <= 4294967295)%R.
-    unfold rnd_d.
-    gappa.
-    split; apply IZR_le; lia.
-  }
-  
+  set (invb := rd (rs (1/ rs bi))%R).
 Admitted.
 
 Definition approx_div a b :=
