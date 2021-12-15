@@ -1955,24 +1955,24 @@ Qed.
 
 Definition most_defined_sv (sv1 sv2: sval): option sval := if sveq sv1 sv2 then Some sv1 else None.
 
-Fixpoint union_si (gm: gluemap) lpc: option fpasv :=
-  match lpc with
+Fixpoint union_si (lcsi: list csasv): option fpasv :=
+  match lcsi with
   | nil => Some si_empty
-  | pc :: l =>
-      SOME si2 <- union_si gm l IN
-      let si1 := siof (gm pc) in
+  | csi :: l =>
+      SOME si2 <- union_si l IN
+      let si1 := siof csi in
       PTree.combine_mostdef most_defined_sv si1 si2
   end.
 
 (* TODO how to factorize this ? *)
-Lemma union_si_frame_none lpc: forall (gm:gluemap) pc r si,
-  In pc lpc -> build_frame (gm pc) r ->
-  union_si gm lpc = Some si ->
+Lemma union_si_frame_none (lcsi: list csasv): forall csi r si,
+  In csi lcsi -> build_frame csi r ->
+  union_si lcsi = Some si ->
   si r = None -> False.
 Proof.
-  induction lpc; simpl; try contradiction.
+  induction lcsi; simpl; try contradiction.
   unfold si_apply, build_frame.
-  intros gm pc r si HIN BF. autodestruct; intros HSI COMBINE.
+  intros csi r si HIN BF. autodestruct; intros HSI COMBINE.
   destruct HIN; subst.
   - erewrite PTree.gcombine_mostdef; eauto; simpl; auto.
     unfold PTree.f_mostdef, most_defined_sv.
@@ -1981,7 +1981,7 @@ Proof.
     rewrite EQ0, EQ1; simpl; autodestruct.
     unfold most_defined_sv. rewrite EQ. congruence.
   - assert (AFR: alive (f!r)).
-    { specialize (IHlpc gm pc r f). apply IHlpc; auto. }
+    { specialize (IHlcsi csi r f). apply IHlcsi; auto. }
     destruct (f!r) eqn:EQFR; try congruence.
     eapply PTree.gcombine_mostdef_ok_r in EQFR; eauto; simpl; try congruence.
     unfold PTree.f_mostdef, most_defined_sv.
@@ -1991,14 +1991,14 @@ Proof.
       unfold most_defined_sv; rewrite EQ; auto.
 Qed.
 
-Lemma union_si_frame_some lpc: forall (gm:gluemap) pc sv r si,
-  In pc lpc -> (gm pc) r = Some sv ->
-  union_si gm lpc = Some si ->
+Lemma union_si_frame_some (lcsi: list csasv): forall csi sv r si,
+  In csi lcsi -> csi r = Some sv ->
+  union_si lcsi = Some si ->
   si r = Some sv.
 Proof.
-  induction lpc; simpl; try contradiction.
+  induction lcsi; simpl; try contradiction.
   unfold si_apply.
-  intros gm pc sv r si HIN GET. autodestruct; intros HSI COMBINE.
+  intros csi sv r si HIN GET. autodestruct; intros HSI COMBINE.
   destruct HIN; subst.
   - erewrite PTree.gcombine_mostdef; eauto; simpl; auto.
     unfold PTree.f_mostdef, most_defined_sv.
@@ -2007,7 +2007,7 @@ Proof.
     rewrite EQ0, EQ1; simpl; autodestruct.
     unfold most_defined_sv. rewrite EQ. congruence.
   - assert (EQFR: f!r = Some sv).
-    { specialize (IHlpc gm pc sv r f). apply IHlpc; auto. }
+    { specialize (IHlcsi csi sv r f). apply IHlcsi; auto. }
     eapply PTree.gcombine_mostdef_ok_r in EQFR; eauto; simpl; try congruence.
     unfold PTree.f_mostdef, most_defined_sv.
     repeat autodestruct; intros.
@@ -2035,7 +2035,7 @@ Definition si_sfv (gm: gluemap) sfv: option fpasv :=
       end
   | Stailcall sig svid args => Some (si_empty)
   | Sreturn osv => Some (si_empty)
-  | Sjumptable sv lpc => union_si gm lpc
+  | Sjumptable sv lpc => union_si (List.map (fun pc => gm pc) lpc)
   end.
 
 Fixpoint tr_sstate (gm: gluemap) st: sstate :=

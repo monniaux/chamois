@@ -376,11 +376,13 @@ Proof.
         -- intros r (pc0 & LIST_IN & FRAME).
            unfold build_frame; autodestruct; intros SIR _.
            exploit union_si_frame_none; eauto.
+           apply in_map; auto.
         -- econstructor; eauto. simpl. erewrite <- eval_sval_preserved; eauto.
       * simpl in *; repeat (econstructor; eauto).
         intros r sv0 Hsv0. specialize (MATCH r sv0).
         apply list_nth_z_in in H0. apply MATCH.
         exploit union_si_frame_some; eauto.
+        apply in_map; auto.
   - (* Scond *)
     inv TRSS; destruct TRSS_OK as (sis & sfv & SOUT & TRSOK); inv SOUT.
     destruct b eqn:EQB; rewrite SEVAL in H0; exploit IHSST; unfold trss_ok;
