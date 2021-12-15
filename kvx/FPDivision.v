@@ -88,6 +88,10 @@ Proof.
   assert(SILLY : (- 2 ^ 24 <= 1 <= 2 ^ 24)%Z) by lia.
   destruct (BofZ_exact 24 128 (@eq_refl Datatypes.comparison Lt) (@eq_refl Datatypes.comparison Lt) 1 SILLY) as (C0E & C0F & C0S).
   clear SILLY.
+
+  assert(SILLY : (- 2 ^ 53 <= 1 <= 2 ^ 53)%Z) by lia.
+  destruct (BofZ_exact 53 1024 (@eq_refl Datatypes.comparison Lt) (@eq_refl Datatypes.comparison Lt) 1 SILLY) as (C9E & C9F & C9S).
+  clear SILLY.
   
   pose proof (BofZ_correct 24 128 (@eq_refl Datatypes.comparison Lt) (@eq_refl Datatypes.comparison Lt) b') as C1.
   rewrite Rlt_bool_true in C1; cycle 1.
@@ -172,6 +176,13 @@ Proof.
   rewrite C2E.
   rewrite C1E.
   rewrite C0E.
+  unfold Float.neg.
+  rewrite B2R_Bopp.
+  unfold ExtFloat.one.
+  Local Transparent Float.of_int.
+  unfold Float.of_int.
+  rewrite (Int.signed_repr 1) by (cbn ; lia).
+  rewrite C9E.
 Admitted.
 
 Definition approx_div a b :=
