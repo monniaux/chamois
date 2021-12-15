@@ -55,7 +55,7 @@ Proof.
   lia.
 Qed.
  *)
-
+  
 Theorem approx_inv_correct :
   forall (ge : genv)  (sp: val) cmenv memenv
          (le : letenv) (expr_b : expr) (b : int)
@@ -96,11 +96,19 @@ Proof.
                       (BofZ 24 128 1 (Hmax := eq_refl))
                       (BofZ 24 128 b' (Hmax := eq_refl))) as C2.
   rewrite Rlt_bool_true in C2; cycle 1.
-  { clear C2. cbn.
-    admit.
-  }
+  { clear C2. admit. }
+  assert (B2R (BofZ 24 128 b' (Hmax:=eq_refl)) <> 0%R) as NONZ.
+  { admit. }
+  destruct (C2 NONZ) as (C2E & C2F & C2S).
+  clear C2 NONZ.
+  Local Transparent Float.of_single.
+  unfold Float.of_single in invb_d.
+  pose proof (Bconv_correct 24 128 53 1024 eq_refl eq_refl Float.of_single_nan mode_NE (Bdiv 24 128 eq_refl eq_refl Float32.binop_nan mode_NE
+                                                                                        (BofZ 24 128 1) (BofZ 24 128 b')) C2F) as C3.
+  rewrite Rlt_bool_true in C3; cycle 1.
+  { clear C3. admit. }
+  destruct C3 as (C3E & C3F & C3S).
   
-  Search B2R (BofZ _).
 Admitted.
 
 Definition approx_div a b :=
