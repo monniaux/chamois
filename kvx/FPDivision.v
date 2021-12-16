@@ -128,7 +128,12 @@ Proof.
     gappa.
   }
   assert (B2R 24 128 (BofZ 24 128 (@eq_refl Datatypes.comparison Lt) (@eq_refl Datatypes.comparison Lt) b') <> 0%R) as NONZ.
-  { admit. }
+  { clear C2.
+    rewrite C1E.
+    cbn.
+    assert (1 <= round radix2 (FLT_exp (-149) 24) ZnearestE (IZR b'))%R by gappa.
+    lra.
+  }
   destruct (C2 NONZ) as (C2E & C2F & _).
   clear C2 NONZ.
   Local Transparent Float.of_single.
