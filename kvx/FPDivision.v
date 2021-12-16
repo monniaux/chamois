@@ -461,11 +461,11 @@ Proof.
     unfold div_approx_reals.
     fold a' b' prod' prod_r.
     unfold Int64.mul.
-    rewrite Int64.unsigned_repr by admit.
-    rewrite Int64.unsigned_repr by admit.
+    rewrite Int64.unsigned_repr by (cbn; lia).
+    rewrite Int64.unsigned_repr by (cbn; lia).
     unfold Int64.sub.
-    rewrite Int64.unsigned_repr by admit.
-    rewrite Int64.unsigned_repr by admit.
+    rewrite Int64.unsigned_repr by (cbn; lia).
+    rewrite Int64.unsigned_repr by (cbn; nia).
     case Z.ltb_spec; intro CMP.
     - replace (Int64.lt (Int64.repr (a' - prod_r * b')) Int64.zero) with true by admit.
       cbn.
