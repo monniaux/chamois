@@ -51,7 +51,16 @@ Proof.
   lia.
 Qed.
  *)
-  
+
+Lemma Rabs_relax:
+  forall b b' (INEQ : (b < b')%R) x,
+    (-b <= x <= b)%R -> (Rabs x < b')%R.
+Proof.
+  intros.
+  apply Rabs_lt.
+  lra.
+Qed.
+
 Theorem approx_inv_correct :
   forall (ge : genv)  (sp: val) cmenv memenv
          (le : letenv) (expr_b : expr) (b : int)
@@ -96,10 +105,9 @@ Proof.
   pose proof (BofZ_correct 24 128 (@eq_refl Datatypes.comparison Lt) (@eq_refl Datatypes.comparison Lt) b') as C1.
   rewrite Rlt_bool_true in C1; cycle 1.
   { clear C1. cbn.
-    assert (1 <= (round radix2 (FLT_exp (-149) 24) ZnearestE (IZR b')) <= 4294967296)%R.
-    gappa.
-    apply Rabs_lt.
+    eapply (Rabs_relax (IZR 4294967296)).
     lra.
+    gappa.
   }
   rewrite Zlt_bool_false in C1 by lia.
   destruct C1 as (C1E & C1F & _).
@@ -113,7 +121,12 @@ Proof.
                       (BofZ 24 128 (@eq_refl Datatypes.comparison Lt) (@eq_refl Datatypes.comparison Lt) 1)
                       (BofZ 24 128 (@eq_refl Datatypes.comparison Lt) (@eq_refl Datatypes.comparison Lt) b')) as C2.
   rewrite Rlt_bool_true in C2; cycle 1.
-  { clear C2. admit. }
+  { clear C2. rewrite C1E.
+    apply (Rabs_relax (bpow radix2 24) (bpow radix2 128)).
+    { cbn; lra. }
+    unfold F2R. cbn. unfold F2R. cbn.
+    gappa.
+  }
   assert (B2R 24 128 (BofZ 24 128 (@eq_refl Datatypes.comparison Lt) (@eq_refl Datatypes.comparison Lt) b') <> 0%R) as NONZ.
   { admit. }
   destruct (C2 NONZ) as (C2E & C2F & _).
@@ -130,7 +143,9 @@ Proof.
                        (@eq_refl Datatypes.comparison Lt) b'))) as C3.
   fold invb_d in C3.
   rewrite Rlt_bool_true in C3; cycle 1.
-  { clear C3. admit. }
+  { clear C3.
+    admit.
+  }
   change (is_finite 24 128 (BofZ 24 128 (@eq_refl Datatypes.comparison Lt) (@eq_refl Datatypes.comparison Lt) 1)) with true in C2F.
   destruct (C3 C2F) as (C3E & C3F & _).
   unfold Float.fma.
