@@ -122,7 +122,7 @@ Proof.
                       (BofZ 24 128 (@eq_refl Datatypes.comparison Lt) (@eq_refl Datatypes.comparison Lt) b')) as C2.
   rewrite Rlt_bool_true in C2; cycle 1.
   { clear C2. rewrite C1E.
-    apply (Rabs_relax (bpow radix2 24) (bpow radix2 128)).
+    apply (Rabs_relax (bpow radix2 10)).
     { cbn; lra. }
     unfold F2R. cbn. unfold F2R. cbn.
     gappa.
@@ -149,7 +149,13 @@ Proof.
   fold invb_d in C3.
   rewrite Rlt_bool_true in C3; cycle 1.
   { clear C3.
-    admit.
+    rewrite C2E.
+    rewrite C1E.
+    rewrite C0E.
+    apply (Rabs_relax (bpow radix2 10)).
+    { cbn; lra. }
+    cbn.
+    gappa.
   }
   change (is_finite 24 128 (BofZ 24 128 (@eq_refl Datatypes.comparison Lt) (@eq_refl Datatypes.comparison Lt) 1)) with true in C2F.
   destruct (C3 C2F) as (C3E & C3F & _).
