@@ -359,6 +359,10 @@ Qed.
 
 Opaque approx_inv.
 
+Theorem Znearest_le
+  : forall choice (x y : R), (x <= y)%R -> Znearest choice x <= Znearest choice y.
+Admitted.
+
 Theorem approx_div_correct :
   forall (ge : genv)  (sp: val) cmenv memenv
          (le : letenv) (expr_a expr_b : expr) (a b : int)
@@ -436,7 +440,10 @@ Proof.
   }
 
   assert(0 <= prod_r <= 4294967295) as prod_r_range.
-  { admit.
+  { unfold prod_r.
+    rewrite <- (Znearest_IZR  (fun x => negb (Z.even x)) 0).
+    replace 4294967295 with (ZnearestE (17179869181 / 4)%R) by admit.
+    split; apply Znearest_le; lra.
   }
 
   replace (_ && _ ) with true; cycle 1.
