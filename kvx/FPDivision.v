@@ -435,11 +435,15 @@ Proof.
     gappa.
   }
 
+  assert(0 <= prod_r <= 4294967295) as prod_r_range.
+  { admit.
+  }
+
   replace (_ && _ ) with true; cycle 1.
   {
     symmetry.
     rewrite andb_true_iff.
-    admit.
+    split; apply Zle_imp_le_bool; lia.
   }
   cbn.
   f_equal.
