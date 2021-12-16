@@ -411,7 +411,7 @@ Proof.
   destruct C1 as (C1E & C1F & _).
   rewrite C1F. cbn.
 
-  assert(prod'_range : (0 <= prod' <= 4294967296)%R).
+  assert(prod'_range : (0 <= prod' <= 17179869181/4)%R).
   {
     rewrite C1E.
     apply Rabs_def2b in inv_b_correct.
