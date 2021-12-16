@@ -96,7 +96,10 @@ Proof.
   pose proof (BofZ_correct 24 128 (@eq_refl Datatypes.comparison Lt) (@eq_refl Datatypes.comparison Lt) b') as C1.
   rewrite Rlt_bool_true in C1; cycle 1.
   { clear C1. cbn.
-    admit.
+    assert (1 <= (round radix2 (FLT_exp (-149) 24) ZnearestE (IZR b')) <= 4294967296)%R.
+    gappa.
+    apply Rabs_lt.
+    lra.
   }
   rewrite Zlt_bool_false in C1 by lia.
   destruct C1 as (C1E & C1F & _).
