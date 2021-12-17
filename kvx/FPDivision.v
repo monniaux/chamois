@@ -525,8 +525,9 @@ Proof.
         reflexivity.
       }
       cbn.
-      f_equal.
-      admit.
+      unfold Int64.loword.
+      rewrite Int64.unsigned_repr by (cbn; lia).
+      reflexivity.
   }
   fold prod'.
   admit.
