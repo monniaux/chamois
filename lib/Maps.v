@@ -171,6 +171,14 @@ Module Type TREE.
     WHEN combine_imp_mostdef imp_mostdef m1 m2 ~> m3 THEN
     WHEN f_imp_mostdef imp_mostdef (get i m1) (get i m2) ~> a THEN
     get i m3 = a.
+  Axiom gcombine_imp_mostdef_only_l_ext:
+    forall (A: Type) (imp_mostdef: A -> A -> ?? A) (m1 m3: t A),
+    WHEN combine_imp_mostdef imp_mostdef m1 (empty A) ~> m3 THEN
+    (forall i, get i m1 = get i m3).
+  Axiom gcombine_imp_mostdef_only_l:
+    forall (A: Type) (imp_mostdef: A -> A -> ?? A) (m1 m3: t A),
+    WHEN combine_imp_mostdef imp_mostdef m1 (empty A) ~> m3 THEN
+    m1 = m3.
 
   (** Enumerating the bindings of a tree. *)
   Parameter elements:
@@ -1412,6 +1420,30 @@ Module PTree <: TREE.
       [ eapply IHm0; eauto | eapply IHm1; eauto | try (eapply f_imp_mostdef_determ; eauto; fail) ].
     eapply f_imp_mostdef_none in Hexta2; auto.
     Unshelve. all: eauto.
+  Qed.
+
+  Theorem gcombine_imp_mostdef_only_l_ext:
+      forall (m1 m3: t A),
+      WHEN combine_imp_mostdef m1 Empty ~> m3 THEN
+      (forall i, get i m1 = get i m3).
+  Proof.
+    change combine_imp_mostdef with combine_imp_mostdef_nonopt.
+    induction m1 using tree_ind; simpl; intros; wlp_simplify.
+    unfold combine_imp_mostdef_nonopt in Hexta; rewrite unroll_tree_rec2_NE in Hexta by auto.
+    unfold combine_imp_mostdef_l in Hexta. eapply gimp_map_filter1 with (i0:=i) in Hexta.
+    generalize Hexta; clear Hexta; repeat autodestruct.
+    - intros; rewrite Hexta; eauto. rewrite EQ. apply f_imp_mostdef_l; auto.
+    - intros. rewrite Hexta; auto.
+  Qed.
+
+  Corollary gcombine_imp_mostdef_only_l:
+      forall (m1 m3: t A),
+      WHEN combine_imp_mostdef m1 Empty ~> m3 THEN
+      m1 = m3.
+  Proof.
+    wlp_xsimplify ltac:(eauto with wlp).
+    apply extensionality.
+    eapply gcombine_imp_mostdef_only_l_ext; auto.
   Qed.
 
   (*  Theorem gcombine_imp_mostdef_none:
