@@ -423,7 +423,16 @@ Proof.
   pose proof (Bmult_correct  53 1024 (@eq_refl _ Lt) (@eq_refl _ Lt) Float.binop_nan mode_NE
                                (BofZ 53 1024  (@eq_refl _ Lt) (@eq_refl _ Lt)a') inv_b) as C1.
   set (inv_b_r :=  B2R 53 1024 inv_b) in *.
-  assert (INV_RANGE : (1/4294967296 <= 1/IZR b' <= 1)%R) by admit.
+  assert (INV_RANGE : (1/4294967296 <= 1/IZR b' <= 1)%R).
+  { split; unfold Rdiv.
+    - apply Rmult_le_compat_l. lra.
+      apply Rinv_le. apply IZR_lt. lia.
+      apply IZR_le. lia.
+    - replace 1%R with (1 / 1)%R at 2 by field.
+      apply Rmult_le_compat_l. lra.
+      apply Rinv_le. apply IZR_lt. lia.
+      apply IZR_le. lia.
+  }
   apply Rabs_def2b in inv_b_correct.
   rewrite Rlt_bool_true in C1; cycle 1.
   { clear C1.
