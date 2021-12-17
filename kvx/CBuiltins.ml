@@ -136,7 +136,9 @@ let builtins = {
     "__builtin_lround_ne",
       (TInt(ILong, []), [TFloat(FDouble, [])], false);
     "__builtin_luround_ne",
-      (TInt(IULong, []), [TFloat(FDouble, [])], false);
+    (TInt(IULong, []), [TFloat(FDouble, [])], false);
+    "__builtin_fp_udiv32",
+    (TInt(IUInt, []), [TInt(IUInt, []); TInt(IUInt, [])], false);
 ]
 }
 
