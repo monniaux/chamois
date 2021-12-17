@@ -505,11 +505,25 @@ Proof.
     rewrite Int64.unsigned_repr by (cbn; lia).
     rewrite Int64.unsigned_repr by (cbn; nia).
     case Z.ltb_spec; intro CMP.
-    - replace (Int64.lt (Int64.repr (a' - prod_r * b')) Int64.zero) with true by admit.
+    - replace (Int64.lt (Int64.repr (a' - prod_r * b')) Int64.zero) with true; cycle 1.
+      { unfold Int64.lt.
+        change (Int64.signed Int64.zero) with 0.
+        rewrite Int64.signed_repr; cycle 1.
+        admit.
+        rewrite zlt_true by lia.
+        reflexivity.
+      }
       cbn.
       f_equal.
       admit.
-    - replace (Int64.lt (Int64.repr (a' - prod_r * b')) Int64.zero) with false by admit.
+    - replace (Int64.lt (Int64.repr (a' - prod_r * b')) Int64.zero) with false; cycle 1.
+      { unfold Int64.lt.
+        change (Int64.signed Int64.zero) with 0.
+        rewrite Int64.signed_repr; cycle 1.
+        admit.
+        rewrite zlt_false by lia.
+        reflexivity.
+      }
       cbn.
       f_equal.
       admit.
