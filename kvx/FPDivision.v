@@ -532,14 +532,24 @@ Proof.
   unfold prod.
   pose proof (Bmult_correct 53 1024 (@eq_refl _ Lt) (@eq_refl _ Lt) Float.binop_nan mode_NE (BofZ 53 1024 (@eq_refl _ Lt) (@eq_refl _ Lt) a') inv_b) as C2.
   rewrite C0E in C2.
-  rewrite Rlt_bool_true in C2 by admit.
-  destruct C2 as (C2E & C2F & _).
-  rewrite C2E.
-  fold inv_b_r a' b'.
   assert (IZR_a' : (0 <= IZR a' <= 4294967295)%R).
   { split; apply IZR_le; lia. }
   assert (IZR_b' : (1 <= IZR b' <= 4294967295)%R).
   { split; apply IZR_le; lia. }
+  rewrite Rlt_bool_true in C2; cycle 1.
+  { clear C2.
+    apply (Rabs_relax (bpow radix2 64)).
+    { apply bpow_lt. reflexivity. }
+    cbn.
+    fold inv_b_r.
+    replace inv_b_r with (1 / IZR b' + (inv_b_r - 1 / IZR b'))%R by ring.
+    set (delta := (inv_b_r - 1 / IZR b')%R) in *.
+    unfold approx_inv_thresh in *.
+    gappa.
+  }
+  destruct C2 as (C2E & C2F & _).
+  rewrite C2E.
+  fold inv_b_r a' b'.
   replace ((round radix2 (FLT_exp (3 - 1024 - 53) 53) (round_mode mode_NE) (IZR a' * inv_b_r)) -
              (IZR a' / IZR b'))%R with
     (((round radix2 (FLT_exp (3 - 1024 - 53) 53) (round_mode mode_NE) (IZR a' * inv_b_r)) -
