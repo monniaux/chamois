@@ -449,7 +449,11 @@ Proof.
   assert(0 <= prod_r <= 4294967295) as prod_r_range.
   { unfold prod_r.
     rewrite <- (Znearest_IZR  (fun x => negb (Z.even x)) 0).
-    replace 4294967295 with (ZnearestE (17179869181 / 4)%R) by admit.
+    replace 4294967295 with (ZnearestE (17179869181 / 4)%R); cycle 1.
+    { apply Znearest_imp.
+      apply Rabs_lt.
+      lra.
+    }
     split; apply Znearest_le; lra.
   }
 
