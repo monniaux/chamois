@@ -538,7 +538,8 @@ Proof.
     pose proof (Rabs_triang (prod' - IZR a' * inv_b_r)  (IZR a' * delta))%R.
     lra.
   }
-  rewrite <- div_approx_reals_correct with (x := B2R _ _ prod); cycle 1. lia. exact NEAR.
+  pose proof (div_approx_reals_correct (Int.unsigned a) (Int.unsigned b) prod') as DIV_CORRECT.
+  rewrite <- DIV_CORRECT; cycle 1. lia. exact NEAR.
 
   unfold div_approx_reals.
   fold a' b' prod' prod_r.
@@ -586,6 +587,18 @@ Proof.
     }
     cbn.
     f_equal.
+    rewrite Int64.add_signed.
+    rewrite (Int64.signed_repr prod_r) by (cbn ; lia).
+    rewrite Int64.signed_repr by (cbn ; lia).
+    unfold Int64.loword.
+    rewrite Int64.unsigned_repr. reflexivity.
+    fold prod' in NEAR.
+    fold a' in NEAR.
+    fold b' in NEAR.
+    split.
+    2: cbn; lia.
+    apply le_IZR.
+    rewrite plus_IZR.
     admit.
   - replace (Int64.lt (Int64.repr (a' - prod_r * b')) Int64.zero) with false; cycle 1.
     { unfold Int64.lt.
