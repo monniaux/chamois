@@ -359,9 +359,27 @@ Qed.
 
 Opaque approx_inv.
 
+Search ({_ <= _} + {_ > _})%Z.
 Theorem Znearest_le
   : forall choice (x y : R), (x <= y)%R -> Znearest choice x <= Znearest choice y.
-Admitted.
+Proof.
+  intros.
+  destruct (Z_le_gt_dec (Znearest choice x) (Znearest choice y)) as [LE | GT].
+  assumption.
+  exfalso.
+  assert (1 <= IZR (Znearest choice x) - IZR(Znearest choice y))%R as GAP.
+  { rewrite <- minus_IZR.
+    apply IZR_le.
+    lia.
+  }
+  pose proof (Znearest_imp2 choice x) as Rx.
+  pose proof (Znearest_imp2 choice y) as Ry.
+  apply Rabs_def2b in Rx.
+  apply Rabs_def2b in Ry.
+  assert (x = y) by lra.
+  subst y.
+  lia.
+Qed.
 
 Theorem approx_div_correct :
   forall (ge : genv)  (sp: val) cmenv memenv
