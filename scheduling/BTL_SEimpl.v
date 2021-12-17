@@ -1974,28 +1974,16 @@ Proof.
     generalize H0; clear H0; repeat autodestruct; intros; subst;
     [ exploit IHhst1_E1; eauto | exploit IHhst1_E2; eauto ];
     intros (st1EI & TRSS & TRSS_OK & REF1EI & (sis1' & SYMB)); simpl in *.
-    + eexists; split; eauto; split.
-Admitted. (*
-      * simpl. do 3 econstructor; simpl; eauto. simplify_ctx.
-        rewrite EQ0; eauto. destruct SYMB as (SOUT & SOK2).
-        rewrite TRSS; simplify_ctx.
-
-
-
-
-    eexists; repeat (split; simpl; try rewrite EQ0; eauto); try congruence.
-    econstructor. simplify_ctx; rewrite EQ0, TRSS; eauto.
-    + simpl; econstructor; simplify_ctx;
-      [ rewrite RCOND, EQ0; auto
-      | rewrite TRSS; auto
-      | intros CONTRA; rewrite RCOND in CONTRA; discriminate ].
-    + simpl; econstructor; simplify_ctx;
-      [ rewrite RCOND, EQ0; auto
-      | intros CONTRA; try rewrite RCOND in CONTRA; try discriminate
-      | try rewrite TRSS; auto ].
+    all:
+      eexists; repeat split; simpl; eauto;
+      unfold trss_ok, symb_exec_ok in *; simpl.
+    3,6: exists sis1'; simplify_ctx.
+    1,3,4,5: rewrite EQ0, TRSS; intuition eauto.
+    all:
+      econstructor; simplify_ctx; auto;
+      try rewrite RCOND, EQ0; auto; try congruence.
   - inv REF1E; try_simplify_someHyps; congruence.
 Qed.
-       *)
 Global Opaque tr_hstate.
 
 Definition ris_source csi :=
