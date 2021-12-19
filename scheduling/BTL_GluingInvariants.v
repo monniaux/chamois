@@ -124,7 +124,6 @@ Inductive sval :=
   | Sinput (r: reg) (hid: hashcode)
   | Sop (op:operation) (lsv: list_sval) (hid: hashcode)
   | Sload (sm: smem) (trap: trapping_mode) (chunk:memory_chunk) (addr:addressing) (lsv:list_sval) (hid: hashcode)
-  | Sold (sv:sval) (* NO HID because this is not expected to be in hash-consed nodes, only in "sequential" invariants *)
 (** list of symbolic values *)
 with list_sval :=
   | Snil (hid: hashcode)
@@ -406,7 +405,6 @@ Fixpoint svfree (sv: sval) (r:reg): Prop :=
      lsvfree l r
   | Sload sm _ _ _ lsv _ =>
      smfree sm r /\ lsvfree lsv r
-  | Sold sv => svfree sv r
   end
 with lsvfree (lsv: list_sval) (r: reg): Prop :=
   match lsv with
@@ -427,7 +425,6 @@ Fixpoint svfreem (sv: sval): Prop :=
      op_depends_on_memory op = false
      /\ lsvfreem l
   | Sload _ _ _ _ _ _ => False
-  | Sold sv => svfreem sv
   | _ => True
   end
 with lsvfreem (lsv: list_sval): Prop :=
