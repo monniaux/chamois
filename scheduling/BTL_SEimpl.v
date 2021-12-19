@@ -39,7 +39,6 @@ Definition DEBUG (s: pstring): ?? unit := XDEBUG tt (fun _ => RET s).
 
 Definition sval_get_hid (sv: sval): hashcode :=
   match sv with
-  | Sold _ => unknown_hid
   | Sinput _ hid => hid
   | Sop _ _ hid => hid
   | Sload _ _ _ _ _ hid => hid
@@ -59,7 +58,6 @@ Definition smem_get_hid (sm: smem): hashcode :=
 
 Definition sval_set_hid (sv: sval) (hid: hashcode): sval :=
   match sv with
-  | Sold sv => Sold sv
   | Sinput r _ => Sinput r hid
   | Sop o lsv _ => Sop o lsv hid
   | Sload sm trap chunk addr lsv _ => Sload sm trap chunk addr lsv hid
@@ -369,7 +367,6 @@ Local Hint Resolve hSstore_correct: wlp.
 (* TODO we should not use this while our SE does not support expansions
 Fixpoint fsval_proj sv: ?? sval :=
   match sv with
-  | Sold _ => RET sv
   | Sinput r hc => 
       DO b <~ phys_eq hc unknown_hid;;
       if b then hSinput r (* was not yet really hash-consed *)
@@ -426,7 +423,6 @@ Local Hint Resolve fsval_list_proj_correct: wlp.
 
 Definition is_hash_consed sv: ?? bool :=
   match sv with
-  | Sold _ => RET true
   | Sinput _ hc
   | Sop _ _ hc
   | Sload _ _ _ _ _ hc =>

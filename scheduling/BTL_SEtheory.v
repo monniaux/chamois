@@ -45,7 +45,6 @@ Fixpoint eval_sval ctx (sv: sval): option val :=
               end
           end
       end
-  | Sold sv => eval_sval ctx sv
   end
 with eval_list_sval ctx (lsv: list_sval): option (list val) :=
   match lsv with
@@ -1851,7 +1850,6 @@ Fixpoint sv_subst (substm: smem) (subst: reg -> option sval) (sv: sval): sval :=
      let sm' := sm_subst substm subst sm in
      let lsv' := lsv_subst substm subst lsv in
      fSload sm' trap chunk addr lsv'
-  | Sold sv => sv_subst substm subst sv
   end
 with lsv_subst (substm: smem) (subst: reg -> option sval) (lsv0: list_sval): list_sval :=
   match lsv0 with
