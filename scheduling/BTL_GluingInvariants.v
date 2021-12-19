@@ -157,37 +157,15 @@ Scheme sval_mut := Induction for sval Sort Prop
 with list_sval_mut := Induction for list_sval Sort Prop
 with smem_mut := Induction for smem Sort Prop.
 
-Fixpoint sveq (sv1 sv2: sval): bool :=
-  match sv1, sv2 with
-  | Sinput r1 _, Sinput r2 _ => Pos.eqb r1 r2
-  | Sop op1 lsv1 _, Sop op2 lsv2 _ => (eq_operation op1 op2) && (lsveq lsv1 lsv2)
-  | Sload sm1 trap1 chk1 addr1 lsv1 _, Sload sm2 trap2 chk2 addr2 lsv2 _ =>
-      (smeq sm1 sm2) && (trapping_mode_eq trap1 trap2) && (chunk_eq chk1 chk2) &&
-      (eq_addressing addr1 addr2) && (lsveq lsv1 lsv2)
-  | Sold sv1, Sold sv2 => sveq sv1 sv2
-  | _, _ => false
-  end
-with lsveq (lsv1 lsv2: list_sval): bool :=
-  match lsv1, lsv2 with
-  | Snil _, Snil _ => true
-  | Scons sv1 lsv1 _, Scons sv2 lsv2 _ =>
-      sveq sv1 sv2 && lsveq lsv1 lsv2
-  | _, _ => false
-  end
-with smeq (sm1 sm2: smem): bool :=
-  match sm1, sm2 with
-  | Sinit _, Sinit _ => true
-  | Sstore sm1 chk1 addr1 lsv1 srce1 _, Sstore sm2 chk2 addr2 lsv2 srce2 _ =>
-      (smeq sm1 sm2) && (chunk_eq chk1 chk2) && (eq_addressing addr1 addr2) &&
-      (lsveq lsv1 lsv2) && (sveq srce1 srce2)
-  | _, _ => false
-  end.
-
-Lemma sveq_correct sv1: forall sv2,
-  sveq sv1 sv2 = true -> sv1 = sv2.
+Lemma sveq_dec: forall (sv1 sv2: sval), {sv1=sv2} + {sv1<>sv2}
+with lsveq_dec: forall (lsv1 lsv2: list_sval), {lsv1=lsv2} + {lsv1<>lsv2}
+with smeq_dec: forall (sm1 sm2: list_sval), {sm1=sm2} + {sm1<>sm2}.
 Proof.
-  induction sv1; destruct sv2.
-Admitted.
+  all:
+  generalize hashcode_eq Pos.eq_dec Op.eq_operation eq_addressing chunk_eq trapping_mode_eq;
+  decide equality; auto.
+  decide equality.
+Qed.
 
 (** * Representations and syntax of symbolic invariants *)
 

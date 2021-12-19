@@ -4,6 +4,7 @@
 Require Import Coqlib Maps Floats.
 Require Import AST Integers Values Events Memory Globalenvs Smallstep.
 Require Import Op Registers.
+Require Import FunInd.
 Require Import RTL BTL OptionMonad.
 Require Export BTL_GluingInvariants.
 Import HConsing.
@@ -65,6 +66,62 @@ with eval_smem ctx (sm: smem): option mem :=
      SOME sv <- eval_sval ctx srce IN
      Mem.storev chunk m a sv
   end.
+
+(* TODO is this a better solution?
+Function sveq (sv1 sv2: sval): bool :=
+  match sv1, sv2 with
+  | Sinput r1 _, Sinput r2 _ => Pos.eqb r1 r2
+  | Sop op1 lsv1 _, Sop op2 lsv2 _ => (eq_operation op1 op2) && (lsveq lsv1 lsv2)
+  | Sload sm1 trap1 chk1 addr1 lsv1 _, Sload sm2 trap2 chk2 addr2 lsv2 _ =>
+      (smeq sm1 sm2) && (trapping_mode_eq trap1 trap2) && (chunk_eq chk1 chk2) &&
+      (eq_addressing addr1 addr2) && (lsveq lsv1 lsv2)
+  | Sold sv1, Sold sv2 => sveq sv1 sv2
+  | _, _ => false
+  end
+with lsveq (lsv1 lsv2: list_sval): bool :=
+  match lsv1, lsv2 with
+  | Snil _, Snil _ => true
+  | Scons sv1 lsv1 _, Scons sv2 lsv2 _ =>
+      sveq sv1 sv2 && lsveq lsv1 lsv2
+  | _, _ => false
+  end
+with smeq (sm1 sm2: smem): bool :=
+  match sm1, sm2 with
+  | Sinit _, Sinit _ => true
+  | Sstore sm1 chk1 addr1 lsv1 srce1 _, Sstore sm2 chk2 addr2 lsv2 srce2 _ =>
+      (smeq sm1 sm2) && (chunk_eq chk1 chk2) && (eq_addressing addr1 addr2) &&
+      (lsveq lsv1 lsv2) && (sveq srce1 srce2)
+  | _, _ => false
+  end.
+
+(* TODO that was an attempt at doing double mutually inductive proof scheme *)
+Functional Scheme sveq_mut := Induction for sveq Sort Prop
+with lsveq_mut := Induction for lsveq Sort Prop
+with smeq_mut := Induction for smeq Sort Prop.
+
+(* This induction lemma is not well defined *)
+Lemma sveq_correct (sv1: sval): forall ctx sv2,
+  sveq sv1 sv2 = true -> eval_sval ctx sv1 = eval_sval ctx sv2
+with lsveq_correct (lsv1: list_sval): forall ctx lsv2,
+  lsveq lsv1 lsv2 = true -> eval_list_sval ctx lsv1 = eval_list_sval ctx lsv2
+with smeq_correct (sm1: smem): forall ctx sm2,
+  smeq sm1 sm2 = true -> eval_smem ctx sm1 = eval_smem ctx sm2.
+Proof.
+  induction sv1; destruct sv2; simpl; try congruence.
+  - intros; apply Pos.eqb_eq in H; subst; reflexivity.
+  - intros HEQ; apply andb_prop in HEQ as [EQO LSVEQ].
+    destruct (eq_operation op op0); inv EQO; subst.
+    erewrite lsveq_correct; eauto.
+  - intros HEQ; repeat (apply andb_prop in HEQ; destruct HEQ as [HEQ ?]).
+    destruct (trapping_mode_eq trap trap0); inv H2; subst.
+    destruct (eq_addressing addr addr0); inv H0; subst.
+    destruct (chunk_eq chunk chunk0); inv H1; subst.
+    erewrite lsveq_correct; eauto.
+    erewrite smeq_correct; eauto.
+  - eauto.
+  - eauto.
+  - eauto.
+   Qed.*)
 
 (** The symbolic memory preserves predicate Mem.valid_pointer with respect to initial memory. 
     Hence, arithmetic operations and Boolean conditions do not depend on the current memory of the block
@@ -1953,7 +2010,7 @@ Proof.
     autodestruct.
 Qed.
 
-Definition most_defined_sv (sv1 sv2: sval): option sval := if sveq sv1 sv2 then Some sv1 else None.
+Definition most_defined_sv (sv1 sv2: sval): option sval := if sveq_dec sv1 sv2 then Some sv1 else None.
 
 Fixpoint union_si (lcsi: list csasv): option fpasv :=
   match lcsi with
@@ -1986,9 +2043,8 @@ Proof.
     eapply PTree.gcombine_mostdef_ok_r in EQFR; eauto; simpl; try congruence.
     unfold PTree.f_mostdef, most_defined_sv.
     repeat autodestruct; intros.
-    + apply sveq_correct in EQ; subst; reflexivity.
-    + exploit PTree.fcombine_mostdef_lr; eauto; try contradiction.
-      unfold most_defined_sv; rewrite EQ; auto.
+    exploit PTree.fcombine_mostdef_lr; eauto; try contradiction.
+    unfold most_defined_sv; rewrite EQ; auto.
 Qed.
 
 Lemma union_si_frame_some (lcsi: list csasv): forall csi sv r si,
@@ -2011,9 +2067,8 @@ Proof.
     eapply PTree.gcombine_mostdef_ok_r in EQFR; eauto; simpl; try congruence.
     unfold PTree.f_mostdef, most_defined_sv.
     repeat autodestruct; intros.
-    + apply sveq_correct in EQ; subst; reflexivity.
-    + exploit PTree.fcombine_mostdef_lr; eauto; try contradiction.
-      unfold most_defined_sv; rewrite EQ; auto.
+    exploit PTree.fcombine_mostdef_lr; eauto; try contradiction.
+    unfold most_defined_sv; rewrite EQ; auto.
 Qed.
 
 Definition si_sfv (gm: gluemap) sfv: option fpasv :=

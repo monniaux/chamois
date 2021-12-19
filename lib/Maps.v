@@ -129,6 +129,12 @@ Module Type TREE.
     combine_mostdef mostdef m1 m2 = Some m3 ->
     f_mostdef mostdef (get i m1) (get i m2) = None ->
     False.
+  Axiom fcombine_mostdef_rev:
+    forall (A: Type) (mostdef: A -> A -> option A) (m1 m2: t A),
+    combine_mostdef mostdef m1 m2 = None ->
+    (forall i a1 a2, (get i m1) = Some a1 -> (get i m2) = Some a2 ->
+    mostdef a1 a2 <> None) ->
+    False.
   Axiom fcombine_mostdef_lr:
     forall (A: Type) (mostdef: A -> A -> option A) (m1 m2 m3: t A) (i: elt) (a1 a2: A),
     combine_mostdef mostdef m1 m2 = Some m3 ->
@@ -1137,6 +1143,19 @@ Module PTree <: TREE.
     generalize H; clear H; repeat autodestruct.
   Qed.
 
+  Lemma combine_mostdef_nonopt_decompose l l0 o o0 r r0:
+    not_trivially_empty l o r ->
+    not_trivially_empty l0 o0 r0 ->
+    combine_mostdef_nonopt (Node l o r) (Node l0 o0 r0) = None ->
+    combine_mostdef_nonopt r r0 = None
+    \/ combine_mostdef_nonopt l l0 = None
+    \/ may_f2 o o0 = None.
+  Proof.
+    intros. unfold combine_mostdef_nonopt in H1; rewrite unroll_tree_rec2_NN in H1 by auto.
+    generalize H1; clear H1; autodestruct; simpl;
+    [ autodestruct; simpl; [ autodestruct; simpl |]|]; intuition auto.
+  Qed.
+
   Theorem gcombine_mostdef:
       forall (m1 m2 m3: t A) (oa: option A) (i: positive),
       combine_mostdef m1 m2 = Some m3 ->
@@ -1177,6 +1196,39 @@ Module PTree <: TREE.
     eapply IHm0; eauto. eapply IHm1; eauto.
     generalize EQ; clear EQ.
     unfold may_f2, f_mostdef in *; repeat autodestruct.
+  Qed.
+
+  Theorem fcombine_mostdef_rev:
+      forall (m1 m2: t A),
+      combine_mostdef m1 m2 = None ->
+      (forall i a1 a2, (get i m1) = Some a1 -> (get i m2) = Some a2 ->
+      mostdef a1 a2 <> None) ->
+      False.
+  Proof.
+    change combine_mostdef with combine_mostdef_nonopt.
+    induction m1 using tree_ind; induction m2 using tree_ind; intros.
+  - simpl in *; inv H.
+  - unfold combine_mostdef_nonopt in H0; rewrite unroll_tree_rec2_EN in H0 by auto.
+    unfold combine_mostdef_r in H0; simpl in H0;
+    rewrite gmay_map_filter1_trivial in H0; inv H0.
+  - unfold combine_mostdef_nonopt in H0; rewrite unroll_tree_rec2_NE in H0 by auto.
+    unfold combine_mostdef_l in H0; simpl in H0;
+    rewrite gmay_map_filter1_trivial in H0; inv H0.
+  - apply combine_mostdef_nonopt_decompose in H1; auto.
+    destruct H1 as [HR | [HL | HMID]].
+    + eapply IHm0 in HR; eauto. intros.
+      assert (get (xI i) (Node l o r) = Some a1) by (rewrite gNode; auto).
+      assert (get (xI i) (Node l0 o0 r0) = Some a2) by (rewrite gNode; auto).
+      eapply H2; eauto.
+    + eapply IHm1 in HL; eauto. intros.
+      assert (get (xO i) (Node l o r) = Some a1) by (rewrite gNode; auto).
+      assert (get (xO i) (Node l0 o0 r0) = Some a2) by (rewrite gNode; auto).
+      eapply H2; eauto.
+    + generalize HMID; clear HMID.
+      unfold may_f2, f_mostdef in *; repeat autodestruct; intros.
+      assert (get (xH) (Node l o r) = Some a) by (rewrite gNode; auto).
+      assert (get (xH) (Node l0 o0 r0) = Some a0) by (rewrite gNode; auto).
+      eapply H2; eauto; [ rewrite <- !EQ1 in * | rewrite <- EQ0 in * ]; eauto.
   Qed.
 
   Theorem fcombine_mostdef_lr:

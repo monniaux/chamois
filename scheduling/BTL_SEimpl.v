@@ -1517,6 +1517,21 @@ Proof.
   - rewrite !PTree.gso; auto.
 Qed.
 
+Lemma build_liveness_ptree_siof_only_live l: forall hrs,
+  WHEN build_liveness_ptree l hrs ~> sreg THEN
+  forall ctx sis, ris_ok ctx hrs -> ris_refines ctx hrs sis ->
+  ris_input_init hrs = true ->
+  sreg = build_alive (ext sis) l.
+Proof.
+  induction l; simpl; wlp_simplify;
+  unfold si_apply in *; inversion H2.
+  erewrite H; eauto.
+  (*unfold si_apply in *; destruct (Pos.eq_dec a r); subst.*)
+  (*1,3: rewrite PTree.gss in *; congruence.*)
+  (*all: rewrite PTree.gso, H in *; eauto.*)
+Admitted.
+
+
 Global Opaque build_liveness_ptree.
 Hint Resolve build_liveness_ptree_reg_eq: wlp.
 
@@ -1612,6 +1627,18 @@ Proof.
   - rewrite !PTree.gso; eauto.
 Qed.
 
+Lemma build_alive_only_live l: forall (r : positive) (sv : sval),
+  build_alive (ext si_empty) l r = Some sv ->
+  sv = fSinput r.
+Proof.
+  induction l; simpl; try congruence.
+  unfold si_apply, ext.
+  intros; destruct (Pos.eq_dec a r); subst.
+  - rewrite PTree.gss in H. inv H; auto.
+  - rewrite PTree.gso in H; auto.
+Qed.
+Hint Resolve build_alive_only_live: core.
+
 Lemma si_dont_trap_input csi: forall ctx r sv,
   BTL_GluingInvariants.seq csi = [] ->
   csi r = Some sv ->
@@ -1644,7 +1671,7 @@ Proof.
 Qed.
 Hint Resolve si_dont_trap_subst: core.
 
-Lemma csi_empty_only_liveness csi
+Lemma csi_empty_only_live csi
   (ONLY_LIVE: BTL_GluingInvariants.seq csi = [])
   :only_liveness csi.
 Proof.
@@ -1659,7 +1686,7 @@ Proof.
   unfold ext in SIR1. rewrite si_gempty in SIR1.
   rewrite SIR1 in SIR2. inv SIR2. reflexivity.
 Qed.
-Hint Resolve csi_empty_only_liveness: core.
+Hint Resolve csi_empty_only_live: core.
 
 Lemma tr_hrs_correct: forall ctx (csi: csasv),
   WHEN tr_hrs ris_empty [csi] ~> hrs' THEN
@@ -1669,7 +1696,7 @@ Proof.
   unfold tr_hrs, ris_tr_update, ris_empty, sis_target; intros; simpl; wlp_simplify.
   constructor; simpl in *; auto.
   - split; intros OK; inv OK; constructor; simpl; auto.
-    unfold si_ok; intros. exploit csi_empty_only_liveness; eauto.
+    unfold si_ok; intros. exploit csi_empty_only_live; eauto.
   - unfold ris_sreg_set, ris_tr_update; simpl; intros OK.
     exploit build_liveness_ptree_empty; eauto; intros; subst.
     unfold tr_sreg_union in Hexta4. exploit PTree.gcombine_imp_mostdef_only_l; eauto.
@@ -1682,6 +1709,53 @@ Proof.
     eapply build_liveness_ptree_reg_eq_empty; eauto.
 Qed.
 Hint Resolve tr_hrs_correct: wlp.
+
+(*
+Lemma union_si_only_live lcsi: forall si,
+  union_si lcsi = Some si ->
+  forall r sv, si r = Some sv -> sv = fSinput r.
+Proof.
+  induction lcsi; simpl; intros.
+  - inv H; rewrite si_gempty in H0; inv H0.
+  - generalize H; clear H; autodestruct.
+    intros. eapply IHlcsi; eauto.
+ *)
+
+Lemma siof_input (csi: csasv) r sv:
+  BTL_GluingInvariants.seq csi = [] ->
+  (siof csi)!r = Some sv -> sv = fSinput r.
+Admitted.
+Hint Resolve siof_input: core.
+
+Lemma tr_hrs_rec_only_live lcsi: forall hrs si
+  (UNION: union_si lcsi = Some si),
+  WHEN tr_hrs_rec hrs lcsi ~> hrs' THEN
+  (forall r sv, si r = Some sv -> sv = fSinput r).
+Proof.
+  induction lcsi; intros; inv UNION; simpl.
+  - wlp_simplify. inv H1.
+  - generalize H0; clear H0; autodestruct; wlp_simplify.
+    exploit PTree.gcombine_mostdef_ok; eauto.
+    unfold PTree.f_mostdef, most_defined_sv.
+    repeat autodestruct; [ intros SVEQ | |];
+    intros FR AR TI; inv TI; eauto.
+Qed.
+
+Lemma tr_hrs_rec_nofail lcsi: forall hrs
+  (UNION: union_si lcsi = None),
+  WHEN tr_hrs_rec hrs lcsi ~> hrs' THEN
+  False.
+Proof.
+  induction lcsi; intros; inv UNION; simpl.
+  generalize H0; clear H0; autodestruct; wlp_simplify.
+  eapply tr_hrs_rec_only_live in Hexta; eauto.
+  assert (HAR: forall r sv, a r = Some sv -> sv = fSinput r).
+  { unfold siof; rewrite H; simpl; eauto. }
+  exploit PTree.fcombine_mostdef_rev; eauto.
+  intros; unfold si_apply in *.
+  apply HAR in H2; apply Hexta in H3; subst.
+  unfold most_defined_sv. autodestruct.
+Qed.
 
 Lemma tr_sreg_single_correct ctx hrs sis csi
   (INIT: ris_input_init hrs = true)
@@ -1946,15 +2020,17 @@ Lemma tr_sfv_correct ctx gm st1E ris rfv sis1 sfv1
 Proof.
   inv REF1E; inversion RIS; rewrite <- OK_EQUIV in RFV.
   simpl in *; inv SOUT.
-  exploit RFV; auto; clear RFV; intros RFV.
+  exploit RFV; auto; clear RFV; intros RFV;
   unfold tr_sfv; destruct rfv; wlp_simplify;
   inversion RFV; subst; simpl;
   repeat autodestruct.
   1-5,8:
-  exploit tr_hrs_rec_correct; eauto;
+  intros; exploit tr_hrs_rec_correct; eauto;
   [ simpl; eauto; try apply PTree.combine_mostdef_only_l_ok
   | intuition auto; try_simplify_someHyps ].
-Admitted.
+  - intros; exploit tr_hrs_rec_correct; intuition eauto.
+  - intros; exploit tr_hrs_rec_nofail; eauto; contradiction.
+Qed.
 Global Opaque tr_sfv.
 Hint Resolve tr_sfv_correct: wlp.
 
