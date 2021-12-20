@@ -210,6 +210,13 @@ Module Type TREE.
     forall (A: Type) (imp_mostdef: A -> A -> ?? A) (m1 m3: t A),
     WHEN combine_imp_mostdef imp_mostdef m1 (empty A) ~> m3 THEN
     m1 = m3.
+  Axiom gcombine_imp_mostdef_or_ok:
+    forall (A: Type) (imp_mostdef: A -> A -> ?? A) (m1 m2: t A) (a1 a2: A) (i: elt),
+    WHEN combine_imp_mostdef imp_mostdef m1 m2 ~> m3 THEN
+    (forall a1 a2, WHEN f_imp_mostdef imp_mostdef (Some a1) (Some a2) ~> oa
+    THEN Some a1 = oa /\ Some a2 = oa) ->
+    get i m1 = Some a1 \/ get i m2 = Some a1 ->
+    get i m3 = Some a2 -> a1=a2.
   Axiom gcombine_imp_mostdef_none:
     forall  (A: Type) (imp_mostdef: A -> A -> ?? A) (m1 m2: t A) (i: elt),
     WHEN combine_imp_mostdef imp_mostdef m1 m2 ~> m3 THEN
@@ -1572,6 +1579,36 @@ Module PTree <: TREE.
     wlp_xsimplify ltac:(eauto with wlp).
     apply extensionality.
     eapply gcombine_imp_mostdef_only_l_ext; auto.
+  Qed.
+
+  Theorem gcombine_imp_mostdef_or_ok:
+      forall (m1 m2: t A) (a1 a2: A) (i: positive),
+      WHEN combine_imp_mostdef m1 m2 ~> m3 THEN
+      (forall a1 a2, WHEN f_imp_mostdef (Some a1) (Some a2) ~> oa
+      THEN Some a1 = oa /\ Some a2 = oa) ->
+      get i m1 = Some a1 \/ get i m2 = Some a1 ->
+      get i m3 = Some a2 -> a1=a2.
+  Proof.
+    change combine_imp_mostdef with combine_imp_mostdef_nonopt.
+    induction m1 using tree_ind; induction m2 using tree_ind; intros.
+  - wlp_simplify; inv H1.
+  - unfold combine_imp_mostdef_nonopt; rewrite unroll_tree_rec2_EN by auto.
+    wlp_simplify; [ inv H3 |]. eapply gcombine_imp_mostdef_r in H3; eauto.
+    rewrite H2 in H3; inv H3; auto.
+  - unfold combine_imp_mostdef_nonopt; rewrite unroll_tree_rec2_NE by auto.
+    wlp_simplify; [| inv H3 ]. eapply gcombine_imp_mostdef_l in H3; eauto.
+    rewrite H2 in H3; inv H3; auto.
+  - unfold combine_imp_mostdef_nonopt; rewrite unroll_tree_rec2_NN by auto.
+    wlp_simplify.
+    all:
+      rewrite gNode in H5; rewrite gNode in H6; destruct i;
+      [ eapply IHm0; eauto | eapply IHm1; eauto | inv H6 ].
+    + destruct o0.
+      * exploit H3; eauto. intros (HA & _); inv HA; auto.
+      * exploit f_imp_mostdef_l; eauto. intros HA; inv HA; auto.
+    + exploit H3; eauto. intros (_ & HA); inv HA; auto.
+    + inv H5; auto.
+    Unshelve. all: eauto.
   Qed.
 
   Theorem gcombine_imp_mostdef_none:
