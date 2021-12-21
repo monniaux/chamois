@@ -127,24 +127,25 @@ Proof.
   eapply build_alive_only_live; eauto.
 Qed.
 
-Lemma check_symbolic_simu_rec_correct lpc: forall f1 f2 x gm,
+Lemma check_symbolic_simu_rec_correct lpc: forall f1 f2 x,
   check_symbolic_simu_rec f1 f2 lpc = OK x ->
   forall pc ib1, (fn_code f1)!pc = Some ib1 /\ In pc lpc ->
-       exists ib2, (fn_code f2)!pc = Some ib2 /\ instantiate_context match_sexec_si gm (entry ib1) (entry ib2) pc.
+    exists ib2, (fn_code f2)!pc = Some ib2
+    /\ instantiate_context match_sexec_si (fn_gm f2) (entry ib1) (entry ib2) pc.
 Proof.
-Admitted. (*
-  induction lpc; simpl; intros f1 f2 x si X pc ib1 (PC & HIN); try contradiction.
+  induction lpc; simpl; intros f1 f2 x X pc ib1 (PC & HIN); try contradiction.
   destruct HIN; subst.
   - rewrite PC in X; destruct ((fn_code f2)!pc); monadInv X.
     exists i; split; auto. destruct x0. eapply simu_check_correct; eauto.
   - destruct ((fn_code f1)!a), ((fn_code f2)!a); monadInv X.
     eapply IHlpc; eauto.
 Qed.
-           *)
-Lemma check_symbolic_simu_correct x f1 f2 gm:
+
+Lemma check_symbolic_simu_correct x f1 f2:
   check_symbolic_simu f1 f2 = OK x ->
   forall pc ib1, (fn_code f1)!pc = Some ib1 ->
-       exists ib2, (fn_code f2)!pc = Some ib2 /\ instantiate_context match_sexec_si gm (entry ib1) (entry ib2) pc.
+    exists ib2, (fn_code f2)!pc = Some ib2
+    /\ instantiate_context match_sexec_si (fn_gm f2) (entry ib1) (entry ib2) pc.
 Proof.
   unfold check_symbolic_simu; intros X pc ib1 PC.
   eapply check_symbolic_simu_rec_correct; intuition eauto.
