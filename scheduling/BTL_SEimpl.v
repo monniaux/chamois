@@ -1071,7 +1071,7 @@ Lemma hbuiltin_arg_nofail hrs arg:
   WHEN hbuiltin_arg hrs arg ~> hargs THEN forall ctx sis
   (ROK: ris_ok ctx hrs)
   (REF: ris_refines ctx hrs sis),
-  builtin_arg_opt_map sis arg = None -> False.
+  map_builtin_arg_opt sis arg = None -> False.
 Proof.
   induction arg; wlp_simplify; try (inv H; fail);
   try (generalize H1; clear H1; repeat autodestruct; intros; eauto; fail).
@@ -1082,7 +1082,7 @@ Qed.
 Lemma hbuiltin_arg_correct hrs arg:
   WHEN hbuiltin_arg hrs arg ~> hargs THEN forall ctx (sreg: reg -> option sval)
   (RR: forall r, osval_refines ctx (hrs r) (sreg r))
-  sarg (SARG: builtin_arg_opt_map sreg arg = Some sarg),
+  sarg (SARG: map_builtin_arg_opt sreg arg = Some sarg),
   eval_builtin_sval ctx hargs = eval_builtin_sval ctx sarg.
 Proof.
   induction arg; wlp_simplify; try (inv SARG; eauto; fail).
@@ -1115,7 +1115,7 @@ Lemma hbuiltin_args_nofail hrs args:
   WHEN hbuiltin_args hrs args ~> hargs THEN forall ctx sis
   (ROK: ris_ok ctx hrs)
   (REF: ris_refines ctx hrs sis),
-  bamap_opt (builtin_arg_opt_map sis) args = None -> False.
+  bamap_opt (map_builtin_arg_opt sis) args = None -> False.
 Proof.
   unfold bargs_refines; induction args; wlp_simplify; try (inv H; fail).
   generalize H1; clear H1. repeat autodestruct; intros; inv H1; eauto.
@@ -1125,7 +1125,7 @@ Qed.
 Lemma hbuiltin_args_correct hrs args:
   WHEN hbuiltin_args hrs args ~> hargs THEN forall ctx (sreg: reg -> option sval)
   (RR: forall r, osval_refines ctx (hrs r) (sreg r))
-  sargs (SARGS: bamap_opt (builtin_arg_opt_map sreg) args = Some sargs),
+  sargs (SARGS: bamap_opt (map_builtin_arg_opt sreg) args = Some sargs),
   bargs_refines ctx hargs sargs.
 Proof.
   unfold bargs_refines; induction args; wlp_simplify.

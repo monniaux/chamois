@@ -372,8 +372,9 @@ Proof.
       * eapply sem_Sfinal with (rs:=(eval_subst_si (bcctx1 ctx) sis f)); simpl; eauto.
         -- eapply sem_sistate_preserved; eauto.
         -- intros r (pc0 & LIST_IN & FRAME).
-           unfold build_frame; autodestruct; intros SIR _.
-           exploit union_si_frame_none; eauto.
+           unfold build_frame in *; autodestruct; intros SIR _.
+           destruct (fn_gm f2 pc0 r) eqn:EQFR; try congruence.
+           exploit union_si_frame_some; eauto; try congruence.
            apply in_map; auto.
         -- econstructor; eauto. simpl. erewrite <- eval_sval_preserved; eauto.
       * simpl in *; repeat (econstructor; eauto).

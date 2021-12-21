@@ -251,8 +251,8 @@ Lemma eval_builtin_sval_refpreserv ctx arg ris sis:
   ris_refines ctx ris sis ->
   ris_ok ctx ris ->
   forall ba ba',
-  builtin_arg_opt_map ris arg = Some ba ->
-  builtin_arg_opt_map sis arg = Some ba' ->
+  map_builtin_arg_opt ris arg = Some ba ->
+  map_builtin_arg_opt sis arg = Some ba' ->
   eval_builtin_sval ctx ba = eval_builtin_sval ctx ba'.
 Proof.
   induction arg; simpl; repeat autodestruct; try_simplify_someHyps.
@@ -266,8 +266,8 @@ Lemma bargs_refpreserv ctx args ris sis:
   ris_refines ctx ris sis ->
   ris_ok ctx ris ->
   forall lba lba',
-  bamap_opt (builtin_arg_opt_map ris) args = Some lba ->
-  bamap_opt (builtin_arg_opt_map sis) args = Some lba' ->
+  bamap_opt (map_builtin_arg_opt ris) args = Some lba ->
+  bamap_opt (map_builtin_arg_opt sis) args = Some lba' ->
   bargs_refines ctx lba lba'.
 Proof.
   unfold bargs_refines. intros REF OK.
