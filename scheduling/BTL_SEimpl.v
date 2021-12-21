@@ -759,29 +759,61 @@ Proof.
          (*rewrite PTree.gro, PTree.gso; simpl; auto].*)
 Qed.
 
-Lemma red_PTree_set_refines (r r0:reg) ctx hrs sis sv1 sv2 sv3 usv:
+Lemma red_PTree_set_refines_none (r r0:reg) hrs sv:
+  ris_sreg_set hrs (red_PTree_set r sv hrs) r0 = None <->
+  ris_sreg_set hrs (PTree.set r sv hrs.(ris_sreg)) r0 = None.
+Proof.
+  split; intros HUSV1;
+  generalize HUSV1; clear HUSV1; unfold red_PTree_set, ris_sreg_set, ris_sreg_get;
+  repeat autodestruct; subst; intros; simpl in EQ0; discriminate.
+Qed.
+
+Lemma red_PTree_set_refines_sval (r r0:reg) ctx hrs sis sv1 sv2 ousv:
   ris_refines ctx hrs sis ->
   sval_refines ctx sv1 sv2 ->
   ris_ok ctx hrs ->
-  ris_sreg_set hrs (red_PTree_set r sv1 hrs) r0 = Some usv ->
-  si_sreg sis r0 = Some sv3 ->
-  sval_refines ctx usv (if Pos.eq_dec r r0 then sv2 else sv3).
+  ris_sreg_set hrs (red_PTree_set r sv1 hrs) r0 = ousv ->
+  osval_refines ctx ousv (if Pos.eq_dec r r0 then Some sv2 else sis r0).
 Proof.
-  intros REF SREF OK HUSV1 HSREG.
-  assert (HUSV2: exists usv', (ris_sreg_set hrs (PTree.set r sv1 hrs.(ris_sreg))) r0 = Some usv').
-  { generalize HUSV1; clear HUSV1. unfold red_PTree_set, ris_sreg_set, ris_sreg_get.
-    simplify_option. }
-  destruct HUSV2 as (usv' & HUSV2).
-  erewrite red_PTree_set_correct with (usv':=usv'); eauto.
-  generalize HUSV2; clear HUSV2. unfold ris_sreg_set, ris_sreg_get.
-  destruct (Pos.eq_dec r r0).
-  - subst; simpl. rewrite PTree.gss; simpl; auto.
-    intro SSV; inv SSV; assumption.
-  - inv REF; simpl. rewrite PTree.gso; simpl; auto.
-    fold (ris_sreg_get hrs r0); intros HSREG'.
-    fold (eval_osv ctx (Some usv')).
-    fold (eval_osv ctx (Some sv3)).
-    rewrite <- HSREG, <- HSREG', <- REG_EQ; auto.
+  intros REF SREF OK HUSV1. destruct ousv.
+  - assert (HUSV2: exists usv', (ris_sreg_set hrs (PTree.set r sv1 hrs.(ris_sreg))) r0 = Some usv').
+    { generalize HUSV1; clear HUSV1. unfold red_PTree_set, ris_sreg_set, ris_sreg_get.
+      simplify_option. }
+    destruct HUSV2 as (usv' & HUSV2). unfold eval_osv.
+    erewrite red_PTree_set_correct with (usv':=usv'); eauto.
+    generalize HUSV2; clear HUSV2. unfold ris_sreg_set, ris_sreg_get.
+    destruct (Pos.eq_dec r r0).
+    + subst; simpl. rewrite PTree.gss; simpl; auto.
+      intro SSV; inv SSV; assumption.
+    + inv REF; simpl. rewrite PTree.gso; simpl; auto.
+      fold (ris_sreg_get hrs r0); intros HSREG.
+      fold (eval_osv ctx (Some usv')).
+      fold (eval_osv ctx (sis r0)).
+      rewrite <- HSREG, <- REG_EQ; auto.
+  - apply red_PTree_set_refines_none in HUSV1 as HUSV2.
+    generalize HUSV2; clear HUSV2. unfold ris_sreg_set, ris_sreg_get.
+    repeat autodestruct; subst; simpl.
+    + rewrite PTree.gss. congruence.
+    + rewrite PTree.gso; auto. inv REF. intros.
+      assert (HN: hrs r0 = None) by (unfold ris_sreg_get; rewrite EQ0, EQ1; auto).
+      apply ALIVE_EQ in HN; auto. rewrite HN; simpl; reflexivity.
+Qed.
+
+Lemma red_PTree_set_alive_eq ctx hrs sis r r0 sv res:
+  ris_refines ctx hrs sis ->
+  ris_ok ctx hrs ->
+  ris_sreg_set hrs (red_PTree_set r res hrs) r0 = None <->
+  set_sreg r sv sis r0 = None.
+Proof.
+  rewrite red_PTree_set_refines_none.
+   unfold ris_sreg_get, set_sreg; simpl.
+   destruct (Pos.eq_dec r r0); subst; simpl.
+   - rewrite PTree.gss; split; congruence.
+   - rewrite PTree.gso; auto. 
+     intros. inv H; autodestruct.
+     all: 
+       rewrite <- ALIVE_EQ; auto; unfold ris_sreg_get;
+       intros EQ; rewrite EQ; split; congruence.
 Qed.
 
 Definition cbranch_expanse (prev: ristate) (cond: condition) (args: list reg): ?? (condition * list_sval) :=
@@ -873,17 +905,19 @@ Proof.
     rewrite Heq; eauto. intros HSV; inv HSV; assumption.
 Qed.
 
-(*
-Lemma eval_list_sval_inj_not_none ctx st: forall l,
-  (forall r, List.In r l -> eval_sval ctx (si_sreg st r) = None -> False) ->
-  eval_list_sval ctx (list_sval_inj (map (si_sreg st) l)) = None -> False.
+Lemma eval_list_lmap_sv_not_none (lr: list reg): forall ctx sis lsv,
+  sis_ok ctx sis ->
+  lmap_sv sis lr = Some lsv ->
+  eval_list_sval ctx lsv = None -> False.
 Proof.
-  induction l.
-  - intuition discriminate.
-  - intros ALLR. simpl.
-    simplify_option.
+  induction lr.
+  - simpl; intros; try_simplify_someHyps.
+  - intros; simplify_option.
+    generalize H1; clear H1; repeat autodestruct; intros.
+    + eapply IHlr; eauto.
+    + inv H. apply OK_SREG in EQ1. congruence.
 Qed.
- *)
+
 Lemma hrs_sreg_set_preserv_rinitr r lr rsv hrs b:
   WHEN hrs_sreg_set r lr rsv hrs ~> hrs' THEN
   ris_input_init hrs = b -> ris_input_init hrs' = b.
@@ -908,7 +942,6 @@ Lemma hrs_sreg_set_correct r lr rsv hrs:
   (RA: rsv lr sis = Some sv),
   ris_refines ctx hrs' (set_sreg r sv sis).
 Proof.
-  (*
   wlp_simplify; inversion REF.
   - (* may_trap -> true *)
     assert (X: sis_ok ctx (set_sreg r sv sis) <->
@@ -926,63 +959,55 @@ Proof.
         erewrite H0 in *; eauto.
       + intros (OK_RMEM & OK_RREG); simpl in *.
         assert (ROK: ris_ok ctx hrs) by (econstructor; eauto).
-        erewrite <- H0 in *; eauto.}
+        erewrite <- H0 in *; eauto. }
     split; auto; rewrite <- X, ok_hrset_sreg; eauto.
     + intuition eauto.
     + intros (SOK & SEVAL) r0.
+      apply OK_EQUIV in SOK as ROK.
       rewrite ris_sreg_set_access.
-      unfold ris_sreg_get, set_sreg, si_sreg.
-      destruct (Pos.eq_dec r r0); subst; simpl.
-      * autodestruct.
-        -- split; try congruence.
-        -- autodestruct; split; try congruence.
-           unfold red_PTree_set in EQ0.
-           rewrite EQ in EQ0.
-           rewrite PTree.gss in EQ0.
-           congruence.
-      * autodestruct.
-        -- split; try congruence.
-           unfold red_PTree_set in EQ.
-           destruct (ris_input_init _).
-           all: admit.
-     -- all: admit.*)
-Admitted.
-          (*
+      rewrite red_PTree_set_alive_eq; eauto.
+      reflexivity.
     + intros (SOK & SEVAL) r0.
-      rewrite ris_sreg_set_access. unfold eval_osv.
-      do 2 autodestruct.
-      * intros. simpl in EQ. erewrite red_PTree_set_refines. intuition eauto.
-        all: admit.
-      * intros; simpl in *. destruct (Pos.eq_dec r r0); try discriminate.
-        (*rewrite <- ALIVE_EQ in EQ; auto.*)
-        unfold ris_sreg_set, red_PTree_set in EQ0; simpl in EQ0.
-        destruct (ris_input_init hrs).
+      apply OK_EQUIV in SOK as ROK.
+      rewrite ris_sreg_set_access.
+      erewrite red_PTree_set_refines_sval; eauto.
+      unfold set_sreg; simpl; autodestruct; eauto.
   - (* may_trap -> false *)
-    assert (X: si_ok ctx (set_sreg r (rsv lr sis) sis) <->
+    assert (X: sis_ok ctx (set_sreg r sv sis) <->
                ris_ok ctx {| ris_smem := hrs;
                              ris_input_init := ris_input_init hrs;
                              ok_rsval := ok_rsval hrs;
                              ris_sreg := red_PTree_set r exta hrs |}).
     {
-      rewrite ok_hrset_sreg, OK_EQUIV.
+      rewrite ok_hrset_sreg, OK_EQUIV; eauto.
       split.
       + intros (ROK & SEVAL); inv ROK.
         econstructor; eauto.
       + intros (OK_RMEM & OK_RREG).
         assert (ROK: ris_ok ctx hrs) by (econstructor; eauto).
         split; auto.
+        assert (HLM: exists lsv, lmap_sv sis lr = Some lsv).
+        { destruct lmap_sv eqn:EQLM; [ eexists; eauto |].
+          eapply simplify_nofail in EQLM; eauto. contradiction. }
+        destruct HLM as (lsv & HLM).
         intros SNONE; exploit may_trap_correct; eauto.
-        * intros LNONE; eapply eval_list_sval_inj_not_none; eauto.
-          assert (SOK: si_ok ctx sis) by intuition.
-          inv SOK. intuition eauto.
+        * intros LNONE; eapply eval_list_lmap_sv_not_none; eauto.
+          intuition.
         * rewrite <- MEM_EQ; auto. }
-    split; auto; rewrite <- X, ok_hrset_sreg.
+    split; auto; rewrite <- X, ok_hrset_sreg; eauto.
     + intuition eauto.
     + intros (SOK & SEVAL) r0.
+      apply OK_EQUIV in SOK as ROK.
       rewrite ris_sreg_set_access.
-      erewrite red_PTree_set_refines; intuition eauto.
+      rewrite red_PTree_set_alive_eq; eauto.
+      reflexivity.
+    + intros (SOK & SEVAL) r0.
+      apply OK_EQUIV in SOK as ROK.
+      rewrite ris_sreg_set_access.
+      erewrite red_PTree_set_refines_sval; eauto.
+      unfold set_sreg; simpl; autodestruct; eauto.
 Qed.
- *)
+
 Lemma hrs_ok_op_okpreserv ctx op args dest hrs:
   WHEN hrs_sreg_set dest args (Rop op) hrs ~> rst THEN
   ris_ok ctx rst -> ris_ok ctx hrs.
