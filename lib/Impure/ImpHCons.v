@@ -112,6 +112,7 @@ Export HConsingDefs.
 (* NB: this axiom is NOT intended to be called directly, but only through [hCons...] functions below. *)
 Axiom xhCons: forall {A}, (hashP A) -> ?? hashConsing A.
 Extract Constant xhCons => "ImpHConsOracles.xhCons".
+Axiom hashcode_eq: forall (hid1 hid2: hashcode), {hid1=hid2} + {hid1<>hid2}.
 
 Definition hCons_eq_msg: pstring := "xhCons: hash eq differs".
 

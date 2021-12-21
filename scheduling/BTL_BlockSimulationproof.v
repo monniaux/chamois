@@ -96,11 +96,9 @@ Proof.
   unfold transf_function. intros H.
   assert (OH: transf_function f = OK f') by auto. destruct (oracletosplit f); monadInv H.
   econstructor; eauto.
-Admitted. (*
-  eapply check_symbolic_simu_input_equiv; eauto.
+  eapply transf_function_only_liveness; eauto.
   eapply check_symbolic_simu_correct; eauto.
 Qed.
-*)
 
 Lemma transf_fundef_correct f f':
   transf_fundef f = OK f' -> match_fundef f f'.

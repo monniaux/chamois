@@ -759,29 +759,61 @@ Proof.
          (*rewrite PTree.gro, PTree.gso; simpl; auto].*)
 Qed.
 
-Lemma red_PTree_set_refines (r r0:reg) ctx hrs sis sv1 sv2 sv3 usv:
+Lemma red_PTree_set_refines_none (r r0:reg) hrs sv:
+  ris_sreg_set hrs (red_PTree_set r sv hrs) r0 = None <->
+  ris_sreg_set hrs (PTree.set r sv hrs.(ris_sreg)) r0 = None.
+Proof.
+  split; intros HUSV1;
+  generalize HUSV1; clear HUSV1; unfold red_PTree_set, ris_sreg_set, ris_sreg_get;
+  repeat autodestruct; subst; intros; simpl in EQ0; discriminate.
+Qed.
+
+Lemma red_PTree_set_refines_sval (r r0:reg) ctx hrs sis sv1 sv2 ousv:
   ris_refines ctx hrs sis ->
   sval_refines ctx sv1 sv2 ->
   ris_ok ctx hrs ->
-  ris_sreg_set hrs (red_PTree_set r sv1 hrs) r0 = Some usv ->
-  si_sreg sis r0 = Some sv3 ->
-  sval_refines ctx usv (if Pos.eq_dec r r0 then sv2 else sv3).
+  ris_sreg_set hrs (red_PTree_set r sv1 hrs) r0 = ousv ->
+  osval_refines ctx ousv (if Pos.eq_dec r r0 then Some sv2 else sis r0).
 Proof.
-  intros REF SREF OK HUSV1 HSREG.
-  assert (HUSV2: exists usv', (ris_sreg_set hrs (PTree.set r sv1 hrs.(ris_sreg))) r0 = Some usv').
-  { generalize HUSV1; clear HUSV1. unfold red_PTree_set, ris_sreg_set, ris_sreg_get.
-    simplify_option. }
-  destruct HUSV2 as (usv' & HUSV2).
-  erewrite red_PTree_set_correct with (usv':=usv'); eauto.
-  generalize HUSV2; clear HUSV2. unfold ris_sreg_set, ris_sreg_get.
-  destruct (Pos.eq_dec r r0).
-  - subst; simpl. rewrite PTree.gss; simpl; auto.
-    intro SSV; inv SSV; assumption.
-  - inv REF; simpl. rewrite PTree.gso; simpl; auto.
-    fold (ris_sreg_get hrs r0); intros HSREG'.
-    fold (eval_osv ctx (Some usv')).
-    fold (eval_osv ctx (Some sv3)).
-    rewrite <- HSREG, <- HSREG', <- REG_EQ; auto.
+  intros REF SREF OK HUSV1. destruct ousv.
+  - assert (HUSV2: exists usv', (ris_sreg_set hrs (PTree.set r sv1 hrs.(ris_sreg))) r0 = Some usv').
+    { generalize HUSV1; clear HUSV1. unfold red_PTree_set, ris_sreg_set, ris_sreg_get.
+      simplify_option. }
+    destruct HUSV2 as (usv' & HUSV2). unfold eval_osv.
+    erewrite red_PTree_set_correct with (usv':=usv'); eauto.
+    generalize HUSV2; clear HUSV2. unfold ris_sreg_set, ris_sreg_get.
+    destruct (Pos.eq_dec r r0).
+    + subst; simpl. rewrite PTree.gss; simpl; auto.
+      intro SSV; inv SSV; assumption.
+    + inv REF; simpl. rewrite PTree.gso; simpl; auto.
+      fold (ris_sreg_get hrs r0); intros HSREG.
+      fold (eval_osv ctx (Some usv')).
+      fold (eval_osv ctx (sis r0)).
+      rewrite <- HSREG, <- REG_EQ; auto.
+  - apply red_PTree_set_refines_none in HUSV1 as HUSV2.
+    generalize HUSV2; clear HUSV2. unfold ris_sreg_set, ris_sreg_get.
+    repeat autodestruct; subst; simpl.
+    + rewrite PTree.gss. congruence.
+    + rewrite PTree.gso; auto. inv REF. intros.
+      assert (HN: hrs r0 = None) by (unfold ris_sreg_get; rewrite EQ0, EQ1; auto).
+      apply ALIVE_EQ in HN; auto. rewrite HN; simpl; reflexivity.
+Qed.
+
+Lemma red_PTree_set_alive_eq ctx hrs sis r r0 sv res:
+  ris_refines ctx hrs sis ->
+  ris_ok ctx hrs ->
+  ris_sreg_set hrs (red_PTree_set r res hrs) r0 = None <->
+  set_sreg r sv sis r0 = None.
+Proof.
+  rewrite red_PTree_set_refines_none.
+   unfold ris_sreg_get, set_sreg; simpl.
+   destruct (Pos.eq_dec r r0); subst; simpl.
+   - rewrite PTree.gss; split; congruence.
+   - rewrite PTree.gso; auto. 
+     intros. inv H; autodestruct.
+     all: 
+       rewrite <- ALIVE_EQ; auto; unfold ris_sreg_get;
+       intros EQ; rewrite EQ; split; congruence.
 Qed.
 
 Definition cbranch_expanse (prev: ristate) (cond: condition) (args: list reg): ?? (condition * list_sval) :=
@@ -873,17 +905,19 @@ Proof.
     rewrite Heq; eauto. intros HSV; inv HSV; assumption.
 Qed.
 
-(*
-Lemma eval_list_sval_inj_not_none ctx st: forall l,
-  (forall r, List.In r l -> eval_sval ctx (si_sreg st r) = None -> False) ->
-  eval_list_sval ctx (list_sval_inj (map (si_sreg st) l)) = None -> False.
+Lemma eval_list_lmap_sv_not_none (lr: list reg): forall ctx sis lsv,
+  sis_ok ctx sis ->
+  lmap_sv sis lr = Some lsv ->
+  eval_list_sval ctx lsv = None -> False.
 Proof.
-  induction l.
-  - intuition discriminate.
-  - intros ALLR. simpl.
-    simplify_option.
+  induction lr.
+  - simpl; intros; try_simplify_someHyps.
+  - intros; simplify_option.
+    generalize H1; clear H1; repeat autodestruct; intros.
+    + eapply IHlr; eauto.
+    + inv H. apply OK_SREG in EQ1. congruence.
 Qed.
- *)
+
 Lemma hrs_sreg_set_preserv_rinitr r lr rsv hrs b:
   WHEN hrs_sreg_set r lr rsv hrs ~> hrs' THEN
   ris_input_init hrs = b -> ris_input_init hrs' = b.
@@ -908,7 +942,6 @@ Lemma hrs_sreg_set_correct r lr rsv hrs:
   (RA: rsv lr sis = Some sv),
   ris_refines ctx hrs' (set_sreg r sv sis).
 Proof.
-  (*
   wlp_simplify; inversion REF.
   - (* may_trap -> true *)
     assert (X: sis_ok ctx (set_sreg r sv sis) <->
@@ -926,63 +959,55 @@ Proof.
         erewrite H0 in *; eauto.
       + intros (OK_RMEM & OK_RREG); simpl in *.
         assert (ROK: ris_ok ctx hrs) by (econstructor; eauto).
-        erewrite <- H0 in *; eauto.}
+        erewrite <- H0 in *; eauto. }
     split; auto; rewrite <- X, ok_hrset_sreg; eauto.
     + intuition eauto.
     + intros (SOK & SEVAL) r0.
+      apply OK_EQUIV in SOK as ROK.
       rewrite ris_sreg_set_access.
-      unfold ris_sreg_get, set_sreg, si_sreg.
-      destruct (Pos.eq_dec r r0); subst; simpl.
-      * autodestruct.
-        -- split; try congruence.
-        -- autodestruct; split; try congruence.
-           unfold red_PTree_set in EQ0.
-           rewrite EQ in EQ0.
-           rewrite PTree.gss in EQ0.
-           congruence.
-      * autodestruct.
-        -- split; try congruence.
-           unfold red_PTree_set in EQ.
-           destruct (ris_input_init _).
-           all: admit.
-     -- all: admit.*)
-Admitted.
-          (*
+      rewrite red_PTree_set_alive_eq; eauto.
+      reflexivity.
     + intros (SOK & SEVAL) r0.
-      rewrite ris_sreg_set_access. unfold eval_osv.
-      do 2 autodestruct.
-      * intros. simpl in EQ. erewrite red_PTree_set_refines. intuition eauto.
-        all: admit.
-      * intros; simpl in *. destruct (Pos.eq_dec r r0); try discriminate.
-        (*rewrite <- ALIVE_EQ in EQ; auto.*)
-        unfold ris_sreg_set, red_PTree_set in EQ0; simpl in EQ0.
-        destruct (ris_input_init hrs).
+      apply OK_EQUIV in SOK as ROK.
+      rewrite ris_sreg_set_access.
+      erewrite red_PTree_set_refines_sval; eauto.
+      unfold set_sreg; simpl; autodestruct; eauto.
   - (* may_trap -> false *)
-    assert (X: si_ok ctx (set_sreg r (rsv lr sis) sis) <->
+    assert (X: sis_ok ctx (set_sreg r sv sis) <->
                ris_ok ctx {| ris_smem := hrs;
                              ris_input_init := ris_input_init hrs;
                              ok_rsval := ok_rsval hrs;
                              ris_sreg := red_PTree_set r exta hrs |}).
     {
-      rewrite ok_hrset_sreg, OK_EQUIV.
+      rewrite ok_hrset_sreg, OK_EQUIV; eauto.
       split.
       + intros (ROK & SEVAL); inv ROK.
         econstructor; eauto.
       + intros (OK_RMEM & OK_RREG).
         assert (ROK: ris_ok ctx hrs) by (econstructor; eauto).
         split; auto.
+        assert (HLM: exists lsv, lmap_sv sis lr = Some lsv).
+        { destruct lmap_sv eqn:EQLM; [ eexists; eauto |].
+          eapply simplify_nofail in EQLM; eauto. contradiction. }
+        destruct HLM as (lsv & HLM).
         intros SNONE; exploit may_trap_correct; eauto.
-        * intros LNONE; eapply eval_list_sval_inj_not_none; eauto.
-          assert (SOK: si_ok ctx sis) by intuition.
-          inv SOK. intuition eauto.
+        * intros LNONE; eapply eval_list_lmap_sv_not_none; eauto.
+          intuition.
         * rewrite <- MEM_EQ; auto. }
-    split; auto; rewrite <- X, ok_hrset_sreg.
+    split; auto; rewrite <- X, ok_hrset_sreg; eauto.
     + intuition eauto.
     + intros (SOK & SEVAL) r0.
+      apply OK_EQUIV in SOK as ROK.
       rewrite ris_sreg_set_access.
-      erewrite red_PTree_set_refines; intuition eauto.
+      rewrite red_PTree_set_alive_eq; eauto.
+      reflexivity.
+    + intros (SOK & SEVAL) r0.
+      apply OK_EQUIV in SOK as ROK.
+      rewrite ris_sreg_set_access.
+      erewrite red_PTree_set_refines_sval; eauto.
+      unfold set_sreg; simpl; autodestruct; eauto.
 Qed.
- *)
+
 Lemma hrs_ok_op_okpreserv ctx op args dest hrs:
   WHEN hrs_sreg_set dest args (Rop op) hrs ~> rst THEN
   ris_ok ctx rst -> ris_ok ctx hrs.
@@ -1513,6 +1538,20 @@ Proof.
   - rewrite !PTree.gso; auto.
 Qed.
 
+Lemma build_liveness_ptree_notin l: forall hrs r,
+  WHEN build_liveness_ptree l hrs ~> sreg THEN
+  ris_input_init hrs = true ->
+  sreg ! r = None ->
+  ~In r l.
+Proof.
+  induction l; simpl; wlp_simplify.
+  - subst; rewrite PTree.gss in H2; inv H2.
+  - destruct (Pos.eq_dec a r); subst.
+    + rewrite PTree.gss in H2; inv H2.
+    + rewrite PTree.gso in H2; auto.
+      apply H3 in H2; auto.
+Qed.
+
 Global Opaque build_liveness_ptree.
 Hint Resolve build_liveness_ptree_reg_eq: wlp.
 
@@ -1550,6 +1589,14 @@ Proof.
 Qed.
 Hint Resolve most_defined_sv_imp_determ: core.
 
+Lemma most_defined_sv_imp_eq_and: forall a1 a2 : sval,
+  WHEN PTree.f_imp_mostdef most_defined_sv_imp (Some a1) (Some a2) ~> oa
+  THEN Some a1 = oa /\ Some a2 = oa.
+Proof.
+  wlp_simplify.
+Qed.
+Hint Resolve most_defined_sv_imp_eq_and: core.
+
 Definition tr_sreg_single (hrs: ristate) (csi: csasv): ?? PTree.t sval :=
   DO _ <~ chk_list_empty (BTL_GluingInvariants.seq csi);;
   build_liveness_ptree (Regset.elements csi.(outputs)) hrs.
@@ -1571,18 +1618,6 @@ Definition tr_hrs (hrs: ristate) (lcsi: list csasv): ?? ristate :=
   DO _ <~ chk_input_init hrs;;
   tr_hrs_rec hrs lcsi.
 
-(* TODO Move those in theory or in gluinginvariants *)
-Lemma build_alive_nofail l: forall subst1 subst2 r s,
-  build_alive subst1 l r = None ->
-  build_alive subst2 l r = Some s ->
-  False.
-Proof.
-  induction l; simpl; intuition; try congruence.
-  destruct (Pos.eq_dec a r); subst; unfold si_apply in *.
-  + rewrite PTree.gss in *; congruence.
-  + rewrite PTree.gso in *; auto. eapply IHl; eauto.
-Qed.
-
 Lemma build_alive_sv_subst l: forall ctx (sis: sistate) r s1 s2,
   build_alive (ext si_empty) l r = Some s1 ->
   build_alive (ext sis) l r = Some s2 ->
@@ -1595,17 +1630,6 @@ Proof.
     + rewrite !PTree.gss, PTree.gempty.
       intros H1 H2; inv H1. simpl; autodestruct.
     + rewrite !PTree.gso; eauto.
-Qed.
-
-Lemma build_alive_notIn_None l: forall s1 s2 r,
-  build_alive s1 l r = None ->
-  build_alive s2 l r = None.
-Proof.
-  induction l; simpl; auto.
-  intros until r; unfold si_apply.
-  destruct (Pos.eq_dec a r); subst.
-  - rewrite !PTree.gss; congruence.
-  - rewrite !PTree.gso; eauto.
 Qed.
 
 Lemma si_dont_trap_input csi: forall ctx r sv,
@@ -1640,7 +1664,7 @@ Proof.
 Qed.
 Hint Resolve si_dont_trap_subst: core.
 
-Lemma csi_empty_only_liveness csi
+Lemma csi_empty_only_live csi
   (ONLY_LIVE: BTL_GluingInvariants.seq csi = [])
   :only_liveness csi.
 Proof.
@@ -1655,9 +1679,9 @@ Proof.
   unfold ext in SIR1. rewrite si_gempty in SIR1.
   rewrite SIR1 in SIR2. inv SIR2. reflexivity.
 Qed.
-Hint Resolve csi_empty_only_liveness: core.
+Hint Resolve csi_empty_only_live: core.
 
-Lemma tr_hrs_correct: forall ctx (csi: csasv),
+Lemma tr_hrs_target_correct: forall ctx (csi: csasv),
   WHEN tr_hrs ris_empty [csi] ~> hrs' THEN
   ris_refines (bcctx2 ctx) hrs' (sis_target csi)
   /\ ris_input_init hrs' = false.
@@ -1665,7 +1689,7 @@ Proof.
   unfold tr_hrs, ris_tr_update, ris_empty, sis_target; intros; simpl; wlp_simplify.
   constructor; simpl in *; auto.
   - split; intros OK; inv OK; constructor; simpl; auto.
-    unfold si_ok; intros. exploit csi_empty_only_liveness; eauto.
+    unfold si_ok; intros. exploit csi_empty_only_live; eauto.
   - unfold ris_sreg_set, ris_tr_update; simpl; intros OK.
     exploit build_liveness_ptree_empty; eauto; intros; subst.
     unfold tr_sreg_union in Hexta4. exploit PTree.gcombine_imp_mostdef_only_l; eauto.
@@ -1677,14 +1701,59 @@ Proof.
     intros; subst. unfold siof. rewrite H2; simpl.
     eapply build_liveness_ptree_reg_eq_empty; eauto.
 Qed.
-Hint Resolve tr_hrs_correct: wlp.
 
-Lemma tr_sreg_single_correct ctx hrs sis csi
+(*
+Lemma union_si_only_live lcsi: forall si,
+  union_si lcsi = Some si ->
+  forall r sv, si r = Some sv -> sv = fSinput r.
+Proof.
+  induction lcsi; simpl; intros.
+  - inv H; rewrite si_gempty in H0; inv H0.
+  - generalize H; clear H; autodestruct.
+    intros. eapply IHlcsi; eauto.
+ *)
+
+Lemma tr_hrs_rec_only_live lcsi: forall hrs si
+  (UNION: union_si lcsi = Some si),
+  WHEN tr_hrs_rec hrs lcsi ~> hrs' THEN
+  (forall r sv, si r = Some sv -> sv = fSinput r).
+Proof.
+  induction lcsi; intros; inv UNION; simpl.
+  - wlp_simplify. inv H1.
+  - generalize H0; clear H0; autodestruct; wlp_simplify.
+    exploit PTree.gcombine_mostdef_ok; eauto.
+    unfold PTree.f_mostdef, most_defined_sv.
+    repeat autodestruct; [ intros SVEQ | |];
+    intros FR AR TI; inv TI; eauto.
+    exploit csi_empty_only_live; eauto.
+Qed.
+
+Hint Resolve build_alive_only_live: core.
+Lemma tr_hrs_rec_nofail lcsi: forall hrs
+  (UNION: union_si lcsi = None),
+  WHEN tr_hrs_rec hrs lcsi ~> hrs' THEN
+  False.
+Proof.
+  induction lcsi; intros; inv UNION; simpl.
+  generalize H0; clear H0; autodestruct; wlp_simplify.
+  eapply tr_hrs_rec_only_live in Hexta; eauto.
+  assert (HAR: forall r sv, a r = Some sv -> sv = fSinput r).
+  { unfold siof; rewrite H; simpl; eauto. }
+  exploit PTree.fcombine_mostdef_rev; eauto.
+  intros; unfold si_apply in *.
+  apply HAR in H2; apply Hexta in H3; subst.
+  unfold most_defined_sv. autodestruct.
+Qed.
+
+Theorem tr_sreg_single_correct ctx hrs sis csi
   (INIT: ris_input_init hrs = true)
   (SOK1: sis_ok (bcctx1 ctx) sis)
   (RR1: ris_refines (bcctx1 ctx) hrs sis)
   :WHEN tr_sreg_single hrs csi ~> sreg THEN
   ris_refines (bcctx2 ctx) (ris_tr_update hrs sreg) (tr_sis sis csi)
+  /\ (forall r, sreg ! r = None -> (siof csi) ! r = None)
+  /\ (forall r sv1 sv2, sreg ! r = Some sv1 -> (siof csi) ! r = Some sv2 ->
+      eval_sval (bcctx2 ctx) sv1 = eval_sval (bcctx2 ctx) (sv_subst (si_smem sis) sis sv2))
   /\ only_liveness csi.
 Proof.
   wlp_simplify; inversion SOK1; inversion RR1; subst.
@@ -1714,6 +1783,17 @@ Proof.
     unfold eval_osv. repeat autodestruct;
     try (intros; exploit build_alive_nofail; eauto; contradiction; fail).
     intros BA1 BA2. eapply build_alive_sv_subst; eauto.
+  - unfold siof; rewrite H; simpl.
+    apply build_alive_only_live_notin.
+    eapply build_liveness_ptree_notin; eauto.
+  - apply OK_EQUIV in SOK1 as ROK. rewrite ris_ok_preserved in ROK.
+    rewrite ris_refines_preserved in RR1.
+    fold (eval_osv (bcctx2 ctx) (Some sv1)). rewrite <- H1.
+    erewrite H0; eauto. unfold eval_osv; autodestruct; intros.
+    + erewrite build_alive_sv_subst; eauto.
+      rewrite <- H2; unfold siof, si_apply. rewrite H; simpl; auto.
+    + exploit build_liveness_ptree_alive_eq; eauto; intros.
+      apply H3 in EQ. congruence.
 Qed.
 Global Opaque tr_sreg_single.
 
@@ -1757,40 +1837,116 @@ Proof.
 Qed.
 Hint Resolve ok_tr_sis_only_live: core.
 
-Lemma ris_refines_tr_sis_ext ctx hrs sis si
-  (INIT: ris_input_init hrs = false)
-  (ROK: ris_ok ctx hrs)
-  (RR: ris_refines ctx hrs (tr_sis sis si))
-  :forall r, hrs.(ris_sreg)!r = si!r.
+Lemma combine_sis_ris_none ctx (siL siR si: fpasv) hrsL hrsR sreg sis r
+  (GETR: si r = None)
+  (INIT_R: ris_input_init hrsR = false)
+  (ROKR: ris_ok ctx hrsR)
+  (ROKL: ris_ok ctx (ris_tr_update hrsL sreg))
+  (ALIVE_EQ_R: ris_ok ctx hrsR ->
+    forall r, hrsR r = None <-> tr_sis sis siR r = None)
+  (ALIVE_EQ_L: ris_ok ctx (ris_tr_update hrsL sreg) ->
+    forall r, (ris_tr_update hrsL sreg) r = None <-> tr_sis sis siL r = None)
+  (COMBINE: PTree.combine_mostdef most_defined_sv siL siR = Some si)
+  :WHEN PTree.combine_imp_mostdef most_defined_sv_imp sreg (ris_sreg hrsR) ~> sreg THEN
+  sreg ! r = None.
 Proof.
-Admitted. (*
-  intros; inv RR; unfold PTree.get, ris_sreg_get in *.
-  autodestruct.
-  - exploit ALIVE_EQ; eauto. rewrite PTree.gEmpty, INIT.
-    intuition. autodestruct. simpl in H0.
-    generalize H0; clear H0; autodestruct.
-    try_simplify_someHyps.
-  - intros SREG; rewrite <- SREG in *.
-    autodestruct; intros.
-    + exploit ALIVE_EQ; eauto.
-      rewrite INIT; autodestruct; intuition; try congruence.
-      rewrite SREG in EQ0. unfold PTree.get in EQ0. eauto.
-    + exploit REG_EQ; eauto.
-      rewrite INIT; autodestruct; intuition.
- *)
-Lemma tr_sreg_union_correct ctx hrsL hrsR sis siL siR si sreg
-  (INIT: ris_input_init hrsR = false)
+  wlp_simplify. exploit PTree.gcombine_mostdef_none_rev; eauto; intros (HNL & HNR).
+  assert (TRHNR: tr_sis sis siR r = None) by (simpl; unfold si_apply; rewrite HNR; auto).
+  assert (TRHNL: tr_sis sis siL r = None) by (simpl; unfold si_apply; rewrite HNL; auto).
+  apply H in TRHNR; apply H0 in TRHNL.
+  replace (ris_tr_update hrsL sreg r) with (sreg!r) in TRHNL by
+  (unfold ris_tr_update, ris_sreg_get; simpl; autodestruct).
+  replace (hrsR r) with ((ris_sreg hrsR)!r) in TRHNR
+  by (unfold ris_sreg_get; rewrite INIT_R; autodestruct).
+  exploit PTree.gcombine_imp_mostdef_none; eauto.
+Qed.
+
+Lemma combine_ris_sis_none (siL siR si: fpasv) hrsR sreg r
+  (INIT_R: ris_input_init hrsR = false)
+  (ALIVE_R : forall r : positive, hrsR r = None -> siR r = None)
+  (ALIVE_L : forall r : positive, sreg ! r = None -> siL ! r = None)
+  (COMBINE: PTree.combine_mostdef most_defined_sv siL siR = Some si)
+  :WHEN PTree.combine_imp_mostdef most_defined_sv_imp sreg (ris_sreg hrsR) ~> sreg THEN
+  sreg ! r = None ->
+  si ! r = None.
+Proof.
+  wlp_simplify. exploit PTree.gcombine_imp_mostdef_none_rev; eauto; intros (HNL & HNR).
+  specialize ALIVE_R with r; unfold si_apply in ALIVE_R.
+  replace (hrsR r) with ((ris_sreg hrsR)!r) in ALIVE_R by
+  (unfold ris_sreg_get; rewrite HNR, INIT_R; auto).
+  apply ALIVE_R in HNR; apply ALIVE_L in HNL.
+  exploit PTree.gcombine_mostdef; eauto; rewrite HNL, HNR; simpl; auto.
+Qed.
+
+Lemma combine_imp_ok_exists_r (hrsR: ristate) (siR: fpasv) r s
+  (INIT_R: ris_input_init hrsR = false)
+  (SIR: siR ! r = Some s)
+  (ALIVE_R: forall r, hrsR r = None -> siR r = None)
+  :exists sv, hrsR r = Some sv.
+Proof.
+  unfold ris_sreg_get. autodestruct. eauto.
+  intros. exploit ALIVE_R; unfold ris_sreg_get; rewrite INIT_R.
+  - rewrite EQ; auto.
+  - unfold si_apply; congruence. 
+Qed.
+
+Lemma combine_imp_ok_exists_l (sreg: PTree.t sval) (siL: csasv) r s
+  (SIR: (siof siL) ! r = Some s)
+  (ALIVE_L: forall r, sreg ! r = None -> siL r = None)
+  :exists sv, sreg ! r = Some sv.
+Proof.
+  destruct (sreg!r) eqn:REM.
+  - exists s0; auto.
+  - exploit ALIVE_L; eauto. unfold si_apply; congruence.
+Qed.
+
+Lemma combine_imp_eval_eq ctx (sreg si siR: fpasv) (hrsR: ristate) siL sis r s1 s2
+  (SIR: si ! r = Some s1)
+  (INIT_R: ris_input_init hrsR = false)
+  (REG_R: forall r sv1 sv2, hrsR r = Some sv1 -> siR r = Some sv2 ->
+        eval_sval (bcctx2 ctx) sv1 = eval_sval (bcctx2 ctx) (sv_subst (si_smem sis) sis sv2))
+  (REG_L: forall r sv1 sv2, sreg ! r = Some sv1 -> (siof siL) ! r = Some sv2 ->
+        eval_sval (bcctx2 ctx) sv1 = eval_sval (bcctx2 ctx) (sv_subst (si_smem sis) sis sv2))
+  (ALIVE_R : forall r : positive, hrsR r = None -> siR r = None)
+  (ALIVE_L : forall r : positive, sreg ! r = None -> (siof siL) ! r = None)
+  (COMBINE : PTree.combine_mostdef most_defined_sv (siof siL) siR = Some si)
+  :WHEN PTree.combine_imp_mostdef most_defined_sv_imp sreg (ris_sreg hrsR) ~> sreg' THEN forall
+  (SRR: sreg' ! r = Some s2),
+  eval_sval (bcctx2 ctx) s2 = eval_sval (bcctx2 ctx) (sv_subst (si_smem sis) sis s1).
+Proof.
+  wlp_simplify. exploit PTree.gcombine_mostdef_ok; eauto.
+  unfold PTree.f_mostdef, most_defined_sv. repeat autodestruct; intros; inv H.
+  1,2:
+    exploit (combine_imp_ok_exists_l sreg siL); eauto; intros (svL & HSL);
+    eapply REG_L; eauto; exploit PTree.gcombine_imp_mostdef_or_ok; eauto;
+    intros; subst; auto.
+    exploit (combine_imp_ok_exists_r hrsR siR); eauto. intros (svR & HSR).
+  eapply REG_R; eauto. exploit PTree.gcombine_imp_mostdef_or_ok; eauto.
+  right. unfold ris_sreg_get in HSR. rewrite <- HSR.
+  rewrite INIT_R. autodestruct. intros; subst; auto.
+Qed.
+
+Theorem tr_sreg_union_correct ctx hrsL hrsR sis (siL: csasv) (siR si: fpasv) sreg
   (SOK: sis_ok (bcctx2 ctx) sis)
+  (INIT_R: ris_input_init hrsR = false)
+  (REG_R: forall r sv1 sv2, hrsR r = Some sv1 -> siR r = Some sv2 ->
+        eval_sval (bcctx2 ctx) sv1 = eval_sval (bcctx2 ctx) (sv_subst (si_smem sis) sis sv2))
+  (REG_L: forall r sv1 sv2, sreg ! r = Some sv1 -> (siof siL) ! r = Some sv2 ->
+        eval_sval (bcctx2 ctx) sv1 = eval_sval (bcctx2 ctx) (sv_subst (si_smem sis) sis sv2))
+  (ALIVE_R : forall r : positive, hrsR r = None -> siR r = None)
+  (ALIVE_L : forall r : positive, sreg ! r = None -> (siof siL) ! r = None)
   (ONLY_LIVE_R: only_liveness siR)
   (ONLY_LIVE_L: only_liveness siL)
   (RR_R: ris_refines (bcctx2 ctx) hrsR (tr_sis sis siR))
   (RR_L: ris_refines (bcctx2 ctx) (ris_tr_update hrsL sreg) (tr_sis sis siL))
-  (COMBINE : PTree.combine_mostdef most_defined_sv siL siR = Some si)
+  (COMBINE : PTree.combine_mostdef most_defined_sv (siof siL) siR = Some si)
   :WHEN tr_sreg_union sreg (ris_sreg hrsR) ~> sreg' THEN
   ris_refines (bcctx2 ctx) (ris_sreg_set hrsR sreg') (tr_sis sis si)
+  /\ (forall r, (ris_sreg_set hrsR sreg') r = None -> si r = None)
+  /\ (forall r sv1 sv2, (ris_sreg_set hrsR sreg') r = Some sv1 -> si r = Some sv2 ->
+      eval_sval (bcctx2 ctx) sv1 = eval_sval (bcctx2 ctx) (sv_subst (si_smem sis) sis sv2))
   /\ only_liveness si.
 Proof.
-  (*
   assert (ONLY_LIVE: only_liveness si).
   { unfold only_liveness; intros; exploit (combine_only_live_preserv siL siR); eauto. }
   unfold tr_sreg_union; wlp_simplify; inversion RR_R; subst; inversion RR_L; subst.
@@ -1803,47 +1959,36 @@ Proof.
     eapply PTree.gcombine_mostdef_ok_r in EQ; eauto.
     + rewrite EQ; eauto.
     + unfold PTree.f_mostdef, most_defined_sv; repeat autodestruct; intros.
-      * apply sveq_correct in EQ0; subst; auto.
-      * exploit PTree.fcombine_mostdef; eauto; try contradiction.
-        unfold PTree.f_mostdef, most_defined_sv; rewrite EQ1, EQ, EQ0; auto.
-  - intros ROK.
-    (*replace (ris_tr_update hrs sreg) with (ris_sreg_set hrs sreg) in ALIVE_EQ0*)
-    (*by (unfold ris_sreg_set, ris_tr_update; simpl; rewrite INIT; auto).*)
-    split; unfold ris_sreg_set, ris_sreg_get; simpl.
-    + rewrite <- ris_ok_set_sreg in ROK.
-      rewrite INIT; autodestruct. intros EXTA _.
-      
-
-      apply ALIVE_EQ; auto.
-      eapply PTree.gcombine_imp_mostdef_rev in EQ0; eauto.
-      eapply truc in EQ0; eauto.
-      
-
-
-
-
-
-
-
-
-  induction sreg using PTree.tree_ind; induction (ris_sreg hrs) using PTree.tree_ind; intros.
-  - wlp_simplify.
-  - simpl; autodestruct; wlp_simplify.
-    inv RR1. constructor; try rewrite <- ris_ok_set_sreg; auto.
-    + intros ROK. split; unfold ris_sreg_set, ris_sreg_get; simpl.
-      * repeat autodestruct; intros.
-    + rewrite <- ris_ok_set_sreg; auto.
-    + simpl.
-    eapply PTree.gimp_map_filter1 in Hexta. rewrite <- EQ, PTree.gNode in Hexta.
-    generalize Hexta; clear Hexta. repeat autodestruct; intros.
-
-    eapply IHt1; simpl; autodestruct; simpl in *.
-
- *)
-Admitted.
+      exploit PTree.fcombine_mostdef; eauto; try contradiction.
+      unfold PTree.f_mostdef, most_defined_sv; rewrite EQ1, EQ, EQ0; auto.
+  - intros ROKR. rewrite <- ris_ok_set_sreg in ROKR.
+    apply (ok_tr_sis_only_live _ sis siL) in SOK; auto.
+    apply OK_EQUIV0 in SOK as ROKL.
+    split; unfold ris_sreg_set, ris_sreg_get; simpl;
+    rewrite INIT_R; autodestruct; intros SIR _.
+    + exploit combine_ris_sis_none; eauto.
+      intros; unfold si_apply; rewrite H; reflexivity.
+    + autodestruct; exploit combine_sis_ris_none; eauto; congruence.
+  - intros ROKR. rewrite <- ris_ok_set_sreg in ROKR.
+    apply (ok_tr_sis_only_live _ sis siL) in SOK; auto.
+    apply OK_EQUIV0 in SOK as ROKL.
+    unfold ris_sreg_set, ris_sreg_get; simpl.
+    rewrite INIT_R; intros; repeat autodestruct.
+    + unfold eval_osv.
+      intros. eapply combine_imp_eval_eq; eauto.
+    + intros; exploit combine_sis_ris_none; eauto; congruence.
+    + intros; exploit combine_ris_sis_none; eauto.
+      unfold si_apply in EQ; congruence.
+  - eapply combine_ris_sis_none; eauto.
+    generalize H; clear H; unfold ris_sreg_get; simpl.
+    rewrite INIT_R; autodestruct.
+  - eapply combine_imp_eval_eq; eauto.
+    unfold ris_sreg_set, ris_sreg_get in H; simpl in H;
+    rewrite INIT_R in H; destruct (exta!r) eqn:EQR; try congruence.
+Qed.
 Global Opaque tr_sreg_union.
 
-Lemma tr_hrs_rec_correct lcsi: forall ctx si hrs sis
+Theorem tr_hrs_rec_correct lcsi: forall ctx si hrs sis
   (UNION: union_si lcsi = Some si)
   (INPUT: ris_input_init hrs = true)
   (SOK1: sis_ok (bcctx1 ctx) sis)
@@ -1851,14 +1996,18 @@ Lemma tr_hrs_rec_correct lcsi: forall ctx si hrs sis
   WHEN tr_hrs_rec hrs lcsi ~> hrs' THEN
   ris_refines (bcctx2 ctx) hrs' (tr_sis sis si)
   /\ ris_input_init hrs' = false
+  /\ (forall r, hrs' r = None -> si r = None)
+  /\ (forall r sv1 sv2, hrs' r = Some sv1 -> si r = Some sv2 ->
+      eval_sval (bcctx2 ctx) sv1 = eval_sval (bcctx2 ctx) (sv_subst (si_smem sis) sis sv2))
   /\ only_liveness si.
 Proof.
   induction lcsi; intros; inv UNION; simpl.
   - wlp_xsimplify ltac:(eauto with wlp); exploit tr_sreg_single_correct; eauto; intuition.
+    congruence.
   - generalize H0; clear H0; autodestruct; intros UNION COMBINE.
     wlp_xsimplify ltac:(eauto with wlp).
-    destruct H as (RR_R & INIT_R & ONLY_LIVE_R).
-    exploit tr_sreg_single_correct; eauto; intros (RR_L & ONLY_LIVE_L).
+    destruct H as (RR_R & INIT_R & ALIVE_R & REG_R & ONLY_LIVE_R).
+    exploit tr_sreg_single_correct; eauto; intros (RR_L & ALIVE_L & REG_L & ONLY_LIVE_L).
     apply sis_ok_preserved in SOK1.
     exploit (tr_sreg_union_correct ctx hrs exta sis a f si exta0); eauto; intuition.
 Qed.
@@ -1942,19 +2091,21 @@ Lemma tr_sfv_correct ctx gm st1E ris rfv sis1 sfv1
 Proof.
   inv REF1E; inversion RIS; rewrite <- OK_EQUIV in RFV.
   simpl in *; inv SOUT.
-  exploit RFV; auto; clear RFV; intros RFV.
+  exploit RFV; auto; clear RFV; intros RFV;
   unfold tr_sfv; destruct rfv; wlp_simplify;
   inversion RFV; subst; simpl;
   repeat autodestruct.
   1-5,8:
-  exploit tr_hrs_rec_correct; eauto;
+  intros; exploit tr_hrs_rec_correct; eauto;
   [ simpl; eauto; try apply PTree.combine_mostdef_only_l_ok
   | intuition auto; try_simplify_someHyps ].
-Admitted.
+  - intros; exploit tr_hrs_rec_correct; intuition eauto.
+  - intros; exploit tr_hrs_rec_nofail; eauto; contradiction.
+Qed.
 Global Opaque tr_sfv.
 Hint Resolve tr_sfv_correct: wlp.
 
-Lemma tr_hstate_correct hst1_E: forall ctx gm st1E sis1 sfv1
+Theorem tr_hstate_correct hst1_E: forall ctx gm st1E sis1 sfv1
   (SOUT: get_soutcome (bcctx1 ctx) st1E = Some {| _sis := sis1; _sfv := sfv1 |})
   (SOK : sis_ok (bcctx1 ctx) sis1)
   (REF1E: rst_refines true (bcctx1 ctx) hst1_E st1E),
@@ -2322,7 +2473,7 @@ Proof.
   exists st1EI; do 2 (split; auto).
   exists sis1EI; exists sfv1E; split; auto.
   eapply rst_simu_correct; unfold symb_exec_ok; simplify_ctx; intuition eauto.
-  exploit tr_hrs_correct; eauto; wlp_simplify. intros (REF2I & INITTGT).
+  exploit tr_hrs_target_correct; eauto; wlp_simplify. intros (REF2I & INITTGT).
   intros; eapply hrexec_correct2; eauto; wlp_simplify.
 Qed.
 Global Opaque simu_check_single.

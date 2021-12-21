@@ -87,46 +87,65 @@ Qed.
 
 Local Open Scope error_monad_scope.
 
-Fixpoint check_symbolic_simu_rec (f1 f2: BTL.function) (lpc: list node) (gm: gluemap): res unit :=
+Definition erase_for_only_liveness f :=
+  let gm := PTree.set (fn_entrypoint f)
+    {|seq:=nil; outputs:=outputs ((fn_gm f) (fn_entrypoint f)) |}
+    (fn_gm f) in
+  BTL.mkfunction (fn_sig f) (fn_params f) (fn_stacksize f) (fn_code f) (fn_entrypoint f) gm.
+
+Fixpoint check_symbolic_simu_rec (f1 f2: BTL.function) (lpc: list node): res unit :=
   match lpc with
   | nil => OK tt
   | pc :: lpc' =>
       match (fn_code f1)!pc, (fn_code f2)!pc with
       | Some ibf1, Some ibf2 =>
-          do _ <- simu_check f1 f2 ibf1 ibf2 gm pc;
-          check_symbolic_simu_rec f1 f2 lpc' gm
+          do _ <- simu_check f1 f2 ibf1 ibf2 (fn_gm f2) pc;
+          check_symbolic_simu_rec f1 f2 lpc'
       | _, _ => Error (msg "check_symbolic_simu_rec: code tree mismatch")
       end
   end.
 
-Definition check_symbolic_simu (f1 f2: BTL.function) (gm: gluemap): res unit :=
-  check_symbolic_simu_rec f1 f2 (List.map (fun elt => fst elt) (PTree.elements (fn_code f1))) gm.
+Definition check_symbolic_simu (f1 f2: BTL.function): res unit :=
+  check_symbolic_simu_rec f1 f2 (List.map (fun elt => fst elt) (PTree.elements (fn_code f1))).
 
 Definition transf_function (f: BTL.function) :=
   let (tc, gm) := oracletosplit f in
   let tf := BTL.mkfunction (fn_sig f) (fn_params f) (fn_stacksize f) tc (fn_entrypoint f) gm in
-  do _ <- check_symbolic_simu f tf gm;
-  OK tf.
+  let tf' := erase_for_only_liveness tf in
+  do _ <- check_symbolic_simu f tf';
+  OK tf'.
 
-Lemma check_symbolic_simu_rec_correct lpc: forall f1 f2 x gm,
-  check_symbolic_simu_rec f1 f2 lpc gm = OK x ->
-  forall pc ib1, (fn_code f1)!pc = Some ib1 /\ In pc lpc ->
-       exists ib2, (fn_code f2)!pc = Some ib2 /\ instantiate_context match_sexec_si gm (entry ib1) (entry ib2) pc.
+Lemma transf_function_only_liveness f tf:
+  transf_function f = OK tf ->
+  only_liveness (tf.(fn_gm) (fn_entrypoint f)).
 Proof.
-Admitted. (*
-  induction lpc; simpl; intros f1 f2 x si X pc ib1 (PC & HIN); try contradiction.
+  unfold transf_function. intros TF.
+  destruct (oracletosplit f); monadInv TF; simpl.
+  unfold gm_apply. rewrite PTree.gss. autodestruct;
+  unfold siof, only_liveness; simpl; intros;
+  try congruence.
+  eapply build_alive_only_live; eauto.
+Qed.
+
+Lemma check_symbolic_simu_rec_correct lpc: forall f1 f2 x,
+  check_symbolic_simu_rec f1 f2 lpc = OK x ->
+  forall pc ib1, (fn_code f1)!pc = Some ib1 /\ In pc lpc ->
+    exists ib2, (fn_code f2)!pc = Some ib2
+    /\ instantiate_context match_sexec_si (fn_gm f2) (entry ib1) (entry ib2) pc.
+Proof.
+  induction lpc; simpl; intros f1 f2 x X pc ib1 (PC & HIN); try contradiction.
   destruct HIN; subst.
   - rewrite PC in X; destruct ((fn_code f2)!pc); monadInv X.
     exists i; split; auto. destruct x0. eapply simu_check_correct; eauto.
   - destruct ((fn_code f1)!a), ((fn_code f2)!a); monadInv X.
     eapply IHlpc; eauto.
 Qed.
-           *)
 
-Lemma check_symbolic_simu_correct x f1 f2 gm:
-  check_symbolic_simu f1 f2 gm = OK x ->
+Lemma check_symbolic_simu_correct x f1 f2:
+  check_symbolic_simu f1 f2 = OK x ->
   forall pc ib1, (fn_code f1)!pc = Some ib1 ->
-       exists ib2, (fn_code f2)!pc = Some ib2 /\ instantiate_context match_sexec_si gm (entry ib1) (entry ib2) pc.
+    exists ib2, (fn_code f2)!pc = Some ib2
+    /\ instantiate_context match_sexec_si (fn_gm f2) (entry ib1) (entry ib2) pc.
 Proof.
   unfold check_symbolic_simu; intros X pc ib1 PC.
   eapply check_symbolic_simu_rec_correct; intuition eauto.
