@@ -43,6 +43,12 @@ Definition ris_sreg_set (ris: ristate) (sreg: PTree.t sval): ristate :=
      ok_rsval := ok_rsval ris;
      ris_sreg := sreg |}.
 
+Definition ris_tr_update (ris: ristate) sreg: ristate :=
+  {| ris_smem := ris.(ris_smem);
+     ris_input_init := false;
+     ok_rsval := ris.(ok_rsval);
+     ris_sreg := sreg |}.
+
 Definition rset_smem rm (ris:ristate): ristate :=
   {| ris_smem := rm;
      ris_input_init := ris.(ris_input_init);
