@@ -1618,18 +1618,6 @@ Definition tr_hrs (hrs: ristate) (lcsi: list csasv): ?? ristate :=
   DO _ <~ chk_input_init hrs;;
   tr_hrs_rec hrs lcsi.
 
-(* TODO Move those in theory or in gluinginvariants *)
-Lemma build_alive_nofail l: forall subst1 subst2 r s,
-  build_alive subst1 l r = None ->
-  build_alive subst2 l r = Some s ->
-  False.
-Proof.
-  induction l; simpl; intuition; try congruence.
-  destruct (Pos.eq_dec a r); subst; unfold si_apply in *.
-  + rewrite PTree.gss in *; congruence.
-  + rewrite PTree.gso in *; auto. eapply IHl; eauto.
-Qed.
-
 Lemma build_alive_sv_subst l: forall ctx (sis: sistate) r s1 s2,
   build_alive (ext si_empty) l r = Some s1 ->
   build_alive (ext sis) l r = Some s2 ->
@@ -1642,40 +1630,6 @@ Proof.
     + rewrite !PTree.gss, PTree.gempty.
       intros H1 H2; inv H1. simpl; autodestruct.
     + rewrite !PTree.gso; eauto.
-Qed.
-
-Lemma build_alive_notIn_None l: forall s1 s2 r,
-  build_alive s1 l r = None ->
-  build_alive s2 l r = None.
-Proof.
-  induction l; simpl; auto.
-  intros until r; unfold si_apply.
-  destruct (Pos.eq_dec a r); subst.
-  - rewrite !PTree.gss; congruence.
-  - rewrite !PTree.gso; eauto.
-Qed.
-
-Lemma build_alive_only_live l: forall r sv,
-  build_alive (ext si_empty) l r = Some sv ->
-  sv = fSinput r.
-Proof.
-  induction l; simpl; try congruence.
-  unfold si_apply, ext.
-  intros; destruct (Pos.eq_dec a r); subst.
-  - rewrite PTree.gss in H. inv H; auto.
-  - rewrite PTree.gso in H; auto.
-Qed.
-Hint Resolve build_alive_only_live: core.
-
-Lemma build_alive_only_live_notin l: forall r,
-  ~In r l ->
-  build_alive (ext si_empty) l r = None.
-Proof.
-  induction l; simpl; auto; unfold si_apply.
-  intros; destruct (Pos.eq_dec a r); subst.
-  - destruct H; left; reflexivity.
-  - rewrite PTree.gso; auto.
-    apply IHl. intuition.
 Qed.
 
 Lemma si_dont_trap_input csi: forall ctx r sv,
@@ -1774,6 +1728,7 @@ Proof.
     exploit csi_empty_only_live; eauto.
 Qed.
 
+Hint Resolve build_alive_only_live: core.
 Lemma tr_hrs_rec_nofail lcsi: forall hrs
   (UNION: union_si lcsi = None),
   WHEN tr_hrs_rec hrs lcsi ~> hrs' THEN
