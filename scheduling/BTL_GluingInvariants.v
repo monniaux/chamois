@@ -322,7 +322,7 @@ Lemma build_alive_notIn_None l: forall s1 s2 r,
   build_alive s2 l r = None.
 Proof.
   induction l; simpl; auto.
-  intros until r; unfold si_apply.
+  intros until r; unfold si_apply in *.
   destruct (Pos.eq_dec a r); subst.
   - rewrite !PTree.gss; congruence.
   - rewrite !PTree.gso; eauto.

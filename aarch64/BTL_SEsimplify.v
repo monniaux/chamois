@@ -14,6 +14,7 @@ Definition target_cbranch_expanse (prev: ristate) (cond: condition) (args: list 
 
 (* Main proof of simplification *)
 
+(*
 Lemma target_op_simplify_correct ctx op lr hrs fsv st args: forall
    (H: target_op_simplify op lr hrs = Some fsv)
    (REF: ris_refines ctx hrs st)
@@ -38,4 +39,4 @@ Proof.
   congruence.
 Qed.
 Global Opaque target_op_simplify.
-Global Opaque target_cbranch_expanse.
+   Global Opaque target_cbranch_expanse.*)
