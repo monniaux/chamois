@@ -6,7 +6,6 @@ open DebugPrint
 open Camlcoq
 open Maps
 open RTL
-open AST
 open PrintOp
 
 (** #Types *)
@@ -68,7 +67,6 @@ type cand_kind =
   | Any2 of operation * rid * rid
   | Any1 of operation * rid
   | Any0 of operation
-  | Load of trapping_mode * memory_chunk * addressing * rid list
 
 (** Kind of candidates for CM/SR (only multiplication with two operands for now) *)
 
@@ -95,12 +93,7 @@ let is_SR = ref true
 
 let is_SR_candidate = function
   | Any2 (_, _, _) | Any1 (_, _) | Any0 _ -> false
-  | Load (_, _, _, _) -> false
   | _ -> true
-
-let is_memory_dependent_candidate = function
-  | Load (_, _, _, _) -> true
-  | _ -> false
 
 (** Initialize loop_vars table with empty sets *)
 let init_loop_tbls lil =
@@ -120,6 +113,9 @@ let default_predicate_value = function
 let is_fwd_predicate = function
   | DsafeCM | DsafeSR | Update | Critical | Isolated -> false
   | _ -> true
+
+(** Simply extract the id of a variable or constant *)
+let get_rid_id = function Var p | Const p -> p
 
 (** At the beginning, every predicate option is set to None *)
 let mk_def_df_predicates () =
@@ -162,16 +158,8 @@ let mk_cand pc =
   let pset = PSet.empty in
   { lhs_s = PSet.add pc pset; state = mk_def_df_predicates () }
 
-(** Simply extract the id of a variable or constant *)
-let get_rid_id = function Var p | Const p -> p
-
 (** Build a rid for a variable or constant *)
 let cand_of_var p = function true -> Var p | false -> Const p
-
-(** Extract positives list from rid list *)
-let rec args_of_rids = function
-  | [] -> []
-  | rid :: rids -> get_rid_id rid :: args_of_rids rids
 
 (** This checks if node pc is in the candidate lhs set.
  * It corresponds to the "Used" predicate in analysis. *)
@@ -254,12 +242,6 @@ let print_cand ckind cand =
         debug "[Any0] %a (n=[%a]) / "
           (print_operation PrintRTL.reg)
           (op, []) print_pset cand.lhs_s
-    | Load (tm, chk, addr, rids) ->
-        let args = args_of_rids rids in
-        debug "[Load] (n=[%a], %s[%a]%a) / " print_pset cand.lhs_s
-          (PrintAST.name_of_chunk chk)
-          (PrintOp.print_addressing PrintRTL.reg)
-          (addr, args) PrintAST.print_trapping_mode tm
 
 let print_predicates f mtf check_res =
   if !debug_flag then

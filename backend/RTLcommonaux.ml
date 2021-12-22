@@ -46,21 +46,18 @@ let non_predicted_successors i = function
 let change_successor old_s new_s = function
   | Inop _ -> Inop new_s
   | Iop (op, args, dst, _) -> Iop (op, args, dst, new_s)
-  | Iload (trap, chk, addr, lr, dst, _) ->
-      Iload (trap, chk, addr, lr, dst, new_s)
+  | Iload (trap, chk, addr, lr, dst, _) -> Iload (trap, chk, addr, lr, dst, new_s)
   | Istore (chk, addr, lr, src, _) -> Istore (chk, addr, lr, src, new_s)
   | Icall (s, rind, lr, dst, _) -> Icall (s, rind, lr, dst, new_s)
   | Ibuiltin (ef, blr, bdst, _) -> Ibuiltin (ef, blr, bdst, new_s)
   | Icond (cond, lr, s1, s2, p) ->
-      let s1' = if old_s = s1 then new_s else s1 in
-      let s2' = if old_s = s2 then new_s else s2 in
-      Icond (cond, lr, s1', s2', p)
+    let s1' = if old_s = s1 then new_s else s1 in
+    let s2' = if old_s = s2 then new_s else s2 in
+    Icond (cond, lr, s1', s2', p)
   | Ijumptable (arg, tbl) ->
-      let tbl' = List.map (fun s -> if s = old_s then new_s else s) tbl in
-      Ijumptable (arg, tbl')
-  | Itailcall _ | Ireturn _ ->
-      failwith "change_successor: no successors to change"
-
+    let tbl' = List.map (fun s -> if s = old_s then new_s else s) tbl in
+    Ijumptable (arg, tbl')
+  | Itailcall _ | Ireturn _ -> failwith "change_successor: no successors to change"
 (** Form a list containing both sources and destination regs of an instruction *)
 
 let get_regindent = function Coq_inr _ -> [] | Coq_inl r -> [ r ]
@@ -78,15 +75,6 @@ let get_regs_inst = function
   | Ijumptable (arg, _) -> [ arg ]
   | Ireturn (Some r) -> [ r ]
   | _ -> []
-
-let is_writing_memory = function
-  | Istore (_, _, _, _, _)
-  | Itailcall (_, _, _)
-  | Icall (_, _, _, _, _)
-  | Ibuiltin (_, _, _, _)
-  | Ireturn _ ->
-      true
-  | _ -> false
 
 (** Compute the last used node and reg indexs *)
 
