@@ -249,7 +249,7 @@ Local Hint Resolve fpa_wf is_input_intro: core.
 Program Definition si_set (r: reg) (sv: sval) (si: fpasv): fpasv :=
  {| fpa_ok := sv::(fpa_ok si);
     fpa_reg := PTree.set r sv (fpa_reg si) |}.
-Obligation 1.
+Next Obligation.
   destruct (Pos.eq_dec r0 r).
   - subst; rewrite PTree.gss in *. try_simplify_someHyps.
   - rewrite PTree.gso in *; eauto.
@@ -345,7 +345,7 @@ Program Definition siof (csi: csasv): fpasv :=
  {| fpa_ok := fpa_ok si;
     fpa_reg := build_alive (ext si) (Regset.elements csi.(outputs))
   |}.
-Obligation 1.
+Next Obligation.
   intros; exploit build_alive_alive; eauto.
   intro X; rewrite build_alive_In in H; eauto.
   try_simplify_someHyps.
