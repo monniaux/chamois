@@ -279,6 +279,7 @@ build_kvx:
     - opam update && opam pin add coq-flocq 3.4.0 --no-action
     - opam install -y menhir gappa coq-gappa coq-flocq
   script:
+    - rm -rf flocq
     - source /opt/kalray/accesscore/kalray.sh && ./config_kvx.sh --use-external-Flocq
     - source /opt/kalray/accesscore/kalray.sh && make -j "$NJOBS"
     - make -j "$NJOBS" clightgen
