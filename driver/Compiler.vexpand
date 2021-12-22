@@ -163,7 +163,7 @@ Proof.
   intros. unfold match_if, partial_if in *. destruct (flag tt). auto. congruence.
 Qed.
 
-Instance TransfIfLink {A: Type} {LA: Linker A}
+Global Instance TransfIfLink {A: Type} {LA: Linker A}
                       (flag: unit -> bool) (transf: A -> A -> Prop) (TL: TransfLink transf)
                       : TransfLink (match_if flag transf).
 Proof.
@@ -300,7 +300,7 @@ EXPAND_RTL_FORWARD_SIMULATIONS
   eapply compose_forward_simulations.
     eapply RTLtoBTLproof.transf_program_correct; eassumption.
   eapply compose_forward_simulations.
-    eapply BTL_Schedulerproof.transf_program_correct; eassumption.
+    eapply BTL_BlockSimulationproof.transf_program_correct; eassumption.
   eapply compose_forward_simulations.
     eapply BTLtoRTLproof.transf_program_correct; eassumption.
   eapply compose_forward_simulations.

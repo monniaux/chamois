@@ -28,10 +28,10 @@ struct __int128_ccomp { long __int128_ccomp_low; long __int128_ccomp_high; };
 #define __int128 struct __int128_ccomp
 
 #define __builtin_kvx_acswapd __compcert_acswapd
-extern __int128 __compcert_acswapd(void *address, unsigned long long new_value, unsigned long long old_value);
+extern unsigned long __compcert_acswapd(void *address, unsigned long long new_value, unsigned long long old_value);
 
 #define __builtin_kvx_acswapw __compcert_acswapw
-extern __int128 __compcert_acswapw(void *address, unsigned long long new_value, unsigned long long old_value);
+extern unsigned int __compcert_acswapw(void *address, unsigned int new_value, unsigned int old_value);
 
 #define __builtin_kvx_aladdd __compcert_aladdd
 extern long long __compcert_aladdd(void *address, unsigned long long incr);

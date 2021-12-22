@@ -299,7 +299,7 @@ Definition btest_for_cmpuwz (c: comparison) :=
   match c with
   | Cne => OK BTwnez
   | Ceq => OK BTweqz
-  | Clt => Error (msg "btest_for_compuwz: Clt")
+  | Clt => Error (msg "btest_for_compuwz: Clt") (* TODO reachable *)
   | Cge => Error (msg "btest_for_compuwz: Cge")
   | Cle => OK BTweqz
   | Cgt => OK BTwnez

@@ -17,7 +17,8 @@
 Require Import Coqlib Maps.
 Require Import AST Integers Values Events Memory Globalenvs Smallstep.
 Require Import RTL Op Registers OptionMonad.
-Require Import Lia.
+Require Import Lia .
+Require Import BTL_GluingInvariants.
 
 Import ListNotations.
 
@@ -103,7 +104,8 @@ Record function: Type := mkfunction {
   fn_params: list reg;
   fn_stacksize: Z;
   fn_code: code;
-  fn_entrypoint: node
+  fn_entrypoint: node;
+  fn_gm: gluemap; (* map of Gluing invariants for the simulation test. Optional: may be empty *)
 }.
 
 (** A function description comprises a control-flow graph (CFG) [fn_code]
@@ -178,19 +180,6 @@ Definition reg_builtin_res (res: builtin_res reg): option reg :=
 
 Section RELSEM.
 
-(** [step] (and in particular [final_step]) is parametrized by function [tr_exit] to transfer registers on each iblock exit.
-
-    In particular, [tr_exit f lpc or rs] computes from [rs] the [rs'] on which the execution from iblock [pc] in [lpc] in [f] may start.
-
-    Here, [or] is an optional register that will be assigned after exiting the iblock, but before entering in [pc]: e.g. the register set by a function call
-    before entering in return address.
-
-    See [tr_inputs] implementation below.
-
-*)
-
-Variable tr_exit: function -> list exit -> option reg -> regset -> regset.
-
 Variable ge: genv.
 
 Definition find_function (ros: reg + ident) (rs: regset) : option fundef :=
@@ -205,21 +194,7 @@ Definition find_function (ros: reg + ident) (rs: regset) : option fundef :=
 
 Local Open Scope option_monad_scope.
 
-(* TODO: a new (hopefully simpler) scheme to support "NOTRAP" wrt current scheme of RTL *)
-
-Inductive has_loaded sp rs m chunk addr args v: trapping_mode -> Prop :=
-  | has_loaded_normal a trap
-      (EVAL: eval_addressing ge sp addr rs##args = Some a)
-      (LOAD: Mem.loadv chunk m a = Some v)
-      : has_loaded sp rs m chunk addr args v trap
-  | has_loaded_default
-      (LOAD: forall a, eval_addressing ge sp addr rs##args = Some a -> Mem.loadv chunk m a = None)
-      (DEFAULT: v = Vundef)
-      : has_loaded sp rs m chunk addr args v NOTRAP 
-  .
 Local Hint Constructors has_loaded: core.
-
-(* TODO: move this scheme in "Memory" module if this scheme is useful ! *)
 
 (** internal big-step execution of one iblock *)
 Inductive iblock_istep sp: regset -> mem -> iblock -> regset -> mem -> option final -> Prop :=
@@ -229,7 +204,7 @@ Inductive iblock_istep sp: regset -> mem -> iblock -> regset -> mem -> option fi
      (EVAL: eval_operation ge sp op rs##args m = Some v)
      : iblock_istep sp rs m (Bop op args res iinfo) (rs#res <- v) m None
   | exec_load rs m trap chunk addr args dst v iinfo
-      (LOAD: has_loaded sp rs m chunk addr args v trap)
+      (LOAD: has_loaded ge sp rs m chunk addr args v trap)
      : iblock_istep sp rs m (Bload trap chunk addr args dst iinfo) (rs#dst <- v) m None
   | exec_store rs m chunk addr args src a m' iinfo
      (EVAL: eval_addressing ge sp addr rs##args = Some a)
@@ -296,7 +271,7 @@ Fixpoint iblock_istep_run sp ib rs m: option outcome :=
 Lemma iblock_istep_run_equiv_load sp ib v rs rs' m trap chunk addr args dst iinfo ofin:
   ib = (Bload trap chunk addr args dst iinfo) ->
   rs' = rs # dst <- v ->
-  has_loaded sp rs m chunk addr args v trap ->
+  has_loaded ge sp rs m chunk addr args v trap ->
   iblock_istep sp rs m ib rs' m ofin <->
   iblock_istep_run sp ib rs m = Some {| _rs := rs'; _m := m; _fin := ofin |}.
 Proof.
@@ -329,7 +304,7 @@ Local Open Scope list_scope.
 Inductive final_step stack f sp rs m: final -> trace -> state -> Prop :=
   | exec_Bgoto pc:
       final_step stack f sp rs m (Bgoto pc) E0
-                 (State stack f sp pc (tr_exit f [pc] None rs) m)
+                 (State stack f sp pc rs m)
   | exec_Breturn or stk m':
       sp = (Vptr stk Ptrofs.zero) ->
       Mem.free m stk 0 f.(fn_stacksize) = Some m' ->
@@ -339,7 +314,7 @@ Inductive final_step stack f sp rs m: final -> trace -> state -> Prop :=
       find_function ros rs = Some fd ->
       funsig fd = sig ->
       final_step stack f sp rs m (Bcall sig ros args res pc')
-        E0 (Callstate (Stackframe res f sp pc' (tr_exit f [pc'] (Some res) rs) :: stack) fd rs##args m)
+        E0 (Callstate (Stackframe res f sp pc' rs :: stack) fd rs##args m)
   | exec_Btailcall sig ros args stk m' fd:
       find_function ros rs = Some fd ->
       funsig fd = sig ->
@@ -351,12 +326,12 @@ Inductive final_step stack f sp rs m: final -> trace -> state -> Prop :=
       eval_builtin_args ge (fun r => rs#r) sp m args vargs ->
       external_call ef ge vargs m t vres m' ->
       final_step stack f sp rs m (Bbuiltin ef args res pc')
-         t (State stack f sp pc' (regmap_setres res vres (tr_exit f [pc'] (reg_builtin_res res) rs)) m')
+         t (State stack f sp pc' (regmap_setres res vres rs) m')
   | exec_Bjumptable arg tbl n pc':
       rs#arg = Vint n ->
       list_nth_z tbl (Int.unsigned n) = Some pc' ->
       final_step stack f sp rs m (Bjumptable arg tbl)
-        E0 (State stack f sp pc' (tr_exit f tbl None rs) m)
+        E0 (State stack f sp pc' rs m)
 .
 
 (** big-step execution of one iblock *)
@@ -413,169 +388,15 @@ Inductive final_state: state -> int -> Prop :=
   | final_state_intro: forall r m,
       final_state (Returnstate nil (Vint r) m) r.
 
-(** The full "functional" small-step semantics for a BTL program.
-    at each exit, we only transfer register in "input_regs" (i.e. "alive" registers).
-*)
-Definition transfer_regs (inputs: list reg) (rs: regset): regset :=
-  init_regs (rs##inputs) inputs.
+Definition sem (p: program) :=
+  Semantics step (initial_state p) final_state (Genv.globalenv p).
 
-Lemma transfer_regs_inputs inputs rs r:
-  List.In r inputs -> (transfer_regs inputs rs)#r = rs#r.
-Proof.
-  unfold transfer_regs; induction inputs; simpl; intuition subst.
-  - rewrite Regmap.gss; auto.
-  - destruct (Pos.eq_dec a r).
-    + subst; rewrite Regmap.gss; auto.
-    + rewrite Regmap.gso; auto.
-Qed.
-
-Lemma transfer_regs_dead inputs rs r:
-  ~List.In r inputs -> (transfer_regs inputs rs)#r = Vundef.
-Proof.
-  unfold transfer_regs; induction inputs; simpl; intuition subst.
-  - rewrite Regmap.gi; auto.
-  - rewrite Regmap.gso; auto.
-Qed.
-
-Fixpoint union_inputs (f:function) (tbl: list exit): Regset.t :=
-  match tbl with
-  | nil => Regset.empty
-  | pc::l => let rs:= union_inputs f l in
-             match f.(fn_code)!pc with
-             | None => rs
-             | Some ib => Regset.union rs ib.(input_regs)
-             end
-  end.
-
-(* TODO: lemma not yet used
-
-Lemma union_inputs_In f tbl r:
-  Regset.In r (union_inputs f tbl) -> (exists pc, List.In pc tbl /\ exists ib, f.(fn_code)!pc = Some ib /\ Regset.In r ib.(input_regs)).
-Proof.
-  induction tbl as [|pc l]; simpl; intros.
-  - exploit Regset.empty_1; eauto. intuition.
-  - destruct ((fn_code f) ! pc) eqn:ATpc.
-    + exploit Regset.union_1; eauto.
-      destruct 1 as [X1|X1].
-      * destruct IHl as (pc' & H1 & H2); eauto.
-      * eexists; intuition eauto.
-    + destruct IHl as (pc' & H1 & H2); eauto.
-Qed.
-
-Lemma union_inputs_notIn f tbl r: 
-   (forall pc ib, List.In pc tbl -> f.(fn_code)!pc = Some ib -> ~Regset.In r ib.(input_regs))
-    -> ~Regset.In r (union_inputs f tbl).
-Proof.
-  induction tbl as [|pc l]; simpl; intuition eauto.
-  - exploit Regset.empty_1; eauto.
-  - destruct ((fn_code f) ! pc) eqn:ATpc; intuition eauto.
-    exploit Regset.union_1; intuition eauto.
-Qed.
-*)
-
-(* This function computes the union of the inputs associated to the exits
-                   minus the optional register in [or] (typically the result of a call or a builtin).
-   i.e. similar to [pre_output_regs] in RTLpath.
-*)
-Definition pre_inputs (f:function) (tbl: list exit) (or: option reg): Regset.t :=
- let rs := union_inputs f tbl in
- match or with 
- | Some r => Regset.remove r rs
- | None => rs
- end
- .
-
-(* TODO: lemma pre_inputs_In + pre_inputs_notIn ? *)
-
-Definition tr_inputs (f:function) (tbl: list exit) (or:option reg): regset -> regset 
-  := transfer_regs (Regset.elements (pre_inputs f tbl or)).
-
-
-(* TODO: move this elsewhere *)
-Lemma SetoidList_InA_eq_equiv A (l: list A): forall x,
-  SetoidList.InA (fun x y => x = y) x l <-> List.In x l.
-Proof.
-  intros x; split.
-  - induction 1; simpl; eauto.
-  - induction l; simpl; intuition.
-Qed.
-
-Lemma tr_pre_inputs f tbl or rs r:
-  Regset.In r (pre_inputs f tbl or) -> (tr_inputs f tbl or rs)#r = rs#r.
-Proof.
-  intros; eapply transfer_regs_inputs.
-  rewrite <- SetoidList_InA_eq_equiv.
-  eapply Regset.elements_1; eauto.
-Qed.
-
-Lemma tr_inputs_dead f tbl or rs r:
-  ~(Regset.In r (pre_inputs f tbl or)) -> (tr_inputs f tbl or rs)#r = Vundef.
-Proof.
-  intros X; eapply transfer_regs_dead; intuition eauto.
-  eapply X. eapply Regset.elements_2. 
-  rewrite -> SetoidList_InA_eq_equiv; eauto.
-Qed.
-
-Local Hint Resolve tr_pre_inputs Regset.mem_2 Regset.mem_1: core.
-
-Lemma tr_inputs_get f tbl or rs r:
-  (tr_inputs f tbl or rs)#r = if Regset.mem r (pre_inputs f tbl or) then rs#r else Vundef.
-Proof.
-  autodestruct; eauto.
-  intros; apply tr_inputs_dead; eauto.
-  intro X; exploit Regset.mem_1; eauto.
-  congruence.
-Qed.
-
-(* TODO: not yet used
-Lemma tr_inputs_ext f tbl or rs1 rs2:
-  (forall r, Regset.In r (pre_inputs f tbl or) -> rs1#r = rs2#r) ->
-  (forall r, (tr_inputs f tbl or rs1)#r = (tr_inputs f tbl or rs2)#r).
-Proof.
-  intros EQ r. rewrite !tr_inputs_get.
-  autodestruct; auto.
-Qed.
-*)
-
-Definition fsem (p: program) :=
-  Semantics (step tr_inputs) (initial_state p) final_state (Genv.globalenv p).
-
-Local Open Scope list_scope.
-
-Definition poly_tr {A} (tr: function -> list exit -> option reg -> A) f (i: final): A := 
-  match i with
-  | Bgoto pc => tr f [pc] None
-  | Bcall _ _ _ res pc => tr f [pc] (Some res)
-  | Btailcall _ _ args => tr f [] None
-  | Bbuiltin _ _ res pc => tr f [pc] (reg_builtin_res res)
-  | Breturn _ => tr f [] None
-  | Bjumptable _ tbl => tr f tbl None
-  end.
-
-Definition tr_regs: function -> final -> regset -> regset :=
-  poly_tr tr_inputs.
-
-(* TODO: NOT USEFUL ?
-Definition liveout: function -> final -> Regset.t :=
-  poly_tr pre_inputs.
-
-Lemma tr_regs_liveout_equiv f fi : tr_regs f fi = transfer_regs (Regset.elements (liveout f fi)).
-Proof.
-  destruct fi; simpl; auto.
-Qed.
-
-Local Hint Resolve tr_inputs_get: core.
-
-Lemma tr_regs_get f fi rs r: (tr_regs f fi rs)#r = if Regset.mem r (liveout f fi) then rs#r else Vundef.
-Proof.
-   Local Opaque pre_inputs.
-   destruct fi; simpl; auto.
-Qed.
-*)
 
 (* * Comparing BTL semantics modulo extensionality of [regset].
 
-NB: This is at least used in BTL_SEtheory (and probably in the future BTL_SchedulerProof).
+NB: This is at least used in BTL_SEtheory (and probably in the future BTL_BlockSimulationproof).
+
+TODO remove?
 
 *)
 Inductive equiv_stackframe: stackframe -> stackframe -> Prop :=
@@ -652,6 +473,8 @@ Qed.
 
 This extends the previous [equiv_*] stuff for [Val.lessdef]. Here, we need to also compare memories
 for Mem.extends, because Vundef values are propagated in memory through stores, allocation, etc.
+
+TODO remove?
 
 *)
 

@@ -783,9 +783,9 @@ let lazy_optim f =
 
 let proto_test_manual f =
   match !Clflags.option_srproto with
-  | "none" -> f
+  | "none" | "" -> f
   | "SR" -> lazy_optim f
-  | "CM" | "" ->
+  | "CM" ->
       is_SR := false;
       lazy_optim f
   | xxx -> failwith (Printf.sprintf "unknown -srproto: %s" xxx)

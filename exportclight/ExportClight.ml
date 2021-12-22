@@ -287,6 +287,8 @@ let external_function p = function
               coqstring text
               signatur sg
               (print_list coqstring) clob
+  | EF_profiling(id, kind) ->
+     failwith "EF_profiling in ExportClight" (* should not happen *)
 
 (* Expressions *)
 
@@ -313,6 +315,7 @@ let name_binop = function
   | Ogt -> "Ogt"
   | Ole -> "Ole"
   | Oge -> "Oge"
+  | Oexpect -> "Oexpect"
 
 let rec expr p = function
   | Evar(id, t) ->

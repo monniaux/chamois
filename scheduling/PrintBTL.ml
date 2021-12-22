@@ -66,7 +66,7 @@ let rec print_iblock pp is_rec pref ib =
       fprintf pp "%d: Bcond: (%a) (prediction: %s)\n" iinfo.inumb
         (PrintOp.print_condition reg)
         (cond, args)
-        (match iinfo.pcond with
+        (match iinfo.opt_info with
         | None -> "none"
         | Some true -> "branch"
         | Some false -> "fallthrough");

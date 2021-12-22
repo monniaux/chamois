@@ -463,38 +463,15 @@ Proof.
   - inv DUPLIC;
     eapply dupmap_correct in H as IMI; eauto;
     destruct IMI as (i' & FNC & MI); inv MI;
-    discriminate_dm; eexists; split; eauto.
-    + apply plus_one. eapply exec_Iload; eauto.
-      erewrite eval_addressing_preserved; eauto.
-    + eapply plus_two.
-      eapply exec_Inop; eauto.
-      eapply exec_Iload; eauto.
-      erewrite eval_addressing_preserved; eauto.
-      eauto.
-(* Iload notrap1 *)
-  - inv DUPLIC;
-    eapply dupmap_correct in H as IMI; eauto;
-    destruct IMI as (i' & FNC & MI); inv MI;
-    discriminate_dm; eexists; split; eauto.
-    + apply plus_one. eapply exec_Iload_notrap1; eauto.
-      erewrite eval_addressing_preserved; eauto.
-    + eapply plus_two.
-      eapply exec_Inop; eauto.
-      eapply exec_Iload_notrap1; eauto.
-      erewrite eval_addressing_preserved; eauto.
-      eauto.
-(* Iload notrap2 *)
-  - inv DUPLIC;
-    eapply dupmap_correct in H as IMI; eauto;
-    destruct IMI as (i' & FNC & MI); inv MI;
-    discriminate_dm; eexists; split; eauto.
-    + apply plus_one. eapply exec_Iload_notrap2; eauto.
-      erewrite eval_addressing_preserved; eauto.
-    + eapply plus_two.
-      eapply exec_Inop; eauto.
-      eapply exec_Iload_notrap2; eauto.
-      erewrite eval_addressing_preserved; eauto.
-      eauto.
+    discriminate_dm; inv H0; eexists; split; eauto.
+    1,2:
+      apply plus_one; eapply exec_Iload; eauto;
+      (eapply has_loaded_normal; eauto; erewrite eval_addressing_preserved; eauto)
+      || (eapply has_loaded_default; eauto; erewrite eval_addressing_preserved; eauto).
+    1,2:
+      eapply plus_two; [ eapply exec_Inop; eauto | eapply exec_Iload; eauto | eauto ];
+      (eapply has_loaded_normal; eauto; erewrite eval_addressing_preserved; eauto)
+      || (eapply has_loaded_default; eauto; erewrite eval_addressing_preserved; eauto).
 (* Istore *)
   - inv DUPLIC;
     eapply dupmap_correct in H as IMI; eauto;
