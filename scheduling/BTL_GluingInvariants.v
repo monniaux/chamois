@@ -269,12 +269,6 @@ Qed.
 
 Local Open Scope option_monad_scope.
 
-(*
-(* implicit coercion into an even more abstract representation as [reg -> option sval] *)
-Definition si_apply (si: fpasv) r: option sval := si!r.
-Coercion si_apply: fpasv >-> Funclass.
-*)
-
 (** * A more "compact" (and "dynamic") representation of symbolic invariants as:
  - a sequence [seq] of assignments of symbolic values
  - "exporting" a finite set of [outputs].

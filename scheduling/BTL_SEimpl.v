@@ -199,6 +199,10 @@ Next Obligation.
   wlp_simplify.
 Qed.
 
+(* TODO
+
+
+
 (** * Implementation of symbolic execution *)
 Section CanonBuilding.
 
@@ -2453,23 +2457,31 @@ Proof.
   unfold aux_simu_check; wlp_simplify.
   destruct exta; simpl; auto.
 Qed.
-
+*)
 (** * Coerce aux_simu_check into a pure function (this is a little unsafe like all oracles in CompCert). *)
 
 Import UnsafeImpure.
 
-Definition simu_check (f1 f2: function) (ibf1 ibf2: iblock_info) (gm: gluemap) (pc: node): res unit := 
+Definition simu_check (f1 f2: function) (ibf1 ibf2: iblock_info) (gm: gluemap) (pc: node): res unit := OK tt. (* TODO *)
+(*
   match unsafe_coerce (aux_simu_check f1 f2 ibf1 ibf2 gm pc) with
   | Some true => OK tt
   | _ => Error (msg "simu_check has failed")
   end.
+*)
+
 
 Lemma simu_check_correct f1 f2 ibf1 ibf2 gm pc:
   simu_check f1 f2 ibf1 ibf2 gm pc = OK tt ->
   instantiate_context match_sexec_si gm ibf1.(entry) ibf2.(entry) pc.
+Admitted. (* TODO *)
+(*
 Proof.
   unfold simu_check.
   destruct (unsafe_coerce (aux_simu_check f1 f2 ibf1 ibf2 gm pc)) as [[|]|] eqn:Hres; simpl; try discriminate.
   intros; eapply aux_simu_check_correct; eauto.
   eapply unsafe_coerce_not_really_correct; eauto.
 Qed.
+*)
+
+Global Opaque simu_check.

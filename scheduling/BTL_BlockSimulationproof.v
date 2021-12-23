@@ -246,20 +246,23 @@ Proof.
       econstructor; simpl; eauto.
 Qed.
 
-(* TODO move in theory *)
 Lemma trss_ok_nofail sis si rs m
   (SIS : sem_sistate (bcctx1 ctx) sis rs m)
   (LIVEOK : forall r : reg, True -> build_frame sis r)
   (TRSOK : sis_ok (bcctx1 ctx) (tr_sis sis si))
-  : forall (r : positive) (sv : sval),
+  : forall (sv : sval),
   si_pre sis (bcctx1 ctx) ->
-  si r = Some sv ->
+  In sv (fpa_ok si) ->
   eval_sval (bcctx1 ctx) (sv_subst (si_smem sis) sis sv) <> None.
 Proof.
-  destruct SIS as (PRE&_&REG); simpl in *; inv TRSOK.
-  intros. eapply OK_SREG; simpl. rewrite H0; reflexivity.
-Qed.
+Admitted.
 
+(*
+  destruct SIS as (PRE&_&REG); simpl in *; inv TRSOK.
+  intros. eapply OK_SREG; simpl.
+ rewrite H0; reflexivity.
+Qed.
+*)
 Local Hint Resolve test_clobberable_correct test_csifreem_correct trss_ok_nofail: core.
 
 Theorem tr_sstate_correct stk1 t sE stE 
@@ -284,7 +287,7 @@ Proof.
       eexists; split.
       * eapply sem_Sfinal with (rs:=(eval_subst_si (bcctx1 ctx) sis (fn_gm f2 pc))); simpl; eauto.
         { eapply sem_sistate_preserved; eauto. }
-        unfold build_frame; intros r; simpl; autodestruct.
+        unfold si_apply, build_frame; intros r; simpl; autodestruct.
       * simpl; econstructor; eauto.
     + (* return *)
       exploit (tr_sis_correct sis si_empty (bcctx1 ctx)); eauto.
@@ -307,13 +310,14 @@ Proof.
         -- eapply sem_sistate_preserved; eauto.
         -- unfold build_frame; intros r0; simpl; autodestruct.
            intros GIR (NEQ & GISOME) _.
-           rewrite csi_gro in GIR;
-           intuition auto.
+           exploit csi_gro.
+           2: { simpl; intro GRO; erewrite GRO in GIR; intuition auto. }
+           auto.
         -- econstructor; eauto.
            apply function_sig_translated; auto.
            simpl; rewrite <- list_sval_eval_preserved; eauto.
       * apply transf_fundef_correct in TF.
-        simpl; repeat (econstructor; eauto).
+        simpl; repeat (econstructor; eauto);
         eapply clobbered_compat_matchsi_preserv; eauto.
     + (* tailcall *)
       exploit (tr_sis_correct sis si_empty (bcctx1 ctx)); eauto.
@@ -339,18 +343,20 @@ Proof.
           -- unfold build_frame; intros r0; simpl; autodestruct.
              intros GIR (NEQ & GISOME) _.
              specialize NEQ with r.
-             rewrite csi_gro in GIR;
+             exploit csi_gro.
+             2: { simpl; intro GRO; erewrite GRO in GIR; intuition auto. }
              intuition auto.
           -- econstructor; eauto.
              { apply eval_builtin_sargs_preserved; eauto.
                exact senv_preserved. }
              { simpl. eapply external_call_symbols_preserved; eauto.
                exact senv_preserved. }
-        * simpl; repeat (econstructor; eauto).
+        * simpl.
           assert (res = BR r).
           { destruct res eqn:HBR in EQBR; inv EQBR; auto. }
-          subst; simpl.
+          subst; repeat (econstructor; eauto);
           eapply clobbered_compat_matchsi_preserv; eauto. }
+
       { exploit (tr_sis_correct sis (fn_gm f2 pc) (bcctx1 ctx)); eauto.
         intros (SEM & MATCH); eexists; split.
         * eapply sem_Sfinal with (rs:=(eval_subst_si (bcctx1 ctx) sis (fn_gm f2 pc))); simpl; eauto.
@@ -362,8 +368,8 @@ Proof.
                exact senv_preserved. }
              { simpl. eapply external_call_symbols_preserved; eauto.
                exact senv_preserved. }
-        * simpl; repeat (econstructor; eauto).
-          destruct res; simpl in EQBR; inv EQBR; simpl in *;
+        * destruct res; simpl in EQBR; inv EQBR; simpl in *;
+          repeat (econstructor; eauto);
           eapply matchsi_update_m; eauto. }
     + (* sjumptable *)
       exploit (tr_sis_correct sis f (bcctx1 ctx)); eauto.
@@ -377,18 +383,20 @@ Proof.
            exploit union_si_frame_some; eauto; try congruence.
            apply in_map; auto.
         -- econstructor; eauto. simpl. erewrite <- eval_sval_preserved; eauto.
-      * simpl in *; repeat (econstructor; eauto).
-        intros r sv0 Hsv0. specialize (MATCH r sv0).
-        apply list_nth_z_in in H0. apply MATCH.
-        exploit union_si_frame_some; eauto.
-        apply in_map; auto.
+      * simpl in *; destruct MATCH as (MATCH_In & MATCH).
+        repeat (econstructor; eauto).
+        -- admit. (* TODO *)
+        -- intros r sv0 Hsv0. specialize (MATCH r sv0).
+          apply list_nth_z_in in H0. apply MATCH.
+          exploit union_si_frame_some; eauto.
+          apply in_map; auto.
   - (* Scond *)
     inv TRSS; destruct TRSS_OK as (sis & sfv & SOUT & TRSOK); inv SOUT.
     destruct b eqn:EQB; rewrite SEVAL in H0; exploit IHSST; unfold trss_ok;
     eauto; intros (sEI & SST_SO & MS_SO); eexists; split; eauto.
     all: eapply sem_Scond with (b:=b); rewrite EQB; simpl; eauto;
          rewrite <- eval_scondition_preserved; simpl; eauto.
-Qed.
+Admitted.
 
 Theorem match_sexec_si_correct stk1 stk2 ib1 ib2 stEI (si: fpasv) rsI sE t
   (TRSS: tr_sstate (f2.(fn_gm)) (sexec ib1 (sis_source si)) = stEI)

@@ -121,10 +121,12 @@ Lemma transf_function_only_liveness f tf:
 Proof.
   unfold transf_function. intros TF.
   destruct (oracletosplit f); monadInv TF; simpl.
-  unfold gm_apply. rewrite PTree.gss. autodestruct;
-  unfold siof, only_liveness; simpl; intros;
-  try congruence.
-  eapply build_alive_only_live; eauto.
+  unfold gm_apply.
+  rewrite PTree.gss.
+  split; auto.
+  autodestruct; simpl; intros.
+  - eapply build_alive_only_live; eauto.
+  - rewrite PTree.gempty in *. congruence.
 Qed.
 
 Lemma check_symbolic_simu_rec_correct lpc: forall f1 f2 x,

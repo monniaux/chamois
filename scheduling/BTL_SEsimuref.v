@@ -125,6 +125,7 @@ Proof.
     unfold eval_osv in *; intros; repeat autodestruct; simplify_ctx; auto.
 Qed.
 
+(* TODO: a revoir 
 Lemma eval_osv_match_si ctx si1 si2:
   (forall r, si1 r = None -> si2 r = None) ->
   (forall r, eval_osv ctx (si1 r) = eval_osv ctx (si2 r)) ->
@@ -670,4 +671,4 @@ Proof.
   - intros k CONT sis lsis sfv.
     repeat (intros; try_simplify_someHyps; autodestruct).
     simpl; congruence.
-Qed.
+Qed. *)
