@@ -124,9 +124,8 @@ Proof.
   unfold gm_apply.
   rewrite PTree.gss.
   split; auto.
-  autodestruct; simpl; intros.
-  - eapply build_alive_only_live; eauto.
-  - rewrite PTree.gempty in *. congruence.
+  unfold si_apply; simpl; intros.
+  eapply build_alive_only_live; eauto.
 Qed.
 
 Lemma check_symbolic_simu_rec_correct lpc: forall f1 f2 x,

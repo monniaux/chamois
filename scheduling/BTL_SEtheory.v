@@ -145,13 +145,13 @@ Local Hint Resolve valid_pointer_preserv: core.
 
 (** The semantics of SIs. *)
 
-Local Hint Resolve fpa_wf: core.
+Local Hint Resolve si_wf: core.
 
 Definition si_ok (si: fpasv) ctx: Prop := 
  forall sv, List.In sv (fpa_ok si) -> eval_sval ctx sv <> None.
 
 Lemma si_ok_eval si r sv ctx:
-  si_ok si ctx -> si!r=Some sv -> eval_sval ctx sv <> None.
+  si_ok si ctx -> si r=Some sv -> eval_sval ctx sv <> None.
 Proof.
    intros OK H H0; destruct (is_input_dec sv) as [H1|H1]. { inv H1; simpl in *; congruence. }
    intros; destruct (OK sv); eauto.
@@ -163,25 +163,25 @@ Definition eval_map_si (ctx:iblock_common_context)  (map: sval -> sval) (si: fpa
   let rsmap := PTree.map (fun r sv =>
        match eval_sval ctx (map sv) with 
        | Some v => v
-       | None => (crs0 ctx)#r end) si
+       | None => (crs0 ctx)#r end) (fpa_reg si)
   in (default, rsmap).
 
 Lemma eval_map_si_correct ctx map (si:fpasv) sv r: 
-  si!r = Some sv ->
+  si r = Some sv ->
   (eval_map_si ctx map si)#r = 
        match eval_sval ctx (map sv) with 
        | Some v => v
        | None => (crs0 ctx)#r 
        end.
 Proof.
-  unfold eval_map_si, Regmap.get; simpl.
+  unfold si_apply, eval_map_si, Regmap.get; simpl.
   rewrite PTree.gmap; unfold option_map.
   try_simplify_someHyps.
 Qed.
 
 (** REM: not really useful. Only for information... *)
 Lemma si_ok_eval_map si r sv ctx:
-  si_ok si ctx -> si!r=Some sv -> eval_sval ctx sv = Some ((eval_map_si ctx (fun sv => sv) si)#r).
+  si_ok si ctx -> si r=Some sv -> eval_sval ctx sv = Some ((eval_map_si ctx (fun sv => sv) si)#r).
 Proof.
   intros; erewrite eval_map_si_correct; eauto.
   autodestruct.
@@ -189,15 +189,36 @@ Proof.
   intuition.
 Qed.
 
+Definition sreg_ok ctx (sreg: reg -> option sval): Prop :=
+  forall r sv, sreg r = Some sv -> eval_sval ctx sv <> None.
+
+Lemma si_ok_sreg ctx (si: fpasv): si_ok si ctx -> sreg_ok ctx si.
+Proof.
+  unfold si_ok, not; intros H r sv H0 H1.
+  destruct (is_input_dec sv) as [X|X]; eauto.
+  inv X; simpl in *; congruence.
+Qed.
+
+Definition match_sreg ctx (sreg: reg -> option sval) (rs: regset): Prop :=
+  forall r sv, sreg r = Some sv -> eval_sval ctx sv = Some (rs#r).
+
+Lemma match_sreg_ok ctx sreg rs:
+  match_sreg ctx sreg rs -> sreg_ok ctx sreg.
+Proof.
+  intros MATCH r sv H; erewrite MATCH; eauto. congruence.
+Qed.
+Local Hint Resolve match_sreg_ok: core.
+
+
 Definition match_si ctx (si: fpasv) (rs: regset): Prop :=
-  si_ok si ctx /\ (forall r sv, si!r = Some sv -> eval_sval ctx sv = Some (rs#r)).
+  si_ok si ctx /\ match_sreg ctx si rs.
 
 Lemma match_si_ok ctx si rs:
   match_si ctx si rs -> si_ok si ctx.
 Proof.
   destruct 1; auto.
 Qed.
-Local Hint Resolve match_si_ok: core.
+Local Hint Resolve match_si_ok si_ok_sreg: core.
 
 Lemma only_liveness_match_si ctx si: 
   only_liveness si -> match_si ctx si (crs0 ctx).
@@ -241,7 +262,7 @@ Qed.
 
 Lemma matchsi_update_r ge sp rs1 rs2 m res (csi: csasv)
    (FREE: sifree csi res)
-   (ONLYLIVEr: forall sv, csi!res = Some sv -> sv = fSinput res)
+   (ONLYLIVEr: forall sv, csi res = Some sv -> sv = fSinput res)
    (MATCH: match_si (Bcctx ge sp rs1 m) (csi_remove res csi) rs2)
    :forall v, match_si (Bcctx ge sp (rs1#res <- v) m) csi (rs2#res <- v).
 Proof.
@@ -269,8 +290,6 @@ Proof.
       intros; erewrite svfree_preserv; eauto.
       intros; rewrite PMap.gso; eauto.
 Qed.
-
-
 
 Lemma matchsi_update_m ge sp rs1 rs2 m1 m2 (si: fpasv)
    (FREEm: sifreem si)
@@ -332,9 +351,6 @@ Local Hint Resolve build_frame_intro: core.
 Definition eqlive_reg (frame: reg -> Prop) (rs1 rs2: regset): Prop :=
  forall r, (frame r) -> rs1#r = rs2#r.
 
-Definition si_apply (si: fpasv) r: option sval := si!r.
-Coercion si_apply: fpasv >-> Funclass.
-
 Lemma match_si_eqlive ctx si rs1 rs2:
   match_si ctx si rs1 ->
   eqlive_reg (build_frame si) rs1 rs2 ->
@@ -343,7 +359,7 @@ Proof.
   unfold match_si, eqlive_reg, build_frame.
   intros (MATCH_In & MATCH) EQLIVE. split; auto.
   intros r sv EQ; erewrite <- EQLIVE, <- MATCH; eauto.
-  unfold si_apply; try_simplify_someHyps.
+  try_simplify_someHyps.
 Qed.
 
 Lemma eqlive_reg_update (frame: reg -> Prop) rs1 rs2 r v:
@@ -530,8 +546,8 @@ Qed.
 
 Lemma builtin_arg_opt_map_correct ctx rs m arg varg:
   eval_builtin_arg (cge ctx) (fun r => rs # r) (csp ctx) m arg varg ->
-  forall (sreg: reg -> option sval) (b: builtin_arg sval), map_builtin_arg_opt sreg arg = Some b -> 
-  (forall r sv, sreg r = Some sv -> eval_sval ctx sv = Some (rs#r)) ->
+  forall sreg (b: builtin_arg sval), map_builtin_arg_opt sreg arg = Some b -> 
+  match_sreg ctx sreg rs ->
   eval_builtin_sarg ctx m b varg.
 Proof.
   induction 1; simpl; intros sreg b.
@@ -550,7 +566,7 @@ Lemma builtin_arg_opt_map_exact arg:
   forall (sreg: reg -> option sval) b,
   map_builtin_arg_opt sreg arg = Some b -> 
   forall ctx rs m varg, eval_builtin_sarg ctx m b varg ->
-  (forall r sv, sreg r = Some sv -> eval_sval ctx sv = Some (rs#r)) ->
+  match_sreg ctx sreg rs ->
   eval_builtin_arg (cge ctx) (fun r => rs # r) (csp ctx) m arg varg.
 Proof.
   induction arg; simpl; intros sreg b.
@@ -875,12 +891,19 @@ Proof.
   rewrite list_sval_eval_preserved. destruct (eval_list_sval _ _); auto.
 Qed.
 
+Lemma match_sreg_preserved sreg rs:
+  match_sreg (bcctx1 ctx) sreg rs -> match_sreg (bcctx2 ctx) sreg rs.
+Proof.
+  intros MATCH r sv. rewrite <- eval_sval_preserved; auto.
+Qed.
+
+Local Hint Resolve match_sreg_preserved: core.
+
 Lemma match_si_preserved si rs:
   match_si (bcctx1 ctx) si rs -> match_si (bcctx2 ctx) si rs.
 Proof.
-  intros (MATCH_In & MATCH); split.
-  + intros sv H. rewrite <- eval_sval_preserved; auto.
-  + intros r sv. rewrite <- eval_sval_preserved; auto.
+  intros (MATCH_In & MATCH); split; eauto.
+  intros sv H. rewrite <- eval_sval_preserved; auto.
 Qed.
 
 (* additional preservation properties under this additional hypothesis *)
@@ -935,8 +958,10 @@ Record sistate :=
 Definition sem_sistate ctx (sis: sistate) (rs: regset) (m: mem): Prop :=
   sis.(si_pre) ctx
   /\ eval_smem ctx sis.(si_smem) = Some m
-  /\ forall r sv, sis r = Some sv -> eval_sval ctx sv = Some (rs#r)
+  /\ match_sreg ctx sis rs
 .
+
+Local Hint Resolve match_sreg_preserved: core.
 
 Lemma sem_sistate_preserved ctx sis rs m:
   sem_sistate (bcctx1 ctx) sis rs m -> sem_sistate (bcctx2 ctx) sis rs m.
@@ -944,7 +969,6 @@ Proof.
    intros (PRE & MEM & REG); repeat split; eauto.
    + apply si_pre_preserved; auto.
    + erewrite <- smem_eval_preserved; eauto.
-   + intros r sv; rewrite <- eval_sval_preserved; auto.
 Qed.
 
 (** Function to transform a list of reg into a list of symbolic values
@@ -971,8 +995,8 @@ Fixpoint bamap_opt {A B} (f: builtin_arg A-> option (builtin_arg B)) (l: list (b
      Some (v :: lv)
   end.
 
-Lemma eval_lmap_sv ctx (sreg: reg -> option sval) l rs: 
-  (forall r sv, sreg r = Some sv -> eval_sval ctx sv = Some (rs # r)) ->
+Lemma eval_lmap_sv ctx sreg l rs: 
+  match_sreg ctx sreg rs ->
   forall lsv, lmap_sv sreg l = Some lsv ->
       eval_list_sval ctx lsv = Some (rs ## l).
 Proof.
@@ -999,7 +1023,7 @@ Lemma eval_bamap_opt_correct ctx rs m args vargs:
     (csp ctx) m args vargs ->
   forall sis l,
     bamap_opt (map_builtin_arg_opt sis) args = Some l ->
-    (forall r sv, sis r = Some sv -> eval_sval ctx sv = Some (rs#r)) ->
+    match_sreg ctx sis rs ->
   eval_builtin_sargs ctx m l vargs.
 Proof.
   induction 1.
@@ -1014,7 +1038,7 @@ Lemma eval_bamap_opt_exact ctx m l vargs:
   eval_builtin_sargs ctx m l vargs ->
   forall sis rs args,
     bamap_opt (map_builtin_arg_opt sis) args = Some l ->
-    (forall r sv, sis r = Some sv -> eval_sval ctx sv = Some (rs#r)) ->
+    match_sreg ctx sis rs ->
   eval_builtin_args (cge ctx) (fun r : positive => rs # r)
     (csp ctx) m args vargs.
 Proof.
@@ -1168,7 +1192,7 @@ Lemma sis_source_correct si ctx:
   si_ok si ctx -> 
   sem_sistate ctx (sis_source si) (crs0 ctx) (cm0 ctx).
 Proof.
-  unfold sis_source, sem_sistate, match_si; simpl; intuition eauto.
+  unfold sis_source, sem_sistate, match_sreg; simpl; intuition eauto.
   try_simplify_someHyps; eauto.
 Qed.
 
@@ -1189,7 +1213,7 @@ Lemma set_sreg_correct ctx dst sv sis (rs rs': regset) m:
   (forall r, build_frame sis r -> r <> dst -> rs'#r = rs#r) ->
   sem_sistate ctx (set_sreg dst sv sis) rs' m.
 Proof.
-  unfold sem_sistate, match_si, set_sreg; intros (PRE&MEM&REG) NEW OLD; simpl.
+  unfold sem_sistate, match_sreg, set_sreg; intros (PRE&MEM&REG) NEW OLD; simpl.
   intuition.
   - clear NEW; erewrite REG in *; eauto. congruence.
   - destruct (Pos.eq_dec dst r); try_simplify_someHyps; eauto.
@@ -1828,7 +1852,7 @@ Definition sistate_simu ctx (sis1 sis2:sistate): Prop :=
 Record sis_ok ctx (sis: sistate): Prop := {
   OK_PRE: sis.(si_pre) ctx;
   OK_SMEM: eval_smem ctx sis.(si_smem) <> None;
-  OK_SREG: forall r sv, sis r = Some sv -> eval_sval ctx sv <> None
+  OK_SREG: sreg_ok ctx sis
 }.
 
 Lemma sis_ok_preserved ctx sis:
@@ -1837,7 +1861,7 @@ Proof.
   split; intros H; inv H; econstructor;
   try (apply si_pre_preserved; auto);
   try (rewrite smem_eval_preserved in * || rewrite <- smem_eval_preserved; auto);
-  unfold si_ok in *; intros; rewrite eval_sval_preserved || rewrite <- eval_sval_preserved; eauto.
+  unfold sreg_ok in *; intros; rewrite eval_sval_preserved || rewrite <- eval_sval_preserved; eauto.
 Qed.
 
 Lemma sem_sis_ok ctx sis rs m:
@@ -1845,7 +1869,6 @@ Lemma sem_sis_ok ctx sis rs m:
 Proof.
   intros (PRE&MEM&REG).
   econstructor; eauto || (try congruence).
-  intros; erewrite REG; eauto. congruence.
 Qed.
 
 (** Builder for the target initial state (with invariant tree in [sreg] *)
@@ -1856,7 +1879,7 @@ Program Definition sis_target (si: fpasv): sistate :=
 |}.
 Next Obligation.
   unfold si_ok.
-  split; intros. 
+  split; intros.
   - erewrite <- eval_sval_preserved; eauto.
   - erewrite eval_sval_preserved; eauto.
 Qed.
@@ -1919,7 +1942,7 @@ with sm_subst substm (subst: reg -> option sval) (sm0: smem): smem :=
 Definition eval_subst_si ctx (sis:sistate) := eval_map_si ctx (sv_subst sis.(si_smem) sis).
 
 Lemma eval_subst_si_correct ctx sis (si:fpasv) sv r: 
-  si!r = Some sv ->
+  si r = Some sv ->
   (eval_subst_si ctx sis si)#r = 
        match eval_sval ctx (sv_subst sis.(si_smem) sis sv) with 
        | Some v => v
@@ -1951,24 +1974,27 @@ Qed.
 *)
 Program Definition tr_sis (sis: sistate) (si: fpasv): sistate :=
   {| si_pre := fun ctx => sis.(si_pre) ctx
-                          /\ (forall r sv, sis r = Some sv -> eval_sval ctx sv <> None)
+                          /\ sreg_ok ctx sis
                           /\ (forall sv, List.In sv (fpa_ok si) -> eval_sval ctx (sv_subst sis.(si_smem) sis sv) <> None);
-     si_sreg := fun r => SOME sv <- si!r IN Some (sv_subst sis.(si_smem) sis sv); 
+     si_sreg := fun r => SOME sv <- si r IN Some (sv_subst sis.(si_smem) sis sv); 
      si_smem := sis.(si_smem) |}.
 Next Obligation.
-  intuition eauto;
+  unfold sreg_ok; intuition eauto;
   try (rewrite eval_sval_preserved in * || rewrite <- eval_sval_preserved in *; eauto);
   try (apply si_pre_preserved; auto).
 Qed.
 
+Definition tr_sis_ok ctx sis (si: fpasv): Prop :=
+  forall sv, sis_ok ctx sis -> List.In sv (fpa_ok si) -> eval_sval ctx (sv_subst sis.(si_smem) sis sv) <> None.
+
 Lemma ok_tr_sis ctx sis (si: fpasv)
-  (SI_DONT_TRAP: forall sv, sis.(si_pre) ctx -> List.In sv (fpa_ok si) -> eval_sval ctx (sv_subst sis.(si_smem) sis sv) <> None)
+  (SI_DONT_TRAP: tr_sis_ok ctx sis si)
   : sis_ok ctx (tr_sis sis si) <-> sis_ok ctx sis.
 Proof.
-  split; intro H; inv H; econstructor; eauto;
-  unfold si_ok, tr_sis in *; simpl in *; intuition.
+  split; intro OK; generalize OK; inv OK; econstructor; eauto;
+  unfold tr_sis_ok, si_ok, tr_sis in *; simpl in *; intuition.
   - eapply SI_DONT_TRAP; eauto.
-  - destruct (si!r) as [sv0|] eqn:EQSI; inv H.
+  - intros r sv H H1; destruct (si r) as [sv0|] eqn:EQSI; inv H.
     destruct (is_input_dec sv0) as [X|X]. 
     { inv X; simpl in *.
       destruct (sis r0) eqn: SISr0; simpl in *; try congruence.
@@ -1980,7 +2006,7 @@ Qed.
 Lemma tr_sis_correct sis (si: fpasv) ctx rs m
   (SIS: sem_sistate ctx sis rs m)
   (TRIVFRAME: forall r, build_frame sis r)
-  (SI_DONT_TRAP: forall sv, sis.(si_pre) ctx -> List.In sv (fpa_ok si) -> eval_sval ctx (sv_subst sis.(si_smem) sis sv) <> None)
+  (SI_DONT_TRAP: tr_sis_ok ctx sis si)
   : sem_sistate ctx (tr_sis sis si) (eval_subst_si ctx sis si) m 
     /\ match_si (Bcctx (cge ctx) (csp ctx) rs m) si (eval_subst_si ctx sis si).
 Proof.
@@ -1990,8 +2016,8 @@ Proof.
   unfold sis_target, sem_sistate, build_frame, match_si in *; simpl in *.
   destruct SIS as (_&MEM&REG).
   intuition eauto.
-  * generalize (trREGOK2 r). clear trREGOK2; intros trREGOK2.
-    destruct (si!r) eqn: SIr; simpl in *; try_simplify_someHyps.
+  * intros r sv H; generalize (trREGOK2 r). clear trREGOK2; intros trREGOK2.
+    destruct (si r) eqn: SIr; simpl in *; try_simplify_someHyps.
     intros; erewrite eval_subst_si_correct; eauto.
     try_simplify_someHyps.
     autodestruct.
@@ -2002,7 +2028,7 @@ Proof.
     { intros r0. unfold eval_osv; autodestruct.
       intros; erewrite REG; eauto. }
     intros X; rewrite !X; intuition eauto.
-  * generalize (trREGOK2 r). rewrite H; clear trREGOK2; intros trREGOK2.
+  * intros r sv H; generalize (trREGOK2 r). rewrite H; clear trREGOK2; intros trREGOK2.
     erewrite eval_subst_si_correct; eauto.
     intros; generalize (SI_DONT_TRAP sv).
     exploit (sv_subst_correct ctx sis.(si_smem) sis sv rs); eauto.
@@ -2017,7 +2043,7 @@ Qed.
 Definition most_defined_sv (sv1 sv2: sval): option sval := if sveq_dec sv1 sv2 then Some sv1 else None.
 
 Program Definition union2_si (si1 si2: fpasv): option fpasv :=
-  SOME pt <- PTree.combine_mostdef most_defined_sv si1 si2 IN
+  SOME pt <- PTree.combine_mostdef most_defined_sv (fpa_reg si1) (fpa_reg si2) IN
   Some
    {| fpa_ok := List.app (fpa_ok si1) (fpa_ok si2);
       fpa_reg := pt |}.
@@ -2034,9 +2060,9 @@ Fixpoint union_si (lcsi: list csasv): option fpasv :=
 
 Lemma union_si_frame_some (lcsi: list csasv): forall csi sv r si,
   In csi lcsi -> 
-  csi!r = Some sv ->
+  csi r = Some sv ->
   union_si lcsi = Some si ->
-  si!r = Some sv.
+  si r = Some sv.
 Admitted. (* TODO
   induction lcsi; simpl; try contradiction.
   intros csi sv r si HIN GET. autodestruct; intros HSI COMBINE.
@@ -2162,4 +2188,3 @@ Proof.
     rewrite <- TRSS in SOUT1EI. rewrite SOUT1EI in SOUT1EI'; inv SOUT1EI'.
     split; auto.
 Qed.
-

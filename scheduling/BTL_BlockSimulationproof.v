@@ -246,23 +246,15 @@ Proof.
       econstructor; simpl; eauto.
 Qed.
 
-Lemma trss_ok_nofail sis si rs m
-  (SIS : sem_sistate (bcctx1 ctx) sis rs m)
-  (LIVEOK : forall r : reg, True -> build_frame sis r)
+Lemma trss_ok_nofail sis si
   (TRSOK : sis_ok (bcctx1 ctx) (tr_sis sis si))
-  : forall (sv : sval),
-  si_pre sis (bcctx1 ctx) ->
-  In sv (fpa_ok si) ->
-  eval_sval (bcctx1 ctx) (sv_subst (si_smem sis) sis sv) <> None.
+  : tr_sis_ok (bcctx1 ctx) sis si.
 Proof.
-Admitted.
-
-(*
-  destruct SIS as (PRE&_&REG); simpl in *; inv TRSOK.
-  intros. eapply OK_SREG; simpl.
- rewrite H0; reflexivity.
+  unfold tr_sis_ok.
+  destruct TRSOK as [(_ & _ & OK) _ _].
+  eauto.
 Qed.
-*)
+
 Local Hint Resolve test_clobberable_correct test_csifreem_correct trss_ok_nofail: core.
 
 Theorem tr_sstate_correct stk1 t sE stE 

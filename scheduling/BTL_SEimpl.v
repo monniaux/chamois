@@ -199,9 +199,8 @@ Next Obligation.
   wlp_simplify.
 Qed.
 
+
 (* TODO
-
-
 
 (** * Implementation of symbolic execution *)
 Section CanonBuilding.
@@ -1458,7 +1457,7 @@ Lemma build_liveness_ptree_alive_eq_empty l: forall hrs
   (HRS: hrs = {| ris_smem:=fSinit; ris_input_init:=true; ok_rsval:=[]; ris_sreg:=PTree.empty _ |}),
   WHEN build_liveness_ptree l hrs ~> sreg THEN forall r,
   (ris_tr_update hrs sreg) r = None <->
-  build_alive (ext si_empty) l r = None.
+  (build_alive (ext si_empty) l)!r = None.
 Proof.
   induction l; simpl; wlp_simplify;
   unfold si_apply, ris_tr_update, ris_sreg_get in *; simpl in *;
@@ -1470,7 +1469,7 @@ Qed.
 Lemma build_liveness_ptree_alive_eq l: forall hrs,
   WHEN build_liveness_ptree l hrs ~> sreg THEN
   forall ctx sis, ris_refines ctx hrs sis -> forall r,
-  sreg!r = None <-> (build_alive (ext sis) l) r = None.
+  sreg!r = None <-> (build_alive (ext sis) l)!r = None.
 Proof.
   induction l; simpl; wlp_simplify;
   unfold si_apply in *; destruct (Pos.eq_dec a r); subst.
@@ -1482,7 +1481,7 @@ Lemma build_liveness_ptree_reg_eq_empty l: forall ctx hrs
   (HRS: hrs = {| ris_smem:=fSinit; ris_input_init:=true; ok_rsval:=[]; ris_sreg:=PTree.empty _ |}),
   WHEN build_liveness_ptree l hrs ~> sreg THEN forall r,
   eval_osv ctx (ris_tr_update hrs sreg r) =
-  eval_osv ctx ((build_alive (ext si_empty) l) r).
+  eval_osv ctx ((build_alive (ext si_empty) l)!r).
 Proof.
   induction l; simpl; wlp_simplify;
   unfold si_apply, ris_tr_update, ris_sreg_get in *; simpl in *.
@@ -1497,7 +1496,7 @@ Lemma build_liveness_ptree_reg_eq l: forall hrs,
   WHEN build_liveness_ptree l hrs ~> sreg THEN
   forall ctx sis, ris_ok ctx hrs -> ris_refines ctx hrs sis ->
   ris_input_init hrs = true -> forall r, 
-  eval_osv ctx sreg!r = eval_osv ctx ((build_alive (ext sis) l) r).
+  eval_osv ctx sreg!r = eval_osv ctx ((build_alive (ext sis) l)!r).
 Proof.
   induction l; simpl; wlp_simplify;
   unfold si_apply in *; inversion H2.
@@ -1608,8 +1607,8 @@ Definition tr_hrs (hrs: ristate) (lcsi: list csasv): ?? ristate :=
   tr_hrs_rec hrs lcsi.
 
 Lemma build_alive_sv_subst l: forall ctx (sis: sistate) r s1 s2,
-  build_alive (ext si_empty) l r = Some s1 ->
-  build_alive (ext sis) l r = Some s2 ->
+  (build_alive (ext si_empty) l)!r = Some s1 ->
+  (build_alive (ext sis) l)!r = Some s2 ->
   eval_sval ctx s2 = eval_sval ctx (sv_subst (si_smem sis) sis s1).
 Proof.
   induction l; simpl; intros until s2.
@@ -1626,15 +1625,9 @@ Lemma si_dont_trap_input csi: forall ctx r sv,
   csi r = Some sv ->
   eval_sval ctx sv <> None.
 Proof.
-  unfold siof, ext.
-  induction (Regset.elements (outputs csi)); simpl; intros.
-  - discriminate.
-  - rewrite H in *; simpl in *.
-    unfold si_apply in H0.
-    destruct (Pos.eq_dec a r); subst.
-    + rewrite PTree.gss in H0; inv H0.
-      simpl; congruence.
-    + rewrite PTree.gso in H0; eauto.
+  intros; exploit csi_alive_get; eauto.
+  rewrite H; simpl.
+  unfold ext; rewrite si_gempty. intros; subst; simpl; congruence.
 Qed.
 Hint Resolve si_dont_trap_input: core.
 

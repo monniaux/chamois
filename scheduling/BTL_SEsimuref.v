@@ -125,13 +125,12 @@ Proof.
     unfold eval_osv in *; intros; repeat autodestruct; simplify_ctx; auto.
 Qed.
 
-(* TODO: a revoir 
-Lemma eval_osv_match_si ctx si1 si2:
+Lemma eval_osv_match_sreg ctx si1 si2:
   (forall r, si1 r = None -> si2 r = None) ->
   (forall r, eval_osv ctx (si1 r) = eval_osv ctx (si2 r)) ->
-  forall rs, match_si ctx si1 rs -> match_si ctx si2 rs.
+  forall rs, match_sreg ctx si1 rs -> match_sreg ctx si2 rs.
 Proof.
-  unfold match_si; intros ALIVE EVAL rs MATCH r sv H.
+  unfold match_sreg; intros ALIVE EVAL rs MATCH r sv H.
   generalize (EVAL r); intros EVALr; try_simplify_someHyps.
   intros; rewrite <- EVALr.
   unfold eval_osv; autodestruct; simpl in *; try_simplify_someHyps.
@@ -146,12 +145,12 @@ Proof.
   unfold build_frame; intros REF OK r. erewrite ALIVE_EQ; eauto; intuition.
 Qed.
 
-Lemma ris_refines_match_si ctx ris sis:
+Lemma ris_refines_match_sreg ctx ris sis:
   ris_refines ctx ris sis ->
   ris_ok ctx ris ->
-  forall rs, match_si ctx ris rs <-> match_si ctx sis rs.
+  forall rs, match_sreg ctx ris rs <-> match_sreg ctx sis rs.
 Proof.
-  intros REF OK0 rs. split; eapply eval_osv_match_si.
+  intros REF OK0 rs. split; eapply eval_osv_match_sreg.
   - intros; erewrite <- ALIVE_EQ; eauto.
   - intros; erewrite REG_EQ; eauto.
   - intros; erewrite ALIVE_EQ; eauto.
@@ -161,7 +160,7 @@ Qed.
 Lemma ris_refines_ok ctx ris sis:
   ris_refines ctx ris sis ->
   ris_ok ctx ris ->
-  si_ok ris ctx.
+  sreg_ok ctx ris.
 Proof.
   intros REF OK0 r sv H1 H2.
   exploit REG_EQ; eauto. 
@@ -397,7 +396,7 @@ Proof.
   econstructor; eauto.
   intros; apply rfv_refines_preserved; auto.
 Qed.
-Hint Resolve rst_refines_trsis_final_preserved: core.
+Local Hint Resolve rst_refines_trsis_final_preserved: core.
 
 (** * Simulation properties on internal states *)
 
@@ -420,13 +419,16 @@ Proof.
   erewrite <- SIMU_MEM; eauto.
 Qed.
 
-Lemma ris_simu_match_si_preserv ris1 ris2 ctx rs:
+Lemma ris_simu_match_sreg_preserv ris1 ris2 ctx rs:
   ris_simu ris1 ris2 ->
-  si_ok ris2 ctx ->
-  match_si ctx ris1 rs -> 
-  exists rs', match_si ctx ris2 rs' /\ eqlive_reg (build_frame ris1) rs rs'.
+  sreg_ok ctx ris2 ->
+  match_sreg ctx ris1 rs -> 
+  exists rs', match_sreg ctx ris2 rs' /\ eqlive_reg (build_frame ris1) rs rs'.
 Proof.
   intros SIMU OK MATCH.
+Admitted.
+(* A REVOIR. Generalize eval_map_si in BTL_SEtheory ?
+
   exists (eval_map_si ctx (fun x => x) ris2.(ris_sreg)); split.
   + intros r sv H. generalize H. unfold ris_sreg_get.
     erewrite SIMU_INIT; eauto.
@@ -442,7 +444,7 @@ Proof.
     autodestruct; try_simplify_someHyps.
     intros; erewrite eval_map_si_correct; eauto.
     erewrite MATCH; eauto.
-Qed.
+Qed. *)
 
 Lemma ris_simu_correct ris1 ris2 ctx sis1 sis2: 
   ris_simu ris1 ris2 ->
@@ -457,14 +459,14 @@ Proof.
   exploit ris_simu_ok_preserv; eauto.
   intros SOK2.
   destruct SEM as (PRE & SMEM & SREG).
-  exploit ris_simu_match_si_preserv; eauto.
-  { erewrite ris_refines_match_si; eauto. }
+  exploit ris_simu_match_sreg_preserv; eauto.
+  { erewrite ris_refines_match_sreg; eauto. }
   intros (rs2 & MATCH & EQLIVE).
   exists rs2; unfold sem_sistate; repeat split.
   + eapply OK_EQUIV; eauto.
   + erewrite <- MEM_EQ, <- SIMU_MEM; eauto.
     erewrite MEM_EQ; eauto.
-  + erewrite <- ris_refines_match_si; eauto.
+  + erewrite <- ris_refines_match_sreg; eauto.
   + intros; eapply eqlive_reg_monotonic; eauto.
     intros; erewrite ris_refines_build_frame; eauto.
 Qed.
@@ -671,4 +673,4 @@ Proof.
   - intros k CONT sis lsis sfv.
     repeat (intros; try_simplify_someHyps; autodestruct).
     simpl; congruence.
-Qed. *)
+Qed.
