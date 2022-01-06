@@ -377,7 +377,10 @@ Proof.
         -- econstructor; eauto. simpl. erewrite <- eval_sval_preserved; eauto.
       * simpl in *; destruct MATCH as (MATCH_In & MATCH).
         repeat (econstructor; eauto).
-        -- admit. (* TODO *)
+        -- intros sv0 HIN. specialize (MATCH_In sv0).
+          apply list_nth_z_in in H0. apply MATCH_In.
+          (* TODO meme lemme mais avec fpa_ok, attendre la résolution du bug avec proof irrelevance *)
+          admit.
         -- intros r sv0 Hsv0. specialize (MATCH r sv0).
           apply list_nth_z_in in H0. apply MATCH.
           exploit union_si_frame_some; eauto.

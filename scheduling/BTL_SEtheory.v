@@ -2096,24 +2096,26 @@ Lemma union_si_frame_some (lcsi: list csasv): forall csi sv r si,
   csi r = Some sv ->
   union_si lcsi = Some si ->
   si r = Some sv.
-Admitted. (* TODO
+Proof.
   induction lcsi; simpl; try contradiction.
-  intros csi sv r si HIN GET. autodestruct; intros HSI COMBINE.
-  destruct HIN; subst.
+  intros csi sv r si HIN GET. autodestruct; intros HSI UNION2.
+  destruct HIN; subst;
+  apply fpa_reg_union2_si in UNION2; unfold si_apply in *.
   - erewrite PTree.gcombine_mostdef; eauto; simpl; auto.
+    unfold siof in *; simpl in *.
     unfold PTree.f_mostdef, most_defined_sv.
-    repeat autodestruct; intros.
+    rewrite GET. repeat autodestruct; intros.
     exploit PTree.fcombine_mostdef; eauto; try contradiction.
-    rewrite EQ0, EQ1; simpl; autodestruct.
+    rewrite GET, EQ0; simpl. autodestruct.
     unfold most_defined_sv. rewrite EQ. congruence.
-  - assert (EQFR: f!r = Some sv).
+  - assert (EQFR: f r = Some sv).
     { specialize (IHlcsi csi sv r f). apply IHlcsi; auto. }
     eapply PTree.gcombine_mostdef_ok_r in EQFR; eauto; simpl; try congruence.
     unfold PTree.f_mostdef, most_defined_sv.
     repeat autodestruct; intros.
     exploit PTree.fcombine_mostdef_lr; eauto; try contradiction.
     unfold most_defined_sv; rewrite EQ; auto.
-Qed. *)
+Qed.
 
 (** Computes the tree of invariants on final symbolic values *)
 Definition si_sfv (gm: gluemap) sfv: option fpasv :=
