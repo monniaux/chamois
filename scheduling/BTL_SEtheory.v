@@ -1523,7 +1523,7 @@ Qed.
 *)
 Theorem sexec_correct (ctx: iblock_function_context) sinit stk ib t s:
   iblock_step (cge ctx) stk (cf ctx) (csp ctx) (crs0 ctx) (cm0 ctx) ib t s ->
-  (** NB: the two properties below sives the correctness property of an "history invariant" *)
+  (** NB: the two properties below gives the correctness property of an "history invariant" *)
   sem_sistate ctx sinit (crs0 ctx) (cm0 ctx) -> (* prop 1 *)
   (forall r : reg, build_frame sinit r) ->      (* prop 2 *) 
   sem_sstate triv_frame ctx stk t s (sexec ib sinit).
