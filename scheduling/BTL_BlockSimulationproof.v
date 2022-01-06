@@ -372,26 +372,25 @@ Proof.
         -- intros r (pc0 & LIST_IN & FRAME).
            unfold build_frame in *; autodestruct; intros SIR _.
            destruct (fn_gm f2 pc0 r) eqn:EQFR; try congruence.
-           exploit union_si_frame_some; eauto; try congruence.
+           exploit fpa_reg_union_si; eauto; try congruence.
            apply in_map; auto.
         -- econstructor; eauto. simpl. erewrite <- eval_sval_preserved; eauto.
       * simpl in *; destruct MATCH as (MATCH_In & MATCH).
+        apply list_nth_z_in in H0.
         repeat (econstructor; eauto).
         -- intros sv0 HIN. specialize (MATCH_In sv0).
-          apply list_nth_z_in in H0. apply MATCH_In.
-          (* TODO meme lemme mais avec fpa_ok, attendre la résolution du bug avec proof irrelevance *)
-          admit.
+           apply MATCH_In. exploit fpa_ok_union_si; eauto.
+           apply in_map; auto.
         -- intros r sv0 Hsv0. specialize (MATCH r sv0).
-          apply list_nth_z_in in H0. apply MATCH.
-          exploit union_si_frame_some; eauto.
-          apply in_map; auto.
+           apply MATCH. exploit fpa_reg_union_si; eauto.
+           apply in_map; auto.
   - (* Scond *)
     inv TRSS; destruct TRSS_OK as (sis & sfv & SOUT & TRSOK); inv SOUT.
     destruct b eqn:EQB; rewrite SEVAL in H0; exploit IHSST; unfold trss_ok;
     eauto; intros (sEI & SST_SO & MS_SO); eexists; split; eauto.
     all: eapply sem_Scond with (b:=b); rewrite EQB; simpl; eauto;
          rewrite <- eval_scondition_preserved; simpl; eauto.
-Admitted.
+Qed.
 
 Theorem match_sexec_si_correct stk1 stk2 ib1 ib2 stEI (si: fpasv) rsI sE t
   (TRSS: tr_sstate (f2.(fn_gm)) (sexec ib1 (sis_source si)) = stEI)

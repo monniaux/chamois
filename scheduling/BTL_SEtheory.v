@@ -2091,7 +2091,22 @@ Fixpoint union_si (lcsi: list csasv): option fpasv :=
       union2_si (siof csi) si2
   end.
 
-Lemma union_si_frame_some (lcsi: list csasv): forall csi sv r si,
+Lemma fpa_ok_union_si (lcsi: list csasv): forall csi sv si,
+  In csi lcsi -> 
+  In sv (fpa_ok csi) ->
+  union_si lcsi = Some si ->
+  In sv (fpa_ok si).
+Proof.
+  induction lcsi; simpl; try contradiction.
+  intros csi sv si HIN INCSI. autodestruct; intros HSI UNION2.
+  destruct HIN; subst;
+  apply fpa_ok_union2_si in UNION2; unfold siof in *; simpl in *.
+  - rewrite UNION2. apply in_or_app; auto.
+  - assert (EQFIN: In sv (fpa_ok f)) by eauto.
+    rewrite UNION2. apply in_or_app; auto.
+Qed.
+
+Lemma fpa_reg_union_si (lcsi: list csasv): forall csi sv r si,
   In csi lcsi -> 
   csi r = Some sv ->
   union_si lcsi = Some si ->
@@ -2108,8 +2123,7 @@ Proof.
     exploit PTree.fcombine_mostdef; eauto; try contradiction.
     rewrite GET, EQ0; simpl. autodestruct.
     unfold most_defined_sv. rewrite EQ. congruence.
-  - assert (EQFR: f r = Some sv).
-    { specialize (IHlcsi csi sv r f). apply IHlcsi; auto. }
+  - assert (EQFR: f r = Some sv) by eauto.
     eapply PTree.gcombine_mostdef_ok_r in EQFR; eauto; simpl; try congruence.
     unfold PTree.f_mostdef, most_defined_sv.
     repeat autodestruct; intros.
