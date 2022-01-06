@@ -2048,7 +2048,11 @@ Program Definition union2_si (si1 si2: fpasv): option fpasv :=
    {| fpa_ok := List.app (fpa_ok si1) (fpa_ok si2);
       fpa_reg := pt |}.
 Next Obligation.
-Admitted. (* TODO *)
+  apply in_or_app.
+  exploit PTree.gcombine_mostdef_ok; eauto.
+  unfold PTree.f_mostdef, most_defined_sv; repeat autodestruct;
+  intros; inv H1; (left; eauto; fail) || right; eauto.
+Qed.
 
 Fixpoint union_si (lcsi: list csasv): option fpasv :=
   match lcsi with
