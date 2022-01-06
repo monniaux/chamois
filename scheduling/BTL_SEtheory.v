@@ -2042,48 +2042,6 @@ Qed.
 (** Union between trees of invariants (for jumptables) *)
 Definition most_defined_sv (sv1 sv2: sval): option sval := if sveq_dec sv1 sv2 then Some sv1 else None.
 
-(*
-Program Definition option_Build_fpasv (ok: list sval)
-   (oreg: option (PTree.t sval)):
-  (forall reg, oreg = Some reg -> forall r sv, reg ! r = Some sv -> ~ is_input sv -> In sv ok)
-  -> option { si: fpasv | ok = fpa_ok si /\ oreg = Some (fpa_reg si) } :=
-  match oreg as oreg return  
- (fun H => Some
-   {| fpa_ok := ok;
-      fpa_reg := reg |}).
-
-match
-  oreg as oreg
-  return
-    (oreg = PTree.combine_mostdef most_defined_sv (fpa_reg si1) (fpa_reg si2) ->
-     option fpasv)
-with
-| Some pt =>
-    fun
-      Heq_anonymous : Some pt = PTree.combine_mostdef most_defined_sv (fpa_reg si1) (fpa_reg si2)
-    =>
-    Some
-      {|
-        fpa_ok := fpa_ok si1 ++ fpa_ok si2;
-        fpa_reg := pt;
-        fpa_wf :=
-          fun (r : positive) (sv : sval) (H : pt ! r = Some sv) (H0 : ~ is_input sv) =>
-          union2_si_obligation_1 si1 si2 pt Heq_anonymous r sv H H0
-      |}
-| None => fun _ : None = PTree.combine_mostdef most_defined_sv (fpa_reg si1) (fpa_reg si2) => None
-end eq_refl = Some si -> fpa_ok si = fpa_ok si1 ++ fpa_ok si2
-
-Next Obligation.
-  eauto.
-Admitted.
-Next Obligation.
-  eauto.
-Qed.
-Next Obligation.
-  intuition. simpl.
-Qed.
-*)
-
 Program Definition union2_si_gen (si1 si2: fpasv): 
  { res: option fpasv | 
    match res with 
