@@ -3,7 +3,11 @@ include ../../Makefile.config
 SIMU=timeout --signal=SIGKILL 20s $(EXECUTE)
 
 CC=../../ccomp 
-CFLAGS=$(CCOMPOPTS) -U__GNUC__ -stdlib ../../runtime -dclight -dasm
+ifeq ($(OCAML_LM_PROF),true)
+	override CCOMPOPTS+=-S
+endif
+
+CFLAGS:=$(CCOMPOPTS) -U__GNUC__ -stdlib ../../runtime -dclight -dasm
 LIBS=
 TIME=ocaml unix.cma ../../tools/xtime.ml -mintime 2.0 -minruns 2
 
@@ -12,6 +16,8 @@ EXE=arcode lzw lzss
 COMMON_OBJS=optlist.o bitfile.o
 
 all: $(EXE)
+
+all_s: all
 
 ARCODE_OBJS=$(COMMON_OBJS) arcode.o armain.o
 
