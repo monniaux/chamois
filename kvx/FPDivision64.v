@@ -205,5 +205,8 @@ Proof.
     set (r_b_d := B2R 53 1024 b_d) in *.
     gappa.
   }
+  destruct C7 as (C7R & C7F & _).
+
+  split. assumption.
   
 Admitted.
