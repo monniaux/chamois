@@ -37,7 +37,8 @@ Definition approx_inv_longu b :=
   let alpha := ExtValues.fmsubf one invb_d b_d in
   ExtValues.fmaddf invb_d alpha invb_d.
 
-Definition approx_inv_thresh := (1/70368744177664)%R.
+Definition approx_inv_thresh := (25/2251799813685248)%R.
+(* 1.11022302462516e-14 *)
 
 Lemma Rabs_relax:
   forall b b' (INEQ : (b < b')%R) x,
