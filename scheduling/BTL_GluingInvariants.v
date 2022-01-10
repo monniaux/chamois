@@ -178,6 +178,9 @@ Definition last (r:reg) := {| force_input := false; regof := r |}.
 Definition ir_subst(subst: reg -> sval) ir: sval :=
   if ir.(force_input) then fSinput ir else subst ir.
 
+Definition ir_subst_opt (subst: reg -> option sval) ir: option sval :=
+  if ir.(force_input) then Some (fSinput ir) else subst ir.
+
 (** operations in invariant *)
 Inductive root_op: Type :=
   | Rop (op: operation)
@@ -194,6 +197,12 @@ Fixpoint lsvof subst (l: list ireg): list_sval :=
   match l with
   | nil => fSnil
   | ir::l => fScons (ir_subst subst ir) (lsvof subst l)
+  end.
+
+Fixpoint ir_last_of args: list ireg :=
+  match args with
+  | nil => nil
+  | r::args => last r :: ir_last_of args
   end.
 
 Definition rop_subst subst (rop: root_op) (lr: list ireg): sval :=
@@ -230,7 +239,7 @@ Proof.
 Qed.
 
 (* FPASV stands for "Finite Parallel Assignment of Symbolic Values" *)
-Record fpasv := { fpa_ok: list sval; fpa_reg: PTree.tree sval; fpa_wf: forall r sv,  fpa_reg!r = Some sv -> ~(is_input sv) -> List.In sv fpa_ok }.
+Record fpasv := { fpa_ok: list sval; fpa_reg:> PTree.tree sval; fpa_wf: forall r sv,  fpa_reg!r = Some sv -> ~(is_input sv) -> List.In sv fpa_ok }.
 
 Definition si_apply (si: fpasv) r: option sval := (fpa_reg si)!r.
 Coercion si_apply: fpasv >-> Funclass.

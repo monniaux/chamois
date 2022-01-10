@@ -982,6 +982,15 @@ Fixpoint lmap_sv {A} (sreg: A -> option sval) (l: list A): option list_sval :=
      Some (fScons sv lsv)
   end.
 
+Lemma lmap_sv_last_subst args: forall sis,
+  lmap_sv sis args =
+  lmap_sv (ir_subst_opt sis) (ir_last_of args).
+Proof.
+  induction args; intros; simpl; auto.
+  unfold last, ir_subst_opt in *; simpl.
+  autodestruct. rewrite IHargs; auto.
+Qed.
+
 (** Function to transform a list of builtin args
     reg in a list of symbolic values builtin args, it may fail.
     We use it to traduce the BTL [list (builtin_arg reg)] into a [list (builtin_arg sval)] *)
