@@ -431,6 +431,15 @@ Qed.
 
 Definition csi_empty: csasv := {| seq:= nil; outputs := Regset.empty |}.
 
+(* TODO y-a-t-il une meilleure solution ? *)
+Lemma si_csi_empty: siof csi_empty = si_empty.
+Proof.
+  unfold siof, si_empty; simpl. intros.
+  f_equal.
+  repeat (eapply functional_extensionality_dep; intros).
+  destruct BTL_GluingInvariants.siof_obligation_1.
+Qed.
+
 Lemma csi_gempty r: csi_empty r = None.
 Proof.
   eapply csi_notIn; simpl; eauto.
