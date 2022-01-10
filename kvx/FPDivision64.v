@@ -603,6 +603,16 @@ Proof.
   rewrite Zle_imp_le_bool in C4; cycle 1.
   { apply Znearest_le_IZR. intuition.
   }
+  cbn in C4.
+  change Int64.max_unsigned with 18446744073709551615%Z.
+  rewrite C4.
+  cbn.
+  exists (Int64.repr (ZnearestE y)).
+  split. reflexivity.
+  rewrite Int64.unsigned_repr; cycle 1.
+  { split.
+    - apply Znearest_IZR_le. intuition.
+    - apply Znearest_le_IZR. intuition.
+  }
   
-    
 Admitted.
