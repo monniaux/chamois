@@ -241,6 +241,13 @@ Qed.
 (* FPASV stands for "Finite Parallel Assignment of Symbolic Values" *)
 Record fpasv := { fpa_ok: list sval; fpa_reg:> PTree.tree sval; fpa_wf: forall r sv,  fpa_reg!r = Some sv -> ~(is_input sv) -> List.In sv fpa_ok }.
 
+Definition fpa_eq (si1 si2: fpasv): Prop := (forall x, List.In x (fpa_ok si1) <-> List.In x (fpa_ok si2)) /\ (fpa_reg si1) = (fpa_reg si2).
+
+Lemma fpa_eq_refl: forall si, fpa_eq si si.
+Proof.
+  intros; repeat constructor; auto.
+Qed.
+
 Definition si_apply (si: fpasv) r: option sval := (fpa_reg si)!r.
 Coercion si_apply: fpasv >-> Funclass.
 
@@ -430,15 +437,6 @@ Proof.
 Qed.
 
 Definition csi_empty: csasv := {| seq:= nil; outputs := Regset.empty |}.
-
-(* TODO y-a-t-il une meilleure solution ? *)
-Lemma si_csi_empty: siof csi_empty = si_empty.
-Proof.
-  unfold siof, si_empty; simpl. intros.
-  f_equal.
-  repeat (eapply functional_extensionality_dep; intros).
-  destruct BTL_GluingInvariants.siof_obligation_1.
-Qed.
 
 Lemma csi_gempty r: csi_empty r = None.
 Proof.
