@@ -21,10 +21,7 @@ Require Import IEEE754_extra.
 From Gappa Require Import Gappa_tactic.
 
 Local Open Scope cminorsel_scope.
-
-Local Open Scope string_scope.
-Local Open Scope error_monad_scope.
-
+    
 Definition approx_inv b :=
   let invb_s := Eop Oinvfs ((Eop Osingleofintu ((Eletvar 0%nat):::Enil)):::Enil) in
   let invb_d := Eop Ofloatofsingle (invb_s ::: Enil) in
@@ -358,27 +355,6 @@ Qed.
 
 Opaque approx_inv.
 
-Theorem Znearest_le
-  : forall choice (x y : R), (x <= y)%R -> Znearest choice x <= Znearest choice y.
-Proof.
-  intros.
-  destruct (Z_le_gt_dec (Znearest choice x) (Znearest choice y)) as [LE | GT].
-  assumption.
-  exfalso.
-  assert (1 <= IZR (Znearest choice x) - IZR(Znearest choice y))%R as GAP.
-  { rewrite <- minus_IZR.
-    apply IZR_le.
-    lia.
-  }
-  pose proof (Znearest_imp2 choice x) as Rx.
-  pose proof (Znearest_imp2 choice y) as Ry.
-  apply Rabs_def2b in Rx.
-  apply Rabs_def2b in Ry.
-  assert (x = y) by lra.
-  subst y.
-  lia.
-Qed.
-
 Theorem fp_divu32_correct :
   forall (ge : genv)  (sp: val) cmenv memenv
          (le : letenv) (expr_a expr_b : expr) (a b : int)
@@ -609,5 +585,4 @@ Proof.
     rewrite Int64.unsigned_repr by (cbn; lia).
     reflexivity.
 Qed.
-    
     
