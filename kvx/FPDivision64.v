@@ -1366,7 +1366,9 @@ Proof.
       with (-(a' - a' / b' * b')+b')%Z by ring.
     rewrite <- MOD.
     rewrite Int64.signed_repr; cycle 1.
-    { admit.
+    { change Int64.min_signed with (-9223372036854775808)%Z in *.
+      change Int64.max_signed with (9223372036854775807)%Z in *.
+      lia.
     }
     rewrite zlt_true by lia.
     ring.
@@ -1376,8 +1378,10 @@ Proof.
   replace (a' / b' * b' - a')%Z with (-(a' - a' / b' * b'))%Z by ring.
   rewrite <- MOD.
   rewrite Int64.signed_repr ; cycle 1.
-  { admit.
+  { change Int64.min_signed with (-9223372036854775808)%Z in *.
+    change Int64.max_signed with (9223372036854775807)%Z in *.
+    lia.
   }
   rewrite zlt_false by lia.
   reflexivity.
-Admitted.
+Qed.
