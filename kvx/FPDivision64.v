@@ -1116,7 +1116,8 @@ Lemma step2_real_div_long_smalla_correct :
            (b_NOT0 : (0 < Int64.unsigned b)%Z),
     exists (q : float),
       (step2_real_div_long (Vlong a) (Vlong b)) = Vfloat q /\
-        (Rabs ((B2R _ _ q) - (IZR (Int64.signed a)) / (IZR (Int64.unsigned b))) <= (32767/65536))%R.
+        (Rabs ((B2R _ _ q) - (IZR (Int64.signed a)) / (IZR (Int64.unsigned b))) <= (32767/65536))%R /\
+      is_finite _ _ q = true.
 Proof.
   intros.
   unfold step2_real_div_long.
@@ -1166,6 +1167,8 @@ Proof.
   rewrite C1S in C2.
   cbn in C2.
   destruct C2 as (C2R & C2F & _).
+  split.
+  2: exact C2F.
   rewrite C2R.
   replace (IZR a' * (B2R 53 1024 f))%R with
     ((IZR a'/IZR b') * ((IZR b' * B2R 53 1024 f - 1) + 1))%R ; cycle 1.
