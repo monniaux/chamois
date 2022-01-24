@@ -1428,7 +1428,6 @@ Proof.
   replace  (ZnearestE q' + -1)%Z with (ZnearestE q' - 1)%Z by ring.
   
   set (q'' :=  (ZnearestE q')) in *.
-  Check Int64.sub_signed.
   fold a'.
   rewrite int64_mul_signed_unsigned.
   rewrite q_SIGNED.
@@ -1706,7 +1705,6 @@ Proof.
   replace  (ZnearestE q' + -1)%Z with (ZnearestE q' - 1)%Z by ring.
   
   set (q'' :=  (ZnearestE q')) in *.
-  Check Int64.sub_signed.
   fold a'.
   rewrite int64_mul_signed_unsigned.
   rewrite q_SIGNED.
