@@ -1045,8 +1045,7 @@ Qed.
 
 Lemma find_quotient:
   forall (a b : Z)
-         (b_POS : (b > 0)%Z)
-         (invb : R)
+         (b_POS : (0 < b)%Z)
          (qr : R)
          (GAP : (Rabs (IZR a / IZR b - qr) < /2)%R),
     (a / b)%Z =
@@ -1345,9 +1344,20 @@ Proof.
   fold a'.
   rewrite signed_repr_sub.
 
-   
+  rewrite Int64.signed_repr; cycle 1.
+  { admit. }
+
+  assert ((Rabs (IZR a' / IZR b' - q') < / 2)%R) as HALF.
+  { replace (IZR a' / IZR b' - q')%R with
+      (-(q' - IZR a' / IZR b'))%R by ring.
+    rewrite Rabs_Ropp.
+    lra.
+  }
+  rewrite (find_quotient a' b' b_NOT0 q' HALF).
+  fold q''.
+  unfold zlt.
   
-  Check Int64.signed_repr.
-  
-  rewrite find_quotient with (qr := q').
-  cbn.
+  destruct (Z_lt_dec 0).
+  - replace ( _ >? _ )%Z with true by lia. reflexivity.
+  - replace ( _ >? _ )%Z with false by lia. reflexivity.
+Admitted.
