@@ -680,3 +680,6 @@ Proof.
     repeat (intros; try_simplify_someHyps; autodestruct).
     simpl; congruence.
 Qed.
+
+(* ################################################################## *)
+(* TODO Try a intermediate refinement for invariant application *)
