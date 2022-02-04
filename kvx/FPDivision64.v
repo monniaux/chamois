@@ -1071,8 +1071,7 @@ Proof.
   intros ; split ; apply le_IZR ; lra.
 Qed.
 
-(* 9223372036854775808%Z. *)
-Definition bigb_thresh := 1000000000000000000%Z.
+Definition bigb_thresh := 9223372036854775808%Z.
 Lemma step1_div_longu_correct_anyb2 :
     forall a b,
     (1 < Int64.unsigned b <= bigb_thresh)%Z ->
