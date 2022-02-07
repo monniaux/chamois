@@ -328,6 +328,29 @@ Fixpoint exec_seq (l: list (reg*ival)) (si: fpasv): fpasv :=
   | (r,iv)::l => exec_seq l (si_set r (iv_subst (ext si) iv) si)
   end.
 
+Fixpoint exec_seq' (l: list (reg*ival)): fpasv :=
+  match l with
+  | nil => si_empty
+  | (r,iv)::l => let si := exec_seq' l in si_set r (iv_subst (ext si) iv) si
+  end.
+
+Lemma exec_seq'_step l: forall r iv si,
+  exec_seq (rev l ++ (r, iv) :: nil) si =
+  si_set r (iv_subst (ext (exec_seq (rev l) si)) iv) (exec_seq (rev l) si).
+Proof.
+  induction (rev l); simpl; auto.
+  autodestruct; simpl; intros.
+Qed.
+
+Lemma exec_seq_equiv l:
+  exec_seq (rev l) si_empty = exec_seq' l.
+Proof.
+  induction l; simpl; auto.
+  autodestruct; intros.
+  erewrite <- IHl; simpl.
+  apply exec_seq'_step.
+Qed.
+
 Fixpoint build_alive (subst: reg -> sval) (l: list reg) :=
   match l with
   | nil => @PTree.empty _
@@ -354,7 +377,7 @@ Qed.
 
 (** Semantics of csasv as "abstract" symbolic invariants *)
 Program Definition siof (csi: csasv): fpasv :=
-  let si := exec_seq csi.(seq) si_empty in
+  let si := exec_seq' csi.(seq) in
  {| fpa_ok := fpa_ok si;
     fpa_reg := build_alive (ext si) (Regset.elements csi.(outputs))
   |}.
@@ -406,7 +429,7 @@ Proof.
 Qed.
 
 Lemma csi_In (csi: csasv) r:
-  Regset.In r csi.(outputs) -> csi r = Some (ext (exec_seq csi.(seq) si_empty) r).
+  Regset.In r csi.(outputs) -> csi r = Some (ext (exec_seq' csi.(seq)) r).
 Proof.
   intros; eapply build_alive_In; simpl.
   rewrite <- RegsetIn_elements_equiv; eauto.
@@ -421,7 +444,7 @@ Proof.
 Qed.
 
 Lemma csi_alive_get (csi: csasv) r sv:
-  csi r = Some sv -> sv = ext (exec_seq csi.(seq) si_empty) r.
+  csi r = Some sv -> sv = ext (exec_seq' csi.(seq)) r.
 Proof.
   intros; exploit csi_alive; eauto.
   intros; exploit csi_In; eauto.
@@ -629,17 +652,16 @@ Fixpoint test_seqfreem (l: list (reg*ival)): bool :=
 
 Local Hint Resolve sifreem_si_empty iv_subst_preserv_freem ext_preserves_freem: core.
 
-Lemma test_seqfreem_correct (l: list (reg*ival)): forall (si: fpasv),
-  sifreem si -> (test_seqfreem l = true -> sifreem (exec_seq l si)).
+Lemma test_seqfreem_correct (l: list (reg*ival)):
+  test_seqfreem l = true -> sifreem (exec_seq' l).
 Proof.
   induction l as [|(r,sv) l]; simpl; auto.
-  intros si FREEsi; autorewrite with bools.
+  autorewrite with bools.
   intros (TESTSV & TESTL).
   apply test_ivfreem_correct in TESTSV.
-  intros r1 sv1.
-  eapply IHl in TESTL; eauto. clear r1 sv1.
-  intros sv1; simpl.
-  intros [H|H]; subst; eauto.
+  intros sv'; simpl.
+  intros [H|H]; subst; auto.
+  eapply IHl in TESTL; eauto.
 Qed.
 
 (** NB: test_csifreem is linear in the size of [csi] *)
@@ -648,7 +670,7 @@ Definition test_csifreem (csi: csasv): bool := test_seqfreem csi.(seq).
 Theorem test_csifreem_correct csi: test_csifreem csi = true -> sifreem csi.
 Proof.
   unfold test_csifreem; intros SEQ. 
-  eapply (test_seqfreem_correct (seq csi) si_empty) in SEQ; eauto.
+  eapply (test_seqfreem_correct (seq csi)) in SEQ; eauto.
 Qed.
 
 Fixpoint test_lirfree (lir: list ireg) r: bool :=
@@ -707,22 +729,26 @@ Qed.
 
 Local Hint Resolve test_ivfree_correct ext_preserves_free (* si_gempty *): core.
 
-Lemma test_seq_rclobberable_correct (l: list (reg*ival)) r: forall (si: fpasv),
-  sifree si r ->
-  si r = None ->
-  test_seq_rclobberable l r = true -> sifree (exec_seq l si) r /\ exec_seq l si r = None.
+Lemma test_seq_rclobberable_correct (l: list (reg*ival)) r:
+  test_seq_rclobberable l r = true -> sifree (exec_seq' l) r /\ exec_seq' l r = None.
 Proof.
   induction l as [|(r',sv) l]; simpl; auto.
-  intros si SVFREE EQNONE1; autorewrite with bools.
-  intros ((DIFF & TESTsv) & TESTl).
-  eapply IHl; eauto.
-  - generalize SVFREE. intros [SVF1 SVF2]. split; simpl.
-    * intros sv0 [H|H]; subst; eauto.
-    * intros r0 sv0; destruct (Pos.eq_dec r' r0).
-      + subst. erewrite si_gss; eauto.
-        intros; try_simplify_someHyps.
-      + rewrite si_gso; eauto.
-  - simpl. rewrite si_gso; eauto.
+  - intros _; repeat split; simpl.
+    + contradiction.
+    + intros r0 sv; rewrite si_gempty; congruence.
+  - autorewrite with bools.
+    intros ((DIFF & TESTsv) & TESTl).
+    apply IHl in TESTl as (SIFREE & ESEQ).
+    split.
+    + split; simpl.
+      * intros sv0 [H|H]; subst; auto.
+        apply SIFREE in H; auto.
+      * intros r0 sv0; destruct (Pos.eq_dec r' r0).
+      { subst. erewrite si_gss; eauto.
+        intros; try_simplify_someHyps. }
+      { rewrite si_gso; auto.
+        intros. apply SIFREE in H; auto. }
+    + rewrite si_gso; auto.
 Qed.
 
 (** NB: test_rclobberable is linear in the size of [csi] *)
@@ -739,7 +765,7 @@ Definition test_rclobberable (csi: csasv) r: bool := test_seq_rclobberable csi.(
 Theorem test_rclobberable_only_liveness csi r sv: test_rclobberable csi r = true -> csi r = Some sv -> sv = fSinput r.
 Proof.
   unfold test_rclobberable; intros SEQ EQ.
-  eapply (test_seq_rclobberable_correct (seq csi) r si_empty) in SEQ; eauto.
+  eapply (test_seq_rclobberable_correct (seq csi) r) in SEQ; eauto.
   destruct SEQ as (_&EQNONE).
   exploit csi_alive_get; eauto.
   intros; subst.
@@ -751,7 +777,7 @@ Theorem test_rclobberable_sifree csi r: test_rclobberable csi r = true -> sifree
 Proof.
   unfold test_rclobberable.
   intros SEQ.
-  eapply (test_seq_rclobberable_correct (seq csi) r si_empty) in SEQ; eauto.
+  eapply (test_seq_rclobberable_correct (seq csi) r) in SEQ; eauto.
   destruct SEQ as ((SIFREE1 & SIFREE2)&EQNONE).
   split; simpl; auto.
   intros r0 sv H ONLY; exploit csi_alive_get. { eapply H. }
