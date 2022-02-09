@@ -732,15 +732,15 @@ Definition hrs_set_ival (hrs hrs_old: ristate) (r: reg) (iv: ival): option rista
   | Iop rop args => None (* XXX *)
   end.
 
-Lemma hrs_set_ival_preserv_rinit (hrs hrs': ristate) (r: reg) (iv: ival)
+Lemma hrs_set_ival_preserv_rinit (hrs hrs_old hrs': ristate) (r: reg) (iv: ival)
   (RINIT: ris_input_init hrs = true)
-  (SIVAL: hrs_set_ival hrs r iv = Some hrs')
+  (SIVAL: hrs_set_ival hrs hrs_old r iv = Some hrs')
   :ris_input_init hrs' = true.
 Proof.
 Admitted.
 
-Lemma hrs_set_ival_incl (hrs hrs': ristate) (r: reg) (iv: ival)
-  (SIVAL: hrs_set_ival hrs r iv = Some hrs')
+Lemma hrs_set_ival_incl (hrs hrs_old hrs': ristate) (r: reg) (iv: ival)
+  (SIVAL: hrs_set_ival hrs hrs_old r iv = Some hrs')
   :incl (ok_rsval hrs) (ok_rsval hrs').
 Proof.
   destruct iv; simpl in SIVAL.
@@ -750,10 +750,11 @@ Proof.
   - admit.
 Admitted.
 
-Lemma hrs_set_ival_correct ctx (hrs hrs': ristate) sis r iv
+(*
+Lemma hrs_set_ival_correct ctx (hrs hrs_old hrs': ristate) sis r iv
   (ROK: ris_ok ctx hrs)
   (RR: ris_refines ctx hrs sis)
-  (SIVAL: hrs_set_ival hrs r iv = Some hrs')
+  (SIVAL: hrs_set_ival hrs hrs_old r iv = Some hrs')
   :ris_ok ctx hrs'
   /\ ris_refines ctx hrs' (set_sreg r (iv_subst (ext sis) iv) sis).
   (*eval_osv ctx (hrs' r) = eval_sval ctx (iv_subst (ext sis) iv).*)
@@ -783,6 +784,7 @@ Proof.
         rewrite <- ALIVE_EQ0; congruence.
   - admit.
 Admitted.
+ *)
 
 Fixpoint exec_seq_ref (hrs hrs_old: ristate) (l: list (reg*ival)): option ristate :=
   match l with
@@ -802,7 +804,7 @@ Fixpoint build_liveness_ptree (loutputs: list reg) (hrs: ristate): option (PTree
   end.
 
 Definition tr_hrs_single (hrs: ristate) (csi: csasv): option ristate :=
-  SOME hrs' <- exec_seq_ref hrs csi.(BTL_GluingInvariants.seq) IN
+  SOME hrs' <- exec_seq_ref hrs hrs csi.(BTL_GluingInvariants.seq) IN
   SOME sreg <- build_liveness_ptree (Regset.elements csi.(outputs)) hrs' IN
   Some (ris_sreg_set hrs' sreg).
 
@@ -835,23 +837,21 @@ Compute (exec_seq' (
   nil)).
  *)
 
-Compute (exec_seq_ref ris_empty ((1%positive, Ireg {| force_input:=true; regof:=4%positive |})::
-                                 (1%positive, Ireg {| force_input:=true; regof:=1%positive |})::
-                                 nil)).
-
-Lemma exec_seq_sv_subst lseq: forall ctx (hrs hrs': ristate) (sis: sistate) r
+Lemma exec_seq_sv_subst lseq: forall ctx (hrs hrs_old hrs': ristate) (sis: sistate) (si: fpasv) r
   (*(REG_EQ: eval_osv ctx (hrs (fst r)) = eval_osv ctx (sis (fst r)))*)
   (ROK: ris_ok ctx hrs)
   (RR: ris_refines ctx hrs sis)
   (* XXX t0 ! r0 = Some sv1
 H0 : (build_alive (ext (exec_seq (seq csi) si_empty))
      (Regset.elements (outputs csi))) ! r0 = Some sv2*)
-  (*(RRNAMEME: forall r, eval_osv ctx (hrs r) = eval_sval ctx (sv_subst (si_smem sis) sis (ext si r)))*)
+  (RRNAMEME: forall r, eval_osv ctx (hrs r) = eval_sval ctx (sv_subst (si_smem sis) sis (ext si r)))
   (RINIT: ris_input_init hrs = true)
-  (EXSEQ_R: exec_seq_ref hrs lseq = Some hrs')
+  (EXSEQ_R: exec_seq_ref hrs hrs_old lseq = Some hrs')
   (INCL: incl (ok_rsval hrs') (ok_rsval hrs)),
-  eval_osv ctx (hrs' r) = eval_sval ctx (sv_subst (si_smem sis) sis (ext (exec_seq' lseq) r)).
+  eval_osv ctx (hrs' r) = eval_sval ctx (sv_subst (si_smem sis) sis (ext (exec_seq lseq si) r)).
 Proof.
+Admitted.
+(*
   induction lseq; simpl; intros; inv RR.
   - inv EXSEQ_R.
     unfold eval_osv; intros; autodestruct.
@@ -908,8 +908,8 @@ Proof.
 
 Lemma build_liveness_ptree_reg_eq loutputs: forall ctx (hrs: ristate) hrs' sis lseq r sv1 sv2
   (GETR: hrs'!r = sv1)
-  (REG_EQ_REXEC: eval_osv ctx (hrs r) = eval_sval ctx (sv_subst (si_smem sis) sis (ext (exec_seq' lseq) r)))
-  (BA: (build_alive (ext (exec_seq' lseq)) loutputs) ! r = Some sv2)
+  (REG_EQ_REXEC: eval_osv ctx (hrs r) = eval_sval ctx (sv_subst (si_smem sis) sis (ext (exec_seq lseq si_empty) r)))
+  (BA: (build_alive (ext (exec_seq lseq si_empty)) loutputs) ! r = Some sv2)
   (NAMEME: build_liveness_ptree loutputs hrs = Some hrs'),
   eval_osv ctx hrs'!r = eval_sval ctx (sv_subst (si_smem sis) sis sv2).
 Proof.
@@ -951,15 +951,16 @@ Proof.
     inv H; fold (eval_osv ctx (Some sv1)). rewrite <- EQ1.
     inv TR; simpl in *.
     exploit exec_seq_sv_subst; eauto.
-    intros ?.
-    eapply build_liveness_ptree_reg_eq with (hrs':=t0); eauto.
-    (*
     { instantiate (1:=si_empty); simpl.
       unfold eval_osv; intros; autodestruct.
       - autodestruct; eauto.
         rewrite <- ALIVE_EQ0; congruence.
       - unfold ris_sreg_get. rewrite INIT1.
         autodestruct. }
+    intros ?.
+    eapply build_liveness_ptree_reg_eq with (hrs':=t0); eauto.
+    (*
+    
     rewrite exec_seq_equiv.
     intros ?.
     eapply build_liveness_ptree_reg_eq with (hrs':=t0); eauto.
