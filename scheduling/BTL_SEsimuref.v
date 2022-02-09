@@ -752,8 +752,8 @@ Admitted.
 
 (*
 Lemma hrs_set_ival_correct ctx (hrs hrs_old hrs': ristate) sis r iv
-  (ROK: ris_ok ctx hrs)
-  (RR: ris_refines ctx hrs sis)
+  (ROK: ris_ok ctx hrs_old)
+  (RR: ris_refines ctx hrs_old sis)
   (SIVAL: hrs_set_ival hrs hrs_old r iv = Some hrs')
   :ris_ok ctx hrs'
   /\ ris_refines ctx hrs' (set_sreg r (iv_subst (ext sis) iv) sis).
@@ -816,95 +816,61 @@ Proof.
   - autodestruct.
 Qed.
 
-(*
-Lemma substitution_rule_1 lseq: forall ctx r r0 i (sis: sistate),
-eval_sval ctx
-  (sv_subst (si_smem (set_sreg r0 (iv_subst (ext sis) i) sis))
-     (set_sreg r0 (iv_subst (ext sis) i) sis) (ext (exec_seq' lseq) r)) =
-eval_sval ctx
-  (sv_subst (si_smem sis) sis
-     (ext (si_set r0 (iv_subst (ext (exec_seq' lseq)) i) (exec_seq' lseq)) r)).
+Lemma substitution_rule_1 ctx hrs hrs_old hrs' sis (si: fpasv) r r0 iv
+  (ROK: ris_ok ctx hrs_old)
+  (RR: ris_refines ctx hrs_old sis)
+  (SIVAL: hrs_set_ival hrs hrs_old r0 iv = Some hrs')
+  (RSUBST: forall r, eval_osv ctx (hrs r) =
+    eval_sval ctx (sv_subst (si_smem sis) sis (ext si r)))
+  :eval_osv ctx (hrs' r) = eval_sval ctx (sv_subst (si_smem sis) sis
+    (ext (si_set r0 (iv_subst (ext si) iv) si) r)).
 Proof.
-  induction lseq; simpl; intros.
-  - autodestruct; subst.
-    + unfold ext; rewrite si_gss.
-  - destruct i; simpl.
-    + unfold ir_subst. autodestruct.
-      * 
-Compute (exec_seq' (
-  (1%positive,Ireg {| force_input := true; regof:=3%positive |})::
-  (1%positive,Ireg {| force_input := true; regof:=3%positive |})::
-  nil)).
- *)
+  inv RR; destruct iv; subst; simpl.
+  - generalize SIVAL; clear SIVAL; simpl.
+    unfold hrs_get_ir, ir_subst; do 2 autodestruct;
+    intros GETR FINPUT H; inv H.
+    + unfold ris_sreg_set, ris_sreg_get, ext in *; simpl.
+      destruct (Pos.eq_dec r r0); subst;
+      rewrite PTree.gss || rewrite PTree.gso; auto;
+      rewrite si_gss || rewrite si_gso; auto.
+      rewrite <- GETR, REG_EQ0; auto; simpl.
+      autodestruct; rewrite <- ALIVE_EQ0; auto.
+      congruence.
+    + unfold ris_sreg_set, ris_sreg_get, ext in *; simpl.
+      destruct (Pos.eq_dec r r0); subst;
+      rewrite PTree.gss || rewrite PTree.gso; auto;
+      rewrite si_gss || rewrite si_gso; auto.
+      rewrite <- GETR; auto.
+  - admit.
+Admitted.
 
 Lemma exec_seq_sv_subst lseq: forall ctx (hrs hrs_old hrs': ristate) (sis: sistate) (si: fpasv) r
   (*(REG_EQ: eval_osv ctx (hrs (fst r)) = eval_osv ctx (sis (fst r)))*)
-  (ROK: ris_ok ctx hrs)
-  (RR: ris_refines ctx hrs sis)
+  (ROK: ris_ok ctx hrs_old)
+  (RR: ris_refines ctx hrs_old sis)
   (* XXX t0 ! r0 = Some sv1
 H0 : (build_alive (ext (exec_seq (seq csi) si_empty))
      (Regset.elements (outputs csi))) ! r0 = Some sv2*)
-  (RRNAMEME: forall r, eval_osv ctx (hrs r) = eval_sval ctx (sv_subst (si_smem sis) sis (ext si r)))
+  (RSUBST: forall r, eval_osv ctx (hrs r) = eval_sval ctx (sv_subst (si_smem sis) sis (ext si r)))
   (RINIT: ris_input_init hrs = true)
   (EXSEQ_R: exec_seq_ref hrs hrs_old lseq = Some hrs')
   (INCL: incl (ok_rsval hrs') (ok_rsval hrs)),
   eval_osv ctx (hrs' r) = eval_sval ctx (sv_subst (si_smem sis) sis (ext (exec_seq lseq si) r)).
 Proof.
-Admitted.
-(*
   induction lseq; simpl; intros; inv RR.
-  - inv EXSEQ_R.
-    unfold eval_osv; intros; autodestruct.
-    + autodestruct; eauto.
-      rewrite <- ALIVE_EQ0; congruence.
-    + unfold ris_sreg_get. rewrite RINIT.
-      autodestruct.
+  - inv EXSEQ_R; eauto.
   - generalize EXSEQ_R; clear EXSEQ_R; repeat autodestruct.
     intros; subst.
-    exploit hrs_set_ival_correct; eauto.
+    (*exploit hrs_set_ival_correct; eauto.*)
     exploit hrs_set_ival_preserv_rinit; eauto.
     apply hrs_set_ival_incl in EQ as INCL'.
     apply incl_tran with (l:=(ok_rsval hrs')) in INCL'; auto.
-    intros RINIT' (ROK' & RR'). inv RR'.
-    erewrite IHlseq; eauto.
-    destruct (Pos.eq_dec r0 r); subst; simpl.
-    { 
-      destruct i; simpl; unfold ir_subst.
-      { autodestruct.
-        - admit.
-        - unfold ext. rewrite si_gss.
-
-      { 
-      destruct (exec_seq' lseq r) eqn:HEXSEQ.
-      { assert (HTODO: hrs' r = Some s). admit.
-        autodestruct; simpl in *; intros FINPUT.
-        { generalize EQ; clear EQ; autodestruct.
-          unfold hrs_get_ir, ris_sreg_set.
-          rewrite FINPUT.
-          intros H0 H1.
-          inv H0. inv H1.
-
-      (* exec_seq_ref preserve 
-      rewrite <- REG_EQ0; intuition.
-      2: {
-    + intros. destruct (Pos.eq_dec p r1); subst.
-      * exploit exec_seq_sv_subst_step; eauto.
-        { admit. }
-        intros. rewrite H.
-    intros TODO.
-
-    intros. destruct (Pos.eq_dec r0 r2); subst; unfold ext.
-    + rewrite si_gss.
-      { destruct i; simpl in *.
-        * generalize EQ; clear EQ; autodestruct.
-          unfold ris_sreg_set, ris_sreg_get, hrs_get_ir, ir_subst; intros.
-          inv EQ0; simpl. rewrite PTree.gss.
-          autodestruct. simpl in *.
-          - inv EQ; simpl.
-      admit.
-      (*destruct i; simpl; unfold ir_subst, rop_subst.*)
-      (** autodestruct; simpl.*)
-(*+ rewrite si_gso; auto.*)*)*)
+    intros RINIT'.
+    (*intros RINIT' (ROK' & RR'). inv RR'.*)
+    eapply IHlseq with (hrs:=r1); eauto.
+    clear r; intros r.
+    eapply substitution_rule_1; eauto.
+Qed.
 
 Lemma build_liveness_ptree_reg_eq loutputs: forall ctx (hrs: ristate) hrs' sis lseq r sv1 sv2
   (GETR: hrs'!r = sv1)
