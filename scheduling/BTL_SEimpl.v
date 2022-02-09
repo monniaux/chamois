@@ -933,7 +933,7 @@ Proof.
       * eapply OK_SREG in EQ; eauto.
 Qed.
 
-Lemma hrs_set_sv_preserv_rinitr r sv hrs b:
+Lemma hrs_set_sv_preserv_rinit r sv hrs b:
   WHEN hrs_set_sv r sv hrs ~> hrs' THEN
   ris_input_init hrs = b -> ris_input_init hrs' = b.
 Proof.
@@ -954,7 +954,7 @@ Proof.
   wlp_simplify; inv H; econstructor; simpl; eauto.
 Qed.
 
-Lemma hrs_set_rsv_preserv_rinitr r lir rsv hrs b:
+Lemma hrs_set_rsv_preserv_rinit r lir rsv hrs b:
   WHEN hrs_set_rsv r lir rsv hrs ~> hrs' THEN
   ris_input_init hrs = b -> ris_input_init hrs' = b.
 Proof.
@@ -1081,7 +1081,7 @@ Definition hrexec_store chunk addr args src hrs: ?? ristate :=
   DO hm <~ hSstore hrs chunk addr hargs hsrc;;
   RET (rset_smem hm hrs).
 
-Lemma hrexec_store_preserv_rinitr chunk addr args src hrs b:
+Lemma hrexec_store_preserv_rinit chunk addr args src hrs b:
   WHEN hrexec_store chunk addr args src hrs ~> hrs' THEN
   ris_input_init hrs = b ->
   ris_input_init hrs' = b.
@@ -1394,7 +1394,7 @@ Lemma hrexec_rec_correct1 ctx ib:
   (EXEC: sexec_rec ib sis k = st)
   (SOUT: get_soutcome ctx st = Some (sout lsis sfv))
   (SOK: sis_ok ctx lsis)
-  (INIT: ris_input_init hrs = true),
+  (RINIT: ris_input_init hrs = true),
   WHEN hrexec_rec ib hrs rk ~> rst THEN
   rst_refines true ctx rst st.
 Proof.
@@ -1408,16 +1408,16 @@ Proof.
     + generalize EQ; clear EQ; unfold sexec_op.
       autodestruct; intros. inv EQ0. apply H; auto.
       unfold root_apply. rewrite <- lmap_sv_last_subst, EQ. reflexivity.
-    + wlp_exploit hrs_set_rsv_preserv_rinitr.
+    + wlp_exploit hrs_set_rsv_preserv_rinit.
   - (* Bload *)
     intros; eapply CONT with (hrs:=exta); eauto.
     + generalize EQ; clear EQ; unfold sexec_load.
       autodestruct; intros. inv EQ0. apply H; auto.
       unfold root_apply. rewrite <- lmap_sv_last_subst, EQ. reflexivity.
-    + wlp_exploit hrs_set_rsv_preserv_rinitr.
+    + wlp_exploit hrs_set_rsv_preserv_rinit.
   - (* Bstore *)
     intros; eapply CONT; eauto.
-    wlp_exploit hrexec_store_preserv_rinitr.
+    wlp_exploit hrexec_store_preserv_rinit.
   - (* Bseq *)
     eapply IHib1. 3-8: eauto.
     + simpl. eapply sexec_rec_okpreserv; eauto.
@@ -1441,7 +1441,7 @@ Lemma hrexec_correct1 ctx ib sis sfv sinit hrinit
   (SOUT: get_soutcome ctx (sexec ib sinit) = Some (sout sis sfv))
   (SOK: sis_ok ctx sis)
   (RR: ris_refines ctx hrinit sinit)
-  (INIT: ris_input_init hrinit = true):
+  (RINIT: ris_input_init hrinit = true):
   WHEN hrexec ib hrinit ~> rst THEN
   rst_refines true ctx rst (sexec ib sinit).
 Proof.
@@ -1495,7 +1495,7 @@ Lemma hrexec_rec_correct2 ctx ib:
   WHEN hrexec_rec ib hrs rk ~> rst THEN forall
   (ROUT: get_routcome ctx rst = Some (rout lhrs rfv))
   (ROK: ris_ok ctx lhrs)
-  (INIT: ris_input_init hrs = false),
+  (RINIT: ris_input_init hrs = false),
   rst_refines false ctx rst (sexec_rec ib sis k).
 Proof.
   induction ib; simpl; intros; wlp_simplify; eauto.
@@ -1510,7 +1510,7 @@ Proof.
     + intros; eapply CONT; eauto.
       * eapply H; eauto.
         unfold root_apply. rewrite <- lmap_sv_last_subst, EQ. reflexivity.
-      * wlp_exploit hrs_set_rsv_preserv_rinitr.
+      * wlp_exploit hrs_set_rsv_preserv_rinit.
     + wlp_exploit hrs_set_rsv_lmap_nofail.
       exploit hrs_ok_op_okpreserv; eauto.
       rewrite <- lmap_sv_last_subst; auto.
@@ -1520,7 +1520,7 @@ Proof.
     + intros; eapply CONT; eauto.
       * eapply H; eauto.
         unfold root_apply. rewrite <- lmap_sv_last_subst, EQ. reflexivity.
-      * wlp_exploit hrs_set_rsv_preserv_rinitr.
+      * wlp_exploit hrs_set_rsv_preserv_rinit.
     + wlp_exploit hrs_set_rsv_lmap_nofail.
       exploit hrs_ok_load_okpreserv; eauto.
       rewrite <- lmap_sv_last_subst; auto.
@@ -1530,7 +1530,7 @@ Proof.
     + intros; eapply CONT; eauto.
       * eapply H; eauto.
         rewrite EQ, EQ0. reflexivity.
-      * wlp_exploit hrexec_store_preserv_rinitr.
+      * wlp_exploit hrexec_store_preserv_rinit.
     + wlp_exploit hrexec_store_nofail.
       exploit hrs_ok_store_okpreserv; eauto.
     + wlp_exploit hrexec_store_lmap_nofail.
@@ -1580,13 +1580,13 @@ Definition hrs_set_ival (hrs: ristate) (r: reg) (iv: ival): ?? ristate :=
   | Iop rop args => hrs_set_rsv r args rop hrs
   end.
 
-Lemma hrs_set_ival_preserv_rinitr hrs r iv:
+Lemma hrs_set_ival_preserv_rinit hrs r iv:
   WHEN hrs_set_ival hrs r iv ~> hrs' THEN
   hrs.(ris_input_init) = hrs'.(ris_input_init).
 Proof.
   unfold hrs_set_ival; destruct iv; wlp_simplify.
-  exploit hrs_set_sv_preserv_rinitr; eauto.
-  exploit hrs_set_rsv_preserv_rinitr; eauto.
+  exploit hrs_set_sv_preserv_rinit; eauto.
+  exploit hrs_set_rsv_preserv_rinit; eauto.
 Qed.
 
 Lemma hrs_set_ival_preserv_smem hrs r iv:
@@ -1628,12 +1628,12 @@ Fixpoint exec_seq_imp (hrs: ristate) (l: list (reg*ival)): ?? ristate :=
       hrs_set_ival hrs' r iv
   end.
 
-Lemma exec_seq_imp_preserv_rinitr l: forall hrs,
+Lemma exec_seq_imp_preserv_rinit l: forall hrs,
   WHEN exec_seq_imp hrs l ~> hrs' THEN
   hrs.(ris_input_init) = hrs'.(ris_input_init).
 Proof.
   induction l; wlp_simplify.
-  inv H. exploit hrs_set_ival_preserv_rinitr; eauto.
+  inv H. exploit hrs_set_ival_preserv_rinit; eauto.
 Qed.
 
 Lemma exec_seq_imp_preserv_smem l: forall hrs,
@@ -1659,7 +1659,7 @@ Qed.
 
 Lemma exec_seq_imp_correct lseq: forall ctx hrs sis r sv
   (RR: ris_refines ctx hrs sis)
-  (RINPUT: ris_input_init hrs = true),
+  (RINIT: ris_input_init hrs = true),
   WHEN exec_seq_imp hrs lseq ~> hrs' THEN
   (exec_seq lseq si_empty) r = Some sv -> hrs' r = Some sv.
 Proof.
@@ -1790,7 +1790,7 @@ Admitted. (*
         { intros GETR'; rewrite GETR'.
         inv GETR; simpl.
     wlp_exploit exec_seq_imp_preserv; intro ROK'.
-    wlp_exploit exec_seq_imp_preserv_rinitr; intro RINIT'.
+    wlp_exploit exec_seq_imp_preserv_rinit; intro RINIT'.
     
     instantiate (1:=exec_sis).
     intros SEVAL; rewrite SEVAL. unfold eval_osv.
@@ -2069,7 +2069,7 @@ Lemma ris_source_sis_source ctx (csi: csasv):
 Proof.
 Admitted. (*
   unfold ris_source, ris_empty; wlp_simplify.
-  2: rewrite <- exec_seq_imp_preserv_rinitr; eauto; simpl; trivial.
+  2: rewrite <- exec_seq_imp_preserv_rinit; eauto; simpl; trivial.
   split.
   - split; intros OK; inv OK; repeat econstructor; simpl in *; eauto.
     + exploit exec_seq_imp_preserv_smem; eauto.
@@ -2080,7 +2080,7 @@ Admitted. (*
     intros; rewrite <- H. simpl; auto.
   - intros ROK; inv ROK; split; unfold ris_sreg_get;
     simpl; autodestruct; try discriminate.
-    exploit exec_seq_imp_preserv_rinitr; eauto.
+    exploit exec_seq_imp_preserv_rinit; eauto.
     autodestruct; simpl; congruence.
   - intros ROK; inv ROK; unfold ris_sreg_get; simpl; intros; auto.
     autodestruct.
@@ -2096,7 +2096,7 @@ Record tr_hrs_coherent ctx (hrs: ristate) (sis: sistate) (si: fpasv) : Prop := {
   RR: ris_refines ctx hrs (tr_sis sis si) }.
 
 Theorem tr_hrs_single_correct ctx hrs sis csi
-  (INIT1: ris_input_init hrs = true)
+  (RINTI: ris_input_init hrs = true)
   (SOK1: sis_ok ctx sis)
   (RR1: ris_refines ctx hrs sis)
   :WHEN tr_hrs_single hrs csi ~> hrs' THEN
@@ -2107,7 +2107,7 @@ Admitted.
   (*
   wlp_simplify; inversion SOK1; inversion RR1; subst.
   apply OK_EQUIV in SOK1 as ROK1. unfold ris_input_false, ris_sreg_set.
-  exploit exec_seq_imp_preserv_rinitr; eauto; intros INIT2.
+  exploit exec_seq_imp_preserv_rinit; eauto; intros INIT2.
   econstructor; simpl.
   - unfold ris_sreg_get, si_apply; simpl.
     intros r; autodestruct; intros GETR _.
@@ -2176,7 +2176,7 @@ Proof.
 Qed.
 
 Lemma combine_sis_ris_none ctx (siL siR si: fpasv) hrsL hrsR sis r
-  (INIT_R: ris_input_init hrsR = false)
+  (RINIT_R: ris_input_init hrsR = false)
   (ROKR: ris_ok ctx hrsR)
   (ROKL: ris_ok ctx (ris_input_false hrsL))
   (ALIVE_EQ_R: ris_ok ctx hrsR ->
@@ -2197,12 +2197,12 @@ Proof.
   replace (ris_input_false hrsL r) with ((ris_sreg hrsL)!r) in TRHNL by
   ( unfold ris_sreg_get, ris_input_false; simpl; autodestruct).
   replace (hrsR r) with ((ris_sreg hrsR)!r) in TRHNR
-  by (unfold ris_sreg_get; rewrite INIT_R; autodestruct).
+  by (unfold ris_sreg_get; rewrite RINIT_R; autodestruct).
   exploit PTree.gcombine_imp_mostdef_none; eauto.
 Qed.
 
 Lemma combine_ris_sis_none (siL siR si: fpasv) (hrsR hrsL: ristate) r
-  (INIT_R: ris_input_init hrsR = false)
+  (RINIT_R: ris_input_init hrsR = false)
   (ALIVE_R : forall r : positive, hrsR r = None -> siR r = None)
   (ALIVE_L : forall r : positive, ris_input_false hrsL r = None -> siL r = None)
   (UNION2SI: union2_si siL siR = Some si)
@@ -2213,7 +2213,7 @@ Proof.
   wlp_simplify. exploit PTree.gcombine_imp_mostdef_none_rev; eauto; intros (HNL & HNR).
   specialize ALIVE_R with r; specialize ALIVE_L with r; unfold si_apply in *.
   replace (hrsR r) with ((ris_sreg hrsR)!r) in ALIVE_R by
-  (unfold ris_sreg_get; rewrite HNR, INIT_R; auto).
+  (unfold ris_sreg_get; rewrite HNR, RINIT_R; auto).
   replace (ris_input_false hrsL r) with ((ris_sreg hrsL)!r) in ALIVE_L by
   ( unfold ris_sreg_get, ris_input_false; simpl; rewrite HNL; auto).
   apply ALIVE_R in HNR; apply ALIVE_L in HNL.
@@ -2223,13 +2223,13 @@ Proof.
 Qed.
 
 Lemma combine_imp_ok_exists_r (hrsR: ristate) (siR: fpasv) r s
-  (INIT_R: ris_input_init hrsR = false)
+  (RINIT_R: ris_input_init hrsR = false)
   (SIR: siR ! r = Some s)
   (ALIVE_R: forall r, hrsR r = None -> siR r = None)
   :exists sv, hrsR r = Some sv.
 Proof.
   unfold ris_sreg_get. autodestruct. eauto.
-  intros. exploit ALIVE_R; unfold ris_sreg_get; rewrite INIT_R.
+  intros. exploit ALIVE_R; unfold ris_sreg_get; rewrite RINIT_R.
   - rewrite EQ; auto.
   - unfold si_apply; congruence. 
 Qed.
@@ -2248,7 +2248,7 @@ Qed.
 
 Lemma combine_imp_eval_eq ctx (siL siR si: fpasv) (hrsL hrsR: ristate) sis r s1 s2
   (SIR: si ! r = Some s1)
-  (INIT_R: ris_input_init hrsR = false)
+  (RINIT_R: ris_input_init hrsR = false)
   (TRCR: tr_hrs_coherent ctx hrsR sis siR)
   (TRCL: tr_hrs_coherent ctx (ris_input_false hrsL) sis siL)
   (UNION2SI : union2_si siL siR = Some si)
@@ -2269,14 +2269,14 @@ Proof.
     intros; subst; auto.
   exploit (combine_imp_ok_exists_r hrsR siR); eauto. intros (svR & HSR).
   assert (HSRT: (ris_sreg hrsR)!r=Some svR) by
-  ( generalize HSR; clear HSR; unfold ris_sreg_get; simpl; rewrite INIT_R; autodestruct).
+  ( generalize HSR; clear HSR; unfold ris_sreg_get; simpl; rewrite RINIT_R; autodestruct).
   eapply REG0; eauto. exploit PTree.gcombine_imp_mostdef_or_ok; eauto.
   intros; subst; auto.
 Qed.
 
 Theorem tr_sreg_union_correct ctx hrsL hrsR sis (siL siR si: fpasv)
   (SOK: sis_ok ctx sis)
-  (INIT_R: ris_input_init hrsR = false)
+  (RINIT_R: ris_input_init hrsR = false)
   (TRCR: tr_hrs_coherent ctx hrsR sis siR)
   (TRCL: tr_hrs_coherent ctx (ris_input_false hrsL) sis siL)
   (COMBINE: union2_si siL siR = Some si)
@@ -2293,10 +2293,10 @@ Proof.
   constructor; auto.
   - intros; eapply combine_ris_sis_none; eauto.
     generalize H; clear H; unfold ris_tr_update, ris_sreg_get; simpl.
-    rewrite INIT_R; autodestruct.
+    rewrite RINIT_R; autodestruct.
   - intros; eapply combine_imp_eval_eq; eauto.
     generalize H; clear H; unfold ris_tr_update, ris_sreg_get; simpl.
-    rewrite INIT_R; autodestruct.
+    rewrite RINIT_R; autodestruct.
   - constructor.
     + split; [| rewrite ok_tr_sis; auto ]. intros TRSOK.
       rewrite OK_EQUIV in SOKR; rewrite OK_EQUIV0 in SOKL; inv SOKR; inv SOKL.
@@ -2305,13 +2305,13 @@ Proof.
       rewrite <- OK_EQUIV, ok_tr_sis; auto.
     + intros _.
       split; unfold ris_sreg_set, ris_sreg_get; simpl;
-      rewrite INIT_R; autodestruct; intros SIR _.
+      rewrite RINIT_R; autodestruct; intros SIR _.
       * exploit combine_ris_sis_none; eauto.
         intros; rewrite H; reflexivity.
       * autodestruct; exploit combine_sis_ris_none; eauto; congruence.  
     + intros ROKLR.
       unfold ris_sreg_set, ris_sreg_get; simpl;
-      rewrite INIT_R; intros; repeat autodestruct.
+      rewrite RINIT_R; intros; repeat autodestruct.
       * unfold eval_osv.
         intros. eapply combine_imp_eval_eq; eauto.
       * intros; exploit combine_sis_ris_none; eauto; congruence.
@@ -2366,7 +2366,7 @@ Qed.
 
 Theorem tr_hrs_rec_correct' csi: forall ctx si hrs sis
   (UNION: fpa_eq (siof csi) si)
-  (INPUT: ris_input_init hrs = true)
+  (RINIT: ris_input_init hrs = true)
   (SOK: sis_ok (bcctx1 ctx) sis)
   (RR: ris_refines (bcctx1 ctx) hrs sis),
   WHEN tr_hrs_single hrs csi ~> hrs' THEN forall
@@ -2396,7 +2396,7 @@ Hint Resolve tr_hrs_coherent_csi_si_empty: core.
 
 Theorem tr_hrs_rec_correct lcsi: forall ctx si hrs sis
   (UNION: union_si lcsi = Some si)
-  (INPUT: ris_input_init hrs = true)
+  (RINIT: ris_input_init hrs = true)
   (SOK: sis_ok (bcctx1 ctx) sis)
   (RR: ris_refines (bcctx1 ctx) hrs sis),
   WHEN tr_hrs_rec hrs lcsi ~> hrs' THEN forall
@@ -2541,7 +2541,7 @@ Lemma ris_source_init (rsvals: list sval):
   WHEN ris_source si ~> rsrc THEN
   ris_input_init rsrc = true.
 Proof.
-  wlp_simplify. exploit exec_seq_imp_preserv_rinitr; eauto.
+  wlp_simplify. exploit exec_seq_imp_preserv_rinit; eauto.
 Qed.
 Global Opaque ris_source.
 

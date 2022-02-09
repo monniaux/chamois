@@ -720,17 +720,35 @@ Proof.
     apply lsv_in_ref_correct; auto.
 Qed.
 
-Definition hrs_get_ir hrs ir: option sval :=
-  if force_input ir then Some (fSinput ir) else
+Definition hrs_get_ir hrs hrs_old ir: option sval :=
+  if force_input ir then ris_sreg_get hrs_old (regof ir) else
   ris_sreg_get hrs (regof ir).
 
-Definition hrs_set_ival (hrs: ristate) (r: reg) (iv: ival): option ristate :=
+Definition hrs_set_ival (hrs hrs_old: ristate) (r: reg) (iv: ival): option ristate :=
   match iv with
   | Ireg ir =>
-      SOME sv <- hrs_get_ir hrs ir IN
+      SOME sv <- hrs_get_ir hrs hrs_old ir IN
       Some (ris_sreg_set hrs (PTree.set r sv (ris_sreg hrs)))
   | Iop rop args => None (* XXX *)
   end.
+
+Lemma hrs_set_ival_preserv_rinit (hrs hrs': ristate) (r: reg) (iv: ival)
+  (RINIT: ris_input_init hrs = true)
+  (SIVAL: hrs_set_ival hrs r iv = Some hrs')
+  :ris_input_init hrs' = true.
+Proof.
+Admitted.
+
+Lemma hrs_set_ival_incl (hrs hrs': ristate) (r: reg) (iv: ival)
+  (SIVAL: hrs_set_ival hrs r iv = Some hrs')
+  :incl (ok_rsval hrs) (ok_rsval hrs').
+Proof.
+  destruct iv; simpl in SIVAL.
+  - generalize SIVAL; clear SIVAL; autodestruct.
+    unfold hrs_get_ir; autodestruct; intros FINPUT H0 H1;
+    inv H0; inv H1; simpl; apply incl_refl.
+  - admit.
+Admitted.
 
 Lemma hrs_set_ival_correct ctx (hrs hrs': ristate) sis r iv
   (ROK: ris_ok ctx hrs)
@@ -766,12 +784,12 @@ Proof.
   - admit.
 Admitted.
 
-Fixpoint exec_seq_ref (hrs: ristate) (l: list (reg*ival)): option ristate :=
+Fixpoint exec_seq_ref (hrs hrs_old: ristate) (l: list (reg*ival)): option ristate :=
   match l with
   | nil => Some hrs
   | (r,iv)::l =>
-      SOME hrs' <- hrs_set_ival hrs r iv IN
-      exec_seq_ref hrs' l
+      SOME hrs' <- hrs_set_ival hrs hrs_old r iv IN
+      exec_seq_ref hrs' hrs_old l
   end.
 
 Fixpoint build_liveness_ptree (loutputs: list reg) (hrs: ristate): option (PTree.t sval) :=
@@ -834,7 +852,6 @@ H0 : (build_alive (ext (exec_seq (seq csi) si_empty))
   (INCL: incl (ok_rsval hrs') (ok_rsval hrs)),
   eval_osv ctx (hrs' r) = eval_sval ctx (sv_subst (si_smem sis) sis (ext (exec_seq' lseq) r)).
 Proof.
-Admitted. (*
   induction lseq; simpl; intros; inv RR.
   - inv EXSEQ_R.
     unfold eval_osv; intros; autodestruct.
@@ -845,15 +862,17 @@ Admitted. (*
   - generalize EXSEQ_R; clear EXSEQ_R; repeat autodestruct.
     intros; subst.
     exploit hrs_set_ival_correct; eauto.
-    intros (ROK' & RR'). inv RR'.
+    exploit hrs_set_ival_preserv_rinit; eauto.
+    apply hrs_set_ival_incl in EQ as INCL'.
+    apply incl_tran with (l:=(ok_rsval hrs')) in INCL'; auto.
+    intros RINIT' (ROK' & RR'). inv RR'.
     erewrite IHlseq; eauto.
     destruct (Pos.eq_dec r0 r); subst; simpl.
-    (*destruct (Pos.eq_dec r0 r), i; subst; simpl.*)
     { 
       destruct i; simpl; unfold ir_subst.
       { autodestruct.
-        { unfold ext.
-          { fold
+        - admit.
+        - unfold ext. rewrite si_gss.
 
       { 
       destruct (exec_seq' lseq r) eqn:HEXSEQ.
