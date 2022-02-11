@@ -742,7 +742,7 @@ Nondetfunction gen_fmaf args :=
   | _ => None
   end.
 
-Require FPDivision32.
+Require FPDivision32 FPDivision64.
 
 Definition platform_builtin (b: platform_builtin) (args: exprlist) : option expr :=
   match b with
@@ -756,6 +756,10 @@ Definition platform_builtin (b: platform_builtin) (args: exprlist) : option expr
   | BI_luround_ne => Some (Eop Olonguoffloat_ne args)
   | BI_fp_udiv32 => (match args with
                      | a:::b:::Enil => Some (FPDivision32.fp_divu32 a b)
+                     | _ => None
+                     end)
+  | BI_fp_udiv64 => (match args with
+                     | a:::b:::Enil => Some (FPDivision64.fp_divu64 a b)
                      | _ => None
                      end)
   end.

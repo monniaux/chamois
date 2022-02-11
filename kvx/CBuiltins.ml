@@ -139,6 +139,8 @@ let builtins = {
     (TInt(IULong, []), [TFloat(FDouble, [])], false);
     "__builtin_fp_udiv32",
     (TInt(IUInt, []), [TInt(IUInt, []); TInt(IUInt, [])], false);
+    "__builtin_fp_udiv64",
+    (TInt(IULong, []), [TInt(IULong, []); TInt(IULong, [])], false);
 ]
 }
 
