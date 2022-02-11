@@ -433,19 +433,15 @@ Definition cmpl (c: comparison) (e1 e2: expr) :=
 (** ** Floating-point conversions *)
 
 Definition longoffloat (e: expr) :=
-  if Archi.splitlong then SplitLong.longoffloat e else 
   Eop Olongoffloat (e:::Enil).
 
 Definition longuoffloat (e: expr) :=
-  if Archi.splitlong then SplitLong.longuoffloat e else 
   Eop Olonguoffloat (e:::Enil).
 
 Definition floatoflong (e: expr) := 
-  if Archi.splitlong then SplitLong.floatoflong e else 
   Eop Ofloatoflong (e:::Enil).
 
 Definition floatoflongu (e: expr) := 
-  if Archi.splitlong then SplitLong.floatoflongu e else 
   Eop Ofloatoflongu (e:::Enil).
 
 Definition longofsingle (e: expr) := longoffloat (floatofsingle e).
