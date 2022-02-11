@@ -175,11 +175,10 @@ Record ireg := { force_input: bool; regof:> reg }.
 Definition input (r:reg) := {| force_input := true; regof := r |}.
 Definition last (r:reg) := {| force_input := false; regof := r |}.
 
-Definition ir_subst(subst: reg -> sval) ir: sval :=
+Definition ir_subst (subst: reg -> sval) (ir: ireg): sval :=
   if ir.(force_input) then fSinput ir else subst ir.
 
-Definition ir_subst_opt (subst: reg -> option sval) ir: option sval :=
-  if ir.(force_input) then Some (fSinput ir) else subst ir.
+Definition ir_subst_last (subst: reg -> option sval) (ir: ireg): option sval := subst ir.
 
 (** operations in invariant *)
 Inductive root_op: Type :=

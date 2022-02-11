@@ -984,10 +984,10 @@ Fixpoint lmap_sv {A} (sreg: A -> option sval) (l: list A): option list_sval :=
 
 Lemma lmap_sv_last_subst args: forall sis,
   lmap_sv sis args =
-  lmap_sv (ir_subst_opt sis) (ir_last_of args).
+  lmap_sv (ir_subst_last sis) (ir_last_of args).
 Proof.
   induction args; intros; simpl; auto.
-  unfold last, ir_subst_opt in *; simpl.
+  unfold last, ir_subst_last in *; simpl.
   autodestruct. rewrite IHargs; auto.
 Qed.
 
