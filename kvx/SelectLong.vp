@@ -23,6 +23,7 @@ Require Import OpHelpers.
 Require Import SelectOp SplitLong.
 Require Import ExtValues.
 Require Import DecBoolOps.
+Require FPExtra.
 
 Local Open Scope cminorsel_scope.
 Local Open Scope string_scope.
@@ -448,9 +449,15 @@ Definition longofsingle (e: expr) := longoffloat (floatofsingle e).
 
 Definition longuofsingle (e: expr) := longuoffloat (floatofsingle e).
 
+Definition use_inlined_fp_conversions := true.
+Opaque use_inlined_fp_conversions.
+
 Definition singleoflong (e: expr) := SplitLong.singleoflong e.
 
-Definition singleoflongu (e: expr) := SplitLong.singleoflongu e.
+Definition singleoflongu (e: expr) :=
+  if use_inlined_fp_conversions
+  then FPExtra.e_single_of_longu e
+  else SplitLong.singleoflongu e.
 
 End SELECT.
 

@@ -939,7 +939,10 @@ Qed.
 Theorem eval_singleoflongu: partial_unary_constructor_sound singleoflongu Val.singleoflongu.
 Proof.
   unfold singleoflongu; red; intros.
-  eapply SplitLongproof.eval_singleoflongu; eauto.
+  destruct use_inlined_fp_conversions.
+  - econstructor. split. apply FPExtra.e_single_of_longu_correct.
+    eassumption. rewrite H0. cbn. constructor.
+  - eapply SplitLongproof.eval_singleoflongu; eauto.
 Qed.
 
 End CMCONSTR.
