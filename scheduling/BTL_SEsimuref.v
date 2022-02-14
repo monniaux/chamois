@@ -819,26 +819,6 @@ Qed.
 (* ################################################################## *)
 (* TODO Try a intermediate refinement for invariant application *)
 
-(*
-Fixpoint list_incl_ref l m :=
-  match l with
-  | nil => true
-  | e::l =>
-      if lsv_in_ref e m then list_incl_ref l m
-      else false
-  end.
-
-Lemma list_incl_ref_correct l: forall m,
-  list_incl_ref l m = true ->
-  List.incl l m.
-Proof.
-  induction l; simpl; intros.
-  - apply incl_nil_l.
-  - generalize H; clear H; autodestruct; intros.
-    apply incl_cons; auto.
-    apply lsv_in_ref_correct; auto.
-Qed.
- *)
 Definition ris_ival_set (ris ris_old: ristate) (r: reg) (iv: ival): option ristate :=
   match iv with
   | Ireg ir =>
@@ -928,16 +908,6 @@ Definition tr_ris_single (ris: ristate) (csi: csasv): option ristate :=
   SOME ris' <- exec_seq_ref ris ris csi.(BTL_GluingInvariants.seq) IN
   SOME sreg <- build_alive_ref (Regset.elements csi.(outputs)) ris' IN
   Some (ris_sreg_set ris' sreg).
-
-(* TODO remove
-Lemma exec_seq_gss lseq: forall (si: fpasv) r iv,
-  ext (exec_seq (lseq ++ (r,iv)::nil) si) r = iv_subst (ext (exec_seq lseq si)) iv.
-Proof.
-  induction lseq; simpl; intros.
-  - unfold ext; rewrite si_gss; auto.
-  - autodestruct.
-Qed.
- *)
 
 Ltac destruct_sreg_si_set r r0 :=
   unfold ris_sreg_set, ris_sreg_get, ext in *; simpl;
@@ -1050,16 +1020,7 @@ Proof.
   - apply lsv_in_ref_correct in EQ.
     apply incl_cons; auto. apply incl_refl.
 Qed.
-(*
-Lemma ris_ival_set_tr_sis_ok ctx ris ris_old ris' sis (si: fpasv) r iv
-  (SOK: sis_ok ctx sis)
-  (ROK: ris_ok ctx ris')
-  (SIVAL: ris_ival_set ris ris_old r iv = Some ris')
-  (OK_SUBST: forall sv, In sv (fpa_ok si) -> eval_sval ctx (sv_subst (si_smem sis) sis sv) <> None)
-  :forall sv : sval,
-  In sv (fpa_ok (si_set r (iv_subst (ext si) iv) si)) ->
-  eval_sval ctx (sv_subst (si_smem sis) sis sv) <> None.
-   Proof.*)
+
 Lemma ris_ival_set_tr_sis_ok ctx ris ris_old ris' sis (si: fpasv) r iv
   (SOK: sis_ok ctx sis)
   (ROK_OUT: ris_ok ctx ris')
@@ -1108,36 +1069,15 @@ Proof.
         simpl; unfold root_sapply; rewrite H; reflexivity.
 Qed.
 
-  
-  (*
-Lemma ris_ival_set_In ris ris_old ris' (si: fpasv) sv r iv: forall
-  (SIVAL: ris_ival_set ris ris_old r iv = Some ris')
-  (HIN: In sv (fpa_ok (si_set r (iv_subst (ext si) iv) si))),
-  In sv (ok_rsval ris).
-Proof.
-  destruct iv.
-  - simpl. unfold ris_ir_get; simpl.
-    repeat autodestruct; intros.
-    inv SIVAL.
-    autodestruct; intros. inv SIVAL; simpl.
-    unfold ris_ir_get in EQ. destruct (
-  - intros until iv; repeat autodestruct.
-    intros; subst. eauto.
- *)
 Lemma exec_seq_tr_sis_ok lseq: forall ctx (ris ris_old ris': ristate) (sis: sistate) (si: fpasv)
-  (*(REG_EQ: eval_osv ctx (ris (fst r)) = eval_osv ctx (sis (fst r)))*)
   (SOK: sis_ok ctx sis)
   (ROK: ris_ok ctx ris)
   (ROK_OLD: ris_ok ctx ris_old)
   (RR: ris_refines ctx ris_old sis)
   (NMF: no_more_fail ris = true)
   (MEM_EQ: (ris_smem ris) = (ris_smem ris_old))
-  (* XXX t0 ! r0 = Some sv1
-H0 : (build_alive (ext (exec_seq (seq csi) si_empty))
-     (Regset.elements (outputs csi))) ! r0 = Some sv2*)
   (REG_SUBST: forall r, eval_osv ctx (ris r) = eval_sval ctx (sv_subst (si_smem sis) sis (ext si r)))
   (OK_SUBST: forall sv, In sv (fpa_ok si) -> eval_sval ctx (sv_subst (si_smem sis) sis sv) <> None)
-  (*(RINIT: ris_input_init ris = true)*)
   (EXSEQ_R: exec_seq_ref ris ris_old lseq = Some ris'),
   tr_sis_ok ctx sis (exec_seq lseq si).
 Proof.
@@ -1156,14 +1096,26 @@ Proof.
     + eapply (ris_ival_set_tr_sis_ok ctx ris ris_old r0); eauto.
 Qed.
 
+Lemma exec_seq_preserv_nmf_smem lseq: forall (ris ris_old ris': ristate)
+  (NMF: no_more_fail ris = true)
+  (MEM_EQ: (ris_smem ris) = (ris_smem ris_old))
+  (EXSEQ_R: exec_seq_ref ris ris_old lseq = Some ris'),
+  no_more_fail ris' = true /\ (ris_smem ris) = (ris_smem ris').
+Proof.
+  induction lseq; simpl.
+  - intros; inv EXSEQ_R; auto.
+  - intros until ris';  repeat autodestruct; intros; subst.
+    apply ris_ival_set_preserv_smem in EQ as MEM_EQ'; auto.
+    apply ris_ival_set_preserv_nmf in EQ as NMF'; auto.
+    rewrite MEM_EQ0, MEM_EQ'.
+    apply (IHlseq r0 ris_old ris'); auto.
+Qed.
+
 Lemma exec_seq_sv_subst lseq: forall ctx (ris ris_old ris': ristate) (sis: sistate) (si: fpasv) r
   (*(REG_EQ: eval_osv ctx (ris (fst r)) = eval_osv ctx (sis (fst r)))*)
   (ROK: ris_ok ctx ris_old)
   (RR: ris_refines ctx ris_old sis)
   (MEM_EQ: (ris_smem ris) = (ris_smem ris_old))
-  (* XXX t0 ! r0 = Some sv1
-H0 : (build_alive (ext (exec_seq (seq csi) si_empty))
-     (Regset.elements (outputs csi))) ! r0 = Some sv2*)
   (REG_SUBST: forall r, eval_osv ctx (ris r) = eval_sval ctx (sv_subst (si_smem sis) sis (ext si r)))
   (RINIT: ris_input_init ris = true)
   (EXSEQ_R: exec_seq_ref ris ris_old lseq = Some ris')
@@ -1213,19 +1165,86 @@ Record tr_ris_coherent ctx (ris: ristate) (sis: sistate) (si: fpasv) : Prop := {
 
 Lemma build_alive_ref_alive_eq lseq loutputs: forall (ris: ristate) hsreg r
   (BA: build_alive_ref loutputs ris = Some hsreg),
-  hsreg!r = None -> (build_alive (ext (exec_seq lseq si_empty)) loutputs)!r = None.
+  hsreg!r = None <-> (build_alive (ext (exec_seq lseq si_empty)) loutputs)!r = None.
 Proof.
   induction loutputs; simpl; intros.
-  - inv BA; auto.
+  - inv BA; intuition auto.
   - generalize BA; clear BA; repeat autodestruct.
     intros; inv BA.
     destruct (Pos.eq_dec a r); subst; intros.
-    + rewrite PTree.gss in *; congruence.
+    + rewrite !PTree.gss. split; congruence.
+    + rewrite !PTree.gso; eauto.
+Qed.
+
+Lemma substitution_rule_si_empty ctx (ris: ristate) sis r
+  (RR: ris_refines ctx ris sis)
+  (ROK: ris_ok ctx ris)
+  (RINIT: ris_input_init ris = true)
+  :eval_osv ctx (ris r) =
+  eval_sval ctx (sv_subst (si_smem sis) sis (ext si_empty r)).
+Proof.
+  inversion RR; simpl;
+  unfold eval_osv; intros; autodestruct.
+  - autodestruct; eauto.
+    rewrite <- ALIVE_EQ0; congruence.
+  - unfold ris_sreg_get. rewrite RINIT.
+    autodestruct. 
+Qed.
+Hint Resolve substitution_rule_si_empty: core.
+
+Lemma build_alive_ref_nofail1 loutputs: forall ris sreg sreg_subst r sv
+  (BA_REF: build_alive_ref loutputs ris = Some sreg)
+  (BA: (build_alive sreg_subst loutputs) ! r = None)
+  (GETR: sreg ! r = Some sv),
+  False.
+Proof.
+  induction loutputs; simpl.
+  - intros; inv BA_REF; congruence.
+  - intros until sv; repeat autodestruct; intros.
+    inv BA_REF; destruct (Pos.eq_dec a r); subst.
+    + rewrite PTree.gss in *; inv BA.
     + rewrite PTree.gso in *; eauto.
 Qed.
 
+Lemma build_alive_ref_nofail2 loutputs: forall ris sreg sreg_subst r sv
+  (BA_REF: build_alive_ref loutputs ris = Some sreg)
+  (BA: (build_alive (ext sreg_subst) loutputs) ! r = Some sv)
+  (GETR: sreg ! r = None),
+  False.
+Proof.
+  induction loutputs; simpl.
+  - intros; inv BA_REF; congruence.
+  - intros until sv; repeat autodestruct; intros.
+    inv BA_REF; destruct (Pos.eq_dec a r); subst.
+    + rewrite PTree.gss in *; inv GETR.
+    + rewrite PTree.gso in *; eauto.
+Qed.
+
+(*Lemma build_alive_ref_nofail2 loutputs: forall ris sreg sreg_subst r sv*)
+  (*(RINIT: ris_input_init*)
+  (*(BA_REF: (build_alive_ref loutputs ris = Some sreg*)
+           (*/\ sreg ! r = Some sv *)
+           (*/\ (build_alive sreg_subst loutputs) ! r = None)*)
+        (*\/ (build_alive_ref loutputs ris = None*)
+           (*/\ (build_alive sreg_subst loutputs) ! r = Some sv)),*)
+  (*False.*)
+(*Proof.*)
+  (*induction loutputs; simpl.*)
+  (*- intros until sv. intros [[HL1 [HL2 HL3]]|[HR1 HR2]];*)
+    (*try_simplify_someHyps.*)
+  (*- intros; destruct BA_REF as [[HL1 [HL2 HL3]]|[HR1 HR2]];*)
+    (*destruct (Pos.eq_dec a r); subst;*)
+    (*try (rewrite PTree.gss in *; congruence; fail);*)
+    (*[>try (try_simplify_someHyps; rewrite PTree.gso in *; eauto; fail).<]*)
+    (*try (generalize HL1; clear HL1; repeat autodestruct; try_simplify_someHyps;*)
+    (*rewrite PTree.gso in *; eauto).*)
+    (*generalize HR1; clear HR1; repeat autodestruct; try_simplify_someHyps;*)
+    (*rewrite PTree.gss in *.*)
+    (*eapply IHloutputs. left. intuition eauto.k*)
+(*Qed.*)
+
 Theorem tr_ris_single_correct ctx ris ris' sis csi
-  (INIT1: ris_input_init ris = true)
+  (RINIT: ris_input_init ris = true)
   (NMF: no_more_fail ris = true)
   (SOK1: sis_ok ctx sis)
   (RR1: ris_refines ctx ris sis)
@@ -1235,32 +1254,45 @@ Theorem tr_ris_single_correct ctx ris ris' sis csi
 Proof.
   inversion SOK1; inversion RR1; subst.
   apply OK_EQUIV0 in SOK1 as ROK1. unfold ris_input_false, ris_sreg_set.
-  econstructor; simpl.
-  - generalize TR; clear TR; unfold tr_ris_single; repeat autodestruct.
-    unfold ris_sreg_get, si_apply; simpl.
-    intros BA EXSEQ_R H r0; inv H; autodestruct; intros GETR _.
-    eapply build_alive_ref_alive_eq; eauto.
-  - generalize TR; clear TR; unfold tr_ris_single; repeat autodestruct.
-    unfold ris_sreg_get, si_apply; simpl; intros ? ? ? r0 sv1 sv2; autodestruct; intros.
-    inv H; fold (eval_osv ctx (Some sv1)). rewrite <- EQ1.
-    inv TR; simpl in *.
+  generalize TR; clear TR; unfold tr_ris_single; repeat autodestruct.
+  intros BA EXSEQ H; inv H.
+  assert (TRSOK: tr_sis_ok ctx sis csi) by (eapply (exec_seq_tr_sis_ok (seq csi) ctx ris ris r); eauto).
+  constructor; simpl; auto.
+  - unfold ris_sreg_get, si_apply; simpl.
+    intros r0; autodestruct; intros GETR _.
+    erewrite <- build_alive_ref_alive_eq; eauto.
+  - unfold ris_sreg_get, si_apply; simpl; intros r0 sv1 sv2; autodestruct; intros.
+    inv H; fold (eval_osv ctx (Some sv1)). rewrite <- EQ.
     exploit exec_seq_sv_subst; eauto.
-    { instantiate (1:=si_empty); simpl.
-      unfold eval_osv; intros; autodestruct.
-      - autodestruct; eauto.
-        rewrite <- ALIVE_EQ0; congruence.
-      - unfold ris_sreg_get. rewrite INIT1.
-        autodestruct. }
-    intros ?.
+    intros HSUBST_EMPTY.
     eapply build_alive_ref_reg_eq with (ris':=t0); eauto.
-  - generalize TR; clear TR; unfold tr_ris_single; repeat autodestruct.
-    intros BA EXSEQ_R H; inv H. simpl in *.
-    eapply (exec_seq_tr_sis_ok (seq csi) ctx ris ris r); eauto.
-    admit.
-    { simpl.
-      unfold eval_osv; intros; autodestruct.
-      - autodestruct; eauto.
-        rewrite <- ALIVE_EQ0; congruence.
-      - unfold ris_sreg_get. rewrite INIT1.
-        autodestruct. }
-Admitted.
+  - apply exec_seq_preserv_nmf_smem in EXSEQ as PRES; auto.
+    destruct PRES as [NMF' MEM_EQ]. constructor.
+    + set (ris' := {| ris_smem := r;
+                      ris_input_init := false;
+                      no_more_fail := no_more_fail r;
+                      ok_rsval := ok_rsval r;
+                      ris_sreg := t0 |}).
+      assert(OK_TR_HRS: ris_ok ctx ris' <-> ris_ok ctx ris) by
+      ( split; intros OK; inv OK; econstructor; eauto; simpl;
+        rewrite <- MEM_EQ; auto).
+      rewrite OK_TR_HRS, <- OK_EQUIV; eauto.
+      apply ok_tr_sis; auto. 
+    + simpl; rewrite <- MEM_EQ; auto.
+    + intros; unfold ris_sreg_get, tr_sis, siof.
+      exploit (build_alive_ref_alive_eq (seq csi) (Regset.elements (outputs csi))); eauto; simpl.
+      replace (SOME sv <- t0 ! r0 IN Some sv) with (t0 ! r0) by autodestruct.
+      intros ALIVE_EQ; rewrite ALIVE_EQ.
+      split; autodestruct; intros BA1 BA2.
+      exploit build_alive_nofail; eauto;
+      contradiction.
+    + intros; unfold ris_sreg_get, tr_sis, siof; simpl.
+      replace (SOME sv <- t0 ! r0 IN Some sv) with (t0 ! r0) by autodestruct.
+      unfold eval_osv. repeat autodestruct; unfold si_apply; simpl.
+      * exploit (exec_seq_sv_subst (seq csi) ctx ris ris r); eauto.
+        intros HSUBST_EMPTY BA' GETR.
+        exploit build_alive_ref_reg_eq; eauto.
+        unfold eval_osv. rewrite GETR; auto.
+      * intros; exploit build_alive_ref_nofail1; eauto; contradiction.
+      * intros; exploit build_alive_ref_nofail2; eauto; contradiction.
+Qed.
