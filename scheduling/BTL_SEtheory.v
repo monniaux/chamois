@@ -982,15 +982,6 @@ Fixpoint lmap_sv {A} (sreg: A -> option sval) (l: list A): option list_sval :=
      Some (fScons sv lsv)
   end.
 
-Lemma lmap_sv_last_subst args: forall sis,
-  lmap_sv sis args =
-  lmap_sv (ir_subst_last sis) (ir_last_of args).
-Proof.
-  induction args; intros; simpl; auto.
-  unfold last, ir_subst_last in *; simpl.
-  autodestruct. rewrite IHargs; auto.
-Qed.
-
 (** Function to transform a list of builtin args
     reg in a list of symbolic values builtin args, it may fail.
     We use it to traduce the BTL [list (builtin_arg reg)] into a [list (builtin_arg sval)] *)
@@ -1979,6 +1970,19 @@ Proof.
   - autodestruct. intros; eapply op_valid_pointer_eq; eauto.
 Qed.
 
+Definition ir_subst_si (sis: sistate) (si: fpasv) (ir: ireg): option sval :=
+  if ir.(force_input) then sis ir else Some (sv_subst (si_smem sis) sis (ext si ir)).
+
+(*
+Lemma lmap_sv_last_subst args: forall (sis: sistate) (si: fpasv),
+  lmap_sv si args =
+  lmap_sv (ir_subst_si sis si) (ir_last_of args).
+Proof.
+  induction args; intros; simpl; auto.
+  unfold last, ir_subst_si in *; simpl.
+  autodestruct. erewrite IHargs; auto.
+Qed.
+ *)
 (** Transfer an internal state by applying the invariant and updating the pre-condition. 
 *)
 Program Definition tr_sis (sis: sistate) (si: fpasv): sistate :=

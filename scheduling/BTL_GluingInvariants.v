@@ -178,8 +178,6 @@ Definition last (r:reg) := {| force_input := false; regof := r |}.
 Definition ir_subst (subst: reg -> sval) (ir: ireg): sval :=
   if ir.(force_input) then fSinput ir else subst ir.
 
-Definition ir_subst_last (subst: reg -> option sval) (ir: ireg): option sval := subst ir.
-
 (** operations in invariant *)
 Inductive root_op: Type :=
   | Rop (op: operation)
