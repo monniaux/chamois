@@ -919,6 +919,7 @@ Proof.
   intros; inv SIVAL; simpl; auto.
 Qed.
 
+(* TODO useless? *)
 Lemma ris_ival_set_incl (ris ris_old ris': ristate) (r: reg) (iv: ival)
   (SIVAL: ris_ival_set ris ris_old r iv = Some ris')
   :incl (ok_rsval ris) (ok_rsval ris').
@@ -928,6 +929,20 @@ Proof.
   generalize SIVAL; clear SIVAL; repeat autodestruct;
   intros; inv SIVAL; simpl; try apply incl_refl.
   all: apply incl_tl; apply incl_refl.
+Qed.
+
+Lemma ris_ival_set_incl_rev ris ris_old ris' r iv
+  (NMF: no_more_fail ris = true)
+  (SIVAL: ris_ival_set ris ris_old r iv = Some ris')
+  :incl (ok_rsval ris') (ok_rsval ris).
+Proof.
+  destruct iv; simpl in SIVAL;
+  unfold ris_rsv_set, ris_sreg_set in SIVAL;
+  generalize SIVAL; clear SIVAL; repeat autodestruct;
+  intros; inv SIVAL; simpl; try apply incl_refl.
+  - rewrite NMF in EQ; discriminate.
+  - apply lsv_in_ref_correct in EQ.
+    apply incl_cons; auto. apply incl_refl.
 Qed.
 
 Lemma ris_ival_set_preserv_smem (ris ris_old ris': ristate) (r: reg) (iv: ival)
@@ -1067,9 +1082,23 @@ Proof.
   induction lseq; simpl.
   - intros; inv EXSEQ; auto.
   - intros until ris';  repeat autodestruct; intros; subst.
-    apply ris_ival_set_preserv_smem in EQ as MEM_EQ'; auto.
-    apply ris_ival_set_preserv_nmf in EQ as NMF'; auto.
-    rewrite MEM_EQ0, MEM_EQ'.
+    apply ris_ival_set_preserv_smem in EQ as MEM_EQ_OUT; auto.
+    apply ris_ival_set_preserv_nmf in EQ as NMF_OUT; auto.
+    rewrite MEM_EQ0, MEM_EQ_OUT.
+    apply (IHlseq r0 ris_old ris'); auto.
+Qed.
+
+Lemma exec_seq_ref_incl_rev lseq: forall (ris ris_old ris': ristate)
+  (NMF: no_more_fail ris = true)
+  (EXSEQ: exec_seq_ref ris ris_old lseq = Some ris'),
+  incl (ok_rsval ris') (ok_rsval ris).
+Proof.
+  induction lseq; simpl.
+  - intros; inv EXSEQ. apply incl_refl.
+  - intros until ris';  repeat autodestruct; intros; subst.
+    apply ris_ival_set_incl_rev in EQ as INCL; auto.
+    eapply incl_tran with (l:=(ok_rsval ris')); eauto.
+    apply ris_ival_set_preserv_nmf in EQ as NMF_OUT; auto.
     apply (IHlseq r0 ris_old ris'); auto.
 Qed.
 
@@ -1079,8 +1108,8 @@ Lemma exec_seq_sv_subst lseq: forall ctx (ris ris_old ris': ristate) (sis: sista
   (MEM_EQ: (ris_smem ris) = (ris_smem ris_old))
   (REG_SUBST: forall r, eval_osv ctx (ris r) = eval_sval ctx (sv_subst (si_smem sis) sis (ext si r)))
   (RINIT: ris_input_init ris = true)
-  (EXSEQ: exec_seq_ref ris ris_old lseq = Some ris')
-  (INCL: incl (ok_rsval ris') (ok_rsval ris)),
+  (NMF: no_more_fail ris = true)
+  (EXSEQ: exec_seq_ref ris ris_old lseq = Some ris'),
   eval_osv ctx (ris' r) = eval_sval ctx (sv_subst (si_smem sis) sis (ext (exec_seq lseq si) r)).
 Proof.
   induction lseq; simpl; intros; inv RR.
@@ -1088,9 +1117,8 @@ Proof.
   - generalize EXSEQ; clear EXSEQ; repeat autodestruct.
     intros; subst.
     apply (ris_ival_set_preserv_rinit ris ris_old r1) in EQ as ROK_OUT; auto.
+    apply (ris_ival_set_preserv_nmf ris ris_old r1) in EQ as NMF_OUT; auto.
     apply (ris_ival_set_preserv_smem ris ris_old r1) in EQ as MEM_EQ_OUT; auto.
-    apply ris_ival_set_incl in EQ as INCL_OUT.
-    apply incl_tran with (l:=(ok_rsval ris')) in INCL_OUT; auto.
     eapply IHlseq with (ris:=r1); eauto.
     clear r; intros r.
     eapply ris_ival_set_sv_subst; eauto.
@@ -1188,7 +1216,6 @@ Theorem tr_ris_single_correct ctx ris ris' sis csi
   (SOK: sis_ok ctx sis)
   (RR: ris_refines ctx ris sis)
   (TR: tr_ris_single ris csi = Some ris')
-  (INCL: incl (ok_rsval ris') (ok_rsval ris))
   :tr_ris_coherent ctx (ris_input_false ris') sis csi.
 Proof.
   inversion SOK; inversion RR; subst.
@@ -1206,12 +1233,13 @@ Proof.
     intros HSUBST_EMPTY.
     eapply build_alive_ref_sv_subst with (ris':=t0); eauto.
   - apply exec_seq_preserv_nmf_smem in EXSEQ as PRES; auto.
-    destruct PRES as [NMF' MEM_EQ]. constructor.
+    destruct PRES as [NMF_OUT MEM_EQ]. constructor.
     + set (ris' := {| ris_smem := r;
                       ris_input_init := false;
                       no_more_fail := no_more_fail r;
                       ok_rsval := ok_rsval r;
                       ris_sreg := t0 |}).
+      apply (exec_seq_ref_incl_rev (seq csi) ris ris r) in EXSEQ as INCL; auto.
       assert(OK_TR_HRS: ris_ok ctx ris' <-> ris_ok ctx ris) by
       ( split; intros OK; inv OK; econstructor; eauto; simpl;
         rewrite <- MEM_EQ; auto).
@@ -1230,7 +1258,32 @@ Proof.
       unfold eval_osv. repeat autodestruct; unfold si_apply; simpl.
       2,3: intros; exploit build_alive_ref_nofail; eauto; contradiction.
       exploit (exec_seq_sv_subst (seq csi) ctx ris ris r); eauto.
-      intros HSUBST_EMPTY BA' GETR.
+      intros HSUBST_EMPTY BA_OUT GETR.
       exploit build_alive_ref_sv_subst; eauto.
       unfold eval_osv. rewrite GETR; auto.
 Qed.
+
+Definition tr_sreg_union (sreg1 sreg2: PTree.t sval): option (PTree.t sval) :=
+  PTree.combine_mostdef most_defined_sv sreg1 sreg2.
+
+(** ** Updating an hashed refined state by applying the invariant
+       NOTE that unlike in theory, here we use the same function for
+       every final value.
+*)
+
+Fixpoint tr_ris_rec (ris: ristate) (lcsi: list csasv) {struct lcsi}: option ristate :=
+  match lcsi with
+  | nil => SOME ris' <- tr_ris_single ris csi_empty IN Some (ris_input_false ris')
+  | csi :: nil => SOME ris' <- tr_ris_single ris csi IN Some (ris_input_false ris')
+  | csi :: lcsi' =>
+      SOME ris_r <- tr_ris_rec ris lcsi' IN
+      SOME ris_l <- tr_ris_single ris csi IN
+      SOME sreg <- tr_sreg_union (ris_l.(ris_sreg)) (ris_r.(ris_sreg)) IN
+      let ok_rsval_u := ris_l.(ok_rsval) ++ ris_r.(ok_rsval) in
+      Some (ris_tr_update ris_r sreg ok_rsval_u)
+  end.
+
+Definition tr_ris (ris: ristate) (lcsi: list csasv): option ristate :=
+  SOME _ <- if ris_input_init ris then Some tt else None IN
+  SOME ris' <- tr_ris_rec ris lcsi IN
+  Some ris'.
