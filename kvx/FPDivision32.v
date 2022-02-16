@@ -812,23 +812,23 @@ Proof.
       reflexivity.
 Qed.
 
-Definition fp_mods32 a b :=
+Definition fp_mods32z a b :=
   Elet a (Elet (lift b)
     (Elet (fp_modu32 (e_abs (Eletvar (1%nat))) (e_abs (Eletvar (0%nat))))
           (e_ite Tint (Ccomp0 Clt) (Eletvar 2%nat)
                  (e_neg (Eletvar 0%nat)) (Eletvar 0%nat)))).
 
-Theorem fp_mods32_correct :
+Theorem fp_mods32z_correct :
   forall (ge : genv)  (sp: val) cmenv memenv
          (le : letenv) (expr_a expr_b : expr) (a b : int)
          (EVAL_a : eval_expr ge sp cmenv memenv le expr_a (Vint a))
          (EVAL_b : eval_expr ge sp cmenv memenv le expr_b (Vint b))
          (b_nz : (Int.unsigned b > 0)%Z),
-  eval_expr ge sp cmenv memenv le (fp_mods32 expr_a expr_b)
+  eval_expr ge sp cmenv memenv le (fp_mods32z expr_a expr_b)
             (Vint (Int.mods a b)).
 Proof.
   intros.
-  unfold fp_mods32.
+  unfold fp_mods32z.
   Local Opaque fp_modu32.
   repeat (econstructor + apply eval_lift + eassumption).
   apply fp_modu32_correct.
@@ -851,4 +851,33 @@ Proof.
   change (Int.signed Int.zero) with 0%Z.
   repeat rewrite Z.sub_0_r.
   destruct zlt; reflexivity. 
+Qed.
+
+Definition e_msub a b c := Eop Omsub (a ::: b ::: c ::: Enil).
+
+Definition fp_mods32 a b :=
+  Elet a (Elet (lift b)
+    (Elet (fp_divs32 (Eletvar (1%nat)) (Eletvar (0%nat)))
+          (e_msub (Eletvar 2%nat) (Eletvar 1%nat) (Eletvar 0%nat)))).
+
+Theorem fp_mods32_correct :
+  forall (ge : genv)  (sp: val) cmenv memenv
+         (le : letenv) (expr_a expr_b : expr) (a b : int)
+         (EVAL_a : eval_expr ge sp cmenv memenv le expr_a (Vint a))
+         (EVAL_b : eval_expr ge sp cmenv memenv le expr_b (Vint b))
+         (b_nz : (Int.unsigned b > 0)%Z),
+  eval_expr ge sp cmenv memenv le (fp_mods32 expr_a expr_b)
+            (Vint (Int.mods a b)).
+Proof.
+  intros.
+  rewrite Int.mods_divs.
+  unfold fp_mods32.
+  Local Opaque fp_divs32.
+  repeat (econstructor + apply eval_lift + eassumption).
+  { apply fp_divs32_correct;
+    repeat (econstructor + apply eval_lift + eassumption).
+  }
+  cbn.
+  rewrite Int.mul_commut.
+  reflexivity.
 Qed.
