@@ -1973,16 +1973,15 @@ Qed.
 Definition ir_subst_si (sis: sistate) (si: fpasv) (ir: ireg): option sval :=
   if ir.(force_input) then sis ir else Some (sv_subst (si_smem sis) sis (ext si ir)).
 
-(*
-Lemma lmap_sv_last_subst args: forall (sis: sistate) (si: fpasv),
-  lmap_sv si args =
-  lmap_sv (ir_subst_si sis si) (ir_last_of args).
+Lemma lmap_sv_input_subst args: forall (sis: sistate) (si: fpasv),
+  lmap_sv sis args =
+  lmap_sv (ir_subst_si sis si) (ir_input_of args).
 Proof.
   induction args; intros; simpl; auto.
-  unfold last, ir_subst_si in *; simpl.
+  unfold input, ir_subst_si in *; simpl.
   autodestruct. erewrite IHargs; auto.
 Qed.
- *)
+
 (** Transfer an internal state by applying the invariant and updating the pre-condition. 
 *)
 Program Definition tr_sis (sis: sistate) (si: fpasv): sistate :=

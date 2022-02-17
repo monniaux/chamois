@@ -41,7 +41,7 @@ Record ristate :=
         See [ris_sreg_get] below.
      *)
     ris_input_init: bool;
-    no_more_fail: bool;
+    si_mode: bool;
     ok_rsval: list sval;
     ris_sreg: PTree.t sval
   }.
@@ -57,28 +57,35 @@ Coercion ris_sreg_get: ristate >-> Funclass.
 Definition ris_sreg_set (ris: ristate) (sreg: PTree.t sval): ristate :=
   {| ris_smem := ris_smem ris;
      ris_input_init := ris_input_init ris;
-     no_more_fail := no_more_fail ris;
+     si_mode := si_mode ris;
      ok_rsval := ok_rsval ris;
      ris_sreg := sreg |}.
 
 Definition ris_input_false (ris: ristate): ristate :=
   {| ris_smem := ris.(ris_smem);
      ris_input_init := false;
-     no_more_fail := no_more_fail ris;
+     si_mode := si_mode ris;
+     ok_rsval := ris.(ok_rsval);
+     ris_sreg := ris_sreg ris |}.
+
+Definition ris_si_mode_false (ris: ristate): ristate :=
+  {| ris_smem := ris.(ris_smem);
+     ris_input_init := ris_input_init ris;
+     si_mode := false;
      ok_rsval := ris.(ok_rsval);
      ris_sreg := ris_sreg ris |}.
 
 Definition ris_tr_update (ris: ristate) sreg rsvals: ristate :=
   {| ris_smem := ris.(ris_smem);
      ris_input_init := ris_input_init ris;
-     no_more_fail := no_more_fail ris;
+     si_mode := si_mode ris;
      ok_rsval := rsvals;
      ris_sreg := sreg |}.
 
 Definition rset_smem rm (ris:ristate): ristate :=
   {| ris_smem := rm;
      ris_input_init := ris_input_init ris;
-     no_more_fail := no_more_fail ris;
+     si_mode := si_mode ris;
      ok_rsval := ok_rsval ris;
      ris_sreg := ris_sreg ris |}.
 
@@ -131,7 +138,7 @@ Ltac simplify_ctx :=
 
 Definition ris_empty := {| ris_smem:= fSinit;
                            ris_input_init:=true;
-                           no_more_fail:=false;
+                           si_mode:=false;
                            ok_rsval := nil;
                            ris_sreg := PTree.empty _ |}.
 
@@ -208,7 +215,7 @@ Local Hint Resolve ris_refines_ok: core.
 Lemma ris_sreg_set_access (ris: ristate) (sreg: PTree.t sval) r smem rsval:
   {| ris_smem := smem;
      ris_input_init := ris_input_init ris;
-     no_more_fail := no_more_fail ris;
+     si_mode := si_mode ris;
      ok_rsval := rsval;
      ris_sreg := sreg |} r =
   ris_sreg_set ris sreg r.
@@ -721,8 +728,8 @@ Lemma ris_ir_get_subst ctx ris ris_old sis (si: fpasv) s ir
 Proof.
   inv RR; generalize GETIR; clear GETIR.
   unfold ris_ir_get, ir_subst.
-  autodestruct; intros FINPUT GETIR;
-  fold (eval_osv ctx (Some s)).
+  repeat autodestruct; intros FINPUT GETIR;
+  fold (eval_osv ctx (Some s)); eauto.
   - rewrite <- GETIR, REG_EQ0; auto; simpl.
     autodestruct; rewrite <- ALIVE_EQ0; auto.
     congruence.
@@ -878,14 +885,14 @@ Definition ris_rsv_set r (args: list ireg) (rsv: root_op)
   (ris ris_old: ristate) : option ristate :=
   SOME sv <- root_rapply rsv args ris ris_old IN
   SOME ok_lsv <- if may_trap rsv args then (
-      if (negb ris.(no_more_fail)) ||| (lsv_in_ref sv (ok_rsval ris)) then
+      if (negb ris.(si_mode)) ||| (lsv_in_ref sv (ok_rsval ris)) then
         Some (sv::(ok_rsval ris)) else None
     ) else (
       Some (ok_rsval ris))
   IN
   Some {| ris_smem := ris.(ris_smem);
           ris_input_init := ris.(ris_input_init);
-          no_more_fail := ris.(no_more_fail);
+          si_mode := ris.(si_mode);
           ok_rsval := ok_lsv;
           ris_sreg:= PTree.set r sv ris.(ris_sreg) |}.
 
@@ -909,9 +916,9 @@ Proof.
 Qed.
 
 Lemma ris_ival_set_preserv_nmf (ris ris_old ris': ristate) (r: reg) (iv: ival)
-  (NMF: no_more_fail ris = true)
+  (SIM: si_mode ris = true)
   (SIVAL: ris_ival_set ris ris_old r iv = Some ris')
-  :no_more_fail ris' = true.
+  :si_mode ris' = true.
 Proof.
   destruct iv; simpl in SIVAL;
   unfold ris_rsv_set in SIVAL;
@@ -932,7 +939,7 @@ Proof.
 Qed.
 
 Lemma ris_ival_set_incl_rev ris ris_old ris' r iv
-  (NMF: no_more_fail ris = true)
+  (SIM: si_mode ris = true)
   (SIVAL: ris_ival_set ris ris_old r iv = Some ris')
   :incl (ok_rsval ris') (ok_rsval ris).
 Proof.
@@ -940,7 +947,7 @@ Proof.
   unfold ris_rsv_set, ris_sreg_set in SIVAL;
   generalize SIVAL; clear SIVAL; repeat autodestruct;
   intros; inv SIVAL; simpl; try apply incl_refl.
-  - rewrite NMF in EQ; discriminate.
+  - rewrite SIM in EQ; discriminate.
   - apply lsv_in_ref_correct in EQ.
     apply incl_cons; auto. apply incl_refl.
 Qed.
@@ -958,7 +965,7 @@ Qed.
 
 Lemma ris_ival_set_preserv_rok ctx (ris ris_old ris': ristate) r iv
   (ROK: ris_ok ctx ris)
-  (NMF: no_more_fail ris = true)
+  (SIM: si_mode ris = true)
   (SIVAL: ris_ival_set ris ris_old r iv = Some ris')
   :ris_ok ctx ris'.
 Proof.
@@ -967,7 +974,7 @@ Proof.
     inv SIVAL; inv ROK; constructor; auto.
   - generalize SIVAL; clear SIVAL; unfold ris_rsv_set;
     repeat autodestruct; intros; inv SIVAL; inv ROK; constructor; auto.
-    + rewrite NMF in EQ; discriminate.
+    + rewrite SIM in EQ; discriminate.
     + simpl; intros sv [CUR|HIN]; auto; subst.
       apply lsv_in_ref_correct in EQ; auto.
 Qed.
@@ -1005,7 +1012,7 @@ Lemma ris_ival_set_tr_sis_ok ctx ris ris_old ris' sis (si: fpasv) r iv
   (ROK_OLD: ris_ok ctx ris_old)
   (RR: ris_refines ctx ris_old sis)
   (MEM_EQ: (ris_smem ris) = (ris_smem ris_old))
-  (NMF: no_more_fail ris = true)
+  (SIM: si_mode ris = true)
   (SIVAL: ris_ival_set ris ris_old r iv = Some ris')
   (REG_SUBST: forall r, eval_osv ctx (ris r) = eval_sval ctx (sv_subst (si_smem sis) sis (ext si r)))
   (OK_SUBST: forall sv, In sv (fpa_ok si) -> eval_sval ctx (sv_subst (si_smem sis) sis sv) <> None)
@@ -1026,7 +1033,7 @@ Proof.
   - inv ROK_OUT; unfold ris_rsv_set, root_rapply; do 2 autodestruct;
     intros; destruct H as [CUR|HIN]; auto; generalize SIVAL; clear SIVAL;
     repeat autodestruct.
-    1,4: rewrite NMF; discriminate.
+    1,4: rewrite SIM; discriminate.
     2,4:
       intros; inv SIVAL;
       eapply ris_lir_get_lmap_sv in EQ0 as LMAP; eauto;
@@ -1054,7 +1061,7 @@ Lemma exec_seq_tr_sis_ok lseq: forall ctx (ris ris_old ris': ristate) (sis: sist
   (ROK: ris_ok ctx ris)
   (ROK_OLD: ris_ok ctx ris_old)
   (RR: ris_refines ctx ris_old sis)
-  (NMF: no_more_fail ris = true)
+  (SIM: si_mode ris = true)
   (MEM_EQ: (ris_smem ris) = (ris_smem ris_old))
   (REG_SUBST: forall r, eval_osv ctx (ris r) = eval_sval ctx (sv_subst (si_smem sis) sis (ext si r)))
   (OK_SUBST: forall sv, In sv (fpa_ok si) -> eval_sval ctx (sv_subst (si_smem sis) sis sv) <> None)
@@ -1066,7 +1073,7 @@ Proof.
   - generalize EXSEQ; clear EXSEQ; repeat autodestruct.
     intros; subst.
     apply (ris_ival_set_preserv_rok ctx ris ris_old r0) in EQ as ROK_OUT; auto.
-    apply (ris_ival_set_preserv_nmf ris ris_old r0) in EQ as NMF_OUT; auto.
+    apply (ris_ival_set_preserv_nmf ris ris_old r0) in EQ as SIM_OUT; auto.
     apply (ris_ival_set_preserv_smem ris ris_old r0) in EQ as MEM_EQ_OUT; auto.
     intros; eapply (IHlseq ctx r0 ris_old ris'); eauto; intros.
     + eapply ris_ival_set_sv_subst in EQ; eauto.
@@ -1074,22 +1081,22 @@ Proof.
 Qed.
 
 Lemma exec_seq_preserv_nmf_smem lseq: forall (ris ris_old ris': ristate)
-  (NMF: no_more_fail ris = true)
+  (SIM: si_mode ris = true)
   (MEM_EQ: (ris_smem ris) = (ris_smem ris_old))
   (EXSEQ: exec_seq_ref ris ris_old lseq = Some ris'),
-  no_more_fail ris' = true /\ (ris_smem ris) = (ris_smem ris').
+  si_mode ris' = true /\ (ris_smem ris) = (ris_smem ris').
 Proof.
   induction lseq; simpl.
   - intros; inv EXSEQ; auto.
   - intros until ris';  repeat autodestruct; intros; subst.
     apply ris_ival_set_preserv_smem in EQ as MEM_EQ_OUT; auto.
-    apply ris_ival_set_preserv_nmf in EQ as NMF_OUT; auto.
+    apply ris_ival_set_preserv_nmf in EQ as SIM_OUT; auto.
     rewrite MEM_EQ0, MEM_EQ_OUT.
     apply (IHlseq r0 ris_old ris'); auto.
 Qed.
 
 Lemma exec_seq_ref_incl_rev lseq: forall (ris ris_old ris': ristate)
-  (NMF: no_more_fail ris = true)
+  (SIM: si_mode ris = true)
   (EXSEQ: exec_seq_ref ris ris_old lseq = Some ris'),
   incl (ok_rsval ris') (ok_rsval ris).
 Proof.
@@ -1098,7 +1105,7 @@ Proof.
   - intros until ris';  repeat autodestruct; intros; subst.
     apply ris_ival_set_incl_rev in EQ as INCL; auto.
     eapply incl_tran with (l:=(ok_rsval ris')); eauto.
-    apply ris_ival_set_preserv_nmf in EQ as NMF_OUT; auto.
+    apply ris_ival_set_preserv_nmf in EQ as SIM_OUT; auto.
     apply (IHlseq r0 ris_old ris'); auto.
 Qed.
 
@@ -1108,7 +1115,7 @@ Lemma exec_seq_sv_subst lseq: forall ctx (ris ris_old ris': ristate) (sis: sista
   (MEM_EQ: (ris_smem ris) = (ris_smem ris_old))
   (REG_SUBST: forall r, eval_osv ctx (ris r) = eval_sval ctx (sv_subst (si_smem sis) sis (ext si r)))
   (RINIT: ris_input_init ris = true)
-  (NMF: no_more_fail ris = true)
+  (SIM: si_mode ris = true)
   (EXSEQ: exec_seq_ref ris ris_old lseq = Some ris'),
   eval_osv ctx (ris' r) = eval_sval ctx (sv_subst (si_smem sis) sis (ext (exec_seq lseq si) r)).
 Proof.
@@ -1117,7 +1124,7 @@ Proof.
   - generalize EXSEQ; clear EXSEQ; repeat autodestruct.
     intros; subst.
     apply (ris_ival_set_preserv_rinit ris ris_old r1) in EQ as ROK_OUT; auto.
-    apply (ris_ival_set_preserv_nmf ris ris_old r1) in EQ as NMF_OUT; auto.
+    apply (ris_ival_set_preserv_nmf ris ris_old r1) in EQ as SIM_OUT; auto.
     apply (ris_ival_set_preserv_smem ris ris_old r1) in EQ as MEM_EQ_OUT; auto.
     eapply IHlseq with (ris:=r1); eauto.
     clear r; intros r.
@@ -1212,7 +1219,7 @@ Hint Resolve substitution_rule_si_empty: core.
 
 Theorem tr_ris_single_correct ctx ris ris' sis csi
   (RINIT: ris_input_init ris = true)
-  (NMF: no_more_fail ris = true)
+  (SIM: si_mode ris = true)
   (SOK: sis_ok ctx sis)
   (RR: ris_refines ctx ris sis)
   (TR: tr_ris_single ris csi = Some ris')
@@ -1233,10 +1240,10 @@ Proof.
     intros HSUBST_EMPTY.
     eapply build_alive_ref_sv_subst with (ris':=t0); eauto.
   - apply exec_seq_preserv_nmf_smem in EXSEQ as PRES; auto.
-    destruct PRES as [NMF_OUT MEM_EQ]. constructor.
+    destruct PRES as [SIM_OUT MEM_EQ]. constructor.
     + set (ris' := {| ris_smem := r;
                       ris_input_init := false;
-                      no_more_fail := no_more_fail r;
+                      si_mode := si_mode r;
                       ok_rsval := ok_rsval r;
                       ris_sreg := t0 |}).
       apply (exec_seq_ref_incl_rev (seq csi) ris ris r) in EXSEQ as INCL; auto.
@@ -1263,6 +1270,7 @@ Proof.
       unfold eval_osv. rewrite GETR; auto.
 Qed.
 
+(*
 Definition tr_sreg_union (sreg1 sreg2: PTree.t sval): option (PTree.t sval) :=
   PTree.combine_mostdef most_defined_sv sreg1 sreg2.
 
@@ -1287,3 +1295,84 @@ Definition tr_ris (ris: ristate) (lcsi: list csasv): option ristate :=
   SOME _ <- if ris_input_init ris then Some tt else None IN
   SOME ris' <- tr_ris_rec ris lcsi IN
   Some ris'.
+
+Lemma combine_tr_sis_ok_preserv siL siR si
+  (UNION2SI: union2_si siL siR = Some si): forall ctx sis
+  (TRSIS_R : tr_sis_ok ctx sis siR)
+  (TRSIS_L : tr_sis_ok ctx sis siL),
+  tr_sis_ok ctx sis si.
+Proof.
+  unfold tr_sis_ok, union2_si in *.
+  destruct (union2_si_gen siL siR); simpl in *; subst.
+  destruct y as [FPAOK FPAREG].
+  induction (fpa_reg siL) using PTree.tree_ind; induction (fpa_reg siR) using PTree.tree_ind; simpl.
+  all:
+    intros ctx sis A B sv SOK HIN; rewrite FPAOK in HIN;
+    apply in_app_or in HIN; destruct HIN; auto.
+Qed.
+
+Lemma combine_ris_sis_none (siL siR si: fpasv) (hrsR hrsL: ristate) r
+  (RINIT_R: ris_input_init hrsR = false)
+  (ALIVE_R : forall r : positive, hrsR r = None -> siR r = None)
+  (ALIVE_L : forall r : positive, ris_input_false hrsL r = None -> siL r = None)
+  (UNION2SI: union2_si siL siR = Some si)
+  :WHEN PTree.combine_imp_mostdef most_defined_sv_imp (ris_sreg hrsL) (ris_sreg hrsR) ~> sreg THEN
+  sreg ! r = None ->
+  si r = None.
+Proof.
+  wlp_simplify. exploit PTree.gcombine_imp_mostdef_none_rev; eauto; intros (HNL & HNR).
+  specialize ALIVE_R with r; specialize ALIVE_L with r; unfold si_apply in *.
+  replace (hrsR r) with ((ris_sreg hrsR)!r) in ALIVE_R by
+  (unfold ris_sreg_get; rewrite HNR, RINIT_R; auto).
+  replace (ris_input_false hrsL r) with ((ris_sreg hrsL)!r) in ALIVE_L by
+  ( unfold ris_sreg_get, ris_input_false; simpl; rewrite HNL; auto).
+  apply ALIVE_R in HNR; apply ALIVE_L in HNL.
+  unfold union2_si in UNION2SI. destruct (union2_si_gen siL siR); simpl in *; subst.
+  destruct y as [_ COMBINE].
+  exploit PTree.gcombine_mostdef; eauto; rewrite HNL, HNR; simpl; auto.
+Qed.
+
+Theorem tr_sreg_union_correct ctx risL risR sis (siL siR si: fpasv) sreg
+  (SOK: sis_ok ctx sis)
+  (RINIT: ris_input_init risR = false)
+  (TRCR: tr_ris_coherent ctx risR sis siR)
+  (TRCL: tr_ris_coherent ctx (ris_input_false risL) sis siL)
+  (COMBINE: union2_si siL siR = Some si)
+  (TR: tr_sreg_union (ris_sreg risL) (ris_sreg risR) = Some sreg)
+  :tr_ris_coherent ctx (ris_tr_update risR sreg (ok_rsval risL ++ ok_rsval risR)) sis si.
+Proof.
+  inversion TRCR; inversion TRCL.
+  eapply combine_tr_sis_ok_preserv in COMBINE as TRSIS; eauto.
+  unfold tr_sreg_union; wlp_simplify; inversion RR0; subst; inversion RR1; subst.
+  apply (ok_tr_sis ctx sis siR) in SOK as SOKR; auto.
+  apply (ok_tr_sis ctx sis siL) in SOK as SOKL; auto.
+  apply OK_EQUIV0 in SOKR as ROKR.
+  apply OK_EQUIV1 in SOKL as ROKL.
+  constructor; auto.
+  - intros; eapply combine_ris_sis_none; eauto.
+    generalize H; clear H; unfold ris_tr_update, ris_sreg_get; simpl.
+    rewrite RINIT; autodestruct.
+  - intros; eapply combine_imp_eval_eq; eauto.
+    generalize H; clear H; unfold ris_tr_update, ris_sreg_get; simpl.
+    rewrite RINIT; autodestruct.
+  - constructor.
+    + split; [| rewrite ok_tr_sis; auto ]. intros TRSOK.
+      rewrite OK_EQUIV in SOKR; rewrite OK_EQUIV0 in SOKL; inv SOKR; inv SOKL.
+      apply ris_ok_tr_update_app; econstructor; simpl; eauto.
+    + simpl; intros ROKLR; apply MEM_EQ.
+      rewrite <- OK_EQUIV, ok_tr_sis; auto.
+    + intros _.
+      split; unfold ris_sreg_set, ris_sreg_get; simpl;
+      rewrite RINIT; autodestruct; intros SIR _.
+      * exploit combine_ris_sis_none; eauto.
+        intros; rewrite H; reflexivity.
+      * autodestruct; exploit combine_sis_ris_none; eauto; congruence.  
+    + intros ROKLR.
+      unfold ris_sreg_set, ris_sreg_get; simpl;
+      rewrite RINIT; intros; repeat autodestruct.
+      * unfold eval_osv.
+        intros. eapply combine_imp_eval_eq; eauto.
+      * intros; exploit combine_sis_ris_none; eauto; congruence.
+      * intros; exploit combine_ris_sis_none; eauto; congruence.
+Qed.
+   Global Opaque tr_sreg_union.*)

@@ -134,6 +134,12 @@ with smem :=
   | Sstore (sm: smem) (chunk:memory_chunk) (addr:addressing) (lsv:list_sval) (srce: sval) (hid: hashcode)
 .
 
+Definition fst_lsv lsv :=
+  match lsv with
+  | Snil _ => None
+  | Scons sv _ _ => Some sv
+  end.
+
 (** "fake" smart-constructors using an [unknown_hid] instead of the one provided by hash-consing.
 These smart-constructors are those used in the abstract model of symbolic execution.
 They will also appear in the implementation of rewriting rules (in order to avoid hash-consing handling 
@@ -196,10 +202,22 @@ Fixpoint lsvof subst (l: list ireg): list_sval :=
   | ir::l => fScons (ir_subst subst ir) (lsvof subst l)
   end.
 
+Fixpoint ir_input_of args: list ireg :=
+  match args with
+  | nil => nil
+  | r::args => input r :: ir_input_of args
+  end.
+
 Fixpoint ir_last_of args: list ireg :=
   match args with
   | nil => nil
   | r::args => last r :: ir_last_of args
+  end.
+
+Fixpoint ir_reg_of (lir: list ireg): list reg :=
+  match lir with
+  | nil => nil
+  | r::lir => regof r :: ir_reg_of lir
   end.
 
 Definition rop_subst subst (rop: root_op) (lr: list ireg): sval :=
