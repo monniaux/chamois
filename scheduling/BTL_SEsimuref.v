@@ -915,7 +915,7 @@ Proof.
   intros; inv SIVAL; simpl; auto.
 Qed.
 
-Lemma ris_ival_set_preserv_nmf (ris ris_old ris': ristate) (r: reg) (iv: ival)
+Lemma ris_ival_set_preserv_sim (ris ris_old ris': ristate) (r: reg) (iv: ival)
   (SIM: si_mode ris = true)
   (SIVAL: ris_ival_set ris ris_old r iv = Some ris')
   :si_mode ris' = true.
@@ -1000,9 +1000,10 @@ Proof.
   - autodestruct; intros; inv SIVAL.
     destruct_sreg_si_set r r0.
     eapply ris_ir_get_subst; eauto.
-  - unfold ris_rsv_set, root_rapply; repeat autodestruct;
-    intros; inv SIVAL; destruct_sreg_si_set r r0;
-    simpl; erewrite ris_lir_get_subst; eauto; try reflexivity;
+  - unfold ris_rsv_set, root_rapply; repeat autodestruct.
+    3: {
+    intros; inv SIVAL; destruct_sreg_si_set r r0.
+    simpl. erewrite ris_lir_get_subst; eauto. try reflexivity;
     rewrite MEM_EQ, MEM_EQ0; auto.
 Qed.
 
@@ -1056,7 +1057,7 @@ Fixpoint exec_seq_ref (ris ris_old: ristate) (l: list (reg*ival)): option ristat
       exec_seq_ref ris' ris_old l
   end.
 
-Lemma exec_seq_tr_sis_ok lseq: forall ctx (ris ris_old ris': ristate) (sis: sistate) (si: fpasv)
+Lemma exec_seq_ref_tr_sis_ok lseq: forall ctx (ris ris_old ris': ristate) (sis: sistate) (si: fpasv)
   (SOK: sis_ok ctx sis)
   (ROK: ris_ok ctx ris)
   (ROK_OLD: ris_ok ctx ris_old)
@@ -1073,14 +1074,14 @@ Proof.
   - generalize EXSEQ; clear EXSEQ; repeat autodestruct.
     intros; subst.
     apply (ris_ival_set_preserv_rok ctx ris ris_old r0) in EQ as ROK_OUT; auto.
-    apply (ris_ival_set_preserv_nmf ris ris_old r0) in EQ as SIM_OUT; auto.
+    apply (ris_ival_set_preserv_sim ris ris_old r0) in EQ as SIM_OUT; auto.
     apply (ris_ival_set_preserv_smem ris ris_old r0) in EQ as MEM_EQ_OUT; auto.
-    intros; eapply (IHlseq ctx r0 ris_old ris'); eauto; intros.
+    eapply (IHlseq ctx r0 ris_old ris'); eauto; intros.
     + eapply ris_ival_set_sv_subst in EQ; eauto.
     + eapply (ris_ival_set_tr_sis_ok ctx ris ris_old r0); eauto.
 Qed.
 
-Lemma exec_seq_preserv_nmf_smem lseq: forall (ris ris_old ris': ristate)
+Lemma exec_seq_preserv_sim_smem lseq: forall (ris ris_old ris': ristate)
   (SIM: si_mode ris = true)
   (MEM_EQ: (ris_smem ris) = (ris_smem ris_old))
   (EXSEQ: exec_seq_ref ris ris_old lseq = Some ris'),
@@ -1090,7 +1091,7 @@ Proof.
   - intros; inv EXSEQ; auto.
   - intros until ris';  repeat autodestruct; intros; subst.
     apply ris_ival_set_preserv_smem in EQ as MEM_EQ_OUT; auto.
-    apply ris_ival_set_preserv_nmf in EQ as SIM_OUT; auto.
+    apply ris_ival_set_preserv_sim in EQ as SIM_OUT; auto.
     rewrite MEM_EQ0, MEM_EQ_OUT.
     apply (IHlseq r0 ris_old ris'); auto.
 Qed.
@@ -1105,7 +1106,7 @@ Proof.
   - intros until ris';  repeat autodestruct; intros; subst.
     apply ris_ival_set_incl_rev in EQ as INCL; auto.
     eapply incl_tran with (l:=(ok_rsval ris')); eauto.
-    apply ris_ival_set_preserv_nmf in EQ as SIM_OUT; auto.
+    apply ris_ival_set_preserv_sim in EQ as SIM_OUT; auto.
     apply (IHlseq r0 ris_old ris'); auto.
 Qed.
 
@@ -1124,7 +1125,7 @@ Proof.
   - generalize EXSEQ; clear EXSEQ; repeat autodestruct.
     intros; subst.
     apply (ris_ival_set_preserv_rinit ris ris_old r1) in EQ as ROK_OUT; auto.
-    apply (ris_ival_set_preserv_nmf ris ris_old r1) in EQ as SIM_OUT; auto.
+    apply (ris_ival_set_preserv_sim ris ris_old r1) in EQ as SIM_OUT; auto.
     apply (ris_ival_set_preserv_smem ris ris_old r1) in EQ as MEM_EQ_OUT; auto.
     eapply IHlseq with (ris:=r1); eauto.
     clear r; intros r.
@@ -1229,7 +1230,7 @@ Proof.
   apply OK_EQUIV0 in SOK as ROK. unfold ris_input_false, ris_sreg_set.
   generalize TR; clear TR; unfold tr_ris_single; repeat autodestruct.
   intros BA EXSEQ H; inv H.
-  assert (TRSOK: tr_sis_ok ctx sis csi) by (eapply (exec_seq_tr_sis_ok (seq csi) ctx ris ris r); eauto).
+  assert (TRSOK: tr_sis_ok ctx sis csi) by (eapply (exec_seq_ref_tr_sis_ok (seq csi) ctx ris ris r); eauto).
   constructor; simpl; auto.
   - unfold ris_sreg_get, si_apply; simpl.
     intros r0; autodestruct; intros GETR _.
@@ -1239,7 +1240,7 @@ Proof.
     exploit exec_seq_sv_subst; eauto.
     intros HSUBST_EMPTY.
     eapply build_alive_ref_sv_subst with (ris':=t0); eauto.
-  - apply exec_seq_preserv_nmf_smem in EXSEQ as PRES; auto.
+  - apply exec_seq_preserv_sim_smem in EXSEQ as PRES; auto.
     destruct PRES as [SIM_OUT MEM_EQ]. constructor.
     + set (ris' := {| ris_smem := r;
                       ris_input_init := false;
