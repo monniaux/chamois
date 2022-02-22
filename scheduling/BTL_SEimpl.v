@@ -675,6 +675,20 @@ Proof.
         eapply OK_SREG in EQ1; eauto.
 Qed.
 
+Lemma hrs_lir_get_exists_rop ctx lir hrs hrs_old (rop: root_op) sis si:
+  WHEN hrs_lir_get hrs hrs_old lir ~> hrs' THEN forall
+  (ROK_OLD: ris_ok ctx hrs_old)
+  (RR_OLD: ris_refines ctx hrs_old sis),
+  exists sv, rop lir sis si = Some sv.
+Proof.
+  wlp_simplify.
+  destruct (rop lir sis si) eqn:RA.
+  - eexists; eauto.
+  - revert RA; unfold root_sapply.
+    autodestruct; [ autodestruct |].
+    wlp_exploit hrs_lir_get_nofail.
+Qed.
+
 Lemma hrs_lir_get_subst args (hrs hrs_old: ristate)
   :WHEN hrs_lir_get hrs hrs_old args ~> l THEN forall ctx sis (si: fpasv)
   (ROK_OLD: ris_ok ctx hrs_old)
@@ -1557,26 +1571,70 @@ Proof.
     erewrite <- red_PTree_set_ir_sv_subst; eauto.
     unfold ris_sreg_set, ris_sreg_get; reflexivity.
   - rewrite SIM in H1; simpl in H1; inv H1.
-    destruct (rop args sis si) eqn:RA.
-    + exploit hrs_lir_get_subst; eauto; intros LR.
-      remember RA as RA'; clear HeqRA'; revert RA'; unfold root_sapply; autodestruct.
-      intros LMAP HROP; exploit hrs_lir_get_correct; eauto; intros LREQ.
-      exploit root_happly_correct; eauto; intros SEVAL_RHA.
-      exploit simplify_correct; eauto; [ rewrite <- SEVAL_RHA; inv ROK; apply OK_RREG; auto |].
-      intros SR; erewrite <- red_PTree_set_rop_sv_subst; eauto.
+    exploit (hrs_lir_get_exists_rop ctx args hrs hrs_old rop sis si); eauto; intros (sv & ROP).
+    exploit hrs_lir_get_subst; eauto; intros LR.
+    remember ROP as ROP'; clear HeqROP'; revert ROP'; unfold root_sapply; autodestruct.
+    intros LMAP HROP; exploit hrs_lir_get_correct; eauto; intros LREQ.
+    exploit root_happly_correct; eauto; intros SEVAL_RHA.
+    exploit simplify_correct; eauto; [ rewrite <- SEVAL_RHA; inv ROK; apply OK_RREG; auto |].
+    intros SR; erewrite <- red_PTree_set_rop_sv_subst; eauto.
+    unfold ris_sreg_set, ris_sreg_get; reflexivity.
+  - exploit (hrs_lir_get_exists_rop ctx args hrs hrs_old rop sis si); eauto; intros (sv & ROP).
+    exploit hrs_lir_get_subst; eauto; intros LRSUBST.
+    remember ROP as ROP'; clear HeqROP'; revert ROP'; unfold root_sapply; autodestruct.
+    intros LMAP HROP; exploit hrs_lir_get_correct; eauto; intros LREQ.
+    exploit simplify_correct; eauto.
+    + intros RSVE; inversion SOK; eapply may_trap_correct; eauto.
+      rewrite <- LREQ; eapply hrs_lir_get_nofail2; eauto.
+    + intros SR; erewrite <- red_PTree_set_rop_sv_subst; eauto.
       unfold ris_sreg_set, ris_sreg_get; reflexivity.
+Qed.
+
+Lemma hrs_ival_set_tr_sis_ok ctx hrs hrs_old sis (si: fpasv) r iv:
+  WHEN hrs_ival_set hrs hrs_old r iv ~> hrs' THEN forall
+  (SOK: sis_ok ctx sis)
+  (ROK: ris_ok ctx hrs)
+  (ROK_OLD: ris_ok ctx hrs_old)
+  (RR_OLD: ris_refines ctx hrs_old sis)
+  (SIM: si_mode hrs = true)
+  (MEM_EQ: (ris_smem hrs) = (ris_smem hrs_old))
+  (REG_SUBST: forall r, eval_osv ctx (hrs r) =
+    eval_sval ctx (sv_subst (si_smem sis) sis (ext si r)))
+  (OK_SUBST: forall sv, In sv (fpa_ok si) -> eval_sval ctx (sv_subst (si_smem sis) sis sv) <> None),
+  forall sv, In sv (fpa_ok (si_set r (iv_subst (ext si) iv) si)) ->
+  eval_sval ctx (sv_subst (si_smem sis) sis sv) = None -> False.
+Proof.
+  destruct iv; unfold hrs_ival_set; wlp_simplify;
+  inversion RR_OLD; inversion SOK; inversion ROK.
+  - revert H0; revert H1; unfold ir_subst.
+    autodestruct; intros FINPUT H; inv H; simpl.
+    + autodestruct; simpl; try congruence; apply OK_SREG.
+    + destruct (si (regof ir)) eqn:HSI;
+      unfold ext; rewrite HSI.
+      1: destruct (s); try (apply si_wf in HSI; [| intros CONTRA; inv CONTRA ]; eauto; fail).
+      all: simpl; autodestruct; simpl; try congruence; apply OK_SREG.
+  - revert H3; destruct (rop args sis si) eqn:RA.
+    + remember RA as RA'; clear HeqRA'; revert RA'; unfold root_sapply; autodestruct.
+      intros LMAP HROP; exploit hrs_lir_get_correct; eauto; intros LREQ.
+      rewrite SIM in H1; simpl in H1; inv H1. unfold rop_subst.
+      exploit root_happly_correct; eauto; intros SEVAL_RHA.
+      exploit hrs_lir_get_subst; eauto; intros LRSUBST.
+      assert (OK_RHA: eval_sval ctx exta0 <> None) by eauto.
+      rewrite SEVAL_RHA in OK_RHA. revert HROP.
+      autodestruct; intros HR HROP; inv HROP; simpl in *.
+      all: rewrite <- LRSUBST, LREQ; congruence.
     + revert RA; unfold root_sapply.
       autodestruct; [ autodestruct |];
       wlp_exploit hrs_lir_get_nofail.
-  - destruct (rop args sis si) eqn:RA.
-    + exploit hrs_lir_get_subst; eauto; intros LRSUBST.
-      remember RA as RA'; clear HeqRA'; revert RA'; unfold root_sapply; autodestruct.
+  - revert H1; destruct (rop args sis si) eqn:RA.
+    + remember RA as RA'; clear HeqRA'; revert RA'; unfold root_sapply; autodestruct.
       intros LMAP HROP; exploit hrs_lir_get_correct; eauto; intros LREQ.
-      exploit simplify_correct; eauto.
-      * intros RSVE; inversion SOK; eapply may_trap_correct; eauto.
-        rewrite <- LREQ; eapply hrs_lir_get_nofail2; eauto.
-      * intros SR; erewrite <- red_PTree_set_rop_sv_subst; eauto.
-        unfold ris_sreg_set, ris_sreg_get; reflexivity.
+      rewrite <- H2. unfold rop_subst.
+      exploit hrs_lir_get_subst; eauto; intros LRSUBST.
+      revert HROP. autodestruct; intros HR HROP; inv HROP; simpl;
+      eapply may_trap_correct in H; eauto.
+      1,3: simpl in H; rewrite <- LRSUBST, LREQ; auto.
+      all: rewrite <- LREQ; eapply hrs_lir_get_nofail2; eauto.
     + revert RA; unfold root_sapply.
       autodestruct; [ autodestruct |];
       wlp_exploit hrs_lir_get_nofail.
@@ -2101,9 +2159,8 @@ Proof.
     eapply (IHlseq ctx exta hrs_old sis (si_set a0 (iv_subst (ext si) b) si)); eauto.
     + rewrite <- MEM_EQ, MEM_EQ'; reflexivity.
     + intros; exploit hrs_ival_set_sv_subst; eauto.
-    + 
-    (*+ eapply (ris_ival_set_tr_sis_ok ctx ris ris_old r0); eauto.*)
-Admitted.
+    + eapply hrs_ival_set_tr_sis_ok; eauto.
+Qed.
 
 Fixpoint build_alive_imp (loutputs: list reg) (hrs: ristate): ?? (PTree.t sval) :=
   match loutputs with

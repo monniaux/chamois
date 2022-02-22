@@ -1000,10 +1000,9 @@ Proof.
   - autodestruct; intros; inv SIVAL.
     destruct_sreg_si_set r r0.
     eapply ris_ir_get_subst; eauto.
-  - unfold ris_rsv_set, root_rapply; repeat autodestruct.
-    3: {
-    intros; inv SIVAL; destruct_sreg_si_set r r0.
-    simpl. erewrite ris_lir_get_subst; eauto. try reflexivity;
+  - unfold ris_rsv_set, root_rapply; repeat autodestruct;
+    intros; inv SIVAL; destruct_sreg_si_set r r0;
+    simpl; erewrite ris_lir_get_subst; eauto; try reflexivity;
     rewrite MEM_EQ, MEM_EQ0; auto.
 Qed.
 
@@ -1041,7 +1040,7 @@ Proof.
       eapply may_trap_correct; intuition eauto;
       simpl; unfold root_sapply; rewrite H; reflexivity.
       all: intros; inv SIVAL; simpl; inv RR.
-      * erewrite <- ris_lir_get_subst; eauto; intros;
+      * erewrite <- ris_lir_get_subst; eauto; intros.
         specialize (OK_RREG0 (fSop op l)); simpl in OK_RREG0;
         apply OK_RREG0; auto.
       * erewrite <- ris_lir_get_subst, <- MEM_EQ0, <- MEM_EQ; eauto; intros;
