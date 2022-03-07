@@ -260,7 +260,7 @@ Local Hint Resolve test_clobberable_correct test_csifreem_correct trss_ok_nofail
 Theorem tr_sstate_correct stk1 t sE stE 
   (SST: sem_sstate triv_frame (Bfctx f1 (bcctx1 ctx)) stk1 t sE stE):
   forall stk2 stEI
-  (TRSS: tr_sstate f2.(fn_gm) stE = stEI)
+  (TRSS: tr_sstate (bcctx2 ctx) f2.(fn_gm) stE = stEI)
   (TRSS_OK: trss_ok (bcctx1 ctx) stEI)
   (STACKS : list_forall2 (match_stackframes pge) stk1 stk2)
   (MF: match_function f1 f2)
@@ -372,8 +372,8 @@ Proof.
         -- intros r (pc0 & LIST_IN & FRAME).
            unfold build_frame in *; autodestruct; intros SIR _.
            destruct (fn_gm f2 pc0 r) eqn:EQFR; try congruence.
-           exploit fpa_reg_union_si; eauto; try congruence.
-           apply in_map; auto.
+           exploit fpa_reg_union_si; eauto; [ apply in_map; auto |].
+           intros (sv' & CONTRA & _); congruence.
         -- econstructor; eauto. simpl. erewrite <- eval_sval_preserved; eauto.
       * simpl in *; destruct MATCH as (MATCH_In & MATCH).
         apply list_nth_z_in in H0.
@@ -381,8 +381,9 @@ Proof.
         -- intros sv0 HIN. specialize (MATCH_In sv0).
            apply MATCH_In. exploit fpa_ok_union_si; eauto.
            apply in_map; auto.
-        -- intros r sv0 Hsv0. specialize (MATCH r sv0).
-           apply MATCH. exploit fpa_reg_union_si; eauto.
+        -- eapply (match_sreg_union_si
+                    (map (fun pc : positive => fn_gm f2 pc) tbl)
+                    ctx _ _ _ rs0 _ m0 _ _ sp0 _ _ symbols_preserved_rev); eauto.
            apply in_map; auto.
   - (* Scond *)
     inv TRSS; destruct TRSS_OK as (sis & sfv & SOUT & TRSOK); inv SOUT.
@@ -393,7 +394,7 @@ Proof.
 Qed.
 
 Theorem match_sexec_si_correct stk1 stk2 ib1 ib2 stEI (si: fpasv) rsI sE t
-  (TRSS: tr_sstate (f2.(fn_gm)) (sexec ib1 (sis_source si)) = stEI)
+  (TRSS: tr_sstate (bcctx2 ctx) (f2.(fn_gm)) (sexec ib1 (sis_source si)) = stEI)
   (SEL: match_sexec_live (Bfctx f2 (bcctx2 ctx)) stEI (sexec ib2 (sis_target si)))
   (MATCHSI: match_si (bcctx1 ctx) si rsI)
   (TRSS_OK: trss_ok (bcctx1 ctx) stEI)

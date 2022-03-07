@@ -75,6 +75,13 @@ Definition ris_si_mode_false (ris: ristate): ristate :=
      ok_rsval := ris.(ok_rsval);
      ris_sreg := ris_sreg ris |}.
 
+Definition ris_si_mode_true (ris: ristate): ristate :=
+  {| ris_smem := ris.(ris_smem);
+     ris_input_init := ris_input_init ris;
+     si_mode := true;
+     ok_rsval := ris.(ok_rsval);
+     ris_sreg := ris_sreg ris |}.
+
 Definition ris_tr_update (ris: ristate) sreg rsvals: ristate :=
   {| ris_smem := ris.(ris_smem);
      ris_input_init := ris_input_init ris;
@@ -136,9 +143,9 @@ Ltac simplify_ctx :=
 
 *)
 
-Definition ris_empty := {| ris_smem:= fSinit;
-                           ris_input_init:=true;
-                           si_mode:=false;
+Definition ris_empty := {| ris_smem := fSinit;
+                           ris_input_init := true;
+                           si_mode := true;
                            ok_rsval := nil;
                            ris_sreg := PTree.empty _ |}.
 

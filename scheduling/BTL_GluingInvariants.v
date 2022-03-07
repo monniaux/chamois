@@ -453,6 +453,12 @@ Qed.
 
 Definition csi_empty: csasv := {| seq:= nil; outputs := Regset.empty |}.
 
+Lemma csi_empty_si:
+  fpa_eq csi_empty si_empty.
+Proof.
+  unfold fpa_eq; simpl. intuition.
+Qed.
+
 Lemma csi_gempty r: csi_empty r = None.
 Proof.
   eapply csi_notIn; simpl; eauto.
