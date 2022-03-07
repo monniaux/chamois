@@ -490,14 +490,21 @@ Proof.
     congruence.
 Qed.
 
-Definition gluemap := PTree.t csasv.  (* symbolic invariants map *)
+Record invariants := {
+  history: csasv; (* history invariant (on the source) *)
+  glue: csasv     (* glue invariant (relating the source and the target) *)
+}.
+
+Definition csis_empty : invariants := {| history := csi_empty; glue := csi_empty |}.
+
+Definition gluemap := PTree.t invariants.  (* symbolic invariants map *)
 
 Definition gm_empty: gluemap := (@PTree.empty _).
 
 Definition gm_apply (gm: gluemap) (pc: positive) :=
   match gm!pc with
-  | Some csi => csi
-  | _ => csi_empty  (* by default: the csi is empty *)
+  | Some csis => csis
+  | _ => csis_empty  (* by default: the csis are empty *)
   end.
 Coercion gm_apply: gluemap >-> Funclass.
 
