@@ -2271,7 +2271,7 @@ Definition si_sfv (ctx: iblock_common_context) sis (gm: gluemap) sfv: option fpa
       end
   | Stailcall sig svid args => Some (si_empty)
   | Sreturn osv => Some (si_empty)
-  | Sjumptable sv lpc => union_si ctx sis (List.map (fun pc => gm pc) lpc)
+  | Sjumptable sv lpc => union_si ctx sis (List.map (fun pc => glue (gm pc)) lpc)
   end.
 
 (** Applying the invariant on a symbolic state *)

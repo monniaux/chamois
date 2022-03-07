@@ -15,7 +15,7 @@ Record match_function (f1 f2: BTL.function) : Prop := {
   preserv_fnparams: fn_params f1 = fn_params f2;
   preserv_fnstacksize: fn_stacksize f1 = fn_stacksize f2;
   preserv_entrypoint: fn_entrypoint f1 = fn_entrypoint f2;
-  trivial_glueinv_entrypoint: only_liveness (f2.(fn_gm) (fn_entrypoint f1));
+  trivial_glueinv_entrypoint: only_liveness (glue (f2.(fn_gm) (fn_entrypoint f1)));
   match_sexec_ok: forall pc ib1, (fn_code f1)!pc = Some ib1 ->
                     exists ib2, (fn_code f2)!pc = Some ib2 /\ instantiate_context match_sexec_si f2.(fn_gm) (entry ib1) (entry ib2) pc;
 }.
@@ -87,11 +87,11 @@ Qed.
 
 Local Open Scope error_monad_scope.
 
-Definition erase_for_only_liveness f :=
-  let gm := PTree.set (fn_entrypoint f)
-    {|seq:=nil; outputs:=outputs ((fn_gm f) (fn_entrypoint f)) |}
-    (fn_gm f) in
-  BTL.mkfunction (fn_sig f) (fn_params f) (fn_stacksize f) (fn_code f) (fn_entrypoint f) gm.
+Definition check_only_liveness f: res unit :=
+  match seq (fn_gm f (fn_entrypoint f)) with
+  | nil => OK tt
+  | _ => Error (msg "check_only_liveness: non-liveness-only glue invariant at entrypoint")
+  end.
 
 Fixpoint check_symbolic_simu_rec (f1 f2: BTL.function) (lpc: list node): res unit :=
   match lpc with
@@ -111,21 +111,20 @@ Definition check_symbolic_simu (f1 f2: BTL.function): res unit :=
 Definition transf_function (f: BTL.function) :=
   let (tc, gm) := oracletosplit f in
   let tf := BTL.mkfunction (fn_sig f) (fn_params f) (fn_stacksize f) tc (fn_entrypoint f) gm in
-  let tf' := erase_for_only_liveness tf in
-  do _ <- check_symbolic_simu f tf';
-  OK tf'.
+  do _ <- check_only_liveness tf;
+  do _ <- check_symbolic_simu f tf;
+  OK tf.
 
 Lemma transf_function_only_liveness f tf:
   transf_function f = OK tf ->
   only_liveness (tf.(fn_gm) (fn_entrypoint f)).
 Proof.
-  unfold transf_function. intros TF.
-  destruct (oracletosplit f); monadInv TF; simpl.
-  unfold gm_apply.
-  rewrite PTree.gss.
-  split; auto.
-  unfold si_apply; simpl; intros.
-  eapply build_alive_only_live; eauto.
+  unfold transf_function.
+  destruct (oracletosplit f).
+  unfold Errors.bind in *; unfold check_only_liveness; repeat autodestruct; simpl.
+  intros _ EQ TF; monadInv TF; simpl.
+  eapply test_only_liveness_correct.
+  unfold test_only_liveness; rewrite EQ; auto.
 Qed.
 
 Lemma check_symbolic_simu_rec_correct lpc: forall f1 f2 x,

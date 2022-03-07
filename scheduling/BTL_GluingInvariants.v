@@ -492,8 +492,9 @@ Qed.
 
 Record invariants := {
   history: csasv; (* history invariant (on the source) *)
-  glue: csasv     (* glue invariant (relating the source and the target) *)
+  glue:> csasv    (* **By default** glue invariant (relating the source and the target) *)
 }.
+
 
 Definition csis_empty : invariants := {| history := csi_empty; glue := csi_empty |}.
 

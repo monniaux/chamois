@@ -2864,7 +2864,7 @@ Hint Resolve tr_hrs_rec_correct: wlp.
 
 Definition tr_sfv hrs (gm: gluemap) sfv: ?? ristate :=
   match sfv with
-  | Sgoto pc => tr_hrs hrs [(gm pc)]
+  | Sgoto pc => tr_hrs hrs [(glue (gm pc))]
   | Scall sig svid args res pc =>
       if test_clobberable (gm pc) res then
         tr_hrs hrs [(csi_remove res (gm pc))]
@@ -2876,12 +2876,12 @@ Definition tr_sfv hrs (gm: gluemap) sfv: ?? ristate :=
             tr_hrs hrs [(csi_remove r (gm pc))]
           else FAILWITH "ri_sfv: Sbuiltin res not clobberable"
       | None =>
-          if test_csifreem (gm pc) then tr_hrs hrs [(gm pc)]
+          if test_csifreem (gm pc) then tr_hrs hrs [(glue (gm pc))]
           else FAILWITH "ri_sfv: Sbuiltin memory dependent"
       end
   | Stailcall sig svid args => tr_hrs hrs []
   | Sreturn osv => tr_hrs hrs []
-  | Sjumptable sv lpc => tr_hrs hrs (List.map (fun pc => gm pc) lpc)
+  | Sjumptable sv lpc => tr_hrs hrs (List.map (fun pc => glue (gm pc)) lpc)
   end.
 
 Fixpoint tr_hstate (gm: gluemap) hst: ?? rstate :=

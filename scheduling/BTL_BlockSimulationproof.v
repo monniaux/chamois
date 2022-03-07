@@ -257,6 +257,14 @@ Qed.
 
 Local Hint Resolve test_clobberable_correct test_csifreem_correct trss_ok_nofail: core.
 
+
+Lemma inmap_eq (A B : Type) (f : A -> B) (l : list A) (x : A) (y: B):
+       In x l -> y = f x -> In y (map f l).
+Proof.
+  intros; subst; apply in_map; eauto.
+Qed.
+
+
 Theorem tr_sstate_correct stk1 t sE stE 
   (SST: sem_sstate triv_frame (Bfctx f1 (bcctx1 ctx)) stk1 t sE stE):
   forall stk2 stEI
@@ -372,7 +380,7 @@ Proof.
         -- intros r (pc0 & LIST_IN & FRAME).
            unfold build_frame in *; autodestruct; intros SIR _.
            destruct (fn_gm f2 pc0 r) eqn:EQFR; try congruence.
-           exploit fpa_reg_union_si; eauto; [ apply in_map; auto |].
+           exploit fpa_reg_union_si; eauto; [ eapply inmap_eq; eauto |].
            intros (sv' & CONTRA & _); congruence.
         -- econstructor; eauto. simpl. erewrite <- eval_sval_preserved; eauto.
       * simpl in *; destruct MATCH as (MATCH_In & MATCH).
@@ -380,11 +388,11 @@ Proof.
         repeat (econstructor; eauto).
         -- intros sv0 HIN. specialize (MATCH_In sv0).
            apply MATCH_In. exploit fpa_ok_union_si; eauto.
-           apply in_map; auto.
+           eapply inmap_eq; eauto.
         -- eapply (match_sreg_union_si
-                    (map (fun pc : positive => fn_gm f2 pc) tbl)
+                    (map (fun pc : positive => glue (fn_gm f2 pc)) tbl)
                     ctx _ _ _ rs0 _ m0 _ _ sp0 _ _ symbols_preserved_rev); eauto.
-           apply in_map; auto.
+           eapply inmap_eq; eauto.
   - (* Scond *)
     inv TRSS; destruct TRSS_OK as (sis & sfv & SOUT & TRSOK); inv SOUT.
     destruct b eqn:EQB; rewrite SEVAL in H0; exploit IHSST; unfold trss_ok;
