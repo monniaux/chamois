@@ -402,7 +402,10 @@ Inductive arith_name_rr : Type :=
   | Pfixedudrzz                                      (**r Integer conversion from floating point (float -> unsigned long) *)
   | Pfixeddrzz_i32                                  (**r Integer conversion from floating point (float -> int) *)
   | Pfixedudrzz_i32                                  (**r Integer conversion from floating point (float -> unsigned int) *)
-.
+  | Pfixedwrne                        (**r Integer conversion from floating point *)
+  | Pfixeduwrne                        (**r Integer conversion from floating point (f32 -> 32 bits unsigned *)
+  | Pfixeddrne                         (**r Integer conversion from floating point (i64 -> 64 bits) *)
+  | Pfixedudrne.                        (**r unsigned Integer conversion from floating point (u64 -> 64 bits) *)
 
 Inductive arith_name_ri32 : Type :=
   | Pmake                                           (**r load immediate *)
@@ -960,6 +963,10 @@ Definition arith_eval_rr n v :=
   | Pfixedudrzz => Val.maketotal (Val.longuoffloat v)
   | Pfixeddrzz_i32 => Val.maketotal (Val.intoffloat v)
   | Pfixedudrzz_i32 => Val.maketotal (Val.intuoffloat v)
+  | Pfixedudrne => Val.maketotal (Val.longuoffloat_ne v)
+  | Pfixeddrne => Val.maketotal (Val.longoffloat_ne v)
+  | Pfixeduwrne => Val.maketotal (Val.intuofsingle_ne v)
+  | Pfixedwrne => Val.maketotal (Val.intofsingle_ne v)
   end.
 
 Definition arith_eval_ri32 n i :=
