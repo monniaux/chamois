@@ -31,14 +31,14 @@ Inductive match_stackframes (ge: genv): stackframe -> stackframe -> Prop :=
   | match_stackframe_intro 
       sp res f pc rs1 rs2 f'
       (TRANSF: match_function f f')
-      (MATCHGI: forall v m, match_si (Bcctx ge sp (rs1#res <- v) m) (f'.(fn_gm) pc) (rs2#res <- v))
+      (MATCHI: forall v m, match_invs (Bcctx ge sp (rs1#res <- v) m) (f'.(fn_gm) pc) (rs2#res <- v))
       : match_stackframes ge (BTL.Stackframe res f sp pc rs1) (BTL.Stackframe res f' sp pc rs2).
 
 Inductive match_states (ge: genv): state -> state -> Prop :=
   | match_states_intro 
       st f pc sp rs1 rs2 m st' f'
       (TRANSF: match_function f f')
-      (MATCHGI: match_si (Bcctx ge sp rs1 m) (f'.(fn_gm) pc) rs2)
+      (MATCHI: match_invs (Bcctx ge sp rs1 m) (f'.(fn_gm) pc) rs2)
       (STACKS: list_forall2 (match_stackframes ge) st st')
       : match_states ge (State st f sp pc rs1 m) (State st' f' sp pc rs2 m)
   | match_states_call
@@ -51,7 +51,7 @@ Inductive match_states (ge: genv): state -> state -> Prop :=
       (STACKS: list_forall2 (match_stackframes ge) st st')
       : match_states ge (Returnstate st v m) (Returnstate st' v m)
    .
-
+Local Hint Resolve match_invs_eqlive: core.
 
 Lemma match_stackframes_eqlive ge stf1 stf2:
   match_stackframes ge stf1 stf2 ->
@@ -60,7 +60,6 @@ Lemma match_stackframes_eqlive ge stf1 stf2:
 Proof.
   destruct 1; intros stf3 EQLIVE; inv EQLIVE; intuition subst.
   simpl in *; econstructor; eauto.
-  intros; eapply match_si_eqlive; eauto.
 Qed.
 
 Local Hint Resolve match_stackframes_eqlive: core.
@@ -83,7 +82,6 @@ Lemma match_states_eqlive ge s1 s2:
 Proof.
   destruct 1; intros s3 EQLIVE; inv EQLIVE; intuition subst;
   econstructor; eauto.
-  intros; eapply match_si_eqlive; eauto.
 Qed.
 
 Local Open Scope error_monad_scope.

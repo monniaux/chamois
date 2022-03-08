@@ -386,6 +386,15 @@ Proof.
   intros r sv EQ; erewrite <- EQLIVE, <- MATCH; eauto.
   try_simplify_someHyps.
 Qed.
+Local Hint Resolve match_si_eqlive: core.
+
+Lemma match_invs_eqlive ctx csix rs1 rs2:
+  match_invs ctx csix rs1 ->
+  eqlive_reg (build_frame csix) rs1 rs2 ->
+  match_invs ctx csix rs2.
+Proof.
+  unfold match_invs; intuition eauto.
+Qed.
 
 Lemma eqlive_reg_update (frame: reg -> Prop) rs1 rs2 r v:
   eqlive_reg (fun r1 => r1 <> r /\ frame r1) rs1 rs2 ->

@@ -2,7 +2,7 @@
 
  Simulation diagram (for the "main" lemma [iblock_step_simulation])
 
-TODO: translate in French.
+TODO: translate from French.
 
 (0) = test de simulation symbolique
 (1) = exec symbolique source (mais sur la frame du target): sexec_correct
@@ -264,7 +264,7 @@ Proof.
   intros; subst; apply in_map; eauto.
 Qed.
 
-
+(* TODO: update this
 Theorem tr_sstate_correct stk1 t sE stE 
   (SST: sem_sstate triv_frame (Bfctx f1 (bcctx1 ctx)) stk1 t sE stE):
   forall stk2 stEI
@@ -432,16 +432,18 @@ Proof.
   eapply match_states_eqlive; eauto.
   eapply eqlive_states_trans; eauto.
 Qed.
+*)
 
 End SYMBOLIC_CTX.
 
 Local Hint Unfold symb_exec_ok: core.
+Local Hint Resolve match_si_ok: core.
 
 Theorem iblock_step_simulation stk1 stk2 f1 f2 sp rsS rsI m ibf1 t sE pc
   (ISTEP: iblock_step pge stk1 f1 sp rsS m ibf1.(entry) t sE)
   (PC: (fn_code f1) ! pc = Some ibf1)
   (MF: match_function f1 f2)
-  (MATCHGI: match_si (Bcctx pge sp rsS m) (f2.(fn_gm) pc) rsI)
+  (MATCHI: match_invs (Bcctx pge sp rsS m) (f2.(fn_gm) pc) rsI)
   (STACKS: list_forall2 (match_stackframes pge) stk1 stk2)
   :exists ibf2 sIE',
     (fn_code f2) ! pc = Some ibf2
@@ -450,19 +452,21 @@ Theorem iblock_step_simulation stk1 stk2 f1 f2 sp rsS rsI m ibf1 t sE pc
 Proof.
   exploit match_sexec_ok; eauto. 
   intros (ibf2 & PC' & SYMBS).
-  exploit (sexec_correct (Bfctx f1 (Bcctx pge sp rsS m)) (sis_source (fn_gm f2 pc))); simpl; congruence || eauto.
-  { intros; eapply sis_source_correct. eapply match_si_ok; eauto. }
+  exploit (sexec_correct (Bfctx f1 (Bcctx pge sp rsS m)) (sis_sourcex (fn_gm f2 pc))); simpl; congruence || eauto.
+  { intros; destruct MATCHI; eapply sis_sourcex_correct; eauto. }
   intros SEMSS. exploit sem_sstate_run; eauto.
   intros (sis & sfv & rs & m0 & SOUT & SEMSIS & TRIVFRAME & SEMSFV).
   apply sem_sis_ok in SEMSIS.
   set (ctx:=Sctx pge tpge symbols_preserved_rev sp rsS m).
   replace ({| cge := pge; csp := sp; crs0 := rsS; cm0 := m |}) with (bcctx1 ctx) in SOUT by auto.
   exploit SYMBS; eauto. intros (TRSS_OK & SEL).
+Admitted. (*
   exploit (match_sexec_si_correct f1 f2 sp rsS m); repeat (eauto; simpl).
   simpl in SEL.
   intros (sIE' & ISTEP2 & MS).
   repeat (econstructor; eauto).
 Qed.
+*)
 
 Local Hint Constructors step: core.
 
@@ -484,11 +488,12 @@ Proof.
     eexists; split.
     + econstructor. erewrite <- preserv_fnstacksize; eauto.
     + generalize (trivial_glueinv_entrypoint _ _ MF); eauto.
+      generalize (trivial_histinv_entrypoint _ _ MF); eauto.
       erewrite preserv_fnparams; eauto.
       erewrite preserv_entrypoint; eauto.
-      intros ONLY.
+      intros ONLYh ONLYg.
       econstructor; eauto.
-      eapply only_liveness_match_si; eauto.
+      eapply only_liveness_match_invs; eauto.
   - (* function external *)
     inv TRANSF. eexists; split; econstructor; eauto.
     eapply external_call_symbols_preserved; eauto. apply senv_preserved.
