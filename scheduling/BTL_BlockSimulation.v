@@ -88,10 +88,9 @@ Qed.
 Local Open Scope error_monad_scope.
 
 Definition check_only_liveness f: res unit :=
-  match seq (fn_gm f (fn_entrypoint f)) with
-  | nil => OK tt
-  | _ => Error (msg "check_only_liveness: non-liveness-only glue invariant at entrypoint")
-  end.
+  if test_only_liveness (fn_gm f (fn_entrypoint f))
+  then OK tt
+  else Error (msg "check_only_liveness: non-liveness-only glue invariant at entrypoint").
 
 Fixpoint check_symbolic_simu_rec (f1 f2: BTL.function) (lpc: list node): res unit :=
   match lpc with
@@ -123,8 +122,7 @@ Proof.
   destruct (oracletosplit f).
   unfold Errors.bind in *; unfold check_only_liveness; repeat autodestruct; simpl.
   intros _ EQ TF; monadInv TF; simpl.
-  eapply test_only_liveness_correct.
-  unfold test_only_liveness; rewrite EQ; auto.
+  eapply test_only_liveness_correct; eauto.
 Qed.
 
 Lemma check_symbolic_simu_rec_correct lpc: forall f1 f2 x,
