@@ -220,6 +220,10 @@ Proof.
 Qed.
 Local Hint Resolve match_si_ok si_ok_sreg: core.
 
+Definition match_invs ctx (csix: invariants) (rs: regset): Prop :=
+    match_si ctx (history csix) (crs0 ctx) 
+ /\ match_si ctx (glue csix) rs.
+
 Lemma only_liveness_match_si ctx si: 
   only_liveness si -> match_si ctx si (crs0 ctx).
 Proof.
@@ -227,6 +231,15 @@ Proof.
   - intros sv. rewrite ONLYok; simpl. intuition.
   - intros r sv EQ. exploit ONLY; eauto.
     intros; subst; simpl; auto.
+Qed.
+Local Hint Resolve only_liveness_match_si: core.
+
+Lemma only_liveness_match_invs ctx csix:
+  only_liveness (history csix) ->
+  only_liveness (glue csix) ->
+  match_invs ctx csix (crs0 ctx).
+Proof.
+  unfold match_invs; intuition eauto.
 Qed.
 
 Lemma svfree_preserv ge sp rs1 rs2 m r sv
@@ -328,6 +341,18 @@ Proof.
   intros COMPAT MATCHSI v m2; eapply matchsi_update_m; eauto.
   destruct COMPAT. eapply matchsi_update_r; eauto.
 Qed.
+
+Local Hint Resolve clobbered_compat_matchsi_preserv: core.
+
+Lemma  clobbered_compat_matchinvs_preserv ge sp rs1 rs2 m1 (csix: invariants) res:
+  clobbered_compat (history csix) res ->
+  clobbered_compat (glue csix) res ->
+  match_invs (Bcctx ge sp rs1 m1) (csix_remove res csix) rs2 ->
+ forall v m2, match_invs (Bcctx ge sp (rs1#res <- v) m2) csix (rs2#res <- v).
+Proof.
+  unfold csix_remove, match_invs; simpl; intuition eauto.
+Qed.
+
 
 (** * A theory of build_frame and eqlive_reg *) 
 

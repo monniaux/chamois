@@ -496,18 +496,24 @@ Record invariants := {
 }.
 
 
-Definition csis_empty : invariants := {| history := csi_empty; glue := csi_empty |}.
+Definition csix_empty : invariants := {| history := csi_empty; glue := csi_empty |}.
 
-Definition gluemap := PTree.t invariants.  (* symbolic invariants map *)
+Definition gluemap := PTree.t invariants.  (* symbolic invariant map *)
 
 Definition gm_empty: gluemap := (@PTree.empty _).
 
 Definition gm_apply (gm: gluemap) (pc: positive) :=
   match gm!pc with
-  | Some csis => csis
-  | _ => csis_empty  (* by default: the csis are empty *)
+  | Some csix => csix
+  | _ => csix_empty  (* by default: the csis are empty *)
   end.
 Coercion gm_apply: gluemap >-> Funclass.
+
+Definition csix_remove r (csix: invariants) : invariants := 
+  {| history := csi_remove r (history csix);
+     glue := csi_remove r (glue csix)
+  |}. 
+
 
 (** * A few syntactic properties on invariants that we need to check during the symbolic test 
 
