@@ -586,7 +586,7 @@ Record clobbered_compat (csi: csasv) (res: reg): Prop := {
   res_only_live: forall sv, csi res = Some sv -> sv = fSinput res
 }.
 
-Open Scope lazy_bool_scope.
+Local Open Scope lazy_bool_scope.
 
 Lemma andb_rew (a b: bool): (a &&& b) = true <-> (a=true /\ b=true).
 Proof.

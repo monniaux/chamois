@@ -15,6 +15,7 @@ Record match_function (f1 f2: BTL.function) : Prop := {
   preserv_fnparams: fn_params f1 = fn_params f2;
   preserv_fnstacksize: fn_stacksize f1 = fn_stacksize f2;
   preserv_entrypoint: fn_entrypoint f1 = fn_entrypoint f2;
+  trivial_histinv_entrypoint: only_liveness (history (f2.(fn_gm) (fn_entrypoint f1)));
   trivial_glueinv_entrypoint: only_liveness (glue (f2.(fn_gm) (fn_entrypoint f1)));
   match_sexec_ok: forall pc ib1, (fn_code f1)!pc = Some ib1 ->
                     exists ib2, (fn_code f2)!pc = Some ib2 /\ instantiate_context match_sexec_si f2.(fn_gm) (entry ib1) (entry ib2) pc;
@@ -86,11 +87,12 @@ Proof.
 Qed.
 
 Local Open Scope error_monad_scope.
+Local Open Scope lazy_bool_scope.
 
 Definition check_only_liveness f: res unit :=
-  if test_only_liveness (fn_gm f (fn_entrypoint f))
+  if test_only_liveness (history (fn_gm f (fn_entrypoint f))) &&& test_only_liveness (glue (fn_gm f (fn_entrypoint f)))
   then OK tt
-  else Error (msg "check_only_liveness: non-liveness-only glue invariant at entrypoint").
+  else Error (msg "check_only_liveness: some non-liveness-only invariant at entrypoint").
 
 Fixpoint check_symbolic_simu_rec (f1 f2: BTL.function) (lpc: list node): res unit :=
   match lpc with
@@ -114,15 +116,18 @@ Definition transf_function (f: BTL.function) :=
   do _ <- check_symbolic_simu f tf;
   OK tf.
 
+Local Hint Resolve test_only_liveness_correct: core.
+
 Lemma transf_function_only_liveness f tf:
   transf_function f = OK tf ->
-  only_liveness (tf.(fn_gm) (fn_entrypoint f)).
+  only_liveness (history (tf.(fn_gm) (fn_entrypoint f))) 
+  /\ only_liveness (glue (tf.(fn_gm) (fn_entrypoint f))).
 Proof.
   unfold transf_function.
   destruct (oracletosplit f).
   unfold Errors.bind in *; unfold check_only_liveness; repeat autodestruct; simpl.
-  intros _ EQ TF; monadInv TF; simpl.
-  eapply test_only_liveness_correct; eauto.
+  intros _ EQ1 EQ2 TF; monadInv TF; simpl.
+  intuition eauto.
 Qed.
 
 Lemma check_symbolic_simu_rec_correct lpc: forall f1 f2 x,

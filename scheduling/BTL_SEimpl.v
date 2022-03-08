@@ -10,10 +10,12 @@ Import HConsing.
 
 Import ListNotations.
 Local Open Scope list_scope.
-
+Local Open Scope lazy_bool_scope.
 Local Open Scope option_monad_scope.
 Local Open Scope impure.
 Local Open Scope hse.
+
+Local Hint Resolve substitution_rule_si_empty: core.
 
 (** Debug printer *)
 Definition XDEBUG {A} (x:A) (k: A -> ?? pstring): ?? unit := RET tt. (* TO REMOVE DEBUG INFO *)

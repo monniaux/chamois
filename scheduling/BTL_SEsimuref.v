@@ -9,6 +9,7 @@ Require Import RTL BTL OptionMonad BTL_SEtheory.
 Import AliveNotation.
 
 Local Open Scope option_monad_scope.
+Local Open Scope lazy_bool_scope.
 
 Local Hint Resolve OK_PRE OK_SMEM OK_SREG: core.
 Local Hint Constructors sis_ok: core.
@@ -1221,7 +1222,7 @@ Proof.
   - unfold ris_sreg_get. rewrite RINIT.
     autodestruct. 
 Qed.
-Hint Resolve substitution_rule_si_empty: core.
+Local Hint Resolve substitution_rule_si_empty: core.
 
 Theorem tr_ris_single_correct ctx ris ris' sis csi
   (RINIT: ris_input_init ris = true)
