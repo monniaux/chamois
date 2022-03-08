@@ -400,11 +400,15 @@ Proof.
     all: eapply sem_Scond with (b:=b); rewrite EQB; simpl; eauto;
          rewrite <- eval_scondition_preserved; simpl; eauto.
 Qed.
+*)
 
-Theorem match_sexec_si_correct stk1 stk2 ib1 ib2 stEI (si: fpasv) rsI sE t
-  (TRSS: tr_sstate (bcctx2 ctx) (fun pc => glue (f2.(fn_gm) pc)) (sexec ib1 (sis_source si)) = stEI)
-  (SEL: match_sexec_live (Bfctx f2 (bcctx2 ctx)) stEI (sexec ib2 (sis_target si)))
-  (MATCHSI: match_si (bcctx1 ctx) si rsI)
+Theorem match_sexec_csix_correct stk1 stk2 ib1 ib2 sisE sfvE stEH stEI (csix: invariants) rsI sE t
+  (SOUT : get_soutcome (Bfctx f1 (bcctx1 ctx)) (sexec ib1 (sis_sourcex csix)) = Some (sout sisE sfvE))
+  (TRSS_H: tr_sstate (bcctx1 ctx) (fun pc => history (f2.(fn_gm) pc)) (sexec ib1 (sis_sourcex csix)) = stEH)
+  (TRSS_G: tr_sstate (bcctx2 ctx) (fun pc => glue (f2.(fn_gm) pc)) (sexec ib1 (sis_sourcex csix)) = stEI)
+  (SER: match_sexec_redundant (Bfctx f1 (bcctx1 ctx)) stEH sisE sfvE)
+  (SEL: match_sexec_live (Bfctx f2 (bcctx2 ctx)) stEI (sexec ib2 (sis_targetx csix)))
+  (MATCHI: match_invs (bcctx1 ctx) csix rsI)
   (TRSS_OK: trss_ok (bcctx1 ctx) stEI)
   (ISTEP: iblock_step (sge1 ctx) stk1 f1 (ssp ctx) (srs0 ctx) (sm0 ctx) ib1 t sE)
   (STACKS: list_forall2 (match_stackframes pge) stk1 stk2)
@@ -412,7 +416,7 @@ Theorem match_sexec_si_correct stk1 stk2 ib1 ib2 stEI (si: fpasv) rsI sE t
   :exists sIE',
     iblock_step (sge2 ctx) stk2 f2 (ssp ctx) rsI (sm0 ctx) ib2 t sIE'
     /\ match_states pge sE sIE'.
-Proof.
+Admitted. (*
   unfold match_sexec_live in SEL.
   exploit (sexec_correct (Bfctx f1 (bcctx1 ctx)) (sis_source si)); simpl; congruence || eauto.
   { intros; eapply sis_source_correct. eapply match_si_ok; eauto. }
@@ -433,6 +437,8 @@ Proof.
   eapply eqlive_states_trans; eauto.
 Qed.
 *)
+
+
 
 End SYMBOLIC_CTX.
 
@@ -459,14 +465,13 @@ Proof.
   apply sem_sis_ok in SEMSIS.
   set (ctx:=Sctx pge tpge symbols_preserved_rev sp rsS m).
   replace ({| cge := pge; csp := sp; crs0 := rsS; cm0 := m |}) with (bcctx1 ctx) in SOUT by auto.
-  exploit SYMBS; eauto. intros (TRSS_OK & SEL).
-Admitted. (*
-  exploit (match_sexec_si_correct f1 f2 sp rsS m); repeat (eauto; simpl).
+  exploit SYMBS; eauto.
+  intros (TRSS_OKH & TRSS_OKI & SER & SEL).
+  exploit (match_sexec_csix_correct f1 f2 sp rsS m); repeat (eauto; simpl).
   simpl in SEL.
   intros (sIE' & ISTEP2 & MS).
   repeat (econstructor; eauto).
 Qed.
-*)
 
 Local Hint Constructors step: core.
 
