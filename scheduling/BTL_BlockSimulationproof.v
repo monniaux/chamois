@@ -95,8 +95,8 @@ Lemma transf_function_correct f f':
 Proof.
   unfold transf_function. intros H.
   assert (OH: transf_function f = OK f') by auto. destruct (oracletosplit f); monadInv H.
-  econstructor; eauto.
-  1-2: exploit transf_function_only_liveness; intuition eauto.
+  exploit transf_function_only_liveness; intuition eauto.
+  simpl in *; econstructor; eauto.
   eapply check_symbolic_simu_correct; eauto.
 Qed.
 
