@@ -2352,7 +2352,7 @@ Proof.
 Qed.
 
 (** Computes the tree of invariants on final symbolic values *)
-Definition si_sfv (ctx: iblock_common_context) sis (gm: gluemap) sfv: option fpasv :=
+Definition si_sfv (ctx: iblock_common_context) sis (gm: node -> csasv) sfv: option fpasv :=
   match sfv with
   | Sgoto pc => Some (siof (gm pc))
   | Scall sig svid args res pc =>
@@ -2371,14 +2371,14 @@ Definition si_sfv (ctx: iblock_common_context) sis (gm: gluemap) sfv: option fpa
       end
   | Stailcall sig svid args => Some (si_empty)
   | Sreturn osv => Some (si_empty)
-  | Sjumptable sv lpc => union_si ctx sis (List.map (fun pc => glue (gm pc)) lpc)
+  | Sjumptable sv lpc => union_si ctx sis (List.map gm lpc)
   end.
 
 (** Applying the invariant on a symbolic state *)
 Fixpoint tr_sstate (ctx: iblock_common_context) (gm: gluemap) st: sstate :=
   match st with
   | Sfinal sis sfv =>
-      STBIND csi <- si_sfv ctx sis gm sfv IN
+      STBIND csi <- si_sfv ctx sis (fun pc => glue (gm pc)) sfv IN
       Sfinal (tr_sis sis csi) sfv
   | Scond cond args ifso ifnot =>
       let ifso' := tr_sstate ctx gm ifso in
