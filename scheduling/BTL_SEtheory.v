@@ -2419,12 +2419,33 @@ Definition match_sexec_live ctx (st1EI st2IE:sstate): Prop :=
   match_sexec_target ctx sis1EI sfv1EI st2IE.
 
 (** Symbolic simulation modulo abstract symbolic invariants *)
+(* TODO: replace [match_sexec_si] by [match_sexec_six] below *)
 Definition match_sexec_si ctx (gm: gluemap) ib1 ib2 pc: Prop := forall sis1E sfv1E,
   let st1E := sexec ib1 (sis_source (gm pc)) in
   symb_exec_ok (bcctx1 ctx) st1E sis1E sfv1E ->
   let st1EI := tr_sstate (bcctx2 ctx) (fun pc => glue (gm pc)) st1E in
   trss_ok (bcctx1 ctx) st1EI /\
   match_sexec_live (bcctx2 ctx) st1EI (sexec ib2 (sis_target (gm pc))).
+
+
+(* we check that [st1EH] the symbolic state after output history invariant
+   is redundant wrt the symbolic outcome [sis1E sfv1E] *)
+Definition match_sexec_redundant ctx st1EH sis1E sfv1E: Prop :=
+  forall sis1EH sfv1EH, get_soutcome ctx st1EH = Some (sout sis1EH sfv1EH) ->
+    sistate_simu ctx sis1EH sis1E /\
+    (forall rs m, sem_sistate ctx sis1EH rs m -> sfv_simu ctx sfv1EH sfv1E).
+
+Definition match_sexec_six ctx (gm: gluemap) ib1 ib2 pc: Prop := forall sis1E sfv1E,
+  let st1E := sexec ib1 (sis_sourcex (gm pc)) in
+  symb_exec_ok (bcctx1 ctx) st1E sis1E sfv1E ->
+  let st1EH := tr_sstate (bcctx1 ctx) (fun pc => history (gm pc)) st1E in
+  let st1EI := tr_sstate (bcctx2 ctx) (fun pc => glue (gm pc)) st1E in
+  trss_ok (bcctx1 ctx) st1EH /\
+  trss_ok (bcctx1 ctx) st1EI /\
+  match_sexec_redundant (bcctx1 ctx) st1EH sis1E sfv1E /\
+  match_sexec_live (bcctx2 ctx) st1EI (sexec ib2 (sis_targetx (gm pc))).
+
+
 
 (** A [match_sexec_live] version incorporating some elements of [match_sexec_si] to be
     used in refinement. *)
