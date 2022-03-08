@@ -268,7 +268,7 @@ Qed.
 Theorem tr_sstate_correct stk1 t sE stE 
   (SST: sem_sstate triv_frame (Bfctx f1 (bcctx1 ctx)) stk1 t sE stE):
   forall stk2 stEI
-  (TRSS: tr_sstate (bcctx2 ctx) f2.(fn_gm) stE = stEI)
+  (TRSS: tr_sstate (bcctx2 ctx) (fun pc => glue (f2.(fn_gm) pc)) stE = stEI)
   (TRSS_OK: trss_ok (bcctx1 ctx) stEI)
   (STACKS : list_forall2 (match_stackframes pge) stk1 stk2)
   (MF: match_function f1 f2)
@@ -402,7 +402,7 @@ Proof.
 Qed.
 
 Theorem match_sexec_si_correct stk1 stk2 ib1 ib2 stEI (si: fpasv) rsI sE t
-  (TRSS: tr_sstate (bcctx2 ctx) (f2.(fn_gm)) (sexec ib1 (sis_source si)) = stEI)
+  (TRSS: tr_sstate (bcctx2 ctx) (fun pc => glue (f2.(fn_gm) pc)) (sexec ib1 (sis_source si)) = stEI)
   (SEL: match_sexec_live (Bfctx f2 (bcctx2 ctx)) stEI (sexec ib2 (sis_target si)))
   (MATCHSI: match_si (bcctx1 ctx) si rsI)
   (TRSS_OK: trss_ok (bcctx1 ctx) stEI)

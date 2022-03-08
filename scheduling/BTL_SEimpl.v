@@ -2931,7 +2931,7 @@ Lemma tr_sfv_correct ctx gm st1E ris rfv sis1 sfv1
   (REF1E : rst_refines true (bcctx1 ctx) (Rfinal (ris_si_mode_true ris) rfv) st1E)
   :WHEN tr_sfv (ris_si_mode_true ris) gm rfv ~> hst1_EI THEN
   exists st1EI : sstate,
-    tr_sstate (bcctx2 ctx) gm st1E = st1EI
+    tr_sstate (bcctx2 ctx) (fun pc => glue (gm pc)) st1E = st1EI
     /\ trss_ok (bcctx1 ctx) st1EI
     /\ rst_refines false (bcctx2 ctx) (Rfinal hst1_EI rfv) st1EI
     /\ exists sis1' : sistate, symb_exec_ok (bcctx2 ctx) st1EI sis1' sfv1.
@@ -2960,7 +2960,7 @@ Theorem tr_hstate_correct hst1_E: forall ctx gm st1E sis1 sfv1
   (REF1E: rst_refines true (bcctx1 ctx) hst1_E st1E),
   WHEN tr_hstate gm hst1_E ~> hst1_EI THEN
   exists st1EI,
-    tr_sstate (bcctx2 ctx) gm st1E = st1EI
+    tr_sstate (bcctx2 ctx) (fun pc => glue (gm pc)) st1E = st1EI
     /\ trss_ok (bcctx1 ctx) st1EI
     /\ rst_refines false (bcctx2 ctx) hst1_EI st1EI
     /\ exists sis1', symb_exec_ok (bcctx2 ctx) st1EI sis1' sfv1.
