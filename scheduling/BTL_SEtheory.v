@@ -2110,6 +2110,7 @@ Definition sistate_simu ctx (sis1 sis2:sistate): Prop :=
 
 
 (** Builder for the target initial state (with invariant tree in [sreg] *)
+(** TODO: old sis_target to remove ? (because to be replaced by sis_targets below) *)
 Program Definition sis_target (si: fpasv): sistate :=
   {| si_pre := si_ok si;
      si_sreg := si;
@@ -2130,6 +2131,33 @@ Proof.
   simpl; intros MATCH; intuition eauto.
 Qed.
 
+(** [sis_targets csix] is a simplified version of [tr_sis (sis_sources csix) (glue csix)] *)
+
+Program Definition sis_targets csix: sistate :=
+  {| si_pre := conv_csix_ok csix;
+     si_sreg := fun r => SOME sv <- glue csix r IN Some (sv_subst fSinit (fun r0 => Some (ext (history csix) r0)) sv); 
+     si_smem := fSinit |}.
+Next Obligation.
+  unfold conv_csix_ok, si_ok in *. split; intros (H1 & H2); repeat split; intros;
+  erewrite <- eval_sval_preserved || erewrite eval_sval_preserved; eauto.
+Qed.
+
+Lemma sis_targets_correct ctx csix rs:
+  match_invs ctx csix rs ->
+  sem_sistate ctx (sis_targets csix) rs (cm0 ctx).
+Proof.
+  unfold sem_sistate; simpl.
+  intros (MATCHh & (OKg & REGg)); intuition eauto.
+  unfold match_si, match_sreg, ext in *.
+  intros r sv; autodestruct; try_simplify_someHyps.
+  destruct MATCHh as (OKh & REGh).
+  destruct ctx as [cge0 csp0 crs1 cm1]; simpl in *.
+  erewrite (sv_subst_correct crs1 cm1); simpl in *; eauto.
+  intros r0. autodestruct.
+  intros; erewrite REGh; eauto.
+Qed.
+
+(** **)
 
 Definition symbolic_eq (ctx: iblock_common_context) sis (sv1 sv2: sval): bool :=
   match eval_sval ctx (sv_subst (si_smem sis) sis sv1),
