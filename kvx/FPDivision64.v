@@ -999,7 +999,7 @@ Qed.
 Definition step2_real_div_long a b :=
   Val.mulf (Val.maketotal (Val.floatoflong a)) (approx_inv_longu b).
 
-Definition smalla_thresh := 34184372088832%Z.
+Definition smalla_thresh := 34200000000000%Z.
 
 Lemma step2_real_div_long_smalla_correct :
     forall (a b : int64)
