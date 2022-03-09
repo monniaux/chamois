@@ -111,6 +111,12 @@ Proof.
   try (intros; (rewrite eval_sval_preserved || rewrite <- eval_sval_preserved); auto).
 Qed.
 
+Lemma ris_ok_preserv_sim ctx ris:
+  ris_ok ctx (ris_si_mode_true ris) <-> ris_ok ctx ris.
+Proof.
+  split; intros H; inv H; econstructor; eauto.
+Qed.
+
 Ltac simplify_ctx :=
   try erewrite <- !sis_ok_preserved in *;
   try erewrite <- !ris_ok_preserved in *;
@@ -167,6 +173,13 @@ Proof.
   all:
     intros H r; specialize REG_EQ0 with r; apply REG_EQ0 in H;
     unfold eval_osv in *; intros; repeat autodestruct; simplify_ctx; auto.
+Qed.
+
+Lemma ris_refines_preserv_sim ctx ris sis:
+  ris_refines ctx (ris_si_mode_true ris) sis <-> ris_refines ctx ris sis.
+Proof.
+  intuition; econstructor; inv H; unfold ris_si_mode_true in *; simpl in *; auto.
+  all: try rewrite <- ris_ok_preserv_sim in *; auto.
 Qed.
 
 Lemma eval_osv_match_sreg ctx si1 si2:

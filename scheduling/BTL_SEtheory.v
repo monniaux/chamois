@@ -2287,6 +2287,15 @@ Fixpoint tr_sstate (ctx: iblock_common_context) (gm: gluemap) st: sstate :=
   | Sabort => Sabort
   end. 
 
+Program Definition sis_empty: sistate :=
+  {| si_pre := fun _ => True;
+     si_sreg := fun r => Some (fSinput r);
+     si_smem := fSinit 
+|}.
+Next Obligation.
+  split; auto.
+Qed.
+
 (** * High-Level specification of the symbolic simulation test as predicate [match_sexec_si] *)
 
 (** NOTE: we need to mix semantical simulation and syntactic definition on [sfval] in order to abstract 
