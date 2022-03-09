@@ -147,6 +147,8 @@ Proof.
   intros. inv H0. inv H. inv STACKS. constructor.
 Qed.
 
+Local Hint Resolve match_si_ok: core.
+
 Section SYMBOLIC_CTX.
 
 Variables f1 f2: function.
@@ -264,12 +266,15 @@ Proof.
   intros; subst; apply in_map; eauto.
 Qed.
 
-(* TODO: update this
 Theorem tr_sstate_correct stk1 t sE stE 
   (SST: sem_sstate triv_frame (Bfctx f1 (bcctx1 ctx)) stk1 t sE stE):
-  forall stk2 stEI
-  (TRSS: tr_sstate (bcctx2 ctx) (fun pc => glue (f2.(fn_gm) pc)) stE = stEI)
-  (TRSS_OK: trss_ok (bcctx1 ctx) stEI)
+  forall stk2 sisE sfvE stEI stEH
+  (SOUT : get_soutcome (Bfctx f1 (bcctx1 ctx)) stE = Some (sout sisE sfvE))
+  (TRSS_H: tr_sstate (bcctx1 ctx) (fun pc => history (f2.(fn_gm) pc)) stE = stEH)
+  (TRSS_G: tr_sstate (bcctx2 ctx) (fun pc => glue (f2.(fn_gm) pc)) stE = stEI)
+  (SER: match_sexec_redundant (Bfctx f1 (bcctx1 ctx)) stEH sisE sfvE) (* TODO: ne pourrait-on pas simplifier ici ??! -- cf. TODO dans la preuve *)
+  (TRSS_OKH: trss_ok (bcctx1 ctx) stEH)
+  (TRSS_OKG: trss_ok (bcctx1 ctx) stEI)
   (STACKS : list_forall2 (match_stackframes pge) stk1 stk2)
   (MF: match_function f1 f2)
   , exists sEI,
@@ -279,17 +284,39 @@ Proof.
   unfold triv_frame in *.
   induction SST; simpl in *; intros.
   - (* Sfinal *)
-    inv TRSS; autodestruct; destruct TRSS_OK as (sis' & sfv' & SOUT & TRSOK);
-    simpl in SOUT; inv SOUT. inv SFV; intros SISFV; inv SISFV.
+    inv TRSS_G; autodestruct; destruct TRSS_OKG as (sis' & sfv' & SOUT' & TRSOK');
+    simpl in SOUT'; inv SOUT'; inv SOUT.
+    destruct TRSS_OKH as (sisH & sfvH & SOUT' & TRSOKH); simpl in SOUT';
+    inv SFV; intros SISFV; inv SISFV; simpl in *; inv SOUT'.
     + (* goto *)
-      exploit (tr_sis_correct sis (fn_gm f2 pc) (bcctx1 ctx)); eauto.
+      exploit (tr_sis_correct sisE (fn_gm f2 pc) (bcctx1 ctx)); eauto.
       intros (SEM & MATCH).
       eexists; split.
-      * eapply sem_Sfinal with (rs:=(eval_subst_si (bcctx1 ctx) sis (fn_gm f2 pc))); simpl; eauto.
+      * eapply sem_Sfinal with (rs:=(eval_subst_si (bcctx1 ctx) sisE (fn_gm f2 pc))); simpl; eauto.
         { eapply sem_sistate_preserved; eauto. }
         unfold si_apply, build_frame; intros r; simpl; autodestruct.
-      * simpl; econstructor; eauto.
-    + (* return *)
+      * simpl in *; econstructor; eauto.
+        econstructor; eauto.
+        simpl. clear MATCH SEM.
+        (* TODO: we probably coud introduce an intermediate lemma here *)
+        exploit (tr_sis_correct sisE (history (fn_gm f2 pc)) (bcctx1 ctx)); eauto.
+        simpl. intros (SEMH & MATCHH).
+        unfold match_sexec_redundant in SER; simpl in SER.
+        exploit SER; eauto. clear SER.
+        intros (SER1 & SER2).
+        exploit SER1; eauto.
+        intros (rs2 & SIS2 & EQLIVE1).
+        exploit SER2; eauto.
+        intros SFV2; inv SFV2. (* remark: useless in the case of goto *)
+        eapply match_si_eqlive; eauto.
+        exploit sem_sistate_determ.
+        eapply SIS.
+        eapply SIS2.
+        intros (EQLIVE2 & _).
+        eapply eqlive_reg_trans; eapply eqlive_reg_monotonic; eauto.
+        admit. (* FIXME build_frame_story. *)
+   + (* return *)
+Admitted. (*
       exploit (tr_sis_correct sis si_empty (bcctx1 ctx)); eauto.
       intros (SEM & MATCH).
       eexists; split.
@@ -409,41 +436,40 @@ Theorem match_sexec_csix_correct stk1 stk2 ib1 ib2 sisE sfvE stEH stEI (csix: in
   (SER: match_sexec_redundant (Bfctx f1 (bcctx1 ctx)) stEH sisE sfvE)
   (SEL: match_sexec_live (Bfctx f2 (bcctx2 ctx)) stEI (sexec ib2 (sis_targetx csix)))
   (MATCHI: match_invs (bcctx1 ctx) csix rsI)
-  (TRSS_OK: trss_ok (bcctx1 ctx) stEI)
+  (TRSS_OKH: trss_ok (bcctx1 ctx) stEH)
+  (TRSS_OKG: trss_ok (bcctx1 ctx) stEI)
   (ISTEP: iblock_step (sge1 ctx) stk1 f1 (ssp ctx) (srs0 ctx) (sm0 ctx) ib1 t sE)
   (STACKS: list_forall2 (match_stackframes pge) stk1 stk2)
   (MF: match_function f1 f2)
   :exists sIE',
     iblock_step (sge2 ctx) stk2 f2 (ssp ctx) rsI (sm0 ctx) ib2 t sIE'
     /\ match_states pge sE sIE'.
-Admitted. (*
+Proof.
   unfold match_sexec_live in SEL.
-  exploit (sexec_correct (Bfctx f1 (bcctx1 ctx)) (sis_source si)); simpl; congruence || eauto.
-  { intros; eapply sis_source_correct. eapply match_si_ok; eauto. }
-  generalize TRSS; clear TRSS.
-  generalize (sexec ib1 (sis_source si)).
-  intros sS TRSS SEMSS.
+  exploit (sexec_correct (Bfctx f1 (bcctx1 ctx)) (sis_sourcex csix)); simpl; congruence || eauto.
+  { intros; destruct MATCHI; eapply sis_sourcex_correct; eauto. }
+  generalize SOUT TRSS_H TRSS_G; clear SOUT TRSS_H TRSS_G.
+  generalize (sexec ib1 (sis_sourcex csix)).
+  intros sS SOUT TRSS_H TRSS_G SEMSS.
   intros; exploit tr_sstate_correct; eauto.
   intros (sEI & SST_sEI & MS_E_EI).
   exploit match_sexec_live_correct; eauto.
   intros (sIE & SST_sIE & EQLIVE1).
   exploit (sexec_exact (Bfctx f2 (bcctx2 ctx))); simpl; eauto.
-  { eapply sis_target_correct; eauto.
-    eapply match_si_preserved; eauto.
+  { eapply sis_targetx_correct; eauto.
+    eapply match_invs_preserved; eauto.
   }
   simpl. intros (s3 & STEP2 & EQLIVE2).
   exists s3; split; eauto.
   eapply match_states_eqlive; eauto.
   eapply eqlive_states_trans; eauto.
 Qed.
-*)
 
 
 
 End SYMBOLIC_CTX.
 
 Local Hint Unfold symb_exec_ok: core.
-Local Hint Resolve match_si_ok: core.
 
 Theorem iblock_step_simulation stk1 stk2 f1 f2 sp rsS rsI m ibf1 t sE pc
   (ISTEP: iblock_step pge stk1 f1 sp rsS m ibf1.(entry) t sE)

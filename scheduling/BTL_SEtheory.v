@@ -930,7 +930,6 @@ Lemma match_sreg_preserved sreg rs:
 Proof.
   intros MATCH r sv. rewrite <- eval_sval_preserved; auto.
 Qed.
-
 Local Hint Resolve match_sreg_preserved: core.
 
 Lemma match_si_preserved si rs:
@@ -938,6 +937,13 @@ Lemma match_si_preserved si rs:
 Proof.
   intros (MATCH_In & MATCH); split; eauto.
   intros sv H. rewrite <- eval_sval_preserved; auto.
+Qed.
+Local Hint Resolve match_si_preserved: core.
+
+Lemma match_invs_preserved csix rs:
+  match_invs (bcctx1 ctx) csix rs -> match_invs (bcctx2 ctx) csix rs.
+Proof.
+  unfold match_invs; intuition eauto.
 Qed.
 
 Lemma eval_map_si_preserved sis si:
@@ -947,6 +953,8 @@ Proof.
   do 2 f_equal. repeat (apply functional_extensionality; intros).
   rewrite eval_sval_preserved; reflexivity.
 Qed.
+
+
 
 (* additional preservation properties under this additional hypothesis *)
 Hypothesis senv_preserved_BTL: Senv.equiv (sge1 ctx) (sge2 ctx).
