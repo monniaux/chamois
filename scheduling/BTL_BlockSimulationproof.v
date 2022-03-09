@@ -314,7 +314,7 @@ Proof.
         eapply SIS2.
         intros (EQLIVE2 & _).
         eapply eqlive_reg_trans; eapply eqlive_reg_monotonic; eauto.
-        admit. (* FIXME build_frame_story. *)
+        unfold build_frame; simpl; intros r BF; autodestruct.
    + (* return *)
 Admitted. (*
       exploit (tr_sis_correct sis si_empty (bcctx1 ctx)); eauto.
