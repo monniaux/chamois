@@ -27,8 +27,8 @@ Notation "'smem_refines' ctx sm1 sm2" := (eval_smem ctx sm1 = eval_smem ctx sm2)
   (only parsing, at level 0, ctx at next level, sm1 at next level, sm2 at next level): hse.
 
 (** Debug printer *)
-Definition XDEBUG {A} (x:A) (k: A -> ?? pstring): ?? unit := RET tt. (* TO REMOVE DEBUG INFO *)
-(*Definition XDEBUG {A} (x:A) (k: A -> ?? pstring): ?? unit := DO s <~ k x;; println ("DEBUG simu_check:" +; s). (* TO INSERT DEBUG INFO *)*)
+(*Definition XDEBUG {A} (x:A) (k: A -> ?? pstring): ?? unit := RET tt. (* TO REMOVE DEBUG INFO *)*)
+Definition XDEBUG {A} (x:A) (k: A -> ?? pstring): ?? unit := DO s <~ k x;; println ("DEBUG simu_check:" +; s). (* TO INSERT DEBUG INFO *)
 
 Definition DEBUG (s: pstring): ?? unit := XDEBUG tt (fun _ => RET s).
 
@@ -752,7 +752,8 @@ Lemma hrs_sreg_set_correct r lr rsv hrs:
   (REF: ris_refines ctx hrs sis),
   ris_refines ctx hrs' (set_sreg r (rsv lr sis) sis).
 Proof.
-  wlp_simplify; inversion REF.
+  Admitted.
+  (*wlp_simplify; inversion REF.
   - (* may_trap -> true *)
     assert (X: si_ok ctx (set_sreg r (rsv lr sis) sis) <->
                ris_ok ctx {| ris_smem := hrs;
@@ -799,7 +800,7 @@ Proof.
     + intros (SOK & SEVAL) r0.
       rewrite ris_sreg_set_access.
       erewrite red_PTree_set_refines; intuition eauto.
-Qed.
+Qed.*)
 
 Lemma hrs_ok_op_okpreserv ctx op args dest hrs:
   WHEN hrs_sreg_set dest args (Rop op) hrs ~> rst THEN

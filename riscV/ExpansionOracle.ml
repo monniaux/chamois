@@ -37,15 +37,6 @@ let rec list_to_iblock lib =
 (** Mini CSE (a dynamic numbering is applied during expansion. 
     The CSE algorithm is inspired by the "static" one used in backend/CSE.v *)
 
-(** Managing virtual registers and node index *)
-
-let reg = ref 1
-
-let r2p () = P.of_int !reg
-
-let r2pi () =
-  reg := !reg + 1;
-  r2p ()
 
 (** Below are the types for rhs and equations *)
 
@@ -986,34 +977,3 @@ let expanse n ibf btl =
   in
   (*debug_flag := false;*)
   PTree.set n ibf' btl
-
-(** Form a list containing both sources and destination regs of a block *)
-let get_regindent = function Coq_inr _ -> [] | Coq_inl r -> [ r ]
-
-let rec get_regs_ib = function
-  | Bnop _ -> []
-  | Bop (_, args, dest, _) -> dest :: args
-  | Bload (_, _, _, args, dest, _) -> dest :: args
-  | Bstore (_, _, args, src, _) -> src :: args
-  | Bcond (_, args, ib1, ib2, _) -> get_regs_ib ib1 @ get_regs_ib ib2 @ args
-  | Bseq (ib1, ib2) -> get_regs_ib ib1 @ get_regs_ib ib2
-  | BF (Breturn (Some r), _) -> [ r ]
-  | BF (Bcall (_, t, args, dest, _), _) -> dest :: (get_regindent t @ args)
-  | BF (Btailcall (_, t, args), _) -> get_regindent t @ args
-  | BF (Bbuiltin (_, args, dest, _), _) ->
-      AST.params_of_builtin_res dest @ AST.params_of_builtin_args args
-  | BF (Bjumptable (arg, _), _) -> [ arg ]
-  | _ -> []
-
-let rec find_last_reg = function
-  | [] -> ()
-  | (pc, ibf) :: k ->
-      let rec traverse_list var = function
-        | [] -> ()
-        | e :: t ->
-            let e' = p2i e in
-            if e' > !var then var := e';
-            traverse_list var t
-      in
-      traverse_list reg (get_regs_ib ibf.entry);
-      find_last_reg k
