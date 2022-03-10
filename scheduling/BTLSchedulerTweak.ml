@@ -4,7 +4,7 @@ open Registers
 open RTLcommonaux
 open Op
 open Datatypes
-open AST
+(*open AST*)
 
 module RM = Map.Make (Int)
 
@@ -36,10 +36,10 @@ let get_freg n ibf btl =
   let rec change_args = function
     | r::next -> i2p (get_reg (p2i r))::(change_args next)
     | [] -> [] in
-  let rec change_builtin_args = function
+  (*let rec change_builtin_args = function
     | r::next ->
         (map_builtin_arg (function x -> (i2p (get_reg (p2i x)))) r)::(change_builtin_args next)
-    | [] -> [] in
+    | [] -> [] in*)
   let rec traverse_rec ib =
     (* restoring registers before exit *)
     let restore_block live_list ib =
@@ -119,12 +119,13 @@ let get_freg n ibf btl =
         restore_block lives ib'
     | BF (Bbuiltin (ef, args, dest, succ), iinfo) ->
         let ibf_go = get_some @@ PTree.get succ btl in
-        let args' = change_builtin_args args in
-        let dest_list = params_of_builtin_res dest in
-        let lives = List.filter
+        (*let args' = change_builtin_args args in*)
+        (*let dest_list = params_of_builtin_res dest in*)
+        (*let lives = List.filter
             (function x -> (List.exists (function y -> x = y) dest_list))
-            (Regset.elements ibf_go.input_regs) in
-        let ib' = BF (Bbuiltin (ef, args', dest, succ), iinfo) in
+            (Regset.elements ibf_go.input_regs) in*)
+        let lives = Regset.elements ibf_go.input_regs in
+        let ib' = BF (Bbuiltin (ef, args, dest, succ), iinfo) in
         restore_block lives ib'
     | _ -> ib in
   let ib' = traverse_rec ibf.entry in
