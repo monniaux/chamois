@@ -319,6 +319,17 @@ Proof.
     destruct (is_input_dec sv) as [H1|H1]; eauto.
     inv H1; simpl; auto.
 Qed.
+Local Hint Resolve matchsi_update_m: core.
+
+Lemma matchinvs_update_m ge sp rs1 rs2 m1 m2 csix:
+   sifreem (history csix) ->
+   sifreem (glue csix) ->
+   match_invs (Bcctx ge sp rs1 m1) csix rs2 ->
+   match_invs (Bcctx ge sp rs1 m2) csix rs2.
+Proof.
+  unfold match_invs; simpl; intuition eauto.
+Qed.
+
 
 Lemma clobbered_compat_sifreem csi res: clobbered_compat csi res -> sifreem csi.
 Proof.
@@ -2446,11 +2457,15 @@ Definition match_sexec_si ctx (gm: gluemap) ib1 ib2 pc: Prop := forall sis1E sfv
 
 
 (* we check that [st1EH] the symbolic state after output history invariant
-   is redundant wrt the symbolic outcome [sis1E sfv1E] *)
-Definition match_sexec_redundant ctx st1EH sis1E sfv1E: Prop :=
+   is redundant wrt the symbolic internal state [sis1E] (from [st1E]) 
+
+remark: checking the final symbolic value is useless, 
+because we know that it is not changed when applying the history invariant on [st1E] !
+
+*)
+Definition match_sexec_redundant ctx st1EH sis1E: Prop :=
   forall sis1EH sfv1EH, get_soutcome ctx st1EH = Some (sout sis1EH sfv1EH) ->
-    sistate_simu ctx sis1EH sis1E /\
-    (forall rs m, sem_sistate ctx sis1EH rs m -> sfv_simu ctx sfv1EH sfv1E).
+  sistate_simu ctx sis1EH sis1E.
 
 Definition match_sexec_six ctx (gm: gluemap) ib1 ib2 pc: Prop := forall sis1E sfv1E,
   let st1E := sexec ib1 (sis_sourcex (gm pc)) in
@@ -2459,9 +2474,8 @@ Definition match_sexec_six ctx (gm: gluemap) ib1 ib2 pc: Prop := forall sis1E sf
   let st1EI := tr_sstate (bcctx2 ctx) (fun pc => glue (gm pc)) st1E in
   trss_ok (bcctx1 ctx) st1EH /\
   trss_ok (bcctx1 ctx) st1EI /\
-  match_sexec_redundant (bcctx1 ctx) st1EH sis1E sfv1E /\
+  match_sexec_redundant (bcctx1 ctx) st1EH sis1E /\
   match_sexec_live (bcctx2 ctx) st1EI (sexec ib2 (sis_targetx (gm pc))).
-
 
 
 (** A [match_sexec_live] version incorporating some elements of [match_sexec_si] to be
