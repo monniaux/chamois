@@ -151,7 +151,7 @@ Ltac simplify_ctx :=
 
 Definition ris_empty := {| ris_smem := fSinit;
                            ris_input_init := true;
-                           si_mode := true;
+                           si_mode := false;
                            ok_rsval := nil;
                            ris_sreg := PTree.empty _ |}.
 
