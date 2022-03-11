@@ -635,12 +635,27 @@ module Target(System: SYSTEM): TARGET =
     | Pcvtuw2x(rd, r1) ->
         fprintf oc "	uxtw	%a, %a\n" xreg rd wreg r1
     | Pbtbl(r1, tbl) ->
-        let lbl = new_label() in
-        fprintf oc "	adr	x16, %a\n" label lbl;
-        fprintf oc "	add	x16, x16, %a, uxtw #2\n" wreg r1;
-        fprintf oc "	br	x16\n";
-        fprintf oc "%a:" label lbl;
-        List.iter (fun l -> fprintf oc "	b	%a\n" print_label l) tbl
+       if !Clflags.option_branch_target_protection
+       then
+         begin
+           let lbl = new_label() in
+           fprintf oc "	adr	x16, %a\n" label lbl;
+           fprintf oc "	add	x16, x16, %a, uxtw #3\n" wreg r1;
+           fprintf oc "	br	x16\n";
+           fprintf oc "%a:" label lbl;
+           List.iter (fun l -> fprintf oc
+                                 "\thint 36 // bti j\n\
+                                  \tb	%a\n" print_label l) tbl
+         end
+       else
+         begin
+           let lbl = new_label() in
+           fprintf oc "	adr	x16, %a\n" label lbl;
+           fprintf oc "	add	x16, x16, %a, uxtw #2\n" wreg r1;
+           fprintf oc "	br	x16\n";
+           fprintf oc "%a:" label lbl;
+           List.iter (fun l -> fprintf oc "	b	%a\n" print_label l) tbl
+         end
     | Pcfi_adjust sz ->
         cfi_adjust oc (camlint_of_coqint sz)
     | Pcfi_rel_offset ofs ->
