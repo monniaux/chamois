@@ -14,31 +14,23 @@ let recompute_inumbs btl entry =
     last_used := !last_used + 1;
     !last_used
   in
-  let rec walk ib k =
-    (* heuristic: try to explore the lower numbered branch first *)
-    let walk_smallest_child s1 s2 ib1 ib2 =
-      if s1 < s2 then (
-        walk ib1 None;
-        walk ib2 None)
-      else (
-        walk ib2 None;
-        walk ib1 None)
-    in
+  let rec walk ib =
     if jump_visit ib then ()
     else
       match ib with
-      | BF (Bcall (_, _, _, _, s), iinfo) | BF (Bbuiltin (_, _, _, s), iinfo) ->
+      | BF (Bcall (_, _, _, _, s), iinfo)
+      | BF(Bbuiltin (_, _, _, s), iinfo) ->
           let ib' = (get_some @@ PTree.get s btl).entry in
-          walk ib' None;
+          walk ib';
           iinfo.inumb <- ipos ()
       | BF (Bgoto s, _) ->
           let ib' = (get_some @@ PTree.get s btl).entry in
-          walk ib' None
+          walk ib'
       | BF (Bjumptable (_, tbl), iinfo) ->
           List.iter
             (fun s ->
               let ib' = (get_some @@ PTree.get s btl).entry in
-              walk ib' None)
+              walk ib')
             tbl;
           iinfo.inumb <- ipos ()
       | BF (Btailcall (_, _, _), iinfo) | BF (Breturn _, iinfo) ->
@@ -51,19 +43,18 @@ let recompute_inumbs btl entry =
       | Bop (_, _, _, iinfo)
       | Bload (_, _, _, _, _, iinfo)
       | Bstore (_, _, _, _, iinfo) ->
-          let succ = get_some @@ k in
-          walk succ None;
           iinfo.inumb <- ipos ()
-      | Bseq (ib1, ib2) -> walk ib1 (Some ib2)
+      | Bseq (ib1, ib2) ->
+          walk ib2;
+          walk ib1
       | Bcond (_, _, BF (Bgoto s1, iinfoL), Bnop None, iinfoF) ->
           iinfoL.visited <- true;
-          let ib1 = get_some @@ PTree.get s1 btl in
-          let ib2 = get_some @@ k in
-          walk_smallest_child (p2i s1) (get_inumb_or_next ib2) ib1.entry ib2;
+          let ib' = (get_some @@ PTree.get s1 btl).entry in
+          walk ib';
           iinfoF.inumb <- ipos ()
       | Bcond (_, _, _, _, _) -> failwith "recompute_inumbs: unsupported Bcond"
   in
-  walk ibf.entry None;
+  walk ibf.entry;
   btl
 
 let regenerate_btl_tree btl entry =

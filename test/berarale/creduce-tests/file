@@ -1,0 +1,914 @@
+sha1.compcert.c:302: warning: incompatible conversion: passing 'unsigned char const *' to parameter 1 of type 'unsigned char *'
+sha1.compcert.c:348: warning: incompatible conversion: passing 'unsigned char const *' to parameter 1 of type 'unsigned char *'
+
+[BTL Liveness] []
+[BTL block 1 with inumb 1]
+  1: Breturn
+
+[BTL Liveness] [1 2 3 ]
+[BTL block 3 with inumb 3]
+  3: Bop: x9 = sext(32, x1) <<l 2
+  2: Bcall: x10 = "memcpy"(x2, x3, x9)
+	succ 1
+
+[BTL Liveness] [1 2 3 ]
+[BTL block 19 with inumb 19]
+  19: Bload: x19 = int32["arch_big_endian" + 0]
+  18: Bcond: (x19 !=u 0) (prediction: fallthrough)
+  ifso = [
+    -1: Bgoto: 3
+  ]
+  ifnot = [
+    ??: Bnop None
+  ]
+  17: Bop: x7 = x3
+  16: Bop: x6 = x2
+  -1: Bgoto: 15
+
+[BTL Liveness] [1 6 7 ]
+[BTL block 15 with inumb 15]
+  15: Bcond: (x1 <=s 0) (prediction: fallthrough)
+  ifso = [
+    -1: Bgoto: 1
+  ]
+  ifnot = [
+    ??: Bnop None
+  ]
+  14: Bload: x18 = int8u[x7 + 0]
+  13: Bload: x17 = int8u[x7 + 1]
+  12: Bload: x16 = int8u[x7 + 3]
+  11: Bstore: int8u[x6 + 0] = x16
+  10: Bload: x14 = int8u[x7 + 2]
+  9: Bstore: int8u[x6 + 1] = x14
+  8: Bstore: int8u[x6 + 2] = x17
+  7: Bstore: int8u[x6 + 3] = x18
+  6: Bop: x7 = x7 +l 4
+  5: Bop: x6 = x6 +l 4
+  4: Bop: x1 = x1 + -1
+  -1: Bgoto: 15
+
+
+
+[BTL Liveness] []
+[BTL block 1 with inumb 1]
+  1: Breturn
+
+[BTL Liveness] [1 2 3 ]
+[BTL block 3 with inumb 3]
+  3: Bop: x9 = sext(32, x1) <<l 2
+  2: Bcall: x10 = "memcpy"(x2, x3, x9)
+	succ 1
+
+[BTL Liveness] [1 2 3 ]
+[BTL block 19 with inumb 19]
+  19: Bload: x19 = int32["arch_big_endian" + 0]
+  18: Bcond: (x19 !=u 0) (prediction: fallthrough)
+  ifso = [
+    -1: Bgoto: 3
+  ]
+  ifnot = [
+    ??: Bnop None
+  ]
+  17: Bop: x7 = x3
+  16: Bop: x6 = x2
+  -1: Bgoto: 15
+
+[BTL Liveness] [1 6 7 ]
+[BTL block 15 with inumb 15]
+  15: Bcond: (x1 <=s 0) (prediction: fallthrough)
+  ifso = [
+    -1: Bgoto: 1
+  ]
+  ifnot = [
+    ??: Bnop None
+  ]
+  14: Bload: x18 = int8u[x7 + 0]
+  13: Bload: x17 = int8u[x7 + 1]
+  12: Bload: x16 = int8u[x7 + 3]
+  11: Bstore: int8u[x6 + 0] = x16
+  10: Bload: x14 = int8u[x7 + 2]
+  9: Bstore: int8u[x6 + 1] = x14
+  8: Bstore: int8u[x6 + 2] = x17
+  7: Bstore: int8u[x6 + 3] = x18
+  6: Bop: x7 = x7 +l 4
+  5: Bop: x6 = x6 +l 4
+  4: Bop: x1 = x1 + -1
+  -1: Bgoto: 15
+
+
+
+[BTL Liveness] [1 2 3 4 5 6 ]
+[BTL block 16 with inumb 16]
+  16: Bload: x19 = int32[x1 + 0]
+  15: Bop: x18 = x19 + x2
+  14: Bstore: int32[x1 + 0] = x18
+  13: Bload: x17 = int32[x1 + 4]
+  12: Bop: x16 = x17 + x6
+  11: Bstore: int32[x1 + 4] = x16
+  10: Bload: x15 = int32[x1 + 8]
+  9: Bop: x14 = x15 + x5
+  8: Bstore: int32[x1 + 8] = x14
+  7: Bload: x13 = int32[x1 + 12]
+  6: Bop: x12 = x13 + x4
+  5: Bstore: int32[x1 + 12] = x12
+  4: Bload: x11 = int32[x1 + 16]
+  3: Bop: x10 = x11 + x3
+  2: Bstore: int32[x1 + 16] = x10
+  1: Breturn
+
+[BTL Liveness] [1 2 3 4 5 6 7 8 67 ]
+[BTL block 48 with inumb 48]
+  48: Bcond: (x8 >=s 60) (prediction: fallthrough)
+  ifso = [
+    -1: Bgoto: 31
+  ]
+  ifnot = [
+    ??: Bnop None
+  ]
+  47: Bop: x35 = x6 & x5
+  46: Bop: x37 = x6 | x5
+  45: Bop: x36 = x4 & x37
+  44: Bop: x33 = x35 | x36
+  43: Bop: x34 = x2 ror 27
+  42: Bop: x32 = x33 + x34
+  41: Bop: x29 = x32 + x3
+  40: Bload: x30 = int32[x67 + sext(x8) << 2]
+  39: Bop: x28 = x29 + x30
+  38: Bop: x2 = x28 + -1894007588
+  37: Bop: x3 = x4
+  36: Bop: x4 = x5
+  35: Bop: x5 = x6 ror 2
+  34: Bop: x6 = x7
+  33: Bop: x7 = x2
+  32: Bop: x8 = x8 + 1
+  -1: Bgoto: 48
+
+[BTL Liveness] [1 ]
+[BTL block 106 with inumb 106]
+  106: Bop: x71 = x1 +l 32
+  105: Bop: x72 = stack(0)
+  104: Bop: x73 = 16
+  103: Bcall: x74 = "SHA1_copy_and_swap"(x71, x72, x73)
+	succ 102
+
+[BTL Liveness] [1 72 ]
+[BTL block 102 with inumb 102]
+  102: Bop: x8 = 16
+  -1: Bgoto: 101
+
+[BTL Liveness] [1 8 72 ]
+[BTL block 101 with inumb 101]
+  101: Bop: x70 = x8 + -3
+  100: Bload: x65 = int32[x72 + sext(x70) << 2]
+  99: Bop: x67 = stack(0)
+  98: Bop: x68 = x8 + -8
+  97: Bload: x66 = int32[x72 + sext(x68) << 2]
+  96: Bop: x61 = x65 ^ x66
+  95: Bop: x64 = x8 + -14
+  94: Bload: x62 = int32[x67 + sext(x64) << 2]
+  93: Bop: x57 = x61 ^ x62
+  92: Bop: x60 = x8 + -16
+  91: Bload: x58 = int32[x67 + sext(x60) << 2]
+  90: Bop: x2 = x57 ^ x58
+  89: Bop: x56 = x2 ror 31
+  88: Bstore: int32[x67 + sext(x8) << 2] = x56
+  87: Bop: x8 = x8 + 1
+  86: Bcond: (x8 >=s 80) (prediction: fallthrough)
+  ifso = [
+    -1: Bgoto: 85
+  ]
+  ifnot = [
+    ??: Bnop None
+  ]
+  -1: Bgoto: 101
+
+[BTL Liveness] [1 67 ]
+[BTL block 85 with inumb 85]
+  85: Bload: x7 = int32[x1 + 0]
+  84: Bload: x6 = int32[x1 + 4]
+  83: Bload: x5 = int32[x1 + 8]
+  82: Bload: x4 = int32[x1 + 12]
+  81: Bload: x3 = int32[x1 + 16]
+  80: Bop: x8 = 0
+  -1: Bgoto: 79
+
+[BTL Liveness] [1 3 4 5 6 7 8 67 ]
+[BTL block 79 with inumb 79]
+  79: Bop: x54 = x5 ^ x4
+  78: Bop: x53 = x6 & x54
+  77: Bop: x51 = x4 ^ x53
+  76: Bop: x52 = x7 ror 27
+  75: Bop: x50 = x51 + x52
+  74: Bop: x47 = x50 + x3
+  73: Bload: x48 = int32[x67 + sext(x8) << 2]
+  72: Bop: x46 = x47 + x48
+  71: Bop: x2 = x46 + 1518500249
+  70: Bop: x3 = x4
+  69: Bop: x4 = x5
+  68: Bop: x5 = x6 ror 2
+  67: Bop: x6 = x7
+  66: Bop: x7 = x2
+  65: Bop: x8 = x8 + 1
+  64: Bcond: (x8 >=s 20) (prediction: fallthrough)
+  ifso = [
+    -1: Bgoto: 63
+  ]
+  ifnot = [
+    ??: Bnop None
+  ]
+  -1: Bgoto: 79
+
+[BTL Liveness] [1 2 3 4 5 6 7 8 67 ]
+[BTL block 31 with inumb 31]
+  31: Bcond: (x8 >=s 80) (prediction: fallthrough)
+  ifso = [
+    -1: Bgoto: 16
+  ]
+  ifnot = [
+    ??: Bnop None
+  ]
+  30: Bop: x27 = x6 ^ x5
+  29: Bop: x25 = x27 ^ x4
+  28: Bop: x26 = x2 ror 27
+  27: Bop: x24 = x25 + x26
+  26: Bop: x21 = x24 + x3
+  25: Bload: x22 = int32[x67 + sext(x8) << 2]
+  24: Bop: x20 = x21 + x22
+  23: Bop: x2 = x20 + -899497514
+  22: Bop: x3 = x4
+  21: Bop: x4 = x5
+  20: Bop: x5 = x6 ror 2
+  19: Bop: x6 = x7
+  18: Bop: x7 = x2
+  17: Bop: x8 = x8 + 1
+  -1: Bgoto: 31
+
+[BTL Liveness] [1 2 3 4 5 6 7 8 67 ]
+[BTL block 63 with inumb 63]
+  63: Bcond: (x8 >=s 40) (prediction: fallthrough)
+  ifso = [
+    -1: Bgoto: 48
+  ]
+  ifnot = [
+    ??: Bnop None
+  ]
+  62: Bop: x45 = x6 ^ x5
+  61: Bop: x43 = x45 ^ x4
+  60: Bop: x44 = x2 ror 27
+  59: Bop: x42 = x43 + x44
+  58: Bop: x39 = x42 + x3
+  57: Bload: x40 = int32[x67 + sext(x8) << 2]
+  56: Bop: x38 = x39 + x40
+  55: Bop: x2 = x38 + 1859775393
+  54: Bop: x3 = x4
+  53: Bop: x4 = x5
+  52: Bop: x5 = x6 ror 2
+  51: Bop: x6 = x7
+  50: Bop: x7 = x2
+  49: Bop: x8 = x8 + 1
+  -1: Bgoto: 63
+
+
+
+[BTL Liveness] [1 2 3 4 5 6 ]
+[BTL block 16 with inumb 16]
+  16: Bload: x19 = int32[x1 + 0]
+  15: Bop: x18 = x19 + x2
+  14: Bstore: int32[x1 + 0] = x18
+  13: Bload: x17 = int32[x1 + 4]
+  12: Bop: x16 = x17 + x6
+  11: Bstore: int32[x1 + 4] = x16
+  10: Bload: x15 = int32[x1 + 8]
+  9: Bop: x14 = x15 + x5
+  8: Bstore: int32[x1 + 8] = x14
+  7: Bload: x13 = int32[x1 + 12]
+  6: Bop: x12 = x13 + x4
+  5: Bstore: int32[x1 + 12] = x12
+  4: Bload: x11 = int32[x1 + 16]
+  3: Bop: x10 = x11 + x3
+  2: Bstore: int32[x1 + 16] = x10
+  1: Breturn
+
+[BTL Liveness] [1 2 3 4 5 6 7 8 67 ]
+[BTL block 48 with inumb 48]
+  48: Bcond: (x8 >=s 60) (prediction: fallthrough)
+  ifso = [
+    -1: Bgoto: 31
+  ]
+  ifnot = [
+    ??: Bnop None
+  ]
+  47: Bop: x35 = x6 & x5
+  46: Bop: x37 = x6 | x5
+  45: Bop: x36 = x4 & x37
+  44: Bop: x33 = x35 | x36
+  43: Bop: x34 = x2 ror 27
+  42: Bop: x32 = x33 + x34
+  41: Bop: x29 = x32 + x3
+  40: Bload: x30 = int32[x67 + sext(x8) << 2]
+  39: Bop: x28 = x29 + x30
+  38: Bop: x2 = x28 + -1894007588
+  37: Bop: x3 = x4
+  36: Bop: x4 = x5
+  35: Bop: x5 = x6 ror 2
+  34: Bop: x6 = x7
+  33: Bop: x7 = x2
+  32: Bop: x8 = x8 + 1
+  -1: Bgoto: 48
+
+[BTL Liveness] [1 ]
+[BTL block 106 with inumb 106]
+  106: Bop: x71 = x1 +l 32
+  105: Bop: x72 = stack(0)
+  104: Bop: x73 = 16
+  103: Bcall: x74 = "SHA1_copy_and_swap"(x71, x72, x73)
+	succ 102
+
+[BTL Liveness] [1 72 ]
+[BTL block 102 with inumb 102]
+  102: Bop: x8 = 16
+  -1: Bgoto: 101
+
+[BTL Liveness] [1 8 72 ]
+[BTL block 101 with inumb 101]
+  101: Bop: x70 = x8 + -3
+  100: Bload: x65 = int32[x72 + sext(x70) << 2]
+  99: Bop: x67 = stack(0)
+  98: Bop: x68 = x8 + -8
+  97: Bload: x66 = int32[x72 + sext(x68) << 2]
+  96: Bop: x61 = x65 ^ x66
+  95: Bop: x64 = x8 + -14
+  94: Bload: x62 = int32[x67 + sext(x64) << 2]
+  93: Bop: x57 = x61 ^ x62
+  92: Bop: x60 = x8 + -16
+  91: Bload: x58 = int32[x67 + sext(x60) << 2]
+  90: Bop: x2 = x57 ^ x58
+  89: Bop: x56 = x2 ror 31
+  88: Bstore: int32[x67 + sext(x8) << 2] = x56
+  87: Bop: x8 = x8 + 1
+  86: Bcond: (x8 >=s 80) (prediction: fallthrough)
+  ifso = [
+    -1: Bgoto: 85
+  ]
+  ifnot = [
+    ??: Bnop None
+  ]
+  -1: Bgoto: 101
+
+[BTL Liveness] [1 67 ]
+[BTL block 85 with inumb 85]
+  85: Bload: x7 = int32[x1 + 0]
+  84: Bload: x6 = int32[x1 + 4]
+  83: Bload: x5 = int32[x1 + 8]
+  82: Bload: x4 = int32[x1 + 12]
+  81: Bload: x3 = int32[x1 + 16]
+  80: Bop: x8 = 0
+  -1: Bgoto: 79
+
+[BTL Liveness] [1 3 4 5 6 7 8 67 ]
+[BTL block 79 with inumb 79]
+  79: Bop: x54 = x5 ^ x4
+  78: Bop: x53 = x6 & x54
+  77: Bop: x51 = x4 ^ x53
+  76: Bop: x52 = x7 ror 27
+  75: Bop: x50 = x51 + x52
+  74: Bop: x47 = x50 + x3
+  73: Bload: x48 = int32[x67 + sext(x8) << 2]
+  72: Bop: x46 = x47 + x48
+  71: Bop: x2 = x46 + 1518500249
+  70: Bop: x3 = x4
+  69: Bop: x4 = x5
+  68: Bop: x5 = x6 ror 2
+  67: Bop: x6 = x7
+  66: Bop: x7 = x2
+  65: Bop: x8 = x8 + 1
+  64: Bcond: (x8 >=s 20) (prediction: fallthrough)
+  ifso = [
+    -1: Bgoto: 63
+  ]
+  ifnot = [
+    ??: Bnop None
+  ]
+  -1: Bgoto: 79
+
+[BTL Liveness] [1 2 3 4 5 6 7 8 67 ]
+[BTL block 31 with inumb 31]
+  31: Bcond: (x8 >=s 80) (prediction: fallthrough)
+  ifso = [
+    -1: Bgoto: 16
+  ]
+  ifnot = [
+    ??: Bnop None
+  ]
+  30: Bop: x27 = x6 ^ x5
+  29: Bop: x25 = x27 ^ x4
+  28: Bop: x26 = x2 ror 27
+  27: Bop: x24 = x25 + x26
+  26: Bop: x21 = x24 + x3
+  25: Bload: x22 = int32[x67 + sext(x8) << 2]
+  24: Bop: x20 = x21 + x22
+  23: Bop: x2 = x20 + -899497514
+  22: Bop: x3 = x4
+  21: Bop: x4 = x5
+  20: Bop: x5 = x6 ror 2
+  19: Bop: x6 = x7
+  18: Bop: x7 = x2
+  17: Bop: x8 = x8 + 1
+  -1: Bgoto: 31
+
+[BTL Liveness] [1 2 3 4 5 6 7 8 67 ]
+[BTL block 63 with inumb 63]
+  63: Bcond: (x8 >=s 40) (prediction: fallthrough)
+  ifso = [
+    -1: Bgoto: 48
+  ]
+  ifnot = [
+    ??: Bnop None
+  ]
+  62: Bop: x45 = x6 ^ x5
+  61: Bop: x43 = x45 ^ x4
+  60: Bop: x44 = x2 ror 27
+  59: Bop: x42 = x43 + x44
+  58: Bop: x39 = x42 + x3
+  57: Bload: x40 = int32[x67 + sext(x8) << 2]
+  56: Bop: x38 = x39 + x40
+  55: Bop: x2 = x38 + 1859775393
+  54: Bop: x3 = x4
+  53: Bop: x4 = x5
+  52: Bop: x5 = x6 ror 2
+  51: Bop: x6 = x7
+  50: Bop: x7 = x2
+  49: Bop: x8 = x8 + 1
+  -1: Bgoto: 63
+
+
+
+[BTL Liveness] [1 ]
+[BTL block 16 with inumb 16]
+  16: Bop: x10 = 1732584193
+  15: Bstore: int32[x1 + 0] = x10
+  14: Bop: x9 = -271733879
+  13: Bstore: int32[x1 + 4] = x9
+  12: Bop: x8 = -1732584194
+  11: Bstore: int32[x1 + 8] = x8
+  10: Bop: x7 = 271733878
+  9: Bstore: int32[x1 + 12] = x7
+  8: Bop: x6 = -1009589776
+  7: Bstore: int32[x1 + 16] = x6
+  6: Bop: x5 = 0
+  5: Bstore: int32[x1 + 28] = x5
+  4: Bop: x4 = 0
+  3: Bstore: int32[x1 + 20] = x5
+  2: Bstore: int32[x1 + 24] = x4
+  1: Breturn
+
+
+
+[BTL Liveness] [1 ]
+[BTL block 16 with inumb 16]
+  16: Bop: x10 = 1732584193
+  15: Bstore: int32[x1 + 0] = x10
+  14: Bop: x9 = -271733879
+  13: Bstore: int32[x1 + 4] = x9
+  12: Bop: x8 = -1732584194
+  11: Bstore: int32[x1 + 8] = x8
+  10: Bop: x7 = 271733878
+  9: Bstore: int32[x1 + 12] = x7
+  8: Bop: x6 = -1009589776
+  7: Bstore: int32[x1 + 16] = x6
+  6: Bop: x5 = 0
+  5: Bstore: int32[x1 + 28] = x5
+  4: Bop: x4 = 0
+  3: Bstore: int32[x1 + 20] = x5
+  2: Bstore: int32[x1 + 24] = x4
+  1: Breturn
+
+
+
+[BTL Liveness] [1 2 3 ]
+[BTL block 8 with inumb 8]
+  8: Bcall: x10 = "SHA1_transform"(x3)
+	succ 7
+
+[BTL Liveness] [1 2 3 ]
+[BTL block 12 with inumb 12]
+  12: Bcond: (x1 <lu 64) (prediction: fallthrough)
+  ifso = [
+    -1: Bgoto: 5
+  ]
+  ifnot = [
+    ??: Bnop None
+  ]
+  11: Bop: x11 = x3 +l 32
+  10: Bop: x12 = 64L
+  9: Bcall: x13 = "memcpy"(x11, x2, x12)
+	succ 8
+
+[BTL Liveness] [1 2 3 ]
+[BTL block 38 with inumb 38]
+  38: Bload: x34 = int32[x3 + 20]
+  37: Bop: x36 = x1 >>lu 29
+  36: Bop: x35 = lowlong(x36)
+  35: Bop: x33 = x34 + x35
+  34: Bstore: int32[x3 + 20] = x33
+  33: Bload: x32 = int32[x3 + 28]
+  32: Bcond: (x32 !=s 0) (prediction: none)
+  ifso = [
+    -1: Bgoto: 31
+  ]
+  ifnot = [
+    ??: Bnop None
+  ]
+  -1: Bgoto: 12
+
+[BTL Liveness] [1 2 3 5 ]
+[BTL block 14 with inumb 14]
+  14: Bop: x2 = x2 +l zext(x5) << 0
+  13: Bop: x1 = x1 +l zext(x5) << 0
+  -1: Bgoto: 12
+
+[BTL Liveness] []
+[BTL block 1 with inumb 1]
+  1: Breturn
+
+[BTL Liveness] [1 2 3 ]
+[BTL block 41 with inumb 41]
+  41: Bload: x38 = int32[x3 + 20]
+  40: Bop: x37 = x38 + 1
+  39: Bstore: int32[x3 + 20] = x37
+  -1: Bgoto: 38
+
+[BTL Liveness] [1 2 3 ]
+[BTL block 5 with inumb 5]
+  5: Bop: x8 = x3 +l 32
+  4: Bcall: x9 = "memcpy"(x8, x2, x1)
+	succ 3
+
+[BTL Liveness] [1 3 ]
+[BTL block 3 with inumb 3]
+  3: Bop: x7 = lowlong(x1)
+  2: Bstore: int32[x3 + 28] = x7
+  -1: Bgoto: 1
+
+[BTL Liveness] [1 2 3 32 ]
+[BTL block 27 with inumb 27]
+  27: Bop: x27 = sext(32, x32) <<l 0
+  26: Bop: x26 = x3 +l x27
+  25: Bop: x24 = x26 +l 32
+  24: Bcall: x25 = "memcpy"(x24, x2, x1)
+	succ 23
+
+[BTL Liveness] [1 2 3 ]
+[BTL block 7 with inumb 7]
+  7: Bop: x2 = x2 +l 64
+  6: Bop: x1 = x1 +l -64
+  -1: Bgoto: 12
+
+[BTL Liveness] [1 3 ]
+[BTL block 23 with inumb 23]
+  23: Bload: x23 = int32[x3 + 28]
+  22: Bop: x22 = x1 +l sext(x23) << 0
+  21: Bop: x21 = lowlong(x22)
+  20: Bstore: int32[x3 + 28] = x21
+  -1: Bgoto: 1
+
+[BTL Liveness] [1 2 3 5 ]
+[BTL block 15 with inumb 15]
+  15: Bcall: x14 = "SHA1_transform"(x3)
+	succ 14
+
+[BTL Liveness] [1 2 3 ]
+[BTL block 47 with inumb 47]
+  47: Bload: x5 = int32[x3 + 24]
+  46: Bop: x40 = x1 <<l 3
+  45: Bop: x39 = lowlong(x40)
+  44: Bop: x4 = x5 + x39
+  43: Bstore: int32[x3 + 24] = x4
+  42: Bcond: (x4 <u x5) (prediction: none)
+  ifso = [
+    -1: Bgoto: 41
+  ]
+  ifnot = [
+    ??: Bnop None
+  ]
+  -1: Bgoto: 38
+
+[BTL Liveness] [1 2 3 32 ]
+[BTL block 31 with inumb 31]
+  31: Bop: x30 = 64
+  30: Bop: x5 = x30 - x32
+  29: Bop: x29 = zext(32, x5) <<l 0
+  28: Bcond: (x1 <lu x29) (prediction: fallthrough)
+  ifso = [
+    -1: Bgoto: 27
+  ]
+  ifnot = [
+    ??: Bnop None
+  ]
+  19: Bop: x19 = sext(32, x32) <<l 0
+  18: Bop: x18 = x3 +l x19
+  17: Bop: x15 = x18 +l 32
+  16: Bcall: x17 = "memcpy"(x15, x2, x29)
+	succ 15
+
+
+
+[BTL Liveness] [1 2 3 ]
+[BTL block 8 with inumb 8]
+  8: Bcall: x10 = "SHA1_transform"(x3)
+	succ 7
+
+[BTL Liveness] [1 2 3 ]
+[BTL block 12 with inumb 12]
+  12: Bcond: (x1 <lu 64) (prediction: fallthrough)
+  ifso = [
+    -1: Bgoto: 5
+  ]
+  ifnot = [
+    ??: Bnop None
+  ]
+  11: Bop: x11 = x3 +l 32
+  10: Bop: x12 = 64L
+  9: Bcall: x13 = "memcpy"(x11, x2, x12)
+	succ 8
+
+[BTL Liveness] [1 2 3 ]
+[BTL block 38 with inumb 38]
+  38: Bload: x34 = int32[x3 + 20]
+  37: Bop: x36 = x1 >>lu 29
+  36: Bop: x35 = lowlong(x36)
+  35: Bop: x33 = x34 + x35
+  34: Bstore: int32[x3 + 20] = x33
+  33: Bload: x32 = int32[x3 + 28]
+  32: Bcond: (x32 !=s 0) (prediction: none)
+  ifso = [
+    -1: Bgoto: 31
+  ]
+  ifnot = [
+    ??: Bnop None
+  ]
+  -1: Bgoto: 12
+
+[BTL Liveness] [1 2 3 5 ]
+[BTL block 14 with inumb 14]
+  14: Bop: x2 = x2 +l zext(x5) << 0
+  13: Bop: x1 = x1 +l zext(x5) << 0
+  -1: Bgoto: 12
+
+[BTL Liveness] []
+[BTL block 1 with inumb 1]
+  1: Breturn
+
+[BTL Liveness] [1 2 3 ]
+[BTL block 41 with inumb 41]
+  41: Bload: x38 = int32[x3 + 20]
+  40: Bop: x37 = x38 + 1
+  39: Bstore: int32[x3 + 20] = x37
+  -1: Bgoto: 38
+
+[BTL Liveness] [1 2 3 ]
+[BTL block 5 with inumb 5]
+  5: Bop: x8 = x3 +l 32
+  4: Bcall: x9 = "memcpy"(x8, x2, x1)
+	succ 3
+
+[BTL Liveness] [1 3 ]
+[BTL block 3 with inumb 3]
+  3: Bop: x7 = lowlong(x1)
+  2: Bstore: int32[x3 + 28] = x7
+  -1: Bgoto: 1
+
+[BTL Liveness] [1 2 3 32 ]
+[BTL block 27 with inumb 27]
+  27: Bop: x27 = sext(32, x32) <<l 0
+  26: Bop: x26 = x3 +l x27
+  25: Bop: x24 = x26 +l 32
+  24: Bcall: x25 = "memcpy"(x24, x2, x1)
+	succ 23
+
+[BTL Liveness] [1 2 3 ]
+[BTL block 7 with inumb 7]
+  7: Bop: x2 = x2 +l 64
+  6: Bop: x1 = x1 +l -64
+  -1: Bgoto: 12
+
+[BTL Liveness] [1 3 ]
+[BTL block 23 with inumb 23]
+  23: Bload: x23 = int32[x3 + 28]
+  22: Bop: x22 = x1 +l sext(x23) << 0
+  21: Bop: x21 = lowlong(x22)
+  20: Bstore: int32[x3 + 28] = x21
+  -1: Bgoto: 1
+
+[BTL Liveness] [1 2 3 5 ]
+[BTL block 15 with inumb 15]
+  15: Bcall: x14 = "SHA1_transform"(x3)
+	succ 14
+
+[BTL Liveness] [1 2 3 ]
+[BTL block 47 with inumb 47]
+  47: Bload: x5 = int32[x3 + 24]
+  46: Bop: x40 = x1 <<l 3
+  45: Bop: x39 = lowlong(x40)
+  44: Bop: x4 = x5 + x39
+  43: Bstore: int32[x3 + 24] = x4
+  42: Bcond: (x4 <u x5) (prediction: none)
+  ifso = [
+    -1: Bgoto: 41
+  ]
+  ifnot = [
+    ??: Bnop None
+  ]
+  -1: Bgoto: 38
+
+[BTL Liveness] [1 2 3 32 ]
+[BTL block 31 with inumb 31]
+  31: Bop: x30 = 64
+  30: Bop: x5 = x30 - x32
+  29: Bop: x29 = zext(32, x5) <<l 0
+  28: Bcond: (x1 <lu x29) (prediction: fallthrough)
+  ifso = [
+    -1: Bgoto: 27
+  ]
+  ifnot = [
+    ??: Bnop None
+  ]
+  19: Bop: x19 = sext(32, x32) <<l 0
+  18: Bop: x18 = x3 +l x19
+  17: Bop: x15 = x18 +l 32
+  16: Bcall: x17 = "memcpy"(x15, x2, x29)
+	succ 15
+
+
+
+[BTL Liveness] [1 2 ]
+[BTL block 16 with inumb 16]
+  16: Bop: x4 = 0
+  -1: Bgoto: 15
+
+[BTL Liveness] [1 2 ]
+[BTL block 2 with inumb 2]
+  2: Bop: x6 = 5
+  1: Btailcall: "SHA1_copy_and_swap"(x2, x1, x6)
+
+[BTL Liveness] [1 2 ]
+[BTL block 33 with inumb 33]
+  33: Bload: x4 = int32[x2 + 28]
+  32: Bop: x3 = x4
+  31: Bop: x75 = x4 + 1
+  30: Bop: x32 = sext(32, x3) <<l 0
+  29: Bop: x30 = x2 +l x32
+  28: Bop: x31 = 128
+  27: Bstore: int8u[x30 + 32] = x31
+  26: Bcond: (x75 >s 56) (prediction: none)
+  ifso = [
+    -1: Bop: x4 = x75
+    -1: Bgoto: 25
+  ]
+  ifnot = [
+    ??: Bnop None
+  ]
+  -1: Bop: x4 = x75
+  -1: Bgoto: 15
+
+[BTL Liveness] [1 2 ]
+[BTL block 17 with inumb 17]
+  17: Bcall: x21 = "SHA1_transform"(x2)
+	succ 16
+
+[BTL Liveness] [1 2 4 ]
+[BTL block 25 with inumb 25]
+  25: Bop: x29 = sext(32, x4) <<l 0
+  24: Bop: x28 = x2 +l x29
+  23: Bop: x22 = x28 +l 32
+  22: Bop: x23 = 0
+  21: Bop: x27 = 64
+  20: Bop: x26 = x27 - x4
+  19: Bop: x24 = sext(32, x26) <<l 0
+  18: Bcall: x25 = "memset"(x22, x23, x24)
+	succ 17
+
+[BTL Liveness] [1 2 ]
+[BTL block 3 with inumb 3]
+  3: Bcall: x8 = "SHA1_transform"(x2)
+	succ 2
+
+[BTL Liveness] [1 2 ]
+[BTL block 7 with inumb 7]
+  7: Bop: x9 = x2 +l 20
+  6: Bop: x10 = x2 +l 88
+  5: Bop: x11 = 2
+  4: Bcall: x12 = "SHA1_copy_and_swap"(x9, x10, x11)
+	succ 3
+
+[BTL Liveness] [1 2 4 ]
+[BTL block 15 with inumb 15]
+  15: Bop: x20 = sext(32, x4) <<l 0
+  14: Bop: x19 = x2 +l x20
+  13: Bop: x13 = x19 +l 32
+  12: Bop: x14 = 0
+  11: Bop: x18 = 56
+  10: Bop: x17 = x18 - x4
+  9: Bop: x15 = sext(32, x17) <<l 0
+  8: Bcall: x16 = "memset"(x13, x14, x15)
+	succ 7
+
+
+Fatal error: uncaught exception Failure("recompute_inumbs: unsupported Bcond")
+Raised at Stdlib.failwith in file "stdlib.ml", line 29, characters 17-33
+Called from BTLRenumber.recompute_inumbs.walk in file "scheduling/BTLRenumber.ml", line 54, characters 10-24
+Called from BTLRenumber.recompute_inumbs.walk in file "scheduling/BTLRenumber.ml", line 54, characters 10-24
+Called from BTLRenumber.recompute_inumbs.walk in file "scheduling/BTLRenumber.ml", line 54, characters 10-24
+Called from BTLRenumber.recompute_inumbs.walk in file "scheduling/BTLRenumber.ml", line 54, characters 10-24
+Called from BTLRenumber.recompute_inumbs.walk in file "scheduling/BTLRenumber.ml", line 54, characters 10-24
+Called from BTLRenumber.recompute_inumbs.walk in file "scheduling/BTLRenumber.ml", line 54, characters 10-24
+Called from BTLRenumber.recompute_inumbs.walk in file "scheduling/BTLRenumber.ml", line 54, characters 10-24
+Called from BTLRenumber.recompute_inumbs in file "scheduling/BTLRenumber.ml", line 65, characters 2-21
+Called from BTLRenumber.renumber in file "scheduling/BTLRenumber.ml", line 110, characters 13-39
+Called from BTLtoRTLaux.btl2rtl in file "scheduling/BTLtoRTLaux.ml", line 76, characters 17-35
+Called from BTLtoRTL.transf_function in file "extraction/BTLtoRTL.ml", line 15, characters 23-32
+Called from AST.transf_partial_fundef in file "extraction/AST.ml", line 567, characters 9-25
+Called from AST.transf_globdefs in file "extraction/AST.ml", line 378, characters 12-27
+Called from AST.transf_globdefs in file "extraction/AST.ml", line 380, characters 15-55
+Called from AST.transf_globdefs in file "extraction/AST.ml", line 380, characters 15-55
+Called from AST.transf_globdefs in file "extraction/AST.ml", line 380, characters 15-55
+Called from AST.transf_globdefs in file "extraction/AST.ml", line 380, characters 15-55
+Called from AST.transf_globdefs in file "extraction/AST.ml", line 390, characters 15-55
+Called from AST.transf_globdefs in file "extraction/AST.ml", line 380, characters 15-55
+Called from AST.transf_globdefs in file "extraction/AST.ml", line 380, characters 15-55
+Called from AST.transf_globdefs in file "extraction/AST.ml", line 380, characters 15-55
+Called from AST.transf_globdefs in file "extraction/AST.ml", line 380, characters 15-55
+Called from AST.transf_globdefs in file "extraction/AST.ml", line 380, characters 15-55
+Called from AST.transf_globdefs in file "extraction/AST.ml", line 390, characters 15-55
+Called from AST.transf_globdefs in file "extraction/AST.ml", line 390, characters 15-55
+Called from AST.transf_globdefs in file "extraction/AST.ml", line 390, characters 15-55
+Called from AST.transf_globdefs in file "extraction/AST.ml", line 390, characters 15-55
+Called from AST.transf_globdefs in file "extraction/AST.ml", line 380, characters 15-55
+Called from AST.transf_globdefs in file "extraction/AST.ml", line 380, characters 15-55
+Called from AST.transf_globdefs in file "extraction/AST.ml", line 380, characters 15-55
+Called from AST.transf_globdefs in file "extraction/AST.ml", line 380, characters 15-55
+Called from AST.transf_globdefs in file "extraction/AST.ml", line 380, characters 15-55
+Called from AST.transf_globdefs in file "extraction/AST.ml", line 380, characters 15-55
+Called from AST.transf_globdefs in file "extraction/AST.ml", line 380, characters 15-55
+Called from AST.transf_globdefs in file "extraction/AST.ml", line 380, characters 15-55
+Called from AST.transf_globdefs in file "extraction/AST.ml", line 380, characters 15-55
+Called from AST.transf_globdefs in file "extraction/AST.ml", line 380, characters 15-55
+Called from AST.transf_globdefs in file "extraction/AST.ml", line 380, characters 15-55
+Called from AST.transf_globdefs in file "extraction/AST.ml", line 380, characters 15-55
+Called from AST.transf_globdefs in file "extraction/AST.ml", line 380, characters 15-55
+Called from AST.transf_globdefs in file "extraction/AST.ml", line 380, characters 15-55
+Called from AST.transf_globdefs in file "extraction/AST.ml", line 380, characters 15-55
+Called from AST.transf_globdefs in file "extraction/AST.ml", line 380, characters 15-55
+Called from AST.transf_globdefs in file "extraction/AST.ml", line 380, characters 15-55
+Called from AST.transf_globdefs in file "extraction/AST.ml", line 380, characters 15-55
+Called from AST.transf_globdefs in file "extraction/AST.ml", line 380, characters 15-55
+Called from AST.transf_globdefs in file "extraction/AST.ml", line 380, characters 15-55
+Called from AST.transf_globdefs in file "extraction/AST.ml", line 380, characters 15-55
+Called from AST.transf_globdefs in file "extraction/AST.ml", line 380, characters 15-55
+Called from AST.transf_globdefs in file "extraction/AST.ml", line 380, characters 15-55
+Called from AST.transf_globdefs in file "extraction/AST.ml", line 380, characters 15-55
+Called from AST.transf_globdefs in file "extraction/AST.ml", line 380, characters 15-55
+Called from AST.transf_globdefs in file "extraction/AST.ml", line 380, characters 15-55
+Called from AST.transf_globdefs in file "extraction/AST.ml", line 380, characters 15-55
+Called from AST.transf_globdefs in file "extraction/AST.ml", line 380, characters 15-55
+Called from AST.transf_globdefs in file "extraction/AST.ml", line 380, characters 15-55
+Called from AST.transf_globdefs in file "extraction/AST.ml", line 380, characters 15-55
+Called from AST.transf_globdefs in file "extraction/AST.ml", line 380, characters 15-55
+Called from AST.transf_globdefs in file "extraction/AST.ml", line 380, characters 15-55
+Called from AST.transf_globdefs in file "extraction/AST.ml", line 380, characters 15-55
+Called from AST.transf_globdefs in file "extraction/AST.ml", line 380, characters 15-55
+Called from AST.transf_globdefs in file "extraction/AST.ml", line 380, characters 15-55
+Called from AST.transf_globdefs in file "extraction/AST.ml", line 380, characters 15-55
+Called from AST.transf_globdefs in file "extraction/AST.ml", line 380, characters 15-55
+Called from AST.transf_globdefs in file "extraction/AST.ml", line 380, characters 15-55
+Called from AST.transf_globdefs in file "extraction/AST.ml", line 380, characters 15-55
+Called from AST.transf_globdefs in file "extraction/AST.ml", line 380, characters 15-55
+Called from AST.transf_globdefs in file "extraction/AST.ml", line 380, characters 15-55
+Called from AST.transf_globdefs in file "extraction/AST.ml", line 380, characters 15-55
+Called from AST.transf_globdefs in file "extraction/AST.ml", line 380, characters 15-55
+Called from AST.transf_globdefs in file "extraction/AST.ml", line 380, characters 15-55
+Called from AST.transf_globdefs in file "extraction/AST.ml", line 380, characters 15-55
+Called from AST.transf_globdefs in file "extraction/AST.ml", line 380, characters 15-55
+Called from AST.transf_globdefs in file "extraction/AST.ml", line 380, characters 15-55
+Called from AST.transf_globdefs in file "extraction/AST.ml", line 380, characters 15-55
+Called from AST.transf_globdefs in file "extraction/AST.ml", line 380, characters 15-55
+Called from AST.transf_globdefs in file "extraction/AST.ml", line 380, characters 15-55
+Called from AST.transf_globdefs in file "extraction/AST.ml", line 380, characters 15-55
+Called from AST.transf_globdefs in file "extraction/AST.ml", line 380, characters 15-55
+Called from AST.transf_globdefs in file "extraction/AST.ml", line 380, characters 15-55
+Called from AST.transf_globdefs in file "extraction/AST.ml", line 380, characters 15-55
+Called from AST.transf_globdefs in file "extraction/AST.ml", line 380, characters 15-55
+Called from AST.transf_globdefs in file "extraction/AST.ml", line 380, characters 15-55
+Called from AST.transf_globdefs in file "extraction/AST.ml", line 380, characters 15-55
+Called from AST.transf_globdefs in file "extraction/AST.ml", line 380, characters 15-55
+Called from AST.transf_globdefs in file "extraction/AST.ml", line 380, characters 15-55
+Called from AST.transf_globdefs in file "extraction/AST.ml", line 380, characters 15-55
+Called from AST.transf_globdefs in file "extraction/AST.ml", line 380, characters 15-55
+Called from AST.transf_globdefs in file "extraction/AST.ml", line 380, characters 15-55
+Called from AST.transform_partial_program2 in file "extraction/AST.ml", line 403, characters 8-57
+Called from Compiler.transf_rtl_program in file "extraction/Compiler.ml", line 114, characters 24-1023
+Called from Driver.compile_c_file in file "driver/Driver.ml", line 60, characters 15-50
+Called from Driver.compile_i_file in file "driver/Driver.ml", line 83, characters 4-97
+Called from Driveraux.perform_actions.perform in file "driver/Driveraux.ml", line 141, characters 34-40
+Called from Driveraux.perform_actions.perform in file "driver/Driveraux.ml", line 141, characters 51-62
+Called from Driver in file "driver/Driver.ml", line 503, characters 22-70

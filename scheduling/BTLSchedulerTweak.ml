@@ -4,18 +4,9 @@ open Registers
 open RTLcommonaux
 open Op
 open Datatypes
-(*open AST*)
+open AST
 
 module RM = Map.Make (Int)
-
-let rec normSeqRec ib k =
-  match ib with
-  | BF (fin, iinfo) -> BF (fin, iinfo)
-  | Bseq (ib1, ib2) -> normSeqRec ib1 (normSeqRec ib2 k)
-  | _ -> Bseq (ib, k)
-
-let normSeq ib =
-  normSeqRec ib (Bnop None)
 
 (* put fresh variables, replace them in code and restore before exits *)
 let get_freg n ibf btl =
@@ -36,10 +27,9 @@ let get_freg n ibf btl =
   let rec change_args = function
     | r::next -> i2p (get_reg (p2i r))::(change_args next)
     | [] -> [] in
-  (*let rec change_builtin_args = function
-    | r::next ->
-        (map_builtin_arg (function x -> (i2p (get_reg (p2i x)))) r)::(change_builtin_args next)
-    | [] -> [] in*)
+  let rec list_to_rset = function
+    | e::next -> Regset.add e (list_to_rset next)
+    | [] -> Regset.empty in
   let rec traverse_rec ib =
     (* restoring registers before exit *)
     let restore_block live_list ib =
@@ -82,6 +72,10 @@ let get_freg n ibf btl =
         let lives = Regset.elements (Regset.union ifso_lives ifnot_lives) in
         let ib' = Bcond (cond, args', ifso, ifnot, iinfo) in
         restore_block lives ib'
+        (*let args' = change_args args in
+        let ifso' = traverse_rec ifso in
+        let ifnot' = traverse_rec ifnot in
+        Bcond(cond, args', ifso', ifnot', iinfo)*)
     | BF (Bgoto succ, _) ->
         let ibf_go = get_some @@ PTree.get succ btl in
         restore_block (Regset.elements ibf_go.input_regs) ib
@@ -124,12 +118,13 @@ let get_freg n ibf btl =
         (*let lives = List.filter
             (function x -> (List.exists (function y -> x = y) dest_list))
             (Regset.elements ibf_go.input_regs) in*)
-        let lives = Regset.elements ibf_go.input_regs in
+        let builtin_regs = params_of_builtin_args args in
+        let lives = Regset.elements (Regset.union ibf_go.input_regs (list_to_rset builtin_regs)) in
         let ib' = BF (Bbuiltin (ef, args, dest, succ), iinfo) in
         restore_block lives ib'
     | _ -> ib in
   let ib' = traverse_rec ibf.entry in
   let ibf' =
-    { entry = (normSeq ib'); input_regs = ibf.input_regs; binfo = ibf.binfo }
+    { entry = ib'; input_regs = ibf.input_regs; binfo = ibf.binfo }
   in
   PTree.set n ibf' btl
