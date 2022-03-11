@@ -810,10 +810,7 @@ Proof.
         {
           eauto. econstructor. simpl. unfold incrPC.
           rewrite Pregmap.gso by discriminate.
-          rewrite Pregmap.gso ; cycle 1.
-          { pose proof (ireg_of_not_X16 _ _ EQ0).
-            congruence.
-          }
+          rewrite Pregmap.gss.
           reflexivity.
         }
         econstructor; eauto.
