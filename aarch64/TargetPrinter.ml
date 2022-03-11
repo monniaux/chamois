@@ -703,6 +703,8 @@ module Target(System: SYSTEM): TARGET =
 
     let print_instructions oc fn =
       current_function_sig := fn.fn_sig;
+      (if !Clflags.option_branch_target_protection
+      then output_string oc "\thint    34 // bti c\n");
       List.iter (print_instruction oc) fn.fn_code
 
 (* Data *)
@@ -735,8 +737,22 @@ module Target(System: SYSTEM): TARGET =
       if !Clflags.option_g then begin
         Debug.compute_gnu_file_enum (fun f -> ignore (print_file oc f));
         section oc Section_text;
-      end
-
+        end;
+      if !Clflags.option_branch_target_protection then begin
+        output_string oc
+        "// branch target protection: BTI\n\
+	\t.section	.note.gnu.property,\"a\"\n\
+	\t.align	3\n\
+	\t.word	4\n\
+	\t.word	16\n\
+	\t.word	5\n\
+	\t.string	\"GNU\"\n\
+	\t.word	3221225472\n\
+	\t.word	4\n\
+	\t.word	1\n\
+	\t.align	3\n"
+        end
+    
     let default_falignment = 4
 
     let cfi_startproc oc = ()
