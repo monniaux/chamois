@@ -803,25 +803,42 @@ Proof.
         exploit make_epilogue_correct; eauto. intros (rs1 & m1 & U & V & W & X & Y & Z).
         exploit exec_straight_body; eauto.
         intros (l & MKEPI & EXEB).
-        repeat eexists. rewrite app_nil_r in MKEPI.
-        rewrite <- MKEPI in EXEB.
-        rewrite (exec_body_concat _ _ _ _ _ _ _ EXEB).
-        { cbn. reflexivity. }
-        {
+        destruct (Compopts.branch_target_protection tt); inv H0.
+        ** (* BTI *)
+           repeat eexists. rewrite app_nil_r in MKEPI.
+           rewrite <- MKEPI in EXEB.
+           rewrite (exec_body_concat _ _ _ _ _ _ _ EXEB).
+           { cbn. reflexivity. }
+           { eauto. econstructor. simpl. unfold incrPC.
+             rewrite Pregmap.gso by discriminate.
+             rewrite Pregmap.gss.
+             reflexivity.
+           }
+           econstructor; eauto.
+           { apply agree_set_other.
+            - econstructor; auto with asmgen.
+              + apply V.
+              + intro r. destruct r; apply V; auto.
+            - eauto with asmgen. }
+           rewrite Pregmap.gss. rewrite Z; auto; try discriminate.
+           eapply ireg_of_not_X30''; eauto.
+           eapply ireg_of_not_X16''; eauto.
+
+        ** (* no BTI *)
+          repeat eexists. rewrite app_nil_r in MKEPI.
+          rewrite <- MKEPI in EXEB.
           eauto. econstructor. simpl. unfold incrPC.
-          rewrite Pregmap.gso by discriminate.
-          rewrite Pregmap.gss.
-          reflexivity.
-        }
-        econstructor; eauto.
+          rewrite !Pregmap.gso; try discriminate. eauto.
+          econstructor; eauto.
           { apply agree_set_other.
             - econstructor; auto with asmgen.
               + apply V.
               + intro r. destruct r; apply V; auto.
             - eauto with asmgen. }
-        rewrite Pregmap.gss. rewrite Z; auto; try discriminate.
-        eapply ireg_of_not_X30''; eauto.
-        eapply ireg_of_not_X16''; eauto.
+          rewrite Pregmap.gss. rewrite Z; auto; try discriminate.
+          eapply ireg_of_not_X30''; eauto.
+          eapply ireg_of_not_X16''; eauto.
+
       * monadInv H1. assert (f = f1) by congruence. subst f1. clear FIND1. clear H12.
         exploit make_epilogue_correct; eauto. intros (rs1 & m1 & U & V & W & X & Y & Z).
         exploit exec_straight_body; eauto.

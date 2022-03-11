@@ -20,6 +20,7 @@
 Require Import Recdef Coqlib Zwf Zbits.
 Require Import Errors AST Integers Floats Op.
 Require Import Locations Machblock Asm Asmblock.
+Require Compopts.
 
 Local Open Scope string_scope.
 Local Open Scope list_scope.
@@ -1196,9 +1197,11 @@ Definition transl_control (f: Machblock.function) (ctl: control_flow_inst) : res
       OK (nil, PCtlFlow (Pblr r1 sig))
   | MBcall sig (inr symb) => OK (nil, PCtlFlow (Pbl symb sig))
   | MBtailcall sig (inr symb) => OK(make_epilogue f, PCtlFlow (Pbs symb sig))
-  | MBtailcall sig (inl r) => do r1 <- ireg_of r;
-       OK ((make_epilogue f) @@ ((PArith (Pmov X16 r1)) :: nil),
-           PCtlFlow (Pbr X16 sig))
+  | MBtailcall sig (inl r) => do r1 <- ireg_of r; 
+     OK (if Compopts.branch_target_protection tt
+         then ((make_epilogue f) @@ ((PArith (Pmov X16 r1)) :: nil),
+              PCtlFlow (Pbr X16 sig))
+         else (make_epilogue f, PCtlFlow (Pbr r1 sig)))
   | MBbuiltin ef args res => OK (nil, Pbuiltin ef (List.map (map_builtin_arg dreg_of) args) (map_builtin_res dreg_of res))
   | MBgoto lbl => OK (nil, PCtlFlow (Pb lbl))
   | MBcond cond args lbl => do (bc, c) <- transl_cond_branch cond args lbl nil; OK (bc, PCtlFlow c)
