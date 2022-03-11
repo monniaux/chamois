@@ -698,6 +698,24 @@ Qed.
 
 Ltac Simpl :=
   rewrite Pregmap.gso; try apply PC_not_data_preg; try apply X30_not_data_preg.
+
+Theorem exec_body_concat:
+  forall linker ge
+         (body1 body2 : list basic)
+         (rs : Asmblockgenproof1.AB.regset) 
+         (m : mem) state
+         (EXEC1 : exec_body linker ge body1 rs m = Some state),
+    exec_body linker ge (body1 @@ body2) rs m =
+      exec_body linker ge body2 state.(_rs) state.(_m).
+Proof.
+  induction body1; cbn; intros.
+  { inv EXEC1. reflexivity. }
+  destruct (exec_basic linker ge0 a rs m); cbn.
+  2: discriminate.
+  erewrite IHbody1.
+  reflexivity.
+  assumption.
+Qed.
   
 (* See (C) in the diagram. The proofs are mostly adapted from the previous Mach->Asm proofs, but are
    unfortunately quite cumbersome. To reproduce them, it's best to have a Coq IDE with you and see by
@@ -787,8 +805,17 @@ Proof.
         intros (l & MKEPI & EXEB).
         repeat eexists. rewrite app_nil_r in MKEPI.
         rewrite <- MKEPI in EXEB.
-        eauto. econstructor. simpl. unfold incrPC.
-        rewrite !Pregmap.gso; try discriminate. eauto.
+        rewrite (exec_body_concat _ _ _ _ _ _ _ EXEB).
+        { cbn. reflexivity. }
+        {
+          eauto. econstructor. simpl. unfold incrPC.
+          rewrite Pregmap.gso by discriminate.
+          rewrite Pregmap.gso ; cycle 1.
+          { pose proof (ireg_of_not_X16 _ _ EQ0).
+            congruence.
+          }
+          reflexivity.
+        }
         econstructor; eauto.
           { apply agree_set_other.
             - econstructor; auto with asmgen.
