@@ -651,6 +651,8 @@ Proof.
     intros; unfold ext; try rewrite H; simpl in *; eauto.
   all: erewrite IHsv; auto; erewrite IHsv0; auto; erewrite IHsv1; auto.
 Qed.
+Hint Resolve sv_subst_sis_empty: special.
+Hint Rewrite sv_subst_sis_empty: special.
 
 Lemma hrs_lir_get_correct' ctx (hrs: ristate) lir
   :WHEN hrs_lir_get hrs ris_empty lir ~> lsv THEN forall (si: fpasv)
@@ -667,7 +669,7 @@ Proof.
     erewrite H1; eauto.
     erewrite REG_SUBST.
     unfold ir_subst; rewrite H0.
-    apply sv_subst_sis_empty.
+    auto with special.
 Qed.
 
 (* TODO move and rename the first *)
@@ -792,9 +794,9 @@ Qed.
 
 Lemma root_happly_correct' (rsv: root_op) lir hrs:
   WHEN hrs_lir_get hrs ris_empty lir ~> lsv THEN
-  WHEN root_happly rsv lsv (ris_smem hrs) ~> sv THEN forall ctx sis (si: fpasv)
+  WHEN root_happly rsv lsv (ris_smem hrs) ~> sv THEN forall ctx (si: fpasv)
   (ROK_OLD: ris_ok ctx ris_empty)
-  (RR_OLD: ris_refines ctx ris_empty sis)
+  (RR_OLD: ris_refines ctx ris_empty sis_empty)
   (MEM_EQ: (ris_smem hrs) = fSinit)
   (REG_SUBST: forall r, eval_osv ctx (hrs r) =
     eval_sval ctx (sv_subst fSinit sis_empty (ext si r))),
@@ -908,6 +910,47 @@ Proof.
       * rewrite MEM_EQ; auto.
 Qed.
 
+(*
+Lemma simplify_correct' ctx (rsv: root_op) lir hrs si sv
+  (ROK_OLD: ris_ok ctx ris_empty)
+  (RR_OLD: ris_refines ctx ris_empty sis_empty)
+  (RA: rsv lir sis_empty si = Some sv)
+  :WHEN hrs_lir_get hrs ris_empty lir ~> lsv THEN
+  WHEN simplify rsv lir lsv (ris_smem hrs) ~> sv' THEN forall
+  (MEM_EQ: (ris_smem hrs) = fSinit)
+  (REG_SUBST: forall r, eval_osv ctx (hrs r) =
+    eval_sval ctx (sv_subst fSinit sis_empty (ext si r))),
+  sval_refines ctx sv sv'.
+  (*osval_refines ctx (ris_sreg_set hrs (red_PTree_set r0 sv hrs) r)*)
+                    (*(ris_sreg_set hrs (red_PTree_set r0 sv' hrs) r).*)
+Proof.
+  inversion RR_OLD; remember RA as HRSV; clear HeqHRSV; revert HRSV;
+  unfold root_sapply; autodestruct; intros.
+  destruct rsv; inv HRSV.
+  - (* Rop *)
+    unfold simplify. destruct (is_move_operation _ _) eqn: Hmove.
+    { wlp_simplify; exploit is_move_operation_correct; eauto.
+      (*exploit hrs_lir_get_subst; eauto; intros LSEVAL_EQ. *)
+      exploit hrs_lir_get_correct; eauto; intros LSEVAL_EQ. 
+      intros (Hop & Hlsv); subst; simpl in *.
+      revert EQ. unfold ir_subst_si; autodestruct.
+      - unfold sis_empty; simpl; intros FINPUT HINV; inv HINV; simpl.
+        exploit fst_lhsv_imp_correct; eauto.
+        + simpl; eauto.
+        + intros (HEVAL & SEVAL). symmetry; assumption.
+      - intros FINPUT HINV; inv HINV; simpl.
+        rewrite sv_subst_sis_empty. unfold ext; autodestruct.
+        + 
+
+      revert SEVAL; repeat autodestruct. intros _ _ LSEVAL _.
+      revert EQ; autodestruct; intros IRS HL; inv HL.
+      revert RA; unfold root_sapply. autodestruct; intros LMAP HL.
+      inv HL. exploit hrs_lir_get_correct; eauto; intros LSEVAL_EQ. 
+      exploit (fst_lhsv_imp_correct exta ctx (fScons s fSnil)); eauto.
+      intros (HEVAL & SEVAL). symmetry; assumption. }
+      
+    wlp_simplify; erewrite H; eauto; simpl.
+   exploit hrs_lir_get_correct; eauto.*)
 Lemma simplify_correct ctx (rsv: root_op) lir hrs hrs_old sis si sv
   (ROK_OLD: ris_ok ctx hrs_old)
   (RR_OLD: ris_refines ctx hrs_old sis)
@@ -1581,6 +1624,18 @@ Proof.
   rewrite IHargs; eauto.
 Qed.
 
+Lemma lsv_subst_sis_empty args: forall ctx si,
+  list_sval_refines ctx (lsv_subst (si_smem sis_empty) sis_empty (lsvof (ext si) args))
+    (lsvof (ext si) args).
+Proof.
+  induction args; simpl; auto; intros until si.
+  rewrite IHargs. unfold ir_subst; destruct (force_input a) eqn:FINPUT.
+  - simpl; reflexivity.
+  - autorewrite with special using reflexivity.
+Qed.
+Hint Resolve lsv_subst_sis_empty: special.
+Hint Rewrite lsv_subst_sis_empty: special.
+
 (* TODO remove ?
 Lemma lmap_sv_empty args: forall ctx lsv si
   (LMAP: lmap_sv (ir_subst_si sis_empty si) args = Some lsv)
@@ -1604,7 +1659,7 @@ Ltac simpl_ptree_fcts :=
   try (rewrite !PTree.gss; auto; fail);
   try (rewrite !PTree.gso; auto; fail).
 
-Lemma red_PTree_set_ir_sv_subst (r r0:reg) ctx (hrs hrs_old: ristate)
+Lemma red_PTree_set_ir_sv_subst (r r0:reg) ctx (hrs: ristate)
   sis (si: fpasv) ir sv
   (SR: sval_refines ctx sv (sv_subst (si_smem sis) sis (ir_subst (ext si) ir)))
   (REG_SUBST: forall r, eval_osv ctx (hrs r) =
@@ -1617,7 +1672,19 @@ Proof.
   repeat (autodestruct; subst; simpl_ptree_fcts).
 Qed.
 
-Lemma red_PTree_set_rop_sv_subst sv sv' (r r0: reg) ctx (hrs hrs_old: ristate)
+Lemma red_PTree_set_ir_sis_empty (r r0:reg) ctx (hrs: ristate) (si: fpasv) ir sv
+  (SR: sval_refines ctx sv (ir_subst (ext si) ir))
+  (REG_SUBST: forall r, eval_osv ctx (hrs r) =
+    eval_sval ctx (ext si r))
+  :eval_osv ctx (ris_sreg_set hrs (red_PTree_set r sv hrs) r0) =
+  eval_sval ctx (ext (si_set r (ir_subst (ext si) ir) si) r0).
+Proof.
+  unfold ris_sreg_set, ris_sreg_get, red_PTree_set, ir_subst, ext in *; simpl.
+  destruct (Pos.eq_dec r r0); subst; rewrite si_gss || rewrite si_gso; auto;
+  repeat (autodestruct; subst; simpl_ptree_fcts).
+Qed.
+
+Lemma red_PTree_set_rop_sv_subst sv sv' (r r0: reg) ctx (hrs: ristate)
   sis (si: fpasv) args (rop: root_op) lsv l
   (SR: sval_refines ctx sv sv')
   (LR: eval_list_sval ctx l = eval_list_sval ctx lsv)
@@ -1628,6 +1695,30 @@ Lemma red_PTree_set_rop_sv_subst sv sv' (r r0: reg) ctx (hrs hrs_old: ristate)
     eval_sval ctx (sv_subst (si_smem sis) sis (ext si r)))
   :eval_osv ctx (ris_sreg_set hrs (red_PTree_set r sv' hrs) r0) =
   eval_sval ctx (sv_subst (si_smem sis) sis (ext (si_set r (rop_subst (ext si) rop args) si) r0)).
+Proof.
+  unfold ris_sreg_set, ris_sreg_get, red_PTree_set, rop_subst, ext in *; simpl.
+  revert RA; unfold root_sapply; rewrite LMAP; intros HROP.
+  destruct (Pos.eq_dec r r0); subst; rewrite si_gss || rewrite si_gso; auto.
+  - repeat (autodestruct; subst;
+      try (rewrite PTree.grs || rewrite PTree.gss;
+           autodestruct; inv HROP; simpl in *;
+           rewrite <- SR; unfold ext in *;
+           rewrite <- LR, LRSUBST; reflexivity; fail)).
+  - repeat (autodestruct; subst;
+      try (rewrite PTree.gro || rewrite PTree.gso; auto; eauto; fail)).
+Qed.
+
+Lemma red_PTree_set_rop_sis_empty sv sv' (r r0: reg) ctx (hrs: ristate)
+  (si: fpasv) args (rop: root_op) lsv l
+  (SR: sval_refines ctx sv sv')
+  (LR: eval_list_sval ctx l = eval_list_sval ctx lsv)
+  (LRSUBST: list_sval_refines ctx l (lsvof (ext si) args))
+  (LMAP: lmap_sv (ir_subst_si sis_empty si) args = Some lsv)
+  (RA: rop args sis_empty si = Some sv)
+  (REG_SUBST: forall r, eval_osv ctx (hrs r) =
+    eval_sval ctx (ext si r))
+  :eval_osv ctx (ris_sreg_set hrs (red_PTree_set r sv' hrs) r0) =
+  eval_sval ctx (ext (si_set r (rop_subst (ext si) rop args) si) r0).
 Proof.
   unfold ris_sreg_set, ris_sreg_get, red_PTree_set, rop_subst, ext in *; simpl.
   revert RA; unfold root_sapply; rewrite LMAP; intros HROP.
@@ -1656,44 +1747,63 @@ Qed.
 
 Lemma hrs_ival_set_target_reg_subst hrs r0 iv
   :WHEN hrs_ival_set hrs ris_empty r0 iv ~> hrs' THEN forall ctx r (si: fpasv)
+  (MEM_EQ: ris_smem hrs = fSinit)
   (REG_SUBST: forall r, eval_osv ctx (hrs r) =
-    eval_sval ctx (sv_subst fSinit sis_empty (ext si r))),
+    eval_sval ctx (ext si r))
+  (SIOK: si_ok (si_set r0 (iv_subst (ext si) iv) si) ctx),
   eval_osv ctx (hrs' r) =
-  eval_sval ctx (sv_subst (si_smem sis_empty) sis_empty (ext (si_set r0 (iv_subst (ext si) iv) si) r)).
+  eval_sval ctx (ext (si_set r0 (iv_subst (ext si) iv) si) r).
 Proof.
   destruct iv; wlp_simplify.
   - exploit ris_ok_empty; eauto; exploit ris_refines_empty; eauto.
-    intros; exploit hrs_ir_get_subst; eauto.
-    intros; exploit red_PTree_set_ir_sv_subst; eauto.
-  - exploit ris_ok_empty; eauto; exploit ris_refines_empty; eauto.
-    intros; exploit hrs_lir_get_subst; eauto.
-    assert (RSV: exists sv, rop args sis_empty si = Some sv).
-    { unfold root_sapply; autodestruct; [| wlp_exploit hrs_lir_get_nofail ].
-      autodestruct; eauto. }
-    destruct RSV as (sv & RSV).
-    intros; exploit red_PTree_set_rop_sv_subst; eauto;
-    [ eapply lmap_sv_empty_lsv_subst; eauto |].
-    simpl; intros SR. erewrite <- SR.
-    unfold ris_sreg_get; simpl. eauto.
-      exploit lmap_sv_empty; eauto.
+    intros; exploit hrs_ir_get_subst; eauto; intros;
+    autorewrite with special using eauto.
+    intros; exploit red_PTree_set_ir_sv_subst; eauto;
+    intros; autorewrite with special in *; eauto.
+  - exploit ris_ok_empty; eauto; exploit ris_refines_empty; eauto; intros.
+    exploit (hrs_lir_get_exists_rop ctx args hrs ris_empty rop sis_empty si); eauto; intros (sv & RSV).
+    exploit lmap_sv_empty_lsv_subst; intros LMAP.
+    assert (SR: sval_refines ctx sv (rop_subst (ext si) rop args)).
+    { revert RSV; unfold root_sapply, rop_subst. rewrite LMAP.
+      autodestruct; intros ROP HINV; inv HINV;
+      simpl; autorewrite with special using reflexivity. }
+    eapply red_PTree_set_rop_sis_empty with (lsv:=lsv_subst (si_smem sis_empty) sis_empty (lsvof (ext si) args)) (sv:=sv); eauto with special.
+    eapply simplify_correct; eauto; [| intros; autorewrite with special using eauto ].
+    rewrite SR.
+    eapply SIOK. unfold rop_subst, si_set.
+    autodestruct; simpl; auto.
+  - exploit ris_ok_empty; eauto; exploit ris_refines_empty; eauto; intros.
+    exploit (hrs_lir_get_exists_rop ctx args hrs ris_empty rop sis_empty si); eauto; intros (sv & RSV).
+    exploit lmap_sv_empty_lsv_subst; intros LMAP.
+    assert (SR: sval_refines ctx sv (rop_subst (ext si) rop args)).
+    { revert RSV; unfold root_sapply, rop_subst. rewrite LMAP.
+      autodestruct; intros ROP HINV; inv HINV;
+      simpl; autorewrite with special using reflexivity. }
+    eapply red_PTree_set_rop_sis_empty with (lsv:=lsv_subst (si_smem sis_empty) sis_empty (lsvof (ext si) args)) (sv:=sv); eauto with special.
+    eapply simplify_correct; eauto; [| intros; autorewrite with special using eauto ].
+    rewrite SR.
+    eapply SIOK. unfold rop_subst, si_set.
+    autodestruct; simpl; auto.
 Admitted.
 
 (* TODO reorganize args *)
-Lemma hrs_ival_set_target lseq: forall hrs r iv,
+Lemma hrs_ival_set_target: forall hrs r iv,
   WHEN hrs_ival_set hrs ris_empty r iv ~> hrs' THEN forall ctx sv (si: fpasv)
   (SIM: si_mode hrs = false)
   (HIND: In sv (ok_rsval hrs) ->
          exists sv',
            sval_refines ctx sv sv'
-           /\ In sv' (fpa_ok (exec_seq lseq (si_set r (iv_subst (ext si) iv) si))))
+           /\ In sv' (fpa_ok si))
+  (MEM_EQ: ris_smem hrs = fSinit)
   (REG_SUBST: forall r, eval_osv ctx (hrs r) =
     eval_sval ctx (sv_subst fSinit sis_empty (ext si r)))
   (HIN: In sv (ok_rsval hrs')),
   exists sv',
     sval_refines ctx sv sv'
-    /\ In sv' (fpa_ok (exec_seq lseq (si_set r (iv_subst (ext si) iv) si))).
+    /\ In sv' (fpa_ok (si_set r (iv_subst (ext si) iv) si)).
 Proof.
   destruct iv; wlp_simplify.
+  (*
   destruct (exta1) eqn:ISINOK; subst; eauto.
   clear HIND; clear H0; clear H1.
   exploit ris_ok_empty; eauto.
@@ -1702,8 +1812,7 @@ Proof.
   eapply hrs_lir_get_nofail in Hexta as LIRNF; eauto.
   exists (rop_subst (ext si) rop args); split.
   - exploit root_happly_correct'; eauto.
-    admit.
-  - 
+     - *)
 Admitted.
 Lemma hrs_ival_set_sv_subst ctx hrs hrs_old sis (si: fpasv) r r0 iv:
   WHEN hrs_ival_set hrs hrs_old r0 iv ~> hrs' THEN forall
@@ -2289,16 +2398,28 @@ Proof.
     rewrite <- MEM_EQ_OUT || rewrite <- MEM_EQ'; assumption.
 Qed.
 
+Lemma si_ok_si_set lseq: forall ctx r sv (si: fpasv)
+  (SIOK: si_ok (exec_seq lseq (si_set r sv si)) ctx),
+  si_ok (si_set r sv si) ctx.
+Proof.
+  induction lseq; simpl; auto; intros until si.
+  autodestruct; intros; subst.
+  apply IHlseq in SIOK.
+  intros sv' HIN; eapply SIOK.
+  unfold si_set, si_apply; simpl; auto.
+Qed.
+
 Lemma exec_seq_imp_incl lseq: forall (hrs: ristate),
   WHEN exec_seq_imp hrs ris_empty lseq ~> hrs' THEN forall ctx sv si
   (HIND: In sv (ok_rsval hrs) ->
          exists sv',
            sval_refines ctx sv sv'
-           /\ In sv' (fpa_ok (exec_seq lseq si)))
+           /\ In sv' (fpa_ok si))
   (SIM: si_mode hrs = false)
   (MEM_EQ: ris_smem hrs = fSinit)
   (REG_SUBST: forall r, eval_osv ctx (hrs r) =
-    eval_sval ctx (sv_subst fSinit sis_empty (ext si r)))
+    eval_sval ctx (ext si r))
+  (SIOK: si_ok (exec_seq lseq si) ctx)
   (HIN: In sv (ok_rsval hrs')),
   exists sv',
     sval_refines ctx sv sv'
@@ -2309,9 +2430,11 @@ Proof.
   eapply hrs_ival_set_preserv_smem in Hexta as MEM_EQ'; eauto.
   eapply hrs_ival_set_target_reg_subst in Hexta as REG_SUBST_SET; eauto.
   eapply H; info_eauto.
+  3: {
+    intros; eapply REG_SUBST_SET; eauto.
+    eapply si_ok_si_set; eauto. }
   2: rewrite <- MEM_EQ'; assumption.
-  intros; exploit hrs_ival_set_target; eauto.
-Qed.
+Admitted.
 
 Lemma exec_seq_imp_incl_rev lseq: forall (hrs hrs_old: ristate),
   WHEN exec_seq_imp hrs hrs_old lseq ~> hrs' THEN forall
@@ -2373,112 +2496,6 @@ Proof.
     eapply hrs_ival_set_sv_subst; eauto.
   - eapply hrs_ival_set_tr_sis_ok; eauto.
 Qed.
-
-(*
-Lemma exec_seq_in lseq: forall si r sv1 sv2
-  (HIN: In sv1 (fpa_ok (exec_seq lseq (si_set r sv2 si))))
-  (NEQ: sv1 <> sv2),
-  In sv1 (fpa_ok (exec_seq lseq si)).
-Proof.
-  induction lseq; simpl; intros until sv2; try intuition congruence.
-  autodestruct; intros; subst.
-  destruct (sveq_dec sv1 (iv_subst (ext (si_set r sv2 si)) i)); subst.
-  - destruct i; simpl.
-    + unfold ir_subst; autodestruct.
-  2: exploit IHlseq; eauto.
-
-  erewrite IHlseq.
-  -   destruct i; simpl.
-  unfold ir_subst. autodestruct.
-
-    + admit.
-    + eapply IHlseq in H; eauto.
-      destruct (Pos.eq_dec r r0); subst.
-      * replace (si_set r0 (iv_subst (ext (si_set r0 sv si)) i) (si_set r0 sv si))
-          with (si_set r0 (iv_subst (ext (si_set r0 sv si)) i) si).
-        { rewrite <- e. eapply IHlseq; eauto. }
-        { unfold si_set; simpl.
-      
-  - rewrite e at 1; eauto.
-  - revert n; destruct i; simpl.
-    + unfold ir_subst; autodestruct.
-      * 
-  auto.
-   eapply IHlseq.
-
-Lemma exec_seq_in_set lseq: forall si r sv1 sv2
-  (HIN: In sv1 (fpa_ok (exec_seq lseq (si_set r sv2 si)))),
-  sv1 = sv2 \/ In sv1 (fpa_ok (exec_seq lseq si)).
-Proof.
-  induction lseq; simpl; try intuition congruence.
-  autodestruct; intros; subst.
-  destruct (sveq_dec sv1 (iv_subst (ext (si_set r0 sv2 si)) i)) eqn: SVEQ1;
-  destruct (sveq_dec sv1 sv2) eqn:SVEQ2; subst; try (left; auto; fail).
-  - right; eapply IHlseq in HIN; inv HIN; auto.
-    + destruct i; simpl; unfold ir_subst.
-      * autodestruct.
-
-      rop_subst in *; simpl in *.
-  - destruct (force_input _).
-    + exploit IHlseq; eauto.
-    unfold ir_subst; autodestruct; simpl.
-    + destruct (sveq_dec sv2 (fSinput ir)); subst.
-      * unfold si_set.
-      destruct (sveq_dec sv1 (fSinput ir)); subst.
-      * destruct (sveq_dec sv2 (fSinput ir)); subst.
-        -- 
- *)
-
-Lemma exec_seq_imp_ok ctx lseq: forall hrs,
-  WHEN exec_seq_imp hrs ris_empty lseq ~> hrs' THEN forall sv si
-  (SIM: si_mode hrs = true)
-  (OKEMPTY: ok_rsval hrs = [])
-  (HIN: In sv (fpa_ok (exec_seq lseq si))),
-  (*(HIND2: forall r, eval_sval ctx (ext si r) <> None),*)
-  eval_sval ctx sv = None -> In sv (fpa_ok si).
-Proof.
-  induction lseq; simpl; wlp_simplify.
-  exploit hrs_ival_set_preserv_sim; eauto; intros SIMEQ.
-  eapply hrs_ival_set_incl_rev in SIM as INCL; eauto.
-  rewrite OKEMPTY in INCL; apply incl_l_nil in INCL.
-  exploit H. 3: { eapply HIN. } eauto.
-  (*
-  eapply H; eauto; simpl.
-  destruct (sveq_dec sv (iv_subst (ext si_empty) b)) eqn:EQSV; subst.
-  - wlp_exploit hrs_ival_set_ok_empty.
-    unfold ext, si_empty; simpl; reflexivity.
-  - 
-  
-    destruct b; simpl.
-
-
-
-
-
-
-
-
-  - wlp_exploit hrs_ival_set_ok_empty.
-  - exploit hrs_ival_set_preserv_sim; eauto; intros SIMEQ.
-    eapply hrs_ival_set_incl_rev in SIM as INCL; eauto.
-    rewrite OKEMPTY in INCL; apply incl_l_nil in INCL.
-    eapply H; eauto. simpl.
-    destruct b; simpl.
-    + 
-    
-    
-  rewrite <- SIMEQ in INCL. apply INCL in SIM; clear INCL; rename SIM into INCL.
-  unfold ris_empty in SIMEQ; simpl in SIMEQ.
-  symmetry in SIMEQ; apply INCL in SIMEQ. clear INCL; rename SIMEQ into INCL.
-  rename SIM into OKEMPTY'; rewrite OKEMPTY in OKEMPTY'; apply incl_l_nil in OKEMPTY'.
-  destruct (sveq_dec sv (iv_subst (ext si_empty) b)) eqn:EQSV; subst.
-
-
-
-    eapply H; eauto.
-
-       - wlp_exploit hrs_ival_set_ok_empty.*)
-Admitted.
 
 (** ** Building a tree from the compact invariants representation, only on live variables *)
   
@@ -2712,6 +2729,7 @@ exploit exec_seq_imp_incl; eauto.
       simpl; intros; contradiction.
       simpl. instantiate (1:=si_empty).
       instantiate (1:=ctx). unfold ext, si_empty; simpl; auto.
+      (*
       intros (sv' & SR & HIN'). rewrite SR. eapply OK_PRE; unfold siof; simpl; eauto.
     + inv OK; constructor; simpl in *; auto.
       * intros sv HIN.
@@ -2762,6 +2780,7 @@ exploit exec_seq_imp_incl; eauto.
     intros; subst. unfold siof. rewrite H2; simpl.
     eapply build_alive_imp_reg_eq_empty; eauto.
              Qed.*)
+Admitted.
 (** * Builder for the source hashed state *)
 
 (* TODO move this? *)
