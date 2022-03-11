@@ -333,10 +333,10 @@ let rec do_schedule btl = function
       let ibf_nt = get_some @@ PTree.get n code_nt in
       let btl' = schedule_blk n ibf_nt code_nt in*)
       let btl' = code_freg in
-      debug_flag := true;
+      (*debug_flag := true;*)
       print_btl_code stderr btl;
       print_btl_code stderr btl';
-      debug_flag := false;
+      (*debug_flag := false;*)
       do_schedule btl' blks
 
 let btl_scheduler f =
