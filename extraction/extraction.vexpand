@@ -166,6 +166,8 @@ Extract Constant Compopts.profile_arcs =>
 "fun _ -> !Clflags.option_profile_arcs".
 Extract Constant Compopts.branch_probabilities =>
   "fun _ -> !Clflags.option_fbranch_probabilities".
+Extract Constant Compopts.branch_target_protection =>
+  "fun _ -> !Clflags.option_branch_target_protection".
 
 (* Compiler *)
 Extract Constant Compiler.print_Clight => "PrintClight.print_if".
