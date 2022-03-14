@@ -24,6 +24,7 @@ Require Import Values Memory Events Globalenvs Smallstep.
 Require Import Locations Conventions.
 Require Stacklayout.
 Require Import OptionMonad.
+Require PAC.
 
 (** * Abstract syntax *)
 
@@ -109,17 +110,6 @@ Module Pregmap := EMap(PregEq).
 
 Definition preg_of_iregsp (r: iregsp) : preg :=
   match r with RR1 r => IR r | XSP => SP end.
-
-(** Pointer authentication *)
-Inductive pointer_auth_key := KEY_A | KEY_B.
-Axiom pointer_auth_encode :
-  forall (ptr modifier : val) (key : pointer_auth_key), val.
-Axiom pointer_auth_decode :
-  forall (ptr modifier : val) (key : pointer_auth_key), val.
-Axiom pointer_auth_idem:
-  forall ptr modifier key,
-    (pointer_auth_decode (pointer_auth_encode ptr modifier key) modifier key) =
-      ptr.
   
 (** Conventional name for return address ([RA]) *)
 
@@ -1294,9 +1284,9 @@ Definition exec_instr (f: function) (i: instruction) (rs: regset) (m: mem) : out
       exec_store_double chk1 chk2 a rs#rs1 rs#rs2 rs m
   | Pnop => Next (nextinstr rs) m
   | Ppaciasp => Next (nextinstr
-                      (rs#RA <- (pointer_auth_encode (rs#RA) (rs#SP) KEY_A))) m
+                      (rs#RA <- (PAC.pointer_auth_encode (rs#RA) (rs#SP) PAC.KEY_A))) m
   | Pautiasp => Next (nextinstr
-                      (rs#RA <- (pointer_auth_decode (rs#RA) (rs#SP) KEY_A))) m
+                      (rs#RA <- (PAC.pointer_auth_decode (rs#RA) (rs#SP) PAC.KEY_A))) m
                  
   (** The following instructions and directives are not generated directly
       by Asmgen, so we do not model them. *)

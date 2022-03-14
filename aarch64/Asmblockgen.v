@@ -302,7 +302,7 @@ Definition storeptr_bc (src: ireg) (base: iregsp) (ofs: ptrofs) (k: bcode): bcod
 
 Definition make_epilogue (f: Machblock.function) : bcode :=
   loadptr_bc XSP f.(fn_retaddr_ofs) RA
-  (Pfreeframe f.(fn_stacksize) f.(fn_link_ofs)::nil).
+    (Pfreeframe f.(fn_stacksize) f.(fn_link_ofs)::(PArith (PPAC Pautiasp))::nil).
 
 (** Add immediate *)
 
@@ -1233,7 +1233,9 @@ Fixpoint transl_blocks (f: Machblock.function) (lmb: list Machblock.bblock) (ep:
 .
 
 Program Definition make_prologue (f:  Machblock.function) (k:bblocks) :=
-  {| header := nil; body := Pallocframe f.(fn_stacksize) f.(fn_link_ofs) ::bi
+  {| header := nil; body :=
+    (PPAC Ppaciasp) ::bi
+    Pallocframe f.(fn_stacksize) f.(fn_link_ofs) ::bi
       ((PSt_rs_a Pstrx RA) (ADimm XSP (Ptrofs.to_int64 (f.(fn_retaddr_ofs))))) ::bi nil;
       exit := None |} :: k.
   

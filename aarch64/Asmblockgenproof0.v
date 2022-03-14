@@ -882,4 +882,16 @@ Proof.
   intros. inv H0. auto. exploit parent_ra_def; eauto. tauto.
 Qed.
 
+Lemma lessdef_encoded_parent_ra:
+  forall s v key,
+  match_stack s -> Val.lessdef (PAC.pointer_auth_encode (parent_ra s) (parent_sp s) key) v -> v = PAC.pointer_auth_encode (parent_ra s) (parent_sp s) key.
+Proof.
+  intros.
+  inv H0. reflexivity.
+  symmetry in H2.
+  destruct (PAC.pointer_auth_encode_undef (parent_ra s) (parent_sp s) key H2).
+  - pose proof (parent_ra_def s H). congruence.
+  - pose proof (parent_sp_def s H). congruence.
+Qed.
+
 End MATCH_STACK.

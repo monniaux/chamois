@@ -799,7 +799,7 @@ Proof.
         assert (rs2 x = Vptr f' Ptrofs.zero).
           { exploit ireg_val; eauto. rewrite H; intros LD; inv LD; auto. }
 
-        assert (f = f1) by congruence. subst f1. clear FIND1. clear H12.
+          assert (f = f1) by congruence. subst f1. clear FIND1. clear H12.
         exploit make_epilogue_correct; eauto. intros (rs1 & m1 & U & V & W & X & Y & Z).
         exploit exec_straight_body; eauto.
         intros (l & MKEPI & EXEB).

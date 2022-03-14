@@ -885,8 +885,8 @@ Definition arith_comparison_p_compare i :=
 
 Definition eval_pac_instr (i : pac_instruction) ra sp :=
   match i with
-  | Ppaciasp => pointer_auth_encode ra sp KEY_A
-  | Pautiasp => pointer_auth_decode ra sp KEY_A
+  | Ppaciasp => PAC.pointer_auth_encode ra sp PAC.KEY_A
+  | Pautiasp => PAC.pointer_auth_decode ra sp PAC.KEY_A
   end.
 
 Definition exec_arith_instr (ai: ar_instruction) (rs: regset): regset :=
