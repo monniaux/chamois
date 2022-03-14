@@ -323,7 +323,7 @@ Inductive cfi_step: control_flow_inst -> state -> trace -> state -> Prop :=
       forall s fb stk soff c rs m f m',
       Genv.find_funct_ptr ge fb = Some (Internal f) ->
       load_stack m (Vptr stk soff) Tptr f.(fn_link_ofs) = Some (parent_sp s) ->
-      load_stack m (Vptr stk soff) Tptr f.(fn_retaddr_ofs) = Some (parent_ra s) ->
+      load_stack m (Vptr stk soff) Tptr f.(fn_retaddr_ofs) = Some (PAC.pointer_auth_encode (parent_ra s) (parent_sp s)) ->
       Mem.free m stk 0 f.(fn_stacksize) = Some m' ->
       cfi_step MBreturn (State s fb (Vptr stk soff) c rs m)
         E0 (Returnstate s rs m')

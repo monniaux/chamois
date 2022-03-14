@@ -1,16 +1,20 @@
 Require Import Values.
+Require Import AST.
 
 (** Pointer authentication *)
-Inductive pointer_auth_key := KEY_A | KEY_B.
 Axiom pointer_auth_encode :
-  forall (ptr modifier : val) (key : pointer_auth_key), val.
+  forall (ptr modifier : val), val.
 Axiom pointer_auth_decode :
-  forall (ptr modifier : val) (key : pointer_auth_key), val.
+  forall (ptr modifier : val), val.
 Axiom pointer_auth_idem:
-  forall ptr modifier key,
-    (pointer_auth_decode (pointer_auth_encode ptr modifier key) modifier key) =
+  forall ptr modifier,
+    (pointer_auth_decode (pointer_auth_encode ptr modifier) modifier) =
       ptr.    
 Axiom pointer_auth_encode_undef :
-  forall (ptr modifier : val) (key : pointer_auth_key),
-    pointer_auth_encode ptr modifier key = Vundef ->
+  forall (ptr modifier : val),
+    pointer_auth_encode ptr modifier = Vundef ->
     ptr = Vundef \/ modifier = Vundef.
+Axiom pointer_auth_Tptr :
+  forall (ptr modifier : val),
+    Val.has_type ptr Tptr -> Val.has_type modifier Tptr ->
+    Val.has_type (pointer_auth_encode ptr modifier) Tptr.
