@@ -1910,7 +1910,7 @@ Lemma make_epilogue_correct:
   forall ge0 f m stk soff cs m' ms rs tm,
   Mach.load_stack m (Vptr stk soff) Tptr f.(fn_link_ofs) = Some (parent_sp cs) ->
   Mach.load_stack m (Vptr stk soff) Tptr f.(fn_retaddr_ofs) =
-    Some (PAC.pointer_auth_encode (parent_ra cs) (parent_sp cs) PAC.KEY_A) ->
+    Some (PAC.pointer_auth_encode (parent_ra cs) (parent_sp cs)) ->
   Mem.free m stk 0 f.(fn_stacksize) = Some m' ->
   agree ms (Vptr stk soff) rs ->
   Mem.extends m tm ->
