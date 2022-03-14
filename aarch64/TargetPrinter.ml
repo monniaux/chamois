@@ -620,7 +620,13 @@ module Target(System: SYSTEM): TARGET =
         fprintf oc "	fcsel	%a, %a, %a, %s\n" dreg rd dreg r1 dreg r2 (condition_name c)
     (* No-op *)
     | Pnop -> ()
-        (*fprintf oc "	nop\n"*)
+      (*fprintf oc "	nop\n"*)
+    (* Pointer authentication *)
+    | Ppaciasp ->
+       output_string oc "	hint	25 // paciasp\n"
+    | Pautiasp ->
+       output_string oc "	hint	29 // autiasp\n"
+    
     (* Pseudo-instructions expanded in Asmexpand *)
     | Pallocframe(sz, linkofs) -> assert false
     | Pfreeframe(sz, linkofs) -> assert false
@@ -718,7 +724,11 @@ module Target(System: SYSTEM): TARGET =
 
     let print_instructions oc fn =
       current_function_sig := fn.fn_sig;
+      (* paciasp plays the role of bti c *)
       (if !Clflags.option_branch_target_protection
+       && (match fn.fn_code with
+           | Ppaciasp :: _ -> false
+           | _ -> true)
       then output_string oc "\thint    34 // bti c\n");
       List.iter (print_instruction oc) fn.fn_code
 
