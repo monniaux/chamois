@@ -40,5 +40,5 @@ Extract Constant SelectOp.symbol_is_relocatable =>
 Extract Constant Asm.symbol_low => "fun _ _ _ -> assert false".
 Extract Constant Asm.symbol_high => "fun _ _ _ -> assert false".
 Extract Constant Asmblockgen.symbol_is_aligned => "C2C.atom_is_aligned".
-Extract Constant Asm.pointer_auth_encode => "fun ra _ _ -> ra".
-Extract Constant Asm.pointer_auth_decode => "fun ra _ _ -> ra".
+Extract Constant PAC.pointer_auth_encode => "fun ra _ -> ra".
+Extract Constant PAC.pointer_auth_decode => "fun ra _ -> ra".
