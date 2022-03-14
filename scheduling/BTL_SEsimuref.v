@@ -14,18 +14,18 @@ Local Hint Resolve OK_PRE OK_SMEM OK_SREG: core.
 Local Hint Constructors sis_ok: core.
 
 (** Notations to make lemmas more readable *)
-Notation "'sval_refines' ctx sv1 sv2" := (eval_sval ctx sv1 = eval_sval ctx sv2)
+Notation "'sval_equiv' ctx sv1 sv2" := (eval_sval ctx sv1 = eval_sval ctx sv2)
   (only parsing, at level 0, ctx at next level, sv1 at next level, sv2 at next level): hse.
 
 Local Open Scope hse.
 
-Notation "'osval_refines' ctx osv1 osv2" := (eval_osv ctx osv1 = eval_osv ctx osv2)
+Notation "'osval_equiv' ctx osv1 osv2" := (eval_osv ctx osv1 = eval_osv ctx osv2)
   (only parsing, at level 0, ctx at next level, osv1 at next level, osv2 at next level): hse.
 
-Notation "'list_sval_refines' ctx lsv1 lsv2" := (eval_list_sval ctx lsv1 = eval_list_sval ctx lsv2)
+Notation "'list_sval_equiv' ctx lsv1 lsv2" := (eval_list_sval ctx lsv1 = eval_list_sval ctx lsv2)
   (only parsing, at level 0, ctx at next level, lsv1 at next level, lsv2 at next level): hse.
 
-Notation "'smem_refines' ctx sm1 sm2" := (eval_smem ctx sm1 = eval_smem ctx sm2)
+Notation "'smem_equiv' ctx sm1 sm2" := (eval_smem ctx sm1 = eval_smem ctx sm2)
   (only parsing, at level 0, ctx at next level, sm1 at next level, sm2 at next level): hse.
 
 (** refinement of (symbolic) internal state and abstract operators over states *)
@@ -744,7 +744,7 @@ Lemma ris_ir_get_subst ctx ris ris_old sis (si: fpasv) s ir
   (GETIR: ris_ir_get ris ris_old ir = Some s)
   (REG_SUBST: forall r, eval_osv ctx (ris r) =
     eval_sval ctx (sv_subst (si_smem sis) sis (ext si r)))
-  :sval_refines ctx s (sv_subst (si_smem sis) sis (ir_subst (ext si) ir)).
+  :sval_equiv ctx s (sv_subst (si_smem sis) sis (ir_subst (ext si) ir)).
 Proof.
   inv RR; generalize GETIR; clear GETIR.
   unfold ris_ir_get, ir_subst.
@@ -771,7 +771,7 @@ Lemma ris_lir_get_subst args: forall ctx ris ris_old sis (si: fpasv) l
   (GETLIR: ris_lir_get ris ris_old args = Some l)
   (REG_SUBST: forall r, eval_osv ctx (ris r) =
     eval_sval ctx (sv_subst (si_smem sis) sis (ext si r))),
-  list_sval_refines ctx l (lsv_subst (si_smem sis) sis (lsvof (ext si) args)).
+  list_sval_equiv ctx l (lsv_subst (si_smem sis) sis (lsvof (ext si) args)).
 Proof.
   induction args; simpl; intros.
   - inv GETLIR; simpl; auto.
