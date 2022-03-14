@@ -371,6 +371,8 @@ Definition basic_to_instruction (b: basic) : res Asm.instruction :=
 
   | Pcvtx2w  rd            => OK (Asm.Pcvtx2w rd)
   | Pnop                   => OK (Asm.Pnop)
+  | PArith (PPAC Ppaciasp) => OK Asm.Ppaciasp
+  | PArith (PPAC Pautiasp) => OK Asm.Pautiasp
   end.
 
 Definition cf_instruction_to_instruction (cfi: cf_instruction) : Asm.instruction :=

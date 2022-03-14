@@ -228,7 +228,8 @@ let update_pot_rep_basic inst insta stype rev =
       | Pfnmul (_, rd, rs1, rs2) ->
           pot_rep := affect_symb_mem (dreg_of_freg rd) insta !pot_rep stype rev;
           pot_rep := read_symb_mem (dreg_of_freg rs1) insta !pot_rep stype rev;
-          pot_rep := read_symb_mem (dreg_of_freg rs2) insta !pot_rep stype rev)
+          pot_rep := read_symb_mem (dreg_of_freg rs2) insta !pot_rep stype rev
+      | PPAC _ -> ())
   | PLoad i -> (
       (* Here, we consider a different behavior for load and store potential candidates:
          * a load does not obviously cancel the ldp candidates, but it does for any stp candidate. *)

@@ -1326,7 +1326,17 @@ Proof.
       try (inv_matchi);
       try (destruct_reg_size);
       try (exploit next_inst_preserved; eauto);
-      try (find_rwrt_ag). } }
+      try (find_rwrt_ag). }
+    { (* PPAC *)
+      destruct i.
+      all : try (monadInv TRANSBI);
+      try (inv_matchi);
+      try (exploit next_inst_preserved; eauto);
+      try (simpl in *; intros;
+      rewrite <- !AG; try congruence; eauto);
+        discriminate.
+    }
+  }
   { (* PLoad *)
     destruct ld.
     - destruct ld; monadInv TRANSBI; try destruct_ireg_inv; exploit load_rd_a_preserved; eauto;
