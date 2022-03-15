@@ -652,7 +652,7 @@ Definition exec_cfi (f: function) (cfi: cf_instruction) (rs: regset) (m: mem) : 
   | Pbr r sg =>
       Next (rs#PC <- (rs#r)) m
   | Pret r =>
-      Next (rs#PC <- (rs#r)) m
+      Next (rs#r <- Vundef #PC <- (rs#r)) m
   | Pcbnz sz r lbl =>
       eval_neg_branch f lbl rs m (eval_testzero sz rs#r)
   | Pcbz sz r lbl =>

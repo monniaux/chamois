@@ -861,7 +861,7 @@ Definition exec_instr (f: function) (i: instruction) (rs: regset) (m: mem) : out
   | Pbr r sg =>
       Next (rs#PC <- (rs#r)) m
   | Pret r =>
-      Next (rs#PC <- (rs#r)) m
+      Next (rs #r <- Vundef #PC <- (rs#r)) m
   | Pcbnz sz r lbl =>
       match eval_testzero sz rs#r with
       | Some true => Next (nextinstr rs) m
