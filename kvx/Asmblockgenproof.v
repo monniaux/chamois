@@ -1694,7 +1694,8 @@ Proof.
       econstructor; eauto. unfold exec_bblock. simpl exec_body.
       rewrite C. fold sp. rewrite <- (sp_val _ _ _ AG). rewrite chunk_of_Tptr in F. simpl in F. rewrite F.
       Simpl. unfold parexec_store_offset. rewrite Ptrofs.of_int64_to_int64. unfold eval_offset.
-      rewrite chunk_of_Tptr in P. Simpl. rewrite ATLR. unfold Mptr in P. assert (Archi.ptr64 = true) by auto. 2: auto. rewrite H3 in P. rewrite P.
+      rewrite chunk_of_Tptr in P. Simpl. rewrite ATLR. unfold Mptr in P. assert (Archi.ptr64 = true) by auto. 2: auto. rewrite H3 in P.
+      unfold PAC.pointer_auth_encode in P. rewrite P.
       simpl. apply next_sep; eauto. reflexivity.
     - intros. destruct V' as (V'' & V'). destruct r.
       + Simpl.

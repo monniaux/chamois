@@ -582,7 +582,7 @@ Proof.
     eapply exec_MBreturn; eauto.
     rewrite parent_sp_preserved in H0; subst; auto.
     rewrite parent_ra_preserved in H1; subst; auto. 
-    rewrite parent_sp_preserved in H1; subst; auto.
+    all: rewrite parent_sp_preserved in H1; subst; auto.
 Qed.
 
 Lemma step_simu_exit_step stk f sp rs m t s1 e c c' b blc:
@@ -668,7 +668,7 @@ Proof.
       eapply exec_function_internal; eauto.
       { rewrite <- parent_sp_preserved; eauto. }
       rewrite <- parent_ra_preserved; eauto.
-      rewrite <- parent_sp_preserved; eauto.
+      all: rewrite <- parent_sp_preserved; eauto.
     - (* function_external *)
       autorewrite with trace_rewrite.
       eapply exec_function_external; eauto.
