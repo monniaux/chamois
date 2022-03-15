@@ -340,8 +340,15 @@ let ctl_flow_rec i =
   | Pret r ->
       {
         inst = PControl (PCtlFlow i);
-        write_locs = [ reg_of_pc ];
+        write_locs = [ reg_of_pc; reg_of_ireg r ];
         read_locs = [ reg_of_ireg r ];
+        is_control = true;
+      }
+  | Pretaa ->
+      {
+        inst = PControl (PCtlFlow i);
+        write_locs = [ reg_of_pc; reg_of_ireg Asm.X30 ];
+        read_locs = [ reg_of_ireg Asm.X30 ];
         is_control = true;
       }
   | Pcbnz (sz, r, lbl) ->

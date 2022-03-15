@@ -384,6 +384,7 @@ Definition cf_instruction_to_instruction (cfi: cf_instruction) : Asm.instruction
   | Pblr r sg => Asm.Pblr r sg
   | Pbr r sg => Asm.Pbr r sg
   | Pret r => Asm.Pret r
+  | Pretaa => Asm.Pretaa
   | Pcbnz sz r lbl => Asm.Pcbnz sz r lbl
   | Pcbz sz r lbl => Asm.Pcbz sz r lbl
   | Ptbnz sz r n lbl => Asm.Ptbnz sz r n lbl

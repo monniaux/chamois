@@ -1048,6 +1048,9 @@ Definition trans_control (ctl: control) : inst :=
                   (#PC, Old (PReg(#r)))]
   | Pbr r sg => [(#PC, PReg(#r))]
   | Pret r => [(#r, Op(Constant Vundef) Enil); (#PC, Old(PReg(#r)))]
+  | Pretaa => [(#RA, Op(Constant Vundef) Enil);
+               (#PC, Op (OPAC Pautiasp)
+                        (Old(PReg(#RA)) @ Old(PReg(#SP)) @ Enil))]
   | Pcbnz sz r lbl => [(#PC, Op (Control (Ocbnz sz lbl)) (PReg(#r) @ PReg(#PC) @ Enil))]
   | Pcbz sz r lbl => [(#PC, Op (Control (Ocbz sz lbl)) (PReg(#r) @ PReg(#PC) @ Enil))]
   | Ptbnz sz r n lbl => [(#PC, Op (Control (Otbnz sz n lbl)) (PReg(#r) @ PReg(#PC) @ Enil))]
@@ -1439,6 +1442,14 @@ Lemma sr_gss: forall sr pos v,
 Proof.
   intros. unfold assign.
   destruct (R.eq_dec pos pos) eqn:REQ; try reflexivity; try congruence.
+Qed.
+
+Lemma sr_gso: forall sr pos pos' v,
+  pos <> pos' ->    
+  (sr <[ pos <- v ]>) pos' = sr pos'.
+Proof.
+  intros. unfold assign.
+  destruct (R.eq_dec pos pos') eqn:REQ; congruence.
 Qed.
 
 Lemma sr_update_overwrite: forall sr pos v1 v2,
@@ -1946,6 +1957,39 @@ Proof.
   Simpl_rep sr; [idtac | apply ppos_discr; congruence];
     auto;
     fail.
+  }
+  { (*Pretaa *)
+    unfold control_eval, incrPC; simpl; destruct Ge;
+    replace_pc; rewrite (H0 PC).
+    change 38 with (#RA).
+    change 7 with (#SP).
+    rewrite (H0 RA).
+    rewrite (H0 SP).
+    eexists. split. reflexivity.
+    split. { Simpl_rep sr. }
+    intro.
+    destruct (preg_eq r PC).
+    { subst r. rewrite Pregmap.gss.
+      repeat rewrite Pregmap.gso by discriminate.
+      rewrite sr_gss.
+      reflexivity.
+    }
+    rewrite Pregmap.gso by assumption.
+    destruct (preg_eq r RA).
+    { subst r. rewrite Pregmap.gss.
+      rewrite sr_gso by discriminate.
+      rewrite sr_gss.
+      reflexivity.
+    } 
+    rewrite Pregmap.gso by assumption.
+    rewrite Pregmap.gso by assumption.
+    rewrite sr_gso; cycle 1.
+    rewrite <- ppos_equal. congruence.
+    rewrite sr_gso; cycle 1.
+    rewrite <- ppos_equal. congruence.
+    rewrite sr_gso; cycle 1.
+    rewrite <- ppos_equal. congruence.
+    apply H0.
   }
   (* Ocbnz / Ocbz *)
   1,2,3,4: unfold control_eval; destruct Ge; simpl;

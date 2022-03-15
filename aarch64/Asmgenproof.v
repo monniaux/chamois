@@ -1853,18 +1853,24 @@ Proof.
     inv_matchi.
   - (* Pret *)
     eexists; eexists; split; eauto.
-    unfold incrPC. rewrite Pregmap.gso; try discriminate.
+    unfold incrPC. rewrite Pregmap.gso by discriminate.
     inv_matchi.
-    replace (((rs1 # PC <- (Val.offset_ptr (rs1 PC) (Ptrofs.repr (size bb))))
-                # r <- Vundef) # PC <- (rs1 r)) with
-      ((rs2 # r <- Vundef) # PC <- (rs1 r)).
-    constructor.
+    unfold match_states. f_equal.
     unfold Pregmap.set. apply functional_extensionality.
     intro x.
     destruct (PregEq.eq x PC). reflexivity.
     destruct (PregEq.eq x r). reflexivity.
-    symmetry.
     apply AG. assumption.
+  - (* Pretaa *)
+    eexists; eexists; split; eauto.
+    unfold incrPC. rewrite Pregmap.gso by discriminate.
+    inv_matchi. 2: discriminate.
+    unfold match_states. f_equal.
+    unfold Pregmap.set.  apply functional_extensionality.
+    intro x.
+    destruct (PregEq.eq x PC) as [EQ | NEQ]. reflexivity.
+    rewrite (AG x NEQ).
+    reflexivity.
   - (* Pcbnz *)
     inv_matchi.
     unfold eval_neg_branch in *.
