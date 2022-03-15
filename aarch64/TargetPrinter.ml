@@ -370,7 +370,9 @@ module Target(System: SYSTEM): TARGET =
     | Pbr(r, sg) ->
         fprintf oc "	br	%a\n" xreg r
     | Pret r ->
-        fprintf oc "	ret	%a\n" xreg r
+       fprintf oc "	ret	%a\n" xreg r
+    | Pretaa ->
+       fprintf oc "	retaa\n"
     | Pcbnz(sz, r, lbl) ->
         fprintf oc "	cbnz	%a, %a\n" ireg (sz, r) print_label lbl
     | Pcbz(sz, r, lbl) ->

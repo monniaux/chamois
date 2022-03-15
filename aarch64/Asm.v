@@ -179,6 +179,7 @@ Inductive instruction: Type :=
   | Pblr (r: ireg) (sg: signature)                                    (**r indirect jump and link *)
   | Pbr (r: ireg) (sg: signature)                                     (**r indirect jump *)
   | Pret (r: ireg)                                                    (**r return *)
+  | Pretaa     
   | Pcbnz (sz: isize) (r: ireg) (lbl: label)                          (**r branch if not zero *)
   | Pcbz (sz: isize) (r: ireg) (lbl: label)                           (**r branch if zero *)
   | Ptbnz (sz: isize) (r: ireg) (n: int) (lbl: label)                 (**r branch if bit n is not zero *)
@@ -862,6 +863,9 @@ Definition exec_instr (f: function) (i: instruction) (rs: regset) (m: mem) : out
       Next (rs#PC <- (rs#r)) m
   | Pret r =>
       Next (rs #r <- Vundef #PC <- (rs#r)) m
+  | Pretaa =>
+      Next (rs #RA <- Vundef #PC <-
+              (PAC.pointer_auth_decode_keyA (rs#RA) (rs#SP))) m
   | Pcbnz sz r lbl =>
       match eval_testzero sz rs#r with
       | Some true => Next (nextinstr rs) m
