@@ -118,5 +118,5 @@ let option_regpres_threshold = ref 2
 let option_regpres_wait_window = ref false
 let option_branch_target_protection = ref true
 let option_retaddr_pac = ref true
-let option_aarch64_has_pac = ref true
+let option_aarch64_has_pac = ref false
 let main_function_name = ref "main"
