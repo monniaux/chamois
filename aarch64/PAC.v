@@ -1,9 +1,10 @@
 Require Import Values.
 Require Import AST.
+Require Linear.
 
 Inductive pac_kind := PAC_NONE | PAC_KEYA.
 
-Axiom choose_pac_kind : unit -> pac_kind.
+Axiom choose_pac_kind : Linear.function -> pac_kind.
 
 (** Pointer authentication *)
 Axiom pointer_auth_encode_keyA :
