@@ -883,13 +883,13 @@ Proof.
 Qed.
 
 Lemma lessdef_encoded_parent_ra:
-  forall s v,
-  match_stack s -> Val.lessdef (PAC.pointer_auth_encode (parent_ra s) (parent_sp s)) v -> v = PAC.pointer_auth_encode (parent_ra s) (parent_sp s).
+  forall s v kind,
+  match_stack s -> Val.lessdef (PAC.pointer_auth_encode kind (parent_ra s) (parent_sp s)) v -> v = PAC.pointer_auth_encode kind (parent_ra s) (parent_sp s).
 Proof.
   intros.
   inv H0. reflexivity.
   symmetry in H2.
-  destruct (PAC.pointer_auth_encode_undef (parent_ra s) (parent_sp s) H2).
+  destruct (PAC.pointer_auth_encode_undef kind (parent_ra s) (parent_sp s) H2).
   - pose proof (parent_ra_def s H). congruence.
   - pose proof (parent_sp_def s H). congruence.
 Qed.
