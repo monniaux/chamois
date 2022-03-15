@@ -1284,9 +1284,9 @@ Definition exec_instr (f: function) (i: instruction) (rs: regset) (m: mem) : out
       exec_store_double chk1 chk2 a rs#rs1 rs#rs2 rs m
   | Pnop => Next (nextinstr rs) m
   | Ppaciasp => Next (nextinstr
-                      (rs#RA <- (PAC.pointer_auth_encode (rs#RA) (rs#SP)))) m
+              (rs#RA <- (PAC.pointer_auth_encode_keyA (rs#RA) (rs#SP)))) m
   | Pautiasp => Next (nextinstr
-                      (rs#RA <- (PAC.pointer_auth_decode (rs#RA) (rs#SP)))) m
+              (rs#RA <- (PAC.pointer_auth_decode_keyA (rs#RA) (rs#SP)))) m
                  
   (** The following instructions and directives are not generated directly
       by Asmgen, so we do not model them. *)

@@ -883,10 +883,10 @@ Definition arith_comparison_p_compare i :=
    | Pfcmp0 D => compare_float
    end.
 
-Definition eval_pac_instr (i : pac_instruction) ra sp :=
+Definition eval_pac_instr (i : pac_instruction) (ra sp : val) : val :=
   match i with
-  | Ppaciasp => PAC.pointer_auth_encode ra sp
-  | Pautiasp => PAC.pointer_auth_decode ra sp
+  | Ppaciasp => PAC.pointer_auth_encode_keyA ra sp
+  | Pautiasp => PAC.pointer_auth_decode_keyA ra sp
   end.
 
 Definition exec_arith_instr (ai: ar_instruction) (rs: regset): regset :=
