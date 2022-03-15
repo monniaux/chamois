@@ -2704,39 +2704,8 @@ Proof.
     + eapply exec_seq_imp_si_ok; eauto.
       intros sv; unfold si_empty; simpl; contradiction.
     + intros r sv HINV; inv HINV; simpl; congruence.
-Admitted.
-      (*
-      intros H; rewrite <- H; auto.
-    intros sv HIN.
-  - intros ROK; inv ROK; eauto.
-    exploit exec_seq_imp_preserv_smem; eauto.
-    intros; rewrite <- H. simpl; auto.
-  - intros ROK; inv ROK; split; unfold ris_sreg_get;
-    simpl; autodestruct; try discriminate.
-    exploit exec_seq_imp_preserv_rinit; eauto.
-    autodestruct; simpl; congruence.
-  - intros ROK; inv ROK; unfold ris_sreg_get; simpl; intros; auto.
-    autodestruct.
-
-     Qed.*)
-
-  (*
-Lemma tr_hrs_single_nofail hrs csiL csiR:
-  WHEN tr_hrs_single hrs csiL ~> hrsL THEN
-  WHEN tr_hrs_single hrs csiR ~> hrsR THEN
-  WHEN tr_sreg_union (ris_sreg hrsL) (ris_sreg hrsR) ~> _ THEN forall siI
-  (UNION2SIR: union2_si csiR si_empty = Some siI)
-  (UNION2SIL: union2_si csiL siI = None),
-  False.
-Proof.
-  unfold tr_sreg_union; wlp_simplify. unfold union2_si in *.
-  destruct (union2_si_gen csiR si_empty); simpl in *; subst.
-  destruct (union2_si_gen csiL siI); simpl in *; subst.
-  destruct y as (FPA_OKR & COMBINER).
-  erewrite PTree.combine_mostdef_only_l_ok in COMBINER; eauto; inv COMBINER.
-  exploit PTree.fcombine_mostdef_rev; eauto; intros.
-
-     Qed.*)
+  - intros; unfold siof, si_apply, ris_sreg_get; simpl; split; congruence.
+Qed.
 
 (** Grouping together properties about the consistency of invariants application. *)
 Record tr_hrs_coherent ctx (hrs: ristate) (sis: sistate) (si: fpasv) : Prop := {
