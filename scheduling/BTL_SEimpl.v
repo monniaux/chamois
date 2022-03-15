@@ -2582,6 +2582,26 @@ Proof.
   - eapply hrs_ival_set_tr_sis_ok; eauto.
 Qed.
 
+Lemma exec_seq_imp_sv_subst_empty lseq: forall ctx (hrs: ristate) (si: fpasv) r
+  (*(ROK: ris_ok ctx hrs)*)
+  (MEM_EQ: (ris_smem hrs) = fSinit)
+  (REG_SUBST: forall r, eval_osv ctx (hrs r) = eval_sval ctx (ext si r))
+  (OK_SUBST: forall sv, In sv (fpa_ok si) -> eval_sval ctx sv <> None)
+  (RINIT: ris_input_init hrs = true),
+  WHEN exec_seq_imp hrs ris_empty lseq ~> hrs' THEN
+  eval_osv ctx (hrs' r) =
+  eval_sval ctx (sv_subst (si_smem sis_empty) sis_empty (ext (exec_seq lseq si) r)).
+Proof.
+  induction lseq; simpl; wlp_simplify.
+  - autorewrite with special; auto.
+  - exploit (hrs_ival_set_preserv_rinit hrs ris_empty a0); eauto; intros RINIT_OUT.
+    exploit (hrs_ival_set_preserv_smem hrs ris_empty a0); eauto; intros MEM_EQ_OUT.
+    eapply (IHlseq ctx exta); eauto.
+    + rewrite <- MEM_EQ_OUT; assumption.
+    + clear r; intros r.
+      eapply hrs_ival_set_target_reg_subst; eauto.
+Admitted.
+
 (** ** Building a tree from the compact invariants representation, only on live variables *)
   
 Fixpoint build_alive_imp (loutputs: list reg) (hrs: ristate): ?? (PTree.t sval) :=
@@ -2790,17 +2810,25 @@ Proof.
   constructor; simpl in *; auto.
   - split; intros OK; inversion OK.
     + constructor; simpl in *; auto.
-      intros sv HIN; exploit exec_seq_imp_in1; eauto; simpl.
-      * intros; contradiction.
+      intros sv HIN; wlp_exploit exec_seq_imp_in1.
       * instantiate (1:=si_empty); unfold ext, si_empty; simpl; auto.
       * apply OK_PRE.
       * intros (sv' & ESVEQ & HIN_SI). rewrite ESVEQ. eapply OK_PRE; unfold siof; simpl; eauto.
-    + constructor; simpl in *; auto.
-      * intros sv HIN; eapply exec_seq_imp_in2; eauto; simpl.
-        { instantiate (1:=si_empty); simpl; auto. }
-        { intros sv'; unfold si_empty; simpl; contradiction. }
-        { apply HIN. }
-
+    + assert (SIOK: si_ok csi ctx).
+      { eapply exec_seq_imp_in2; eauto.
+        intros sv'; unfold si_empty; simpl; contradiction. }
+      constructor; auto. apply si_ok_sreg; auto.
+  - intros; unfold siof, si_apply, ris_sreg_get; simpl.
+    replace (SOME sv <- exta0 ! r IN Some sv) with (exta0 ! r) by autodestruct.
+    eapply build_alive_imp_alive_eq; eauto.
+  - intros; unfold siof, si_apply, ris_sreg_get; simpl.
+    replace (SOME sv <- exta0 ! r IN Some sv) with (exta0 ! r) by autodestruct.
+    unfold eval_osv; repeat autodestruct.
+    2,3: wlp_exploit build_alive_imp_nofail.
+      (*exploit (exec_seq_imp_sv_subst (BTL_GluingInvariants.seq csi) ctx hrs hrs); eauto.*)
+      (*intros HSUBST_EMPTY BA_OUT GETR.*)
+      (*exploit build_alive_imp_sv_subst; eauto.*)
+      (*unfold eval_osv. rewrite GETR; auto.*)
 Admitted.
 (** * Builder for the source hashed state *)
 
@@ -2918,13 +2946,6 @@ Proof.
       unfold eval_osv. rewrite GETR; auto.
 Qed.
 Global Opaque tr_hrs_single.
-
-Lemma sis_ok_empty: forall ctx,
-  sis_ok ctx sis_empty.
-Proof.
-  intros; constructor; unfold sis_empty; simpl; auto;
-  try intros r sv HINV; try_simplify_someHyps; congruence.
-Qed.
 
 (* TODO move? *)
 Lemma ris_ok_set_sreg ctx hrs sreg:
