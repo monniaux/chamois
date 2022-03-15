@@ -1854,8 +1854,17 @@ Proof.
   - (* Pret *)
     eexists; eexists; split; eauto.
     unfold incrPC. rewrite Pregmap.gso; try discriminate.
-    rewrite (pc_reg_overwrite r rs1 m1' rs2 m2 bb); auto.
     inv_matchi.
+    replace (((rs1 # PC <- (Val.offset_ptr (rs1 PC) (Ptrofs.repr (size bb))))
+                # r <- Vundef) # PC <- (rs1 r)) with
+      ((rs2 # r <- Vundef) # PC <- (rs1 r)).
+    constructor.
+    unfold Pregmap.set. apply functional_extensionality.
+    intro x.
+    destruct (PregEq.eq x PC). reflexivity.
+    destruct (PregEq.eq x r). reflexivity.
+    symmetry.
+    apply AG. assumption.
   - (* Pcbnz *)
     inv_matchi.
     unfold eval_neg_branch in *.
