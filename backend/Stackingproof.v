@@ -2161,7 +2161,7 @@ Proof.
   intros; apply Val.lessdef_same; apply AGCS; red; congruence.
   intros; rewrite (OUTU ty ofs).
   { auto. }
-  rewrite unfold_fn_retaddr_pac with (f := f); auto.
+  all: rewrite unfold_fn_retaddr_pac with (f := f); auto.
 Qed.
 
 Lemma transf_initial_states:

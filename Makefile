@@ -143,7 +143,7 @@ BACKEND=\
   Inject.v Injectproof.v \
   CSEdomain.v CombineOp.v CSE.v CombineOpproof.v CSEproof.v \
   CSE2deps.v CSE2depsproof.v \
-  CSE2.v CSE2proof.v \
+  CSE2.v CSE2proof.v PAC.v \
   CSE3analysis.v CSE3analysisproof.v CSE3.v CSE3proof.v \
   KillUselessMoves.v KillUselessMovesproof.v \
   LICM.v LICMproof.v \

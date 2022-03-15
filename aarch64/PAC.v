@@ -31,6 +31,7 @@ Definition pointer_auth_encode kind : val -> val -> val :=
   | PAC_KEYA => pointer_auth_encode_keyA
   end.
 
+(*
 Definition pointer_auth_decode kind : val -> val -> val :=
   match kind with
   | PAC_NONE => fun ptr modifier => ptr
@@ -58,6 +59,7 @@ Proof.
   apply pointer_auth_encode_undef_keyA.
   assumption.
 Qed.
+ *)
 
 Lemma pointer_auth_Tptr :
   forall kind (ptr modifier : val),
