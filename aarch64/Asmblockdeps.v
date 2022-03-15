@@ -1903,7 +1903,7 @@ Proof.
              simpl; Simpl sr; (destruct (PregEq.eq rr PC); subst;
                   [ rewrite sr_gss, Pregmap.gss; reflexivity |
                   rewrite !assign_diff, !Pregmap.gso; replace_pc; auto; apply ppos_discr; auto]) ].
-  - (* Ob *)
+  { (* Ob *)
     replace_pc. rewrite (H0 PC). simpl.
     unfold goto_label, control_eval. destruct Ge.
     unfold goto_label_deps. destruct (label_pos _ _ _); auto.
@@ -1915,7 +1915,8 @@ Proof.
         destruct r as [dr|cr|]; try destruct dr as [ir|fr]; try destruct ir as [irr|];
         try destruct irr; try destruct fr; try destruct cr; simpl; try rewrite <- H0; eauto.
     + rewrite sr_gss; reflexivity.
-  - (* Obc *)
+  }
+  { (* Obc *)
     replace_pc. rewrite (H0 PC). simpl.
     unfold eval_branch, goto_label, control_eval. destruct Ge.
     unfold goto_label_deps, cflags_eval, eval_testcond, list_exp_eval.
@@ -1936,17 +1937,20 @@ Proof.
     1,2: destruct (orb); [| simpl; rewrite sr_update_overwrite; replace_pc; Simpl sr ];
          destruct (label_pos _ _ _); [| reflexivity]; replace_pc; rewrite !Pregmap.gss;
          destruct Val.offset_ptr; try (unfold Stuck; reflexivity); Simpl_exists sr;
-         intros rr; apply reg_update_overwrite; eauto.
-  - (* Obl *)
+    intros rr; apply reg_update_overwrite; eauto.
+  }
+  { (* Obl *)
     replace_pc. rewrite (H0 PC). simpl.
     unfold control_eval. destruct Ge.
     rewrite sr_gss. Simpl sr.
     replace_pc; try replace (38) with (#X30) by eauto; unfold incrPC. Simpl_update.
     repeat (intros; Simpl_update).
-  - (* Obs *)
+  }
+  { (* Obs *)
     unfold control_eval. destruct Ge. replace_pc. rewrite (H0 PC). simpl; unfold incrPC.
     replace_pc; Simpl_exists sr; intros rr; apply reg_update_overwrite; eauto.
-  - (* Oblr *)
+  }
+  { (* Oblr *)
     replace_pc. rewrite (H0 PC).
     unfold control_eval. destruct Ge. simpl. unfold incrPC.
     try (eexists; split; [  | split ]); eauto.
@@ -1958,8 +1962,9 @@ Proof.
       rewrite Pregmap.gss, sr_gss. destruct (PregEq.eq X30 rr); replace 38 with (#X30) by auto.
       * rewrite e; rewrite Pregmap.gss, sr_gss; auto.
       * replace_pc; rewrite !Pregmap.gso, !assign_diff; auto; apply ppos_discr in n0; auto;
-        apply ppos_discr; eauto.
-  - (* Obtbl *)
+          apply ppos_discr; eauto.
+  }
+  { (* Obtbl *)
     replace_pc; rewrite (H0 PC);
     unfold control_eval; destruct Ge; simpl; unfold incrPC.
     destruct (PregEq.eq X16 r1).
@@ -1976,7 +1981,8 @@ Proof.
       destruct (PregEq.eq PC rr); [ subst; Simpl_update |].
       rewrite !Pregmap.gso; auto;
       apply ppos_discr in n0; apply ppos_discr in n1;
-      rewrite !assign_diff; auto.
+        rewrite !assign_diff; auto.
+  }
 Qed.
 
 Theorem bisimu_exit ex sz rsr mr sr:
