@@ -153,7 +153,11 @@ let target_help =
   -mthumb        Use Thumb2 instruction encoding
   -marm          Use classic ARM instruction encoding
 |}
-else
+  else if Configuration.arch = "aarch64" then
+{|Target processor options:
+  -faarch64-has-pac  Use armv8.5-a retaa instruction
+|}
+  else
   ""
 
 let toolchain_help =
@@ -240,6 +244,8 @@ Code generation options: (use -fno-<opt> to turn off -f<opt>)
   -fprofile-arcs  Profile branches [off].
   -fprofile-use= filename  Use profiling information in filename
   -fbranch-probabilities Use profiling information (if available) for branches [on]
+  -fbranch-target-protection Branch target protection on targets supporting it
+  -fretaddr-pac Return address authentification/protection on targets supporting it
 |} ^
  target_help ^
  toolchain_help ^
@@ -459,6 +465,7 @@ let cmdline_actions =
   @ f_opt "sse" option_ffpu (* backward compatibility *)
   @ f_opt "branch-target-protection" option_branch_target_protection
   @ f_opt "retaddr-pac" option_retaddr_pac
+  @ f_opt "aarch64-has-pac" option_aarch64_has_pac
   @ [
 (* Catch options that are not handled *)
   Prefix "-", Self (fun s ->
