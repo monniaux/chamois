@@ -1858,52 +1858,7 @@ Proof.
   intros MS.
   simpl in *. inv MS.
   destruct ex.
-  (* Obr *)
-  6: unfold control_eval, incrPC; simpl; destruct Ge;
-       replace_pc; rewrite (H0 PC);
-       repeat Simpl_rep sr; Simpl_exists sr;
-       intros rr; destruct (preg_eq rr PC); [
-       rewrite e; rewrite sr_gss; rewrite Pregmap.gss;
-       try rewrite Pregmap.gso; discriminate_ppos; fold (ppos r); auto |
-      repeat Simpl_rep sr; try rewrite !Pregmap.gso; auto; apply ppos_discr in n; auto ].
-  (* Oret *)
-  6: unfold control_eval, incrPC; simpl; destruct Ge;
-       replace_pc; rewrite (H0 PC);
-       Simpl_exists sr; Simpl_rep sr;
-    intros rr; destruct (preg_eq rr PC);
-       [rewrite e; rewrite sr_gss; rewrite Pregmap.gss;
-        try rewrite Pregmap.gso; discriminate_ppos; fold (ppos r); auto |
-         idtac];
-  rewrite Pregmap.gso by congruence;
-  Simpl_rep sr; [idtac | apply ppos_discr; congruence];
-  destruct (preg_eq rr r);
-  [ subst rr; rewrite sr_gss; rewrite Pregmap.gss; reflexivity | idtac];
-  rewrite Pregmap.gso by congruence;
-  Simpl_rep sr; [idtac | apply ppos_discr; congruence];
-  rewrite Pregmap.gso by congruence;
-  Simpl_rep sr; [idtac | apply ppos_discr; congruence];
-    auto;
-    fail.
-  
-  (* Ocbnz / Ocbz *)
-  6,7,8,9: unfold control_eval; destruct Ge; simpl;
-           replace_pc; rewrite (H0 PC);
-           unfold eval_branch, eval_neg_branch, eval_testzero, eval_testbit,
-                  incrPC, goto_label_deps, goto_label;
-           destruct (PregEq.eq r PC);
-           [ rewrite e; destruct sz0; simpl; Simpl sr |
-             destruct sz0; simpl; replace_pc; rewrite Pregmap.gso; auto; repeat Simpl_rep sr; try rewrite H0;
-             try (destruct (Val.mxcmpu_bool _ _ _) eqn:EQCMP; try reflexivity; destruct b);
-             try (destruct (Val.mxcmplu_bool _ _ _) eqn:EQCMP; try reflexivity; destruct b);
-             try (destruct (Val.cmp_bool _ _ _) eqn:EQCMP; try reflexivity; destruct b);
-             try (destruct (Val.cmpl_bool _ _ _) eqn:EQCMP; try reflexivity; destruct b);
-             try (simpl; rewrite sr_update_overwrite; replace_pc; Simpl sr);
-             destruct (label_pos _ _ _); try reflexivity; rewrite Pregmap.gss;
-             destruct Val.offset_ptr; try reflexivity; rewrite sr_update_overwrite; 
-             simpl; Simpl sr; (destruct (PregEq.eq rr PC); subst;
-                  [ rewrite sr_gss, Pregmap.gss; reflexivity |
-                  rewrite !assign_diff, !Pregmap.gso; replace_pc; auto; apply ppos_discr; auto]) ].
-  { (* Ob *)
+  { (* Pb *)
     replace_pc. rewrite (H0 PC). simpl.
     unfold goto_label, control_eval. destruct Ge.
     unfold goto_label_deps. destruct (label_pos _ _ _); auto.
@@ -1916,7 +1871,7 @@ Proof.
         try destruct irr; try destruct fr; try destruct cr; simpl; try rewrite <- H0; eauto.
     + rewrite sr_gss; reflexivity.
   }
-  { (* Obc *)
+  { (* Pbc *)
     replace_pc. rewrite (H0 PC). simpl.
     unfold eval_branch, goto_label, control_eval. destruct Ge.
     unfold goto_label_deps, cflags_eval, eval_testcond, list_exp_eval.
@@ -1939,18 +1894,18 @@ Proof.
          destruct Val.offset_ptr; try (unfold Stuck; reflexivity); Simpl_exists sr;
     intros rr; apply reg_update_overwrite; eauto.
   }
-  { (* Obl *)
+  { (* Pbl *)
     replace_pc. rewrite (H0 PC). simpl.
     unfold control_eval. destruct Ge.
     rewrite sr_gss. Simpl sr.
     replace_pc; try replace (38) with (#X30) by eauto; unfold incrPC. Simpl_update.
     repeat (intros; Simpl_update).
   }
-  { (* Obs *)
+  { (* Pbs *)
     unfold control_eval. destruct Ge. replace_pc. rewrite (H0 PC). simpl; unfold incrPC.
     replace_pc; Simpl_exists sr; intros rr; apply reg_update_overwrite; eauto.
   }
-  { (* Oblr *)
+  { (* Pblr *)
     replace_pc. rewrite (H0 PC).
     unfold control_eval. destruct Ge. simpl. unfold incrPC.
     try (eexists; split; [  | split ]); eauto.
@@ -1964,7 +1919,53 @@ Proof.
       * replace_pc; rewrite !Pregmap.gso, !assign_diff; auto; apply ppos_discr in n0; auto;
           apply ppos_discr; eauto.
   }
-  { (* Obtbl *)
+  { (* Pbr *)
+    unfold control_eval, incrPC; simpl; destruct Ge;
+       replace_pc; rewrite (H0 PC);
+       repeat Simpl_rep sr; Simpl_exists sr;
+       intros rr; destruct (preg_eq rr PC); [
+       rewrite e; rewrite sr_gss; rewrite Pregmap.gss;
+       try rewrite Pregmap.gso; discriminate_ppos; fold (ppos r); auto |
+      repeat Simpl_rep sr; try rewrite !Pregmap.gso; auto; apply ppos_discr in n; auto ].
+  }
+  { (* Pret *)
+    unfold control_eval, incrPC; simpl; destruct Ge;
+       replace_pc; rewrite (H0 PC);
+       Simpl_exists sr; Simpl_rep sr;
+    intros rr; destruct (preg_eq rr PC);
+       [rewrite e; rewrite sr_gss; rewrite Pregmap.gss;
+        try rewrite Pregmap.gso; discriminate_ppos; fold (ppos r); auto |
+         idtac];
+    rewrite Pregmap.gso by congruence;
+  Simpl_rep sr; [idtac | apply ppos_discr; congruence];
+  destruct (preg_eq rr r);
+  [ subst rr; rewrite sr_gss; rewrite Pregmap.gss; reflexivity | idtac];
+  rewrite Pregmap.gso by congruence;
+  Simpl_rep sr; [idtac | apply ppos_discr; congruence];
+  rewrite Pregmap.gso by congruence;
+  Simpl_rep sr; [idtac | apply ppos_discr; congruence];
+    auto;
+    fail.
+  }
+  (* Ocbnz / Ocbz *)
+  1,2,3,4: unfold control_eval; destruct Ge; simpl;
+           replace_pc; rewrite (H0 PC);
+           unfold eval_branch, eval_neg_branch, eval_testzero, eval_testbit,
+                  incrPC, goto_label_deps, goto_label;
+           destruct (PregEq.eq r PC);
+           [ rewrite e; destruct sz0; simpl; Simpl sr |
+             destruct sz0; simpl; replace_pc; rewrite Pregmap.gso; auto; repeat Simpl_rep sr; try rewrite H0;
+             try (destruct (Val.mxcmpu_bool _ _ _) eqn:EQCMP; try reflexivity; destruct b);
+             try (destruct (Val.mxcmplu_bool _ _ _) eqn:EQCMP; try reflexivity; destruct b);
+             try (destruct (Val.cmp_bool _ _ _) eqn:EQCMP; try reflexivity; destruct b);
+             try (destruct (Val.cmpl_bool _ _ _) eqn:EQCMP; try reflexivity; destruct b);
+             try (simpl; rewrite sr_update_overwrite; replace_pc; Simpl sr);
+             destruct (label_pos _ _ _); try reflexivity; rewrite Pregmap.gss;
+             destruct Val.offset_ptr; try reflexivity; rewrite sr_update_overwrite; 
+             simpl; Simpl sr; (destruct (PregEq.eq rr PC); subst;
+                  [ rewrite sr_gss, Pregmap.gss; reflexivity |
+                  rewrite !assign_diff, !Pregmap.gso; replace_pc; auto; apply ppos_discr; auto]) ].
+  { (* Pbtbl *)
     replace_pc; rewrite (H0 PC);
     unfold control_eval; destruct Ge; simpl; unfold incrPC.
     destruct (PregEq.eq X16 r1).
@@ -1983,6 +1984,7 @@ Proof.
       apply ppos_discr in n0; apply ppos_discr in n1;
         rewrite !assign_diff; auto.
   }
+  
 Qed.
 
 Theorem bisimu_exit ex sz rsr mr sr:
