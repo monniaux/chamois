@@ -2408,13 +2408,15 @@ Proof.
   - eapply hrs_ival_set_tr_sis_ok; eauto.
 Qed.
 
-Lemma exec_seq_imp_sv_subst_empty lseq: forall ctx (hrs: ristate) (si: fpasv) r
-  (*(ROK: ris_ok ctx hrs)*)
+Lemma exec_seq_imp_sv_subst_empty lseq: forall (hrs: ristate),
+  WHEN exec_seq_imp hrs ris_empty lseq ~> hrs' THEN forall ctx (si: fpasv) r
+  (SIM: si_mode hrs = false)
   (MEM_EQ: (ris_smem hrs) = fSinit)
   (REG_SUBST: forall r, eval_osv ctx (hrs r) = eval_sval ctx (ext si r))
-  (OK_SUBST: forall sv, In sv (fpa_ok si) -> eval_sval ctx sv <> None)
+  (*(OK_SUBST: forall sv, In sv (fpa_ok si) -> eval_sval ctx sv <> None)*)
+  (OK_RREG: forall sv, In sv (ok_rsval hrs') -> eval_sval ctx sv <> None)
+  (SIOK: si_ok si ctx)
   (RINIT: ris_input_init hrs = true),
-  WHEN exec_seq_imp hrs ris_empty lseq ~> hrs' THEN
   eval_osv ctx (hrs' r) =
   eval_sval ctx (sv_subst (si_smem sis_empty) sis_empty (ext (exec_seq lseq si) r)).
 Proof.
@@ -2422,11 +2424,13 @@ Proof.
   - autorewrite with special; auto.
   - exploit (hrs_ival_set_preserv_rinit hrs ris_empty a0); eauto; intros RINIT_OUT.
     exploit (hrs_ival_set_preserv_smem hrs ris_empty a0); eauto; intros MEM_EQ_OUT.
-    eapply (IHlseq ctx exta); eauto.
-    + rewrite <- MEM_EQ_OUT; assumption.
-    + clear r; intros r.
-      eapply hrs_ival_set_target_reg_subst; eauto.
-Admitted.
+    exploit (hrs_ival_set_preserv_sim hrs ris_empty a0); eauto; intros SIM_OUT.
+    eapply exec_seq_imp_incl in Hexta0 as INCL; eauto.
+    eapply H; eauto.
+    1: rewrite <- MEM_EQ_OUT; assumption.
+    clear r; intros r; eapply hrs_ival_set_target_reg_subst; eauto.
+    all: eapply hrs_ival_set_si_ok; eauto.
+Qed.
 
 (** ** Building a tree from the compact invariants representation, only on live variables *)
   
@@ -2649,15 +2653,17 @@ Proof.
   - intros; unfold siof, si_apply, ris_sreg_get; simpl.
     replace (SOME sv <- exta0 ! r IN Some sv) with (exta0 ! r) by autodestruct.
     eapply build_alive_imp_alive_eq; eauto.
-  - intros; unfold siof, si_apply, ris_sreg_get; simpl.
+  - intros ROK r; inv ROK; simpl in *; unfold siof, si_apply, ris_sreg_get; simpl.
     replace (SOME sv <- exta0 ! r IN Some sv) with (exta0 ! r) by autodestruct.
     unfold eval_osv; repeat autodestruct.
     2,3: wlp_exploit build_alive_imp_nofail.
-      (*exploit (exec_seq_imp_sv_subst (BTL_GluingInvariants.seq csi) ctx hrs hrs); eauto.*)
-      (*intros HSUBST_EMPTY BA_OUT GETR.*)
-      (*exploit build_alive_imp_sv_subst; eauto.*)
-      (*unfold eval_osv. rewrite GETR; auto.*)
-Admitted.
+    exploit (exec_seq_imp_sv_subst_empty (BTL_GluingInvariants.seq csi) ris_empty); eauto;
+    try instantiate (1:=si_empty); try (auto; intros sv; unfold si_empty; simpl; contradiction).
+    intros HSUBST_EMPTY BA_OUT GETR.
+    exploit build_alive_imp_sv_subst; eauto.
+    unfold eval_osv. rewrite GETR; autorewrite with special using auto.
+Qed.
+
 (** * Builder for the source hashed state *)
 
 (* TODO move this? *)
