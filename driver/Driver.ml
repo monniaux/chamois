@@ -458,6 +458,7 @@ let cmdline_actions =
   @ f_opt "fpu" option_ffpu
   @ f_opt "sse" option_ffpu (* backward compatibility *)
   @ f_opt "branch-target-protection" option_branch_target_protection
+  @ f_opt "retaddr-pac" option_retaddr_pac
   @ [
 (* Catch options that are not handled *)
   Prefix "-", Self (fun s ->

@@ -1459,16 +1459,25 @@ Proof.
   monadInv EQ0.
   set (tfbody := make_prologue f x0) in *.
   set (tf := {| fn_sig := MB.fn_sig f; fn_blocks := tfbody |}) in *.
-  set (rs2 := rs0 #RA <- (PAC.pointer_auth_encode (parent_ra s) (parent_sp s))
-                #X29 <- (parent_sp s) #SP <- sp #X16 <- Vundef). 
+  set (rs2 :=
+         match f.(fn_retaddr_pac) with
+         | PAC.PAC_KEYA =>
+             rs0 #RA <- (PAC.pointer_auth_encode_keyA (parent_ra s) (parent_sp s))
+                          #X29 <- (parent_sp s) #SP <- sp #X16 <- Vundef
+         | PAC.PAC_NONE => rs0 #X29 <- (parent_sp s) #SP <- sp #X16 <- Vundef
+         end). 
   exploit (storeptr_correct lk tge XSP (fn_retaddr_ofs f) RA nil m2' m3' rs2).
-  { rewrite chunk_of_Tptr in P.
-    replace (rs2 RA) with (PAC.pointer_auth_encode (parent_ra s) (parent_sp s));
+  { destruct (f.(fn_retaddr_pac));
+      rewrite chunk_of_Tptr in P; simpl PAC.pointer_auth_encode in P.
+    { assert (rs0 X30 = rs2 RA) by auto.
+      rewrite <- H3.
+      rewrite ATLR.
+      change (rs2 XSP) with sp. exact P.
+    }
+    replace (rs2 RA) with (PAC.pointer_auth_encode_keyA (parent_ra s) (parent_sp s));
       cycle 1.
     { unfold rs2.
-      rewrite Pregmap.gso by discriminate.
-      rewrite Pregmap.gso by discriminate.
-      rewrite Pregmap.gso by discriminate.
+      repeat rewrite Pregmap.gso by discriminate.
       rewrite Pregmap.gss.
       reflexivity.
     }
@@ -1476,12 +1485,51 @@ Proof.
   }
   1-2: discriminate.
   intros (rs3 & U & V).
+  (* This could be simplified, surely *)
   assert (EXEC_PROLOGUE: exists rs3',
             exec_straight_blocks tge lk tf
               tf.(fn_blocks) rs0 m'
               x0 rs3' m3'
             /\ forall r, r <> PC -> r <> X16 -> r <> RA -> rs3' r = rs3 r).
   { change (fn_blocks tf) with tfbody; unfold tfbody.
+    unfold make_prologue.
+    destruct (f.(fn_retaddr_pac)).
+    { 
+      eexists. split.
+      - constructor.
+        + econstructor. cbn. change Mptr with Mint64 in *.
+          unfold Mem.storev in *.
+          change (fn_stacksize f) with (MB.fn_stacksize f).
+          rewrite C. cbn.
+          fold sp.
+          change (chunk_of_type Tptr) with Mint64 in *.
+          unfold sp, Val.offset_ptr in F, P.
+          change fn_link_ofs with MB.fn_link_ofs.
+          rewrite (agree_sp _ _ _ AG).
+          rewrite F. cbn.
+          unfold exec_store_rs_a, eval_addressing.
+          rewrite Pregmap.gso by discriminate.
+          rewrite Pregmap.gss.
+          unfold Mem.storev. cbn.
+          change Archi.ptr64 with true. cbn.
+          rewrite Ptrofs.of_int64_to_int64.
+          rewrite ATLR.
+          change parent_ra with MB.parent_ra.
+          change parent_sp with MB.parent_sp.
+          simpl PAC.pointer_auth_encode in P.
+          rewrite P. cbn.
+          eexists. split. reflexivity.
+          constructor. reflexivity.
+        + reflexivity.
+      - intros r notPC notX16 notX30. unfold incrPC.
+        rewrite Pregmap.gso by assumption.
+        rewrite Pregmap.gso by assumption.
+        rewrite V by congruence.
+        unfold rs2.
+        symmetry.
+        rewrite Pregmap.gso by assumption.
+        reflexivity.
+    }
     eexists. split.
     - constructor.
       + econstructor. cbn. change Mptr with Mint64 in *.
@@ -1503,6 +1551,7 @@ Proof.
         rewrite ATLR.
         change parent_ra with MB.parent_ra.
         change parent_sp with MB.parent_sp.
+        simpl PAC.pointer_auth_encode in P.
         rewrite P. cbn.
         eexists. split. reflexivity.
         constructor. reflexivity.
@@ -1527,23 +1576,40 @@ Proof.
   econstructor; eauto.
   rewrite X; econstructor; eauto. 
   apply agree_exten with rs2; eauto with asmgen.
-  unfold rs2. 
-  apply agree_set_other; auto with asmgen.
-  apply agree_change_sp with (parent_sp s). 
-  apply agree_undef_regs with rs0. auto.
-  Local Transparent destroyed_at_function_entry.
-  { cbn. intros. rewrite Pregmap.gso. apply Pregmap.gso.
-    { apply X30_not_data_preg. assumption. }
-    assumption.
+  unfold rs2.
+  {
+    destruct (fn_retaddr_pac f).
+    {
+      apply agree_set_other; auto with asmgen.
+      apply agree_change_sp with (parent_sp s). 
+      apply agree_undef_regs with rs0. auto.
+      Local Transparent destroyed_at_function_entry.
+      { cbn. intros. apply Pregmap.gso. 
+        assumption.
+      }
+      unfold sp; congruence.
+    }
+    apply agree_set_other; auto with asmgen.
+    apply agree_change_sp with (parent_sp s). 
+    apply agree_undef_regs with rs0. auto.
+    Local Transparent destroyed_at_function_entry.
+    { cbn. intros. rewrite Pregmap.gso. apply Pregmap.gso.
+      { apply X30_not_data_preg. assumption. }
+      assumption.
+    }
+    unfold sp; congruence.
   }
-  unfold sp; congruence.
 
-  intros.
-
-  rewrite Heqrs3'. rewrite V. 2-5: try apply X16_not_data_preg; try apply PC_not_data_preg; auto.
-  auto.
-  { apply X30_not_data_preg. assumption. }
-  intros. rewrite Heqrs3'; try discriminate. rewrite V by auto with asmgen. reflexivity.
+  { intros.
+    rewrite Heqrs3'. rewrite V. 2-5: try apply X16_not_data_preg; try apply PC_not_data_preg; auto.
+    auto.
+    { apply X30_not_data_preg. assumption. }
+  }
+  intros. rewrite Heqrs3' by discriminate.
+  rewrite V by auto with asmgen.
+  unfold rs2.
+  destruct (fn_retaddr_pac f);
+    repeat rewrite Pregmap.gso by discriminate; rewrite Pregmap.gss; congruence.
 - (* external function *)
   inv MS.
   exploit functions_translated; eauto.
