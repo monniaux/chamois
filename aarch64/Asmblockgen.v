@@ -301,8 +301,13 @@ Definition storeptr_bc (src: ireg) (base: iregsp) (ofs: ptrofs) (k: bcode): bcod
 (** Function epilogue *)
 
 Definition make_epilogue (f: Machblock.function) : bcode :=
+  let pac :=
+    match f.(fn_retaddr_pac) with
+    | PAC.PAC_NONE => Pnop
+    | PAC.PAC_KEYA => PPAC Pautiasp
+    end in
   loadptr_bc XSP f.(fn_retaddr_ofs) RA
-    (Pfreeframe f.(fn_stacksize) f.(fn_link_ofs)::(PArith (PPAC Pautiasp))::nil).
+    (Pfreeframe f.(fn_stacksize) f.(fn_link_ofs)::pac::nil).
 
 (** Add immediate *)
 
@@ -1233,8 +1238,13 @@ Fixpoint transl_blocks (f: Machblock.function) (lmb: list Machblock.bblock) (ep:
 .
 
 Program Definition make_prologue (f:  Machblock.function) (k:bblocks) :=
+  let pac :=
+    match f.(fn_retaddr_pac) with
+    | PAC.PAC_NONE => Pnop
+    | PAC.PAC_KEYA => PPAC Ppaciasp
+    end in
   {| header := nil; body :=
-    (PPAC Ppaciasp) ::bi
+    pac ::bi
     Pallocframe f.(fn_stacksize) f.(fn_link_ofs) ::bi
       ((PSt_rs_a Pstrx RA) (ADimm XSP (Ptrofs.to_int64 (f.(fn_retaddr_ofs))))) ::bi nil;
       exit := None |} :: k.
