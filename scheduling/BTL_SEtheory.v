@@ -1006,7 +1006,7 @@ Fixpoint bamap_opt {A B} (f: builtin_arg A-> option (builtin_arg B)) (l: list (b
 Lemma eval_lmap_sv ctx sreg l rs: 
   match_sreg ctx sreg rs ->
   forall lsv, lmap_sv sreg l = Some lsv ->
-      eval_list_sval ctx lsv = Some (rs ## l).
+  eval_list_sval ctx lsv = Some (rs ## l).
 Proof.
   intros H; induction l as [|r l]; simpl.
   - intros; try_simplify_someHyps.
@@ -1988,6 +1988,19 @@ Proof.
   induction args; intros; simpl; auto.
   unfold input, ir_subst_si in *; simpl.
   autodestruct. erewrite IHargs; auto.
+Qed.
+
+Lemma lmap_sv_correct lir: forall sis si lsv
+  (LMAP: lmap_sv (ir_subst_si sis si) lir = Some lsv),
+  forall ir, In ir lir ->
+  exists sv, (ir_subst_si sis si) ir = Some sv.
+Proof.
+  induction lir; simpl; try contradiction.
+  intros until lsv. unfold ir_subst_si in *; repeat autodestruct; intros.
+  - destruct H as [HA|HIN]; subst; inv LMAP; eauto.
+    exists s. rewrite EQ1. assumption.
+  - destruct H as [HA|HIN]; subst; inv LMAP; eauto.
+    eexists. rewrite EQ0. eauto.
 Qed.
 
 (** Transfer an internal state by applying the invariant and updating the pre-condition. 
