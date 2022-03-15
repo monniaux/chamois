@@ -372,7 +372,9 @@ module Target(System: SYSTEM): TARGET =
     | Pret r ->
        fprintf oc "	ret	%a\n" xreg r
     | Pretaa ->
-       fprintf oc "	retaa\n"
+       if !Clflags.option_aarch64_has_pac
+       then fprintf oc "	retaa\n"
+       else failwith "retaa should not be generated"
     | Pcbnz(sz, r, lbl) ->
         fprintf oc "	cbnz	%a, %a\n" ireg (sz, r) print_label lbl
     | Pcbz(sz, r, lbl) ->
