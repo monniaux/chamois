@@ -2631,6 +2631,28 @@ Proof.
 Qed.
 Hint Resolve si_dont_trap_input: core.
 
+Lemma initial_states_sok_rok csi:
+  WHEN exec_seq_imp ris_empty ris_empty (BTL_GluingInvariants.seq csi) ~> hrs THEN
+  forall ctx sis ris sreg_sis sreg_ris P rinit
+  (SIS: sis = {| si_pre := si_ok csi;
+                 si_sreg := sreg_sis;
+                 si_smem := fSinit;
+                 si_pre_preserved := P |})
+  (RIS: ris = {| ris_smem := fSinit;
+                 ris_input_init := rinit;
+                 si_mode := false;
+                 ok_rsval := ok_rsval hrs;
+                 ris_sreg := sreg_ris |}),
+  sis_ok ctx sis -> ris_ok ctx ris.
+Proof.
+  unfold ris_tr_update, ris_empty; wlp_simplify; inv H.
+  constructor; simpl in *; auto.
+  intros sv HIN; wlp_exploit exec_seq_imp_in.
+  - instantiate (1:=si_empty); unfold ext, si_empty; simpl; auto.
+  - apply OK_PRE.
+  - intros (sv' & ESVEQ & HIN_SI). rewrite ESVEQ. eapply OK_PRE; unfold siof; simpl; eauto.
+Qed.
+
 Lemma tr_hrs_target_correct: forall ctx (csi: csasv),
   WHEN tr_hrs_single ris_empty csi ~> hrs' THEN
   ris_refines ctx (ris_si_mode_false (ris_input_false hrs')) (sis_target csi).
@@ -2640,16 +2662,11 @@ Proof.
   eapply exec_seq_imp_preserv_smem in Hexta as SMEM; eauto.
   simpl in SMEM; rewrite <- SMEM.
   constructor; simpl in *; auto.
-  - split; intros OK; inversion OK.
-    + constructor; simpl in *; auto.
-      intros sv HIN; wlp_exploit exec_seq_imp_in.
-      * instantiate (1:=si_empty); unfold ext, si_empty; simpl; auto.
-      * apply OK_PRE.
-      * intros (sv' & ESVEQ & HIN_SI). rewrite ESVEQ. eapply OK_PRE; unfold siof; simpl; eauto.
-    + assert (SIOK: si_ok csi ctx).
-      { eapply exec_seq_imp_si_ok; eauto.
-        intros sv'; unfold si_empty; simpl; contradiction. }
-      constructor; auto. apply si_ok_sreg; auto.
+  - split; intros OK; [ eapply initial_states_sok_rok; eauto | inv OK ].
+    assert (SIOK: si_ok csi ctx).
+    { eapply exec_seq_imp_si_ok; eauto.
+      intros sv; unfold si_empty; simpl; contradiction. }
+    constructor; auto. apply si_ok_sreg; auto.
   - intros; unfold siof, si_apply, ris_sreg_get; simpl.
     replace (SOME sv <- exta0 ! r IN Some sv) with (exta0 ! r) by autodestruct.
     eapply build_alive_imp_alive_eq; eauto.
@@ -2681,11 +2698,12 @@ Lemma ris_source_sis_source ctx (csi: csasv):
 Proof.
   unfold ris_source, ris_empty; wlp_simplify.
   2: rewrite <- exec_seq_imp_preserv_rinit; eauto; simpl; trivial.
-  split.
-  - split; intros OK; inv OK; repeat econstructor; simpl in *; eauto.
-    + intros sv HIN; unfold si_ok in OK_PRE.
-      eapply OK_PRE.
-      exploit exec_seq_imp_preserv_smem; eauto.
+  constructor; simpl in *; auto.
+  - unfold sis_source. split; intros OK; [ eapply initial_states_sok_rok; eauto | inv OK ].
+    constructor; auto; simpl.
+    + eapply exec_seq_imp_si_ok; eauto.
+      intros sv; unfold si_empty; simpl; contradiction.
+    + intros r sv HINV; inv HINV; simpl; congruence.
 Admitted.
       (*
       intros H; rewrite <- H; auto.
@@ -3506,9 +3524,6 @@ Definition simu_check_single (f1 f2: function) (ibf1 ibf2: iblock_info) (gm: glu
   (** comparing the executions *)
   rst_simu_check hst1_EI hst2_IE.
 
-(* TODO *)
-Global Opaque tr_hrs tr_hrs_single.
-
 Lemma simu_check_single_correct (f1 f2: function) (ibf1 ibf2: iblock_info) (gm: gluemap) pc:
   WHEN simu_check_single f1 f2 ibf1 ibf2 gm pc ~> _ THEN
   instantiate_context match_sexec_si_ref gm ibf1.(entry) ibf2.(entry) pc. 
@@ -3525,9 +3540,6 @@ Proof.
   exists sis1EI; exists sfv1E; split; auto.
   eapply rst_simu_correct; unfold symb_exec_ok; simplify_ctx; intuition eauto.
   eapply hrexec_correct2; eauto; wlp_simplify.
-  (*eapply tr_hrs_single_correct with (sis:=sis_target (gm pc)) in Hexta2 as TRC; eauto; wlp_simplify.*)
-
-
   eapply tr_hrs_target_correct; eauto; wlp_simplify.
 Qed.
 Global Opaque simu_check_single.
