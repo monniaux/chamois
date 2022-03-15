@@ -82,7 +82,7 @@ Definition ris_si_mode_true (ris: ristate): ristate :=
      ok_rsval := ris.(ok_rsval);
      ris_sreg := ris_sreg ris |}.
 
-Definition ris_tr_update (ris: ristate) sreg rsvals: ristate :=
+Definition ris_sreg_ok_set (ris: ristate) sreg rsvals: ristate :=
   {| ris_smem := ris.(ris_smem);
      ris_input_init := ris_input_init ris;
      si_mode := si_mode ris;
@@ -232,13 +232,8 @@ Local Hint Resolve ris_refines_ok: core.
 
 (** * Properties of the (abstract) operators involved in symbolic execution *)
 
-Lemma ris_sreg_set_access (ris: ristate) (sreg: PTree.t sval) r smem rsval:
-  {| ris_smem := smem;
-     ris_input_init := ris_input_init ris;
-     si_mode := si_mode ris;
-     ok_rsval := rsval;
-     ris_sreg := sreg |} r =
-  ris_sreg_set ris sreg r.
+Lemma ris_sreg_set_access (ris: ristate) (sreg: PTree.t sval) r rsval:
+  ris_sreg_ok_set ris sreg rsval r = ris_sreg_set ris sreg r.
 Proof.
   unfold ris_sreg_set, ris_sreg_get; simpl.
   reflexivity.
@@ -1307,7 +1302,7 @@ Fixpoint tr_ris_rec (ris: ristate) (lcsi: list csasv) {struct lcsi}: option rist
       SOME ris_l <- tr_ris_single ris csi IN
       SOME sreg <- tr_sreg_union (ris_l.(ris_sreg)) (ris_r.(ris_sreg)) IN
       let ok_rsval_u := ris_l.(ok_rsval) ++ ris_r.(ok_rsval) in
-      Some (ris_tr_update ris_r sreg ok_rsval_u)
+      Some (ris_sreg_ok_set ris_r sreg ok_rsval_u)
   end.
 
 Definition tr_ris (ris: ristate) (lcsi: list csasv): option ristate :=
@@ -1358,7 +1353,7 @@ Theorem tr_sreg_union_correct ctx risL risR sis (siL siR si: fpasv) sreg
   (TRCL: tr_ris_coherent ctx (ris_input_false risL) sis siL)
   (COMBINE: union2_si siL siR = Some si)
   (TR: tr_sreg_union (ris_sreg risL) (ris_sreg risR) = Some sreg)
-  :tr_ris_coherent ctx (ris_tr_update risR sreg (ok_rsval risL ++ ok_rsval risR)) sis si.
+  :tr_ris_coherent ctx (ris_sreg_ok_set risR sreg (ok_rsval risL ++ ok_rsval risR)) sis si.
 Proof.
   inversion TRCR; inversion TRCL.
   eapply combine_tr_sis_ok_preserv in COMBINE as TRSIS; eauto.
@@ -1369,10 +1364,10 @@ Proof.
   apply OK_EQUIV1 in SOKL as ROKL.
   constructor; auto.
   - intros; eapply combine_ris_sis_none; eauto.
-    generalize H; clear H; unfold ris_tr_update, ris_sreg_get; simpl.
+    generalize H; clear H; unfold ris_sreg_ok_set, ris_sreg_get; simpl.
     rewrite RINIT; autodestruct.
   - intros; eapply combine_imp_eval_eq; eauto.
-    generalize H; clear H; unfold ris_tr_update, ris_sreg_get; simpl.
+    generalize H; clear H; unfold ris_sreg_ok_set, ris_sreg_get; simpl.
     rewrite RINIT; autodestruct.
   - constructor.
     + split; [| rewrite ok_tr_sis; auto ]. intros TRSOK.
