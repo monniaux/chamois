@@ -1047,7 +1047,7 @@ Definition trans_control (ctl: control) : inst :=
   | Pblr r sg => [(#RA, PReg(#PC));
                   (#PC, Old (PReg(#r)))]
   | Pbr r sg => [(#PC, PReg(#r))]
-  | Pret r => [(#PC, PReg(#r))]
+  | Pret r => [(#r, Op(Constant Vundef) Enil); (#PC, Old(PReg(#r)))]
   | Pcbnz sz r lbl => [(#PC, Op (Control (Ocbnz sz lbl)) (PReg(#r) @ PReg(#PC) @ Enil))]
   | Pcbz sz r lbl => [(#PC, Op (Control (Ocbz sz lbl)) (PReg(#r) @ PReg(#PC) @ Enil))]
   | Ptbnz sz r n lbl => [(#PC, Op (Control (Otbnz sz n lbl)) (PReg(#r) @ PReg(#PC) @ Enil))]
@@ -1858,14 +1858,33 @@ Proof.
   intros MS.
   simpl in *. inv MS.
   destruct ex.
-  (* Obr / Oret *)
-  6,7: unfold control_eval, incrPC; simpl; destruct Ge;
+  (* Obr *)
+  6: unfold control_eval, incrPC; simpl; destruct Ge;
        replace_pc; rewrite (H0 PC);
        repeat Simpl_rep sr; Simpl_exists sr;
        intros rr; destruct (preg_eq rr PC); [
        rewrite e; rewrite sr_gss; rewrite Pregmap.gss;
        try rewrite Pregmap.gso; discriminate_ppos; fold (ppos r); auto |
-       repeat Simpl_rep sr; try rewrite !Pregmap.gso; auto; apply ppos_discr in n; auto ].
+      repeat Simpl_rep sr; try rewrite !Pregmap.gso; auto; apply ppos_discr in n; auto ].
+  (* Oret *)
+  6: unfold control_eval, incrPC; simpl; destruct Ge;
+       replace_pc; rewrite (H0 PC);
+       Simpl_exists sr; Simpl_rep sr;
+    intros rr; destruct (preg_eq rr PC);
+       [rewrite e; rewrite sr_gss; rewrite Pregmap.gss;
+        try rewrite Pregmap.gso; discriminate_ppos; fold (ppos r); auto |
+         idtac];
+  rewrite Pregmap.gso by congruence;
+  Simpl_rep sr; [idtac | apply ppos_discr; congruence];
+  destruct (preg_eq rr r);
+  [ subst rr; rewrite sr_gss; rewrite Pregmap.gss; reflexivity | idtac];
+  rewrite Pregmap.gso by congruence;
+  Simpl_rep sr; [idtac | apply ppos_discr; congruence];
+  rewrite Pregmap.gso by congruence;
+  Simpl_rep sr; [idtac | apply ppos_discr; congruence];
+    auto;
+    fail.
+  
   (* Ocbnz / Ocbz *)
   6,7,8,9: unfold control_eval; destruct Ge; simpl;
            replace_pc; rewrite (H0 PC);
