@@ -3029,7 +3029,7 @@ Proof.
   unfold siof; intros.
   simpl in H; unfold union2_si in H.
   destruct (union2_si_gen ctx sis csi si_empty); simpl in *; subst.
-  rewrite PTree.combine_mostdef_only_l_ok in y.
+  rewrite PTree.gcombine_mostdef_only_l in y.
   rewrite app_nil_r in y. destruct y; simpl in *.
   constructor; simpl.
   - split; intros; rewrite <- H || rewrite H; auto.
