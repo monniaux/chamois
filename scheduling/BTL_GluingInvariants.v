@@ -490,16 +490,30 @@ Proof.
     congruence.
 Qed.
 
-Definition gluemap := PTree.t csasv.  (* symbolic invariants map *)
+Record invariants := {
+  history: csasv; (* history invariant (on the source) *)
+  glue:> csasv    (* **By default** glue invariant (relating the source and the target) *)
+}.
+
+
+Definition csix_empty : invariants := {| history := csi_empty; glue := csi_empty |}.
+
+Definition gluemap := PTree.t invariants.  (* symbolic invariant map *)
 
 Definition gm_empty: gluemap := (@PTree.empty _).
 
 Definition gm_apply (gm: gluemap) (pc: positive) :=
   match gm!pc with
-  | Some csi => csi
-  | _ => csi_empty  (* by default: the csi is empty *)
+  | Some csix => csix
+  | _ => csix_empty  (* by default: the csis are empty *)
   end.
 Coercion gm_apply: gluemap >-> Funclass.
+
+Definition csix_remove r (csix: invariants) : invariants := 
+  {| history := csi_remove r (history csix);
+     glue := csi_remove r (glue csix)
+  |}. 
+
 
 (** * A few syntactic properties on invariants that we need to check during the symbolic test 
 
@@ -572,7 +586,7 @@ Record clobbered_compat (csi: csasv) (res: reg): Prop := {
   res_only_live: forall sv, csi res = Some sv -> sv = fSinput res
 }.
 
-Open Scope lazy_bool_scope.
+Local Open Scope lazy_bool_scope.
 
 Lemma andb_rew (a b: bool): (a &&& b) = true <-> (a=true /\ b=true).
 Proof.

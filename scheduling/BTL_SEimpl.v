@@ -10,10 +10,12 @@ Import HConsing.
 
 Import ListNotations.
 Local Open Scope list_scope.
-
+Local Open Scope lazy_bool_scope.
 Local Open Scope option_monad_scope.
 Local Open Scope impure.
 Local Open Scope hse.
+
+Local Hint Resolve substitution_rule_si_empty: core.
 
 (** Debug printer *)
 Definition XDEBUG {A} (x:A) (k: A -> ?? pstring): ?? unit := RET tt. (* TO REMOVE DEBUG INFO *)
@@ -3137,7 +3139,7 @@ Hint Resolve tr_hrs_rec_correct: wlp.
 
 Definition tr_sfv hrs (gm: gluemap) sfv: ?? ristate :=
   match sfv with
-  | Sgoto pc => tr_hrs hrs [(gm pc)]
+  | Sgoto pc => tr_hrs hrs [(glue (gm pc))]
   | Scall sig svid args res pc =>
       if test_clobberable (gm pc) res then
         tr_hrs hrs [(csi_remove res (gm pc))]
@@ -3149,12 +3151,12 @@ Definition tr_sfv hrs (gm: gluemap) sfv: ?? ristate :=
             tr_hrs hrs [(csi_remove r (gm pc))]
           else FAILWITH "ri_sfv: Sbuiltin res not clobberable"
       | None =>
-          if test_csifreem (gm pc) then tr_hrs hrs [(gm pc)]
+          if test_csifreem (gm pc) then tr_hrs hrs [(glue (gm pc))]
           else FAILWITH "ri_sfv: Sbuiltin memory dependent"
       end
   | Stailcall sig svid args => tr_hrs hrs []
   | Sreturn osv => tr_hrs hrs []
-  | Sjumptable sv lpc => tr_hrs hrs (List.map (fun pc => gm pc) lpc)
+  | Sjumptable sv lpc => tr_hrs hrs (List.map (fun pc => glue (gm pc)) lpc)
   end.
 
 Fixpoint tr_hstate (gm: gluemap) hst: ?? rstate :=
@@ -3202,7 +3204,7 @@ Lemma tr_sfv_correct ctx gm st1E ris rfv sis1 sfv1
   (REF1E : rst_refines true (bcctx1 ctx) (Rfinal (ris_si_mode_true ris) rfv) st1E)
   :WHEN tr_sfv (ris_si_mode_true ris) gm rfv ~> hst1_EI THEN
   exists st1EI : sstate,
-    tr_sstate (bcctx2 ctx) gm st1E = st1EI
+    tr_sstate (bcctx2 ctx) (fun pc => glue (gm pc)) st1E = st1EI
     /\ trss_ok (bcctx1 ctx) st1EI
     /\ rst_refines false (bcctx2 ctx) (Rfinal hst1_EI rfv) st1EI
     /\ exists sis1' : sistate, symb_exec_ok (bcctx2 ctx) st1EI sis1' sfv1.
@@ -3226,7 +3228,7 @@ Theorem tr_hstate_correct hst1_E: forall ctx gm st1E sis1 sfv1
   (REF1E: rst_refines true (bcctx1 ctx) hst1_E st1E),
   WHEN tr_hstate gm hst1_E ~> hst1_EI THEN
   exists st1EI,
-    tr_sstate (bcctx2 ctx) gm st1E = st1EI
+    tr_sstate (bcctx2 ctx) (fun pc => glue (gm pc)) st1E = st1EI
     /\ trss_ok (bcctx1 ctx) st1EI
     /\ rst_refines false (bcctx2 ctx) hst1_EI st1EI
     /\ exists sis1', symb_exec_ok (bcctx2 ctx) st1EI sis1' sfv1.
@@ -3593,10 +3595,13 @@ Definition simu_check (f1 f2: function) (ibf1 ibf2: iblock_info) (gm: gluemap) (
 
 Lemma simu_check_correct f1 f2 ibf1 ibf2 gm pc:
   simu_check f1 f2 ibf1 ibf2 gm pc = OK tt ->
-  instantiate_context match_sexec_si gm ibf1.(entry) ibf2.(entry) pc.
+  instantiate_context match_sexec_six gm ibf1.(entry) ibf2.(entry) pc.
+Admitted. (* FIXME *)
+(*
 Proof.
   unfold simu_check.
   destruct (unsafe_coerce (aux_simu_check f1 f2 ibf1 ibf2 gm pc)) as [[|]|] eqn:Hres; simpl; try discriminate.
   intros; eapply aux_simu_check_correct; eauto.
   eapply unsafe_coerce_not_really_correct; eauto.
 Qed.
+*)
