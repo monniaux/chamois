@@ -563,7 +563,8 @@ Proof.
     eapply exec_MBtailcall;eauto. 
     - rewrite <-H; exploit (find_function_ptr_same); eauto.
     - cbn; rewrite <- parent_sp_preserved; auto.
-    - cbn; rewrite <- parent_ra_preserved; auto.
+    - cbn. rewrite <- parent_ra_preserved.
+      rewrite <- parent_sp_preserved. auto.
   * eapply ex_intro.
     intuition auto.
     eapply exec_MBbuiltin ;eauto.
@@ -581,6 +582,7 @@ Proof.
     eapply exec_MBreturn; eauto.
     rewrite parent_sp_preserved in H0; subst; auto.
     rewrite parent_ra_preserved in H1; subst; auto. 
+    all: rewrite parent_sp_preserved in H1; subst; auto.
 Qed.
 
 Lemma step_simu_exit_step stk f sp rs m t s1 e c c' b blc:
@@ -664,8 +666,9 @@ Proof.
     - (* function_internal*)
       replace (trans_code (Mach.fn_code f0)) with (fn_code (transf_function f0)); eauto.
       eapply exec_function_internal; eauto.
-      rewrite <- parent_sp_preserved; eauto.
+      { rewrite <- parent_sp_preserved; eauto. }
       rewrite <- parent_ra_preserved; eauto.
+      all: rewrite <- parent_sp_preserved; eauto.
     - (* function_external *)
       autorewrite with trace_rewrite.
       eapply exec_function_external; eauto.

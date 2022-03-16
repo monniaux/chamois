@@ -168,6 +168,8 @@ Extract Constant Compopts.branch_probabilities =>
   "fun _ -> !Clflags.option_fbranch_probabilities".
 Extract Constant Compopts.branch_target_protection =>
   "fun _ -> !Clflags.option_branch_target_protection".
+Extract Constant Compopts.aarch64_has_pac =>
+  "fun _ -> !Clflags.option_aarch64_has_pac".
 
 (* Compiler *)
 Extract Constant Compiler.print_Clight => "PrintClight.print_if".

@@ -65,6 +65,7 @@ Inductive cf_instruction : Type :=
   | Pblr (r: ireg) (sg: signature)                                    (**r indirect jump and link *)
   | Pbr (r: ireg) (sg: signature)                                     (**r indirect jump *)
   | Pret (r: ireg)                                                    (**r return *)
+  | Pretaa     
   | Pcbnz (sz: isize) (r: ireg) (lbl: label)                          (**r branch if not zero *)
   | Pcbz (sz: isize) (r: ireg) (lbl: label)                           (**r branch if zero *)
   | Ptbnz (sz: isize) (r: ireg) (n: int) (lbl: label)                 (**r branch if bit n is not zero *)
@@ -284,6 +285,8 @@ Inductive arith_arrrr0 : Type :=
  *   | Pfnmsub (sz: fsize)                             (**r [rd = - r3 + r1 * r2] *)
  * . *)
 
+Inductive pac_instruction := Ppaciasp | Pautiasp.
+
 (* Notes on the naming scheme used here:
  * R: ireg
  * R0: ireg0
@@ -321,6 +324,7 @@ Inductive ar_instruction : Type :=
   | Pcsel (rd r1 r2 : dreg) (c : testcond)                            (**r int/float conditional move *)
   (* PArithAFFF *)
   | Pfnmul (fsz : fsize) (rd r1 r2 : freg)                            (**r multiply-negate *)
+  | PPAC (i : pac_instruction)   
 .
 
 Inductive basic : Type :=
@@ -649,7 +653,10 @@ Definition exec_cfi (f: function) (cfi: cf_instruction) (rs: regset) (m: mem) : 
   | Pbr r sg =>
       Next (rs#PC <- (rs#r)) m
   | Pret r =>
-      Next (rs#PC <- (rs#r)) m
+      Next (rs#r <- Vundef #PC <- (rs#r)) m
+  | Pretaa =>
+      Next (rs#RA <- Vundef
+              #PC <- (PAC.pointer_auth_decode_keyA (rs#RA) (rs#SP))) m
   | Pcbnz sz r lbl =>
       eval_neg_branch f lbl rs m (eval_testzero sz rs#r)
   | Pcbz sz r lbl =>
@@ -880,6 +887,12 @@ Definition arith_comparison_p_compare i :=
    | Pfcmp0 D => compare_float
    end.
 
+Definition eval_pac_instr (i : pac_instruction) (ra sp : val) : val :=
+  match i with
+  | Ppaciasp => PAC.pointer_auth_encode_keyA ra sp
+  | Pautiasp => PAC.pointer_auth_decode_keyA ra sp
+  end.
+
 Definition exec_arith_instr (ai: ar_instruction) (rs: regset): regset :=
   match ai with
   | PArithP i d =>
@@ -911,6 +924,7 @@ Definition exec_arith_instr (ai: ar_instruction) (rs: regset): regset :=
   | Pcsel d s1 s2 c => rs#d <- (if_opt_bool_val (eval_testcond c rs) (rs#s1) (rs#s2))
   | Pfnmul S d s1 s2 => rs#d <- (Val.negfs (Val.mulfs rs#s1 rs#s2))
   | Pfnmul D d s1 s2 => rs#d <- (Val.negf (Val.mulf rs#s1 rs#s2))
+  | PPAC i => rs#RA <- (eval_pac_instr i (rs#RA) (rs#SP))                                  
   end.
 
 (* basic exec *)
