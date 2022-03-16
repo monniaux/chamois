@@ -158,32 +158,32 @@ Proof.
 Qed.
 
 (** We build the regset obtained by evaluating in [ctx] the result of [map] on [si] *) 
-Definition eval_map_si (ctx:iblock_common_context)  (map: sval -> sval) (si: fpasv): regset :=
+Definition eval_map_sreg (ctx:iblock_common_context)  (map: sval -> sval) sreg: regset :=
   let default  := fst (crs0 ctx) in
   let rsmap := PTree.map (fun r sv =>
        match eval_sval ctx (map sv) with 
        | Some v => v
-       | None => (crs0 ctx)#r end) (fpa_reg si)
+       | None => (crs0 ctx)#r end) sreg
   in (default, rsmap).
 
-Lemma eval_map_si_correct ctx map (si:fpasv) sv r: 
-  si r = Some sv ->
-  (eval_map_si ctx map si)#r = 
+Lemma eval_map_sreg_correct ctx map (sreg: PTree.t sval) sv r: 
+  sreg!r = Some sv ->
+  (eval_map_sreg ctx map sreg)#r = 
        match eval_sval ctx (map sv) with 
        | Some v => v
        | None => (crs0 ctx)#r 
        end.
 Proof.
-  unfold si_apply, eval_map_si, Regmap.get; simpl.
+  unfold eval_map_sreg, Regmap.get; simpl.
   rewrite PTree.gmap; unfold option_map.
   try_simplify_someHyps.
 Qed.
 
 (** REM: not really useful. Only for information... *)
 Lemma si_ok_eval_map si r sv ctx:
-  si_ok si ctx -> si r=Some sv -> eval_sval ctx sv = Some ((eval_map_si ctx (fun sv => sv) si)#r).
+  si_ok si ctx -> si r=Some sv -> eval_sval ctx sv = Some ((eval_map_sreg ctx (fun sv => sv) si)#r).
 Proof.
-  intros; erewrite eval_map_si_correct; eauto.
+  intros; erewrite eval_map_sreg_correct; eauto.
   autodestruct.
   intros; exploit si_ok_eval; eauto.
   intuition.
@@ -906,10 +906,10 @@ Proof.
   intros sv H. rewrite <- eval_sval_preserved; auto.
 Qed.
 
-Lemma eval_map_si_preserved sis si:
-  eval_map_si (bcctx1 ctx) sis si = eval_map_si (bcctx2 ctx) sis si.
+Lemma eval_map_sreg_preserved sis si:
+  eval_map_sreg (bcctx1 ctx) sis si = eval_map_sreg (bcctx2 ctx) sis si.
 Proof.
-  unfold eval_map_si.
+  unfold eval_map_sreg.
   do 2 f_equal. repeat (apply functional_extensionality; intros).
   rewrite eval_sval_preserved; reflexivity.
 Qed.
@@ -1947,7 +1947,7 @@ with sm_subst substm (subst: reg -> option sval) (sm0: smem): smem :=
   end.
 
 (** we build the regset obtained by evaluating in [ctx] the result of [sis] on [si] *) 
-Definition eval_subst_si ctx (sis:sistate) := eval_map_si ctx (sv_subst sis.(si_smem) sis).
+Definition eval_subst_si ctx (sis:sistate) := eval_map_sreg ctx (sv_subst sis.(si_smem) sis).
 
 Lemma eval_subst_si_correct ctx sis (si:fpasv) sv r: 
   si r = Some sv ->
@@ -1956,7 +1956,7 @@ Lemma eval_subst_si_correct ctx sis (si:fpasv) sv r:
        | Some v => v
        | None => (crs0 ctx)#r 
        end.
-Proof eval_map_si_correct ctx (sv_subst sis.(si_smem) sis) si sv r.
+Proof eval_map_sreg_correct ctx (sv_subst sis.(si_smem) sis) si sv r.
 
 (** Wrapping the evaluation in the option monad *)
 Definition eval_osv ctx (osv: option sval): option val :=

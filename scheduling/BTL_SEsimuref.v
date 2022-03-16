@@ -479,14 +479,11 @@ Lemma ris_simu_match_sreg_preserv ris1 ris2 ctx rs:
   exists rs', match_sreg ctx ris2 rs' /\ eqlive_reg (build_frame ris1) rs rs'.
 Proof.
   intros SIMU OK MATCH.
-Admitted.
-(* A REVOIR. Generalize eval_map_si in BTL_SEtheory ?
-
-  exists (eval_map_si ctx (fun x => x) ris2.(ris_sreg)); split.
+  exists (eval_map_sreg ctx (fun x => x) ris2.(ris_sreg)); split.
   + intros r sv H. generalize H. unfold ris_sreg_get.
     erewrite SIMU_INIT; eauto.
     autodestruct; try_simplify_someHyps.
-    intros; erewrite eval_map_si_correct; eauto.
+    intros; erewrite eval_map_sreg_correct; eauto.
     autodestruct.
     intros; exploit OK; eauto. intuition.
   + unfold build_frame; intros r H.
@@ -495,9 +492,9 @@ Admitted.
     unfold ris_sreg_get.
     erewrite SIMU_INIT; eauto.
     autodestruct; try_simplify_someHyps.
-    intros; erewrite eval_map_si_correct; eauto.
+    intros; erewrite eval_map_sreg_correct; eauto.
     erewrite MATCH; eauto.
-Qed. *)
+Qed.
 
 Lemma ris_simu_correct ris1 ris2 ctx sis1 sis2: 
   ris_simu ris1 ris2 ->
