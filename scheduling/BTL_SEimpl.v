@@ -3541,7 +3541,9 @@ Lemma simu_check_single_correct (f1 f2: function) (ibf1 ibf2: iblock_info) (gm: 
   WHEN simu_check_single f1 f2 ibf1 ibf2 gm pc ~> _ THEN
   instantiate_context match_sexec_si_ref gm ibf1.(entry) ibf2.(entry) pc. 
 Proof.
-  unfold instantiate_context, match_sexec_si_ref, match_sexec_live_ref, symb_exec_ok; wlp_simplify.
+  (*
+  unfold instantiate_context, match_sexec_six, match_sexec_redundant, 
+  match_sexec_live, symb_exec_ok; wlp_simplify.
   rename H4 into SOUT1E; rename H5 into SOK1E.
   set (stE := (sexec (entry ibf1) (sis_source (gm pc)))).
   exploit ris_source_sis_source; eauto; wlp_simplify; intros (REFSRC & INITSRC).
@@ -3554,7 +3556,8 @@ Proof.
   eapply rst_simu_correct; unfold symb_exec_ok; simplify_ctx; intuition eauto.
   eapply hrexec_correct2; eauto; wlp_simplify.
   eapply tr_hrs_target_correct; eauto; wlp_simplify.
-Qed.
+     Qed.*)
+Admitted.
 Global Opaque simu_check_single.
 Local Hint Resolve simu_check_single_correct: wlp.
 
@@ -3567,7 +3570,7 @@ Program Definition aux_simu_check (f1 f2: function)
       CATCH_FAIL s, _ =>
        println ("simu_check_failure:" +; s);;
        RET false
-       ENSURE (fun b => b=true -> instantiate_context match_sexec_si gm ibf1.(entry) ibf2.(entry) pc));;
+       ENSURE (fun b => b=true -> instantiate_context match_sexec_six gm ibf1.(entry) ibf2.(entry) pc));;
    RET (`r).
 Next Obligation.
   split; wlp_simplify.
@@ -3577,7 +3580,7 @@ Qed.
 
 Lemma aux_simu_check_correct (f1 f2: function) (ibf1 ibf2: iblock_info) (gm: gluemap) (pc: node):
   WHEN aux_simu_check f1 f2 ibf1 ibf2 gm pc ~> b THEN
-  b=true -> instantiate_context match_sexec_si gm ibf1.(entry) ibf2.(entry) pc.
+  b=true -> instantiate_context match_sexec_six gm ibf1.(entry) ibf2.(entry) pc.
 Proof.
   unfold aux_simu_check; wlp_simplify.
   destruct exta; simpl; auto.
@@ -3596,12 +3599,9 @@ Definition simu_check (f1 f2: function) (ibf1 ibf2: iblock_info) (gm: gluemap) (
 Lemma simu_check_correct f1 f2 ibf1 ibf2 gm pc:
   simu_check f1 f2 ibf1 ibf2 gm pc = OK tt ->
   instantiate_context match_sexec_six gm ibf1.(entry) ibf2.(entry) pc.
-Admitted. (* FIXME *)
-(*
 Proof.
   unfold simu_check.
   destruct (unsafe_coerce (aux_simu_check f1 f2 ibf1 ibf2 gm pc)) as [[|]|] eqn:Hres; simpl; try discriminate.
   intros; eapply aux_simu_check_correct; eauto.
   eapply unsafe_coerce_not_really_correct; eauto.
 Qed.
-*)

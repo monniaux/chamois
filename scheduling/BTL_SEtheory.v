@@ -2501,13 +2501,18 @@ Definition match_sexec_six ctx (gm: gluemap) ib1 ib2 pc: Prop := forall sis1E sf
     used in refinement. *)
 Definition match_sexec_live_ref ctx (gm: gluemap) (st1E st2IE:sstate): Prop :=
   forall sis1E sfv1E, symb_exec_ok (bcctx1 ctx) st1E sis1E sfv1E ->
-    exists st1EI, tr_sstate (bcctx2 ctx) (fun pc => glue (gm pc)) st1E = st1EI /\ trss_ok (bcctx1 ctx) st1EI
-      /\ exists sis1EI sfv1EI, symb_exec_ok (bcctx2 ctx) st1EI sis1EI sfv1EI
-          /\ match_sexec_target (bcctx2 ctx) sis1EI sfv1EI st2IE.
+    exists st1EH, tr_sstate (bcctx1 ctx) (fun pc => history (gm pc)) st1E = st1EH
+    /\ trss_ok (bcctx1 ctx) st1EH
+      /\ exists st1EI, tr_sstate (bcctx2 ctx) (fun pc => glue (gm pc)) st1E = st1EI
+         /\ trss_ok (bcctx1 ctx) st1EI
+           /\ exists sis1EH sfv1EH, get_soutcome (bcctx1 ctx) st1EH = Some (sout sis1EH sfv1EH)
+              /\ sistate_simu (bcctx1 ctx) sis1EH sis1E
+                /\ exists sis1EI sfv1EI, symb_exec_ok (bcctx2 ctx) st1EI sis1EI sfv1EI
+                   /\ match_sexec_target (bcctx2 ctx) sis1EI sfv1EI st2IE.
 
 (** Symbolic simulation modulo abstract symbolic invariants (refinement version) *)
 Definition match_sexec_si_ref ctx (gm: gluemap) ib1 ib2 pc: Prop :=
-  match_sexec_live_ref ctx gm (sexec ib1 (sis_source (gm pc))) (sexec ib2 (sis_target (gm pc))).
+  match_sexec_live_ref ctx gm (sexec ib1 (sis_sourcex (gm pc))) (sexec ib2 (sis_targetx (gm pc))).
 
 (** Instantiate and fix a context for symbolic execution *)
 Definition instantiate_context (P: simu_proof_context -> gluemap -> iblock -> iblock -> node -> Prop)
@@ -2516,15 +2521,19 @@ Definition instantiate_context (P: simu_proof_context -> gluemap -> iblock -> ib
 (** Final implication between both main properties *)
 Theorem match_sexec_si_ref_imp ctx (gm: gluemap) ib1 ib2 pc:
   match_sexec_si_ref ctx gm ib1 ib2 pc ->
-  match_sexec_si ctx gm ib1 ib2 pc.
+  match_sexec_six ctx gm ib1 ib2 pc.
 Proof.
-  unfold match_sexec_si_ref, match_sexec_si, match_sexec_live_ref, match_sexec_live, symb_exec_ok.
-  intros SES sis1E sfv1E (SOUT1E & SOK1E).
-  exploit SES; eauto. intros (st1EI & TRSS & TRSS_OK & sis1EI & sfv1EI & (SOUT1EI & SOK1EI) & sis2 & sfv2 & SOUT2 & BUILDF & SSIMU & SEMSIS).
-  split.
+  unfold match_sexec_si_ref, match_sexec_six, match_sexec_live_ref,
+  match_sexec_redundant, match_sexec_live, symb_exec_ok.
+  intros SES sis1E sfv1E (SOUT1E & SOK1E). exploit SES; eauto.
+  intros (st1EH & TRSS_H & TRSS_OK_H & st1EI & TRSS_G & TRSS_OK_G & sis1EH & sfv1EH & SOUT1EH & SSIMU_H & sis1EI & sfv1EI & (SOUT1EI & SOK1EI) & sis2IE & sfv2IE & SOUT2IE & BUILDF & SSIMU_G & SEMSIS).
+  repeat split.
   - intuition subst; auto.
+  - intuition subst; auto.
+  - intros sis1EH' sfv1EH' SOUT1EH'.
+    rewrite <- TRSS_H in SOUT1EH. rewrite SOUT1EH in SOUT1EH'; inv SOUT1EH'; auto.
   - intros sis1EI' sfv1E' (SOUT1EI' & SOK1EI').
-    exists sis2; exists sfv2; split; auto.
-    rewrite <- TRSS in SOUT1EI. rewrite SOUT1EI in SOUT1EI'; inv SOUT1EI'.
+    exists sis2IE; exists sfv2IE; split; auto.
+    rewrite <- TRSS_G in SOUT1EI. rewrite SOUT1EI in SOUT1EI'; inv SOUT1EI'.
     split; auto.
 Qed.
