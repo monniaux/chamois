@@ -305,19 +305,19 @@ Qed.
 Local Open Scope option_monad_scope.
 
 (** * A more "compact" (and "dynamic") representation of symbolic invariants as:
- - a sequence [seq] of assignments of symbolic values
+ - a sequence [aseq] of assignments of symbolic values
  - "exporting" a finite set of [outputs].
 
 This is the (abstract) syntax of invariants for oracles !
 
-In the set of output registers, we distinguish those not defined in [seq] (which thus satisfy [r=fSinput r]).
+In the set of output registers, we distinguish those not defined in [aseq] (which thus satisfy [r=fSinput r]).
 
-Important remark: lazily, the simulation checker will consider that the set of register [r] such that [r = fSinput r] is those not defined in [seq] !
+Important remark: lazily, the simulation checker will consider that the set of register [r] such that [r = fSinput r] is those not defined in [aseq] !
 
-This means that an oracle should not put in [seq] an assignment like [r := input r].
+This means that an oracle should not put in [aseq] an assignment like [r := input r].
 This may lead the simulation checker to reject the invariant while checking "only liveness" constraints.
 
-In the same spirit, at the return address of a "call/builtin" putting its result in [r], the [seq] should not contain 
+In the same spirit, at the return address of a "call/builtin" putting its result in [r], the [aseq] should not contain 
 any reference to [r], even as an auxiliary variable when [r] is dead afterwards (i.e. not in [outputs]). This would complicate 
 a bit [test_seq_rclobberable] to support this feature (and this does not seem very useful).
 
@@ -327,7 +327,7 @@ Perhaps a good strategy for the oracle, is to use "fresh" names in the context f
 
 (* CSASV stands for "Compact Sequence Assignments of Symbolic Values" *)
 Record csasv := {
-  seq: list (reg * ival);
+  aseq: list (reg * ival);
   outputs: Regset.t;
 }.
 
@@ -369,7 +369,7 @@ Qed.
 
 (** Semantics of csasv as "abstract" symbolic invariants *)
 Program Definition siof (csi: csasv): fpasv :=
-  let si := exec_seq csi.(seq) si_empty in
+  let si := exec_seq csi.(aseq) si_empty in
  {| fpa_ok := fpa_ok si;
     fpa_reg := build_alive (ext si) (Regset.elements csi.(outputs))
   |}.
@@ -421,7 +421,7 @@ Proof.
 Qed.
 
 Lemma csi_In (csi: csasv) r:
-  Regset.In r csi.(outputs) -> csi r = Some (ext (exec_seq csi.(seq) si_empty) r).
+  Regset.In r csi.(outputs) -> csi r = Some (ext (exec_seq csi.(aseq) si_empty) r).
 Proof.
   intros; eapply build_alive_In; simpl.
   rewrite <- RegsetIn_elements_equiv; eauto.
@@ -436,7 +436,7 @@ Proof.
 Qed.
 
 Lemma csi_alive_get (csi: csasv) r sv:
-  csi r = Some sv -> sv = ext (exec_seq csi.(seq) si_empty) r.
+  csi r = Some sv -> sv = ext (exec_seq csi.(aseq) si_empty) r.
 Proof.
   intros; exploit csi_alive; eauto.
   intros; exploit csi_In; eauto.
@@ -451,7 +451,7 @@ Proof.
   exploit csi_alive; eauto.
 Qed.
 
-Definition csi_empty: csasv := {| seq:= nil; outputs := Regset.empty |}.
+Definition csi_empty: csasv := {| aseq:= nil; outputs := Regset.empty |}.
 
 Lemma fpa_eq_csi_si_empty:
   fpa_eq csi_empty si_empty.
@@ -466,7 +466,7 @@ Proof.
 Qed.
 
 Definition csi_remove r (csi: csasv) : csasv := 
-  {| seq:= csi.(seq); outputs := Regset.remove r csi.(outputs) |}. 
+  {| aseq:= csi.(aseq); outputs := Regset.remove r csi.(outputs) |}. 
 
 Lemma csi_grs csi r: csi_remove r csi r = None.
 Proof.
@@ -678,12 +678,12 @@ Proof.
 Qed.
 
 (** NB: test_csifreem is linear in the size of [csi] *)
-Definition test_csifreem (csi: csasv): bool := test_seqfreem csi.(seq).
+Definition test_csifreem (csi: csasv): bool := test_seqfreem csi.(aseq).
 
 Theorem test_csifreem_correct csi: test_csifreem csi = true -> sifreem csi.
 Proof.
   unfold test_csifreem; intros SEQ. 
-  eapply (test_seqfreem_correct (seq csi) si_empty) in SEQ; eauto.
+  eapply (test_seqfreem_correct (aseq csi) si_empty) in SEQ; eauto.
 Qed.
 
 Fixpoint test_lirfree (lir: list ireg) r: bool :=
@@ -769,12 +769,12 @@ Qed.
 Local Hint Resolve sifree_si_empty: core.
 
 
-Definition test_rclobberable (csi: csasv) r: bool := test_seq_rclobberable csi.(seq) r.
+Definition test_rclobberable (csi: csasv) r: bool := test_seq_rclobberable csi.(aseq) r.
 
 Theorem test_rclobberable_only_liveness csi r sv: test_rclobberable csi r = true -> csi r = Some sv -> sv = fSinput r.
 Proof.
   unfold test_rclobberable; intros SEQ EQ.
-  eapply (test_seq_rclobberable_correct (seq csi) r si_empty) in SEQ; eauto.
+  eapply (test_seq_rclobberable_correct (aseq csi) r si_empty) in SEQ; eauto.
   destruct SEQ as (_&EQNONE).
   exploit csi_alive_get; eauto.
   intros; subst.
@@ -786,7 +786,7 @@ Theorem test_rclobberable_sifree csi r: test_rclobberable csi r = true -> sifree
 Proof.
   unfold test_rclobberable.
   intros SEQ.
-  eapply (test_seq_rclobberable_correct (seq csi) r si_empty) in SEQ; eauto.
+  eapply (test_seq_rclobberable_correct (aseq csi) r si_empty) in SEQ; eauto.
   destruct SEQ as ((SIFREE1 & SIFREE2)&EQNONE).
   split; simpl; auto.
   intros r0 sv H ONLY; exploit csi_alive_get. { eapply H. }
@@ -796,7 +796,7 @@ Proof.
 Qed.
 
 Definition test_only_liveness (csi: csasv): bool := 
-  match csi.(seq) with
+  match csi.(aseq) with
   | nil => true
   | _ => false
   end.
@@ -804,10 +804,10 @@ Definition test_only_liveness (csi: csasv): bool :=
 Theorem test_only_liveness_correct csi: test_only_liveness csi = true -> only_liveness csi.
 Proof.
   unfold test_only_liveness. intros H; split; simpl.
-  - destruct (seq csi); simpl in *; try congruence.
+  - destruct (aseq csi); simpl in *; try congruence.
   - intros r sv X; exploit csi_alive_get. eapply X.
     intros; subst.
-    destruct (seq csi); try congruence.
+    destruct (aseq csi); try congruence.
     unfold ext; simpl; auto.
 Qed.
 
@@ -828,7 +828,7 @@ Qed.
 Local Open Scope positive.
 Import ListNotations.
 
-Definition essai := Eval vm_compute in {| seq := [(2,Ireg (input 3))]; outputs := Regset.add 1 (Regset.add 2 (Regset.singleton 3)) |}.
+Definition essai := Eval vm_compute in {| aseq := [(2,Ireg (input 3))]; outputs := Regset.add 1 (Regset.add 2 (Regset.singleton 3)) |}.
 
 Eval vm_compute in (essai 1).
 Eval vm_compute in (essai 2).

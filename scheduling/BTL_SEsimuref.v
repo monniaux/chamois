@@ -1201,7 +1201,7 @@ Proof.
 Qed.
 
 Definition tr_ris_single (ris: ristate) (csi: csasv): option ristate :=
-  SOME ris' <- exec_seq_ref ris ris csi.(BTL_GluingInvariants.seq) IN
+  SOME ris' <- exec_seq_ref ris ris csi.(BTL_GluingInvariants.aseq) IN
   SOME sreg <- build_alive_ref (Regset.elements csi.(outputs)) ris' IN
   Some (ris_sreg_set ris' sreg).
 
@@ -1241,7 +1241,7 @@ Proof.
   apply OK_EQUIV0 in SOK as ROK. unfold ris_input_false, ris_sreg_set.
   generalize TR; clear TR; unfold tr_ris_single; repeat autodestruct.
   intros BA EXSEQ H; inv H.
-  assert (TRSOK: tr_sis_ok ctx sis csi) by (eapply (exec_seq_ref_tr_sis_ok (seq csi) ctx ris ris r); eauto).
+  assert (TRSOK: tr_sis_ok ctx sis csi) by (eapply (exec_seq_ref_tr_sis_ok (aseq csi) ctx ris ris r); eauto).
   constructor; simpl; auto.
   - unfold ris_sreg_get, si_apply; simpl.
     intros r0; autodestruct; intros GETR _.
@@ -1258,7 +1258,7 @@ Proof.
                       si_mode := si_mode r;
                       ok_rsval := ok_rsval r;
                       ris_sreg := t0 |}).
-      apply (exec_seq_ref_incl_rev (seq csi) ris ris r) in EXSEQ as INCL; auto.
+      apply (exec_seq_ref_incl_rev (aseq csi) ris ris r) in EXSEQ as INCL; auto.
       assert(OK_TR_HRS: ris_ok ctx ris' <-> ris_ok ctx ris) by
       ( split; intros OK; inv OK; econstructor; eauto; simpl;
         rewrite <- MEM_EQ_OUT; auto).
@@ -1266,7 +1266,7 @@ Proof.
       apply ok_tr_sis; auto. 
     + simpl; rewrite <- MEM_EQ_OUT; auto.
     + intros; unfold ris_sreg_get, tr_sis, siof.
-      exploit (build_alive_ref_alive_eq (seq csi) (Regset.elements (outputs csi))); eauto; simpl.
+      exploit (build_alive_ref_alive_eq (aseq csi) (Regset.elements (outputs csi))); eauto; simpl.
       replace (SOME sv <- t0 ! r0 IN Some sv) with (t0 ! r0) by autodestruct.
       intros ALIVE_EQ; rewrite ALIVE_EQ.
       split; autodestruct; intros BA1 BA2.
@@ -1276,7 +1276,7 @@ Proof.
       replace (SOME sv <- t0 ! r0 IN Some sv) with (t0 ! r0) by autodestruct.
       unfold eval_osv. repeat autodestruct; unfold si_apply; simpl.
       2,3: intros; exploit build_alive_ref_nofail; eauto; contradiction.
-      exploit (exec_seq_ref_sv_subst (seq csi) ctx ris ris r); eauto.
+      exploit (exec_seq_ref_sv_subst (aseq csi) ctx ris ris r); eauto.
       intros HSUBST_EMPTY BA_OUT GETR.
       exploit build_alive_ref_sv_subst; eauto.
       unfold eval_osv. rewrite GETR; auto.
