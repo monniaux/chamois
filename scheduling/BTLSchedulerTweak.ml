@@ -14,7 +14,7 @@ let get_freg n ibf btl =
   let reg = BTLcommonaux.reg in
   let get_reg r =
     match RM.find_opt r !m with
-    | Some(r') -> r'
+    | Some r' -> r'
     | None -> r in
   let add_reg dest =
     if RM.mem dest !m then

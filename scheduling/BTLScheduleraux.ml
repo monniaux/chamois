@@ -344,8 +344,4 @@ let btl_scheduler f =
   let elts = PTree.elements btl in
   find_last_reg elts;
   let btl' = do_schedule btl elts in
-  debug_flag := true;
-  print_btl_code stderr btl;
-  print_btl_code stderr btl';
-  debug_flag := false;
   btl'

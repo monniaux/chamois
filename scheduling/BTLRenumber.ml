@@ -19,7 +19,7 @@ let recompute_inumbs btl entry =
     else
       match ib with
       | BF (Bcall (_, _, _, _, s), iinfo)
-      | BF(Bbuiltin (_, _, _, s), iinfo) ->
+      | BF (Bbuiltin (_, _, _, s), iinfo) ->
           let ib' = (get_some @@ PTree.get s btl).entry in
           walk ib';
           iinfo.inumb <- ipos ()
