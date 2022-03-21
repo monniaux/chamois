@@ -318,13 +318,13 @@ let compute_liveins n ibf btl =
   in
   traverse_rec ibf.entry
 
-let empty_csasv = { seq = []; outputs = Regset.empty }
+let empty_csasv = { aseq = []; outputs = Regset.empty }
 
 let update_gluemap gm n ibf =
   (* TODO
    * move elsewhere?
    * generalize to support more than just liveness *)
-  let csi = { seq = []; outputs = ibf.input_regs } in
+  let csi = { aseq = []; outputs = ibf.input_regs } in
   let inv = { history = empty_csasv; glue = csi } in
   PTree.set n inv !gm
 
