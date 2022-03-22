@@ -1542,15 +1542,15 @@ Ltac simpl_ptree_fcts :=
   try (rewrite !PTree.gss; auto; fail);
   try (rewrite !PTree.gso; auto; fail).
 
-Lemma red_PTree_set_ir_sv_subst (r r0:reg) ctx (hrs: ristate)
+Lemma red_PTree_set_ir_sv_subst (r:reg) ctx (hrs: ristate)
   sis (si: fpasv) ir sv
   (ESVEQ: sval_equiv ctx sv (sv_subst (sis_smem sis) sis (ir_subst (ext si) ir)))
   (REG_SUBST: reg_subst hrs sis si ctx)
-  :eval_osv ctx (ris_sreg_set hrs (red_PTree_set r sv hrs) r0) =
-  eval_sval ctx (sv_subst (sis_smem sis) sis (ext (si_set r (ir_subst (ext si) ir) si) r0)).
+  : reg_subst (ris_sreg_set hrs (red_PTree_set r sv hrs)) sis
+    (si_set r (ir_subst (ext si) ir) si) ctx.
 Proof.
   unfold reg_subst, ris_sreg_set, ris_sreg_get, red_PTree_set, ir_subst, ext in *; simpl.
-  destruct (Pos.eq_dec r r0); subst; rewrite si_gss || rewrite si_gso; auto;
+  intros; destruct (Pos.eq_dec r r0); subst; rewrite si_gss || rewrite si_gso; auto;
   repeat (autodestruct; subst; simpl_ptree_fcts).
 Qed.
 
@@ -1740,20 +1740,21 @@ Proof.
 Qed.
 
 Lemma hrs_ival_set_target_reg_subst' hrs hrs_old r0 iv
-  :WHEN hrs_ival_set hrs hrs_old r0 iv ~> hrs' THEN forall ctx r (si: fpasv) sis
+  :WHEN hrs_ival_set hrs hrs_old r0 iv ~> hrs' THEN forall ctx (si: fpasv) sis
   (ROK: ris_ok ctx hrs_old)
   (RR: ris_refines ctx hrs_old sis)
   (MEM_EQ: ris_smem hrs = ris_smem hrs_old)
   (SMEM: sis_smem sis = fSinit)
   (OK_SUBST: si_ok_subst sis (si_set r0 (iv_subst (ext si) iv) si) ctx)
   (REG_SUBST: reg_subst hrs sis si ctx),
-  eval_osv ctx (hrs' r) =
-  eval_sval ctx (sv_subst (sis_smem sis) sis (ext (si_set r0 (iv_subst (ext si) iv) si) r)).
+  reg_subst hrs' sis (si_set r0 (iv_subst (ext si) iv) si) ctx.
 Proof.
   destruct iv; wlp_simplify.
-  2,3,4: unfold ris_sreg_get; simpl; eapply hrs_ival_set_target_reg_subst_rop'; eauto.
+  2,3,4:
+    unfold reg_subst, ris_sreg_get; simpl; intros;
+    eapply hrs_ival_set_target_reg_subst_rop'; eauto.
   intros; exploit hrs_ir_get_subst; eauto; intros.
-  intros; exploit red_PTree_set_ir_sv_subst; eauto.
+  eapply red_PTree_set_ir_sv_subst; eauto.
 Qed.
 
 Lemma hrs_ival_set_in hrs r iv
@@ -2435,6 +2436,17 @@ Proof.
   unfold si_set, si_apply; simpl; auto.
 Qed.
 
+Lemma si_ok_subst_hd lseq: forall ctx r sv (si: fpasv) sis
+  (OK_SUBST: si_ok_subst sis (exec_seq lseq (si_set r sv si)) ctx),
+  si_ok_subst sis (si_set r sv si) ctx.
+Proof.
+  induction lseq; simpl; auto; intros until sis.
+  autodestruct; intros; subst.
+  apply IHlseq in OK_SUBST.
+  intros sv' HIN; eapply OK_SUBST.
+  unfold si_set, si_apply; simpl; auto.
+Qed.
+
 Lemma exec_seq_imp_incl lseq: forall (hrs hrs_old: ristate),
   WHEN exec_seq_imp hrs hrs_old lseq ~> hrs' THEN
   incl (ok_rsval hrs) (ok_rsval hrs').
@@ -2492,6 +2504,7 @@ Lemma exec_seq_imp_in' lseq: forall (hrs hrs_old: ristate),
          /\ In sv' (fpa_ok si))
   (SIM: si_mode hrs = false)
   (MEM_EQ: ris_smem hrs = ris_smem hrs_old)
+  (SMEM: sis_smem sis = fSinit)
   (OK_SUBST: si_ok_subst sis (exec_seq lseq si) ctx)
   (REG_SUBST: reg_subst hrs sis si ctx)
   (HIN: In sv (ok_rsval hrs')),
@@ -2502,12 +2515,12 @@ Proof.
   induction lseq; wlp_simplify.
   eapply hrs_ival_set_preserv_sim in Hexta as SIMEQ; eauto.
   eapply hrs_ival_set_preserv_smem in Hexta as MEM_EQ'; eauto.
-  (* TODO introduce si_ok_subst
-  eapply si_ok_hd in SIOK as SIOK_SET.
+  eapply si_ok_subst_hd in OK_SUBST as OK_SUBST_SET.
   eapply H; eauto.
-  eapply hrs_ival_set_in'; eauto.
-     admit.*)
-Admitted.
+  - eapply hrs_ival_set_in'; eauto.
+  - rewrite <- MEM_EQ'; assumption.
+  - eapply hrs_ival_set_target_reg_subst'; eauto.
+Qed.
 
 Lemma exec_seq_imp_si_ok lseq: forall (hrs: ristate),
   WHEN exec_seq_imp hrs ris_empty lseq ~> hrs' THEN forall ctx (si: fpasv)
