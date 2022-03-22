@@ -40,7 +40,12 @@ module Cortex_A53 = struct
 
   let latency_of_op (i : instruction) (nargs : int) =
     match i with
-    | PBasic (PArith (PArithP (_, _))) -> 1
+    | PBasic (PArith (PArithP (i', _))) ->
+        (match i' with
+         | Pfmovimmd d when not (Asm.is_immediate_float64 d) -> 4
+         | Pfmovimms s when not (Asm.is_immediate_float32 s) -> 4
+         | _ -> 1)
+
     | PBasic (PArith (PArithPP (i', _, _))) -> (
         match i' with
         | Psbfiz (_, _, _) | Psbfx (_, _, _) | Pubfiz (_, _, _) | Pubfx (_, _, _)
@@ -84,7 +89,10 @@ module Cortex_A53 = struct
     match i with
     | PBasic (PArith (PArithP (i', _))) -> (
         match i' with
-        | Pfmovimmd _ | Pfmovimms _ -> [| 1; 1; 0; 1 |]
+        | Pfmovimmd d when not (Asm.is_immediate_float64 d) ->
+           [| 1; 1; 0; 1 |]
+        | Pfmovimms s when not (Asm.is_immediate_float32 s) ->
+           [| 1; 1; 0; 1 |]
         | _ -> [| 1; 1; 0; 0 |])
     | PBasic (PArith (PArithPP (i', _, _))) -> (
         match i' with
