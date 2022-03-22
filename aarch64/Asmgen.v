@@ -373,6 +373,22 @@ Definition basic_to_instruction (b: basic) : res Asm.instruction :=
   | Pnop                   => OK (Asm.Pnop)
   | PArith (PPAC Ppaciasp) => OK Asm.Ppaciasp
   | PArith (PPAC Pautiasp) => OK Asm.Pautiasp
+  | PArith (PArithPP Pbits_of_float rd r1) =>
+      do rd' <- ireg_of_preg rd;
+      do r1' <- freg_of_preg r1;
+      OK (Asm.Pbits_of_float rd' r1')
+  | PArith (PArithPP Pbits_of_single rd r1) =>
+      do rd' <- ireg_of_preg rd;
+      do r1' <- freg_of_preg r1;
+      OK (Asm.Pbits_of_single rd' r1')
+  | PArith (PArithPP Pfloat_of_bits rd r1) =>
+      do rd' <- freg_of_preg rd;
+      do r1' <- ireg_of_preg r1;
+      OK (Asm.Pfloat_of_bits rd' r1')
+  | PArith (PArithPP Psingle_of_bits rd r1) =>
+      do rd' <- freg_of_preg rd;
+      do r1' <- ireg_of_preg r1;
+      OK (Asm.Psingle_of_bits rd' r1')
   end.
 
 Definition cf_instruction_to_instruction (cfi: cf_instruction) : Asm.instruction :=

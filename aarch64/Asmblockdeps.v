@@ -2301,6 +2301,10 @@ Definition string_of_name_ArithPP (n: arith_pp) : pstring :=
   | Pfcvtzu _ _ => "Pfcvtzu"
   | Paddimm _ _ => "Paddimm"
   | Psubimm _ _ => "Psubimm"
+  | Pfloat_of_bits => "Pfloat_of_bits"
+  | Psingle_of_bits => "Psingle_of_bits"
+  | Pbits_of_float => "Pbits_of_float"
+  | Pbits_of_single => "Pbits_of_single"
   end.
 
 Definition string_of_name_ArithPPP (n: arith_ppp) : pstring :=

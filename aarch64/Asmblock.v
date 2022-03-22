@@ -206,6 +206,10 @@ Inductive arith_pp : Type :=
   (** Integer arithmetic, immediate *)
   | Paddimm (sz: isize) (n: Z)                        (**r addition *)
   | Psubimm (sz: isize) (n: Z)                        (**r subtraction *)
+  | Pfloat_of_bits
+  | Psingle_of_bits
+  | Pbits_of_float
+  | Pbits_of_single 
 .
 
 Inductive arith_comparison_r0r : Type :=
@@ -743,6 +747,10 @@ Definition arith_eval_pp i v :=
   | Pucvtf D W => Val.maketotal (Val.floatofintu v)
   | Pucvtf S X => Val.maketotal (Val.singleoflongu v)
   | Pucvtf D X => Val.maketotal (Val.floatoflongu v)
+  | Pbits_of_float => Val.bits_of_float v
+  | Pfloat_of_bits => Val.float_of_bits v
+  | Pbits_of_single => Val.bits_of_single v
+  | Psingle_of_bits => Val.single_of_bits v
   end.
 
 Definition arith_eval_ppp i v1 v2 :=

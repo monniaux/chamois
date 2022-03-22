@@ -1031,7 +1031,19 @@ Definition transl_op
       | _ =>
           Error(msg "Asmgenblock.Osel")
       end
-  | _, _ => Error(msg "Asmgenblock.transl_op")
+  | Ofloat_of_bits, r1 :: nil =>
+      do rd <- freg_of res; do rs1 <- ireg_of r1;
+      OK (Pfloat_of_bits rd rs1 ::bi k)
+  | Osingle_of_bits, r1 :: nil =>
+      do rd <- freg_of res; do rs1 <- ireg_of r1;
+      OK (Psingle_of_bits rd rs1 ::bi k)
+  | Obits_of_float, r1 :: nil =>
+      do rd <- ireg_of res; do rs1 <- freg_of r1;
+      OK (Pbits_of_float rd rs1 ::bi k)
+  | Obits_of_single, r1 :: nil =>
+      do rd <- ireg_of res; do rs1 <- freg_of r1;
+      OK (Pbits_of_single rd rs1 ::bi k)
+  | _, _ => Error(msg "Asmgenblock.transl_op")             
   end.
 
 (** Translation of addressing modes *)
