@@ -1368,6 +1368,120 @@ Proof.
   + intros A B. apply B2FF_inj. etransitivity. eapply A. rewrite xorb_comm. auto.
 Qed.
 
+Lemma F2R_not0:
+  forall radix s m e,
+    F2R (beta:=radix) {| Fnum := SpecFloatCompat.cond_Zopp s (Z.pos m); Fexp := e |} <> 0%R.
+Proof.
+  intros.
+  assert ((IZR (Z.pos m) * bpow radix e) > 0)%R as POS.
+  { apply Rmult_gt_0_compat.
+    { apply IZR_lt. lia. }
+    pose proof (bpow_gt_0 radix e). lra.
+  }
+  destruct s; unfold F2R; cbn.
+  {
+    rewrite IZR_NEG.
+    rewrite Ropp_mult_distr_l_reverse.
+    lra.
+  }
+  lra.
+Qed.
+
+(*
+Lemma finite_known: forall radix s m1 e1 m2 e2
+  (BOUNDED1 : bounded prec emax m1 e1 = true)
+  (BOUNDED2 : bounded prec emax m2 e2 = true)
+  (EQ : F2R (beta := radix) {| Fnum := SpecFloatCompat.cond_Zopp s (Z.pos m1); Fexp := e1 |} =
+        F2R (beta := radix) {| Fnum := SpecFloatCompat.cond_Zopp s (Z.pos m2); Fexp := e2 |}),
+    m1 = m2 /\ e1 = e2.
+Proof.
+  intros.
+  assert (e1 = e2) as SAME_EXP.
+  { unfold bounded in *.
+    Check canonical_canonical_mantissa.
+    Check canonical_unique.
+    Search canonical.
+    unfold canonical_mantissa in *.
+    Search 
+    unfold FLT_exp in *.
+    
+  }
+  split; cycle 1. assumption.
+  subst e2.
+  destruct s; cbn in EQ.
+  { change {| Fnum := Z.neg m1; Fexp := e1 |} with
+      (Fopp (beta := radix) {| Fnum := Z.pos m1; Fexp := e1 |}) in EQ.
+    change {| Fnum := Z.neg m2; Fexp := e1 |} with
+      (Fopp (beta := radix) {| Fnum := Z.pos m2; Fexp := e1 |}) in EQ.
+    rewrite F2R_opp in EQ.     rewrite F2R_opp in EQ.
+    assert ((F2R (beta := radix) {| Fnum := Z.pos m1; Fexp := e1 |})%R =
+              (F2R (beta := radix) {| Fnum := Z.pos m2; Fexp := e1 |})%R) as EQ' by lra.
+    pose proof (eq_F2R radix e1 (Z.pos m1) (Z.pos m2) EQ').
+    congruence.
+ }
+ pose proof (eq_F2R radix e1 (Z.pos m1) (Z.pos m2) EQ).
+  congruence.
+ *)
+
+Lemma fully_known: forall x y
+  (xNAN : is_nan prec emax x= false)
+  (yNAN : is_nan prec emax y= false)                        
+  (Req : B2R prec emax x = B2R prec emax y)
+  (Feq : is_finite prec emax x = is_finite prec emax y)
+  (Seq : Bsign prec emax x = Bsign prec emax y),
+    x=y.
+Proof.
+  intros.
+  destruct x; destruct y; cbn in *; try congruence.
+  1, 2: exfalso; apply (F2R_not0 radix2 s0 m e); congruence.
+  unfold bounded in *.
+  { subst s0.
+    assert ((Float radix2 (SpecFloatCompat.cond_Zopp s (Z.pos m)) e) =
+           (Float radix2 (SpecFloatCompat.cond_Zopp s (Z.pos m0)) e1)).
+    { eapply canonical_unique.
+      { apply canonical_canonical_mantissa  with (prec := prec) (emax := emax).
+        eapply andb_true_iff. rewrite andb_comm. exact e0.
+      }
+      { apply canonical_canonical_mantissa  with (prec := prec) (emax := emax).
+        eapply andb_true_iff. rewrite andb_comm. exact e2.
+      }
+      assumption.
+    }
+    destruct s; cbn in H;
+    inversion H; subst m0; subst e1;
+    f_equal;
+    apply Eqdep_dec.UIP_dec;
+      decide equality.
+  } 
+Qed.  
+  
+(** Multiplication by 1 is identity *)
+(*
+Theorem Bmult_1_id_r:
+  forall mult_nan mode (x : binary_float),
+  Bmult _ _ _ Hmax mult_nan mode x (BofZ 1%Z) = x.
+Proof.
+  intros.
+  assert (2^0 <= 2 ^ prec) as HPREC.
+  unfold Prec_gt_0 in *.
+  { apply Z.pow_le_mono_r. reflexivity. lia. }
+  change (2^0) with 1 in HPREC.
+  assert (- 2 ^ prec <= 1 <= 2 ^ prec) as ONE_PREC by lia.
+  pose proof (BofZ_exact 1 ONE_PREC) as (C1R & C1F & C1S).
+  pose proof (Bmult_correct prec emax prec_gt_0_ Hmax mult_nan mode x (BofZ 1)) as C2.
+  rewrite C1R in C2. rewrite C1F in C2. rewrite C1S in C2.
+  rewrite Rmult_1_r in C2.
+  rewrite andb_true_r in C2.
+  change (1 <? 0) with false in C2.
+  rewrite xorb_false_r in C2.
+  set (xr := (B2R prec emax x)) in *.
+  destruct Rlt_bool.
+  { destruct C2 as (C2R & C2F & C2S).
+    Search is_nan.
+  cbn.
+  Search round.
+  pose proof (Bmult_correct 
+*)
 (** Multiplication by 2 is diagonal addition. *)
 
 Theorem Bmult2_Bplus:
