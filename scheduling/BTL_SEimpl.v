@@ -1757,33 +1757,6 @@ Proof.
   eapply red_PTree_set_ir_sv_subst; eauto.
 Qed.
 
-Lemma hrs_ival_set_in hrs r iv
-  :WHEN hrs_ival_set hrs ris_empty r iv ~> hrs' THEN forall ctx sv (si: fpasv)
-  (HIND: In sv (ok_rsval hrs) ->
-         exists sv',
-           sval_equiv ctx sv sv'
-           /\ In sv' (fpa_ok si))
-  (SIM: si_mode hrs = false)
-  (MEM_EQ: ris_smem hrs = fSinit)
-  (REG_SUBST: forall r, eval_osv ctx (hrs r) = eval_sval ctx (ext si r))
-  (HIN: In sv (ok_rsval hrs')),
-  exists sv',
-    sval_equiv ctx sv sv'
-    /\ In sv' (fpa_ok (si_set r (iv_subst (ext si) iv) si)).
-Proof.
-  destruct iv; wlp_simplify.
-  1: rename H into HIND. 3: rename H2 into HIND.
-  4: rename H1 into HIND. 5: rename H0 into HIND.
-  1,3,4,5: destruct HIND as (sv' & SEVAL & HIN_SI); intuition eauto.
-  exploit (hrs_lir_get_exists_rop ctx args hrs ris_empty rop sis_empty si); eauto with special;
-  intros (sv' & RSV); subst.
-  exploit rsv_sis_empty_rop_subst; eauto; intros ESVEQ1.
-  exploit root_happly_correct; eauto with special;
-  [ unfold reg_subst; intros; autorewrite with special; eauto | intros ESVEQ2 ].
-  exists (rop_subst (ext si) rop args); split; eauto.
-  rewrite ESVEQ2; eassumption.
-Qed.
-
 Lemma hrs_ival_set_in' hrs hrs_old r iv
   :WHEN hrs_ival_set hrs hrs_old r iv ~> hrs' THEN forall ctx sv (si: fpasv) sis
   (ROK_OLD: ris_ok ctx hrs_old)
@@ -2469,31 +2442,6 @@ Proof.
     exploit hrs_ival_set_preserv_sim; eauto.
 Qed.
 
-Lemma exec_seq_imp_in lseq: forall (hrs: ristate),
-  WHEN exec_seq_imp hrs ris_empty lseq ~> hrs' THEN forall ctx sv si
-  (HIND: In sv (ok_rsval hrs) ->
-         exists sv',
-           sval_equiv ctx sv sv'
-           /\ In sv' (fpa_ok si))
-  (SIM: si_mode hrs = false)
-  (MEM_EQ: ris_smem hrs = fSinit)
-  (SIOK: si_ok (exec_seq lseq si) ctx)
-  (REG_SUBST: forall r, eval_osv ctx (hrs r) =
-    eval_sval ctx (ext si r))
-  (HIN: In sv (ok_rsval hrs')),
-  exists sv',
-    sval_equiv ctx sv sv'
-    /\ In sv' (fpa_ok (exec_seq lseq si)).
-Proof.
-  induction lseq; wlp_simplify.
-  eapply hrs_ival_set_preserv_sim in Hexta as SIMEQ; eauto.
-  eapply hrs_ival_set_preserv_smem in Hexta as MEM_EQ'; eauto.
-  eapply si_ok_hd in SIOK as SIOK_SET.
-  eapply hrs_ival_set_target_reg_subst in Hexta as REG_SUBST_SET; eauto.
-  eapply H; eauto; [| rewrite <- MEM_EQ'; assumption ].
-  eapply hrs_ival_set_in; eauto.
-Qed.
-
 Lemma exec_seq_imp_in' lseq: forall (hrs hrs_old: ristate),
   WHEN exec_seq_imp hrs hrs_old lseq ~> hrs' THEN forall ctx sv (si: fpasv) sis
   (ROK_OLD: ris_ok ctx hrs_old)
@@ -2873,10 +2821,10 @@ Lemma sis_ris_source_ok_equiv_H ctx (csix: invariants):
 Proof.
   unfold ris_empty; wlp_simplify; inv H.
   - constructor; [ rewrite MEM_EQ |]; auto. intros sv HIN.
-    wlp_exploit exec_seq_imp_in; eauto with special.
-    + apply OK_PRE.
-    + unfold ext, si_empty; simpl; auto.
-    + intros (sv' & ESVEQ & HIN_SI). rewrite ESVEQ. eapply OK_PRE; unfold siof; simpl; eauto.
+    wlp_exploit exec_seq_imp_in'; eauto with special.
+    + unfold si_ok_subst; intros; autorewrite with special; apply OK_PRE; auto.
+    + intros (sv' & ESVEQ & HIN_SI). rewrite ESVEQ.
+      autorewrite with special; apply OK_PRE; auto.
   - assert (SIOK: si_ok (history csix) ctx).
     { eapply exec_seq_imp_si_ok; eauto.
       intros sv; unfold si_empty; simpl; contradiction. }
@@ -2926,6 +2874,7 @@ Proof.
       autorewrite with special using auto. 
 Qed.
 
+(*
 Lemma ris_sis_source_in_H ctx (csix: invariants):
   WHEN tr_hrs_single ris_empty (history csix) ~> hrsH THEN forall sv,
   In sv (ok_rsval hrsH) ->
@@ -2938,7 +2887,7 @@ Proof.
   eapply exec_seq_imp_in; eauto with special.
   apply H0.
 Qed.
-
+ *)
 (*
 Lemma ris_sis_source_reg_H ctx (csix: invariants):
   WHEN tr_hrs_single ris_empty (history csix) ~> hrsH THEN forall r,
@@ -3025,6 +2974,12 @@ Proof.
       * unfold si_ok_subst; simpl; intros.
         rewrite <- sv_subst_ext_equiv; auto.
       * simpl; intros (sv' & ESVEQ & HIN'); rewrite ESVEQ; eauto.
+    + assert (ROK: ris_ok ctx hrsH).
+      { constructor; simpl in *; [ rewrite MEM_EQ'; auto |].
+        apply exec_seq_imp_incl in Hexta as INCL; auto. }
+      apply OK_EQUIV in ROK as SOK; inv SOK.
+      destruct OK_PRE as (SIOK_H & SIOK_G).
+      repeat constructor; auto; simpl; try congruence.
 Admitted.
 
 (** Grouping together properties about the consistency of invariants application. *)
