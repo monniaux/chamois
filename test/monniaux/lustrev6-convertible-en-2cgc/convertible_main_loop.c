@@ -25,15 +25,15 @@
 #endif
 
 /* Standard Input procedures **************/
-_boolean _get_bool(char* n){
+static inline _boolean _get_bool(char* n){
   return dm_random_uint32() & 1;
 }
 /*
-_integer _get_int(char* n){
+static _integer _get_int(char* n){
   return (_integer) (dm_random_uint32() % 21) - 10;
 }
 */
-_real _get_real(char* n){
+static inline _real _get_real(char* n){
   return ((_integer) (dm_random_uint32() % 2000001) - 1000000)*1E-6;  
 }
 /* Output procedures **********************/
@@ -64,7 +64,7 @@ int main(){
   clock_prepare();
   clock_start();
   
-  for(int count=0; count<1000; count++){
+  for(int count=0; count<100000000; count++){
     ++_s;
      Start = _get_bool("Start");
      Parked = _get_bool("Parked");

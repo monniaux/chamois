@@ -979,9 +979,9 @@ Proof.
     + cbn. f_equal. rewrite ExtValues.normalize_select01.
       rewrite H3. destruct b.
       * rewrite ExtValues.select01_long_true.
-        apply ExtValues.float_bits_normalize.
+        apply Val.float_bits_normalize.
       * rewrite ExtValues.select01_long_false.
-        apply ExtValues.float_bits_normalize.
+        apply Val.float_bits_normalize.
 
   - (* Tlong *)
     inv H. TrivialExists.
@@ -998,10 +998,10 @@ Proof.
       rewrite H3. destruct b.
       * rewrite ExtValues.select01_long_true.
         rewrite normalize_low_long by assumption.
-        apply ExtValues.single_bits_normalize.
+        apply Val.single_bits_normalize.
       * rewrite ExtValues.select01_long_false.
         rewrite normalize_low_long by assumption.
-        apply ExtValues.single_bits_normalize.
+        apply Val.single_bits_normalize.
 Qed.
 
 Theorem eval_addressing:

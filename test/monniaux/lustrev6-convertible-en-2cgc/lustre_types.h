@@ -78,6 +78,10 @@ typedef struct {
 
 // Defining array and extern types assignments 
 
-#ifndef _assign_rp50 
+#ifndef _assign_rp50
+#if defined(__COMPCERT__) && defined(BUILTIN_MEMCPY)
+#define _assign_rp50(dest, source, size) __builtin_memcpy_aligned(dest, source, size, sizeof(*source))
+#else
 #define _assign_rp50(dest, source, size) memcpy(dest, source, size)
+#endif
 #endif

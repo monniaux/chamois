@@ -178,11 +178,16 @@ DM_INLINE void Lustre_pre_3_set(_real i1[50],Lustre_pre_3_ctx_type* ctx){
 
 } // End of Lustre_pre_3_set
 
+#define DM_SLASH_STEP
+#ifdef DM_SLASH_STEP
+#define Lustre_slash_step(i1, i2, out) *out = i1/i2
+#else
 // Step function(s) for Lustre_slash_ctx
 DM_INLINE void Lustre_slash_step(_real i1,_real i2,_real *out){
   *out = (i1 / i2);
 
 } // End of Lustre_slash_step
+#endif
 
 // Memory initialisation for convertible_main_ctx
 void convertible_main_ctx_reset(convertible_main_ctx_type* ctx){
@@ -1185,7 +1190,7 @@ void convertible_main_step(_boolean Start,_boolean Parked,_boolean Rot,_boolean 
   case convertible_anti_col:
   _split_5 = *Speed;
   ___split_4_1_1 = _split_5 * _split_5;
-  Lustre_slash_step(___split_4_1_1,5500.0,&_tBrake_1); 
+  Lustre_slash_step(___split_4_1_1,5500.0,&_tBrake_1);
   __split_17_1 = 2.0 + _tBrake_1;
   _split_6 = Dist;
   __split_15_1 = - 2.0;

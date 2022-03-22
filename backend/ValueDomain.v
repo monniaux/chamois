@@ -3516,6 +3516,57 @@ Proof.
 + apply add_undef_undef.
 Qed.
 
+(** Bitwise conversion between floating-point values and integers *)
+
+Definition bits_of_single (v : aval) : aval :=
+  match v with
+  | FS f => I (Float32.to_bits f)
+  | _ => ntop1 v
+  end.
+
+Definition bits_of_float (v : aval) : aval :=
+  match v with
+  | F f => L (Float.to_bits f)
+  | _ => ntop1 v
+  end.
+
+Definition single_of_bits (v : aval) : aval :=
+  match v with
+  | I f => FS (Float32.of_bits f)
+  | _ => ntop1 v
+  end.
+
+Definition float_of_bits (v : aval) : aval :=
+  match v with
+  | L f => F (Float.of_bits f)
+  | _ => ntop1 v
+  end.
+
+Lemma bits_of_single_sound:
+  forall v x, vmatch v x -> vmatch (Val.bits_of_single v) (bits_of_single x).
+Proof.
+  unfold Val.bits_of_single; intros. inv H; cbn; constructor.
+Qed.
+
+Lemma bits_of_float_sound:
+  forall v x, vmatch v x -> vmatch (Val.bits_of_float v) (bits_of_float x).
+Proof.
+  unfold Val.bits_of_float; intros. inv H; cbn; constructor.
+Qed.
+
+Lemma single_of_bits_sound:
+  forall v x, vmatch v x -> vmatch (Val.single_of_bits v) (single_of_bits x).
+Proof.
+  unfold Val.bits_of_single; intros. inv H; cbn; constructor.
+Qed.
+
+Lemma float_of_bits_sound:
+  forall v x, vmatch v x -> vmatch (Val.float_of_bits v) (float_of_bits x).
+Proof.
+  unfold Val.bits_of_float; intros. inv H; cbn; constructor.
+Qed.
+
+
 (** Normalization at load time *)
 
 Definition vnormalize (chunk: memory_chunk) (v: aval) :=
@@ -5379,4 +5430,6 @@ Global Hint Resolve cnot_sound symbol_address_sound
        modlu_total_sound modls_total_sound shrxl_total_sound
        cmpu_bool_sound cmp_bool_sound cmplu_bool_sound cmpl_bool_sound
        cmpf_bool_sound cmpfs_bool_sound
-       maskzero_sound : va.
+       maskzero_sound
+       bits_of_single_sound bits_of_float_sound
+       single_of_bits_sound float_of_bits_sound: va.
