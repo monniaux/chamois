@@ -1975,7 +1975,7 @@ Lemma eval_subst_si_correct ctx sis (si:fpasv) sv r:
 Proof eval_map_sreg_correct ctx (sv_subst sis.(sis_smem) sis) si sv r.
 
 (** Augmenting the si_ok definition with substitution *)
-Definition si_ok_subst (si: fpasv) (sis: sistate) ctx: Prop :=
+Definition si_ok_subst (sis: sistate) (si: fpasv) ctx: Prop :=
   forall sv, List.In sv (fpa_ok si) -> eval_sval ctx (sv_subst (sis_smem sis) sis sv) <> None.
 
 (** Wrapping the evaluation in the option monad *)
