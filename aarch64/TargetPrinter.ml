@@ -630,6 +630,14 @@ module Target(System: SYSTEM): TARGET =
        output_string oc "	hint	25 // paciasp\n"
     | Pautiasp ->
        output_string oc "	hint	29 // autiasp\n"
+    | Pbits_of_float(rd, r1) ->
+       fprintf oc "	fmov	%a, %a\n" xreg rd dreg r1
+    | Pbits_of_single(rd, r1) ->
+       fprintf oc "	fmov	%a, %a\n" wreg rd sreg r1
+    | Pfloat_of_bits(rd, r1) ->
+       fprintf oc "	fmov	%a, %a\n" dreg rd xreg r1
+    | Psingle_of_bits(rd, r1) ->
+       fprintf oc "	fmov	%a, %a\n" sreg rd wreg r1
     
     (* Pseudo-instructions expanded in Asmexpand *)
     | Pallocframe(sz, linkofs) -> assert false

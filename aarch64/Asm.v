@@ -329,8 +329,12 @@ Inductive instruction: Type :=
   | Pcfi_adjust (ofs: int)                                            (**r .cfi_adjust debug directive *)
   | Pcfi_rel_offset (ofs: int)                                        (**r .cfi_rel_offset debug directive *)
   | Ppaciasp
-  | Pautiasp.
-
+  | Pautiasp
+  | Pbits_of_single (rd: ireg) (r1: freg)
+  | Pbits_of_float (rd: ireg) (r1: freg)
+  | Psingle_of_bits (rd: freg) (r1 : ireg)
+  | Pfloat_of_bits (rd: freg) (r1 : ireg).
+                  
 Definition code := list instruction.
 Record function : Type := mkfunction { fn_sig: signature; fn_code: code }.
 Definition fundef := AST.fundef function.
@@ -1291,7 +1295,15 @@ Definition exec_instr (f: function) (i: instruction) (rs: regset) (m: mem) : out
               (rs#RA <- (PAC.pointer_auth_encode_keyA (rs#RA) (rs#SP)))) m
   | Pautiasp => Next (nextinstr
               (rs#RA <- (PAC.pointer_auth_decode_keyA (rs#RA) (rs#SP)))) m
-                 
+  | Pfloat_of_bits rd r1 =>
+      Next (nextinstr (rs#rd <- (Val.float_of_bits (rs#r1)))) m
+  | Psingle_of_bits rd r1 =>
+      Next (nextinstr (rs#rd <- (Val.single_of_bits (rs#r1)))) m
+  | Pbits_of_float rd r1 =>
+      Next (nextinstr (rs#rd <- (Val.bits_of_float (rs#r1)))) m
+  | Pbits_of_single rd r1 =>
+      Next (nextinstr (rs#rd <- (Val.bits_of_single (rs#r1)))) m
+           
   (** The following instructions and directives are not generated directly
       by Asmgen, so we do not model them. *)
   | Pcls _ _ _
