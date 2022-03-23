@@ -1553,6 +1553,7 @@ Proof.
   congruence.
 Qed.
 
+(* If NaN payload is copied from the first argument, then multiplication by 1 is the identity *)
 Theorem Bmult_1_id_r:
   forall (mult_nan :
            (Binary.binary_float prec emax ->
@@ -1587,7 +1588,12 @@ Proof.
   1,2: rewrite Rabs_R0 in C2.
   1,2: rewrite BPOW0 in C2.
   1,2: destruct C2 as (C2R & C2F & C2S).
-  admit.
+  { unfold Bmult.
+    destruct (BofZ 1); cbn in *.
+    1, 2, 3: lra.
+    rewrite C2S by trivial.
+    reflexivity.
+  }
   unfold Bmult.
   pose proof (NAN_OK  (B754_nan prec emax s pl e) (BofZ 1)) as NAN_OK_x_y.
   change ( is_nan prec emax (B754_nan prec emax s pl e)) with true in NAN_OK_x_y.
@@ -1595,7 +1601,7 @@ Proof.
   intuition.
   destruct mult_nan; cbn in H3.
   subst x. unfold build_nan. reflexivity.
-Admitted.
+Qed.
 
 (** Multiplication by 2 is diagonal addition. *)
 
