@@ -1567,6 +1567,7 @@ Proof.
 Qed.
 
 (** Multiplication by 1 is identity *)
+(*
 Theorem Bmult_1_id_r_finite:
   forall mult_nan mode (x : binary_float) (x_finite : is_finite _ _ x = true),
   Bmult _ _ _ Hmax mult_nan mode x (BofZ 1%Z) = x.
