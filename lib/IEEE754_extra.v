@@ -1555,7 +1555,6 @@ Proof.
 Qed.
 
 (** Multiplication by 1 is identity *)
-(*
 Theorem Bmult_1_id_r_finite:
   forall mult_nan mode (x : binary_float) (x_finite : is_finite _ _ x = true),
   Bmult _ _ _ Hmax mult_nan mode x (BofZ 1%Z) = x.
@@ -1574,16 +1573,22 @@ Proof.
   change (1 <? 0) with false in C2.
   rewrite xorb_false_r in C2.
   rewrite x_finite in C2.
-  destruct Rlt_bool.
+  destruct Rlt_bool eqn:RLT.
   { destruct C2 as (C2R & C2F & C2S).
     apply fully_known.
     - apply is_finite_not_is_nan. assumption.
     - apply is_finite_not_is_nan. assumption.
-    - rewrite C2R.
-  cbn.
-  Search round.
-  pose proof (Bmult_correct 
-*)
+    - rewrite C2R. apply round_B2R.
+    - congruence.
+    - apply C2S. apply is_finite_not_is_nan.
+      assumption.
+  }
+  rewrite round_B2R in RLT.
+  pose proof (abs_B2R_lt_emax prec emax x) as MAX.
+  apply Rlt_bool_true in MAX.
+  congruence.
+Qed.
+
 (** Multiplication by 2 is diagonal addition. *)
 
 Theorem Bmult2_Bplus:
