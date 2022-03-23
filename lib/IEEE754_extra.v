@@ -1387,42 +1387,6 @@ Proof.
   lra.
 Qed.
 
-(*
-Lemma finite_known: forall radix s m1 e1 m2 e2
-  (BOUNDED1 : bounded prec emax m1 e1 = true)
-  (BOUNDED2 : bounded prec emax m2 e2 = true)
-  (EQ : F2R (beta := radix) {| Fnum := SpecFloatCompat.cond_Zopp s (Z.pos m1); Fexp := e1 |} =
-        F2R (beta := radix) {| Fnum := SpecFloatCompat.cond_Zopp s (Z.pos m2); Fexp := e2 |}),
-    m1 = m2 /\ e1 = e2.
-Proof.
-  intros.
-  assert (e1 = e2) as SAME_EXP.
-  { unfold bounded in *.
-    Check canonical_canonical_mantissa.
-    Check canonical_unique.
-    Search canonical.
-    unfold canonical_mantissa in *.
-    Search 
-    unfold FLT_exp in *.
-    
-  }
-  split; cycle 1. assumption.
-  subst e2.
-  destruct s; cbn in EQ.
-  { change {| Fnum := Z.neg m1; Fexp := e1 |} with
-      (Fopp (beta := radix) {| Fnum := Z.pos m1; Fexp := e1 |}) in EQ.
-    change {| Fnum := Z.neg m2; Fexp := e1 |} with
-      (Fopp (beta := radix) {| Fnum := Z.pos m2; Fexp := e1 |}) in EQ.
-    rewrite F2R_opp in EQ.     rewrite F2R_opp in EQ.
-    assert ((F2R (beta := radix) {| Fnum := Z.pos m1; Fexp := e1 |})%R =
-              (F2R (beta := radix) {| Fnum := Z.pos m2; Fexp := e1 |})%R) as EQ' by lra.
-    pose proof (eq_F2R radix e1 (Z.pos m1) (Z.pos m2) EQ').
-    congruence.
- }
- pose proof (eq_F2R radix e1 (Z.pos m1) (Z.pos m2) EQ).
-  congruence.
- *)
-
 Lemma fully_known: forall x y
   (xNAN : is_nan prec emax x= false)
   (yNAN : is_nan prec emax y= false)                        
