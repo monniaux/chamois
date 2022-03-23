@@ -1454,11 +1454,100 @@ Proof.
       decide equality.
   } 
 Qed.  
-  
+
+Lemma round_mode_IZR : forall mode x, round_mode mode (IZR x) = x.
+Proof.
+  intros. destruct mode; cbn.
+  - apply Znearest_IZR.
+  - apply Ztrunc_IZR.
+  - apply Zfloor_IZR.
+  - apply Zceil_IZR.
+  - apply Znearest_IZR.
+Qed.
+
+Lemma round_F2R: forall mode s m e
+ (BOUNDED : bounded prec emax m e = true),
+ round radix2 (FLT_exp (3 - emax - prec) prec) (round_mode mode)
+       (F2R (Float radix2 (SpecFloatCompat.cond_Zopp s (Z.pos m)) e)) =
+   (F2R (Float radix2 (SpecFloatCompat.cond_Zopp s (Z.pos m)) e)).
+Proof.
+intros.
+unfold bounded in BOUNDED.
+rewrite andb_true_iff in BOUNDED.
+destruct BOUNDED as (CANONICAL & EMAX).
+unfold canonical_mantissa in CANONICAL.
+pose proof (canonical_canonical_mantissa _ _ s _ _ CANONICAL) as CANON.
+  unfold canonical in CANON. simpl Fexp in CANON.
+unfold round.
+rewrite CANON.
+set (edelta := (3 - emax - prec)) in *.
+unfold scaled_mantissa, cexp.
+rewrite mag_F2R; cycle 1.
+{ destruct s; cbn; intro ZERO; lia. }
+rewrite mag_F2R; cycle 1.
+{ destruct s; cbn; intro ZERO; lia. }
+set (m' := (SpecFloatCompat.cond_Zopp s (Z.pos m))).
+unfold F2R. simpl Fnum. simpl Fexp.
+replace ((IZR m' * bpow radix2 (FLT_exp edelta prec (mag radix2 (IZR m') + e)) *
+         bpow radix2
+           (-
+            FLT_exp edelta prec
+              (mag radix2 (IZR m') +
+                 FLT_exp edelta prec (mag radix2 (IZR m') + e)))))%R with
+  (IZR m' * ((bpow radix2 (FLT_exp edelta prec (mag radix2 (IZR m') + e))) *
+               (bpow radix2
+                     (-
+            FLT_exp edelta prec
+              (mag radix2 (IZR m') +
+                 FLT_exp edelta prec (mag radix2 (IZR m') + e))))))%R by ring.
+rewrite <- bpow_plus.
+assert ((FLT_exp edelta prec (mag radix2 (IZR m') + e) +
+            -
+            FLT_exp edelta prec
+              (mag radix2 (IZR m') +
+                 FLT_exp edelta prec (mag radix2 (IZR m') + e))) >= 0) as NONNEG by admit.
+rewrite bpow_powerRZ.
+rewrite <- Zpower_nat_powerRZ_absolu by lia.
+rewrite <- mult_IZR.
+rewrite round_mode_IZR.
+rewrite -> mult_IZR.
+rewrite Zpower_nat_powerRZ_absolu by lia.
+rewrite <- bpow_powerRZ.
+replace ( (IZR m' *
+   bpow radix2
+     (FLT_exp edelta prec (mag radix2 (IZR m') + e) +
+      -
+      FLT_exp edelta prec
+        (mag radix2 (IZR m') + FLT_exp edelta prec (mag radix2 (IZR m') + e))) *
+   bpow radix2
+     (FLT_exp edelta prec
+              (mag radix2 (IZR m') + FLT_exp edelta prec (mag radix2 (IZR m') + e)))))%R with
+  ((IZR m') * (bpow radix2
+     (FLT_exp edelta prec (mag radix2 (IZR m') + e) +
+      -
+      FLT_exp edelta prec
+        (mag radix2 (IZR m') + FLT_exp edelta prec (mag radix2 (IZR m') + e))) *
+   bpow radix2
+     (FLT_exp edelta prec
+              (mag radix2 (IZR m') + FLT_exp edelta prec (mag radix2 (IZR m') + e)))))%R by ring.
+rewrite <- bpow_plus.
+f_equal. f_equal.
+ring.
+Admitted.
+
+Lemma round_B2R:
+  forall mode x,
+  round radix2 (FLT_exp (3 - emax - prec) prec) (round_mode mode)
+        (B2R prec emax x) = B2R prec emax x.
+Proof.
+  intros. destruct x.
+  1,2,3: apply round_0; apply valid_rnd_round_mode.
+  apply round_F2R. assumption.
+Qed.
+
 (** Multiplication by 1 is identity *)
-(*
-Theorem Bmult_1_id_r:
-  forall mult_nan mode (x : binary_float),
+Theorem Bmult_1_id_r_finite:
+  forall mult_nan mode (x : binary_float) (x_finite : is_finite _ _ x = true),
   Bmult _ _ _ Hmax mult_nan mode x (BofZ 1%Z) = x.
 Proof.
   intros.
@@ -1474,10 +1563,13 @@ Proof.
   rewrite andb_true_r in C2.
   change (1 <? 0) with false in C2.
   rewrite xorb_false_r in C2.
-  set (xr := (B2R prec emax x)) in *.
+  rewrite x_finite in C2.
   destruct Rlt_bool.
   { destruct C2 as (C2R & C2F & C2S).
-    Search is_nan.
+    apply fully_known.
+    - apply is_finite_not_is_nan. assumption.
+    - apply is_finite_not_is_nan. assumption.
+    - rewrite C2R.
   cbn.
   Search round.
   pose proof (Bmult_correct 
