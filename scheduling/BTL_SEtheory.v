@@ -1974,9 +1974,62 @@ Lemma eval_subst_si_correct ctx sis (si:fpasv) sv r:
        end.
 Proof eval_map_sreg_correct ctx (sv_subst sis.(sis_smem) sis) si sv r.
 
+Program Definition sis_empty: sistate :=
+  {| sis_pre := fun _ => True;
+     sis_sreg := fun r => Some (fSinput r);
+     sis_smem := fSinit 
+|}.
+Next Obligation.
+  split; auto.
+Qed.
+
+Lemma sis_ok_empty ctx:
+  sis_ok ctx sis_empty.
+Proof.
+  unfold sis_empty; constructor; simpl; try congruence; auto.
+  intros r sv HINV; inv HINV; simpl; congruence.
+Qed.
+Global Hint Resolve sis_ok_empty: sempty.
+
+Lemma sv_subst_sis_empty ctx sv:
+  eval_sval ctx (sv_subst fSinit sis_empty sv) = eval_sval ctx sv.
+Proof.
+  induction sv using sval_mut with
+    (P0 := fun lsv => eval_list_sval ctx (lsv_subst fSinit sis_empty lsv) =
+      eval_list_sval ctx lsv)
+    (P1 := fun sm => eval_smem ctx (sm_subst fSinit sis_empty sm) = eval_smem ctx sm);
+    intros; unfold ext; try rewrite H; simpl in *; eauto.
+  all: erewrite IHsv; auto; erewrite IHsv0; auto; erewrite IHsv1; auto.
+Qed.
+Global Hint Resolve sv_subst_sis_empty: sempty.
+Hint Rewrite sv_subst_sis_empty: sempty.
+
 (** Augmenting the si_ok definition with substitution *)
 Definition si_ok_subst (sis: sistate) (si: fpasv) ctx: Prop :=
   forall sv, List.In sv (fpa_ok si) -> eval_sval ctx (sv_subst (sis_smem sis) sis sv) <> None.
+
+Lemma si_ok_subst_empty_si_ok ctx si:
+  si_ok_subst sis_empty si ctx ->
+  si_ok si ctx.
+Proof.
+  unfold si_ok_subst, si_ok. intros H sv HIN.
+  rewrite <- sv_subst_sis_empty; eauto.
+Qed.
+
+Lemma si_ok_empty ctx:
+  si_ok si_empty ctx.
+Proof.
+  unfold si_ok; simpl; contradiction.
+Qed.
+
+Lemma si_ok_subst_empty ctx si:
+  si_ok si ctx ->
+  si_ok_subst sis_empty si ctx.
+Proof.
+  unfold si_ok, si_ok_subst; simpl; intros.
+  autorewrite with sempty using auto.
+Qed.
+Global Hint Resolve si_ok_empty si_ok_subst_empty: sempty.
 
 (** Wrapping the evaluation in the option monad *)
 Definition eval_osv ctx (osv: option sval): option val :=
@@ -2389,15 +2442,6 @@ Fixpoint tr_sstate (ctx: iblock_common_context) (gm: node -> csasv) st: sstate :
       Scond cond args ifso' ifnot'
   | Sabort => Sabort
   end. 
-
-Program Definition sis_empty: sistate :=
-  {| sis_pre := fun _ => True;
-     sis_sreg := fun r => Some (fSinput r);
-     sis_smem := fSinit 
-|}.
-Next Obligation.
-  split; auto.
-Qed.
 
 (** * High-Level specification of the symbolic simulation test as predicate [match_sexec_si] *)
 
