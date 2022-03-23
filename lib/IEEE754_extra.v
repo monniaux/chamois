@@ -1553,6 +1553,50 @@ Proof.
   congruence.
 Qed.
 
+Theorem Bmult_1_id_r:
+  forall (mult_nan :
+           (Binary.binary_float prec emax ->
+        Binary.binary_float prec emax ->
+        {x1 : Binary.binary_float prec emax | is_nan prec emax x1 = true}))
+         (NAN_OK : forall x y, (is_nan _ _ x)=true ->(is_nan _ _ y)=false ->
+      proj1_sig (A := Binary.binary_float prec emax) (P := fun w => is_nan prec emax w = true) (mult_nan x y) =x)
+         mode (x : binary_float),
+  Bmult _ _ _ Hmax mult_nan mode x (BofZ 1%Z) = x.
+Proof.
+  intros.
+  assert (2^0 <= 2 ^ prec) as HPREC.
+  unfold Prec_gt_0 in *.
+  { apply Z.pow_le_mono_r. reflexivity. lia. }
+  change (2^0) with 1 in HPREC.
+  assert (- 2 ^ prec <= 1 <= 2 ^ prec) as ONE_PREC by lia.
+  pose proof (BofZ_exact 1 ONE_PREC) as (C1R & C1F & C1S).
+  pose proof (Bmult_correct prec emax prec_gt_0_ Hmax mult_nan mode x (BofZ 1)) as C2.
+  rewrite C1R in C2. rewrite C1F in C2. rewrite C1S in C2.
+  assert ((Rlt_bool 0 (bpow radix2 emax))=true) as BPOW0.
+  { apply Rlt_bool_true.
+    apply bpow_gt_0.
+  }
+  change (1 <? 0) with false in C2.
+  rewrite xorb_false_r in C2.
+  rewrite andb_true_r in C2.
+  rewrite Rmult_1_r in C2.
+  rewrite round_B2R in C2.
+  destruct x.
+  1,4: apply Bmult_1_id_r_finite; reflexivity.
+  1,2: simpl B2R in C2.
+  1,2: rewrite Rabs_R0 in C2.
+  1,2: rewrite BPOW0 in C2.
+  1,2: destruct C2 as (C2R & C2F & C2S).
+  admit.
+  unfold Bmult.
+  pose proof (NAN_OK  (B754_nan prec emax s pl e) (BofZ 1)) as NAN_OK_x_y.
+  change ( is_nan prec emax (B754_nan prec emax s pl e)) with true in NAN_OK_x_y.
+  rewrite is_finite_not_is_nan in NAN_OK_x_y by assumption.
+  intuition.
+  destruct mult_nan; cbn in H3.
+  subst x. unfold build_nan. reflexivity.
+Admitted.
+
 (** Multiplication by 2 is diagonal addition. *)
 
 Theorem Bmult2_Bplus:
