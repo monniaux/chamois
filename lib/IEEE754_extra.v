@@ -1507,18 +1507,6 @@ assert ((FLT_exp edelta prec (mag radix2 (IZR m') + e) +
               (mag radix2 (IZR m') +
                  FLT_exp edelta prec (mag radix2 (IZR m') + e))) >= 0).
 { unfold FLT_exp.
-  assert
-    ((Z.max
-    (mag radix2 (IZR m') + Z.max (mag radix2 (IZR m') + e - prec) edelta -
-     prec) edelta) <=
-       (Z.max (mag radix2 (IZR m') + e - prec) edelta))%Z as MAX; cycle 1.
-  lia.
-  apply Z.max_lub; cycle 1.
-  { apply Z.le_max_r. }
-  assert ((Z.max (mag radix2 (IZR m') + e - prec) edelta) <=
-            (Z.max (mag radix2 (IZR m') + e - prec) edelta) + prec
-            -mag radix2 (IZR m'))%Z; cycle 1.
-  lia.
   unfold cexp in CANON. fold m' in CANON.
   unfold F2R in CANON. simpl Fnum in CANON. simpl Fexp in CANON.
   rewrite mag_mult_bpow in CANON; cycle 1.
