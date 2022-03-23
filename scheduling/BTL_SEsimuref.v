@@ -1082,7 +1082,7 @@ Lemma exec_seq_ref_tr_sis_ok lseq: forall ctx (ris ris_old ris': ristate) (sis: 
   tr_sis_ok ctx sis (exec_seq lseq si).
 Proof.
   induction lseq; simpl; intros.
-  - intros sv _ HIN; apply OK_SUBST; auto.
+  - intros _ sv HIN; apply OK_SUBST; auto.
   - generalize EXSEQ; clear EXSEQ; repeat autodestruct.
     intros; subst.
     apply (ris_ival_set_preserv_rok ctx ris ris_old r0) in EQ as ROK_OUT; auto.

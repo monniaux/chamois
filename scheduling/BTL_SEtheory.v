@@ -2038,22 +2038,21 @@ Next Obligation.
 Qed.
 
 Definition tr_sis_ok ctx sis (si: fpasv): Prop :=
-  forall sv, sis_ok ctx sis -> List.In sv (fpa_ok si) -> eval_sval ctx (sv_subst sis.(sis_smem) sis sv) <> None.
+  sis_ok ctx sis -> si_ok_subst sis si ctx.
 
 Lemma ok_tr_sis ctx sis (si: fpasv)
   (SI_DONT_TRAP: tr_sis_ok ctx sis si)
   : sis_ok ctx (tr_sis sis si) <-> sis_ok ctx sis.
 Proof.
   split; intro OK; generalize OK; inv OK; econstructor; eauto;
-  unfold tr_sis_ok, si_ok, tr_sis in *; simpl in *; intuition.
-  - eapply SI_DONT_TRAP; eauto.
-  - intros r sv H H1; destruct (si r) as [sv0|] eqn:EQSI; inv H.
-    destruct (is_input_dec sv0) as [X|X]. 
-    { inv X; simpl in *.
-      destruct (sis r0) eqn: SISr0; simpl in *; try congruence.
-      exploit OK_SREG0; intuition eauto.
-    }
-    eapply SI_DONT_TRAP; eauto.
+  unfold tr_sis_ok, si_ok_subst in *; simpl in *; intuition.
+  intros r sv GETR SEVAL; destruct (si r) as [sv0|] eqn:EQSI; inv GETR.
+  destruct (is_input_dec sv0) as [X|X]. 
+  { inv X; simpl in *.
+    destruct (sis r0) eqn: SISr0; simpl in *; try congruence.
+    exploit OK_SREG0; intuition eauto.
+  }
+  eapply H; eauto.
 Qed.
 
 Lemma tr_sis_correct sis (si: fpasv) ctx rs m
@@ -2076,14 +2075,12 @@ Proof.
     autodestruct.
     intros; exploit trREGOK2; intuition eauto.
   * intros sv H H0; exploit trREGOK1; eauto.
-    generalize (SI_DONT_TRAP sv).
     exploit (sv_subst_correct rs m ctx sis.(sis_smem) sis); eauto.
     { intros r0. unfold eval_osv; autodestruct.
       intros; erewrite REG; eauto. }
     intros X; rewrite !X; intuition eauto.
   * intros r sv H; generalize (trREGOK2 r). rewrite H; clear trREGOK2; intros trREGOK2.
     erewrite eval_subst_si_correct; eauto.
-    intros; generalize (SI_DONT_TRAP sv).
     exploit (sv_subst_correct rs m ctx sis.(sis_smem) sis); eauto.
     { intros r0. unfold eval_osv; autodestruct.
       intros; erewrite REG; eauto. }

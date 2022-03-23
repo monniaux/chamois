@@ -2470,16 +2470,19 @@ Proof.
   - eapply hrs_ival_set_target_reg_subst'; eauto.
 Qed.
 
-Lemma exec_seq_imp_si_ok lseq: forall (hrs: ristate),
-  WHEN exec_seq_imp hrs ris_empty lseq ~> hrs' THEN forall ctx (si: fpasv)
+Lemma exec_seq_imp_si_ok lseq: forall (hrs hrs_old: ristate),
+  WHEN exec_seq_imp hrs hrs_old lseq ~> hrs' THEN forall ctx (si: fpasv) sis
+  (ROK_OLD: ris_ok ctx hrs_old)
+  (RR_OLD: ris_refines ctx hrs_old sis)
   (SIM: si_mode hrs = false)
-  (MEM_EQ: ris_smem hrs = fSinit)
-  (REG_SUBST: forall r, eval_osv ctx (hrs r) =
-    eval_sval ctx (ext si r))
-  (SIOK: si_ok si ctx)
+  (MEM_EQ: ris_smem hrs = ris_smem hrs_old)
+  (OK_SUBST: si_ok_subst sis si ctx)
+  (REG_SUBST: reg_subst hrs sis si ctx)
   (OK_RREG: forall sv, In sv (ok_rsval hrs') -> eval_sval ctx sv <> None),
-  si_ok (exec_seq lseq si) ctx.
+  si_ok_subst sis (exec_seq lseq si) ctx.
 Proof.
+Admitted.
+(*
   induction lseq; wlp_simplify.
   eapply hrs_ival_set_preserv_sim in Hexta as SIMEQ; eauto.
   eapply hrs_ival_set_preserv_smem in Hexta as MEM_EQ'; eauto.
@@ -2489,7 +2492,7 @@ Proof.
   [ rewrite <- MEM_EQ'; assumption | intros; eapply REG_SUBST_SET; eauto |].
   all: eapply hrs_ival_set_si_ok; eauto.
 Qed.
-
+ *)
 Lemma exec_seq_imp_tr_sis_ok lseq: forall ctx (hrs hrs_old: ristate) (sis: sistate) (si: fpasv)
   (SOK: sis_ok ctx sis)
   (ROK: ris_ok ctx hrs)
@@ -2812,6 +2815,14 @@ Proof.
     unfold eval_osv. rewrite GETR; autorewrite with special using auto.
    Qed.*)
 
+Lemma si_ok_subst_empty_si_ok ctx si:
+  si_ok_subst sis_empty si ctx ->
+  si_ok si ctx.
+Proof.
+  unfold si_ok_subst, si_ok. intros H sv HIN.
+  rewrite <- sv_subst_sis_empty; eauto.
+Qed.
+
 Lemma sis_ris_source_ok_equiv_H ctx (csix: invariants):
   WHEN exec_seq_imp ris_empty ris_empty (aseq (history csix)) ~> hrsH THEN forall
   (RINIT: ris_input_init hrsH = true)
@@ -2826,8 +2837,9 @@ Proof.
     + intros (sv' & ESVEQ & HIN_SI). rewrite ESVEQ.
       autorewrite with special; apply OK_PRE; auto.
   - assert (SIOK: si_ok (history csix) ctx).
-    { eapply exec_seq_imp_si_ok; eauto.
-      intros sv; unfold si_empty; simpl; contradiction. }
+    { apply si_ok_subst_empty_si_ok.
+      eapply exec_seq_imp_si_ok; eauto with special.
+      unfold si_ok_subst; intros; autorewrite with special using eauto. }
     repeat constructor; auto; simpl; try congruence.
     intros r sv HINV; inv HINV. unfold ext; autodestruct; simpl; try congruence.
     apply si_ok_sreg in SIOK; eauto.
@@ -2977,9 +2989,10 @@ Proof.
     + assert (ROK: ris_ok ctx hrsH).
       { constructor; simpl in *; [ rewrite MEM_EQ'; auto |].
         apply exec_seq_imp_incl in Hexta as INCL; auto. }
-      apply OK_EQUIV in ROK as SOK; inv SOK.
+      apply OK_EQUIV in ROK as SOK; inversion SOK.
       destruct OK_PRE as (SIOK_H & SIOK_G).
       repeat constructor; auto; simpl; try congruence.
+      eapply exec_seq_imp_tr_sis_ok in Hexta; eauto.
 Admitted.
 
 (** Grouping together properties about the consistency of invariants application. *)
@@ -3068,12 +3081,12 @@ Lemma combine_tr_sis_ok_preserv ctx sis siL siR si
   (TRSIS_L : tr_sis_ok ctx sis siL)
   :tr_sis_ok ctx sis si.
 Proof.
-  unfold tr_sis_ok, union2_si in *.
+  unfold tr_sis_ok, si_ok_subst, union2_si in *.
   destruct (union2_si_gen ctx sis siL siR); simpl in *; subst.
   destruct y as [FPAOK FPAREG].
   induction (fpa_reg siL) using PTree.tree_ind; induction (fpa_reg siR) using PTree.tree_ind; simpl.
   all:
-    intros sv SOK HIN; rewrite FPAOK in HIN;
+    intros SOK sv HIN; rewrite FPAOK in HIN;
     apply in_app_or in HIN; destruct HIN; auto.
 Qed.
 
@@ -3249,7 +3262,7 @@ Lemma tr_hrs_coherent_preserved ctx: forall hrs sis si,
   <-> tr_hrs_coherent (bcctx2 ctx) hrs sis si.
 Proof.
   split; constructor; inv H; auto;
-  unfold tr_sis_ok in *; intros;
+  unfold tr_sis_ok, si_ok_subst in *; intros;
   try (rewrite <- !sis_ok_preserved in * || rewrite -> !sis_ok_preserved in *);
   try (rewrite <- !eval_sval_preserved in * || rewrite -> !eval_sval_preserved in *);
   eauto.
@@ -3304,7 +3317,7 @@ Proof.
   inv H1; constructor.
   - unfold si_apply in *; rewrite <- H0; auto.
   - unfold si_apply in *; rewrite <- H0; auto.
-  - unfold tr_sis_ok in *. intros sv. rewrite <- H; auto.
+  - unfold tr_sis_ok, si_ok_subst in *. intros _ sv. rewrite <- H; auto.
   - eapply refines_tr_sis_fpa_eq; eauto.
 Qed.
 
@@ -3418,7 +3431,7 @@ Proof.
   unfold symb_exec_ok. inv TRC.
   eexists; repeat (split; eauto).
   - do 3 econstructor; simpl; auto.
-    apply ok_tr_sis; auto. unfold tr_sis_ok in *.
+    apply ok_tr_sis; auto. unfold tr_sis_ok, si_ok_subst in *.
     intros; rewrite eval_sval_preserved.
     apply TRSOK0; auto. apply sis_ok_preserved; auto.
   - constructor; auto; intros.
