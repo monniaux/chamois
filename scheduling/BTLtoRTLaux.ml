@@ -16,78 +16,54 @@ let get_ib_num ib = P.of_int (get_inumb_or_next ib)
 let translate_function btl entry =
   let btl = reset_visited_ib (reset_visited_ibf btl) in
   let rtl_code = ref PTree.empty in
-  let next_inst = ref None in
-  let rec translate_btl_block ib =
+  let add_rtl (inst, inumb) =
+    rtl_code := PTree.set inumb inst !rtl_code in
+  let rec translate_btl_block ib k =
     debug "Entering translate_btl_block...\n";
     print_btl_inst stderr ib;
-    let rtli =
-      if jump_visit ib then None
-      else
-        match ib with
-        | Bcond (cond, lr, BF (Bgoto s1, iinfoL), Bnop None, iinfo) ->
-            iinfoL.visited <- true;
-            let ib' = (get_some @@ PTree.get s1 btl).entry in
-            let ret = Some
-              ( Icond (cond, lr, s1, get_ib_num (get_some !next_inst), iinfo.opt_info),
-                get_inumb iinfo ) in
-            translate_btl_block ib';
-            ret
-        | Bcond (_, _, _, _, _) ->
-            failwith "translate_function: unsupported Bcond"
-        | Bseq (ib1, ib2) ->
-            translate_btl_block ib2;
-            translate_btl_block ib1;
-            None
-        | Bnop (Some iinfo) ->
-            Some (Inop (get_ib_num (get_some !next_inst)), get_inumb iinfo)
-        | Bnop None ->
-            failwith
-              "translate_function: Bnop None can only be in the right child of \
-               Bcond"
-        | Bop (op, lr, rd, iinfo) ->
-            Some (Iop (op, lr, rd, get_ib_num (get_some !next_inst)), get_inumb iinfo)
-        | Bload (trap, chk, addr, lr, rd, iinfo) ->
-            Some
-              ( Iload (trap, chk, addr, lr, rd, get_ib_num (get_some !next_inst)),
-                get_inumb iinfo )
-        | Bstore (chk, addr, lr, src, iinfo) ->
-            Some
-              ( Istore (chk, addr, lr, src, get_ib_num (get_some !next_inst)),
-                get_inumb iinfo )
-        | BF (Bcall (sign, fn, lr, rd, s), iinfo) ->
-            let ib' = (get_some @@ PTree.get s btl).entry in
-            translate_btl_block ib';
-            Some (Icall (sign, fn, lr, rd, s), get_inumb iinfo)
-        | BF (Btailcall (sign, fn, lr), iinfo) ->
-            Some (Itailcall (sign, fn, lr), get_inumb iinfo)
-        | BF (Bbuiltin (ef, lr, rd, s), iinfo) ->
-            let ib' = (get_some @@ PTree.get s btl).entry in
-            translate_btl_block ib';
-            Some (Ibuiltin (ef, lr, rd, s), get_inumb iinfo)
-        | BF (Bjumptable (arg, tbl), iinfo) ->
-            List.iter
-              (fun s ->
-                let ib' = (get_some @@ PTree.get s btl).entry in
-                translate_btl_block ib')
-              tbl;
-            Some (Ijumptable (arg, tbl), get_inumb iinfo)
-        | BF (Breturn oreg, iinfo) ->
-            Some (Ireturn oreg, get_inumb iinfo)
-        | BF (Bgoto s, iinfo) ->
-            let ib' = (get_some @@ PTree.get s btl).entry in
-            translate_btl_block ib';
-            None
-    in
-    next_inst :=
-      (match ib with
-      | Bseq (_, _) -> !next_inst
-      | _ -> Some ib);
-    match rtli with
-    | Some (inst, inumb) -> rtl_code := PTree.set inumb inst !rtl_code
-    | None -> ()
+    match ib with
+    | Bcond (cond, lr, BF (Bgoto s1, _), Bnop None, iinfo) ->
+        add_rtl
+          ( Icond (cond, lr, s1, get_ib_num (get_some k), iinfo.opt_info),
+            get_inumb iinfo )
+    | Bcond (_, _, _, _, _) ->
+        failwith "translate_function: unsupported Bcond"
+    | Bseq (ib1, ib2) ->
+        translate_btl_block ib1 (Some ib2);
+        translate_btl_block ib2 k;
+    | Bnop (Some iinfo) ->
+        add_rtl (Inop (get_ib_num (get_some k)), get_inumb iinfo)
+    | Bnop None ->
+        failwith
+          "translate_function: Bnop None can only be in the right child of \
+           Bcond"
+    | Bop (op, lr, rd, iinfo) ->
+        add_rtl (Iop (op, lr, rd, get_ib_num (get_some k)), get_inumb iinfo)
+    | Bload (trap, chk, addr, lr, rd, iinfo) ->
+        add_rtl
+          ( Iload (trap, chk, addr, lr, rd, get_ib_num (get_some k)),
+            get_inumb iinfo )
+    | Bstore (chk, addr, lr, src, iinfo) ->
+        add_rtl
+          ( Istore (chk, addr, lr, src, get_ib_num (get_some k)),
+            get_inumb iinfo )
+    | BF (Bcall (sign, fn, lr, rd, s), iinfo) ->
+        add_rtl (Icall (sign, fn, lr, rd, s), get_inumb iinfo)
+    | BF (Btailcall (sign, fn, lr), iinfo) ->
+        add_rtl (Itailcall (sign, fn, lr), get_inumb iinfo)
+    | BF (Bbuiltin (ef, lr, rd, s), iinfo) ->
+        add_rtl (Ibuiltin (ef, lr, rd, s), get_inumb iinfo)
+    | BF (Bjumptable (arg, tbl), iinfo) ->
+        add_rtl (Ijumptable (arg, tbl), get_inumb iinfo)
+    | BF (Breturn oreg, iinfo) -> add_rtl (Ireturn oreg, get_inumb iinfo)
+    | _ -> ()
   in
-  let ibf = get_some @@ PTree.get entry btl in
-  translate_btl_block ibf.entry;
+  List.iter
+    (fun (n, ibf) ->
+      ibf.binfo.visited <- true;
+      let ib = ibf.entry in
+      translate_btl_block ib None)
+    (PTree.elements btl);
   !rtl_code
 
 let btl2rtl (f : BTL.coq_function) =
