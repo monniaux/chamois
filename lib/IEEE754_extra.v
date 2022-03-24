@@ -1380,7 +1380,8 @@ Proof.
   }
   destruct s; unfold F2R; cbn.
   {
-    rewrite IZR_NEG.
+    change (Z.neg m) with (- Z.pos m).
+    rewrite opp_IZR.
     rewrite Ropp_mult_distr_l_reverse.
     lra.
   }
