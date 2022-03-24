@@ -163,6 +163,22 @@ Record ris_refines ctx (ris: ristate) (sis: sistate): Prop := {
   REG_EQ: ris_ok ctx ris -> forall r, osval_equiv ctx (ris r) (sis r)
 }.
 
+Lemma ris_ok_empty ctx:
+  ris_ok ctx ris_empty.
+Proof.
+  unfold ris_empty; constructor; simpl; congruence.
+Qed.
+
+Lemma ris_refines_empty ctx:
+  ris_refines ctx ris_empty sis_empty.
+Proof.
+  unfold ris_empty, sis_empty; constructor; auto; simpl.
+  - split; intros OK; inv OK; constructor; simpl in *; auto.
+    intros r sv H; inv H; simpl; congruence.
+  - intros; unfold ris_sreg_get; simpl; split; auto.
+Qed.
+Global Hint Resolve ris_ok_empty ris_refines_empty: sempty.
+
 (** Substitution property *)
 
 Definition reg_subst (ris: ristate) (sis: sistate) (si: fpasv) ctx :=

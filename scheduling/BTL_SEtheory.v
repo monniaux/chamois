@@ -2008,14 +2008,6 @@ Hint Rewrite sv_subst_sis_empty: sempty.
 Definition si_ok_subst (sis: sistate) (si: fpasv) ctx: Prop :=
   forall sv, List.In sv (fpa_ok si) -> eval_sval ctx (sv_subst (sis_smem sis) sis sv) <> None.
 
-Lemma si_ok_subst_empty_si_ok ctx si:
-  si_ok_subst sis_empty si ctx ->
-  si_ok si ctx.
-Proof.
-  unfold si_ok_subst, si_ok. intros H sv HIN.
-  rewrite <- sv_subst_sis_empty; eauto.
-Qed.
-
 Lemma si_ok_empty ctx:
   si_ok si_empty ctx.
 Proof.
@@ -2029,7 +2021,15 @@ Proof.
   unfold si_ok, si_ok_subst; simpl; intros.
   autorewrite with sempty using auto.
 Qed.
-Global Hint Resolve si_ok_empty si_ok_subst_empty: sempty.
+
+Lemma si_ok_subst_empty_si_ok ctx si:
+  si_ok_subst sis_empty si ctx ->
+  si_ok si ctx.
+Proof.
+  unfold si_ok_subst, si_ok. intros H sv HIN.
+  rewrite <- sv_subst_sis_empty; eauto.
+Qed.
+Global Hint Resolve si_ok_empty si_ok_subst_empty si_ok_subst_empty_si_ok: sempty.
 
 (** Wrapping the evaluation in the option monad *)
 Definition eval_osv ctx (osv: option sval): option val :=
