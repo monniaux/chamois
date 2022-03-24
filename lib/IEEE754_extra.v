@@ -1553,14 +1553,14 @@ Proof.
   congruence.
 Qed.
 
+Definition nan_copies_r binop_nan :=
+  forall x y, (is_nan prec emax x)=true ->(is_nan prec emax y)=false ->
+              proj1_sig (A := Binary.binary_float prec emax) (P := fun w => is_nan prec emax w = true) (binop_nan x y) =x.
+
 (* If NaN payload is copied from the first argument, then multiplication by 1 is the identity *)
 Theorem Bmult_1_id_r:
-  forall (mult_nan :
-           (Binary.binary_float prec emax ->
-        Binary.binary_float prec emax ->
-        {x1 : Binary.binary_float prec emax | is_nan prec emax x1 = true}))
-         (NAN_OK : forall x y, (is_nan _ _ x)=true ->(is_nan _ _ y)=false ->
-      proj1_sig (A := Binary.binary_float prec emax) (P := fun w => is_nan prec emax w = true) (mult_nan x y) =x)
+  forall mult_nan
+         (NAN_OK : nan_copies_r mult_nan)
          mode (x : binary_float),
   Bmult _ _ _ Hmax mult_nan mode x (BofZ 1%Z) = x.
 Proof.
