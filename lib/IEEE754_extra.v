@@ -19,7 +19,7 @@
     floating-point numbers, on top of the Flocq library. *)
 
 From Flocq Require Import Core Digits Operations Round Bracket Sterbenz
-                          Binary Round_odd.
+     Binary Round_odd.
 Require Import Psatz.
 Require Import Bool.
 Require Import Eqdep_dec.
@@ -1370,7 +1370,7 @@ Qed.
 
 Lemma F2R_not0:
   forall radix s m e,
-    F2R (beta:=radix) {| Fnum := SpecFloatCompat.cond_Zopp s (Z.pos m); Fexp := e |} <> 0%R.
+    F2R (beta:=radix) {| Fnum := SpecFloat.cond_Zopp s (Z.pos m); Fexp := e |} <> 0%R.
 Proof.
   intros.
   assert ((IZR (Z.pos m) * bpow radix e) > 0)%R as POS.
@@ -1401,8 +1401,8 @@ Proof.
   1, 2: exfalso; apply (F2R_not0 radix2 s0 m e); congruence.
   unfold bounded in *.
   { subst s0.
-    assert ((Float radix2 (SpecFloatCompat.cond_Zopp s (Z.pos m)) e) =
-           (Float radix2 (SpecFloatCompat.cond_Zopp s (Z.pos m0)) e1)).
+    assert ((Float radix2 (SpecFloat.cond_Zopp s (Z.pos m)) e) =
+           (Float radix2 (SpecFloat.cond_Zopp s (Z.pos m0)) e1)).
     { eapply canonical_unique.
       { apply canonical_canonical_mantissa  with (prec := prec) (emax := emax).
         eapply andb_true_iff. rewrite andb_comm. exact e0.
@@ -1433,8 +1433,8 @@ Qed.
 Lemma round_F2R: forall mode s m e
  (BOUNDED : bounded prec emax m e = true),
  round radix2 (FLT_exp (3 - emax - prec) prec) (round_mode mode)
-       (F2R (Float radix2 (SpecFloatCompat.cond_Zopp s (Z.pos m)) e)) =
-   (F2R (Float radix2 (SpecFloatCompat.cond_Zopp s (Z.pos m)) e)).
+       (F2R (Float radix2 (SpecFloat.cond_Zopp s (Z.pos m)) e)) =
+   (F2R (Float radix2 (SpecFloat.cond_Zopp s (Z.pos m)) e)).
 Proof.
 intros.
 unfold bounded in BOUNDED.
@@ -1451,7 +1451,7 @@ rewrite mag_F2R; cycle 1.
 { destruct s; cbn; intro ZERO; lia. }
 rewrite mag_F2R; cycle 1.
 { destruct s; cbn; intro ZERO; lia. }
-set (m' := (SpecFloatCompat.cond_Zopp s (Z.pos m))).
+set (m' := (SpecFloat.cond_Zopp s (Z.pos m))).
 unfold F2R. simpl Fnum. simpl Fexp.
 replace ((IZR m' * bpow radix2 (FLT_exp edelta prec (mag radix2 (IZR m') + e)) *
          bpow radix2
