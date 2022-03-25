@@ -18,11 +18,18 @@ let translate_function btl entry =
   let rtl_code = ref PTree.empty in
   let add_rtl (inst, inumb) =
     rtl_code := PTree.set inumb inst !rtl_code in
+  let rec retreive_goto = function
+    | BF (Bgoto s, iinfoL) -> (s, iinfoL)
+    | Bseq (Bop (_, _, _, iinfo), ib) ->
+        retreive_goto ib 
+    | _ -> failwith "recompute_inumbs: unsupported ifso structure in Bcond" in
   let rec translate_btl_block ib k =
     debug "Entering translate_btl_block...\n";
     print_btl_inst stderr ib;
     match ib with
-    | Bcond (cond, lr, BF (Bgoto s1, _), Bnop None, iinfo) ->
+    | Bcond (cond, lr, is_blk, Bnop None, iinfo) ->
+        let s1, _ = retreive_goto is_blk in
+        translate_btl_block is_blk None;
         add_rtl
           ( Icond (cond, lr, s1, get_ib_num (get_some k), iinfo.opt_info),
             get_inumb iinfo )
