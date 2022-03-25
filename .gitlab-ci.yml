@@ -87,7 +87,7 @@ build_aarch64:
     - ./config_aarch64.sh
     - make -j "$NJOBS"
     - make -j "$NJOBS" clightgen
-    - make -C test SIMU='qemu-aarch64 -L /usr/aarch64-linux-gnu' EXECUTE='qemu-aarch64 -L /usr/aarch64-linux-gnu' all test
+    - make -C test SIMU='qemu-aarch64 -L /usr/aarch64-linux-gnu' CCOMPOPTS='-freg-renaming' EXECUTE='qemu-aarch64 -L /usr/aarch64-linux-gnu' all test
     - ulimit -s65536 && make -C test/monniaux/yarpgen TARGET_CC='aarch64-linux-gnu-gcc' EXECUTE='qemu-aarch64 -L /usr/aarch64-linux-gnu'
     - ulimit -s65536 && make -C test/monniaux/csmith TARGET_CC='aarch64-linux-gnu-gcc' EXECUTE='timeout 10s qemu-aarch64 -L /usr/aarch64-linux-gnu' CCOMPOPTS='-static' TARGET_CFLAGS='-static'
   rules:

@@ -14,13 +14,6 @@ let recompute_inumbs btl entry =
     last_used := !last_used + 1;
     !last_used
   in
-  let rec retreive_goto = function
-    | BF (Bgoto s, iinfoL) -> (s, iinfoL)
-    | Bseq (Bop (_, _, _, iinfo), ib) ->
-        iinfo.visited <- true;
-        retreive_goto ib
-    | _ -> failwith "recompute_inumbs: unsupported ifso structure in Bcond"
-  in
   let rec walk ib =
     let rec make_list ib =
       let rec make_bcond_list ibbc =
@@ -135,9 +128,9 @@ let regenerate_btl_tree btl entry =
   ((ord_btl, !new_entry), !dm)
 
 let renumber btl entry =
-  debug_flag := true;
+  (*debug_flag := true;*)
   print_btl_code stderr btl;
   let btl' = recompute_inumbs btl entry in
   print_btl_code stderr btl';
-  debug_flag := false;
+  (*debug_flag := false;*)
   regenerate_btl_tree btl' entry

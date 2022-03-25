@@ -9,6 +9,7 @@ open RTLcommonaux
 open BTLcommonaux
 open PrepassSchedulingOracle
 open BTLSchedulerTweak
+open ExpansionOracle
 
 let flatten_blk_basics ibf =
   let ib = ibf.entry in
@@ -326,13 +327,13 @@ let rec do_schedule btl = function
   | (n, ibf) :: blks ->
       compute_liveins n ibf btl;
       let code_freg = get_freg n ibf btl in
-      (*let ibf_freg = get_some @@ PTree.get n code_freg in
+      let ibf_freg = get_some @@ PTree.get n code_freg in
       let code_exp = expanse n ibf_freg code_freg in
       let ibf_exp = get_some @@ PTree.get n code_exp in
       let code_nt = turn_all_loads_nontrap n ibf_exp code_exp in
       let ibf_nt = get_some @@ PTree.get n code_nt in
-      let btl' = schedule_blk n ibf_nt code_nt in*)
-      let btl' = code_freg in
+      let btl' = schedule_blk n ibf_nt code_nt in
+      (*let btl' = code_freg in*)
       do_schedule btl' blks
 
 let btl_scheduler f =

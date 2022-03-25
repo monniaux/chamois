@@ -127,3 +127,11 @@ let rec find_last_reg = function
       in
       traverse_list reg (get_regs_ib ibf.entry);
       find_last_reg k
+
+let rec retreive_goto = function
+  | BF (Bgoto s, iinfoL) -> (s, iinfoL)
+  | Bseq (Bop (_, _, _, iinfo), ib) ->
+      iinfo.visited <- true;
+      retreive_goto ib
+  | _ -> failwith "extended Bcond: unsupported ifso structure in Bcond"
+
