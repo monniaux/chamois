@@ -1,6 +1,7 @@
 #include <stdio.h>
 #include <stdint.h>
 #include <inttypes.h>
+#include <float.h>
 
 #ifdef __COMPCERT__
 #define float_of_bits(x) __builtin_float_of_bits(x)
@@ -28,12 +29,13 @@ extern float mul(float, float);
 int main() {
   float s = float_of_bits(UINT32_C(0xFF8FFFFF));
 #ifdef EXTERN_MUL
-  float q = mul(s, 1.0);
+  float q = mul(s, 1.0f);
 #else
-  float q = s * 1.0;
+  float q = s * 1.0f;
 #endif
   uint32_t s1 = bits_of_float(s);
   uint32_t q1 = bits_of_float(q);
   printf("%d\t%" PRIx32 "\t%" PRIx32 "\n", s1 == q1, s1, q1);
+  printf("FLT_EVAL_METHOD = %d\n", FLT_EVAL_METHOD);
   return 0;
 }
