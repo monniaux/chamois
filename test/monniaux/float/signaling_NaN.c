@@ -20,9 +20,15 @@ uint32_t __builtin_bits_of_float(float x) {
 }
 #endif
 
+extern float mul(float, float);
+
 int main() {
   float s =__builtin_float_of_bits(UINT32_C(0xFF8FFFFF));
-  float q = s + 0.0;
+#ifdef EXTERN_MUL
+  float q = mul(s, 1.0);
+#else
+  float q = s * 1.0;
+#endif
   uint32_t s1 = __builtin_bits_of_float(s);
   uint32_t q1 = __builtin_bits_of_float(q);
   printf("%d\t%" PRIx32 "\t%" PRIx32 "\n", s1 == q1, s1, q1);
