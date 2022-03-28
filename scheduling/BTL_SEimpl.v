@@ -115,7 +115,6 @@ Definition sval_hash_eq (sv1 sv2: sval): ?? bool :=
   | _,_ => RET false
   end.
 
-(* TODO move? *)
 Lemma and_true_split a b: a && b = true <-> a = true /\ b = true.
 Proof.
   destruct a; simpl; intuition.
@@ -373,7 +372,7 @@ Fixpoint fsval_proj sv: ?? sval :=
         DO hl' <~ fsval_list_proj hl;;
         hSop op hl'
       else RET sv (* already hash-consed *)
-  | Sload hm t chk addr hl _ => RET sv (* FIXME TODO gourdinl ? *)
+  | Sload hm t chk addr hl _ => RET sv (* TODO *)
   end
 with fsval_list_proj sl: ?? list_sval :=
   match sl with
@@ -836,8 +835,6 @@ Definition red_PTree_set (r: reg) (sv: sval) (hrs: ristate): PTree.t sval :=
       if Pos.eq_dec r r' 
       then PTree.remove r' hrs.(ris_sreg)
       else PTree.set r sv hrs.(ris_sreg)
-  (* TODO | false, Sdead _ =>*)
-      (*PTree.remove r hrs*)
   | _, _ => PTree.set r sv hrs.(ris_sreg)
   end.
 
@@ -2431,54 +2428,54 @@ Proof.
 Qed.
 
 Lemma sis_source_ok_sis_history ctx csix:
-  sis_ok ctx (sis_source2 csix) ->
+  sis_ok ctx (sis_source csix) ->
   sis_ok ctx (sis_history csix).
 Proof.
-  unfold sis_source2; intros SOK; inv SOK.
+  unfold sis_source; intros SOK; inv SOK.
   constructor; simpl in *; intuition auto.
 Qed.
 
 Lemma sis_target_ok_sis_history ctx csix:
-  sis_ok ctx (sis_target2 csix) ->
+  sis_ok ctx (sis_target csix) ->
   sis_ok ctx (sis_history csix).
 Proof.
-  unfold sis_target2; intros SOK; inv SOK.
+  unfold sis_target; intros SOK; inv SOK.
   constructor; simpl in *; intuition auto.
 Qed.
 
 Lemma sis_source_ok_sis_invariants ctx csix:
   sis_ok ctx (sis_history csix) ->
-  sis_ok ctx (sis_source2 csix) ->
+  sis_ok ctx (sis_source csix) ->
   sis_ok ctx (sis_invariants csix).
 Proof.
-  unfold sis_source2, sis_invariants; intros SOKh SOKsrc; inv SOKsrc.
+  unfold sis_source, sis_invariants; intros SOKh SOKsrc; inv SOKsrc.
   constructor; simpl in *; intuition auto.
   eapply si_ok_subst_invariants_sreg; eauto.
 Qed.
 
 Lemma sis_target_ok_sis_invariants ctx csix:
   sis_ok ctx (sis_history csix) ->
-  sis_ok ctx (sis_target2 csix) ->
+  sis_ok ctx (sis_target csix) ->
   sis_ok ctx (sis_invariants csix).
 Proof.
-  unfold sis_target2, sis_invariants; intros SOKh SOKsrc; inv SOKsrc.
+  unfold sis_target, sis_invariants; intros SOKh SOKsrc; inv SOKsrc.
   constructor; simpl in *; intuition auto.
   eapply si_ok_subst_invariants_sreg; eauto.
 Qed.
 
 Lemma sis_invariants_ok_sis_source ctx csix:
   sis_ok ctx (sis_invariants csix) ->
-  sis_ok ctx (sis_source2 csix).
+  sis_ok ctx (sis_source csix).
 Proof.
-  unfold sis_source2; intros SOK; inv SOK.
+  unfold sis_source; intros SOK; inv SOK.
   constructor; simpl in *; intuition auto.
 Qed.
 
 Lemma sis_invariants_ok_sis_target ctx csix:
   sis_ok ctx (sis_invariants csix) ->
-  sis_ok ctx (sis_target2 csix).
+  sis_ok ctx (sis_target csix).
 Proof.
-  unfold sis_target2; intros SOK; inv SOK.
+  unfold sis_target; intros SOK; inv SOK.
   constructor; simpl in *; intuition auto.
   intros r sv; autodestruct; intros GETR HINV; inv HINV.
   eapply OK_SREG; rewrite GETR; reflexivity.
@@ -2506,16 +2503,7 @@ Proof.
   split; intros ROK; inv ROK; constructor; auto.
 Qed.
 
-(*
-Lemma ris_input_false_refines ctx ris sis:
-  ris_refines ctx ris sis <-> ris_refines ctx (ris_input_false ris) sis.
-Proof.
-  split; intros RR; inv RR; constructor; auto.
-  1-4: rewrite <- ris_input_false_ok; unfold ris_input_false, ris_sreg_get in *; simpl; auto.
-Qed.
- *)
-
-(* TODO move this and change it in theory not here *)
+(* TODO useless but good info to know, move it in theory... *)
 Lemma sv_subst_ext_equiv sv: forall sm sis,
   sv_subst sm (fun r => Some (ext sis r)) sv = sv_subst sm sis sv.
 Proof.
@@ -2588,9 +2576,9 @@ Lemma sis_source_refines ctx csix hrsH hrsHG
   (MEM_EQ2: ris_smem hrsHG = ris_smem hrsH)
   (RINIT_EQ: ris_input_init hrsHG = ris_input_init hrsH)
   (INCL: incl (ok_rsval hrsH) (ok_rsval hrsHG))
-  :ris_refines ctx (ris_sreg_set hrsHG (ris_sreg hrsH)) (sis_source2 csix).
+  :ris_refines ctx (ris_sreg_set hrsHG (ris_sreg hrsH)) (sis_source csix).
 Proof.
-  unfold sis_history, sis_invariants, sis_source2.
+  unfold sis_history, sis_invariants, sis_source.
   inversion RR1; inversion RR2; constructor; simpl in *.
   (* TODO Use Hints for this part? *)
   - split; intros OK; inversion OK.
@@ -2616,9 +2604,9 @@ Lemma sis_target_refines ctx csix hrsH hrsHG
   (RINIT_EQ: ris_input_init hrsHG = ris_input_init hrsH)
   (INCL: incl (ok_rsval hrsH) (ok_rsval hrsHG))
   (GLUE_ALIVE: forall r, (ris_sreg hrsHG) ! r = None <-> (glue csix r) = None)
-  :ris_refines ctx (ris_input_false hrsHG) (sis_target2 csix).
+  :ris_refines ctx (ris_input_false hrsHG) (sis_target csix).
 Proof.
-  unfold sis_history, sis_invariants, sis_source2.
+  unfold sis_history, sis_invariants, sis_source.
   inversion RR1; inversion RR2; constructor; simpl in *.
   (* TODO Use Hints for this part? *)
   - split; intros OK; inversion OK.
@@ -3434,7 +3422,7 @@ Proof.
   unfold instantiate_context, match_sexec_si_ref, match_sexec_live_ref, 
   symb_exec_ok; wlp_simplify.
   rename H5 into SOUT1E; rename H6 into SOK1E.
-  set (stE := (sexec (entry ibf1) (sis_source2 (gm pc)))).
+  set (stE := (sexec (entry ibf1) (sis_source (gm pc)))).
   exploit sis_history_refines; eauto; wlp_simplify;
   intros (REF_H & RINIT_H & MEM_EQ_H & SIM_H).
   eapply sis_invariants_refines in Hexta3 as REF_INVS; wlp_simplify.
@@ -3457,7 +3445,7 @@ Proof.
            unfold match_sexec_live, symb_exec_ok, match_sexec_target in H2.
            exploit (H2 sis1EH sfv1E); eauto.
            intros (sis1E' & sfv1E' & SOUT1E' & BF & SSIMU & _).
-           replace ((sexec (entry ibf1) (sis_source2 (gm pc)))) with stE in SOUT1E by auto.
+           replace ((sexec (entry ibf1) (sis_source (gm pc)))) with stE in SOUT1E by auto.
            rewrite SOUT1E in SOUT1E'. inv SOUT1E'. assumption. }
   exists sis1EG; exists sfv1E; split; auto.
   eapply rst_simu_correct; unfold symb_exec_ok; simplify_ctx; intuition eauto.

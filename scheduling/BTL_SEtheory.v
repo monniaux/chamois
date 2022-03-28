@@ -1994,16 +1994,6 @@ Proof.
   unfold si_ok_subst; simpl; contradiction.
 Qed.
 
-(* TODO remove?
-Lemma si_ok_subst_sis_empty ctx si:
-  si_ok ctx si ->
-  si_ok_subst sis_empty si ctx.
-Proof.
-  unfold si_ok, si_ok_subst; simpl; intros.
-  autorewrite with sempty using auto.
-Qed.
- *)
-
 Lemma si_ok_subst_sis_empty_si_ok ctx si:
   si_ok_subst sis_empty si ctx ->
   si_ok ctx si.
@@ -2025,21 +2015,6 @@ Proof.
   unfold input, ir_subst_si in *; simpl.
   autodestruct. erewrite IHargs; auto.
 Qed.
-
-(* TODO remove?
-Lemma lmap_sv_subst_in lir: forall sis si lsv
-  (LMAP: lmap_sv (ir_subst_si sis si) lir = Some lsv),
-  forall ir, In ir lir ->
-  exists sv, (ir_subst_si sis si) ir = Some sv.
-Proof.
-  induction lir; simpl; try contradiction.
-  intros until lsv. unfold ir_subst_si in *; repeat autodestruct; intros.
-  - destruct H as [HA|HIN]; subst; inv LMAP; eauto.
-    exists s. rewrite EQ1. assumption.
-  - destruct H as [HA|HIN]; subst; inv LMAP; eauto.
-    eexists. rewrite EQ0. eauto.
-Qed.
- *)
 
 (** Transfer an internal state by applying the invariant and updating the pre-condition. 
     Here, [sis_input_init] indicates the default option sval.
@@ -2114,40 +2089,16 @@ Qed.
 
 (** * Source symbolic state builder and register/memory set functions *)
 
-(** Convoluted ok of csix. Idea: we first apply the history invariants (from initial state), 
-   and then consider the [si_ok] of the gluing invariant in the resulting state.
+(** Idea: [sis_invariants] first apply the history invariants (from initial state)
+    with [sis_history], and then the gluing invariants in the resulting state.
 
-rem: we perform in [sis_source] a kind of simplified version of [tr_sis] above. 
-
-TODO remove
-Definition conv_csix_ok csix ctx :=
-  si_ok ctx (history csix)
-  /\ (forall sv, List.In sv (fpa_ok (glue csix)) -> eval_sval ctx (sv_subst fSinit (fun r => Some (ext (history csix) r)) sv) <> None).
-
-Lemma conv_csix_ok_correct ctx csix:
-  match_si ctx (history csix) (crs0 ctx) -> 
-  si_ok ctx (glue csix) ->
-  conv_csix_ok csix ctx.
-Proof.
-  intros (OKh & REGh) SI_OK_g; split; eauto.
-  intros sv Hin Heval. destruct ctx as [cge0 csp0 crs1 cm1]; simpl in *.
-  erewrite (sv_subst_correct) in Heval; simpl in *; eauto.
-  - exploit SI_OK_g; eauto.
-  - intros r. unfold ext. autodestruct.
-    intros; erewrite REGh; eauto.
-Qed.
-Local Hint Resolve conv_csix_ok_correct: core.
-
-Program Definition sis_source csix: sistate
-  := {| sis_pre:= conv_csix_ok csix ; sis_sreg:= fun r => Some (ext (history csix) r); sis_smem := fSinit |}.
-Next Obligation.
-  unfold conv_csix_ok, si_ok in *. split; intros (H1 & H2); repeat split; intros;
-  erewrite <- eval_sval_preserved || erewrite eval_sval_preserved; eauto.
-Qed.
+    rem: [sis_source] and [sis_target] are both special cases of [sis_invariants],
+    and thus a combination of two calls of [tr_sis] above. 
  *)
 
 Definition sis_history csix := tr_sis sis_empty (history csix) true.
 
+(** Simplification of [sv_subst] with [match_sreg] *)
 Lemma sv_subst_pre_history ctx sv csix
   (MSreg : match_sreg ctx (history csix) (crs0 ctx))
   :eval_sval ctx (sv_subst fSinit (sis_history csix) sv) = eval_sval ctx sv.
@@ -2164,7 +2115,7 @@ Qed.
 Definition sis_invariants csix :=
   let sis_H := sis_history csix in tr_sis sis_H (glue csix) true.
 
-(* TODO move and re-organize lemmas about ok_subst *)
+(** A specialized version of the [si_ok_sreg] lemma with invariants substitution. *)
 Lemma si_ok_subst_invariants_sreg ctx csix:
   sis_ok ctx (sis_history csix) ->
   si_ok_subst (sis_history csix) (exec_seq (aseq (glue csix)) si_empty) ctx ->
@@ -2179,7 +2130,7 @@ Proof.
   * exploit si_wf; eauto.
 Qed.
 
-Program Definition sis_source2 csix :=
+Program Definition sis_source csix :=
   let sis_H := sis_history csix in
   let sis_HG := sis_invariants csix in
   {| sis_pre := sis_pre sis_HG; sis_sreg := sis_sreg sis_H; sis_smem := sis_smem sis_HG |}.
@@ -2191,7 +2142,7 @@ Qed.
 Lemma sis_source_correct csix ctx:
   match_si ctx (history csix) (crs0 ctx) -> 
   si_ok ctx (glue csix) ->
-  sem_sistate ctx (sis_source2 csix) (crs0 ctx) (cm0 ctx).
+  sem_sistate ctx (sis_source csix) (crs0 ctx) (cm0 ctx).
 Proof.
   unfold sem_sistate; simpl.
   intros (OKh & MSREGh) OKg; intuition eauto.
@@ -2209,20 +2160,7 @@ Proof.
     erewrite MSREGh; eauto; congruence.
 Qed.
 
-(** [sis_target csix] is a simplified version of [tr_sis (sis_source csix) (glue csix)] *)
-
-(* TODO remove?
-Program Definition sis_target csix: sistate :=
-  {| sis_pre := conv_csix_ok csix;
-     sis_sreg := fun r => SOME sv <- glue csix r IN Some (sv_subst fSinit (fun r0 => Some (ext (history csix) r0)) sv); 
-     sis_smem := fSinit |}.
-Next Obligation.
-  unfold conv_csix_ok, si_ok in *. split; intros (H1 & H2); repeat split; intros;
-  erewrite <- eval_sval_preserved || erewrite eval_sval_preserved; eauto.
-Qed.
- *)
-
-Program Definition sis_target2 csix :=
+Program Definition sis_target csix :=
   let sis_HG := sis_invariants csix in
   {| sis_pre := sis_pre sis_HG;
      sis_sreg := fun r => SOME sv <- (glue csix) r IN sis_HG r; sis_smem := sis_smem sis_HG |}.
@@ -2233,7 +2171,7 @@ Qed.
 
 Lemma sis_target_correct ctx csix rs:
   match_invs ctx csix rs ->
-  sem_sistate ctx (sis_target2 csix) rs (cm0 ctx).
+  sem_sistate ctx (sis_target csix) rs (cm0 ctx).
 Proof.
   unfold sem_sistate; simpl.
   intros ((OKh & MSREGh) & (OKg & MSREGg)); intuition eauto.
@@ -2252,8 +2190,7 @@ Proof.
     erewrite MSREGg; eauto.
 Qed.
 
-(** **)
-
+(** A notion of symbolic equality over substitution to be used in union of invariants. *)
 Definition symbolic_eq (ctx: iblock_common_context) sis (sv1 sv2: sval): bool :=
   match eval_sval ctx (sv_subst (sis_smem sis) sis sv1),
     eval_sval ctx (sv_subst (sis_smem sis) sis sv2) with
@@ -2527,14 +2464,14 @@ Definition match_sexec_redundant ctx st1EH sis1E: Prop :=
   sistate_simu ctx sis1EH sis1E.
 
 Definition match_sexec_si ctx (gm: gluemap) ib1 ib2 pc: Prop := forall sis1E sfv1E,
-  let st1E := sexec ib1 (sis_source2 (gm pc)) in
+  let st1E := sexec ib1 (sis_source (gm pc)) in
   symb_exec_ok (bcctx1 ctx) st1E sis1E sfv1E ->
   let st1EH := tr_sstate (bcctx1 ctx) (fun pc => history (gm pc)) st1E in
   let st1EI := tr_sstate (bcctx2 ctx) (fun pc => glue (gm pc)) st1E in
   trss_ok (bcctx1 ctx) st1EH /\
   trss_ok (bcctx1 ctx) st1EI /\
   match_sexec_redundant (bcctx1 ctx) st1EH sis1E /\
-  match_sexec_live (bcctx2 ctx) st1EI (sexec ib2 (sis_target2 (gm pc))).
+  match_sexec_live (bcctx2 ctx) st1EI (sexec ib2 (sis_target (gm pc))).
 
 
 (** A [match_sexec_live] version incorporating some elements of [match_sexec_si] to be
@@ -2552,7 +2489,7 @@ Definition match_sexec_live_ref ctx (gm: gluemap) (st1E st2IE:sstate): Prop :=
 
 (** Symbolic simulation modulo abstract symbolic invariants (refinement version) *)
 Definition match_sexec_si_ref ctx (gm: gluemap) ib1 ib2 pc: Prop :=
-  match_sexec_live_ref ctx gm (sexec ib1 (sis_source2 (gm pc))) (sexec ib2 (sis_target2 (gm pc))).
+  match_sexec_live_ref ctx gm (sexec ib1 (sis_source (gm pc))) (sexec ib2 (sis_target (gm pc))).
 
 (** Instantiate and fix a context for symbolic execution *)
 Definition instantiate_context (P: simu_proof_context -> gluemap -> iblock -> iblock -> node -> Prop)
