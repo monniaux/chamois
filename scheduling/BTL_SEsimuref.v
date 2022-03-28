@@ -69,6 +69,13 @@ Definition ris_input_false (ris: ristate): ristate :=
      ok_rsval := ris.(ok_rsval);
      ris_sreg := ris_sreg ris |}.
 
+Definition ris_input_true (ris: ristate): ristate :=
+  {| ris_smem := ris.(ris_smem);
+     ris_input_init := true;
+     si_mode := si_mode ris;
+     ok_rsval := ris.(ok_rsval);
+     ris_sreg := ris_sreg ris |}.
+
 Definition ris_si_mode_false (ris: ristate): ristate :=
   {| ris_smem := ris.(ris_smem);
      ris_input_init := ris_input_init ris;
@@ -464,9 +471,9 @@ Inductive rst_refines (input_init: bool) ctx: rstate -> sstate -> Prop :=
 
 Lemma rst_refines_trsis_final_preserved ctx csi sis1 sis2 sfv1 sfv2:
   rfv_refines (bcctx1 ctx) sfv1 sfv2 ->
-  ris_refines (bcctx2 ctx) sis1 (tr_sis sis2 csi) ->
+  ris_refines (bcctx2 ctx) sis1 (tr_sis sis2 csi false) ->
   ris_input_init sis1 = false ->
-  rst_refines false (bcctx2 ctx) (Rfinal sis1 sfv1) (Sfinal (tr_sis sis2 csi) sfv2).
+  rst_refines false (bcctx2 ctx) (Rfinal sis1 sfv1) (Sfinal (tr_sis sis2 csi false) sfv2).
 Proof.
   econstructor; eauto.
   intros; apply rfv_refines_preserved; auto.
@@ -1226,7 +1233,7 @@ Record tr_ris_coherent ctx (ris: ristate) (sis: sistate) (si: fpasv) : Prop := {
   REG: forall r sv1 sv2, ris r = Some sv1 -> si r = Some sv2 ->
        sval_equiv ctx sv1 (sv_subst (sis_smem sis) sis sv2);
   TRSOK: tr_sis_ok ctx sis si;
-  RR: ris_refines ctx ris (tr_sis sis si) }.
+  RR: ris_refines ctx ris (tr_sis sis si false) }.
 
 Lemma substitution_rule_si_empty ctx (ris: ristate) sis
   (RR: ris_refines ctx ris sis)
