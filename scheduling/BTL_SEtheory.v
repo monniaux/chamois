@@ -2262,7 +2262,8 @@ Qed.
 
 Program Definition sis_target2 csix :=
   let sis_HG := sis_invariants csix in
-  {| sis_pre := sis_pre sis_HG; sis_sreg := fun r => SOME sv <- (glue csix) r IN Some sv; sis_smem := sis_smem sis_HG |}.
+  {| sis_pre := sis_pre sis_HG;
+     sis_sreg := fun r => SOME sv <- (glue csix) r IN sis_HG r; sis_smem := sis_smem sis_HG |}.
 Next Obligation.
   split; unfold sreg_ok; intros ((_ & H1 & H2) & H3 & H4); repeat split; intros.
   all: erewrite <- eval_sval_preserved || erewrite eval_sval_preserved; eauto.

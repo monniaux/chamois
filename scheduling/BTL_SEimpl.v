@@ -2438,6 +2438,14 @@ Proof.
   constructor; simpl in *; intuition auto.
 Qed.
 
+Lemma sis_target_ok_sis_history ctx csix:
+  sis_ok ctx (sis_target2 csix) ->
+  sis_ok ctx (sis_history csix).
+Proof.
+  unfold sis_target2; intros SOK; inv SOK.
+  constructor; simpl in *; intuition auto.
+Qed.
+
 Lemma sis_source_ok_sis_invariants ctx csix:
   sis_ok ctx (sis_history csix) ->
   sis_ok ctx (sis_source2 csix) ->
@@ -2448,12 +2456,32 @@ Proof.
   eapply si_ok_subst_invariants_sreg; eauto.
 Qed.
 
+Lemma sis_target_ok_sis_invariants ctx csix:
+  sis_ok ctx (sis_history csix) ->
+  sis_ok ctx (sis_target2 csix) ->
+  sis_ok ctx (sis_invariants csix).
+Proof.
+  unfold sis_target2, sis_invariants; intros SOKh SOKsrc; inv SOKsrc.
+  constructor; simpl in *; intuition auto.
+  eapply si_ok_subst_invariants_sreg; eauto.
+Qed.
+
 Lemma sis_invariants_ok_sis_source ctx csix:
   sis_ok ctx (sis_invariants csix) ->
   sis_ok ctx (sis_source2 csix).
 Proof.
   unfold sis_source2; intros SOK; inv SOK.
   constructor; simpl in *; intuition auto.
+Qed.
+
+Lemma sis_invariants_ok_sis_target ctx csix:
+  sis_ok ctx (sis_invariants csix) ->
+  sis_ok ctx (sis_target2 csix).
+Proof.
+  unfold sis_target2; intros SOK; inv SOK.
+  constructor; simpl in *; intuition auto.
+  intros r sv; autodestruct; intros GETR HINV; inv HINV.
+  eapply OK_SREG; rewrite GETR; reflexivity.
 Qed.
 
 (* TODO move this *)
@@ -2507,13 +2535,15 @@ Lemma sis_invariants_refines ctx (csix: invariants) hrsH:
   (SIM: si_mode hrsH = false),
   ris_refines ctx hrsHG (sis_invariants csix)
   /\ ris_smem hrsHG = fSinit
-  /\ ris_input_init hrsHG = true.
+  /\ ris_input_init hrsHG = true
+  /\ incl (ok_rsval hrsH) (ok_rsval hrsHG)
+  /\ (forall r, (ris_sreg hrsHG) ! r = None <-> (glue csix r) = None).
 Proof.
   wlp_xsimplify ltac:(eauto with wlp).
   apply exec_seq_imp_preserv_rinit in Hexta as RINIT'; simpl in RINIT'; auto.
   apply exec_seq_imp_preserv_smem in Hexta as MEM_EQ'.
   apply exec_seq_imp_incl in Hexta as INCL.
-  intros; split; [| split ].
+  intros; split; [| repeat split; auto ].
   2: rewrite <- MEM_EQ'; assumption.
   2: rewrite <- RINIT'; assumption.
   inversion RR. unfold sis_invariants, sis_history in *.
@@ -2543,82 +2573,70 @@ Proof.
     + apply ris_ok_set_sreg in ROK; inv ROK.
       eapply (exec_seq_imp_reg_subst_SI (aseq csix) hrsH hrsH); eauto with sempty.
     + unfold sis_history, tr_sis, siof, si_apply; simpl; rewrite GETR; auto.
+  - destruct (glue csix r) eqn:CONTRA; auto.
+    revert CONTRA; unfold siof, si_apply; simpl.
+    wlp_exploit build_alive_imp_nofail.
+  - destruct (exta0!r) eqn:CONTRA; auto.
+    revert CONTRA; unfold siof, si_apply; simpl.
+    wlp_exploit build_alive_imp_nofail.
 Qed.
 
 Lemma sis_source_refines ctx csix hrsH hrsHG
   (RR1: ris_refines ctx hrsH (sis_history csix))
   (RR2: ris_refines ctx hrsHG (sis_invariants csix))
-  (MEM_EQ: ris_smem hrsHG = fSinit)
+  (MEM_EQ1: ris_smem hrsHG = fSinit)
+  (MEM_EQ2: ris_smem hrsHG = ris_smem hrsH)
+  (RINIT_EQ: ris_input_init hrsHG = ris_input_init hrsH)
+  (INCL: incl (ok_rsval hrsH) (ok_rsval hrsHG))
   :ris_refines ctx (ris_sreg_set hrsHG (ris_sreg hrsH)) (sis_source2 csix).
 Proof.
   unfold sis_history, sis_invariants, sis_source2.
   inversion RR1; inversion RR2; constructor; simpl in *.
+  (* TODO Use Hints for this part? *)
   - split; intros OK; inversion OK.
     + apply sis_source_ok_sis_history in OK as SOKh.
       apply sis_source_ok_sis_invariants in OK as SOKinvs; auto.
       apply OK_EQUIV0 in SOKinvs. apply ris_ok_set_sreg; assumption.
     + apply ris_ok_set_sreg in OK. apply OK_EQUIV0 in OK.
       apply sis_invariants_ok_sis_source; auto.
-Admitted.
-
-Lemma ris_sis_target_refines_G ctx (csix: invariants) hrsH:
-  WHEN tr_hrs_single hrsH (glue csix) ~> hrsHG THEN forall
-  (RR: ris_refines ctx hrsH (sis_target {| history := history csix; glue := csi_empty |}))
-  (RINIT: ris_input_init hrsH = false)
-  (REMPTY: ris_sreg hrsH = PTree.empty sval)
-  (MEM_EQ: ris_smem hrsH = fSinit)
-  (SIM: si_mode hrsH = false),
-  ris_refines ctx hrsHG (sis_target csix)
-  /\ ris_input_init hrsHG = false.
-Proof.
-  wlp_simplify;
-  eapply exec_seq_imp_preserv_rinit in Hexta as RINIT'; simpl in RINIT'; auto.
-  2: rewrite <- RINIT'; assumption.
-  apply exec_seq_imp_preserv_smem in Hexta as MEM_EQ'.
-  apply exec_seq_imp_incl in Hexta as INCL.
-  inversion RR.
-  constructor; simpl in *; auto.
-  - split; intros OK; inversion OK.
-    + 
-Admitted. (*
-      (*apply sis_ok_sis_target_only_H in OK as SOK_H. apply OK_EQUIV in SOK_H as ROK.*)
-      constructor; simpl in *; [ rewrite <- MEM_EQ', MEM_EQ |]; auto. intros sv HIN.
-      destruct OK_PRE as (SIOK_H & SIOK_G).
-      destruct (in_dec sveq_dec sv (ok_rsval hrsH)); [ inv ROK; eauto |].
-
-      wlp_exploit exec_seq_imp_in.
-      unfold si_ok_subst; simpl.
-      admit. admit.
-      * simpl; intros (sv' & ESVEQ & HIN'); rewrite ESVEQ; eauto.
-        apply OK_SREG0.
-        revert OK_SREG; unfold sreg_ok, siof, si_apply; simpl.
-        intros.
-        apply SIOK_G in HIN'.
-        revert OK_SREG; unfold siof, si_apply; simpl.
-        eapply SIOK_H.
-      * unfold si_ok_subst; simpl; intros.
-        apply SIOK_G in H.
-        rewrite <- sv_subst_ext_equiv; auto.
-      * simpl; intros (sv' & ESVEQ & HIN'); rewrite ESVEQ; eauto.
-    + assert (ROK: ris_ok ctx hrsH) by
-      (inv OK; constructor; auto; rewrite MEM_EQ; simpl; congruence).
-      apply OK_EQUIV in ROK as SOK; inversion SOK.
-      destruct OK_PRE as (SIOK_H & SIOK_G).
-      repeat constructor; auto; simpl in *; try congruence.
-      assert (OK_SUBST: si_ok_subst (sis_target {| history := history csix; glue := csi_empty |})
-        (exec_seq (aseq csix) si_empty) ctx).
-      { eapply exec_seq_imp_si_ok_subst_SI; eauto. all: admit. }
-      unfold si_ok_subst in OK_SUBST; simpl in OK_SUBST.
-         apply OK_SUBST.
-  - rewrite <- MEM_EQ', MEM_EQ; simpl; congruence.
-  - intros ROK; apply ris_sreg_set_incl_ok in ROK; auto.
-    intros; rewrite <- ALIVE_EQ; auto; unfold ris_sreg_set, ris_sreg_get; simpl.
-    rewrite <- RINIT'; reflexivity.
-  - intros ROK; apply ris_sreg_set_incl_ok in ROK; auto.
-    intros; rewrite <- REG_EQ; auto; unfold ris_sreg_set, ris_sreg_get; simpl.
-    rewrite <- RINIT'; reflexivity.
+  - rewrite MEM_EQ1; simpl; congruence.
+  - intros ROK r; unfold ris_sreg_set, ris_sreg_get in *; simpl in *.
+    apply ris_sreg_set_incl_ok with (ris':=hrsH) in ROK; auto.
+    rewrite RINIT_EQ, ALIVE_EQ; auto. reflexivity.
+  - intros ROK r; unfold ris_sreg_set, ris_sreg_get in *; simpl in *.
+    apply ris_sreg_set_incl_ok with (ris':=hrsH) in ROK; auto.
+    rewrite RINIT_EQ, REG_EQ; auto.
 Qed.
- *)
+
+Lemma sis_target_refines ctx csix hrsH hrsHG
+  (RR1: ris_refines ctx hrsH (sis_history csix))
+  (RR2: ris_refines ctx hrsHG (sis_invariants csix))
+  (MEM_EQ1: ris_smem hrsHG = fSinit)
+  (MEM_EQ2: ris_smem hrsHG = ris_smem hrsH)
+  (RINIT_EQ: ris_input_init hrsHG = ris_input_init hrsH)
+  (INCL: incl (ok_rsval hrsH) (ok_rsval hrsHG))
+  (GLUE_ALIVE: forall r, (ris_sreg hrsHG) ! r = None <-> (glue csix r) = None)
+  :ris_refines ctx (ris_input_false hrsHG) (sis_target2 csix).
+Proof.
+  unfold sis_history, sis_invariants, sis_source2.
+  inversion RR1; inversion RR2; constructor; simpl in *.
+  (* TODO Use Hints for this part? *)
+  - split; intros OK; inversion OK.
+    + apply sis_target_ok_sis_history in OK as SOKh.
+      apply sis_target_ok_sis_invariants in OK as SOKinvs; auto.
+      apply OK_EQUIV0 in SOKinvs. rewrite <- ris_input_false_ok; assumption.
+    + apply ris_input_false_ok in OK. apply OK_EQUIV0 in OK.
+      apply sis_invariants_ok_sis_target; auto.
+  - rewrite MEM_EQ1; simpl; congruence.
+  - intros ROK r; unfold ris_sreg_set, ris_sreg_get in *; simpl in *.
+    apply ris_input_false_ok in ROK; auto. split; repeat autodestruct;
+    rewrite GLUE_ALIVE || rewrite <- GLUE_ALIVE; congruence.
+  - intros ROK r; unfold ris_sreg_set, ris_sreg_get in *; simpl in *.
+    apply ris_input_false_ok in ROK; auto. repeat autodestruct.
+    2,3: rewrite GLUE_ALIVE || rewrite <- GLUE_ALIVE; congruence.
+    intros CSIR GETR; specialize (REG_EQ0 ROK r).
+    rewrite CSIR, GETR in REG_EQ0; auto.
+Qed.
 
 (** Grouping together properties about the consistency of invariants application. *)
 Record tr_hrs_coherent ctx (hrs: ristate) (sis: sistate) (si: fpasv) : Prop := {
@@ -3420,11 +3438,12 @@ Proof.
   exploit sis_history_refines; eauto; wlp_simplify;
   intros (REF_H & RINIT_H & MEM_EQ_H & SIM_H).
   eapply sis_invariants_refines in Hexta3 as REF_INVS; wlp_simplify.
-  exploit REF_INVS; eauto; clear REF_INVS; intros (REF_INVS & MEM_EQ_INVS & RINIT_INVS).
-  exploit sis_source_refines; eauto; wlp_simplify; intros REF_SRC.
-  assert (RST1E: rst_refines true (bcctx1 ctx) exta4 stE) by
+  exploit REF_INVS; eauto; clear REF_INVS;
+  intros (REF_INVS & MEM_EQ_INVS & RINIT_INVS & INCL_INVS & GLUE_ALIVE).
+  assert (MEM_EQ_H_INV: ris_smem exta2 = ris_smem exta3) by (rewrite MEM_EQ_H, MEM_EQ_INVS; auto).
+  exploit sis_source_refines; eauto; wlp_simplify.
+  intros REF_SRC. assert (RST1E: rst_refines true (bcctx1 ctx) exta4 stE) by
   (eapply hrexec_correct1; eauto; wlp_simplify).
-Admitted. (*
   eapply tr_hstate_correct with (ctx2:=bcctx1 ctx) in Hexta6; eauto; wlp_simplify.
   2: unfold ctx_switch_prop; left; reflexivity.
   eapply tr_hstate_correct with (ctx2:=bcctx2 ctx) in Hexta7; eauto; wlp_simplify.
@@ -3438,16 +3457,14 @@ Admitted. (*
            unfold match_sexec_live, symb_exec_ok, match_sexec_target in H2.
            exploit (H2 sis1EH sfv1E); eauto.
            intros (sis1E' & sfv1E' & SOUT1E' & BF & SSIMU & _).
-           replace ((sexec (entry ibf1) (sis_source (gm pc)))) with stE in SOUT1E by auto.
+           replace ((sexec (entry ibf1) (sis_source2 (gm pc)))) with stE in SOUT1E by auto.
            rewrite SOUT1E in SOUT1E'. inv SOUT1E'. assumption. }
   exists sis1EG; exists sfv1E; split; auto.
   eapply rst_simu_correct; unfold symb_exec_ok; simplify_ctx; intuition eauto.
-  exploit ris_sis_target_refines_H; eauto; wlp_simplify;
-  intros (REF_TGT_H & SMEM_TGT_H & SIM_TGT_H).
-  eapply ris_sis_target_refines_G in Hexta3; wlp_simplify.
-  exploit Hexta3; eauto. intros (REF_TGT_G & RINIT_TGT_G).
   eapply hrexec_correct2; eauto; wlp_simplify.
-     Qed.*)
+  eapply (sis_target_refines (bcctx2 ctx) (gm pc) exta2 exta3); eauto.
+  1,2: apply ris_refines_preserved; auto.
+Qed.
 Global Opaque simu_check_single.
 Local Hint Resolve simu_check_single_correct: wlp.
 
