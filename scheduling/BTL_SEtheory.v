@@ -2204,6 +2204,21 @@ Qed.
 Definition sis_invariants csix :=
   let sis_H := sis_history csix in tr_sis sis_H (glue csix) true.
 
+(* TODO move and re-organize lemmas about ok_subst *)
+Lemma si_ok_subst_invariants_sreg ctx csix:
+  sis_ok ctx (sis_history csix) ->
+  si_ok_subst (sis_history csix) (exec_seq (aseq (glue csix)) si_empty) ctx ->
+  sreg_ok ctx (sis_invariants csix).
+Proof.
+  unfold sis_invariants, sis_history; simpl.
+  intros SOK OK_SUBST r sv; autodestruct; intros GETR HINV; inv HINV; simpl; try congruence.
+  inv SOK; destruct (is_input_dec s) as [X|X]; eauto.
+  * inv X; simpl; autodestruct; simpl; try congruence.
+    intros; eapply OK_SREG0. unfold tr_sis; simpl.
+    erewrite EQ; reflexivity.
+  * exploit si_wf; eauto.
+Qed.
+
 Program Definition sis_source2 csix :=
   let sis_H := sis_history csix in
   let sis_HG := sis_invariants csix in
