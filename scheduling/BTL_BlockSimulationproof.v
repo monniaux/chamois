@@ -249,7 +249,7 @@ Proof.
 Qed.
 
 Lemma trss_ok_nofail sis si
-  (TRSOK : sis_ok (bcctx1 ctx) (tr_sis sis si))
+  (TRSOK : sis_ok (bcctx1 ctx) (tr_sis sis si false))
   : tr_sis_ok (bcctx1 ctx) sis si.
 Proof.
   unfold tr_sis_ok.
@@ -263,8 +263,8 @@ Local Hint Resolve test_clobberable_correct test_csifreem_correct trss_ok_nofail
 Lemma match_sexec_redundant_final_correct (sisE: sistate) si sfv rs m
   (LIVEOK : forall r : reg, True -> build_frame sisE r)
   (SIS : sem_sistate (bcctx1 ctx) sisE rs m)
-  (SER : match_sexec_redundant (bcctx1 ctx) (Sfinal (tr_sis sisE si) sfv) sisE)
-  (TRSOKH : sis_ok (bcctx1 ctx) (tr_sis sisE si))
+  (SER : match_sexec_redundant (bcctx1 ctx) (Sfinal (tr_sis sisE si false) sfv) sisE)
+  (TRSOKH : sis_ok (bcctx1 ctx) (tr_sis sisE si false))
   : match_si {| cge := pge; csp := sp0; crs0 := rs; cm0 := m |} si rs.
 Proof.
    exploit (tr_sis_correct sisE); eauto.
@@ -455,12 +455,18 @@ Proof.
          rewrite <- eval_scondition_preserved; simpl; eauto.
 Admitted.
 
+Lemma build_frame_history csix:
+  forall r, build_frame (sis_history csix) r.
+Proof.
+  intros; unfold build_frame, sis_history; simpl; autodestruct.
+Qed.
+
 Theorem match_sexec_csi_correct stk1 stk2 ib1 ib2 sisE sfvE stEH stEI (csix: invariants) rsI sE t
-  (SOUT : get_soutcome (Bfctx f1 (bcctx1 ctx)) (sexec ib1 (sis_source csix)) = Some (sout sisE sfvE))
-  (TRSS_H: tr_sstate (bcctx1 ctx) (fun pc => history (f2.(fn_gm) pc)) (sexec ib1 (sis_source csix)) = stEH)
-  (TRSS_G: tr_sstate (bcctx2 ctx) (fun pc => glue (f2.(fn_gm) pc)) (sexec ib1 (sis_source csix)) = stEI)
+  (SOUT : get_soutcome (Bfctx f1 (bcctx1 ctx)) (sexec ib1 (sis_source2 csix)) = Some (sout sisE sfvE))
+  (TRSS_H: tr_sstate (bcctx1 ctx) (fun pc => history (f2.(fn_gm) pc)) (sexec ib1 (sis_source2 csix)) = stEH)
+  (TRSS_G: tr_sstate (bcctx2 ctx) (fun pc => glue (f2.(fn_gm) pc)) (sexec ib1 (sis_source2 csix)) = stEI)
   (SER: match_sexec_redundant (Bfctx f1 (bcctx1 ctx)) stEH sisE)
-  (SEL: match_sexec_live (Bfctx f2 (bcctx2 ctx)) stEI (sexec ib2 (sis_target csix)))
+  (SEL: match_sexec_live (Bfctx f2 (bcctx2 ctx)) stEI (sexec ib2 (sis_target2 csix)))
   (MATCHI: match_invs (bcctx1 ctx) csix rsI)
   (TRSS_OKH: trss_ok (bcctx1 ctx) stEH)
   (TRSS_OKG: trss_ok (bcctx1 ctx) stEI)
@@ -472,10 +478,11 @@ Theorem match_sexec_csi_correct stk1 stk2 ib1 ib2 sisE sfvE stEH stEI (csix: inv
     /\ match_states pge sE sIE'.
 Proof.
   unfold match_sexec_live in SEL.
-  exploit (sexec_correct (Bfctx f1 (bcctx1 ctx)) (sis_source csix)); simpl; congruence || eauto.
+  exploit (sexec_correct (Bfctx f1 (bcctx1 ctx)) (sis_source2 csix)); simpl; eauto.
   { intros; destruct MATCHI; eapply sis_source_correct; eauto. }
+  { apply build_frame_history. }
   generalize SOUT TRSS_H TRSS_G; clear SOUT TRSS_H TRSS_G.
-  generalize (sexec ib1 (sis_source csix)).
+  generalize (sexec ib1 (sis_source2 csix)).
   intros sS SOUT TRSS_H TRSS_G SEMSS.
   intros; exploit tr_sstate_correct; eauto.
   intros (sEI & SST_sEI & MS_E_EI).
@@ -510,8 +517,9 @@ Theorem iblock_step_simulation stk1 stk2 f1 f2 sp rsS rsI m ibf1 t sE pc
 Proof.
   exploit match_sexec_ok; eauto. 
   intros (ibf2 & PC' & SYMBS).
-  exploit (sexec_correct (Bfctx f1 (Bcctx pge sp rsS m)) (sis_source (fn_gm f2 pc))); simpl; congruence || eauto.
+  exploit (sexec_correct (Bfctx f1 (Bcctx pge sp rsS m)) (sis_source2 (fn_gm f2 pc))); simpl; eauto.
   { intros; destruct MATCHI; eapply sis_source_correct; eauto. }
+  { apply build_frame_history. }
   intros SEMSS. exploit sem_sstate_run; eauto.
   intros (sis & sfv & rs & m0 & SOUT & SEMSIS & TRIVFRAME & SEMSFV).
   apply sem_sis_ok in SEMSIS.

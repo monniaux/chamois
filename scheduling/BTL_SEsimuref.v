@@ -6,28 +6,13 @@ Require Import Coqlib Maps Floats.
 Require Import AST Integers Values Events Memory Globalenvs Smallstep.
 Require Import Op Registers.
 Require Import RTL BTL OptionMonad BTL_SEtheory.
-Import AliveNotation.
+Import SvalNotations.
 
 Local Open Scope option_monad_scope.
 Local Open Scope lazy_bool_scope.
 
 Local Hint Resolve OK_PRE OK_SMEM OK_SREG: core.
 Local Hint Constructors sis_ok: core.
-
-(** Notations to make lemmas more readable *)
-Notation "'sval_equiv' ctx sv1 sv2" := (eval_sval ctx sv1 = eval_sval ctx sv2)
-  (only parsing, at level 0, ctx at next level, sv1 at next level, sv2 at next level): hse.
-
-Local Open Scope hse.
-
-Notation "'osval_equiv' ctx osv1 osv2" := (eval_osv ctx osv1 = eval_osv ctx osv2)
-  (only parsing, at level 0, ctx at next level, osv1 at next level, osv2 at next level): hse.
-
-Notation "'list_sval_equiv' ctx lsv1 lsv2" := (eval_list_sval ctx lsv1 = eval_list_sval ctx lsv2)
-  (only parsing, at level 0, ctx at next level, lsv1 at next level, lsv2 at next level): hse.
-
-Notation "'smem_equiv' ctx sm1 sm2" := (eval_smem ctx sm1 = eval_smem ctx sm2)
-  (only parsing, at level 0, ctx at next level, sm1 at next level, sm2 at next level): hse.
 
 (** refinement of (symbolic) internal state and abstract operators over states *)
 

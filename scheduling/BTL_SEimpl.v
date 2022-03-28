@@ -7,13 +7,13 @@ Require Import BTL_SEsimplify.
 Require Import Impure.ImpHCons.
 Import Notations.
 Import HConsing.
+Import SvalNotations.
 
 Import ListNotations.
 Local Open Scope list_scope.
 Local Open Scope lazy_bool_scope.
 Local Open Scope option_monad_scope.
 Local Open Scope impure.
-Local Open Scope hse.
 
 Local Hint Resolve substitution_rule_si_empty: core.
 
@@ -2343,7 +2343,7 @@ Proof.
     wlp_exploit exec_seq_imp_in; eauto with sempty.
     intros (sv' & ESVEQ & HIN_SI). rewrite ESVEQ.
     intros CONTRA; eapply PRE2; eauto.
-  - assert (SIOK: si_ok (history csix) ctx).
+  - assert (SIOK: si_ok ctx (history csix)).
     { apply si_ok_subst_sis_empty_si_ok.
       eapply exec_seq_imp_si_ok_subst_SI; eauto with sempty. }
     repeat constructor; auto; simpl; try congruence.
@@ -2367,7 +2367,7 @@ Proof.
     + unfold si_ok_subst; intros; autorewrite with sempty; apply OK_PRE; auto.
     + intros (sv' & ESVEQ & HIN_SI). rewrite ESVEQ.
       autorewrite with sempty; apply OK_PRE; auto.
-  - assert (SIOK: si_ok (history csix) ctx).
+  - assert (SIOK: si_ok ctx (history csix)).
     { apply si_ok_subst_sis_empty_si_ok.
       eapply exec_seq_imp_si_ok_subst_SI; eauto with sempty. }
     repeat constructor; auto; simpl; try congruence.
