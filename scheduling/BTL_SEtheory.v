@@ -2450,7 +2450,50 @@ Proof.
     + intros; inv H0. exists s; split; auto.
 Qed.
 
-Lemma match_sreg_union_si (lcsi: list csasv): forall
+Definition ctx_switch_prop ctx1 ctx2 :=
+  ctx1 = ctx2 \/ (exists ctx, (ctx1 = bcctx1 ctx) /\ (ctx2 = bcctx2 ctx)).
+
+Ltac destruct_ctx_sw hctx := destruct hctx as [CTXEQ|[ctx [HCTX1 HCTX2]]]; subst; auto.
+
+Lemma match_sreg_union_si_H (lcsi: list csasv): forall
+  ctx1 ctx2 sis rs m csi (si: fpasv)
+  (HCTX: ctx2 = {| cge := cge ctx1; csp := csp ctx1; crs0 := rs; cm0 := m |})
+  (HIN: In csi lcsi)
+  (UNION: union_si ctx1 sis lcsi = Some si)
+  (SIS: sem_sistate ctx1 sis rs m)
+  (LIVEOK: forall r : reg, build_frame sis r)
+  (MATCH: match_sreg ctx2 si rs),
+  match_sreg ctx2 csi rs.
+Proof.
+  induction lcsi; simpl; try contradiction.
+  intros; intros r1 sv1 CSIR; remember SIS as SIS'; clear HeqSIS'.
+  destruct SIS' as (PRE & SMEM & MATCH2).
+  destruct HIN; subst; revert UNION; autodestruct;
+  intros UNION UNION2; apply fpa_reg_union2_si in UNION2; unfold si_apply in *.
+  - destruct_sir (si r1).
+    exploit PTree.gcombine_mostdef_ok; eauto.
+    unfold PTree.f_mostdef, most_defined_sv. rewrite CSIR. autodestruct.
+    + unfold symbolic_eq. repeat autodestruct; intros;
+      [ destruct (Val.eq _ _) |]; subst; inv EQ; inv H;
+      erewrite sv_subst_correct in *; eauto.
+      2,3,5,6: unfold eval_osv; intros; autodestruct; eauto.
+      all: rewrite <- MATCH. 2,4: eauto.
+      all: rewrite EQ0; try rewrite EQ1; try rewrite H1; reflexivity.
+    + intros; inv H; eauto.
+  - exploit IHlcsi; eauto.
+    + intros r2 sv2 FR. destruct_sir (si r2).
+      exploit PTree.gcombine_mostdef_ok; eauto.
+      unfold PTree.f_mostdef, most_defined_sv. rewrite FR. autodestruct.
+      * unfold symbolic_eq. repeat autodestruct.
+        -- intros; destruct (Val.eq _ _); subst; inv EQ; inv H0.
+           erewrite MATCH; eauto.
+        -- intros; inv H0.
+           erewrite MATCH; eauto.
+      * intros; inv H0.
+        erewrite MATCH; eauto.
+Qed.
+
+Lemma match_sreg_union_si_G (lcsi: list csasv): forall
   ctx1 ctx2 sis rs rs0 m m0 pge tpge sp0 csi (si: fpasv) symbols_preserved_rev
   (HCTX1: ctx1 = {| sge1 := pge; sge2 := tpge; sge_match := symbols_preserved_rev;
                     ssp := sp0;  srs0 := rs0;  sm0 := m0 |})

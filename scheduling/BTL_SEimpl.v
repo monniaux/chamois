@@ -2690,7 +2690,6 @@ Definition ctx_switch_prop ctx1 ctx2 :=
 
 Ltac destruct_ctx_sw hctx := destruct hctx as [CTXEQ|[ctx [HCTX1 HCTX2]]]; subst; auto.
 
-
 Lemma tr_hrs_coherent_csi_si_empty ctx hrs sis:
   tr_hrs_coherent ctx hrs sis csi_empty ->
   tr_hrs_coherent ctx hrs sis si_empty.

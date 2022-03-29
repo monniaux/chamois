@@ -420,27 +420,29 @@ Proof.
           eapply matchinvs_update_m; eauto;
           econstructor; eauto. }
     + (* sjumptable *)
+      rename H2 into UNION_G.
+      revert H3; autodestruct; intros UNION_H SOUT_H; inv SOUT_H; simpl in *.
+      rewrite UNION_H in SER. exploit match_sexec_redundant_final_correct; eauto; intros MATCH_H.
       exploit (tr_sis_correct sisE f (bcctx1 ctx)); eauto.
-      intros (SEM & MATCH).
+      intros (SEM_G & MATCH_G).
       eexists; split.
       * eapply sem_Sfinal with (rs:=(eval_subst_si (bcctx1 ctx) sisE f)); simpl; eauto.
         -- eapply sem_sistate_preserved; eauto.
         -- intros r (pc0 & LIST_IN & FRAME).
            unfold build_frame in *; autodestruct; intros SIR _.
            destruct (fn_gm f2 pc0 r) eqn:EQFR; try congruence.
-           exploit fpa_reg_union_si; eauto; [ eapply inmap_eq; eauto |].
-           intros (sv' & CONTRA & _); congruence.
-        -- econstructor; eauto. simpl. erewrite <- eval_sval_preserved; eauto.
-      * simpl in *; destruct MATCH as (MATCH_In & MATCH).
-        apply list_nth_z_in in H0.
-        econstructor; eauto.
-        split; [| econstructor ].
-        -- generalize H3; clear H3; autodestruct; simpl; intros UH H3; inv H3.
-           admit.
-        -- intros sv0 HIN. specialize (MATCH_In sv0).
-           apply MATCH_In. exploit fpa_ok_union_si; eauto.
+           eapply fpa_reg_union_si in UNION_G; eauto; [ destruct UNION_G as (sv' & CONTRA & _); congruence |].
            eapply inmap_eq; eauto.
-        -- eapply (match_sreg_union_si
+        -- econstructor; eauto. simpl. erewrite <- eval_sval_preserved; eauto.
+      * simpl in *; destruct MATCH_H as (SIOKh & MSREGh); destruct MATCH_G as (SIOKg & MSREGg).
+        apply list_nth_z_in in H0. 
+        repeat (econstructor; eauto).
+        -- intros sv0 HIN. eapply SIOKh; eapply fpa_ok_union_si in UNION_H; eauto.
+           eapply inmap_eq; eauto.
+        -- eapply match_sreg_union_si_H; eauto; [ simpl; reflexivity | eapply inmap_eq; eauto ].
+        -- intros sv0 HIN. eapply SIOKg; eapply fpa_ok_union_si in UNION_G; eauto.
+           eapply inmap_eq; eauto.
+        -- eapply (match_sreg_union_si_G
                     (map (fun pc : positive => glue (fn_gm f2 pc)) tbl)
                     ctx _ _ _ rs0 _ m0 _ _ sp0 _ _ symbols_preserved_rev); eauto.
            eapply inmap_eq; eauto.
@@ -453,7 +455,7 @@ Proof.
     intros (sEI & SST_SO & MS_SO); eexists; split; eauto.
     all: eapply sem_Scond with (b:=b); rewrite EQB; simpl; eauto;
          rewrite <- eval_scondition_preserved; simpl; eauto.
-Admitted.
+Qed.
 
 Lemma build_frame_history csix:
   forall r, build_frame (sis_history csix) r.
