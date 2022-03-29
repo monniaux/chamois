@@ -1935,6 +1935,18 @@ Proof.
   - autodestruct. intros; eapply op_valid_pointer_eq; eauto.
 Qed.
 
+(* Unused but good to know... *)
+Lemma sv_subst_ext_equiv sv: forall sm sis,
+  sv_subst sm (fun r => Some (ext sis r)) sv = sv_subst sm sis sv.
+Proof.
+  induction sv using sval_mut
+  with (P0 := fun lsv => forall sm sis, lsv_subst sm (fun r => Some (ext sis r)) lsv =
+          lsv_subst sm sis lsv)
+       (P1 := fun sm => forall sm0 sis, sm_subst sm0 (fun r => Some (ext sis r)) sm =
+          sm_subst sm0 sis sm); simpl; auto.
+  all: intros; rewrite IHsv; try rewrite IHsv0; try rewrite IHsv1; auto.
+Qed.
+
 (** we build the regset obtained by evaluating in [ctx] the result of [sis] on [si] *) 
 Definition eval_subst_si ctx (sis:sistate) := eval_map_sreg ctx (sv_subst sis.(sis_smem) sis).
 
@@ -2003,9 +2015,48 @@ Proof.
 Qed.
 Global Hint Resolve si_ok_empty si_ok_subst_empty si_ok_subst_sis_empty_si_ok: sempty.
 
+Lemma si_ok_subst_hd lseq: forall ctx r sv (si: fpasv) sis
+  (OK_SUBST: si_ok_subst sis (exec_seq lseq (si_set r sv si)) ctx),
+  si_ok_subst sis (si_set r sv si) ctx.
+Proof.
+  induction lseq; simpl; auto; intros until sis.
+  autodestruct; intros; subst.
+  apply IHlseq in OK_SUBST.
+  intros sv' HIN; eapply OK_SUBST.
+  unfold si_set, si_apply; simpl; auto.
+Qed.
+
 (** [ir_subst] with the actual substitution using [si] *)
 Definition ir_subst_si (sis: sistate) (si: fpasv) (ir: ireg): option sval :=
   if ir.(force_input) then sis ir else Some (sv_subst (sis_smem sis) sis (ext si ir)).
+
+(** More lemmas about [lmap_sv] and [ir_subst_si] *)
+
+Lemma lsv_subst_sis_empty args: forall ctx si,
+  list_sval_equiv ctx (lsv_subst (sis_smem sis_empty) sis_empty (lsvof (ext si) args))
+    (lsvof (ext si) args).
+Proof.
+  induction args; simpl; auto; intros until si.
+  rewrite IHargs. unfold ir_subst; destruct (force_input a) eqn:FINPUT.
+  - simpl; reflexivity.
+  - autorewrite with sempty using reflexivity.
+Qed.
+Global Hint Resolve lsv_subst_sis_empty: sempty.
+Hint Rewrite lsv_subst_sis_empty: sempty.
+
+Lemma lmap_sv_lsv_subst args: forall ctx l (si: fpasv) sis,
+  lmap_sv (ir_subst_si sis si) args = Some l ->
+  list_sval_equiv ctx (lsv_subst (sis_smem sis) sis (lsvof (ext si) args)) l.
+Proof.
+  induction args; simpl.
+  - intros; inv H; simpl; reflexivity.
+  - intros until sis.
+    unfold ir_subst_si at 1; unfold ir_subst.
+    autodestruct; simpl.
+    + do 2 autodestruct; intros LMAP SIR FINPUT HINV; inv HINV.
+      erewrite IHargs; simpl; eauto.
+    + autodestruct; intros LMAP FINPUT HINV; inv HINV. erewrite IHargs; simpl; eauto.
+Qed.
 
 Lemma lmap_sv_input_subst args: forall (sis: sistate) (si: fpasv),
   lmap_sv sis args =
@@ -2014,6 +2065,21 @@ Proof.
   induction args; intros; simpl; auto.
   unfold input, ir_subst_si in *; simpl.
   autodestruct. erewrite IHargs; auto.
+Qed.
+
+Lemma eval_lmap_sv_input_nofail (lr: list reg): forall ctx sis si lsv
+  (SOK: sis_ok ctx sis)
+  (LMAP: lmap_sv (ir_subst_si sis si) (ir_input_of lr) = Some lsv),
+  eval_list_sval ctx lsv = None -> False.
+Proof.
+  induction lr.
+  - simpl; intros; try_simplify_someHyps.
+  - intros; simplify_option.
+    generalize H; clear H; repeat autodestruct; intros.
+    + eapply IHlr; eauto.
+    + inv SOK. generalize EQ1; clear EQ1 H.
+      unfold ir_subst_si; simpl.
+      intros; eapply OK_SREG0 in EQ; eauto.
 Qed.
 
 (** Transfer an internal state by applying the invariant and updating the pre-condition. 
@@ -2115,6 +2181,14 @@ Qed.
 Definition sis_invariants csix :=
   let sis_H := sis_history csix in tr_sis sis_H (glue csix) true.
 
+Lemma sis_invariants_ok_sis_history ctx csix:
+  sis_ok ctx (sis_invariants csix) ->
+  sis_ok ctx (sis_history csix).
+Proof.
+  unfold tr_sis, sis_history; intros SOK; inv SOK.
+  constructor; simpl in *; intuition auto.
+Qed.
+
 (** A specialized version of the [si_ok_sreg] lemma with invariants substitution. *)
 Lemma si_ok_subst_invariants_sreg ctx csix:
   sis_ok ctx (sis_history csix) ->
@@ -2137,6 +2211,32 @@ Program Definition sis_source csix :=
 Next Obligation.
   split; unfold sreg_ok; intros ((_ & H1 & H2) & H3 & H4); repeat split; intros.
   all: erewrite <- eval_sval_preserved || erewrite eval_sval_preserved; eauto.
+Qed.
+
+Lemma sis_source_ok_sis_history ctx csix:
+  sis_ok ctx (sis_source csix) ->
+  sis_ok ctx (sis_history csix).
+Proof.
+  unfold sis_source; intros SOK; inv SOK.
+  constructor; simpl in *; intuition auto.
+Qed.
+
+Lemma sis_source_ok_sis_invariants ctx csix:
+  sis_ok ctx (sis_history csix) ->
+  sis_ok ctx (sis_source csix) ->
+  sis_ok ctx (sis_invariants csix).
+Proof.
+  unfold sis_source, sis_invariants; intros SOKh SOKsrc; inv SOKsrc.
+  constructor; simpl in *; intuition auto.
+  eapply si_ok_subst_invariants_sreg; eauto.
+Qed.
+
+Lemma sis_invariants_ok_sis_source ctx csix:
+  sis_ok ctx (sis_invariants csix) ->
+  sis_ok ctx (sis_source csix).
+Proof.
+  unfold sis_source; intros SOK; inv SOK.
+  constructor; simpl in *; intuition auto.
 Qed.
 
 Lemma sis_source_correct csix ctx:
@@ -2167,6 +2267,34 @@ Program Definition sis_target csix :=
 Next Obligation.
   split; unfold sreg_ok; intros ((_ & H1 & H2) & H3 & H4); repeat split; intros.
   all: erewrite <- eval_sval_preserved || erewrite eval_sval_preserved; eauto.
+Qed.
+
+Lemma sis_target_ok_sis_history ctx csix:
+  sis_ok ctx (sis_target csix) ->
+  sis_ok ctx (sis_history csix).
+Proof.
+  unfold sis_target; intros SOK; inv SOK.
+  constructor; simpl in *; intuition auto.
+Qed.
+
+Lemma sis_target_ok_sis_invariants ctx csix:
+  sis_ok ctx (sis_history csix) ->
+  sis_ok ctx (sis_target csix) ->
+  sis_ok ctx (sis_invariants csix).
+Proof.
+  unfold sis_target, sis_invariants; intros SOKh SOKsrc; inv SOKsrc.
+  constructor; simpl in *; intuition auto.
+  eapply si_ok_subst_invariants_sreg; eauto.
+Qed.
+
+Lemma sis_invariants_ok_sis_target ctx csix:
+  sis_ok ctx (sis_invariants csix) ->
+  sis_ok ctx (sis_target csix).
+Proof.
+  unfold sis_target; intros SOK; inv SOK.
+  constructor; simpl in *; intuition auto.
+  intros r sv; autodestruct; intros GETR HINV; inv HINV.
+  eapply OK_SREG0; rewrite GETR; reflexivity.
 Qed.
 
 Lemma sis_target_correct ctx csix rs:
@@ -2258,6 +2386,20 @@ Fixpoint union_si (ctx: iblock_common_context) sis (lcsi: list csasv): option fp
       SOME si2 <- union_si ctx sis l IN
       union2_si ctx sis (siof csi) si2
   end.
+
+Lemma union_si_single: forall ctx sis csi si,
+  union_si ctx sis [csi] = Some si ->
+  fpa_eq (siof csi) si.
+Proof.
+  unfold siof; intros.
+  simpl in H; unfold union2_si in H.
+  destruct (union2_si_gen ctx sis csi si_empty); simpl in *; subst.
+  rewrite PTree.gcombine_mostdef_only_l in y.
+  rewrite app_nil_r in y. destruct y; simpl in *.
+  constructor; simpl.
+  - split; intros; rewrite <- H || rewrite H; auto.
+  - inv H0; reflexivity.
+Qed.
 
 Lemma fpa_ok_union_si (lcsi: list csasv): forall ctx sis csi sv si,
   In csi lcsi -> 

@@ -110,6 +110,27 @@ Proof.
   split; intros H; inv H; econstructor; eauto.
 Qed.
 
+Lemma ris_ok_set_sreg ctx hrs sreg:
+  ris_ok ctx hrs <-> ris_ok ctx (ris_sreg_set hrs sreg).
+Proof.
+  split; intro OK; inv OK; econstructor; auto.
+Qed.
+
+Lemma ris_sreg_set_incl_ok ctx ris ris' sreg:
+  ris_smem ris = ris_smem ris' ->
+  incl (ok_rsval ris') (ok_rsval ris) ->
+  ris_ok ctx (ris_sreg_set ris sreg) ->
+  ris_ok ctx ris'.
+Proof.
+  intros MEM_EQ INCL ROK; inv ROK; constructor; [ rewrite <- MEM_EQ |]; auto.
+Qed.
+
+Lemma ris_input_false_ok ctx ris:
+  ris_ok ctx ris <-> ris_ok ctx (ris_input_false ris).
+Proof.
+  split; intros ROK; inv ROK; constructor; auto.
+Qed.
+
 Ltac simplify_ctx :=
   try erewrite <- !sis_ok_preserved in *;
   try erewrite <- !ris_ok_preserved in *;
@@ -828,8 +849,16 @@ Definition root_sapply (rsv: root_op) (lir: list ireg) (sis: sistate) si: option
   | Rop op => Some (fSop op lsv)
   | Rload trap chunk addr => Some (fSload sm trap chunk addr lsv)
   end.
-
 Coercion root_sapply: root_op >-> Funclass.
+
+Lemma root_sapply_rop_subst ctx (rop: root_op) args sis si sv
+  (RSV: rop args sis si = Some sv)
+  :sval_equiv ctx sv (sv_subst (sis_smem sis) sis (rop_subst (ext si) rop args)).
+Proof.
+  revert RSV; unfold root_sapply, rop_subst.
+  repeat autodestruct; intros ROP LMAP HINV; inv HINV; simpl;
+  erewrite lmap_sv_lsv_subst; auto.
+Qed.
 
 Definition root_rapply (rsv: root_op) (lir: list ireg) (ris ris_old: ristate): option sval :=
   SOME lsv <- ris_lir_get ris ris_old lir IN
