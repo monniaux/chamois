@@ -2984,11 +2984,17 @@ Proof.
 Qed.
 Local Hint Resolve PTree_incl_check_correct: wlp.
 
-Definition hrs_simu_check (hrs1 hrs2: ristate) : ?? unit :=
+Definition hrs_simu_check (light_check: bool) (hrs1 hrs2: ristate) : ?? unit :=
   DEBUG("? hrs_simu_check");;
   phys_check (ris_smem hrs1) (ris_smem hrs2) "hrs_simu_check: ris_smem sets aren't equiv";;
-  phys_check (ris_input_init hrs1) (ris_input_init hrs2) "hrs_simu_check: ris_input_init bools aren't equiv";;
-  phys_check (ris_input_init hrs2) false "hrs_simu_check: ris_input_init bools aren't false";;
+  (if light_check then (
+    phys_check (ris_input_init hrs1) false
+      "hrs_simu_check (light): hrs1.(ris_input_init) bool isn't false")
+  else (
+    phys_check (ris_input_init hrs1) (ris_input_init hrs2)
+      "hrs_simu_check (hard): ris_input_init bools aren't equiv";;
+    phys_check (ris_input_init hrs2) false
+      "hrs_simu_check: ris_input_init bools aren't false"));;
   PTree_incl_check (ris_sreg hrs1) (ris_sreg hrs2);;
   Sets.assert_list_incl mk_hash_params (ok_rsval hrs2) (ok_rsval hrs1);;
   DEBUG("=> hrs_simu_check: OK").
@@ -3011,9 +3017,9 @@ Proof.
 Qed.
 Local Hint Resolve regset_elements_in: core.
 
-Lemma hrs_simu_check_correct hrs1 hrs2:
-  WHEN hrs_simu_check hrs1 hrs2 ~> _ THEN
-  ris_simu hrs1 hrs2.
+Lemma hrs_simu_check_light_correct hrs1 hrs2:
+  WHEN hrs_simu_check true hrs1 hrs2 ~> _ THEN
+  ris_simu true hrs1 hrs2.
 Proof.
   wlp_simplify; constructor; auto.
   intros r ALIVE; unfold ris_sreg_get in *.
@@ -3021,7 +3027,18 @@ Proof.
   specialize H with r; destruct H;
   try congruence.
 Qed.
-Local Hint Resolve hrs_simu_check_correct: wlp.
+
+Lemma hrs_simu_check_hard_correct hrs1 hrs2:
+  WHEN hrs_simu_check false hrs1 hrs2 ~> _ THEN
+  ris_simu false hrs1 hrs2.
+Proof.
+  wlp_simplify; constructor; auto.
+  intros r ALIVE; unfold ris_sreg_get in *.
+  repeat autodestruct;
+  specialize H with r; destruct H;
+  try congruence.
+Qed.
+Local Hint Resolve hrs_simu_check_light_correct hrs_simu_check_hard_correct: wlp.
 Global Opaque hrs_simu_check.
 
 Definition svos_simu_check (svos1 svos2: sval + ident) :=
@@ -3129,24 +3146,24 @@ Qed.
 Local Hint Resolve sfval_simu_check_correct: wlp.
 Global Opaque sfval_simu_check.
 
-Fixpoint rst_simu_check (rst1 rst2: rstate) {struct rst1} :=
+Fixpoint rst_simu_check (light_check: bool) (rst1 rst2: rstate) {struct rst1} :=
   match rst1, rst2 with
   | Rfinal hrs1 sfv1, Rfinal hrs2 sfv2 =>
-      hrs_simu_check hrs1 hrs2;;
+      hrs_simu_check light_check hrs1 hrs2;;
       sfval_simu_check sfv1 sfv2
   | Rcond cond1 lsv1 rsL1 rsR1, Rcond cond2 lsv2 rsL2 rsR2 =>
       struct_check cond1 cond2 "rst_simu_check: conditions do not match";;
       phys_check lsv1 lsv2 "rst_simu_check: args do not match";;
-      rst_simu_check rsL1 rsL2;;
-      rst_simu_check rsR1 rsR2
+      rst_simu_check light_check rsL1 rsL2;;
+      rst_simu_check light_check rsR1 rsR2
   | _, _ => FAILWITH "rst_simu_check: simu_check failed"
   end.
 
-Lemma rst_simu_check_correct rst1: forall rst2,
-  WHEN rst_simu_check rst1 rst2 ~> _ THEN
-  rst_simu rst1 rst2.
+Lemma rst_simu_check_correct rst1: forall light_check rst2,
+  WHEN rst_simu_check light_check rst1 rst2 ~> _ THEN
+  rst_simu light_check rst1 rst2.
 Proof.
-  induction rst1; destruct rst2;
+  induction rst1; destruct rst2, light_check;
   wlp_simplify; constructor; auto.
 Qed.
 Local Hint Resolve rst_simu_check_correct: wlp.
@@ -3170,8 +3187,8 @@ Definition simu_check_single (f1 f2: function) (ibf1 ibf2: iblock_info) (gm: glu
   DO hst1_EH <~ tr_hstate hC_sval.(hC) hC_list_hsval.(hC) (fun pc => history (gm pc)) hst1_E;;
   DO hst1_EI <~ tr_hstate hC_sval.(hC) hC_list_hsval.(hC) (fun pc => glue (gm pc)) hst1_E;;
   (** comparing the executions *)
-  DO _ <~ rst_simu_check hst1_EH hst1_E;;
-  rst_simu_check hst1_EI hst2_IE.
+  DO _ <~ rst_simu_check true hst1_EH hst1_E;;
+  rst_simu_check false hst1_EI hst2_IE.
 
 Lemma simu_check_single_correct (f1 f2: function) (ibf1 ibf2: iblock_info) (gm: gluemap) pc:
   WHEN simu_check_single f1 f2 ibf1 ibf2 gm pc ~> _ THEN
@@ -3199,14 +3216,9 @@ Proof.
   exists st1EH; do 2 (split; auto).
   exists st1EG; do 2 (split; auto).
   exists sis1EH; exists sfv1E. split; auto.
-  split. { eapply rst_simu_correct in H2; eauto.
-           unfold match_sexec_live, symb_exec_ok, match_sexec_target in H2.
-           exploit (H2 sis1EH sfv1E); eauto.
-           intros (sis1E' & sfv1E' & SOUT1E' & BF & SSIMU & _).
-           replace ((sexec (entry ibf1) (sis_source (gm pc)))) with stE in SOUT1E by auto.
-           rewrite SOUT1E in SOUT1E'. inv SOUT1E'. assumption. }
+  split; [ eapply rst_simu_light_correct; unfold symb_exec_ok; intuition eauto |].
   exists sis1EG; exists sfv1E; split; auto.
-  eapply rst_simu_correct; unfold symb_exec_ok; simplify_ctx; intuition eauto.
+  eapply rst_simu_hard_correct; unfold symb_exec_ok; simplify_ctx; intuition eauto.
   eapply hrexec_correct2; eauto; wlp_simplify.
   eapply (sis_target_refines (bcctx2 ctx) (gm pc) exta2 exta3); eauto.
   1,2: apply ris_refines_preserved; auto.
