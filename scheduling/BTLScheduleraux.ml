@@ -32,7 +32,6 @@ let flatten_blk_basics ibf =
   (Array.of_list ibl, !last)
 
 let is_a_cb = function Bcond _ -> true | _ -> false
-
 let is_a_load = function Bload _ -> true | _ -> false
 
 module SI = Set.Make (Int)
@@ -81,7 +80,7 @@ let apply_schedule bseq olast positions =
            if SI.subset set_old set_new then
              if get_some @@ e.opt_info then
                bseq_new.(n') <- Bload (AST.TRAP, a, b, c, d, e)
-           else assert !config.has_non_trapping_loads
+             else assert !config.has_non_trapping_loads
        | _ -> ())
      bseq);
   let ibl = Array.to_list bseq_new in
@@ -253,11 +252,7 @@ let schedule_blk n ibf btl =
   if not !Clflags.option_fprepass then btl
   else
     let bseq, olast = flatten_blk_basics ibf in
-    let seqa =
-      Array.mapi
-        (fun i inst -> (inst, get_liveins inst))
-        bseq
-    in
+    let seqa = Array.mapi (fun i inst -> (inst, get_liveins inst)) bseq in
     let live_regs_entry = get_live_regs_entry seqa ibf btl in
     let refcount =
       reference_counting seqa ibf.binfo.s_output_regs ibf.binfo.typing
@@ -274,18 +269,18 @@ let schedule_blk n ibf btl =
     | None -> btl
 
 let turn_all_loads_nontrap n ibf btl =
-  if not !config.has_non_trapping_loads || not !Clflags.option_fnontrap_loads then btl
+  if (not !config.has_non_trapping_loads) || not !Clflags.option_fnontrap_loads
+  then btl
   else
     let rec traverse_rec ib =
       match ib with
       | Bseq (ib1, ib2) -> Bseq (traverse_rec ib1, traverse_rec ib2)
       | Bload (t, a, b, c, d, e) ->
-        let _opt_info =
-          match t with
-          | AST.TRAP -> Some true
-          | AST.NOTRAP -> Some false in
-        e.opt_info <- _opt_info;
-        Bload (AST.NOTRAP, a, b, c, d, e)
+          let _opt_info =
+            match t with AST.TRAP -> Some true | AST.NOTRAP -> Some false
+          in
+          e.opt_info <- _opt_info;
+          Bload (AST.NOTRAP, a, b, c, d, e)
       | _ -> ib
     in
     let ib' = traverse_rec ibf.entry in
@@ -311,13 +306,9 @@ let compute_liveins n ibf btl =
             let lives = (get_some @@ PTree.get ex btl).input_regs in
             iinfo.liveins <- Regset.union iinfo.liveins lives)
           tbl
-    | Bcond (_, _, BF (Bgoto succ, _), Bnop None, iinfo) -> (
-        match iinfo.opt_info with
-        | Some predb ->
-            assert (predb = false);
-            let lives = (get_some @@ PTree.get succ btl).input_regs in
-            iinfo.liveins <- lives
-        | None -> ())
+    | Bcond (_, _, BF (Bgoto succ, _), Bnop None, iinfo) ->
+        let lives = (get_some @@ PTree.get succ btl).input_regs in
+        iinfo.liveins <- lives
     | _ -> ()
   in
   traverse_rec ibf.entry
