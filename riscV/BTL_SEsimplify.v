@@ -312,15 +312,6 @@ Definition expanse_cbranch_fp (cnot: bool) fn_cond cmp (lfsv: list_sval) : (cond
 
 (** Target op simplifications using "fake" values *)
 
-(* TODO: pour adapter ça à la nouvelle exécution symbolique, 
-     il faudrait mieux avoir remplacer le "lsv" par un "list sval" au lieu d'un "list reg" !
-     => la vérif de liveness aurait lieu AVANT l'application de la règle de réécriture.
-     (il n'y aurait donc plus de ris_sreg_get ci-dessous).
-
-On voudrait bien un "list sval" et non pas un "list_sval" (pas de hash-consing de la liste elle-même).
-
-*)
-
 Definition target_op_simplify (op: operation) (lsv: list sval): option sval :=
   match op, lsv with
   | Ocmp (Ccomp c), sv1 :: sv2 :: nil =>
@@ -463,26 +454,27 @@ Definition target_op_simplify (op: operation) (lsv: list sval): option sval :=
   | _, _ => None
   end.
 
-(*
+Local Open Scope option_monad_scope.
+
 Definition target_cbranch_expanse (prev: ristate) (cond: condition) (args: list reg) : option (condition * list_sval) :=
   match cond, args with
-  | (Ccomp c), (sv1 :: sv2 :: nil) =>
+  | (Ccomp c), (a1 :: a2 :: nil) =>
       let is_inv := is_inv_cmp_int c in
       let cond := transl_cbranch_int32s c (make_optR false is_inv) in
-      let sv1 := ris_sreg_get prev sv1 in
-      let sv2 := ris_sreg_get prev sv2 in
-      let lfsv := make_lfsv_cmp is_inv sv1 sv2 in
-      cond, lfsv
-  | (Ccompu c), (sv1 :: sv2 :: nil) =>
+      SOME fsv1 <- ris_sreg_get prev a1 IN
+      SOME fsv2 <- ris_sreg_get prev a2 IN
+      let lfsv := make_lfsv_cmp is_inv fsv1 fsv2 in
+      Some (cond, lfsv)
+  | (Ccompu c), (a1 :: a2 :: nil) =>
       let is_inv := is_inv_cmp_int c in
       let cond := transl_cbranch_int32u c (make_optR false is_inv) in
-      let fsv1 := ris_sreg_get prev sv1 in
-      let sv2 := ris_sreg_get prev sv2 in
-      let lfsv := make_lfsv_cmp is_inv fsv1 sv2 in
+      SOME fsv1 <- ris_sreg_get prev a1 IN
+      SOME fsv2 <- ris_sreg_get prev a2 IN
+      let lfsv := make_lfsv_cmp is_inv fsv1 fsv2 in
       Some (cond, lfsv)
-  | (Ccompimm c n), (sv1 :: nil) =>
+  | (Ccompimm c n), (a1 :: nil) =>
       let is_inv := is_inv_cmp_int c in
-      let fsv1 := ris_sreg_get prev sv1 in
+      SOME fsv1 <- ris_sreg_get prev a1 IN
       (if Int.eq n Int.zero then
         let lfsv := make_lfsv_cmp is_inv fsv1 fsv1 in
         let cond := transl_cbranch_int32s c (make_optR true is_inv) in
@@ -492,9 +484,9 @@ Definition target_cbranch_expanse (prev: ristate) (cond: condition) (args: list 
         let lfsv := make_lfsv_cmp is_inv fsv1 fsv in
         let cond := transl_cbranch_int32s c (make_optR false is_inv) in
         Some (cond, lfsv))
-  | (Ccompuimm c n), (sv1 :: nil) =>
+  | (Ccompuimm c n), (a1 :: nil) =>
       let is_inv := is_inv_cmp_int c in
-      let fsv1 := ris_sreg_get prev sv1 in
+      SOME fsv1 <- ris_sreg_get prev a1 IN
       (if Int.eq n Int.zero then
         let lfsv := make_lfsv_cmp is_inv fsv1 fsv1 in
         let cond := transl_cbranch_int32u c (make_optR true is_inv) in
@@ -504,23 +496,23 @@ Definition target_cbranch_expanse (prev: ristate) (cond: condition) (args: list 
         let lfsv := make_lfsv_cmp is_inv fsv1 fsv in
         let cond := transl_cbranch_int32u c (make_optR false is_inv) in
          Some (cond, lfsv))
-  | (Ccompl c), (sv1 :: sv2 :: nil) =>
+  | (Ccompl c), (a1 :: a2 :: nil) =>
       let is_inv := is_inv_cmp_int c in
       let cond := transl_cbranch_int64s c (make_optR false is_inv) in
-      let fsv1 := ris_sreg_get prev sv1 in
-      let sv2 := ris_sreg_get prev sv2 in
-      let lfsv := make_lfsv_cmp is_inv fsv1 sv2 in
+      SOME fsv1 <- ris_sreg_get prev a1 IN
+      SOME fsv2 <- ris_sreg_get prev a2 IN
+      let lfsv := make_lfsv_cmp is_inv fsv1 fsv2 in
       Some (cond, lfsv)
-  | (Ccomplu c), (sv1 :: sv2 :: nil) =>
+  | (Ccomplu c), (a1 :: a2 :: nil) =>
       let is_inv := is_inv_cmp_int c in
       let cond := transl_cbranch_int64u c (make_optR false is_inv) in
-      let fsv1 := ris_sreg_get prev sv1 in
-      let sv2 := ris_sreg_get prev sv2 in
-      let lfsv := make_lfsv_cmp is_inv fsv1 sv2 in
+      SOME fsv1 <- ris_sreg_get prev a1 IN
+      SOME fsv2 <- ris_sreg_get prev a2 IN
+      let lfsv := make_lfsv_cmp is_inv fsv1 fsv2 in
       Some (cond, lfsv)
-  | (Ccomplimm c n), (sv1 :: nil) =>
+  | (Ccomplimm c n), (a1 :: nil) =>
       let is_inv := is_inv_cmp_int c in
-      let fsv1 := ris_sreg_get prev sv1 in
+      SOME fsv1 <- ris_sreg_get prev a1 IN
       (if Int64.eq n Int64.zero then
         let lfsv := make_lfsv_cmp is_inv fsv1 fsv1 in
         let cond := transl_cbranch_int64s c (make_optR true is_inv) in
@@ -530,9 +522,9 @@ Definition target_cbranch_expanse (prev: ristate) (cond: condition) (args: list 
         let lfsv := make_lfsv_cmp is_inv fsv1 fsv in
         let cond := transl_cbranch_int64s c (make_optR false is_inv) in
         Some (cond, lfsv))
-  | (Ccompluimm c n), (sv1 :: nil) =>
+  | (Ccompluimm c n), (a1 :: nil) =>
       let is_inv := is_inv_cmp_int c in
-      let fsv1 := ris_sreg_get prev sv1 in
+      SOME fsv1 <- ris_sreg_get prev a1 IN
       (if Int64.eq n Int64.zero then
         let lfsv := make_lfsv_cmp is_inv fsv1 fsv1 in
         let cond := transl_cbranch_int64u c (make_optR true is_inv) in
@@ -542,33 +534,33 @@ Definition target_cbranch_expanse (prev: ristate) (cond: condition) (args: list 
         let lfsv := make_lfsv_cmp is_inv fsv1 fsv in
         let cond := transl_cbranch_int64u c (make_optR false is_inv) in
         Some (cond, lfsv))
-  | (Ccompf c), (sv1 :: sv2 :: nil) =>
-      let fsv1 := ris_sreg_get prev sv1 in
-      let sv2 := ris_sreg_get prev sv2 in
+  | (Ccompf c), (a1 :: a2 :: nil) =>
+      SOME fsv1 <- ris_sreg_get prev a1 IN
+      SOME fsv2 <- ris_sreg_get prev a2 IN
       let is_inv := is_inv_cmp_float c in
-      let lfsv := make_lfsv_cmp is_inv fsv1 sv2 in
+      let lfsv := make_lfsv_cmp is_inv fsv1 fsv2 in
       Some (expanse_cbranch_fp false cond_float c lfsv)
-  | (Cnotcompf c), (sv1 :: sv2 :: nil) =>
-      let fsv1 := ris_sreg_get prev sv1 in
-      let sv2 := ris_sreg_get prev sv2 in
+  | (Cnotcompf c), (a1 :: a2 :: nil) =>
+      SOME fsv1 <- ris_sreg_get prev a1 IN
+      SOME fsv2 <- ris_sreg_get prev a2 IN
       let is_inv := is_inv_cmp_float c in
       let lfsv := make_lfsv_cmp is_inv fsv1 fsv2 in
       Some (expanse_cbranch_fp true cond_float c lfsv)
-  | (Ccompfs c), (sv1 :: sv2 :: nil) =>
-      let fsv1 := ris_sreg_get prev sv1 in
-      let fsv2 := ris_sreg_get prev sv2 in
+  | (Ccompfs c), (a1 :: a2 :: nil) =>
+      SOME fsv1 <- ris_sreg_get prev a1 IN
+      SOME fsv2 <- ris_sreg_get prev a2 IN
       let is_inv := is_inv_cmp_float c in
       let lfsv := make_lfsv_cmp is_inv fsv1 fsv2 in
       Some (expanse_cbranch_fp false cond_single c lfsv)
-  | (Cnotcompfs c), (sv1 :: sv2 :: nil) =>
-      let fsv1 := ris_sreg_get prev sv1 in
-      let fsv2 := ris_sreg_get prev sv2 in
+  | (Cnotcompfs c), (a1 :: a2 :: nil) =>
+      SOME fsv1 <- ris_sreg_get prev a1 IN
+      SOME fsv2 <- ris_sreg_get prev a2 IN
       let is_inv := is_inv_cmp_float c in
       let lfsv := make_lfsv_cmp is_inv fsv1 fsv2 in
       Some (expanse_cbranch_fp true cond_single c lfsv)
   | _, _ => None
    end.
- *)
+
 (** * Auxiliary lemmas on comparisons *)
 
 (** ** Signed ints *)
@@ -1788,23 +1780,43 @@ Proof.
 Qed.
 Global Opaque target_op_simplify.
 
-(*
-Lemma target_cbranch_expanse_correct hrs c l ctx st c' l': forall
-  (TARGET: target_cbranch_expanse hrs c l = Some (c', l'))
-  (REF: ris_refines ctx hrs st)
-  (OK: ris_ok ctx hrs),
-  eval_scondition ctx c' l' =
+Lemma target_cbranch_expanse_nofail hrs c1 l1 ctx sis c2 l2: forall
+  (TARGET: target_cbranch_expanse hrs c1 l1 = Some (c2, l2))
+  (REF: ris_refines ctx hrs sis)
+  (OK: ris_ok ctx hrs)
+  (LMAP: lmap_sv sis l1 = None),
+  False.
 Proof.
   unfold target_cbranch_expanse, eval_scondition; simpl.
   intros H ? ?. inversion REF.
-  destruct c; try congruence;
-  repeat (destruct l; simpl in H; try congruence).
+  destruct c1; try congruence;
+  repeat (destruct l1; simpl in H; try congruence);
+  revert H; repeat autodestruct; intros; revert LMAP; simpl;
+  repeat (destruct (sis _) eqn:GETR; try rewrite <- ALIVE_EQ in GETR; try congruence; clear GETR).
+Qed.
+
+Lemma target_cbranch_expanse_correct hrs c1 l1 ctx sis c2 l2 l3: forall
+  (TARGET: target_cbranch_expanse hrs c1 l1 = Some (c2, l2))
+  (REF: ris_refines ctx hrs sis)
+  (OK: ris_ok ctx hrs)
+  (LMAP: lmap_sv sis l1 = Some l3),
+  eval_scondition ctx c2 l2 =
+  eval_scondition ctx c1 l3.
+Proof.
+  unfold target_cbranch_expanse, eval_scondition; simpl.
+  intros H ? ?. inversion REF.
+  destruct c1; try congruence;
+  repeat (destruct l1; simpl in H; try congruence); simpl.
   1,2,5,6:
-    destruct c; inv H; simpl;
-    rewrite !REG_EQ;
-    try (destruct (eval_smem ctx (si_smem st)) eqn:OKmem; try congruence);
-    try (destruct (eval_sval ctx (si_sreg st r)) eqn:OKv1; try congruence);
-    try (destruct (eval_sval ctx (si_sreg st r0)) eqn:OKv2; try congruence);
+    destruct (sis r) eqn:SIS1; try congruence;
+    destruct (sis r0) eqn:SIS2; try congruence;
+    destruct (hrs r) eqn:HRS1 in H; try congruence;
+    destruct (hrs r0) eqn:HRS2 in H; try congruence;
+    destruct c; inv H; simpl; intros; inv LMAP; simpl;
+    fold (eval_osv ctx (Some s1)); fold (eval_osv ctx (Some s2));
+    fold (eval_osv ctx (Some s)); fold (eval_osv ctx (Some s0));
+    rewrite <- SIS1; rewrite <- SIS2; rewrite <- HRS1; rewrite <- HRS2;
+    rewrite !REG_EQ; auto; repeat autodestruct;
     try replace (Cle) with (swap_comparison Cge) by auto;
     try replace (Clt) with (swap_comparison Cgt) by auto;
     try rewrite Val.swap_cmp_bool; trivial;
@@ -1812,17 +1824,19 @@ Proof.
     try rewrite Val.swap_cmpl_bool; trivial;
     try rewrite Val.swap_cmplu_bool; trivial.
   1,2,3,4:
+    destruct (sis r) eqn:SIS1; try congruence;
+    destruct (hrs r) eqn:HRS1 in H; try congruence;
+    intros; inv LMAP; simpl;
     try destruct (Int.eq n Int.zero) eqn: EQIMM;
     try apply Int.same_if_eq in EQIMM;
     try destruct (Int64.eq n Int64.zero) eqn: EQIMM;
     try apply Int64.same_if_eq in EQIMM;
     destruct c; inv H; simpl;
-    rewrite !REG_EQ;
-    try (destruct (eval_smem ctx (si_smem st)) eqn:OKmem; try congruence);
-    try (destruct (eval_sval ctx (si_sreg st r)) eqn:OKv1; try congruence);
-    try (destruct (eval_sval ctx (si_sreg st r0)) eqn:OKv2; try congruence);
     unfold loadimm32, load_hilo32, Val.cmp, Val.cmpu, zero32;
     unfold loadimm64, load_hilo64, Val.cmpl, Val.cmplu, zero64;
+    fold (eval_osv ctx (Some s)); fold (eval_osv ctx (Some s0));
+    rewrite <- SIS1; rewrite <- HRS1;
+    rewrite !REG_EQ; auto; destruct (eval_osv _ _) eqn:OKv1; try congruence;
     intros; try (specialize make_immed32_sound with (n);
     destruct (make_immed32 n) eqn:EQMKI); intros; simpl;
     intros; try (specialize make_immed64_sound with (n);
@@ -1848,13 +1862,16 @@ Proof.
     try rewrite Int64.add_commut, Int64.add_zero_l in EQIMM;
     try rewrite EQIMM; simpl;
     try destruct (Archi.ptr64); trivial.
-
-    1,2,3,4:
-    destruct c; inv H; simpl;
-    rewrite !REG_EQ;
-    try (destruct (eval_smem ctx (si_smem st)) eqn:OKmem; try congruence);
-    try (destruct (eval_sval ctx (si_sreg st r)) eqn:OKv1; try congruence);
-    try (destruct (eval_sval ctx (si_sreg st r0)) eqn:OKv2; try congruence);
+  1,2,3,4:
+    destruct (sis r) eqn:SIS1; try congruence;
+    destruct (sis r0) eqn:SIS2; try congruence;
+    destruct (hrs r) eqn:HRS1 in H; try congruence;
+    destruct (hrs r0) eqn:HRS2 in H; try congruence;
+    destruct c; inv H; simpl; intros; inv LMAP; simpl;
+    fold (eval_osv ctx (Some s1)); fold (eval_osv ctx (Some s2));
+    fold (eval_osv ctx (Some s)); fold (eval_osv ctx (Some s0));
+    rewrite <- SIS1; rewrite <- SIS2; rewrite <- HRS1; rewrite <- HRS2;
+    rewrite !REG_EQ; auto; repeat autodestruct;
     unfold zero32, zero64, Val.cmpf, Val.cmpfs;
     destruct v, v0; simpl; trivial;
     try rewrite Float.cmp_ne_eq;
@@ -1867,4 +1884,4 @@ Proof.
     try rewrite Int.eq_false; try apply Int.one_not_zero;
     simpl; trivial.
 Qed.
-Global Opaque target_cbranch_expanse.*)
+Global Opaque target_cbranch_expanse.
