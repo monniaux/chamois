@@ -323,7 +323,6 @@ On voudrait bien un "list sval" et non pas un "list_sval" (pas de hash-consing d
 
 Definition target_op_simplify (op: operation) (lsv: list sval): option sval :=
   match op, lsv with
-    (*
   | Ocmp (Ccomp c), sv1 :: sv2 :: nil =>
       let is_inv := is_inv_cmp_int c in
       let optR := make_optR false is_inv in
@@ -367,7 +366,7 @@ Definition target_op_simplify (op: operation) (lsv: list sval): option sval :=
   | Ocmp (Cnotcompfs c), sv1 :: sv2 :: nil =>
       let is_inv := is_inv_cmp_float c in
       let lfsv := make_lfsv_cmp is_inv sv1 sv2 in
-       Some (expanse_cond_fp true cond_single c lfsv)*)
+       Some (expanse_cond_fp true cond_single c lfsv)
   | Ofloatconst f, nil =>
       let fsv := loadimm64 (Float.to_bits f) in
       let lfsv := make_lfsv_single fsv in
@@ -836,38 +835,32 @@ Local Hint Resolve optbool_mktotal: core.
 
 (** * Intermediates lemmas on each expanded instruction *)
 
-(*
-Lemma simplify_ccomp_correct (ctx: iblock_common_context) (hrs: ristate) (st: sistate)
-  c r r0 v v0: forall
-  (REG_EQ : forall r : positive, eval_sval ctx (hrs r) = eval_sval ctx (st r))
-  (OKv1 : eval_sval ctx (st r) = Some v)
-  (OKv2 : eval_sval ctx (st r0) = Some v0),
-  eval_sval ctx
-    (cond_int32s c (make_lfsv_cmp (is_inv_cmp_int c) (hrs r) (hrs r0)) None) =
+Lemma simplify_ccomp_correct (ctx: iblock_common_context) c s s0 v v0: forall
+  (OKv1 : eval_sval ctx s = Some v)
+  (OKv2 : eval_sval ctx s0 = Some v0),
+  eval_sval ctx (cond_int32s c (make_lfsv_cmp (is_inv_cmp_int c) s s0) None) =
   Some (Val.of_optbool (Val.cmp_bool c v v0)).
 Proof.
   intros.
   unfold cond_int32s in *; destruct c; simpl;
-  erewrite !REG_EQ, OKv1, OKv2; trivial;
-  unfold Val.cmp. eauto.
+  rewrite OKv1, OKv2; trivial;
+  unfold Val.cmp.
   - replace (Clt) with (swap_comparison Cgt) by auto;
     rewrite Val.swap_cmp_bool; trivial.
   - replace (Clt) with (negate_comparison Cge) by auto;
     rewrite Val.negate_cmp_bool; eauto.
 Qed.
 
-Lemma simplify_ccompu_correct (ctx: iblock_common_context) (hrs: ristate) (st: sistate)
-  c r r0 v v0: forall
-  (REG_EQ : forall r : positive, eval_sval ctx (hrs r) = eval_sval ctx (st r))
-  (OKv1 : eval_sval ctx (st r) = Some v)
-  (OKv2 : eval_sval ctx (st r0) = Some v0),
+Lemma simplify_ccompu_correct (ctx: iblock_common_context) c s s0 v v0: forall
+  (OKv1 : eval_sval ctx s = Some v)
+  (OKv2 : eval_sval ctx s0 = Some v0),
   eval_sval ctx
-    (cond_int32u c (make_lfsv_cmp (is_inv_cmp_int c) (hrs r) (hrs r0)) None) =
+    (cond_int32u c (make_lfsv_cmp (is_inv_cmp_int c) s s0) None) =
   Some (Val.of_optbool (Val.cmpu_bool (Mem.valid_pointer (cm0 ctx)) c v v0)).
 Proof.
   intros.
   unfold cond_int32u in *; destruct c; simpl;
-  rewrite !REG_EQ, OKv1, OKv2; trivial;
+  rewrite OKv1, OKv2; trivial;
   unfold Val.cmpu.
   - replace (Clt) with (swap_comparison Cgt) by auto;
     rewrite Val.swap_cmpu_bool; trivial.
@@ -875,11 +868,9 @@ Proof.
     rewrite Val.negate_cmpu_bool; eauto.
 Qed.
 
-Lemma simplify_ccompimm_correct (ctx: iblock_common_context) (hrs: ristate) (st: sistate)
-  c r v n: forall
-  (REG_EQ : forall r : positive, eval_sval ctx (hrs r) = eval_sval ctx (st r))
-  (OKv1 : eval_sval ctx (st r) = Some v),
-  eval_sval ctx (expanse_condimm_int32s c (hrs r) n) =
+Lemma simplify_ccompimm_correct (ctx: iblock_common_context) c s v n: forall
+  (OKv1 : eval_sval ctx s = Some v),
+  eval_sval ctx (expanse_condimm_int32s c s n) =
   Some (Val.of_optbool (Val.cmp_bool c v (Vint n))).
 Proof.
   intros.
@@ -887,7 +878,7 @@ Proof.
   intros; destruct (Int.eq n Int.zero) eqn:EQIMM; simpl;
   try apply Int.same_if_eq in EQIMM; subst;
   unfold loadimm32, sltimm32, xorimm32, opimm32, load_hilo32;
-  try rewrite !REG_EQ, OKv1;
+  try rewrite OKv1;
   unfold Val.cmp, zero32.
   all:
     try apply xor_neg_ltle_cmp; 
@@ -907,7 +898,7 @@ Proof.
   all: 
     try destruct (Int.eq lo Int.zero) eqn:EQLO32;
     try apply Int.same_if_eq in EQLO32; subst;
-    try rewrite !REG_EQ, OKv1;
+    try rewrite OKv1;
     try rewrite (Int.add_commut _ Int.zero), Int.add_zero_l in H; subst; simpl;
     unfold Val.cmp, eval_may_undef, zero32, Val.add; simpl;
     destruct v; auto.
@@ -924,11 +915,9 @@ Proof.
     simpl; trivial; try discriminate; fail).
 Qed.
 
-Lemma simplify_ccompuimm_correct (ctx: iblock_common_context) (hrs: ristate) (st: sistate)
-  c r v n: forall
-  (REG_EQ : forall r : positive, eval_sval ctx (hrs r) = eval_sval ctx (st r))
-  (OKv1 : eval_sval ctx (st r) = Some v),
-  eval_sval ctx (expanse_condimm_int32u c (hrs r) n) =
+Lemma simplify_ccompuimm_correct (ctx: iblock_common_context) c s v n: forall
+  (OKv1 : eval_sval ctx s = Some v),
+  eval_sval ctx (expanse_condimm_int32u c s n) =
   Some (Val.of_optbool (Val.cmpu_bool (Mem.valid_pointer (cm0 ctx)) c v (Vint n))).
 Proof.
   intros.
@@ -936,7 +925,7 @@ Proof.
   intros; destruct (Int.eq n Int.zero) eqn:EQIMM; simpl;
   try apply Int.same_if_eq in EQIMM; subst;
   unfold loadimm32, sltuimm32, opimm32, load_hilo32;
-  try rewrite !REG_EQ, OKv1; trivial;
+  try rewrite OKv1; trivial;
   try rewrite xor_neg_ltle_cmpu;
   unfold Val.cmpu, zero32.
   all:
@@ -945,9 +934,9 @@ Proof.
     try destruct (Int.eq lo Int.zero) eqn:EQLO;
     try apply Int.same_if_eq in EQLO; subst;
     intros; subst; simpl;
-    try rewrite !REG_EQ, OKv1;
+    try rewrite OKv1;
     unfold eval_may_undef, Val.cmpu;
-    destruct v; simpl; rewrite OKv1; auto; simpl.
+    destruct v; simpl; auto;
     try rewrite EQIMM; try destruct (Archi.ptr64) eqn:EQARCH; simpl;
     try rewrite ltu_12_wordsize; trivial;
     try rewrite Int.add_commut, Int.add_zero_l in *;
@@ -956,18 +945,16 @@ Proof.
     try rewrite EQARCH; trivial.
 Qed.
 
-Lemma simplify_ccompl_correct (ctx: iblock_common_context) (hrs: ristate) (st: sistate)
-  c r r0 v v0: forall
-  (REG_EQ : forall r : positive, eval_sval ctx (hrs r) = eval_sval ctx (st r))
-  (OKv1 : eval_sval ctx (st r) = Some v)
-  (OKv2 : eval_sval ctx (st r0) = Some v0),
+Lemma simplify_ccompl_correct (ctx: iblock_common_context) c s s0 v v0: forall
+  (OKv1 : eval_sval ctx s = Some v)
+  (OKv2 : eval_sval ctx s0 = Some v0),
   eval_sval ctx
-    (cond_int64s c (make_lfsv_cmp (is_inv_cmp_int c) (hrs r) (hrs r0)) None) =
+    (cond_int64s c (make_lfsv_cmp (is_inv_cmp_int c) s s0) None) =
   Some (Val.of_optbool (Val.cmpl_bool c v v0)).
 Proof.
   intros.
   unfold cond_int64s in *; destruct c; simpl;
-  rewrite !REG_EQ, OKv1, OKv2; trivial;
+  rewrite OKv1, OKv2; trivial;
   unfold Val.cmpl.
   1,2,3: rewrite optbool_mktotal; trivial.
   replace (Clt) with (swap_comparison Cgt) by auto;
@@ -975,18 +962,16 @@ Proof.
   rewrite optbool_mktotal; trivial.
 Qed.
 
-Lemma simplify_ccomplu_correct (ctx: iblock_common_context) (hrs: ristate) (st: sistate)
-  c r r0 v v0: forall
-  (REG_EQ : forall r : positive, eval_sval ctx (hrs r) = eval_sval ctx (st r))
-  (OKv1 : eval_sval ctx (st r) = Some v)
-  (OKv2 : eval_sval ctx (st r0) = Some v0),
+Lemma simplify_ccomplu_correct (ctx: iblock_common_context) c s s0 v v0: forall
+  (OKv1 : eval_sval ctx s = Some v)
+  (OKv2 : eval_sval ctx s0 = Some v0),
   eval_sval ctx
-    (cond_int64u c (make_lfsv_cmp (is_inv_cmp_int c) (hrs r) (hrs r0)) None) =
+    (cond_int64u c (make_lfsv_cmp (is_inv_cmp_int c) s s0) None) =
   Some (Val.of_optbool (Val.cmplu_bool (Mem.valid_pointer (cm0 ctx)) c v v0)).
 Proof.
   intros.
   unfold cond_int64u in *; destruct c; simpl;
-  rewrite !REG_EQ, OKv1, OKv2; trivial;
+  rewrite OKv1, OKv2; trivial;
   unfold Val.cmplu.
   1,2,3: rewrite optbool_mktotal; trivial; eauto.
   replace (Clt) with (swap_comparison Cgt) by auto;
@@ -994,11 +979,9 @@ Proof.
   rewrite optbool_mktotal; trivial.
 Qed.
 
-Lemma simplify_ccomplimm_correct (ctx: iblock_common_context) (hrs: ristate) (st: sistate)
-  c r v n: forall
-  (REG_EQ : forall r : positive, eval_sval ctx (hrs r) = eval_sval ctx (st r))
-  (OKv1 : eval_sval ctx (st r) = Some v),
-  eval_sval ctx (expanse_condimm_int64s c (hrs r) n) =
+Lemma simplify_ccomplimm_correct (ctx: iblock_common_context) c s v n: forall
+  (OKv1 : eval_sval ctx s = Some v),
+  eval_sval ctx (expanse_condimm_int64s c s n) =
   Some (Val.of_optbool (Val.cmpl_bool c v (Vlong n))).
 Proof.
   intros.
@@ -1006,7 +989,7 @@ Proof.
   intros; destruct (Int64.eq n Int64.zero) eqn:EQIMM; simpl;
   try apply Int64.same_if_eq in EQIMM; subst;
   unfold loadimm32, loadimm64, sltimm64, xorimm64, opimm64, load_hilo32, load_hilo64;
-  try rewrite !REG_EQ, OKv1;
+  try rewrite OKv1;
   unfold Val.cmpl, zero64.
   all:
     try apply xor_neg_ltle_cmpl; 
@@ -1029,7 +1012,7 @@ Proof.
     try apply Int.same_if_eq in EQLO32; subst;
     try destruct (Int64.eq lo Int64.zero) eqn:EQLO64;
     try apply Int64.same_if_eq in EQLO64; subst; simpl;
-    try rewrite !REG_EQ, OKv1;
+    try rewrite OKv1;
     try rewrite (Int64.add_commut _ Int64.zero), Int64.add_zero_l in H; subst;
     unfold Val.cmpl, Val.addl;
     try rewrite optbool_mktotal; trivial;
@@ -1049,11 +1032,9 @@ Proof.
     simpl; trivial.
 Qed.
 
-Lemma simplify_ccompluimm_correct (ctx: iblock_common_context) (hrs: ristate) (st: sistate)
-  c r v n: forall
-  (REG_EQ : forall r : positive, eval_sval ctx (hrs r) = eval_sval ctx (st r))
-  (OKv1 : eval_sval ctx (st r) = Some v),
-  eval_sval ctx (expanse_condimm_int64u c (hrs r) n) =
+Lemma simplify_ccompluimm_correct (ctx: iblock_common_context) c s v n: forall
+  (OKv1 : eval_sval ctx s = Some v),
+  eval_sval ctx (expanse_condimm_int64u c s n) =
   Some (Val.of_optbool
      (Val.cmplu_bool (Mem.valid_pointer (cm0 ctx)) c v (Vlong n))).
 Proof.
@@ -1061,14 +1042,14 @@ Proof.
   unfold expanse_condimm_int64u, cond_int64u in *; destruct c;
   intros; destruct (Int64.eq n Int64.zero) eqn:EQIMM; simpl;
   unfold loadimm64, sltuimm64, opimm64, load_hilo64;
-  try rewrite !REG_EQ, OKv1;
+  try rewrite OKv1;
   unfold Val.cmplu, zero64.
   (* Simplify make immediate and decompose subcases *)
   all:
     try (specialize make_immed64_sound with n;
     destruct (make_immed64 n) eqn:EQMKI);
     try destruct (Int64.eq lo Int64.zero) eqn:EQLO; simpl;
-    try rewrite !REG_EQ, OKv1.
+    try rewrite OKv1.
   (* Ceq, Cne, Clt = itself *)
   all: intros; try apply Int64.same_if_eq in EQIMM; subst; trivial.
   (* Cle = xor (Clt) *)
@@ -1082,26 +1063,25 @@ Proof.
     trivial; fail);
     try rewrite optbool_mktotal; trivial.
   all:
-    try destruct v; simpl; rewrite OKv1; auto; simpl.
+    try destruct v; simpl; auto;
     try destruct (Archi.ptr64); simpl;
     try rewrite EQIMM;
     try destruct (Int64.ltu _ _);
     try rewrite <- optbool_mktotal; trivial.
 Qed.
 
-Lemma simplify_ccompf_correct (ctx: iblock_common_context) (hrs: ristate) (st: sistate)
-  c r r0 v v0: forall
-  (REG_EQ : forall r : positive, eval_sval ctx (hrs r) = eval_sval ctx (st r))
-  (OKv1 : eval_sval ctx (st r) = Some v)
-  (OKv2 : eval_sval ctx (st r0) = Some v0),
+Lemma simplify_ccompf_correct (ctx: iblock_common_context) c s s0 v v0: forall
+  (REG_EQ : forall r : positive, eval_sval ctx s = eval_sval ctx s)
+  (OKv1 : eval_sval ctx s = Some v)
+  (OKv2 : eval_sval ctx s0 = Some v0),
   eval_sval ctx
     (expanse_cond_fp false cond_float c
-       (make_lfsv_cmp (is_inv_cmp_float c) (hrs r) (hrs r0))) =
+       (make_lfsv_cmp (is_inv_cmp_float c) s s0)) =
   Some (Val.of_optbool (Val.cmpf_bool c v v0)).
 Proof.
   intros.
   unfold expanse_cond_fp in *; destruct c; simpl;
-  rewrite !REG_EQ, OKv1, OKv2; trivial;
+  rewrite OKv1, OKv2; trivial;
   unfold Val.cmpf.
   - replace (Clt) with (swap_comparison Cgt) by auto;
     rewrite Val.swap_cmpf_bool; trivial.
@@ -1109,19 +1089,18 @@ Proof.
     rewrite Val.swap_cmpf_bool; trivial.
 Qed.
 
-Lemma simplify_cnotcompf_correct (ctx: iblock_common_context) (hrs: ristate) (st: sistate)
-  c r r0 v v0: forall
-  (REG_EQ : forall r : positive, eval_sval ctx (hrs r) = eval_sval ctx (st r))
-  (OKv1 : eval_sval ctx (st r) = Some v)
-  (OKv2 : eval_sval ctx (st r0) = Some v0),
+Lemma simplify_cnotcompf_correct (ctx: iblock_common_context) c s s0 v v0: forall
+  (REG_EQ : forall r : positive, eval_sval ctx s = eval_sval ctx s)
+  (OKv1 : eval_sval ctx s = Some v)
+  (OKv2 : eval_sval ctx s0 = Some v0),
   eval_sval ctx
     (expanse_cond_fp true cond_float c
-       (make_lfsv_cmp (is_inv_cmp_float c) (hrs r) (hrs r0))) =
+       (make_lfsv_cmp (is_inv_cmp_float c) s s0)) =
   Some (Val.of_optbool (option_map negb (Val.cmpf_bool c v v0))).
 Proof.
   intros.
   unfold expanse_cond_fp in *; destruct c; simpl;
-  rewrite !REG_EQ, OKv1, OKv2; trivial;
+  rewrite OKv1, OKv2; trivial;
   unfold Val.cmpf.
   1,3,4: apply xor_neg_optb'.
   all: destruct v, v0; simpl; trivial.
@@ -1131,18 +1110,17 @@ Proof.
   all: destruct (Float.cmp _ _ _); trivial.
 Qed.
 
-Lemma simplify_ccompfs_correct (ctx: iblock_common_context) (hrs: ristate) (st: sistate)
-  c r r0 v v0: forall
-  (REG_EQ : forall r : positive, eval_sval ctx (hrs r) = eval_sval ctx (st r))
-  (OKv1 : eval_sval ctx (st r) = Some v)
-  (OKv2 : eval_sval ctx (st r0) = Some v0),  eval_sval ctx
+Lemma simplify_ccompfs_correct (ctx: iblock_common_context) c s s0 v v0: forall
+  (REG_EQ : forall r : positive, eval_sval ctx s = eval_sval ctx s)
+  (OKv1 : eval_sval ctx s = Some v)
+  (OKv2 : eval_sval ctx s0 = Some v0),  eval_sval ctx
     (expanse_cond_fp false cond_single c
-       (make_lfsv_cmp (is_inv_cmp_float c) (hrs r) (hrs r0))) =
+       (make_lfsv_cmp (is_inv_cmp_float c) s s0)) =
   Some (Val.of_optbool (Val.cmpfs_bool c v v0)).
 Proof.
   intros.
   unfold expanse_cond_fp in *; destruct c; simpl;
-  rewrite !REG_EQ, OKv1, OKv2; trivial;
+  rewrite OKv1, OKv2; trivial;
   unfold Val.cmpfs.
   - replace (Clt) with (swap_comparison Cgt) by auto;
     rewrite Val.swap_cmpfs_bool; trivial.
@@ -1150,19 +1128,18 @@ Proof.
     rewrite Val.swap_cmpfs_bool; trivial.
 Qed.
 
-Lemma simplify_cnotcompfs_correct (ctx: iblock_common_context) (hrs: ristate) (st: sistate)
-  c r r0 v v0: forall
-  (REG_EQ : forall r : positive, eval_sval ctx (hrs r) = eval_sval ctx (st r))
-  (OKv1 : eval_sval ctx (st r) = Some v)
-  (OKv2 : eval_sval ctx (st r0) = Some v0),
+Lemma simplify_cnotcompfs_correct (ctx: iblock_common_context) c s s0 v v0: forall
+  (REG_EQ : forall r : positive, eval_sval ctx s = eval_sval ctx s)
+  (OKv1 : eval_sval ctx s = Some v)
+  (OKv2 : eval_sval ctx s0 = Some v0),
   eval_sval ctx
     (expanse_cond_fp true cond_single c
-       (make_lfsv_cmp (is_inv_cmp_float c) (hrs r) (hrs r0))) =
+       (make_lfsv_cmp (is_inv_cmp_float c) s s0)) =
   Some (Val.of_optbool (option_map negb (Val.cmpfs_bool c v v0))).
 Proof.
   intros.
   unfold expanse_cond_fp in *; destruct c; simpl;
-  rewrite !REG_EQ, OKv1, OKv2; trivial;
+  rewrite OKv1, OKv2; trivial;
   unfold Val.cmpfs.
   1,3,4: apply xor_neg_optb'.
   all: destruct v, v0; simpl; trivial.
@@ -1171,7 +1148,6 @@ Proof.
   2: replace (Cle) with (swap_comparison Cge) by auto; rewrite <- Float32.cmp_swap; simpl.
   all: destruct (Float32.cmp _ _ _); trivial.
 Qed.
- *)
 
 Lemma simplify_intconst_correct (ctx: iblock_common_context) args fsv lsv l hlsv n: forall
   (H : match lsv with
@@ -1792,14 +1768,11 @@ Proof.
   eapply simplify_orlimm_correct; eauto.
   eapply simplify_xorlimm_correct; eauto.
   eapply simplify_shrxlimm_correct; eauto.
-Qed.
-(*
   (* Ocmp expansions *)
-  destruct cond; repeat (destruct lsv; simpl; try congruence); try_simplify_someHyps;
-  intros.
-  try (destruct (eval_sval ctx (si_sreg st r)) eqn:OKv1; try congruence);
-  try (destruct (eval_sval ctx (si_sreg st r0)) eqn:OKv2; try congruence);
-  inv H; inv OK.
+  destruct cond; repeat (destruct lsv; simpl; try congruence); try_simplify_someHyps; intros;
+  try (destruct (eval_sval ctx s) eqn:OKv1; try congruence);
+  try (destruct (eval_sval ctx s0) eqn:OKv2; try congruence);
+  inv ELSVEQ.
   - eapply simplify_ccomp_correct; eauto.
   - eapply simplify_ccompu_correct; eauto.
   - eapply simplify_ccompimm_correct; eauto.
@@ -1812,7 +1785,7 @@ Qed.
   - eapply simplify_cnotcompf_correct; eauto.
   - eapply simplify_ccompfs_correct; eauto.
   - eapply simplify_cnotcompfs_correct; eauto.
-   *)
+Qed.
 Global Opaque target_op_simplify.
 
 (*
