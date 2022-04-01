@@ -460,6 +460,17 @@ Inductive rstate :=
   | Rabort
   .
 
+Inductive rst_ok_in ctx: rstate -> rstate -> Prop :=
+  | Okinfinal ris1 ris2 sfv1 sfv2:
+      incl (ok_rsval ris1) (ok_rsval ris2) ->
+      rst_ok_in ctx (Rfinal ris1 sfv1) (Rfinal ris2 sfv2)
+  | Okincond rcond rargs rifso1 rifso2 rifnot1 rifnot2:
+      (eval_scondition ctx rcond rargs = Some true -> rst_ok_in ctx rifso1 rifso2) ->
+      (eval_scondition ctx rcond rargs = Some false -> rst_ok_in ctx rifnot1 rifnot2) ->
+      rst_ok_in ctx (Rcond rcond rargs rifso1 rifnot1) (Rcond rcond rargs rifso2 rifnot2)
+  | Okinabort: rst_ok_in ctx Rabort Rabort.
+Hint Constructors rst_ok_in: core.
+
 Inductive rst_refines (input_init: bool) ctx: rstate -> sstate -> Prop :=
   | Reffinal ris sis rfv sfv
       (RIS: ris_refines ctx ris sis)
