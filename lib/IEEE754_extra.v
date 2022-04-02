@@ -19,12 +19,210 @@
     floating-point numbers, on top of the Flocq library. *)
 
 From Flocq Require Import Core Digits Operations Round Bracket Sterbenz
-                          Binary Round_odd.
+     Binary Round_odd.
 Require Import Psatz.
 Require Import Bool.
 Require Import Eqdep_dec.
 
+Require Import Coq.Logic.FunctionalExtensionality.
+
 Local Open Scope Z_scope.
+
+
+Lemma Znearest_lub :
+  forall choice (n : Z) (x : R), (IZR n <= x)%R -> (n <= Znearest choice x)%Z.
+Proof.
+  intros until x. intro BND.
+  pose proof (Zfloor_lub n x BND).
+  pose proof (Znearest_ge_floor choice x).
+  lia.
+Qed.
+
+Lemma Znearest_glb :
+  forall choice (n : Z) (x : R), (x <= IZR n)%R -> (Znearest choice x <= n)%Z.
+Proof.
+  intros until x. intro BND.
+  pose proof (Zceil_glb n x BND).
+  pose proof (Znearest_le_ceil choice x).
+  lia.
+Qed.
+
+Lemma Znearest_IZR :
+  forall choice n, (Znearest choice (IZR n)) = n.
+Proof.
+  intros.
+  unfold Znearest.
+  case Rcompare_spec ; intro ORDER.
+  - apply Zfloor_IZR.
+  - destruct choice.
+    + apply Zceil_IZR.
+    + apply Zfloor_IZR.
+  - apply Zceil_IZR.
+Qed.
+
+Lemma ZnearestE_IZR:
+  forall n, (ZnearestE (IZR n)) = n.
+Proof.
+  apply Znearest_IZR.
+Qed.
+
+Lemma Zfloor_opp :
+  forall x : R, (Zfloor (- x)) = - (Zceil x).
+Proof.
+  unfold Zceil, Zfloor.
+  intro x.
+  rewrite Z.opp_involutive.
+  reflexivity.
+Qed.
+
+Lemma Zceil_opp :
+  forall x : R, (Zceil (- x)) = - (Zfloor x).
+Proof.
+  unfold Zceil, Zfloor.
+  intro x.
+  rewrite Ropp_involutive.
+  reflexivity.
+Qed.
+
+Lemma ZnearestE_opp
+     : forall x : R, ZnearestE (- x) = - ZnearestE x.
+Proof.
+  intro.
+  rewrite Znearest_opp.
+  f_equal.
+  f_equal.
+  apply functional_extensionality.
+  intro.
+  rewrite Z.even_opp.
+  fold (Z.succ x0).
+  rewrite Z.even_succ.
+  f_equal.
+  apply Z.negb_odd.
+Qed.
+
+Lemma Zceil_non_floor:
+  forall x : R, (x > IZR(Zfloor x))%R -> Zceil x = Z.succ(Zfloor x).
+Proof.
+  intros x BETWEEN.
+  unfold Z.succ.
+  apply Zceil_imp.
+  split.
+  { rewrite minus_IZR.
+    rewrite plus_IZR.
+    lra.
+  }
+  rewrite plus_IZR.
+  pose proof (Zfloor_ub x).
+  lra.
+Qed.
+
+(** more complicated way of proving
+Lemma Zceil_non_ceil:
+  forall x : R, (x < IZR(Zceil x))%R -> Zceil x = Z.succ(Zfloor x).
+Proof.
+  intros x BETWEEN.
+  unfold Z.succ.
+  cut (Zfloor x = (Zceil x) - 1). { intros; lia. }
+  apply Zfloor_imp.
+  split.
+  { rewrite minus_IZR.
+    pose proof (Zceil_lb x).
+    lra.
+  }
+  rewrite plus_IZR.
+  rewrite minus_IZR.
+  lra.
+Qed.    
+
+Lemma ZnearestE_opp
+     : forall x : R, ZnearestE (- x) = - ZnearestE x.
+Proof.
+  intro x.
+  unfold ZnearestE.
+  case (Rcompare_spec (x - IZR (Zfloor x)) (/ 2)); intro CMP.
+  - pose proof (Zfloor_lb x) as LB.
+    destruct (Rcompare_spec x (IZR (Zfloor x))) as [ ABSURD | EXACT | INEXACT].
+    lra.
+    { set (n := Zfloor x) in *.
+      rewrite EXACT.
+      rewrite <- opp_IZR.
+      rewrite Zfloor_IZR.
+      rewrite opp_IZR.
+      rewrite Rcompare_Lt by lra.
+      reflexivity.
+    }
+    rewrite Rcompare_Gt.
+    { apply Zceil_opp. }
+    rewrite Zfloor_opp.
+    rewrite opp_IZR.
+    rewrite Zceil_non_floor by assumption.
+    unfold Z.succ.
+    rewrite plus_IZR.
+    lra.
+  - rewrite Rcompare_Eq.
+    { rewrite Zceil_opp.
+      rewrite Zfloor_opp.
+      rewrite Z.even_opp.
+      rewrite Zceil_non_floor by lra.
+      rewrite Z.even_succ.
+      rewrite Z.negb_odd.
+      destruct (Z.even (Zfloor x)); reflexivity.
+    }
+    rewrite Zfloor_opp.
+    rewrite opp_IZR.
+    ring_simplify.
+    rewrite Zceil_non_floor by lra.
+    unfold Z.succ.
+    rewrite plus_IZR.
+    lra.
+  - rewrite Rcompare_Lt.
+    { apply Zfloor_opp. }
+    rewrite Zfloor_opp.
+    rewrite opp_IZR.
+    rewrite Zceil_non_floor by lra.
+    unfold Z.succ.
+    rewrite plus_IZR.
+    lra.
+Qed.
+ *)
+
+Lemma Znearest_imp2:
+  forall choice x, (Rabs (IZR (Znearest choice x) - x) <= /2)%R.
+Proof.
+  intros.
+  unfold Znearest.
+  pose proof (Zfloor_lb x) as FL.
+  pose proof (Zceil_ub x) as CU.
+  pose proof (Zceil_non_floor x) as NF.
+  case Rcompare_spec; intro CMP; apply Rabs_le; split; try lra.
+  - destruct choice; lra.
+  - destruct choice. 2: lra.
+    rewrite NF. 2: lra.
+    unfold Z.succ. rewrite plus_IZR. lra.
+  - rewrite NF. 2: lra.
+    unfold Z.succ. rewrite plus_IZR. lra.
+Qed.
+
+Theorem Znearest_le
+  : forall choice (x y : R), (x <= y)%R -> Znearest choice x <= Znearest choice y.
+Proof.
+  intros.
+  destruct (Z_le_gt_dec (Znearest choice x) (Znearest choice y)) as [LE | GT].
+  assumption.
+  exfalso.
+  assert (1 <= IZR (Znearest choice x) - IZR(Znearest choice y))%R as GAP.
+  { rewrite <- minus_IZR.
+    apply IZR_le.
+    lia.
+  }
+  pose proof (Znearest_imp2 choice x) as Rx.
+  pose proof (Znearest_imp2 choice y) as Ry.
+  apply Rabs_le_inv in Rx.
+  apply Rabs_le_inv in Ry.
+  assert (x = y) by lra.
+  subst y.
+  lia.
+Qed.
 
 Section Extra_ops.
 
@@ -879,6 +1077,224 @@ Proof.
   unfold ZofB_range. rewrite D. rewrite Zle_bool_true by lia. rewrite Zle_bool_true by lia. auto.
 Qed.
 
+(** ZofB_ne : convert float to integer, round to nearest *)
+
+Definition Zdiv_ne (a b : Z) :=
+  let q := Z.div a b in
+  let q1 := Z.succ q in
+  match Z.compare (a-b*q) (b*q1-a) with
+  | Lt => q
+  | Gt => q1
+  | Eq => (if Z.even q then q else q1)
+  end.
+
+Definition ZofB_ne (f: binary_float): option Z :=
+  match f with
+    | B754_finite _ _ s m (Zpos e) _ => Some (cond_Zopp s (Zpos m) * Z.pow_pos radix2 e)%Z
+    | B754_finite _ _ s m 0 _ => Some (cond_Zopp s (Zpos m))
+    | B754_finite _ _ s m (Zneg e) _ => Some (cond_Zopp s (Zdiv_ne (Zpos m)  (Z.pow_pos radix2 e)))%Z
+    | B754_zero _ _ _ => Some 0%Z
+    | _ => None
+  end.
+
+Ltac field_simplify_den := field_simplify ; [idtac | lra].
+Ltac Rdiv_lt_0_den := apply Rdiv_lt_0_compat ; [idtac | lra].
+
+Hint Rewrite <- plus_IZR minus_IZR opp_IZR mult_IZR : l_IZR.
+Ltac l_IZR := autorewrite with l_IZR.
+
+Theorem ZofB_ne_correct:
+  forall f,
+    ZofB_ne f = if is_finite _ _ f then Some (ZnearestE (B2R _ _ f)) else None.
+Proof.
+  destruct f as [s|s|s p H|s m e H]; simpl; auto.
+- f_equal. symmetry. apply (ZnearestE_IZR 0).
+- destruct e; f_equal.
+  + unfold F2R; cbn. rewrite Rmult_1_r. rewrite ZnearestE_IZR. auto.
+  + unfold F2R; cbn. rewrite <- mult_IZR. rewrite ZnearestE_IZR. auto.
+  + unfold F2R; cbn. rewrite IZR_cond_Zopp. rewrite <- cond_Ropp_mult_l.
+    assert (EQ: forall x, ZnearestE (cond_Ropp s x) = cond_Zopp s (ZnearestE x)).
+    { intros. destruct s; cbn; auto. apply ZnearestE_opp. }
+    rewrite EQ. f_equal.
+    generalize (Zpower_pos_gt_0 2 p (eq_refl _)); intros.
+    set (p2p := (Z.pow_pos 2 p)) in *.
+    set (zm := Z.pos m) in *.
+    assert (p2p > 0) as POS by lia.
+    assert (0 < IZR p2p)%R as POS2.
+    { apply IZR_lt. assumption. }
+    unfold Zdiv_ne, Z.succ in *.
+    case Z.compare_spec; intro CMP.
+    * pose proof (Z_div_mod_eq_full zm p2p) as DECOMPOSE.
+      destruct (Z_mod_lt zm p2p POS) as [MOD1 MOD2].
+      set (q := zm / p2p) in *.
+      set (r := zm mod p2p) in *.
+      rewrite inbetween_int_NE with (m := q) (l := loc_Inexact Eq).
+      { cbn. unfold cond_incr.
+        destruct Z.even; reflexivity.
+      }
+      constructor.
+      split.
+      ** assert (0 < IZR zm / IZR p2p - IZR q)%R.
+         2: lra.
+         field_simplify_den.
+         Rdiv_lt_0_den.
+         l_IZR.
+         apply IZR_lt.
+         lia.
+      ** assert (0 < IZR (q + 1) - (IZR zm * / IZR p2p))%R.
+         2: lra.
+         field_simplify_den.
+         Rdiv_lt_0_den.
+         l_IZR.
+         apply IZR_lt.
+         lia.
+      ** apply Rcompare_Eq.
+         assert ((IZR q + IZR (q + 1))/2 - (IZR zm * / IZR p2p) = 0)%R; [idtac|lra].
+         field_simplify_den.
+         l_IZR.
+         replace (q * p2p + (q + 1) * p2p - 2 * zm) with 0 by lia.
+         field. apply IZR_neq. lia.
+    * symmetry.
+      apply Znearest_imp with (n := zm / p2p).
+      apply Rabs_lt. split.
+     ** pose proof (Z_mult_div_ge zm p2p POS).
+        assert (0 <= IZR zm * / IZR p2p - IZR (zm / p2p))%R.
+        2: lra.
+        field_simplify_den.
+        apply Rmult_le_pos.
+        { l_IZR.
+          apply IZR_le.
+          lia.
+        }
+        assert (0 < / IZR p2p)%R.
+        2: lra.
+        apply Rinv_0_lt_compat. assumption.
+     ** assert (0 < 2*(IZR p2p * IZR (zm / p2p) - IZR zm) + (IZR p2p))%R as LT.
+        { l_IZR.
+          apply IZR_lt.
+          lia. }
+        assert (0 < -(IZR zm * / IZR p2p - IZR (zm / p2p) - / 2))%R as GT.
+        2: lra.
+        field_simplify_den.
+        Rdiv_lt_0_den.
+        lra.
+    * symmetry.
+      apply Znearest_imp.
+      apply Rabs_lt. split.
+      ** assert (0 < (IZR zm - IZR p2p * IZR (zm / p2p)) - (IZR p2p * (IZR (zm / p2p) + 1) - IZR zm))%R.
+         { ring_simplify.
+           l_IZR.
+           apply IZR_lt.
+           lia.
+         }
+         assert (0 < (/ 2) + IZR zm * / IZR p2p - IZR (zm / p2p + 1))%R.
+         2: lra.
+         field_simplify_den.
+         Rdiv_lt_0_den.
+         rewrite plus_IZR.
+         lra.
+      ** assert (0 < IZR (zm / p2p + 1) - (IZR zm * / IZR p2p))%R.
+         2: lra.
+         field_simplify_den.
+         Rdiv_lt_0_den.
+         l_IZR.
+         apply IZR_lt.
+         pose proof (Z_div_mod_eq_full zm p2p) as DECOMPOSE.
+         ring_simplify.
+         set (q := (zm / p2p)) in *.
+         pose proof (Z_mod_lt zm p2p POS) as MOD.
+         lia.
+Qed.
+
+Theorem ZofB_ne_ball:
+  forall f n, ZofB_ne f = Some n -> (IZR n-1/2 <= B2R _ _ f <= IZR n+1/2)%R.
+Proof.
+  intros. rewrite ZofB_ne_correct in H. destruct (is_finite prec emax f) eqn:FIN; inversion H.
+  pose proof (Znearest_imp2  (fun x => negb (Z.even x)) (B2R prec emax f)) as ABS.
+  pose proof (Rabs_le_inv _ _ ABS).
+  lra.
+Qed.
+
+(*
+Theorem ZofB_ne_minus:
+  forall minus_nan m f p q,
+  ZofB_ne f = Some p -> 0 <= p < 2*q -> q <= 2^prec -> (IZR q <= B2R _ _ f)%R ->
+  ZofB_ne (Bminus _ _ _ Hmax minus_nan m f (BofZ q)) = Some (p - q).
+Proof.
+  intros.
+  assert (Q: -2^prec <= q <= 2^prec).
+  { split; auto.  generalize (Zpower_ge_0 radix2 prec); simpl; lia. }
+  assert (RANGE: (IZR p -1/2 <= B2R _ _ f <= IZR p + 1/2)%R) by ( apply ZofB_ne_ball; auto ).    
+  rewrite ZofB_ne_correct in H. destruct (is_finite prec emax f) eqn:FIN; try discriminate.
+  assert (PQ2: (IZR p + 1 <= IZR q * 2)%R).
+  { l_IZR. apply IZR_le. lia. }
+  assert (EXACT: round radix2 fexp (round_mode m) (B2R _ _ f - IZR q)%R = (B2R _ _ f - IZR q)%R).
+  { apply round_generic. apply valid_rnd_round_mode.
+    apply sterbenz_aux. now apply FLT_exp_valid. apply FLT_exp_monotone. apply generic_format_B2R.
+    apply integer_representable_n. auto. lra. }
+  destruct (BofZ_exact q Q) as (A & B & C).
+  generalize (Bminus_correct _ _ _ Hmax minus_nan m f (BofZ q) FIN B).
+  rewrite Rlt_bool_true.
+- fold emin; fold fexp. intros (D & E & F).
+  rewrite ZofB_ne_correct. rewrite E. rewrite D. rewrite A. rewrite EXACT.
+  inversion H. f_equal.
+  rewrite ! Ztrunc_floor. apply Zfloor_minus.
+  lra. lra.
+- rewrite A. fold emin; fold fexp. rewrite EXACT.
+  apply Rle_lt_trans with (bpow radix2 prec).
+  apply Rle_trans with (IZR q). apply Rabs_le. lra.
+  rewrite <- IZR_Zpower. apply IZR_le; auto. red in prec_gt_0_; lia.
+  apply bpow_lt. auto.
+Qed.
+ *)
+
+Definition ZofB_ne_range (f: binary_float) (zmin zmax: Z): option Z :=
+  match ZofB_ne f with
+  | None => None
+  | Some z => if Z.leb zmin z && Z.leb z zmax then Some z else None
+  end.
+
+Theorem ZofB_ne_range_correct:
+  forall f min max,
+  let n := ZnearestE (B2R _ _ f) in
+  ZofB_ne_range f min max =
+  if is_finite _ _ f && Z.leb min n && Z.leb n max then Some n else None.
+Proof.
+  intros. unfold ZofB_ne_range. rewrite ZofB_ne_correct. fold n.
+  destruct (is_finite prec emax f); auto.
+Qed.
+
+Lemma ZofB_ne_range_inversion:
+  forall f min max n,
+  ZofB_ne_range f min max = Some n ->
+  min <= n /\ n <= max /\ ZofB_ne f = Some n.
+Proof.
+  intros. rewrite ZofB_ne_range_correct in H. rewrite ZofB_ne_correct.
+  destruct (is_finite prec emax f); try discriminate.
+  set (n1 := ZnearestE (B2R _ _ f)) in *.
+  destruct (min <=? n1) eqn:MIN; try discriminate.
+  destruct (n1 <=? max) eqn:MAX; try discriminate.
+  simpl in H. inversion H. subst n.
+  split. apply Zle_bool_imp_le; auto.
+  split. apply Zle_bool_imp_le; auto.
+  auto.
+Qed.
+
+
+(*
+Theorem ZofB_ne_range_minus:
+  forall minus_nan m f p q,
+  ZofB_ne_range f 0 (2 * q - 1) = Some p -> q <= 2^prec -> (IZR q <= B2R _ _ f)%R ->
+  ZofB_ne_range (Bminus _ _ _ Hmax minus_nan m f (BofZ q)) (-q) (q - 1) = Some (p - q).
+Proof.
+  intros. destruct (ZofB_ne_range_inversion _ _ _ _ H) as (A & B & C).
+  set (f' := Bminus prec emax prec_gt_0_ Hmax minus_nan m f (BofZ q)).
+  assert (D: ZofB_ne f' = Some (p - q)).
+  { apply ZofB_ne_minus. auto. lia. auto. auto. }
+  unfold ZofB_range. rewrite D. rewrite Zle_bool_true by lia. rewrite Zle_bool_true by lia. auto.
+Qed.
+ *)
+
 (** ** Algebraic identities *)
 
 (** Commutativity of addition and multiplication *)
@@ -950,6 +1366,242 @@ Proof.
     apply B2R_Bsign_inj; auto. rewrite <- B1 in A1. auto.
     rewrite ! Bsign_FF2B. f_equal. f_equal. apply xorb_comm. now rewrite Pos.mul_comm. apply Z.add_comm.
   + intros A B. apply B2FF_inj. etransitivity. eapply A. rewrite xorb_comm. auto.
+Qed.
+
+Lemma F2R_not0:
+  forall radix s m e,
+    F2R (beta:=radix) {| Fnum := cond_Zopp s (Z.pos m); Fexp := e |} <> 0%R.
+Proof.
+  intros.
+  assert ((IZR (Z.pos m) * bpow radix e) > 0)%R as POS.
+  { apply Rmult_gt_0_compat.
+    { apply IZR_lt. lia. }
+    pose proof (bpow_gt_0 radix e). lra.
+  }
+  destruct s; unfold F2R; cbn.
+  {
+    change (Z.neg m) with (- Z.pos m).
+    rewrite opp_IZR.
+    rewrite Ropp_mult_distr_l_reverse.
+    lra.
+  }
+  lra.
+Qed.
+
+Lemma fully_known: forall x y
+  (xNAN : is_nan prec emax x= false)
+  (yNAN : is_nan prec emax y= false)                        
+  (Req : B2R prec emax x = B2R prec emax y)
+  (Feq : is_finite prec emax x = is_finite prec emax y)
+  (Seq : Bsign prec emax x = Bsign prec emax y),
+    x=y.
+Proof.
+  intros.
+  destruct x; destruct y; cbn in *; try congruence.
+  1, 2: exfalso; apply (F2R_not0 radix2 s0 m e); congruence.
+  unfold bounded in *.
+  { subst s0.
+    assert ((Float radix2 (cond_Zopp s (Z.pos m)) e) =
+           (Float radix2 (cond_Zopp s (Z.pos m0)) e1)).
+    { eapply canonical_unique.
+      { apply canonical_canonical_mantissa  with (prec := prec) (emax := emax).
+        eapply andb_true_iff. rewrite andb_comm. exact e0.
+      }
+      { apply canonical_canonical_mantissa  with (prec := prec) (emax := emax).
+        eapply andb_true_iff. rewrite andb_comm. exact e2.
+      }
+      assumption.
+    }
+    destruct s; cbn in H;
+    inversion H; subst m0; subst e1;
+    f_equal;
+    apply Eqdep_dec.UIP_dec;
+      decide equality.
+  } 
+Qed.  
+
+Lemma round_mode_IZR : forall mode x, round_mode mode (IZR x) = x.
+Proof.
+  intros. destruct mode; cbn.
+  - apply Znearest_IZR.
+  - apply Ztrunc_IZR.
+  - apply Zfloor_IZR.
+  - apply Zceil_IZR.
+  - apply Znearest_IZR.
+Qed.
+
+Lemma round_F2R: forall mode s m e
+ (BOUNDED : bounded prec emax m e = true),
+ round radix2 (FLT_exp (3 - emax - prec) prec) (round_mode mode)
+       (F2R (Float radix2 (cond_Zopp s (Z.pos m)) e)) =
+   (F2R (Float radix2 (cond_Zopp s (Z.pos m)) e)).
+Proof.
+intros.
+unfold bounded in BOUNDED.
+rewrite andb_true_iff in BOUNDED.
+destruct BOUNDED as (CANONICAL & EMAX).
+unfold canonical_mantissa in CANONICAL.
+pose proof (canonical_canonical_mantissa _ _ s _ _ CANONICAL) as CANON.
+  unfold canonical in CANON. simpl Fexp in CANON.
+unfold round.
+rewrite CANON.
+set (edelta := (3 - emax - prec)) in *.
+unfold scaled_mantissa, cexp.
+rewrite mag_F2R; cycle 1.
+{ destruct s; cbn; intro ZERO; lia. }
+rewrite mag_F2R; cycle 1.
+{ destruct s; cbn; intro ZERO; lia. }
+set (m' := (cond_Zopp s (Z.pos m))).
+unfold F2R. simpl Fnum. simpl Fexp.
+replace ((IZR m' * bpow radix2 (FLT_exp edelta prec (mag radix2 (IZR m') + e)) *
+         bpow radix2
+           (-
+            FLT_exp edelta prec
+              (mag radix2 (IZR m') +
+                 FLT_exp edelta prec (mag radix2 (IZR m') + e)))))%R with
+  (IZR m' * ((bpow radix2 (FLT_exp edelta prec (mag radix2 (IZR m') + e))) *
+               (bpow radix2
+                     (-
+            FLT_exp edelta prec
+              (mag radix2 (IZR m') +
+                 FLT_exp edelta prec (mag radix2 (IZR m') + e))))))%R by ring.
+rewrite <- bpow_plus.
+assert ((FLT_exp edelta prec (mag radix2 (IZR m') + e) +
+            -
+            FLT_exp edelta prec
+              (mag radix2 (IZR m') +
+                 FLT_exp edelta prec (mag radix2 (IZR m') + e))) >= 0).
+{ unfold FLT_exp.
+  unfold cexp in CANON. fold m' in CANON.
+  unfold F2R in CANON. simpl Fnum in CANON. simpl Fexp in CANON.
+  rewrite mag_mult_bpow in CANON; cycle 1.
+  { unfold m'; destruct s; cbn; intro ZERO; apply eq_IZR in ZERO; lia.
+  }
+  unfold FLT_exp in CANON.
+  lia.
+}
+rewrite bpow_powerRZ.
+rewrite <- Zpower_nat_powerRZ_absolu by lia.
+rewrite <- mult_IZR.
+rewrite round_mode_IZR.
+rewrite -> mult_IZR.
+rewrite Zpower_nat_powerRZ_absolu by lia.
+rewrite <- bpow_powerRZ.
+replace ( (IZR m' *
+   bpow radix2
+     (FLT_exp edelta prec (mag radix2 (IZR m') + e) +
+      -
+      FLT_exp edelta prec
+        (mag radix2 (IZR m') + FLT_exp edelta prec (mag radix2 (IZR m') + e))) *
+   bpow radix2
+     (FLT_exp edelta prec
+              (mag radix2 (IZR m') + FLT_exp edelta prec (mag radix2 (IZR m') + e)))))%R with
+  ((IZR m') * (bpow radix2
+     (FLT_exp edelta prec (mag radix2 (IZR m') + e) +
+      -
+      FLT_exp edelta prec
+        (mag radix2 (IZR m') + FLT_exp edelta prec (mag radix2 (IZR m') + e))) *
+   bpow radix2
+     (FLT_exp edelta prec
+              (mag radix2 (IZR m') + FLT_exp edelta prec (mag radix2 (IZR m') + e)))))%R by ring.
+rewrite <- bpow_plus.
+f_equal. f_equal.
+ring.
+Qed.
+
+Lemma round_B2R:
+  forall mode x,
+  round radix2 (FLT_exp (3 - emax - prec) prec) (round_mode mode)
+        (B2R prec emax x) = B2R prec emax x.
+Proof.
+  intros. destruct x.
+  1,2,3: apply round_0; apply valid_rnd_round_mode.
+  apply round_F2R. assumption.
+Qed.
+
+(** Multiplication by 1 is identity *)
+Theorem Bmult_1_id_r_finite:
+  forall mult_nan mode (x : binary_float) (x_finite : is_finite _ _ x = true),
+  Bmult _ _ _ Hmax mult_nan mode x (BofZ 1%Z) = x.
+Proof.
+  intros.
+  assert (2^0 <= 2 ^ prec) as HPREC.
+  unfold Prec_gt_0 in *.
+  { apply Z.pow_le_mono_r. reflexivity. lia. }
+  change (2^0) with 1 in HPREC.
+  assert (- 2 ^ prec <= 1 <= 2 ^ prec) as ONE_PREC by lia.
+  pose proof (BofZ_exact 1 ONE_PREC) as (C1R & C1F & C1S).
+  pose proof (Bmult_correct prec emax prec_gt_0_ Hmax mult_nan mode x (BofZ 1)) as C2.
+  rewrite C1R in C2. rewrite C1F in C2. rewrite C1S in C2.
+  rewrite Rmult_1_r in C2.
+  rewrite andb_true_r in C2.
+  change (1 <? 0) with false in C2.
+  rewrite xorb_false_r in C2.
+  rewrite x_finite in C2.
+  destruct Rlt_bool eqn:RLT.
+  { destruct C2 as (C2R & C2F & C2S).
+    apply fully_known.
+    - apply is_finite_not_is_nan. assumption.
+    - apply is_finite_not_is_nan. assumption.
+    - rewrite C2R. apply round_B2R.
+    - congruence.
+    - apply C2S. apply is_finite_not_is_nan.
+      assumption.
+  }
+  rewrite round_B2R in RLT.
+  pose proof (abs_B2R_lt_emax prec emax x) as MAX.
+  apply Rlt_bool_true in MAX.
+  congruence.
+Qed.
+
+Definition nan_copies_r binop_nan :=
+  forall x y, (is_nan prec emax x)=true ->(is_nan prec emax y)=false ->
+              proj1_sig (A := Binary.binary_float prec emax) (P := fun w => is_nan prec emax w = true) (binop_nan x y) =x.
+
+(* If NaN payload is copied from the first argument, then multiplication by 1 is the identity *)
+Theorem Bmult_1_id_r:
+  forall mult_nan
+         (NAN_OK : nan_copies_r mult_nan)
+         mode (x : binary_float),
+  Bmult _ _ _ Hmax mult_nan mode x (BofZ 1%Z) = x.
+Proof.
+  intros.
+  assert (2^0 <= 2 ^ prec) as HPREC.
+  unfold Prec_gt_0 in *.
+  { apply Z.pow_le_mono_r. reflexivity. lia. }
+  change (2^0) with 1 in HPREC.
+  assert (- 2 ^ prec <= 1 <= 2 ^ prec) as ONE_PREC by lia.
+  pose proof (BofZ_exact 1 ONE_PREC) as (C1R & C1F & C1S).
+  pose proof (Bmult_correct prec emax prec_gt_0_ Hmax mult_nan mode x (BofZ 1)) as C2.
+  rewrite C1R in C2. rewrite C1F in C2. rewrite C1S in C2.
+  assert ((Rlt_bool 0 (bpow radix2 emax))=true) as BPOW0.
+  { apply Rlt_bool_true.
+    apply bpow_gt_0.
+  }
+  change (1 <? 0) with false in C2.
+  rewrite xorb_false_r in C2.
+  rewrite andb_true_r in C2.
+  rewrite Rmult_1_r in C2.
+  rewrite round_B2R in C2.
+  destruct x.
+  1,4: apply Bmult_1_id_r_finite; reflexivity.
+  1,2: simpl B2R in C2.
+  1,2: rewrite Rabs_R0 in C2.
+  1,2: rewrite BPOW0 in C2.
+  1,2: destruct C2 as (C2R & C2F & C2S).
+  { unfold Bmult.
+    destruct (BofZ 1); cbn in *.
+    1, 2, 3: lra.
+    rewrite C2S by trivial.
+    reflexivity.
+  }
+  unfold Bmult.
+  pose proof (NAN_OK  (B754_nan prec emax s pl e) (BofZ 1)) as NAN_OK_x_y.
+  change ( is_nan prec emax (B754_nan prec emax s pl e)) with true in NAN_OK_x_y.
+  rewrite is_finite_not_is_nan in NAN_OK_x_y by assumption.
+  intuition.
+  destruct mult_nan; cbn in H3.
+  subst x. unfold build_nan. reflexivity.
 Qed.
 
 (** Multiplication by 2 is diagonal addition. *)

@@ -107,7 +107,8 @@ Definition transf_function (f: Mach.function) : function :=
      fn_code:=trans_code (Mach.fn_code f);
      fn_stacksize := Mach.fn_stacksize f;
      fn_link_ofs := Mach.fn_link_ofs f;
-     fn_retaddr_ofs := Mach.fn_retaddr_ofs f
+     fn_retaddr_ofs := Mach.fn_retaddr_ofs f;
+     fn_retaddr_pac := Mach.fn_retaddr_pac f
  |}.
 
 Definition transf_fundef (f: Mach.fundef) : fundef :=

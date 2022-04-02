@@ -106,7 +106,8 @@ Record function: Type := mkfunction
     fn_code: code;
     fn_stacksize: Z;
     fn_link_ofs: ptrofs;
-    fn_retaddr_ofs: ptrofs }.
+    fn_retaddr_ofs: ptrofs;
+    fn_retaddr_pac: PAC.pac_kind }.
 
 Definition fundef := AST.fundef function.
 
@@ -279,7 +280,7 @@ Inductive cfi_step: control_flow_inst -> state -> trace -> state -> Prop :=
       find_function_ptr ge ros rs = Some f' ->
       Genv.find_funct_ptr ge fb = Some (Internal f) ->
       load_stack m (Vptr stk soff) Tptr f.(fn_link_ofs) = Some (parent_sp s) ->
-      load_stack m (Vptr stk soff) Tptr f.(fn_retaddr_ofs) = Some (parent_ra s) ->
+      load_stack m (Vptr stk soff) Tptr f.(fn_retaddr_ofs) = Some (PAC.pointer_auth_encode f.(fn_retaddr_pac) (parent_ra s) (parent_sp s)) ->
       Mem.free m stk 0 f.(fn_stacksize) = Some m' ->
       cfi_step (MBtailcall sig ros) (State s fb (Vptr stk soff) c rs m)
         E0 (Callstate s f' rs m')
@@ -323,7 +324,7 @@ Inductive cfi_step: control_flow_inst -> state -> trace -> state -> Prop :=
       forall s fb stk soff c rs m f m',
       Genv.find_funct_ptr ge fb = Some (Internal f) ->
       load_stack m (Vptr stk soff) Tptr f.(fn_link_ofs) = Some (parent_sp s) ->
-      load_stack m (Vptr stk soff) Tptr f.(fn_retaddr_ofs) = Some (parent_ra s) ->
+      load_stack m (Vptr stk soff) Tptr f.(fn_retaddr_ofs) = Some (PAC.pointer_auth_encode f.(fn_retaddr_pac) (parent_ra s) (parent_sp s)) ->
       Mem.free m stk 0 f.(fn_stacksize) = Some m' ->
       cfi_step MBreturn (State s fb (Vptr stk soff) c rs m)
         E0 (Returnstate s rs m')
@@ -351,7 +352,7 @@ Inductive step: state -> trace -> state -> Prop :=
       Mem.alloc m 0 f.(fn_stacksize) = (m1, stk) ->
       let sp := Vptr stk Ptrofs.zero in
       store_stack m1 sp Tptr f.(fn_link_ofs) (parent_sp s) = Some m2 ->
-      store_stack m2 sp Tptr f.(fn_retaddr_ofs) (parent_ra s) = Some m3 ->
+      store_stack m2 sp Tptr f.(fn_retaddr_ofs) (PAC.pointer_auth_encode f.(fn_retaddr_pac) (parent_ra s) (parent_sp s)) = Some m3 ->
       rs' = undef_regs destroyed_at_function_entry rs ->
       step (Callstate s fb rs m)
         E0 (State s fb sp f.(fn_code) rs' m3)

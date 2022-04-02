@@ -16,7 +16,7 @@
 (** Architecture-dependent parameters for MPPA KVX. Mostly copied from the Risc-V backend *)
 
 Require Import ZArith List.
-Require Import Binary Bits.
+From Flocq Require Import Binary Bits.
 
 Definition ptr64 := true.
 

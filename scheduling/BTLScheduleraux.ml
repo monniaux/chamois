@@ -64,7 +64,7 @@ let count_cbs bseq olast indexes =
 
 let apply_schedule bseq olast positions =
   let bseq_new = Array.map (fun i -> bseq.(i)) positions in
-  (if !config.has_non_trapping_loads then
+  (if !config.has_non_trapping_loads && !Clflags.option_fnontrap_loads then
    let fmap n = find_array positions n in
    let seq = Array.init (Array.length positions) (fun i -> i) in
    let fseq = Array.map fmap seq in

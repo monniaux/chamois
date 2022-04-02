@@ -8,7 +8,9 @@ module Cortex_A53=
 
     let latency_of_op (op : operation) (nargs : int) =
       match op with
-      | Omove 
+      | Omove
+        | Obits_of_float  | Ofloat_of_bits
+        | Obits_of_single | Osingle_of_bits
         | Ointconst _
         | Olongconst _
         | Ofloatconst _
@@ -156,6 +158,8 @@ module Cortex_A53=
     let resources_of_op (op : operation) (nargs : int) =
       match op with
       | Omove 
+        | Obits_of_float  | Ofloat_of_bits
+        | Obits_of_single | Osingle_of_bits
         | Ointconst _
         | Olongconst _
         | Ofloatconst _
