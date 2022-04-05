@@ -169,7 +169,8 @@ BACKEND=\
 SCHEDULING= \
   BTL.v BTLmatchRTL.v BTLtoRTL.v BTLtoRTLproof.v RTLtoBTL.v RTLtoBTLproof.v \
   BTL_BlockSimulation.v BTL_BlockSimulationproof.v\
-	BTL_GluingInvariants.v BTL_SEtheory.v BTL_SEsimuref.v BTL_SEimpl.v
+	BTL_Invariants.v BTL_SEtheory.v BTL_SEsimuref.v BTL_SEsimurefproof.v\
+	BTL_SEimpl_prelude.v BTL_SEimpl_SI.v BTL_SEimpl_SE.v BTL_SEimpl_check.v
 
 # C front-end modules (in cfrontend/)
 

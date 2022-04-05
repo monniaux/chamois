@@ -18,7 +18,7 @@ Require Import Coqlib Maps.
 Require Import AST Integers Values Events Memory Globalenvs Smallstep.
 Require Import RTL Op Registers OptionMonad.
 Require Import Lia .
-Require Import BTL_GluingInvariants.
+Require Import BTL_Invariants.
 
 Import ListNotations.
 

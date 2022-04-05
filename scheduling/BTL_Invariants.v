@@ -1,4 +1,4 @@
-(** Definitions and Operations on Symbolic Values and Gluing Invariants
+(** Definitions and Operations on Symbolic Values and Invariants
 
  TODO: a few words on symbolic values ?
 
@@ -123,7 +123,8 @@ Import HConsing.
 Inductive sval :=
   | Sinput (r: reg) (hid: hashcode)
   | Sop (op:operation) (lsv: list_sval) (hid: hashcode)
-  | Sload (sm: smem) (trap: trapping_mode) (chunk:memory_chunk) (addr:addressing) (lsv:list_sval) (hid: hashcode)
+  | Sload (sm: smem) (trap: trapping_mode) (chunk:memory_chunk)
+      (addr:addressing) (lsv:list_sval) (hid: hashcode)
 (** list of symbolic values *)
 with list_sval :=
   | Snil (hid: hashcode)
@@ -131,7 +132,8 @@ with list_sval :=
 (** symbolic memory *)
 with smem :=
   | Sinit (hid: hashcode)
-  | Sstore (sm: smem) (chunk:memory_chunk) (addr:addressing) (lsv:list_sval) (srce: sval) (hid: hashcode)
+  | Sstore (sm: smem) (chunk:memory_chunk)
+      (addr:addressing) (lsv:list_sval) (srce: sval) (hid: hashcode)
 .
 
 Definition fst_lsv lsv :=
@@ -141,14 +143,16 @@ Definition fst_lsv lsv :=
   end.
 
 (** "fake" smart-constructors using an [unknown_hid] instead of the one provided by hash-consing.
-These smart-constructors are those used in the abstract model of symbolic execution.
-They will also appear in the implementation of rewriting rules (in order to avoid hash-consing handling 
-in proofs of rewriting rules) and in the invariants provided by oracles.
+    These smart-constructors are those used in the abstract model of symbolic execution.
+    They will also appear in the implementation of rewriting rules
+    (in order to avoid hash-consing handling in proofs of rewriting rules)
+    and in the invariants provided by oracles.
 *)
 
 Definition fSinput (r: reg) := Sinput r unknown_hid.
 Definition fSop (op:operation) (lsv: list_sval) := Sop op lsv unknown_hid.
-Definition fSload (sm: smem) (trap: trapping_mode) (chunk:memory_chunk) (addr:addressing) (lsv:list_sval)
+Definition fSload (sm: smem) (trap: trapping_mode)
+  (chunk:memory_chunk) (addr:addressing) (lsv:list_sval)
  := Sload sm trap chunk addr lsv unknown_hid.
 
 Definition fSnil := Snil unknown_hid.
@@ -177,7 +181,8 @@ Qed.
 (** registers in invariant *)
 Record ireg := { force_input: bool; regof:> reg }.
 
-(** [input r] is the input value of [r] in the block; [last r] is the last value of the variable in the invariant *)
+(** [input r] is the input value of [r] in the block;
+    [last r] is the last value of the variable in the invariant *)
 Definition input (r:reg) := {| force_input := true; regof := r |}.
 Definition last (r:reg) := {| force_input := false; regof := r |}.
 
@@ -236,10 +241,13 @@ Definition iv_subst subst (iv: ival): sval :=
 Definition svof iv := iv_subst fSinput iv.
 Coercion svof: ival >-> sval.
 
-(* This is an "abstract" representation of symbolic invariants as finite "parallel assignments" of invariant values (into registers).
+(** This is an "abstract" representation of symbolic invariants as finite "parallel assignments"
+    of invariant values (into registers).
 
-In other words, such an invariants relates (a finite set) of "output" variables in function of "input" variables and an "input" memory.
-Such invariant also express an implicit precondition on the "inputs" that the symbolic values do not trap. 
+    In other words, such an invariants relates (a finite set) of "output" variables in function
+    of "input" variables and an "input" memory.
+    Such invariant also express an implicit precondition on the "inputs" that the symbolic values
+    do not trap. 
 
 *)
 
@@ -253,10 +261,13 @@ Proof.
   destruct sv; eauto; right; intro H; inv H.
 Qed.
 
-(* FPASV stands for "Finite Parallel Assignment of Symbolic Values" *)
-Record fpasv := { fpa_ok: list sval; fpa_reg:> PTree.tree sval; fpa_wf: forall r sv,  fpa_reg!r = Some sv -> ~(is_input sv) -> List.In sv fpa_ok }.
+(** FPASV stands for "Finite Parallel Assignment of Symbolic Values" *)
+Record fpasv :=
+  { fpa_ok: list sval; fpa_reg:> PTree.tree sval;
+    fpa_wf: forall r sv,  fpa_reg!r = Some sv -> ~(is_input sv) -> List.In sv fpa_ok }.
 
-Definition fpa_eq (si1 si2: fpasv): Prop := (forall x, List.In x (fpa_ok si1) <-> List.In x (fpa_ok si2)) /\ (fpa_reg si1) = (fpa_reg si2).
+Definition fpa_eq (si1 si2: fpasv): Prop :=
+  (forall x, List.In x (fpa_ok si1) <-> List.In x (fpa_ok si2)) /\ (fpa_reg si1) = (fpa_reg si2).
 
 Lemma fpa_eq_refl: forall si, fpa_eq si si.
 Proof.
@@ -272,13 +283,13 @@ Proof.
 Qed.
 
 Program Definition si_empty: fpasv := 
- {| fpa_ok := nil;
-    fpa_reg := @PTree.empty _
+  {| fpa_ok := nil;
+     fpa_reg := @PTree.empty _
   |}.
 
 Lemma si_gempty r: si_empty r = None.
 Proof.
- apply PTree.gempty.
+  apply PTree.gempty.
 Qed.
 
 Local Hint Resolve si_wf is_input_intro: core.
@@ -304,28 +315,33 @@ Qed.
 
 Local Open Scope option_monad_scope.
 
-(** * A more "compact" (and "dynamic") representation of symbolic invariants as:
- - a sequence [aseq] of assignments of symbolic values
- - "exporting" a finite set of [outputs].
+(** A more "compact" (and "dynamic") representation of symbolic invariants as:
 
-This is the (abstract) syntax of invariants for oracles !
+- a sequence [aseq] of assignments of symbolic values
+- "exporting" a finite set of [outputs].
 
-In the set of output registers, we distinguish those not defined in [aseq] (which thus satisfy [r=fSinput r]).
+  This is the (abstract) syntax of invariants for oracles !
 
-Important remark: lazily, the simulation checker will consider that the set of register [r] such that [r = fSinput r] is those not defined in [aseq] !
+  In the set of output registers, we distinguish those not defined in [aseq]
+  (which thus satisfy [r=fSinput r]).
 
-This means that an oracle should not put in [aseq] an assignment like [r := input r].
-This may lead the simulation checker to reject the invariant while checking "only liveness" constraints.
+  Important remark: lazily, the simulation checker will consider that the set of register [r]
+  such that [r = fSinput r] is those not defined in [aseq] !
 
-In the same spirit, at the return address of a "call/builtin" putting its result in [r], the [aseq] should not contain 
-any reference to [r], even as an auxiliary variable when [r] is dead afterwards (i.e. not in [outputs]). This would complicate 
-a bit [test_seq_rclobberable] to support this feature (and this does not seem very useful).
+  This means that an oracle should not put in [aseq] an assignment like [r := input r].
+  This may lead the simulation checker to reject the invariant while checking "only liveness"
+  constraints.
 
-Perhaps a good strategy for the oracle, is to use "fresh" names in the context for auxiliary variables (it would be easier for debugging).
+  In the same spirit, at the return address of a "call/builtin" putting its result in [r],
+  the [aseq] should not contain any reference to [r], even as an auxiliary variable when [r] is
+  dead afterwards (i.e. not in [outputs]). This would complicate a bit [test_seq_rclobberable] to
+  support this feature (and this does not seem very useful).
 
+  Perhaps a good strategy for the oracle, is to use "fresh" names in the context for auxiliary
+  variables (it would be easier for debugging).
 *)
 
-(* CSASV stands for "Compact Sequence Assignments of Symbolic Values" *)
+(** CSASV stands for "Compact Sequence Assignments of Symbolic Values" *)
 Record csasv := {
   aseq: list (reg * ival);
   outputs: Regset.t;
@@ -370,8 +386,8 @@ Qed.
 (** Semantics of csasv as "abstract" symbolic invariants *)
 Program Definition siof (csi: csasv): fpasv :=
   let si := exec_seq csi.(aseq) si_empty in
- {| fpa_ok := fpa_ok si;
-    fpa_reg := build_alive (ext si) (Regset.elements csi.(outputs))
+  {| fpa_ok := fpa_ok si;
+     fpa_reg := build_alive (ext si) (Regset.elements csi.(outputs))
   |}.
 Next Obligation.
   intros; exploit build_alive_alive; eauto.
@@ -623,7 +639,7 @@ Proof.
   destruct iv; simplify_ir_subst.
 Qed.
 
-Lemma ext_preserves_freem si r:
+Lemma ext_preserv_freem si r:
   sifreem si -> svfreem (ext si r).
 Proof.
   unfold ext, sifreem. destruct (si r) as [sv|] eqn: X; simpl; eauto.
@@ -662,7 +678,7 @@ Fixpoint test_seqfreem (l: list (reg*ival)): bool :=
   | (_,iv)::l => test_ivfreem iv &&& test_seqfreem l
   end.
 
-Local Hint Resolve sifreem_si_empty iv_subst_preserv_freem ext_preserves_freem: core.
+Local Hint Resolve sifreem_si_empty iv_subst_preserv_freem ext_preserv_freem: core.
 
 Lemma test_seqfreem_correct (l: list (reg*ival)): forall (si: fpasv),
   sifreem si -> (test_seqfreem l = true -> sifreem (exec_seq l si)).
@@ -726,7 +742,7 @@ Fixpoint test_seq_rclobberable (l: list (reg*ival)) r: bool :=
       &&& test_seq_rclobberable l r
   end.
 
-Lemma ext_preserves_free si r r':
+Lemma ext_preserv_free si r r':
   r <> r' ->
   sifree si r -> 
   svfree (ext si r') r.
@@ -740,7 +756,7 @@ Proof.
   eapply H; eauto.
 Qed.
 
-Local Hint Resolve test_ivfree_correct ext_preserves_free (* si_gempty *): core.
+Local Hint Resolve test_ivfree_correct ext_preserv_free (* si_gempty *): core.
 
 Lemma test_seq_rclobberable_correct (l: list (reg*ival)) r: forall (si: fpasv),
   sifree si r ->

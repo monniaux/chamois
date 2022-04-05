@@ -2,7 +2,7 @@ Require Import Coqlib Maps.
 Require Import AST Integers Values Events Memory Globalenvs Smallstep.
 Require Import RTL Op Registers OptionMonad BTL.
 
-Require Import Errors Linking BTL_SEtheory BTL_SEimpl.
+Require Import Errors Linking BTL_SEtheory BTL_SEimpl_check.
 
 (** External oracle *)
 Axiom oracletosplit: BTL.function -> BTL.code * gluemap.

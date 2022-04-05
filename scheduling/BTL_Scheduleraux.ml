@@ -9,7 +9,7 @@ open RTLcommonaux
 open BTLcommonaux
 open ExpansionOracle
 open PrepassSchedulingOracle
-open BTL_GluingInvariants
+open BTL_Invariants
 
 let flatten_blk_basics ibf =
   let ib = ibf.entry in
