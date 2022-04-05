@@ -9,6 +9,7 @@ open RTLcommonaux
 open BTLcommonaux
 open ExpansionOracle
 open PrepassSchedulingOracle
+open BTL_Invariants
 
 let flatten_blk_basics ibf =
   let ib = ibf.entry in
@@ -80,7 +81,7 @@ let apply_schedule bseq olast positions =
            if SI.subset set_old set_new then
              if get_some @@ e.opt_info then
                bseq_new.(n') <- Bload (AST.TRAP, a, b, c, d, e)
-           else assert !config.has_non_trapping_loads
+             else assert !config.has_non_trapping_loads
        | _ -> ())
      bseq);
   let ibl = Array.to_list bseq_new in
@@ -252,11 +253,7 @@ let schedule_blk n ibf btl =
   if not !Clflags.option_fprepass then btl
   else
     let bseq, olast = flatten_blk_basics ibf in
-    let seqa =
-      Array.mapi
-        (fun i inst -> (inst, get_liveins inst))
-        bseq
-    in
+    let seqa = Array.mapi (fun i inst -> (inst, get_liveins inst)) bseq in
     let live_regs_entry = get_live_regs_entry seqa ibf btl in
     let refcount =
       reference_counting seqa ibf.binfo.s_output_regs ibf.binfo.typing
@@ -267,24 +264,24 @@ let schedule_blk n ibf btl =
     | Some positions ->
         let new_ib = apply_schedule bseq olast positions in
         let new_ibf =
-          { entry = new_ib; binfo = ibf.binfo; input_regs = ibf.input_regs }
+          { entry = new_ib; input_regs = ibf.input_regs; binfo = ibf.binfo }
         in
         PTree.set n new_ibf btl
     | None -> btl
 
 let turn_all_loads_nontrap n ibf btl =
-  if not !config.has_non_trapping_loads || not !Clflags.option_fnontrap_loads then btl
+  if (not !config.has_non_trapping_loads) || not !Clflags.option_fnontrap_loads
+  then btl
   else
     let rec traverse_rec ib =
       match ib with
       | Bseq (ib1, ib2) -> Bseq (traverse_rec ib1, traverse_rec ib2)
       | Bload (t, a, b, c, d, e) ->
-        let _opt_info =
-          match t with
-          | AST.TRAP -> Some true
-          | AST.NOTRAP -> Some false in
-        e.opt_info <- _opt_info;
-        Bload (AST.NOTRAP, a, b, c, d, e)
+          let _opt_info =
+            match t with AST.TRAP -> Some true | AST.NOTRAP -> Some false
+          in
+          e.opt_info <- _opt_info;
+          Bload (AST.NOTRAP, a, b, c, d, e)
       | _ -> ib
     in
     let ib' = traverse_rec ibf.entry in
@@ -321,24 +318,40 @@ let compute_liveins n ibf btl =
   in
   traverse_rec ibf.entry
 
-let rec do_schedule btl = function
-  | [] -> btl
-  | (n, ibf) :: blks ->
-      compute_liveins n ibf btl;
-      let code_exp = expanse n ibf btl in
-      let ibf_exp = get_some @@ PTree.get n code_exp in
-      let code_nt = turn_all_loads_nontrap n ibf_exp code_exp in
-      let ibf_nt = get_some @@ PTree.get n code_nt in
-      let btl' = schedule_blk n ibf_nt code_nt in
-      (*debug_flag := true;*)
-      print_btl_code stderr btl;
-      print_btl_code stderr btl';
-      (*debug_flag := false;*)
-      do_schedule btl' blks
+let empty_csasv = { aseq = []; outputs = Regset.empty }
+
+let update_gluemap gm n ibf =
+  (* TODO
+   * move elsewhere?
+   * generalize to support more than just liveness *)
+  let csi = { aseq = []; outputs = ibf.input_regs } in
+  let inv = { history = empty_csasv; glue = csi } in
+  PTree.set n inv !gm
+
+let do_schedule btl elts =
+  let gluemap = ref PTree.empty in
+  let rec do_schedule_rec btl = function
+    | [] -> btl
+    | (n, ibf) :: blks ->
+        compute_liveins n ibf btl;
+        gluemap := update_gluemap gluemap n ibf;
+        let code_exp = expanse n ibf btl in
+        let ibf_exp = get_some @@ PTree.get n code_exp in
+        let code_nt = turn_all_loads_nontrap n ibf_exp code_exp in
+        let ibf_nt = get_some @@ PTree.get n code_nt in
+        let btl' = schedule_blk n ibf_nt code_nt in
+        (*debug_flag := true;*)
+        print_btl_code stderr btl;
+        print_btl_code stderr btl';
+        print_regset (get_some @@ PTree.get n !gluemap).glue.outputs;
+        (*debug_flag := false;*)
+        do_schedule_rec btl' blks
+  in
+  let btl' = do_schedule_rec btl elts in
+  (btl', !gluemap)
 
 let btl_scheduler f =
   let btl = f.fn_code in
   let elts = PTree.elements btl in
   find_last_reg elts;
-  let btl' = do_schedule btl elts in
-  btl'
+  do_schedule btl elts

@@ -19,6 +19,7 @@
 
 Require Import String.
 Require Import Coqlib Maps Errors Integers Floats BinPos.
+Require Import OptionMonad.
 Require Archi.
 
 Set Implicit Arguments.
@@ -757,6 +758,29 @@ Fixpoint map_builtin_arg (A B: Type) (f: A -> B) (a: builtin_arg A) : builtin_ar
       BA_splitlong (map_builtin_arg f hi) (map_builtin_arg f lo)
   | BA_addptr a1 a2 =>
       BA_addptr (map_builtin_arg f a1) (map_builtin_arg f a2)
+  end.
+
+Local Open Scope option_monad_scope.
+
+Fixpoint map_builtin_arg_opt {A B} (f: A -> option B) (arg: builtin_arg A) : option (builtin_arg B) :=
+  match arg with
+  | BA x => SOME res <- (f x) IN Some (BA res)
+  | BA_int n => Some (BA_int n)
+  | BA_long n => Some (BA_long n)
+  | BA_float f => Some (BA_float f)
+  | BA_single s => Some (BA_single s)
+  | BA_loadstack chunk ptr => Some (BA_loadstack chunk ptr)
+  | BA_addrstack ptr => Some (BA_addrstack ptr)
+  | BA_loadglobal chunk id ptr => Some (BA_loadglobal chunk id ptr)
+  | BA_addrglobal id ptr => Some (BA_addrglobal id ptr)
+  | BA_splitlong ba1 ba2 => 
+      SOME ba1' <- map_builtin_arg_opt f ba1 IN
+      SOME ba2' <- map_builtin_arg_opt f ba2 IN
+      Some (BA_splitlong ba1' ba2')
+  | BA_addptr ba1 ba2 =>
+      SOME ba1' <- map_builtin_arg_opt f ba1 IN
+      SOME ba2' <- map_builtin_arg_opt f ba2 IN
+      Some (BA_addptr ba1' ba2')
   end.
 
 Fixpoint map_builtin_res (A B: Type) (f: A -> B) (a: builtin_res A) : builtin_res B :=

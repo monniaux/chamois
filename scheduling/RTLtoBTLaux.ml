@@ -34,18 +34,14 @@ let translate_inst (iinfo : BTL.inst_info) inst is_final =
     | Icond (cond, lr, ifso, ifnot, info) ->
         osucc := Some ifnot;
         iinfo.opt_info <- info;
-        Bcond
-          ( cond,
-            lr,
-            BF (Bgoto ifso, def_iinfo ()),
-            Bnop None,
-            iinfo )
+        Bcond (cond, lr, BF (Bgoto ifso, def_iinfo ()), Bnop None, iinfo)
     | Ijumptable (arg, tbl) -> BF (Bjumptable (arg, tbl), iinfo)
     | Ireturn oreg -> BF (Breturn oreg, iinfo)
   in
   if is_final then encaps_final btli !osucc else btli
 
-let translate_function code entry join_points liveness (typing : RTLtyping.regenv) =
+let translate_function code entry join_points liveness
+    (typing : RTLtyping.regenv) =
   let reached = ref (PTree.map (fun n i -> false) code) in
   let btl_code = ref PTree.empty in
   let rec build_btl_tree e =
@@ -89,7 +85,13 @@ let translate_function code entry join_points liveness (typing : RTLtyping.regen
       let soutput = get_outputs liveness e (get_some @@ !last) in
 
       let bi = mk_binfo (p2i e) soutput typing in
-      let ibf = { entry = ib; input_regs = inputs; binfo = bi } in
+      let ibf =
+        {
+          entry = ib;
+          input_regs = inputs;
+          binfo = bi;
+        }
+      in
       btl_code := PTree.set e ibf !btl_code;
       List.iter build_btl_tree succs)
   in

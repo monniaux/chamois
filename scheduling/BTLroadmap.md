@@ -1,47 +1,5 @@
 # BTL Development Roadmap
 
-BTL aims to be an IR dedicated to defensive certification of middle-end optimizations (before register allocation).
-It provides a CFG of "loop-free" blocks, where each block is run in one step emitting at most a single observational event.
-The "local" optimizations (i.e. preserving "locally" the semantics of such blocks) would be checked by symbolic execution with rewriting rules.
-The main info required from oracles: a "dupmap" mapping block entries (and maybe strategies for controlling path explosion during symbolic execution -- see below).
-Moreover, the "global" optimizations would require some invariants annotations at block entry (provided by oracles).
-
-Examples of optimizations that we aim to support:
-
- - instruction scheduling
- - instruction rewritings (instruction selection)
- - branch duplication, "if-lifting" (e.g. side-exit moved up in "traces").
- - strength-reduction
- - SSA optimizations
-
-We sketch below the various kinds of supported optimizations in development order...
-
-Remark that we may port most of the current optimizations from RTL to BTL (even maybe, register allocation).
-However, RTL will probably remain useful for "fine-tuned" duplication that crosses block boundaries (e.g. Duplicate module).
-
-## Introduction
-
-En gros la syntaxe d'un bloc BTL est définie par:
-
-    Inductive iblock: Type :=
-    | ... (* instructions basiques ou "finales" (call, return, goto, etc) *)
-    | Bseq (b1 b2: iblock)  (* séquence de deux blocs *)
-    | Bcond (cond:condition) (args:list reg) (ifso ifnot: iblock)  (* if-then-else *)
-
-Le modèle de base de l'exécution symbolique représente un tel bloc par un état symbolique de type:
-
-    Inductive sstate :=
-    | Sfinal (sis: sistate) (sfv: sfval)
-    | Scond (cond: condition) (args: list_sval) (ifso ifnot: sstate)
-    | Sabort
-    .
-
-où `sistate` est un PPA (preconditioned parallel assignment) des registres et `sfval` représente un branchement (call, return, goto, etc).
-    
-Autrement dit, un état symbolique représente tous les chemins
-d'exécution possibles par une sorte de gros BDD ayant sur les feuilles
-un `Sfinal` (ou un `Sabort` s'il manque une instruction de branchement sur ce chemin).
-
 ## Block boundaries, branch duplication or factorization
 
 Two possibility of branch duplications (e.g tail-duplication, loop unrolling, etc):
@@ -51,104 +9,11 @@ Two possibility of branch duplications (e.g tail-duplication, loop unrolling, et
 
 Branch factorization should also be possible in BTL -> RTL pass. Example: revert "loop-unrolling".
 
-**IMPLEM NOTE:** a single verifier for RTL -> BTL and BTL -> RTL simulations, with a dupmap: BTL block-entries -> RTL nodes.
-
-
-**CURRENT STATUS** 
-
-- verifier: implemented and proved w.r.t match_iblock specification.
-- Proof:
-  - BTL -> RTL: done.
-  - RTL -> BTL: done.
-- Oracles:
-  - BTL -> RTL: TODO.
-  - RTL -> BTL: started.
-
-## Simulation modulo liveness and "Functional" semantics of BTL blocks
-
-L'approche suivie pour réaliser la simulation modulo liveness dans
-RTLpath est compliquée à adapter sur BTL.  En effet, un état
-symbolique RTLpath correspond à un état symbolique BTL très
-particulier: toutes les "feuilles" (les `Sfinal`) sont des `Sgoto`
-sauf éventuellement une.  Or, dans RTLpath, le traitement de l'info de
-liveness sur cette feuille particulière est très adhoc et laborieux
-(cf. le traitement de `pre_output_regs` dans RTLpathScheduler, etc).
-On n'a pas envie de généraliser cette usine à gaz.
-
-On cherche donc une façon plus abstraite de faire... On a l'idée de
-coder la "simulation modulo liveness" dans une "simulation
-less_def".  Ça peut rendre le cadre du test de simulation plus
-simple et plus général.
-
-**Idée_Informelle** à côté de la sémantique "à la RTL" pour BTL
-[BTLmatch.cfgsem], on définit une sémantique [BTL.fsem], où c'est
-juste "l'entrée dans un bloc" qui change de sémantique. Intuitivement,
-cette sémantique considère chaque bloc comme une sorte de
-fonction paramétrée par les `input_regs` et appelée uniquement en
-"tailcall" (via les "goto").  C'est ce qu'on va appeler la "functional
-semantics" de BTL (l'autre étant appelée qqchose comme "CFG semantics"
-?).
-
-Autrement dit, sur l'entrée dans un bloc pour un état (rs,m), on pourrait moralement
-commencer par mettre à Vundef tous les registres qui ne sont pas dans l'`input_regs`.
-
-**NOTE** cette idée de voir les blocs comme des "fonctions" correpond
-bien à la représentation "SSA" à la Appel/MLIR.  Donc cette sémantique
-peut servir de base pour un support de formes SSA (partielles ou
-totales) dans BTL.  Pour l'encodage de SSA, il suffira d'étendre le
-mécanisme d'initialisation du "rs0" d'un bloc avec un passage de
-paramètres.
-
-**REM** pour le test d'exécution symbolique, il semble plus adapté de
-mettre les Vundef juste à la fin de la transition (précédente) plutôt
-qu'au début (de la suivante): c'est d'ailleurs plus proche de la vision SSA.  
-
-En fait, on pourrait faire les deux (dans le détail, ça ne ferait pas
-exactement deux fois la même chose: par exemple, quand on sort sur un
-call ou un builtin, le résultat du call/builtin n'est jamais dans le
-liveout puisqu'il va être écrasé de toute façon pendant la transition,
-mais il peut être -- ou pas -- dans le livein de la transition
-suivante dans ce même bloc).
-
-Avoir une initialisation à Vundef en début de bloc permettrait de
-faire une analyse des expressions mal initialisées - par exemple à
-partir du bloc d'entrée de la fonction. Ça semble complémentaire de
-l'analyse de "liveout". Mais utilisable uniquement dans le cadre d'une
-combinaison "exécution symbolique"+"value analysis" (donc pas tout de suite).
-
-Donc, dans un premier temps, la BTL.fsem encode/abstrait la notion de
-"liveout" pour le test d'exécution symbolique.  Les définitions des
-deux sémantiques (symbolique et "functional") se font donc en
-simultanée.
-
-**STATUS**
-
-DONE.
-
-## "Basic" symbolic execution / symbolic simulation
-
-We will implement a "basic" (e.g without rewriting rules) simulation test for BTL.fsem. 
-Dans un premier temps: pas besoin de "less_undef lockstep", on peut se contenter de tester l'égalité des registres de chaque côté: les registres hors liveout seront égaux à Vundef de chaque côté.
-
-**STATUS**
-
-- BTL_SEtheory: DONE
- - model of symbolic execution in Continuation-Passing Style for BTL with "correctness" and "completness" thms wrt BTL.fsem
- - high-level specification [sstate_simu] of "symbolic simulation" over iblocks (wrt BTL.fsem).
-
-- BTL_SEsimuref.v: DONE (raffinement de la notion d'état symbolique)
-
-- BTL_Schedulerproof: DONE (preuve que les simulations symboliques locales de blocks/blocks garantissent la simulation globale du programme pour BTL.fsem).
-
-**TODO**
-
-implem du hash-consing.
-
 ## Port of RTLpath optimizations to BTL
 
-- Generalize superblock scheduling for a notion of "extended-blocks" such that each instruction of a block, except the block entry, has a single predecessor in the block. 
-- Port rewriting rules of RTLpath.
+- Superblock scheduling + Port rewriting rules of RTLpath: **DONE**
 - Justus's "poor man SSA" + if-lifting.
+- Generalize superblock scheduling for a notion of "extended-blocks" such that each instruction of a block, except the block entry, has a single predecessor in the block. 
 
 ## Efficient comparison (guided by oracles) of "if-then-else" sequences.
 
@@ -350,95 +215,496 @@ Au final, on obtient deux BDD identiques sur cet exemple (sans explosion combina
 
 **Rem** les mécanismes de propagation/réécritures décrits ci-dessus peuvent être aussi très utile pour la simulation symbolique modulo invariants (cf. ci-dessous) !
 
-## Peut-on coder l'égalité modulo liveness comme un cas simple d'invariant symbolique (et faire la vérif de liveneness par execution symbolique) ?
-
-On peut peut-être simplifier le cadre actuel pour rendre l'intégration des invariants symboliques plus facile !! Une piste à creuser...
-
-Si la sémantique `BTL.fsem` a permis de rendre l'architecture un peu plus modulaire (mais sans vraiment simplifier sur le fond). 
-Elle ne simplifie pas vraiment l'intégration de la liveness avec les invariants.
-Une approche qui pourrait réellement simplifier: voir le raisonnement modulo liveness comme un cas particulier d'invariant symbolique. 
-
-**Idée** pour tout chemin d'exécution passant de `pc` et `pc'`, on ramène la simulation modulo liveness de `ib1` par `ib2` au test:
-    
-    [ib1;str_inputs(pc')] lessdef [str_inputs(pc);ib2]
-    
-**Avantages possibles**
-
-- plus de verif de liveness spécifique.
-- plus de sémantique `BTL.fsem`
-- les `str_inputs` ne seraient plus dans l'exécution symbolique, mais dans le test de simulation: ça évite les difficultés sur les jumptables.
-
-Par contre, il faut réintroduire une preuve `lessdef` modulo liveness dans `BTL_Schedulerproof`.
-
-### Plan d'implem. incrémentale (dans une branche)
-
-1. Repartir d'une version de BTL sans info de liveness pour simplifier au maximum!! (ie on supprime la semantique fsem et on repart sur cfgsem).
-2. Introduire la preuve `lessdef` modulo liveness dans `BTL_Schedulerproof` en *supposant* qu'on a le test de simulation symbolique qui nous arrange. 
-   L'idée est de dégager des conditions suffisantes sur le test de simulation symbolique.
-3. Réaliser le test de simulation symbolique.
 
 ## Symbolic Invariants at block entry
 
-Extends the symbolic simulation test to support invariants at block entry, including global renaming of registers. Case-study: support of strength-reduction.
+Extends the symbolic simulation test to support "gluing" invariants at block entry, including global renaming of registers. 
+Case-study: support of loop invariant code motion, and strength-reduction.
 
+### THÉORIE (EN COURS DE DEV):
+
+- Un invariant de collage est une affectation parallèle de valeurs symboliques du source dans les variables de la cible. 
+  Par exemple, l'invariant `x := y*y` à l'entrée d'un bloc veut dire que la variable `x` du bloc cible vaut la valeur symbolique `y*y` interprétée dans le bloc source.
+- La vérif de liveness est intégrée à l'exécution symbolique, pendant celle du bloc cible: les variables live sont celles affectées par l'invariant d'entrée.
+  Autrement dit, l'info de liveness usuelle correspond juste à invariant trivial `x:=x` (mais il faut bien mettre celles qui sont nécessaires, sinon la vérif échoue).
+- Le point d'entrée de la fonction ne pourra contenir qu'un invariant de liveness (sur les paramètres de la fonction).
+- Une opération trappante dans un invariant ne peut pas échouer au
+  point considéré: elle doit correspondre à une opération déjà
+  effectuée dans l'exécution du source, qui a été mémorisée. 
+- L'invariant derrière un call ou un builtin ne pourra pas contraindre la mémoire (pas de `load`), 
+  et ne pourra contraindre le résultat du call ou du builtin que sous la forme d'un invariant de liveness `r:=r`.
+  (On ne peut donc pas renommer le résultat d'un call ou d'un builtin).
+  
+Rem: on ne peut donc "anticiper" sur les calculs trappants qu'en
+combinant la verif d'invariant avec des techniques de
+duplication/factorisation de code (voir ci-dessous).
+
+Si `I` est l'invariant de collage d'entrée, `J` celui de sortie.
+Si `S` est le bloc source et `T` le bloc cible.
+La vérification consiste à vérifier la simulation des exécutions symboliques `S; J =>_dom(J) I; T` 
+où `=>_E` est une relation `plus de trap (à gauche qu'à droite) + égalité sur les variables de E` (`E` est donc l'ensemble des variables live dans la cible).
+
+
+### LOOP INVARIANT CODE MOTION without useless duplications
+
+Par rapport à l'approche actuelle (Duplicate + CSE3), BTL apporte deux améliorations:
+
+- une passe de **factorisation** de code lors de BTL -> RTL, réalisée avec le *même* vérificateur que la passe de duplication RTL -> BTL.
+- on utilise notre vérificateur de simulation générique (et donc on
+  peut potentiellement combiner avec ses autres features, comme
+  l'analyse de liveness, la réécriture...)
+
+#### Exemple de base
+
+On considère le code RTL d'entrée:
+
+    // entry = loop
+    loop:
+           if z > 1000 goto exit
+           x = y*y
+           z = z + x
+           goto loop
+    exit: // live variables: z, y.  (x dead!)
+
+Pour montrer le LICM, il suffit d'insérer un bloc réduit à Inop avant la boucle.
+C'est ce Inop qui va être simulé par le code déplacé.
+
+Le BTL suivant:
+
+    entry: goto loop
+    loop:
+            if z > 1000
+            then:
+                goto exit
+            else:
+                x = y*y
+                z = z + x
+                goto loop
+    exit:
+
+est directement simulé par:
+
+    entry: { y:=y | z := z } 
+            x = y*y
+            goto loop
+    loop: { y:=y | z := z | x := y*y }
+            if z > 1000
+            then:
+                goto exit
+            else:
+                z = z + x
+                goto loop
+    exit: { y:=y | z := z }
+
+   
+#### Variation: LICM d'un calcul trappant.
+ 
+Ci-dessus, si `x` est live dans `exit`, on peut appliquer (pendant CSE)
+un renommage avec une variable pas live: ça élimine le pb...
+    
+Par contre, si au lieu de `x = y*y`, on a une opération qui trappe
+potentiellement comme `x = y[5]`, c'est plus compliqué.  Pour s'en
+sortir, il faut passer par des phases de déroulement et factorisation
+de boucle lors du passage RTL<->BTL.
+
+On considère le code RTL d'entrée:
+
+    // entry = loop
+    loop:
+           if z > 1000 goto exit
+           x = y[5]
+           z = z + x
+           goto loop
+    exit: // live variables: z, y, x
+
+
+(1) Sélection du code BTL, après déroulage de la 1ère itération de la boucle et loop-rotate.
+   **Vérificateur** RTL <-> BTL.
+
+    // entry = iter1
+    iter1:
+            if z > 1000
+            then:
+                goto exit
+            else:
+                x = y[5]
+                z = z + x
+                if z > 1000
+                then:
+                  goto exit
+                else:
+                  goto loop
+    loop:
+            x = y[5]
+            z = z + x
+            if z > 1000
+            then:
+                goto exit
+            else:
+                goto loop
+    exit:
+ 
+
+(2) BTL après CSE.
+   **Vérificateur** Block simulation modulo Gluing Invariants. (GI)
+
+    // entry = iter1
+    iter1: // GI: { y:=y | z := z } 
+            if z > 1000
+            then:
+                goto exit
+            else:
+                x = y[5]
+                z = z + x
+                if z > 1000
+                then:
+                   goto exit
+                else:
+                   goto loop
+    loop: // GI: { y:=y | z := z | x := y[5] }
+            z = z + x
+            if z > 1000
+            then:
+                goto exit
+            else:
+                goto loop
+    exit: // GI: { y:=y | z := z | x := x}
+
+
+(3) Le code RTL après factorisation de la première itération est:
+
+    // entry = iter1
+    iter1:
+            if z > 1000 goto exit
+            x = y[5]
+            goto loop
+    loop:
+            z = z + x
+            if z > 1000 goto exit
+            goto loop
+    exit:
+
+(REM: en principe la linearisation vers Linear s'occupera d'inverser la condition, non ?)
 
 ### EXAMPLE OF STRENGTH REDUCTION
 
-On veut passer du code C1:
+On aimerait passer du code C1:
 
     init: // inputs: int *t,  int n, int s 
     int i=0;
-    loop: // inputs: int *t,  int n, int s, int i 
+    loop: 
         if (i >= n) goto exit;
         s += t[i];
         i += 1;
         goto loop;
     exit: // inputs: int *t,  int s
-    
-au code C2:
+   
+au code C2 (annoté avec les invariants de collage):
 
-    init: // inputs: int *t,  int n, int s 
+    init: // { t := t | n := n | s := s }
+        int i=0;
+        int *ti = t;
+    loop: // { t := t | s := s | ti := t+i | tn := t+n }
+        if (i >= n) goto exit;
+        s += *ti;
+        i +=1;
+        ti += 1;
+        goto loop;
+    exit; 
+
+**ATTENTION** l'optimisation suivante avec le code C3 est subtilement **incorrecte**:
+
+    init: // { t := t | n := n | s := s }
     int *ti = t;
     int *tn = t+n;
-    loop: // inputs: int *t,  int s, int *ti, int *tn
+    loop: // { t := t | s := s | ti := t+i | tn := t+n }
         if (ti >= tn) goto exit;
         s += *ti;
         ti += 1; // i.e. sizeof(int)
         goto loop;
-    exit; // inputs: int *t,  int s
+    exit; // { t := t | s := s }
+
+Cette incorrection est détectée dans la sémantique formelle par le
+fait que le test `ti >= tn` introduit potentiellement des **undefined
+behaviors**.
+
+Ici il y a quand même **réel bug**: si on prend `t:=NULL` et `n:=-1`,
+alors C1 et C2 ne rentrent pas dans la boucle, et il n'y a pas de
+segfault.  Mais C3 fait un segfault (avec un `s += *NULL`). En effet,
+la comparaison de pointeurs s'effectue dans l'arithmétique non-signée.
+D'où `NULL < NULL-1` (à cause d'un débordement arithmétique).
+
+Sur cet exemple, pour éviter les pbs, il faut **au minimum** dérouler la première
+itération + loop-rotate.
+
+Par exemple en partant du code initial, en fusionant le bloc d'entrée
+de la première itération de boucle avec son unique prédécesseur (c'est
+sans ça l'histoire du "best-predecessor" de la thèse de Cyril ?) puis
+avec loop-rotate, on obtient:
+
+    init: // inputs: int *t,  int n, int s 
+        i=0;
+        if (i >= n) goto exit;
+        s += t[i];
+        i += 1;
+        if (i >= n) goto exit;
+        goto loop;
+    loop: 
+        s += t[i];
+        i += 1;
+        if (i >= n) goto exit;
+        goto loop;
+    exit: // inputs: int *t,  int s
+
+On peut donc facilement faire apparaître:
+
+    init: // { t := t | n := n | s := s }
+        if (0 >= n) goto exit; // pas clair que la propagation de constante soit utile ici ?
+        i=0;
+        ti = t;
+        s += *ti;
+        i += 1;
+        ti += 1;
+        if (i >= n) goto exit;
+        goto loop;
+    loop: // { t := t | s := s | i:=i | ti := t+i }
+        s += *ti;
+        i +=1;
+        ti += 1;
+        if (i >= n) goto exit;
+       goto loop;
+    exit; // { t := t | s := s }
+
+Et replier ensuite en:
+
+    init:
+        if (0 >= n) goto exit;
+        i=0;
+        ti = t;
+        goto loop;
+    loop: 
+        s += *ti;
+        i +=1;
+        ti += 1;
+        if (i >= n) goto exit;
+        goto loop;
+    exit; 
+
+Bon ici: protégé par le test `0 >= n`, on a *peut-être* le droit d'introduire le `tn := t+n` de C3 et de remplacer le `i>=n` par `ti >= tn`.
+Mais c'est sans doute pas évident à prouver ! 
+Les cas de wraparound semblent toujours possibles, mais ils auraient plutôt tendance à faire éviter un segfault qu'à en un ajouter un ?
+
+Le bénéfice de l'élimination du `i` ne vaut clairement pas la complexité du raisonnement en jeu !
+
+### Généralisation avec des invariants d'histoire (ou "history invariants").
+
+Les invariants ci-dessus permettent d'anticiper des calculs
+non-trappants (pour les factoriser), de mémoriser des calculs
+trappants effectués, et d'éliminer du code mort.  Par contre, en
+l'état, ils ne permettent pas de mémoriser qu'une certaine variable du
+source a une certaine valeur ce qui est une grosse limitation pour
+certaines transformation de CSE (voir exemple 1 ci-dessous).
+
+Une solution est d'ajouter des invariants d'histoire (en plus des
+invariants de collage).  Les invariants d'histoire portent uniquement
+sur des variables du source, et sont exécutées dans une phase
+préliminaire des deux exécutions symboliques (pour partager un
+"contexte histoire" commun). Leur rôle d'un invariant d'histoire est
+de rejouer un résumé du passé de l'exécution du source...  En sortie,
+la validité des invariants d'histoire est vérifiée de manière
+indépendante des invariants de collage...
+
+Autrement dit, si l'invariant d'entrée est un couple `(HI;GI)` et celui de sortie
+est `(HJ;GJ)`, on devrait vérifier qqchose comme:
+
+1. Vérif de l'invariant d'histoire `HJ`:
+
+        (HI; S) =>_dom(HJ) HJ
+
+La comparaison modulo liveness se fait sur les variables de HJ ?
+(ce qui reviendrait à dire qu'il n'y a pas de condition de liveness ici
+car côté exécution symbolique du source, tout est live).
+
+2. Vérif de l'invariant de collage `GJ`:
+
+        (HI; S; GJ) =>_dom(GJ) (HI; GI)_dom(GI); T
+
+L'analyse de liveness dans l'exécution symbolique côté cible
+considère que les variables de `HI` ne sont vivantes que dans
+l'exécution de `GI`, (sauf si elles ont été redéfinies dans `GI`).
+La comparaison modulo liveness se fait sur les variables de `GJ`.
+
+Exemple 1:
+
+    A: 
+        goto Loop
+    Loop:
+        x = y*y
+        if z > 100 goto B
+        z = z+x
+        goto Loop
+    B:
+        y = x+y*y   // ici: un CSE malin se souvient que x et y*y sont la même chose !
+        z = z+y
+        goto C
+    C: // variables lives: x, y, z
+
+est simulé par
+    
+    A: // { y := y | z := z }
+        x0 = y * y
+        goto Loop
+    Loop:  // { x0 := y*y | y := y | z := z }
+        if z > 100 goto B
+        z = z+x0
+        goto Loop
+    B:  // history { x := y*y }; { x0 := x | z:=z }
+        y = x0+x0
+        z = z+y
+        goto C
+    C: // history { x := y*y }; { x0 := x | y:=y | z := z }
+
+Ci-dessus j'ai renommé le `x` du source en `x0` dans la cible, mais ce
+n'est pas obligatoire (c'est juste pour montrer qu'un tel renommage
+est possible, et qu'il clarifie la preuve de raffinement).
+
+Exemple 2
+
+    A: 
+        goto Loop
+    Loop:
+        x = y*y  // calcul inutile quand on est dans la boucle - on peut retarder ce calcul dans B.
+        if z > 100 goto B
+        x = y+1
+        z = z+x
+        goto Loop
+    B:
+        y = x+y*y
+        z = z+y
+        goto C
+    C: // variables lives: x, y, z
+
+est simulé par
+
+    A: 
+        x=y+1
+        goto Loop
+    Loop:  // { x:=y+1 | y := y | z := z }
+        if z > 100 goto B
+        z = z+x
+        goto Loop
+    B:  // history { x := y*y }; { y:=y | z:=z }
+        p = y*y 
+        y = p+p
+        z = z+y
+    C: // { y:=y | z:=z | p := x }
+
+Rem: ci-dessus, j'ai utilisé `p` (comme prophécie), mais on
+aurait pu tout aussi bien réutiliser `x` (c'était juste pour clarifier).
+
+Cet exemple suggère que les invariants d'histoire (côté source) peuvent être interprétés comme des prophécies (côté cible) !
+cf. les prophécies de [The existence of refinement mappings](https://www.sciencedirect.com/science/article/pii/030439759190224P) de Abadi and Lamport (TCS'91).
+
+### Traps dans les GI et invariants d'histoire
+
+On veut montrer que l'entrée suivante:
+
+    A: 
+        x = y[5]; goto B
+    B: 
+        z = 1; goto C
+    C: 
+        t = y[5]; ...
+    
+est simulée par:
+
+    A: // { y := y }
+        x = y[5]; goto B
+    B: // { x := y[5] | y := y }
+        z = 1; goto C
+    C: // { x := y[5] | y := y | z := z }
+        t = x; ...
         
-Pour donner la correspondance entre les variables des 2 blocs, pour chaque entrée "pc", on introduit une "fonction" de C1@pc.(inputs) -> C2@pc.(inputs).
+Cette preuve n'est pas acceptée par la première version de notre théorie, car lors de l'exécution symbolique du source B, le `x := y[5]` est considéré comme trappant
+En effet, dans cette première version, notre test de simulation `S; GJ =>_dom(GJ) GI; T` doit en fait aussi verifier `ok(S) => ok(GJ)` pour être correct.
 
-Typiquement, cette fonction est codable comme un map associant une valeur symbolique sur les C1@pc.(inputs) aux variables de C2@pc.(inputs). Exemple:
+Une solution pour accepter l'exemple ci-dessus est de généraliser le test  `ok(GI); S; GJ =>_dom(GJ) GI; T` en vérifiant aussi `ok(GI);S => ok(GJ)`.
 
-    init: // map vide (identité)
-    loop:
-        ti = t+i
-        tn = t+n
-    exit: // map vide (identité)
- 
-Si on note `TRANSFER` cette fonction, alors la vérification par
-exécution symbolique que le bloc `ib1` est simulé par `ib2` modulo
-`TRANSFER` sur l'entrée `pc` se ramène à montrer `ib1[TRANSFER]` avec
-`TRANSFER(pc); ib2` pour la simulation symbolique usuelle.
- 
-Ci-dessus `ib1[TRANSFER]` dit qu'on a appliqué `TRANSFER(pc')` sur chacune des sorties `pc'` de `ib1`.
+En présence des invariants d'histoire, on peut donc voir conceptuellement le `ok(GI)` comme une part "implicite" de l'invariant d'histoire
+(ce qui est cohérent, avec l'idée que `ok(GI)` mémorise que les calculs trappant de  `GI` n'ont pas échoué).
 
-**REM** pour que ce soit correct, il faut sans doute vérifier une condition du style `ok(ib1) => ok(ib1[TRANSFER])`...
 
-### Comment gérer le cas des registres résultat de call et builtin ?
+1. Vérif de l'invariant d'histoire:
 
-Rem: c'est la gestion de ces cas particuliers qui conduit à la notion de `pre_output_regs` (ou `BTL.pre_input`) dans la verif de la simulation modulo liveness.
-On va retrouver ça dans la verif de la simulation modulo invariants symboliques.
-Mais pas évident à éviter. 
+        (HI; ok(GI); S)  =>_dom(HJ)  HJ; ok(GJ)
 
-Concrètement, on ne pourra pas mettre d'invariant qui porte sur le résultat d'un call ou d'un builtin (à part un pur renommage de registre).
+(pas vraiment de condition de liveness ici).
 
-### GENERALISATION (What comes next ?)
+2. Vérif de l'invariant de collage:
 
-Est-ce qu'il ne faut pas envisager une combinaison "execution symbolique + value analysis" ? La value analysis pourrait se faire directement sur la sémantique symbolique (donc en sortie de l'exécution symbolique), avec un mécanisme de mémoïsation (pour éviter les calculs redondants dus à la duplication de termes dans l'état symbolique). Intérêts: la value analysis ne se ferait que sur les registres live. Elle serait aussi plus sans doute un peu simple (par exemple inutile d'avoir un "join": on peut se contenter d'un test d'inclusion sur chacun des chemins).
+        (HI; ok(GI); S; GJ)  =>_dom(GJ)  (HI; GI)_dom(GI); T 
+        
+### Représentation compacte (séquentielle) des invariants
 
-En gros, on pourrait passer d'invariants purement symboliques à des invariants combinant valeurs symboliques et valeurs abstraites.
+Potentiellement, nos invariants (de collage ou d'histoire) risquent de contenir de nombreuses sous-expressions communes.
+Exemple:
+
+    { x:=y[5]+z | z:=y[5]+x | t := t }
+
+Pour répresenter ces invariants de manière compacte, on les encode dans des séquences d'affectation, au lieu d'une affectations en parallèle 
+(l'affectation parallèle sera reconstruite par exécution des invariants). 
+On duplique l'espace des variables avec `input(x)` pour désigner la valeur initiale de `x` et `last(x)` (ou `x`) pour sa valeur courante.
+On encode l'invariant ci-dessus dans une sequence `list (reg * ival)` (où `ival` est un "sous-type" de `sval`)  terminée par ensemble de variables "outputs" avec
+
+    a := y[5]; x:=a+input(z); z:=a+input(x); output: {x,z,t}
+
+On peut ainsi introduire des variables temporaires pour factoriser la construction des valeurs symboliques, qui sont détruites à la fin.
+Rem: par convention, les contraintes de liveness "pures" n'apparaissent pas dans la liste d'affectations.
+Un invariant de liveness pur est donc codé juste par un ensemble d'outputs.
+
+Au niveau oracle, ça semble assez simple de construire une telle séquence en partant d'une représentation déjà hash-consée des invariants (e.g. on introduit une variable par sous-terme partagé).
+
+Pour calculer les conditions du type `clobbered_compat` (sur les
+invariants en sortie d'un call ou d'un builtin), on utilise un calcul
+à coût linéaire (dans le pire cas) en fonction de la taille de
+l'invariant. Dans le meilleur cas (invariant de liveness pur), il est
+constant.
+
+Exemple:
+
+    x1 := x0+y1+x0
+    x2 := x1+y2+x1
+    x3 := x2+y3+x2
+    x4 := x3+y4+x3
+    ...
+    
+Si on expanse cet invariant sous forme d'affectations parallèles: l'analyse de l'arbre obtenu est exponentielle
+(ce qu'on évite donc de faire !).
+
+### Règles de réécriture
+
+L'interaction des règles de réécriture avec les invariants n'est pas encore très claire. Deux pistes:
+
+1. Il est sans doute préférable de paramétrer BlockSimulation par le
+système de réécriture (à part certaines qu'on peut fixer en dure,
+comme les loads non-trappants).  Rem: en pratique, le système de
+réécriture n'est introduit que dans BTL_SEimpl (mais la dépendance
+remonte à BlockSimulation, car l'implem du test de simulation
+symbolique aura donc le système de réécriture en paramètre).
+
+2. Les régles de réécriture doivent-elles être appliquées à l'exécution symbolique des invariants ? 
+Ça semble cohérent de faire ça (un système de réécriture est juste un façon de ramener une relation d'équivalence entre termes à de l'égalité syntaxique: il semble donc logique d'appliquer la relation d'équivalence aussi dans les invariants, sinon, ça risque de donner un résultat bizarre !)
+Avec la représentation séquentielle des invariants, ça semble assez simple. 
+Finalement, on fait la même chose que pour l'exécution symbolique du BTL (mais sur une séquence d'affectations symboliques au lieu d'une séquence d'affections concrète). 
+
+
+### AUTRES GENERALISATIONS (What comes next ?)
+
+Est-ce qu'il ne faut pas envisager une combinaison "execution symbolique + value analysis" ? La value analysis pourrait se faire directement sur la sémantique symbolique (car on sait que la sémantique symbolique est équivalente à la sémantique concrète). On pourrait donc faire l'abstraction en sortie de l'exécution symbolique, avec un mécanisme de mémoïsation (pour éviter les calculs redondants dus à la duplication de termes dans l'état symbolique). Intérêts: la value analysis ne se ferait que sur les registres live + on passerait d'invariants purement symboliques à des invariants combinant valeurs symboliques et valeurs abstraites.
+
+Il faut bien sûr que l'abstraction des états symboliques satisfasse la propriété usuelle: la simulation des états abstraits implique celle des états concrets (qui seraient ici les états symboliques).
+
+En pratique, une telle value analysis pourraient servir à montrer que certains calculs ne trappent pas (e.g. on peut donc les anticiper tranquillement), ou à identifier des termes (e.g. analyse d'alias.
 
 ## Support of SSA-optimizations
 
