@@ -967,7 +967,7 @@ Proof.
   - symmetry; apply lmap_sv_lsv_subst; auto.
 Qed.
 
-Lemma rsv_set_ok_equiv_trap_SI hrs lr rsv:
+Lemma rsv_set_ok_equiv_trap_cons hrs lr rsv:
   WHEN hrs_lir_get hrs hrs (ir_input_of lr) ~> lsv_hlsv THEN
   WHEN root_happly rsv (snd lsv_hlsv) hrs ~> sv_ra THEN
   WHEN simplify rsv (fst lsv_hlsv) (snd lsv_hlsv) hrs ~> sv_simp THEN forall ctx sis r sv_sis
@@ -991,7 +991,7 @@ Proof.
     erewrite <- root_happly_input_correct with (sv':=sv_sis); eauto.
 Qed.
 
-Lemma rsv_set_ok_equiv_trap_SE hrs lr rsv:
+Lemma rsv_set_ok_equiv_trap_idok hrs lr rsv:
   WHEN hrs_lir_get hrs hrs (ir_input_of lr) ~> lsv_hlsv THEN
   WHEN root_happly rsv (snd lsv_hlsv) hrs ~> sv_ra THEN
   WHEN simplify rsv (fst lsv_hlsv) (snd lsv_hlsv) hrs ~> sv_simp THEN forall ctx sis r sv_sis
@@ -1109,8 +1109,8 @@ Lemma hrs_rsv_set_input_correct r lr rsv hrs:
   ris_refines ctx hrs' (set_sreg r sv sis).
 Proof.
   wlp_simplify; inversion RR;
-  [ exploit rsv_set_ok_equiv_trap_SI; eauto; intros X_OK_EQUIV
-  | exploit rsv_set_ok_equiv_trap_SE; eauto; intros X_OK_EQUIV
+  [ exploit rsv_set_ok_equiv_trap_cons; eauto; intros X_OK_EQUIV
+  | exploit rsv_set_ok_equiv_trap_idok; eauto; intros X_OK_EQUIV
   | exploit rsv_set_ok_equiv_notrap; eauto; intros X_OK_EQUIV ];
   split; auto; rewrite <- X_OK_EQUIV, ok_rsv_set_sreg; eauto.
   1,5,9: reflexivity.
