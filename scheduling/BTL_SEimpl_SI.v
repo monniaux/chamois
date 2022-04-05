@@ -146,7 +146,8 @@ Lemma hrs_ival_set_reg_subst_sim ctx hrs hrs_old sis (si: fpasv) r0 iv:
   (REG_SUBST: reg_subst hrs sis si ctx),
   reg_subst hrs' sis (si_set r0 (iv_subst (ext si) iv) si) ctx.
 Proof.
-  destruct iv; unfold hrs_ival_set, reg_subst; wlp_simplify; inversion RR_OLD.
+  destruct iv; unfold hrs_ival_set, reg_subst; wlp_ssimplify ltac:(intuition eauto with wlp);
+  inversion RR_OLD.
   2: rewrite SIM in H0; inv H0.
   - exploit hrs_ir_get_subst; eauto; intros ESVEQ.
     erewrite <- red_PTree_set_ir_sv_subst; eauto.
@@ -216,8 +217,8 @@ Lemma hrs_ival_set_si_ok_subst_sim ctx hrs hrs_old sis (si: fpasv) r iv:
   (REG_SUBST: reg_subst hrs sis si ctx),
   si_ok_subst sis (si_set r (iv_subst (ext si) iv) si) ctx.
 Proof.
-  destruct iv; unfold hrs_ival_set, si_ok_subst; wlp_simplify;
-  inversion RR_OLD; inversion SOK; inversion ROK.
+  destruct iv; unfold hrs_ival_set, si_ok_subst; wlp_ssimplify ltac:(intuition eauto with wlp);
+  intros; inversion RR_OLD; inversion SOK; inversion ROK.
   2: rewrite SIM in H0; inv H0.
   - revert H0; revert H1; unfold ir_subst.
     autodestruct; intros FINPUT H; inv H; simpl.
@@ -1177,7 +1178,7 @@ Proof.
   inv REF1E; inversion RIS; rewrite <- OK_EQUIV in RFV.
   simpl in *; inv SOUT.
   exploit RFV; auto; clear RFV; intros RFV.
-  unfold tr_sfv; destruct rfv; wlp_simplify;
+  unfold tr_sfv; destruct rfv; wlp_ssimplify ltac:(intuition eauto with wlp);
   inversion RFV; subst; simpl; repeat autodestruct.
   1-5,8:
     intros; eapply tr_hrs_single_correct_ctx in Hexta0; eauto; try_simplify_someHyps.

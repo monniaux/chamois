@@ -1526,7 +1526,7 @@ Lemma sexec_rec_correct (ctx: iblock_function_context) stk t s ib rs m rs1 m1 of
          end),
   sem_sstate triv_frame ctx stk t s (sexec_rec ib sis k).
 Proof.
-  induction ISTEP; simpl; try_simplify_someHyps; eauto; intros.
+  induction ISTEP; simpl; eauto; intros.
   - (* final *) autodestruct; intuition eauto.
   - (* op *) 
     exploit sexec_op_TRIV_alive; eauto.
@@ -1597,7 +1597,7 @@ Lemma set_sreg_preserv_abort ctx sv dst sis:
   abort_sistate ctx sis ->
   abort_sistate ctx (set_sreg dst sv sis).
 Proof.
-  unfold abort_sistate; simpl; intros [PRE|[MEM|(r&svr&FRAMEr&REG)]]; intuition.
+  unfold abort_sistate; simpl; intros [PRE|[MEM|(r&svr&FRAMEr&REG)]]; auto; [ intuition |].
   destruct (Pos.eq_dec dst r) as [TEST|TEST] eqn: HTEST.
   - subst. erewrite FRAMEr. intuition eauto.
   - right. right. eexists; eexists; rewrite HTEST, FRAMEr. eauto.
@@ -1653,13 +1653,13 @@ Lemma sexec_exclude_abort SVFF ctx stk ib t s1: forall sis k
   (ABORT: abort_sistate ctx sis),
   False.
 Proof.
-  induction ib; simpl; intros sis k; 
-  try (autodestruct; simpl; eauto; intros _ SEXEC; inv SEXEC); intros; eauto.
+  induction ib; simpl; intros sis k.
+  1-5,7: try autodestruct; simpl; eauto; intros _ SEXEC; inv SEXEC; intros; eauto.
+  - (* cond *)
+    destruct b; eauto.
   - (* seq *)
     intros; eapply IHib1; eauto.
     simpl. eauto.
-  - (* cond *)
-    destruct b; eauto.
 Qed.
 
 Lemma set_sreg_abort ctx dst sv sis rs m:
@@ -1741,7 +1741,7 @@ Proof.
     unfold regmap_setres; autodestruct; 
     intros; try (apply eqlive_reg_update; intros); eapply eqlive_reg_monotonic; intuition subst; eauto.
     inv H2; contradiction.
-    all: intuition; inv H3.
+    all: split; auto; intros r' RES EQ; inv RES.
   + (* Jumptable *)
      eapply eqlive_reg_monotonic; intuition eauto.
 Qed.
@@ -1781,7 +1781,7 @@ Proof.
         eapply sexec_load_correct; eauto.
         econstructor; eauto. }
       all:
-        intros; eapply CONT; eauto;
+        intros; apply CONT with (sis':=s); auto;
         eapply sexec_load_TRAP_abort; eauto;
         intros; try_simplify_someHyps.
     + repeat autodestruct;
@@ -1790,9 +1790,10 @@ Proof.
       try (econstructor; eauto; fail).
       all: eapply has_loaded_default; auto; try_simplify_someHyps.
   - repeat autodestruct; eauto.
-    all: intros; eapply CONT; eauto;
-        eapply sexec_store_abort; eauto;
-        intros; try_simplify_someHyps.
+    all:
+      intros; apply CONT with (sis':=s); auto;
+      eapply sexec_store_abort; eauto;
+      intros; try_simplify_someHyps.
   - (* Bseq *)
     exploit IHib1; eauto. clear sis SEXEC SIS.
     { simpl; intros; eapply sexec_exclude_abort; eauto. }
