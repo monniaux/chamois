@@ -144,13 +144,6 @@ let mk_def_df_predicates () =
 let mk_extd_bb_predicates card =
   { entries = Bitv.create card false; exits = Bitv.create card false }
 
-(** Functions to shift node ids to bitvector indices:
- * In the RTL CFG, nodes are numbered starting from 1, but in the Bitv module,
- * we start counting from 0. *)
-let p2id p = p2i p - 1
-
-let i2pi i = i2p (i + 1)
-
 (** Initialize a new candidate appearing at node [pc] with default predicate
  * values *)
 let mk_cand pc =

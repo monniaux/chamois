@@ -6,6 +6,13 @@ let p2i r = P.to_int r
 
 let i2p i = P.of_int i
 
+(** Functions to shift node ids to bitvector indices:
+ * In the RTL CFG, nodes are numbered starting from 1, but in the Bitv module,
+ * we start counting from 0. *)
+let p2id p = p2i p - 1
+
+let i2pi i = i2p (i + 1)
+
 let reg = ref 1
 
 let node = ref 1
@@ -43,22 +50,24 @@ let non_predicted_successors i = function
   | None -> successors_instr i
   | Some ps -> List.filter (fun s -> s != ps) (successors_instr i)
 
+(** Form a list containing both sources and destination regs of an instruction *)
 let change_successor old_s new_s = function
   | Inop _ -> Inop new_s
   | Iop (op, args, dst, _) -> Iop (op, args, dst, new_s)
-  | Iload (trap, chk, addr, lr, dst, _) -> Iload (trap, chk, addr, lr, dst, new_s)
+  | Iload (trap, chk, addr, lr, dst, _) ->
+      Iload (trap, chk, addr, lr, dst, new_s)
   | Istore (chk, addr, lr, src, _) -> Istore (chk, addr, lr, src, new_s)
   | Icall (s, rind, lr, dst, _) -> Icall (s, rind, lr, dst, new_s)
   | Ibuiltin (ef, blr, bdst, _) -> Ibuiltin (ef, blr, bdst, new_s)
   | Icond (cond, lr, s1, s2, p) ->
-    let s1' = if old_s = s1 then new_s else s1 in
-    let s2' = if old_s = s2 then new_s else s2 in
-    Icond (cond, lr, s1', s2', p)
+      let s1' = if old_s = s1 then new_s else s1 in
+      let s2' = if old_s = s2 then new_s else s2 in
+      Icond (cond, lr, s1', s2', p)
   | Ijumptable (arg, tbl) ->
-    let tbl' = List.map (fun s -> if s = old_s then new_s else s) tbl in
-    Ijumptable (arg, tbl')
-  | Itailcall _ | Ireturn _ -> failwith "change_successor: no successors to change"
-(** Form a list containing both sources and destination regs of an instruction *)
+      let tbl' = List.map (fun s -> if s = old_s then new_s else s) tbl in
+      Ijumptable (arg, tbl')
+  | Itailcall _ | Ireturn _ ->
+      failwith "change_successor: no successors to change"
 
 let get_regindent = function Coq_inr _ -> [] | Coq_inl r -> [ r ]
 
