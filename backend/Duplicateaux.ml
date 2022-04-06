@@ -299,9 +299,7 @@ let rec find_last_node_before_loop code node trace is_loop_header =
 
 (* The computation of sb_final requires to already have branch prediction *)
 let get_inner_loops f code is_loop_header =
-  let fake_f = { fn_sig = f.fn_sig; fn_params = f.fn_params; 
-    fn_stacksize = f.fn_stacksize; fn_code = code; fn_entrypoint = f.fn_entrypoint } in
-  let (_, predmap, loopmap) = LICMaux.inner_loops fake_f in
+  let (_, predmap, loopmap) = LICMaux.inner_loops f.fn_entrypoint code in
   begin
     debug "PREDMAP: "; print_ptree print_intlist predmap;
     debug "LOOPMAP: "; print_ptree print_pset loopmap;

@@ -10,6 +10,7 @@ open BTLcommonaux
 open ExpansionOracle
 open PrepassSchedulingOracle
 open BTL_Invariants
+open StrengthRedOracle
 
 let flatten_blk_basics ibf =
   let ib = ibf.entry in
@@ -351,6 +352,7 @@ let do_schedule btl fi elts =
   ((btl', fi), !gluemap)
 
 let btl_block_oracles f =
+  let _ = proto_test_manual f.fn_entrypoint f.fn_info.fn_rtl_code in
   let btl = f.fn_code in
   let elts = PTree.elements btl in
   find_last_reg elts;

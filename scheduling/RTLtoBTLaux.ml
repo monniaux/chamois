@@ -10,8 +10,6 @@ open Registers
 open Lattice
 open Kildall
 
-open StrengthRedOracle
-
 (* adapted from Linearizeaux.get_join_points *)
 let get_join_points code entry =
   let reached = ref (PTree.map (fun n i -> false) code) in
@@ -168,7 +166,6 @@ let translate_function code entry join_points liveness
   !btl_code
 
 let rtl2btl (f : RTL.coq_function) =
-  let f' = proto_test_manual f in
   let code = f.fn_code in
   let entry = f.fn_entrypoint in
   let join_points = get_join_points code entry in
@@ -188,4 +185,4 @@ let rtl2btl (f : RTL.coq_function) =
   debug "Join points: ";
   print_true_nodes join_points;
   debug "\n";
-  (((btl, entry), { fn_rtl_code=f'.fn_code }), dm)
+  (((btl, entry), { fn_rtl_code=f.fn_code }), dm)

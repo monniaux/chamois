@@ -122,9 +122,9 @@ let transp ckind i p =
 (** #Predicates transfer functions (to be used with round-robin algorithm) *)
 
 (** Dsafe transfer function *)
-let dsafe_tf f ckind cand succs_list predicate pc sol =
+let dsafe_tf entry code ckind cand succs_list predicate pc sol =
   debug "Dsafe analyzing %d\n" (p2i pc);
-  match PTree.get pc f.fn_code with
+  match PTree.get pc code with
   | Some i ->
       let res =
         if is_cand_node pc cand then true
@@ -143,18 +143,18 @@ let dsafe_tf f ckind cand succs_list predicate pc sol =
   | None -> false
 
 (** Earliest transfer function *)
-let earliest_tf f ckind cand preds_list predicate pc sol =
+let earliest_tf entry code ckind cand preds_list predicate pc sol =
   debug "Earl analyzing %d\n" (p2i pc);
-  if pc = f.fn_entrypoint then (
+  if pc = entry then (
     debug "\tentrypoint\n";
     true)
   else
-    match PTree.get pc f.fn_code with
+    match PTree.get pc code with
     | Some i ->
         let res =
           List.exists
             (fun pred ->
-              let ipred = get_some @@ PTree.get pred f.fn_code in
+              let ipred = get_some @@ PTree.get pred code in
               let dsafe =
                 let dsafe_p =
                   if is_SR_predicate predicate then DsafeSR else DsafeCM
@@ -173,9 +173,9 @@ let earliest_tf f ckind cand preds_list predicate pc sol =
     | None -> false
 
 (** Update transfer function *)
-let update_tf f ckind cand succs_list predicate pc sol =
+let update_tf entry code ckind cand succs_list predicate pc sol =
   debug "Update analyzing %d\n" (p2i pc);
-  match PTree.get pc f.fn_code with
+  match PTree.get pc code with
   | Some i ->
       let res =
         if is_cand_node pc cand then true
@@ -195,9 +195,9 @@ let update_tf f ckind cand succs_list predicate pc sol =
   | None -> false
 
 (** Critical transfer function *)
-let critical_tf f ckind cand succs_list predicate pc sol =
+let critical_tf entry code ckind cand succs_list predicate pc sol =
   debug "Critical analyzing %d\n" (p2i pc);
-  match PTree.get pc f.fn_code with
+  match PTree.get pc code with
   | Some i ->
       let res =
         let ntp = not (fst (transp ckind i DsafeCM)) in
@@ -213,9 +213,9 @@ let critical_tf f ckind cand succs_list predicate pc sol =
   | None -> false
 
 (** SubstCrit transfer function *)
-let substcrit_tf f ckind cand preds_list predicate pc sol =
+let substcrit_tf entry code ckind cand preds_list predicate pc sol =
   debug "SubstCrit analyzing %d\n" (p2i pc);
-  match PTree.get pc f.fn_code with
+  match PTree.get pc code with
   | Some i ->
       let res =
         if Bitv.get (get_predicate_cand cand CritIns) (p2id pc) then (
@@ -235,7 +235,7 @@ let substcrit_tf f ckind cand preds_list predicate pc sol =
   | None -> false
 
 (** Delay transfer function *)
-let delay_tf f ckind cand preds_list predicate pc sol =
+let delay_tf entry code ckind cand preds_list predicate pc sol =
   debug "Delay analyzing %d\n" (p2i pc);
   let insertP =
     if !is_SR && is_SR_candidate ckind then InsertR1 else InsertCM
@@ -243,9 +243,9 @@ let delay_tf f ckind cand preds_list predicate pc sol =
   if Bitv.get (get_predicate_cand cand insertP) (p2id pc) then (
     debug "\tinsertP is true, returns true\n";
     true)
-  else if pc = f.fn_entrypoint then false
+  else if pc = entry then false
   else
-    match PTree.get pc f.fn_code with
+    match PTree.get pc code with
     | Some i ->
         let res =
           List.for_all
@@ -261,9 +261,9 @@ let delay_tf f ckind cand preds_list predicate pc sol =
     | None -> false
 
 (** Isolated transfer function *)
-let isolated_tf f ckind cand succs_list predicate pc sol =
+let isolated_tf entry code ckind cand succs_list predicate pc sol =
   debug "Isolated analyzing %d\n" (p2i pc);
-  match PTree.get pc f.fn_code with
+  match PTree.get pc code with
   | Some i ->
       let succs_list = successors_instr i in
       let res =
@@ -293,10 +293,10 @@ end)
 (** Main dataflow function: a unidirectionnal round-robin worklist based
  * dataflow algorithm taking a transfer function as parameter, and working on
  * a single candidate at a time *)
-let round_robin f tf worklist card predicate ckind cand preds =
+let round_robin entry code tf worklist card predicate ckind cand preds =
   (* The worklist is made from CFG nodes *)
   let wl = ref worklist
-  and visited = ref (PTree.map (fun _ _ -> false) f.fn_code)
+  and visited = ref (PTree.map (fun _ _ -> false) code)
   (* The output will be a bitvector *)
   and is_fwd = is_fwd_predicate predicate
   and def = default_predicate_value predicate in
@@ -310,7 +310,7 @@ let round_robin f tf worklist card predicate ckind cand preds =
     | None -> ()
     | Some pc ->
         wl := OrdPS.remove pc !wl;
-        let inst = get_some @@ PTree.get pc f.fn_code in
+        let inst = get_some @@ PTree.get pc code in
         let succs_list = successors_instr inst in
         let preds_list =
           match PTree.get pc preds with Some l -> l | None -> []
@@ -318,7 +318,7 @@ let round_robin f tf worklist card predicate ckind cand preds =
         let alist = if is_fwd then preds_list else succs_list in
         (* Apply the transfer function here *)
         let old_out = Bitv.get sol (p2id pc) in
-        let out = tf f ckind cand alist predicate pc sol in
+        let out = tf entry code ckind cand alist predicate pc sol in
         if old_out != out || not (get_some @@ PTree.get pc !visited) then (
           visited := PTree.set pc true !visited;
           let nlist = if is_fwd then succs_list else preds_list in
@@ -367,7 +367,7 @@ let detect_constants_aux dst oop =
     | None -> ()
 
 (** Detect constants (transfer function to be used with analyse_whole_function) *)
-let detect_constants f pc = function
+let detect_constants entry code pc = function
   | Iop (op, _, dst, _) -> detect_constants_aux dst (Some op)
   | Iload (_, _, _, _, dst, _) | Icall (_, _, _, dst, _) ->
       detect_constants_aux dst None
@@ -405,7 +405,7 @@ let insert_cand cand pc =
   | Some old_cand -> old_cand.lhs_s <- PSet.add pc old_cand.lhs_s
 
 (** Update cands (transfer function to be used with analyse_whole_function) *)
-let update_cands f pc = function
+let update_cands entry code pc = function
   | Iop (op, [], _, _) -> insert_cand (Any0 op) pc
   | Iop (op, [ r ], _, _) ->
       let cand = build_cand1 op r in
@@ -416,7 +416,7 @@ let update_cands f pc = function
       insert_cand cand pc
   | _ -> ()
 
-let compute_latest cand f pc node =
+let compute_latest cand entry code pc node =
   let delay_bv = get_predicate_cand cand Delay in
   let delay_n = Bitv.get delay_bv (p2id pc)
   and used_n = is_cand_node pc cand
@@ -428,7 +428,7 @@ let compute_latest cand f pc node =
   in
   Bitv.set latest_bv (p2id pc) (delay_n && (used_n || not delay_succs))
 
-let compute_accumulating ebb_predicates preds cand f pc node =
+let compute_accumulating ebb_predicates preds cand entry code pc node =
   let update = Bitv.get (get_predicate_cand cand Update) (p2id pc)
   and used = is_cand_node pc cand
   and is_entry = Bitv.get ebb_predicates.entries (p2id pc) in
@@ -444,14 +444,14 @@ let compute_accumulating ebb_predicates preds cand f pc node =
   Bitv.set accumulating_bv (p2id pc) (update && (used || is_exit));
   Bitv.set accumterm_bv (p2id pc) (is_entry || used_preds)
 
-let entries_extd_bb ebb_predicates preds f pc node =
+let entries_extd_bb ebb_predicates preds entry code pc node =
   let is_entry =
-    if pc = f.fn_entrypoint then true
+    if pc = entry then true
     else
       let preds_list = get_some @@ PTree.get pc preds in
       List.exists
         (fun pred ->
-          let ipred = get_some @@ PTree.get pred f.fn_code in
+          let ipred = get_some @@ PTree.get pred code in
           let succs_list = successors_instr ipred in
           let card =
             List.fold_right
@@ -465,7 +465,7 @@ let entries_extd_bb ebb_predicates preds f pc node =
   in
   Bitv.set ebb_predicates.entries (p2id pc) is_entry
 
-let exits_extd_bb ebb_predicates f pc node =
+let exits_extd_bb ebb_predicates entry code pc node =
   let succs_list = successors_instr node in
   let is_exit =
     if List.length succs_list = 0 then true
@@ -478,44 +478,44 @@ let exits_extd_bb ebb_predicates f pc node =
 
 (** Generic function taking a transfer function to apply on each loop node,
  * for each detected inner loop *)
-let rec analyse_inner_loops f tf = function
+let rec analyse_inner_loops code tf = function
   | [] -> ()
   | (header, nodes) :: l ->
       List.iter
         (fun pc ->
-          let node = get_some @@ PTree.get pc f.fn_code in
+          let node = get_some @@ PTree.get pc code in
           tf header pc node)
         (PSet.elements nodes);
-      analyse_inner_loops f tf l
+      analyse_inner_loops code tf l
 
 (** Analyze the whole RTL function based on a given transfer function *)
-let analyse_whole_function f tf =
-  let visited = ref (PTree.map (fun _ _ -> false) f.fn_code) in
-  let rec traverse_rec code pc =
+let analyse_whole_function entry code tf =
+  let visited = ref (PTree.map (fun _ _ -> false) code) in
+  let rec traverse_rec code_rec pc =
     if not (get_some @@ PTree.get pc !visited) then (
       visited := PTree.set pc true !visited;
-      let node = get_some @@ PTree.get pc f.fn_code in
-      tf f pc node;
+      let node = get_some @@ PTree.get pc code in
+      tf entry code pc node;
       let succs_list = successors_instr node in
-      List.iter (fun pc' -> traverse_rec code pc') succs_list)
+      List.iter (fun pc' -> traverse_rec code_rec pc') succs_list)
     else ()
   in
-  traverse_rec f.fn_code f.fn_entrypoint
+  traverse_rec code entry
 
 (** Main dataflow analysis *)
-let dataflow_analysis f preds =
+let dataflow_analysis entry code preds =
   let wl =
-    OrdPS.of_list (List.map (fun t -> fst t) (PTree.elements f.fn_code))
+    OrdPS.of_list (List.map (fun t -> fst t) (PTree.elements code))
   in
   let card = OrdPS.cardinal wl in
   Hashtbl.iter
     (fun ckind cand ->
       let dsafeCM_bv =
-        round_robin f dsafe_tf wl card DsafeCM ckind cand preds
+        round_robin entry code dsafe_tf wl card DsafeCM ckind cand preds
       in
       set_predicate_cand cand dsafeCM_bv DsafeCM;
       let earliestCM_bv =
-        round_robin f earliest_tf wl card EarliestCM ckind cand preds
+        round_robin entry code earliest_tf wl card EarliestCM ckind cand preds
       in
       set_predicate_cand cand earliestCM_bv EarliestCM;
       compute_bwand cand DsafeCM EarliestCM InsertCM;
@@ -523,41 +523,41 @@ let dataflow_analysis f preds =
       if !is_SR && is_SR_candidate ckind then (
         set_predicate_cand cand (Bitv.create card false) Injured;
         let dsafeSR_bv =
-          round_robin f dsafe_tf wl card DsafeSR ckind cand preds
+          round_robin entry code dsafe_tf wl card DsafeSR ckind cand preds
         in
         set_predicate_cand cand dsafeSR_bv DsafeSR;
         let earliestSR_bv =
-          round_robin f earliest_tf wl card EarliestSR ckind cand preds
+          round_robin entry code earliest_tf wl card EarliestSR ckind cand preds
         in
         set_predicate_cand cand earliestSR_bv EarliestSR;
         compute_bwand cand DsafeSR EarliestSR InsertSR;
 
         let critical_bv =
-          round_robin f critical_tf wl card Critical ckind cand preds
+          round_robin entry code critical_tf wl card Critical ckind cand preds
         in
         set_predicate_cand cand critical_bv Critical;
         compute_bwand cand InsertSR Critical CritIns;
 
         let substcrit_bv =
-          round_robin f substcrit_tf wl card SubstCrit ckind cand preds
+          round_robin entry code substcrit_tf wl card SubstCrit ckind cand preds
         in
         set_predicate_cand cand substcrit_bv SubstCrit;
         compute_insertR1 cand;
 
         let update_bv =
-          round_robin f update_tf wl card Update ckind cand preds
+          round_robin entry code update_tf wl card Update ckind cand preds
         in
         set_predicate_cand cand update_bv Update;
         compute_bwand cand Injured Update InsUpd);
 
-      let delay_bv = round_robin f delay_tf wl card Delay ckind cand preds in
+      let delay_bv = round_robin entry code delay_tf wl card Delay ckind cand preds in
       set_predicate_cand cand delay_bv Delay;
 
       set_predicate_cand cand (Bitv.create card false) Latest;
-      analyse_whole_function f (compute_latest cand);
+      analyse_whole_function entry code (compute_latest cand);
 
       let isolated_bv =
-        round_robin f isolated_tf wl card Isolated ckind cand preds
+        round_robin entry code isolated_tf wl card Isolated ckind cand preds
       in
       set_predicate_cand cand isolated_bv Isolated;
 
@@ -565,12 +565,12 @@ let dataflow_analysis f preds =
 
       if !is_SR && is_SR_candidate ckind then (
         let ebb_predicates = mk_extd_bb_predicates card in
-        analyse_whole_function f (entries_extd_bb ebb_predicates preds);
-        analyse_whole_function f (exits_extd_bb ebb_predicates);
+        analyse_whole_function entry code (entries_extd_bb ebb_predicates preds);
+        analyse_whole_function entry code (exits_extd_bb ebb_predicates);
 
         set_predicate_cand cand (Bitv.create card false) Accumulating;
         set_predicate_cand cand (Bitv.create card false) AccumTerm;
-        analyse_whole_function f
+        analyse_whole_function entry code 
           (compute_accumulating ebb_predicates preds cand);
 
         print_extd_blocks_predicates ebb_predicates))
@@ -578,8 +578,8 @@ let dataflow_analysis f preds =
 
 (** #Strength-reduction update functions *)
 
-let extract_injuring_op f pc =
-  match get_some @@ PTree.get pc f.fn_code with
+let extract_injuring_op code pc =
+  match get_some @@ PTree.get pc code with
   | Iop (inj, [ r ], _, _) -> Some inj
   | _ -> None
 
@@ -587,27 +587,27 @@ let eff cand pc n d =
   if Bitv.get (get_predicate_cand cand Injured) (p2id pc) then Z.( * ) n d
   else Z.of_sint 0
 
-let rec accum_eff f cand pc preds inj_fct c =
+let rec accum_eff code cand pc preds inj_fct c =
   debug "AccumEff called for pc=%d\n" (p2i pc);
   let update_bv = get_predicate_cand cand Update in
   if not (Bitv.get update_bv (p2id pc)) then (Z.of_sint 0, InjInt)
   else
-    let sop = extract_injuring_op f pc in
+    let sop = extract_injuring_op code pc in
     let sz, n, d = inj_fct (Const c) sop in
     let accumterm_bv = get_predicate_cand cand AccumTerm in
     if Bitv.get accumterm_bv (p2id pc) then (eff cand pc n d, sz)
     else
       let pred = List.hd (get_some @@ PTree.get pc preds) in
-      let acc, sz' = accum_eff f cand pred preds inj_fct c in
+      let acc, sz' = accum_eff code cand pred preds inj_fct c in
       let eff = Z.( + ) (eff cand pc n d) acc in
       (eff, sz')
 
 (** Extract a candidate constant and compute accum_eff if all verifications
  * are valid for replacement. *)
-let check_eff_update f preds inj_fct pc c1 c2 cand =
+let check_eff_update code preds inj_fct pc c1 c2 cand =
   match (c1, c2) with
   | Var _, Const c | Const c, Var _ | Const c, Const _ ->
-      accum_eff f cand pc preds inj_fct c
+      accum_eff code cand pc preds inj_fct c
   | _, _ -> failwith "check_eff_update: can't have two variables"
 
 (** Generate the full update assignment for an injuried induction variable *)
@@ -669,7 +669,7 @@ let code_motion count_rep code new_entry cand op args dst =
     insertR2_bv;
   !dst_used
 
-let strength_reduction count_rep f preds code new_entry cand op c1 c2 dst =
+let strength_reduction count_rep preds code new_code new_entry cand op c1 c2 dst =
   let dst_used = ref false in
   let insertR2_bv = get_predicate_cand cand InsertR2 in
   let accumulating_bv = get_predicate_cand cand Accumulating in
@@ -681,7 +681,7 @@ let strength_reduction count_rep f preds code new_entry cand op c1 c2 dst =
       (if accumulating then
        let ins_target = i2pi i in
        let nv, sz =
-         check_eff_update f preds get_injuring_values_rv ins_target c1 c2 cand
+         check_eff_update code preds get_injuring_values_rv ins_target c1 c2 cand
        in
        if not (Z.( = ) nv (Z.of_sint 0)) then (
          debug "UPDATE bitv ind is %d; ins_target is %d\n" i (p2i ins_target);
@@ -691,7 +691,7 @@ let strength_reduction count_rep f preds code new_entry cand op c1 c2 dst =
              sz
          in
          was_upd := true;
-         insert_node code updinst ins_target new_entry));
+         insert_node new_code updinst ins_target new_entry));
       if Bitv.get insertR2_bv i then (
         debug "SRREP\n";
         dst_used := true;
@@ -701,14 +701,14 @@ let strength_reduction count_rep f preds code new_entry cand op c1 c2 dst =
         let vaux =
           Iop (op, [ get_rid_id c1; get_rid_id c2 ], dst, ins_target)
         in
-        insert_node code vaux ins_target new_entry))
+        insert_node new_code vaux ins_target new_entry))
     accumulating_bv;
   !dst_used
 
 (** Apply the transformation based on previous analysis *)
-let rewrite_graph f preds =
-  let code = ref f.fn_code in
-  let new_entry = ref f.fn_entrypoint in
+let rewrite_graph entry code preds =
+  let new_code = ref code in
+  let new_entry = ref entry in
   let count_rep = ref 0 in
   Hashtbl.iter
     (fun ckind cand ->
@@ -720,22 +720,22 @@ let rewrite_graph f preds =
         match ckind with
         | Mult2 (op, c1, c2) | Any2 (op, c1, c2) ->
             if !is_SR && is_SR_candidate ckind then
-              strength_reduction count_rep f preds code new_entry cand op c1 c2
+              strength_reduction count_rep preds code new_code new_entry cand op c1 c2
                 dst
             else
-              code_motion count_rep code new_entry cand op
+              code_motion count_rep new_code new_entry cand op
                 [ get_rid_id c1; get_rid_id c2 ]
                 dst
         | Any1 (op, c) ->
-            code_motion count_rep code new_entry cand op [ get_rid_id c ] dst
-        | Any0 op -> code_motion count_rep code new_entry cand op [] dst
+            code_motion count_rep new_code new_entry cand op [ get_rid_id c ] dst
+        | Any0 op -> code_motion count_rep new_code new_entry cand op [] dst
       in
-      if dst_used then replace_original_occurences code cand dst else regd ())
+      if dst_used then replace_original_occurences new_code cand dst else regd ())
     candidates;
-  (!code, !new_entry)
+  (!new_code, !new_entry)
 
 (** #Main *)
-let lazy_optim f =
+let lazy_optim entry code =
   Hashtbl.clear loop_vars;
   Hashtbl.clear candidates;
   (* TODO gourdinl add a real CompCert pass here *)
@@ -745,55 +745,45 @@ let lazy_optim f =
   (*let f_synth =*)
   (*Renumber.transf_function (insert_synthetic_nodes f)*)
   (*in*)
-  let preds = make_predecessors f.fn_code successors_instr in
+  let preds = make_predecessors code successors_instr in
 
   (*debug_flag := false;*)
   let open LICMaux in
   let lil =
     PTree.elements
-      (let _, _, l = inner_loops f in
+      (let _, _, l = inner_loops entry code in
        l)
   in
 
   init_loop_tbls lil;
-  analyse_inner_loops f vars_body_node lil;
+  analyse_inner_loops code vars_body_node lil;
   debug "Start debug SRproto...\n";
   print_loop_vars ();
-  analyse_whole_function f detect_constants;
-  analyse_whole_function f update_cands;
+  analyse_whole_function entry code detect_constants;
+  analyse_whole_function entry code update_cands;
   print_constants ();
   print_candidates ();
   (*debug_flag := false;*)
-  dataflow_analysis f preds;
+  dataflow_analysis entry code preds;
   (*print_predicates f map_example_knoop_nbr check_example_knoop_result;*)
-  find_last_node_reg (PTree.elements f.fn_code);
-  let code_sr, entry_sr = rewrite_graph f preds in
-  if f.fn_code != code_sr then (
+  find_last_node_reg (PTree.elements code);
+  let code_sr, entry_sr = rewrite_graph entry code preds in
+  if code != code_sr then (
     debug_flag := true;
-    debug "old entry was %d\n and new one is %d\n" (p2i f.fn_entrypoint) (p2i entry_sr);
+    debug "old entry was %d\n and new one is %d\n" (p2i entry) (p2i entry_sr);
     debug "orig code\n";
-    print_code f.fn_code;
+    print_code code;
     debug "trans code\n";
     print_code code_sr;
-    print_predicates f (fun i -> i) (fun _ -> ());
+    print_predicates code (fun i -> i) (fun _ -> ());
     debug_flag := false);
-  let f' =
-    {
-      fn_sig = f.fn_sig;
-      fn_params = f.fn_params;
-      fn_stacksize = f.fn_stacksize;
-      fn_code = code_sr;
-      fn_entrypoint = entry_sr;
-    }
-  in
-  debug_flag := false;
-  Renumber.transf_function f'
+  (entry_sr, code_sr)
 
-let proto_test_manual f =
+let proto_test_manual entry code =
   match !Clflags.option_srproto with
-  | "none" | "" -> f
-  | "SR" -> lazy_optim f
+  | "none" | "" -> (entry, code)
+  | "SR" -> lazy_optim entry code
   | "CM" ->
       is_SR := false;
-      lazy_optim f
+      lazy_optim entry code
   | xxx -> failwith (Printf.sprintf "unknown -srproto: %s" xxx)

@@ -5,7 +5,6 @@ open Printf
 open DebugPrint
 open Camlcoq
 open Maps
-open RTL
 open PrintOp
 
 (** #Types *)
@@ -243,7 +242,7 @@ let print_cand ckind cand =
           (print_operation PrintRTL.reg)
           (op, []) print_pset cand.lhs_s
 
-let print_predicates f mtf check_res =
+let print_predicates code mtf check_res =
   if !debug_flag then
     Hashtbl.iter
       (fun ckind cand ->
@@ -262,7 +261,7 @@ let print_predicates f mtf check_res =
                (fun (n, _) ->
                  let index = p2id n in
                  (mtf (p2i n), index))
-               (PTree.elements f.fn_code))
+               (PTree.elements code))
         in
         indexes := List.sort (fun (a, _) (b, _) -> compare a b) !indexes;
         List.iter
