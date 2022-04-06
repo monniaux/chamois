@@ -94,7 +94,7 @@ let regenerate_btl_tree btl entry =
         let ib = renumber_iblock old_ibf.entry in
         let n = get_inumb_or_next ib in
         let n_pos = i2p n in
-        let bi = mk_binfo n old_ibf.binfo.s_output_regs old_ibf.binfo.typing in
+        let bi = mk_binfo n old_ibf.binfo.s_output_regs in
         let ibf = { entry = ib; input_regs = old_ibf.input_regs; binfo = bi } in
         if old_n = entry then new_entry := n_pos;
         dm := PTree.set old_n n_pos !dm;

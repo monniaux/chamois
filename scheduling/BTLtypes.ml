@@ -1,4 +1,5 @@
 open Registers
+open Maps
 
 type inst_info = {
   mutable inumb : int;
@@ -20,7 +21,6 @@ type block_info = {
   mutable bnumb : int;
   mutable visited : bool;
   s_output_regs : Regset.t;
-  typing : RTLtyping.regenv;
 }
 (** Struct attached to each BTL iblock_info type
  * bnumb: int representing the block id in the BTL CFG
@@ -31,6 +31,8 @@ type block_info = {
  *)
 
 type function_info = {
+  typing : RTLtyping.regenv;
+  liveness : Regset.t PTree.t;
   mutable fn_rtl_code : RTL.code;
 }
 (** Struct attached to each BTL function

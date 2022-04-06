@@ -107,8 +107,7 @@ let translate_inst (iinfo : BTL.inst_info) inst is_final =
   in
   if is_final then encaps_final btli !osucc else btli
 
-let translate_function code entry join_points liveness
-    (typing : RTLtyping.regenv) =
+let translate_function code entry join_points liveness =
   let reached = ref (PTree.map (fun n i -> false) code) in
   let btl_code = ref PTree.empty in
   let rec build_btl_tree e =
@@ -151,7 +150,7 @@ let translate_function code entry join_points liveness
       let inputs = get_some @@ PTree.get e liveness in
       let soutput = get_outputs liveness e (get_some @@ !last) in
 
-      let bi = mk_binfo (p2i e) soutput typing in
+      let bi = mk_binfo (p2i e) soutput in
       let ibf =
         {
           entry = ib;
@@ -171,7 +170,7 @@ let rtl2btl (f : RTL.coq_function) =
   let join_points = get_join_points code entry in
   let liveness = analyze_liveness f in
   let typing = get_ok @@ RTLtyping.type_function f in
-  let btl = translate_function code entry join_points liveness typing in
+  let btl = translate_function code entry join_points liveness in
   let dm = PTree.map (fun n i -> n) btl in
   (*debug_flag := true;*)
   debug "Entry %d\n" (p2i entry);
@@ -185,4 +184,4 @@ let rtl2btl (f : RTL.coq_function) =
   debug "Join points: ";
   print_true_nodes join_points;
   debug "\n";
-  (((btl, entry), { fn_rtl_code=f.fn_code }), dm)
+  (((btl, entry), (mk_finfo typing liveness f.fn_code)), dm)

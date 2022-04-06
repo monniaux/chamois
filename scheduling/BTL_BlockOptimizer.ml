@@ -10,7 +10,7 @@ open BTLcommonaux
 open ExpansionOracle
 open PrepassSchedulingOracle
 open BTL_Invariants
-open StrengthRedOracle
+(*open StrengthRedOracle*)
 
 let flatten_blk_basics ibf =
   let ib = ibf.entry in
@@ -250,17 +250,17 @@ let get_live_regs_entry seqa ibf btl =
   debug_flag := false;
   ret
 
-let schedule_blk n ibf btl =
+let schedule_blk n ibf btl typing =
   if not !Clflags.option_fprepass then btl
   else
     let bseq, olast = flatten_blk_basics ibf in
     let seqa = Array.mapi (fun i inst -> (inst, get_liveins inst)) bseq in
     let live_regs_entry = get_live_regs_entry seqa ibf btl in
     let refcount =
-      reference_counting seqa ibf.binfo.s_output_regs ibf.binfo.typing
+      reference_counting seqa ibf.binfo.s_output_regs typing
     in
     match
-      schedule_sequence seqa btl live_regs_entry ibf.binfo.typing refcount
+      schedule_sequence seqa btl live_regs_entry typing refcount
     with
     | Some positions ->
         let new_ib = apply_schedule bseq olast positions in
@@ -340,7 +340,7 @@ let do_schedule btl fi elts =
         let ibf_exp = get_some @@ PTree.get n code_exp in
         let code_nt = turn_all_loads_nontrap n ibf_exp code_exp in
         let ibf_nt = get_some @@ PTree.get n code_nt in
-        let btl' = schedule_blk n ibf_nt code_nt in
+        let btl' = schedule_blk n ibf_nt code_nt fi.typing in
         (*debug_flag := true;*)
         print_btl_code stderr btl;
         print_btl_code stderr btl';
@@ -352,8 +352,11 @@ let do_schedule btl fi elts =
   ((btl', fi), !gluemap)
 
 let btl_block_oracles f =
-  let _ = proto_test_manual f.fn_entrypoint f.fn_info.fn_rtl_code in
+  (*let (entry_sr, code_sr) = proto_test_manual f.fn_entrypoint f.fn_info.fn_rtl_code in*)
+  (*let open RTLtoBTL in*)
+
   let btl = f.fn_code in
   let elts = PTree.elements btl in
   find_last_reg elts;
+  
   do_schedule btl f.fn_info elts

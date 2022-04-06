@@ -10,12 +10,18 @@ let mk_iinfo _inumb _opt_info = { inumb = _inumb; opt_info = _opt_info; visited 
 
 let def_iinfo () = { inumb = undef_node; opt_info = None; visited = false; liveins = Regset.empty }
 
-let mk_binfo _bnumb _s_output_regs _typing =
+let mk_binfo _bnumb _s_output_regs =
   {
     bnumb = _bnumb;
     visited = false;
     s_output_regs = _s_output_regs;
+  }
+
+let mk_finfo _typing _liveness _fn_rtl_code =
+  {
     typing = _typing;
+    liveness = _liveness;
+    fn_rtl_code = _fn_rtl_code;
   }
 
 let reset_visited_ibf btl =
