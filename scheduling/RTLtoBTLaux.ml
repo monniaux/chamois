@@ -184,4 +184,4 @@ let rtl2btl (f : RTL.coq_function) =
   debug "Join points: ";
   print_true_nodes join_points;
   debug "\n";
-  (((btl, entry), (mk_finfo typing liveness f.fn_code)), dm)
+  (((btl, entry), (mk_finfo typing liveness code)), dm)
