@@ -1537,6 +1537,10 @@ Definition string_of_name_rr (n: arith_name_rr): pstring :=
   | Pfixedudrzz => "Pfixedudrzz"
   | Pfixeddrzz_i32 => "Pfixeddrzz_i32"
   | Pfixedudrzz_i32 => "Pfixedudrzz_i32"
+  | Pfixedwrne => "Pfixedwrne"
+  | Pfixeduwrne => "Pfixeduwrne"
+  | Pfixeddrne => "Pfixeddrne"
+  | Pfixedudrne => "Pfixedudrne"
   end.
 
 Definition string_of_name_ri32 (n: arith_name_ri32): pstring :=
@@ -1609,6 +1613,8 @@ Definition string_of_name_rrr (n: arith_name_rrr): pstring :=
   | Pfminw => "Pfminw"
   | Pfmaxd => "Pfmaxd"
   | Pfmaxw => "Pfmaxw"
+  | Pabdw => "Pabdw"
+  | Pabdl => "Pabdl"
   end.
 
 Definition string_of_name_rri32 (n: arith_name_rri32): pstring :=
@@ -1636,6 +1642,7 @@ Definition string_of_name_rri32 (n: arith_name_rri32): pstring :=
   | Psrlil => "Psrlil"
   | Psrail => "Psrail"
   | Psrxil => "Psrxil"
+  | Pabdiw => "Pabdiw"
   end.
 
 Definition string_of_name_rri64 (n: arith_name_rri64): pstring :=
@@ -1654,6 +1661,7 @@ Definition string_of_name_rri64 (n: arith_name_rri64): pstring :=
   | Pnxoril => "Pnxoril"
   | Pandnil => "Pandnil"
   | Pornil => "Pornil"
+  | Pabdil => "Pabdil"
   end.
 
 Definition string_of_name_arrr (n: arith_name_arrr): pstring :=

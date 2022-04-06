@@ -9,7 +9,7 @@ open RTLcommonaux
 open BTLcommonaux
 open ExpansionOracle
 open PrepassSchedulingOracle
-open BTL_GluingInvariants
+open BTL_Invariants
 
 let flatten_blk_basics ibf =
   let ib = ibf.entry in
@@ -65,7 +65,7 @@ let count_cbs bseq olast indexes =
 
 let apply_schedule bseq olast positions =
   let bseq_new = Array.map (fun i -> bseq.(i)) positions in
-  (if !config.has_non_trapping_loads then
+  (if !config.has_non_trapping_loads && !Clflags.option_fnontrap_loads then
    let fmap n = find_array positions n in
    let seq = Array.init (Array.length positions) (fun i -> i) in
    let fseq = Array.map fmap seq in
@@ -318,12 +318,15 @@ let compute_liveins n ibf btl =
   in
   traverse_rec ibf.entry
 
+let empty_csasv = { aseq = []; outputs = Regset.empty }
+
 let update_gluemap gm n ibf =
   (* TODO
    * move elsewhere?
    * generalize to support more than just liveness *)
-  let csi = { seq = []; outputs = ibf.input_regs } in
-  PTree.set n csi !gm
+  let csi = { aseq = []; outputs = ibf.input_regs } in
+  let inv = { history = empty_csasv; glue = csi } in
+  PTree.set n inv !gm
 
 let do_schedule btl elts =
   let gluemap = ref PTree.empty in
@@ -340,7 +343,7 @@ let do_schedule btl elts =
         (*debug_flag := true;*)
         print_btl_code stderr btl;
         print_btl_code stderr btl';
-        print_regset (get_some @@ PTree.get n !gluemap).outputs;
+        print_regset (get_some @@ PTree.get n !gluemap).glue.outputs;
         (*debug_flag := false;*)
         do_schedule_rec btl' blks
   in

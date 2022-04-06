@@ -222,7 +222,11 @@ Inductive operation : Type :=
   | Osingleoflongu                                      (**r [rd = float32_of_unsigned_int(r1)] *)
 (** Boolean tests *)
   | Ocmp (cond: condition)                              (**r [rd = 1] if condition holds, [rd = 0] otherwise. *)
-  | Osel (cond: condition) (ty: typ).                   (**r [rd = rs1] if condition holds, [rd = rs2] otherwise. *)
+  | Osel (cond: condition) (ty: typ)                    (**r [rd = rs1] if condition holds, [rd = rs2] otherwise. *)
+  | Obits_of_single
+  | Obits_of_float
+  | Osingle_of_bits
+  | Ofloat_of_bits.
 
 (** Addressing modes.  [r1], [r2], etc, are the arguments to the addressing. *)
 
@@ -500,6 +504,10 @@ Definition eval_operation
 
   | Ocmp c, _ => Some (Val.of_optbool (eval_condition c vl m))
   | Osel c ty, v1::v2::vl => Some(Val.select (eval_condition c vl m) v1 v2 ty)
+  | Obits_of_single, v1::nil => Some (Val.bits_of_single v1)
+  | Obits_of_float, v1::nil => Some (Val.bits_of_float v1)
+  | Osingle_of_bits, v1::nil => Some (Val.single_of_bits v1)
+  | Ofloat_of_bits, v1::nil => Some (Val.float_of_bits v1)
   | _, _ => None
   end.
 
@@ -711,6 +719,11 @@ Definition type_of_operation (op: operation) : list typ * typ :=
 
   | Ocmp c => (type_of_condition c, Tint)
   | Osel c ty => (ty :: ty :: type_of_condition c, ty)
+
+  | Obits_of_single => (Tsingle :: nil, Tint)
+  | Obits_of_float => (Tfloat :: nil, Tlong)
+  | Osingle_of_bits => (Tint :: nil, Tsingle)
+  | Ofloat_of_bits => (Tlong :: nil, Tfloat)
   end.
 
 Definition type_of_addressing (addr: addressing) : list typ :=
@@ -921,8 +934,12 @@ Proof with (try exact I; try reflexivity; auto using Val.Vptr_has_type).
   (* cmp *)
   - destruct (eval_condition cond vl m) as [[]|]...
   - unfold Val.select. destruct (eval_condition cond vl m). apply Val.normalize_type. exact I.
+    (* single_of_bits etc *)
+  - destruct v0; cbn; trivial.
+  - destruct v0; cbn; trivial.
+  - destruct v0; cbn; trivial.
+  - destruct v0; cbn; trivial.
 Qed.
-
 
 Definition is_trapping_op (op : operation) :=
   match op with
@@ -930,7 +947,6 @@ Definition is_trapping_op (op : operation) :=
   | _ => false
   end.
                 
-
 Definition args_of_operation op :=
   if eq_operation op Omove
   then 1%nat
@@ -1595,6 +1611,11 @@ Proof.
   - apply Val.select_inject; auto.  
     destruct (eval_condition cond vl1 m1) eqn:?; auto.
     right; symmetry; eapply eval_condition_inj; eauto.
+  (* bits_of_single etc *)
+  - inv H4; cbn; trivial.
+  - inv H4; cbn; trivial.
+  - inv H4; cbn; trivial.
+  - inv H4; cbn; trivial.
 Qed.
 
 Lemma eval_addressing_inj:

@@ -24,6 +24,7 @@ Require Import Values Memory Events Globalenvs Smallstep.
 Require Import Locations Conventions.
 Require Stacklayout.
 Require Import OptionMonad.
+Require PAC.
 
 (** * Abstract syntax *)
 
@@ -109,7 +110,7 @@ Module Pregmap := EMap(PregEq).
 
 Definition preg_of_iregsp (r: iregsp) : preg :=
   match r with RR1 r => IR r | XSP => SP end.
-
+  
 (** Conventional name for return address ([RA]) *)
 
 Notation "'RA'" := X30 (only parsing) : asm.
@@ -178,6 +179,7 @@ Inductive instruction: Type :=
   | Pblr (r: ireg) (sg: signature)                                    (**r indirect jump and link *)
   | Pbr (r: ireg) (sg: signature)                                     (**r indirect jump *)
   | Pret (r: ireg)                                                    (**r return *)
+  | Pretaa     
   | Pcbnz (sz: isize) (r: ireg) (lbl: label)                          (**r branch if not zero *)
   | Pcbz (sz: isize) (r: ireg) (lbl: label)                           (**r branch if zero *)
   | Ptbnz (sz: isize) (r: ireg) (n: int) (lbl: label)                 (**r branch if bit n is not zero *)
@@ -326,8 +328,13 @@ Inductive instruction: Type :=
   | Pnop                                                              (**r no operation *)
   | Pcfi_adjust (ofs: int)                                            (**r .cfi_adjust debug directive *)
   | Pcfi_rel_offset (ofs: int)                                        (**r .cfi_rel_offset debug directive *)
-.
-
+  | Ppaciasp
+  | Pautiasp
+  | Pbits_of_single (rd: ireg) (r1: freg)
+  | Pbits_of_float (rd: ireg) (r1: freg)
+  | Psingle_of_bits (rd: freg) (r1 : ireg)
+  | Pfloat_of_bits (rd: freg) (r1 : ireg).
+                  
 Definition code := list instruction.
 Record function : Type := mkfunction { fn_sig: signature; fn_code: code }.
 Definition fundef := AST.fundef function.
@@ -859,7 +866,10 @@ Definition exec_instr (f: function) (i: instruction) (rs: regset) (m: mem) : out
   | Pbr r sg =>
       Next (rs#PC <- (rs#r)) m
   | Pret r =>
-      Next (rs#PC <- (rs#r)) m
+      Next (rs #r <- Vundef #PC <- (rs#r)) m
+  | Pretaa =>
+      Next (rs #RA <- Vundef #PC <-
+              (PAC.pointer_auth_decode_keyA (rs#RA) (rs#SP))) m
   | Pcbnz sz r lbl =>
       match eval_testzero sz rs#r with
       | Some true => Next (nextinstr rs) m
@@ -1281,6 +1291,19 @@ Definition exec_instr (f: function) (i: instruction) (rs: regset) (m: mem) : out
   | Pstpd rs1 rs2 chk1 chk2 a =>
       exec_store_double chk1 chk2 a rs#rs1 rs#rs2 rs m
   | Pnop => Next (nextinstr rs) m
+  | Ppaciasp => Next (nextinstr
+              (rs#RA <- (PAC.pointer_auth_encode_keyA (rs#RA) (rs#SP)))) m
+  | Pautiasp => Next (nextinstr
+              (rs#RA <- (PAC.pointer_auth_decode_keyA (rs#RA) (rs#SP)))) m
+  | Pfloat_of_bits rd r1 =>
+      Next (nextinstr (rs#rd <- (Val.float_of_bits (rs#r1)))) m
+  | Psingle_of_bits rd r1 =>
+      Next (nextinstr (rs#rd <- (Val.single_of_bits (rs#r1)))) m
+  | Pbits_of_float rd r1 =>
+      Next (nextinstr (rs#rd <- (Val.bits_of_float (rs#r1)))) m
+  | Pbits_of_single rd r1 =>
+      Next (nextinstr (rs#rd <- (Val.bits_of_single (rs#r1)))) m
+           
   (** The following instructions and directives are not generated directly
       by Asmgen, so we do not model them. *)
   | Pcls _ _ _

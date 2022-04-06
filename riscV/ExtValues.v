@@ -5,29 +5,6 @@ Require Import Floats.
 Require Import Memory.
 Require Import Lia.
     
-Definition bits_of_float x :=
-  match x with
-  | Vfloat f => Vlong (Float.to_bits f)
-  | _ => Vundef
-  end.
-
-Definition bits_of_single x :=
-  match x with
-  | Vsingle f => Vint (Float32.to_bits f)
-  | _ => Vundef
-  end.
-
-Definition float_of_bits x :=
-  match x with
-  | Vlong f => Vfloat (Float.of_bits f)
-  | _ => Vundef
-  end.
-
-Definition single_of_bits x :=
-  match x with
-  | Vint f => Vsingle (Float32.of_bits f)
-  | _ => Vundef
-  end.
 
 Definition bitwise_select_long b vtrue vfalse :=
   Int64.or (Int64.and (Int64.neg b) vtrue)
@@ -100,24 +77,4 @@ Proof.
   rewrite Int.eq_true.
   rewrite Int.eq_false. reflexivity.
   cbv. discriminate.
-Qed.
-
-Lemma float_bits_normalize:
-  forall v1,
-  ExtValues.float_of_bits (Val.normalize (ExtValues.bits_of_float v1) AST.Tlong) =
-  Val.normalize v1 AST.Tfloat.
-Proof.
-  destruct v1; cbn; trivial.
-  f_equal.
-  apply Float.of_to_bits.
-Qed.
-
-Lemma single_bits_normalize:
-  forall v1,
-  ExtValues.single_of_bits (Val.normalize (ExtValues.bits_of_single v1) AST.Tint) =
-  Val.normalize v1 AST.Tsingle.
-Proof.
-  destruct v1; cbn; trivial.
-  f_equal.
-  apply Float32.of_to_bits.
 Qed.

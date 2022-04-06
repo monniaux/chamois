@@ -2,7 +2,7 @@ Require Import Coqlib Maps.
 Require Import AST Integers Values Events Memory Globalenvs Smallstep.
 Require Import RTL Op Registers OptionMonad BTL.
 
-Require Import Errors Linking BTL_SEtheory BTL_SEimpl.
+Require Import Errors Linking BTL_SEtheory BTL_SEimpl_check.
 
 (** External oracle *)
 Axiom oracletosplit: BTL.function -> BTL.code * gluemap.
@@ -15,7 +15,8 @@ Record match_function (f1 f2: BTL.function) : Prop := {
   preserv_fnparams: fn_params f1 = fn_params f2;
   preserv_fnstacksize: fn_stacksize f1 = fn_stacksize f2;
   preserv_entrypoint: fn_entrypoint f1 = fn_entrypoint f2;
-  trivial_glueinv_entrypoint: only_liveness (f2.(fn_gm) (fn_entrypoint f1));
+  trivial_histinv_entrypoint: only_liveness (history (f2.(fn_gm) (fn_entrypoint f1)));
+  trivial_glueinv_entrypoint: only_liveness (glue (f2.(fn_gm) (fn_entrypoint f1)));
   match_sexec_ok: forall pc ib1, (fn_code f1)!pc = Some ib1 ->
                     exists ib2, (fn_code f2)!pc = Some ib2 /\ instantiate_context match_sexec_si f2.(fn_gm) (entry ib1) (entry ib2) pc;
 }.
@@ -30,14 +31,14 @@ Inductive match_stackframes (ge: genv): stackframe -> stackframe -> Prop :=
   | match_stackframe_intro 
       sp res f pc rs1 rs2 f'
       (TRANSF: match_function f f')
-      (MATCHGI: forall v m, match_si (Bcctx ge sp (rs1#res <- v) m) (f'.(fn_gm) pc) (rs2#res <- v))
+      (MATCHI: forall v m, match_invs (Bcctx ge sp (rs1#res <- v) m) (f'.(fn_gm) pc) (rs2#res <- v))
       : match_stackframes ge (BTL.Stackframe res f sp pc rs1) (BTL.Stackframe res f' sp pc rs2).
 
 Inductive match_states (ge: genv): state -> state -> Prop :=
   | match_states_intro 
       st f pc sp rs1 rs2 m st' f'
       (TRANSF: match_function f f')
-      (MATCHGI: match_si (Bcctx ge sp rs1 m) (f'.(fn_gm) pc) rs2)
+      (MATCHI: match_invs (Bcctx ge sp rs1 m) (f'.(fn_gm) pc) rs2)
       (STACKS: list_forall2 (match_stackframes ge) st st')
       : match_states ge (State st f sp pc rs1 m) (State st' f' sp pc rs2 m)
   | match_states_call
@@ -50,7 +51,7 @@ Inductive match_states (ge: genv): state -> state -> Prop :=
       (STACKS: list_forall2 (match_stackframes ge) st st')
       : match_states ge (Returnstate st v m) (Returnstate st' v m)
    .
-
+Local Hint Resolve match_invs_eqlive: core.
 
 Lemma match_stackframes_eqlive ge stf1 stf2:
   match_stackframes ge stf1 stf2 ->
@@ -59,7 +60,6 @@ Lemma match_stackframes_eqlive ge stf1 stf2:
 Proof.
   destruct 1; intros stf3 EQLIVE; inv EQLIVE; intuition subst.
   simpl in *; econstructor; eauto.
-  intros; eapply match_si_eqlive; eauto.
 Qed.
 
 Local Hint Resolve match_stackframes_eqlive: core.
@@ -82,16 +82,15 @@ Lemma match_states_eqlive ge s1 s2:
 Proof.
   destruct 1; intros s3 EQLIVE; inv EQLIVE; intuition subst;
   econstructor; eauto.
-  intros; eapply match_si_eqlive; eauto.
 Qed.
 
 Local Open Scope error_monad_scope.
+Local Open Scope lazy_bool_scope.
 
-Definition erase_for_only_liveness f :=
-  let gm := PTree.set (fn_entrypoint f)
-    {|seq:=nil; outputs:=outputs ((fn_gm f) (fn_entrypoint f)) |}
-    (fn_gm f) in
-  BTL.mkfunction (fn_sig f) (fn_params f) (fn_stacksize f) (fn_code f) (fn_entrypoint f) gm.
+Definition check_only_liveness f: res unit :=
+  if test_only_liveness (history (fn_gm f (fn_entrypoint f))) &&& test_only_liveness (glue (fn_gm f (fn_entrypoint f)))
+  then OK tt
+  else Error (msg "check_only_liveness: some non-liveness-only invariant at entrypoint").
 
 Fixpoint check_symbolic_simu_rec (f1 f2: BTL.function) (lpc: list node): res unit :=
   match lpc with
@@ -111,20 +110,22 @@ Definition check_symbolic_simu (f1 f2: BTL.function): res unit :=
 Definition transf_function (f: BTL.function) :=
   let (tc, gm) := oracletosplit f in
   let tf := BTL.mkfunction (fn_sig f) (fn_params f) (fn_stacksize f) tc (fn_entrypoint f) gm in
-  let tf' := erase_for_only_liveness tf in
-  do _ <- check_symbolic_simu f tf';
-  OK tf'.
+  do _ <- check_only_liveness tf;
+  do _ <- check_symbolic_simu f tf;
+  OK tf.
+
+Local Hint Resolve test_only_liveness_correct: core.
 
 Lemma transf_function_only_liveness f tf:
   transf_function f = OK tf ->
-  only_liveness (tf.(fn_gm) (fn_entrypoint f)).
+  only_liveness (history (tf.(fn_gm) (fn_entrypoint f))) 
+  /\ only_liveness (glue (tf.(fn_gm) (fn_entrypoint f))).
 Proof.
-  unfold transf_function. intros TF.
-  destruct (oracletosplit f); monadInv TF; simpl.
-  unfold gm_apply. rewrite PTree.gss. autodestruct;
-  unfold siof, only_liveness; simpl; intros;
-  try congruence.
-  eapply build_alive_only_live; eauto.
+  unfold transf_function.
+  destruct (oracletosplit f).
+  unfold Errors.bind in *; unfold check_only_liveness; repeat autodestruct; simpl.
+  intros _ EQ1 EQ2 TF; monadInv TF; simpl.
+  intuition eauto.
 Qed.
 
 Lemma check_symbolic_simu_rec_correct lpc: forall f1 f2 x,

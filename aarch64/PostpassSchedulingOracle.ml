@@ -233,6 +233,13 @@ let freeframe_rec i sz linkofs =
 let nop_rec i =
   { inst = i; write_locs = []; read_locs = []; is_control = false }
 
+let ppac_rec i =
+  { inst = PBasic (PArith (PPAC i));
+    write_locs = [ reg_of_ireg Asm.X30 ];
+    read_locs = [ regXSP ; reg_of_ireg Asm.X30 ];
+    is_control = false;
+  }
+
 let arith_rec i =
   match i with
   | PArithP (i', rd) -> arith_p_rec (PBasic (PArith i)) i' (reg_of_dreg rd)
@@ -266,6 +273,7 @@ let arith_rec i =
   | Pfnmul (fsz, rd, r1, r2) ->
       fnmul_rec (PBasic (PArith i)) fsz (reg_of_freg rd) (reg_of_freg r1)
         (reg_of_freg r2)
+  | PPAC i ->  ppac_rec i
 
 let basic_rec i =
   match i with
@@ -332,8 +340,15 @@ let ctl_flow_rec i =
   | Pret r ->
       {
         inst = PControl (PCtlFlow i);
-        write_locs = [ reg_of_pc ];
+        write_locs = [ reg_of_pc; reg_of_ireg r ];
         read_locs = [ reg_of_ireg r ];
+        is_control = true;
+      }
+  | Pretaa ->
+      {
+        inst = PControl (PCtlFlow i);
+        write_locs = [ reg_of_pc; reg_of_ireg Asm.X30 ];
+        read_locs = [ reg_of_ireg Asm.X30 ];
         is_control = true;
       }
   | Pcbnz (sz, r, lbl) ->

@@ -924,14 +924,14 @@ Definition exec_instr (f: function) (i: instruction) (rs: regset) (m: mem) : out
       Next (nextinstr (rs#d <- (Val.singleoffloat rs#s))) m
           
   | Pfmvxs d s =>
-      Next (nextinstr (rs#d <- (ExtValues.bits_of_single rs#s))) m
+      Next (nextinstr (rs#d <- (Val.bits_of_single rs#s))) m
   | Pfmvxd d s =>
-      Next (nextinstr (rs#d <- (ExtValues.bits_of_float rs#s))) m
+      Next (nextinstr (rs#d <- (Val.bits_of_float rs#s))) m
           
   | Pfmvsx d s =>
-      Next (nextinstr (rs#d <- (ExtValues.single_of_bits rs#s))) m
+      Next (nextinstr (rs#d <- (Val.single_of_bits rs#s))) m
   | Pfmvdx d s =>
-      Next (nextinstr (rs#d <- (ExtValues.float_of_bits rs#s))) m
+      Next (nextinstr (rs#d <- (Val.float_of_bits rs#s))) m
 
 
 (** Pseudo-instructions *)
