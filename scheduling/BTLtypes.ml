@@ -29,3 +29,10 @@ type block_info = {
  * typing: field transferring RTL typing information in BTL (used in regpres
  * scheduling)
  *)
+
+type function_info = {
+  mutable fn_rtl_code : RTL.code;
+}
+(** Struct attached to each BTL function
+ * fn_rtl_code: the original RTL code, that will be used by global optimizers
+ *)

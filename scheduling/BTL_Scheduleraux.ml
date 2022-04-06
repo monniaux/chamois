@@ -328,7 +328,7 @@ let update_gluemap gm n ibf =
   let inv = { history = empty_csasv; glue = csi } in
   PTree.set n inv !gm
 
-let do_schedule btl elts =
+let do_schedule btl fi elts =
   let gluemap = ref PTree.empty in
   let rec do_schedule_rec btl = function
     | [] -> btl
@@ -348,10 +348,10 @@ let do_schedule btl elts =
         do_schedule_rec btl' blks
   in
   let btl' = do_schedule_rec btl elts in
-  (btl', !gluemap)
+  ((btl', fi), !gluemap)
 
 let btl_scheduler f =
   let btl = f.fn_code in
   let elts = PTree.elements btl in
   find_last_reg elts;
-  do_schedule btl elts
+  do_schedule btl f.fn_info elts

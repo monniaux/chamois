@@ -251,7 +251,7 @@ Lemma transf_function_correct f f':
   transf_function f = OK f' -> exists dupmap, match_function dupmap f f'.
 Proof.
   unfold transf_function; unfold bind. repeat autodestruct.
-  intros VER _ _ X. inv X. eexists.
+  intros VER _ _ _ X. inv X. eexists.
   eapply verify_function_correct; simpl; eauto.
 Qed.
 

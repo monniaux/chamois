@@ -6,16 +6,17 @@ Require Export BTLmatchRTL.
 Require Import Errors Linking.
 
 (** External oracle *)
-Axiom rtl2btl: RTL.function -> BTL.code * node * (PTree.t node).
+Axiom rtl2btl: RTL.function -> BTL.code * node * function_info * (PTree.t node).
 
 Extract Constant rtl2btl => "RTLtoBTLaux.rtl2btl".
 
 Local Open Scope error_monad_scope.
 
 Definition transf_function (f: RTL.function) : res BTL.function :=
-  let (tcte, dupmap) := rtl2btl f in
+  let (tctefi, dupmap) := rtl2btl f in
+  let (tcte, fi) := tctefi in
   let (tc, te) := tcte in
-  let f' := BTL.mkfunction (RTL.fn_sig f) (RTL.fn_params f) (RTL.fn_stacksize f) tc te gm_empty in
+  let f' := BTL.mkfunction (RTL.fn_sig f) (RTL.fn_params f) (RTL.fn_stacksize f) tc te gm_empty fi in
   do u <- verify_function dupmap f' f;
   OK f'.
 
