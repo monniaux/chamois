@@ -350,7 +350,7 @@ let do_schedule btl elts =
   let btl' = do_schedule_rec btl elts in
   (btl', !gluemap)
 
-let btl_scheduler f =
+let btl_block_oracles f =
   let btl = f.fn_code in
   let elts = PTree.elements btl in
   find_last_reg elts;

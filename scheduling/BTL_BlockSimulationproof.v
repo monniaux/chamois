@@ -94,7 +94,7 @@ Lemma transf_function_correct f f':
   transf_function f = OK f' -> match_function f f'.
 Proof.
   unfold transf_function. intros H.
-  assert (OH: transf_function f = OK f') by auto. destruct (oracletosplit f); monadInv H.
+  assert (OH: transf_function f = OK f') by auto. destruct (btl_block_oracles f); monadInv H.
   exploit transf_function_only_liveness; intuition eauto.
   simpl in *; econstructor; eauto.
   eapply check_symbolic_simu_correct; eauto.

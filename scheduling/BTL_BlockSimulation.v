@@ -5,9 +5,8 @@ Require Import RTL Op Registers OptionMonad BTL.
 Require Import Errors Linking BTL_SEtheory BTL_SEimpl_check.
 
 (** External oracle *)
-Axiom oracletosplit: BTL.function -> BTL.code * gluemap.
-
-Extract Constant oracletosplit => "BTL_Scheduleraux.btl_scheduler".
+Axiom btl_block_oracles: BTL.function -> BTL.code * gluemap.
+Extract Constant btl_block_oracles => "BTL_BlockOptimizer.btl_block_oracles".
 
 (* a specification of the verification to do on each function *)
 Record match_function (f1 f2: BTL.function) : Prop := {
@@ -108,7 +107,7 @@ Definition check_symbolic_simu (f1 f2: BTL.function): res unit :=
   check_symbolic_simu_rec f1 f2 (List.map (fun elt => fst elt) (PTree.elements (fn_code f1))).
 
 Definition transf_function (f: BTL.function) :=
-  let (tc, gm) := oracletosplit f in
+  let (tc, gm) := btl_block_oracles f in
   let tf := BTL.mkfunction (fn_sig f) (fn_params f) (fn_stacksize f) tc (fn_entrypoint f) gm in
   do _ <- check_only_liveness tf;
   do _ <- check_symbolic_simu f tf;
@@ -122,7 +121,7 @@ Lemma transf_function_only_liveness f tf:
   /\ only_liveness (glue (tf.(fn_gm) (fn_entrypoint f))).
 Proof.
   unfold transf_function.
-  destruct (oracletosplit f).
+  destruct (btl_block_oracles f).
   unfold Errors.bind in *; unfold check_only_liveness; repeat autodestruct; simpl.
   intros _ EQ1 EQ2 TF; monadInv TF; simpl.
   intuition eauto.
