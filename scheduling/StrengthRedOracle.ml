@@ -739,7 +739,8 @@ let rewrite_graph (f: BTL.coq_function) preds =
 
 (** #Main *)
 let lazy_optim (f: BTL.coq_function) =
-  Hashtbl.clear loop_vars;
+  (*Hashtbl.clear loop_vars;*)
+  Hashtbl.clear constants;
   Hashtbl.clear candidates;
   (* TODO gourdinl add a real CompCert pass here *)
   (*let open StrengthRedExamples in*)
@@ -748,22 +749,22 @@ let lazy_optim (f: BTL.coq_function) =
   (*let f_synth =*)
   (*Renumber.transf_function (insert_synthetic_nodes f)*)
   (*in*)
-  let entry = f.fn_entrypoint in
+  (*let entry = f.fn_entrypoint in*)
   let rtl_code = f.fn_info.fn_rtl_code in
   let preds = make_predecessors rtl_code successors_instr in
 
   (*debug_flag := false;*)
-  let open LICMaux in
-  let lil =
-    PTree.elements
-      (let _, _, l = inner_loops entry rtl_code in
-       l)
-  in
+  (*let open LICMaux in*)
+  (*let lil =*)
+    (*PTree.elements*)
+      (*(let _, _, l = inner_loops entry rtl_code in*)
+       (*l)*)
+  (*in*)
 
-  init_loop_tbls lil;
-  analyse_inner_loops f vars_body_node lil;
+  (*init_loop_tbls lil;*)
+  (*analyse_inner_loops f vars_body_node lil;*)
   debug "Start debug SRproto...\n";
-  print_loop_vars ();
+  (*print_loop_vars ();*)
   analyse_whole_function f detect_constants;
   analyse_whole_function f update_cands;
   print_constants ();
