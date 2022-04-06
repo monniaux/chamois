@@ -757,7 +757,6 @@ let lazy_optim f =
 
   init_loop_tbls lil;
   analyse_inner_loops f vars_body_node lil;
-  debug_flag := true;
   debug "Start debug SRproto...\n";
   print_loop_vars ();
   analyse_whole_function f detect_constants;
@@ -767,11 +766,17 @@ let lazy_optim f =
   (*debug_flag := false;*)
   dataflow_analysis f preds;
   (*print_predicates f map_example_knoop_nbr check_example_knoop_result;*)
-  print_predicates f (fun i -> i) (fun _ -> ());
   find_last_node_reg (PTree.elements f.fn_code);
-  debug "orig code\n";
-  print_code f.fn_code;
   let code_sr, entry_sr = rewrite_graph f preds in
+  if f.fn_code != code_sr then (
+    debug_flag := true;
+    debug "old entry was %d\n and new one is %d\n" (p2i f.fn_entrypoint) (p2i entry_sr);
+    debug "orig code\n";
+    print_code f.fn_code;
+    debug "trans code\n";
+    print_code code_sr;
+    print_predicates f (fun i -> i) (fun _ -> ());
+    debug_flag := false);
   let f' =
     {
       fn_sig = f.fn_sig;
@@ -781,8 +786,6 @@ let lazy_optim f =
       fn_entrypoint = entry_sr;
     }
   in
-  debug "trans code\n";
-  print_code code_sr;
   debug_flag := false;
   Renumber.transf_function f'
 
