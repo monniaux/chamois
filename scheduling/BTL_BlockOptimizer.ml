@@ -333,7 +333,7 @@ let do_schedule btl elts =
         gluemap := update_gluemap gluemap n ibf;
         let code_freg = get_freg n ibf btl in
         let ibf_freg = get_some @@ PTree.get n code_freg in
-        let code_exp = expanse n ibf_freg btl in
+        let code_exp = expanse n ibf_freg code_freg in
         let ibf_exp = get_some @@ PTree.get n code_exp in
         let code_nt = turn_all_loads_nontrap n ibf_exp code_exp in
         let ibf_nt = get_some @@ PTree.get n code_nt in
@@ -353,8 +353,8 @@ let btl_block_oracles f =
   let elts = PTree.elements btl in
   find_last_reg elts;
   let (btl', gm) = do_schedule btl elts in
-  (*debug_flag := true;*)
+  debug_flag := true;
   print_btl_code stderr btl;
   print_btl_code stderr btl';
-  (*debug_flag := false;*)
+  debug_flag := false;
   (btl', gm)
