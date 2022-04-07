@@ -370,7 +370,11 @@ module Target(System: SYSTEM): TARGET =
     | Pbr(r, sg) ->
         fprintf oc "	br	%a\n" xreg r
     | Pret r ->
-        fprintf oc "	ret	%a\n" xreg r
+       fprintf oc "	ret	%a\n" xreg r
+    | Pretaa ->
+       if !Clflags.option_aarch64_has_pac
+       then fprintf oc "	retaa\n"
+       else failwith "retaa should not be generated"
     | Pcbnz(sz, r, lbl) ->
         fprintf oc "	cbnz	%a, %a\n" ireg (sz, r) print_label lbl
     | Pcbz(sz, r, lbl) ->
@@ -620,7 +624,21 @@ module Target(System: SYSTEM): TARGET =
         fprintf oc "	fcsel	%a, %a, %a, %s\n" dreg rd dreg r1 dreg r2 (condition_name c)
     (* No-op *)
     | Pnop -> ()
-        (*fprintf oc "	nop\n"*)
+      (*fprintf oc "	nop\n"*)
+    (* Pointer authentication *)
+    | Ppaciasp ->
+       output_string oc "	hint	25 // paciasp\n"
+    | Pautiasp ->
+       output_string oc "	hint	29 // autiasp\n"
+    | Pbits_of_float(rd, r1) ->
+       fprintf oc "	fmov	%a, %a\n" xreg rd dreg r1
+    | Pbits_of_single(rd, r1) ->
+       fprintf oc "	fmov	%a, %a\n" wreg rd sreg r1
+    | Pfloat_of_bits(rd, r1) ->
+       fprintf oc "	fmov	%a, %a\n" dreg rd xreg r1
+    | Psingle_of_bits(rd, r1) ->
+       fprintf oc "	fmov	%a, %a\n" sreg rd wreg r1
+    
     (* Pseudo-instructions expanded in Asmexpand *)
     | Pallocframe(sz, linkofs) -> assert false
     | Pfreeframe(sz, linkofs) -> assert false
@@ -635,12 +653,27 @@ module Target(System: SYSTEM): TARGET =
     | Pcvtuw2x(rd, r1) ->
         fprintf oc "	uxtw	%a, %a\n" xreg rd wreg r1
     | Pbtbl(r1, tbl) ->
-        let lbl = new_label() in
-        fprintf oc "	adr	x16, %a\n" label lbl;
-        fprintf oc "	add	x16, x16, %a, uxtw #2\n" wreg r1;
-        fprintf oc "	br	x16\n";
-        fprintf oc "%a:" label lbl;
-        List.iter (fun l -> fprintf oc "	b	%a\n" print_label l) tbl
+       if !Clflags.option_branch_target_protection
+       then
+         begin
+           let lbl = new_label() in
+           fprintf oc "	adr	x16, %a\n" label lbl;
+           fprintf oc "	add	x16, x16, %a, uxtw #3\n" wreg r1;
+           fprintf oc "	br	x16\n";
+           fprintf oc "%a:" label lbl;
+           List.iter (fun l -> fprintf oc
+                                 "\thint 36 // bti j\n\
+                                  \tb	%a\n" print_label l) tbl
+         end
+       else
+         begin
+           let lbl = new_label() in
+           fprintf oc "	adr	x16, %a\n" label lbl;
+           fprintf oc "	add	x16, x16, %a, uxtw #2\n" wreg r1;
+           fprintf oc "	br	x16\n";
+           fprintf oc "%a:" label lbl;
+           List.iter (fun l -> fprintf oc "	b	%a\n" print_label l) tbl
+         end
     | Pcfi_adjust sz ->
         cfi_adjust oc (camlint_of_coqint sz)
     | Pcfi_rel_offset ofs ->
@@ -703,6 +736,12 @@ module Target(System: SYSTEM): TARGET =
 
     let print_instructions oc fn =
       current_function_sig := fn.fn_sig;
+      (* paciasp plays the role of bti c *)
+      (if !Clflags.option_branch_target_protection
+       && (match fn.fn_code with
+           | Ppaciasp :: _ -> false
+           | _ -> true)
+      then output_string oc "\thint    34 // bti c\n");
       List.iter (print_instruction oc) fn.fn_code
 
 (* Data *)
@@ -735,8 +774,22 @@ module Target(System: SYSTEM): TARGET =
       if !Clflags.option_g then begin
         Debug.compute_gnu_file_enum (fun f -> ignore (print_file oc f));
         section oc Section_text;
-      end
-
+        end;
+      if !Clflags.option_branch_target_protection then begin
+        output_string oc
+        "// branch target protection: BTI\n\
+	\t.section	.note.gnu.property,\"a\"\n\
+	\t.align	3\n\
+	\t.word	4\n\
+	\t.word	16\n\
+	\t.word	5\n\
+	\t.string	\"GNU\"\n\
+	\t.word	3221225472\n\
+	\t.word	4\n\
+	\t.word	1\n\
+	\t.align	3\n"
+        end
+    
     let default_falignment = 4
 
     let cfi_startproc oc = ()

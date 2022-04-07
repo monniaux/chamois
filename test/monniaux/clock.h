@@ -1,4 +1,15 @@
-typedef unsigned long cycle_t;
+#include <stdint.h>
+#include <limits.h>
+#include <stdint.h>
+
+#define LOOPC 3000
+#if __WORDSIZE == 32
+typedef uint32_t cycle_t;
+#define PRcycle PRId32
+#else
+typedef uint64_t cycle_t;
+#define PRcycle PRId64
+#endif
 
 void clock_prepare(void);
 void clock_stop(void);

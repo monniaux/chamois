@@ -402,7 +402,10 @@ Inductive arith_name_rr : Type :=
   | Pfixedudrzz                                      (**r Integer conversion from floating point (float -> unsigned long) *)
   | Pfixeddrzz_i32                                  (**r Integer conversion from floating point (float -> int) *)
   | Pfixedudrzz_i32                                  (**r Integer conversion from floating point (float -> unsigned int) *)
-.
+  | Pfixedwrne                        (**r Integer conversion from floating point *)
+  | Pfixeduwrne                        (**r Integer conversion from floating point (f32 -> 32 bits unsigned *)
+  | Pfixeddrne                         (**r Integer conversion from floating point (i64 -> 64 bits) *)
+  | Pfixedudrne.                        (**r unsigned Integer conversion from floating point (u64 -> 64 bits) *)
 
 Inductive arith_name_ri32 : Type :=
   | Pmake                                           (**r load immediate *)
@@ -472,6 +475,9 @@ Inductive arith_name_rrr : Type :=
   | Pfminw                                          (**r float min word *)
   | Pfmaxd                                          (**r float max double *)
   | Pfmaxw                                          (**r float max word *)
+
+  | Pabdw                          (**r absolute value of difference *)
+  | Pabdl                          (**r absolute value of difference *)
 .
 
 Inductive arith_name_rri32 : Type :=
@@ -499,6 +505,7 @@ Inductive arith_name_rri32 : Type :=
   | Psrlil                                          (**r shift right logical immediate long *)
   | Psrail                                          (**r shift right arithmetic immediate long *)
   | Psrxil                                          (**r shift right arithmetic immediate long round to 0*)
+  | Pabdiw                          (**r absolute value of difference *)
 .
 
 Inductive arith_name_rri64 : Type :=
@@ -516,6 +523,7 @@ Inductive arith_name_rri64 : Type :=
   | Pnxoril                                         (**r nxor immediate long *) 
   | Pandnil                                         (**r andn immediate long *)
   | Pornil                                          (**r orn immediate long *)
+  | Pabdil                          (**r absolute value of difference *)
 .
 
 Inductive arith_name_arrr : Type :=
@@ -955,6 +963,10 @@ Definition arith_eval_rr n v :=
   | Pfixedudrzz => Val.maketotal (Val.longuoffloat v)
   | Pfixeddrzz_i32 => Val.maketotal (Val.intoffloat v)
   | Pfixedudrzz_i32 => Val.maketotal (Val.intuoffloat v)
+  | Pfixedudrne => Val.maketotal (Val.longuoffloat_ne v)
+  | Pfixeddrne => Val.maketotal (Val.longoffloat_ne v)
+  | Pfixeduwrne => Val.maketotal (Val.intuofsingle_ne v)
+  | Pfixedwrne => Val.maketotal (Val.intofsingle_ne v)
   end.
 
 Definition arith_eval_ri32 n i :=
@@ -1033,6 +1045,9 @@ Definition arith_eval_rrr n v1 v2 :=
 
   | Prevsubxw shift => ExtValues.revsubx (int_of_shift1_4 shift) v1 v2
   | Prevsubxl shift => ExtValues.revsubxl (int_of_shift1_4 shift) v1 v2
+
+  | Pabdw => ExtValues.absdiff v1 v2
+  | Pabdl => ExtValues.absdiffl v1 v2
   end.
 
 Definition arith_eval_rri32 n v i :=
@@ -1060,6 +1075,7 @@ Definition arith_eval_rri32 n v i :=
   | Psrail  => Val.shrl  v (Vint i)
   | Paddxiw shift => ExtValues.addx (int_of_shift1_4 shift) v (Vint i)
   | Prevsubxiw shift => ExtValues.revsubx (int_of_shift1_4 shift) v (Vint i)
+  | Pabdiw => ExtValues.absdiff v (Vint i)
   end.
 
 Definition arith_eval_rri64 n v i :=
@@ -1078,6 +1094,7 @@ Definition arith_eval_rri64 n v i :=
   | Pornil  => Val.orl (Val.notl v) (Vlong i)
   | Paddxil shift => ExtValues.addxl (int_of_shift1_4 shift) v (Vlong i)
   | Prevsubxil shift => ExtValues.revsubxl (int_of_shift1_4 shift) v (Vlong i)
+  | Pabdil => ExtValues.absdiffl v (Vlong i)
   end.
 
 Definition cmove bt v1 v2 v3 :=

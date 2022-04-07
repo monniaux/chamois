@@ -27,11 +27,6 @@ TESTS_COMP?=attribs1 bitfields1 bitfields2 bitfields3 bitfields4 \
   builtins-common builtins-$(ARCH) packedstruct1 packedstruct2 alignas \
   varargs1 varargs2 varargs3 sections alias aligned
 
-ifeq ($(ARCH),kvx)
-	TESTS_COMP:=$(filter-out packedstruct1,$(TESTS_COMP))
-	TESTS_COMP:=$(filter-out packedstruct2,$(TESTS_COMP))
-endif
-
 # Can run, both in compiled mode and in interpreter mode,
 # but produce processor-dependent results, so no reference output in Results
 

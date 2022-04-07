@@ -15,9 +15,9 @@ TIME=time >/dev/null
 # TIME=ocaml unix.cma ../../tools/xtime.ml -o /dev/null -mintime 2.0 -minruns 4
 
 PROGS?=fib integr qsort fft fftsp fftw sha1 sha3 aes almabench \
-  lists binarytrees fannkuch mandelbrot nbody \
+  lists binarytrees fannkuch knucleotide mandelbrot nbody \
   nsieve nsievebits spectral vmach \
-  chomp perlin siphash24
+  bisect chomp perlin siphash24
 
 ##
 # Kalray NOTE :

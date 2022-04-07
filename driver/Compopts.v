@@ -105,6 +105,15 @@ Parameter profile_arcs : unit -> bool.
 (** Flag -fbranch_probabilities. Use profiling information if available *)
 Parameter branch_probabilities : unit -> bool.
 
+(** Flag -fbranch-target-protection. *)
+Parameter branch_target_protection : unit -> bool.
+
+(** Flag -freturn-address-protection . *)
+Parameter return_address_protection : unit -> bool.
+
+(** Flag -faarch64-has-pac . *)
+Parameter aarch64_has_pac : unit -> bool.
+
 (* TODO is there a more appropriate place? *)
 Require Import Coqlib.
 Definition time {A B: Type} (name: string) (f: A -> B) : A -> B := f.
