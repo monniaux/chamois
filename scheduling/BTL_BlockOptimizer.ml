@@ -10,6 +10,7 @@ open BTLcommonaux
 open PrepassSchedulingOracle
 open BTLSchedulerTweak
 open ExpansionOracle
+open BTL_Invariants
 
 let flatten_blk_basics ibf =
   let ib = ibf.entry in
@@ -263,7 +264,7 @@ let schedule_blk n ibf btl =
     | Some positions ->
         let new_ib = apply_schedule bseq olast positions in
         let new_ibf =
-          { entry = new_ib; binfo = ibf.binfo; input_regs = ibf.input_regs }
+          { entry = new_ib; input_regs = ibf.input_regs; binfo = ibf.binfo }
         in
         PTree.set n new_ibf btl
     | None -> btl
@@ -313,26 +314,47 @@ let compute_liveins n ibf btl =
   in
   traverse_rec ibf.entry
 
-let rec do_schedule btl = function
-  | [] -> btl
-  | (n, ibf) :: blks ->
-      compute_liveins n ibf btl;
-      let code_freg = get_freg n ibf btl in
-      let ibf_freg = get_some @@ PTree.get n code_freg in
-      let code_exp = expanse n ibf_freg code_freg in
-      let ibf_exp = get_some @@ PTree.get n code_exp in
-      let code_nt = turn_all_loads_nontrap n ibf_exp code_exp in
-      let ibf_nt = get_some @@ PTree.get n code_nt in
-      let btl' = schedule_blk n ibf_nt code_nt in
-      do_schedule btl' blks
+let empty_csasv = { aseq = []; outputs = Regset.empty }
 
-let btl_scheduler f =
+let update_gluemap gm n ibf =
+  (* TODO
+   * move elsewhere?
+   * generalize to support more than just liveness *)
+  let csi = { aseq = []; outputs = ibf.input_regs } in
+  let inv = { history = empty_csasv; glue = csi } in
+  PTree.set n inv !gm
+
+let do_schedule btl elts =
+  let gluemap = ref PTree.empty in
+  let rec do_schedule_rec btl = function
+    | [] -> btl
+    | (n, ibf) :: blks ->
+        compute_liveins n ibf btl;
+        gluemap := update_gluemap gluemap n ibf;
+        let code_freg = get_freg n ibf btl in
+        let ibf_freg = get_some @@ PTree.get n code_freg in
+        let code_exp = expanse n ibf_freg btl in
+        let ibf_exp = get_some @@ PTree.get n code_exp in
+        let code_nt = turn_all_loads_nontrap n ibf_exp code_exp in
+        let ibf_nt = get_some @@ PTree.get n code_nt in
+        let btl' = schedule_blk n ibf_nt code_nt in
+        (*debug_flag := true;*)
+        print_btl_code stderr btl;
+        print_btl_code stderr btl';
+        print_regset (get_some @@ PTree.get n !gluemap).glue.outputs;
+        (*debug_flag := false;*)
+        do_schedule_rec btl' blks
+  in
+  let btl' = do_schedule_rec btl elts in
+  (btl', !gluemap)
+
+let btl_block_oracles f =
   let btl = f.fn_code in
   let elts = PTree.elements btl in
   find_last_reg elts;
-  let btl' = do_schedule btl elts in
+  let (btl', gm) = do_schedule btl elts in
   (*debug_flag := true;*)
   print_btl_code stderr btl;
   print_btl_code stderr btl';
   (*debug_flag := false;*)
-  btl'
+  (btl', gm)

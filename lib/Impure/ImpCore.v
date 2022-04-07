@@ -191,6 +191,9 @@ Example of use:
 Ltac wlp_xsimplify hint := 
     repeat (intros; subst; wlp_step hint; simpl; (tauto || hint)).
 
+Ltac wlp_ssimplify hint := 
+    repeat (intros; subst; wlp_step hint; simpl; hint).
+
 Create HintDb wlp discriminated.
 
 Ltac wlp_simplify := wlp_xsimplify ltac:(intuition eauto with wlp).

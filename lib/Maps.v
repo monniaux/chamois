@@ -34,13 +34,18 @@
   inefficient implementation of maps as functions is also provided.
 *)
 
-Require Import Coqlib.
+Require Import Coqlib OptionMonad.
+Require Import Impure.ImpHCons.
+Import Notations.
 
 (* To avoid useless definitions of inductors in extracted code. *)
 Local Unset Elimination Schemes.
 Local Unset Case Analysis Schemes.
 
 Set Implicit Arguments.
+
+Local Open Scope option_monad_scope.
+Local Open Scope impure.
 
 (** * The abstract signatures of trees *)
 
@@ -108,6 +113,86 @@ Module Type TREE.
     f None None = None ->
     forall (m1: t A) (m2: t B) (i: elt),
     get i (combine f m1 m2) = f (get i m1) (get i m2).
+
+  (** A combine version that may fail, parametrized by a most defined function. *)
+  Parameter combine_mostdef:
+    forall (A: Type), (A -> A -> option A) -> t A -> t A -> option (t A).
+  Parameter f_mostdef:
+    forall (A: Type), (A -> A -> option A) -> option A -> option A -> option (option A).
+  (* When the combination succeeds and the mostdef function is ok for an index [i],
+     then the combined tree must be defined for [i]. *)
+  Axiom gcombine_mostdef:
+    forall (A: Type) (mostdef: A -> A -> option A) (m1 m2 m3: t A) (a: option A) (i: elt),
+    combine_mostdef mostdef m1 m2 = Some m3 ->
+    f_mostdef mostdef (get i m1) (get i m2) = Some a ->
+    get i m3 = a.
+  (* When the combination fails, the mostdef function can not succeed for all index [i]. *)
+  Axiom fcombine_mostdef:
+    forall (A: Type) (mostdef: A -> A -> option A) (m1 m2: t A),
+    combine_mostdef mostdef m1 m2 = None ->
+    (forall i a1 a2, (get i m1) = Some a1 -> (get i m2) = Some a2 ->
+    mostdef a1 a2 <> None) ->
+    False.
+  (* When the combination succeeds and the combined tree is defined for an index [i],
+     then the combine function of both source trees on that index [i] must be defined. *)
+  Axiom gcombine_mostdef_ok:
+    forall (A: Type) (mostdef: A -> A -> option A) (m1 m2 m3: t A) (i: elt) (a: A),
+    combine_mostdef mostdef m1 m2 = Some m3 ->
+    get i m3 = Some a ->
+    f_mostdef mostdef (get i m1) (get i m2) = Some (Some a).
+  (* Any combination with the empty tree as right source
+     is valid and preserving the original left source tree. *)
+  Axiom gcombine_mostdef_only_l:
+    forall (A: Type) (mostdef: A -> A -> option A) (m1: t A),
+     combine_mostdef mostdef m1 (empty A) = Some m1.
+  (* When the combination succeeds, if we know an index [i] on which the combined tree is
+     undefined, then both source trees are undefined on [i]. *)
+  Axiom gcombine_mostdef_none_rev:
+    forall (A: Type) (mostdef: A -> A -> option A) (m1 m2 m3: t A) (i: elt),
+    combine_mostdef mostdef m1 m2 = Some m3 ->
+    get i m3 = None ->
+    get i m1 = None /\ get i m2 = None.
+
+  (** An impure combine version, parametrized by a most defined function. *)
+  Parameter combine_imp_mostdef:
+    forall (A: Type), (A -> A -> ?? A) -> t A -> t A -> ?? (t A).
+  Parameter f_imp_mostdef:
+    forall (A: Type), (A -> A -> ?? A) -> option A -> option A -> ?? (option A).
+  (* When one of the source trees and the combined tree are defined for an index [i],
+     then the defined value of the source must be equal to the combined one. *)
+  Axiom gcombine_imp_mostdef_or_ok:
+    forall (A: Type) (imp_mostdef: A -> A -> ?? A) (m1 m2: t A) (a1 a2: A) (i: elt),
+    WHEN combine_imp_mostdef imp_mostdef m1 m2 ~> m3 THEN
+    (forall a1 a2, WHEN f_imp_mostdef imp_mostdef (Some a1) (Some a2) ~> oa
+    THEN Some a1 = oa /\ Some a2 = oa) ->
+    get i m1 = Some a1 \/ get i m2 = Some a1 ->
+    get i m3 = Some a2 -> a1=a2.
+  (* When both of the source trees are defined for an index [i],
+     then their defined values must be equal. *)
+  Axiom gcombine_imp_mostdef_and_ok:
+    forall (A: Type) (imp_mostdef: A -> A -> ?? A) (m1 m2: t A) (a1 a2: A) (i: elt),
+    WHEN combine_imp_mostdef imp_mostdef m1 m2 ~> m3 THEN
+    (forall a1 a2, WHEN f_imp_mostdef imp_mostdef (Some a1) (Some a2) ~> oa
+    THEN Some a1 = oa /\ Some a2 = oa) ->
+    get i m1 = Some a1 /\ get i m2 = Some a2 ->
+    a1=a2.
+  (* When the combination succeeds, if both source trees are undefined for an index [i],
+     then the combined tree is also undefined on [i]. *)
+  Axiom gcombine_imp_mostdef_none:
+    forall  (A: Type) (imp_mostdef: A -> A -> ?? A) (m1 m2: t A) (i: elt),
+    WHEN combine_imp_mostdef imp_mostdef m1 m2 ~> m3 THEN
+    get i m1 = None /\ get i m2 = None ->
+    get i m3 = None.
+  (* When the combination succeeds, if we know an index [i] on which the combined tree is
+     undefined, then both source trees are undefined on [i]. *)
+  Axiom gcombine_imp_mostdef_none_rev:
+    forall (A: Type) (imp_mostdef: A -> A -> ?? A),
+    (forall a1 a2, WHEN imp_mostdef a1 a2 ~> exta1 THEN
+      WHEN imp_mostdef a1 a2 ~> exta2 THEN exta1 = exta2) ->
+    forall (m1 m2: t A) (i: elt),
+    WHEN combine_imp_mostdef imp_mostdef m1 m2 ~> m3 THEN
+    get i m3 = None ->
+    get i m1 = None /\ get i m2 = None.
 
   (** Enumerating the bindings of a tree. *)
   Parameter elements:
@@ -836,6 +921,38 @@ Module PTree <: TREE.
       (fun l lrec o r rrec => Node lrec (match o with None => None | Some a => f a end) rrec)
       m.
 
+  Definition may_f {A B} (o: option A) (f: A -> option (option B)): option (option B) :=
+    match o with
+    | None => Some None
+    | Some a => SOME fa <- f a IN Some fa
+    end.
+
+  Definition may_map_filter1_nonopt {A B} (f: A -> option (option B)) (m: tree A) : option (tree B) :=
+    tree_rec
+      (Some Empty)
+      (fun l olrec o r orrec =>
+        SOME lrec <- olrec IN
+        SOME rrec <- orrec IN
+        SOME ob <- may_f o f IN
+        Some (Node lrec ob rrec))
+      m.
+  
+  Definition imp_f {A B} (o: option A) (f: A -> ?? (option B)): ?? (option B) :=
+    match o with
+    | None => RET None
+    | Some a => DO fa <~ f a;; RET fa
+    end.
+  
+  Definition imp_map_filter1_nonopt {A B} (f: A -> ?? (option B)) (m: tree A) : ?? (tree B) :=
+    tree_rec
+      (RET Empty)
+      (fun l olrec o r orrec =>
+        DO lrec <~ olrec;;
+        DO rrec <~ orrec;;
+        DO ob <~ imp_f o f;;
+        RET (Node lrec ob rrec))
+      m.
+
   Local Transparent Node.
 
   Definition map_filter1 :=
@@ -849,6 +966,53 @@ Module PTree <: TREE.
     intros until f. induction m using tree_ind; intros.
   - auto.
   - rewrite unroll_tree_rec by auto. rewrite ! gNode; destruct i; auto.
+  Qed.
+  
+  Definition may_map_filter1 :=
+    Eval cbv [may_map_filter1_nonopt tree_rec tree_rec' Node] in @may_map_filter1_nonopt.
+
+  Lemma gmay_map_filter1:
+    forall {A B} (f: A -> option (option B)) (m: tree A) (fm: tree B) (i: positive),
+    may_map_filter1 f m = Some fm ->
+    get i fm = match get i m with None => None | Some a => SOME fa <- f a IN fa end.
+  Proof.
+    change @may_map_filter1 with @may_map_filter1_nonopt. unfold may_map_filter1_nonopt.
+    intros until f. induction m using tree_ind; simpl; intros.
+  - inv H; auto.
+  - rewrite unroll_tree_rec in H0 by auto. generalize H0; clear H0.
+    do 3 autodestruct; intros. inv H0. rewrite ! gNode; destruct i; auto.
+    unfold may_f in EQ. repeat autodestruct.
+  Qed.
+
+  Lemma gmay_map_filter1_trivial:
+    forall {A} (m: tree A),
+    may_map_filter1 (fun a: A => Some (Some a)) m = Some m.
+  Proof.
+    change @may_map_filter1 with @may_map_filter1_nonopt. unfold may_map_filter1_nonopt.
+    intros until A. induction m using tree_ind; simpl; intros; auto.
+    rewrite unroll_tree_rec by auto.
+    do 3 autodestruct; intros; [ inv IHm1; inv IHm2 |];
+    generalize EQ; clear EQ; unfold may_f; autodestruct.
+  Qed.
+
+  Definition imp_map_filter1 :=
+    Eval cbv [imp_map_filter1_nonopt tree_rec tree_rec' Node] in @imp_map_filter1_nonopt.
+
+  Lemma gimp_map_filter1:
+    forall {A B} (f: A -> ?? (option B)) (m: tree A) (ob: option B) (i: positive),
+    WHEN imp_map_filter1 f m ~> fm THEN
+    (match get i m with None => ob = None | Some a =>
+        WHEN f a ~> fa THEN ob = fa end) ->
+    get i fm = ob.
+  Proof.
+    change @imp_map_filter1 with @imp_map_filter1_nonopt. unfold imp_map_filter1_nonopt.
+    intros until f. induction m using tree_ind; simpl; intros.
+    - wlp_simplify.
+    - rewrite unroll_tree_rec by auto; wlp_simplify.
+      all:
+        rewrite gNode in H2; rewrite gNode; destruct i;
+        [ eapply IHm2; eauto | eapply IHm1; eauto | rewrite H2; eauto].
+    Unshelve. all: eauto.
   Qed.
 
   Definition filter1 {A} (pred: A -> bool) (m: t A) : t A :=
@@ -909,6 +1073,451 @@ Module PTree <: TREE.
   Qed.
 
   End COMBINE.
+
+  Section MOSTDEF_COMBINE.
+
+  Variables A: Type.
+  Variable mostdef: A -> A -> option A.
+  Definition f_mostdef (o1 o2: option A): option (option A) :=
+    match o1, o2 with
+    | Some a1, Some a2 =>
+        SOME a3 <- mostdef a1 a2 IN Some (Some a3)
+    | Some a, None
+    | None, Some a => Some (Some a)
+    | None, None => Some None
+    end.
+
+  Let combine_mostdef_l := may_map_filter1 (fun a => f_mostdef (Some a) None).
+  Let combine_mostdef_r := may_map_filter1 (fun a => f_mostdef None (Some a)).
+
+  Definition may_f2 (o1 o2: option A): option (option A) :=
+    match o1, o2 with
+    | None, None => Some None
+    | _, _ => SOME fc <- f_mostdef o1 o2 IN Some fc
+    end.
+
+  Let combine_mostdef_nonopt (m1 m2: tree A) : option (tree A) :=
+    tree_rec2
+      (Some Empty)
+      combine_mostdef_r
+      combine_mostdef_l
+      (fun l1 o1 r1 l2 o2 r2 olrec orrec =>
+        SOME lrec <- olrec IN
+        SOME rrec <- orrec IN
+        SOME oa <- may_f2 o1 o2 IN
+        Some (Node lrec oa rrec))
+      m1 m2.
+
+  Definition combine_mostdef :=
+    Eval cbv [combine_mostdef_nonopt tree_rec2 tree_rec2'] in combine_mostdef_nonopt.
+
+  Lemma gcombine_mostdef_l: forall m fm oa i,
+    combine_mostdef_l m = Some fm ->
+    f_mostdef (get i m) None = Some oa ->
+    get i fm = oa.
+  Proof.
+    unfold combine_mostdef_l; intros.
+    erewrite gmay_map_filter1; eauto.
+    repeat autodestruct. unfold f_mostdef in H0; congruence.
+  Qed.
+
+  Lemma gcombine_mostdef_r: forall m fm oa i,
+    combine_mostdef_r m = Some fm ->
+    f_mostdef None (get i m) = Some oa ->
+    get i fm = oa.
+  Proof.
+    unfold combine_mostdef_r; intros.
+    erewrite gmay_map_filter1; eauto.
+    repeat autodestruct. unfold f_mostdef in H0; congruence.
+  Qed.
+
+  Lemma gcombine_mostdef_l_rev: forall m fm oa i,
+    combine_mostdef_l m = Some fm ->
+    get i fm = oa ->
+    get i m = oa.
+  Proof.
+    unfold combine_mostdef_l; intros.
+    erewrite gmay_map_filter1 in H0; eauto.
+    generalize H0; clear H0; simpl; autodestruct.
+  Qed.
+
+  Lemma gcombine_mostdef_r_rev: forall m fm oa i,
+    combine_mostdef_r m = Some fm ->
+    get i fm = oa ->
+    get i m = oa.
+  Proof.
+    unfold combine_mostdef_r; intros.
+    erewrite gmay_map_filter1 in H0; eauto.
+    generalize H0; clear H0; simpl; autodestruct.
+  Qed.
+
+  Lemma fcombine_mostdef_l: forall m fm i,
+    combine_mostdef_l m = Some fm ->
+    f_mostdef (get i m) None = None ->
+    False.
+  Proof.
+    unfold combine_mostdef_l; intros.
+    eapply (gmay_map_filter1 _ _ i) in H. unfold f_mostdef in *.
+    generalize H; clear H; simpl; repeat autodestruct.
+  Qed.
+
+  Lemma fcombine_mostdef_r: forall m fm i,
+    combine_mostdef_r m = Some fm ->
+    f_mostdef None (get i m) = None ->
+    False.
+  Proof.
+    unfold combine_mostdef_r; intros.
+    eapply (gmay_map_filter1 _ _ i) in H. unfold f_mostdef in *.
+    generalize H; clear H; repeat autodestruct.
+  Qed.
+
+  Lemma combine_mostdef_nonopt_decompose l l0 o o0 r r0:
+    not_trivially_empty l o r ->
+    not_trivially_empty l0 o0 r0 ->
+    combine_mostdef_nonopt (Node l o r) (Node l0 o0 r0) = None ->
+    combine_mostdef_nonopt r r0 = None
+    \/ combine_mostdef_nonopt l l0 = None
+    \/ may_f2 o o0 = None.
+  Proof.
+    intros. unfold combine_mostdef_nonopt in H1; rewrite unroll_tree_rec2_NN in H1 by auto.
+    generalize H1; clear H1; autodestruct; simpl;
+    [ autodestruct; simpl; [ autodestruct; simpl |]|]; intuition auto.
+  Qed.
+
+  Theorem gcombine_mostdef:
+      forall (m1 m2 m3: t A) (oa: option A) (i: positive),
+      combine_mostdef m1 m2 = Some m3 ->
+      f_mostdef (get i m1) (get i m2) = Some oa ->
+      get i m3 = oa.
+  Proof.
+    change combine_mostdef with combine_mostdef_nonopt.
+    induction m1 using tree_ind; induction m2 using tree_ind; intros.
+    - rewrite gEmpty in H0; simpl in *; inv H0; inv H; auto.
+    - unfold combine_mostdef_nonopt in H0; rewrite unroll_tree_rec2_EN in H0 by auto.
+      eapply gcombine_mostdef_r; eauto.
+    - unfold combine_mostdef_nonopt in H0; rewrite unroll_tree_rec2_NE in H0 by auto.
+      eapply gcombine_mostdef_l; eauto.
+    - unfold combine_mostdef_nonopt in H1; rewrite unroll_tree_rec2_NN in H1 by auto.
+      generalize H1; clear H1; do 3 autodestruct; intros. inv H1.
+      rewrite ! gNode in H2; rewrite !gNode; destruct i.
+      eapply IHm0; eauto. eapply IHm1; eauto.
+      generalize EQ; clear EQ.
+      unfold may_f2, f_mostdef in *; repeat autodestruct.
+  Qed.
+
+  Theorem fcombine_mostdef:
+      forall (m1 m2: t A),
+      combine_mostdef m1 m2 = None ->
+      (forall i a1 a2, (get i m1) = Some a1 -> (get i m2) = Some a2 ->
+      mostdef a1 a2 <> None) ->
+      False.
+  Proof.
+    change combine_mostdef with combine_mostdef_nonopt.
+    induction m1 using tree_ind; induction m2 using tree_ind; intros.
+    - simpl in *; inv H.
+    - unfold combine_mostdef_nonopt in H0; rewrite unroll_tree_rec2_EN in H0 by auto.
+      unfold combine_mostdef_r in H0; simpl in H0;
+      rewrite gmay_map_filter1_trivial in H0; inv H0.
+    - unfold combine_mostdef_nonopt in H0; rewrite unroll_tree_rec2_NE in H0 by auto.
+      unfold combine_mostdef_l in H0; simpl in H0;
+      rewrite gmay_map_filter1_trivial in H0; inv H0.
+    - apply combine_mostdef_nonopt_decompose in H1; auto.
+      destruct H1 as [HR | [HL | HMID]].
+      + eapply IHm0 in HR; eauto. intros.
+        assert (get (xI i) (Node l o r) = Some a1) by (rewrite gNode; auto).
+        assert (get (xI i) (Node l0 o0 r0) = Some a2) by (rewrite gNode; auto).
+        eapply H2; eauto.
+      + eapply IHm1 in HL; eauto. intros.
+        assert (get (xO i) (Node l o r) = Some a1) by (rewrite gNode; auto).
+        assert (get (xO i) (Node l0 o0 r0) = Some a2) by (rewrite gNode; auto).
+        eapply H2; eauto.
+      + generalize HMID; clear HMID.
+        unfold may_f2, f_mostdef in *; repeat autodestruct; intros.
+        assert (get (xH) (Node l o r) = Some a) by (rewrite gNode; auto).
+        assert (get (xH) (Node l0 o0 r0) = Some a0) by (rewrite gNode; auto).
+        eapply H2; eauto; [ rewrite <- !EQ1 in * | rewrite <- EQ0 in * ]; eauto.
+  Qed.
+
+  Theorem gcombine_mostdef_ok:
+      forall (m1 m2 m3: t A) (i: positive) (a: A),
+      combine_mostdef m1 m2 = Some m3 ->
+      get i m3 = Some a ->
+      f_mostdef (get i m1) (get i m2) = Some (Some a).
+  Proof.
+    change combine_mostdef with combine_mostdef_nonopt.
+    induction m1 using PTree.tree_ind; induction m2 using PTree.tree_ind; simpl; intros.
+    - inv H; inv H0.
+    - destruct (Node l o r); try (inv H0; inv H1; fail).
+      unfold combine_mostdef_r in H0.
+      eapply gmay_map_filter1 with (i0:=i) in H0.
+      generalize H0; clear H0; unfold f_mostdef; repeat autodestruct.
+    - unfold combine_mostdef_nonopt in H0; rewrite unroll_tree_rec2_NE in H0 by auto.
+      unfold combine_mostdef_l in H0.
+      eapply gmay_map_filter1 with (i0:=i) in H0.
+      generalize H0; clear H0; unfold f_mostdef; repeat autodestruct.
+    - unfold combine_mostdef_nonopt in H1; rewrite unroll_tree_rec2_NN in H1 by auto.
+      generalize H1; clear H1; do 3 autodestruct; intros. inv H1.
+      rewrite gNode in H2; rewrite !gNode; destruct i.
+      eapply IHm0; eauto. eapply IHm1; eauto.
+      generalize EQ; clear EQ.
+      unfold may_f2; repeat autodestruct.
+  Qed.
+
+  Theorem gcombine_mostdef_only_l:
+      forall (m1: t A),
+      combine_mostdef m1 Empty = Some m1.
+  Proof.
+    change combine_mostdef with combine_mostdef_nonopt.
+    induction m1 using tree_ind; simpl; intros.
+    - reflexivity.
+    - unfold combine_mostdef_nonopt; rewrite unroll_tree_rec2_NE by auto.
+      unfold combine_mostdef_l; simpl. apply gmay_map_filter1_trivial.
+  Qed.
+
+  Theorem gcombine_mostdef_none_rev:
+      forall (m1 m2 m3: t A) (i: positive),
+      combine_mostdef m1 m2 = Some m3 ->
+      get i m3 = None ->
+      get i m1 = None /\ get i m2 = None.
+  Proof.
+    change combine_mostdef with combine_mostdef_nonopt.
+    induction m1 using tree_ind; induction m2 using tree_ind; intros.
+    - auto.
+    - unfold combine_mostdef_nonopt in H0; rewrite unroll_tree_rec2_EN in H0 by auto.
+      eapply gcombine_mostdef_r_rev in H0; eauto.
+    - unfold combine_mostdef_nonopt in H0; rewrite unroll_tree_rec2_NE in H0 by auto.
+      eapply gcombine_mostdef_l_rev in H0; eauto.
+    - unfold combine_mostdef_nonopt in H1; rewrite unroll_tree_rec2_NN in H1 by auto.
+      generalize H1; clear H1; do 3 autodestruct. intros. inv H1.
+      all:
+      rewrite !gNode in *; destruct i; intros; [ eapply IHm0; eauto | eapply IHm1; eauto |].
+      generalize EQ; clear EQ; unfold may_f2. rewrite H2.
+      destruct o, o0; auto; repeat (autodestruct; simpl); congruence.
+  Qed.
+  
+  End MOSTDEF_COMBINE.
+
+  Section IMPURE_MOSTDEF_COMBINE.
+
+  Variables A: Type.
+  Variable imp_mostdef: A -> A -> ?? A.
+  Hypothesis imp_mostdef_determ: forall a1 a2,
+    WHEN imp_mostdef a1 a2 ~> exta1 THEN
+    WHEN imp_mostdef a1 a2 ~> exta2 THEN
+    exta1 = exta2.
+
+  Definition f_imp_mostdef (o1 o2: option A): ?? (option A) :=
+    match o1, o2 with
+    | Some a1, Some a2 =>
+        DO a3 <~ imp_mostdef a1 a2;; RET (Some a3)
+    | Some a, None
+    | None, Some a => RET (Some a)
+    | None, None => RET None
+    end.
+
+  Lemma f_imp_mostdef_none:
+    WHEN f_imp_mostdef None None ~> exta THEN exta=None.
+  Proof.
+    wlp_simplify.
+  Qed.
+
+  Lemma f_imp_mostdef_l: forall a,
+    WHEN f_imp_mostdef a None ~> a' THEN a = a'.
+  Proof.
+    wlp_simplify.
+  Qed.
+  Local Hint Resolve f_imp_mostdef_l: wlp.
+
+  Lemma f_imp_mostdef_r: forall a,
+    WHEN f_imp_mostdef None a ~> a' THEN a = a'.
+  Proof.
+    wlp_simplify.
+  Qed.
+  Local Hint Resolve f_imp_mostdef_r: wlp.
+
+  Lemma f_imp_mostdef_lr: forall a1 a2,
+    WHEN f_imp_mostdef (Some a1) (Some a2) ~> oa3 THEN
+    oa3 <> None.
+  Proof.
+    wlp_simplify; inv H0; auto.
+  Qed.
+  Local Hint Resolve f_imp_mostdef_lr: wlp.
+
+  Lemma f_imp_mostdef_determ: forall oa1 oa2,
+    WHEN f_imp_mostdef oa1 oa2 ~> exta1 THEN
+    WHEN f_imp_mostdef oa1 oa2 ~> exta2 THEN
+    exta1 = exta2.
+  Proof.
+    wlp_simplify.
+  Qed.
+  Opaque f_imp_mostdef.
+
+  Let combine_imp_mostdef_l := imp_map_filter1 (fun a => f_imp_mostdef (Some a) None).
+  Let combine_imp_mostdef_r := imp_map_filter1 (fun a => f_imp_mostdef None (Some a)).
+
+  Definition imp_f2 (o1 o2: option A): ?? (option A) :=
+    match o1, o2 with
+    | None, None => RET None
+    | _, _ => DO fc <~ f_imp_mostdef o1 o2;; RET fc
+    end.
+
+  Let combine_imp_mostdef_nonopt (m1 m2: tree A) : ?? (tree A) :=
+    tree_rec2
+      (RET Empty)
+      combine_imp_mostdef_r
+      combine_imp_mostdef_l
+      (fun l1 o1 r1 l2 o2 r2 olrec orrec =>
+        DO lrec <~ olrec;;
+        DO rrec <~ orrec;;
+        DO oa <~ imp_f2 o1 o2;;
+        RET (Node lrec oa rrec))
+      m1 m2.
+
+  Definition combine_imp_mostdef :=
+    Eval cbv [combine_imp_mostdef_nonopt tree_rec2 tree_rec2'] in combine_imp_mostdef_nonopt.
+
+  Lemma gcombine_imp_mostdef_l: forall m oa i,
+    WHEN combine_imp_mostdef_l m ~> fm THEN
+    get i m = oa ->
+    get i fm = oa.
+  Proof.
+    unfold combine_imp_mostdef_l; intros; wlp_simplify.
+    erewrite gimp_map_filter1; eauto. rewrite H.
+    autodestruct; eauto with wlp.
+  Qed.
+
+  Lemma gcombine_imp_mostdef_r: forall m oa i,
+    WHEN combine_imp_mostdef_r m ~> fm THEN
+    get i m = oa ->
+    get i fm = oa.
+  Proof.
+    unfold combine_imp_mostdef_r; intros; wlp_simplify.
+    erewrite gimp_map_filter1; eauto. rewrite H.
+    autodestruct; eauto with wlp.
+  Qed.
+
+  Lemma gcombine_imp_mostdef_l_rev: forall m oa i,
+    WHEN combine_imp_mostdef_l m ~> fm THEN
+    get i fm = oa ->
+    get i m = oa.
+  Proof.
+    unfold combine_imp_mostdef_l; intros; wlp_simplify.
+    erewrite gimp_map_filter1 in H; eauto.
+    autodestruct; eauto with wlp.
+  Qed.
+
+  Lemma gcombine_imp_mostdef_r_rev: forall m oa i,
+    WHEN combine_imp_mostdef_r m ~> fm THEN
+    get i fm = oa ->
+    get i m = oa.
+  Proof.
+    unfold combine_imp_mostdef_r; intros; wlp_simplify.
+    erewrite gimp_map_filter1 in H; eauto.
+    autodestruct; eauto with wlp.
+  Qed.
+
+  Theorem gcombine_imp_mostdef_or_ok:
+      forall (m1 m2: t A) (a1 a2: A) (i: positive),
+      WHEN combine_imp_mostdef m1 m2 ~> m3 THEN
+      (forall a1 a2, WHEN f_imp_mostdef (Some a1) (Some a2) ~> oa
+      THEN Some a1 = oa /\ Some a2 = oa) ->
+      get i m1 = Some a1 \/ get i m2 = Some a1 ->
+      get i m3 = Some a2 -> a1=a2.
+  Proof.
+    change combine_imp_mostdef with combine_imp_mostdef_nonopt.
+    induction m1 using tree_ind; induction m2 using tree_ind; intros.
+    - wlp_simplify; inv H1.
+    - unfold combine_imp_mostdef_nonopt; rewrite unroll_tree_rec2_EN by auto.
+      wlp_simplify; [ inv H3 |]. eapply gcombine_imp_mostdef_r in H3; eauto.
+      rewrite H2 in H3; inv H3; auto.
+    - unfold combine_imp_mostdef_nonopt; rewrite unroll_tree_rec2_NE by auto.
+      wlp_simplify; [| inv H3 ]. eapply gcombine_imp_mostdef_l in H3; eauto.
+      rewrite H2 in H3; inv H3; auto.
+    - unfold combine_imp_mostdef_nonopt; rewrite unroll_tree_rec2_NN by auto.
+      wlp_simplify.
+      all:
+        rewrite gNode in H5; rewrite gNode in H6; destruct i;
+        [ eapply IHm0; eauto | eapply IHm1; eauto | inv H6 ].
+      + destruct o0.
+        * exploit H3; eauto. intros (HA & _); inv HA; auto.
+        * exploit f_imp_mostdef_l; eauto. intros HA; inv HA; auto.
+      + exploit H3; eauto. intros (_ & HA); inv HA; auto.
+      + inv H5; auto.
+    Unshelve. all: eauto.
+  Qed.
+
+  Theorem gcombine_imp_mostdef_and_ok:
+      forall (m1 m2: t A) (a1 a2: A) (i: positive),
+      WHEN combine_imp_mostdef m1 m2 ~> m3 THEN
+      (forall a1 a2, WHEN f_imp_mostdef (Some a1) (Some a2) ~> oa
+      THEN Some a1 = oa /\ Some a2 = oa) ->
+      get i m1 = Some a1 /\ get i m2 = Some a2 ->
+      a1=a2.
+  Proof.
+    change combine_imp_mostdef with combine_imp_mostdef_nonopt.
+    induction m1 using tree_ind; induction m2 using tree_ind; intros.
+    - wlp_simplify; inv H1.
+    - unfold combine_imp_mostdef_nonopt; rewrite unroll_tree_rec2_EN by auto.
+      wlp_simplify; inv H2.
+    - unfold combine_imp_mostdef_nonopt; rewrite unroll_tree_rec2_NE by auto.
+      wlp_simplify; inv H3.
+    - unfold combine_imp_mostdef_nonopt; rewrite unroll_tree_rec2_NN by auto.
+      wlp_simplify.
+      all:
+        rewrite gNode in H5; rewrite gNode in H6; destruct i;
+        [ eapply IHm0; eauto | eapply IHm1; eauto | inv H6 ].
+      + inv H5; exploit H3; eauto. intros (HL & HR); inv HL; inv H1; auto.
+      + inv H5.
+    Unshelve. all: eauto.
+  Qed.
+
+  Theorem gcombine_imp_mostdef_none:
+      forall (m1 m2: t A) (i: positive),
+      WHEN combine_imp_mostdef m1 m2 ~> m3 THEN
+      get i m1 = None /\ get i m2 = None ->
+      get i m3 = None.
+  Proof.
+    change combine_imp_mostdef with combine_imp_mostdef_nonopt.
+    induction m1 using tree_ind; induction m2 using tree_ind; intros.
+    - wlp_simplify.
+    - unfold combine_imp_mostdef_nonopt; rewrite unroll_tree_rec2_EN by auto.
+      wlp_simplify. eapply gcombine_imp_mostdef_r; eauto.
+    - unfold combine_imp_mostdef_nonopt; rewrite unroll_tree_rec2_NE by auto.
+      wlp_simplify; eapply gcombine_imp_mostdef_l; eauto.
+    - unfold combine_imp_mostdef_nonopt; rewrite unroll_tree_rec2_NN by auto.
+      wlp_simplify.
+      all:
+      rewrite !gNode in *; destruct i; intros;
+      [ eapply IHm0; eauto | eapply IHm1; eauto | congruence ].
+    Unshelve. all: eauto.
+  Qed.
+
+  Theorem gcombine_imp_mostdef_none_rev:
+      forall (m1 m2: t A) (i: positive),
+      WHEN combine_imp_mostdef m1 m2 ~> m3 THEN
+      get i m3 = None ->
+      get i m1 = None /\ get i m2 = None.
+  Proof.
+    change combine_imp_mostdef with combine_imp_mostdef_nonopt.
+    induction m1 using tree_ind; induction m2 using tree_ind; intros.
+    - wlp_simplify.
+    - unfold combine_imp_mostdef_nonopt; rewrite unroll_tree_rec2_EN by auto.
+      wlp_simplify. eapply gcombine_imp_mostdef_r_rev; eauto.
+    - unfold combine_imp_mostdef_nonopt; rewrite unroll_tree_rec2_NE by auto.
+      wlp_simplify; eapply gcombine_imp_mostdef_l_rev; eauto.
+    - unfold combine_imp_mostdef_nonopt; rewrite unroll_tree_rec2_NN by auto.
+      wlp_xsimplify ltac:(eauto with wlp).
+      all:
+        rewrite !gNode; destruct i; intros;
+        [ eapply IHm0; eauto | eapply IHm1; eauto
+        | try (inv H3; fail); auto ].
+      destruct o0.
+      + exploit f_imp_mostdef_lr; eauto; contradiction.
+      + exploit f_imp_mostdef_l; eauto; congruence.
+    Unshelve. all: eauto.
+  Qed.
+
+  End IMPURE_MOSTDEF_COMBINE.
 
   Theorem combine_commut:
     forall (A B: Type) (f g: option A -> option A -> option B),

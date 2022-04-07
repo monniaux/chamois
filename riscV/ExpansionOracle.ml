@@ -40,7 +40,7 @@ let rec list_to_iblock lib =
 
 (** Below are the types for rhs and equations *)
 
-type rhs = Sop of operation * int list | Smove
+type rhs = RHSop of operation * int list | RHSmove
 
 type seq = Seq of int * rhs
 
@@ -142,10 +142,10 @@ let addsop vn v op rd =
   if op = Omove then (
     update_reg vn rd (List.hd v);
     Hashtbl.replace !vn.nreg rd (List.hd v))
-  else addrhs vn rd (Sop (op, v))
+  else addrhs vn rd (RHSop (op, v))
 
 let rec kill_mem_operations = function
-  | (Seq (v, Sop (op, vl)) as eq) :: tl ->
+  | (Seq (v, RHSop (op, vl)) as eq) :: tl ->
       if op_depends_on_memory op then kill_mem_operations tl
       else eq :: kill_mem_operations tl
   | [] -> []
@@ -188,14 +188,14 @@ let extract_final vn fl fdest =
         if not (P.eq r fdest) then (
           let v = get_nvalues vn [ r ] in
           addsop vn v Omove fdest;
-          Sexp (fdest, Smove, [ r ], def_iinfo ()) :: List.tl fl)
+          Sexp (fdest, RHSmove, [ r ], def_iinfo ()) :: List.tl fl)
         else List.tl fl
     | _ -> fl
   else failwith "extract_final: trying to extract on an empty list"
 
 let addinst vn op args rd =
   let v = get_nvalues vn args in
-  let rh = Sop (op, v) in
+  let rh = RHSop (op, v) in
   match find_rhs vn rh with
   | Some r ->
       debug "addinst: rhs found with r=%d\n" (p2i r);
@@ -597,11 +597,11 @@ let rec gen_btl_list vn exp =
   match exp with
   | Sr r :: _ ->
       failwith "write_tree: there are still some symbolic values in the list"
-  | Sexp (rd, Sop (op, vals), args, iinfo) :: k ->
+  | Sexp (rd, RHSop (op, vals), args, iinfo) :: k ->
       let args = get_arguments vn vals args in
       let inst = Bop (op, args, rd, iinfo) in
       inst :: gen_btl_list vn k
-  | [ Sexp (rd, Smove, args, iinfo) ] -> [ Bop (Omove, args, rd, iinfo) ]
+  | [ Sexp (rd, RHSmove, args, iinfo) ] -> [ Bop (Omove, args, rd, iinfo) ]
   | [ Scond (cond, args, succ1, succ2, iinfo) ] ->
       let ib = Bcond (cond, args, succ1, succ2, iinfo) in
       [ ib ]
