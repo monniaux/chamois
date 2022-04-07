@@ -1,0 +1,979 @@
+jccolor.c: In function ‘null_method’:
+jccoefct.c: In function ‘compress_output’:
+jccoefct.c:341:51: warning: unused parameter ‘input_buf’ [-Wunused-parameter]
+  341 | compress_output (j_compress_ptr cinfo, JSAMPIMAGE input_buf)
+      |                                        ~~~~~~~~~~~^~~~~~~~~
+jccolor.c:341:29: warning: unused parameter ‘cinfo’ [-Wunused-parameter]
+  341 | null_method (j_compress_ptr cinfo)
+      |              ~~~~~~~~~~~~~~~^~~~~
+jcmarker.c: In function ‘emit_dac’:
+jcmarker.c:222:26: warning: unused parameter ‘cinfo’ [-Wunused-parameter]
+  222 | emit_dac (j_compress_ptr cinfo)
+      |           ~~~~~~~~~~~~~~~^~~~~
+jcmaster.c: In function ‘prepare_for_pass’:
+jcmaster.c:446:24: warning: this statement may fall through [-Wimplicit-fallthrough=]
+  446 |     master->pass_number++;
+      |     ~~~~~~~~~~~~~~~~~~~^~
+jcmaster.c:449:3: note: here
+  449 |   case output_pass:
+      |   ^~~~
+jcsample.c: In function ‘start_pass_downsample’:
+jcsample.c:75:39: warning: unused parameter ‘cinfo’ [-Wunused-parameter]
+   75 | start_pass_downsample (j_compress_ptr cinfo)
+      |                        ~~~~~~~~~~~~~~~^~~~~
+jctrans.c: In function ‘compress_output’:
+jctrans.c:278:51: warning: unused parameter ‘input_buf’ [-Wunused-parameter]
+  278 | compress_output (j_compress_ptr cinfo, JSAMPIMAGE input_buf)
+      |                                        ~~~~~~~~~~~^~~~~~~~~
+jdatasrc.c: In function ‘term_source’:
+jdatasrc.c:169:31: warning: unused parameter ‘cinfo’ [-Wunused-parameter]
+  169 | term_source (j_decompress_ptr cinfo)
+      |              ~~~~~~~~~~~~~~~~~^~~~~
+jdcolor.c: In function ‘start_pass_dcolor’:
+jdcolor.c:293:37: warning: unused parameter ‘cinfo’ [-Wunused-parameter]
+  293 | start_pass_dcolor (j_decompress_ptr cinfo)
+      |                    ~~~~~~~~~~~~~~~~~^~~~~
+jdcoefct.c: In function ‘dummy_consume_data’:
+jdcoefct.c:228:38: warning: unused parameter ‘cinfo’ [-Wunused-parameter]
+  228 | dummy_consume_data (j_decompress_ptr cinfo)
+      |                     ~~~~~~~~~~~~~~~~~^~~~~
+jdhuff.c:454:13: warning: left shift of negative value [-Wshift-negative-value]
+  454 |   { 0, ((-1)<<1) + 1, ((-1)<<2) + 1, ((-1)<<3) + 1, ((-1)<<4) + 1,
+      |             ^~
+jdhuff.c:454:28: warning: left shift of negative value [-Wshift-negative-value]
+  454 |   { 0, ((-1)<<1) + 1, ((-1)<<2) + 1, ((-1)<<3) + 1, ((-1)<<4) + 1,
+      |                            ^~
+jdhuff.c:454:43: warning: left shift of negative value [-Wshift-negative-value]
+  454 |   { 0, ((-1)<<1) + 1, ((-1)<<2) + 1, ((-1)<<3) + 1, ((-1)<<4) + 1,
+      |                                           ^~
+jdhuff.c:454:58: warning: left shift of negative value [-Wshift-negative-value]
+  454 |   { 0, ((-1)<<1) + 1, ((-1)<<2) + 1, ((-1)<<3) + 1, ((-1)<<4) + 1,
+      |                                                          ^~
+jdhuff.c:455:10: warning: left shift of negative value [-Wshift-negative-value]
+  455 |     ((-1)<<5) + 1, ((-1)<<6) + 1, ((-1)<<7) + 1, ((-1)<<8) + 1,
+      |          ^~
+jdhuff.c:455:25: warning: left shift of negative value [-Wshift-negative-value]
+  455 |     ((-1)<<5) + 1, ((-1)<<6) + 1, ((-1)<<7) + 1, ((-1)<<8) + 1,
+      |                         ^~
+jdhuff.c:455:40: warning: left shift of negative value [-Wshift-negative-value]
+  455 |     ((-1)<<5) + 1, ((-1)<<6) + 1, ((-1)<<7) + 1, ((-1)<<8) + 1,
+      |                                        ^~
+jdhuff.c:455:55: warning: left shift of negative value [-Wshift-negative-value]
+  455 |     ((-1)<<5) + 1, ((-1)<<6) + 1, ((-1)<<7) + 1, ((-1)<<8) + 1,
+      |                                                       ^~
+jdhuff.c:456:10: warning: left shift of negative value [-Wshift-negative-value]
+  456 |     ((-1)<<9) + 1, ((-1)<<10) + 1, ((-1)<<11) + 1, ((-1)<<12) + 1,
+      |          ^~
+jdhuff.c:456:25: warning: left shift of negative value [-Wshift-negative-value]
+  456 |     ((-1)<<9) + 1, ((-1)<<10) + 1, ((-1)<<11) + 1, ((-1)<<12) + 1,
+      |                         ^~
+jdhuff.c:456:41: warning: left shift of negative value [-Wshift-negative-value]
+  456 |     ((-1)<<9) + 1, ((-1)<<10) + 1, ((-1)<<11) + 1, ((-1)<<12) + 1,
+      |                                         ^~
+jdhuff.c:456:57: warning: left shift of negative value [-Wshift-negative-value]
+  456 |     ((-1)<<9) + 1, ((-1)<<10) + 1, ((-1)<<11) + 1, ((-1)<<12) + 1,
+      |                                                         ^~
+jdhuff.c:457:10: warning: left shift of negative value [-Wshift-negative-value]
+  457 |     ((-1)<<13) + 1, ((-1)<<14) + 1, ((-1)<<15) + 1 };
+      |          ^~
+jdhuff.c:457:26: warning: left shift of negative value [-Wshift-negative-value]
+  457 |     ((-1)<<13) + 1, ((-1)<<14) + 1, ((-1)<<15) + 1 };
+      |                          ^~
+jdhuff.c:457:42: warning: left shift of negative value [-Wshift-negative-value]
+  457 |     ((-1)<<13) + 1, ((-1)<<14) + 1, ((-1)<<15) + 1 };
+      |                                          ^~
+jdmerge.c: In function ‘merged_2v_upsample’:
+jdmerge.c:146:18: warning: unused parameter ‘in_row_groups_avail’ [-Wunused-parameter]
+  146 |       JDIMENSION in_row_groups_avail,
+      |       ~~~~~~~~~~~^~~~~~~~~~~~~~~~~~~
+jdmerge.c: In function ‘merged_1v_upsample’:
+jdmerge.c:195:18: warning: unused parameter ‘in_row_groups_avail’ [-Wunused-parameter]
+  195 |       JDIMENSION in_row_groups_avail,
+      |       ~~~~~~~~~~~^~~~~~~~~~~~~~~~~~~
+jdmerge.c:197:18: warning: unused parameter ‘out_rows_avail’ [-Wunused-parameter]
+  197 |       JDIMENSION out_rows_avail)
+      |       ~~~~~~~~~~~^~~~~~~~~~~~~~
+jdphuff.c:214:13: warning: left shift of negative value [-Wshift-negative-value]
+  214 |   { 0, ((-1)<<1) + 1, ((-1)<<2) + 1, ((-1)<<3) + 1, ((-1)<<4) + 1,
+      |             ^~
+jdphuff.c:214:28: warning: left shift of negative value [-Wshift-negative-value]
+  214 |   { 0, ((-1)<<1) + 1, ((-1)<<2) + 1, ((-1)<<3) + 1, ((-1)<<4) + 1,
+      |                            ^~
+jdphuff.c:214:43: warning: left shift of negative value [-Wshift-negative-value]
+  214 |   { 0, ((-1)<<1) + 1, ((-1)<<2) + 1, ((-1)<<3) + 1, ((-1)<<4) + 1,
+      |                                           ^~
+jdphuff.c:214:58: warning: left shift of negative value [-Wshift-negative-value]
+  214 |   { 0, ((-1)<<1) + 1, ((-1)<<2) + 1, ((-1)<<3) + 1, ((-1)<<4) + 1,
+      |                                                          ^~
+jdphuff.c:215:10: warning: left shift of negative value [-Wshift-negative-value]
+  215 |     ((-1)<<5) + 1, ((-1)<<6) + 1, ((-1)<<7) + 1, ((-1)<<8) + 1,
+      |          ^~
+jdphuff.c:215:25: warning: left shift of negative value [-Wshift-negative-value]
+  215 |     ((-1)<<5) + 1, ((-1)<<6) + 1, ((-1)<<7) + 1, ((-1)<<8) + 1,
+      |                         ^~
+jdphuff.c:215:40: warning: left shift of negative value [-Wshift-negative-value]
+  215 |     ((-1)<<5) + 1, ((-1)<<6) + 1, ((-1)<<7) + 1, ((-1)<<8) + 1,
+      |                                        ^~
+jdphuff.c:215:55: warning: left shift of negative value [-Wshift-negative-value]
+  215 |     ((-1)<<5) + 1, ((-1)<<6) + 1, ((-1)<<7) + 1, ((-1)<<8) + 1,
+      |                                                       ^~
+jdphuff.c:216:10: warning: left shift of negative value [-Wshift-negative-value]
+  216 |     ((-1)<<9) + 1, ((-1)<<10) + 1, ((-1)<<11) + 1, ((-1)<<12) + 1,
+      |          ^~
+jdphuff.c:216:25: warning: left shift of negative value [-Wshift-negative-value]
+  216 |     ((-1)<<9) + 1, ((-1)<<10) + 1, ((-1)<<11) + 1, ((-1)<<12) + 1,
+      |                         ^~
+jdphuff.c:216:41: warning: left shift of negative value [-Wshift-negative-value]
+  216 |     ((-1)<<9) + 1, ((-1)<<10) + 1, ((-1)<<11) + 1, ((-1)<<12) + 1,
+      |                                         ^~
+jdphuff.c:216:57: warning: left shift of negative value [-Wshift-negative-value]
+  216 |     ((-1)<<9) + 1, ((-1)<<10) + 1, ((-1)<<11) + 1, ((-1)<<12) + 1,
+      |                                                         ^~
+jdphuff.c:217:10: warning: left shift of negative value [-Wshift-negative-value]
+  217 |     ((-1)<<13) + 1, ((-1)<<14) + 1, ((-1)<<15) + 1 };
+      |          ^~
+jdphuff.c:217:26: warning: left shift of negative value [-Wshift-negative-value]
+  217 |     ((-1)<<13) + 1, ((-1)<<14) + 1, ((-1)<<15) + 1 };
+      |                          ^~
+jdphuff.c:217:42: warning: left shift of negative value [-Wshift-negative-value]
+  217 |     ((-1)<<13) + 1, ((-1)<<14) + 1, ((-1)<<15) + 1 };
+      |                                          ^~
+jdphuff.c: In function ‘decode_mcu_AC_refine’:
+jdphuff.c:496:17: warning: left shift of negative value [-Wshift-negative-value]
+  496 |   int m1 = (-1) << cinfo->Al; /* -1 in the bit position being coded */
+      |                 ^~
+jdpostct.c: In function ‘post_process_prepass’:
+jdpostct.c:161:20: warning: unused parameter ‘output_buf’ [-Wunused-parameter]
+  161 |         JSAMPARRAY output_buf, JDIMENSION *out_row_ctr,
+      |         ~~~~~~~~~~~^~~~~~~~~~
+jdpostct.c:162:20: warning: unused parameter ‘out_rows_avail’ [-Wunused-parameter]
+  162 |         JDIMENSION out_rows_avail)
+      |         ~~~~~~~~~~~^~~~~~~~~~~~~~
+jdpostct.c: In function ‘post_process_2pass’:
+jdpostct.c:203:18: warning: unused parameter ‘input_buf’ [-Wunused-parameter]
+  203 |       JSAMPIMAGE input_buf, JDIMENSION *in_row_group_ctr,
+      |       ~~~~~~~~~~~^~~~~~~~~
+jdpostct.c:203:41: warning: unused parameter ‘in_row_group_ctr’ [-Wunused-parameter]
+  203 |       JSAMPIMAGE input_buf, JDIMENSION *in_row_group_ctr,
+      |                             ~~~~~~~~~~~~^~~~~~~~~~~~~~~~
+jdpostct.c:204:18: warning: unused parameter ‘in_row_groups_avail’ [-Wunused-parameter]
+  204 |       JDIMENSION in_row_groups_avail,
+      |       ~~~~~~~~~~~^~~~~~~~~~~~~~~~~~~
+jdsample.c: In function ‘sep_upsample’:
+jdsample.c:91:19: warning: unused parameter ‘in_row_groups_avail’ [-Wunused-parameter]
+   91 |        JDIMENSION in_row_groups_avail,
+      |        ~~~~~~~~~~~^~~~~~~~~~~~~~~~~~~
+jdsample.c: In function ‘fullsize_upsample’:
+jdsample.c:157:37: warning: unused parameter ‘cinfo’ [-Wunused-parameter]
+  157 | fullsize_upsample (j_decompress_ptr cinfo, jpeg_component_info * compptr,
+      |                    ~~~~~~~~~~~~~~~~~^~~~~
+jdsample.c:157:66: warning: unused parameter ‘compptr’ [-Wunused-parameter]
+  157 | fullsize_upsample (j_decompress_ptr cinfo, jpeg_component_info * compptr,
+      |                                            ~~~~~~~~~~~~~~~~~~~~~~^~~~~~~
+jdsample.c: In function ‘noop_upsample’:
+jdsample.c:170:33: warning: unused parameter ‘cinfo’ [-Wunused-parameter]
+  170 | noop_upsample (j_decompress_ptr cinfo, jpeg_component_info * compptr,
+      |                ~~~~~~~~~~~~~~~~~^~~~~
+jdsample.c:170:62: warning: unused parameter ‘compptr’ [-Wunused-parameter]
+  170 | noop_upsample (j_decompress_ptr cinfo, jpeg_component_info * compptr,
+      |                                        ~~~~~~~~~~~~~~~~~~~~~~^~~~~~~
+jdsample.c:171:20: warning: unused parameter ‘input_data’ [-Wunused-parameter]
+  171 |         JSAMPARRAY input_data, JSAMPARRAY * output_data_ptr)
+      |         ~~~~~~~~~~~^~~~~~~~~~
+jdsample.c: In function ‘h2v1_upsample’:
+jdsample.c:233:62: warning: unused parameter ‘compptr’ [-Wunused-parameter]
+  233 | h2v1_upsample (j_decompress_ptr cinfo, jpeg_component_info * compptr,
+      |                                        ~~~~~~~~~~~~~~~~~~~~~~^~~~~~~
+jdsample.c: In function ‘h2v2_upsample’:
+jdsample.c:261:62: warning: unused parameter ‘compptr’ [-Wunused-parameter]
+  261 | h2v2_upsample (j_decompress_ptr cinfo, jpeg_component_info * compptr,
+      |                                        ~~~~~~~~~~~~~~~~~~~~~~^~~~~~~
+jquant1.c: In function ‘output_value’:
+jquant1.c:245:32: warning: unused parameter ‘cinfo’ [-Wunused-parameter]
+  245 | output_value (j_decompress_ptr cinfo, int ci, int j, int maxj)
+      |               ~~~~~~~~~~~~~~~~~^~~~~
+jquant1.c:245:43: warning: unused parameter ‘ci’ [-Wunused-parameter]
+  245 | output_value (j_decompress_ptr cinfo, int ci, int j, int maxj)
+      |                                       ~~~~^~
+jquant1.c: In function ‘largest_input_value’:
+jquant1.c:259:39: warning: unused parameter ‘cinfo’ [-Wunused-parameter]
+  259 | largest_input_value (j_decompress_ptr cinfo, int ci, int j, int maxj)
+      |                      ~~~~~~~~~~~~~~~~~^~~~~
+jquant1.c:259:50: warning: unused parameter ‘ci’ [-Wunused-parameter]
+  259 | largest_input_value (j_decompress_ptr cinfo, int ci, int j, int maxj)
+      |                                              ~~~~^~
+jquant1.c: In function ‘start_pass_1_quant’:
+jquant1.c:741:53: warning: unused parameter ‘is_pre_scan’ [-Wunused-parameter]
+  741 | start_pass_1_quant (j_decompress_ptr cinfo, boolean is_pre_scan)
+      |                                             ~~~~~~~~^~~~~~~~~~~
+jquant1.c: In function ‘finish_pass_1_quant’:
+jquant1.c:798:39: warning: unused parameter ‘cinfo’ [-Wunused-parameter]
+  798 | finish_pass_1_quant (j_decompress_ptr cinfo)
+      |                      ~~~~~~~~~~~~~~~~~^~~~~
+jquant2.c: In function ‘prescan_quantize’:
+jquant2.c:225:16: warning: unused parameter ‘output_buf’ [-Wunused-parameter]
+  225 |     JSAMPARRAY output_buf, int num_rows)
+      |     ~~~~~~~~~~~^~~~~~~~~~
+jquant2.c: In function ‘finish_pass2’:
+jquant2.c:1156:32: warning: unused parameter ‘cinfo’ [-Wunused-parameter]
+ 1156 | finish_pass2 (j_decompress_ptr cinfo)
+      |               ~~~~~~~~~~~~~~~~~^~~~~
+jmemansi.c: In function ‘jpeg_get_small’:
+jmemansi.c:36:30: warning: unused parameter ‘cinfo’ [-Wunused-parameter]
+   36 | jpeg_get_small (j_common_ptr cinfo, size_t sizeofobject)
+      |                 ~~~~~~~~~~~~~^~~~~
+jmemansi.c: In function ‘jpeg_free_small’:
+jmemansi.c:42:31: warning: unused parameter ‘cinfo’ [-Wunused-parameter]
+   42 | jpeg_free_small (j_common_ptr cinfo, void * object, size_t sizeofobject)
+      |                  ~~~~~~~~~~~~~^~~~~
+jmemansi.c:42:60: warning: unused parameter ‘sizeofobject’ [-Wunused-parameter]
+   42 | jpeg_free_small (j_common_ptr cinfo, void * object, size_t sizeofobject)
+      |                                                     ~~~~~~~^~~~~~~~~~~~
+jmemansi.c: In function ‘jpeg_get_large’:
+jmemansi.c:56:30: warning: unused parameter ‘cinfo’ [-Wunused-parameter]
+   56 | jpeg_get_large (j_common_ptr cinfo, size_t sizeofobject)
+      |                 ~~~~~~~~~~~~~^~~~~
+jmemansi.c: In function ‘jpeg_free_large’:
+jmemansi.c:62:31: warning: unused parameter ‘cinfo’ [-Wunused-parameter]
+   62 | jpeg_free_large (j_common_ptr cinfo, void FAR * object, size_t sizeofobject)
+      |                  ~~~~~~~~~~~~~^~~~~
+jmemansi.c:62:64: warning: unused parameter ‘sizeofobject’ [-Wunused-parameter]
+   62 | jpeg_free_large (j_common_ptr cinfo, void FAR * object, size_t sizeofobject)
+      |                                                         ~~~~~~~^~~~~~~~~~~~
+jmemansi.c: In function ‘jpeg_mem_available’:
+jmemansi.c:81:46: warning: unused parameter ‘min_bytes_needed’ [-Wunused-parameter]
+   81 | jpeg_mem_available (j_common_ptr cinfo, long min_bytes_needed,
+      |                                         ~~~~~^~~~~~~~~~~~~~~~
+jmemansi.c:82:12: warning: unused parameter ‘max_bytes_needed’ [-Wunused-parameter]
+   82 |       long max_bytes_needed, long already_allocated)
+      |       ~~~~~^~~~~~~~~~~~~~~~
+jmemansi.c: In function ‘close_backing_store’:
+jmemansi.c:123:35: warning: unused parameter ‘cinfo’ [-Wunused-parameter]
+  123 | close_backing_store (j_common_ptr cinfo, backing_store_ptr info)
+      |                      ~~~~~~~~~~~~~^~~~~
+jmemansi.c: In function ‘jpeg_open_backing_store’:
+jmemansi.c:142:10: warning: unused parameter ‘total_bytes_needed’ [-Wunused-parameter]
+  142 |     long total_bytes_needed)
+      |     ~~~~~^~~~~~~~~~~~~~~~~~
+jmemansi.c: In function ‘jpeg_mem_init’:
+jmemansi.c:158:29: warning: unused parameter ‘cinfo’ [-Wunused-parameter]
+  158 | jpeg_mem_init (j_common_ptr cinfo)
+      |                ~~~~~~~~~~~~~^~~~~
+jmemansi.c: In function ‘jpeg_mem_term’:
+jmemansi.c:164:29: warning: unused parameter ‘cinfo’ [-Wunused-parameter]
+  164 | jpeg_mem_term (j_common_ptr cinfo)
+      |                ~~~~~~~~~~~~~^~~~~
+rdppm.c: In function ‘finish_input_ppm’:
+rdppm.c:432:34: warning: unused parameter ‘cinfo’ [-Wunused-parameter]
+  432 | finish_input_ppm (j_compress_ptr cinfo, cjpeg_source_ptr sinfo)
+      |                   ~~~~~~~~~~~~~~~^~~~~
+rdppm.c:432:58: warning: unused parameter ‘sinfo’ [-Wunused-parameter]
+  432 | finish_input_ppm (j_compress_ptr cinfo, cjpeg_source_ptr sinfo)
+      |                                         ~~~~~~~~~~~~~~~~~^~~~~
+rdgif.c: In function ‘jinit_read_gif’:
+rdgif.c:31:32: warning: unused parameter ‘cinfo’ [-Wunused-parameter]
+   31 | jinit_read_gif (j_compress_ptr cinfo)
+      |                 ~~~~~~~~~~~~~~~^~~~~
+rdtarga.c: In function ‘finish_input_tga’:
+rdtarga.c:473:34: warning: unused parameter ‘cinfo’ [-Wunused-parameter]
+  473 | finish_input_tga (j_compress_ptr cinfo, cjpeg_source_ptr sinfo)
+      |                   ~~~~~~~~~~~~~~~^~~~~
+rdtarga.c:473:58: warning: unused parameter ‘sinfo’ [-Wunused-parameter]
+  473 | finish_input_tga (j_compress_ptr cinfo, cjpeg_source_ptr sinfo)
+      |                                         ~~~~~~~~~~~~~~~~~^~~~~
+rdbmp.c: In function ‘finish_input_bmp’:
+rdbmp.c:412:34: warning: unused parameter ‘cinfo’ [-Wunused-parameter]
+  412 | finish_input_bmp (j_compress_ptr cinfo, cjpeg_source_ptr sinfo)
+      |                   ~~~~~~~~~~~~~~~^~~~~
+rdbmp.c:412:58: warning: unused parameter ‘sinfo’ [-Wunused-parameter]
+  412 | finish_input_bmp (j_compress_ptr cinfo, cjpeg_source_ptr sinfo)
+      |                                         ~~~~~~~~~~~~~~~~~^~~~~
+wrppm.c: In function ‘put_pixel_rows’:
+wrppm.c:90:34: warning: unused parameter ‘cinfo’ [-Wunused-parameter]
+   90 | put_pixel_rows (j_decompress_ptr cinfo, djpeg_dest_ptr dinfo,
+      |                 ~~~~~~~~~~~~~~~~~^~~~~
+wrppm.c:91:14: warning: unused parameter ‘rows_supplied’ [-Wunused-parameter]
+   91 |   JDIMENSION rows_supplied)
+      |   ~~~~~~~~~~~^~~~~~~~~~~~~
+wrppm.c: In function ‘copy_pixel_rows’:
+wrppm.c:105:35: warning: unused parameter ‘cinfo’ [-Wunused-parameter]
+  105 | copy_pixel_rows (j_decompress_ptr cinfo, djpeg_dest_ptr dinfo,
+      |                  ~~~~~~~~~~~~~~~~~^~~~~
+wrppm.c:106:15: warning: unused parameter ‘rows_supplied’ [-Wunused-parameter]
+  106 |    JDIMENSION rows_supplied)
+      |    ~~~~~~~~~~~^~~~~~~~~~~~~
+wrppm.c: In function ‘put_demapped_rgb’:
+wrppm.c:129:16: warning: unused parameter ‘rows_supplied’ [-Wunused-parameter]
+  129 |     JDIMENSION rows_supplied)
+      |     ~~~~~~~~~~~^~~~~~~~~~~~~
+wrppm.c: In function ‘put_demapped_gray’:
+wrppm.c:154:17: warning: unused parameter ‘rows_supplied’ [-Wunused-parameter]
+  154 |      JDIMENSION rows_supplied)
+      |      ~~~~~~~~~~~^~~~~~~~~~~~~
+wrgif.c: In function ‘put_pixel_rows’:
+wrgif.c:320:14: warning: unused parameter ‘rows_supplied’ [-Wunused-parameter]
+  320 |   JDIMENSION rows_supplied)
+      |   ~~~~~~~~~~~^~~~~~~~~~~~~
+wrtarga.c: In function ‘put_pixel_rows’:
+wrtarga.c:100:14: warning: unused parameter ‘rows_supplied’ [-Wunused-parameter]
+  100 |   JDIMENSION rows_supplied)
+      |   ~~~~~~~~~~~^~~~~~~~~~~~~
+wrtarga.c: In function ‘put_gray_rows’:
+wrtarga.c:121:20: warning: unused parameter ‘rows_supplied’ [-Wunused-parameter]
+  121 |         JDIMENSION rows_supplied)
+      |         ~~~~~~~~~~~^~~~~~~~~~~~~
+wrtarga.c: In function ‘put_demapped_gray’:
+wrtarga.c:145:17: warning: unused parameter ‘rows_supplied’ [-Wunused-parameter]
+  145 |      JDIMENSION rows_supplied)
+      |      ~~~~~~~~~~~^~~~~~~~~~~~~
+wrbmp.c: In function ‘put_pixel_rows’:
+wrbmp.c:72:14: warning: unused parameter ‘rows_supplied’ [-Wunused-parameter]
+   72 |   JDIMENSION rows_supplied)
+      |   ~~~~~~~~~~~^~~~~~~~~~~~~
+wrbmp.c: In function ‘put_gray_rows’:
+wrbmp.c:107:20: warning: unused parameter ‘rows_supplied’ [-Wunused-parameter]
+  107 |         JDIMENSION rows_supplied)
+      |         ~~~~~~~~~~~^~~~~~~~~~~~~
+wrbmp.c: In function ‘start_output_bmp’:
+wrbmp.c:142:36: warning: unused parameter ‘cinfo’ [-Wunused-parameter]
+  142 | start_output_bmp (j_decompress_ptr cinfo, djpeg_dest_ptr dinfo)
+      |                   ~~~~~~~~~~~~~~~~~^~~~~
+wrbmp.c:142:58: warning: unused parameter ‘dinfo’ [-Wunused-parameter]
+  142 | start_output_bmp (j_decompress_ptr cinfo, djpeg_dest_ptr dinfo)
+      |                                           ~~~~~~~~~~~~~~~^~~~~
+cjpeg.c:26: warning: "VERIMAG" redefined
+   26 | #define VERIMAG
+      | 
+<command-line>: note: this is the location of the previous definition
+jccolor.c: In function ‘null_method’:
+jccoefct.c: In function ‘compress_output’:
+jccoefct.c:341:51: warning: unused parameter ‘input_buf’ [-Wunused-parameter]
+  341 | compress_output (j_compress_ptr cinfo, JSAMPIMAGE input_buf)
+      |                                        ~~~~~~~~~~~^~~~~~~~~
+jccolor.c:341:29: warning: unused parameter ‘cinfo’ [-Wunused-parameter]
+  341 | null_method (j_compress_ptr cinfo)
+      |              ~~~~~~~~~~~~~~~^~~~~
+jcmarker.c: In function ‘emit_dac’:
+jcmarker.c:222:26: warning: unused parameter ‘cinfo’ [-Wunused-parameter]
+  222 | emit_dac (j_compress_ptr cinfo)
+      |           ~~~~~~~~~~~~~~~^~~~~
+jcmaster.c: In function ‘prepare_for_pass’:
+jcmaster.c:446:24: warning: this statement may fall through [-Wimplicit-fallthrough=]
+  446 |     master->pass_number++;
+      |     ~~~~~~~~~~~~~~~~~~~^~
+jcmaster.c:449:3: note: here
+  449 |   case output_pass:
+      |   ^~~~
+jcsample.c: In function ‘start_pass_downsample’:
+jcsample.c:75:39: warning: unused parameter ‘cinfo’ [-Wunused-parameter]
+   75 | start_pass_downsample (j_compress_ptr cinfo)
+      |                        ~~~~~~~~~~~~~~~^~~~~
+jctrans.c: In function ‘compress_output’:
+jctrans.c:278:51: warning: unused parameter ‘input_buf’ [-Wunused-parameter]
+  278 | compress_output (j_compress_ptr cinfo, JSAMPIMAGE input_buf)
+      |                                        ~~~~~~~~~~~^~~~~~~~~
+jdatasrc.c: In function ‘term_source’:
+jdatasrc.c:169:31: warning: unused parameter ‘cinfo’ [-Wunused-parameter]
+  169 | term_source (j_decompress_ptr cinfo)
+      |              ~~~~~~~~~~~~~~~~~^~~~~
+jdcoefct.c: In function ‘dummy_consume_data’:
+jdcoefct.c:228:38: warning: unused parameter ‘cinfo’ [-Wunused-parameter]
+  228 | dummy_consume_data (j_decompress_ptr cinfo)
+      |                     ~~~~~~~~~~~~~~~~~^~~~~
+jdcolor.c: In function ‘start_pass_dcolor’:
+jdcolor.c:293:37: warning: unused parameter ‘cinfo’ [-Wunused-parameter]
+  293 | start_pass_dcolor (j_decompress_ptr cinfo)
+      |                    ~~~~~~~~~~~~~~~~~^~~~~
+jdhuff.c:454:13: warning: left shift of negative value [-Wshift-negative-value]
+  454 |   { 0, ((-1)<<1) + 1, ((-1)<<2) + 1, ((-1)<<3) + 1, ((-1)<<4) + 1,
+      |             ^~
+jdhuff.c:454:28: warning: left shift of negative value [-Wshift-negative-value]
+  454 |   { 0, ((-1)<<1) + 1, ((-1)<<2) + 1, ((-1)<<3) + 1, ((-1)<<4) + 1,
+      |                            ^~
+jdhuff.c:454:43: warning: left shift of negative value [-Wshift-negative-value]
+  454 |   { 0, ((-1)<<1) + 1, ((-1)<<2) + 1, ((-1)<<3) + 1, ((-1)<<4) + 1,
+      |                                           ^~
+jdhuff.c:454:58: warning: left shift of negative value [-Wshift-negative-value]
+  454 |   { 0, ((-1)<<1) + 1, ((-1)<<2) + 1, ((-1)<<3) + 1, ((-1)<<4) + 1,
+      |                                                          ^~
+jdhuff.c:455:10: warning: left shift of negative value [-Wshift-negative-value]
+  455 |     ((-1)<<5) + 1, ((-1)<<6) + 1, ((-1)<<7) + 1, ((-1)<<8) + 1,
+      |          ^~
+jdhuff.c:455:25: warning: left shift of negative value [-Wshift-negative-value]
+  455 |     ((-1)<<5) + 1, ((-1)<<6) + 1, ((-1)<<7) + 1, ((-1)<<8) + 1,
+      |                         ^~
+jdhuff.c:455:40: warning: left shift of negative value [-Wshift-negative-value]
+  455 |     ((-1)<<5) + 1, ((-1)<<6) + 1, ((-1)<<7) + 1, ((-1)<<8) + 1,
+      |                                        ^~
+jdhuff.c:455:55: warning: left shift of negative value [-Wshift-negative-value]
+  455 |     ((-1)<<5) + 1, ((-1)<<6) + 1, ((-1)<<7) + 1, ((-1)<<8) + 1,
+      |                                                       ^~
+jdhuff.c:456:10: warning: left shift of negative value [-Wshift-negative-value]
+  456 |     ((-1)<<9) + 1, ((-1)<<10) + 1, ((-1)<<11) + 1, ((-1)<<12) + 1,
+      |          ^~
+jdhuff.c:456:25: warning: left shift of negative value [-Wshift-negative-value]
+  456 |     ((-1)<<9) + 1, ((-1)<<10) + 1, ((-1)<<11) + 1, ((-1)<<12) + 1,
+      |                         ^~
+jdhuff.c:456:41: warning: left shift of negative value [-Wshift-negative-value]
+  456 |     ((-1)<<9) + 1, ((-1)<<10) + 1, ((-1)<<11) + 1, ((-1)<<12) + 1,
+      |                                         ^~
+jdhuff.c:456:57: warning: left shift of negative value [-Wshift-negative-value]
+  456 |     ((-1)<<9) + 1, ((-1)<<10) + 1, ((-1)<<11) + 1, ((-1)<<12) + 1,
+      |                                                         ^~
+jdhuff.c:457:10: warning: left shift of negative value [-Wshift-negative-value]
+  457 |     ((-1)<<13) + 1, ((-1)<<14) + 1, ((-1)<<15) + 1 };
+      |          ^~
+jdhuff.c:457:26: warning: left shift of negative value [-Wshift-negative-value]
+  457 |     ((-1)<<13) + 1, ((-1)<<14) + 1, ((-1)<<15) + 1 };
+      |                          ^~
+jdhuff.c:457:42: warning: left shift of negative value [-Wshift-negative-value]
+  457 |     ((-1)<<13) + 1, ((-1)<<14) + 1, ((-1)<<15) + 1 };
+      |                                          ^~
+jdmerge.c: In function ‘merged_2v_upsample’:
+jdmerge.c:146:18: warning: unused parameter ‘in_row_groups_avail’ [-Wunused-parameter]
+  146 |       JDIMENSION in_row_groups_avail,
+      |       ~~~~~~~~~~~^~~~~~~~~~~~~~~~~~~
+jdmerge.c: In function ‘merged_1v_upsample’:
+jdmerge.c:195:18: warning: unused parameter ‘in_row_groups_avail’ [-Wunused-parameter]
+  195 |       JDIMENSION in_row_groups_avail,
+      |       ~~~~~~~~~~~^~~~~~~~~~~~~~~~~~~
+jdmerge.c:197:18: warning: unused parameter ‘out_rows_avail’ [-Wunused-parameter]
+  197 |       JDIMENSION out_rows_avail)
+      |       ~~~~~~~~~~~^~~~~~~~~~~~~~
+jdphuff.c:214:13: warning: left shift of negative value [-Wshift-negative-value]
+  214 |   { 0, ((-1)<<1) + 1, ((-1)<<2) + 1, ((-1)<<3) + 1, ((-1)<<4) + 1,
+      |             ^~
+jdphuff.c:214:28: warning: left shift of negative value [-Wshift-negative-value]
+  214 |   { 0, ((-1)<<1) + 1, ((-1)<<2) + 1, ((-1)<<3) + 1, ((-1)<<4) + 1,
+      |                            ^~
+jdphuff.c:214:43: warning: left shift of negative value [-Wshift-negative-value]
+  214 |   { 0, ((-1)<<1) + 1, ((-1)<<2) + 1, ((-1)<<3) + 1, ((-1)<<4) + 1,
+      |                                           ^~
+jdphuff.c:214:58: warning: left shift of negative value [-Wshift-negative-value]
+  214 |   { 0, ((-1)<<1) + 1, ((-1)<<2) + 1, ((-1)<<3) + 1, ((-1)<<4) + 1,
+      |                                                          ^~
+jdphuff.c:215:10: warning: left shift of negative value [-Wshift-negative-value]
+  215 |     ((-1)<<5) + 1, ((-1)<<6) + 1, ((-1)<<7) + 1, ((-1)<<8) + 1,
+      |          ^~
+jdphuff.c:215:25: warning: left shift of negative value [-Wshift-negative-value]
+  215 |     ((-1)<<5) + 1, ((-1)<<6) + 1, ((-1)<<7) + 1, ((-1)<<8) + 1,
+      |                         ^~
+jdphuff.c:215:40: warning: left shift of negative value [-Wshift-negative-value]
+  215 |     ((-1)<<5) + 1, ((-1)<<6) + 1, ((-1)<<7) + 1, ((-1)<<8) + 1,
+      |                                        ^~
+jdphuff.c:215:55: warning: left shift of negative value [-Wshift-negative-value]
+  215 |     ((-1)<<5) + 1, ((-1)<<6) + 1, ((-1)<<7) + 1, ((-1)<<8) + 1,
+      |                                                       ^~
+jdphuff.c:216:10: warning: left shift of negative value [-Wshift-negative-value]
+  216 |     ((-1)<<9) + 1, ((-1)<<10) + 1, ((-1)<<11) + 1, ((-1)<<12) + 1,
+      |          ^~
+jdphuff.c:216:25: warning: left shift of negative value [-Wshift-negative-value]
+  216 |     ((-1)<<9) + 1, ((-1)<<10) + 1, ((-1)<<11) + 1, ((-1)<<12) + 1,
+      |                         ^~
+jdphuff.c:216:41: warning: left shift of negative value [-Wshift-negative-value]
+  216 |     ((-1)<<9) + 1, ((-1)<<10) + 1, ((-1)<<11) + 1, ((-1)<<12) + 1,
+      |                                         ^~
+jdphuff.c:216:57: warning: left shift of negative value [-Wshift-negative-value]
+  216 |     ((-1)<<9) + 1, ((-1)<<10) + 1, ((-1)<<11) + 1, ((-1)<<12) + 1,
+      |                                                         ^~
+jdphuff.c:217:10: warning: left shift of negative value [-Wshift-negative-value]
+  217 |     ((-1)<<13) + 1, ((-1)<<14) + 1, ((-1)<<15) + 1 };
+      |          ^~
+jdphuff.c:217:26: warning: left shift of negative value [-Wshift-negative-value]
+  217 |     ((-1)<<13) + 1, ((-1)<<14) + 1, ((-1)<<15) + 1 };
+      |                          ^~
+jdphuff.c:217:42: warning: left shift of negative value [-Wshift-negative-value]
+  217 |     ((-1)<<13) + 1, ((-1)<<14) + 1, ((-1)<<15) + 1 };
+      |                                          ^~
+jdphuff.c: In function ‘decode_mcu_AC_refine’:
+jdphuff.c:496:17: warning: left shift of negative value [-Wshift-negative-value]
+  496 |   int m1 = (-1) << cinfo->Al; /* -1 in the bit position being coded */
+      |                 ^~
+jdpostct.c: In function ‘post_process_prepass’:
+jdpostct.c:161:20: warning: unused parameter ‘output_buf’ [-Wunused-parameter]
+  161 |         JSAMPARRAY output_buf, JDIMENSION *out_row_ctr,
+      |         ~~~~~~~~~~~^~~~~~~~~~
+jdpostct.c:162:20: warning: unused parameter ‘out_rows_avail’ [-Wunused-parameter]
+  162 |         JDIMENSION out_rows_avail)
+      |         ~~~~~~~~~~~^~~~~~~~~~~~~~
+jdpostct.c: In function ‘post_process_2pass’:
+jdpostct.c:203:18: warning: unused parameter ‘input_buf’ [-Wunused-parameter]
+  203 |       JSAMPIMAGE input_buf, JDIMENSION *in_row_group_ctr,
+      |       ~~~~~~~~~~~^~~~~~~~~
+jdpostct.c:203:41: warning: unused parameter ‘in_row_group_ctr’ [-Wunused-parameter]
+  203 |       JSAMPIMAGE input_buf, JDIMENSION *in_row_group_ctr,
+      |                             ~~~~~~~~~~~~^~~~~~~~~~~~~~~~
+jdpostct.c:204:18: warning: unused parameter ‘in_row_groups_avail’ [-Wunused-parameter]
+  204 |       JDIMENSION in_row_groups_avail,
+      |       ~~~~~~~~~~~^~~~~~~~~~~~~~~~~~~
+jdsample.c: In function ‘sep_upsample’:
+jdsample.c:91:19: warning: unused parameter ‘in_row_groups_avail’ [-Wunused-parameter]
+   91 |        JDIMENSION in_row_groups_avail,
+      |        ~~~~~~~~~~~^~~~~~~~~~~~~~~~~~~
+jdsample.c: In function ‘fullsize_upsample’:
+jdsample.c:157:37: warning: unused parameter ‘cinfo’ [-Wunused-parameter]
+  157 | fullsize_upsample (j_decompress_ptr cinfo, jpeg_component_info * compptr,
+      |                    ~~~~~~~~~~~~~~~~~^~~~~
+jdsample.c:157:66: warning: unused parameter ‘compptr’ [-Wunused-parameter]
+  157 | fullsize_upsample (j_decompress_ptr cinfo, jpeg_component_info * compptr,
+      |                                            ~~~~~~~~~~~~~~~~~~~~~~^~~~~~~
+jdsample.c: In function ‘noop_upsample’:
+jdsample.c:170:33: warning: unused parameter ‘cinfo’ [-Wunused-parameter]
+  170 | noop_upsample (j_decompress_ptr cinfo, jpeg_component_info * compptr,
+      |                ~~~~~~~~~~~~~~~~~^~~~~
+jdsample.c:170:62: warning: unused parameter ‘compptr’ [-Wunused-parameter]
+  170 | noop_upsample (j_decompress_ptr cinfo, jpeg_component_info * compptr,
+      |                                        ~~~~~~~~~~~~~~~~~~~~~~^~~~~~~
+jdsample.c:171:20: warning: unused parameter ‘input_data’ [-Wunused-parameter]
+  171 |         JSAMPARRAY input_data, JSAMPARRAY * output_data_ptr)
+      |         ~~~~~~~~~~~^~~~~~~~~~
+jdsample.c: In function ‘h2v1_upsample’:
+jdsample.c:233:62: warning: unused parameter ‘compptr’ [-Wunused-parameter]
+  233 | h2v1_upsample (j_decompress_ptr cinfo, jpeg_component_info * compptr,
+      |                                        ~~~~~~~~~~~~~~~~~~~~~~^~~~~~~
+jdsample.c: In function ‘h2v2_upsample’:
+jdsample.c:261:62: warning: unused parameter ‘compptr’ [-Wunused-parameter]
+  261 | h2v2_upsample (j_decompress_ptr cinfo, jpeg_component_info * compptr,
+      |                                        ~~~~~~~~~~~~~~~~~~~~~~^~~~~~~
+jquant1.c: In function ‘output_value’:
+jquant1.c:245:32: warning: unused parameter ‘cinfo’ [-Wunused-parameter]
+  245 | output_value (j_decompress_ptr cinfo, int ci, int j, int maxj)
+      |               ~~~~~~~~~~~~~~~~~^~~~~
+jquant1.c:245:43: warning: unused parameter ‘ci’ [-Wunused-parameter]
+  245 | output_value (j_decompress_ptr cinfo, int ci, int j, int maxj)
+      |                                       ~~~~^~
+jquant1.c: In function ‘largest_input_value’:
+jquant1.c:259:39: warning: unused parameter ‘cinfo’ [-Wunused-parameter]
+  259 | largest_input_value (j_decompress_ptr cinfo, int ci, int j, int maxj)
+      |                      ~~~~~~~~~~~~~~~~~^~~~~
+jquant1.c:259:50: warning: unused parameter ‘ci’ [-Wunused-parameter]
+  259 | largest_input_value (j_decompress_ptr cinfo, int ci, int j, int maxj)
+      |                                              ~~~~^~
+jquant1.c: In function ‘start_pass_1_quant’:
+jquant1.c:741:53: warning: unused parameter ‘is_pre_scan’ [-Wunused-parameter]
+  741 | start_pass_1_quant (j_decompress_ptr cinfo, boolean is_pre_scan)
+      |                                             ~~~~~~~~^~~~~~~~~~~
+jquant1.c: In function ‘finish_pass_1_quant’:
+jquant1.c:798:39: warning: unused parameter ‘cinfo’ [-Wunused-parameter]
+  798 | finish_pass_1_quant (j_decompress_ptr cinfo)
+      |                      ~~~~~~~~~~~~~~~~~^~~~~
+jquant2.c: In function ‘prescan_quantize’:
+jquant2.c:225:16: warning: unused parameter ‘output_buf’ [-Wunused-parameter]
+  225 |     JSAMPARRAY output_buf, int num_rows)
+      |     ~~~~~~~~~~~^~~~~~~~~~
+jquant2.c: In function ‘finish_pass2’:
+jquant2.c:1156:32: warning: unused parameter ‘cinfo’ [-Wunused-parameter]
+ 1156 | finish_pass2 (j_decompress_ptr cinfo)
+      |               ~~~~~~~~~~~~~~~~~^~~~~
+jmemansi.c: In function ‘jpeg_get_small’:
+jmemansi.c:36:30: warning: unused parameter ‘cinfo’ [-Wunused-parameter]
+   36 | jpeg_get_small (j_common_ptr cinfo, size_t sizeofobject)
+      |                 ~~~~~~~~~~~~~^~~~~
+jmemansi.c: In function ‘jpeg_free_small’:
+jmemansi.c:42:31: warning: unused parameter ‘cinfo’ [-Wunused-parameter]
+   42 | jpeg_free_small (j_common_ptr cinfo, void * object, size_t sizeofobject)
+      |                  ~~~~~~~~~~~~~^~~~~
+jmemansi.c:42:60: warning: unused parameter ‘sizeofobject’ [-Wunused-parameter]
+   42 | jpeg_free_small (j_common_ptr cinfo, void * object, size_t sizeofobject)
+      |                                                     ~~~~~~~^~~~~~~~~~~~
+jmemansi.c: In function ‘jpeg_get_large’:
+jmemansi.c:56:30: warning: unused parameter ‘cinfo’ [-Wunused-parameter]
+   56 | jpeg_get_large (j_common_ptr cinfo, size_t sizeofobject)
+      |                 ~~~~~~~~~~~~~^~~~~
+jmemansi.c: In function ‘jpeg_free_large’:
+jmemansi.c:62:31: warning: unused parameter ‘cinfo’ [-Wunused-parameter]
+   62 | jpeg_free_large (j_common_ptr cinfo, void FAR * object, size_t sizeofobject)
+      |                  ~~~~~~~~~~~~~^~~~~
+jmemansi.c:62:64: warning: unused parameter ‘sizeofobject’ [-Wunused-parameter]
+   62 | jpeg_free_large (j_common_ptr cinfo, void FAR * object, size_t sizeofobject)
+      |                                                         ~~~~~~~^~~~~~~~~~~~
+jmemansi.c: In function ‘jpeg_mem_available’:
+jmemansi.c:81:46: warning: unused parameter ‘min_bytes_needed’ [-Wunused-parameter]
+   81 | jpeg_mem_available (j_common_ptr cinfo, long min_bytes_needed,
+      |                                         ~~~~~^~~~~~~~~~~~~~~~
+jmemansi.c:82:12: warning: unused parameter ‘max_bytes_needed’ [-Wunused-parameter]
+   82 |       long max_bytes_needed, long already_allocated)
+      |       ~~~~~^~~~~~~~~~~~~~~~
+jmemansi.c: In function ‘close_backing_store’:
+jmemansi.c:123:35: warning: unused parameter ‘cinfo’ [-Wunused-parameter]
+  123 | close_backing_store (j_common_ptr cinfo, backing_store_ptr info)
+      |                      ~~~~~~~~~~~~~^~~~~
+jmemansi.c: In function ‘jpeg_open_backing_store’:
+jmemansi.c:142:10: warning: unused parameter ‘total_bytes_needed’ [-Wunused-parameter]
+  142 |     long total_bytes_needed)
+      |     ~~~~~^~~~~~~~~~~~~~~~~~
+jmemansi.c: In function ‘jpeg_mem_init’:
+jmemansi.c:158:29: warning: unused parameter ‘cinfo’ [-Wunused-parameter]
+  158 | jpeg_mem_init (j_common_ptr cinfo)
+      |                ~~~~~~~~~~~~~^~~~~
+jmemansi.c: In function ‘jpeg_mem_term’:
+jmemansi.c:164:29: warning: unused parameter ‘cinfo’ [-Wunused-parameter]
+  164 | jpeg_mem_term (j_common_ptr cinfo)
+      |                ~~~~~~~~~~~~~^~~~~
+rdppm.c: In function ‘finish_input_ppm’:
+rdppm.c:432:34: warning: unused parameter ‘cinfo’ [-Wunused-parameter]
+  432 | finish_input_ppm (j_compress_ptr cinfo, cjpeg_source_ptr sinfo)
+      |                   ~~~~~~~~~~~~~~~^~~~~
+rdppm.c:432:58: warning: unused parameter ‘sinfo’ [-Wunused-parameter]
+  432 | finish_input_ppm (j_compress_ptr cinfo, cjpeg_source_ptr sinfo)
+      |                                         ~~~~~~~~~~~~~~~~~^~~~~
+rdtarga.c: In function ‘finish_input_tga’:
+rdtarga.c:473:34: warning: unused parameter ‘cinfo’ [-Wunused-parameter]
+  473 | finish_input_tga (j_compress_ptr cinfo, cjpeg_source_ptr sinfo)
+      |                   ~~~~~~~~~~~~~~~^~~~~
+rdtarga.c:473:58: warning: unused parameter ‘sinfo’ [-Wunused-parameter]
+  473 | finish_input_tga (j_compress_ptr cinfo, cjpeg_source_ptr sinfo)
+      |                                         ~~~~~~~~~~~~~~~~~^~~~~
+rdgif.c: In function ‘jinit_read_gif’:
+rdgif.c:31:32: warning: unused parameter ‘cinfo’ [-Wunused-parameter]
+   31 | jinit_read_gif (j_compress_ptr cinfo)
+      |                 ~~~~~~~~~~~~~~~^~~~~
+rdbmp.c: In function ‘finish_input_bmp’:
+rdbmp.c:412:34: warning: unused parameter ‘cinfo’ [-Wunused-parameter]
+  412 | finish_input_bmp (j_compress_ptr cinfo, cjpeg_source_ptr sinfo)
+      |                   ~~~~~~~~~~~~~~~^~~~~
+rdbmp.c:412:58: warning: unused parameter ‘sinfo’ [-Wunused-parameter]
+  412 | finish_input_bmp (j_compress_ptr cinfo, cjpeg_source_ptr sinfo)
+      |                                         ~~~~~~~~~~~~~~~~~^~~~~
+wrppm.c: In function ‘put_pixel_rows’:
+wrppm.c:90:34: warning: unused parameter ‘cinfo’ [-Wunused-parameter]
+   90 | put_pixel_rows (j_decompress_ptr cinfo, djpeg_dest_ptr dinfo,
+      |                 ~~~~~~~~~~~~~~~~~^~~~~
+wrppm.c:91:14: warning: unused parameter ‘rows_supplied’ [-Wunused-parameter]
+   91 |   JDIMENSION rows_supplied)
+      |   ~~~~~~~~~~~^~~~~~~~~~~~~
+wrppm.c: In function ‘copy_pixel_rows’:
+wrppm.c:105:35: warning: unused parameter ‘cinfo’ [-Wunused-parameter]
+  105 | copy_pixel_rows (j_decompress_ptr cinfo, djpeg_dest_ptr dinfo,
+      |                  ~~~~~~~~~~~~~~~~~^~~~~
+wrppm.c:106:15: warning: unused parameter ‘rows_supplied’ [-Wunused-parameter]
+  106 |    JDIMENSION rows_supplied)
+      |    ~~~~~~~~~~~^~~~~~~~~~~~~
+wrppm.c: In function ‘put_demapped_rgb’:
+wrppm.c:129:16: warning: unused parameter ‘rows_supplied’ [-Wunused-parameter]
+  129 |     JDIMENSION rows_supplied)
+      |     ~~~~~~~~~~~^~~~~~~~~~~~~
+wrppm.c: In function ‘put_demapped_gray’:
+wrppm.c:154:17: warning: unused parameter ‘rows_supplied’ [-Wunused-parameter]
+  154 |      JDIMENSION rows_supplied)
+      |      ~~~~~~~~~~~^~~~~~~~~~~~~
+wrgif.c: In function ‘put_pixel_rows’:
+wrgif.c:320:14: warning: unused parameter ‘rows_supplied’ [-Wunused-parameter]
+  320 |   JDIMENSION rows_supplied)
+      |   ~~~~~~~~~~~^~~~~~~~~~~~~
+wrtarga.c: In function ‘put_pixel_rows’:
+wrtarga.c:100:14: warning: unused parameter ‘rows_supplied’ [-Wunused-parameter]
+  100 |   JDIMENSION rows_supplied)
+      |   ~~~~~~~~~~~^~~~~~~~~~~~~
+wrtarga.c: In function ‘put_gray_rows’:
+wrtarga.c:121:20: warning: unused parameter ‘rows_supplied’ [-Wunused-parameter]
+  121 |         JDIMENSION rows_supplied)
+      |         ~~~~~~~~~~~^~~~~~~~~~~~~
+wrtarga.c: In function ‘put_demapped_gray’:
+wrtarga.c:145:17: warning: unused parameter ‘rows_supplied’ [-Wunused-parameter]
+  145 |      JDIMENSION rows_supplied)
+      |      ~~~~~~~~~~~^~~~~~~~~~~~~
+wrbmp.c: In function ‘put_pixel_rows’:
+wrbmp.c:72:14: warning: unused parameter ‘rows_supplied’ [-Wunused-parameter]
+   72 |   JDIMENSION rows_supplied)
+      |   ~~~~~~~~~~~^~~~~~~~~~~~~
+wrbmp.c: In function ‘put_gray_rows’:
+wrbmp.c:107:20: warning: unused parameter ‘rows_supplied’ [-Wunused-parameter]
+  107 |         JDIMENSION rows_supplied)
+      |         ~~~~~~~~~~~^~~~~~~~~~~~~
+wrbmp.c: In function ‘start_output_bmp’:
+wrbmp.c:142:36: warning: unused parameter ‘cinfo’ [-Wunused-parameter]
+  142 | start_output_bmp (j_decompress_ptr cinfo, djpeg_dest_ptr dinfo)
+      |                   ~~~~~~~~~~~~~~~~~^~~~~
+wrbmp.c:142:58: warning: unused parameter ‘dinfo’ [-Wunused-parameter]
+  142 | start_output_bmp (j_decompress_ptr cinfo, djpeg_dest_ptr dinfo)
+      |                                           ~~~~~~~~~~~~~~~^~~~~
+cjpeg.c:26: warning: "VERIMAG" redefined
+   26 | #define VERIMAG
+      | 
+<command-line>: note: this is the location of the previous definition
+jccoefct.c:340: warning: unused variable 'input_buf' [-Wunused-variable]
+jccolor.c:340: warning: unused variable 'cinfo' [-Wunused-variable]
+jcmarker.c:221: warning: unused variable 'cinfo' [-Wunused-variable]
+jcsample.c:74: warning: unused variable 'cinfo' [-Wunused-variable]
+jctrans.c:277: warning: unused variable 'input_buf' [-Wunused-variable]
+jdatasrc.c:168: warning: unused variable 'cinfo' [-Wunused-variable]
+jdcolor.c:292: warning: unused variable 'cinfo' [-Wunused-variable]
+jdcoefct.c:227: warning: unused variable 'cinfo' [-Wunused-variable]
+jdmerge.c:143: warning: unused variable 'in_row_groups_avail' [-Wunused-variable]
+jdmerge.c:192: warning: unused variable 'in_row_groups_avail' [-Wunused-variable]
+jdmerge.c:192: warning: unused variable 'out_rows_avail' [-Wunused-variable]
+jdpostct.c:157: warning: unused variable 'output_buf' [-Wunused-variable]
+jdpostct.c:157: warning: unused variable 'out_rows_avail' [-Wunused-variable]
+jdpostct.c:201: warning: unused variable 'input_buf' [-Wunused-variable]
+jdpostct.c:201: warning: unused variable 'in_row_group_ctr' [-Wunused-variable]
+jdpostct.c:201: warning: unused variable 'in_row_groups_avail' [-Wunused-variable]
+jdsample.c:88: warning: unused variable 'in_row_groups_avail' [-Wunused-variable]
+jdsample.c:156: warning: unused variable 'cinfo' [-Wunused-variable]
+jdsample.c:156: warning: unused variable 'compptr' [-Wunused-variable]
+jdsample.c:169: warning: unused variable 'cinfo' [-Wunused-variable]
+jdsample.c:169: warning: unused variable 'compptr' [-Wunused-variable]
+jdsample.c:169: warning: unused variable 'input_data' [-Wunused-variable]
+jdsample.c:232: warning: unused variable 'compptr' [-Wunused-variable]
+jdsample.c:260: warning: unused variable 'compptr' [-Wunused-variable]
+jquant1.c:244: warning: unused variable 'cinfo' [-Wunused-variable]
+jquant1.c:244: warning: unused variable 'ci' [-Wunused-variable]
+jquant1.c:258: warning: unused variable 'cinfo' [-Wunused-variable]
+jquant1.c:258: warning: unused variable 'ci' [-Wunused-variable]
+jquant1.c:740: warning: unused variable 'is_pre_scan' [-Wunused-variable]
+jquant1.c:797: warning: unused variable 'cinfo' [-Wunused-variable]
+jquant2.c:223: warning: unused variable 'output_buf' [-Wunused-variable]
+jquant2.c:1155: warning: unused variable 'cinfo' [-Wunused-variable]
+jmemansi.c:35: warning: unused variable 'cinfo' [-Wunused-variable]
+jmemansi.c:41: warning: unused variable 'cinfo' [-Wunused-variable]
+jmemansi.c:41: warning: unused variable 'sizeofobject' [-Wunused-variable]
+jmemansi.c:55: warning: unused variable 'cinfo' [-Wunused-variable]
+jmemansi.c:61: warning: unused variable 'cinfo' [-Wunused-variable]
+jmemansi.c:61: warning: unused variable 'sizeofobject' [-Wunused-variable]
+jmemansi.c:80: warning: unused variable 'min_bytes_needed' [-Wunused-variable]
+jmemansi.c:80: warning: unused variable 'max_bytes_needed' [-Wunused-variable]
+jmemansi.c:122: warning: unused variable 'cinfo' [-Wunused-variable]
+jmemansi.c:140: warning: unused variable 'total_bytes_needed' [-Wunused-variable]
+jmemansi.c:157: warning: unused variable 'cinfo' [-Wunused-variable]
+jmemansi.c:163: warning: unused variable 'cinfo' [-Wunused-variable]
+rdppm.c:431: warning: unused variable 'cinfo' [-Wunused-variable]
+rdppm.c:431: warning: unused variable 'sinfo' [-Wunused-variable]
+rdgif.c:30: warning: unused variable 'cinfo' [-Wunused-variable]
+rdtarga.c:472: warning: unused variable 'cinfo' [-Wunused-variable]
+rdtarga.c:472: warning: unused variable 'sinfo' [-Wunused-variable]
+rdbmp.c:411: warning: unused variable 'cinfo' [-Wunused-variable]
+rdbmp.c:411: warning: unused variable 'sinfo' [-Wunused-variable]
+wrppm.c:89: warning: unused variable 'cinfo' [-Wunused-variable]
+wrppm.c:89: warning: unused variable 'rows_supplied' [-Wunused-variable]
+wrppm.c:104: warning: unused variable 'cinfo' [-Wunused-variable]
+wrppm.c:104: warning: unused variable 'rows_supplied' [-Wunused-variable]
+wrppm.c:127: warning: unused variable 'rows_supplied' [-Wunused-variable]
+wrppm.c:152: warning: unused variable 'rows_supplied' [-Wunused-variable]
+wrgif.c:318: warning: unused variable 'rows_supplied' [-Wunused-variable]
+wrtarga.c:98: warning: unused variable 'rows_supplied' [-Wunused-variable]
+wrtarga.c:119: warning: unused variable 'rows_supplied' [-Wunused-variable]
+wrtarga.c:143: warning: unused variable 'rows_supplied' [-Wunused-variable]
+wrbmp.c:70: warning: unused variable 'rows_supplied' [-Wunused-variable]
+wrbmp.c:105: warning: unused variable 'rows_supplied' [-Wunused-variable]
+wrbmp.c:141: warning: unused variable 'cinfo' [-Wunused-variable]
+wrbmp.c:141: warning: unused variable 'dinfo' [-Wunused-variable]
+cjpeg.c:26: warning: "VERIMAG" redefined
+   26 | #define VERIMAG
+      | 
+<command-line>: note: this is the location of the previous definition
+jccolor.c:340: warning: unused variable 'cinfo' [-Wunused-variable]
+jccoefct.c:340: warning: unused variable 'input_buf' [-Wunused-variable]
+jcmarker.c:221: warning: unused variable 'cinfo' [-Wunused-variable]
+jctrans.c:277: warning: unused variable 'input_buf' [-Wunused-variable]
+jcsample.c:74: warning: unused variable 'cinfo' [-Wunused-variable]
+jdatasrc.c:168: warning: unused variable 'cinfo' [-Wunused-variable]
+jdcolor.c:292: warning: unused variable 'cinfo' [-Wunused-variable]
+jdcoefct.c:227: warning: unused variable 'cinfo' [-Wunused-variable]
+jdmerge.c:143: warning: unused variable 'in_row_groups_avail' [-Wunused-variable]
+jdmerge.c:192: warning: unused variable 'in_row_groups_avail' [-Wunused-variable]
+jdmerge.c:192: warning: unused variable 'out_rows_avail' [-Wunused-variable]
+jdpostct.c:157: warning: unused variable 'output_buf' [-Wunused-variable]
+jdpostct.c:157: warning: unused variable 'out_rows_avail' [-Wunused-variable]
+jdpostct.c:201: warning: unused variable 'input_buf' [-Wunused-variable]
+jdpostct.c:201: warning: unused variable 'in_row_group_ctr' [-Wunused-variable]
+jdpostct.c:201: warning: unused variable 'in_row_groups_avail' [-Wunused-variable]
+jdsample.c:88: warning: unused variable 'in_row_groups_avail' [-Wunused-variable]
+jdsample.c:156: warning: unused variable 'cinfo' [-Wunused-variable]
+jdsample.c:156: warning: unused variable 'compptr' [-Wunused-variable]
+jdsample.c:169: warning: unused variable 'cinfo' [-Wunused-variable]
+jdsample.c:169: warning: unused variable 'compptr' [-Wunused-variable]
+jdsample.c:169: warning: unused variable 'input_data' [-Wunused-variable]
+jdsample.c:232: warning: unused variable 'compptr' [-Wunused-variable]
+jdsample.c:260: warning: unused variable 'compptr' [-Wunused-variable]
+jquant1.c:244: warning: unused variable 'cinfo' [-Wunused-variable]
+jquant1.c:244: warning: unused variable 'ci' [-Wunused-variable]
+jquant1.c:258: warning: unused variable 'cinfo' [-Wunused-variable]
+jquant1.c:258: warning: unused variable 'ci' [-Wunused-variable]
+jquant1.c:740: warning: unused variable 'is_pre_scan' [-Wunused-variable]
+jquant1.c:797: warning: unused variable 'cinfo' [-Wunused-variable]
+jquant2.c:223: warning: unused variable 'output_buf' [-Wunused-variable]
+jquant2.c:1155: warning: unused variable 'cinfo' [-Wunused-variable]
+jmemansi.c:35: warning: unused variable 'cinfo' [-Wunused-variable]
+jmemansi.c:41: warning: unused variable 'cinfo' [-Wunused-variable]
+jmemansi.c:41: warning: unused variable 'sizeofobject' [-Wunused-variable]
+jmemansi.c:55: warning: unused variable 'cinfo' [-Wunused-variable]
+jmemansi.c:61: warning: unused variable 'cinfo' [-Wunused-variable]
+jmemansi.c:61: warning: unused variable 'sizeofobject' [-Wunused-variable]
+jmemansi.c:80: warning: unused variable 'min_bytes_needed' [-Wunused-variable]
+jmemansi.c:80: warning: unused variable 'max_bytes_needed' [-Wunused-variable]
+jmemansi.c:122: warning: unused variable 'cinfo' [-Wunused-variable]
+jmemansi.c:140: warning: unused variable 'total_bytes_needed' [-Wunused-variable]
+jmemansi.c:157: warning: unused variable 'cinfo' [-Wunused-variable]
+jmemansi.c:163: warning: unused variable 'cinfo' [-Wunused-variable]
+rdgif.c:30: warning: unused variable 'cinfo' [-Wunused-variable]
+rdtarga.c:472: warning: unused variable 'cinfo' [-Wunused-variable]
+rdtarga.c:472: warning: unused variable 'sinfo' [-Wunused-variable]
+rdppm.c:431: warning: unused variable 'cinfo' [-Wunused-variable]
+rdppm.c:431: warning: unused variable 'sinfo' [-Wunused-variable]
+rdbmp.c:411: warning: unused variable 'cinfo' [-Wunused-variable]
+rdbmp.c:411: warning: unused variable 'sinfo' [-Wunused-variable]
+wrppm.c:89: warning: unused variable 'cinfo' [-Wunused-variable]
+wrppm.c:89: warning: unused variable 'rows_supplied' [-Wunused-variable]
+wrppm.c:104: warning: unused variable 'cinfo' [-Wunused-variable]
+wrppm.c:104: warning: unused variable 'rows_supplied' [-Wunused-variable]
+wrppm.c:127: warning: unused variable 'rows_supplied' [-Wunused-variable]
+wrppm.c:152: warning: unused variable 'rows_supplied' [-Wunused-variable]
+wrgif.c:318: warning: unused variable 'rows_supplied' [-Wunused-variable]
+wrtarga.c:98: warning: unused variable 'rows_supplied' [-Wunused-variable]
+wrtarga.c:119: warning: unused variable 'rows_supplied' [-Wunused-variable]
+wrtarga.c:143: warning: unused variable 'rows_supplied' [-Wunused-variable]
+wrbmp.c:70: warning: unused variable 'rows_supplied' [-Wunused-variable]
+wrbmp.c:105: warning: unused variable 'rows_supplied' [-Wunused-variable]
+wrbmp.c:141: warning: unused variable 'cinfo' [-Wunused-variable]
+wrbmp.c:141: warning: unused variable 'dinfo' [-Wunused-variable]
+cjpeg.c:26: warning: "VERIMAG" redefined
+   26 | #define VERIMAG
+      | 
+<command-line>: note: this is the location of the previous definition
+jccolor.c:340: warning: unused variable 'cinfo' [-Wunused-variable]
+jccoefct.c:340: warning: unused variable 'input_buf' [-Wunused-variable]
+jcmarker.c:221: warning: unused variable 'cinfo' [-Wunused-variable]
+jcsample.c:74: warning: unused variable 'cinfo' [-Wunused-variable]
+jctrans.c:277: warning: unused variable 'input_buf' [-Wunused-variable]
+jdatasrc.c:168: warning: unused variable 'cinfo' [-Wunused-variable]
+jdcoefct.c:227: warning: unused variable 'cinfo' [-Wunused-variable]
+jdcolor.c:292: warning: unused variable 'cinfo' [-Wunused-variable]
+jdmerge.c:143: warning: unused variable 'in_row_groups_avail' [-Wunused-variable]
+jdmerge.c:192: warning: unused variable 'in_row_groups_avail' [-Wunused-variable]
+jdmerge.c:192: warning: unused variable 'out_rows_avail' [-Wunused-variable]
+jdsample.c:88: warning: unused variable 'in_row_groups_avail' [-Wunused-variable]
+jdsample.c:156: warning: unused variable 'cinfo' [-Wunused-variable]
+jdsample.c:156: warning: unused variable 'compptr' [-Wunused-variable]
+jdsample.c:169: warning: unused variable 'cinfo' [-Wunused-variable]
+jdsample.c:169: warning: unused variable 'compptr' [-Wunused-variable]
+jdsample.c:169: warning: unused variable 'input_data' [-Wunused-variable]
+jdsample.c:232: warning: unused variable 'compptr' [-Wunused-variable]
+jdsample.c:260: warning: unused variable 'compptr' [-Wunused-variable]
+jdpostct.c:157: warning: unused variable 'output_buf' [-Wunused-variable]
+jdpostct.c:157: warning: unused variable 'out_rows_avail' [-Wunused-variable]
+jdpostct.c:201: warning: unused variable 'input_buf' [-Wunused-variable]
+jdpostct.c:201: warning: unused variable 'in_row_group_ctr' [-Wunused-variable]
+jdpostct.c:201: warning: unused variable 'in_row_groups_avail' [-Wunused-variable]
+jquant1.c:244: warning: unused variable 'cinfo' [-Wunused-variable]
+jquant1.c:244: warning: unused variable 'ci' [-Wunused-variable]
+jquant1.c:258: warning: unused variable 'cinfo' [-Wunused-variable]
+jquant1.c:258: warning: unused variable 'ci' [-Wunused-variable]
+jquant1.c:740: warning: unused variable 'is_pre_scan' [-Wunused-variable]
+jquant1.c:797: warning: unused variable 'cinfo' [-Wunused-variable]
+jquant2.c:223: warning: unused variable 'output_buf' [-Wunused-variable]
+jquant2.c:1155: warning: unused variable 'cinfo' [-Wunused-variable]
+rdgif.c:30: warning: unused variable 'cinfo' [-Wunused-variable]
+jmemansi.c:35: warning: unused variable 'cinfo' [-Wunused-variable]
+jmemansi.c:41: warning: unused variable 'cinfo' [-Wunused-variable]
+jmemansi.c:41: warning: unused variable 'sizeofobject' [-Wunused-variable]
+jmemansi.c:55: warning: unused variable 'cinfo' [-Wunused-variable]
+jmemansi.c:61: warning: unused variable 'cinfo' [-Wunused-variable]
+jmemansi.c:61: warning: unused variable 'sizeofobject' [-Wunused-variable]
+jmemansi.c:80: warning: unused variable 'min_bytes_needed' [-Wunused-variable]
+jmemansi.c:80: warning: unused variable 'max_bytes_needed' [-Wunused-variable]
+jmemansi.c:122: warning: unused variable 'cinfo' [-Wunused-variable]
+jmemansi.c:140: warning: unused variable 'total_bytes_needed' [-Wunused-variable]
+jmemansi.c:157: warning: unused variable 'cinfo' [-Wunused-variable]
+jmemansi.c:163: warning: unused variable 'cinfo' [-Wunused-variable]
+rdppm.c:431: warning: unused variable 'cinfo' [-Wunused-variable]
+rdppm.c:431: warning: unused variable 'sinfo' [-Wunused-variable]
+rdtarga.c:472: warning: unused variable 'cinfo' [-Wunused-variable]
+rdtarga.c:472: warning: unused variable 'sinfo' [-Wunused-variable]
+rdbmp.c:411: warning: unused variable 'cinfo' [-Wunused-variable]
+rdbmp.c:411: warning: unused variable 'sinfo' [-Wunused-variable]
+wrppm.c:89: warning: unused variable 'cinfo' [-Wunused-variable]
+wrppm.c:89: warning: unused variable 'rows_supplied' [-Wunused-variable]
+wrppm.c:104: warning: unused variable 'cinfo' [-Wunused-variable]
+wrppm.c:104: warning: unused variable 'rows_supplied' [-Wunused-variable]
+wrppm.c:127: warning: unused variable 'rows_supplied' [-Wunused-variable]
+wrppm.c:152: warning: unused variable 'rows_supplied' [-Wunused-variable]
+wrgif.c:318: warning: unused variable 'rows_supplied' [-Wunused-variable]
+wrtarga.c:98: warning: unused variable 'rows_supplied' [-Wunused-variable]
+wrtarga.c:119: warning: unused variable 'rows_supplied' [-Wunused-variable]
+wrtarga.c:143: warning: unused variable 'rows_supplied' [-Wunused-variable]
+cjpeg.c:26: warning: "VERIMAG" redefined
+   26 | #define VERIMAG
+      | 
+<command-line>: note: this is the location of the previous definition
+wrbmp.c:70: warning: unused variable 'rows_supplied' [-Wunused-variable]
+wrbmp.c:105: warning: unused variable 'rows_supplied' [-Wunused-variable]
+wrbmp.c:141: warning: unused variable 'cinfo' [-Wunused-variable]
+wrbmp.c:141: warning: unused variable 'dinfo' [-Wunused-variable]
+jccoefct.c:340: warning: unused variable 'input_buf' [-Wunused-variable]
+jccolor.c:340: warning: unused variable 'cinfo' [-Wunused-variable]
+jcmarker.c:221: warning: unused variable 'cinfo' [-Wunused-variable]
+jcsample.c:74: warning: unused variable 'cinfo' [-Wunused-variable]
+jctrans.c:277: warning: unused variable 'input_buf' [-Wunused-variable]
+jdatasrc.c:168: warning: unused variable 'cinfo' [-Wunused-variable]
+jdcolor.c:292: warning: unused variable 'cinfo' [-Wunused-variable]
+jdcoefct.c:227: warning: unused variable 'cinfo' [-Wunused-variable]
+jdmerge.c:143: warning: unused variable 'in_row_groups_avail' [-Wunused-variable]
+jdmerge.c:192: warning: unused variable 'in_row_groups_avail' [-Wunused-variable]
+jdmerge.c:192: warning: unused variable 'out_rows_avail' [-Wunused-variable]
+jdpostct.c:157: warning: unused variable 'output_buf' [-Wunused-variable]
+jdpostct.c:157: warning: unused variable 'out_rows_avail' [-Wunused-variable]
+jdpostct.c:201: warning: unused variable 'input_buf' [-Wunused-variable]
+jdpostct.c:201: warning: unused variable 'in_row_group_ctr' [-Wunused-variable]
+jdpostct.c:201: warning: unused variable 'in_row_groups_avail' [-Wunused-variable]
+jdsample.c:88: warning: unused variable 'in_row_groups_avail' [-Wunused-variable]
+jdsample.c:156: warning: unused variable 'cinfo' [-Wunused-variable]
+jdsample.c:156: warning: unused variable 'compptr' [-Wunused-variable]
+jdsample.c:169: warning: unused variable 'cinfo' [-Wunused-variable]
+jdsample.c:169: warning: unused variable 'compptr' [-Wunused-variable]
+jdsample.c:169: warning: unused variable 'input_data' [-Wunused-variable]
+jdsample.c:232: warning: unused variable 'compptr' [-Wunused-variable]
+jdsample.c:260: warning: unused variable 'compptr' [-Wunused-variable]
+jquant1.c:244: warning: unused variable 'cinfo' [-Wunused-variable]
+jquant1.c:244: warning: unused variable 'ci' [-Wunused-variable]
+jquant1.c:258: warning: unused variable 'cinfo' [-Wunused-variable]
+jquant1.c:258: warning: unused variable 'ci' [-Wunused-variable]
+jquant1.c:740: warning: unused variable 'is_pre_scan' [-Wunused-variable]
+jquant1.c:797: warning: unused variable 'cinfo' [-Wunused-variable]
+jquant2.c:223: warning: unused variable 'output_buf' [-Wunused-variable]
+jquant2.c:1155: warning: unused variable 'cinfo' [-Wunused-variable]
+jmemansi.c:35: warning: unused variable 'cinfo' [-Wunused-variable]
+jmemansi.c:41: warning: unused variable 'cinfo' [-Wunused-variable]
+jmemansi.c:41: warning: unused variable 'sizeofobject' [-Wunused-variable]
+jmemansi.c:55: warning: unused variable 'cinfo' [-Wunused-variable]
+jmemansi.c:61: warning: unused variable 'cinfo' [-Wunused-variable]
+jmemansi.c:61: warning: unused variable 'sizeofobject' [-Wunused-variable]
+jmemansi.c:80: warning: unused variable 'min_bytes_needed' [-Wunused-variable]
+jmemansi.c:80: warning: unused variable 'max_bytes_needed' [-Wunused-variable]
+jmemansi.c:122: warning: unused variable 'cinfo' [-Wunused-variable]
+jmemansi.c:140: warning: unused variable 'total_bytes_needed' [-Wunused-variable]
+jmemansi.c:157: warning: unused variable 'cinfo' [-Wunused-variable]
+jmemansi.c:163: warning: unused variable 'cinfo' [-Wunused-variable]
+rdppm.c:431: warning: unused variable 'cinfo' [-Wunused-variable]
+rdppm.c:431: warning: unused variable 'sinfo' [-Wunused-variable]
+rdgif.c:30: warning: unused variable 'cinfo' [-Wunused-variable]
+rdtarga.c:472: warning: unused variable 'cinfo' [-Wunused-variable]
+rdtarga.c:472: warning: unused variable 'sinfo' [-Wunused-variable]
+rdbmp.c:411: warning: unused variable 'cinfo' [-Wunused-variable]
+rdbmp.c:411: warning: unused variable 'sinfo' [-Wunused-variable]
+wrppm.c:89: warning: unused variable 'cinfo' [-Wunused-variable]
+wrppm.c:89: warning: unused variable 'rows_supplied' [-Wunused-variable]
+wrppm.c:104: warning: unused variable 'cinfo' [-Wunused-variable]
+wrppm.c:104: warning: unused variable 'rows_supplied' [-Wunused-variable]
+wrppm.c:127: warning: unused variable 'rows_supplied' [-Wunused-variable]
+wrppm.c:152: warning: unused variable 'rows_supplied' [-Wunused-variable]
+wrgif.c:318: warning: unused variable 'rows_supplied' [-Wunused-variable]
+wrtarga.c:98: warning: unused variable 'rows_supplied' [-Wunused-variable]
+wrtarga.c:119: warning: unused variable 'rows_supplied' [-Wunused-variable]
+wrtarga.c:143: warning: unused variable 'rows_supplied' [-Wunused-variable]
+wrbmp.c:70: warning: unused variable 'rows_supplied' [-Wunused-variable]
+wrbmp.c:105: warning: unused variable 'rows_supplied' [-Wunused-variable]
+wrbmp.c:141: warning: unused variable 'cinfo' [-Wunused-variable]
+wrbmp.c:141: warning: unused variable 'dinfo' [-Wunused-variable]
+cjpeg.c:26: warning: "VERIMAG" redefined
+   26 | #define VERIMAG
+      | 
+<command-line>: note: this is the location of the previous definition
+jccolor.c:340: warning: unused variable 'cinfo' [-Wunused-variable]
+jccoefct.c:340: warning: unused variable 'input_buf' [-Wunused-variable]
+jcmarker.c:221: warning: unused variable 'cinfo' [-Wunused-variable]
+jctrans.c:277: warning: unused variable 'input_buf' [-Wunused-variable]
+jcsample.c:74: warning: unused variable 'cinfo' [-Wunused-variable]
+jcparam.c: error: In function jpeg_add_quant_table: simu_check has failed
+1 error detected.
+make: *** [../rules.mk:63: asm/jcparam.ccomp.all.s] Error 2
+make: *** Waiting for unfinished jobs....

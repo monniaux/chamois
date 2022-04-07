@@ -1,0 +1,66 @@
+########################## 1
+
+[BTL Liveness] [1 34 35 39 40 ]
+[BTL block 19 with inumb 19]
+  19: Bop: x19 = lowlong(x1)
+  18: Bop: x20 = 0
+  17: Bop: x25 = x19 + -2
+  16: Bop: x25 = x25 /s x20
+  15: Bload: x43 = int64[stack(8)]
+  14: Bcond: (x40 >lu x43) (prediction: none)
+  ifso = [
+    -1: Bgoto: 13
+  ]
+  ifnot = [
+    ??: Bnop None
+  ]
+  -1: Bgoto: 12
+
+
+########################## 2
+
+[BTL Liveness] [1 25 34 35 39 40 ]
+[BTL block 13 with inumb 13]
+  13: Bstore: int64[stack(8)] = x40
+  -1: Bgoto: 12
+
+[BTL Liveness] [1 34 35 39 40 ]
+[BTL block 19 with inumb 19]
+  19: Bop: x19 = lowlong(x1)
+  18: Bop: x20 = 0
+  17: Bop: x25 = x19 + -2
+  16: Bop: x44 = x25 /s x20
+  15: Bload: x43 = int64[stack(8)]
+  -1: Bop: x25 = x44
+  14: Bcond: (x40 >lu x43) (prediction: none)
+  ifso = [
+    -1: Bgoto: 13
+  ]
+  ifnot = [
+    ??: Bnop None
+  ]
+  -1: Bop: x25 = x44
+  -1: Bgoto: 12
+
+
+########################## 3
+
+[BTL Liveness] [1 25 34 35 36 37 39 40 ]
+
+[BTL Liveness] [1 34 35 39 40 ]
+[BTL block 19 with inumb 19]
+  19: Bop: x19 = lowlong(x1)
+  18: Bop: x20 = 0
+  17: Bop: x25 = x19 + -2
+  15: Bload: x43 = int64[stack(8)]
+  16: Bop: x44 = x25 /s x20
+  14: Bcond: (x40 >lu x43) (prediction: none)
+  ifso = [
+    -1: Bgoto: 13
+  ]
+  ifnot = [
+    ??: Bnop None
+  ]
+  -1: Bop: x25 = x44
+  -1: Bop: x25 = x44
+  -1: Bgoto: 12

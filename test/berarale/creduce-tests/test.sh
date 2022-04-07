@@ -1,4 +1,4 @@
 #!/bin/sh
 
-/home/berarale/CompCert-DIR/CompCert/ccomp -I /home/berarale/CompCert-DIR/CompCert/test/c -S -static sha1.compcert.c 2> file
-cat ./file | grep "unsupported Bcond"
+ccomp /home/berarale/CompCert-DIR/CompCert/test/berarale/creduce-tests/jpeg-6b/jcparam.c -freg-renaming 2> file
+cat file | grep "failed"
