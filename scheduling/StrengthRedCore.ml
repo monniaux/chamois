@@ -88,6 +88,8 @@ let constants : (rid, operation) Hashtbl.t = Hashtbl.create 100
 (** Maps candidates kind to candidate type (cand_t) *)
 let candidates : (cand_kind, cand_t) Hashtbl.t = Hashtbl.create 100
 
+let transp : (bool PTree.t) ref = ref PTree.empty
+
 let is_SR = ref true
 
 let is_SR_candidate = function

@@ -18,8 +18,7 @@ let get_join_points code entry =
   let rec traverse pc =
     let ipc = p2id pc in
     if Bitv.get reached ipc then (
-      if not (Bitv.get reached_twice ipc) then
-        Bitv.set reached_twice ipc true)
+      if not (Bitv.get reached_twice ipc) then Bitv.set reached_twice ipc true)
     else (
       Bitv.set reached ipc true;
       traverse_succs (successors_instr @@ get_some @@ PTree.get pc code))
@@ -109,9 +108,11 @@ let translate_inst (iinfo : BTL.inst_info) inst is_final =
   in
   if is_final then encaps_final btli !osucc else btli
 
-let translate_function code entry join_points liveness mk_basic_blks =
+let translate_function code entry join_points liveness mk_basicblocks =
   let reached = Bitv.create (List.length (PTree.elements code)) false in
   let btl_code = ref PTree.empty in
+  let preds = ref PTree.empty in
+  preds := PTree.set entry [] !preds;
   let rec build_btl_tree e =
     if Bitv.get reached (p2id e) then ()
     else (
@@ -119,26 +120,41 @@ let translate_function code entry join_points liveness mk_basic_blks =
       let next_nodes = ref [] in
       let last = ref None in
       let rec build_btl_block n =
+        let add_pred_for succs =
+          List.iter
+            (fun s ->
+              let lpreds =
+                match PTree.get s !preds with
+                | Some lpreds -> lpreds
+                | None -> []
+              in
+              preds := PTree.set s (e :: lpreds) !preds)
+            succs
+        in
+        let end_basic_block inst iinfo succs =
+          last := Some inst;
+          next_nodes := succs @ !next_nodes;
+          add_pred_for succs;
+          translate_inst iinfo inst true
+        in
         let inst = get_some @@ PTree.get n code in
         let psucc = predicted_successor inst in
         let iinfo = mk_iinfo (p2i n) None in
         let succ =
           match psucc with
-          | Some ps ->
-              if Bitv.get join_points (p2id ps) then None else Some ps
+          | Some ps -> if Bitv.get join_points (p2id ps) then None else Some ps
           | None -> None
         in
         match succ with
         | Some s -> (
             match inst with
             | Icond (cond, lr, ifso, ifnot, info) ->
-                if mk_basic_blks then (
-                  last := Some inst;
-                  next_nodes := ifso :: ifnot :: !next_nodes;
-                  translate_inst iinfo inst true)
+                if mk_basicblocks then
+                  end_basic_block inst iinfo [ ifso; ifnot ]
                 else (
                   assert (s = ifnot);
-                  next_nodes := !next_nodes @ non_predicted_successors inst psucc;
+                  next_nodes :=
+                    !next_nodes @ non_predicted_successors inst psucc;
                   iinfo.opt_info <- info;
                   Bseq
                     ( Bcond
@@ -149,25 +165,22 @@ let translate_function code entry join_points liveness mk_basic_blks =
                           iinfo ),
                       build_btl_block s ))
             | _ -> Bseq (translate_inst iinfo inst false, build_btl_block s))
-        | None ->
-            debug "BLOCK END.\n";
-            next_nodes := !next_nodes @ successors_instr inst;
-            last := Some inst;
-            translate_inst iinfo inst true
+        | None -> end_basic_block inst iinfo (successors_instr inst)
       in
       let ib = build_btl_block e in
       let succs = !next_nodes in
 
       let inputs = get_some @@ PTree.get e liveness in
       let soutput = get_outputs liveness e (get_some @@ !last) in
+      let ib_succs = successors_instr (get_some @@ !last) in
 
-      let bi = mk_binfo (p2i e) soutput in
+      let bi = mk_binfo (p2i e) soutput ib_succs in
       let ibf = { entry = ib; input_regs = inputs; binfo = bi } in
       btl_code := PTree.set e ibf !btl_code;
       List.iter build_btl_tree succs)
   in
   build_btl_tree entry;
-  !btl_code
+  (!btl_code, !preds)
 
 let rtl2btl (f : RTL.coq_function) =
   let code = f.fn_code in
@@ -175,7 +188,7 @@ let rtl2btl (f : RTL.coq_function) =
   let join_points = get_join_points code entry in
   let liveness = analyze_liveness f in
   let typing = get_ok @@ RTLtyping.type_function f in
-  let btl = translate_function code entry join_points liveness true in
+  let btl, preds = translate_function code entry join_points liveness true in
   let dm = PTree.map (fun n i -> n) btl in
   (*debug_flag := true;*)
   debug "Entry %d\n" (p2i entry);
@@ -187,4 +200,4 @@ let rtl2btl (f : RTL.coq_function) =
   print_ptree print_pint dm;
   debug "\n";
   (*debug_flag := false;*)
-  (((btl, entry), mk_finfo typing liveness code), dm)
+  (((btl, entry), mk_finfo typing liveness code preds), dm)
