@@ -1,2 +1,0 @@
-#!/bin/sh
-exec  -Eprecision=100 "$@"
