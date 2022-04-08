@@ -60,18 +60,6 @@ let get_freg n ibf btl =
         let args' = change_args args in
         Bstore (chunk, addr, args', i2p (get_reg (p2i src)), iinfo)
     | Bcond (cond, args, ifso, ifnot, iinfo) ->
-        (*let ifso_lives =
-          match ifso with
-          | BF (Bgoto succ, _) -> (get_some @@ PTree.get succ btl).input_regs
-          | _ -> Regset.empty in
-        let ifnot_lives =
-          match ifnot with
-          | BF (Bgoto succ, _) -> (get_some @@ PTree.get succ btl).input_regs
-          | _ -> Regset.empty in
-        let args' = change_args args in
-        let lives = Regset.elements (Regset.union ifso_lives ifnot_lives) in
-        let ib' = Bcond (cond, args', ifso, ifnot, iinfo) in
-        restore_block lives ib'*)
         let args' = change_args args in
         let ifso' = traverse_rec ifso in
         let ifnot' = traverse_rec ifnot in

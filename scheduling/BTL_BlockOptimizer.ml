@@ -20,12 +20,8 @@ let flatten_blk_basics ibf =
     | BF (_, _) ->
         last := Some ib;
         []
-    | Bseq ((Bcond (_, _, _, _, iinfo) as ib1), ib2) -> (
-        match iinfo.opt_info with
-        | Some _ -> [ ib1 ] @ traverse_blk ib2
-        | None ->
-            last := Some ib;
-            [])
+    | Bseq ((Bcond (_, _, _, _, iinfo) as ib1), ib2) ->
+        [ ib1 ] @ traverse_blk ib2
     | Bseq (ib1, ib2) -> traverse_blk ib1 @ traverse_blk ib2
     | _ -> [ ib ]
   in

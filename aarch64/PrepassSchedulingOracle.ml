@@ -132,12 +132,10 @@ let build_constraints_and_resources (opweights : opweights) seqa btl =
           add_input_regs i lr;
           add_input_reg i src;
           add_output_mem i
-      | Bcond (cond, lr, BF (Bgoto s, _), ibnot, _) ->
+      | Bcond (cond, lr, ibso, ibnot, _) ->
           set_branch i;
           add_input_mem i;
           add_input_regs i lr
-      | Bcond (_, _, _, _, _) ->
-          failwith "build_constraints_and_resources: invalid Bcond"
       | BF (Bcall (signature, ef, lr, rd, _), _) ->
           set_branch i;
           (match ef with
