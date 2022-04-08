@@ -29,6 +29,7 @@
 /clightgen.byte
 /tools/ndfun
 /tools/modorder
+/tools/gappa
 /Makefile.config
 /.merlin
 /_CoqProject
