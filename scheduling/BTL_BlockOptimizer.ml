@@ -353,4 +353,9 @@ let btl_block_oracles f =
   let btl = f.fn_code in
   let elts = PTree.elements btl in
   find_last_reg elts;
-  do_schedule btl f.fn_info elts
+  let ((btl', fi), gm) = do_schedule btl f.fn_info elts in
+  (*debug_flag := true;*)
+  print_btl_code stderr btl;
+  print_btl_code stderr btl';
+  (*debug_flag := false;*)
+  ((btl', fi), gm)

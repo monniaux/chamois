@@ -188,7 +188,7 @@ let rtl2btl (f : RTL.coq_function) =
   let join_points = get_join_points code entry in
   let liveness = analyze_liveness f in
   let typing = get_ok @@ RTLtyping.type_function f in
-  let btl, preds = translate_function code entry join_points liveness true in
+  let btl, preds = translate_function code entry join_points liveness false in
   let dm = PTree.map (fun n i -> n) btl in
   (*debug_flag := true;*)
   debug "Entry %d\n" (p2i entry);
