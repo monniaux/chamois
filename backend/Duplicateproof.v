@@ -477,11 +477,11 @@ Proof.
     eapply dupmap_correct in H as IMI; eauto;
     destruct IMI as (i' & FNC & MI); inv MI;
     discriminate_dm; eexists; split; eauto.
-    + apply plus_one. eapply exec_Istore; eauto.
+    + apply plus_one. eapply exec_Istore; eauto;
       erewrite eval_addressing_preserved; eauto.
     + eapply plus_two.
       eapply exec_Inop; eauto.
-      eapply exec_Istore; eauto.
+      eapply exec_Istore; eauto;
       erewrite eval_addressing_preserved; eauto.
       eauto.
 (* Icall *)
