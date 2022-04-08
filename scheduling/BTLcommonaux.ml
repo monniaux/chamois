@@ -34,6 +34,8 @@ let mk_binfo _bnumb _s_output_regs _bb_successors =
 let mk_finfo _typing _liveness _fn_rtl_code _predecessors =
   { typing = _typing; liveness = _liveness; fn_rtl_code = _fn_rtl_code; predecessors = _predecessors }
 
+let pget p t = get_some @@ PTree.get p t
+
 let reset_visited_ibf btl =
   PTree.map
     (fun n ibf ->
@@ -44,9 +46,10 @@ let reset_visited_ibf btl =
 let apply_over_function btl tf =
   List.iter
     (fun (n, ibf) ->
-      let ib = ibf.entry in
-      tf n ib)
+      tf n ibf)
     (PTree.elements btl)
+
+let tf_ibf_ib f n ibf = f n ibf.entry
 
 let rec reset_visited_ib_rec pc = function
   | Bseq (ib1, ib2) ->
@@ -81,7 +84,7 @@ let jump_visit = function
 type inumb_or_succ = Inumb of int | Succ of P.t
 
 let rec get_inumb_or_succ = function
-  | BF (Bgoto s, _) -> Succ s (*get_inumb_or_succ btl ((get_some @@ PTree.get s btl).entry)*)
+  | BF (Bgoto s, _) -> Succ s
   | BF (_, iinfo)
   | Bnop (Some iinfo)
   | Bop (_, _, _, iinfo)
@@ -96,9 +99,9 @@ let rec get_inumb_follow btl ib =
   let ios = get_inumb_or_succ ib in
   match ios with
   | Inumb i -> i
-  | Succ s -> get_inumb_follow btl (get_some @@ PTree.get s btl).entry
+  | Succ s -> get_inumb_follow btl (pget s btl).entry
 
-let get_inumb_follow_succ btl s = get_inumb_follow btl (get_some @@ PTree.get s btl).entry
+let get_inumb_follow_succ btl s = get_inumb_follow btl (pget s btl).entry
 
 let get_liveins = function
   | BF (_, iinfo)

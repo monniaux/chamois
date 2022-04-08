@@ -1,5 +1,4 @@
 open Op
-open HashedSet
 open RTLcommonaux
 open Printf
 open DebugPrint
@@ -8,6 +7,13 @@ open Maps
 open PrintOp
 
 (** #Types *)
+
+(** Ordered set of positives for worklist efficiency *)
+module OrdPS = Set.Make (struct
+  let compare = P.compare
+
+  type t = P.t
+end)
 
 type inj_size = InjInt | InjLong
 
@@ -69,7 +75,7 @@ type cand_kind =
 
 (** Kind of candidates for CM/SR (only multiplication with two operands for now) *)
 
-type cand_t = { mutable lhs_s : PSet.t; state : df_predicates }
+type cand_t = { mutable lhs_s : OrdPS.t; state : df_predicates }
 (** A candidate is a struct with
  * - the bitvector predicates in [state]
  * - a set of nodes where the operation occurs in [lhs_s] *)
@@ -80,7 +86,7 @@ type extd_bb_predicates = { mutable entries : Bitv.t; mutable exits : Bitv.t }
 (** #Tools for managing variables and predicates *)
 
 (** Maps loop headers to positive sets of variables *)
-let loop_vars : (P.t, PSet.t) Hashtbl.t = Hashtbl.create 100
+let loop_vars : (P.t, OrdPS.t) Hashtbl.t = Hashtbl.create 100
 
 (** Maps rid/Const type to immediate constant operation *)
 let constants : (rid, operation) Hashtbl.t = Hashtbl.create 100
@@ -98,7 +104,7 @@ let is_SR_candidate = function
 
 (** Initialize loop_vars table with empty sets *)
 let init_loop_tbls lil =
-  List.iter (fun (h, _) -> Hashtbl.replace loop_vars h PSet.empty) lil
+  List.iter (fun (h, _) -> Hashtbl.replace loop_vars h OrdPS.empty) lil
 
 (** This helps in transfer functions to differenciate CM and SR predicates *)
 let is_SR_predicate = function
@@ -149,15 +155,15 @@ let mk_extd_bb_predicates card =
 (** Initialize a new candidate appearing at node [pc] with default predicate
  * values *)
 let mk_cand pc =
-  let pset = PSet.empty in
-  { lhs_s = PSet.add pc pset; state = mk_def_df_predicates () }
+  let pset = OrdPS.empty in
+  { lhs_s = OrdPS.add pc pset; state = mk_def_df_predicates () }
 
 (** Build a rid for a variable or constant *)
 let cand_of_var p = function true -> Var p | false -> Const p
 
 (** This checks if node pc is in the candidate lhs set.
  * It corresponds to the "Used" predicate in analysis. *)
-let is_cand_node pc cand = PSet.contains cand.lhs_s pc
+let is_cand_node pc cand = Option.is_some (OrdPS.find_opt pc cand.lhs_s)
 
 (** Read and write a selected predicate in [cand] *)
 let get_predicate_cand cand = function
@@ -206,9 +212,9 @@ let set_predicate_cand cand bv = function
 
 (** #Debugging functions*)
 
-let print_pset pp ps =
+let print_ordpset pp ps =
   if !debug_flag then
-    List.iter (fun p -> fprintf pp "%d " (p2i p)) (PSet.elements ps)
+    List.iter (fun p -> fprintf pp "%d " (p2i p)) (OrdPS.elements ps)
 
 let print_rid pp = function
   | Const p -> fprintf pp "Const %d " (p2i p)
@@ -221,21 +227,21 @@ let print_cand ckind cand =
         debug "[Mult2] %a (n=[%a], %a * %a) / "
           (print_operation PrintRTL.reg)
           (op, [ get_rid_id c1; get_rid_id c2 ])
-          print_pset cand.lhs_s print_rid c1 print_rid c2
+          print_ordpset cand.lhs_s print_rid c1 print_rid c2
     | Any2 (op, c1, c2) ->
         debug "[Any2] %a (n=[%a], %a * %a) / "
           (print_operation PrintRTL.reg)
           (op, [ get_rid_id c1; get_rid_id c2 ])
-          print_pset cand.lhs_s print_rid c1 print_rid c2
+          print_ordpset cand.lhs_s print_rid c1 print_rid c2
     | Any1 (op, c) ->
         debug "[Any1] %a (n=[%a], %a) / "
           (print_operation PrintRTL.reg)
           (op, [ get_rid_id c ])
-          print_pset cand.lhs_s print_rid c
+          print_ordpset cand.lhs_s print_rid c
     | Any0 op ->
         debug "[Any0] %a (n=[%a]) / "
           (print_operation PrintRTL.reg)
-          (op, []) print_pset cand.lhs_s
+          (op, []) print_ordpset cand.lhs_s
 
 let print_predicates code mtf check_res =
   if !debug_flag then
@@ -254,7 +260,7 @@ let print_predicates code mtf check_res =
           ref
             (List.map
                (fun (n, _) ->
-                 let index = p2id n in
+                 let index = p2i n in
                  (mtf (p2i n), index))
                (PTree.elements code))
         in
@@ -304,7 +310,7 @@ let print_loop_vars () =
     Hashtbl.iter
       (fun k v ->
         debug "for loop %d: " (p2i k);
-        List.iter (fun p -> debug "%d " (p2i p)) (PSet.elements v);
+        List.iter (fun p -> debug "%d " (p2i p)) (OrdPS.elements v);
         debug "\n")
       loop_vars
 

@@ -50,7 +50,6 @@ let non_predicted_successors i = function
   | None -> successors_instr i
   | Some ps -> List.filter (fun s -> s != ps) (successors_instr i)
 
-(** Form a list containing both sources and destination regs of an instruction *)
 let change_successor old_s new_s = function
   | Inop _ -> Inop new_s
   | Iop (op, args, dst, _) -> Iop (op, args, dst, new_s)
@@ -71,6 +70,7 @@ let change_successor old_s new_s = function
 
 let get_regindent = function Coq_inr _ -> [] | Coq_inl r -> [ r ]
 
+(** Form a list containing both sources and destination regs of an instruction *)
 let get_regs_inst = function
   | Inop _ -> []
   | Iop (_, args, dest, _) -> dest :: args

@@ -5,15 +5,15 @@ open BTLcommonaux
 open BTLtypes
 
 let recompute_inumbs btl entry =
-  apply_over_function btl reset_visited_ib_rec;
-  let last_used = ref 0 and ibf = get_some @@ PTree.get entry btl in
+  let last_used = ref 0 and ibf = pget entry btl in
+  apply_over_function btl (tf_ibf_ib reset_visited_ib_rec);
   let ipos () =
     last_used := !last_used + 1;
     !last_used
   in
   let rec walk ib k =
     let final_case succ =
-      let ib' = (get_some @@ PTree.get succ btl).entry in
+      let ib' = (pget succ btl).entry in
       walk ib' None
     in
     if jump_visit ib then ()
@@ -63,7 +63,7 @@ let recompute_inumbs btl entry =
 let recompute_inumbs btl entry =
   apply_over_function btl reset_visited_ib_rec;
   let last_used = ref 0 in
-  let ibf = get_some @@ PTree.get entry btl in
+  let ibf = pget entry btl in
   let ipos () =
     last_used := !last_used + 1;
     !last_used
@@ -82,16 +82,16 @@ let recompute_inumbs btl entry =
     else
       match ib with
       | BF (Bcall (_, _, _, _, s), iinfo) | BF (Bbuiltin (_, _, _, s), iinfo) ->
-          let ib' = (get_some @@ PTree.get s btl).entry in
+          let ib' = (pget s btl).entry in
           walk ib' None;
           iinfo.inumb <- ipos ()
       | BF (Bgoto s, _) ->
-          let ib' = (get_some @@ PTree.get s btl).entry in
+          let ib' = (pget s btl).entry in
           walk ib' None
       | BF (Bjumptable (_, tbl), iinfo) ->
           List.iter
             (fun s ->
-              let ib' = (get_some @@ PTree.get s btl).entry in
+              let ib' = (pget s btl).entry in
               walk ib' None)
             tbl;
           iinfo.inumb <- ipos ()
@@ -111,7 +111,7 @@ let recompute_inumbs btl entry =
       | Bseq (ib1, ib2) -> walk ib1 (Some ib2)
       | Bcond (_, _, BF (Bgoto s1, iinfoL), Bnop None, iinfoF) ->
           iinfoL.visited <- true;
-          let ib1 = get_some @@ PTree.get s1 btl in
+          let ib1 = pget s1 btl in
           let ib2 = get_some @@ k in
           walk_smallest_child (p2i s1) (get_inumb_or_next ib2) ib1.entry ib2;
           iinfoF.inumb <- ipos ()
@@ -125,7 +125,7 @@ let regenerate_btl_tree btl entry =
   let new_entry = ref entry in
   let rec renumber_iblock ib =
     let get_new_succ s =
-      let sentry = get_some @@ PTree.get s btl in
+      let sentry = pget s btl in
       i2p (get_inumb_follow btl sentry.entry)
     in
     match ib with
