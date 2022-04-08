@@ -12,7 +12,6 @@ module RM = Map.Make (Int)
 let get_freg n ibf btl =
   if not !Clflags.option_reg_renaming then btl else
   let m = ref RM.empty in
-  let reg = BTLcommonaux.reg in
   let get_reg r =
     match RM.find_opt r !m with
     | Some r' -> r'

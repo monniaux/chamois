@@ -1,4 +1,5 @@
 open Registers
+open Maps
 
 type inst_info = {
   mutable inumb : int;
@@ -20,7 +21,7 @@ type block_info = {
   mutable bnumb : int;
   mutable visited : bool;
   s_output_regs : Regset.t;
-  typing : RTLtyping.regenv;
+  bb_successors: Camlcoq.P.t list;
 }
 (** Struct attached to each BTL iblock_info type
  * bnumb: int representing the block id in the BTL CFG
@@ -28,4 +29,14 @@ type block_info = {
  * s_output_regs: set of output registers
  * typing: field transferring RTL typing information in BTL (used in regpres
  * scheduling)
+ *)
+
+type function_info = {
+  typing : RTLtyping.regenv;
+  liveness : Regset.t PTree.t;
+  fn_rtl_code : RTL.code;
+  predecessors : (Camlcoq.P.t list) PTree.t;
+}
+(** Struct attached to each BTL function
+ * fn_rtl_code: the original RTL code, that will be used by global optimizers
  *)

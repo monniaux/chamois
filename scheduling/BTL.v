@@ -35,6 +35,10 @@ Extract Constant inst_info => "BTLtypes.inst_info".
 Parameter block_info: Set.
 Extract Constant block_info => "BTLtypes.block_info".
 
+(* function_info is a ghost record to provide function information through oracles *)
+Parameter function_info: Set.
+Extract Constant function_info => "BTLtypes.function_info".
+
 (** final instructions (that stops block execution) *)
 Inductive final: Type :=
   | Bgoto (succ:exit) (** No operation -- just branch to [succ]. *)
@@ -106,6 +110,7 @@ Record function: Type := mkfunction {
   fn_code: code;
   fn_entrypoint: node;
   fn_gm: gluemap; (* map of Gluing invariants for the simulation test. Optional: may be empty *)
+  fn_info: function_info (* Ghost field used in oracles *)
 }.
 
 (** A function description comprises a control-flow graph (CFG) [fn_code]

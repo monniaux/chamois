@@ -275,7 +275,7 @@ let schedule_sequence seqa btl (live_regs_entry : Registers.Regset.t)
       let problem =
         define_problem opweights live_regs_entry typing reference seqa btl
       in
-      if !Clflags.option_debug_compcert > 7  then (
+      if !Clflags.option_debug_compcert > 7 then (
         print_sequence stdout seqa;
         print_problem stdout problem);
       match

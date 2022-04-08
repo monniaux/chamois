@@ -33,6 +33,7 @@ let flatten_blk_basics ibf =
   (Array.of_list ibl, !last)
 
 let is_a_cb = function Bcond _ -> true | _ -> false
+
 let is_a_load = function Bload _ -> true | _ -> false
 
 module SI = Set.Make (Int)
@@ -249,17 +250,17 @@ let get_live_regs_entry seqa ibf btl =
   debug_flag := false;
   ret
 
-let schedule_blk n ibf btl =
+let schedule_blk n ibf btl typing =
   if not !Clflags.option_fprepass then btl
   else
     let bseq, olast = flatten_blk_basics ibf in
     let seqa = Array.mapi (fun i inst -> (inst, get_liveins inst)) bseq in
     let live_regs_entry = get_live_regs_entry seqa ibf btl in
     let refcount =
-      reference_counting seqa ibf.binfo.s_output_regs ibf.binfo.typing
+      reference_counting seqa ibf.binfo.s_output_regs typing
     in
     match
-      schedule_sequence seqa btl live_regs_entry ibf.binfo.typing refcount
+      schedule_sequence seqa btl live_regs_entry typing refcount
     with
     | Some positions ->
         let new_ib = apply_schedule bseq olast positions in
@@ -324,7 +325,7 @@ let update_gluemap gm n ibf =
   let inv = { history = empty_csasv; glue = csi } in
   PTree.set n inv !gm
 
-let do_schedule btl elts =
+let do_schedule btl fi elts =
   let gluemap = ref PTree.empty in
   let rec do_schedule_rec btl = function
     | [] -> btl
@@ -337,7 +338,7 @@ let do_schedule btl elts =
         let ibf_exp = get_some @@ PTree.get n code_exp in
         let code_nt = turn_all_loads_nontrap n ibf_exp code_exp in
         let ibf_nt = get_some @@ PTree.get n code_nt in
-        let btl' = schedule_blk n ibf_nt code_nt in
+        let btl' = schedule_blk n ibf_nt code_nt fi.typing in
         (*debug_flag := true;*)
         print_btl_code stderr btl;
         print_btl_code stderr btl';
@@ -346,15 +347,10 @@ let do_schedule btl elts =
         do_schedule_rec btl' blks
   in
   let btl' = do_schedule_rec btl elts in
-  (btl', !gluemap)
+  ((btl', fi), !gluemap)
 
 let btl_block_oracles f =
   let btl = f.fn_code in
   let elts = PTree.elements btl in
   find_last_reg elts;
-  let (btl', gm) = do_schedule btl elts in
-  debug_flag := true;
-  print_btl_code stderr btl;
-  print_btl_code stderr btl';
-  debug_flag := false;
-  (btl', gm)
+  do_schedule btl f.fn_info elts
