@@ -229,7 +229,7 @@ Processing options:
   -flooprotate n  Duplicates the header (condition computation part) of innermost loops to perform a loop rotate [0]
                   Doesn't duplicate if the size of that header is strictly greater than n
   -fforward-moves   Forward moves after CSE
-  -freg-renaming    Register renaming [off]
+  -freg-renaming    Register renaming [on]
   -finline       Perform inlining of functions [on]
   -finline-functions-called-once Integrate functions only required by their
                  single caller [on]
