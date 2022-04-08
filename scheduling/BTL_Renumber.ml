@@ -3,9 +3,63 @@ open BTL
 open RTLcommonaux
 open BTLcommonaux
 open BTLtypes
-open DebugPrint
-open PrintBTL
 
+let recompute_inumbs btl entry =
+  apply_over_function btl reset_visited_ib_rec;
+  let last_used = ref 0 and ibf = get_some @@ PTree.get entry btl in
+  let ipos () =
+    last_used := !last_used + 1;
+    !last_used
+  in
+  let rec walk ib k =
+    let final_case succ =
+      let ib' = (get_some @@ PTree.get succ btl).entry in
+      walk ib' None
+    in
+    if jump_visit ib then ()
+    else
+      match ib with
+      | Bseq (ib1, ib2) -> walk ib1 (Some ib2)
+      | Bnop None ->
+          failwith
+            "recompute_inumbs: Bnop None can only be in the right child of \
+             Bcond"
+      | Bnop (Some iinfo)
+      | Bop (_, _, _, iinfo)
+      | Bload (_, _, _, _, _, iinfo)
+      | Bstore (_, _, _, _, iinfo) ->
+          let succ = get_some @@ k in
+          walk succ None;
+          iinfo.inumb <- ipos ()
+      | Bcond (_, _, ib1, Bnop None, iinfo) ->
+          let ios = get_inumb_or_succ ib1 and ib2 = get_some @@ k in
+          let s2 = get_inumb_follow btl ib2 in
+          let s1 =
+            match ios with
+            | Inumb i -> i
+            | Succ s -> get_inumb_follow_succ btl s
+          in
+          if s1 < s2 then (
+            walk ib1 None;
+            walk ib2 None)
+          else (
+            walk ib2 None;
+            walk ib1 None);
+          iinfo.inumb <- ipos ()
+      | Bcond (_, _, _, _, _) -> failwith "recompute_inumbs: unsupported Bcond"
+      | BF (Bcall (_, _, _, _, s), iinfo) | BF (Bbuiltin (_, _, _, s), iinfo) ->
+          final_case s;
+          iinfo.inumb <- ipos ()
+      | BF (Bgoto s, _) -> final_case s
+      | BF (Bjumptable (_, tbl), iinfo) ->
+          List.iter final_case tbl;
+          iinfo.inumb <- ipos ()
+      | BF (Btailcall (_, _, _), iinfo) | BF (Breturn _, iinfo) ->
+          iinfo.inumb <- ipos ()
+  in
+  walk ibf.entry None
+
+(*
 let recompute_inumbs btl entry =
   apply_over_function btl reset_visited_ib_rec;
   let last_used = ref 0 in
@@ -65,13 +119,14 @@ let recompute_inumbs btl entry =
   in
   walk ibf.entry None;
   btl
+   *)
 
 let regenerate_btl_tree btl entry =
   let new_entry = ref entry in
   let rec renumber_iblock ib =
     let get_new_succ s =
       let sentry = get_some @@ PTree.get s btl in
-      i2p (get_inumb_or_next sentry.entry)
+      i2p (get_inumb_follow btl sentry.entry)
     in
     match ib with
     | BF (Bcall (sign, fn, lr, rd, s), iinfo) ->
@@ -92,21 +147,21 @@ let regenerate_btl_tree btl entry =
     PTree.fold
       (fun ord_btl old_n old_ibf ->
         let ib = renumber_iblock old_ibf.entry in
-        let n = get_inumb_or_next ib in
+        let n = get_inumb_follow btl ib in
         let n_pos = i2p n in
-        let bi = mk_binfo n old_ibf.binfo.s_output_regs old_ibf.binfo.bb_successors in
+        let bi =
+          mk_binfo n old_ibf.binfo.s_output_regs old_ibf.binfo.bb_successors
+        in
         let ibf = { entry = ib; input_regs = old_ibf.input_regs; binfo = bi } in
         if old_n = entry then new_entry := n_pos;
         dm := PTree.set old_n n_pos !dm;
         PTree.set n_pos ibf ord_btl)
       btl PTree.empty
   in
-  debug "Renumbered BTL with new_entry=%d:\n" (p2i !new_entry);
-  print_btl_code stderr ord_btl;
   ((ord_btl, !new_entry), !dm)
 
 let renumber btl entry =
   (*debug_flag := true;*)
-  let btl' = recompute_inumbs btl entry in
-  (*debug_flag := false;*)
-  regenerate_btl_tree btl' entry
+  recompute_inumbs btl entry;
+  regenerate_btl_tree btl entry
+(*debug_flag := false;*)

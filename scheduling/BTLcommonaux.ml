@@ -1,3 +1,4 @@
+open Camlcoq
 open Maps
 open BTL
 open Registers
@@ -77,17 +78,27 @@ let jump_visit = function
   | Bseq (_, _) -> false
   | Bnop None -> true
 
-let rec get_inumb_or_next = function
-  | BF (Bgoto s, _) -> p2i s
+type inumb_or_succ = Inumb of int | Succ of P.t
+
+let rec get_inumb_or_succ = function
+  | BF (Bgoto s, _) -> Succ s (*get_inumb_or_succ btl ((get_some @@ PTree.get s btl).entry)*)
   | BF (_, iinfo)
   | Bnop (Some iinfo)
   | Bop (_, _, _, iinfo)
   | Bload (_, _, _, _, _, iinfo)
   | Bstore (_, _, _, _, iinfo)
   | Bcond (_, _, _, _, iinfo) ->
-      iinfo.inumb
-  | Bseq (ib1, _) -> get_inumb_or_next ib1
-  | _ -> failwith "get_inumb_or_next: Bnop None"
+      Inumb iinfo.inumb
+  | Bseq (ib1, _) -> get_inumb_or_succ ib1
+  | _ -> failwith "get_inumb_or_succ: Bnop None"
+
+let rec get_inumb_follow btl ib =
+  let ios = get_inumb_or_succ ib in
+  match ios with
+  | Inumb i -> i
+  | Succ s -> get_inumb_follow btl (get_some @@ PTree.get s btl).entry
+
+let get_inumb_follow_succ btl s = get_inumb_follow btl (get_some @@ PTree.get s btl).entry
 
 let get_liveins = function
   | BF (_, iinfo)
