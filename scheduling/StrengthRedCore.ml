@@ -15,9 +15,11 @@ module OrdPS = Set.Make (struct
   type t = P.t
 end)
 
+module IM = Map.Make (Int)
+
 type inj_size = InjInt | InjLong
 
-type rid = Const of BinNums.positive | Var of BinNums.positive
+type rid = Const of P.t | Var of P.t
 
 (** Type of register id *)
 
@@ -85,9 +87,6 @@ type extd_bb_predicates = { mutable entries : Bitv.t; mutable exits : Bitv.t }
 
 (** #Tools for managing variables and predicates *)
 
-(** Maps loop headers to positive sets of variables *)
-let loop_vars : (P.t, OrdPS.t) Hashtbl.t = Hashtbl.create 100
-
 (** Maps rid/Const type to immediate constant operation *)
 let constants : (rid, operation) Hashtbl.t = Hashtbl.create 100
 
@@ -101,10 +100,6 @@ let is_SR = ref true
 let is_SR_candidate = function
   | Any2 (_, _, _) | Any1 (_, _) | Any0 _ -> false
   | _ -> true
-
-(** Initialize loop_vars table with empty sets *)
-let init_loop_tbls lil =
-  List.iter (fun (h, _) -> Hashtbl.replace loop_vars h OrdPS.empty) lil
 
 (** This helps in transfer functions to differenciate CM and SR predicates *)
 let is_SR_predicate = function
@@ -304,15 +299,6 @@ let print_predicates code mtf check_res =
           !indexes;
         check_res cand)
       candidates
-
-let print_loop_vars () =
-  if !debug_flag then
-    Hashtbl.iter
-      (fun k v ->
-        debug "for loop %d: " (p2i k);
-        List.iter (fun p -> debug "%d " (p2i p)) (OrdPS.elements v);
-        debug "\n")
-      loop_vars
 
 let print_constants () =
   if !debug_flag then
