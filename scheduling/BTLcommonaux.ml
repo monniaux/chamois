@@ -31,6 +31,21 @@ let mk_binfo _bnumb _s_output_regs _bb_successors =
     bb_successors = _bb_successors;
   }
 
+let def_binfo () =
+  {
+    bnumb = undef_node;
+    visited = false;
+    s_output_regs = Regset.empty;
+    bb_successors = [];
+  }
+
+let mk_ibinfo _entry _input_regs _binfo =
+  {
+    entry = _entry;
+    input_regs = _input_regs;
+    binfo = _binfo;
+  }
+
 let mk_finfo _typing _liveness _fn_rtl_code _predecessors =
   { typing = _typing; liveness = _liveness; fn_rtl_code = _fn_rtl_code; predecessors = _predecessors }
 

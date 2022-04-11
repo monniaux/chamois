@@ -95,7 +95,7 @@ Coercion BF: final >-> Funclass.
         - the same trick appears for all "basic" instructions and [Icond].
 *)
 
-Record iblock_info := { 
+Record iblock_info := mk_ibinfo { 
   entry: iblock;
   input_regs: Regset.t; (* extra liveness information for BTL functional semantics *)
   binfo: block_info (* Ghost field used in oracles *)
@@ -204,7 +204,7 @@ Local Hint Constructors has_loaded: core.
 (** internal big-step execution of one iblock *)
 Inductive iblock_istep sp: regset -> mem -> iblock -> regset -> mem -> option final -> Prop :=
   | exec_final rs m fin iinfo: iblock_istep sp rs m (BF fin iinfo) rs m (Some fin)
-| exec_nop rs m oiinfo: iblock_istep sp rs m (Bnop oiinfo) rs m None
+  | exec_nop rs m oiinfo: iblock_istep sp rs m (Bnop oiinfo) rs m None
   | exec_op rs m op args res v iinfo
      (EVAL: eval_operation ge sp op rs##args m = Some v)
      : iblock_istep sp rs m (Bop op args res iinfo) (rs#res <- v) m None
