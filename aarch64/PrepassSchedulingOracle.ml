@@ -109,6 +109,19 @@ let build_constraints_and_resources (opweights : opweights) seqa btl =
       (fun rsc latency -> if latency >= 0 then last_non_pipelined_op.(rsc) <- i)
       resources
   in
+  let rec traverse_ibso ib i =
+    match ib with
+    | Bop (op, lr, rd, _) ->
+        add_non_pipelined_resources i
+          (opweights.non_pipelined_resources_of_op op (List.length lr));
+        if Op.is_trapping_op op then irreversible_action i;
+        add_input_regs i lr;
+        add_output_reg i (opweights.latency_of_op op (List.length lr)) rd
+    | Bseq (ib1, ib2) ->
+        traverse_ibso ib1 i;
+        traverse_ibso ib2 i
+    | _ -> ()
+  in
   Array.iteri
     (fun i (inst, other_uses) ->
       List.iter (fun use -> add_input_reg i use) (Regset.elements other_uses);
@@ -134,6 +147,7 @@ let build_constraints_and_resources (opweights : opweights) seqa btl =
           add_output_mem i
       | Bcond (cond, lr, ibso, ibnot, _) ->
           set_branch i;
+          traverse_ibso ibso i;
           add_input_mem i;
           add_input_regs i lr
       | BF (Bcall (signature, ef, lr, rd, _), _) ->

@@ -20,8 +20,6 @@ let flatten_blk_basics ibf =
     | BF (_, _) ->
         last := Some ib;
         []
-    | Bseq ((Bcond (_, _, _, _, iinfo) as ib1), ib2) ->
-        [ ib1 ] @ traverse_blk ib2
     | Bseq (ib1, ib2) -> traverse_blk ib1 @ traverse_blk ib2
     | _ -> [ ib ]
   in
@@ -93,7 +91,7 @@ let apply_schedule bseq olast positions =
  ** [(r,(t, n)], where [r] is a pseudo-register (Registers.reg),
  ** [t] is its class (according to [typing]), and [n] the number of
  ** times it's referenced as an argument in instructions of [seqa] ;
- ** and an arrray containg the list of regs referenced by each
+ ** and an array containing the list of regs referenced by each
  ** instruction, with a boolean to know whether it's as arg or dest *)
 let reference_counting (seqa : (iblock * Regset.t) array) (out_regs : Regset.t)
     (typing : RTLtyping.regenv) :
@@ -113,13 +111,23 @@ let reference_counting (seqa : (iblock * Regset.t) array) (out_regs : Regset.t)
     | None -> Hashtbl.add retl reg (Machregsaux.class_of_type (typing reg), 1)
   in
   let map_true = List.map (fun r -> (r, true)) in
+  let rec traverse_ibso ib i =
+    match ib with
+    | Bop (_, args, dest, _) | Bload (_, _, _, args, dest, _) ->
+          List.iter add_reg args;
+          retr.(i) <- (dest, false) :: map_true args
+    | Bseq (ib1, ib2) ->
+        traverse_ibso ib1 i;
+        traverse_ibso ib2 i
+    | _ -> ()
+  in
   Array.iteri
     (fun i (ins, _) ->
       match ins with
       | Bop (_, args, dest, _) | Bload (_, _, _, args, dest, _) ->
           List.iter add_reg args;
           retr.(i) <- (dest, false) :: map_true args
-      | Bcond (_, args, _, _, _) ->
+      | Bcond (_, args, ibso, _, _) ->
           List.iter add_reg args;
           retr.(i) <- map_true args
       | Bstore (_, _, args, src, _) ->
@@ -350,8 +358,8 @@ let btl_block_oracles f =
   let elts = PTree.elements btl in
   find_last_reg elts;
   let ((btl', fi), gm) = do_schedule btl f.fn_info elts in
-  (*debug_flag := true;*)
+  debug_flag := true;
   print_btl_code stderr btl;
   print_btl_code stderr btl';
-  (*debug_flag := false;*)
+  debug_flag := false;
   ((btl', fi), gm)
