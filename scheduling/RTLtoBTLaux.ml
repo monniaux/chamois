@@ -7,7 +7,6 @@ open DebugPrint
 open BTLtypes
 open BTLcommonaux
 open Registers
-open BTL_Liveness
 
 (* adapted from Linearizeaux.get_join_points *)
 let get_join_points code entry =
@@ -70,7 +69,7 @@ let no_join_point_successor join_points = function
   | Some ps -> if Bitv.get join_points (p2id ps) then None else Some ps
   | None -> None
 
-let translate_function code entry join_points liveness mk_basicblocks =
+let translate_function code entry join_points mk_basicblocks =
   let clen = List.length (PTree.elements code) in
   let reached = Bitv.create clen false
   and btl_code = ref PTree.empty
@@ -125,10 +124,8 @@ let translate_function code entry join_points liveness mk_basicblocks =
         | None -> end_block inst iinfo (successors_instr inst)
       in
       let ib = build_btl_block e
-      and inputs = if mk_basicblocks then Regset.empty else pget e liveness
-      and soutput =
-        if mk_basicblocks then Regset.empty
-        else get_outputs liveness e !last_succs
+      and inputs = Regset.empty
+      and soutput = Regset.empty
       in
       let ibf = mk_binfo (p2i e) inputs soutput !last_succs |> mk_ibinfo ib in
       btl_code := PTree.set e ibf !btl_code;
@@ -139,14 +136,14 @@ let translate_function code entry join_points liveness mk_basicblocks =
 
 let rtl2btl (f : RTL.coq_function) =
   (* Prefered execution order :
-   * 1. RTLtoBTL in basicblocks mode
+   * 1. RTLtoBTL in basicblocks mode (we also compute the predecessors map)
    * 2. Synthetic nodes insertion
-   * 3. Liveness analysis
-   * 4. Superblocks contruction *)
+   * 3. Liveness analysis (in BTL_BlockOptimizer)
+   * 4. Superblocks contruction TODO *)
   let code = f.RTL.fn_code and entry = f.fn_entrypoint in
   let join_points = get_join_points code entry
   and typing = get_ok @@ RTLtyping.type_function f in
-  let btl, preds = translate_function code entry join_points PTree.empty true in
+  let btl, preds = translate_function code entry join_points true in
   let dm = PTree.map (fun n i -> n) btl in
   debug "Entry %d\n" (p2i entry);
   debug "RTL Code: ";
