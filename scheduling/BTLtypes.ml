@@ -7,6 +7,7 @@ type inst_info = {
   mutable visited : bool;
   mutable liveins : Regset.t;
 }
+
 (** This struct is a ghost field attached to each BTL instruction
  * inumb: int field used for remembering the original numbering of CFG
  * opt_info: option bool used for various tests:
@@ -20,7 +21,8 @@ type inst_info = {
 type block_info = {
   mutable bnumb : int;
   mutable visited : bool;
-  s_output_regs : Regset.t;
+  mutable input_regs : Regset.t;
+  mutable s_output_regs : Regset.t;
   bb_successors: Camlcoq.P.t list;
 }
 (** Struct attached to each BTL iblock_info type
@@ -33,10 +35,8 @@ type block_info = {
 
 type function_info = {
   typing : RTLtyping.regenv;
-  liveness : Regset.t PTree.t;
-  fn_rtl_code : RTL.code;
+  mutable liveness : Regset.t PTree.t;
   predecessors : (Camlcoq.P.t list) PTree.t;
 }
 (** Struct attached to each BTL function
- * fn_rtl_code: the original RTL code, that will be used by global optimizers
  *)

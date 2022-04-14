@@ -108,9 +108,10 @@ let print_btl_code pp btl =
     List.iter
       (fun (n, ibf) ->
         fprintf pp "[BTL Liveness] ";
-        print_regset ibf.input_regs;
+        print_regset ibf.binfo.input_regs;
         fprintf pp "\n";
         fprintf pp "[BTL block %d with inumb %d]\n" (P.to_int n) ibf.binfo.bnumb;
+        fprintf pp "\n";
         print_iblock pp true "  " ibf.entry;
         fprintf pp "\n")
       (PTree.elements btl);

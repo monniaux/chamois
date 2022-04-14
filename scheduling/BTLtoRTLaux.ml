@@ -79,7 +79,7 @@ let btl2rtl (f : BTL.coq_function) =
   let rtl = translate_function btl' new_entry in
   (*debug "Entry %d\n" (p2i new_entry);*)
   debug "Ordered BTL Code:\n";
-  print_btl_code stderr btl;
+  print_btl_code stderr btl';
   debug "RTL Code: ";
   print_code rtl;
   debug "Dupmap:\n";

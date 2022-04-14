@@ -5,9 +5,13 @@ Require Import Errors.
 Definition ren_map_t: Type := PTree.t (node * option (node)).
 
 (** External oracle *)
-Axiom ren_synth_nodes: BTL.function -> (inst_info * block_info * ren_map_t).
+Axiom ren_synth_nodes: BTL.function -> ren_map_t.
+Axiom new_def_iinfo: unit -> inst_info.
+Axiom new_def_binfo: unit -> block_info.
 
 Extract Constant ren_synth_nodes => "BTL_SyntheticNodesaux.btl_ren_synth_nodes".
+Extract Constant new_def_iinfo => "BTLcommonaux.def_iinfo".
+Extract Constant new_def_binfo => "BTLcommonaux.def_binfo".
 
 Local Open Scope error_monad_scope.
 
@@ -73,53 +77,53 @@ Fixpoint change_ib_successors ren_map ib :=
 
 Definition rename_block_in_tree (ren_map: ren_map_t) cfg ibf pc :=
   do ib <- change_ib_successors ren_map (entry ibf);
-  let ibf' := mk_ibinfo ib (input_regs ibf) (binfo ibf) in
+  let ibf' := mk_ibinfo ib (binfo ibf) in
   OK (PTree.set pc ibf' cfg).
 
-Definition build_synth_nodes_block def_iinfo def_binfo
-  (ren_map: ren_map_t) cfg ibf n on :=
+Definition build_synth_nodes_block (ren_map: ren_map_t) cfg ibf n on :=
   match cfg!n with
   | None =>
       match on with
       | Some synth_node_succ =>
           match cfg!synth_node_succ with
           | None =>
-              let ib_s := Bseq (Bnop None) (BF (Bgoto synth_node_succ) def_iinfo) in
-              let ibf_s := mk_ibinfo ib_s Regset.empty def_binfo in
+              let ib_s := Bseq (Bnop (Some (new_def_iinfo())))
+                (BF (Bgoto synth_node_succ) (new_def_iinfo())) in
+              let ibf_s := mk_ibinfo ib_s (new_def_binfo()) in
               let cfg_s := PTree.set n ibf_s cfg in
               (*assertion (negb (Pos.eqb n synth_node_succ));*)
-              rename_block_in_tree ren_map cfg_s ibf synth_node_succ
+              (*rename_block_in_tree ren_map cfg_s ibf synth_node_succ*)
+              OK (PTree.set synth_node_succ ibf cfg_s)
           | Some _ => Error (msg "build_synth_nodes_block: naming conflict 1")
           end
       | None =>
-          rename_block_in_tree ren_map cfg ibf n
+          (*rename_block_in_tree ren_map cfg ibf n*)
+          OK (PTree.set n ibf cfg)
       end
   | Some _ => Error (msg "build_synth_nodes_block: naming conflict 2")
   end.
 
-Fixpoint build_synth_nodes_code_rec (l: list (node * (node * option (node))))
-  def_iinfo def_binfo ren_map c tc :=
+Fixpoint build_synth_nodes_code_rec (l: list (node * (node * option (node)))) ren_map c tc :=
   match l with
   | nil => OK tc
   | (pc, (n, on)) :: l =>
       match c!pc with
       | Some ibf =>
-          do tc <- build_synth_nodes_block def_iinfo def_binfo ren_map tc ibf n on;
-          build_synth_nodes_code_rec l def_iinfo def_binfo ren_map c tc
+          do tc <- build_synth_nodes_block ren_map tc ibf n on;
+          build_synth_nodes_code_rec l ren_map c tc
       | None => Error (msg "build_synth_node_code: entry")
       end
   end.
 
-Definition build_synth_nodes_f def_iinfo def_binfo ren_map f :=
+Definition build_synth_nodes_f ren_map f :=
   (*do tc <- PTree.fold (fun tc ibf ren_or_nop => PTree.empty _) ren_map (PTree.empty iblock_info);*)
-  do tc <- build_synth_nodes_code_rec (PTree.elements ren_map) def_iinfo def_binfo ren_map
+  do tc <- build_synth_nodes_code_rec (PTree.elements ren_map) ren_map
     (fn_code f) (PTree.empty iblock_info);
   OK (BTL.mkfunction (fn_sig f) (fn_params f) (fn_stacksize f) tc (fn_entrypoint f) (fn_gm f) (fn_info f)).
 
 Definition transf_function (f: BTL.function) :=
-  let (iibi, ren_map) := ren_synth_nodes f in
-  let (def_iinfo, def_binfo) := iibi in
-  build_synth_nodes_f def_iinfo def_binfo ren_map f.
+  let ren_map := ren_synth_nodes f in
+  build_synth_nodes_f ren_map f.
 
 Definition transf_fundef (f: fundef) : res fundef :=
   transf_partial_fundef (fun f => transf_function f) f.

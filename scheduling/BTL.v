@@ -97,7 +97,6 @@ Coercion BF: final >-> Funclass.
 
 Record iblock_info := mk_ibinfo { 
   entry: iblock;
-  input_regs: Regset.t; (* extra liveness information for BTL functional semantics *)
   binfo: block_info (* Ghost field used in oracles *)
 }.
 

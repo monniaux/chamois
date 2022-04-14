@@ -4,7 +4,6 @@ open Maps
 open RTL
 open Camlcoq
 open Op
-open HashedSet
 open DebugPrint
 open! BTL
 open BTLtypes
@@ -422,6 +421,7 @@ let compute_accumulating ebb_predicates preds cand f pc node =
   Bitv.set accumulating_bv (p2id pc) (update && (used || is_exit));
   Bitv.set accumterm_bv (p2id pc) (is_entry || used_preds)
 
+(*
 let entries_extd_bb ebb_predicates preds (f : BTL.coq_function) pc node =
   let is_entry =
     if pc = f.fn_entrypoint then true
@@ -453,9 +453,10 @@ let exits_extd_bb ebb_predicates f pc node =
         succs_list
   in
   Bitv.set ebb_predicates.exits (p2id pc) is_exit
-
-(** Generic function taking a transfer function to apply on each loop node,
+*)
+(* Generic function taking a transfer function to apply on each loop node,
  * for each detected inner loop *)
+    (*
 let rec analyse_inner_loops (f : BTL.coq_function) tf = function
   | [] -> ()
   | (header, nodes) :: l ->
@@ -479,7 +480,7 @@ let analyse_whole_function (f : BTL.coq_function) tf =
     else ()
   in
   traverse_rec f.fn_info.fn_rtl_code f.fn_entrypoint
-
+*)
 (** Main dataflow analysis *)
 let dataflow_analysis (f : BTL.coq_function) blk2id =
   let wl =
@@ -602,7 +603,7 @@ let get_update_assignment upd_op_fct pc h nv sz =
 let insert_node code inst blk_target =
   let ibf = pget blk_target !code in
   let encaps = Bseq (inst, ibf.entry) in
-  let ibf' = { entry = encaps; input_regs = ibf.input_regs; binfo=ibf.binfo } in
+  let ibf' = mk_ibinfo encaps ibf.binfo in
   (* Insert it *)
   code := PTree.set blk_target ibf' !code
   (* Change predecessors of original node to point on the new variable *)
@@ -643,7 +644,7 @@ let replace_original_occurences blk2id code cand op args vaux =
         (* Replace every original occurence by vaux *)
         let ibf = pget cand_pos !code in
         let ib = replace_original_occurence op args vaux ibf.entry in
-        let ibf' = { entry = ib; input_regs = ibf.input_regs; binfo=ibf.binfo } in
+        let ibf' = mk_ibinfo ib ibf.binfo in
         code := PTree.set cand_pos ibf' !code
     )
     (OrdPS.elements cand.lhs_s)
@@ -763,19 +764,19 @@ let lazy_optim (f : BTL.coq_function) =
   (*Renumber.transf_function (insert_synthetic_nodes f)*)
   (*in*)
   (*let entry = f.fn_entrypoint in*)
-  let rtl_code = f.fn_info.fn_rtl_code in
 
   debug "Start debug SRproto...\n";
   apply_over_function f.fn_code (tf_ibf_ib detect_constants);
   apply_over_function f.fn_code (tf_ibf_ib update_cands);
   print_constants ();
   print_candidates ();
-  debug_flag := true;
+  (*debug_flag := true;*)
   (*debug_flag := false;*)
   let blk2id, id2blk = identify_blocks f in
   dataflow_analysis f blk2id;
   (*print_predicates f map_example_knoop_nbr check_example_knoop_result;*)
-  find_last_node_reg (PTree.elements rtl_code);
+  (* TODO *)
+  (*find_last_node_reg (PTree.elements rtl_code);*)
   let code_sr = rewrite_graph f blk2id id2blk in
   if f.fn_code != code_sr then (
     debug "entry is %d\n" (p2i f.fn_entrypoint);
@@ -785,8 +786,8 @@ let lazy_optim (f : BTL.coq_function) =
     print_btl_code stderr f.fn_code;
     debug "trans code\n";
     print_btl_code stderr code_sr;
-    (*print_predicates rtl_code (fun i -> i) (fun _ -> ());*)
-    debug_flag := false);
+    (*print_predicates rtl_code (fun i -> i) (fun _ -> ());*));
+  (*debug_flag := false;*)
   f
 
 let proto_test_manual (f : BTL.coq_function) =

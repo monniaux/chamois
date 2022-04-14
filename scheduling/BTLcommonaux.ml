@@ -23,10 +23,11 @@ let def_iinfo () =
     liveins = Regset.empty;
   }
 
-let mk_binfo _bnumb _s_output_regs _bb_successors =
+let mk_binfo _bnumb _input_regs _s_output_regs _bb_successors =
   {
     bnumb = _bnumb;
     visited = false;
+    input_regs = _input_regs;
     s_output_regs = _s_output_regs;
     bb_successors = _bb_successors;
   }
@@ -35,19 +36,20 @@ let def_binfo () =
   {
     bnumb = undef_node;
     visited = false;
+    input_regs = Regset.empty;
     s_output_regs = Regset.empty;
     bb_successors = [];
   }
 
-let mk_ibinfo _entry _input_regs _binfo =
-  {
-    entry = _entry;
-    input_regs = _input_regs;
-    binfo = _binfo;
-  }
+let mk_ibinfo _entry _binfo =
+  { entry = _entry; binfo = _binfo }
 
-let mk_finfo _typing _liveness _fn_rtl_code _predecessors =
-  { typing = _typing; liveness = _liveness; fn_rtl_code = _fn_rtl_code; predecessors = _predecessors }
+let mk_finfo _typing _liveness _predecessors =
+  {
+    typing = _typing;
+    liveness = _liveness;
+    predecessors = _predecessors;
+  }
 
 let pget p t = get_some @@ PTree.get p t
 
@@ -59,10 +61,7 @@ let reset_visited_ibf btl =
     btl
 
 let apply_over_function btl tf =
-  List.iter
-    (fun (n, ibf) ->
-      tf n ibf)
-    (PTree.elements btl)
+  List.iter (fun (n, ibf) -> tf n ibf) (PTree.elements btl)
 
 let tf_ibf_ib f n ibf = f n ibf.entry
 
@@ -108,7 +107,7 @@ let rec get_inumb_or_succ = function
   | Bcond (_, _, _, _, iinfo) ->
       Inumb iinfo.inumb
   | Bseq (ib1, _) -> get_inumb_or_succ ib1
-  | _ -> failwith "get_inumb_or_succ: Bnop None"
+  | _ -> failwith "get_inumb_or_succ: Bnop None, invalid iblock"
 
 let rec get_inumb_follow btl ib =
   let ios = get_inumb_or_succ ib in
@@ -126,4 +125,18 @@ let get_liveins = function
   | Bstore (_, _, _, _, iinfo)
   | Bcond (_, _, _, _, iinfo) ->
       iinfo.liveins
-  | _ -> failwith "get_liveins: invalid iblock"
+  | _ -> failwith "get_liveins: Bnop None, invalid iblock"
+
+let successors_block ibf =
+  let ib = ibf.entry in
+  let rec successors = function
+    | Bseq (ib1, ib2) | Bcond (_, _, ib1, ib2, _) ->
+        successors ib1 @ successors ib2
+    | BF (Bgoto s, _)
+    | BF (Bcall (_, _, _, _, s), _)
+    | BF (Bbuiltin (_, _, _, s), _) ->
+        [ s ]
+    | BF (Bjumptable (_, tbl), _) -> tbl
+    | _ -> []
+  in
+  successors ib

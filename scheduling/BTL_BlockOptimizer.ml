@@ -252,23 +252,17 @@ let get_live_regs_entry seqa ibf btl =
 
 let schedule_blk n ibf btl typing =
   if not !Clflags.option_fprepass then btl
-  else
+  else (
     let bseq, olast = flatten_blk_basics ibf in
     let seqa = Array.mapi (fun i inst -> (inst, get_liveins inst)) bseq in
     let live_regs_entry = get_live_regs_entry seqa ibf btl in
-    let refcount =
-      reference_counting seqa ibf.binfo.s_output_regs typing
-    in
-    match
-      schedule_sequence seqa btl live_regs_entry typing refcount
-    with
+    let refcount = reference_counting seqa ibf.binfo.s_output_regs typing in
+    match schedule_sequence seqa btl live_regs_entry typing refcount with
     | Some positions ->
         let new_ib = apply_schedule bseq olast positions in
-        let new_ibf =
-          { entry = new_ib; input_regs = ibf.input_regs; binfo = ibf.binfo }
-        in
+        let new_ibf = mk_ibinfo new_ib ibf.binfo in
         PTree.set n new_ibf btl
-    | None -> btl
+    | None -> btl)
 
 let turn_all_loads_nontrap n ibf btl =
   if (not !config.has_non_trapping_loads) || not !Clflags.option_fnontrap_loads
@@ -286,9 +280,7 @@ let turn_all_loads_nontrap n ibf btl =
       | _ -> ib
     in
     let ib' = traverse_rec ibf.entry in
-    let ibf' =
-      { entry = ib'; input_regs = ibf.input_regs; binfo = ibf.binfo }
-    in
+    let ibf' = mk_ibinfo ib' ibf.binfo in
     PTree.set n ibf' btl
 
 let compute_liveins n ibf btl =
@@ -300,19 +292,19 @@ let compute_liveins n ibf btl =
     | BF (Bgoto succ, iinfo)
     | BF (Bcall (_, _, _, _, succ), iinfo)
     | BF (Bbuiltin (_, _, _, succ), iinfo) ->
-        let lives = (get_some @@ PTree.get succ btl).input_regs in
+        let lives = (get_some @@ PTree.get succ btl).binfo.input_regs in
         iinfo.liveins <- lives
     | BF (Bjumptable (_, tbl), iinfo) ->
         List.iter
           (fun ex ->
-            let lives = (get_some @@ PTree.get ex btl).input_regs in
+            let lives = (get_some @@ PTree.get ex btl).binfo.input_regs in
             iinfo.liveins <- Regset.union iinfo.liveins lives)
           tbl
     | Bcond (_, _, BF (Bgoto succ, _), Bnop None, iinfo) -> (
         match iinfo.opt_info with
         | Some predb ->
             assert (predb = false);
-            let lives = (get_some @@ PTree.get succ btl).input_regs in
+            let lives = (get_some @@ PTree.get succ btl).binfo.input_regs in
             iinfo.liveins <- lives
         | None -> ())
     | _ -> ()
@@ -325,7 +317,7 @@ let update_gluemap gm n ibf =
   (* TODO
    * move elsewhere?
    * generalize to support more than just liveness *)
-  let csi = { aseq = []; outputs = ibf.input_regs } in
+  let csi = { aseq = []; outputs = ibf.binfo.input_regs } in
   let inv = { history = empty_csasv; glue = csi } in
   PTree.set n inv !gm
 
@@ -351,11 +343,26 @@ let do_schedule btl fi elts =
   let btl' = do_schedule_rec btl elts in
   ((btl', fi), !gluemap)
 
+let apply_liveness_info f n ibf =
+  let open RTLtoBTLaux in
+  let liveness = f.fn_info.liveness in
+  let inputs = pget n liveness
+  and soutput = get_outputs liveness n (successors_block ibf) in
+  ibf.binfo.input_regs <- inputs;
+  ibf.binfo.s_output_regs <- soutput
+
 let btl_block_oracles f =
+  (* TODO move later *)
+  let open RTLtoBTLaux in
+  let liveness = analyze_liveness_btl f in
+  f.fn_info.liveness <- liveness;
+  apply_over_function f.fn_code (apply_liveness_info f);
+  (*debug_flag := true;*)
+  print_btl_code stderr f.fn_code;
   let _ = proto_test_manual f in
-  (*let open RTLtoBTL in*)
   let btl = f.fn_code in
   let elts = PTree.elements btl in
+  (* TODO *)
   find_last_reg elts;
-  
-  do_schedule btl f.fn_info elts
+  let ((btl', fi), gm) = do_schedule btl f.fn_info elts in
+  ((btl',fi),gm)

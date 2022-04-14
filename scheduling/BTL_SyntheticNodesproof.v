@@ -89,7 +89,7 @@ Lemma transf_function_correct f f':
   exists ren_map, match_function ren_map f f'.
 Proof.
   unfold transf_function; unfold bind. repeat autodestruct.
-  intros H _ X; inversion X; subst; clear X.
+  intros X; inversion X; subst; clear X.
 Admitted.
 
 Lemma transf_fundef_correct f f':
