@@ -7,8 +7,7 @@ open DebugPrint
 open BTLtypes
 open BTLcommonaux
 open Registers
-open Lattice
-open Kildall
+open BTL_Liveness
 
 (* adapted from Linearizeaux.get_join_points *)
 let get_join_points code entry =
@@ -31,57 +30,6 @@ let get_join_points code entry =
   in
   traverse entry;
   reached_twice
-
-let transfer (f : BTL.coq_function) pc after =
-  let open Liveness in
-  let ibf = pget pc f.BTL.fn_code in
-  let rec transfer_iblock ib after =
-    match ib with
-    | Bnop _ | BF (Bgoto _, _) -> after
-    | Bop (_, args, res, _) ->
-        if Regset.mem res after then
-          reg_list_live args (Regset.remove res after)
-        else after
-    | Bload (_, _, _, args, res, _) ->
-        if Regset.mem res after then
-          reg_list_live args (Regset.remove res after)
-        else after
-    | Bstore (_, _, args, src, _) -> reg_list_live args (Regset.add src after)
-    | Bcond (_, args, ib1, ib2, _) ->
-        reg_list_live args
-          (Regset.union (transfer_iblock ib1 after) (transfer_iblock ib2 after))
-    | Bseq (ib1, ib2) -> transfer_iblock ib2 after |> transfer_iblock ib1
-    | BF (Bcall (_, ros, args, res, _), _) ->
-        reg_list_live args (reg_sum_live ros (Regset.remove res after))
-    | BF (Btailcall (_, ros, args), _) ->
-        reg_list_live args (reg_sum_live ros Regset.empty)
-    | BF (Bbuiltin (_, args, res, _), _) ->
-        reg_list_live
-          (AST.params_of_builtin_args args)
-          (reg_list_dead (AST.params_of_builtin_res res) after)
-    | BF (Bjumptable (arg, _), _) -> Regset.add arg after
-    | BF (Breturn optarg, _) -> reg_option_live optarg Regset.empty
-  in
-  transfer_iblock ibf.entry after
-
-module RegsetLat = LFSet (Regset)
-module DS = Backward_Dataflow_Solver (RegsetLat) (NodeSetBackward)
-
-let analyze_liveness_btl (f : BTL.coq_function) =
-  let liveouts =
-    get_some @@ DS.fixpoint f.BTL.fn_code successors_block (transfer f)
-  in
-  PTree.map
-    (fun n _ ->
-      let lo = PMap.get n liveouts in
-      transfer f n lo)
-    f.BTL.fn_code
-
-let get_outputs liveness n succs =
-  let list_input_regs =
-    List.map (fun n -> get_some @@ PTree.get n liveness) succs
-  in
-  List.fold_left Regset.union Regset.empty list_input_regs
 
 let encaps_final inst osucc =
   match inst with
@@ -197,7 +145,6 @@ let rtl2btl (f : RTL.coq_function) =
    * 4. Superblocks contruction *)
   let code = f.RTL.fn_code and entry = f.fn_entrypoint in
   let join_points = get_join_points code entry
-  (*and liveness = analyze_liveness f*)
   and typing = get_ok @@ RTLtyping.type_function f in
   let btl, preds = translate_function code entry join_points PTree.empty true in
   let dm = PTree.map (fun n i -> n) btl in

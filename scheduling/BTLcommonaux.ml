@@ -117,16 +117,6 @@ let rec get_inumb_follow btl ib =
 
 let get_inumb_follow_succ btl s = get_inumb_follow btl (pget s btl).entry
 
-let get_liveins = function
-  | BF (_, iinfo)
-  | Bnop (Some iinfo)
-  | Bop (_, _, _, iinfo)
-  | Bload (_, _, _, _, _, iinfo)
-  | Bstore (_, _, _, _, iinfo)
-  | Bcond (_, _, _, _, iinfo) ->
-      iinfo.liveins
-  | _ -> failwith "get_liveins: Bnop None, invalid iblock"
-
 let successors_block ibf =
   let ib = ibf.entry in
   let rec successors = function

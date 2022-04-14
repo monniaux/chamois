@@ -7,6 +7,7 @@ open PrintBTL
 open Registers
 open RTLcommonaux
 open BTLcommonaux
+open BTL_Liveness
 open ExpansionOracle
 open PrepassSchedulingOracle
 open BTL_Invariants
@@ -283,34 +284,6 @@ let turn_all_loads_nontrap n ibf btl =
     let ibf' = mk_ibinfo ib' ibf.binfo in
     PTree.set n ibf' btl
 
-let compute_liveins n ibf btl =
-  let rec traverse_rec ib =
-    match ib with
-    | Bseq (ib1, ib2) ->
-        traverse_rec ib1;
-        traverse_rec ib2
-    | BF (Bgoto succ, iinfo)
-    | BF (Bcall (_, _, _, _, succ), iinfo)
-    | BF (Bbuiltin (_, _, _, succ), iinfo) ->
-        let lives = (get_some @@ PTree.get succ btl).binfo.input_regs in
-        iinfo.liveins <- lives
-    | BF (Bjumptable (_, tbl), iinfo) ->
-        List.iter
-          (fun ex ->
-            let lives = (get_some @@ PTree.get ex btl).binfo.input_regs in
-            iinfo.liveins <- Regset.union iinfo.liveins lives)
-          tbl
-    | Bcond (_, _, BF (Bgoto succ, _), Bnop None, iinfo) -> (
-        match iinfo.opt_info with
-        | Some predb ->
-            assert (predb = false);
-            let lives = (get_some @@ PTree.get succ btl).binfo.input_regs in
-            iinfo.liveins <- lives
-        | None -> ())
-    | _ -> ()
-  in
-  traverse_rec ibf.entry
-
 let empty_csasv = { aseq = []; outputs = Regset.empty }
 
 let update_gluemap gm n ibf =
@@ -343,17 +316,7 @@ let do_schedule btl fi elts =
   let btl' = do_schedule_rec btl elts in
   ((btl', fi), !gluemap)
 
-let apply_liveness_info f n ibf =
-  let open RTLtoBTLaux in
-  let liveness = f.fn_info.liveness in
-  let inputs = pget n liveness
-  and soutput = get_outputs liveness n (successors_block ibf) in
-  ibf.binfo.input_regs <- inputs;
-  ibf.binfo.s_output_regs <- soutput
-
 let btl_block_oracles f =
-  (* TODO move later *)
-  let open RTLtoBTLaux in
   let liveness = analyze_liveness_btl f in
   f.fn_info.liveness <- liveness;
   apply_over_function f.fn_code (apply_liveness_info f);
