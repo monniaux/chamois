@@ -111,16 +111,6 @@ let reference_counting (seqa : (iblock * Regset.t) array) (out_regs : Regset.t)
     | None -> Hashtbl.add retl reg (Machregsaux.class_of_type (typing reg), 1)
   in
   let map_true = List.map (fun r -> (r, true)) in
-  let rec traverse_ibso ib i =
-    match ib with
-    | Bop (_, args, dest, _) | Bload (_, _, _, args, dest, _) ->
-          List.iter add_reg args;
-          retr.(i) <- (dest, false) :: map_true args
-    | Bseq (ib1, ib2) ->
-        traverse_ibso ib1 i;
-        traverse_ibso ib2 i
-    | _ -> ()
-  in
   Array.iteri
     (fun i (ins, _) ->
       match ins with
@@ -358,8 +348,8 @@ let btl_block_oracles f =
   let elts = PTree.elements btl in
   find_last_reg elts;
   let ((btl', fi), gm) = do_schedule btl f.fn_info elts in
-  debug_flag := true;
+  (*debug_flag := true;*)
   print_btl_code stderr btl;
   print_btl_code stderr btl';
-  debug_flag := false;
+  (*debug_flag := false;*)
   ((btl', fi), gm)

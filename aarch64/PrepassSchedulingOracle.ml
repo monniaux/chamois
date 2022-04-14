@@ -109,86 +109,85 @@ let build_constraints_and_resources (opweights : opweights) seqa btl =
       (fun rsc latency -> if latency >= 0 then last_non_pipelined_op.(rsc) <- i)
       resources
   in
-  let rec traverse_ibso ib i =
-    match ib with
+  let rec apply_constraints inst i =
+    let rec traverse_ibso ib i =
+      match ib with
+      | Bop (_, _, _, _) | Bload (_, _, _, _, _, _) ->
+          apply_constraints ib i
+      | Bseq (ib1, ib2) ->
+          traverse_ibso ib1 i;
+          traverse_ibso ib2 i
+      | _ -> ()
+    in
+    match inst with
+    | Bnop _ -> ()
     | Bop (op, lr, rd, _) ->
         add_non_pipelined_resources i
           (opweights.non_pipelined_resources_of_op op (List.length lr));
         if Op.is_trapping_op op then irreversible_action i;
         add_input_regs i lr;
         add_output_reg i (opweights.latency_of_op op (List.length lr)) rd
-    | Bseq (ib1, ib2) ->
-        traverse_ibso ib1 i;
-        traverse_ibso ib2 i
-    | _ -> ()
+    | Bload (trap, chk, addr, lr, rd, _) ->
+        if trap = TRAP then irreversible_action i;
+        add_input_mem i;
+        add_input_regs i lr;
+        add_output_reg i
+          (opweights.latency_of_load trap chk addr (List.length lr))
+          rd
+    | Bstore (chk, addr, lr, src, _) ->
+        irreversible_action i;
+        add_input_regs i lr;
+        add_input_reg i src;
+        add_output_mem i
+    | Bcond (cond, lr, ibso, ibnot, _) ->
+        set_branch i;
+        traverse_ibso ibso i;
+        add_input_mem i;
+        add_input_regs i lr
+    | BF (Bcall (signature, ef, lr, rd, _), _) ->
+        set_branch i;
+        (match ef with
+        | Datatypes.Coq_inl r -> add_input_reg i r
+        | Datatypes.Coq_inr symbol -> ());
+        add_input_mem i;
+        add_input_regs i lr;
+        add_output_reg i (opweights.latency_of_call signature ef) rd;
+        add_output_mem i;
+        failwith "build_constraints_and_resources: invalid Bcall"
+    | BF (Btailcall (signature, ef, lr), _) ->
+        set_branch i;
+        (match ef with
+        | Datatypes.Coq_inl r -> add_input_reg i r
+        | Datatypes.Coq_inr symbol -> ());
+        add_input_mem i;
+        add_input_regs i lr;
+        failwith "build_constraints_and_resources: invalid Btailcall"
+    | BF (Bbuiltin (ef, lr, rd, _), _) ->
+        set_branch i;
+        add_input_mem i;
+        List.iter (add_builtin_arg i) lr;
+        add_builtin_res i rd;
+        add_output_mem i;
+        failwith "build_constraints_and_resources: invalid Bbuiltin"
+    | BF (Bjumptable (lr, _), _) ->
+        set_branch i;
+        add_input_reg i lr;
+        failwith "build_constraints_and_resources: invalid Bjumptable"
+    | BF (Breturn (Some r), _) ->
+        set_branch i;
+        add_input_reg i r;
+        failwith "build_constraints_and_resources: invalid Breturn Some"
+    | BF (Breturn None, _) ->
+        set_branch i;
+        failwith "build_constraints_and_resources: invalid Breturn None"
+    | BF (Bgoto _, _) ->
+        failwith "build_constraints_and_resources: invalid Bgoto"
+    | Bseq (_, _) -> failwith "build_constraints_and_resources: Bseq"
   in
   Array.iteri
     (fun i (inst, other_uses) ->
       List.iter (fun use -> add_input_reg i use) (Regset.elements other_uses);
-      match inst with
-      | Bnop _ -> ()
-      | Bop (op, lr, rd, _) ->
-          add_non_pipelined_resources i
-            (opweights.non_pipelined_resources_of_op op (List.length lr));
-          if Op.is_trapping_op op then irreversible_action i;
-          add_input_regs i lr;
-          add_output_reg i (opweights.latency_of_op op (List.length lr)) rd
-      | Bload (trap, chk, addr, lr, rd, _) ->
-          if trap = TRAP then irreversible_action i;
-          add_input_mem i;
-          add_input_regs i lr;
-          add_output_reg i
-            (opweights.latency_of_load trap chk addr (List.length lr))
-            rd
-      | Bstore (chk, addr, lr, src, _) ->
-          irreversible_action i;
-          add_input_regs i lr;
-          add_input_reg i src;
-          add_output_mem i
-      | Bcond (cond, lr, ibso, ibnot, _) ->
-          set_branch i;
-          traverse_ibso ibso i;
-          add_input_mem i;
-          add_input_regs i lr
-      | BF (Bcall (signature, ef, lr, rd, _), _) ->
-          set_branch i;
-          (match ef with
-          | Datatypes.Coq_inl r -> add_input_reg i r
-          | Datatypes.Coq_inr symbol -> ());
-          add_input_mem i;
-          add_input_regs i lr;
-          add_output_reg i (opweights.latency_of_call signature ef) rd;
-          add_output_mem i;
-          failwith "build_constraints_and_resources: invalid Bcall"
-      | BF (Btailcall (signature, ef, lr), _) ->
-          set_branch i;
-          (match ef with
-          | Datatypes.Coq_inl r -> add_input_reg i r
-          | Datatypes.Coq_inr symbol -> ());
-          add_input_mem i;
-          add_input_regs i lr;
-          failwith "build_constraints_and_resources: invalid Btailcall"
-      | BF (Bbuiltin (ef, lr, rd, _), _) ->
-          set_branch i;
-          add_input_mem i;
-          List.iter (add_builtin_arg i) lr;
-          add_builtin_res i rd;
-          add_output_mem i;
-          failwith "build_constraints_and_resources: invalid Bbuiltin"
-      | BF (Bjumptable (lr, _), _) ->
-          set_branch i;
-          add_input_reg i lr;
-          failwith "build_constraints_and_resources: invalid Bjumptable"
-      | BF (Breturn (Some r), _) ->
-          set_branch i;
-          add_input_reg i r;
-          failwith "build_constraints_and_resources: invalid Breturn Some"
-      | BF (Breturn None, _) ->
-          set_branch i;
-          failwith "build_constraints_and_resources: invalid Breturn None"
-      | BF (Bgoto _, _) ->
-          failwith "build_constraints_and_resources: invalid Bgoto"
-      | Bseq (_, _) -> failwith "build_constraints_and_resources: Bseq")
+      apply_constraints inst i)
     seqa;
   !latency_constraints
 
