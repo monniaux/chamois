@@ -211,23 +211,6 @@ Proof.
   rewrite EQ, EQ0; simpl; auto.
 Qed.
 
-Lemma build_synth_nodes_block_correct ren_map acc_c tc ibf1 n on
-  (BUILD: build_synth_nodes_block ren_map acc_c ibf1 n on = OK tc)
-  :exists ibf2,
-    tc ! n = Some ibf2 /\ match_iblock ren_map tc (entry ibf1) (entry ibf2) on.
-Proof.
-  revert BUILD; unfold build_synth_nodes_block; repeat autodestruct;
-  intros; monadInv BUILD.
-  - assert (n <> p) by (symmetry in EQ; apply Bool.negb_sym in EQ;
-      simpl in EQ; rewrite Pos.eqb_neq in EQ; auto).
-    rewrite PTree.gso; auto; rewrite PTree.gss.
-    eexists; split; eauto. econstructor; simpl; eauto.
-    rewrite PTree.gss. eexists; split; eauto; simpl.
-    eapply change_ib_successors_correct; eauto.
-  - rewrite PTree.gss. eexists; split; eauto. econstructor; simpl.
-    eapply change_ib_successors_correct; eauto.
-Qed.
-
 Lemma build_synth_nodes_block_safe n_any n on_any on
   ibf_any ibf1 ibf2 acc_c tc ren_map
   (ACC: acc_c ! n = Some ibf2)
@@ -250,6 +233,23 @@ Proof.
     inv MIB; econstructor; eauto. destruct MR as (ibf3 & ACC' & MR).
     assert (n' <> n_any) by (intros CONTRA; rewrite CONTRA in ACC'; congruence).
     rewrite !PTree.gso; auto. exists ibf3; split; auto.
+Qed.
+
+Lemma build_synth_nodes_block_correct ren_map acc_c tc ibf1 n on
+  (BUILD: build_synth_nodes_block ren_map acc_c ibf1 n on = OK tc)
+  :exists ibf2,
+    tc ! n = Some ibf2 /\ match_iblock ren_map tc (entry ibf1) (entry ibf2) on.
+Proof.
+  revert BUILD; unfold build_synth_nodes_block; repeat autodestruct;
+  intros; monadInv BUILD.
+  - assert (n <> p) by (symmetry in EQ; apply Bool.negb_sym in EQ;
+      simpl in EQ; rewrite Pos.eqb_neq in EQ; auto).
+    rewrite PTree.gso; auto; rewrite PTree.gss.
+    eexists; split; eauto. econstructor; simpl; eauto.
+    rewrite PTree.gss. eexists; split; eauto; simpl.
+    eapply change_ib_successors_correct; eauto.
+  - rewrite PTree.gss. eexists; split; eauto. econstructor; simpl.
+    eapply change_ib_successors_correct; eauto.
 Qed.
 
 Lemma build_synth_nodes_code_safe l:

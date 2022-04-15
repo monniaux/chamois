@@ -195,7 +195,7 @@ Proof.
     all: repeat econstructor; eauto.
 Qed.
 
-Lemma extract_successor_step ren_map succ n on
+Lemma extract_successor_correct ren_map succ n on
   (RENM: ren_map ! succ = Some (n, on))
   :extract_successor ren_map succ = OK n.
 Proof.
@@ -216,7 +216,7 @@ Proof.
   - monadInv EXT; simpl. rewrite EQ; eauto.
 Qed.
 
-Hint Resolve function_sig_translated transf_fundef_correct extract_successor_step: core.
+Hint Resolve function_sig_translated transf_fundef_correct extract_successor_correct: core.
 Lemma final_step_change_successors (fin fin': final) stk stk' f f' t s1 ren_map sp rs m
   (FINAL: final_step ge stk f sp rs m fin t s1)
   (CFIN: change_final_successors ren_map fin = OK fin')
@@ -264,7 +264,7 @@ Proof.
       simpl; rewrite EQZ; eauto.
 Qed.
 
-Lemma build_synth_nodes_f_simu_step sp rs m ibf1 rs' m' fin
+Lemma build_synth_nodes_f_rename sp rs m ibf1 rs' m' fin
   f f' stk stk' pc pc' s1 t ren_map ibf2
   (PC1: (fn_code f) ! pc = Some ibf1)
   (PC2: (fn_code f') ! pc' = Some ibf2)
@@ -286,7 +286,7 @@ Proof.
 Qed.
 
 Hint Constructors iblock_istep: core.
-Lemma aux_name_me pc' n ibf2 ibf3 f' iinfo1 iinfo2 stk' sp
+Lemma synth_node_simu_aux pc' n ibf2 ibf3 f' iinfo1 iinfo2 stk' sp
   rs m rs' m' fin' t s1 s2
   (PC2: (fn_code f') ! pc' = Some ibf2)
   (PC3: (fn_code f') ! n = Some ibf3)
@@ -301,7 +301,7 @@ Proof.
   repeat (econstructor; eauto; try rewrite SYNTH).
 Qed.
 
-Lemma build_synth_nodes_f_simu_step' sp rs m ibf1 rs' m' fin
+Lemma build_synth_nodes_f_synth_node sp rs m ibf1 rs' m' fin
   f f' stk stk' pc pc' n s1 t ren_map ibf2 ibf3 iinfo1 iinfo2
   (PC1: (fn_code f) ! pc = Some ibf1)
   (PC2: (fn_code f') ! pc' = Some ibf2)
@@ -321,7 +321,7 @@ Proof.
   eapply final_step_change_successors in FINAL; eauto.
   destruct FINAL as (s2 & FINAL & MS).
   inv IBIS; rewrite <- H2 in MR; inv MR;
-  eapply aux_name_me; eauto.
+  eapply synth_node_simu_aux; eauto.
 Qed.
 
 Theorem plus_simulation s1 t s1':
@@ -334,11 +334,10 @@ Proof.
   destruct 1; intros; inv MS.
   - inversion TRANSF as [MCFG _ _ _ _].
     destruct STEP as (rs' & m' & fin & IBIS & FINAL).
-    exploit MCFG; eauto.
-      intros (ibf2 & PC1 & RS). inv RS.
-      eapply build_synth_nodes_f_simu_step with (ibf1:=ib); eauto.
+    exploit MCFG; eauto; intros (ibf2 & PC1 & RS); inv RS.
+    + eapply build_synth_nodes_f_rename with (ibf1:=ib); eauto.
     + destruct MR as (ibf3 & PC2 & MR).
-      eapply build_synth_nodes_f_simu_step' with (ibf1:=ib); eauto.
+      eapply build_synth_nodes_f_synth_node with (ibf1:=ib); eauto.
   (* exec_function_internal *)
   - inversion TRANSF as [ren_map f0 f0' MATCHF|]; subst. eexists. split.
     + eapply plus_one. apply exec_function_internal.
