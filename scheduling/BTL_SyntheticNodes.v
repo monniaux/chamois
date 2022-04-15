@@ -1,6 +1,6 @@
 Require Import AST Maps RTL OptionMonad.
 Require Import Registers BTL BTL_Invariants.
-Require Import Errors.
+Require Import Coqlib Errors.
 
 (** A BTL passe to insert synthetic nodes (empty blocks) before any node having more than
    one predecessor. The verifier also feature renaming.
@@ -35,37 +35,58 @@ Extract Constant new_def_binfo => "BTLcommonaux.def_binfo".
 
 Local Open Scope error_monad_scope.
 
-Inductive extract_successor (ren_map: ren_map_t) pc : node -> Prop :=
-  | extract_successor_rename n
-      (RENM: ren_map ! pc = Some (n, None))
-      :extract_successor ren_map pc n
-  | extract_successor_synth_node n any
-      (RENM: ren_map ! pc = Some (any, Some n))
-      :extract_successor ren_map pc n
-  .
+Definition extract_successor (ren_map: ren_map_t) pc :=
+  match ren_map ! pc with
+  | Some (n, _) => OK n
+  | None => Error (msg "BTL_SyntheticNodes.extract_successor: no successor in ren_map")
+  end.
 
-Inductive extract_successor_list (ren_map: ren_map_t) : list node -> list node -> Prop :=
-  | extract_successor_list_nil
-      :extract_successor_list ren_map nil nil
-  | extract_successor_list_cons pc n lpc ln
-      (EXT: extract_successor ren_map pc n)
-      (EXTL: extract_successor_list ren_map lpc ln)
-      :extract_successor_list ren_map (pc :: lpc) (n :: ln).
+Fixpoint extract_successor_list (ren_map: ren_map_t) lpc :=
+  match lpc with
+  | nil => OK nil
+  | pc :: lpc =>
+      do pc <- extract_successor ren_map pc;
+      do lpc <- extract_successor_list ren_map lpc;
+      OK (pc :: lpc)
+  end.
 
-Inductive change_final_successors ren_map: final -> final -> Prop :=
-  | chg_fin_goto s n
-      (EXT: extract_successor ren_map s n)
-      :change_final_successors ren_map (Bgoto s) (Bgoto n)
-  | chg_fin_builtin s n ef bargs bdst
-      (EXT: extract_successor ren_map s n)
-      :change_final_successors ren_map (Bbuiltin ef bargs bdst s) (Bbuiltin ef bargs bdst n)
-  | chg_fin_call s n sign rid args dst
-      (EXT: extract_successor ren_map s n)
-      :change_final_successors ren_map (Bcall sign rid args dst s) (Bcall sign rid args dst n)
-  | chg_fin_jumptable ls ln arg
-      (EXT: extract_successor_list ren_map ls ln)
-      :change_final_successors ren_map (Bjumptable arg ls) (Bjumptable arg ln)
-  .
+Definition change_final_successors ren_map fin :=
+  match fin with
+  | Bgoto s =>
+      do new_s <- extract_successor ren_map s;
+      OK (Bgoto new_s)
+  | Bbuiltin ef bargs bdst s =>
+      do new_s <- extract_successor ren_map s;
+      OK (Bbuiltin ef bargs bdst new_s)
+  | Bcall sign rid args dst s =>
+      do new_s <- extract_successor ren_map s;
+      OK (Bcall sign rid args dst new_s)
+  | Bjumptable args tbl =>
+      do tbl' <- extract_successor_list ren_map tbl;
+      OK (Bjumptable args tbl')
+  | _ => OK fin
+  end.
+
+Fixpoint change_ib_successors ren_map ib :=
+  match ib with
+  | BF fin iinfo =>
+      do fin <- change_final_successors ren_map fin;
+      OK (BF fin iinfo)
+  | Bseq ib1 ib2 =>
+      do ib1 <- change_ib_successors ren_map ib1;
+      do ib2 <- change_ib_successors ren_map ib2;
+      OK (Bseq ib1 ib2)
+  | Bcond cond args ib1 ib2 iinfo =>
+      do ib1 <- change_ib_successors ren_map ib1;
+      do ib2 <- change_ib_successors ren_map ib2;
+      OK (Bcond cond args ib1 ib2 iinfo)
+  | _ => OK ib
+  end.
+
+Definition rename_block_in_tree (ren_map: ren_map_t) cfg ibf pc :=
+  do ib <- change_ib_successors ren_map (entry ibf);
+  let ibf' := mk_ibinfo ib (binfo ibf) in
+  OK (PTree.set pc ibf' cfg).
 
 Definition build_synth_nodes_block (ren_map: ren_map_t) cfg ibf n on :=
   match cfg!n with
@@ -79,12 +100,11 @@ Definition build_synth_nodes_block (ren_map: ren_map_t) cfg ibf n on :=
               let ibf_s := mk_ibinfo ib_s (new_def_binfo()) in
               let cfg_s := PTree.set n ibf_s cfg in
               assertion (negb (Pos.eqb n synth_node_succ));
-              OK (PTree.set synth_node_succ ibf cfg_s)
+              rename_block_in_tree ren_map cfg_s ibf synth_node_succ
           | Some _ => Error (msg "build_synth_nodes_block: naming conflict 1")
           end
       | None =>
-          (*rename_block_in_tree ren_map cfg ibf n*)
-          OK (PTree.set n ibf cfg)
+          rename_block_in_tree ren_map cfg ibf n
       end
   | Some _ => Error (msg "build_synth_nodes_block: naming conflict 2")
   end.
@@ -136,7 +156,7 @@ Inductive match_renamed_succs ren_map: iblock -> iblock -> Prop :=
       :match_renamed_succs ren_map
         (Bcond cond args ib1 ib2 iinfo) (Bcond cond args ib1' ib2' iinfo)
   | match_renamed_final fin fin' iinfo iinfo'
-      (CFIN: change_final_successors ren_map fin fin')
+      (CFIN: change_final_successors ren_map fin = OK fin')
       :match_renamed_succs ren_map (BF fin iinfo) (BF fin' iinfo')
   .
 
@@ -144,10 +164,10 @@ Inductive match_iblock ren_map (cfg': code) ib1 ib2: option node -> Prop :=
   | mib_rename
       (MR: match_renamed_succs ren_map ib1 ib2)
       :match_iblock ren_map cfg' ib1 ib2 None
-  | mib_synth_node n' iinfo
+  | mib_synth_node n' iinfo1 iinfo2
       (MR: exists ibf3, cfg' ! n' = Some ibf3
              /\ match_renamed_succs ren_map ib1 (entry ibf3))
-      (SYNTH: ib2 = Bseq (Bnop None) (BF (Bgoto n') iinfo))
+      (SYNTH: ib2 = Bseq (Bnop (Some iinfo1)) (BF (Bgoto n') iinfo2))
       :match_iblock ren_map cfg' ib1 ib2 (Some n')
   .
 
@@ -174,44 +194,81 @@ Proof.
   intros; subst; reflexivity.
 Qed.
 
-Lemma build_synth_nodes_code_safe l: forall n ibf c acc_c tc ren_map
-  (ACC: acc_c ! n = Some ibf)
-  (VER: build_synth_nodes_code l ren_map c acc_c = OK tc),
-  tc ! n = Some ibf.
+Lemma change_ib_successors_correct ibf1: forall ren_map ib
+  (CHG: change_ib_successors ren_map (entry ibf1) = OK ib),
+   match_renamed_succs ren_map (entry ibf1) ib.
+Proof.
+  induction (entry ibf1); simpl; intros; monadInv CHG;
+  try (econstructor; fail).
+  2,3:
+    econstructor; [ exploit IHi1 | exploit IHi2 ]; eauto;
+    intros (ibf2 & IBEQ & MR); inv IBEQ; auto.
+  destruct fi; monadInv EQ; repeat constructor.
+  1-3:
+    revert EQ0; simpl; unfold extract_successor;
+    repeat autodestruct; intros; subst; monadInv EQ1; simpl; auto.
+  induction tbl; simpl in *; monadInv EQ0; auto.
+  rewrite EQ, EQ0; simpl; auto.
+Qed.
+
+Lemma build_synth_nodes_block_correct ren_map acc_c tc ibf1 n on
+  (BUILD: build_synth_nodes_block ren_map acc_c ibf1 n on = OK tc)
+  :exists ibf2,
+    tc ! n = Some ibf2 /\ match_iblock ren_map tc (entry ibf1) (entry ibf2) on.
+Proof.
+  revert BUILD; unfold build_synth_nodes_block; repeat autodestruct;
+  intros; monadInv BUILD.
+  - assert (n <> p) by (symmetry in EQ; apply Bool.negb_sym in EQ;
+      simpl in EQ; rewrite Pos.eqb_neq in EQ; auto).
+    rewrite PTree.gso; auto; rewrite PTree.gss.
+    eexists; split; eauto. econstructor; simpl; eauto.
+    rewrite PTree.gss. eexists; split; eauto; simpl.
+    eapply change_ib_successors_correct; eauto.
+  - rewrite PTree.gss. eexists; split; eauto. econstructor; simpl.
+    eapply change_ib_successors_correct; eauto.
+Qed.
+
+Lemma build_synth_nodes_block_safe n_any n on_any on
+  ibf_any ibf1 ibf2 acc_c tc ren_map
+  (ACC: acc_c ! n = Some ibf2)
+  (MIB: match_iblock ren_map acc_c (entry ibf1) (entry ibf2) on)
+  (BUILD: build_synth_nodes_block ren_map acc_c ibf_any n_any on_any = OK tc)
+  :tc ! n = Some ibf2
+  /\ match_iblock ren_map tc (entry ibf1) (entry ibf2) on.
+Proof.
+  revert BUILD; unfold build_synth_nodes_block; repeat autodestruct;
+  intros; monadInv BUILD.
+  - assert (n <> p) by (intros CONTRA; rewrite CONTRA in ACC; congruence).
+    assert (n <> n_any) by (intros CONTRA; rewrite CONTRA in ACC; congruence).
+    rewrite !PTree.gso; auto; split; auto.
+    inv MIB; econstructor; eauto. destruct MR as (ibf3 & ACC' & MR).
+    assert (n' <> p) by (intros CONTRA; rewrite CONTRA in ACC'; congruence).
+    assert (n' <> n_any) by (intros CONTRA; rewrite CONTRA in ACC'; congruence).
+    rewrite !PTree.gso; auto. exists ibf3; split; auto.
+  - assert (n <> n_any) by (intros CONTRA; rewrite CONTRA in ACC; congruence).
+    rewrite PTree.gso; auto; split; auto.
+    inv MIB; econstructor; eauto. destruct MR as (ibf3 & ACC' & MR).
+    assert (n' <> n_any) by (intros CONTRA; rewrite CONTRA in ACC'; congruence).
+    rewrite !PTree.gso; auto. exists ibf3; split; auto.
+Qed.
+
+Lemma build_synth_nodes_code_safe l:
+  forall n on ibf1 ibf2 c acc_c tc ren_map
+  (ACC: acc_c ! n = Some ibf2)
+  (MIB: match_iblock ren_map acc_c (entry ibf1) (entry ibf2) on)
+  (BUILD: build_synth_nodes_code l ren_map c acc_c = OK tc),
+  tc ! n = Some ibf2 /\ match_iblock ren_map tc (entry ibf1) (entry ibf2) on.
 Proof.
   induction l; simpl; intros.
-  - monadInv VER; assumption.
-  - revert VER; repeat autodestruct; intros; subst.
-    monadInv VER; revert EQ0; unfold build_synth_nodes_block.
-    repeat autodestruct; intros; subst.
-    + monadInv EQ5.
-      assert (n1 <> n) by (intros CONTRA; rewrite <- CONTRA in ACC; congruence).
-      assert (n2 <> n) by (intros CONTRA; rewrite <- CONTRA in ACC; congruence).
-      eapply IHl with (acc_c:=PTree.set n2 i (PTree.set n1
-                              {| entry := Bseq (Bnop (Some (new_def_iinfo ())))
-                                          (Bgoto n2 (new_def_iinfo ()));
-                                 binfo := new_def_binfo () |} acc_c)); eauto.
-      rewrite !PTree.gso; auto.
-    + monadInv EQ5.
-    + monadInv EQ3.
-      assert (n1 <> n) by (intros CONTRA; rewrite <- CONTRA in ACC; congruence).
-      eapply IHl with (acc_c:=PTree.set n1 i acc_c); eauto.
-      rewrite PTree.gso; auto.
+  - monadInv BUILD; split; assumption.
+  - revert BUILD; repeat autodestruct; intros; subst.
+    monadInv BUILD. eapply build_synth_nodes_block_safe in EQ0; eauto.
+    destruct EQ0 as (GETX & MIB'); eauto.
 Qed.
-(*
-Lemma match_renamed_succs_refl ib: forall ren_map,
-  match_renamed_succs ren_map ib ib.
-Proof.
-  induction ib; intros; constructor.
-  - destruct fi.
-    + constructor.
-      constructor.
 
- *)
 Lemma build_synth_nodes_code_correct l:
   forall ren_map c acc_c tc pc n on ibf1
-  (VER: build_synth_nodes_code l ren_map c acc_c = OK tc)
-  (*(RENM: ren_map ! pc = Some (n, on))*)
+  (BUILD: build_synth_nodes_code l ren_map c acc_c = OK tc)
   (PC1: c ! pc = Some ibf1)
   (HIN: In (pc, (n, on)) l),
   exists ibf2,
@@ -219,34 +276,13 @@ Lemma build_synth_nodes_code_correct l:
 Proof.
   induction l; simpl; intros; try contradiction.
   destruct HIN as [HEQ|HIN]; subst.
-  - rewrite PC1 in VER; monadInv VER.
-    revert EQ; unfold build_synth_nodes_block;
-    repeat autodestruct; intros; subst.
-    + monadInv EQ4; simpl in *.
-      set (nacc_c:=PTree.set n0 ibf1 (PTree.set n
-           {| entry := Bseq (Bnop (Some (new_def_iinfo ())))
-                       (Bgoto n0 (new_def_iinfo ()));
-              binfo := new_def_binfo () |} acc_c)).
-      assert (n0 <> n) by (symmetry in EQ; apply Bool.negb_sym in EQ;
-        simpl in EQ; rewrite Pos.eqb_neq in EQ; auto).
-      assert (SYNTH_NODE: nacc_c ! n = Some
-                {| entry := Bseq (Bnop (Some (new_def_iinfo ())))
-                            (Bgoto n0 (new_def_iinfo ()));
-                   binfo := new_def_binfo () |})
-      by (unfold nacc_c; rewrite PTree.gso; auto; rewrite PTree.gss; auto).
-      exploit build_synth_nodes_code_safe; eauto.
-      exists ({| entry := Bseq (Bnop (Some (new_def_iinfo ())))
-                            (Bgoto n0 (new_def_iinfo ()));
-                 binfo := new_def_binfo () |}).
-      split; auto.
-      assert (RENAMED_NODE: nacc_c ! n0 = Some ibf1)
-      by (unfold nacc_c; rewrite PTree.gss; auto).
-      exploit build_synth_nodes_code_safe; eauto.
-      clear SYNTH_NODE RENAMED_NODE.
-      econstructor.
-      * exists ibf1; split; auto.
-
-Admitted.
+  - rewrite PC1 in BUILD; monadInv BUILD.
+    eapply build_synth_nodes_block_correct in EQ.
+    destruct EQ as (ibf2 & GETX & MIB).
+    eapply build_synth_nodes_code_safe in EQ0; eauto.
+  - revert BUILD; repeat autodestruct; intros; subst.
+    monadInv BUILD; eauto.
+Qed.
 
 Theorem build_synth_nodes_f_correct f f' ren_map
   (BUILD: build_synth_nodes_f ren_map f = OK f')

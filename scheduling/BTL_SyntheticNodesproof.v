@@ -10,17 +10,17 @@ Inductive match_fundef: fundef -> fundef -> Prop :=
 
 Inductive match_stackframes: stackframe -> stackframe -> Prop :=
   | match_stackframe_intro 
-      ren_map res f sp pc rs f' pc'
+      ren_map res f sp pc rs f' pc' on
       (TRANSF: match_function ren_map f f')
-      (EXT: extract_successor ren_map pc pc')
+      (EXT: ren_map ! pc = Some (pc', on))
       : match_stackframes (Stackframe res f sp pc rs) (Stackframe res f' sp pc' rs).
 
 Inductive match_states: state -> state -> Prop :=
   | match_states_intro
-      ren_map st f sp pc rs m st' f' pc'
+      ren_map st f sp pc rs m st' f' pc' on
       (STACKS: list_forall2 match_stackframes st st')
       (TRANSF: match_function ren_map f f')
-      (EXT: extract_successor ren_map pc pc')
+      (EXT: ren_map ! pc = Some (pc', on))
       : match_states (State st f sp pc rs m) (State st' f' sp pc' rs m)
   | match_states_call
       st st' f f' args m
@@ -156,8 +156,8 @@ Lemma iblock_istep_change_successors ofin sp rs m rs' m' ib1
   match ofin with
   | Some fin =>
       exists fin',
-        iblock_istep tge sp rs m ib2 rs' m' (Some fin')
-        /\ change_final_successors ren_map fin fin'
+        change_final_successors ren_map fin = OK fin'
+        /\ iblock_istep tge sp rs m ib2 rs' m' (Some fin')
   | None => iblock_istep tge sp rs m ib2 rs' m' None
   end.
 Proof.
@@ -182,68 +182,83 @@ Proof.
     econstructor; eauto.
     erewrite eval_addressing_preserved; eauto.
     apply senv_preserved.
-  - exploit IHIBIS; eauto. intros (fin' & IBIS' & CFIN).
+  - exploit IHIBIS; eauto. intros (fin' & CFIN & IBIS').
     exists fin'; split; auto. constructor; assumption.
   - autodestruct.
     + exploit IHIBIS1; eauto.
       exploit IHIBIS2; eauto.
-      intros (fin' & IBIS2' & CFIN) IBIS1' HOFIN.
+      intros (fin' & CFIN & IBIS2') IBIS1' HOFIN.
       exists fin'; split; auto. eapply exec_seq_continue; eauto.
     + intros HOFIN; eapply exec_seq_continue; eauto.
   - autodestruct; destruct b; exploit IHIBIS; eauto.
-    1,2: intros (fin' & IBIS' & CFIN) HOFIN; exists fin'.
+    1,2: intros (fin' & CFIN & IBIS') HOFIN; exists fin'.
     all: repeat econstructor; eauto.
+Qed.
+
+Lemma extract_successor_step ren_map succ n on
+  (RENM: ren_map ! succ = Some (n, on))
+  :extract_successor ren_map succ = OK n.
+Proof.
+  unfold extract_successor; rewrite RENM; reflexivity.
 Qed.
 
 Lemma extract_successor_list_correct tbl: forall z pc tbl' ren_map
   (NTH: list_nth_z tbl z = Some pc)
-  (EXT: extract_successor_list ren_map tbl tbl'),
+  (EXT: extract_successor_list ren_map tbl = OK tbl'),
   exists n on, ren_map!pc = Some (n, on)
-    /\ let succ := match on with Some n' => n' | None => n end in
-       list_nth_z tbl' z = Some succ.
+    /\ list_nth_z tbl' z = Some n.
 Proof.
   induction tbl; simpl; try congruence.
   intros until ren_map; autodestruct; intros.
-  - inv NTH; inv EXT; inv EXT0; simpl;
-    repeat (econstructor; eauto).
-  - inv EXT; simpl. rewrite EQ; eauto.
+  - inv NTH; monadInv EXT; simpl.
+    revert EQ0; unfold extract_successor; repeat autodestruct;
+    intros; monadInv EQ3; subst; repeat econstructor.
+  - monadInv EXT; simpl. rewrite EQ; eauto.
 Qed.
 
-Hint Resolve function_sig_translated transf_fundef_correct: core.
-Hint Constructors extract_successor: core.
+Hint Resolve function_sig_translated transf_fundef_correct extract_successor_step: core.
 Lemma final_step_change_successors (fin fin': final) stk stk' f f' t s1 ren_map sp rs m
   (FINAL: final_step ge stk f sp rs m fin t s1)
-  (CFIN: change_final_successors ren_map fin fin')
+  (CFIN: change_final_successors ren_map fin = OK fin')
   (STACKS: list_forall2 match_stackframes stk stk')
   (TRANSF: match_function ren_map f f')
   :exists s2, final_step tge stk' f' sp rs m fin' t s2
     /\ match_states s1 s2.
 Proof.
   inv TRANSF; destruct fin; simpl; inv FINAL.
-  - inv CFIN; inv EXT; repeat (econstructor; eauto).
-  - inv CFIN; repeat (econstructor; eauto).
+  - monadInv CFIN; revert EQ; unfold extract_successor.
+    repeat autodestruct; intros; monadInv EQ1.
+    repeat (econstructor; eauto).
+  - monadInv CFIN; repeat (econstructor; eauto).
+    rewrite <- preserv_fnstacksize; eauto.
   - eapply find_function_preserved in H6; eauto.
     destruct H6 as (fd' & FIND & TRANSFU).
-    inv CFIN; repeat (econstructor; eauto).
+    monadInv CFIN; revert EQ; unfold extract_successor;
+    repeat autodestruct; intros; monadInv EQ1;
+    repeat (econstructor; eauto).
   - eapply find_function_preserved in H2; eauto.
     destruct H2 as (fd' & FIND & TRANSFU).
-    inv CFIN; repeat (econstructor; eauto).
-  - inv CFIN; repeat (econstructor; eauto).
-    apply eval_builtin_args_preserved with (ge1:=ge); eauto.
+    monadInv CFIN; repeat (econstructor; eauto).
+    rewrite <- preserv_fnstacksize; eauto.
+  - monadInv CFIN; revert EQ; unfold extract_successor;
+    repeat autodestruct; intros; monadInv EQ1;
+    repeat (econstructor; eauto).
+    1: apply eval_builtin_args_preserved with (ge1:=ge); eauto.
     2: apply external_call_symbols_preserved with (ge1:=ge); eauto.
     all: apply senv_preserved.
-  - inv CFIN.
-    generalize dependent ln.
+  - monadInv CFIN.
+    generalize dependent x.
     generalize dependent n.
     generalize dependent pc'.
     induction tbl; simpl; intros; try congruence.
-    inv EXT.
+    monadInv EQ.
     destruct (zeq _ _) eqn:EQZ.
-    + inv H4; inv EXT0;
+    + inv H4; revert EQ0; unfold extract_successor;
+      repeat autodestruct; intros; monadInv EQ2;
       repeat (econstructor; eauto);
       rewrite e; simpl; eauto.
     + exploit extract_successor_list_correct; eauto.
-      intros (n2 & on & RENM & NTH).
+      intros (n1 & on & RENM & NTH).
       destruct on; simpl in NTH;
       repeat (econstructor; eauto);
       simpl; rewrite EQZ; eauto.
@@ -263,11 +278,50 @@ Lemma build_synth_nodes_f_simu_step sp rs m ibf1 rs' m' fin
     /\ match_states s1 s2.
 Proof.
   eapply iblock_istep_change_successors in IBIS as IBIS'; eauto.
-  destruct IBIS' as (fin' & IBIS' & CFIN).
+  destruct IBIS' as (fin' & CFIN & IBIS').
   eapply final_step_change_successors in FINAL; eauto.
   destruct FINAL as (s2 & FINAL & MS).
   inv IBIS; rewrite <- H2 in MR; inv MR;
   eexists; split; eauto; apply plus_one; repeat (econstructor; eauto).
+Qed.
+
+Hint Constructors iblock_istep: core.
+Lemma aux_name_me pc' n ibf2 ibf3 f' iinfo1 iinfo2 stk' sp
+  rs m rs' m' fin' t s1 s2
+  (PC2: (fn_code f') ! pc' = Some ibf2)
+  (PC3: (fn_code f') ! n = Some ibf3)
+  (SYNTH: entry ibf2 = Bseq (Bnop (Some iinfo1)) (Bgoto n iinfo2))
+  (IBIS: iblock_istep tge sp rs m (entry ibf3) rs' m' (Some fin'))
+  (FINAL: final_step tge stk' f' sp rs' m' fin' t s2)
+  (MS: match_states s1 s2)
+  :exists s0 : state,
+    plus step tge (State stk' f' sp pc' rs m) t s0 /\ match_states s1 s0.
+Proof.
+  eexists; split; eauto; eapply plus_two;
+  repeat (econstructor; eauto; try rewrite SYNTH).
+Qed.
+
+Lemma build_synth_nodes_f_simu_step' sp rs m ibf1 rs' m' fin
+  f f' stk stk' pc pc' n s1 t ren_map ibf2 ibf3 iinfo1 iinfo2
+  (PC1: (fn_code f) ! pc = Some ibf1)
+  (PC2: (fn_code f') ! pc' = Some ibf2)
+  (PC3: (fn_code f') ! n = Some ibf3)
+  (SYNTH: entry ibf2 = Bseq (Bnop (Some iinfo1)) (Bgoto n iinfo2))
+  (IBIS: iblock_istep ge sp rs m (entry ibf1) rs' m' (Some fin))
+  (FINAL: final_step ge stk f sp rs' m' fin t s1)
+  (MR: match_renamed_succs ren_map (entry ibf1) (entry ibf3))
+  (STACKS: list_forall2 match_stackframes stk stk')
+  (TRANSF: match_function ren_map f f')
+  :exists s2,
+    plus step tge (State stk' f' sp pc' rs m) t s2
+    /\ match_states s1 s2.
+Proof.
+  eapply iblock_istep_change_successors in IBIS as IBIS'; eauto.
+  destruct IBIS' as (fin' & CFIN & IBIS').
+  eapply final_step_change_successors in FINAL; eauto.
+  destruct FINAL as (s2 & FINAL & MS).
+  inv IBIS; rewrite <- H2 in MR; inv MR;
+  eapply aux_name_me; eauto.
 Qed.
 
 Theorem plus_simulation s1 t s1':
@@ -280,18 +334,18 @@ Proof.
   destruct 1; intros; inv MS.
   - inversion TRANSF as [MCFG _ _ _ _].
     destruct STEP as (rs' & m' & fin & IBIS & FINAL).
-    inv EXT; exploit MCFG; eauto;
-    intros (ibf2 & PC1 & MIB); inv MIB.
-    + eapply build_synth_nodes_f_simu_step with (ibf1:=ib); eauto.
-    + destruct MR as (ibf3 & PC2 & MR).
+    exploit MCFG; eauto.
+      intros (ibf2 & PC1 & RS). inv RS.
       eapply build_synth_nodes_f_simu_step with (ibf1:=ib); eauto.
+    + destruct MR as (ibf3 & PC2 & MR).
+      eapply build_synth_nodes_f_simu_step' with (ibf1:=ib); eauto.
   (* exec_function_internal *)
   - inversion TRANSF as [ren_map f0 f0' MATCHF|]; subst. eexists. split.
     + eapply plus_one. apply exec_function_internal.
       erewrite <- preserv_fnstacksize; eauto.
     + erewrite preserv_fnparams; eauto.
       eapply match_states_intro; eauto.
-      constructor. apply ren_map_entrypoint; auto.
+      apply ren_map_entrypoint; auto.
   (* exec_function_external *)
   - inversion TRANSF as [|]; subst. eexists. split.
     + eapply plus_one. econstructor.
