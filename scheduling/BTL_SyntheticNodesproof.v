@@ -324,6 +324,16 @@ Proof.
   eapply synth_node_simu_aux; eauto.
 Qed.
 
+Lemma extract_entrypoint_correct ren_map f f'
+  (ENTRY: match_entrypoint ren_map f f')
+  :exists o, ren_map ! (fn_entrypoint f) = Some (fn_entrypoint f', o).
+Proof.
+    destruct ENTRY as (entry & EXTRACT & ENTRY).
+    revert EXTRACT; unfold extract_entrypoint.
+    repeat autodestruct; intros; subst.
+    monadInv EXTRACT; eauto.
+Qed.
+
 Theorem plus_simulation s1 t s1':
   step ge s1 t s1' ->
   forall s2 (MS: match_states s1 s2),
@@ -343,8 +353,9 @@ Proof.
     + eapply plus_one. apply exec_function_internal.
       erewrite <- preserv_fnstacksize; eauto.
     + erewrite preserv_fnparams; eauto.
+      exploit extract_entrypoint_correct;
+      [ apply ren_map_entrypoint; eauto | intros (on & ENTRY) ].
       eapply match_states_intro; eauto.
-      apply ren_map_entrypoint; auto.
   (* exec_function_external *)
   - inversion TRANSF as [|]; subst. eexists. split.
     + eapply plus_one. econstructor.

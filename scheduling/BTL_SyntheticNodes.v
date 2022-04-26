@@ -121,19 +121,17 @@ Fixpoint build_synth_nodes_code (l: list (node * (node * option (node)))) ren_ma
       end
   end.
 
-Definition verify_entrypoint (ren_map: ren_map_t) entry :=
+Definition extract_entrypoint (ren_map: ren_map_t) entry :=
   match ren_map ! entry with
-  | Some (pc, None) =>
-      if Pos.eq_dec entry pc then OK tt
-      else Error (msg "BTL_SyntheticNodes.verify_entrypoint: invalid entrypoint 1")
-  | _ => Error (msg "BTL_SyntheticNodes.verify_entrypoint: invalid entrypoint 2")
+  | Some (pc, on) => OK pc
+  | _ => Error (msg "BTL_SyntheticNodes.extract_entrypoint")
   end.
 
 Definition build_synth_nodes_f ren_map f :=
-  do _ <- verify_entrypoint ren_map f.(fn_entrypoint);
+  do entry <- extract_entrypoint ren_map f.(fn_entrypoint);
   do tc <- build_synth_nodes_code (PTree.elements ren_map) ren_map
     (fn_code f) (PTree.empty iblock_info);
-  OK (BTL.mkfunction (fn_sig f) (fn_params f) (fn_stacksize f) tc (fn_entrypoint f) (fn_gm f) (fn_info f)).
+  OK (BTL.mkfunction (fn_sig f) (fn_params f) (fn_stacksize f) tc entry (fn_gm f) (fn_info f)).
 
 Inductive match_renamed_succs ren_map: iblock -> iblock -> Prop :=
   | match_renamed_nop oiinfo
@@ -178,21 +176,17 @@ Definition match_cfg ren_map f f' :=
     (fn_code f') ! n = Some ibf2
     /\ match_iblock ren_map (fn_code f') (entry ibf1) (entry ibf2) on.
 
+Definition match_entrypoint ren_map f f' :=
+  exists pc, extract_entrypoint ren_map f.(fn_entrypoint) = OK pc
+  /\ f'.(fn_entrypoint) = pc.
+
 Record match_function ren_map f f': Prop := {
   ren_map_correct: match_cfg ren_map f f';
-  ren_map_entrypoint: ren_map!(fn_entrypoint f) = Some (fn_entrypoint f', None);
+  ren_map_entrypoint: match_entrypoint ren_map f f';
   preserv_fnsig: fn_sig f = fn_sig f';
   preserv_fnparams: fn_params f = fn_params f';
   preserv_fnstacksize: fn_stacksize f = fn_stacksize f'
 }.
-
-Lemma verify_entrypoint_correct ren_map entry x
-  (VER: verify_entrypoint ren_map entry = OK x)
-  :ren_map ! entry = Some (entry, None).
-Proof.
-  revert VER; unfold verify_entrypoint; repeat autodestruct.
-  intros; subst; reflexivity.
-Qed.
 
 Lemma change_ib_successors_correct ibf1: forall ren_map ib
   (CHG: change_ib_successors ren_map (entry ibf1) = OK ib),
@@ -292,7 +286,7 @@ Proof.
   - intros pc n on ibf1 RENM PC1; simpl.
     apply PTree.elements_correct in RENM.
     eapply build_synth_nodes_code_correct; eauto.
-  - eapply verify_entrypoint_correct; eauto.
+  - econstructor; eauto.
 Qed.
 
 Definition transf_function (f: BTL.function) :=
