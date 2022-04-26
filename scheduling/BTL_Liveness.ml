@@ -14,13 +14,14 @@ let transfer (f : BTL.coq_function) pc after =
     match ib with
     | Bnop _ | BF (Bgoto _, _) -> after
     | Bop (_, args, res, _) ->
-        if Regset.mem res after then
+      (* TODO add something to remove deadcode *)
+        (*if Regset.mem res after then*)
           reg_list_live args (Regset.remove res after)
-        else after
+        (*else after*)
     | Bload (_, _, _, args, res, _) ->
-        if Regset.mem res after then
+        (*if Regset.mem res after then*)
           reg_list_live args (Regset.remove res after)
-        else after
+        (*else after*)
     | Bstore (_, _, args, src, _) -> reg_list_live args (Regset.add src after)
     | Bcond (_, args, ib1, ib2, _) ->
         reg_list_live args
