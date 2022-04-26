@@ -1,4 +1,5 @@
 open Registers
+open Maps
 
 type inst_info = {
   mutable inumb : int;
@@ -6,6 +7,7 @@ type inst_info = {
   mutable visited : bool;
   mutable liveins : Regset.t;
 }
+
 (** This struct is a ghost field attached to each BTL instruction
  * inumb: int field used for remembering the original numbering of CFG
  * opt_info: option bool used for various tests:
@@ -19,8 +21,9 @@ type inst_info = {
 type block_info = {
   mutable bnumb : int;
   mutable visited : bool;
-  s_output_regs : Regset.t;
-  typing : RTLtyping.regenv;
+  mutable input_regs : Regset.t;
+  mutable s_output_regs : Regset.t;
+  bb_successors: Camlcoq.P.t list;
 }
 (** Struct attached to each BTL iblock_info type
  * bnumb: int representing the block id in the BTL CFG
@@ -28,4 +31,12 @@ type block_info = {
  * s_output_regs: set of output registers
  * typing: field transferring RTL typing information in BTL (used in regpres
  * scheduling)
+ *)
+
+type function_info = {
+  typing : RTLtyping.regenv;
+  mutable liveness : Regset.t PTree.t;
+  predecessors : (Camlcoq.P.t list) PTree.t;
+}
+(** Struct attached to each BTL function
  *)
