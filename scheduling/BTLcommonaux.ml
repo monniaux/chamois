@@ -23,13 +23,14 @@ let def_iinfo () =
     liveins = Regset.empty;
   }
 
-let mk_binfo _bnumb _input_regs _s_output_regs _bb_successors =
+let mk_binfo _bnumb _input_regs _s_output_regs _successors _predecessors =
   {
     bnumb = _bnumb;
     visited = false;
     input_regs = _input_regs;
     s_output_regs = _s_output_regs;
-    bb_successors = _bb_successors;
+    successors = _successors;
+    predecessors = _predecessors;
   }
 
 let def_binfo () =
@@ -38,17 +39,25 @@ let def_binfo () =
     visited = false;
     input_regs = Regset.empty;
     s_output_regs = Regset.empty;
-    bb_successors = [];
+    successors = [];
+    predecessors = [];
   }
 
-let mk_ibinfo _entry _binfo =
-  { entry = _entry; binfo = _binfo }
+let mk_ibinfo _entry _binfo = { entry = _entry; binfo = _binfo }
 
-let mk_finfo _typing _liveness _predecessors =
+let mk_finfo _typing _liveness =
+  { typing = _typing; liveness = _liveness }
+
+let mk_function _fn_info _fn_gm _fn_sig _fn_params _fn_stacksize _fn_code
+    _fn_entrypoint =
   {
-    typing = _typing;
-    liveness = _liveness;
-    predecessors = _predecessors;
+    fn_info = _fn_info;
+    fn_gm = _fn_gm;
+    fn_sig = _fn_sig;
+    fn_params = _fn_params;
+    fn_stacksize = _fn_stacksize;
+    fn_code = _fn_code;
+    fn_entrypoint = _fn_entrypoint;
   }
 
 let pget p t = get_some @@ PTree.get p t

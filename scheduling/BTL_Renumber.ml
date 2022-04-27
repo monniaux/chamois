@@ -88,8 +88,7 @@ let regenerate_btl_tree btl entry =
         let n = get_inumb_follow btl ib in
         let n_pos = i2p n in
         let bi =
-          mk_binfo n old_ibf.binfo.input_regs old_ibf.binfo.s_output_regs
-            old_ibf.binfo.bb_successors
+          mk_binfo n old_ibf.binfo.input_regs old_ibf.binfo.s_output_regs [] []
         in
         let ibf = mk_ibinfo ib bi in
         if old_n = entry then new_entry := n_pos;

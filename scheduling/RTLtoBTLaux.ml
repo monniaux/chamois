@@ -72,31 +72,15 @@ let no_join_point_successor join_points = function
 let translate_function code entry join_points mk_basicblocks =
   let clen = List.length (PTree.elements code) in
   let reached = Bitv.create clen false
-  and btl_code = ref PTree.empty
-  and preds = ref PTree.empty in
-  preds := PTree.set entry [] !preds;
+  and btl_code = ref PTree.empty in
   let rec build_btl_tree e =
     if Bitv.get reached (p2id e) then ()
     else (
       Bitv.set reached (p2id e) true;
       let next_nodes = ref [] in
-      let last_succs = ref [] in
       let rec build_btl_block n =
-        let add_pred_for inst succs =
-          List.iter
-            (fun s ->
-              let lpreds =
-                match PTree.get s !preds with
-                | Some lpreds -> lpreds
-                | None -> []
-              in
-              preds := PTree.set s (e :: lpreds) !preds)
-            succs
-        in
         let end_block inst iinfo succs =
           next_nodes := succs @ !next_nodes;
-          if mk_basicblocks then add_pred_for inst succs;
-          last_succs := succs;
           translate_inst iinfo inst true
         in
         let inst = get_some @@ PTree.get n code in
@@ -128,23 +112,23 @@ let translate_function code entry join_points mk_basicblocks =
       and inputs = Regset.empty
       and soutput = Regset.empty
       in
-      let ibf = mk_binfo (p2i e) inputs soutput !last_succs |> mk_ibinfo ib in
+      let ibf = mk_binfo (p2i e) inputs soutput [] [] |> mk_ibinfo ib in
       btl_code := PTree.set e ibf !btl_code;
       List.iter build_btl_tree !next_nodes)
   in
   build_btl_tree entry;
-  (!btl_code, preds)
+  !btl_code
 
 let rtl2btl (f : RTL.coq_function) =
   (* Prefered execution order :
-   * 1. RTLtoBTL in basicblocks mode (we also compute the predecessors map)
+   * 1. RTLtoBTL in basicblocks mode
    * 2. Synthetic nodes insertion
    * 3. Liveness analysis (in BTL_BlockOptimizer)
    * 4. Superblocks contruction TODO *)
   let code = f.RTL.fn_code and entry = f.fn_entrypoint in
   let join_points = get_join_points code entry
   and typing = get_ok @@ RTLtyping.type_function f in
-  let btl, preds = translate_function code entry join_points true in
+  let btl = translate_function code entry join_points true in
   let dm = PTree.map (fun n i -> n) btl in
   debug "Entry %d\n" (p2i entry);
   debug "RTL Code: ";
@@ -155,4 +139,4 @@ let rtl2btl (f : RTL.coq_function) =
   (*print_ptree print_pint dm;*)
   debug "\n";
   (*debug_flag := false;*)
-  (((btl, entry), mk_finfo typing PTree.empty preds), dm)
+  (((btl, entry), mk_finfo typing PTree.empty), dm)

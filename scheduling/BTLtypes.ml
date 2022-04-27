@@ -23,7 +23,8 @@ type block_info = {
   mutable visited : bool;
   mutable input_regs : Regset.t;
   mutable s_output_regs : Regset.t;
-  bb_successors: Camlcoq.P.t list;
+  mutable successors: Camlcoq.P.t list;
+  mutable predecessors: Camlcoq.P.t list;
 }
 (** Struct attached to each BTL iblock_info type
  * bnumb: int representing the block id in the BTL CFG
@@ -36,7 +37,6 @@ type block_info = {
 type function_info = {
   typing : RTLtyping.regenv;
   mutable liveness : Regset.t PTree.t;
-  predecessors : (Camlcoq.P.t list) PTree.t ref;
 }
 (** Struct attached to each BTL function
  *)
