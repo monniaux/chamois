@@ -36,7 +36,7 @@ type block_info = {
 type function_info = {
   typing : RTLtyping.regenv;
   mutable liveness : Regset.t PTree.t;
-  predecessors : (Camlcoq.P.t list) PTree.t;
+  predecessors : (Camlcoq.P.t list) PTree.t ref;
 }
 (** Struct attached to each BTL function
  *)

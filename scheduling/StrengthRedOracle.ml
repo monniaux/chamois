@@ -5,6 +5,7 @@ open RTL
 open Camlcoq
 open Op
 open DebugPrint
+open PrintBTL
 open! BTL
 open BTLtypes
 open StrengthRedCore
@@ -296,8 +297,9 @@ let round_robin (f : BTL.coq_function) tf wl blk2id card predicate ckind cand =
         let bitvi = pget pc blk2id in
         wl := OrdPS.remove pc !wl;
         let ibf = pget pc f.fn_code in
+        debug_flag :=true; debug "pc is %d\n" (p2i pc) ; debug_flag := false;
         let succs_list = ibf.binfo.bb_successors
-        and preds_list = pget pc f.fn_info.predecessors in
+        and preds_list = pget pc !(f.fn_info.predecessors) in
         let alist = if is_fwd then preds_list else succs_list in
         (* Apply the transfer function here *)
         let old_out = Bitv.get sol bitvi in
@@ -770,8 +772,10 @@ let lazy_optim (f : BTL.coq_function) =
   apply_over_function f.fn_code (tf_ibf_ib update_cands);
   print_constants ();
   print_candidates ();
-  (*debug_flag := true;*)
-  (*debug_flag := false;*)
+  debug_flag := true;
+  print_btl_code stderr f.fn_code;
+  print_ptree_list stderr !(f.fn_info.predecessors);
+  debug_flag := false;
   let blk2id, id2blk = identify_blocks f in
   dataflow_analysis f blk2id;
   (*print_predicates f map_example_knoop_nbr check_example_knoop_result;*)
@@ -781,7 +785,6 @@ let lazy_optim (f : BTL.coq_function) =
   if f.fn_code != code_sr then (
     debug "entry is %d\n" (p2i f.fn_entrypoint);
       (*(p2i entry_sr);*)
-    let open PrintBTL in
     debug "btl orig code\n";
     print_btl_code stderr f.fn_code;
     debug "trans code\n";

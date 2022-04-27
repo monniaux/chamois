@@ -11,15 +11,18 @@ let insert_synthetic_nodes f =
   let nodes = List.map fst (PTree.elements btl) in
   List.iter
     (fun n ->
-      let have_to_insert =
-        match PTree.get n preds with
-        | Some nodepreds -> if List.length nodepreds > 1 then true else false
-        | None -> false
+      let update is_synth_node =
+        if is_synth_node then (
+          dm := PTree.set n (n, Some (n2pi ())) !dm;
+          preds := PTree.set (n2p ()) [ n ] !preds)
+        else dm := PTree.set n (n, None) !dm
       in
-      if have_to_insert then dm := PTree.set n (n, Some (n2pi ())) !dm
-      else dm := PTree.set n (n, None) !dm)
+
+      match PTree.get n !preds with
+      | Some nodepreds ->
+          if List.length nodepreds > 1 then update true else update false
+      | None -> update false)
     nodes;
   !dm
 
-let btl_ren_synth_nodes f =
-  insert_synthetic_nodes f
+let btl_ren_synth_nodes f = insert_synthetic_nodes f

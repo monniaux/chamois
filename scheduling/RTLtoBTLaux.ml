@@ -74,6 +74,7 @@ let translate_function code entry join_points mk_basicblocks =
   let reached = Bitv.create clen false
   and btl_code = ref PTree.empty
   and preds = ref PTree.empty in
+  preds := PTree.set entry [] !preds;
   let rec build_btl_tree e =
     if Bitv.get reached (p2id e) then ()
     else (
@@ -132,7 +133,7 @@ let translate_function code entry join_points mk_basicblocks =
       List.iter build_btl_tree !next_nodes)
   in
   build_btl_tree entry;
-  (!btl_code, !preds)
+  (!btl_code, preds)
 
 let rtl2btl (f : RTL.coq_function) =
   (* Prefered execution order :

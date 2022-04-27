@@ -162,11 +162,11 @@ Lemma iblock_istep_change_successors ofin sp rs m rs' m' ib1
   end.
 Proof.
   induction IBIS; intros; inv MR; try (repeat econstructor; eauto; fail).
-  - econstructor; erewrite eval_operation_preserved; eauto.
-    apply senv_preserved.
+  all: try (econstructor; eauto; erewrite eval_operation_preserved || erewrite eval_addressing_preserved;
+    eauto; apply senv_preserved).
   - inv LOAD; constructor.
-    + econstructor; eauto.
-      erewrite eval_addressing_preserved; eauto.
+    + econstructor; eauto;
+      erewrite eval_addressing_preserved; eauto;
       apply senv_preserved.
     + destruct (eval_addressing) eqn:EVAL in LOAD0.
       * specialize (LOAD0 v).
@@ -178,10 +178,6 @@ Proof.
         rewrite eval_addressing_preserved with (ge1:=ge).
         intros a EVAL'; rewrite EVAL in EVAL'; inv EVAL'.
         apply senv_preserved.
-  - (* Bstore *)
-    econstructor; eauto.
-    erewrite eval_addressing_preserved; eauto.
-    apply senv_preserved.
   - exploit IHIBIS; eauto. intros (fin' & CFIN & IBIS').
     exists fin'; split; auto. constructor; assumption.
   - autodestruct.
