@@ -1,5 +1,6 @@
 open Op
 open RTLcommonaux
+open BTLcommonaux
 open Printf
 open DebugPrint
 open Camlcoq
@@ -18,7 +19,6 @@ end)
 module IM = Map.Make (Int)
 
 type inj_size = InjInt | InjLong
-
 type rid = Const of P.t | Var of P.t
 
 (** Type of register id *)
@@ -93,8 +93,7 @@ let constants : (rid, operation) Hashtbl.t = Hashtbl.create 100
 (** Maps candidates kind to candidate type (cand_t) *)
 let candidates : (cand_kind, cand_t) Hashtbl.t = Hashtbl.create 100
 
-let transp : (bool PTree.t) ref = ref PTree.empty
-
+let transp : bool PTree.t ref = ref PTree.empty
 let is_SR = ref true
 
 let is_SR_candidate = function
@@ -238,7 +237,7 @@ let print_cand ckind cand =
           (print_operation PrintRTL.reg)
           (op, []) print_ordpset cand.lhs_s
 
-let print_predicates code mtf check_res =
+let print_predicates code blk2id =
   if !debug_flag then
     Hashtbl.iter
       (fun ckind cand ->
@@ -254,12 +253,10 @@ let print_predicates code mtf check_res =
         let indexes =
           ref
             (List.map
-               (fun (n, _) ->
-                 let index = p2i n in
-                 (mtf (p2i n), index))
+               (fun (n, _) -> (p2i n, pget n blk2id))
                (PTree.elements code))
         in
-        indexes := List.sort (fun (a, _) (b, _) -> compare a b) !indexes;
+        indexes := List.sort (fun a b -> compare a b) !indexes;
         List.iter
           (fun (n, index) ->
             let dsafeCM = Bitv.get (get_predicate_cand cand DsafeCM) index
@@ -296,8 +293,7 @@ let print_predicates code mtf check_res =
             else
               debug "%d -> [%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b]\n" n dsafeCM
                 earliestCM insertCM delay latest isolated insertR2 delete)
-          !indexes;
-        check_res cand)
+          !indexes)
       candidates
 
 let print_constants () =

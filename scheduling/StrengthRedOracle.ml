@@ -9,6 +9,8 @@ open PrintBTL
 open! BTL
 open BTLtypes
 open StrengthRedCore
+open BTL_Renumber
+open BTL_SyntheticNodesaux
 
 (** #Architecture dependent functions *)
 
@@ -297,9 +299,8 @@ let round_robin (f : BTL.coq_function) tf wl blk2id card predicate ckind cand =
         let bitvi = pget pc blk2id in
         wl := OrdPS.remove pc !wl;
         let ibf = pget pc f.fn_code in
-        debug_flag :=true; debug "pc is %d\n" (p2i pc) ; debug_flag := false;
-        let succs_list = ibf.binfo.bb_successors
-        and preds_list = pget pc !(f.fn_info.predecessors) in
+        let succs_list = ibf.binfo.successors
+        and preds_list = ibf.binfo.predecessors in
         let alist = if is_fwd then preds_list else succs_list in
         (* Apply the transfer function here *)
         let old_out = Bitv.get sol bitvi in
@@ -405,7 +406,7 @@ let compute_latest revm cand pc ibf =
   let delay_succs =
     List.for_all
       (fun succ -> Bitv.get delay_bv (pget succ revm))
-      (ibf.binfo.bb_successors)
+      (ibf.binfo.successors)
   in
   Bitv.set latest_bv (pget pc revm) (delay_n && (used_n || not delay_succs))
 
@@ -742,13 +743,13 @@ let rewrite_graph (f : BTL.coq_function) blk2id id2blk =
     candidates;
   !new_code
 
-let identify_blocks (f : BTL.coq_function) =
+let identify_blocks btl =
   let last_id = ref 0 in
   let blk2id = List.fold_left
     (fun pm (n,ibf) ->
        let pm' = PTree.set n !last_id pm in
        last_id := !last_id + 1; pm')
-    PTree.empty (PTree.elements f.fn_code) in
+    PTree.empty (PTree.elements btl) in
   let id2blk = PTree.fold (fun pm k v ->
       IM.add v k pm
     ) blk2id IM.empty in
@@ -759,26 +760,22 @@ let lazy_optim (f : BTL.coq_function) =
   Hashtbl.clear constants;
   Hashtbl.clear candidates;
   (* TODO gourdinl add a real CompCert pass here *)
-  (*let open StrengthRedExamples in*)
-  (*let f = Renumber.transf_function example_knoop in*)
-  (*debug_flag := true;*)
-  (*let f_synth =*)
-  (*Renumber.transf_function (insert_synthetic_nodes f)*)
-  (*in*)
-  (*let entry = f.fn_entrypoint in*)
-
+  let open StrengthRedExamples in
+  let f = example_motion in
+  let ((btl, entry), _) = renumber f.fn_code f.fn_entrypoint in
+  let f = mk_function f.fn_info f.fn_gm f.fn_sig f.fn_params f.fn_stacksize btl entry in
+  compute_surrounding_blocks f;
+  debug_flag := true;
   debug "Start debug SRproto...\n";
-  apply_over_function f.fn_code (tf_ibf_ib detect_constants);
-  apply_over_function f.fn_code (tf_ibf_ib update_cands);
+  debug "btl orig code with entry at %d\n" (p2i entry);
+  print_btl_code stderr f.fn_code;
+  apply_over_function btl (tf_ibf_ib detect_constants);
+  apply_over_function btl (tf_ibf_ib update_cands);
   print_constants ();
   print_candidates ();
-  debug_flag := true;
-  print_btl_code stderr f.fn_code;
-  print_ptree_list stderr !(f.fn_info.predecessors);
-  debug_flag := false;
-  let blk2id, id2blk = identify_blocks f in
+  let blk2id, id2blk = identify_blocks btl in
   dataflow_analysis f blk2id;
-  (*print_predicates f map_example_knoop_nbr check_example_knoop_result;*)
+  print_predicates f.fn_code blk2id;
   (* TODO *)
   (*find_last_node_reg (PTree.elements rtl_code);*)
   let code_sr = rewrite_graph f blk2id id2blk in
@@ -790,7 +787,7 @@ let lazy_optim (f : BTL.coq_function) =
     debug "trans code\n";
     print_btl_code stderr code_sr;
     (*print_predicates rtl_code (fun i -> i) (fun _ -> ());*));
-  (*debug_flag := false;*)
+  debug_flag := false;
   f
 
 let proto_test_manual (f : BTL.coq_function) =
