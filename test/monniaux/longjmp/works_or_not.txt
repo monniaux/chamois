@@ -1,1 +1,2 @@
 aarch64 OK
+arm OK
