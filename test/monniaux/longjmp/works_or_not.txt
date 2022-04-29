@@ -1,2 +1,3 @@
 aarch64 OK
 arm OK
+RiscV OK
