@@ -617,7 +617,7 @@ Proof.
   }
   pose proof (C3Sz NAN) as C3S.
   clear NAN C3Sz.
-  pose proof ((@ZofB_ne_range_correct 53 1024 eq_refl
+  pose proof (ZofB_ne_range_correct 53 1024
              (Bmult 53 1024 re re Float.binop_nan mode_NE
                     (BofZ 53 1024 re re 0) f) 0 Int64.max_unsigned)) as C4.
   rewrite C3R in C4.
@@ -704,7 +704,7 @@ Proof.
   }
   cbn in C3.
   destruct C3 as (C3R & C3F & _).
-  pose proof (@ZofB_ne_range_correct 53 1024 eq_refl
+  pose proof (ZofB_ne_range_correct 53 1024
                (Bmult 53 1024 re re Float.binop_nan mode_NE
                       (BofZ 53 1024 re re a') f) 0 Int64.max_unsigned) as C4.
   rewrite C3R in C4.
@@ -767,7 +767,7 @@ Proof.
   destruct (step1_real_div_longu_correct a b b_NOT01) as (q & C1E & C1R & C1F & C1S).
   rewrite C1E. cbn.
   unfold Float.to_longu_ne.
-  pose proof (@ZofB_ne_range_correct 53 1024 eq_refl q 0 Int64.max_unsigned) as C2.
+  pose proof (ZofB_ne_range_correct 53 1024 q 0 Int64.max_unsigned) as C2.
   rewrite C1F in C2.
 
   
@@ -875,7 +875,7 @@ Proof.
   destruct (step1_real_div_longu_correct a b b_NOT01) as (q & C1E & C1R & C1F & C1S).
   rewrite C1E. cbn.
   unfold Float.to_longu_ne.
-  pose proof (@ZofB_ne_range_correct 53 1024 eq_refl q 0 Int64.max_unsigned) as C2.
+  pose proof (ZofB_ne_range_correct 53 1024 q 0 Int64.max_unsigned) as C2.
   rewrite C1F in C2.
 
   
@@ -1197,7 +1197,7 @@ Proof.
   rewrite C1R.
   cbn.
   unfold Float.to_long_ne.
-  rewrite (@ZofB_ne_range_correct 53 1024 eq_refl q Int64.min_signed Int64.max_signed).
+  rewrite (ZofB_ne_range_correct 53 1024 q Int64.min_signed Int64.max_signed).
   rewrite C1F.
   rewrite q_LOW.
   rewrite q_HIGH.
@@ -1474,7 +1474,7 @@ Proof.
   rewrite C1R.
   cbn.
   unfold Float.to_long_ne.
-  rewrite (@ZofB_ne_range_correct 53 1024 eq_refl q Int64.min_signed Int64.max_signed).
+  rewrite (ZofB_ne_range_correct 53 1024 q Int64.min_signed Int64.max_signed).
   rewrite C1F.
   rewrite q_LOW.
   rewrite q_HIGH.
@@ -1719,7 +1719,7 @@ Proof.
   rewrite C1R.
   cbn.
   unfold Float.to_longu_ne.
-  rewrite (@ZofB_ne_range_correct 53 1024 eq_refl q _ _).
+  rewrite (ZofB_ne_range_correct 53 1024 q _ _).
   rewrite C1F.
   rewrite q_LOW.
   rewrite q_HIGH.
