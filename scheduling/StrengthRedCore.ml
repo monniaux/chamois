@@ -4,8 +4,8 @@ open BTLcommonaux
 open Printf
 open DebugPrint
 open Camlcoq
-open Maps
 open PrintOp
+open Maps
 
 (** #Types *)
 
@@ -18,66 +18,62 @@ end)
 
 module IM = Map.Make (Int)
 
-type inj_size = InjInt | InjLong
-type rid = Const of P.t | Var of P.t
+type rid = P.t * bool
+(** Type of register id, the boolean is true when the register value is constant throughout the function. *)
 
-(** Type of register id *)
-
-type df_predicates = {
-  mutable dsafe_CM : Bitv.t option;
-  mutable earliest_CM : Bitv.t option;
-  mutable insert_CM : Bitv.t option;
-  mutable dsafe_SR : Bitv.t option;
-  mutable earliest_SR : Bitv.t option;
-  mutable insert_SR : Bitv.t option;
-  mutable injured : Bitv.t option;
-  mutable update : Bitv.t option;
-  mutable insupd : Bitv.t option;
-  mutable critical : Bitv.t option;
-  mutable critins : Bitv.t option;
-  mutable substcrit : Bitv.t option;
-  mutable insertR1 : Bitv.t option;
-  mutable insertR2 : Bitv.t option;
-  mutable delay : Bitv.t option;
-  mutable latest : Bitv.t option;
-  mutable isolated : Bitv.t option;
-  mutable delete : Bitv.t option;
-  mutable accumulating : Bitv.t option;
-  mutable accumterm : Bitv.t option;
+type lcm_predicates = {
+  mutable transp : Bitv.t option;
+  mutable n_comp : Bitv.t option;
+  mutable x_comp : Bitv.t option;
+  mutable n_d_safe : Bitv.t option;
+  mutable x_d_safe : Bitv.t option;
+  mutable n_u_safe : Bitv.t option;
+  mutable x_u_safe : Bitv.t option;
+  mutable n_earliest : Bitv.t option;
+  mutable x_earliest : Bitv.t option;
+  mutable n_delayed : Bitv.t option;
+  mutable x_delayed : Bitv.t option;
+  mutable n_latest : Bitv.t option;
+  mutable x_latest : Bitv.t option;
+  mutable n_isolated : Bitv.t option;
+  mutable x_isolated : Bitv.t option;
+  mutable n_insert : Bitv.t option;
+  mutable x_insert : Bitv.t option;
+  mutable n_replace : Bitv.t option;
+  mutable x_replace : Bitv.t option;
 }
 (** Each candidate for CM/SR have a list of bitvector predicates *)
 
-type df_predicate_t =
-  | DsafeCM
-  | DsafeSR
-  | EarliestCM
-  | EarliestSR
-  | InsertCM
-  | InsertSR
-  | Injured
-  | Update
-  | InsUpd
-  | Critical
-  | CritIns
-  | SubstCrit
-  | InsertR1
-  | InsertR2
-  | Delay
-  | Latest
-  | Isolated
-  | Delete
-  | Accumulating
-  | AccumTerm
+type lcm_predicate_t =
+  | Transp
+  | N_Comp
+  | X_Comp
+  | N_D_Safe
+  | X_D_Safe
+  | N_U_Safe
+  | X_U_Safe
+  | N_Earliest
+  | X_Earliest
+  | N_Delayed
+  | X_Delayed
+  | N_Latest
+  | X_Latest
+  | N_Isolated
+  | X_Isolated
+  | N_Insert
+  | X_Insert
+  | N_Replace
+  | X_Replace
 
-type cand_kind =
-  | Mult2 of operation * rid * rid
-  | Any2 of operation * rid * rid
-  | Any1 of operation * rid
-  | Any0 of operation
+type cand_kind = SR of operation * rid list | CM of operation * rid list
 
 (** Kind of candidates for CM/SR (only multiplication with two operands for now) *)
 
-type cand_t = { mutable lhs_s : OrdPS.t; state : df_predicates }
+type cand_t = {
+  mutable lhs_s : OrdPS.t;
+  state : lcm_predicates;
+  mutable insertion_points : (int * int) PTree.t;
+}
 (** A candidate is a struct with
  * - the bitvector predicates in [state]
  * - a set of nodes where the operation occurs in [lhs_s] *)
@@ -88,59 +84,52 @@ type extd_bb_predicates = { mutable entries : Bitv.t; mutable exits : Bitv.t }
 (** #Tools for managing variables and predicates *)
 
 (** Maps rid/Const type to immediate constant operation *)
-let constants : (rid, operation) Hashtbl.t = Hashtbl.create 100
+let constants : (P.t, operation) Hashtbl.t = Hashtbl.create 100
 
 (** Maps candidates kind to candidate type (cand_t) *)
 let candidates : (cand_kind, cand_t) Hashtbl.t = Hashtbl.create 100
 
-let transp : bool PTree.t ref = ref PTree.empty
 let is_SR = ref true
 
-let is_SR_candidate = function
-  | Any2 (_, _, _) | Any1 (_, _) | Any0 _ -> false
-  | _ -> true
-
-(** This helps in transfer functions to differenciate CM and SR predicates *)
-let is_SR_predicate = function
-  | DsafeCM | EarliestCM | InsertCM -> false
-  | _ -> true
+let is_SR_candidate = function CM (_, _) -> false | SR (_, _) -> true
 
 (** Default predicate value *)
 let default_predicate_value = function
-  | DsafeCM | DsafeSR | Delay | Isolated -> true
+  | Transp | N_D_Safe | X_U_Safe | X_Delayed | N_Isolated | X_Isolated -> true
   | _ -> false
 
 (** Is the predicate requiring a forward analysis? *)
 let is_fwd_predicate = function
-  | DsafeCM | DsafeSR | Update | Critical | Isolated -> false
+  | N_D_Safe | X_D_Safe | N_Isolated | X_Isolated -> false
   | _ -> true
 
 (** Simply extract the id of a variable or constant *)
-let get_rid_id = function Var p | Const p -> p
+let rec get_lrid_ids = function
+  | rid :: lrid -> fst rid :: get_lrid_ids lrid
+  | [] -> []
 
 (** At the beginning, every predicate option is set to None *)
 let mk_def_df_predicates () =
   {
-    dsafe_CM = None;
-    earliest_CM = None;
-    insert_CM = None;
-    dsafe_SR = None;
-    earliest_SR = None;
-    insert_SR = None;
-    injured = None;
-    update = None;
-    insupd = None;
-    critical = None;
-    critins = None;
-    substcrit = None;
-    insertR1 = None;
-    insertR2 = None;
-    delay = None;
-    latest = None;
-    isolated = None;
-    delete = None;
-    accumulating = None;
-    accumterm = None;
+    transp = None;
+    n_comp = None;
+    x_comp = None;
+    n_d_safe = None;
+    x_d_safe = None;
+    n_u_safe = None;
+    x_u_safe = None;
+    n_earliest = None;
+    x_earliest = None;
+    n_delayed = None;
+    x_delayed = None;
+    n_latest = None;
+    x_latest = None;
+    n_isolated = None;
+    x_isolated = None;
+    n_insert = None;
+    x_insert = None;
+    n_replace = None;
+    x_replace = None;
   }
 
 let mk_extd_bb_predicates card =
@@ -150,10 +139,7 @@ let mk_extd_bb_predicates card =
  * values *)
 let mk_cand pc =
   let pset = OrdPS.empty in
-  { lhs_s = OrdPS.add pc pset; state = mk_def_df_predicates () }
-
-(** Build a rid for a variable or constant *)
-let cand_of_var p = function true -> Var p | false -> Const p
+  { lhs_s = OrdPS.add pc pset; state = mk_def_df_predicates (); insertion_points = PTree.empty }
 
 (** This checks if node pc is in the candidate lhs set.
  * It corresponds to the "Used" predicate in analysis. *)
@@ -161,48 +147,46 @@ let is_cand_node pc cand = Option.is_some (OrdPS.find_opt pc cand.lhs_s)
 
 (** Read and write a selected predicate in [cand] *)
 let get_predicate_cand cand = function
-  | DsafeCM -> get_some @@ cand.state.dsafe_CM
-  | DsafeSR -> get_some @@ cand.state.dsafe_SR
-  | EarliestCM -> get_some @@ cand.state.earliest_CM
-  | EarliestSR -> get_some @@ cand.state.earliest_SR
-  | InsertCM -> get_some @@ cand.state.insert_CM
-  | InsertSR -> get_some @@ cand.state.insert_SR
-  | Injured -> get_some @@ cand.state.injured
-  | Update -> get_some @@ cand.state.update
-  | InsUpd -> get_some @@ cand.state.insupd
-  | Critical -> get_some @@ cand.state.critical
-  | CritIns -> get_some @@ cand.state.critins
-  | SubstCrit -> get_some @@ cand.state.substcrit
-  | InsertR1 -> get_some @@ cand.state.insertR1
-  | InsertR2 -> get_some @@ cand.state.insertR2
-  | Delay -> get_some @@ cand.state.delay
-  | Latest -> get_some @@ cand.state.latest
-  | Isolated -> get_some @@ cand.state.isolated
-  | Delete -> get_some @@ cand.state.delete
-  | Accumulating -> get_some @@ cand.state.accumulating
-  | AccumTerm -> get_some @@ cand.state.accumterm
+  | Transp -> get_some @@ cand.state.transp
+  | N_Comp -> get_some @@ cand.state.n_comp
+  | X_Comp -> get_some @@ cand.state.x_comp
+  | N_D_Safe -> get_some @@ cand.state.n_d_safe
+  | X_D_Safe -> get_some @@ cand.state.x_d_safe
+  | N_U_Safe -> get_some @@ cand.state.n_u_safe
+  | X_U_Safe -> get_some @@ cand.state.x_u_safe
+  | N_Earliest -> get_some @@ cand.state.n_earliest
+  | X_Earliest -> get_some @@ cand.state.x_earliest
+  | N_Delayed -> get_some @@ cand.state.n_delayed
+  | X_Delayed -> get_some @@ cand.state.x_delayed
+  | N_Latest -> get_some @@ cand.state.n_latest
+  | X_Latest -> get_some @@ cand.state.x_latest
+  | N_Isolated -> get_some @@ cand.state.n_isolated
+  | X_Isolated -> get_some @@ cand.state.x_isolated
+  | N_Insert -> get_some @@ cand.state.n_insert
+  | X_Insert -> get_some @@ cand.state.x_insert
+  | N_Replace -> get_some @@ cand.state.n_replace
+  | X_Replace -> get_some @@ cand.state.x_replace
 
 let set_predicate_cand cand bv = function
-  | DsafeCM -> cand.state.dsafe_CM <- Some bv
-  | DsafeSR -> cand.state.dsafe_SR <- Some bv
-  | EarliestCM -> cand.state.earliest_CM <- Some bv
-  | EarliestSR -> cand.state.earliest_SR <- Some bv
-  | InsertCM -> cand.state.insert_CM <- Some bv
-  | InsertSR -> cand.state.insert_SR <- Some bv
-  | Injured -> cand.state.injured <- Some bv
-  | Update -> cand.state.update <- Some bv
-  | InsUpd -> cand.state.insupd <- Some bv
-  | Critical -> cand.state.critical <- Some bv
-  | CritIns -> cand.state.critins <- Some bv
-  | SubstCrit -> cand.state.substcrit <- Some bv
-  | InsertR1 -> cand.state.insertR1 <- Some bv
-  | InsertR2 -> cand.state.insertR2 <- Some bv
-  | Delay -> cand.state.delay <- Some bv
-  | Latest -> cand.state.latest <- Some bv
-  | Isolated -> cand.state.isolated <- Some bv
-  | Delete -> cand.state.delete <- Some bv
-  | Accumulating -> cand.state.accumulating <- Some bv
-  | AccumTerm -> cand.state.accumterm <- Some bv
+  | Transp -> cand.state.transp <- Some bv
+  | N_Comp -> cand.state.n_comp <- Some bv
+  | X_Comp -> cand.state.x_comp <- Some bv
+  | N_D_Safe -> cand.state.n_d_safe <- Some bv
+  | X_D_Safe -> cand.state.x_d_safe <- Some bv
+  | N_U_Safe -> cand.state.n_u_safe <- Some bv
+  | X_U_Safe -> cand.state.x_u_safe <- Some bv
+  | N_Earliest -> cand.state.n_earliest <- Some bv
+  | X_Earliest -> cand.state.x_earliest <- Some bv
+  | N_Delayed -> cand.state.n_delayed <- Some bv
+  | X_Delayed -> cand.state.x_delayed <- Some bv
+  | N_Latest -> cand.state.n_latest <- Some bv
+  | X_Latest -> cand.state.x_latest <- Some bv
+  | N_Isolated -> cand.state.n_isolated <- Some bv
+  | X_Isolated -> cand.state.x_isolated <- Some bv
+  | N_Insert -> cand.state.n_insert <- Some bv
+  | X_Insert -> cand.state.x_insert <- Some bv
+  | N_Replace -> cand.state.n_replace <- Some bv
+  | X_Replace -> cand.state.x_replace <- Some bv
 
 (** #Debugging functions*)
 
@@ -210,34 +194,31 @@ let print_ordpset pp ps =
   if !debug_flag then
     List.iter (fun p -> fprintf pp "%d " (p2i p)) (OrdPS.elements ps)
 
-let print_rid pp = function
-  | Const p -> fprintf pp "Const %d " (p2i p)
-  | Var p -> fprintf pp "Var %d " (p2i p)
+let print_rid pp rid =
+  let p = fst rid in
+  if snd rid then fprintf pp "Const %d" (p2i p) else fprintf pp "Var %d" (p2i p)
+
+let rec print_lrid pp = function
+  | rid :: lrid ->
+      print_rid pp rid;
+      fprintf pp " * ";
+      print_lrid pp lrid
+  | [] -> ()
+
+let print_ckind pp = function
+  | SR (_, _) -> fprintf pp "SR"
+  | CM (_, _) -> fprintf pp "CM"
 
 let print_cand ckind cand =
   if !debug_flag then
     match ckind with
-    | Mult2 (op, c1, c2) ->
-        debug "[Mult2] %a (n=[%a], %a * %a) / "
+    | SR (op, lrid) | CM (op, lrid) ->
+        let lr = get_lrid_ids lrid in
+        debug "[%a] %a (n=[%a], %a) / " print_ckind ckind
           (print_operation PrintRTL.reg)
-          (op, [ get_rid_id c1; get_rid_id c2 ])
-          print_ordpset cand.lhs_s print_rid c1 print_rid c2
-    | Any2 (op, c1, c2) ->
-        debug "[Any2] %a (n=[%a], %a * %a) / "
-          (print_operation PrintRTL.reg)
-          (op, [ get_rid_id c1; get_rid_id c2 ])
-          print_ordpset cand.lhs_s print_rid c1 print_rid c2
-    | Any1 (op, c) ->
-        debug "[Any1] %a (n=[%a], %a) / "
-          (print_operation PrintRTL.reg)
-          (op, [ get_rid_id c ])
-          print_ordpset cand.lhs_s print_rid c
-    | Any0 op ->
-        debug "[Any0] %a (n=[%a]) / "
-          (print_operation PrintRTL.reg)
-          (op, []) print_ordpset cand.lhs_s
+          (op, lr) print_ordpset cand.lhs_s print_lrid lrid
 
-let print_predicates code blk2id =
+let print_predicates wl blk2id =
   if !debug_flag then
     Hashtbl.iter
       (fun ckind cand ->
@@ -249,58 +230,42 @@ let print_predicates code blk2id =
         else
           debug
             "\n\
-             [DsafeCM;EarliestCM;InsertCM;Delay;Latest;Isolated;InsertR2;Delete]\n";
-        let indexes =
-          ref
-            (List.map
-               (fun (n, _) -> (p2i n, pget n blk2id))
-               (PTree.elements code))
-        in
-        indexes := List.sort (fun a b -> compare a b) !indexes;
-        List.iter
-          (fun (n, index) ->
-            let dsafeCM = Bitv.get (get_predicate_cand cand DsafeCM) index
-            and earliestCM = Bitv.get (get_predicate_cand cand EarliestCM) index
-            and insertCM = Bitv.get (get_predicate_cand cand InsertCM) index
-            and delay = Bitv.get (get_predicate_cand cand Delay) index
-            and latest = Bitv.get (get_predicate_cand cand Latest) index
-            and isolated = Bitv.get (get_predicate_cand cand Isolated) index
-            and insertR2 = Bitv.get (get_predicate_cand cand InsertR2) index
-            and delete = Bitv.get (get_predicate_cand cand Delete) index in
-            if !is_SR && is_SR_candidate ckind then
-              let dsafeSR = Bitv.get (get_predicate_cand cand DsafeSR) index
-              and earliestSR =
-                Bitv.get (get_predicate_cand cand EarliestSR) index
-              and insertSR = Bitv.get (get_predicate_cand cand InsertSR) index
-              and injured = Bitv.get (get_predicate_cand cand Injured) index
-              and update = Bitv.get (get_predicate_cand cand Update) index
-              and insupd = Bitv.get (get_predicate_cand cand InsUpd) index
-              and critical = Bitv.get (get_predicate_cand cand Critical) index
-              and critins = Bitv.get (get_predicate_cand cand CritIns) index
-              and substcrit = Bitv.get (get_predicate_cand cand SubstCrit) index
-              and insertR1 = Bitv.get (get_predicate_cand cand InsertR1) index
-              and accumulating =
-                Bitv.get (get_predicate_cand cand Accumulating) index
-              and accumterm =
-                Bitv.get (get_predicate_cand cand AccumTerm) index
-              in
-              debug
-                "%d -> \
-                 [%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b]\n"
-                n dsafeCM earliestCM insertCM dsafeSR earliestSR insertSR
-                injured update insupd critical critins substcrit insertR1 delay
-                latest isolated insertR2 delete accumulating accumterm
-            else
-              debug "%d -> [%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b]\n" n dsafeCM
-                earliestCM insertCM delay latest isolated insertR2 delete)
-          !indexes)
+             index;Transp;N_Comp;X_Comp;N_D_Safe;X_D_Safe;N_U_Safe;X_U_Safe;N_Earliest;X_Earliest;N_Delayed;X_Delayed;N_Latest;X_Latest;N_Isolated;X_Isolated;N_Insert;X_Insert;N_Replace;X_Replace\n";
+        OrdPS.iter
+          (fun n ->
+            let index = pget n blk2id in
+            let transp = Bitv.get (get_predicate_cand cand Transp) index
+            and n_comp = Bitv.get (get_predicate_cand cand N_Comp) index
+            and x_comp = Bitv.get (get_predicate_cand cand X_Comp) index
+            and n_d_safe = Bitv.get (get_predicate_cand cand N_D_Safe) index
+            and x_d_safe = Bitv.get (get_predicate_cand cand X_D_Safe) index
+            and n_u_safe = Bitv.get (get_predicate_cand cand N_U_Safe) index
+            and x_u_safe = Bitv.get (get_predicate_cand cand X_U_Safe) index
+            and n_earliest = Bitv.get (get_predicate_cand cand N_Earliest) index
+            and x_earliest = Bitv.get (get_predicate_cand cand X_Earliest) index
+            and n_delayed = Bitv.get (get_predicate_cand cand N_Delayed) index
+            and x_delayed = Bitv.get (get_predicate_cand cand X_Delayed) index
+            and n_latest = Bitv.get (get_predicate_cand cand N_Latest) index
+            and x_latest = Bitv.get (get_predicate_cand cand X_Latest) index
+            and n_isolated = Bitv.get (get_predicate_cand cand N_Isolated) index
+            and x_isolated = Bitv.get (get_predicate_cand cand X_Isolated) index
+            and n_insert = Bitv.get (get_predicate_cand cand N_Insert) index
+            and x_insert = Bitv.get (get_predicate_cand cand X_Insert) index
+            and n_replace = Bitv.get (get_predicate_cand cand N_Replace) index
+            and x_replace =
+              Bitv.get (get_predicate_cand cand X_Replace) index
+            in
+            debug
+              "%d;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b\n"
+              (p2i n) transp n_comp x_comp n_d_safe x_d_safe n_u_safe x_u_safe
+              n_earliest x_earliest n_delayed x_delayed n_latest x_latest
+              n_isolated x_isolated n_insert x_insert n_replace x_replace)
+          wl)
       candidates
 
 let print_constants () =
   if !debug_flag then
-    Hashtbl.iter
-      (fun dst _ -> debug "Constant dst=%d \n" (p2i (get_rid_id dst)))
-      constants
+    Hashtbl.iter (fun dst _ -> debug "Constant dst=%d \n" (p2i dst)) constants
 
 let print_candidates () =
   if !debug_flag then
