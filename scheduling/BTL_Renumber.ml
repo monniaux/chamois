@@ -32,14 +32,9 @@ let recompute_inumbs btl entry =
           walk succ None;
           iinfo.inumb <- ipos ()
       | Bcond (_, _, ib1, Bnop None, iinfo) ->
-          let ios = get_inumb_or_succ ib1 and ib2 = get_some @@ k in
-          let s2 = get_inumb_follow btl ib2 in
-          let s1 =
-            match ios with
-            | Inumb i -> i
-            | Succ s -> get_inumb_follow_succ btl s
-          in
-          if s1 < s2 then (
+          let s1 = get_inumb ib1 and ib2 = get_some @@ k in
+          let s2 = get_inumb ib2 in
+          if s1 <= s2 then (
             walk ib1 None;
             walk ib2 None)
           else (
@@ -47,10 +42,10 @@ let recompute_inumbs btl entry =
             walk ib1 None);
           iinfo.inumb <- ipos ()
       | Bcond (_, _, _, _, _) -> failwith "recompute_inumbs: unsupported Bcond"
-      | BF (Bcall (_, _, _, _, s), iinfo) | BF (Bbuiltin (_, _, _, s), iinfo) ->
+      | BF (Bcall (_, _, _, _, s), iinfo) | BF (Bbuiltin (_, _, _, s), iinfo)
+      | BF (Bgoto s, iinfo) ->
           final_case s;
           iinfo.inumb <- ipos ()
-      | BF (Bgoto s, _) -> final_case s
       | BF (Bjumptable (_, tbl), iinfo) ->
           List.iter final_case tbl;
           iinfo.inumb <- ipos ()
@@ -63,8 +58,7 @@ let regenerate_btl_tree btl entry =
   let new_entry = ref entry in
   let rec renumber_iblock ib =
     let get_new_succ s =
-      let sentry = pget s btl in
-      i2p (get_inumb_follow btl sentry.entry)
+      i2p (get_inumb_succ btl s)
     in
     match ib with
     | BF (Bcall (sign, fn, lr, rd, s), iinfo) ->
@@ -85,7 +79,7 @@ let regenerate_btl_tree btl entry =
     PTree.fold
       (fun ord_btl old_n old_ibf ->
         let ib = renumber_iblock old_ibf.entry in
-        let n = get_inumb_follow btl ib in
+        let n = get_inumb ib in
         let n_pos = i2p n in
         let bi =
           mk_binfo n old_ibf.binfo.input_regs old_ibf.binfo.s_output_regs [] []

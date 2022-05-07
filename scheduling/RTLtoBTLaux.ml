@@ -30,14 +30,40 @@ let get_join_points code entry =
   traverse entry;
   reached_twice
 
-let encaps_final inst osucc =
+let encaps_final code inst osucc split_critical_edges join_points =
+  let make_synth_node succ =
+    if split_critical_edges && Bitv.get join_points (p2id succ) then (
+      let nsucc = n2pi () and ib_synth = BF (Bgoto succ, def_iinfo ()) in
+      let ibf_synth = mk_ibinfo ib_synth (def_binfo ()) in
+      code := PTree.set nsucc ibf_synth !code;
+      nsucc)
+    else succ
+  in
+  let encaps_final_aux inst =
+    let succ = get_some @@ osucc in
+    let nsucc = make_synth_node succ in
+    Bseq (inst, BF (Bgoto nsucc, def_iinfo ()))
+  in
   match inst with
-  | BF _ -> inst
-  | _ ->
-      let s = get_some @@ osucc in
-      Bseq (inst, BF (Bgoto s, def_iinfo ()))
+  | BF _ ->
+      let inst = ref inst in
+      if split_critical_edges then (
+      let succs = successors_instr_btl !inst in
+      List.iter
+        (fun succ ->
+          let nsucc = make_synth_node succ in
+          inst := change_final_successor_btl succ nsucc !inst)
+        succs);
+      !inst
+  | Bcond (cond, lr, BF (Bgoto ifso, iinfo1), Bnop None, iinfo2) ->
+      let nsucc = make_synth_node ifso in
+      let inst =
+        Bcond (cond, lr, BF (Bgoto nsucc, iinfo1), Bnop None, iinfo2)
+      in
+      encaps_final_aux inst
+  | _ -> encaps_final_aux inst
 
-let translate_inst (iinfo : BTL.inst_info) inst is_final =
+let translate_inst code (iinfo : BTL.inst_info) inst is_final split_critical_edges join_points =
   let osucc = ref None in
   let btli =
     match inst with
@@ -63,16 +89,15 @@ let translate_inst (iinfo : BTL.inst_info) inst is_final =
     | Ijumptable (arg, tbl) -> BF (Bjumptable (arg, tbl), iinfo)
     | Ireturn oreg -> BF (Breturn oreg, iinfo)
   in
-  if is_final then encaps_final btli !osucc else btli
+  if is_final then encaps_final code btli !osucc split_critical_edges join_points else btli
 
 let no_join_point_successor join_points = function
   | Some ps -> if Bitv.get join_points (p2id ps) then None else Some ps
   | None -> None
 
-let translate_function code entry join_points mk_basicblocks =
+let translate_function code entry join_points mk_basicblocks split_critical_edges =
   let clen = List.length (PTree.elements code) in
-  let reached = Bitv.create clen false
-  and btl_code = ref PTree.empty in
+  let reached = Bitv.create clen false and btl_code = ref PTree.empty in
   let rec build_btl_tree e =
     if Bitv.get reached (p2id e) then ()
     else (
@@ -81,7 +106,7 @@ let translate_function code entry join_points mk_basicblocks =
       let rec build_btl_block n =
         let end_block inst iinfo succs =
           next_nodes := succs @ !next_nodes;
-          translate_inst iinfo inst true
+          translate_inst btl_code iinfo inst true split_critical_edges join_points
         in
         let inst = get_some @@ PTree.get n code in
         let psucc = predicted_successor inst in
@@ -96,23 +121,17 @@ let translate_function code entry join_points mk_basicblocks =
                   assert (s = ifnot);
                   next_nodes :=
                     !next_nodes @ non_predicted_successors inst psucc;
-                  iinfo.opt_info <- info;
                   Bseq
-                    ( Bcond
-                        ( cond,
-                          lr,
-                          BF (Bgoto ifso, def_iinfo ()),
-                          Bnop None,
-                          iinfo ),
+                    ( translate_inst btl_code iinfo inst false split_critical_edges join_points,
                       build_btl_block s ))
-            | _ -> Bseq (translate_inst iinfo inst false, build_btl_block s))
+            | _ ->
+                Bseq
+                  ( translate_inst btl_code iinfo inst false split_critical_edges join_points,
+                    build_btl_block s ))
         | None -> end_block inst iinfo (successors_instr inst)
       in
-      let ib = build_btl_block e
-      and inputs = Regset.empty
-      and soutput = Regset.empty
-      in
-      let ibf = mk_binfo (p2i e) inputs soutput [] [] |> mk_ibinfo ib in
+      let ib = build_btl_block e and rempty = Regset.empty in
+      let ibf = mk_binfo (p2i e) rempty rempty [] [] |> mk_ibinfo ib in
       btl_code := PTree.set e ibf !btl_code;
       List.iter build_btl_tree !next_nodes)
   in
@@ -128,8 +147,10 @@ let rtl2btl (f : RTL.coq_function) =
   let code = f.RTL.fn_code and entry = f.fn_entrypoint in
   let join_points = get_join_points code entry
   and typing = get_ok @@ RTLtyping.type_function f in
-  let btl = translate_function code entry join_points true in
+  find_last_node (PTree.elements code);
+  let btl = translate_function code entry join_points true true in
   let dm = PTree.map (fun n i -> n) btl in
+  debug_flag := true;
   debug "Entry %d\n" (p2i entry);
   debug "RTL Code: ";
   print_code code;
@@ -138,5 +159,5 @@ let rtl2btl (f : RTL.coq_function) =
   (*debug "Dupmap:\n";*)
   (*print_ptree print_pint dm;*)
   debug "\n";
-  (*debug_flag := false;*)
+  debug_flag := false;
   (((btl, entry), mk_finfo typing PTree.empty), dm)
