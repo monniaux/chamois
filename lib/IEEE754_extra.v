@@ -1107,6 +1107,7 @@ Theorem ZofB_ne_correct:
   forall f,
     ZofB_ne f = if is_finite _ _ f then Some (ZnearestE (B2R _ _ f)) else None.
 Proof.
+  clear Hmax.
   destruct f as [s|s|s p H|s m e H]; simpl; auto.
 - f_equal. symmetry. apply (ZnearestE_IZR 0).
 - destruct e; f_equal.
@@ -1260,6 +1261,7 @@ Theorem ZofB_ne_range_correct:
   ZofB_ne_range f min max =
   if is_finite _ _ f && Z.leb min n && Z.leb n max then Some n else None.
 Proof.
+  clear Hmax.
   intros. unfold ZofB_ne_range. rewrite ZofB_ne_correct. fold n.
   destruct (is_finite prec emax f); auto.
 Qed.

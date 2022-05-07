@@ -619,7 +619,7 @@ Proof.
   clear NAN C3Sz.
   pose proof (ZofB_ne_range_correct 53 1024
              (Bmult 53 1024 re re Float.binop_nan mode_NE
-                    (BofZ 53 1024 re re 0) f) 0 Int64.max_unsigned)) as C4.
+                    (BofZ 53 1024 re re 0) f) 0 Int64.max_unsigned) as C4.
   rewrite C3R in C4.
   replace (round radix2 (FLT_exp (3 - 1024 - 53) 53) (round_mode mode_NE) 0)
     with 0%R in C4 by (cbn ; gappa).
