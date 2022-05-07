@@ -32,4 +32,4 @@ let insert_synthetic_nodes f =
     (PTree.elements btl);
   !dm
 
-let btl_ren_synth_nodes f = insert_synthetic_nodes f
+let btl_ren_synth_nodes f = compute_surrounding_blocks f; insert_synthetic_nodes f

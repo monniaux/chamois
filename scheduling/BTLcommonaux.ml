@@ -1,9 +1,9 @@
-open Camlcoq
 open Maps
 open BTL
 open Registers
 open BTLtypes
 open RTLcommonaux
+open Datatypes
 
 let undef_node = -1
 
@@ -45,8 +45,7 @@ let def_binfo () =
 
 let mk_ibinfo _entry _binfo = { entry = _entry; binfo = _binfo }
 
-let mk_finfo _typing _liveness =
-  { typing = _typing; liveness = _liveness }
+let mk_finfo _typing _liveness = { typing = _typing; liveness = _liveness }
 
 let mk_function _fn_info _fn_gm _fn_sig _fn_params _fn_stacksize _fn_code
     _fn_entrypoint =
@@ -104,38 +103,64 @@ let jump_visit = function
   | Bseq (_, _) -> false
   | Bnop None -> true
 
-type inumb_or_succ = Inumb of int | Succ of P.t
-
-let rec get_inumb_or_succ = function
-  | BF (Bgoto s, _) -> Succ s
+let rec get_inumb = function
   | BF (_, iinfo)
   | Bnop (Some iinfo)
   | Bop (_, _, _, iinfo)
   | Bload (_, _, _, _, _, iinfo)
   | Bstore (_, _, _, _, iinfo)
   | Bcond (_, _, _, _, iinfo) ->
-      Inumb iinfo.inumb
-  | Bseq (ib1, _) -> get_inumb_or_succ ib1
+      iinfo.inumb
+  | Bseq (ib1, _) -> get_inumb ib1
   | _ -> failwith "get_inumb_or_succ: Bnop None, invalid iblock"
 
-let rec get_inumb_follow btl ib =
-  let ios = get_inumb_or_succ ib in
-  match ios with
-  | Inumb i -> i
-  | Succ s -> get_inumb_follow btl (pget s btl).entry
+let get_inumb_succ btl s = get_inumb (pget s btl).entry
 
-let get_inumb_follow_succ btl s = get_inumb_follow btl (pget s btl).entry
+let rec successors_instr_btl = function
+  | Bseq (ib1, ib2) | Bcond (_, _, ib1, ib2, _) ->
+      successors_instr_btl ib1 @ successors_instr_btl ib2
+  | BF (Bgoto s, _)
+  | BF (Bcall (_, _, _, _, s), _)
+  | BF (Bbuiltin (_, _, _, s), _) ->
+      [ s ]
+  | BF (Bjumptable (_, tbl), _) -> tbl
+  | _ -> []
 
 let successors_block ibf =
   let ib = ibf.entry in
-  let rec successors = function
-    | Bseq (ib1, ib2) | Bcond (_, _, ib1, ib2, _) ->
-        successors ib1 @ successors ib2
-    | BF (Bgoto s, _)
-    | BF (Bcall (_, _, _, _, s), _)
-    | BF (Bbuiltin (_, _, _, s), _) ->
-        [ s ]
-    | BF (Bjumptable (_, tbl), _) -> tbl
-    | _ -> []
-  in
-  successors ib
+  successors_instr_btl ib
+
+let change_final_successor_btl old_s new_s = function
+  | BF (Bgoto _, iinfo) -> BF (Bgoto new_s, iinfo)
+  | BF (Bcall (s, rind, lr, dst, _), iinfo) ->
+      BF (Bcall (s, rind, lr, dst, new_s), iinfo)
+  | BF (Bbuiltin (ef, blr, bdst, _), iinfo) ->
+      BF (Bbuiltin (ef, blr, bdst, new_s), iinfo)
+  | BF (Bjumptable (arg, tbl), iinfo) ->
+      let tbl' = List.map (fun s -> if s = old_s then new_s else s) tbl in
+      BF (Bjumptable (arg, tbl'), iinfo)
+  | _ -> failwith "change_successor_btl: no successors to change"
+
+(** Form a list containing both sources and destination regs of a block *)
+let get_regindent = function Coq_inr _ -> [] | Coq_inl r -> [ r ]
+
+let rec get_regs_ib = function
+  | Bnop _ -> []
+  | Bop (_, args, dest, _) -> dest :: args
+  | Bload (_, _, _, args, dest, _) -> dest :: args
+  | Bstore (_, _, args, src, _) -> src :: args
+  | Bcond (_, args, ib1, ib2, _) -> get_regs_ib ib1 @ get_regs_ib ib2 @ args
+  | Bseq (ib1, ib2) -> get_regs_ib ib1 @ get_regs_ib ib2
+  | BF (Breturn (Some r), _) -> [ r ]
+  | BF (Bcall (_, t, args, dest, _), _) -> dest :: (get_regindent t @ args)
+  | BF (Btailcall (_, t, args), _) -> get_regindent t @ args
+  | BF (Bbuiltin (_, args, dest, _), _) ->
+      AST.params_of_builtin_res dest @ AST.params_of_builtin_args args
+  | BF (Bjumptable (arg, _), _) -> [ arg ]
+  | _ -> []
+
+let rec find_last_reg_btl = function
+  | [] -> ()
+  | (pc, ibf) :: k ->
+      traverse_list reg (get_regs_ib ibf.entry);
+      find_last_reg_btl k

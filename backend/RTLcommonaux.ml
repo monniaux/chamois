@@ -104,14 +104,14 @@ let find_last_node code =
   node := 1;
   find_last_node_rec code
 
-let rec find_last_node_reg_rec = function
+let rec find_last_node_reg_rec_rtl = function
   | [] -> ()
   | (pc, i) :: k ->
       traverse_list node [ pc ];
       traverse_list reg (get_regs_inst i);
-      find_last_node_reg_rec k
+      find_last_node_reg_rec_rtl k
 
-let find_last_node_reg code =
+let find_last_node_reg_rtl code =
   node := 1;
   reg := 1;
-  find_last_node_reg_rec code
+  find_last_node_reg_rec_rtl code
