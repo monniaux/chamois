@@ -9,9 +9,9 @@ Require Import Linking.
 (** * Normalization of BTL iblock for simulation of RTL
 
 Below [normRTL] normalizes the representation of BTL blocks, 
-in order to represent as sequences of RTL instructions.
+in order to represent them as sequences of RTL instructions.
 
-This eases the 
+This eases the expression of properties in the below proof.
 
 *)
 
@@ -93,17 +93,17 @@ Proof.
   intros X. inv X; auto.
 Qed.
 
-Lemma match_iblock_None_not_Bnop dupmap cfg isfst pc ib: 
-  match_iblock dupmap cfg isfst pc ib None -> ib <> Bnop None.
+Lemma match_iblock_None_not_Bnop dupmap cfg cfg' indirect isfst pc ib: 
+  match_iblock dupmap cfg cfg' indirect isfst pc ib None -> ib <> Bnop None.
 Proof.
   intros X; inv X; try congruence.
 Qed.
 Local Hint Resolve match_iblock_None_not_Bnop: core.
 
-Lemma is_wnormRTL_normRTL dupmap cfg ib:
+Lemma is_wnormRTL_normRTL dupmap cfg cfg' indirect ib:
   is_wnormRTL ib ->
   forall isfst pc
-  (MIB: match_iblock dupmap cfg isfst pc ib None),
+  (MIB: match_iblock dupmap cfg cfg' indirect isfst pc ib None),
   is_normRTL ib.
 Proof.
   induction 1; simpl; intros; auto; try (inv MIB); eauto.
@@ -193,15 +193,15 @@ Proof.
 Qed.
 
 Local Hint Constructors match_iblock: core.
-Lemma normRTLrec_matchiblock_correct dupmap cfg ib pc isfst:
+Lemma normRTLrec_matchiblock_correct dupmap cfg cfg' indirect ib pc isfst:
   forall opc1
-  (MIB: match_iblock dupmap cfg isfst pc ib opc1) k opc2
+  (MIB: match_iblock dupmap cfg cfg' indirect isfst pc ib opc1) k opc2
   (CONT: match opc1 with
          | Some pc' =>
-             match_iblock dupmap cfg false pc' k opc2
+             match_iblock dupmap cfg cfg' indirect false pc' k opc2
          | None => opc2=opc1
          end),
-  match_iblock dupmap cfg isfst pc (normRTLrec ib k) opc2.
+  match_iblock dupmap cfg cfg' indirect isfst pc (normRTLrec ib k) opc2.
 Proof.
   induction 1; simpl; intros; subst; eauto.
   (* Bcond *)
@@ -210,17 +210,17 @@ Proof.
   destruct opc0; econstructor.
 Qed.
 
-Lemma normRTL_matchiblock_correct dupmap cfg ib pc isfst opc:
-  match_iblock dupmap cfg isfst pc ib opc ->
-  match_iblock dupmap cfg isfst pc (normRTL ib) opc.
+Lemma normRTL_matchiblock_correct dupmap cfg cfg' indirect ib pc isfst opc:
+  match_iblock dupmap cfg cfg' indirect isfst pc ib opc ->
+  match_iblock dupmap cfg cfg' indirect isfst pc (normRTL ib) opc.
 Proof.
   intros.
   eapply normRTLrec_matchiblock_correct; eauto.
   destruct opc; simpl; auto.
 Qed.
 
-Lemma is_normRTL_correct dupmap cfg ib pc
-  (MI : match_iblock dupmap cfg true pc ib None):
+Lemma is_normRTL_correct dupmap cfg cfg' indirect ib pc
+  (MI : match_iblock dupmap cfg cfg' indirect true pc ib None):
   is_normRTL (normRTL ib).
 Proof.
   exploit normRTL_matchiblock_correct; eauto.
@@ -229,12 +229,13 @@ Proof.
   apply normRTL_wcorrect; try congruence.
   inv MI2; discriminate.
 Qed.
+Hint Resolve normRTL_matchiblock_correct is_normRTL_correct: core.
 
 (** * Matching relation on functions *)
 
 (* we simply switch [f] and [tf] in the usual way *)
 Definition match_function dupmap (f:RTL.function) (tf: BTL.function): Prop :=
-  BTLmatchRTL.match_function dupmap tf f.
+  BTLmatchRTL.match_function dupmap tf f true.
 
 Inductive match_fundef: RTL.fundef -> BTL.fundef -> Prop :=
   | match_Internal dupmap f f': match_function dupmap f f' -> match_fundef (Internal f) (Internal f')
@@ -242,9 +243,9 @@ Inductive match_fundef: RTL.fundef -> BTL.fundef -> Prop :=
 
 Inductive match_stackframes: RTL.stackframe -> BTL.stackframe -> Prop :=
   | match_stackframe_intro 
-      dupmap res f sp pc rs f' pc'
+      dupmap indirect res f sp pc rs f' pc'
       (TRANSF: match_function dupmap f f')
-      (DUPLIC: dupmap!pc' = Some pc)
+      (MN: match_nodes dupmap (fn_code f') indirect pc' pc)
       : match_stackframes (RTL.Stackframe res f sp pc rs) (BTL.Stackframe res f' sp pc' rs).
 
 Lemma transf_function_correct f f':
@@ -308,23 +309,23 @@ The simulation diagram for match_states_intro is as follows:
 >>
 *)
 
-Inductive match_strong_state dupmap st st' f f' sp rs1 m1 rs0 m0 pcB0 pcR0 pcR1 ib ib0 isfst: Prop :=
-  | match_strong_state_intro
+Inductive match_strong_state dupmap st st' f f' sp rs1 m1 rs0 m0 pcB0 pcB1 pcR0 pcR1 ib ib0 isfst: Prop :=
+  | match_strong_state_intro indirect
       (STACKS: list_forall2 match_stackframes st st')
       (TRANSF: match_function dupmap f f')
-      (ATpc0: (fn_code f')!pcB0 = Some ib0)
-      (DUPLIC: dupmap!pcB0 = Some pcR0)
-      (MIB: match_iblock dupmap (RTL.fn_code f) isfst pcR1 ib None)
+      (MSN: match_synthetic_node dupmap (fn_code f') indirect pcB0 pcB1 pcR0)
+      (ATpc1: (fn_code f')!pcB1 = Some ib0)
+      (MIB: match_iblock dupmap (fn_code f') (RTL.fn_code f) indirect isfst pcR1 ib None)
       (IS_EXPD: is_normRTL ib)
       (RTL_RUN: star RTL.step ge (RTL.State st f sp pcR0 rs0 m0) E0 (RTL.State st f sp pcR1 rs1 m1))
       (BTL_RUN: iblock_istep_run tge sp ib0.(entry) rs0 m0 = iblock_istep_run tge sp ib rs1 m1)
-      : match_strong_state dupmap st st' f f' sp rs1 m1 rs0 m0 pcB0 pcR0 pcR1 ib ib0 isfst
+      : match_strong_state dupmap st st' f f' sp rs1 m1 rs0 m0 pcB0 pcB1 pcR0 pcR1 ib ib0 isfst
   .
 
 Inductive match_states: (option iblock) -> RTL.state -> state -> Prop :=
   | match_states_intro
-      dupmap st st' f f' sp rs1 m1 rs0 m0 pcB0 pcR0 pcR1 ib ib0 isfst
-      (MSTRONG: match_strong_state dupmap st st' f f' sp rs1 m1 rs0 m0 pcB0 pcR0 pcR1 ib ib0 isfst)
+      dupmap st st' f f' sp rs1 m1 rs0 m0 pcB0 pcB1 pcR0 pcR1 ib ib0 isfst
+      (MSTRONG: match_strong_state dupmap st st' f f' sp rs1 m1 rs0 m0 pcB0 pcB1 pcR0 pcR1 ib ib0 isfst)
       (NGOTO: is_goto ib = false)
       : match_states (Some ib) (RTL.State st f sp pcR1 rs1 m1) (State st' f' sp pcB0 rs0 m0)
   | match_states_call
@@ -440,8 +441,8 @@ Proof.
   induction ib; simpl; auto; lia.
 Qed.
 
-Lemma match_iblock_true_isnt_goto dupmap cfg pc ib opc:
-  match_iblock dupmap cfg true pc ib opc ->
+Lemma match_iblock_true_isnt_goto dupmap cfg cfg' indirect pc ib opc:
+  match_iblock dupmap cfg cfg' indirect true pc ib opc ->
   is_goto ib = false.
 Proof.
   intros MIB; inversion MIB as [d1 d2 d3 d4 d5 H H0| | | | | | | |]; subst; simpl; try congruence.
@@ -449,39 +450,50 @@ Proof.
 Qed.
 
 Local Hint Resolve match_iblock_true_isnt_goto normRTL_preserves_iblock_istep_run star_refl star_right: core.
-Local Hint Constructors match_strong_state RTL.step: core.
+Local Hint Constructors match_synthetic_node match_strong_state RTL.step: core.
 
 (** At entry in a block: we init [match_states] on [normRTL] to normalize the block *)
-Lemma match_states_entry dupmap st f sp pc ib rs m st' f' pc'
+
+Lemma match_states_entry_direct dupmap st f sp pc ib rs m st' f' pc' indirect
   (STACKS : list_forall2 match_stackframes st st')
   (TRANSF : match_function dupmap f f')
   (FN : (fn_code f') ! pc' = Some ib)
-  (MI : match_iblock dupmap (RTL.fn_code f) true pc (entry ib) None)
-  (DUP : dupmap ! pc' = Some pc):
-  match_states (Some (normRTL (entry ib))) (RTL.State st f sp pc rs m) (State st' f' sp pc' rs m).
+  (MI : match_iblock dupmap (fn_code f') (RTL.fn_code f) indirect true pc (entry ib) None)
+  (DUP: dupmap ! pc' = Some pc)
+  :match_states (Some (normRTL (entry ib))) (RTL.State st f sp pc rs m) (State st' f' sp pc' rs m).
 Proof.
   exploit is_normRTL_correct; eauto.
-  econstructor; eauto; apply normRTL_matchiblock_correct in MI; eauto.
+  econstructor; eauto.
 Qed.
-Local Hint Resolve match_states_entry: core.
+
+Lemma match_states_entry_indirect dupmap st f sp pcB pcS pcR ib rs m st' f' indirect
+  (STACKS : list_forall2 match_stackframes st st')
+  (TRANSF : match_function dupmap f f')
+  (FN : (fn_code f') ! pcS = Some ib)
+  (MI : match_iblock dupmap (fn_code f') (RTL.fn_code f) indirect true pcR (entry ib) None)
+  (MSN: match_synthetic_node dupmap (fn_code f') indirect pcB pcS pcR)
+  :match_states (Some (normRTL (entry ib))) (RTL.State st f sp pcR rs m) (State st' f' sp pcB rs m).
+Proof.
+  inversion MSN; subst.
+  - eapply match_states_entry_direct; eauto.
+  - repeat (econstructor; eauto).
+Qed.
 
 Lemma list_nth_z_rev_dupmap:
-  forall dupmap ln ln' (pc pc': node) val,
+  forall dupmap code indirect ln ln' (pc pc': node) val,
   list_nth_z ln val = Some pc ->
-  list_forall2 (fun n' n => dupmap!n' = Some n) ln' ln ->
+  list_forall2 (fun n' n => match_nodes dupmap code indirect n' n) ln' ln ->
   exists (pc': node),
      list_nth_z ln' val = Some pc'
-  /\ dupmap!pc' = Some pc.
+  /\ match_nodes dupmap code indirect pc' pc.
 Proof.
   induction ln; intros until val; intros LNZ LFA.
   - inv LNZ.
   - inv LNZ. destruct (zeq val 0) eqn:ZEQ.
     + inv H0. destruct ln'; inv LFA.
-      simpl. exists p. split; auto.
+      simpl. exists n. split; auto.
     + inv LFA. simpl. rewrite ZEQ. exploit IHln. 2: eapply H0. all: eauto.
-      intros (pc'1 & LNZ & REV). exists pc'1. split; auto. congruence.
 Qed.
-
 
 (** * Match strong state property
 
@@ -515,16 +527,35 @@ See explanations of opt_simu below.
 >>
 *)
 
+Remark match_synthetic_node_dupmap dupmap f' indirect pcB0 pcB1 pcR0
+  (MSN: match_synthetic_node dupmap (fn_code f') indirect pcB0 pcB1 pcR0)
+  :dupmap ! pcB1 = Some pcR0.
+Proof.
+  inv MSN; auto.
+Qed.
+Hint Resolve match_synthetic_node_dupmap: core.
+
+Remark match_synthetic_node_code dupmap f f' indirect pcB0 pcB1 pcR0
+  (TRANSF: match_function dupmap f f')
+  (MSN: match_synthetic_node dupmap (fn_code f') indirect pcB0 pcB1 pcR0)
+  :exists ib, (fn_code f') ! pcB0 = Some ib.
+Proof.
+  inv MSN; eauto.
+  exploit dupmap_correct; eauto.
+  intros (ib & FNC & MI); eauto.
+Qed.
+Hint Resolve match_synthetic_node_dupmap: core.
+
 Lemma match_strong_state_simu
-  dupmap st st' f f' sp rs2 m2 rs1 m1 rs0 m0 pcB0 pcR0 pcR1 pcR2 isfst ib1 ib2 ib0 n t s1'
+  dupmap st st' f f' sp rs2 m2 rs1 m1 rs0 m0 pcB0 pcB1 pcR0 pcR1 pcR2 isfst ib1 ib2 ib0 n t s1'
   (EQt: t=E0)
   (EQs1': s1'=(RTL.State st f sp pcR2 rs2 m2))
   (STEP : RTL.step ge (RTL.State st f sp pcR1 rs1 m1) t s1')
-  (MSS1 : match_strong_state dupmap st st' f f' sp rs1 m1 rs0 m0 pcB0 pcR0 pcR1 ib1 ib0 isfst)
-  (MSS2 : match_strong_state dupmap st st' f f' sp rs2 m2 rs0 m0 pcB0 pcR0 pcR2 ib2 ib0 false)
+  (MSS1 : match_strong_state dupmap st st' f f' sp rs1 m1 rs0 m0 pcB0 pcB1 pcR0 pcR1 ib1 ib0 isfst)
+  (MSS2 : match_strong_state dupmap st st' f f' sp rs2 m2 rs0 m0 pcB0 pcB1 pcR0 pcR2 ib2 ib0 false)
   (MES  : measure ib2 < n)
   : exists (oib' : option iblock),
-      (exists s2', step tge (State st' f' sp pcB0 rs0 m0) E0 s2'
+      (exists s2', plus step tge (State st' f' sp pcB0 rs0 m0) E0 s2'
           /\ match_states oib' s1' s2')
           \/ (omeasure oib' < n /\ t=E0
           /\ match_states oib' s1' (State st' f' sp pcB0 rs0 m0)).
@@ -533,86 +564,148 @@ Proof.
   destruct (is_goto ib2) eqn:GT.
   destruct ib2; try destruct fi; try discriminate.
   - (* Bgoto *)
-    inv MSS2. inversion MIB; subst; try inv H4.
-    remember H2 as ODUPLIC; clear HeqODUPLIC.
-    exploit dupmap_correct; eauto.
-    intros [ib [FNC MI]].
-    eexists; left; eexists; split; eauto.
-    repeat econstructor; eauto.
-    apply iblock_istep_run_equiv in BTL_RUN; eauto.
+    inv MSS2.
+    inversion MIB; subst; try inv H4.
+    inversion MSN; subst.
+    + destruct H2 as (pcS & MSN'). inversion MSN'; subst.
+      * exploit dupmap_correct; eauto;
+        intros [ib [FNC MI]].
+        eexists; left; eexists; split;
+        [| eapply match_states_entry_direct; eauto ].
+        apply plus_one.
+        repeat econstructor; eauto;
+        apply iblock_istep_run_equiv in BTL_RUN; eauto.
+      * exploit dupmap_correct; eauto;
+        intros [ib [FNC MI]].
+        eexists; left; eexists; split;
+        [| eapply match_states_entry_indirect; eauto ].
+        apply plus_one.
+        repeat econstructor; eauto;
+        apply iblock_istep_run_equiv in BTL_RUN; eauto.
+    + destruct H2 as (pcS & MSN'). inversion MSN'; subst.
+      * exploit dupmap_correct; eauto;
+        intros [ib [FNC MI]].
+        eexists; left; eexists; split;
+        [| eapply match_states_entry_direct; eauto ].
+        eapply plus_two. econstructor; eauto.
+        rewrite H1. repeat econstructor; eauto.
+        repeat econstructor; eauto;
+        apply iblock_istep_run_equiv in BTL_RUN; eauto.
+        eauto.
+      * exploit dupmap_correct; eauto;
+        intros [ib [FNC MI]].
+        eexists; left; eexists; split;
+        [| eapply match_states_entry_indirect; eauto ].
+        eapply plus_two. econstructor; eauto.
+        rewrite H1. repeat econstructor; eauto.
+        repeat econstructor; eauto;
+        apply iblock_istep_run_equiv in BTL_RUN; eauto.
+        eauto.
   - (* Others *)
     exists (Some ib2); right; split.
     simpl; auto.
     split; auto. econstructor; eauto.
 Qed.
 
+Lemma opt_simu_indirect
+  dupmap indirect st' f' sp rs0 m0 pcB0 pcB1 ibf (fin: final) inst iinfo0
+  (PC: (fn_code f') ! pcB0 = Some ibf)
+  (BLK: entry ibf = Bgoto pcB1 iinfo0)
+  (MFI: match_final_inst dupmap (fn_code f') indirect fin inst)
+  :step tge (State st' f' sp pcB0 rs0 m0) E0 (State st' f' sp pcB1 rs0 m0).
+Proof.
+  inv MFI; econstructor; eauto.
+  all: rewrite BLK; repeat econstructor; eauto.
+Qed.
+Hint Resolve opt_simu_indirect: core.
+
+Lemma opt_simu_direct
+  dupmap indirect st st' f f' sp rs m rs0 m0 pcB1 pcR0 pcR1 ib0 s1' t (fin: final) inst iinfo
+  (TRANSF: match_function dupmap f f')
+  (STACKS: list_forall2 match_stackframes st st')
+  (STEP: RTL.step ge (RTL.State st f sp pcR1 rs m) t s1')
+  (NGOTO: is_goto (fin iinfo) = false)
+  (DUP: dupmap ! pcB1 = Some pcR0)
+  (MFI: match_final_inst dupmap (fn_code f') indirect fin inst)
+  (ATpc1 : (fn_code f') ! pcB1 = Some ib0)
+  (RTL_RUN : star RTL.step ge (RTL.State st f sp pcR0 rs0 m0) E0
+             (RTL.State st f sp pcR1 rs m))
+  (BTL_RUN : iblock_istep_run tge sp (entry ib0) rs0 m0 =
+             iblock_istep_run tge sp (fin iinfo) rs m)
+  (PC: (RTL.fn_code f) ! pcR1 = Some inst)
+  :exists oib' s2', step tge (State st' f' sp pcB1 rs0 m0) t s2' /\ match_states oib' s1' s2'.
+Proof.
+  inv MFI; inversion STEP; subst; try_simplify_someHyps; intros.
+  - do 2 eexists; split.
+    econstructor; eauto; do 3 econstructor.
+    split. eapply iblock_istep_run_equiv in BTL_RUN.
+    eapply BTL_RUN. econstructor; eauto.
+    erewrite preserv_fnstacksize; eauto.
+    econstructor; eauto.
+  - rename H9 into FIND.
+    eapply find_function_preserved in FIND.
+    destruct FIND as (fd' & FF & TRANSFUN).
+    do 2 eexists; split.
+    econstructor; eauto; do 3 econstructor.
+    split. eapply iblock_istep_run_equiv in BTL_RUN.
+    eapply BTL_RUN. econstructor; eauto.
+    eapply function_sig_translated; eauto.
+    repeat (econstructor; eauto).
+    apply transf_fundef_correct; auto.
+  - rename H8 into FIND.
+    eapply find_function_preserved in FIND.
+    destruct FIND as (fd' & FF & TRANSFUN).
+    do 2 eexists; split.
+    econstructor; eauto; do 3 econstructor.
+    split. eapply iblock_istep_run_equiv in BTL_RUN.
+    eapply BTL_RUN. econstructor; eauto.
+    eapply function_sig_translated; eauto.
+    erewrite preserv_fnstacksize; eauto.
+    econstructor; eauto.
+    apply transf_fundef_correct; auto.
+  - pose symbols_preserved as SYMPRES.
+    destruct H as (pcS & MSN); inv MSN;
+    exploit dupmap_correct; eauto;
+    intros [ib [FNC MI]];
+    (*rewrite ATpc1 in FNC; inv FNC.*)
+    do 2 eexists; split.
+    1,3:
+      econstructor; eauto; do 3 econstructor;
+      split; eapply iblock_istep_run_equiv in BTL_RUN; eauto.
+    1,2: econstructor; eauto.
+    1,3: eapply eval_builtin_args_preserved; eauto.
+    1,2: eapply external_call_symbols_preserved; eauto; eapply senv_preserved.
+    all: econstructor; eauto.
+  - exploit list_nth_z_rev_dupmap; eauto.
+    intros (pc'0 & LNZ & MN).
+    destruct MN as (pcS & MSN); inv MSN;
+    exploit dupmap_correct; eauto;
+    intros [ib [FNC MI]];
+    do 2 eexists; split.
+    1,3:
+      econstructor; eauto; do 3 econstructor;
+      split; eapply iblock_istep_run_equiv in BTL_RUN; eauto.
+    all: econstructor; eauto.
+Qed.
+  
 Lemma opt_simu_intro
-  dupmap st st' f f' sp rs m rs0 m0 pcB0 pcR0 pcR1 ib ib0 isfst s1' t
-  (STEP : RTL.step ge (RTL.State st f sp pcR1 rs m) t s1')
-  (MSTRONG : match_strong_state dupmap st st' f f' sp rs m rs0 m0 pcB0 pcR0 pcR1 ib ib0 isfst)
-  (NGOTO : is_goto ib = false)
+  dupmap st st' f f' sp rs m rs0 m0 pcB0 pcB1 pcR0 pcR1 ib ib0 isfst s1' t
+  (STEP: RTL.step ge (RTL.State st f sp pcR1 rs m) t s1')
+  (MSTRONG: match_strong_state dupmap st st' f f' sp rs m rs0 m0 pcB0 pcB1 pcR0 pcR1 ib ib0 isfst)
+  (NGOTO: is_goto ib = false)
   : exists (oib' : option iblock),
-     (exists s2', step tge (State st' f' sp pcB0 rs0 m0) t s2' /\ match_states oib' s1' s2')
+     (exists s2', plus step tge (State st' f' sp pcB0 rs0 m0) t s2' /\ match_states oib' s1' s2')
   \/ (omeasure oib' < omeasure (Some ib) /\ t=E0 /\ match_states oib' s1' (State st' f' sp pcB0 rs0 m0)).
 Proof.
   inv MSTRONG; subst. inv MIB.
   - (* mib_BF *)
-    inv H0;
+    exploit opt_simu_direct; eauto; intros (oib' & s2' & BSTEP & MS).
+    inversion H0;
     inversion STEP; subst; try_simplify_someHyps; intros.
-    + (* Breturn *)
-      eexists; left; eexists; split.
-      * econstructor; eauto. econstructor.
-        eexists; eexists; split.
-        eapply iblock_istep_run_equiv in BTL_RUN.
-        eapply BTL_RUN. econstructor; eauto.
-        erewrite preserv_fnstacksize; eauto.
-      * econstructor; eauto.
-    + (* Bcall *)
-      rename H10 into FIND.
-      eapply find_function_preserved in FIND.
-      destruct FIND as (fd' & FF & TRANSFUN).
-      eexists; left; eexists; split.
-      * econstructor; eauto. econstructor.
-        eexists; eexists; split.
-        eapply iblock_istep_run_equiv in BTL_RUN.
-        eapply BTL_RUN. econstructor; eauto.
-        eapply function_sig_translated; eauto.
-      * repeat (econstructor; eauto).
-        eapply transf_fundef_correct; eauto.
-    + (* Btailcall *)
-      rename H9 into FIND.
-      eapply find_function_preserved in FIND.
-      destruct FIND as (fd' & FF & TRANSFUN).
-      eexists; left; eexists; split.
-      * econstructor; eauto. econstructor.
-        eexists; eexists; split.
-        eapply iblock_istep_run_equiv in BTL_RUN.
-        eapply BTL_RUN. econstructor; eauto.
-        eapply function_sig_translated; eauto.
-        erewrite preserv_fnstacksize; eauto.
-      * repeat (econstructor; eauto).
-        eapply transf_fundef_correct; eauto.
-    + (* Bbuiltin *)
-      exploit dupmap_correct; eauto.
-      intros [ib [FNC MI]].
-      exists (Some (normRTL (entry ib))); left; eexists; split; eauto.
-      econstructor; eauto. econstructor.
-      eexists; eexists; split.
-      eapply iblock_istep_run_equiv in BTL_RUN.
-      eapply BTL_RUN. econstructor; eauto.
-      pose symbols_preserved as SYMPRES.
-      eapply eval_builtin_args_preserved; eauto.
-      eapply external_call_symbols_preserved; eauto. eapply senv_preserved.
-    + (* Bjumptable *)
-      exploit list_nth_z_rev_dupmap; eauto.
-      intros (pc'0 & LNZ & DM).
-      exploit dupmap_correct; eauto.
-      intros [ib [FNC MI]].
-      exists (Some (normRTL (entry ib))); left; eexists; split; eauto.
-      econstructor; eauto. econstructor.
-      eexists; eexists; split.
-      eapply iblock_istep_run_equiv in BTL_RUN.
-      eapply BTL_RUN. econstructor; eauto.
+    all:
+      inv MSN;
+      eexists; left; exists s2'; split;
+      [ apply plus_one | idtac | eapply plus_two | idtac ]; eauto.
   - (* mib_exit *)
     discriminate.
   - (* mib_seq *)
@@ -642,7 +735,7 @@ Proof.
     + intros; rewrite H14 in BTL_RUN; destruct b; econstructor; eauto.
     + assert (measure (if b then bnot else bso) > 0) by apply measure_pos; destruct b; simpl; lia.
   Unshelve.
-    all: eauto.
+     all: eauto.
 Qed.
 
 (** * Main RTL to BTL simulation theorem
@@ -678,7 +771,7 @@ Theorem opt_simu s1 t s1' oib s2:
  RTL.step ge s1 t s1' ->
  match_states oib s1 s2 ->
  exists (oib' : option iblock),
-     (exists s2', step tge s2 t s2' /\ match_states oib' s1' s2')
+     (exists s2', plus step tge s2 t s2' /\ match_states oib' s1' s2')
   \/ (omeasure oib' < omeasure oib /\ t=E0 /\ match_states oib' s1' s2) 
  .
 Proof.
@@ -694,22 +787,31 @@ Proof.
       exploit dupmap_correct; eauto.
       intros [ib [CENTRY MI]].
       exists (Some (normRTL (entry ib))); left; eexists; split.
-      * eapply exec_function_internal.
+      * apply plus_one.
+        eapply exec_function_internal.
         erewrite preserv_fnstacksize; eauto.
       * erewrite preserv_fnparams; eauto.
+        eapply match_states_entry_direct; eauto.
     + (* External function *)
       inv TRANSF.
       eexists; left; eexists; split.
-      * eapply exec_function_external.
+      * apply plus_one.
+        eapply exec_function_external.
         eapply external_call_symbols_preserved.
         eapply senv_preserved. eauto.
       * econstructor; eauto.
   - (* Returnstate *)
     inv H. inv STACKS. inv H1.
-    exploit dupmap_correct; eauto.
-    intros [ib [FNC MI]].
+    destruct MN as (pcS & MSN); inv MSN;
+    exploit dupmap_correct; eauto;
+    intros [ib [FNC MI]];
     eexists; left; eexists; split; eauto.
-    eapply exec_return.
+    + apply plus_one; eapply exec_return.
+    + eapply match_states_entry_direct; eauto.
+    + eapply plus_two. eapply exec_return.
+      econstructor; eauto. rewrite H1.
+      repeat econstructor; eauto. eauto.
+    + eapply match_states_entry_indirect; eauto.
 Qed.
 
 Local Hint Resolve plus_one star_refl: core.
