@@ -13,6 +13,7 @@
 (*                                                             *)
 (* *************************************************************)
 
+Require Import Reals.
 Require Import Coqlib.
 Require Import Integers.
 Require Import Values.

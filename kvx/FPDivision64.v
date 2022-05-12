@@ -1403,7 +1403,7 @@ Proof.
     apply Rabs_relax with (b := bpow radix2 64).
     { apply bpow_lt; lia. }
     cbn.
-    gappa.
+    rew_spec. gappa.
   }
   cbn in C1.
   destruct C1 as (C1R & C1F & C1S).
@@ -1421,7 +1421,7 @@ Proof.
     replace (B2R 53 1024 f) with
       ((1/IZR b') * ((IZR b' * B2R 53 1024 f - 1) + 1))%R ; cycle 1.
     { field.  lra. }
-    gappa.
+    rew_spec. gappa.
   }
   rewrite C0F in C2.
   rewrite C1R in C2.
@@ -1432,6 +1432,7 @@ Proof.
   split.
   2: exact C2F.
   rewrite C2R.
+  rew_spec.
   set (f' := (B2R 53 1024 f)) in *.  
   replace (rd(rd (IZR a') * f') - IZR a' / IZR b')%R with
     ((rd(rd (IZR a') * f') - IZR a' * f') + IZR a' / IZR b' * (IZR b' * f' - 1))%R ; cycle 1.
@@ -1606,7 +1607,7 @@ Proof.
     apply Rabs_relax with (b := bpow radix2 64).
     { apply bpow_lt; lia. }
     cbn.
-    gappa.
+    rew_spec. gappa.
   }
   cbn in C1.
   destruct C1 as (C1R & C1F & C1S).
@@ -1624,7 +1625,7 @@ Proof.
     replace (B2R 53 1024 f) with
       ((1/IZR b') * ((IZR b' * B2R 53 1024 f - 1) + 1))%R ; cycle 1.
     { field.  lra. }
-    gappa.
+    rew_spec. gappa.
   }
   rewrite C0F in C2.
   rewrite C1R in C2.
@@ -1635,6 +1636,7 @@ Proof.
   split.
   2: exact C2F.
   rewrite C2R.
+  rew_spec.
   set (f' := (B2R 53 1024 f)) in *.  
   replace (rd(rd (IZR a') * f') - IZR a' / IZR b')%R with
     ((rd(rd (IZR a') * f') - IZR a' * f') + IZR a' / IZR b' * (IZR b' * f' - 1))%R ; cycle 1.
