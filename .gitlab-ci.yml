@@ -276,7 +276,7 @@ build_kvx:
     - sudo dpkg -i download/*.deb
     - rm -rf download
     - eval `opam config env`
-    - opam update && opam pin add coq-flocq 3.4.0 --no-action
+    - opam update && opam pin add coq-flocq 4.1.0 --no-action
     - opam install -y menhir gappa coq-gappa coq-flocq
   script:
     - rm -rf flocq
