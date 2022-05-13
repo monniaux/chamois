@@ -500,10 +500,14 @@ Nondetfunction notint (e: expr) :=
 Require FPDivision32 FPDivision64.
 
 Definition divs_base (e1: expr) (e2: expr) :=
-  Eexternal i32_sdiv sig_ii_i (e1 ::: e2 ::: Enil).
+  if Compopts.inline_fp_div32 tt
+  then FPDivision32.fp_divs32 e1 e2
+  else Eexternal i32_sdiv sig_ii_i (e1 ::: e2 ::: Enil).
   
 Definition mods_base (e1: expr) (e2: expr) :=
-  Eexternal i32_smod sig_ii_i (e1 ::: e2 ::: Enil).
+  if Compopts.inline_fp_div32 tt
+  then FPDivision32.fp_mods32 e1 e2
+  else Eexternal i32_smod sig_ii_i (e1 ::: e2 ::: Enil).
 
 Definition divu_base (e1: expr) (e2: expr) :=
   if Compopts.inline_fp_div32 tt

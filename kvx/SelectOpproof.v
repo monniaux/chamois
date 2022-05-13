@@ -970,6 +970,25 @@ Theorem eval_divs_base:
     Val.divs x y = Some z ->
     exists v, eval_expr ge sp e m le (divs_base a b) v /\ Val.lessdef z v.
 Proof.
+  intros until z. intros EVAL_a EVAL_b EQ. unfold divs_base.
+  destruct (Compopts.inline_fp_div32 tt).
+  { destruct x; try discriminate.
+    destruct y; try discriminate.
+    unfold Val.divs, Int.eq in EQ.
+    pose proof (Int.unsigned_range i0).
+    change (Int.unsigned Int.zero) with 0 in EQ.
+    destruct (zeq (Int.unsigned i0) 0). discriminate.
+    cbn in EQ.
+    destruct (_ && _) eqn:AND in EQ. discriminate.
+    econstructor; split.
+    {
+      apply FPDivision32.fp_divs32_correct.
+      exact EVAL_a. exact EVAL_b.
+      lia.
+    }
+    inv EQ.
+    constructor.
+  }
   intros; unfold divs_base.
   econstructor; split. eapply eval_helper_2; eauto. DeclHelper. UseHelper. auto.
 Qed.
@@ -981,6 +1000,25 @@ Theorem eval_mods_base:
     Val.mods x y = Some z ->
     exists v, eval_expr ge sp e m le (mods_base a b) v /\ Val.lessdef z v.
 Proof.
+  intros until z. intros EVAL_a EVAL_b EQ. unfold mods_base.
+  destruct (Compopts.inline_fp_div32 tt).
+  { destruct x; try discriminate.
+    destruct y; try discriminate.
+    unfold Val.mods, Int.eq in EQ.
+    pose proof (Int.unsigned_range i0).
+    change (Int.unsigned Int.zero) with 0 in EQ.
+    destruct (zeq (Int.unsigned i0) 0). discriminate.
+    cbn in EQ.
+    destruct (_ && _) eqn:AND in EQ. discriminate.
+    econstructor; split.
+    {
+      apply FPDivision32.fp_mods32_correct.
+      exact EVAL_a. exact EVAL_b.
+      lia.
+    }
+    inv EQ.
+    constructor.
+  }
   intros; unfold mods_base.
   econstructor; split. eapply eval_helper_2; eauto. DeclHelper. UseHelper. auto.
 Qed.
