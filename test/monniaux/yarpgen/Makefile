@@ -1,6 +1,6 @@
 TARGET_CCOMP=../../../ccomp
-TARGET_CC=kvx-cos-gcc
-EXECUTE=kvx-cluster -- 
+TARGET_CC=gcc
+#EXECUTE=kvx-cluster -- 
 
 all:
 
@@ -16,7 +16,7 @@ YARPGEN+=-m $(BITS)
 CFLAGS+=-m$(BITS)
 endif
 
-MAX=12
+MAX=129
 PREFIX=ran%06.f
 
 CCOMPOPTS=-static
