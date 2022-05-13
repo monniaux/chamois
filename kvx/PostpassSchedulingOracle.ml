@@ -664,7 +664,7 @@ let rec_to_usage r =
   | Fmind | Fmaxd | Fminw | Fmaxw -> alu_lite
   | Finvw | Fnarrowdw -> alu_full
   | Faddd | Faddw | Fsbfd | Fsbfw | Fmuld | Fmulw
-  | Ffmad | Ffmaw | Ffmsd | Ffmsw -> mau
+  | Ffmad | Ffmaw | Ffmsd | Ffmsw -> mau_auxr
 
 
 let inst_info_to_dlatency i = 
