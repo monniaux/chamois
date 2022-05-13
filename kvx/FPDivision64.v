@@ -7,13 +7,14 @@ This needs a special gappa script
 in PATH before the normal gappa
  *)
 
-From Flocq Require Import Core Digits Operations Round Bracket Sterbenz
+From Flocq Require Import BinarySingleNaN Core Digits Operations Round Bracket Sterbenz
                           Binary Round_odd Bits.
 Require Archi.
 Require Import Coqlib.
 Require Import Compopts.
 Require Import AST.
 Require Import Integers.
+Require Import Reals.
 Require Import Floats.
 Require Import Op.
 Require Import CminorSel.
@@ -29,6 +30,10 @@ Require Import IEEE754_extra.
 Require Import Memory.
 
 From Gappa Require Import Gappa_tactic.
+
+Ltac rew_spec :=
+  change (SpecFloat.fexp 24 128) with  (FLT_exp (-149) 24) in *;
+  change (SpecFloat.fexp 53 1024) with (FLT_exp (-1074) 53) in *.
 
 Definition approx_inv_longu b :=
   let invb_s := ExtValues.invfs (Val.singleoffloat (Val.maketotal (Val.floatoflongu b))) in
@@ -86,6 +91,7 @@ Proof.
     eapply (Rabs_relax (bpow radix2 64)).
     { apply bpow_lt. lia. }
     cbn.
+    rew_spec.
     gappa.
   }
   cbn in C5.
@@ -99,7 +105,7 @@ Proof.
     { apply bpow_lt. lia. }
     rewrite C5R.
     cbn.
-    gappa.
+    rew_spec. gappa.
   }
   cbn in C1.
   destruct C1 as (C1R & C1F & C1S).
@@ -108,7 +114,7 @@ Proof.
   { rewrite C1R.
     rewrite C5R.
     cbn.
-    gappa.
+    rew_spec. gappa.
   }
   assert(B2R 24 128 b_s <> 0)%R as b_s_NONZ by lra.
   
@@ -120,7 +126,7 @@ Proof.
     rewrite C0R.
     set (r_b_s := B2R 24 128 b_s) in *.
     cbn.
-    gappa.
+    rew_spec. gappa.
   }
   
   destruct C2 as (C2R & C2F & _).
@@ -132,7 +138,7 @@ Proof.
     set (r_b_s := B2R 24 128 b_s) in *.
     rewrite C0R.
     cbn.
-    gappa.
+    rew_spec. gappa.
   }
   
   pose proof (Bconv_correct 24 128 53 1024 re re Float.of_single_nan mode_NE invb_s C2F) as C3.
@@ -168,18 +174,19 @@ Proof.
     eapply (Rabs_relax (IZR 18446744073709551616)).
     lra.
     set (b'' := IZR b') in *.
-    gappa.
+    rew_spec. gappa.
   }
   destruct C4 as (C4R & C4F & _).
     
   assert(1 <= B2R 53 1024 b_d <= 18446744073709551616)%R as b_d_RANGE.
   { rewrite C5R.
-    gappa.
+    rew_spec. gappa.
   }
 
   pose proof (Bfma_correct 53 1024 re re Float.fma_nan mode_NE
           (Bopp 53 1024 Float.neg_nan invb_d) (BofZ 53 1024 re re b')
           (BofZ 53 1024 re re 1) opp_finite C5F C4F) as C6.
+  cbn zeta in C6.
   rewrite Rlt_bool_true in C6; cycle 1.
   { clear C6.
     rewrite C4R.
@@ -191,7 +198,7 @@ Proof.
     fold b_d.
     set (r_invb_d := B2R 53 1024 invb_d) in *.
     set (r_b_d := B2R 53 1024 b_d) in *.
-    gappa.
+    rew_spec. gappa.
   }
   fold b_d in C6.
   destruct C6 as (C6R & C6F & _).
@@ -200,6 +207,7 @@ Proof.
        (Bfma 53 1024 re re Float.fma_nan mode_NE
           (Bopp 53 1024 Float.neg_nan invb_d) b_d (BofZ 53 1024 re re 1))
        invb_d invb_d C6F C3F C3F) as C7.
+  cbn zeta in C7.
   rewrite Rlt_bool_true in C7; cycle 1.
   { clear C7.
     rewrite C6R.
@@ -210,7 +218,7 @@ Proof.
     cbn.
     set (r_invb_d := B2R 53 1024 invb_d) in *.
     set (r_b_d := B2R 53 1024 b_d) in *.
-    gappa.
+    rew_spec. gappa.
   }
   destruct C7 as (C7R & C7F & _).
 
@@ -227,6 +235,7 @@ Proof.
   rewrite C0R.
   cbn.
   set(b1 := IZR b') in *.
+  rew_spec.
 
   replace (rd 1) with 1%R by gappa.
   replace (rd (rs (1 / rs (rd b1)))) with
@@ -321,7 +330,7 @@ Proof.
   { apply (Rabs_relax (bpow radix2 64)).
     { apply bpow_lt. lia. }
     cbn.
-    gappa.
+    rew_spec. gappa.
   }
   cbn in C0'.
   destruct C0' as (C0'R & C0'F & C0'S).
@@ -335,7 +344,7 @@ Proof.
     eapply (Rabs_relax (bpow radix2 64)).
     { apply bpow_lt. lia. }
     cbn.
-    gappa.
+    rew_spec. gappa.
   }
   destruct C1 as (C1R & C1F & C1S).
   set (b_s := (Bconv 53 1024 24 128 re re Float.to_single_nan mode_NE b_d)) in *.
@@ -343,7 +352,7 @@ Proof.
   assert(1 <= B2R 24 128 b_s <= 18446744073709551616)%R as b_s_RANGE.
   { rewrite C1R.
     cbn.
-    gappa.
+    rew_spec. gappa.
   }
   assert(B2R 24 128 b_s <> 0)%R as b_s_NONZ by lra.
   
@@ -355,7 +364,7 @@ Proof.
     rewrite C0R.
     set (r_b_s := B2R 24 128 b_s) in *.
     cbn.
-    gappa.
+    rew_spec. gappa.
   }
   rewrite C1R in C2.
   rewrite C1S in C2.
@@ -378,7 +387,7 @@ Proof.
     set (r_b_s := B2R 24 128 b_s) in *.
     rewrite C0R.
     cbn.
-    gappa.
+    rew_spec. gappa.
   }
   
   pose proof (Bconv_correct 24 128 53 1024 re re Float.of_single_nan mode_NE invb_s C2F) as C3.
@@ -512,7 +521,7 @@ Proof.
     apply Rabs_relax with (b := bpow radix2 64).
     { apply bpow_lt. lia. }
     cbn.
-    gappa.
+    rew_spec. gappa.
   }
   destruct C2 as (C2R & C2F & C2S).
   rewrite Zlt_bool_false in C2S by lia.
@@ -528,7 +537,7 @@ Proof.
   { apply Rabs_relax with (b := bpow radix2 64).
     { apply bpow_lt ; lia. }
     cbn.
-    gappa.
+    rew_spec. gappa.
   }
   cbn in C3.
   destruct C3 as (C3R & C3F & C3Sz).
@@ -602,7 +611,7 @@ Proof.
     { apply bpow_lt. lia. }
     cbn.
     rewrite Rmult_0_l.
-    gappa.
+    rew_spec. gappa.
   }
   rewrite C2R in C3.
   rewrite Rmult_0_l in C3.
@@ -621,7 +630,8 @@ Proof.
              (Bmult 53 1024 re re Float.binop_nan mode_NE
                     (BofZ 53 1024 re re 0) f) 0 Int64.max_unsigned) as C4.
   rewrite C3R in C4.
-  replace (round radix2 (FLT_exp (3 - 1024 - 53) 53) (round_mode mode_NE) 0)
+  rew_spec.
+  replace (round radix2 (FLT_exp (- 1074) 53) (round_mode mode_NE) 0)
     with 0%R in C4 by (cbn ; gappa).
   rewrite Znearest_IZR in C4.
   cbn zeta in C4.
@@ -683,7 +693,7 @@ Proof.
     apply Rabs_relax with (b := bpow radix2 64).
     { apply bpow_lt. lia. }
     cbn.
-    gappa.
+    rew_spec. gappa.
   }
   cbn in C2.
   destruct C2 as (C2R & C2F & C2S).
@@ -700,7 +710,7 @@ Proof.
     apply Rabs_relax with (b := bpow radix2 64).
     { apply bpow_lt. lia. }
     cbn.
-    gappa.
+    rew_spec. gappa.
   }
   cbn in C3.
   destruct C3 as (C3R & C3F & _).
@@ -713,13 +723,13 @@ Proof.
   rewrite Zle_bool_true in C4 ; cycle 1.
   { clear C4.
     apply Znearest_lub.
-    gappa.
+    rew_spec. gappa.
   }
   rewrite Zle_bool_true in C4 ; cycle 1.
   { clear C4.
     apply Znearest_glb.
     cbn.
-    gappa.
+    rew_spec. gappa.
   }
   rewrite C4.
   cbn.
@@ -1050,7 +1060,7 @@ Proof.
       ((1/IZR b') * ((IZR b' * B2R 53 1024 f - 1) + 1))%R ; cycle 1.
     { field. lra. }
     unfold smalla_thresh in *.
-    gappa.
+    rew_spec. gappa.
   }
   rewrite C0F in C2.
   rewrite C1R in C2.
@@ -1064,6 +1074,7 @@ Proof.
   replace (IZR a' * (B2R 53 1024 f))%R with
     ((IZR a'/IZR b') * ((IZR b' * B2R 53 1024 f - 1) + 1))%R ; cycle 1.
   { field. lra. }
+  rew_spec.
   set (delta1 := (IZR b' * B2R 53 1024 f - 1)%R) in *.
   set (q1 := (IZR a' / IZR b' * (delta1 + 1))%R).
   replace (rd q1) with (((rd q1) - q1) + q1)%R by ring.
@@ -1392,7 +1403,7 @@ Proof.
     apply Rabs_relax with (b := bpow radix2 64).
     { apply bpow_lt; lia. }
     cbn.
-    gappa.
+    rew_spec. gappa.
   }
   cbn in C1.
   destruct C1 as (C1R & C1F & C1S).
@@ -1410,7 +1421,7 @@ Proof.
     replace (B2R 53 1024 f) with
       ((1/IZR b') * ((IZR b' * B2R 53 1024 f - 1) + 1))%R ; cycle 1.
     { field.  lra. }
-    gappa.
+    rew_spec. gappa.
   }
   rewrite C0F in C2.
   rewrite C1R in C2.
@@ -1421,6 +1432,7 @@ Proof.
   split.
   2: exact C2F.
   rewrite C2R.
+  rew_spec.
   set (f' := (B2R 53 1024 f)) in *.  
   replace (rd(rd (IZR a') * f') - IZR a' / IZR b')%R with
     ((rd(rd (IZR a') * f') - IZR a' * f') + IZR a' / IZR b' * (IZR b' * f' - 1))%R ; cycle 1.
@@ -1595,7 +1607,7 @@ Proof.
     apply Rabs_relax with (b := bpow radix2 64).
     { apply bpow_lt; lia. }
     cbn.
-    gappa.
+    rew_spec. gappa.
   }
   cbn in C1.
   destruct C1 as (C1R & C1F & C1S).
@@ -1613,7 +1625,7 @@ Proof.
     replace (B2R 53 1024 f) with
       ((1/IZR b') * ((IZR b' * B2R 53 1024 f - 1) + 1))%R ; cycle 1.
     { field.  lra. }
-    gappa.
+    rew_spec. gappa.
   }
   rewrite C0F in C2.
   rewrite C1R in C2.
@@ -1624,6 +1636,7 @@ Proof.
   split.
   2: exact C2F.
   rewrite C2R.
+  rew_spec.
   set (f' := (B2R 53 1024 f)) in *.  
   replace (rd(rd (IZR a') * f') - IZR a' / IZR b')%R with
     ((rd(rd (IZR a') * f') - IZR a' * f') + IZR a' / IZR b' * (IZR b' * f' - 1))%R ; cycle 1.
