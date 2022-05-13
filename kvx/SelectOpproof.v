@@ -992,7 +992,23 @@ Theorem eval_divu_base:
     Val.divu x y = Some z ->
     exists v, eval_expr ge sp e m le (divu_base a b) v /\ Val.lessdef z v.
 Proof.
-  intros; unfold divu_base.
+  intros until z. intros EVAL_a EVAL_b EQ. unfold divu_base.
+  destruct (Compopts.inline_fp_div32 tt).
+  { destruct x; try discriminate.
+    destruct y; try discriminate.
+    unfold Val.divu, Int.eq in EQ.
+    pose proof (Int.unsigned_range i0).
+    change (Int.unsigned Int.zero) with 0 in EQ.
+    destruct zeq. discriminate.
+    inv EQ.
+    econstructor; split.
+    {
+      apply FPDivision32.fp_divu32_correct.
+      exact EVAL_a. exact EVAL_b.
+      lia.
+    }
+    constructor.
+  }
   econstructor; split. eapply eval_helper_2; eauto. DeclHelper. UseHelper. auto.
 Qed.
 
@@ -1026,7 +1042,23 @@ Theorem eval_modu_base:
     Val.modu x y = Some z ->
     exists v, eval_expr ge sp e m le (modu_base a b) v /\ Val.lessdef z v.
 Proof.
-  intros; unfold modu_base.
+  intros until z. intros EVAL_a EVAL_b EQ. unfold modu_base.
+  destruct (Compopts.inline_fp_div32 tt).
+  { destruct x; try discriminate.
+    destruct y; try discriminate.
+    unfold Val.modu, Int.eq in EQ.
+    pose proof (Int.unsigned_range i0).
+    change (Int.unsigned Int.zero) with 0 in EQ.
+    destruct zeq. discriminate.
+    inv EQ.
+    econstructor; split.
+    {
+      apply FPDivision32.fp_modu32_correct.
+      exact EVAL_a. exact EVAL_b.
+      lia.
+    }
+    constructor.
+  }
   econstructor; split. eapply eval_helper_2; eauto. DeclHelper. UseHelper. auto.
 Qed.
 

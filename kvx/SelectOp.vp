@@ -497,6 +497,8 @@ Nondetfunction notint (e: expr) :=
 
 (** ** Integer division and modulus *)
 
+Require FPDivision32 FPDivision64.
+
 Definition divs_base (e1: expr) (e2: expr) :=
   Eexternal i32_sdiv sig_ii_i (e1 ::: e2 ::: Enil).
   
@@ -504,10 +506,14 @@ Definition mods_base (e1: expr) (e2: expr) :=
   Eexternal i32_smod sig_ii_i (e1 ::: e2 ::: Enil).
 
 Definition divu_base (e1: expr) (e2: expr) :=
-  Eexternal i32_udiv sig_ii_i (e1 ::: e2 ::: Enil).
+  if Compopts.inline_fp_div32 tt
+  then FPDivision32.fp_divu32 e1 e2
+  else Eexternal i32_udiv sig_ii_i (e1 ::: e2 ::: Enil).
   
 Definition modu_base (e1: expr) (e2: expr) :=
-  Eexternal i32_umod sig_ii_i (e1 ::: e2 ::: Enil).
+  if Compopts.inline_fp_div32 tt
+  then FPDivision32.fp_modu32 e1 e2
+  else Eexternal i32_umod sig_ii_i (e1 ::: e2 ::: Enil).
 
 Definition shrximm (e1: expr) (n2: int) :=
   if Int.eq n2 Int.zero then e1 else Eop (Oshrximm n2) (e1:::Enil).
@@ -759,8 +765,6 @@ Definition gen_absl args :=
   | e1:::Enil => Some (select_absl e1)
   | _ => None
   end.
-
-Require FPDivision32 FPDivision64.
 
 Definition platform_builtin (b: platform_builtin) (args: exprlist) : option expr :=
   match b with

@@ -171,6 +171,11 @@ Extract Constant Compopts.branch_target_protection =>
 Extract Constant Compopts.aarch64_has_pac =>
   "fun _ -> !Clflags.option_aarch64_has_pac".
 
+Extract Constant Compopts.inline_fp_div32 =>
+  "fun () -> !Clflags.option_div_i32 = ""inline-fp""".
+Extract Constant Compopts.inline_fp_div64 =>
+  "fun () -> !Clflags.option_div_i64 = ""inline-fp""".
+
 (* Compiler *)
 Extract Constant Compiler.print_Clight => "PrintClight.print_if".
 Extract Constant Compiler.print_Cminor => "PrintCminor.print_if".
