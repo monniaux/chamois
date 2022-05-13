@@ -1049,29 +1049,6 @@ Proof.
   }
   econstructor; split. eapply eval_helper_2; eauto. DeclHelper. UseHelper. auto.
 Qed.
-
-(* For using 64-bit unsigned division for 32-bit
-
-  intros until z.
-  intros Hax Hby Hdiv. unfold divu_base.
-  pose proof (divu_is_divlu x y) as DIVU.
-  destruct (Val.divlu (Val.longofintu x) (Val.longofintu y))
-    as [ ql | ] eqn:Ediv.
-  { TrivialExists.
-    { econstructor. eapply eval_helper_2; eauto.
-      { econstructor. econstructor. eassumption.
-       constructor. simpl. reflexivity. }
-      { econstructor. econstructor. eassumption.
-        constructor. simpl. reflexivity. }
-      { DeclHelper. }
-      { UseHelper. }
-      constructor. }
-    simpl.
-    congruence.
-  }
-  congruence.
-Qed.
- *)
   
 Theorem eval_modu_base:
   forall le a b x y z,
@@ -1099,29 +1076,6 @@ Proof.
   }
   econstructor; split. eapply eval_helper_2; eauto. DeclHelper. UseHelper. auto.
 Qed.
-
-(* for using 64-bit unsigned modulo for 32-bit
-
-  intros until z.
-  intros Hax Hby Hmod. unfold modu_base.
-  pose proof (modu_is_modlu x y) as MODU.
-  destruct (Val.modlu (Val.longofintu x) (Val.longofintu y))
-    as [ ql | ] eqn:Emod.
-  { TrivialExists.
-    { econstructor. eapply eval_helper_2; eauto.
-      { econstructor. econstructor. eassumption.
-       constructor. simpl. reflexivity. }
-      { econstructor. econstructor. eassumption.
-        constructor. simpl. reflexivity. }
-      { DeclHelper. }
-      { UseHelper. }
-      constructor. }
-    simpl.
-    congruence.
-  }
-  congruence.
-Qed.
- *)
   
 Theorem eval_shrximm:
   forall le a n x z,
