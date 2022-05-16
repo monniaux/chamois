@@ -295,6 +295,11 @@ let update_gluemap gm n ibf =
   let inv = { history = empty_csasv; glue = csi } in
   PTree.set n inv !gm
 
+let print_gluemap gm =
+  List.iter (fun (n, inv) ->
+      debug "Invariants for block %d\n" (p2i n);
+      debug "csi.outputs ="; print_regset inv.glue.outputs; debug"\n") (PTree.elements gm)
+
 let do_schedule btl fi elts =
   let gluemap = ref PTree.empty in
   let rec do_schedule_rec btl = function
@@ -317,17 +322,41 @@ let do_schedule btl fi elts =
   let btl' = do_schedule_rec btl elts in
   ((btl', fi), !gluemap)
 
+let btl_simple_dead_code_elimination btl =
+  let count_dce = ref 0 in
+  let new_code = ref btl in
+  let rec block_simple_dce ib =
+    match ib with
+    | Bseq (ib1, ib2) -> Bseq (block_simple_dce ib1, block_simple_dce ib2)
+    | Bcond (cond, args, ib1, ib2, iinfo) -> Bcond (cond, args, block_simple_dce ib1, block_simple_dce ib2, iinfo)
+    | Bop (_, _, _, iinfo) | Bload (_, _, _, _, _, iinfo) -> if iinfo.visited then (
+        count_dce := !count_dce + 1;
+        Bnop (Some (def_iinfo()))) else ib
+    | _ -> ib in
+  List.iter (fun (n, ibf) ->
+    let ib = block_simple_dce ibf.entry in
+    let ibf' = mk_ibinfo ib ibf.binfo in
+    new_code := PTree.set n ibf' !new_code
+    ) (PTree.elements btl);
+  !new_code, !count_dce
+
 let btl_block_oracles f =
   let liveness = analyze_liveness_btl f in
   f.fn_info.liveness <- liveness;
   apply_over_function f.fn_code (apply_liveness_info f);
-  (*debug_flag := true;*)
-  print_btl_code stderr f.fn_code;
   let _ = proto_test_manual f in
   let btl_orig = f.fn_code in
-  let elts = PTree.elements btl_orig in
-  (* TODO *)
+  let btl_dce, count_dce = btl_simple_dead_code_elimination btl_orig in
+  let elts = PTree.elements btl_dce in
+  (* TODO do we really need this? If so, move it. *)
   find_last_reg_btl elts;
-  let ((btl_optim, fi), gm) = do_schedule btl_orig f.fn_info elts in
+  let ((btl_optim, fi), gm) = do_schedule btl_dce f.fn_info elts in
+  (*debug_flag := true;*)
+  (*debug "BTL Orig Code:\n";*)
+  (*print_btl_code stderr f.fn_code;*)
+  (*debug "BTL Optim Code:\n";*)
+  (*print_btl_code stderr btl_optim;*)
+  (*print_gluemap gm;*)
+  (*debug_flag := false;*)
   let btl_nosynth = eliminate_synthetic_nodes btl_optim in
   ((btl_nosynth,fi),gm)

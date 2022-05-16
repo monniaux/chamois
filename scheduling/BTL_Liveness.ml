@@ -13,17 +13,17 @@ let transfer (f : BTL.coq_function) pc after =
   let rec transfer_iblock ib after =
     match ib with
     | Bnop _ | BF (Bgoto _, _) -> after
-    | Bop (_, args, res, _) ->
-      (* TODO add something to remove deadcode *)
-        (*if Regset.mem res after then*)
-          reg_list_live args (Regset.remove res after)
-        (*else after*)
-    | Bload (_, _, _, args, res, _) ->
-        (*if Regset.mem res after then*)
-          reg_list_live args (Regset.remove res after)
-        (*else after*)
+    | Bop (_, args, res, iinfo)
+    | Bload (_, _, _, args, res, iinfo) ->
+        (* TODO add something to remove deadcode *)
+        if Regset.mem res after then (
+          iinfo.visited <- false;
+          reg_list_live args (Regset.remove res after))
+        else (
+          iinfo.visited <- true;
+          after)
     | Bstore (_, _, args, src, _) -> reg_list_live args (Regset.add src after)
-    | Bcond (_, args, ib1, ib2, _) ->
+    | Bseq (Bcond (_, args, ib1, Bnop None, _), ib2) ->
         reg_list_live args
           (Regset.union (transfer_iblock ib1 after) (transfer_iblock ib2 after))
     | Bseq (ib1, ib2) -> transfer_iblock ib2 after |> transfer_iblock ib1
@@ -37,6 +37,9 @@ let transfer (f : BTL.coq_function) pc after =
           (reg_list_dead (AST.params_of_builtin_res res) after)
     | BF (Bjumptable (arg, _), _) -> Regset.add arg after
     | BF (Breturn optarg, _) -> reg_option_live optarg Regset.empty
+    | _ ->
+        failwith
+          "BTL_Liveness.analyze_liveness.transfer: unsupported BTL format"
   in
   transfer_iblock ibf.entry after
 
@@ -44,6 +47,7 @@ module RegsetLat = LFSet (Regset)
 module DS = Backward_Dataflow_Solver (RegsetLat) (NodeSetBackward)
 
 let analyze_liveness_btl (f : BTL.coq_function) =
+  apply_over_function f.fn_code (tf_ibf_ib reset_visited_ib_rec);
   let liveouts =
     get_some @@ DS.fixpoint f.BTL.fn_code successors_block (transfer f)
   in
