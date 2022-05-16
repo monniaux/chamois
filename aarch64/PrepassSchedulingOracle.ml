@@ -17,15 +17,24 @@ open Registers
 open PrepassSchedulingOracleDeps
 open PrintBTL
 open DebugPrint
+open BTLtypes
+
+type iflift_mode =
+ | Default
+ | Compare
+ | Ignore_Liveness
+ | Move_Stores
 
 let use_alias_analysis () = false
 
-let build_constraints_and_resources (opweights : opweights) seqa btl =
+let build_constraints_and_resources (opweights : opweights) seqa btl ifliftopt =
   let last_reg_reads : int list PTree.t ref = ref PTree.empty
   and last_reg_write : (int * int) PTree.t ref = ref PTree.empty
   and last_mem_reads : int list ref = ref []
+  and last_mem_writes : int list ref = ref []
   and last_mem_write : int option ref = ref None
   and last_branch : int option ref = ref None
+  and writes_to_commit : int list ref = ref []
   and last_non_pipelined_op : int array =
     Array.make opweights.nr_non_pipelined_units (-1)
   and latency_constraints : latency_constraint list ref = ref [] in
@@ -47,19 +56,47 @@ let build_constraints_and_resources (opweights : opweights) seqa btl =
       (* Read after write *)
       (match !last_mem_write with None -> () | Some j -> add_constraint j i 1);
       last_mem_reads := i :: !last_mem_reads)
+  (* copied from Justus's weak-software-pipelining *)
+  and add_input_mem_formality i =
+    if not (use_alias_analysis ()) then (
+      (* Read after write *)
+      (match !last_mem_write with None -> () | Some j -> add_constraint j i 0);
+      last_mem_reads := i :: !last_mem_reads)
+  (* copied from Justus's weak-software-pipelining *)
+  and add_input_mem_bcond i =
+    (* Read after write *)
+    List.iter (fun j -> add_constraint j i 0) !writes_to_commit;
+    writes_to_commit := !last_mem_writes;
+    last_mem_writes := (match !last_mem_writes with
+    | [] -> []
+    | x::_ -> [x]);
+    last_mem_reads := (i :: !last_mem_reads)
   and add_output_mem i =
     if not (use_alias_analysis ()) then (
       (* Write after write *)
-      (match !last_mem_write with None -> () | Some j -> add_constraint j i 1);
+      (match ifliftopt with
+      | Move_Stores ->
+          (match !last_mem_writes with | [] -> () | j::_ -> add_constraint j i 1)
+      | _ ->
+          (match !last_mem_write with None -> () | Some j -> add_constraint j i 1));
       (* Write after read *)
       List.iter (fun j -> add_constraint j i 0) !last_mem_reads;
-      last_mem_write := Some i;
+      (match ifliftopt with
+      | Move_Stores -> last_mem_writes := (i :: !last_mem_writes)
+      | _ -> last_mem_write := Some i);
       last_mem_reads := [])
   and add_input_reg i reg =
     (* Read after write *)
     (match PTree.get reg !last_reg_write with
     | None -> ()
     | Some (j, latency) -> add_constraint j i latency);
+    last_reg_reads := PTree.set reg (i :: get_last_reads reg) !last_reg_reads
+  (* copied from Justus's weak-software-pipelining *)
+  and add_input_reg_formality i reg =
+    (* Read after write *)
+    (match PTree.get reg !last_reg_write with
+    | None -> ()
+    | Some (j, latency) -> add_constraint j i 0);
     last_reg_reads := PTree.set reg (i :: get_last_reads reg) !last_reg_reads
   and add_output_reg i latency reg =
     (* Write after write *)
@@ -142,7 +179,10 @@ let build_constraints_and_resources (opweights : opweights) seqa btl =
     | Bcond (cond, lr, ibso, ibnot, _) ->
         set_branch i;
         traverse_ibso ibso i;
-        add_input_mem i;
+        (match ifliftopt with
+        | Ignore_Liveness -> add_input_mem_formality i
+        | Move_Stores -> add_input_mem_bcond i
+        | _ -> add_input_mem i);
         add_input_regs i lr
     | BF (Bcall (signature, ef, lr, rd, _), _) ->
         set_branch i;
@@ -186,10 +226,42 @@ let build_constraints_and_resources (opweights : opweights) seqa btl =
   in
   Array.iteri
     (fun i (inst, other_uses) ->
-      List.iter (fun use -> add_input_reg i use) (Regset.elements other_uses);
+      (match ifliftopt with
+      (* ignoring liveness of outer blocks *)
+      | Ignore_Liveness | Move_Stores ->
+        List.iter
+          (fun use ->
+            last_reg_reads := PTree.set use 
+                              (i :: get_last_reads use) 
+                              !last_reg_reads)
+          (Regset.elements other_uses)
+      | Compare ->
+          List.iter (fun use -> add_input_reg_formality i use) (Regset.elements other_uses)
+      | _ ->
+          List.iter (fun use -> add_input_reg i use) (Regset.elements other_uses));
       apply_constraints inst i)
     seqa;
   !latency_constraints
+
+let get_inum seqa_elem =
+  let (inst, _) = seqa_elem in
+  match inst with
+  | Bnop (Some iinfo)
+  | Bop (_, _, _, iinfo)
+  | Bload (_, _, _, _, _, iinfo)
+  | Bstore (_, _, _, _, iinfo)
+  | Bcond (_, _, _, _, iinfo)
+  | BF (_, iinfo) ->
+    iinfo.inumb
+  | _ -> -2
+
+let print_deps deps seqa =
+  debug "Printing dependencies:\n";
+  List.iter
+    (fun {InstructionScheduler.instr_from; instr_to; latency} ->
+      debug "(%2d,%2d) depends on (%2d,%2d), latency: %2d\n"
+          (get_inum seqa.(instr_from)) instr_from  (get_inum seqa.(instr_to)) instr_to latency)
+    deps
 
 let resources_of_instruction (opweights : opweights) = function
   | Bnop _ -> Array.map (fun _ -> 0) opweights.pipelined_resource_bounds
@@ -227,8 +299,11 @@ let length_of_chunk = function
   | Mint64 | Mfloat64 | Many64 -> 8
 
 let define_problem (opweights : opweights) (live_entry_regs : Regset.t)
-    (typing : RTLtyping.regenv) reference_counting seqa btl =
-  let simple_deps = build_constraints_and_resources opweights seqa btl in
+    (typing : RTLtyping.regenv) reference_counting seqa btl ifliftopt =
+  let simple_deps = build_constraints_and_resources opweights seqa btl ifliftopt in
+  (*debug_flag := true;*)
+  print_deps simple_deps seqa;
+  (*debug_flag := false;*)
   {
     max_latency = -1;
     resource_bounds = opweights.pipelined_resource_bounds;
@@ -275,7 +350,7 @@ let prepass_scheduler_by_name name problem seqa =
   | _ -> scheduler_by_name name problem
 
 let schedule_sequence seqa btl (live_regs_entry : Registers.Regset.t)
-    (typing : RTLtyping.regenv) reference =
+    (typing : RTLtyping.regenv) reference ifliftopt =
   let opweights = OpWeights.get_opweights () in
   try
     if Array.length seqa <= 1 then None
@@ -284,7 +359,7 @@ let schedule_sequence seqa btl (live_regs_entry : Registers.Regset.t)
       if !Clflags.option_debug_compcert > 6 then
         Printf.printf "prepass scheduling length = %d\n" nr_instructions;
       let problem =
-        define_problem opweights live_regs_entry typing reference seqa btl
+        define_problem opweights live_regs_entry typing reference seqa btl ifliftopt
       in
       if !Clflags.option_debug_compcert > 7 then (
         print_sequence stdout seqa;

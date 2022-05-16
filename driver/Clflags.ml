@@ -108,6 +108,7 @@ let option_fexpanse_rtlcond = ref false
 let option_fexpanse_others = ref false
 let option_fforward_moves = ref false
 let option_reg_renaming = ref true
+let option_if_lift = ref false
 let option_fmove_loop_invariants = ref false
 let option_fnontrap_loads = ref true
 let option_all_loads_nontrap = ref false

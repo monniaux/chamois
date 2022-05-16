@@ -1,6 +1,5 @@
-int main(double* x, int len) {
+int main(int len, double* x) {
     double s = 0.;
-    int i;
-    for (i = 0; i < len; i++) s += x[i]*x[i];
+    for (int i = 0; i < len; i++) s += x[i]*x[i];
     return s;
 }

@@ -1,11 +1,11 @@
 open Maps
+open RTLcommonaux
 open BTL
 open BTLtypes
 open Machine
 open DebugPrint
 open PrintBTL
 open Registers
-open RTLcommonaux
 open BTLcommonaux
 open PrepassSchedulingOracle
 open BTLSchedulerTweak
@@ -244,8 +244,8 @@ let get_live_regs_entry seqa ibf btl =
   debug_flag := false;
   ret
 
-let schedule_blk n ibf btl typing =
-  if not !Clflags.option_fprepass then btl
+let schedule_blk n ibf btl typing ifliftopt =
+  if not !Clflags.option_fprepass && ifliftopt = Default then btl
   else
     let bseq, olast = flatten_blk_basics ibf in
     let seqa = Array.mapi (fun i inst -> (inst, get_liveins inst)) bseq in
@@ -254,7 +254,7 @@ let schedule_blk n ibf btl typing =
       reference_counting seqa ibf.binfo.s_output_regs typing
     in
     match
-      schedule_sequence seqa btl live_regs_entry typing refcount
+      schedule_sequence seqa btl live_regs_entry typing refcount ifliftopt
     with
     | Some positions ->
         let new_ib = apply_schedule bseq olast positions in
@@ -319,6 +319,27 @@ let update_gluemap gm n ibf =
   let inv = { history = empty_csasv; glue = csi } in
   PTree.set n inv !gm
 
+let if_lift n ibf btl typing =
+  if not !Clflags.option_if_lift then btl else (
+
+  (* scheduling for two policies:
+   * - one reference schedule (Compare), the schedule is constrained with register
+   *   liveness for outer blocks. Those constraints are parametrized with a latency of 0
+   * - impossible schedules (Ignore_Liveness), the scheduler is not constrained with register
+   *   liveness for outer blocks. Input mem for Bcond instructions are constrained
+   *   with a latency of 0 *)
+  let btl_ref = schedule_blk n ibf btl typing Compare in
+  let btl_iflifted = schedule_blk n ibf btl typing Ignore_Liveness in
+  
+  debug_flag := true;
+  debug "Compare schedule\n";
+  print_btl_block stderr btl_ref n;
+  debug "Ignore_Liveness schedule\n";
+  print_btl_block stderr btl_iflifted n;
+  debug_flag := false;
+
+  btl)
+
 let do_schedule btl fi elts =
   let gluemap = ref PTree.empty in
   let rec do_schedule_rec btl = function
@@ -328,11 +349,12 @@ let do_schedule btl fi elts =
         gluemap := update_gluemap gluemap n ibf;
         let code_freg = get_freg n ibf btl in
         let ibf_freg = get_some @@ PTree.get n code_freg in
+        let _ = if_lift n ibf_freg code_freg fi.typing in
         let code_exp = expanse n ibf_freg code_freg in
         let ibf_exp = get_some @@ PTree.get n code_exp in
         let code_nt = turn_all_loads_nontrap n ibf_exp code_exp in
         let ibf_nt = get_some @@ PTree.get n code_nt in
-        let btl' = schedule_blk n ibf_nt code_nt fi.typing in
+        let btl' = schedule_blk n ibf_nt code_nt fi.typing Default in
         (*debug_flag := true;*)
         print_btl_code stderr btl;
         print_btl_code stderr btl';

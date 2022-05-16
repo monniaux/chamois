@@ -1,7 +1,7 @@
 open Maps
+open RTLcommonaux
 open BTL
 open Registers
-open RTLcommonaux
 open Op
 open Datatypes
 open AST

@@ -102,6 +102,20 @@ let rec print_iblock pp is_rec pref ib =
 let print_btl_inst pp ib =
   if !debug_flag then print_iblock pp false "  " ib else ()
 
+let print_btl_block pp btl n =
+  if !debug_flag then (
+    let ibf = match PTree.get n btl with
+    | Some (ib) -> ib
+    | None -> failwith "printing invalid BTL block" in
+    fprintf pp "\n";
+    fprintf pp "[BTL Liveness] ";
+    print_regset ibf.input_regs;
+    fprintf pp "\n";
+    fprintf pp "[BTL block %d with inumb %d]\n" (P.to_int n) ibf.binfo.bnumb;
+    print_iblock pp true "  " ibf.entry;
+    fprintf pp "\n")
+  else ()
+
 let print_btl_code pp btl =
   if !debug_flag then (
     fprintf pp "\n";

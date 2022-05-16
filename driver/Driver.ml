@@ -230,6 +230,7 @@ Processing options:
                   Doesn't duplicate if the size of that header is strictly greater than n
   -fforward-moves   Forward moves after CSE
   -freg-renaming    Register renaming [on]
+  -fif-lift         Apply if-lifting scheduling [off]
   -finline       Perform inlining of functions [on]
   -finline-functions-called-once Integrate functions only required by their
                  single caller [on]
@@ -460,6 +461,7 @@ let cmdline_actions =
   @ f_opt "all-loads-nontrap" option_all_loads_nontrap
   @ f_opt "forward-moves" option_fforward_moves
   @ f_opt "reg-renaming" option_reg_renaming
+  @ f_opt "if-lift" option_if_lift
  (* Code generation options *)
   @ f_opt "profile-arcs" option_profile_arcs
   @ f_opt "branch-probabilities" option_fbranch_probabilities
