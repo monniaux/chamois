@@ -1,4 +1,5 @@
 open Op
+open BTLtypes
 open RTLcommonaux
 open BTLcommonaux
 open Printf
@@ -8,13 +9,6 @@ open PrintOp
 open Maps
 
 (** #Types *)
-
-(** Ordered set of positives for worklist efficiency *)
-module OrdPS = Set.Make (struct
-  let compare = P.compare
-
-  type t = P.t
-end)
 
 module IM = Map.Make (Int)
 

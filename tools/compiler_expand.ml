@@ -56,8 +56,8 @@ TOTAL, Always, Require, (Some "Renumbering for LCM/LSR"), "Renumber";
 let post_rtl_passes =
 [|
   PARTIAL, Always, Require, (Some "BTL generation"), "RTLtoBTL", Noprint;
-  PARTIAL, Always, Require, (Some "BTL SyntheticNodes"), "BTL_SyntheticNodes", Noprint;
   PARTIAL, Always, Require, (Some "BTL Optimizations"), "BTL_BlockSimulation", Noprint;
+  (*PARTIAL, Always, Require, (Some "BTL SyntheticNodes"), "BTL_SyntheticNodes", Noprint;*)
   PARTIAL, Always, Require,  (Some "Projection to RTL"), "BTLtoRTL", (Print (Printf.sprintf "RTL %d" ((Array.length rtl_passes) + 1)));
   PARTIAL, Always, Require, (Some "Register allocation"), "Allocation", (Print "LTL 1");
   PARTIAL, Always, Require, (Some "LTL Branch tunneling"), "LTLTunneling", (Print "LTL 2");
