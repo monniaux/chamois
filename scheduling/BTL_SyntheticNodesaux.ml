@@ -4,6 +4,7 @@ open BTLtypes
 open RTLcommonaux
 open BTLcommonaux
 
+(* TODO move this ? *)
 let compute_surrounding_blocks f =
   let btl = f.fn_code and preds = ref PTree.empty in
   preds := PTree.set f.fn_entrypoint [] !preds;
@@ -17,6 +18,19 @@ let compute_surrounding_blocks f =
           ibf.binfo.predecessors <- n :: ibf.binfo.predecessors)
         succs)
     (PTree.elements btl)
+
+let eliminate_synthetic_nodes code =
+  let new_code = ref code in
+  List.iter
+    (fun (n, ibf) ->
+      match ibf.entry with
+      | BF (Bgoto s, iinfo) ->
+          let new_ib = Bseq (Bnop (Some (def_iinfo ())), BF (Bgoto s, iinfo)) in
+          let new_ibf = mk_ibinfo new_ib ibf.binfo in
+          new_code := PTree.set n new_ibf !new_code
+      | _ -> ())
+    (PTree.elements code);
+  !new_code
 
 let insert_synthetic_nodes f =
   let btl = f.fn_code and dm = ref PTree.empty in
@@ -32,4 +46,6 @@ let insert_synthetic_nodes f =
     (PTree.elements btl);
   !dm
 
-let btl_ren_synth_nodes f = compute_surrounding_blocks f; insert_synthetic_nodes f
+let btl_ren_synth_nodes f =
+  compute_surrounding_blocks f;
+  insert_synthetic_nodes f

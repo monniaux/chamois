@@ -12,6 +12,7 @@ open ExpansionOracle
 open PrepassSchedulingOracle
 open BTL_Invariants
 open StrengthRedOracle
+open BTL_SyntheticNodesaux
 
 let flatten_blk_basics ibf =
   let ib = ibf.entry in
@@ -323,9 +324,10 @@ let btl_block_oracles f =
   (*debug_flag := true;*)
   print_btl_code stderr f.fn_code;
   let _ = proto_test_manual f in
-  let btl = f.fn_code in
-  let elts = PTree.elements btl in
+  let btl_orig = f.fn_code in
+  let elts = PTree.elements btl_orig in
   (* TODO *)
   find_last_reg_btl elts;
-  let ((btl', fi), gm) = do_schedule btl f.fn_info elts in
-  ((btl',fi),gm)
+  let ((btl_optim, fi), gm) = do_schedule btl_orig f.fn_info elts in
+  let btl_nosynth = eliminate_synthetic_nodes btl_optim in
+  ((btl_nosynth,fi),gm)

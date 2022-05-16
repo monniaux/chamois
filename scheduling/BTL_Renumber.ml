@@ -32,8 +32,8 @@ let recompute_inumbs btl entry =
           walk succ None;
           iinfo.inumb <- ipos ()
       | Bcond (_, _, ib1, Bnop None, iinfo) ->
-          let s1 = get_inumb ib1 and ib2 = get_some @@ k in
-          let s2 = get_inumb ib2 in
+          let s1 = get_inumb false ib1 and ib2 = get_some @@ k in
+          let s2 = get_inumb false ib2 in
           if s1 <= s2 then (
             walk ib1 None;
             walk ib2 None)
@@ -58,7 +58,7 @@ let regenerate_btl_tree btl entry =
   let new_entry = ref entry in
   let rec renumber_iblock ib =
     let get_new_succ s =
-      i2p (get_inumb_succ btl s)
+      i2p (get_inumb_succ btl false s)
     in
     match ib with
     | BF (Bcall (sign, fn, lr, rd, s), iinfo) ->
@@ -79,7 +79,7 @@ let regenerate_btl_tree btl entry =
     PTree.fold
       (fun ord_btl old_n old_ibf ->
         let ib = renumber_iblock old_ibf.entry in
-        let n = get_inumb ib in
+        let n = get_inumb false ib in
         let n_pos = i2p n in
         let bi =
           mk_binfo n old_ibf.binfo.input_regs old_ibf.binfo.s_output_regs [] []

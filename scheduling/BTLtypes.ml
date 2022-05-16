@@ -1,5 +1,6 @@
 open Registers
 open Maps
+open Camlcoq
 
 type inst_info = {
   mutable inumb : int;
@@ -40,3 +41,10 @@ type function_info = {
 }
 (** Struct attached to each BTL function
  *)
+
+module OrdPS = Set.Make (struct
+  let compare = P.compare
+
+  type t = P.t
+end)
+(** Ordered set of positives *)

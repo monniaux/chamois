@@ -4,6 +4,7 @@ open Registers
 open BTLtypes
 open RTLcommonaux
 open Datatypes
+open Camlcoq
 
 let undef_node = -1
 
@@ -103,7 +104,8 @@ let jump_visit = function
   | Bseq (_, _) -> false
   | Bnop None -> true
 
-let rec get_inumb = function
+let rec get_inumb skip_goto = function
+  | BF (Bgoto s, iinfo) -> if skip_goto then p2i s else iinfo.inumb
   | BF (_, iinfo)
   | Bnop (Some iinfo)
   | Bop (_, _, _, iinfo)
@@ -111,10 +113,10 @@ let rec get_inumb = function
   | Bstore (_, _, _, _, iinfo)
   | Bcond (_, _, _, _, iinfo) ->
       iinfo.inumb
-  | Bseq (ib1, _) -> get_inumb ib1
-  | _ -> failwith "get_inumb_or_succ: Bnop None, invalid iblock"
+  | Bseq (ib1, _) -> get_inumb skip_goto ib1
+  | _ -> failwith "get_inumb: Bnop None, invalid iblock"
 
-let get_inumb_succ btl s = get_inumb (pget s btl).entry
+let get_inumb_succ btl skip_goto s = get_inumb skip_goto (pget s btl).entry
 
 let rec successors_instr_btl = function
   | Bseq (ib1, ib2) | Bcond (_, _, ib1, ib2, _) ->
@@ -140,6 +142,13 @@ let change_final_successor_btl old_s new_s = function
       let tbl' = List.map (fun s -> if s = old_s then new_s else s) tbl in
       BF (Bjumptable (arg, tbl'), iinfo)
   | _ -> failwith "change_successor_btl: no successors to change"
+
+let remove_duplicates (l: P.t list) =
+  let rec remove acc seen_set = function
+      | [] -> List.rev acc
+      | a :: rest when OrdPS.mem a seen_set -> remove acc seen_set rest
+      | a :: rest -> remove (a::acc) (OrdPS.add a seen_set) rest in
+  remove [] OrdPS.empty l
 
 (** Form a list containing both sources and destination regs of a block *)
 let get_regindent = function Coq_inr _ -> [] | Coq_inl r -> [ r ]
