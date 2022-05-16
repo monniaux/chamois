@@ -73,7 +73,7 @@ let translate_function btl entry =
 let btl2rtl (f : BTL.coq_function) =
   let btl = f.fn_code in
   let entry = f.fn_entrypoint in
-  debug_flag := true;
+  (*debug_flag := true;*)
   debug "Original BTL Code:\n";
   print_btl_code stderr btl;
   let (btl', new_entry), dm = renumber btl entry in
@@ -86,5 +86,5 @@ let btl2rtl (f : BTL.coq_function) =
   debug "Dupmap:\n";
   print_ptree print_pint dm;
   debug "\n";
-  debug_flag := false;
+  (*debug_flag := false;*)
   ((rtl, new_entry), dm)

@@ -585,7 +585,7 @@ let lazy_optim (f : BTL.coq_function) =
   f
 
 let proto_test_manual (f : BTL.coq_function) =
-  match !Clflags.option_srproto with
+  match !Clflags.option_fsrproto with
   | "none" | "" -> f
   | "SR" -> lazy_optim f
   | "CM" ->

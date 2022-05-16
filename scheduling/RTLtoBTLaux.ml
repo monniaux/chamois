@@ -167,8 +167,8 @@ let rtl2btl (f : RTL.coq_function) =
   let join_points = get_join_points code entry
   and typing = get_ok @@ RTLtyping.type_function f in
   find_last_node (PTree.elements code);
-  let btl, dm = translate_function code entry join_points true true in
-  debug_flag := true;
+  let btl, dm = translate_function code entry join_points !Clflags.option_fbtl_basicblocks !Clflags.option_fbtl_elimcritedges in
+  (*debug_flag := true;*)
   debug "Entry %d\n" (p2i entry);
   debug "RTL Code: ";
   print_code code;
@@ -177,5 +177,5 @@ let rtl2btl (f : RTL.coq_function) =
   debug "Dupmap:\n";
   print_ptree print_pint dm;
   debug "\n";
-  debug_flag := false;
+  (*debug_flag := false;*)
   (((btl, entry), mk_finfo typing PTree.empty), dm)
