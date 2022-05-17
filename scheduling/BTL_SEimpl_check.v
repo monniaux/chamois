@@ -85,7 +85,7 @@ Qed.
 Local Hint Resolve PTree_incl_check_correct: wlp.
 
 Definition hrs_simu_check (light_check: bool) (hrs1 hrs2: ristate) : ?? unit :=
-  DEBUG("? hrs_simu_check");;
+  XDEBUG light_check (fun lc => DO slc <~ string_of_bool lc;; RET ("hrs_simu_check?:[light_check=" +; slc +; "]")%string);;
   phys_check (ris_smem hrs1) (ris_smem hrs2) "hrs_simu_check: ris_smem sets aren't equiv";;
   (if light_check then (
     phys_check (ris_input_init hrs1) false
@@ -97,7 +97,7 @@ Definition hrs_simu_check (light_check: bool) (hrs1 hrs2: ristate) : ?? unit :=
       "hrs_simu_check (hard): ris_input_init bools aren't false";;
     Sets.assert_list_incl mk_hash_params (ok_rsval hrs2) (ok_rsval hrs1)));;
   PTree_incl_check (ris_sreg hrs1) (ris_sreg hrs2);;
-  DEBUG("=> hrs_simu_check: OK").
+  DEBUG("hrs_simu_check=>OK").
 
 Lemma setoid_in {A: Type} (a: A): forall l,
   SetoidList.InA (fun x y => x = y) a l ->
@@ -358,7 +358,9 @@ Program Definition aux_simu_check (f1 f2: function)
   (ibf1 ibf2: iblock_info) (gm: gluemap) (pc: node): ?? bool :=
    DO r <~ 
      (TRY 
+       XDEBUG pc (fun pc => DO name_pc <~ string_of_Z (Zpos pc);; RET ("simu_check_single?:BTL block n°" +; name_pc)%string);;
        simu_check_single f1 f2 ibf1 ibf2 gm pc;; 
+       DEBUG("simu_check_single=>OK");;
        RET true
       CATCH_FAIL s, _ =>
        println ("simu_check_failure:" +; s);;
