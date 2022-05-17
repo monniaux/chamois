@@ -11,7 +11,6 @@ open BTL_Liveness
 open ExpansionOracle
 open PrepassSchedulingOracle
 open BTLSchedulerTweak
-open ExpansionOracle
 open BTL_Invariants
 open StrengthRedOracle
 open BTL_SyntheticNodesaux

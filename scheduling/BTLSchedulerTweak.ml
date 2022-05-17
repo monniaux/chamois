@@ -5,6 +5,7 @@ open Registers
 open Op
 open Datatypes
 open AST
+open BTLtypes
 
 module RM = Map.Make (Int)
 
@@ -66,7 +67,7 @@ let get_freg n ibf btl =
         Bcond (cond, args', ifso', ifnot', iinfo)
     | BF (Bgoto succ, _) ->
         let ibf_go = get_some @@ PTree.get succ btl in
-        restore_block (Regset.elements ibf_go.input_regs) ib
+        restore_block (Regset.elements ibf_go.binfo.input_regs) ib
     | BF (Breturn res, _) ->
         (match res with
         | Some(reg) -> restore_block (reg::[]) ib
@@ -74,7 +75,7 @@ let get_freg n ibf btl =
     | BF (Bcall (si, fn, args, dest, succ), iinfo) ->
         let ibf_go = get_some @@ PTree.get succ btl in
         let args' = change_args args in
-        let lives = Regset.elements (Regset.remove dest ibf_go.input_regs) in
+        let lives = Regset.elements (Regset.remove dest ibf_go.binfo.input_regs) in
         let fn' =
           match fn with
           | Coq_inl r -> Coq_inl (i2p (get_reg (p2i r)))
@@ -94,7 +95,7 @@ let get_freg n ibf btl =
           match tbl with
           | succ::next ->
               let ibf_go = get_some @@ PTree.get succ btl in
-              Regset.union ibf_go.input_regs (tbl_union next)
+              Regset.union ibf_go.binfo.input_regs (tbl_union next)
           | [] -> Regset.empty in
         let lives = Regset.elements (tbl_union tbl) in
         let ib' = BF (Bjumptable (arg', tbl), iinfo) in
@@ -102,12 +103,12 @@ let get_freg n ibf btl =
     | BF (Bbuiltin (ef, args, dest, succ), iinfo) ->
         let ibf_go = get_some @@ PTree.get succ btl in
         let builtin_regs = params_of_builtin_args args in
-        let lives = Regset.elements (Regset.union ibf_go.input_regs (list_to_rset builtin_regs)) in
+        let lives = Regset.elements (Regset.union ibf_go.binfo.input_regs (list_to_rset builtin_regs)) in
         let ib' = BF (Bbuiltin (ef, args, dest, succ), iinfo) in
         restore_block lives ib'
     | _ -> ib in
   let ib' = traverse_rec ibf.entry in
   let ibf' =
-    { entry = ib'; input_regs = ibf.input_regs; binfo = ibf.binfo }
+    { entry = ib'; binfo = ibf.binfo }
   in
   PTree.set n ibf' btl
