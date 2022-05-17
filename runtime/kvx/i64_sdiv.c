@@ -1,8 +1,6 @@
-extern long __divdi3 (long a, long b);
-
 int i32_sdiv (int a, int b)
 {
-  return __divdi3 (a, b);
+  return a / b;
 }
 
 #ifdef OUR_OWN_FE_EXCEPT
