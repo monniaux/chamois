@@ -7,9 +7,9 @@ open BTLtypes
 open BTLcommonaux
 open RTLcommonaux
 
-let transfer (f : BTL.coq_function) pc after =
+let transfer btl pc after =
   let open Liveness in
-  let ibf = pget pc f.BTL.fn_code in
+  let ibf = pget pc btl in
   let rec transfer_iblock ib after =
     match ib with
     | Bnop _ | BF (Bgoto _, _) -> after
@@ -46,16 +46,16 @@ let transfer (f : BTL.coq_function) pc after =
 module RegsetLat = LFSet (Regset)
 module DS = Backward_Dataflow_Solver (RegsetLat) (NodeSetBackward)
 
-let analyze_liveness_btl (f : BTL.coq_function) =
-  apply_over_function f.fn_code (tf_ibf_ib reset_visited_ib_rec);
+let analyze_liveness_btl btl =
+  apply_over_function btl (tf_ibf_ib reset_visited_ib_rec);
   let liveouts =
-    get_some @@ DS.fixpoint f.BTL.fn_code successors_block (transfer f)
+    get_some @@ DS.fixpoint btl successors_block (transfer btl)
   in
   PTree.map
     (fun n _ ->
       let lo = PMap.get n liveouts in
-      transfer f n lo)
-    f.BTL.fn_code
+      transfer btl n lo)
+    btl
 
 let get_outputs liveness n succs =
   let list_input_regs =
@@ -63,8 +63,8 @@ let get_outputs liveness n succs =
   in
   List.fold_left Regset.union Regset.empty list_input_regs
 
-let apply_liveness_info f n ibf =
-  let liveness = f.fn_info.liveness in
+let apply_liveness_info liveness n ibf =
+  let liveness = liveness in
   let inputs = pget n liveness
   and soutput = get_outputs liveness n (successors_block ibf) in
   ibf.binfo.input_regs <- inputs;
