@@ -5,9 +5,9 @@ open RTLcommonaux
 open BTLcommonaux
 
 (* TODO move this ? *)
-let compute_surrounding_blocks f =
-  let btl = f.fn_code and preds = ref PTree.empty in
-  preds := PTree.set f.fn_entrypoint [] !preds;
+let compute_surrounding_blocks btl entry =
+  let preds = ref PTree.empty in
+  preds := PTree.set entry [] !preds;
   List.iter
     (fun (n, ibf) ->
       let succs = successors_block ibf in
@@ -47,5 +47,5 @@ let insert_synthetic_nodes f =
   !dm
 
 let btl_ren_synth_nodes f =
-  compute_surrounding_blocks f;
+  compute_surrounding_blocks f.fn_code f.fn_entrypoint;
   insert_synthetic_nodes f
