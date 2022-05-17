@@ -1,9 +1,10 @@
-From Flocq Require Import Core Digits Operations Round Bracket Sterbenz
+From Flocq Require Import BinarySingleNaN Core Digits Operations Round Bracket Sterbenz
                           Binary Round_odd Bits.
 Require Archi.
 Require Import Coqlib.
 Require Import Compopts.
 Require Import AST.
+Require Import Reals.
 Require Import Integers.
 Require Import Floats.
 Require Import Op.
@@ -21,6 +22,10 @@ Require Import IEEE754_extra.
 From Gappa Require Import Gappa_tactic.
 
 Local Open Scope cminorsel_scope.
+
+Ltac rew_spec :=
+  change (SpecFloat.fexp 24 128) with  (FLT_exp (-149) 24) in *;
+  change (SpecFloat.fexp 53 1024) with (FLT_exp (-1074) 53) in *.
     
 Definition approx_inv b :=
   let invb_s := Eop Oinvfs ((Eop Osingleofintu ((Eletvar 0%nat):::Enil)):::Enil) in
@@ -104,6 +109,7 @@ Proof.
   { clear C1. cbn.
     eapply (Rabs_relax (IZR 4294967296)).
     lra.
+    rew_spec.
     gappa.
   }
   rewrite Zlt_bool_false in C1 by lia.
@@ -121,6 +127,7 @@ Proof.
     apply (Rabs_relax (bpow radix2 10)).
     { cbn; lra. }
     unfold F2R. cbn. unfold F2R. cbn.
+    rew_spec.
     gappa.
   }
   assert (B2R 24 128 (BofZ 24 128 (@eq_refl Datatypes.comparison Lt) (@eq_refl Datatypes.comparison Lt) b') <> 0%R) as NONZ.
@@ -128,6 +135,7 @@ Proof.
     rewrite C1E.
     cbn.
     assert (1 <= round radix2 (FLT_exp (-149) 24) ZnearestE (IZR b'))%R by gappa.
+    rew_spec.
     lra.
   }
   destruct (C2 NONZ) as (C2E & C2F & _).
@@ -151,6 +159,7 @@ Proof.
     apply (Rabs_relax (bpow radix2 10)).
     { apply bpow_lt; lia. }
     cbn.
+    rew_spec.
     gappa.
   }
   change (is_finite 24 128 (BofZ 24 128 (@eq_refl Datatypes.comparison Lt) (@eq_refl Datatypes.comparison Lt) 1)) with true in C2F.
@@ -179,6 +188,7 @@ Proof.
   pose proof (Bfma_correct 53 1024 (@eq_refl Datatypes.comparison Lt)
           (@eq_refl Datatypes.comparison Lt) Float.fma_nan mode_NE
           (Float.neg invb_d) b_d ExtFloat.one invb_d_F b_d_F one_F) as C5.
+  cbn zeta in C5.
   
   rewrite Rlt_bool_true in C5; cycle 1.
   { clear C5.
@@ -197,6 +207,7 @@ Proof.
     apply (Rabs_relax (bpow radix2 10)).
     { apply bpow_lt; lia. }
     cbn.
+    rew_spec.
     gappa.
   }  
   destruct C5 as (C5E & C5F & _).
@@ -204,6 +215,7 @@ Proof.
   pose proof (Bfma_correct 53 1024 (@eq_refl Datatypes.comparison Lt) (@eq_refl Datatypes.comparison Lt) Float.fma_nan mode_NE
        (Bfma 53 1024 (@eq_refl Datatypes.comparison Lt) (@eq_refl Datatypes.comparison Lt) Float.fma_nan mode_NE 
              (Float.neg invb_d) b_d ExtFloat.one) invb_d invb_d C5F C3F C3F) as C6.
+  cbn zeta in C6.
   rewrite Rlt_bool_true in C6; cycle 1.
   { clear C6.
     rewrite C3E.
@@ -226,6 +238,7 @@ Proof.
     apply (Rabs_relax (bpow radix2 10)).
     { apply bpow_lt; lia. }
     cbn.
+    rew_spec.
     gappa.
   }
   destruct C6 as (C6E & C6F & _).
@@ -252,6 +265,7 @@ Proof.
   rewrite Int64.unsigned_repr by lia.
   rewrite C4E.
   cbn.
+  rew_spec.
   set (rd := round radix2 (FLT_exp (-1074) 53) ZnearestE) in *.
   set (rs := round radix2 (FLT_exp (-149) 24) ZnearestE) in *.
   set (bi := IZR b') in *.
@@ -281,9 +295,9 @@ Proof.
     field.
     lra.
   }
-  rewrite expand_alpha.
-  unfold invb0, rd, rs, approx_inv_thresh.
   apply Rabs_le.
+  unfold invb0, rd, rs, approx_inv_thresh.
+  rewrite expand_alpha.
   gappa.
 Qed.
 
@@ -427,6 +441,7 @@ Proof.
     assert (a'_RANGE : (0 <= IZR a' <= 4294967295)%R).
     { split; apply IZR_le; lia.
     }
+    rew_spec.
     gappa.
   }
   rewrite C0F in C1.
@@ -448,6 +463,7 @@ Proof.
     unfold approx_inv_thresh in inv_b_correct.
     set (true_inv := (1 / IZR b')%R) in *.
     set (delta := (inv_b_r - true_inv)%R) in *.
+    rew_spec.
     gappa.
   }
 
@@ -471,6 +487,7 @@ Proof.
   cbn.
   f_equal.
   unfold Int.divu.
+  rew_spec.
   assert(Rabs
              (round radix2 (FLT_exp (-1074) 53) ZnearestE (IZR a' * inv_b_r) - (IZR a' * inv_b_r)) <= 1/512)%R as R1 by gappa.
 
@@ -488,6 +505,7 @@ Proof.
       replace inv_b_r with (1 / IZR b' + (inv_b_r - 1 / IZR b'))%R by ring.
       set (delta := (inv_b_r - 1 / IZR b')%R) in *.
       unfold approx_inv_thresh in *.
+      rew_spec.
       gappa.
     }
     destruct C2 as (C2E & C2F & _).
@@ -505,9 +523,12 @@ Proof.
     { apply Rabs_le.
       split; nra.
     }
+    rew_spec.
     rewrite <- C1E.
     rewrite <- C1E in R1.
     pose proof (Rabs_triang (prod' - IZR a' * inv_b_r)  (IZR a' * delta))%R.
+    replace (prod' - IZR a' * inv_b_r + IZR a' * delta)%R with  (prod' - IZR a' / IZR b')%R in H ; cycle 1.
+    { unfold delta. field. lra. }
     lra.
   }
   pose proof (div_approx_reals_correct (Int.unsigned a) (Int.unsigned b) prod' b_nz NEAR) as DIV_CORRECT.

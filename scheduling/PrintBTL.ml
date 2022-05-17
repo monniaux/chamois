@@ -6,6 +6,8 @@ open BTL
 open PrintAST
 open DebugPrint
 open BTLtypes
+open BTL_Invariants
+open PrintOp
 
 (* Printing of BTL code *)
 
@@ -122,11 +124,41 @@ let print_btl_code pp btl =
     List.iter
       (fun (n, ibf) ->
         fprintf pp "[BTL Liveness] ";
-        print_regset ibf.input_regs;
+        print_regset ibf.binfo.input_regs;
         fprintf pp "\n";
         fprintf pp "[BTL block %d with inumb %d]\n" (P.to_int n) ibf.binfo.bnumb;
+        fprintf pp "\n";
         print_iblock pp true "  " ibf.entry;
         fprintf pp "\n")
       (PTree.elements btl);
     fprintf pp "\n")
   else ()
+
+let print_ireg pp ir =
+  if ir.force_input then fprintf pp "input/%d" (P.to_int ir.regof)
+  else fprintf pp "last/%d" (P.to_int ir.regof)
+
+let rec print_ireg_list pp = function
+  | [] -> ()
+  | ir :: lir -> print_ireg pp ir; print_ireg_list pp lir
+
+let print_rop pp (rop, args) =
+  match rop with
+  | Rop op -> fprintf pp "Rop [%a]" (print_operation reg) (op, args)
+  | Rload (trap, chk, addr) -> fprintf pp "Rload [%a, %s, %a]" print_trapping_mode trap (name_of_chunk chk) (print_addressing reg) (addr, args)
+
+let rec lir_to_lr = function
+  | [] -> []
+  | ir :: lir -> ir.regof :: lir_to_lr lir
+
+let print_ival pp = function
+  | Ireg ir -> fprintf pp "Ireg %a" print_ireg ir
+  | Iop (rop, args) -> fprintf pp "Iop [%a, %a]" print_ireg_list args print_rop (rop, lir_to_lr args)
+
+let print_gluemap gm =
+  List.iter (fun (n, inv) ->
+      debug "Invariants for block %d\n" (P.to_int n);
+      debug "glue.aseq := [";
+      List.iter (fun (r, iv) -> debug "(%d, %a)" (P.to_int r) print_ival iv) inv.glue.aseq;
+      debug " ]\n";
+      debug "glue.outputs := "; print_regset inv.glue.outputs; debug"\n") (PTree.elements gm)

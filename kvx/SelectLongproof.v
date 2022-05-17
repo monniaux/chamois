@@ -802,27 +802,115 @@ Proof.
   - TrivialExists.
 Qed.
 
-Theorem eval_divls_base: partial_binary_constructor_sound divls_base Val.divls.
+Theorem eval_divls_base:
+  forall le a b x y z,
+    eval_expr ge sp e m le a x ->
+    eval_expr ge sp e m le b y ->
+    Val.divls x y = Some z ->
+    exists v, eval_expr ge sp e m le (divls_base a b) v /\ Val.lessdef z v.
 Proof.
-  unfold divls_base; red; intros.
+  intros until z. intros EVAL_a EVAL_b EQ. unfold divls_base.
+  destruct (Compopts.inline_fp_div64 tt).
+  { destruct x; try discriminate.
+    destruct y; try discriminate.
+    unfold Val.divls, Int64.eq in EQ.
+    pose proof (Int64.unsigned_range i0).
+    change (Int64.unsigned Int64.zero) with 0 in EQ.
+    destruct (zeq (Int64.unsigned i0) 0). discriminate.
+    cbn in EQ.
+    destruct (_ && _) eqn:AND in EQ. discriminate.
+    econstructor; split.
+    {
+      apply FPDivision64.fp_divs64_correct.
+      exact EVAL_a. exact EVAL_b.
+      lia.
+    }
+    inv EQ.
+    constructor.
+  }
   eapply SplitLongproof.eval_divls_base; eauto.
 Qed.
 
-Theorem eval_modls_base: partial_binary_constructor_sound modls_base Val.modls.
+Theorem eval_modls_base:
+  forall le a b x y z,
+    eval_expr ge sp e m le a x ->
+    eval_expr ge sp e m le b y ->
+    Val.modls x y = Some z ->
+    exists v, eval_expr ge sp e m le (modls_base a b) v /\ Val.lessdef z v.
 Proof.
-  unfold modls_base; red; intros.
+  intros until z. intros EVAL_a EVAL_b EQ. unfold modls_base.
+  destruct (Compopts.inline_fp_div64 tt).
+  { destruct x; try discriminate.
+    destruct y; try discriminate.
+    unfold Val.modls, Int64.eq in EQ.
+    pose proof (Int64.unsigned_range i0).
+    change (Int64.unsigned Int64.zero) with 0 in EQ.
+    destruct (zeq (Int64.unsigned i0) 0). discriminate.
+    cbn in EQ.
+    destruct (_ && _) eqn:AND in EQ. discriminate.
+    econstructor; split.
+    {
+      apply FPDivision64.fp_mods64_correct.
+      exact EVAL_a. exact EVAL_b.
+      lia.
+    }
+    inv EQ.
+    constructor.
+  }
   eapply SplitLongproof.eval_modls_base; eauto.
 Qed.
 
-Theorem eval_divlu_base: partial_binary_constructor_sound divlu_base Val.divlu.
+Theorem eval_divlu_base:
+  forall le a b x y z,
+    eval_expr ge sp e m le a x ->
+    eval_expr ge sp e m le b y ->
+    Val.divlu x y = Some z ->
+    exists v, eval_expr ge sp e m le (divlu_base a b) v /\ Val.lessdef z v.
 Proof.
-  unfold divlu_base; red; intros.
+  intros until z. intros EVAL_a EVAL_b EQ. unfold divlu_base.
+  destruct (Compopts.inline_fp_div64 tt).
+  { destruct x; try discriminate.
+    destruct y; try discriminate.
+    unfold Val.divlu, Int64.eq in EQ.
+    pose proof (Int64.unsigned_range i0).
+    change (Int64.unsigned Int64.zero) with 0 in EQ.
+    destruct zeq. discriminate.
+    inv EQ.
+    econstructor; split.
+    {
+      apply FPDivision64.fp_divu64_correct.
+      exact EVAL_a. exact EVAL_b.
+      lia.
+    }
+    constructor.
+  }
   eapply SplitLongproof.eval_divlu_base; eauto.
 Qed.
-
-Theorem eval_modlu_base: partial_binary_constructor_sound modlu_base Val.modlu.
+  
+Theorem eval_modlu_base:
+  forall le a b x y z,
+    eval_expr ge sp e m le a x ->
+    eval_expr ge sp e m le b y ->
+    Val.modlu x y = Some z ->
+    exists v, eval_expr ge sp e m le (modlu_base a b) v /\ Val.lessdef z v.
 Proof.
-  unfold modlu_base; red; intros.
+  intros until z. intros EVAL_a EVAL_b EQ. unfold modlu_base.
+  destruct (Compopts.inline_fp_div64 tt).
+  { destruct x; try discriminate.
+    destruct y; try discriminate.
+    unfold Val.modlu, Int64.eq in EQ.
+    pose proof (Int64.unsigned_range i0).
+    change (Int64.unsigned Int64.zero) with 0 in EQ.
+    destruct zeq. discriminate.
+    inv EQ.
+    econstructor; split.
+    {
+      apply FPDivision64.fp_modu64_correct.
+      exact EVAL_a. exact EVAL_b.
+      lia.
+    }
+    constructor.
+  }
   eapply SplitLongproof.eval_modlu_base; eauto.
 Qed.
 

@@ -1,5 +1,6 @@
 open Registers
 open Maps
+open Camlcoq
 
 type inst_info = {
   mutable inumb : int;
@@ -7,6 +8,7 @@ type inst_info = {
   mutable visited : bool;
   mutable liveins : Regset.t;
 }
+
 (** This struct is a ghost field attached to each BTL instruction
  * inumb: int field used for remembering the original numbering of CFG
  * opt_info: option bool used for various tests:
@@ -20,8 +22,10 @@ type inst_info = {
 type block_info = {
   mutable bnumb : int;
   mutable visited : bool;
-  s_output_regs : Regset.t;
-  bb_successors: Camlcoq.P.t list;
+  mutable input_regs : Regset.t;
+  mutable s_output_regs : Regset.t;
+  mutable successors: Camlcoq.P.t list;
+  mutable predecessors: Camlcoq.P.t list;
 }
 (** Struct attached to each BTL iblock_info type
  * bnumb: int representing the block id in the BTL CFG
@@ -33,10 +37,14 @@ type block_info = {
 
 type function_info = {
   typing : RTLtyping.regenv;
-  liveness : Regset.t PTree.t;
-  fn_rtl_code : RTL.code;
-  predecessors : (Camlcoq.P.t list) PTree.t;
+  mutable liveness : Regset.t PTree.t;
 }
 (** Struct attached to each BTL function
- * fn_rtl_code: the original RTL code, that will be used by global optimizers
  *)
+
+module OrdPS = Set.Make (struct
+  let compare = P.compare
+
+  type t = P.t
+end)
+(** Ordered set of positives *)

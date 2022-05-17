@@ -87,21 +87,31 @@ let get_regs_inst = function
 
 (** Compute the last used node and reg indexs *)
 
-let rec find_last_node_reg_rec = function
+let rec traverse_list var = function
+  | [] -> ()
+  | e :: t ->
+      let e' = p2i e in
+      if e' > !var then var := e';
+      traverse_list var t
+
+let rec find_last_node_rec = function
   | [] -> ()
   | (pc, i) :: k ->
-      let rec traverse_list var = function
-        | [] -> ()
-        | e :: t ->
-            let e' = p2i e in
-            if e' > !var then var := e';
-            traverse_list var t
-      in
+      traverse_list node [ pc ];
+      find_last_node_rec k
+
+let find_last_node code =
+  node := 1;
+  find_last_node_rec code
+
+let rec find_last_node_reg_rec_rtl = function
+  | [] -> ()
+  | (pc, i) :: k ->
       traverse_list node [ pc ];
       traverse_list reg (get_regs_inst i);
-      find_last_node_reg_rec k
+      find_last_node_reg_rec_rtl k
 
-let find_last_node_reg code =
+let find_last_node_reg_rtl code =
   node := 1;
   reg := 1;
-  find_last_node_reg_rec code
+  find_last_node_reg_rec_rtl code

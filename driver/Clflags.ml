@@ -48,6 +48,10 @@ let option_flooprotate = ref 0 (* rotate the innermost loops to have the conditi
 
 (* Scheduling *)
 let option_mtune = ref ""
+
+let option_fsrproto = ref "" (* TODO gourdinl *)
+let option_fbtl_basicblocks = ref false
+let option_fbtl_elimcritedges = ref false
                 
 let option_fprepass = ref true
 let option_fprepass_sched = ref "regpres"
@@ -101,8 +105,8 @@ let option_fglobaladdroffset = ref false
 let option_fxsaddr = ref true  
 let option_faddx = ref false
 let option_fmadd = ref true
-let option_div_i32 = ref "stsud"
-let option_div_i64 = ref "stsud" 
+let option_div_i32 = ref "inline-fp"
+let option_div_i64 = ref "inline-fp" 
 let option_fcoalesce_mem = ref true
 let option_fexpanse_rtlcond = ref false
 let option_fexpanse_others = ref false
@@ -115,6 +119,8 @@ let option_all_loads_nontrap = ref false
 let option_inline_auto_threshold = ref 0
 let option_profile_arcs = ref false
 let option_fbranch_probabilities = ref true
+let option_branch_threshold = ref 100L
+let option_branch_delta = ref 0.2
 let option_debug_compcert = ref 0
 let option_regpres_threshold = ref 2
 let option_regpres_wait_window = ref false

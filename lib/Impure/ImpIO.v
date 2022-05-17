@@ -20,6 +20,9 @@ Extract Constant println => "ImpIOOracles.println".
 Axiom read_line: unit -> ?? pstring.
 Extract Constant read_line => "ImpIOOracles.read_line".
 
+Axiom string_of_bool: bool -> ?? pstring.
+Extract Constant string_of_bool => "ImpIOOracles.string_of_bool".
+
 Require Import ZArith.
 Axiom string_of_Z: Z -> ?? pstring.
 Extract Constant string_of_Z => "ImpIOOracles.string_of_Z".

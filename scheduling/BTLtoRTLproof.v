@@ -6,15 +6,14 @@ Require Import Errors Linking BTLtoRTL.
 
 Require Import Linking.
 
-
 Inductive match_fundef: BTL.fundef -> RTL.fundef -> Prop :=
-  | match_Internal dupmap f f': match_function dupmap f f' -> match_fundef (Internal f) (Internal f')
+  | match_Internal dupmap f f': match_function dupmap f f' false -> match_fundef (Internal f) (Internal f')
   | match_External ef: match_fundef (External ef) (External ef).
 
 Inductive match_stackframes: BTL.stackframe -> RTL.stackframe -> Prop :=
   | match_stackframe_intro 
       dupmap res f sp pc rs f' pc'
-      (TRANSF: match_function dupmap f f')
+      (TRANSF: match_function dupmap f f' false)
       (DUPLIC: dupmap!pc = Some pc')
       : match_stackframes (BTL.Stackframe res f sp pc rs) (RTL.Stackframe res f' sp pc' rs).
 
@@ -22,7 +21,7 @@ Inductive match_states: BTL.state -> RTL.state -> Prop :=
   | match_states_intro 
       dupmap st f sp pc rs m st' f' pc'
       (STACKS: list_forall2 match_stackframes st st')
-      (TRANSF: match_function dupmap f f')
+      (TRANSF: match_function dupmap f f' false)
       (DUPLIC: dupmap!pc = Some pc')
       : match_states (State st f sp pc rs m) (RTL.State st' f' sp pc' rs m)
   | match_states_call
@@ -37,7 +36,7 @@ Inductive match_states: BTL.state -> RTL.state -> Prop :=
    .
 
 Lemma transf_function_correct f f':
-  transf_function f = OK f' -> exists dupmap, match_function dupmap f f'.
+  transf_function f = OK f' -> exists dupmap, match_function dupmap f f' false.
 Proof.
   unfold transf_function; unfold bind. repeat autodestruct.
   intros H _ _ X. inversion X; subst; clear X.
@@ -150,9 +149,9 @@ Qed.
 
 (* Inspired from Duplicateproof.v *)
 Lemma list_nth_z_dupmap:
-  forall dupmap ln ln' (pc pc': node) val,
+  forall dupmap btlcode ln ln' (pc pc': node) val,
   list_nth_z ln val = Some pc ->
-  list_forall2 (fun n n' => dupmap!n = Some n') ln ln' ->
+  list_forall2 (fun n n' => match_nodes dupmap btlcode false n n') ln ln' ->
   exists (pc': node),
      list_nth_z ln' val = Some pc'
   /\ dupmap!pc = Some pc'.
@@ -161,7 +160,8 @@ Proof.
   - inv LNZ.
   - inv LNZ. destruct (zeq val 0) eqn:ZEQ.
     + inv H0. destruct ln'; inv LFA.
-      simpl. exists n. split; auto.
+      simpl. exists n. destruct H2 as (osn_pc & MSN).
+      inv MSN; split; auto.
     + inv LFA. simpl. rewrite ZEQ. exploit IHln. 2: eapply H0. all: eauto.
 Qed.
 
@@ -205,14 +205,14 @@ Qed.
 Local Hint Constructors RTL.step match_states: core.
 Local Hint Resolve css_refl plus_one transf_fundef_correct: core.
 
-Lemma iblock_istep_simulation sp dupmap stack' f' rs0 m0 ib rs1 m1 ofin
+Lemma iblock_istep_simulation sp dupmap stack' f' rs0 m0 ib rs1 m1 ofin btlcode
   (IBIS: iblock_istep ge sp rs0 m0 ib rs1 m1 ofin):
   forall pc0 opc isfst
-  (MIB: match_iblock dupmap (RTL.fn_code f') isfst pc0 ib opc),
+  (MIB: match_iblock dupmap btlcode (RTL.fn_code f') false isfst pc0 ib opc),
    match ofin with 
    | None => exists pc1,(opc = Some pc1) /\ cond_star_step (isfst = false) (RTL.State stack' f' sp pc0 rs0 m0) E0 (RTL.State stack' f' sp pc1 rs1 m1)
    | Some fin =>
-      exists isfst' pc1 iinfo, match_iblock dupmap (RTL.fn_code f') isfst' pc1 (BF fin iinfo) None
+      exists isfst' pc1 iinfo, match_iblock dupmap btlcode (RTL.fn_code f') false isfst' pc1 (BF fin iinfo) None
                  /\ cond_star_step (isfst = isfst') (RTL.State stack' f' sp pc0 rs0 m0) E0 (RTL.State stack' f' sp pc1 rs1 m1)
    end.
 Proof.
@@ -291,13 +291,13 @@ Proof.
           eapply css_plus_trans; eauto.
 Qed.
 
-Lemma final_simu_except_goto sp dupmap stack stack' f f' rs1 m1 pc1 fin t s
+Lemma final_simu_except_goto sp dupmap stack stack' f f' rs1 m1 pc1 fin t s btlcode
   (STACKS : list_forall2 match_stackframes stack stack')
-  (TRANSF : match_function dupmap f f')
+  (TRANSF : match_function dupmap f f' false)
   (FS : final_step ge stack f sp rs1 m1 fin t s)
   (i : instruction)
   (ATpc1 : (RTL.fn_code f') ! pc1 = Some i)
-  (MF : match_final_inst dupmap fin i)
+  (MF : match_final_inst dupmap btlcode false fin i)
   : exists s', RTL.step tge (RTL.State stack' f' sp pc1 rs1 m1) t s' /\ match_states s s'.
 Proof.
   inv MF; inv FS.
@@ -312,6 +312,7 @@ Proof.
     intros (fd' & FIND' & TRANSFU).
     eexists; split. eapply exec_Icall; eauto.
     apply function_sig_translated. assumption.
+    destruct H as (osn_pc & MSN); inv MSN.
     repeat (econstructor; eauto).
   - (* tailcall *)
     rename H2 into FIND.
@@ -326,6 +327,7 @@ Proof.
     eexists. split.
     eapply exec_Ibuiltin; eauto. eapply eval_builtin_args_preserved; eauto.
     eapply external_call_symbols_preserved; eauto. eapply senv_preserved.
+    destruct H as (osn_pc & MSN); inv MSN.
     econstructor; eauto.
   - (* jumptable *)
     pose symbols_preserved as SYMPRES.
@@ -335,11 +337,11 @@ Proof.
     econstructor; eauto.
 Qed.
 
-Lemma iblock_step_simulation sp dupmap stack stack' f f' ib rs0 m0 rs1 m1 pc0 fin t s
+Lemma iblock_step_simulation sp dupmap stack stack' f f' ib rs0 m0 rs1 m1 pc0 fin t s btlcode
   (STACKS: list_forall2 match_stackframes stack stack')
-  (TRANSF: match_function dupmap f f')
+  (TRANSF: match_function dupmap f f' false)
   (IBIS: iblock_istep ge sp rs0 m0 ib rs1 m1 (Some fin))
-  (MIB : match_iblock dupmap (RTL.fn_code f') true pc0 ib None)
+  (MIB : match_iblock dupmap btlcode (RTL.fn_code f') false true pc0 ib None)
   (FS : final_step ge stack f sp rs1 m1 fin t s)
   : exists s', plus RTL.step tge (RTL.State stack' f' sp pc0 rs0 m0) t s' /\ match_states s s'.
 Proof.
@@ -357,6 +359,7 @@ Proof.
     inv FS.
     inv STAR; try congruence.
     eexists; split. eauto.
+    destruct H2 as (osn_pc & MSN); inv MSN.
     econstructor; eauto.
 Qed.
 
@@ -378,7 +381,7 @@ Proof.
       erewrite <- preserv_fnstacksize; eauto.
     + erewrite <- preserv_fnparams; eauto.
       eapply match_states_intro; eauto.
-      apply dupmap_entrypoint. assumption.
+      eapply dupmap_entrypoint. eassumption.
   (* exec_function_external *)
   - inversion TRANSF as [|]; subst. eexists. split.
     + eapply plus_one. econstructor.

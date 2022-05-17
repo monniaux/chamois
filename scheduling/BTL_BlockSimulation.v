@@ -6,7 +6,6 @@ Require Import Errors Linking BTL_SEtheory BTL_SEimpl_check.
 
 (** External oracle *)
 Axiom btl_block_oracles: BTL.function -> BTL.code * function_info * gluemap.
-
 Extract Constant btl_block_oracles => "BTL_BlockOptimizer.btl_block_oracles".
 
 (* a specification of the verification to do on each function *)

@@ -400,10 +400,27 @@ Nondetfunction notl (e: expr) :=
 
 (** ** Integer division and modulus *)
 
-Definition divlu_base (e1: expr) (e2: expr) := SplitLong.divlu_base e1 e2.
-Definition modlu_base (e1: expr) (e2: expr) := SplitLong.modlu_base e1 e2.
-Definition divls_base (e1: expr) (e2: expr) := SplitLong.divls_base e1 e2.
-Definition modls_base (e1: expr) (e2: expr) := SplitLong.modls_base e1 e2.
+Require FPDivision64.
+
+Definition divls_base (e1: expr) (e2: expr) :=
+  if Compopts.inline_fp_div64 tt
+  then FPDivision64.fp_divs64 e1 e2
+  else SplitLong.divls_base e1 e2.
+  
+Definition modls_base (e1: expr) (e2: expr) :=
+  if Compopts.inline_fp_div64 tt
+  then FPDivision64.fp_mods64 e1 e2
+  else SplitLong.modls_base e1 e2.
+
+Definition divlu_base (e1: expr) (e2: expr) :=
+  if Compopts.inline_fp_div64 tt
+  then FPDivision64.fp_divu64 e1 e2
+  else SplitLong.divlu_base e1 e2.
+  
+Definition modlu_base (e1: expr) (e2: expr) :=
+  if Compopts.inline_fp_div64 tt
+  then FPDivision64.fp_modu64 e1 e2
+  else SplitLong.modlu_base e1 e2.
 
 Definition shrxlimm (e: expr) (n: int) :=
   if Archi.splitlong then SplitLong.shrxlimm e n else

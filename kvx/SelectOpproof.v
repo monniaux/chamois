@@ -970,6 +970,25 @@ Theorem eval_divs_base:
     Val.divs x y = Some z ->
     exists v, eval_expr ge sp e m le (divs_base a b) v /\ Val.lessdef z v.
 Proof.
+  intros until z. intros EVAL_a EVAL_b EQ. unfold divs_base.
+  destruct (Compopts.inline_fp_div32 tt).
+  { destruct x; try discriminate.
+    destruct y; try discriminate.
+    unfold Val.divs, Int.eq in EQ.
+    pose proof (Int.unsigned_range i0).
+    change (Int.unsigned Int.zero) with 0 in EQ.
+    destruct (zeq (Int.unsigned i0) 0). discriminate.
+    cbn in EQ.
+    destruct (_ && _) eqn:AND in EQ. discriminate.
+    econstructor; split.
+    {
+      apply FPDivision32.fp_divs32_correct.
+      exact EVAL_a. exact EVAL_b.
+      lia.
+    }
+    inv EQ.
+    constructor.
+  }
   intros; unfold divs_base.
   econstructor; split. eapply eval_helper_2; eauto. DeclHelper. UseHelper. auto.
 Qed.
@@ -981,6 +1000,25 @@ Theorem eval_mods_base:
     Val.mods x y = Some z ->
     exists v, eval_expr ge sp e m le (mods_base a b) v /\ Val.lessdef z v.
 Proof.
+  intros until z. intros EVAL_a EVAL_b EQ. unfold mods_base.
+  destruct (Compopts.inline_fp_div32 tt).
+  { destruct x; try discriminate.
+    destruct y; try discriminate.
+    unfold Val.mods, Int.eq in EQ.
+    pose proof (Int.unsigned_range i0).
+    change (Int.unsigned Int.zero) with 0 in EQ.
+    destruct (zeq (Int.unsigned i0) 0). discriminate.
+    cbn in EQ.
+    destruct (_ && _) eqn:AND in EQ. discriminate.
+    econstructor; split.
+    {
+      apply FPDivision32.fp_mods32_correct.
+      exact EVAL_a. exact EVAL_b.
+      lia.
+    }
+    inv EQ.
+    constructor.
+  }
   intros; unfold mods_base.
   econstructor; split. eapply eval_helper_2; eauto. DeclHelper. UseHelper. auto.
 Qed.
@@ -992,32 +1030,25 @@ Theorem eval_divu_base:
     Val.divu x y = Some z ->
     exists v, eval_expr ge sp e m le (divu_base a b) v /\ Val.lessdef z v.
 Proof.
-  intros; unfold divu_base.
+  intros until z. intros EVAL_a EVAL_b EQ. unfold divu_base.
+  destruct (Compopts.inline_fp_div32 tt).
+  { destruct x; try discriminate.
+    destruct y; try discriminate.
+    unfold Val.divu, Int.eq in EQ.
+    pose proof (Int.unsigned_range i0).
+    change (Int.unsigned Int.zero) with 0 in EQ.
+    destruct zeq. discriminate.
+    inv EQ.
+    econstructor; split.
+    {
+      apply FPDivision32.fp_divu32_correct.
+      exact EVAL_a. exact EVAL_b.
+      lia.
+    }
+    constructor.
+  }
   econstructor; split. eapply eval_helper_2; eauto. DeclHelper. UseHelper. auto.
 Qed.
-
-(* For using 64-bit unsigned division for 32-bit
-
-  intros until z.
-  intros Hax Hby Hdiv. unfold divu_base.
-  pose proof (divu_is_divlu x y) as DIVU.
-  destruct (Val.divlu (Val.longofintu x) (Val.longofintu y))
-    as [ ql | ] eqn:Ediv.
-  { TrivialExists.
-    { econstructor. eapply eval_helper_2; eauto.
-      { econstructor. econstructor. eassumption.
-       constructor. simpl. reflexivity. }
-      { econstructor. econstructor. eassumption.
-        constructor. simpl. reflexivity. }
-      { DeclHelper. }
-      { UseHelper. }
-      constructor. }
-    simpl.
-    congruence.
-  }
-  congruence.
-Qed.
- *)
   
 Theorem eval_modu_base:
   forall le a b x y z,
@@ -1026,32 +1057,25 @@ Theorem eval_modu_base:
     Val.modu x y = Some z ->
     exists v, eval_expr ge sp e m le (modu_base a b) v /\ Val.lessdef z v.
 Proof.
-  intros; unfold modu_base.
+  intros until z. intros EVAL_a EVAL_b EQ. unfold modu_base.
+  destruct (Compopts.inline_fp_div32 tt).
+  { destruct x; try discriminate.
+    destruct y; try discriminate.
+    unfold Val.modu, Int.eq in EQ.
+    pose proof (Int.unsigned_range i0).
+    change (Int.unsigned Int.zero) with 0 in EQ.
+    destruct zeq. discriminate.
+    inv EQ.
+    econstructor; split.
+    {
+      apply FPDivision32.fp_modu32_correct.
+      exact EVAL_a. exact EVAL_b.
+      lia.
+    }
+    constructor.
+  }
   econstructor; split. eapply eval_helper_2; eauto. DeclHelper. UseHelper. auto.
 Qed.
-
-(* for using 64-bit unsigned modulo for 32-bit
-
-  intros until z.
-  intros Hax Hby Hmod. unfold modu_base.
-  pose proof (modu_is_modlu x y) as MODU.
-  destruct (Val.modlu (Val.longofintu x) (Val.longofintu y))
-    as [ ql | ] eqn:Emod.
-  { TrivialExists.
-    { econstructor. eapply eval_helper_2; eauto.
-      { econstructor. econstructor. eassumption.
-       constructor. simpl. reflexivity. }
-      { econstructor. econstructor. eassumption.
-        constructor. simpl. reflexivity. }
-      { DeclHelper. }
-      { UseHelper. }
-      constructor. }
-    simpl.
-    congruence.
-  }
-  congruence.
-Qed.
- *)
   
 Theorem eval_shrximm:
   forall le a n x z,

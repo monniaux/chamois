@@ -246,6 +246,8 @@ Code generation options: (use -fno-<opt> to turn off -f<opt>)
   -fprofile-arcs  Profile branches [off].
   -fprofile-use= filename  Use profiling information in filename
   -fbranch-probabilities Use profiling information (if available) for branches [on]
+  -fbranch-threshold Take into account branch counts only above this
+  -fbranch-delta Take into account branch count difference above this fraction
   -fbranch-target-protection Branch target protection on targets supporting it
   -fretaddr-pac Return address authentification/protection on targets supporting it
 |} ^
@@ -434,6 +436,9 @@ let cmdline_actions =
   @ f_opt "move-loop-invariants" option_fmove_loop_invariants
   @ f_opt "redundancy" option_fredundancy
   @ [ Exact "-mtune", String (fun s -> option_mtune := s) ]
+  @ [ Exact "-srproto", String (fun s -> option_fsrproto := s) ] (* TODO gourdinl *)
+  @ f_opt "btl_basicblocks" option_fbtl_basicblocks
+  @ f_opt "btl_elimcritedges" option_fbtl_elimcritedges
   @ f_opt "prepass" option_fprepass
   @ f_opt "regpres-wait-window" option_regpres_wait_window
   @ f_opt "postpass" option_fpostpass
@@ -465,6 +470,10 @@ let cmdline_actions =
  (* Code generation options *)
   @ f_opt "profile-arcs" option_profile_arcs
   @ f_opt "branch-probabilities" option_fbranch_probabilities
+  @ [ Exact "-fbranch-threshold",
+      Integer (fun thresh -> option_branch_threshold := Int64.of_int thresh);
+      Exact "-fbranch-delta",
+      String (fun x -> option_branch_delta:=Float.of_string x) ]
   @ f_opt "fpu" option_ffpu
   @ f_opt "sse" option_ffpu (* backward compatibility *)
   @ f_opt "branch-target-protection" option_branch_target_protection

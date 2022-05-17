@@ -18,7 +18,6 @@ open DebugPrint
 open RTLcommonaux
 open BTLcommonaux
 open AST
-(* open Datatypes *)
 open Maps
 open Asmgen
 
@@ -968,12 +967,6 @@ let expanse n ibf btl =
   (*debug_flag := true;*)
   let lib = iblock_to_list ibf.entry in
   let new_lib = expanse_list lib in
-  let ibf' =
-    {
-      entry = list_to_iblock new_lib;
-      input_regs = ibf.input_regs;
-      binfo = ibf.binfo;
-    }
-  in
+  let ibf' = mk_ibinfo (list_to_iblock new_lib) ibf.binfo in
   (*debug_flag := false;*)
   PTree.set n ibf' btl

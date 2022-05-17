@@ -16,7 +16,7 @@ Definition transf_function (f: BTL.function) : res RTL.function :=
   let (tcte, dupmap) := btl2rtl f in
   let (tc, te) := tcte in
   let f' := RTL.mkfunction (fn_sig f) (fn_params f) (fn_stacksize f) tc te in
-  do u <- verify_function dupmap f f';
+  do u <- verify_function dupmap f f' false;
   OK f'.
 
 Definition transf_fundef (f: fundef) : res RTL.fundef :=

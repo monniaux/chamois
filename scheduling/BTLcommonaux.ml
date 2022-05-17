@@ -3,6 +3,7 @@ open BTL
 open Registers
 open BTLtypes
 open RTLcommonaux
+open Datatypes
 open Camlcoq
 
 let undef_node = -1
@@ -23,16 +24,43 @@ let def_iinfo () =
     liveins = Regset.empty;
   }
 
-let mk_binfo _bnumb _s_output_regs _bb_successors =
+let mk_binfo _bnumb _input_regs _s_output_regs _successors _predecessors =
   {
     bnumb = _bnumb;
     visited = false;
+    input_regs = _input_regs;
     s_output_regs = _s_output_regs;
-    bb_successors = _bb_successors;
+    successors = _successors;
+    predecessors = _predecessors;
   }
 
-let mk_finfo _typing _liveness _fn_rtl_code _predecessors =
-  { typing = _typing; liveness = _liveness; fn_rtl_code = _fn_rtl_code; predecessors = _predecessors }
+let def_binfo () =
+  {
+    bnumb = undef_node;
+    visited = false;
+    input_regs = Regset.empty;
+    s_output_regs = Regset.empty;
+    successors = [];
+    predecessors = [];
+  }
+
+let mk_ibinfo _entry _binfo = { entry = _entry; binfo = _binfo }
+
+let mk_finfo _typing _liveness = { typing = _typing; liveness = _liveness }
+
+let mk_function _fn_info _fn_gm _fn_sig _fn_params _fn_stacksize _fn_code
+    _fn_entrypoint =
+  {
+    fn_info = _fn_info;
+    fn_gm = _fn_gm;
+    fn_sig = _fn_sig;
+    fn_params = _fn_params;
+    fn_stacksize = _fn_stacksize;
+    fn_code = _fn_code;
+    fn_entrypoint = _fn_entrypoint;
+  }
+
+let pget p t = get_some @@ PTree.get p t
 
 let reset_visited_ibf btl =
   PTree.map
@@ -42,11 +70,9 @@ let reset_visited_ibf btl =
     btl
 
 let apply_over_function btl tf =
-  List.iter
-    (fun (n, ibf) ->
-      let ib = ibf.entry in
-      tf n ib)
-    (PTree.elements btl)
+  List.iter (fun (n, ibf) -> tf n ibf) (PTree.elements btl)
+
+let tf_ibf_ib f n ibf = f n ibf.entry
 
 let rec reset_visited_ib_rec pc = function
   | Bseq (ib1, ib2) ->
@@ -78,39 +104,55 @@ let jump_visit = function
   | Bseq (_, _) -> false
   | Bnop None -> true
 
-type inumb_or_succ = Inumb of int | Succ of P.t
-
-let rec get_inumb_or_succ = function
-  | BF (Bgoto s, _) -> Succ s (*get_inumb_or_succ btl ((get_some @@ PTree.get s btl).entry)*)
+let rec get_inumb skip_goto = function
+  | BF (Bgoto s, iinfo) -> if skip_goto then p2i s else iinfo.inumb
   | BF (_, iinfo)
   | Bnop (Some iinfo)
   | Bop (_, _, _, iinfo)
   | Bload (_, _, _, _, _, iinfo)
   | Bstore (_, _, _, _, iinfo)
   | Bcond (_, _, _, _, iinfo) ->
-      Inumb iinfo.inumb
-  | Bseq (ib1, _) -> get_inumb_or_succ ib1
-  | _ -> failwith "get_inumb_or_succ: Bnop None"
+      iinfo.inumb
+  | Bseq (ib1, _) -> get_inumb skip_goto ib1
+  | _ -> failwith "get_inumb: Bnop None, invalid iblock"
 
-let rec get_inumb_follow btl ib =
-  let ios = get_inumb_or_succ ib in
-  match ios with
-  | Inumb i -> i
-  | Succ s -> get_inumb_follow btl (get_some @@ PTree.get s btl).entry
+let get_inumb_succ btl skip_goto s = get_inumb skip_goto (pget s btl).entry
 
-let get_inumb_follow_succ btl s = get_inumb_follow btl (get_some @@ PTree.get s btl).entry
+let rec successors_instr_btl = function
+  | Bseq (ib1, ib2) | Bcond (_, _, ib1, ib2, _) ->
+      successors_instr_btl ib1 @ successors_instr_btl ib2
+  | BF (Bgoto s, _)
+  | BF (Bcall (_, _, _, _, s), _)
+  | BF (Bbuiltin (_, _, _, s), _) ->
+      [ s ]
+  | BF (Bjumptable (_, tbl), _) -> tbl
+  | _ -> []
 
-let get_liveins = function
-  | BF (_, iinfo)
-  | Bnop (Some iinfo)
-  | Bop (_, _, _, iinfo)
-  | Bload (_, _, _, _, _, iinfo)
-  | Bstore (_, _, _, _, iinfo)
-  | Bcond (_, _, _, _, iinfo) ->
-      iinfo.liveins
-  | _ -> failwith "get_liveins: invalid iblock"
+let successors_block ibf =
+  let ib = ibf.entry in
+  successors_instr_btl ib
+
+let change_final_successor_btl old_s new_s = function
+  | BF (Bgoto _, iinfo) -> BF (Bgoto new_s, iinfo)
+  | BF (Bcall (s, rind, lr, dst, _), iinfo) ->
+      BF (Bcall (s, rind, lr, dst, new_s), iinfo)
+  | BF (Bbuiltin (ef, blr, bdst, _), iinfo) ->
+      BF (Bbuiltin (ef, blr, bdst, new_s), iinfo)
+  | BF (Bjumptable (arg, tbl), iinfo) ->
+      let tbl' = List.map (fun s -> if s = old_s then new_s else s) tbl in
+      BF (Bjumptable (arg, tbl'), iinfo)
+  | _ -> failwith "change_successor_btl: no successors to change"
+
+let remove_duplicates (l: P.t list) =
+  let rec remove acc seen_set = function
+      | [] -> List.rev acc
+      | a :: rest when OrdPS.mem a seen_set -> remove acc seen_set rest
+      | a :: rest -> remove (a::acc) (OrdPS.add a seen_set) rest in
+  remove [] OrdPS.empty l
 
 (** Form a list containing both sources and destination regs of a block *)
+let get_regindent = function Coq_inr _ -> [] | Coq_inl r -> [ r ]
+
 let rec get_regs_ib = function
   | Bnop _ -> []
   | Bop (_, args, dest, _) -> dest :: args
@@ -126,15 +168,8 @@ let rec get_regs_ib = function
   | BF (Bjumptable (arg, _), _) -> [ arg ]
   | _ -> []
 
-let rec find_last_reg = function
+let rec find_last_reg_btl = function
   | [] -> ()
   | (pc, ibf) :: k ->
-      let rec traverse_list var = function
-        | [] -> ()
-        | e :: t ->
-            let e' = p2i e in
-            if e' > !var then var := e';
-            traverse_list var t
-      in
       traverse_list reg (get_regs_ib ibf.entry);
-      find_last_reg k
+      find_last_reg_btl k
