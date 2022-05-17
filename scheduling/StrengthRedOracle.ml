@@ -580,10 +580,11 @@ let lazy_optim btl entry =
   (*debug_flag := false;*)
 
 
-  let open Registers in
-  let open BTL_Invariants in
-  let open Op in
+  (*let open Registers in*)
+  (*let open BTL_Invariants in*)
+  (*let open Op in*)
 
+  (*
   let lcm_test_inv =
       { history = { aseq = []; outputs = Regset.empty };
         glue = { aseq = [(i2p 5,
@@ -593,7 +594,7 @@ let lazy_optim btl entry =
 
   gm := PTree.set (i2p 3) lcm_test_inv !gm;
   gm := PTree.set (i2p 8) lcm_test_inv !gm;
-
+     *)
 
   btl_lcm, !gm
 
