@@ -122,18 +122,18 @@ let apply_dominator (is_marked : node -> bool) (pc : node)
      then Dominator.Dominated (P.to_int pc)
      else before;;
 
-let dominated_parts1 (entry: node) (code: code) :
+let dominated_parts1 (f : coq_function) :
       (bool PTree.t) * (Dominator.t PMap.t option) =
-  let headers = get_loop_headers code entry in
-  let dominated = Dominator_Solver.fixpoint code RTL.successors_instr
+  let headers = get_loop_headers f.fn_code f.fn_entrypoint in
+  let dominated = Dominator_Solver.fixpoint f.fn_code RTL.successors_instr
     (apply_dominator (fun pc -> match PTree.get pc headers with
                                 | Some x -> x
-                                | None -> false)) entry
+                                | None -> false)) f.fn_entrypoint
     Dominator.top in
   (headers, dominated);;
 
-let dominated_parts (entry: node) (code: code) : Dominator.t PMap.t * PSet.t PTree.t =
-  let (headers, dominated) = dominated_parts1 entry code in
+let dominated_parts (f : coq_function) : Dominator.t PMap.t * PSet.t PTree.t =
+  let (headers, dominated) = dominated_parts1 f in
   match dominated with
   | None -> failwith "dominated_parts 1"
   | Some dominated ->
@@ -151,7 +151,7 @@ let dominated_parts (entry: node) (code: code) : Dominator.t PMap.t * PSet.t PTr
              | None -> failwith "dominated_parts 2"
              | Some old ->
                 PTree.set px (PSet.add pc old) before)
-         | _ -> before) code singletons);;
+         | _ -> before) f.fn_code singletons);;
 
 let graph_traversal (initial_node : P.t)
   (successor_iterator : P.t -> (P.t -> unit) -> unit) : PSet.t =
@@ -183,9 +183,9 @@ let filter_dominated_part (predecessors : P.t list PTree.t)
              then f x) l
     );;
 
-let inner_loops entry code =
-  let (dominated, parts) = dominated_parts entry code
-  and predecessors = Kildall.make_predecessors code RTL.successors_instr in
+let inner_loops (f : coq_function) =
+  let (dominated, parts) = dominated_parts f
+  and predecessors = Kildall.make_predecessors f.fn_code RTL.successors_instr in
   (dominated, predecessors, PTree.map (filter_dominated_part predecessors) parts);;
 
 let map_reg mapper r =
@@ -259,7 +259,7 @@ let pp_injections (oc : out_channel) (injections : inj_instr list PTree.t) =
     (PTree.elements injections);;
 
 let compute_injections1 (f : coq_function) =
-  let (dominated, predecessors, loop_bodies) = inner_loops f.fn_entrypoint f.fn_code
+  let (dominated, predecessors, loop_bodies) = inner_loops f
   and last_alloc = ref (max_reg_function f) in
   (dominated, predecessors,
    PTree.map (fun header body ->
@@ -294,18 +294,18 @@ let pp_pset oc s =
   pp_list (fun oc -> Printf.fprintf oc "%d") oc
     (List.sort (fun x y -> y - x) (List.map P.to_int (PSet.elements s)));;
 
-let print_dominated_parts oc entry code =
+let print_dominated_parts oc f =
   List.iter (fun (header, nodes) ->
       Printf.fprintf oc "%d : %a\n" (P.to_int header) pp_pset nodes)
-    (PTree.elements (snd (dominated_parts entry code)));;
+    (PTree.elements (snd (dominated_parts f)));;
 
-let print_inner_loops oc entry code =
+let print_inner_loops oc f =
   List.iter (fun (header, nodes) ->
       Printf.fprintf oc "%d : %a\n" (P.to_int header) pp_pset nodes)
-    (PTree.elements (let (_,_,l) = (inner_loops entry code) in l));;
+    (PTree.elements (let (_,_,l) = (inner_loops f) in l));;
 
-let print_dominated_parts1 oc entry code =
-  match snd (dominated_parts1 entry code) with
+let print_dominated_parts1 oc f =
+  match snd (dominated_parts1 f) with
   | None -> output_string oc "error\n"
   | Some parts ->
      List.iter
@@ -313,7 +313,7 @@ let print_dominated_parts1 oc entry code =
          Printf.fprintf oc "%d : %a\n" (P.to_int pc) Dominator.pp
            (PMap.get pc parts)
        )
-       (PTree.elements code);;
+       (PTree.elements f.fn_code);;
   
 let loop_headers (f : coq_function) : RTL.node list =
   List.map fst (List.filter snd (PTree.elements (get_loop_headers f.fn_code f.fn_entrypoint)));;

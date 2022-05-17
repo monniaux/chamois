@@ -55,16 +55,4 @@ Module LoopRotateOracle <: DuplicateOracle.
 End LoopRotateOracle.
 
 Module Looprotateproof := DuplicateProof LoopRotateOracle.
-
 Module Looprotate := Looprotateproof.
-
-(** Synthetic nodes *)
-
-Module SyntheticNodesOracle <: DuplicateOracle.
-  Axiom duplicate_aux : function -> code * node * (PTree.t node).
-  Extract Constant duplicate_aux =>  "Duplicateaux.insert_synth_nodes".
-End SyntheticNodesOracle.
-
-Module Syntheticnodesproof := DuplicateProof SyntheticNodesOracle.
-
-Module Syntheticnodes := Syntheticnodesproof.
