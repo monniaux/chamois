@@ -15,7 +15,6 @@ let transfer btl pc after =
     | Bnop _ | BF (Bgoto _, _) -> after
     | Bop (_, args, res, iinfo)
     | Bload (_, _, _, args, res, iinfo) ->
-        (* TODO add something to remove deadcode *)
         if Regset.mem res after then (
           iinfo.visited <- false;
           reg_list_live args (Regset.remove res after))
