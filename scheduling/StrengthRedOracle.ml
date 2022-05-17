@@ -255,7 +255,7 @@ let static_predicates_for_cand ckind cand blk2id pc ib =
         compute_static_predicates ib2
     | _ -> ()
   in
-  debug_flag := true;
+  (*debug_flag := true;*)
   debug "static preds for node %d\n" (p2i pc);
   find_exit_part_border ib;
   offset := 0;
@@ -267,7 +267,7 @@ let static_predicates_for_cand ckind cand blk2id pc ib =
   if !insertion_point_X = 0 then
     if !exit_part_border != 0 then insertion_point_X := !exit_part_border + 1
     else insertion_point_X := !offset;
-  debug_flag := false;
+  (*debug_flag := false;*)
   cand.insertion_points <- PTree.set pc (!insertion_point_N, !insertion_point_X) cand.insertion_points
 
 let initialize_static_predicates card cand =
@@ -551,9 +551,9 @@ let lazy_optim btl entry =
   (*let (btl, entry), _ = renumber btl entry in*)
   (*apply_over_function btl (tf_ibf_ib reset_visited_ib_rec);*)
   compute_surrounding_blocks btl entry;
-  debug_flag := true;
+  (*debug_flag := true;*)
   debug "Start debug SRproto...\n";
-  debug_flag := false;
+  (*debug_flag := false;*)
   apply_over_function btl (tf_ibf_ib detect_candidates);
   print_constants ();
   print_candidates ();
@@ -565,7 +565,7 @@ let lazy_optim btl entry =
   let card = OrdPS.cardinal wl in
   static_analysis btl blk2id wl card;
   dataflow_analysis btl blk2id wl card;
-  debug_flag := true;
+  (*debug_flag := true;*)
   print_predicates wl blk2id;
   find_last_node elts;
   find_last_reg_btl elts;
@@ -577,7 +577,7 @@ let lazy_optim btl entry =
   print_btl_code stderr btl;
   debug "trans code\n";
   print_btl_code stderr btl_lcm);
-  debug_flag := false;
+  (*debug_flag := false;*)
 
 
   let open Registers in

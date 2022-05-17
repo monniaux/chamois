@@ -355,10 +355,10 @@ let btl_simple_dead_code_elimination btl =
 
 let btl_block_oracles f =
   let btl_orig = f.fn_code in
-  debug_flag := true;
+  (*debug_flag := true;*)
   debug "BTL Orig Code:\n";
   print_btl_code stderr f.fn_code;
-  debug_flag := false;
+  (*debug_flag := false;*)
   let btl_lcm, gm = proto_test_manual btl_orig f.fn_entrypoint in
   let liveness = analyze_liveness_btl btl_lcm in
   f.fn_info.liveness <- liveness;
@@ -368,10 +368,10 @@ let btl_block_oracles f =
   (* TODO do we really need this? If so, move it. *)
   find_last_reg_btl elts;
   let (btl_optim, fi), gm = do_schedule btl_dce f.fn_info gm elts in
-  debug_flag := true;
+  (*debug_flag := true;*)
   (*debug "BTL Optim Code:\n";*)
   (*print_btl_code stderr btl_optim;*)
   print_gluemap gm;
-  debug_flag := false;
+  (*debug_flag := false;*)
   let btl_nosynth = eliminate_synthetic_nodes btl_optim in
   ((btl_nosynth, fi), gm)

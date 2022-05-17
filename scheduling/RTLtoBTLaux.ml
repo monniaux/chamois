@@ -40,7 +40,6 @@ let encaps_final code inst osucc split_critical_edges join_points =
   let make_synth_node succ =
     if split_critical_edges && Bitv.get join_points (p2id succ) then (
       let nsucc = n2pi () and ib_synth = BF (Bgoto succ, def_iinfo ()) in
-      debug_flag := true;
       print_btl_inst stderr inst;
       debug "inserting SN at %d with succ %d\n" (p2i nsucc) (p2i succ);
       let ibf_synth = mk_ibinfo ib_synth (def_binfo ()) in
