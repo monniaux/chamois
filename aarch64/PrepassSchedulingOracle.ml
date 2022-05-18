@@ -21,7 +21,6 @@ open BTLtypes
 
 type iflift_mode =
  | Default
- | Compare
  | Ignore_Liveness
  | Move_Stores
 
@@ -90,13 +89,6 @@ let build_constraints_and_resources (opweights : opweights) seqa btl ifliftopt =
     (match PTree.get reg !last_reg_write with
     | None -> ()
     | Some (j, latency) -> add_constraint j i latency);
-    last_reg_reads := PTree.set reg (i :: get_last_reads reg) !last_reg_reads
-  (* copied from Justus's weak-software-pipelining *)
-  and add_input_reg_formality i reg =
-    (* Read after write *)
-    (match PTree.get reg !last_reg_write with
-    | None -> ()
-    | Some (j, latency) -> add_constraint j i 0);
     last_reg_reads := PTree.set reg (i :: get_last_reads reg) !last_reg_reads
   and add_output_reg i latency reg =
     (* Write after write *)
@@ -235,8 +227,6 @@ let build_constraints_and_resources (opweights : opweights) seqa btl ifliftopt =
                               (i :: get_last_reads use) 
                               !last_reg_reads)
           (Regset.elements other_uses)
-      | Compare ->
-          List.iter (fun use -> add_input_reg_formality i use) (Regset.elements other_uses)
       | _ ->
           List.iter (fun use -> add_input_reg i use) (Regset.elements other_uses));
       apply_constraints inst i)

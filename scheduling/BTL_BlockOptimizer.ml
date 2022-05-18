@@ -8,9 +8,9 @@ open PrintBTL
 open Registers
 open BTLcommonaux
 open BTL_Liveness
-open ExpansionOracle
 open PrepassSchedulingOracle
-open BTLSchedulerTweak
+open ExpansionOracle
+open BTL_RegisterRenaming
 open BTL_Invariants
 open StrengthRedOracle
 open BTL_SyntheticNodesaux
@@ -252,8 +252,8 @@ let get_live_regs_entry seqa ibf btl =
   debug_flag := false;
   ret
 
-let schedule_blk n ibf btl typing ifliftopt =
-  if not !Clflags.option_fprepass && ifliftopt = Default then btl
+let schedule_blk n ibf btl typing =
+  if not !Clflags.option_fprepass then btl
   else
     let bseq, olast = flatten_blk_basics ibf in
     let seqa = Array.mapi (fun i inst -> (inst, get_liveins inst)) bseq in
@@ -262,7 +262,7 @@ let schedule_blk n ibf btl typing ifliftopt =
       reference_counting seqa ibf.binfo.s_output_regs typing
     in
     match
-      schedule_sequence seqa btl live_regs_entry typing refcount ifliftopt
+      schedule_sequence seqa btl live_regs_entry typing refcount Default
     with
     | Some positions ->
         let new_ib = apply_schedule bseq olast positions in
@@ -314,26 +314,113 @@ let update_gluemap gm n ibf =
   in
   PTree.set n inv !gm
 
+let schedule_get_positions seqa btl ibf live_regs_entry typing ifliftopt =
+  let refcount = reference_counting seqa ibf.binfo.s_output_regs typing in
+  schedule_sequence seqa btl live_regs_entry typing refcount ifliftopt
+
 let if_lift n ibf btl typing =
-  if not !Clflags.option_if_lift then btl else (
+  if not !Clflags.option_if_lift then btl else
+
+  let bseq, olast = flatten_blk_basics ibf in
+  let seqa = Array.map (fun inst -> (inst, get_liveins inst)) bseq in
+  let live_regs_entry = get_live_regs_entry seqa ibf btl in
 
   (* scheduling for two policies:
    * - one reference schedule (Compare), the schedule is constrained with register
-   *   liveness for outer blocks. Those constraints are parametrized with a latency of 0
+   *   liveness for outer blocks
    * - impossible schedules (Ignore_Liveness), the scheduler is not constrained with register
    *   liveness for outer blocks. Input mem for Bcond instructions are constrained
    *   with a latency of 0 *)
-  let btl_ref = schedule_blk n ibf btl typing Compare in
-  let btl_iflifted = schedule_blk n ibf btl typing Ignore_Liveness in
-  
-  debug_flag := true;
-  debug "Compare schedule\n";
-  print_btl_block stderr btl_ref n;
-  debug "Ignore_Liveness schedule\n";
-  print_btl_block stderr btl_iflifted n;
-  debug_flag := false;
+  let pos_ref = schedule_get_positions seqa btl ibf live_regs_entry typing Default in
+  let pos_iflifted = schedule_get_positions seqa btl ibf live_regs_entry typing Ignore_Liveness in
 
-  btl)
+  (*debug_flag := true;*)
+  let btl' = match pos_ref, pos_iflifted with
+  | Some pr, Some pi ->
+      let ibf_ref = { entry = apply_schedule bseq olast pr; binfo = ibf.binfo } in
+      let ibf_iflifted = { entry = apply_schedule bseq olast pi; binfo = ibf.binfo } in
+      let bseq_ref, _ = flatten_blk_basics ibf_ref in
+      let bseq_iflifted, _ = flatten_blk_basics ibf_iflifted in
+      
+      (* construct (inumb -> i, i') map *)
+      let inumb_dep_map = ref PTree.empty in
+      Array.iteri (fun i inst ->
+        let n = get_inumb false inst in
+        if n >= 0 then
+            Array.iteri (fun j inst ->
+              let n' = get_inumb false inst in
+              if n = n' then
+                inumb_dep_map := PTree.set (i2p n) (i, j) !inumb_dep_map;
+            ) bseq_iflifted
+      ) bseq_ref;
+
+      (* searching for illegal moves *)
+      let illegal_moves = ref PTree.empty in
+      Array.iter (fun (inst, liveins) ->
+        let n_se = get_inumb false inst in
+        if n_se < 0 then () else
+        let i_se, i_se' = get_some @@ (PTree.get (i2p n_se) !inumb_dep_map) in
+        match inst with
+        | Bcond (_, _, _, _, _) ->
+            List.iter (fun (n_dep, (i_dep, i_dep')) ->
+              if i_dep < i_se && i_dep' > i_se' then
+                let reg = match bseq_ref.(i_dep) with
+                | Bop (_, _, dest, _) -> dest
+                | _ -> failwith "if_lift: incorrect BTL block for illegal move" in
+                if Regset.mem reg liveins then
+                  illegal_moves := PTree.set (i2p n_se) 
+                    (match PTree.get (i2p n_se) !illegal_moves with
+                    | Some l -> n_dep::l
+                    | None -> [n_dep]) !illegal_moves;
+            ) (PTree.elements !inumb_dep_map)
+        | _ -> ()
+      ) seqa;
+      
+      (* rebuild ibf_iflifted *)
+      let clone_inst ib n =
+        let clone = ref None in
+        let rec travserse_find_n ib n =
+          match ib with
+          | Bop (op, args, dest, iinfo) ->
+              if iinfo.inumb = n then
+                clone := Some (Bop (op, args, dest, BTLcommonaux.def_iinfo ()))
+          | Bseq (ib1, ib2) -> (travserse_find_n ib1 n; travserse_find_n ib2 n)
+          | _ -> () in
+        travserse_find_n ib n;
+        !clone in
+      let apply_compense ib n =
+        let rec traverse_compense l =
+          match l with
+          | e::next ->
+              Bseq (get_some @@ clone_inst ibf_ref.entry (p2i e), traverse_compense next)
+          | _ -> ib in
+        match PTree.get (i2p n) !illegal_moves with
+        | Some l -> traverse_compense l
+        | None -> ib in
+      let rec traverse_compense ib =
+        match ib with
+        | Bcond (cond, args, ifso, ifnot, iinfo) ->
+            let ifso' = apply_compense ifso iinfo.inumb in
+            Bcond (cond, args, ifso', ifnot, iinfo)
+        | Bseq (ib1, ib2) ->
+            Bseq (traverse_compense ib1, traverse_compense ib2)
+        | _ -> ib in
+      
+      let ib_ref = traverse_compense ibf_iflifted.entry in
+      let ibf_iflifted = { entry = ib_ref; binfo = ibf.binfo } in
+
+      debug "Default schedule\n";
+      print_btl_block stderr ibf_ref n;
+      debug "Ignore_Liveness schedule\n";
+      print_btl_block stderr ibf_iflifted n;
+
+      PTree.set n ibf_iflifted btl
+  | _ ->
+      debug "if_lift: no schedule applied\n";
+      btl in
+  (*debug_flag := false;*)
+
+  btl'
 
 let do_schedule btl fi gm elts =
   let gm = ref gm in
@@ -344,12 +431,13 @@ let do_schedule btl fi gm elts =
         gm := update_gluemap gm n ibf;
         let code_freg = get_freg n ibf btl in
         let ibf_freg = get_some @@ PTree.get n code_freg in
-        let _ = if_lift n ibf_freg code_freg fi.typing in
-        let code_exp = expanse n ibf_freg code_freg in
+        let code_iflift = if_lift n ibf_freg code_freg fi.typing in
+        let ibf_iflift = get_some @@ PTree.get n code_iflift in
+        let code_exp = expanse n ibf_iflift code_iflift in
         let ibf_exp = get_some @@ PTree.get n code_exp in
         let code_nt = turn_all_loads_nontrap n ibf_exp code_exp in
         let ibf_nt = get_some @@ PTree.get n code_nt in
-        let btl' = schedule_blk n ibf_nt code_nt fi.typing Default in
+        let btl' = schedule_blk n ibf_nt code_nt fi.typing in
         (*debug_flag := true;*)
         print_btl_code stderr btl;
         print_btl_code stderr btl';
@@ -397,10 +485,12 @@ let btl_block_oracles f =
   (* TODO do we really need this? If so, move it. *)
   find_last_reg_btl elts;
   let (btl_optim, fi), gm = do_schedule btl_dce f.fn_info gm elts in
-  (*debug_flag := true;*)
-  (*debug "BTL Optim Code:\n";*)
-  (*print_btl_code stderr btl_optim;*)
+  debug_flag := true;
+  debug "BTL Code:\n";
+  print_btl_code stderr btl_orig;
+  debug "BTL Optim Code:\n";
+  print_btl_code stderr btl_optim;
   print_gluemap gm;
-  (*debug_flag := false;*)
+  debug_flag := false;
   let btl_nosynth = eliminate_synthetic_nodes btl_optim in
   ((btl_nosynth, fi), gm)
