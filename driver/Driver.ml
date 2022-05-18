@@ -230,7 +230,7 @@ Processing options:
                   Doesn't duplicate if the size of that header is strictly greater than n
   -fforward-moves   Forward moves after CSE
   -freg-renaming    Register renaming [on]
-  -fif-lift         Apply if-lifting scheduling [off]
+  -fif-lift         Apply if-lifting scheduling [on]
   -finline       Perform inlining of functions [on]
   -finline-functions-called-once Integrate functions only required by their
                  single caller [on]
