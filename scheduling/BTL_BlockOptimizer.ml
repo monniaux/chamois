@@ -12,7 +12,7 @@ open ExpansionOracle
 open PrepassSchedulingOracle
 open BTL_Invariants
 open StrengthRedOracle
-open BTL_SyntheticNodesaux
+open BTL_SyntheticNodes
 
 let flatten_blk_basics ibf =
   let ib = ibf.entry in
