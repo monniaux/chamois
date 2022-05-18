@@ -1729,7 +1729,7 @@ Proof.
 Qed.
 
 Local Hint Constructors eqlive_stackframes list_forall2: core.
-Local Hint Resolve eqlive_reg_update eqlive_reg_monotonic equiv_stack_refl list_nth_z_in: core.
+Local Hint Resolve eqlive_reg_update eqlive_reg_monotonic list_nth_z_in: core.
 
 Lemma sem_sfval_equiv rs1 rs2 ctx stk sfv m t s:
   sem_sfval ctx stk sfv rs1 m t s ->
