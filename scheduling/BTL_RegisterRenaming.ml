@@ -7,23 +7,23 @@ open Datatypes
 open AST
 open BTLtypes
 
-module RM = Map.Make (Int)
+module IM = Map.Make (Int)
 
 (* put fresh variables, replace them in code and restore before exits *)
 let get_freg n ibf btl =
   if not !Clflags.option_reg_renaming then btl else
-  let m = ref RM.empty in
+  let m = ref IM.empty in
   let get_reg r =
-    match RM.find_opt r !m with
+    match IM.find_opt r !m with
     | Some r' -> r'
     | None -> r in
   let add_reg dest =
-    if RM.mem dest !m then
+    if IM.mem dest !m then
       (reg := !reg + 1;
-      m := RM.add dest !reg !m;
+      m := IM.add dest !reg !m;
       !reg)
     else
-      (m := RM.add dest dest !m;
+      (m := IM.add dest dest !m;
       dest) in
   let rec change_args = function
     | r::next -> i2p (get_reg (p2i r))::(change_args next)

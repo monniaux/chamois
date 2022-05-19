@@ -15,6 +15,8 @@ open BTL_Invariants
 open StrengthRedOracle
 open BTL_SyntheticNodesaux
 
+module IM = Map.Make(Int)
+
 let flatten_blk_basics ibf =
   let ib = ibf.entry in
   let last = ref None in
@@ -337,77 +339,109 @@ let if_lift n ibf btl typing =
   (*debug_flag := true;*)
   let btl' = match pos_ref, pos_iflifted with
   | Some pr, Some pi ->
+
       let ibf_ref = { entry = apply_schedule bseq olast pr; binfo = ibf.binfo } in
       let ibf_iflifted = { entry = apply_schedule bseq olast pi; binfo = ibf.binfo } in
-      let bseq_ref, _ = flatten_blk_basics ibf_ref in
-      let bseq_iflifted, _ = flatten_blk_basics ibf_iflifted in
-      
-      (* construct (inumb -> i, i') map *)
-      let inumb_dep_map = ref PTree.empty in
-      Array.iteri (fun i inst ->
-        let n = get_inumb false inst in
-        if n >= 0 then
-            Array.iteri (fun j inst ->
-              let n' = get_inumb false inst in
-              if n = n' then
-                inumb_dep_map := PTree.set (i2p n) (i, j) !inumb_dep_map;
-            ) bseq_iflifted
-      ) bseq_ref;
+     
+      (* construct (i -> (i_ref, i_iflift)) array *)
+      let index_of e a =
+        let rec index_of e a i =
+          if i >= Array.length a then None
+          else if e = a.(i) then Some i
+          else index_of e a (i + 1) in
+        index_of e a 0 in
+      let get_i = Array.mapi (fun i _ -> (get_some @@ (index_of i pr), get_some (index_of i pi))) bseq in
 
       (* searching for illegal moves *)
-      let illegal_moves = ref PTree.empty in
-      Array.iter (fun (inst, liveins) ->
-        let n_se = get_inumb false inst in
-        if n_se < 0 then () else
-        let i_se, i_se' = get_some @@ (PTree.get (i2p n_se) !inumb_dep_map) in
+      let illegal_moves = ref IM.empty in
+      Array.iteri (fun i_cond inst ->
+        let i_se, i_se' = get_i.(i_cond) in
         match inst with
         | Bcond (_, _, _, _, _) ->
-            List.iter (fun (n_dep, (i_dep, i_dep')) ->
+            for i = 0 to (Array.length bseq) - 1 do
+              let i_sched = pr.(i) in
+              let sched_inst = bseq.(i_sched) in
+              let i_dep, i_dep' = get_i.(i_sched) in
               if i_dep < i_se && i_dep' > i_se' then
-                let reg = match bseq_ref.(i_dep) with
-                | Bop (_, _, dest, _) -> dest
-                | _ -> failwith "if_lift: incorrect BTL block for illegal move" in
-                if Regset.mem reg liveins then
-                  illegal_moves := PTree.set (i2p n_se) 
-                    (match PTree.get (i2p n_se) !illegal_moves with
-                    | Some l -> n_dep::l
-                    | None -> [n_dep]) !illegal_moves;
-            ) (PTree.elements !inumb_dep_map)
+                illegal_moves := IM.add i_cond 
+                  (match (IM.find_opt i_cond !illegal_moves) with
+                  | Some l -> sched_inst::l
+                  | None -> [sched_inst]) !illegal_moves;
+            done;
         | _ -> ()
-      ) seqa;
-      
-      (* rebuild ibf_iflifted *)
-      let clone_inst ib n =
-        let clone = ref None in
-        let rec travserse_find_n ib n =
-          match ib with
-          | Bop (op, args, dest, iinfo) ->
-              if iinfo.inumb = n then
-                clone := Some (Bop (op, args, dest, BTLcommonaux.def_iinfo ()))
-          | Bseq (ib1, ib2) -> (travserse_find_n ib1 n; travserse_find_n ib2 n)
-          | _ -> () in
-        travserse_find_n ib n;
-        !clone in
-      let apply_compense ib n =
-        let rec traverse_compense l =
+      ) bseq;
+
+      let get_dest inst =
+        match inst with
+        | Bop (_, _, dest, _)
+        | Bload (_, _, _, _, dest, _) ->
+            dest
+        | _ -> failwith "if_lift: cannot get dest reg" in
+      let get_args inst =
+        match inst with 
+        | Bop (_, args, _, _)
+        | Bload (_, _, _, args, _, _) ->
+            args
+        | _ -> [] in
+      let new_inst inst =
+        match inst with
+        | Bop (op, args, dest, iinfo) ->
+            Bop (op, args, dest, BTLcommonaux.def_iinfo ())
+        | Bload (trap, chunk, addr, args, dest, iinfo) ->
+            Bload (trap, chunk, addr, args, dest, BTLcommonaux.def_iinfo ())
+        | _ -> failwith "if_lift: illegal move instruction type" in
+
+      (* build compense blocks *)
+      let compense_blocks = ref IM.empty in
+      IM.iter (fun n l ->
+        let cond_inst, liveins = seqa.(n) in
+        let used = ref (Regset.fold (fun r m -> Regset.add r m) liveins Regset.empty) in
+        let block = ref None in
+        let rec iter_inst l =
           match l with
-          | e::next ->
-              Bseq (get_some @@ clone_inst ibf_ref.entry (p2i e), traverse_compense next)
-          | _ -> ib in
-        match PTree.get (i2p n) !illegal_moves with
-        | Some l -> traverse_compense l
-        | None -> ib in
-      let rec traverse_compense ib =
+          | inst::n ->
+              let dest = get_dest inst in
+              let args = get_args inst in
+              if Regset.mem dest !used then
+                (used := Regset.remove dest !used;
+                block := (match !block with
+                | Some block ->
+                    Some (Bseq (new_inst inst, block))
+                | None ->
+                    Some (new_inst inst));
+                used := List.fold_left (fun m r -> Regset.add r m) !used args);
+              iter_inst n
+          | [] -> () in
+        iter_inst l;
+        match !block with
+        | Some block ->
+          compense_blocks := IM.add (get_inumb false cond_inst) block !compense_blocks;
+        | None -> (); 
+      ) !illegal_moves;
+
+      let rec insert_last add code =
+        match code with
+        | Bseq (ib1, ib2) ->
+            (match ib2 with
+            | Bseq (_, _) ->
+                insert_last add ib2
+            | _ ->
+                Bseq (ib1, Bseq (ib2, add)))
+        | _ -> code in
+
+      (* rebuild if_lifted block *)
+      let rec rebuild_iflifted ib =
         match ib with
         | Bcond (cond, args, ifso, ifnot, iinfo) ->
-            let ifso' = apply_compense ifso iinfo.inumb in
-            Bcond (cond, args, ifso', ifnot, iinfo)
+            (match IM.find_opt iinfo.inumb !compense_blocks with
+            | Some block -> 
+                Bcond (cond, args, (insert_last ifso block), ifnot, iinfo)
+            | None -> ib)
         | Bseq (ib1, ib2) ->
-            Bseq (traverse_compense ib1, traverse_compense ib2)
+            Bseq (rebuild_iflifted ib1, rebuild_iflifted ib2)
         | _ -> ib in
-      
-      let ib_ref = traverse_compense ibf_iflifted.entry in
-      let ibf_iflifted = { entry = ib_ref; binfo = ibf.binfo } in
+    
+      let ibf_iflifted = { entry = rebuild_iflifted ibf_iflifted.entry; binfo = ibf.binfo } in
 
       debug "Default schedule\n";
       print_btl_block stderr ibf_ref n;
@@ -485,12 +519,10 @@ let btl_block_oracles f =
   (* TODO do we really need this? If so, move it. *)
   find_last_reg_btl elts;
   let (btl_optim, fi), gm = do_schedule btl_dce f.fn_info gm elts in
-  debug_flag := true;
-  debug "BTL Code:\n";
-  print_btl_code stderr btl_orig;
+  (*debug_flag := true;*)
   debug "BTL Optim Code:\n";
   print_btl_code stderr btl_optim;
   print_gluemap gm;
-  debug_flag := false;
+  (*debug_flag := false;*)
   let btl_nosynth = eliminate_synthetic_nodes btl_optim in
   ((btl_nosynth, fi), gm)

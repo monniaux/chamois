@@ -1,6 +1,0 @@
-/home/berarale/CompCert-DIR/CompCert/test/berarale/creduce-tests/jpeg-6b/jcparam.c:137:16: syntax error after 'const' and before 'UINT8'.
-Ill-formed declaration.
-The following identifier is used as a type, but has not been defined as such:
-  'UINT8'
-Fatal error; compilation aborted.
-1 error detected.

@@ -111,7 +111,7 @@ Definition transf_function (f: BTL.function) :=
   let (tc, fi) := tcfi in
   let tf := BTL.mkfunction (fn_sig f) (fn_params f) (fn_stacksize f) tc (fn_entrypoint f) gm fi in
   do _ <- check_only_liveness tf;
-  (*do _ <- check_symbolic_simu f tf;*)
+  do _ <- check_symbolic_simu f tf;
   OK tf.
 
 Local Hint Resolve test_only_liveness_correct: core.
@@ -121,13 +121,12 @@ Lemma transf_function_only_liveness f tf:
   only_liveness (history (tf.(fn_gm) (fn_entrypoint f))) 
   /\ only_liveness (glue (tf.(fn_gm) (fn_entrypoint f))).
 Proof.
-Admitted.
-  (*unfold transf_function.
+  unfold transf_function.
   destruct (btl_block_oracles f).
   unfold Errors.bind in *; unfold check_only_liveness; repeat autodestruct; simpl.
   intros _ EQ1 EQ2 _ TF; monadInv TF; simpl.
   intuition eauto.
-Qed.*)
+Qed.
 
 Lemma check_symbolic_simu_rec_correct lpc: forall f1 f2 x,
   check_symbolic_simu_rec f1 f2 lpc = OK x ->
@@ -135,8 +134,6 @@ Lemma check_symbolic_simu_rec_correct lpc: forall f1 f2 x,
     exists ib2, (fn_code f2)!pc = Some ib2
     /\ instantiate_context match_sexec_si (fn_gm f2) (entry ib1) (entry ib2) pc.
 Proof.
-Admitted.
-(*
   induction lpc; simpl; intros f1 f2 x X pc ib1 (PC & HIN); try contradiction.
   destruct HIN; subst.
   - rewrite PC in X; destruct ((fn_code f2)!pc); monadInv X.
@@ -144,7 +141,6 @@ Admitted.
   - destruct ((fn_code f1)!a), ((fn_code f2)!a); monadInv X.
     eapply IHlpc; eauto.
 Qed.
-*)
 
 Lemma check_symbolic_simu_correct x f1 f2:
   check_symbolic_simu f1 f2 = OK x ->
@@ -152,13 +148,10 @@ Lemma check_symbolic_simu_correct x f1 f2:
     exists ib2, (fn_code f2)!pc = Some ib2
     /\ instantiate_context match_sexec_si (fn_gm f2) (entry ib1) (entry ib2) pc.
 Proof.
-Admitted.
-(*
   unfold check_symbolic_simu; intros X pc ib1 PC.
   eapply check_symbolic_simu_rec_correct; intuition eauto.
   apply PTree.elements_correct in PC. eapply (in_map fst) in PC; auto.
 Qed.
-*)
 
 Definition transf_fundef (f: fundef) : res fundef :=
   transf_partial_fundef (fun f => transf_function f) f.
