@@ -453,7 +453,7 @@ Inductive rst_ok_in ctx: rstate -> rstate -> Prop :=
       (OKnot: eval_scondition ctx rcond rargs = Some false -> rst_ok_in ctx rifnot1 rifnot2)
       :rst_ok_in ctx (Rcond rcond rargs rifso1 rifnot1) (Rcond rcond rargs rifso2 rifnot2)
   | Okinabort: rst_ok_in ctx Rabort Rabort.
-Hint Constructors rst_ok_in: core.
+Global Hint Constructors rst_ok_in: core.
 
 Inductive rst_refines (input_init: bool) ctx: rstate -> sstate -> Prop :=
   | Reffinal ris sis rfv sfv
@@ -829,7 +829,7 @@ Proof.
   - unfold ris_sreg_get. rewrite RINIT.
     autodestruct. 
 Qed.
-Hint Resolve substitution_rule_si_empty: sempty.
+Global Hint Resolve substitution_rule_si_empty: sempty.
 
 (** [root_op] application *)
 
