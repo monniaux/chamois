@@ -1133,11 +1133,11 @@ Definition tr_sfv hrs (gm_select: node -> csasv) sfv: ?? ristate :=
 
 (** Grouping together properties about the consistency
     of invariants application on a symbolic general state. *)
-Record tr_hst_coherent ctx1 ctx2 input_init (trst st: sstate) (rst0 rst: rstate) sfv := {
-  TRSS: trst = st;
-  TRSS_OK: trss_ok ctx1 st;
-  REF: rst_refines input_init ctx2 rst st;
-  SYMB: exists sis, symb_exec_ok ctx2 st sis sfv;
+Record tr_hst_coherent ctx1 ctx2 input_init (trss ss: sstate) (rst0 rst: rstate) sfv := {
+  TRSS: trss = ss;
+  TRSS_OK: trss_ok ctx1 ss;
+  REF: rst_refines input_init ctx2 rst ss;
+  SYMB: exists sis, symb_exec_ok ctx2 ss sis sfv;
   OKIN: rst_ok_in ctx1 rst0 rst }.
 
 Lemma tr_sfv_correct_aux ctx1 ctx2 sis hrs0 hrs si sfv1 sfv2
@@ -1146,8 +1146,8 @@ Lemma tr_sfv_correct_aux ctx1 ctx2 sis hrs0 hrs si sfv1 sfv2
   (TRC: tr_hrs_coherent ctx2 (ris_si_mode_true hrs0) hrs sis si)
   (RINIT : ris_input_init hrs = false)
   (HCTX: ctx_switch_prop ctx1 ctx2)
-  :exists st : sstate, tr_hst_coherent ctx1 ctx2 false
-    (Sfinal (tr_sis sis si false) sfv2) st
+  :exists ss : sstate, tr_hst_coherent ctx1 ctx2 false
+    (Sfinal (tr_sis sis si false) sfv2) ss
     (Rfinal hrs0 sfv1) (Rfinal hrs sfv1) sfv2.
 Proof.
   unfold symb_exec_ok. inv TRC.
@@ -1165,14 +1165,14 @@ Qed.
 Hint Resolve tr_sfv_correct_aux: core.
 Hint Resolve fpa_eq_refl fpa_eq_csi_si_empty: core.
 
-Lemma tr_sfv_correct ctx1 ctx2 gm_select st1E hrs1_E rfv sis1 sfv1
-  (SOUT : get_soutcome ctx1 st1E = Some {| _sis := sis1; _sfv := sfv1 |})
+Lemma tr_sfv_correct ctx1 ctx2 gm_select ss1E hrs1_E rfv sis1 sfv1
+  (SOUT : get_soutcome ctx1 ss1E = Some {| _sis := sis1; _sfv := sfv1 |})
   (SOK : sis_ok ctx1 sis1)
-  (REF1E : rst_refines true ctx1 (Rfinal (ris_si_mode_true hrs1_E) rfv) st1E)
+  (REF1E : rst_refines true ctx1 (Rfinal (ris_si_mode_true hrs1_E) rfv) ss1E)
   (HCTX: ctx_switch_prop ctx1 ctx2)
   :WHEN tr_sfv (ris_si_mode_true hrs1_E) gm_select rfv ~> hrs1_EI THEN
-  exists st1EI : sstate, tr_hst_coherent ctx1 ctx2 false
-    (tr_sstate ctx2 (fun pc => gm_select pc) st1E) st1EI
+  exists ss1EI : sstate, tr_hst_coherent ctx1 ctx2 false
+    (tr_sstate ctx2 (fun pc => gm_select pc) ss1E) ss1EI
     (Rfinal hrs1_E rfv) (Rfinal hrs1_EI rfv) sfv1.
 Proof.
   inv REF1E; inversion RIS; rewrite <- OK_EQUIV in RFV.
@@ -1200,14 +1200,14 @@ Fixpoint tr_hstate (gm_select: node -> csasv) hst: ?? rstate :=
   | Rabort => RET Rabort
   end.
 
-Theorem tr_hstate_correct hst1_E ctx1 ctx2: forall gm_select st1E sis1 sfv1
-  (SOUT: get_soutcome ctx1 st1E = Some {| _sis := sis1; _sfv := sfv1 |})
+Theorem tr_hstate_correct hst1_E ctx1 ctx2: forall gm_select ss1E sis1 sfv1
+  (SOUT: get_soutcome ctx1 ss1E = Some {| _sis := sis1; _sfv := sfv1 |})
   (SOK : sis_ok ctx1 sis1)
-  (REF1E: rst_refines true ctx1 hst1_E st1E)
+  (REF1E: rst_refines true ctx1 hst1_E ss1E)
   (HCTX: ctx_switch_prop ctx1 ctx2),
   WHEN tr_hstate gm_select hst1_E ~> hst1_EI THEN
-  exists st1EI, tr_hst_coherent ctx1 ctx2 false
-    (tr_sstate ctx2 (fun pc => gm_select pc) st1E) st1EI hst1_E hst1_EI sfv1.
+  exists ss1EI, tr_hst_coherent ctx1 ctx2 false
+    (tr_sstate ctx2 (fun pc => gm_select pc) ss1E) ss1EI hst1_E hst1_EI sfv1.
 Proof.
   unfold tr_hstate; induction hst1_E; wlp_simplify.
   - eapply tr_sfv_correct in Hexta; eauto.
@@ -1216,7 +1216,7 @@ Proof.
     + rewrite ris_ok_preserv_sim; auto.
   - inversion REF1E; subst; inv SOUT.
     generalize H0; clear H0; repeat autodestruct; intros; subst;
-    [ exploit IHhst1_E1; eauto | exploit IHhst1_E2; eauto ]; intros (st1EI & THC);
+    [ exploit IHhst1_E1; eauto | exploit IHhst1_E2; eauto ]; intros (ss1EI & THC);
     inv THC; destruct SYMB0 as (sis1' & SYMB); simpl in *.
     all:
       eexists; repeat split; simpl; eauto;

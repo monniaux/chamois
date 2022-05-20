@@ -976,7 +976,7 @@ Record sistate :=
     sis_pre_preserved: forall pctx, sis_pre (bcctx1 pctx) <-> sis_pre (bcctx2 pctx)
   }.
 
-(** Predicate on which (rs, m) is a possible final state after evaluating [st]
+(** Predicate on which (rs, m) is a possible final state after evaluating [ss]
     on ((crs0 ctx), (cm0 ctx)) *)
 Definition sem_sistate ctx (sis: sistate) (rs: regset) (m: mem): Prop :=
   sis.(sis_pre) ctx
@@ -1402,8 +1402,8 @@ Record soutcome := sout {
    _sfv: sfval;
 }.
 
-Fixpoint get_soutcome ctx (st:sstate): option soutcome :=
-  match st with
+Fixpoint get_soutcome ctx (ss:sstate): option soutcome :=
+  match ss with
   | Sfinal sis sfv => Some (sout sis sfv)
   | Scond cond args ifso ifnot =>
      SOME b <- eval_scondition ctx cond args IN
@@ -1424,28 +1424,28 @@ Definition sfv_frame f sfv: reg -> Prop :=
 
 Definition triv_frame (f: function) (sfv: sfval) (r: reg):= True.
 
-(** transition (t,s) produced by a sstate in initial context ctx *)
+(** transition (t,cs) produced by a sstate in initial context ctx *)
 Inductive sem_sstate (SVFF: function -> sfval -> reg -> Prop)
-  (ctx: iblock_function_context) stk t s: sstate -> Prop :=
+  (ctx: iblock_function_context) stk t cs: sstate -> Prop :=
   | sem_Sfinal sis sfv rs m
      (SIS: sem_sistate ctx sis rs m)
      (LIVEOK: forall r, SVFF (cf ctx) sfv r -> build_frame sis r)
-     (SFV: sem_sfval ctx stk sfv rs m t s)
-     : sem_sstate SVFF ctx stk t s (Sfinal sis sfv)
+     (SFV: sem_sfval ctx stk sfv rs m t cs)
+     : sem_sstate SVFF ctx stk t cs (Sfinal sis sfv)
   | sem_Scond b cond args ifso ifnot
      (SEVAL: eval_scondition ctx cond args = Some b)
-     (SELECT: sem_sstate SVFF ctx stk t s (if b then ifso else ifnot))
-     : sem_sstate SVFF ctx stk t s (Scond cond args ifso ifnot)
+     (SELECT: sem_sstate SVFF ctx stk t cs (if b then ifso else ifnot))
+     : sem_sstate SVFF ctx stk t cs (Scond cond args ifso ifnot)
   (* NB: Sabort: fails to produce a transition *) 
   .
 
-Lemma sem_sstate_run SVFF ctx stk st t s:
-  sem_sstate SVFF ctx stk t s st -> 
+Lemma sem_sstate_run SVFF ctx stk ss t cs:
+  sem_sstate SVFF ctx stk t cs ss -> 
   exists sis sfv rs m, 
-    get_soutcome ctx st = Some (sout sis sfv)
+    get_soutcome ctx ss = Some (sout sis sfv)
     /\ sem_sistate ctx sis rs m
     /\ (forall r, SVFF (cf ctx) sfv r -> build_frame sis r)
-    /\ sem_sfval ctx stk sfv rs m t s.
+    /\ sem_sfval ctx stk sfv rs m t cs.
 Proof.
   induction 1; simpl; try_simplify_someHyps; do 4 eexists; intuition eauto.
 Qed.
@@ -1453,15 +1453,15 @@ Qed.
 Local Hint Resolve sem_Sfinal: core.
 
 Lemma run_sem_sstate (SVFF: function -> sfval -> reg -> Prop)
-  (ctx: iblock_function_context) st sis sfv:
-  get_soutcome ctx st = Some (sout sis sfv) ->
-  forall rs m stk s t, 
+  (ctx: iblock_function_context) ss sis sfv:
+  get_soutcome ctx ss = Some (sout sis sfv) ->
+  forall rs m stk cs t, 
   sem_sistate ctx sis rs m ->
   (forall r, SVFF (cf ctx) sfv r -> build_frame sis r) ->
-  sem_sfval ctx stk sfv rs m t s ->
-  sem_sstate SVFF ctx stk t s st.
+  sem_sfval ctx stk sfv rs m t cs ->
+  sem_sstate SVFF ctx stk t cs ss.
 Proof.
-  induction st; simpl; try_simplify_someHyps.
+  induction ss; simpl; try_simplify_someHyps.
   autodestruct; intros; econstructor; eauto.
   autodestruct; eauto.
 Qed.
@@ -1511,7 +1511,7 @@ Local Hint Constructors sem_sstate: core.
 Local Hint Resolve sexec_op_correct sexec_final_sfv_correct
   sexec_load_correct sexec_store_correct: core.
 
-Lemma intro_False_sem_sstate SVFF ctx stk t s st: False -> sem_sstate SVFF ctx stk t s st.
+Lemma intro_False_sem_sstate SVFF ctx stk t cs ss: False -> sem_sstate SVFF ctx stk t cs ss.
 Proof. destruct 1. Qed.
 Local Hint Resolve intro_False_sem_sstate: core.
 
@@ -2599,8 +2599,8 @@ Definition si_sfv (ctx: iblock_common_context) sis (gm: node -> csasv) sfv: opti
   end.
 
 (** Applying the invariant on a symbolic state *)
-Fixpoint tr_sstate (ctx: iblock_common_context) (gm: node -> csasv) st: sstate :=
-  match st with
+Fixpoint tr_sstate (ctx: iblock_common_context) (gm: node -> csasv) ss: sstate :=
+  match ss with
   | Sfinal sis sfv =>
       STBIND csi <- si_sfv ctx sis gm sfv IN
       Sfinal (tr_sis sis csi false) sfv
@@ -2624,60 +2624,60 @@ Fixpoint tr_sstate (ctx: iblock_common_context) (gm: node -> csasv) st: sstate :
 *)
 
 (** A predicate on symbolic execution success *)
-Definition symb_exec_ok ctx st sis sfv :=
-  get_soutcome ctx st = Some (sout sis sfv) /\ sis_ok ctx sis.
+Definition symb_exec_ok ctx ss sis sfv :=
+  get_soutcome ctx ss = Some (sout sis sfv) /\ sis_ok ctx sis.
 
 (** A version using existential quantifiers used to check invariant application *)
-Definition trss_ok ctx st := exists sis sfv, symb_exec_ok ctx st sis sfv.
+Definition trss_ok ctx ss := exists sis sfv, symb_exec_ok ctx ss sis sfv.
 
 (** Property on the symbolic execution for a supposed target block *)
-Definition match_sexec_target ctx (sis1EI: sistate) sfv1EI st2IE: Prop :=
-  exists sis2IE sfv2IE, get_soutcome ctx st2IE = Some (sout sis2IE sfv2IE)
+Definition match_sexec_target ctx (sis1EI: sistate) sfv1EI ss2IE: Prop :=
+  exists sis2IE sfv2IE, get_soutcome ctx ss2IE = Some (sout sis2IE sfv2IE)
     /\ (forall r, build_frame sis1EI r -> build_frame sis2IE r)
     /\ sistate_simu ctx sis1EI sis2IE
     /\ (forall rs m, sem_sistate ctx sis1EI rs m -> sfv_simu ctx sfv1EI sfv2IE).
 
 (** Property on the symbolic execution for both block *)
-Definition match_sexec_live ctx (st1EI st2IE:sstate): Prop :=
-  forall sis1EI sfv1EI, symb_exec_ok ctx st1EI sis1EI sfv1EI ->
-  match_sexec_target ctx sis1EI sfv1EI st2IE.
+Definition match_sexec_live ctx (ss1EI ss2IE:sstate): Prop :=
+  forall sis1EI sfv1EI, symb_exec_ok ctx ss1EI sis1EI sfv1EI ->
+  match_sexec_target ctx sis1EI sfv1EI ss2IE.
 
 (** Symbolic simulation modulo abstract symbolic invariants *)
 
-(** we check that [st1EH] the symbolic state after output history invariant
-    is redundant wrt the symbolic internal state [sis1E] (from [st1E]) 
+(** we check that [ss1EH] the symbolic state after output history invariant
+    is redundant wrt the symbolic internal state [sis1E] (from [ss1E]) 
 
     remark: checking the final symbolic value is useless, 
-    because we know that it is not changed when applying the history invariant on [st1E] !
+    because we know that it is not changed when applying the history invariant on [ss1E] !
 
 *)
-Definition match_sexec_redundant ctx st1EH sis1E: Prop :=
-  forall sis1EH sfv1EH, get_soutcome ctx st1EH = Some (sout sis1EH sfv1EH) ->
+Definition match_sexec_redundant ctx ss1EH sis1E: Prop :=
+  forall sis1EH sfv1EH, get_soutcome ctx ss1EH = Some (sout sis1EH sfv1EH) ->
   sistate_simu ctx sis1EH sis1E.
 
 Definition match_sexec_si ctx (gm: gluemap) ib1 ib2 pc: Prop := forall sis1E sfv1E,
-  let st1E := sexec ib1 (sis_source (gm pc)) in
-  symb_exec_ok (bcctx1 ctx) st1E sis1E sfv1E ->
-  let st1EH := tr_sstate (bcctx1 ctx) (fun pc => history (gm pc)) st1E in
-  let st1EI := tr_sstate (bcctx2 ctx) (fun pc => glue (gm pc)) st1E in
-  trss_ok (bcctx1 ctx) st1EH /\
-  trss_ok (bcctx1 ctx) st1EI /\
-  match_sexec_redundant (bcctx1 ctx) st1EH sis1E /\
-  match_sexec_live (bcctx2 ctx) st1EI (sexec ib2 (sis_target (gm pc))).
+  let ss1E := sexec ib1 (sis_source (gm pc)) in
+  symb_exec_ok (bcctx1 ctx) ss1E sis1E sfv1E ->
+  let ss1EH := tr_sstate (bcctx1 ctx) (fun pc => history (gm pc)) ss1E in
+  let ss1EI := tr_sstate (bcctx2 ctx) (fun pc => glue (gm pc)) ss1E in
+  trss_ok (bcctx1 ctx) ss1EH /\
+  trss_ok (bcctx1 ctx) ss1EI /\
+  match_sexec_redundant (bcctx1 ctx) ss1EH sis1E /\
+  match_sexec_live (bcctx2 ctx) ss1EI (sexec ib2 (sis_target (gm pc))).
 
 
 (** A [match_sexec_live] version incorporating some elements of [match_sexec_si] to be
     used in refinement. *)
-Definition match_sexec_live_ref ctx (gm: gluemap) (st1E st2IE:sstate): Prop :=
-  forall sis1E sfv1E, symb_exec_ok (bcctx1 ctx) st1E sis1E sfv1E ->
-    exists st1EH, tr_sstate (bcctx1 ctx) (fun pc => history (gm pc)) st1E = st1EH
-    /\ trss_ok (bcctx1 ctx) st1EH
-      /\ exists st1EI, tr_sstate (bcctx2 ctx) (fun pc => glue (gm pc)) st1E = st1EI
-         /\ trss_ok (bcctx1 ctx) st1EI
-           /\ exists sis1EH sfv1EH, get_soutcome (bcctx1 ctx) st1EH = Some (sout sis1EH sfv1EH)
+Definition match_sexec_live_ref ctx (gm: gluemap) (ss1E ss2IE:sstate): Prop :=
+  forall sis1E sfv1E, symb_exec_ok (bcctx1 ctx) ss1E sis1E sfv1E ->
+    exists ss1EH, tr_sstate (bcctx1 ctx) (fun pc => history (gm pc)) ss1E = ss1EH
+    /\ trss_ok (bcctx1 ctx) ss1EH
+      /\ exists ss1EI, tr_sstate (bcctx2 ctx) (fun pc => glue (gm pc)) ss1E = ss1EI
+         /\ trss_ok (bcctx1 ctx) ss1EI
+           /\ exists sis1EH sfv1EH, get_soutcome (bcctx1 ctx) ss1EH = Some (sout sis1EH sfv1EH)
               /\ sistate_simu (bcctx1 ctx) sis1EH sis1E
-                /\ exists sis1EI sfv1EI, symb_exec_ok (bcctx2 ctx) st1EI sis1EI sfv1EI
-                   /\ match_sexec_target (bcctx2 ctx) sis1EI sfv1EI st2IE.
+                /\ exists sis1EI sfv1EI, symb_exec_ok (bcctx2 ctx) ss1EI sis1EI sfv1EI
+                   /\ match_sexec_target (bcctx2 ctx) sis1EI sfv1EI ss2IE.
 
 (** Symbolic simulation modulo abstract symbolic invariants (refinement version) *)
 Definition match_sexec_si_ref ctx (gm: gluemap) ib1 ib2 pc: Prop :=
@@ -2695,7 +2695,7 @@ Proof.
   unfold match_sexec_si_ref, match_sexec_si, match_sexec_live_ref,
   match_sexec_redundant, match_sexec_live, symb_exec_ok.
   intros SES sis1E sfv1E (SOUT1E & SOK1E). exploit SES; eauto.
-  intros (st1EH & TRSS_H & TRSS_OK_H & st1EI & TRSS_G & TRSS_OK_G
+  intros (ss1EH & TRSS_H & TRSS_OK_H & ss1EI & TRSS_G & TRSS_OK_G
   & sis1EH & sfv1EH & SOUT1EH & SSIMU_H & sis1EI & sfv1EI & (SOUT1EI & SOK1EI)
   & sis2IE & sfv2IE & SOUT2IE & BUILDF & SSIMU_G & SEMSIS).
   repeat split.
