@@ -48,3 +48,5 @@ module OrdPS = Set.Make (struct
   type t = P.t
 end)
 (** Ordered set of positives *)
+
+type inv_t = Gluing | History

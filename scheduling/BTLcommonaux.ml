@@ -4,7 +4,9 @@ open Registers
 open BTLtypes
 open RTLcommonaux
 open Datatypes
-open Camlcoq
+open BTL_Invariants
+
+(** Ghostfields related functions *)
 
 let undef_node = -1
 
@@ -45,7 +47,6 @@ let def_binfo () =
   }
 
 let mk_ibinfo _entry _binfo = { entry = _entry; binfo = _binfo }
-
 let mk_finfo _typing _liveness = { typing = _typing; liveness = _liveness }
 
 let mk_function _fn_info _fn_gm _fn_sig _fn_params _fn_stacksize _fn_code
@@ -59,6 +60,8 @@ let mk_function _fn_info _fn_gm _fn_sig _fn_params _fn_stacksize _fn_code
     fn_code = _fn_code;
     fn_entrypoint = _fn_entrypoint;
   }
+
+(** Auxiliary functions on BTL *)
 
 let pget p t = get_some @@ PTree.get p t
 
@@ -143,13 +146,6 @@ let change_final_successor_btl old_s new_s = function
       BF (Bjumptable (arg, tbl'), iinfo)
   | _ -> failwith "change_successor_btl: no successors to change"
 
-let remove_duplicates (l: P.t list) =
-  let rec remove acc seen_set = function
-      | [] -> List.rev acc
-      | a :: rest when OrdPS.mem a seen_set -> remove acc seen_set rest
-      | a :: rest -> remove (a::acc) (OrdPS.add a seen_set) rest in
-  remove [] OrdPS.empty l
-
 (** Form a list containing both sources and destination regs of a block *)
 let get_regindent = function Coq_inr _ -> [] | Coq_inl r -> [ r ]
 
@@ -173,3 +169,64 @@ let rec find_last_reg_btl = function
   | (pc, ibf) :: k ->
       traverse_list reg (get_regs_ib ibf.entry);
       find_last_reg_btl k
+
+(** Invariants map related functions *)
+
+let mk_ir _force_input _regof = { force_input = _force_input; regof = _regof }
+
+let empty_csasv () = { aseq = []; outputs = Regset.empty }
+
+let get_inv_in_gm_or_def n gm =
+  match PTree.get n gm with
+  | Some inv -> inv
+  | None -> { history = empty_csasv (); glue = empty_csasv () }
+
+let add_outputs_in_gm n gm outputs inv_type =
+  let inv = get_inv_in_gm_or_def n gm in
+  let inv =
+    match inv_type with
+    | Gluing ->
+        {
+          history = inv.history;
+          glue =
+            {
+              aseq = inv.glue.aseq;
+              outputs = Regset.union inv.glue.outputs outputs;
+            };
+        }
+    | History ->
+        {
+          glue = inv.glue;
+          history =
+            {
+              aseq = inv.history.aseq;
+              outputs = Regset.union inv.history.outputs outputs;
+            };
+        }
+  in
+  PTree.set n inv gm
+
+let add_aseq_in_gm n gm dst iv inv_type =
+  let inv = get_inv_in_gm_or_def n gm in
+  let inv =
+    match inv_type with
+    | Gluing ->
+      {
+        history = inv.history;
+        glue =
+          {
+            aseq = (dst, iv) :: inv.glue.aseq;
+            outputs = inv.glue.outputs
+          };
+      }
+    | History ->
+      {
+        glue = inv.glue;
+        history =
+          {
+            aseq = (dst, iv) :: inv.history.aseq;
+            outputs = inv.history.outputs;
+          };
+      }
+  in
+  PTree.set n inv gm

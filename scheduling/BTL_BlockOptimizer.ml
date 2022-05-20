@@ -10,7 +10,6 @@ open BTLcommonaux
 open BTL_Liveness
 open ExpansionOracle
 open PrepassSchedulingOracle
-open BTL_Invariants
 open StrengthRedOracle
 open BTL_SyntheticNodesaux
 
@@ -284,38 +283,13 @@ let turn_all_loads_nontrap n ibf btl =
     let ibf' = mk_ibinfo ib' ibf.binfo in
     PTree.set n ibf' btl
 
-let empty_csasv = { aseq = []; outputs = Regset.empty }
-
-let update_gluemap gm n ibf =
-  (* TODO
-   * move elsewhere?
-   * generalize to support more than just liveness *)
-  let inv =
-    match PTree.get n !gm with
-    | Some inv ->
-        {
-          history = inv.history;
-          glue =
-            {
-              aseq = inv.glue.aseq;
-              outputs = Regset.union inv.glue.outputs ibf.binfo.input_regs;
-            };
-        }
-    | None ->
-        {
-          history = empty_csasv;
-          glue = { aseq = []; outputs = ibf.binfo.input_regs };
-        }
-  in
-  PTree.set n inv !gm
-
 let do_schedule btl fi gm elts =
   let gm = ref gm in
   let rec do_schedule_rec btl = function
     | [] -> btl
     | (n, ibf) :: blks ->
         compute_liveins n ibf btl;
-        gm := update_gluemap gm n ibf;
+        gm := add_outputs_in_gm n !gm ibf.binfo.input_regs Gluing;
         let code_exp = expanse n ibf btl in
         let ibf_exp = get_some @@ PTree.get n code_exp in
         let code_nt = turn_all_loads_nontrap n ibf_exp code_exp in
