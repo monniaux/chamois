@@ -321,9 +321,10 @@ let schedule_get_positions seqa btl ibf live_regs_entry typing ifliftopt =
   schedule_sequence seqa btl live_regs_entry typing refcount ifliftopt
 
 let if_lift n ibf btl typing =
-  if not !Clflags.option_if_lift then btl else
+  if not !Clflags.option_if_lift || not !Clflags.option_fprepass then btl else
 
   let bseq, olast = flatten_blk_basics ibf in
+  if not (Array.exists (fun inst -> match inst with | Bcond (_, _, _ ,_ ,_) -> true | _ -> false) bseq) then btl else
   let seqa = Array.map (fun inst -> (inst, get_liveins inst)) bseq in
   let live_regs_entry = get_live_regs_entry seqa ibf btl in
 
@@ -370,6 +371,8 @@ let if_lift n ibf btl typing =
             done;
         | _ -> ()
       ) bseq;
+
+      (*IM.iter (fun k e -> debug "%d:\n" k; List.iter (print_btl_inst stderr) e) !illegal_moves;*)
 
       let get_dest inst =
         match inst with
@@ -421,13 +424,8 @@ let if_lift n ibf btl typing =
 
       let rec insert_last add code =
         match code with
-        | Bseq (ib1, ib2) ->
-            (match ib2 with
-            | Bseq (_, _) ->
-                insert_last add ib2
-            | _ ->
-                Bseq (ib1, Bseq (ib2, add)))
-        | _ -> code in
+        | Bseq (ib1, ib2) -> Bseq (ib1, insert_last add ib2)
+        | _ -> Bseq (code, add) in
 
       (* rebuild if_lifted block *)
       let rec rebuild_iflifted ib =
@@ -463,15 +461,15 @@ let do_schedule btl fi gm elts =
     | (n, ibf) :: blks ->
         compute_liveins n ibf btl;
         gm := update_gluemap gm n ibf;
-        let code_freg = get_freg n ibf btl in
-        let ibf_freg = get_some @@ PTree.get n code_freg in
-        let code_iflift = if_lift n ibf_freg code_freg fi.typing in
-        let ibf_iflift = get_some @@ PTree.get n code_iflift in
-        let code_exp = expanse n ibf_iflift code_iflift in
+        let code_exp = expanse n ibf btl in
         let ibf_exp = get_some @@ PTree.get n code_exp in
         let code_nt = turn_all_loads_nontrap n ibf_exp code_exp in
         let ibf_nt = get_some @@ PTree.get n code_nt in
-        let btl' = schedule_blk n ibf_nt code_nt fi.typing in
+        let code_freg = get_freg n ibf_nt code_nt in
+        let ibf_freg = get_some @@ PTree.get n code_freg in
+        let code_iflift = if_lift n ibf_freg code_freg fi.typing in
+        let ibf_iflift = get_some @@ PTree.get n code_iflift in
+        let btl' = schedule_blk n ibf_iflift code_iflift fi.typing in
         (*debug_flag := true;*)
         print_btl_code stderr btl;
         print_btl_code stderr btl';
