@@ -20,19 +20,9 @@ let get_join_points code entry =
     else (
       Bitv.set reached ipc true;
       let inst = pget pc code in
-      let succs =
-        match inst with
-        | Ijumptable (_, _) -> remove_duplicates @@ successors_instr inst
-        | _ -> successors_instr inst
-      in
+      let succs = OrdPS.of_list (successors_instr inst) in
       traverse_succs succs)
-  and traverse_succs = function
-    | [] -> ()
-    | [ pc ] -> traverse pc
-    | pc :: l ->
-        traverse pc;
-        traverse_succs l
-  in
+  and traverse_succs succs = OrdPS.iter (fun pc -> traverse pc) succs in
   traverse entry;
   reached_twice
 
@@ -56,8 +46,8 @@ let encaps_final code inst osucc split_critical_edges join_points =
   | BF _ ->
       let inst = ref inst in
       (if split_critical_edges then
-       let succs = successors_instr_btl !inst in
-       List.iter
+       let succs = OrdPS.of_list (successors_instr_btl !inst) in
+       OrdPS.iter
          (fun succ ->
            let nsucc = make_synth_node succ in
            inst := change_final_successor_btl succ nsucc !inst)
@@ -166,8 +156,12 @@ let rtl2btl (f : RTL.coq_function) =
   let join_points = get_join_points code entry
   and typing = get_ok @@ RTLtyping.type_function f in
   find_last_node (PTree.elements code);
-  let btl, dm = translate_function code entry join_points !Clflags.option_fbtl_basicblocks !Clflags.option_fbtl_elimcritedges in
   (*debug_flag := true;*)
+  let btl, dm =
+    translate_function code entry join_points
+      !Clflags.option_fbtl_basicblocks
+      !Clflags.option_fbtl_elimcritedges
+  in
   debug "Entry %d\n" (p2i entry);
   debug "RTL Code: ";
   print_code code;
