@@ -19,37 +19,40 @@ The [match_function] definition gives a "relational" specification of the verifi
 
 Require Import Errors.
 
-(* [match_synthetic_nodes dupmap cfg indirect pcB pcS pcR], when indirect is true, allows the dupmap to be empty for some BTL
-   node at [pcB], if the BTL cfg at the same position contains a synthetic node whose successor is in the dupmap
+(* [match_synthetic_nodes dupmap cfg indirect pcX pcB pcR], when indirect is true, allows the dupmap to be empty for some BTL
+   node at [pcX], if the BTL cfg at the same position contains a synthetic node whose successor is in the dupmap
    and corresponds to the expected translated node. *)
 Inductive match_synthetic_node (dupmap: PTree.t node) (cfg: BTL.code): bool -> node -> node -> node -> Prop :=
   | mn_direct pcB pcR indirect:
       dupmap ! pcB = Some pcR ->
       match_synthetic_node dupmap cfg indirect pcB pcB pcR
-  | mn_indirect pcB pcS pcR ibf iinfo:
-      dupmap ! pcB = None ->
-      cfg ! pcB = Some ibf ->
-      ibf.(entry) = BF (Bgoto pcS) iinfo ->
-      dupmap ! pcS = Some pcR ->
-      match_synthetic_node dupmap cfg true pcB pcS pcR
+  | mn_indirect pcX pcB pcR ibf iinfo:
+      dupmap ! pcX = None ->
+      cfg ! pcX = Some ibf ->
+      ibf.(entry) = BF (Bgoto pcB) iinfo ->
+      dupmap ! pcB = Some pcR ->
+      match_synthetic_node dupmap cfg true pcX pcB pcR
   .
 
-Definition match_nodes dupmap cfg indirect pcB pcR :=
-  exists pcS, match_synthetic_node dupmap cfg indirect pcB pcS pcR.
+(* There is always a BTL node corresponding to the RTL node *)
+Definition match_nodes dupmap cfg indirect pcX pcR :=
+  exists pcB, match_synthetic_node dupmap cfg indirect pcX pcB pcR.
 
+(* For every final instruction pointing to [pcX], if [indirect] is true,
+   [pcX] might be a synthetic node. *)
 Inductive match_final_inst (dupmap: PTree.t node) (cfg: BTL.code) (indirect: bool):
   final -> instruction -> Prop :=
   | mfi_return or: match_final_inst dupmap cfg indirect (Breturn or) (Ireturn or)
-  | mfi_call pcB pcR s ri lr r:
-      match_nodes dupmap cfg indirect pcB pcR ->
-      match_final_inst dupmap cfg indirect (Bcall s ri lr r pcB) (Icall s ri lr r pcR)
+  | mfi_call pcX pcR s ri lr r:
+      match_nodes dupmap cfg indirect pcX pcR ->
+      match_final_inst dupmap cfg indirect (Bcall s ri lr r pcX) (Icall s ri lr r pcR)
   | mfi_tailcall s ri lr:
       match_final_inst dupmap cfg indirect (Btailcall s ri lr) (Itailcall s ri lr)
-  | mfi_builtin pcB pcR ef la br:
-      match_nodes dupmap cfg indirect pcB pcR ->
-      match_final_inst dupmap cfg indirect (Bbuiltin ef la br pcB) (Ibuiltin ef la br pcR)
+  | mfi_builtin pcX pcR ef la br:
+      match_nodes dupmap cfg indirect pcX pcR ->
+      match_final_inst dupmap cfg indirect (Bbuiltin ef la br pcX) (Ibuiltin ef la br pcR)
   | mfi_jumptable ln ln' r:
-      list_forall2 (fun pcB pcR => match_nodes dupmap cfg indirect pcB pcR) ln ln' ->
+      list_forall2 (fun pcX pcR => match_nodes dupmap cfg indirect pcX pcR) ln ln' ->
       match_final_inst dupmap cfg indirect (Bjumptable r ln) (Ijumptable r ln')
 .
 

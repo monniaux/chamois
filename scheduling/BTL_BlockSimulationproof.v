@@ -2,6 +2,8 @@
 
  Simulation diagram (for the "main" lemma [iblock_step_simulation])
 
+<<
+
 (0) = Symbolic simulation test
 (1) = Source symbolic execution (on the target frame): sexec_correct
 (2) = Invariant application (history & gluing) on the source: match_sstates_correct
@@ -40,6 +42,9 @@
 
   Remark:
    - csS = <sp,rs0,m0>
+
+>>
+
 *)
 
 Require Import AST Linking Values Maps Globalenvs Smallstep Registers.

@@ -229,7 +229,7 @@ Proof.
   apply normRTL_wcorrect; try congruence.
   inv MI2; discriminate.
 Qed.
-Hint Resolve normRTL_matchiblock_correct is_normRTL_correct: core.
+Local Hint Resolve normRTL_matchiblock_correct is_normRTL_correct: core.
 
 (** * Matching relation on functions *)
 
@@ -241,6 +241,8 @@ Inductive match_fundef: RTL.fundef -> BTL.fundef -> Prop :=
   | match_Internal dupmap f f': match_function dupmap f f' -> match_fundef (Internal f) (Internal f')
   | match_External ef: match_fundef (External ef) (External ef).
 
+(* If a synthetic node is inserted, then [match_stackframes] holds for the pc
+   corresponding to it. *)
 Inductive match_stackframes: RTL.stackframe -> BTL.stackframe -> Prop :=
   | match_stackframe_intro 
       dupmap indirect res f sp pc rs f' pc'
@@ -291,17 +293,25 @@ Local Open Scope nat_scope.
 
 The "option iblock" parameter represents the current BTL execution state.
 Thus, each RTL single step is symbolized by a new BTL "option iblock"
-starting at the equivalent PC.
+starting at the equivalent PC, which is always [pcB] below.
+The entry of this block is obtained by the ATpcB hypothesis.
 
 The simulation diagram for match_states_intro is as follows:
 
 <<
 
+      If there is no synthetic node, then pcX = pcB
+      else, pcX is pointing to the synthetic node and pcB to the original one.
+
         RTL state       match_states_intro        BTL state
-      [pcR0,rs0,m0] --------------------------- [pcB0,rs0,m0]
+      [pcR0,rs0,m0] --------------------------- [pcX,rs0,m0]
            |                                         |
+           |                                         | BTL_RUN of the synth node
+           |                                         | if it exists
            |                                         |
-   RTL_RUN | *E0                                     | BTL_RUN
+           |                                    [pcB,rs0,m0]
+           |                                         |
+   RTL_RUN | *E0                                     | BTL_RUN of the orig node
            |                                         |
            |                   MIB                   |
       [pcR1,rs1,m1] ------------------------------- [ib]
@@ -309,25 +319,25 @@ The simulation diagram for match_states_intro is as follows:
 >>
 *)
 
-Inductive match_strong_state dupmap st st' f f' sp rs1 m1 rs0 m0 pcB0 pcB1 pcR0 pcR1 ib ib0 isfst: Prop :=
+Inductive match_strong_state dupmap st st' f f' sp rs1 m1 rs0 m0 pcX pcB pcR0 pcR1 ib ib0 isfst: Prop :=
   | match_strong_state_intro indirect
       (STACKS: list_forall2 match_stackframes st st')
       (TRANSF: match_function dupmap f f')
-      (MSN: match_synthetic_node dupmap (fn_code f') indirect pcB0 pcB1 pcR0)
-      (ATpc1: (fn_code f')!pcB1 = Some ib0)
+      (MSN: match_synthetic_node dupmap (fn_code f') indirect pcX pcB pcR0)
+      (ATpcB: (fn_code f')!pcB = Some ib0)
       (MIB: match_iblock dupmap (fn_code f') (RTL.fn_code f) indirect isfst pcR1 ib None)
       (IS_EXPD: is_normRTL ib)
       (RTL_RUN: star RTL.step ge (RTL.State st f sp pcR0 rs0 m0) E0 (RTL.State st f sp pcR1 rs1 m1))
       (BTL_RUN: iblock_istep_run tge sp ib0.(entry) rs0 m0 = iblock_istep_run tge sp ib rs1 m1)
-      : match_strong_state dupmap st st' f f' sp rs1 m1 rs0 m0 pcB0 pcB1 pcR0 pcR1 ib ib0 isfst
+      : match_strong_state dupmap st st' f f' sp rs1 m1 rs0 m0 pcX pcB pcR0 pcR1 ib ib0 isfst
   .
 
 Inductive match_states: (option iblock) -> RTL.state -> state -> Prop :=
   | match_states_intro
-      dupmap st st' f f' sp rs1 m1 rs0 m0 pcB0 pcB1 pcR0 pcR1 ib ib0 isfst
-      (MSTRONG: match_strong_state dupmap st st' f f' sp rs1 m1 rs0 m0 pcB0 pcB1 pcR0 pcR1 ib ib0 isfst)
+      dupmap st st' f f' sp rs1 m1 rs0 m0 pcX pcB pcR0 pcR1 ib ib0 isfst
+      (MSTRONG: match_strong_state dupmap st st' f f' sp rs1 m1 rs0 m0 pcX pcB pcR0 pcR1 ib ib0 isfst)
       (NGOTO: is_goto ib = false)
-      : match_states (Some ib) (RTL.State st f sp pcR1 rs1 m1) (State st' f' sp pcB0 rs0 m0)
+      : match_states (Some ib) (RTL.State st f sp pcR1 rs1 m1) (State st' f' sp pcX rs0 m0)
   | match_states_call
       st st' f f' args m
       (STACKS: list_forall2 match_stackframes st st')
@@ -452,27 +462,31 @@ Qed.
 Local Hint Resolve match_iblock_true_isnt_goto normRTL_preserves_iblock_istep_run star_refl star_right: core.
 Local Hint Constructors match_synthetic_node match_strong_state RTL.step: core.
 
-(** At entry in a block: we init [match_states] on [normRTL] to normalize the block *)
+(** At entry in a block: we init [match_states] on [normRTL] to normalize the block.
+    The "direct" lemma match the RTL state on [pcR] to [ib], the corresponding
+    iblock starting at [pcB], and the "indirect" one match [pcR] to the
+    synthetic node at [pcX] whose successor is [ib] at [pcB].
+*)
 
-Lemma match_states_entry_direct dupmap st f sp pc ib rs m st' f' pc' indirect
+Lemma match_states_entry_direct dupmap st f sp pcR ib rs m st' f' pcB indirect
   (STACKS : list_forall2 match_stackframes st st')
   (TRANSF : match_function dupmap f f')
-  (FN : (fn_code f') ! pc' = Some ib)
-  (MI : match_iblock dupmap (fn_code f') (RTL.fn_code f) indirect true pc (entry ib) None)
-  (DUP: dupmap ! pc' = Some pc)
-  :match_states (Some (normRTL (entry ib))) (RTL.State st f sp pc rs m) (State st' f' sp pc' rs m).
+  (FN : (fn_code f') ! pcB = Some ib)
+  (MI : match_iblock dupmap (fn_code f') (RTL.fn_code f) indirect true pcR (entry ib) None)
+  (DUP: dupmap ! pcB = Some pcR)
+  :match_states (Some (normRTL (entry ib))) (RTL.State st f sp pcR rs m) (State st' f' sp pcB rs m).
 Proof.
   exploit is_normRTL_correct; eauto.
   econstructor; eauto.
 Qed.
 
-Lemma match_states_entry_indirect dupmap st f sp pcB pcS pcR ib rs m st' f' indirect
+Lemma match_states_entry_indirect dupmap st f sp pcX pcB pcR ib rs m st' f' indirect
   (STACKS : list_forall2 match_stackframes st st')
   (TRANSF : match_function dupmap f f')
-  (FN : (fn_code f') ! pcS = Some ib)
+  (FN : (fn_code f') ! pcB = Some ib)
   (MI : match_iblock dupmap (fn_code f') (RTL.fn_code f) indirect true pcR (entry ib) None)
-  (MSN: match_synthetic_node dupmap (fn_code f') indirect pcB pcS pcR)
-  :match_states (Some (normRTL (entry ib))) (RTL.State st f sp pcR rs m) (State st' f' sp pcB rs m).
+  (MSN: match_synthetic_node dupmap (fn_code f') indirect pcX pcB pcR)
+  :match_states (Some (normRTL (entry ib))) (RTL.State st f sp pcR rs m) (State st' f' sp pcX rs m).
 Proof.
   inversion MSN; subst.
   - eapply match_states_entry_direct; eauto.
@@ -505,11 +519,11 @@ Two possible executions:
  **ib2 is a Bgoto (left side):**
 
       RTL state                MSS1             BTL state
-     [pcR1,rs1,m1] -------------------------- [ib1,pcB0,rs0,m0]
+     [pcR1,rs1,m1] -------------------------- [ib1,pcX,rs0,m0]
            |                                         |
-           |                                         |
-           |                                         | BTL_STEP
-           |                                         |
+           |                                         | Either one or two
+           |                                         | BTL_STEP for direct and
+           |                                         | indirect cases, resp.
            |                                         |
   RTL_STEP | *E0                       [ib2,pc=(Bgoto succ),rs2,m2]
            |                          /              |
@@ -525,20 +539,24 @@ Two possible executions:
 See explanations of opt_simu below.
 
 >>
+
 *)
 
-Remark match_synthetic_node_dupmap dupmap f' indirect pcB0 pcB1 pcR0
-  (MSN: match_synthetic_node dupmap (fn_code f') indirect pcB0 pcB1 pcR0)
-  :dupmap ! pcB1 = Some pcR0.
+(** [pcB] is always defined in the reverse mapping. *)
+Remark match_synthetic_node_dupmap dupmap f' indirect pcX pcB pcR0
+  (MSN: match_synthetic_node dupmap (fn_code f') indirect pcX pcB pcR0)
+  :dupmap ! pcB = Some pcR0.
 Proof.
   inv MSN; auto.
 Qed.
 Hint Resolve match_synthetic_node_dupmap: core.
 
-Remark match_synthetic_node_code dupmap f f' indirect pcB0 pcB1 pcR0
+(** It always exists an iblock at [pcX] (which is either the real or the
+    synthetic node). *)
+Remark match_synthetic_node_code dupmap f f' indirect pcX pcB pcR0
   (TRANSF: match_function dupmap f f')
-  (MSN: match_synthetic_node dupmap (fn_code f') indirect pcB0 pcB1 pcR0)
-  :exists ib, (fn_code f') ! pcB0 = Some ib.
+  (MSN: match_synthetic_node dupmap (fn_code f') indirect pcX pcB pcR0)
+  :exists ib, (fn_code f') ! pcX = Some ib.
 Proof.
   inv MSN; eauto.
   exploit dupmap_correct; eauto.
@@ -546,19 +564,23 @@ Proof.
 Qed.
 Hint Resolve match_synthetic_node_dupmap: core.
 
+(** Main lemma for [match_strong_state] with both execution cases represented:
+    - left (last instruction): one or two BTL (big-)step(s) to execute the BTL
+      code that may start with a synthetic node;
+    - right (internal instruction): no step but a decrease in the measure. *)
 Lemma match_strong_state_simu
-  dupmap st st' f f' sp rs2 m2 rs1 m1 rs0 m0 pcB0 pcB1 pcR0 pcR1 pcR2 isfst ib1 ib2 ib0 n t s1'
+  dupmap st st' f f' sp rs2 m2 rs1 m1 rs0 m0 pcX pcB pcR0 pcR1 pcR2 isfst ib1 ib2 ib0 n t s1'
   (EQt: t=E0)
   (EQs1': s1'=(RTL.State st f sp pcR2 rs2 m2))
   (STEP : RTL.step ge (RTL.State st f sp pcR1 rs1 m1) t s1')
-  (MSS1 : match_strong_state dupmap st st' f f' sp rs1 m1 rs0 m0 pcB0 pcB1 pcR0 pcR1 ib1 ib0 isfst)
-  (MSS2 : match_strong_state dupmap st st' f f' sp rs2 m2 rs0 m0 pcB0 pcB1 pcR0 pcR2 ib2 ib0 false)
+  (MSS1 : match_strong_state dupmap st st' f f' sp rs1 m1 rs0 m0 pcX pcB pcR0 pcR1 ib1 ib0 isfst)
+  (MSS2 : match_strong_state dupmap st st' f f' sp rs2 m2 rs0 m0 pcX pcB pcR0 pcR2 ib2 ib0 false)
   (MES  : measure ib2 < n)
   : exists (oib' : option iblock),
-      (exists s2', plus step tge (State st' f' sp pcB0 rs0 m0) E0 s2'
+      (exists s2', plus step tge (State st' f' sp pcX rs0 m0) E0 s2'
           /\ match_states oib' s1' s2')
           \/ (omeasure oib' < n /\ t=E0
-          /\ match_states oib' s1' (State st' f' sp pcB0 rs0 m0)).
+          /\ match_states oib' s1' (State st' f' sp pcX rs0 m0)).
 Proof.
   subst.
   destruct (is_goto ib2) eqn:GT.
@@ -607,33 +629,35 @@ Proof.
     split; auto. econstructor; eauto.
 Qed.
 
+(** Executing the BTL step corresponding to a synthetic node. *)
 Lemma opt_simu_indirect
-  dupmap indirect st' f' sp rs0 m0 pcB0 pcB1 ibf (fin: final) inst iinfo0
-  (PC: (fn_code f') ! pcB0 = Some ibf)
-  (BLK: entry ibf = Bgoto pcB1 iinfo0)
+  dupmap indirect st' f' sp rs0 m0 pcX pcB ibf (fin: final) inst iinfo0
+  (PC: (fn_code f') ! pcX = Some ibf)
+  (BLK: entry ibf = Bgoto pcB iinfo0)
   (MFI: match_final_inst dupmap (fn_code f') indirect fin inst)
-  :step tge (State st' f' sp pcB0 rs0 m0) E0 (State st' f' sp pcB1 rs0 m0).
+  :step tge (State st' f' sp pcX rs0 m0) E0 (State st' f' sp pcB rs0 m0).
 Proof.
   inv MFI; econstructor; eauto.
   all: rewrite BLK; repeat econstructor; eauto.
 Qed.
 Hint Resolve opt_simu_indirect: core.
 
+(* Executing the BTL step corresponding to the RTL code. *)
 Lemma opt_simu_direct
-  dupmap indirect st st' f f' sp rs m rs0 m0 pcB1 pcR0 pcR1 ib0 s1' t (fin: final) inst iinfo
+  dupmap indirect st st' f f' sp rs m rs0 m0 pcB pcR0 pcR1 ib0 s1' t (fin: final) inst iinfo
   (TRANSF: match_function dupmap f f')
   (STACKS: list_forall2 match_stackframes st st')
   (STEP: RTL.step ge (RTL.State st f sp pcR1 rs m) t s1')
   (NGOTO: is_goto (fin iinfo) = false)
-  (DUP: dupmap ! pcB1 = Some pcR0)
+  (DUP: dupmap ! pcB = Some pcR0)
   (MFI: match_final_inst dupmap (fn_code f') indirect fin inst)
-  (ATpc1 : (fn_code f') ! pcB1 = Some ib0)
+  (ATpcB : (fn_code f') ! pcB = Some ib0)
   (RTL_RUN : star RTL.step ge (RTL.State st f sp pcR0 rs0 m0) E0
              (RTL.State st f sp pcR1 rs m))
   (BTL_RUN : iblock_istep_run tge sp (entry ib0) rs0 m0 =
              iblock_istep_run tge sp (fin iinfo) rs m)
   (PC: (RTL.fn_code f) ! pcR1 = Some inst)
-  :exists oib' s2', step tge (State st' f' sp pcB1 rs0 m0) t s2' /\ match_states oib' s1' s2'.
+  :exists oib' s2', step tge (State st' f' sp pcB rs0 m0) t s2' /\ match_states oib' s1' s2'.
 Proof.
   inv MFI; inversion STEP; subst; try_simplify_someHyps; intros.
   - do 2 eexists; split.
@@ -667,7 +691,7 @@ Proof.
     destruct H as (pcS & MSN); inv MSN;
     exploit dupmap_correct; eauto;
     intros [ib [FNC MI]];
-    (*rewrite ATpc1 in FNC; inv FNC.*)
+    (*rewrite ATpcB in FNC; inv FNC.*)
     do 2 eexists; split.
     1,3:
       econstructor; eauto; do 3 econstructor;
@@ -687,15 +711,16 @@ Proof.
       split; eapply iblock_istep_run_equiv in BTL_RUN; eauto.
     all: econstructor; eauto.
 Qed.
-  
+ 
+(** [opt_simu_intro] combines the two lemmas above. *)
 Lemma opt_simu_intro
-  dupmap st st' f f' sp rs m rs0 m0 pcB0 pcB1 pcR0 pcR1 ib ib0 isfst s1' t
+  dupmap st st' f f' sp rs m rs0 m0 pcX pcB pcR0 pcR1 ib ib0 isfst s1' t
   (STEP: RTL.step ge (RTL.State st f sp pcR1 rs m) t s1')
-  (MSTRONG: match_strong_state dupmap st st' f f' sp rs m rs0 m0 pcB0 pcB1 pcR0 pcR1 ib ib0 isfst)
+  (MSTRONG: match_strong_state dupmap st st' f f' sp rs m rs0 m0 pcX pcB pcR0 pcR1 ib ib0 isfst)
   (NGOTO: is_goto ib = false)
   : exists (oib' : option iblock),
-     (exists s2', plus step tge (State st' f' sp pcB0 rs0 m0) t s2' /\ match_states oib' s1' s2')
-  \/ (omeasure oib' < omeasure (Some ib) /\ t=E0 /\ match_states oib' s1' (State st' f' sp pcB0 rs0 m0)).
+     (exists s2', plus step tge (State st' f' sp pcX rs0 m0) t s2' /\ match_states oib' s1' s2')
+  \/ (omeasure oib' < omeasure (Some ib) /\ t=E0 /\ match_states oib' s1' (State st' f' sp pcX rs0 m0)).
 Proof.
   inv MSTRONG; subst. inv MIB.
   - (* mib_BF *)
@@ -749,7 +774,7 @@ Two possible executions:
     RTL state         match_states          BTL state
        s1 ------------------------------------ s2
        |                                       |
-  STEP |       Classical lockstep simu         |
+  STEP |    Classical (right) plus simu        | +
        |                                       |
        s1' ----------------------------------- s2'
 
