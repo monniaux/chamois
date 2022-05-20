@@ -4,7 +4,7 @@
 
 Require Import Coqlib Maps.
 Require Import AST Integers Values Events Memory Globalenvs Smallstep.
-Require Import RTL Op Registers OptionMonad Lia.
+Require Import Duplicate RTL Op Registers OptionMonad Lia.
 Require Export BTL.
 
 (** * Matching BTL and RTL code
@@ -185,30 +185,6 @@ Proof.
   - intros. destruct ln'; monadInv H. constructor.
   - intros. destruct ln'; monadInv H. constructor; eauto.
 Qed.
-
-(* TODO Copied from duplicate, should we import ? *)
-Lemma product_eq {A B: Type} :
-  (forall (a b: A), {a=b} + {a<>b}) ->
-  (forall (c d: B), {c=d} + {c<>d}) ->
-  forall (x y: A+B), {x=y} + {x<>y}.
-Proof.
-  intros H H'. intros. decide equality.
-Qed.
-
-(* TODO Copied from duplicate, should we import ? *)
-(** FIXME Ideally i would like to put this in AST.v but i get an "illegal application"
- * error when doing so *)
-Remark builtin_arg_eq_pos: forall (a b: builtin_arg positive), {a=b} + {a<>b}.
-Proof.
-  intros.
-  apply (builtin_arg_eq Pos.eq_dec).
-Defined.
-Global Opaque builtin_arg_eq_pos.
-
-(* TODO Copied from duplicate, should we import ? *)
-Remark builtin_res_eq_pos: forall (a b: builtin_res positive), {a=b} + {a<>b}.
-Proof. intros. apply (builtin_res_eq Pos.eq_dec). Qed.
-Global Opaque builtin_res_eq_pos.
 
 Fixpoint verify_block (dupmap: PTree.t node) (cfg: code) (cfg': RTL.code)
   indirect isfst pc ib : res (option node) :=
