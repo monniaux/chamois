@@ -326,6 +326,10 @@ let schedule_get_positions seqa btl ibf live_regs_entry typing ifliftopt =
 
 let if_lift n ibf btl typing =
   if not !Clflags.option_if_lift || not !Clflags.option_fprepass then btl else
+  let move_pol = match !Clflags.option_if_lift_pol with
+  | "movstores" -> Move_Stores
+  | "passlive" -> Ignore_Liveness
+  | s -> failwith ("unknown if-lifting policy: " ^ s) in
 
   let bseq, olast = flatten_blk_basics ibf in
   if not (Array.exists (fun inst -> match inst with | Bcond (_, _, _ ,_ ,_) -> true | _ -> false) bseq) then btl else
@@ -339,7 +343,7 @@ let if_lift n ibf btl typing =
    *   liveness for outer blocks. Input mem for Bcond instructions are constrained
    *   with a latency of 0 *)
   let pos_ref = schedule_get_positions seqa btl ibf live_regs_entry typing Default in
-  let pos_iflifted = schedule_get_positions seqa btl ibf live_regs_entry typing Move_Stores in
+  let pos_iflifted = schedule_get_positions seqa btl ibf live_regs_entry typing move_pol in
 
   (*debug_flag := true;*)
   let btl' = match pos_ref, pos_iflifted with

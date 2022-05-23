@@ -136,10 +136,9 @@ let build_constraints_and_resources (opweights : opweights) seqa btl ifliftopt =
       | _ -> [] in
     let rec ibso_output_regs ib i =
       match ib with
-      | Bop (op, lr, rd, _) ->
-          [(opweights.latency_of_op op (List.length lr)), rd]
-      | Bload (trap, chk, addr, lr, rd, _) ->
-          [(opweights.latency_of_load trap chk addr (List.length lr)), rd]
+      | Bop (_, _, rd, _)
+      | Bload (_, _, _, _, rd, _) ->
+          [rd]
       | Bseq (ib1, ib2) ->
           (ibso_output_regs ib1 i @ ibso_output_regs ib2 i)
       | _ -> [] in
@@ -183,7 +182,7 @@ let build_constraints_and_resources (opweights : opweights) seqa btl ifliftopt =
         | Move_Stores -> ()
         | _ -> add_input_mem i);
         add_input_regs i (lr @ in_r);
-        List.iter (fun (lat, reg) -> add_output_reg i lat reg) out_r
+        List.iter (fun reg -> add_output_reg i 0 reg) out_r
     | BF (Bcall (signature, ef, lr, rd, _), _) ->
         set_branch i;
         (match ef with
