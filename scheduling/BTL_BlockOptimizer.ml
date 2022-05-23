@@ -337,7 +337,7 @@ let if_lift n ibf btl typing =
   let pos_ref = schedule_get_positions seqa btl ibf live_regs_entry typing Default in
   let pos_iflifted = schedule_get_positions seqa btl ibf live_regs_entry typing Move_Stores in
 
-  debug_flag := true;
+  (*debug_flag := true;*)
   let btl' = match pos_ref, pos_iflifted with
   | Some pr, Some pi ->
 
@@ -385,9 +385,10 @@ let if_lift n ibf btl typing =
       let get_args inst =
         match inst with 
         | Bop (_, args, _, _)
-        | Bload (_, _, _, args, _, _)
-        | Bstore (_, _, args, _, _) ->
+        | Bload (_, _, _, args, _, _) ->
             args
+        | Bstore (_, _, args, src, _) ->
+            (src :: args)
         | _ -> [] in
       let new_inst inst =
         match inst with
@@ -413,10 +414,7 @@ let if_lift n ibf btl typing =
               (match dest with
               | Some dest ->
                 if Regset.mem dest !used then
-                  (debug "used: ";
-                  List.iter (fun e -> debug "%d, " (p2i e)) (Regset.elements !used);
-                  debug "\n";
-                  used := Regset.remove dest !used;
+                  (used := Regset.remove dest !used;
                   block := (match !block with
                   | Some block ->
                       Some (Bseq (new_inst inst, block))
@@ -429,7 +427,10 @@ let if_lift n ibf btl typing =
                   | Some block ->
                       Some (Bseq (new_inst inst, block))
                   | None ->
-                      Some (new_inst inst))); 
+                      Some (new_inst inst));
+                  used := List.fold_left (fun m r -> Regset.add r m) !used args);
+              debug "used:\n";
+              List.iter (fun n -> debug "%d, " (p2i n)) (Regset.elements !used);
               iter_inst n
           | [] -> () in
         iter_inst l;
@@ -467,7 +468,7 @@ let if_lift n ibf btl typing =
   | _ ->
       debug "if_lift: no schedule applied\n";
       btl in
-  debug_flag := false;
+  (*debug_flag := false;*)
 
   btl'
 
@@ -534,10 +535,10 @@ let btl_block_oracles f =
   (* TODO do we really need this? If so, move it. *)
   find_last_reg_btl elts;
   let (btl_optim, fi), gm = do_schedule btl_dce f.fn_info gm elts in
-  debug_flag := true;
+  (*debug_flag := true;*)
   debug "BTL Optim Code:\n";
   print_btl_code stderr btl_optim;
   print_gluemap gm;
-  debug_flag := false;
+  (*debug_flag := false;*)
   let btl_nosynth = eliminate_synthetic_nodes btl_optim in
   ((btl_nosynth, fi), gm)
