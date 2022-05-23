@@ -41,7 +41,10 @@ let build_constraints_and_resources (opweights : opweights) seqa btl ifliftopt =
     if instr_from = instr_to then
       if latency = 0 then ()
       else
-        failwith "PrepassSchedulingOracle.get_dependencies: negative self-loop"
+        (debug_flag := true;
+        debug "negative self-loop on: %d %d %d\n\n" instr_from instr_to latency;
+        debug_flag := false; 
+        failwith "PrepassSchedulingOracle.get_dependencies: negative self-loop")
     else
       latency_constraints :=
         { instr_from; instr_to; latency } :: !latency_constraints
@@ -121,15 +124,14 @@ let build_constraints_and_resources (opweights : opweights) seqa btl ifliftopt =
       (fun rsc latency -> if latency >= 0 then last_non_pipelined_op.(rsc) <- i)
       resources
   in
-  let rec apply_constraints inst i =
+  let apply_constraints inst i =
     let rec traverse_ibso ib i =
       match ib with
-      | Bop (_, _, _, _) | Bload (_, _, _, _, _, _) ->
-          apply_constraints ib i
+      | Bop (_, lr, _, _) | Bload (_, _, _, lr, _, _) ->
+          lr
       | Bseq (ib1, ib2) ->
-          traverse_ibso ib1 i;
-          traverse_ibso ib2 i
-      | _ -> ()
+          (traverse_ibso ib1 i @ traverse_ibso ib2 i)
+      | _ -> []
     in
     match inst with
     | Bnop _ -> ()
@@ -153,12 +155,12 @@ let build_constraints_and_resources (opweights : opweights) seqa btl ifliftopt =
         add_output_mem i
     | Bcond (cond, lr, ibso, ibnot, _) ->
         set_branch i;
-        traverse_ibso ibso i;
+        let ir = traverse_ibso ibso i in
         (match ifliftopt with
         | Ignore_Liveness -> add_input_mem_formality i
         | Move_Stores -> ()
         | _ -> add_input_mem i);
-        add_input_regs i lr
+        add_input_regs i (lr @ ir)
     | BF (Bcall (signature, ef, lr, rd, _), _) ->
         set_branch i;
         (match ef with

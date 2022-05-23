@@ -263,6 +263,10 @@ let schedule_blk n ibf btl typing =
     let refcount =
       reference_counting seqa ibf.binfo.s_output_regs typing
     in
+    (*debug_flag := true;*)
+    debug "sched inst list:\n";
+    Array.iteri (fun i inst -> debug "%d: " i; print_btl_inst stderr inst) bseq;
+    (*debug_flag := false;*)
     match
       schedule_sequence seqa btl live_regs_entry typing refcount Default
     with
@@ -340,8 +344,6 @@ let if_lift n ibf btl typing =
   (*debug_flag := true;*)
   let btl' = match pos_ref, pos_iflifted with
   | Some pr, Some pi ->
-
-      Array.iteri (fun i inst -> debug "%d: " i; print_btl_inst stderr inst) bseq;
 
       let ibf_ref = { entry = apply_schedule bseq olast pr; binfo = ibf.binfo } in
       let ibf_iflifted = { entry = apply_schedule bseq olast pi; binfo = ibf.binfo } in
