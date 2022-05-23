@@ -6,7 +6,6 @@ open Printf
 open DebugPrint
 open Camlcoq
 open PrintOp
-open Maps
 
 (** #Types *)
 
@@ -64,9 +63,10 @@ type cand_kind = SR of operation * rid list | CM of operation * rid list
 (** Kind of candidates for CM/SR (only multiplication with two operands for now) *)
 
 type cand_t = {
-  mutable lhs_s : OrdPS.t;
+  mutable lhs_s : OrdIS.t;
   state : lcm_predicates;
-  mutable insertion_points : (int * int) PTree.t;
+  mutable insertion_points : (int * int) IM.t;
+  mutable vaux : P.t option
 }
 (** A candidate is a struct with
  * - the bitvector predicates in [state]
@@ -132,12 +132,12 @@ let mk_extd_bb_predicates card =
 (** Initialize a new candidate appearing at node [pc] with default predicate
  * values *)
 let mk_cand pc =
-  let pset = OrdPS.empty in
-  { lhs_s = OrdPS.add pc pset; state = mk_def_df_predicates (); insertion_points = PTree.empty }
+  let pset = OrdIS.empty in
+  { lhs_s = OrdIS.add pc pset; state = mk_def_df_predicates (); insertion_points = IM.empty; vaux = None }
 
 (** This checks if node pc is in the candidate lhs set.
  * It corresponds to the "Used" predicate in analysis. *)
-let is_cand_node pc cand = Option.is_some (OrdPS.find_opt pc cand.lhs_s)
+let is_cand_node pc cand = Option.is_some (OrdIS.find_opt pc cand.lhs_s)
 
 (** Read and write a selected predicate in [cand] *)
 let get_predicate_cand cand = function
@@ -184,9 +184,9 @@ let set_predicate_cand cand bv = function
 
 (** #Debugging functions*)
 
-let print_ordpset pp ps =
+let print_ordiset pp iset =
   if !debug_flag then
-    List.iter (fun p -> fprintf pp "%d " (p2i p)) (OrdPS.elements ps)
+    OrdIS.iter (fun i -> fprintf pp "%d " i) iset
 
 let print_rid pp rid =
   let p = fst rid in
@@ -210,7 +210,7 @@ let print_cand ckind cand =
         let lr = get_lrid_ids lrid in
         debug "[%a] %a (n=[%a], %a) / " print_ckind ckind
           (print_operation PrintRTL.reg)
-          (op, lr) print_ordpset cand.lhs_s print_lrid lrid
+          (op, lr) print_ordiset cand.lhs_s print_lrid lrid
 
 let print_predicates wl blk2id =
   if !debug_flag then
@@ -225,9 +225,9 @@ let print_predicates wl blk2id =
           debug
             "\n\
              index;Transp;N_Comp;X_Comp;N_D_Safe;X_D_Safe;N_U_Safe;X_U_Safe;N_Earliest;X_Earliest;N_Delayed;X_Delayed;N_Latest;X_Latest;N_Isolated;X_Isolated;N_Insert;X_Insert;N_Replace;X_Replace\n";
-        OrdPS.iter
+        OrdIS.iter
           (fun n ->
-            let index = pget n blk2id in
+            let index = pget (i2p n) blk2id in
             let transp = Bitv.get (get_predicate_cand cand Transp) index
             and n_comp = Bitv.get (get_predicate_cand cand N_Comp) index
             and x_comp = Bitv.get (get_predicate_cand cand X_Comp) index
@@ -251,7 +251,7 @@ let print_predicates wl blk2id =
             in
             debug
               "%d;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b\n"
-              (p2i n) transp n_comp x_comp n_d_safe x_d_safe n_u_safe x_u_safe
+              n transp n_comp x_comp n_d_safe x_d_safe n_u_safe x_u_safe
               n_earliest x_earliest n_delayed x_delayed n_latest x_latest
               n_isolated x_isolated n_insert x_insert n_replace x_replace)
           wl)

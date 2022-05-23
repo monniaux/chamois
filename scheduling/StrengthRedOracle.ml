@@ -8,7 +8,7 @@ open PrintBTL
 open! BTL
 open BTLtypes
 open StrengthRedCore
-(*open BTL_Renumber*)
+open BTL_Invariants
 open BTL_SyntheticNodesaux
 
 (** #Predicates transfer functions (to be used with round-robin algorithm) *)
@@ -136,15 +136,16 @@ let round_robin btl tf wl blk2id card predicates cand =
   in
   (* Pick function depends on forward/backward analysis: on a renumbered code,
    * for forward analysis, we select the max elt first, and for backward, the min *)
-  let pick = if is_fwd then OrdPS.max_elt_opt else OrdPS.min_elt_opt in
+  let pick = if is_fwd then OrdIS.max_elt_opt else OrdIS.min_elt_opt in
   (* Try to converge on a fixpoint *)
   let rec fixpoint () =
     match pick !wl with
     | None -> ()
-    | Some pc ->
+    | Some ipc ->
         debug "fixpoint()\n";
+        let pc = i2p ipc in
         let bitvi = pget pc blk2id in
-        wl := OrdPS.remove pc !wl;
+        wl := OrdIS.remove ipc !wl;
         let ibf = pget pc btl in
         let succs_list = ibf.binfo.successors
         and preds_list = ibf.binfo.predecessors in
@@ -167,7 +168,7 @@ let round_robin btl tf wl blk2id card predicates cand =
               debug "set i=%d out=%b\n" i out;
               Bitv.set sols.(i) bitvi out)
             outs;
-          wl := OrdPS.union !wl (OrdPS.of_list nlist));
+          wl := OrdIS.union !wl (plist2IS nlist));
         fixpoint ()
   in
   fixpoint ();
@@ -184,15 +185,17 @@ let build_cand op args =
   CM (op, lrid)
 
 let insert_cand cand pc =
+  let ipc = p2i pc in
   match Hashtbl.find_opt candidates cand with
-  | None -> Hashtbl.add candidates cand (mk_cand pc)
-  | Some old_cand -> old_cand.lhs_s <- OrdPS.add pc old_cand.lhs_s
+  | None -> Hashtbl.add candidates cand (mk_cand ipc)
+  | Some old_cand -> old_cand.lhs_s <- OrdIS.add ipc old_cand.lhs_s
 
 (** Detect candidates (transfer function to be used with apply_over_function) *)
 let rec detect_candidates pc = function
   | Bop (op, args, dst, _) ->
-      let cand = build_cand op args in
-      insert_cand cand pc
+      if Option.is_none (is_move_operation op args) then
+        let cand = build_cand op args in
+        insert_cand cand pc
   | Bseq (ib1, ib2) | Bcond (_, _, ib1, ib2, _) ->
       detect_candidates pc ib1;
       detect_candidates pc ib2
@@ -242,33 +245,35 @@ let static_predicates_for_cand ckind cand blk2id pc ib =
     match ib with
     | Bop (op', args', _, iinfo) ->
         if op = op' && args = args' then (
-          debug "matched cand, offset=%d and exit_part_border=%d\n" !offset
-            !exit_part_border;
-          if !offset <= !exit_part_border || !exit_part_border = 0 then (
+          (*debug "matched cand, offset=%d and exit_part_border=%d\n" !offset*)
+            (*!exit_part_border;*)
+          if
+            (!offset <= !first_smash || !exit_part_border = 0)
+            && !insertion_point_N = 0
+          then (
             Bitv.set n_comp_bv blkid true;
             insertion_point_N := !offset)
-          else
+          else if !exit_part_border != 0 && !offset > !exit_part_border then (
             Bitv.set x_comp_bv blkid true;
-            insertion_point_X := !offset)
+            insertion_point_X := !offset))
     | Bseq (ib1, ib2) | Bcond (_, _, ib1, ib2, _) ->
         compute_static_predicates ib1;
         compute_static_predicates ib2
     | _ -> ()
   in
-  (*debug_flag := true;*)
-  debug "static preds for node %d\n" (p2i pc);
   find_exit_part_border ib;
   offset := 0;
   compute_static_predicates ib;
   if !insertion_point_N = 0 then
     if !first_smash > 0 then insertion_point_N := !first_smash
-    else if !exit_part_border != 0 then insertion_point_N := !exit_part_border
+      (* TODO useless case below????? *)
+      (*else if !exit_part_border != 0 then insertion_point_N := !exit_part_border*)
     else insertion_point_N := !offset;
   if !insertion_point_X = 0 then
     if !exit_part_border != 0 then insertion_point_X := !exit_part_border + 1
     else insertion_point_X := !offset;
-  (*debug_flag := false;*)
-  cand.insertion_points <- PTree.set pc (!insertion_point_N, !insertion_point_X) cand.insertion_points
+  cand.insertion_points <-
+    IM.add blkid (!insertion_point_N, !insertion_point_X) cand.insertion_points
 
 let initialize_static_predicates card cand =
   let transp = Bitv.create card (default_predicate_value Transp)
@@ -288,17 +293,23 @@ let initialize_static_predicates card cand =
 
 (* TODO rename this to explain insertion points *)
 let static_analysis btl blk2id wl card =
+  (*debug_flag := true;*)
+  debug "static_analysis over %d candidates\n" (Hashtbl.length candidates); flush (stderr);
+  let count = ref 0 in
   Hashtbl.iter
     (fun ckind cand ->
+       count := !count + 1;
+       debug "cand n°%d\n" !count;
       initialize_static_predicates card cand;
       apply_over_function btl
-        (tf_ibf_ib
-           (static_predicates_for_cand ckind cand blk2id)))
+        (tf_ibf_ib (static_predicates_for_cand ckind cand blk2id)))
     candidates
+  (*debug_flag := false*)
 
 let compute_earliestness btl blk2id wl cand =
-  OrdPS.iter
-    (fun pc ->
+  OrdIS.iter
+    (fun ipc ->
+      let pc = i2p ipc in
       let bitvi = pget pc blk2id in
       let n_earliest =
         let n_d_safe = Bitv.get (get_predicate_cand cand N_D_Safe) bitvi in
@@ -329,8 +340,9 @@ let compute_earliestness btl blk2id wl cand =
     wl
 
 let compute_latestness btl blk2id wl cand =
-  OrdPS.iter
-    (fun pc ->
+  OrdIS.iter
+    (fun ipc ->
+      let pc = i2p ipc in
       let bitvi = pget pc blk2id in
       let n_latest =
         let n_delayed = Bitv.get (get_predicate_cand cand N_Delayed) bitvi in
@@ -461,8 +473,7 @@ let rec compute_insertion_point_X ib offset =
       |> compute_insertion_point_X ib2
   | _ -> offset + 1
 
-let code_motion_gen id2blk btl cand op args vaux inst predicate is_entry
-    =
+let code_motion_gen btl id2blk cand op args vaux predicate is_entry =
   let get_block_elements i =
     let blk_target = IM.find i id2blk in
     let ibf = pget blk_target !btl in
@@ -477,11 +488,14 @@ let code_motion_gen id2blk btl cand op args vaux inst predicate is_entry
   Bitv.iteri_true
     (fun i ->
       let blk_target, ibf, ib = get_block_elements i and offset = ref 0 in
-      let insertion_point_tup = pget blk_target cand.insertion_points in
-      let insertion_point = if is_entry then fst insertion_point_tup else snd insertion_point_tup in
+      let insertion_point_tup = IM.find i cand.insertion_points in
+      let insertion_point =
+        if is_entry then fst insertion_point_tup else snd insertion_point_tup
+      in
       debug
         "code_motion_gen: i is %d, blk_target is %d, insertion_point is %d\n" i
         (p2i blk_target) insertion_point;
+      let inst = Bop (op, args, vaux, def_iinfo ()) in
       commit_new_block blk_target
         (insert_node inst offset insertion_point ib)
         ibf)
@@ -491,23 +505,28 @@ let code_motion_gen id2blk btl cand op args vaux inst predicate is_entry
   Bitv.iteri_true
     (fun i ->
       let blk_target, ibf, ib = get_block_elements i in
+      (* XXX
+         let lir = List.map (fun arg -> mk_ir true arg) args in
+         let iv = Iop (Rop op, lir) in
+         gm := add_aseq_in_gm blk_target !gm vaux iv Gluing;
+         (*List.iter (fun succ ->*)
+             (*gm := add_outputs_in_gm succ !gm (Regset.singleton vaux) Gluing) succs;*)*)
       commit_new_block blk_target
         (replace_original_occurence op args vaux ib)
         ibf)
     replace_sol
 
-let code_motion count_rep id2blk btl cand op args =
+let code_motion btl id2blk count_rep cand op args =
   let n_insert = get_predicate_cand cand N_Insert
   and x_insert = get_predicate_cand cand X_Insert in
   let ok_insert = not (Bitv.all_zeros n_insert && Bitv.all_zeros x_insert) in
   if ok_insert then (
     let vaux = r2pi () in
-    let inst = Bop (op, args, vaux, def_iinfo ()) in
+    cand.vaux <- Some vaux;
     debug "code_motion_gen() for n_insert\n";
-    code_motion_gen id2blk btl cand op args vaux inst n_insert true;
+    code_motion_gen btl id2blk cand op args vaux n_insert true;
     debug "code_motion_gen() for x_insert\n";
-    code_motion_gen id2blk btl cand op args vaux inst x_insert false
-      )
+    code_motion_gen btl id2blk cand op args vaux x_insert false)
 
 (** Apply the transformation based on previous analysis *)
 let rewrite_graph btl blk2id id2blk =
@@ -522,10 +541,44 @@ let rewrite_graph btl blk2id id2blk =
       match ckind with
       | CM (op, lrid) ->
           let args = get_lrid_ids lrid in
-          code_motion count_rep id2blk btl_lcm cand op args
+          code_motion btl_lcm id2blk count_rep cand op args
       | _ -> failwith "TODO: not yet supported")
     candidates;
   !btl_lcm
+
+let build_invariants btl entry gm id2blk =
+  let gm = ref gm in
+  Hashtbl.iter
+    (fun ckind cand ->
+      debug "invariants for candidate ";
+      print_cand ckind cand;
+      debug "\n";
+      match ckind with
+      | CM (op, lrid) -> (
+          match cand.vaux with
+          | Some vaux ->
+              let args = get_lrid_ids lrid in
+              let n_replace = get_predicate_cand cand N_Replace in
+              let n_isolated = get_predicate_cand cand N_Isolated in
+              let n_delayed = get_predicate_cand cand N_Delayed in
+              let not_delayed_nor_isolated =
+                Bitv.bw_and (Bitv.bw_not n_isolated) (Bitv.bw_not n_delayed)
+              in
+              let preservation_points =
+                Bitv.bw_or n_replace not_delayed_nor_isolated
+              in
+              Bitv.iteri_true
+                (fun i ->
+                  let blk_target = IM.find i id2blk in
+                  if not (P.( = ) blk_target entry) then
+                    let lir = List.map (fun arg -> mk_ir true arg) args in
+                    let iv = Iop (Rop op, lir) in
+                    gm := add_aseq_in_gm blk_target !gm vaux iv Gluing)
+                preservation_points
+          | None -> ())
+      | _ -> failwith "TODO: not yet supported")
+    candidates;
+  !gm
 
 let identify_blocks btl =
   let last_id = ref 0 in
@@ -541,68 +594,79 @@ let identify_blocks btl =
   (blk2id, id2blk)
 
 (** #Main *)
-let lazy_optim btl entry =
-  let gm = ref PTree.empty in
+let lazy_optim btl entry gm =
   (*Hashtbl.clear constants;*)
   Hashtbl.clear candidates;
-  (* TODO gourdinl add a real CompCert pass here *)
   (*let open StrengthRedExamples in*)
-  (*let f = example_motion_2 in*)
+  (*let (btl, entry) = example_motion in*)
   (*let (btl, entry), _ = renumber btl entry in*)
-  (*apply_over_function btl (tf_ibf_ib reset_visited_ib_rec);*)
   compute_surrounding_blocks btl entry;
-  (*debug_flag := true;*)
+  debug_flag := true;
   debug "Start debug SRproto...\n";
+  debug_flag := false;
   (*debug_flag := false;*)
+  debug_flag := true;
+  debug "Start detect_candidates...\n";
+  debug_flag := false;
   apply_over_function btl (tf_ibf_ib detect_candidates);
-  print_constants ();
-  print_candidates ();
+  (*print_constants ();*)
+  (*print_candidates ();*)
+  debug_flag := true;
+  debug "Start PTree.elements...\n";
+  debug_flag := false;
   let elts = PTree.elements btl in
+  debug_flag := true;
+  debug "Start identify_blocks...\n";
+  debug_flag := false;
   let blk2id, id2blk = identify_blocks btl in
-  let wl =
-    OrdPS.of_list (List.map (fun t -> fst t) elts)
-  in
-  let card = OrdPS.cardinal wl in
+  debug_flag := true;
+  debug "Start making elts map...\n";
+  debug_flag := false;
+  let keys = List.map (fun t -> fst t) elts in
+  debug_flag := true;
+  debug "Start making worklist...\n";
+  debug_flag := false;
+  let wl = plist2IS keys in
+  debug_flag := true;
+  debug "Start making cardinal...\n";
+  debug_flag := false;
+  let card = OrdIS.cardinal wl in
+  debug_flag := true;
+  debug "Start static_analysis...\n";
+  flush(stderr);
+  debug_flag := false;
   static_analysis btl blk2id wl card;
+  debug_flag := true;
+  debug "Start dataflow_analysis...\n";
+  debug_flag := false;
   dataflow_analysis btl blk2id wl card;
-  (*debug_flag := true;*)
-  print_predicates wl blk2id;
+  (*print_predicates wl blk2id;*)
   find_last_node elts;
   find_last_reg_btl elts;
+  debug_flag := true;
+  debug "Start rewrite_graph...\n";
+  debug_flag := false;
   let btl_lcm = rewrite_graph btl blk2id id2blk in
-  if (btl != btl_lcm) then (
-  debug "entry is %d\n" (p2i entry);
-  (*(p2i entry_sr);*)
-  debug "btl orig code\n";
-  print_btl_code stderr btl;
-  debug "trans code\n";
-  print_btl_code stderr btl_lcm);
+  debug_flag := true;
+  debug "Start build_invariants...\n";
+  debug_flag := false;
+  let gm = build_invariants btl entry gm id2blk in
+  if btl != btl_lcm then (
+    debug "entry is %d\n" (p2i entry);
+    (*(p2i entry_sr);*)
+    debug "btl orig code\n";
+    print_btl_code stderr btl;
+    debug "trans code\n";
+    print_btl_code stderr btl_lcm);
   (*debug_flag := false;*)
 
+  (btl_lcm, gm)
 
-  (*let open Registers in*)
-  (*let open BTL_Invariants in*)
-  (*let open Op in*)
-
-  (*
-  let lcm_test_inv =
-      { history = { aseq = []; outputs = Regset.empty };
-        glue = { aseq = [(i2p 5,
-                          Iop (Rop (Oshrimm (Z.of_sint 1)),
-                               [{ force_input = true; regof = (i2p 4)}]))];
-                 outputs = Regset.add (i2p 5) Regset.empty } } in
-
-  gm := PTree.set (i2p 3) lcm_test_inv !gm;
-  gm := PTree.set (i2p 8) lcm_test_inv !gm;
-     *)
-
-  btl_lcm, !gm
-
-let proto_test_manual btl entry =
+let proto_test_manual btl entry gm =
   match !Clflags.option_fsrproto with
-  | "none" | "" -> (btl, PTree.empty)
-  | "SR" -> (btl, PTree.empty)
+  | "none" | "" -> (btl, gm)
+  | "SR" -> (btl, gm)
   | "CM" ->
       is_SR := false;
-      lazy_optim btl entry
+      lazy_optim btl entry gm
   | xxx -> failwith (Printf.sprintf "unknown -srproto: %s" xxx)

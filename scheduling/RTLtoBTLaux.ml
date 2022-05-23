@@ -20,9 +20,9 @@ let get_join_points code entry =
     else (
       Bitv.set reached ipc true;
       let inst = pget pc code in
-      let succs = OrdPS.of_list (successors_instr inst) in
+      let succs = plist2IS (successors_instr inst) in
       traverse_succs succs)
-  and traverse_succs succs = OrdPS.iter (fun pc -> traverse pc) succs in
+  and traverse_succs succs = OrdIS.iter (fun pc -> traverse (i2p pc)) succs in
   traverse entry;
   reached_twice
 
@@ -46,11 +46,11 @@ let encaps_final code inst osucc split_critical_edges join_points =
   | BF _ ->
       let inst = ref inst in
       (if split_critical_edges then
-       let succs = OrdPS.of_list (successors_instr_btl !inst) in
-       OrdPS.iter
+       let succs = plist2IS (successors_instr_btl !inst) in
+       OrdIS.iter
          (fun succ ->
-           let nsucc = make_synth_node succ in
-           inst := change_final_successor_btl succ nsucc !inst)
+           let nsucc = make_synth_node (i2p succ) in
+           inst := change_final_successor_btl (i2p succ) nsucc !inst)
          succs);
       !inst
   | Bcond (cond, lr, BF (Bgoto ifso, iinfo1), Bnop None, iinfo2) ->
