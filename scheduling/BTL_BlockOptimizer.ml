@@ -382,7 +382,7 @@ let if_lift n ibf btl typing =
         match inst with
         | Bop (_, _, dest, _)
         | Bload (_, _, _, _, dest, _) -> Some dest
-        | Bstore (_, _, _, _, _) -> None
+        | Bnop _ | Bstore (_, _, _, _, _) -> None
         | _ -> failwith "if_lift: cannot get dest reg" in
       let get_args inst =
         match inst with 
@@ -394,6 +394,10 @@ let if_lift n ibf btl typing =
         | _ -> [] in
       let new_inst inst =
         match inst with
+        | Bnop None ->
+            Bnop None
+        | Bnop (Some _) ->
+            Bnop (Some (BTLcommonaux.def_iinfo ()))
         | Bop (op, args, dest, iinfo) ->
             Bop (op, args, dest, BTLcommonaux.def_iinfo ())
         | Bload (trap, chunk, addr, args, dest, iinfo) ->

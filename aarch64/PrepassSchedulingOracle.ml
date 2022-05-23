@@ -125,12 +125,23 @@ let build_constraints_and_resources (opweights : opweights) seqa btl ifliftopt =
       resources
   in
   let apply_constraints inst i =
-    let rec traverse_ibso ib i =
+    let rec ibso_input_regs ib i =
       match ib with
       | Bop (_, lr, _, _) | Bload (_, _, _, lr, _, _) ->
           lr
+      | Bstore (_, _, lr, src, _) ->
+          (src :: lr)
       | Bseq (ib1, ib2) ->
-          (traverse_ibso ib1 i @ traverse_ibso ib2 i)
+          (ibso_input_regs ib1 i @ ibso_input_regs ib2 i)
+      | _ -> [] in
+    let rec ibso_output_regs ib i =
+      match ib with
+      | Bop (op, lr, rd, _) ->
+          [(opweights.latency_of_op op (List.length lr)), rd]
+      | Bload (trap, chk, addr, lr, rd, _) ->
+          [(opweights.latency_of_load trap chk addr (List.length lr)), rd]
+      | Bseq (ib1, ib2) ->
+          (ibso_output_regs ib1 i @ ibso_output_regs ib2 i)
       | _ -> []
     in
     match inst with
@@ -155,12 +166,14 @@ let build_constraints_and_resources (opweights : opweights) seqa btl ifliftopt =
         add_output_mem i
     | Bcond (cond, lr, ibso, ibnot, _) ->
         set_branch i;
-        let ir = traverse_ibso ibso i in
+        let in_r = ibso_input_regs ibso i in
+        let out_r = ibso_output_regs ibso i in
         (match ifliftopt with
         | Ignore_Liveness -> add_input_mem_formality i
         | Move_Stores -> ()
         | _ -> add_input_mem i);
-        add_input_regs i (lr @ ir)
+        add_input_regs i (lr @ in_r);
+        List.iter (fun (lat, reg) -> add_output_reg i lat reg) out_r
     | BF (Bcall (signature, ef, lr, rd, _), _) ->
         set_branch i;
         (match ef with
