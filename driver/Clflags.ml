@@ -114,6 +114,7 @@ let option_fforward_moves = ref false
 let option_reg_renaming = ref true
 let option_if_lift = ref true
 let option_if_lift_pol = ref "movstores"
+let option_schedule_compense = ref true
 let option_fmove_loop_invariants = ref false
 let option_fnontrap_loads = ref true
 let option_all_loads_nontrap = ref false

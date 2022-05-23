@@ -359,7 +359,7 @@ let if_lift n ibf btl typing =
           else if e = a.(i) then Some i
           else index_of e a (i + 1) in
         index_of e a 0 in
-      let get_i = Array.mapi (fun i _ -> (get_some @@ (index_of i pr), get_some (index_of i pi))) bseq in
+      let get_i = Array.mapi (fun i _ -> (get_some @@ (index_of i pr), get_some @@ (index_of i pi))) bseq in
 
       (* searching for illegal moves *)
       let illegal_moves = ref IM.empty in
@@ -445,8 +445,24 @@ let if_lift n ibf btl typing =
           | [] -> () in
         iter_inst l;
         match !block with
-        | Some block ->
-          compense_blocks := IM.add (get_inumb false cond_inst) block !compense_blocks;
+        | Some b ->
+          (* reschedule block *)
+          let b = if !Clflags.option_schedule_compense then
+            let ibf = { entry = b; binfo = ibf.binfo } in
+            let bseq, olast = flatten_blk_basics ibf in
+            let seqa = Array.map (fun inst -> (inst, get_liveins inst)) bseq in
+            let live_regs_entry = get_live_regs_entry seqa ibf btl in
+            let refcount =
+              reference_counting seqa ibf.binfo.s_output_regs typing
+            in
+            match
+              schedule_sequence seqa btl live_regs_entry typing refcount Default
+            with
+            | Some positions ->
+                apply_schedule bseq olast positions
+            | None -> b
+          else b in
+          compense_blocks := IM.add (get_inumb false cond_inst) b !compense_blocks;
         | None -> (); 
       ) !illegal_moves;
 
@@ -466,7 +482,7 @@ let if_lift n ibf btl typing =
         | Bseq (ib1, ib2) ->
             Bseq (rebuild_iflifted ib1, rebuild_iflifted ib2)
         | _ -> ib in
-    
+   
       let ibf_iflifted = { entry = rebuild_iflifted ibf_iflifted.entry; binfo = ibf.binfo } in
 
       debug "Default schedule\n";

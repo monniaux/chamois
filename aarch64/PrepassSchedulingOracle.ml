@@ -70,6 +70,14 @@ let build_constraints_and_resources (opweights : opweights) seqa btl ifliftopt =
       List.iter (fun j -> add_constraint j i 0) !last_mem_reads;
       last_mem_write := Some i;
       last_mem_reads := [])
+  and add_output_mem_formality i =
+    if not (use_alias_analysis ()) then (
+      (* Write after write *)
+      (match !last_mem_write with None -> () | Some j -> add_constraint j i 0);
+      (* Write after read *)
+      List.iter (fun j -> add_constraint j i 0) !last_mem_reads;
+      last_mem_write := Some i;
+      last_mem_reads := [])
   and add_input_reg i reg =
     (* Read after write *)
     (match PTree.get reg !last_reg_write with
@@ -145,7 +153,7 @@ let build_constraints_and_resources (opweights : opweights) seqa btl ifliftopt =
     let rec ibso_output_mem ib i =
       match ib with
       | Bstore (_, _, _, _, _) ->
-          add_output_mem i
+          add_output_mem_formality i
       | Bseq (ib1, ib2) ->
           ibso_output_mem ib1 i;
           ibso_output_mem ib2 i
@@ -174,7 +182,6 @@ let build_constraints_and_resources (opweights : opweights) seqa btl ifliftopt =
     | Bcond (cond, lr, ibso, ibnot, _) ->
         (* useless to irreversible action here, branch is set at the same place *)
         set_branch i; 
-        ibso_output_mem ibso i;
         let in_r = ibso_input_regs ibso i in
         let out_r = ibso_output_regs ibso i in
         (match ifliftopt with
@@ -182,7 +189,8 @@ let build_constraints_and_resources (opweights : opweights) seqa btl ifliftopt =
         | Move_Stores -> ()
         | _ -> add_input_mem i);
         add_input_regs i (lr @ in_r);
-        List.iter (fun reg -> add_output_reg i 0 reg) out_r
+        List.iter (fun reg -> add_output_reg i 0 reg) out_r;
+        ibso_output_mem ibso i
     | BF (Bcall (signature, ef, lr, rd, _), _) ->
         set_branch i;
         (match ef with

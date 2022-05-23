@@ -230,8 +230,9 @@ Processing options:
                   Doesn't duplicate if the size of that header is strictly greater than n
   -fforward-moves   Forward moves after CSE
   -freg-renaming    Register renaming [on]
-  -fif-lift <policy>  Apply if-lifting scheduling. It moves certain instructions over conditions [movstores]
-                      (<policy>=movstores: moves stores, <policy>=passlive: stores are fixed)
+  -fif-lift <policy>    Apply if-lifting scheduling. It moves certain instructions over conditions [movstores]
+                        (<policy>=movstores: moves stores, <policy>=passlive: stores are fixed)
+  -fschedule-compense   Compensated blocks also get scheduled [on]
   -finline       Perform inlining of functions [on]
   -finline-functions-called-once Integrate functions only required by their
                  single caller [on]
@@ -469,6 +470,7 @@ let cmdline_actions =
   @ f_opt "reg-renaming" option_reg_renaming
   @ f_opt "if-lift" option_if_lift
   @ f_opt_str "if-lift" "movstores" option_if_lift option_if_lift_pol
+  @ f_opt "schedule-compense" option_schedule_compense
  (* Code generation options *)
   @ f_opt "profile-arcs" option_profile_arcs
   @ f_opt "branch-probabilities" option_fbranch_probabilities
