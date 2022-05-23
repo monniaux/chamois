@@ -23,7 +23,6 @@ let ros pp = function
   | Coq_inr s -> fprintf pp "\"%s\"" (extern_atom s)
 
 let print_succ pp s = fprintf pp "\tsucc %d\n" (P.to_int s)
-
 let print_pref pp pref = fprintf pp "%s" pref
 
 let rec print_iblock pp is_rec pref ib =
@@ -36,20 +35,17 @@ let rec print_iblock pp is_rec pref ib =
       fprintf pp "%d: Bnop\n" iinfo.inumb
   | Bop (op, args, res, iinfo) ->
       print_pref pp pref;
-      fprintf pp "%d: Bop: %a = %a\n" iinfo.inumb reg res
-        (PrintOp.print_operation reg)
+      fprintf pp "%d: Bop: %a = %a\n" iinfo.inumb reg res (print_operation reg)
         (op, args)
   | Bload (trap, chunk, addr, args, dst, iinfo) ->
       print_pref pp pref;
       fprintf pp "%d: Bload: %a = %s[%a]%a\n" iinfo.inumb reg dst
-        (name_of_chunk chunk)
-        (PrintOp.print_addressing reg)
-        (addr, args) print_trapping_mode trap
+        (name_of_chunk chunk) (print_addressing reg) (addr, args)
+        print_trapping_mode trap
   | Bstore (chunk, addr, args, src, iinfo) ->
       print_pref pp pref;
       fprintf pp "%d: Bstore: %s[%a] = %a\n" iinfo.inumb (name_of_chunk chunk)
-        (PrintOp.print_addressing reg)
-        (addr, args) reg src
+        (print_addressing reg) (addr, args) reg src
   | BF (Bcall (sg, fn, args, res, s), iinfo) ->
       print_pref pp pref;
       fprintf pp "%d: Bcall: %a = %a(%a)\n" iinfo.inumb reg res ros fn regs args;
@@ -66,8 +62,7 @@ let rec print_iblock pp is_rec pref ib =
   | Bcond (cond, args, ib1, ib2, iinfo) ->
       print_pref pp pref;
       fprintf pp "%d: Bcond: (%a) (prediction: %s)\n" iinfo.inumb
-        (PrintOp.print_condition reg)
-        (cond, args)
+        (print_condition reg) (cond, args)
         (match iinfo.opt_info with
         | None -> "none"
         | Some true -> "branch"
@@ -126,25 +121,78 @@ let print_ireg pp ir =
 
 let rec print_ireg_list pp = function
   | [] -> ()
-  | ir :: lir -> print_ireg pp ir; print_ireg_list pp lir
+  | ir :: lir ->
+      print_ireg pp ir;
+      print_ireg_list pp lir
 
 let print_rop pp (rop, args) =
   match rop with
   | Rop op -> fprintf pp "Rop [%a]" (print_operation reg) (op, args)
-  | Rload (trap, chk, addr) -> fprintf pp "Rload [%a, %s, %a]" print_trapping_mode trap (name_of_chunk chk) (print_addressing reg) (addr, args)
+  | Rload (trap, chk, addr) ->
+      fprintf pp "Rload [%a, %s, %a]" print_trapping_mode trap
+        (name_of_chunk chk) (print_addressing reg) (addr, args)
 
-let rec lir_to_lr = function
-  | [] -> []
-  | ir :: lir -> ir.regof :: lir_to_lr lir
+let rec lir_to_lr = function [] -> [] | ir :: lir -> ir.regof :: lir_to_lr lir
 
 let print_ival pp = function
   | Ireg ir -> fprintf pp "Ireg %a" print_ireg ir
-  | Iop (rop, args) -> fprintf pp "Iop [%a, %a]" print_ireg_list args print_rop (rop, lir_to_lr args)
+  | Iop (rop, args) ->
+      fprintf pp "Iop [%a, %a]" print_ireg_list args print_rop
+        (rop, lir_to_lr args)
+
+let rec lsval_length = function
+  | Snil _ -> 0
+  | Scons (_, lsv, _) -> 1 + lsval_length lsv
+
+let fake_args lsv = List.init (lsval_length lsv) (fun _ -> P.of_int 1)
+
+let rec print_sval pp = function
+  | Sinput (r, _) -> fprintf pp "Sinput (%d)" (P.to_int r)
+  | Sop (op, lsv, _) ->
+      fprintf pp "Sop (%a, %a)" (print_operation reg)
+        (op, fake_args lsv)
+        print_lsval lsv
+  | Sload (sm, trap, chk, addr, lsv, _) ->
+      fprintf pp "Sload (%a, %a, %s, %a, %a)" print_smem sm print_trapping_mode
+        trap (name_of_chunk chk) (print_addressing reg)
+        (addr, fake_args lsv)
+        print_lsval lsv
+
+and print_lsval pp = function
+  | Snil _ -> fprintf pp ""
+  | Scons (sv, lsv, _) ->
+      fprintf pp "Scons (%a, %a)" print_sval sv print_lsval lsv
+
+and print_smem pp = function
+  | Sinit _ -> fprintf pp "Sinit"
+  | Sstore (sm, chk, addr, lsv, src, _) ->
+      fprintf pp "Sstore (%a, %s, %a, %a, %a)" print_smem sm (name_of_chunk chk)
+        (print_addressing reg)
+        (addr, fake_args lsv)
+        print_lsval lsv print_sval src
+
+let print_sreg sreg =
+  List.iter
+    (fun (n, sv) -> debug "%d |-> %a\n" (P.to_int n) print_sval sv)
+    (PTree.elements sreg)
+
+let print_sregs sreg1 sreg2 =
+  debug "Symbolic regset n°1\n";
+  print_sreg sreg1;
+  debug "Symbolic regset n°2\n";
+  print_sreg sreg2
 
 let print_gluemap gm =
-  List.iter (fun (n, inv) ->
-      debug "Invariants for block %d\n" (P.to_int n);
-      debug "glue.aseq := [";
-      List.iter (fun (r, iv) -> debug "(%d, %a)" (P.to_int r) print_ival iv) inv.glue.aseq;
-      debug " ]\n";
-      debug "glue.outputs := "; print_regset inv.glue.outputs; debug"\n") (PTree.elements gm)
+  if !debug_flag then
+    List.iter
+      (fun (n, inv) ->
+        debug "Invariants for block %d\n" (P.to_int n);
+        debug "glue.aseq := [";
+        List.iter
+          (fun (r, iv) -> debug "(%d, %a)" (P.to_int r) print_ival iv)
+          inv.glue.aseq;
+        debug " ]\n";
+        debug "glue.outputs := ";
+        print_regset inv.glue.outputs;
+        debug "\n")
+      (PTree.elements gm)

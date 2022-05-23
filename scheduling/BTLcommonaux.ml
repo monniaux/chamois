@@ -170,6 +170,8 @@ let rec find_last_reg_btl = function
       traverse_list reg (get_regs_ib ibf.entry);
       find_last_reg_btl k
 
+let plist2IS l = OrdIS.of_list (List.map p2i l)
+
 (** Invariants map related functions *)
 
 let mk_ir _force_input _regof = { force_input = _force_input; regof = _regof }
