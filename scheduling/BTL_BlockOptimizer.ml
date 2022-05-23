@@ -335,11 +335,13 @@ let if_lift n ibf btl typing =
    *   liveness for outer blocks. Input mem for Bcond instructions are constrained
    *   with a latency of 0 *)
   let pos_ref = schedule_get_positions seqa btl ibf live_regs_entry typing Default in
-  let pos_iflifted = schedule_get_positions seqa btl ibf live_regs_entry typing Ignore_Liveness in
+  let pos_iflifted = schedule_get_positions seqa btl ibf live_regs_entry typing Move_Stores in
 
-  (*debug_flag := true;*)
+  debug_flag := true;
   let btl' = match pos_ref, pos_iflifted with
   | Some pr, Some pi ->
+
+      Array.iteri (fun i inst -> debug "%d: " i; print_btl_inst stderr inst) bseq;
 
       let ibf_ref = { entry = apply_schedule bseq olast pr; binfo = ibf.binfo } in
       let ibf_iflifted = { entry = apply_schedule bseq olast pi; binfo = ibf.binfo } in
@@ -377,13 +379,14 @@ let if_lift n ibf btl typing =
       let get_dest inst =
         match inst with
         | Bop (_, _, dest, _)
-        | Bload (_, _, _, _, dest, _) ->
-            dest
+        | Bload (_, _, _, _, dest, _) -> Some dest
+        | Bstore (_, _, _, _, _) -> None
         | _ -> failwith "if_lift: cannot get dest reg" in
       let get_args inst =
         match inst with 
         | Bop (_, args, _, _)
-        | Bload (_, _, _, args, _, _) ->
+        | Bload (_, _, _, args, _, _)
+        | Bstore (_, _, args, _, _) ->
             args
         | _ -> [] in
       let new_inst inst =
@@ -392,6 +395,8 @@ let if_lift n ibf btl typing =
             Bop (op, args, dest, BTLcommonaux.def_iinfo ())
         | Bload (trap, chunk, addr, args, dest, iinfo) ->
             Bload (trap, chunk, addr, args, dest, BTLcommonaux.def_iinfo ())
+        | Bstore (chunk, addr, args, src, iinfo) ->
+            Bstore (chunk, addr, args, src, BTLcommonaux.def_iinfo ())
         | _ -> failwith "if_lift: illegal move instruction type" in
 
       (* build compense blocks *)
@@ -405,14 +410,26 @@ let if_lift n ibf btl typing =
           | inst::n ->
               let dest = get_dest inst in
               let args = get_args inst in
-              if Regset.mem dest !used then
-                (used := Regset.remove dest !used;
-                block := (match !block with
-                | Some block ->
-                    Some (Bseq (new_inst inst, block))
-                | None ->
-                    Some (new_inst inst));
-                used := List.fold_left (fun m r -> Regset.add r m) !used args);
+              (match dest with
+              | Some dest ->
+                if Regset.mem dest !used then
+                  (debug "used: ";
+                  List.iter (fun e -> debug "%d, " (p2i e)) (Regset.elements !used);
+                  debug "\n";
+                  used := Regset.remove dest !used;
+                  block := (match !block with
+                  | Some block ->
+                      Some (Bseq (new_inst inst, block))
+                  | None ->
+                      Some (new_inst inst));
+                  used := List.fold_left (fun m r -> Regset.add r m) !used args)
+              (* Bstore case *)
+              | None ->
+                  block := (match !block with
+                  | Some block ->
+                      Some (Bseq (new_inst inst, block))
+                  | None ->
+                      Some (new_inst inst))); 
               iter_inst n
           | [] -> () in
         iter_inst l;
@@ -450,7 +467,7 @@ let if_lift n ibf btl typing =
   | _ ->
       debug "if_lift: no schedule applied\n";
       btl in
-  (*debug_flag := false;*)
+  debug_flag := false;
 
   btl'
 
@@ -517,10 +534,10 @@ let btl_block_oracles f =
   (* TODO do we really need this? If so, move it. *)
   find_last_reg_btl elts;
   let (btl_optim, fi), gm = do_schedule btl_dce f.fn_info gm elts in
-  (*debug_flag := true;*)
+  debug_flag := true;
   debug "BTL Optim Code:\n";
   print_btl_code stderr btl_optim;
   print_gluemap gm;
-  (*debug_flag := false;*)
+  debug_flag := false;
   let btl_nosynth = eliminate_synthetic_nodes btl_optim in
   ((btl_nosynth, fi), gm)

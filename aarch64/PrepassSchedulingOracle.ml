@@ -30,10 +30,8 @@ let build_constraints_and_resources (opweights : opweights) seqa btl ifliftopt =
   let last_reg_reads : int list PTree.t ref = ref PTree.empty
   and last_reg_write : (int * int) PTree.t ref = ref PTree.empty
   and last_mem_reads : int list ref = ref []
-  and last_mem_writes : int list ref = ref []
   and last_mem_write : int option ref = ref None
   and last_branch : int option ref = ref None
-  and writes_to_commit : int list ref = ref []
   and last_non_pipelined_op : int array =
     Array.make opweights.nr_non_pipelined_units (-1)
   and latency_constraints : latency_constraint list ref = ref [] in
@@ -61,28 +59,13 @@ let build_constraints_and_resources (opweights : opweights) seqa btl ifliftopt =
       (* Read after write *)
       (match !last_mem_write with None -> () | Some j -> add_constraint j i 0);
       last_mem_reads := i :: !last_mem_reads)
-  (* copied from Justus's weak-software-pipelining *)
-  and add_input_mem_bcond i =
-    (* Read after write *)
-    List.iter (fun j -> add_constraint j i 0) !writes_to_commit;
-    writes_to_commit := !last_mem_writes;
-    last_mem_writes := (match !last_mem_writes with
-    | [] -> []
-    | x::_ -> [x]);
-    last_mem_reads := (i :: !last_mem_reads)
   and add_output_mem i =
     if not (use_alias_analysis ()) then (
       (* Write after write *)
-      (match ifliftopt with
-      | Move_Stores ->
-          (match !last_mem_writes with | [] -> () | j::_ -> add_constraint j i 1)
-      | _ ->
-          (match !last_mem_write with None -> () | Some j -> add_constraint j i 1));
+      (match !last_mem_write with None -> () | Some j -> add_constraint j i 1);
       (* Write after read *)
       List.iter (fun j -> add_constraint j i 0) !last_mem_reads;
-      (match ifliftopt with
-      | Move_Stores -> last_mem_writes := (i :: !last_mem_writes)
-      | _ -> last_mem_write := Some i);
+      last_mem_write := Some i;
       last_mem_reads := [])
   and add_input_reg i reg =
     (* Read after write *)
@@ -173,7 +156,7 @@ let build_constraints_and_resources (opweights : opweights) seqa btl ifliftopt =
         traverse_ibso ibso i;
         (match ifliftopt with
         | Ignore_Liveness -> add_input_mem_formality i
-        | Move_Stores -> add_input_mem_bcond i
+        | Move_Stores -> ()
         | _ -> add_input_mem i);
         add_input_regs i lr
     | BF (Bcall (signature, ef, lr, rd, _), _) ->
