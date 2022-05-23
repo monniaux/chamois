@@ -142,7 +142,15 @@ let build_constraints_and_resources (opweights : opweights) seqa btl ifliftopt =
           [(opweights.latency_of_load trap chk addr (List.length lr)), rd]
       | Bseq (ib1, ib2) ->
           (ibso_output_regs ib1 i @ ibso_output_regs ib2 i)
-      | _ -> []
+      | _ -> [] in
+    let rec ibso_output_mem ib i =
+      match ib with
+      | Bstore (_, _, _, _, _) ->
+          add_output_mem i
+      | Bseq (ib1, ib2) ->
+          ibso_output_mem ib1 i;
+          ibso_output_mem ib2 i
+      | _ -> ()
     in
     match inst with
     | Bnop _ -> ()
@@ -165,7 +173,9 @@ let build_constraints_and_resources (opweights : opweights) seqa btl ifliftopt =
         add_input_reg i src;
         add_output_mem i
     | Bcond (cond, lr, ibso, ibnot, _) ->
-        set_branch i;
+        (* useless to irreversible action here, branch is set at the same place *)
+        set_branch i; 
+        ibso_output_mem ibso i;
         let in_r = ibso_input_regs ibso i in
         let out_r = ibso_output_regs ibso i in
         (match ifliftopt with
