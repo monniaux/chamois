@@ -15,12 +15,12 @@ open BTL_SyntheticNodesaux
 
 (** D_Safe transfer function
  * sols.(0) should be x_d_safe and sols.(1) should be n_d_safe *)
-let d_safe_tf btl blk2id succs_list cand pc bitvi sols =
+let d_safe_tf btl entry blk2id succs_list cand pc bitvi sols =
   debug "D_Safe analyzing %d\n" (p2i pc);
   let x_d_safe =
     let x_comp = Bitv.get (get_predicate_cand cand X_Comp) bitvi in
     if x_comp then x_comp
-    else if List.length succs_list = 0 then false
+    else if List.length succs_list = 0 || List.hd succs_list = entry then false
     else
       List.for_all
         (fun succ ->
@@ -43,7 +43,7 @@ let d_safe_tf btl blk2id succs_list cand pc bitvi sols =
 
 (** U_Safe transfer function
  * sols.(0) should be n_u_safe and sols.(1) should be x_u_safe *)
-let u_safe_tf btl blk2id preds_list cand pc bitvi sols =
+let u_safe_tf btl entry blk2id preds_list cand pc bitvi sols =
   debug "U_Safe analyzing %d\n" (p2i pc);
   let n_u_safe =
     if List.length preds_list = 0 then false
@@ -67,7 +67,7 @@ let u_safe_tf btl blk2id preds_list cand pc bitvi sols =
 
 (** Delayed transfer function
  * sols.(0) should be n_delayed and sols.(1) should be x_delayed *)
-let delayed_tf btl blk2id preds_list cand pc bitvi sols =
+let delayed_tf btl entry blk2id preds_list cand pc bitvi sols =
   debug "Delayed analyzing %d\n" (p2i pc);
   let n_delayed =
     let n_earliest = Bitv.get (get_predicate_cand cand N_Earliest) bitvi in
@@ -97,7 +97,7 @@ let delayed_tf btl blk2id preds_list cand pc bitvi sols =
 
 (** Isolated transfer function
  * sols.(0) should be x_isolated and sols.(1) should be n_isolated *)
-let isolated_tf btl blk2id succs_list cand pc bitvi sols =
+let isolated_tf btl entry blk2id succs_list cand pc bitvi sols =
   debug "Isolated analyzing %d\n" (p2i pc);
   let x_isolated =
     List.for_all
@@ -123,7 +123,7 @@ let isolated_tf btl blk2id succs_list cand pc bitvi sols =
 (** Main dataflow function: a unidirectionnal round-robin worklist based
  * dataflow algorithm taking a transfer function as parameter, and working on
  * a single candidate at a time *)
-let round_robin btl tf wl blk2id card predicates cand =
+let round_robin btl entry tf wl blk2id card predicates cand =
   (* The worklist is made from CFG nodes *)
   let wl = ref wl
   and visited = Bitv.create card false
@@ -154,7 +154,7 @@ let round_robin btl tf wl blk2id card predicates cand =
         let old_outs = Array.map (fun sol -> Bitv.get sol bitvi) sols in
         Array.iter (fun b -> debug "%b " b) old_outs;
         debug "\n";
-        let outs = tf btl blk2id alist cand pc bitvi sols in
+        let outs = tf btl entry blk2id alist cand pc bitvi sols in
         Array.iter (fun b -> debug "%b " b) outs;
         if
           Array.exists2 (fun a b -> a != b) outs old_outs
@@ -395,12 +395,15 @@ let compute_lcm_targets blk2id wl cand =
   set_predicate_cand cand x_replace X_Replace
 
 (** Main dataflow analysis *)
-let dataflow_analysis btl blk2id wl card =
+let dataflow_analysis btl entry blk2id wl card =
   Hashtbl.iter
     (fun ckind cand ->
+      debug "dataflow_analysis for candidate ";
+      print_cand ckind cand;
+      debug "\n";
       let dsafe_preds = [| X_D_Safe; N_D_Safe |] in
       let dsafe_sols =
-        round_robin btl d_safe_tf wl blk2id card dsafe_preds cand
+        round_robin btl entry d_safe_tf wl blk2id card dsafe_preds cand
       in
       Array.iteri
         (fun i p -> set_predicate_cand cand dsafe_sols.(i) p)
@@ -408,7 +411,7 @@ let dataflow_analysis btl blk2id wl card =
 
       let usafe_preds = [| N_U_Safe; X_U_Safe |] in
       let usafe_sols =
-        round_robin btl u_safe_tf wl blk2id card usafe_preds cand
+        round_robin btl entry u_safe_tf wl blk2id card usafe_preds cand
       in
       Array.iteri
         (fun i p -> set_predicate_cand cand usafe_sols.(i) p)
@@ -418,7 +421,7 @@ let dataflow_analysis btl blk2id wl card =
 
       let delayed_preds = [| N_Delayed; X_Delayed |] in
       let delayed_sols =
-        round_robin btl delayed_tf wl blk2id card delayed_preds cand
+        round_robin btl entry delayed_tf wl blk2id card delayed_preds cand
       in
       Array.iteri
         (fun i p -> set_predicate_cand cand delayed_sols.(i) p)
@@ -428,7 +431,7 @@ let dataflow_analysis btl blk2id wl card =
 
       let isolated_preds = [| X_Isolated; N_Isolated |] in
       let isolated_sols =
-        round_robin btl isolated_tf wl blk2id card isolated_preds cand
+        round_robin btl entry isolated_tf wl blk2id card isolated_preds cand
       in
       Array.iteri
         (fun i p -> set_predicate_cand cand isolated_sols.(i) p)
@@ -639,8 +642,8 @@ let lazy_optim btl entry gm =
   debug_flag := true;
   debug "Start dataflow_analysis...\n";
   debug_flag := false;
-  dataflow_analysis btl blk2id wl card;
-  (*print_predicates wl blk2id;*)
+  dataflow_analysis btl entry blk2id wl card;
+  print_predicates wl blk2id;
   find_last_node elts;
   find_last_reg_btl elts;
   debug_flag := true;
@@ -658,7 +661,7 @@ let lazy_optim btl entry gm =
     print_btl_code stderr btl;
     debug "trans code\n";
     print_btl_code stderr btl_lcm);
-  (*debug_flag := false;*)
+  debug_flag := false;
 
   (btl_lcm, gm)
 
