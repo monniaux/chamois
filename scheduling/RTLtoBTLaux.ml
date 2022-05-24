@@ -152,23 +152,35 @@ let rtl2btl (f : RTL.coq_function) =
    * 2. Synthetic nodes insertion
    * 3. Liveness analysis (in BTL_BlockOptimizer)
    * 4. Superblocks contruction TODO *)
-  let code = f.RTL.fn_code and entry = f.fn_entrypoint in
-  let join_points = get_join_points code entry
+  let rtl = f.RTL.fn_code and entry_trans = f.fn_entrypoint in
+  let join_points = get_join_points rtl entry_trans
   and typing = get_ok @@ RTLtyping.type_function f in
-  find_last_node (PTree.elements code);
+  find_last_node (PTree.elements rtl);
   (*debug_flag := true;*)
-  let btl, dm =
-    translate_function code entry join_points
+  let btl_trans, dm_trans =
+    translate_function rtl entry_trans join_points
       !Clflags.option_fbtl_basicblocks
       !Clflags.option_fbtl_elimcritedges
   in
-  debug "Entry %d\n" (p2i entry);
+  let (btl_ren, entry_ren), dm_ren = BTL_Renumber.renumber btl_trans entry_trans in
+  (*debug_flag := true;*)
+  debug "Entry trans %d\n" (p2i entry_trans);
+  debug "Entry ren %d\n" (p2i entry_ren);
   debug "RTL Code: ";
-  print_code code;
+  print_code rtl;
   debug "BTL Code:\n";
-  print_btl_code stderr btl;
-  debug "Dupmap:\n";
-  print_ptree print_pint dm;
+  print_btl_code stderr btl_ren;
+  debug "Dupmap trans:\n";
+  print_ptree print_pint dm_trans;
+  debug "Dupmap ren:\n";
+  print_ptree print_pint dm_ren;
+  let dm_merge = PTree.fold (fun nm old_pos new_pos ->
+      match PTree.get old_pos dm_trans with
+      | Some n -> PTree.set new_pos n nm
+      | None -> nm
+    ) dm_ren PTree.empty in
+  debug "Dupmap merge:\n";
+  print_ptree print_pint dm_ren;
   debug "\n";
   (*debug_flag := false;*)
-  (((btl, entry), mk_finfo typing PTree.empty), dm)
+  (((btl_ren, entry_ren), mk_finfo typing PTree.empty), dm_merge)
