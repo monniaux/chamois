@@ -49,9 +49,9 @@ let option_flooprotate = ref 0 (* rotate the innermost loops to have the conditi
 (* Scheduling *)
 let option_mtune = ref ""
 
-let option_fsrproto = ref "" (* TODO gourdinl *)
-let option_fbtl_basicblocks = ref false
-let option_fbtl_elimcritedges = ref false
+let option_fsrproto = ref "CM" (* TODO gourdinl *)
+let option_fbtl_basicblocks = ref true
+let option_fbtl_elimcritedges = ref true
                 
 let option_fprepass = ref true
 let option_fprepass_sched = ref "regpres"
