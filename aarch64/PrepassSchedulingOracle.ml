@@ -382,7 +382,7 @@ let schedule_sequence seqa btl (live_regs_entry : Registers.Regset.t)
               let si = solution.(i) and sj = solution.(j) in
               if si < sj then -1 else if si > sj then 1 else i - j)
             positions;
-          Some positions
+          Some (positions, solution.(nr_instructions))
   with Failure s ->
     Printf.printf "failure in prepass scheduling: %s\n" s;
     None

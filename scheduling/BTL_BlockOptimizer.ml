@@ -270,7 +270,7 @@ let schedule_blk n ibf btl typing =
     match
       schedule_sequence seqa btl live_regs_entry typing refcount Default
     with
-    | Some positions ->
+    | Some (positions, _) ->
         let new_ib = apply_schedule bseq olast positions in
         let new_ibf = mk_ibinfo new_ib ibf.binfo in
         PTree.set n new_ibf btl
@@ -342,12 +342,11 @@ let if_lift n ibf btl typing =
    * - impossible schedules (Ignore_Liveness), the scheduler is not constrained with register
    *   liveness for outer blocks. Input mem for Bcond instructions are constrained
    *   with a latency of 0 *)
-  let pos_ref = schedule_get_positions seqa btl ibf live_regs_entry typing Default in
-  let pos_iflifted = schedule_get_positions seqa btl ibf live_regs_entry typing move_pol in
+  let sched_ref = schedule_get_positions seqa btl ibf live_regs_entry typing Default in
+  let sched_iflifted = schedule_get_positions seqa btl ibf live_regs_entry typing move_pol in
 
-  (*debug_flag := true;*)
-  let btl' = match pos_ref, pos_iflifted with
-  | Some pr, Some pi ->
+  let btl' = match sched_ref, sched_iflifted with
+  | Some (pr, sr), Some (pi, si) ->
 
       let ibf_ref = { entry = apply_schedule bseq olast pr; binfo = ibf.binfo } in
       let ibf_iflifted = { entry = apply_schedule bseq olast pi; binfo = ibf.binfo } in
@@ -380,8 +379,6 @@ let if_lift n ibf btl typing =
         | _ -> ()
       ) bseq;
 
-      (*IM.iter (fun k e -> debug "%d:\n" k; List.iter (print_btl_inst stderr) e) !illegal_moves;*)
-
       let get_dest inst =
         match inst with
         | Bop (_, _, dest, _)
@@ -411,40 +408,28 @@ let if_lift n ibf btl typing =
         | _ -> failwith "if_lift: illegal move instruction type" in
 
       (* build compense blocks *)
-      let compense_blocks = ref IM.empty in
-      IM.iter (fun n l ->
+      let compense_blocks = IM.fold (fun n l compense_blocks ->
+        let next_block block inst =
+          match block with
+          | Some block ->
+              Some (Bseq (new_inst inst, block))
+          | None ->
+              Some (new_inst inst) in
         let cond_inst, liveins = seqa.(n) in
-        let used = ref (Regset.fold (fun r m -> Regset.add r m) liveins Regset.empty) in
-        let block = ref None in
-        let rec iter_inst l =
-          match l with
-          | inst::n ->
-              let dest = get_dest inst in
-              let args = get_args inst in
-              (match dest with
-              | Some dest ->
-                if Regset.mem dest !used then
-                  (used := Regset.remove dest !used;
-                  block := (match !block with
-                  | Some block ->
-                      Some (Bseq (new_inst inst, block))
-                  | None ->
-                      Some (new_inst inst));
-                  used := List.fold_left (fun m r -> Regset.add r m) !used args)
-              (* Bstore case *)
-              | None ->
-                  block := (match !block with
-                  | Some block ->
-                      Some (Bseq (new_inst inst, block))
-                  | None ->
-                      Some (new_inst inst));
-                  used := List.fold_left (fun m r -> Regset.add r m) !used args);
-              debug "used:\n";
-              List.iter (fun n -> debug "%d, " (p2i n)) (Regset.elements !used);
-              iter_inst n
-          | [] -> () in
-        iter_inst l;
-        match !block with
+        let used, block = List.fold_left (fun (used, block) inst ->
+          let dest = get_dest inst in
+          let args = get_args inst in
+          match dest with
+          | Some dest ->
+              if Regset.mem dest used then
+                List.fold_left (fun m r -> Regset.add r m) (Regset.remove dest used) args,
+                next_block block inst
+              else
+                used, block
+          | None ->
+              List.fold_left (fun m r -> Regset.add r m) used args, next_block block inst)
+          (Regset.fold (fun r m -> Regset.add r m) liveins Regset.empty, None) l in
+        match block with
         | Some b ->
           (* reschedule block *)
           let b = if !Clflags.option_schedule_compense then
@@ -458,13 +443,20 @@ let if_lift n ibf btl typing =
             match
               schedule_sequence seqa btl live_regs_entry typing refcount Default
             with
-            | Some positions ->
+            | Some (positions, _) ->
                 apply_schedule bseq olast positions
             | None -> b
           else b in
-          compense_blocks := IM.add (get_inumb false cond_inst) b !compense_blocks;
-        | None -> (); 
-      ) !illegal_moves;
+          IM.add (get_inumb false cond_inst) b compense_blocks
+        | None -> compense_blocks 
+      ) !illegal_moves IM.empty in
+
+      debug_flag := true;
+      if (IM.cardinal compense_blocks > 0) then
+      (debug "default schedule makespan: %d\n" sr;
+      debug " iflift schedule makespan: %d\n" si);
+      IM.iter (fun i b -> debug "block %d:" i; print_btl_block stderr { entry = b; binfo = ibf.binfo } n) compense_blocks;
+      debug_flag := false;
 
       let rec insert_last add code =
         match code with
@@ -475,7 +467,7 @@ let if_lift n ibf btl typing =
       let rec rebuild_iflifted ib =
         match ib with
         | Bcond (cond, args, ifso, ifnot, iinfo) ->
-            (match IM.find_opt iinfo.inumb !compense_blocks with
+            (match IM.find_opt iinfo.inumb compense_blocks with
             | Some block -> 
                 Bcond (cond, args, (insert_last ifso block), ifnot, iinfo)
             | None -> ib)
@@ -485,16 +477,17 @@ let if_lift n ibf btl typing =
    
       let ibf_iflifted = { entry = rebuild_iflifted ibf_iflifted.entry; binfo = ibf.binfo } in
 
+      (*debug_flag := true;*)
       debug "Default schedule\n";
       print_btl_block stderr ibf_ref n;
       debug "Ignore_Liveness schedule\n";
       print_btl_block stderr ibf_iflifted n;
+      (*debug_flag := false;*)
 
       PTree.set n ibf_iflifted btl
   | _ ->
       debug "if_lift: no schedule applied\n";
       btl in
-  (*debug_flag := false;*)
 
   btl'
 
