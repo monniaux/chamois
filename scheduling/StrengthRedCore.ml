@@ -65,7 +65,6 @@ type cand_kind = SR of operation * rid list | CM of operation * rid list
 type cand_t = {
   mutable lhs_s : OrdIS.t;
   state : lcm_predicates;
-  mutable insertion_points : (int * int) IM.t;
   mutable vaux : P.t option
 }
 (** A candidate is a struct with
@@ -83,13 +82,18 @@ let constants : (P.t, operation) Hashtbl.t = Hashtbl.create 100
 (** Maps candidates kind to candidate type (cand_t) *)
 let candidates : (cand_kind, cand_t) Hashtbl.t = Hashtbl.create 100
 
+let lcm_op_filter = function
+  | Ocmp _
+  | Omove -> false
+  | _ -> true
+
 let is_SR = ref true
 
 let is_SR_candidate = function CM (_, _) -> false | SR (_, _) -> true
 
 (** Default predicate value *)
 let default_predicate_value = function
-  | Transp | N_D_Safe | X_U_Safe | X_Delayed | N_Isolated | X_Isolated -> true
+  | Transp | N_Isolated | X_Isolated -> true
   | _ -> false
 
 (** Is the predicate requiring a forward analysis? *)
@@ -133,7 +137,7 @@ let mk_extd_bb_predicates card =
  * values *)
 let mk_cand pc =
   let pset = OrdIS.empty in
-  { lhs_s = OrdIS.add pc pset; state = mk_def_df_predicates (); insertion_points = IM.empty; vaux = None }
+  { lhs_s = OrdIS.add pc pset; state = mk_def_df_predicates (); vaux = None }
 
 (** This checks if node pc is in the candidate lhs set.
  * It corresponds to the "Used" predicate in analysis. *)
