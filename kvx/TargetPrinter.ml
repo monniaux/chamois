@@ -737,7 +737,7 @@ module Target (*: TARGET*) =
       | Pfmaxw (rd, rs1, rs2) ->
          fprintf oc "	fmaxw	%a = %a, %a\n" ireg rd ireg rs1 ireg rs2
       | Pfinvw (rd, rs1) ->
-         fprintf oc "	finvw	%a = %a\n" ireg rd ireg rs1
+         fprintf oc "	frecw	%a = %a\n" ireg rd ireg rs1
 
       | Pabdw (rd, rs1, rs2) ->
          fprintf oc "	abdw	%a = %a, %a\n" ireg rd ireg rs1 ireg rs2
