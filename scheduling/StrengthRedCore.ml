@@ -11,8 +11,8 @@ open PrintOp
 
 module IM = Map.Make (Int)
 
-type rid = P.t * bool
-(** Type of register id, the boolean is true when the register value is constant throughout the function. *)
+type rid = (P.t * bool)
+(** Type of register id, the snd argument is true when the register is a constant *)
 
 type lcm_predicates = {
   mutable transp : Bitv.t option;
@@ -58,38 +58,44 @@ type lcm_predicate_t =
   | N_Replace
   | X_Replace
 
-type cand_kind = SR of operation * rid list | CM of operation * rid list
+type cand_kind = SR of operation * rid list | CMop of operation * P.t list
 
 (** Kind of candidates for CM/SR (only multiplication with two operands for now) *)
 
 type cand_t = {
   mutable lhs_s : OrdIS.t;
   state : lcm_predicates;
-  mutable vaux : P.t option
+  mutable vaux : P.t option;
+  memdep : bool
 }
 (** A candidate is a struct with
  * - the bitvector predicates in [state]
- * - a set of nodes where the operation occurs in [lhs_s] *)
+ * - a set of nodes where the operation occurs in [lhs_s]
+ * - a dedicated auxialiary variable to insert and replace the instruction
+ * - a boolean indicating if the candidate depends on memory *)
 
+(* TODO not used for now
 type extd_bb_predicates = { mutable entries : Bitv.t; mutable exits : Bitv.t }
 (** A type to represent predicates on extended basic blocks *)
+   *)
 
 (** #Tools for managing variables and predicates *)
 
+(* TODO not used for now
 (** Maps rid/Const type to immediate constant operation *)
 let constants : (P.t, operation) Hashtbl.t = Hashtbl.create 100
+*)
 
 (** Maps candidates kind to candidate type (cand_t) *)
 let candidates : (cand_kind, cand_t) Hashtbl.t = Hashtbl.create 100
 
 let lcm_op_filter = function
-  | Ocmp _
   | Omove -> false
   | _ -> true
 
 let is_SR = ref true
 
-let is_SR_candidate = function CM (_, _) -> false | SR (_, _) -> true
+let is_SR_candidate = function SR (_, _) -> true | _ -> false
 
 (** Default predicate value *)
 let default_predicate_value = function
@@ -101,10 +107,12 @@ let is_fwd_predicate = function
   | N_D_Safe | X_D_Safe | N_Isolated | X_Isolated -> false
   | _ -> true
 
+(* TODO not used
 (** Simply extract the id of a variable or constant *)
 let rec get_lrid_ids = function
   | rid :: lrid -> fst rid :: get_lrid_ids lrid
   | [] -> []
+*)
 
 (** At the beginning, every predicate option is set to None *)
 let mk_def_df_predicates () =
@@ -130,14 +138,16 @@ let mk_def_df_predicates () =
     x_replace = None;
   }
 
+(* TODO not used
 let mk_extd_bb_predicates card =
   { entries = Bitv.create card false; exits = Bitv.create card false }
+*)
 
 (** Initialize a new candidate appearing at node [pc] with default predicate
  * values *)
-let mk_cand pc =
+let mk_cand pc _memdep =
   let pset = OrdIS.empty in
-  { lhs_s = OrdIS.add pc pset; state = mk_def_df_predicates (); vaux = None }
+  { lhs_s = OrdIS.add pc pset; state = mk_def_df_predicates (); vaux = None; memdep = _memdep }
 
 (** This checks if node pc is in the candidate lhs set.
  * It corresponds to the "Used" predicate in analysis. *)
@@ -192,6 +202,7 @@ let print_ordiset pp iset =
   if !debug_flag then
     OrdIS.iter (fun i -> fprintf pp "%d " i) iset
 
+(*
 let print_rid pp rid =
   let p = fst rid in
   if snd rid then fprintf pp "Const %d" (p2i p) else fprintf pp "Var %d" (p2i p)
@@ -202,19 +213,24 @@ let rec print_lrid pp = function
       fprintf pp " * ";
       print_lrid pp lrid
   | [] -> ()
+*)
+
+let rec print_plist pp = function
+  | p :: l -> fprintf pp "%d * " (p2i p); print_plist pp l
+  | [] -> ()
 
 let print_ckind pp = function
   | SR (_, _) -> fprintf pp "SR"
-  | CM (_, _) -> fprintf pp "CM"
+  | CMop (_, _) -> fprintf pp "CMop"
 
 let print_cand ckind cand =
   if !debug_flag then
     match ckind with
-    | SR (op, lrid) | CM (op, lrid) ->
-        let lr = get_lrid_ids lrid in
-        debug "[%a] %a (n=[%a], %a) / " print_ckind ckind
+    | CMop (op, args) ->
+        debug "[%a] %a (n=[%a], %a, memdep=%b) / " print_ckind ckind
           (print_operation PrintRTL.reg)
-          (op, lr) print_ordiset cand.lhs_s print_lrid lrid
+          (op, args) print_ordiset cand.lhs_s print_plist args cand.memdep
+    | _ -> failwith "print_cand: not supported yet"
 
 let print_predicates wl blk2id =
   if !debug_flag then
@@ -261,9 +277,11 @@ let print_predicates wl blk2id =
           wl)
       candidates
 
+(* TODO not used
 let print_constants () =
   if !debug_flag then
     Hashtbl.iter (fun dst _ -> debug "Constant dst=%d \n" (p2i dst)) constants
+*)
 
 let print_candidates () =
   if !debug_flag then
@@ -273,6 +291,7 @@ let print_candidates () =
         debug "\n")
       candidates
 
+(* TODO not used
 let print_extd_blocks_predicates ebb_predicates =
   if !debug_flag then (
     debug "Entries are [";
@@ -280,3 +299,4 @@ let print_extd_blocks_predicates ebb_predicates =
     debug "]\nExits are [";
     Bitv.iteri_true (fun i -> debug "%d; " (i + 1)) ebb_predicates.exits;
     debug "]\n")
+   *)

@@ -15,12 +15,12 @@ open BTL_SyntheticNodesaux
 
 (** D_Safe transfer function
  * sols.(0) should be x_d_safe and sols.(1) should be n_d_safe *)
-let d_safe_tf fake_end blk2id succs_list cand pc bitvi sols =
+let d_safe_tf entry blk2id succs_list cand pc bitvi sols =
   debug "D_Safe analyzing %d\n" (p2i pc);
   let x_d_safe =
     let x_comp = Bitv.get (get_predicate_cand cand X_Comp) bitvi in
     if x_comp then x_comp
-    else if List.length succs_list = 0 || Option.equal P.eq (Some pc) fake_end then false
+    else if List.length succs_list = 0 || (* XXX Option.equal P.eq (Some pc) fake_end *) List.exists (P.(=) entry) succs_list then false
     else
       List.for_all
         (fun succ ->
@@ -43,7 +43,7 @@ let d_safe_tf fake_end blk2id succs_list cand pc bitvi sols =
 
 (** U_Safe transfer function
  * sols.(0) should be n_u_safe and sols.(1) should be x_u_safe *)
-let u_safe_tf fake_end blk2id preds_list cand pc bitvi sols =
+let u_safe_tf entry blk2id preds_list cand pc bitvi sols =
   debug "U_Safe analyzing %d\n" (p2i pc);
   let n_u_safe =
     if List.length preds_list = 0 then false
@@ -67,7 +67,7 @@ let u_safe_tf fake_end blk2id preds_list cand pc bitvi sols =
 
 (** Delayed transfer function
  * sols.(0) should be n_delayed and sols.(1) should be x_delayed *)
-let delayed_tf fake_end blk2id preds_list cand pc bitvi sols =
+let delayed_tf entry blk2id preds_list cand pc bitvi sols =
   debug "Delayed analyzing %d\n" (p2i pc);
   let n_delayed =
     let n_earliest = Bitv.get (get_predicate_cand cand N_Earliest) bitvi in
@@ -97,7 +97,7 @@ let delayed_tf fake_end blk2id preds_list cand pc bitvi sols =
 
 (** Isolated transfer function
  * sols.(0) should be x_isolated and sols.(1) should be n_isolated *)
-let isolated_tf fake_end blk2id succs_list cand pc bitvi sols =
+let isolated_tf entry blk2id succs_list cand pc bitvi sols =
   debug "Isolated analyzing %d\n" (p2i pc);
   let x_isolated =
     List.for_all
@@ -123,7 +123,7 @@ let isolated_tf fake_end blk2id succs_list cand pc bitvi sols =
 (** Main dataflow function: a unidirectionnal round-robin worklist based
  * dataflow algorithm taking a transfer function as parameter, and working on
  * a single candidate at a time *)
-let round_robin btl fake_end tf wl blk2id card predicates cand =
+let round_robin btl entry tf wl blk2id card predicates cand =
   (* The worklist is made from CFG nodes *)
   let wl = ref wl
   and visited = Bitv.create card false
@@ -154,7 +154,7 @@ let round_robin btl fake_end tf wl blk2id card predicates cand =
         let old_outs = Array.map (fun sol -> Bitv.get sol bitvi) sols in
         Array.iter (fun b -> debug "%b " b) old_outs;
         debug "\n";
-        let outs = tf fake_end blk2id alist cand pc bitvi sols in
+        let outs = tf entry blk2id alist cand pc bitvi sols in
         Array.iter (fun b -> debug "%b " b) outs;
         if
           Array.exists2 (fun a b -> a != b) outs old_outs
@@ -175,19 +175,12 @@ let round_robin btl fake_end tf wl blk2id card predicates cand =
   sols
 
 let build_cand op args =
-  let lrid =
-    List.map
-      (fun r ->
-        let is_const = Option.is_some (Hashtbl.find_opt constants r) in
-        (r, is_const))
-      args
-  in
-  CM (op, lrid)
+  CMop (op, args)
 
-let insert_cand cand pc =
+let insert_cand cand pc memdep =
   let ipc = p2i pc in
   match Hashtbl.find_opt candidates cand with
-  | None -> Hashtbl.add candidates cand (mk_cand ipc)
+  | None -> Hashtbl.add candidates cand (mk_cand ipc memdep)
   | Some old_cand -> old_cand.lhs_s <- OrdIS.add ipc old_cand.lhs_s
 
 (** Detect candidates (transfer function to be used with apply_over_function) *)
@@ -195,15 +188,15 @@ let rec detect_candidates pc = function
   | Bop (op, args, dst, _) ->
       if lcm_op_filter op then
         let cand = build_cand op args in
-        insert_cand cand pc
+        insert_cand cand pc (op_depends_on_memory op)
   | Bseq (ib1, ib2) | Bcond (_, _, ib1, ib2, _) ->
       detect_candidates pc ib1;
       detect_candidates pc ib2
   | _ -> ()
 
-let traverse_ib_and_match_cand op args offset border first_smash tf ib =
-  let is_smashing dst args = List.exists (P.( = ) dst) args
-  and inc_offset () = offset := !offset + 1
+let traverse_ib_and_match_cand op args cand offset border first_smash tf ib =
+  let inc_offset () = offset := !offset + 1
+  and is_smashing dst _memdep = (cand.memdep && _memdep) || List.exists (P.( = ) dst) args
   and update_smashing () =
     border := !offset;
     if !first_smash = 0 then first_smash := !offset;
@@ -213,22 +206,24 @@ let traverse_ib_and_match_cand op args offset border first_smash tf ib =
     inc_offset ();
     match ib with
     | Bop (op', args', dst, _) ->
-        if is_smashing dst args then update_smashing ();
+        if is_smashing dst false then update_smashing ();
         if op = op' && args = args' then
           if !offset <= !first_smash || !border = 0 then
             tf (Some true)
           else if !border != 0 && !offset > !border then
             tf (Some false)
     | BF (Bcall (_, _, _, dst, _), _) ->
-        if is_smashing dst args then update_smashing ()
+        if is_smashing dst true then update_smashing ()
     | BF (Bbuiltin (_, _, bdst, _), _) ->
         if
           List.exists
-            (fun dst -> is_smashing dst args)
+            (fun dst -> is_smashing dst true)
             (AST.params_of_builtin_res bdst)
         then update_smashing ()
     | Bload (_, _, _, _, dst, _) ->
-        if is_smashing dst args then update_smashing ()
+        if is_smashing dst false then update_smashing ()
+    | Bstore (_, _, _, _, _) ->
+        if cand.memdep then update_smashing ()
     | Bseq (ib1, ib2) | Bcond (_, _, ib1, ib2, _) ->
         find_exit_part_border ib1;
         find_exit_part_border ib2
@@ -247,7 +242,7 @@ let static_predicates_for_cand op args cand blk2id pc ib =
     | Some false -> Bitv.set x_comp_bv blkid true
     | None -> Bitv.set transp_bv blkid false; Bitv.set x_comp_bv blkid false
   in
-  traverse_ib_and_match_cand op args offset border first_smash tf ib
+  traverse_ib_and_match_cand op args cand offset border first_smash tf ib
 
 let initialize_static_predicates card cand =
   let transp = Bitv.create card (default_predicate_value Transp)
@@ -267,7 +262,7 @@ let initialize_static_predicates card cand =
 
 (* TODO move *)
 let extract_candidate_data = function
-  | CM (op, lrid) -> (op, get_lrid_ids lrid)
+  | CMop (op, args) -> (op, args)
   | _ -> failwith "TODO: not yet supported"
 
 (* TODO rename this to explain insertion points *)
@@ -450,7 +445,7 @@ let rec replace_original_occurence op args vaux ib =
       Bseq (ib1', ib2')
   | _ -> ib
 
-let compute_insertion_points op args ib is_entry =
+let compute_insertion_points op args cand ib is_entry =
   let offset = ref 0 and border = ref 0 and first_smash = ref 0
   and insertion_point_N = ref 0
   and insertion_point_X = ref 0 in
@@ -459,7 +454,7 @@ let compute_insertion_points op args ib is_entry =
       if !insertion_point_N = 0 then insertion_point_N := !offset
     | Some false -> insertion_point_X := !offset
     | None -> () in
-  traverse_ib_and_match_cand op args offset border first_smash tf ib;
+  traverse_ib_and_match_cand op args cand offset border first_smash tf ib;
   if !insertion_point_N = 0 then
     if !first_smash > 0 then insertion_point_N := !first_smash
     else insertion_point_N := !offset;
@@ -468,7 +463,7 @@ let compute_insertion_points op args ib is_entry =
     else insertion_point_X := !offset;
   if is_entry then !insertion_point_N else !insertion_point_X
 
-let code_motion_gen btl id2blk cand op args vaux predicate is_entry =
+let code_motion_gen btl id2blk op args cand vaux predicate is_entry =
   let get_block_elements i =
     let blk_target = IM.find i id2blk in
     let ibf = pget blk_target !btl in
@@ -483,7 +478,7 @@ let code_motion_gen btl id2blk cand op args vaux predicate is_entry =
   Bitv.iteri_true
     (fun i ->
       let blk_target, ibf, ib = get_block_elements i and offset = ref 0 in
-      let insertion_point = compute_insertion_points op args ib is_entry in
+      let insertion_point = compute_insertion_points op args cand ib is_entry in
       debug
         "code_motion_gen: i is %d, blk_target is %d, insertion_point is %d\n" i
         (p2i blk_target) insertion_point;
@@ -508,7 +503,7 @@ let code_motion_gen btl id2blk cand op args vaux predicate is_entry =
         ibf)
     replace_sol
 
-let code_motion btl id2blk count_rep cand op args =
+let code_motion btl id2blk count_rep op args cand =
   let n_insert = get_predicate_cand cand N_Insert
   and x_insert = get_predicate_cand cand X_Insert in
   let ok_insert = not (Bitv.all_zeros n_insert && Bitv.all_zeros x_insert) in
@@ -516,9 +511,9 @@ let code_motion btl id2blk count_rep cand op args =
     let vaux = r2pi () in
     cand.vaux <- Some vaux;
     debug "code_motion_gen() for n_insert\n";
-    code_motion_gen btl id2blk cand op args vaux n_insert true;
+    code_motion_gen btl id2blk op args cand vaux n_insert true;
     debug "code_motion_gen() for x_insert\n";
-    code_motion_gen btl id2blk cand op args vaux x_insert false)
+    code_motion_gen btl id2blk op args cand vaux x_insert false)
 
 (** Apply the transformation based on previous analysis *)
 let rewrite_graph btl blk2id id2blk =
@@ -531,9 +526,8 @@ let rewrite_graph btl blk2id id2blk =
       print_cand ckind cand;
       debug "\n";
       match ckind with
-      | CM (op, lrid) ->
-          let args = get_lrid_ids lrid in
-          code_motion btl_lcm id2blk count_rep cand op args
+      | CMop (op, args) ->
+          code_motion btl_lcm id2blk count_rep op args cand
       | _ -> failwith "TODO: not yet supported")
     candidates;
   !btl_lcm
@@ -546,10 +540,9 @@ let build_invariants btl entry gm id2blk =
       print_cand ckind cand;
       debug "\n";
       match ckind with
-      | CM (op, lrid) -> (
+      | CMop (op, args) -> (
           match cand.vaux with
           | Some vaux ->
-              let args = get_lrid_ids lrid in
               let n_replace = get_predicate_cand cand N_Replace in
               let n_isolated = get_predicate_cand cand N_Isolated in
               let n_delayed = get_predicate_cand cand N_Delayed in
@@ -632,10 +625,12 @@ let lazy_optim btl entry gm =
   debug "Start dataflow_analysis...\n";
   flush stderr;
   debug_flag := false;
-  let exists_real_end = List.exists (fun (_,ibf) -> List.length ibf.binfo.successors = 0) (PTree.elements btl) in
-  let fake_end = if not exists_real_end && card > 0 then Some (i2p (OrdIS.min_elt wl)) else None in
-  dataflow_analysis btl fake_end blk2id wl card;
+  (*let exists_real_end = List.exists (fun (_,ibf) -> List.length ibf.binfo.successors = 0) (PTree.elements btl) in*)
+  (*let fake_end = if not exists_real_end && card > 0 then Some (i2p (OrdIS.min_elt wl)) else None in*)
+  dataflow_analysis btl entry blk2id wl card;
+  (*debug_flag := true;*)
   print_predicates wl blk2id;
+  (*debug_flag := false;*)
   find_last_node elts;
   find_last_reg_btl elts;
   debug_flag := true;
