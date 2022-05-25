@@ -451,12 +451,12 @@ let if_lift n ibf btl typing =
         | None -> compense_blocks 
       ) !illegal_moves IM.empty in
 
-      debug_flag := true;
+      (*debug_flag := true;*)
       if (IM.cardinal compense_blocks > 0) then
       (debug "default schedule makespan: %d\n" sr;
       debug " iflift schedule makespan: %d\n" si);
       IM.iter (fun i b -> debug "block %d:" i; print_btl_block stderr { entry = b; binfo = ibf.binfo } n) compense_blocks;
-      debug_flag := false;
+      (*debug_flag := false;*)
 
       let rec insert_last add code =
         match code with
