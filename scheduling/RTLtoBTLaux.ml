@@ -26,20 +26,18 @@ let get_join_points code entry =
   traverse entry;
   reached_twice
 
+let make_synth_node code split_critical_edges join_points succ =
+  if split_critical_edges && Bitv.get join_points (p2id succ) then (
+    let nsucc = n2pi () and ib_synth = BF (Bgoto succ, def_iinfo ()) in
+    let ibf_synth = mk_ibinfo ib_synth (def_binfo ()) in
+    code := PTree.set nsucc ibf_synth !code;
+    nsucc)
+  else succ
+
 let encaps_final code inst osucc split_critical_edges join_points =
-  let make_synth_node succ =
-    if split_critical_edges && Bitv.get join_points (p2id succ) then (
-      let nsucc = n2pi () and ib_synth = BF (Bgoto succ, def_iinfo ()) in
-      print_btl_inst stderr inst;
-      debug "inserting SN at %d with succ %d\n" (p2i nsucc) (p2i succ);
-      let ibf_synth = mk_ibinfo ib_synth (def_binfo ()) in
-      code := PTree.set nsucc ibf_synth !code;
-      nsucc)
-    else succ
-  in
   let encaps_final_aux inst =
     let succ = get_some @@ osucc in
-    let nsucc = make_synth_node succ in
+    let nsucc = make_synth_node code split_critical_edges join_points succ in
     Bseq (inst, BF (Bgoto nsucc, def_iinfo ()))
   in
   match inst with
@@ -49,12 +47,14 @@ let encaps_final code inst osucc split_critical_edges join_points =
        let succs = plist2IS (successors_instr_btl !inst) in
        OrdIS.iter
          (fun succ ->
-           let nsucc = make_synth_node (i2p succ) in
+           let nsucc =
+             make_synth_node code split_critical_edges join_points (i2p succ)
+           in
            inst := change_final_successor_btl (i2p succ) nsucc !inst)
          succs);
       !inst
   | Bcond (cond, lr, BF (Bgoto ifso, iinfo1), Bnop None, iinfo2) ->
-      let nsucc = make_synth_node ifso in
+      let nsucc = make_synth_node code split_critical_edges join_points ifso in
       let inst =
         Bcond (cond, lr, BF (Bgoto nsucc, iinfo1), Bnop None, iinfo2)
       in
@@ -144,7 +144,8 @@ let translate_function code entry join_points mk_basicblocks
       List.iter build_btl_tree !next_nodes)
   in
   build_btl_tree entry;
-  (!btl_code, !dm)
+  let new_entry = make_synth_node btl_code split_critical_edges join_points entry in
+  (!btl_code, new_entry, !dm)
 
 let rtl2btl (f : RTL.coq_function) =
   (* Prefered execution order :
@@ -152,17 +153,19 @@ let rtl2btl (f : RTL.coq_function) =
    * 2. Synthetic nodes insertion
    * 3. Liveness analysis (in BTL_BlockOptimizer)
    * 4. Superblocks contruction TODO *)
-  let rtl = f.RTL.fn_code and entry_trans = f.fn_entrypoint in
-  let join_points = get_join_points rtl entry_trans
+  let rtl = f.RTL.fn_code and entry_rtl = f.fn_entrypoint in
+  let join_points = get_join_points rtl entry_rtl
   and typing = get_ok @@ RTLtyping.type_function f in
   find_last_node (PTree.elements rtl);
   (*debug_flag := true;*)
-  let btl_trans, dm_trans =
-    translate_function rtl entry_trans join_points
+  let btl_trans, entry_trans, dm_trans =
+    translate_function rtl entry_rtl join_points
       !Clflags.option_fbtl_basicblocks
       !Clflags.option_fbtl_elimcritedges
   in
-  let (btl_ren, entry_ren), dm_ren = BTL_Renumber.renumber btl_trans entry_trans in
+  let (btl_ren, entry_ren), dm_ren =
+    BTL_Renumber.renumber btl_trans entry_trans
+  in
   (*debug_flag := true;*)
   debug "Entry trans %d\n" (p2i entry_trans);
   debug "Entry ren %d\n" (p2i entry_ren);
@@ -174,11 +177,14 @@ let rtl2btl (f : RTL.coq_function) =
   print_ptree print_pint dm_trans;
   debug "Dupmap ren:\n";
   print_ptree print_pint dm_ren;
-  let dm_merge = PTree.fold (fun nm old_pos new_pos ->
-      match PTree.get old_pos dm_trans with
-      | Some n -> PTree.set new_pos n nm
-      | None -> nm
-    ) dm_ren PTree.empty in
+  let dm_merge =
+    PTree.fold
+      (fun nm old_pos new_pos ->
+        match PTree.get old_pos dm_trans with
+        | Some n -> PTree.set new_pos n nm
+        | None -> nm)
+      dm_ren PTree.empty
+  in
   debug "Dupmap merge:\n";
   print_ptree print_pint dm_ren;
   debug "\n";

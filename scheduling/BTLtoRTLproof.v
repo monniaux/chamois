@@ -381,7 +381,8 @@ Proof.
       erewrite <- preserv_fnstacksize; eauto.
     + erewrite <- preserv_fnparams; eauto.
       eapply match_states_intro; eauto.
-      eapply dupmap_entrypoint. eassumption.
+      exploit dupmap_entrypoint; eauto; intros MN; inv MN; inv H.
+      assumption.
   (* exec_function_external *)
   - inversion TRANSF as [|]; subst. eexists. split.
     + eapply plus_one. econstructor.
