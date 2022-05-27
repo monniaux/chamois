@@ -11,7 +11,7 @@ open PrintOp
 
 module IM = Map.Make (Int)
 
-type rid = (P.t * bool)
+type rid = P.t * bool
 (** Type of register id, the snd argument is true when the register is a constant *)
 
 type lcm_predicates = {
@@ -66,7 +66,7 @@ type cand_t = {
   mutable lhs_s : OrdIS.t;
   state : lcm_predicates;
   mutable vaux : P.t option;
-  memdep : bool
+  memdep : bool;
 }
 (** A candidate is a struct with
  * - the bitvector predicates in [state]
@@ -75,32 +75,42 @@ type cand_t = {
  * - a boolean indicating if the candidate depends on memory *)
 
 (* TODO not used for now
-type extd_bb_predicates = { mutable entries : Bitv.t; mutable exits : Bitv.t }
-(** A type to represent predicates on extended basic blocks *)
-   *)
+   type extd_bb_predicates = { mutable entries : Bitv.t; mutable exits : Bitv.t }
+   (** A type to represent predicates on extended basic blocks *)
+*)
 
 (** #Tools for managing variables and predicates *)
 
 (* TODO not used for now
-(** Maps rid/Const type to immediate constant operation *)
-let constants : (P.t, operation) Hashtbl.t = Hashtbl.create 100
+   (** Maps rid/Const type to immediate constant operation *)
+   let constants : (P.t, operation) Hashtbl.t = Hashtbl.create 100
 *)
 
 (** Maps candidates kind to candidate type (cand_t) *)
 let candidates : (cand_kind, cand_t) Hashtbl.t = Hashtbl.create 100
 
-let lcm_op_filter = function
-  | Omove -> false
-  | _ -> true
+let lcm_op_filter = function Omove -> false | _ -> true
 
 let is_SR = ref true
 
 let is_SR_candidate = function SR (_, _) -> true | _ -> false
 
 (** Default predicate value *)
+
+(** Default predicate value *)
 let default_predicate_value = function
-  | Transp | N_Isolated | X_Isolated -> true
-  | _ -> false
+  | N_Comp | X_Comp | N_Earliest | X_Earliest | N_Latest | X_Latest | N_Insert
+  | X_Insert | N_Replace | X_Replace ->
+      false
+  | _ -> true
+(*
+let default_predicate_value = function
+  | X_D_Safe | N_U_Safe | N_Delayed | N_Insert | X_Insert | N_Replace
+  | X_Replace | N_Comp | X_Comp | N_Earliest | X_Earliest | N_Latest | X_Latest
+    ->
+      false
+  | Transp | N_D_Safe | X_U_Safe | X_Delayed | N_Isolated | X_Isolated -> true
+*)
 
 (** Is the predicate requiring a forward analysis? *)
 let is_fwd_predicate = function
@@ -108,10 +118,10 @@ let is_fwd_predicate = function
   | _ -> true
 
 (* TODO not used
-(** Simply extract the id of a variable or constant *)
-let rec get_lrid_ids = function
-  | rid :: lrid -> fst rid :: get_lrid_ids lrid
-  | [] -> []
+   (** Simply extract the id of a variable or constant *)
+   let rec get_lrid_ids = function
+     | rid :: lrid -> fst rid :: get_lrid_ids lrid
+     | [] -> []
 *)
 
 (** At the beginning, every predicate option is set to None *)
@@ -139,15 +149,20 @@ let mk_def_df_predicates () =
   }
 
 (* TODO not used
-let mk_extd_bb_predicates card =
-  { entries = Bitv.create card false; exits = Bitv.create card false }
+   let mk_extd_bb_predicates card =
+     { entries = Bitv.create card false; exits = Bitv.create card false }
 *)
 
 (** Initialize a new candidate appearing at node [pc] with default predicate
  * values *)
 let mk_cand pc _memdep =
   let pset = OrdIS.empty in
-  { lhs_s = OrdIS.add pc pset; state = mk_def_df_predicates (); vaux = None; memdep = _memdep }
+  {
+    lhs_s = OrdIS.add pc pset;
+    state = mk_def_df_predicates ();
+    vaux = None;
+    memdep = _memdep;
+  }
 
 (** This checks if node pc is in the candidate lhs set.
  * It corresponds to the "Used" predicate in analysis. *)
@@ -199,8 +214,7 @@ let set_predicate_cand cand bv = function
 (** #Debugging functions*)
 
 let print_ordiset pp iset =
-  if !debug_flag then
-    OrdIS.iter (fun i -> fprintf pp "%d " i) iset
+  if !debug_flag then OrdIS.iter (fun i -> fprintf pp "%d " i) iset
 
 (*
 let print_rid pp rid =
@@ -216,7 +230,9 @@ let rec print_lrid pp = function
 *)
 
 let rec print_plist pp = function
-  | p :: l -> fprintf pp "%d * " (p2i p); print_plist pp l
+  | p :: l ->
+      fprintf pp "%d * " (p2i p);
+      print_plist pp l
   | [] -> ()
 
 let print_ckind pp = function
@@ -278,9 +294,9 @@ let print_predicates wl blk2id =
       candidates
 
 (* TODO not used
-let print_constants () =
-  if !debug_flag then
-    Hashtbl.iter (fun dst _ -> debug "Constant dst=%d \n" (p2i dst)) constants
+   let print_constants () =
+     if !debug_flag then
+       Hashtbl.iter (fun dst _ -> debug "Constant dst=%d \n" (p2i dst)) constants
 *)
 
 let print_candidates () =
@@ -292,11 +308,11 @@ let print_candidates () =
       candidates
 
 (* TODO not used
-let print_extd_blocks_predicates ebb_predicates =
-  if !debug_flag then (
-    debug "Entries are [";
-    Bitv.iteri_true (fun i -> debug "%d; " (i + 1)) ebb_predicates.entries;
-    debug "]\nExits are [";
-    Bitv.iteri_true (fun i -> debug "%d; " (i + 1)) ebb_predicates.exits;
-    debug "]\n")
-   *)
+   let print_extd_blocks_predicates ebb_predicates =
+     if !debug_flag then (
+       debug "Entries are [";
+       Bitv.iteri_true (fun i -> debug "%d; " (i + 1)) ebb_predicates.entries;
+       debug "]\nExits are [";
+       Bitv.iteri_true (fun i -> debug "%d; " (i + 1)) ebb_predicates.exits;
+       debug "]\n")
+*)

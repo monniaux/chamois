@@ -20,7 +20,11 @@ let d_safe_tf entry blk2id succs_list cand pc bitvi sols =
   let x_d_safe =
     let x_comp = Bitv.get (get_predicate_cand cand X_Comp) bitvi in
     if x_comp then x_comp
-    else if List.length succs_list = 0 || (* XXX Option.equal P.eq (Some pc) fake_end *) List.exists (P.(=) entry) succs_list then false
+    else if
+      List.length succs_list = 0
+      (*|| (* XXX Option.equal P.eq (Some pc) fake_end *)
+      List.exists (P.( = ) entry) succs_list*)
+    then false
     else
       List.for_all
         (fun succ ->
@@ -174,8 +178,7 @@ let round_robin btl entry tf wl blk2id card predicates cand =
   fixpoint ();
   sols
 
-let build_cand op args =
-  CMop (op, args)
+let build_cand op args = CMop (op, args)
 
 let insert_cand cand pc memdep =
   let ipc = p2i pc in
@@ -196,7 +199,8 @@ let rec detect_candidates pc = function
 
 let traverse_ib_and_match_cand op args cand offset border first_smash tf ib =
   let inc_offset () = offset := !offset + 1
-  and is_smashing dst _memdep = (cand.memdep && _memdep) || List.exists (P.( = ) dst) args
+  and is_smashing dst _memdep =
+    (cand.memdep && _memdep) || List.exists (P.( = ) dst) args
   and update_smashing () =
     border := !offset;
     if !first_smash = 0 then first_smash := !offset;
@@ -208,10 +212,8 @@ let traverse_ib_and_match_cand op args cand offset border first_smash tf ib =
     | Bop (op', args', dst, _) ->
         if is_smashing dst false then update_smashing ();
         if op = op' && args = args' then
-          if !offset <= !first_smash || !border = 0 then
-            tf (Some true)
-          else if !border != 0 && !offset > !border then
-            tf (Some false)
+          if !offset <= !first_smash || !border = 0 then tf (Some true)
+          else if !border != 0 && !offset > !border then tf (Some false)
     | BF (Bcall (_, _, _, dst, _), _) ->
         if is_smashing dst true then update_smashing ()
     | BF (Bbuiltin (_, _, bdst, _), _) ->
@@ -222,8 +224,7 @@ let traverse_ib_and_match_cand op args cand offset border first_smash tf ib =
         then update_smashing ()
     | Bload (_, _, _, _, dst, _) ->
         if is_smashing dst false then update_smashing ()
-    | Bstore (_, _, _, _, _) ->
-        if cand.memdep then update_smashing ()
+    | Bstore (_, _, _, _, _) -> if cand.memdep then update_smashing ()
     | Bseq (ib1, ib2) | Bcond (_, _, ib1, ib2, _) ->
         find_exit_part_border ib1;
         find_exit_part_border ib2
@@ -233,14 +234,18 @@ let traverse_ib_and_match_cand op args cand offset border first_smash tf ib =
 
 let static_predicates_for_cand op args cand blk2id pc ib =
   let blkid = pget pc blk2id
-  and offset = ref 0 and border = ref 0 and first_smash = ref 0
+  and offset = ref 0
+  and border = ref 0
+  and first_smash = ref 0
   and transp_bv = get_predicate_cand cand Transp
   and x_comp_bv = get_predicate_cand cand X_Comp
   and n_comp_bv = get_predicate_cand cand N_Comp in
   let tf = function
     | Some true -> Bitv.set n_comp_bv blkid true
     | Some false -> Bitv.set x_comp_bv blkid true
-    | None -> Bitv.set transp_bv blkid false; Bitv.set x_comp_bv blkid false
+    | None ->
+        Bitv.set transp_bv blkid false;
+        Bitv.set x_comp_bv blkid false
   in
   traverse_ib_and_match_cand op args cand offset border first_smash tf ib
 
@@ -267,9 +272,7 @@ let extract_candidate_data = function
 
 (* TODO rename this to explain insertion points *)
 let static_analysis btl blk2id wl card =
-  (*debug_flag := true;*)
   debug "static_analysis over %d candidates\n" (Hashtbl.length candidates);
-  flush stderr;
   let count = ref 0 in
   Hashtbl.iter
     (fun ckind cand ->
@@ -280,7 +283,6 @@ let static_analysis btl blk2id wl card =
       apply_over_function btl
         (tf_ibf_ib (static_predicates_for_cand op args cand blk2id)))
     candidates
-(*debug_flag := false*)
 
 let compute_earliestness btl blk2id wl cand =
   OrdIS.iter
@@ -446,14 +448,16 @@ let rec replace_original_occurence op args vaux ib =
   | _ -> ib
 
 let compute_insertion_points op args cand ib is_entry =
-  let offset = ref 0 and border = ref 0 and first_smash = ref 0
+  let offset = ref 0
+  and border = ref 0
+  and first_smash = ref 0
   and insertion_point_N = ref 0
   and insertion_point_X = ref 0 in
   let tf = function
-    | Some true ->
-      if !insertion_point_N = 0 then insertion_point_N := !offset
+    | Some true -> if !insertion_point_N = 0 then insertion_point_N := !offset
     | Some false -> insertion_point_X := !offset
-    | None -> () in
+    | None -> ()
+  in
   traverse_ib_and_match_cand op args cand offset border first_smash tf ib;
   if !insertion_point_N = 0 then
     if !first_smash > 0 then insertion_point_N := !first_smash
@@ -526,8 +530,7 @@ let rewrite_graph btl blk2id id2blk =
       print_cand ckind cand;
       debug "\n";
       match ckind with
-      | CMop (op, args) ->
-          code_motion btl_lcm id2blk count_rep op args cand
+      | CMop (op, args) -> code_motion btl_lcm id2blk count_rep op args cand
       | _ -> failwith "TODO: not yet supported")
     candidates;
   !btl_lcm
@@ -582,66 +585,53 @@ let identify_blocks btl =
 let lazy_optim btl entry gm =
   (*Hashtbl.clear constants;*)
   Hashtbl.clear candidates;
+  (*if List.length (pget entry btl).binfo.predecessors = 0 then *)
+  (*if List.exists (fun (_, ibf) -> List.length ibf.binfo.successors = 0) elts then *)
+(*
+  let btl, entry =
+    let elts = PTree.elements btl in
+    find_last_node elts;
+    let entry_block = pget entry btl in
+    if List.length entry_block.binfo.predecessors > 0 then
+      let ib = BF (Bgoto entry, def_iinfo ()) in
+      let ibf = mk_ibinfo ib (def_binfo ()) in
+      let new_entry = n2pi () in
+      (PTree.set new_entry ibf btl, new_entry)
+    else (btl, entry)
+  in
+  let elts = PTree.elements btl in
+  compute_surrounding_blocks btl entry;*)
   (*let open StrengthRedExamples in*)
   (*let (btl, entry) = example_motion in*)
-  (*let (btl, entry), _ = renumber btl entry in*)
+  let elts = PTree.elements btl in
   compute_surrounding_blocks btl entry;
-  debug_flag := true;
+  (*let (btl, entry), _ = renumber btl entry in*)
   debug "Start debug SRproto...\n";
-  debug_flag := false;
-  (*debug_flag := false;*)
-  debug_flag := true;
   debug "Start detect_candidates...\n";
-  debug_flag := false;
   apply_over_function btl (tf_ibf_ib detect_candidates);
   (*print_constants ();*)
   (*print_candidates ();*)
-  debug_flag := true;
-  debug "Start PTree.elements...\n";
-  debug_flag := false;
-  let elts = PTree.elements btl in
-  debug_flag := true;
   debug "Start identify_blocks...\n";
-  debug_flag := false;
   let blk2id, id2blk = identify_blocks btl in
-  debug_flag := true;
   debug "Start making elts map...\n";
-  debug_flag := false;
   let keys = List.map (fun t -> fst t) elts in
-  debug_flag := true;
   debug "Start making worklist...\n";
-  debug_flag := false;
   let wl = plist2IS keys in
-  debug_flag := true;
   debug "Start making cardinal...\n";
-  debug_flag := false;
   let card = OrdIS.cardinal wl in
-  debug_flag := true;
   debug "Start static_analysis...\n";
-  flush stderr;
-  debug_flag := false;
   static_analysis btl blk2id wl card;
-  debug_flag := true;
   debug "Start dataflow_analysis...\n";
-  flush stderr;
-  debug_flag := false;
   (*let exists_real_end = List.exists (fun (_,ibf) -> List.length ibf.binfo.successors = 0) (PTree.elements btl) in*)
   (*let fake_end = if not exists_real_end && card > 0 then Some (i2p (OrdIS.min_elt wl)) else None in*)
   dataflow_analysis btl entry blk2id wl card;
   (*debug_flag := true;*)
   print_predicates wl blk2id;
-  (*debug_flag := false;*)
   find_last_node elts;
   find_last_reg_btl elts;
-  debug_flag := true;
   debug "Start rewrite_graph...\n";
-  flush stderr;
-  debug_flag := false;
   let btl_lcm = rewrite_graph btl blk2id id2blk in
-  debug_flag := true;
   debug "Start build_invariants...\n";
-  flush stderr;
-  debug_flag := false;
   let gm = build_invariants btl entry gm id2blk in
   if btl != btl_lcm then (
     debug "entry is %d\n" (p2i entry);
@@ -651,8 +641,9 @@ let lazy_optim btl entry gm =
     debug "trans code\n";
     print_btl_code stderr btl_lcm);
   debug_flag := false;
-
   (btl_lcm, gm)
+  (*
+ ) else (Printf.eprintf "LCM SKIPPED\n"; (btl, gm)) *)
 
 let proto_test_manual btl entry gm =
   match !Clflags.option_fsrproto with
