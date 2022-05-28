@@ -1,4 +1,9 @@
-#include "csmith.h"
+#define int8_t signed char
+#define int16_t short
+#define int32_t int
+#define uint32_t unsigned
+#define int64_t long long
+
 int32_t a;
 int8_t b[4];
 int32_t c;
