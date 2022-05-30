@@ -3,8 +3,9 @@ open BTLcommonaux
 open Maps
 open Camlcoq
 open Op
-open DebugPrint
 open PrintBTL
+open Printf
+open DebugPrint
 open! BTL
 open BTLtypes
 open StrengthRedCore
@@ -16,39 +17,35 @@ open BTL_SyntheticNodesaux
 (** D_Safe transfer function
  * sols.(0) should be x_d_safe and sols.(1) should be n_d_safe *)
 let d_safe_tf blk2id succs_list cand pc bitvi sols =
-  debug "D_Safe analyzing %d\n" (p2i pc);
+  llog 3 "D_Safe analyzing %d\n" (p2i pc);
   let x_d_safe =
     let x_comp = Bitv.get (get_predicate_cand cand X_Comp) bitvi in
     if x_comp then x_comp
-    else if
-      List.length succs_list = 0
-      (*|| (* XXX Option.equal P.eq (Some pc) fake_end *)
-      List.exists (P.( = ) entry) succs_list*)
-    then false
+    else if List.length succs_list = 0 then false
     else
       List.for_all
         (fun succ ->
           let n_d_safe = Bitv.get sols.(1) (pget succ blk2id) in
-          debug "n_d_safe for succ %d is %b\n" (p2i succ) n_d_safe;
+          llog 3 "n_d_safe for succ %d is %b\n" (p2i succ) n_d_safe;
           n_d_safe)
         succs_list
   in
-  debug "x_d_safe is %b\n" x_d_safe;
+  llog 3 "x_d_safe is %b\n" x_d_safe;
   let n_d_safe =
     let n_comp = Bitv.get (get_predicate_cand cand N_Comp) bitvi in
     if n_comp then n_comp
     else
       let transp = Bitv.get (get_predicate_cand cand Transp) bitvi in
-      debug "transp is %b and x_d_safe is %b\n" transp x_d_safe;
+      llog 3 "transp is %b and x_d_safe is %b\n" transp x_d_safe;
       transp && x_d_safe
   in
-  debug "n_d_safe is %b\n" n_d_safe;
+  llog 3 "n_d_safe is %b\n" n_d_safe;
   [| x_d_safe; n_d_safe |]
 
 (** U_Safe transfer function
  * sols.(0) should be n_u_safe and sols.(1) should be x_u_safe *)
 let u_safe_tf blk2id preds_list cand pc bitvi sols =
-  debug "U_Safe analyzing %d\n" (p2i pc);
+  llog 3 "U_Safe analyzing %d\n" (p2i pc);
   let n_u_safe =
     if List.length preds_list = 0 then false
     else
@@ -60,19 +57,19 @@ let u_safe_tf blk2id preds_list cand pc bitvi sols =
           x_comp || x_u_safe)
         preds_list
   in
-  debug "n_u_safe is %b\n" n_u_safe;
+  llog 3 "n_u_safe is %b\n" n_u_safe;
   let x_u_safe =
     let transp = Bitv.get (get_predicate_cand cand Transp) bitvi in
     let n_comp = Bitv.get (get_predicate_cand cand N_Comp) bitvi in
     transp && (n_comp || n_u_safe)
   in
-  debug "x_u_safe is %b\n" x_u_safe;
+  llog 3 "x_u_safe is %b\n" x_u_safe;
   [| n_u_safe; x_u_safe |]
 
 (** Delayed transfer function
  * sols.(0) should be n_delayed and sols.(1) should be x_delayed *)
 let delayed_tf blk2id preds_list cand pc bitvi sols =
-  debug "Delayed analyzing %d\n" (p2i pc);
+  llog 3 "Delayed analyzing %d\n" (p2i pc);
   let n_delayed =
     let n_earliest = Bitv.get (get_predicate_cand cand N_Earliest) bitvi in
     if n_earliest then n_earliest
@@ -83,11 +80,11 @@ let delayed_tf blk2id preds_list cand pc bitvi sols =
           let predi = pget pred blk2id in
           let x_comp = Bitv.get (get_predicate_cand cand X_Comp) predi in
           let x_delayed = Bitv.get sols.(1) predi in
-          debug "x_comp is %b and x_delayed is %b\n" x_comp x_delayed;
+          llog 3 "x_comp is %b and x_delayed is %b\n" x_comp x_delayed;
           (not x_comp) && x_delayed)
         preds_list
   in
-  debug "n_delayed is %b\n" n_delayed;
+  llog 3 "n_delayed is %b\n" n_delayed;
   let x_delayed =
     let x_earliest = Bitv.get (get_predicate_cand cand X_Earliest) bitvi in
     if x_earliest then x_earliest
@@ -96,13 +93,13 @@ let delayed_tf blk2id preds_list cand pc bitvi sols =
       let n_comp = Bitv.get (get_predicate_cand cand N_Comp) bitvi in
       not n_comp
   in
-  debug "x_delayed is %b\n" x_delayed;
+  llog 3 "x_delayed is %b\n" x_delayed;
   [| n_delayed; x_delayed |]
 
 (** Isolated transfer function
  * sols.(0) should be x_isolated and sols.(1) should be n_isolated *)
 let isolated_tf blk2id succs_list cand pc bitvi sols =
-  debug "Isolated analyzing %d\n" (p2i pc);
+  llog 3 "Isolated analyzing %d\n" (p2i pc);
   let x_isolated =
     List.for_all
       (fun succ ->
@@ -114,12 +111,12 @@ let isolated_tf blk2id succs_list cand pc bitvi sols =
           if n_comp then not n_comp else Bitv.get sols.(1) succi)
       succs_list
   in
-  debug "x_isolated is %b\n" x_isolated;
+  llog 3 "x_isolated is %b\n" x_isolated;
   let n_isolated =
     if x_isolated then x_isolated
     else Bitv.get (get_predicate_cand cand X_Earliest) bitvi
   in
-  debug "n_isolated is %b\n" n_isolated;
+  llog 3 "n_isolated is %b\n" n_isolated;
   [| x_isolated; n_isolated |]
 
 (** #Dataflow analysis part *)
@@ -146,7 +143,7 @@ let round_robin btl tf wl blk2id card predicates cand =
     match pick !wl with
     | None -> ()
     | Some ipc ->
-        debug "fixpoint()\n";
+        llog 3 "fixpoint()\n";
         let pc = i2p ipc in
         let bitvi = pget pc blk2id in
         wl := OrdIS.remove ipc !wl;
@@ -156,20 +153,17 @@ let round_robin btl tf wl blk2id card predicates cand =
         let alist = if is_fwd then preds_list else succs_list in
         (* Apply the transfer function here *)
         let old_outs = Array.map (fun sol -> Bitv.get sol bitvi) sols in
-        Array.iter (fun b -> debug "%b " b) old_outs;
-        debug "\n";
         let outs = tf blk2id alist cand pc bitvi sols in
-        Array.iter (fun b -> debug "%b " b) outs;
         if
           Array.exists2 (fun a b -> a != b) outs old_outs
           || not (Bitv.get visited bitvi)
         then (
-          debug "update!\n";
+          llog 3 "update!\n";
           Bitv.set visited bitvi true;
           let nlist = if is_fwd then succs_list else preds_list in
           Array.iteri
             (fun i out ->
-              debug "set i=%d out=%b\n" i out;
+              llog 3 "set i=%d out=%b\n" i out;
               Bitv.set sols.(i) bitvi out)
             outs;
           wl := OrdIS.union !wl (plist2IS nlist));
@@ -265,19 +259,15 @@ let initialize_static_predicates card cand =
   set_predicate_cand cand n_latest N_Latest;
   set_predicate_cand cand x_latest X_Latest
 
-(* TODO move *)
+(* TODO move or adapt? *)
 let extract_candidate_data = function
   | CMop (op, args) -> (op, args)
   | _ -> failwith "TODO: not yet supported"
 
-(* TODO rename this to explain insertion points *)
 let static_analysis btl blk2id wl card =
-  debug "static_analysis over %d candidates\n" (Hashtbl.length candidates);
-  let count = ref 0 in
+  llog 2 "static_analysis over %d candidates\n" (Hashtbl.length candidates);
   Hashtbl.iter
     (fun ckind cand ->
-      count := !count + 1;
-      debug "cand n°%d\n" !count;
       initialize_static_predicates card cand;
       let op, args = extract_candidate_data ckind in
       apply_over_function btl
@@ -376,9 +366,8 @@ let compute_lcm_targets blk2id wl cand =
 let dataflow_analysis btl blk2id wl card =
   Hashtbl.iter
     (fun ckind cand ->
-      debug "dataflow_analysis for candidate ";
-      print_cand ckind cand;
-      debug "\n";
+      llog 2 "dataflow_analysis for candidate";
+      if log_lvl >= 2 then eprintf "%a\n" print_cand (ckind, cand);
       let dsafe_preds = [| X_D_Safe; N_D_Safe |] in
       let dsafe_sols =
         round_robin btl d_safe_tf wl blk2id card dsafe_preds cand
@@ -421,9 +410,9 @@ let dataflow_analysis btl blk2id wl card =
 (** Insert a new node in the CFG *)
 let rec insert_node inst offset offset_target ib =
   offset := !offset + 1;
-  debug "insert_node_tf: new offset is %d and inst is " !offset;
-  print_btl_inst stderr ib;
-  debug "\n";
+  llog 2 "insert_node_tf: new offset is %d and inst is " !offset;
+  if log_lvl > 2 then print_btl_inst stderr ib;
+  llog 2 "\n";
   if !offset = offset_target then Bseq (inst, ib)
   else
     match ib with
@@ -483,7 +472,7 @@ let code_motion_gen btl id2blk op args cand vaux predicate is_entry =
     (fun i ->
       let blk_target, ibf, ib = get_block_elements i and offset = ref 0 in
       let insertion_point = compute_insertion_points op args cand ib is_entry in
-      debug
+      llog 2
         "code_motion_gen: i is %d, blk_target is %d, insertion_point is %d\n" i
         (p2i blk_target) insertion_point;
       let inst = Bop (op, args, vaux, def_iinfo ()) in
@@ -496,12 +485,6 @@ let code_motion_gen btl id2blk op args cand vaux predicate is_entry =
   Bitv.iteri_true
     (fun i ->
       let blk_target, ibf, ib = get_block_elements i in
-      (* XXX
-         let lir = List.map (fun arg -> mk_ir true arg) args in
-         let iv = Iop (Rop op, lir) in
-         gm := add_aseq_in_gm blk_target !gm vaux iv Gluing;
-         (*List.iter (fun succ ->*)
-             (*gm := add_outputs_in_gm succ !gm (Regset.singleton vaux) Gluing) succs;*)*)
       commit_new_block blk_target
         (replace_original_occurence op args vaux ib)
         ibf)
@@ -514,9 +497,9 @@ let code_motion btl id2blk count_rep op args cand =
   if ok_insert then (
     let vaux = r2pi () in
     cand.vaux <- Some vaux;
-    debug "code_motion_gen() for n_insert\n";
+    llog 2 "code_motion_gen() for n_insert\n";
     code_motion_gen btl id2blk op args cand vaux n_insert true;
-    debug "code_motion_gen() for x_insert\n";
+    llog 2 "code_motion_gen() for x_insert\n";
     code_motion_gen btl id2blk op args cand vaux x_insert false)
 
 (** Apply the transformation based on previous analysis *)
@@ -526,9 +509,9 @@ let rewrite_graph btl blk2id id2blk =
   and count_rep = ref 0 in
   Hashtbl.iter
     (fun ckind cand ->
-      debug "applying for candidate ";
-      print_cand ckind cand;
-      debug "\n";
+      llog 2 "applying for candidate ";
+      if log_lvl >= 2 then eprintf "%a\n" print_cand (ckind, cand);
+      llog 2 "\n";
       match ckind with
       | CMop (op, args) -> code_motion btl_lcm id2blk count_rep op args cand
       | _ -> failwith "TODO: not yet supported")
@@ -539,9 +522,9 @@ let build_invariants btl entry gm id2blk =
   let gm = ref gm in
   Hashtbl.iter
     (fun ckind cand ->
-      debug "invariants for candidate ";
-      print_cand ckind cand;
-      debug "\n";
+      llog 2 "invariants for candidate ";
+      if log_lvl >= 2 then eprintf "%a\n" print_cand (ckind, cand);
+      llog 2 "\n";
       match ckind with
       | CMop (op, args) -> (
           match cand.vaux with
@@ -588,63 +571,39 @@ let lazy_optim btl entry gm =
   (*if List.length (pget entry btl).binfo.predecessors = 0 then *)
   (*if List.exists (fun (_, ibf) -> List.length ibf.binfo.successors = 0) elts then *)
   (*debug_flag := true;*)
-  (*debug "####### Start SRproto...\n";*)
-  (*debug "Start compute elts and surrounding blocks\n";*)
-  (*flush(stderr);*)
-  (*debug_flag := false;*)
+  llog 1 "####### Start SRproto...\n";
+  llog 1 "Start compute elts and surrounding blocks\n";
   (*let t = Sys.time() in*)
   let elts = PTree.elements btl in
   compute_surrounding_blocks btl entry;
-  (*let (btl, entry), _ = renumber btl entry in*)
-  (*debug_flag := true;*)
-  (*debug "Execution time was: %fs\n" (Sys.time() -. t);*)
-  (*debug "Start detect_candidates...\n";*)
-  (*flush(stderr);*)
-  (*debug_flag := false;*)
+  (*llog 1 "Execution time was: %fs\n" (Sys.time() -. t);*)
+  llog 1 "Start detect_candidates...\n";
   (*let t = Sys.time() in*)
   apply_over_function btl (tf_ibf_ib detect_candidates);
   (*print_constants ();*)
   (*print_candidates ();*)
-  (*debug_flag := true;*)
-  (*debug "Execution time was: %fs\n" (Sys.time() -. t);*)
-  (*debug "Start identify_blocks...\n";*)
-  (*flush(stderr);*)
-  (*debug_flag := false;*)
+  (*llog 1 "Execution time was: %fs\n" (Sys.time() -. t);*)
+  llog 1 "Start identify_blocks...\n";
   (*let t = Sys.time() in*)
   let blk2id, id2blk = identify_blocks btl in
-  (*debug_flag := true;*)
-  (*debug "Execution time was: %fs\n" (Sys.time() -. t);*)
-  (*debug "Start making elts map...\n";*)
-  (*flush(stderr);*)
-  (*debug_flag := false;*)
+  (*llog 1 "Execution time was: %fs\n" (Sys.time() -. t);*)
+  llog 1 "Start making elts map...\n";
   (*let t = Sys.time() in*)
   let keys = List.map (fun t -> fst t) elts in
-  (*debug_flag := true;*)
-  (*debug "Execution time was: %fs\n" (Sys.time() -. t);*)
-  (*debug "Start making worklist...\n";*)
-  (*flush(stderr);*)
-  (*debug_flag := false;*)
+  (*llog 1 "Execution time was: %fs\n" (Sys.time() -. t);*)
+  llog 1 "Start making worklist...\n";
   (*let t = Sys.time() in*)
   let wl = plist2IS keys in
-  (*debug_flag := true;*)
-  (*debug "Execution time was: %fs\n" (Sys.time() -. t);*)
-  (*debug "Start making cardinal...\n";*)
-  (*flush(stderr);*)
-  (*debug_flag := false;*)
+  (*llog 1 "Execution time was: %fs\n" (Sys.time() -. t);*)
+  llog 1 "Start making cardinal...\n";
   (*let t = Sys.time() in*)
   let card = OrdIS.cardinal wl in
-  (*debug_flag := true;*)
-  (*debug "Execution time was: %fs\n" (Sys.time() -. t);*)
-  (*debug "Start static_analysis...\n";*)
-  (*flush(stderr);*)
-  (*debug_flag := false;*)
+  (*llog 1 "Execution time was: %fs\n" (Sys.time() -. t);*)
+  llog 1 "Start static_analysis...\n";
   (*let t = Sys.time() in*)
   static_analysis btl blk2id wl card;
-  (*debug_flag := true;*)
-  (*debug "Execution time was: %fs\n" (Sys.time() -. t);*)
-  (*debug "Start dataflow_analysis...\n";*)
-  (*flush(stderr);*)
-  (*debug_flag := false;*)
+  (*llog 1 "Execution time was: %fs\n" (Sys.time() -. t);*)
+  llog 1 "Start dataflow_analysis...\n";
   (*let t = Sys.time() in*)
   (*let exists_real_end = List.exists (fun (_,ibf) -> List.length ibf.binfo.successors = 0) (PTree.elements btl) in*)
   (*let fake_end = if not exists_real_end && card > 0 then Some (i2p (OrdIS.min_elt wl)) else None in*)
@@ -652,35 +611,24 @@ let lazy_optim btl entry gm =
   print_predicates wl blk2id;
   find_last_node elts;
   find_last_reg_btl elts;
-  (*debug_flag := true;*)
-  (*debug "Execution time was: %fs\n" (Sys.time() -. t);*)
-  (*debug "Start rewrite_graph...\n";*)
-  (*flush(stderr);*)
-  (*debug_flag := false;*)
+  (*llog 1 "Execution time was: %fs\n" (Sys.time() -. t);*)
+  llog 1 "Start rewrite_graph...\n";
   (*let t = Sys.time() in*)
   let btl_lcm = rewrite_graph btl blk2id id2blk in
-  (*debug_flag := true;*)
-  (*debug "Execution time was: %fs\n" (Sys.time() -. t);*)
-  (*debug "Start build_invariants...\n";*)
-  (*flush(stderr);*)
-  (*debug_flag := false;*)
+  (*llog 1 "Execution time was: %fs\n" (Sys.time() -. t);*)
+  llog 1 "Start build_invariants...\n";
   (*let t = Sys.time() in*)
   let gm = build_invariants btl entry gm id2blk in
-  (*debug_flag := true;*)
-  (*debug "Execution time was: %fs\n" (Sys.time() -. t);*)
-  (*debug "End SRproto...\n";*)
-  (*debug_flag := false;*)
+  (*llog 1 "Execution time was: %fs\n" (Sys.time() -. t);*)
+  llog 1 "End SRproto...\n";
   if btl != btl_lcm then (
-    debug "entry is %d\n" (p2i entry);
-    (*(p2i entry_sr);*)
-    debug "btl orig code\n";
+    llog 2 "entry is %d\n" (p2i entry);
+    llog 2 "btl orig code\n";
     print_btl_code stderr btl;
-    debug "trans code\n";
+    llog 2 "trans code\n";
     print_btl_code stderr btl_lcm);
   debug_flag := false;
   (btl_lcm, gm)
-  (*
- ) else (Printf.eprintf "LCM SKIPPED\n"; (btl, gm)) *)
 
 let proto_test_manual btl entry gm =
   match !Clflags.option_fsrproto with

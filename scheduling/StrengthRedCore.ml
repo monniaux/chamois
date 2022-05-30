@@ -3,16 +3,17 @@ open BTLtypes
 open RTLcommonaux
 open BTLcommonaux
 open Printf
-open DebugPrint
 open Camlcoq
 open PrintOp
+open DebugPrint
 
 (** #Types *)
 
 module IM = Map.Make (Int)
 
 type rid = P.t * bool
-(** Type of register id, the snd argument is true when the register is a constant *)
+(** Type of register id, the snd argument is true when the register is a constant
+ *  NB: not used for now but might be useful when upgrading to SR... *)
 
 type lcm_predicates = {
   mutable transp : Bitv.t option;
@@ -60,7 +61,9 @@ type lcm_predicate_t =
 
 type cand_kind = SR of operation * rid list | CMop of operation * P.t list
 
-(** Kind of candidates for CM/SR (only multiplication with two operands for now) *)
+(** Kind of candidates for CM/SR
+ *  SR: not used yet
+ *  CMop: Code Motion candidate representing a RTL Op *)
 
 type cand_t = {
   mutable lhs_s : OrdIS.t;
@@ -69,8 +72,8 @@ type cand_t = {
   memdep : bool;
 }
 (** A candidate is a struct with
- * - the bitvector predicates in [state]
  * - a set of nodes where the operation occurs in [lhs_s]
+ * - the bitvector predicates in [state]
  * - a dedicated auxialiary variable to insert and replace the instruction
  * - a boolean indicating if the candidate depends on memory *)
 
@@ -90,9 +93,7 @@ type cand_t = {
 let candidates : (cand_kind, cand_t) Hashtbl.t = Hashtbl.create 100
 
 let lcm_op_filter = function Omove -> false | _ -> true
-
 let is_SR = ref true
-
 let is_SR_candidate = function SR (_, _) -> true | _ -> false
 
 (** Default predicate value *)
@@ -103,14 +104,6 @@ let default_predicate_value = function
   | X_Insert | N_Replace | X_Replace ->
       false
   | _ -> true
-(*
-let default_predicate_value = function
-  | X_D_Safe | N_U_Safe | N_Delayed | N_Insert | X_Insert | N_Replace
-  | X_Replace | N_Comp | X_Comp | N_Earliest | X_Earliest | N_Latest | X_Latest
-    ->
-      false
-  | Transp | N_D_Safe | X_U_Safe | X_Delayed | N_Isolated | X_Isolated -> true
-*)
 
 (** Is the predicate requiring a forward analysis? *)
 let is_fwd_predicate = function
@@ -213,6 +206,13 @@ let set_predicate_cand cand bv = function
 
 (** #Debugging functions*)
 
+let log_lvl = 0
+
+let llog lvl =
+  Format.kasprintf (fun str ->
+      if lvl >= log_lvl then
+        (flush stderr; Format.eprintf "[Level=%d] %s" lvl str; flush stderr))
+
 let print_ordiset pp iset =
   if !debug_flag then OrdIS.iter (fun i -> fprintf pp "%d " i) iset
 
@@ -239,26 +239,25 @@ let print_ckind pp = function
   | SR (_, _) -> fprintf pp "SR"
   | CMop (_, _) -> fprintf pp "CMop"
 
-let print_cand ckind cand =
-  if !debug_flag then
-    match ckind with
-    | CMop (op, args) ->
-        debug "[%a] %a (n=[%a], %a, memdep=%b) / " print_ckind ckind
-          (print_operation PrintRTL.reg)
-          (op, args) print_ordiset cand.lhs_s print_plist args cand.memdep
-    | _ -> failwith "print_cand: not supported yet"
+let print_cand pp (ckind, cand) =
+  match ckind with
+  | CMop (op, args) ->
+      fprintf pp "[%a] %a (n=[%a], %a, memdep=%b) / " print_ckind ckind
+        (print_operation PrintRTL.reg)
+        (op, args) print_ordiset cand.lhs_s print_plist args cand.memdep
+  | _ -> failwith "print_cand: not supported yet"
 
 let print_predicates wl blk2id =
   if !debug_flag then
     Hashtbl.iter
       (fun ckind cand ->
-        print_cand ckind cand;
+        eprintf "%a\n" print_cand (ckind, cand);
         if !is_SR && is_SR_candidate ckind then
-          debug
+          eprintf
             "\n\
              [DsafeCM;EarliestCM;InsertCM;DsafeSR;EarliestSR;InsertSR;Injured;Update;InsUpd;Critical;CritIns;SubstCrit;InsertR1;Delay;Latest;Isolated;InsertR2;Delete;Accumulating;AccumTerm]\n"
         else
-          debug
+          eprintf
             "\n\
              index;Transp;N_Comp;X_Comp;N_D_Safe;X_D_Safe;N_U_Safe;X_U_Safe;N_Earliest;X_Earliest;N_Delayed;X_Delayed;N_Latest;X_Latest;N_Isolated;X_Isolated;N_Insert;X_Insert;N_Replace;X_Replace\n";
         OrdIS.iter
@@ -285,7 +284,7 @@ let print_predicates wl blk2id =
             and x_replace =
               Bitv.get (get_predicate_cand cand X_Replace) index
             in
-            debug
+            eprintf
               "%d;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b\n"
               n transp n_comp x_comp n_d_safe x_d_safe n_u_safe x_u_safe
               n_earliest x_earliest n_delayed x_delayed n_latest x_latest
@@ -303,8 +302,7 @@ let print_candidates () =
   if !debug_flag then
     Hashtbl.iter
       (fun ckind cand ->
-        print_cand ckind cand;
-        debug "\n")
+        eprintf "%a\n" print_cand (ckind, cand))
       candidates
 
 (* TODO not used
