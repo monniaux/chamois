@@ -50,15 +50,18 @@ PARTIAL, (Option "optim_move_loop_invariants"), NoRequire, (Some "CSE3 for LICM"
 PARTIAL, (Option "optim_move_loop_invariants"), NoRequire, (Some "Redundancy elimination for LICM"), "Deadcode";
 TOTAL, (Option "all_loads_nontrap"), Require, None, "Allnontrap";
 PARTIAL, Always, Require, (Some "Unused globals"), "Unusedglob";
-TOTAL, Always, Require, (Some "Renumbering for LCM/LSR"), "Renumber";
 |];;
 
-let post_rtl_passes =
+let btl_passes =
 [|
   PARTIAL, Always, Require, (Some "BTL generation"), "RTLtoBTL", Noprint;
   PARTIAL, Always, Require, (Some "BTL Optimizations"), "BTL_BlockSimulation", Noprint;
   (*PARTIAL, Always, Require, (Some "BTL SyntheticNodes"), "BTL_SyntheticNodes", Noprint;*)
   PARTIAL, Always, Require,  (Some "Projection to RTL"), "BTLtoRTL", (Print (Printf.sprintf "RTL %d" ((Array.length rtl_passes) + 1)));
+|];;
+
+let post_btl_passes =
+[|
   PARTIAL, Always, Require, (Some "Register allocation"), "Allocation", (Print "LTL 1");
   PARTIAL, Always, Require, (Some "LTL Branch tunneling"), "LTLTunneling", (Print "LTL 2");
   PARTIAL, Always, Require, (Some "CFG linearization"), "Linearize", Noprint;
@@ -72,7 +75,8 @@ let all_passes =
     [Array.mapi
        (fun i (a,b,r,c,d) -> (a,b,r,c,d, Print (Printf.sprintf "RTL %d" (i+1))))
        rtl_passes;
-     post_rtl_passes];;
+     btl_passes;
+     post_btl_passes];;
 
 let totality = function TOTAL -> "total" | PARTIAL -> "partial";;
 

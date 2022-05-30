@@ -15,7 +15,7 @@ open BTL_SyntheticNodesaux
 
 (** D_Safe transfer function
  * sols.(0) should be x_d_safe and sols.(1) should be n_d_safe *)
-let d_safe_tf entry blk2id succs_list cand pc bitvi sols =
+let d_safe_tf blk2id succs_list cand pc bitvi sols =
   debug "D_Safe analyzing %d\n" (p2i pc);
   let x_d_safe =
     let x_comp = Bitv.get (get_predicate_cand cand X_Comp) bitvi in
@@ -47,7 +47,7 @@ let d_safe_tf entry blk2id succs_list cand pc bitvi sols =
 
 (** U_Safe transfer function
  * sols.(0) should be n_u_safe and sols.(1) should be x_u_safe *)
-let u_safe_tf entry blk2id preds_list cand pc bitvi sols =
+let u_safe_tf blk2id preds_list cand pc bitvi sols =
   debug "U_Safe analyzing %d\n" (p2i pc);
   let n_u_safe =
     if List.length preds_list = 0 then false
@@ -71,7 +71,7 @@ let u_safe_tf entry blk2id preds_list cand pc bitvi sols =
 
 (** Delayed transfer function
  * sols.(0) should be n_delayed and sols.(1) should be x_delayed *)
-let delayed_tf entry blk2id preds_list cand pc bitvi sols =
+let delayed_tf blk2id preds_list cand pc bitvi sols =
   debug "Delayed analyzing %d\n" (p2i pc);
   let n_delayed =
     let n_earliest = Bitv.get (get_predicate_cand cand N_Earliest) bitvi in
@@ -101,7 +101,7 @@ let delayed_tf entry blk2id preds_list cand pc bitvi sols =
 
 (** Isolated transfer function
  * sols.(0) should be x_isolated and sols.(1) should be n_isolated *)
-let isolated_tf entry blk2id succs_list cand pc bitvi sols =
+let isolated_tf blk2id succs_list cand pc bitvi sols =
   debug "Isolated analyzing %d\n" (p2i pc);
   let x_isolated =
     List.for_all
@@ -127,7 +127,7 @@ let isolated_tf entry blk2id succs_list cand pc bitvi sols =
 (** Main dataflow function: a unidirectionnal round-robin worklist based
  * dataflow algorithm taking a transfer function as parameter, and working on
  * a single candidate at a time *)
-let round_robin btl entry tf wl blk2id card predicates cand =
+let round_robin btl tf wl blk2id card predicates cand =
   (* The worklist is made from CFG nodes *)
   let wl = ref wl
   and visited = Bitv.create card false
@@ -158,7 +158,7 @@ let round_robin btl entry tf wl blk2id card predicates cand =
         let old_outs = Array.map (fun sol -> Bitv.get sol bitvi) sols in
         Array.iter (fun b -> debug "%b " b) old_outs;
         debug "\n";
-        let outs = tf entry blk2id alist cand pc bitvi sols in
+        let outs = tf blk2id alist cand pc bitvi sols in
         Array.iter (fun b -> debug "%b " b) outs;
         if
           Array.exists2 (fun a b -> a != b) outs old_outs
@@ -373,7 +373,7 @@ let compute_lcm_targets blk2id wl cand =
   set_predicate_cand cand x_replace X_Replace
 
 (** Main dataflow analysis *)
-let dataflow_analysis btl fake_end blk2id wl card =
+let dataflow_analysis btl blk2id wl card =
   Hashtbl.iter
     (fun ckind cand ->
       debug "dataflow_analysis for candidate ";
@@ -381,7 +381,7 @@ let dataflow_analysis btl fake_end blk2id wl card =
       debug "\n";
       let dsafe_preds = [| X_D_Safe; N_D_Safe |] in
       let dsafe_sols =
-        round_robin btl fake_end d_safe_tf wl blk2id card dsafe_preds cand
+        round_robin btl d_safe_tf wl blk2id card dsafe_preds cand
       in
       Array.iteri
         (fun i p -> set_predicate_cand cand dsafe_sols.(i) p)
@@ -389,7 +389,7 @@ let dataflow_analysis btl fake_end blk2id wl card =
 
       let usafe_preds = [| N_U_Safe; X_U_Safe |] in
       let usafe_sols =
-        round_robin btl fake_end u_safe_tf wl blk2id card usafe_preds cand
+        round_robin btl u_safe_tf wl blk2id card usafe_preds cand
       in
       Array.iteri
         (fun i p -> set_predicate_cand cand usafe_sols.(i) p)
@@ -399,7 +399,7 @@ let dataflow_analysis btl fake_end blk2id wl card =
 
       let delayed_preds = [| N_Delayed; X_Delayed |] in
       let delayed_sols =
-        round_robin btl fake_end delayed_tf wl blk2id card delayed_preds cand
+        round_robin btl delayed_tf wl blk2id card delayed_preds cand
       in
       Array.iteri
         (fun i p -> set_predicate_cand cand delayed_sols.(i) p)
@@ -409,7 +409,7 @@ let dataflow_analysis btl fake_end blk2id wl card =
 
       let isolated_preds = [| X_Isolated; N_Isolated |] in
       let isolated_sols =
-        round_robin btl fake_end isolated_tf wl blk2id card isolated_preds cand
+        round_robin btl isolated_tf wl blk2id card isolated_preds cand
       in
       Array.iteri
         (fun i p -> set_predicate_cand cand isolated_sols.(i) p)
@@ -587,52 +587,89 @@ let lazy_optim btl entry gm =
   Hashtbl.clear candidates;
   (*if List.length (pget entry btl).binfo.predecessors = 0 then *)
   (*if List.exists (fun (_, ibf) -> List.length ibf.binfo.successors = 0) elts then *)
-(*
-  let btl, entry =
-    let elts = PTree.elements btl in
-    find_last_node elts;
-    let entry_block = pget entry btl in
-    if List.length entry_block.binfo.predecessors > 0 then
-      let ib = BF (Bgoto entry, def_iinfo ()) in
-      let ibf = mk_ibinfo ib (def_binfo ()) in
-      let new_entry = n2pi () in
-      (PTree.set new_entry ibf btl, new_entry)
-    else (btl, entry)
-  in
-  let elts = PTree.elements btl in
-  compute_surrounding_blocks btl entry;*)
-  (*let open StrengthRedExamples in*)
-  (*let (btl, entry) = example_motion in*)
+  (*debug_flag := true;*)
+  (*debug "####### Start SRproto...\n";*)
+  (*debug "Start compute elts and surrounding blocks\n";*)
+  (*flush(stderr);*)
+  (*debug_flag := false;*)
+  (*let t = Sys.time() in*)
   let elts = PTree.elements btl in
   compute_surrounding_blocks btl entry;
   (*let (btl, entry), _ = renumber btl entry in*)
-  debug "Start debug SRproto...\n";
-  debug "Start detect_candidates...\n";
+  (*debug_flag := true;*)
+  (*debug "Execution time was: %fs\n" (Sys.time() -. t);*)
+  (*debug "Start detect_candidates...\n";*)
+  (*flush(stderr);*)
+  (*debug_flag := false;*)
+  (*let t = Sys.time() in*)
   apply_over_function btl (tf_ibf_ib detect_candidates);
   (*print_constants ();*)
   (*print_candidates ();*)
-  debug "Start identify_blocks...\n";
+  (*debug_flag := true;*)
+  (*debug "Execution time was: %fs\n" (Sys.time() -. t);*)
+  (*debug "Start identify_blocks...\n";*)
+  (*flush(stderr);*)
+  (*debug_flag := false;*)
+  (*let t = Sys.time() in*)
   let blk2id, id2blk = identify_blocks btl in
-  debug "Start making elts map...\n";
+  (*debug_flag := true;*)
+  (*debug "Execution time was: %fs\n" (Sys.time() -. t);*)
+  (*debug "Start making elts map...\n";*)
+  (*flush(stderr);*)
+  (*debug_flag := false;*)
+  (*let t = Sys.time() in*)
   let keys = List.map (fun t -> fst t) elts in
-  debug "Start making worklist...\n";
+  (*debug_flag := true;*)
+  (*debug "Execution time was: %fs\n" (Sys.time() -. t);*)
+  (*debug "Start making worklist...\n";*)
+  (*flush(stderr);*)
+  (*debug_flag := false;*)
+  (*let t = Sys.time() in*)
   let wl = plist2IS keys in
-  debug "Start making cardinal...\n";
+  (*debug_flag := true;*)
+  (*debug "Execution time was: %fs\n" (Sys.time() -. t);*)
+  (*debug "Start making cardinal...\n";*)
+  (*flush(stderr);*)
+  (*debug_flag := false;*)
+  (*let t = Sys.time() in*)
   let card = OrdIS.cardinal wl in
-  debug "Start static_analysis...\n";
+  (*debug_flag := true;*)
+  (*debug "Execution time was: %fs\n" (Sys.time() -. t);*)
+  (*debug "Start static_analysis...\n";*)
+  (*flush(stderr);*)
+  (*debug_flag := false;*)
+  (*let t = Sys.time() in*)
   static_analysis btl blk2id wl card;
-  debug "Start dataflow_analysis...\n";
+  (*debug_flag := true;*)
+  (*debug "Execution time was: %fs\n" (Sys.time() -. t);*)
+  (*debug "Start dataflow_analysis...\n";*)
+  (*flush(stderr);*)
+  (*debug_flag := false;*)
+  (*let t = Sys.time() in*)
   (*let exists_real_end = List.exists (fun (_,ibf) -> List.length ibf.binfo.successors = 0) (PTree.elements btl) in*)
   (*let fake_end = if not exists_real_end && card > 0 then Some (i2p (OrdIS.min_elt wl)) else None in*)
-  dataflow_analysis btl entry blk2id wl card;
-  (*debug_flag := true;*)
+  dataflow_analysis btl blk2id wl card;
   print_predicates wl blk2id;
   find_last_node elts;
   find_last_reg_btl elts;
-  debug "Start rewrite_graph...\n";
+  (*debug_flag := true;*)
+  (*debug "Execution time was: %fs\n" (Sys.time() -. t);*)
+  (*debug "Start rewrite_graph...\n";*)
+  (*flush(stderr);*)
+  (*debug_flag := false;*)
+  (*let t = Sys.time() in*)
   let btl_lcm = rewrite_graph btl blk2id id2blk in
-  debug "Start build_invariants...\n";
+  (*debug_flag := true;*)
+  (*debug "Execution time was: %fs\n" (Sys.time() -. t);*)
+  (*debug "Start build_invariants...\n";*)
+  (*flush(stderr);*)
+  (*debug_flag := false;*)
+  (*let t = Sys.time() in*)
   let gm = build_invariants btl entry gm id2blk in
+  (*debug_flag := true;*)
+  (*debug "Execution time was: %fs\n" (Sys.time() -. t);*)
+  (*debug "End SRproto...\n";*)
+  (*debug_flag := false;*)
   if btl != btl_lcm then (
     debug "entry is %d\n" (p2i entry);
     (*(p2i entry_sr);*)
