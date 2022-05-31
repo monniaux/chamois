@@ -254,27 +254,25 @@ let get_live_regs_entry seqa ibf btl =
   debug_flag := false;
   ret
 
-let schedule_blk n ibf btl typing =
-  if not !Clflags.option_fprepass then btl
-  else
-    let bseq, olast = flatten_blk_basics ibf in
-    let seqa = Array.mapi (fun i inst -> (inst, get_liveins inst)) bseq in
-    let live_regs_entry = get_live_regs_entry seqa ibf btl in
-    let refcount =
-      reference_counting seqa ibf.binfo.s_output_regs typing
-    in
-    (*debug_flag := true;*)
-    debug "sched inst list:\n";
-    Array.iteri (fun i inst -> debug "%d: " i; print_btl_inst stderr inst) bseq;
-    (*debug_flag := false;*)
-    match
-      schedule_sequence seqa btl live_regs_entry typing refcount Default
-    with
-    | Some (positions, _) ->
-        let new_ib = apply_schedule bseq olast positions in
-        let new_ibf = mk_ibinfo new_ib ibf.binfo in
-        PTree.set n new_ibf btl
-    | None -> btl
+let simple_schedule n ibf btl typing =
+  let bseq, olast = flatten_blk_basics ibf in
+  let seqa = Array.mapi (fun i inst -> (inst, get_liveins inst)) bseq in
+  let live_regs_entry = get_live_regs_entry seqa ibf btl in
+  let refcount =
+    reference_counting seqa ibf.binfo.s_output_regs typing
+  in
+  (*debug_flag := true;*)
+  debug "sched inst list:\n";
+  Array.iteri (fun i inst -> debug "%d: " i; print_btl_inst stderr inst) bseq;
+  (*debug_flag := false;*)
+  match
+    schedule_sequence seqa btl live_regs_entry typing refcount Default
+  with
+  | Some (positions, s) ->
+      let new_ib = apply_schedule bseq olast positions in
+      let new_ibf = mk_ibinfo new_ib ibf.binfo in
+      PTree.set n new_ibf btl
+  | None -> btl
 
 let turn_all_loads_nontrap n ibf btl =
   if (not !config.has_non_trapping_loads) || not !Clflags.option_fnontrap_loads
@@ -321,31 +319,31 @@ let update_gluemap gm n ibf =
   PTree.set n inv !gm
 
 let schedule_get_positions seqa btl ibf live_regs_entry typing ifliftopt =
+  (* move this outside ? *)
   let refcount = reference_counting seqa ibf.binfo.s_output_regs typing in
   schedule_sequence seqa btl live_regs_entry typing refcount ifliftopt
 
 let if_lift n ibf btl typing =
   if not !Clflags.option_if_lift || not !Clflags.option_fprepass then btl else
-  let move_pol = match !Clflags.option_if_lift_pol with
-  | "movstores" -> Move_Stores
-  | "passlive" -> Ignore_Liveness
-  | s -> failwith ("unknown if-lifting policy: " ^ s) in
-
-  let bseq, olast = flatten_blk_basics ibf in
-  if not (Array.exists (fun inst -> match inst with | Bcond (_, _, _ ,_ ,_) -> true | _ -> false) bseq) then btl else
-  let seqa = Array.map (fun inst -> (inst, get_liveins inst)) bseq in
-  let live_regs_entry = get_live_regs_entry seqa ibf btl in
-
   (* scheduling for two policies:
    * - one reference schedule (Compare), the schedule is constrained with register
    *   liveness for outer blocks
    * - impossible schedules (Ignore_Liveness), the scheduler is not constrained with register
    *   liveness for outer blocks. Input mem for Bcond instructions are constrained
    *   with a latency of 0 *)
-  let sched_ref = schedule_get_positions seqa btl ibf live_regs_entry typing Default in
-  let sched_iflifted = schedule_get_positions seqa btl ibf live_regs_entry typing move_pol in
+  let move_pol = match !Clflags.option_if_lift_pol with
+  | "movstores" -> Move_Stores
+  | "passlive" -> Ignore_Liveness
+  | s -> failwith ("unknown if-lifting policy: " ^ s) in
 
-  let btl' = match sched_ref, sched_iflifted with
+  let bseq, olast = flatten_blk_basics ibf in
+  let seqa = Array.map (fun inst -> (inst, get_liveins inst)) bseq in
+  let live_regs_entry = get_live_regs_entry seqa ibf btl in
+
+  let sched_iflifted = schedule_get_positions seqa btl ibf live_regs_entry typing move_pol in
+  let sched_ref = schedule_get_positions seqa btl ibf live_regs_entry typing Default in
+
+  let (btl', ibf') = match sched_ref, sched_iflifted with
   | Some (pr, sr), Some (pi, si) ->
 
       let ibf_ref = { entry = apply_schedule bseq olast pr; binfo = ibf.binfo } in
@@ -398,13 +396,13 @@ let if_lift n ibf btl typing =
         | Bnop None ->
             Bnop None
         | Bnop (Some _) ->
-            Bnop (Some (BTLcommonaux.def_iinfo ()))
-        | Bop (op, args, dest, iinfo) ->
-            Bop (op, args, dest, BTLcommonaux.def_iinfo ())
+            Bnop (Some (mk_iinfo undef_node None))
+        | Bop (op, args, dest, _) ->
+            Bop (op, args, dest, mk_iinfo undef_node None)
         | Bload (trap, chunk, addr, args, dest, iinfo) ->
-            Bload (trap, chunk, addr, args, dest, BTLcommonaux.def_iinfo ())
-        | Bstore (chunk, addr, args, src, iinfo) ->
-            Bstore (chunk, addr, args, src, BTLcommonaux.def_iinfo ())
+            Bload (trap, chunk, addr, args, dest, mk_iinfo undef_node iinfo.opt_info)
+        | Bstore (chunk, addr, args, src, _) ->
+            Bstore (chunk, addr, args, src, mk_iinfo undef_node None)
         | _ -> failwith "if_lift: illegal move instruction type" in
 
       (* build compense blocks *)
@@ -475,7 +473,7 @@ let if_lift n ibf btl typing =
             Bseq (rebuild_iflifted ib1, rebuild_iflifted ib2)
         | _ -> ib in
    
-      let ibf_iflifted = { entry = rebuild_iflifted ibf_iflifted.entry; binfo = ibf.binfo } in
+      let ibf_iflifted = { entry = rebuild_iflifted ibf_iflifted.entry; binfo = ibf_iflifted.binfo } in
 
       (*debug_flag := true;*)
       debug "Default schedule\n";
@@ -484,12 +482,26 @@ let if_lift n ibf btl typing =
       print_btl_block stderr ibf_iflifted n;
       (*debug_flag := false;*)
 
-      PTree.set n ibf_iflifted btl
+      (PTree.set n ibf_iflifted btl, ibf_iflifted)
+  | Some (pr, sr), None ->
+      debug "if_lift: schedule for if lifting is not possible, keeping default schedule\n";
+      let ibf_ref = { entry = apply_schedule bseq olast pr; binfo = ibf.binfo } in
+      (PTree.set n ibf_ref btl, ibf_ref)
   | _ ->
       debug "if_lift: no schedule applied\n";
-      btl in
+      (btl, ibf) in
+  
+  (* turn all loads nontrap again because apply schedule reverted them *)
+  turn_all_loads_nontrap n ibf' btl'
 
-  btl'
+let schedule_blk n ibf btl typing =
+  if !Clflags.option_if_lift then
+    if_lift n ibf btl typing
+  else
+    if !Clflags.option_fprepass then
+      simple_schedule n ibf btl typing
+    else
+      btl
 
 let do_schedule btl fi gm elts =
   let gm = ref gm in
@@ -504,13 +516,7 @@ let do_schedule btl fi gm elts =
         let ibf_nt = get_some @@ PTree.get n code_nt in
         let code_freg = get_freg n ibf_nt code_nt in
         let ibf_freg = get_some @@ PTree.get n code_freg in
-        let code_iflift = if_lift n ibf_freg code_freg fi.typing in
-        let ibf_iflift = get_some @@ PTree.get n code_iflift in
-        let btl' = schedule_blk n ibf_iflift code_iflift fi.typing in
-        (*debug_flag := true;*)
-        print_btl_code stderr btl;
-        print_btl_code stderr btl';
-        (*debug_flag := false;*)
+        let btl' = schedule_blk n ibf_freg code_freg fi.typing in
         do_schedule_rec btl' blks
   in
   let btl' = do_schedule_rec btl elts in
@@ -561,3 +567,4 @@ let btl_block_oracles f =
   (*debug_flag := false;*)
   let btl_nosynth = eliminate_synthetic_nodes btl_optim in
   ((btl_nosynth, fi), gm)
+
