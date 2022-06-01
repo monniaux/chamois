@@ -206,11 +206,11 @@ let set_predicate_cand cand bv = function
 
 (** #Debugging functions*)
 
-let log_lvl = 0
+let log_lvl = 1
 
 let llog lvl =
   Format.kasprintf (fun str ->
-      if lvl >= log_lvl then
+      if lvl <= log_lvl then
         (flush stderr; Format.eprintf "[Level=%d] %s" lvl str; flush stderr))
 
 let print_ordiset pp iset =

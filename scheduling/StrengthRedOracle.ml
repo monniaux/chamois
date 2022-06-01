@@ -529,14 +529,21 @@ let build_invariants btl entry gm id2blk =
       | CMop (op, args) -> (
           match cand.vaux with
           | Some vaux ->
-              let n_replace = get_predicate_cand cand N_Replace in
-              let n_isolated = get_predicate_cand cand N_Isolated in
-              let n_delayed = get_predicate_cand cand N_Delayed in
-              let not_delayed_nor_isolated =
+              let n_replace = get_predicate_cand cand N_Replace
+              and n_isolated = get_predicate_cand cand N_Isolated
+              and n_delayed = get_predicate_cand cand N_Delayed
+              and x_replace = get_predicate_cand cand X_Replace
+              and x_isolated = get_predicate_cand cand X_Isolated
+              and x_delayed = get_predicate_cand cand X_Delayed in
+              let n_not_delayed_nor_isolated =
                 Bitv.bw_and (Bitv.bw_not n_isolated) (Bitv.bw_not n_delayed)
+              and x_not_delayed_nor_isolated =
+                Bitv.bw_and (Bitv.bw_not x_isolated) (Bitv.bw_not x_delayed)
               in
               let preservation_points =
-                Bitv.bw_or n_replace not_delayed_nor_isolated
+                Bitv.bw_or
+                  (Bitv.bw_or n_replace n_not_delayed_nor_isolated)
+                  (Bitv.bw_or x_replace x_not_delayed_nor_isolated)
               in
               Bitv.iteri_true
                 (fun i ->
@@ -608,6 +615,7 @@ let lazy_optim btl entry gm =
   (*let exists_real_end = List.exists (fun (_,ibf) -> List.length ibf.binfo.successors = 0) (PTree.elements btl) in*)
   (*let fake_end = if not exists_real_end && card > 0 then Some (i2p (OrdIS.min_elt wl)) else None in*)
   dataflow_analysis btl blk2id wl card;
+  (*debug_flag := true;*)
   print_predicates wl blk2id;
   find_last_node elts;
   find_last_reg_btl elts;
