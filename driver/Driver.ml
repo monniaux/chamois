@@ -232,6 +232,7 @@ Processing options:
   -freg-renaming    Register renaming [on]
   -fif-lift <policy>    Apply if-lifting scheduling. It moves certain instructions over conditions [movstores]
                         (<policy>=movstores: moves stores, <policy>=passlive: stores are fixed)
+  -fif-lift-ratio n   Ratio for controlling if-lifting code duplication length (only applies when -fif-if-lift is active). By default, always applies if-lifting [0]
   -fschedule-compense   Compensated blocks also get scheduled [on]
   -finline       Perform inlining of functions [on]
   -finline-functions-called-once Integrate functions only required by their
@@ -469,6 +470,7 @@ let cmdline_actions =
   @ f_opt "forward-moves" option_fforward_moves
   @ f_opt "reg-renaming" option_reg_renaming
   @ f_opt "if-lift" option_if_lift
+  @ [ Exact "-fif-lift-ratio", Integer (fun n -> option_if_lift_ratio := n) ]
   @ f_opt_str "if-lift" "movstores" option_if_lift option_if_lift_pol
   @ f_opt "schedule-compense" option_schedule_compense
  (* Code generation options *)

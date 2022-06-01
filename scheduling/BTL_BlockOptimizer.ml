@@ -14,6 +14,7 @@ open BTL_RegisterRenaming
 open BTL_Invariants
 open StrengthRedOracle
 open BTL_SyntheticNodesaux
+open PrepassSchedulingOracleDeps
 
 module IM = Map.Make(Int)
 
@@ -323,6 +324,17 @@ let schedule_get_positions seqa btl ibf live_regs_entry typing ifliftopt =
   let refcount = reference_counting seqa ibf.binfo.s_output_regs typing in
   schedule_sequence seqa btl live_regs_entry typing refcount ifliftopt
 
+let compute_compense_makespan bseq =
+  let opweights = OpWeights.get_opweights () in
+  List.fold_left (fun n inst ->
+      n + (match inst with
+      | Bop (op, args, _, _) ->
+          opweights.latency_of_op op (List.length args)
+      | Bload (trap, chunk, addr, args, _, _) ->
+          opweights.latency_of_load trap chunk addr (List.length args)
+      | Bstore (_, _, _, _, _) -> 1
+      | _ -> 0)) 0 bseq
+
 let if_lift n ibf btl typing =
   if not !Clflags.option_if_lift || not !Clflags.option_fprepass then btl else
   (* scheduling for two policies:
@@ -343,10 +355,13 @@ let if_lift n ibf btl typing =
   let sched_iflifted = schedule_get_positions seqa btl ibf live_regs_entry typing move_pol in
   let sched_ref = schedule_get_positions seqa btl ibf live_regs_entry typing Default in
 
-  let (btl', ibf') = match sched_ref, sched_iflifted with
+  let btl' = match sched_ref, sched_iflifted with
   | Some (pr, sr), Some (pi, si) ->
-
       let ibf_ref = { entry = apply_schedule bseq olast pr; binfo = ibf.binfo } in
+      (* If schedule gives same score, give the non-if-lifted one *)
+      if (sr - si = 0) then
+        (PTree.set n ibf_ref btl)
+      else
       let ibf_iflifted = { entry = apply_schedule bseq olast pi; binfo = ibf.binfo } in
      
       (* construct (i -> (i_ref, i_iflift)) array *)
@@ -376,6 +391,19 @@ let if_lift n ibf btl typing =
             done;
         | _ -> ()
       ) bseq;
+
+      (* ratio compute *)
+      let gain = sr - si in
+      let ratio = !Clflags.option_if_lift_ratio in
+      let total_compense_code = IM.fold (fun _ l tl -> tl @ l) !illegal_moves [] in
+      let duplicated_code_length = compute_compense_makespan total_compense_code in
+      if (ratio > 0) && (gain * ratio < duplicated_code_length) then (
+        debug_flag := true;
+        debug "duplicated code ratio is greater, not applying if-lifting (gain:%d, length=%d)\n"
+          gain duplicated_code_length;
+        debug_flag := false;
+        btl)
+      else
 
       let get_dest inst =
         match inst with
@@ -482,17 +510,17 @@ let if_lift n ibf btl typing =
       print_btl_block stderr ibf_iflifted n;
       (*debug_flag := false;*)
 
-      (PTree.set n ibf_iflifted btl, ibf_iflifted)
+      (PTree.set n ibf_iflifted btl)
   | Some (pr, sr), None ->
       debug "if_lift: schedule for if lifting is not possible, keeping default schedule\n";
       let ibf_ref = { entry = apply_schedule bseq olast pr; binfo = ibf.binfo } in
-      (PTree.set n ibf_ref btl, ibf_ref)
+      (PTree.set n ibf_ref btl)
   | _ ->
       debug "if_lift: no schedule applied\n";
-      (btl, ibf) in
+      btl in
   
   (* turn all loads nontrap again because apply schedule reverted them *)
-  turn_all_loads_nontrap n ibf' btl'
+  btl'
 
 let schedule_blk n ibf btl typing =
   if !Clflags.option_if_lift then
