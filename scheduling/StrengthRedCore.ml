@@ -1,5 +1,4 @@
 open Op
-open BTLtypes
 open RTLcommonaux
 open BTLcommonaux
 open Printf
