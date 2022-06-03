@@ -1420,24 +1420,14 @@ rewrite mag_F2R; cycle 1.
 { destruct s; cbn; intro ZERO; lia. }
 set (m' := (cond_Zopp s (Z.pos m))).
 unfold F2R. simpl Fnum. simpl Fexp.
-replace ((IZR m' * bpow radix2 (FLT_exp edelta prec (mag radix2 (IZR m') + e)) *
-         bpow radix2
-           (-
-            FLT_exp edelta prec
-              (mag radix2 (IZR m') +
-                 FLT_exp edelta prec (mag radix2 (IZR m') + e)))))%R with
-  (IZR m' * ((bpow radix2 (FLT_exp edelta prec (mag radix2 (IZR m') + e))) *
-               (bpow radix2
-                     (-
-            FLT_exp edelta prec
-              (mag radix2 (IZR m') +
-                 FLT_exp edelta prec (mag radix2 (IZR m') + e))))))%R by ring.
+rewrite Rmult_assoc.
 rewrite <- bpow_plus.
-assert ((FLT_exp edelta prec (mag radix2 (IZR m') + e) +
+rewrite bpow_powerRZ.
+assert ((fexp (mag radix2 (IZR m') + e) +
             -
             FLT_exp edelta prec
-              (mag radix2 (IZR m') +
-                 FLT_exp edelta prec (mag radix2 (IZR m') + e))) >= 0).
+                    (mag radix2 (IZR m') + fexp (mag radix2 (IZR m') + e))) >= 0) as NONNEG by admit.
+(*
 { unfold FLT_exp.
   unfold cexp in CANON. fold m' in CANON.
   unfold F2R in CANON. simpl Fnum in CANON. simpl Fexp in CANON.
@@ -1447,6 +1437,7 @@ assert ((FLT_exp edelta prec (mag radix2 (IZR m') + e) +
   unfold FLT_exp in CANON.
   lia.
 }
+*)
 rewrite bpow_powerRZ.
 rewrite <- Zpower_nat_powerRZ_absolu by lia.
 rewrite <- mult_IZR.
@@ -1454,27 +1445,13 @@ rewrite round_mode_IZR.
 rewrite -> mult_IZR.
 rewrite Zpower_nat_powerRZ_absolu by lia.
 rewrite <- bpow_powerRZ.
-replace ( (IZR m' *
-   bpow radix2
-     (FLT_exp edelta prec (mag radix2 (IZR m') + e) +
-      -
-      FLT_exp edelta prec
-        (mag radix2 (IZR m') + FLT_exp edelta prec (mag radix2 (IZR m') + e))) *
-   bpow radix2
-     (FLT_exp edelta prec
-              (mag radix2 (IZR m') + FLT_exp edelta prec (mag radix2 (IZR m') + e)))))%R with
-  ((IZR m') * (bpow radix2
-     (FLT_exp edelta prec (mag radix2 (IZR m') + e) +
-      -
-      FLT_exp edelta prec
-        (mag radix2 (IZR m') + FLT_exp edelta prec (mag radix2 (IZR m') + e))) *
-   bpow radix2
-     (FLT_exp edelta prec
-              (mag radix2 (IZR m') + FLT_exp edelta prec (mag radix2 (IZR m') + e)))))%R by ring.
+rewrite <- bpow_powerRZ.
+rewrite Rmult_assoc.
 rewrite <- bpow_plus.
 f_equal. f_equal.
 ring.
 Qed.
+*)
 
 Lemma round_B2R:
   forall mode x,
