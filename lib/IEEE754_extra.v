@@ -1451,7 +1451,6 @@ rewrite <- bpow_plus.
 f_equal. f_equal.
 ring.
 Qed.
-*)
 
 Lemma round_B2R:
   forall mode x,
@@ -1462,7 +1461,9 @@ Proof.
   1,2,3: apply round_0; apply valid_rnd_round_mode.
   apply round_F2R. assumption.
 Qed.
+*)
 
+(*
 (** Multiplication by 1 is identity *)
 Theorem Bmult_1_id_r_finite:
   forall mult_nan mode (x : binary_float) (x_finite : is_finite _ _ x = true),
