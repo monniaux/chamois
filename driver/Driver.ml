@@ -230,7 +230,7 @@ Processing options:
                   Doesn't duplicate if the size of that header is strictly greater than n
   -fforward-moves   Forward moves after CSE
   -freg-renaming    Register renaming [on]
-  -fif-lift <policy>    Apply if-lifting scheduling. It moves certain instructions over conditions [movstores]
+  -fif-lift <policy>    Apply if-lifting scheduling. It moves certain instructions over conditions. If lifting is disabled by default [movstores]
                         (<policy>=movstores: moves stores, <policy>=passlive: stores are fixed)
   -fif-lift-ratio n   Ratio for controlling if-lifting code duplication length (only applies when -fif-if-lift is active). By default, always applies if-lifting [0]
   -fschedule-compense   Compensated blocks also get scheduled [on]
