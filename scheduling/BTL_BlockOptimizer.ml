@@ -376,9 +376,9 @@ let if_lift n ibf btl typing =
       (* searching for illegal moves *)
       let illegal_moves = ref IM.empty in
       Array.iteri (fun i_cond inst ->
-        let i_se, i_se' = get_i.(i_cond) in
         match inst with
         | Bcond (_, _, _, _, _) ->
+            let i_se, i_se' = get_i.(i_cond) in
             for i = 0 to (Array.length bseq) - 1 do
               let i_sched = pr.(i) in
               let sched_inst = bseq.(i_sched) in
@@ -393,16 +393,19 @@ let if_lift n ibf btl typing =
       ) bseq;
 
       (* ratio compute *)
-      let gain = sr - si in
       let ratio = !Clflags.option_if_lift_ratio in
-      let total_compense_code = IM.fold (fun _ l tl -> tl @ l) !illegal_moves [] in
-      let duplicated_code_length = compute_compense_makespan total_compense_code in
-      if (ratio > 0) && (gain * ratio < duplicated_code_length) then (
-        debug_flag := true;
-        debug "duplicated code ratio is greater, not applying if-lifting (gain:%d, length=%d)\n"
-          gain duplicated_code_length;
-        debug_flag := false;
-        btl)
+      if ratio > 0 && (
+        let gain = sr - si in
+        let total_compense_code = IM.fold (fun _ l tl -> tl @ l) !illegal_moves [] in
+        let duplicated_code_length = compute_compense_makespan total_compense_code in
+        if gain * ratio < duplicated_code_length then (
+          debug_flag := true;
+          debug "duplicated code ratio is greater, not applying if-lifting (gain:%d, length=%d)\n"
+            gain duplicated_code_length;
+          debug_flag := false;
+          true)
+        else false) then
+          btl
       else
 
       let get_dest inst =
