@@ -15,6 +15,7 @@ open BTL_Invariants
 open StrengthRedOracle
 open BTL_SyntheticNodesaux
 open BTL_BlockOptimizeraux
+open BTL_IfLiftingOracle
 
 module IM = Map.Make(Int)
 
@@ -84,7 +85,7 @@ let update_gluemap gm n ibf =
 
 let schedule_blk n ibf btl typing =
   if !Clflags.option_if_lift then
-    BTL_IfLiftingOracle.if_lift n ibf btl typing
+    if_lift n ibf btl typing
   else
     if !Clflags.option_fprepass then
       simple_schedule n ibf btl typing
