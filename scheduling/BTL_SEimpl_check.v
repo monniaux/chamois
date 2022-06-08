@@ -305,9 +305,13 @@ Definition simu_check_single (f1 f2: function) (ibf1 ibf2: iblock_info) (gm: glu
   (* The initial state for the source block is the empty state with the failure list
      of the target block initial state. *)
   DO hst1_E <~ hrexec ibf1.(entry) src1;;
+  (*DEBUG("hrexec ibf1=>OK");;*)
   DO hst2_IE <~ hrexec ibf2.(entry) src2;;
+  (*DEBUG("hrexec ibf2=>OK");;*)
   DO hst1_EH <~ tr_hstate (fun pc => history (gm pc)) hst1_E;;
+  (*DEBUG("tr_hstate history hst1E=>OK");;*)
   DO hst1_EI <~ tr_hstate (fun pc => glue (gm pc)) hst1_E;;
+  (*DEBUG("tr_hstate gluing hst1E=>OK");;*)
   (** comparing the executions *)
   DO _ <~ rst_simu_check true hst1_EH hst1_E;;
   rst_simu_check false hst1_EI hst2_IE.
