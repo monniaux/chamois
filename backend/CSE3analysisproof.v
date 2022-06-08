@@ -518,6 +518,8 @@ Section SOUNDNESS.
       eq_catalog ctx i = Some eq ->
       sem_eq eq rs m.
 
+  Set Apply With Renaming.
+  
   Lemma sem_rel_glb:
     forall rel1 rel2 rs m,
       (sem_rel (RELATION.glb rel1 rel2) rs m) <->

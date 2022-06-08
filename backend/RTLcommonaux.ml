@@ -2,6 +2,13 @@ open RTL
 open Camlcoq
 open Datatypes
 
+module OrdPS = Set.Make (struct
+  let compare = P.compare
+
+  type t = P.t
+end)
+(** Ordered set of positives *)
+
 let p2i r = P.to_int r
 
 let i2p i = P.of_int i

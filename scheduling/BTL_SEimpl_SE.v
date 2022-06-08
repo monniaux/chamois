@@ -401,22 +401,22 @@ Lemma hrexec_rec_correct1 ctx ib:
     get_soutcome ctx (k sis) = Some (sout lsis sfv) ->
     sis_ok ctx lsis ->
     sis_ok ctx sis)
-  (CONT: forall hrs sis lsis sfv st,
+  (CONT: forall hrs sis lsis sfv ss,
     ris_refines ctx hrs sis ->
-    k sis = st ->
+    k sis = ss ->
     get_soutcome ctx (k sis) = Some (sout lsis sfv) ->
     sis_ok ctx lsis ->
     ris_input_init hrs = true ->
     WHEN rk hrs ~> rst THEN
     rst_refines true ctx rst (k sis))
-  hrs sis lsis sfv st
+  hrs sis lsis sfv ss
   (RR: ris_refines ctx hrs sis)
-  (EXEC: sexec_rec ib sis k = st)
-  (SOUT: get_soutcome ctx st = Some (sout lsis sfv))
+  (EXEC: sexec_rec ib sis k = ss)
+  (SOUT: get_soutcome ctx ss = Some (sout lsis sfv))
   (SOK: sis_ok ctx lsis)
   (RINIT: ris_input_init hrs = true),
   WHEN hrexec_rec ib hrs rk ~> rst THEN
-  rst_refines true ctx rst st.
+  rst_refines true ctx rst ss.
 Proof.
   induction ib; wlp_simplify; simpl in *;
   try (autodestruct; [| inv SOUT; fail ]); inversion RR.

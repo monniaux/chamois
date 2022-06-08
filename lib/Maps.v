@@ -1238,6 +1238,7 @@ Module PTree <: TREE.
         eapply H2; eauto; [ rewrite <- !EQ1 in * | rewrite <- EQ0 in * ]; eauto.
   Qed.
 
+  Set Apply With Renaming.
   Theorem gcombine_mostdef_ok:
       forall (m1 m2 m3: t A) (i: positive) (a: A),
       combine_mostdef m1 m2 = Some m3 ->

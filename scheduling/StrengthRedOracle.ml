@@ -9,7 +9,7 @@ open! BTL
 open BTLtypes
 open StrengthRedCore
 (*open BTL_Renumber*)
-open BTL_SyntheticNodesaux
+open BTL_SyntheticNodes
 
 (** #Predicates transfer functions (to be used with round-robin algorithm) *)
 

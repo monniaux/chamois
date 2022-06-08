@@ -13,9 +13,9 @@ open ExpansionOracle
 open BTL_RegisterRenaming
 open BTL_Invariants
 open StrengthRedOracle
-open BTL_SyntheticNodesaux
 open BTL_BlockOptimizeraux
 open BTL_IfLiftingOracle
+open BTL_SyntheticNodes
 
 module IM = Map.Make(Int)
 
@@ -146,7 +146,6 @@ let btl_block_oracles f =
   apply_over_function btl_lcm (apply_liveness_info liveness);
   let btl_dce, count_dce = btl_simple_dead_code_elimination btl_lcm in
   let elts = PTree.elements btl_dce in
-  (* TODO do we really need this? If so, move it. *)
   find_last_reg_btl elts;
   let (btl_optim, fi), gm = do_schedule btl_dce f.fn_info gm elts in
   (*debug_flag := true;*)

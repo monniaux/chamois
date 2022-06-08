@@ -18,7 +18,26 @@
 Require Import AST RTL Maps Globalenvs.
 Require Import Coqlib Errors Op.
 
+Lemma product_eq {A B: Type} :
+  (forall (a b: A), {a=b} + {a<>b}) ->
+  (forall (c d: B), {c=d} + {c<>d}) ->
+  forall (x y: A+B), {x=y} + {x<>y}.
+Proof.
+  intros H H'. intros. decide equality.
+Qed.
 
+(** FIXME Ideally i would like to put this in AST.v but i get an "illegal application"
+ * error when doing so *)
+Remark builtin_arg_eq_pos: forall (a b: builtin_arg positive), {a=b} + {a<>b}.
+Proof.
+  intros.
+  apply (builtin_arg_eq Pos.eq_dec).
+Defined.
+Global Opaque builtin_arg_eq_pos.
+
+Remark builtin_res_eq_pos: forall (a b: builtin_res positive), {a=b} + {a<>b}.
+Proof. intros. apply (builtin_res_eq Pos.eq_dec). Qed.
+Global Opaque builtin_res_eq_pos.
 
 Module Type DuplicateOracle.
 
@@ -27,8 +46,6 @@ Module Type DuplicateOracle.
   Parameter duplicate_aux: function -> code * node * (PTree.t node).
 
 End DuplicateOracle.
-
-
 
 Module Duplicate (D: DuplicateOracle).
 
@@ -62,27 +79,6 @@ Fixpoint verify_is_copy_list dupmap ln ln' :=
 
 Definition verify_mapping_entrypoint dupmap (f f': function): res unit :=
   verify_is_copy dupmap (fn_entrypoint f) (fn_entrypoint f').
-
-Lemma product_eq {A B: Type} :
-  (forall (a b: A), {a=b} + {a<>b}) ->
-  (forall (c d: B), {c=d} + {c<>d}) ->
-  forall (x y: A+B), {x=y} + {x<>y}.
-Proof.
-  intros H H'. intros. decide equality.
-Qed.
-
-(** FIXME Ideally i would like to put this in AST.v but i get an "illegal application"
- * error when doing so *)
-Remark builtin_arg_eq_pos: forall (a b: builtin_arg positive), {a=b} + {a<>b}.
-Proof.
-  intros.
-  apply (builtin_arg_eq Pos.eq_dec).
-Defined.
-Global Opaque builtin_arg_eq_pos.
-
-Remark builtin_res_eq_pos: forall (a b: builtin_res positive), {a=b} + {a<>b}.
-Proof. intros. apply (builtin_res_eq Pos.eq_dec). Qed.
-Global Opaque builtin_res_eq_pos.
 
 Definition verify_match_inst dupmap inst tinst :=
   match inst with

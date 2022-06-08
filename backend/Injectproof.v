@@ -1127,6 +1127,8 @@ Section INJECTOR.
         eval_builtin_arg ge (fun r => trs#r) sp m arg varg.
     Proof.
      *)
+
+    Set Apply With Renaming.
     
     Lemma transf_function_preserves_builtin_args_rec:
       forall rs trs ef res sp m pc'

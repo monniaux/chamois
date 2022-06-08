@@ -1,10 +1,8 @@
 open Maps
 open BTL
 open BTLtypes
-open RTLcommonaux
 open BTLcommonaux
 
-(* TODO move this ? *)
 let compute_surrounding_blocks btl entry =
   let preds = ref PTree.empty in
   preds := PTree.set entry [] !preds;
@@ -31,21 +29,3 @@ let eliminate_synthetic_nodes code =
       | _ -> ())
     (PTree.elements code);
   !new_code
-
-let insert_synthetic_nodes f =
-  let btl = f.fn_code and dm = ref PTree.empty in
-  find_last_node (PTree.elements btl);
-  List.iter
-    (fun (n, ibf) ->
-      let update is_synth_node =
-        if is_synth_node then dm := PTree.set n (n, Some (n2pi ())) !dm
-        else dm := PTree.set n (n, None) !dm
-      in
-      let nodepreds = ibf.binfo.predecessors in
-      if List.length nodepreds > 1 then update true else update false)
-    (PTree.elements btl);
-  !dm
-
-let btl_ren_synth_nodes f =
-  compute_surrounding_blocks f.fn_code f.fn_entrypoint;
-  insert_synthetic_nodes f
