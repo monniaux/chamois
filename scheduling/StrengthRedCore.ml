@@ -1,4 +1,5 @@
 open Op
+open AST
 open BTLtypes
 open RTLcommonaux
 open BTLcommonaux
@@ -59,7 +60,10 @@ type lcm_predicate_t =
   | N_Replace
   | X_Replace
 
-type cand_kind = SR of operation * rid list | CMop of operation * P.t list
+type cand_kind =
+  | SR of operation * rid list
+  | CMop of operation * P.t list
+  | CMload of trapping_mode * memory_chunk * addressing * P.t list
 
 (** Kind of candidates for CM/SR
  *  SR: not used yet
@@ -93,8 +97,12 @@ type cand_t = {
 let candidates : (cand_kind, cand_t) Hashtbl.t = Hashtbl.create 100
 
 let lcm_op_filter = function Omove -> false | _ -> true
+
 let is_SR = ref true
+
 let is_SR_candidate = function SR (_, _) -> true | _ -> false
+
+let is_load = function CMload (_, _, _, _) -> true | _ -> false
 
 (** Default predicate value *)
 
@@ -206,12 +214,77 @@ let set_predicate_cand cand bv = function
 
 (** #Debugging functions*)
 
+let stat_nb_cand_op = ref 0
+
+let stat_nb_cand_load = ref 0
+
+let stat_nb_n_insert_op = ref 0
+
+let stat_nb_x_insert_op = ref 0
+
+let stat_nb_n_insert_load = ref 0
+
+let stat_nb_x_insert_load = ref 0
+
+let stat_nb_n_replace_op = ref 0
+
+let stat_nb_x_replace_op = ref 0
+
+let stat_nb_n_replace_load = ref 0
+
+let stat_nb_x_replace_load = ref 0
+
+let stat_lcm_exec_time = ref 0.
+
+let reset_stats () =
+  stat_nb_cand_op := 0;
+  stat_nb_cand_load := 0;
+  stat_nb_n_insert_op := 0;
+  stat_nb_x_insert_op := 0;
+  stat_nb_n_insert_load := 0;
+  stat_nb_x_insert_load := 0;
+  stat_nb_n_replace_op := 0;
+  stat_nb_x_replace_op := 0;
+  stat_nb_n_replace_load := 0;
+  stat_nb_x_replace_load := 0;
+  stat_lcm_exec_time := 0.
+
+let stat_incr i = i := !i + 1
+
+let stat_entry_ckind is_entry ckind is_insert =
+  if is_entry then
+    if not (is_load ckind) then
+      if is_insert then stat_incr stat_nb_n_insert_op
+      else stat_incr stat_nb_n_replace_op
+    else if is_insert then stat_incr stat_nb_n_insert_load
+    else stat_incr stat_nb_n_replace_load
+  else if not (is_load ckind) then
+    if is_insert then stat_incr stat_nb_x_insert_op
+    else stat_incr stat_nb_x_replace_op
+  else if is_insert then stat_incr stat_nb_x_insert_load
+  else stat_incr stat_nb_x_replace_load
+
+let write_stats () =
+  let oc =
+    open_out_gen [ Open_append; Open_creat; Open_text ] 0o666 "/tmp/lcm_stats.csv"
+  in
+  fprintf oc "nb_cand_op: %d, nb_cand_load: %d, nb_n_insert_op: %d, nb_x_insert_op: %d, nb_n_insert_load: %d, nb_x_insert_load: %d, nb_n_replace_op: %d, nb_x_replace_op: %d, nb_n_replace_load: %d, nb_x_replace_load: %d, lcm_exec_time: %f\n" !stat_nb_cand_op
+    !stat_nb_cand_load !stat_nb_n_insert_op !stat_nb_x_insert_op
+    !stat_nb_n_insert_load !stat_nb_x_insert_load !stat_nb_n_replace_op
+    !stat_nb_x_replace_op !stat_nb_n_replace_load !stat_nb_x_replace_load
+    !stat_lcm_exec_time;
+  close_out oc
+
 let log_lvl = 1
+
+let save_stats = true
 
 let llog lvl =
   Format.kasprintf (fun str ->
-      if lvl <= log_lvl then
-        (flush stderr; Format.eprintf "[Level=%d] %s" lvl str; flush stderr))
+      if lvl <= log_lvl then (
+        flush stderr;
+        Format.eprintf "[Level=%d] %s" lvl str;
+        flush stderr))
 
 let print_ordiset pp iset =
   if !debug_flag then OrdIS.iter (fun i -> fprintf pp "%d " i) iset
@@ -238,13 +311,20 @@ let rec print_plist pp = function
 let print_ckind pp = function
   | SR (_, _) -> fprintf pp "SR"
   | CMop (_, _) -> fprintf pp "CMop"
+  | CMload (_, _, __, _) -> fprintf pp "CMload"
 
 let print_cand pp (ckind, cand) =
   match ckind with
   | CMop (op, args) ->
-      fprintf pp "[%a] %a (n=[%a], %a, memdep=%b) / " print_ckind ckind
+      fprintf pp "[%a of (%a)] (n=[%a], %a, memdep=%b) / " print_ckind ckind
         (print_operation PrintRTL.reg)
         (op, args) print_ordiset cand.lhs_s print_plist args cand.memdep
+  | CMload (trap, chk, addr, args) ->
+      fprintf pp "[%a of (%a, %s, %a)] (n=[%a], %a, memdep=%b) / " print_ckind
+        ckind PrintAST.print_trapping_mode trap
+        (PrintAST.name_of_chunk chk)
+        (PrintOp.print_addressing PrintRTL.reg)
+        (addr, args) print_ordiset cand.lhs_s print_plist args cand.memdep
   | _ -> failwith "print_cand: not supported yet"
 
 let print_predicates wl blk2id =
@@ -281,8 +361,7 @@ let print_predicates wl blk2id =
             and n_insert = Bitv.get (get_predicate_cand cand N_Insert) index
             and x_insert = Bitv.get (get_predicate_cand cand X_Insert) index
             and n_replace = Bitv.get (get_predicate_cand cand N_Replace) index
-            and x_replace =
-              Bitv.get (get_predicate_cand cand X_Replace) index
+            and x_replace = Bitv.get (get_predicate_cand cand X_Replace) index
             in
             eprintf
               "%d;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b\n"
@@ -301,8 +380,7 @@ let print_predicates wl blk2id =
 let print_candidates () =
   if !debug_flag then
     Hashtbl.iter
-      (fun ckind cand ->
-        eprintf "%a\n" print_cand (ckind, cand))
+      (fun ckind cand -> eprintf "%a\n" print_cand (ckind, cand))
       candidates
 
 (* TODO not used
