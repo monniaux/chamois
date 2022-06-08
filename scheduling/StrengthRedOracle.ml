@@ -527,8 +527,9 @@ let dataflow_analysis btl entry blk2id id2blk wl card =
 (** Insert a new node in the CFG *)
 let rec insert_node inst offset offset_target ib =
   offset := !offset + 1;
-  llog 2 "insert_node_tf: new offset is %d and inst is " !offset;
-  if log_lvl > 2 then print_btl_inst stderr ib;
+  llog 2 "insert_node_tf: new offset is %d, offset_target is %d and inst is "
+    !offset offset_target;
+  if log_lvl >= 2 then print_btl_inst stderr ib;
   llog 2 "\n";
   if !offset = offset_target then Bseq (inst, ib)
   else
@@ -540,23 +541,27 @@ let rec insert_node inst offset offset_target ib =
     | _ -> ib
 
 (** Replace the original occurence of a computation by a move *)
-let rec replace_original_occurence ckind vaux ib =
+let rec replace_original_occurence offset offset_target ckind vaux ib =
+  offset := !offset + 1;
+  let ok_replace = !offset = offset_target in
   match ib with
   | Bop (op, args, dst, _) ->
-      if match_op_cand op args ckind && dst != vaux then
+      if match_op_cand op args ckind && dst != vaux && ok_replace then
         Bop (Omove, [ vaux ], dst, def_iinfo ())
       else ib
   | Bload (trap, chk, addr, args, dst, _) ->
-      if match_load_cand trap chk addr args ckind && dst != vaux then
-        Bop (Omove, [ vaux ], dst, def_iinfo ())
+      if match_load_cand trap chk addr args ckind && dst != vaux && ok_replace
+      then Bop (Omove, [ vaux ], dst, def_iinfo ())
       else ib
   | Bseq (ib1, ib2) ->
-      let ib1' = replace_original_occurence ckind vaux ib1
-      and ib2' = replace_original_occurence ckind vaux ib2 in
+      let ib1' = replace_original_occurence offset offset_target ckind vaux ib1
+      and ib2' =
+        replace_original_occurence offset offset_target ckind vaux ib2
+      in
       Bseq (ib1', ib2')
   | _ -> ib
 
-let compute_insertion_points ckind cand ib is_entry =
+let compute_insertion_point ckind cand ib is_entry =
   let offset = ref 0
   and border = ref 0
   and first_smash = ref 0
@@ -584,36 +589,37 @@ let build_inst_from_ckind vaux = function
 
 let code_motion_gen btl id2blk ckind cand vaux insert_pred replace_pred is_entry
     =
-  let get_block_elements i =
-    let blk_target = IM.find i id2blk in
-    let ibf = pget blk_target !btl in
-    let ib = ibf.entry in
-    (blk_target, ibf, ib)
-  in
   let commit_new_block blk_target ib ibf =
     let ibf' = mk_ibinfo ib ibf.binfo in
     (* Commit modification to the code *)
     btl := PTree.set blk_target ibf' !btl
   in
-  Bitv.iteri_true
-    (fun i ->
-      stat_entry_ckind is_entry ckind true;
-      let blk_target, ibf, ib = get_block_elements i and offset = ref 0 in
-      let insertion_point = compute_insertion_points ckind cand ib is_entry in
-      llog 2
-        "code_motion_gen: i is %d, blk_target is %d, insertion_point is %d\n" i
-        (p2i blk_target) insertion_point;
-      let inst = build_inst_from_ckind vaux ckind in
-      commit_new_block blk_target
-        (insert_node inst offset insertion_point ib)
-        ibf)
-    insert_pred;
-  Bitv.iteri_true
-    (fun i ->
-      stat_entry_ckind is_entry ckind false;
-      let blk_target, ibf, ib = get_block_elements i in
-      commit_new_block blk_target (replace_original_occurence ckind vaux ib) ibf)
-    replace_pred
+  Bitv.iteri
+    (fun i insert ->
+      let replace = Bitv.get replace_pred i in
+      if insert || replace then (
+        let blk_target = IM.find i id2blk in
+        let ibf = pget blk_target !btl in
+        let ib = ref ibf.entry in
+        let insertion_point =
+          ref (compute_insertion_point ckind cand !ib is_entry)
+        and offset = ref 0 in
+        if insert then (
+          stat_entry_ckind is_entry ckind true;
+          offset := 0;
+          llog 2
+            "code_motion_gen: i is %d, blk_target is %d, insertion_point is %d\n"
+            i (p2i blk_target) !insertion_point;
+          let inst = build_inst_from_ckind vaux ckind in
+          ib := insert_node inst offset !insertion_point !ib;
+          insertion_point := !insertion_point + 2);
+        if replace then (
+          stat_entry_ckind is_entry ckind false;
+          offset := 0;
+          ib :=
+            replace_original_occurence offset !insertion_point ckind vaux !ib);
+        commit_new_block blk_target !ib ibf))
+    insert_pred
 
 let code_motion btl id2blk count_rep ckind cand =
   let n_insert = get_predicate_cand cand N_Insert
