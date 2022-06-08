@@ -372,7 +372,7 @@ let set_lcm_targets cand n_insert_bv x_insert_bv n_replace_bv x_replace_bv =
   set_predicate_cand cand n_replace_bv N_Replace;
   set_predicate_cand cand x_replace_bv X_Replace
 
-let compute_lcm_targets_load btl entry blk2id id2blk card ckind cand =
+let compute_lcm_targets_load btl entry blk2id card cand =
   llog 2 "compute_lcm_targets_load\n";
   List.iter (fun (_, ibf) -> ibf.binfo.visited <- false) (PTree.elements btl);
   let transp_bv = get_predicate_cand cand Transp
@@ -521,7 +521,7 @@ let dataflow_analysis btl entry blk2id id2blk wl card =
         isolated_preds;
 
       if not (is_load ckind) then compute_lcm_targets_op cand
-      else compute_lcm_targets_load btl entry blk2id id2blk card ckind cand)
+      else compute_lcm_targets_load btl entry blk2id card cand)
     candidates
 
 (** Insert a new node in the CFG *)
@@ -630,7 +630,7 @@ let code_motion btl id2blk count_rep ckind cand =
     code_motion_gen btl id2blk ckind cand vaux x_insert x_replace false)
 
 (** Apply the transformation based on previous analysis *)
-let rewrite_graph btl blk2id id2blk =
+let rewrite_graph btl id2blk =
   let btl_lcm = ref btl
   (*and new_entry = ref f.fn_entrypoint*)
   and count_rep = ref 0 in
@@ -772,7 +772,7 @@ let lazy_optim btl entry gm =
   (*llog 1 "Execution time was: %fs\n" (Sys.time() -. t);*)
   llog 1 "Start rewrite_graph...\n";
   (*let t = Sys.time() in*)
-  let btl_lcm = rewrite_graph btl blk2id id2blk in
+  let btl_lcm = rewrite_graph btl id2blk in
   (*llog 1 "Execution time was: %fs\n" (Sys.time() -. t);*)
   llog 1 "Start build_invariants...\n";
   (*let t = Sys.time() in*)
