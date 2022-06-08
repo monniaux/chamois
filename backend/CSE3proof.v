@@ -463,7 +463,9 @@ Ltac IND_STEP :=
         idtac mpc mpc' fn minstr *)
       end.
  *)
-  
+
+Set Apply With Renaming.
+
 Lemma step_simulation:
   forall S1 t S2, RTL.step ge S1 t S2 -> 
   forall S1', match_states S1 S1' ->

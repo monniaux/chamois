@@ -1396,10 +1396,9 @@ Proof.
   - apply Znearest_IZR.
 Qed.
 
-(*
 Lemma round_F2R: forall mode s m e
  (BOUNDED : bounded prec emax m e = true),
- round radix2 (FLT_exp (3 - emax - prec) prec) (round_mode mode)
+ round radix2 fexp (round_mode mode)
        (F2R (Float radix2 (cond_Zopp s (Z.pos m)) e)) =
    (F2R (Float radix2 (cond_Zopp s (Z.pos m)) e)).
 Proof.
@@ -1412,7 +1411,6 @@ pose proof (canonical_canonical_mantissa _ _ s _ _ CANONICAL) as CANON.
   unfold canonical in CANON. simpl Fexp in CANON.
 unfold round.
 rewrite CANON.
-set (edelta := (3 - emax - prec)) in *.
 unfold scaled_mantissa, cexp.
 rewrite mag_F2R; cycle 1.
 { destruct s; cbn; intro ZERO; lia. }
@@ -1420,59 +1418,21 @@ rewrite mag_F2R; cycle 1.
 { destruct s; cbn; intro ZERO; lia. }
 set (m' := (cond_Zopp s (Z.pos m))).
 unfold F2R. simpl Fnum. simpl Fexp.
-replace ((IZR m' * bpow radix2 (FLT_exp edelta prec (mag radix2 (IZR m') + e)) *
-         bpow radix2
-           (-
-            FLT_exp edelta prec
-              (mag radix2 (IZR m') +
-                 FLT_exp edelta prec (mag radix2 (IZR m') + e)))))%R with
-  (IZR m' * ((bpow radix2 (FLT_exp edelta prec (mag radix2 (IZR m') + e))) *
-               (bpow radix2
-                     (-
-            FLT_exp edelta prec
-              (mag radix2 (IZR m') +
-                 FLT_exp edelta prec (mag radix2 (IZR m') + e))))))%R by ring.
+rewrite Rmult_assoc.
 rewrite <- bpow_plus.
-assert ((FLT_exp edelta prec (mag radix2 (IZR m') + e) +
-            -
-            FLT_exp edelta prec
-              (mag radix2 (IZR m') +
-                 FLT_exp edelta prec (mag radix2 (IZR m') + e))) >= 0).
-{ unfold FLT_exp.
-  unfold cexp in CANON. fold m' in CANON.
-  unfold F2R in CANON. simpl Fnum in CANON. simpl Fexp in CANON.
-  rewrite mag_mult_bpow in CANON; cycle 1.
-  { unfold m'; destruct s; cbn; intro ZERO; apply eq_IZR in ZERO; lia.
-  }
-  unfold FLT_exp in CANON.
-  lia.
-}
 rewrite bpow_powerRZ.
-rewrite <- Zpower_nat_powerRZ_absolu by lia.
+unfold cexp in CANON. fold m' in CANON.
+unfold F2R in CANON. simpl Fnum in CANON. simpl Fexp in CANON.
+rewrite mag_mult_bpow in CANON; cycle 1.
+{ unfold m'; destruct s; cbn; intro ZERO; apply eq_IZR in ZERO; lia.
+}
+rewrite <- CANON.
+rewrite <- CANON.
+replace (e + - e) with 0 by ring.
+simpl.
 rewrite <- mult_IZR.
 rewrite round_mode_IZR.
 rewrite -> mult_IZR.
-rewrite Zpower_nat_powerRZ_absolu by lia.
-rewrite <- bpow_powerRZ.
-replace ( (IZR m' *
-   bpow radix2
-     (FLT_exp edelta prec (mag radix2 (IZR m') + e) +
-      -
-      FLT_exp edelta prec
-        (mag radix2 (IZR m') + FLT_exp edelta prec (mag radix2 (IZR m') + e))) *
-   bpow radix2
-     (FLT_exp edelta prec
-              (mag radix2 (IZR m') + FLT_exp edelta prec (mag radix2 (IZR m') + e)))))%R with
-  ((IZR m') * (bpow radix2
-     (FLT_exp edelta prec (mag radix2 (IZR m') + e) +
-      -
-      FLT_exp edelta prec
-        (mag radix2 (IZR m') + FLT_exp edelta prec (mag radix2 (IZR m') + e))) *
-   bpow radix2
-     (FLT_exp edelta prec
-              (mag radix2 (IZR m') + FLT_exp edelta prec (mag radix2 (IZR m') + e)))))%R by ring.
-rewrite <- bpow_plus.
-f_equal. f_equal.
 ring.
 Qed.
 
@@ -1486,6 +1446,7 @@ Proof.
   apply round_F2R. assumption.
 Qed.
 
+(*
 (** Multiplication by 1 is identity *)
 Theorem Bmult_1_id_r_finite:
   forall mult_nan mode (x : binary_float) (x_finite : is_finite _ _ x = true),
@@ -2148,3 +2109,5 @@ Proof.
 Qed.
 
 End Compose_Conversions.
+
+Check Bmult_correct.

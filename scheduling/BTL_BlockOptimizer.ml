@@ -11,7 +11,7 @@ open BTL_Liveness
 open ExpansionOracle
 open PrepassSchedulingOracle
 open StrengthRedOracle
-open BTL_SyntheticNodesaux
+open BTL_SyntheticNodes
 
 let flatten_blk_basics ibf =
   let ib = ibf.entry in
@@ -342,7 +342,6 @@ let btl_block_oracles f =
   else ();
   let btl_dce, count_dce = btl_simple_dead_code_elimination btl_lcm in
   let elts = PTree.elements btl_dce in
-  (* TODO do we really need this? If so, move it. *)
   find_last_reg_btl elts;
   let (btl_optim, fi), gm = do_schedule btl_dce f.fn_info gm elts in
   (*debug_flag := true;*)

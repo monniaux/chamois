@@ -326,25 +326,25 @@ Proof.
                hC_list_sval := hC (snd (fst exta));
                hC_smem := hC (snd exta) |}).
   rename H1 into SOUT1E; rename H2 into SOK1E.
-  set (stE := (sexec (entry ibf1) (sis_source (gm pc)))).
+  set (ssE := (sexec (entry ibf1) (sis_source (gm pc)))).
   exploit sis_history_refines; eauto; wlp_simplify.
   intros (REF_H & RINIT_H & MEM_EQ_H & SIM_H).
   exploit sis_invariants_refines; eauto. clear Hexta0.
   intros (REF_INVS & MEM_EQ_INVS & RINIT_INVS & INCL_INVS & GLUE_ALIVE).
   assert (MEM_EQ_H_INV: ris_smem exta1 = ris_smem exta0) by (rewrite MEM_EQ_H, MEM_EQ_INVS; auto).
   exploit sis_source_refines; eauto; wlp_simplify.
-  intros REF_SRC. assert (RST1E: rst_refines true (bcctx1 ctx) exta2 stE) by
+  intros REF_SRC. assert (RST1E: rst_refines true (bcctx1 ctx) exta2 ssE) by
   (eapply hrexec_correct1; eauto; wlp_simplify).
   eapply tr_hstate_correct with (ctx2:=bcctx1 ctx) in Hexta4; eauto; wlp_simplify.
   2: unfold ctx_switch_prop; left; reflexivity.
   eapply tr_hstate_correct with (ctx2:=bcctx2 ctx) in Hexta5; eauto; wlp_simplify.
   2: unfold ctx_switch_prop; right; eauto.
-  destruct Hexta4 as (st1EH & THC_EH); inversion THC_EH;
+  destruct Hexta4 as (ss1EH & THC_EH); inversion THC_EH;
   destruct SYMB as (sis1EH & SOUT1EH & SOK1EH).
-  destruct Hexta5 as (st1EG & THC_EG); inversion THC_EG;
+  destruct Hexta5 as (ss1EG & THC_EG); inversion THC_EG;
   destruct SYMB as (sis1EG & SOUT1EG & SOK1EG).
-  exists st1EH; do 2 (split; auto).
-  exists st1EG; do 2 (split; auto).
+  exists ss1EH; do 2 (split; auto).
+  exists ss1EG; do 2 (split; auto).
   exists sis1EH; exists sfv1E. split; auto.
   split; [ eapply rst_simu_check_correct in Hexta6; eauto;
            eapply rst_simu_light_correct; unfold symb_exec_ok; intuition eauto |].

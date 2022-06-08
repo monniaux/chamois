@@ -4,7 +4,7 @@
 
 Require Import Coqlib Maps.
 Require Import AST Integers Values Events Memory Globalenvs Smallstep.
-Require Import RTL Op Registers OptionMonad Lia.
+Require Import Duplicate RTL Op Registers OptionMonad Lia.
 Require Export BTL.
 
 (** * Matching BTL and RTL code
@@ -19,38 +19,41 @@ The [match_function] definition gives a "relational" specification of the verifi
 
 Require Import Errors.
 
-(* [match_synthetic_nodes dupmap cfg indirect pcB pcS pcR], when indirect is true, allows the dupmap to be empty for some BTL
-   node at [pcB], if the BTL cfg at the same position contains a synthetic node whose successor is in the dupmap
+(* [match_synthetic_nodes dupmap cfg indirect pcX pcB pcR], when indirect is true, allows the dupmap to be empty for some BTL
+   node at [pcX], if the BTL cfg at the same position contains a synthetic node whose successor is in the dupmap
    and corresponds to the expected translated node. *)
 Inductive match_synthetic_node (dupmap: PTree.t node) (cfg: BTL.code): bool -> node -> node -> node -> Prop :=
   | mn_direct pcB pcR indirect:
       dupmap ! pcB = Some pcR ->
       match_synthetic_node dupmap cfg indirect pcB pcB pcR
-  | mn_indirect pcB pcS pcR ibf iinfo:
-      dupmap ! pcB = None ->
-      cfg ! pcB = Some ibf ->
-      ibf.(entry) = BF (Bgoto pcS) iinfo ->
-      dupmap ! pcS = Some pcR ->
-      match_synthetic_node dupmap cfg true pcB pcS pcR
+  | mn_indirect pcX pcB pcR ibf iinfo:
+      dupmap ! pcX = None ->
+      cfg ! pcX = Some ibf ->
+      ibf.(entry) = BF (Bgoto pcB) iinfo ->
+      dupmap ! pcB = Some pcR ->
+      match_synthetic_node dupmap cfg true pcX pcB pcR
   .
 Global Hint Constructors match_synthetic_node: core.
 
-Definition match_nodes dupmap cfg indirect pcB pcR :=
-  exists pcS, match_synthetic_node dupmap cfg indirect pcB pcS pcR.
+(* There is always a BTL node corresponding to the RTL node *)
+Definition match_nodes dupmap cfg indirect pcX pcR :=
+  exists pcB, match_synthetic_node dupmap cfg indirect pcX pcB pcR.
 
+(* For every final instruction pointing to [pcX], if [indirect] is true,
+   [pcX] might be a synthetic node. *)
 Inductive match_final_inst (dupmap: PTree.t node) (cfg: BTL.code) (indirect: bool):
   final -> instruction -> Prop :=
   | mfi_return or: match_final_inst dupmap cfg indirect (Breturn or) (Ireturn or)
-  | mfi_call pcB pcR s ri lr r:
-      match_nodes dupmap cfg indirect pcB pcR ->
-      match_final_inst dupmap cfg indirect (Bcall s ri lr r pcB) (Icall s ri lr r pcR)
+  | mfi_call pcX pcR s ri lr r:
+      match_nodes dupmap cfg indirect pcX pcR ->
+      match_final_inst dupmap cfg indirect (Bcall s ri lr r pcX) (Icall s ri lr r pcR)
   | mfi_tailcall s ri lr:
       match_final_inst dupmap cfg indirect (Btailcall s ri lr) (Itailcall s ri lr)
-  | mfi_builtin pcB pcR ef la br:
-      match_nodes dupmap cfg indirect pcB pcR ->
-      match_final_inst dupmap cfg indirect (Bbuiltin ef la br pcB) (Ibuiltin ef la br pcR)
+  | mfi_builtin pcX pcR ef la br:
+      match_nodes dupmap cfg indirect pcX pcR ->
+      match_final_inst dupmap cfg indirect (Bbuiltin ef la br pcX) (Ibuiltin ef la br pcR)
   | mfi_jumptable ln ln' r:
-      list_forall2 (fun pcB pcR => match_nodes dupmap cfg indirect pcB pcR) ln ln' ->
+      list_forall2 (fun pcX pcR => match_nodes dupmap cfg indirect pcX pcR) ln ln' ->
       match_final_inst dupmap cfg indirect (Bjumptable r ln) (Ijumptable r ln')
 .
 
@@ -186,30 +189,6 @@ Proof.
   - intros. destruct ln'; monadInv H. constructor.
   - intros. destruct ln'; monadInv H. constructor; eauto.
 Qed.
-
-(* TODO Copied from duplicate, should we import ? *)
-Lemma product_eq {A B: Type} :
-  (forall (a b: A), {a=b} + {a<>b}) ->
-  (forall (c d: B), {c=d} + {c<>d}) ->
-  forall (x y: A+B), {x=y} + {x<>y}.
-Proof.
-  intros H H'. intros. decide equality.
-Qed.
-
-(* TODO Copied from duplicate, should we import ? *)
-(** FIXME Ideally i would like to put this in AST.v but i get an "illegal application"
- * error when doing so *)
-Remark builtin_arg_eq_pos: forall (a b: builtin_arg positive), {a=b} + {a<>b}.
-Proof.
-  intros.
-  apply (builtin_arg_eq Pos.eq_dec).
-Defined.
-Global Opaque builtin_arg_eq_pos.
-
-(* TODO Copied from duplicate, should we import ? *)
-Remark builtin_res_eq_pos: forall (a b: builtin_res positive), {a=b} + {a<>b}.
-Proof. intros. apply (builtin_res_eq Pos.eq_dec). Qed.
-Global Opaque builtin_res_eq_pos.
 
 Fixpoint verify_block (dupmap: PTree.t node) (cfg: code) (cfg': RTL.code)
   indirect isfst pc ib : res (option node) :=
