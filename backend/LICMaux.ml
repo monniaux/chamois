@@ -21,7 +21,6 @@ open RTLcommonaux;;
 
 type reg = P.t;;
 
-(** get_loop_headers moved from Duplicateaux.ml to LICMaux.ml to prevent cycle dependencies *)
 type vstate = Unvisited | Processed | Visited
 
 let rtl_successors = function
@@ -78,6 +77,7 @@ let get_loop_backedges code entrypoint = begin
   end
 end
 
+(** get_loop_headers moved from Duplicateaux.ml to LICMaux.ml to prevent cycle dependencies *)
 let get_loop_headers code entrypoint =
   let backedges = get_loop_backedges code entrypoint in
   PTree.map (fun _ ob ->
