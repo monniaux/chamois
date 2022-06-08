@@ -189,4 +189,4 @@ let rtl2btl (f : RTL.coq_function) =
   print_ptree print_pint dm_ren;
   debug "\n";
   (*debug_flag := false;*)
-  (((btl_ren, entry_ren), mk_finfo typing PTree.empty), dm_merge)
+  (((btl_ren, entry_ren), mk_finfo typing), dm_merge)

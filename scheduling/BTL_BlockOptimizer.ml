@@ -331,12 +331,15 @@ let btl_block_oracles f =
   let btl_orig = f.fn_code in
   (*debug_flag := true;*)
   debug "BTL Orig Code:\n";
-  print_btl_code stderr f.fn_code;
+  print_btl_code stderr btl_orig;
   (*debug_flag := false;*)
-  let btl_lcm, gm = proto_test_manual btl_orig f.fn_entrypoint PTree.empty in
-  let liveness = analyze_liveness_btl btl_lcm in
-  f.fn_info.liveness <- liveness;
-  apply_over_function btl_lcm (apply_liveness_info liveness);
+  let btl_lcm, gm, liveness_ok =
+    proto_test_manual btl_orig f.fn_entrypoint PTree.empty
+  in
+  if not liveness_ok then
+    let liveness = analyze_liveness_btl btl_lcm in
+    apply_over_function btl_lcm (apply_liveness_info liveness)
+  else ();
   let btl_dce, count_dce = btl_simple_dead_code_elimination btl_lcm in
   let elts = PTree.elements btl_dce in
   (* TODO do we really need this? If so, move it. *)

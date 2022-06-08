@@ -1,5 +1,4 @@
 open Registers
-open Maps
 
 type inst_info = {
   mutable inumb : int;
@@ -36,7 +35,6 @@ type block_info = {
 
 type function_info = {
   typing : RTLtyping.regenv;
-  mutable liveness : Regset.t PTree.t;
 }
 (** Struct attached to each BTL function
  *)

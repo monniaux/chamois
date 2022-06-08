@@ -47,7 +47,7 @@ let def_binfo () =
   }
 
 let mk_ibinfo _entry _binfo = { entry = _entry; binfo = _binfo }
-let mk_finfo _typing _liveness = { typing = _typing; liveness = _liveness }
+let mk_finfo _typing = { typing = _typing }
 
 let mk_function _fn_info _fn_gm _fn_sig _fn_params _fn_stacksize _fn_code
     _fn_entrypoint =
