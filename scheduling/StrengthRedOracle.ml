@@ -549,7 +549,7 @@ let dataflow_analysis btl entry blk2id id2blk wl card =
       else compute_lcm_targets_trap btl entry blk2id card cand)
     candidates
 
-(** Rewriting part (modofying the CFG once analysis is done) *)
+(** Rewriting part (modifying the CFG once analysis is done) *)
 
 (** Insert [inst] in [ib] at [offset_target], using [offset] as iterator *)
 let rec insert_node inst offset offset_target ib =
