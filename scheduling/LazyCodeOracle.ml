@@ -14,6 +14,7 @@ open Registers
 open LazyCodeCore
 open BTL_Invariants
 open BTL_SyntheticNodes
+open PrepassSchedulingOracleDeps
 
 (** Detection, construction and insertion of candidates *)
 
@@ -47,6 +48,32 @@ let rec detect_candidates pc = function
       detect_candidates pc ib1;
       detect_candidates pc ib2
   | _ -> ()
+
+let filter_candidates () =
+  let clen = Hashtbl.length candidates in
+  if clen > !nlimit then (
+    let counter = ref 0 and opweights = OpWeights.get_opweights () in
+    let larray =
+      Hashtbl.fold
+        (fun k v a ->
+          a.(!counter) <-
+            (match k with
+            | CMop (_, op, args) ->
+                (opweights.latency_of_op op (List.length args), Some k)
+            | CMload (trap, chk, addr, args) ->
+                ( opweights.latency_of_load trap chk addr (List.length args),
+                  Some k )
+            | _ -> (0, None));
+          counter := !counter + 1;
+          a)
+        candidates
+        (Array.make clen (0, None))
+    in
+    Array.sort (fun a b -> compare (fst a) (fst b)) larray;
+    for i = 0 to clen - !nlimit - 1 do
+      Hashtbl.remove candidates (get_some @@ snd @@ larray.(i))
+    done;
+    llog 1 "Too many candidates! Filtered map: (clen=%d, nlimit=%d, newlen=%d)\n" clen !nlimit (Hashtbl.length candidates))
 
 (** Extraction and match functions for candidates *)
 
@@ -785,8 +812,7 @@ let lazy_optim btl entry gm =
   compute_surrounding_blocks btl entry;
   llog 1 "Start detect_candidates...\n";
   apply_over_function btl (tf_ibf_ib detect_candidates);
-  let clen = Hashtbl.length candidates in
-  llog 1 "TIME DEBUG clen=%d\n" clen;
+  filter_candidates ();
   llog 1 "Start identify_blocks...\n";
   let blk2id, id2blk = identify_blocks btl in
   llog 1 "Start making elts map...\n";
