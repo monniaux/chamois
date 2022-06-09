@@ -14,165 +14,7 @@ open StrengthRedCore
 open BTL_Invariants
 open BTL_SyntheticNodes
 
-(** #Predicates transfer functions (to be used with round-robin algorithm) *)
-
-(** D_Safe transfer function
- * sols.(0) should be x_d_safe and sols.(1) should be n_d_safe *)
-let d_safe_tf blk2id succs_list cand pc bitvi sols =
-  llog 3 "D_Safe analyzing %d\n" (p2i pc);
-  let x_d_safe =
-    let x_comp = Bitv.get (get_predicate_cand cand X_Comp) bitvi in
-    if x_comp then x_comp
-    else if List.length succs_list = 0 then false
-    else
-      List.for_all
-        (fun succ ->
-          let n_d_safe = Bitv.get sols.(1) (pget succ blk2id) in
-          llog 3 "n_d_safe for succ %d is %b\n" (p2i succ) n_d_safe;
-          n_d_safe)
-        succs_list
-  in
-  llog 3 "x_d_safe is %b\n" x_d_safe;
-  let n_d_safe =
-    let n_comp = Bitv.get (get_predicate_cand cand N_Comp) bitvi in
-    if n_comp then n_comp
-    else
-      let transp = Bitv.get (get_predicate_cand cand Transp) bitvi in
-      llog 3 "transp is %b and x_d_safe is %b\n" transp x_d_safe;
-      transp && x_d_safe
-  in
-  llog 3 "n_d_safe is %b\n" n_d_safe;
-  [| x_d_safe; n_d_safe |]
-
-(** U_Safe transfer function
- * sols.(0) should be n_u_safe and sols.(1) should be x_u_safe *)
-let u_safe_tf blk2id preds_list cand pc bitvi sols =
-  llog 3 "U_Safe analyzing %d\n" (p2i pc);
-  let n_u_safe =
-    if List.length preds_list = 0 then false
-    else
-      List.for_all
-        (fun pred ->
-          let predi = pget pred blk2id in
-          let x_comp = Bitv.get (get_predicate_cand cand X_Comp) predi in
-          let x_u_safe = Bitv.get sols.(1) predi in
-          x_comp || x_u_safe)
-        preds_list
-  in
-  llog 3 "n_u_safe is %b\n" n_u_safe;
-  let x_u_safe =
-    let transp = Bitv.get (get_predicate_cand cand Transp) bitvi in
-    let n_comp = Bitv.get (get_predicate_cand cand N_Comp) bitvi in
-    transp && (n_comp || n_u_safe)
-  in
-  llog 3 "x_u_safe is %b\n" x_u_safe;
-  [| n_u_safe; x_u_safe |]
-
-(** Delayed transfer function
- * sols.(0) should be n_delayed and sols.(1) should be x_delayed *)
-let delayed_tf blk2id preds_list cand pc bitvi sols =
-  llog 3 "Delayed analyzing %d\n" (p2i pc);
-  let n_delayed =
-    let n_earliest = Bitv.get (get_predicate_cand cand N_Earliest) bitvi in
-    if n_earliest then n_earliest
-    else if List.length preds_list = 0 then false
-    else
-      List.for_all
-        (fun pred ->
-          let predi = pget pred blk2id in
-          let x_comp = Bitv.get (get_predicate_cand cand X_Comp) predi in
-          let x_delayed = Bitv.get sols.(1) predi in
-          llog 3 "x_comp is %b and x_delayed is %b\n" x_comp x_delayed;
-          (not x_comp) && x_delayed)
-        preds_list
-  in
-  llog 3 "n_delayed is %b\n" n_delayed;
-  let x_delayed =
-    let x_earliest = Bitv.get (get_predicate_cand cand X_Earliest) bitvi in
-    if x_earliest then x_earliest
-    else if not n_delayed then n_delayed
-    else
-      let n_comp = Bitv.get (get_predicate_cand cand N_Comp) bitvi in
-      not n_comp
-  in
-  llog 3 "x_delayed is %b\n" x_delayed;
-  [| n_delayed; x_delayed |]
-
-(** Isolated transfer function
- * sols.(0) should be x_isolated and sols.(1) should be n_isolated *)
-let isolated_tf blk2id succs_list cand pc bitvi sols =
-  llog 3 "Isolated analyzing %d\n" (p2i pc);
-  let x_isolated =
-    List.for_all
-      (fun succ ->
-        let succi = pget succ blk2id in
-        let n_earliest = Bitv.get (get_predicate_cand cand N_Earliest) succi in
-        if n_earliest then n_earliest
-        else
-          let n_comp = Bitv.get (get_predicate_cand cand N_Comp) succi in
-          if n_comp then not n_comp else Bitv.get sols.(1) succi)
-      succs_list
-  in
-  llog 3 "x_isolated is %b\n" x_isolated;
-  let n_isolated =
-    if x_isolated then x_isolated
-    else Bitv.get (get_predicate_cand cand X_Earliest) bitvi
-  in
-  llog 3 "n_isolated is %b\n" n_isolated;
-  [| x_isolated; n_isolated |]
-
-(** #Dataflow analysis part *)
-
-(** Main dataflow function: a unidirectionnal round-robin worklist based
- * dataflow algorithm taking a transfer function as parameter, and working on
- * a single candidate at a time *)
-let round_robin btl tf wl blk2id card predicates cand =
-  (* The worklist is made from CFG nodes *)
-  let wl = ref wl
-  and visited = Bitv.create card false
-  (* The output will be a bitvector *)
-  and is_fwd = is_fwd_predicate predicates.(0) in
-  let sols =
-    Array.map
-      (fun predicate -> Bitv.create card (default_predicate_value predicate))
-      predicates
-  in
-  (* Pick function depends on forward/backward analysis: on a renumbered code,
-   * for forward analysis, we select the max elt first, and for backward, the min *)
-  let pick = if is_fwd then OrdIS.max_elt_opt else OrdIS.min_elt_opt in
-  (* Try to converge on a fixpoint *)
-  let rec fixpoint () =
-    match pick !wl with
-    | None -> ()
-    | Some ipc ->
-        llog 3 "fixpoint()\n";
-        let pc = i2p ipc in
-        let bitvi = pget pc blk2id in
-        wl := OrdIS.remove ipc !wl;
-        let ibf = pget pc btl in
-        let succs_list = ibf.binfo.successors
-        and preds_list = ibf.binfo.predecessors in
-        let alist = if is_fwd then preds_list else succs_list in
-        (* Apply the transfer function here *)
-        let old_outs = Array.map (fun sol -> Bitv.get sol bitvi) sols in
-        let outs = tf blk2id alist cand pc bitvi sols in
-        if
-          Array.exists2 (fun a b -> a != b) outs old_outs
-          || not (Bitv.get visited bitvi)
-        then (
-          llog 3 "update!\n";
-          Bitv.set visited bitvi true;
-          let nlist = if is_fwd then succs_list else preds_list in
-          Array.iteri
-            (fun i out ->
-              llog 3 "set i=%d out=%b\n" i out;
-              Bitv.set sols.(i) bitvi out)
-            outs;
-          wl := OrdIS.union !wl (plist2IS nlist));
-        fixpoint ()
-  in
-  fixpoint ();
-  sols
+(** Detection, construction and insertion of candidates *)
 
 let build_op_cand op args =
   stat_incr stat_nb_cand_op;
@@ -202,6 +44,8 @@ let rec detect_candidates pc = function
       detect_candidates pc ib2
   | _ -> ()
 
+(** Extraction and match functions for candidates *)
+
 let extract_candidate_args = function
   | CMop (_, args) | CMload (_, _, _, args) -> args
   | _ -> failwith "TODO: not yet supported"
@@ -215,6 +59,31 @@ let match_load_cand trap chk addr args = function
       trap = trap' && chk = chk' && addr = addr' && args = args'
   | _ -> false
 
+(** Static analysis part *)
+
+let initialize_static_predicates card cand =
+  let transp = Bitv.create card (default_predicate_value Transp)
+  and n_comp = Bitv.create card (default_predicate_value N_Comp)
+  and x_comp = Bitv.create card (default_predicate_value X_Comp)
+  and n_earliest = Bitv.create card (default_predicate_value N_Earliest)
+  and x_earliest = Bitv.create card (default_predicate_value X_Earliest)
+  and n_latest = Bitv.create card (default_predicate_value N_Latest)
+  and x_latest = Bitv.create card (default_predicate_value X_Latest) in
+  set_predicate_cand cand transp Transp;
+  set_predicate_cand cand n_comp N_Comp;
+  set_predicate_cand cand x_comp X_Comp;
+  set_predicate_cand cand n_earliest N_Earliest;
+  set_predicate_cand cand x_earliest X_Earliest;
+  set_predicate_cand cand n_latest N_Latest;
+  set_predicate_cand cand x_latest X_Latest
+
+(** This function is parametrized with a transfer function [tf],
+ to apply when encountering the candidate ([ckind], [cand]) in the block [ib].
+ It updates 3 pointers:
+ - [offset]: is equal to the number of BTL instruction at the end
+ - [border]: indicates the point separating the entry part from the exit part
+ - [first_smash]: contains the offset of the first instruction smashing the
+   candidate dependencies *)
 let traverse_ib_and_match_cand ckind cand offset border first_smash tf ib =
   let inc_offset () = offset := !offset + 1
   and cargs = extract_candidate_args ckind in
@@ -272,22 +141,6 @@ let static_predicates_for_cand ckind cand blk2id pc ib =
   in
   traverse_ib_and_match_cand ckind cand offset border first_smash tf ib
 
-let initialize_static_predicates card cand =
-  let transp = Bitv.create card (default_predicate_value Transp)
-  and n_comp = Bitv.create card (default_predicate_value N_Comp)
-  and x_comp = Bitv.create card (default_predicate_value X_Comp)
-  and n_earliest = Bitv.create card (default_predicate_value N_Earliest)
-  and x_earliest = Bitv.create card (default_predicate_value X_Earliest)
-  and n_latest = Bitv.create card (default_predicate_value N_Latest)
-  and x_latest = Bitv.create card (default_predicate_value X_Latest) in
-  set_predicate_cand cand transp Transp;
-  set_predicate_cand cand n_comp N_Comp;
-  set_predicate_cand cand x_comp X_Comp;
-  set_predicate_cand cand n_earliest N_Earliest;
-  set_predicate_cand cand x_earliest X_Earliest;
-  set_predicate_cand cand n_latest N_Latest;
-  set_predicate_cand cand x_latest X_Latest
-
 let static_analysis btl blk2id wl card =
   llog 2 "static_analysis over %d candidates\n" (Hashtbl.length candidates);
   Hashtbl.iter
@@ -296,6 +149,170 @@ let static_analysis btl blk2id wl card =
       apply_over_function btl
         (tf_ibf_ib (static_predicates_for_cand ckind cand blk2id)))
     candidates
+
+(** Predicates transfer functions (to be used with round-robin algorithm) *)
+
+(** D_Safe transfer function
+ sols.(0) should be x_d_safe and sols.(1) should be n_d_safe *)
+let d_safe_tf blk2id succs_list cand pc bitvi sols =
+  llog 3 "D_Safe analyzing %d\n" (p2i pc);
+  let x_d_safe =
+    let x_comp = Bitv.get (get_predicate_cand cand X_Comp) bitvi in
+    if x_comp then x_comp
+    else if List.length succs_list = 0 then false
+    else
+      List.for_all
+        (fun succ ->
+          let n_d_safe = Bitv.get sols.(1) (pget succ blk2id) in
+          llog 3 "n_d_safe for succ %d is %b\n" (p2i succ) n_d_safe;
+          n_d_safe)
+        succs_list
+  in
+  llog 3 "x_d_safe is %b\n" x_d_safe;
+  let n_d_safe =
+    let n_comp = Bitv.get (get_predicate_cand cand N_Comp) bitvi in
+    if n_comp then n_comp
+    else
+      let transp = Bitv.get (get_predicate_cand cand Transp) bitvi in
+      llog 3 "transp is %b and x_d_safe is %b\n" transp x_d_safe;
+      transp && x_d_safe
+  in
+  llog 3 "n_d_safe is %b\n" n_d_safe;
+  [| x_d_safe; n_d_safe |]
+
+(** U_Safe transfer function
+ sols.(0) should be n_u_safe and sols.(1) should be x_u_safe *)
+let u_safe_tf blk2id preds_list cand pc bitvi sols =
+  llog 3 "U_Safe analyzing %d\n" (p2i pc);
+  let n_u_safe =
+    if List.length preds_list = 0 then false
+    else
+      List.for_all
+        (fun pred ->
+          let predi = pget pred blk2id in
+          let x_comp = Bitv.get (get_predicate_cand cand X_Comp) predi in
+          let x_u_safe = Bitv.get sols.(1) predi in
+          x_comp || x_u_safe)
+        preds_list
+  in
+  llog 3 "n_u_safe is %b\n" n_u_safe;
+  let x_u_safe =
+    let transp = Bitv.get (get_predicate_cand cand Transp) bitvi in
+    let n_comp = Bitv.get (get_predicate_cand cand N_Comp) bitvi in
+    transp && (n_comp || n_u_safe)
+  in
+  llog 3 "x_u_safe is %b\n" x_u_safe;
+  [| n_u_safe; x_u_safe |]
+
+(** Delayed transfer function
+ sols.(0) should be n_delayed and sols.(1) should be x_delayed *)
+let delayed_tf blk2id preds_list cand pc bitvi sols =
+  llog 3 "Delayed analyzing %d\n" (p2i pc);
+  let n_delayed =
+    let n_earliest = Bitv.get (get_predicate_cand cand N_Earliest) bitvi in
+    if n_earliest then n_earliest
+    else if List.length preds_list = 0 then false
+    else
+      List.for_all
+        (fun pred ->
+          let predi = pget pred blk2id in
+          let x_comp = Bitv.get (get_predicate_cand cand X_Comp) predi in
+          let x_delayed = Bitv.get sols.(1) predi in
+          llog 3 "x_comp is %b and x_delayed is %b\n" x_comp x_delayed;
+          (not x_comp) && x_delayed)
+        preds_list
+  in
+  llog 3 "n_delayed is %b\n" n_delayed;
+  let x_delayed =
+    let x_earliest = Bitv.get (get_predicate_cand cand X_Earliest) bitvi in
+    if x_earliest then x_earliest
+    else if not n_delayed then n_delayed
+    else
+      let n_comp = Bitv.get (get_predicate_cand cand N_Comp) bitvi in
+      not n_comp
+  in
+  llog 3 "x_delayed is %b\n" x_delayed;
+  [| n_delayed; x_delayed |]
+
+(** Isolated transfer function
+ sols.(0) should be x_isolated and sols.(1) should be n_isolated *)
+let isolated_tf blk2id succs_list cand pc bitvi sols =
+  llog 3 "Isolated analyzing %d\n" (p2i pc);
+  let x_isolated =
+    List.for_all
+      (fun succ ->
+        let succi = pget succ blk2id in
+        let n_earliest = Bitv.get (get_predicate_cand cand N_Earliest) succi in
+        if n_earliest then n_earliest
+        else
+          let n_comp = Bitv.get (get_predicate_cand cand N_Comp) succi in
+          if n_comp then not n_comp else Bitv.get sols.(1) succi)
+      succs_list
+  in
+  llog 3 "x_isolated is %b\n" x_isolated;
+  let n_isolated =
+    if x_isolated then x_isolated
+    else Bitv.get (get_predicate_cand cand X_Earliest) bitvi
+  in
+  llog 3 "n_isolated is %b\n" n_isolated;
+  [| x_isolated; n_isolated |]
+
+(** Dataflow analysis part *)
+
+(** Main dataflow function: a unidirectionnal round-robin worklist (in [wl])
+ based dataflow algorithm taking a transfer function [tf] as parameter,
+ and working on a single candidate [cand] at a time. The [predicates] parameter
+ is an array containing the dataflow predicates to evaluate. *)
+let round_robin btl tf wl blk2id card predicates cand =
+  (* The worklist is made from CFG nodes *)
+  let wl = ref wl
+  and visited = Bitv.create card false
+  (* The output will be a bitvector *)
+  and is_fwd = is_fwd_predicate predicates.(0) in
+  let sols =
+    Array.map
+      (fun predicate -> Bitv.create card (default_predicate_value predicate))
+      predicates
+  in
+  (* Pick function depends on forward/backward analysis: on a renumbered code,
+     for forward analysis, we select the max elt first,
+     and for backward, the min *)
+  let pick = if is_fwd then OrdIS.max_elt_opt else OrdIS.min_elt_opt in
+  (* Try to converge on a fixpoint *)
+  let rec fixpoint () =
+    match pick !wl with
+    | None -> ()
+    | Some ipc ->
+        llog 3 "fixpoint()\n";
+        let pc = i2p ipc in
+        let bitvi = pget pc blk2id in
+        wl := OrdIS.remove ipc !wl;
+        let ibf = pget pc btl in
+        let succs_list = ibf.binfo.successors
+        and preds_list = ibf.binfo.predecessors in
+        let alist = if is_fwd then preds_list else succs_list in
+        (* Apply the transfer function here *)
+        let old_outs = Array.map (fun sol -> Bitv.get sol bitvi) sols in
+        let outs = tf blk2id alist cand pc bitvi sols in
+        if
+          Array.exists2 (fun a b -> a != b) outs old_outs
+          || not (Bitv.get visited bitvi)
+        then (
+          llog 3 "update!\n";
+          Bitv.set visited bitvi true;
+          let nlist = if is_fwd then succs_list else preds_list in
+          Array.iteri
+            (fun i out ->
+              llog 3 "set i=%d out=%b\n" i out;
+              Bitv.set sols.(i) bitvi out)
+            outs;
+          wl := OrdIS.union !wl (plist2IS nlist));
+        fixpoint ()
+  in
+  fixpoint ();
+  sols
+
+(** Computation of predicates based on dataflow equations *)
 
 let compute_earliestness btl blk2id wl cand =
   OrdIS.iter
@@ -366,11 +383,33 @@ let compute_latestness btl blk2id wl cand =
         Bitv.set (get_predicate_cand cand X_Latest) bitvi x_latest)
     wl
 
+(** Computation of insertion points:
+ - Non trapping operations:
+      Insert(n) = Latest(n) /\ not Isolated(n)
+ - Trapping operations (and loads): custom algorithm (explained below) *)
+
+(** Set insertion and replacement points in the candidate record *)
 let set_lcm_targets cand n_insert_bv x_insert_bv n_replace_bv x_replace_bv =
   set_predicate_cand cand n_insert_bv N_Insert;
   set_predicate_cand cand x_insert_bv X_Insert;
   set_predicate_cand cand n_replace_bv N_Replace;
   set_predicate_cand cand x_replace_bv X_Replace
+
+let compute_lcm_targets_op cand =
+  let n_latest_bv = get_predicate_cand cand N_Latest
+  and x_latest_bv = get_predicate_cand cand X_Latest
+  and n_isolated_bv = get_predicate_cand cand N_Isolated
+  and x_isolated_bv = get_predicate_cand cand X_Isolated
+  and n_comp_bv = get_predicate_cand cand N_Comp
+  and x_comp_bv = get_predicate_cand cand X_Comp in
+  let n_insert_bv = Bitv.bw_and n_latest_bv (Bitv.bw_not n_isolated_bv)
+  and x_insert_bv = Bitv.bw_and x_latest_bv (Bitv.bw_not x_isolated_bv)
+  and n_replace_bv =
+    Bitv.bw_and n_comp_bv (Bitv.bw_not (Bitv.bw_and n_latest_bv n_isolated_bv))
+  and x_replace_bv =
+    Bitv.bw_and x_comp_bv (Bitv.bw_not (Bitv.bw_and x_latest_bv x_isolated_bv))
+  in
+  set_lcm_targets cand n_insert_bv x_insert_bv n_replace_bv x_replace_bv
 
 let compute_lcm_targets_load btl entry blk2id card cand =
   llog 2 "compute_lcm_targets_load\n";
@@ -378,7 +417,6 @@ let compute_lcm_targets_load btl entry blk2id card cand =
   let transp_bv = get_predicate_cand cand Transp
   and n_comp_bv = get_predicate_cand cand N_Comp
   and n_u_safe_bv = get_predicate_cand cand N_U_Safe
-  (*and x_d_safe_bv = get_predicate_cand cand X_D_Safe*)
   and n_insert_bv = Bitv.create card false
   and x_insert_bv = Bitv.create card false
   and n_replace_bv = Bitv.create card false
@@ -462,22 +500,6 @@ let compute_lcm_targets_load btl entry blk2id card cand =
     set_lcm_targets cand false_bv false_bv false_bv false_bv
   else set_lcm_targets cand n_insert_bv x_insert_bv n_replace_bv x_replace_bv
 
-let compute_lcm_targets_op cand =
-  let n_latest_bv = get_predicate_cand cand N_Latest
-  and x_latest_bv = get_predicate_cand cand X_Latest
-  and n_isolated_bv = get_predicate_cand cand N_Isolated
-  and x_isolated_bv = get_predicate_cand cand X_Isolated
-  and n_comp_bv = get_predicate_cand cand N_Comp
-  and x_comp_bv = get_predicate_cand cand X_Comp in
-  let n_insert_bv = Bitv.bw_and n_latest_bv (Bitv.bw_not n_isolated_bv)
-  and x_insert_bv = Bitv.bw_and x_latest_bv (Bitv.bw_not x_isolated_bv)
-  and n_replace_bv =
-    Bitv.bw_and n_comp_bv (Bitv.bw_not (Bitv.bw_and n_latest_bv n_isolated_bv))
-  and x_replace_bv =
-    Bitv.bw_and x_comp_bv (Bitv.bw_not (Bitv.bw_and x_latest_bv x_isolated_bv))
-  in
-  set_lcm_targets cand n_insert_bv x_insert_bv n_replace_bv x_replace_bv
-
 (** Main dataflow analysis *)
 let dataflow_analysis btl entry blk2id id2blk wl card =
   Hashtbl.iter
@@ -524,7 +546,9 @@ let dataflow_analysis btl entry blk2id id2blk wl card =
       else compute_lcm_targets_load btl entry blk2id card cand)
     candidates
 
-(** Insert a new node in the CFG *)
+(** Rewriting part (modofying the CFG once analysis is done) *)
+
+(** Insert [inst] in [ib] at [offset_target], using [offset] as iterator *)
 let rec insert_node inst offset offset_target ib =
   offset := !offset + 1;
   llog 2 "insert_node_tf: new offset is %d, offset_target is %d and inst is "
@@ -540,7 +564,8 @@ let rec insert_node inst offset offset_target ib =
         Bseq (ib1', ib2')
     | _ -> ib
 
-(** Replace the original occurence of a computation by a move *)
+(** Replace the occurence of [ckind] at [offset_target] in [ib] by a move of
+ the content in [vaux], using [offset] as iterator *)
 let rec replace_original_occurence offset offset_target ckind vaux ib =
   offset := !offset + 1;
   let ok_replace = !offset = offset_target in
@@ -561,6 +586,7 @@ let rec replace_original_occurence offset offset_target ckind vaux ib =
       Bseq (ib1', ib2')
   | _ -> ib
 
+(** Compute the insertion point for a given basic-block and candidate *)
 let compute_insertion_point ckind cand ib is_entry =
   let offset = ref 0
   and border = ref 0
@@ -581,12 +607,15 @@ let compute_insertion_point ckind cand ib is_entry =
     else insertion_point_X := !offset;
   if is_entry then !insertion_point_N else !insertion_point_X
 
+(** Translate a virtual candidate to a concrete BTL instruction *)
 let build_inst_from_ckind vaux = function
   | CMop (op, args) -> Bop (op, args, vaux, def_iinfo ())
   | CMload (trap, chk, addr, args) ->
       Bload (trap, chk, addr, args, vaux, def_iinfo ())
   | _ -> failwith "TODO: not yet supported"
 
+(** Applies code motion using the information in [insert_pred] and
+ [replace_pred] *)
 let code_motion_gen btl id2blk ckind cand vaux insert_pred replace_pred is_entry
     =
   let commit_new_block blk_target ib ibf =
@@ -621,6 +650,7 @@ let code_motion_gen btl id2blk ckind cand vaux insert_pred replace_pred is_entry
         commit_new_block blk_target !ib ibf))
     insert_pred
 
+(** Code motion transformation for a given candidate *)
 let code_motion btl id2blk count_rep ckind cand =
   let n_insert = get_predicate_cand cand N_Insert
   and x_insert = get_predicate_cand cand X_Insert
@@ -649,11 +679,14 @@ let rewrite_graph btl id2blk =
     candidates;
   !btl_lcm
 
+(** Invariant construction part *)
+
 let build_candidate_rsv = function
   | CMop (op, _) -> Rop op
   | CMload (trap, chk, addr, _) -> Rload (trap, chk, addr)
   | _ -> failwith "TODO: not yet supported"
 
+(** Build a liveness bitvector for an auxiliary variable [vaux] *)
 let liveness_pred_for_vaux btl card vaux blk2id =
   let live_bv = Bitv.create card false in
   apply_over_function btl (fun n ibf ->
@@ -662,6 +695,7 @@ let liveness_pred_for_vaux btl card vaux blk2id =
       Bitv.set live_bv bitvi is_live);
   live_bv
 
+(** Build all the needed invariants for LCM *)
 let build_invariants btl entry card gm blk2id id2blk =
   let gm = ref gm in
   Hashtbl.iter
@@ -713,6 +747,8 @@ let build_invariants btl entry card gm blk2id id2blk =
     candidates;
   !gm
 
+(** This function builds two mappings from block ids to bitvector ids
+ and its reverse, to facilitate bitvector manipulation *)
 let identify_blocks btl =
   let last_id = ref 0 in
   let blk2id =
@@ -798,6 +834,7 @@ let lazy_optim btl entry gm =
   write_stats ();
   (btl_lcm, gm, true)
 
+(** Launch according to cli args *)
 let proto_test_manual btl entry gm =
   match !Clflags.option_fsrproto with
   | "none" | "" -> (btl, gm, false)
