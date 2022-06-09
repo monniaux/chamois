@@ -62,9 +62,9 @@ type lcm_predicate_t =
 
 type cand_kind =
   | SR of operation * rid list
-  | CMop of operation * P.t list
+  | CMop of trapping_mode * operation * P.t list
   | CMload of trapping_mode * memory_chunk * addressing * P.t list
-(** Kind of candidates for CM/SR
+      (** Kind of candidates for CM/SR
  - SR: not used yet
  - CMop: Code Motion candidate representing a RTL Op
  - CMload: Code Motion candidate representing a RTL Load *)
@@ -99,7 +99,10 @@ let candidates : (cand_kind, cand_t) Hashtbl.t = Hashtbl.create 100
 let lcm_op_filter = function Omove -> false | _ -> true
 let is_SR = ref true
 let is_SR_candidate = function SR (_, _) -> true | _ -> false
-let is_load = function CMload (_, _, _, _) -> true | _ -> false
+
+let is_trapping_cand = function
+  | CMload (_, _, _, _) | CMop (TRAP, _, _) -> true
+  | _ -> false
 
 (** Default predicate value *)
 let default_predicate_value = function
@@ -209,45 +212,45 @@ let set_predicate_cand cand bv = function
 
 (** #Debugging functions*)
 
-let stat_nb_cand_op = ref 0
-let stat_nb_cand_load = ref 0
-let stat_nb_n_insert_op = ref 0
-let stat_nb_x_insert_op = ref 0
-let stat_nb_n_insert_load = ref 0
-let stat_nb_x_insert_load = ref 0
-let stat_nb_n_replace_op = ref 0
-let stat_nb_x_replace_op = ref 0
-let stat_nb_n_replace_load = ref 0
-let stat_nb_x_replace_load = ref 0
+let stat_nb_cand_notrap = ref 0
+let stat_nb_cand_trap = ref 0
+let stat_nb_n_insert_notrap = ref 0
+let stat_nb_x_insert_notrap = ref 0
+let stat_nb_n_insert_trap = ref 0
+let stat_nb_x_insert_trap = ref 0
+let stat_nb_n_replace_notrap = ref 0
+let stat_nb_x_replace_notrap = ref 0
+let stat_nb_n_replace_trap = ref 0
+let stat_nb_x_replace_trap = ref 0
 let stat_lcm_exec_time = ref 0.
 
 let reset_stats () =
-  stat_nb_cand_op := 0;
-  stat_nb_cand_load := 0;
-  stat_nb_n_insert_op := 0;
-  stat_nb_x_insert_op := 0;
-  stat_nb_n_insert_load := 0;
-  stat_nb_x_insert_load := 0;
-  stat_nb_n_replace_op := 0;
-  stat_nb_x_replace_op := 0;
-  stat_nb_n_replace_load := 0;
-  stat_nb_x_replace_load := 0;
+  stat_nb_cand_notrap := 0;
+  stat_nb_cand_trap := 0;
+  stat_nb_n_insert_notrap := 0;
+  stat_nb_x_insert_notrap := 0;
+  stat_nb_n_insert_trap := 0;
+  stat_nb_x_insert_trap := 0;
+  stat_nb_n_replace_notrap := 0;
+  stat_nb_x_replace_notrap := 0;
+  stat_nb_n_replace_trap := 0;
+  stat_nb_x_replace_trap := 0;
   stat_lcm_exec_time := 0.
 
 let stat_incr i = i := !i + 1
 
 let stat_entry_ckind is_entry ckind is_insert =
   if is_entry then
-    if not (is_load ckind) then
-      if is_insert then stat_incr stat_nb_n_insert_op
-      else stat_incr stat_nb_n_replace_op
-    else if is_insert then stat_incr stat_nb_n_insert_load
-    else stat_incr stat_nb_n_replace_load
-  else if not (is_load ckind) then
-    if is_insert then stat_incr stat_nb_x_insert_op
-    else stat_incr stat_nb_x_replace_op
-  else if is_insert then stat_incr stat_nb_x_insert_load
-  else stat_incr stat_nb_x_replace_load
+    if not (is_trapping_cand ckind) then
+      if is_insert then stat_incr stat_nb_n_insert_notrap
+      else stat_incr stat_nb_n_replace_notrap
+    else if is_insert then stat_incr stat_nb_n_insert_trap
+    else stat_incr stat_nb_n_replace_trap
+  else if not (is_trapping_cand ckind) then
+    if is_insert then stat_incr stat_nb_x_insert_notrap
+    else stat_incr stat_nb_x_replace_notrap
+  else if is_insert then stat_incr stat_nb_x_insert_trap
+  else stat_incr stat_nb_x_replace_trap
 
 let write_stats () =
   let oc =
@@ -256,14 +259,11 @@ let write_stats () =
       0o666 "/tmp/lcm_stats.csv"
   in
   fprintf oc
-    "nb_cand_op: %d, nb_cand_load: %d, nb_n_insert_op: %d, nb_x_insert_op: %d, \
-     nb_n_insert_load: %d, nb_x_insert_load: %d, nb_n_replace_op: %d, \
-     nb_x_replace_op: %d, nb_n_replace_load: %d, nb_x_replace_load: %d, \
-     lcm_exec_time: %f\n"
-    !stat_nb_cand_op !stat_nb_cand_load !stat_nb_n_insert_op
-    !stat_nb_x_insert_op !stat_nb_n_insert_load !stat_nb_x_insert_load
-    !stat_nb_n_replace_op !stat_nb_x_replace_op !stat_nb_n_replace_load
-    !stat_nb_x_replace_load !stat_lcm_exec_time;
+    "%d, %d, %d, %d, %d, %d, %d, %d, %d, %d, %f\n"
+    !stat_nb_cand_notrap !stat_nb_cand_trap !stat_nb_n_insert_notrap
+    !stat_nb_x_insert_notrap !stat_nb_n_insert_trap !stat_nb_x_insert_trap
+    !stat_nb_n_replace_notrap !stat_nb_x_replace_notrap !stat_nb_n_replace_trap
+    !stat_nb_x_replace_trap !stat_lcm_exec_time;
   close_out oc
 
 let log_lvl = 1
@@ -300,13 +300,14 @@ let rec print_plist pp = function
 
 let print_ckind pp = function
   | SR (_, _) -> fprintf pp "SR"
-  | CMop (_, _) -> fprintf pp "CMop"
-  | CMload (_, _, __, _) -> fprintf pp "CMload"
+  | CMop (_, _, _) -> fprintf pp "CMop"
+  | CMload (_, _, _, _) -> fprintf pp "CMload"
 
 let print_cand pp (ckind, cand) =
   match ckind with
-  | CMop (op, args) ->
-      fprintf pp "[%a of (%a)] (n=[%a], %a, memdep=%b) / " print_ckind ckind
+  | CMop (trap, op, args) ->
+      fprintf pp "[%a of (%a, %a)] (n=[%a], %a, memdep=%b) / " print_ckind ckind
+        PrintAST.print_trapping_mode trap
         (print_operation PrintRTL.reg)
         (op, args) print_ordiset cand.lhs_s print_plist args cand.memdep
   | CMload (trap, chk, addr, args) ->

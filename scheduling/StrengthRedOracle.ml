@@ -3,6 +3,7 @@ open BTLcommonaux
 open Maps
 open Camlcoq
 open Op
+open AST
 open PrintBTL
 open Printf
 open DebugPrint
@@ -17,11 +18,12 @@ open BTL_SyntheticNodes
 (** Detection, construction and insertion of candidates *)
 
 let build_op_cand op args =
-  stat_incr stat_nb_cand_op;
-  CMop (op, args)
+  stat_incr stat_nb_cand_notrap;
+  let trap = if is_trapping_op op then TRAP else NOTRAP in
+  CMop (trap, op, args)
 
 let build_load_cand trap chk addr args =
-  stat_incr stat_nb_cand_load;
+  stat_incr stat_nb_cand_trap;
   CMload (trap, chk, addr, args)
 
 let insert_cand cand pc memdep =
@@ -47,11 +49,11 @@ let rec detect_candidates pc = function
 (** Extraction and match functions for candidates *)
 
 let extract_candidate_args = function
-  | CMop (_, args) | CMload (_, _, _, args) -> args
+  | CMop (_, _, args) | CMload (_, _, _, args) -> args
   | _ -> failwith "TODO: not yet supported"
 
 let match_op_cand op args = function
-  | CMop (op', args') -> op = op' && args = args'
+  | CMop (_, op', args') -> op = op' && args = args'
   | _ -> false
 
 let match_load_cand trap chk addr args = function
@@ -395,7 +397,7 @@ let set_lcm_targets cand n_insert_bv x_insert_bv n_replace_bv x_replace_bv =
   set_predicate_cand cand n_replace_bv N_Replace;
   set_predicate_cand cand x_replace_bv X_Replace
 
-let compute_lcm_targets_op cand =
+let compute_lcm_targets_notrap cand =
   let n_latest_bv = get_predicate_cand cand N_Latest
   and x_latest_bv = get_predicate_cand cand X_Latest
   and n_isolated_bv = get_predicate_cand cand N_Isolated
@@ -411,7 +413,7 @@ let compute_lcm_targets_op cand =
   in
   set_lcm_targets cand n_insert_bv x_insert_bv n_replace_bv x_replace_bv
 
-let compute_lcm_targets_load btl entry blk2id card cand =
+let compute_lcm_targets_trap btl entry blk2id card cand =
   llog 2 "compute_lcm_targets_load\n";
   List.iter (fun (_, ibf) -> ibf.binfo.visited <- false) (PTree.elements btl);
   let transp_bv = get_predicate_cand cand Transp
@@ -542,8 +544,8 @@ let dataflow_analysis btl entry blk2id id2blk wl card =
         (fun i p -> set_predicate_cand cand isolated_sols.(i) p)
         isolated_preds;
 
-      if not (is_load ckind) then compute_lcm_targets_op cand
-      else compute_lcm_targets_load btl entry blk2id card cand)
+      if not (is_trapping_cand ckind) then compute_lcm_targets_notrap cand
+      else compute_lcm_targets_trap btl entry blk2id card cand)
     candidates
 
 (** Rewriting part (modofying the CFG once analysis is done) *)
@@ -609,7 +611,7 @@ let compute_insertion_point ckind cand ib is_entry =
 
 (** Translate a virtual candidate to a concrete BTL instruction *)
 let build_inst_from_ckind vaux = function
-  | CMop (op, args) -> Bop (op, args, vaux, def_iinfo ())
+  | CMop (_, op, args) -> Bop (op, args, vaux, def_iinfo ())
   | CMload (trap, chk, addr, args) ->
       Bload (trap, chk, addr, args, vaux, def_iinfo ())
   | _ -> failwith "TODO: not yet supported"
@@ -682,7 +684,7 @@ let rewrite_graph btl id2blk =
 (** Invariant construction part *)
 
 let build_candidate_rsv = function
-  | CMop (op, _) -> Rop op
+  | CMop (_, op, _) -> Rop op
   | CMload (trap, chk, addr, _) -> Rload (trap, chk, addr)
   | _ -> failwith "TODO: not yet supported"
 
@@ -727,7 +729,7 @@ let build_invariants btl entry card gm blk2id id2blk =
             (*(Bitv.bw_or x_replace_and_not_insert x_not_delayed_nor_isolated)*)
           in
           let preserv_pts =
-            if is_load ckind then Bitv.bw_and vlive preserv_pts_op
+            if is_trapping_cand ckind then Bitv.bw_and vlive preserv_pts_op
               (*Bitv.bw_and preservation_points (Bitv.bw_or n_comp n_u_safe)*)
             else preserv_pts_op
           in
@@ -768,60 +770,33 @@ let lazy_optim btl entry gm =
   Hashtbl.clear candidates;
   if save_stats then reset_stats ();
   let t = Sys.time () in
-  (*if List.length (pget entry btl).binfo.predecessors = 0 then *)
-  (*if List.exists (fun (_, ibf) -> List.length ibf.binfo.successors = 0) elts then *)
-  (*debug_flag := true;*)
   llog 1 "####### Start SRproto...\n";
   llog 1 "Start compute elts and surrounding blocks\n";
   let elts = PTree.elements btl in
   compute_surrounding_blocks btl entry;
-  (*llog 1 "Execution time was: %fs\n" (Sys.time() -. t);*)
   llog 1 "Start detect_candidates...\n";
-  (*let t = Sys.time() in*)
   apply_over_function btl (tf_ibf_ib detect_candidates);
-  (*print_constants ();*)
-  (*print_candidates ();*)
-  (*llog 1 "Execution time was: %fs\n" (Sys.time() -. t);*)
   llog 1 "Start identify_blocks...\n";
-  (*let t = Sys.time() in*)
   let blk2id, id2blk = identify_blocks btl in
-  (*llog 1 "Execution time was: %fs\n" (Sys.time() -. t);*)
   llog 1 "Start making elts map...\n";
-  (*let t = Sys.time() in*)
   let keys = List.map (fun t -> fst t) elts in
-  (*llog 1 "Execution time was: %fs\n" (Sys.time() -. t);*)
   llog 1 "Start making worklist...\n";
-  (*let t = Sys.time() in*)
   let wl = plist2IS keys in
-  (*llog 1 "Execution time was: %fs\n" (Sys.time() -. t);*)
   llog 1 "Start making cardinal...\n";
-  (*let t = Sys.time() in*)
   let card = OrdIS.cardinal wl in
-  (*llog 1 "Execution time was: %fs\n" (Sys.time() -. t);*)
   llog 1 "Start static_analysis...\n";
-  (*let t = Sys.time() in*)
   static_analysis btl blk2id wl card;
-  (*llog 1 "Execution time was: %fs\n" (Sys.time() -. t);*)
   llog 1 "Start dataflow_analysis...\n";
-  (*let t = Sys.time() in*)
-  (*let exists_real_end = List.exists (fun (_,ibf) -> List.length ibf.binfo.successors = 0) (PTree.elements btl) in*)
-  (*let fake_end = if not exists_real_end && card > 0 then Some (i2p (OrdIS.min_elt wl)) else None in*)
   dataflow_analysis btl entry blk2id id2blk wl card;
-  (*debug_flag := true;*)
   print_predicates wl blk2id;
   find_last_node elts;
   find_last_reg_btl elts;
-  (*llog 1 "Execution time was: %fs\n" (Sys.time() -. t);*)
   llog 1 "Start rewrite_graph...\n";
-  (*let t = Sys.time() in*)
   let btl_lcm = rewrite_graph btl id2blk in
-  (*llog 1 "Execution time was: %fs\n" (Sys.time() -. t);*)
   llog 1 "Start build_invariants...\n";
-  (*let t = Sys.time() in*)
   let liveness = analyze_liveness_btl btl_lcm in
   apply_over_function btl_lcm (apply_liveness_info liveness);
   let gm = build_invariants btl entry card gm blk2id id2blk in
-  (*llog 1 "Execution time was: %fs\n" (Sys.time() -. t);*)
   llog 1 "End SRproto...\n";
   if btl != btl_lcm then (
     llog 2 "entry is %d\n" (p2i entry);
