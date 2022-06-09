@@ -10,7 +10,7 @@ open BTLcommonaux
 open BTL_Liveness
 open ExpansionOracle
 open PrepassSchedulingOracle
-open StrengthRedOracle
+open LazyCodeOracle
 open BTL_SyntheticNodes
 
 let flatten_blk_basics ibf =
@@ -334,7 +334,7 @@ let btl_block_oracles f =
   print_btl_code stderr btl_orig;
   (*debug_flag := false;*)
   let btl_lcm, gm, liveness_ok =
-    proto_test_manual btl_orig f.fn_entrypoint PTree.empty
+    lazy_code_oracle btl_orig f.fn_entrypoint PTree.empty
   in
   if not liveness_ok then
     let liveness = analyze_liveness_btl btl_lcm in

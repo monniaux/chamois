@@ -96,8 +96,25 @@ type cand_t = {
 (** Maps candidates kind to candidate type (cand_t) *)
 let candidates : (cand_kind, cand_t) Hashtbl.t = Hashtbl.create 100
 
-let lcm_op_filter = function Omove -> false | _ -> true
 let is_SR = ref true
+let ok_trap = ref false
+let tlimit = ref 0
+let nlimit = ref 0
+let tstart = ref 0.
+let tcounter = ref 0
+
+exception TimeLimitReached
+
+let has_timeout () =
+  tcounter := !tcounter + 1;
+  if !tcounter mod 1000 = 0 then (
+    let tcur = int_of_float (Unix.gettimeofday () -. !tstart) in
+    tcur > !tlimit)
+  else false
+
+let check_time () = if !tlimit != 0 && has_timeout () then raise TimeLimitReached
+
+let lcm_op_filter = function Omove -> false | _ -> true
 let is_SR_candidate = function SR (_, _) -> true | _ -> false
 
 let is_trapping_cand = function
@@ -258,12 +275,11 @@ let write_stats () =
       [ Open_append; Open_creat; Open_text ]
       0o666 "/tmp/lcm_stats.csv"
   in
-  fprintf oc
-    "%d, %d, %d, %d, %d, %d, %d, %d, %d, %d, %f\n"
-    !stat_nb_cand_notrap !stat_nb_cand_trap !stat_nb_n_insert_notrap
-    !stat_nb_x_insert_notrap !stat_nb_n_insert_trap !stat_nb_x_insert_trap
-    !stat_nb_n_replace_notrap !stat_nb_x_replace_notrap !stat_nb_n_replace_trap
-    !stat_nb_x_replace_trap !stat_lcm_exec_time;
+  fprintf oc "%d, %d, %d, %d, %d, %d, %d, %d, %d, %d, %f\n" !stat_nb_cand_notrap
+    !stat_nb_cand_trap !stat_nb_n_insert_notrap !stat_nb_x_insert_notrap
+    !stat_nb_n_insert_trap !stat_nb_x_insert_trap !stat_nb_n_replace_notrap
+    !stat_nb_x_replace_notrap !stat_nb_n_replace_trap !stat_nb_x_replace_trap
+    !stat_lcm_exec_time;
   close_out oc
 
 let log_lvl = 1

@@ -11,15 +11,14 @@ open! BTL
 open BTLtypes
 open BTL_Liveness
 open Registers
-open StrengthRedCore
+open LazyCodeCore
 open BTL_Invariants
 open BTL_SyntheticNodes
 
 (** Detection, construction and insertion of candidates *)
 
-let build_op_cand op args =
+let build_op_cand trap op args =
   stat_incr stat_nb_cand_notrap;
-  let trap = if is_trapping_op op then TRAP else NOTRAP in
   CMop (trap, op, args)
 
 let build_load_cand trap chk addr args =
@@ -35,12 +34,15 @@ let insert_cand cand pc memdep =
 (** Detect candidates (transfer function to be used with apply_over_function) *)
 let rec detect_candidates pc = function
   | Bop (op, args, dst, _) ->
-      if lcm_op_filter op then
-        let cand = build_op_cand op args in
+      let is_trap = is_trapping_op op in
+      if lcm_op_filter op && ((is_trap && !ok_trap) || not is_trap) then
+        let trap = if is_trap then TRAP else NOTRAP in
+        let cand = build_op_cand trap op args in
         insert_cand cand pc (op_depends_on_memory op)
   | Bload (trap, chk, addr, args, dst, _) ->
-      let cand = build_load_cand trap chk addr args in
-      insert_cand cand pc true
+      if !ok_trap then
+        let cand = build_load_cand trap chk addr args in
+        insert_cand cand pc true
   | Bseq (ib1, ib2) | Bcond (_, _, ib1, ib2, _) ->
       detect_candidates pc ib1;
       detect_candidates pc ib2
@@ -147,6 +149,7 @@ let static_analysis btl blk2id wl card =
   llog 2 "static_analysis over %d candidates\n" (Hashtbl.length candidates);
   Hashtbl.iter
     (fun ckind cand ->
+      check_time ();
       initialize_static_predicates card cand;
       apply_over_function btl
         (tf_ibf_ib (static_predicates_for_cand ckind cand blk2id)))
@@ -286,6 +289,7 @@ let round_robin btl tf wl blk2id card predicates cand =
     | None -> ()
     | Some ipc ->
         llog 3 "fixpoint()\n";
+        check_time ();
         let pc = i2p ipc in
         let bitvi = pget pc blk2id in
         wl := OrdIS.remove ipc !wl;
@@ -768,9 +772,13 @@ let identify_blocks btl =
 (** #Main *)
 let lazy_optim btl entry gm =
   (*Hashtbl.clear constants;*)
+  tstart := Unix.gettimeofday ();
+  tcounter := 0;
+  ok_trap := !Clflags.option_flcm_trap;
+  tlimit := !Clflags.option_flcm_tlimit;
+  nlimit := !Clflags.option_flcm_nlimit;
   Hashtbl.clear candidates;
   if save_stats then reset_stats ();
-  let t = Sys.time () in
   llog 1 "####### Start SRproto...\n";
   llog 1 "Start compute elts and surrounding blocks\n";
   let elts = PTree.elements btl in
@@ -809,16 +817,16 @@ let lazy_optim btl entry gm =
     llog 2 "trans code\n";
     print_btl_code stderr btl_lcm);
   debug_flag := false;
-  stat_lcm_exec_time := Sys.time () -. t;
+  stat_lcm_exec_time := Unix.gettimeofday () -. !tstart;
   write_stats ();
   (btl_lcm, gm, true)
 
 (** Launch according to cli args *)
-let proto_test_manual btl entry gm =
-  match !Clflags.option_fsrproto with
-  | "none" | "" -> (btl, gm, false)
-  | "SR" -> (btl, gm, false)
-  | "CM" ->
-      is_SR := false;
-      lazy_optim btl entry gm
-  | xxx -> failwith (Printf.sprintf "unknown -srproto: %s" xxx)
+let lazy_code_oracle btl entry gm =
+  if !Clflags.option_flcm then (
+    is_SR := false;
+    try lazy_optim btl entry gm
+    with TimeLimitReached ->
+      llog 1 "TimeLimitReached exception! LCM aborted!\n";
+      (btl, gm, false))
+  else (btl, gm, false)
