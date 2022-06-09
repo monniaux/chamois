@@ -418,6 +418,7 @@ let compute_lcm_targets_trap btl entry blk2id card cand =
   List.iter (fun (_, ibf) -> ibf.binfo.visited <- false) (PTree.elements btl);
   let transp_bv = get_predicate_cand cand Transp
   and n_comp_bv = get_predicate_cand cand N_Comp
+  and x_comp_bv = get_predicate_cand cand X_Comp
   and n_u_safe_bv = get_predicate_cand cand N_U_Safe
   and n_insert_bv = Bitv.create card false
   and x_insert_bv = Bitv.create card false
@@ -485,8 +486,8 @@ let compute_lcm_targets_trap btl entry blk2id card cand =
       OrdIS.iter
         (fun irpt ->
           let bitvi = pget (i2p irpt) blk2id in
-          let n_comp = Bitv.get n_comp_bv bitvi in
-          let insert_bv, replace_bv = get_ins_rep_bvs n_comp in
+          let x_comp = Bitv.get x_comp_bv bitvi in
+          let insert_bv, replace_bv = get_ins_rep_bvs (not x_comp) in
           Bitv.set insert_bv bitvi true;
           Bitv.set replace_bv bitvi true)
         ir_points)
@@ -776,6 +777,8 @@ let lazy_optim btl entry gm =
   compute_surrounding_blocks btl entry;
   llog 1 "Start detect_candidates...\n";
   apply_over_function btl (tf_ibf_ib detect_candidates);
+  let clen = Hashtbl.length candidates in
+  llog 1 "TIME DEBUG clen=%d\n" clen;
   llog 1 "Start identify_blocks...\n";
   let blk2id, id2blk = identify_blocks btl in
   llog 1 "Start making elts map...\n";
@@ -788,6 +791,7 @@ let lazy_optim btl entry gm =
   static_analysis btl blk2id wl card;
   llog 1 "Start dataflow_analysis...\n";
   dataflow_analysis btl entry blk2id id2blk wl card;
+  (*debug_flag:=true;*)
   print_predicates wl blk2id;
   find_last_node elts;
   find_last_reg_btl elts;
