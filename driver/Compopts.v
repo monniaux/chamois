@@ -78,7 +78,7 @@ Parameter optim_globaladdroffset: unit -> bool.
 (** FIXME TEMPORARY Flag -fxsaddr. Use .xs addressing mode (default true) *)
 Parameter optim_xsaddr: unit -> bool.
 
-(** FIXME TEMPORARY Flag -fcoaelesce-mem. Fuse (default true) *)
+(** Flag -fcoaelesce-mem. Fuse (default true) *)
 Parameter optim_coalesce_mem: unit -> bool.
 
 (* FIXME TEMPORARY Flag -faddx. Fuse (default true) *)
@@ -113,6 +113,9 @@ Parameter return_address_protection : unit -> bool.
 
 (** Flag -faarch64-has-pac . *)
 Parameter aarch64_has_pac : unit -> bool.
+
+(** Flag -flct Lazy Code Transformation (default false) *)
+Parameter lct : unit -> bool.
 
 (** Generate inline division *)
 Parameter inline_fp_div32 : unit -> bool.

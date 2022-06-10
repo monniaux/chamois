@@ -6,6 +6,10 @@ Require Import Errors Linking RTLtoBTL.
 
 Require Import Linking.
 
+Module RTLtoBTL_Translationproof (B: RTLtoBTL_TranslationOracle).
+
+Include RTLtoBTL_Translation B.
+
 (** * Normalization of BTL iblock for simulation of RTL
 
 Below [normRTL] normalizes the representation of BTL blocks, 
@@ -862,3 +866,5 @@ Proof.
 Qed.
 
 End BTL_SIMULATES_RTL.
+
+End RTLtoBTL_Translationproof.

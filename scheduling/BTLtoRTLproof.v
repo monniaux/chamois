@@ -6,6 +6,10 @@ Require Import Errors Linking BTLtoRTL.
 
 Require Import Linking.
 
+Module BTLtoRTL_Translationproof (B: BTLtoRTL_TranslationOracle).
+
+Include BTLtoRTL_Translation B.
+
 Inductive match_fundef: BTL.fundef -> RTL.fundef -> Prop :=
   | match_Internal dupmap f f': match_function dupmap f f' false -> match_fundef (Internal f) (Internal f')
   | match_External ef: match_fundef (External ef) (External ef).
@@ -407,3 +411,5 @@ Proof.
 Qed.
 
 End RTL_SIMULATES_BTL.
+
+End BTLtoRTL_Translationproof.

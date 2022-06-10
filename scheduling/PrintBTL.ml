@@ -115,6 +115,16 @@ let print_btl_code pp btl =
     fprintf pp "\n")
   else ()
 
+let destination : string option ref = ref None
+
+let print_if passno prog =
+  match !destination with
+  | None -> ()
+  | Some f ->
+      let oc = open_out (f ^ "." ^ Z.to_string passno) in
+      print_btl_code oc prog;
+      close_out oc
+
 let print_ireg pp ir =
   if ir.force_input then fprintf pp "input/%d" (P.to_int ir.regof)
   else fprintf pp "last/%d" (P.to_int ir.regof)

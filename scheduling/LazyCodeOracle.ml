@@ -6,7 +6,6 @@ open Op
 open AST
 open PrintBTL
 open Printf
-open DebugPrint
 open! BTL
 open BTLtypes
 open BTL_Liveness
@@ -36,7 +35,7 @@ let insert_cand cand pc memdep =
 let rec detect_candidates pc = function
   | Bop (op, args, dst, _) ->
       let is_trap = is_trapping_op op in
-      if lcm_op_filter op && ((is_trap && !ok_trap) || not is_trap) then
+      if candidate_op_filter op && ((is_trap && !ok_trap) || not is_trap) then
         let trap = if is_trap then TRAP else NOTRAP in
         let cand = build_op_cand trap op args in
         insert_cand cand pc (op_depends_on_memory op)
@@ -51,7 +50,7 @@ let rec detect_candidates pc = function
 
 let filter_candidates () =
   let clen = Hashtbl.length candidates in
-  if clen > !nlimit then (
+  if !nlimit != 0 && clen > !nlimit then (
     let counter = ref 0 and opweights = OpWeights.get_opweights () in
     let larray =
       Hashtbl.fold
@@ -73,7 +72,10 @@ let filter_candidates () =
     for i = 0 to clen - !nlimit - 1 do
       Hashtbl.remove candidates (get_some @@ snd @@ larray.(i))
     done;
-    llog 1 "Too many candidates! Filtered map: (clen=%d, nlimit=%d, newlen=%d)\n" clen !nlimit (Hashtbl.length candidates))
+    llog 1
+      "Too many candidates! Filtered map: (clen=%d, nlimit=%d, newlen=%d)\n"
+      clen !nlimit
+      (Hashtbl.length candidates))
 
 (** Extraction and match functions for candidates *)
 
@@ -685,7 +687,7 @@ let code_motion_gen btl id2blk ckind cand vaux insert_pred replace_pred is_entry
     insert_pred
 
 (** Code motion transformation for a given candidate *)
-let code_motion btl id2blk count_rep ckind cand =
+let code_motion btl id2blk ckind cand =
   let n_insert = get_predicate_cand cand N_Insert
   and x_insert = get_predicate_cand cand X_Insert
   and n_replace = get_predicate_cand cand N_Replace
@@ -701,17 +703,16 @@ let code_motion btl id2blk count_rep ckind cand =
 
 (** Apply the transformation based on previous analysis *)
 let rewrite_graph btl id2blk =
-  let btl_lcm = ref btl
+  let btl_optim = ref btl in
   (*and new_entry = ref f.fn_entrypoint*)
-  and count_rep = ref 0 in
   Hashtbl.iter
     (fun ckind cand ->
       llog 2 "applying for candidate ";
       if log_lvl >= 2 then eprintf "%a\n" print_cand (ckind, cand);
       llog 2 "\n";
-      code_motion btl_lcm id2blk count_rep ckind cand)
+      code_motion btl_optim id2blk ckind cand)
     candidates;
-  !btl_lcm
+  !btl_optim
 
 (** Invariant construction part *)
 
@@ -730,8 +731,8 @@ let liveness_pred_for_vaux btl card vaux blk2id =
   live_bv
 
 (** Build all the needed invariants for LCM *)
-let build_invariants btl entry card gm blk2id id2blk =
-  let gm = ref gm in
+let build_invariants btl entry card blk2id id2blk =
+  let gm = ref PTree.empty in
   Hashtbl.iter
     (fun ckind cand ->
       llog 2 "invariants for candidate ";
@@ -781,6 +782,8 @@ let build_invariants btl entry card gm blk2id id2blk =
     candidates;
   !gm
 
+(** Main part *)
+
 (** This function builds two mappings from block ids to bitvector ids
  and its reverse, to facilitate bitvector manipulation *)
 let identify_blocks btl =
@@ -796,31 +799,34 @@ let identify_blocks btl =
   let id2blk = PTree.fold (fun pm k v -> IM.add v k pm) blk2id IM.empty in
   (blk2id, id2blk)
 
-(** #Main *)
-let lazy_optim btl entry gm =
-  (*Hashtbl.clear constants;*)
+let initialize () =
+  is_SR := false;
+  Hashtbl.clear candidates;
   tstart := Unix.gettimeofday ();
   tcounter := 0;
-  ok_trap := !Clflags.option_flcm_trap;
-  tlimit := !Clflags.option_flcm_tlimit;
-  nlimit := !Clflags.option_flcm_nlimit;
-  Hashtbl.clear candidates;
-  if save_stats then reset_stats ();
-  llog 1 "####### Start SRproto...\n";
-  llog 1 "Start compute elts and surrounding blocks\n";
-  let elts = PTree.elements btl in
-  compute_surrounding_blocks btl entry;
-  llog 1 "Start detect_candidates...\n";
+  ok_trap := !Clflags.option_flct_trap;
+  tlimit := !Clflags.option_flct_tlimit;
+  nlimit := !Clflags.option_flct_nlimit;
+  reset_stats ()
+
+let prepare_data btl entry =
+  llog 1 "detect_candidates...\n";
   apply_over_function btl (tf_ibf_ib detect_candidates);
   filter_candidates ();
-  llog 1 "Start identify_blocks...\n";
+  llog 1 "compute elts and surrounding blocks\n";
+  let elts = PTree.elements btl in
+  compute_surrounding_blocks btl entry;
+  llog 1 "identify_blocks...\n";
   let blk2id, id2blk = identify_blocks btl in
-  llog 1 "Start making elts map...\n";
+  llog 1 "making elts map...\n";
   let keys = List.map (fun t -> fst t) elts in
-  llog 1 "Start making worklist...\n";
+  llog 1 "making worklist...\n";
   let wl = plist2IS keys in
-  llog 1 "Start making cardinal...\n";
+  llog 1 "making cardinal...\n";
   let card = OrdIS.cardinal wl in
+  (elts, blk2id, id2blk, wl, card)
+
+let lazy_optim btl entry elts blk2id id2blk wl card =
   llog 1 "Start static_analysis...\n";
   static_analysis btl blk2id wl card;
   llog 1 "Start dataflow_analysis...\n";
@@ -830,29 +836,42 @@ let lazy_optim btl entry gm =
   find_last_node elts;
   find_last_reg_btl elts;
   llog 1 "Start rewrite_graph...\n";
-  let btl_lcm = rewrite_graph btl id2blk in
+  rewrite_graph btl id2blk
+
+(** Launch according to cli args *)
+let lazy_code_oracle btl entry =
+  initialize ();
+  llog 1 "Start Lazy Code Oracle...\n";
+  let elts, blk2id, id2blk, wl, card = prepare_data btl entry in
+  let btl_optim, ok_lazy_optim =
+    try
+      let btl' = lazy_optim btl entry elts blk2id id2blk wl card in
+      (btl', true)
+    with TimeLimitReached ->
+      llog 1 "TimeLimitReached exception! LCM aborted!\n";
+      (btl, false)
+  in
   llog 1 "Start build_invariants...\n";
-  let liveness = analyze_liveness_btl btl_lcm in
-  apply_over_function btl_lcm (apply_liveness_info liveness);
-  let gm = build_invariants btl entry card gm blk2id id2blk in
-  llog 1 "End SRproto...\n";
-  if btl != btl_lcm then (
-    llog 2 "entry is %d\n" (p2i entry);
+  update_liveness_btl btl_optim;
+  let gm_seq =
+    if ok_lazy_optim then build_invariants btl_optim entry card blk2id id2blk
+        else PTree.empty in
+  let gm_full = build_liveness_invariants (PTree.elements btl_optim) gm_seq in
+
+  (*
+  let open DebugPrint in
+  debug_flag := true;
+  if btl != btl_optim then (
+    debug "entry is %d\n" (p2i entry);
     llog 2 "btl orig code\n";
     print_btl_code stderr btl;
     llog 2 "trans code\n";
-    print_btl_code stderr btl_lcm);
+    print_btl_code stderr btl_optim);
   debug_flag := false;
-  stat_lcm_exec_time := Unix.gettimeofday () -. !tstart;
-  write_stats ();
-  (btl_lcm, gm, true)
+  *)
 
-(** Launch according to cli args *)
-let lazy_code_oracle btl entry gm =
-  if !Clflags.option_flcm then (
-    is_SR := false;
-    try lazy_optim btl entry gm
-    with TimeLimitReached ->
-      llog 1 "TimeLimitReached exception! LCM aborted!\n";
-      (btl, gm, false))
-  else (btl, gm, false)
+  stat_lct_exec_time := Unix.gettimeofday () -. !tstart;
+  if save_stats then write_stats ();
+  if log_lvl >= 1 then eprintf "Stats: %a%a" fprint_stats_header () fprint_stats ();
+  llog 1 "End Lazy Code Oracle...\n";
+  (btl_optim, gm_full)

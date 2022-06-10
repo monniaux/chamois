@@ -69,6 +69,10 @@ let apply_liveness_info liveness n ibf =
   ibf.binfo.input_regs <- inputs;
   ibf.binfo.s_output_regs <- soutput
 
+let update_liveness_btl btl =
+  let liveness = analyze_liveness_btl btl in
+  apply_over_function btl (apply_liveness_info liveness)
+
 let compute_liveins n ibf btl =
   let rec traverse_rec ib =
     match ib with

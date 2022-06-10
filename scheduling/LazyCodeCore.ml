@@ -114,7 +114,7 @@ let has_timeout () =
 
 let check_time () = if !tlimit != 0 && has_timeout () then raise TimeLimitReached
 
-let lcm_op_filter = function Omove -> false | _ -> true
+let candidate_op_filter = function Omove -> false | _ -> true
 let is_SR_candidate = function SR (_, _) -> true | _ -> false
 
 let is_trapping_cand = function
@@ -229,6 +229,9 @@ let set_predicate_cand cand bv = function
 
 (** #Debugging functions*)
 
+let log_lvl = 0
+let save_stats = true
+
 let stat_nb_cand_notrap = ref 0
 let stat_nb_cand_trap = ref 0
 let stat_nb_n_insert_notrap = ref 0
@@ -239,7 +242,7 @@ let stat_nb_n_replace_notrap = ref 0
 let stat_nb_x_replace_notrap = ref 0
 let stat_nb_n_replace_trap = ref 0
 let stat_nb_x_replace_trap = ref 0
-let stat_lcm_exec_time = ref 0.
+let stat_lct_exec_time = ref 0.
 
 let reset_stats () =
   stat_nb_cand_notrap := 0;
@@ -252,7 +255,7 @@ let reset_stats () =
   stat_nb_x_replace_notrap := 0;
   stat_nb_n_replace_trap := 0;
   stat_nb_x_replace_trap := 0;
-  stat_lcm_exec_time := 0.
+  stat_lct_exec_time := 0.
 
 let stat_incr i = i := !i + 1
 
@@ -269,21 +272,24 @@ let stat_entry_ckind is_entry ckind is_insert =
   else if is_insert then stat_incr stat_nb_x_insert_trap
   else stat_incr stat_nb_x_replace_trap
 
-let write_stats () =
-  let oc =
-    open_out_gen
-      [ Open_append; Open_creat; Open_text ]
-      0o666 "/tmp/lcm_stats.csv"
-  in
+let fprint_stats_header oc () =
+  fprintf oc "nb_notrap, nb_trap, nb_ni_nt, nb_xi_nt, nb_ni_t, nb_xi_t, nb_nr_nt, nb_xr_nt, nb_nr_t, nb_xr_t, etime\n"
+
+let fprint_stats oc () =
   fprintf oc "%d, %d, %d, %d, %d, %d, %d, %d, %d, %d, %f\n" !stat_nb_cand_notrap
     !stat_nb_cand_trap !stat_nb_n_insert_notrap !stat_nb_x_insert_notrap
     !stat_nb_n_insert_trap !stat_nb_x_insert_trap !stat_nb_n_replace_notrap
     !stat_nb_x_replace_notrap !stat_nb_n_replace_trap !stat_nb_x_replace_trap
-    !stat_lcm_exec_time;
-  close_out oc
+    !stat_lct_exec_time
 
-let log_lvl = 1
-let save_stats = true
+let write_stats () =
+  let oc =
+    open_out_gen
+      [ Open_append; Open_creat; Open_text ]
+      0o666 "/tmp/lct_stats.csv"
+  in
+  fprint_stats oc ();
+  close_out oc
 
 let llog lvl =
   Format.kasprintf (fun str ->

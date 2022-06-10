@@ -165,9 +165,9 @@ BACKEND=\
 	BTL_SEsimplify.v \
   $(BACKENDLIB)
 
-SCHEDULING= \
+BTL= \
   BTL.v BTLmatchRTL.v BTLtoRTL.v BTLtoRTLproof.v RTLtoBTL.v RTLtoBTLproof.v \
-  BTL_BlockSimulation.v BTL_BlockSimulationproof.v\
+  BTLpasses.v BTL_BlockSimulation.v BTL_BlockSimulationproof.v\
 	BTL_Invariants.v BTL_SEtheory.v BTL_SEsimuref.v BTL_SEsimurefproof.v\
 	BTL_SEimpl_prelude.v BTL_SEimpl_SI.v BTL_SEimpl_SE.v BTL_SEimpl_check.v
 
@@ -208,7 +208,7 @@ endif
 
 # All source files
 
-FILES=$(VLIB) $(COMMON) $(BACKEND) $(SCHEDULING) $(CFRONTEND) $(DRIVER) $(FLOCQ) \
+FILES=$(VLIB) $(COMMON) $(BACKEND) $(BTL) $(CFRONTEND) $(DRIVER) $(FLOCQ) \
   $(MENHIRLIB) $(PARSER) $(EXPORTLIB)
 
 # Generated source files

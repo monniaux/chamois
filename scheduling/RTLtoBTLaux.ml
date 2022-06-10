@@ -144,24 +144,20 @@ let translate_function code entry join_points mk_basicblocks
       List.iter build_btl_tree !next_nodes)
   in
   build_btl_tree entry;
-  let new_entry = make_synth_node btl_code split_critical_edges join_points entry in
+  let new_entry =
+    make_synth_node btl_code split_critical_edges join_points entry
+  in
   (!btl_code, new_entry, !dm)
 
-let rtl2btl (f : RTL.coq_function) =
-  (* Prefered execution order :
-   * 1. RTLtoBTL in basicblocks mode
-   * 2. Synthetic nodes insertion
-   * 3. Liveness analysis (in BTL_BlockOptimizer)
-   * 4. Superblocks contruction TODO *)
+(** Main translation function, that can either build basic-blocks or
+ superblocks, and that can optionnaly insert synthetic nodes *)
+let rtl2btl (f : RTL.coq_function) btl_bb btl_sn =
   let rtl = f.RTL.fn_code and entry_rtl = f.fn_entrypoint in
   let join_points = get_join_points rtl entry_rtl
   and typing = get_ok @@ RTLtyping.type_function f in
   find_last_node (PTree.elements rtl);
-  (*debug_flag := true;*)
   let btl_trans, entry_trans, dm_trans =
-    translate_function rtl entry_rtl join_points
-      !Clflags.option_fbtl_basicblocks
-      !Clflags.option_fbtl_elimcritedges
+    translate_function rtl entry_rtl join_points btl_bb btl_sn
   in
   let (btl_ren, entry_ren), dm_ren =
     BTL_Renumber.renumber btl_trans entry_trans
@@ -189,4 +185,10 @@ let rtl2btl (f : RTL.coq_function) =
   print_ptree print_pint dm_ren;
   debug "\n";
   (*debug_flag := false;*)
-  (((btl_ren, entry_ren), mk_finfo typing), dm_merge)
+  (((btl_ren, entry_ren), mk_finfo typing false), dm_merge)
+
+(** Translate from RTL to BTL with basic-blocks and synthetic nodes *)
+let rtl2btl_BBSN (f : RTL.coq_function) = rtl2btl f true true
+
+(** Translate from RTL to BTL with superblocks *)
+let rtl2btl_SB (f : RTL.coq_function) = rtl2btl f false false

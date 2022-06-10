@@ -5,10 +5,16 @@ Require Export BTLmatchRTL.
 
 Require Import Errors Linking.
 
-(** External oracle *)
-Axiom rtl2btl: RTL.function -> BTL.code * node * function_info * (PTree.t node).
+Module Type RTLtoBTL_TranslationOracle.
 
-Extract Constant rtl2btl => "RTLtoBTLaux.rtl2btl".
+  (** External oracle that can be configured according to the translation mode *)
+  Parameter rtl2btl: RTL.function -> BTL.code * node * function_info * (PTree.t node).
+
+End RTLtoBTL_TranslationOracle.
+
+Module RTLtoBTL_Translation (B: RTLtoBTL_TranslationOracle).
+
+Export B.
 
 Local Open Scope error_monad_scope.
 
@@ -25,3 +31,5 @@ Definition transf_fundef (f: RTL.fundef) : res fundef :=
 
 Definition transf_program (p: RTL.program) : res program :=
   transform_partial_program transf_fundef p.
+
+End RTLtoBTL_Translation.

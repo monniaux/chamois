@@ -56,12 +56,10 @@ let option_fpostpass = ref true
 let option_fpostpass_sched = ref "list"
 
 (* Lazy code motion *)
-let option_flcm = ref false
-let option_flcm_trap = ref false
-let option_flcm_tlimit = ref 0
-let option_flcm_nlimit = ref 0
-let option_fbtl_basicblocks = ref false
-let option_fbtl_elimcritedges = ref false
+let option_flct = ref false
+let option_flct_trap = ref false
+let option_flct_tlimit = ref 0
+let option_flct_nlimit = ref 0
                 
 let option_fifconversion = ref true
 let option_Obranchless = ref false
