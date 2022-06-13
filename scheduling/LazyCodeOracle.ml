@@ -466,8 +466,6 @@ let compute_lcm_targets_trap btl entry blk2id card cand =
     OrdIS.filter
       (fun ipc ->
         llog 2 "filter function with ipc %d\n" ipc;
-        if ipc = target then false
-        else
           let visited = ref OrdIS.empty in
           let rec reachable_from isfst = function
             | [] -> false
@@ -475,18 +473,16 @@ let compute_lcm_targets_trap btl entry blk2id card cand =
                 let si = p2i s in
                 llog 2 "reachable_from %b %d\n" isfst si;
                 let seen = OrdIS.mem si !visited in
-                if seen then reachable_from false l
-                else (
-                  visited := OrdIS.add si !visited;
-                  if s = ptarget then true
+                if not isfst && s = ptarget then true else (
+                  if seen then reachable_from false l
                   else (
+                    visited := OrdIS.add si !visited;
                     llog 2 "else reach\n";
                     let transp = Bitv.get transp_bv (pget s blk2id) in
                     if (not isfst) && (OrdIS.mem si cand.lhs_s || not transp)
                     then reachable_from false l
                     else
                       let succs = (pget s btl).binfo.successors in
-                      (*((not isfst) && OrdIS.mem si cand.lhs_s) ||*)
                       reachable_from false (succs @ l)))
           in
           let res = reachable_from true [ i2p ipc ] in
