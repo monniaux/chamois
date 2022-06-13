@@ -852,21 +852,22 @@ let lazy_code_oracle btl entry =
       (btl, false)
   in
   llog 1 "Start build_invariants...\n";
-  update_liveness_btl btl_optim;
+  let need_dce = update_liveness_btl btl_optim in
+  let btl_dce = if need_dce then btl_simple_dead_code_elimination btl_optim else btl_optim in
   let gm_seq =
-    if ok_lazy_optim then build_invariants btl_optim entry card blk2id id2blk
+    if ok_lazy_optim then build_invariants btl_dce entry card blk2id id2blk
         else PTree.empty in
-  let gm_full = build_liveness_invariants (PTree.elements btl_optim) gm_seq in
+  let gm_full = build_liveness_invariants (PTree.elements btl_dce) gm_seq in
 
   (*
   let open DebugPrint in
   debug_flag := true;
-  if btl != btl_optim then (
+  if btl != btl_dce then (
     debug "entry is %d\n" (p2i entry);
     llog 2 "btl orig code\n";
     print_btl_code stderr btl;
-    llog 2 "trans code\n";
-    print_btl_code stderr btl_optim);
+    llog 2 "trans code (lazy_optim + simple dce)\n";
+    print_btl_code stderr btl_dce);
   debug_flag := false;
   *)
 
@@ -874,4 +875,4 @@ let lazy_code_oracle btl entry =
   if save_stats then write_stats ();
   if log_lvl >= 1 then eprintf "Stats: %a%a" fprint_stats_header () fprint_stats ();
   llog 1 "End Lazy Code Oracle...\n";
-  (btl_optim, gm_full)
+  (btl_dce, gm_full)

@@ -6,8 +6,9 @@ open Kildall
 open BTLtypes
 open BTLcommonaux
 open RTLcommonaux
+open DebugPrint
 
-let transfer btl pc after =
+let transfer btl need_dce pc after =
   let open Liveness in
   let ibf = pget pc btl in
   let rec transfer_iblock ib after =
@@ -19,6 +20,7 @@ let transfer btl pc after =
           iinfo.visited <- false;
           reg_list_live args (Regset.remove res after))
         else (
+          need_dce := true;
           iinfo.visited <- true;
           after)
     | Bstore (_, _, args, src, _) -> reg_list_live args (Regset.add src after)
@@ -46,15 +48,17 @@ module RegsetLat = LFSet (Regset)
 module DS = Backward_Dataflow_Solver (RegsetLat) (NodeSetBackward)
 
 let analyze_liveness_btl btl =
+  let need_dce = ref false in
   apply_over_function btl (tf_ibf_ib reset_visited_ib_rec);
   let liveouts =
-    get_some @@ DS.fixpoint btl successors_block (transfer btl)
+    get_some @@ DS.fixpoint btl successors_block (transfer btl need_dce)
   in
-  PTree.map
+  let liveness = PTree.map
     (fun n _ ->
       let lo = PMap.get n liveouts in
-      transfer btl n lo)
-    btl
+      transfer btl need_dce n lo)
+    btl in
+  (liveness, !need_dce)
 
 let get_outputs liveness n succs =
   let list_input_regs =
@@ -70,8 +74,9 @@ let apply_liveness_info liveness n ibf =
   ibf.binfo.s_output_regs <- soutput
 
 let update_liveness_btl btl =
-  let liveness = analyze_liveness_btl btl in
-  apply_over_function btl (apply_liveness_info liveness)
+  let liveness, need_dce = analyze_liveness_btl btl in
+  apply_over_function btl (apply_liveness_info liveness);
+  need_dce
 
 let compute_liveins n ibf btl =
   let rec traverse_rec ib =
@@ -110,3 +115,27 @@ let get_liveins = function
   | Bcond (_, _, _, _, iinfo) ->
       iinfo.liveins
   | _ -> failwith "get_liveins: Bnop None, invalid iblock"
+
+let btl_simple_dead_code_elimination btl =
+  let count_dce = ref 0 in
+  let new_code = ref btl in
+  let rec block_simple_dce ib =
+    match ib with
+    | Bseq (ib1, ib2) -> Bseq (block_simple_dce ib1, block_simple_dce ib2)
+    | Bcond (cond, args, ib1, ib2, iinfo) ->
+        Bcond (cond, args, block_simple_dce ib1, block_simple_dce ib2, iinfo)
+    | Bop (_, _, _, iinfo) | Bload (_, _, _, _, _, iinfo) ->
+        if iinfo.visited then (
+          count_dce := !count_dce + 1;
+          Bnop (Some (def_iinfo ())))
+        else ib
+    | _ -> ib
+  in
+  List.iter
+    (fun (n, ibf) ->
+      let ib = block_simple_dce ibf.entry in
+      let ibf' = mk_ibinfo ib ibf.binfo in
+      new_code := PTree.set n ibf' !new_code)
+    (PTree.elements btl);
+  debug "btl_simple_dead_code_elimination: dce made %d operations\n" !count_dce;
+  !new_code

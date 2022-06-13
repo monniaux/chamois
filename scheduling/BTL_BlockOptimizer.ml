@@ -301,42 +301,16 @@ let do_schedule btl fi elts =
   in
   do_schedule_rec btl elts
 
-let btl_simple_dead_code_elimination btl =
-  let count_dce = ref 0 in
-  let new_code = ref btl in
-  let rec block_simple_dce ib =
-    match ib with
-    | Bseq (ib1, ib2) -> Bseq (block_simple_dce ib1, block_simple_dce ib2)
-    | Bcond (cond, args, ib1, ib2, iinfo) ->
-        Bcond (cond, args, block_simple_dce ib1, block_simple_dce ib2, iinfo)
-    | Bop (_, _, _, iinfo) | Bload (_, _, _, _, _, iinfo) ->
-        if iinfo.visited then (
-          count_dce := !count_dce + 1;
-          Bnop (Some (def_iinfo ())))
-        else ib
-    | _ -> ib
-  in
-  List.iter
-    (fun (n, ibf) ->
-      let ib = block_simple_dce ibf.entry in
-      let ibf' = mk_ibinfo ib ibf.binfo in
-      new_code := PTree.set n ibf' !new_code)
-    (PTree.elements btl);
-  debug "btl_simple_dead_code_elimination: dce made %d operations\n" !count_dce;
-  !new_code
-
 let btl_lazy_code_oracle f =
   let btl_optim, gm = lazy_code_oracle f.fn_code f.fn_entrypoint in
   let btl_nosynth = eliminate_synthetic_nodes btl_optim in
-  f.fn_info.liveness_ok <- true;
   ((btl_nosynth, f.fn_info), gm)
 
 let btl_scheduling_oracle f =
-  let liveness_ok = f.fn_info.liveness_ok in
-  if not liveness_ok then update_liveness_btl f.fn_code;
-  let btl_dce = btl_simple_dead_code_elimination f.fn_code in
+  let need_dce = update_liveness_btl f.fn_code in
+  let btl_dce = if need_dce then btl_simple_dead_code_elimination f.fn_code else f.fn_code in
   let elts = PTree.elements btl_dce in
   find_last_reg_btl elts;
   let btl_optim = do_schedule btl_dce f.fn_info elts in
-  let gm = if liveness_ok then f.fn_gm else build_liveness_invariants elts PTree.empty in
+  let gm = build_liveness_invariants elts PTree.empty in
   ((btl_optim, f.fn_info), gm)

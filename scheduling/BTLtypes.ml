@@ -35,7 +35,6 @@ type block_info = {
 
 type function_info = {
   typing : RTLtyping.regenv;
-  mutable liveness_ok : bool;
 }
 (** Struct attached to each BTL function
  *)
