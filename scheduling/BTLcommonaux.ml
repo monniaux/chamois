@@ -47,7 +47,7 @@ let def_binfo () =
   }
 
 let mk_ibinfo _entry _binfo = { entry = _entry; binfo = _binfo }
-let mk_finfo _typing = { typing = _typing }
+let mk_finfo _typing = { typing = _typing; }
 
 let mk_function _fn_info _fn_gm _fn_sig _fn_params _fn_stacksize _fn_code
     _fn_entrypoint =
@@ -232,3 +232,9 @@ let add_aseq_in_gm n gm dst iv inv_type =
       }
   in
   PTree.set n inv gm
+
+let build_liveness_invariants elts gm =
+  let gm = ref gm in
+  List.iter (fun (n, ibf) ->
+      gm := add_outputs_in_gm n !gm ibf.binfo.input_regs Gluing) elts;
+  !gm

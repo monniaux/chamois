@@ -49,16 +49,18 @@ let option_flooprotate = ref 0 (* rotate the innermost loops to have the conditi
 (* Scheduling *)
 let option_mtune = ref ""
 
-let option_fsrproto = ref "" (* TODO gourdinl *)
-let option_fbtl_basicblocks = ref false
-let option_fbtl_elimcritedges = ref false
-                
 let option_fprepass = ref true
 let option_fprepass_sched = ref "regpres"
 
 let option_fpostpass = ref true
 let option_fpostpass_sched = ref "list"
 
+(* Lazy code motion *)
+let option_flct = ref false
+let option_flct_trap = ref false
+let option_flct_tlimit = ref 0
+let option_flct_nlimit = ref 0
+                
 let option_fifconversion = ref true
 let option_Obranchless = ref false
 let option_falignfunctions = ref (None: int option)

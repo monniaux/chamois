@@ -53,6 +53,10 @@ Require Import RTL BTL BTL_SEtheory.
 Require Import BTLmatchRTL BTL_BlockSimulation.
 Require Import Lia.
 
+Module BTL_BlockSimulationproof (B: BTL_BlockSimulationOracle).
+
+Include BTL_BlockSimulation B.
+
 Definition match_prog (p tp: program) :=
   match_program (fun _ f tf => transf_fundef f = OK tf) eq p tp.
 
@@ -100,7 +104,7 @@ Lemma transf_function_correct f f':
 Proof.
   unfold transf_function. intros H.
   assert (OH: transf_function f = OK f') by auto.
-  destruct (btl_block_oracles f); destruct p;
+  destruct (btl_optim_oracle f); destruct p;
   monadInv H.
   exploit transf_function_only_liveness; intuition eauto.
   simpl in *; econstructor; eauto.
@@ -589,3 +593,5 @@ Proof.
 Qed.
 
 End PRESERVATION.
+
+End BTL_BlockSimulationproof.

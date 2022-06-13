@@ -4,9 +4,16 @@ Require Import RTL Op Registers OptionMonad BTL.
 
 Require Import Errors Linking BTL_SEtheory BTL_SEimpl_check.
 
-(** External oracle *)
-Axiom btl_block_oracles: BTL.function -> BTL.code * function_info * gluemap.
-Extract Constant btl_block_oracles => "BTL_BlockOptimizer.btl_block_oracles".
+Module Type BTL_BlockSimulationOracle.
+
+  (** External oracle that can be configured according to the optimization mode *)
+  Parameter btl_optim_oracle: BTL.function -> BTL.code * function_info * gluemap.
+
+End BTL_BlockSimulationOracle.
+
+Module BTL_BlockSimulation (B: BTL_BlockSimulationOracle).
+
+Export B.
 
 (* a specification of the verification to do on each function *)
 Record match_function (f1 f2: BTL.function) : Prop := {
@@ -107,7 +114,7 @@ Definition check_symbolic_simu (f1 f2: BTL.function): res unit :=
   check_symbolic_simu_rec f1 f2 (List.map (fun elt => fst elt) (PTree.elements (fn_code f1))).
 
 Definition transf_function (f: BTL.function) :=
-  let (tcfi, gm) := btl_block_oracles f in
+  let (tcfi, gm) := btl_optim_oracle f in
   let (tc, fi) := tcfi in
   let tf := BTL.mkfunction (fn_sig f) (fn_params f) (fn_stacksize f) tc (fn_entrypoint f) gm fi in
   do _ <- check_only_liveness tf;
@@ -122,7 +129,7 @@ Lemma transf_function_only_liveness f tf:
   /\ only_liveness (glue (tf.(fn_gm) (fn_entrypoint f))).
 Proof.
   unfold transf_function.
-  destruct (btl_block_oracles f).
+  destruct (btl_optim_oracle f).
   unfold Errors.bind in *; unfold check_only_liveness; repeat autodestruct; simpl.
   intros _ EQ1 EQ2 _ TF; monadInv TF; simpl.
   intuition eauto.
@@ -158,3 +165,5 @@ Definition transf_fundef (f: fundef) : res fundef :=
 
 Definition transf_program (p: program) : res program :=
   transform_partial_program transf_fundef p.
+
+End BTL_BlockSimulation.

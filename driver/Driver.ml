@@ -434,9 +434,10 @@ let cmdline_actions =
   @ f_opt "move-loop-invariants" option_fmove_loop_invariants
   @ f_opt "redundancy" option_fredundancy
   @ [ Exact "-mtune", String (fun s -> option_mtune := s) ]
-  @ [ Exact "-srproto", String (fun s -> option_fsrproto := s) ] (* TODO gourdinl *)
-  @ f_opt "btl_basicblocks" option_fbtl_basicblocks
-  @ f_opt "btl_elimcritedges" option_fbtl_elimcritedges
+  @ f_opt "lct" option_flct
+  @ f_opt "lct_trap" option_flct_trap
+  @ [ Exact "-flct_tlimit", Integer (fun n -> option_flct_tlimit := n) ]
+  @ [ Exact "-flct_nlimit", Integer (fun n -> option_flct_nlimit := n) ]
   @ f_opt "prepass" option_fprepass
   @ f_opt "regpres-wait-window" option_regpres_wait_window
   @ f_opt "postpass" option_fpostpass

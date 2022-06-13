@@ -8,13 +8,13 @@ open Camlcoq
 open PrintOp
 open DebugPrint
 
-(** #Types *)
+(** Types *)
 
 module IM = Map.Make (Int)
 
 type rid = P.t * bool
 (** Type of register id, the snd argument is true when the register is a constant
- *  NB: not used for now but might be useful when upgrading to SR... *)
+ NB: not used for now but might be useful when upgrading to SR... *)
 
 type lcm_predicates = {
   mutable transp : Bitv.t option;
@@ -62,12 +62,12 @@ type lcm_predicate_t =
 
 type cand_kind =
   | SR of operation * rid list
-  | CMop of operation * P.t list
+  | CMop of trapping_mode * operation * P.t list
   | CMload of trapping_mode * memory_chunk * addressing * P.t list
-
-(** Kind of candidates for CM/SR
- *  SR: not used yet
- *  CMop: Code Motion candidate representing a RTL Op *)
+      (** Kind of candidates for CM/SR
+ - SR: not used yet
+ - CMop: Code Motion candidate representing a RTL Op
+ - CMload: Code Motion candidate representing a RTL Load *)
 
 type cand_t = {
   mutable lhs_s : OrdIS.t;
@@ -76,10 +76,10 @@ type cand_t = {
   memdep : bool;
 }
 (** A candidate is a struct with
- * - a set of nodes where the operation occurs in [lhs_s]
- * - the bitvector predicates in [state]
- * - a dedicated auxialiary variable to insert and replace the instruction
- * - a boolean indicating if the candidate depends on memory *)
+ - a set of nodes where the operation occurs in [lhs_s]
+ - the bitvector predicates in [state]
+ - a dedicated auxialiary variable to insert and replace the instruction
+ - a boolean indicating if the candidate depends on memory *)
 
 (* TODO not used for now
    type extd_bb_predicates = { mutable entries : Bitv.t; mutable exits : Bitv.t }
@@ -96,15 +96,30 @@ type cand_t = {
 (** Maps candidates kind to candidate type (cand_t) *)
 let candidates : (cand_kind, cand_t) Hashtbl.t = Hashtbl.create 100
 
-let lcm_op_filter = function Omove -> false | _ -> true
-
 let is_SR = ref true
+let ok_trap = ref false
+let tlimit = ref 0
+let nlimit = ref 0
+let tstart = ref 0.
+let tcounter = ref 0
 
+exception TimeLimitReached
+
+let has_timeout () =
+  tcounter := !tcounter + 1;
+  if !tcounter mod 1000 = 0 then (
+    let tcur = int_of_float (Unix.gettimeofday () -. !tstart) in
+    tcur > !tlimit)
+  else false
+
+let check_time () = if !tlimit != 0 && has_timeout () then raise TimeLimitReached
+
+let candidate_op_filter = function Omove -> false | _ -> true
 let is_SR_candidate = function SR (_, _) -> true | _ -> false
 
-let is_load = function CMload (_, _, _, _) -> true | _ -> false
-
-(** Default predicate value *)
+let is_trapping_cand = function
+  | CMload (_, _, _, _) | CMop (TRAP, _, _) -> true
+  | _ -> false
 
 (** Default predicate value *)
 let default_predicate_value = function
@@ -155,7 +170,7 @@ let mk_def_df_predicates () =
 *)
 
 (** Initialize a new candidate appearing at node [pc] with default predicate
- * values *)
+ values *)
 let mk_cand pc _memdep =
   let pset = OrdIS.empty in
   {
@@ -166,7 +181,7 @@ let mk_cand pc _memdep =
   }
 
 (** This checks if node pc is in the candidate lhs set.
- * It corresponds to the "Used" predicate in analysis. *)
+ It corresponds to the "Used" predicate in analysis. *)
 let is_cand_node pc cand = Option.is_some (OrdIS.find_opt pc cand.lhs_s)
 
 (** Read and write a selected predicate in [cand] *)
@@ -214,70 +229,67 @@ let set_predicate_cand cand bv = function
 
 (** #Debugging functions*)
 
-let stat_nb_cand_op = ref 0
+let log_lvl = 0
+let save_stats = true
 
-let stat_nb_cand_load = ref 0
-
-let stat_nb_n_insert_op = ref 0
-
-let stat_nb_x_insert_op = ref 0
-
-let stat_nb_n_insert_load = ref 0
-
-let stat_nb_x_insert_load = ref 0
-
-let stat_nb_n_replace_op = ref 0
-
-let stat_nb_x_replace_op = ref 0
-
-let stat_nb_n_replace_load = ref 0
-
-let stat_nb_x_replace_load = ref 0
-
-let stat_lcm_exec_time = ref 0.
+let stat_nb_cand_notrap = ref 0
+let stat_nb_cand_trap = ref 0
+let stat_nb_n_insert_notrap = ref 0
+let stat_nb_x_insert_notrap = ref 0
+let stat_nb_n_insert_trap = ref 0
+let stat_nb_x_insert_trap = ref 0
+let stat_nb_n_replace_notrap = ref 0
+let stat_nb_x_replace_notrap = ref 0
+let stat_nb_n_replace_trap = ref 0
+let stat_nb_x_replace_trap = ref 0
+let stat_lct_exec_time = ref 0.
 
 let reset_stats () =
-  stat_nb_cand_op := 0;
-  stat_nb_cand_load := 0;
-  stat_nb_n_insert_op := 0;
-  stat_nb_x_insert_op := 0;
-  stat_nb_n_insert_load := 0;
-  stat_nb_x_insert_load := 0;
-  stat_nb_n_replace_op := 0;
-  stat_nb_x_replace_op := 0;
-  stat_nb_n_replace_load := 0;
-  stat_nb_x_replace_load := 0;
-  stat_lcm_exec_time := 0.
+  stat_nb_cand_notrap := 0;
+  stat_nb_cand_trap := 0;
+  stat_nb_n_insert_notrap := 0;
+  stat_nb_x_insert_notrap := 0;
+  stat_nb_n_insert_trap := 0;
+  stat_nb_x_insert_trap := 0;
+  stat_nb_n_replace_notrap := 0;
+  stat_nb_x_replace_notrap := 0;
+  stat_nb_n_replace_trap := 0;
+  stat_nb_x_replace_trap := 0;
+  stat_lct_exec_time := 0.
 
 let stat_incr i = i := !i + 1
 
 let stat_entry_ckind is_entry ckind is_insert =
   if is_entry then
-    if not (is_load ckind) then
-      if is_insert then stat_incr stat_nb_n_insert_op
-      else stat_incr stat_nb_n_replace_op
-    else if is_insert then stat_incr stat_nb_n_insert_load
-    else stat_incr stat_nb_n_replace_load
-  else if not (is_load ckind) then
-    if is_insert then stat_incr stat_nb_x_insert_op
-    else stat_incr stat_nb_x_replace_op
-  else if is_insert then stat_incr stat_nb_x_insert_load
-  else stat_incr stat_nb_x_replace_load
+    if not (is_trapping_cand ckind) then
+      if is_insert then stat_incr stat_nb_n_insert_notrap
+      else stat_incr stat_nb_n_replace_notrap
+    else if is_insert then stat_incr stat_nb_n_insert_trap
+    else stat_incr stat_nb_n_replace_trap
+  else if not (is_trapping_cand ckind) then
+    if is_insert then stat_incr stat_nb_x_insert_notrap
+    else stat_incr stat_nb_x_replace_notrap
+  else if is_insert then stat_incr stat_nb_x_insert_trap
+  else stat_incr stat_nb_x_replace_trap
+
+let fprint_stats_header oc () =
+  fprintf oc "nb_notrap, nb_trap, nb_ni_nt, nb_xi_nt, nb_ni_t, nb_xi_t, nb_nr_nt, nb_xr_nt, nb_nr_t, nb_xr_t, etime\n"
+
+let fprint_stats oc () =
+  fprintf oc "%d, %d, %d, %d, %d, %d, %d, %d, %d, %d, %f\n" !stat_nb_cand_notrap
+    !stat_nb_cand_trap !stat_nb_n_insert_notrap !stat_nb_x_insert_notrap
+    !stat_nb_n_insert_trap !stat_nb_x_insert_trap !stat_nb_n_replace_notrap
+    !stat_nb_x_replace_notrap !stat_nb_n_replace_trap !stat_nb_x_replace_trap
+    !stat_lct_exec_time
 
 let write_stats () =
   let oc =
-    open_out_gen [ Open_append; Open_creat; Open_text ] 0o666 "/tmp/lcm_stats.csv"
+    open_out_gen
+      [ Open_append; Open_creat; Open_text ]
+      0o666 "/tmp/lct_stats.csv"
   in
-  fprintf oc "nb_cand_op: %d, nb_cand_load: %d, nb_n_insert_op: %d, nb_x_insert_op: %d, nb_n_insert_load: %d, nb_x_insert_load: %d, nb_n_replace_op: %d, nb_x_replace_op: %d, nb_n_replace_load: %d, nb_x_replace_load: %d, lcm_exec_time: %f\n" !stat_nb_cand_op
-    !stat_nb_cand_load !stat_nb_n_insert_op !stat_nb_x_insert_op
-    !stat_nb_n_insert_load !stat_nb_x_insert_load !stat_nb_n_replace_op
-    !stat_nb_x_replace_op !stat_nb_n_replace_load !stat_nb_x_replace_load
-    !stat_lcm_exec_time;
+  fprint_stats oc ();
   close_out oc
-
-let log_lvl = 1
-
-let save_stats = true
 
 let llog lvl =
   Format.kasprintf (fun str ->
@@ -310,13 +322,14 @@ let rec print_plist pp = function
 
 let print_ckind pp = function
   | SR (_, _) -> fprintf pp "SR"
-  | CMop (_, _) -> fprintf pp "CMop"
-  | CMload (_, _, __, _) -> fprintf pp "CMload"
+  | CMop (_, _, _) -> fprintf pp "CMop"
+  | CMload (_, _, _, _) -> fprintf pp "CMload"
 
 let print_cand pp (ckind, cand) =
   match ckind with
-  | CMop (op, args) ->
-      fprintf pp "[%a of (%a)] (n=[%a], %a, memdep=%b) / " print_ckind ckind
+  | CMop (trap, op, args) ->
+      fprintf pp "[%a of (%a, %a)] (n=[%a], %a, memdep=%b) / " print_ckind ckind
+        PrintAST.print_trapping_mode trap
         (print_operation PrintRTL.reg)
         (op, args) print_ordiset cand.lhs_s print_plist args cand.memdep
   | CMload (trap, chk, addr, args) ->
@@ -361,7 +374,8 @@ let print_predicates wl blk2id =
             and n_insert = Bitv.get (get_predicate_cand cand N_Insert) index
             and x_insert = Bitv.get (get_predicate_cand cand X_Insert) index
             and n_replace = Bitv.get (get_predicate_cand cand N_Replace) index
-            and x_replace = Bitv.get (get_predicate_cand cand X_Replace) index
+            and x_replace =
+              Bitv.get (get_predicate_cand cand X_Replace) index
             in
             eprintf
               "%d;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b\n"
