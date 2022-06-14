@@ -469,6 +469,7 @@ let cmdline_actions =
   @ f_opt "all-loads-nontrap" option_all_loads_nontrap
   @ f_opt "forward-moves" option_fforward_moves
   @ f_opt "reg-renaming" option_reg_renaming
+  @ f_opt_str "reg-renaming" "forward" option_reg_renaming option_reg_renaming_opt
   @ f_opt "if-lift" option_if_lift
   @ [ Exact "-fif-lift-ratio", Integer (fun n -> option_if_lift_ratio := n) ]
   @ f_opt_str "if-lift" "movstores" option_if_lift option_if_lift_pol
