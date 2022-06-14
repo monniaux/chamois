@@ -1007,15 +1007,18 @@ let unroll_inner_loops_body f code revmap =
   end
 
 let extract_upto_icond f code head =
-  let rec extract h =
+  let okcond = ref false in
+  let rec extract isfst h =
+    if not isfst && h = head && not !okcond then []
+    else
     let inst = get_some @@ PTree.get h code in
     match inst with
-    | Icond _ -> [h]
+    | Icond _ -> okcond := true; [h]
     | _ -> ( match rtl_successors inst with
-        | [n] -> h :: (extract n)
+        | [n] -> h :: (extract false n)
         | _ -> failwith "Found a node with more than one successor??"
       )
-  in List.rev @@ extract head
+  in List.rev @@ extract true head
 
 let rotate_inner_loop f code revmap iloop =
   let header = extract_upto_icond f code iloop.head in
