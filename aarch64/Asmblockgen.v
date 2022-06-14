@@ -1149,8 +1149,8 @@ Definition transl_instr_basic (f: Machblock.function) (i: Machblock.basic_inst)
   | MBsetstack src ofs ty =>
       storeind src XSP ofs ty k
   | MBgetparam ofs ty dst =>
-      do c <- loadind X29 ofs ty dst k;
-      OK (if ep then c else loadptr_bc XSP f.(fn_link_ofs) X29 c)
+      do c <- loadind X15 ofs ty dst k;
+      OK (if ep then c else loadptr_bc XSP f.(fn_link_ofs) X15 c)
   | MBop op args res =>
       transl_op op args res k
   | MBload t chunk addr args dst =>
@@ -1166,11 +1166,11 @@ Definition transl_instr_basic (f: Machblock.function) (i: Machblock.basic_inst)
 
 Definition it1_is_parent (before: bool) (i: Machblock.basic_inst) : bool :=
   match i with
-  (*| MBgetstack ofs ty dst => before && negb (mreg_eq dst R29)*)
+  (*| MBgetstack ofs ty dst => before && negb (mreg_eq dst R15)*)
   | MBsetstack src ofs ty => before
-  | MBgetparam ofs ty dst => negb (mreg_eq dst R29)
-  | MBop op args res => before && negb (mreg_eq res R29)
-  (*| MBload trapping_mode chunk addr args dst => before && negb (mreg_eq dst R29)*)
+  | MBgetparam ofs ty dst => negb (mreg_eq dst R15)
+  | MBop op args res => before && negb (mreg_eq res R15)
+  (*| MBload trapping_mode chunk addr args dst => before && negb (mreg_eq dst R15)*)
   | _ => false
   end.
 

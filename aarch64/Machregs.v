@@ -156,7 +156,7 @@ Fixpoint destroyed_by_clobber (cl: list string): list mreg :=
 
 Definition destroyed_by_builtin (ef: external_function): list mreg :=
   match ef with
-  | EF_memcpy sz al => R15 :: R17 :: R29 :: nil
+  | EF_memcpy sz al => R14 :: R15 :: R17 :: nil
   | EF_inline_asm txt sg clob => destroyed_by_clobber clob
   | EF_profiling _ _ => R15 :: R17 :: R29 :: nil
   | _ => nil
@@ -164,11 +164,11 @@ Definition destroyed_by_builtin (ef: external_function): list mreg :=
 
 Definition destroyed_by_setstack (ty: typ): list mreg := nil.
 
-Definition destroyed_at_function_entry: list mreg := R29 :: nil.
+Definition destroyed_at_function_entry: list mreg := R15 :: nil.
 
 Definition destroyed_at_indirect_call: list mreg := nil.
 
-Definition temp_for_parent_frame: mreg := R29.
+Definition temp_for_parent_frame: mreg := R15.
 
 Definition mregs_for_operation (op: operation): list (option mreg) * option mreg :=
   (nil, None).
