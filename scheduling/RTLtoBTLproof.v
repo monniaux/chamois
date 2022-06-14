@@ -6,6 +6,10 @@ Require Import Errors Linking RTLtoBTL.
 
 Require Import Linking.
 
+Module RTLtoBTL_Translationproof (B: RTLtoBTL_TranslationOracle).
+
+Include RTLtoBTL_Translation B.
+
 (** * Normalization of BTL iblock for simulation of RTL
 
 Below [normRTL] normalizes the representation of BTL blocks, 
@@ -460,7 +464,7 @@ Proof.
 Qed.
 
 Local Hint Resolve match_iblock_true_isnt_goto normRTL_preserves_iblock_istep_run star_refl star_right: core.
-Local Hint Constructors match_synthetic_node match_strong_state RTL.step: core.
+Local Hint Constructors match_strong_state RTL.step: core.
 
 (** At entry in a block: we init [match_states] on [normRTL] to normalize the block.
     The "direct" lemma match the RTL state on [pcR] to [ib], the corresponding
@@ -808,13 +812,18 @@ Proof.
     + (* Internal function *)
       inv TRANSF.
       rename H0 into TRANSF.
-      exploit dupmap_entrypoint; eauto. intros ENTRY.
-      exploit dupmap_correct; eauto.
-      intros [ib [CENTRY MI]].
+      exploit dupmap_entrypoint; eauto; intros MN; inv MN; inv H;
+      exploit dupmap_correct; eauto; intros [ib [CENTRY MI]];
       exists (Some (normRTL (entry ib))); left; eexists; split.
       * apply plus_one.
         eapply exec_function_internal.
         erewrite preserv_fnstacksize; eauto.
+      * erewrite preserv_fnparams; eauto.
+        eapply match_states_entry_direct; eauto.
+      * eapply plus_two; eauto. eapply exec_function_internal.
+        erewrite preserv_fnstacksize; eauto.
+        econstructor; eauto. rewrite H2.
+        repeat econstructor; eauto. eauto.
       * erewrite preserv_fnparams; eauto.
         eapply match_states_entry_direct; eauto.
     + (* External function *)
@@ -857,3 +866,5 @@ Proof.
 Qed.
 
 End BTL_SIMULATES_RTL.
+
+End RTLtoBTL_Translationproof.

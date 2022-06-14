@@ -4,8 +4,7 @@ open BTLtypes
 open BTLcommonaux
 
 let compute_surrounding_blocks btl entry =
-  let preds = ref PTree.empty in
-  preds := PTree.set entry [] !preds;
+  apply_over_function btl (fun n ibf -> ibf.binfo.predecessors <- []);
   List.iter
     (fun (n, ibf) ->
       let succs = successors_block ibf in

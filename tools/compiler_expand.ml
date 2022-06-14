@@ -41,7 +41,7 @@ TOTAL, (Option "optim_CSE3"), Require, (Some "Kill useless moves after CSE3"), "
 TOTAL, (Option "optim_forward_moves"), Require, (Some "Forwarding moves"), "ForwardMoves";
 PARTIAL, (Option "optim_redundancy"), Require, (Some "Redundancy elimination"), "Deadcode";
 rtl_tunneling;
-TOTAL, Always, Require, (Some "Renumbering pre rotate"), "Renumber";
+TOTAL, Always, NoRequire, (Some "Renumbering pre rotate"), "Renumber";
 PARTIAL, Always, NoRequire, (Some "Loop Rotate"), "Looprotate";
 TOTAL, (Option "optim_move_loop_invariants"), NoRequire, (Some "Renumbering for LICM"), "Renumber";
 PARTIAL, (Option "optim_move_loop_invariants"), Require, (Some "LICM"), "LICM";
@@ -50,15 +50,18 @@ PARTIAL, (Option "optim_move_loop_invariants"), NoRequire, (Some "CSE3 for LICM"
 PARTIAL, (Option "optim_move_loop_invariants"), NoRequire, (Some "Redundancy elimination for LICM"), "Deadcode";
 TOTAL, (Option "all_loads_nontrap"), Require, None, "Allnontrap";
 PARTIAL, Always, Require, (Some "Unused globals"), "Unusedglob";
-TOTAL, Always, Require, (Some "Renumbering for LCM/LSR"), "Renumber";
+TOTAL, Always, NoRequire, (Some "Renumbering pre BTL"), "Renumber";
 |];;
 
-let post_rtl_passes =
+let btl_passes =
 [|
-  PARTIAL, Always, Require, (Some "BTL generation"), "RTLtoBTL", Noprint;
-  PARTIAL, Always, Require, (Some "BTL Optimizations"), "BTL_BlockSimulation", Noprint;
-  (*PARTIAL, Always, Require, (Some "BTL SyntheticNodes"), "BTL_SyntheticNodes", Noprint;*)
-  PARTIAL, Always, Require,  (Some "Projection to RTL"), "BTLtoRTL", (Print (Printf.sprintf "RTL %d" ((Array.length rtl_passes) + 1)));
+  PARTIAL, (Option "lct"), NoRequire, (Some "BTL LazyCodePasses"), "BTL_LazyCodePasses";
+  TOTAL, (Option "lct"), NoRequire, (Some "Renumbering pre BTL"), "Renumber";
+  PARTIAL, Always, NoRequire, (Some "BTL SchedulingPasses"), "BTL_SchedulingPasses";
+|];;
+
+let post_btl_passes =
+[|
   PARTIAL, Always, Require, (Some "Register allocation"), "Allocation", (Print "LTL 1");
   PARTIAL, Always, Require, (Some "LTL Branch tunneling"), "LTLTunneling", (Print "LTL 2");
   PARTIAL, Always, Require, (Some "CFG linearization"), "Linearize", Noprint;
@@ -67,12 +70,16 @@ let post_rtl_passes =
   PARTIAL, Always, Require, (Some "Mach generation"), "Stacking", (Print "Mach")
 |];;
 
+let add_printer_to_passes printer_string parray =
+  Array.mapi
+   (fun i (a,b,r,c,d) -> (a,b,r,c,d, Print (Printf.sprintf printer_string (i+1))))
+   parray
+
 let all_passes =
   Array.concat
-    [Array.mapi
-       (fun i (a,b,r,c,d) -> (a,b,r,c,d, Print (Printf.sprintf "RTL %d" (i+1))))
-       rtl_passes;
-     post_rtl_passes];;
+    [add_printer_to_passes "RTL %d" rtl_passes;
+     add_printer_to_passes "RTL %d" btl_passes;
+     post_btl_passes];;
 
 let totality = function TOTAL -> "total" | PARTIAL -> "partial";;
 
@@ -153,7 +160,7 @@ let print_rtl_proof2 oc =
       Printf.fprintf oc "apply %sproof.transf_program_match; auto.\n" pass_name)
     all_passes;;
 
-let print_rtl_forward_simulations oc =
+let print_forward_simulations oc parray =
   Array.iter (fun (partial, trigger, require, time_label, pass_name) ->
       output_string oc "  eapply compose_forward_simulations.\n    ";
       (match trigger with
@@ -161,7 +168,7 @@ let print_rtl_forward_simulations oc =
        | Option s -> output_string oc "eapply match_if_simulation. eassumption. ");
       Printf.fprintf oc "eapply %sproof.transf_program_correct; eassumption." pass_name
     )
-    rtl_passes;;
+    parray;;
 
 if (Array.length Sys.argv)<>3
 then exit 1;;
@@ -188,7 +195,9 @@ let filename_in = Sys.argv.(1) and filename_out = Sys.argv.(2) in
            Printf.fprintf oc "    (Asm.semantics p%d)\n"
              ((Array.length all_passes) + 7)
         | "EXPAND_RTL_FORWARD_SIMULATIONS" ->
-           print_rtl_forward_simulations oc
+           print_forward_simulations oc rtl_passes
+        | "EXPAND_BTL_FORWARD_SIMULATIONS" ->
+           print_forward_simulations oc btl_passes
         | line -> (output_string oc line;
                    output_char oc '\n')
       done

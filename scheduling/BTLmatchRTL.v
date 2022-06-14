@@ -33,6 +33,7 @@ Inductive match_synthetic_node (dupmap: PTree.t node) (cfg: BTL.code): bool -> n
       dupmap ! pcB = Some pcR ->
       match_synthetic_node dupmap cfg true pcX pcB pcR
   .
+Global Hint Constructors match_synthetic_node: core.
 
 (* There is always a BTL node corresponding to the RTL node *)
 Definition match_nodes dupmap cfg indirect pcX pcR :=
@@ -120,7 +121,7 @@ Definition match_cfg dupmap (cfg: BTL.code) (cfg':RTL.code) (indirect: bool): Pr
 
 Record match_function dupmap f f' indirect: Prop := {
   dupmap_correct: match_cfg dupmap (BTL.fn_code f) (RTL.fn_code f') indirect;
-  dupmap_entrypoint: dupmap!(fn_entrypoint f) = Some (RTL.fn_entrypoint f');
+  dupmap_entrypoint: match_nodes dupmap (BTL.fn_code f) indirect (fn_entrypoint f) (RTL.fn_entrypoint f');
   preserv_fnsig: fn_sig f = RTL.fn_sig f';
   preserv_fnparams: fn_params f = RTL.fn_params f';
   preserv_fnstacksize: fn_stacksize f = RTL.fn_stacksize f'
@@ -461,7 +462,7 @@ Proof.
 Qed.
 
 Definition verify_function dupmap f f' indirect: res unit :=
-  do _ <- verify_is_copy dupmap (fn_code f) false (fn_entrypoint f) (RTL.fn_entrypoint f');
+  do _ <- verify_is_copy dupmap (fn_code f) indirect (fn_entrypoint f) (RTL.fn_entrypoint f');
   verify_cfg dupmap (fn_code f) (RTL.fn_code f') indirect.
 
 Lemma verify_function_correct dupmap f f' indirect tt:
@@ -473,8 +474,6 @@ Lemma verify_function_correct dupmap f f' indirect tt:
 Proof.
   unfold verify_function; intro VERIF. monadInv VERIF.
   constructor; eauto.
-  - eapply verify_cfg_correct; eauto.
-  - revert EQ; unfold verify_is_copy, verify_node_eq; repeat autodestruct.
-    intros ENTRY DM _. apply Pos.compare_eq in ENTRY; subst. assumption.
+  eapply verify_cfg_correct; eauto.
 Qed.
 

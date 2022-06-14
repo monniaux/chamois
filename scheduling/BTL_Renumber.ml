@@ -12,6 +12,7 @@ let recompute_inumbs btl entry =
     !last_used
   in
   let rec walk ib k =
+    let continue () = match k with Some ib -> walk ib None | _ -> () in
     let final_case succ =
       let ib' = (pget succ btl).entry in
       walk ib' None
@@ -19,7 +20,9 @@ let recompute_inumbs btl entry =
     if jump_visit ib then ()
     else
       match ib with
-      | Bseq (ib1, ib2) -> walk ib1 (Some ib2)
+      | Bseq (ib1, ib2) ->
+          continue ();
+          walk ib1 (Some ib2)
       | Bnop None ->
           failwith
             "recompute_inumbs: Bnop None can only be in the right child of \
@@ -28,8 +31,7 @@ let recompute_inumbs btl entry =
       | Bop (_, _, _, iinfo)
       | Bload (_, _, _, _, _, iinfo)
       | Bstore (_, _, _, _, iinfo) ->
-          let succ = get_some @@ k in
-          walk succ None;
+          continue ();
           iinfo.inumb <- ipos ()
       | Bcond (_, _, ib1, Bnop None, iinfo) ->
           let s1 = get_inumb false ib1 and ib2 = get_some @@ k in
@@ -42,7 +44,8 @@ let recompute_inumbs btl entry =
             walk ib1 None);
           iinfo.inumb <- ipos ()
       | Bcond (_, _, _, _, _) -> failwith "recompute_inumbs: unsupported Bcond"
-      | BF (Bcall (_, _, _, _, s), iinfo) | BF (Bbuiltin (_, _, _, s), iinfo)
+      | BF (Bcall (_, _, _, _, s), iinfo)
+      | BF (Bbuiltin (_, _, _, s), iinfo)
       | BF (Bgoto s, iinfo) ->
           final_case s;
           iinfo.inumb <- ipos ()
@@ -57,9 +60,7 @@ let recompute_inumbs btl entry =
 let regenerate_btl_tree btl entry =
   let new_entry = ref entry in
   let rec renumber_iblock ib =
-    let get_new_succ s =
-      i2p (get_inumb_succ btl false s)
-    in
+    let get_new_succ s = i2p (get_inumb_succ btl false s) in
     match ib with
     | BF (Bcall (sign, fn, lr, rd, s), iinfo) ->
         BF (Bcall (sign, fn, lr, rd, get_new_succ s), iinfo)
