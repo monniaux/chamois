@@ -54,7 +54,7 @@ tests_s: $(TESTS_CCOMP_TARGET_S)
 tests_O3: $(TESTS_CMP_O3)
 
 %.ccomp.target.s : %.c
-	$(TARGET_CCOMP) $(INCLUDES) $(CCOMPOPTS) $(CCOMPFLAGS) -S -o $@ $<
+	$(TARGET_CCOMP) $(INCLUDES) $(CCOMPFLAGS) $(CCOMPOPTS) -S -o $@ $<
 
 %.gcc.target.s : %.c
 	$(TARGET_CC) $(INCLUDES) $(CFLAGS) -S -o $@ $<
@@ -78,7 +78,7 @@ tests_O3: $(TESTS_CMP_O3)
 	./$< | tee $@
 
 ran%/example.ccomp.target: ran%/source.ccomp.target.o
-	$(TARGET_CCOMP) $(CCOMPOPTS) $(CCOMPFLAGS) $+ -o $@
+	$(TARGET_CCOMP) $(CCOMPFLAGS) $(CCOMPOPTS) $+ -o $@
 
 ran%/example.gcc.target: ran%/source.gcc.target.o
 	$(TARGET_CC) $(TARGET_CFLAGS) $+ -o $@

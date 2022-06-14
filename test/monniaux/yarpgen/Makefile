@@ -19,6 +19,7 @@ endif
 MAX=129
 PREFIX=ran%06.f
 
+TARGET_CFLAGS=-static
 CCOMPOPTS=-static
 CCOMPFLAGS+= -funprototyped -fbitfields -fno-cse2 -stdlib ../../../runtime
 
@@ -72,10 +73,10 @@ tests_O3: $(TESTS_CMP_O3)
 	$(TARGET_CCOMP) $(CCOMPOPTS) $(CCOMPFLAGS) -S -o $@ $<
 
 %.gcc.target.s : %.c
-	$(TARGET_CC) $(CCOMPOPTS) -S -o $@ $<
+	$(TARGET_CC) $(TARGET_CFLAGS) -S -o $@ $<
 
 %.gcc_O3.target.s : %.c
-	$(TARGET_CC) $(CCOMPOPTS) -O3 -S -o $@ $<
+	$(TARGET_CC) $(TARGET_CFLAGS) -O3 -S -o $@ $<
 
 %.gcc.host.s : %.c
 	$(CC) $(CFLAGS) -S -o $@ $<
