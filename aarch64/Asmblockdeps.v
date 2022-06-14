@@ -1229,7 +1229,7 @@ Definition trans_basic (b: basic) : inst :=
   | PLoad ld => trans_load ld
   | PStore st => trans_store st
   | Pallocframe sz linkofs =>
-      [(#X29, PReg(#SP));
+      [(#X15, PReg(#SP));
        (#SP, Op (Allocframe (OAllocf_SP sz linkofs)) (PReg (#SP) @ PReg pmem @ Enil));
        (#X16, Op (Constant Vundef) Enil);
        (pmem, Op (Allocframe (OAllocf_Mem sz linkofs)) (Old(PReg(#SP)) @ PReg pmem @ Enil))]
@@ -1827,7 +1827,8 @@ Local Ltac preg_eq_discr r rd :=
         rewrite Hm, Hb; rewrite MEMS; reflexivity.
       * eauto.
       * intros rr. rewrite assign_diff; try apply preg_not_pmem; try rewrite sp_xsp.
-        replace 37 with (#X29) by auto; repeat (Simpl_update; intros).
+        change 23 with (#X15).
+        repeat (Simpl_update; intros).
     + simpl; repeat Simpl_exists sr. erewrite H. destruct (Mem.alloc _ _ _) eqn:HMEMAL2.
         injection MEMAL; intros Hm Hb. 
         try rewrite Hm, Hb; clear Hm Hb.
