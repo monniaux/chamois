@@ -142,9 +142,9 @@ Proof.
   intros. rewrite <- (ireg_of_eq _ _ H0). eapply preg_val; eauto.
 Qed.
 
-Lemma preg_of_not_X29: forall dst,
-  negb (mreg_eq dst R29) = true ->
-  DR (IR X29) <> preg_of dst.
+Lemma preg_of_not_X15: forall dst,
+  negb (mreg_eq dst R15) = true ->
+  DR (IR X15) <> preg_of dst.
 Proof.
   intros. destruct dst; try discriminate.
 Qed.

@@ -115,7 +115,7 @@ Inductive match_states: Machblock.state -> Asm.state -> Prop :=
         (MEXT: Mem.extends m m')
         (AT: transl_code_at_pc ge (rs PC) fb f c ep tf tc)
         (AG: agree ms sp rs)
-        (DXP: ep = true -> rs#X29 = parent_sp s),
+        (DXP: ep = true -> rs#X15 = parent_sp s),
       match_states (Machblock.State s fb sp c ms m)
                    (Asm.State rs m')
   | match_states_call:
@@ -426,7 +426,7 @@ Inductive match_codestate fb: Machblock.state -> codestate -> Prop :=
         (TIC: transl_exit f (MB.exit bb) = OK (tbc2, ex))
         (TBLS: transl_blocks f c false = OK tc)
         (AG: agree ms sp rs0)
-        (DXP: (if MB.header bb then ep else false) = true -> rs0#X29 = parent_sp s)
+        (DXP: (if MB.header bb then ep else false) = true -> rs0#X15 = parent_sp s)
         ,
       match_codestate fb (Machblock.State s fb sp (bb::c) ms m)
         {|  pstate := (Asm.State rs0 m0);
@@ -1094,7 +1094,7 @@ Proof.
     monadInv EQ0. rewrite Hheader. rewrite Hheader in DXP.
     destruct ep0 eqn:EPeq.
 
-  (* X29 contains parent *)
+  (* X15 contains parent *)
     + exploit loadind_correct. eexact EQ1.
       instantiate (2 := rs1). rewrite DXP; eauto. discriminate.
       intros [rs2 [P [Q R]]].
@@ -1111,9 +1111,9 @@ Proof.
 
       eapply agree_set_mreg. eapply agree_set_mreg; eauto. congruence. auto with asmgen.
       simpl; intros. rewrite R; auto with asmgen. unfold preg_of.
-      apply preg_of_not_X29; auto.
+      apply preg_of_not_X15; auto.
 
-  (* X29 does not contain parent *)
+  (* X15 does not contain parent *)
     + rewrite chunk_of_Tptr in A. 
       exploit loadptr_correct. eexact A. discriminate. intros [rs2 [P [Q R]]].
       exploit loadind_correct. eexact EQ1. instantiate (2 := rs2). rewrite Q. eauto.
@@ -1135,12 +1135,12 @@ Proof.
       subst.
       eapply match_codestate_intro; eauto.
       eapply agree_set_mreg. eapply agree_set_mreg. eauto. eauto.
-      instantiate (1 := rs2#X29 <- (rs3#X29)). intros.
+      instantiate (1 := rs2#X15 <- (rs3#X15)). intros.
       rewrite Pregmap.gso; auto with asmgen.
       congruence.
-      intros. unfold Pregmap.set. destruct (PregEq.eq r' X29). congruence. auto with asmgen.
+      intros. unfold Pregmap.set. destruct (PregEq.eq r' X15). congruence. auto with asmgen.
       simpl; intros. rewrite U; auto with asmgen.
-      apply preg_of_not_X29; auto.
+      apply preg_of_not_X15; auto.
   - (* MBop *)
     simpl in EQ0. rewrite Hheader in DXP.
     
@@ -1164,7 +1164,7 @@ Proof.
     apply agree_set_undef_mreg with rs1; auto. 
     apply Val.lessdef_trans with v'; auto.
     simpl; intros. destruct (andb_prop _ _ H1); clear H1.
-    rewrite R; auto. apply preg_of_not_X29; auto.
+    rewrite R; auto. apply preg_of_not_X15; auto.
 Local Transparent destroyed_by_op.
     destruct op; simpl; auto; try discriminate.
   - (* MBload *)
@@ -1463,8 +1463,8 @@ Proof.
          match f.(fn_retaddr_pac) with
          | PAC.PAC_KEYA =>
              rs0 #RA <- (PAC.pointer_auth_encode_keyA (parent_ra s) (parent_sp s))
-                          #X29 <- (parent_sp s) #SP <- sp #X16 <- Vundef
-         | PAC.PAC_NONE => rs0 #X29 <- (parent_sp s) #SP <- sp #X16 <- Vundef
+                          #X15 <- (parent_sp s) #SP <- sp #X16 <- Vundef
+         | PAC.PAC_NONE => rs0 #X15 <- (parent_sp s) #SP <- sp #X16 <- Vundef
          end). 
   exploit (storeptr_correct lk tge XSP (fn_retaddr_ofs f) RA nil m2' m3' rs2).
   { destruct (f.(fn_retaddr_pac));
