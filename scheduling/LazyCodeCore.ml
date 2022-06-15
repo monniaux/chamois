@@ -86,7 +86,7 @@ type cand_t = {
    (** A type to represent predicates on extended basic blocks *)
 *)
 
-(** #Tools for managing variables and predicates *)
+(** Tools for managing variables and predicates *)
 
 (* TODO not used for now
    (** Maps rid/Const type to immediate constant operation *)
@@ -227,7 +227,7 @@ let set_predicate_cand cand bv = function
   | N_Replace -> cand.state.n_replace <- Some bv
   | X_Replace -> cand.state.x_replace <- Some bv
 
-(** #Debugging functions*)
+(** Debugging functions*)
 
 let log_lvl = 0
 let save_stats = true

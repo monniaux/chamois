@@ -18,7 +18,9 @@ open PrepassSchedulingOracleDeps
 (** Detection, construction and insertion of candidates *)
 
 let build_op_cand trap op args =
-  stat_incr stat_nb_cand_notrap;
+  (match trap with
+  | TRAP -> stat_incr stat_nb_cand_trap
+  | NOTRAP -> stat_incr stat_nb_cand_notrap);
   CMop (trap, op, args)
 
 let build_load_cand trap chk addr args =
@@ -467,28 +469,28 @@ let compute_lcm_targets_trap btl entry blk2id card cand =
     OrdIS.filter
       (fun ipc ->
         llog 2 "filter function with ipc %d\n" ipc;
-          let visited = ref OrdIS.empty in
-          let rec reachable_from isfst = function
-            | [] -> false
-            | s :: l ->
-                let si = p2i s in
-                llog 2 "reachable_from %b %d\n" isfst si;
-                let seen = OrdIS.mem si !visited in
-                if not isfst && s = ptarget then true else (
-                  if seen then reachable_from false l
-                  else (
-                    visited := OrdIS.add si !visited;
-                    llog 2 "else reach\n";
-                    let transp = Bitv.get transp_bv (pget s blk2id) in
-                    if (not isfst) && (OrdIS.mem si cand.lhs_s || not transp)
-                    then reachable_from false l
-                    else
-                      let succs = (pget s btl).binfo.successors in
-                      reachable_from false (succs @ l)))
-          in
-          let res = reachable_from true [ i2p ipc ] in
-          llog 2 "res is %b\n" res;
-          res)
+        let visited = ref OrdIS.empty in
+        let rec reachable_from isfst = function
+          | [] -> false
+          | s :: l ->
+              let si = p2i s in
+              llog 2 "reachable_from %b %d\n" isfst si;
+              let seen = OrdIS.mem si !visited in
+              if (not isfst) && s = ptarget then true
+              else if seen then reachable_from false l
+              else (
+                visited := OrdIS.add si !visited;
+                llog 2 "else reach\n";
+                let transp = Bitv.get transp_bv (pget s blk2id) in
+                if (not isfst) && (OrdIS.mem si cand.lhs_s || not transp) then
+                  reachable_from false l
+                else
+                  let succs = (pget s btl).binfo.successors in
+                  reachable_from false (succs @ l))
+        in
+        let res = reachable_from true [ i2p ipc ] in
+        llog 2 "res is %b\n" res;
+        res)
       cand.lhs_s
   in
   let rec visit_code_fwd pc =
@@ -850,10 +852,13 @@ let lazy_code_oracle btl entry =
   in
   llog 1 "Start build_invariants...\n";
   let need_dce = update_liveness_btl btl_optim in
-  let btl_dce = if need_dce then btl_simple_dead_code_elimination btl_optim else btl_optim in
+  let btl_dce =
+    if need_dce then btl_simple_dead_code_elimination btl_optim else btl_optim
+  in
   let gm_seq =
     if ok_lazy_optim then build_invariants btl_dce entry card blk2id id2blk
-        else PTree.empty in
+    else PTree.empty
+  in
   let gm_full = build_liveness_invariants (PTree.elements btl_dce) gm_seq in
 
   (*
@@ -867,9 +872,9 @@ let lazy_code_oracle btl entry =
     print_btl_code stderr btl_dce);
   debug_flag := false;
   *)
-
   stat_lct_exec_time := Unix.gettimeofday () -. !tstart;
   if save_stats then write_stats ();
-  if log_lvl >= 1 then eprintf "Stats: %a%a" fprint_stats_header () fprint_stats ();
+  if log_lvl >= 1 then
+    eprintf "Stats: %a%a" fprint_stats_header () fprint_stats ();
   llog 1 "End Lazy Code Oracle...\n";
   (btl_dce, gm_full)
