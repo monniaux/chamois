@@ -196,7 +196,7 @@ let d_safe_tf blk2id succs_list cand pc bitvi sols =
   let x_d_safe =
     let x_comp = Bitv.get (get_predicate_cand cand X_Comp) bitvi in
     if x_comp then x_comp
-    else if List.length succs_list = 0 then false
+    (*else if List.length succs_list = 0 then false*)
     else
       List.for_all
         (fun succ ->
@@ -831,7 +831,6 @@ let lazy_optim btl entry elts blk2id id2blk wl card =
   llog 1 "Start dataflow_analysis...\n";
   dataflow_analysis btl entry blk2id id2blk wl card;
   (*debug_flag:=true;*)
-  print_predicates wl blk2id;
   find_last_node elts;
   find_last_reg_btl elts;
   llog 1 "Start rewrite_graph...\n";
@@ -865,13 +864,16 @@ let lazy_code_oracle btl entry =
   let open DebugPrint in
   debug_flag := true;
   if btl != btl_dce then (
+    print_predicates wl blk2id;
     debug "entry is %d\n" (p2i entry);
     llog 2 "btl orig code\n";
     print_btl_code stderr btl;
     llog 2 "trans code (lazy_optim + simple dce)\n";
-    print_btl_code stderr btl_dce);
+    print_btl_code stderr btl_dce;
+    print_gluemap gm_full);
   debug_flag := false;
-  *)
+     *)
+
   stat_lct_exec_time := Unix.gettimeofday () -. !tstart;
   if save_stats then write_stats ();
   if log_lvl >= 1 then

@@ -316,7 +316,7 @@ let rec print_lrid pp = function
 
 let rec print_plist pp = function
   | p :: l ->
-      fprintf pp "%d * " (p2i p);
+      fprintf pp "%d " (p2i p);
       print_plist pp l
   | [] -> ()
 
@@ -328,16 +328,16 @@ let print_ckind pp = function
 let print_cand pp (ckind, cand) =
   match ckind with
   | CMop (trap, op, args) ->
-      fprintf pp "[%a of (%a, %a)] (n=[%a], %a, memdep=%b) / " print_ckind ckind
+      fprintf pp "[%a of (%a, %a)] (n=[%a], memdep=%b) / " print_ckind ckind
         PrintAST.print_trapping_mode trap
         (print_operation PrintRTL.reg)
-        (op, args) print_ordiset cand.lhs_s print_plist args cand.memdep
+        (op, args) print_ordiset cand.lhs_s cand.memdep
   | CMload (trap, chk, addr, args) ->
-      fprintf pp "[%a of (%a, %s, %a)] (n=[%a], %a, memdep=%b) / " print_ckind
+      fprintf pp "[%a of (%a, %s, %a)] (n=[%a], memdep=%b) / " print_ckind
         ckind PrintAST.print_trapping_mode trap
         (PrintAST.name_of_chunk chk)
         (PrintOp.print_addressing PrintRTL.reg)
-        (addr, args) print_ordiset cand.lhs_s print_plist args cand.memdep
+        (addr, args) print_ordiset cand.lhs_s cand.memdep
   | _ -> failwith "print_cand: not supported yet"
 
 let print_predicates wl blk2id =
