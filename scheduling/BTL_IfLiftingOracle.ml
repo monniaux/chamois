@@ -25,7 +25,7 @@ let compute_compense_makespan bseq =
           opweights.latency_of_op op (List.length args)
       | Bload (trap, chunk, addr, args, _, _) ->
           opweights.latency_of_load trap chunk addr (List.length args)
-      | Bstore (_, _, _, _, _) -> 1
+      | Bstore (_, _, _, _, _) -> 0
       | _ -> 0)) 0 bseq
 
 let if_lift n ibf btl typing =
