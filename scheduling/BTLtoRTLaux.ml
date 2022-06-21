@@ -70,6 +70,230 @@ let translate_function btl entry =
     (PTree.elements btl);
   !rtl_code
 
+module Mapnode = Map.Make(Int)
+
+let no_succ_inst inst =
+  let null = i2p 1 in
+  match inst with
+  | Icond (cond, args, ifso, ifnot, info) -> Icond (cond, args, null, null, info)
+  | Inop (succ) -> Inop (null)
+  | Iop (op, args, dest, succ) -> Iop (op, args, dest, null)
+  | Iload (trap, chunk, addr, args, dest, succ) -> Iload (trap, chunk, addr, args, dest, null)
+  | Istore (chunk, addr, args, src, succ) -> Istore (chunk, addr, args, src, null)
+  | Icall (sign, fn, args, dest, succ) -> Icall (sign, fn, args, dest, null)
+  | Ibuiltin (ef, args, dest, succ) -> Ibuiltin (ef, args, dest, null)
+  | Ijumptable (arg, tbl) -> Ijumptable (arg, [])
+  | _ -> inst
+
+module Instbl = Hashtbl.Make(struct 
+    type t = RTL.instruction
+    let equal i1 i2 = (no_succ_inst i1) = (no_succ_inst i2)
+    let hash i = Hashtbl.hash (no_succ_inst i)
+  end)
+
+let find repm pc = 
+  let rep = Mapnode.find pc repm in
+  assert (rep <= pc); (* we do not need of a real union-find structure because of this invariant ! *)
+  rep
+
+let subst_inst repm inst =
+  let fd = fun i -> i2p (find repm (p2i i)) in
+  match inst with
+  | Icond (cond, args, ifso, ifnot, info) -> Icond (cond, args, fd ifso, fd ifnot, info)
+  | Inop (succ) -> Inop (fd succ)
+  | Iop (op, args, dest, succ) -> Iop (op, args, dest, fd succ)
+  | Iload (trap, chunk, addr, args, dest, succ) -> Iload (trap, chunk, addr, args, dest, fd succ)
+  | Istore (chunk, addr, args, src, succ) -> Istore (chunk, addr, args, src, fd succ)
+  | Icall (sign, fn, args, dest, succ) -> Icall (sign, fn, args, dest, fd succ)
+  | Ibuiltin (ef, args, dest, succ) -> Ibuiltin (ef, args, dest, fd succ)
+  | Ijumptable (arg, tbl) -> Ijumptable (arg, List.map fd tbl)
+  | _ -> inst
+
+let label cfg pc i =
+  match Mapnode.find_opt pc (!cfg) with
+  | None -> cfg := Mapnode.add pc i (!cfg)
+  | Some i -> failwith "label: Label_already_present"
+
+let minimize_output cfg repm =
+  let cfg' = ref Mapnode.empty in
+  Mapnode.iter (fun pc i -> if pc = find repm pc then label cfg' pc (subst_inst repm i))
+    cfg;
+  !cfg'
+
+let init_rep repm pc =
+  assert (not (Mapnode.mem pc !repm));
+  repm := Mapnode.add pc pc !repm
+              
+let ord_add_rep repm pc rep =
+  assert (rep < pc);
+  assert (not (Mapnode.mem pc !repm));
+  assert (Mapnode.mem rep !repm);
+  repm := Mapnode.add pc rep !repm
+    
+let first_approx cfg =
+  let itbl = Instbl.create 10 in (* map: inst -> node *)
+  let repm = ref Mapnode.empty in
+  Mapnode.iter (fun pc i ->
+      match Instbl.find_opt itbl i with
+      | None -> (Instbl.add itbl i pc; init_rep repm pc)
+      | Some pc' -> ord_add_rep repm pc pc')
+    cfg;
+  !repm
+
+let get_succ inst =
+  match inst with
+  | Icond (_, _, ifso, ifnot, _) -> (p2i ifso)::(p2i ifnot)::[]
+  | Inop (succ)
+  | Iop (_, _, _, succ)
+  | Iload (_, _, _, _, _, succ)
+  | Istore (_, _, _, _, succ)
+  | Icall (_, _, _, _, succ)
+  | Ibuiltin (_, _, _, succ) -> (p2i succ)::[]
+  | Ijumptable (arg, tbl) -> List.map p2i tbl
+  | _ -> []
+
+let preds cfg =
+  let res = Hashtbl.create 10 in
+  Mapnode.iter (fun pc i -> List.iter (fun succ -> Hashtbl.add res succ pc) (get_succ i)) cfg;
+  res
+
+type eqclass = {
+    rep: int;
+    mutable others: int list;
+}
+
+let eqv_of cfg repm = 
+  let eqv = ref Mapnode.empty in
+  Mapnode.iter (fun pc rep ->
+      assert (rep <= pc);
+      match Mapnode.find_opt rep !eqv with
+      | Some eqc -> (
+        assert (rep < pc);
+        eqc.others <- pc::eqc.others)
+      | None -> (
+        assert (rep=pc);
+        eqv := Mapnode.add rep { rep=rep; others = [] } !eqv))
+    repm;
+  Mapnode.filter (fun _ eqc -> eqc.others <> []) !eqv;;
+
+type state = {
+    cfg: RTL.instruction Mapnode.t;
+    preds: (int, int) Hashtbl.t;
+    mutable repm: int Mapnode.t;
+    mutable eqv: eqclass Mapnode.t;
+    mutable queue: eqclass Mapnode.t;
+}
+
+let init_state cfg =
+  let repm = first_approx cfg in
+  let eqv = eqv_of cfg repm in
+  { cfg = cfg;
+    preds = preds cfg;
+    repm = repm;
+    eqv = eqv;
+    queue = eqv;
+  }
+
+let init_eqc (s: state) pc =
+  assert (not (Mapnode.mem pc s.eqv));
+  s.repm <- Mapnode.add pc pc s.repm;
+  let eqc = { rep=pc; others = [] } in
+  eqc
+
+let ord_add_eqc (s: state) pc eqc =
+  assert (eqc.rep < pc);
+  assert (not (Mapnode.mem pc s.eqv));
+  s.repm <- Mapnode.add pc eqc.rep s.repm;
+  eqc.others <- pc::eqc.others
+
+let get_succ_repr (s: state) pc = 
+  List.map (find s.repm) (get_succ (Mapnode.find pc s.cfg))
+
+let init_succm s eqc =
+  let succm = Hashtbl.create ((List.length eqc.others)+1) in  
+  let succ_rep = get_succ_repr s eqc.rep in
+  Hashtbl.add succm succ_rep eqc;
+  succm
+
+let get_pred (s: state) eqc =  
+  let res = ref Mapnode.empty in
+  List.iter (fun pc ->
+      List.iter (fun pred ->
+          match Mapnode.find_opt (find s.repm pred) s.eqv with
+          | Some eqc2 -> if eqc2 <> eqc then res := Mapnode.add eqc2.rep eqc2 !res (* never put [eqc] in pred *)
+          | None -> ())
+        (Hashtbl.find_all s.preds pc))
+    (eqc.rep::eqc.others);
+  !res
+
+let mark_to_visit s eqc pred fresh =
+  (* add [pred] and [fresh] in the work list *)
+  s.queue <- Mapnode.union (fun _ _ _ -> assert false)
+      fresh
+      (Mapnode.union (fun _ eqc1 eqc2 -> assert (eqc1 == eqc2); Some eqc1)
+         s.queue pred);
+  (* if needed, add eqc in the work list *)
+  if eqc.others <> [] then (
+    match Mapnode.find_first_opt (fun _ -> true) s.queue with
+    | Some (pc, _) -> if pc < eqc.rep then (* only add eqc in wkrl if it will not be revisited immediately *)
+        s.queue <- Mapnode.add eqc.rep eqc s.queue
+      else
+        assert (pc > eqc.rep)
+    | None -> ()
+  )
+
+let next_approx (s:state) eqc = 
+  let pred = get_pred s eqc in
+  let fresh = ref Mapnode.empty in (* set of the created subclasses of [eqc] *)
+  let succ_pairs = List.fold_left (fun acc pc -> (pc, get_succ_repr s pc)::acc) [] eqc.others in
+  (* NB: succ_pairs is increasing on [pc] *)
+  (* => now, we compute [fresh], update [eqc.others], and while updating [s.repm] accordingly *)
+  let succm = init_succm s eqc in
+  eqc.others <- [];
+  List.iter (fun (pc, succ) ->
+      (match Hashtbl.find_opt succm succ with
+      | Some eqc' -> ord_add_eqc s pc eqc'
+      | None -> (
+        let eqc = init_eqc s pc in
+        fresh := Mapnode.add pc eqc !fresh;
+        Hashtbl.add succm succ eqc);
+    ))
+    succ_pairs;
+  (* => now, we finish to update the global state *)
+  if not (Mapnode.is_empty !fresh) then (
+    (if eqc.others = [] then s.eqv <- Mapnode.remove eqc.rep s.eqv);
+    fresh := Mapnode.filter (fun _ eqc2 -> eqc2.others <> []) !fresh;
+    s.eqv <- Mapnode.union (fun _ _ _ -> assert false) s.eqv !fresh; 
+    mark_to_visit s eqc pred !fresh (* pred, fresh and eqc need to be (re)visited *)
+  )
+
+let get_rep e repm =
+  match Mapnode.find_opt (p2i e) repm with
+  | Some e -> i2p e
+  | None -> failwith "factorize_cfg: could not find new entry"
+
+let factorize_cfg rtl new_entry dm =
+  let cfg = PTree.fold (fun m i e -> Mapnode.add (p2i i) e m) rtl Mapnode.empty in
+  let s = init_state cfg in
+  while not (Mapnode.is_empty s.queue) do
+    let (_, eqc) = Mapnode.find_first (fun _ -> true) s.queue in
+    s.queue <- Mapnode.remove eqc.rep s.queue;
+    next_approx s eqc
+  done;
+  let cfg' = minimize_output cfg s.repm in
+  (*debug_flag := true;*)
+  debug "CFG:\n";
+  List.iter (if !debug_flag then PrintRTL.print_instruction stderr else fun u -> ())
+    (Mapnode.fold (fun i e l -> (i, e)::l) cfg []);
+  debug "Minimized CFG:\n";
+  List.iter (if !debug_flag then PrintRTL.print_instruction stderr else fun u -> ())
+    (Mapnode.fold (fun i e l -> (i, e)::l) cfg' []);
+  debug "eqv:\n";
+  Mapnode.iter (fun i e -> debug "%d -> %d,\n" i e) s.repm;
+  (*debug_flag := false;*)
+  let rtl = Mapnode.fold (fun i e t -> PTree.set (i2p i) e t) cfg' PTree.empty in
+  (rtl, get_rep new_entry s.repm), (PTree.map (fun _ e -> get_rep e s.repm) dm)
+
 let btl2rtl (f : BTL.coq_function) =
   let btl = f.fn_code in
   let entry = f.fn_entrypoint in
@@ -78,7 +302,11 @@ let btl2rtl (f : BTL.coq_function) =
   print_btl_code stderr btl;
   let (btl', new_entry), dm = renumber btl entry in
   let rtl = translate_function btl' new_entry in
-  (*debug "Entry %d\n" (p2i new_entry);*)
+  let (rtl, new_entry), dm = if !Clflags.option_factorize then
+      factorize_cfg rtl new_entry dm
+    else
+      (rtl, new_entry), dm in
+  debug "Entry %d\n" (p2i new_entry);
   debug "Ordered BTL Code:\n";
   print_btl_code stderr btl';
   debug "RTL Code: ";

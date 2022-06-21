@@ -229,11 +229,12 @@ Processing options:
   -flooprotate n  Duplicates the header (condition computation part) of innermost loops to perform a loop rotate [0]
                   Doesn't duplicate if the size of that header is strictly greater than n
   -fforward-moves   Forward moves after CSE
-  -freg-renaming    Register renaming [on]
-  -fif-lift <policy>    Apply if-lifting scheduling. It moves certain instructions over conditions. If lifting is disabled by default [movstores]
-                        (<policy>=movstores: moves stores, <policy>=passlive: stores are fixed)
-  -fif-lift-ratio n   Ratio for controlling if-lifting code duplication length (only applies when -fif-if-lift is active). By default, always applies if-lifting [0]
-  -fschedule-compense   Compensated blocks also get scheduled [on]
+  -freg-renaming= <policy>  Register renaming [forward] (<policy>=forward: forward renaming, <policy>=backward: backward renaming)
+  -fif-lift= <policy>       Apply if-lifting scheduling. It moves certain instructions over conditions. If lifting is disabled by default [movstores]
+                            (<policy>=movstores: moves stores, <policy>=passlive: stores are fixed)
+  -fif-lift-ratio n         Ratio for controlling if-lifting code duplication length (only applies when -fif-lift is active). By default, always applies if-lifting [0]
+  -fschedule-compense       Compensated blocks also get scheduled [on]
+  -ffactorize               Factorizes the program on code duplications [on]
   -finline       Perform inlining of functions [on]
   -finline-functions-called-once Integrate functions only required by their
                  single caller [on]
@@ -475,6 +476,7 @@ let cmdline_actions =
   @ [ Exact "-fif-lift-ratio", Integer (fun n -> option_if_lift_ratio := n) ]
   @ f_opt_str "if-lift" "movstores" option_if_lift option_if_lift_pol
   @ f_opt "schedule-compense" option_schedule_compense
+  @ f_opt "factorize" option_factorize
  (* Code generation options *)
   @ f_opt "profile-arcs" option_profile_arcs
   @ f_opt "branch-probabilities" option_fbranch_probabilities
