@@ -6,17 +6,19 @@ open Op
 open Datatypes
 open AST
 open BTLtypes
-open DebugPrint
 
 module IM = Map.Make (Int)
 
 (* put fresh variables, replace them in code and restore before exits *)
 let get_freg_back n ibf btl =
   if not !Clflags.option_reg_renaming then btl else
+  let ren_cnt = ref 0 in
+  let cmp_cnt = ref 0 in
   let new_dest dest m p inumb =
     let dest = p2i dest in
     match IM.find_opt dest m with
     | Some r ->
+        ren_cnt := !ren_cnt + 1;
         reg := !reg + 1;
         (i2p !reg), IM.add dest !reg m, IM.add inumb (dest, !reg) p
     | None ->
@@ -46,8 +48,10 @@ let get_freg_back n ibf btl =
           let l' = get_reg l m in
           if l' = l then
             traverse_live next
-          else
+          else (
+            cmp_cnt := !cmp_cnt + 1;
             Bseq (Bop (Omove, l'::[], l, BTLcommonaux.def_iinfo ()), traverse_live next)
+          )
       | [] -> ib in
     traverse_live live_list in
   let change_args l m = List.fold_right (fun r l -> (get_reg r m)::l) l [] in
@@ -125,14 +129,15 @@ let get_freg_back n ibf btl =
   let ib', _, p = ren_dest ibf.entry IM.empty IM.empty in
   let ib', _, _ = ren_args ib' IM.empty p in
   let ibf' = { entry = ib'; binfo = ibf.binfo } in
-  (*debug_flag := true;*)
-  IM.iter (fun i (f, t) -> debug "%d -> (%d, %d)\n" i f t) p;
-  PrintBTL.print_btl_block stderr ibf' n;
-  (*debug_flag := false;*)
+  (*let oc = open_out_gen [Open_append; Open_creat] 0o666 "stats_bkw.csv" in*)
+  (*Printf.fprintf oc "%d,%d\n" !ren_cnt !cmp_cnt;*)
+  (*close_out oc;*)
   PTree.set n ibf' btl
 (* put fresh variables, replace them in code and restore before exits *)
 let get_freg_forw n ibf btl =
   if not !Clflags.option_reg_renaming then btl else
+  let ren_cnt = ref 0 in
+  let cmp_cnt = ref 0 in
   let m = ref IM.empty in
   let get_reg r =
     match IM.find_opt r !m with
@@ -141,6 +146,7 @@ let get_freg_forw n ibf btl =
   let add_reg dest =
     if IM.mem dest !m then
       (reg := !reg + 1;
+      ren_cnt := !ren_cnt + 1;
       m := IM.add dest !reg !m;
       !reg)
     else
@@ -161,8 +167,10 @@ let get_freg_forw n ibf btl =
             let l' = i2p (get_reg (p2i l)) in
             if l' = l then
               traverse_live next
-            else
+            else (
+              cmp_cnt := !cmp_cnt + 1;
               Bseq (Bop (Omove, l'::[], l, (BTLcommonaux.def_iinfo ())), (traverse_live next))
+            )
         | [] -> ib in
       traverse_live live_list in
     match ib with
@@ -230,13 +238,16 @@ let get_freg_forw n ibf btl =
     | _ -> ib in
   let ib' = traverse_rec ibf.entry in
   let ibf' = { entry = ib'; binfo = ibf.binfo } in
+  (*let oc = open_out_gen [Open_append; Open_creat] 0o666 "stats_fwd.csv" in*)
+  (*Printf.fprintf oc "%d,%d\n" !ren_cnt !cmp_cnt;*)
+  (*close_out oc;*)
   PTree.set n ibf' btl
 
 let get_freg n ibf btl =
+  if not !Clflags.option_reg_renaming then btl else
   let s = !Clflags.option_reg_renaming_opt in
-  let btl' = if s = "forward" then
-    get_freg_forw n ibf btl
-  else if s = "backward" then
-    get_freg_back n ibf btl
-  else failwith ("unknown reg-renaming option: " ^ s) in
+  let btl' = if s = "forward" then get_freg_forw n ibf btl
+  else if (s = "backward") then get_freg_back n ibf btl
+  else failwith ("unknown reg-renaming option: " ^ s)
+  in
   btl'

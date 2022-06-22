@@ -25,7 +25,7 @@ let compute_compense_makespan bseq =
           opweights.latency_of_op op (List.length args)
       | Bload (trap, chunk, addr, args, _, _) ->
           opweights.latency_of_load trap chunk addr (List.length args)
-      | Bstore (_, _, _, _, _) -> 1
+      | Bstore (_, _, _, _, _) -> 0
       | _ -> 0)) 0 bseq
 
 let if_lift n ibf btl typing =
@@ -92,10 +92,10 @@ let if_lift n ibf btl typing =
         let total_compense_code = IM.fold (fun _ l tl -> tl @ l) !illegal_moves [] in
         let duplicated_code_length = compute_compense_makespan total_compense_code in
         if gain * ratio < duplicated_code_length then (
-          debug_flag := true;
+          (*debug_flag := true;*)
           debug "duplicated code ratio is greater, not applying if-lifting (gain:%d, length=%d)\n"
             gain duplicated_code_length;
-          debug_flag := false;
+          (*debug_flag := false;*)
           true)
         else false) then
           btl
@@ -177,7 +177,6 @@ let if_lift n ibf btl typing =
       if (IM.cardinal compense_blocks > 0) then
       (debug "default schedule makespan: %d\n" sr;
       debug " iflift schedule makespan: %d\n" si);
-      IM.iter (fun i b -> debug "block %d:" i; print_btl_block stderr { entry = b; binfo = ibf.binfo } n) compense_blocks;
       (*debug_flag := false;*)
 
       let rec insert_last add code =
