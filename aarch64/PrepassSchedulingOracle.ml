@@ -24,7 +24,7 @@ type iflift_mode =
  | Ignore_Liveness
  | Move_Stores
 
-let use_alias_analysis () = false
+let use_alias_analysis () = true
 
 let build_constraints_and_resources (opweights : opweights) seqa btl ifliftopt =
   let last_reg_reads : int list PTree.t ref = ref PTree.empty
