@@ -64,10 +64,19 @@ type loc =
     loc_ofs : Z.t;
     loc_len : Z.t };;
 
+let between l x r =
+  match (Z.compare l x), (Z.compare x r) with
+  | (Datatypes.Lt | Datatypes.Eq), Datatypes.Lt -> true
+  | _ -> false;;
+
+let overlap al ar bl br =
+  (between al bl ar) ||
+  (between al br br);;
+
 let can_interfere loc1 loc2 =
-  if loc1.loc_base = loc2.loc_base
-  then true
-  else true
+  (loc1.loc_base <> loc2.loc_base) ||
+  (overlap loc1.loc_ofs (Z.add loc1.loc_ofs loc1.loc_len)
+           loc2.loc_ofs (Z.add loc2.loc_ofs loc2.loc_len));;
 
 let can_interfere_opt loc1 loc2 =
   match loc1, loc2 with
