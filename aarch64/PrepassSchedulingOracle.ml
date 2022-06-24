@@ -33,10 +33,21 @@ type relvalue =
   | RAdd of relsymbol * Z.t
   | RConst of Z.t;;
 
-let use_alias_analysis () = false
+let relvalue_add rv1 rv2 =
+  match rv1, rv2 with
+  | (RAdd(rs, ro1), RConst(ro2))
+  | (RConst(ro2), RAdd(rs, ro1)) ->
+     Some (RAdd(rs, (Z.add ro1 ro2)))
+  | (RConst(ro1), RConst(ro2)) ->
+     Some (RConst(Z.add ro1 ro2))
+  | _ -> None;;
 
 let eval_op (op : Op.operation) (params : relvalue list) : relvalue option =
-  None
+  match op, params with
+  | Op.Oadd, [v1 ; v2] -> relvalue_add v1 v2
+  | _ -> None
+
+let use_alias_analysis () = false
 
 let build_constraints_and_resources (opweights : opweights) seqa btl ifliftopt =
   let last_reg_reads : int list PTree.t ref = ref PTree.empty
