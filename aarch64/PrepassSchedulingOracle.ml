@@ -19,12 +19,24 @@ open PrintBTL
 open DebugPrint
 open BTLtypes
 
+open BinInt (* Z *)
+
 type iflift_mode =
  | Default
  | Ignore_Liveness
  | Move_Stores
 
-let use_alias_analysis () = true
+(* Alias value analysis *)
+type relsymbol = int
+
+type relvalue =
+  | RAdd of relsymbol * Z.t
+  | RConst of Z.t;;
+
+let use_alias_analysis () = false
+
+let eval_op (op : Op.operation) (params : relvalue list) : relvalue option =
+  None
 
 let build_constraints_and_resources (opweights : opweights) seqa btl ifliftopt =
   let last_reg_reads : int list PTree.t ref = ref PTree.empty
@@ -34,8 +46,14 @@ let build_constraints_and_resources (opweights : opweights) seqa btl ifliftopt =
   and last_branch : int option ref = ref None
   and last_non_pipelined_op : int array =
     Array.make opweights.nr_non_pipelined_units (-1)
-  and latency_constraints : latency_constraint list ref = ref [] in
-  let add_constraint instr_from instr_to latency =
+  and latency_constraints : latency_constraint list ref = ref []
+  and current_values : relvalue PTree.t ref = ref PTree.empty
+  and next_relsymbol_ctr = ref 0 in
+  let next_relsymbol () =
+    let r = !next_relsymbol_ctr in
+    next_relsymbol_ctr := r + 1;
+    r
+  and add_constraint instr_from instr_to latency =
     assert (instr_from <= instr_to);
     assert (latency >= 0);
     if instr_from = instr_to then
@@ -49,8 +67,22 @@ let build_constraints_and_resources (opweights : opweights) seqa btl ifliftopt =
       latency_constraints :=
         { instr_from; instr_to; latency } :: !latency_constraints
   and get_last_reads reg =
-    match PTree.get reg !last_reg_reads with Some l -> l | None -> []
-  in
+    match PTree.get reg !last_reg_reads with Some l -> l | None -> [] in
+  let get_new_value () : relvalue =
+    RAdd (next_relsymbol (), BinNums.Z0) in
+  let get_value (r : reg) : relvalue =
+    match PTree.get r !current_values with
+    | None -> get_new_value ()
+    | Some x -> x
+  and set_value (r : reg) (rv : relvalue) =
+    current_values := PTree.set r rv !current_values in
+  let assign_op rd op rs =
+    let res =
+      match eval_op op (List.map get_value rs) with
+      | None -> get_new_value ()
+      | Some x -> x in
+    set_value rd res in
+
   let add_input_mem i =
     if not (use_alias_analysis ()) then (
       (* Read after write *)
@@ -166,7 +198,8 @@ let build_constraints_and_resources (opweights : opweights) seqa btl ifliftopt =
           (opweights.non_pipelined_resources_of_op op (List.length lr));
         if Op.is_trapping_op op then irreversible_action i;
         add_input_regs i lr;
-        add_output_reg i (opweights.latency_of_op op (List.length lr)) rd
+        add_output_reg i (opweights.latency_of_op op (List.length lr)) rd;
+        assign_op rd op lr
     | Bload (trap, chk, addr, lr, rd, _) ->
         if trap = TRAP then irreversible_action i;
         add_input_mem i;
