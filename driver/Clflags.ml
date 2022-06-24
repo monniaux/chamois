@@ -51,6 +51,7 @@ let option_mtune = ref ""
 
 let option_fprepass = ref true
 let option_fprepass_sched = ref "regpres"
+let option_fprepass_alias = ref true
 
 let option_fpostpass = ref true
 let option_fpostpass_sched = ref "list"

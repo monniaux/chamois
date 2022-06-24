@@ -58,7 +58,7 @@ let eval_addr (addr : Op.addressing) (params : relvalue list) : relvalue option 
   | Op.Aindexed ofs, [v1] -> Some (relvalue_add_imm v1 ofs)
   | _ -> None;;
 
-let use_alias_analysis () = true
+let use_alias_analysis () = !Clflags.option_fprepass_alias
 
 type loc =
   { loc_base : int;
