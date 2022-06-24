@@ -57,13 +57,38 @@ let eval_addr (addr : Op.addressing) (params : relvalue list) : relvalue option 
   | Op.Aindexed ofs, [v1] -> Some (relvalue_add_imm v1 ofs)
   | _ -> None;;
 
-let use_alias_analysis () = false
+let use_alias_analysis () = true
+
+type loc =
+  { loc_base : int;
+    loc_ofs : Z.t;
+    loc_len : Z.t };;
+
+let can_interfere loc1 loc2 =
+  if loc1.loc_base = loc2.loc_base
+  then true
+  else true
+
+let can_interfere_opt loc1 loc2 =
+  match loc1, loc2 with
+  | (Some l1), (Some l2) -> can_interfere l1 l2
+  | None, _ | _, None -> true;;
+
+let loc_of_rv_chunk (rv : relvalue option) (chunk : memory_chunk) : loc option =
+  match rv with
+  | Some (RAdd(rs, ro)) ->
+     Some { loc_base = rs;
+            loc_ofs = ro;
+            loc_len = Memdata.size_chunk chunk }
+  | _ -> None;;
 
 let build_constraints_and_resources (opweights : opweights) seqa btl ifliftopt =
   let last_reg_reads : int list PTree.t ref = ref PTree.empty
   and last_reg_write : (int * int) PTree.t ref = ref PTree.empty
   and last_mem_reads : int list ref = ref []
   and last_mem_write : int option ref = ref None
+  and last_rel_mem_reads : (int * loc option) list ref = ref []
+  and last_rel_mem_writes : (int * loc option) list ref = ref [] 
   and last_branch : int option ref = ref None
   and last_non_pipelined_op : int array =
     Array.make opweights.nr_non_pipelined_units (-1)
@@ -89,6 +114,7 @@ let build_constraints_and_resources (opweights : opweights) seqa btl ifliftopt =
         { instr_from; instr_to; latency } :: !latency_constraints
   and get_last_reads reg =
     match PTree.get reg !last_reg_reads with Some l -> l | None -> [] in
+
   let get_new_value () : relvalue =
     RAdd (next_relsymbol (), BinNums.Z0) in
   let get_value (r : reg) : relvalue =
@@ -97,6 +123,7 @@ let build_constraints_and_resources (opweights : opweights) seqa btl ifliftopt =
     | Some x -> x
   and set_value (r : reg) (rv : relvalue) =
     current_values := PTree.set r rv !current_values in
+
   let assign_op rd op rs =
     let res =
       match eval_op op (List.map get_value rs) with
@@ -104,31 +131,64 @@ let build_constraints_and_resources (opweights : opweights) seqa btl ifliftopt =
       | Some x -> x in
     set_value rd res in
 
-  let add_input_mem_l i latency =
-    if not (use_alias_analysis ()) then (
-      (* Read after write *)
-      (match !last_mem_write with None -> () | Some j -> add_constraint j i latency);
-      last_mem_reads := i :: !last_mem_reads)
-  (* copied from Justus's weak-software-pipelining *) in
-  let add_input_mem i = add_input_mem_l i 1
-  and add_input_mem_formality i = add_input_mem_l i 0 in
+  let get_addr addr rs =
+    eval_addr addr (List.map get_value rs)
+
+  and add_input_mem_l i loc latency =
+    if use_alias_analysis () then
+      begin
+        List.iter (fun (j, prev_wr_loc) ->
+            if can_interfere_opt loc prev_wr_loc
+            then add_constraint j i latency)
+          !last_rel_mem_writes;
+        last_rel_mem_reads := (i, loc) :: !last_rel_mem_reads
+      end
+    else
+      begin
+        (* Read after write *)
+        (match !last_mem_write with
+         | None -> ()
+         | Some j -> add_constraint j i latency);
+        last_mem_reads := i :: !last_mem_reads
+      end in
+  let add_input_mem i loc = add_input_mem_l i loc 1
+  and add_input_mem_formality i = add_input_mem_l i None 0 in
   
-  let add_output_mem_l i latency =
-    if not (use_alias_analysis ()) then (
-      (* Write after write *)
-      (match !last_mem_write with None -> () | Some j -> add_constraint j i latency);
-      (* Write after read *)
-      List.iter (fun j -> add_constraint j i 0) !last_mem_reads;
-      last_mem_write := Some i;
-      last_mem_reads := []) in
-  let add_output_mem i = add_output_mem_l i 1
-  and add_output_mem_formality i = add_output_mem_l i 0
+  let add_output_mem_l i loc latency =
+    if use_alias_analysis () then
+      begin
+        List.iter (fun (j, prev_wr_loc) ->
+            if can_interfere_opt loc prev_wr_loc
+            then add_constraint j i latency)
+          !last_rel_mem_writes;
+        List.iter (fun (j, prev_rd_loc) ->
+            if can_interfere_opt loc prev_rd_loc
+            then add_constraint j i 0)
+          !last_rel_mem_reads;
+        last_rel_mem_writes := (i, loc) :: !last_rel_mem_writes
+      end
+    else
+      begin
+        (* Write after write *)
+        (match !last_mem_write with
+         | None -> ()
+         | Some j -> add_constraint j i latency);
+        (* Write after read *)
+        List.iter (fun j -> add_constraint j i 0) !last_mem_reads;
+        last_mem_write := Some i;
+        last_mem_reads := []
+      end in
+
+  let add_output_mem i loc = add_output_mem_l i loc 1
+  and add_output_mem_formality i = add_output_mem_l i None 0
+
   and add_input_reg i reg =
     (* Read after write *)
     (match PTree.get reg !last_reg_write with
     | None -> ()
     | Some (j, latency) -> add_constraint j i latency);
     last_reg_reads := PTree.set reg (i :: get_last_reads reg) !last_reg_reads
+
   and add_output_reg i latency reg =
     (* Write after write *)
     (match PTree.get reg !last_reg_write with
@@ -152,9 +212,9 @@ let build_constraints_and_resources (opweights : opweights) seqa btl ifliftopt =
     match ba with
     | BA r -> add_input_reg i r
     | BA_int _ | BA_long _ | BA_float _ | BA_single _ -> ()
-    | BA_loadstack (_, _) -> add_input_mem i
+    | BA_loadstack (_, _) -> add_input_mem i None
     | BA_addrstack _ -> ()
-    | BA_loadglobal (_, _, _) -> add_input_mem i
+    | BA_loadglobal (_, _, _) -> add_input_mem i None
     | BA_addrglobal _ -> ()
     | BA_splitlong (hi, lo) ->
         add_builtin_arg i hi;
@@ -214,8 +274,8 @@ let build_constraints_and_resources (opweights : opweights) seqa btl ifliftopt =
         add_output_reg i (opweights.latency_of_op op (List.length lr)) rd;
         assign_op rd op lr
     | Bload (trap, chk, addr, lr, rd, _) ->
-        if trap = TRAP then irreversible_action i;
-        add_input_mem i;
+        (if trap = TRAP then irreversible_action i);
+        add_input_mem i (loc_of_rv_chunk (get_addr addr lr) chk);
         add_input_regs i lr;
         add_output_reg i
           (opweights.latency_of_load trap chk addr (List.length lr))
@@ -224,7 +284,7 @@ let build_constraints_and_resources (opweights : opweights) seqa btl ifliftopt =
         irreversible_action i;
         add_input_regs i lr;
         add_input_reg i src;
-        add_output_mem i
+        add_output_mem i (loc_of_rv_chunk (get_addr addr lr) chk)
     | Bcond (cond, lr, ibso, ibnot, _) ->
         (* useless to irreversible action here, branch is set at the same place *)
         set_branch i; 
@@ -233,7 +293,7 @@ let build_constraints_and_resources (opweights : opweights) seqa btl ifliftopt =
         (match ifliftopt with
         | Ignore_Liveness -> add_input_mem_formality i
         | Move_Stores -> ()
-        | _ -> add_input_mem i);
+        | _ -> add_input_mem i None);
         add_input_regs i (lr @ in_r);
         List.iter (fun reg -> add_output_reg i 0 reg) out_r;
         ibso_output_mem ibso i
@@ -242,25 +302,25 @@ let build_constraints_and_resources (opweights : opweights) seqa btl ifliftopt =
         (match ef with
         | Datatypes.Coq_inl r -> add_input_reg i r
         | Datatypes.Coq_inr symbol -> ());
-        add_input_mem i;
+        add_input_mem i None;
         add_input_regs i lr;
         add_output_reg i (opweights.latency_of_call signature ef) rd;
-        add_output_mem i;
+        add_output_mem i None;
         failwith "build_constraints_and_resources: invalid Bcall"
     | BF (Btailcall (signature, ef, lr), _) ->
         set_branch i;
         (match ef with
         | Datatypes.Coq_inl r -> add_input_reg i r
         | Datatypes.Coq_inr symbol -> ());
-        add_input_mem i;
+        add_input_mem i None;
         add_input_regs i lr;
         failwith "build_constraints_and_resources: invalid Btailcall"
     | BF (Bbuiltin (ef, lr, rd, _), _) ->
         set_branch i;
-        add_input_mem i;
+        add_input_mem i None;
         List.iter (add_builtin_arg i) lr;
         add_builtin_res i rd;
-        add_output_mem i;
+        add_output_mem i None;
         failwith "build_constraints_and_resources: invalid Bbuiltin"
     | BF (Bjumptable (lr, _), _) ->
         set_branch i;
