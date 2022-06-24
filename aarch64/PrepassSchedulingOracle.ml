@@ -42,10 +42,20 @@ let relvalue_add rv1 rv2 =
      Some (RConst(Z.add ro1 ro2))
   | _ -> None;;
 
+let relvalue_add_imm rv ofs =
+  match rv with
+  | RAdd(rs, ro) -> RAdd(rs, Z.add ro ofs)
+  | RConst(ro) -> RConst(Z.add ro ofs);;
+
 let eval_op (op : Op.operation) (params : relvalue list) : relvalue option =
   match op, params with
   | Op.Oadd, [v1 ; v2] -> relvalue_add v1 v2
   | _ -> None
+
+let eval_addr (addr : Op.addressing) (params : relvalue list) : relvalue option =
+  match addr, params with
+  | Op.Aindexed ofs, [v1] -> Some (relvalue_add_imm v1 ofs)
+  | _ -> None;;
 
 let use_alias_analysis () = false
 
@@ -94,33 +104,25 @@ let build_constraints_and_resources (opweights : opweights) seqa btl ifliftopt =
       | Some x -> x in
     set_value rd res in
 
-  let add_input_mem i =
+  let add_input_mem_l i latency =
     if not (use_alias_analysis ()) then (
       (* Read after write *)
-      (match !last_mem_write with None -> () | Some j -> add_constraint j i 1);
+      (match !last_mem_write with None -> () | Some j -> add_constraint j i latency);
       last_mem_reads := i :: !last_mem_reads)
-  (* copied from Justus's weak-software-pipelining *)
-  and add_input_mem_formality i =
-    if not (use_alias_analysis ()) then (
-      (* Read after write *)
-      (match !last_mem_write with None -> () | Some j -> add_constraint j i 0);
-      last_mem_reads := i :: !last_mem_reads)
-  and add_output_mem i =
+  (* copied from Justus's weak-software-pipelining *) in
+  let add_input_mem i = add_input_mem_l i 1
+  and add_input_mem_formality i = add_input_mem_l i 0 in
+  
+  let add_output_mem_l i latency =
     if not (use_alias_analysis ()) then (
       (* Write after write *)
-      (match !last_mem_write with None -> () | Some j -> add_constraint j i 1);
+      (match !last_mem_write with None -> () | Some j -> add_constraint j i latency);
       (* Write after read *)
       List.iter (fun j -> add_constraint j i 0) !last_mem_reads;
       last_mem_write := Some i;
-      last_mem_reads := [])
-  and add_output_mem_formality i =
-    if not (use_alias_analysis ()) then (
-      (* Write after write *)
-      (match !last_mem_write with None -> () | Some j -> add_constraint j i 0);
-      (* Write after read *)
-      List.iter (fun j -> add_constraint j i 0) !last_mem_reads;
-      last_mem_write := Some i;
-      last_mem_reads := [])
+      last_mem_reads := []) in
+  let add_output_mem i = add_output_mem_l i 1
+  and add_output_mem_formality i = add_output_mem_l i 0
   and add_input_reg i reg =
     (* Read after write *)
     (match PTree.get reg !last_reg_write with
