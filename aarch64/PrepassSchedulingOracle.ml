@@ -50,6 +50,7 @@ let relvalue_add_imm rv ofs =
 let eval_op (op : Op.operation) (params : relvalue list) : relvalue option =
   match op, params with
   | Op.Oadd, [v1 ; v2] -> relvalue_add v1 v2
+  | Op.Omove, [v] -> Some v
   | _ -> None
 
 let eval_addr (addr : Op.addressing) (params : relvalue list) : relvalue option =
