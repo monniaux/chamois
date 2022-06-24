@@ -255,3 +255,4 @@ Separate Extraction
    Parser.translation_unit_file
    Compopts.optim_postpass
    Archi.has_notrap_loads
+   BTL_Invariants.list_sval
