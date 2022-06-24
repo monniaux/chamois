@@ -75,9 +75,11 @@ let overlap al ar bl br =
   (between al br br);;
 
 let can_interfere loc1 loc2 =
-  (loc1.loc_base <> loc2.loc_base) ||
-  (overlap loc1.loc_ofs (Z.add loc1.loc_ofs loc1.loc_len)
-           loc2.loc_ofs (Z.add loc2.loc_ofs loc2.loc_len));;
+  if loc1.loc_base = loc2.loc_base
+  then
+    (overlap loc1.loc_ofs (Z.add loc1.loc_ofs loc1.loc_len)
+       loc2.loc_ofs (Z.add loc2.loc_ofs loc2.loc_len))
+  else true;;
 
 let can_interfere_opt loc1 loc2 =
   match loc1, loc2 with
@@ -127,12 +129,15 @@ let build_constraints_and_resources (opweights : opweights) seqa btl ifliftopt =
 
   let get_new_value () : relvalue =
     RAdd (next_relsymbol (), BinNums.Z0) in
+  let set_value (r : reg) (rv : relvalue) =
+    current_values := PTree.set r rv !current_values in
   let get_value (r : reg) : relvalue =
     match PTree.get r !current_values with
-    | None -> get_new_value ()
-    | Some x -> x
-  and set_value (r : reg) (rv : relvalue) =
-    current_values := PTree.set r rv !current_values in
+    | None ->
+       let v = get_new_value () in
+       set_value r v;
+       v
+    | Some x -> x in
 
   let assign_op rd op rs =
     let res =
