@@ -72,14 +72,17 @@ let between l x r =
 
 let overlap al ar bl br =
   (between al bl ar) ||
-  (between al br br);;
+  (between al br ar);;
 
 let can_interfere loc1 loc2 =
-  if loc1.loc_base = loc2.loc_base
-  then
-    (overlap loc1.loc_ofs (Z.add loc1.loc_ofs loc1.loc_len)
-       loc2.loc_ofs (Z.add loc2.loc_ofs loc2.loc_len))
-  else true;;
+  if !Clflags.option_fprepass_alias_trivial
+  then true
+  else
+    if loc1.loc_base = loc2.loc_base
+    then
+      (overlap loc1.loc_ofs (Z.add loc1.loc_ofs loc1.loc_len)
+         loc2.loc_ofs (Z.add loc2.loc_ofs loc2.loc_len))
+    else true;;
 
 let can_interfere_opt loc1 loc2 =
   match loc1, loc2 with

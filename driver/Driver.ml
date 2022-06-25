@@ -446,6 +446,7 @@ let cmdline_actions =
   @ [ Exact "-flct_nlimit", Integer (fun n -> option_flct_nlimit := n) ]
   @ f_opt "prepass" option_fprepass
   @ f_opt "prepass-alias" option_fprepass_alias
+  @ f_opt "prepass-alias-trivial" option_fprepass_alias_trivial
   @ f_opt "regpres-wait-window" option_regpres_wait_window
   @ f_opt "postpass" option_fpostpass
   @ [ Exact "-ftailduplicate", Integer (fun n -> option_ftailduplicate := n) ]
