@@ -70,9 +70,14 @@ let between l x r =
   | (Datatypes.Lt | Datatypes.Eq), Datatypes.Lt -> true
   | _ -> false;;
 
+let between2 l x r =
+  match (Z.compare l x), (Z.compare x r) with
+  | Datatypes.Lt, (Datatypes.Lt | Datatypes.Eq) -> true
+  | _ -> false;;
+
 let overlap al ar bl br =
   (between al bl ar) ||
-  (between al br ar);;
+  (between2 al br ar);;
 
 let can_interfere loc1 loc2 =
   if !Clflags.option_fprepass_alias_trivial
