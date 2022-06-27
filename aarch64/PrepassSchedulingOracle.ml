@@ -42,6 +42,16 @@ let relvalue_add rv1 rv2 =
      Some (RConst(Z.add ro1 ro2))
   | _ -> None;;
 
+let relvalue_sub rv1 rv2 =
+  match rv1, rv2 with
+  | RAdd(rs1, ro1), RAdd(rs2, ro2) when rs1=rs2 ->
+     Some (RConst(Z.sub ro1 ro2))
+  | RAdd(rs1, ro1), RConst(ro2) ->
+     Some (RAdd(rs1, Z.sub ro1 ro2))
+  | RConst(ro1), RConst(ro2) ->
+     Some (RConst(Z.sub ro1 ro2))
+  | _ -> None;;
+
 let relvalue_add_imm rv ofs =
   match rv with
   | RAdd(rs, ro) -> RAdd(rs, Z.add ro ofs)
@@ -50,6 +60,8 @@ let relvalue_add_imm rv ofs =
 let eval_op (op : Op.operation) (params : relvalue list) : relvalue option =
   match op, params with
   | Op.Oadd, [v1 ; v2] -> relvalue_add v1 v2
+  | Op.Osub, [v1 ; v2] -> relvalue_sub v1 v2
+  | (Op.Oaddimm(z)), [v1] -> Some (relvalue_add_imm v1 z)
   | Op.Omove, [v] -> Some v
   | _ -> None
 
