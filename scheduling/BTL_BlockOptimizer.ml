@@ -65,24 +65,29 @@ let schedule_blk n ibf btl typing =
     else
       btl
 
-let do_schedule btl fi elts =
-  let rec do_schedule_rec btl = function
+let schedule_tf btl fi n ibf =
+  compute_liveins n ibf btl;
+  let ibf_exp, code_exp =
+    if not !Clflags.option_flct then
+      let code = expanse btl fi n ibf in
+      (get_some @@ PTree.get n code, code)
+    else (ibf, btl) in
+  let code_nt = turn_all_loads_nontrap n ibf_exp code_exp in
+  let ibf_nt = get_some @@ PTree.get n code_nt in
+  let code_freg = get_freg n ibf_nt code_nt in
+  let ibf_freg = get_some @@ PTree.get n code_freg in
+  schedule_blk n ibf_freg code_freg fi.typing
+
+let rec apply_optims tf btl fi = function
     | [] -> btl
     | (n, ibf) :: blks ->
-        compute_liveins n ibf btl;
-        let code_exp = expanse n ibf btl in
-        let ibf_exp = get_some @@ PTree.get n code_exp in
-        let code_nt = turn_all_loads_nontrap n ibf_exp code_exp in
-        let ibf_nt = get_some @@ PTree.get n code_nt in
-        let code_freg = get_freg n ibf_nt code_nt in
-        let ibf_freg = get_some @@ PTree.get n code_freg in
-        let btl' = schedule_blk n ibf_freg code_freg fi.typing in
-        do_schedule_rec btl' blks
-  in
-  do_schedule_rec btl elts
+        apply_optims tf (tf btl fi n ibf) fi blks
 
 let btl_lazy_code_oracle f =
-  let btl_optim, gm = lazy_code_oracle f.fn_code f.fn_entrypoint in
+  let btl = f.fn_code in
+  let elts = PTree.elements btl in
+  let btl_exp = apply_optims expanse btl f.fn_info elts in
+  let btl_optim, gm = lazy_code_oracle btl_exp f.fn_entrypoint in
   let btl_nosynth = eliminate_synthetic_nodes btl_optim in
   ((btl_nosynth, f.fn_info), gm)
 
@@ -91,6 +96,6 @@ let btl_scheduling_oracle f =
   let btl_dce = if need_dce then btl_simple_dead_code_elimination f.fn_code else f.fn_code in
   let elts = PTree.elements btl_dce in
   find_last_reg_btl elts;
-  let btl_optim = do_schedule btl_dce f.fn_info elts in
+  let btl_optim = apply_optims schedule_tf btl_dce f.fn_info elts in
   let gm = build_liveness_invariants elts PTree.empty in
   ((btl_optim, f.fn_info), gm)
