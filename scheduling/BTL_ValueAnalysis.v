@@ -46,12 +46,29 @@ Definition eval_static_builtin_function := ValueAnalysis.eval_static_builtin_fun
 
 Definition transfer_builtin := ValueAnalysis.transfer_builtin.
 
-Definition transfer_iblock (rm: romem) (ae: aenv) (am: amem) (ib : iblock) : VA.t * option final :=
+Fixpoint transfer_iblock (rm: romem) (ae: aenv) (am: amem) (ib : iblock) :
+  VA.t * option final :=
   match ib with
   | BF fi iinfo => ((VA.State ae am), (Some fi))
   | Bnop iinfo =>  ((VA.State ae am), None)
   | Bop op args res iinfo =>
       let a := eval_static_operation op (aregs ae args) in
       ((VA.State (AE.set res a ae) am), None)
+  | Bload trap chunk addr args dst iinfo =>
+      let a := loadv chunk rm am
+                     (eval_static_addressing addr (aregs ae args)) in
+      ((VA.State (AE.set dst a ae) am), None)
+  | Bstore chunk addr args src iinfo =>
+      let am' := storev chunk am
+                        (eval_static_addressing addr (aregs ae args))
+                        (areg ae src) in
+      ((VA.State ae am'), None)
+  | Bseq b1 b2 =>
+      match transfer_iblock rm ae am b1 with
+      | (VA.Bot, _) => (VA.Bot, None)
+      | (s', Some fi) => (s', Some fi)
+      | ((VA.State ae' am'), None) =>
+          transfer_iblock rm ae' am' b2
+      end
   | _ => (VA.Bot, None)
   end.
