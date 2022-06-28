@@ -106,7 +106,9 @@ Fixpoint transfer_iblock (rm: romem) (ib : iblock) (ae: aenv) (am: amem) :
       apply_on_outcomes (transfer_iblock rm b2)
                         (transfer_iblock rm b1 ae am)
   | Bcond cond args ifso ifnot iinfo =>
-       binary_tree_leaf ((VA.State ae am), None) (* TODO *)
+      binary_tree_split
+        (transfer_iblock rm ifso ae am)
+        (transfer_iblock rm ifnot ae am)
   end.
 
 Lemma romatch_storev
@@ -227,7 +229,10 @@ Proof.
     + intros.
       apply IHib2 with (e := rs1) (m := m1); auto.
       eapply iblock_step_romatch; eassumption.
-  - admit.
+  - (* Bcond *)
+    destruct b.
+    + left. apply IHib1 with (e := e) (m := m); auto.
+    + right. apply IHib2 with (e := e) (m := m); auto.
 Admitted.
       
       
