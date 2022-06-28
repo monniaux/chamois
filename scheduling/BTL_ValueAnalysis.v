@@ -70,5 +70,6 @@ Fixpoint transfer_iblock (rm: romem) (ae: aenv) (am: amem) (ib : iblock) :
       | ((VA.State ae' am'), None) =>
           transfer_iblock rm ae' am' b2
       end
-  | _ => (VA.Bot, None)
+  | Bcond cond args ifso ifnot iinfo =>
+       ((VA.State ae am), None)
   end.
