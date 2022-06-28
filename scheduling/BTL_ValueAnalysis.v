@@ -106,9 +106,15 @@ Fixpoint transfer_iblock (rm: romem) (ib : iblock) (ae: aenv) (am: amem) :
       apply_on_outcomes (transfer_iblock rm b2)
                         (transfer_iblock rm b1 ae am)
   | Bcond cond args ifso ifnot iinfo =>
-      binary_tree_split
-        (transfer_iblock rm ifso ae am)
-        (transfer_iblock rm ifnot ae am)
+      match eval_static_condition cond (aregs ae args) with
+      | Bnone => binary_tree_leaf (VA.Bot, None)
+      | (Just b | Maybe b) =>
+          transfer_iblock rm (if b then ifso else ifnot) ae am
+      | Btop =>
+          binary_tree_split
+            (transfer_iblock rm ifso ae am)
+            (transfer_iblock rm ifnot ae am)
+      end
   end.
 
 Lemma romatch_storev
@@ -247,9 +253,23 @@ Proof.
       apply IHib2 with (e := rs1) (m := m1); auto.
       eapply iblock_step_romatch; eassumption.
   - (* Bcond *)
-    destruct b.
-    + left. apply IHib1 with (e := e) (m := m); auto.
-    + right. apply IHib2 with (e := e) (m := m); auto.
+    assert (list_forall2 (vmatch bc) e ## args (aregs ae args)) as ARGS by auto with va.
+    pose proof (eval_static_condition_sound bc cond (e ## args) m (aregs ae args) ARGS) as COND.
+    destruct (eval_static_condition cond (aregs ae args)); inv COND.
+    + congruence.
+    + replace b0 with b by congruence.
+      destruct b.
+      * apply IHib1 with (e := e) (m := m); auto.
+      * apply IHib2 with (e := e) (m := m); auto.
+    + congruence.
+    + replace b0 with b by congruence.
+      destruct b.
+      * apply IHib1 with (e := e) (m := m); auto.
+      * apply IHib2 with (e := e) (m := m); auto.
+    + cbn.
+      destruct b.
+      * left. apply IHib1 with (e := e) (m := m); auto.
+      * right. apply IHib2 with (e := e) (m := m); auto.
 Qed.
       
       
