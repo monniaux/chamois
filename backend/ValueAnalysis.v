@@ -350,7 +350,7 @@ Qed.
 Global Hint Resolve areg_sound aregs_sound: va.
 
 Lemma abuiltin_arg_sound:
-  forall bc ge rs sp m ae rm am,
+  forall bc (ge : genv) rs sp m ae rm am,
   ematch bc rs ae ->
   romatch bc m rm ->
   mmatch bc m am ->
@@ -370,7 +370,7 @@ Proof.
 Qed.
 
 Lemma abuiltin_args_sound:
-  forall bc ge rs sp m ae rm am,
+  forall bc (ge : genv) rs sp m ae rm am,
   ematch bc rs ae ->
   romatch bc m rm ->
   mmatch bc m am ->
@@ -396,7 +396,7 @@ Proof.
 Qed.
 
 Lemma eval_static_builtin_function_sound:
-  forall bc ge rs sp m ae rm am (bf: builtin_function) al vl v va,
+  forall bc (ge : genv) rs sp m ae rm am (bf: builtin_function) al vl v va,
   ematch bc rs ae ->
   romatch bc m rm ->
   mmatch bc m am ->
@@ -465,7 +465,7 @@ End NOSTACK.
 Ltac splitall := repeat (match goal with |- _ /\ _ => split end).
 
 Theorem allocate_stack:
-  forall m sz m' sp bc ge rm am,
+  forall m sz m' sp bc (ge : genv) rm am,
   Mem.alloc m 0 sz = (m', sp) ->
   genv_match bc ge ->
   romatch bc m rm ->
@@ -560,7 +560,7 @@ Qed.
 (** Construction 2: turn the stack into an "other" block, at public calls or function returns *)
 
 Theorem anonymize_stack:
-  forall m sp bc ge rm am,
+  forall m sp bc (ge : genv) rm am,
   genv_match bc ge ->
   romatch bc m rm ->
   mmatch bc m am ->
@@ -645,7 +645,7 @@ Qed.
 (** Construction 3: turn the stack into an invalid block, at private calls *)
 
 Theorem hide_stack:
-  forall m sp bc ge rm am,
+  forall m sp bc (ge : genv) rm am,
   genv_match bc ge ->
   romatch bc m rm ->
   mmatch bc m am ->
@@ -730,7 +730,7 @@ Qed.
 (** Construction 4: restore the stack after a public call *)
 
 Theorem return_from_public_call:
-  forall (caller callee: block_classification) bound sp ge e ae v m rm,
+  forall (caller callee: block_classification) bound sp (ge : genv) e ae v m rm,
   bc_below caller bound ->
   callee sp = BCother ->
   caller sp = BCstack ->
@@ -831,7 +831,7 @@ Qed.
 (** Construction 5: restore the stack after a private call *)
 
 Theorem return_from_private_call:
-  forall (caller callee: block_classification) bound sp ge e ae v m rm am,
+  forall (caller callee: block_classification) bound sp (ge : genv) e ae v m rm am,
   bc_below caller bound ->
   callee sp = BCinvalid ->
   caller sp = BCstack ->
@@ -2011,7 +2011,7 @@ Definition aaddr_arg (a: VA.t) (ba: builtin_arg reg) : aptr :=
   end.
 
 Lemma aaddr_arg_sound_1:
-  forall bc rs ae m rm am ge sp a b ofs,
+  forall bc rs ae m rm am (ge : genv) sp a b ofs,
   ematch bc rs ae ->
   romatch bc m rm ->
   mmatch bc m am ->

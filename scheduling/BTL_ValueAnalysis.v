@@ -73,3 +73,25 @@ Fixpoint transfer_iblock (rm: romem) (ae: aenv) (am: amem) (ib : iblock) :
   | Bcond cond args ifso ifnot iinfo =>
        ((VA.State ae am), None)
   end.
+
+Section SOUNDNESS.
+Variable bc: block_classification.
+Variable ge: genv.
+Variable sp: block.
+Hypothesis STACK: bc sp = BCstack.
+
+Lemma transfer_iblock_correct :
+  forall ib rm ae am e m ae' am' e' m' ofi,
+    ematch bc e ae ->
+    mmatch bc m am ->
+    iblock_istep ge  (Vptr sp Ptrofs.zero) e m ib e' m' ofi ->
+    transfer_iblock rm ae am ib = ((VA.State ae' am'), ofi) ->
+    ematch bc e' ae' /\
+    mmatch bc m' am'.
+Proof.
+  induction ib; cbn; intros; inv H1; inv H2.
+  - auto.
+  - auto.
+  - split. 2: auto; fail.
+    rename m' into m.
+    Check (eval_static_operation_sound bc). ge _ sp STACK op (e ## args) m v (aregs ae args)).
