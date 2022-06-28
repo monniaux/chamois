@@ -144,6 +144,23 @@ Definition match_outcomes bc e m (ofi : option final) :=
        | (VA.Bot, _) => False
        end).
 
+Lemma match_apply_on_outcomes1 : forall
+    bc oc1 f2 e1 m1 fi1
+    (MATCH1 : match_outcomes bc e1 m1 (Some fi1) oc1),
+    match_outcomes bc e1 m1 (Some fi1) (apply_on_outcomes f2 oc1).
+Proof.
+  induction oc1; cbn; intros.
+  - destruct a as (s1, ofi1).
+    destruct s1 as [ | ae1 am1].
+    contradiction.
+    destruct MATCH1 as (EMATCH1 & MMATCH1 & OFI1).
+    subst ofi1.
+    cbn. auto.
+  - destruct MATCH1 as [MATCH1_LEFT | MATCH1_RIGHT].
+    + left. apply IHoc1_1 with (e1 := e1) (m1 := m1); auto.
+    + right. apply IHoc1_2 with (e1 := e1) (m1 := m1); auto.
+Qed.
+
 Lemma match_apply_on_outcomes2 : forall
     bc oc1 f2 e1 m1 e2 m2 ofi2
     (MATCH1 : match_outcomes bc e1 m1 None oc1)
@@ -161,10 +178,8 @@ Proof.
     subst ofi1.
     auto.
   - destruct MATCH1 as [MATCH1_LEFT | MATCH1_RIGHT].
-    + left.
-      apply IHoc1_1 with (e1 := e1) (m1 := m1); auto.
-    + right.
-      apply IHoc1_2 with (e1 := e1) (m1 := m1); auto.
+    + left. apply IHoc1_1 with (e1 := e1) (m1 := m1); auto.
+    + right. apply IHoc1_2 with (e1 := e1) (m1 := m1); auto.
 Qed.
 
 Lemma iblock_step_romatch :
@@ -222,7 +237,9 @@ Proof.
       eauto with va. 
 
   - (* Bseq: final on first part *)
-    admit.
+    apply match_apply_on_outcomes1.
+    apply IHib1 with (e := e) (m := m); auto.
+    
   - (* Bseq *)
     apply match_apply_on_outcomes2 with (e1 := rs1) (m1 := m1).
     + apply IHib1 with (e := e) (m := m); auto.
@@ -233,7 +250,7 @@ Proof.
     destruct b.
     + left. apply IHib1 with (e := e) (m := m); auto.
     + right. apply IHib2 with (e := e) (m := m); auto.
-Admitted.
+Qed.
       
       
       
