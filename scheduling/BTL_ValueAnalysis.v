@@ -94,4 +94,4 @@ Proof.
   - auto.
   - split. 2: auto; fail.
     rename m' into m.
-    Check (eval_static_operation_sound bc). ge _ sp STACK op (e ## args) m v (aregs ae args)).
+    Check (eval_static_operation_sound bc ge). sp STACK op (e ## args) m v (aregs ae args)).
