@@ -56,9 +56,9 @@ let turn_all_loads_nontrap n ibf btl =
     let ibf' = mk_ibinfo ib' ibf.binfo in
     PTree.set n ibf' btl
 
-let schedule_blk n ibf btl typing =
+let schedule_blk n ibf btl typing ren_map =
   if !Clflags.option_if_lift then
-    if_lift n ibf btl typing
+    if_lift n ibf btl typing ren_map
   else
     if !Clflags.option_fprepass then
       simple_schedule n ibf btl typing
@@ -74,9 +74,9 @@ let do_schedule btl fi elts =
         let ibf_exp = get_some @@ PTree.get n code_exp in
         let code_nt = turn_all_loads_nontrap n ibf_exp code_exp in
         let ibf_nt = get_some @@ PTree.get n code_nt in
-        let code_freg = get_freg n ibf_nt code_nt in
+        let code_freg, ren_map = get_freg n ibf_nt code_nt in
         let ibf_freg = get_some @@ PTree.get n code_freg in
-        let btl' = schedule_blk n ibf_freg code_freg fi.typing in
+        let btl' = schedule_blk n ibf_freg code_freg fi.typing ren_map in
         do_schedule_rec btl' blks
   in
   do_schedule_rec btl elts
@@ -92,5 +92,11 @@ let btl_scheduling_oracle f =
   let elts = PTree.elements btl_dce in
   find_last_reg_btl elts;
   let btl_optim = do_schedule btl_dce f.fn_info elts in
+  (*debug_flag := true;*)
+  debug "Orig BTL:\n";
+  print_btl_code stderr btl_dce; 
+  debug "Optim BTL:\n";
+  print_btl_code stderr btl_optim; 
+  (*debug_flag := false;*)
   let gm = build_liveness_invariants elts PTree.empty in
   ((btl_optim, f.fn_info), gm)

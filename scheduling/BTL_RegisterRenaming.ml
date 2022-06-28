@@ -11,14 +11,11 @@ module IM = Map.Make (Int)
 
 (* put fresh variables, replace them in code and restore before exits *)
 let get_freg_back n ibf btl =
-  if not !Clflags.option_reg_renaming then btl else
-  let ren_cnt = ref 0 in
-  let cmp_cnt = ref 0 in
+  if not !Clflags.option_reg_renaming then btl, IM.empty else
   let new_dest dest m p inumb =
     let dest = p2i dest in
     match IM.find_opt dest m with
     | Some r ->
-        ren_cnt := !ren_cnt + 1;
         reg := !reg + 1;
         (i2p !reg), IM.add dest !reg m, IM.add inumb (dest, !reg) p
     | None ->
@@ -48,10 +45,8 @@ let get_freg_back n ibf btl =
           let l' = get_reg l m in
           if l' = l then
             traverse_live next
-          else (
-            cmp_cnt := !cmp_cnt + 1;
+          else 
             Bseq (Bop (Omove, l'::[], l, BTLcommonaux.def_iinfo ()), traverse_live next)
-          )
       | [] -> ib in
     traverse_live live_list in
   let change_args l m = List.fold_right (fun r l -> (get_reg r m)::l) l [] in
@@ -129,28 +124,25 @@ let get_freg_back n ibf btl =
   let ib', _, p = ren_dest ibf.entry IM.empty IM.empty in
   let ib', _, _ = ren_args ib' IM.empty p in
   let ibf' = { entry = ib'; binfo = ibf.binfo } in
-  (*let oc = open_out_gen [Open_append; Open_creat] 0o666 "stats_bkw.csv" in*)
-  (*Printf.fprintf oc "%d,%d\n" !ren_cnt !cmp_cnt;*)
-  (*close_out oc;*)
-  PTree.set n ibf' btl
+  PTree.set n ibf' btl, p
 (* put fresh variables, replace them in code and restore before exits *)
 let get_freg_forw n ibf btl =
-  if not !Clflags.option_reg_renaming then btl else
-  let ren_cnt = ref 0 in
-  let cmp_cnt = ref 0 in
+  if not !Clflags.option_reg_renaming then btl, IM.empty else
   let m = ref IM.empty in
+  let ren_map = ref IM.empty in
   let get_reg r =
     match IM.find_opt r !m with
     | Some r' -> r'
     | None -> r in
-  let add_reg dest =
+  let add_reg dest inumb =
     if IM.mem dest !m then
       (reg := !reg + 1;
-      ren_cnt := !ren_cnt + 1;
       m := IM.add dest !reg !m;
+      ren_map := IM.add inumb (dest, !reg) !ren_map;
       !reg)
     else
       (m := IM.add dest dest !m;
+      ren_map := IM.add inumb (dest, dest) !ren_map;
       dest) in
   let rec change_args = function
     | r::next -> i2p (get_reg (p2i r))::(change_args next)
@@ -167,10 +159,8 @@ let get_freg_forw n ibf btl =
             let l' = i2p (get_reg (p2i l)) in
             if l' = l then
               traverse_live next
-            else (
-              cmp_cnt := !cmp_cnt + 1;
+            else 
               Bseq (Bop (Omove, l'::[], l, (BTLcommonaux.def_iinfo ())), (traverse_live next))
-            )
         | [] -> ib in
       traverse_live live_list in
     match ib with
@@ -180,11 +170,11 @@ let get_freg_forw n ibf btl =
         Bseq(ib1', ib2')
     | Bop (op, args, dest, iinfo) ->
         let args' = change_args args in
-        let dest' = i2p (add_reg (p2i dest)) in
+        let dest' = i2p (add_reg (p2i dest) iinfo.inumb) in
         Bop (op, args', dest', iinfo)
     | Bload (trap, chunk, addr, args, dest, iinfo) ->
         let args' = change_args args in
-        let dest' = i2p (add_reg (p2i dest)) in
+        let dest' = i2p (add_reg (p2i dest) iinfo.inumb) in
         Bload (trap, chunk, addr, args', dest', iinfo)
     | Bstore (chunk, addr, args, src, iinfo) ->
         let args' = change_args args in
@@ -238,16 +228,13 @@ let get_freg_forw n ibf btl =
     | _ -> ib in
   let ib' = traverse_rec ibf.entry in
   let ibf' = { entry = ib'; binfo = ibf.binfo } in
-  (*let oc = open_out_gen [Open_append; Open_creat] 0o666 "stats_fwd.csv" in*)
-  (*Printf.fprintf oc "%d,%d\n" !ren_cnt !cmp_cnt;*)
-  (*close_out oc;*)
-  PTree.set n ibf' btl
+  PTree.set n ibf' btl, !ren_map
 
 let get_freg n ibf btl =
-  if not !Clflags.option_reg_renaming then btl else
+  if not !Clflags.option_reg_renaming then btl, IM.empty else
   let s = !Clflags.option_reg_renaming_opt in
-  let btl' = if s = "forward" then get_freg_forw n ibf btl
+  let btl', ren_map = if s = "forward" then get_freg_forw n ibf btl
   else if (s = "backward") then get_freg_back n ibf btl
   else failwith ("unknown reg-renaming option: " ^ s)
   in
-  btl'
+  btl', ren_map
