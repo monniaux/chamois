@@ -46,34 +46,67 @@ Definition eval_static_builtin_function := ValueAnalysis.eval_static_builtin_fun
 
 Definition transfer_builtin := ValueAnalysis.transfer_builtin.
 
-Fixpoint transfer_iblock (rm: romem) (ae: aenv) (am: amem) (ib : iblock) :
-  VA.t * option final :=
+Inductive binary_tree (A : Type) :=
+| binary_tree_leaf : A -> binary_tree A
+| binary_tree_split : binary_tree A -> binary_tree A -> binary_tree A.
+Arguments binary_tree_leaf {A}.
+Arguments binary_tree_split {A}.
+
+Fixpoint apply_at_leaves {A B : Type} (f : A -> binary_tree B)
+         (tree : binary_tree A) :=
+  match tree with
+  | binary_tree_leaf a => f a
+  | binary_tree_split l r =>
+    binary_tree_split (apply_at_leaves f l) (apply_at_leaves f r)
+  end.
+
+Fixpoint match_tree {A : Type} (f : A -> Prop) (tr : binary_tree A) :=
+  match tr with
+  | binary_tree_leaf l => f l
+  | binary_tree_split l r =>
+      match_tree f l \/ match_tree f r
+  end.
+
+Definition outcome :=  (VA.t * (option final))%type.
+Definition outcomes := binary_tree outcome.
+
+Definition apply_on_outcomes (f : aenv -> amem -> outcomes):=
+  apply_at_leaves
+  (fun (oc : outcome) =>
+     let (s, final) := oc in
+     match s with
+     | VA.Bot => binary_tree_leaf oc
+     | VA.State ae am =>
+         match final with
+         | Some _ => binary_tree_leaf oc
+         | None => f ae am
+         end
+     end).
+
+Fixpoint transfer_iblock (rm: romem) (ib : iblock) (ae: aenv) (am: amem) :
+  outcomes :=
   match ib with
-  | BF fi iinfo => ((VA.State ae am), (Some fi))
-  | Bnop iinfo =>  ((VA.State ae am), None)
+  | BF fi iinfo => binary_tree_leaf ((VA.State ae am), (Some fi))
+  | Bnop iinfo => binary_tree_leaf ((VA.State ae am), None)
   | Bop op args res iinfo =>
       let a := eval_static_operation op (aregs ae args) in
-      ((VA.State (AE.set res a ae) am), None)
+      binary_tree_leaf ((VA.State (AE.set res a ae) am), None)
   | Bload TRAP chunk addr args dst iinfo =>
       let a := loadv chunk rm am
                      (eval_static_addressing addr (aregs ae args)) in
-      ((VA.State (AE.set dst a ae) am), None)
+      binary_tree_leaf ((VA.State (AE.set dst a ae) am), None)
   | Bload NOTRAP chunk addr args dst iinfo =>
-      ((VA.State (AE.set dst Vtop ae) am), None)
+      binary_tree_leaf ((VA.State (AE.set dst Vtop ae) am), None)
   | Bstore chunk addr args src iinfo =>
       let am' := storev chunk am
                         (eval_static_addressing addr (aregs ae args))
                         (areg ae src) in
-      ((VA.State ae am'), None)
+      binary_tree_leaf ((VA.State ae am'), None)
   | Bseq b1 b2 =>
-      match transfer_iblock rm ae am b1 with
-      | (VA.Bot, _) => (VA.Bot, None)
-      | (s', Some fi) => (s', Some fi)
-      | ((VA.State ae' am'), None) =>
-          transfer_iblock rm ae' am' b2
-      end
+      apply_on_outcomes (transfer_iblock rm b2)
+                        (transfer_iblock rm b1 ae am)
   | Bcond cond args ifso ifnot iinfo =>
-       ((VA.State ae am), None) (* TODO *)
+       binary_tree_leaf ((VA.State ae am), None) (* TODO *)
   end.
 
 Lemma romatch_storev
@@ -89,6 +122,8 @@ Proof.
   eapply romatch_store; eauto.
 Qed.
 
+Hint Resolve romatch_storev : va.
+
 Section SOUNDNESS.
 Variable bc: block_classification.
 Variable ge: genv.
@@ -96,36 +131,77 @@ Variable GENV : genv_match bc ge.
 Variable sp: block.
 Hypothesis STACK: bc sp = BCstack.
 
+Definition match_outcomes bc e m (ofi : option final) :=
+  match_tree
+    (fun l =>
+       match l with
+       | ((VA.State ae am), ofi') =>
+           ematch bc e ae /\
+             mmatch bc m am /\
+             ofi = ofi'
+       | (VA.Bot, _) => False
+       end).
+
+Lemma match_apply_on_outcomes2 : forall
+    bc oc1 f2 e1 m1 e2 m2 ofi2
+    (MATCH1 : match_outcomes bc e1 m1 None oc1)
+    (MATCH2 :
+      forall ae1 am1,
+        ematch bc e1 ae1 -> mmatch bc m1 am1 ->
+      match_outcomes bc e2 m2 ofi2 (f2 ae1 am1)),                    
+    match_outcomes bc e2 m2 ofi2 (apply_on_outcomes f2 oc1).
+Proof.
+  induction oc1; cbn; intros.
+  - destruct a as (s1, ofi1).
+    destruct s1 as [ | ae1 am1].
+    contradiction.
+    destruct MATCH1 as (EMATCH1 & MMATCH1 & OFI1).
+    subst ofi1.
+    auto.
+  - destruct MATCH1 as [MATCH1_LEFT | MATCH1_RIGHT].
+    + left.
+      apply IHoc1_1 with (e1 := e1) (m1 := m1); auto.
+    + right.
+      apply IHoc1_2 with (e1 := e1) (m1 := m1); auto.
+Qed.
+
+Lemma iblock_step_romatch :
+  forall ib rm e m e' m' ofi
+    (ROMATCH : romatch bc m rm)
+    (STEP : iblock_istep ge (Vptr sp Ptrofs.zero) e m ib e' m' ofi),
+    romatch bc m' rm.
+Proof.
+  induction ib; cbn; intros; inv STEP; eauto with va.
+  destruct b; eauto with va.
+Qed.
+       
 Lemma transfer_iblock_correct :
-  forall ib rm ae am e m ae' am' e' m' ofi aofi
+  forall ib rm ae am e m e' m' ofi
     (EMATCH : ematch bc e ae)
     (MMATCH : mmatch bc m am)
     (ROMATCH : romatch bc m rm)
-    (STEP : iblock_istep ge  (Vptr sp Ptrofs.zero) e m ib e' m' ofi)
-    (TRANSFER : transfer_iblock rm ae am ib = ((VA.State ae' am'), aofi)),
-    ematch bc e' ae' /\ mmatch bc m' am' /\ romatch bc m' rm /\ ofi = aofi.
+    (STEP : iblock_istep ge  (Vptr sp Ptrofs.zero) e m ib e' m' ofi),
+    match_outcomes bc e' m' ofi (transfer_iblock rm ib ae am).
 Proof.
   induction ib; cbn; intros; inv STEP.
-  - inv TRANSFER; auto.
-  - inv TRANSFER; auto.
+  - auto.
+  - auto.
   - (* Bop *)
-    inv TRANSFER; split. 2: auto; fail.
     rename m' into m.
+    split. 2: auto; fail.
     apply ematch_update; auto.
     apply (eval_static_operation_sound bc ge GENV sp STACK op (e ## args) m v (aregs ae args));
     eauto with va.
   - (* Bload *)
-    destruct trap.
-    + inv TRANSFER.
-      split. 2: auto; fail.
+    destruct trap; cbn.
+    + split. 2: auto; fail.
       rename m' into m.
       inv LOAD.
       apply ematch_update; auto.
       eapply loadv_sound; try eassumption.
       apply (eval_static_addressing_sound bc ge GENV sp STACK addr (e ## args));
         eauto with va.
-    + inv TRANSFER.
-      split. 2: auto; fail.
+    + split. 2: auto; fail.
       rename m' into m.
       inv LOAD.
       * apply ematch_update; auto.
@@ -135,57 +211,22 @@ Proof.
         eauto with va.
       * apply ematch_update; auto.
         constructor.
-  - (* Bstore *) inv TRANSFER.
+  - (* Bstore *)
     split. auto; fail.
-    split.
-    { rename e' into e.
-      eapply storev_sound; eauto.
-      apply (eval_static_addressing_sound bc ge GENV sp STACK addr (e ## args));
-        eauto with va. }
     split. 2: auto; fail.
-    Check romatch_store.
-    eapply romatch_storev; eauto.
+    rename e' into e.
+    eapply storev_sound; eauto.
+    apply (eval_static_addressing_sound bc ge GENV sp STACK addr (e ## args));
+      eauto with va. 
 
+  - (* Bseq: final on first part *)
+    admit.
   - (* Bseq *)
-    destruct (transfer_iblock rm ae am ib1) as (s1, ofi1) eqn:TRANSFER1.
-    destruct s1. inv TRANSFER.
-    destruct ofi1 as [fi1 | ].
-    + inv TRANSFER.
-      eapply IHib1; eauto.
-    + rename ae0 into ae1.
-      rename am0 into am1.
-      rename ae' into ae2.
-      rename am' into am2.
-      rename e' into e1.
-      rename m' into m1.
-      rename fin into fin1.
-      destruct (IHib1 rm ae am e m ae1 am1 e1 m1 _ _ EMATCH MMATCH ROMATCH EXEC TRANSFER1) as (_ & _ & _ & ABSURD).
-      discriminate ABSURD.
-  - (* Bseq *)
-    destruct (transfer_iblock rm ae am ib1) as (s1, ofi1) eqn:TRANSFER1.
-    destruct s1. inv TRANSFER.
-    destruct ofi1 as [fi1 | ].
-    + inv TRANSFER.
-      rename e' into e2.
-      rename m' into m2.
-      rename rs1 into e1.
-      rename ae' into ae1.
-      rename am' into am1.
-      destruct (IHib1 rm ae am e m ae1 am1 e1 m1 _ _ EMATCH MMATCH ROMATCH EXEC1 TRANSFER1) as (_ & _ & _ & ABSURD).
-      discriminate ABSURD.
-    + inv TRANSFER.
-      rename rs1 into e1.
-      rename e' into e2.
-      rename m' into m2.
-      rename ae0 into ae1.
-      rename am0 into am1.
-      rename ae' into ae2.
-      rename am' into am2.
-      rename H0 into TRANSFER2.
-      destruct (IHib1 rm ae am e m ae1 am1 e1 m1 _ _ EMATCH MMATCH ROMATCH EXEC1 TRANSFER1) as (EMATCH1 & MMATCH1 & ROMATCH1 & _).
-      destruct (IHib2 rm ae1 am1 e1 m1 ae2 am2 e2 m2 _ _ EMATCH1 MMATCH1 ROMATCH1 EXEC2 TRANSFER2) as (EMATCH2 & MMATCH2 & ROMATCH2 & EQUAL2).
-      subst aofi.
-      auto.
+    apply match_apply_on_outcomes2 with (e1 := rs1) (m1 := m1).
+    + apply IHib1 with (e := e) (m := m); auto.
+    + intros.
+      apply IHib2 with (e := rs1) (m := m1); auto.
+      eapply iblock_step_romatch; eassumption.
   - admit.
 Admitted.
       
