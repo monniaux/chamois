@@ -268,5 +268,16 @@ Proof.
       * right. apply IHib2 with (e := e) (m := m); auto.
 Qed.
       
-      
-      
+Definition final_outcome := (exit * VA.t)%type.
+
+Definition transfer_final (rm: romem) (ib : iblock) (ae: aenv) (am: amem)
+           (fi : final) : list final_outcome :=
+  match fi with
+  | Bgoto exit => (exit, VA.State ae am) :: nil
+  | Breturn arg => nil
+  | Bcall sig reg_ident args res exit => nil (* TODO *)
+  | Btailcall sig reg_ident args => nil
+  | Bbuiltin ef args res exit => nil (* TODO *)
+  | Bjumptable arg exits =>
+      List.map (fun exit => (exit, VA.State ae am)) exits
+  end.
