@@ -270,13 +270,13 @@ Qed.
       
 Definition final_outcome := (exit * VA.t)%type.
 
-Fixpoint mapi_rec (x : nat) {A B : Type} (f : nat -> A -> B) (l:list A) : list B :=
+Fixpoint mapi_rec (x : Z.t) {A B : Type} (f : Z.t -> A -> B) (l:list A) : list B :=
     match l with
       | nil => nil
-      | a :: t => (f x a) :: (mapi_rec (S x) f t)
+      | a :: t => (f x a) :: (mapi_rec (Z.succ x) f t)
     end.
 
-Definition mapi := @mapi_rec O.
+Definition mapi := @mapi_rec 0%Z.
 Arguments mapi {A} {B}.
 
 Definition transfer_final (rm: romem) (ib : iblock) (ae: aenv) (am: amem)
@@ -291,5 +291,5 @@ Definition transfer_final (rm: romem) (ib : iblock) (ae: aenv) (am: amem)
       (exit, (ValueAnalysis.transfer_builtin ae am rm ef args res)) :: nil
   | Bjumptable arg exits =>
       mapi (fun i exit =>
-      (exit, VA.State (AE.set arg (I (Int.repr (Z.of_nat i))) ae) am)) exits
+      (exit, VA.State (AE.set arg (I (Int.repr i)) ae) am)) exits
   end.
