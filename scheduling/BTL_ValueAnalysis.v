@@ -275,9 +275,11 @@ Definition transfer_final (rm: romem) (ib : iblock) (ae: aenv) (am: amem)
   match fi with
   | Bgoto exit => (exit, VA.State ae am) :: nil
   | Breturn arg => nil
-  | Bcall sig reg_ident args res exit => nil (* TODO *)
+  | Bcall sig reg_ident args res exit =>
+      (exit, (ValueAnalysis.transfer_call ae am args res)) :: nil
   | Btailcall sig reg_ident args => nil
-  | Bbuiltin ef args res exit => nil (* TODO *)
+  | Bbuiltin ef args res exit =>
+      (exit, (ValueAnalysis.transfer_builtin ae am rm ef args res)) :: nil
   | Bjumptable arg exits =>
       List.map (fun exit => (exit, VA.State ae am)) exits
   end.
