@@ -279,8 +279,8 @@ Fixpoint mapi_rec (x : Z.t) {A B : Type} (f : Z.t -> A -> B) (l:list A) : list B
 Definition mapi := @mapi_rec 0%Z.
 Arguments mapi {A} {B}.
 
-Definition transfer_final (rm: romem) (ib : iblock) (ae: aenv) (am: amem)
-           (fi : final) : list final_outcome :=
+Definition transfer_final (rm: romem) (fi : final) (ae: aenv) (am: amem)
+          : list final_outcome :=
   match fi with
   | Bgoto exit => (exit, VA.State ae am) :: nil
   | Breturn arg => nil
@@ -293,3 +293,21 @@ Definition transfer_final (rm: romem) (ib : iblock) (ae: aenv) (am: amem)
       mapi (fun i exit =>
       (exit, VA.State (AE.set arg (I (Int.repr i)) ae) am)) exits
   end.
+
+Definition final_outcomes := binary_tree (list final_outcome).
+
+Definition transfer_block (rm: romem) (ib : iblock) (ae: aenv) (am: amem):
+  final_outcomes :=
+  apply_at_leaves
+    (fun (oc : outcome) =>
+       let (s, ofi) := oc in
+       binary_tree_leaf
+         (match ofi with
+          | Some fi =>
+              match s with
+              | VA.Bot => nil
+              | VA.State ae am => transfer_final rm fi ae am
+              end
+          | None => nil
+          end))
+    (transfer_iblock rm ib ae am).
