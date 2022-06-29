@@ -323,3 +323,5 @@ Qed.
 
 End SOUNDNESS.
 
+Arguments eval_static_operation_sound (bc) {genF genV}.
+Arguments eval_static_addressing_sound (bc) {genF genV}.
