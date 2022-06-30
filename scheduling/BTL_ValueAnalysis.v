@@ -48,6 +48,14 @@ Inductive binary_tree (A : Type) :=
 Arguments binary_tree_leaf {A}.
 Arguments binary_tree_split {A}.
 
+Fixpoint binary_tree_fold {A B : Type} (f : A -> B -> B)
+         (tr : binary_tree A) (b0 : B) :=
+  match tr with
+  | binary_tree_leaf a => f a b0
+  | binary_tree_split l r =>
+      binary_tree_fold f l (binary_tree_fold f r b0)
+  end.
+
 Fixpoint apply_at_leaves {A B : Type} (f : A -> binary_tree B)
          (tree : binary_tree A) :=
   match tree with
