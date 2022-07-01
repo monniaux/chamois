@@ -13,28 +13,48 @@ Module Solver (NS: Kildall.NODE_SET) (L: SEMILATTICE).
       { state_map : NodeMap.t L.t;
         state_unstable : NS.t }.
 
-  Definition map_update (node : node) (update : L.t) (map : NodeMap.t L.t) :
+  Definition map_update (n : node) (update : L.t) (map : NodeMap.t L.t) :
     bool * NodeMap.t L.t :=
-    let previous := NodeMap.get node map in
+    let previous := NodeMap.get n map in
     let updated := L.lub previous update in 
     let changed := negb (L.beq previous updated) in
     (changed, if changed
-              then NodeMap.set node updated map
+              then NodeMap.set n updated map
               else map).
 
-  Definition update_once (s : state) (node : node) (update : L.t): state :=
-    let (changed, map') := map_update node update s.(state_map) in
+  Definition update_once (s : state) (n : node) (update : L.t): state :=
+    let (changed, map') := map_update n update s.(state_map) in
     if changed
     then {| state_map := map';
-            state_unstable := NS.add node s.(state_unstable) |}
+            state_unstable := NS.add n s.(state_unstable) |}
     else s.
+
+  Lemma update_once_correct1:
+    forall s n update
+      (IN : NS.In n s.(state_unstable)),
+      NS.In n (update_once s n update).(state_unstable).
+  Proof.
+    intros.
+    unfold update_once, map_update.
+    pose proof (L.beq_correct (state_map s) !! n (L.lub (state_map s) !! n update)) as BEQ.
+    destruct L.beq; cbn in *.
+    assumption.
+    pose proof (NS.add_spec n n (state_unstable s)) as ADD.
+    apply ADD.
+    auto.
+  Qed.
 
   Definition update_multiple (s0 : state)
              (updates : list (node * L.t)%type): state :=
     List.fold_left (fun s (update : (node * L.t)%type)  =>
                       let (node, v) := update in
                       update_once s node v) updates s0.
-
+(*
+  Lemma NS.In n'
+    (state_unstable
+       (update_multiple s updates))
+ *)
+  
   Definition initialize := update_multiple
                              {| state_map := NodeMap.init L.bot ;
                                 state_unstable := NS.empty |}.
@@ -42,6 +62,14 @@ Module Solver (NS: Kildall.NODE_SET) (L: SEMILATTICE).
   Section STEP.
 
     Variable f : node -> L.t -> list (node * L.t)%type.
+    Hypothesis f_strict : forall n n' v',
+        In (n', v') (f n L.bot) -> L.eq v' L.bot.
+
+    Definition stability_invariant (s : state) :=
+      forall (n n': node) (v' : L.t),
+        In (n', v') (f n (NodeMap.get n s.(state_map)))
+        -> ~ L.ge (NodeMap.get n' s.(state_map)) v'
+        -> NS.In n' (s.(state_unstable)).
     
     Definition step (s : state) : option state :=
       match NS.pick (state_unstable s) with
@@ -51,6 +79,25 @@ Module Solver (NS: Kildall.NODE_SET) (L: SEMILATTICE).
                                   state_unstable := unstable' |}
                                 (f node (NodeMap.get node s.(state_map))))
       end.
+
+    Lemma step_invariant:
+      forall s s' (INVARIANT : (stability_invariant s))
+                   (STEP : (step s) = (Some s')),
+                   (stability_invariant s').
+    Proof.
+      unfold step, stability_invariant.
+      intros.
+      (* pose proof (NS.pick_none (state_unstable s)) as PICK_NONE. *)
+      pose proof (NS.pick_some (state_unstable s)) as PICK_SOME.
+                                                       
+      destruct (NS.pick (state_unstable s)).
+      2: discriminate.
+      destruct p as [node unstable'].
+
+      Check (PICK_SOME node unstable' eq_refl n').
+      inv STEP.
+    Admitted.
+      
 
     Definition next_fixpoint :=
       PrimIter.iterate state state
