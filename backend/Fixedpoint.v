@@ -33,16 +33,16 @@ Module Solver (NS: Kildall.NODE_SET) (L: SEMILATTICE).
     else s.
 
   Lemma update_once_unstable_remains:
-    forall s n update
+    forall s n n' update
       (IN : NS.In n s.(state_unstable)),
-      NS.In n (update_once s n update).(state_unstable).
+      NS.In n (update_once s n' update).(state_unstable).
   Proof.
     intros.
     unfold update_once, map_update.
-    pose proof (L.beq_correct (state_map s) !! n (L.lub (state_map s) !! n update)) as BEQ.
+    pose proof (L.beq_correct (state_map s) !! n' (L.lub (state_map s) !! n' update)) as BEQ.
     destruct L.beq; cbn in *.
     assumption.
-    pose proof (NS.add_spec n n (state_unstable s)) as ADD.
+    pose proof (NS.add_spec n' n (state_unstable s)) as ADD.
     apply ADD.
     auto.
   Qed.
@@ -67,7 +67,21 @@ Module Solver (NS: Kildall.NODE_SET) (L: SEMILATTICE).
     List.fold_left (fun s (update : (node * L.t)%type)  =>
                       let (node, v) := update in
                       update_once s node v) updates s0.
-(*
+  Lemma update_multiple_unstable_remains:
+    forall updates s n
+           (IN : NS.In n s.(state_unstable)),
+      NS.In n (update_multiple s updates).(state_unstable).
+  Proof.
+    induction updates.
+    { cbn. auto. }
+    simpl update_multiple.
+    destruct a as [n' update].
+    intros.
+    apply IHupdates.
+    apply update_once_unstable_remains.
+    assumption.
+  Qed.
+          (*
   Lemma NS.In n'
     (state_unstable
        (update_multiple s updates))
