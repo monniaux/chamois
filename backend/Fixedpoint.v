@@ -7,6 +7,9 @@ Require Kildall.
 Module Solver (NS: Kildall.NODE_SET) (L: SEMILATTICE).
   Module NodeMap := PMap.
   Definition node := positive.
+
+  Definition nodemap_ge (m1 m2 : PMap.t L.t) :=
+    forall x, L.ge (m1 !! x) (m2 !! x).
   
   Record state :=
     mkstate
@@ -29,7 +32,7 @@ Module Solver (NS: Kildall.NODE_SET) (L: SEMILATTICE).
             state_unstable := NS.add n s.(state_unstable) |}
     else s.
 
-  Lemma update_once_correct1:
+  Lemma update_once_unstable_remains:
     forall s n update
       (IN : NS.In n s.(state_unstable)),
       NS.In n (update_once s n update).(state_unstable).
@@ -41,6 +44,21 @@ Module Solver (NS: Kildall.NODE_SET) (L: SEMILATTICE).
     assumption.
     pose proof (NS.add_spec n n (state_unstable s)) as ADD.
     apply ADD.
+    auto.
+  Qed.
+
+  Definition increase (a b : L.t) :=
+    L.beq a (L.lub a b) = false.
+  
+  Lemma update_once_unstable_insert:
+    forall s n update
+           (UNSTABLE : increase (NodeMap.get n s.(state_map)) update),
+      NS.In n (update_once s n update).(state_unstable).
+  Proof.
+    intros.
+    unfold update_once, map_update, increase in *.
+    rewrite UNSTABLE; cbn.
+    rewrite (NS.add_spec n n (state_unstable s)).
     auto.
   Qed.
 
