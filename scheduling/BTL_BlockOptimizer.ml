@@ -86,6 +86,7 @@ let rec apply_optims tf btl fi = function
 let btl_lazy_code_oracle f =
   let btl = f.fn_code in
   let elts = PTree.elements btl in
+  find_last_reg_btl elts;
   let btl_exp = apply_optims expanse btl f.fn_info elts in
   let btl_optim, gm = lazy_code_oracle btl_exp f.fn_entrypoint in
   let btl_nosynth = eliminate_synthetic_nodes btl_optim in
