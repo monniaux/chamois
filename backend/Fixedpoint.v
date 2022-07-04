@@ -2,6 +2,7 @@ Require Import Maps.
 Require Import Lattice.
 Require Import Coqlib.
 Require Import Iteration.
+Require Import Classical. (* not really needed *)
 Require Kildall.
 
 Module Solver (NS: Kildall.NODE_SET) (L: SEMILATTICE).
@@ -104,22 +105,44 @@ Module Solver (NS: Kildall.NODE_SET) (L: SEMILATTICE).
       apply update_once_unstable_insert.
       assumption.
     }
+    pose proof (classic
+          (NS.In n  (update_once s n' update').(state_unstable))) as IN_OR_NOT.
+    destruct IN_OR_NOT as [IN2 | NOT_IN2].
+    { apply update_multiple_unstable_remains.
+      assumption.
+    }
     apply IHupdates with (update := update).
     assumption.
     unfold update_once, map_update.
     destruct L.beq eqn:EQ; cbn.
     assumption.
-    destruct (peq n n').
-    { subst n'.
-      rewrite NodeMap.gss.
-      unfold increase.
-      admit.
+    destruct (peq n n'); cycle 1.
+    { rewrite NodeMap.gso by congruence.
+      assumption.
     }
-    rewrite NodeMap.gso by congruence.
-    assumption.
-  Admitted.
-  
-  Check update_once_unstable_insert.
+    subst n'.
+    rewrite NodeMap.gss.
+    unfold increase.
+    pose proof (L.beq_correct (L.lub (state_map s) !! n update')
+                              (L.lub (L.lub (state_map s) !! n update') update)) as EQ_CORRECT.
+    destruct (L.beq (L.lub (state_map s) !! n update')
+                    (L.lub (L.lub (state_map s) !! n update') update)).
+    2: reflexivity.
+    exfalso.
+    pose proof (EQ_CORRECT eq_refl) as EQ2.
+    clear EQ_CORRECT.
+    apply NOT_IN2.
+    apply update_once_unstable_insert.
+    unfold increase in *.
+    pose proof (L.beq_correct (state_map s) !! n
+                              (L.lub (state_map s) !! n update')) as EQ_CORRECT.
+    destruct (L.beq (state_map s) !! n (L.lub (state_map s) !! n update')).
+    2: reflexivity.
+    pose proof (EQ_CORRECT eq_refl) as EQ3.
+    clear EQ_CORRECT.
+    exfalso.
+    discriminate.
+  Qed.
   
   Definition initialize := update_multiple
                              {| state_map := NodeMap.init L.bot ;
