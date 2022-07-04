@@ -49,7 +49,7 @@ Module Solver (NS: Kildall.NODE_SET) (L: SEMILATTICE).
 
   Definition increase (a b : L.t) :=
     L.beq a (L.lub a b) = false.
-  
+    
   Lemma update_once_unstable_insert:
     forall s n update
            (UNSTABLE : increase (NodeMap.get n s.(state_map)) update),
@@ -67,6 +67,7 @@ Module Solver (NS: Kildall.NODE_SET) (L: SEMILATTICE).
     List.fold_left (fun s (update : (node * L.t)%type)  =>
                       let (node, v) := update in
                       update_once s node v) updates s0.
+  
   Lemma update_multiple_unstable_remains:
     forall updates s n
            (IN : NS.In n s.(state_unstable)),
@@ -81,11 +82,44 @@ Module Solver (NS: Kildall.NODE_SET) (L: SEMILATTICE).
     apply update_once_unstable_remains.
     assumption.
   Qed.
-          (*
-  Lemma NS.In n'
-    (state_unstable
-       (update_multiple s updates))
- *)
+
+  Lemma update_multiple_unstable_insert:
+    forall updates s (n : node) (update : L.t)
+           (IN : In (n, update) updates)
+           (UNSTABLE : increase (NodeMap.get n s.(state_map)) update),
+      NS.In n (update_multiple s updates).(state_unstable).
+  Proof.
+    induction updates.
+    { cbn.
+      intros.
+      exfalso.
+      assumption.
+    }
+    intros.
+    destruct a as [n' update'].
+    cbn in IN.
+    destruct IN as [IN | IN]; simpl update_multiple.
+    { inv IN.
+      apply update_multiple_unstable_remains.
+      apply update_once_unstable_insert.
+      assumption.
+    }
+    apply IHupdates with (update := update).
+    assumption.
+    unfold update_once, map_update.
+    destruct L.beq eqn:EQ; cbn.
+    assumption.
+    destruct (peq n n').
+    { subst n'.
+      rewrite NodeMap.gss.
+      unfold increase.
+      admit.
+    }
+    rewrite NodeMap.gso by congruence.
+    assumption.
+  Admitted.
+  
+  Check update_once_unstable_insert.
   
   Definition initialize := update_multiple
                              {| state_map := NodeMap.init L.bot ;
@@ -100,7 +134,7 @@ Module Solver (NS: Kildall.NODE_SET) (L: SEMILATTICE).
     Definition stability_invariant (s : state) :=
       forall (n n': node) (v' : L.t),
         In (n', v') (f n (NodeMap.get n s.(state_map)))
-        -> ~ L.ge (NodeMap.get n' s.(state_map)) v'
+        -> increase (NodeMap.get n' s.(state_map)) v'
         -> NS.In n' (s.(state_unstable)).
     
     Definition step (s : state) : option state :=
@@ -126,8 +160,8 @@ Module Solver (NS: Kildall.NODE_SET) (L: SEMILATTICE).
       2: discriminate.
       destruct p as [node unstable'].
 
-      Check (PICK_SOME node unstable' eq_refl n').
       inv STEP.
+      
     Admitted.
       
 
