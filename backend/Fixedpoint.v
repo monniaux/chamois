@@ -162,6 +162,24 @@ Module Solver (NS: Kildall.NODE_SET) (L: SEMILATTICE).
     exfalso.
     discriminate.
   Qed.
+
+  Lemma update_multiple_map_stable_remains:
+    forall updates s n'
+      (NOT_IN : ~NS.In n' (update_multiple s updates).(state_unstable)),
+      (update_multiple s updates).(state_map) !! n' =
+        s.(state_map) !! n'.
+  Proof.
+    induction updates; intros.
+    reflexivity.
+    destruct a as [n update].
+    simpl update_multiple in *.
+    rewrite IHupdates by assumption.
+    apply update_once_map_stable_remains.
+    intro IN'.
+    apply NOT_IN.
+    apply update_multiple_unstable_remains.
+    assumption.
+  Qed.
   
   Definition initialize := update_multiple
                              {| state_map := NodeMap.init L.bot ;
@@ -201,6 +219,7 @@ Module Solver (NS: Kildall.NODE_SET) (L: SEMILATTICE).
                                 (f node (NodeMap.get node s.(state_map))))
       end.
 
+    (*
     Lemma step_invariant:
       forall s s' (INVARIANT : (stability_invariant s))
                    (STEP : (step s) = (Some s')),
@@ -245,7 +264,7 @@ Module Solver (NS: Kildall.NODE_SET) (L: SEMILATTICE).
       
       
     Admitted.
-      
+    *)      
 
     Definition next_fixpoint :=
       PrimIter.iterate state state
