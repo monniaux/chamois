@@ -302,7 +302,8 @@ let btl2rtl (f : BTL.coq_function) =
   print_btl_code stderr btl;
   let (btl', new_entry), dm = renumber btl entry in
   let rtl = translate_function btl' new_entry in
-  let (rtl, new_entry), dm = if !Clflags.option_factorize then
+  let (rtl, new_entry), dm =
+    if not f.fn_info.bb_mode && !Clflags.option_factorize then
       factorize_cfg rtl new_entry dm
     else
       (rtl, new_entry), dm in
