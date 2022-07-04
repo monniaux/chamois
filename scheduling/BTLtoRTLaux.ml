@@ -148,7 +148,7 @@ let get_succ inst =
   | Iload (_, _, _, _, _, succ)
   | Istore (_, _, _, _, succ)
   | Icall (_, _, _, _, succ)
-  | Ibuiltin (_, _, _, succ) -> (p2i succ)::[]
+  | Ibuiltin (_, _, _, succ) -> [p2i succ]
   | Ijumptable (arg, tbl) -> List.map p2i tbl
   | _ -> []
 
