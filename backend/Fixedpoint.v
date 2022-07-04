@@ -147,7 +147,20 @@ Module Solver (NS: Kildall.NODE_SET) (L: SEMILATTICE).
   Definition initialize := update_multiple
                              {| state_map := NodeMap.init L.bot ;
                                 state_unstable := NS.empty |}.
-
+  Lemma initialize_correct:
+    forall updates (n : node) (update : L.t)
+           (IN : In (n, update) updates)
+           (UNSTABLE : increase L.bot update),
+      NS.In n (initialize updates).(state_unstable).
+  Proof.
+    intros.
+    apply update_multiple_unstable_insert with (update := update).
+    assumption.
+    cbn.
+    rewrite NodeMap.gi.
+    assumption.
+  Qed.
+      
   Section STEP.
 
     Variable f : node -> L.t -> list (node * L.t)%type.
