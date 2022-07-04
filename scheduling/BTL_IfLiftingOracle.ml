@@ -25,10 +25,10 @@ let compute_compense_makespan bseq =
           opweights.latency_of_op op (List.length args)
       | Bload (trap, chunk, addr, args, _, _) ->
           opweights.latency_of_load trap chunk addr (List.length args)
-      | Bstore (_, _, _, _, _) -> 1
+      | Bstore (_, _, _, _, _) -> 0
       | _ -> 0)) 0 bseq
 
-let if_lift n ibf btl typing =
+let if_lift n ibf btl typing ren_map =
   if not !Clflags.option_if_lift || not !Clflags.option_fprepass then btl else
   (* scheduling for two policies:
    * - one reference schedule (Compare), the schedule is constrained with register
@@ -41,15 +41,52 @@ let if_lift n ibf btl typing =
   | "passlive" -> Ignore_Liveness
   | s -> failwith ("unknown if-lifting policy: " ^ s) in
 
+  let retreive_compense ibf =
+    let rec retrieve_goto ib =
+      match ib with
+      | Bseq (ib1, ib2) -> retrieve_goto ib2
+      | BF (Bgoto _, _) -> ib
+      | _ -> failwith "if_lift: compense code not valid" in
+    let rec traverse ib =
+      match ib with
+      | Bseq (ib1, ib2) ->
+        let ib1' = traverse ib1 in
+        let ib2' = traverse ib2 in
+        Bseq (ib1', ib2')
+      | Bcond (cond, args, ifso, ifnot, iinfo) ->
+        Bcond (cond, args, retrieve_goto ifso, ifnot, iinfo)
+      | _ -> ib in
+    let ib = traverse ibf.entry in
+    { entry = ib; binfo = ibf.binfo } in
+
+  let ibf_nc = retreive_compense ibf in
+  (*debug_flag := true;*)
+  debug "ibf:\n";
+  print_btl_block stderr ibf n;
+  debug "transformed ibf:\n";
+  print_btl_block stderr ibf_nc n;
+  (*debug_flag := false;*)
+
   let bseq, olast = flatten_blk_basics ibf in
   let seqa = Array.map (fun inst -> (inst, get_liveins inst)) bseq in
   let live_regs_entry = get_live_regs_entry seqa ibf btl in
 
-  let sched_iflifted = schedule_get_positions seqa btl ibf live_regs_entry typing move_pol in
+  let bseq_nc, olast_nc = flatten_blk_basics ibf_nc in
+  let seqa_nc = Array.map (fun inst -> (inst, get_liveins inst)) bseq_nc in
+  let live_regs_entry_nc = get_live_regs_entry seqa_nc ibf_nc btl in
+
+  let sched_iflifted = schedule_get_positions seqa_nc btl ibf_nc live_regs_entry_nc typing move_pol in
   let sched_ref = schedule_get_positions seqa btl ibf live_regs_entry typing Default in
 
   let btl' = match sched_ref, sched_iflifted with
   | Some (pr, sr), Some (pi, si) ->
+      (*debug_flag := true;*)
+      debug "pr:\n";
+      Array.iteri (fun i i' -> debug "%d -> %d\n" i i') pr;
+      debug "pi:\n";
+      Array.iteri (fun i i' -> debug "%d -> %d\n" i i') pi;
+      (*debug_flag := false;*)
+
       let ibf_ref = { entry = apply_schedule bseq olast pr; binfo = ibf.binfo } in
       (* If schedule gives same score, give the non-if-lifted one *)
       if (sr - si = 0) then
@@ -64,13 +101,22 @@ let if_lift n ibf btl typing =
           else if e = a.(i) then Some i
           else index_of e a (i + 1) in
         index_of e a 0 in
-      let get_i = Array.mapi (fun i _ -> (get_some @@ (index_of i pr), get_some @@ (index_of i pi))) bseq in
+      let get_i = Array.mapi
+          (fun i _ -> (get_some @@ (index_of i pr), get_some @@ (index_of i pi))) bseq in
 
-      (* searching for illegal moves *)
+      (* searching for illegal moves, and construct conditional renaming dependencies *)
       let illegal_moves = ref IM.empty in
+      let cond_renames = ref IM.empty in
+      let m = ref IM.empty in
       Array.iteri (fun i_cond inst ->
+        let inumb = (get_inumb false inst) in
+        (match IM.find_opt inumb ren_map with
+        | Some (r, r') -> 
+            m := IM.add r r' !m
+        | None -> ());
         match inst with
         | Bcond (_, _, _, _, _) ->
+            cond_renames := IM.add inumb !m !cond_renames;
             let i_se, i_se' = get_i.(i_cond) in
             for i = 0 to (Array.length bseq) - 1 do
               let i_sched = pr.(i) in
@@ -92,10 +138,10 @@ let if_lift n ibf btl typing =
         let total_compense_code = IM.fold (fun _ l tl -> tl @ l) !illegal_moves [] in
         let duplicated_code_length = compute_compense_makespan total_compense_code in
         if gain * ratio < duplicated_code_length then (
-          debug_flag := true;
+          (*debug_flag := true;*)
           debug "duplicated code ratio is greater, not applying if-lifting (gain:%d, length=%d)\n"
             gain duplicated_code_length;
-          debug_flag := false;
+          (*debug_flag := false;*)
           true)
         else false) then
           btl
@@ -138,6 +184,10 @@ let if_lift n ibf btl typing =
           | None ->
               Some (new_inst inst) in
         let cond_inst, liveins = seqa.(n) in
+        let inumb = get_inumb false cond_inst in
+        let ren = match IM.find_opt inumb !cond_renames with
+          | Some e -> e
+          | None -> IM.empty in
         let used, block = List.fold_left (fun (used, block) inst ->
           let dest = get_dest inst in
           let args = get_args inst in
@@ -150,7 +200,10 @@ let if_lift n ibf btl typing =
                 used, block
           | None ->
               List.fold_left (fun m r -> Regset.add r m) used args, next_block block inst)
-          (Regset.fold (fun r m -> Regset.add r m) liveins Regset.empty, None) l in
+          (Regset.union liveins
+             (Regset.fold (fun r m -> Regset.add
+                              (match IM.find_opt (p2i r) ren with | Some r' -> (i2p r') | None -> r) m)
+                 liveins Regset.empty), None) l in
         match block with
         | Some b ->
           (* reschedule block *)
@@ -177,7 +230,6 @@ let if_lift n ibf btl typing =
       if (IM.cardinal compense_blocks > 0) then
       (debug "default schedule makespan: %d\n" sr;
       debug " iflift schedule makespan: %d\n" si);
-      IM.iter (fun i b -> debug "block %d:" i; print_btl_block stderr { entry = b; binfo = ibf.binfo } n) compense_blocks;
       (*debug_flag := false;*)
 
       let rec insert_last add code =
@@ -191,15 +243,17 @@ let if_lift n ibf btl typing =
         | Bcond (cond, args, ifso, ifnot, iinfo) ->
             (match IM.find_opt iinfo.inumb compense_blocks with
             | Some block -> 
-                Bcond (cond, args, (insert_last ifso block), ifnot, iinfo)
+                Bcond (cond, args, insert_last ifso block, ifnot, iinfo)
             | None -> ib)
         | Bseq (ib1, ib2) ->
             Bseq (rebuild_iflifted ib1, rebuild_iflifted ib2)
         | _ -> ib in
-   
+
       let ibf_iflifted = { entry = rebuild_iflifted ibf_iflifted.entry; binfo = ibf_iflifted.binfo } in
 
       (*debug_flag := true;*)
+      debug "No schedule\n";
+      print_btl_block stderr ibf n;
       debug "Default schedule\n";
       print_btl_block stderr ibf_ref n;
       debug "Ignore_Liveness schedule\n";
