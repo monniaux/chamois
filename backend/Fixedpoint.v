@@ -63,6 +63,25 @@ Module Solver (NS: Kildall.NODE_SET) (L: SEMILATTICE).
     auto.
   Qed.
 
+  Lemma update_once_map_stable_remains:
+    forall s n update n'
+      (NOT_IN : ~NS.In n' (update_once s n update).(state_unstable)),
+      (update_once s n update).(state_map) !! n' =
+        s.(state_map) !! n'.
+  Proof.
+    intros.
+    unfold update_once, map_update in *.
+    destruct L.beq; cbn in *.
+    reflexivity.
+    destruct (peq n n').
+    { subst n'.
+      rewrite NS.add_spec in NOT_IN.
+      exfalso. auto.
+    }
+    apply NodeMap.gso.
+    congruence.
+  Qed.
+      
   Definition update_multiple (s0 : state)
              (updates : list (node * L.t)%type): state :=
     List.fold_left (fun s (update : (node * L.t)%type)  =>
@@ -147,7 +166,7 @@ Module Solver (NS: Kildall.NODE_SET) (L: SEMILATTICE).
   Definition initialize := update_multiple
                              {| state_map := NodeMap.init L.bot ;
                                 state_unstable := NS.empty |}.
-  Lemma initialize_correct:
+  Lemma initialize_unstable_correct:
     forall updates (n : node) (update : L.t)
            (IN : In (n, update) updates)
            (UNSTABLE : increase L.bot update),
@@ -164,8 +183,8 @@ Module Solver (NS: Kildall.NODE_SET) (L: SEMILATTICE).
   Section STEP.
 
     Variable f : node -> L.t -> list (node * L.t)%type.
-    Hypothesis f_strict : forall n n' v',
-        In (n', v') (f n L.bot) -> L.eq v' L.bot.
+    (*Hypothesis f_strict : forall n n' v',
+        In (n', v') (f n L.bot) -> increase L.bot v'. *)
 
     Definition stability_invariant (s : state) :=
       forall (n n': node) (v' : L.t),
@@ -191,12 +210,39 @@ Module Solver (NS: Kildall.NODE_SET) (L: SEMILATTICE).
       intros.
       (* pose proof (NS.pick_none (state_unstable s)) as PICK_NONE. *)
       pose proof (NS.pick_some (state_unstable s)) as PICK_SOME.
-                                                       
       destruct (NS.pick (state_unstable s)).
       2: discriminate.
       destruct p as [node unstable'].
-
+      pose proof (PICK_SOME node unstable' eq_refl n') as PICKED.
+      clear PICK_SOME.
+      
       inv STEP.
+
+      destruct (classic (NS.In n' unstable')) as [IN' | NOT_IN'].
+      { apply update_multiple_unstable_remains.
+        exact IN'.
+      }
+
+      eapply update_multiple_unstable_insert.
+      
+      destruct (peq node n').
+      { subst node.
+        admit.
+      }
+      assert (~ (NS.In n' (state_unstable s))) as NOT_IN.
+      { tauto.
+      }
+      exfalso.
+      apply NOT_IN.
+      apply INVARIANT.
+      
+      destruct (classic (NS.In n' (state_unstable s))) as [IN | NOT_IN].
+      { apply PICKED in IN.
+        destruct IN.
+        2: exfalso; auto; fail.
+        subst node.
+        apply update_multiple_unstable_insert with (update := v').
+      
       
     Admitted.
       
