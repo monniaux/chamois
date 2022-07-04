@@ -92,11 +92,11 @@ let btl_scheduling_oracle f =
   let elts = PTree.elements btl_dce in
   find_last_reg_btl elts;
   let btl_optim = do_schedule btl_dce f.fn_info elts in
-  (*debug_flag := true;*)
+  debug_flag := true;
   debug "Orig BTL:\n";
   print_btl_code stderr btl_dce; 
   debug "Optim BTL:\n";
   print_btl_code stderr btl_optim; 
-  (*debug_flag := false;*)
+  debug_flag := false;
   let gm = build_liveness_invariants elts PTree.empty in
   ((btl_optim, f.fn_info), gm)

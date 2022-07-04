@@ -6,6 +6,7 @@ open Op
 open Datatypes
 open AST
 open BTLtypes
+open BTL_Renumber
 
 module IM = Map.Make (Int)
 
@@ -121,6 +122,7 @@ let get_freg_back n ibf btl =
         let ib' = BF (Bbuiltin (ef, args, dest, succ), iinfo) in
         restore_block lives ib' m, m, p
     | _ -> ib, m, p in
+  recompute_inumbs btl n;
   let ib', _, p = ren_dest ibf.entry IM.empty IM.empty in
   let ib', _, _ = ren_args ib' IM.empty p in
   let ibf' = { entry = ib'; binfo = ibf.binfo } in
