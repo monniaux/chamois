@@ -416,23 +416,6 @@ Module Solver (NS: Kildall.NODE_SET) (L: SEMILATTICE).
       assumption.
       
       rewrite update_multiple_map_stable_remains in IN_UPDATE by assumption.
-
-      destruct (peq n n') as [ n_EQ_n' | n_NEQ_n'].
-      { subst n'.
-        apply update_multiple_unstable_insert with (update := v').
-        assumption.
-        rewrite update_multiple_map_stable_remains in INCREASE by assumption.
-        unfold increase, increase_b.
-        pose proof (L.beq_correct (state_map s) !! n (L.lub (state_map s) !! n v')) as CORRECT.
-        destruct L.beq; cycle 1.
-        reflexivity.
-        exfalso.
-        pose proof (CORRECT eq_refl) as EQ.
-        clear CORRECT.
-        apply INCREASE.
-        apply eq_lub_ge.
-        assumption.
-      }
       exfalso.
       apply INCREASE.
       apply update_multiple_greater2.
