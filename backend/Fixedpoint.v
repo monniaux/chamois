@@ -319,10 +319,52 @@ Module Solver (NS: Kildall.NODE_SET) (L: SEMILATTICE).
       apply update_once_stabilized_remains.
       assumption.
     Qed.
+
+    Lemma eq_lub_ge:
+      forall a b
+             (EQ : L.eq a (L.lub a b)), (L.ge a b).
+    Proof.
+      intros.
+      apply L.ge_trans with (y := L.lub a b).
+      - apply L.ge_refl. assumption.
+      - apply L.ge_lub_right.
+    Qed.
+
+    Lemma stabilize_node:
+      forall s n,
+      stabilized_node
+        (update_multiple s (f n (state_map s) !! n)) n.
+    Proof.
+      unfold stabilized_node.
+      intros.
+      
+      destruct (classic (NS.In n (state_unstable (update_multiple s (f n (state_map s) !! n))))) as [IN | NOT_IN].
+      assumption.
+      
+      rewrite update_multiple_map_stable_remains in IN_UPDATE by assumption.
+
+      destruct (peq n n').
+      { subst n'.
+        apply update_multiple_unstable_insert with (update := v').
+        assumption.
+        rewrite update_multiple_map_stable_remains in INCREASE by assumption.
+        unfold increase, increase_b.
+        pose proof (L.beq_correct (state_map s) !! n (L.lub (state_map s) !! n v')) as CORRECT.
+        destruct L.beq; cycle 1.
+        reflexivity.
+        exfalso.
+        pose proof (CORRECT eq_refl) as EQ.
+        clear CORRECT.
+        apply INCREASE.
+        apply eq_lub_ge.
+        assumption.
+      }
+
+    Admitted.
     
     Definition stability_invariant (s : state) :=
       forall n, (stabilized_node s n).
-
+  
     Lemma initialize_stable :
       forall l, (stability_invariant (initialize l)).
     Proof.
@@ -402,7 +444,9 @@ Module Solver (NS: Kildall.NODE_SET) (L: SEMILATTICE).
       inv STEP.
 
       destruct (peq picked_node n) as [EQ | NEQ].
-      { admit. }
+      { subst picked_node.
+        admit.
+      }
 
       assert (NS.In n (state_unstable s) <->
                 NS.In n after_picking) as EQV.
