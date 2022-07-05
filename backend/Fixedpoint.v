@@ -45,8 +45,10 @@ Module Solver (NS: Kildall.NODE_SET) (L: SEMILATTICE).
     auto.
   Qed.
 
-  Definition increase (a b : L.t) :=
-    L.beq a (L.lub a b) = false.
+  Definition increase_b (a b : L.t) :=
+    negb (L.beq a (L.lub a b)).
+
+  Definition increase a b := increase_b a b = true.
     
   Lemma update_once_unstable_insert:
     forall s n update
@@ -54,7 +56,7 @@ Module Solver (NS: Kildall.NODE_SET) (L: SEMILATTICE).
       NS.In n (update_once s n update).(state_unstable).
   Proof.
     intros.
-    unfold update_once, increase in *.
+    unfold update_once, increase, increase_b in *.
     rewrite UNSTABLE; cbn.
     rewrite (NS.add_spec n n (state_unstable s)).
     auto.
@@ -85,7 +87,7 @@ Module Solver (NS: Kildall.NODE_SET) (L: SEMILATTICE).
       (n'=n /\ increase (NodeMap.get n s.(state_map)) update) \/
         (NS.In n' s.(state_unstable)).
   Proof.
-    unfold update_once.
+    unfold update_once, increase, increase_b.
     intros.
     destruct L.beq eqn:EQ; cbn in *.
     { auto. }
@@ -155,7 +157,7 @@ Module Solver (NS: Kildall.NODE_SET) (L: SEMILATTICE).
     }
     subst n'.
     rewrite NodeMap.gss.
-    unfold increase.
+    unfold increase, increase_b.
     pose proof (L.beq_correct (L.lub (state_map s) !! n update')
                               (L.lub (L.lub (state_map s) !! n update') update)) as EQ_CORRECT.
     destruct (L.beq (L.lub (state_map s) !! n update')
@@ -166,7 +168,7 @@ Module Solver (NS: Kildall.NODE_SET) (L: SEMILATTICE).
     clear EQ_CORRECT.
     apply NOT_IN2.
     apply update_once_unstable_insert.
-    unfold increase in *.
+    unfold increase, increase_b in *.
     pose proof (L.beq_correct (state_map s) !! n
                               (L.lub (state_map s) !! n update')) as EQ_CORRECT.
     destruct (L.beq (state_map s) !! n (L.lub (state_map s) !! n update')).
@@ -350,7 +352,7 @@ Module Solver (NS: Kildall.NODE_SET) (L: SEMILATTICE).
       destruct NS.pick as [[n update] | ].
       { intro. discriminate. }
       intro.
-      unfold is_stable, stability_invariant, stabilized_node, increase in *.
+      unfold is_stable, stability_invariant, stabilized_node, increase, increase_b in *.
       intros.
       pose proof (INVARIANT _ _ _ IN_UPDATE) as INCR.
       pose proof (L.beq_correct (state_map s) !! n' (L.lub (state_map s) !! n' v')) as EQ_CORRECT.
