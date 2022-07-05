@@ -8,9 +8,6 @@ Require Kildall.
 Module Solver (NS: Kildall.NODE_SET) (L: SEMILATTICE).
   Module NodeMap := PMap.
   Definition node := positive.
-
-  Definition nodemap_ge (m1 m2 : PMap.t L.t) :=
-    forall x, L.ge (m1 !! x) (m2 !! x).
   
   Record state :=
     mkstate
