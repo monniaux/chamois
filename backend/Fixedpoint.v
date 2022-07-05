@@ -194,18 +194,6 @@ Module Solver (NS: Kildall.NODE_SET) (L: SEMILATTICE).
     assumption.
   Qed.
 
-  Lemma NS_pick_add:
-    forall ns n ns'
-      (PICKED : (NS.pick ns = Some (n, ns'))),
-      (forall n', NS.In n' ns <-> NS.In n' (NS.add n ns')).
-  Proof.
-    intros.
-    pose proof (NS.pick_some ns n ns' PICKED) as PICK_SOME.
-    rewrite NS.add_spec.
-    rewrite PICK_SOME.
-    split; auto.
-  Qed.
-
   Lemma Nge_lub:
     forall a b c
            (NGE : ~ L.ge (L.lub a b) c),
