@@ -243,23 +243,31 @@ Module Solver (NS: Kildall.NODE_SET) (L: SEMILATTICE).
   Section STEP.
 
     Variable f : node -> L.t -> list (node * L.t)%type.
-    (*Hypothesis f_strict : forall n n' v',
-        In (n', v') (f n L.bot) -> increase L.bot v'. *)
+    Hypothesis f_strict : forall n,
+        (f n L.bot) = nil.
 
     Definition stability_invariant (s : state) :=
       forall (n n': node) (v' : L.t)
         (IN_UPDATE : In (n', v') (f n (NodeMap.get n s.(state_map))))
         (INCREASE : increase (NodeMap.get n' s.(state_map)) v'),
         NS.In n (s.(state_unstable)).
-    
-    Definition step (s : state) : option state :=
-      match NS.pick (state_unstable s) with
-      | None => None
-      | Some(node, unstable') =>
-          Some (update_multiple {| state_map := s.(state_map);
-                                  state_unstable := unstable' |}
-                                (f node (NodeMap.get node s.(state_map))))
-      end.
+
+    Lemma initialize_stable :
+      forall l, (stability_invariant (initialize l)).
+    Proof.
+      unfold initialize, stability_invariant in *.
+      intros.
+      destruct (classic (NS.In n
+    (state_unstable
+       (update_multiple
+          {| state_map := NodeMap.init L.bot; state_unstable := NS.empty |} l)))) as [ IN | NOT_IN].
+      assumption.
+      rewrite update_multiple_map_stable_remains in IN_UPDATE by assumption.
+      cbn in IN_UPDATE.
+      rewrite NodeMap.gi in IN_UPDATE.
+      rewrite f_strict in IN_UPDATE.
+      contradiction.
+    Qed.
 
     Definition is_stable (m : NodeMap.t L.t) :=
       forall (n n': node) (v' : L.t)
