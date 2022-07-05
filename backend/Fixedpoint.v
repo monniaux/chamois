@@ -305,7 +305,7 @@ Module Solver (NS: Kildall.NODE_SET) (L: SEMILATTICE).
       }
       rewrite NodeMap.gso in INCREASE by congruence.
       eauto.
-    Qed.
+    Qed.        
 
     Lemma update_multiple_stabilized_remains:
       forall updates s n
@@ -381,7 +381,7 @@ Module Solver (NS: Kildall.NODE_SET) (L: SEMILATTICE).
         auto.
       }
       apply L.ge_lub_right.
-    Qed.      
+    Qed.
 
     Lemma step_invariant:
       forall s s' (INVARIANT : (stability_invariant s))
@@ -400,6 +400,22 @@ Module Solver (NS: Kildall.NODE_SET) (L: SEMILATTICE).
       clear PICK_SOME.
       
       inv STEP.
+
+      destruct (peq picked_node n) as [EQ | NEQ].
+      { admit. }
+
+      assert (NS.In n (state_unstable s) <->
+                NS.In n after_picking) as EQV.
+      { rewrite (PICKED n).
+        tauto.
+      }
+      
+      apply update_multiple_stabilized_remains.
+      unfold stabilized_node in *.
+      cbn.
+      intros.
+      rewrite <- EQV.
+      eapply INVARIANT; eassumption.
     Admitted.
 
     (*
