@@ -263,7 +263,25 @@ Module Solver (NS: Kildall.NODE_SET) (L: SEMILATTICE).
         (IN_UPDATE : In (n', v') (f n (NodeMap.get n s.(state_map))))
         (INCREASE : increase (NodeMap.get n' s.(state_map)) v'),
       NS.In n (s.(state_unstable)).
-    
+
+    Lemma update_once_stabilized_insert:
+      forall s n update
+        (STABLE : stabilized_node s n),
+        stabilized_node (update_once s n update) n.
+    Proof.
+      unfold stabilized_node, update_once, map_update.
+      intros.
+      pose proof (L.beq_correct (state_map s) !! n (L.lub (state_map s) !! n update)) as EQZ.
+      destruct L.beq; cbn in *.
+      { pose proof (EQZ eq_refl) as EQ. 
+        clear EQZ.
+        eauto.
+      }
+      clear EQZ.
+      apply NS.add_spec.
+      auto.
+    Qed.
+       
     Definition stability_invariant (s : state) :=
       forall n, (stabilized_node s n).
 
