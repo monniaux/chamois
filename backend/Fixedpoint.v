@@ -325,7 +325,28 @@ Module Solver (NS: Kildall.NODE_SET) (L: SEMILATTICE).
     - apply IHupdates.
     - apply update_once_greater1.
   Qed.
-  
+
+  Lemma update_multiple_greater2:
+    forall updates s n update
+           (IN : In (n, update) updates),
+      (L.ge ((state_map (update_multiple s updates)) !! n)
+            update).
+  Proof.
+    induction updates; intros.
+    contradiction.
+    destruct a as [n0 update0].
+    destruct IN as [FIRST | OTHERS].
+    { inv FIRST.
+      simpl update_multiple.     
+      eapply L.ge_trans.
+      - apply update_multiple_greater1.
+      - apply update_once_greater2.
+    }
+    simpl update_multiple.
+    apply IHupdates.
+    assumption.
+  Qed.
+      
   Section STEP.
 
     Variable f : node -> L.t -> list (node * L.t)%type.
