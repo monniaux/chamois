@@ -17,17 +17,14 @@ Module Solver (NS: Kildall.NODE_SET) (L: SEMILATTICE).
       { state_map : NodeMap.t L.t;
         state_unstable : NS.t }.
 
-  Definition map_update (n : node) (update : L.t) (map : NodeMap.t L.t) :
-    bool * NodeMap.t L.t :=
+  Definition update_once (s : state) (n : node) (update : L.t): state :=
+    let map := s.(state_map) in
     let previous := NodeMap.get n map in
     let updated := L.lub previous update in 
     let changed := negb (L.beq previous updated) in
-    (changed, if changed
-              then NodeMap.set n updated map
-              else map).
-
-  Definition update_once (s : state) (n : node) (update : L.t): state :=
-    let (changed, map') := map_update n update s.(state_map) in
+    let map' := if changed
+                then NodeMap.set n updated map
+                else map in
     if changed
     then {| state_map := map';
             state_unstable := NS.add n s.(state_unstable) |}
@@ -39,7 +36,7 @@ Module Solver (NS: Kildall.NODE_SET) (L: SEMILATTICE).
       NS.In n (update_once s n' update).(state_unstable).
   Proof.
     intros.
-    unfold update_once, map_update.
+    unfold update_once.
     pose proof (L.beq_correct (state_map s) !! n' (L.lub (state_map s) !! n' update)) as BEQ.
     destruct L.beq; cbn in *.
     assumption.
@@ -57,7 +54,7 @@ Module Solver (NS: Kildall.NODE_SET) (L: SEMILATTICE).
       NS.In n (update_once s n update).(state_unstable).
   Proof.
     intros.
-    unfold update_once, map_update, increase in *.
+    unfold update_once, increase in *.
     rewrite UNSTABLE; cbn.
     rewrite (NS.add_spec n n (state_unstable s)).
     auto.
@@ -70,7 +67,7 @@ Module Solver (NS: Kildall.NODE_SET) (L: SEMILATTICE).
         s.(state_map) !! n'.
   Proof.
     intros.
-    unfold update_once, map_update in *.
+    unfold update_once in *.
     destruct L.beq; cbn in *.
     reflexivity.
     destruct (peq n n').
@@ -88,7 +85,7 @@ Module Solver (NS: Kildall.NODE_SET) (L: SEMILATTICE).
       (n'=n /\ increase (NodeMap.get n s.(state_map)) update) \/
         (NS.In n' s.(state_unstable)).
   Proof.
-    unfold update_once, map_update.
+    unfold update_once.
     intros.
     destruct L.beq eqn:EQ; cbn in *.
     { auto. }
@@ -149,7 +146,7 @@ Module Solver (NS: Kildall.NODE_SET) (L: SEMILATTICE).
     }
     apply IHupdates with (update := update).
     assumption.
-    unfold update_once, map_update.
+    unfold update_once.
     destruct L.beq eqn:EQ; cbn.
     assumption.
     destruct (peq n n'); cycle 1.
@@ -269,7 +266,7 @@ Module Solver (NS: Kildall.NODE_SET) (L: SEMILATTICE).
         (STABLE : stabilized_node s n),
         stabilized_node (update_once s nu update) n.
     Proof.
-      unfold stabilized_node, update_once, map_update.
+      unfold stabilized_node, update_once.
       intros.
       pose proof (L.beq_correct (state_map s) !! nu (L.lub (state_map s) !! nu update)) as EQZ.
       destruct L.beq; cbn in *.
