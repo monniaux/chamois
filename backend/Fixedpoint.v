@@ -274,6 +274,29 @@ Module Solver (NS: Kildall.NODE_SET) (L: SEMILATTICE).
       - apply L.ge_lub_left.
       - assumption.
     Qed.
+
+    Lemma eq_lub_ge:
+      forall a b
+             (EQ : L.eq a (L.lub a b)), (L.ge a b).
+    Proof.
+      intros.
+      apply L.ge_trans with (y := L.lub a b).
+      - apply L.ge_refl. assumption.
+      - apply L.ge_lub_right.
+    Qed.
+
+    Lemma update_once_greater2:
+      forall s n update,
+        (L.ge ((state_map (update_once s n update)) !! n) update).
+    Proof.
+      intros.
+      unfold update_once.
+      pose proof (L.beq_correct (state_map s) !! n (L.lub (state_map s) !! n update)) as CORRECT.
+      destruct L.beq; cbn in *.
+      { apply eq_lub_ge. auto. }
+      rewrite NodeMap.gss.
+      apply L.ge_lub_right.
+    Qed.
     
     Lemma update_once_stabilized_remains:
       forall s n nu update
@@ -320,16 +343,6 @@ Module Solver (NS: Kildall.NODE_SET) (L: SEMILATTICE).
       assumption.
     Qed.
 
-    Lemma eq_lub_ge:
-      forall a b
-             (EQ : L.eq a (L.lub a b)), (L.ge a b).
-    Proof.
-      intros.
-      apply L.ge_trans with (y := L.lub a b).
-      - apply L.ge_refl. assumption.
-      - apply L.ge_lub_right.
-    Qed.
-
     Lemma stabilize_node:
       forall s n,
       stabilized_node
@@ -343,7 +356,7 @@ Module Solver (NS: Kildall.NODE_SET) (L: SEMILATTICE).
       
       rewrite update_multiple_map_stable_remains in IN_UPDATE by assumption.
 
-      destruct (peq n n').
+      destruct (peq n n') as [ n_EQ_n' | n_NEQ_n'].
       { subst n'.
         apply update_multiple_unstable_insert with (update := v').
         assumption.
@@ -359,7 +372,9 @@ Module Solver (NS: Kildall.NODE_SET) (L: SEMILATTICE).
         apply eq_lub_ge.
         assumption.
       }
-
+      exfalso.
+      update_multiple_map_stable_remains
+      Check update_multiple_unstable_insert.
     Admitted.
     
     Definition stability_invariant (s : state) :=
