@@ -404,11 +404,6 @@ Module Solver (NS: Kildall.NODE_SET) (L: SEMILATTICE).
       assumption.
     Qed.
 
-    Lemma update_multiple_greater1:
-      forall updates s n,
-        (L.ge (state_map (update_multiple s updates)) !! n).
-    Proof.
-
     Lemma stabilize_node:
       forall s n,
       stabilized_node
@@ -439,9 +434,10 @@ Module Solver (NS: Kildall.NODE_SET) (L: SEMILATTICE).
         assumption.
       }
       exfalso.
-      update_multiple_map_stable_remains
-      Check update_multiple_unstable_insert.
-    Admitted.
+      apply INCREASE.
+      apply update_multiple_greater2.
+      assumption.
+    Qed.
     
     Definition stability_invariant (s : state) :=
       forall n, (stabilized_node s n).
