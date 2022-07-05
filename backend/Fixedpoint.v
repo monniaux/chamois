@@ -250,7 +250,65 @@ Module Solver (NS: Kildall.NODE_SET) (L: SEMILATTICE).
     rewrite PICK_SOME.
     split; auto.
   Qed.
+
+  Lemma Nge_lub:
+    forall a b c
+           (NGE : ~ L.ge (L.lub a b) c),
+      ~ L.ge a c.
+  Proof.
+    intros.
+    intro GE.
+    apply NGE.
+    apply L.ge_trans with (y := a).
+    - apply L.ge_lub_left.
+    - assumption.
+  Qed.
+
+  Lemma eq_lub_ge:
+    forall a b
+           (EQ : L.eq a (L.lub a b)), (L.ge a b).
+  Proof.
+    intros.
+    apply L.ge_trans with (y := L.lub a b).
+    - apply L.ge_refl. assumption.
+    - apply L.ge_lub_right.
+  Qed.
   
+  Lemma update_once_greater2:
+    forall s n update,
+      (L.ge ((state_map (update_once s n update)) !! n) update).
+  Proof.
+    intros.
+    unfold update_once.
+    pose proof (L.beq_correct (state_map s) !! n (L.lub (state_map s) !! n update)) as CORRECT.
+    destruct L.beq; cbn in *.
+    { apply eq_lub_ge. auto. }
+    rewrite NodeMap.gss.
+    apply L.ge_lub_right.
+  Qed.
+
+  Lemma update_once_greater1:
+    forall s n update n',
+      (L.ge ((state_map (update_once s n update)) !! n')
+            ((state_map s) !! n')).
+  Proof.
+    intros.
+    unfold update_once.
+    pose proof (L.beq_correct (state_map s) !! n (L.lub (state_map s) !! n update)) as CORRECT.
+    destruct L.beq; cbn in *.
+    { apply L.ge_refl.
+      apply L.eq_refl.
+    }
+    destruct (peq n n') as [EQ | NEQ].
+    { subst n'.
+      rewrite NodeMap.gss.
+      apply L.ge_lub_left.
+    }
+    rewrite NodeMap.gso by congruence.
+    apply L.ge_refl.
+    apply L.eq_refl.
+  Qed.
+    
   Section STEP.
 
     Variable f : node -> L.t -> list (node * L.t)%type.
@@ -262,41 +320,6 @@ Module Solver (NS: Kildall.NODE_SET) (L: SEMILATTICE).
         (IN_UPDATE : In (n', v') (f n (NodeMap.get n s.(state_map))))
         (INCREASE : ~L.ge (NodeMap.get n' s.(state_map)) v'),
       NS.In n (s.(state_unstable)).
-
-    Lemma Nge_lub: forall a b c
-        (NGE : ~ L.ge (L.lub a b) c),
-        ~ L.ge a c.
-    Proof.
-      intros.
-      intro GE.
-      apply NGE.
-      apply L.ge_trans with (y := a).
-      - apply L.ge_lub_left.
-      - assumption.
-    Qed.
-
-    Lemma eq_lub_ge:
-      forall a b
-             (EQ : L.eq a (L.lub a b)), (L.ge a b).
-    Proof.
-      intros.
-      apply L.ge_trans with (y := L.lub a b).
-      - apply L.ge_refl. assumption.
-      - apply L.ge_lub_right.
-    Qed.
-
-    Lemma update_once_greater2:
-      forall s n update,
-        (L.ge ((state_map (update_once s n update)) !! n) update).
-    Proof.
-      intros.
-      unfold update_once.
-      pose proof (L.beq_correct (state_map s) !! n (L.lub (state_map s) !! n update)) as CORRECT.
-      destruct L.beq; cbn in *.
-      { apply eq_lub_ge. auto. }
-      rewrite NodeMap.gss.
-      apply L.ge_lub_right.
-    Qed.
     
     Lemma update_once_stabilized_remains:
       forall s n nu update
@@ -342,6 +365,11 @@ Module Solver (NS: Kildall.NODE_SET) (L: SEMILATTICE).
       apply update_once_stabilized_remains.
       assumption.
     Qed.
+
+    Lemma update_multiple_greater1:
+      forall updates s n,
+        (L.ge (state_map (update_multiple s updates)) !! n).
+    Proof.
 
     Lemma stabilize_node:
       forall s n,
