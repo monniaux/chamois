@@ -310,15 +310,37 @@ Module Solver (NS: Kildall.NODE_SET) (L: SEMILATTICE).
       clear PICK_SOME.
       
       inv STEP.
+    Admitted.
 
-        
+    Definition step_ret :=
+      fun s =>
+        match step s with
+        | None => inl s.(state_map)
+        | Some s' => inr s'
+        end.
+    
     Definition next_fixpoint :=
-      PrimIter.iterate state state
-        (fun s => match step s with
-                  | None => inl s
-                  | Some s' => inr s'
-                  end).
+      PrimIter.iterate _ _ step_ret.
 
+    Lemma next_fixpoint_solves :
+      forall s (INVARIANT : stability_invariant s) m
+        (SOLVED : (next_fixpoint s) = Some m),
+        is_stable m.
+    Proof.
+      unfold next_fixpoint.
+      intros.
+      apply PrimIter.iterate_prop with (step := step_ret) (P := stability_invariant) (a := s).
+      2, 3: assumption.
+      intros a INV.
+      unfold step_ret.
+      destruct (step a) as [s' | ] eqn:STEP.
+      {
+        pose proof (step_invariant a s').
+        auto.
+      }
+      apply step_end; auto.
+    Qed.
+      
     Variable initial :  list (node * L.t)%type.
 
     Definition solver := next_fixpoint (initialize initial).
