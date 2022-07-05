@@ -268,6 +268,15 @@ Module Solver (NS: Kildall.NODE_SET) (L: SEMILATTICE).
       rewrite f_strict in IN_UPDATE.
       contradiction.
     Qed.
+    
+    Definition step (s : state) : option state :=
+      match NS.pick (state_unstable s) with
+      | None => None
+      | Some(node, unstable') =>
+          Some (update_multiple {| state_map := s.(state_map);
+                                  state_unstable := unstable' |}
+                                (f node (NodeMap.get node s.(state_map))))
+      end.
 
     Definition is_stable (m : NodeMap.t L.t) :=
       forall (n n': node) (v' : L.t)
@@ -351,7 +360,16 @@ Module Solver (NS: Kildall.NODE_SET) (L: SEMILATTICE).
       
     Variable initial :  list (node * L.t)%type.
 
-    Definition solver := next_fixpoint (initialize initial).
+    Definition solution_opt := next_fixpoint (initialize initial).
 
+    Lemma solution_stable : forall solution,
+        solution_opt = Some solution -> is_stable solution.
+    Proof.
+      unfold solution_opt.
+      intros.
+      apply next_fixpoint_solves with (s := initialize initial).
+      apply initialize_stable.
+      assumption.
+    Qed.
   End STEP.
 End Solver.
