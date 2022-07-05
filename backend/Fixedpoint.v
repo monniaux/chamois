@@ -47,18 +47,6 @@ Module Solver (NS: Kildall.NODE_SET) (L: SEMILATTICE).
 
   Definition increase a b := increase_b a b = true.
 
-  Lemma update_once_unstable_insert:
-    forall s n update
-           (UNSTABLE : increase (NodeMap.get n s.(state_map)) update),
-      NS.In n (update_once s n update).(state_unstable).
-  Proof.
-    intros.
-    unfold update_once, increase, increase_b in *.
-    rewrite UNSTABLE; cbn.
-    rewrite (NS.add_spec n n (state_unstable s)).
-    auto.
-  Qed.
-
   Lemma update_once_map_stable_remains:
     forall s n update n'
       (NOT_IN : ~NS.In n' (update_once s n update).(state_unstable)),
@@ -97,66 +85,6 @@ Module Solver (NS: Kildall.NODE_SET) (L: SEMILATTICE).
     apply IHupdates.
     apply update_once_unstable_remains.
     assumption.
-  Qed.
-
-  Lemma update_multiple_unstable_insert:
-    forall updates s (n : node) (update : L.t)
-           (IN : In (n, update) updates)
-           (UNSTABLE : increase (NodeMap.get n s.(state_map)) update),
-      NS.In n (update_multiple s updates).(state_unstable).
-  Proof.
-    induction updates.
-    { cbn.
-      intros.
-      exfalso.
-      assumption.
-    }
-    intros.
-    destruct a as [n' update'].
-    cbn in IN.
-    destruct IN as [IN | IN]; simpl update_multiple.
-    { inv IN.
-      apply update_multiple_unstable_remains.
-      apply update_once_unstable_insert.
-      assumption.
-    }
-    pose proof (classic
-          (NS.In n  (update_once s n' update').(state_unstable))) as IN_OR_NOT.
-    destruct IN_OR_NOT as [IN2 | NOT_IN2].
-    { apply update_multiple_unstable_remains.
-      assumption.
-    }
-    apply IHupdates with (update := update).
-    assumption.
-    unfold update_once.
-    destruct L.beq eqn:EQ; cbn.
-    assumption.
-    destruct (peq n n'); cycle 1.
-    { rewrite NodeMap.gso by congruence.
-      assumption.
-    }
-    subst n'.
-    rewrite NodeMap.gss.
-    unfold increase, increase_b.
-    pose proof (L.beq_correct (L.lub (state_map s) !! n update')
-                              (L.lub (L.lub (state_map s) !! n update') update)) as EQ_CORRECT.
-    destruct (L.beq (L.lub (state_map s) !! n update')
-                    (L.lub (L.lub (state_map s) !! n update') update)).
-    2: reflexivity.
-    exfalso.
-    pose proof (EQ_CORRECT eq_refl) as EQ2.
-    clear EQ_CORRECT.
-    apply NOT_IN2.
-    apply update_once_unstable_insert.
-    unfold increase, increase_b in *.
-    pose proof (L.beq_correct (state_map s) !! n
-                              (L.lub (state_map s) !! n update')) as EQ_CORRECT.
-    destruct (L.beq (state_map s) !! n (L.lub (state_map s) !! n update')).
-    2: reflexivity.
-    pose proof (EQ_CORRECT eq_refl) as EQ3.
-    clear EQ_CORRECT.
-    exfalso.
-    discriminate.
   Qed.
   
   Lemma update_multiple_map_stable_remains:
