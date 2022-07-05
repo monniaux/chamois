@@ -258,16 +258,19 @@ Module Solver (NS: Kildall.NODE_SET) (L: SEMILATTICE).
     Hypothesis f_strict : forall n,
         (f n L.bot) = nil.
 
-    Definition stability_invariant (s : state) :=
-      forall (n n': node) (v' : L.t)
+    Definition stabilized_node (s : state) (n : node) :=
+      forall (n' : node) (v' : L.t)
         (IN_UPDATE : In (n', v') (f n (NodeMap.get n s.(state_map))))
         (INCREASE : increase (NodeMap.get n' s.(state_map)) v'),
-        NS.In n (s.(state_unstable)).
+      NS.In n (s.(state_unstable)).
+    
+    Definition stability_invariant (s : state) :=
+      forall n, (stabilized_node s n).
 
     Lemma initialize_stable :
       forall l, (stability_invariant (initialize l)).
     Proof.
-      unfold initialize, stability_invariant in *.
+      unfold initialize, stability_invariant, stabilized_node in *.
       intros.
       destruct (classic (NS.In n
     (state_unstable
@@ -306,7 +309,7 @@ Module Solver (NS: Kildall.NODE_SET) (L: SEMILATTICE).
       destruct NS.pick as [[n update] | ].
       { intro. discriminate. }
       intro.
-      unfold is_stable, stability_invariant, increase in *.
+      unfold is_stable, stability_invariant, stabilized_node, increase in *.
       intros.
       pose proof (INVARIANT _ _ _ IN_UPDATE) as INCR.
       pose proof (L.beq_correct (state_map s) !! n' (L.lub (state_map s) !! n' v')) as EQ_CORRECT.
@@ -327,6 +330,9 @@ Module Solver (NS: Kildall.NODE_SET) (L: SEMILATTICE).
                    (STEP : (step s) = (Some s')),
                    (stability_invariant s').
     Proof.
+    Admitted.
+
+    (*
       unfold step, stability_invariant.
       intros.
       
@@ -339,6 +345,7 @@ Module Solver (NS: Kildall.NODE_SET) (L: SEMILATTICE).
       clear PICK_SOME.
       
       inv STEP.
+      
       destruct (classic (NS.In n after_picking)) as [IN_AFTER_PICKING | NOT_IN_AFTER_PICKING].
       { apply update_multiple_unstable_remains.
         assumption. }
@@ -403,7 +410,7 @@ Module Solver (NS: Kildall.NODE_SET) (L: SEMILATTICE).
         
         pose proof (PICKED n) as EQV.
         
-    Admitted.
+    Admitted. *)
 
     Definition step_ret :=
       fun s =>
