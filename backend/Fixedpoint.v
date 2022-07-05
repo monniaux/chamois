@@ -80,24 +80,7 @@ Module Solver (NS: Kildall.NODE_SET) (L: SEMILATTICE).
     apply NodeMap.gso.
     congruence.
   Qed.
-  
-  Lemma update_once_unstable_back:
-    forall s n' n update
-           (UNSTABLE : NS.In n' (update_once s n update).(state_unstable)),
-      (n'=n /\ increase (NodeMap.get n s.(state_map)) update) \/
-        (NS.In n' s.(state_unstable)).
-  Proof.
-    unfold update_once, increase, increase_b.
-    intros.
-    destruct L.beq eqn:EQ; cbn in *.
-    { auto. }
-    rewrite NS.add_spec in UNSTABLE.
-    destruct UNSTABLE as [LEFT | RIGHT].
-    { left. auto.
-    }
-    right. auto.
-  Qed.
-      
+        
   Definition update_multiple (s0 : state)
              (updates : list (node * L.t)%type): state :=
     List.fold_left (fun s (update : (node * L.t)%type)  =>
@@ -177,31 +160,6 @@ Module Solver (NS: Kildall.NODE_SET) (L: SEMILATTICE).
     clear EQ_CORRECT.
     exfalso.
     discriminate.
-  Qed.
-    
-  Lemma update_multiple_unstable_back:
-    forall updates n s
-           (UNSTABLE : NS.In n (update_multiple s updates).(state_unstable)),
-      (exists update, In (n, update) updates)  \/
-        (NS.In n s.(state_unstable)).
-  Proof.
-    induction updates; intros.
-    { auto. }
-    simpl update_multiple in UNSTABLE.
-    destruct a as [n' update'].
-    cbn.
-    destruct (IHupdates _ _ UNSTABLE) as [[update LEFT] | RIGHT].
-    { left.
-      exists update.
-      auto.
-    }
-    destruct (update_once_unstable_back _ _ _ _ RIGHT) as [[ EQ LEFT'] | RIGHT'].
-    { subst n'.
-      left.
-      exists update'.
-      auto.
-    }
-    auto.
   Qed.
   
   Lemma update_multiple_map_stable_remains:
