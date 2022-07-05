@@ -49,7 +49,7 @@ Module Solver (NS: Kildall.NODE_SET) (L: SEMILATTICE).
     negb (L.beq a (L.lub a b)).
 
   Definition increase a b := increase_b a b = true.
-    
+
   Lemma update_once_unstable_insert:
     forall s n update
            (UNSTABLE : increase (NodeMap.get n s.(state_map)) update),
@@ -260,9 +260,21 @@ Module Solver (NS: Kildall.NODE_SET) (L: SEMILATTICE).
     Definition stabilized_node (s : state) (n : node) :=
       forall (n' : node) (v' : L.t)
         (IN_UPDATE : In (n', v') (f n (NodeMap.get n s.(state_map))))
-        (INCREASE : increase (NodeMap.get n' s.(state_map)) v'),
+        (INCREASE : ~L.ge (NodeMap.get n' s.(state_map)) v'),
       NS.In n (s.(state_unstable)).
 
+    Lemma Nge_lub: forall a b c
+        (NGE : ~ L.ge (L.lub a b) c),
+        ~ L.ge a c.
+    Proof.
+      intros.
+      intro GE.
+      apply NGE.
+      apply L.ge_trans with (y := a).
+      - apply L.ge_lub_left.
+      - assumption.
+    Qed.
+    
     Lemma update_once_stabilized_insert:
       forall s n nu update
         (STABLE : stabilized_node s n),
@@ -288,11 +300,12 @@ Module Solver (NS: Kildall.NODE_SET) (L: SEMILATTICE).
       { subst nu.
         rewrite NodeMap.gss in INCREASE.
         apply (STABLE _ _ IN_UPDATE).
-        admit. 
+        eapply Nge_lub.
+        eassumption.
       }
       rewrite NodeMap.gso in INCREASE by congruence.
       eauto.
-    Admitted.
+    Qed.
 
     Lemma update_multiple_stabilized_insert:
       forall updates s n
@@ -351,10 +364,12 @@ Module Solver (NS: Kildall.NODE_SET) (L: SEMILATTICE).
       pose proof (NS.pick_none (state_unstable s)) as NONE.
       destruct NS.pick as [[n update] | ].
       { intro. discriminate. }
-      intro.
+      intros.
       unfold is_stable, stability_invariant, stabilized_node, increase, increase_b in *.
       intros.
-      pose proof (INVARIANT _ _ _ IN_UPDATE) as INCR.
+      destruct (classic (L.ge (state_map s) !! n' v')) as [GE | NGE].
+      assumption.
+      pose proof (INVARIANT _ _ _ IN_UPDATE NGE) as INCR.
       pose proof (L.beq_correct (state_map s) !! n' (L.lub (state_map s) !! n' v')) as EQ_CORRECT.
       destruct L.beq; cycle 1.
       { exfalso.
