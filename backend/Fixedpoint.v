@@ -522,7 +522,9 @@ Module Solver (NS: Kildall.NODE_SET) (L: SEMILATTICE).
 
       destruct (peq picked_node n) as [EQ | NEQ].
       { subst picked_node.
-        admit.
+        replace (state_map s)
+          with (state_map  {| state_map := state_map s; state_unstable := after_picking |}) by reflexivity.
+        apply stabilize_node.
       }
 
       assert (NS.In n (state_unstable s) <->
@@ -537,76 +539,7 @@ Module Solver (NS: Kildall.NODE_SET) (L: SEMILATTICE).
       intros.
       rewrite <- EQV.
       eapply INVARIANT; eassumption.
-    Admitted.
-
-    (*
-      apply 
-      
-      destruct (classic (NS.In n after_picking)) as [IN_AFTER_PICKING | NOT_IN_AFTER_PICKING].
-      { apply update_multiple_unstable_remains.
-        assumption. }
-      
-      destruct (classic (NS.In n
-    (state_unstable
-       (update_multiple
-          {| state_map := state_map s; state_unstable := after_picking |}
-          (f picked_node (state_map s) !! picked_node))))) as [IN_final | NOT_IN_final].
-      assumption.
-      rewrite update_multiple_map_stable_remains in IN_UPDATE by assumption.
-      cbn in IN_UPDATE.
-
-      destruct (classic (increase (state_map s) !! n' v')) as [INC | NOT_INC].
-      { pose proof (INVARIANT _ _ _ IN_UPDATE INC) as UNSTABLE.
-        destruct (peq n picked_node) as [EQ_picked | NEQ_picked].
-        { admit. }
-        rewrite (PICKED n) in UNSTABLE.
-        destruct UNSTABLE as [ UNS | IN_after_picking].
-        congruence.
-        apply update_multiple_unstable_remains.
-        assumption.
-      }
-
-      rewrite update_multiple_map_stable_remains in INCREASE; cycle 1.
-      { intro UNS'.
-      
-      pose proof (PICKED n) as PICKED_n.
-      assert (n = picked_node \/ ~NS.In n (state_unstable s)) as REMOVAL_CASES.
-      { destruct (classic (NS.In n (state_unstable s))) as [IN_START | OUT_START].
-        2: auto; fail.
-        left.
-        rewrite PICKED_n in IN_START.
-        destruct IN_START.
-        congruence.
-        contradiction.
-      }
-      
-      destruct REMOVAL_CASES as [REMOVED | NOT_REMOVED].
-      { subst n.
-        destruct (classic (NS.In picked_node
-    (state_unstable
-       (update_multiple
-          {| state_map := state_map s; state_unstable := after_picking |}
-          (f picked_node (state_map s) !! picked_node))))) as [IN_final | NOT_IN_final].
-        assumption.
-        rewrite update_multiple_map_stable_remains in IN_UPDATE by assumption.
-        cbn in IN_UPDATE.
-        exfalso.
-        
-        apply update_multiple_unstable_insert with (update := v').
-        
-        
-        pose proof (INVARIANT _ _ _ IN_UPDATE).
-        
-      
-
-        { auto. }
-        rewrite PICKED in OUT_START.
-        exfalso.
-        apply OUT_START.
-        
-        pose proof (PICKED n) as EQV.
-        
-    Admitted. *)
+    Qed.
 
     Definition step_ret :=
       fun s =>
