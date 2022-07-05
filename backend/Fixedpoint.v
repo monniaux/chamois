@@ -265,13 +265,13 @@ Module Solver (NS: Kildall.NODE_SET) (L: SEMILATTICE).
       NS.In n (s.(state_unstable)).
 
     Lemma update_once_stabilized_insert:
-      forall s n update
+      forall s n nu update
         (STABLE : stabilized_node s n),
-        stabilized_node (update_once s n update) n.
+        stabilized_node (update_once s nu update) n.
     Proof.
       unfold stabilized_node, update_once, map_update.
       intros.
-      pose proof (L.beq_correct (state_map s) !! n (L.lub (state_map s) !! n update)) as EQZ.
+      pose proof (L.beq_correct (state_map s) !! nu (L.lub (state_map s) !! nu update)) as EQZ.
       destruct L.beq; cbn in *.
       { pose proof (EQZ eq_refl) as EQ. 
         clear EQZ.
@@ -279,9 +279,35 @@ Module Solver (NS: Kildall.NODE_SET) (L: SEMILATTICE).
       }
       clear EQZ.
       apply NS.add_spec.
-      auto.
+      destruct (peq nu n) as [ EQ | nu_NEQ_n].
+      { subst nu.
+        auto.
+      }
+      right.
+      rewrite NodeMap.gso in IN_UPDATE by congruence.
+      destruct (peq nu n') as [ nu_EQ_n' | nu_NEQ_n' ].
+      { subst nu.
+        rewrite NodeMap.gss in INCREASE.
+        apply (STABLE _ _ IN_UPDATE).
+        admit. 
+      }
+      rewrite NodeMap.gso in INCREASE by congruence.
+      eauto.
+    Admitted.
+
+    Lemma update_multiple_stabilized_insert:
+      forall updates s n
+        (STABLE : stabilized_node s n),
+        stabilized_node (update_multiple s updates) n.
+    Proof.
+      induction updates; simpl update_multiple; intros.
+      assumption.
+      destruct a as [nu update].
+      apply IHupdates.
+      apply update_once_stabilized_insert.
+      assumption.
     Qed.
-       
+    
     Definition stability_invariant (s : state) :=
       forall n, (stabilized_node s n).
 
