@@ -275,7 +275,7 @@ Module Solver (NS: Kildall.NODE_SET) (L: SEMILATTICE).
       - assumption.
     Qed.
     
-    Lemma update_once_stabilized_insert:
+    Lemma update_once_stabilized_remains:
       forall s n nu update
         (STABLE : stabilized_node s n),
         stabilized_node (update_once s nu update) n.
@@ -307,7 +307,7 @@ Module Solver (NS: Kildall.NODE_SET) (L: SEMILATTICE).
       eauto.
     Qed.
 
-    Lemma update_multiple_stabilized_insert:
+    Lemma update_multiple_stabilized_remains:
       forall updates s n
         (STABLE : stabilized_node s n),
         stabilized_node (update_multiple s updates) n.
@@ -316,7 +316,7 @@ Module Solver (NS: Kildall.NODE_SET) (L: SEMILATTICE).
       assumption.
       destruct a as [nu update].
       apply IHupdates.
-      apply update_once_stabilized_insert.
+      apply update_once_stabilized_remains.
       assumption.
     Qed.
     
@@ -388,9 +388,6 @@ Module Solver (NS: Kildall.NODE_SET) (L: SEMILATTICE).
                    (STEP : (step s) = (Some s')),
                    (stability_invariant s').
     Proof.
-    Admitted.
-
-    (*
       unfold step, stability_invariant.
       intros.
       
@@ -403,6 +400,10 @@ Module Solver (NS: Kildall.NODE_SET) (L: SEMILATTICE).
       clear PICK_SOME.
       
       inv STEP.
+    Admitted.
+
+    (*
+      apply 
       
       destruct (classic (NS.In n after_picking)) as [IN_AFTER_PICKING | NOT_IN_AFTER_PICKING].
       { apply update_multiple_unstable_remains.
