@@ -247,10 +247,10 @@ Module Solver (NS: Kildall.NODE_SET) (L: SEMILATTICE).
         In (n', v') (f n L.bot) -> increase L.bot v'. *)
 
     Definition stability_invariant (s : state) :=
-      forall (n n': node) (v' : L.t),
-        In (n', v') (f n (NodeMap.get n s.(state_map)))
-        -> increase (NodeMap.get n' s.(state_map)) v'
-        -> NS.In n' (s.(state_unstable)).
+      forall (n n': node) (v' : L.t)
+        (IN_UPDATE : In (n', v') (f n (NodeMap.get n s.(state_map))))
+        (INCREASE : increase (NodeMap.get n' s.(state_map)) v'),
+        NS.In n (s.(state_unstable)).
     
     Definition step (s : state) : option state :=
       match NS.pick (state_unstable s) with
@@ -261,6 +261,38 @@ Module Solver (NS: Kildall.NODE_SET) (L: SEMILATTICE).
                                 (f node (NodeMap.get node s.(state_map))))
       end.
 
+    Definition is_stable (m : NodeMap.t L.t) :=
+      forall (n n': node) (v' : L.t)
+        (IN_UPDATE : In (n', v') (f n (NodeMap.get n m))),
+        L.ge (NodeMap.get n' m) v'.
+
+    Lemma step_end : forall s
+        (INVARIANT : stability_invariant s)
+        (END : (step s) = None),
+        is_stable (s.(state_map)).
+    Proof.
+      unfold step.
+      intro.
+      pose proof (NS.pick_none (state_unstable s)) as NONE.
+      destruct NS.pick as [[n update] | ].
+      { intro. discriminate. }
+      intro.
+      unfold is_stable, stability_invariant, increase in *.
+      intros.
+      pose proof (INVARIANT _ _ _ IN_UPDATE) as INCR.
+      pose proof (L.beq_correct (state_map s) !! n' (L.lub (state_map s) !! n' v')) as EQ_CORRECT.
+      destruct L.beq; cycle 1.
+      { exfalso.
+        apply (NONE n eq_refl).
+        auto.
+      }
+      apply L.ge_trans with (y :=  (L.lub (state_map s) !! n' v')).
+      { apply L.ge_refl.
+        auto.
+      }
+      apply L.ge_lub_right.
+    Qed.      
+
     Lemma step_invariant:
       forall s s' (INVARIANT : (stability_invariant s))
                    (STEP : (step s) = (Some s')),
@@ -268,6 +300,7 @@ Module Solver (NS: Kildall.NODE_SET) (L: SEMILATTICE).
     Proof.
       unfold step, stability_invariant.
       intros.
+      
       (* pose proof (NS.pick_none (state_unstable s)) as PICK_NONE. *)
       pose proof (NS.pick_some (state_unstable s)) as PICK_SOME.
       destruct (NS.pick (state_unstable s)).
@@ -278,47 +311,7 @@ Module Solver (NS: Kildall.NODE_SET) (L: SEMILATTICE).
       
       inv STEP.
 
-      destruct (classic (NS.In n' unstable')) as [IN' | NOT_IN'].
-      { apply update_multiple_unstable_remains.
-        exact IN'.
-      }
-
-      destruct (classic (NS.In n'
-       (state_unstable
-       (update_multiple
-          {| state_map := state_map s; state_unstable := unstable' |}
-          (f node (state_map s) !! node))))) as [IN'' | NOT_IN''].
-      assumption.
-
-      rewrite update_multiple_map_stable_remains in H0 by assumption.
-      cbn in H0.
-     
-      rewrite update_multiple_map_stable_remains in H; cycle 1.
-      { intro IN_n.
-      apply update_multiple_unstable_insert with (update := v').
-      
-      destruct (peq node n').
-      { subst node.
-        admit.
-      }
-      assert (~ (NS.In n' (state_unstable s))) as NOT_IN.
-      { tauto.
-      }
-      exfalso.
-      apply NOT_IN.
-      apply INVARIANT.
-      
-      destruct (classic (NS.In n' (state_unstable s))) as [IN | NOT_IN].
-      { apply PICKED in IN.
-        destruct IN.
-        2: exfalso; auto; fail.
-        subst node.
-        apply update_multiple_unstable_insert with (update := v').
-      
-      
-    Admitted.
-    *)      
-
+        
     Definition next_fixpoint :=
       PrimIter.iterate state state
         (fun s => match step s with
