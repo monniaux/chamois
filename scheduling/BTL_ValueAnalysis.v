@@ -404,5 +404,9 @@ Definition transfer (rm: romem) (co : code) (n : positive) (va : VA.t) :
 Definition va_top := VA.State AE.top mtop.
 
 Definition analyze (rm : romem) (f : function) :=
-  DS.solution_opt (transfer rm f.(fn_code))
-                  ((f.(fn_entrypoint), va_top)::nil).
+  match
+    DS.solution_opt (transfer rm f.(fn_code))
+                    ((f.(fn_entrypoint), va_top)::nil) with
+  | Some solution => solution
+  | None => PMap.init va_top
+  end.
