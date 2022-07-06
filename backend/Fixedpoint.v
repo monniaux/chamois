@@ -433,6 +433,8 @@ Module Solver (NS: Kildall.NODE_SET) (L: SEMILATTICE).
           P v ->
           In (n', v') (f n v) ->
           P v'.
+      Hypothesis P_initial : forall n v,
+          In (n, v) initial -> P v.
 
       Definition P_state s :=
         forall n, P (PMap.get n s.(state_map)).
@@ -515,6 +517,31 @@ Module Solver (NS: Kildall.NODE_SET) (L: SEMILATTICE).
         pose proof (step_P a) as STEP.
         destruct step; auto.
       Qed.
+
+    Lemma initialize_P:
+      P_state (initialize initial).
+    Proof.
+      unfold initialize.
+      apply update_multiple_P.
+      { unfold P_state.
+        cbn.
+        intro.
+        rewrite NodeMap.gi.
+        apply P_bot.
+      }
+      assumption.
+    Qed.
+      
+    Lemma solution_P : forall solution,
+        solution_opt = Some solution ->
+        forall n, P (PMap.get n solution).
+    Proof.
+      unfold solution_opt.
+      intros.
+      apply next_fixpoint_P with (s := initialize initial).
+      apply initialize_P.
+      assumption.
+    Qed.
     End INVARIANT.
   End STEP.
 End Solver.
