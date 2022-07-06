@@ -52,7 +52,7 @@ let print_problem channel problem =
        (Array.iter (fun b -> Printf.fprintf channel " %d" b) v);
        output_string channel ";\n") problem.instruction_usages);
   List.iter (fun instr ->
-      Printf.printf "t%d - t%d >= %d;\n"
+      Printf.fprintf channel "t%d - t%d >= %d;\n"
         instr.instr_to instr.instr_from instr.latency)
     problem.latency_constraints;;
 
@@ -951,6 +951,24 @@ let recompute_makespan problem solution =
     ) problem.latency_constraints;
   !ms;;
  *)
+    
+let recompute_makespan problem solution =
+  let predecessors = get_predecessors problem
+  and nr_instructions = Array.length solution - 1 in
+  try
+    let final_time = ref (-1) in
+    for i=0 to nr_instructions-1
+    do
+      (if solution.(i) < 0 then raise Exit);
+      (if !final_time < solution.(i)+1 then final_time := solution.(i)+1)
+    done;
+    List.iter (fun (i, latency) ->
+        let target_time = latency + solution.(i) in
+        if target_time > !final_time
+        then final_time := target_time
+      ) predecessors.(nr_instructions);
+    Some !final_time
+  with Exit -> None
 
 let schedule_reversed (scheduler : problem -> solution option)
     (problem : problem) =

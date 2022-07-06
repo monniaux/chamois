@@ -314,7 +314,7 @@ let define_problem (opweights : opweights) (live_entry_regs : Regset.t)
     resource_bounds = opweights.pipelined_resource_bounds;
     live_regs_entry = live_entry_regs;
     typing;
-    reference_counting = Some reference_counting;
+    reference_counting = reference_counting;
     instruction_usages =
       Array.map (resources_of_instruction opweights) (Array.map fst seqa);
     latency_constraints = simple_deps;
@@ -364,7 +364,7 @@ let schedule_sequence seqa btl (live_regs_entry : Registers.Regset.t)
       if !Clflags.option_debug_compcert > 6 then
         Printf.printf "prepass scheduling length = %d\n" nr_instructions;
       let problem =
-        define_problem opweights live_regs_entry typing reference seqa btl ifliftopt
+        define_problem opweights live_regs_entry typing (Some reference) seqa btl ifliftopt
       in
       if !Clflags.option_debug_compcert > 7 then (
         print_sequence stdout seqa;
@@ -386,3 +386,21 @@ let schedule_sequence seqa btl (live_regs_entry : Registers.Regset.t)
   with Failure s ->
     Printf.printf "failure in prepass scheduling: %s\n" s;
     None
+
+let compute_greedy_makespan seqa btl =
+  if Array.length seqa > 0 then (
+    let opweights = OpWeights.get_opweights () in
+    let problem = define_problem opweights Regset.empty (fun _ -> AST.coq_Tptr) None seqa btl Default in
+    match greedy_scheduler problem with
+    | Some solution -> (
+        let positions = Array.init (Array.length seqa) (fun i -> i) in
+        Array.sort
+          (fun i j ->
+            let si = solution.(i) and sj = solution.(j) in
+            if si < sj then -1 else if si > sj then 1 else i - j)
+          positions;
+        match (recompute_makespan problem solution) with
+        | Some ms -> ms
+        | None -> failwith "compute_makespan: recompute_makespan failed")
+  | None -> failwith "compute_makespan: greedy scheduler failed") else 0
+

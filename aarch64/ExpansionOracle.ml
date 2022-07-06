@@ -10,4 +10,4 @@
 (*                                                             *)
 (* *************************************************************)
 
-let expanse n ibf btl = btl
+let expanse btl fi n ibf = btl
