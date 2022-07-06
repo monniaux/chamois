@@ -212,9 +212,8 @@ let get_succ_repr (s: state) pc =
 let init_succm s eqc =
   let succm = Hashtbl.create ((List.length eqc.others)+1) in  
   let succ_rep = get_succ_repr s eqc.rep in
-  (match List.find_opt (fun e -> e = eqc.rep) succ_rep with
-  | Some _ -> ()
-  | None -> Hashtbl.add succm succ_rep eqc);
+  if List.exists (fun e -> e <> eqc.rep) succ_rep then
+   Hashtbl.add succm succ_rep eqc;
   succm
 
 let get_pred (s: state) eqc =  
