@@ -1,3 +1,9 @@
+(**
+Fixed point analysis solver with different successor values for each successor node
+
+David Monniaux, 2022, CNRS / VERIMAG
+ **)
+
 Require Import Maps.
 Require Import Lattice.
 Require Import Coqlib.
