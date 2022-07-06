@@ -12,6 +12,7 @@ Require Import Compopts AST Linking.
 Require Import Values Memory Globalenvs Builtins Events.
 Require Import Registers Op BTL.
 Require Import ValueDomain ValueAOp Liveness.
+Require List.
 Require ValueAnalysis.
 (** * The dataflow analysis *)
 
@@ -319,3 +320,49 @@ Definition transfer_block (rm: romem) (ib : iblock) (ae: aenv) (am: amem):
           | None => nil
           end))
     (transfer_iblock rm ib ae am).
+
+Fixpoint flatten_outcomes_rec
+           { T : Type} (t : binary_tree (list T)) (already : list T) : list T :=
+  match t with
+  | binary_tree_leaf l => List.rev_append l already
+  | binary_tree_split l r =>
+      flatten_outcomes_rec l (flatten_outcomes_rec r already)
+  end.
+
+Lemma In_rev_append:
+  forall {T} l1 l2 x, In (x : T) (List.rev_append l1 l2) <-> In x l1 \/ In x l2.
+Proof.
+  induction l1; intros; cbn.
+  tauto.
+  split; intro IN.
+  { apply IHl1 in IN.
+    cbn in IN.
+    tauto.
+  }
+  pose proof (IHl1 (a :: l2) x) as Z.
+  cbn in Z.
+  tauto.
+Qed.
+
+Fixpoint binary_tree_exists { T : Type} (P : T -> Prop)
+         (t : binary_tree T) :=
+  match t with
+  | binary_tree_leaf l => P l
+  | binary_tree_split l r =>
+      binary_tree_exists P l \/ binary_tree_exists P r
+  end.
+
+Lemma In_binary_tree_flatten_outcomes_rec :
+  forall { T : Type }  (P : T -> Prop)
+         (t : binary_tree (list T))
+         (already : list T)
+         (x : T),
+      In x (flatten_outcomes_rec t already) <->
+         binary_tree_exists (In x) t \/ In x already.
+Proof.
+  induction t; cbn; intros.
+  { apply In_rev_append. }
+  rewrite IHt1.
+  rewrite IHt2.
+  tauto.
+Qed.
