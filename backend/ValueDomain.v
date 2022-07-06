@@ -356,6 +356,18 @@ Proof.
   - destruct ident_eq; subst; cbn; try congruence; constructor.
 Qed.
 
+Lemma pmatch_glb:
+  forall b ofs p1 p2
+    (MATCH1 : pmatch b ofs p1)
+    (MATCH2 : pmatch b ofs p2),
+    pmatch b ofs (pglb p1 p2).
+Proof.
+  intros.
+  inv MATCH1; inv MATCH2; cbn.
+  all: try (try destruct ident_eq ; try destruct Ptrofs.eq_dec; cbn; subst; try congruence; constructor; auto).
+  all: econstructor; eassumption.
+Qed.
+
 Definition pincl (p q: aptr) : bool :=
   match p, q with
   | Pbot, _ => true
