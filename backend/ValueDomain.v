@@ -1192,6 +1192,71 @@ Proof.
 - constructor; auto. rewrite is_sgn_sign_ext; auto.
 Qed.
 
+(** Greatest lower bound *)
+(*
+  | vmatch_Uns: forall p i n, 0 <= n -> is_uns n i -> vmatch (Vint i) (Uns p n)
+  | vmatch_Uns_undef: forall p n, vmatch Vundef (Uns p n)
+  | vmatch_Sgn: forall p i n, 0 < n -> is_sgn n i -> vmatch (Vint i) (Sgn p n)
+  | vmatch_Sgn_undef: forall p n, vmatch Vundef (Sgn p n)
+
+Lemma is_uns_usize:
+  forall i, is_uns (usize i) i.
+
+Lemma is_sgn_ssize:
+  forall i, is_sgn (ssize i) i.
+ *)
+Definition vglb (v w: aval) : aval :=
+  match v, w with
+  | I i1, I i2 =>
+      if Int.eq_dec i1 i2 then v else Vbot
+  | (Uns p1 n1), (Uns p2 n2) =>
+      Uns (pglb p1 p2) (Z.min n1 n2)
+  | (Sgn p1 n1), (Sgn p2 n2) =>
+      Sgn (pglb p1 p2) (Z.min n1 n2)
+  | (Uns p1 n1), (I i2) | (I i2), (Uns p1 n1) =>
+      if Z_le_gt_dec (usize i2) n1
+      then I i2
+      else Vbot
+  | (Sgn p1 n1), (I i2) | (I i2), (Sgn p1 n1) =>
+      if Z_le_gt_dec (ssize i2) n1
+      then I i2
+      else Vbot
+  | F f1, F f2 =>
+      if Float.eq_dec f1 f2 then v else Vbot
+  | FS f1, FS f2 =>
+      if Float32.eq_dec f1 f2 then v else Vbot
+  | L i1, L i2 =>
+      if Int64.eq_dec i1 i2 then v else Vbot
+  | (Ifptr p1), (Uns p2 n2) => Uns (pglb p1 p2) n2 
+  | (Uns p1 n1), (Ifptr p2) => Uns (pglb p1 p2) n1
+  | (Ifptr p1), (Sgn p2 n2) => Sgn (pglb p1 p2) n2 
+  | (Sgn p1 n1), (Ifptr p2) => Sgn (pglb p1 p2) n1
+  | (Ptr p1 | Ifptr p1), Ptr p2 => Ptr(pglb p1 p2)
+  | Ptr p1, Ifptr p2 => Ptr(pglb p1 p2)
+  | Ifptr p1, Ifptr p2 => Ifptr(pglb p1 p2)
+  | _, _ => Vbot
+  end.
+
+Lemma vge_glb_l:
+  forall v w, vge v (vglb v w).
+Proof.
+  destruct v eqn:EQv;
+  destruct w eqn:EQw; cbn;
+  try (destruct Int.eq_dec);
+  try (destruct Int64.eq_dec);  
+  try (destruct Float.eq_dec);
+  try (destruct Float32.eq_dec);
+  try (destruct Z_le_gt_dec);  
+  try constructor; try lia;
+  auto using pge_refl, pge_glb_l.
+  - pose proof (usize_pos n0). lia.
+  - pose proof (is_uns_usize n0).
+    eapply is_uns_mon; eassumption.
+  - pose proof (ssize_pos n0). lia.
+  - pose proof (is_sgn_ssize n0).
+    eapply is_sgn_mon; eassumption.
+Qed.
+
 (** Loading constants *)
 Definition genv_match {genF genV: Type} (ge: Genv.t genF genV) : Prop :=
   (forall id b, Genv.find_symbol ge id = Some b <-> bc b = BCglob id)
