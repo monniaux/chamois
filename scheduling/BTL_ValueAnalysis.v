@@ -1,0 +1,412 @@
+(* *********************************************************************)
+(*                                                                     *)
+(*              The Compcert verified compiler                         *)
+(*                                                                     *)
+(*              David Monniaux, CNRS, VERIMAG                          *)
+(*                                                                     *)
+(* *********************************************************************)
+
+Require Import FunInd.
+Require Import Coqlib Maps Integers Floats Lattice Kildall.
+Require Import Compopts AST Linking.
+Require Import Values Memory Globalenvs Builtins Events.
+Require Import Registers Op BTL.
+Require Import ValueDomain ValueAOp Liveness.
+Require List.
+Require ValueAnalysis.
+Require MultiFixpoint.
+Require Kildall.
+
+Module DS := MultiFixpoint.Solver(Kildall.NodeSetForward)(VA).
+(** * The dataflow analysis *)
+
+Definition areg := ValueAnalysis.areg.
+
+Definition aregs := ValueAnalysis.aregs.
+
+(** Analysis of function calls.  We treat specially the case where
+  neither the arguments nor the global variables point within the
+  stack frame of the current function.  In this case, no pointer
+  within the stack frame escapes during the call. *)
+
+Definition mafter_public_call := ValueAnalysis.mafter_public_call.
+
+Definition mafter_private_call := ValueAnalysis.mafter_private_call.
+
+Definition analyze_call := ValueAnalysis.analyze_call.
+
+Definition transfer_call := ValueAnalysis.transfer_call.
+
+Definition abuiltin_arg := ValueAnalysis.abuiltin_arg.
+
+Definition set_builtin_res := ValueAnalysis.set_builtin_res.
+
+Definition transfer_builtin_default := ValueAnalysis.transfer_builtin_default.
+
+Definition eval_static_builtin_function := ValueAnalysis.eval_static_builtin_function.
+
+Definition transfer_builtin := ValueAnalysis.transfer_builtin.
+
+Inductive binary_tree (A : Type) :=
+| binary_tree_leaf : A -> binary_tree A
+| binary_tree_split : binary_tree A -> binary_tree A -> binary_tree A.
+Arguments binary_tree_leaf {A}.
+Arguments binary_tree_split {A}.
+
+Fixpoint binary_tree_fold {A B : Type} (f : A -> B -> B)
+         (tr : binary_tree A) (b0 : B) :=
+  match tr with
+  | binary_tree_leaf a => f a b0
+  | binary_tree_split l r =>
+      binary_tree_fold f l (binary_tree_fold f r b0)
+  end.
+
+Fixpoint apply_at_leaves {A B : Type} (f : A -> binary_tree B)
+         (tree : binary_tree A) :=
+  match tree with
+  | binary_tree_leaf a => f a
+  | binary_tree_split l r =>
+    binary_tree_split (apply_at_leaves f l) (apply_at_leaves f r)
+  end.
+
+Fixpoint match_tree {A : Type} (f : A -> Prop) (tr : binary_tree A) :=
+  match tr with
+  | binary_tree_leaf l => f l
+  | binary_tree_split l r =>
+      match_tree f l \/ match_tree f r
+  end.
+
+Definition outcome :=  (VA.t * (option final))%type.
+Definition outcomes := binary_tree outcome.
+
+Definition apply_on_outcomes (f : aenv -> amem -> outcomes):=
+  apply_at_leaves
+  (fun (oc : outcome) =>
+     let (s, final) := oc in
+     match s with
+     | VA.Bot => binary_tree_leaf oc
+     | VA.State ae am =>
+         match final with
+         | Some _ => binary_tree_leaf oc
+         | None => f ae am
+         end
+     end).
+
+Fixpoint transfer_iblock (rm: romem) (ib : iblock) (ae: aenv) (am: amem) :
+  outcomes :=
+  match ib with
+  | BF fi iinfo => binary_tree_leaf ((VA.State ae am), (Some fi))
+  | Bnop iinfo => binary_tree_leaf ((VA.State ae am), None)
+  | Bop op args res iinfo =>
+      let a := eval_static_operation op (aregs ae args) in
+      binary_tree_leaf ((VA.State (AE.set res a ae) am), None)
+  | Bload TRAP chunk addr args dst iinfo =>
+      let a := loadv chunk rm am
+                     (eval_static_addressing addr (aregs ae args)) in
+      binary_tree_leaf ((VA.State (AE.set dst a ae) am), None)
+  | Bload NOTRAP chunk addr args dst iinfo =>
+      binary_tree_leaf ((VA.State (AE.set dst Vtop ae) am), None)
+  | Bstore chunk addr args src iinfo =>
+      let am' := storev chunk am
+                        (eval_static_addressing addr (aregs ae args))
+                        (areg ae src) in
+      binary_tree_leaf ((VA.State ae am'), None)
+  | Bseq b1 b2 =>
+      apply_on_outcomes (transfer_iblock rm b2)
+                        (transfer_iblock rm b1 ae am)
+  | Bcond cond args ifso ifnot iinfo =>
+      match eval_static_condition cond (aregs ae args) with
+      | Bnone => binary_tree_leaf (VA.Bot, None)
+      | (Just b | Maybe b) =>
+          transfer_iblock rm (if b then ifso else ifnot) ae am
+      | Btop =>
+          binary_tree_split
+            (transfer_iblock rm ifso ae am)
+            (transfer_iblock rm ifnot ae am)
+      end
+  end.
+
+Lemma romatch_storev
+     : forall (bc : block_classification) (chunk : memory_chunk) 
+         (m : mem) (ptr v : val) 
+         (m' : mem) (rm : romem),
+       Mem.storev chunk m ptr v = Some m' ->
+       romatch bc m rm -> romatch bc m' rm.
+Proof.
+  intros.
+  unfold Mem.storev in *.
+  destruct ptr; try discriminate.
+  eapply romatch_store; eauto.
+Qed.
+
+Hint Resolve romatch_storev : va.
+
+Section SOUNDNESS.
+Variable bc: block_classification.
+Variable ge: genv.
+Variable GENV : genv_match bc ge.
+Variable sp: block.
+Hypothesis STACK: bc sp = BCstack.
+
+Definition match_outcomes bc e m (ofi : option final) :=
+  match_tree
+    (fun l =>
+       match l with
+       | ((VA.State ae am), ofi') =>
+           ematch bc e ae /\
+             mmatch bc m am /\
+             ofi = ofi'
+       | (VA.Bot, _) => False
+       end).
+
+Lemma match_apply_on_outcomes1 : forall
+    bc oc1 f2 e1 m1 fi1
+    (MATCH1 : match_outcomes bc e1 m1 (Some fi1) oc1),
+    match_outcomes bc e1 m1 (Some fi1) (apply_on_outcomes f2 oc1).
+Proof.
+  induction oc1; cbn; intros.
+  - destruct a as (s1, ofi1).
+    destruct s1 as [ | ae1 am1].
+    contradiction.
+    destruct MATCH1 as (EMATCH1 & MMATCH1 & OFI1).
+    subst ofi1.
+    cbn. auto.
+  - destruct MATCH1 as [MATCH1_LEFT | MATCH1_RIGHT].
+    + left. apply IHoc1_1 with (e1 := e1) (m1 := m1); auto.
+    + right. apply IHoc1_2 with (e1 := e1) (m1 := m1); auto.
+Qed.
+
+Lemma match_apply_on_outcomes2 : forall
+    bc oc1 f2 e1 m1 e2 m2 ofi2
+    (MATCH1 : match_outcomes bc e1 m1 None oc1)
+    (MATCH2 :
+      forall ae1 am1,
+        ematch bc e1 ae1 -> mmatch bc m1 am1 ->
+      match_outcomes bc e2 m2 ofi2 (f2 ae1 am1)),                    
+    match_outcomes bc e2 m2 ofi2 (apply_on_outcomes f2 oc1).
+Proof.
+  induction oc1; cbn; intros.
+  - destruct a as (s1, ofi1).
+    destruct s1 as [ | ae1 am1].
+    contradiction.
+    destruct MATCH1 as (EMATCH1 & MMATCH1 & OFI1).
+    subst ofi1.
+    auto.
+  - destruct MATCH1 as [MATCH1_LEFT | MATCH1_RIGHT].
+    + left. apply IHoc1_1 with (e1 := e1) (m1 := m1); auto.
+    + right. apply IHoc1_2 with (e1 := e1) (m1 := m1); auto.
+Qed.
+
+Lemma iblock_step_romatch :
+  forall ib rm e m e' m' ofi
+    (ROMATCH : romatch bc m rm)
+    (STEP : iblock_istep ge (Vptr sp Ptrofs.zero) e m ib e' m' ofi),
+    romatch bc m' rm.
+Proof.
+  induction ib; cbn; intros; inv STEP; eauto with va.
+  destruct b; eauto with va.
+Qed.
+       
+Lemma transfer_iblock_correct :
+  forall ib rm ae am e m e' m' ofi
+    (EMATCH : ematch bc e ae)
+    (MMATCH : mmatch bc m am)
+    (ROMATCH : romatch bc m rm)
+    (STEP : iblock_istep ge  (Vptr sp Ptrofs.zero) e m ib e' m' ofi),
+    match_outcomes bc e' m' ofi (transfer_iblock rm ib ae am).
+Proof.
+  induction ib; cbn; intros; inv STEP.
+  - auto.
+  - auto.
+  - (* Bop *)
+    rename m' into m.
+    split. 2: auto; fail.
+    apply ematch_update; auto.
+    apply (eval_static_operation_sound bc ge GENV sp STACK op (e ## args) m v (aregs ae args));
+    eauto with va.
+  - (* Bload *)
+    destruct trap; cbn.
+    + split. 2: auto; fail.
+      rename m' into m.
+      inv LOAD.
+      apply ematch_update; auto.
+      eapply loadv_sound; try eassumption.
+      apply (eval_static_addressing_sound bc ge GENV sp STACK addr (e ## args));
+        eauto with va.
+    + split. 2: auto; fail.
+      rename m' into m.
+      inv LOAD.
+      * apply ematch_update; auto.
+        eapply vmatch_top.
+        eapply loadv_sound; try eassumption.
+        apply (eval_static_addressing_sound bc ge GENV sp STACK addr (e ## args));
+        eauto with va.
+      * apply ematch_update; auto.
+        constructor.
+  - (* Bstore *)
+    split. auto; fail.
+    split. 2: auto; fail.
+    rename e' into e.
+    eapply storev_sound; eauto.
+    apply (eval_static_addressing_sound bc ge GENV sp STACK addr (e ## args));
+      eauto with va. 
+
+  - (* Bseq: final on first part *)
+    apply match_apply_on_outcomes1.
+    apply IHib1 with (e := e) (m := m); auto.
+    
+  - (* Bseq *)
+    apply match_apply_on_outcomes2 with (e1 := rs1) (m1 := m1).
+    + apply IHib1 with (e := e) (m := m); auto.
+    + intros.
+      apply IHib2 with (e := rs1) (m := m1); auto.
+      eapply iblock_step_romatch; eassumption.
+  - (* Bcond *)
+    assert (list_forall2 (vmatch bc) e ## args (aregs ae args)) as ARGS by auto with va.
+    pose proof (eval_static_condition_sound bc cond (e ## args) m (aregs ae args) ARGS) as COND.
+    destruct (eval_static_condition cond (aregs ae args)); inv COND.
+    + congruence.
+    + replace b0 with b by congruence.
+      destruct b.
+      * apply IHib1 with (e := e) (m := m); auto.
+      * apply IHib2 with (e := e) (m := m); auto.
+    + congruence.
+    + replace b0 with b by congruence.
+      destruct b.
+      * apply IHib1 with (e := e) (m := m); auto.
+      * apply IHib2 with (e := e) (m := m); auto.
+    + cbn.
+      destruct b.
+      * left. apply IHib1 with (e := e) (m := m); auto.
+      * right. apply IHib2 with (e := e) (m := m); auto.
+Qed.
+      
+Definition final_outcome := (exit * VA.t)%type.
+
+Fixpoint mapi_rec (x : Z.t) {A B : Type} (f : Z.t -> A -> B) (l:list A) : list B :=
+    match l with
+      | nil => nil
+      | a :: t => (f x a) :: (mapi_rec (Z.succ x) f t)
+    end.
+
+Definition mapi := @mapi_rec 0%Z.
+Arguments mapi {A} {B}.
+
+Definition transfer_final (rm: romem) (fi : final) (ae: aenv) (am: amem)
+          : list final_outcome :=
+  match fi with
+  | Bgoto exit => (exit, VA.State ae am) :: nil
+  | Breturn arg => nil
+  | Bcall sig reg_ident args res exit =>
+      (exit, (ValueAnalysis.transfer_call ae am args res)) :: nil
+  | Btailcall sig reg_ident args => nil
+  | Bbuiltin ef args res exit =>
+      (exit, (ValueAnalysis.transfer_builtin ae am rm ef args res)) :: nil
+  | Bjumptable arg exits =>
+      mapi (fun i exit =>
+      (exit, VA.State (AE.set arg (I (Int.repr i)) ae) am)) exits
+  end.
+
+Definition final_outcomes := binary_tree (list final_outcome).
+
+Definition transfer_block (rm: romem) (ib : iblock) (ae: aenv) (am: amem):
+  final_outcomes :=
+  apply_at_leaves
+    (fun (oc : outcome) =>
+       let (s, ofi) := oc in
+       binary_tree_leaf
+         (match ofi with
+          | Some fi =>
+              match s with
+              | VA.Bot => nil
+              | VA.State ae am => transfer_final rm fi ae am
+              end
+          | None => nil
+          end))
+    (transfer_iblock rm ib ae am).
+
+Fixpoint flatten_outcomes_rec
+           { T : Type} (t : binary_tree (list T)) (already : list T) : list T :=
+  match t with
+  | binary_tree_leaf l => List.rev_append l already
+  | binary_tree_split l r =>
+      flatten_outcomes_rec l (flatten_outcomes_rec r already)
+  end.
+
+Lemma In_rev_append:
+  forall {T} l1 l2 x, In (x : T) (List.rev_append l1 l2) <-> In x l1 \/ In x l2.
+Proof.
+  induction l1; intros; cbn.
+  tauto.
+  split; intro IN.
+  { apply IHl1 in IN.
+    cbn in IN.
+    tauto.
+  }
+  pose proof (IHl1 (a :: l2) x) as Z.
+  cbn in Z.
+  tauto.
+Qed.
+
+Fixpoint binary_tree_exists { T : Type} (P : T -> Prop)
+         (t : binary_tree T) :=
+  match t with
+  | binary_tree_leaf l => P l
+  | binary_tree_split l r =>
+      binary_tree_exists P l \/ binary_tree_exists P r
+  end.
+
+Lemma In_binary_tree_flatten_outcomes_rec :
+  forall { T : Type } 
+         (t : binary_tree (list T))
+         (already : list T)
+         (x : T),
+      In x (flatten_outcomes_rec t already) <->
+         binary_tree_exists (In x) t \/ In x already.
+Proof.
+  induction t; cbn; intros.
+  { apply In_rev_append. }
+  rewrite IHt1.
+  rewrite IHt2.
+  tauto.
+Qed.
+
+Definition flatten_outcomes
+           { T : Type} (t : binary_tree (list T)) :=
+  flatten_outcomes_rec t nil.
+
+Lemma In_binary_tree_flatten_outcomes :
+  forall { T : Type }
+         (t : binary_tree (list T))
+         (x : T),
+      In x (flatten_outcomes t) <->
+         binary_tree_exists (In x) t.
+Proof.
+  intros.
+  unfold flatten_outcomes.
+  rewrite In_binary_tree_flatten_outcomes_rec.
+  cbn.
+  tauto.
+Qed.
+
+Definition transfer (rm: romem) (co : code) (n : positive) (va : VA.t) :
+  list (positive * VA.t)%type :=
+  match va with
+  | VA.Bot => nil
+  | VA.State ae am =>
+      match PTree.get n co with
+      | Some ibi =>
+          flatten_outcomes (transfer_block rm ibi.(entry) ae am)
+      | None => nil
+      end
+  end.
+
+Definition va_top := VA.State AE.top mtop.
+
+Definition analyze (rm : romem) (f : function) :=
+  match
+    DS.solution_opt (transfer rm f.(fn_code))
+                    ((f.(fn_entrypoint), va_top)::nil) with
+  | Some solution => solution
+  | None => PMap.init va_top
+  end.

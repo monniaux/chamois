@@ -134,7 +134,9 @@ Definition eval_static_operation (op: operation) (vl: list aval): aval :=
 Section SOUNDNESS.
 
 Variable bc: block_classification.
-Variable ge: genv.
+Variable genF genV: Type.  
+Variable ge: Genv.t genF genV.
+
 Hypothesis GENV: genv_match bc ge.
 Variable sp: block.
 Hypothesis STACK: bc sp = BCstack.
@@ -211,3 +213,5 @@ Qed.
 
 End SOUNDNESS.
 
+Arguments eval_static_operation_sound (bc) {genF genV}.
+Arguments eval_static_addressing_sound (bc) {genF genV}.

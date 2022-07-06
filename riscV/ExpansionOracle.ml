@@ -36,11 +36,9 @@ let rec list_to_iblock lib =
 (** Mini CSE (a dynamic numbering is applied during expansion. 
     The CSE algorithm is inspired by the "static" one used in backend/CSE.v *)
 
-
 (** Below are the types for rhs and equations *)
 
 type rhs = RHSop of operation * int list | RHSmove
-
 type seq = Seq of int * rhs
 
 (** This is a mini abstraction to have a simpler representation during expansion
@@ -300,29 +298,17 @@ let opimm64 vn a1 dest n optR op opimm =
       i2 :: l'
 
 let addimm32 vn a1 dest n optR = opimm32 vn a1 dest n optR Oadd Addiw
-
 let andimm32 vn a1 dest n = opimm32 vn a1 dest n None Oand Andiw
-
 let orimm32 vn a1 dest n = opimm32 vn a1 dest n None Oor Oriw
-
 let xorimm32 vn a1 dest n = opimm32 vn a1 dest n None Oxor Xoriw
-
 let sltimm32 vn a1 dest n = opimm32 vn a1 dest n None (OEsltw None) Sltiw
-
 let sltuimm32 vn a1 dest n = opimm32 vn a1 dest n None (OEsltuw None) Sltiuw
-
 let addimm64 vn a1 dest n optR = opimm64 vn a1 dest n optR Oaddl Addil
-
 let andimm64 vn a1 dest n = opimm64 vn a1 dest n None Oandl Andil
-
 let orimm64 vn a1 dest n = opimm64 vn a1 dest n None Oorl Oril
-
 let xorimm64 vn a1 dest n = opimm64 vn a1 dest n None Oxorl Xoril
-
 let sltimm64 vn a1 dest n = opimm64 vn a1 dest n None (OEsltl None) Sltil
-
 let sltuimm64 vn a1 dest n = opimm64 vn a1 dest n None (OEsltul None) Sltiul
-
 let is_inv_cmp = function Cle | Cgt -> true | _ -> false
 
 let make_optR is_x0 is_inv =
@@ -963,10 +949,12 @@ let expanse_list li =
   in
   expanse_list_rec li
 
-let expanse n ibf btl =
-  (*debug_flag := true;*)
-  let lib = iblock_to_list ibf.entry in
-  let new_lib = expanse_list lib in
-  let ibf' = mk_ibinfo (list_to_iblock new_lib) ibf.binfo in
-  (*debug_flag := false;*)
-  PTree.set n ibf' btl
+let expanse btl fi n ibf =
+  if !Clflags.option_fexpanse_rtlcond || !Clflags.option_fexpanse_others then
+    (*debug_flag := true;*)
+    let lib = iblock_to_list ibf.entry in
+    let new_lib = expanse_list lib in
+    let ibf' = mk_ibinfo (list_to_iblock new_lib) ibf.binfo in
+    (*debug_flag := false;*)
+    PTree.set n ibf' btl
+  else btl
