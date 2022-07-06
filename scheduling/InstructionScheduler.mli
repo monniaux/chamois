@@ -87,6 +87,8 @@ val reg_pres_scheduler_bis : problem -> solution option
 (** Schedule the problem using the order of instructions without any reordering *)
 val greedy_scheduler : problem -> solution option
 
+val recompute_makespan : problem -> solution -> int option
+
 (** Schedule a problem using a scheduler applied in the opposite direction, e.g. for list scheduling from the end instead of the start. BUGGY *)
 val schedule_reversed : scheduler -> problem -> int array option
 
