@@ -288,6 +288,74 @@ Proof.
 - destruct (Ptrofs.eq_dec ofs ofs0); constructor.
 Qed.
 
+Definition pglb (p q: aptr) : aptr :=
+  match p, q with
+  | Ptop, _ => q
+  | _, Ptop => p
+  | Gl id1 ofs1, Gl id2 ofs2 =>
+      if ident_eq id1 id2 && Ptrofs.eq_dec ofs1 ofs2
+      then p
+      else Pbot
+  | Gl id1 _, Glo id2 =>
+      if ident_eq id1 id2 then p else Pbot
+  | Glo id1, Gl id2 _ =>
+      if ident_eq id1 id2 then q else Pbot
+  | Glo id1, Glo id2 =>
+      if ident_eq id1 id2 then p else Pbot
+  | (Gl _ _ | Glo _ | Glob), Glob => p
+  | Glob, (Gl _ _ | Glo _) => q 
+  | (Gl _ _ | Glo _ | Glob | Nonstack), Nonstack => p
+  | Nonstack, (Gl _ _ | Glo _ | Glob) => q 
+  | Stk ofs1, Stk ofs2 =>
+      if Ptrofs.eq_dec ofs1 ofs2 then p else Pbot
+  | (Stk _ | Stack), Stack => p
+  | Stack, (Stk _) => q
+  | _, _ => Pbot
+  end.
+
+Lemma pge_glb_l :
+  forall p q, pge p (pglb p q).
+Proof.
+  destruct p; destruct q; cbn; try constructor.
+  - destruct ident_eq; cbn.
+    + destruct Ptrofs.eq_dec; cbn; constructor.
+    + constructor.
+  - destruct ident_eq; cbn; constructor.
+  - destruct ident_eq; cbn.
+    + subst id. constructor.
+    + constructor.
+  - destruct ident_eq; cbn; constructor.
+  - destruct Ptrofs.eq_dec; cbn; constructor.
+Qed.
+
+Lemma pge_glb_r :
+  forall p q, pge q (pglb p q).
+Proof.
+  destruct p; destruct q; cbn; try constructor.
+  - destruct ident_eq; cbn.
+    + subst.
+      destruct Ptrofs.eq_dec; cbn; subst; constructor.
+    + constructor.
+  - destruct ident_eq; cbn; subst; constructor.
+  - destruct ident_eq; cbn; subst; constructor.
+  - destruct ident_eq; cbn; subst; constructor.
+  - destruct Ptrofs.eq_dec; cbn; subst; constructor.
+Qed.
+
+Lemma pglb_greatest:
+  forall r p q, pge p r -> pge q r -> pge (pglb p q) r.
+Proof.
+  intros. inv H; inv H0; simpl; try constructor.
+  - destruct r; constructor.
+  - destruct r; cbn; try constructor.
+    + destruct ident_eq; destruct Ptrofs.eq_dec; subst; cbn; try congruence; constructor.
+    + destruct ident_eq; subst; cbn; try congruence; constructor.
+    + destruct Ptrofs.eq_dec; subst; cbn; try congruence; constructor.
+  - destruct ident_eq; subst; cbn; try congruence; constructor.
+  - destruct ident_eq; subst; cbn; try congruence; constructor.
+  - destruct ident_eq; subst; cbn; try congruence; constructor.
+Qed.
+
 Definition pincl (p q: aptr) : bool :=
   match p, q with
   | Pbot, _ => true
@@ -323,7 +391,7 @@ Lemma pincl_sound:
 Proof.
   intros. eapply pmatch_ge; eauto. apply pincl_ge; auto.
 Qed.
-
+              
 Definition padd (p: aptr) (n: ptrofs) : aptr :=
   match p with
   | Gl id ofs => Gl id (Ptrofs.add ofs n)
