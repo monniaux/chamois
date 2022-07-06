@@ -384,3 +384,15 @@ Proof.
   cbn.
   tauto.
 Qed.
+
+Definition transfer (rm: romem) (co : code) (n : positive) (va : VA.t) :
+  list (positive * VA.t)%type :=
+  match va with
+  | VA.Bot => nil
+  | VA.State ae am =>
+      match PTree.get n co with
+      | Some ibi =>
+          flatten_outcomes (transfer_block rm ibi.(entry) ae am)
+      | None => nil
+      end
+  end.
