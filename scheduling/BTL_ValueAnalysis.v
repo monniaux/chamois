@@ -396,7 +396,8 @@ Proof.
   destruct fi; intros; cbn; inv STEP.
   - (* goto *)
     exists ae. exists am. auto.
-  - (* builtin *) admit.
+  - (* builtin *)
+    admit.
   - (* jumptable *)
     eexists. exists am.
     split.
