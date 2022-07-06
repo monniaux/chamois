@@ -14,6 +14,10 @@ Require Import Registers Op BTL.
 Require Import ValueDomain ValueAOp Liveness.
 Require List.
 Require ValueAnalysis.
+Require MultiFixpoint.
+Require Kildall.
+
+Module DS := MultiFixpoint.Solver(Kildall.NodeSetForward)(VA).
 (** * The dataflow analysis *)
 
 Definition areg := ValueAnalysis.areg.
@@ -396,3 +400,9 @@ Definition transfer (rm: romem) (co : code) (n : positive) (va : VA.t) :
       | None => nil
       end
   end.
+
+Definition va_top := VA.State AE.top mtop.
+
+Definition analyze (rm : romem) (f : function) :=
+  DS.solution_opt (transfer rm f.(fn_code))
+                  ((f.(fn_entrypoint), va_top)::nil).
