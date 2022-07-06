@@ -353,6 +353,34 @@ Proof.
       * right. apply IHib2 with (e := e) (m := m); auto.
 Qed.
 
+Lemma ematch_restrict:
+  forall bc e ae (av : aval) r
+         (VMATCH : vmatch bc (e # r) av)
+         (EMATCH : ematch bc e ae),
+    ematch bc e (AE.set r av ae).
+Proof.
+  unfold ematch.
+  intros.
+  assert (ae <> AE.bot) as NOT_BOT.
+  { intro BOT.
+    pose proof (EMATCH r) as EMATCH_r.
+    rewrite BOT in EMATCH_r.
+    rewrite AE.get_bot in EMATCH_r.
+    inv EMATCH_r.
+  }
+  assert ( ~ AVal.eq av AVal.bot) as NOT_BOT2.
+  { intro BOT.
+    rewrite BOT in VMATCH.
+    inv VMATCH.
+  }
+  rewrite (AE.gsspec r r0 NOT_BOT NOT_BOT2).
+  destruct (peq r0 r).
+  { subst r0.
+    assumption.
+  }
+  apply EMATCH.
+Qed.
+     
 Definition transfer_final_partially_correct:
   forall fi stack f rm ae am e m tr pc' e' m'
     (EMATCH : ematch bc e ae)
@@ -373,7 +401,15 @@ Proof.
     eexists. exists am.
     split.
     { apply list_nth_z_in with (n := Int.unsigned n).
-      
+      erewrite list_nth_z_mapi by eassumption.
+      reflexivity.
+    }
+    split. 2: assumption.
+    apply ematch_restrict. 2: assumption.
+    rewrite H3.
+    rewrite Int.repr_unsigned.
+    constructor.
+Admitted.
 
 Fixpoint flatten_outcomes_rec
            { T : Type} (t : binary_tree (list T)) (already : list T) : list T :=
