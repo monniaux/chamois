@@ -1257,6 +1257,27 @@ Proof.
     eapply is_sgn_mon; eassumption.
 Qed.
 
+Lemma vge_glb_r:
+  forall v w, vge w (vglb v w).
+Proof.
+  destruct v eqn:EQv;
+  destruct w eqn:EQw; cbn;
+  try (destruct Int.eq_dec);
+  try (destruct Int64.eq_dec);  
+  try (destruct Float.eq_dec);
+  try (destruct Float32.eq_dec);
+  try (destruct Z_le_gt_dec);
+  subst;  
+  try constructor; try lia;
+  auto using pge_refl, pge_glb_r.
+  - pose proof (usize_pos n). lia.
+  - pose proof (is_uns_usize n).
+    eapply is_uns_mon; eassumption.
+  - pose proof (ssize_pos n). lia.
+  - pose proof (is_sgn_ssize n).
+    eapply is_sgn_mon; eassumption.
+Qed.
+
 (** Loading constants *)
 Definition genv_match {genF genV: Type} (ge: Genv.t genF genV) : Prop :=
   (forall id b, Genv.find_symbol ge id = Some b <-> bc b = BCglob id)
