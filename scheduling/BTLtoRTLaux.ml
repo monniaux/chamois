@@ -187,6 +187,12 @@ type state = {
 let init_state cfg =
   let repm = first_approx cfg in
   let eqv = eqv_of cfg repm in
+  debug_flag := true;
+  debug "init repm:\n";
+  Mapnode.iter (fun i e -> debug "%d -> %d,\n" i e) repm;
+  debug "init eqv:\n";
+  Mapnode.iter (fun i e -> debug "%d -> %d [" i e.rep; List.iter (fun e -> debug " %d" e) e.others; debug " ]\n") eqv;
+  debug_flag := false;
   { cfg = cfg;
     preds = preds cfg;
     repm = repm;
@@ -212,7 +218,9 @@ let get_succ_repr (s: state) pc =
 let init_succm s eqc =
   let succm = Hashtbl.create ((List.length eqc.others)+1) in  
   let succ_rep = get_succ_repr s eqc.rep in
-  Hashtbl.add succm succ_rep eqc;
+  (match List.find_opt (fun e -> e = eqc.rep) succ_rep with
+  | Some _ -> ()
+  | None -> Hashtbl.add succm succ_rep eqc);
   succm
 
 let get_pred (s: state) eqc =  
@@ -278,10 +286,17 @@ let factorize_cfg rtl new_entry dm =
   while not (Mapnode.is_empty s.queue) do
     let (_, eqc) = Mapnode.find_first (fun _ -> true) s.queue in
     s.queue <- Mapnode.remove eqc.rep s.queue;
-    next_approx s eqc
+    next_approx s eqc;
+    debug_flag := true;
+    debug "step repm:\n";
+    Mapnode.iter (fun i e -> debug "%d -> %d,\n" i e) s.repm;
+    debug "step eqv:\n";
+    Mapnode.iter (fun i e -> debug "%d -> %d [" i e.rep; List.iter (fun e -> debug " %d" e) e.others; debug " ]\n") s.eqv;
+    debug_flag := false;
+
   done;
   let cfg' = minimize_output cfg s.repm in
-  (*debug_flag := true;*)
+  debug_flag := true;
   debug "CFG:\n";
   List.iter (if !debug_flag then PrintRTL.print_instruction stderr else fun u -> ())
     (Mapnode.fold (fun i e l -> (i, e)::l) cfg []);
@@ -290,16 +305,13 @@ let factorize_cfg rtl new_entry dm =
     (Mapnode.fold (fun i e l -> (i, e)::l) cfg' []);
   debug "eqv:\n";
   Mapnode.iter (fun i e -> debug "%d -> %d,\n" i e) s.repm;
-  (*debug_flag := false;*)
+  debug_flag := false;
   let rtl = Mapnode.fold (fun i e t -> PTree.set (i2p i) e t) cfg' PTree.empty in
   (rtl, get_rep new_entry s.repm), (PTree.map (fun _ e -> get_rep e s.repm) dm)
 
 let btl2rtl (f : BTL.coq_function) =
   let btl = f.fn_code in
   let entry = f.fn_entrypoint in
-  (*debug_flag := true;*)
-  debug "Original BTL Code:\n";
-  print_btl_code stderr btl;
   let (btl', new_entry), dm = renumber btl entry in
   let rtl = translate_function btl' new_entry in
   let (rtl, new_entry), dm =
@@ -307,13 +319,14 @@ let btl2rtl (f : BTL.coq_function) =
       factorize_cfg rtl new_entry dm
     else
       (rtl, new_entry), dm in
+  debug_flag := true;
   debug "Entry %d\n" (p2i new_entry);
-  debug "Ordered BTL Code:\n";
+  debug "BTL Code:\n";
   print_btl_code stderr btl';
-  debug "RTL Code: ";
+  debug "RTL Code:";
   print_code rtl;
   debug "Dupmap:\n";
   print_ptree print_pint dm;
   debug "\n";
-  (*debug_flag := false;*)
+  debug_flag := false;
   ((rtl, new_entry), dm)
