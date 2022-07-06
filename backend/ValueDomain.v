@@ -1207,6 +1207,17 @@ Lemma is_sgn_ssize:
  *)
 Definition vglb (v w: aval) : aval :=
   match v, w with
+(*  | Vbot, _
+  | _, Vbot
+  | (I _ | Uns _ _ | Sgn _ _), ((L _) | (F _) | (FS _))
+  | ((L _) | (F _) | (FS _)), (I _ | Uns _ _ | Sgn _ _)
+  | ((I _) | (L _) | (F _) | (FS _)), (Ptr _)
+  | (Ptr _), ((I _) | (L _) | (F _) | (FS _))
+  | (L _), ((F _) | (FS _) | (Ifptr _) | (Ptr _))
+  | ((F _) | (FS _) | (Ifptr _) | (Ptr _)), (L _)
+  | (F _), (FS _ | Ifptr _ | Ptr _)
+  | (FS _), (F _ | Ifptr _ | Ptr _)
+    => Vbot *)
   | I i1, I i2 =>
       if Int.eq_dec i1 i2 then v else Vbot
   | (Uns p1 n1), (Uns p2 n2) =>
@@ -1217,26 +1228,29 @@ Definition vglb (v w: aval) : aval :=
       if Z_le_gt_dec (usize i2) n1
       then I i2
       else Vbot
-  | (Sgn p1 n1), (I i2) | (I i2), (Sgn p1 n1) =>
-      if Z_le_gt_dec (ssize i2) n1
-      then I i2
-      else Vbot
+  | ((Sgn _ _) | Ifptr _), (I i2)
+  | (I i2), ((Sgn _ _) | Ifptr _)=>
+      I i2 (* TODO *)
   | F f1, F f2 =>
       if Float.eq_dec f1 f2 then v else Vbot
   | FS f1, FS f2 =>
       if Float32.eq_dec f1 f2 then v else Vbot
   | L i1, L i2 =>
       if Int64.eq_dec i1 i2 then v else Vbot
-  | (Ifptr p1), (Uns p2 n2) => Uns (pglb p1 p2) n2 
-  | (Uns p1 n1), (Ifptr p2) => Uns (pglb p1 p2) n1
+  | ((L _) | (F _) | (FS _)), (Ifptr _) => v
+  | (Ifptr _), ((L _) | (F _) | (FS _)) => w
+  | ((Ifptr p1) | (Sgn p1 _)), (Uns p2 n2) => Uns (pglb p1 p2) n2 
+  | (Uns p1 n1), ((Ifptr p2) | (Sgn p2 _)) => Uns (pglb p1 p2) n1
   | (Ifptr p1), (Sgn p2 n2) => Sgn (pglb p1 p2) n2 
   | (Sgn p1 n1), (Ifptr p2) => Sgn (pglb p1 p2) n1
-  | (Ptr p1 | Ifptr p1), Ptr p2 => Ptr(pglb p1 p2)
-  | Ptr p1, Ifptr p2 => Ptr(pglb p1 p2)
+  | (Ptr p1 | Ifptr p1 | Uns p1 _ |Sgn p1 _), Ptr p2 => Ptr(pglb p1 p2)
+  | Ptr p1, (Ifptr p2 | Sgn p2 _ | Uns p2 _) => Ptr(pglb p1 p2)
   | Ifptr p1, Ifptr p2 => Ifptr(pglb p1 p2)
   | _, _ => Vbot
   end.
 
+
+(*
 Lemma vge_glb_l:
   forall v w, vge v (vglb v w).
 Proof.
@@ -1276,6 +1290,80 @@ Proof.
   - pose proof (ssize_pos n). lia.
   - pose proof (is_sgn_ssize n).
     eapply is_sgn_mon; eassumption.
+Qed.
+ *)
+
+Lemma if_eq_dec:
+  forall {T U: Type}
+         (eq_dec : forall (x y : T), {x = y} + {x <> y})
+         (a : T)
+         (x y : U),
+    (if eq_dec a a then x else y) = x.
+Proof.
+  intros.
+  destruct eq_dec; congruence.
+Qed.
+
+Lemma is_not_uns_usize:
+  forall (i : int) sz
+    (SIZE : 0 <= sz < usize i),
+    ~ is_uns sz i.
+Proof.
+  intros.
+  unfold is_uns, usize in *.
+  intro BITS.
+  pose proof (Int.size_range i) as RANGE.
+  destruct (Int.bits_size_1 i) as [ZERO | NZ].
+  { subst i.
+    change (Int.size Int.zero) with 0 in SIZE.
+    lia.
+  }
+  rewrite BITS in NZ.
+  discriminate.
+  lia.
+  lia.
+Qed.
+
+Lemma is_uns_glb:
+  forall a b x
+         (UNS_A : is_uns a x)
+         (UNS_B : is_uns b x),
+    (is_uns (Z.min a b) x).
+Proof.
+  intros.
+  unfold is_uns in *.
+  intro.
+  destruct (Zmin_irreducible a b) as [RE | RE]; rewrite RE; auto.
+Qed.
+
+Lemma is_sgn_glb:
+  forall a b x
+         (UNS_A : is_sgn a x)
+         (UNS_B : is_sgn b x),
+    (is_sgn (Z.min a b) x).
+Proof.
+  intros.
+  unfold is_sgn in *.
+  intro.
+  destruct (Zmin_irreducible a b) as [RE | RE]; rewrite RE; auto.
+Qed.
+
+Lemma vmatch_glb:
+  forall v a1 a2
+    (MATCH1 : vmatch v a1)
+    (MATCH2 : vmatch v a2),
+    vmatch v (vglb a1 a2).
+Proof.
+  intros. inv MATCH1; inv MATCH2; cbn; try rewrite if_eq_dec; try constructor; try lia; auto using pmatch_glb, is_uns_glb, is_sgn_glb.
+  
+  - destruct Z_le_gt_dec. constructor.
+    exfalso.
+    assert (0 <= n < usize i) as RANGE by lia.
+    apply (is_not_uns_usize i n RANGE H1).
+  - destruct Z_le_gt_dec. constructor.
+    exfalso.
+    assert (0 <= n < usize i) as RANGE by lia.
+    apply (is_not_uns_usize i n RANGE H0).
 Qed.
 
 (** Loading constants *)
