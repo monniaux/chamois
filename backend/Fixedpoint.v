@@ -4,6 +4,7 @@ Require Import Coqlib.
 Require Import Iteration.
 Require Import Classical. (* not really needed *)
 Require Kildall.
+Require List.
 
 Module Solver (NS: Kildall.NODE_SET) (L: SEMILATTICE).
   Module NodeMap := PMap.
@@ -423,5 +424,97 @@ Module Solver (NS: Kildall.NODE_SET) (L: SEMILATTICE).
       apply initialize_stable.
       assumption.
     Qed.
+
+    Section INVARIANT.
+      Variable P : L.t -> Prop.
+      Hypothesis P_bot : P L.bot.
+      Hypothesis P_lub : forall x y, P x -> P y -> P (L.lub x y).
+      Hypothesis P_f : forall n v n' v',
+          P v ->
+          In (n', v') (f n v) ->
+          P v'.
+
+      Definition P_state s :=
+        forall n, P (PMap.get n s.(state_map)).
+
+      Definition update_once_P:
+        forall s n update
+               (BEFORE : P_state s)
+               (UPDATE : P update),
+          (P_state (update_once s n update)).
+      Proof.
+        intros.
+        unfold P_state, update_once in *.
+        intro n0.
+        destruct L.beq; cbn.
+        { auto. }
+        destruct (peq n n0).
+        { subst n0.
+          rewrite NodeMap.gss.
+          auto.
+        }
+        rewrite NodeMap.gso by congruence.
+        auto.
+      Qed.
+
+      Definition update_multiple_P:
+        forall updates s
+               (BEFORE : P_state s)
+               (UPDATE : forall n' v', In (n', v') updates -> P v'),
+          (P_state (update_multiple s updates)).
+      Proof.
+        induction updates; intros.
+        assumption.
+        destruct a as (n', v').
+        simpl update_multiple.
+        apply IHupdates.
+        {
+          apply update_once_P.
+          assumption.
+          { eapply UPDATE.
+            cbn.
+            left.
+            reflexivity.
+          }
+        }
+        intros.
+        eapply UPDATE.
+        cbn.
+        right.
+        eassumption.
+      Qed.
+
+      Lemma step_P:
+        forall s (BEFORE : P_state s) s'
+          (STEP : (step s) = Some s'),
+          (P_state s').
+      Proof.
+        intros.
+        unfold step in *.
+        destruct NS.pick. 2: discriminate.
+        destruct p as [n v].
+        inv STEP.
+        apply update_multiple_P.
+        assumption.
+        intros.
+        eauto.
+      Qed.
+
+      Lemma next_fixpoint_P :
+      forall s (INVARIANT : P_state s) m'
+        (SOLVED : (next_fixpoint s) = Some m') n,
+        P (PMap.get n m').
+      Proof.
+        intros.
+        unfold next_fixpoint in *.
+        apply (PrimIter.iterate_prop _ _ step_ret P_state
+             (fun m => forall n, P (PMap.get n m))) with (a := s).
+        2, 3: assumption.
+        intros a Ha.
+        unfold step_ret.
+        pose proof (step_P a) as STEP.
+        destruct step; auto.
+      Qed.
+    End INVARIANT.
   End STEP.
 End Solver.
