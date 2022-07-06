@@ -125,6 +125,78 @@ Fixpoint transfer_iblock (rm: romem) (ib : iblock) (ae: aenv) (am: amem) :
             (transfer_iblock rm ifnot ae am)
       end
   end.
+      
+Definition final_outcome := (exit * VA.t)%type.
+Definition final_outcomes := binary_tree (list final_outcome).
+
+Fixpoint mapi_rec (x : Z.t) {A B : Type} (f : Z.t -> A -> B) (l:list A) : list B :=
+    match l with
+      | nil => nil
+      | a :: t => (f x a) :: (mapi_rec (Z.succ x) f t)
+    end.
+
+Definition mapi := @mapi_rec 0%Z.
+Arguments mapi {A} {B}.
+
+Lemma list_nth_z_mapi_rec:
+  forall {A B : Type} l (f : Z -> A -> B) z z0 (x : A)
+         (NTH : (list_nth_z l z) = Some x),
+    list_nth_z (mapi_rec z0 f l) z = Some (f (z0 + z)%Z x).
+Proof.
+  induction l; cbn; intros.
+  discriminate.
+  destruct (zeq z 0) as [ZERO | OTHER].
+  { subst z.
+    rewrite Z.add_0_r.
+    congruence.
+  }
+  rewrite IHl with (x := x) by assumption.
+  f_equal. f_equal.
+  lia.
+Qed.
+
+Lemma list_nth_z_mapi:
+  forall {A B : Type} l (f : Z -> A -> B) z (x : A)
+         (NTH : (list_nth_z l z) = Some x),
+    list_nth_z (mapi f l) z = Some (f z x).
+Proof.
+  unfold mapi.
+  intros.
+  erewrite list_nth_z_mapi_rec by eassumption.
+  rewrite Z.add_0_l.
+  reflexivity.
+Qed.
+
+Definition transfer_final (rm: romem) (fi : final) (ae: aenv) (am: amem)
+          : list final_outcome :=
+  match fi with
+  | Bgoto exit => (exit, VA.State ae am) :: nil
+  | Breturn arg => nil
+  | Bcall sig reg_ident args res exit =>
+      (exit, (ValueAnalysis.transfer_call ae am args res)) :: nil
+  | Btailcall sig reg_ident args => nil
+  | Bbuiltin ef args res exit =>
+      (exit, (ValueAnalysis.transfer_builtin ae am rm ef args res)) :: nil
+  | Bjumptable arg exits =>
+      mapi (fun i exit =>
+      (exit, VA.State (AE.set arg (I (Int.repr i)) ae) am)) exits
+  end.
+
+Definition transfer_block (rm: romem) (ib : iblock) (ae: aenv) (am: amem):
+  final_outcomes :=
+  apply_at_leaves
+    (fun (oc : outcome) =>
+       let (s, ofi) := oc in
+       binary_tree_leaf
+         (match ofi with
+          | Some fi =>
+              match s with
+              | VA.Bot => nil
+              | VA.State ae am => transfer_final rm fi ae am
+              end
+          | None => nil
+          end))
+    (transfer_iblock rm ib ae am).
 
 Lemma romatch_storev
      : forall (bc : block_classification) (chunk : memory_chunk) 
@@ -280,50 +352,65 @@ Proof.
       * left. apply IHib1 with (e := e) (m := m); auto.
       * right. apply IHib2 with (e := e) (m := m); auto.
 Qed.
-      
-Definition final_outcome := (exit * VA.t)%type.
 
-Fixpoint mapi_rec (x : Z.t) {A B : Type} (f : Z.t -> A -> B) (l:list A) : list B :=
-    match l with
-      | nil => nil
-      | a :: t => (f x a) :: (mapi_rec (Z.succ x) f t)
-    end.
-
-Definition mapi := @mapi_rec 0%Z.
-Arguments mapi {A} {B}.
-
-Definition transfer_final (rm: romem) (fi : final) (ae: aenv) (am: amem)
-          : list final_outcome :=
-  match fi with
-  | Bgoto exit => (exit, VA.State ae am) :: nil
-  | Breturn arg => nil
-  | Bcall sig reg_ident args res exit =>
-      (exit, (ValueAnalysis.transfer_call ae am args res)) :: nil
-  | Btailcall sig reg_ident args => nil
-  | Bbuiltin ef args res exit =>
-      (exit, (ValueAnalysis.transfer_builtin ae am rm ef args res)) :: nil
-  | Bjumptable arg exits =>
-      mapi (fun i exit =>
-      (exit, VA.State (AE.set arg (I (Int.repr i)) ae) am)) exits
-  end.
-
-Definition final_outcomes := binary_tree (list final_outcome).
-
-Definition transfer_block (rm: romem) (ib : iblock) (ae: aenv) (am: amem):
-  final_outcomes :=
-  apply_at_leaves
-    (fun (oc : outcome) =>
-       let (s, ofi) := oc in
-       binary_tree_leaf
-         (match ofi with
-          | Some fi =>
-              match s with
-              | VA.Bot => nil
-              | VA.State ae am => transfer_final rm fi ae am
-              end
-          | None => nil
-          end))
-    (transfer_iblock rm ib ae am).
+Lemma ematch_restrict:
+  forall bc e ae (av : aval) r
+         (VMATCH : vmatch bc (e # r) av)
+         (EMATCH : ematch bc e ae),
+    ematch bc e (AE.set r av ae).
+Proof.
+  unfold ematch.
+  intros.
+  assert (ae <> AE.bot) as NOT_BOT.
+  { intro BOT.
+    pose proof (EMATCH r) as EMATCH_r.
+    rewrite BOT in EMATCH_r.
+    rewrite AE.get_bot in EMATCH_r.
+    inv EMATCH_r.
+  }
+  assert ( ~ AVal.eq av AVal.bot) as NOT_BOT2.
+  { intro BOT.
+    rewrite BOT in VMATCH.
+    inv VMATCH.
+  }
+  rewrite (AE.gsspec r r0 NOT_BOT NOT_BOT2).
+  destruct (peq r0 r).
+  { subst r0.
+    assumption.
+  }
+  apply EMATCH.
+Qed.
+     
+Definition transfer_final_partially_correct:
+  forall fi stack f rm ae am e m tr pc' e' m'
+    (EMATCH : ematch bc e ae)
+    (MMATCH : mmatch bc m am)
+    (ROMATCH : romatch bc m rm)
+    (STEP : final_step ge stack f (Vptr sp Ptrofs.zero) e m fi tr
+                       (State stack f (Vptr sp Ptrofs.zero) pc' e' m')),
+    exists ae' am',
+    In (pc', VA.State ae' am') (transfer_final rm fi ae am) /\
+    ematch bc e' ae' /\
+      mmatch bc m' am'.
+Proof.
+  destruct fi; intros; cbn; inv STEP.
+  - (* goto *)
+    exists ae. exists am. auto.
+  - (* builtin *)
+    admit.
+  - (* jumptable *)
+    eexists. exists am.
+    split.
+    { apply list_nth_z_in with (n := Int.unsigned n).
+      erewrite list_nth_z_mapi by eassumption.
+      reflexivity.
+    }
+    split. 2: assumption.
+    apply ematch_restrict. 2: assumption.
+    rewrite H3.
+    rewrite Int.repr_unsigned.
+    constructor.
+Admitted.
 
 Fixpoint flatten_outcomes_rec
            { T : Type} (t : binary_tree (list T)) (already : list T) : list T :=
