@@ -353,7 +353,7 @@ Fixpoint binary_tree_exists { T : Type} (P : T -> Prop)
   end.
 
 Lemma In_binary_tree_flatten_outcomes_rec :
-  forall { T : Type }  (P : T -> Prop)
+  forall { T : Type } 
          (t : binary_tree (list T))
          (already : list T)
          (x : T),
@@ -364,5 +364,23 @@ Proof.
   { apply In_rev_append. }
   rewrite IHt1.
   rewrite IHt2.
+  tauto.
+Qed.
+
+Definition flatten_outcomes
+           { T : Type} (t : binary_tree (list T)) :=
+  flatten_outcomes_rec t nil.
+
+Lemma In_binary_tree_flatten_outcomes :
+  forall { T : Type }
+         (t : binary_tree (list T))
+         (x : T),
+      In x (flatten_outcomes t) <->
+         binary_tree_exists (In x) t.
+Proof.
+  intros.
+  unfold flatten_outcomes.
+  rewrite In_binary_tree_flatten_outcomes_rec.
+  cbn.
   tauto.
 Qed.
