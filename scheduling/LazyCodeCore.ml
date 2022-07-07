@@ -2,7 +2,6 @@ open Op
 open AST
 open BTLtypes
 open RTLcommonaux
-open BTLcommonaux
 open Printf
 open Camlcoq
 open PrintOp
@@ -16,62 +15,63 @@ type rid = P.t * bool
 (** Type of register id, the snd argument is true when the register is a constant
  NB: not used for now but might be useful when upgrading to SR... *)
 
-type lcm_predicates = {
-  mutable transp : Bitv.t option;
-  mutable n_comp : Bitv.t option;
-  mutable x_comp : Bitv.t option;
-  mutable n_d_safe : Bitv.t option;
-  mutable x_d_safe : Bitv.t option;
-  mutable n_u_safe : Bitv.t option;
-  mutable x_u_safe : Bitv.t option;
-  mutable n_earliest : Bitv.t option;
-  mutable x_earliest : Bitv.t option;
-  mutable n_delayed : Bitv.t option;
-  mutable x_delayed : Bitv.t option;
-  mutable n_latest : Bitv.t option;
-  mutable x_latest : Bitv.t option;
-  mutable n_isolated : Bitv.t option;
-  mutable x_isolated : Bitv.t option;
-  mutable n_insert : Bitv.t option;
-  mutable x_insert : Bitv.t option;
-  mutable n_replace : Bitv.t option;
-  mutable x_replace : Bitv.t option;
+type lct_predicates = {
+  mutable tp : Bitv.t option;
+  mutable ncomp : Bitv.t option;
+  mutable xcomp : Bitv.t option;
+  mutable nds : Bitv.t option;
+  mutable xds : Bitv.t option;
+  mutable nus : Bitv.t option;
+  mutable xus : Bitv.t option;
+  mutable nearl : Bitv.t option;
+  mutable xearl : Bitv.t option;
+  mutable ndelay : Bitv.t option;
+  mutable xdelay : Bitv.t option;
+  mutable nlat : Bitv.t option;
+  mutable xlat : Bitv.t option;
+  mutable nisol : Bitv.t option;
+  mutable xisol : Bitv.t option;
+  mutable nins : Bitv.t option;
+  mutable xins : Bitv.t option;
+  mutable nrep : Bitv.t option;
+  mutable xrep : Bitv.t option;
 }
 (** Each candidate for CM/SR have a list of bitvector predicates *)
 
-type lcm_predicate_t =
-  | Transp
-  | N_Comp
-  | X_Comp
-  | N_D_Safe
-  | X_D_Safe
-  | N_U_Safe
-  | X_U_Safe
-  | N_Earliest
-  | X_Earliest
-  | N_Delayed
-  | X_Delayed
-  | N_Latest
-  | X_Latest
-  | N_Isolated
-  | X_Isolated
-  | N_Insert
-  | X_Insert
-  | N_Replace
-  | X_Replace
+type lct_predicate_t =
+  | P_tp
+  | P_ncomp
+  | P_xcomp
+  | P_nds
+  | P_xds
+  | P_nus
+  | P_xus
+  | P_nearl
+  | P_xearl
+  | P_ndelay
+  | P_xdelay
+  | P_nlat
+  | P_xlat
+  | P_nisol
+  | P_xisol
+  | P_nins
+  | P_xins
+  | P_nrep
+  | P_xrep
 
 type cand_kind =
   | SR of operation * rid list
   | CMop of trapping_mode * operation * P.t list
   | CMload of trapping_mode * memory_chunk * addressing * P.t list
-      (** Kind of candidates for CM/SR
+
+(** Kind of candidates for CM/SR
  - SR: not used yet
  - CMop: Code Motion candidate representing a RTL Op
  - CMload: Code Motion candidate representing a RTL Load *)
 
 type cand_t = {
   mutable lhs_s : OrdIS.t;
-  state : lcm_predicates;
+  state : lct_predicates;
   mutable vaux : P.t option;
   memdep : bool;
 }
@@ -88,10 +88,8 @@ type cand_t = {
 
 (** Tools for managing variables and predicates *)
 
-(* TODO not used for now
-   (** Maps rid/Const type to immediate constant operation *)
-   let constants : (P.t, operation) Hashtbl.t = Hashtbl.create 100
-*)
+(** Maps registers to immediate constant operation (if they are unchanged over the whole function) *)
+let constants : (P.t, operation) Hashtbl.t = Hashtbl.create 100
 
 (** Maps candidates kind to candidate type (cand_t) *)
 let candidates : (cand_kind, cand_t) Hashtbl.t = Hashtbl.create 100
@@ -115,7 +113,9 @@ let has_timeout () =
 let check_time () = if !tlimit != 0 && has_timeout () then raise TimeLimitReached
 
 let candidate_op_filter = function Omove -> false | _ -> true
-let is_SR_candidate = function SR (_, _) -> true | _ -> false
+let is_sr_candidate = function SR (_, _) -> true | _ -> false
+
+let is_constant_reg r = Option.is_some (Hashtbl.find_opt constants r)
 
 let is_trapping_cand = function
   | CMload (_, _, _, _) | CMop (TRAP, _, _) -> true
@@ -123,14 +123,14 @@ let is_trapping_cand = function
 
 (** Default predicate value *)
 let default_predicate_value = function
-  | N_Comp | X_Comp | N_Earliest | X_Earliest | N_Latest | X_Latest | N_Insert
-  | X_Insert | N_Replace | X_Replace ->
+  | P_ncomp | P_xcomp | P_nearl | P_xearl | P_nlat | P_xlat | P_nins
+  | P_xins | P_nrep | P_xrep ->
       false
   | _ -> true
 
 (** Is the predicate requiring a forward analysis? *)
 let is_fwd_predicate = function
-  | N_D_Safe | X_D_Safe | N_Isolated | X_Isolated -> false
+  | P_nds | P_xds | P_nisol | P_xisol -> false
   | _ -> true
 
 (* TODO not used
@@ -143,25 +143,25 @@ let is_fwd_predicate = function
 (** At the beginning, every predicate option is set to None *)
 let mk_def_df_predicates () =
   {
-    transp = None;
-    n_comp = None;
-    x_comp = None;
-    n_d_safe = None;
-    x_d_safe = None;
-    n_u_safe = None;
-    x_u_safe = None;
-    n_earliest = None;
-    x_earliest = None;
-    n_delayed = None;
-    x_delayed = None;
-    n_latest = None;
-    x_latest = None;
-    n_isolated = None;
-    x_isolated = None;
-    n_insert = None;
-    x_insert = None;
-    n_replace = None;
-    x_replace = None;
+    tp = None;
+    ncomp = None;
+    xcomp = None;
+    nds = None;
+    xds = None;
+    nus = None;
+    xus = None;
+    nearl = None;
+    xearl = None;
+    ndelay = None;
+    xdelay = None;
+    nlat = None;
+    xlat = None;
+    nisol = None;
+    xisol = None;
+    nins = None;
+    xins = None;
+    nrep = None;
+    xrep = None;
   }
 
 (* TODO not used
@@ -186,46 +186,46 @@ let is_cand_node pc cand = Option.is_some (OrdIS.find_opt pc cand.lhs_s)
 
 (** Read and write a selected predicate in [cand] *)
 let get_predicate_cand cand = function
-  | Transp -> get_some @@ cand.state.transp
-  | N_Comp -> get_some @@ cand.state.n_comp
-  | X_Comp -> get_some @@ cand.state.x_comp
-  | N_D_Safe -> get_some @@ cand.state.n_d_safe
-  | X_D_Safe -> get_some @@ cand.state.x_d_safe
-  | N_U_Safe -> get_some @@ cand.state.n_u_safe
-  | X_U_Safe -> get_some @@ cand.state.x_u_safe
-  | N_Earliest -> get_some @@ cand.state.n_earliest
-  | X_Earliest -> get_some @@ cand.state.x_earliest
-  | N_Delayed -> get_some @@ cand.state.n_delayed
-  | X_Delayed -> get_some @@ cand.state.x_delayed
-  | N_Latest -> get_some @@ cand.state.n_latest
-  | X_Latest -> get_some @@ cand.state.x_latest
-  | N_Isolated -> get_some @@ cand.state.n_isolated
-  | X_Isolated -> get_some @@ cand.state.x_isolated
-  | N_Insert -> get_some @@ cand.state.n_insert
-  | X_Insert -> get_some @@ cand.state.x_insert
-  | N_Replace -> get_some @@ cand.state.n_replace
-  | X_Replace -> get_some @@ cand.state.x_replace
+  | P_tp -> get_some @@ cand.state.tp
+  | P_ncomp -> get_some @@ cand.state.ncomp
+  | P_xcomp -> get_some @@ cand.state.xcomp
+  | P_nds -> get_some @@ cand.state.nds
+  | P_xds -> get_some @@ cand.state.xds
+  | P_nus -> get_some @@ cand.state.nus
+  | P_xus -> get_some @@ cand.state.xus
+  | P_nearl -> get_some @@ cand.state.nearl
+  | P_xearl -> get_some @@ cand.state.xearl
+  | P_ndelay -> get_some @@ cand.state.ndelay
+  | P_xdelay -> get_some @@ cand.state.xdelay
+  | P_nlat -> get_some @@ cand.state.nlat
+  | P_xlat -> get_some @@ cand.state.xlat
+  | P_nisol -> get_some @@ cand.state.nisol
+  | P_xisol -> get_some @@ cand.state.xisol
+  | P_nins -> get_some @@ cand.state.nins
+  | P_xins -> get_some @@ cand.state.xins
+  | P_nrep -> get_some @@ cand.state.nrep
+  | P_xrep -> get_some @@ cand.state.xrep
 
 let set_predicate_cand cand bv = function
-  | Transp -> cand.state.transp <- Some bv
-  | N_Comp -> cand.state.n_comp <- Some bv
-  | X_Comp -> cand.state.x_comp <- Some bv
-  | N_D_Safe -> cand.state.n_d_safe <- Some bv
-  | X_D_Safe -> cand.state.x_d_safe <- Some bv
-  | N_U_Safe -> cand.state.n_u_safe <- Some bv
-  | X_U_Safe -> cand.state.x_u_safe <- Some bv
-  | N_Earliest -> cand.state.n_earliest <- Some bv
-  | X_Earliest -> cand.state.x_earliest <- Some bv
-  | N_Delayed -> cand.state.n_delayed <- Some bv
-  | X_Delayed -> cand.state.x_delayed <- Some bv
-  | N_Latest -> cand.state.n_latest <- Some bv
-  | X_Latest -> cand.state.x_latest <- Some bv
-  | N_Isolated -> cand.state.n_isolated <- Some bv
-  | X_Isolated -> cand.state.x_isolated <- Some bv
-  | N_Insert -> cand.state.n_insert <- Some bv
-  | X_Insert -> cand.state.x_insert <- Some bv
-  | N_Replace -> cand.state.n_replace <- Some bv
-  | X_Replace -> cand.state.x_replace <- Some bv
+  | P_tp -> cand.state.tp <- Some bv
+  | P_ncomp -> cand.state.ncomp <- Some bv
+  | P_xcomp -> cand.state.xcomp <- Some bv
+  | P_nds -> cand.state.nds <- Some bv
+  | P_xds -> cand.state.xds <- Some bv
+  | P_nus -> cand.state.nus <- Some bv
+  | P_xus -> cand.state.xus <- Some bv
+  | P_nearl -> cand.state.nearl <- Some bv
+  | P_xearl -> cand.state.xearl <- Some bv
+  | P_ndelay -> cand.state.ndelay <- Some bv
+  | P_xdelay -> cand.state.xdelay <- Some bv
+  | P_nlat -> cand.state.nlat <- Some bv
+  | P_xlat -> cand.state.xlat <- Some bv
+  | P_nisol -> cand.state.nisol <- Some bv
+  | P_xisol -> cand.state.xisol <- Some bv
+  | P_nins -> cand.state.nins <- Some bv
+  | P_xins -> cand.state.xins <- Some bv
+  | P_nrep -> cand.state.nrep <- Some bv
+  | P_xrep -> cand.state.xrep <- Some bv
 
 (** Debugging functions*)
 
@@ -340,50 +340,52 @@ let print_cand pp (ckind, cand) =
         (addr, args) print_ordiset cand.lhs_s cand.memdep
   | _ -> failwith "print_cand: not supported yet"
 
+(* TODO
 let print_predicates wl blk2id =
   if !debug_flag then
     Hashtbl.iter
       (fun ckind cand ->
         eprintf "%a\n" print_cand (ckind, cand);
-        if !is_SR && is_SR_candidate ckind then
+        if !is_SR && is_sr_candidate ckind then
           eprintf
             "\n\
              [DsafeCM;EarliestCM;InsertCM;DsafeSR;EarliestSR;InsertSR;Injured;Update;InsUpd;Critical;CritIns;SubstCrit;InsertR1;Delay;Latest;Isolated;InsertR2;Delete;Accumulating;AccumTerm]\n"
         else
           eprintf
             "\n\
-             index;Transp;N_Comp;X_Comp;N_D_Safe;X_D_Safe;N_U_Safe;X_U_Safe;N_Earliest;X_Earliest;N_Delayed;X_Delayed;N_Latest;X_Latest;N_Isolated;X_Isolated;N_Insert;X_Insert;N_Replace;X_Replace\n";
+             index;LP_tp;LP_ncomp;LP_xcomp;LP_nds;LP_xds;LP_nus;LP_xus;PCM_nearl;PCM_xearl;PG_ndelay;PG_xdelay;PG_nlat;PG_xlat;PG_nisol;PG_xisol;PCM_nins;PCM_xins;PG_nrep;PG_xrep\n";
         OrdIS.iter
           (fun n ->
             let index = pget (i2p n) blk2id in
-            let transp = Bitv.get (get_predicate_cand cand Transp) index
-            and n_comp = Bitv.get (get_predicate_cand cand N_Comp) index
-            and x_comp = Bitv.get (get_predicate_cand cand X_Comp) index
-            and n_d_safe = Bitv.get (get_predicate_cand cand N_D_Safe) index
-            and x_d_safe = Bitv.get (get_predicate_cand cand X_D_Safe) index
-            and n_u_safe = Bitv.get (get_predicate_cand cand N_U_Safe) index
-            and x_u_safe = Bitv.get (get_predicate_cand cand X_U_Safe) index
-            and n_earliest = Bitv.get (get_predicate_cand cand N_Earliest) index
-            and x_earliest = Bitv.get (get_predicate_cand cand X_Earliest) index
-            and n_delayed = Bitv.get (get_predicate_cand cand N_Delayed) index
-            and x_delayed = Bitv.get (get_predicate_cand cand X_Delayed) index
-            and n_latest = Bitv.get (get_predicate_cand cand N_Latest) index
-            and x_latest = Bitv.get (get_predicate_cand cand X_Latest) index
-            and n_isolated = Bitv.get (get_predicate_cand cand N_Isolated) index
-            and x_isolated = Bitv.get (get_predicate_cand cand X_Isolated) index
-            and n_insert = Bitv.get (get_predicate_cand cand N_Insert) index
-            and x_insert = Bitv.get (get_predicate_cand cand X_Insert) index
-            and n_replace = Bitv.get (get_predicate_cand cand N_Replace) index
-            and x_replace =
-              Bitv.get (get_predicate_cand cand X_Replace) index
+            let tp = Bitv.get (get_predicate_cand cand LP_tp) index
+            and ncomp = Bitv.get (get_predicate_cand cand LP_ncomp) index
+            and xcomp = Bitv.get (get_predicate_cand cand LP_xcomp) index
+            and nds = Bitv.get (get_predicate_cand cand LP_nds) index
+            and xds = Bitv.get (get_predicate_cand cand LP_xds) index
+            and nus = Bitv.get (get_predicate_cand cand LP_nus) index
+            and xus = Bitv.get (get_predicate_cand cand LP_xus) index
+            and nearl = Bitv.get (get_predicate_cand cand PCM_nearl) index
+            and xearl = Bitv.get (get_predicate_cand cand PCM_xearl) index
+            and ndelay = Bitv.get (get_predicate_cand cand PG_ndelay) index
+            and xdelay = Bitv.get (get_predicate_cand cand PG_xdelay) index
+            and nlat = Bitv.get (get_predicate_cand cand PG_nlat) index
+            and xlat = Bitv.get (get_predicate_cand cand PG_xlat) index
+            and nisol = Bitv.get (get_predicate_cand cand PG_nisol) index
+            and xisol = Bitv.get (get_predicate_cand cand PG_xisol) index
+            and nins = Bitv.get (get_predicate_cand cand PCM_nins) index
+            and xins = Bitv.get (get_predicate_cand cand PCM_xins) index
+            and nrep = Bitv.get (get_predicate_cand cand PG_nrep) index
+            and xrep =
+              Bitv.get (get_predicate_cand cand PG_xrep) index
             in
             eprintf
               "%d;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b\n"
-              n transp n_comp x_comp n_d_safe x_d_safe n_u_safe x_u_safe
-              n_earliest x_earliest n_delayed x_delayed n_latest x_latest
-              n_isolated x_isolated n_insert x_insert n_replace x_replace)
+              n tp ncomp xcomp nds xds nus xus
+              nearl xearl ndelay xdelay nlat xlat
+              nisol xisol nins xins nrep xrep)
           wl)
       candidates
+*)
 
 (* TODO not used
    let print_constants () =
