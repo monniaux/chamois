@@ -206,6 +206,92 @@ Qed.
 
 Hint Resolve romatch_storev : va.
 
+Fixpoint flatten_outcomes_rec
+           { T : Type} (t : binary_tree (list T)) (already : list T) : list T :=
+  match t with
+  | binary_tree_leaf l => List.rev_append l already
+  | binary_tree_split l r =>
+      flatten_outcomes_rec l (flatten_outcomes_rec r already)
+  end.
+
+Lemma In_rev_append:
+  forall {T} l1 l2 x, In (x : T) (List.rev_append l1 l2) <-> In x l1 \/ In x l2.
+Proof.
+  induction l1; intros; cbn.
+  tauto.
+  split; intro IN.
+  { apply IHl1 in IN.
+    cbn in IN.
+    tauto.
+  }
+  pose proof (IHl1 (a :: l2) x) as Z.
+  cbn in Z.
+  tauto.
+Qed.
+
+Fixpoint binary_tree_exists { T : Type} (P : T -> Prop)
+         (t : binary_tree T) :=
+  match t with
+  | binary_tree_leaf l => P l
+  | binary_tree_split l r =>
+      binary_tree_exists P l \/ binary_tree_exists P r
+  end.
+
+Lemma In_binary_tree_flatten_outcomes_rec :
+  forall { T : Type } 
+         (t : binary_tree (list T))
+         (already : list T)
+         (x : T),
+      In x (flatten_outcomes_rec t already) <->
+         binary_tree_exists (In x) t \/ In x already.
+Proof.
+  induction t; cbn; intros.
+  { apply In_rev_append. }
+  rewrite IHt1.
+  rewrite IHt2.
+  tauto.
+Qed.
+
+Definition flatten_outcomes
+           { T : Type} (t : binary_tree (list T)) :=
+  flatten_outcomes_rec t nil.
+
+Lemma In_binary_tree_flatten_outcomes :
+  forall { T : Type }
+         (t : binary_tree (list T))
+         (x : T),
+      In x (flatten_outcomes t) <->
+         binary_tree_exists (In x) t.
+Proof.
+  intros.
+  unfold flatten_outcomes.
+  rewrite In_binary_tree_flatten_outcomes_rec.
+  cbn.
+  tauto.
+Qed.
+
+Definition transfer (rm: romem) (co : code) (n : positive) (va : VA.t) :
+  list (positive * VA.t)%type :=
+  match va with
+  | VA.Bot => nil
+  | VA.State ae am =>
+      match PTree.get n co with
+      | Some ibi =>
+          flatten_outcomes (transfer_block rm ibi.(entry) ae am)
+      | None => nil
+      end
+  end.
+
+Definition va_top := VA.State AE.top mtop.
+
+Definition analyze (rm : romem) (f : function) :=
+  match
+    DS.solution_opt (transfer rm f.(fn_code))
+                    ((f.(fn_entrypoint), va_top)::nil) with
+  | Some solution => solution
+  | None => PMap.init va_top
+  end.
+
 Section SOUNDNESS.
 Variable bc: block_classification.
 Variable ge: genv.
@@ -412,7 +498,8 @@ Proof.
         apply transfer_condition_sound with (m := m).
         all: assumption.
 Qed.
-     
+
+(*
 Definition transfer_final_partially_correct:
   forall fi stack f rm ae am e m tr pc' e' m'
     (EMATCH : ematch bc e ae)
@@ -429,7 +516,7 @@ Proof.
   - (* goto *)
     exists ae. exists am. auto.
   - (* builtin *)
-    admit.
+    XXadmit.
   - (* jumptable *)
     eexists. exists am.
     split.
@@ -442,90 +529,7 @@ Proof.
     rewrite H3.
     rewrite Int.repr_unsigned.
     constructor.
-Admitted.
+XXAdmitted.
+ *)
 
-Fixpoint flatten_outcomes_rec
-           { T : Type} (t : binary_tree (list T)) (already : list T) : list T :=
-  match t with
-  | binary_tree_leaf l => List.rev_append l already
-  | binary_tree_split l r =>
-      flatten_outcomes_rec l (flatten_outcomes_rec r already)
-  end.
-
-Lemma In_rev_append:
-  forall {T} l1 l2 x, In (x : T) (List.rev_append l1 l2) <-> In x l1 \/ In x l2.
-Proof.
-  induction l1; intros; cbn.
-  tauto.
-  split; intro IN.
-  { apply IHl1 in IN.
-    cbn in IN.
-    tauto.
-  }
-  pose proof (IHl1 (a :: l2) x) as Z.
-  cbn in Z.
-  tauto.
-Qed.
-
-Fixpoint binary_tree_exists { T : Type} (P : T -> Prop)
-         (t : binary_tree T) :=
-  match t with
-  | binary_tree_leaf l => P l
-  | binary_tree_split l r =>
-      binary_tree_exists P l \/ binary_tree_exists P r
-  end.
-
-Lemma In_binary_tree_flatten_outcomes_rec :
-  forall { T : Type } 
-         (t : binary_tree (list T))
-         (already : list T)
-         (x : T),
-      In x (flatten_outcomes_rec t already) <->
-         binary_tree_exists (In x) t \/ In x already.
-Proof.
-  induction t; cbn; intros.
-  { apply In_rev_append. }
-  rewrite IHt1.
-  rewrite IHt2.
-  tauto.
-Qed.
-
-Definition flatten_outcomes
-           { T : Type} (t : binary_tree (list T)) :=
-  flatten_outcomes_rec t nil.
-
-Lemma In_binary_tree_flatten_outcomes :
-  forall { T : Type }
-         (t : binary_tree (list T))
-         (x : T),
-      In x (flatten_outcomes t) <->
-         binary_tree_exists (In x) t.
-Proof.
-  intros.
-  unfold flatten_outcomes.
-  rewrite In_binary_tree_flatten_outcomes_rec.
-  cbn.
-  tauto.
-Qed.
-
-Definition transfer (rm: romem) (co : code) (n : positive) (va : VA.t) :
-  list (positive * VA.t)%type :=
-  match va with
-  | VA.Bot => nil
-  | VA.State ae am =>
-      match PTree.get n co with
-      | Some ibi =>
-          flatten_outcomes (transfer_block rm ibi.(entry) ae am)
-      | None => nil
-      end
-  end.
-
-Definition va_top := VA.State AE.top mtop.
-
-Definition analyze (rm : romem) (f : function) :=
-  match
-    DS.solution_opt (transfer rm f.(fn_code))
-                    ((f.(fn_entrypoint), va_top)::nil) with
-  | Some solution => solution
-  | None => PMap.init va_top
-  end.
+End SOUNDNESS.
