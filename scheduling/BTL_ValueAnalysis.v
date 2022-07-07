@@ -23,6 +23,13 @@ Module DS := MultiFixpoint.Solver(Kildall.NodeSetForward)(VA).
 Definition areg := ValueAnalysis.areg.
 Definition aregs := ValueAnalysis.aregs.
 
+Fixpoint ae_set_multiple (regs : list reg) (avals : list aval) (ae : aenv): aenv :=
+  match regs, avals with
+  | (r::regs0), (av::avals0) =>
+      ae_set_multiple regs0 avals0 (AE.set r av ae)
+  | nil, _ | _, nil => ae
+  end.
+  
 (** Analysis of function calls.  We treat specially the case where
   neither the arguments nor the global variables point within the
   stack frame of the current function.  In this case, no pointer
@@ -72,6 +79,9 @@ Definition apply_on_outcomes (f : aenv -> amem -> outcomes):=
          | None => f ae am
          end
      end).
+
+Definition transfer_condition (cond: condition) args (ae: aenv) :=
+  filter_static_condition cond (aregs ae args).
 
 Fixpoint transfer_iblock (rm: romem) (ib : iblock) (ae: aenv) (am: amem) :
   outcomes :=
@@ -201,6 +211,48 @@ Variable GENV : genv_match bc ge.
 Variable sp: block.
 Hypothesis STACK: bc sp = BCstack.
 
+Lemma ematch_restrict:
+  forall bc e ae (av : aval) r
+         (VMATCH : vmatch bc (e # r) av)
+         (EMATCH : ematch bc e ae),
+    ematch bc e (AE.set r av ae).
+Proof.
+  unfold ematch.
+  intros.
+  assert (ae <> AE.bot) as NOT_BOT.
+  { intro BOT.
+    pose proof (EMATCH r) as EMATCH_r.
+    rewrite BOT in EMATCH_r.
+    rewrite AE.get_bot in EMATCH_r.
+    inv EMATCH_r.
+  }
+  assert ( ~ AVal.eq av AVal.bot) as NOT_BOT2.
+  { intro BOT.
+    rewrite BOT in VMATCH.
+    inv VMATCH.
+  }
+  rewrite (AE.gsspec r r0 NOT_BOT NOT_BOT2).
+  destruct (peq r0 r).
+  { subst r0.
+    assumption.
+  }
+  apply EMATCH.
+Qed.
+
+Lemma ematch_restrict_multiple:
+  forall regs avals e ae 
+         (ARG_MATCH : list_forall2 (vmatch bc) (e ## regs) avals)
+         (EMATCH : ematch bc e ae),
+    (ematch bc e (ae_set_multiple regs avals ae)).
+Proof.
+  induction regs; cbn; intros.
+  assumption.
+  inv ARG_MATCH.
+  apply IHregs.
+  assumption.
+  apply ematch_restrict; assumption.
+Qed.
+         
 Definition match_outcomes bc e m (ofi : option final) :=
   match_tree
     (fun l =>
@@ -332,34 +384,6 @@ Proof.
       destruct b.
       * left. apply IHib1 with (e := e) (m := m); auto.
       * right. apply IHib2 with (e := e) (m := m); auto.
-Qed.
-
-Lemma ematch_restrict:
-  forall bc e ae (av : aval) r
-         (VMATCH : vmatch bc (e # r) av)
-         (EMATCH : ematch bc e ae),
-    ematch bc e (AE.set r av ae).
-Proof.
-  unfold ematch.
-  intros.
-  assert (ae <> AE.bot) as NOT_BOT.
-  { intro BOT.
-    pose proof (EMATCH r) as EMATCH_r.
-    rewrite BOT in EMATCH_r.
-    rewrite AE.get_bot in EMATCH_r.
-    inv EMATCH_r.
-  }
-  assert ( ~ AVal.eq av AVal.bot) as NOT_BOT2.
-  { intro BOT.
-    rewrite BOT in VMATCH.
-    inv VMATCH.
-  }
-  rewrite (AE.gsspec r r0 NOT_BOT NOT_BOT2).
-  destruct (peq r0 r).
-  { subst r0.
-    assumption.
-  }
-  apply EMATCH.
 Qed.
      
 Definition transfer_final_partially_correct:
