@@ -4016,6 +4016,16 @@ Proof.
   intros v a E; destruct v; simpl in E; inv E; constructor.
 Qed.
 
+Lemma Uns_PBot_1_is_01:
+  forall v (MATCH : vmatch v (Uns Pbot 1%Z)),
+    v = Vint Int.zero \/ v = Vint Int.one \/ v = Vundef.
+Proof.
+  intros.
+  inv MATCH.
+  2: tauto.
+  destruct (is_uns_1 i); intuition congruence.
+Qed.
+
 (** * Abstracting memory blocks *)
 
 Inductive acontent : Type :=
