@@ -161,38 +161,6 @@ Hypothesis GENV: genv_match bc ge.
 Variable sp: block.
 Hypothesis STACK: bc sp = BCstack.
 
-Lemma cmp_bool_eq_correct:
-  forall v1 v2
-         (CMP : Val.cmp_bool Ceq v1 v2 = Some true), v1 = v2.
-Proof.
-  intros.
-  destruct v1; destruct v2; cbn in *; try congruence.
-  pose proof (Int.eq_spec i i0).
-  destruct Int.eq; congruence.
-Qed.
-
-Lemma cmpu_bool_eq_correct:
-  forall v1 v2 m
-         (CMP : Val.cmpu_bool m Ceq v1 v2 = Some true), v1 = v2.
-Proof.
-  intros.
-  destruct v1; destruct v2; cbn in *; try congruence.
-  - pose proof (Int.eq_spec i i0).
-    destruct Int.eq; congruence.
-  - destruct Archi.ptr64. discriminate.
-    destruct (_ && _); discriminate.
-  - destruct Archi.ptr64. discriminate.
-    destruct Int.eq. 2: discriminate.
-    destruct (_ && _); discriminate.
-  - destruct Archi.ptr64. discriminate.
-    destruct eq_block.
-    + subst.
-      destruct (_ && _). 2: discriminate.
-      pose proof (Ptrofs.eq_spec i i0).
-      destruct Ptrofs.eq; congruence.
-    + destruct (_ && _); discriminate.
-Qed.
-
 Theorem filter_static_condition_sound:
   forall cond vargs m aargs
          (MATCH : list_forall2 (vmatch bc) vargs aargs)
@@ -207,27 +175,27 @@ Proof.
     repeat constructor; inv MATCH; try inv H4; auto.
   - apply vmatch_glb.
     assumption.
-    rewrite (cmp_bool_eq_correct _ _ COND).
+    rewrite (Val.cmp_bool_eq_true _ _ COND).
     assumption.
   - apply vmatch_glb.
-    rewrite <- (cmp_bool_eq_correct _ _ COND).
-    assumption.
-    assumption.
-  - apply vmatch_glb.
-    assumption.
-    rewrite (cmpu_bool_eq_correct _ _ _ COND).
-    assumption.
-  - apply vmatch_glb.
-    rewrite <- (cmpu_bool_eq_correct _ _ _ COND).
+    rewrite <- (Val.cmp_bool_eq_true _ _ COND).
     assumption.
     assumption.
   - apply vmatch_glb.
     assumption.
-    rewrite (cmp_bool_eq_correct _ _ COND).
+    rewrite (Val.cmpu_bool_eq_true _ _ _ COND).
+    assumption.
+  - apply vmatch_glb.
+    rewrite <- (Val.cmpu_bool_eq_true _ _ _ COND).
+    assumption.
+    assumption.
+  - apply vmatch_glb.
+    assumption.
+    rewrite (Val.cmp_bool_eq_true _ _ COND).
     constructor.
   - apply vmatch_glb.
     assumption.
-    rewrite (cmpu_bool_eq_correct _ _ _ COND).
+    rewrite (Val.cmpu_bool_eq_true _ _ _ COND).
     constructor.
 Qed.
 
