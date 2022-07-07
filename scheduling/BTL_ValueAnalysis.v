@@ -112,8 +112,10 @@ Fixpoint transfer_iblock (rm: romem) (ib : iblock) (ae: aenv) (am: amem) :
           transfer_iblock rm (if b then ifso else ifnot) ae am
       | Btop =>
           binary_tree_split
-            (transfer_iblock rm ifso ae am)
-            (transfer_iblock rm ifnot ae am)
+            (transfer_iblock rm ifso
+              (transfer_condition cond args ae) am)
+            (transfer_iblock rm ifnot
+              (transfer_condition (negate_condition cond) args ae) am)
       end
   end.
       
@@ -396,8 +398,19 @@ Proof.
       * apply IHib2 with (e := e) (m := m); auto.
     + cbn.
       destruct b.
-      * left. apply IHib1 with (e := e) (m := m); auto.
-      * right. apply IHib2 with (e := e) (m := m); auto.
+      * left.
+        apply IHib1 with (e := e) (m := m).
+        apply transfer_condition_sound with (m := m).
+        all: assumption.
+      * right.
+        assert (eval_condition (negate_condition cond) e ## args m = Some true) as COND'.
+        { rewrite eval_negate_condition.
+          rewrite EVAL.
+          reflexivity.
+        }
+        apply IHib2 with (e := e) (m := m).
+        apply transfer_condition_sound with (m := m).
+        all: assumption.
 Qed.
      
 Definition transfer_final_partially_correct:
