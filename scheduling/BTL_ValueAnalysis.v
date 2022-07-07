@@ -21,31 +21,12 @@ Module DS := MultiFixpoint.Solver(Kildall.NodeSetForward)(VA).
 (** * The dataflow analysis *)
 
 Definition areg := ValueAnalysis.areg.
-
 Definition aregs := ValueAnalysis.aregs.
 
 (** Analysis of function calls.  We treat specially the case where
   neither the arguments nor the global variables point within the
   stack frame of the current function.  In this case, no pointer
   within the stack frame escapes during the call. *)
-
-Definition mafter_public_call := ValueAnalysis.mafter_public_call.
-
-Definition mafter_private_call := ValueAnalysis.mafter_private_call.
-
-Definition analyze_call := ValueAnalysis.analyze_call.
-
-Definition transfer_call := ValueAnalysis.transfer_call.
-
-Definition abuiltin_arg := ValueAnalysis.abuiltin_arg.
-
-Definition set_builtin_res := ValueAnalysis.set_builtin_res.
-
-Definition transfer_builtin_default := ValueAnalysis.transfer_builtin_default.
-
-Definition eval_static_builtin_function := ValueAnalysis.eval_static_builtin_function.
-
-Definition transfer_builtin := ValueAnalysis.transfer_builtin.
 
 Inductive binary_tree (A : Type) :=
 | binary_tree_leaf : A -> binary_tree A
