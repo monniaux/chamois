@@ -29,7 +29,10 @@ Fixpoint ae_set_multiple (regs : list reg) (avals : list aval) (ae : aenv): aenv
       ae_set_multiple regs0 avals0 (AE.set r av ae)
   | nil, _ | _, nil => ae
   end.
-  
+
+Definition transfer_condition (cond: condition) (regs: list reg) (ae : aenv) : aenv :=
+  ae_set_multiple regs (filter_static_condition cond (aregs ae regs)) ae.
+                        
 (** Analysis of function calls.  We treat specially the case where
   neither the arguments nor the global variables point within the
   stack frame of the current function.  In this case, no pointer
@@ -79,9 +82,6 @@ Definition apply_on_outcomes (f : aenv -> amem -> outcomes):=
          | None => f ae am
          end
      end).
-
-Definition transfer_condition (cond: condition) args (ae: aenv) :=
-  filter_static_condition cond (aregs ae args).
 
 Fixpoint transfer_iblock (rm: romem) (ib : iblock) (ae: aenv) (am: amem) :
   outcomes :=
@@ -251,6 +251,20 @@ Proof.
   apply IHregs.
   assumption.
   apply ematch_restrict; assumption.
+Qed.
+
+Lemma transfer_condition_sound:
+  forall cond regs e m ae
+         (EMATCH : ematch bc e ae)
+         (COND : eval_condition cond (e ## regs) m = Some true),
+    (ematch bc e (transfer_condition cond regs ae)).
+Proof.
+  intros.
+  unfold transfer_condition.
+  apply ematch_restrict_multiple. 2: assumption.
+  apply filter_static_condition_sound with (m := m). 2: assumption.
+  apply ValueAnalysis.aregs_sound.
+  assumption.
 Qed.
          
 Definition match_outcomes bc e m (ofi : option final) :=
