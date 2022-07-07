@@ -130,16 +130,6 @@ let ord_add_rep repm pc rep =
   assert (Mapnode.mem rep !repm);
   repm := Mapnode.add pc rep !repm
     
-let first_approx cfg =
-  let itbl = Instbl.create 10 in (* map: inst -> node *)
-  let repm = ref Mapnode.empty in
-  Mapnode.iter (fun pc i ->
-      match Instbl.find_opt itbl i with
-      | None -> (Instbl.add itbl i pc; init_rep repm pc)
-      | Some pc' -> ord_add_rep repm pc pc')
-    cfg;
-  !repm
-
 let get_succ inst =
   match inst with
   | Icond (_, _, ifso, ifnot, _) -> (p2i ifso)::(p2i ifnot)::[]
@@ -151,6 +141,29 @@ let get_succ inst =
   | Ibuiltin (_, _, _, succ) -> [p2i succ]
   | Ijumptable (arg, tbl) -> List.map p2i tbl
   | _ -> []
+
+let first_approx cfg =
+  let itbl = Instbl.create 10 in (* map: inst -> node *)
+  let repm = ref Mapnode.empty in
+  Mapnode.iter (fun pc i ->
+      match Instbl.find_opt itbl i with
+      | None -> (Instbl.add itbl i pc; init_rep repm pc)
+      | Some pc' -> ord_add_rep repm pc pc')
+    cfg;
+  !repm
+
+(* simplify the cfg by identifying the identical nodes  
+rem: principle very similar to [first_approx] above...
+*)
+let simplify_id cfg =
+  let itbl = Hashtbl.create 10 in
+  let repm = ref Mapnode.empty in
+  Mapnode.iter (fun pc i ->
+      match Hashtbl.find_opt itbl i with
+      | None -> (Hashtbl.add itbl i pc; init_rep repm pc)
+      | Some pc' -> ord_add_rep repm pc pc')
+    cfg;
+  minimize_output cfg !repm;;
 
 let preds cfg =
   let res = Hashtbl.create 10 in
@@ -185,6 +198,7 @@ type state = {
 }
 
 let init_state cfg =
+  let cfg = simplify_id cfg in
   let repm = first_approx cfg in
   let eqv = eqv_of cfg repm in
   { cfg = cfg;
@@ -215,26 +229,24 @@ let init_succm s eqc =
   Hashtbl.add succm succ_rep eqc;
   succm
 
-let get_pred (s: state) eqc =  
+(* return the equivalent classes that are predecessors of [eqc] *)
+let get_pred (s: state) eqc =
   let res = ref Mapnode.empty in
   List.iter (fun pc ->
       List.iter (fun pred ->
           match Mapnode.find_opt (find s.repm pred) s.eqv with
-          | Some eqc2 -> if eqc2 <> eqc then res := Mapnode.add eqc2.rep eqc2 !res (* never put [eqc] in pred *)
+          | Some eqc2 -> res := Mapnode.add eqc2.rep eqc2 !res
           | None -> ())
         (Hashtbl.find_all s.preds pc))
     (eqc.rep::eqc.others);
-  !res
+  !res;;
 
 let mark_to_visit s eqc pred fresh =
   (* add [pred] and [fresh] in the work list *)
   s.queue <- Mapnode.union (fun _ _ _ -> assert false)
-      fresh
-      (Mapnode.union (fun _ eqc1 eqc2 -> assert (eqc1 == eqc2); Some eqc1)
-         s.queue pred);
-  (* if needed, add eqc in the work list *)
-  if eqc.others <> [] then
-    s.queue <- Mapnode.add eqc.rep eqc s.queue
+               fresh
+               (Mapnode.union (fun _ eqc1 eqc2 -> assert (eqc1 == eqc2); Some eqc1)
+                 s.queue pred)
 
 let next_approx (s:state) eqc = 
   let pred = get_pred s eqc in
