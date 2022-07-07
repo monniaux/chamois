@@ -104,4 +104,5 @@ let btl_scheduling_oracle f =
   find_last_reg_btl elts;
   let btl_optim = apply_optims schedule_tf btl_dce f.fn_info elts in
   let gm = build_liveness_invariants elts PTree.empty in
+  if BTL_IfLiftingOracle.save_stats then BTL_IfLiftingOracle.write_stats ();
   ((btl_optim, f.fn_info), gm)

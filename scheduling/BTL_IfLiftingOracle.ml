@@ -10,8 +10,30 @@ open DebugPrint
 open Maps
 open Registers
 open BTL_BlockOptimizeraux
+open Printf
 
 module IM = Map.Make(Int)
+
+let stat_nb_if_lift = ref 0
+let stat_nb_compense = ref 0
+let stat_nb_makespan_gain = ref 0
+
+let save_stats = false
+
+let fprint_stats_header oc () =
+  fprintf oc "nb_compense, nb_if_lift, nb_makespan_gain\n"
+
+let fprint_stats oc () =
+  fprintf oc "%d, %d, %d\n" !stat_nb_compense !stat_nb_if_lift !stat_nb_makespan_gain
+
+let write_stats () =
+  let oc =
+    open_out_gen
+      [ Open_append; Open_creat; Open_text ]
+      0o666 "/tmp/iflift_stats.csv"
+  in
+  fprint_stats oc ();
+  close_out oc
 
 let schedule_get_positions seqa btl ibf live_regs_entry typing ifliftopt =
   let refcount = reference_counting seqa ibf.binfo.s_output_regs typing in
@@ -227,9 +249,13 @@ let if_lift n ibf btl typing ren_map =
       ) !illegal_moves IM.empty in
 
       (*debug_flag := true;*)
-      if (IM.cardinal compense_blocks > 0) then
+      let nb_compense = IM.cardinal compense_blocks in
+      if (nb_compense > 0) then
       (debug "default schedule makespan: %d\n" sr;
-      debug " iflift schedule makespan: %d\n" si);
+       debug " iflift schedule makespan: %d\n" si;
+       stat_nb_compense := !stat_nb_compense + nb_compense;
+       stat_nb_if_lift := !stat_nb_if_lift + 1;
+       stat_nb_makespan_gain := !stat_nb_makespan_gain + (sr - si));
       (*debug_flag := false;*)
 
       let rec insert_last add code =

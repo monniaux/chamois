@@ -212,8 +212,7 @@ let get_succ_repr (s: state) pc =
 let init_succm s eqc =
   let succm = Hashtbl.create ((List.length eqc.others)+1) in  
   let succ_rep = get_succ_repr s eqc.rep in
-  if List.exists (fun e -> e <> eqc.rep) succ_rep then
-   Hashtbl.add succm succ_rep eqc;
+  Hashtbl.add succm succ_rep eqc;
   succm
 
 let get_pred (s: state) eqc =  
@@ -234,14 +233,8 @@ let mark_to_visit s eqc pred fresh =
       (Mapnode.union (fun _ eqc1 eqc2 -> assert (eqc1 == eqc2); Some eqc1)
          s.queue pred);
   (* if needed, add eqc in the work list *)
-  if eqc.others <> [] then (
-    match Mapnode.find_first_opt (fun _ -> true) s.queue with
-    | Some (pc, _) -> if pc < eqc.rep then (* only add eqc in wkrl if it will not be revisited immediately *)
-        s.queue <- Mapnode.add eqc.rep eqc s.queue
-      else
-        assert (pc > eqc.rep)
-    | None -> ()
-  )
+  if eqc.others <> [] then
+    s.queue <- Mapnode.add eqc.rep eqc s.queue
 
 let next_approx (s:state) eqc = 
   let pred = get_pred s eqc in
