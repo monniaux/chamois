@@ -64,14 +64,14 @@ Definition eval_static_condition (cond: condition) (vl: list aval): abool :=
   | _, _ => Bnone
   end.
 
-Definition filter_static_condition (cond: condition) (vl: list aval): option (list aval) :=
+Definition filter_static_condition (cond: condition) (vl: list aval): list aval :=
   match cond, vl with
   | (Ccomp Ceq | Ccompu Ceq), v1 :: v2 :: nil =>
       let v := vglb v1 v2 in
-      Some (v :: v :: nil)
+      v :: v :: nil
   | (Ccompimm Ceq n | Ccompuimm Ceq n), v1 :: nil =>
-      Some ((vglb v1 (I n))::nil)
-  | _, _ => None
+      (vglb v1 (I n))::nil
+  | _, _ => vl
   end.
 
 Definition eval_static_addressing (addr: addressing) (vl: list aval): aval :=
@@ -288,17 +288,17 @@ Proof.
 Qed.
 
 Theorem filter_static_condition_sound:
-  forall cond vargs m aargs aouts
+  forall cond vargs m aargs
          (MATCH : list_forall2 (vmatch bc) vargs aargs)
-         (COND : (eval_condition cond vargs m) = Some true)
-         (STATIC : filter_static_condition cond aargs = Some aouts),
-    list_forall2 (vmatch bc) vargs aouts.
+         (COND : (eval_condition cond vargs m) = Some true),
+     (list_forall2 (vmatch bc) vargs (filter_static_condition cond aargs)).
 Proof.
   intros.
-  destruct cond; try destruct c; cbn in *; try discriminate.
+  destruct cond; cbn in *; try discriminate ; auto.
+  all: destruct c; cbn in *; try discriminate; auto.
   all: destruct aargs as [ | a1 [ | a2 [ | ]]]; try discriminate;
     destruct vargs as [ | v1 [ | v2 [ | ]]]; try discriminate;
-    inv STATIC; repeat constructor; inv MATCH; try inv H4.
+    repeat constructor; inv MATCH; try inv H4; auto.
 
   1, 2,3,4: destruct v1; destruct v2; cbn in COND; try discriminate;
     inv COND; apply Int.same_if_eq in H0;
