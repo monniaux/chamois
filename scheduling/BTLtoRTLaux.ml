@@ -130,16 +130,6 @@ let ord_add_rep repm pc rep =
   assert (Mapnode.mem rep !repm);
   repm := Mapnode.add pc rep !repm
     
-let first_approx cfg =
-  let itbl = Instbl.create 10 in (* map: inst -> node *)
-  let repm = ref Mapnode.empty in
-  Mapnode.iter (fun pc i ->
-      match Instbl.find_opt itbl i with
-      | None -> (Instbl.add itbl i pc; init_rep repm pc)
-      | Some pc' -> ord_add_rep repm pc pc')
-    cfg;
-  !repm
-
 let get_succ inst =
   match inst with
   | Icond (_, _, ifso, ifnot, _) -> (p2i ifso)::(p2i ifnot)::[]
@@ -151,6 +141,29 @@ let get_succ inst =
   | Ibuiltin (_, _, _, succ) -> [p2i succ]
   | Ijumptable (arg, tbl) -> List.map p2i tbl
   | _ -> []
+
+let first_approx cfg =
+  let itbl = Instbl.create 10 in (* map: inst -> node *)
+  let repm = ref Mapnode.empty in
+  Mapnode.iter (fun pc i ->
+      match Instbl.find_opt itbl i with
+      | None -> (Instbl.add itbl i pc; init_rep repm pc)
+      | Some pc' -> ord_add_rep repm pc pc')
+    cfg;
+  !repm
+
+(* simplify the cfg by identifying the identical nodes  
+rem: principle very similar to [first_approx] above...
+*)
+let simplify_id cfg =
+  let itbl = Hashtbl.create 10 in
+  let repm = ref Mapnode.empty in
+  Mapnode.iter (fun pc i ->
+      match Hashtbl.find_opt itbl i with
+      | None -> (Hashtbl.add itbl i pc; init_rep repm pc)
+      | Some pc' -> ord_add_rep repm pc pc')
+    cfg;
+  minimize_output cfg !repm, !repm
 
 let preds cfg =
   let res = Hashtbl.create 10 in
@@ -179,16 +192,19 @@ let eqv_of cfg repm =
 type state = {
     cfg: RTL.instruction Mapnode.t;
     preds: (int, int) Hashtbl.t;
+    old_repm: int Mapnode.t;
     mutable repm: int Mapnode.t;
     mutable eqv: eqclass Mapnode.t;
     mutable queue: eqclass Mapnode.t;
 }
 
 let init_state cfg =
+  let cfg, old_repm = simplify_id cfg in
   let repm = first_approx cfg in
   let eqv = eqv_of cfg repm in
   { cfg = cfg;
     preds = preds cfg;
+    old_repm = old_repm;
     repm = repm;
     eqv = eqv;
     queue = eqv;
@@ -212,37 +228,27 @@ let get_succ_repr (s: state) pc =
 let init_succm s eqc =
   let succm = Hashtbl.create ((List.length eqc.others)+1) in  
   let succ_rep = get_succ_repr s eqc.rep in
-  (match List.find_opt (fun e -> e = eqc.rep) succ_rep with
-  | Some _ -> ()
-  | None -> Hashtbl.add succm succ_rep eqc);
+  Hashtbl.add succm succ_rep eqc;
   succm
 
-let get_pred (s: state) eqc =  
+(* return the equivalent classes that are predecessors of [eqc] *)
+let get_pred (s: state) eqc =
   let res = ref Mapnode.empty in
   List.iter (fun pc ->
       List.iter (fun pred ->
           match Mapnode.find_opt (find s.repm pred) s.eqv with
-          | Some eqc2 -> if eqc2 <> eqc then res := Mapnode.add eqc2.rep eqc2 !res (* never put [eqc] in pred *)
+          | Some eqc2 -> res := Mapnode.add eqc2.rep eqc2 !res
           | None -> ())
         (Hashtbl.find_all s.preds pc))
     (eqc.rep::eqc.others);
-  !res
+  !res;;
 
 let mark_to_visit s eqc pred fresh =
   (* add [pred] and [fresh] in the work list *)
   s.queue <- Mapnode.union (fun _ _ _ -> assert false)
-      fresh
-      (Mapnode.union (fun _ eqc1 eqc2 -> assert (eqc1 == eqc2); Some eqc1)
-         s.queue pred);
-  (* if needed, add eqc in the work list *)
-  if eqc.others <> [] then (
-    match Mapnode.find_first_opt (fun _ -> true) s.queue with
-    | Some (pc, _) -> if pc < eqc.rep then (* only add eqc in wkrl if it will not be revisited immediately *)
-        s.queue <- Mapnode.add eqc.rep eqc s.queue
-      else
-        assert (pc > eqc.rep)
-    | None -> ()
-  )
+               fresh
+               (Mapnode.union (fun _ eqc1 eqc2 -> assert (eqc1 == eqc2); Some eqc1)
+                 s.queue pred)
 
 let next_approx (s:state) eqc = 
   let pred = get_pred s eqc in
@@ -269,10 +275,12 @@ let next_approx (s:state) eqc =
     mark_to_visit s eqc pred !fresh (* pred, fresh and eqc need to be (re)visited *)
   )
 
-let get_rep e repm =
-  match Mapnode.find_opt (p2i e) repm with
-  | Some e -> i2p e
-  | None -> failwith "factorize_cfg: could not find new entry"
+let get_rep e repm old_repm =
+  match Mapnode.find_opt (p2i e) old_repm with
+  | Some e -> (match Mapnode.find_opt e repm with
+    | Some e -> (i2p e)
+    | None -> failwith "factorize_cfg: could not find new entry")
+  | None -> failwith "factorize_cfg: could not find new entry (old)"
 
 let factorize_cfg rtl new_entry dm =
   let cfg = PTree.fold (fun m i e -> Mapnode.add (p2i i) e m) rtl Mapnode.empty in
@@ -280,22 +288,24 @@ let factorize_cfg rtl new_entry dm =
   while not (Mapnode.is_empty s.queue) do
     let (_, eqc) = Mapnode.find_first (fun _ -> true) s.queue in
     s.queue <- Mapnode.remove eqc.rep s.queue;
-    next_approx s eqc
-
+    next_approx s eqc;
   done;
-  let cfg' = minimize_output cfg s.repm in
   (*debug_flag := true;*)
   debug "CFG:\n";
   List.iter (if !debug_flag then PrintRTL.print_instruction stderr else fun u -> ())
     (Mapnode.fold (fun i e l -> (i, e)::l) cfg []);
+  debug "s.CFG:\n";
+  List.iter (if !debug_flag then PrintRTL.print_instruction stderr else fun u -> ())
+    (Mapnode.fold (fun i e l -> (i, e)::l) s.cfg []);
+  debug "repm:\n";
+  Mapnode.iter (fun i e -> debug "%d -> %d,\n" i e) s.repm;
+  let cfg' = minimize_output s.cfg s.repm in
   debug "Minimized CFG:\n";
   List.iter (if !debug_flag then PrintRTL.print_instruction stderr else fun u -> ())
     (Mapnode.fold (fun i e l -> (i, e)::l) cfg' []);
-  debug "eqv:\n";
-  Mapnode.iter (fun i e -> debug "%d -> %d,\n" i e) s.repm;
   (*debug_flag := false;*)
   let rtl = Mapnode.fold (fun i e t -> PTree.set (i2p i) e t) cfg' PTree.empty in
-  (rtl, get_rep new_entry s.repm), (PTree.map (fun _ e -> get_rep e s.repm) dm)
+  (rtl, get_rep new_entry s.repm s.old_repm), (PTree.map (fun _ e -> get_rep e s.repm s.old_repm) dm)
 
 let btl2rtl (f : BTL.coq_function) =
   let btl = f.fn_code in
