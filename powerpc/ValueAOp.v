@@ -24,6 +24,16 @@ Require Import RTL.
 
 (** Value analysis for PowerPC operators *)
 
+Definition filter_static_condition (cond: condition) (vl: list aval): list aval :=
+  match cond, vl with
+  | (Ccomp Ceq | Ccompu Ceq), v1 :: v2 :: nil =>
+      let v := vglb v1 v2 in
+      v :: v :: nil
+  | (Ccompimm Ceq n | Ccompuimm Ceq n), v1 :: nil =>
+      (vglb v1 (I n))::nil
+  | _, _ => vl
+  end.
+
 Definition eval_static_condition (cond: condition) (vl: list aval): abool :=
   match cond, vl with
   | Ccomp c, v1 :: v2 :: nil => cmp_bool c v1 v2
@@ -150,6 +160,76 @@ Variable ge: Genv.t genF genV.
 Hypothesis GENV: genv_match bc ge.
 Variable sp: block.
 Hypothesis STACK: bc sp = BCstack.
+
+Lemma cmp_bool_eq_correct:
+  forall v1 v2
+         (CMP : Val.cmp_bool Ceq v1 v2 = Some true), v1 = v2.
+Proof.
+  intros.
+  destruct v1; destruct v2; cbn in *; try congruence.
+  pose proof (Int.eq_spec i i0).
+  destruct Int.eq; congruence.
+Qed.
+
+Lemma cmpu_bool_eq_correct:
+  forall v1 v2 m
+         (CMP : Val.cmpu_bool m Ceq v1 v2 = Some true), v1 = v2.
+Proof.
+  intros.
+  destruct v1; destruct v2; cbn in *; try congruence.
+  - pose proof (Int.eq_spec i i0).
+    destruct Int.eq; congruence.
+  - destruct Archi.ptr64. discriminate.
+    destruct (_ && _); discriminate.
+  - destruct Archi.ptr64. discriminate.
+    destruct Int.eq. 2: discriminate.
+    destruct (_ && _); discriminate.
+  - destruct Archi.ptr64. discriminate.
+    destruct eq_block.
+    + subst.
+      destruct (_ && _). 2: discriminate.
+      pose proof (Ptrofs.eq_spec i i0).
+      destruct Ptrofs.eq; congruence.
+    + destruct (_ && _); discriminate.
+Qed.
+
+Theorem filter_static_condition_sound:
+  forall cond vargs m aargs
+         (MATCH : list_forall2 (vmatch bc) vargs aargs)
+         (COND : (eval_condition cond vargs m) = Some true),
+     (list_forall2 (vmatch bc) vargs (filter_static_condition cond aargs)).
+Proof.
+  intros.
+  destruct cond; cbn in *; try discriminate ; auto.
+  all: destruct c; cbn in *; try discriminate; auto.
+  all: destruct aargs as [ | a1 [ | a2 [ | ]]]; try discriminate;
+    destruct vargs as [ | v1 [ | v2 [ | ]]]; try discriminate;
+    repeat constructor; inv MATCH; try inv H4; auto.
+  - apply vmatch_glb.
+    assumption.
+    rewrite (cmp_bool_eq_correct _ _ COND).
+    assumption.
+  - apply vmatch_glb.
+    rewrite <- (cmp_bool_eq_correct _ _ COND).
+    assumption.
+    assumption.
+  - apply vmatch_glb.
+    assumption.
+    rewrite (cmpu_bool_eq_correct _ _ _ COND).
+    assumption.
+  - apply vmatch_glb.
+    rewrite <- (cmpu_bool_eq_correct _ _ _ COND).
+    assumption.
+    assumption.
+  - apply vmatch_glb.
+    assumption.
+    rewrite (cmp_bool_eq_correct _ _ COND).
+    constructor.
+  - apply vmatch_glb.
+    assumption.
+    rewrite (cmpu_bool_eq_correct _ _ _ COND).
+    constructor.
+Qed.
 
 Theorem eval_static_condition_sound:
   forall cond vargs m aargs,
