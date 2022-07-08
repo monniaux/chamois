@@ -19,6 +19,7 @@ type lct_predicates = {
   mutable tp : Bitv.t option;
   mutable ncomp : Bitv.t option;
   mutable xcomp : Bitv.t option;
+  mutable inj : Bitv.t option;
   mutable nds : Bitv.t option;
   mutable xds : Bitv.t option;
   mutable nus : Bitv.t option;
@@ -42,6 +43,7 @@ type lct_predicate_t =
   | P_tp
   | P_ncomp
   | P_xcomp
+  | P_inj
   | P_nds
   | P_xds
   | P_nus
@@ -123,7 +125,7 @@ let is_trapping_cand = function
 
 (** Default predicate value *)
 let default_predicate_value = function
-  | P_ncomp | P_xcomp | P_nearl | P_xearl | P_nlat | P_xlat | P_nins
+  | P_ncomp | P_xcomp | P_inj | P_nearl | P_xearl | P_nlat | P_xlat | P_nins
   | P_xins | P_nrep | P_xrep ->
       false
   | _ -> true
@@ -146,6 +148,7 @@ let mk_def_df_predicates () =
     tp = None;
     ncomp = None;
     xcomp = None;
+    inj = None;
     nds = None;
     xds = None;
     nus = None;
@@ -189,6 +192,7 @@ let get_predicate_cand cand = function
   | P_tp -> get_some @@ cand.state.tp
   | P_ncomp -> get_some @@ cand.state.ncomp
   | P_xcomp -> get_some @@ cand.state.xcomp
+  | P_inj -> get_some @@ cand.state.inj
   | P_nds -> get_some @@ cand.state.nds
   | P_xds -> get_some @@ cand.state.xds
   | P_nus -> get_some @@ cand.state.nus
@@ -210,6 +214,7 @@ let set_predicate_cand cand bv = function
   | P_tp -> cand.state.tp <- Some bv
   | P_ncomp -> cand.state.ncomp <- Some bv
   | P_xcomp -> cand.state.xcomp <- Some bv
+  | P_inj -> cand.state.inj <- Some bv
   | P_nds -> cand.state.nds <- Some bv
   | P_xds -> cand.state.xds <- Some bv
   | P_nus -> cand.state.nus <- Some bv
