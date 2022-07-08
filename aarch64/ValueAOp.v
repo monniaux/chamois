@@ -78,6 +78,7 @@ Definition eval_static_addressing (addr: addressing) (vl: list aval): aval :=
 Definition eval_static_operation (op: operation) (vl: list aval): aval :=
   match op, vl with
   | Omove, v1::nil => v1
+  | Ocopy ty, v1::nil => copy ty v1
   | Ointconst n, nil => I n
   | Olongconst n, nil => L n
   | Ofloatconst n, nil => if propagate_float_constants tt then F n else ntop
@@ -312,7 +313,7 @@ Theorem eval_static_operation_sound:
   vmatch bc vres (eval_static_operation op aargs).
 Proof.
   unfold eval_operation, eval_static_operation; intros;
-  destruct op; InvHyps; eauto with va.
+    destruct op; InvHyps; eauto with va.
   destruct (propagate_float_constants tt); constructor.
   destruct (propagate_float_constants tt); constructor.
   rewrite Ptrofs.add_zero_l; eauto with va.
