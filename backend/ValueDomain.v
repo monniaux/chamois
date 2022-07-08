@@ -3534,7 +3534,8 @@ Lemma normalize_copy_sound :
 Proof.
   intros.
   inv MATCH; unfold copy; destruct ty; cbn; try constructor.
-  all: inv H; constructor; congruence.
+  all: inv H; try destruct Archi.ptr64;
+  repeat constructor; congruence.
 Qed.
 
 (** Bitwise conversion between floating-point values and integers *)
