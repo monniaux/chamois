@@ -340,7 +340,7 @@ Definition transl_sel
 Definition transl_op
              (op: operation) (args: list mreg) (res: mreg) (k: code) : Errors.res code :=
   match op, args with
-  | Omove, a1 :: nil =>
+  | (Omove | Ocopy _), a1 :: nil =>
       mk_mov (preg_of res) (preg_of a1) k
   | Ointconst n, nil =>
       do r <- ireg_of res;
