@@ -416,6 +416,11 @@ Definition transl_op
       | IR r, IR a => OK (Pmv r a ::i k)
       |  _  ,  _   => Error(msg "Asmgenblock.transl_op: Omove")
       end
+  | Ocopy _, a1 :: nil =>
+      match preg_of res, preg_of a1 with
+      | IR r, IR a => OK (Pmv r a ::i k)
+      |  _  ,  _   => Error(msg "Asmgenblock.transl_op: Ocopy")
+      end
   | Ointconst n, nil =>
       do rd <- ireg_of res;
       OK (loadimm32 rd n ::i k)
