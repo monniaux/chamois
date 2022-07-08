@@ -353,6 +353,7 @@ Definition transl_op
       | FR r, FR a => OK (Pfcpyd r a :: k)
       |  _  ,  _   => Error(msg "Asmgen.Omove")
       end
+  | Ocopy _, a1 :: nil => Error(msg "Asmgen.Ocopy")
   | Ointconst n, nil =>
       do r <- ireg_of res;
       OK (loadimm r n k)

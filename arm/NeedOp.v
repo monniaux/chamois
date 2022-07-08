@@ -40,6 +40,7 @@ Definition op2shift (s: shift) (nv: nval) := nv :: needs_of_shift s nv :: nil.
 Definition needs_of_operation (op: operation) (nv: nval): list nval :=
   match op with
   | Omove => nv::nil
+  | Ocopy _ => op1 (default nv)
   | Ointconst n => nil
   | Ofloatconst n => nil
   | Osingleconst n => nil

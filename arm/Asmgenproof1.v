@@ -1198,10 +1198,11 @@ Proof.
   intros until v; intros TR EV NOCMP.
   unfold transl_op in TR; destruct op; ArgsInv; simpl in EV; inv EV; try (TranslOpSimpl; fail).
   (* Omove *)
-  destruct (preg_of res) eqn:RES; try discriminate;
+  {destruct (preg_of res) eqn:RES; try discriminate;
   destruct (preg_of m0) eqn:ARG; inv TR.
   econstructor; split. apply exec_straight_one; simpl; eauto. intuition Simpl.
-  econstructor; split. apply exec_straight_one; simpl; eauto. intuition Simpl.
+   econstructor; split. apply exec_straight_one; simpl; eauto. intuition Simpl.
+  }
   (* Ointconst *)
   generalize (loadimm_correct x i k rs m). intros [rs' [A [B C]]].
   exists rs'; auto with asmgen.
