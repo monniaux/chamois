@@ -265,7 +265,8 @@ Remark transl_op_label:
 Proof.
 Opaque Int.eq.
   unfold transl_op; intros; destruct op; TailNoLabel.
-  destruct (preg_of r); try discriminate; destruct (preg_of m); inv H; TailNoLabel.
+destruct (preg_of r); try discriminate; destruct (preg_of m); inv H; TailNoLabel.
+destruct (preg_of r); try discriminate; destruct (preg_of m); inv H; TailNoLabel.
   destruct Archi.thumb2_support; TailNoLabel.
   destruct Archi.thumb2_support; TailNoLabel.
   eapply tail_nolabel_trans; TailNoLabel.

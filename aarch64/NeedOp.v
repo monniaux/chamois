@@ -43,6 +43,7 @@ Definition needs_of_condition (cond: condition): list nval := nil.
 Definition needs_of_operation (op: operation) (nv: nval): list nval :=
   match op with
   | Omove => nv :: nil
+  | Ocopy _ => op1 (default nv)
   | Ointconst _ => nil
   | Olongconst _ => nil
   | Ofloatconst _ => nil

@@ -3769,6 +3769,28 @@ Proof.
 + apply add_undef_undef.
 Qed.
 
+(** Copy *)
+Definition copy (ty : typ) (av : aval) := Vtop.
+
+Lemma copy_sound :
+  forall ty v av (MATCH : vmatch v av),
+    (vmatch v (copy ty av)).
+Proof.
+  intros.
+  inv MATCH; unfold copy; cbn; try constructor.
+  all: inv H; constructor; congruence.
+Qed.
+
+Lemma normalize_copy_sound :
+  forall ty v av (MATCH : vmatch v av),
+    (vmatch (Val.normalize v ty) (copy ty av)).
+Proof.
+  intros.
+  inv MATCH; unfold copy; destruct ty; cbn; try constructor.
+  all: inv H; try destruct Archi.ptr64;
+  repeat constructor; congruence.
+Qed.
+
 (** Bitwise conversion between floating-point values and integers *)
 
 Definition bits_of_single (v : aval) : aval :=
@@ -5696,4 +5718,5 @@ Global Hint Resolve cnot_sound symbol_address_sound
        cmpf_bool_sound cmpfs_bool_sound
        maskzero_sound
        bits_of_single_sound bits_of_float_sound
-       single_of_bits_sound float_of_bits_sound: va.
+       single_of_bits_sound float_of_bits_sound
+       normalize_copy_sound copy_sound : va.

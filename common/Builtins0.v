@@ -353,6 +353,7 @@ End LOOKUP.
 (** The standard, platform-independent built-ins *)
 
 Inductive standard_builtin : Type :=
+  | BI_copy (t: typ)
   | BI_select (t: typ)
   | BI_fabs
   | BI_fabsf
@@ -388,6 +389,13 @@ Definition standard_builtin_table : list (string * standard_builtin) :=
  :: ("__builtin_sel", BI_select Tlong)
  :: ("__builtin_sel", BI_select Tfloat)
  :: ("__builtin_sel", BI_select Tsingle)
+ :: ("__builtin_copy_int", BI_copy Tint)
+ :: ("__builtin_copy_uint", BI_copy Tint)
+ :: ("__builtin_copy_long", BI_copy Tlong) (* TODO IS THIS CORRECT ON ALL PLATFORMS *)
+ :: ("__builtin_copy_ulong", BI_copy Tlong)
+ :: ("__builtin_copy_llong", BI_copy Tlong) (* TODO IS THIS CORRECT ON ALL PLATFORMS *)
+ :: ("__builtin_copy_ullong", BI_copy Tlong)
+ :: ("__builtin_copy_ptr", BI_copy (if Archi.ptr64 then Tlong else Tint))
  :: ("__builtin_fabs", BI_fabs)
  :: ("__builtin_fabsf", BI_fabsf)
  :: ("__builtin_fsqrt", BI_fsqrt)
@@ -420,6 +428,8 @@ Definition standard_builtin_table : list (string * standard_builtin) :=
 
 Definition standard_builtin_sig (b: standard_builtin) : signature :=
   match b with
+  | BI_copy t =>
+      mksignature (t :: nil) t cc_default
   | BI_select t =>
       mksignature (Tint :: t :: t :: nil) t cc_default
   | BI_fabs | BI_fsqrt =>
@@ -453,6 +463,8 @@ Definition standard_builtin_sig (b: standard_builtin) : signature :=
 
 Program Definition standard_builtin_sem (b: standard_builtin) : builtin_sem (sig_res (standard_builtin_sig b)) :=
   match b with
+  | BI_copy ty =>
+      mkbuiltin_v1t ty (fun (x : val) => Val.normalize x ty) _ _
   | BI_select t =>
       mkbuiltin t 
        (fun vargs => match vargs with
@@ -492,6 +504,12 @@ Program Definition standard_builtin_sem (b: standard_builtin) : builtin_sem (sig
   | BI_i64_stof => mkbuiltin_n1t Tlong Tsingle Float32.of_long
   | BI_i64_utof => mkbuiltin_n1t Tlong Tsingle Float32.of_longu
   end.
+Next Obligation.
+  apply Val.normalize_type.
+Qed.
+Next Obligation.
+  apply Val.normalize_inject. assumption.
+Qed.
 Next Obligation. 
   red. destruct vl; auto. destruct v; auto. 
   destruct vl; auto. destruct vl; auto. destruct vl; auto.

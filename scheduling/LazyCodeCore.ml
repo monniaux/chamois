@@ -230,7 +230,7 @@ let set_predicate_cand cand bv = function
 (** Debugging functions*)
 
 let log_lvl = 0
-let save_stats = true
+let save_stats = false
 
 let stat_nb_cand_notrap = ref 0
 let stat_nb_cand_trap = ref 0

@@ -259,7 +259,7 @@ Global Opaque
 
 Definition two_address_op (op: operation) : bool :=
   match op with
-  | Omove => false
+  | Omove | Ocopy _ => false
   | Ointconst _ => false
   | Olongconst _ => false
   | Ofloatconst _ => false

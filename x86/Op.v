@@ -72,6 +72,7 @@ Inductive addressing: Type :=
 
 Inductive operation : Type :=
   | Omove                    (**r [rd = r1] *)
+  | Ocopy (ty : typ)         (**r [rd = r1] but unknown to the optimizations *)
   | Ointconst (n: int)       (**r [rd] is set to the given integer constant *)
   | Olongconst (n: int64)    (**r [rd] is set to the given integer constant *)
   | Ofloatconst (n: float)   (**r [rd] is set to the given float constant *)
@@ -345,6 +346,7 @@ Definition eval_operation
     (op: operation) (vl: list val) (m: mem): option val :=
   match op, vl with
   | Omove, v1::nil => Some v1
+  | Ocopy ty, v1::nil => Some (Val.normalize v1 ty)
   | Ointconst n, nil => Some (Vint n)
   | Olongconst n, nil => Some (Vlong n)
   | Ofloatconst n, nil => Some (Vfloat n)
@@ -520,6 +522,7 @@ Definition type_of_addressing64 := type_of_addressing_gen Tlong.
 Definition type_of_operation (op: operation) : list typ * typ :=
   match op with
   | Omove => (nil, Tint)   (* treated specially *)
+  | Ocopy ty => (ty :: nil, ty)
   | Ointconst _ => (nil, Tint)
   | Olongconst _ => (nil, Tlong)
   | Ofloatconst f => (nil, Tfloat)
@@ -675,6 +678,7 @@ Proof with (try exact I; try reflexivity).
   intros.
   destruct op; simpl in H0; FuncInv; subst; simpl.
   congruence.
+  apply Val.normalize_type.
   exact I.
   exact I.
   exact I.
@@ -1319,6 +1323,7 @@ Lemma eval_operation_inj:
   exists v2, eval_operation ge2 sp2 op vl2 m2 = Some v2 /\ Val.inject f v1 v2.
 Proof.
   intros until v1; intros GL; intros. destruct op; simpl in H1; simpl; FuncInv; InvInject; TrivialExists.
+  apply Val.normalize_inject; auto.
   apply GL; simpl; auto.
   inv H4; simpl; auto.
   inv H4; simpl; auto.

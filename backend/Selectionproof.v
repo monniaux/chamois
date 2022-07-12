@@ -383,7 +383,13 @@ Lemma eval_sel_known_builtin:
 Proof.
   intros until le; intros SEL ARGS SEM.
   destruct bf as [bf|bf]; simpl in SEL.
-- destruct bf; try discriminate.
+  - destruct bf; try discriminate.
+    + (* copy *)
+      inv ARGS. discriminate.
+      inv H0. 2: discriminate.
+      inv SEL. inv SEM.
+      eexists. split. econstructor. constructor. eassumption. constructor.
+      cbn. reflexivity. constructor.
 + (* select *)
   inv ARGS; try discriminate. inv H0; try discriminate. inv H2; try discriminate. inv H3; try discriminate.
   inv SEL.

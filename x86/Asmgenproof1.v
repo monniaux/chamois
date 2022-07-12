@@ -108,6 +108,34 @@ Proof.
   split. Simplifs. intros; Simplifs.
 Qed.
 
+Lemma mk_mov_normalize_correct:
+  forall rd rs k c rs1 m,
+  mk_mov rd rs k = OK c ->
+  exists rs2,
+     exec_straight ge fn c rs1 m k rs2 m
+  /\ Val.lessdef (rs1#rs) (rs2#rd)
+  /\ forall r, data_preg r = true -> r <> rd -> rs2#r = rs1#r.
+Proof.
+  unfold mk_mov; intros.
+  destruct rd; try (monadInv H); destruct rs; monadInv H.
+  (* mov *)
+  {
+    econstructor. split. apply exec_straight_one. simpl.
+    reflexivity. reflexivity.
+    split. rewrite nextinstr_inv by congruence. rewrite Pregmap.gss.
+    auto.
+    intros; Simplifs.
+  }
+(* movsd *)
+  {
+    econstructor. split. apply exec_straight_one. simpl.
+    reflexivity. reflexivity.
+    split. rewrite nextinstr_inv by congruence. rewrite Pregmap.gss.
+    auto.
+    intros; Simplifs.
+  }
+Qed.
+
 (** Properties of division *)
 
 Lemma divu_modu_exists:
@@ -1297,8 +1325,17 @@ Transparent destroyed_by_op.
 
   destruct op; simpl in TR; ArgsInv; simpl in EV; try (inv EV); try (apply SAME; TranslOp; fail).
 (* move *)
-  exploit mk_mov_correct; eauto. intros [rs2 [A [B C]]].
-  apply SAME. exists rs2. eauto.
+  { exploit mk_mov_correct; eauto. intros [rs2 [A [B C]]].
+  apply SAME. exists rs2. eauto. }
+(* copy *)
+  { exploit mk_mov_normalize_correct; eauto. intros [rs2 [A [B C]]].
+    exists rs2.
+    split. exact A. split.
+    eapply Val.lessdef_trans.
+    apply Val.lessdef_normalize.
+    eassumption.
+    eauto.
+  }
 (* intconst *)
   apply SAME. destruct (Int.eq_dec n Int.zero). subst n. TranslOp. TranslOp.
 (* longconst *)
