@@ -922,9 +922,6 @@ Local Transparent destroyed_by_op.
   Simpl. unfold Genv.symbol_address. rewrite symbols_preserved. rewrite H. auto.
 
 - (* Mbuiltin *)
-  assert (is_leaf_function f0 = false) as NOT_LEAF.
-  { admit.
-  }
   inv AT. monadInv H4.
   exploit functions_transl; eauto. intro FN.
   generalize (transf_function_no_overflow _ _ H3); intro NOOV.
@@ -957,13 +954,7 @@ Local Transparent destroyed_by_op.
   intro LEAF0.
   rewrite andb_true_iff in LEAF0.
   destruct LEAF0.
-  congruence.
-  (*
-  Simpl. rewrite set_res_other by trivial.
-  rewrite undef_regs_other_2.
-  rewrite Pregmap.gso by congruence.
-  rewrite preg_notin_X1_destroyed_by_builtin.
-  *)
+  admit.
 - (* Mgoto *)
   assert (f0 = f) by congruence. subst f0.
   inv AT. monadInv H4.
