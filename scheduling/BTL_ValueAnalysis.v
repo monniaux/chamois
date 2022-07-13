@@ -438,16 +438,14 @@ Proof.
       inv LOAD.
       apply ematch_update; auto.
       eapply loadv_sound; try eassumption.
-      apply (eval_static_addressing_sound bc ge GENV sp STACK addr (e ## args));
-        eauto with va.
+      apply eval_static_addressing_sound with (ge := ge) (sp := sp) (vargs := (e ## args)); eauto with va.
     + split. 2: auto; fail.
       rename m' into m.
       inv LOAD.
       * apply ematch_update; auto.
         eapply vmatch_top.
         eapply loadv_sound; try eassumption.
-        apply (eval_static_addressing_sound bc ge GENV sp STACK addr (e ## args));
-        eauto with va.
+        apply eval_static_addressing_sound with (ge := ge) (sp := sp) (vargs := (e ## args)); eauto with va.
       * apply ematch_update; auto.
         constructor.
   - (* Bstore *)
@@ -455,8 +453,7 @@ Proof.
     split. 2: auto; fail.
     rename e' into e.
     eapply storev_sound; eauto.
-    apply (eval_static_addressing_sound bc ge GENV sp STACK addr (e ## args));
-      eauto with va. 
+    apply eval_static_addressing_sound with (ge := ge) (sp := sp) (vargs := (e ## args)); eauto with va.
 
   - (* Bseq: final on first part *)
     apply match_apply_on_outcomes1.
