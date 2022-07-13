@@ -20,7 +20,6 @@ Require Import Errors AST Integers Floats Op.
 Require Import Locations Compopts.
 Require Import Mach Asm Asmblock Asmblockgen Machblockgen PostpassScheduling.
 
-
 Local Open Scope error_monad_scope.
 
 (** Functions called by the Asmexpand ocaml file, inspired and adapted from Asmblockgen.v *)
@@ -372,6 +371,24 @@ Definition basic_to_instruction (b: basic) : res Asm.instruction :=
 
   | Pcvtx2w  rd            => OK (Asm.Pcvtx2w rd)
   | Pnop                   => OK (Asm.Pnop)
+  | PArith (PPAC Ppaciasp) => OK Asm.Ppaciasp
+  | PArith (PPAC Pautiasp) => OK Asm.Pautiasp
+  | PArith (PArithPP Pbits_of_float rd r1) =>
+      do rd' <- ireg_of_preg rd;
+      do r1' <- freg_of_preg r1;
+      OK (Asm.Pbits_of_float rd' r1')
+  | PArith (PArithPP Pbits_of_single rd r1) =>
+      do rd' <- ireg_of_preg rd;
+      do r1' <- freg_of_preg r1;
+      OK (Asm.Pbits_of_single rd' r1')
+  | PArith (PArithPP Pfloat_of_bits rd r1) =>
+      do rd' <- freg_of_preg rd;
+      do r1' <- ireg_of_preg r1;
+      OK (Asm.Pfloat_of_bits rd' r1')
+  | PArith (PArithPP Psingle_of_bits rd r1) =>
+      do rd' <- freg_of_preg rd;
+      do r1' <- ireg_of_preg r1;
+      OK (Asm.Psingle_of_bits rd' r1')
   end.
 
 Definition cf_instruction_to_instruction (cfi: cf_instruction) : Asm.instruction :=
@@ -383,6 +400,7 @@ Definition cf_instruction_to_instruction (cfi: cf_instruction) : Asm.instruction
   | Pblr r sg => Asm.Pblr r sg
   | Pbr r sg => Asm.Pbr r sg
   | Pret r => Asm.Pret r
+  | Pretaa => Asm.Pretaa
   | Pcbnz sz r lbl => Asm.Pcbnz sz r lbl
   | Pcbz sz r lbl => Asm.Pcbz sz r lbl
   | Ptbnz sz r n lbl => Asm.Ptbnz sz r n lbl

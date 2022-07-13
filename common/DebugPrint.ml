@@ -1,6 +1,7 @@
 open Maps
 open Camlcoq
 open Registers
+open RTLcommonaux
 
 let debug_flag = ref false
 
@@ -44,6 +45,18 @@ let print_intlist oc l =
     end
   end
 
+let print_ordps oc ps =
+  let seq = OrdPS.to_seq ps
+  in begin
+    if !debug_flag then begin
+      Printf.fprintf oc "{";
+      Seq.iter (fun n ->
+        Printf.fprintf oc "%d " (P.to_int n)
+      ) seq;
+      Printf.fprintf oc "}"
+    end
+  end
+
 let print_ptree_oplist oc pt =
   if !debug_flag then
     let elements = PTree.elements pt in
@@ -70,18 +83,6 @@ let print_code code = let open PrintRTL in let open Printf in
           (PTree.elements code)) in
     List.iter (print_instruction stdout) instrs;
     fprintf stdout "}"
-  end
-
-let ptree_printbool pt =
-  let elements = PTree.elements pt
-  in begin
-    if !debug_flag then begin
-      Printf.printf "[";
-      List.iter (fun (n, b) ->
-        if b then Printf.printf "%d, " (P.to_int n) else ()
-      ) elements;
-      Printf.printf "]"
-    end
   end
 
 let print_ptree printer pt =
@@ -118,24 +119,12 @@ let print_ptree_regset pt = begin
   debug "]"
 end
 
-let print_true_nodes booltree = begin
-  debug "[";
-  List.iter (fun (n,b) ->
-    if b then debug "%d " (P.to_int n)
-  ) (PTree.elements booltree);
-  debug "]";
-end
-
-
 let print_instructions insts code =
-  let get_some = function
-  | None -> failwith "Did not get some"
-  | Some thing -> thing
-  in if (!debug_flag) then begin
+  if (!debug_flag) then begin
     debug "[ ";
     List.iter (
       fun n -> (PrintRTL.print_instruction stdout (P.to_int n, get_some @@ PTree.get n code))
-    ) insts; debug "]"
+    ) insts; debug "  ]"
   end
 
 let print_arrayp arr = begin
@@ -143,4 +132,3 @@ let print_arrayp arr = begin
   Array.iter (fun n -> debug "%d, " (P.to_int n)) arr;
   debug "|]"
 end
-

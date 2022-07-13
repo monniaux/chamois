@@ -10,8 +10,4 @@
 (*                                                             *)
 (* *************************************************************)
 
-open RTLpathCommon
-
-let expanse (sb : superblock) code pm = (code, pm)
-
-let find_last_node_reg c = ()
+let expanse btl fi n ibf = btl

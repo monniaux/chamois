@@ -30,9 +30,9 @@ let sdump_suffix = ref ".json"
 let nolink () =
   !option_c || !option_S || !option_E || !option_interp
 
-let object_filename sourcename suff =
+let object_filename sourcename =
   if nolink () then
-    output_filename ~final: !option_c sourcename suff ".o"
+    output_filename ~final: !option_c sourcename ~suffix:".o"
   else
     tmp_file ".o"
 
@@ -41,7 +41,7 @@ let object_filename sourcename suff =
 let compile_c_file sourcename ifile ofile =
   (* Prepare to dump Clight, RTL, etc, if requested *)
   let set_dest dst opt ext =
-    dst := if !opt then Some (output_filename sourcename ".c" ext)
+    dst := if !opt then Some (output_filename sourcename ~suffix:ext)
       else None in
   set_dest Cprint.destination option_dparse ".parsed.c";
   set_dest PrintCsyntax.destination option_dcmedium ".compcert.c";
@@ -81,15 +81,15 @@ let compile_i_file sourcename preproname =
         ""
   end else if !option_S then begin
     compile_c_file sourcename preproname
-      (output_filename ~final:true sourcename ".c" ".s");
+      (output_filename ~final:true sourcename ~suffix:".s");
     ""
   end else begin
     let asmname =
       if !option_dasm
-      then output_filename sourcename ".c" ".s"
+      then output_filename sourcename ~suffix:".s"
       else tmp_file ".s" in
     compile_c_file sourcename preproname asmname;
-    let objname = object_filename sourcename ".c" in
+    let objname = object_filename sourcename  in
     assemble asmname objname;
     objname
   end
@@ -103,7 +103,7 @@ let process_c_file sourcename =
     ""
   end else begin
     let preproname = if !option_dprepro then
-      output_filename sourcename ".c" ".i"
+      output_filename sourcename ~suffix:".i"
     else
       tmp_file ".i" in
     preprocess sourcename preproname;
@@ -120,7 +120,7 @@ let process_i_file sourcename =
 
 let process_s_file sourcename =
   ensure_inputfile_exists sourcename;
-  let objname = object_filename sourcename ".s" in
+  let objname = object_filename sourcename in
   assemble sourcename objname;
   objname
 
@@ -132,7 +132,7 @@ let process_S_file sourcename =
   end else begin
     let preproname = tmp_file ".s" in
     preprocess sourcename preproname;
-    let objname = object_filename sourcename ".S" in
+    let objname = object_filename sourcename in
     assemble preproname objname;
     objname
   end
@@ -153,7 +153,11 @@ let target_help =
   -mthumb        Use Thumb2 instruction encoding
   -marm          Use classic ARM instruction encoding
 |}
-else
+  else if Configuration.arch = "aarch64" then
+{|Target processor options:
+  -faarch64-has-pac  Use armv8.5-a retaa instruction
+|}
+  else
   ""
 
 let toolchain_help =
@@ -209,8 +213,10 @@ Processing options:
   -fredundancy   Perform redundancy elimination [on]
   -mtune=         Type of CPU (for scheduling on some architectures)
   -fprepass      Perform prepass scheduling (only on some architectures) [on]
-  -fprepass= <optim> Perform postpass scheduling with the specified optimization [list]
-                   (<optim>=list: list scheduling, <optim>=revlist: reverse list scheduling, <optim>=zigzag: zigzag scheduling, <optim>=ilp: ILP, <optim>=greedy: just packing bundles)
+  -fprepass= <optim> Perform postpass scheduling with the specified optimization [regpres]
+                   (<optim>=list: list scheduling, <optim>=revlist: reverse list scheduling, <optim>=regpres: list scheduling aware of register pressure, <optim>=regpres_bis: variant of regpres, <optim>=zigzag: zigzag scheduling, <optim>=ilp: ILP, <optim>=greedy: just packing bundles)
+  -regpres-threshold n   With `-fprepass= regpres`, set threshold value for number of free registers before trying to decrease register pressure
+  -fregpres-wait-window  When register pressure is high, use a 5-cycle waiting window instead of scheduling short paths first (default no)
   -fpostpass     Perform postpass scheduling (only for K1 architecture) [on] 
   -fpostpass= <optim> Perform postpass scheduling with the specified optimization [list]
                    (<optim>=list: list scheduling, <optim>=ilp: ILP, <optim>=greedy: just packing bundles)
@@ -223,6 +229,12 @@ Processing options:
   -flooprotate n  Duplicates the header (condition computation part) of innermost loops to perform a loop rotate [0]
                   Doesn't duplicate if the size of that header is strictly greater than n
   -fforward-moves   Forward moves after CSE
+  -freg-renaming= <policy>  Register renaming [backward] (<policy>=forward: forward renaming, <policy>=backward: backward renaming)
+  -fif-lift= <policy>       Apply if-lifting scheduling. It moves certain instructions over conditions. If lifting is disabled by default [movstores]
+                            (<policy>=movstores: moves stores, <policy>=passlive: stores are fixed)
+  -fif-lift-ratio n         Ratio for controlling if-lifting code duplication length (only applies when -fif-lift is active). By default, always applies if-lifting [0]
+  -fschedule-compense       Compensated blocks also get scheduled [on]
+  -ffactorize               Factorizes the program on code duplications [on]
   -finline       Perform inlining of functions [on]
   -finline-functions-called-once Integrate functions only required by their
                  single caller [on]
@@ -239,6 +251,10 @@ Code generation options: (use -fno-<opt> to turn off -f<opt>)
   -fprofile-arcs  Profile branches [off].
   -fprofile-use= filename  Use profiling information in filename
   -fbranch-probabilities Use profiling information (if available) for branches [on]
+  -fbranch-threshold Take into account branch counts only above this
+  -fbranch-delta Take into account branch count difference above this fraction
+  -fbranch-target-protection Branch target protection on targets supporting it
+  -fretaddr-pac Return address authentification/protection on targets supporting it
 |} ^
  target_help ^
  toolchain_help ^
@@ -297,9 +313,9 @@ let num_input_files = ref 0
 let cmdline_actions =
   let f_opt name ref =
     [Exact("-f" ^ name), Set ref; Exact("-fno-" ^ name), Unset ref] in
-  let f_opt_str name ref strref =
+  let f_opt_str name default ref strref =
     [Exact("-f" ^ name ^ "="), String 
-      (fun s -> (strref := (if s == "" then "list" else s)); ref := true)
+      (fun s -> (strref := (if s == "" then default else s)); ref := true)
      ] in
   let f_str name strref default =
     [Exact("-f" ^ name ^ "="), String 
@@ -343,6 +359,7 @@ let cmdline_actions =
   Exact "-fprofile-use=", String (fun s -> Profilingaux.load_profiling_info s);
   Exact "-finline-auto-threshold", Integer (fun n -> option_inline_auto_threshold := n);
   Exact "-debug-compcert", Integer (fun n -> option_debug_compcert := n);
+  Exact "-regpres-threshold", Integer (fun n -> option_regpres_threshold := n);
   Exact "-fsmall-data", Integer(fun n -> option_small_data := n);
   Exact "-fsmall-const", Integer(fun n -> option_small_const := n);
   Exact "-ffloat-const-prop", Integer(fun n -> option_ffloatconstprop := n); 
@@ -424,7 +441,12 @@ let cmdline_actions =
   @ f_opt "move-loop-invariants" option_fmove_loop_invariants
   @ f_opt "redundancy" option_fredundancy
   @ [ Exact "-mtune", String (fun s -> option_mtune := s) ]
+  @ f_opt "lct" option_flct
+  @ f_opt "lct_trap" option_flct_trap
+  @ [ Exact "-flct_tlimit", Integer (fun n -> option_flct_tlimit := n) ]
+  @ [ Exact "-flct_nlimit", Integer (fun n -> option_flct_nlimit := n) ]
   @ f_opt "prepass" option_fprepass
+  @ f_opt "regpres-wait-window" option_regpres_wait_window
   @ f_opt "postpass" option_fpostpass
   @ [ Exact "-ftailduplicate", Integer (fun n -> option_ftailduplicate := n) ]
   @ f_opt "predict" option_fpredict
@@ -432,27 +454,43 @@ let cmdline_actions =
   @ [ Exact "-funrollbody", Integer (fun n -> option_funrollbody := n) ]
   @ [ Exact "-flooprotate", Integer (fun n -> option_flooprotate := n) ]
   @ f_opt "tracelinearize" option_ftracelinearize
-  @ f_opt_str "prepass" option_fprepass option_fprepass_sched
-  @ f_opt_str "postpass" option_fpostpass option_fpostpass_sched
+  @ f_opt_str "prepass" "regpress" option_fprepass option_fprepass_sched
+  @ f_opt_str "postpass" "list" option_fpostpass option_fpostpass_sched
   @ f_opt "inline" option_finline
   @ f_opt "inline-functions-called-once" option_finline_functions_called_once
   @ f_opt "globaladdrtmp" option_fglobaladdrtmp
   @ f_opt "globaladdroffset" option_fglobaladdroffset
   @ f_opt "xsaddr" option_fxsaddr
-  @ f_str "div-i32" option_div_i32 "stsud"
-  @ f_str "div-i64" option_div_i64 "stsud"
+  @ f_str "div-i32" option_div_i32 "inline-fp"
+  @ f_str "div-i64" option_div_i64 "inline-fp"
   @ f_opt "addx" option_faddx
   @ f_opt "madd" option_fmadd
   @ f_opt "nontrap-loads" option_fnontrap_loads
   @ f_opt "coalesce-mem" option_fcoalesce_mem
+  @ f_opt "expanse-rtlcond" option_fexpanse_rtlcond
+  @ f_opt "expanse-others" option_fexpanse_others
   @ f_opt "all-loads-nontrap" option_all_loads_nontrap
   @ f_opt "forward-moves" option_fforward_moves
+  @ f_opt "reg-renaming" option_reg_renaming
+  @ f_opt_str "reg-renaming" "forward" option_reg_renaming option_reg_renaming_opt
+  @ f_opt "if-lift" option_if_lift
+  @ [ Exact "-fif-lift-ratio", Integer (fun n -> option_if_lift_ratio := n) ]
+  @ f_opt_str "if-lift" "movstores" option_if_lift option_if_lift_pol
+  @ f_opt "schedule-compense" option_schedule_compense
+  @ f_opt "factorize" option_factorize
  (* Code generation options *)
   @ f_opt "profile-arcs" option_profile_arcs
   @ f_opt "branch-probabilities" option_fbranch_probabilities
+  @ [ Exact "-fbranch-threshold",
+      Integer (fun thresh -> option_branch_threshold := Int64.of_int thresh);
+      Exact "-fbranch-delta",
+      String (fun x -> option_branch_delta:=Float.of_string x) ]
   @ f_opt "fpu" option_ffpu
   @ f_opt "sse" option_ffpu (* backward compatibility *)
   @ f_opt "leaf" option_fleaf
+  @ f_opt "branch-target-protection" option_branch_target_protection
+  @ f_opt "retaddr-pac" option_retaddr_pac
+  @ f_opt "aarch64-has-pac" option_aarch64_has_pac
   @ [
 (* Catch options that are not handled *)
   Prefix "-", Self (fun s ->

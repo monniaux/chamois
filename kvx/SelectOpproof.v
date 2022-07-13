@@ -34,6 +34,7 @@ Require Import Events.
 Require Import OpHelpers.
 Require Import OpHelpersproof.
 Require Import DecBoolOps.
+Require Import Lia.
 
 Local Open Scope cminorsel_scope.
 Local Open Scope string_scope.
@@ -465,14 +466,14 @@ Proof.
          rewrite BOUNDS.
          destruct v1; try (simpl; apply Val.lessdef_undef).
         replace (Z.sub Int.zwordsize
-                         (Z.add (Z.sub Int.zwordsize (Z.add (Int.unsigned n1) Z.one)) Z.one)) with (Int.unsigned n1) by omega.
+                         (Z.add (Z.sub Int.zwordsize (Z.add (Int.unsigned n1) Z.one)) Z.one)) with (Int.unsigned n1) by lia.
         replace (Z.sub Int.zwordsize
              (Z.sub
                 (Z.add (Z.sub Int.zwordsize (Z.add (Int.unsigned n1) Z.one)) Z.one)
                 (Z.sub
                    (Z.add
                       (Z.add (Int.unsigned n) (Z.sub Int.zwordsize (Z.add (Int.unsigned n1) Z.one)))
-                      Z.one) Int.zwordsize))) with (Int.unsigned n) by omega.
+                      Z.one) Int.zwordsize))) with (Int.unsigned n) by lia.
         rewrite Int.repr_unsigned.
         rewrite Int.repr_unsigned.
         simpl.
@@ -522,14 +523,14 @@ Proof.
          rewrite BOUNDS.
          destruct v1; try (simpl; apply Val.lessdef_undef).
         replace (Z.sub Int.zwordsize
-                         (Z.add (Z.sub Int.zwordsize (Z.add (Int.unsigned n1) Z.one)) Z.one)) with (Int.unsigned n1) by omega.
+                         (Z.add (Z.sub Int.zwordsize (Z.add (Int.unsigned n1) Z.one)) Z.one)) with (Int.unsigned n1) by lia.
         replace (Z.sub Int.zwordsize
              (Z.sub
                 (Z.add (Z.sub Int.zwordsize (Z.add (Int.unsigned n1) Z.one)) Z.one)
                 (Z.sub
                    (Z.add
                       (Z.add (Int.unsigned n) (Z.sub Int.zwordsize (Z.add (Int.unsigned n1) Z.one)))
-                      Z.one) Int.zwordsize))) with (Int.unsigned n) by omega.
+                      Z.one) Int.zwordsize))) with (Int.unsigned n) by lia.
         rewrite Int.repr_unsigned.
         rewrite Int.repr_unsigned.
         simpl.
@@ -618,20 +619,20 @@ Proof.
   change (Int.ltu (Int.repr 32) Int64.iwordsize') with true; simpl.
   apply Val.lessdef_same. f_equal. 
   transitivity (Int.repr (Z.shiftr (Int.signed i * Int.signed i0) 32)).
-  unfold Int.mulhs; f_equal. rewrite Zbits.Zshiftr_div_two_p by omega. reflexivity.
+  unfold Int.mulhs; f_equal. rewrite Zbits.Zshiftr_div_two_p by lia. reflexivity.
   apply Int.same_bits_eq; intros n N.
   change Int.zwordsize with 32 in *.
-  assert (N1: 0 <= n < 64) by omega.
+  assert (N1: 0 <= n < 64) by lia.
   rewrite Int64.bits_loword by auto.
   rewrite Int64.bits_shr' by auto.
   change (Int.unsigned (Int.repr 32)) with 32. change Int64.zwordsize with 64.
-  rewrite zlt_true by omega.
+  rewrite zlt_true by lia.
   rewrite Int.testbit_repr by auto. 
-  unfold Int64.mul. rewrite Int64.testbit_repr by (change Int64.zwordsize with 64; omega).
+  unfold Int64.mul. rewrite Int64.testbit_repr by (change Int64.zwordsize with 64; lia).
   transitivity (Z.testbit (Int.signed i * Int.signed i0) (n + 32)).
-  rewrite Z.shiftr_spec by omega. auto.
+  rewrite Z.shiftr_spec by lia. auto.
   apply Int64.same_bits_eqm. apply Int64.eqm_mult; apply Int64.eqm_unsigned_repr. 
-  change Int64.zwordsize with 64; omega.
+  change Int64.zwordsize with 64; lia.
 - TrivialExists.
 Qed.
 
@@ -646,20 +647,20 @@ Proof.
   change (Int.ltu (Int.repr 32) Int64.iwordsize') with true; simpl.
   apply Val.lessdef_same. f_equal. 
   transitivity (Int.repr (Z.shiftr (Int.unsigned i * Int.unsigned i0) 32)).
-  unfold Int.mulhu; f_equal. rewrite Zbits.Zshiftr_div_two_p by omega. reflexivity.
+  unfold Int.mulhu; f_equal. rewrite Zbits.Zshiftr_div_two_p by lia. reflexivity.
   apply Int.same_bits_eq; intros n N.
   change Int.zwordsize with 32 in *.
-  assert (N1: 0 <= n < 64) by omega.
+  assert (N1: 0 <= n < 64) by lia.
   rewrite Int64.bits_loword by auto.
   rewrite Int64.bits_shru' by auto.
   change (Int.unsigned (Int.repr 32)) with 32. change Int64.zwordsize with 64.
-  rewrite zlt_true by omega.
+  rewrite zlt_true by lia.
   rewrite Int.testbit_repr by auto. 
-  unfold Int64.mul. rewrite Int64.testbit_repr by (change Int64.zwordsize with 64; omega).
+  unfold Int64.mul. rewrite Int64.testbit_repr by (change Int64.zwordsize with 64; lia).
   transitivity (Z.testbit (Int.unsigned i * Int.unsigned i0) (n + 32)).
-  rewrite Z.shiftr_spec by omega. auto.
+  rewrite Z.shiftr_spec by lia. auto.
   apply Int64.same_bits_eqm. apply Int64.eqm_mult; apply Int64.eqm_unsigned_repr. 
-  change Int64.zwordsize with 64; omega.
+  change Int64.zwordsize with 64; lia.
 - TrivialExists.
 Qed.
 
@@ -787,6 +788,29 @@ Proof.
       * apply DEFAULT.
     + apply DEFAULT.
   - set (zstop := (int_highest_bit mask)).
+    set (zstart := (Int.unsigned start)).
+    destruct (is_bitfield _ _) eqn:Risbitfield.
+    + destruct (and_dec _ _) as [[Rmask Rnmask] | ].
+      * simpl in H6.
+        injection H6.
+        clear H6.
+        intro. subst y. subst x.
+        TrivialExists.
+        rewrite Val.or_commut.
+        simpl. f_equal.
+        unfold insf.
+        rewrite Risbitfield.
+        rewrite Rmask.
+        rewrite Rnmask.
+        simpl.
+        unfold bitfield_mask.
+        subst v1.
+        subst zstart.
+        rewrite Int.repr_unsigned.
+        reflexivity.
+      * apply DEFAULT.
+    + apply DEFAULT.
+  - set (zstop := (int_highest_bit mask)).
     set (zstart := 0).
     destruct (is_bitfield _ _) eqn:Risbitfield.
     + destruct (and_dec _ _) as [[Rmask Rnmask] | ].
@@ -811,12 +835,44 @@ Proof.
         *** simpl.
             unfold Int.max_unsigned, Int.modulus.
             simpl.
-            omega.
+            lia.
         ** unfold Int.max_unsigned, Int.modulus.
            simpl.
-           omega.
-      * apply DEFAULT.
-    + apply DEFAULT.
+           lia.
+      * clear Risbitfield. clear o.
+        clear zstop.
+        set (zstop := (int_highest_bit nmask)).
+        destruct (is_bitfield _ _) eqn:Risbitfield.
+        ++ destruct (and_dec _ _) as [[Rmask Rnmask] | ].
+           ** subst y. subst x.
+              TrivialExists. simpl. f_equal.
+              rewrite Val.or_commut.
+              unfold insf.
+              rewrite Risbitfield.
+              rewrite Rmask.
+              rewrite Rnmask.
+              simpl.
+              unfold bitfield_mask.
+              subst zstart.
+              rewrite (Val.or_commut (Val.and v0 _)).
+              rewrite (Val.or_commut (Val.and v0 _)).
+              destruct v1; simpl; trivial.
+              unfold Int.ltu, Int.iwordsize, Int.zwordsize.
+              rewrite Int.unsigned_repr.
+              *** rewrite Int.unsigned_repr.
+                  **** simpl.
+                       rewrite Int.shl_zero.
+                       reflexivity.
+                  **** simpl.
+                       unfold Int.max_unsigned, Int.modulus.
+                       simpl.
+                       lia.
+              *** unfold Int.max_unsigned, Int.modulus.
+                  simpl.
+                  lia.
+           ** apply DEFAULT.
+        ++ apply DEFAULT.
+      + apply DEFAULT.
   - apply DEFAULT.
 Qed.
 
@@ -914,6 +970,25 @@ Theorem eval_divs_base:
     Val.divs x y = Some z ->
     exists v, eval_expr ge sp e m le (divs_base a b) v /\ Val.lessdef z v.
 Proof.
+  intros until z. intros EVAL_a EVAL_b EQ. unfold divs_base.
+  destruct (Compopts.inline_fp_div32 tt).
+  { destruct x; try discriminate.
+    destruct y; try discriminate.
+    unfold Val.divs, Int.eq in EQ.
+    pose proof (Int.unsigned_range i0).
+    change (Int.unsigned Int.zero) with 0 in EQ.
+    destruct (zeq (Int.unsigned i0) 0). discriminate.
+    cbn in EQ.
+    destruct (_ && _) eqn:AND in EQ. discriminate.
+    econstructor; split.
+    {
+      apply FPDivision32.fp_divs32_correct.
+      exact EVAL_a. exact EVAL_b.
+      lia.
+    }
+    inv EQ.
+    constructor.
+  }
   intros; unfold divs_base.
   econstructor; split. eapply eval_helper_2; eauto. DeclHelper. UseHelper. auto.
 Qed.
@@ -925,6 +1000,25 @@ Theorem eval_mods_base:
     Val.mods x y = Some z ->
     exists v, eval_expr ge sp e m le (mods_base a b) v /\ Val.lessdef z v.
 Proof.
+  intros until z. intros EVAL_a EVAL_b EQ. unfold mods_base.
+  destruct (Compopts.inline_fp_div32 tt).
+  { destruct x; try discriminate.
+    destruct y; try discriminate.
+    unfold Val.mods, Int.eq in EQ.
+    pose proof (Int.unsigned_range i0).
+    change (Int.unsigned Int.zero) with 0 in EQ.
+    destruct (zeq (Int.unsigned i0) 0). discriminate.
+    cbn in EQ.
+    destruct (_ && _) eqn:AND in EQ. discriminate.
+    econstructor; split.
+    {
+      apply FPDivision32.fp_mods32_correct.
+      exact EVAL_a. exact EVAL_b.
+      lia.
+    }
+    inv EQ.
+    constructor.
+  }
   intros; unfold mods_base.
   econstructor; split. eapply eval_helper_2; eauto. DeclHelper. UseHelper. auto.
 Qed.
@@ -936,32 +1030,25 @@ Theorem eval_divu_base:
     Val.divu x y = Some z ->
     exists v, eval_expr ge sp e m le (divu_base a b) v /\ Val.lessdef z v.
 Proof.
-  intros; unfold divu_base.
+  intros until z. intros EVAL_a EVAL_b EQ. unfold divu_base.
+  destruct (Compopts.inline_fp_div32 tt).
+  { destruct x; try discriminate.
+    destruct y; try discriminate.
+    unfold Val.divu, Int.eq in EQ.
+    pose proof (Int.unsigned_range i0).
+    change (Int.unsigned Int.zero) with 0 in EQ.
+    destruct zeq. discriminate.
+    inv EQ.
+    econstructor; split.
+    {
+      apply FPDivision32.fp_divu32_correct.
+      exact EVAL_a. exact EVAL_b.
+      lia.
+    }
+    constructor.
+  }
   econstructor; split. eapply eval_helper_2; eauto. DeclHelper. UseHelper. auto.
 Qed.
-
-(* For using 64-bit unsigned division for 32-bit
-
-  intros until z.
-  intros Hax Hby Hdiv. unfold divu_base.
-  pose proof (divu_is_divlu x y) as DIVU.
-  destruct (Val.divlu (Val.longofintu x) (Val.longofintu y))
-    as [ ql | ] eqn:Ediv.
-  { TrivialExists.
-    { econstructor. eapply eval_helper_2; eauto.
-      { econstructor. econstructor. eassumption.
-       constructor. simpl. reflexivity. }
-      { econstructor. econstructor. eassumption.
-        constructor. simpl. reflexivity. }
-      { DeclHelper. }
-      { UseHelper. }
-      constructor. }
-    simpl.
-    congruence.
-  }
-  congruence.
-Qed.
- *)
   
 Theorem eval_modu_base:
   forall le a b x y z,
@@ -970,32 +1057,25 @@ Theorem eval_modu_base:
     Val.modu x y = Some z ->
     exists v, eval_expr ge sp e m le (modu_base a b) v /\ Val.lessdef z v.
 Proof.
-  intros; unfold modu_base.
+  intros until z. intros EVAL_a EVAL_b EQ. unfold modu_base.
+  destruct (Compopts.inline_fp_div32 tt).
+  { destruct x; try discriminate.
+    destruct y; try discriminate.
+    unfold Val.modu, Int.eq in EQ.
+    pose proof (Int.unsigned_range i0).
+    change (Int.unsigned Int.zero) with 0 in EQ.
+    destruct zeq. discriminate.
+    inv EQ.
+    econstructor; split.
+    {
+      apply FPDivision32.fp_modu32_correct.
+      exact EVAL_a. exact EVAL_b.
+      lia.
+    }
+    constructor.
+  }
   econstructor; split. eapply eval_helper_2; eauto. DeclHelper. UseHelper. auto.
 Qed.
-
-(* for using 64-bit unsigned modulo for 32-bit
-
-  intros until z.
-  intros Hax Hby Hmod. unfold modu_base.
-  pose proof (modu_is_modlu x y) as MODU.
-  destruct (Val.modlu (Val.longofintu x) (Val.longofintu y))
-    as [ ql | ] eqn:Emod.
-  { TrivialExists.
-    { econstructor. eapply eval_helper_2; eauto.
-      { econstructor. econstructor. eassumption.
-       constructor. simpl. reflexivity. }
-      { econstructor. econstructor. eassumption.
-        constructor. simpl. reflexivity. }
-      { DeclHelper. }
-      { UseHelper. }
-      constructor. }
-    simpl.
-    congruence.
-  }
-  congruence.
-Qed.
- *)
   
 Theorem eval_shrximm:
   forall le a n x z,
@@ -1532,6 +1612,70 @@ Proof.
   apply Val.swap_cmplu_bool.
 Qed.
 
+Lemma int_ltu_zero : forall i, Int.ltu i Int.zero = false.
+Proof.
+  intro.
+  unfold Int.ltu.
+  apply zlt_false.
+  rewrite Int.unsigned_zero.
+  pose proof (Int.unsigned_range i).
+  lia.
+Qed.
+
+Lemma cmpu_bool_Clt : forall pred v0 b,
+    Val.cmpu_bool pred Clt v0 (Vint Int.zero) = Some b -> b = false.
+Proof.
+  intros until b. intro CMP.
+  destruct v0; cbn in CMP; try discriminate.
+  inv CMP.
+  apply int_ltu_zero.
+Qed.
+
+Lemma cmpu_bool_Cge : forall pred v0 b,
+    Val.cmpu_bool pred Cge v0 (Vint Int.zero) = Some b -> b = true.
+Proof.
+  intros until b. intro CMP.
+  destruct v0; cbn in CMP; try discriminate.
+  inv CMP.
+  rewrite int_ltu_zero.
+  reflexivity.
+Qed.
+  
+Lemma int64_ltu_zero : forall i, Int64.ltu i Int64.zero = false.
+Proof.
+  intro.
+  unfold Int64.ltu.
+  apply zlt_false.
+  rewrite Int64.unsigned_zero.
+  pose proof (Int64.unsigned_range i).
+  lia.
+Qed.
+
+Lemma cmplu_bool_Clt : forall pred v0 b,
+    Val.cmplu_bool pred Clt v0 (Vlong Int64.zero) = Some b -> b = false.
+Proof.
+  intros until b. intro CMP.
+  destruct v0; cbn in CMP; try discriminate.
+  { inv CMP.
+    apply int64_ltu_zero.
+  }
+  repeat rewrite if_same in CMP.
+  discriminate.
+Qed.
+
+Lemma cmplu_bool_Cge : forall pred v0 b,
+    Val.cmplu_bool pred Cge v0 (Vlong Int64.zero) = Some b -> b = true.
+Proof.
+  intros until b. intro CMP.
+  destruct v0; cbn in CMP; try discriminate.
+  { inv CMP.
+    rewrite int64_ltu_zero.
+    reflexivity.
+  }
+  repeat rewrite if_same in CMP.
+  discriminate.
+Qed.
+
 Theorem eval_select: 
   forall le ty cond al vl a1 v1 a2 v2 a b,
   select ty cond al a1 a2 = Some a ->
@@ -1580,8 +1724,27 @@ Proof.
       simpl.
       change (Val.cmpu_bool (Mem.valid_pointer m) c v0 (Vint Int.zero))
         with (eval_condition0 (Ccompu0 c) v0 m).
-      eapply eval_select0; eassumption.
-    }
+      destruct c.
+      all: try (eapply eval_select0; eassumption).
+      all: cbn.
+      all: cbn in HeC.
+      {
+      destruct (Val.cmpu_bool (Mem.valid_pointer m) Clt v0 (Vint Int.zero)) eqn:CMP; try discriminate.
+      inv HeC.
+      rewrite (cmpu_bool_Clt (Mem.valid_pointer m) v0 b CMP).
+      cbn.
+      exists v2.
+      split; auto using Val.lessdef_normalize.
+      }
+      {
+      destruct (Val.cmpu_bool (Mem.valid_pointer m) Cge v0 (Vint Int.zero)) eqn:CMP; try discriminate.
+      inv HeC.
+      rewrite (cmpu_bool_Cge (Mem.valid_pointer m) v0 b CMP).
+      cbn.
+      exists v1.
+      split; auto using Val.lessdef_normalize.
+      }
+     }
     simpl.
     erewrite <- (bool_cond0_ne (Val.cmpu_bool (Mem.valid_pointer m) c v0 (Vint x))).
     eapply eval_select0; repeat (try econstructor; try eassumption).
@@ -1608,7 +1771,26 @@ Proof.
       simpl.
       change (Val.cmplu_bool  (Mem.valid_pointer m) c v0 (Vlong Int64.zero))
       with (eval_condition0 (Ccomplu0 c) v0 m).
-      eapply eval_select0; eassumption.
+      destruct c.
+      all: try (eapply eval_select0; eassumption).
+      all: cbn.
+      all: cbn in HeC.
+      {
+      destruct (Val.cmplu_bool (Mem.valid_pointer m) Clt v0 (Vlong Int64.zero)) eqn:CMP; try discriminate.
+      inv HeC.
+      rewrite (cmplu_bool_Clt (Mem.valid_pointer m) v0 b CMP).
+      cbn.
+      exists v2.
+      split; auto using Val.lessdef_normalize.
+      }
+      {
+      destruct (Val.cmplu_bool (Mem.valid_pointer m) Cge v0 (Vlong Int64.zero)) eqn:CMP; try discriminate.
+      inv HeC.
+      rewrite (cmplu_bool_Cge (Mem.valid_pointer m) v0 b CMP).
+      cbn.
+      exists v1.
+      split; auto using Val.lessdef_normalize.
+      }
     }
     simpl.
     erewrite <- (bool_cond0_ne (Val.cmplu_bool (Mem.valid_pointer m) c v0 (Vlong x))).
@@ -1725,6 +1907,60 @@ Proof.
       destruct v2; simpl; trivial.
 Qed.
 
+Lemma eval_abs:
+  forall al a vl v le,
+  gen_abs al = Some a ->
+  eval_exprlist ge sp e m le al vl ->
+  platform_builtin_sem BI_abs vl = Some v ->
+  exists v', eval_expr ge sp e m le a v' /\ Val.lessdef v v'.
+Proof.
+  unfold gen_abs.
+  intros until le.
+  intros SELECT Heval BUILTIN.
+  inv Heval. discriminate.
+  inv H0. 2: discriminate.
+  cbn in BUILTIN.
+  inv BUILTIN.
+  inv SELECT.
+  econstructor; split.
+  { repeat (econstructor + eassumption).
+  }
+  destruct v1; try constructor.
+  cbn.
+  unfold int_abs, int_absdiff, Z_abs_diff.
+  change (Int.signed Int.zero) with 0%Z.
+  rewrite Z.sub_0_r.
+  constructor.
+Qed.
+
+Lemma eval_absl:
+  forall al a vl v le,
+  gen_absl al = Some a ->
+  eval_exprlist ge sp e m le al vl ->
+  platform_builtin_sem BI_absl vl = Some v ->
+  exists v', eval_expr ge sp e m le a v' /\ Val.lessdef v v'.
+Proof.
+  unfold gen_abs.
+  intros until le.
+  intros SELECT Heval BUILTIN.
+  inv Heval. discriminate.
+  inv H0. 2: discriminate.
+  cbn in BUILTIN.
+  inv BUILTIN.
+  inv SELECT.
+  econstructor; split.
+  { repeat (econstructor + eassumption).
+  }
+  destruct v1; try constructor.
+  cbn.
+  unfold long_abs, long_absdiff, Z_abs_diff.
+  change (Int64.signed Int64.zero) with 0%Z.
+  rewrite Z.sub_0_r.
+  constructor.
+Qed.
+
+Require FPDivision32.
+
 Theorem eval_platform_builtin:
   forall bf al a vl v le,
   platform_builtin bf al = Some a ->
@@ -1738,6 +1974,191 @@ Proof.
        repeat (try econstructor; try eassumption)).
   - apply eval_fma; assumption.
   - apply eval_fmaf; assumption.
+  - cbn in *;
+      destruct vl; trivial. destruct vl; trivial.
+      destruct v0; try discriminate;
+      cbn; rewrite H0; reflexivity.
+  - cbn in *;
+      destruct vl; trivial. destruct vl; trivial.
+      destruct v0; try discriminate;
+        cbn; rewrite H0; reflexivity.
+  - cbn in *.
+    intro EVAL.
+    inv EVAL. discriminate.
+    inv H0. discriminate.
+    inv H2. 2: discriminate.
+    inv Heval.
+    intro EVAL.
+    destruct v1; try discriminate.
+    destruct v0; try discriminate.
+    unfold Int.eq in EVAL.
+    change (Int.unsigned Int.zero) with 0 in EVAL.
+    unfold zeq in EVAL.
+    destruct (Z.eq_dec (Int.unsigned i0) 0) as [EQ | NEQ].
+    { discriminate. }
+    exists (Vint (Int.divu i i0)). split.
+    {
+      apply FPDivision32.fp_divu32_correct; auto.
+      pose proof (Int.unsigned_range i0).
+      lia.
+    }
+    inv EVAL.
+    constructor.
+  - cbn in *.
+    intro EVAL.
+    inv EVAL. discriminate.
+    inv H0. discriminate.
+    inv H2. 2: discriminate.
+    inv Heval.
+    intro EVAL.
+    destruct v1; try discriminate.
+    destruct v0; try discriminate.
+    unfold Int64.eq in EVAL.
+    change (Int64.unsigned Int64.zero) with 0 in EVAL.
+    unfold zeq in EVAL.
+    destruct (Z.eq_dec (Int64.unsigned i0) 0) as [EQ | NEQ].
+    { discriminate. }
+    exists (Vlong (Int64.divu i i0)). split.
+    {
+      apply FPDivision64.fp_divu64_correct; auto.
+      pose proof (Int64.unsigned_range i0).
+      lia.
+    }
+    inv EVAL.
+    constructor.
+  - cbn in *.
+    intro EVAL.
+    inv EVAL. discriminate.
+    inv H0. discriminate.
+    inv H2. 2: discriminate.
+    inv Heval.
+    intro EVAL.
+    destruct v1; try discriminate.
+    destruct v0; try discriminate.
+    unfold Int.eq in EVAL.
+    change (Int.unsigned Int.zero) with 0 in EVAL.
+    unfold zeq in EVAL.
+    destruct (Z.eq_dec (Int.unsigned i0) 0) as [EQ | NEQ].
+    { discriminate. }
+    exists (Vint (Int.modu i i0)). split.
+    {
+      apply FPDivision32.fp_modu32_correct; auto.
+      pose proof (Int.unsigned_range i0).
+      lia.
+    }
+    inv EVAL.
+    constructor.
+  - cbn in *.
+    intro EVAL.
+    inv EVAL. discriminate.
+    inv H0. discriminate.
+    inv H2. 2: discriminate.
+    inv Heval.
+    intro EVAL.
+    destruct v1; try discriminate.
+    destruct v0; try discriminate.
+    unfold Int64.eq in EVAL.
+    change (Int64.unsigned Int64.zero) with 0 in EVAL.
+    unfold zeq in EVAL.
+    destruct (Z.eq_dec (Int64.unsigned i0) 0) as [EQ | NEQ].
+    { discriminate. }
+    exists (Vlong (Int64.modu i i0)). split.
+    {
+      apply FPDivision64.fp_modu64_correct; auto.
+      pose proof (Int64.unsigned_range i0).
+      lia.
+    }
+    inv EVAL.
+    constructor.
+  - cbn in *.
+    intro EVAL.
+    inv EVAL. discriminate.
+    inv H0. discriminate.
+    inv H2. 2: discriminate.
+    inv Heval.
+    intro EVAL.
+    destruct v1; try discriminate.
+    destruct v0; try discriminate.
+    unfold Int.eq in EVAL.
+    change (Int.unsigned Int.zero) with 0 in EVAL.
+    unfold zeq in EVAL.
+    destruct (Z.eq_dec (Int.unsigned i0) 0) as [EQ | NEQ].
+    { discriminate. }
+    exists (Vint (Int.divs i i0)). split.
+    {
+      apply FPDivision32.fp_divs32_correct; auto.
+      pose proof (Int.unsigned_range i0).
+      lia.
+    }
+    inv EVAL.
+    constructor.
+  - cbn in *.
+    intro EVAL.
+    inv EVAL. discriminate.
+    inv H0. discriminate.
+    inv H2. 2: discriminate.
+    inv Heval.
+    intro EVAL.
+    destruct v1; try discriminate.
+    destruct v0; try discriminate.
+    unfold Int64.eq in EVAL.
+    change (Int64.unsigned Int64.zero) with 0 in EVAL.
+    unfold zeq in EVAL.
+    destruct (Z.eq_dec (Int64.unsigned i0) 0) as [EQ | NEQ].
+    { discriminate. }
+    exists (Vlong (Int64.divs i i0)). split.
+    {
+      apply FPDivision64.fp_divs64_correct; auto.
+      pose proof (Int64.unsigned_range i0).
+      lia.
+    }
+    inv EVAL.
+    constructor.
+  - cbn in *.
+    intro EVAL.
+    inv EVAL. discriminate.
+    inv H0. discriminate.
+    inv H2. 2: discriminate.
+    inv Heval.
+    intro EVAL.
+    destruct v1; try discriminate.
+    destruct v0; try discriminate.
+    unfold Int.eq in EVAL.
+    change (Int.unsigned Int.zero) with 0 in EVAL.
+    unfold zeq in EVAL.
+    destruct (Z.eq_dec (Int.unsigned i0) 0) as [EQ | NEQ].
+    { discriminate. }
+    exists (Vint (Int.mods i i0)). split.
+    {
+      apply FPDivision32.fp_mods32_correct; auto.
+      pose proof (Int.unsigned_range i0).
+      lia.
+    }
+    inv EVAL.
+    constructor.
+  - cbn in *.
+    intro EVAL.
+    inv EVAL. discriminate.
+    inv H0. discriminate.
+    inv H2. 2: discriminate.
+    inv Heval.
+    intro EVAL.
+    destruct v1; try discriminate.
+    destruct v0; try discriminate.
+    unfold Int64.eq in EVAL.
+    change (Int64.unsigned Int64.zero) with 0 in EVAL.
+    unfold zeq in EVAL.
+    destruct (Z.eq_dec (Int64.unsigned i0) 0) as [EQ | NEQ].
+    { discriminate. }
+    exists (Vlong (Int64.mods i i0)). split.
+    {
+      apply FPDivision64.fp_mods64_correct; auto.
+      pose proof (Int64.unsigned_range i0).
+      lia.
+    }
+    inv EVAL.
+    constructor.
+  - apply eval_abs; assumption.
+  - apply eval_absl; assumption.
 Qed.
-
 End CMCONSTR.

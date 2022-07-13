@@ -16,6 +16,7 @@ Require Import Coqlib Compopts.
 Require Import Integers Floats Values Memory Globalenvs Events.
 Require Import Op Registers RTL ValueDomain ValueAOp ValueAnalysis.
 Require Import ConstpropOp.
+Require Eqdep_dec.
 
 Local Transparent Archi.ptr64.
 
@@ -414,7 +415,7 @@ Proof.
   Int.bit_solve. destruct (zlt i0 n0).
   replace (Int.testbit n i0) with (negb (Int.testbit Int.zero i0)).
   rewrite Int.bits_zero. simpl. rewrite andb_true_r. auto.
-  rewrite <- EQ. rewrite Int.bits_zero_ext by omega. rewrite zlt_true by auto.
+  rewrite <- EQ. rewrite Int.bits_zero_ext by lia. rewrite zlt_true by auto.
   rewrite Int.bits_not by auto. apply negb_involutive.
   rewrite H6 by auto. auto.
   econstructor; split; eauto. auto.
@@ -674,6 +675,58 @@ Proof.
   rewrite Float32.mul_commut; auto.
   simpl. econstructor; split; eauto.
 Qed.
+    
+Lemma make_divfimm_correct:
+  forall n r1 r2,
+  e#r2 = Vfloat n ->
+  let (op, args) := make_divfimm r1 n r2 in
+  exists v, eval_operation ge (Vptr sp Ptrofs.zero) op e##args m = Some v /\ Val.lessdef (Val.divf e#r1 e#r2) v.
+Proof.
+  intros; unfold make_divfimm.
+  destruct (Float.eq_dec n (Float.of_int (Int.repr 1))); intros.
+  { simpl. econstructor; split. eauto. rewrite H; subst n.
+    destruct (e # r1); cbn; trivial.
+    rewrite Float.div_mul_inverse with (z :=  (Float.of_int (Int.repr 1))).
+    { constructor. }
+    Local Transparent Float.of_int.
+    unfold Float.of_int.
+    change (Int.signed (Int.repr 1)) with 1.
+    cbn.
+    f_equal. f_equal.
+    apply Eqdep_dec.UIP_dec.
+    decide equality.
+  }
+  rewrite H.
+  destruct (e#r1) eqn:Er1; simpl; eexists; auto.
+  rewrite Er1. rewrite H. cbn.
+  split. reflexivity. constructor.
+Qed.
+    
+Lemma make_divfsimm_correct:
+  forall n r1 r2,
+  e#r2 = Vsingle n ->
+  let (op, args) := make_divfsimm r1 n r2 in
+  exists v, eval_operation ge (Vptr sp Ptrofs.zero) op e##args m = Some v /\ Val.lessdef (Val.divfs e#r1 e#r2) v.
+Proof.
+  intros; unfold make_divfsimm.
+  destruct (Float32.eq_dec n (Float32.of_int (Int.repr 1))); intros.
+  { simpl. econstructor; split. eauto. rewrite H; subst n.
+    destruct (e # r1); cbn; trivial.
+    rewrite Float32.div_mul_inverse with (z :=  (Float32.of_int (Int.repr 1))).
+    { constructor. }
+    Local Transparent Float32.of_int.
+    unfold Float32.of_int.
+    change (Int.signed (Int.repr 1)) with 1.
+    cbn.
+    f_equal. f_equal.
+    apply Eqdep_dec.UIP_dec.
+    decide equality.
+  }
+  rewrite H.
+  destruct (e#r1) eqn:Er1; simpl; eexists; auto.
+  rewrite Er1. rewrite H. cbn.
+  split. reflexivity. constructor.
+Qed.
 
 Lemma make_zext_correct:
   forall s r x,
@@ -850,6 +903,14 @@ Proof.
 - (* mulfs 2 *)
   InvApproxRegs; SimplVM; inv H0. fold (Val.mulfs (Vsingle n1) e#r2).
   rewrite <- H2. apply make_mulfsimm_correct_2; auto.
+- (* divf *)
+  InvApproxRegs; SimplVM; inv H0. cbn.
+  rewrite <- H2.
+  exact (make_divfimm_correct n2 r1 r2 H2).
+- (* divfs *)
+  InvApproxRegs; SimplVM; inv H0. cbn.
+  rewrite <- H2.
+  exact (make_divfsimm_correct n2 r1 r2 H2).
 - (* default *)
   exists v; auto.
 Qed.

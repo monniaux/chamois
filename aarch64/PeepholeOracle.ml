@@ -228,7 +228,8 @@ let update_pot_rep_basic inst insta stype rev =
       | Pfnmul (_, rd, rs1, rs2) ->
           pot_rep := affect_symb_mem (dreg_of_freg rd) insta !pot_rep stype rev;
           pot_rep := read_symb_mem (dreg_of_freg rs1) insta !pot_rep stype rev;
-          pot_rep := read_symb_mem (dreg_of_freg rs2) insta !pot_rep stype rev)
+          pot_rep := read_symb_mem (dreg_of_freg rs2) insta !pot_rep stype rev
+      | PPAC _ -> ())
   | PLoad i -> (
       (* Here, we consider a different behavior for load and store potential candidates:
          * a load does not obviously cancel the ldp candidates, but it does for any stp candidate. *)
@@ -401,9 +402,8 @@ let pair_rep_inv insta =
    * for one type of inst. Lists contains integers which
    * are the indices of insts in the main array "insta". *)
   init_symb_mem ();
-  for i = Array.length insta - 1 downto 1 do
+  for i = Array.length insta - 1 downto 0 do
     let h0 = insta.(i) in
-    let h1 = insta.(i - 1) in
     (* Here we need to update every symbolic memory according to the matched inst *)
     update_pot_rep_basic h0 insta (Ldr P32) true;
     update_pot_rep_basic h0 insta (Ldr P64) true;
@@ -413,9 +413,9 @@ let pair_rep_inv insta =
     update_pot_rep_basic h0 insta (Str P64) true;
     update_pot_rep_basic h0 insta (Str P32f) true;
     update_pot_rep_basic h0 insta (Str P64f) true;
-    match (h0, h1) with
+    match h0 with
     (* Non-consecutive ldr *)
-    | PLoad (PLd_rd_a (ldi, rd1, ADimm (b1, n1))), _ ->
+    | PLoad (PLd_rd_a (ldi, rd1, ADimm (b1, n1))) ->
         if is_compat_load ldi then (
           (* Search a previous compatible load *)
           let ld_t = get_load_pht ldi in
@@ -445,7 +445,7 @@ let pair_rep_inv insta =
                        (trans_ldi ldi, rd1, r, chunk_load ldi, c, ADimm (b, n1)))));
           Hashtbl.replace symb_mem ld_t pot_rep)
     (* Non-consecutive str *)
-    | PStore (PSt_rs_a (sti, rd1, ADimm (b1, n1))), _ ->
+    | PStore (PSt_rs_a (sti, rd1, ADimm (b1, n1))) ->
         if is_compat_store sti then (
           (* Search a previous compatible store *)
           let st_t = get_store_pht sti in
@@ -469,7 +469,8 @@ let pair_rep_inv insta =
                      (trans_sti sti, rd1, r, chunk_store sti, c, ADimm (b, n1))));
           Hashtbl.replace symb_mem st_t pot_rep
           (* Any other inst *))
-    | i, _ -> (
+        else reset_str_symb_mem ()
+    | i -> (
         (* Clear list of candidates if there is a non supported store *)
         match i with PStore _ -> reset_str_symb_mem () | _ -> ())
   done
@@ -599,6 +600,7 @@ let pair_rep insta =
                 PStore
                   (Pstp (trans_sti sti, r, rd1, c, chunk_store sti, ADimm (b, n))));
           Hashtbl.replace symb_mem st_t pot_rep)
+        else reset_str_symb_mem ()
     (* Any other inst *)
     | i, _ -> (
         (* Clear list of candidates if there is a non supported store *)

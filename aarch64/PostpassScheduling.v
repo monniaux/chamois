@@ -19,6 +19,7 @@ Require Import Coqlib Errors AST Integers.
 Require Import Asmblock Axioms Memory Globalenvs.
 Require Import Asmblockdeps Asmblockprops.
 Require Import IterList.
+Require Compopts.
 
 Local Open Scope error_monad_scope.
 
@@ -75,7 +76,7 @@ Definition do_schedule (bb: bblock) : res bblock :=
   (*let res := Peephole.optimize_bblock bb in*)
   (*if (size res =? size bb) then res else bb.*)
 
-Program Definition do_peephole (bb : bblock) :=
+Program Definition do_peephole1 (bb : bblock) :=
   let optimized := peephole_opt (body bb) in
   let wf_ok := non_empty_bblockb optimized (exit bb) in
   {| header := header bb;
@@ -86,6 +87,22 @@ Next Obligation.
   - rewrite Rwf. cbn. trivial.
   - exact (correct bb).
 Qed.
+
+Program Definition coalesce_pac (bb : bblock) :=
+  match (List.rev bb.(body)), (bb.(exit)) with
+  | ((PArith (PPAC Pautiasp))::rest), Some (PCtlFlow (Pret X30)) =>
+      {| header := bb.(header);
+          body  := List.rev (Pnop :: rest);
+          exit  := Some (PCtlFlow Pretaa) |}
+  | _, _ => bb
+  end.
+Next Obligation.
+  unfold non_empty_bblockb. cbn. rewrite orb_true_r. reflexivity.
+Qed.
+
+Definition do_peephole bb := do_peephole1
+   (if Compopts.aarch64_has_pac tt
+    then coalesce_pac bb else bb).
 
 Definition verified_schedule (bb : bblock) : res bblock :=
   let nhbb  := no_header bb in

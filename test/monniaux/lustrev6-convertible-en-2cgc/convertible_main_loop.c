@@ -64,7 +64,7 @@ int main(){
   clock_prepare();
   clock_start();
   
-  for(int count=0; count<1000; count++){
+  for(int count=0; count<LOOPC; count++){
     ++_s;
      Start = _get_bool("Start");
      Parked = _get_bool("Parked");

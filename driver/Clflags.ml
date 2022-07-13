@@ -17,7 +17,6 @@ let linker_options = ref ([]: string list)
 let assembler_options = ref ([]: string list)
 let option_flongdouble = ref (Configuration.arch = "kvx")
 let option_fstruct_passing = ref false
-let option_fbitfields = ref false
 let option_fvararg_calls = ref true
 let option_funprototyped = ref true
 let option_fpacked_structs = ref false
@@ -51,13 +50,19 @@ let option_flooprotate = ref 0 (* rotate the innermost loops to have the conditi
 
 (* Scheduling *)
 let option_mtune = ref ""
-                
+
 let option_fprepass = ref true
-let option_fprepass_sched = ref "list"
+let option_fprepass_sched = ref "regpres"
 
 let option_fpostpass = ref true
 let option_fpostpass_sched = ref "list"
 
+(* Lazy code motion *)
+let option_flct = ref false
+let option_flct_trap = ref false
+let option_flct_tlimit = ref 0
+let option_flct_nlimit = ref 0
+                
 let option_fifconversion = ref true
 let option_Obranchless = ref false
 let option_falignfunctions = ref (None: int option)
@@ -104,15 +109,31 @@ let option_fglobaladdroffset = ref false
 let option_fxsaddr = ref true  
 let option_faddx = ref false
 let option_fmadd = ref true
-let option_div_i32 = ref "stsud"
-let option_div_i64 = ref "stsud" 
+let option_div_i32 = ref "inline-fp"
+let option_div_i64 = ref "inline-fp" 
 let option_fcoalesce_mem = ref true
+let option_fexpanse_rtlcond = ref false
+let option_fexpanse_others = ref false
 let option_fforward_moves = ref false
+let option_reg_renaming_opt = ref "backward"
+let option_reg_renaming = ref false
+let option_if_lift = ref false
+let option_if_lift_pol = ref "movstores"
+let option_if_lift_ratio = ref 0
+let option_schedule_compense = ref true
+let option_factorize = ref false
 let option_fmove_loop_invariants = ref false
 let option_fnontrap_loads = ref true
 let option_all_loads_nontrap = ref false
 let option_inline_auto_threshold = ref 0
 let option_profile_arcs = ref false
 let option_fbranch_probabilities = ref true
+let option_branch_threshold = ref 100L
+let option_branch_delta = ref 0.2
 let option_debug_compcert = ref 0
+let option_regpres_threshold = ref 2
+let option_regpres_wait_window = ref false
+let option_branch_target_protection = ref true
+let option_retaddr_pac = ref true
+let option_aarch64_has_pac = ref false
 let main_function_name = ref "main"

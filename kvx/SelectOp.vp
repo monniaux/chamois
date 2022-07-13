@@ -64,29 +64,49 @@ Section SELECT.
 
 Context {hf: helper_functions}.
 
+Inductive to_cond0 :=
+| Cond0_some : condition0 -> expr -> to_cond0
+| Cond0_none : to_cond0
+| Cond0_true : to_cond0
+| Cond0_false : to_cond0.
+
+Definition compu0 c e1 :=
+  match c with
+  | Clt => Cond0_false
+  | Cge => Cond0_true
+  | _ => Cond0_some (Ccompu0 c) e1
+  end.
+
+Definition complu0 c e1 :=
+  match c with
+  | Clt => Cond0_false
+  | Cge => Cond0_true
+  | _ => Cond0_some (Ccomplu0 c) e1
+  end.
+
 Nondetfunction cond_to_condition0 (cond : condition) (args : exprlist) :=
   match cond, args with
   | (Ccompimm c x), (e1 ::: Enil) =>
     if Int.eq_dec x Int.zero
-    then Some ((Ccomp0 c), e1)
-    else None
+    then Cond0_some (Ccomp0 c) e1
+    else Cond0_none
            
   | (Ccompuimm c x), (e1 ::: Enil) =>
     if Int.eq_dec x Int.zero
-    then Some ((Ccompu0 c), e1)
-    else None
+    then compu0 c e1
+    else Cond0_none
 
   | (Ccomplimm c x), (e1 ::: Enil) =>
     if Int64.eq_dec x Int64.zero
-    then Some ((Ccompl0 c), e1)
-    else None
+    then Cond0_some (Ccompl0 c) e1
+    else Cond0_none
            
   | (Ccompluimm c x), (e1 ::: Enil) =>
     if Int64.eq_dec x Int64.zero
-    then Some ((Ccomplu0 c), e1)
-    else None
+    then complu0 c e1
+    else Cond0_none
            
-  | _, _ => None
+  | _, _ => Cond0_none
   end.
   
 (** Ternary operator *)
@@ -112,8 +132,10 @@ Definition same_expr_pure (e1 e2: expr) :=
 Definition select (ty : typ) (cond : condition) (args : exprlist) (e1 e2: expr)  : option expr :=
   Some (if same_expr_pure e1 e2 then e1 else
   match cond_to_condition0 cond args with
-  | None => select0 ty (Ccomp0 Cne) e1 e2 (Eop (Ocmp cond) args)
-  | Some(cond0, ec) => select0 ty cond0 e1 e2 ec
+  | Cond0_none => select0 ty (Ccomp0 Cne) e1 e2 (Eop (Ocmp cond) args)
+  | Cond0_some cond0 ec => select0 ty cond0 e1 e2 ec
+  | Cond0_true => e1
+  | Cond0_false => e2
   end).
 
 				      
@@ -389,6 +411,19 @@ Nondetfunction or (e1: expr) (e2: expr) :=
           then Eop (Oinsf zstop zstart) (prev:::fld:::Enil)
           else Eop Oor (e1:::e2:::Enil)
       else Eop Oor (e1:::e2:::Enil)
+  | (Eop (Oandimm mask)
+         ((Eop (Oshlimm start) (fld:::Enil)):::Enil)),
+    (Eop (Oandimm nmask) (prev:::Enil)) =>
+      let zstart := Int.unsigned start in
+      let zstop := int_highest_bit mask in
+      if is_bitfield zstop zstart
+      then
+        let mask' := Int.repr (zbitfield_mask zstop zstart) in
+          if and_dec (Int.eq_dec mask mask')
+                     (Int.eq_dec nmask (Int.not mask'))
+          then Eop (Oinsf zstop zstart) (prev:::fld:::Enil)
+          else Eop Oor (e1:::e2:::Enil)
+      else Eop Oor (e1:::e2:::Enil)
   | (Eop (Oandimm nmask) (prev:::Enil)),
     (Eop (Oandimm mask) (fld:::Enil)) =>
       let zstart := 0 in
@@ -399,7 +434,16 @@ Nondetfunction or (e1: expr) (e2: expr) :=
           if and_dec (Int.eq_dec mask mask')
                      (Int.eq_dec nmask (Int.not mask'))
           then Eop (Oinsf zstop zstart) (prev:::fld:::Enil)
-          else Eop Oor (e1:::e2:::Enil)
+          else let zstart := 0 in
+               let zstop := int_highest_bit nmask in
+               if is_bitfield zstop zstart
+               then
+                 let mask' := Int.repr (zbitfield_mask zstop zstart) in
+                 if and_dec (Int.eq_dec nmask mask')
+                            (Int.eq_dec mask (Int.not mask'))
+                 then Eop (Oinsf zstop zstart) (fld:::prev:::Enil)
+                 else Eop Oor (e1:::e2:::Enil)
+               else Eop Oor (e1:::e2:::Enil)
       else Eop Oor (e1:::e2:::Enil)
   | _, _ => Eop Oor (e1:::e2:::Enil)
   end.
@@ -453,17 +497,27 @@ Nondetfunction notint (e: expr) :=
 
 (** ** Integer division and modulus *)
 
+Require FPDivision32 FPDivision64.
+
 Definition divs_base (e1: expr) (e2: expr) :=
-  Eexternal i32_sdiv sig_ii_i (e1 ::: e2 ::: Enil).
+  if Compopts.inline_fp_div32 tt
+  then FPDivision32.fp_divs32 e1 e2
+  else Eexternal i32_sdiv sig_ii_i (e1 ::: e2 ::: Enil).
   
 Definition mods_base (e1: expr) (e2: expr) :=
-  Eexternal i32_smod sig_ii_i (e1 ::: e2 ::: Enil).
+  if Compopts.inline_fp_div32 tt
+  then FPDivision32.fp_mods32 e1 e2
+  else Eexternal i32_smod sig_ii_i (e1 ::: e2 ::: Enil).
 
 Definition divu_base (e1: expr) (e2: expr) :=
-  Eexternal i32_udiv sig_ii_i (e1 ::: e2 ::: Enil).
+  if Compopts.inline_fp_div32 tt
+  then FPDivision32.fp_divu32 e1 e2
+  else Eexternal i32_udiv sig_ii_i (e1 ::: e2 ::: Enil).
   
 Definition modu_base (e1: expr) (e2: expr) :=
-  Eexternal i32_umod sig_ii_i (e1 ::: e2 ::: Enil).
+  if Compopts.inline_fp_div32 tt
+  then FPDivision32.fp_modu32 e1 e2
+  else Eexternal i32_umod sig_ii_i (e1 ::: e2 ::: Enil).
 
 Definition shrximm (e1: expr) (n2: int) :=
   if Int.eq n2 Int.zero then e1 else Eop (Oshrximm n2) (e1:::Enil).
@@ -698,6 +752,24 @@ Nondetfunction gen_fmaf args :=
   | _ => None
   end.
 
+Definition select_abs (e1 : expr) :=
+  Eop (Oabsdiffimm Int.zero) (e1 ::: Enil).
+
+Definition select_absl (e1 : expr) :=
+  Eop (Oabsdifflimm Int64.zero) (e1 ::: Enil).
+  
+Definition gen_abs args :=
+  match args with
+  | e1:::Enil => Some (select_abs e1)
+  | _ => None
+  end.
+
+Definition gen_absl args :=
+  match args with
+  | e1:::Enil => Some (select_absl e1)
+  | _ => None
+  end.
+
 Definition platform_builtin (b: platform_builtin) (args: exprlist) : option expr :=
   match b with
   | BI_fmin => Some (Eop Ominf args)
@@ -706,6 +778,42 @@ Definition platform_builtin (b: platform_builtin) (args: exprlist) : option expr
   | BI_fmaxf => Some (Eop Omaxfs args)
   | BI_fma => gen_fma args
   | BI_fmaf => gen_fmaf args
+  | BI_lround_ne => Some (Eop Olongoffloat_ne args)
+  | BI_luround_ne => Some (Eop Olonguoffloat_ne args)
+  | BI_fp_udiv32 => (match args with
+                     | a:::b:::Enil => Some (FPDivision32.fp_divu32 a b)
+                     | _ => None
+                     end)
+  | BI_fp_udiv64 => (match args with
+                     | a:::b:::Enil => Some (FPDivision64.fp_divu64 a b)
+                     | _ => None
+                     end)
+  | BI_fp_umod32 => (match args with
+                     | a:::b:::Enil => Some (FPDivision32.fp_modu32 a b)
+                     | _ => None
+                     end)
+  | BI_fp_umod64 => (match args with
+                     | a:::b:::Enil => Some (FPDivision64.fp_modu64 a b)
+                     | _ => None
+                     end)
+  | BI_fp_sdiv32 => (match args with
+                     | a:::b:::Enil => Some (FPDivision32.fp_divs32 a b)
+                     | _ => None
+                     end)
+  | BI_fp_sdiv64 => (match args with
+                     | a:::b:::Enil => Some (FPDivision64.fp_divs64 a b)
+                     | _ => None
+                     end)
+  | BI_fp_smod32 => (match args with
+                     | a:::b:::Enil => Some (FPDivision32.fp_mods32 a b)
+                     | _ => None
+                     end)
+  | BI_fp_smod64 => (match args with
+                     | a:::b:::Enil => Some (FPDivision64.fp_mods64 a b)
+                     | _ => None
+                     end)
+  | BI_abs => gen_abs args
+  | BI_absl => gen_absl args
   end.
 End SELECT.
 

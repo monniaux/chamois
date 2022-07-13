@@ -1453,6 +1453,16 @@ Local Opaque Int.eq Int64.eq Val.add Val.addl Int.zwordsize Int64.zwordsize.
   try (rewrite <- transl_eval_shift; TranslOpSimpl).
   - (* move *)
     destruct (preg_of res), (preg_of m0); try destruct d; try destruct d0; inv TR; TranslOpSimpl.
+  - (* copy *)
+    destruct (preg_of res), (preg_of m0); try destruct d; try destruct d0; inv TR.
+    + eexists. split. constructor. constructor.
+      split.
+      { cbn. rewrite Pregmap.gss. apply Val.lessdef_normalize. }
+      intros. cbn. apply Pregmap.gso. assumption.
+    + eexists. split. constructor. constructor.
+      split.
+      { cbn. rewrite Pregmap.gss. apply Val.lessdef_normalize. }
+      intros. cbn. apply Pregmap.gso. assumption.
   - (* intconst *)
     exploit exec_loadimm32. intros (rs' & A & B & C).
     exists rs'; split. eexact A. split. rewrite B; auto. intros; auto with asmgen.
@@ -1909,7 +1919,8 @@ Qed.
 Lemma make_epilogue_correct:
   forall ge0 f m stk soff cs m' ms rs tm,
   Mach.load_stack m (Vptr stk soff) Tptr f.(fn_link_ofs) = Some (parent_sp cs) ->
-  Mach.load_stack m (Vptr stk soff) Tptr f.(fn_retaddr_ofs) = Some (parent_ra cs) ->
+  Mach.load_stack m (Vptr stk soff) Tptr f.(fn_retaddr_ofs) =
+    Some (PAC.pointer_auth_encode f.(fn_retaddr_pac) (parent_ra cs) (parent_sp cs)) ->
   Mem.free m stk 0 f.(fn_stacksize) = Some m' ->
   agree ms (Vptr stk soff) rs ->
   Mem.extends m tm ->
@@ -1924,10 +1935,52 @@ Lemma make_epilogue_correct:
 Proof.
   assert (Archi.ptr64 = true) as SF; auto.
   intros until tm; intros LP LRA FREE AG MEXT MCS.
+  unfold make_epilogue.
+  destruct (fn_retaddr_pac f) eqn:PAC_KIND.
+  { (* PAC NONE *)
+     
   exploit Mem.loadv_extends. eauto. eexact LP. auto. simpl. intros (parent' & LP' & LDP').
   exploit Mem.loadv_extends. eauto. eexact LRA. auto. simpl. intros (ra' & LRA' & LDRA').
   exploit lessdef_parent_sp; eauto. intros EQ; subst parent'; clear LDP'.
   exploit lessdef_parent_ra; eauto. intros EQ; subst ra'; clear LDRA'.
+  exploit Mem.free_parallel_extends; eauto. intros (tm' & FREE' & MEXT').
+  rewrite chunk_of_Tptr in *. unfold Mptr in *. rewrite SF in *.
+
+  exploit (loadptr_correct XSP (fn_retaddr_ofs f)).
+    instantiate (2 := rs). simpl. 
+    replace (rs XSP) with (rs SP) by auto.
+    rewrite <- (sp_val _ _ _ AG). simpl. eexact LRA'. simpl; discriminate.
+    
+    intros (rs1 & A1 & B1 & C1).
+  econstructor; econstructor; split.
+  eapply exec_straight_trans. eexact A1.
+  eapply exec_straight_two; cycle 1.
+  { cbn. reflexivity.
+  }
+  {
+  simpl. 
+    simpl; rewrite (C1 SP) by auto with asmgen. rewrite <- (sp_val _ _ _ AG). simpl; rewrite LP'. 
+  rewrite FREE'. eauto.
+  }
+  split.
+  { apply agree_set_other; auto.
+    apply agree_change_sp with (Vptr stk soff).
+    apply agree_exten with rs; auto.
+    intros; apply C1; auto with asmgen.
+    eapply parent_sp_def; eauto.
+  }
+  split. auto.
+  split. Simpl.
+  split. Simpl. 
+  intros. Simpl.
+  }
+
+  (* PAC KEYA *)
+  
+  exploit Mem.loadv_extends. eauto. eexact LP. auto. simpl. intros (parent' & LP' & LDP').
+  exploit Mem.loadv_extends. eauto. eexact LRA. auto. simpl. intros (ra' & LRA' & LDRA').
+  exploit lessdef_parent_sp; eauto. intros EQ; subst parent'; clear LDP'.
+  exploit lessdef_encoded_parent_ra; eauto. intros EQ; subst ra'; clear LDRA'.
   exploit Mem.free_parallel_extends; eauto. intros (tm' & FREE' & MEXT').
   unfold make_epilogue.
   rewrite chunk_of_Tptr in *. unfold Mptr in *. rewrite SF in *.
@@ -1939,15 +1992,30 @@ Proof.
     
     intros (rs1 & A1 & B1 & C1).
   econstructor; econstructor; split.
-  eapply exec_straight_trans. eexact A1. apply exec_straight_one. simpl. 
+  eapply exec_straight_trans. eexact A1.
+  eapply exec_straight_two; cycle 1.
+  { cbn. reflexivity.
+  }
+  {
+  simpl. 
     simpl; rewrite (C1 SP) by auto with asmgen. rewrite <- (sp_val _ _ _ AG). simpl; rewrite LP'. 
-    rewrite FREE'. eauto.
-  split. apply agree_set_other; auto.
-  apply agree_change_sp with (Vptr stk soff).
-  apply agree_exten with rs; auto. intros; apply C1; auto with asmgen.
-  eapply parent_sp_def; eauto.
+  rewrite FREE'. eauto.
+  }
+  split.
+  { apply agree_set_other; auto.
+    apply agree_set_other; auto. 
+    apply agree_change_sp with (Vptr stk soff).
+    apply agree_exten with rs; auto.
+    intros; apply C1; auto with asmgen.
+    eapply parent_sp_def; eauto.
+  }
   split. auto.
-  split. Simpl. 
+  split. Simpl.
+  { rewrite Pregmap.gso by discriminate.
+    rewrite Pregmap.gso by discriminate.
+    rewrite B1.
+    apply PAC.pointer_auth_idem_keyA.
+  }
   split. Simpl. 
   intros. Simpl.
 Qed.

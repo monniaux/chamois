@@ -6,10 +6,11 @@
 (*                                                                     *)
 (*  Copyright Institut National de Recherche en Informatique et en     *)
 (*  Automatique.  All rights reserved.  This file is distributed       *)
-(*  under the terms of the GNU General Public License as published by  *)
-(*  the Free Software Foundation, either version 2 of the License, or  *)
-(*  (at your option) any later version.  This file is also distributed *)
-(*  under the terms of the INRIA Non-Commercial License Agreement.     *)
+(*  under the terms of the GNU Lesser General Public License as        *)
+(*  published by the Free Software Foundation, either version 2.1 of   *)
+(*  the License, or  (at your option) any later version.               *)
+(*  This file is also distributed under the terms of the               *)
+(*  INRIA Non-Commercial License Agreement.                            *)
 (*                                                                     *)
 (* *********************************************************************)
 
@@ -140,8 +141,10 @@ with expression :=
   | MEMBEROF : expression -> string -> expression
   | MEMBEROFPTR : expression -> string -> expression
 
-    (* Non-standard *)
+    (* C11 *)
   | ALIGNOF : (list spec_elem * decl_type) -> expression
+  | GENERIC : expression -> list (option (list spec_elem * decl_type) * expression) -> expression
+    (* Non-standard *)
   | BUILTIN_OFFSETOF : (list spec_elem * decl_type) -> list initwhat -> expression
 
 with constant :=
@@ -184,6 +187,10 @@ Definition init_name_group := (list spec_elem * list init_name)%type.
  * contain type or storage modifiers *)
 (* e.g.: int x, y; *)
 Definition name_group := (list spec_elem * list name)%type.
+
+(* Useful type abbreviations *)
+Definition type_name := (list spec_elem * decl_type)%type.
+Definition generic_assoc := (option type_name * expression)%type.
 
 (* GCC extended asm *)
 Inductive asm_operand :=

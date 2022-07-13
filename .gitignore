@@ -18,6 +18,7 @@
 .*.aux
 *.cmti
 *.cmt
+.coq-native
 # Emacs saves
 *~
 # Executables and configuration
@@ -29,6 +30,7 @@
 /clightgen.byte
 /tools/ndfun
 /tools/modorder
+/tools/gappa
 /Makefile.config
 /.merlin
 /_CoqProject
@@ -90,7 +92,8 @@ runtime/kvx/i64_udiv.s
 runtime/kvx/i64_udivmod.s
 runtime/kvx/i64_umod.s
 # Test generated data
-/test/clightgen/*.v
+/test/export/clight/*.v
+/test/export/csyntax/*.v
 # Coq caches
 .lia.cache
 .nia.cache

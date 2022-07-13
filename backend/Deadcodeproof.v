@@ -67,7 +67,7 @@ Lemma mextends_agree:
   forall m1 m2 P, Mem.extends m1 m2 -> magree m1 m2 P.
 Proof.
   intros. destruct H. destruct mext_inj. constructor; intros.
-- replace ofs with (ofs + 0) by omega. eapply mi_perm; eauto. auto.
+- replace ofs with (ofs + 0) by lia. eapply mi_perm; eauto. auto.
 - eauto.
 - exploit mi_memval; eauto. unfold inject_id; eauto.
   rewrite Z.add_0_r. auto.
@@ -99,15 +99,15 @@ Proof.
     induction n; intros; simpl.
     constructor.
     rewrite Nat2Z.inj_succ in H. constructor.
-    apply H. omega.
-    apply IHn. intros; apply H; omega.
+    apply H. lia.
+    apply IHn. intros; apply H; lia.
   }
 Local Transparent Mem.loadbytes.
   unfold Mem.loadbytes; intros. destruct H.
   destruct (Mem.range_perm_dec m1 b ofs (ofs + n) Cur Readable); inv H0.
   rewrite pred_dec_true. econstructor; split; eauto.
   apply GETN. intros. rewrite Z_to_nat_max in H.
-  assert (ofs <= i < ofs + n) by xomega.
+  assert (ofs <= i < ofs + n) by extlia.
   apply ma_memval0; auto.
   red; intros; eauto.
 Qed.
@@ -146,11 +146,11 @@ Proof.
                    (ZMap.get q (Mem.setN bytes2 p c2))).
   {
     induction 1; intros; simpl.
-  - apply H; auto. simpl. omega.
+  - apply H; auto. simpl. lia.
   - simpl length in H1; rewrite Nat2Z.inj_succ in H1.
     apply IHlist_forall2; auto.
     intros. rewrite ! ZMap.gsspec. destruct (ZIndexed.eq i p). auto.
-    apply H1; auto. unfold ZIndexed.t in *; omega.
+    apply H1; auto. unfold ZIndexed.t in *; lia.
   }
   intros.
   destruct (Mem.range_perm_storebytes m2 b ofs bytes2) as [m2' ST2].
@@ -211,8 +211,8 @@ Proof.
 - rewrite (Mem.storebytes_mem_contents _ _ _ _ _ H0).
   rewrite PMap.gsspec. destruct (peq b0 b).
 + subst b0. rewrite Mem.setN_outside. eapply ma_memval; eauto. eapply Mem.perm_storebytes_2; eauto.
-  destruct (zlt ofs0 ofs); auto. destruct (zle (ofs + Z.of_nat (length bytes1)) ofs0); try omega.
-  elim (H1 ofs0). omega. auto.
+  destruct (zlt ofs0 ofs); auto. destruct (zle (ofs + Z.of_nat (length bytes1)) ofs0); try lia.
+  elim (H1 ofs0). lia. auto.
 + eapply ma_memval; eauto. eapply Mem.perm_storebytes_2; eauto.
 - rewrite (Mem.nextblock_storebytes _ _ _ _ _ H0).
   eapply ma_nextblock; eauto.
@@ -358,7 +358,7 @@ Proof.
   intros. destruct ros; simpl in *. eapply add_need_all_eagree; eauto. auto.
 Qed.
 
-Hint Resolve add_need_all_eagree add_need_all_lessdef
+Global Hint Resolve add_need_all_eagree add_need_all_lessdef
              add_need_eagree add_need_vagree
              add_needs_all_eagree add_needs_all_lessdef
              add_needs_eagree add_needs_vagree
@@ -797,58 +797,91 @@ Ltac UseTransfer :=
   apply eagree_update; eauto 2 with na.
 
 - (* load *)
-  TransfInstr; UseTransfer.
-  destruct (is_dead (nreg ne dst)) eqn:DEAD;
+  TransfInstr; UseTransfer. inv H0.
++ destruct (is_dead (nreg ne dst)) eqn:DEAD;
   [idtac|destruct (is_int_zero (nreg ne dst)) eqn:INTZERO];
   simpl in *.
-+ (* dead instruction, turned into a nop *)
+* (* dead instruction, turned into a nop *)
   econstructor; split.
   eapply exec_Inop; eauto.
   eapply match_succ_states; eauto. simpl; auto.
   apply eagree_update_dead; auto with na.
-+ (* instruction with needs = [I Int.zero], turned into a load immediate of zero. *)
+* (* instruction with needs = [I Int.zero], turned into a load immediate of zero. *)
   econstructor; split.
   eapply exec_Iop with (v := Vint Int.zero); eauto.
   eapply match_succ_states; eauto. simpl; auto.
   apply eagree_update; auto.
   rewrite is_int_zero_sound by auto.
   destruct v; simpl; auto. apply iagree_zero.
-+ (* preserved *)
+* (* preserved *)
   exploit eval_addressing_lessdef. eapply add_needs_all_lessdef; eauto. eauto.
   intros (ta & U & V). inv V; try discriminate.
-  destruct ta; simpl in H1; try discriminate.
+  destruct ta; simpl in EVAL; try discriminate.
   exploit magree_load; eauto.
   exploit aaddressing_sound; eauto. intros (bc & A & B & C).
   intros. apply nlive_add with bc i; assumption.
   intros (tv & P & Q).
   econstructor; split.
-  eapply exec_Iload with (a := Vptr b i). eauto.
-  rewrite <- U. apply eval_addressing_preserved. exact symbols_preserved.
-  eauto.
+  try (eapply exec_Iload; eauto; eapply has_loaded_normal; eauto;
+  try (rewrite <- U; apply eval_addressing_preserved; exact symbols_preserved; fail); eauto).
   eapply match_succ_states; eauto. simpl; auto.
   apply eagree_update; eauto 2 with na.
   eapply magree_monotone; eauto. intros. apply incl_nmem_add; auto.
-
-- (* load notrap1 *)
-  TransfInstr; UseTransfer.
++ destruct (eval_addressing) eqn:EVAL in LOAD.
+* specialize (LOAD v).
   destruct (is_dead (nreg ne dst)) eqn:DEAD;
   [idtac|destruct (is_int_zero (nreg ne dst)) eqn:INTZERO];
   simpl in *.
-+ (* dead instruction, turned into a nop *)
+** (* dead instruction, turned into a nop *)
   econstructor; split.
   eapply exec_Inop; eauto.
   eapply match_succ_states; eauto. simpl; auto.
   apply eagree_update_dead; auto with na.
-+ (* instruction with needs = [I Int.zero], turned into a load immediate of zero. *)
+** (* instruction with needs = [I Int.zero], turned into a load immediate of zero. *)
   econstructor; split.
   eapply exec_Iop with (v := Vint Int.zero); eauto.
   eapply match_succ_states; eauto. simpl; auto.
   apply eagree_update; auto.
   rewrite is_int_zero_sound by auto.
-  unfold default_notrap_load_value.
   constructor.
-+ (* preserved *)
-  exploit eval_addressing_lessdef_none. eapply add_needs_all_lessdef; eauto. eassumption.
+** (* preserved *)
+  exploit eval_addressing_lessdef. eapply add_needs_all_lessdef; eauto. eauto.
+  intros (ta & U & V).
+  destruct (Mem.loadv chunk tm ta) eqn:Hchunk2.
+  {
+  econstructor; split.
+  try (eapply exec_Iload; eauto; eapply has_loaded_normal; eauto;
+  try (rewrite <- U; apply eval_addressing_preserved; exact symbols_preserved; fail); eauto).
+  eapply match_succ_states; eauto. simpl; auto.
+  apply eagree_update; eauto 2 with na.
+  eapply magree_monotone; eauto. intros. apply incl_nmem_add; auto.
+  }
+  {
+  econstructor; split.
+  eapply exec_Iload. eauto. eapply has_loaded_default; eauto.
+  erewrite eval_addressing_preserved with (ge1 := ge).
+  intros a EVAL'; rewrite U in EVAL'; inv EVAL'. auto.
+  exact symbols_preserved.
+  eapply match_succ_states; eauto. simpl; auto.
+  apply eagree_update; eauto 2 with na.
+  eapply magree_monotone; eauto. intros. apply incl_nmem_add; auto.
+  }
+* destruct (is_dead (nreg ne dst)) eqn:DEAD;
+  [idtac|destruct (is_int_zero (nreg ne dst)) eqn:INTZERO];
+  simpl in *.
+** (* dead instruction, turned into a nop *)
+  econstructor; split.
+  eapply exec_Inop; eauto.
+  eapply match_succ_states; eauto. simpl; auto.
+  apply eagree_update_dead; auto with na.
+** (* instruction with needs = [I Int.zero], turned into a load immediate of zero. *)
+  econstructor; split.
+  eapply exec_Iop with (v := Vint Int.zero); eauto.
+  eapply match_succ_states; eauto. simpl; auto.
+  apply eagree_update; auto.
+  rewrite is_int_zero_sound by auto.
+  constructor.
+** exploit eval_addressing_lessdef_none. eapply add_needs_all_lessdef; eauto. eassumption.
   intro Hnone'.
   assert (eval_addressing tge (Vptr sp0 Ptrofs.zero) addr te ## args = None) as Hnone2'.
   erewrite eval_addressing_preserved with (ge1 := ge).
@@ -856,56 +889,13 @@ Ltac UseTransfer :=
   exact symbols_preserved.
   
   econstructor; split.
-  eapply exec_Iload_notrap1; eauto.
+  eapply exec_Iload; eauto. eapply has_loaded_default; eauto.
+  intros a EVAL'; rewrite Hnone2' in EVAL'; inv EVAL'.
+
   eapply match_succ_states; eauto. simpl; auto.
   apply eagree_update; eauto 2 with na.
   eapply magree_monotone; eauto. intros. apply incl_nmem_add; auto.
 
-- (* load notrap2 *)
-  TransfInstr; UseTransfer.
-  
-  destruct (is_dead (nreg ne dst)) eqn:DEAD;
-  [idtac|destruct (is_int_zero (nreg ne dst)) eqn:INTZERO];
-  simpl in *.
-+ (* dead instruction, turned into a nop *)
-  econstructor; split.
-  eapply exec_Inop; eauto.
-  eapply match_succ_states; eauto. simpl; auto.
-  apply eagree_update_dead; auto with na.
-+ (* instruction with needs = [I Int.zero], turned into a load immediate of zero. *)
-  econstructor; split.
-  eapply exec_Iop with (v := Vint Int.zero); eauto.
-  eapply match_succ_states; eauto. simpl; auto.
-  apply eagree_update; auto.
-  rewrite is_int_zero_sound by auto.
-  unfold default_notrap_load_value.
-  constructor.
-+ (* preserved *)
-  exploit eval_addressing_lessdef. eapply add_needs_all_lessdef; eauto. eauto.
-  intros (ta & U & V).
-  destruct (Mem.loadv chunk tm ta) eqn:Hchunk2.
-  {
-  econstructor; split.
-  eapply exec_Iload. eauto.
-  erewrite eval_addressing_preserved with (ge1 := ge).
-  eassumption.
-  exact symbols_preserved.
-  eassumption.
-  eapply match_succ_states; eauto. simpl; auto.
-  apply eagree_update; eauto 2 with na.
-  eapply magree_monotone; eauto. intros. apply incl_nmem_add; auto.
-  }
-  {
-  econstructor; split.
-  eapply exec_Iload_notrap2. eauto.
-  erewrite eval_addressing_preserved with (ge1 := ge).
-  eassumption.
-  exact symbols_preserved.
-  eassumption.
-  eapply match_succ_states; eauto. simpl; auto.
-  apply eagree_update; eauto 2 with na.
-  eapply magree_monotone; eauto. intros. apply incl_nmem_add; auto.
-  }
 - (* store *)
   TransfInstr; UseTransfer.
   destruct (nmem_contains nm (aaddressing (vanalyze cu f) # pc addr args)
@@ -1043,7 +1033,7 @@ Ltac UseTransfer :=
   intros. eapply nlive_remove; eauto.
   unfold adst, vanalyze; rewrite AN; eapply aaddr_arg_sound_1; eauto.
   erewrite Mem.loadbytes_length in H1 by eauto.
-  rewrite Z2Nat.id in H1 by omega. auto.
+  rewrite Z2Nat.id in H1 by lia. auto.
   eauto.
   intros (tm' & A & B).
   econstructor; split.
@@ -1070,7 +1060,7 @@ Ltac UseTransfer :=
   intros (bc & A & B & C).
   intros. eapply nlive_contains; eauto.
   erewrite Mem.loadbytes_length in H0 by eauto.
-  rewrite Z2Nat.id in H0 by omega. auto.
+  rewrite Z2Nat.id in H0 by lia. auto.
 + (* annot *)
   destruct (transfer_builtin_args (kill_builtin_res res ne, nm) _x2) as (ne1, nm1) eqn:TR.
   InvSoundState.

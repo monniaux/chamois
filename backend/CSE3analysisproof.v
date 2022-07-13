@@ -502,7 +502,7 @@ Section SOUNDNESS.
         end
       with
       | Some dat => v' = dat
-      | None => v' = default_notrap_load_value chunk
+      | None => v' = Vundef
       end
     end.
     
@@ -518,6 +518,8 @@ Section SOUNDNESS.
       eq_catalog ctx i = Some eq ->
       sem_eq eq rs m.
 
+  Set Apply With Renaming.
+  
   Lemma sem_rel_glb:
     forall rel1 rel2 rs m,
       (sem_rel (RELATION.glb rel1 rel2) rs m) <->
@@ -1350,14 +1352,10 @@ Section SOUNDNESS.
   Proof.
     unfold apply_cond.
     intros.
-    destruct (Compopts.optim_CSE3_conditions tt).
-    {
-      pose proof (apply_cond1_sound pc cond args rel rs m COND REL) as SOUND1.
-      destruct apply_cond1 eqn:COND1.
-      { apply apply_cond0_sound; auto. }
-      exact SOUND1.
-    }
-    exact REL.
+    pose proof (apply_cond1_sound pc cond args rel rs m COND REL) as SOUND1.
+    destruct apply_cond1 eqn:COND1.
+    { apply apply_cond0_sound; auto. }
+    exact SOUND1.
   Qed.
   
   (*

@@ -6,10 +6,11 @@
 (*                                                                     *)
 (*  Copyright Institut National de Recherche en Informatique et en     *)
 (*  Automatique.  All rights reserved.  This file is distributed       *)
-(*  under the terms of the GNU General Public License as published by  *)
-(*  the Free Software Foundation, either version 2 of the License, or  *)
-(*  (at your option) any later version.  This file is also distributed *)
-(*  under the terms of the INRIA Non-Commercial License Agreement.     *)
+(*  under the terms of the GNU Lesser General Public License as        *)
+(*  published by the Free Software Foundation, either version 2.1 of   *)
+(*  the License, or  (at your option) any later version.               *)
+(*  This file is also distributed under the terms of the               *)
+(*  INRIA Non-Commercial License Agreement.                            *)
 (*                                                                     *)
 (* *********************************************************************)
 
@@ -167,6 +168,17 @@ Extract Constant Compopts.profile_arcs =>
 "fun _ -> !Clflags.option_profile_arcs".
 Extract Constant Compopts.branch_probabilities =>
   "fun _ -> !Clflags.option_fbranch_probabilities".
+Extract Constant Compopts.branch_target_protection =>
+  "fun _ -> !Clflags.option_branch_target_protection".
+Extract Constant Compopts.aarch64_has_pac =>
+  "fun _ -> !Clflags.option_aarch64_has_pac".
+Extract Constant Compopts.lct =>
+  "fun _ -> !Clflags.option_flct".
+
+Extract Constant Compopts.inline_fp_div32 =>
+  "fun () -> !Clflags.option_div_i32 = ""inline-fp""".
+Extract Constant Compopts.inline_fp_div64 =>
+  "fun () -> !Clflags.option_div_i64 = ""inline-fp""".
 
 (* Compiler *)
 Extract Constant Compiler.print_Clight => "PrintClight.print_if".
@@ -210,13 +222,6 @@ Load extractionMachdep.
 
 (* Avoid name clashes *)
 Extraction Blacklist List String Int.
-
-(* Cutting the dependency to R. *)
-Extract Inlined Constant Defs.F2R => "fun _ -> assert false".
-Extract Inlined Constant Binary.FF2R => "fun _ -> assert false".
-Extract Inlined Constant Binary.B2R => "fun _ -> assert false".
-Extract Inlined Constant Binary.round_mode => "fun _ -> assert false".
-Extract Inlined Constant Bracket.inbetween_loc => "fun _ -> assert false".
 
 (* Needed in Coq 8.4 to avoid problems with Function definitions. *)
 Set Extraction AccessOpaque.

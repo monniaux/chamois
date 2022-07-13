@@ -91,6 +91,7 @@ Inductive condition: Type :=
 
 Inductive operation : Type :=
   | Omove                                               (**r [rd = r1] *)
+  | Ocopy (ty : typ)                                    (**r [rd = r1] but unknown to the optimizations *)
   | Ointconst (n: int)                                  (**r [rd] is set to the given integer constant *)
   | Olongconst (n: int64)                               (**r [rd] is set to the given integer constant *)
   | Ofloatconst (n: float)                              (**r [rd] is set to the given float constant *)
@@ -222,7 +223,11 @@ Inductive operation : Type :=
   | Osingleoflongu                                      (**r [rd = float32_of_unsigned_int(r1)] *)
 (** Boolean tests *)
   | Ocmp (cond: condition)                              (**r [rd = 1] if condition holds, [rd = 0] otherwise. *)
-  | Osel (cond: condition) (ty: typ).                   (**r [rd = rs1] if condition holds, [rd = rs2] otherwise. *)
+  | Osel (cond: condition) (ty: typ)                    (**r [rd = rs1] if condition holds, [rd = rs2] otherwise. *)
+  | Obits_of_single
+  | Obits_of_float
+  | Osingle_of_bits
+  | Ofloat_of_bits.
 
 (** Addressing modes.  [r1], [r2], etc, are the arguments to the addressing. *)
 
@@ -368,6 +373,7 @@ Definition eval_operation
     (op: operation) (vl: list val) (m: mem): option val :=
   match op, vl with
   | Omove, v1::nil => Some v1
+  | Ocopy ty, v1::nil => Some (Val.normalize v1 ty)
   | Ointconst n, nil => Some (Vint n)
   | Olongconst n, nil => Some (Vlong n)
   | Ofloatconst n, nil => Some (Vfloat n)
@@ -500,6 +506,10 @@ Definition eval_operation
 
   | Ocmp c, _ => Some (Val.of_optbool (eval_condition c vl m))
   | Osel c ty, v1::v2::vl => Some(Val.select (eval_condition c vl m) v1 v2 ty)
+  | Obits_of_single, v1::nil => Some (Val.bits_of_single v1)
+  | Obits_of_float, v1::nil => Some (Val.bits_of_float v1)
+  | Osingle_of_bits, v1::nil => Some (Val.single_of_bits v1)
+  | Ofloat_of_bits, v1::nil => Some (Val.float_of_bits v1)
   | _, _ => None
   end.
 
@@ -579,6 +589,7 @@ Definition type_of_condition (c: condition) : list typ :=
 Definition type_of_operation (op: operation) : list typ * typ :=
   match op with
   | Omove => (nil, Tint)   (* treated specially *)
+  | Ocopy ty => (ty :: nil, ty)
   | Ointconst _ => (nil, Tint)
   | Olongconst _ => (nil, Tlong)
   | Ofloatconst f => (nil, Tfloat)
@@ -711,6 +722,11 @@ Definition type_of_operation (op: operation) : list typ * typ :=
 
   | Ocmp c => (type_of_condition c, Tint)
   | Osel c ty => (ty :: ty :: type_of_condition c, ty)
+
+  | Obits_of_single => (Tsingle :: nil, Tint)
+  | Obits_of_float => (Tfloat :: nil, Tlong)
+  | Osingle_of_bits => (Tint :: nil, Tsingle)
+  | Ofloat_of_bits => (Tlong :: nil, Tfloat)
   end.
 
 Definition type_of_addressing (addr: addressing) : list typ :=
@@ -767,6 +783,8 @@ Proof with (try exact I; try reflexivity; auto using Val.Vptr_has_type).
   destruct op; simpl; simpl in H0; FuncInv; subst; simpl.
   (* move *)
   - congruence.
+  (* copy *)
+  - apply Val.normalize_type.
   (* intconst, longconst, floatconst, singleconst *)
   - exact I.
   - exact I.
@@ -921,8 +939,12 @@ Proof with (try exact I; try reflexivity; auto using Val.Vptr_has_type).
   (* cmp *)
   - destruct (eval_condition cond vl m) as [[]|]...
   - unfold Val.select. destruct (eval_condition cond vl m). apply Val.normalize_type. exact I.
+    (* single_of_bits etc *)
+  - destruct v0; cbn; trivial.
+  - destruct v0; cbn; trivial.
+  - destruct v0; cbn; trivial.
+  - destruct v0; cbn; trivial.
 Qed.
-
 
 Definition is_trapping_op (op : operation) :=
   match op with
@@ -930,7 +952,6 @@ Definition is_trapping_op (op : operation) :=
   | _ => false
   end.
                 
-
 Definition args_of_operation op :=
   if eq_operation op Omove
   then 1%nat
@@ -985,25 +1006,25 @@ End SHIFT_AMOUNT.
 Program Definition mk_amount32 (n: int): amount32 :=
   {| a32_amount := Int.zero_ext 5 n |}.
 Next Obligation.
-  apply mk_amount_range. omega. reflexivity.
+  apply mk_amount_range. lia. reflexivity.
 Qed.
 
 Lemma mk_amount32_eq: forall n,
   Int.ltu n Int.iwordsize = true -> a32_amount (mk_amount32 n) = n.
 Proof.
-  intros. eapply mk_amount_eq; eauto. omega. reflexivity.
+  intros. eapply mk_amount_eq; eauto. lia. reflexivity.
 Qed.
 
 Program Definition mk_amount64 (n: int): amount64 :=
   {| a64_amount := Int.zero_ext 6 n |}.
 Next Obligation.
-  apply mk_amount_range. omega. reflexivity.
+  apply mk_amount_range. lia. reflexivity.
 Qed.
 
 Lemma mk_amount64_eq: forall n,
   Int.ltu n Int64.iwordsize' = true -> a64_amount (mk_amount64 n) = n.
 Proof.
-  intros. eapply mk_amount_eq; eauto. omega. reflexivity.
+  intros. eapply mk_amount_eq; eauto. lia. reflexivity.
 Qed.
  
 (** Recognition of move operations. *)
@@ -1404,6 +1425,8 @@ Lemma eval_operation_inj:
   exists v2, eval_operation ge2 sp2 op vl2 m2 = Some v2 /\ Val.inject f v1 v2.
 Proof.
   intros until v1; intros GL; intros. destruct op; simpl in H1; simpl; FuncInv; InvInject; TrivialExists.
+  (* copy *)
+  - apply Val.normalize_inject; assumption.
   (* addrsymbol *)
   - apply GL; simpl; auto.
   (* addrstack *)
@@ -1595,6 +1618,11 @@ Proof.
   - apply Val.select_inject; auto.  
     destruct (eval_condition cond vl1 m1) eqn:?; auto.
     right; symmetry; eapply eval_condition_inj; eauto.
+  (* bits_of_single etc *)
+  - inv H4; cbn; trivial.
+  - inv H4; cbn; trivial.
+  - inv H4; cbn; trivial.
+  - inv H4; cbn; trivial.
 Qed.
 
 Lemma eval_addressing_inj:

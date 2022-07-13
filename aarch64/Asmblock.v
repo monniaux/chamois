@@ -37,6 +37,7 @@ Require Import Values Memory Events Globalenvs Smallstep.
 Require Import Locations Conventions.
 Require Stacklayout.
 Require Import OptionMonad Asm.
+Require Import Lia.
 Require Export Asm.
 
 Local Open Scope option_monad_scope.
@@ -64,6 +65,7 @@ Inductive cf_instruction : Type :=
   | Pblr (r: ireg) (sg: signature)                                    (**r indirect jump and link *)
   | Pbr (r: ireg) (sg: signature)                                     (**r indirect jump *)
   | Pret (r: ireg)                                                    (**r return *)
+  | Pretaa     
   | Pcbnz (sz: isize) (r: ireg) (lbl: label)                          (**r branch if not zero *)
   | Pcbz (sz: isize) (r: ireg) (lbl: label)                           (**r branch if zero *)
   | Ptbnz (sz: isize) (r: ireg) (n: int) (lbl: label)                 (**r branch if bit n is not zero *)
@@ -204,6 +206,10 @@ Inductive arith_pp : Type :=
   (** Integer arithmetic, immediate *)
   | Paddimm (sz: isize) (n: Z)                        (**r addition *)
   | Psubimm (sz: isize) (n: Z)                        (**r subtraction *)
+  | Pfloat_of_bits
+  | Psingle_of_bits
+  | Pbits_of_float
+  | Pbits_of_single 
 .
 
 Inductive arith_comparison_r0r : Type :=
@@ -283,6 +289,8 @@ Inductive arith_arrrr0 : Type :=
  *   | Pfnmsub (sz: fsize)                             (**r [rd = - r3 + r1 * r2] *)
  * . *)
 
+Inductive pac_instruction := Ppaciasp | Pautiasp.
+
 (* Notes on the naming scheme used here:
  * R: ireg
  * R0: ireg0
@@ -320,6 +328,7 @@ Inductive ar_instruction : Type :=
   | Pcsel (rd r1 r2 : dreg) (c : testcond)                            (**r int/float conditional move *)
   (* PArithAFFF *)
   | Pfnmul (fsz : fsize) (rd r1 r2 : freg)                            (**r multiply-negate *)
+  | PPAC (i : pac_instruction)   
 .
 
 Inductive basic : Type :=
@@ -437,7 +446,7 @@ Qed.
 Lemma size_positive (b:bblock): size b > 0.
 Proof.
   unfold size. destruct b as [hd bdy ex cor]. cbn.
-  destruct ex; destruct bdy; try (apply to_nat_pos; rewrite Nat2Z.id; cbn; omega);
+  destruct ex; destruct bdy; try (apply to_nat_pos; rewrite Nat2Z.id; cbn; lia);
   unfold non_empty_bblockb in cor; simpl in cor.
   inversion cor.
 Qed.
@@ -648,7 +657,10 @@ Definition exec_cfi (f: function) (cfi: cf_instruction) (rs: regset) (m: mem) : 
   | Pbr r sg =>
       Next (rs#PC <- (rs#r)) m
   | Pret r =>
-      Next (rs#PC <- (rs#r)) m
+      Next (rs#r <- Vundef #PC <- (rs#r)) m
+  | Pretaa =>
+      Next (rs#RA <- Vundef
+              #PC <- (PAC.pointer_auth_decode_keyA (rs#RA) (rs#SP))) m
   | Pcbnz sz r lbl =>
       eval_neg_branch f lbl rs m (eval_testzero sz rs#r)
   | Pcbz sz r lbl =>
@@ -735,6 +747,10 @@ Definition arith_eval_pp i v :=
   | Pucvtf D W => Val.maketotal (Val.floatofintu v)
   | Pucvtf S X => Val.maketotal (Val.singleoflongu v)
   | Pucvtf D X => Val.maketotal (Val.floatoflongu v)
+  | Pbits_of_float => Val.bits_of_float v
+  | Pfloat_of_bits => Val.float_of_bits v
+  | Pbits_of_single => Val.bits_of_single v
+  | Psingle_of_bits => Val.single_of_bits v
   end.
 
 Definition arith_eval_ppp i v1 v2 :=
@@ -879,6 +895,12 @@ Definition arith_comparison_p_compare i :=
    | Pfcmp0 D => compare_float
    end.
 
+Definition eval_pac_instr (i : pac_instruction) (ra sp : val) : val :=
+  match i with
+  | Ppaciasp => PAC.pointer_auth_encode_keyA ra sp
+  | Pautiasp => PAC.pointer_auth_decode_keyA ra sp
+  end.
+
 Definition exec_arith_instr (ai: ar_instruction) (rs: regset): regset :=
   match ai with
   | PArithP i d =>
@@ -910,6 +932,7 @@ Definition exec_arith_instr (ai: ar_instruction) (rs: regset): regset :=
   | Pcsel d s1 s2 c => rs#d <- (if_opt_bool_val (eval_testcond c rs) (rs#s1) (rs#s2))
   | Pfnmul S d s1 s2 => rs#d <- (Val.negfs (Val.mulfs rs#s1 rs#s2))
   | Pfnmul D d s1 s2 => rs#d <- (Val.negf (Val.mulf rs#s1 rs#s2))
+  | PPAC i => rs#RA <- (eval_pac_instr i (rs#RA) (rs#SP))                                  
   end.
 
 (* basic exec *)
@@ -922,7 +945,7 @@ Definition exec_basic (b: basic) (rs: regset) (m: mem): outcome :=
       let (m1, stk) := Mem.alloc m 0 sz in
       let sp := (Vptr stk Ptrofs.zero) in
       SOME m2 <- Mem.storev Mint64 m1 (Val.offset_ptr sp pos) rs#SP IN
-      Next (rs #X29 <- (rs#SP) #SP <- sp #X16 <- Vundef) m2
+      Next (rs #X15 <- (rs#SP) #SP <- sp #X16 <- Vundef) m2
   | Pfreeframe sz pos =>
       SOME v <- Mem.loadv Mint64 m (Val.offset_ptr rs#SP pos) IN
       match rs#SP with

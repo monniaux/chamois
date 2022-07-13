@@ -14,18 +14,13 @@ open RTL;;
 open Camlcoq;;
 open Maps;;
 open Kildall;;
-open HashedSet;;
 open Inject;;
 open DebugPrint;;
+open RTLcommonaux;;
 
 type reg = P.t;;
 
-(** get_loop_headers moved from Duplicateaux.ml to LICMaux.ml to prevent cycle dependencies *)
 type vstate = Unvisited | Processed | Visited
-
-let get_some = function
-| None -> failwith "Did not get some"
-| Some thing -> thing
 
 let rtl_successors = function
 | Itailcall _ | Ireturn _ -> []
@@ -81,6 +76,7 @@ let get_loop_backedges code entrypoint = begin
   end
 end
 
+(** get_loop_headers moved from Duplicateaux.ml to LICMaux.ml to prevent cycle dependencies *)
 let get_loop_headers code entrypoint =
   let backedges = get_loop_backedges code entrypoint in
   PTree.map (fun _ ob ->
@@ -135,7 +131,7 @@ let dominated_parts1 (f : coq_function) :
     Dominator.top in
   (headers, dominated);;
 
-let dominated_parts (f : coq_function) : Dominator.t PMap.t * PSet.t PTree.t =
+let dominated_parts (f : coq_function) : Dominator.t PMap.t * OrdPS.t PTree.t =
   let (headers, dominated) = dominated_parts1 f in
   match dominated with
   | None -> failwith "dominated_parts 1"
@@ -143,7 +139,7 @@ let dominated_parts (f : coq_function) : Dominator.t PMap.t * PSet.t PTree.t =
      let singletons =
        PTree.fold (fun before pc flag ->
          if flag
-         then PTree.set pc (PSet.add pc PSet.empty) before
+         then PTree.set pc (OrdPS.add pc OrdPS.empty) before
          else before) headers PTree.empty in
      (dominated,
      PTree.fold (fun before pc ii ->
@@ -153,28 +149,28 @@ let dominated_parts (f : coq_function) : Dominator.t PMap.t * PSet.t PTree.t =
             (match PTree.get px before with
              | None -> failwith "dominated_parts 2"
              | Some old ->
-                PTree.set px (PSet.add pc old) before)
+                PTree.set px (OrdPS.add pc old) before)
          | _ -> before) f.fn_code singletons);;
 
 let graph_traversal (initial_node : P.t)
-  (successor_iterator : P.t -> (P.t -> unit) -> unit) : PSet.t =
-  let seen = ref PSet.empty
+  (successor_iterator : P.t -> (P.t -> unit) -> unit) : OrdPS.t =
+  let seen = ref OrdPS.empty
   and stack = Stack.create () in
   Stack.push initial_node stack;
   while not (Stack.is_empty stack)
   do
     let vertex = Stack.pop stack in
-    if not (PSet.contains !seen vertex)
+    if not (OrdPS.mem vertex !seen)
     then
       begin
-        seen := PSet.add vertex !seen;
+        seen := OrdPS.add vertex !seen;
         successor_iterator vertex (fun x -> Stack.push x stack) 
       end
   done;
   !seen;;
 
 let filter_dominated_part (predecessors : P.t list PTree.t)
-      (header : P.t) (dominated_part : PSet.t) =
+      (header : P.t) (dominated_part : OrdPS.t) =
   graph_traversal header
     (fun (vertex : P.t) (f : P.t -> unit) ->
       match PTree.get vertex predecessors with
@@ -182,7 +178,7 @@ let filter_dominated_part (predecessors : P.t list PTree.t)
       | Some l ->
          List.iter
            (fun x ->
-             if PSet.contains dominated_part x
+             if OrdPS.mem x dominated_part
              then f x) l
     );;
 
@@ -197,8 +193,8 @@ let map_reg mapper r =
   | Some x -> x;;
 
 let rewrite_loop_body (last_alloc : reg ref)
-      (insns : RTL.code) (header : P.t) (loop_body : PSet.t) =
-  let seen = ref PSet.empty
+      (insns : RTL.code) (header : P.t) (loop_body : OrdPS.t) =
+  let seen = ref OrdPS.empty
   and stack = Stack.create ()
   and rewritten = ref [] in
   let add_inj ii = rewritten := ii::!rewritten in
@@ -206,10 +202,10 @@ let rewrite_loop_body (last_alloc : reg ref)
   while not (Stack.is_empty stack)
   do
     let (pc, mapper) = Stack.pop stack in
-    if not (PSet.contains !seen pc)
+    if not (OrdPS.mem pc !seen)
     then
       begin
-        seen := PSet.add pc !seen;
+        seen := OrdPS.add pc !seen;
         match PTree.get pc insns with
         | None -> ()
         | Some ii ->
@@ -234,7 +230,7 @@ let rewrite_loop_body (last_alloc : reg ref)
                 PTree.set v new_res mapper
              | _ -> mapper in
            List.iter (fun x ->
-               if PSet.contains loop_body x
+               if OrdPS.mem x loop_body
                then Stack.push (x, mapper') stack)
              (successors_instr ii)
       end
@@ -278,7 +274,7 @@ let compute_injections (f : coq_function) : inj_instr list PTree.t =
       | Some l ->
          List.iter (fun predecessor ->
              if (PMap.get predecessor dominated)<>Dominator.Unreachable &&
-                  not (PSet.contains body predecessor)
+                  not (OrdPS.mem predecessor body)
              then output_map := PTree.set predecessor inj !output_map) l)
     (PTree.elements injections);
   !output_map;;
@@ -295,7 +291,7 @@ let pp_list pp_item oc l =
 
 let pp_pset oc s =
   pp_list (fun oc -> Printf.fprintf oc "%d") oc
-    (List.sort (fun x y -> y - x) (List.map P.to_int (PSet.elements s)));;
+    (List.sort (fun x y -> y - x) (List.map P.to_int (OrdPS.elements s)));;
 
 let print_dominated_parts oc f =
   List.iter (fun (header, nodes) ->

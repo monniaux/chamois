@@ -6,10 +6,11 @@
 #                                                                     #
 #  Copyright Institut National de Recherche en Informatique et en     #
 #  Automatique.  All rights reserved.  This file is distributed       #
-#  under the terms of the GNU General Public License as published by  #
-#  the Free Software Foundation, either version 2 of the License, or  #
-#  (at your option) any later version.  This file is also distributed #
-#  under the terms of the INRIA Non-Commercial License Agreement.     #
+#  under the terms of the GNU Lesser General Public License as        #
+#  published by the Free Software Foundation, either version 2.1 of   #
+#  the License, or (at your option) any later version.                #
+#  This file is also distributed under the terms of the               #
+#  INRIA Non-Commercial License Agreement.                            #
 #                                                                     #
 #######################################################################
 
@@ -30,9 +31,9 @@ endif
 BACKENDLIB?=Asmgenproof0.v Asmgenproof1.v
 
 DIRS := lib lib/Impure common $(ARCHDIRS) scheduling backend cfrontend driver \
-	exportclight cparser
+	export cparser
 
-RECDIRS:=lib common $(ARCHDIRS) scheduling backend cfrontend driver flocq exportclight \
+RECDIRS:=lib common $(ARCHDIRS) scheduling backend cfrontend driver exportclight \
   cparser
 
 COQINCLUDES := $(foreach d, $(DIRS), -R $(d) compcert.$(subst /,.,$d))
@@ -49,8 +50,34 @@ RECDIRS += MenhirLib
 COQINCLUDES += -R MenhirLib MenhirLib
 endif
 
-COQCOPTS ?= -w -undeclared-scope -w -omega-is-deprecated
-COQC="$(COQBIN)coqc" -q $(COQINCLUDES) $(COQCOPTS)
+# Notes on silenced Coq warnings:
+#
+# undeclared-scope:
+#    warning introduced in 8.12
+#    suggested change (use `Declare Scope`) supported since 8.12
+# unused-pattern-matching-variable:
+#    warning introduced in 8.13
+#    the code rewrite that avoids the warning is not desirable
+# deprecated-ident-entry:
+#    warning introduced in 8.13
+#    suggested change (use `name` instead of `ident`) supported since 8.13
+# deprecated-hint-rewrite-without-locality:
+#    warning introduced in 8.14
+#    suggested change (add Global or Local or [#export] modifier)
+#    is not supported in 8.13 nor in 8.11, but was supported in 8.9 (go figure)
+# deprecated-instance-without-locality:
+#    warning introduced in 8.14
+#    triggered by Menhir-generated files, to be solved upstream in Menhir
+
+COQCOPTS ?= \
+  -w -undeclared-scope \
+  -w -unused-pattern-matching-variable \
+  -w -deprecated-ident-entry \
+  -w -deprecated-hint-rewrite-without-locality
+
+cparser/Parser.vo: COQCOPTS += -w -deprecated-instance-without-locality
+
+COQC=PATH=tools:$$PATH "$(COQBIN)coqc" -q $(COQINCLUDES) $(COQCOPTS)
 COQDEP="$(COQBIN)coqdep" $(COQINCLUDES)
 COQDOC="$(COQBIN)coqdoc"
 COQEXEC="$(COQBIN)coqtop" $(COQINCLUDES) -batch -load-vernac-source
@@ -67,10 +94,10 @@ ifeq ($(LIBRARY_FLOCQ),local)
 FLOCQ=\
   Raux.v Zaux.v Defs.v Digits.v Float_prop.v FIX.v FLT.v FLX.v FTZ.v \
   Generic_fmt.v Round_pred.v Round_NE.v Ulp.v Core.v \
-  Bracket.v Div.v Operations.v Round.v Sqrt.v \
+  Bracket.v Div.v Operations.v Plus.v Round.v Sqrt.v \
   Div_sqrt_error.v Mult_error.v Plus_error.v \
   Relative.v Sterbenz.v Round_odd.v Double_rounding.v \
-  Binary.v Bits.v
+  BinarySingleNaN.v Binary.v Bits.v
 else
 FLOCQ=
 endif
@@ -82,6 +109,7 @@ VLIB=Axioms.v Coqlib.v Intv.v Maps.v Heaps.v Lattice.v Ordered.v \
   Iteration.v Zbits.v Integers.v Archi.v IEEE754_extra.v Floats.v \
   Parmov.v UnionFind.v Wfsimpl.v \
   Postorder.v FSetAVLplus.v IntvSets.v Decidableplus.v BoolEqual.v \
+  OptionMonad.v \
   ImpConfig.v  ImpExtern.v  ImpIO.v     ImpMonads.v \
   ImpCore.v    ImpHCons.v   ImpLoops.v  ImpPrelude.v
 
@@ -114,7 +142,7 @@ BACKEND=\
   Inject.v Injectproof.v \
   CSEdomain.v CombineOp.v CSE.v CombineOpproof.v CSEproof.v \
   CSE2deps.v CSE2depsproof.v \
-  CSE2.v CSE2proof.v \
+  CSE2.v CSE2proof.v PAC.v \
   CSE3analysis.v CSE3analysisproof.v CSE3.v CSE3proof.v \
   KillUselessMoves.v KillUselessMovesproof.v \
   LICM.v LICMproof.v \
@@ -125,7 +153,8 @@ BACKEND=\
   FirstNop.v FirstNopproof.v \
   Allnontrap.v Allnontrapproof.v \
   Allocation.v Allocationproof.v \
-  Tunneling.v Tunnelingproof.v \
+  LTLTunneling.v LTLTunnelingproof.v \
+  RTLTunneling.v RTLTunnelingproof.v \
   Linear.v Lineartyping.v \
   Linearize.v Linearizeproof.v \
   CleanupLabels.v CleanupLabelsproof.v \
@@ -133,15 +162,14 @@ BACKEND=\
   Mach.v \
   Bounds.v Stacklayout.v Stacking.v Stackingproof.v \
   Asm.v Asmgen.v Asmgenproof.v Asmaux.v \
-	RTLpathSE_simplify.v \
+	BTL_SEsimplify.v \
   $(BACKENDLIB)
 
-SCHEDULING= \
-  RTLpathLivegenproof.v    RTLpathSE_simu_specs.v \
-  RTLpathLivegen.v         RTLpathSE_impl.v \
-  RTLpathproof.v           RTLpathSE_theory.v \
-  RTLpathSchedulerproof.v  RTLpath.v \
-  RTLpathScheduler.v       RTLpathWFcheck.v
+BTL= \
+  BTL.v BTLmatchRTL.v BTLtoRTL.v BTLtoRTLproof.v RTLtoBTL.v RTLtoBTLproof.v \
+  BTLpasses.v BTL_BlockSimulation.v BTL_BlockSimulationproof.v\
+	BTL_Invariants.v BTL_SEtheory.v BTL_SEsimuref.v BTL_SEsimurefproof.v\
+	BTL_SEimpl_prelude.v BTL_SEimpl_SI.v BTL_SEimpl_SE.v BTL_SEimpl_check.v
 
 # C front-end modules (in cfrontend/)
 
@@ -170,10 +198,18 @@ endif
 
 DRIVER=Compopts.v Compiler.v Complements.v
 
+# Library for .v files generated by clightgen
+
+ifeq ($(CLIGHTGEN),true)
+EXPORTLIB=Ctypesdefs.v Clightdefs.v Csyntaxdefs.v
+else
+EXPORTLIB=
+endif
+
 # All source files
 
-FILES=$(VLIB) $(COMMON) $(BACKEND) $(SCHEDULING) $(CFRONTEND) $(DRIVER) $(FLOCQ) \
-  $(MENHIRLIB) $(PARSER)
+FILES=$(VLIB) $(COMMON) $(BACKEND) $(BTL) $(CFRONTEND) $(DRIVER) $(FLOCQ) \
+  $(MENHIRLIB) $(PARSER) $(EXPORTLIB)
 
 # Generated source files
 
@@ -222,9 +258,9 @@ ccomp.byte: .depend.extr compcert.ini driver/Version.ml FORCE
 ccomp.force: .depend.extr compcert.ini driver/Version.ml FORCE
 	$(MAKE) -f Makefile.extr ccomp.force
 
-clightgen: .depend.extr compcert.ini exportclight/Clightdefs.vo driver/Version.ml FORCE
+clightgen: .depend.extr compcert.ini driver/Version.ml FORCE
 	$(MAKE) -f Makefile.extr clightgen
-clightgen.byte: .depend.extr compcert.ini exportclight/Clightdefs.vo driver/Version.ml FORCE
+clightgen.byte: .depend.extr compcert.ini driver/Version.ml FORCE
 	$(MAKE) -f Makefile.extr clightgen.byte
 
 runtime:
@@ -261,10 +297,17 @@ else
 	ocamlc -o tools/modorder str.cma tools/modorder.ml
 endif
 
+tools/gappa:
+	echo "#!/bin/sh" > $@
+	echo -n "exec " >> $@
+	which gappa | tr -d '\n' >> $@
+	echo ' -Eprecision=100 "$$@"' >> $@
+	chmod a+rx $@
+
 latexdoc:
 	cd doc; $(COQDOC) --latex -o doc/doc.tex -g $(FILES)
 
-%.vo: %.v
+%.vo: %.v tools/gappa
 	@rm -f doc/$(*F).glob
 	@echo "COQC $*.v"
 	@$(COQC) -dump-glob doc/$(*F).glob $*.v
@@ -334,7 +377,7 @@ cparser/Parser.v: cparser/Parser.vy
 
 depend: $(GENERATED) depend1
 
-depend1: $(FILES) exportclight/Clightdefs.v
+depend1: $(FILES) export/Clightdefs.v
 	@echo "Analyzing Coq dependencies"
 	@$(COQDEP) $^ > .depend
 
@@ -383,7 +426,7 @@ check-admitted: $(FILES)
 	@grep -w 'admit\|Admitted\|ADMITTED' $^ || echo "Nothing admitted."
 
 check-proof: $(FILES)
-	$(COQCHK) compcert.driver.Complements
+	$(COQCHK) -o compcert.driver.Complements
 
 print-includes:
 	@echo $(COQINCLUDES)

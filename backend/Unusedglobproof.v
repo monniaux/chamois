@@ -910,50 +910,52 @@ Proof.
   econstructor; eauto. apply set_reg_inject; auto.
 
 - (* load *)
-  assert (A: exists ta,
-               eval_addressing tge (Vptr tsp Ptrofs.zero) addr trs##args = Some ta
-            /\ Val.inject j a ta).
-  { apply eval_addressing_inj with (ge1 := ge) (sp1 := Vptr sp0 Ptrofs.zero) (vl1 := rs##args).
-    intros. apply symbol_address_inject. eapply match_stacks_preserves_globals; eauto.
-    apply KEPT. red. exists pc, (Iload trap chunk addr args dst pc'); auto.
-    econstructor; eauto.
-    apply regs_inject; auto.
-    assumption. }
-  destruct A as (ta & B & C).
-  exploit Mem.loadv_inject; eauto. intros (tv & D & E).
-  econstructor; split. eapply exec_Iload; eauto.
-  econstructor; eauto. apply set_reg_inject; auto.
-
-- (* load notrap1 *)
-  assert (eval_addressing tge (Vptr tsp Ptrofs.zero) addr trs##args = None).
-  { eapply eval_addressing_inj_none.
-    intros. apply symbol_address_inject. eapply match_stacks_preserves_globals; eauto.
-    apply KEPT. red. exists pc, (Iload NOTRAP chunk addr args dst pc'); auto.
-    econstructor; eauto.
-    rewrite Ptrofs.add_zero; reflexivity.
-    apply regs_inject; auto.
-    eassumption.
-    assumption. }
- 
-  econstructor; split. eapply exec_Iload_notrap1; eauto.
-  econstructor; eauto. apply set_reg_inject; auto.
-
-- (* load notrap2 *)
-  assert (A: exists ta,
-               eval_addressing tge (Vptr tsp Ptrofs.zero) addr trs##args = Some ta
-            /\ Val.inject j a ta).
-  { apply eval_addressing_inj with (ge1 := ge) (sp1 := Vptr sp0 Ptrofs.zero) (vl1 := rs##args).
-    intros. apply symbol_address_inject. eapply match_stacks_preserves_globals; eauto.
-    apply KEPT. red. exists pc, (Iload NOTRAP chunk addr args dst pc'); auto.
-    econstructor; eauto.
-    apply regs_inject; auto.
-    assumption. }
-  destruct A as (ta & B & C).
-  destruct (Mem.loadv chunk tm ta) eqn:Echunk2.
-  + econstructor; split. eapply exec_Iload; eauto.
+  inv H0.
+  + assert (A: exists ta,
+                 eval_addressing tge (Vptr tsp Ptrofs.zero) addr trs##args = Some ta
+              /\ Val.inject j a ta).
+    { apply eval_addressing_inj with (ge1 := ge) (sp1 := Vptr sp0 Ptrofs.zero) (vl1 := rs##args).
+      intros. apply symbol_address_inject. eapply match_stacks_preserves_globals; eauto.
+      apply KEPT. red. exists pc, (Iload trap chunk addr args dst pc'); auto.
+      econstructor; eauto.
+      apply regs_inject; auto.
+      assumption. }
+    destruct A as (ta & B & C).
+    exploit Mem.loadv_inject; eauto. intros (tv & D & E).
+    econstructor; split. eapply exec_Iload; eauto. eapply has_loaded_normal; eauto.
     econstructor; eauto. apply set_reg_inject; auto.
-  + econstructor; split. eapply exec_Iload_notrap2; eauto.
-    econstructor; eauto. apply set_reg_inject; auto.
+  + destruct (eval_addressing) eqn:EVAL in LOAD.
+    * specialize (LOAD v).
+      assert (A: exists ta,
+                   eval_addressing tge (Vptr tsp Ptrofs.zero) addr trs##args = Some ta
+                /\ Val.inject j v ta).
+      { apply eval_addressing_inj with (ge1 := ge) (sp1 := Vptr sp0 Ptrofs.zero) (vl1 := rs##args).
+        intros. apply symbol_address_inject. eapply match_stacks_preserves_globals; eauto.
+        apply KEPT. red. exists pc, (Iload NOTRAP chunk addr args dst pc'); auto.
+        econstructor; eauto.
+        apply regs_inject; auto.
+        assumption. }
+      destruct A as (ta & B & C).
+      destruct (Mem.loadv chunk tm ta) eqn:Echunk2.
+      ** econstructor; split. eapply exec_Iload; eauto. eapply has_loaded_normal; eauto.
+         econstructor; eauto. apply set_reg_inject; auto.
+      ** econstructor; split. eapply exec_Iload; eauto. eapply has_loaded_default; eauto.
+         intros a EVAL'; rewrite B in EVAL'; inv EVAL'. auto.
+         econstructor; eauto. apply set_reg_inject; auto.
+    * assert (eval_addressing tge (Vptr tsp Ptrofs.zero) addr trs##args = None).
+      { eapply eval_addressing_inj_none.
+        intros. apply symbol_address_inject. eapply match_stacks_preserves_globals; eauto.
+        apply KEPT. red. exists pc, (Iload NOTRAP chunk addr args dst pc'); auto.
+        econstructor; eauto.
+        rewrite Ptrofs.add_zero; reflexivity.
+        apply regs_inject; auto.
+        eassumption.
+        assumption. }
+     
+      econstructor; split. eapply exec_Iload; eauto. eapply has_loaded_default; eauto.
+      intros a EVAL'; rewrite H0 in EVAL'; inv EVAL'.
+      econstructor; eauto. apply set_reg_inject; auto.
+
 - (* store *)
   assert (A: exists ta,
                eval_addressing tge (Vptr tsp Ptrofs.zero) addr trs##args = Some ta
@@ -1012,7 +1014,7 @@ Proof.
   intros. exploit G; eauto. intros [U V].
   assert (Mem.valid_block m sp0) by (eapply Mem.valid_block_inject_1; eauto).
   assert (Mem.valid_block tm tsp) by (eapply Mem.valid_block_inject_2; eauto).
-  unfold Mem.valid_block in *; xomega.
+  unfold Mem.valid_block in *; extlia.
   apply set_res_inject; auto. apply regset_inject_incr with j; auto.
 
 - (* cond *)
@@ -1066,7 +1068,7 @@ Proof.
   apply match_stacks_bound with (Mem.nextblock m) (Mem.nextblock tm).
   apply match_stacks_incr with j; auto.
   intros. exploit G; eauto. intros [P Q].
-  unfold Mem.valid_block in *; xomega.
+  unfold Mem.valid_block in *; extlia.
   eapply external_call_nextblock; eauto.
   eapply external_call_nextblock; eauto.
 
@@ -1093,7 +1095,7 @@ Proof.
   - apply IHl. unfold Genv.add_global, P; simpl. intros LT. apply Plt_succ_inv in LT. destruct LT.
   + rewrite PTree.gso. apply H; auto. apply Plt_ne; auto.
   + rewrite H0. rewrite PTree.gss. exists g1; auto. }
-  apply H. red; simpl; intros. exfalso; xomega.
+  apply H. red; simpl; intros. exfalso; extlia.
 Qed.
 *)
 
@@ -1153,10 +1155,10 @@ Lemma Mem_getN_forall2:
   P (ZMap.get i c1) (ZMap.get i c2).
 Proof.
   induction n; simpl Mem.getN; intros.
-- simpl in H1. omegaContradiction.
+- simpl in H1. extlia.
 - inv H. rewrite Nat2Z.inj_succ in H1. destruct (zeq i p0).
 + congruence.
-+ apply IHn with (p0 + 1); auto. omega. omega.
++ apply IHn with (p0 + 1); auto. lia. lia.
 Qed.
 
 Lemma init_mem_inj_1:
@@ -1173,7 +1175,7 @@ Proof.
 + intros (P2 & Q2 & R2 & S2) (P1 & Q1 & R1 & S1).
   apply Q1 in H0. destruct H0. subst.
   apply Mem.perm_cur. eapply Mem.perm_implies; eauto.
-  apply P2. omega.
+  apply P2. lia.
 - exploit init_meminj_invert; eauto. intros (A & id & B & C).
   subst delta. apply Z.divide_0_r.
 - exploit init_meminj_invert_strong; eauto. intros (A & id & gd & B & C & D & E & F).
@@ -1192,8 +1194,8 @@ Local Transparent Mem.loadbytes.
   rewrite Z.add_0_r.
   apply Mem_getN_forall2 with (p := 0) (n := Z.to_nat (init_data_list_size (gvar_init v))).
   rewrite H3, H4. apply bytes_of_init_inject. auto.
-  omega.
-  rewrite Z2Nat.id by (apply Z.ge_le; apply init_data_list_size_pos). omega.
+  lia.
+  rewrite Z2Nat.id by (apply Z.ge_le; apply init_data_list_size_pos). lia.
 Qed.
 
 Lemma init_mem_inj_2:
@@ -1211,18 +1213,18 @@ Proof.
   exploit init_meminj_invert. eexact H1. intros (A2 & id2 & B2 & C2).
   destruct (ident_eq id1 id2). congruence. left; eapply Genv.global_addresses_distinct; eauto.
 - exploit init_meminj_invert; eauto. intros (A & id & B & C). subst delta.
-  split. omega. generalize (Ptrofs.unsigned_range_2 ofs). omega.
+  split. lia. generalize (Ptrofs.unsigned_range_2 ofs). lia.
 - exploit init_meminj_invert_strong; eauto. intros (A & id & gd & B & C & D & E & F).
   exploit (Genv.init_mem_characterization_gen p); eauto.
   exploit (Genv.init_mem_characterization_gen tp); eauto.
   destruct gd as [f|v].
 + intros (P2 & Q2) (P1 & Q1).
-  apply Q2 in H0. destruct H0. subst. replace ofs with 0 by omega.
+  apply Q2 in H0. destruct H0. subst. replace ofs with 0 by lia.
   left; apply Mem.perm_cur; auto.
 + intros (P2 & Q2 & R2 & S2) (P1 & Q1 & R1 & S1).
   apply Q2 in H0. destruct H0. subst.
   left. apply Mem.perm_cur. eapply Mem.perm_implies; eauto.
-  apply P1. omega.
+  apply P1. lia.
 Qed.
 
 End INIT_MEM.
@@ -1465,4 +1467,4 @@ Proof.
 * intros. apply PTree.elements_keys_norepet.
 Qed.
 
-Instance TransfSelectionLink : TransfLink match_prog := link_match_program.
+Global Instance TransfSelectionLink : TransfLink match_prog := link_match_program.

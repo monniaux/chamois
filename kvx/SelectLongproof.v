@@ -23,6 +23,7 @@ Require Import OpHelpers OpHelpersproof.
 Require Import SelectOp SelectOpproof SplitLong SplitLongproof.
 Require Import SelectLong.
 Require Import DecBoolOps.
+Require Import Lia.
 
 Local Open Scope cminorsel_scope.
 Local Open Scope string_scope.
@@ -408,14 +409,14 @@ Proof.
          rewrite BOUNDS.
          destruct v1; try (simpl; apply Val.lessdef_undef).
         replace (Z.sub Int64.zwordsize
-                         (Z.add (Z.sub Int64.zwordsize (Z.add (Int.unsigned n1) Z.one)) Z.one)) with (Int.unsigned n1) by omega.
+                         (Z.add (Z.sub Int64.zwordsize (Z.add (Int.unsigned n1) Z.one)) Z.one)) with (Int.unsigned n1) by lia.
         replace (Z.sub Int64.zwordsize
              (Z.sub
                 (Z.add (Z.sub Int64.zwordsize (Z.add (Int.unsigned n1) Z.one)) Z.one)
                 (Z.sub
                    (Z.add
                       (Z.add (Int.unsigned n) (Z.sub Int64.zwordsize (Z.add (Int.unsigned n1) Z.one)))
-                      Z.one) Int64.zwordsize))) with (Int.unsigned n) by omega.
+                      Z.one) Int64.zwordsize))) with (Int.unsigned n) by lia.
         simpl.
         destruct (Int.ltu n1 Int64.iwordsize') eqn:Hltu_n1; simpl; trivial.
         destruct (Int.ltu n Int64.iwordsize') eqn:Hltu_n; simpl; trivial.
@@ -460,14 +461,14 @@ Proof.
          rewrite BOUNDS.
          destruct v1; try (simpl; apply Val.lessdef_undef).
         replace (Z.sub Int64.zwordsize
-                         (Z.add (Z.sub Int64.zwordsize (Z.add (Int.unsigned n1) Z.one)) Z.one)) with (Int.unsigned n1) by omega.
+                         (Z.add (Z.sub Int64.zwordsize (Z.add (Int.unsigned n1) Z.one)) Z.one)) with (Int.unsigned n1) by lia.
         replace (Z.sub Int64.zwordsize
              (Z.sub
                 (Z.add (Z.sub Int64.zwordsize (Z.add (Int.unsigned n1) Z.one)) Z.one)
                 (Z.sub
                    (Z.add
                       (Z.add (Int.unsigned n) (Z.sub Int64.zwordsize (Z.add (Int.unsigned n1) Z.one)))
-                      Z.one) Int64.zwordsize))) with (Int.unsigned n) by omega.
+                      Z.one) Int64.zwordsize))) with (Int.unsigned n) by lia.
         simpl.
         destruct (Int.ltu n1 Int64.iwordsize') eqn:Hltu_n1; simpl; trivial.
         destruct (Int.ltu n Int64.iwordsize') eqn:Hltu_n; simpl; trivial.
@@ -708,9 +709,9 @@ Proof.
                rewrite Int64.shl'_zero.
                reflexivity.
            *** simpl. unfold Int.max_unsigned. unfold Int.modulus.
-               simpl. omega.
+               simpl. lia.
         ** unfold Int.max_unsigned. unfold Int.modulus.
-               simpl. omega.
+               simpl. lia.
       * TrivialExists.
     + TrivialExists.
 - TrivialExists.
@@ -801,27 +802,115 @@ Proof.
   - TrivialExists.
 Qed.
 
-Theorem eval_divls_base: partial_binary_constructor_sound divls_base Val.divls.
+Theorem eval_divls_base:
+  forall le a b x y z,
+    eval_expr ge sp e m le a x ->
+    eval_expr ge sp e m le b y ->
+    Val.divls x y = Some z ->
+    exists v, eval_expr ge sp e m le (divls_base a b) v /\ Val.lessdef z v.
 Proof.
-  unfold divls_base; red; intros.
+  intros until z. intros EVAL_a EVAL_b EQ. unfold divls_base.
+  destruct (Compopts.inline_fp_div64 tt).
+  { destruct x; try discriminate.
+    destruct y; try discriminate.
+    unfold Val.divls, Int64.eq in EQ.
+    pose proof (Int64.unsigned_range i0).
+    change (Int64.unsigned Int64.zero) with 0 in EQ.
+    destruct (zeq (Int64.unsigned i0) 0). discriminate.
+    cbn in EQ.
+    destruct (_ && _) eqn:AND in EQ. discriminate.
+    econstructor; split.
+    {
+      apply FPDivision64.fp_divs64_correct.
+      exact EVAL_a. exact EVAL_b.
+      lia.
+    }
+    inv EQ.
+    constructor.
+  }
   eapply SplitLongproof.eval_divls_base; eauto.
 Qed.
 
-Theorem eval_modls_base: partial_binary_constructor_sound modls_base Val.modls.
+Theorem eval_modls_base:
+  forall le a b x y z,
+    eval_expr ge sp e m le a x ->
+    eval_expr ge sp e m le b y ->
+    Val.modls x y = Some z ->
+    exists v, eval_expr ge sp e m le (modls_base a b) v /\ Val.lessdef z v.
 Proof.
-  unfold modls_base; red; intros.
+  intros until z. intros EVAL_a EVAL_b EQ. unfold modls_base.
+  destruct (Compopts.inline_fp_div64 tt).
+  { destruct x; try discriminate.
+    destruct y; try discriminate.
+    unfold Val.modls, Int64.eq in EQ.
+    pose proof (Int64.unsigned_range i0).
+    change (Int64.unsigned Int64.zero) with 0 in EQ.
+    destruct (zeq (Int64.unsigned i0) 0). discriminate.
+    cbn in EQ.
+    destruct (_ && _) eqn:AND in EQ. discriminate.
+    econstructor; split.
+    {
+      apply FPDivision64.fp_mods64_correct.
+      exact EVAL_a. exact EVAL_b.
+      lia.
+    }
+    inv EQ.
+    constructor.
+  }
   eapply SplitLongproof.eval_modls_base; eauto.
 Qed.
 
-Theorem eval_divlu_base: partial_binary_constructor_sound divlu_base Val.divlu.
+Theorem eval_divlu_base:
+  forall le a b x y z,
+    eval_expr ge sp e m le a x ->
+    eval_expr ge sp e m le b y ->
+    Val.divlu x y = Some z ->
+    exists v, eval_expr ge sp e m le (divlu_base a b) v /\ Val.lessdef z v.
 Proof.
-  unfold divlu_base; red; intros.
+  intros until z. intros EVAL_a EVAL_b EQ. unfold divlu_base.
+  destruct (Compopts.inline_fp_div64 tt).
+  { destruct x; try discriminate.
+    destruct y; try discriminate.
+    unfold Val.divlu, Int64.eq in EQ.
+    pose proof (Int64.unsigned_range i0).
+    change (Int64.unsigned Int64.zero) with 0 in EQ.
+    destruct zeq. discriminate.
+    inv EQ.
+    econstructor; split.
+    {
+      apply FPDivision64.fp_divu64_correct.
+      exact EVAL_a. exact EVAL_b.
+      lia.
+    }
+    constructor.
+  }
   eapply SplitLongproof.eval_divlu_base; eauto.
 Qed.
-
-Theorem eval_modlu_base: partial_binary_constructor_sound modlu_base Val.modlu.
+  
+Theorem eval_modlu_base:
+  forall le a b x y z,
+    eval_expr ge sp e m le a x ->
+    eval_expr ge sp e m le b y ->
+    Val.modlu x y = Some z ->
+    exists v, eval_expr ge sp e m le (modlu_base a b) v /\ Val.lessdef z v.
 Proof.
-  unfold modlu_base; red; intros.
+  intros until z. intros EVAL_a EVAL_b EQ. unfold modlu_base.
+  destruct (Compopts.inline_fp_div64 tt).
+  { destruct x; try discriminate.
+    destruct y; try discriminate.
+    unfold Val.modlu, Int64.eq in EQ.
+    pose proof (Int64.unsigned_range i0).
+    change (Int64.unsigned Int64.zero) with 0 in EQ.
+    destruct zeq. discriminate.
+    inv EQ.
+    econstructor; split.
+    {
+      apply FPDivision64.fp_modu64_correct.
+      exact EVAL_a. exact EVAL_b.
+      lia.
+    }
+    constructor.
+  }
   eapply SplitLongproof.eval_modlu_base; eauto.
 Qed.
 
@@ -883,32 +972,28 @@ Qed.
 
 Theorem eval_longoffloat: partial_unary_constructor_sound longoffloat Val.longoffloat.
 Proof.
-  unfold longoffloat; red; intros. destruct Archi.splitlong eqn:SL.
-  eapply SplitLongproof.eval_longoffloat; eauto.
+  unfold longoffloat; red; intros.
   TrivialExists.
   simpl. rewrite H0. reflexivity.
 Qed.
 
 Theorem eval_longuoffloat: partial_unary_constructor_sound longuoffloat Val.longuoffloat.
 Proof.
-  unfold longuoffloat; red; intros. destruct Archi.splitlong eqn:SL.
-  eapply SplitLongproof.eval_longuoffloat; eauto.
+  unfold longuoffloat; red; intros.
   TrivialExists.
   simpl. rewrite H0. reflexivity.
 Qed.
 
 Theorem eval_floatoflong: partial_unary_constructor_sound floatoflong Val.floatoflong.
 Proof.
-  unfold floatoflong; red; intros. destruct Archi.splitlong eqn:SL.
-  eapply SplitLongproof.eval_floatoflong; eauto.
+  unfold floatoflong; red; intros.
   TrivialExists.
   simpl. rewrite H0. reflexivity.
 Qed.
 
 Theorem eval_floatoflongu: partial_unary_constructor_sound floatoflongu Val.floatoflongu.
 Proof.
-  unfold floatoflongu; red; intros. destruct Archi.splitlong eqn:SL.
-  eapply SplitLongproof.eval_floatoflongu; eauto.
+  unfold floatoflongu; red; intros.
   TrivialExists.
   simpl. rewrite H0. reflexivity.
 Qed.
@@ -935,16 +1020,20 @@ Qed.
 
 Theorem eval_singleoflong: partial_unary_constructor_sound singleoflong Val.singleoflong.
 Proof.
-  unfold singleoflong; red; intros. (* destruct Archi.splitlong eqn:SL. *)
-  eapply SplitLongproof.eval_singleoflong; eauto.
-(*   TrivialExists. *)
+  unfold singleoflong; red; intros.
+  destruct use_inlined_fp_conversions.
+  - econstructor. split. apply FPExtra.e_single_of_long_correct.
+    eassumption. rewrite H0. cbn. constructor.
+  - eapply SplitLongproof.eval_singleoflong; eauto.
 Qed.
 
 Theorem eval_singleoflongu: partial_unary_constructor_sound singleoflongu Val.singleoflongu.
 Proof.
-  unfold singleoflongu; red; intros. (* destruct Archi.splitlong eqn:SL. *)
-  eapply SplitLongproof.eval_singleoflongu; eauto.
-(*   TrivialExists. *)
+  unfold singleoflongu; red; intros.
+  destruct use_inlined_fp_conversions.
+  - econstructor. split. apply FPExtra.e_single_of_longu_correct.
+    eassumption. rewrite H0. cbn. constructor.
+  - eapply SplitLongproof.eval_singleoflongu; eauto.
 Qed.
 
 End CMCONSTR.

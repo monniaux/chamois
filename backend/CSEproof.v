@@ -132,9 +132,9 @@ Proof.
   exists valu2; splitall.
 + constructor; simpl; intros.
 * constructor; simpl; intros.
-  apply wf_equation_incr with (num_next n). eauto with cse. xomega.
+  apply wf_equation_incr with (num_next n). eauto with cse. extlia.
   rewrite PTree.gsspec in H0. destruct (peq r0 r).
-  inv H0; xomega.
+  inv H0; extlia.
   apply Plt_trans_succ; eauto with cse.
   rewrite PMap.gsspec in H0. destruct (peq v (num_next n)).
   replace r0 with r by (simpl in H0; intuition). rewrite PTree.gss. subst; auto.
@@ -146,8 +146,8 @@ Proof.
   rewrite peq_false. eauto with cse. apply Plt_ne; eauto with cse.
 + unfold valu2. rewrite peq_true; auto.
 + auto.
-+ xomega.
-+ xomega.
++ extlia.
++ extlia.
 Qed.
 
 Lemma valnum_regs_holds:
@@ -162,7 +162,7 @@ Lemma valnum_regs_holds:
   /\ Ple n.(num_next) n'.(num_next).
 Proof.
   induction rl; simpl; intros.
-- inv H0. exists valu1; splitall; auto. red; auto. simpl; tauto. xomega.
+- inv H0. exists valu1; splitall; auto. red; auto. simpl; tauto. extlia.
 - destruct (valnum_reg n a) as [n1 v1] eqn:V1.
   destruct (valnum_regs n1 rl) as [n2 vs] eqn:V2.
   inv H0.
@@ -173,9 +173,9 @@ Proof.
   exists valu3; splitall.
   + auto.
   + simpl; f_equal; auto. rewrite R; auto.
-  + red; intros. transitivity (valu2 v); auto. apply R. xomega.
-  + simpl; intros. destruct H0; auto. subst v1; xomega.
-  + xomega.
+  + red; intros. transitivity (valu2 v); auto. apply R. extlia.
+  + simpl; intros. destruct H0; auto. subst v1; extlia.
+  + extlia.
 Qed.
 
 Lemma find_valnum_rhs_charact:
@@ -331,11 +331,11 @@ Proof.
   { red; intros. unfold valu2. apply peq_false. apply Plt_ne; auto. }
   exists valu2; constructor; simpl; intros.
 + constructor; simpl; intros.
-  * destruct H3. inv H3. simpl; split. xomega.
+  * destruct H3. inv H3. simpl; split. extlia.
     red; intros. apply Plt_trans_succ; eauto.
-    apply wf_equation_incr with (num_next n). eauto with cse. xomega.
+    apply wf_equation_incr with (num_next n). eauto with cse. extlia.
   * rewrite PTree.gsspec in H3. destruct (peq r rd).
-    inv H3. xomega.
+    inv H3. extlia.
     apply Plt_trans_succ; eauto with cse.
   * apply update_reg_charact; eauto with cse.
 + destruct H3. inv H3.
@@ -402,7 +402,7 @@ Lemma add_load_holds_none1:
   forall valu1 ge sp rs m n addr (args: list reg) chunk dst,
   numbering_holds valu1 ge sp rs m n ->
   eval_addressing ge sp addr rs##args = None ->
-  exists valu2, numbering_holds valu2 ge sp (rs#dst <- (default_notrap_load_value chunk)) m (add_load n dst chunk addr args).
+  exists valu2, numbering_holds valu2 ge sp (rs#dst <- Vundef) m (add_load n dst chunk addr args).
 Proof.
   unfold add_load; intros.
   destruct (valnum_regs n args) as [n1 vl] eqn:VN.
@@ -418,7 +418,7 @@ Lemma add_load_holds_none2:
   numbering_holds valu1 ge sp rs m n ->
   eval_addressing ge sp addr rs##args = Some a ->
   Mem.loadv chunk m a = None ->
-  exists valu2, numbering_holds valu2 ge sp (rs#dst <- (default_notrap_load_value chunk)) m (add_load n dst NOTRAP chunk addr args).
+  exists valu2, numbering_holds valu2 ge sp (rs#dst <- Vundef) m (add_load n dst NOTRAP chunk addr args).
 Proof.
   unfold add_load; intros.
   destruct (valnum_regs n args) as [n1 vl] eqn:VN.
@@ -546,10 +546,10 @@ Lemma store_normalized_range_sound:
 Proof.
   intros. unfold Val.load_result; remember Archi.ptr64 as ptr64.
   destruct chunk; simpl in *; destruct v; auto.
-- inv H. rewrite is_sgn_sign_ext in H4 by omega. rewrite H4; auto.
-- inv H. rewrite is_uns_zero_ext in H4 by omega. rewrite H4; auto.
-- inv H. rewrite is_sgn_sign_ext in H4 by omega. rewrite H4; auto.
-- inv H. rewrite is_uns_zero_ext in H4 by omega. rewrite H4; auto.
+- inv H. rewrite is_sgn_sign_ext in H4 by lia. rewrite H4; auto.
+- inv H. rewrite is_uns_zero_ext in H4 by lia. rewrite H4; auto.
+- inv H. rewrite is_sgn_sign_ext in H4 by lia. rewrite H4; auto.
+- inv H. rewrite is_uns_zero_ext in H4 by lia. rewrite H4; auto.
 - destruct ptr64; auto.
 - destruct ptr64; auto.
 - destruct ptr64; auto.
@@ -608,7 +608,7 @@ Proof.
   simpl.
   rewrite negb_false_iff in H8.
   eapply Mem.load_storebytes_other. eauto.
-  rewrite H6. rewrite Z2Nat.id by omega.
+  rewrite H6. rewrite Z2Nat.id by lia.
   eapply pdisjoint_sound. eauto.
   unfold aaddressing. apply match_aptr_of_aval. eapply eval_static_addressing_sound; eauto.
   erewrite <- regs_valnums_sound by eauto. eauto with va.
@@ -620,7 +620,7 @@ Proof.
   destruct a; simpl in H10; try discriminate; simpl; trivial.
   rewrite negb_false_iff in H8.
   eapply Mem.load_storebytes_other. eauto.
-  rewrite H6. rewrite Z2Nat.id by omega.
+  rewrite H6. rewrite Z2Nat.id by lia.
   eapply pdisjoint_sound. eauto.
   unfold aaddressing. apply match_aptr_of_aval. eapply eval_static_addressing_sound; eauto.
   erewrite <- regs_valnums_sound by eauto. eauto with va.
@@ -642,39 +642,39 @@ Proof.
   set (n1 := i - ofs1).
   set (n2 := size_chunk chunk).
   set (n3 := sz - (n1 + n2)).
-  replace sz with (n1 + (n2 + n3)) in H by (unfold n3, n2, n1; omega).
+  replace sz with (n1 + (n2 + n3)) in H by (unfold n3, n2, n1; lia).
   exploit Mem.loadbytes_split; eauto.
-  unfold n1; omega.
-  unfold n3, n2, n1; omega.
+  unfold n1; lia.
+  unfold n3, n2, n1; lia.
   intros (bytes1 & bytes23 & LB1 & LB23 & EQ).
   clear H.
   exploit Mem.loadbytes_split; eauto.
-  unfold n2; omega.
-  unfold n3, n2, n1; omega.
+  unfold n2; lia.
+  unfold n3, n2, n1; lia.
   intros (bytes2 & bytes3 & LB2 & LB3 & EQ').
   subst bytes23; subst bytes.
   exploit Mem.load_loadbytes; eauto. intros (bytes2' & A & B).
   assert (bytes2' = bytes2).
-  { replace (ofs1 + n1) with i in LB2 by (unfold n1; omega). unfold n2 in LB2. congruence.  }
+  { replace (ofs1 + n1) with i in LB2 by (unfold n1; lia). unfold n2 in LB2. congruence.  }
   subst bytes2'.
   exploit Mem.storebytes_split; eauto. intros (m1 & SB1 & SB23).
   clear H0.
   exploit Mem.storebytes_split; eauto. intros (m2 & SB2 & SB3).
   clear SB23.
   assert (L1: Z.of_nat (length bytes1) = n1).
-  { erewrite Mem.loadbytes_length by eauto. apply Z2Nat.id. unfold n1; omega. }
+  { erewrite Mem.loadbytes_length by eauto. apply Z2Nat.id. unfold n1; lia. }
   assert (L2: Z.of_nat (length bytes2) = n2).
-  { erewrite Mem.loadbytes_length by eauto. apply Z2Nat.id. unfold n2; omega. }
+  { erewrite Mem.loadbytes_length by eauto. apply Z2Nat.id. unfold n2; lia. }
   rewrite L1 in *. rewrite L2 in *.
   assert (LB': Mem.loadbytes m2 b2 (ofs2 + n1) n2 = Some bytes2).
   { rewrite <- L2. eapply Mem.loadbytes_storebytes_same; eauto. }
   assert (LB'': Mem.loadbytes m' b2 (ofs2 + n1) n2 = Some bytes2).
   { rewrite <- LB'. eapply Mem.loadbytes_storebytes_other; eauto.
-    unfold n2; omega.
-    right; left; omega. }
+    unfold n2; lia.
+    right; left; lia. }
   exploit Mem.load_valid_access; eauto. intros [P Q].
   rewrite B. apply Mem.loadbytes_load.
-  replace (i + (ofs2 - ofs1)) with (ofs2 + n1) by (unfold n1; omega).
+  replace (i + (ofs2 - ofs1)) with (ofs2 + n1) by (unfold n1; lia).
   exact LB''.
   apply Z.divide_add_r; auto.
 Qed.
@@ -719,9 +719,9 @@ Proof with (try discriminate).
     Mem.loadv chunk m (Vptr sp ofs) = Some v ->
     Mem.loadv chunk m' (Vptr sp (Ptrofs.repr j)) = Some v).
   {
-    simpl; intros. rewrite Ptrofs.unsigned_repr by omega.
+    simpl; intros. rewrite Ptrofs.unsigned_repr by lia.
     unfold j, delta. eapply load_memcpy; eauto.
-    apply Zmod_divide; auto. generalize (align_chunk_pos chunk); omega.
+    apply Zmod_divide; auto. generalize (align_chunk_pos chunk); lia.
   }
   inv H2.
 + inv H3. exploit eval_addressing_Ainstack_inv; eauto. intros [E1 E2].
@@ -1098,136 +1098,126 @@ Proof.
   destruct (valnum_regs approx!!pc args) as [n1 vl] eqn:?.
   destruct SAT as [valu1 NH1].
   exploit valnum_regs_holds; eauto. intros (valu2 & NH2 & EQ & AG & P & Q).
-  destruct trap.
+  destruct trap; inv H0.
 
-  (* TRAP *)
-  {
-  destruct (find_rhs n1 (Load chunk addr vl)) as [r|] eqn:?.
-+ (* replaced by move *)
-  exploit find_rhs_sound; eauto. intros (v' & EV & LD).
-  assert (v' = v) by (inv EV; congruence). subst v'.
-  econstructor; split.
-  eapply exec_Iop; eauto. simpl; eauto.
-  econstructor; eauto.
-  eapply analysis_correct_1; eauto. simpl; auto.
-  unfold transfer; rewrite H.
-  eapply add_load_holds; eauto.
-  apply set_reg_lessdef; auto. eapply Val.lessdef_trans; eauto.
-+ (* load is preserved, but addressing is possibly simplified *)
-  destruct (reduce addressing combine_addr n1 addr args vl) as [addr' args'] eqn:?.
-  assert (ADDR: eval_addressing ge sp addr' rs##args' = Some a).
-  { eapply reduce_sound with (sem := fun addr vl => eval_addressing ge sp addr vl); eauto.
-    intros; eapply combine_addr_sound; eauto. }
-  exploit eval_addressing_lessdef. apply regs_lessdef_regs; eauto. eexact ADDR.
-  intros [a' [A B]].
-  assert (ADDR': eval_addressing tge sp addr' rs'##args' = Some a').
-  { rewrite <- A. apply eval_addressing_preserved. exact symbols_preserved. }
-  exploit Mem.loadv_extends; eauto.
-  intros [v' [X Y]].
-  econstructor; split.
-  eapply exec_Iload; eauto.
-  econstructor; eauto.
-  eapply analysis_correct_1; eauto. simpl; auto.
-  unfold transfer; rewrite H.
-  eapply add_load_holds; eauto.
-  apply set_reg_lessdef; auto.
-  }
+  + (* TRAP *)
+    { destruct (find_rhs n1 (Load chunk addr vl)) as [r|] eqn:?.
+      * (* replaced by move *)
+        exploit find_rhs_sound; eauto. intros (v' & EV & LD).
+        assert (v' = v) by (inv EV; congruence). subst v'.
+        econstructor; split.
+        eapply exec_Iop; eauto. simpl; eauto.
+        econstructor; eauto.
+        eapply analysis_correct_1; eauto. simpl; auto.
+        unfold transfer; rewrite H.
+        eapply add_load_holds; eauto.
+        apply set_reg_lessdef; auto. eapply Val.lessdef_trans; eauto.
+      * (* load is preserved, but addressing is possibly simplified *)
+        destruct (reduce addressing combine_addr n1 addr args vl) as [addr' args'] eqn:?.
+        assert (ADDR: eval_addressing ge sp addr' rs##args' = Some a).
+        { eapply reduce_sound with (sem := fun addr vl => eval_addressing ge sp addr vl); eauto.
+          intros; eapply combine_addr_sound; eauto. }
+        exploit eval_addressing_lessdef. apply regs_lessdef_regs; eauto. eexact ADDR.
+        intros [a' [A B]].
+        assert (ADDR': eval_addressing tge sp addr' rs'##args' = Some a').
+        { rewrite <- A. apply eval_addressing_preserved. exact symbols_preserved. }
+        exploit Mem.loadv_extends; eauto.
+        intros [v' [X Y]].
+        econstructor; split.
+        eapply exec_Iload; eauto. eapply has_loaded_normal; eauto.
+        econstructor; eauto.
+        eapply analysis_correct_1; eauto. simpl; auto.
+        unfold transfer; rewrite H.
+        eapply add_load_holds; eauto.
+        apply set_reg_lessdef; auto. }
 
-  (* NOTRAP *)
-  {
-    assert (exists a' : val,
-       eval_addressing ge sp addr rs' ## args = Some a' /\ Val.lessdef a a')
-       as Haa'.    
-    apply eval_addressing_lessdef with (vl1 := rs ## args).
-    apply regs_lessdef_regs; assumption.
-    assumption.
-    destruct Haa' as [a' [Ha'1 Ha'2]].
+  + (* NOTRAP1 *)
+    { assert (exists a' : val,
+         eval_addressing ge sp addr rs' ## args = Some a' /\ Val.lessdef a a')
+         as Haa'.    
+      apply eval_addressing_lessdef with (vl1 := rs ## args).
+      apply regs_lessdef_regs; assumption.
+      assumption.
+      destruct Haa' as [a' [Ha'1 Ha'2]].
 
-    assert (
-    exists v' : val,
-        Mem.loadv chunk m' a' = Some v' /\ Val.lessdef v v') as Hload' by
-    (apply Mem.loadv_extends with (m1 := m) (addr1 := a); assumption).
-    destruct Hload' as [v' [Hv'1 Hv'2]].
+      assert (
+      exists v' : val,
+          Mem.loadv chunk m' a' = Some v' /\ Val.lessdef v v') as Hload' by
+      (apply Mem.loadv_extends with (m1 := m) (addr1 := a); assumption).
+      destruct Hload' as [v' [Hv'1 Hv'2]].
 
-    econstructor. split.
-    eapply exec_Iload; eauto.
-    try (rewrite eval_addressing_preserved with (ge1 := ge); auto; exact symbols_preserved).
+      econstructor. split.
+      eapply exec_Iload; eauto. eapply has_loaded_normal; eauto.
+      try (rewrite eval_addressing_preserved with (ge1 := ge); auto; exact symbols_preserved).
 
-    econstructor; eauto.
-    eapply analysis_correct_1; eauto. simpl; eauto.
-    unfold transfer. rewrite H.
-    exists valu1.
-    apply set_unknown_holds.
-    assumption.
-    apply set_reg_lessdef; assumption.
-  }
+      econstructor; eauto.
+      eapply analysis_correct_1; eauto. simpl; eauto.
+      unfold transfer. rewrite H.
+      exists valu1.
+      apply set_unknown_holds.
+      assumption.
+      apply set_reg_lessdef; assumption.
+    }
 
-- (* Iload notrap 1*)
-  destruct (valnum_regs approx!!pc args) as [n1 vl] eqn:?.
-  destruct SAT as [valu1 NH1].
-  exploit valnum_regs_holds; eauto. intros (valu2 & NH2 & EQ & AG & P & Q).
+  + (* NOTRAP2 *)
+    destruct (eval_addressing) eqn:EVAL in LOAD.
+    * specialize (LOAD v).
+      assert (exists a' : val,
+         eval_addressing ge sp addr rs' ## args = Some a' /\ Val.lessdef v a')
+         as Haa'.    
+      apply eval_addressing_lessdef with (vl1 := rs ## args).
+      apply regs_lessdef_regs; assumption.
+      assumption.
+      destruct Haa' as [a' [Ha'1 Ha'2]].
 
-    econstructor. split.
-    eapply exec_Iload_notrap1; eauto.
-    rewrite eval_addressing_preserved with (ge1 := ge).
-    apply eval_addressing_lessdef_none with (vl1 := rs ## args).
-    apply regs_lessdef_regs; assumption.
-    assumption.
-    exact symbols_preserved.
+      destruct (Mem.loadv chunk m' a') eqn:Hload'.
 
-    econstructor; eauto.
-    eapply analysis_correct_1; eauto. simpl; eauto.
-    unfold transfer. rewrite H.
-    exists valu1.
-    apply set_unknown_holds.
-    assumption.
-    apply set_reg_lessdef.
-    constructor. assumption.
+      {
+        econstructor. split.
+        eapply exec_Iload; eauto. eapply has_loaded_normal; eauto.
+        try (rewrite eval_addressing_preserved with (ge1 := ge); auto; exact symbols_preserved).
+        
+        econstructor; eauto.
+        eapply analysis_correct_1; eauto. simpl; eauto.
+        unfold transfer. rewrite H.
+        exists valu1.
+        apply set_unknown_holds.
+        assumption.
+        apply set_reg_lessdef; eauto.
+      }
+      {
+        econstructor. split.
+        eapply exec_Iload; eauto. eapply has_loaded_default; eauto.
+        try (intros a EVAL';
+          rewrite eval_addressing_preserved with (ge1 := ge) in EVAL'; [| exact symbols_preserved];
+          inv Ha'2; rewrite Ha'1 in EVAL'; inv EVAL'; auto).
+        
+        econstructor; eauto.
+        eapply analysis_correct_1; eauto. simpl; eauto.
+        unfold transfer. rewrite H.
+        exists valu1.
+        apply set_unknown_holds.
+        assumption.
+        apply set_reg_lessdef.
+        constructor. assumption.
+      }
+    * econstructor. split.
+      -- eapply exec_Iload; eauto. eapply has_loaded_default; eauto.
+         rewrite eval_addressing_preserved with (ge1 := ge).
+         intros a EVAL'. eapply eval_addressing_lessdef_none with (vl1 := rs ## args) in EVAL.
+         erewrite EVAL in EVAL'. congruence.
+         apply regs_lessdef_regs; assumption.
+         exact symbols_preserved.
+
+      -- econstructor; eauto.
+         eapply analysis_correct_1; eauto. simpl; eauto.
+         unfold transfer. rewrite H.
+         exists valu1.
+         apply set_unknown_holds.
+         assumption.
+         apply set_reg_lessdef.
+         constructor. assumption.
   
-- (* Iload notrap 2*)
-  destruct (valnum_regs approx!!pc args) as [n1 vl] eqn:?.
-  destruct SAT as [valu1 NH1].
-  exploit valnum_regs_holds; eauto. intros (valu2 & NH2 & EQ & AG & P & Q).
-
-    assert (exists a' : val,
-       eval_addressing ge sp addr rs' ## args = Some a' /\ Val.lessdef a a')
-       as Haa'.    
-    apply eval_addressing_lessdef with (vl1 := rs ## args).
-    apply regs_lessdef_regs; assumption.
-    assumption.
-    destruct Haa' as [a' [Ha'1 Ha'2]].
-
-    destruct (Mem.loadv chunk m' a') eqn:Hload'.
-
-    {
-      econstructor. split.
-      eapply exec_Iload; eauto.
-      try (rewrite eval_addressing_preserved with (ge1 := ge); auto; exact symbols_preserved).
-      
-      econstructor; eauto.
-      eapply analysis_correct_1; eauto. simpl; eauto.
-      unfold transfer. rewrite H.
-      exists valu1.
-      apply set_unknown_holds.
-      assumption.
-      unfold default_notrap_load_value.
-      apply set_reg_lessdef; eauto.
-    }
-    {
-      econstructor. split.
-      eapply exec_Iload_notrap2; eauto.
-      try (rewrite eval_addressing_preserved with (ge1 := ge); auto; exact symbols_preserved).
-      
-      econstructor; eauto.
-      eapply analysis_correct_1; eauto. simpl; eauto.
-      unfold transfer. rewrite H.
-      exists valu1.
-      apply set_unknown_holds.
-      assumption.
-      apply set_reg_lessdef.
-      constructor. assumption.
-    }
-    
 - (* Istore *)
   destruct (valnum_regs approx!!pc args) as [n1 vl] eqn:?.
   destruct SAT as [valu1 NH1].

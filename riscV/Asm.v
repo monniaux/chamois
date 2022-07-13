@@ -753,7 +753,7 @@ Definition exec_instr (f: function) (i: instruction) (rs: regset) (m: mem) : out
   | Pj_l l =>
       goto_label f l rs m
   | Pj_s s sg =>
-      Next (rs#PC <- (Genv.symbol_address ge s Ptrofs.zero)) m
+      Next (rs#PC <- (Genv.symbol_address ge s Ptrofs.zero) #X31 <- Vundef) m
   | Pj_r r sg =>
       Next (rs#PC <- (rs#r)) m
   | Pjal_s s sg =>
@@ -924,14 +924,14 @@ Definition exec_instr (f: function) (i: instruction) (rs: regset) (m: mem) : out
       Next (nextinstr (rs#d <- (Val.singleoffloat rs#s))) m
           
   | Pfmvxs d s =>
-      Next (nextinstr (rs#d <- (ExtValues.bits_of_single rs#s))) m
+      Next (nextinstr (rs#d <- (Val.bits_of_single rs#s))) m
   | Pfmvxd d s =>
-      Next (nextinstr (rs#d <- (ExtValues.bits_of_float rs#s))) m
+      Next (nextinstr (rs#d <- (Val.bits_of_float rs#s))) m
           
   | Pfmvsx d s =>
-      Next (nextinstr (rs#d <- (ExtValues.single_of_bits rs#s))) m
+      Next (nextinstr (rs#d <- (Val.single_of_bits rs#s))) m
   | Pfmvdx d s =>
-      Next (nextinstr (rs#d <- (ExtValues.float_of_bits rs#s))) m
+      Next (nextinstr (rs#d <- (Val.float_of_bits rs#s))) m
 
 
 (** Pseudo-instructions *)
@@ -1092,7 +1092,7 @@ Inductive step: state -> trace -> state -> Prop :=
       rs' = nextinstr
               (set_res res vres
                 (undef_regs (map preg_of (destroyed_by_builtin ef))
-                   (rs#X31 <- Vundef))) ->
+                   (rs #X1 <- Vundef #X31 <- Vundef))) ->
       step (State rs m) t (State rs' m')
   | exec_step_external:
       forall b ef args res rs m t rs' m',
@@ -1173,7 +1173,7 @@ Ltac Equalities :=
   split. auto. intros. destruct B; auto. subst. auto.
 - (* trace length *)
   red; intros. inv H; simpl.
-  omega.
+  lia.
   eapply external_call_trace_length; eauto.
   eapply external_call_trace_length; eauto.
 - (* initial states *)

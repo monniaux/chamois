@@ -88,6 +88,7 @@ Inductive mayundef: Type :=
 
 Inductive operation : Type :=
   | Omove                    (**r [rd = r1] *)
+  | Ocopy (ty : typ)
   | Ointconst (n: int)       (**r [rd] is set to the given integer constant *)
   | Olongconst (n: int64)    (**r [rd] is set to the given integer constant *)
   | Ofloatconst (n: float)   (**r [rd] is set to the given float constant *)
@@ -366,6 +367,7 @@ Definition eval_operation
     (op: operation) (vl: list val) (m: mem): option val :=
   match op, vl with
   | Omove, v1::nil => Some v1
+  | Ocopy ty, v1::nil => Some (Val.normalize v1 ty)
   | Ointconst n, nil => Some (Vint n)
   | Olongconst n, nil => Some (Vlong n)
   | Ofloatconst n, nil => Some (Vfloat n)
@@ -457,10 +459,10 @@ Definition eval_operation
   | Olonguofsingle, v1::nil => Some (Val.maketotal (Val.longuofsingle v1))
   | Osingleoflong, v1::nil => Some (Val.maketotal (Val.singleoflong v1))
   | Osingleoflongu, v1::nil => Some (Val.maketotal (Val.singleoflongu v1))
-  | Obits_of_single, v1::nil => Some (ExtValues.bits_of_single v1)
-  | Obits_of_float, v1::nil => Some (ExtValues.bits_of_float v1)
-  | Osingle_of_bits, v1::nil => Some (ExtValues.single_of_bits v1)
-  | Ofloat_of_bits, v1::nil => Some (ExtValues.float_of_bits v1)
+  | Obits_of_single, v1::nil => Some (Val.bits_of_single v1)
+  | Obits_of_float, v1::nil => Some (Val.bits_of_float v1)
+  | Osingle_of_bits, v1::nil => Some (Val.single_of_bits v1)
+  | Ofloat_of_bits, v1::nil => Some (Val.float_of_bits v1)
   | Ocmp c, _ => Some (Val.of_optbool (eval_condition c vl m))
   (* Expansed conditions *)
   | OEseqw optR, v1::v2::nil => Some (apply_bin_oreg optR (Val.cmp Ceq) v1 v2 zero32)
@@ -589,6 +591,7 @@ Definition type_of_mayundef mu :=
 Definition type_of_operation (op: operation) : list typ * typ :=
   match op with
   | Omove => (nil, Tint)   (* treated specially *)
+  | Ocopy ty => (ty :: nil, ty)
   | Ointconst _ => (nil, Tint)
   | Olongconst _ => (nil, Tlong)
   | Ofloatconst f => (nil, Tfloat)
@@ -770,6 +773,8 @@ Proof with (try exact I; try reflexivity; auto using Val.Vptr_has_type).
   destruct op; simpl; simpl in H0; FuncInv; subst; simpl.
   (* move *)
   - simpl in H; congruence.
+  (* copy *)
+  - apply Val.normalize_type.
   (* intconst, longconst, floatconst, singleconst *)
   - exact I.
   - exact I.
@@ -1616,6 +1621,8 @@ Lemma eval_operation_inj:
   exists v2, eval_operation ge2 sp2 op vl2 m2 = Some v2 /\ Val.inject f v1 v2.
 Proof.
   intros until v1; intros GL; intros. destruct op; simpl in H1; simpl; FuncInv; InvInject; TrivialExists.
+  (* copy *)
+  - apply Val.normalize_inject; assumption.
   (* addrsymbol *)
   - apply GL; simpl; auto.
   (* addrstack *)

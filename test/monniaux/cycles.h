@@ -2,11 +2,15 @@
 #include <inttypes.h>
 #include <stdio.h>
 
+//#define RISCV_NO_PRIVILEGE
+
 #ifdef __KVX__
 typedef uint64_t cycle_t;
 #define PRcycle PRId64
 
-#include <../../kvx-cos/include/hal/cos_registers.h>
+// Values taken from $(TOOLCHAIN)/include/hal/cos_registers.h
+#define COS_SFR_PMC 12
+#define COS_SFR_PM0 13
 
 static inline void cycle_count_config(void)
 {
@@ -25,25 +29,50 @@ static inline cycle_t get_cycle(void)
 #else // not KVX
 static inline void cycle_count_config(void) { }
 
-#if defined(__i386__) || defined( __x86_64__)
+#if defined( __x86_64__)
+#define PRcycle PRId64
+typedef uint64_t cycle_t;
+
+static inline cycle_t get_cycle(void)
+{
+  cycle_t tsc;
+  __asm__ __volatile__(
+		       "rdtscp;"
+		       "shl $32, %%rdx;"
+		       "or %%rdx, %%rax;"
+		       "movq %%rax, %0"
+		       : "=r"(tsc)
+		       :
+		       : "rax", "rcx", "rdx");
+  return tsc;
+}
+
+#elif defined(__i386__) || defined( __x86_64__)
 #define PRcycle PRId64
 typedef uint64_t cycle_t;
 #include <x86intrin.h>
 static inline cycle_t get_cycle(void) { return __rdtsc(); }
 
 #elif __riscv
-#ifdef __riscv32
+#if __riscv_xlen==32
 #define PRcycle PRId32
 typedef uint32_t cycle_t;
 #else
 #define PRcycle PRId64
 typedef uint64_t cycle_t;
 #endif
+
+#ifdef RISCV_NO_PRIVILEGE
+static inline cycle_t get_cycle(void) {
+  return 0;
+}
+#else
 static inline cycle_t get_cycle(void) {
   cycle_t cycles;
   asm volatile ("rdcycle %0" : "=r" (cycles));
   return cycles;
 }
+#endif
 
 #elif defined (__ARM_ARCH) // && (__ARM_ARCH >= 6)
 #if (__ARM_ARCH < 8)

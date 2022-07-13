@@ -23,6 +23,7 @@ Require Import OpHelpers.
 Require Import SelectOp SplitLong.
 Require Import ExtValues.
 Require Import DecBoolOps.
+Require FPExtra.
 
 Local Open Scope cminorsel_scope.
 Local Open Scope string_scope.
@@ -399,10 +400,27 @@ Nondetfunction notl (e: expr) :=
 
 (** ** Integer division and modulus *)
 
-Definition divlu_base (e1: expr) (e2: expr) := SplitLong.divlu_base e1 e2.
-Definition modlu_base (e1: expr) (e2: expr) := SplitLong.modlu_base e1 e2.
-Definition divls_base (e1: expr) (e2: expr) := SplitLong.divls_base e1 e2.
-Definition modls_base (e1: expr) (e2: expr) := SplitLong.modls_base e1 e2.
+Require FPDivision64.
+
+Definition divls_base (e1: expr) (e2: expr) :=
+  if Compopts.inline_fp_div64 tt
+  then FPDivision64.fp_divs64 e1 e2
+  else SplitLong.divls_base e1 e2.
+  
+Definition modls_base (e1: expr) (e2: expr) :=
+  if Compopts.inline_fp_div64 tt
+  then FPDivision64.fp_mods64 e1 e2
+  else SplitLong.modls_base e1 e2.
+
+Definition divlu_base (e1: expr) (e2: expr) :=
+  if Compopts.inline_fp_div64 tt
+  then FPDivision64.fp_divu64 e1 e2
+  else SplitLong.divlu_base e1 e2.
+  
+Definition modlu_base (e1: expr) (e2: expr) :=
+  if Compopts.inline_fp_div64 tt
+  then FPDivision64.fp_modu64 e1 e2
+  else SplitLong.modlu_base e1 e2.
 
 Definition shrxlimm (e: expr) (n: int) :=
   if Archi.splitlong then SplitLong.shrxlimm e n else
@@ -433,28 +451,33 @@ Definition cmpl (c: comparison) (e1 e2: expr) :=
 (** ** Floating-point conversions *)
 
 Definition longoffloat (e: expr) :=
-  if Archi.splitlong then SplitLong.longoffloat e else 
   Eop Olongoffloat (e:::Enil).
 
 Definition longuoffloat (e: expr) :=
-  if Archi.splitlong then SplitLong.longuoffloat e else 
   Eop Olonguoffloat (e:::Enil).
 
 Definition floatoflong (e: expr) := 
-  if Archi.splitlong then SplitLong.floatoflong e else 
   Eop Ofloatoflong (e:::Enil).
 
 Definition floatoflongu (e: expr) := 
-  if Archi.splitlong then SplitLong.floatoflongu e else 
   Eop Ofloatoflongu (e:::Enil).
 
 Definition longofsingle (e: expr) := longoffloat (floatofsingle e).
 
 Definition longuofsingle (e: expr) := longuoffloat (floatofsingle e).
 
-Definition singleoflong (e: expr) := SplitLong.singleoflong e.
+Definition use_inlined_fp_conversions := true.
+Opaque use_inlined_fp_conversions.
 
-Definition singleoflongu (e: expr) := SplitLong.singleoflongu e.
+Definition singleoflong (e: expr) :=
+  if use_inlined_fp_conversions
+  then FPExtra.e_single_of_long e
+  else SplitLong.singleoflong e.
+
+Definition singleoflongu (e: expr) :=
+  if use_inlined_fp_conversions
+  then FPExtra.e_single_of_longu e
+  else SplitLong.singleoflongu e.
 
 End SELECT.
 

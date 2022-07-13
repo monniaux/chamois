@@ -1,5 +1,11 @@
-open RTL
-open Registers
+type iflift_mode =
+ | Default
+ | Ignore_Liveness
+ | Move_Stores
+
+let compute_greedy_makespan seqa btl = 0
 
 (* Do not do anything *)
-let schedule_sequence (seqa : (instruction*Regset.t) array) = None
+let schedule_sequence seqa btl (live_regs_entry : Registers.Regset.t) 
+    (typing : RTLtyping.regenv) reference ifliftopt =
+  None

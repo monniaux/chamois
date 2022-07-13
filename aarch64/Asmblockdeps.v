@@ -165,6 +165,7 @@ Inductive arith_op :=
   | Ofmovi_XZR (fsz: fsize)
   | Ocsel (c: testcond)
   | Ofnmul (fsz: fsize)
+  | OPAC (i : pac_instruction)
 .
 
 Inductive store_op :=
@@ -414,6 +415,7 @@ Definition arith_op_eval (op: arith_op) (l: list value) :=
   | Ofmovi_XZR fsz, [] => Some (Val (fmovi_eval_xzr fsz))
   | Ocsel c, Val v1 :: Val v2 :: l' => cflags_eval c l' v1 v2 1
   | Ofnmul fsz, [Val v1; Val v2] => Some (Val (fnmul_eval fsz v1 v2))
+  | OPAC i, [Val v1; Val v2] => Some (Val (eval_pac_instr i v1 v2))
   | _, _ => None
   end.
 
@@ -718,6 +720,7 @@ Definition arith_op_eq (o1 o2: arith_op): ?? bool :=
       match o2 with Ocsel c2 => struct_eq c1 c2 | _ => RET false end
   | Ofnmul fsz1 =>
       match o2 with Ofnmul fsz2 => phys_eq fsz1 fsz2 | _ => RET false end
+  | OPAC i1 => match o2 with OPAC i2 => phys_eq i1 i2 | _ => RET false end
   end.
 
 Ltac my_wlp_simplify := wlp_xsimplify ltac:(intros; subst; simpl in * |- *; congruence || intuition eauto with wlp).
@@ -1044,7 +1047,10 @@ Definition trans_control (ctl: control) : inst :=
   | Pblr r sg => [(#RA, PReg(#PC));
                   (#PC, Old (PReg(#r)))]
   | Pbr r sg => [(#PC, PReg(#r))]
-  | Pret r => [(#PC, PReg(#r))]
+  | Pret r => [(#r, Op(Constant Vundef) Enil); (#PC, Old(PReg(#r)))]
+  | Pretaa => [(#RA, Op(Constant Vundef) Enil);
+               (#PC, Op (OPAC Pautiasp)
+                        (Old(PReg(#RA)) @ Old(PReg(#SP)) @ Enil))]
   | Pcbnz sz r lbl => [(#PC, Op (Control (Ocbnz sz lbl)) (PReg(#r) @ PReg(#PC) @ Enil))]
   | Pcbz sz r lbl => [(#PC, Op (Control (Ocbz sz lbl)) (PReg(#r) @ PReg(#PC) @ Enil))]
   | Ptbnz sz r n lbl => [(#PC, Op (Control (Otbnz sz n lbl)) (PReg(#r) @ PReg(#PC) @ Enil))]
@@ -1126,6 +1132,7 @@ Definition trans_arith (ai: ar_instruction) : inst :=
       let lr := get_testcond_rlocs c in
       [(#rd, Op(Arith (Ocsel c)) (PReg(#r1) @ PReg (#r2) @ lr))]
   | Pfnmul fsz rd r1 r2 => [(#rd, Op(Arith (Ofnmul fsz)) (PReg(#r1) @ PReg(#r2) @ Enil))]
+  | PPAC i => [(#RA, Op(Arith (OPAC i)) (PReg(#RA) @ PReg(#SP) @ Enil))]
   end.
 
 Definition eval_addressing_rlocs_st (st: store_rs_a) (chunk: memory_chunk) (rs: dreg) (a: addressing) :=
@@ -1222,7 +1229,7 @@ Definition trans_basic (b: basic) : inst :=
   | PLoad ld => trans_load ld
   | PStore st => trans_store st
   | Pallocframe sz linkofs =>
-      [(#X29, PReg(#SP));
+      [(#X15, PReg(#SP));
        (#SP, Op (Allocframe (OAllocf_SP sz linkofs)) (PReg (#SP) @ PReg pmem @ Enil));
        (#X16, Op (Constant Vundef) Enil);
        (pmem, Op (Allocframe (OAllocf_Mem sz linkofs)) (Old(PReg(#SP)) @ PReg pmem @ Enil))]
@@ -1435,6 +1442,14 @@ Lemma sr_gss: forall sr pos v,
 Proof.
   intros. unfold assign.
   destruct (R.eq_dec pos pos) eqn:REQ; try reflexivity; try congruence.
+Qed.
+
+Lemma sr_gso: forall sr pos pos' v,
+  pos <> pos' ->    
+  (sr <[ pos <- v ]>) pos' = sr pos'.
+Proof.
+  intros. unfold assign.
+  destruct (R.eq_dec pos pos') eqn:REQ; congruence.
 Qed.
 
 Lemma sr_update_overwrite: forall sr pos v1 v2,
@@ -1719,6 +1734,11 @@ Proof.
     destruct c; simpl; DIRN1 rd; fold (ppos r2); fold (ppos r1); Simpl sr.
   - (* Pfnmul *)
     simpl; destruct fsz; Simpl sr.
+  - (* Paciasp / Autiasp *)
+    Local Opaque ppos.
+    simpl.
+    Simpl sr.
+    Local Transparent ppos.
 Qed.
 
 Lemma sp_xsp:
@@ -1807,7 +1827,8 @@ Local Ltac preg_eq_discr r rd :=
         rewrite Hm, Hb; rewrite MEMS; reflexivity.
       * eauto.
       * intros rr. rewrite assign_diff; try apply preg_not_pmem; try rewrite sp_xsp.
-        replace 37 with (#X29) by auto; repeat (Simpl_update; intros).
+        change 23 with (#X15).
+        repeat (Simpl_update; intros).
     + simpl; repeat Simpl_exists sr. erewrite H. destruct (Mem.alloc _ _ _) eqn:HMEMAL2.
         injection MEMAL; intros Hm Hb. 
         try rewrite Hm, Hb; clear Hm Hb.
@@ -1849,33 +1870,7 @@ Proof.
   intros MS.
   simpl in *. inv MS.
   destruct ex.
-  (* Obr / Oret *)
-  6,7: unfold control_eval, incrPC; simpl; destruct Ge;
-       replace_pc; rewrite (H0 PC);
-       repeat Simpl_rep sr; Simpl_exists sr;
-       intros rr; destruct (preg_eq rr PC); [
-       rewrite e; rewrite sr_gss; rewrite Pregmap.gss;
-       try rewrite Pregmap.gso; discriminate_ppos; fold (ppos r); auto |
-       repeat Simpl_rep sr; try rewrite !Pregmap.gso; auto; apply ppos_discr in n; auto ].
-  (* Ocbnz / Ocbz *)
-  6,7,8,9: unfold control_eval; destruct Ge; simpl;
-           replace_pc; rewrite (H0 PC);
-           unfold eval_branch, eval_neg_branch, eval_testzero, eval_testbit,
-                  incrPC, goto_label_deps, goto_label;
-           destruct (PregEq.eq r PC);
-           [ rewrite e; destruct sz0; simpl; Simpl sr |
-             destruct sz0; simpl; replace_pc; rewrite Pregmap.gso; auto; repeat Simpl_rep sr; try rewrite H0;
-             try (destruct (Val.mxcmpu_bool _ _ _) eqn:EQCMP; try reflexivity; destruct b);
-             try (destruct (Val.mxcmplu_bool _ _ _) eqn:EQCMP; try reflexivity; destruct b);
-             try (destruct (Val.cmp_bool _ _ _) eqn:EQCMP; try reflexivity; destruct b);
-             try (destruct (Val.cmpl_bool _ _ _) eqn:EQCMP; try reflexivity; destruct b);
-             try (simpl; rewrite sr_update_overwrite; replace_pc; Simpl sr);
-             destruct (label_pos _ _ _); try reflexivity; rewrite Pregmap.gss;
-             destruct Val.offset_ptr; try reflexivity; rewrite sr_update_overwrite; 
-             simpl; Simpl sr; (destruct (PregEq.eq rr PC); subst;
-                  [ rewrite sr_gss, Pregmap.gss; reflexivity |
-                  rewrite !assign_diff, !Pregmap.gso; replace_pc; auto; apply ppos_discr; auto]) ].
-  - (* Ob *)
+  { (* Pb *)
     replace_pc. rewrite (H0 PC). simpl.
     unfold goto_label, control_eval. destruct Ge.
     unfold goto_label_deps. destruct (label_pos _ _ _); auto.
@@ -1887,7 +1882,8 @@ Proof.
         destruct r as [dr|cr|]; try destruct dr as [ir|fr]; try destruct ir as [irr|];
         try destruct irr; try destruct fr; try destruct cr; simpl; try rewrite <- H0; eauto.
     + rewrite sr_gss; reflexivity.
-  - (* Obc *)
+  }
+  { (* Pbc *)
     replace_pc. rewrite (H0 PC). simpl.
     unfold eval_branch, goto_label, control_eval. destruct Ge.
     unfold goto_label_deps, cflags_eval, eval_testcond, list_exp_eval.
@@ -1908,17 +1904,20 @@ Proof.
     1,2: destruct (orb); [| simpl; rewrite sr_update_overwrite; replace_pc; Simpl sr ];
          destruct (label_pos _ _ _); [| reflexivity]; replace_pc; rewrite !Pregmap.gss;
          destruct Val.offset_ptr; try (unfold Stuck; reflexivity); Simpl_exists sr;
-         intros rr; apply reg_update_overwrite; eauto.
-  - (* Obl *)
+    intros rr; apply reg_update_overwrite; eauto.
+  }
+  { (* Pbl *)
     replace_pc. rewrite (H0 PC). simpl.
     unfold control_eval. destruct Ge.
     rewrite sr_gss. Simpl sr.
     replace_pc; try replace (38) with (#X30) by eauto; unfold incrPC. Simpl_update.
     repeat (intros; Simpl_update).
-  - (* Obs *)
+  }
+  { (* Pbs *)
     unfold control_eval. destruct Ge. replace_pc. rewrite (H0 PC). simpl; unfold incrPC.
     replace_pc; Simpl_exists sr; intros rr; apply reg_update_overwrite; eauto.
-  - (* Oblr *)
+  }
+  { (* Pblr *)
     replace_pc. rewrite (H0 PC).
     unfold control_eval. destruct Ge. simpl. unfold incrPC.
     try (eexists; split; [  | split ]); eauto.
@@ -1930,8 +1929,88 @@ Proof.
       rewrite Pregmap.gss, sr_gss. destruct (PregEq.eq X30 rr); replace 38 with (#X30) by auto.
       * rewrite e; rewrite Pregmap.gss, sr_gss; auto.
       * replace_pc; rewrite !Pregmap.gso, !assign_diff; auto; apply ppos_discr in n0; auto;
-        apply ppos_discr; eauto.
-  - (* Obtbl *)
+          apply ppos_discr; eauto.
+  }
+  { (* Pbr *)
+    unfold control_eval, incrPC; simpl; destruct Ge;
+       replace_pc; rewrite (H0 PC);
+       repeat Simpl_rep sr; Simpl_exists sr;
+       intros rr; destruct (preg_eq rr PC); [
+       rewrite e; rewrite sr_gss; rewrite Pregmap.gss;
+       try rewrite Pregmap.gso; discriminate_ppos; fold (ppos r); auto |
+      repeat Simpl_rep sr; try rewrite !Pregmap.gso; auto; apply ppos_discr in n; auto ].
+  }
+  { (* Pret *)
+    unfold control_eval, incrPC; simpl; destruct Ge;
+       replace_pc; rewrite (H0 PC);
+       Simpl_exists sr; Simpl_rep sr;
+    intros rr; destruct (preg_eq rr PC);
+       [rewrite e; rewrite sr_gss; rewrite Pregmap.gss;
+        try rewrite Pregmap.gso; discriminate_ppos; fold (ppos r); auto |
+         idtac];
+    rewrite Pregmap.gso by congruence;
+  Simpl_rep sr; [idtac | apply ppos_discr; congruence];
+  destruct (preg_eq rr r);
+  [ subst rr; rewrite sr_gss; rewrite Pregmap.gss; reflexivity | idtac];
+  rewrite Pregmap.gso by congruence;
+  Simpl_rep sr; [idtac | apply ppos_discr; congruence];
+  rewrite Pregmap.gso by congruence;
+  Simpl_rep sr; [idtac | apply ppos_discr; congruence];
+    auto;
+    fail.
+  }
+  { (*Pretaa *)
+    unfold control_eval, incrPC; simpl; destruct Ge;
+    replace_pc; rewrite (H0 PC).
+    change 38 with (#RA).
+    change 7 with (#SP).
+    rewrite (H0 RA).
+    rewrite (H0 SP).
+    eexists. split. reflexivity.
+    split. { Simpl_rep sr. }
+    intro.
+    destruct (preg_eq r PC).
+    { subst r. rewrite Pregmap.gss.
+      repeat rewrite Pregmap.gso by discriminate.
+      rewrite sr_gss.
+      reflexivity.
+    }
+    rewrite Pregmap.gso by assumption.
+    destruct (preg_eq r RA).
+    { subst r. rewrite Pregmap.gss.
+      rewrite sr_gso by discriminate.
+      rewrite sr_gss.
+      reflexivity.
+    } 
+    rewrite Pregmap.gso by assumption.
+    rewrite Pregmap.gso by assumption.
+    rewrite sr_gso; cycle 1.
+    rewrite <- ppos_equal. congruence.
+    rewrite sr_gso; cycle 1.
+    rewrite <- ppos_equal. congruence.
+    rewrite sr_gso; cycle 1.
+    rewrite <- ppos_equal. congruence.
+    apply H0.
+  }
+  (* Ocbnz / Ocbz *)
+  1,2,3,4: unfold control_eval; destruct Ge; simpl;
+           replace_pc; rewrite (H0 PC);
+           unfold eval_branch, eval_neg_branch, eval_testzero, eval_testbit,
+                  incrPC, goto_label_deps, goto_label;
+           destruct (PregEq.eq r PC);
+           [ rewrite e; destruct sz0; simpl; Simpl sr |
+             destruct sz0; simpl; replace_pc; rewrite Pregmap.gso; auto; repeat Simpl_rep sr; try rewrite H0;
+             try (destruct (Val.mxcmpu_bool _ _ _) eqn:EQCMP; try reflexivity; destruct b);
+             try (destruct (Val.mxcmplu_bool _ _ _) eqn:EQCMP; try reflexivity; destruct b);
+             try (destruct (Val.cmp_bool _ _ _) eqn:EQCMP; try reflexivity; destruct b);
+             try (destruct (Val.cmpl_bool _ _ _) eqn:EQCMP; try reflexivity; destruct b);
+             try (simpl; rewrite sr_update_overwrite; replace_pc; Simpl sr);
+             destruct (label_pos _ _ _); try reflexivity; rewrite Pregmap.gss;
+             destruct Val.offset_ptr; try reflexivity; rewrite sr_update_overwrite; 
+             simpl; Simpl sr; (destruct (PregEq.eq rr PC); subst;
+                  [ rewrite sr_gss, Pregmap.gss; reflexivity |
+                  rewrite !assign_diff, !Pregmap.gso; replace_pc; auto; apply ppos_discr; auto]) ].
+  { (* Pbtbl *)
     replace_pc; rewrite (H0 PC);
     unfold control_eval; destruct Ge; simpl; unfold incrPC.
     destruct (PregEq.eq X16 r1).
@@ -1948,7 +2027,9 @@ Proof.
       destruct (PregEq.eq PC rr); [ subst; Simpl_update |].
       rewrite !Pregmap.gso; auto;
       apply ppos_discr in n0; apply ppos_discr in n1;
-      rewrite !assign_diff; auto.
+        rewrite !assign_diff; auto.
+  }
+  
 Qed.
 
 Theorem bisimu_exit ex sz rsr mr sr:
@@ -2221,6 +2302,10 @@ Definition string_of_name_ArithPP (n: arith_pp) : pstring :=
   | Pfcvtzu _ _ => "Pfcvtzu"
   | Paddimm _ _ => "Paddimm"
   | Psubimm _ _ => "Psubimm"
+  | Pfloat_of_bits => "Pfloat_of_bits"
+  | Psingle_of_bits => "Psingle_of_bits"
+  | Pbits_of_float => "Pbits_of_float"
+  | Pbits_of_single => "Pbits_of_single"
   end.
 
 Definition string_of_name_ArithPPP (n: arith_ppp) : pstring :=
@@ -2423,6 +2508,12 @@ Definition string_of_name_cset (c: testcond) : pstring :=
   | TCle => "Cset=>TCle"
   end.
 
+Definition string_of_name_PAC (n : pac_instruction) : pstring :=
+  match n with
+  | Ppaciasp => "paciasp"
+  | Pautiasp => "autiasp"
+  end.
+                 
 Definition string_of_arith (op: arith_op): pstring :=
   match op with
   | OArithP n => string_of_name_ArithP n
@@ -2455,6 +2546,7 @@ Definition string_of_arith (op: arith_op): pstring :=
   | Ofmovi_XZR _ => "Ofmovi_XZR"
   | Ocsel _ => "Ocsel"
   | Ofnmul _ => "Ofnmul"
+  | OPAC i => string_of_name_PAC i
   end.
 
 Definition string_of_ofs (ofs: ptrofs) : ?? pstring :=

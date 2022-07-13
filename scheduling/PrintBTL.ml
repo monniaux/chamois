@@ -1,0 +1,219 @@
+open Printf
+open Camlcoq
+open Datatypes
+open Maps
+open BTL
+open PrintAST
+open DebugPrint
+open BTLtypes
+open BTL_Invariants
+open PrintOp
+
+(* Printing of BTL code *)
+
+let reg pp r = fprintf pp "x%d" (P.to_int r)
+
+let rec regs pp = function
+  | [] -> ()
+  | [ r ] -> reg pp r
+  | r1 :: rl -> fprintf pp "%a, %a" reg r1 regs rl
+
+let ros pp = function
+  | Coq_inl r -> reg pp r
+  | Coq_inr s -> fprintf pp "\"%s\"" (extern_atom s)
+
+let print_succ pp s = fprintf pp "\tsucc %d\n" (P.to_int s)
+let print_pref pp pref = fprintf pp "%s" pref
+
+let rec print_iblock pp is_rec pref ib =
+  match ib with
+  | Bnop None ->
+      print_pref pp pref;
+      fprintf pp "??: Bnop None\n"
+  | Bnop (Some iinfo) ->
+      print_pref pp pref;
+      fprintf pp "%d: Bnop\n" iinfo.inumb
+  | Bop (op, args, res, iinfo) ->
+      print_pref pp pref;
+      fprintf pp "%d: Bop: %a = %a\n" iinfo.inumb reg res (print_operation reg)
+        (op, args)
+  | Bload (trap, chunk, addr, args, dst, iinfo) ->
+      print_pref pp pref;
+      fprintf pp "%d: Bload: %a = %s[%a]%a\n" iinfo.inumb reg dst
+        (name_of_chunk chunk) (print_addressing reg) (addr, args)
+        print_trapping_mode trap
+  | Bstore (chunk, addr, args, src, iinfo) ->
+      print_pref pp pref;
+      fprintf pp "%d: Bstore: %s[%a] = %a\n" iinfo.inumb (name_of_chunk chunk)
+        (print_addressing reg) (addr, args) reg src
+  | BF (Bcall (sg, fn, args, res, s), iinfo) ->
+      print_pref pp pref;
+      fprintf pp "%d: Bcall: %a = %a(%a)\n" iinfo.inumb reg res ros fn regs args;
+      print_succ pp s
+  | BF (Btailcall (sg, fn, args), iinfo) ->
+      print_pref pp pref;
+      fprintf pp "%d: Btailcall: %a(%a)\n" iinfo.inumb ros fn regs args
+  | BF (Bbuiltin (ef, args, res, s), iinfo) ->
+      print_pref pp pref;
+      fprintf pp "%d: Bbuiltin: %a = %s(%a)\n" iinfo.inumb
+        (print_builtin_res reg) res (name_of_external ef)
+        (print_builtin_args reg) args;
+      print_succ pp s
+  | Bcond (cond, args, ib1, ib2, iinfo) ->
+      print_pref pp pref;
+      fprintf pp "%d: Bcond: (%a) (prediction: %s)\n" iinfo.inumb
+        (print_condition reg) (cond, args)
+        (match iinfo.opt_info with
+        | None -> "none"
+        | Some true -> "branch"
+        | Some false -> "fallthrough");
+      let pref' = pref ^ "  " in
+      fprintf pp "%sifso = [\n" pref;
+      if is_rec then print_iblock pp is_rec pref' ib1 else fprintf pp "...\n";
+      fprintf pp "%s]\n" pref;
+      fprintf pp "%sifnot = [\n" pref;
+      if is_rec then print_iblock pp is_rec pref' ib2 else fprintf pp "...\n";
+      fprintf pp "%s]\n" pref
+  | BF (Bjumptable (arg, tbl), iinfo) ->
+      let tbl = Array.of_list tbl in
+      print_pref pp pref;
+      fprintf pp "%d: Bjumptable: (%a)\n" iinfo.inumb reg arg;
+      for i = 0 to Array.length tbl - 1 do
+        fprintf pp "\t\tcase %d: goto %d\n" i (P.to_int tbl.(i))
+      done
+  | BF (Breturn None, iinfo) ->
+      print_pref pp pref;
+      fprintf pp "%d: Breturn\n" iinfo.inumb
+  | BF (Breturn (Some arg), iinfo) ->
+      print_pref pp pref;
+      fprintf pp "%d: Breturn: %a\n" iinfo.inumb reg arg
+  | BF (Bgoto s, iinfo) ->
+      print_pref pp pref;
+      fprintf pp "%d: Bgoto: %d\n" iinfo.inumb (P.to_int s)
+  | Bseq (ib1, ib2) ->
+      if is_rec then (
+        print_iblock pp is_rec pref ib1;
+        print_iblock pp is_rec pref ib2)
+      else fprintf pp "Bseq...\n"
+
+let print_btl_inst pp ib =
+  if !debug_flag then print_iblock pp false "  " ib else ()
+
+let print_btl_block pp ibf n =
+  if !debug_flag then (
+    fprintf pp "\n";
+    fprintf pp "[BTL Liveness] ";
+    print_regset ibf.binfo.input_regs;
+    fprintf pp "\n";
+    fprintf pp "[BTL block %d with inumb %d]\n" (P.to_int n) ibf.binfo.bnumb;
+    print_iblock pp true "  " ibf.entry;
+    fprintf pp "\n")
+  else ()
+
+let print_btl_code pp btl =
+  if !debug_flag then (
+    fprintf pp "\n";
+    List.iter
+      (fun (n, ibf) ->
+        fprintf pp "[BTL Liveness] ";
+        print_regset ibf.binfo.input_regs;
+        fprintf pp "\n";
+        fprintf pp "[BTL block %d with inumb %d]\n" (P.to_int n) ibf.binfo.bnumb;
+        fprintf pp "\n";
+        print_iblock pp true "  " ibf.entry;
+        fprintf pp "\n")
+      (PTree.elements btl);
+    fprintf pp "\n")
+  else ()
+
+let destination : string option ref = ref None
+
+let print_if passno prog =
+  match !destination with
+  | None -> ()
+  | Some f ->
+      let oc = open_out (f ^ "." ^ Z.to_string passno) in
+      print_btl_code oc prog;
+      close_out oc
+
+let print_ireg pp ir =
+  if ir.force_input then fprintf pp "input/%d" (P.to_int ir.regof)
+  else fprintf pp "last/%d" (P.to_int ir.regof)
+
+let rec print_ireg_list pp = function
+  | [] -> ()
+  | ir :: lir ->
+      print_ireg pp ir;
+      print_ireg_list pp lir
+
+let print_rop pp (rop, args) =
+  match rop with
+  | Rop op -> fprintf pp "Rop [%a]" (print_operation reg) (op, args)
+  | Rload (trap, chk, addr) ->
+      fprintf pp "Rload [%a, %s, %a]" print_trapping_mode trap
+        (name_of_chunk chk) (print_addressing reg) (addr, args)
+
+let rec lir_to_lr = function [] -> [] | ir :: lir -> ir.regof :: lir_to_lr lir
+
+let print_ival pp = function
+  | Ireg ir -> fprintf pp "Ireg %a" print_ireg ir
+  | Iop (rop, args) ->
+      fprintf pp "Iop [%a, %a]" print_ireg_list args print_rop
+        (rop, lir_to_lr args)
+
+let rec lsval_length = function
+  | Snil _ -> 0
+  | Scons (_, lsv, _) -> 1 + lsval_length lsv
+
+let fake_args lsv = List.init (lsval_length lsv) (fun _ -> P.of_int 1)
+
+let rec print_sval pp = function
+  | Sinput (r, _) -> fprintf pp "Sinput (%d)" (P.to_int r)
+  | Sop (op, lsv, _) ->
+      fprintf pp "Sop (%a, %a)" (print_operation reg)
+        (op, fake_args lsv)
+        print_lsval lsv
+  | Sload (sm, trap, chk, addr, lsv, _) ->
+      fprintf pp "Sload (%a, %a, %s, %a, %a)" print_smem sm print_trapping_mode
+        trap (name_of_chunk chk) (print_addressing reg)
+        (addr, fake_args lsv)
+        print_lsval lsv
+
+and print_lsval pp = function
+  | Snil _ -> fprintf pp ""
+  | Scons (sv, lsv, _) ->
+      fprintf pp "Scons (%a, %a)" print_sval sv print_lsval lsv
+
+and print_smem pp = function
+  | Sinit _ -> fprintf pp "Sinit"
+  | Sstore (sm, chk, addr, lsv, src, _) ->
+      fprintf pp "Sstore (%a, %s, %a, %a, %a)" print_smem sm (name_of_chunk chk)
+        (print_addressing reg)
+        (addr, fake_args lsv)
+        print_lsval lsv print_sval src
+
+let print_sreg sreg =
+  List.iter
+    (fun (n, sv) -> debug "%d |-> %a\n" (P.to_int n) print_sval sv)
+    (PTree.elements sreg)
+
+let print_sregs sreg1 sreg2 =
+  debug "Symbolic regset n°1\n";
+  print_sreg sreg1;
+  debug "Symbolic regset n°2\n";
+  print_sreg sreg2
+
+let print_gluemap gm =
+  if !debug_flag then
+    List.iter
+      (fun (n, inv) ->
+        debug "Invariants for block %d\n" (P.to_int n);
+        debug "glue.aseq := [";
+        List.iter
+          (fun (r, iv) -> debug "(%d, %a)" (P.to_int r) print_ival iv)
+          inv.glue.aseq;
+        debug " ]\n";
+        debug "glue.outputs := ";
+        print_regset inv.glue.outputs;
+        debug "\n")
+      (PTree.elements gm)

@@ -78,7 +78,7 @@ Parameter optim_globaladdroffset: unit -> bool.
 (** FIXME TEMPORARY Flag -fxsaddr. Use .xs addressing mode (default true) *)
 Parameter optim_xsaddr: unit -> bool.
 
-(** FIXME TEMPORARY Flag -fcoaelesce-mem. Fuse (default true) *)
+(** Flag -fcoaelesce-mem. Fuse (default true) *)
 Parameter optim_coalesce_mem: unit -> bool.
 
 (* FIXME TEMPORARY Flag -fmadd. Fuse (default true) *)
@@ -107,6 +107,22 @@ Parameter profile_arcs : unit -> bool.
 
 (** Flag -fbranch_probabilities. Use profiling information if available *)
 Parameter branch_probabilities : unit -> bool.
+
+(** Flag -fbranch-target-protection. *)
+Parameter branch_target_protection : unit -> bool.
+
+(** Flag -freturn-address-protection . *)
+Parameter return_address_protection : unit -> bool.
+
+(** Flag -faarch64-has-pac . *)
+Parameter aarch64_has_pac : unit -> bool.
+
+(** Flag -flct Lazy Code Transformation (default false) *)
+Parameter lct : unit -> bool.
+
+(** Generate inline division *)
+Parameter inline_fp_div32 : unit -> bool.
+Parameter inline_fp_div64 : unit -> bool.
 
 (* TODO is there a more appropriate place? *)
 Require Import Coqlib.

@@ -49,6 +49,7 @@ EXPAND_RTL_REQUIRE_PROOF
 Require Import Asmgenproof.
 (** Command-line flags. *)
 Require Import Compopts.
+Require Import BTLpasses.
 
 (** Pretty-printers (defined in Caml). *)
 Parameter print_Clight: Clight.program -> unit.
@@ -163,7 +164,7 @@ Proof.
   intros. unfold match_if, partial_if in *. destruct (flag tt). auto. congruence.
 Qed.
 
-Instance TransfIfLink {A: Type} {LA: Linker A}
+Global Instance TransfIfLink {A: Type} {LA: Linker A}
                       (flag: unit -> bool) (transf: A -> A -> Prop) (TL: TransfLink transf)
                       : TransfLink (match_if flag transf).
 Proof.
@@ -297,18 +298,11 @@ EXPAND_ASM_SEMANTICS
   eapply compose_forward_simulations.
     eapply RTLgenproof.transf_program_correct; eassumption.
 EXPAND_RTL_FORWARD_SIMULATIONS
-  eapply compose_forward_simulations.
-    eapply RTLpathLivegenproof.transf_program_correct; eassumption.
-  pose proof RTLpathLivegenproof.all_fundef_liveness_ok as X.
-    refine (modusponens _ _ (X _ _ _) _); eauto. intro.
-  eapply compose_forward_simulations.
-    eapply RTLpathSchedulerproof.transf_program_correct; eassumption.
-  eapply compose_forward_simulations.
-    eapply RTLpathproof.transf_program_correct; eassumption.
+EXPAND_BTL_FORWARD_SIMULATIONS
   eapply compose_forward_simulations.
     eapply Allocationproof.transf_program_correct; eassumption.
   eapply compose_forward_simulations.
-    eapply Tunnelingproof.transf_program_correct; eassumption.
+    eapply LTLTunnelingproof.transf_program_correct; eassumption.
   eapply compose_forward_simulations.
     eapply Linearizeproof.transf_program_correct; eassumption.
   eapply compose_forward_simulations.

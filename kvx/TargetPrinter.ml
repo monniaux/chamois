@@ -201,14 +201,16 @@ module Target (*: TARGET*) =
 
     let name_of_section = function
       | Section_text         -> ".text"
-      | Section_data(true, true) ->
+      | Section_data(Init, true) ->
          ".section .tdata,\"awT\",@progbits"
-      | Section_data(false, true) ->        
+      | Section_data(Uninit, true) ->        
          ".section .tbss,\"awT\",@nobits"
+      | Section_data(Init_reloc, true) ->
+         failwith "Sylvain does not how to fix this"
       | Section_data(i, false) | Section_small_data(i) ->
-         (if i then ".data" else "COMM")
+         variable_section ~sec:".data" ~bss:".bss" i
       | Section_const i | Section_small_const i ->
-          if i then ".section	.rodata" else "COMM"
+         variable_section ~sec:".section       .rodata" i
       | Section_string       -> ".section	.rodata"
       | Section_literal      -> ".section	.rodata"
       | Section_jumptable    -> ".section	.rodata"
@@ -584,6 +586,14 @@ module Target (*: TARGET*) =
          fprintf oc "	fixedd.rz	%a = %a, 0\n" ireg rd ireg rs
       | Pfixedudrzz(rd, rs) | Pfixedudrzz_i32(rd, rs) ->
          fprintf oc "	fixedud.rz	%a = %a, 0\n" ireg rd ireg rs
+      | Pfixedudrne(rd, rs) ->
+         fprintf oc "	fixedud.rn	%a = %a, 0\n" ireg rd ireg rs
+      | Pfixeddrne(rd, rs) ->
+         fprintf oc "	fixedd.rn	%a = %a, 0\n" ireg rd ireg rs
+      | Pfixeduwrne(rd, rs) ->
+         fprintf oc "	fixeduw.rn	%a = %a, 0\n" ireg rd ireg rs
+      | Pfixedwrne(rd, rs) ->
+         fprintf oc "	fixedw.rn	%a = %a, 0\n" ireg rd ireg rs
 
       (* Arith RI32 instructions *)
       | Pmake (rd, imm) ->
@@ -727,7 +737,13 @@ module Target (*: TARGET*) =
       | Pfmaxw (rd, rs1, rs2) ->
          fprintf oc "	fmaxw	%a = %a, %a\n" ireg rd ireg rs1 ireg rs2
       | Pfinvw (rd, rs1) ->
-         fprintf oc "	finvw	%a = %a\n" ireg rd ireg rs1
+         fprintf oc "	frecw	%a = %a\n" ireg rd ireg rs1
+
+      | Pabdw (rd, rs1, rs2) ->
+         fprintf oc "	abdw	%a = %a, %a\n" ireg rd ireg rs1 ireg rs2
+      | Pabdl (rd, rs1, rs2) ->
+         fprintf oc "	abdd	%a = %a, %a\n" ireg rd ireg rs1 ireg rs2
+         
 
       (* Arith RRI32 instructions *)
       | Pcompiw (it, rd, rs, imm) ->
@@ -760,6 +776,8 @@ module Target (*: TARGET*) =
          fprintf oc "	andnw	%a = %a, %a\n" ireg rd ireg rs coqint imm
       | Porniw (rd, rs, imm) -> 
          fprintf oc "	ornw	%a = %a, %a\n" ireg rd ireg rs coqint imm
+      | Pabdiw (rd, rs, imm) -> 
+         fprintf oc "	abdw	%a = %a, %a\n" ireg rd ireg rs coqint imm
       | Psraiw (rd, rs, imm) ->
          fprintf oc "	sraw	%a = %a, %a\n" ireg rd ireg rs coqint imm
       | Psrxiw (rd, rs, imm) ->
@@ -813,6 +831,8 @@ module Target (*: TARGET*) =
          fprintf oc "	andnd	%a = %a, %a\n" ireg rd ireg rs coqint64 imm
       | Pornil (rd, rs, imm) -> 
          fprintf oc "	ornd	%a = %a, %a\n" ireg rd ireg rs coqint64 imm
+      | Pabdil (rd, rs, imm) -> 
+         fprintf oc "	abdd	%a = %a, %a\n" ireg rd ireg rs coqint64 imm
       | Pmaddil (rd, rs, imm) ->
          fprintf oc "	maddd	%a = %a, %a\n" ireg rd ireg rs coqint64 imm
 

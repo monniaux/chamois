@@ -20,6 +20,7 @@
 Require Import Recdef Coqlib Zwf Zbits.
 Require Import Errors AST Integers Floats Op.
 Require Import Locations Machblock Asm Asmblock.
+Require Compopts.
 
 Local Open Scope string_scope.
 Local Open Scope list_scope.
@@ -300,8 +301,13 @@ Definition storeptr_bc (src: ireg) (base: iregsp) (ofs: ptrofs) (k: bcode): bcod
 (** Function epilogue *)
 
 Definition make_epilogue (f: Machblock.function) : bcode :=
+  let pac :=
+    match f.(fn_retaddr_pac) with
+    | PAC.PAC_NONE => Pnop
+    | PAC.PAC_KEYA => PPAC Pautiasp
+    end in
   loadptr_bc XSP f.(fn_retaddr_ofs) RA
-  (Pfreeframe f.(fn_stacksize) f.(fn_link_ofs)::nil).
+    (Pfreeframe f.(fn_stacksize) f.(fn_link_ofs)::pac::nil).
 
 (** Add immediate *)
 
@@ -631,6 +637,12 @@ Definition transl_op
       | IR r, IR a => OK (Pmov r a ::bi k)
       | FR r, FR a => OK (Pfmov r a ::bi k)
       |  _  ,  _   => Error(msg "Asmgenblock.Omove")
+      end
+  | Ocopy _, a1 :: nil =>
+      match preg_of res, preg_of a1 with
+      | IR r, IR a => OK (Pmov r a ::bi k)
+      | FR r, FR a => OK (Pfmov r a ::bi k)
+      |  _  ,  _   => Error(msg "Asmgenblock.Ocopy")
       end
   | Ointconst n, nil =>
       do rd <- ireg_of res;
@@ -1025,7 +1037,19 @@ Definition transl_op
       | _ =>
           Error(msg "Asmgenblock.Osel")
       end
-  | _, _ => Error(msg "Asmgenblock.transl_op")
+  | Ofloat_of_bits, r1 :: nil =>
+      do rd <- freg_of res; do rs1 <- ireg_of r1;
+      OK (Pfloat_of_bits rd rs1 ::bi k)
+  | Osingle_of_bits, r1 :: nil =>
+      do rd <- freg_of res; do rs1 <- ireg_of r1;
+      OK (Psingle_of_bits rd rs1 ::bi k)
+  | Obits_of_float, r1 :: nil =>
+      do rd <- ireg_of res; do rs1 <- freg_of r1;
+      OK (Pbits_of_float rd rs1 ::bi k)
+  | Obits_of_single, r1 :: nil =>
+      do rd <- ireg_of res; do rs1 <- freg_of r1;
+      OK (Pbits_of_single rd rs1 ::bi k)
+  | _, _ => Error(msg "Asmgenblock.transl_op")             
   end.
 
 (** Translation of addressing modes *)
@@ -1131,8 +1155,8 @@ Definition transl_instr_basic (f: Machblock.function) (i: Machblock.basic_inst)
   | MBsetstack src ofs ty =>
       storeind src XSP ofs ty k
   | MBgetparam ofs ty dst =>
-      do c <- loadind X29 ofs ty dst k;
-      OK (if ep then c else loadptr_bc XSP f.(fn_link_ofs) X29 c)
+      do c <- loadind X15 ofs ty dst k;
+      OK (if ep then c else loadptr_bc XSP f.(fn_link_ofs) X15 c)
   | MBop op args res =>
       transl_op op args res k
   | MBload t chunk addr args dst =>
@@ -1148,11 +1172,11 @@ Definition transl_instr_basic (f: Machblock.function) (i: Machblock.basic_inst)
 
 Definition it1_is_parent (before: bool) (i: Machblock.basic_inst) : bool :=
   match i with
-  (*| MBgetstack ofs ty dst => before && negb (mreg_eq dst R29)*)
+  (*| MBgetstack ofs ty dst => before && negb (mreg_eq dst R15)*)
   | MBsetstack src ofs ty => before
-  | MBgetparam ofs ty dst => negb (mreg_eq dst R29)
-  | MBop op args res => before && negb (mreg_eq res R29)
-  (*| MBload trapping_mode chunk addr args dst => before && negb (mreg_eq dst R29)*)
+  | MBgetparam ofs ty dst => negb (mreg_eq dst R15)
+  | MBop op args res => before && negb (mreg_eq res R15)
+  (*| MBload trapping_mode chunk addr args dst => before && negb (mreg_eq dst R15)*)
   | _ => false
   end.
 
@@ -1196,8 +1220,11 @@ Definition transl_control (f: Machblock.function) (ctl: control_flow_inst) : res
       OK (nil, PCtlFlow (Pblr r1 sig))
   | MBcall sig (inr symb) => OK (nil, PCtlFlow (Pbl symb sig))
   | MBtailcall sig (inr symb) => OK(make_epilogue f, PCtlFlow (Pbs symb sig))
-  | MBtailcall sig (inl r) => do r1 <- ireg_of r;
-      OK (make_epilogue f, PCtlFlow (Pbr r1 sig))
+  | MBtailcall sig (inl r) => do r1 <- ireg_of r; 
+     OK (if Compopts.branch_target_protection tt
+         then ((make_epilogue f) @@ ((PArith (Pmov X16 r1)) :: nil),
+              PCtlFlow (Pbr X16 sig))
+         else (make_epilogue f, PCtlFlow (Pbr r1 sig)))
   | MBbuiltin ef args res => OK (nil, Pbuiltin ef (List.map (map_builtin_arg dreg_of) args) (map_builtin_res dreg_of res))
   | MBgoto lbl => OK (nil, PCtlFlow (Pb lbl))
   | MBcond cond args lbl => do (bc, c) <- transl_cond_branch cond args lbl nil; OK (bc, PCtlFlow c)
@@ -1229,7 +1256,14 @@ Fixpoint transl_blocks (f: Machblock.function) (lmb: list Machblock.bblock) (ep:
 .
 
 Program Definition make_prologue (f:  Machblock.function) (k:bblocks) :=
-  {| header := nil; body := Pallocframe f.(fn_stacksize) f.(fn_link_ofs) ::bi
+  let pac :=
+    match f.(fn_retaddr_pac) with
+    | PAC.PAC_NONE => Pnop
+    | PAC.PAC_KEYA => PPAC Ppaciasp
+    end in
+  {| header := nil; body :=
+    pac ::bi
+    Pallocframe f.(fn_stacksize) f.(fn_link_ofs) ::bi
       ((PSt_rs_a Pstrx RA) (ADimm XSP (Ptrofs.to_int64 (f.(fn_retaddr_ofs))))) ::bi nil;
       exit := None |} :: k.
   

@@ -58,6 +58,7 @@ Inductive condition : Type :=
 
 Inductive operation : Type :=
   | Omove: operation                    (**r [rd = r1] *)
+  | Ocopy (ty : typ)                                    (**r [rd = r1] but unknown to the optimizations *)
   | Ointconst: int -> operation         (**r [rd] is set to the given integer constant *)
   | Ofloatconst: float -> operation     (**r [rd] is set to the given float constant *)
   | Osingleconst: float32 -> operation  (**r [rd] is set to the given float constant *)
@@ -216,6 +217,7 @@ Definition eval_operation
              (op: operation) (vl: list val) (m: mem): option val :=
   match op, vl with
   | Omove, v1::nil => Some v1
+  | Ocopy ty, v1::nil => Some (Val.normalize v1 ty)
   | Ointconst n, nil => Some (Vint n)
   | Ofloatconst n, nil => Some (Vfloat n)
   | Osingleconst n, nil => Some (Vsingle n)
@@ -364,6 +366,7 @@ Definition type_of_condition (c: condition) : list typ :=
 Definition type_of_operation (op: operation) : list typ * typ :=
   match op with
   | Omove => (nil, Tint)   (* treated specially *)
+  | Ocopy ty => (ty :: nil, ty)
   | Ointconst _ => (nil, Tint)
   | Ofloatconst f => (nil, Tfloat)
   | Osingleconst f => (nil, Tsingle)
@@ -478,6 +481,7 @@ Proof with (try exact I; try reflexivity).
   intros.
   destruct op; simpl in H0; FuncInv; subst; simpl.
   congruence.
+  apply Val.normalize_type.
   exact I.
   auto.
   auto.
@@ -957,6 +961,7 @@ Lemma eval_operation_inj:
   exists v2, eval_operation ge2 sp2 op vl2 m2 = Some v2 /\ Val.inject f v1 v2.
 Proof.
   intros until v1; intros GL; intros. destruct op; simpl in H1; simpl; FuncInv; InvInject; TrivialExists.
+  { apply Val.normalize_inject; assumption. }
   apply GL; simpl; auto.
   apply Val.offset_ptr_inject; auto.
   inv H4; simpl; auto.
@@ -1367,53 +1372,62 @@ Definition is_rlw_mask (x: int) : bool :=
   is_mask_rec rlw_transition rlw_accepting Int.wordsize RLW_S0 (Int.unsigned x).
 
 (** For the 64-bit [rldicl] and [rldicr] instructions, the acceptable
-  masks are [1111100000] and [0000011111], that is, some ones in the
-  high bits and some zeroes in the low bits, or conversely.  All ones
-  is OK, but not all zeroes.  The corresponding automata are:
+  masks are (in big endian):
+- for [rldicl]: masks that clear the leftmost bits (most significant bits),
+  that is, [00000011111], that is, ones in the low bits followed by zeros
+  in the high bits;
+- for [rldicr]: masks that clear the rightmost bits (least significant bits),
+  that is, [11110000000], that is, zeros in the low bits followed by ones
+  in the high bits.
+
+  All ones  is OK, but not all zeroes.
+
+  The corresponding automata for [rldicl] is
 <<
-      0          1
-     / \        / \
-     \ /        \ /          (accepting: [1])
-     [0] --1--> [1]
-
-
                  1          0
                 / \        / \
                 \ /        \ /      (accepting: [1], [2])
      [0] --1--> [1] --0--> [2]
 >>
+  The automata for [rldicr] is
+<<
+      0          1
+     / \        / \
+     \ /        \ /          (accepting: [1])
+     [0] --1--> [1]
+>>
 *)
 
-Inductive rll_state: Type := RLL_S0 | RLL_S1 | RLL_Sbad.
+Inductive rll_state: Type := RLL_S0 | RLL_S1 | RLL_S2 | RLL_Sbad.
 
 Definition rll_transition (s: rll_state) (b: bool) : rll_state :=
   match s, b with
-  | RLL_S0, false => RLL_S0
   | RLL_S0, true => RLL_S1
+  | RLL_S1, false => RLL_S2
   | RLL_S1, true => RLL_S1
+  | RLL_S2, false => RLL_S2
   | _, _ => RLL_Sbad
   end.
 
 Definition rll_accepting (s: rll_state) : bool :=
   match s with
-  | RLL_S1 => true
+  | RLL_S1 | RLL_S2 => true
   | _ => false
   end.
 
-Inductive rlr_state: Type := RLR_S0 | RLR_S1 | RLR_S2 | RLR_Sbad.
+Inductive rlr_state: Type := RLR_S0 | RLR_S1 | RLR_Sbad.
 
 Definition rlr_transition (s: rlr_state) (b: bool) : rlr_state :=
   match s, b with
+  | RLR_S0, false => RLR_S0
   | RLR_S0, true => RLR_S1
-  | RLR_S1, false => RLR_S2
   | RLR_S1, true => RLR_S1
-  | RLR_S2, false => RLR_S2
   | _, _ => RLR_Sbad
   end.
 
 Definition rlr_accepting (s: rlr_state) : bool :=
   match s with
-  | RLR_S1 | RLR_S2 => true
+  | RLR_S1 => true
   | _ => false
   end.
 

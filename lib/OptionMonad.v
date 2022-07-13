@@ -13,23 +13,19 @@ Local Open Scope option_monad_scope.
 
 (** Simple tactics for option-monad *)
 
-Lemma destruct_SOME A B (P: option B -> Prop) (e: option A) (f: A -> option B):
-  (forall x, e = Some x -> P (f x)) -> (e = None -> P None) -> (P (SOME x <- e IN f x)).
-Proof.
-  intros; destruct e; simpl; auto.
-Qed.
+Ltac deepest_match exp := 
+  match exp with
+  | context f [match ?expr with | _ => _ end] => ltac: (deepest_match expr)
+  | _ => exp
+  end.
 
-Lemma destruct_ASSERT B (P: option B -> Prop) (e: bool) (x: option B):
-  (e = true -> P x) -> (e = false -> P None) -> (P (ASSERT e IN x)).
-Proof.
-  intros; destruct e; simpl; auto.
-Qed.
-
-Ltac inversion_SOME x :=
-  try (eapply destruct_SOME; [ let x := fresh x in intro x | simpl; try congruence ]).
-
-Ltac inversion_ASSERT :=
-  try (eapply destruct_ASSERT; [ idtac | simpl; try congruence ]).
+Ltac autodestruct :=
+  let EQ := fresh "EQ" in 
+  match goal with
+  | |- context f [match ?expr with | _ => _ end] => 
+    let t := ltac: (deepest_match expr) in
+    destruct t eqn:EQ; generalize EQ; clear EQ; congruence || trivial
+  end.
 
 Ltac simplify_someHyp :=
   match goal with
@@ -47,3 +43,6 @@ Ltac simplify_someHyps :=
 
 Ltac try_simplify_someHyps := 
   try (intros; simplify_someHyps; eauto).
+
+Ltac simplify_option := repeat (try_simplify_someHyps; autodestruct); try_simplify_someHyps.
+

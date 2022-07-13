@@ -13,7 +13,7 @@
 Require Import Coqlib Compopts.
 Require Import AST Integers Floats Values Memory Globalenvs.
 Require Import Op RTL ValueDomain.
-Require Import Zbits.
+Require Import Zbits Lia.
 
 (** Value analysis for RISC V operators *)
 
@@ -94,30 +94,6 @@ Definition eval_static_addressing (addr: addressing) (vl: list aval): aval :=
   | _, _ => Vbot
   end.
 
-Definition bits_of_single (v : aval) : aval :=
-  match v with
-  | FS f => I (Float32.to_bits f)
-  | _ => ntop1 v
-  end.
-
-Definition bits_of_float (v : aval) : aval :=
-  match v with
-  | F f => L (Float.to_bits f)
-  | _ => ntop1 v
-  end.
-
-Definition single_of_bits (v : aval) : aval :=
-  match v with
-  | I f => FS (Float32.of_bits f)
-  | _ => ntop1 v
-  end.
-
-Definition float_of_bits (v : aval) : aval :=
-  match v with
-  | L f => F (Float.of_bits f)
-  | _ => ntop1 v
-  end.
-
 Definition select01_long (vb : aval) (vt : aval) (vf : aval) :=
   match vb with
   | I b =>
@@ -130,6 +106,7 @@ Definition select01_long (vb : aval) (vt : aval) (vf : aval) :=
 Definition eval_static_operation (op: operation) (vl: list aval): aval :=
   match op, vl with
   | Omove, v1::nil => v1
+  | Ocopy ty, v1::nil => copy ty v1
   | Ointconst n, nil => I n
   | Olongconst n, nil => L n
   | Ofloatconst n, nil => if propagate_float_constants tt then F n else ntop
@@ -273,31 +250,6 @@ Variable ge: genv.
 Hypothesis GENV: genv_match bc ge.
 Variable sp: block.
 Hypothesis STACK: bc sp = BCstack.
-
-Lemma bits_of_single_sound:
-  forall v x, vmatch bc v x -> vmatch bc (ExtValues.bits_of_single v) (bits_of_single x).
-Proof.
-  unfold ExtValues.bits_of_single; intros. inv H; cbn; constructor.
-Qed.
-
-Lemma bits_of_float_sound:
-  forall v x, vmatch bc v x -> vmatch bc (ExtValues.bits_of_float v) (bits_of_float x).
-Proof.
-  unfold ExtValues.bits_of_float; intros. inv H; cbn; constructor.
-Qed.
-
-Lemma single_of_bits_sound:
-  forall v x, vmatch bc v x -> vmatch bc (ExtValues.single_of_bits v) (single_of_bits x).
-Proof.
-  unfold ExtValues.bits_of_single; intros. inv H; cbn; constructor.
-Qed.
-
-Lemma float_of_bits_sound:
-  forall v x, vmatch bc v x -> vmatch bc (ExtValues.float_of_bits v) (float_of_bits x).
-Proof.
-  unfold ExtValues.bits_of_float; intros. inv H; cbn; constructor.
-Qed.
-
   
 Lemma select01_long_sound:
   forall vb xb vt xt vf xf
@@ -405,7 +357,7 @@ Proof.
   assert (DEFAULT: vmatch bc (Val.maketotal (option_map Val.of_bool ob)) (Uns Pbot 1)).
   {
     destruct ob; simpl; auto with va.
-    destruct b; constructor; try omega.
+    destruct b; constructor; try lia.
     change 1 with (usize Int.one). apply is_uns_usize.
     red; intros. apply Int.bits_zero.
   }

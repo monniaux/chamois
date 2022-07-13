@@ -13,11 +13,11 @@
 (** Strength reduction for operators and conditions.
     This is the machine-dependent part of [Constprop]. *)
 
-Require Archi.
 Require Import Coqlib Compopts.
 Require Import AST Integers Floats.
 Require Import Op Registers.
 Require Import ValueDomain ValueAOp.
+Require SelectOp.
 
 (** * Converting known values to constants *)
 
@@ -293,6 +293,16 @@ Definition make_mulfsimm (n: float32) (r r1 r2: reg) :=
   then (Oaddfs, r :: r :: nil)
   else (Omulfs, r1 :: r2 :: nil).
 
+Definition make_divfimm (r1 : reg) (n2: float) (r2 : reg) :=
+  if Float.eq_dec n2 (Float.of_int (Int.repr 1))
+  then (Omulf, r1 :: r2 :: nil)
+  else (Odivf, r1 :: r2 :: nil).
+
+Definition make_divfsimm (r1 : reg) (n2: float32) (r2 : reg) :=
+  if Float32.eq_dec n2 (Float32.of_int (Int.repr 1))
+  then (Omulfs, r1 :: r2 :: nil)
+  else (Odivfs, r1 :: r2 :: nil).
+  
 Definition make_zext (s: Z) (r: reg) (a: aval) :=
   if vincl a (Uns Ptop s) then (Omove, r :: nil) else (Ozext s, r :: nil).
 
@@ -369,13 +379,15 @@ Nondetfunction op_strength_reduction
   | Omulf, r1 :: r2 :: nil, F n1 :: v2 :: nil => make_mulfimm n1 r2 r1 r2
   | Omulfs, r1 :: r2 :: nil, v1 :: FS n2 :: nil => make_mulfsimm n2 r1 r1 r2
   | Omulfs, r1 :: r2 :: nil, FS n1 :: v2 :: nil => make_mulfsimm n1 r2 r1 r2
+  | Odivf, r1 :: r2 :: nil, v1 :: F n2 :: nil => make_divfimm r1 n2 r2
+  | Odivfs, r1 :: r2 :: nil, v1 :: FS n2 :: nil => make_divfsimm r1 n2 r2
   | _, _, _ => (op, args)
   end.
 
 Nondetfunction addr_strength_reduction
                 (addr: addressing) (args: list reg) (vl: list aval) :=
   match addr, args, vl with
-  | Aindexed n, r1 :: nil, Ptr(Gl symb n1) :: nil =>
+  | Aindexed n, r1 :: nil, Ptr(Gl symb n1) :: nil ?? negb (SelectOp.symbol_is_relocatable symb) =>
       (Aglobal symb (Ptrofs.add n1 (Ptrofs.of_int64 n)), nil)
   | Aindexed n, r1 :: nil, Ptr(Stk n1) :: nil =>
       (Ainstack (Ptrofs.add n1 (Ptrofs.of_int64 n)), nil)

@@ -16,7 +16,7 @@
 (** Architecture-dependent parameters for MPPA KVX. Mostly copied from the Risc-V backend *)
 
 Require Import ZArith List.
-Require Import Binary Bits.
+From Flocq Require Import Binary Bits.
 
 Definition ptr64 := true.
 
@@ -66,6 +66,8 @@ Definition fma_order {A: Type} (x y z: A) := (x, z, y).
 
 Definition fma_invalid_mul_is_nan := false.
 Definition float_of_single_preserves_sNaN := false.
+
+Definition float_conversion_default_nan := false. (* TODO: check *)
 
 Global Opaque ptr64 big_endian splitlong
               default_nan_64 choose_nan_64

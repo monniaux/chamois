@@ -23,6 +23,7 @@ open RTL
 open Maps
 open Camlcoq
 open DebugPrint
+open RTLcommonaux
 
 let stats_oc = ref None
 
@@ -48,13 +49,11 @@ let stats_nb_overpredict = ref 0
 let wrong_opcode = ref 0
 let wrong_return = ref 0
 let wrong_loop2 = ref 0
-let wrong_loop = ref 0
 let wrong_call = ref 0
 
 let right_opcode = ref 0
 let right_return = ref 0
 let right_loop2 = ref 0
-let right_loop = ref 0
 let right_call = ref 0
 
 let reset_stats () = begin
@@ -66,12 +65,10 @@ let reset_stats () = begin
   wrong_opcode := 0;
   wrong_return := 0;
   wrong_loop2 := 0;
-  wrong_loop := 0;
   wrong_call := 0;
   right_opcode := 0;
   right_return := 0;
   right_loop2 := 0;
-  right_loop := 0;
   right_call := 0;
 end
 
@@ -85,17 +82,16 @@ let write_stats_oc () =
   match !stats_oc with
   | None -> ()
   | Some oc -> begin
-      Printf.fprintf oc "%d %d %d %d %d %d %d %d %d %d %d %d %d %d %d\n" !stats_nb_total
+      Printf.fprintf oc "%d %d %d %d %d %d %d %d %d %d %d %d %d\n" !stats_nb_total
         !stats_nb_correct_predicts !stats_nb_mispredicts !stats_nb_missed_opportunities
         !stats_nb_overpredict
-        !wrong_opcode !wrong_return !wrong_loop2 !wrong_loop !wrong_call
-        !right_opcode !right_return !right_loop2 !right_loop !right_call
+        !wrong_opcode !wrong_return !wrong_loop2 !wrong_call
+        !right_opcode !right_return !right_loop2 !right_call
         ;
       close_out oc
     end
 
 let get_loop_headers = LICMaux.get_loop_headers
-let get_some = LICMaux.get_some
 let rtl_successors = LICMaux.rtl_successors
 
 (* Get list of nodes following a BFS of the code *)
@@ -148,25 +144,6 @@ let get_predecessors_rtl code = begin
     !preds
   end
 end
-
-module PInt = struct
-  type t = P.t
-  let compare x y = compare (P.to_int x) (P.to_int y)
-end
-
-module PSet = Set.Make(PInt)
-
-let print_intset s =
-  let seq = PSet.to_seq s
-  in begin
-    if !debug_flag then begin
-      Printf.printf "{";
-      Seq.iter (fun n ->
-        Printf.printf "%d " (P.to_int n)
-      ) seq;
-      Printf.printf "}"
-    end
-  end
 
 (* Looks ahead (until a branch) to see if a node further down verifies
  * the given predicate *)
@@ -257,10 +234,10 @@ let do_loop2_heuristic loop_info n code cond ifso ifnot is_loop_header =
 (** Innermost loop detection *)
 
 type innerLoop = {
-  preds: P.t list;
-  body: P.t list;
+  preds: OrdPS.t;
+  body: OrdPS.t;
   head: P.t; (* head of the loop *)
-  finals: P.t list; (* the final instructions, which loops back to the head *)
+  finals: OrdPS.t; (* the final instructions, which loops back to the head *)
   (* There may be more than one ; for instance if there is an if inside the loop with both
    * branches leading to a goto backedge
    * Such cases usually happen after a tail-duplication *)
@@ -285,14 +262,14 @@ let rtl_successors_pref = function
 let rec find_last_node_before_loop code node trace is_loop_header =
   let rtl_succ = rtl_successors @@ get_some @@ PTree.get node code in
   let headers = List.filter (fun n -> 
-    get_some @@ PTree.get n is_loop_header && HashedSet.PSet.contains trace n) rtl_succ in 
+    get_some @@ PTree.get n is_loop_header && OrdPS.mem n trace) rtl_succ in 
   match headers with
   | [] -> (
       let next_nodes = rtl_successors_pref @@ get_some @@ PTree.get node code in
       match next_nodes with
       | [n] -> (
           (* To prevent getting out of the superblock and loop infinitely when the prediction is false *)
-          if HashedSet.PSet.contains trace n then
+          if OrdPS.mem n trace then
             find_last_node_before_loop code n trace is_loop_header
           else None
         )
@@ -310,33 +287,32 @@ let get_inner_loops f code is_loop_header =
     debug "PREDMAP: "; print_ptree print_intlist predmap;
     debug "LOOPMAP: "; print_ptree print_pset loopmap;
     List.map (fun (n, body) ->
-      let preds = List.filter (fun p -> not @@ HashedSet.PSet.contains body p) 
-        @@ get_some @@ PTree.get n predmap in
+      let preds = List.fold_left (fun ps p ->
+            if not (OrdPS.mem p body) then OrdPS.add p ps else ps)
+          OrdPS.empty (get_some @@ PTree.get n predmap) in
       let head = (* the instruction from body which is a loop header *)
-        let heads = HashedSet.PSet.elements @@ HashedSet.PSet.filter 
-          (fun n -> ptree_get_some n is_loop_header) body in
+        let heads = OrdPS.filter (fun n -> ptree_get_some n is_loop_header) body in
         begin
-          assert (List.length heads == 1);
-          List.hd heads
+          assert (OrdPS.cardinal heads == 1);
+          OrdPS.choose heads
         end in
       let finals = (* the predecessors from head that are in the body *)
-        let head_preds = ptree_get_some head predmap in
-        let filtered = List.filter (fun n -> HashedSet.PSet.contains body n) head_preds in
+        let head_preds = OrdPS.of_list (ptree_get_some head predmap) in
+        let filtered = OrdPS.filter (fun n -> OrdPS.mem n body) head_preds in
         begin
           debug "HEAD: %d\n" (P.to_int head);
           debug "BODY: %a\n" print_pset body;
-          debug "HEADPREDS: %a\n" print_intlist head_preds;
+          debug "HEADPREDS: %a\n" print_pset head_preds;
           filtered
         end in
       let sb_final = find_last_node_before_loop code head body is_loop_header in
-      let body = HashedSet.PSet.elements body in
       { preds = preds; body = body; head = head; finals = finals;
         sb_final = sb_final; }
     ) 
     (* LICMaux.inner_loops also returns non-inner loops, but with a body of 1 instruction
      * We remove those to get just the inner loops *)
     @@ List.filter (fun (n, body) ->
-      let count = List.length @@ HashedSet.PSet.elements body in count != 1
+      let count = OrdPS.cardinal body in count != 1
     ) (PTree.elements loopmap)
   end
 
@@ -417,7 +393,7 @@ let get_directions f code entrypoint = begin
           if stats_oc_recording () || not @@ has_some pred then
             (* debug "Analyzing %d.." (P.to_int n); *)
             let heuristics = [ do_opcode_heuristic;
-              do_return_heuristic; do_loop2_heuristic loop_info n; do_loop_heuristic; do_call_heuristic;
+              do_return_heuristic; do_loop2_heuristic loop_info n; (* do_loop_heuristic; *) do_call_heuristic;
                (* do_store_heuristic *) ] in
             let preferred = ref None in
             let current_heuristic = ref 0 in
@@ -438,8 +414,7 @@ let get_directions f code entrypoint = begin
                           | 0 -> incr wrong_opcode
                           | 1 -> incr wrong_return
                           | 2 -> incr wrong_loop2
-                          | 3 -> incr wrong_loop
-                          | 4 -> incr wrong_call
+                          | 3 -> incr wrong_call
                           | _ -> failwith "Shouldn't happen"
                           end
                       | Some false, Some false
@@ -448,8 +423,7 @@ let get_directions f code entrypoint = begin
                           | 0 -> incr right_opcode
                           | 1 -> incr right_return
                           | 2 -> incr right_loop2
-                          | 3 -> incr right_loop
-                          | 4 -> incr right_call
+                          | 3 -> incr right_call
                           | _ -> failwith "Shouldn't happen"
                           end
                       | _ -> ()
@@ -682,25 +656,25 @@ let rec make_identity_ptree_rec = function
 let make_identity_ptree code = make_identity_ptree_rec (PTree.elements code)
 
 (* Change the pointers of nodes to point to n' instead of n *)
-let rec change_pointers code n n' = function
-  | [] -> code
-  | node :: nodes ->
-      let new_pred_inst = match ptree_get_some node code with
-        | Icall(a, b, c, d, n0) -> assert (n0 = n); Icall(a, b, c, d, n')
-        | Ibuiltin(a, b, c, n0) -> assert (n0 = n); Ibuiltin(a, b, c, n')
-        | Ijumptable(a, ln) -> assert (optbool @@ List.find_opt (fun e -> e = n) ln);
-                               Ijumptable(a, List.map (fun e -> if (e = n) then n' else e) ln)
-        | Icond(a, b, n1, n2, i) -> assert (n1 = n || n2 = n);
-                                 let n1' = if (n1 = n) then n' else n1
-                                 in let n2' = if (n2 = n) then n' else n2
-                                 in Icond(a, b, n1', n2', i)
-        | Inop n0 -> assert (n0 = n); Inop n'
-        | Iop (a, b, c, n0) -> assert (n0 = n); Iop (a, b, c, n')
-        | Iload (a, b, c, d, e, n0) -> assert (n0 = n); Iload (a, b, c, d, e, n')
-        | Istore (a, b, c, d, n0) -> assert (n0 = n); Istore (a, b, c, d, n')
-        | Itailcall _ | Ireturn _ -> failwith "That instruction cannot be a predecessor"
-      in let new_code = PTree.set node new_pred_inst code
-      in change_pointers new_code n n' nodes
+let change_pointers code n n' ps =
+  let new_code = ref code in
+  OrdPS.iter (fun node ->
+    let new_pred_inst = match ptree_get_some node !new_code with
+      | Icall(a, b, c, d, n0) -> assert (n0 = n); Icall(a, b, c, d, n')
+      | Ibuiltin(a, b, c, n0) -> assert (n0 = n); Ibuiltin(a, b, c, n')
+      | Ijumptable(a, ln) -> assert (optbool @@ List.find_opt (fun e -> e = n) ln);
+                             Ijumptable(a, List.map (fun e -> if (e = n) then n' else e) ln)
+      | Icond(a, b, n1, n2, i) -> assert (n1 = n || n2 = n);
+                               let n1' = if (n1 = n) then n' else n1
+                               in let n2' = if (n2 = n) then n' else n2
+                               in Icond(a, b, n1', n2', i)
+      | Inop n0 -> assert (n0 = n); Inop n'
+      | Iop (a, b, c, n0) -> assert (n0 = n); Iop (a, b, c, n')
+      | Iload (a, b, c, d, e, n0) -> assert (n0 = n); Iload (a, b, c, d, e, n')
+      | Istore (a, b, c, d, n0) -> assert (n0 = n); Istore (a, b, c, d, n')
+      | Itailcall _ | Ireturn _ -> failwith "That instruction cannot be a predecessor" in
+    new_code := PTree.set node new_pred_inst !new_code) ps;
+  !new_code
 
 (* parent: parent of n to keep as parent
  * preds: all the other parents of n
@@ -719,10 +693,6 @@ let duplicate code ptree parent n preds n' =
 let rec maxint = function
   | [] -> 0
   | i :: l -> assert (i >= 0); let m = maxint l in if i > m then i else m
-
-let is_empty = function
-  | [] -> true
-  | _ -> false
 
 let next_free_pc code = maxint (List.map (fun e -> let (n, _) = e in P.to_int n) (PTree.elements code)) + 1
 
@@ -750,17 +720,17 @@ let tail_duplicate code preds is_loop_header ptree trace =
         let (new_code, new_ptree) =
           if is_first then (code, ptree) (* first node is never duplicated regardless of its inputs *)
           else
-            let node_preds = ptree_get_some n preds
+            let node_preds = OrdPS.of_list (ptree_get_some n preds)
             in let node_preds_nolast = 
               (* We traverse loop headers without initiating tail duplication 
                * (see case of two imbricated loops) *)
-              if (get_some @@ PTree.get n is_loop_header) then []
-              else List.filter (fun e -> e <> get_some !last_node) node_preds
+              if (get_some @@ PTree.get n is_loop_header) then OrdPS.empty
+              else OrdPS.filter (fun e -> e <> get_some !last_node) node_preds
             (* in let node_preds_nolast = List.filter (fun e -> not @@ List.mem e t) node_preds_nolast *)
             in let final_node_preds = match !last_duplicate with
               | None -> node_preds_nolast
-              | Some n' -> n' :: node_preds_nolast
-            in if not (is_empty final_node_preds) then
+              | Some n' -> OrdPS.add n' node_preds_nolast
+            in if not (OrdPS.is_empty final_node_preds) then
               let n' = !next_int
               in let (newc, newp) = duplicate code ptree !last_node n final_node_preds (P.of_int n')
               in begin
@@ -809,10 +779,10 @@ let invert_iconds code =
 
 let print_inner_loop iloop =
   debug "{preds: %a, body: %a, head: %d, finals: %a, sb_final: %a}\n"
-    print_intlist iloop.preds
-    print_intlist iloop.body
+    print_ordps iloop.preds
+    print_ordps iloop.body
     (P.to_int iloop.head)
-    print_intlist iloop.finals
+    print_ordps iloop.finals
     print_option_pint iloop.sb_final
 
 let rec print_inner_loops = function
@@ -948,7 +918,7 @@ let rec count_ignore_nops code = function
  * 3) Links the last instruction of body' into the first instruction of body
  *)
 let unroll_inner_loop_single code revmap iloop =
-  let body = iloop.body in
+  let body = OrdPS.elements iloop.body in
   if count_ignore_nops code body > !Clflags.option_funrollsingle then begin
     debug "Too many nodes in the loop body (%d > %d)" (List.length body) !Clflags.option_funrollsingle;
     (code, revmap)
@@ -956,9 +926,9 @@ let unroll_inner_loop_single code revmap iloop =
     let (code2, revmap2, dupbody, fwmap) = clone code revmap body in
     let code' = ref code2 in
     let head' = apply_map fwmap (iloop.head) in
-    let finals' = apply_map_list fwmap (iloop.finals) in
+    let finals' = OrdPS.of_list (apply_map_list fwmap (OrdPS.elements iloop.finals)) in
     begin
-      debug "PREDS: %a\n" print_intlist iloop.preds;
+      debug "PREDS: %a\n" print_ordps iloop.preds;
       debug "IHEAD: %d\n" (P.to_int iloop.head);
       code' := change_pointers !code' (iloop.head) head' (iloop.preds);
       code' := change_pointers !code' head' (iloop.head) finals';
@@ -1000,7 +970,7 @@ let rec go_through_predicted code start final =
  *)
 let unroll_inner_loop_body code revmap iloop =
   debug "iloop = "; print_inner_loop iloop;
-  let body = iloop.body in
+  let body = OrdPS.elements iloop.body in
   let limit = !Clflags.option_funrollbody in
   if count_ignore_nops code body > limit then begin
     debug "Too many nodes in the loop body (%d > %d)\n" (List.length body) limit;
@@ -1016,8 +986,8 @@ let unroll_inner_loop_body code revmap iloop =
     let head' = apply_map fwmap (iloop.head) in
     let sb_final' = apply_map fwmap sb_final in
     begin
-      code' := change_pointers !code' iloop.head head' [sb_final];
-      code' := change_pointers !code' head' iloop.head [sb_final']; 
+      code' := change_pointers !code' iloop.head head' (OrdPS.singleton sb_final);
+      code' := change_pointers !code' head' iloop.head (OrdPS.singleton sb_final'); 
       (!code', revmap2)
     end
 
@@ -1037,30 +1007,37 @@ let unroll_inner_loops_body f code revmap =
   end
 
 let extract_upto_icond f code head =
-  let rec extract h =
+  let okcond = ref false in
+  let rec extract isfst h =
+    if not isfst && h = head && not !okcond then []
+    else
     let inst = get_some @@ PTree.get h code in
     match inst with
-    | Icond _ -> [h]
+    | Icond _ -> okcond := true; [h]
     | _ -> ( match rtl_successors inst with
-        | [n] -> h :: (extract n)
+        | [n] -> h :: (extract false n)
         | _ -> failwith "Found a node with more than one successor??"
       )
-  in List.rev @@ extract head
+  in List.rev @@ extract true head
 
 let rotate_inner_loop f code revmap iloop =
   let header = extract_upto_icond f code iloop.head in
   let limit = !Clflags.option_flooprotate in
-  if count_ignore_nops code header > limit then begin
+  let nb_duplicated = count_ignore_nops code header in
+  if nb_duplicated > limit then begin
     debug "Loop Rotate: too many nodes to duplicate (%d > %d)" (List.length header) limit;
     (code, revmap)
-  end else
+  end else if nb_duplicated == count_ignore_nops code (OrdPS.elements iloop.body) then begin
+    debug "The conditional branch is already at the end! No need to rotate.";
+    (code, revmap)
+  end else(
     let (code2, revmap2, dupheader, fwmap) = clone code revmap header in
     let code' = ref code2 in
     let head' = apply_map fwmap iloop.head in
     begin
       code' := change_pointers !code' iloop.head head' iloop.preds;
       (!code', revmap2)
-    end
+    end)
 
 let rotate_inner_loops f code revmap =
   let is_loop_header = get_loop_headers code (f.fn_entrypoint) in

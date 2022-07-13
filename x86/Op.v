@@ -72,6 +72,7 @@ Inductive addressing: Type :=
 
 Inductive operation : Type :=
   | Omove                    (**r [rd = r1] *)
+  | Ocopy (ty : typ)         (**r [rd = r1] but unknown to the optimizations *)
   | Ointconst (n: int)       (**r [rd] is set to the given integer constant *)
   | Olongconst (n: int64)    (**r [rd] is set to the given integer constant *)
   | Ofloatconst (n: float)   (**r [rd] is set to the given float constant *)
@@ -149,6 +150,8 @@ Inductive operation : Type :=
   | Osubf                    (**r [rd = r1 - r2] *)
   | Omulf                    (**r [rd = r1 * r2] *)
   | Odivf                    (**r [rd = r1 / r2] *)
+  | Omaxf                    (**r [rd = max(r1,r2)] *)
+  | Ominf                    (**r [rd = min(r1,r2)] *)
   | Onegfs                   (**r [rd = - r1] *)
   | Oabsfs                   (**r [rd = abs(r1)] *)
   | Oaddfs                   (**r [rd = r1 + r2] *)
@@ -197,6 +200,32 @@ Proof.
 Defined.
 
 Global Opaque eq_condition eq_addressing eq_operation.
+
+(** Helper function for floating point maximum and minimum operation *)
+
+Definition float_max f1 f2 :=
+  match Float.compare f1 f2 with
+  | Some Gt => f1
+  | Some Eq | Some Lt| None => f2
+  end.
+
+Definition maxf (v1 v2: val) : val :=
+  match v1, v2 with
+  | Vfloat f1, Vfloat f2 => Vfloat (float_max f1 f2)
+  | _, _ => Vundef
+  end.
+
+Definition float_min f1 f2 :=
+  match Float.compare f1 f2 with
+  | Some Lt => f1
+  | Some Eq | Some Gt| None => f2
+  end.
+
+Definition minf (v1 v2: val) : val :=
+  match v1, v2 with
+  | Vfloat f1, Vfloat f2 => Vfloat (float_min f1 f2)
+  | _, _ => Vundef
+  end.
 
 (** In addressing modes, offsets are 32-bit signed integers, even in
     64-bit mode.  The following function checks that an addressing
@@ -317,6 +346,7 @@ Definition eval_operation
     (op: operation) (vl: list val) (m: mem): option val :=
   match op, vl with
   | Omove, v1::nil => Some v1
+  | Ocopy ty, v1::nil => Some (Val.normalize v1 ty)
   | Ointconst n, nil => Some (Vint n)
   | Olongconst n, nil => Some (Vlong n)
   | Ofloatconst n, nil => Some (Vfloat n)
@@ -392,6 +422,8 @@ Definition eval_operation
   | Osubf, v1::v2::nil => Some(Val.subf v1 v2)
   | Omulf, v1::v2::nil => Some(Val.mulf v1 v2)
   | Odivf, v1::v2::nil => Some(Val.divf v1 v2)
+  | Omaxf, v1::v2::nil => Some (maxf v1 v2)
+  | Ominf, v1::v2::nil => Some (minf v1 v2)
   | Onegfs, v1::nil => Some(Val.negfs v1)
   | Oabsfs, v1::nil => Some(Val.absfs v1)
   | Oaddfs, v1::v2::nil => Some(Val.addfs v1 v2)
@@ -490,6 +522,7 @@ Definition type_of_addressing64 := type_of_addressing_gen Tlong.
 Definition type_of_operation (op: operation) : list typ * typ :=
   match op with
   | Omove => (nil, Tint)   (* treated specially *)
+  | Ocopy ty => (ty :: nil, ty)
   | Ointconst _ => (nil, Tint)
   | Olongconst _ => (nil, Tlong)
   | Ofloatconst f => (nil, Tfloat)
@@ -564,6 +597,8 @@ Definition type_of_operation (op: operation) : list typ * typ :=
   | Osubf => (Tfloat :: Tfloat :: nil, Tfloat)
   | Omulf => (Tfloat :: Tfloat :: nil, Tfloat)
   | Odivf => (Tfloat :: Tfloat :: nil, Tfloat)
+  | Omaxf => (Tfloat :: Tfloat :: nil, Tfloat)
+  | Ominf => (Tfloat :: Tfloat :: nil, Tfloat)
   | Onegfs => (Tsingle :: nil, Tsingle)
   | Oabsfs => (Tsingle :: nil, Tsingle)
   | Oaddfs => (Tsingle :: Tsingle :: nil, Tsingle)
@@ -643,6 +678,7 @@ Proof with (try exact I; try reflexivity).
   intros.
   destruct op; simpl in H0; FuncInv; subst; simpl.
   congruence.
+  apply Val.normalize_type.
   exact I.
   exact I.
   exact I.
@@ -718,6 +754,8 @@ Proof with (try exact I; try reflexivity).
   eapply type_of_addressing64_sound; eauto.
   destruct v0...
   destruct v0...
+  destruct v0; destruct v1...
+  destruct v0; destruct v1...
   destruct v0; destruct v1...
   destruct v0; destruct v1...
   destruct v0; destruct v1...
@@ -1285,6 +1323,7 @@ Lemma eval_operation_inj:
   exists v2, eval_operation ge2 sp2 op vl2 m2 = Some v2 /\ Val.inject f v1 v2.
 Proof.
   intros until v1; intros GL; intros. destruct op; simpl in H1; simpl; FuncInv; InvInject; TrivialExists.
+  apply Val.normalize_inject; auto.
   apply GL; simpl; auto.
   inv H4; simpl; auto.
   inv H4; simpl; auto.
@@ -1361,6 +1400,8 @@ Proof.
   eapply eval_addressing64_inj; eauto.
   inv H4; simpl; auto.
   inv H4; simpl; auto.
+  inv H4; inv H2; simpl; auto.
+  inv H4; inv H2; simpl; auto.
   inv H4; inv H2; simpl; auto.
   inv H4; inv H2; simpl; auto.
   inv H4; inv H2; simpl; auto.

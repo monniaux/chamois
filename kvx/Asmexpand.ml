@@ -103,7 +103,7 @@ let fixup_variadic_call pos tyl = assert false
 *)
         
 let fixup_call sg =
-  if sg.sig_cc.cc_vararg then fixup_variadic_call 0 sg.sig_args
+  if sg.sig_cc.cc_vararg <> None then fixup_variadic_call 0 sg.sig_args
 
 (* Handling of annotations *)
 
@@ -501,7 +501,7 @@ let expand_instruction instr =
   | Pallocframe (sz, ofs) ->
       let sg = get_current_function_sig() in
       emit (Pmv (Asmvliw.GPR17, stack_pointer));
-      if sg.sig_cc.cc_vararg then begin
+      if sg.sig_cc.cc_vararg <> None then begin
         let n = arguments_size sg in
         let extra_sz = if n >= _nbregargs_ then 0 else (* align _alignment_ *) ((_nbregargs_ - n) * wordsize) in
         let full_sz = Z.add sz (Z.of_uint extra_sz) in
@@ -517,14 +517,14 @@ let expand_instruction instr =
       end else begin
         let below = Integers.Ptrofs.repr (Z.neg sz) in
         expand_addptrofs stack_pointer stack_pointer below;
-        emit Psemi; (* Psemi required to fit in resource constraints *)
         expand_storeind_ptr stack_pointer stack_pointer (Integers.Ptrofs.add ofs below);
+        emit Psemi; (* Psemi required to fit in resource constraints *)
         vararg_start_ofs := None
       end
   | Pfreeframe (sz, ofs) ->
      let sg = get_current_function_sig() in
      let extra_sz =
-      if sg.sig_cc.cc_vararg then begin
+      if sg.sig_cc.cc_vararg <> None then begin
         let n = arguments_size sg in
         if n >= _nbregargs_ then 0 else (* align _alignment_ *) ((_nbregargs_ - n) * wordsize)
       end else 0 in
