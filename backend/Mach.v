@@ -457,7 +457,9 @@ Definition semantics (rao: function -> code -> ptrofs -> Prop) (p: program) :=
 
 Definition is_leaf_function (f: function) : bool :=
   List.forallb
-    (fun i => match i with Mcall _ _ => false | _ => true end)
+    (fun i => match i with
+              | Mbuiltin _ _ _ | Mcall _ _ => false
+              | _ => true end)
     f.(fn_code).  
 
 (** Semantic characterization of leaf functions: 
