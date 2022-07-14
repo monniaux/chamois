@@ -712,6 +712,38 @@ Qed.
   
 (** This is the simulation diagram.  We prove it by case analysis on the Mach transition. *)
 
+Lemma if_in_is_tail_remains:
+  forall { A : Type } (l1 : list A) l2 x
+         (IN : In x l1)
+         (TAIL: is_tail l1 l2),
+    (In x l2).
+Proof.
+  intros.
+  induction TAIL.
+  assumption.
+  cbn.
+  auto.
+Qed.
+
+Lemma is_tail_builtin_not_leaf:
+  forall b ef args res f0
+         (TAIL : is_tail (Mbuiltin ef args res :: b) (Mach.fn_code f0)),
+    is_leaf_function f0 = false.
+Proof.
+  intros.
+  destruct is_leaf_function eqn:LEAF. 2: reflexivity.
+  unfold is_leaf_function in LEAF.
+  rewrite forallb_forall in LEAF.
+  pose proof (LEAF (Mbuiltin ef args res)) as LEAFb.
+  cbn in LEAFb.
+  symmetry.
+  apply LEAFb.
+  eapply if_in_is_tail_remains; cycle 1.
+  eassumption.
+  constructor.
+  reflexivity.
+Qed.  
+                          
 Theorem step_simulation:
   forall S1 t S2, Mach.step return_address_offset ge S1 t S2 ->
   forall S1' (MS: match_states S1 S1')  (WF: wf_state ge S1),
@@ -921,8 +953,15 @@ Local Transparent destroyed_by_op.
   apply agree_set_other; auto with asmgen.
   Simpl. unfold Genv.symbol_address. rewrite symbols_preserved. rewrite H. auto.
 
-- (* Mbuiltin *)
+- (* Mbuiltin *) Show.
   inv AT. monadInv H4.
+  Check f.
+  assert (is_leaf_function f0 = false) as NOT_LEAF.
+  { inv WF.
+    eapply is_tail_builtin_not_leaf.
+    replace f1 with f0 in * by congruence.
+    eassumption.
+  }
   exploit functions_transl; eauto. intro FN.
   generalize (transf_function_no_overflow _ _ H3); intro NOOV.
   exploit builtin_args_match; eauto. intros [vargs' [P Q]].
@@ -954,7 +993,7 @@ Local Transparent destroyed_by_op.
   intro LEAF0.
   rewrite andb_true_iff in LEAF0.
   destruct LEAF0.
-  admit.
+  congruence.
 - (* Mgoto *)
   assert (f0 = f) by congruence. subst f0.
   inv AT. monadInv H4.
@@ -1110,7 +1149,7 @@ Local Transparent destroyed_at_function_entry.
   inv H1.
   rewrite andb_true_iff; intros [Z1 Z2].
   congruence.
-Admitted.
+Qed.
 
 Lemma transf_initial_states:
   forall st1, Mach.initial_state prog st1 ->
