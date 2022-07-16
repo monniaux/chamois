@@ -1,6 +1,6 @@
 # Vers une strength-reduction certifiée dans BTL (pour RISCV)...
 
-## Exemple de base (motivation):
+## Exemple de motivation (traité par GCC):
 
 Considérons le code suivant:
 
@@ -12,6 +12,69 @@ Considérons le code suivant:
       }
       return s;
     }
+
+Sur RISC-V 64 bits, gcc -O1 produit:
+
+    sum://(a0, a1, a2)
+            bge     a1,a2,.L4  // if a1 >=s a2 goto .L4
+            slli    a5,a1,2    // a5 = a1 <<l 2
+            add     a5,a0,a5   // a5 = a0 +l a5
+            addiw   a2,a2,-1   // a2 = a2 - 1
+            subw    a4,a2,a1   // ...
+            slli    a4,a4,32   // ...
+            srli    a4,a4,32   // a4 = lowlong(a2-a1) ?? 
+            add     a4,a4,a1   // a4 = a4 +l a1
+            slli    a4,a4,2    // a4 = a4 <<l 2
+            addi    a0,a0,4    // a0 = a0 +l 4
+            add     a4,a4,a0   // a4 = a4 +l a0
+            li      a0,0       // a0 = 0
+    .L3:
+            lw      a3,0(a5)   // a3 = int32[a5+0]
+            addw    a0,a3,a0   // a0 = a3 + a0
+            addi    a5,a5,4    // a5 = a5 + 4
+            bne     a5,a4,.L3  // if a5 <> a4 goto .L3
+            ret
+    .L4:
+            li      a0,0
+            ret
+
+Donc visiblement, gcc fait un unroll-single/loop-rotate puis une strength-reduction qui remplace à la fois la combinaison addition/shift par une addition 
+et qui simplifie aussi le test. Il est capable d'adapter ce schéma si on fait `i+=2` au de `i++`, mais pas si on fait `i+=3` au de `i++` (cf. ci-dessous).
+
+## Variante d'incrémentation sur l'exemple en motivation (traité par GCC):
+
+Si on incrémente par 3 au lieu de par 1, c-à-d sur:
+
+    int sum(int *t, int a, int n) {
+      int i;
+      int s = 0;
+      for (i=a; i < n; i+=3) {
+        s += t[i];
+      }
+      return s;
+    }
+
+gcc -O1 (sur riscV64) produit:
+
+    sum:
+            bge     a1,a2,.L4
+            slli    a5,a1,2
+            add     a5,a0,a5
+            li      a0,0
+    .L3:
+            lw      a4,0(a5)
+            addw    a0,a4,a0
+            addiw   a1,a1,3
+            addi    a5,a5,12
+            bgt     a2,a1,.L3
+            ret
+    .L4:
+            li      a0,0
+            ret
+
+Autrement dit, il applique un unroll-single/loop-rotate puis une strength-reduction qui réduit la combinaison addition/shift, mais sans réduire le test.
+
+## Vers une adaptation pour CompCert.
 
 Sur RISC-V 64 bits, le rtl.0 (par défaut) de CompCert est:
 
@@ -31,7 +94,7 @@ Sur RISC-V 64 bits, le rtl.0 (par défaut) de CompCert est:
         1:  return x6
     }
 
-On aimerait que la strength-reduction donne qqchose comme:
+Dans un premier temps, on aimerait avoir une strength-reduction qui donne qqchose comme:
 
     sum(x3, x2, x1) {
         x4 = Ointconst(0)
@@ -59,11 +122,13 @@ En effet la préservation de l'invariant demande de prouver:
 
 ce qui n'est vrai que si `x5+1` ne wrappe pas... 
 
-Sur cet exemple très précis, on pourrait justifier que le débordement ne va pas se produire, parce qu'à l'entrée du `Body` on a `(x5 <s x1)` et que l'incrémentation n'est faite que de `1`.
-Mais, c'est un raisonnement qu'on ne sait pas faire avec le vérificateur actuel! (Ça demande au moins une "petite" extension...) 
+Sur cet exemple très précis, on pourrait justifier que le débordement ne va pas se produire, parce qu'à l'entrée du `Body` on a `(x5 <s x1)` et que l'incrémentation n'est faite que de `1` (on a donc 
+`(x5 <=s x1)` en sortie de `Body`).
+Mais, c'est un raisonnement qu'on ne sait pas faire avec le vérificateur actuel! Ça demande une extension non-triviale (par exemple, mémoriser certaines conditions pendant l'exécution symbolique comme avait fait Justus et ajouter des conditions dans les invariants). Pour généraliser à une incrémentation quelconque comme gcc, il *faut* au préalable un unroll-single/loop-rotate.
 
-Dans un premier temps, pour éviter ces problèmes, on peut peut-être se
-limiter à du riscV 32 bits (ça permettra au moins de traiter un tel exemple) ?  Ci-dessous, pour avancer, on essaye
+
+Dans un premier temps, pour éviter ces problèmes, on pourrait se
+limiter à du riscV 32 bits (ça permettrait au moins de traiter un tel exemple).  Ci-dessous, pour avancer, on essaye
 quand même de regarder les cas où le mélange d'arithmétique 32/64 se
 passent bien...
 
@@ -272,7 +337,7 @@ C'est comment vérifier une telle implication par exécution symbolique qui n'es
 
 ### Appliquer une strength-reduction naïve en introduisant une variable "zombie".
 
-On a l'idée d'introduire des variables auxiliaires en tant que variables "zombies" (ie. des morts qui vont être réveillés prochainement) initialisées à `Vundef`. Ensuite, on peut imaginer une passe certifiée (zombi\_wakeup) qui remplace ces `Vundef` par des expressions quelconques (mais qui n'ont pas le droit d'échouer). Le plus simple est d'ajouter une opération spéciale `zombie op` en BTL qui emballe n'importe quelle opération `op` pour retourner `Vundef`. La passe zombi\_wakeup élimine donc juste `zombie`. La vérif de l'introduction des zombies peut se faire par exécution symbolique. Ci-dessous, `x17` est la variable zombie: elle est destinée à être l'équivalent du `x8` de la strength-reduction à la main. Elle est introduite pendant une étape de strength-reduction naïve (ou incomplète) de façon à entrelacer les calculs zombies avec ceux de la strength-reduction... 
+On a l'idée d'introduire des variables auxiliaires en tant que variables "zombies" (ie. des morts qui vont être réveillés prochainement) initialisées à `Vundef`. Ensuite, on peut imaginer une passe certifiée (zombi\_wakeup) qui remplace ces `Vundef` par des expressions quelconques (mais qui n'ont pas le droit d'échouer). Le plus simple est d'ajouter une opération spéciale `zombie op` en BTL qui emballe n'importe quelle opération `op` -- pour trapper comme `op` mais en retournant `Vundef`. La passe zombi\_wakeup élimine donc juste `zombie`. La vérif de l'introduction des zombies peut se faire par exécution symbolique. Ci-dessous, `x17` est la variable zombie: elle est destinée à être l'équivalent du `x8` de la strength-reduction à la main. Elle est introduite pendant une étape de strength-reduction naïve (ou incomplète) de façon à entrelacer les calculs zombies avec ceux de la strength-reduction... 
 
     mul10(x3, x2, x1) {
            x4 = x3
@@ -296,14 +361,14 @@ On a l'idée d'introduire des variables auxiliaires en tant que variables "zombi
            return x6
     }
 
-Dans l'exécution symbolique on interprète directement `zombie ...` -> en `SVundef`: l'invariant sur `x17` est donc triviale.
+Dans l'exécution symbolique on interprète directement `zombie op` comme `SVundef` (après avoir éventuellement trapper comme op): l'invariant sur `x17` est donc triviale.
 
 Ici, la strength-reduction n'a lieu que sur des `long`.
 
 ### Zombi\_wakeup
 
 C'est une passe certifiée dédiée qu'il faudra écrire.
-On fait l'élimination des `zombie` en vérifiant que l'opérations de remplacement n'échoue pas.
+On fait l'élimination des `zombie`.
 Normalement, ça ne devrait pas être compliqué à montrer: c'est juste une simulation `lessdef` classique.
 
 ### Elimination des variables inutiles
