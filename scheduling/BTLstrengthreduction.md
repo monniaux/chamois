@@ -269,33 +269,41 @@ Ci-dessous, pour simplifier, je suppose qu'on a un mode d'exécution par bloc: l
 
 Dans les invariants, on utilise aussi la notion `guard(cond,op)` (qui génère donc en fait un `Rguard` et un `Mayundef`).
 
-Ainsi, sur l'exemple après loop-rotate, on appliquerait la génération des traps sur les conditions (au niveau source) et on pourrait alors vérifier le code cible suivant 
-qui borne la variable `x5` dans un invariant d'histoire.
-Ici, il **faut** utiliser les invariants d'histoire pour générer les mêmes termes pendant l'exécution symbolique....
+#### Application à l'exemple initial (en enchaînant deux simulations) ####
+
+En fait, il faut sans doute que les règles associées aux réécritures sur `guard` dépendent du contexte d'utilisation. 
+Par exemple, sur l'exemple après loop-rotate, on appliquerait la génération des traps sur les conditions (au niveau source) et on aimerait alors vérifier le code cible suivant 
+qui borne la variable `x5`.
 
     sum(x3, x2, x1) {
            x4 = Ointconst(0)
            x5 = x2
            if (x5 >=s x1) goto End else goto Loop
-       Loop: // history invariant: x5=guard(x5 <s x1, x5)
-             // gluing invariant: x5=x5 | x1=x1 | x3=x3 | x4 = x4
+       Loop: 
+           // gluing invariant: x5=guard(x5 <s x1, x5) | x1=x1 | x3=x3 | x4 = x4 | x5=x5
            x10 = long32signed(x5) 
            x9 = x10 <<l 2
            x8 = x3 +l x9
            x7 = int32[x8 + 0]
            x4 = x4 + x7
-           x5 = x5 + 1
+           x5 = guard(x5 <s x1, x5) + 1
            if (x5 >=s x1) goto End else goto Loop
         End:  // gluing invariant: x4=x4
            return x4
     }
 
-A priori, la simulation doit pouvoir valider ces invariants (à la fois l'invariant d'histoire et l'invariant de collage). **A BIEN VERIFIER**
+Ici, pour la préservarion d'invariant, on aimerait avoir
 
+- `long32signed(guard(x5 <s x1, x5)) = long32signed(x5)` 
 
-#### Application à l'exemple initial ####
+- `guard(x5 <s x1, x5)+1 = x5+1`
 
-Sur l'exemple après loop-rotate, on appliquerait la génération des traps sur les conditions (au niveau source) et on pourrait alors vérifier le code cible suivant:
+- ...
+
+Donc, pour montrer cette simulation, il faudrait donc que `r:=guard(cond,op)` soit traduite comme l'ajout d'un trap symbolique potentiel `Rguard cond` et une affectation symbolique `r:=op`.
+**REM** C'est cette première simulation qui peut être généralisée avec une analyse data-flow d'intervalles...
+
+En prenant maintenant le code ci-dessus comme code source, on pourrait montrer cette deuxième simulation:
 
     sum(x3, x2, x1) {
            x4 = Ointconst(0)
@@ -303,28 +311,37 @@ Sur l'exemple après loop-rotate, on appliquerait la génération des traps sur 
            x1 = long32signed(x1)
            if (x5 >=ls x1) goto End else goto Loop
        Loop:
-           // history invariant: x5=guard(x5 <s x1, x5)
            // gluing invariant: x5=long32signed(x5) | x1=long32signed(x1) | x3=x3 | x4 = x4
            x9 = x5 <<l 2
            x8 = x3 +l x9
            x7 = int32[x8 + 0]
            x4 = x4 + x7
-           x5 = x5 +l 1
+           x5 = guard(x5 <ls x1, x5) +l 1
            if (x5 >=ls x1) goto End else goto Loop
         End:  // gluing invariant: x4=x4
            return x4
     }
 
-**BIEN VERIFIER** la préservation des invariants modulo les règles de réécritures.
+Ici, pour la préservarion d'invariant, on aimerait avoir:
 
-Rem: sur cet exemple, ce n'est pas utile de vraiment ajouter `guard` au niveau des instructions BTL; on n'en a besoin que dans les invariants...
-Avoir le `guard` au niveau BTL peut être utile si on essaye de faire un truc plus générale par analyse statique ?
+- `long32signed(x5) <ls long32signed(x1)` se réécrit en  `x5 <s x1`
+
+-  `guard(x5 <s x1, long32signed(x5)) +l 1` se réécrit en `long32signed(guard(x5 <s x1, x5) + 1)`
+
+- `long32signed(t) >=ls long32signed(x1)` se réécrit en  `t >=s x1`
+
+Ça peut se faire avec l'interprétation du `guard` en `Mayundef` décrite plus haut... 
+
+
+#### Elimination du `guard` dans les instructions BTL ####
+
+Ça pourrait se faire dans la passe `BTL` vers `RTL` ?
 
 ## Autres mélanges 32/64 bits
 
 Quelques exemples quand le mécanisme de promotion 32 -> 64 ne s'applique pas... 
 **Ça ne semble pas primordial de gérer ces cas dans le cadre de la thèse de Léo.**
-On sera déjà content si on réussit à faire le reste - on peut garder ces idées en guise de "future works".
+On sera déjà content si on réussit à faire le reste (voire uniquement la strength-reduction uniquement 64 bits) - on peut garder les autres idées en guise de "future works".
 
 ### Variations sur un exemple (sans tableaux - orthogonal en fait):
 
