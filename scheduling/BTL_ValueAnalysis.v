@@ -295,12 +295,75 @@ Definition analyze (rm : romem) (f : function) :=
   | None => PMap.init va_top
   end.
 
+
+Lemma transfer_strict:
+   forall rm co n,
+     (transfer rm co n VA.bot) = nil.
+Proof.
+  reflexivity.
+Qed.
+
+Lemma ge_va_top: forall s', VA.ge va_top s'.
+Proof.
+  unfold va_top, VA.ge.
+  intros.
+  destruct s'. constructor.
+  split. { apply AE.ge_top. }
+  intros.
+  eapply mmatch_top'; eauto.
+Qed.
+
+Lemma analyze_successor:
+  forall f n ae am ibi n' s' rm
+  (ANALYZE : (analyze rm f)!!n = VA.State ae am)
+  (AT : f.(fn_code)!n = Some ibi)
+  (IN : In (n', s') (flat_transfer_block rm ibi ae am)),
+  VA.ge (analyze rm f)!!n' s'.
+Proof.
+  unfold analyze; intros.
+  set (entry := VA.State (einit_regs f.(fn_params)) ValueAnalysis.mfunction_entry) in *.
+  destruct DS.solution_opt eqn:SOL; cycle 1.
+  { rewrite PMap.gi.
+    apply ge_va_top.
+  }
+  pose proof (DS.solution_stable _ (transfer_strict _ _) _ _ SOL) as STABLE.
+  apply STABLE with (n := n).
+  unfold transfer.
+  rewrite ANALYZE.
+  rewrite AT.
+  assumption.
+Qed.
+
 Section LOCAL.
 Variable bc: block_classification.
 Variable ge: genv.
 Variable GENV : genv_match bc ge.
 Variable sp: block.
 Hypothesis STACK: bc sp = BCstack.
+
+Lemma analyze_succ:
+  forall e m f n ae am ibi n' ae' am' rm
+  (ANALYZE : (analyze rm f)!!n = VA.State ae am)
+  (AT : f.(fn_code)!n = Some ibi)
+  (IN : In (n', VA.State ae' am') (flat_transfer_block rm ibi ae am))
+  (EMATCH : ematch bc e ae')
+  (MMATCH : mmatch bc m am'),
+  exists ae'' am'',
+     (analyze rm f)!!n' = VA.State ae'' am''
+  /\ ematch bc e ae''
+  /\ mmatch bc m am''.
+Proof.
+  intros.
+  pose proof (analyze_successor _ _ _ _ _ _ _ _ ANALYZE AT IN) as SUCC.
+  unfold VA.ge in SUCC.
+  destruct ((analyze rm f) # n') as [ | ae'' am''] eqn:ANALYZE'.
+  contradiction.
+  destruct SUCC as [ESUCC MSUCC].
+  exists ae''. exists am''.
+  split. reflexivity. split.
+  - eapply ematch_ge; eauto.
+  - eauto.
+Qed.
 
 Lemma ematch_restrict:
   forall bc e ae (av : aval) r
@@ -533,68 +596,7 @@ Proof.
     rewrite Int.repr_unsigned.
     constructor.
 Qed.
-
-Lemma ge_va_top: forall s', VA.ge va_top s'.
-Proof.
-  unfold va_top, VA.ge.
-  intros.
-  destruct s'. constructor.
-  split. { apply AE.ge_top. }
-  intros.
-  eapply mmatch_top'; eauto.
-Qed.
-
-Lemma transfer_strict:
-   forall rm co n,
-     (transfer rm co n VA.bot) = nil.
-Proof.
-  reflexivity.
-Qed.
-
-Lemma analyze_successor:
-  forall f n ae am ibi n' s' rm
-  (ANALYZE : (analyze rm f)!!n = VA.State ae am)
-  (AT : f.(fn_code)!n = Some ibi)
-  (IN : In (n', s') (flat_transfer_block rm ibi ae am)),
-  VA.ge (analyze rm f)!!n' s'.
-Proof.
-  unfold analyze; intros.
-  set (entry := VA.State (einit_regs f.(fn_params)) ValueAnalysis.mfunction_entry) in *.
-  destruct DS.solution_opt eqn:SOL; cycle 1.
-  { rewrite PMap.gi.
-    apply ge_va_top.
-  }
-  pose proof (DS.solution_stable _ (transfer_strict _ _) _ _ SOL) as STABLE.
-  apply STABLE with (n := n).
-  unfold transfer.
-  rewrite ANALYZE.
-  rewrite AT.
-  assumption.
-Qed.
-
-Lemma analyze_succ:
-  forall e m f n ae am ibi n' ae' am' rm
-  (ANALYZE : (analyze rm f)!!n = VA.State ae am)
-  (AT : f.(fn_code)!n = Some ibi)
-  (IN : In (n', VA.State ae' am') (flat_transfer_block rm ibi ae am))
-  (EMATCH : ematch bc e ae')
-  (MMATCH : mmatch bc m am'),
-  exists ae'' am'',
-     (analyze rm f)!!n' = VA.State ae'' am''
-  /\ ematch bc e ae''
-  /\ mmatch bc m am''.
-Proof.
-  intros.
-  pose proof (analyze_successor _ _ _ _ _ _ _ _ ANALYZE AT IN) as SUCC.
-  unfold VA.ge in SUCC.
-  destruct ((analyze rm f) # n') as [ | ae'' am''] eqn:ANALYZE'.
-  contradiction.
-  destruct SUCC as [ESUCC MSUCC].
-  exists ae''. exists am''.
-  split. reflexivity. split.
-  - eapply ematch_ge; eauto.
-  - eauto.
-Qed.
+End LOCAL.
 
 Definition romem_for (p: program) : romem :=
   List.fold_left ValueAnalysis.alloc_global p.(prog_defs) (PTree.empty _).
@@ -638,15 +640,6 @@ Proof.
     apply ematch_init; auto. apply AE.ge_top.
     eapply mmatch_top'; eauto.
 Qed.
-
-Lemma analyze_successor:
-  forall f n ae am instr s rm ae' am',
-  (analyze rm f)!!n = VA.State ae am ->
-  f.(fn_code)!n = Some ibi ->
-  In s (successors_instr instr) ->
-  transfer f rm n ae am = VA.State ae' am' ->
-  VA.ge (analyze rm f)!!s (transfer f rm n ae am).
-Proof.
 
 (** * Soundness proof *)
 
