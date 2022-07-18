@@ -825,8 +825,19 @@ Theorem sound_step_base:
 Proof.
   induction 1; intros SOUND; inv SOUND.
   - admit.
-  - admit.
-  - (* external call *) 
+  - (* internal call *)
+    exploit (ValueAnalysis.allocate_stack ge); eauto.
+    intros (bc' & A & B & C & D & E & F & G).
+    exploit (analyze_entrypoint rm f args m' bc'); eauto.
+    intros (ae & am & AN & EM & MM').
+    econstructor; eauto.
+    erewrite Mem.alloc_result by eauto.
+    apply sound_stack_exten with bc; auto.
+    apply sound_stack_inv with m; auto.
+    intros. eapply Mem.loadbytes_alloc_unchanged; eauto.
+    intros. apply F. erewrite Mem.alloc_result by eauto. auto.
+
+   - (* external call *) 
     exploit (ValueAnalysis.external_call_match ge); eauto with va.
     intros (bc' & A & B & C & D & E & F & G & K).
     econstructor; eauto.
