@@ -819,4 +819,30 @@ Proof.
   intros. exploit analyze_succ; eauto. intros (ae'' & am'' & AN & EM & MM).
   econstructor; eauto.
 Qed.
+
+Theorem sound_step_base:
+  forall st t st', BTL.step ge st t st' -> sound_state_base st -> sound_state_base st'.
+Proof.
+  induction 1; intros SOUND; inv SOUND.
+  - admit.
+  - admit.
+  - admit.
+  - inv STK.
+    + (* from public call *)
+      exploit (ValueAnalysis.return_from_public_call ge); eauto.
+      intros; rewrite SAME; auto.
+      intros (bc1 & A & B & C & D & E & F & G).
+      destruct (analyze rm f)#pc as [ |ae' am'] eqn:EQ; simpl in AN; try contradiction. destruct AN as [A1 A2].
+      eapply sound_regular_state with (bc := bc1); eauto.
+      apply sound_stack_exten with bc'; auto.
+      eapply ematch_ge; eauto. apply ematch_update. auto. auto.
+    + (* from private call *)
+      exploit (ValueAnalysis.return_from_private_call ge); eauto.
+      intros; rewrite SAME; auto.
+      intros (bc1 & A & B & C & D & E & F & G).
+      destruct (analyze rm f)#pc as [ |ae' am'] eqn:EQ; simpl in AN; try contradiction. destruct AN as [A1 A2].
+      eapply sound_regular_state with (bc := bc1); eauto.
+      apply sound_stack_exten with bc'; auto.
+      eapply ematch_ge; eauto. apply ematch_update. auto. auto.
+Admitted.
 End SOUNDNESS.
