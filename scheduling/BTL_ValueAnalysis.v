@@ -428,7 +428,7 @@ Proof.
   apply ValueAnalysis.aregs_sound.
   assumption.
 Qed.
-         
+
 Definition match_outcomes bc e m (ofi : option final) :=
   match_tree
     (fun l =>
@@ -520,7 +520,7 @@ Proof.
     + right. apply IHoc1_2 with (e1 := e1) (m1 := m1); auto.
 Qed.
 
-Lemma iblock_step_romatch :
+Lemma iblock_istep_romatch :
   forall ib rm e m e' m' ofi
     (ROMATCH : romatch bc m rm)
     (STEP : iblock_istep ge (Vptr sp Ptrofs.zero) e m ib e' m' ofi),
@@ -580,7 +580,7 @@ Proof.
     + apply IHib1 with (e := e) (m := m); auto.
     + intros.
       apply IHib2 with (e := rs1) (m := m1); auto.
-      eapply iblock_step_romatch; eassumption.
+      eapply iblock_istep_romatch; eassumption.
   - (* Bcond *)
     assert (list_forall2 (vmatch bc) e ## args (aregs ae args)) as ARGS by auto with va.
     pose proof (eval_static_condition_sound bc cond (e ## args) m (aregs ae args) ARGS) as COND.
@@ -875,8 +875,23 @@ Theorem sound_step_base:
 Proof.
   induction 1; intro SOUND; inv SOUND.
   - rename s into st'.
+    admit.
+    (*
     destruct STEP as (rs' & m' & fin & ISTEP & FINAL).
+    Search romatch.
     pose proof (transfer_iblock_correct bc ge GE sp0 SP (entry ib) rm ae am rs m rs' m' (Some fin) EM MM RO ISTEP) as ICORRECT.
+    pose proof (iblock_istep_romatch bc ge sp0 _ rm rs m rs' m' (Some fin) RO ISTEP) as RO'.
+    rewrite match_outcomes_iff_exists in ICORRECT.
+    destruct ICORRECT as (ae' & am' & IN & EM' & MM').
+    inv FINAL.
+    + rename pc0 into pc'.
+      destruct (transfer_final_nobuiltin_correct bc ge sp0 (Bgoto pc') stack f rm ae' am' rs' m' E0 pc' rs' m' EM' MM' RO')
+        as (ae'' & am'' & IN'' & EM'' & MM'').
+      constructor.
+      constructor.
+      econstructor.
+      admit.
+    Search final_step.
     inv FINAL.
     + rename pc0 into pc'.
       u
@@ -887,6 +902,7 @@ Proof.
       admit. (* sound_stack *)
       apply sound_succ_state.
       eassumption
+  *)
   - (* internal call *)
     exploit (ValueAnalysis.allocate_stack ge); eauto.
     intros (bc' & A & B & C & D & E & F & G).
