@@ -245,6 +245,17 @@ Proof.
   induction t; cbn; tauto.
 Qed.
 
+
+Lemma apply_binary_tree_exists:
+  forall {A B : Type} (P : A -> Prop) (Q : B -> Prop) (f : A -> binary_tree B)
+         (MAP : forall x, P x -> binary_tree_exists Q (f x))
+         tr
+         (EX : binary_tree_exists P tr),
+    binary_tree_exists Q (apply_at_leaves f tr).
+Proof.
+  induction tr; cbn; intros; intuition.
+Qed.
+    
 Lemma In_binary_tree_flatten_outcomes_rec :
   forall { T : Type } 
          (t : binary_tree (list T))
@@ -646,6 +657,39 @@ Proof.
     rewrite Int.repr_unsigned.
     constructor.
 Qed.
+
+Lemma transfer_block_correct :
+  forall stack f ib rm ae am e m pc' e'' m'' tr
+    (EMATCH : ematch bc e ae)
+    (MMATCH : mmatch bc m am)
+    (ROMATCH : romatch bc m rm)
+    (STEP : iblock_step ge stack f (Vptr sp Ptrofs.zero) e m ib tr (State stack f (Vptr sp Ptrofs.zero) pc' e'' m'')),
+  exists ae' am',
+    In (pc', (VA.State ae' am')) (flatten_outcomes (transfer_block rm ib ae am)).
+Proof.
+  intros.
+  destruct STEP as (e' & m' & fin & ISTEP & FINAL).
+  pose proof (transfer_iblock_correct ib rm ae am e m e' m' (Some fin) EMATCH MMATCH ROMATCH ISTEP) as OUTCOMES.
+  rewrite match_outcomes_iff_exists in OUTCOMES.
+  destruct OUTCOMES as (ae' & am' & IN' & EM' & MM').
+  pose proof (iblock_istep_romatch _ rm _ _ _ _ _ ROMATCH ISTEP) as RO'.
+  unfold transfer_block.
+  assert (match fin with
+       | Bbuiltin _ _ _ _ => False
+       | _ => True
+          end) as NOBUILTIN by admit.
+  destruct (transfer_final_nobuiltin_correct fin stack f rm ae' am' e' m' tr pc' e'' m'' EM' MM' RO' FINAL NOBUILTIN) as (ae'' & am'' & IN'' & EM'' & AM'').
+  exists ae''. exists am''.
+  rewrite In_binary_tree_flatten_outcomes.
+  apply apply_binary_tree_exists with (P := fun l => l = (VA.State ae' am', Some fin)).
+  { intros x EQx.
+    subst.
+    cbn. assumption.
+  }
+  unfold In_tree in *.
+  rewrite <- match_tree_iff_exists.
+  assumption.
+Admitted.
 End LOCAL.
 
 Definition romem_for (p: program) : romem :=
@@ -876,33 +920,6 @@ Proof.
   induction 1; intro SOUND; inv SOUND.
   - rename s into st'.
     admit.
-    (*
-    destruct STEP as (rs' & m' & fin & ISTEP & FINAL).
-    Search romatch.
-    pose proof (transfer_iblock_correct bc ge GE sp0 SP (entry ib) rm ae am rs m rs' m' (Some fin) EM MM RO ISTEP) as ICORRECT.
-    pose proof (iblock_istep_romatch bc ge sp0 _ rm rs m rs' m' (Some fin) RO ISTEP) as RO'.
-    rewrite match_outcomes_iff_exists in ICORRECT.
-    destruct ICORRECT as (ae' & am' & IN & EM' & MM').
-    inv FINAL.
-    + rename pc0 into pc'.
-      destruct (transfer_final_nobuiltin_correct bc ge sp0 (Bgoto pc') stack f rm ae' am' rs' m' E0 pc' rs' m' EM' MM' RO')
-        as (ae'' & am'' & IN'' & EM'' & MM'').
-      constructor.
-      constructor.
-      econstructor.
-      admit.
-    Search final_step.
-    inv FINAL.
-    + rename pc0 into pc'.
-      u
-     Check (analyze_succ bc rs m f pc ae am ib pc' _ _ rm AN PC).
-    inv FINAL.
-    + rename pc0 into pc'.
-      econstructor.
-      admit. (* sound_stack *)
-      apply sound_succ_state.
-      eassumption
-  *)
   - (* internal call *)
     exploit (ValueAnalysis.allocate_stack ge); eauto.
     intros (bc' & A & B & C & D & E & F & G).
