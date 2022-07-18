@@ -237,6 +237,14 @@ Fixpoint binary_tree_exists { T : Type} (P : T -> Prop)
       binary_tree_exists P l \/ binary_tree_exists P r
   end.
 
+Lemma match_tree_iff_exists { T : Type} (P : T -> Prop)
+      (t : binary_tree T) :
+  match_tree P t <->
+    binary_tree_exists P t.
+Proof.
+  induction t; cbn; tauto.
+Qed.
+
 Lemma In_binary_tree_flatten_outcomes_rec :
   forall { T : Type } 
          (t : binary_tree (list T))
@@ -431,6 +439,48 @@ Definition match_outcomes bc e m (ofi : option final) :=
              ofi = ofi'
        | (VA.Bot, _) => False
        end).
+
+Definition In_tree {T : Type} (l0 : T) : binary_tree T -> Prop :=
+  match_tree (fun l => l = l0).
+
+Lemma match_outcomes_iff_exists:
+  forall bc e m ofi tr,
+    match_outcomes bc e m ofi tr <->
+      exists ae am,
+        In_tree ((VA.State ae am), ofi) tr /\ ematch bc e ae /\ mmatch bc m am.
+Proof.
+  induction tr; cbn.
+  { destruct a as (v & ofi').
+    destruct v.
+    { split. tauto.
+      intros (ae & am & EQ & EM & MM).
+      congruence.
+    }
+    split.
+    { intros (EM & MM & OFI).
+      exists ae. exists am.
+      subst.
+      auto.
+    }
+    intros (ae' & am' & EQ & EM & MM).
+    inv EQ.
+    auto.
+  }
+  rewrite IHtr1. rewrite IHtr2.
+  clear IHtr1. clear IHtr2.
+  intuition trivial.
+  - destruct H0 as (ae & am & IN & EM & MM).
+    exists ae. exists am.
+    tauto.
+  - destruct H0 as (ae & am & IN & EM & MM).
+    exists ae. exists am.
+    tauto.
+  - destruct H as (ae & am & IN & EM & MM).
+    destruct IN.
+    1: left.
+    2: right.
+    all: exists ae; exists am; tauto.
+Qed.
 
 Lemma match_apply_on_outcomes1 : forall
     bc oc1 f2 e1 m1 fi1
@@ -819,14 +869,24 @@ Proof.
   intros. exploit analyze_succ; eauto. intros (ae'' & am'' & AN & EM & MM).
   econstructor; eauto.
 Qed.
-                                  
+
 Theorem sound_step_base:
   forall st t st', BTL.step ge st t st' -> sound_state_base st -> sound_state_base st'.
 Proof.
   induction 1; intro SOUND; inv SOUND.
   - rename s into st'.
-    admit.
-    
+    destruct STEP as (rs' & m' & fin & ISTEP & FINAL).
+    pose proof (transfer_iblock_correct bc ge GE sp0 SP (entry ib) rm ae am rs m rs' m' (Some fin) EM MM RO ISTEP) as ICORRECT.
+    inv FINAL.
+    + rename pc0 into pc'.
+      u
+     Check (analyze_succ bc rs m f pc ae am ib pc' _ _ rm AN PC).
+    inv FINAL.
+    + rename pc0 into pc'.
+      econstructor.
+      admit. (* sound_stack *)
+      apply sound_succ_state.
+      eassumption
   - (* internal call *)
     exploit (ValueAnalysis.allocate_stack ge); eauto.
     intros (bc' & A & B & C & D & E & F & G).
