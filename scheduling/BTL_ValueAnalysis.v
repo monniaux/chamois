@@ -826,8 +826,17 @@ Proof.
   induction 1; intros SOUND; inv SOUND.
   - admit.
   - admit.
-  - admit.
-  - inv STK.
+  - (* external call *) 
+    exploit (ValueAnalysis.external_call_match ge); eauto with va.
+    intros (bc' & A & B & C & D & E & F & G & K).
+    econstructor; eauto.
+    apply sound_stack_new_bound with (Mem.nextblock m).
+    apply sound_stack_exten with bc; auto.
+    apply sound_stack_inv with m; auto.
+    eapply external_call_nextblock; eauto.
+
+  - (* return *)
+    inv STK.
     + (* from public call *)
       exploit (ValueAnalysis.return_from_public_call ge); eauto.
       intros; rewrite SAME; auto.
