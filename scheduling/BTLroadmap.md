@@ -5,14 +5,13 @@
 Two possibility of branch duplications (e.g tail-duplication, loop unrolling, etc):
 
 - during RTL -> BTL (while "building" BTL blocks)
-- during BTL -> BTL. Typically, the "if-lifting" à la Justus could be performed/verified in a single pass here !
-
-Branch factorization should also be possible in BTL -> RTL pass. Example: revert "loop-unrolling".
+- during BTL -> BTL. 
+- Branch factorization done in BTL -> RTL pass (through a variant of DFA minimization).
 
 ## Port of RTLpath optimizations to BTL
 
 - Superblock scheduling + Port rewriting rules of RTLpath: **DONE**
-- Justus's "poor man SSA" + if-lifting.
+- Justus's "poor man SSA" + if-lifting. **DONE**
 - Generalize superblock scheduling for a notion of "extended-blocks" such that each instruction of a block, except the block entry, has a single predecessor in the block. 
 
 ## Efficient comparison (guided by oracles) of "if-then-else" sequences.
@@ -221,7 +220,7 @@ Au final, on obtient deux BDD identiques sur cet exemple (sans explosion combina
 Extends the symbolic simulation test to support "gluing" invariants at block entry, including global renaming of registers. 
 Case-study: support of loop invariant code motion, and strength-reduction.
 
-### THÉORIE (EN COURS DE DEV):
+### THÉORIE:
 
 - Un invariant de collage est une affectation parallèle de valeurs symboliques du source dans les variables de la cible. 
   Par exemple, l'invariant `x := y*y` à l'entrée d'un bloc veut dire que la variable `x` du bloc cible vaut la valeur symbolique `y*y` interprétée dans le bloc source.
@@ -387,6 +386,8 @@ On considère le code RTL d'entrée:
 (REM: en principe la linearisation vers Linear s'occupera d'inverser la condition, non ?)
 
 ### EXAMPLE OF STRENGTH REDUCTION
+
+Exemple initial... Voir [BTLstrengthreduction.md](BTLstrengthreduction.md) pour un roadmap plus détaillé sur cette partie...
 
 On aimerait passer du code C1:
 

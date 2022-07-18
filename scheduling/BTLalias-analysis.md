@@ -1,7 +1,25 @@
 # Qq idées en vrac pour incorporer une analyse d'alias (locale à chaque bloc pour l'instant) dans l'exécution symbolique
 
-On peut probablement affiner le modèle mémoire de l'exécution
-symbolique pour intégrer une analyse d'alias (ça fait un joli sujet de thèse !).
+**Rappel** en RTL (et BTL): les opérations sur la mémoire s'effectuent au
+travers [deux instructions `Iload` et `Istore`](https://compcert.org/doc/html/compcert.backend.RTL.html#instruction) pour respectivemet
+lire/écrire dans la mémoire vers/depuis un registre.
+
+    Iload (chunk:memory_chunk) (addr:addressing) (args:list reg) (dest:reg): instruction
+    Istore (chunk:memory_chunk) (addr:addressing) (args:list reg) (src:reg): instruction
+
+Voir: https://compcert.org/doc/html/compcert.backend.RTL.html
+
+Ci-dessus, `addressing` défini les modes d'addressages propres à chaque archi.
+
+Voir par exemple, celle sur [powerpc](https://compcert.org/doc/html/compcert.powerpc.Op.html#addressing) et celle sur [kvx](https://certicompil.gricad-pages.univ-grenoble-alpes.fr/compcert-kvx/html/compcert.kvx.Op.html#addressing).
+
+Pour l'instant, le modèle mémoire de l'exécution symbolique considère
+que chaque `Istore` modifie potentiellement l'ensemble de la mémoire
+(cf. ci-dessous).
+
+**Idée** On peut probablement affiner le modèle mémoire de l'exécution
+symbolique de BTL pour intégrer une analyse d'alias (ça fait un sujet
+de thèse !)
 
 Au lieu de représenter la mémoire symbolique comme une séquence de stores "atomiques"
 
@@ -418,7 +436,7 @@ raffinement.
 Il peut être pratique d'utiliser des conteneurs génériques pour
 décomposer les preuves et l'implémentation.
 
-Exemple:
+Exemple, inspiré des ["rose-trees"](https://mattam82.github.io/Coq-Equations/examples/Examples.RoseTree.html):
 
     Require Import List.
 
@@ -459,4 +477,4 @@ Exemple:
       inversion IHr0. auto.
     Qed.
 
-Voir aussi https://hal.inria.fr/hal-01897468
+Concrètement, il faudrait examiner comment une structure de map générique sur les données associées aux clés peut être (ou pas) utilisée dans un cadre mutuellement inductif (ie avec des données contenant elles-mêmes des maps de façon mutuellement inductive). Donc typiquement, prendre en main [Coq-Equations](https://mattam82.github.io/Coq-Equations) et voir si ça peut aider à garder cette structure de données générique. Enfin, il faudrait voir si on peut en faire une version avec hash-consing (paramétrée par le hash-consing des données). Voir aussi [Coq-elpi](https://hal.inria.fr/hal-01897468).
