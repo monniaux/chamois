@@ -496,14 +496,17 @@ Proof.
         all: assumption.
 Qed.
 
-(*
 Definition transfer_final_partially_correct:
   forall fi stack f rm ae am e m tr pc' e' m'
     (EMATCH : ematch bc e ae)
     (MMATCH : mmatch bc m am)
     (ROMATCH : romatch bc m rm)
     (STEP : final_step ge stack f (Vptr sp Ptrofs.zero) e m fi tr
-                       (State stack f (Vptr sp Ptrofs.zero) pc' e' m')),
+                       (State stack f (Vptr sp Ptrofs.zero) pc' e' m'))
+    (NOCALL: match fi with
+             | Bbuiltin _ _ _ _ | Bcall _ _ _ _ _ => False
+             | _ => True
+             end),
     exists ae' am',
     In (pc', VA.State ae' am') (transfer_final rm fi ae am) /\
     ematch bc e' ae' /\
@@ -513,7 +516,7 @@ Proof.
   - (* goto *)
     exists ae. exists am. auto.
   - (* builtin *)
-    XXadmit.
+    contradiction.
   - (* jumptable *)
     eexists. exists am.
     split.
@@ -526,7 +529,6 @@ Proof.
     rewrite H3.
     rewrite Int.repr_unsigned.
     constructor.
-XXAdmitted.
- *)
+Qed.
 
 End SOUNDNESS.
