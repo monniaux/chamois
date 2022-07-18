@@ -292,7 +292,7 @@ Definition analyze (rm : romem) (f : function) :=
   | None => PMap.init va_top
   end.
 
-Section SOUNDNESS.
+Section LOCAL.
 Variable bc: block_classification.
 Variable ge: genv.
 Variable GENV : genv_match bc ge.
@@ -529,6 +529,180 @@ Proof.
     rewrite H3.
     rewrite Int.repr_unsigned.
     constructor.
+Qed.
+
+End LOCAL.
+
+
+
+Definition romem_for (p: program) : romem :=
+  List.fold_left ValueAnalysis.alloc_global p.(prog_defs) (PTree.empty _).
+
+Section SOUNDNESS.
+
+Variable prog: program.
+Variable ge: genv.
+
+Let rm := romem_for prog.
+
+(* This comes from ValueAnalysis.v but we have different types, this seems difficult to factor *)
+
+Inductive sound_stack: block_classification -> list stackframe -> mem -> block -> Prop :=
+  | sound_stack_nil: forall bc m bound,
+      sound_stack bc nil m bound
+  | sound_stack_public_call:
+      forall (bc: block_classification) res f sp pc e stk m bound bc' bound' ae
+        (STK: sound_stack bc' stk m sp)
+        (INCR: Ple bound' bound)
+        (BELOW: bc_below bc' bound')
+        (SP: bc sp = BCother)
+        (SP': bc' sp = BCstack)
+        (SAME: forall b, Plt b bound' -> b <> sp -> bc b = bc' b)
+        (GE: genv_match bc' ge)
+        (AN: VA.ge (analyze rm f)!!pc (VA.State (AE.set res Vtop ae) ValueAnalysis.mafter_public_call))
+        (EM: ematch bc' e ae),
+      sound_stack bc (Stackframe res f (Vptr sp Ptrofs.zero) pc e :: stk) m bound
+  | sound_stack_private_call:
+     forall (bc: block_classification) res f sp pc e stk m bound bc' bound' ae am
+        (STK: sound_stack bc' stk m sp)
+        (INCR: Ple bound' bound)
+        (BELOW: bc_below bc' bound')
+        (SP: bc sp = BCinvalid)
+        (SP': bc' sp = BCstack)
+        (SAME: forall b, Plt b bound' -> b <> sp -> bc b = bc' b)
+        (GE: genv_match bc' ge)
+        (AN: VA.ge (analyze rm f)!!pc (VA.State (AE.set res (Ifptr Nonstack) ae) (ValueAnalysis.mafter_private_call am)))
+        (EM: ematch bc' e ae)
+        (CONTENTS: bmatch bc' m sp am.(am_stack)),
+      sound_stack bc (Stackframe res f (Vptr sp Ptrofs.zero) pc e :: stk) m bound.
+
+Inductive sound_state_base: state -> Prop :=
+  | sound_regular_state:
+      forall s f sp pc e m ae am bc
+        (STK: sound_stack bc s m sp)
+        (AN: (analyze rm f)!!pc = VA.State ae am)
+        (EM: ematch bc e ae)
+        (RO: romatch bc m rm)
+        (MM: mmatch bc m am)
+        (GE: genv_match bc ge)
+        (SP: bc sp = BCstack),
+      sound_state_base (State s f (Vptr sp Ptrofs.zero) pc e m)
+  | sound_call_state:
+      forall s fd args m bc
+        (STK: sound_stack bc s m (Mem.nextblock m))
+        (ARGS: forall v, In v args -> vmatch bc v Vtop)
+        (RO: romatch bc m rm)
+        (MM: mmatch bc m mtop)
+        (GE: genv_match bc ge)
+        (NOSTK: ValueAnalysis.bc_nostack bc),
+      sound_state_base (Callstate s fd args m)
+  | sound_return_state:
+      forall s v m bc
+        (STK: sound_stack bc s m (Mem.nextblock m))
+        (RES: vmatch bc v Vtop)
+        (RO: romatch bc m rm)
+        (MM: mmatch bc m mtop)
+        (GE: genv_match bc ge)
+        (NOSTK: ValueAnalysis.bc_nostack bc),
+      sound_state_base (Returnstate s v m).
+(** Properties of the [sound_stack] invariant on call stacks. *)
+
+Lemma sound_stack_ext:
+  forall m' bc stk m bound,
+  sound_stack bc stk m bound ->
+  (forall b ofs n bytes,
+       Plt b bound -> bc b = BCinvalid -> n >= 0 ->
+       Mem.loadbytes m' b ofs n = Some bytes ->
+       Mem.loadbytes m b ofs n = Some bytes) ->
+  sound_stack bc stk m' bound.
+Proof.
+  induction 1; intros INV.
+- constructor.
+- assert (Plt sp bound') by eauto with va.
+  eapply sound_stack_public_call; eauto. apply IHsound_stack; intros.
+  apply INV. extlia. rewrite SAME; auto with ordered_type. extlia. auto. auto.
+- assert (Plt sp bound') by eauto with va.
+  eapply sound_stack_private_call; eauto. apply IHsound_stack; intros.
+  apply INV. extlia. rewrite SAME; auto with ordered_type. extlia. auto. auto.
+  apply bmatch_ext with m; auto. intros. apply INV. extlia. auto. auto. auto.
+Qed.
+
+Lemma sound_stack_inv:
+  forall m' bc stk m bound,
+  sound_stack bc stk m bound ->
+  (forall b ofs n, Plt b bound -> bc b = BCinvalid -> n >= 0 -> Mem.loadbytes m' b ofs n = Mem.loadbytes m b ofs n) ->
+  sound_stack bc stk m' bound.
+Proof.
+  intros. eapply sound_stack_ext; eauto. intros. rewrite <- H0; auto.
+Qed.
+
+Lemma sound_stack_storev:
+  forall chunk m addr v m' bc aaddr stk bound,
+  Mem.storev chunk m addr v = Some m' ->
+  vmatch bc addr aaddr ->
+  sound_stack bc stk m bound ->
+  sound_stack bc stk m' bound.
+Proof.
+  intros. apply sound_stack_inv with m; auto.
+  destruct addr; simpl in H; try discriminate.
+  assert (A: pmatch bc b i Ptop).
+  { inv H0; eapply pmatch_top'; eauto. }
+  inv A.
+  intros. eapply Mem.loadbytes_store_other; eauto. left; congruence.
+Qed.
+
+Lemma sound_stack_storebytes:
+  forall m b ofs bytes m' bc aaddr stk bound,
+  Mem.storebytes m b (Ptrofs.unsigned ofs) bytes = Some m' ->
+  vmatch bc (Vptr b ofs) aaddr ->
+  sound_stack bc stk m bound ->
+  sound_stack bc stk m' bound.
+Proof.
+  intros. apply sound_stack_inv with m; auto.
+  assert (A: pmatch bc b ofs Ptop).
+  { inv H0; eapply pmatch_top'; eauto. }
+  inv A.
+  intros. eapply Mem.loadbytes_storebytes_other; eauto. left; congruence.
+Qed.
+
+Lemma sound_stack_free:
+  forall m b lo hi m' bc stk bound,
+  Mem.free m b lo hi = Some m' ->
+  sound_stack bc stk m bound ->
+  sound_stack bc stk m' bound.
+Proof.
+  intros. eapply sound_stack_ext; eauto. intros.
+  eapply Mem.loadbytes_free_2; eauto.
+Qed.
+
+Lemma sound_stack_new_bound:
+  forall bc stk m bound bound',
+  sound_stack bc stk m bound ->
+  Ple bound bound' ->
+  sound_stack bc stk m bound'.
+Proof.
+  intros. inv H.
+- constructor.
+- eapply sound_stack_public_call with (bound' := bound'0); eauto. extlia.
+- eapply sound_stack_private_call with (bound' := bound'0); eauto. extlia.
+Qed.
+
+Lemma sound_stack_exten:
+  forall bc stk m bound (bc1: block_classification),
+  sound_stack bc stk m bound ->
+  (forall b, Plt b bound -> bc1 b = bc b) ->
+  sound_stack bc1 stk m bound.
+Proof.
+  intros. inv H.
+- constructor.
+- assert (Plt sp bound') by eauto with va.
+  eapply sound_stack_public_call; eauto.
+  rewrite H0; auto. extlia.
+  intros. rewrite H0; auto. extlia.
+- assert (Plt sp bound') by eauto with va.
+  eapply sound_stack_private_call; eauto.
+  rewrite H0; auto. extlia.
+  intros. rewrite H0; auto. extlia.
 Qed.
 
 End SOUNDNESS.
