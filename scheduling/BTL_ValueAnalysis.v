@@ -270,14 +270,16 @@ Proof.
   tauto.
 Qed.
 
+Definition flat_transfer_block rm ibi ae am :=
+   flatten_outcomes (transfer_block rm ibi.(entry) ae am).
+
 Definition transfer (rm: romem) (co : code) (n : positive) (va : VA.t) :
   list (positive * VA.t)%type :=
   match va with
   | VA.Bot => nil
   | VA.State ae am =>
       match PTree.get n co with
-      | Some ibi =>
-          flatten_outcomes (transfer_block rm ibi.(entry) ae am)
+      | Some ibi => flat_transfer_block rm ibi ae am
       | None => nil
       end
   end.
@@ -532,9 +534,43 @@ Proof.
     constructor.
 Qed.
 
-End LOCAL.
+Lemma ge_va_top: forall s', VA.ge va_top s'.
+Proof.
+  unfold va_top, VA.ge.
+  intros.
+  destruct s'. constructor.
+  split. { apply AE.ge_top. }
+  intros.
+  eapply mmatch_top'; eauto.
+Qed.
 
+Lemma transfer_strict:
+   forall rm co n,
+     (transfer rm co n VA.bot) = nil.
+Proof.
+  reflexivity.
+Qed.
 
+Lemma analyze_successor:
+  forall f n ae am ibi n' s' rm
+  (ANALYZE : (analyze rm f)!!n = VA.State ae am)
+  (AT : f.(fn_code)!n = Some ibi)
+  (IN : In (n', s') (flat_transfer_block rm ibi ae am)),
+  VA.ge (analyze rm f)!!n' s'.
+Proof.
+  unfold analyze; intros.
+  set (entry := VA.State (einit_regs f.(fn_params)) ValueAnalysis.mfunction_entry) in *.
+  destruct DS.solution_opt eqn:SOL; cycle 1.
+  { rewrite PMap.gi.
+    apply ge_va_top.
+  }
+  pose proof (DS.solution_stable _ (transfer_strict _ _) _ _ SOL) as STABLE.
+  apply STABLE with (n := n).
+  unfold transfer.
+  rewrite ANALYZE.
+  rewrite AT.
+  assumption.
+Qed.
 
 Definition romem_for (p: program) : romem :=
   List.fold_left ValueAnalysis.alloc_global p.(prog_defs) (PTree.empty _).
@@ -578,6 +614,15 @@ Proof.
     apply ematch_init; auto. apply AE.ge_top.
     eapply mmatch_top'; eauto.
 Qed.
+
+Lemma analyze_successor:
+  forall f n ae am instr s rm ae' am',
+  (analyze rm f)!!n = VA.State ae am ->
+  f.(fn_code)!n = Some ibi ->
+  In s (successors_instr instr) ->
+  transfer f rm n ae am = VA.State ae' am' ->
+  VA.ge (analyze rm f)!!s (transfer f rm n ae am).
+Proof.
 
 (** * Soundness proof *)
 
