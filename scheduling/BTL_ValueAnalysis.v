@@ -572,6 +572,30 @@ Proof.
   assumption.
 Qed.
 
+Lemma analyze_succ:
+  forall e m f n ae am ibi n' ae' am' rm
+  (ANALYZE : (analyze rm f)!!n = VA.State ae am)
+  (AT : f.(fn_code)!n = Some ibi)
+  (IN : In (n', VA.State ae' am') (flat_transfer_block rm ibi ae am))
+  (EMATCH : ematch bc e ae')
+  (MMATCH : mmatch bc m am'),
+  exists ae'' am'',
+     (analyze rm f)!!n' = VA.State ae'' am''
+  /\ ematch bc e ae''
+  /\ mmatch bc m am''.
+Proof.
+  intros.
+  pose proof (analyze_successor _ _ _ _ _ _ _ _ ANALYZE AT IN) as SUCC.
+  unfold VA.ge in SUCC.
+  destruct ((analyze rm f) # n') as [ | ae'' am''] eqn:ANALYZE'.
+  contradiction.
+  destruct SUCC as [ESUCC MSUCC].
+  exists ae''. exists am''.
+  split. reflexivity. split.
+  - eapply ematch_ge; eauto.
+  - eauto.
+Qed.
+
 Definition romem_for (p: program) : romem :=
   List.fold_left ValueAnalysis.alloc_global p.(prog_defs) (PTree.empty _).
 
