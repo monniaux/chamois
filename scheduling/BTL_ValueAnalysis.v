@@ -819,12 +819,14 @@ Proof.
   intros. exploit analyze_succ; eauto. intros (ae'' & am'' & AN & EM & MM).
   econstructor; eauto.
 Qed.
-
+                                  
 Theorem sound_step_base:
   forall st t st', BTL.step ge st t st' -> sound_state_base st -> sound_state_base st'.
 Proof.
-  induction 1; intros SOUND; inv SOUND.
-  - admit.
+  induction 1; intro SOUND; inv SOUND.
+  - rename s into st'.
+    admit.
+    
   - (* internal call *)
     exploit (ValueAnalysis.allocate_stack ge); eauto.
     intros (bc' & A & B & C & D & E & F & G).
