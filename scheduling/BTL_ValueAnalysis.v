@@ -545,6 +545,8 @@ Variable ge: genv.
 
 Let rm := romem_for prog.
 
+(** * Soundness proof *)
+
 (* This comes from ValueAnalysis.v but we have different types, this seems difficult to factor *)
 
 Inductive sound_stack: block_classification -> list stackframe -> mem -> block -> Prop :=

@@ -244,7 +244,7 @@ Definition definitive_initializer (init: list init_data) : bool :=
   | _ => true
   end.
 
-Definition alloc_global (rm: romem) (idg: ident * globdef fundef unit): romem :=
+Definition alloc_global {fdef: Type} (rm: romem) (idg: ident * globdef fdef unit): romem :=
   match idg with
   | (id, Gfun f) =>
       PTree.remove id rm
