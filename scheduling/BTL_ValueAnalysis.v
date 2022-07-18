@@ -285,9 +285,10 @@ Definition transfer (rm: romem) (co : code) (n : positive) (va : VA.t) :
 Definition va_top := VA.State AE.top mtop.
 
 Definition analyze (rm : romem) (f : function) :=
+  let entry := VA.State (einit_regs f.(fn_params)) ValueAnalysis.mfunction_entry in
   match
     DS.solution_opt (transfer rm f.(fn_code))
-                    ((f.(fn_entrypoint), va_top)::nil) with
+                    ((f.(fn_entrypoint), entry)::nil) with
   | Some solution => solution
   | None => PMap.init va_top
   end.
@@ -544,6 +545,39 @@ Variable prog: program.
 Variable ge: genv.
 
 Let rm := romem_for prog.
+
+(** Properties of the dataflow solution. *)
+
+Lemma analyze_entrypoint:
+  forall rm f vl m bc,
+  (forall v, In v vl -> vmatch bc v (Ifptr Nonstack)) ->
+  mmatch bc m ValueAnalysis.mfunction_entry ->
+  exists ae am,
+     (analyze rm f)!!(fn_entrypoint f) = VA.State ae am
+  /\ ematch bc (RTL.init_regs vl (fn_params f)) ae
+  /\ mmatch bc m am.
+Proof.
+  intros.
+  unfold analyze.
+  set (entry := VA.State (einit_regs f.(fn_params)) ValueAnalysis.mfunction_entry).
+  destruct DS.solution_opt as [res|] eqn:FIX.
+  - assert (A: VA.ge res!!(fn_entrypoint f) entry).
+    { eapply DS.solution_includes_initial. eassumption.
+      constructor. reflexivity.
+    }
+    destruct (res!!(fn_entrypoint f)) as [ | ae am ]; cbn in A.
+    contradiction.
+    destruct A as [A1 A2].
+    exists ae, am.
+    split. auto.
+    split. eapply ematch_ge; eauto. apply ematch_init; auto.
+    auto.
+  - exists AE.top, mtop.
+    split. apply PMap.gi.
+    split. apply ematch_ge with (einit_regs (fn_params f)).
+    apply ematch_init; auto. apply AE.ge_top.
+    eapply mmatch_top'; eauto.
+Qed.
 
 (** * Soundness proof *)
 
