@@ -803,4 +803,20 @@ Proof.
   intros. rewrite H0; auto. extlia.
 Qed.
 
+Lemma sound_succ_state:
+  forall bc pc ae am ibi ae' am'  s f sp pc' e' m'
+  (ANALYZE : (analyze rm f)!!pc = VA.State ae am)
+  (AT : f.(fn_code)!pc = Some ibi)
+  (IN : In (pc', VA.State ae' am') (flat_transfer_block rm ibi ae am))
+  (EMATCH : ematch bc e' ae')
+  (MMATCH : mmatch bc m' am')
+  (ROMATCH : romatch bc m' rm)
+  (GENV : genv_match bc ge)
+  (BC : bc sp = BCstack)
+  (SOUND : sound_stack bc s m' sp),
+  sound_state_base (State s f (Vptr sp Ptrofs.zero) pc' e' m').
+Proof.
+  intros. exploit analyze_succ; eauto. intros (ae'' & am'' & AN & EM & MM).
+  econstructor; eauto.
+Qed.
 End SOUNDNESS.
