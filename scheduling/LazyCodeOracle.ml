@@ -411,6 +411,34 @@ let substcrit_tf blk2id preds_list cand pc bitvi sols =
   llog 3 "xscrit is %b\n" xscrit;
   [| nscrit; xscrit |]
 
+(** Update transfer function
+ sols.(0) should be xupd and sols.(1) should be nupd *)
+let update_tf blk2id succs_list cand pc bitvi sols =
+  llog 3 "Update analyzing %d\n" (p2i pc);
+  let xupd =
+    let xcomp = get_predicate_value cand bitvi P_xcomp in
+    if xcomp then xcomp
+    else
+      List.exists
+        (fun succ ->
+          let succi = pget succ blk2id in
+          let nins = get_predicate_value cand succi P_nins in
+          let nupd = Bitv.get sols.(1) succi in
+          llog 3 "nins is %b and nupd is %b\n" nins nupd;
+          (not nins) && nupd)
+        succs_list
+  in
+  llog 3 "xupd is %b\n" xupd;
+  let nupd =
+    let ncomp = get_predicate_value cand bitvi P_ncomp in
+    if ncomp then ncomp
+    else
+      let xins = get_predicate_value cand bitvi P_xins in
+      if xins then not xins else xupd
+  in
+  llog 3 "nupd is %b\n" nupd;
+  [| xupd; nupd |]
+
 (** Dataflow analysis part *)
 
 (** Main dataflow function: a unidirectionnal round-robin worklist (in [wl])
@@ -742,7 +770,12 @@ let dataflow_analysis btl entry blk2id id2blk wl card =
           round_robin btl substcrit_tf wl blk2id card substcrit_preds cand
         in
         set_predicates_array cand substcrit_preds substcrit_sols;
-        find_substcrit_targets btl blk2id id2blk cand
+        find_substcrit_targets btl blk2id id2blk cand;
+        let update_preds = [| P_xupd; P_nupd |] in
+        let update_sols =
+          round_robin btl update_tf wl blk2id card update_preds cand
+        in
+        set_predicates_array cand update_preds update_sols
       )
   )
     candidates

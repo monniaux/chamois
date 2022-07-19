@@ -21,6 +21,8 @@ type lct_predicates = {
   mutable ncomp : Bitv.t option;
   mutable xcomp : Bitv.t option;
   mutable inj : Bitv.t option;
+  mutable nupd : Bitv.t option;
+  mutable xupd : Bitv.t option;
   mutable nds : Bitv.t option;
   mutable xds : Bitv.t option;
   mutable nus : Bitv.t option;
@@ -51,6 +53,8 @@ type lct_predicate_t =
   | P_ncomp
   | P_xcomp
   | P_inj
+  | P_nupd
+  | P_xupd
   | P_nds
   | P_xds
   | P_nus
@@ -145,7 +149,7 @@ let default_predicate_value = function
 
 (** Is the predicate requiring a forward analysis? *)
 let is_fwd_predicate = function
-  | P_nds | P_xds | P_nisol | P_xisol | P_ncrit | P_xcrit -> false
+  | P_nds | P_xds | P_nisol | P_xisol | P_ncrit | P_xcrit | P_nupd | P_xupd -> false
   | _ -> true
 
 (* TODO not used
@@ -162,6 +166,8 @@ let mk_def_df_predicates () =
     ncomp = None;
     xcomp = None;
     inj = None;
+    nupd = None;
+    xupd = None;
     nds = None;
     xds = None;
     nus = None;
@@ -214,6 +220,8 @@ let get_predicate_cand cand pred =
   | P_ncomp -> cand.state.ncomp
   | P_xcomp -> cand.state.xcomp
   | P_inj -> cand.state.inj
+  | P_nupd -> cand.state.nupd
+  | P_xupd -> cand.state.xupd
   | P_nds -> cand.state.nds
   | P_xds -> cand.state.xds
   | P_nus -> cand.state.nus
@@ -246,6 +254,8 @@ let set_predicate_cand cand bv = function
   | P_ncomp -> cand.state.ncomp <- Some bv
   | P_xcomp -> cand.state.xcomp <- Some bv
   | P_inj -> cand.state.inj <- Some bv
+  | P_nupd -> cand.state.nupd <- Some bv
+  | P_xupd -> cand.state.xupd <- Some bv
   | P_nds -> cand.state.nds <- Some bv
   | P_xds -> cand.state.xds <- Some bv
   | P_nus -> cand.state.nus <- Some bv
@@ -404,13 +414,19 @@ let print_predicates wl blk2id =
         eprintf "%a\n" print_cand (ckind, cand);
         eprintf
           "\n\
-           index;P_tp;P_inj;P_ncomp;P_xcomp;P_nds;P_xds;P_nus;P_xus;P_nearl;P_xearl;P_ndelay;P_xdelay;P_nlat;P_xlat;P_nisol;P_xisol;P_nins;P_xins;P_nrep;P_xrep;P_ncrit;P_xcrit;P_ncrins;P_xcrins;P_nscrit;P_xscrit\n";
+           index;P_tp;P_inj;P_nupd;P_xupd;P_ncomp;P_xcomp;P_nds;P_xds;P_nus;P_xus;P_nearl;P_xearl;P_ndelay;P_xdelay;P_nlat;P_xlat;P_nisol;P_xisol;P_nins;P_xins;P_nrep;P_xrep;P_ncrit;P_xcrit;P_ncrins;P_xcrins;P_nscrit;P_xscrit\n";
         OrdIS.iter
           (fun n ->
             let index = pget (i2p n) blk2id in
             let tp = get_predicate_value cand index P_tp
             and inj =
               if sr_cand then get_predicate_value cand index P_inj
+              else false
+            and nupd =
+              if sr_cand then get_predicate_value cand index P_nupd
+              else false
+            and xupd =
+              if sr_cand then get_predicate_value cand index P_xupd
               else false
             and ncomp = get_predicate_value cand index P_ncomp
             and xcomp = get_predicate_value cand index P_xcomp
@@ -450,8 +466,8 @@ let print_predicates wl blk2id =
               else false
             in
             eprintf
-              "%d;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b\n"
-              n tp inj ncomp xcomp nds xds nus xus nearl xearl ndelay xdelay
+              "%d;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b\n"
+              n tp inj nupd xupd ncomp xcomp nds xds nus xus nearl xearl ndelay xdelay
               nlat xlat nisol xisol nins xins nrep xrep ncrit xcrit ncrins xcrins nscrit xscrit)
           wl)
       candidates
