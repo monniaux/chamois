@@ -45,15 +45,13 @@ let is_sr_candidate_op op args =
 (** Detection, construction and insertion of candidates *)
 
 let build_op_cand trap op args =
-  (match trap with
-  | TRAP -> stat_incr stat_nb_cand_trap
-  | NOTRAP -> stat_incr stat_nb_cand_notrap);
-  CMop (trap, op, args)
-
-let build_op_cand trap op args =
   match is_sr_candidate_op op args with
   | Some lrid -> SR (op, lrid)
-  | None -> build_op_cand trap op args
+  | None ->
+      (match trap with
+      | TRAP -> stat_incr stat_nb_cand_trap
+      | NOTRAP -> stat_incr stat_nb_cand_notrap);
+      CMop (trap, op, args)
 
 let build_load_cand trap chk addr args =
   stat_incr stat_nb_cand_trap;
@@ -73,12 +71,15 @@ let detect_constants_aux oop dst =
     | Some op -> if is_constant_op op then Hashtbl.add constants dst op
     | None -> ()
 
-let detect_constants pc = function
+let rec detect_constants pc = function
   | Bop (op, _, dst, _) -> detect_constants_aux (Some op) dst
   | Bload (_, _, _, _, dst, _) | BF (Bcall (_, _, _, dst, _), _) ->
       detect_constants_aux None dst
   | BF (Bbuiltin (_, _, bdst, _), _) ->
       List.iter (detect_constants_aux None) (AST.params_of_builtin_res bdst)
+  | Bseq (ib1, ib2) | Bcond (_, _, ib1, ib2, _) ->
+      detect_constants pc ib1;
+      detect_constants pc ib2
   | _ -> ()
 
 (** Detect candidates (transfer function to be used with apply_over_function) *)
@@ -133,10 +134,11 @@ let filter_candidates () =
 
 let extract_candidate_args = function
   | CMop (_, _, args) | CMload (_, _, _, args) -> args
-  | _ -> failwith "TODO: not yet supported"
+  | SR (_, lrid) -> List.map fst lrid
 
 let match_op_cand op args = function
   | CMop (_, op', args') -> op = op' && args = args'
+  | SR (op', lrid) -> op = op' && List.map fst lrid = args
   | _ -> false
 
 let match_load_cand trap chk addr args = function
@@ -231,16 +233,14 @@ let static_predicates_for_cand ckind cand blk2id pc ib =
   and xcomp_bv = get_predicate_cand cand P_xcomp
   and ncomp_bv = get_predicate_cand cand P_ncomp
   and inj_bv = cand.state.inj in
-  let smash_or_inj () =
-    Bitv.set tp_bv blkid false;
-    Bitv.set xcomp_bv blkid false
-  in
   let tf _ _ _ = function
     | E_matchN -> Bitv.set ncomp_bv blkid true
     | E_matchX -> Bitv.set xcomp_bv blkid true
-    | E_smash -> smash_or_inj ()
+    | E_smash ->
+        Bitv.set tp_bv blkid false;
+        Bitv.set xcomp_bv blkid false
     | E_injure ->
-        smash_or_inj ();
+        Bitv.set xcomp_bv blkid false;
         Bitv.set (get_some inj_bv) blkid true
     | E_end -> ()
   in
@@ -356,11 +356,34 @@ let isolated_tf blk2id succs_list cand pc bitvi sols =
   in
   llog 3 "xisol is %b\n" xisol;
   let nisol =
-    if xisol then xisol
-    else Bitv.get (get_predicate_cand cand P_xearl) bitvi
+    if xisol then xisol else Bitv.get (get_predicate_cand cand P_xearl) bitvi
   in
   llog 3 "nisol is %b\n" nisol;
   [| xisol; nisol |]
+
+(** Critical transfer function
+ sols.(0) should be xcrit and sols.(1) should be ncrit *)
+let critical_tf blk2id succs_list cand pc bitvi sols =
+  llog 3 "Critical analyzing %d\n" (p2i pc);
+  let xcrit =
+    (not (Bitv.get (get_predicate_cand cand P_xcomp) bitvi))
+    && List.exists
+         (fun succ ->
+           let succi = pget succ blk2id in
+           Bitv.get sols.(1) succi)
+         succs_list
+  in
+  llog 3 "xcrit is %b\n" xcrit;
+  let ncrit =
+    let tp =
+      Bitv.get (get_predicate_cand cand P_tp) bitvi
+      && not (Bitv.get (get_predicate_cand cand P_inj) bitvi)
+    in
+    (not (Bitv.get (get_predicate_cand cand P_ncomp) bitvi))
+    && ((not tp) || xcrit)
+  in
+  llog 3 "ncrit is %b\n" ncrit;
+  [| xcrit; ncrit |]
 
 (** Dataflow analysis part *)
 
@@ -438,8 +461,7 @@ let compute_earliestness btl blk2id wl cand =
               not (xds || xus))
             preds
       in
-      if nearl then
-        Bitv.set (get_predicate_cand cand P_nearl) bitvi nearl;
+      if nearl then Bitv.set (get_predicate_cand cand P_nearl) bitvi nearl;
       let x_earliest =
         let xds = Bitv.get (get_predicate_cand cand P_xds) bitvi in
         let transp = Bitv.get (get_predicate_cand cand P_tp) bitvi in
@@ -520,8 +542,7 @@ let compute_lcm_targets_trap btl entry blk2id card cand =
   and xins_bv = Bitv.create card false
   and nrep_bv = Bitv.create card false
   and xrep_bv = Bitv.create card false in
-  let get_ins_rep_bvs b =
-    if b then (nins_bv, nrep_bv) else (xins_bv, xrep_bv)
+  let get_ins_rep_bvs b = if b then (nins_bv, nrep_bv) else (xins_bv, xrep_bv)
   and pot_replace = ref OrdIS.empty in
   let find_ir_points_to target =
     let ptarget = i2p target in
@@ -561,8 +582,7 @@ let compute_lcm_targets_trap btl entry blk2id card cand =
       llog 2 "TT not visited\n";
       ibf.binfo.visited <- true;
       let bitvi = pget pc blk2id in
-      let ncomp = Bitv.get ncomp_bv bitvi
-      and nus = Bitv.get nus_bv bitvi in
+      let ncomp = Bitv.get ncomp_bv bitvi and nus = Bitv.get nus_bv bitvi in
       if ncomp && nus then pot_replace := OrdIS.add (p2i pc) !pot_replace;
       List.iter (fun s -> visit_code_fwd s) ibf.binfo.successors)
   in
@@ -636,6 +656,15 @@ let dataflow_analysis btl entry blk2id id2blk wl card =
       Array.iteri
         (fun i p -> set_predicate_cand cand isolated_sols.(i) p)
         isolated_preds;
+
+      (if is_sr_candidate ckind then
+       let crit_preds = [| P_xcrit; P_ncrit |] in
+       let crit_sols =
+         round_robin btl critical_tf wl blk2id card crit_preds cand
+       in
+       Array.iteri
+         (fun i p -> set_predicate_cand cand crit_sols.(i) p)
+         crit_preds);
 
       if not (is_trapping_cand ckind) then compute_lcm_targets_notrap cand
       else compute_lcm_targets_trap btl entry blk2id card cand)
@@ -856,7 +885,7 @@ let identify_blocks btl =
   (blk2id, id2blk)
 
 let initialize () =
-  is_SR := false;
+  Hashtbl.clear constants;
   Hashtbl.clear candidates;
   tstart := Unix.gettimeofday ();
   tcounter := 0;
@@ -866,8 +895,10 @@ let initialize () =
   reset_stats ()
 
 let prepare_data btl entry =
-  llog 1 "detect_constants...\n";
-  apply_over_function btl (tf_ibf_ib detect_constants);
+  if !is_SR then (
+    llog 1 "detect_constants...\n";
+    apply_over_function btl (tf_ibf_ib detect_constants);
+    if log_lvl >= 2 then print_constants ());
   llog 1 "detect_candidates...\n";
   apply_over_function btl (tf_ibf_ib detect_candidates);
   filter_candidates ();
@@ -892,11 +923,18 @@ let lazy_optim btl entry elts blk2id id2blk wl card =
   (*debug_flag:=true;*)
   find_last_node elts;
   find_last_reg_btl elts;
+  print_predicates wl blk2id;
   llog 1 "Start rewrite_graph...\n";
   rewrite_graph btl id2blk
 
 (** Launch according to cli args *)
 let lazy_code_oracle btl entry =
+  let open LazyCodeExamples in
+  let open DebugPrint in
+  let btl, entry = example_sr in
+  debug_flag := true;
+  print_btl_code stderr btl;
+  debug_flag := false;
   initialize ();
   llog 1 "Start Lazy Code Oracle...\n";
   let elts, blk2id, id2blk, wl, card = prepare_data btl entry in
@@ -911,7 +949,8 @@ let lazy_code_oracle btl entry =
   llog 1 "Start build_invariants...\n";
   let need_dce = update_liveness_btl btl_optim in
   let btl_dce =
-    if need_dce then btl_simple_dead_code_elimination btl_optim else btl_optim
+    if need_dce && false then btl_simple_dead_code_elimination btl_optim
+    else btl_optim
   in
   let gm_seq =
     if ok_lazy_optim then build_invariants btl_dce entry card blk2id id2blk
