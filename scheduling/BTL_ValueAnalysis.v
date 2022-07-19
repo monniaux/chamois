@@ -879,6 +879,33 @@ Proof.
   intros. rewrite H0; auto. extlia.
 Qed.
 
+Lemma sound_stack_istep:
+  forall bc (GE : genv_match bc ge) ib  fin stack ae am rs m rs' m' sp
+         (EM : ematch bc rs ae)
+         (MM : mmatch bc m am)
+         (RM: romatch bc m rm)
+         (SOUND : sound_stack bc stack m sp)
+         (ISTEP : iblock_istep ge (Vptr sp Ptrofs.zero) rs m 
+                               ib rs' m' fin)
+         (BC : bc sp = BCstack),
+    sound_stack bc stack m' sp.
+Proof.
+  induction ib; intros; inv ISTEP; trivial.
+  - exploit eval_static_addressing_sound; eauto with va.
+    intro VM.
+    eapply sound_stack_storev; eauto.
+  - eapply IHib1 in SOUND; eassumption.
+  - exploit IHib1; eauto.
+    intro.
+    exploit (transfer_iblock_correct bc ge GE sp BC ib1); eauto.
+    intro OUTCOMES.
+    rewrite match_outcomes_iff_exists in OUTCOMES.
+    destruct OUTCOMES as (ae1 & am1 & IN & EM1 & MM1).
+    exploit (IHib2 fin stack ae1 am1); eauto.
+    apply (iblock_istep_romatch bc ge sp ib1 rm rs m rs1 m1 None RM EXEC1).
+  - destruct b; eauto.
+Qed.
+
 Lemma sound_succ_state:
   forall bc pc ae am ibi ae' am'  s f sp pc' e' m'
   (ANALYZE : (analyze rm f)!!pc = VA.State ae am)
@@ -917,7 +944,7 @@ Theorem sound_step_base:
   forall st t st', BTL.step ge st t st' -> sound_state_base st -> sound_state_base st'.
 Proof.
   induction 1; intro SOUND; inv SOUND.
-  - rename s into st'.
+  -  rename s into st'.
     rename t into trace.
     destruct STEP as (rs' & m' & fin & ISTEP & FINAL).
     pose proof (transfer_iblock_correct bc ge GE sp0 SP (entry ib) rm ae am rs m rs' m' (Some fin) EM MM RO ISTEP) as MATCH_ISTEP.
@@ -935,9 +962,8 @@ Proof.
       subst st'; destruct (transfer_final_nobuiltin_correct bc ge sp0 fin stack f rm ae' am' rs' m' trace _ rs' m' EM' MM' RO' FINAL NOBUILTIN) as (ae'' & am'' & IN'' & EM'' & AM'').
       apply propagate_to_final with (ib := ib) (ae := ae) (am := am) in IN''.
       2: assumption.
-      destruct (analyze_succ bc rs' m' f pc ae am ib _ ae'' am'' rm AN PC IN'' EM''  AM'') as (zae & zam & ZAN & ZEM & ZAM).
-      econstructor; eauto.
-      admit.
+      eapply sound_succ_state; eauto.
+      apply sound_stack_istep with (ib := entry ib) (fin := Some fin) (ae := ae) (am := am) (rs := rs) (m := m) (rs' := rs'); auto.
 
     + admit.
     + admit.
