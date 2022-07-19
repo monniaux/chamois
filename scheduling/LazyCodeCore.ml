@@ -2,6 +2,7 @@ open Op
 open AST
 open BTLtypes
 open RTLcommonaux
+open BTLcommonaux
 open Printf
 open Camlcoq
 open PrintOp
@@ -36,6 +37,8 @@ type lct_predicates = {
   mutable xins : Bitv.t option;
   mutable nrep : Bitv.t option;
   mutable xrep : Bitv.t option;
+  mutable ncrit : Bitv.t option;
+  mutable xcrit : Bitv.t option;
 }
 (** Each candidate for CM/SR have a list of bitvector predicates *)
 
@@ -60,6 +63,8 @@ type lct_predicate_t =
   | P_xins
   | P_nrep
   | P_xrep
+  | P_ncrit
+  | P_xcrit
 
 type cand_kind =
   | SR of operation * rid list
@@ -107,16 +112,16 @@ exception TimeLimitReached
 
 let has_timeout () =
   tcounter := !tcounter + 1;
-  if !tcounter mod 1000 = 0 then (
+  if !tcounter mod 1000 = 0 then
     let tcur = int_of_float (Unix.gettimeofday () -. !tstart) in
-    tcur > !tlimit)
+    tcur > !tlimit
   else false
 
-let check_time () = if !tlimit != 0 && has_timeout () then raise TimeLimitReached
+let check_time () =
+  if !tlimit != 0 && has_timeout () then raise TimeLimitReached
 
 let candidate_op_filter = function Omove -> false | _ -> true
 let is_sr_candidate = function SR (_, _) -> true | _ -> false
-
 let is_constant_reg r = Option.is_some (Hashtbl.find_opt constants r)
 
 let is_trapping_cand = function
@@ -132,7 +137,7 @@ let default_predicate_value = function
 
 (** Is the predicate requiring a forward analysis? *)
 let is_fwd_predicate = function
-  | P_nds | P_xds | P_nisol | P_xisol -> false
+  | P_nds | P_xds | P_nisol | P_xisol | P_ncrit | P_xcrit -> false
   | _ -> true
 
 (* TODO not used
@@ -165,6 +170,8 @@ let mk_def_df_predicates () =
     xins = None;
     nrep = None;
     xrep = None;
+    ncrit = None;
+    xcrit = None;
   }
 
 (* TODO not used
@@ -209,6 +216,8 @@ let get_predicate_cand cand = function
   | P_xins -> get_some @@ cand.state.xins
   | P_nrep -> get_some @@ cand.state.nrep
   | P_xrep -> get_some @@ cand.state.xrep
+  | P_ncrit -> get_some @@ cand.state.ncrit
+  | P_xcrit -> get_some @@ cand.state.xcrit
 
 let set_predicate_cand cand bv = function
   | P_tp -> cand.state.tp <- Some bv
@@ -231,12 +240,13 @@ let set_predicate_cand cand bv = function
   | P_xins -> cand.state.xins <- Some bv
   | P_nrep -> cand.state.nrep <- Some bv
   | P_xrep -> cand.state.xrep <- Some bv
+  | P_ncrit -> cand.state.ncrit <- Some bv
+  | P_xcrit -> cand.state.xcrit <- Some bv
 
 (** Debugging functions*)
 
-let log_lvl = 0
+let log_lvl = 2
 let save_stats = false
-
 let stat_nb_cand_notrap = ref 0
 let stat_nb_cand_trap = ref 0
 let stat_nb_n_insert_notrap = ref 0
@@ -278,7 +288,9 @@ let stat_entry_ckind is_entry ckind is_insert =
   else stat_incr stat_nb_x_replace_trap
 
 let fprint_stats_header oc () =
-  fprintf oc "nb_notrap, nb_trap, nb_ni_nt, nb_xi_nt, nb_ni_t, nb_xi_t, nb_nr_nt, nb_xr_nt, nb_nr_t, nb_xr_t, etime\n"
+  fprintf oc
+    "nb_notrap, nb_trap, nb_ni_nt, nb_xi_nt, nb_ni_t, nb_xi_t, nb_nr_nt, \
+     nb_xr_nt, nb_nr_t, nb_xr_t, etime\n"
 
 let fprint_stats oc () =
   fprintf oc "%d, %d, %d, %d, %d, %d, %d, %d, %d, %d, %f\n" !stat_nb_cand_notrap
@@ -330,6 +342,12 @@ let print_ckind pp = function
   | CMop (_, _, _) -> fprintf pp "CMop"
   | CMload (_, _, _, _) -> fprintf pp "CMload"
 
+let rec print_lrid_consts pp = function
+  | (r, isc) :: lrid ->
+      if isc then fprintf pp "%d " (p2i r);
+      print_lrid_consts pp lrid
+  | [] -> ()
+
 let print_cand pp (ckind, cand) =
   match ckind with
   | CMop (trap, op, args) ->
@@ -338,65 +356,67 @@ let print_cand pp (ckind, cand) =
         (print_operation PrintRTL.reg)
         (op, args) print_ordiset cand.lhs_s cand.memdep
   | CMload (trap, chk, addr, args) ->
-      fprintf pp "[%a of (%a, %s, %a)] (n=[%a], memdep=%b) / " print_ckind
-        ckind PrintAST.print_trapping_mode trap
+      fprintf pp "[%a of (%a, %s, %a)] (n=[%a], memdep=%b) / " print_ckind ckind
+        PrintAST.print_trapping_mode trap
         (PrintAST.name_of_chunk chk)
         (PrintOp.print_addressing PrintRTL.reg)
         (addr, args) print_ordiset cand.lhs_s cand.memdep
-  | _ -> failwith "print_cand: not supported yet"
+  | SR (op, lrid) ->
+      let args = List.map fst lrid in
+      fprintf pp "[%a of (%a)] (consts=[%a], n=[%a]) / " print_ckind ckind
+        (print_operation PrintRTL.reg)
+        (op, args) print_lrid_consts lrid print_ordiset cand.lhs_s
 
-(* TODO
 let print_predicates wl blk2id =
-  if !debug_flag then
+  if log_lvl >= 2 then
     Hashtbl.iter
       (fun ckind cand ->
+        let sr_cand = is_sr_candidate ckind in
         eprintf "%a\n" print_cand (ckind, cand);
-        if !is_SR && is_sr_candidate ckind then
-          eprintf
-            "\n\
-             [DsafeCM;EarliestCM;InsertCM;DsafeSR;EarliestSR;InsertSR;Injured;Update;InsUpd;Critical;CritIns;SubstCrit;InsertR1;Delay;Latest;Isolated;InsertR2;Delete;Accumulating;AccumTerm]\n"
-        else
-          eprintf
-            "\n\
-             index;LP_tp;LP_ncomp;LP_xcomp;LP_nds;LP_xds;LP_nus;LP_xus;PCM_nearl;PCM_xearl;PG_ndelay;PG_xdelay;PG_nlat;PG_xlat;PG_nisol;PG_xisol;PCM_nins;PCM_xins;PG_nrep;PG_xrep\n";
+        eprintf
+          "\n\
+           index;P_tp;P_inj;P_ncomp;P_xcomp;P_nds;P_xds;P_nus;P_xus;P_nearl;P_xearl;P_ndelay;P_xdelay;P_nlat;P_xlat;P_nisol;P_xisol;P_nins;P_xins;P_nrep;P_xrep;P_ncrit;P_xcrit\n";
         OrdIS.iter
           (fun n ->
             let index = pget (i2p n) blk2id in
-            let tp = Bitv.get (get_predicate_cand cand LP_tp) index
-            and ncomp = Bitv.get (get_predicate_cand cand LP_ncomp) index
-            and xcomp = Bitv.get (get_predicate_cand cand LP_xcomp) index
-            and nds = Bitv.get (get_predicate_cand cand LP_nds) index
-            and xds = Bitv.get (get_predicate_cand cand LP_xds) index
-            and nus = Bitv.get (get_predicate_cand cand LP_nus) index
-            and xus = Bitv.get (get_predicate_cand cand LP_xus) index
-            and nearl = Bitv.get (get_predicate_cand cand PCM_nearl) index
-            and xearl = Bitv.get (get_predicate_cand cand PCM_xearl) index
-            and ndelay = Bitv.get (get_predicate_cand cand PG_ndelay) index
-            and xdelay = Bitv.get (get_predicate_cand cand PG_xdelay) index
-            and nlat = Bitv.get (get_predicate_cand cand PG_nlat) index
-            and xlat = Bitv.get (get_predicate_cand cand PG_xlat) index
-            and nisol = Bitv.get (get_predicate_cand cand PG_nisol) index
-            and xisol = Bitv.get (get_predicate_cand cand PG_xisol) index
-            and nins = Bitv.get (get_predicate_cand cand PCM_nins) index
-            and xins = Bitv.get (get_predicate_cand cand PCM_xins) index
-            and nrep = Bitv.get (get_predicate_cand cand PG_nrep) index
-            and xrep =
-              Bitv.get (get_predicate_cand cand PG_xrep) index
+            let tp = Bitv.get (get_predicate_cand cand P_tp) index
+            and inj =
+              if sr_cand then Bitv.get (get_predicate_cand cand P_inj) index
+              else false
+            and ncomp = Bitv.get (get_predicate_cand cand P_ncomp) index
+            and xcomp = Bitv.get (get_predicate_cand cand P_xcomp) index
+            and nds = Bitv.get (get_predicate_cand cand P_nds) index
+            and xds = Bitv.get (get_predicate_cand cand P_xds) index
+            and nus = Bitv.get (get_predicate_cand cand P_nus) index
+            and xus = Bitv.get (get_predicate_cand cand P_xus) index
+            and nearl = Bitv.get (get_predicate_cand cand P_nearl) index
+            and xearl = Bitv.get (get_predicate_cand cand P_xearl) index
+            and ndelay = Bitv.get (get_predicate_cand cand P_ndelay) index
+            and xdelay = Bitv.get (get_predicate_cand cand P_xdelay) index
+            and nlat = Bitv.get (get_predicate_cand cand P_nlat) index
+            and xlat = Bitv.get (get_predicate_cand cand P_xlat) index
+            and nisol = Bitv.get (get_predicate_cand cand P_nisol) index
+            and xisol = Bitv.get (get_predicate_cand cand P_xisol) index
+            and nins = Bitv.get (get_predicate_cand cand P_nins) index
+            and xins = Bitv.get (get_predicate_cand cand P_xins) index
+            and nrep = Bitv.get (get_predicate_cand cand P_nrep) index
+            and xrep = Bitv.get (get_predicate_cand cand P_xrep) index
+            and ncrit =
+              if sr_cand then Bitv.get (get_predicate_cand cand P_ncrit) index
+              else false
+            and xcrit =
+              if sr_cand then Bitv.get (get_predicate_cand cand P_xcrit) index
+              else false
             in
             eprintf
-              "%d;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b\n"
-              n tp ncomp xcomp nds xds nus xus
-              nearl xearl ndelay xdelay nlat xlat
-              nisol xisol nins xins nrep xrep)
+              "%d;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b\n"
+              n tp inj ncomp xcomp nds xds nus xus nearl xearl ndelay xdelay
+              nlat xlat nisol xisol nins xins nrep xrep ncrit xcrit)
           wl)
       candidates
-*)
 
-(* TODO not used
-   let print_constants () =
-     if !debug_flag then
-       Hashtbl.iter (fun dst _ -> debug "Constant dst=%d \n" (p2i dst)) constants
-*)
+let print_constants () =
+  Hashtbl.iter (fun dst _ -> eprintf "Constant dst=%d\n" (p2i dst)) constants
 
 let print_candidates () =
   if !debug_flag then
