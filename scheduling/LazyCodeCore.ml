@@ -39,6 +39,10 @@ type lct_predicates = {
   mutable xrep : Bitv.t option;
   mutable ncrit : Bitv.t option;
   mutable xcrit : Bitv.t option;
+  mutable ncrins : Bitv.t option;
+  mutable xcrins : Bitv.t option;
+  mutable nscrit : Bitv.t option;
+  mutable xscrit : Bitv.t option;
 }
 (** Each candidate for CM/SR have a list of bitvector predicates *)
 
@@ -65,6 +69,10 @@ type lct_predicate_t =
   | P_xrep
   | P_ncrit
   | P_xcrit
+  | P_ncrins
+  | P_xcrins
+  | P_nscrit
+  | P_xscrit
 
 type cand_kind =
   | SR of operation * rid list
@@ -172,6 +180,10 @@ let mk_def_df_predicates () =
     xrep = None;
     ncrit = None;
     xcrit = None;
+    ncrins = None;
+    xcrins = None;
+    nscrit = None;
+    xscrit = None;
   }
 
 (* TODO not used
@@ -195,29 +207,39 @@ let mk_cand pc _memdep =
 let is_cand_node pc cand = Option.is_some (OrdIS.find_opt pc cand.lhs_s)
 
 (** Read and write a selected predicate in [cand] *)
-let get_predicate_cand cand = function
-  | P_tp -> get_some @@ cand.state.tp
-  | P_ncomp -> get_some @@ cand.state.ncomp
-  | P_xcomp -> get_some @@ cand.state.xcomp
-  | P_inj -> get_some @@ cand.state.inj
-  | P_nds -> get_some @@ cand.state.nds
-  | P_xds -> get_some @@ cand.state.xds
-  | P_nus -> get_some @@ cand.state.nus
-  | P_xus -> get_some @@ cand.state.xus
-  | P_nearl -> get_some @@ cand.state.nearl
-  | P_xearl -> get_some @@ cand.state.xearl
-  | P_ndelay -> get_some @@ cand.state.ndelay
-  | P_xdelay -> get_some @@ cand.state.xdelay
-  | P_nlat -> get_some @@ cand.state.nlat
-  | P_xlat -> get_some @@ cand.state.xlat
-  | P_nisol -> get_some @@ cand.state.nisol
-  | P_xisol -> get_some @@ cand.state.xisol
-  | P_nins -> get_some @@ cand.state.nins
-  | P_xins -> get_some @@ cand.state.xins
-  | P_nrep -> get_some @@ cand.state.nrep
-  | P_xrep -> get_some @@ cand.state.xrep
-  | P_ncrit -> get_some @@ cand.state.ncrit
-  | P_xcrit -> get_some @@ cand.state.xcrit
+let get_predicate_cand cand pred =
+  get_some @@
+  match pred with
+  | P_tp -> cand.state.tp
+  | P_ncomp -> cand.state.ncomp
+  | P_xcomp -> cand.state.xcomp
+  | P_inj -> cand.state.inj
+  | P_nds -> cand.state.nds
+  | P_xds -> cand.state.xds
+  | P_nus -> cand.state.nus
+  | P_xus -> cand.state.xus
+  | P_nearl -> cand.state.nearl
+  | P_xearl -> cand.state.xearl
+  | P_ndelay -> cand.state.ndelay
+  | P_xdelay -> cand.state.xdelay
+  | P_nlat -> cand.state.nlat
+  | P_xlat -> cand.state.xlat
+  | P_nisol -> cand.state.nisol
+  | P_xisol -> cand.state.xisol
+  | P_nins -> cand.state.nins
+  | P_xins -> cand.state.xins
+  | P_nrep -> cand.state.nrep
+  | P_xrep -> cand.state.xrep
+  | P_ncrit -> cand.state.ncrit
+  | P_xcrit -> cand.state.xcrit
+  | P_ncrins -> cand.state.ncrins
+  | P_xcrins -> cand.state.xcrins
+  | P_nscrit -> cand.state.nscrit
+  | P_xscrit -> cand.state.xscrit
+
+let get_predicate_value cand bitvi pred =
+  let bv_pred = get_predicate_cand cand pred in
+  Bitv.get bv_pred bitvi
 
 let set_predicate_cand cand bv = function
   | P_tp -> cand.state.tp <- Some bv
@@ -242,6 +264,13 @@ let set_predicate_cand cand bv = function
   | P_xrep -> cand.state.xrep <- Some bv
   | P_ncrit -> cand.state.ncrit <- Some bv
   | P_xcrit -> cand.state.xcrit <- Some bv
+  | P_ncrins -> cand.state.ncrins <- Some bv
+  | P_xcrins -> cand.state.xcrins <- Some bv
+  | P_nscrit -> cand.state.nscrit <- Some bv
+  | P_xscrit -> cand.state.xscrit <- Some bv
+
+let set_predicate_value cand bitvi pred b =
+  Bitv.set (get_predicate_cand cand pred) bitvi b
 
 (** Debugging functions*)
 
@@ -375,43 +404,55 @@ let print_predicates wl blk2id =
         eprintf "%a\n" print_cand (ckind, cand);
         eprintf
           "\n\
-           index;P_tp;P_inj;P_ncomp;P_xcomp;P_nds;P_xds;P_nus;P_xus;P_nearl;P_xearl;P_ndelay;P_xdelay;P_nlat;P_xlat;P_nisol;P_xisol;P_nins;P_xins;P_nrep;P_xrep;P_ncrit;P_xcrit\n";
+           index;P_tp;P_inj;P_ncomp;P_xcomp;P_nds;P_xds;P_nus;P_xus;P_nearl;P_xearl;P_ndelay;P_xdelay;P_nlat;P_xlat;P_nisol;P_xisol;P_nins;P_xins;P_nrep;P_xrep;P_ncrit;P_xcrit;P_ncrins;P_xcrins;P_nscrit;P_xscrit\n";
         OrdIS.iter
           (fun n ->
             let index = pget (i2p n) blk2id in
-            let tp = Bitv.get (get_predicate_cand cand P_tp) index
+            let tp = get_predicate_value cand index P_tp
             and inj =
-              if sr_cand then Bitv.get (get_predicate_cand cand P_inj) index
+              if sr_cand then get_predicate_value cand index P_inj
               else false
-            and ncomp = Bitv.get (get_predicate_cand cand P_ncomp) index
-            and xcomp = Bitv.get (get_predicate_cand cand P_xcomp) index
-            and nds = Bitv.get (get_predicate_cand cand P_nds) index
-            and xds = Bitv.get (get_predicate_cand cand P_xds) index
-            and nus = Bitv.get (get_predicate_cand cand P_nus) index
-            and xus = Bitv.get (get_predicate_cand cand P_xus) index
-            and nearl = Bitv.get (get_predicate_cand cand P_nearl) index
-            and xearl = Bitv.get (get_predicate_cand cand P_xearl) index
-            and ndelay = Bitv.get (get_predicate_cand cand P_ndelay) index
-            and xdelay = Bitv.get (get_predicate_cand cand P_xdelay) index
-            and nlat = Bitv.get (get_predicate_cand cand P_nlat) index
-            and xlat = Bitv.get (get_predicate_cand cand P_xlat) index
-            and nisol = Bitv.get (get_predicate_cand cand P_nisol) index
-            and xisol = Bitv.get (get_predicate_cand cand P_xisol) index
-            and nins = Bitv.get (get_predicate_cand cand P_nins) index
-            and xins = Bitv.get (get_predicate_cand cand P_xins) index
-            and nrep = Bitv.get (get_predicate_cand cand P_nrep) index
-            and xrep = Bitv.get (get_predicate_cand cand P_xrep) index
+            and ncomp = get_predicate_value cand index P_ncomp
+            and xcomp = get_predicate_value cand index P_xcomp
+            and nds = get_predicate_value cand index P_nds
+            and xds = get_predicate_value cand index P_xds
+            and nus = get_predicate_value cand index P_nus
+            and xus = get_predicate_value cand index P_xus
+            and nearl = get_predicate_value cand index P_nearl
+            and xearl = get_predicate_value cand index P_xearl
+            and ndelay = get_predicate_value cand index P_ndelay
+            and xdelay = get_predicate_value cand index P_xdelay
+            and nlat = get_predicate_value cand index P_nlat
+            and xlat = get_predicate_value cand index P_xlat
+            and nisol = get_predicate_value cand index P_nisol
+            and xisol = get_predicate_value cand index P_xisol
+            and nins = get_predicate_value cand index P_nins
+            and xins = get_predicate_value cand index P_xins
+            and nrep = get_predicate_value cand index P_nrep
+            and xrep = get_predicate_value cand index P_xrep
             and ncrit =
-              if sr_cand then Bitv.get (get_predicate_cand cand P_ncrit) index
+              if sr_cand then get_predicate_value cand index P_ncrit
               else false
             and xcrit =
-              if sr_cand then Bitv.get (get_predicate_cand cand P_xcrit) index
+              if sr_cand then get_predicate_value cand index P_xcrit
+              else false
+            and ncrins =
+              if sr_cand then get_predicate_value cand index P_ncrins
+              else false
+            and xcrins =
+              if sr_cand then get_predicate_value cand index P_xcrins
+              else false
+            and nscrit =
+              if sr_cand then get_predicate_value cand index P_nscrit
+              else false
+            and xscrit =
+              if sr_cand then get_predicate_value cand index P_xscrit
               else false
             in
             eprintf
-              "%d;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b\n"
+              "%d;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b\n"
               n tp inj ncomp xcomp nds xds nus xus nearl xearl ndelay xdelay
-              nlat xlat nisol xisol nins xins nrep xrep ncrit xcrit)
+              nlat xlat nisol xisol nins xins nrep xrep ncrit xcrit ncrins xcrins nscrit xscrit)
           wl)
       candidates
 
