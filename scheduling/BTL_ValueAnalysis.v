@@ -925,6 +925,7 @@ Proof.
     destruct MATCH_ISTEP as (ae' & am' & IN' & EM' & MM').
     unfold In_tree in IN'.
     pose proof (iblock_istep_romatch bc ge sp0 (entry ib) rm rs m rs' m' (Some fin) RO ISTEP) as RO'.
+    Check sound_succ_state.
     inversion FINAL.
     all: try assert (match fin with
               | Bbuiltin _ _ _ _ => False
