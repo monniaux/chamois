@@ -896,13 +896,28 @@ Proof.
   econstructor; eauto.
 Qed.
 
+Lemma propagate_to_final: forall ib fin ae am rm ae' am' x
+    (MID : match_tree      
+          (fun l : VA.t' * option final => l = (VA.State ae' am', Some fin))
+          (transfer_iblock rm (entry ib) ae am))
+    (END : In x (transfer_final rm fin ae' am')),
+    In x (flat_transfer_block rm ib ae am).
+Proof.
+  intros.
+  unfold flat_transfer_block.
+  rewrite In_binary_tree_flatten_outcomes.
+  unfold transfer_block.
+  apply apply_match_tree with (P := (fun l : VA.t' * option final => l = (VA.State ae' am', Some fin))).
+  intros.
+  subst. exact END.
+  assumption.
+Qed.
+
 Theorem sound_step_base:
   forall st t st', BTL.step ge st t st' -> sound_state_base st -> sound_state_base st'.
 Proof.
   induction 1; intro SOUND; inv SOUND.
   - rename s into st'.
-    admit.
-    (*
     rename t into trace.
     destruct STEP as (rs' & m' & fin & ISTEP & FINAL).
     pose proof (transfer_iblock_correct bc ge GE sp0 SP (entry ib) rm ae am rs m rs' m' (Some fin) EM MM RO ISTEP) as MATCH_ISTEP.
@@ -910,24 +925,24 @@ Proof.
     destruct MATCH_ISTEP as (ae' & am' & IN' & EM' & MM').
     unfold In_tree in IN'.
     pose proof (iblock_istep_romatch bc ge sp0 (entry ib) rm rs m rs' m' (Some fin) RO ISTEP) as RO'.
-    inv FINAL.
-    + (* Bgoto *)
-      assert (match (Bgoto  with
+    inversion FINAL.
+    all: try assert (match fin with
               | Bbuiltin _ _ _ _ => False
-              | _ => True
-              end) as NOBUILTIN by admit.
-  destruct (transfer_final_nobuiltin_correct fin stack f rm ae' am' e' m' tr pc' e'' m'' EM' MM' RO' FINAL NOBUILTIN) as (ae'' & am'' & IN'' & EM'' & AM'').
-  exists ae''. exists am''.
-  rewrite In_binary_tree_flatten_outcomes.
-  apply apply_match_tree with (P := fun l => l = (VA.State ae' am', Some fin)).
-  { intros x EQx.
-    subst.
-    cbn. assumption.
-  }
-  unfold In_tree in *.
-  rewrite <- match_tree_iff_exists.
-  assumption.*)
-      
+                     | _ => True
+                     end) as NOBUILTIN by (subst fin; trivial).
+    + (* goto *)
+      subst st'; destruct (transfer_final_nobuiltin_correct bc ge sp0 fin stack f rm ae' am' rs' m' trace _ rs' m' EM' MM' RO' FINAL NOBUILTIN) as (ae'' & am'' & IN'' & EM'' & AM'').
+      apply propagate_to_final with (ib := ib) (ae := ae) (am := am) in IN''.
+      2: assumption.
+      destruct (analyze_succ bc rs' m' f pc ae am ib _ ae'' am'' rm AN PC IN'' EM''  AM'') as (zae & zam & ZAN & ZEM & ZAM).
+      econstructor; eauto.
+      admit.
+
+    + admit.
+    + admit.
+    + admit.
+    + admit.
+    + admit.
 
   - (* internal call *)
     exploit (ValueAnalysis.allocate_stack ge); eauto.
