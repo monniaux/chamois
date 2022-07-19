@@ -60,11 +60,11 @@ Fixpoint apply_at_leaves {A B : Type} (f : A -> binary_tree B)
     binary_tree_split (apply_at_leaves f l) (apply_at_leaves f r)
   end.
 
-Fixpoint match_tree {A : Type} (f : A -> Prop) (tr : binary_tree A) :=
+Fixpoint match_tree {A : Type} (P : A -> Prop) (tr : binary_tree A) :=
   match tr with
-  | binary_tree_leaf l => f l
+  | binary_tree_leaf l => P l
   | binary_tree_split l r =>
-      match_tree f l \/ match_tree f r
+      match_tree P l \/ match_tree P r
   end.
 
 Definition outcome :=  (VA.t * (option final))%type.
@@ -229,29 +229,12 @@ Proof.
   tauto.
 Qed.
 
-Fixpoint binary_tree_exists { T : Type} (P : T -> Prop)
-         (t : binary_tree T) :=
-  match t with
-  | binary_tree_leaf l => P l
-  | binary_tree_split l r =>
-      binary_tree_exists P l \/ binary_tree_exists P r
-  end.
-
-Lemma match_tree_iff_exists { T : Type} (P : T -> Prop)
-      (t : binary_tree T) :
-  match_tree P t <->
-    binary_tree_exists P t.
-Proof.
-  induction t; cbn; tauto.
-Qed.
-
-
-Lemma apply_binary_tree_exists:
+Lemma apply_match_tree:
   forall {A B : Type} (P : A -> Prop) (Q : B -> Prop) (f : A -> binary_tree B)
-         (MAP : forall x, P x -> binary_tree_exists Q (f x))
+         (MAP : forall x, P x -> match_tree Q (f x))
          tr
-         (EX : binary_tree_exists P tr),
-    binary_tree_exists Q (apply_at_leaves f tr).
+         (EX : match_tree P tr),
+    match_tree Q (apply_at_leaves f tr).
 Proof.
   induction tr; cbn; intros; intuition.
 Qed.
@@ -262,7 +245,7 @@ Lemma In_binary_tree_flatten_outcomes_rec :
          (already : list T)
          (x : T),
       In x (flatten_outcomes_rec t already) <->
-         binary_tree_exists (In x) t \/ In x already.
+         match_tree (In x) t \/ In x already.
 Proof.
   induction t; cbn; intros.
   { apply In_rev_append. }
@@ -280,7 +263,7 @@ Lemma In_binary_tree_flatten_outcomes :
          (t : binary_tree (list T))
          (x : T),
       In x (flatten_outcomes t) <->
-         binary_tree_exists (In x) t.
+         match_tree (In x) t.
 Proof.
   intros.
   unfold flatten_outcomes.
@@ -681,13 +664,12 @@ Proof.
   destruct (transfer_final_nobuiltin_correct fin stack f rm ae' am' e' m' tr pc' e'' m'' EM' MM' RO' FINAL NOBUILTIN) as (ae'' & am'' & IN'' & EM'' & AM'').
   exists ae''. exists am''.
   rewrite In_binary_tree_flatten_outcomes.
-  apply apply_binary_tree_exists with (P := fun l => l = (VA.State ae' am', Some fin)).
+  apply apply_match_tree with (P := fun l => l = (VA.State ae' am', Some fin)).
   { intros x EQx.
     subst.
     cbn. assumption.
   }
   unfold In_tree in *.
-  rewrite <- match_tree_iff_exists.
   assumption.
 Admitted.
 End LOCAL.
@@ -920,6 +902,33 @@ Proof.
   induction 1; intro SOUND; inv SOUND.
   - rename s into st'.
     admit.
+    (*
+    rename t into trace.
+    destruct STEP as (rs' & m' & fin & ISTEP & FINAL).
+    pose proof (transfer_iblock_correct bc ge GE sp0 SP (entry ib) rm ae am rs m rs' m' (Some fin) EM MM RO ISTEP) as MATCH_ISTEP.
+    rewrite match_outcomes_iff_exists in MATCH_ISTEP.
+    destruct MATCH_ISTEP as (ae' & am' & IN' & EM' & MM').
+    unfold In_tree in IN'.
+    pose proof (iblock_istep_romatch bc ge sp0 (entry ib) rm rs m rs' m' (Some fin) RO ISTEP) as RO'.
+    inv FINAL.
+    + (* Bgoto *)
+      assert (match (Bgoto  with
+              | Bbuiltin _ _ _ _ => False
+              | _ => True
+              end) as NOBUILTIN by admit.
+  destruct (transfer_final_nobuiltin_correct fin stack f rm ae' am' e' m' tr pc' e'' m'' EM' MM' RO' FINAL NOBUILTIN) as (ae'' & am'' & IN'' & EM'' & AM'').
+  exists ae''. exists am''.
+  rewrite In_binary_tree_flatten_outcomes.
+  apply apply_match_tree with (P := fun l => l = (VA.State ae' am', Some fin)).
+  { intros x EQx.
+    subst.
+    cbn. assumption.
+  }
+  unfold In_tree in *.
+  rewrite <- match_tree_iff_exists.
+  assumption.*)
+      
+
   - (* internal call *)
     exploit (ValueAnalysis.allocate_stack ge); eauto.
     intros (bc' & A & B & C & D & E & F & G).
