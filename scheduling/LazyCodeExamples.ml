@@ -19,17 +19,17 @@ open! Integers
 *)
 let example_sr =
   let ex = ref PTree.empty in
-  let ib1 = mk_ibinfo (Bseq (Bop (Ointconst (Z.of_sint 10), [], i2p 4, def_iinfo()),
+  let ib1 = mk_ibinfo (Bseq (Bop (Olongconst (Z.of_sint 10), [], i2p 4, def_iinfo()),
                              BF (Bgoto (i2p 2), def_iinfo()))) (def_binfo()) in
   let ib2 = mk_ibinfo (Bseq (Bcond (Ccompimm (Cgt, Z.of_sint 0), [ i2p 1 ], BF (Bgoto (i2p 5), def_iinfo()), Bnop None, def_iinfo()),
                              BF (Bgoto (i2p 3), def_iinfo()))) (def_binfo()) in
   let ib3 = mk_ibinfo (Bseq (Bnop (Some (def_iinfo())),
                              BF (Bgoto (i2p 2), def_iinfo()))) (def_binfo()) in
-  let ib4 = mk_ibinfo (Bseq (Bop (Oaddimm (Z.of_sint 1), [ i2p 3 ], i2p 3, def_iinfo()),
+  let ib4 = mk_ibinfo (Bseq (Bop (Oaddlimm (Z.of_sint 1), [ i2p 3 ], i2p 3, def_iinfo()),
                              BF (Bgoto (i2p 7), def_iinfo()))) (def_binfo()) in
   let ib5 = mk_ibinfo (Bseq (Bnop (Some (def_iinfo())),
                              BF (Bgoto (i2p 8), def_iinfo()))) (def_binfo()) in
-  let ib6 = mk_ibinfo (Bseq (Bop (Oaddimm (Z.of_sint 5), [ i2p 3 ], i2p 3, def_iinfo()),
+  let ib6 = mk_ibinfo (Bseq (Bop (Oaddlimm (Z.of_sint 5), [ i2p 3 ], i2p 3, def_iinfo()),
                               BF (Bgoto (i2p 9), def_iinfo()))) (def_binfo()) in
   let ib7 = mk_ibinfo (Bseq (Bnop (Some (def_iinfo())),
                              BF (Bgoto (i2p 11), def_iinfo()))) (def_binfo()) in
@@ -41,27 +41,27 @@ let example_sr =
                               BF (Bgoto (i2p 4), def_iinfo()))) (def_binfo()) in
   let ib11 = mk_ibinfo (Bseq (Bcond (Ccompimm (Cgt, Z.of_sint 7), [ i2p 2 ], BF (Bgoto (i2p 23), def_iinfo()), Bnop None, def_iinfo()),
                               BF (Bgoto (i2p 14), def_iinfo()))) (def_binfo()) in
-  let ib12 = mk_ibinfo (Bseq (Bop (Oaddimm (Z.of_sint 2), [ i2p 3 ], i2p 3, def_iinfo()),
+  let ib12 = mk_ibinfo (Bseq (Bop (Oaddlimm (Z.of_sint 2), [ i2p 3 ], i2p 3, def_iinfo()),
                               BF (Bgoto (i2p 6), def_iinfo()))) (def_binfo()) in
-  let ib13 = mk_ibinfo (Bseq (Bop (Omul, [ i2p 3; i2p 4 ], i2p 1, def_iinfo()),
+  let ib13 = mk_ibinfo (Bseq (Bop (Omull, [ i2p 3; i2p 4 ], i2p 1, def_iinfo()),
                         Bseq (Bcond (Ccompimm (Clt, Z.of_sint 100), [ i2p 1 ], BF (Bgoto (i2p 16), def_iinfo()), Bnop None, def_iinfo()),
                               BF (Bgoto (i2p 17), def_iinfo())))) (def_binfo()) in
-  let ib14 = mk_ibinfo (Bseq (Bop (Omul, [ i2p 3; i2p 4 ], i2p 2, def_iinfo()),
+  let ib14 = mk_ibinfo (Bseq (Bop (Omull, [ i2p 3; i2p 4 ], i2p 2, def_iinfo()),
                               BF (Bgoto (i2p 17), def_iinfo()))) (def_binfo()) in
-  let ib15 = mk_ibinfo (Bseq (Bop (Oaddimm (Z.of_sint 1), [ i2p 3 ], i2p 3, def_iinfo()),
+  let ib15 = mk_ibinfo (Bseq (Bop (Oaddlimm (Z.of_sint 1), [ i2p 3 ], i2p 3, def_iinfo()),
                               BF (Bgoto (i2p 12), def_iinfo()))) (def_binfo()) in
-  let ib16 = mk_ibinfo (Bseq (Bop (Odiv, [ i2p 5; i2p 6 ], i2p 3, def_iinfo()),
+  let ib16 = mk_ibinfo (Bseq (Bop (Odivl, [ i2p 5; i2p 6 ], i2p 3, def_iinfo()),
                               BF (Bgoto (i2p 10), def_iinfo()))) (def_binfo()) in
-  let ib17 = mk_ibinfo (Bseq (Bop (Omul, [ i2p 5; i2p 6 ], i2p 5, def_iinfo()),
+  let ib17 = mk_ibinfo (Bseq (Bop (Omull, [ i2p 5; i2p 6 ], i2p 5, def_iinfo()),
                         Bseq (Bcond (Ccompimm (Ceq, Z.of_sint 50), [ i2p 2 ], BF (Bgoto (i2p 18), def_iinfo()), Bnop None, def_iinfo()),
                               BF (Bgoto (i2p 24), def_iinfo())))) (def_binfo()) in
-  let ib18 = mk_ibinfo (Bseq (Bop (Oaddimm (Z.of_sint 3), [ i2p 3 ], i2p 3, def_iinfo()),
+  let ib18 = mk_ibinfo (Bseq (Bop (Oaddlimm (Z.of_sint 3), [ i2p 3 ], i2p 3, def_iinfo()),
                               BF (Bgoto (i2p 4), def_iinfo()))) (def_binfo()) in
-  let ib19 = mk_ibinfo (Bseq (Bop (Omul, [ i2p 5; i2p 6 ], i2p 3, def_iinfo()),
+  let ib19 = mk_ibinfo (Bseq (Bop (Omull, [ i2p 5; i2p 6 ], i2p 3, def_iinfo()),
                               BF (Bgoto (i2p 20), def_iinfo()))) (def_binfo()) in
   let ib20 = mk_ibinfo (Bseq (Bnop (Some (def_iinfo())),
                               BF (Bgoto (i2p 21), def_iinfo()))) (def_binfo()) in
-  let ib21 = mk_ibinfo (Bseq (Bop (Omul, [ i2p 3; i2p 4 ], i2p 7, def_iinfo()),
+  let ib21 = mk_ibinfo (Bseq (Bop (Omull, [ i2p 3; i2p 4 ], i2p 7, def_iinfo()),
                               BF (Bgoto (i2p 22), def_iinfo()))) (def_binfo()) in
   let ib22 = mk_ibinfo (BF (Breturn None, def_iinfo())) (def_binfo()) in
   let ib23 = mk_ibinfo (Bseq (Bnop (Some (def_iinfo())),

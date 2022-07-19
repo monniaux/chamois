@@ -17,14 +17,16 @@ open PrepassSchedulingOracleDeps
 
 let is_constant_op op =
   match op with
-  | Ointconst _ | Olongconst _ -> true
-  | Ofloatconst _ | Osingleconst _ -> false (* TODO Support this later! *)
+  | Ointconst _ -> false (* TODO for now we only focus on long *)
+  | Olongconst _ -> true
   | _ -> false
 
 let is_injuring_op op args cargs =
   match op with
-  | Oaddimm _ | Oaddlimm _ -> List.exists (P.( = ) (List.hd args)) cargs
-  | Oadd | Oaddl ->
+  | Oaddimm _ -> false (* TODO *)
+  | Oadd -> false (* TODO *)
+  | Oaddlimm _ -> List.exists (P.( = ) (List.hd args)) cargs
+  | Oaddl ->
       let a1 = List.nth args 0 and a2 = List.nth args 1 in
       let is_c1 = is_constant_reg a1 and is_c2 = is_constant_reg a2 in
       if (not is_c1) && not is_c2 then false
@@ -36,7 +38,8 @@ let is_injuring_op op args cargs =
 let is_sr_candidate_op op args =
   if !is_SR then
     match (op, args) with
-    | Omul, [ a1; a2 ] | Omull, [ a1; a2 ] ->
+    | Omul, [ a1; a2 ] -> None (* TODO *)
+    | Omull, [ a1; a2 ] ->
         let is_c1 = is_constant_reg a1 and is_c2 = is_constant_reg a2 in
         if is_c1 || is_c2 then Some [ (a1, is_c1); (a2, is_c2) ] else None
     | _ -> None
@@ -851,7 +854,7 @@ let build_inst_from_ckind vaux = function
   | CMop (_, op, args) -> Bop (op, args, vaux, def_iinfo ())
   | CMload (trap, chk, addr, args) ->
       Bload (trap, chk, addr, args, vaux, def_iinfo ())
-  | _ -> failwith "TODO: not yet supported"
+  | SR (op, lrid) -> Bop (op, List.map fst lrid, vaux, def_iinfo ())
 
 (** Applies code motion using the information in [insert_pred] and
  [replace_pred] *)
@@ -938,50 +941,51 @@ let build_invariants btl entry card blk2id id2blk =
   let gm = ref PTree.empty in
   Hashtbl.iter
     (fun ckind cand ->
-      llog 2 "invariants for candidate ";
-      if log_lvl >= 2 then eprintf "%a\n" print_cand (ckind, cand);
-      llog 2 "\n";
-      match cand.vaux with
-      | Some vaux ->
-          let ninsert = get_predicate_cand cand P_ninsert
-          and nreplace = get_predicate_cand cand P_nreplace
-          (*and ncomp = get_predicate_cand cand P_ncomp*)
-          and nisolated = get_predicate_cand cand P_nisolated
-          and ndelayed = get_predicate_cand cand P_ndelayed
-          (*and nusafe = get_predicate_cand cand P_nusafe*)
-          and vlive = liveness_pred_for_vaux btl card vaux blk2id in
-          let n_not_delayed_nor_isolated =
-            Bitv.bw_and (Bitv.bw_not nisolated) (Bitv.bw_not ndelayed)
-          (*and x_not_delayed_nor_isolated =*)
-          (*Bitv.bw_and (Bitv.bw_not xisolated) (Bitv.bw_not xdelayed)*)
-          and n_replace_and_not_insert =
-            Bitv.bw_and nreplace (Bitv.bw_not ninsert)
-            (*and x_replace_and_not_insert =*)
-            (*Bitv.bw_and xreplace (Bitv.bw_not xinsert)*)
-          in
-          let preserv_pts_op =
-            (*Bitv.bw_or*)
-            Bitv.bw_or n_replace_and_not_insert n_not_delayed_nor_isolated
-            (*(Bitv.bw_or x_replace_and_not_insert x_not_delayed_nor_isolated)*)
-          in
-          let preserv_pts =
-            if is_trapping_cand ckind then Bitv.bw_and vlive preserv_pts_op
-              (*Bitv.bw_and preservation_points (Bitv.bw_or ncomp nusafe)*)
-            else preserv_pts_op
-          in
-          Bitv.iteri_true
-            (fun i ->
-              let blk_target = IM.find i id2blk in
-              if not (P.( = ) blk_target entry) then
-                let lir =
-                  List.map
-                    (fun arg -> mk_ir true arg)
-                    (extract_candidate_args ckind)
-                in
-                let iv = Iop (build_candidate_rsv ckind, lir) in
-                gm := add_aseq_in_gm blk_target !gm vaux iv Gluing)
-            preserv_pts
-      | None -> ())
+      if not (is_sr_candidate ckind) then (
+        llog 2 "invariants for candidate ";
+        if log_lvl >= 2 then eprintf "%a\n" print_cand (ckind, cand);
+        llog 2 "\n";
+        match cand.vaux with
+        | Some vaux ->
+            let ninsert = get_predicate_cand cand P_ninsert
+            and nreplace = get_predicate_cand cand P_nreplace
+            (*and ncomp = get_predicate_cand cand P_ncomp*)
+            and nisolated = get_predicate_cand cand P_nisolated
+            and ndelayed = get_predicate_cand cand P_ndelayed
+            (*and nusafe = get_predicate_cand cand P_nusafe*)
+            and vlive = liveness_pred_for_vaux btl card vaux blk2id in
+            let n_not_delayed_nor_isolated =
+              Bitv.bw_and (Bitv.bw_not nisolated) (Bitv.bw_not ndelayed)
+            (*and x_not_delayed_nor_isolated =*)
+            (*Bitv.bw_and (Bitv.bw_not xisolated) (Bitv.bw_not xdelayed)*)
+            and n_replace_and_not_insert =
+              Bitv.bw_and nreplace (Bitv.bw_not ninsert)
+              (*and x_replace_and_not_insert =*)
+              (*Bitv.bw_and xreplace (Bitv.bw_not xinsert)*)
+            in
+            let preserv_pts_op =
+              (*Bitv.bw_or*)
+              Bitv.bw_or n_replace_and_not_insert n_not_delayed_nor_isolated
+              (*(Bitv.bw_or x_replace_and_not_insert x_not_delayed_nor_isolated)*)
+            in
+            let preserv_pts =
+              if is_trapping_cand ckind then Bitv.bw_and vlive preserv_pts_op
+                (*Bitv.bw_and preservation_points (Bitv.bw_or ncomp nusafe)*)
+              else preserv_pts_op
+            in
+            Bitv.iteri_true
+              (fun i ->
+                let blk_target = IM.find i id2blk in
+                if not (P.( = ) blk_target entry) then
+                  let lir =
+                    List.map
+                      (fun arg -> mk_ir true arg)
+                      (extract_candidate_args ckind)
+                  in
+                  let iv = Iop (build_candidate_rsv ckind, lir) in
+                  gm := add_aseq_in_gm blk_target !gm vaux iv Gluing)
+              preserv_pts
+        | None -> ()))
     candidates;
   !gm
 
