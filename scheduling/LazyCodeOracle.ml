@@ -553,7 +553,40 @@ let set_lcm_targets cand nins_bv xins_bv nrep_bv xrep_bv =
   set_predicate_cand cand nrep_bv P_nrep;
   set_predicate_cand cand xrep_bv P_xrep
 
+let find_substcrit_targets btl blk2id id2blk cand =
+  let nins_bv = get_predicate_cand cand P_nins
+  and xins_bv = get_predicate_cand cand P_xins
+  and ncrit_bv = get_predicate_cand cand P_ncrit
+  and xcrit_bv = get_predicate_cand cand P_xcrit
+  and nscrit_bv = get_predicate_cand cand P_nscrit
+  and xscrit_bv = get_predicate_cand cand P_xscrit in
+  let rec find_substcrit_targets_rec pc =
+    let ibf = pget pc btl in
+    let succs_list = ibf.binfo.successors in
+    List.iter (fun succ ->
+      let succi = pget succ blk2id in
+      if (not (Bitv.get ncrit_bv succi)) && Bitv.get nscrit_bv succi then
+        Bitv.set nins_bv succi true
+      else if (not (Bitv.get xcrit_bv succi)) && Bitv.get xscrit_bv succi then
+        Bitv.set xins_bv succi true
+      else find_substcrit_targets_rec succ
+    ) succs_list in
+  let find_substcrit_targets_gen ins_bv ins_crit_bv =
+    Bitv.iteri_true (fun bitvi ->
+        Bitv.set ins_bv bitvi false;
+        let pc = IM.find bitvi id2blk in
+        find_substcrit_targets_rec pc) ins_crit_bv in
+  let nins_ncrit_bv = Bitv.bw_and nins_bv ncrit_bv in
+  let xins_xcrit_bv = Bitv.bw_and xins_bv xcrit_bv in
+  if not (Bitv.all_zeros nins_ncrit_bv) then
+    find_substcrit_targets_gen nins_bv nins_ncrit_bv;
+  if not (Bitv.all_zeros xins_xcrit_bv) then
+    find_substcrit_targets_gen xins_bv xins_xcrit_bv;
+  set_predicate_cand cand nins_bv P_nins;
+  set_predicate_cand cand xins_bv P_xins
+
 let compute_lcm_targets_notrap cand =
+  llog 2 "compute_lcm_targets_notrap\n";
   let nlat_bv = get_predicate_cand cand P_nlat
   and xlat_bv = get_predicate_cand cand P_xlat
   and nisol_bv = get_predicate_cand cand P_nisol
@@ -699,14 +732,18 @@ let dataflow_analysis btl entry blk2id id2blk wl card =
        set_predicates_array cand critical_preds critical_sols);
 
       if not (is_trapping_cand ckind) then compute_lcm_targets_notrap cand
-      else compute_lcm_targets_trap btl entry blk2id card cand;
+      else (
+        assert (not sr_cand);
+        compute_lcm_targets_trap btl entry blk2id card cand);
       if sr_cand then (
         compute_critical_insertion cand;
         let substcrit_preds = [| P_nscrit; P_xscrit |] in
         let substcrit_sols =
           round_robin btl substcrit_tf wl blk2id card substcrit_preds cand
         in
-        set_predicates_array cand substcrit_preds substcrit_sols)
+        set_predicates_array cand substcrit_preds substcrit_sols;
+        find_substcrit_targets btl blk2id id2blk cand
+      )
   )
     candidates
 
