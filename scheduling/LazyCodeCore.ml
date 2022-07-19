@@ -17,66 +17,66 @@ type rid = P.t * bool
  NB: not used for now but might be useful when upgrading to SR... *)
 
 type lct_predicates = {
-  mutable tp : Bitv.t option;
+  mutable transp : Bitv.t option;
   mutable ncomp : Bitv.t option;
   mutable xcomp : Bitv.t option;
-  mutable inj : Bitv.t option;
-  mutable nupd : Bitv.t option;
-  mutable xupd : Bitv.t option;
-  mutable nds : Bitv.t option;
-  mutable xds : Bitv.t option;
-  mutable nus : Bitv.t option;
-  mutable xus : Bitv.t option;
-  mutable nearl : Bitv.t option;
-  mutable xearl : Bitv.t option;
-  mutable ndelay : Bitv.t option;
-  mutable xdelay : Bitv.t option;
-  mutable nlat : Bitv.t option;
-  mutable xlat : Bitv.t option;
-  mutable nisol : Bitv.t option;
-  mutable xisol : Bitv.t option;
-  mutable nins : Bitv.t option;
-  mutable xins : Bitv.t option;
-  mutable nrep : Bitv.t option;
-  mutable xrep : Bitv.t option;
-  mutable ncrit : Bitv.t option;
-  mutable xcrit : Bitv.t option;
-  mutable ncrins : Bitv.t option;
-  mutable xcrins : Bitv.t option;
-  mutable nscrit : Bitv.t option;
-  mutable xscrit : Bitv.t option;
+  mutable injured : Bitv.t option;
+  mutable nupdate : Bitv.t option;
+  mutable xupdate : Bitv.t option;
+  mutable ndsafe : Bitv.t option;
+  mutable xdsafe : Bitv.t option;
+  mutable nusafe : Bitv.t option;
+  mutable xusafe : Bitv.t option;
+  mutable nearliest : Bitv.t option;
+  mutable xearliest : Bitv.t option;
+  mutable ndelayed : Bitv.t option;
+  mutable xdelayed : Bitv.t option;
+  mutable nlatest : Bitv.t option;
+  mutable xlatest : Bitv.t option;
+  mutable nisolated : Bitv.t option;
+  mutable xisolated : Bitv.t option;
+  mutable ninsert : Bitv.t option;
+  mutable xinsert : Bitv.t option;
+  mutable nreplace : Bitv.t option;
+  mutable xreplace : Bitv.t option;
+  mutable ncritical : Bitv.t option;
+  mutable xcritical : Bitv.t option;
+  mutable ncritinsert : Bitv.t option;
+  mutable xcritinsert : Bitv.t option;
+  mutable nsubstcrit : Bitv.t option;
+  mutable xsubstcrit : Bitv.t option;
 }
 (** Each candidate for CM/SR have a list of bitvector predicates *)
 
 type lct_predicate_t =
-  | P_tp
+  | P_transp
   | P_ncomp
   | P_xcomp
-  | P_inj
-  | P_nupd
-  | P_xupd
-  | P_nds
-  | P_xds
-  | P_nus
-  | P_xus
-  | P_nearl
-  | P_xearl
-  | P_ndelay
-  | P_xdelay
-  | P_nlat
-  | P_xlat
-  | P_nisol
-  | P_xisol
-  | P_nins
-  | P_xins
-  | P_nrep
-  | P_xrep
-  | P_ncrit
-  | P_xcrit
-  | P_ncrins
-  | P_xcrins
-  | P_nscrit
-  | P_xscrit
+  | P_injured
+  | P_nupdate
+  | P_xupdate
+  | P_ndsafe
+  | P_xdsafe
+  | P_nusafe
+  | P_xusafe
+  | P_nearliest
+  | P_xearliest
+  | P_ndelayed
+  | P_xdelayed
+  | P_nlatest
+  | P_xlatest
+  | P_nisolated
+  | P_xisolated
+  | P_ninsert
+  | P_xinsert
+  | P_nreplace
+  | P_xreplace
+  | P_ncritical
+  | P_xcritical
+  | P_ncritinsert
+  | P_xcritinsert
+  | P_nsubstcrit
+  | P_xsubstcrit
 
 type cand_kind =
   | SR of operation * rid list
@@ -142,14 +142,14 @@ let is_trapping_cand = function
 
 (** Default predicate value *)
 let default_predicate_value = function
-  | P_ncomp | P_xcomp | P_inj | P_nearl | P_xearl | P_nlat | P_xlat | P_nins
-  | P_xins | P_nrep | P_xrep ->
+  | P_ncomp | P_xcomp | P_injured | P_nearliest | P_xearliest | P_nlatest | P_xlatest | P_ninsert
+  | P_xinsert | P_nreplace | P_xreplace ->
       false
   | _ -> true
 
 (** Is the predicate requiring a forward analysis? *)
 let is_fwd_predicate = function
-  | P_nds | P_xds | P_nisol | P_xisol | P_ncrit | P_xcrit | P_nupd | P_xupd -> false
+  | P_ndsafe | P_xdsafe | P_nisolated | P_xisolated | P_ncritical | P_xcritical | P_nupdate | P_xupdate -> false
   | _ -> true
 
 (* TODO not used
@@ -162,40 +162,35 @@ let is_fwd_predicate = function
 (** At the beginning, every predicate option is set to None *)
 let mk_def_df_predicates () =
   {
-    tp = None;
+    transp = None;
     ncomp = None;
     xcomp = None;
-    inj = None;
-    nupd = None;
-    xupd = None;
-    nds = None;
-    xds = None;
-    nus = None;
-    xus = None;
-    nearl = None;
-    xearl = None;
-    ndelay = None;
-    xdelay = None;
-    nlat = None;
-    xlat = None;
-    nisol = None;
-    xisol = None;
-    nins = None;
-    xins = None;
-    nrep = None;
-    xrep = None;
-    ncrit = None;
-    xcrit = None;
-    ncrins = None;
-    xcrins = None;
-    nscrit = None;
-    xscrit = None;
+    injured = None;
+    nupdate = None;
+    xupdate = None;
+    ndsafe = None;
+    xdsafe = None;
+    nusafe = None;
+    xusafe = None;
+    nearliest = None;
+    xearliest = None;
+    ndelayed = None;
+    xdelayed = None;
+    nlatest = None;
+    xlatest = None;
+    nisolated = None;
+    xisolated = None;
+    ninsert = None;
+    xinsert = None;
+    nreplace = None;
+    xreplace = None;
+    ncritical = None;
+    xcritical = None;
+    ncritinsert = None;
+    xcritinsert = None;
+    nsubstcrit = None;
+    xsubstcrit = None;
   }
-
-(* TODO not used
-   let mk_extd_bb_predicates card =
-     { entries = Bitv.create card false; exits = Bitv.create card false }
-*)
 
 (** Initialize a new candidate appearing at node [pc] with default predicate
  values *)
@@ -216,68 +211,68 @@ let is_cand_node pc cand = Option.is_some (OrdIS.find_opt pc cand.lhs_s)
 let get_predicate_cand cand pred =
   get_some @@
   match pred with
-  | P_tp -> cand.state.tp
+  | P_transp -> cand.state.transp
   | P_ncomp -> cand.state.ncomp
   | P_xcomp -> cand.state.xcomp
-  | P_inj -> cand.state.inj
-  | P_nupd -> cand.state.nupd
-  | P_xupd -> cand.state.xupd
-  | P_nds -> cand.state.nds
-  | P_xds -> cand.state.xds
-  | P_nus -> cand.state.nus
-  | P_xus -> cand.state.xus
-  | P_nearl -> cand.state.nearl
-  | P_xearl -> cand.state.xearl
-  | P_ndelay -> cand.state.ndelay
-  | P_xdelay -> cand.state.xdelay
-  | P_nlat -> cand.state.nlat
-  | P_xlat -> cand.state.xlat
-  | P_nisol -> cand.state.nisol
-  | P_xisol -> cand.state.xisol
-  | P_nins -> cand.state.nins
-  | P_xins -> cand.state.xins
-  | P_nrep -> cand.state.nrep
-  | P_xrep -> cand.state.xrep
-  | P_ncrit -> cand.state.ncrit
-  | P_xcrit -> cand.state.xcrit
-  | P_ncrins -> cand.state.ncrins
-  | P_xcrins -> cand.state.xcrins
-  | P_nscrit -> cand.state.nscrit
-  | P_xscrit -> cand.state.xscrit
+  | P_injured -> cand.state.injured
+  | P_nupdate -> cand.state.nupdate
+  | P_xupdate -> cand.state.xupdate
+  | P_ndsafe -> cand.state.ndsafe
+  | P_xdsafe -> cand.state.xdsafe
+  | P_nusafe -> cand.state.nusafe
+  | P_xusafe -> cand.state.xusafe
+  | P_nearliest -> cand.state.nearliest
+  | P_xearliest -> cand.state.xearliest
+  | P_ndelayed -> cand.state.ndelayed
+  | P_xdelayed -> cand.state.xdelayed
+  | P_nlatest -> cand.state.nlatest
+  | P_xlatest -> cand.state.xlatest
+  | P_nisolated -> cand.state.nisolated
+  | P_xisolated -> cand.state.xisolated
+  | P_ninsert -> cand.state.ninsert
+  | P_xinsert -> cand.state.xinsert
+  | P_nreplace -> cand.state.nreplace
+  | P_xreplace -> cand.state.xreplace
+  | P_ncritical -> cand.state.ncritical
+  | P_xcritical -> cand.state.xcritical
+  | P_ncritinsert -> cand.state.ncritinsert
+  | P_xcritinsert -> cand.state.xcritinsert
+  | P_nsubstcrit -> cand.state.nsubstcrit
+  | P_xsubstcrit -> cand.state.xsubstcrit
 
 let get_predicate_value cand bitvi pred =
   let bv_pred = get_predicate_cand cand pred in
   Bitv.get bv_pred bitvi
 
 let set_predicate_cand cand bv = function
-  | P_tp -> cand.state.tp <- Some bv
+  | P_transp -> cand.state.transp <- Some bv
   | P_ncomp -> cand.state.ncomp <- Some bv
   | P_xcomp -> cand.state.xcomp <- Some bv
-  | P_inj -> cand.state.inj <- Some bv
-  | P_nupd -> cand.state.nupd <- Some bv
-  | P_xupd -> cand.state.xupd <- Some bv
-  | P_nds -> cand.state.nds <- Some bv
-  | P_xds -> cand.state.xds <- Some bv
-  | P_nus -> cand.state.nus <- Some bv
-  | P_xus -> cand.state.xus <- Some bv
-  | P_nearl -> cand.state.nearl <- Some bv
-  | P_xearl -> cand.state.xearl <- Some bv
-  | P_ndelay -> cand.state.ndelay <- Some bv
-  | P_xdelay -> cand.state.xdelay <- Some bv
-  | P_nlat -> cand.state.nlat <- Some bv
-  | P_xlat -> cand.state.xlat <- Some bv
-  | P_nisol -> cand.state.nisol <- Some bv
-  | P_xisol -> cand.state.xisol <- Some bv
-  | P_nins -> cand.state.nins <- Some bv
-  | P_xins -> cand.state.xins <- Some bv
-  | P_nrep -> cand.state.nrep <- Some bv
-  | P_xrep -> cand.state.xrep <- Some bv
-  | P_ncrit -> cand.state.ncrit <- Some bv
-  | P_xcrit -> cand.state.xcrit <- Some bv
-  | P_ncrins -> cand.state.ncrins <- Some bv
-  | P_xcrins -> cand.state.xcrins <- Some bv
-  | P_nscrit -> cand.state.nscrit <- Some bv
-  | P_xscrit -> cand.state.xscrit <- Some bv
+  | P_injured -> cand.state.injured <- Some bv
+  | P_nupdate -> cand.state.nupdate <- Some bv
+  | P_xupdate -> cand.state.xupdate <- Some bv
+  | P_ndsafe -> cand.state.ndsafe <- Some bv
+  | P_xdsafe -> cand.state.xdsafe <- Some bv
+  | P_nusafe -> cand.state.nusafe <- Some bv
+  | P_xusafe -> cand.state.xusafe <- Some bv
+  | P_nearliest -> cand.state.nearliest <- Some bv
+  | P_xearliest -> cand.state.xearliest <- Some bv
+  | P_ndelayed -> cand.state.ndelayed <- Some bv
+  | P_xdelayed -> cand.state.xdelayed <- Some bv
+  | P_nlatest -> cand.state.nlatest <- Some bv
+  | P_xlatest -> cand.state.xlatest <- Some bv
+  | P_nisolated -> cand.state.nisolated <- Some bv
+  | P_xisolated -> cand.state.xisolated <- Some bv
+  | P_ninsert -> cand.state.ninsert <- Some bv
+  | P_xinsert -> cand.state.xinsert <- Some bv
+  | P_nreplace -> cand.state.nreplace <- Some bv
+  | P_xreplace -> cand.state.xreplace <- Some bv
+  | P_ncritical -> cand.state.ncritical <- Some bv
+  | P_xcritical -> cand.state.xcritical <- Some bv
+  | P_ncritinsert -> cand.state.ncritinsert <- Some bv
+  | P_xcritinsert -> cand.state.xcritinsert <- Some bv
+  | P_nsubstcrit -> cand.state.nsubstcrit <- Some bv
+  | P_xsubstcrit -> cand.state.xsubstcrit <- Some bv
 
 let set_predicate_value cand bitvi pred b =
   Bitv.set (get_predicate_cand cand pred) bitvi b
@@ -414,61 +409,61 @@ let print_predicates wl blk2id =
         eprintf "%a\n" print_cand (ckind, cand);
         eprintf
           "\n\
-           index;P_tp;P_inj;P_nupd;P_xupd;P_ncomp;P_xcomp;P_nds;P_xds;P_nus;P_xus;P_nearl;P_xearl;P_ndelay;P_xdelay;P_nlat;P_xlat;P_nisol;P_xisol;P_nins;P_xins;P_nrep;P_xrep;P_ncrit;P_xcrit;P_ncrins;P_xcrins;P_nscrit;P_xscrit\n";
+           index;P_transp;P_injured;P_nupdate;P_xupdate;P_ncomp;P_xcomp;P_ndsafe;P_xdsafe;P_nusafe;P_xusafe;P_nearliest;P_xearliest;P_ndelayed;P_xdelayed;P_nlatest;P_xlatest;P_nisolated;P_xisolated;P_ninsert;P_xinsert;P_nreplace;P_xreplace;P_ncritical;P_xcritical;P_ncritinsert;P_xcritinsert;P_nsubstcrit;P_xsubstcrit\n";
         OrdIS.iter
           (fun n ->
             let index = pget (i2p n) blk2id in
-            let tp = get_predicate_value cand index P_tp
-            and inj =
-              if sr_cand then get_predicate_value cand index P_inj
+            let transp = get_predicate_value cand index P_transp
+            and injured =
+              if sr_cand then get_predicate_value cand index P_injured
               else false
-            and nupd =
-              if sr_cand then get_predicate_value cand index P_nupd
+            and nupdate =
+              if sr_cand then get_predicate_value cand index P_nupdate
               else false
-            and xupd =
-              if sr_cand then get_predicate_value cand index P_xupd
+            and xupdate =
+              if sr_cand then get_predicate_value cand index P_xupdate
               else false
             and ncomp = get_predicate_value cand index P_ncomp
             and xcomp = get_predicate_value cand index P_xcomp
-            and nds = get_predicate_value cand index P_nds
-            and xds = get_predicate_value cand index P_xds
-            and nus = get_predicate_value cand index P_nus
-            and xus = get_predicate_value cand index P_xus
-            and nearl = get_predicate_value cand index P_nearl
-            and xearl = get_predicate_value cand index P_xearl
-            and ndelay = get_predicate_value cand index P_ndelay
-            and xdelay = get_predicate_value cand index P_xdelay
-            and nlat = get_predicate_value cand index P_nlat
-            and xlat = get_predicate_value cand index P_xlat
-            and nisol = get_predicate_value cand index P_nisol
-            and xisol = get_predicate_value cand index P_xisol
-            and nins = get_predicate_value cand index P_nins
-            and xins = get_predicate_value cand index P_xins
-            and nrep = get_predicate_value cand index P_nrep
-            and xrep = get_predicate_value cand index P_xrep
-            and ncrit =
-              if sr_cand then get_predicate_value cand index P_ncrit
+            and ndsafe = get_predicate_value cand index P_ndsafe
+            and xdsafe = get_predicate_value cand index P_xdsafe
+            and nusafe = get_predicate_value cand index P_nusafe
+            and xusafe = get_predicate_value cand index P_xusafe
+            and nearliest = get_predicate_value cand index P_nearliest
+            and xearliest = get_predicate_value cand index P_xearliest
+            and ndelayed = get_predicate_value cand index P_ndelayed
+            and xdelayed = get_predicate_value cand index P_xdelayed
+            and nlatest = get_predicate_value cand index P_nlatest
+            and xlatest = get_predicate_value cand index P_xlatest
+            and nisolated = get_predicate_value cand index P_nisolated
+            and xisolated = get_predicate_value cand index P_xisolated
+            and ninsert = get_predicate_value cand index P_ninsert
+            and xinsert = get_predicate_value cand index P_xinsert
+            and nreplace = get_predicate_value cand index P_nreplace
+            and xreplace = get_predicate_value cand index P_xreplace
+            and ncritical =
+              if sr_cand then get_predicate_value cand index P_ncritical
               else false
-            and xcrit =
-              if sr_cand then get_predicate_value cand index P_xcrit
+            and xcritical =
+              if sr_cand then get_predicate_value cand index P_xcritical
               else false
-            and ncrins =
-              if sr_cand then get_predicate_value cand index P_ncrins
+            and ncritinsert =
+              if sr_cand then get_predicate_value cand index P_ncritinsert
               else false
-            and xcrins =
-              if sr_cand then get_predicate_value cand index P_xcrins
+            and xcritinsert =
+              if sr_cand then get_predicate_value cand index P_xcritinsert
               else false
-            and nscrit =
-              if sr_cand then get_predicate_value cand index P_nscrit
+            and nsubstcrit =
+              if sr_cand then get_predicate_value cand index P_nsubstcrit
               else false
-            and xscrit =
-              if sr_cand then get_predicate_value cand index P_xscrit
+            and xsubstcrit =
+              if sr_cand then get_predicate_value cand index P_xsubstcrit
               else false
             in
             eprintf
               "%d;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b\n"
-              n tp inj nupd xupd ncomp xcomp nds xds nus xus nearl xearl ndelay xdelay
-              nlat xlat nisol xisol nins xins nrep xrep ncrit xcrit ncrins xcrins nscrit xscrit)
+              n transp injured nupdate xupdate ncomp xcomp ndsafe xdsafe nusafe xusafe nearliest xearliest ndelayed xdelayed
+              nlatest xlatest nisolated xisolated ninsert xinsert nreplace xreplace ncritical xcritical ncritinsert xcritinsert nsubstcrit xsubstcrit)
           wl)
       candidates
 
@@ -480,13 +475,3 @@ let print_candidates () =
     Hashtbl.iter
       (fun ckind cand -> eprintf "%a\n" print_cand (ckind, cand))
       candidates
-
-(* TODO not used
-   let print_extd_blocks_predicates ebb_predicates =
-     if !debug_flag then (
-       debug "Entries are [";
-       Bitv.iteri_true (fun i -> debug "%d; " (i + 1)) ebb_predicates.entries;
-       debug "]\nExits are [";
-       Bitv.iteri_true (fun i -> debug "%d; " (i + 1)) ebb_predicates.exits;
-       debug "]\n")
-*)
