@@ -967,7 +967,25 @@ Proof.
 
     + admit.
     + admit.
-    + admit.
+    + inv H1.
+      exploit (ValueAnalysis.anonymize_stack ge); eauto.
+      intros (bc' & A & B & C & D & E & F & G).
+      apply sound_call_state with bc'; auto.
+      { erewrite Mem.nextblock_free by eauto.
+        apply sound_stack_new_bound with stk.
+        apply sound_stack_exten with bc.
+        eapply sound_stack_free; eauto.
+        {
+          apply sound_stack_istep with (ib := entry ib) (fin := Some (Btailcall (funsig fd) ros args)) (ae := ae) (am := am) (rs := rs) (m := m) (rs' := rs'); auto.
+        }
+        intros. apply C. apply Plt_ne; auto.
+        apply Plt_Ple. eapply mmatch_below; eauto. congruence.
+      }
+      intros. exploit list_in_map_inv; eauto. intros (r & P & Q). subst v.
+      { apply D with (areg ae' r). auto with va. }
+      { eapply romatch_free; eauto. }
+      eapply mmatch_free; eauto.
+
     + admit.
     + subst st'; destruct (transfer_final_nobuiltin_correct bc ge sp0 fin stack f rm ae' am' rs' m' trace _ rs' m' EM' MM' RO' FINAL NOBUILTIN) as (ae'' & am'' & IN'' & EM'' & AM'').
       apply propagate_to_final with (ib := ib) (ae := ae) (am := am) in IN''.
