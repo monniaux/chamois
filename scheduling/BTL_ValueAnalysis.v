@@ -778,22 +778,17 @@ Proof.
   intros. eapply sound_stack_ext; eauto. intros. rewrite <- H0; auto.
 Qed.
 
-Lemma sound_stack_storev:
-  forall chunk m addr v m' bc aaddr stk bound,
-  Mem.storev chunk m addr v = Some m' ->
-  vmatch bc addr aaddr ->
-  sound_stack bc stk m bound ->
-  sound_stack bc stk m' bound.
+Lemma match_not_invalid:
+  forall bc b ofs x,
+    (vmatch bc (Vptr b ofs) x) -> bc b <> BCinvalid.
 Proof.
-  intros. apply sound_stack_inv with m; auto.
-  destruct addr; simpl in H; try discriminate.
-  assert (A: pmatch bc b i Ptop).
-  { inv H0; eapply pmatch_top'; eauto. }
+  intros.
+  assert (A: pmatch bc b ofs Ptop).
+  { inv H; eapply pmatch_top'; eauto. }
   inv A.
-  intros. eapply Mem.loadbytes_store_other; eauto. left; congruence.
-Qed.
+  assumption.
+Qed.  
 
-(*
 Lemma sound_stack_store:
   forall chunk m b ofs v m' (bc : block_classification) stk bound
     (BC : (bc b) <> BCinvalid)
@@ -808,7 +803,19 @@ Proof.
   left.
   congruence.
 Qed.
- *)
+
+Lemma sound_stack_storev:
+  forall chunk m addr v m' bc aaddr stk bound,
+  Mem.storev chunk m addr v = Some m' ->
+  vmatch bc addr aaddr ->
+  sound_stack bc stk m bound ->
+  sound_stack bc stk m' bound.
+Proof.
+  intros. destruct addr; simpl in H; try discriminate.
+  eapply sound_stack_store.
+  { eapply match_not_invalid. exact H0. }
+  exact H. assumption.
+Qed.
 
 Lemma sound_stack_storebytes:
   forall m b ofs bytes m' bc aaddr stk bound,
@@ -924,6 +931,7 @@ Proof.
   subst. exact END.
   assumption.
 Qed.
+       
 
 Theorem sound_step_base:
   forall st t st', BTL.step ge st t st' -> sound_state_base st -> sound_state_base st'.
@@ -1161,7 +1169,30 @@ Proof.
             { eapply vnormalize_cast; eauto. eapply vmatch_top; eauto. }
             
         ++ (* volatile store *)
-          admit.
+          inv H0. inv H. inv H5. inv H6.
+          exploit (ValueAnalysis.abuiltin_arg_sound ge).
+          exact EM'. exact RO'. exact MM'. assumption. exact SP. exact H4.
+          intro MATCH_v.
+          exploit (ValueAnalysis.abuiltin_arg_sound ge).
+          exact EM'. exact RO'. exact MM'. assumption. exact SP. exact H3.
+          intro MATCH_addr.
+
+          inv H1.
+          ** (* true volatile access *)
+            eapply sound_succ_state with (bc := bc); eauto.
+            { apply ValueAnalysis.set_builtin_res_sound; auto. constructor. }
+            apply mmatch_lub_l; auto.
+            {  eapply sound_stack_istep with (m := m) (rs := rs); eauto. }        
+          ** (* normal memory access *)
+            eapply sound_succ_state with (bc := bc); eauto.
+            { apply ValueAnalysis.set_builtin_res_sound; auto. constructor. }
+            { apply mmatch_lub_r.
+              eapply storev_sound; eauto. auto. }
+            { eapply romatch_store; eauto. }
+            eapply sound_stack_store; eauto.
+            { eapply match_not_invalid. exact MATCH_v. }
+            {  eapply sound_stack_istep with (m := m) (rs := rs); eauto. }
+            
         ++ (* malloc *)
           inv H0.
           eapply sound_succ_state with (bc := bc3); eauto.
