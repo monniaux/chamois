@@ -1177,15 +1177,29 @@ Proof.
             (* THERE *)
         ++ admit.
     ++ admit.
+    ++ admit.
+    ++ admit.
     ++ (* annot *)
-      admit.
-    ++ (* annot val *)
-      admit.
-    ++ (* debug *)
+      Show.
       inv H0.
       eapply sound_succ_state; eauto; cycle 1.
       { eapply sound_stack_istep with (m := m) (rs := rs); eauto. }
       apply ValueAnalysis.set_builtin_res_sound; auto. constructor.
+    ++ (* annot_val *)
+      admit.
+    ++ (* inline_asm *)
+      admit.
+    ++ (* debug *)
+      admit.
+    ++ (* profiling *)
+      admit.
+      
+    + (* jumptable *)
+      subst st'; destruct (transfer_final_nobuiltin_correct bc ge sp0 fin stack f rm ae' am' rs' m' trace _ rs' m' EM' MM' RO' FINAL NOBUILTIN) as (ae'' & am'' & IN'' & EM'' & AM'').
+      apply propagate_to_final with (ib := ib) (ae := ae) (am := am) in IN''.
+      2: assumption.
+      eapply sound_succ_state; eauto.
+      apply sound_stack_istep with (ib := entry ib) (fin := Some fin) (ae := ae) (am := am) (rs := rs) (m := m) (rs' := rs'); auto.
 
   - (* internal call *)
     exploit (ValueAnalysis.allocate_stack ge); eauto.
