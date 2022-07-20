@@ -1095,7 +1095,6 @@ Proof.
           rewrite C; auto with ordered_type.
           exact AA.
         }
-        (* THERE *)
       * (* public builtin call *)
         exploit (ValueAnalysis.anonymize_stack ge); eauto.
         intros (bc1 & A & B & C & D & E & F & G).
@@ -1156,7 +1155,7 @@ Proof.
              exact AA.
            }
         ++ (* volatile load *)
-          inv H0. destruct args as [ | arg] eqn:EQ_ARG; subst aargs; inv ARGS.
+          inv H0. destruct args as [ | addr l]; subst aargs; inv ARGS.
           destruct l; cycle 1.
           { cbn in H6. inv H6. }
           clear H6.
@@ -1176,41 +1175,17 @@ Proof.
             { apply vmatch_lub_l. auto. }
             { eapply vnormalize_cast; eauto. eapply vmatch_top; eauto. }
             (* THERE *)
-+ (* volatile store *)
-  inv H0; auto. inv H3; auto. inv H4; auto. inv H1.
-  exploit (abuiltin_arg_sound ge). eauto. eauto. eauto. eauto. eauto. eexact H0. intros VM1.
-  exploit (abuiltin_arg_sound ge). eauto. eauto. eauto. eauto. eauto. eexact H2. intros VM2.
-  inv H9.
-  * (* true volatile access *)
-    eapply sound_succ_state; eauto. simpl; auto.
-    apply set_builtin_res_sound; auto. constructor.
-    apply mmatch_lub_l; auto.
-  * (* normal memory access *)
-    eapply sound_succ_state; eauto. simpl; auto.
-    apply set_builtin_res_sound; auto. constructor.
-    apply mmatch_lub_r. eapply storev_sound; eauto. auto.
-    eapply romatch_store; eauto.
-    eapply sound_stack_storev; eauto. simpl; eauto.
-+ (* memcpy *)
-  inv H0; auto. inv H3; auto. inv H4; auto. inv H1.
-  exploit (abuiltin_arg_sound ge). eauto. eauto. eauto. eauto. eauto. eexact H0. intros VM1.
-  exploit (abuiltin_arg_sound ge). eauto. eauto. eauto. eauto. eauto. eexact H2. intros VM2.
-  eapply sound_succ_state; eauto. simpl; auto.
-  apply set_builtin_res_sound; auto. constructor.
-  eapply storebytes_sound; eauto.
-  apply match_aptr_of_aval; auto.
-  eapply Mem.loadbytes_length; eauto.
-  intros. eapply loadbytes_sound; eauto. apply match_aptr_of_aval; auto.
-  eapply romatch_storebytes; eauto.
-  eapply sound_stack_storebytes; eauto.
-+ (* annot *)
-  inv H1. eapply sound_succ_state; eauto. simpl; auto. apply set_builtin_res_sound; auto. constructor.
-+ (* annot val *)
-  inv H0; auto. inv H3; auto. inv H1.
-  eapply sound_succ_state; eauto. simpl; auto.
-  apply set_builtin_res_sound; auto. eapply abuiltin_arg_sound; eauto.
-+ (* debug *)
-  inv H1. eapply sound_succ_state; eauto. simpl; auto. apply set_builtin_res_sound; auto. constructor.
+        ++ admit.
+    ++ admit.
+    ++ (* annot *)
+      admit.
+    ++ (* annot val *)
+      admit.
+    ++ (* debug *)
+      inv H0.
+      eapply sound_succ_state; eauto; cycle 1.
+      { eapply sound_stack_istep with (m := m) (rs := rs); eauto. }
+      apply ValueAnalysis.set_builtin_res_sound; auto. constructor.
 
   - (* internal call *)
     exploit (ValueAnalysis.allocate_stack ge); eauto.
