@@ -1544,3 +1544,101 @@ Proof.
       eapply ematch_ge; eauto. apply ematch_update. auto. auto.
 Qed.
 End SOUNDNESS.
+
+Section INITIAL2.
+Variable prog: program.
+
+Let ge := Genv.globalenv prog.
+
+Lemma romem_for_consistent_2:
+  forall (cunit : program), linkorder cunit prog -> ValueAnalysis.romem_consistent (prog_defmap prog) (romem_for cunit).
+Proof.
+  intros; red; intros.
+  exploit (ValueAnalysis.romem_for_consistent cunit); eauto. intros (v & DM & RO & VO & DEFN & AB).
+  destruct (prog_defmap_linkorder _ _ _ _ H DM) as (gd & P & Q).
+  assert (gd = Gvar v).
+  { inv Q. inv H2. simpl in *. f_equal. f_equal.
+    destruct info1, info2; auto.
+    inv H3; auto; discriminate. }
+  subst gd. exists v; auto.
+Qed.
+  
+Theorem initial_mem_matches:
+  forall m
+  (INIT : Genv.init_mem prog = Some m),
+  exists bc,
+     genv_match bc ge
+  /\ bc_below bc (Mem.nextblock m)
+  /\ ValueAnalysis.bc_nostack bc
+  /\ (forall cunit, linkorder cunit prog -> romatch bc m (romem_for cunit))
+  /\ (forall b, Mem.valid_block m b -> bc b <> BCinvalid).
+Proof.
+  intros.
+  exploit ValueAnalysis.initial_block_classification; eauto. intros (bc & GE & BELOW & NOSTACK & INV & VALID).
+  exists bc; ValueAnalysis.splitall; auto.
+  intros.
+  assert (A: ValueAnalysis.initial_mem_match bc m ge).
+  { eapply (ValueAnalysis.alloc_globals_match prog bc GE) with (m := Mem.empty); auto.
+    red. unfold Genv.find_symbol; simpl; intros.
+    rewrite ValueAnalysis.genv_find_empty in H1.
+    discriminate.
+  }
+  assert (B: ValueAnalysis.romem_consistent (prog_defmap prog) (romem_for cunit)) by (apply romem_for_consistent_2; auto).
+  red; intros.
+  exploit B; eauto. intros (v & DM & RO & NVOL & DEFN & EQ).
+  rewrite Genv.find_def_symbol in DM. destruct DM as (b1 & FS & FD).
+  rewrite <- Genv.find_var_info_iff in FD.
+  assert (b1 = b).
+  { rewrite INV with (b:=b) in FS by auto.
+    congruence.
+  }
+  subst b1.
+  split. subst ab. apply ValueAnalysis.store_init_data_list_summary. constructor.
+  split. subst ab. eapply A; eauto.
+  exploit Genv.init_mem_characterization; eauto.
+  intros (P & Q & R).
+  intros; red; intros. exploit Q; eauto. intros [U V].
+  unfold Genv.perm_globvar in V; rewrite RO, NVOL in V. inv V.
+Qed.
+
+Inductive sound_state: state -> Prop :=
+  | sound_state_intro: forall st,
+      (forall cunit, linkorder cunit prog -> sound_state_base cunit ge st) ->
+      sound_state st.
+
+Theorem sound_step:
+  forall st t st', step ge st t st' -> sound_state st -> sound_state st'.
+Proof.
+  intros. inv H0. constructor; intros. eapply sound_step_base; eauto.
+Qed.
+
+Remark sound_state_inv:
+  forall st cunit,
+  sound_state st -> linkorder cunit prog -> sound_state_base cunit ge st.
+Proof.
+  intros. inv H. eauto.
+Qed.
+
+Require Import Axioms.
+
+Theorem sound_initial:
+  forall st, initial_state prog st -> sound_state st.
+Proof.
+  destruct 1.
+  exploit initial_mem_matches; eauto.
+  intros (bc & GE & BELOW & NOSTACK & RM & VALID).
+  constructor; intros. apply sound_call_state with bc.
+- constructor.
+- simpl; tauto.
+- apply RM; auto.
+- apply mmatch_inj_top with m0.
+  replace (inj_of_bc bc) with (Mem.flat_inj (Mem.nextblock m0)).
+  eapply Genv.initmem_inject; eauto.
+  symmetry; apply extensionality; unfold Mem.flat_inj; intros x.
+  destruct (plt x (Mem.nextblock m0)).
+  apply inj_of_bc_valid; auto.
+  unfold inj_of_bc. erewrite bc_below_invalid; eauto.
+- exact GE.
+- exact NOSTACK.
+Qed.
+End INITIAL2.
