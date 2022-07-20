@@ -1133,10 +1133,17 @@ Proof.
             { eapply sound_stack_istep with (m := m) (rs := rs); eauto. }
             assumption.
           }
-          { cbn in H0. red in H0. rewrite LK in H0.
-            destruct (external_functions_properties name sg).
-            admit.
+          eapply sound_succ_state with (bc := bc3); eauto.
+          { apply ValueAnalysis.set_builtin_res_sound; auto. }
+          apply sound_stack_exten with bc.
+          { apply sound_stack_inv with m'.
+            {  eapply sound_stack_istep with (m := m) (rs := rs); eauto. }
+            intros. apply Q.
+            { red. eapply Plt_trans; eauto. }
+            rewrite C. assumption.
+            auto with ordered_type.
           }
+          exact AA.
         ++ (* runtime *)
           eapply sound_succ_state with (bc := bc3); eauto.
            { apply ValueAnalysis.set_builtin_res_sound; eauto. }
