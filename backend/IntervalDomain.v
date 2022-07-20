@@ -114,4 +114,13 @@ Proof.
     + apply ZZ. lia.
     + apply Z.le_ge. apply ZZ. lia.
 Qed.
+
+Lemma ge_zmatch:
+  forall a b z, ge a b -> zmatch z b -> zmatch z a.
+Proof.
+  intros. rewrite ge_sem_eqv in H.
+  unfold ge_sem in H.
+  auto.
+Qed.
+
 End Interval.
