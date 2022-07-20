@@ -1189,7 +1189,11 @@ Proof.
     ++ (* inline_asm *)
       admit.
     ++ (* debug *)
-      admit.
+      inv H0.
+      eapply sound_succ_state; eauto; cycle 1.
+      { eapply sound_stack_istep with (m := m) (rs := rs); eauto. }
+      apply ValueAnalysis.set_builtin_res_sound; auto. constructor.
+      
     ++ (* profiling *)
       inv H0.
       eapply sound_succ_state; eauto; cycle 1.
