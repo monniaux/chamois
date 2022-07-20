@@ -952,7 +952,6 @@ Proof.
     destruct MATCH_ISTEP as (ae' & am' & IN' & EM' & MM').
     unfold In_tree in IN'.
     pose proof (iblock_istep_romatch bc ge sp0 (entry ib) rm rs m rs' m' (Some fin) RO ISTEP) as RO'.
-    Check sound_succ_state.
     inversion FINAL.
     all: try assert (match fin with
               | Bbuiltin _ _ _ _ => False
@@ -1013,7 +1012,6 @@ Proof.
            rewrite forallb_forall in H1.
            apply H1. apply in_map. auto.
            auto with va.
-           (* THERE *)
       * (* public call *)
         unfold ValueAnalysis.transfer_call, ValueAnalysis.analyze_call in IN'.
         rewrite NOLEAK in IN'.
@@ -1055,12 +1053,164 @@ Proof.
       eapply mmatch_free; eauto.
 
     + (* builtin *)
-      admit.
-    + subst st'; destruct (transfer_final_nobuiltin_correct bc ge sp0 fin stack f rm ae' am' rs' m' trace _ rs' m' EM' MM' RO' FINAL NOBUILTIN) as (ae'' & am'' & IN'' & EM'' & AM'').
-      apply propagate_to_final with (ib := ib) (ae := ae) (am := am) in IN''.
-      2: assumption.
-      eapply sound_succ_state; eauto.
-      apply sound_stack_istep with (ib := entry ib) (fin := Some fin) (ae := ae) (am := am) (rs := rs) (m := m) (rs' := rs'); auto.
+      subst.
+      assert (SPVALID: Plt sp0 (Mem.nextblock m')) by (eapply mmatch_below; eauto with va).
+      eapply propagate_to_final with (ib := ib) (ae := ae) (am := am) in IN'; cycle 1.
+      { cbn. left. reflexivity. }
+      subst.
+      set (aargs := map (ValueAnalysis.abuiltin_arg ae' am' rm) args) in *.
+      assert (ARGS: list_forall2 (vmatch bc) vargs aargs) by (eapply ValueAnalysis.abuiltin_args_sound; eauto).
+      destruct (pincl (am_nonstack am') Nonstack &&
+                  forallb (fun av => vpincl av Nonstack) aargs)
+               eqn: NOLEAK.
+      * (* private builtin call *)
+        InvBooleans. rewrite forallb_forall in H2.
+        exploit (ValueAnalysis.hide_stack ge); eauto.
+        { apply pincl_ge; auto. }
+        intros (bc1 & A & B & C & D & E & F & G).
+        exploit (ValueAnalysis.external_call_match ge); eauto.
+        { intros. exploit list_forall2_in_left; eauto.
+          intros (av & U & V).
+          eapply D; eauto with va.
+          apply vpincl_ge.
+          apply H2; auto.
+        }
+        intros (bc2 & J & K & L & M & N & O & P & Q).
+        exploit (ValueAnalysis.return_from_private_call ge bc bc2); eauto.
+        { eapply mmatch_below; eauto. }
+        { rewrite K; auto. }
+        { intros. rewrite K; auto. rewrite C; auto. }
+        { apply bmatch_inv with m'. eapply mmatch_stack; eauto.
+          intros. apply Q; auto.
+        }
+        { eapply external_call_nextblock; eauto. }
+        intros (bc3 & U & V & W & X & Y & Z & AA).
+        eapply sound_succ_state with (bc := bc3); eauto.
+        admit.
+        { apply ValueAnalysis.set_builtin_res_sound; eauto. }
+        { apply sound_stack_exten with bc.
+          apply sound_stack_inv with m'.
+          { eapply sound_stack_istep with (m := m) (rs := rs); eauto. }
+          intros. apply Q. red. eapply Plt_trans; eauto.
+          rewrite C; auto with ordered_type.
+          exact AA.
+        }
+        (* THERE *)
+      * (* public builtin call *)
+        exploit (ValueAnalysis.anonymize_stack ge); eauto.
+        intros (bc1 & A & B & C & D & E & F & G).
+        exploit (ValueAnalysis.external_call_match ge); eauto.
+        { intros.
+          exploit list_forall2_in_left; eauto.
+          intros (av & U & V). eapply D; eauto with va.
+        }
+        intros (bc2 & J & K & L & M & N & O & P & Q).
+        exploit (ValueAnalysis.return_from_public_call ge bc bc2); eauto.
+        { eapply mmatch_below; eauto. }
+        { rewrite K; auto. }
+        { intros. rewrite K; auto. rewrite C; auto. }
+        { eapply external_call_nextblock; eauto. }
+        intros (bc3 & U & V & W & X & Y & Z & AA).
+
+        destruct ef.
+        all: unfold ValueAnalysis.transfer_builtin, ValueAnalysis.transfer_builtin_default, ValueAnalysis.analyze_call in IN'; fold aargs in IN';
+          try rewrite NOLEAK in IN'.
+
+        ++ eapply sound_succ_state with (bc := bc3); eauto.
+           { apply ValueAnalysis.set_builtin_res_sound; eauto. }
+           { apply sound_stack_exten with bc.
+             apply sound_stack_inv with m'.
+             { eapply sound_stack_istep with (m := m) (rs := rs); eauto. }
+             intros. apply Q. red. eapply Plt_trans; eauto.
+             rewrite C; auto with ordered_type.
+             exact AA.
+           }
+        ++ (* builtin function *)
+          destruct (lookup_builtin_function name sg) as [bf|] eqn:LK; auto.
+          destruct (ValueAnalysis.eval_static_builtin_function ae' am' rm bf args) as [av|] eqn:ES; auto.
+          { cbn in H0. red in H0. rewrite LK in H0. inv H0.
+            eapply sound_succ_state; eauto. simpl; auto.
+            apply ValueAnalysis.set_builtin_res_sound; auto.
+            eapply ValueAnalysis.eval_static_builtin_function_sound; eauto.
+            eapply sound_stack_istep with (m := m) (rs := rs); eauto.
+          }
+          { cbn in H0. red in H0. rewrite LK in H0. inv H0.
+            eapply sound_succ_state; eauto.
+            { apply ValueAnalysis.set_builtin_res_sound; auto. }
+            apply sound_stack_exten with (bc := bc).
+            { eapply sound_stack_istep with (m := m) (rs := rs); eauto. }
+            assumption.
+          }
+          { cbn in H0. red in H0. rewrite LK in H0.
+            destruct (external_functions_properties name sg).
+            admit.
+          }
+        ++ (* runtime *)
+          eapply sound_succ_state with (bc := bc3); eauto.
+           { apply ValueAnalysis.set_builtin_res_sound; eauto. }
+           { apply sound_stack_exten with bc.
+             apply sound_stack_inv with m'.
+             { eapply sound_stack_istep with (m := m) (rs := rs); eauto. }
+             intros. apply Q. red. eapply Plt_trans; eauto.
+             rewrite C; auto with ordered_type.
+             exact AA.
+           }
+        ++ (* volatile load *)
+          inv H0. destruct args as [ | arg] eqn:EQ_ARG; subst aargs; inv ARGS.
+          destruct l; cycle 1.
+          { cbn in H6. inv H6. }
+          clear H6.
+          eapply sound_succ_state; eauto; cycle 1.
+          { eapply sound_stack_istep with (m := m) (rs := rs); eauto. }
+          apply ValueAnalysis.set_builtin_res_sound; auto.
+          inv H1.
+          ** (* true volatile access *)
+            assert (VV: vmatch bc v (Ifptr Glob)).
+            { inv H3; simpl in *; constructor.
+              econstructor. eapply GE; eauto. }
+            destruct (va_strict tt). apply vmatch_lub_r. apply vnormalize_sound. auto.
+            apply vnormalize_sound. eapply vmatch_ge; eauto. constructor. constructor.
+          ** (* normal memory access *)
+            pose proof (loadv_sound bc chunk m'0 (Vptr b ofs) _ rm am' _ H2 RO' MM' H4) as LOAD.
+            destruct (va_strict tt).
+            { apply vmatch_lub_l. auto. }
+            { eapply vnormalize_cast; eauto. eapply vmatch_top; eauto. }
+            (* THERE *)
++ (* volatile store *)
+  inv H0; auto. inv H3; auto. inv H4; auto. inv H1.
+  exploit (abuiltin_arg_sound ge). eauto. eauto. eauto. eauto. eauto. eexact H0. intros VM1.
+  exploit (abuiltin_arg_sound ge). eauto. eauto. eauto. eauto. eauto. eexact H2. intros VM2.
+  inv H9.
+  * (* true volatile access *)
+    eapply sound_succ_state; eauto. simpl; auto.
+    apply set_builtin_res_sound; auto. constructor.
+    apply mmatch_lub_l; auto.
+  * (* normal memory access *)
+    eapply sound_succ_state; eauto. simpl; auto.
+    apply set_builtin_res_sound; auto. constructor.
+    apply mmatch_lub_r. eapply storev_sound; eauto. auto.
+    eapply romatch_store; eauto.
+    eapply sound_stack_storev; eauto. simpl; eauto.
++ (* memcpy *)
+  inv H0; auto. inv H3; auto. inv H4; auto. inv H1.
+  exploit (abuiltin_arg_sound ge). eauto. eauto. eauto. eauto. eauto. eexact H0. intros VM1.
+  exploit (abuiltin_arg_sound ge). eauto. eauto. eauto. eauto. eauto. eexact H2. intros VM2.
+  eapply sound_succ_state; eauto. simpl; auto.
+  apply set_builtin_res_sound; auto. constructor.
+  eapply storebytes_sound; eauto.
+  apply match_aptr_of_aval; auto.
+  eapply Mem.loadbytes_length; eauto.
+  intros. eapply loadbytes_sound; eauto. apply match_aptr_of_aval; auto.
+  eapply romatch_storebytes; eauto.
+  eapply sound_stack_storebytes; eauto.
++ (* annot *)
+  inv H1. eapply sound_succ_state; eauto. simpl; auto. apply set_builtin_res_sound; auto. constructor.
++ (* annot val *)
+  inv H0; auto. inv H3; auto. inv H1.
+  eapply sound_succ_state; eauto. simpl; auto.
+  apply set_builtin_res_sound; auto. eapply abuiltin_arg_sound; eauto.
++ (* debug *)
+  inv H1. eapply sound_succ_state; eauto. simpl; auto. apply set_builtin_res_sound; auto. constructor.
 
   - (* internal call *)
     exploit (ValueAnalysis.allocate_stack ge); eauto.
