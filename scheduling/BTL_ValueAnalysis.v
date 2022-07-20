@@ -1174,12 +1174,28 @@ Proof.
             destruct (va_strict tt).
             { apply vmatch_lub_l. auto. }
             { eapply vnormalize_cast; eauto. eapply vmatch_top; eauto. }
-            (* THERE *)
-        ++ admit.
+            
+        ++ (* volatile store *)
+          admit.
         ++ (* malloc *)
           admit.
         ++ (* free *)
-          admit.
+          inv H0.
+          { eapply sound_succ_state; eauto.
+            { apply ValueAnalysis.set_builtin_res_sound; auto. }
+            { eapply sound_stack_free.
+              eassumption.
+              apply sound_stack_exten with (bc := bc). 2: assumption.
+              eapply sound_stack_istep with (m := m) (rs := rs); eauto.
+            }
+          }
+          { eapply sound_succ_state; eauto.
+            { apply ValueAnalysis.set_builtin_res_sound; auto. }
+            { apply sound_stack_exten with (bc := bc). 2: assumption.
+              eapply sound_stack_istep with (m := m) (rs := rs); eauto.
+            }
+          }
+          
         ++ (* memcpy *)
           admit.
         ++ (* annot *)
