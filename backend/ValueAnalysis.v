@@ -1400,7 +1400,7 @@ Proof.
   exact AA.
   }
   unfold transfer_builtin in TR.
-  destruct ef eqn:EEF; cycle 6.
+  destruct ef; auto.
 + (* builtin function *)
   destruct (lookup_builtin_function name sg) as [bf|] eqn:LK; auto.
   destruct (eval_static_builtin_function ae am rm bf args) as [av|] eqn:ES; auto.
