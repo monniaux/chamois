@@ -1176,48 +1176,51 @@ Proof.
             { eapply vnormalize_cast; eauto. eapply vmatch_top; eauto. }
             (* THERE *)
         ++ admit.
-    ++ admit.
-    ++ admit.
-    ++ admit.
-    ++ (* annot *)
-      inv H0.
-      eapply sound_succ_state; eauto; cycle 1.
-      { eapply sound_stack_istep with (m := m) (rs := rs); eauto. }
-      apply ValueAnalysis.set_builtin_res_sound; auto. constructor.
-    ++ (* annot_val *)
-      inv H0.
-      destruct args.
-      { eapply sound_succ_state; eauto; cycle 1.
-        { apply sound_stack_exten with (bc := bc). 2: assumption.
-          eapply sound_stack_istep with (m := m) (rs := rs); eauto. }
-        apply ValueAnalysis.set_builtin_res_sound; auto.
-      }
-      destruct args; cycle 1.
-      { eapply sound_succ_state; eauto; cycle 1.
-        { apply sound_stack_exten with (bc := bc). 2: assumption.
-          eapply sound_stack_istep with (m := m) (rs := rs); eauto. }
-        apply ValueAnalysis.set_builtin_res_sound; auto.
-      }
-      { eapply sound_succ_state; eauto; cycle 1.
-        { eapply sound_stack_istep with (m := m) (rs := rs); eauto. }
-        inv ARGS.
-        apply ValueAnalysis.set_builtin_res_sound; auto.
-      }
-    ++ (* inline_asm *)
-      admit.
-    ++ (* debug *)
-      inv H0.
-      eapply sound_succ_state; eauto; cycle 1.
-      { eapply sound_stack_istep with (m := m) (rs := rs); eauto. }
-      apply ValueAnalysis.set_builtin_res_sound; auto. constructor.
-      
-    ++ (* profiling *)
-      inv H0.
-      eapply sound_succ_state; eauto; cycle 1.
-      { apply sound_stack_exten with (bc := bc). 2: assumption.
-        eapply sound_stack_istep with (m := m) (rs := rs); eauto. }
-      apply ValueAnalysis.set_builtin_res_sound; auto.
-      
+        ++ (* malloc *)
+          admit.
+        ++ (* free *)
+          admit.
+        ++ (* memcpy *)
+          admit.
+        ++ (* annot *)
+          inv H0.
+          eapply sound_succ_state; eauto; cycle 1.
+          { eapply sound_stack_istep with (m := m) (rs := rs); eauto. }
+          apply ValueAnalysis.set_builtin_res_sound; auto. constructor.
+        ++ (* annot_val *)
+          inv H0.
+          destruct args.
+          { eapply sound_succ_state; eauto; cycle 1.
+            { apply sound_stack_exten with (bc := bc). 2: assumption.
+              eapply sound_stack_istep with (m := m) (rs := rs); eauto. }
+            apply ValueAnalysis.set_builtin_res_sound; auto.
+          }
+          destruct args; cycle 1.
+          { eapply sound_succ_state; eauto; cycle 1.
+            { apply sound_stack_exten with (bc := bc). 2: assumption.
+              eapply sound_stack_istep with (m := m) (rs := rs); eauto. }
+            apply ValueAnalysis.set_builtin_res_sound; auto.
+          }
+          { eapply sound_succ_state; eauto; cycle 1.
+            { eapply sound_stack_istep with (m := m) (rs := rs); eauto. }
+            inv ARGS.
+            apply ValueAnalysis.set_builtin_res_sound; auto.
+          }
+        ++ (* inline_asm *)
+          admit.
+        ++ (* debug *)
+          inv H0.
+          eapply sound_succ_state; eauto; cycle 1.
+          { eapply sound_stack_istep with (m := m) (rs := rs); eauto. }
+          apply ValueAnalysis.set_builtin_res_sound; auto. constructor.
+          
+        ++ (* profiling *)
+          inv H0.
+          eapply sound_succ_state; eauto; cycle 1.
+          { apply sound_stack_exten with (bc := bc). 2: assumption.
+            eapply sound_stack_istep with (m := m) (rs := rs); eauto. }
+          apply ValueAnalysis.set_builtin_res_sound; auto.
+          
     + (* jumptable *)
       subst st'; destruct (transfer_final_nobuiltin_correct bc ge sp0 fin stack f rm ae' am' rs' m' trace _ rs' m' EM' MM' RO' FINAL NOBUILTIN) as (ae'' & am'' & IN'' & EM'' & AM'').
       apply propagate_to_final with (ib := ib) (ae := ae) (am := am) in IN''.
