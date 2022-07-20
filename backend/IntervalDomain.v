@@ -88,4 +88,13 @@ Proof.
   intuition lia.
 Qed.
 
+Lemma lub_least:
+  forall r p q, ge r p -> ge r q -> ge r (lub p q).
+Proof.
+  unfold ge. intros.
+  destruct r. destruct p. destruct q.
+  cbn in *.
+  intuition lia.
+Qed.
+
 End Interval.
