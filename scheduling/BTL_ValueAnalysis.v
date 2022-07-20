@@ -20,8 +20,8 @@ Require Kildall.
 Module DS := MultiFixpoint.Solver(Kildall.NodeSetForward)(VA).
 (** * The dataflow analysis *)
 
-Definition areg := ValueAnalysis.areg.
-Definition aregs := ValueAnalysis.aregs.
+Notation areg := ValueAnalysis.areg.
+Notation aregs := ValueAnalysis.aregs.
 
 Fixpoint ae_set_multiple (regs : list reg) (avals : list aval) (ae : aenv): aenv :=
   match regs, avals with
@@ -982,7 +982,58 @@ Proof.
       eapply romatch_free; eauto.
       eapply mmatch_free; eauto.
   
-    + admit.
+    + (* call *)
+      subst.
+      eapply propagate_to_final with (ib := ib) (ae := ae) (am := am) in IN'; cycle 1.
+      { cbn. left. reflexivity. }
+      subst.
+      destruct (pincl (am_nonstack am') Nonstack &&
+                  forallb (fun av => vpincl av Nonstack) (aregs ae' args)) eqn:NOLEAK.
+      * (* private call *)
+        unfold ValueAnalysis.transfer_call, ValueAnalysis.analyze_call in IN'.
+        rewrite NOLEAK in IN'.
+        InvBooleans.
+        exploit analyze_successor; eauto.
+        intro SUCC.
+        exploit (ValueAnalysis.hide_stack ge); eauto.
+        { apply pincl_ge; auto. }
+       intros (bc' & A & B & C & D & E & F & G).
+        apply sound_call_state with bc'; auto.
+        ++ eapply sound_stack_private_call with
+             (bound' := Mem.nextblock m') (bc' := bc); eauto.
+          ** apply sound_stack_istep with (ib := entry ib) (fin := Some (Bcall (funsig fd) ros args res pc')) (ae := ae) (am := am) (rs := rs) (m := m) (rs' := rs'); auto.
+          ** apply Ple_refl.
+          ** eapply mmatch_below; eauto.
+          ** eapply mmatch_stack; eauto.
+        ++ intros.
+           exploit list_in_map_inv; eauto.
+           intros (r & P & Q). subst v.
+           apply D with (areg ae' r).
+           apply vpincl_ge.
+           rewrite forallb_forall in H1.
+           apply H1. apply in_map. auto.
+           auto with va.
+           (* THERE *)
+      * (* public call *)
+        unfold ValueAnalysis.transfer_call, ValueAnalysis.analyze_call in IN'.
+        rewrite NOLEAK in IN'.
+        InvBooleans.
+        exploit analyze_successor; eauto.
+        intro SUCC.
+        exploit (ValueAnalysis.anonymize_stack ge); eauto.
+        intros (bc' & A & B & C & D & E & F & G).
+        apply sound_call_state with bc'; auto.
+        ++ eapply sound_stack_public_call with (bound' := Mem.nextblock m') (bc' := bc); eauto.
+           ** apply sound_stack_istep with (ib := entry ib) (fin := Some (Bcall (funsig fd) ros args res pc')) (ae := ae) (am := am) (rs := rs) (m := m) (rs' := rs'); auto.
+           ** apply Ple_refl.
+           ** eapply mmatch_below; eauto.
+        ++ intros.
+           exploit list_in_map_inv; eauto.
+           intros (r & P & Q).
+           subst v.
+           apply D with (areg ae' r).
+           auto with va.
+
     + (* tailcall *)
       inv H1.
       exploit (ValueAnalysis.anonymize_stack ge); eauto.
