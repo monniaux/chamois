@@ -93,8 +93,25 @@ Lemma lub_least:
 Proof.
   unfold ge. intros.
   destruct r. destruct p. destruct q.
-  cbn in *.
-  intuition lia.
+  cbn in *. intuition lia.
 Qed.
 
+Definition zmatch z itv :=
+  itv.(itv_lo) <= z <= itv.(itv_hi).
+
+Definition ge_sem a b :=
+  forall z, (zmatch z b) -> (zmatch z a).
+
+Lemma ge_sem_eqv : forall a b,
+    ge a b <-> ge_sem a b.
+Proof.
+  unfold ge, ge_sem, zmatch.
+  intros. destruct a. destruct b. cbn.
+  split.
+  - intuition lia.
+  - intro ZZ.
+    split.
+    + apply ZZ. lia.
+    + apply Z.le_ge. apply ZZ. lia.
+Qed.
 End Interval.
