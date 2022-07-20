@@ -640,38 +640,6 @@ Proof.
     rewrite Int.repr_unsigned.
     constructor.
 Qed.
-
-Lemma transfer_block_correct :
-  forall stack f ib rm ae am e m pc' e'' m'' tr
-    (EMATCH : ematch bc e ae)
-    (MMATCH : mmatch bc m am)
-    (ROMATCH : romatch bc m rm)
-    (STEP : iblock_step ge stack f (Vptr sp Ptrofs.zero) e m ib tr (State stack f (Vptr sp Ptrofs.zero) pc' e'' m'')),
-  exists ae' am',
-    In (pc', (VA.State ae' am')) (flatten_outcomes (transfer_block rm ib ae am)).
-Proof.
-  intros.
-  destruct STEP as (e' & m' & fin & ISTEP & FINAL).
-  pose proof (transfer_iblock_correct ib rm ae am e m e' m' (Some fin) EMATCH MMATCH ROMATCH ISTEP) as OUTCOMES.
-  rewrite match_outcomes_iff_exists in OUTCOMES.
-  destruct OUTCOMES as (ae' & am' & IN' & EM' & MM').
-  pose proof (iblock_istep_romatch _ rm _ _ _ _ _ ROMATCH ISTEP) as RO'.
-  unfold transfer_block.
-  assert (match fin with
-       | Bbuiltin _ _ _ _ => False
-       | _ => True
-          end) as NOBUILTIN by admit.
-  destruct (transfer_final_nobuiltin_correct fin stack f rm ae' am' e' m' tr pc' e'' m'' EM' MM' RO' FINAL NOBUILTIN) as (ae'' & am'' & IN'' & EM'' & AM'').
-  exists ae''. exists am''.
-  rewrite In_binary_tree_flatten_outcomes.
-  apply apply_match_tree with (P := fun l => l = (VA.State ae' am', Some fin)).
-  { intros x EQx.
-    subst.
-    cbn. assumption.
-  }
-  unfold In_tree in *.
-  assumption.
-Admitted.
 End LOCAL.
 
 Definition romem_for (p: program) : romem :=
@@ -1246,6 +1214,7 @@ Proof.
           }
           eapply romatch_storebytes; eauto.
           eapply sound_stack_storebytes; eauto.
+          eapply sound_stack_istep with (m := m) (rs := rs); eauto.
         ++ (* annot *)
           inv H0.
           eapply sound_succ_state; eauto; cycle 1.
