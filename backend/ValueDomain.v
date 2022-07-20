@@ -1224,13 +1224,16 @@ Definition vglb (v w: aval) : aval :=
       Uns (pglb p1 p2) (Z.min n1 n2)
   | (Sgn p1 n1), (Sgn p2 n2) =>
       Sgn (pglb p1 p2) (Z.min n1 n2)
-  | (Uns p1 n1), (I i2) | (I i2), (Uns p1 n1) =>
-      if Z_le_gt_dec (usize i2) n1
-      then I i2
+  | (Uns p n), (I i) | (I i), (Uns p n) =>
+      if Int.eq_dec (Int.zero_ext n i) i && zle 0 n                            
+      then I i
       else Vbot
-  | ((Sgn _ _) | Ifptr _), (I i2)
-  | (I i2), ((Sgn _ _) | Ifptr _)=>
-      I i2 (* TODO *)
+  | (Sgn p n), (I i) | (I i), (Sgn p n) =>
+      if Int.eq_dec (Int.sign_ext n i) i && zlt 0 n                            
+      then I i
+      else Vbot
+  | (Ifptr _), (I i)
+  | (I i), (Ifptr _)=> I i
   | F f1, F f2 =>
       if Float.eq_dec f1 f2 then v else Vbot
   | FS f1, FS f2 =>
@@ -1239,8 +1242,10 @@ Definition vglb (v w: aval) : aval :=
       if Int64.eq_dec i1 i2 then v else Vbot
   | ((L _) | (F _) | (FS _)), (Ifptr _) => v
   | (Ifptr _), ((L _) | (F _) | (FS _)) => w
-  | ((Ifptr p1) | (Sgn p1 _)), (Uns p2 n2) => Uns (pglb p1 p2) n2 
-  | (Uns p1 n1), ((Ifptr p2) | (Sgn p2 _)) => Uns (pglb p1 p2) n1
+  | (Ifptr p1), (Uns p2 n2) => Uns (pglb p1 p2) n2
+  | (Uns p1 n1), (Ifptr p2) => Uns (pglb p1 p2) n1
+  | (Uns p1 n1), (Sgn p2 n2)                   
+  | (Sgn p2 n2), (Uns p1 n1) => Uns (pglb p1 p2) n1
   | (Ifptr p1), (Sgn p2 n2) => Sgn (pglb p1 p2) n2 
   | (Sgn p1 n1), (Ifptr p2) => Sgn (pglb p1 p2) n1
   | (Ptr p1 | Ifptr p1 | Uns p1 _ |Sgn p1 _), Ptr p2 => Ptr(pglb p1 p2)
@@ -1356,16 +1361,56 @@ Lemma vmatch_glb:
 Proof.
   intros. inv MATCH1; inv MATCH2; cbn; try rewrite if_eq_dec; try constructor; try lia; auto using pmatch_glb, is_uns_glb, is_sgn_glb.
   
-  - destruct Z_le_gt_dec. constructor.
-    exfalso.
-    assert (0 <= n < usize i) as RANGE by lia.
-    apply (is_not_uns_usize i n RANGE H1).
-  - destruct Z_le_gt_dec. constructor.
-    exfalso.
-    assert (0 <= n < usize i) as RANGE by lia.
-    apply (is_not_uns_usize i n RANGE H0).
+  - pose proof (is_uns_zero_ext n i) as EQV.
+    destruct Int.eq_dec; cbn; cycle 1.
+    rewrite <- EQV in n0. contradiction.
+    destruct zle; cbn; cycle 1.
+    lia.
+    constructor.
+  - pose proof (is_sgn_sign_ext n i) as EQV.
+    destruct Int.eq_dec; cbn; cycle 1.
+    rewrite <- EQV in n0. contradiction.
+    assumption.
+    destruct zlt; cbn; cycle 1.
+    lia.
+    constructor.
+  - pose proof (is_uns_zero_ext n i) as EQV.
+    destruct Int.eq_dec; cbn; cycle 1.
+    rewrite <- EQV in n0. contradiction.
+    destruct zle; cbn; cycle 1.
+    lia.
+    constructor.
+  - pose proof (is_sgn_sign_ext n i) as EQV.
+    destruct Int.eq_dec; cbn; cycle 1.
+    rewrite <- EQV in n0. contradiction.
+    assumption.
+    destruct zlt; cbn; cycle 1.
+    lia.
+    constructor.
 Qed.
 
+Lemma vge_glb_r :
+  forall p q, vge q (vglb p q).
+Proof.
+  destruct p; destruct q; cbn; try (constructor; apply pge_glb_r).
+  all: try (destruct Int.eq_dec; subst; cbn; constructor).
+  - destruct Int.eq_dec; cbn; cycle 1. constructor.
+    destruct zle; cbn; cycle 1. constructor.
+    constructor. assumption.
+    apply is_uns_zero_ext. assumption.
+  
+  - destruct Int.eq_dec; cbn; cycle 1. constructor.
+    destruct zlt; cbn; cycle 1. constructor.
+    constructor. assumption.
+    apply is_sgn_sign_ext; assumption.
+
+  - destruct Int.eq_dec; cbn; cycle 1. constructor.
+    destruct zle; cbn; cycle 1. constructor.
+    constructor.
+
+  - constructor. lia. apply pge_glb_r.
+Abort.
+      
 (** Loading constants *)
 Definition genv_match {genF genV: Type} (ge: Genv.t genF genV) : Prop :=
   (forall id b, Genv.find_symbol ge id = Some b <-> bc b = BCglob id)
