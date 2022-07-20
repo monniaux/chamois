@@ -1226,7 +1226,26 @@ Proof.
           }
           
         ++ (* memcpy *)
-          admit.
+          inv H0. inv H. inv H12. inv H13.
+           exploit (ValueAnalysis.abuiltin_arg_sound ge).
+          exact EM'. exact RO'. exact MM'. assumption. eassumption.
+          exact H11.
+          intro MATCH1.
+          exploit (ValueAnalysis.abuiltin_arg_sound ge).
+          exact EM'. exact RO'. exact MM'. assumption. eassumption.
+          exact H10.
+          intro MATCH2.
+          eapply sound_succ_state with (bc := bc); eauto.
+          { apply ValueAnalysis.set_builtin_res_sound; eauto.
+            constructor. }
+          { eapply storebytes_sound; eauto.
+            apply match_aptr_of_aval; auto.
+            eapply Mem.loadbytes_length; eauto.
+            intros. eapply loadbytes_sound; eauto.
+            apply match_aptr_of_aval; auto.
+          }
+          eapply romatch_storebytes; eauto.
+          eapply sound_stack_storebytes; eauto.
         ++ (* annot *)
           inv H0.
           eapply sound_succ_state; eauto; cycle 1.
@@ -1252,7 +1271,18 @@ Proof.
             apply ValueAnalysis.set_builtin_res_sound; auto.
           }
         ++ (* inline_asm *)
-          admit.
+           eapply sound_succ_state with (bc := bc3); eauto.
+          { apply ValueAnalysis.set_builtin_res_sound; auto. }
+          apply sound_stack_exten with bc.
+          { apply sound_stack_inv with m'.
+            {  eapply sound_stack_istep with (m := m) (rs := rs); eauto. }
+            intros. apply Q.
+            { red. eapply Plt_trans; eauto. }
+            rewrite C. assumption.
+            auto with ordered_type.
+          }
+          exact AA.
+
         ++ (* debug *)
           inv H0.
           eapply sound_succ_state; eauto; cycle 1.
