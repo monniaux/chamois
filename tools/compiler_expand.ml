@@ -70,15 +70,15 @@ let post_btl_passes =
   PARTIAL, Always, Require, (Some "Mach generation"), "Stacking", (Print "Mach")
 |];;
 
-let add_printer_to_passes printer_string parray =
+let add_printer_to_passes printer_string parray offset =
   Array.mapi
-   (fun i (a,b,r,c,d) -> (a,b,r,c,d, Print (Printf.sprintf printer_string (i+1))))
+   (fun i (a,b,r,c,d) -> (a,b,r,c,d, Print (Printf.sprintf printer_string (offset+i+1))))
    parray
 
 let all_passes =
   Array.concat
-    [add_printer_to_passes "RTL %d" rtl_passes;
-     add_printer_to_passes "RTL %d" btl_passes;
+    [add_printer_to_passes "RTL %d" rtl_passes 0;
+     add_printer_to_passes "RTL %d" btl_passes (Array.length rtl_passes);
      post_btl_passes];;
 
 let totality = function TOTAL -> "total" | PARTIAL -> "partial";;
