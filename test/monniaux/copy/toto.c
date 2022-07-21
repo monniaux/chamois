@@ -2,5 +2,6 @@
 
 int toto(int x) {
   int y= copy(int, x);
-  return x==y;
+  int z= copy(int, x);
+  return (y==z && x==y);
 }
