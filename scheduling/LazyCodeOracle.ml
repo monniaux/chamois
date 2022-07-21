@@ -195,8 +195,7 @@ let d_safe_tf blk2id succs_list cand pc bitvi sols =
   llog 3 "D_Safe analyzing %d\n" (p2i pc);
   let x_d_safe =
     let x_comp = Bitv.get (get_predicate_cand cand X_Comp) bitvi in
-    if x_comp then x_comp
-    (*else if List.length succs_list = 0 then false*)
+    if x_comp then x_comp (*else if List.length succs_list = 0 then false*)
     else
       List.for_all
         (fun succ ->
@@ -476,7 +475,8 @@ let compute_lcm_targets_trap btl entry blk2id card cand =
               let si = p2i s in
               llog 2 "reachable_from %b %d\n" isfst si;
               let seen = OrdIS.mem si !visited in
-              if (not isfst) && s = ptarget then true
+              if isfst && s = ptarget then false
+              else if s = ptarget then true
               else if seen then reachable_from false l
               else (
                 visited := OrdIS.add si !visited;
@@ -507,6 +507,7 @@ let compute_lcm_targets_trap btl entry blk2id card cand =
       List.iter (fun s -> visit_code_fwd s) ibf.binfo.successors)
   in
   visit_code_fwd entry;
+  OrdIS.iter (fun i -> llog 1 "%d " i) !pot_replace;
   llog 2 "will compute ir_points...\n";
   OrdIS.iter
     (fun pot_rep ->
@@ -525,11 +526,10 @@ let compute_lcm_targets_trap btl entry blk2id card cand =
         ir_points)
     !pot_replace;
   if
-    false
-    && Bitv.all_zeros
-         (Bitv.bw_and
-            (Bitv.bw_not (Bitv.bw_or n_insert_bv x_insert_bv))
-            (Bitv.bw_or n_replace_bv x_replace_bv))
+    Bitv.all_zeros
+      (Bitv.bw_and
+         (Bitv.bw_not (Bitv.bw_or n_insert_bv x_insert_bv))
+         (Bitv.bw_or n_replace_bv x_replace_bv))
   then
     let false_bv = Bitv.create card false in
     set_lcm_targets cand false_bv false_bv false_bv false_bv
@@ -863,17 +863,18 @@ let lazy_code_oracle btl entry =
   (*
   let open DebugPrint in
   debug_flag := true;
-  if btl != btl_dce then (
+  if btl != btl_dce || true then (
     print_predicates wl blk2id;
-    debug "entry is %d\n" (p2i entry);
+    llog 2 "entry is %d\n" (p2i entry);
     llog 2 "btl orig code\n";
     print_btl_code stderr btl;
     llog 2 "trans code (lazy_optim + simple dce)\n";
     print_btl_code stderr btl_dce;
     print_gluemap gm_full);
   debug_flag := false;
-     *)
-
+  if (!stat_nb_n_replace_trap + !stat_nb_x_replace_trap) > 0 && (!stat_nb_n_replace_notrap + !stat_nb_x_replace_notrap) > 0 then
+    llog 1 "OKCOND\n";
+*)
   stat_lct_exec_time := Unix.gettimeofday () -. !tstart;
   if save_stats then write_stats ();
   if log_lvl >= 1 then
