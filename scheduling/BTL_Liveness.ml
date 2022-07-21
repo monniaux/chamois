@@ -14,8 +14,7 @@ let transfer btl need_dce pc after =
   let rec transfer_iblock ib after =
     match ib with
     | Bnop _ | BF (Bgoto _, _) -> after
-    | Bop (_, args, res, iinfo)
-    | Bload (_, _, _, args, res, iinfo) ->
+    | Bop (_, args, res, iinfo) | Bload (_, _, _, args, res, iinfo) ->
         if Regset.mem res after then (
           iinfo.visited <- false;
           reg_list_live args (Regset.remove res after))
@@ -53,11 +52,13 @@ let analyze_liveness_btl btl =
   let liveouts =
     get_some @@ DS.fixpoint btl successors_block (transfer btl need_dce)
   in
-  let liveness = PTree.map
-    (fun n _ ->
-      let lo = PMap.get n liveouts in
-      transfer btl need_dce n lo)
-    btl in
+  let liveness =
+    PTree.map
+      (fun n _ ->
+        let lo = PMap.get n liveouts in
+        transfer btl need_dce n lo)
+      btl
+  in
   (liveness, !need_dce)
 
 let get_outputs liveness n succs =
@@ -133,9 +134,11 @@ let btl_simple_dead_code_elimination btl =
   in
   List.iter
     (fun (n, ibf) ->
+      let old_count = !count_dce in
       let ib = block_simple_dce ibf.entry in
-      let ibf' = mk_ibinfo ib ibf.binfo in
-      new_code := PTree.set n ibf' !new_code)
+      if !count_dce > old_count then
+        let ibf' = mk_ibinfo ib ibf.binfo in
+        new_code := PTree.set n ibf' !new_code)
     (PTree.elements btl);
   debug "btl_simple_dead_code_elimination: dce made %d operations\n" !count_dce;
   !new_code
