@@ -1103,6 +1103,26 @@ Opaque Int.eq.
   unfold transl_op in TR; destruct op; ArgsInv; simpl in EV; SimplEval EV; try TranslOpSimpl.
   (* move *)
   { destruct (preg_of res), (preg_of m0); inv TR; TranslOpSimpl. }
+  (* Ocopy *)
+  { clear SAME; simpl in *; ArgsInv.
+    destruct (preg_of res) eqn:RES; try discriminate;
+    destruct (preg_of m0) eqn:ARG; inv TR.
+    { eexists. split.
+      apply exec_straight_one. cbn. reflexivity. reflexivity.
+      split. { cbn. rewrite Pregmap.gss.
+               apply Val.lessdef_normalize. }
+      intros. rewrite nextinstr_inv1; auto.
+      apply Pregmap.gso. assumption.
+    }
+    { eexists. split.
+      apply exec_straight_one. cbn. reflexivity. reflexivity.
+      split. { cbn. rewrite Pregmap.gss.
+               apply Val.lessdef_normalize. }
+      intros. rewrite nextinstr_inv; cycle 1.
+     { destruct(preg_eq r PC); subst; inv H; auto. }
+     apply Pregmap.gso. assumption.
+    }
+  }
   (* intconst *)
   { exploit loadimm32_correct; eauto. intros (rs' & A & B & C).
   exists rs'; split; eauto. rewrite B; auto with asmgen. }
