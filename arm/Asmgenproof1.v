@@ -1189,7 +1189,8 @@ Lemma transl_op_correct_same:
   forall op args res k c (rs: regset) m v,
   transl_op op args res k = OK c ->
   eval_operation ge rs#IR13 op (map rs (map preg_of args)) m = Some v ->
-  match op with Ocmp _ => False | Osel _ _ => False | Oaddrstack _ => False | _ => True end ->
+  match op with Ocopy _ | Ocmp _ | Osel _ _ | Oaddrstack _ => False
+           | _ => True end ->
   exists rs',
      exec_straight ge fn c rs m k rs' m
   /\ rs'#(preg_of res) = v
@@ -1198,10 +1199,13 @@ Proof.
   intros until v; intros TR EV NOCMP.
   unfold transl_op in TR; destruct op; ArgsInv; simpl in EV; inv EV; try (TranslOpSimpl; fail).
   (* Omove *)
-  destruct (preg_of res) eqn:RES; try discriminate;
+  {destruct (preg_of res) eqn:RES; try discriminate;
   destruct (preg_of m0) eqn:ARG; inv TR.
   econstructor; split. apply exec_straight_one; simpl; eauto. intuition Simpl.
-  econstructor; split. apply exec_straight_one; simpl; eauto. intuition Simpl.
+   econstructor; split. apply exec_straight_one; simpl; eauto. intuition Simpl.
+  }
+  (* Ocopy *)
+  contradiction.
   (* Ointconst *)
   generalize (loadimm_correct x i k rs m). intros [rs' [A [B C]]].
   exists rs'; auto with asmgen.
@@ -1374,6 +1378,27 @@ Proof.
            /\ forall r, data_preg r = true -> r <> preg_of res -> preg_notin r (destroyed_by_op op) -> rs'#r = rs#r).
   { intros (rs' & A & B & C). subst v; exists rs'; auto. }
   destruct op; try (apply SAME; eapply transl_op_correct_same; eauto; fail).
+  - (* Ocopy *)
+    clear SAME; simpl in *; ArgsInv.
+    destruct (preg_of res) eqn:RES; try discriminate;
+      destruct (preg_of m0) eqn:ARG; inv H; inv H0.
+    { eexists. split.
+      apply exec_straight_one. cbn. reflexivity. reflexivity.
+      split. { cbn. rewrite ARG. rewrite Pregmap.gss.
+               apply Val.lessdef_normalize. }
+      intros. rewrite nextinstr_nf_inv; cycle 1.
+      { apply data_if_preg. assumption. }
+      apply Pregmap.gso. assumption.
+   }
+   { eexists. split.
+      apply exec_straight_one. cbn. reflexivity. reflexivity.
+      split. { cbn. rewrite ARG. rewrite Pregmap.gss.
+               apply Val.lessdef_normalize. }
+      intros. rewrite nextinstr_inv; cycle 1.
+     { apply if_preg_not_PC. apply data_if_preg. assumption. }
+     apply Pregmap.gso. assumption.
+   }
+    
 - (* Oaddrstack *)
   clear SAME; simpl in *; ArgsInv.
   destruct (addimm_correct x IR13 (Ptrofs.to_int i) k rs m) as [rs' [EX [RES OTH]]].

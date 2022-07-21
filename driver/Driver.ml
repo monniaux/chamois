@@ -230,17 +230,19 @@ Processing options:
   -flooprotate n  Duplicates the header (condition computation part) of innermost loops to perform a loop rotate [0]
                   Doesn't duplicate if the size of that header is strictly greater than n
   -fforward-moves   Forward moves after CSE
-  -freg-renaming    Register renaming [on]
-  -fif-lift <policy>    Apply if-lifting scheduling. It moves certain instructions over conditions. If lifting is disabled by default [movstores]
-                        (<policy>=movstores: moves stores, <policy>=passlive: stores are fixed)
-  -fif-lift-ratio n   Ratio for controlling if-lifting code duplication length (only applies when -fif-if-lift is active). By default, always applies if-lifting [0]
-  -fschedule-compense   Compensated blocks also get scheduled [on]
+  -freg-renaming= <policy>  Register renaming [backward] (<policy>=forward: forward renaming, <policy>=backward: backward renaming)
+  -fif-lift= <policy>       Apply if-lifting scheduling. It moves certain instructions over conditions. If lifting is disabled by default [movstores]
+                            (<policy>=movstores: moves stores, <policy>=passlive: stores are fixed)
+  -fif-lift-ratio n         Ratio for controlling if-lifting code duplication length (only applies when -fif-lift is active). By default, always applies if-lifting [0]
+  -fschedule-compense       Compensated blocks also get scheduled [on]
+  -ffactorize               Factorizes the program on code duplications [on]
   -finline       Perform inlining of functions [on]
   -finline-functions-called-once Integrate functions only required by their
                  single caller [on]
   -fif-conversion Perform if-conversion (generation of conditional moves) [on]
 Code generation options: (use -fno-<opt> to turn off -f<opt>)
   -ffpu          Use FP registers for some integer operations [on]
+  -fleaf         Optimize leaf functions [on]
   -fsmall-data <n>  Set maximal size <n> for allocation in small data area
   -fsmall-const <n>  Set maximal size <n> for allocation in small constant area
   -falign-functions <n>  Set alignment (in bytes) of function entry points
@@ -462,8 +464,8 @@ let cmdline_actions =
   @ f_opt "globaladdrtmp" option_fglobaladdrtmp
   @ f_opt "globaladdroffset" option_fglobaladdroffset
   @ f_opt "xsaddr" option_fxsaddr
-  @ f_str "div-i32" option_div_i32 "stsud"
-  @ f_str "div-i64" option_div_i64 "stsud"
+  @ f_str "div-i32" option_div_i32 "inline-fp"
+  @ f_str "div-i64" option_div_i64 "inline-fp"
   @ f_opt "addx" option_faddx
   @ f_opt "madd" option_fmadd
   @ f_opt "nontrap-loads" option_fnontrap_loads
@@ -473,10 +475,12 @@ let cmdline_actions =
   @ f_opt "all-loads-nontrap" option_all_loads_nontrap
   @ f_opt "forward-moves" option_fforward_moves
   @ f_opt "reg-renaming" option_reg_renaming
+  @ f_opt_str "reg-renaming" "forward" option_reg_renaming option_reg_renaming_opt
   @ f_opt "if-lift" option_if_lift
   @ [ Exact "-fif-lift-ratio", Integer (fun n -> option_if_lift_ratio := n) ]
   @ f_opt_str "if-lift" "movstores" option_if_lift option_if_lift_pol
   @ f_opt "schedule-compense" option_schedule_compense
+  @ f_opt "factorize" option_factorize
  (* Code generation options *)
   @ f_opt "profile-arcs" option_profile_arcs
   @ f_opt "branch-probabilities" option_fbranch_probabilities
@@ -486,6 +490,7 @@ let cmdline_actions =
       String (fun x -> option_branch_delta:=Float.of_string x) ]
   @ f_opt "fpu" option_ffpu
   @ f_opt "sse" option_ffpu (* backward compatibility *)
+  @ f_opt "leaf" option_fleaf
   @ f_opt "branch-target-protection" option_branch_target_protection
   @ f_opt "retaddr-pac" option_retaddr_pac
   @ f_opt "aarch64-has-pac" option_aarch64_has_pac

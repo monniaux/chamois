@@ -259,7 +259,7 @@ Global Opaque
 
 Definition two_address_op (op: operation) : bool :=
   match op with
-  | Omove => false
+  | Omove | Ocopy _ => false
   | Ointconst _ => false
   | Olongconst _ => false
   | Ofloatconst _ => false
@@ -368,3 +368,7 @@ Definition builtin_constraints (ef: external_function) :
   | EF_debug kind txt targs => map (fun _ => OK_all) targs
   | _ => nil
   end.
+
+(* Do builtins destroy the return address? *)
+Definition builtin_destroys_ra : external_function -> list (builtin_arg mreg) -> builtin_res mreg -> bool := 
+  fun _ _ _ => false.

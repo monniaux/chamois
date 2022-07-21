@@ -517,6 +517,10 @@ let schedule_sequence seqa btl (live_regs_entry : Registers.Regset.t)
           Printf.printf "no solution in prepass scheduling\n";
           None
       | Some solution ->
+          (*debug_flag := true;*)
+          debug "solution:\n";
+          Array.iteri (fun i e -> debug "%d: %d\n" i e) solution;
+          (*debug_flag := false;*)
           let positions = Array.init nr_instructions (fun i -> i) in
           Array.sort
             (fun i j ->
