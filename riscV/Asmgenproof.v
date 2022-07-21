@@ -732,7 +732,7 @@ Lemma is_tail_builtin_not_leaf:
 Proof.
   intros.
   destruct is_leaf_function eqn:LEAF. 2: reflexivity.
-  unfold is_leaf_function in LEAF.
+  unfold is_leaf_function, builtin_destroys_ra in LEAF.
   rewrite forallb_forall in LEAF.
   pose proof (LEAF (Mbuiltin ef args res)) as LEAFb.
   cbn in LEAFb.
@@ -955,7 +955,6 @@ Local Transparent destroyed_by_op.
 
 - (* Mbuiltin *) Show.
   inv AT. monadInv H4.
-  Check f.
   assert (is_leaf_function f0 = false) as NOT_LEAF.
   { inv WF.
     eapply is_tail_builtin_not_leaf.
