@@ -249,8 +249,8 @@ Function sel_known_builtin (bf: builtin_function) (args: exprlist) :=
 (*  | BI_standard BI_expect, a1 ::: a2 ::: Enil => Some a1 *)
   | BI_standard (BI_select ty), a1 ::: a2 ::: a3 ::: Enil =>
       Some (sel_select ty a1 a2 a3)
-  | BI_standard (BI_copy ty), e ::: Enil =>
-      Some (Eop (Ocopy ty) (e ::: Enil))
+  | BI_standard (BI_copy ty), e1 ::: e2 ::: Enil =>
+      Some (Eop (Ocopy ty) (e1 ::: e2 ::: Enil))
   | BI_standard BI_fabs, a1 ::: Enil =>
       Some (SelectOp.absf a1)
   | BI_standard BI_fabsf, a1 ::: Enil =>

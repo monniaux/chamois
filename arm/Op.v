@@ -233,7 +233,7 @@ Definition eval_operation
     (op: operation) (vl: list val) (m: mem): option val :=
   match op, vl with
   | Omove, v1::nil => Some v1
-  | Ocopy ty, v1::nil => Some (Val.normalize v1 ty)
+  | Ocopy ty, v1::v2::nil => Some (Val.normalize v1 ty)
   | Ointconst n, nil => Some (Vint n)
   | Ofloatconst n, nil => Some (Vfloat n)
   | Osingleconst n, nil => Some (Vsingle n)
@@ -360,7 +360,7 @@ Definition type_of_condition (c: condition) : list typ :=
 Definition type_of_operation (op: operation) : list typ * typ :=
   match op with
   | Omove => (nil, Tint)   (* treated specially *)
-  | Ocopy ty => (ty :: nil, ty)
+  | Ocopy ty => (ty :: Tint :: nil, ty)
   | Ointconst _ => (nil, Tint)
   | Ofloatconst f => (nil, Tfloat)
   | Osingleconst f => (nil, Tsingle)

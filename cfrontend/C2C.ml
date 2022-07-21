@@ -267,19 +267,19 @@ let builtins_generic = {
           false);
   (* Security features: force copy of information *)
     "__builtin_copy_int",
-        (TInt(IInt, []), [TInt(IInt, [])], false);
+        (TInt(IInt, []), [TInt(IInt, []); TInt(IInt, [])], false);
     "__builtin_copy_uint",
-        (TInt(IUInt, []), [TInt(IUInt, [])], false);
+        (TInt(IUInt, []), [TInt(IUInt, []); TInt(IInt, [])], false);
     "__builtin_copy_long",
-        (TInt(ILong, []), [TInt(ILong, [])], false);
+        (TInt(ILong, []), [TInt(ILong, []); TInt(IInt, [])], false);
     "__builtin_copy_ulong",
-        (TInt(IULong, []), [TInt(IULong, [])], false);
+        (TInt(IULong, []), [TInt(IULong, []); TInt(IInt, [])], false);
     "__builtin_copy_llong",
-        (TInt(ILongLong, []), [TInt(ILongLong, [])], false);
+        (TInt(ILongLong, []), [TInt(ILongLong, []); TInt(IInt, [])], false);
     "__builtin_copy_ulllong",
-        (TInt(IULongLong, []), [TInt(IULongLong, [])], false);
+        (TInt(IULongLong, []), [TInt(IULongLong, []); TInt(IInt, [])], false);
     "__builtin_copy_ptr",
-        (TPtr(TVoid([]), []), [TPtr(TVoid([]), [])], false);
+        (TPtr(TVoid([]), []), [TPtr(TVoid([]), []); TInt(IInt, [])], false);
   (* Optimization hints *)
     "__builtin_unreachable",
         (TVoid [], [], false);
