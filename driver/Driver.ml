@@ -241,6 +241,7 @@ Processing options:
   -fif-conversion Perform if-conversion (generation of conditional moves) [on]
 Code generation options: (use -fno-<opt> to turn off -f<opt>)
   -ffpu          Use FP registers for some integer operations [on]
+  -fleaf         Optimize leaf functions [on]
   -fsmall-data <n>  Set maximal size <n> for allocation in small data area
   -fsmall-const <n>  Set maximal size <n> for allocation in small constant area
   -falign-functions <n>  Set alignment (in bytes) of function entry points
@@ -486,6 +487,7 @@ let cmdline_actions =
       String (fun x -> option_branch_delta:=Float.of_string x) ]
   @ f_opt "fpu" option_ffpu
   @ f_opt "sse" option_ffpu (* backward compatibility *)
+  @ f_opt "leaf" option_fleaf
   @ f_opt "branch-target-protection" option_branch_target_protection
   @ f_opt "retaddr-pac" option_retaddr_pac
   @ f_opt "aarch64-has-pac" option_aarch64_has_pac
