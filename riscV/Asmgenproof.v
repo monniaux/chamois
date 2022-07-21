@@ -950,7 +950,7 @@ Local Transparent destroyed_by_op.
   apply agree_set_other; auto with asmgen.
   Simpl. unfold Genv.symbol_address. rewrite symbols_preserved. rewrite H. auto.
 
-- (* Mbuiltin *) Show.
+- (* Mbuiltin *)
   inv AT. monadInv H4.
   assert (is_leaf_function f0 = false) as NOT_LEAF.
   { inv WF.
