@@ -209,3 +209,6 @@ Definition builtin_constraints (ef: external_function) :
   | _ => nil
   end.
 
+(* Do builtins destroy the return address? *)
+Definition builtin_destroys_ra : external_function -> list (builtin_arg mreg) -> builtin_res mreg -> bool := 
+  fun _ _ _ => true.
