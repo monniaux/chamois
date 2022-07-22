@@ -23,6 +23,7 @@ let ros pp = function
   | Coq_inr s -> fprintf pp "\"%s\"" (extern_atom s)
 
 let print_succ pp s = fprintf pp "\tsucc %d\n" (P.to_int s)
+
 let print_pref pp pref = fprintf pp "%s" pref
 
 let rec print_iblock pp is_rec pref ib =
@@ -113,6 +114,9 @@ let print_btl_block pp ibf n =
 let print_btl_code pp btl =
   if !debug_flag then (
     fprintf pp "\n";
+    let elts =
+      List.sort (fun (k1, _) (k2, _) -> P.compare k2 k1) (PTree.elements btl)
+    in
     List.iter
       (fun (n, ibf) ->
         fprintf pp "[BTL Liveness] ";
@@ -122,7 +126,7 @@ let print_btl_code pp btl =
         fprintf pp "\n";
         print_iblock pp true "  " ibf.entry;
         fprintf pp "\n")
-      (PTree.elements btl);
+      elts;
     fprintf pp "\n")
   else ()
 
