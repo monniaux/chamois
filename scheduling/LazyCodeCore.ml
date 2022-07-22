@@ -421,7 +421,8 @@ let print_predicates wl blk2id =
               if sr_cand then get_predicate_value cand index P_nupdate
               else false
             and xupdate =
-              if sr_cand then get_predicate_value cand index P_xupdate
+              (* TODO should we have a single update predicate? *)
+              if false && sr_cand then get_predicate_value cand index P_xupdate
               else false
             and ncomp = get_predicate_value cand index P_ncomp
             and xcomp = get_predicate_value cand index P_xcomp

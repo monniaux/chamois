@@ -444,6 +444,23 @@ let update_tf blk2id succs_list cand pc bitvi sols =
   llog 3 "nupdate is %b\n" nupdate;
   [| xupdate; nupdate |]
 
+let update_tf' blk2id succs_list cand pc bitvi sols =
+  let ncomp = get_predicate_value cand bitvi P_ncomp
+  and xcomp = get_predicate_value cand bitvi P_xcomp in
+  let update =
+  if ncomp || xcomp then true
+  else
+    List.exists
+        (fun succ ->
+          let succi = pget succ blk2id in
+          let ninsert = get_predicate_value cand succi P_ninsert in
+          let xinsert = get_predicate_value cand succi P_xinsert in
+          let update = Bitv.get sols.(0) succi in
+          (not ninsert) && (not xinsert) && update)
+        succs_list
+  in
+  [| update |]
+
 (** Dataflow analysis part *)
 
 (** Main dataflow function: a unidirectionnal round-robin worklist (in [wl])
@@ -590,21 +607,26 @@ let find_substcrit_targets btl blk2id id2blk cand =
   let ninsert_bv = get_predicate_cand cand P_ninsert
   and xinsert_bv = get_predicate_cand cand P_xinsert
   and ncritical_bv = get_predicate_cand cand P_ncritical
-  and xcritical_bv = get_predicate_cand cand P_xcritical
+  (* TODO I am not sure about this algorithm, should we push insertion
+   * targets forward a node with non-critial but substitution-critical end part? *)
+  (*and xcritical_bv = get_predicate_cand cand P_xcritical*)
   and nsubstcrit_bv = get_predicate_cand cand P_nsubstcrit
-  and xsubstcrit_bv = get_predicate_cand cand P_xsubstcrit in
+  (*and xsubstcrit_bv = get_predicate_cand cand P_xsubstcrit*)
+  and ncritinsert_bv = get_predicate_cand cand P_ncritinsert
+  and xcritinsert_bv = get_predicate_cand cand P_xcritinsert in
   let rec find_substcrit_targets_rec pc =
     let ibf = pget pc btl in
     let succs_list = ibf.binfo.successors in
     List.iter
       (fun succ ->
         let succi = pget succ blk2id in
+        llog 1 "iterate over succ=%d\n" (p2i succ);
         if (not (Bitv.get ncritical_bv succi)) && Bitv.get nsubstcrit_bv succi
-        then Bitv.set ninsert_bv succi true
-        else if
-          (not (Bitv.get xcritical_bv succi)) && Bitv.get xsubstcrit_bv succi
-        then Bitv.set xinsert_bv succi true
-        else find_substcrit_targets_rec succ)
+        then (llog 1 "not ncrit && nsubstcrit\n"; Bitv.set ninsert_bv succi true)
+        (*else if*)
+          (*(not (Bitv.get xcritical_bv succi)) && Bitv.get xsubstcrit_bv succi*)
+        (*then (llog 1 "not xcrit && xsubstcrit\n"; Bitv.set xinsert_bv succi true)*)
+        else (llog 1 "recursive call\n"; find_substcrit_targets_rec succ))
       succs_list
   in
   let find_substcrit_targets_gen ins_bv ins_crit_bv =
@@ -612,15 +634,16 @@ let find_substcrit_targets btl blk2id id2blk cand =
       (fun bitvi ->
         Bitv.set ins_bv bitvi false;
         let pc = IM.find bitvi id2blk in
+        llog 1 "will call find_substcrit_targets_rec for pc=%d\n" (p2i pc);
         find_substcrit_targets_rec pc)
       ins_crit_bv
   in
-  let ninsert_ncritical_bv = Bitv.bw_and ninsert_bv ncritical_bv in
-  let xinsert_xcritical_bv = Bitv.bw_and xinsert_bv xcritical_bv in
-  if not (Bitv.all_zeros ninsert_ncritical_bv) then
-    find_substcrit_targets_gen ninsert_bv ninsert_ncritical_bv;
-  if not (Bitv.all_zeros xinsert_xcritical_bv) then
-    find_substcrit_targets_gen xinsert_bv xinsert_xcritical_bv;
+  if not (Bitv.all_zeros ncritinsert_bv) then (
+    llog 1 "find_substcrit_targets_gen for N\n";
+    find_substcrit_targets_gen ninsert_bv ncritinsert_bv);
+  if not (Bitv.all_zeros xcritinsert_bv) then (
+    llog 1 "find_substcrit_targets_gen for X\n";
+    find_substcrit_targets_gen xinsert_bv xcritinsert_bv);
   set_predicate_cand cand ninsert_bv P_ninsert;
   set_predicate_cand cand xinsert_bv P_xinsert
 
@@ -784,9 +807,10 @@ let dataflow_analysis btl entry blk2id id2blk wl card =
         in
         set_predicates_array cand substcrit_preds substcrit_sols;
         find_substcrit_targets btl blk2id id2blk cand;
-        let update_preds = [| P_xupdate; P_nupdate |] in
+        let update_preds = [| P_nupdate |] in
+        (*let update_preds = [| P_xupdate; P_nupdate |] in*)
         let update_sols =
-          round_robin btl update_tf wl blk2id card update_preds cand
+          round_robin btl update_tf' wl blk2id card update_preds cand
         in
         set_predicates_array cand update_preds update_sols))
     candidates
@@ -1045,7 +1069,6 @@ let lazy_optim btl entry elts blk2id id2blk wl card =
   (*debug_flag:=true;*)
   find_last_node elts;
   find_last_reg_btl elts;
-  print_predicates wl blk2id;
   llog 1 "Start rewrite_graph...\n";
   rewrite_graph btl id2blk
 
@@ -1080,8 +1103,7 @@ let lazy_code_oracle btl entry =
   in
   let gm_full = build_liveness_invariants (PTree.elements btl_dce) gm_seq in
 
-  (*
-  let open DebugPrint in
+  (*let open DebugPrint in*)
   debug_flag := true;
   if btl != btl_dce then (
     print_predicates wl blk2id;
@@ -1092,7 +1114,7 @@ let lazy_code_oracle btl entry =
     print_btl_code stderr btl_dce;
     print_gluemap gm_full);
   debug_flag := false;
-     *)
+  
   stat_lct_exec_time := Unix.gettimeofday () -. !tstart;
   if save_stats then write_stats ();
   if log_lvl >= 1 then
