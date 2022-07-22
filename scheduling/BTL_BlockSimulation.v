@@ -8,6 +8,7 @@ Module Type BTL_BlockSimulationOracle.
 
   (** External oracle that can be configured according to the optimization mode *)
   Parameter btl_optim_oracle: BTL.function -> BTL.code * function_info * gluemap.
+  (* TODO add a type here to choose the set of rewriting rules to use during SE. *)
 
 End BTL_BlockSimulationOracle.
 
