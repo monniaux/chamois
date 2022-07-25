@@ -12,8 +12,8 @@ Local Open Scope option_monad_scope.
 Local Open Scope impure.
 
 (** Debug printer *)
-Definition XDEBUG {A} (x:A) (k: A -> ?? pstring): ?? unit := RET tt. (* TO REMOVE DEBUG INFO *)
-(*Definition XDEBUG {A} (x:A) (k: A -> ?? pstring): ?? unit := DO s <~ k x;; println ("DEBUG simu_check:" +; s). (* TO INSERT DEBUG INFO *)*)
+(*Definition XDEBUG {A} (x:A) (k: A -> ?? pstring): ?? unit := RET tt. (* TO REMOVE DEBUG INFO *)*)
+Definition XDEBUG {A} (x:A) (k: A -> ?? pstring): ?? unit := DO s <~ k x;; println ("DEBUG simu_check:" +; s). (* TO INSERT DEBUG INFO *)
 
 Definition DEBUG (s: pstring): ?? unit := XDEBUG tt (fun _ => RET s).
 
@@ -851,7 +851,7 @@ Definition simplify (rsv: root_op) (lsv: list sval) (lhsv: list_sval) (sm: smem)
       match is_move_operation op lsv with
       | Some arg => fst_lhsv_imp lhsv
       | None =>
-        match target_op_simplify op lsv with
+        match rewrite_ops RRULES op lsv with
         | Some fsv => fsval_proj fsv
         | None => hSop op lhsv
         end
@@ -882,11 +882,11 @@ Proof.
       exploit hrs_lir_get_input_correct; eauto; intros ELSVEQ.
       exploit fst_lhsv_imp_correct; eauto; intros (HLSEVAL & SEVAL).
       rewrite SEVAL; reflexivity. }
-    destruct (target_op_simplify _ _) eqn:Htarget_op_simp; wlp_simplify.
+    destruct (rewrite_ops _ _ _) eqn:Htarget_op_simp; wlp_simplify.
     { autodestruct; rewrite <- H; intros.
       exploit hrs_lir_get_input_lmap_id_correct; eauto.
       intros (l' & LMAP_ID & ELSVEQ).
-      exploit target_op_simplify_correct; eauto. }
+      exploit rewrite_ops_correct; eauto. }
     erewrite H; eauto; simpl.
     exploit hrs_lir_get_input_correct; eauto.
   - (* Rload *)
@@ -922,11 +922,11 @@ Proof.
       exploit hrs_lir_get_correct; eauto; intros ELSVEQ.
       exploit fst_lhsv_imp_correct; eauto; intros (HLSEVAL & SEVAL).
       rewrite SEVAL; reflexivity. }
-    destruct (target_op_simplify _ _) eqn:Htarget_op_simp; wlp_simplify.
+    destruct (rewrite_ops _ _ _) eqn:Htarget_op_simp; wlp_simplify.
     { autodestruct; rewrite <- H; intros.
       exploit hrs_lir_get_lmap_id_correct; eauto.
       intros (l' & LMAP_ID & ELSVEQ).
-      exploit target_op_simplify_correct; eauto. }
+      exploit rewrite_ops_correct; eauto. }
     erewrite H; eauto; simpl.
     exploit hrs_lir_get_correct; eauto.
   - (* Rload *)

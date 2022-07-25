@@ -297,8 +297,8 @@ Definition simu_check_single (RRULES: rrules_set) (f1 f2: function)
                 hC_list_sval := (snd (fst HCs)).(hC);
                 hC_smem := (snd HCs).(hC) |} in
   let hrexec := @hrexec HCF RRULES in
-  let tr_hrs_single := @tr_hrs_single HCF in
-  let tr_hstate := @tr_hstate HCF in
+  let tr_hrs_single := @tr_hrs_single HCF RRULES in
+  let tr_hstate := @tr_hstate HCF RRULES in
   (** performing the hash-consed executions *)
   DO hst_H <~ tr_hrs_single ris_empty (history (gm pc));;
   DO hst_HI <~ tr_hrs_single hst_H (glue (gm pc));;
@@ -330,9 +330,9 @@ Proof.
                hC_smem := hC (snd exta) |}).
   rename H1 into SOUT1E; rename H2 into SOK1E.
   set (ssE := (sexec (entry ibf1) (sis_source (gm pc)))).
-  exploit sis_history_refines; eauto; wlp_simplify.
+  exploit (@sis_history_refines _ _ RRULES); eauto; wlp_simplify.
   intros (REF_H & RINIT_H & MEM_EQ_H & SIM_H).
-  exploit sis_invariants_refines; eauto. clear Hexta0.
+  exploit (@sis_invariants_refines _ _ RRULES); eauto. clear Hexta0.
   intros (REF_INVS & MEM_EQ_INVS & RINIT_INVS & INCL_INVS & GLUE_ALIVE).
   assert (MEM_EQ_H_INV: ris_smem exta1 = ris_smem exta0) by (rewrite MEM_EQ_H, MEM_EQ_INVS; auto).
   exploit sis_source_refines; eauto; wlp_simplify.
