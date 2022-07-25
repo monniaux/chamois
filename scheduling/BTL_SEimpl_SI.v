@@ -1,8 +1,8 @@
-Require Import Coqlib AST Maps.
-Require Import Op Registers.
-Require Import RTL BTL Errors.
+Require Import Coqlib Maps.
+Require Import Registers.
+Require Import RTL BTL.
 Require Import BTL_SEsimuref BTL_SEtheory OptionMonad.
-Require Import BTL_SEsimplify BTL_SEimpl_prelude.
+Require Import BTL_SEimpl_prelude.
 
 Import Notations.
 Import HConsing.

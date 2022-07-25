@@ -110,7 +110,7 @@
 
 *)
 
-Require Import Coqlib Maps Floats.
+Require Import Coqlib Maps.
 Require Import AST.
 Require Import Op Registers.
 Require Import OptionMonad.
