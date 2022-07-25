@@ -136,4 +136,7 @@ let option_regpres_wait_window = ref false
 let option_branch_target_protection = ref true
 let option_retaddr_pac = ref true
 let option_aarch64_has_pac = ref false
+let get_optims_expanse () = !option_fexpanse_rtlcond || !option_fexpanse_others
+let get_btl_bb () = get_optims_expanse() || !option_flct
+let get_btl_sb () = !option_reg_renaming || !option_if_lift || !option_fprepass
 let main_function_name = ref "main"
