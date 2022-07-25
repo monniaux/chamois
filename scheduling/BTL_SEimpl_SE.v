@@ -370,10 +370,10 @@ Fixpoint hrexec_rec ib hrs (k: ristate -> ?? rstate): ?? rstate :=
   (* basic instructions *)
   | Bnop _ => k hrs
   | Bop op args dst _ =>
-      DO next <~ @hrs_rsv_set_input HCF dst args (Rop op) hrs;;
+      DO next <~ @hrs_rsv_set_input HCF RRULES dst args (Rop op) hrs;;
       k next
   | Bload trap chunk addr args dst _ =>
-      DO next <~ @hrs_rsv_set_input HCF dst args (Rload trap chunk addr) hrs;;
+      DO next <~ @hrs_rsv_set_input HCF RRULES dst args (Rload trap chunk addr) hrs;;
       k next
   | Bstore chunk addr args src _ =>
       DO next <~ hrexec_store chunk addr args src hrs;;
@@ -532,7 +532,7 @@ Proof.
       * eapply H; eauto.
         unfold root_sapply. rewrite <- lmap_sv_input_subst, EQ. reflexivity.
       * wlp_exploit (@hrs_rsv_set_preserv_rinit HCF).
-    + wlp_exploit hrs_rsv_set_input_lmap_nofail.
+    + wlp_exploit (@hrs_rsv_set_input_lmap_nofail _ _ RRULES).
       exploit (@hrs_ok_op_okpreserv HCF); eauto.
       rewrite <- lmap_sv_input_subst; auto.
   - (* Bload *)
@@ -542,7 +542,7 @@ Proof.
       * eapply H; eauto.
         unfold root_sapply. rewrite <- lmap_sv_input_subst, EQ. reflexivity.
       * wlp_exploit (@hrs_rsv_set_preserv_rinit HCF).
-    + wlp_exploit hrs_rsv_set_input_lmap_nofail.
+    + wlp_exploit (@hrs_rsv_set_input_lmap_nofail _ _ RRULES).
       exploit (@hrs_ok_load_okpreserv HCF); eauto.
       rewrite <- lmap_sv_input_subst; auto.
   - (* Bstore *)

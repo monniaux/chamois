@@ -312,9 +312,9 @@ Definition expanse_cbranch_fp (cnot: bool) fn_cond cmp (lfsv: list_sval) : (cond
   let lfsv' := make_lfsv_cmp false fsv fsv in
   if normal' then ((CEbnew (Some X0_R)), lfsv') else ((CEbeqw (Some X0_R)), lfsv').
 
-(** Target op simplifications using "fake" values *)
+(** Target op expansions using "fake" values *)
 
-Definition target_op_simplify (op: operation) (lsv: list sval): option sval :=
+Definition target_op_expanse (op: operation) (lsv: list sval): option sval :=
   match op, lsv with
   | Ocmp (Ccomp c), sv1 :: sv2 :: nil =>
       let is_inv := is_inv_cmp_int c in
@@ -454,6 +454,13 @@ Definition target_op_simplify (op: operation) (lsv: list sval): option sval :=
           let srail_l' := make_lfsv_cmp false srail_s' srail_s' in
           Some (fSop (OEmayundef (MUshrxl n)) srail_l')
   | _, _ => None
+  end.
+
+Definition rewrite_ops (RRULES: rrules_set) (op: operation) (lsv: list sval):
+  option sval :=
+  match RRULES with
+  | RRexpansions => target_op_expanse op lsv
+  | _ => None
   end.
 
 Local Open Scope option_monad_scope.
@@ -1742,14 +1749,14 @@ Qed.
 
 (* Main proof of simplification *)
 
-Lemma target_op_simplify_correct ctx op lsv l hlsv fsv args: forall
-   (H: target_op_simplify op lsv = Some fsv)
+Lemma target_op_expanse_correct ctx op lsv l hlsv fsv args: forall
+   (H: target_op_expanse op lsv = Some fsv)
    (LMAP: lmap_sv (fun sv => Some sv) lsv = Some l)
    (ELSVEQ: list_sval_equiv ctx l hlsv)
    (OK: eval_list_sval ctx hlsv = Some args),
    eval_sval ctx fsv = eval_operation (cge ctx) (csp ctx) op args (cm0 ctx).
 Proof.
-  unfold target_op_simplify; simpl.
+  unfold target_op_expanse; simpl.
   (*intros H ? ? ?; inv REF.*)
   destruct op; try congruence.
   eapply simplify_intconst_correct; eauto.
@@ -1787,7 +1794,18 @@ Proof.
   - eapply simplify_ccompfs_correct; eauto.
   - eapply simplify_cnotcompfs_correct; eauto.
 Qed.
-Global Opaque target_op_simplify.
+Global Opaque target_op_expanse.
+Local Hint Resolve target_op_expanse_correct: core.
+
+Theorem rewrite_ops_correct RRULES ctx op lsv l hlsv fsv args: forall
+   (H: rewrite_ops RRULES op lsv = Some fsv)
+   (LMAP: lmap_sv (fun sv => Some sv) lsv = Some l)
+   (ELSVEQ: list_sval_equiv ctx l hlsv)
+   (OK: eval_list_sval ctx hlsv = Some args),
+   eval_sval ctx fsv = eval_operation (cge ctx) (csp ctx) op args (cm0 ctx).
+Proof.
+  unfold rewrite_ops; autodestruct; eauto.
+Qed.
 
 Lemma target_cbranch_expanse_nofail hrs c1 l1 ctx sis c2 l2: forall
   (TARGET: target_cbranch_expanse hrs c1 l1 = Some (c2, l2))
