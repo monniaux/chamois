@@ -3,7 +3,6 @@ Require Import Maps Registers OptionMonad.
 Require Import BTL_Invariants BTL_SEtheory.
 Require Import BTL_SEsimuref BTL_SEsimplify BTL_SEimpl_prelude.
 Require Import BTL_SEimpl_SE BTL_SEimpl_SI.
-Require Import Impure.ImpHCons.
 Import Notations.
 Import HConsing.
 Local Open Scope impure.

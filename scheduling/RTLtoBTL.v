@@ -3,7 +3,7 @@ Require Import AST Integers Values Events Memory Globalenvs Smallstep.
 Require Import RTL Op Registers OptionMonad BTL BTL_Invariants.
 Require Export BTLmatchRTL.
 
-Require Import Errors Linking.
+Require Import Errors.
 
 Module Type RTLtoBTL_TranslationOracle.
 

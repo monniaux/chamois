@@ -51,7 +51,7 @@ Require Import AST Linking Values Maps Globalenvs Smallstep Registers.
 Require Import Coqlib Maps Events Errors Op OptionMonad.
 Require Import RTL BTL BTL_SEtheory.
 Require Import BTLmatchRTL BTL_BlockSimulation.
-Require Import Lia.
+
 
 Module BTL_BlockSimulationproof (B: BTL_BlockSimulationConfig).
 

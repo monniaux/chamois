@@ -4,7 +4,6 @@ Require Import RTL Op Registers OptionMonad BTL.
 
 Require Import Errors Linking RTLtoBTL.
 
-Require Import Linking.
 
 Module RTLtoBTL_Translationproof (B: RTLtoBTL_TranslationOracle).
 
