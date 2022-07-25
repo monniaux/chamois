@@ -2,7 +2,7 @@ Require Import Linking Errors Globalenvs Smallstep.
 Require Import Coqlib RTL Maps Compopts.
 Require Import RTLtoBTL RTLtoBTLproof.
 Require Import BTLtoRTL BTLtoRTLproof.
-Require Import BTL_Invariants BTL_SEsimplify.
+Require Import BTL_Invariants BTL_SEsimuref.
 Require Import BTL_BlockSimulation BTL_BlockSimulationproof.
 
 (** * RTL to BTL passes *)

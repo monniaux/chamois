@@ -2,7 +2,7 @@ Require Import Coqlib Maps.
 Require Import AST Integers Values Events Memory Globalenvs Smallstep.
 Require Import RTL Op Registers OptionMonad BTL.
 
-Require Import Errors BTL_SEtheory BTL_SEsimplify BTL_SEimpl_check.
+Require Import Errors BTL_SEtheory BTL_SEsimuref BTL_SEimpl_check.
 
 Module Type BTL_BlockSimulationConfig.
 

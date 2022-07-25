@@ -106,6 +106,6 @@ let btl_scheduling_oracle f =
   let gm = build_liveness_invariants elts PTree.empty in
   ((btl_optim, f.fn_info), gm)
 
-let btl_expansions_rrules = BTL_SEsimplify.RRexpansions
-let btl_lazy_code_rrules = BTL_SEsimplify.RRstrength
-let btl_scheduling_rrules = BTL_SEsimplify.RRnone
+let btl_expansions_rrules = BTL_SEsimuref.RRexpansions
+let btl_lazy_code_rrules = BTL_SEsimuref.RRstrength
+let btl_scheduling_rrules = BTL_SEsimuref.RRnone
