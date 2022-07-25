@@ -61,7 +61,7 @@ let option_fpostpass_sched = ref "list"
 let option_flct = ref false
 let option_flct_trap = ref false
 let option_flct_tlimit = ref 0
-let option_flct_nlimit = ref 0
+let option_flct_nlimit = ref 500
                 
 let option_fifconversion = ref true
 let option_Obranchless = ref false
