@@ -2,17 +2,18 @@ Require Import Coqlib Maps.
 Require Import AST Integers Values Events Memory Globalenvs Smallstep.
 Require Import RTL Op Registers OptionMonad BTL.
 
-Require Import Errors Linking BTL_SEtheory BTL_SEimpl_check.
+Require Import Errors Linking BTL_SEtheory BTL_SEsimplify BTL_SEimpl_check.
 
-Module Type BTL_BlockSimulationOracle.
+Module Type BTL_BlockSimulationConfig.
 
   (** External oracle that can be configured according to the optimization mode *)
   Parameter btl_optim_oracle: BTL.function -> BTL.code * function_info * gluemap.
   (* TODO add a type here to choose the set of rewriting rules to use during SE. *)
+  Parameter btl_rrules: rrules_set.
 
-End BTL_BlockSimulationOracle.
+End BTL_BlockSimulationConfig.
 
-Module BTL_BlockSimulation (B: BTL_BlockSimulationOracle).
+Module BTL_BlockSimulation (B: BTL_BlockSimulationConfig).
 
 Export B.
 
@@ -105,7 +106,7 @@ Fixpoint check_symbolic_simu_rec (f1 f2: BTL.function) (lpc: list node): res uni
   | pc :: lpc' =>
       match (fn_code f1)!pc, (fn_code f2)!pc with
       | Some ibf1, Some ibf2 =>
-          do _ <- simu_check f1 f2 ibf1 ibf2 (fn_gm f2) pc;
+          do _ <- simu_check btl_rrules f1 f2 ibf1 ibf2 (fn_gm f2) pc;
           check_symbolic_simu_rec f1 f2 lpc'
       | _, _ => Error (msg "check_symbolic_simu_rec: code tree mismatch")
       end

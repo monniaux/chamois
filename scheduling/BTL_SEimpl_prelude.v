@@ -12,8 +12,8 @@ Local Open Scope option_monad_scope.
 Local Open Scope impure.
 
 (** Debug printer *)
-(*Definition XDEBUG {A} (x:A) (k: A -> ?? pstring): ?? unit := RET tt. (* TO REMOVE DEBUG INFO *)*)
-Definition XDEBUG {A} (x:A) (k: A -> ?? pstring): ?? unit := DO s <~ k x;; println ("DEBUG simu_check:" +; s). (* TO INSERT DEBUG INFO *)
+Definition XDEBUG {A} (x:A) (k: A -> ?? pstring): ?? unit := RET tt. (* TO REMOVE DEBUG INFO *)
+(*Definition XDEBUG {A} (x:A) (k: A -> ?? pstring): ?? unit := DO s <~ k x;; println ("DEBUG simu_check:" +; s). (* TO INSERT DEBUG INFO *)*)
 
 Definition DEBUG (s: pstring): ?? unit := XDEBUG tt (fun _ => RET s).
 
@@ -347,6 +347,7 @@ Section SymbolicCommon.
 
   Context `{HCF : HashConsingFcts}.
   Context `{HC : HashConsingHyps HCF}.
+  Context `{RRULES: rrules_set}.
 
 Definition reg_hcode := 1.
 Definition op_hcode := 2.

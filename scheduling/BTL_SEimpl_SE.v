@@ -21,6 +21,7 @@ Section SymbolicExecution.
 
   Context `{HCF : HashConsingFcts}.
   Context `{HC : HashConsingHyps HCF}.
+  Context `{RRULES: rrules_set}.
 
   Hint Resolve hSnil_correct: wlp.
   Hint Resolve hScons_correct: wlp.
@@ -72,7 +73,7 @@ Local Hint Resolve hlist_sreg_get_correct: wlp.
 
 Definition cbranch_expanse (prev: ristate) (cond: condition)
   (args: list reg): ?? (condition * list_sval) :=
-  match target_cbranch_expanse prev cond args with
+  match rewrite_cbranches RRULES prev cond args with
   | Some (cond', vargs) =>
       DO vargs' <~ @fsval_list_proj HCF vargs;;
       RET (cond', vargs')
@@ -88,9 +89,9 @@ Lemma cbranch_expanse_lmap_nofail hrs c l:
   lmap_sv sis l = None -> False.
 Proof.
   unfold cbranch_expanse.
-  destruct (target_cbranch_expanse _ _ _) eqn: TARGET;
+  destruct (rewrite_cbranches _ _ _ _) eqn: TARGET;
   wlp_simplify; [| wlp_exploit hlist_sreg_get_nofail ].
-  destruct p; eapply target_cbranch_expanse_nofail; eauto.
+  destruct p; eapply rewrite_cbranches_nofail; eauto.
 Qed.
   
 Lemma cbranch_expanse_correct hrs c1 l1:
@@ -102,11 +103,11 @@ Lemma cbranch_expanse_correct hrs c1 l1:
   eval_scondition ctx c1 l3.
 Proof.
   unfold cbranch_expanse.
-  destruct (target_cbranch_expanse _ _ _) eqn: TARGET;
+  destruct (rewrite_cbranches _ _ _ _) eqn: TARGET;
   wlp_simplify; unfold eval_scondition; inversion RR.
   - destruct p as [c2 l2]; simpl.
     rewrite <- H; simpl.
-    exploit target_cbranch_expanse_correct; eauto.
+    exploit rewrite_cbranches_correct; eauto.
   - erewrite H with (sreg:=sis); eauto.
 Qed.
 Local Hint Resolve cbranch_expanse_correct: wlp.

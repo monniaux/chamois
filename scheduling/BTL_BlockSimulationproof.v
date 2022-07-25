@@ -53,7 +53,7 @@ Require Import RTL BTL BTL_SEtheory.
 Require Import BTLmatchRTL BTL_BlockSimulation.
 Require Import Lia.
 
-Module BTL_BlockSimulationproof (B: BTL_BlockSimulationOracle).
+Module BTL_BlockSimulationproof (B: BTL_BlockSimulationConfig).
 
 Include BTL_BlockSimulation B.
 
