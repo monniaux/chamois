@@ -14,6 +14,8 @@ Local Open Scope lazy_bool_scope.
 Local Hint Resolve OK_PRE OK_SMEM OK_SREG: core.
 Local Hint Constructors sis_ok: core.
 
+Inductive rrules_set: Type := RRexpansions | RRstrength | RRnone.
+
 (** * refined (symbolic) internal state and abstract operators over states *)
 
 Record ristate := 
