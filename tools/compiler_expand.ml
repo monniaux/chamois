@@ -50,14 +50,14 @@ PARTIAL, (Option "optim_move_loop_invariants"), NoRequire, (Some "CSE3 for LICM"
 PARTIAL, (Option "optim_move_loop_invariants"), NoRequire, (Some "Redundancy elimination for LICM"), "Deadcode";
 TOTAL, (Option "all_loads_nontrap"), Require, None, "Allnontrap";
 PARTIAL, Always, Require, (Some "Unused globals"), "Unusedglob";
-TOTAL, Always, NoRequire, (Some "Renumbering pre BTL"), "Renumber";
 |];;
 
 let btl_passes =
 [|
-  PARTIAL, (Option "lct"), NoRequire, (Some "BTL LazyCodePasses"), "BTL_LazyCodePasses";
-  TOTAL, (Option "lct"), NoRequire, (Some "Renumbering pre BTL"), "Renumber";
-  PARTIAL, Always, NoRequire, (Some "BTL SchedulingPasses"), "BTL_SchedulingPasses";
+  TOTAL, (Option "btl_bb"), NoRequire, (Some "Renumbering pre BTL (BB)"), "Renumber";
+  PARTIAL, (Option "btl_bb"), NoRequire, (Some "BTL BBpasses"), "BTL_BBpasses";
+  TOTAL, (Option "btl_sb"), NoRequire, (Some "Renumbering pre BTL (SB)"), "Renumber";
+  PARTIAL, (Option "btl_sb"), NoRequire, (Some "BTL SBpasses"), "BTL_SBpasses";
 |];;
 
 let post_btl_passes =
@@ -70,15 +70,15 @@ let post_btl_passes =
   PARTIAL, Always, Require, (Some "Mach generation"), "Stacking", (Print "Mach")
 |];;
 
-let add_printer_to_passes printer_string parray =
+let add_printer_to_passes printer_string parray offset =
   Array.mapi
-   (fun i (a,b,r,c,d) -> (a,b,r,c,d, Print (Printf.sprintf printer_string (i+1))))
+   (fun i (a,b,r,c,d) -> (a,b,r,c,d, Print (Printf.sprintf printer_string (offset+i+1))))
    parray
 
 let all_passes =
   Array.concat
-    [add_printer_to_passes "RTL %d" rtl_passes;
-     add_printer_to_passes "RTL %d" btl_passes;
+    [add_printer_to_passes "RTL %d" rtl_passes 0;
+     add_printer_to_passes "RTL %d" btl_passes (Array.length rtl_passes);
      post_btl_passes];;
 
 let totality = function TOTAL -> "total" | PARTIAL -> "partial";;

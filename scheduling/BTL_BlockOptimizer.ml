@@ -14,8 +14,7 @@ open BTL_BlockOptimizeraux
 open BTL_IfLiftingOracle
 open LazyCodeOracle
 open BTL_SyntheticNodes
-
-module IM = Map.Make(Int)
+module IM = Map.Make (Int)
 
 let compute_makespan_ibf ibf btl =
   let bseq, olast = flatten_blk_basics ibf in
@@ -26,16 +25,16 @@ let simple_schedule n ibf btl typing =
   let bseq, olast = flatten_blk_basics ibf in
   let seqa = Array.mapi (fun i inst -> (inst, get_liveins inst)) bseq in
   let live_regs_entry = get_live_regs_entry seqa ibf btl in
-  let refcount =
-    reference_counting seqa ibf.binfo.s_output_regs typing
-  in
+  let refcount = reference_counting seqa ibf.binfo.s_output_regs typing in
   (*debug_flag := true;*)
   debug "sched inst list:\n";
-  Array.iteri (fun i inst -> debug "%d: " i; print_btl_inst stderr inst) bseq;
+  Array.iteri
+    (fun i inst ->
+      debug "%d: " i;
+      print_btl_inst stderr inst)
+    bseq;
   (*debug_flag := false;*)
-  match
-    schedule_sequence seqa btl live_regs_entry typing refcount Default
-  with
+  match schedule_sequence seqa btl live_regs_entry typing refcount Default with
   | Some (positions, s) ->
       let new_ib = apply_schedule bseq olast positions in
       let new_ibf = mk_ibinfo new_ib ibf.binfo in
@@ -62,46 +61,51 @@ let turn_all_loads_nontrap n ibf btl =
     PTree.set n ibf' btl
 
 let schedule_blk n ibf btl typing ren_map =
-  if !Clflags.option_if_lift then
-    if_lift n ibf btl typing ren_map
-  else
-    if !Clflags.option_fprepass then
-      simple_schedule n ibf btl typing
-    else
-      btl
+  if !Clflags.option_if_lift then if_lift n ibf btl typing ren_map
+  else if !Clflags.option_fprepass then simple_schedule n ibf btl typing
+  else btl
 
 let schedule_tf btl fi n ibf =
   compute_liveins n ibf btl;
-  let ibf_exp, code_exp =
-    if not !Clflags.option_flct then
-      let code = expanse btl fi n ibf in
-      (get_some @@ PTree.get n code, code)
-    else (ibf, btl) in
-  let code_nt = turn_all_loads_nontrap n ibf_exp code_exp in
+  let code_nt = turn_all_loads_nontrap n ibf btl in
   let ibf_nt = get_some @@ PTree.get n code_nt in
   let code_freg, ren_map = get_freg n ibf_nt code_nt in
   let ibf_freg = get_some @@ PTree.get n code_freg in
   schedule_blk n ibf_freg code_freg fi.typing ren_map
 
 let rec apply_optims tf btl fi = function
-    | [] -> btl
-    | (n, ibf) :: blks ->
-        apply_optims tf (tf btl fi n ibf) fi blks
+  | [] -> btl
+  | (n, ibf) :: blks -> apply_optims tf (tf btl fi n ibf) fi blks
 
-let btl_lazy_code_oracle f =
+let btl_expansions_oracle f =
   let btl = f.fn_code in
   let elts = PTree.elements btl in
   find_last_reg_btl elts;
   let btl_exp = apply_optims expanse btl f.fn_info elts in
-  let btl_optim, gm = lazy_code_oracle btl_exp f.fn_entrypoint in
+  let need_dce = update_liveness_btl btl_exp in
+  let btl_dce =
+    if need_dce then btl_simple_dead_code_elimination btl_exp else btl_exp
+  in
+  let gm = build_liveness_invariants elts PTree.empty in
+  ((btl_dce, f.fn_info), gm)
+
+let btl_lazy_code_oracle f =
+  let btl = f.fn_code in
+  let btl_optim, gm = lazy_code_oracle btl f.fn_entrypoint in
   let btl_nosynth = eliminate_synthetic_nodes btl_optim in
   ((btl_nosynth, f.fn_info), gm)
 
 let btl_scheduling_oracle f =
   let need_dce = update_liveness_btl f.fn_code in
-  let btl_dce = if need_dce then btl_simple_dead_code_elimination f.fn_code else f.fn_code in
+  let btl_dce =
+    if need_dce then btl_simple_dead_code_elimination f.fn_code else f.fn_code
+  in
   let elts = PTree.elements btl_dce in
   find_last_reg_btl elts;
   let btl_optim = apply_optims schedule_tf btl_dce f.fn_info elts in
   let gm = build_liveness_invariants elts PTree.empty in
   ((btl_optim, f.fn_info), gm)
+
+let btl_expansions_rrules = BTL_SEsimplify.RRexpansions
+let btl_lazy_code_rrules = BTL_SEsimplify.RRstrength
+let btl_scheduling_rrules = BTL_SEsimplify.RRnone
