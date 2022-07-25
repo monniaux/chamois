@@ -5,7 +5,7 @@
 Require Import Coqlib Maps Floats.
 Require Import AST Integers Values Events Memory Globalenvs Smallstep.
 Require Import Op Registers.
-Require Import RTL BTL OptionMonad BTL_SEtheory.
+Require Import OptionMonad BTL_SEtheory.
 Import SvalNotations.
 
 Local Open Scope option_monad_scope.

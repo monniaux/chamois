@@ -4,7 +4,6 @@ Require Import RTL BTL Errors.
 Require Import BTL_SEsimuref BTL_SEtheory OptionMonad.
 Require Import BTL_SEsimplify BTL_SEimpl_prelude.
 
-Require Import Impure.ImpHCons.
 Import Notations.
 Import HConsing.
 Import SvalNotations.

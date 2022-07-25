@@ -4,7 +4,6 @@
 Require Import Coqlib Maps Floats.
 Require Import AST Integers Values Events Memory Globalenvs Smallstep.
 Require Import Op Registers.
-Require Import FunInd.
 Require Import RTL BTL OptionMonad.
 Require Export BTL_Invariants.
 Import HConsing.
