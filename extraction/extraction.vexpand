@@ -172,8 +172,14 @@ Extract Constant Compopts.branch_target_protection =>
   "fun _ -> !Clflags.option_branch_target_protection".
 Extract Constant Compopts.aarch64_has_pac =>
   "fun _ -> !Clflags.option_aarch64_has_pac".
-Extract Constant Compopts.lct =>
+Extract Constant Compopts.optims_expanse =>
+  "fun _ -> Clflags.get_optims_expanse()".
+Extract Constant Compopts.optim_lct =>
   "fun _ -> !Clflags.option_flct".
+Extract Constant Compopts.btl_bb =>
+  "fun _ -> Clflags.get_btl_bb()".
+Extract Constant Compopts.btl_sb =>
+  "fun _ -> Clflags.get_btl_sb()".
 
 Extract Constant Compopts.inline_fp_div32 =>
   "fun () -> !Clflags.option_div_i32 = ""inline-fp""".

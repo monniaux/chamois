@@ -187,6 +187,9 @@ let rtl2btl (f : RTL.coq_function) btl_bb btl_sn =
   (*debug_flag := false;*)
   (((btl_ren, entry_ren), mk_finfo typing btl_bb), dm_merge)
 
+(** Translate from RTL to BTL with basic-blocks *)
+let rtl2btl_BB (f : RTL.coq_function) = rtl2btl f true false
+
 (** Translate from RTL to BTL with basic-blocks and synthetic nodes *)
 let rtl2btl_BBSN (f : RTL.coq_function) = rtl2btl f true true
 
