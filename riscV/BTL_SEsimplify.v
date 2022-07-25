@@ -6,6 +6,8 @@ Require Import BTL_SEsimuref.
 Require Import Asmgen Asmgenproof1.
 Require Import OptionMonad.
 
+Inductive rrules_set: Type := RRexpansions | RRstrength | RRnone.
+
 Import SvalNotations.
 
 (** Useful functions for conditions/branches expansion *)
@@ -560,6 +562,13 @@ Definition target_cbranch_expanse (prev: ristate) (cond: condition) (args: list 
       Some (expanse_cbranch_fp true cond_single c lfsv)
   | _, _ => None
    end.
+
+Definition rewrite_cbranches (RRULES: rrules_set) (prev: ristate)
+  (cond: condition) (args: list reg) : option (condition * list_sval) :=
+  match RRULES with
+  | RRexpansions => target_cbranch_expanse prev cond args
+  | _ => None
+  end.
 
 (** * Auxiliary lemmas on comparisons *)
 
@@ -1885,3 +1894,26 @@ Proof.
     simpl; trivial.
 Qed.
 Global Opaque target_cbranch_expanse.
+Local Hint Resolve target_cbranch_expanse_nofail
+  target_cbranch_expanse_correct: core.
+
+Theorem rewrite_cbranches_nofail RRULES hrs c1 l1 ctx sis c2 l2: forall
+  (TARGET: rewrite_cbranches RRULES hrs c1 l1 = Some (c2, l2))
+  (REF: ris_refines ctx hrs sis)
+  (OK: ris_ok ctx hrs)
+  (LMAP: lmap_sv sis l1 = None),
+  False.
+Proof.
+  unfold rewrite_cbranches; autodestruct; eauto.
+Qed.
+
+Theorem rewrite_cbranches_correct RRULES hrs c1 l1 ctx sis c2 l2 l3: forall
+  (TARGET: rewrite_cbranches RRULES hrs c1 l1 = Some (c2, l2))
+  (REF: ris_refines ctx hrs sis)
+  (OK: ris_ok ctx hrs)
+  (LMAP: lmap_sv sis l1 = Some l3),
+  eval_scondition ctx c2 l2 =
+  eval_scondition ctx c1 l3.
+Proof.
+  unfold rewrite_cbranches; autodestruct; eauto.
+Qed.

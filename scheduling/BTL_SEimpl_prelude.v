@@ -347,6 +347,7 @@ Section SymbolicCommon.
 
   Context `{HCF : HashConsingFcts}.
   Context `{HC : HashConsingHyps HCF}.
+  Context `{RRULES: rrules_set}.
 
 Definition reg_hcode := 1.
 Definition op_hcode := 2.
