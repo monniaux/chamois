@@ -6,8 +6,6 @@ Require Import BTL_SEsimuref.
 Require Import Asmgen Asmgenproof1.
 Require Import OptionMonad.
 
-Inductive rrules_set: Type := RRexpansions | RRstrength | RRnone.
-
 Import SvalNotations.
 
 (** Useful functions for conditions/branches expansion *)
@@ -1916,7 +1914,7 @@ Local Hint Resolve target_cbranch_expanse_nofail
   target_cbranch_expanse_correct: core.
 
 Theorem rewrite_cbranches_nofail RRULES hrs c1 l1 ctx sis c2 l2: forall
-  (TARGET: rewrite_cbranches RRULES hrs c1 l1 = Some (c2, l2))
+  (H: rewrite_cbranches RRULES hrs c1 l1 = Some (c2, l2))
   (REF: ris_refines ctx hrs sis)
   (OK: ris_ok ctx hrs)
   (LMAP: lmap_sv sis l1 = None),
@@ -1926,7 +1924,7 @@ Proof.
 Qed.
 
 Theorem rewrite_cbranches_correct RRULES hrs c1 l1 ctx sis c2 l2 l3: forall
-  (TARGET: rewrite_cbranches RRULES hrs c1 l1 = Some (c2, l2))
+  (H: rewrite_cbranches RRULES hrs c1 l1 = Some (c2, l2))
   (REF: ris_refines ctx hrs sis)
   (OK: ris_ok ctx hrs)
   (LMAP: lmap_sv sis l1 = Some l3),
