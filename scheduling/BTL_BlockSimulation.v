@@ -4,7 +4,7 @@ Require Import RTL Op Registers OptionMonad BTL.
 
 Require Import Errors Linking BTL_SEtheory BTL_SEimpl_check.
 
-Require ValueAnalysis.
+Require ValueDomain ValueAnalysis.
 
 Module Type BTL_BlockSimulationOracle.
 
@@ -162,11 +162,11 @@ Proof.
   apply PTree.elements_correct in PC. eapply (in_map fst) in PC; auto.
 Qed.
 
-Definition transf_fundef (f: fundef) : res fundef :=
+Definition transf_fundef (ro : ValueDomain.romem) (f: fundef) : res fundef :=
   transf_partial_fundef (fun f => transf_function f) f.
 
 Definition transf_program (p: program) : res program :=
   let ro := ValueAnalysis.romem_for p in
-  transform_partial_program transf_fundef p.
+  transform_partial_program (transf_fundef ro) p.
 
 End BTL_BlockSimulation.
