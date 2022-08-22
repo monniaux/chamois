@@ -115,7 +115,8 @@ let loc_of_rv_chunk (rv : relvalue option) (chunk : memory_chunk) : loc option =
             loc_len = Memdata.size_chunk chunk }
   | _ -> None;;
 
-let build_constraints_and_resources (opweights : opweights) seqa btl ifliftopt =
+let build_constraints_and_resources (opweights : opweights) seqa btl ifliftopt
+   (_ : VA.t) =
   let last_reg_reads : int list PTree.t ref = ref PTree.empty
   and last_reg_write : (int * int) PTree.t ref = ref PTree.empty
   and last_mem_reads : int list ref = ref []
@@ -126,7 +127,7 @@ let build_constraints_and_resources (opweights : opweights) seqa btl ifliftopt =
   and last_non_pipelined_op : int array =
     Array.make opweights.nr_non_pipelined_units (-1)
   and latency_constraints : latency_constraint list ref = ref []
-  and current_values : relvalue PTree.t ref = ref PTree.empty
+  and current_relvalues : relvalue PTree.t ref = ref PTree.empty
   and next_relsymbol_ctr = ref 0 in
   let next_relsymbol () =
     let r = !next_relsymbol_ctr in
@@ -148,27 +149,27 @@ let build_constraints_and_resources (opweights : opweights) seqa btl ifliftopt =
   and get_last_reads reg =
     match PTree.get reg !last_reg_reads with Some l -> l | None -> [] in
 
-  let get_new_value () : relvalue =
+  let get_new_relvalue () : relvalue =
     RAdd (next_relsymbol (), BinNums.Z0) in
-  let set_value (r : reg) (rv : relvalue) =
-    current_values := PTree.set r rv !current_values in
-  let get_value (r : reg) : relvalue =
-    match PTree.get r !current_values with
+  let set_relvalue (r : reg) (rv : relvalue) =
+    current_relvalues := PTree.set r rv !current_relvalues in
+  let get_relvalue (r : reg) : relvalue =
+    match PTree.get r !current_relvalues with
     | None ->
-       let v = get_new_value () in
-       set_value r v;
+       let v = get_new_relvalue () in
+       set_relvalue r v;
        v
     | Some x -> x in
 
   let assign_op rd op rs =
     let res =
-      match eval_op op (List.map get_value rs) with
-      | None -> get_new_value ()
+      match eval_op op (List.map get_relvalue rs) with
+      | None -> get_new_relvalue ()
       | Some x -> x in
-    set_value rd res in
+    set_relvalue rd res in
 
   let get_addr addr rs =
-    eval_addr addr (List.map get_value rs)
+    eval_addr addr (List.map get_relvalue rs)
 
   and add_input_mem_l i loc latency =
     if use_alias_analysis () then
@@ -446,8 +447,9 @@ let length_of_chunk = function
   | Mint64 | Mfloat64 | Many64 -> 8
 
 let define_problem (opweights : opweights) (live_entry_regs : Regset.t)
-    (typing : RTLtyping.regenv) reference_counting seqa btl ifliftopt =
-  let simple_deps = build_constraints_and_resources opweights seqa btl ifliftopt in
+      (typing : RTLtyping.regenv) (va_start : VA.t)
+      reference_counting seqa btl ifliftopt =
+  let simple_deps = build_constraints_and_resources opweights seqa btl ifliftopt va_start in
   (*debug_flag := true;*)
   print_deps simple_deps seqa;
   (*debug_flag := false;*)
@@ -507,7 +509,7 @@ let schedule_sequence seqa btl (live_regs_entry : Registers.Regset.t)
       if !Clflags.option_debug_compcert > 6 then
         Printf.printf "prepass scheduling length = %d\n" nr_instructions;
       let problem =
-        define_problem opweights live_regs_entry typing (Some reference) seqa btl ifliftopt
+        define_problem opweights live_regs_entry typing va_start (Some reference) seqa btl ifliftopt
       in
       if !Clflags.option_debug_compcert > 7 then (
         print_sequence stdout seqa;
@@ -537,7 +539,7 @@ let schedule_sequence seqa btl (live_regs_entry : Registers.Regset.t)
 let compute_greedy_makespan seqa btl =
   if Array.length seqa > 0 then (
     let opweights = OpWeights.get_opweights () in
-    let problem = define_problem opweights Regset.empty (fun _ -> AST.coq_Tptr) None seqa btl Default in
+    let problem = define_problem opweights Regset.empty (fun _ -> AST.coq_Tptr) BTL_ValueAnalysis.va_top None seqa btl Default in
     match greedy_scheduler problem with
     | Some solution -> (
         let positions = Array.init (Array.length seqa) (fun i -> i) in
