@@ -7,6 +7,7 @@ open PrintAST
 open DebugPrint
 open BTLtypes
 open BTL_Invariants
+open BTL_SEsimuref
 open PrintOp
 
 (* Printing of BTL code *)
@@ -23,7 +24,6 @@ let ros pp = function
   | Coq_inr s -> fprintf pp "\"%s\"" (extern_atom s)
 
 let print_succ pp s = fprintf pp "\tsucc %d\n" (P.to_int s)
-
 let print_pref pp pref = fprintf pp "%s" pref
 
 let rec print_iblock pp is_rec pref ib =
@@ -111,12 +111,12 @@ let print_btl_block pp ibf n =
     fprintf pp "\n")
   else ()
 
+let sort_elts ptree = List.sort (fun (k1, _) (k2, _) -> P.compare k2 k1) (PTree.elements ptree)
+
 let print_btl_code pp btl =
   if !debug_flag then (
     fprintf pp "\n";
-    let elts =
-      List.sort (fun (k1, _) (k2, _) -> P.compare k2 k1) (PTree.elements btl)
-    in
+    let elts = sort_elts btl in
     List.iter
       (fun (n, ibf) ->
         fprintf pp "[BTL Liveness] ";
@@ -141,8 +141,8 @@ let print_if passno prog =
       close_out oc
 
 let print_ireg pp ir =
-  if ir.force_input then fprintf pp "input/%d" (P.to_int ir.regof)
-  else fprintf pp "last/%d" (P.to_int ir.regof)
+  if ir.force_input then fprintf pp "input/%d " (P.to_int ir.regof)
+  else fprintf pp "last/%d " (P.to_int ir.regof)
 
 let rec print_ireg_list pp = function
   | [] -> ()
@@ -196,28 +196,47 @@ and print_smem pp = function
         (addr, fake_args lsv)
         print_lsval lsv print_sval src
 
+let rec print_list_sval pp = function
+  | [] -> ()
+  | sv :: l -> fprintf pp "%a, " print_sval sv; print_list_sval pp l
+
 let print_sreg sreg =
   List.iter
     (fun (n, sv) -> debug "%d |-> %a\n" (P.to_int n) print_sval sv)
     (PTree.elements sreg)
 
-let print_sregs sreg1 sreg2 =
-  debug "Symbolic regset n°1\n";
-  print_sreg sreg1;
-  debug "Symbolic regset n°2\n";
-  print_sreg sreg2
+let print_sstate (sst: BTL_SEsimuref.ristate) =
+  debug "ris_smem=%a;\n" print_smem sst.ris_smem;
+  debug "ris_input_init=%b;\n" sst.ris_input_init;
+  debug "si_mode=%b;\n" sst.si_mode;
+  debug "ok_rsval=%a;\n" print_list_sval sst.ok_rsval;
+  debug "{\nris_sreg =\n";
+  print_sreg sst.ris_sreg;
+  debug "\n}\n"
+
+let print_sstates sst1 sst2 =
+  debug "Symbolic state 1:\n";
+  print_sstate sst1;
+  debug "Symbolic state 2:\n";
+  print_sstate sst2
 
 let print_gluemap gm =
   if !debug_flag then
+    let print_invmap invmap s =
+      if List.length invmap.aseq > 0 then (
+        debug "%s.aseq := [" s;
+        List.iter
+          (fun (r, iv) -> debug "(%d, %a)" (P.to_int r) print_ival iv)
+          invmap.aseq;
+        debug " ]\n");
+      if Registers.Regset.cardinal invmap.outputs > Camlcoq.Nat.of_int 0 then (
+        debug "%s.outputs := " s;
+        print_regset invmap.outputs;
+        debug "\n")
+    in
     List.iter
       (fun (n, inv) ->
         debug "Invariants for block %d\n" (P.to_int n);
-        debug "glue.aseq := [";
-        List.iter
-          (fun (r, iv) -> debug "(%d, %a)" (P.to_int r) print_ival iv)
-          inv.glue.aseq;
-        debug " ]\n";
-        debug "glue.outputs := ";
-        print_regset inv.glue.outputs;
-        debug "\n")
-      (PTree.elements gm)
+        print_invmap inv.glue "glue";
+        print_invmap inv.history "hist")
+      (sort_elts gm)
