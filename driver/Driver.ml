@@ -215,7 +215,8 @@ Processing options:
   -fprepass      Perform prepass scheduling (only on some architectures) [on]
   -fprepass= <optim> Perform postpass scheduling with the specified optimization [regpres]
                    (<optim>=list: list scheduling, <optim>=revlist: reverse list scheduling, <optim>=regpres: list scheduling aware of register pressure, <optim>=regpres_bis: variant of regpres, <optim>=zigzag: zigzag scheduling, <optim>=ilp: ILP, <optim>=greedy: just packing bundles)
-  -fprepass-alias   Use alias analysis during prepass scheduling
+  -fprepass-alias-rel   Use alias analysis for relative addressing during prepass scheduling
+  -fprepass-alias-abs   Use alias analysis for absolute classes of addresses during prepass scheduling
   -regpres-threshold n   With `-fprepass= regpres`, set threshold value for number of free registers before trying to decrease register pressure
   -fregpres-wait-window  When register pressure is high, use a 5-cycle waiting window instead of scheduling short paths first (default no)
   -fpostpass     Perform postpass scheduling (only for K1 architecture) [on] 
@@ -447,7 +448,8 @@ let cmdline_actions =
   @ [ Exact "-flct_tlimit", Integer (fun n -> option_flct_tlimit := n) ]
   @ [ Exact "-flct_nlimit", Integer (fun n -> option_flct_nlimit := n) ]
   @ f_opt "prepass" option_fprepass
-  @ f_opt "prepass-alias" option_fprepass_alias
+  @ f_opt "prepass-alias-rel" option_fprepass_alias_rel
+  @ f_opt "prepass-alias-abs" option_fprepass_alias_abs
   @ f_opt "prepass-alias-trivial" option_fprepass_alias_trivial
   @ f_opt "regpres-wait-window" option_regpres_wait_window
   @ f_opt "postpass" option_fpostpass
