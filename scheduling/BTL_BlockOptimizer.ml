@@ -97,7 +97,8 @@ let btl_lazy_code_oracle f =
   let btl_nosynth = eliminate_synthetic_nodes btl_optim in
   ((btl_nosynth, f.fn_info), gm)
 
-let btl_scheduling_oracle f =
+let btl_scheduling_oracle ro f =
+  let _ = BTL_ValueAnalysis.analyze ro f in
   let need_dce = update_liveness_btl f.fn_code in
   let btl_dce = if need_dce then btl_simple_dead_code_elimination f.fn_code else f.fn_code in
   let elts = PTree.elements btl_dce in

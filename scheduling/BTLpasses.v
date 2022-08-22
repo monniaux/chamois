@@ -55,7 +55,7 @@ Module BTL_LazyCode := BTL_LazyCodeproof.
 (** Superblocks scheduling pass *)
 Module BTL_SchedulingOracle <: BTL_BlockSimulationOracle.
   Axiom btl_optim_oracle: ValueDomain.romem -> BTL.function -> BTL.code * function_info * gluemap.
-  Extract Constant btl_optim_oracle => "fun _ -> BTL_BlockOptimizer.btl_scheduling_oracle".
+  Extract Constant btl_optim_oracle => "BTL_BlockOptimizer.btl_scheduling_oracle".
 End BTL_SchedulingOracle.
 
 Module BTL_Schedulingproof := BTL_BlockSimulationproof BTL_SchedulingOracle.

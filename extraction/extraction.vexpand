@@ -41,6 +41,8 @@ Require Asmaux.
 Require CSE3.
 Require CSE3analysis.
 
+Require BTL_ValueAnalysis.
+
 (* Standard lib *)
 Require Import ExtrOcamlBasic.
 Require Import ExtrOcamlString.
@@ -258,3 +260,5 @@ Separate Extraction
    Compopts.optim_postpass
    Archi.has_notrap_loads
    BTL_Invariants.list_sval
+   BTL_ValueAnalysis.analyze
+   
