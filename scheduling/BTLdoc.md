@@ -227,8 +227,8 @@ successors and ending on a node with multiple predecessors. The solution is to
 split them by inserting synthetic nodes.
 
 Removing those edges ensure the following properties hold:
-- $\forall n \in N.\ |pred(n)| \geq 2 \implies succ(pred(n)) = {n}$
-- $\forall n \in N.\ |succ(n)| \geq 2 \implies pred(succ(n)) = {n}$
+- $`\forall n \in N.\ |pred(n)| \geq 2 \implies succ(pred(n)) = {n}`$
+- $`\forall n \in N.\ |succ(n)| \geq 2 \implies pred(succ(n)) = {n}`$
 
 Thus, the oracle uses two boolean arguments: `btl_bb` & `btl_sn` indicating,
 when true, that the code must be cut in basic-blocks, and that synthetic nodes
