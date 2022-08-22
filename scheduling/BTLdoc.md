@@ -551,7 +551,7 @@ property holds:
 (\mathcal{H}_I \triangleright \mathcal{S}) \succ_{dom(\mathcal{H}_J)} (\mathcal{H}_I \triangleright \mathcal{S} \triangleright \mathcal{H}_J)
 ```
 
-The modulo liveness comparison is done on the variables of $`\mathcal{H}_J`$, so
+The modulo liveness comparison is done on the variables of $`\mathcal{H}_J`$ , so
 there is no liveness condition here as in the source symbolic execution
 everything is "live".
 
@@ -797,7 +797,7 @@ feuilles.  Car ici on veut effectuer une comparaison sur des feuilles
 façon à respecter la numérotation: un pére doit avoir un numéro inférieur à
 chacun de ses fils (en l'absence de numéro, on ignore les contraintes
 de numérotation entre ce noeud est ses voisins). Exemple ci-dessous
-avec trois conditions distinctes (pour order $`c1 < c2 < c3`$):
+avec trois conditions distinctes (pour order $`c1 < c2 < c3`$ ):
 
     if (c3) { if (c1) {f1} else {f1'} } else { if (c2} {f2} else {f2'} } 
     
