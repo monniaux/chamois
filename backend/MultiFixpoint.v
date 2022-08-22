@@ -15,6 +15,21 @@ Require List.
 Module Solver (NS: Kildall.NODE_SET) (L: SEMILATTICE).
   Module NodeMap := PMap.
   Definition node := positive.
+
+  Definition nodemap_ge m1 m2 := forall n, L.ge m1!!n m2!!n.
+
+  Lemma nodemap_ge_refl:
+    forall m, nodemap_ge m m.
+  Proof.
+    unfold nodemap_ge; intros; apply L.ge_refl; apply L.eq_refl.
+  Qed.
+
+  Lemma nodemap_ge_trans:
+    forall a b c, nodemap_ge a b -> nodemap_ge b c -> nodemap_ge a c.
+  Proof.
+    unfold nodemap_ge; intros.
+    eapply L.ge_trans; eauto.
+  Qed.
   
   Record state :=
     mkstate
@@ -405,8 +420,8 @@ Module Solver (NS: Kildall.NODE_SET) (L: SEMILATTICE).
     Proof.
       unfold next_fixpoint.
       intros.
-      apply PrimIter.iterate_prop with (step := step_ret) (P := stability_invariant) (a := s).
-      2, 3: assumption.
+      apply PrimIter.iterate_prop with (step := step_ret) (P := stability_invariant) (a := s) (2 := SOLVED).
+      2: assumption.
       intros a INV.
       unfold step_ret.
       destruct (step a) as [s' | ] eqn:STEP.
@@ -415,6 +430,49 @@ Module Solver (NS: Kildall.NODE_SET) (L: SEMILATTICE).
         auto.
       }
       apply step_end; auto.
+    Qed.
+
+    Lemma step_ge:
+      forall s s' (STEP : (step s) = (Some s')),
+        (nodemap_ge s'.(state_map) s.(state_map)).
+    Proof.
+      intros.
+      unfold step in *.
+      pose proof (NS.pick_some (state_unstable s)) as PICK_SOME.
+      destruct (NS.pick (state_unstable s)).
+      2: discriminate.
+      destruct p as [picked_node after_picking].
+      pose proof (PICK_SOME picked_node after_picking eq_refl) as PICKED.
+      clear PICK_SOME.
+      
+      inv STEP.
+      unfold nodemap_ge.
+
+      change (state_map s) with
+        (state_map {| state_map := state_map s; state_unstable := after_picking |}).
+      
+      apply update_multiple_greater1.
+   Qed.
+              
+    Lemma next_fixpoint_ge :
+      forall s0 m
+        (SOLVED : (next_fixpoint s0) = Some m),
+        nodemap_ge m s0.(state_map).
+    Proof.
+      unfold next_fixpoint.
+      intros until m. intro.
+      apply PrimIter.iterate_prop with (step := step_ret)
+        (P := fun s' => nodemap_ge s'.(state_map) s0.(state_map)) (a := s0)
+        (2 := SOLVED).
+      2: apply nodemap_ge_refl; fail.
+      intros s GE.
+      unfold step_ret.
+      destruct (step s) as [s' | ] eqn:STEP.
+      { eapply nodemap_ge_trans.
+        apply (step_ge _ _ STEP).
+        assumption.
+      }
+      assumption.
     Qed.
       
     Variable initial :  list (node * L.t)%type.
@@ -428,6 +486,22 @@ Module Solver (NS: Kildall.NODE_SET) (L: SEMILATTICE).
       intros.
       apply next_fixpoint_solves with (s := initialize initial).
       apply initialize_stable.
+      assumption.
+    Qed.
+
+    Lemma solution_includes_initial : forall solution node v
+        (SOL : solution_opt = Some solution)
+        (IN : In (node, v) initial),
+        L.ge (solution !! node) v.
+    Proof.
+      unfold solution_opt.
+      intros.
+      pose proof (next_fixpoint_ge _ _ SOL) as GE.
+      unfold nodemap_ge in *.
+      eapply L.ge_trans.
+      { apply GE. }
+      unfold initialize.
+      apply update_multiple_greater2.
       assumption.
     Qed.
 

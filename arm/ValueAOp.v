@@ -24,6 +24,16 @@ Require Import RTL.
 
 (** Value analysis for ARM operators *)
 
+Definition filter_static_condition (cond: condition) (vl: list aval): list aval :=
+  match cond, vl with
+  | (Ccomp Ceq | Ccompu Ceq), v1 :: v2 :: nil =>
+      let v := vglb v1 v2 in
+      v :: v :: nil
+  | (Ccompimm Ceq n | Ccompuimm Ceq n), v1 :: nil =>
+      (vglb v1 (I n))::nil
+  | _, _ => vl
+  end.
+
 Definition eval_static_shift (s: shift) (v: aval): aval :=
   match s with
   | Slsl x => shl v (I x)
@@ -141,6 +151,44 @@ Variable ge: Genv.t genF genV.
 Hypothesis GENV: genv_match bc ge.
 Variable sp: block.
 Hypothesis STACK: bc sp = BCstack.
+
+Theorem filter_static_condition_sound:
+  forall cond vargs m aargs
+         (MATCH : list_forall2 (vmatch bc) vargs aargs)
+         (COND : (eval_condition cond vargs m) = Some true),
+     (list_forall2 (vmatch bc) vargs (filter_static_condition cond aargs)).
+Proof.
+  intros.
+  destruct cond; cbn in *; try discriminate ; auto.
+  all: destruct c; cbn in *; try discriminate; auto.
+  all: destruct aargs as [ | a1 [ | a2 [ | ]]]; try discriminate;
+    destruct vargs as [ | v1 [ | v2 [ | ]]]; try discriminate;
+    repeat constructor; inv MATCH; try inv H4; auto.
+  - apply vmatch_glb.
+    assumption.
+    rewrite (Val.cmp_bool_eq_true _ _ COND).
+    assumption.
+  - apply vmatch_glb.
+    rewrite <- (Val.cmp_bool_eq_true _ _ COND).
+    assumption.
+    assumption.
+  - apply vmatch_glb.
+    assumption.
+    rewrite (Val.cmpu_bool_eq_true _ _ _ COND).
+    assumption.
+  - apply vmatch_glb.
+    rewrite <- (Val.cmpu_bool_eq_true _ _ _ COND).
+    assumption.
+    assumption.
+  - apply vmatch_glb.
+    assumption.
+    rewrite (Val.cmp_bool_eq_true _ _ COND).
+    constructor.
+  - apply vmatch_glb.
+    assumption.
+    rewrite (Val.cmpu_bool_eq_true _ _ _ COND).
+    constructor.
+Qed.
 
 Lemma eval_static_shift_sound:
   forall s v a,

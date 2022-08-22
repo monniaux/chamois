@@ -244,7 +244,7 @@ Definition definitive_initializer (init: list init_data) : bool :=
   | _ => true
   end.
 
-Definition alloc_global (rm: romem) (idg: ident * globdef fundef unit): romem :=
+Definition alloc_global {fdef: Type} (rm: romem) (idg: ident * globdef fdef unit): romem :=
   match idg with
   | (id, Gfun f) =>
       PTree.remove id rm
@@ -254,7 +254,7 @@ Definition alloc_global (rm: romem) (idg: ident * globdef fundef unit): romem :=
       else PTree.remove id rm
   end.
 
-Definition romem_for (p: program) : romem :=
+Definition romem_for {genF : Type} (p: AST.program genF unit) : romem :=
   List.fold_left alloc_global p.(prog_defs) (PTree.empty _).
 
 (** * Soundness proof *)
@@ -1560,8 +1560,9 @@ End LINKING.
 (** ** Soundness of the initial memory abstraction *)
 
 Section INITIAL.
-
-Variable prog: program.
+Variable genF : Type.
+Variable prog: AST.program genF unit.
+Local Definition genv := Genv.t genF unit.
 
 Let ge := Genv.globalenv prog.
 
@@ -1740,7 +1741,7 @@ Proof.
 - discriminate.
 Qed.
 
-Definition initial_mem_match (bc: block_classification) (m: mem) (g: genv) :=
+Definition initial_mem_match (bc: block_classification) (m: mem) (g : genv) :=
   forall id b v,
   Genv.find_symbol g id = Some b -> Genv.find_var_info g b = Some v ->
   v.(gvar_volatile) = false -> v.(gvar_readonly) = true ->
@@ -1816,7 +1817,7 @@ Proof.
   eapply alloc_global_match; eauto.
 Qed.
 
-Definition romem_consistent (defmap: PTree.t (globdef fundef unit)) (rm: romem) :=
+Definition romem_consistent (defmap: PTree.t (globdef genF unit)) (rm: romem) :=
   forall id ab,
   rm!id = Some ab ->
   exists v,
@@ -1855,8 +1856,21 @@ Proof.
   red; intros. rewrite PTree.gempty in H; discriminate.
 Qed.
 
+End INIT.
+End INITIAL.
+
+Arguments romem_consistent {genF}.
+Arguments romem_for_consistent {genF}.
+Arguments initial_mem_match {genF}.
+Arguments alloc_globals_match {genF}.
+
+Section INITIAL2.
+Variable prog: program.
+
+Let ge := Genv.globalenv prog.
+
 Lemma romem_for_consistent_2:
-  forall cunit, linkorder cunit prog -> romem_consistent (prog_defmap prog) (romem_for cunit).
+  forall (cunit : program), linkorder cunit prog -> romem_consistent (prog_defmap prog) (romem_for cunit).
 Proof.
   intros; red; intros.
   exploit (romem_for_consistent cunit); eauto. intros (v & DM & RO & VO & DEFN & AB).
@@ -1868,11 +1882,19 @@ Proof.
   subst gd. exists v; auto.
 Qed.
 
-End INIT.
-
+Lemma genv_find_empty : forall genF genV x b,
+  Genv.find_var_info (Genv.empty_genv genF genV x) b = None.
+Proof.
+  intros.
+  unfold Genv.find_var_info, Genv.empty_genv, Genv.find_def.
+  cbn.
+  rewrite PTree.gempty.
+  reflexivity.
+Qed.
+  
 Theorem initial_mem_matches:
-  forall m,
-  Genv.init_mem prog = Some m ->
+  forall m
+  (INIT : Genv.init_mem prog = Some m),
   exists bc,
      genv_match bc ge
   /\ bc_below bc (Mem.nextblock m)
@@ -1885,16 +1907,20 @@ Proof.
   exists bc; splitall; auto.
   intros.
   assert (A: initial_mem_match bc m ge).
-  {
-    apply alloc_globals_match with (m := Mem.empty); auto.
-    red. unfold Genv.find_symbol; simpl; intros. rewrite PTree.gempty in H1; discriminate.
+  { eapply (alloc_globals_match prog bc GE) with (m := Mem.empty); auto.
+    red. unfold Genv.find_symbol; simpl; intros.
+    rewrite genv_find_empty in H1.
+    discriminate.
   }
   assert (B: romem_consistent (prog_defmap prog) (romem_for cunit)) by (apply romem_for_consistent_2; auto).
   red; intros.
   exploit B; eauto. intros (v & DM & RO & NVOL & DEFN & EQ).
   rewrite Genv.find_def_symbol in DM. destruct DM as (b1 & FS & FD).
   rewrite <- Genv.find_var_info_iff in FD.
-  assert (b1 = b). { apply INV in H1. unfold ge in H1; congruence. }
+  assert (b1 = b).
+  { rewrite INV with (b:=b) in FS by auto.
+    congruence.
+  }
   subst b1.
   split. subst ab. apply store_init_data_list_summary. constructor.
   split. subst ab. eapply A; eauto.
@@ -1904,15 +1930,14 @@ Proof.
   unfold Genv.perm_globvar in V; rewrite RO, NVOL in V. inv V.
 Qed.
 
-End INITIAL.
-
 Require Import Axioms.
 
 Theorem sound_initial:
-  forall prog st, initial_state prog st -> sound_state prog st.
+  forall st, initial_state prog st -> sound_state prog st.
 Proof.
   destruct 1.
-  exploit initial_mem_matches; eauto. intros (bc & GE & BELOW & NOSTACK & RM & VALID).
+  exploit initial_mem_matches; eauto.
+  intros (bc & GE & BELOW & NOSTACK & RM & VALID).
   constructor; intros. apply sound_call_state with bc.
 - constructor.
 - simpl; tauto.
@@ -1927,6 +1952,7 @@ Proof.
 - exact GE.
 - exact NOSTACK.
 Qed.
+End INITIAL2.
 
 Global Hint Resolve areg_sound aregs_sound: va.
 
