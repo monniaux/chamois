@@ -4,6 +4,8 @@ Require Import RTL Op Registers OptionMonad BTL.
 
 Require Import Errors Linking BTL_SEtheory BTL_SEimpl_check.
 
+Require ValueAnalysis.
+
 Module Type BTL_BlockSimulationOracle.
 
   (** External oracle that can be configured according to the optimization mode *)
@@ -164,6 +166,7 @@ Definition transf_fundef (f: fundef) : res fundef :=
   transf_partial_fundef (fun f => transf_function f) f.
 
 Definition transf_program (p: program) : res program :=
+  let ro := ValueAnalysis.romem_for p in
   transform_partial_program transf_fundef p.
 
 End BTL_BlockSimulation.
