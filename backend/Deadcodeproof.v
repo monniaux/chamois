@@ -969,7 +969,7 @@ Ltac UseTransfer :=
     inv H2.
   * exists (Val.load_result chunk v); split; auto. constructor; auto.
   * exploit magree_load; eauto.
-    exploit aaddr_arg_sound_1; eauto. rewrite <- AN. intros.
+    exploit (aaddr_arg_sound_1 ge); eauto. rewrite <- AN. intros.
     intros. eapply nlive_add; eassumption.
     intros (tv & P & Q).
     exists tv; split; auto. constructor; auto.

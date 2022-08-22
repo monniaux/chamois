@@ -896,6 +896,16 @@ Definition cmp_bool (c: comparison) (v1 v2: val): option bool :=
   | _, _ => None
   end.
 
+Lemma cmp_bool_eq_true:
+  forall v1 v2
+         (CMP : cmp_bool Ceq v1 v2 = Some true), v1 = v2.
+Proof.
+  intros.
+  destruct v1; destruct v2; cbn in *; try congruence.
+  pose proof (Int.eq_spec i i0).
+  destruct Int.eq; congruence.
+Qed.
+
 Definition cmp_different_blocks (c: comparison): option bool :=
   match c with
   | Ceq => Some false
@@ -931,6 +941,28 @@ Definition cmpu_bool (c: comparison) (v1 v2: val): option bool :=
       else None
   | _, _ => None
   end.
+
+Lemma cmpu_bool_eq_true:
+  forall v1 v2
+         (CMP : cmpu_bool Ceq v1 v2 = Some true), v1 = v2.
+Proof.
+  intros.
+  destruct v1; destruct v2; cbn in *; try congruence.
+  - pose proof (Int.eq_spec i i0).
+    destruct Int.eq; congruence.
+  - destruct Archi.ptr64. discriminate.
+    destruct (_ && _); discriminate.
+  - destruct Archi.ptr64. discriminate.
+    destruct Int.eq. 2: discriminate.
+    destruct (_ && _); discriminate.
+  - destruct Archi.ptr64. discriminate.
+    destruct eq_block.
+    + subst.
+      destruct (_ && _). 2: discriminate.
+      pose proof (Ptrofs.eq_spec i i0).
+      destruct Ptrofs.eq; congruence.
+    + destruct (_ && _); discriminate.
+Qed.
 
 Definition cmpf_bool (c: comparison) (v1 v2: val): option bool :=
   match v1, v2 with

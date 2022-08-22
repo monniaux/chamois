@@ -16,7 +16,7 @@ Require Import Compopts AST.
 Require Import Values Memory Globalenvs Builtins Events.
 Require Import Registers RTL.
 Require Import Lia.
-
+  
 (** The abstract domains for value analysis *)
 
 Inductive block_class : Type :=
@@ -288,6 +288,86 @@ Proof.
 - destruct (Ptrofs.eq_dec ofs ofs0); constructor.
 Qed.
 
+Definition pglb (p q: aptr) : aptr :=
+  match p, q with
+  | Ptop, _ => q
+  | _, Ptop => p
+  | Gl id1 ofs1, Gl id2 ofs2 =>
+      if ident_eq id1 id2 && Ptrofs.eq_dec ofs1 ofs2
+      then p
+      else Pbot
+  | Gl id1 _, Glo id2 =>
+      if ident_eq id1 id2 then p else Pbot
+  | Glo id1, Gl id2 _ =>
+      if ident_eq id1 id2 then q else Pbot
+  | Glo id1, Glo id2 =>
+      if ident_eq id1 id2 then p else Pbot
+  | (Gl _ _ | Glo _ | Glob), Glob => p
+  | Glob, (Gl _ _ | Glo _) => q 
+  | (Gl _ _ | Glo _ | Glob | Nonstack), Nonstack => p
+  | Nonstack, (Gl _ _ | Glo _ | Glob) => q 
+  | Stk ofs1, Stk ofs2 =>
+      if Ptrofs.eq_dec ofs1 ofs2 then p else Pbot
+  | (Stk _ | Stack), Stack => p
+  | Stack, (Stk _) => q
+  | _, _ => Pbot
+  end.
+
+Lemma pge_glb_l :
+  forall p q, pge p (pglb p q).
+Proof.
+  destruct p; destruct q; cbn; try constructor.
+  - destruct ident_eq; cbn.
+    + destruct Ptrofs.eq_dec; cbn; constructor.
+    + constructor.
+  - destruct ident_eq; cbn; constructor.
+  - destruct ident_eq; cbn.
+    + subst id. constructor.
+    + constructor.
+  - destruct ident_eq; cbn; constructor.
+  - destruct Ptrofs.eq_dec; cbn; constructor.
+Qed.
+
+Lemma pge_glb_r :
+  forall p q, pge q (pglb p q).
+Proof.
+  destruct p; destruct q; cbn; try constructor.
+  - destruct ident_eq; cbn.
+    + subst.
+      destruct Ptrofs.eq_dec; cbn; subst; constructor.
+    + constructor.
+  - destruct ident_eq; cbn; subst; constructor.
+  - destruct ident_eq; cbn; subst; constructor.
+  - destruct ident_eq; cbn; subst; constructor.
+  - destruct Ptrofs.eq_dec; cbn; subst; constructor.
+Qed.
+
+Lemma pglb_greatest:
+  forall r p q, pge p r -> pge q r -> pge (pglb p q) r.
+Proof.
+  intros. inv H; inv H0; simpl; try constructor.
+  - destruct r; constructor.
+  - destruct r; cbn; try constructor.
+    + destruct ident_eq; destruct Ptrofs.eq_dec; subst; cbn; try congruence; constructor.
+    + destruct ident_eq; subst; cbn; try congruence; constructor.
+    + destruct Ptrofs.eq_dec; subst; cbn; try congruence; constructor.
+  - destruct ident_eq; subst; cbn; try congruence; constructor.
+  - destruct ident_eq; subst; cbn; try congruence; constructor.
+  - destruct ident_eq; subst; cbn; try congruence; constructor.
+Qed.
+
+Lemma pmatch_glb:
+  forall b ofs p1 p2
+    (MATCH1 : pmatch b ofs p1)
+    (MATCH2 : pmatch b ofs p2),
+    pmatch b ofs (pglb p1 p2).
+Proof.
+  intros.
+  inv MATCH1; inv MATCH2; cbn.
+  all: try (try destruct ident_eq ; try destruct Ptrofs.eq_dec; cbn; subst; try congruence; constructor; auto).
+  all: econstructor; eassumption.
+Qed.
+
 Definition pincl (p q: aptr) : bool :=
   match p, q with
   | Pbot, _ => true
@@ -323,7 +403,7 @@ Lemma pincl_sound:
 Proof.
   intros. eapply pmatch_ge; eauto. apply pincl_ge; auto.
 Qed.
-
+              
 Definition padd (p: aptr) (n: ptrofs) : aptr :=
   match p with
   | Gl id ofs => Gl id (Ptrofs.add ofs n)
@@ -1112,14 +1192,232 @@ Proof.
 - constructor; auto. rewrite is_sgn_sign_ext; auto.
 Qed.
 
-(** Loading constants *)
+(** Greatest lower bound *)
+(*
+  | vmatch_Uns: forall p i n, 0 <= n -> is_uns n i -> vmatch (Vint i) (Uns p n)
+  | vmatch_Uns_undef: forall p n, vmatch Vundef (Uns p n)
+  | vmatch_Sgn: forall p i n, 0 < n -> is_sgn n i -> vmatch (Vint i) (Sgn p n)
+  | vmatch_Sgn_undef: forall p n, vmatch Vundef (Sgn p n)
 
-Definition genv_match (ge: genv) : Prop :=
+Lemma is_uns_usize:
+  forall i, is_uns (usize i) i.
+
+Lemma is_sgn_ssize:
+  forall i, is_sgn (ssize i) i.
+ *)
+Definition vglb (v w: aval) : aval :=
+  match v, w with
+(*  | Vbot, _
+  | _, Vbot
+  | (I _ | Uns _ _ | Sgn _ _), ((L _) | (F _) | (FS _))
+  | ((L _) | (F _) | (FS _)), (I _ | Uns _ _ | Sgn _ _)
+  | ((I _) | (L _) | (F _) | (FS _)), (Ptr _)
+  | (Ptr _), ((I _) | (L _) | (F _) | (FS _))
+  | (L _), ((F _) | (FS _) | (Ifptr _) | (Ptr _))
+  | ((F _) | (FS _) | (Ifptr _) | (Ptr _)), (L _)
+  | (F _), (FS _ | Ifptr _ | Ptr _)
+  | (FS _), (F _ | Ifptr _ | Ptr _)
+    => Vbot *)
+  | I i1, I i2 =>
+      if Int.eq_dec i1 i2 then v else Vbot
+  | (Uns p1 n1), (Uns p2 n2) =>
+      Uns (pglb p1 p2) (Z.min n1 n2)
+  | (Sgn p1 n1), (Sgn p2 n2) =>
+      Sgn (pglb p1 p2) (Z.min n1 n2)
+  | (Uns p n), (I i) | (I i), (Uns p n) =>
+      if Int.eq_dec (Int.zero_ext n i) i && zle 0 n                            
+      then I i
+      else Vbot
+  | (Sgn p n), (I i) | (I i), (Sgn p n) =>
+      if Int.eq_dec (Int.sign_ext n i) i && zlt 0 n                            
+      then I i
+      else Vbot
+  | (Ifptr _), (I i)
+  | (I i), (Ifptr _)=> I i
+  | F f1, F f2 =>
+      if Float.eq_dec f1 f2 then v else Vbot
+  | FS f1, FS f2 =>
+      if Float32.eq_dec f1 f2 then v else Vbot
+  | L i1, L i2 =>
+      if Int64.eq_dec i1 i2 then v else Vbot
+  | ((L _) | (F _) | (FS _)), (Ifptr _) => v
+  | (Ifptr _), ((L _) | (F _) | (FS _)) => w
+  | (Ifptr p1), (Uns p2 n2) => Uns (pglb p1 p2) n2
+  | (Uns p1 n1), (Ifptr p2) => Uns (pglb p1 p2) n1
+  | (Uns p1 n1), (Sgn p2 n2)                   
+  | (Sgn p2 n2), (Uns p1 n1) => Uns (pglb p1 p2) n1
+  | (Ifptr p1), (Sgn p2 n2) => Sgn (pglb p1 p2) n2 
+  | (Sgn p1 n1), (Ifptr p2) => Sgn (pglb p1 p2) n1
+  | (Ptr p1 | Ifptr p1 | Uns p1 _ |Sgn p1 _), Ptr p2 => Ptr(pglb p1 p2)
+  | Ptr p1, (Ifptr p2 | Sgn p2 _ | Uns p2 _) => Ptr(pglb p1 p2)
+  | Ifptr p1, Ifptr p2 => Ifptr(pglb p1 p2)
+  | _, _ => Vbot
+  end.
+
+
+(*
+Lemma vge_glb_l:
+  forall v w, vge v (vglb v w).
+Proof.
+  destruct v eqn:EQv;
+  destruct w eqn:EQw; cbn;
+  try (destruct Int.eq_dec);
+  try (destruct Int64.eq_dec);  
+  try (destruct Float.eq_dec);
+  try (destruct Float32.eq_dec);
+  try (destruct Z_le_gt_dec);  
+  try constructor; try lia;
+  auto using pge_refl, pge_glb_l.
+  - pose proof (usize_pos n0). lia.
+  - pose proof (is_uns_usize n0).
+    eapply is_uns_mon; eassumption.
+  - pose proof (ssize_pos n0). lia.
+  - pose proof (is_sgn_ssize n0).
+    eapply is_sgn_mon; eassumption.
+Qed.
+
+Lemma vge_glb_r:
+  forall v w, vge w (vglb v w).
+Proof.
+  destruct v eqn:EQv;
+  destruct w eqn:EQw; cbn;
+  try (destruct Int.eq_dec);
+  try (destruct Int64.eq_dec);  
+  try (destruct Float.eq_dec);
+  try (destruct Float32.eq_dec);
+  try (destruct Z_le_gt_dec);
+  subst;  
+  try constructor; try lia;
+  auto using pge_refl, pge_glb_r.
+  - pose proof (usize_pos n). lia.
+  - pose proof (is_uns_usize n).
+    eapply is_uns_mon; eassumption.
+  - pose proof (ssize_pos n). lia.
+  - pose proof (is_sgn_ssize n).
+    eapply is_sgn_mon; eassumption.
+Qed.
+ *)
+
+Lemma if_eq_dec:
+  forall {T U: Type}
+         (eq_dec : forall (x y : T), {x = y} + {x <> y})
+         (a : T)
+         (x y : U),
+    (if eq_dec a a then x else y) = x.
+Proof.
+  intros.
+  destruct eq_dec; congruence.
+Qed.
+
+Lemma is_not_uns_usize:
+  forall (i : int) sz
+    (SIZE : 0 <= sz < usize i),
+    ~ is_uns sz i.
+Proof.
+  intros.
+  unfold is_uns, usize in *.
+  intro BITS.
+  pose proof (Int.size_range i) as RANGE.
+  destruct (Int.bits_size_1 i) as [ZERO | NZ].
+  { subst i.
+    change (Int.size Int.zero) with 0 in SIZE.
+    lia.
+  }
+  rewrite BITS in NZ.
+  discriminate.
+  lia.
+  lia.
+Qed.
+
+Lemma is_uns_glb:
+  forall a b x
+         (UNS_A : is_uns a x)
+         (UNS_B : is_uns b x),
+    (is_uns (Z.min a b) x).
+Proof.
+  intros.
+  unfold is_uns in *.
+  intro.
+  destruct (Zmin_irreducible a b) as [RE | RE]; rewrite RE; auto.
+Qed.
+
+Lemma is_sgn_glb:
+  forall a b x
+         (UNS_A : is_sgn a x)
+         (UNS_B : is_sgn b x),
+    (is_sgn (Z.min a b) x).
+Proof.
+  intros.
+  unfold is_sgn in *.
+  intro.
+  destruct (Zmin_irreducible a b) as [RE | RE]; rewrite RE; auto.
+Qed.
+
+Lemma vmatch_glb:
+  forall v a1 a2
+    (MATCH1 : vmatch v a1)
+    (MATCH2 : vmatch v a2),
+    vmatch v (vglb a1 a2).
+Proof.
+  intros. inv MATCH1; inv MATCH2; cbn; try rewrite if_eq_dec; try constructor; try lia; auto using pmatch_glb, is_uns_glb, is_sgn_glb.
+  
+  - pose proof (is_uns_zero_ext n i) as EQV.
+    destruct Int.eq_dec; cbn; cycle 1.
+    rewrite <- EQV in n0. contradiction.
+    destruct zle; cbn; cycle 1.
+    lia.
+    constructor.
+  - pose proof (is_sgn_sign_ext n i) as EQV.
+    destruct Int.eq_dec; cbn; cycle 1.
+    rewrite <- EQV in n0. contradiction.
+    assumption.
+    destruct zlt; cbn; cycle 1.
+    lia.
+    constructor.
+  - pose proof (is_uns_zero_ext n i) as EQV.
+    destruct Int.eq_dec; cbn; cycle 1.
+    rewrite <- EQV in n0. contradiction.
+    destruct zle; cbn; cycle 1.
+    lia.
+    constructor.
+  - pose proof (is_sgn_sign_ext n i) as EQV.
+    destruct Int.eq_dec; cbn; cycle 1.
+    rewrite <- EQV in n0. contradiction.
+    assumption.
+    destruct zlt; cbn; cycle 1.
+    lia.
+    constructor.
+Qed.
+
+Lemma vge_glb_r :
+  forall p q, vge q (vglb p q).
+Proof.
+  destruct p; destruct q; cbn; try (constructor; apply pge_glb_r).
+  all: try (destruct Int.eq_dec; subst; cbn; constructor).
+  - destruct Int.eq_dec; cbn; cycle 1. constructor.
+    destruct zle; cbn; cycle 1. constructor.
+    constructor. assumption.
+    apply is_uns_zero_ext. assumption.
+  
+  - destruct Int.eq_dec; cbn; cycle 1. constructor.
+    destruct zlt; cbn; cycle 1. constructor.
+    constructor. assumption.
+    apply is_sgn_sign_ext; assumption.
+
+  - destruct Int.eq_dec; cbn; cycle 1. constructor.
+    destruct zle; cbn; cycle 1. constructor.
+    constructor.
+
+  - constructor. lia. apply pge_glb_r.
+Abort.
+      
+(** Loading constants *)
+Definition genv_match {genF genV: Type} (ge: Genv.t genF genV) : Prop :=
   (forall id b, Genv.find_symbol ge id = Some b <-> bc b = BCglob id)
 /\(forall b, Plt b (Genv.genv_next ge) -> bc b <> BCinvalid /\ bc b <> BCstack).
 
 Lemma symbol_address_sound:
-  forall ge id ofs,
+  forall {genF genV : Type} (ge : Genv.t genF genV) id ofs,
   genv_match ge ->
   vmatch (Genv.symbol_address ge id ofs) (Ptr (Gl id ofs)).
 Proof.
@@ -1129,7 +1427,7 @@ Proof.
 Qed.
 
 Lemma vmatch_ptr_gl:
-  forall ge v id ofs,
+  forall {genF genV : Type} (ge : Genv.t genF genV) v id ofs,
   genv_match ge ->
   vmatch v (Ptr (Gl id ofs)) ->
   Val.lessdef v (Genv.symbol_address ge id ofs).
@@ -3785,6 +4083,16 @@ Proof.
   intros v a E; destruct v; simpl in E; inv E; constructor.
 Qed.
 
+Lemma Uns_PBot_1_is_01:
+  forall v (MATCH : vmatch v (Uns Pbot 1%Z)),
+    v = Vint Int.zero \/ v = Vint Int.one \/ v = Vundef.
+Proof.
+  intros.
+  inv MATCH.
+  2: tauto.
+  destruct (is_uns_1 i); intuition congruence.
+Qed.
+
 (** * Abstracting memory blocks *)
 
 Inductive acontent : Type :=
@@ -4973,7 +5281,7 @@ End MATCH.
 (** * Monotonicity properties when the block classification changes. *)
 
 Lemma genv_match_exten:
-  forall ge (bc1 bc2: block_classification),
+  forall {genF genV} (ge : Genv.t genF genV) (bc1 bc2: block_classification),
   genv_match bc1 ge ->
   (forall b id, bc1 b = BCglob id <-> bc2 b = BCglob id) ->
   (forall b, bc1 b = BCother -> bc2 b = BCother) ->
@@ -5134,7 +5442,8 @@ Proof.
 Qed.
 
 Lemma inj_of_bc_preserves_globals:
-  forall bc ge, genv_match bc ge -> meminj_preserves_globals ge (inj_of_bc bc).
+  forall {genF genV: Type} bc (ge : Genv.t genF genV),
+    genv_match bc ge -> meminj_preserves_globals ge (inj_of_bc bc).
 Proof.
   intros. destruct H as [A B].
   split. intros. apply inj_of_bc_valid. rewrite A in H. congruence.
