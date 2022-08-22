@@ -22,7 +22,7 @@ let compute_makespan_ibf ibf btl =
   let seqa = Array.mapi (fun i inst -> (inst, get_liveins inst)) bseq in
   compute_greedy_makespan seqa btl
 
-let simple_schedule n ibf btl typing =
+let simple_schedule n ibf btl typing va_start =
   let bseq, olast = flatten_blk_basics ibf in
   let seqa = Array.mapi (fun i inst -> (inst, get_liveins inst)) bseq in
   let live_regs_entry = get_live_regs_entry seqa ibf btl in
@@ -34,7 +34,7 @@ let simple_schedule n ibf btl typing =
   Array.iteri (fun i inst -> debug "%d: " i; print_btl_inst stderr inst) bseq;
   (*debug_flag := false;*)
   match
-    schedule_sequence seqa btl live_regs_entry typing refcount Default
+    schedule_sequence seqa btl live_regs_entry typing va_start refcount Default
   with
   | Some (positions, s) ->
       let new_ib = apply_schedule bseq olast positions in
@@ -61,16 +61,17 @@ let turn_all_loads_nontrap n ibf btl =
     let ibf' = mk_ibinfo ib' ibf.binfo in
     PTree.set n ibf' btl
 
-let schedule_blk n ibf btl typing ren_map =
+let schedule_blk n ibf btl typing ren_map va_start =
   if !Clflags.option_if_lift then
-    if_lift n ibf btl typing ren_map
+    if_lift n ibf btl typing va_start ren_map
   else
     if !Clflags.option_fprepass then
-      simple_schedule n ibf btl typing
+      simple_schedule n ibf btl typing va_start
     else
       btl
 
-let schedule_tf (va : ValueDomain.VA.t Maps.PMap.t) btl fi n ibf =
+let schedule_tf (va : ValueDomain.VA.t PMap.t) btl fi n ibf =
+  let va_start = PMap.get n va in
   compute_liveins n ibf btl;
   let ibf_exp, code_exp =
     if not !Clflags.option_flct then
@@ -81,7 +82,7 @@ let schedule_tf (va : ValueDomain.VA.t Maps.PMap.t) btl fi n ibf =
   let ibf_nt = get_some @@ PTree.get n code_nt in
   let code_freg, ren_map = get_freg n ibf_nt code_nt in
   let ibf_freg = get_some @@ PTree.get n code_freg in
-  schedule_blk n ibf_freg code_freg fi.typing ren_map
+  schedule_blk n ibf_freg code_freg fi.typing ren_map va_start
 
 let rec apply_optims tf btl fi = function
     | [] -> btl

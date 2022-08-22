@@ -35,9 +35,9 @@ let write_stats () =
   fprint_stats oc ();
   close_out oc
 
-let schedule_get_positions seqa btl ibf live_regs_entry typing ifliftopt =
+let schedule_get_positions seqa btl ibf live_regs_entry typing va_start ifliftopt =
   let refcount = reference_counting seqa ibf.binfo.s_output_regs typing in
-  schedule_sequence seqa btl live_regs_entry typing refcount ifliftopt
+  schedule_sequence seqa btl live_regs_entry typing va_start refcount ifliftopt
 
 let compute_compense_makespan bseq =
   let opweights = OpWeights.get_opweights () in
@@ -50,7 +50,7 @@ let compute_compense_makespan bseq =
       | Bstore (_, _, _, _, _) -> 0
       | _ -> 0)) 0 bseq
 
-let if_lift n ibf btl typing ren_map =
+let if_lift n ibf btl typing va_start ren_map =
   if not !Clflags.option_if_lift || not !Clflags.option_fprepass then btl else
   (* scheduling for two policies:
    * - one reference schedule (Compare), the schedule is constrained with register
@@ -97,8 +97,8 @@ let if_lift n ibf btl typing ren_map =
   let seqa_nc = Array.map (fun inst -> (inst, get_liveins inst)) bseq_nc in
   let live_regs_entry_nc = get_live_regs_entry seqa_nc ibf_nc btl in
 
-  let sched_iflifted = schedule_get_positions seqa_nc btl ibf_nc live_regs_entry_nc typing move_pol in
-  let sched_ref = schedule_get_positions seqa btl ibf live_regs_entry typing Default in
+  let sched_iflifted = schedule_get_positions seqa_nc btl ibf_nc live_regs_entry_nc typing va_start move_pol in
+  let sched_ref = schedule_get_positions seqa btl ibf live_regs_entry typing va_start Default in
 
   let btl' = match sched_ref, sched_iflifted with
   | Some (pr, sr), Some (pi, si) ->
@@ -238,7 +238,7 @@ let if_lift n ibf btl typing ren_map =
               reference_counting seqa ibf.binfo.s_output_regs typing
             in
             match
-              schedule_sequence seqa btl live_regs_entry typing refcount Default
+              schedule_sequence seqa btl live_regs_entry typing va_start refcount Default
             with
             | Some (positions, _) ->
                 apply_schedule bseq olast positions

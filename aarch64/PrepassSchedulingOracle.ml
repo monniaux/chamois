@@ -18,6 +18,7 @@ open PrepassSchedulingOracleDeps
 open PrintBTL
 open DebugPrint
 open BTLtypes
+open ValueDomain
 
 open BinInt (* Z *)
 
@@ -496,7 +497,8 @@ let prepass_scheduler_by_name name problem seqa =
   | _ -> scheduler_by_name name problem
 
 let schedule_sequence seqa btl (live_regs_entry : Registers.Regset.t)
-    (typing : RTLtyping.regenv) reference ifliftopt =
+      (typing : RTLtyping.regenv) (va_start : VA.t)
+      reference ifliftopt =
   let opweights = OpWeights.get_opweights () in
   try
     if Array.length seqa <= 1 then None
