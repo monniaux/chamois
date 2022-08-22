@@ -444,37 +444,37 @@ in SI](#clobbered-registers-in-si))
 
 #### Mathematical notations
 
-$\mathcal{S}$ and $\mathcal{T}$ designate the source and target blocks,
-respectively. The control-flow graph (which is a map $pc\in\mathbb{N}\mapsto
-iblock$) is noted $\mathrm{cfg}_S$ or $\mathrm{cfg}_T$ for the source and target
-blocks, resp.  Symbolic states will be denoted using the symbol $\delta :
-sstate$.  If state $\delta_S$ _simulates_ (in the sense that register and memory
-internal states are equivalents) state $\delta_T$, we note $\delta_S \sim
-\delta_T$.
+$`\mathcal{S}`$ and $`\mathcal{T}`$ designate the source and target blocks,
+respectively. The control-flow graph (which is a map $`pc\in\mathbb{N}\mapsto
+iblock`$) is noted $`\mathrm{cfg}_S`$ or $`\mathrm{cfg}_T`$ for the source and target
+blocks, resp.  Symbolic states will be denoted using the symbol $`\delta :
+sstate`$.  If state $`\delta_S`$ _simulates_ (in the sense that register and memory
+internal states are equivalents) state $`\delta_T`$, we note $`\delta_S \sim
+\delta_T`$.
 
 Below, we will introduce a "more trap (on the left than on the right)" relation
 of simulation, and equality over a domain of variable. For our two example
-states $\delta_S$ and $\delta_T$, we will note $\delta_S \succ_{dom(E)}
-\delta_T$; meaning that $\delta_S$ is _at least as trapping as_ $\delta_T$, and
-that we have equality over the variables of $E$ (so `E` is the set of live
+states $`\delta_S`$ and $`\delta_T`$, we will note $`\delta_S \succ_{dom(E)}
+\delta_T`$; meaning that $`\delta_S`$ is _at least as trapping as_ $`\delta_T`$, and
+that we have equality over the variables of $`E`$ (so $`E`$ is the set of live
 variables in the target).
 
-Note that unlike the usual $\sim$ relation (that was used in the previous
-symbolic execution framework, `RTLpath`), the $\succ$ relation is not symmetric.
+Note that unlike the usual $`\sim`$ relation (that was used in the previous
+symbolic execution framework, `RTLpath`), the $`\succ`$ relation is not symmetric.
 
-We note $V_s$ and $V_t$ the sets of source and target variables, respectively;
-and $\sigma[V]$ the symbolic values defined using variables of $V$.
+We note $`V_s`$ and $`V_t`$ the sets of source and target variables, respectively;
+and $`\sigma[V]`$ the symbolic values defined using variables of $`V`$.
 
-We note $\mathcal{G}_I$ and $\mathcal{G}_J$ (resp. $\mathcal{H}_I$ and
-$\mathcal{H}_J$) the in (at then entry of the current block) and out (at the
+We note $`\mathcal{G}_I`$ and $`\mathcal{G}_J`$ (resp. $`\mathcal{H}_I`$ and
+$`\mathcal{H}_J`$) the in (at then entry of the current block) and out (at the
 entry of the next block) gluing (resp. history) invariants.
 Formally, we can see these invariants as maps from the set of variables of the
 target block into symbolic expressions of the variables of the source block:
-$V_t \mapsto \sigma[V_s]$.
+$`V_t \mapsto \sigma[V_s]`$.
 
-From a high-level perspective, $\mathcal{S}$, $\mathcal{T}$, $\mathcal{G}_I$,
-$\mathcal{G}_J$, $\mathcal{H}_I$ and $\mathcal{H}_J$ (i.e. elements noted with a
-calligraphic letter) are pieces of code. We note $code$ the type corresponding
+From a high-level perspective, $`\mathcal{S}`$, $`\mathcal{T}`$, $`\mathcal{G}_I`$,
+$`\mathcal{G}_J`$, $`\mathcal{H}_I`$ and $`\mathcal{H}_J`$ (i.e. elements noted with a
+calligraphic letter) are pieces of code. We note $`code`$ the type corresponding
 to a piece of code (it can be either a block, or parallel assignments as in the
 invariants).
 
@@ -483,14 +483,14 @@ blocks and compact invariants sequences, as their data-structures differs. But
 apart these technical considerations that impact the structure traversal, the
 symbolic states manipulation functions used are the same, and both types can be
 (symbolically) executed in the same fashion. Hence, for the sake of simplicity
-in this notation, we groupe both blocks and invariants under type $code$._
+in this notation, we groupe both blocks and invariants under type $`code`$._
 
-In order to combine symbolic executions, we define an operator $\triangleright :
-code \times code \rightarrow sstate$, which compute the symbolic state obtained
+In order to combine symbolic executions, we define an operator $`\triangleright :
+code \times code \rightarrow sstate`$, which compute the symbolic state obtained
 with the symbolic execution of the second argument after the symbolic execution
 of the first one.
-For instance, $\mathcal{X}\triangleright \mathcal{Y}$ is the SE of $\mathcal{Y}$
-after the SE of $\mathcal{X}$. When the left operand of $\triangleright$ is
+For instance, $`\mathcal{X}\triangleright \mathcal{Y}`$ is the SE of $`\mathcal{Y}`$
+after the SE of $`\mathcal{X}`$. When the left operand of $`\triangleright`$ is
 empty, SE starts from the empty state. Remark: the operator is left-associative.
 
 #### Gluing Invariants
@@ -510,16 +510,16 @@ When building the gluing invariants compact representation in oracles, we must
 provide the right set of outputs (i.e. pure-liveness invariants that could be
 expressed as `x:=x`), otherwise the verification will fail.
 The liveness analysis in the target block symbolic execution considers that
-variables of $\mathcal{H}_I$ are live only in the execution of $\mathcal{G}_I$
-(except if they are redefined in $\mathcal{G}_I$). The modulo liveness
-comparison is done on the variables of $\mathcal{G}_J$.
+variables of $`\mathcal{H}_I`$ are live only in the execution of $`\mathcal{G}_I`$
+(except if they are redefined in $`\mathcal{G}_I`$). The modulo liveness
+comparison is done on the variables of $`\mathcal{G}_J`$.
 
-If we have $\mathcal{G}_I$ the input gluing invariant, and $\mathcal{G}_J$ the
-output one, and with $\mathcal{S}$ and $\mathcal{T}$ the source and target
+If we have $`\mathcal{G}_I`$ the input gluing invariant, and $`\mathcal{G}_J`$ the
+output one, and with $`\mathcal{S}`$ and $`\mathcal{T}`$ the source and target
 blocks, respectively, then the verification consists in cheking the simulation
 of symbolic executions. Formally, we check that the following property holds:
-$(\mathcal{S} \triangleright \mathcal{G}_J) \succ_{dom(\mathcal{G}_J)}
-(\mathcal{G}_I \triangleright T)$.
+$`(\mathcal{S} \triangleright \mathcal{G}_J) \succ_{dom(\mathcal{G}_J)}
+(\mathcal{G}_I \triangleright T)`$.
 
 Note that the above property will be extended below when introducing history
 invariants...
@@ -543,10 +543,10 @@ existence of refinement mappings](https://doi.org/10.1016/0304-3975(91)90224-P))
 
 The verification of the history invariant consists in checking that the
 property\
-$(\mathcal{H}_I \triangleright \mathcal{S}) \succ_{dom(\mathcal{H}_J)}
-(\mathcal{H}_I \triangleright \mathcal{S} \triangleright \mathcal{H}_J)$ holds.
+$`(\mathcal{H}_I \triangleright \mathcal{S}) \succ_{dom(\mathcal{H}_J)}
+(\mathcal{H}_I \triangleright \mathcal{S} \triangleright \mathcal{H}_J)`$ holds.
 
-The modulo liveness comparison is done on the variables of $\mathcal{H}_J$, so
+The modulo liveness comparison is done on the variables of $`\mathcal{H}_J`$, so
 there is no liveness condition here as in the source symbolic execution
 everything is "live".
 
@@ -557,14 +557,14 @@ properties.  However, the gluing invariants property presented above must now be
 verified on states sharing the common execution past obtained with history
 invariants.  Thus, the property verified by our simulation test concerning
 gluing invariants becomes\
-$(\mathcal{H_I}\triangleright \mathcal{S}\triangleright \mathcal{G_J})
+$`(\mathcal{H_I}\triangleright \mathcal{S}\triangleright \mathcal{G_J})
 \succ_{dom(\mathcal{G_J})} ((\mathcal{H_I}\triangleright
-\mathcal{G_I})_{dom(\mathcal{G_I})} \triangleright \mathcal{T})$.
+\mathcal{G_I})_{dom(\mathcal{G_I})} \triangleright \mathcal{T})`$.
 
 Finally, the simulation predicate is composed of the independent property for
 history invariants and of the above property for gluing invariants. We have:
 
-$$
+```math
 \begin{align*}
   &\forall \mathcal{S},\ \forall pc,\ \mathrm{cfg}_S(pc)=\mathcal{S}\implies\\
   &(\mathcal{H}_I \triangleright \mathcal{S}) \succ_{dom(\mathcal{H}_J)}
@@ -574,7 +574,7 @@ $$
   ((\mathcal{H_I}\triangleright \mathcal{G_I})_{dom(\mathcal{G_I})}
   \triangleright \mathcal{T}) &&\text{(gluing)}
 \end{align*}
-$$
+```
 
 Schematically, the predicate corresponds to the following diagram:
 
@@ -583,13 +583,13 @@ Schematically, the predicate corresponds to the following diagram:
 </div>
 
 From the above diagram, we deduce: 
-$$
+```math
 \begin{align*}
   &\delta_{s1} \succ_{dom(\mathcal{H}_J)} (\delta_{s1}\triangleright \mathcal{H}_J)\ \land\\
   &\delta_{s2}\succ_{dom(\mathcal{G}_J)}\delta_{t2}\\
   &\implies \text{Semantics is preserved!}
 \end{align*}
-$$
+```
 
 #### Syntactic properties on GI
 
@@ -789,7 +789,7 @@ feuilles.  Car ici on veut effectuer une comparaison sur des feuilles
 façon à respecter la numérotation: un pére doit avoir un numéro inférieur à
 chacun de ses fils (en l'absence de numéro, on ignore les contraintes
 de numérotation entre ce noeud est ses voisins). Exemple ci-dessous
-avec trois conditions distinctes (pour order $c1 < c2 < c3$):
+avec trois conditions distinctes (pour order $`c1 < c2 < c3`$):
 
     if (c3) { if (c1) {f1} else {f1'} } else { if (c2} {f2} else {f2'} } 
     
