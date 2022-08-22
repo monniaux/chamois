@@ -61,10 +61,6 @@ endif
 # deprecated-ident-entry:
 #    warning introduced in 8.13
 #    suggested change (use `name` instead of `ident`) supported since 8.13
-# deprecated-hint-rewrite-without-locality:
-#    warning introduced in 8.14
-#    suggested change (add Global or Local or [#export] modifier)
-#    is not supported in 8.13 nor in 8.11, but was supported in 8.9 (go figure)
 # deprecated-instance-without-locality:
 #    warning introduced in 8.14
 #    triggered by Menhir-generated files, to be solved upstream in Menhir
@@ -72,8 +68,7 @@ endif
 COQCOPTS ?= \
   -w -undeclared-scope \
   -w -unused-pattern-matching-variable \
-  -w -deprecated-ident-entry \
-  -w -deprecated-hint-rewrite-without-locality
+  -w -deprecated-ident-entry
 
 cparser/Parser.vo: COQCOPTS += -w -deprecated-instance-without-locality
 
@@ -244,6 +239,11 @@ extraction: extraction/STAMP
 extraction/STAMP: $(FILES:.v=.vo) extraction/extraction.v $(ARCH)/extractionMachdep.v
 	rm -f extraction/*.ml extraction/*.mli
 	$(COQEXEC) extraction/extraction.v
+	@if grep 'AXIOM TO BE REALIZED' extraction/*.ml; then \
+            echo "An error occured during extraction to OCaml code."; \
+            echo "Check the versions of Flocq and MenhirLib used."; \
+            exit 2; \
+         fi
 	touch extraction/STAMP
 
 .depend.extr: extraction/STAMP tools/modorder driver/Version.ml
