@@ -58,7 +58,7 @@ let relvalue_add_imm rv ofs =
   | RAdd(rs, ro) -> RAdd(rs, Z.add ro ofs)
   | RConst(ro) -> RConst(Z.add ro ofs);;
 
-let eval_op (op : Op.operation) (params : relvalue list) : relvalue option =
+let rel_eval_op (op : Op.operation) (params : relvalue list) : relvalue option =
   match op, params with
   | Op.Oadd, [v1 ; v2] -> relvalue_add v1 v2
   | Op.Osub, [v1 ; v2] -> relvalue_sub v1 v2
@@ -66,14 +66,14 @@ let eval_op (op : Op.operation) (params : relvalue list) : relvalue option =
   | Op.Omove, [v] -> Some v
   | _ -> None
 
-let eval_addr (addr : Op.addressing) (params : relvalue list) : relvalue option =
+let eval_reladdr (addr : Op.addressing) (params : relvalue list) : relvalue option =
   match addr, params with
   | Op.Aindexed ofs, [v1] -> Some (relvalue_add_imm v1 ofs)
   | _ -> None;;
 
 let use_alias_analysis () = !Clflags.option_fprepass_alias_rel || !Clflags.option_fprepass_alias_abs
 
-type loc =
+type rel_loc =
   { loc_base : int;
     loc_ofs : Z.t;
     loc_len : Z.t };;
@@ -92,7 +92,7 @@ let overlap al ar bl br =
   (between al bl ar) ||
   (between2 al br ar);;
 
-let can_interfere loc1 loc2 =
+let can_interfere_rel loc1 loc2 =
   if !Clflags.option_fprepass_alias_trivial
   then true
   else
@@ -102,12 +102,12 @@ let can_interfere loc1 loc2 =
          loc2.loc_ofs (Z.add loc2.loc_ofs loc2.loc_len))
     else true;;
 
-let can_interfere_opt loc1 loc2 =
+let can_interfere_rel_opt loc1 loc2 =
   match loc1, loc2 with
-  | (Some l1), (Some l2) -> can_interfere l1 l2
+  | (Some l1), (Some l2) -> can_interfere_rel l1 l2
   | None, _ | _, None -> true;;
 
-let loc_of_rv_chunk (rv : relvalue option) (chunk : memory_chunk) : loc option =
+let rel_loc_of_rv_chunk (rv : relvalue option) (chunk : memory_chunk) : rel_loc option =
   match rv with
   | Some (RAdd(rs, ro)) ->
      Some { loc_base = rs;
@@ -121,8 +121,8 @@ let build_constraints_and_resources (opweights : opweights) seqa btl ifliftopt
   and last_reg_write : (int * int) PTree.t ref = ref PTree.empty
   and last_mem_reads : int list ref = ref []
   and last_mem_write : int option ref = ref None
-  and last_rel_mem_reads : (int * loc option) list ref = ref []
-  and last_rel_mem_writes : (int * loc option) list ref = ref [] 
+  and last_rel_mem_reads : (int * rel_loc option) list ref = ref []
+  and last_rel_mem_writes : (int * rel_loc option) list ref = ref [] 
   and last_branch : int option ref = ref None
   and last_non_pipelined_op : int array =
     Array.make opweights.nr_non_pipelined_units (-1)
@@ -163,19 +163,19 @@ let build_constraints_and_resources (opweights : opweights) seqa btl ifliftopt
 
   let assign_op rd op rs =
     let res =
-      match eval_op op (List.map get_relvalue rs) with
+      match rel_eval_op op (List.map get_relvalue rs) with
       | None -> get_new_relvalue ()
       | Some x -> x in
     set_relvalue rd res in
 
-  let get_addr addr rs =
-    eval_addr addr (List.map get_relvalue rs)
+  let get_reladdr addr rs =
+    eval_reladdr addr (List.map get_relvalue rs)
 
   and add_input_mem_l i loc latency =
     if use_alias_analysis () then
       begin
         List.iter (fun (j, prev_wr_loc) ->
-            if can_interfere_opt loc prev_wr_loc
+            if can_interfere_rel_opt loc prev_wr_loc
             then add_constraint j i latency)
           !last_rel_mem_writes;
         last_rel_mem_reads := (i, loc) :: !last_rel_mem_reads
@@ -195,11 +195,11 @@ let build_constraints_and_resources (opweights : opweights) seqa btl ifliftopt
     if use_alias_analysis () then
       begin
         List.iter (fun (j, prev_wr_loc) ->
-            if can_interfere_opt loc prev_wr_loc
+            if can_interfere_rel_opt loc prev_wr_loc
             then add_constraint j i latency)
           !last_rel_mem_writes;
         List.iter (fun (j, prev_rd_loc) ->
-            if can_interfere_opt loc prev_rd_loc
+            if can_interfere_rel_opt loc prev_rd_loc
             then add_constraint j i 0)
           !last_rel_mem_reads;
         last_rel_mem_writes := (i, loc) :: !last_rel_mem_writes
@@ -312,7 +312,7 @@ let build_constraints_and_resources (opweights : opweights) seqa btl ifliftopt
         assign_op rd op lr
     | Bload (trap, chk, addr, lr, rd, _) ->
         (if trap = TRAP then irreversible_action i);
-        add_input_mem i (loc_of_rv_chunk (get_addr addr lr) chk);
+        add_input_mem i (rel_loc_of_rv_chunk (get_reladdr addr lr) chk);
         add_input_regs i lr;
         add_output_reg i
           (opweights.latency_of_load trap chk addr (List.length lr))
@@ -321,7 +321,7 @@ let build_constraints_and_resources (opweights : opweights) seqa btl ifliftopt
         irreversible_action i;
         add_input_regs i lr;
         add_input_reg i src;
-        add_output_mem i (loc_of_rv_chunk (get_addr addr lr) chk)
+        add_output_mem i (rel_loc_of_rv_chunk (get_reladdr addr lr) chk)
     | Bcond (cond, lr, ibso, ibnot, _) ->
         (* useless to irreversible action here, branch is set at the same place *)
         set_branch i; 
