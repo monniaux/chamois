@@ -70,7 +70,7 @@ let schedule_blk n ibf btl typing ren_map =
     else
       btl
 
-let schedule_tf btl fi n ibf =
+let schedule_tf (va : ValueDomain.VA.t Maps.PMap.t) btl fi n ibf =
   compute_liveins n ibf btl;
   let ibf_exp, code_exp =
     if not !Clflags.option_flct then
@@ -98,12 +98,12 @@ let btl_lazy_code_oracle f =
   ((btl_nosynth, f.fn_info), gm)
 
 let btl_scheduling_oracle ro f =
-  let _ = BTL_ValueAnalysis.analyze ro f in
+  let va = BTL_ValueAnalysis.analyze ro f in
   let need_dce = update_liveness_btl f.fn_code in
   let btl_dce = if need_dce then btl_simple_dead_code_elimination f.fn_code else f.fn_code in
   let elts = PTree.elements btl_dce in
   find_last_reg_btl elts;
-  let btl_optim = apply_optims schedule_tf btl_dce f.fn_info elts in
+  let btl_optim = apply_optims (schedule_tf va) btl_dce f.fn_info elts in
   let gm = build_liveness_invariants elts PTree.empty in
   if BTL_IfLiftingOracle.save_stats then BTL_IfLiftingOracle.write_stats ();
   ((btl_optim, f.fn_info), gm)
