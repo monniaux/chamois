@@ -44,8 +44,8 @@ Module BTLtoRTL_Classic := BTLtoRTL_Classicproof.
 (** Lazy Code Transformations pass
     (operates over basic-blocks + synthetic nodes) *)
 Module BTL_LazyCodeOracle <: BTL_BlockSimulationOracle.
-  Axiom btl_optim_oracle: BTL.function -> BTL.code * function_info * gluemap.
-  Extract Constant btl_optim_oracle => "BTL_BlockOptimizer.btl_lazy_code_oracle".
+  Axiom btl_optim_oracle: ValueDomain.romem -> BTL.function -> BTL.code * function_info * gluemap.
+  Extract Constant btl_optim_oracle => "fun _ -> BTL_BlockOptimizer.btl_lazy_code_oracle".
 End BTL_LazyCodeOracle.
 
 Module BTL_LazyCodeproof := BTL_BlockSimulationproof BTL_LazyCodeOracle.
@@ -54,8 +54,8 @@ Module BTL_LazyCode := BTL_LazyCodeproof.
 
 (** Superblocks scheduling pass *)
 Module BTL_SchedulingOracle <: BTL_BlockSimulationOracle.
-  Axiom btl_optim_oracle: BTL.function -> BTL.code * function_info * gluemap.
-  Extract Constant btl_optim_oracle => "BTL_BlockOptimizer.btl_scheduling_oracle".
+  Axiom btl_optim_oracle: ValueDomain.romem -> BTL.function -> BTL.code * function_info * gluemap.
+  Extract Constant btl_optim_oracle => "fun _ -> BTL_BlockOptimizer.btl_scheduling_oracle".
 End BTL_SchedulingOracle.
 
 Module BTL_Schedulingproof := BTL_BlockSimulationproof BTL_SchedulingOracle.

@@ -94,17 +94,16 @@ Lemma functions_translated:
 Proof.
   intros. exploit (Genv.find_funct_match TRANSL); eauto.
   intros (cu & tf & A & B & C).
-  repeat eexists; intuition eauto.
-  + unfold incl; auto.
-  + eapply linkorder_refl.
+  exists tf. exists cu.
+  intuition eauto.
 Qed.
 
-Lemma transf_function_correct f f':
-  transf_function f = OK f' -> match_function f f'.
+Lemma transf_function_correct ro f f':
+  transf_function ro f = OK f' -> match_function f f'.
 Proof.
   unfold transf_function. intros H.
-  assert (OH: transf_function f = OK f') by auto.
-  destruct (btl_optim_oracle f); destruct p;
+  assert (OH: transf_function ro f = OK f') by auto.
+  destruct (btl_optim_oracle ro f); destruct p;
   monadInv H.
   exploit transf_function_only_liveness; intuition eauto.
   simpl in *; econstructor; eauto.
