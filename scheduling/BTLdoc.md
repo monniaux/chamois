@@ -518,7 +518,11 @@ If we have $`\mathcal{G}_I`$ the input gluing invariant, and $`\mathcal{G}_J`$ t
 output one, and with $`\mathcal{S}`$ and $`\mathcal{T}`$ the source and target
 blocks, respectively, then the verification consists in cheking the simulation
 of symbolic executions. Formally, we check that the following property
-holds: $`(\mathcal{S} \triangleright \mathcal{G}_J) \succ_{dom(\mathcal{G}_J)} (\mathcal{G}_I \triangleright T)`$.
+holds:
+
+```math
+(\mathcal{S} \triangleright \mathcal{G}_J) \succ_{dom(\mathcal{G}_J)} (\mathcal{G}_I \triangleright T)
+```
 
 Note that the above property will be extended below when introducing history
 invariants...
@@ -541,7 +545,11 @@ Those invariants are inspired from the work of Abadi and Lamport (see [The
 existence of refinement mappings](https://doi.org/10.1016/0304-3975(91)90224-P)).
 
 The verification of the history invariant consists in checking that the
-property $`(\mathcal{H}_I \triangleright \mathcal{S}) \succ_{dom(\mathcal{H}_J)} (\mathcal{H}_I \triangleright \mathcal{S} \triangleright \mathcal{H}_J)`$ holds.
+property holds:
+
+```math
+(\mathcal{H}_I \triangleright \mathcal{S}) \succ_{dom(\mathcal{H}_J)} (\mathcal{H}_I \triangleright \mathcal{S} \triangleright \mathcal{H}_J)
+```
 
 The modulo liveness comparison is done on the variables of $`\mathcal{H}_J`$, so
 there is no liveness condition here as in the source symbolic execution
@@ -553,9 +561,13 @@ We saw how to verify both gluing and history invariants, with their associated
 properties.  However, the gluing invariants property presented above must now be
 verified on states sharing the common execution past obtained with history
 invariants.  Thus, the property verified by our simulation test concerning
-gluing invariants becomes $`(\mathcal{H_I}\triangleright \mathcal{S}\triangleright \mathcal{G_J})
+gluing invariants becomes
+
+```math
+(\mathcal{H_I}\triangleright \mathcal{S}\triangleright \mathcal{G_J})
 \succ_{dom(\mathcal{G_J})} ((\mathcal{H_I}\triangleright
-\mathcal{G_I})_{dom(\mathcal{G_I})} \triangleright \mathcal{T})`$.
+\mathcal{G_I})_{dom(\mathcal{G_I})} \triangleright \mathcal{T})
+```
 
 Finally, the simulation predicate is composed of the independent property for
 history invariants and of the above property for gluing invariants. We have:
