@@ -74,9 +74,9 @@ let eval_reladdr (addr : Op.addressing) (params : relvalue list) : relvalue opti
 let use_alias_analysis () = !Clflags.option_fprepass_alias_rel || !Clflags.option_fprepass_alias_abs || !Clflags.option_fprepass_alias_trivial
 
 type rel_loc =
-  { loc_base : int;
-    loc_ofs : Z.t;
-    loc_len : Z.t };;
+  { rel_loc_base : int;
+    rel_loc_ofs : Z.t;
+    rel_loc_len : Z.t };;
 
 let between l x r =
   match (Z.compare l x), (Z.compare x r) with
@@ -96,10 +96,10 @@ let can_interfere_rel loc1 loc2 =
   if !Clflags.option_fprepass_alias_trivial
   then true
   else
-    if loc1.loc_base = loc2.loc_base
+    if loc1.rel_loc_base = loc2.rel_loc_base
     then
-      (overlap loc1.loc_ofs (Z.add loc1.loc_ofs loc1.loc_len)
-         loc2.loc_ofs (Z.add loc2.loc_ofs loc2.loc_len))
+      (overlap loc1.rel_loc_ofs (Z.add loc1.rel_loc_ofs loc1.rel_loc_len)
+         loc2.rel_loc_ofs (Z.add loc2.rel_loc_ofs loc2.rel_loc_len))
     else true;;
 
 let can_interfere_rel_opt loc1 loc2 =
@@ -110,9 +110,9 @@ let can_interfere_rel_opt loc1 loc2 =
 let rel_loc_of_rv_chunk (rv : relvalue option) (chunk : memory_chunk) : rel_loc option =
   match rv with
   | Some (RAdd(rs, ro)) ->
-     Some { loc_base = rs;
-            loc_ofs = ro;
-            loc_len = Memdata.size_chunk chunk }
+     Some { rel_loc_base = rs;
+            rel_loc_ofs = ro;
+            rel_loc_len = Memdata.size_chunk chunk }
   | _ -> None;;
 
 let build_constraints_and_resources (opweights : opweights) seqa btl ifliftopt
