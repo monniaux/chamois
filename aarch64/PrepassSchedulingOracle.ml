@@ -127,15 +127,32 @@ let can_interfere_abs loc1 loc2 =
   not (ValueDomain.vdisjoint
          loc1.abs_loc_base loc1.abs_loc_len
          loc2.abs_loc_base loc2.abs_loc_len);;
-       
+
+type loc = {
+    abs_loc : abs_loc;
+    rel_loc_opt : rel_loc option };;
+
+let default_abs_loc = {
+    abs_loc_base = ValueDomain.coq_Vtop;
+    abs_loc_len = Camlcoq.Z.of_uint 0 };;
+
+let default_loc = {
+    abs_loc = default_abs_loc;
+    rel_loc_opt = None };;
+
+let can_interfere loc1 loc2 =
+  (can_interfere_rel_opt loc1.rel_loc_opt loc2.rel_loc_opt) &&
+  (can_interfere_abs loc1.abs_loc loc2.abs_loc);;
+    
+
 let build_constraints_and_resources (opweights : opweights) seqa btl ifliftopt
    (va_start : VA.t) =
   let last_reg_reads : int list PTree.t ref = ref PTree.empty
   and last_reg_write : (int * int) PTree.t ref = ref PTree.empty
   and last_mem_reads : int list ref = ref []
   and last_mem_write : int option ref = ref None
-  and last_rel_mem_reads : (int * rel_loc option) list ref = ref []
-  and last_rel_mem_writes : (int * rel_loc option) list ref = ref [] 
+  and last_rel_mem_reads : (int * loc) list ref = ref []
+  and last_rel_mem_writes : (int * loc) list ref = ref [] 
   and last_branch : int option ref = ref None
   and last_non_pipelined_op : int array =
     Array.make opweights.nr_non_pipelined_units (-1)
@@ -213,18 +230,24 @@ let build_constraints_and_resources (opweights : opweights) seqa btl ifliftopt
               (ValueAnalysis.aregs ae args)) (ValueAnalysis.areg ae src))
     | VA.Bot -> ()
 
-
   and get_reladdr addr rs =
-    eval_reladdr addr (List.map get_relvalue rs) in
+    eval_reladdr addr (List.map get_relvalue rs)
 
+  and get_absaddr addr rs =
+    match !current_absvalues with
+    | VA.State(ae, am) ->
+       ValueAOp.eval_static_addressing addr (ValueAnalysis.aregs ae rs)
+    | VA.Bot -> Vbot in
+  
   let loc_of_access addr lr chk =
-     rel_loc_of_rv_chunk (get_reladdr addr lr) chk
+    { rel_loc_opt = rel_loc_of_rv_chunk (get_reladdr addr lr) chk;
+      abs_loc = abs_loc_of_av_chunk (get_absaddr addr lr) chk }
 
   and add_input_mem_l i loc latency =
     if use_alias_analysis () then
       begin
         List.iter (fun (j, prev_wr_loc) ->
-            if can_interfere_rel_opt loc prev_wr_loc
+            if can_interfere loc prev_wr_loc
             then add_constraint j i latency)
           !last_rel_mem_writes;
         last_rel_mem_reads := (i, loc) :: !last_rel_mem_reads
@@ -238,17 +261,17 @@ let build_constraints_and_resources (opweights : opweights) seqa btl ifliftopt
         last_mem_reads := i :: !last_mem_reads
       end in
   let add_input_mem i loc = add_input_mem_l i loc 1
-  and add_input_mem_formality i = add_input_mem_l i None 0 in
+  and add_input_mem_formality i = add_input_mem_l i default_loc 0 in
   
   let add_output_mem_l i loc latency =
     if use_alias_analysis () then
       begin
         List.iter (fun (j, prev_wr_loc) ->
-            if can_interfere_rel_opt loc prev_wr_loc
+            if can_interfere loc prev_wr_loc
             then add_constraint j i latency)
           !last_rel_mem_writes;
         List.iter (fun (j, prev_rd_loc) ->
-            if can_interfere_rel_opt loc prev_rd_loc
+            if can_interfere loc prev_rd_loc
             then add_constraint j i 0)
           !last_rel_mem_reads;
         last_rel_mem_writes := (i, loc) :: !last_rel_mem_writes
@@ -266,7 +289,7 @@ let build_constraints_and_resources (opweights : opweights) seqa btl ifliftopt
       end in
 
   let add_output_mem i loc = add_output_mem_l i loc 1
-  and add_output_mem_formality i = add_output_mem_l i None 0
+  and add_output_mem_formality i = add_output_mem_l i default_loc 0
 
   and add_input_reg i reg =
     (* Read after write *)
@@ -298,9 +321,9 @@ let build_constraints_and_resources (opweights : opweights) seqa btl ifliftopt
     match ba with
     | BA r -> add_input_reg i r
     | BA_int _ | BA_long _ | BA_float _ | BA_single _ -> ()
-    | BA_loadstack (_, _) -> add_input_mem i None
+    | BA_loadstack (_, _) -> add_input_mem i default_loc (* todo *)
     | BA_addrstack _ -> ()
-    | BA_loadglobal (_, _, _) -> add_input_mem i None
+    | BA_loadglobal (_, _, _) -> add_input_mem i default_loc (* todo *)
     | BA_addrglobal _ -> ()
     | BA_splitlong (hi, lo) ->
         add_builtin_arg i hi;
@@ -380,7 +403,7 @@ let build_constraints_and_resources (opweights : opweights) seqa btl ifliftopt
         (match ifliftopt with
         | Ignore_Liveness -> add_input_mem_formality i
         | Move_Stores -> ()
-        | _ -> add_input_mem i None);
+        | _ -> add_input_mem i default_loc);
         add_input_regs i (lr @ in_r);
         List.iter (fun reg -> add_output_reg i 0 reg) out_r;
         ibso_output_mem ibso i
@@ -389,25 +412,25 @@ let build_constraints_and_resources (opweights : opweights) seqa btl ifliftopt
         (match ef with
         | Datatypes.Coq_inl r -> add_input_reg i r
         | Datatypes.Coq_inr symbol -> ());
-        add_input_mem i None;
+        add_input_mem i default_loc;
         add_input_regs i lr;
         add_output_reg i (opweights.latency_of_call signature ef) rd;
-        add_output_mem i None;
+        add_output_mem i default_loc;
         failwith "build_constraints_and_resources: invalid Bcall"
     | BF (Btailcall (signature, ef, lr), _) ->
         set_branch i;
         (match ef with
         | Datatypes.Coq_inl r -> add_input_reg i r
         | Datatypes.Coq_inr symbol -> ());
-        add_input_mem i None;
+        add_input_mem i default_loc;
         add_input_regs i lr;
         failwith "build_constraints_and_resources: invalid Btailcall"
     | BF (Bbuiltin (ef, lr, rd, _), _) ->
         set_branch i;
-        add_input_mem i None;
+        add_input_mem i default_loc;
         List.iter (add_builtin_arg i) lr;
         add_builtin_res i rd;
-        add_output_mem i None;
+        add_output_mem i default_loc;
         failwith "build_constraints_and_resources: invalid Bbuiltin"
     | BF (Bjumptable (lr, _), _) ->
         set_branch i;
