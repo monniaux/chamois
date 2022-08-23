@@ -115,6 +115,19 @@ let rel_loc_of_rv_chunk (rv : relvalue option) (chunk : memory_chunk) : rel_loc 
             rel_loc_len = Memdata.size_chunk chunk }
   | _ -> None;;
 
+type abs_loc = {
+    abs_loc_base : aval;
+    abs_loc_len : Z.t };;
+
+let abs_loc_of_av_chunk (av : aval) (chunk : memory_chunk) : abs_loc =
+  { abs_loc_base = av;
+    abs_loc_len = Memdata.size_chunk chunk };;
+
+let can_interfere_abs loc1 loc2 =
+  not (ValueDomain.vdisjoint
+         loc1.abs_loc_base loc1.abs_loc_len
+         loc2.abs_loc_base loc2.abs_loc_len);;
+       
 let build_constraints_and_resources (opweights : opweights) seqa btl ifliftopt
    (va_start : VA.t) =
   let last_reg_reads : int list PTree.t ref = ref PTree.empty
