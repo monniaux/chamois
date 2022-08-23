@@ -191,7 +191,10 @@ let build_constraints_and_resources (opweights : opweights) seqa btl ifliftopt
     | VA.Bot -> ()
 
   and get_reladdr addr rs =
-    eval_reladdr addr (List.map get_relvalue rs)
+    eval_reladdr addr (List.map get_relvalue rs) in
+
+  let loc_of_access addr lr chk =
+     rel_loc_of_rv_chunk (get_reladdr addr lr) chk
 
   and add_input_mem_l i loc latency =
     if use_alias_analysis () then
@@ -334,7 +337,7 @@ let build_constraints_and_resources (opweights : opweights) seqa btl ifliftopt
         assign_op rd op lr
     | Bload (trap, chk, addr, lr, rd, _) ->
         (if trap = TRAP then irreversible_action i);
-        add_input_mem i (rel_loc_of_rv_chunk (get_reladdr addr lr) chk);
+        add_input_mem i (loc_of_access addr lr chk);
         add_input_regs i lr;
         add_output_reg i
           (opweights.latency_of_load trap chk addr (List.length lr))
@@ -343,7 +346,7 @@ let build_constraints_and_resources (opweights : opweights) seqa btl ifliftopt
         irreversible_action i;
         add_input_regs i lr;
         add_input_reg i src;
-        add_output_mem i (rel_loc_of_rv_chunk (get_reladdr addr lr) chk)
+        add_output_mem i (loc_of_access addr lr chk)
     | Bcond (cond, lr, ibso, ibnot, _) ->
        abs_condition cond lr;
         (* useless to irreversible action here, branch is set at the same place *)
