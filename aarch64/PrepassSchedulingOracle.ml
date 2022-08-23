@@ -517,6 +517,7 @@ let schedule_sequence seqa btl (live_regs_entry : Registers.Regset.t)
       (typing : RTLtyping.regenv) (va_start : VA.t)
       reference ifliftopt =
   let opweights = OpWeights.get_opweights () in
+  let _ = PrintVA.print_aptr in (* TODO *)
   try
     if Array.length seqa <= 1 then None
     else
