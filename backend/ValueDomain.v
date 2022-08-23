@@ -5484,6 +5484,25 @@ Proof.
   - red; intros. eapply Mem.valid_block_inject_1. eapply inj_of_bc_valid; eauto. eauto.
 Qed.
 
+Definition vdisjoint (v1: aval) (sz1: Z) (v2: aval) (sz2: Z) :=
+  match v1, v2 with
+  | (Vbot | I _ | L _ | F _ | FS _), _
+  | _, (Vbot | I _ | L _ | F _ | FS _) => true
+  | ((Uns p1 _) | (Sgn p1 _) | Ptr p1 | Ifptr p1),
+    ((Uns p2 _) | (Sgn p2 _) | Ptr p2 | Ifptr p2) => pdisjoint p1 sz1 p2 sz2
+  end.
+
+Lemma vdisjoint_sound:
+  forall bc b1 ofs1 sz1 ap1 b2 ofs2 sz2 ap2
+         (DISJOINT : vdisjoint ap1 sz1 ap2 sz2 = true)
+         (MATCH1 : vmatch bc (Vptr b1 ofs1) ap1)
+         (MATCH2 : vmatch bc (Vptr b2 ofs2) ap2),
+  b1 <> b2 \/ Ptrofs.unsigned ofs1 + sz1 <= Ptrofs.unsigned ofs2 \/ Ptrofs.unsigned ofs2 + sz2 <= Ptrofs.unsigned ofs1.
+Proof.
+  intros. inv MATCH1; inv MATCH2.
+  all: cbn in DISJOINT; eapply pdisjoint_sound; eassumption.
+Qed.
+
 (** * Abstracting RTL register environments *)
 
 Module AVal <: SEMILATTICE_WITH_TOP.
