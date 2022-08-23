@@ -49,10 +49,13 @@ let print_aenv oc ae =
   match ae with
   | AE.Bot -> output_string oc "eBOT"
   | AE.Top_except tr ->
-     let items = PTree.elements tr in
+     let items =
+       PTree.elements tr |>
+       List.map (fun (n, v) -> ((P.to_int n), v)) |>
+       List.sort (fun (n1, _) (n2, _) -> n1 - n2) in
      print_list oc "{ " "; " " }"
        (fun (n, av) ->
-         fprintf oc "v%d: %a" (P.to_int n) print_aval av) items;;
+         fprintf oc "v%d: %a"n print_aval av) items;;
         
 let print_va oc va =
   match va with
