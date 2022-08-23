@@ -183,6 +183,13 @@ let build_constraints_and_resources (opweights : opweights) seqa btl ifliftopt
     abs_assign_op rd op rs;
     rel_assign_op rd op rs
 
+  and abs_condition cond rs = 
+    match !current_absvalues with
+    | VA.State(ae, am) ->
+       current_absvalues :=
+         VA.State(BTL_ValueAnalysis.transfer_condition cond rs ae, am)
+    | VA.Bot -> ()
+
   and get_reladdr addr rs =
     eval_reladdr addr (List.map get_relvalue rs)
 
@@ -338,6 +345,7 @@ let build_constraints_and_resources (opweights : opweights) seqa btl ifliftopt
         add_input_reg i src;
         add_output_mem i (rel_loc_of_rv_chunk (get_reladdr addr lr) chk)
     | Bcond (cond, lr, ibso, ibnot, _) ->
+       abs_condition cond lr;
         (* useless to irreversible action here, branch is set at the same place *)
         set_branch i; 
         let in_r = ibso_input_regs ibso i in
