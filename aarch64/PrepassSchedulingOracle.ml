@@ -116,7 +116,7 @@ let rel_loc_of_rv_chunk (rv : relvalue option) (chunk : memory_chunk) : rel_loc 
   | _ -> None;;
 
 let build_constraints_and_resources (opweights : opweights) seqa btl ifliftopt
-   (_ : VA.t) =
+   (va_start : VA.t) =
   let last_reg_reads : int list PTree.t ref = ref PTree.empty
   and last_reg_write : (int * int) PTree.t ref = ref PTree.empty
   and last_mem_reads : int list ref = ref []
@@ -128,6 +128,7 @@ let build_constraints_and_resources (opweights : opweights) seqa btl ifliftopt
     Array.make opweights.nr_non_pipelined_units (-1)
   and latency_constraints : latency_constraint list ref = ref []
   and current_relvalues : relvalue PTree.t ref = ref PTree.empty
+  and current_absvalues : VA.t ref = ref va_start
   and next_relsymbol_ctr = ref 0 in
   let next_relsymbol () =
     let r = !next_relsymbol_ctr in
@@ -161,14 +162,28 @@ let build_constraints_and_resources (opweights : opweights) seqa btl ifliftopt
        v
     | Some x -> x in
 
-  let assign_op rd op rs =
+  let rel_assign_op rd op rs =
     let res =
       match rel_eval_op op (List.map get_relvalue rs) with
       | None -> get_new_relvalue ()
       | Some x -> x in
     set_relvalue rd res in
 
-  let get_reladdr addr rs =
+  let abs_assign_op rd op rs =
+    match !current_absvalues with
+    | VA.State(ae, am) ->
+       current_absvalues :=
+         VA.State((AE.set rd
+                     (ValueAOp.eval_static_operation op
+                        (ValueAnalysis.aregs ae rs))
+                     ae), am)
+    | VA.Bot -> () in
+
+  let assign_op rd op rs =
+    abs_assign_op rd op rs;
+    rel_assign_op rd op rs
+
+  and get_reladdr addr rs =
     eval_reladdr addr (List.map get_relvalue rs)
 
   and add_input_mem_l i loc latency =
