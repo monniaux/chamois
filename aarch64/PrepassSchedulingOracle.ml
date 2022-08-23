@@ -71,7 +71,10 @@ let eval_reladdr (addr : Op.addressing) (params : relvalue list) : relvalue opti
   | Op.Aindexed ofs, [v1] -> Some (relvalue_add_imm v1 ofs)
   | _ -> None;;
 
-let use_alias_analysis () = !Clflags.option_fprepass_alias_rel || !Clflags.option_fprepass_alias_abs || !Clflags.option_fprepass_alias_trivial
+let use_alias_analysis () =
+  !Clflags.option_fprepass_alias_rel ||
+  !Clflags.option_fprepass_alias_abs ||
+  !Clflags.option_fprepass_alias_trivial
 
 type rel_loc =
   { rel_loc_base : int;
@@ -93,14 +96,11 @@ let overlap al ar bl br =
   (between2 al br ar);;
 
 let can_interfere_rel loc1 loc2 =
-  if !Clflags.option_fprepass_alias_trivial
-  then true
-  else
-    if loc1.rel_loc_base = loc2.rel_loc_base
-    then
-      (overlap loc1.rel_loc_ofs (Z.add loc1.rel_loc_ofs loc1.rel_loc_len)
-         loc2.rel_loc_ofs (Z.add loc2.rel_loc_ofs loc2.rel_loc_len))
-    else true;;
+  if loc1.rel_loc_base = loc2.rel_loc_base
+  then
+    (overlap loc1.rel_loc_ofs (Z.add loc1.rel_loc_ofs loc1.rel_loc_len)
+       loc2.rel_loc_ofs (Z.add loc2.rel_loc_ofs loc2.rel_loc_len))
+  else true;;
 
 let can_interfere_rel_opt loc1 loc2 =
   match loc1, loc2 with
@@ -141,8 +141,13 @@ let default_loc = {
     rel_loc_opt = None };;
 
 let can_interfere loc1 loc2 =
-  (can_interfere_rel_opt loc1.rel_loc_opt loc2.rel_loc_opt) &&
-  (can_interfere_abs loc1.abs_loc loc2.abs_loc);;
+  !Clflags.option_fprepass_alias_trivial ||
+  (if !Clflags.option_fprepass_alias_rel
+   then can_interfere_rel_opt loc1.rel_loc_opt loc2.rel_loc_opt
+   else true) &&
+  (if !Clflags.option_fprepass_alias_abs
+   then can_interfere_abs loc1.abs_loc loc2.abs_loc
+   else true);;
     
 
 let build_constraints_and_resources (opweights : opweights) seqa btl ifliftopt
@@ -575,7 +580,6 @@ let schedule_sequence seqa btl (live_regs_entry : Registers.Regset.t)
       (typing : RTLtyping.regenv) (va_start : VA.t)
       reference ifliftopt =
   let opweights = OpWeights.get_opweights () in
-  PrintVA.print_va stdout va_start;
   output_char stdout '\n';
   try
     if Array.length seqa <= 1 then None
