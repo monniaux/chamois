@@ -190,6 +190,17 @@ let build_constraints_and_resources (opweights : opweights) seqa btl ifliftopt
          VA.State(BTL_ValueAnalysis.transfer_condition cond rs ae, am)
     | VA.Bot -> ()
 
+  and abs_store chk addr args src =
+    match !current_absvalues with
+    | VA.State(ae, am) ->
+       current_absvalues :=
+         VA.State(ae, 
+         ValueDomain.storev chk am
+           (ValueAOp.eval_static_addressing addr
+              (ValueAnalysis.aregs ae args)) (ValueAnalysis.areg ae src))
+    | VA.Bot -> ()
+
+
   and get_reladdr addr rs =
     eval_reladdr addr (List.map get_relvalue rs) in
 
@@ -343,7 +354,7 @@ let build_constraints_and_resources (opweights : opweights) seqa btl ifliftopt
           (opweights.latency_of_load trap chk addr (List.length lr))
           rd
     | Bstore (chk, addr, lr, src, _) ->
-        irreversible_action i;
+        abs_store chk addr lr src;
         add_input_regs i lr;
         add_input_reg i src;
         add_output_mem i (loc_of_access addr lr chk)
