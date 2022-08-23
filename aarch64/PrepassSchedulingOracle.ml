@@ -71,7 +71,7 @@ let eval_reladdr (addr : Op.addressing) (params : relvalue list) : relvalue opti
   | Op.Aindexed ofs, [v1] -> Some (relvalue_add_imm v1 ofs)
   | _ -> None;;
 
-let use_alias_analysis () = !Clflags.option_fprepass_alias_rel || !Clflags.option_fprepass_alias_abs
+let use_alias_analysis () = !Clflags.option_fprepass_alias_rel || !Clflags.option_fprepass_alias_abs || !Clflags.option_fprepass_alias_trivial
 
 type rel_loc =
   { loc_base : int;
