@@ -4,7 +4,6 @@ Require Import RTL BTL Errors.
 Require Import BTL_SEsimuref BTL_SEtheory OptionMonad.
 Require Import BTL_SEsimplify BTL_SEimpl_prelude.
 
-Require Import Impure.ImpHCons.
 Import Notations.
 Import HConsing.
 Import SvalNotations.
@@ -21,6 +20,7 @@ Section SymbolicExecution.
 
   Context `{HCF : HashConsingFcts}.
   Context `{HC : HashConsingHyps HCF}.
+  Context `{RRULES: rrules_set}.
 
   Hint Resolve hSnil_correct: wlp.
   Hint Resolve hScons_correct: wlp.
@@ -72,7 +72,7 @@ Local Hint Resolve hlist_sreg_get_correct: wlp.
 
 Definition cbranch_expanse (prev: ristate) (cond: condition)
   (args: list reg): ?? (condition * list_sval) :=
-  match target_cbranch_expanse prev cond args with
+  match rewrite_cbranches RRULES prev cond args with
   | Some (cond', vargs) =>
       DO vargs' <~ @fsval_list_proj HCF vargs;;
       RET (cond', vargs')
@@ -88,9 +88,9 @@ Lemma cbranch_expanse_lmap_nofail hrs c l:
   lmap_sv sis l = None -> False.
 Proof.
   unfold cbranch_expanse.
-  destruct (target_cbranch_expanse _ _ _) eqn: TARGET;
+  destruct (rewrite_cbranches _ _ _ _) eqn: TARGET;
   wlp_simplify; [| wlp_exploit hlist_sreg_get_nofail ].
-  destruct p; eapply target_cbranch_expanse_nofail; eauto.
+  destruct p; eapply rewrite_cbranches_nofail; eauto.
 Qed.
   
 Lemma cbranch_expanse_correct hrs c1 l1:
@@ -102,11 +102,11 @@ Lemma cbranch_expanse_correct hrs c1 l1:
   eval_scondition ctx c1 l3.
 Proof.
   unfold cbranch_expanse.
-  destruct (target_cbranch_expanse _ _ _) eqn: TARGET;
+  destruct (rewrite_cbranches _ _ _ _) eqn: TARGET;
   wlp_simplify; unfold eval_scondition; inversion RR.
   - destruct p as [c2 l2]; simpl.
     rewrite <- H; simpl.
-    exploit target_cbranch_expanse_correct; eauto.
+    exploit rewrite_cbranches_correct; eauto.
   - erewrite H with (sreg:=sis); eauto.
 Qed.
 Local Hint Resolve cbranch_expanse_correct: wlp.
@@ -369,10 +369,10 @@ Fixpoint hrexec_rec ib hrs (k: ristate -> ?? rstate): ?? rstate :=
   (* basic instructions *)
   | Bnop _ => k hrs
   | Bop op args dst _ =>
-      DO next <~ @hrs_rsv_set_input HCF dst args (Rop op) hrs;;
+      DO next <~ @hrs_rsv_set_input HCF RRULES dst args (Rop op) hrs;;
       k next
   | Bload trap chunk addr args dst _ =>
-      DO next <~ @hrs_rsv_set_input HCF dst args (Rload trap chunk addr) hrs;;
+      DO next <~ @hrs_rsv_set_input HCF RRULES dst args (Rload trap chunk addr) hrs;;
       k next
   | Bstore chunk addr args src _ =>
       DO next <~ hrexec_store chunk addr args src hrs;;
@@ -531,7 +531,7 @@ Proof.
       * eapply H; eauto.
         unfold root_sapply. rewrite <- lmap_sv_input_subst, EQ. reflexivity.
       * wlp_exploit (@hrs_rsv_set_preserv_rinit HCF).
-    + wlp_exploit hrs_rsv_set_input_lmap_nofail.
+    + wlp_exploit (@hrs_rsv_set_input_lmap_nofail _ _ RRULES).
       exploit (@hrs_ok_op_okpreserv HCF); eauto.
       rewrite <- lmap_sv_input_subst; auto.
   - (* Bload *)
@@ -541,7 +541,7 @@ Proof.
       * eapply H; eauto.
         unfold root_sapply. rewrite <- lmap_sv_input_subst, EQ. reflexivity.
       * wlp_exploit (@hrs_rsv_set_preserv_rinit HCF).
-    + wlp_exploit hrs_rsv_set_input_lmap_nofail.
+    + wlp_exploit (@hrs_rsv_set_input_lmap_nofail _ _ RRULES).
       exploit (@hrs_ok_load_okpreserv HCF); eauto.
       rewrite <- lmap_sv_input_subst; auto.
   - (* Bstore *)

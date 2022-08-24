@@ -4,7 +4,6 @@ Require Import RTL BTL Errors.
 Require Import BTL_SEsimuref BTL_SEtheory OptionMonad.
 Require Import BTL_SEsimplify BTL_SEimpl_prelude.
 
-Require Import Impure.ImpHCons.
 Import Notations.
 Import HConsing.
 Import SvalNotations.
@@ -19,6 +18,7 @@ Section SymbolicInvariants.
 
   Context `{HCF : HashConsingFcts}.
   Context `{HC : HashConsingHyps HCF}.
+  Context `{RRULES: rrules_set}.
 
 Local Transparent hrs_rsv_set.
 Definition hrs_sv_set r sv (hrs: ristate): ?? ristate :=
@@ -33,7 +33,7 @@ Definition hrs_ival_set (hrs hrs_old: ristate) (r: reg) (iv: ival): ?? ristate :
   | Ireg ir =>
       DO sv <~ @hrs_ir_get HCF hrs hrs_old ir;;
       hrs_sv_set r sv hrs
-  | Iop rop args => @hrs_rsv_set HCF r args rop hrs hrs_old
+  | Iop rop args => @hrs_rsv_set HCF RRULES r args rop hrs hrs_old
   end.
 
 Lemma hrs_ival_set_preserv_rinit hrs hrs_old r iv:
@@ -157,14 +157,14 @@ Proof.
     remember ROP as ROP'; clear HeqROP'; revert ROP'; unfold root_sapply; autodestruct.
     intros LMAP HROP; exploit hrs_lir_get_correct; eauto; intros LREQ.
     exploit root_happly_correct; eauto; intros SEVAL_RHA.
-    exploit simplify_correct; eauto; [ rewrite <- SEVAL_RHA; inv ROK; apply OK_RREG; auto |].
+    exploit (@simplify_correct _ _ RRULES); eauto; [ rewrite <- SEVAL_RHA; inv ROK; apply OK_RREG; auto |].
     intros ESVEQ; erewrite <- red_PTree_set_rop_sv_subst; eauto.
     unfold ris_sreg_set, ris_sreg_get; reflexivity.
   - exploit (hrs_lir_get_exists_rop ctx args hrs hrs_old rop sis si); eauto; intros (sv & ROP).
     exploit hrs_lir_get_subst; eauto; intros LRSUBST.
     remember ROP as ROP'; clear HeqROP'; revert ROP'; unfold root_sapply; autodestruct.
     intros LMAP HROP; exploit hrs_lir_get_correct; eauto; intros LREQ.
-    exploit simplify_correct; eauto.
+    exploit (@simplify_correct _ _ RRULES); eauto.
     + intros RSVE; inversion SOK; eapply may_trap_correct; eauto.
       rewrite <- LREQ; eapply hrs_lir_get_eval_nofail; eauto.
     + intros ESVEQ; erewrite <- red_PTree_set_rop_sv_subst; eauto.

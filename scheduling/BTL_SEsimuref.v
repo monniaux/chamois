@@ -5,7 +5,7 @@
 Require Import Coqlib Maps Floats.
 Require Import AST Integers Values Events Memory Globalenvs Smallstep.
 Require Import Op Registers.
-Require Import RTL BTL OptionMonad BTL_SEtheory.
+Require Import OptionMonad BTL_SEtheory.
 Import SvalNotations.
 
 Local Open Scope option_monad_scope.
@@ -13,6 +13,8 @@ Local Open Scope lazy_bool_scope.
 
 Local Hint Resolve OK_PRE OK_SMEM OK_SREG: core.
 Local Hint Constructors sis_ok: core.
+
+Inductive rrules_set: Type := RRexpansions | RRstrength | RRnone.
 
 (** * refined (symbolic) internal state and abstract operators over states *)
 

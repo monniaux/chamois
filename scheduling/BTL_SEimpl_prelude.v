@@ -1,7 +1,7 @@
 Require Import Coqlib AST Registers Maps.
 Require Import Op OptionMonad.
 Require Import BTL_SEtheory BTL_SEsimuref.
-Require Import BTL_SEsimplify Impure.ImpHCons.
+Require Import BTL_SEsimplify.
 Import Notations.
 Import HConsing.
 Import SvalNotations.
@@ -347,6 +347,7 @@ Section SymbolicCommon.
 
   Context `{HCF : HashConsingFcts}.
   Context `{HC : HashConsingHyps HCF}.
+  Context `{RRULES: rrules_set}.
 
 Definition reg_hcode := 1.
 Definition op_hcode := 2.
@@ -850,7 +851,7 @@ Definition simplify (rsv: root_op) (lsv: list sval) (lhsv: list_sval) (sm: smem)
       match is_move_operation op lsv with
       | Some arg => fst_lhsv_imp lhsv
       | None =>
-        match target_op_simplify op lsv with
+        match rewrite_ops RRULES op lsv with
         | Some fsv => fsval_proj fsv
         | None => hSop op lhsv
         end
@@ -881,11 +882,11 @@ Proof.
       exploit hrs_lir_get_input_correct; eauto; intros ELSVEQ.
       exploit fst_lhsv_imp_correct; eauto; intros (HLSEVAL & SEVAL).
       rewrite SEVAL; reflexivity. }
-    destruct (target_op_simplify _ _) eqn:Htarget_op_simp; wlp_simplify.
+    destruct (rewrite_ops _ _ _) eqn:Htarget_op_simp; wlp_simplify.
     { autodestruct; rewrite <- H; intros.
       exploit hrs_lir_get_input_lmap_id_correct; eauto.
       intros (l' & LMAP_ID & ELSVEQ).
-      exploit target_op_simplify_correct; eauto. }
+      exploit rewrite_ops_correct; eauto. }
     erewrite H; eauto; simpl.
     exploit hrs_lir_get_input_correct; eauto.
   - (* Rload *)
@@ -921,11 +922,11 @@ Proof.
       exploit hrs_lir_get_correct; eauto; intros ELSVEQ.
       exploit fst_lhsv_imp_correct; eauto; intros (HLSEVAL & SEVAL).
       rewrite SEVAL; reflexivity. }
-    destruct (target_op_simplify _ _) eqn:Htarget_op_simp; wlp_simplify.
+    destruct (rewrite_ops _ _ _) eqn:Htarget_op_simp; wlp_simplify.
     { autodestruct; rewrite <- H; intros.
       exploit hrs_lir_get_lmap_id_correct; eauto.
       intros (l' & LMAP_ID & ELSVEQ).
-      exploit target_op_simplify_correct; eauto. }
+      exploit rewrite_ops_correct; eauto. }
     erewrite H; eauto; simpl.
     exploit hrs_lir_get_correct; eauto.
   - (* Rload *)

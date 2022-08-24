@@ -111,7 +111,7 @@
 *)
 
 Require Import Coqlib Maps Floats.
-Require Import AST Integers Values Events Memory Globalenvs Smallstep.
+Require Import AST.
 Require Import Op Registers.
 Require Import OptionMonad.
 Require Export Impure.ImpHCons.

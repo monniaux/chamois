@@ -940,7 +940,6 @@ let expanse_list li =
           | Bload (_, _, _, _, dst, _) -> set_unknown vn dst
           | Bstore (_, _, _, _, _) ->
               !vn.seqs <- kill_mem_operations !vn.seqs
-              (* TODO gourdinl empty numb BF? vn := empty_numbering ()*)
           | _ -> ());
           i :: expanse_list_rec li')
         else

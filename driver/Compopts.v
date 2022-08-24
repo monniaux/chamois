@@ -117,8 +117,17 @@ Parameter return_address_protection : unit -> bool.
 (** Flag -faarch64-has-pac . *)
 Parameter aarch64_has_pac : unit -> bool.
 
-(** Flag -flct Lazy Code Transformation (default false) *)
-Parameter lct : unit -> bool.
+(** fexpanse-rtlcond \/ fexpanse-others *)
+Parameter optims_expanse : unit -> bool.
+
+(* flct *)
+Parameter optim_lct : unit -> bool.
+
+(* btl_bb = optims_expanse \/ optim_lct *)
+Parameter btl_bb : unit -> bool.
+
+(* btl_sb = freg-renaming \/ fif-lift \/ fprepass *)
+Parameter btl_sb : unit -> bool.
 
 (** Generate inline division *)
 Parameter inline_fp_div32 : unit -> bool.
