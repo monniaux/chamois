@@ -215,8 +215,10 @@ let build_constraints_and_resources (opweights : opweights) seqa btl ifliftopt
     | VA.Bot -> () in
 
   let assign_op rd op rs =
-    abs_assign_op rd op rs;
-    rel_assign_op rd op rs
+    (if !Clflags.option_fprepass_alias_abs
+    then abs_assign_op rd op rs);
+    (if !Clflags.option_fprepass_alias_rel
+    then rel_assign_op rd op rs)
 
   and abs_condition cond rs = 
     match !current_absvalues with
@@ -233,8 +235,16 @@ let build_constraints_and_resources (opweights : opweights) seqa btl ifliftopt
          ValueDomain.storev chk am
            (ValueAOp.eval_static_addressing addr
               (ValueAnalysis.aregs ae args)) (ValueAnalysis.areg ae src))
-    | VA.Bot -> ()
+    | VA.Bot -> () in
 
+  let condition cond rs =
+    if !Clflags.option_fprepass_alias_abs
+    then abs_condition cond rs
+
+  and store chk addr args src =
+    if !Clflags.option_fprepass_alias_abs
+    then abs_store chk addr args src
+      
   and get_reladdr addr rs =
     eval_reladdr addr (List.map get_relvalue rs)
 
@@ -395,12 +405,12 @@ let build_constraints_and_resources (opweights : opweights) seqa btl ifliftopt
           (opweights.latency_of_load trap chk addr (List.length lr))
           rd
     | Bstore (chk, addr, lr, src, _) ->
-        abs_store chk addr lr src;
+        store chk addr lr src;
         add_input_regs i lr;
         add_input_reg i src;
         add_output_mem i (loc_of_access addr lr chk)
     | Bcond (cond, lr, ibso, ibnot, _) ->
-       abs_condition cond lr;
+       condition cond lr;
         (* useless to irreversible action here, branch is set at the same place *)
         set_branch i; 
         let in_r = ibso_input_regs ibso i in
