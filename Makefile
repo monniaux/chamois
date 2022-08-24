@@ -425,7 +425,7 @@ distclean:
 	rm -f Makefile.config
 
 check-admitted: $(FILES)
-	@grep -w 'admit\|Admitted\|ADMITTED' $^ || echo "Nothing admitted."
+	@if grep -w 'admit\|Admitted\|ADMITTED' $^ ; then exit 1; else echo "Nothing admitted."; fi
 
 check-proof: $(FILES)
 	$(COQCHK) -o compcert.driver.Complements
