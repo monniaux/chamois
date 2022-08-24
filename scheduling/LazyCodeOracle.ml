@@ -106,6 +106,8 @@ let rec detect_candidates pc = function
 
 let filter_candidates () =
   let clen = Hashtbl.length candidates in
+  Printf.eprintf "CLEN IS %d\n" clen;
+  flush stderr;
   if !nlimit != 0 && clen > !nlimit then (
     let counter = ref 0 and opweights = OpWeights.get_opweights () in
     let larray =
@@ -926,7 +928,7 @@ let strength_reduce_update vaux ckind const ib =
         if dst != vaux && not !was_updated then
           match match_injuring_inst op args dst ckind with
           | Some vinj ->
-            llog 2 "strength_reduce_update: update\n";
+              llog 2 "strength_reduce_update: update\n";
               was_updated := true;
               Bseq
                 ( Bop
@@ -968,7 +970,8 @@ let code_motion_gen btl id2blk ckind cand vaux insert_pred replace_pred is_entry
         if insert then (
           stat_entry_ckind is_entry ckind true;
           llog 2
-            "code_motion_gen: insert with i is %d, blk_target is %d, insertion_point is %d\n"
+            "code_motion_gen: insert with i is %d, blk_target is %d, \
+             insertion_point is %d\n"
             i (p2i blk_target) !insertion_point;
           let inst = build_inst_from_ckind vaux ckind in
           ib := insert_node inst !insertion_point !ib;
@@ -976,7 +979,8 @@ let code_motion_gen btl id2blk ckind cand vaux insert_pred replace_pred is_entry
         if replace then (
           stat_entry_ckind is_entry ckind false;
           llog 2
-            "code_motion_gen: replace with i is %d, blk_target is %d, insertion_point is %d\n"
+            "code_motion_gen: replace with i is %d, blk_target is %d, \
+             insertion_point is %d\n"
             i (p2i blk_target) !insertion_point;
           ib := replace_original_occurence !insertion_point ckind vaux !ib);
         commit_new_block btl blk_target !ib ibf))
@@ -992,10 +996,10 @@ let strength_reduction btl id2blk ckind cand vaux =
       let const = extract_candidate_const ckind in
       let ib = strength_reduce_update vaux ckind const ibf.entry in
 
-            let open DebugPrint in
-            debug_flag := true;
-            print_iblock stderr true "   " ib;
-            debug_flag := false;
+      let open DebugPrint in
+      debug_flag := true;
+      print_iblock stderr true "   " ib;
+      debug_flag := false;
       commit_new_block btl blk_target ib ibf)
     (Bitv.bw_and update_bv injured_bv)
 
@@ -1058,10 +1062,8 @@ let build_invariants btl entry card blk2id id2blk =
           and nreplace = get_predicate_cand cand P_nreplace
           (*and ncomp = get_predicate_cand cand P_ncomp*)
           and nisolated = get_predicate_cand cand P_nisolated
-          and ndelayed =
-            get_predicate_cand cand P_ndelayed
-            (*and nusafe = get_predicate_cand cand P_nusafe*)
-          in
+          and ndelayed = get_predicate_cand cand P_ndelayed
+          and nusafe = get_predicate_cand cand P_nusafe in
           let n_not_delayed_nor_isolated =
             Bitv.bw_and (Bitv.bw_not nisolated) (Bitv.bw_not ndelayed)
           (*and x_not_delayed_nor_isolated =*)
@@ -1083,17 +1085,31 @@ let build_invariants btl entry card blk2id id2blk =
               (*Bitv.bw_and preservation_points (Bitv.bw_or ncomp nusafe)*)
             else preserv_pts_op
           in
-          Bitv.iteri_true
-            (fun i ->
+          Bitv.iteri
+            (fun i b ->
+              (* TODO add something to remember where (which block) the constant has been seen for the first time *)
               let blk_target = IM.find i id2blk in
-              if not (P.( = ) blk_target entry) then
-                let lir =
-                  List.map
-                    (fun arg -> mk_ir true arg)
-                    (extract_candidate_args ckind)
-                in
-                let iv = Iop (build_candidate_rsv ckind, lir) in
-                gm := add_aseq_in_gm blk_target !gm vaux iv Gluing)
+              if not (P.( = ) blk_target entry) then (
+                (match ckind with
+                | SR (_, lrid) ->
+                    let r = fst @@ List.find snd lrid in
+                    let hiv = Iop (Rop (Hashtbl.find constants r), []) in
+                    gm := add_aseq_in_gm blk_target !gm r hiv History;
+                    gm :=
+                      add_outputs_in_gm blk_target !gm (Regset.singleton r)
+                        History
+                | _ -> ());
+                if b then
+                  let input =
+                    not (is_sr_candidate ckind && Bitv.get nusafe i)
+                  in
+                  let lir =
+                    List.map
+                      (fun arg -> mk_ir input arg)
+                      (extract_candidate_args ckind)
+                  in
+                  let giv = Iop (build_candidate_rsv ckind, lir) in
+                  gm := add_aseq_in_gm blk_target !gm vaux giv Gluing))
             preserv_pts
       | None -> ())
     candidates;
@@ -1161,7 +1177,6 @@ let lazy_optim btl entry elts blk2id id2blk wl card =
 (** Launch according to cli args *)
 let lazy_code_oracle btl entry =
   (*let open LazyCodeExamples in*)
-  let open DebugPrint in
   (*let btl, entry = example_sr in*)
   (*debug_flag := true;*)
   (*print_btl_code stderr btl;*)
@@ -1188,7 +1203,7 @@ let lazy_code_oracle btl entry =
   in
   let gm_full = build_liveness_invariants (PTree.elements btl_dce) gm_seq in
 
-  (*let open DebugPrint in*)
+  let open DebugPrint in
   debug_flag := true;
   if btl != btl_dce then (
     print_predicates wl blk2id;

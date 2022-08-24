@@ -32,7 +32,7 @@ Definition make_lfsv_cmp (is_inv: bool) (fsv1 fsv2: sval) : list_sval :=
 Definition make_lfsv_single (fsv: sval) : list_sval :=
   fScons fsv fSnil.
 
-(** * Expansion functions *)
+(** * Rewriting functions *)
 
 (** ** Immediate loads *)
 
@@ -454,14 +454,287 @@ Definition target_op_expanse (op: operation) (lsv: list sval): option sval :=
   | _, _ => None
   end.
 
-Definition rewrite_ops (RRULES: rrules_set) (op: operation) (lsv: list sval):
-  option sval :=
-  match RRULES with
-  | RRexpansions => target_op_expanse op lsv
+Local Open Scope option_monad_scope.
+Local Open Scope positive_scope.
+
+Fixpoint affine_long_mul sv l (rec_mode: bool) : option (sval * positive) :=
+  match sv with
+  | Sinput r _ =>
+      let const := fSop (Olongconst l) fSnil in
+      Some (fSop Omull (make_lfsv_cmp false const sv), r)
+  | Sop (Olongconst l') (Snil _) _ =>
+      Some (fSop (Olongconst (Int64.mul l l')) fSnil, xH)
+  | Sop Omull (Scons ((Sop (Olongconst l') _ _) as sv1)
+      (Scons ((Sinput r _) as sv2) (Snil _) _) _) _
+  | Sop Omull (Scons ((Sinput r _) as sv2) 
+      (Scons ((Sop (Olongconst l') _ _) as sv1) (Snil _) _) _) _ =>
+      SOME svr1 <- affine_long_mul sv1 l false IN
+      let (sv1', _) := svr1 in
+      Some (fSop Omull (make_lfsv_cmp false sv1' sv2), r)
+  | Sop Oaddl (Scons sv1 (Scons sv2 (Snil _) _) _) _ =>
+      (* can recurse on the right only *)
+      if negb rec_mode then None else
+      SOME svr1 <- affine_long_mul sv1 l false IN
+      SOME svr2 <- affine_long_mul sv2 l true IN
+      let (sv1, r1) := svr1 in let (sv2, r2) := svr2 in
+      let (max, order) := if r1 <=? r2 then (r2, false) else (r1, true) in
+      Some (fSop Oaddl (make_lfsv_cmp order sv1 sv2), max)
   | _ => None
   end.
 
+Theorem sval_ind_affine:
+  forall (P: sval -> Prop)
+  (f : forall (r : reg) (hid : hashcode), P (Sinput r hid))
+  (f0 : forall (op : operation) (lsv : list_sval),
+        forall hid : hashcode,
+        match op, lsv with
+        | Oaddl, (Scons sv1 (Scons sv2 (Snil _) _) _) =>
+            P sv2
+        | _, _ => True
+        end -> P (Sop op lsv hid))
+  (f1 : forall sm : smem,
+        forall (trap : AST.trapping_mode) (chunk : AST.memory_chunk)
+          (addr : addressing) (lsv : list_sval),
+        forall hid : hashcode, P (Sload sm trap chunk addr lsv hid)),
+  forall sv, P sv.
+Proof.
+  intros P f f0 f1.
+  refine (fix sval_ind_affine_f sv : P sv :=
+  match sv with
+  | Sinput r hid => f r hid
+  | Sop op lsv hid => f0 op lsv hid _
+  | Sload sm trap chunk addr lsv hid => f1 sm trap chunk addr lsv hid
+  end).
+  destruct op; trivial.
+  destruct lsv as [ | sv1 [ | sv2 [ | ] ] ]; trivial.
+Defined.
+  
+Print sval_ind_affine.
+  
+Lemma affine_long_mul_correct sv: forall l p v ctx,
+  affine_long_mul sv l true = Some p ->
+  eval_sval ctx sv = Some v ->
+  eval_sval ctx (fst p) =
+  eval_operation (cge ctx) (csp ctx) Omull (v :: (Vlong l) :: nil) (cm0 ctx).
+Proof.
+  induction sv using sval_ind_affine.
+  - intros; inv H; inv H0; simpl; autodestruct; simpl.
+    intros; do 2 f_equal; apply Int64.mul_commut.
+  - destruct op; simpl; try congruence.
+    + destruct lsv; try congruence.
+      intros; inv H0. revert H1; autodestruct.
+      simpl; try_simplify_someHyps; do 2 f_equal; apply Int64.mul_commut.
+    + repeat (destruct lsv; try congruence).
+      simpl; intros. revert H0; repeat autodestruct; try_simplify_someHyps.
+      * destruct sv eqn:EQSV; simpl.
+        { autodestruct; intros; try_simplify_someHyps.
+          intros; erewrite H with (p:=(s0,p3)); eauto.
+          repeat (autodestruct; simpl; try congruence).
+          intros; inv EQ3; do 2 f_equal; rewrite Int64.mul_add_distr_l, Int64.mul_commut.
+          reflexivity. }
+        { do 4 autodestruct; intros; try_simplify_someHyps.
+          { do 2 autodestruct; intros; try_simplify_someHyps.
+            intros; erewrite H with (p:=(s0,p3)); eauto.
+            repeat (autodestruct; simpl; try congruence).
+            intros; do 2 f_equal; rewrite Int64.mul_add_distr_l, Int64.mul_commut.
+            reflexivity. }
+          { repeat (destruct lsv; try congruence). }
+          { repeat (destruct l0; try congruence).
+            do 6 autodestruct; try_simplify_someHyps;
+            do 3 autodestruct; try_simplify_someHyps.
+            { intros; erewrite H with (p:=(s0,p3)); eauto.
+              repeat (autodestruct; simpl; try congruence).
+              intros; inv EQ1; do 2 f_equal.
+              rewrite Int64.mul_add_distr_l, Int64.mul_commut.
+              rewrite Int64.mul_assoc. rewrite (Int64.mul_commut l n).
+              reflexivity. }
+            { intros; erewrite H with (p:=(s0,p3)); eauto.
+              repeat (autodestruct; simpl; try congruence).
+              intros; inv EQ1; do 2 f_equal.
+              rewrite Int64.mul_add_distr_l, Int64.mul_assoc.
+              rewrite Int64.mul_commut.
+              reflexivity. }
+          }
+        }
+        { congruence. }
+      * destruct sv eqn:EQSV; simpl.
+        { autodestruct; intros; try_simplify_someHyps.
+          intros; erewrite H with (p:=(s0,p3)); eauto.
+          repeat (autodestruct; simpl; unfold Val.addl; try congruence).
+          intros; inv EQ3; do 2 f_equal; rewrite Int64.mul_add_distr_l, Int64.add_commut, Int64.mul_commut.
+          reflexivity. }
+        { do 4 autodestruct; intros; try_simplify_someHyps.
+          { do 2 autodestruct; intros; try_simplify_someHyps.
+            intros; erewrite H with (p:=(s0,p3)); eauto.
+            repeat (autodestruct; simpl; try congruence).
+            intros; do 2 f_equal; rewrite Int64.mul_add_distr_l, Int64.add_commut, Int64.mul_commut.
+            reflexivity. }
+          { repeat (destruct lsv; try congruence). }
+          { repeat (destruct l0; try congruence).
+            do 6 autodestruct; try_simplify_someHyps;
+            do 3 autodestruct; try_simplify_someHyps.
+            { intros; erewrite H with (p:=(s0,p3)); eauto.
+              repeat (autodestruct; simpl; unfold Val.addl; try congruence).
+              intros; inv EQ1; do 2 f_equal.
+              rewrite Int64.mul_add_distr_l, Int64.add_commut.
+              rewrite Int64.mul_assoc, Int64.mul_commut.
+              rewrite (Int64.mul_commut i n).
+              reflexivity. }
+            { intros; erewrite H with (p:=(s0,p3)); eauto.
+              repeat (autodestruct; simpl; unfold Val.addl; try congruence).
+              intros; inv EQ1; do 2 f_equal.
+              rewrite Int64.mul_add_distr_l, Int64.add_commut.
+              rewrite (Int64.mul_commut l n), !Int64.mul_assoc.
+              rewrite (Int64.mul_commut l i).
+              reflexivity. }
+          }
+        }
+        { congruence. }
+    + destruct lsv; try congruence.
+      do 5 autodestruct; try_simplify_someHyps;
+      autodestruct; try_simplify_someHyps.
+      * repeat autodestruct; simpl.
+        intros; do 2 f_equal.
+        rewrite Int64.mul_assoc, Int64.mul_commut.
+        rewrite (Int64.mul_commut n i). reflexivity.
+      * repeat autodestruct; simpl.
+        intros; do 2 f_equal.
+        rewrite Int64.mul_assoc, Int64.mul_commut.
+        reflexivity.
+  - simpl; congruence.
+Qed.
+
+(* (3 + x1) * 10 = Some (30 + 10 * x1) *)
+Compute affine_long_mul
+  (fSop Oaddl
+    (fScons (fSop (Olongconst (Int64.repr 3)) fSnil)
+    (fScons (fSinput xH) fSnil)))
+  (Int64.repr 10).
+
+(* x1 * x1 * 10 = None (not under affine form) *)
+Compute affine_long_mul
+  (fSop Omull
+    (fScons (fSinput xH)
+    (fScons (fSinput xH) fSnil)))
+  (Int64.repr 10).
+
+(* ((x4 * 12 + x7) + 3) * 12 = Some(36 + 144 * x4 + 12 * x7) *)
+Compute affine_long_mul
+  (fSop Oaddl
+    (fScons (fSop Oaddl
+      (fScons (fSop Omull
+        (fScons (fSinput (xO (xO xH)))
+        (fScons (fSop (Olongconst (Int64.repr 12)) fSnil) fSnil)))
+      (fScons (fSinput (xI (xI xH))) fSnil)))
+    (fScons (fSop (Olongconst (Int64.repr 3)) fSnil) fSnil)))
+  (Int64.repr 12).
+
+Definition ok_sr_long (sv: sval) : option int64 :=
+  match sv with
+  | Sop (Olongconst l) _ _ => Some l
+  | _ => None
+  end.
+
+Lemma ok_sr_long_correct: forall sv l,
+  ok_sr_long sv = Some l ->
+  exists lsv hid, sv = Sop (Olongconst l) lsv hid.
+Proof.
+  unfold ok_sr_long; destruct sv; try congruence.
+  destruct op; try congruence.
+  intros l H; inv H; eauto.
+Qed.
+
+Definition ok_sr_mul (sv1 sv2: sval) : option (int64 * sval) :=
+  match ok_sr_long sv1, ok_sr_long sv2 with
+  | Some l, _ => Some (l, sv2)
+  | _, Some l => Some (l, sv1)
+  | _, _ => None
+  end.
+
+Lemma ok_sr_mul_correct: forall sv1 sv2 sv3 l,
+  ok_sr_mul sv1 sv2 = Some (l, sv3) ->
+  exists lsv hid,
+    (sv1 = sv3 /\ sv2 = Sop (Olongconst l) lsv hid) \/
+    (sv2 = sv3 /\ sv1 = Sop (Olongconst l) lsv hid).
+Proof.
+  unfold ok_sr_mul. intros until l; autodestruct; intros OKL.
+  - exploit ok_sr_long_correct; eauto.
+    intros (lsv & hid & SV1) H; inv H; eauto.
+  - autodestruct; intros OKR.
+    exploit ok_sr_long_correct; eauto.
+    intros (lsv & hid & SV1) H; inv H; eauto.
+Qed.
+
+Definition op_strength_reduction (op: operation) (lsv: list sval): option sval :=
+  match op, lsv with
+  | Oaddlimm l, sv :: nil =>
+      let const := fSop (Olongconst l) fSnil in
+      Some (fSop Oaddl (make_lfsv_cmp false const sv))
+  | Omull, sv1 :: sv2 :: nil =>
+      SOME l_sv <- ok_sr_mul sv1 sv2 IN
+      let (l, sv) := l_sv in
+      SOME svr <- affine_long_mul sv l true IN
+      Some (fst svr)
+  | _, _ => None
+  end.
+
+Local Close Scope positive_scope.
+
+Lemma sr_addlimm_correct (ctx: iblock_common_context) args fsv lsv l hlsv n: forall
+  (H: match lsv with
+      | nil => None
+      | sv :: nil =>
+          Some (fSop Oaddl (make_lfsv_cmp false (fSop (Olongconst n) fSnil) sv))
+      | sv :: _ :: _ => None
+      end = Some fsv)
+  (LMAP: lmap_sv (fun sv : sval => Some sv) lsv = Some l)
+  (ELSVEQ: eval_list_sval ctx l = eval_list_sval ctx hlsv)
+  (OK: eval_list_sval ctx hlsv = Some args),
+  eval_sval ctx fsv =
+  eval_operation (cge ctx) (csp ctx) (Oaddlimm n) args (cm0 ctx).
+Proof.
+  repeat (destruct lsv; try congruence); simpl; intros; inv H; inv LMAP.
+  rewrite <- ELSVEQ in OK; simpl in *; autodestruct.
+  inv ELSVEQ; inv OK. intros; f_equal; apply Val.addl_commut.
+Qed.
+
+Lemma sr_mull_correct (ctx: iblock_common_context) args fsv lsv l hlsv: forall
+  (H: match lsv with
+      | nil => None
+      | sv1 :: nil => None
+      | sv1 :: sv2 :: nil =>
+          match ok_sr_mul sv1 sv2 with
+          | Some (l2, sv) => SOME svr <- affine_long_mul sv l2 true IN Some (fst svr)
+          | None => None
+          end
+      | sv1 :: sv2 :: _ :: _ => None
+      end = Some fsv)
+  (LMAP: lmap_sv (fun sv : sval => Some sv) lsv = Some l)
+  (ELSVEQ: eval_list_sval ctx l = eval_list_sval ctx hlsv)
+  (OK: eval_list_sval ctx hlsv = Some args),
+  eval_sval ctx fsv = eval_operation (cge ctx) (csp ctx) Omull args (cm0 ctx).
+Proof.
+  repeat (destruct lsv; try congruence); simpl.
+  do 3 autodestruct; intros AFF X1 OKM X2 X3 ELSVEQ OK; inv X1; inv X2; inv X3.
+  apply ok_sr_mul_correct in OKM.
+  simpl in ELSVEQ; revert ELSVEQ; do 2 autodestruct; intros.
+  destruct OKM as [lsv [hid [[OKL1 OKL2]|[OKR1 OKR2]]]]; subst;
+  erewrite affine_long_mul_correct; eauto; try_simplify_someHyps;
+  repeat (autodestruct; try_simplify_someHyps).
+  intros; f_equal; rewrite Int64.mul_commut; reflexivity.
+Qed.
+
+Definition rewrite_ops (RRULES: rrules_set) (op: operation) (lsv: list sval):
+  option sval :=
+  match RRULES with
+  | RRexpansions => target_op_expanse op lsv (* TODO Add something to control branches expansions? *)
+  | RRstrength => op_strength_reduction op lsv
+  | RRnone => None
+  end.
+
 Local Open Scope option_monad_scope.
+
+(** Target branches expansions using "fake" values *)
 
 Definition target_cbranch_expanse (prev: ristate) (cond: condition) (args: list reg) : option (condition * list_sval) :=
   match cond, args with
@@ -1745,7 +2018,7 @@ Proof.
     reflexivity.
 Qed.
 
-(* Main proof of simplification *)
+(** * Main proof of simplification *)
 
 Lemma target_op_expanse_correct ctx op lsv l hlsv fsv args: forall
    (H: target_op_expanse op lsv = Some fsv)
@@ -1794,6 +2067,21 @@ Proof.
 Qed.
 Global Opaque target_op_expanse.
 Local Hint Resolve target_op_expanse_correct: core.
+
+Lemma op_strength_reduction_correct ctx op lsv l hlsv fsv args: forall
+   (H: op_strength_reduction op lsv = Some fsv)
+   (LMAP: lmap_sv (fun sv => Some sv) lsv = Some l)
+   (ELSVEQ: list_sval_equiv ctx l hlsv)
+   (OK: eval_list_sval ctx hlsv = Some args),
+   eval_sval ctx fsv = eval_operation (cge ctx) (csp ctx) op args (cm0 ctx).
+Proof.
+  unfold op_strength_reduction; simpl.
+  destruct op; try congruence.
+  - eapply sr_addlimm_correct; eauto.
+  - eapply sr_mull_correct; eauto.
+Qed.
+Global Opaque op_strength_reduction.
+Local Hint Resolve op_strength_reduction_correct: core.
 
 Theorem rewrite_ops_correct RRULES ctx op lsv l hlsv fsv args: forall
    (H: rewrite_ops RRULES op lsv = Some fsv)
