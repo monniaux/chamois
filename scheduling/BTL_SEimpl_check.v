@@ -86,7 +86,7 @@ Local Hint Resolve PTree_incl_check_correct: wlp.
 
 Definition hrs_simu_check (light_check: bool) (hrs1 hrs2: ristate) : ?? unit :=
   XDEBUG light_check (fun lc => DO slc <~ string_of_bool lc;; RET ("hrs_simu_check?:[light_check=" +; slc +; "]")%string);;
-  (* TODO phys_check (ris_smem hrs1) (ris_smem hrs2) "hrs_simu_check: ris_smem sets aren't equiv";; *)
+  phys_check (ris_smem hrs1) (ris_smem hrs2) "hrs_simu_check: ris_smem sets aren't equiv";;
   (if light_check then (
     phys_check (ris_input_init hrs1) false
       "hrs_simu_check (light): hrs1.(ris_input_init) bool isn't false")
@@ -122,28 +122,23 @@ Lemma hrs_simu_check_light_correct hrs1 hrs2:
   incl (ok_rsval hrs2) (ok_rsval hrs1) ->
   ris_simu hrs1 hrs2.
 Proof.
-Admitted.
-(* TODO
   wlp_simplify; constructor; auto.
   intros r ALIVE; unfold ris_sreg_get in *.
   repeat autodestruct;
   specialize H with r; destruct H;
   try congruence.
 Qed.
-*)
+
 Lemma hrs_simu_check_hard_correct hrs1 hrs2:
   WHEN hrs_simu_check false hrs1 hrs2 ~> _ THEN
   ris_simu hrs1 hrs2.
 Proof.
-Admitted.
-(*
   wlp_simplify; constructor; auto.
   intros r ALIVE; unfold ris_sreg_get in *.
   repeat autodestruct;
   specialize H3 with r; destruct H3;
   try congruence.
 Qed.
-*)
 Local Hint Resolve hrs_simu_check_light_correct hrs_simu_check_hard_correct: wlp.
 Global Opaque hrs_simu_check.
 
@@ -402,24 +397,15 @@ Definition simu_check (RRULES: rrules_set) (f1 f2: function) (ibf1 ibf2: iblock_
   (gm: gluemap) (pc: node): res unit :=
   match unsafe_coerce (aux_simu_check RRULES f1 f2 ibf1 ibf2 gm pc) with
   | Some true => OK tt
-  | _ => OK tt
-  end.
-(* TODO
-  match unsafe_coerce (aux_simu_check f1 f2 ibf1 ibf2 gm pc) with
-  | Some true => OK tt
   | _ => Error (msg "simu_check has failed")
   end.
- *)
 
 Lemma simu_check_correct RRULES f1 f2 ibf1 ibf2 gm pc:
   simu_check RRULES f1 f2 ibf1 ibf2 gm pc = OK tt ->
   instantiate_context match_sexec_si gm ibf1.(entry) ibf2.(entry) pc.
 Proof.
-Admitted.
-(*
   unfold simu_check.
   destruct (unsafe_coerce (aux_simu_check RRULES f1 f2 ibf1 ibf2 gm pc)) as [[|]|] eqn:Hres; simpl; try discriminate.
   intros; eapply aux_simu_check_correct; eauto.
   eapply unsafe_coerce_not_really_correct; eauto.
 Qed.
-*)
