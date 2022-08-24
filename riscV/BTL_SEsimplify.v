@@ -510,7 +510,14 @@ Proof.
 Defined.
   
 Print sval_ind_affine.
-  
+
+Ltac long_arith :=
+  try rewrite Int64.mul_add_distr_l;
+  try rewrite Int64.mul_commut;
+  try rewrite Int64.mul_assoc;
+  try rewrite Int64.add_commut;
+  trivial.
+
 Lemma affine_long_mul_correct sv: forall l p v ctx,
   affine_long_mul sv l true = Some p ->
   eval_sval ctx sv = Some v ->
@@ -518,90 +525,53 @@ Lemma affine_long_mul_correct sv: forall l p v ctx,
   eval_operation (cge ctx) (csp ctx) Omull (v :: (Vlong l) :: nil) (cm0 ctx).
 Proof.
   induction sv using sval_ind_affine.
-  - intros; inv H; inv H0; simpl; autodestruct; simpl.
-    intros; do 2 f_equal; apply Int64.mul_commut.
-  - destruct op; simpl; try congruence.
-    + destruct lsv; try congruence.
+  - (* Sinput *)
+    intros; inv H; inv H0; simpl; autodestruct; simpl.
+    intros; do 2 f_equal; long_arith.
+  - (* Sop *)
+    destruct op; simpl; try congruence.
+    + (* Olongconst *)
+      destruct lsv; try congruence.
       intros; inv H0. revert H1; autodestruct.
-      simpl; try_simplify_someHyps; do 2 f_equal; apply Int64.mul_commut.
-    + repeat (destruct lsv; try congruence).
-      simpl; intros. revert H0; repeat autodestruct; try_simplify_someHyps.
-      * destruct sv eqn:EQSV; simpl.
-        { autodestruct; intros; try_simplify_someHyps.
-          intros; erewrite H with (p:=(s0,p3)); eauto.
-          repeat (autodestruct; simpl; try congruence).
-          intros; inv EQ3; do 2 f_equal; rewrite Int64.mul_add_distr_l, Int64.mul_commut.
-          reflexivity. }
-        { do 4 autodestruct; intros; try_simplify_someHyps.
-          { do 2 autodestruct; intros; try_simplify_someHyps.
-            intros; erewrite H with (p:=(s0,p3)); eauto.
-            repeat (autodestruct; simpl; try congruence).
-            intros; do 2 f_equal; rewrite Int64.mul_add_distr_l, Int64.mul_commut.
-            reflexivity. }
-          { repeat (destruct lsv; try congruence). }
-          { repeat (destruct l0; try congruence).
-            do 6 autodestruct; try_simplify_someHyps;
-            do 3 autodestruct; try_simplify_someHyps.
-            { intros; erewrite H with (p:=(s0,p3)); eauto.
-              repeat (autodestruct; simpl; try congruence).
-              intros; inv EQ1; do 2 f_equal.
-              rewrite Int64.mul_add_distr_l, Int64.mul_commut.
-              rewrite Int64.mul_assoc. rewrite (Int64.mul_commut l n).
-              reflexivity. }
-            { intros; erewrite H with (p:=(s0,p3)); eauto.
-              repeat (autodestruct; simpl; try congruence).
-              intros; inv EQ1; do 2 f_equal.
-              rewrite Int64.mul_add_distr_l, Int64.mul_assoc.
-              rewrite Int64.mul_commut.
-              reflexivity. }
-          }
-        }
-        { congruence. }
-      * destruct sv eqn:EQSV; simpl.
-        { autodestruct; intros; try_simplify_someHyps.
-          intros; erewrite H with (p:=(s0,p3)); eauto.
-          repeat (autodestruct; simpl; unfold Val.addl; try congruence).
-          intros; inv EQ3; do 2 f_equal; rewrite Int64.mul_add_distr_l, Int64.add_commut, Int64.mul_commut.
-          reflexivity. }
-        { do 4 autodestruct; intros; try_simplify_someHyps.
-          { do 2 autodestruct; intros; try_simplify_someHyps.
-            intros; erewrite H with (p:=(s0,p3)); eauto.
-            repeat (autodestruct; simpl; try congruence).
-            intros; do 2 f_equal; rewrite Int64.mul_add_distr_l, Int64.add_commut, Int64.mul_commut.
-            reflexivity. }
-          { repeat (destruct lsv; try congruence). }
-          { repeat (destruct l0; try congruence).
-            do 6 autodestruct; try_simplify_someHyps;
-            do 3 autodestruct; try_simplify_someHyps.
-            { intros; erewrite H with (p:=(s0,p3)); eauto.
-              repeat (autodestruct; simpl; unfold Val.addl; try congruence).
-              intros; inv EQ1; do 2 f_equal.
-              rewrite Int64.mul_add_distr_l, Int64.add_commut.
-              rewrite Int64.mul_assoc, Int64.mul_commut.
-              rewrite (Int64.mul_commut i n).
-              reflexivity. }
-            { intros; erewrite H with (p:=(s0,p3)); eauto.
-              repeat (autodestruct; simpl; unfold Val.addl; try congruence).
-              intros; inv EQ1; do 2 f_equal.
-              rewrite Int64.mul_add_distr_l, Int64.add_commut.
-              rewrite (Int64.mul_commut l n), !Int64.mul_assoc.
-              rewrite (Int64.mul_commut l i).
-              reflexivity. }
-          }
-        }
-        { congruence. }
-    + destruct lsv; try congruence.
+      simpl; try_simplify_someHyps; do 2 f_equal; long_arith.
+    + (* Oaddl (recursive case *)
+      repeat (destruct lsv; try congruence).
+      simpl; intros. revert H0; do 4 autodestruct; try_simplify_someHyps.
+      destruct sv eqn:EQSV; simpl; try congruence.
+      * (* Oaddl with Sinput on left side *)
+        do 2 autodestruct; intros; try_simplify_someHyps;
+        intros; erewrite H with (p:=(s0,p3)); eauto;
+        unfold Val.addl; repeat (autodestruct; simpl; try congruence);
+        intros; try inv EQ0; inv EQ4; simpl; do 2 f_equal; repeat long_arith.
+      * (* Oaddl with Sop on left side *)
+        do 4 autodestruct; intros; try_simplify_someHyps.
+        { (* Oaddl (Sop Olongconst) *)
+          do 3 autodestruct; intros; try_simplify_someHyps;
+          intros; erewrite H with (p:=(s0,p3)); eauto;
+          repeat (autodestruct; simpl; try congruence);
+          intros; do 2 f_equal; do 2 long_arith. }
+        { (* Oaddl (Sop Oaddl) (Illegal case) *)
+          repeat (destruct lsv; try congruence). }
+        { (* Oaddl (Sop Omull) *)
+          repeat (destruct l0; try congruence).
+          do 6 autodestruct; try_simplify_someHyps;
+          do 4 autodestruct; try_simplify_someHyps.
+          all:
+            intros; erewrite H with (p:=(s0,p3)); eauto;
+            unfold Val.addl; repeat (autodestruct; simpl; try congruence);
+            intros; inv EQ1; inv EQ2; do 2 f_equal;
+            do 2 long_arith; try rewrite (Int64.mul_commut l n); trivial.
+            - do 3 long_arith; rewrite (Int64.mul_commut l n); reflexivity.
+            - do 2 long_arith. rewrite (Int64.mul_commut l i); reflexivity. }
+    + (* Omull *)
+      destruct lsv; try congruence.
       do 5 autodestruct; try_simplify_someHyps;
-      autodestruct; try_simplify_someHyps.
-      * repeat autodestruct; simpl.
-        intros; do 2 f_equal.
-        rewrite Int64.mul_assoc, Int64.mul_commut.
-        rewrite (Int64.mul_commut n i). reflexivity.
-      * repeat autodestruct; simpl.
-        intros; do 2 f_equal.
-        rewrite Int64.mul_assoc, Int64.mul_commut.
-        reflexivity.
-  - simpl; congruence.
+      autodestruct; try_simplify_someHyps;
+      repeat autodestruct; simpl; intros; do 2 f_equal.
+      * long_arith; rewrite (Int64.mul_commut n l0); reflexivity.
+      * rewrite Int64.mul_assoc, Int64.mul_commut; reflexivity.
+  - (* Sload (Illegal case) *)
+    simpl; congruence.
 Qed.
 
 (* (3 + x1) * 10 = Some (30 + 10 * x1) *)
