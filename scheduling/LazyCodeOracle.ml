@@ -14,6 +14,7 @@ open LazyCodeCore
 open BTL_Invariants
 open BTL_SyntheticNodes
 open PrepassSchedulingOracleDeps
+open HashedSet
 
 let is_constant_op op =
   match op with
@@ -66,24 +67,33 @@ let insert_cand cand pc memdep =
   | None -> Hashtbl.add candidates cand (mk_cand ipc memdep)
   | Some old_cand -> old_cand.lhs_s <- OrdIS.add ipc old_cand.lhs_s
 
-(** Detect constants (transfer function to be used with apply_over_function) *)
-let detect_constants_aux oop dst =
-  if is_constant_reg dst then Hashtbl.remove constants dst
-  else
-    match oop with
-    | Some op -> if is_constant_op op then Hashtbl.add constants dst op
-    | None -> ()
+(** Detect constants *)
 
-let rec detect_constants pc = function
-  | Bop (op, _, dst, _) -> detect_constants_aux (Some op) dst
-  | Bload (_, _, _, _, dst, _) | BF (Bcall (_, _, _, dst, _), _) ->
-      detect_constants_aux None dst
-  | BF (Bbuiltin (_, _, bdst, _), _) ->
-      List.iter (detect_constants_aux None) (AST.params_of_builtin_res bdst)
-  | Bseq (ib1, ib2) | Bcond (_, _, ib1, ib2, _) ->
-      detect_constants pc ib1;
-      detect_constants pc ib2
-  | _ -> ()
+let detect_constants btl =
+  let ps = ref PSet.empty in
+  let detect_constants_aux oop dst =
+    if PSet.contains !ps dst then Hashtbl.remove constants dst
+    else
+      match oop with
+      | Some op ->
+          ps := PSet.add dst !ps;
+          if is_constant_op op then Hashtbl.add constants dst op
+      | None -> ()
+  in
+  let rec detect_constants_rec pc = function
+    | Bop (op, _, dst, _) -> detect_constants_aux (Some op) dst
+    | Bload (_, _, _, _, dst, _) | BF (Bcall (_, _, _, dst, _), _) ->
+        detect_constants_aux None dst
+    | BF (Bbuiltin (_, _, bdst, _), _) ->
+        List.iter (detect_constants_aux None) (AST.params_of_builtin_res bdst)
+    | Bseq (ib1, ib2) | Bcond (_, _, ib1, ib2, _) ->
+        detect_constants_rec pc ib1;
+        detect_constants_rec pc ib2
+    | _ -> ()
+  in
+  List.iter
+    (fun (n, ibf) -> tf_ibf_ib detect_constants_rec n ibf)
+    (PTree.elements btl)
 
 (** Detect candidates (transfer function to be used with apply_over_function) *)
 let rec detect_candidates pc = function
@@ -998,7 +1008,8 @@ let strength_reduction btl id2blk ckind cand vaux =
 
       let open DebugPrint in
       debug_flag := true;
-      print_iblock stderr true "   " ib;
+      debug "SROKFLAG\n";
+      (*print_iblock stderr true "   " ib;*)
       debug_flag := false;
       commit_new_block btl blk_target ib ibf)
     (Bitv.bw_and update_bv injured_bv)
@@ -1145,7 +1156,7 @@ let initialize () =
 let prepare_data btl entry =
   if !is_SR then (
     llog 1 "detect_constants...\n";
-    apply_over_function btl (tf_ibf_ib detect_constants);
+    detect_constants btl;
     if log_lvl >= 2 then print_constants ());
   llog 1 "detect_candidates...\n";
   apply_over_function btl (tf_ibf_ib detect_candidates);
