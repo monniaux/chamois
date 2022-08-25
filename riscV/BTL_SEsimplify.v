@@ -457,6 +457,33 @@ Definition target_op_expanse (op: operation) (lsv: list sval): option sval :=
 Local Open Scope option_monad_scope.
 Local Open Scope positive_scope.
 
+(*
+Fixpoint affine_int_mul sv i (rec_mode: bool) : option (sval * positive) :=
+  match sv with
+  | Sinput r _ =>
+      let const := fSop (Ointconst i) fSnil in
+      Some (fSop Omul (make_lfsv_cmp false const sv), r)
+  | Sop (Ointconst i') (Snil _) _ =>
+      Some (fSop (Ointconst (Int.mul i i')) fSnil, xH)
+  | Sop Omul (Scons ((Sop (Ointconst i') _ _) as sv1)
+      (Scons ((Sinput r _) as sv2) (Snil _) _) _) _
+  | Sop Omul (Scons ((Sinput r _) as sv2) 
+      (Scons ((Sop (Ointconst i') _ _) as sv1) (Snil _) _) _) _ =>
+      SOME svr1 <- affine_int_mul sv1 i false IN
+      let (sv1', _) := svr1 in
+      Some (fSop Omul (make_lfsv_cmp false sv1' sv2), r)
+  | Sop Oadd (Scons sv1 (Scons sv2 (Snil _) _) _) _ =>
+      (* can recurse on the right only *)
+      if negb rec_mode then None else
+      SOME svr1 <- affine_int_mul sv1 i false IN
+      SOME svr2 <- affine_int_mul sv2 i true IN
+      let (sv1, r1) := svr1 in let (sv2, r2) := svr2 in
+      let (max, order) := if r1 <=? r2 then (r2, false) else (r1, true) in
+      Some (fSop Oadd (make_lfsv_cmp order sv1 sv2), max)
+  | _ => None
+  end.
+ *)
+
 Fixpoint affine_long_mul sv l (rec_mode: bool) : option (sval * positive) :=
   match sv with
   | Sinput r _ =>
@@ -487,10 +514,10 @@ Theorem sval_ind_affine:
   (f : forall (r : reg) (hid : hashcode), P (Sinput r hid))
   (f0 : forall (op : operation) (lsv : list_sval),
         forall hid : hashcode,
-        match op, lsv with
-        | Oaddl, (Scons sv1 (Scons sv2 (Snil _) _) _) =>
+        match lsv with
+        | (Scons sv1 (Scons sv2 (Snil _) _) _) =>
             P sv2
-        | _, _ => True
+        | _ => True
         end -> P (Sop op lsv hid))
   (f1 : forall sm : smem,
         forall (trap : AST.trapping_mode) (chunk : AST.memory_chunk)
@@ -505,7 +532,6 @@ Proof.
   | Sop op lsv hid => f0 op lsv hid _
   | Sload sm trap chunk addr lsv hid => f1 sm trap chunk addr lsv hid
   end).
-  destruct op; trivial.
   destruct lsv as [ | sv1 [ | sv2 [ | ] ] ]; trivial.
 Defined.
   
@@ -637,6 +663,13 @@ Qed.
 
 Definition op_strength_reduction (op: operation) (lsv: list sval): option sval :=
   match op, lsv with
+    (*| Oaddimm n, sv :: nil =>
+      let const := fSop (Ointconst n) fSnil in
+       Some (fSop Oadd (make_lfsv_cmp false const sv))*)
+  | Oshllimm n, sv1 :: nil =>
+      if negb (Int.ltu n Int64.iwordsize') then None else
+      SOME svr <- affine_long_mul sv1 (Int64.shl' Int64.one n) true IN
+      Some (fst svr)
   | Oaddlimm l, sv :: nil =>
       let const := fSop (Olongconst l) fSnil in
       Some (fSop Oaddl (make_lfsv_cmp false const sv))
@@ -692,6 +725,31 @@ Proof.
   erewrite affine_long_mul_correct; eauto; try_simplify_someHyps;
   repeat (autodestruct; try_simplify_someHyps).
   intros; f_equal; rewrite Int64.mul_commut; reflexivity.
+Qed.
+
+Lemma sr_shllimm_correct (ctx: iblock_common_context) args fsv lsv l n hlsv: forall
+  (H: match lsv with
+      | nil => None
+      | sv1 :: nil =>
+          if negb (Int.ltu n Int64.iwordsize')
+          then None
+          else
+            SOME svr <- affine_long_mul sv1 (Int64.shl' Int64.one n) true
+            IN Some (fst svr)
+      | sv1 :: _ :: _ => None
+      end = Some fsv)
+  (LMAP: lmap_sv (fun sv : sval => Some sv) lsv = Some l)
+  (ELSVEQ: eval_list_sval ctx l = eval_list_sval ctx hlsv)
+  (OK: eval_list_sval ctx hlsv = Some args),
+  eval_sval ctx fsv = eval_operation (cge ctx) (csp ctx) (Oshllimm n) args (cm0 ctx).
+Proof.
+  repeat (destruct lsv; try congruence); simpl.
+  do 2 autodestruct; intros AFF LTU X1 X2 ELSVEQ OK; inv X1; inv X2.
+  simpl in ELSVEQ; revert ELSVEQ; autodestruct; intros.
+  erewrite affine_long_mul_correct; eauto; try_simplify_someHyps.
+  intros; f_equal; unfold Val.shll, Val.mull; autodestruct.
+  destruct (Int.ltu _ _); try discriminate.
+  intros; f_equal; symmetry; apply Int64.shl'_mul.
 Qed.
 
 Definition rewrite_ops (RRULES: rrules_set) (op: operation) (lsv: list sval):
@@ -2051,6 +2109,7 @@ Proof.
   destruct op; try congruence.
   - eapply sr_addlimm_correct; eauto.
   - eapply sr_mull_correct; eauto.
+  - eapply sr_shllimm_correct; eauto.
 Qed.
 Global Opaque op_strength_reduction.
 Local Hint Resolve op_strength_reduction_correct: core.

@@ -40,13 +40,15 @@ let is_sr_candidate_op op args =
   if !is_SR then
     match (op, args) with
     | Omul, [ a1; a2 ] -> None (* TODO *)
-    (*| Oshllimm l, [ a1 ] ->*)
-        (*let is_c1 = is_constant_reg a1 in Some [ (a1, is_c1) ]*)
+    | Oshllimm l, [ a1 ] ->
+        let is_c1 = is_constant_reg a1 in Some [ (a1, is_c1) ]
     | Omull, [ a1; a2 ] ->
         let is_c1 = is_constant_reg a1 and is_c2 = is_constant_reg a2 in
         if is_c1 || is_c2 then Some [ (a1, is_c1); (a2, is_c2) ] else None
     | _ -> None
   else None
+
+let is_immediate_sr_op = function Oshllimm _ -> true | _ -> false
 
 (** Detection, construction and insertion of candidates *)
 
@@ -155,6 +157,7 @@ let get_const_from_reg r =
   | _ -> failwith "extract_candidate_const: unsupported constant"
 
 let extract_candidate_const = function
+  | SR (Oshllimm l, _) -> Int64.shift_left 1L (Int32.to_int (Camlcoq.camlint_of_coqint l))
   | SR (_, lrid) ->
       let rid = List.find snd lrid in
       get_const_from_reg (fst rid)
@@ -1105,13 +1108,14 @@ let build_invariants btl entry card blk2id id2blk =
               let blk_target = IM.find i id2blk in
               if not (P.( = ) blk_target entry) then (
                 (match ckind with
-                | SR (_, lrid) ->
+                | SR (op, lrid) ->
+                    if not (is_immediate_sr_op op) then (
                     let r = fst @@ List.find snd lrid in
                     let hiv = Iop (Rop (Hashtbl.find constants r), []) in
                     gm := add_aseq_in_gm blk_target !gm r hiv History;
                     gm :=
                       add_outputs_in_gm blk_target !gm (Regset.singleton r)
-                        History
+                        History)
                 | _ -> ());
                 if b then
                   let input =
