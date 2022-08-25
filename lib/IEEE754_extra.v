@@ -2109,5 +2109,3 @@ Proof.
 Qed.
 
 End Compose_Conversions.
-
-Check Bmult_correct.

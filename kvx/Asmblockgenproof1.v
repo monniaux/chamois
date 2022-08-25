@@ -1499,6 +1499,12 @@ Opaque Int.eq.
   unfold transl_op in TR; destruct op; ArgsInv; simpl in EV; SimplEval EV; try TranslOpSimpl.
 - (* Omove *)
   destruct (preg_of res), (preg_of m0); inv TR; TranslOpSimpl.
+- (* Ocopy *)
+  destruct (preg_of res), (preg_of m0); inv TR.
+   eexists. split. constructor. constructor.
+  split.
+  { cbn. rewrite Pregmap.gss. apply Val.lessdef_normalize. }
+  intros. cbn. apply Pregmap.gso. assumption.
 - (* Oaddrsymbol *)
   destruct (Archi.pic_code tt && negb (Ptrofs.eq ofs Ptrofs.zero)).
 + set (rs1 := (rs#x <- (Genv.symbol_address ge id Ptrofs.zero))).

@@ -17,7 +17,7 @@
 
 (** Translation from Mach to RISC-V assembly language *)
 
-Require Archi.
+Require Archi Compopts.
 Require Import Coqlib Errors.
 Require Import AST Integers Floats Memdata.
 Require Import Op Locations Mach Asm.
@@ -482,6 +482,12 @@ Definition transl_op
       | IR r, IR a => OK (Pmv r a :: k)
       | FR r, FR a => OK (Pfmv r a :: k)
       |  _  ,  _   => Error(msg "Asmgen.Omove")
+      end
+  | Ocopy _, a1 :: nil =>
+      match preg_of res, preg_of a1 with
+      | IR r, IR a => OK (Pmv r a :: k)
+      | FR r, FR a => OK (Pfmv r a :: k)
+      |  _  ,  _   => Error(msg "Asmgen.Ocopy")
       end
   | Ointconst n, nil =>
       do rd <- ireg_of res;
@@ -1121,8 +1127,11 @@ Definition transl_store (chunk: memory_chunk) (addr: addressing)
 (** Function epilogue *)
 
 Definition make_epilogue (f: Mach.function) (k: code) :=
-  loadind_ptr SP f.(fn_retaddr_ofs) RA
-    (Pfreeframe f.(fn_stacksize) f.(fn_link_ofs) :: k).
+  if (Compopts.optim_leaf tt) && (is_leaf_function f)
+  then  (Pfreeframe f.(fn_stacksize) f.(fn_link_ofs) :: k)
+  else
+    loadind_ptr SP f.(fn_retaddr_ofs) RA
+        (Pfreeframe f.(fn_stacksize) f.(fn_link_ofs) :: k).
 
 (** Translation of a Mach instruction. *)
 

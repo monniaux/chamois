@@ -2,12 +2,14 @@ Require Import Coqlib Maps.
 Require Import AST.
 Require Import RTL Registers OptionMonad BTL.
 
-Require Import Errors BTL_SEtheory BTL_SEsimuref BTL_SEimpl_check.
+Require Import Errors Linking BTL_SEtheory BTL_SEsimuref BTL_SEimpl_check.
+
+Require ValueDomain ValueAnalysis.
 
 Module Type BTL_BlockSimulationConfig.
 
   (** External oracle that can be configured according to the optimization mode *)
-  Parameter btl_optim_oracle: BTL.function -> BTL.code * function_info * gluemap.
+  Parameter btl_optim_oracle: ValueDomain.romem -> BTL.function -> BTL.code * function_info * gluemap.
   (** Set of rewriting rules to use in SE *)
   Parameter btl_rrules: rrules_set.
 
@@ -115,8 +117,8 @@ Fixpoint check_symbolic_simu_rec (f1 f2: BTL.function) (lpc: list node): res uni
 Definition check_symbolic_simu (f1 f2: BTL.function): res unit :=
   check_symbolic_simu_rec f1 f2 (List.map (fun elt => fst elt) (PTree.elements (fn_code f1))).
 
-Definition transf_function (f: BTL.function) :=
-  let (tcfi, gm) := btl_optim_oracle f in
+Definition transf_function (ro : ValueDomain.romem) (f: BTL.function) :=
+  let (tcfi, gm) := btl_optim_oracle ro f in
   let (tc, fi) := tcfi in
   let tf := BTL.mkfunction (fn_sig f) (fn_params f) (fn_stacksize f) tc (fn_entrypoint f) gm fi in
   do _ <- check_only_liveness tf;
@@ -125,13 +127,13 @@ Definition transf_function (f: BTL.function) :=
 
 Local Hint Resolve test_only_liveness_correct: core.
 
-Lemma transf_function_only_liveness f tf:
-  transf_function f = OK tf ->
+Lemma transf_function_only_liveness ro f tf:
+  transf_function ro f = OK tf ->
   only_liveness (history (tf.(fn_gm) (fn_entrypoint f))) 
   /\ only_liveness (glue (tf.(fn_gm) (fn_entrypoint f))).
 Proof.
   unfold transf_function.
-  destruct (btl_optim_oracle f).
+  destruct (btl_optim_oracle ro f).
   unfold Errors.bind in *; unfold check_only_liveness; repeat autodestruct; simpl.
   intros _ EQ1 EQ2 _ TF; monadInv TF; simpl.
   intuition eauto.
@@ -162,10 +164,11 @@ Proof.
   apply PTree.elements_correct in PC. eapply (in_map fst) in PC; auto.
 Qed.
 
-Definition transf_fundef (f: fundef) : res fundef :=
-  transf_partial_fundef (fun f => transf_function f) f.
+Definition transf_fundef (ro : ValueDomain.romem) (f: fundef) : res fundef :=
+  transf_partial_fundef (fun f => transf_function ro f) f.
 
 Definition transf_program (p: program) : res program :=
-  transform_partial_program transf_fundef p.
+  let ro := ValueAnalysis.romem_for p in
+  transform_partial_program (transf_fundef ro) p.
 
 End BTL_BlockSimulation.

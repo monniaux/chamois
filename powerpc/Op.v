@@ -58,6 +58,7 @@ Inductive condition : Type :=
 
 Inductive operation : Type :=
   | Omove: operation                    (**r [rd = r1] *)
+  | Ocopy (ty : typ)                                    (**r [rd = r1] but unknown to the optimizations *)
   | Ointconst: int -> operation         (**r [rd] is set to the given integer constant *)
   | Ofloatconst: float -> operation     (**r [rd] is set to the given float constant *)
   | Osingleconst: float32 -> operation  (**r [rd] is set to the given float constant *)
@@ -216,6 +217,7 @@ Definition eval_operation
              (op: operation) (vl: list val) (m: mem): option val :=
   match op, vl with
   | Omove, v1::nil => Some v1
+  | Ocopy ty, v1::nil => Some (Val.normalize v1 ty)
   | Ointconst n, nil => Some (Vint n)
   | Ofloatconst n, nil => Some (Vfloat n)
   | Osingleconst n, nil => Some (Vsingle n)
@@ -364,6 +366,7 @@ Definition type_of_condition (c: condition) : list typ :=
 Definition type_of_operation (op: operation) : list typ * typ :=
   match op with
   | Omove => (nil, Tint)   (* treated specially *)
+  | Ocopy ty => (ty :: nil, ty)
   | Ointconst _ => (nil, Tint)
   | Ofloatconst f => (nil, Tfloat)
   | Osingleconst f => (nil, Tsingle)
@@ -478,6 +481,7 @@ Proof with (try exact I; try reflexivity).
   intros.
   destruct op; simpl in H0; FuncInv; subst; simpl.
   congruence.
+  apply Val.normalize_type.
   exact I.
   auto.
   auto.
@@ -957,6 +961,7 @@ Lemma eval_operation_inj:
   exists v2, eval_operation ge2 sp2 op vl2 m2 = Some v2 /\ Val.inject f v1 v2.
 Proof.
   intros until v1; intros GL; intros. destruct op; simpl in H1; simpl; FuncInv; InvInject; TrivialExists.
+  { apply Val.normalize_inject; assumption. }
   apply GL; simpl; auto.
   apply Val.offset_ptr_inject; auto.
   inv H4; simpl; auto.

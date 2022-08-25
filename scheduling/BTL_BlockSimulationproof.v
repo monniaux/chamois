@@ -50,7 +50,7 @@
 Require Import AST Linking Values Maps Globalenvs Smallstep Registers.
 Require Import Coqlib Events Errors OptionMonad.
 Require Import RTL BTL BTL_SEtheory.
-Require Import BTL_BlockSimulation.
+Require Import BTLmatchRTL BTL_BlockSimulation.
 
 
 Module BTL_BlockSimulationproof (B: BTL_BlockSimulationConfig).
@@ -58,7 +58,7 @@ Module BTL_BlockSimulationproof (B: BTL_BlockSimulationConfig).
 Include BTL_BlockSimulation B.
 
 Definition match_prog (p tp: program) :=
-  match_program (fun _ f tf => transf_fundef f = OK tf) eq p tp.
+  match_program (fun cu f tf => transf_fundef (ValueAnalysis.romem_for cu) f = OK tf) eq p tp.
 
 Lemma transf_program_match:
   forall prog tprog, transf_program prog = OK tprog -> match_prog prog tprog.
@@ -87,32 +87,31 @@ Proof.
   eapply (Genv.senv_match TRANSL).
 Qed.
 
-Lemma functions_preserved:
+Lemma functions_translated:
   forall (v: val) (f: fundef),
   Genv.find_funct pge v = Some f ->
-  exists tf cunit, transf_fundef f = OK tf /\ Genv.find_funct tpge v = Some tf /\ linkorder cunit prog.
+  exists tf cunit, transf_fundef (ValueAnalysis.romem_for cunit) f = OK tf /\ Genv.find_funct tpge v = Some tf /\ linkorder cunit prog.
 Proof.
   intros. exploit (Genv.find_funct_match TRANSL); eauto.
   intros (cu & tf & A & B & C).
-  repeat eexists; intuition eauto.
-  + unfold incl; auto.
-  + eapply linkorder_refl.
+  exists tf. exists cu.
+  intuition eauto.
 Qed.
 
-Lemma transf_function_correct f f':
-  transf_function f = OK f' -> match_function f f'.
+Lemma transf_function_correct ro f f':
+  transf_function ro f = OK f' -> match_function f f'.
 Proof.
   unfold transf_function. intros H.
-  assert (OH: transf_function f = OK f') by auto.
-  destruct (btl_optim_oracle f); destruct p;
+  assert (OH: transf_function ro f = OK f') by auto.
+  destruct (btl_optim_oracle ro f); destruct p;
   monadInv H.
   exploit transf_function_only_liveness; intuition eauto.
   simpl in *; econstructor; eauto.
   eapply check_symbolic_simu_correct; eauto.
 Qed.
 
-Lemma transf_fundef_correct f f':
-  transf_fundef f = OK f' -> match_fundef f f'.
+Lemma transf_fundef_correct ro f f':
+  transf_fundef ro f = OK f' -> match_fundef f f'.
 Proof.
   intros TRANSF; destruct f; simpl; inv TRANSF.
   + monadInv H0. exploit transf_function_correct; eauto.
@@ -120,17 +119,18 @@ Proof.
   + eapply match_External.
 Qed.
 
-Lemma function_ptr_preserved:
-  forall v f,
-  Genv.find_funct_ptr pge v = Some f ->
-  exists tf,
-  Genv.find_funct_ptr tpge v = Some tf /\ transf_fundef f = OK tf.
+Lemma function_ptr_translated:
+  forall b f,
+  Genv.find_funct_ptr pge b = Some f ->
+  exists cunit tf, Genv.find_funct_ptr tpge b = Some tf
+                   /\ transf_fundef (ValueAnalysis.romem_for cunit) f = OK tf
+                   /\ linkorder cunit prog.
 Proof.
   intros.
-  exploit (Genv.find_funct_ptr_transf_partial TRANSL); eauto.
+  exploit (Genv.find_funct_ptr_match TRANSL); eauto.
 Qed.
 
-Lemma function_sig_translated f tf: transf_fundef f = OK tf -> funsig tf = funsig f.
+Lemma function_sig_translated ro f tf: transf_fundef ro f = OK tf -> funsig tf = funsig f.
 Proof.
   intros H; apply transf_fundef_correct in H; destruct H; simpl; eauto.
   symmetry; erewrite preserv_fnsig; eauto.
@@ -141,7 +141,7 @@ Theorem transf_initial_states:
   exists s2, initial_state tprog s2 /\ match_states pge s1 s2.
 Proof.
   intros. inv H.
-  exploit function_ptr_preserved; eauto. intros (tf & FIND &  TRANSF).
+  exploit function_ptr_translated; eauto. intros (cu & tf & FIND &  TRANSF & LINK).
   eexists. split.
   - econstructor; eauto.
     + intros; apply (Genv.init_mem_match TRANSL); eauto.
@@ -184,17 +184,18 @@ Qed.
 
 Lemma sfind_function_ctx_preserved ros fd:
   sfind_function (bcctx1 ctx) ros = Some fd ->
-  exists tf,
+  exists (cu : program) tf,
     sfind_function (bcctx2 ctx) ros = Some tf
-    /\ transf_fundef fd = OK tf.
+    /\ transf_fundef (ValueAnalysis.romem_for cu) fd = OK tf.
 Proof.
   unfold sfind_function. destruct ros; simpl.
   - rewrite eval_sval_preserved.
     repeat autodestruct. intros.
-    exploit functions_preserved; eauto.
-    intros (tf & _ & TF & TPGE & _). intuition eauto.
+    exploit functions_translated; eauto.
+    intros (tf & cu & TF & TPGE & _). intuition eauto.
   - rewrite symbols_preserved. repeat autodestruct. intros.
-    exploit function_ptr_preserved; eauto.
+    exploit function_ptr_translated; eauto.
+    intros (tf & cu & TF & TPGE & _). intuition eauto.
 Qed.
 Local Hint Constructors sem_sfval: core.
 Local Hint Resolve eqlive_reg_update eqlive_reg_monotonic list_nth_z_in: core.
@@ -357,7 +358,7 @@ Proof.
       exploit (tr_sis_correct sisE (csi_remove res (fn_gm f2 pc)) (bcctx1 ctx)); eauto.
       intros (SEM & MATCH).
       exploit sfind_function_ctx_preserved; eauto.
-      intros (tf & SF & TF). eexists; split.
+      intros (cu & tf & SF & TF). eexists; split.
       * eapply sem_Sfinal with (rs:=(eval_subst_si (bcctx1 ctx) sisE (csi_remove res (fn_gm f2 pc)))); simpl; eauto.
         -- eapply sem_sistate_preserved; eauto.
         -- unfold build_frame; intros r0; simpl; autodestruct.
@@ -366,7 +367,7 @@ Proof.
            2: { simpl; intro GRO; erewrite GRO in GIR; intuition auto. }
            auto.
         -- econstructor; eauto.
-           apply function_sig_translated; auto.
+           apply function_sig_translated with (ro := ValueAnalysis.romem_for cu); auto.
            simpl; rewrite <- list_sval_eval_preserved; eauto.
       * apply transf_fundef_correct in TF; simpl.
         do 3 (econstructor; eauto).
@@ -376,12 +377,12 @@ Proof.
       exploit (tr_sis_correct sisE si_empty (bcctx1 ctx)); eauto.
       intros (SEM & MATCH).
       exploit sfind_function_ctx_preserved; eauto.
-      intros (tf & SF & TF). eexists; split.
+      intros (cu & tf & SF & TF). eexists; split.
       * eapply sem_Sfinal with (rs:=(eval_subst_si (bcctx1 ctx) sisE si_empty)); simpl; eauto.
         -- eapply sem_sistate_preserved; eauto.
         -- contradiction.
         -- econstructor; eauto.
-           { apply function_sig_translated; auto. }
+           { apply function_sig_translated with (ro := ValueAnalysis.romem_for cu); auto. }
            { simpl; erewrite <- preserv_fnstacksize; eauto. }
            { simpl; rewrite <- list_sval_eval_preserved; eauto. }
       * apply transf_fundef_correct in TF.

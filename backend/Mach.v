@@ -30,6 +30,7 @@ Require Import Locations.
 Require Import Conventions.
 Require Stacklayout.
 Require PAC.
+Require Machregs.
 
 (** * Abstract syntax *)
 
@@ -457,7 +458,10 @@ Definition semantics (rao: function -> code -> ptrofs -> Prop) (p: program) :=
 
 Definition is_leaf_function (f: function) : bool :=
   List.forallb
-    (fun i => match i with Mcall _ _ => false | _ => true end)
+    (fun i => match i with
+              | Mbuiltin a b c => negb (Machregs.builtin_destroys_ra a b c) 
+              | Mcall _ _ => false
+              | _ => true end)
     f.(fn_code).  
 
 (** Semantic characterization of leaf functions: 

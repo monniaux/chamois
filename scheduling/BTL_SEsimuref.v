@@ -2,9 +2,9 @@
     in order to introduce (and prove correct) a lower-level specification of the simulation test.
 *)
 
-Require Import Coqlib Maps.
-Require Import AST.
-Require Import Op.
+Require Import Coqlib Maps Floats.
+Require Import AST Integers Values Events Memory Globalenvs Smallstep.
+Require Import Op Registers.
 Require Import OptionMonad BTL_SEtheory.
 Import SvalNotations.
 

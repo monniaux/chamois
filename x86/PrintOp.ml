@@ -74,6 +74,7 @@ let print_addressing reg pp = function
 
 let print_operation reg pp = function
   | Omove, [r1] -> reg pp r1
+  | (Ocopy ty), [r1] -> fprintf pp "copy(%a, %s)" reg r1 (PrintAST.name_of_type ty)
   | Ointconst n, [] -> fprintf pp "%ld" (camlint_of_coqint n)
   | Olongconst n, [] -> fprintf pp "%LdL" (camlint64_of_coqint n)
   | Ofloatconst n, [] -> fprintf pp "%.15F" (camlfloat_of_coqfloat n)

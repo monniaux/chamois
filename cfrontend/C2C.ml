@@ -184,8 +184,6 @@ let builtins_generic = {
   builtin_functions =
     ais_annot_functions @
     [
-    "__builtin_expect",
-    (TInt(ILong, []), [TInt(ILong, []); TInt(ILong, [])], false);
     (* Integer arithmetic *)
     "__builtin_bswap64",
     (TInt(IULongLong, []), [TInt(IULongLong, [])], false);
@@ -267,6 +265,21 @@ let builtins_generic = {
         (TVoid [],
           [TPtr(TVoid [], [])],
           false);
+  (* Security features: force copy of information *)
+    "__builtin_copy_int",
+        (TInt(IInt, []), [TInt(IInt, [])], false);
+    "__builtin_copy_uint",
+        (TInt(IUInt, []), [TInt(IUInt, [])], false);
+    "__builtin_copy_long",
+        (TInt(ILong, []), [TInt(ILong, [])], false);
+    "__builtin_copy_ulong",
+        (TInt(IULong, []), [TInt(IULong, [])], false);
+    "__builtin_copy_llong",
+        (TInt(ILongLong, []), [TInt(ILongLong, [])], false);
+    "__builtin_copy_ulllong",
+        (TInt(IULongLong, []), [TInt(IULongLong, [])], false);
+    "__builtin_copy_ptr",
+        (TPtr(TVoid([]), []), [TPtr(TVoid([]), [])], false);
   (* Optimization hints *)
     "__builtin_unreachable",
         (TVoid [], [], false);

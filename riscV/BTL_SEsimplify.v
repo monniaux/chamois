@@ -706,6 +706,8 @@ Local Open Scope option_monad_scope.
 
 (** Target branches expansions using "fake" values *)
 
+(** Target branches expansions using "fake" values *)
+
 Definition target_cbranch_expanse (prev: ristate) (cond: condition) (args: list reg) : option (condition * list_sval) :=
   match cond, args with
   | (Ccomp c), (a1 :: a2 :: nil) =>

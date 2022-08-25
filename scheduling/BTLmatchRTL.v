@@ -3,7 +3,7 @@
 *)
 
 Require Import Coqlib Maps.
-Require Import AST.
+Require Import AST Integers Values Events Memory Globalenvs Smallstep.
 Require Import Duplicate RTL Op OptionMonad.
 Require Export BTL.
 

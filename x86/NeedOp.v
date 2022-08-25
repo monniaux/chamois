@@ -55,6 +55,7 @@ Definition needs_of_addressing (addr: addressing) (nv: nval): list nval :=
 Definition needs_of_operation (op: operation) (nv: nval): list nval :=
   match op with
   | Omove => op1 nv
+  | Ocopy _ => op1 (default nv)
   | Ointconst n => nil
   | Olongconst n => nil
   | Ofloatconst n => nil

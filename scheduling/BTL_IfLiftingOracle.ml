@@ -10,12 +10,34 @@ open DebugPrint
 open Maps
 open Registers
 open BTL_BlockOptimizeraux
+open Printf
 
 module IM = Map.Make(Int)
 
-let schedule_get_positions seqa btl ibf live_regs_entry typing ifliftopt =
+let stat_nb_if_lift = ref 0
+let stat_nb_compense = ref 0
+let stat_nb_makespan_gain = ref 0
+
+let save_stats = false
+
+let fprint_stats_header oc () =
+  fprintf oc "nb_compense, nb_if_lift, nb_makespan_gain\n"
+
+let fprint_stats oc () =
+  fprintf oc "%d, %d, %d\n" !stat_nb_compense !stat_nb_if_lift !stat_nb_makespan_gain
+
+let write_stats () =
+  let oc =
+    open_out_gen
+      [ Open_append; Open_creat; Open_text ]
+      0o666 "/tmp/iflift_stats.csv"
+  in
+  fprint_stats oc ();
+  close_out oc
+
+let schedule_get_positions seqa btl ibf live_regs_entry typing va_start ifliftopt =
   let refcount = reference_counting seqa ibf.binfo.s_output_regs typing in
-  schedule_sequence seqa btl live_regs_entry typing refcount ifliftopt
+  schedule_sequence seqa btl live_regs_entry typing va_start refcount ifliftopt
 
 let compute_compense_makespan bseq =
   let opweights = OpWeights.get_opweights () in
@@ -28,7 +50,7 @@ let compute_compense_makespan bseq =
       | Bstore (_, _, _, _, _) -> 0
       | _ -> 0)) 0 bseq
 
-let if_lift n ibf btl typing ren_map =
+let if_lift n ibf btl typing va_start ren_map =
   if not !Clflags.option_if_lift || not !Clflags.option_fprepass then btl else
   (* scheduling for two policies:
    * - one reference schedule (Compare), the schedule is constrained with register
@@ -75,8 +97,8 @@ let if_lift n ibf btl typing ren_map =
   let seqa_nc = Array.map (fun inst -> (inst, get_liveins inst)) bseq_nc in
   let live_regs_entry_nc = get_live_regs_entry seqa_nc ibf_nc btl in
 
-  let sched_iflifted = schedule_get_positions seqa_nc btl ibf_nc live_regs_entry_nc typing move_pol in
-  let sched_ref = schedule_get_positions seqa btl ibf live_regs_entry typing Default in
+  let sched_iflifted = schedule_get_positions seqa_nc btl ibf_nc live_regs_entry_nc typing va_start move_pol in
+  let sched_ref = schedule_get_positions seqa btl ibf live_regs_entry typing va_start Default in
 
   let btl' = match sched_ref, sched_iflifted with
   | Some (pr, sr), Some (pi, si) ->
@@ -216,7 +238,7 @@ let if_lift n ibf btl typing ren_map =
               reference_counting seqa ibf.binfo.s_output_regs typing
             in
             match
-              schedule_sequence seqa btl live_regs_entry typing refcount Default
+              schedule_sequence seqa btl live_regs_entry typing va_start refcount Default
             with
             | Some (positions, _) ->
                 apply_schedule bseq olast positions
@@ -227,9 +249,13 @@ let if_lift n ibf btl typing ren_map =
       ) !illegal_moves IM.empty in
 
       (*debug_flag := true;*)
-      if (IM.cardinal compense_blocks > 0) then
+      let nb_compense = IM.cardinal compense_blocks in
+      if (nb_compense > 0) then
       (debug "default schedule makespan: %d\n" sr;
-      debug " iflift schedule makespan: %d\n" si);
+       debug " iflift schedule makespan: %d\n" si;
+       stat_nb_compense := !stat_nb_compense + nb_compense;
+       stat_nb_if_lift := !stat_nb_if_lift + 1;
+       stat_nb_makespan_gain := !stat_nb_makespan_gain + (sr - si));
       (*debug_flag := false;*)
 
       let rec insert_last add code =

@@ -41,6 +41,8 @@ Require Asmaux.
 Require CSE3.
 Require CSE3analysis.
 
+Require BTL_ValueAnalysis.
+
 (* Standard lib *)
 Require Import ExtrOcamlBasic.
 Require Import ExtrOcamlString.
@@ -154,6 +156,8 @@ Extract Constant Compopts.optim_addx =>
   "fun _ -> !Clflags.option_faddx".
 Extract Constant Compopts.optim_madd =>
   "fun _ -> !Clflags.option_fmadd".
+Extract Constant Compopts.optim_leaf =>
+  "fun _ -> !Clflags.option_fleaf".
 Extract Constant Compopts.optim_coalesce_mem =>
   "fun _ -> !Clflags.option_fcoalesce_mem".
 Extract Constant Compopts.optim_forward_moves =>
@@ -261,3 +265,7 @@ Separate Extraction
    Parser.translation_unit_file
    Compopts.optim_postpass
    Archi.has_notrap_loads
+   BTL_Invariants.list_sval
+   BTL_ValueAnalysis.analyze
+   ValueDomain.vdisjoint
+   

@@ -215,6 +215,8 @@ Processing options:
   -fprepass      Perform prepass scheduling (only on some architectures) [on]
   -fprepass= <optim> Perform postpass scheduling with the specified optimization [regpres]
                    (<optim>=list: list scheduling, <optim>=revlist: reverse list scheduling, <optim>=regpres: list scheduling aware of register pressure, <optim>=regpres_bis: variant of regpres, <optim>=zigzag: zigzag scheduling, <optim>=ilp: ILP, <optim>=greedy: just packing bundles)
+  -fprepass-alias-rel   Use alias analysis for relative addressing during prepass scheduling [OFF; currently needs disabling of checks, see DISABLING in scheduling/BTL_SEimpl_check.v]
+ -fprepass-alias-abs   Use alias analysis for abstract absolute classes of addresses during prepass scheduling [OFF; currently needs disabling of checks, see DISABLING in scheduling/BTL_SEimpl_check.v]
   -regpres-threshold n   With `-fprepass= regpres`, set threshold value for number of free registers before trying to decrease register pressure
   -fregpres-wait-window  When register pressure is high, use a 5-cycle waiting window instead of scheduling short paths first (default no)
   -fpostpass     Perform postpass scheduling (only for K1 architecture) [on] 
@@ -241,6 +243,7 @@ Processing options:
   -fif-conversion Perform if-conversion (generation of conditional moves) [on]
 Code generation options: (use -fno-<opt> to turn off -f<opt>)
   -ffpu          Use FP registers for some integer operations [on]
+  -fleaf         Optimize leaf functions [on]
   -fsmall-data <n>  Set maximal size <n> for allocation in small data area
   -fsmall-const <n>  Set maximal size <n> for allocation in small constant area
   -falign-functions <n>  Set alignment (in bytes) of function entry points
@@ -445,6 +448,9 @@ let cmdline_actions =
   @ [ Exact "-flct_tlimit", Integer (fun n -> option_flct_tlimit := n) ]
   @ [ Exact "-flct_nlimit", Integer (fun n -> option_flct_nlimit := n) ]
   @ f_opt "prepass" option_fprepass
+  @ f_opt "prepass-alias-rel" option_fprepass_alias_rel
+  @ f_opt "prepass-alias-abs" option_fprepass_alias_abs
+  @ f_opt "prepass-alias-trivial" option_fprepass_alias_trivial
   @ f_opt "regpres-wait-window" option_regpres_wait_window
   @ f_opt "postpass" option_fpostpass
   @ [ Exact "-ftailduplicate", Integer (fun n -> option_ftailduplicate := n) ]
@@ -460,8 +466,8 @@ let cmdline_actions =
   @ f_opt "globaladdrtmp" option_fglobaladdrtmp
   @ f_opt "globaladdroffset" option_fglobaladdroffset
   @ f_opt "xsaddr" option_fxsaddr
-  @ f_str "div-i32" option_div_i32 "stsud"
-  @ f_str "div-i64" option_div_i64 "stsud"
+  @ f_str "div-i32" option_div_i32 "inline-fp"
+  @ f_str "div-i64" option_div_i64 "inline-fp"
   @ f_opt "addx" option_faddx
   @ f_opt "madd" option_fmadd
   @ f_opt "nontrap-loads" option_fnontrap_loads
@@ -486,6 +492,7 @@ let cmdline_actions =
       String (fun x -> option_branch_delta:=Float.of_string x) ]
   @ f_opt "fpu" option_ffpu
   @ f_opt "sse" option_ffpu (* backward compatibility *)
+  @ f_opt "leaf" option_fleaf
   @ f_opt "branch-target-protection" option_branch_target_protection
   @ f_opt "retaddr-pac" option_retaddr_pac
   @ f_opt "aarch64-has-pac" option_aarch64_has_pac

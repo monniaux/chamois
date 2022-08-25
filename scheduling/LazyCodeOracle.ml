@@ -738,7 +738,8 @@ let compute_lcm_targets_trap btl entry blk2id card cand =
               let si = p2i s in
               llog 2 "reachable_from %b %d\n" isfst si;
               let seen = OrdIS.mem si !visited in
-              if (not isfst) && s = ptarget then true
+              if isfst && s = ptarget then false
+              else if s = ptarget then true
               else if seen then reachable_from false l
               else (
                 visited := OrdIS.add si !visited;
@@ -769,6 +770,7 @@ let compute_lcm_targets_trap btl entry blk2id card cand =
       List.iter (fun s -> visit_code_fwd s) ibf.binfo.successors)
   in
   visit_code_fwd entry;
+  OrdIS.iter (fun i -> llog 1 "%d " i) !pot_replace;
   llog 2 "will compute ir_points...\n";
   OrdIS.iter
     (fun pot_rep ->
@@ -787,11 +789,10 @@ let compute_lcm_targets_trap btl entry blk2id card cand =
         ir_points)
     !pot_replace;
   if
-    false
-    && Bitv.all_zeros
-         (Bitv.bw_and
-            (Bitv.bw_not (Bitv.bw_or ninsert_bv xinsert_bv))
-            (Bitv.bw_or nreplace_bv xreplace_bv))
+    Bitv.all_zeros
+      (Bitv.bw_and
+         (Bitv.bw_not (Bitv.bw_or n_insert_bv x_insert_bv))
+         (Bitv.bw_or n_replace_bv x_replace_bv))
   then
     let false_bv = Bitv.create card false in
     set_lcm_targets cand false_bv false_bv false_bv false_bv
@@ -1218,9 +1219,9 @@ let lazy_code_oracle btl entry =
 
   let open DebugPrint in
   debug_flag := true;
-  if btl != btl_dce then (
+  if btl != btl_dce || true then (
     print_predicates wl blk2id;
-    debug "entry is %d\n" (p2i entry);
+    llog 2 "entry is %d\n" (p2i entry);
     llog 2 "btl orig code\n";
     print_btl_code stderr btl;
     llog 2 "trans code (lazy_optim + simple dce)\n";

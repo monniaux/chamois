@@ -17,6 +17,7 @@ Require Import Integers Floats AST Linking.
 Require Import Values Memory Events Globalenvs Smallstep.
 Require Import Op Locations Mach Conventions Asm.
 Require Import Asmgen Asmgenproof0 Asmgenproof1.
+Require Compopts.
 
 Definition match_prog (p: Mach.program) (tp: Asm.program) :=
   match_program (fun _ f tf => transf_fundef f = OK tf) eq p tp.
@@ -292,6 +293,7 @@ Proof.
 Opaque Int.eq.
   unfold transl_op; intros; destruct op; TailNoLabel.
 - destruct (preg_of r); try discriminate; destruct (preg_of m); inv H; TailNoLabel.
+- destruct (preg_of r); try discriminate; destruct (preg_of m); inv H; TailNoLabel.
 - destruct (Float.eq_dec n Float.zero); TailNoLabel.
 - destruct (Float32.eq_dec n Float32.zero); TailNoLabel.
 - destruct (Archi.pic_code tt && negb (Ptrofs.eq ofs Ptrofs.zero)).
@@ -373,7 +375,10 @@ Qed.
 Remark make_epilogue_label:
   forall f k, tail_nolabel k (make_epilogue f k).
 Proof.
-  unfold make_epilogue; intros. eapply tail_nolabel_trans. apply loadind_ptr_label. TailNoLabel.
+  unfold make_epilogue; intros.
+  destruct (Compopts.optim_leaf tt && is_leaf_function f).
+  - TailNoLabel.
+  - eapply tail_nolabel_trans. apply loadind_ptr_label. TailNoLabel.
 Qed.
 
 Lemma transl_instr_label:
@@ -508,7 +513,8 @@ Inductive match_states: Mach.state -> Asm.state -> Prop :=
         (MEXT: Mem.extends m m')
         (AT: transl_code_at_pc ge (rs PC) fb f c ep tf tc)
         (AG: agree ms sp rs)
-        (DXP: ep = true -> rs#X30 = parent_sp s),
+        (DXP: ep = true -> rs#X30 = parent_sp s)
+        (LEAF: Compopts.optim_leaf tt && is_leaf_function f = true -> rs#RA = parent_ra s),
       match_states (Mach.State s fb sp c ms m)
                    (Asm.State rs m')
   | match_states_call:
@@ -535,20 +541,24 @@ Lemma exec_straight_steps:
   Mem.extends m2 m2' ->
   Genv.find_funct_ptr ge fb = Some (Internal f) ->
   transl_code_at_pc ge (rs1 PC) fb f (i :: c) ep tf tc ->
+  forall (LEAF : Compopts.optim_leaf tt && is_leaf_function f = true -> rs1#RA = parent_ra s),
   (forall k c (TR: transl_instr f i ep k = OK c),
    exists rs2,
        exec_straight tge tf c rs1 m1' k rs2 m2'
     /\ agree ms2 sp rs2
-    /\ (it1_is_parent ep i = true -> rs2#X30 = parent_sp s)) ->
+    /\ (it1_is_parent ep i = true -> rs2#X30 = parent_sp s)
+    /\ rs2#RA = rs1#RA) ->
   exists st',
   plus step tge (State rs1 m1') E0 st' /\
   match_states (Mach.State s fb sp c ms2 m2) st'.
 Proof.
   intros. inversion H2. subst. monadInv H7.
-  exploit H3; eauto. intros [rs2 [A [B C]]].
+  exploit H3; eauto. intros [rs2 [A [B [C D]]]].
   exists (State rs2 m2'); split.
-  eapply exec_straight_exec; eauto.
-  econstructor; eauto. eapply exec_straight_at; eauto.
+  { eapply exec_straight_exec; eauto. }
+  econstructor; eauto.
+  { eapply exec_straight_at; eauto. }
+  rewrite D; exact LEAF.
 Qed.
 
 Lemma exec_straight_steps_goto:
@@ -559,17 +569,19 @@ Lemma exec_straight_steps_goto:
   Mach.find_label lbl f.(Mach.fn_code) = Some c' ->
   transl_code_at_pc ge (rs1 PC) fb f (i :: c) ep tf tc ->
   it1_is_parent ep i = false ->
+  forall (LEAF : (Compopts.optim_leaf tt && is_leaf_function f = true -> rs1#RA = parent_ra s)),
   (forall k c (TR: transl_instr f i ep k = OK c),
    exists jmp, exists k', exists rs2,
        exec_straight tge tf c rs1 m1' (jmp :: k') rs2 m2'
     /\ agree ms2 sp rs2
-    /\ exec_instr tge tf jmp rs2 m2' = goto_label tf lbl rs2 m2') ->
+    /\ exec_instr tge tf jmp rs2 m2' = goto_label tf lbl rs2 m2'
+    /\ rs2#RA = rs1#RA) ->
   exists st',
   plus step tge (State rs1 m1') E0 st' /\
   match_states (Mach.State s fb sp c' ms2 m2) st'.
 Proof.
   intros. inversion H3. subst. monadInv H9.
-  exploit H5; eauto. intros [jmp [k' [rs2 [A [B C]]]]].
+  exploit H5; eauto. intros [jmp [k' [rs2 [A [B [C D]]]]]].
   generalize (functions_transl _ _ _ H7 H8); intro FN.
   generalize (transf_function_no_overflow _ _ H8); intro NOOV.
   exploit exec_straight_steps_2; eauto.
@@ -586,6 +598,8 @@ Proof.
   econstructor; eauto.
   apply agree_exten with rs2; auto with asmgen.
   congruence.
+  { rewrite OTH by congruence.
+    rewrite D. exact LEAF. }
 Qed.
 
 Lemma exec_straight_opt_steps_goto:
@@ -596,17 +610,19 @@ Lemma exec_straight_opt_steps_goto:
   Mach.find_label lbl f.(Mach.fn_code) = Some c' ->
   transl_code_at_pc ge (rs1 PC) fb f (i :: c) ep tf tc ->
   it1_is_parent ep i = false ->
+  forall (LEAF : (Compopts.optim_leaf tt && is_leaf_function f = true -> rs1#RA = parent_ra s)),
   (forall k c (TR: transl_instr f i ep k = OK c),
    exists jmp, exists k', exists rs2,
        exec_straight_opt tge tf c rs1 m1' (jmp :: k') rs2 m2'
     /\ agree ms2 sp rs2
-    /\ exec_instr tge tf jmp rs2 m2' = goto_label tf lbl rs2 m2') ->
+    /\ exec_instr tge tf jmp rs2 m2' = goto_label tf lbl rs2 m2'
+    /\ rs2#RA = rs1#RA) ->
   exists st',
   plus step tge (State rs1 m1') E0 st' /\
   match_states (Mach.State s fb sp c' ms2 m2) st'.
 Proof.
   intros. inversion H3. subst. monadInv H9.
-  exploit H5; eauto. intros [jmp [k' [rs2 [A [B C]]]]].
+  exploit H5; eauto. intros [jmp [k' [rs2 [A [B [C D]]]]]].
   generalize (functions_transl _ _ _ H7 H8); intro FN.
   generalize (transf_function_no_overflow _ _ H8); intro NOOV.
   inv A.
@@ -619,6 +635,7 @@ Proof.
   econstructor; eauto.
   apply agree_exten with rs2; auto with asmgen.
   congruence.
+  { rewrite OTH by congruence. exact LEAF. }
 - exploit exec_straight_steps_2; eauto.
   intros [ofs' [PC2 CT2]].
   exploit find_label_goto_label; eauto.
@@ -633,6 +650,8 @@ Proof.
   econstructor; eauto.
   apply agree_exten with rs2; auto with asmgen.
   congruence.
+  { rewrite OTH by congruence.
+    rewrite D. exact LEAF. }
 Qed.
 
 (** We need to show that, in the simulation diagram, we cannot
@@ -650,17 +669,81 @@ Definition measure (s: Mach.state) : nat :=
   | Mach.Returnstate _ _ _ => 1%nat
   end.
 
+Hint Resolve preg_of_not_X1 : asmgen.
+
 Remark preg_of_not_X30: forall r, negb (mreg_eq r R30) = true -> IR X30 <> preg_of r.
 Proof.
   intros. change (IR X30) with (preg_of R30). red; intros.
   exploit preg_of_injective; eauto. intros; subst r; discriminate.
 Qed.
 
+Lemma preg_notin_X1_cons:
+  forall (r : mreg) (l : list mreg),
+  preg_notin X1 l ->
+  preg_notin X1 (r :: l).
+Proof.
+  cbn. intros.
+  destruct l. apply preg_of_not_X1.
+  split. apply preg_of_not_X1. assumption.
+Qed.
+
+Lemma preg_notin_X1_destroyed_by_clobber:
+  forall clobbers,
+    preg_notin X1 (destroyed_by_clobber clobbers).
+Proof.
+  induction clobbers; cbn; trivial.
+  repeat (destruct string_dec; [apply preg_notin_X1_cons; assumption | idtac]).
+  exact IHclobbers.
+Qed.
+
+Lemma preg_notin_X1_destroyed_by_builtin:
+  forall ef,
+    preg_notin X1 (destroyed_by_builtin ef).
+Proof.
+  Local Transparent destroyed_by_builtin.
+  destruct ef; cbn; trivial.
+  { repeat destruct (_ || _); cbn; intuition congruence. }
+  { intuition congruence. }
+  apply preg_notin_X1_destroyed_by_clobber.
+Qed.
+  
 (** This is the simulation diagram.  We prove it by case analysis on the Mach transition. *)
 
+Lemma if_in_is_tail_remains:
+  forall { A : Type } (l1 : list A) l2 x
+         (IN : In x l1)
+         (TAIL: is_tail l1 l2),
+    (In x l2).
+Proof.
+  intros.
+  induction TAIL.
+  assumption.
+  cbn.
+  auto.
+Qed.
+
+Lemma is_tail_builtin_not_leaf:
+  forall b ef args res f0
+         (TAIL : is_tail (Mbuiltin ef args res :: b) (Mach.fn_code f0)),
+    is_leaf_function f0 = false.
+Proof.
+  intros.
+  destruct is_leaf_function eqn:LEAF. 2: reflexivity.
+  unfold is_leaf_function, builtin_destroys_ra in LEAF.
+  rewrite forallb_forall in LEAF.
+  pose proof (LEAF (Mbuiltin ef args res)) as LEAFb.
+  cbn in LEAFb.
+  symmetry.
+  apply LEAFb.
+  eapply if_in_is_tail_remains; cycle 1.
+  eassumption.
+  constructor.
+  reflexivity.
+Qed.  
+                          
 Theorem step_simulation:
   forall S1 t S2, Mach.step return_address_offset ge S1 t S2 ->
-  forall S1' (MS: match_states S1 S1'),
+  forall S1' (MS: match_states S1 S1')  (WF: wf_state ge S1),
   (exists S2', plus step tge S1' t S2' /\ match_states S2 S2')
   \/ (measure S2 < measure S1 /\ t = E0 /\ match_states S2 S1')%nat.
 Proof.
@@ -669,8 +752,9 @@ Proof.
 - (* Mlabel *)
   left; eapply exec_straight_steps; eauto; intros.
   monadInv TR. econstructor; split. apply exec_straight_one. simpl; eauto. auto.
-  split. apply agree_nextinstr; auto. simpl; congruence.
-
+  split. apply agree_nextinstr; auto.
+  split. simpl; congruence.
+  auto with asmgen.
 - (* Mgetstack *)
   unfold load_stack in H.
   exploit Mem.loadv_extends; eauto. intros [v' [A B]].
@@ -679,8 +763,8 @@ Proof.
   exploit loadind_correct; eauto with asmgen. intros [rs' [P [Q R]]].
   exists rs'; split. eauto.
   split. eapply agree_set_mreg; eauto with asmgen. congruence.
-  simpl; congruence.
-
+  split. simpl; congruence.
+  { rewrite R; auto with asmgen. }
 - (* Msetstack *)
   unfold store_stack in H.
   assert (Val.lessdef (rs src) (rs0 (preg_of src))). eapply preg_val; eauto.
@@ -708,9 +792,12 @@ Opaque loadind.
   instantiate (2 := rs0). rewrite DXP; eauto. congruence.
   intros [rs1 [P [Q R]]].
   exists rs1; split. eauto.
-  split. eapply agree_set_mreg. eapply agree_set_mreg; eauto. congruence. auto with asmgen.
-  simpl; intros. rewrite R; auto with asmgen.
-  apply preg_of_not_X30; auto.
+  split.
+  { eapply agree_set_mreg. eapply agree_set_mreg; eauto. congruence. auto with asmgen. }
+  split.
+  { simpl; intros. rewrite R; auto with asmgen.
+    apply preg_of_not_X30; auto. }
+  { rewrite R; auto with asmgen. }
 (* GPR11 does not contain parent *)
   rewrite chunk_of_Tptr in A. 
   exploit loadind_ptr_correct. eexact A. congruence. intros [rs1 [P [Q R]]].
@@ -722,24 +809,27 @@ Opaque loadind.
   rewrite Pregmap.gso; auto with asmgen.
   congruence.
   intros. unfold Pregmap.set. destruct (PregEq.eq r' X30). congruence. auto with asmgen.
-  simpl; intros. rewrite U; auto with asmgen.
-  apply preg_of_not_X30; auto.
-
+  split.
+  { simpl; intros. rewrite U; auto with asmgen.
+    apply preg_of_not_X30; auto. }
+  { rewrite U; auto with asmgen. }
 - (* Mop *)
   assert (eval_operation tge sp op (map rs args) m = Some v).
     rewrite <- H. apply eval_operation_preserved. exact symbols_preserved.
   exploit eval_operation_lessdef. eapply preg_vals; eauto. eauto. eexact H0.
   intros [v' [A B]]. rewrite (sp_val _ _ _ AG) in A.
   left; eapply exec_straight_steps; eauto; intros. simpl in TR.
-  exploit transl_op_correct; eauto. intros [rs2 [P [Q R]]].
+  exploit transl_op_correct; eauto. intros [rs2 [P [Q [R S]]]].
   exists rs2; split. eauto. split. auto.
   apply agree_set_undef_mreg with rs0; auto. 
   apply Val.lessdef_trans with v'; auto.
+  split; trivial.
+  {
   simpl; intros. destruct (andb_prop _ _ H1); clear H1.
   rewrite R; auto. apply preg_of_not_X30; auto.
 Local Transparent destroyed_by_op.
   destruct op; simpl; auto; congruence.
-
+  }
 - (* Mload *)
   assert (eval_addressing tge sp addr (map rs args) = Some a).
     rewrite <- H. apply eval_addressing_preserved. exact symbols_preserved.
@@ -751,8 +841,9 @@ Local Transparent destroyed_by_op.
   exists rs2; split. eauto.
   split. eapply agree_set_undef_mreg; eauto. congruence.
   intros; auto with asmgen.
-  simpl; congruence.
-
+  split.
+  { simpl; congruence. }
+  apply R; auto with asmgen.
 - (* Mload notrap *) (* isn't there a nicer way? *)
   inv AT. simpl in *. unfold bind in *. destruct (transl_code _ _ _) in *; discriminate.
 
@@ -770,7 +861,9 @@ Local Transparent destroyed_by_op.
   intros. simpl in TR. exploit transl_store_correct; eauto. intros [rs2 [P Q]].
   exists rs2; split. eauto.
   split. eapply agree_undef_regs; eauto with asmgen.
-  simpl; congruence.
+  split.
+  { simpl; congruence. }
+  apply Q; auto with asmgen.
 
 - (* Mcall *)
   assert (f0 = f) by congruence.  subst f0.
@@ -824,7 +917,9 @@ Local Transparent destroyed_by_op.
     revert H; predSpec Ptrofs.eq Ptrofs.eq_spec i Ptrofs.zero; intros; congruence.
   assert (rs0 x0 = Vptr f' Ptrofs.zero).
     exploit ireg_val; eauto. rewrite H7; intros LD; inv LD; auto.
-  exploit make_epilogue_correct; eauto. intros (rs1 & m1 & U & V & W & X & Y & Z). 
+  exploit make_epilogue_correct; eauto.
+  { destruct (Compopts.optim_leaf tt && is_leaf_function f); auto. }  
+  intros (rs1 & m1 & U & V & W & X & Y & Z). 
   exploit exec_straight_steps_2; eauto using functions_transl.                      
   intros (ofs' & P & Q).
   left; econstructor; split.
@@ -838,7 +933,9 @@ Local Transparent destroyed_by_op.
   apply agree_set_other; auto with asmgen.
   Simpl. rewrite Z by (rewrite <- (ireg_of_eq _ _ EQ1); eauto with asmgen). assumption. 
 + (* Direct call *)
-  exploit make_epilogue_correct; eauto. intros (rs1 & m1 & U & V & W & X & Y & Z). 
+  exploit make_epilogue_correct; eauto.
+  { destruct (Compopts.optim_leaf tt && is_leaf_function f); auto. }  
+  intros (rs1 & m1 & U & V & W & X & Y & Z). 
   exploit exec_straight_steps_2; eauto using functions_transl.                      
   intros (ofs' & P & Q).
   left; econstructor; split.
@@ -855,6 +952,12 @@ Local Transparent destroyed_by_op.
 
 - (* Mbuiltin *)
   inv AT. monadInv H4.
+  assert (is_leaf_function f0 = false) as NOT_LEAF.
+  { inv WF.
+    eapply is_tail_builtin_not_leaf.
+    replace f1 with f0 in * by congruence.
+    eassumption.
+  }
   exploit functions_transl; eauto. intro FN.
   generalize (transf_function_no_overflow _ _ H3); intro NOOV.
   exploit builtin_args_match; eauto. intros [vargs' [P Q]].
@@ -868,6 +971,7 @@ Local Transparent destroyed_by_op.
   eapply external_call_symbols_preserved; eauto. apply senv_preserved.
   eauto.
   econstructor; eauto.
+  {
   instantiate (2 := tf); instantiate (1 := x).
   unfold nextinstr. rewrite Pregmap.gss.
   rewrite set_res_other. rewrite undef_regs_other_2.
@@ -876,11 +980,16 @@ Local Transparent destroyed_by_op.
   eapply code_tail_next_int; eauto.
   rewrite preg_notin_charact. intros. auto with asmgen.
   auto with asmgen.
-  apply agree_nextinstr. eapply agree_set_res; auto.
-  eapply agree_undef_regs; eauto. intros. rewrite undef_regs_other_2; auto.
-  rewrite ! Pregmap.gso; auto with asmgen.
+  }
+  { apply agree_nextinstr. eapply agree_set_res; auto.
+    eapply agree_undef_regs; eauto. intros. rewrite undef_regs_other_2; auto.
+    rewrite Pregmap.gso; auto with asmgen.
+    rewrite Pregmap.gso; auto with asmgen. }
+  { congruence. }
+  intro LEAF0.
+  rewrite andb_true_iff in LEAF0.
+  destruct LEAF0.
   congruence.
-
 - (* Mgoto *)
   assert (f0 = f) by congruence. subst f0.
   inv AT. monadInv H4.
@@ -891,9 +1000,9 @@ Local Transparent destroyed_by_op.
   eapply find_instr_tail; eauto.
   simpl; eauto.
   econstructor; eauto.
-  eapply agree_exten; eauto with asmgen.
-  congruence.
-
+  { eapply agree_exten; eauto with asmgen. }
+  { congruence. }
+  rewrite INV by congruence. exact LEAF.
 - (* Mcond true *)
   assert (f0 = f) by congruence. subst f0.
   exploit eval_condition_lessdef. eapply preg_vals; eauto. eauto. eauto. intros EC.
@@ -902,9 +1011,11 @@ Local Transparent destroyed_by_op.
   exploit transl_cbranch_correct_true; eauto. intros (rs' & jmp & A & B & C).
   exists jmp; exists k; exists rs'.
   split. eexact A. 
-  split. apply agree_exten with rs0; auto with asmgen.
-  exact B. 
-
+  split.
+  { apply agree_exten with rs0; auto with asmgen. }
+  split.
+  { exact B. }
+  apply C; congruence.
 - (* Mcond false *)
   exploit eval_condition_lessdef. eapply preg_vals; eauto. eauto. eauto. intros EC.
   left; eapply exec_straight_steps; eauto. intros. simpl in TR.
@@ -912,8 +1023,11 @@ Local Transparent destroyed_by_op.
   exists rs'.
   split. eexact A.
   split. apply agree_exten with rs0; auto with asmgen.
-  simpl. congruence.
-
+  simpl.
+  split.
+  { congruence. }
+  apply B; congruence.
+  
 - (* Mjumptable *)
   assert (f0 = f) by congruence. subst f0.
   inv AT. monadInv H6.
@@ -930,16 +1044,22 @@ Local Transparent destroyed_by_op.
   eapply find_instr_tail; eauto.
   simpl. rewrite <- H9. unfold Mach.label in H0; unfold label; rewrite H0. eexact A.
   econstructor; eauto.
-  eapply agree_undef_regs; eauto.
-  simpl. intros. rewrite C; auto with asmgen. Simpl.
-  congruence.
-
+  { eapply agree_undef_regs; eauto. 
+  simpl. intros. rewrite C; auto with asmgen. Simpl. }
+  { congruence. }
+  rewrite C by congruence.
+  rewrite Pregmap.gso by congruence.
+  rewrite Pregmap.gso by congruence.
+  exact LEAF.
+  
 - (* Mreturn *)
   assert (f0 = f) by congruence. subst f0.
   inversion AT; subst. simpl in H6; monadInv H6.
   assert (NOOV: list_length_z tf.(fn_code) <= Ptrofs.max_unsigned).
     eapply transf_function_no_overflow; eauto.
-  exploit make_epilogue_correct; eauto. intros (rs1 & m1 & U & V & W & X & Y & Z).
+  exploit make_epilogue_correct; eauto.
+  { destruct (Compopts.optim_leaf tt && is_leaf_function f); auto. }  
+  intros (rs1 & m1 & U & V & W & X & Y & Z).
   exploit exec_straight_steps_2; eauto using functions_transl.                      
   intros (ofs' & P & Q).
   left; econstructor; split.
@@ -999,8 +1119,8 @@ Local Transparent destroyed_by_op.
 Local Transparent destroyed_at_function_entry.
   simpl; intros; Simpl.
   unfold sp; congruence.
-  intros. rewrite V by auto with asmgen. reflexivity.
-
+  { intros. rewrite V by auto with asmgen. reflexivity. }
+  intros. rewrite V by auto with asmgen. unfold rs2; Simpl.
 - (* external function *)
   exploit functions_translated; eauto.
   intros [tf [A B]]. simpl in B. inv B.
@@ -1020,6 +1140,11 @@ Local Transparent destroyed_at_function_entry.
   right. split. lia. split. auto.
   rewrite <- ATPC in H5.
   econstructor; eauto. congruence.
+  inv WF.
+  inv STACK.
+  inv H1.
+  rewrite andb_true_iff; intros [Z1 Z2].
+  congruence.
 Qed.
 
 Lemma transf_initial_states:
@@ -1055,11 +1180,15 @@ Qed.
 Theorem transf_program_correct:
   forward_simulation (Mach.semantics return_address_offset prog) (Asm.semantics tprog).
 Proof.
-  eapply forward_simulation_star with (measure := measure).
-  apply senv_preserved.
-  eexact transf_initial_states.
-  eexact transf_final_states.
-  exact step_simulation.
+  eapply forward_simulation_star with (measure := measure) (match_states := fun S1 S2 => match_states S1 S2 /\ wf_state ge S1).
+  - apply senv_preserved.
+  - simpl; intros. exploit transf_initial_states; eauto. intros (s2 & A & B).
+    exists s2; intuition auto. apply wf_initial; auto. 
+- simpl; intros. destruct H as [MS WF]. eapply transf_final_states; eauto.
+- simpl; intros. destruct H0 as [MS WF]. 
+  exploit step_simulation; eauto. intros [ (s2' & A & B) | (A & B & C) ].
++ left; exists s2'; intuition auto. eapply wf_step; eauto. 
++ right; intuition auto. eapply wf_step; eauto.
 Qed.
 
 End PRESERVATION.

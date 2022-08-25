@@ -64,6 +64,16 @@ Definition eval_static_condition (cond: condition) (vl: list aval): abool :=
   | _, _ => Bnone
   end.
 
+Definition filter_static_condition (cond: condition) (vl: list aval): list aval :=
+  match cond, vl with
+  | (Ccomp Ceq | Ccompu Ceq), v1 :: v2 :: nil =>
+      let v := vglb v1 v2 in
+      v :: v :: nil
+  | (Ccompimm Ceq n | Ccompuimm Ceq n), v1 :: nil =>
+      (vglb v1 (I n))::nil
+  | _, _ => vl
+  end.
+
 Definition eval_static_addressing (addr: addressing) (vl: list aval): aval :=
   match addr, vl with
   | Aindexed n, v1 :: nil => addl v1 (L n)
@@ -78,6 +88,7 @@ Definition eval_static_addressing (addr: addressing) (vl: list aval): aval :=
 Definition eval_static_operation (op: operation) (vl: list aval): aval :=
   match op, vl with
   | Omove, v1::nil => v1
+  | Ocopy ty, v1::nil => copy ty v1
   | Ointconst n, nil => I n
   | Olongconst n, nil => L n
   | Ofloatconst n, nil => if propagate_float_constants tt then F n else ntop
@@ -222,7 +233,8 @@ Definition eval_static_operation (op: operation) (vl: list aval): aval :=
 Section SOUNDNESS.
 
 Variable bc: block_classification.
-Variable ge: genv.
+Variable genF genV: Type.  
+Variable ge: Genv.t genF genV.
 Hypothesis GENV: genv_match bc ge.
 Variable sp: block.
 Hypothesis STACK: bc sp = BCstack.
@@ -276,6 +288,27 @@ Proof.
   destruct cond; auto with va.
 Qed.
 
+Theorem filter_static_condition_sound:
+  forall cond vargs m aargs
+         (MATCH : list_forall2 (vmatch bc) vargs aargs)
+         (COND : (eval_condition cond vargs m) = Some true),
+     (list_forall2 (vmatch bc) vargs (filter_static_condition cond aargs)).
+Proof.
+  intros.
+  destruct cond; cbn in *; try discriminate ; auto.
+  all: destruct c; cbn in *; try discriminate; auto.
+  all: destruct aargs as [ | a1 [ | a2 [ | ]]]; try discriminate;
+    destruct vargs as [ | v1 [ | v2 [ | ]]]; try discriminate;
+    repeat constructor; inv MATCH; try inv H4; auto.
+
+  1, 2,3,4: destruct v1; destruct v2; cbn in COND; try discriminate;
+    inv COND; apply Int.same_if_eq in H0;
+  subst i0; apply vmatch_glb; assumption.
+  1, 2: destruct v1; cbn in COND; try discriminate;
+    inv COND; apply Int.same_if_eq in H0;
+  subst; apply vmatch_glb; auto; constructor.
+Qed.
+
 Lemma symbol_address_sound:
   forall id ofs,
   vmatch bc (Genv.symbol_address ge id ofs) (Ptr (Gl id ofs)).
@@ -312,7 +345,7 @@ Theorem eval_static_operation_sound:
   vmatch bc vres (eval_static_operation op aargs).
 Proof.
   unfold eval_operation, eval_static_operation; intros;
-  destruct op; InvHyps; eauto with va.
+    destruct op; InvHyps; eauto with va.
   destruct (propagate_float_constants tt); constructor.
   destruct (propagate_float_constants tt); constructor.
   rewrite Ptrofs.add_zero_l; eauto with va.
@@ -322,3 +355,5 @@ Qed.
 
 End SOUNDNESS.
 
+Arguments eval_static_operation_sound (bc) {genF genV}.
+Arguments eval_static_addressing_sound (bc) {genF genV}.
