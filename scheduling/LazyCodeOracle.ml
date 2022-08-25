@@ -791,8 +791,8 @@ let compute_lcm_targets_trap btl entry blk2id card cand =
   if
     Bitv.all_zeros
       (Bitv.bw_and
-         (Bitv.bw_not (Bitv.bw_or n_insert_bv x_insert_bv))
-         (Bitv.bw_or n_replace_bv x_replace_bv))
+         (Bitv.bw_not (Bitv.bw_or ninsert_bv xinsert_bv))
+         (Bitv.bw_or nreplace_bv xreplace_bv))
   then
     let false_bv = Bitv.create card false in
     set_lcm_targets cand false_bv false_bv false_bv false_bv
