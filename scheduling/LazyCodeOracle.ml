@@ -40,6 +40,8 @@ let is_sr_candidate_op op args =
   if !is_SR then
     match (op, args) with
     | Omul, [ a1; a2 ] -> None (* TODO *)
+    (*| Oshllimm l, [ a1 ] ->*)
+        (*let is_c1 = is_constant_reg a1 in Some [ (a1, is_c1) ]*)
     | Omull, [ a1; a2 ] ->
         let is_c1 = is_constant_reg a1 and is_c2 = is_constant_reg a2 in
         if is_c1 || is_c2 then Some [ (a1, is_c1); (a2, is_c2) ] else None
