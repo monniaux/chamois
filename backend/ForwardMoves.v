@@ -247,10 +247,7 @@ Definition kill (dst : reg) (rel : RELATION.t) :=
                 (PTree.remove dst rel).
 
 Definition move (src dst : reg) (rel : RELATION.t) :=
-  PTree.set dst (match PTree.get src rel with
-                 | Some src' => src'
-                 | None => src
-                 end) (kill dst rel).
+  PTree.set dst src (kill dst rel).
 
 Fixpoint kill_builtin_res (res : builtin_res reg) (rel : RELATION.t) :=
   match res with

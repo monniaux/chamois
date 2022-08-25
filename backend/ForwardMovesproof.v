@@ -273,14 +273,13 @@ Proof.
     pose proof (SEM src) as SEMsrc.
     destruct (mpc ! src) as [mpcsrc | ] in *.
     {
-      destruct (Pos.eq_dec x mpcsrc).
+      destruct (Pos.eq_dec x src).
       {
-        subst mpcsrc.
-        rewrite Regmap.gss.
-        reflexivity.
+        subst.
+        rewrite Regmap.gss; auto.
       }
       rewrite Regmap.gso by congruence.
-      assumption.
+      reflexivity.
     }
     destruct (Pos.eq_dec x src).
     {
