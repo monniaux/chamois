@@ -11,7 +11,7 @@ fi
 if ! gcc source.c -o source.gcc.amd64 ;
 then exit 5;
 fi
-if ! valgrind ./source.gcc.amd64 ;
+if ! valgrind --error-exitcode=42 ./source.gcc.amd64 ;
 then exit 6 ;
 fi
 
