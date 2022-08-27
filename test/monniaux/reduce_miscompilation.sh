@@ -1,4 +1,4 @@
-if ! aarch64-linux-gnu-gcc -fsanitize=address -fsanitize=undefined -Wall -Werror=format -Werror=implicit -Werror=uninitialized -Werror=return-type -Werror=main -Werror=missing-prototypes -Werror=int-conversion -I . source.c -o source.gcc-sanitized.aarch64 2> source.gcc-sanitized.err ;
+if ! aarch64-linux-gnu-gcc -fno-sanitize-recover -fsanitize=address -fsanitize=undefined -Wall -Werror=format -Werror=implicit -Werror=uninitialized -Werror=return-type -Werror=main -Werror=missing-prototypes -Werror=int-conversion -I . source.c -o source.gcc-sanitized.aarch64 2> source.gcc-sanitized.err ;
 then exit 1;
 fi
 if ! ASAN_OPTIONS='detect_leaks=0' qemu-aarch64 -L /usr/aarch64-linux-gnu ./source.gcc-sanitized.aarch64 2>&1 > source.gcc-sanitized.out ;
