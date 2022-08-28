@@ -15,7 +15,7 @@ if ! valgrind --error-exitcode=42 ./source.gcc.amd64 ;
 then exit 6 ;
 fi
 
-if ! /local/monniaux/Kalray/kvx-work/ccomp -fstruct-passing -fbitfields -fno-cse2 -fno-cse -fno-cse3 -I . source.c -o source.ccomp.aarch64 ;
+if ! /home/monniaux/work/Kalray/kvx-work/ccomp -fstruct-passing -fbitfields -fno-cse2 -fno-cse -fno-cse3 -I . source.c -o source.ccomp.aarch64 ;
 then exit 4 ;
 fi
 qemu-aarch64 -L /usr/aarch64-linux-gnu ./source.ccomp.aarch64 2>&1 > source.ccomp.out
