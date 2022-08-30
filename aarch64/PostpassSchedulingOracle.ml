@@ -217,7 +217,7 @@ let fnmul_rec i fsz rd r1 r2 =
 let allocframe_rec i sz linkofs =
   {
     inst = i;
-    write_locs = [ Mem; regXSP; reg_of_ireg Asm.X16; reg_of_ireg Asm.X29 ];
+    write_locs = [ Mem; regXSP; reg_of_ireg Asm.X16; reg_of_ireg Asm.X15 ];
     read_locs = [ regXSP; Mem ];
     is_control = false;
   }
