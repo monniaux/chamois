@@ -484,28 +484,79 @@ Fixpoint affine_int_mul sv i (rec_mode: bool) : option (sval * positive) :=
   end.
  *)
 
+Notation "'[]'" := (Snil _).
+Notation "'[' sv1 ';' sv2 ']'" := (Scons sv1 (Scons sv2 (Snil _) _) _).
+
+Definition match_affine_add_args sv1 sv2 :=
+  match sv1, sv2 with
+  | ((Sop (Olongconst _) [] _) as svC), ((Sop Omull _ _) as svM)
+  | ((Sop Omull _ _) as svM), ((Sop (Olongconst _) [] _) as svC) => Some (svC, svM)
+  | _, _ => None
+  end.
+
+Definition match_affine_mul_values sv1 sv2 :=
+  match sv1, sv2 with
+  | Sop (Olongconst l) [] _, Sinput r _
+  | Sinput r _, Sop (Olongconst l) [] _ => Some (l, r)
+  | _, _ => None
+  end.
+  
+(* TODO maybe add some definitions (or notations?) to simplify
+   the commutativity pattern matching in both affine operations *)
+Definition affine_long_add_aux sv1 sv2: option sval :=
+  match sv1, sv2 with
+  | Sop (Olongconst l) [] _, Sop (Olongconst l') [] _ =>
+      Some (fSop (Olongconst (Int64.add l l')) fSnil)
+  | Sop Omull [ sv1 ; sv2 ] _, Sop Omull [ sv3 ; sv4 ] _ =>
+      SOME lr1 <- match_affine_mul_values sv1 sv2 IN
+      SOME lr2 <- match_affine_mul_values sv3 sv4 IN
+      let (l1, r1) := lr1 in
+      let (l2, r2) := lr2 in
+      if r1 =? r2 then
+        let l := Int64.add l1 l2 in
+        Some (fSop Omull (make_lfsv_cmp false (fSop (Olongconst l) fSnil) (fSinput r1)))
+      else None
+  | _, _ => None
+  end.
+
+Definition affine_long_add sv1 sv2: option sval :=
+  match sv1, sv2 with
+  | Sop Oaddl [ sv1 ; sv2 ] _, Sop Oaddl [ sv3 ; sv4 ] _ =>
+      (* can recurse on the right only *)
+      SOME svCM1 <- match_affine_add_args sv1 sv2 IN
+      SOME svCM2 <- match_affine_add_args sv3 sv4 IN
+      let (svC1, svM1) := svCM1 in
+      let (svC2, svM2) := svCM2 in
+      SOME svC <- affine_long_add_aux svC1 svC2 IN
+      SOME svM <- affine_long_add_aux svM1 svM2 IN
+      Some (fSop Oaddl (make_lfsv_cmp false svC svM))
+  | _, _ => None
+  end.
+
 Fixpoint affine_long_mul sv l (rec_mode: bool) : option (sval * positive) :=
   match sv with
   | Sinput r _ =>
       let const := fSop (Olongconst l) fSnil in
       Some (fSop Omull (make_lfsv_cmp false const sv), r)
-  | Sop (Olongconst l') (Snil _) _ =>
+  | Sop (Olongconst l') [] _ =>
       Some (fSop (Olongconst (Int64.mul l l')) fSnil, xH)
-  | Sop Omull (Scons ((Sop (Olongconst l') _ _) as sv1)
-      (Scons ((Sinput r _) as sv2) (Snil _) _) _) _
-  | Sop Omull (Scons ((Sinput r _) as sv2) 
-      (Scons ((Sop (Olongconst l') _ _) as sv1) (Snil _) _) _) _ =>
-      SOME svr1 <- affine_long_mul sv1 l false IN
-      let (sv1', _) := svr1 in
-      Some (fSop Omull (make_lfsv_cmp false sv1' sv2), r)
-  | Sop Oaddl (Scons sv1 (Scons sv2 (Snil _) _) _) _ =>
+  | Sop Omull [ sv1 ; sv2 ] _ =>
+      match sv1, sv2 with
+      | ((Sop (Olongconst _) _ _) as svC), ((Sinput r _) as svI)
+      | ((Sinput r _) as svI), ((Sop (Olongconst _) _ _) as svC) =>
+          SOME svrC <- affine_long_mul svC l false IN
+          let (svC', _) := svrC in
+          Some (fSop Omull (make_lfsv_cmp false svC' svI), r)
+      | _, _ => None
+      end
+  | Sop Oaddl [ svL ; svR ] _ =>
       (* can recurse on the right only *)
       if negb rec_mode then None else
-      SOME svr1 <- affine_long_mul sv1 l false IN
-      SOME svr2 <- affine_long_mul sv2 l true IN
-      let (sv1, r1) := svr1 in let (sv2, r2) := svr2 in
+      SOME svrL <- affine_long_mul svL l false IN
+      SOME svrR <- affine_long_mul svR l true IN
+      let (svL, r1) := svrL in let (svR, r2) := svrR in
       let (max, order) := if r1 <=? r2 then (r2, false) else (r1, true) in
-      Some (fSop Oaddl (make_lfsv_cmp order sv1 sv2), max)
+      Some (fSop Oaddl (make_lfsv_cmp order svL svR), max)
   | _ => None
   end.
 
@@ -624,6 +675,19 @@ Compute affine_long_mul
       (fScons (fSinput (xI (xI xH))) fSnil)))
     (fScons (fSop (Olongconst (Int64.repr 3)) fSnil) fSnil)))
   (Int64.repr 12).
+
+(* (2 + (x1 * 2)) + (8 + (x1 * 8)) = 10 * (10 * x1) *)
+Compute affine_long_add
+  (fSop Oaddl
+    (fScons (fSop (Olongconst (Int64.repr 2)) fSnil)
+    (fScons (fSop Omull
+      (fScons (fSinput xH)
+      (fScons (fSop (Olongconst (Int64.repr 2)) fSnil) fSnil))) fSnil)))
+  (fSop Oaddl
+    (fScons (fSop (Olongconst (Int64.repr 8)) fSnil)
+    (fScons (fSop Omull
+      (fScons (fSinput xH)
+      (fScons (fSop (Olongconst (Int64.repr 8)) fSnil) fSnil))) fSnil))).
 
 Definition ok_sr_long (sv: sval) : option int64 :=
   match sv with
