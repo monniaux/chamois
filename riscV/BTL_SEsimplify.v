@@ -494,6 +494,16 @@ Definition match_affine_add_args sv1 sv2 :=
   | _, _ => None
   end.
 
+Lemma match_affine_add_args_correct sv1 sv2 svC svM:
+  match_affine_add_args sv1 sv2 = Some (svC, svM) ->
+  exists l lsv hid1 hid2 hid3,
+    ((sv1 = svC /\ sv2 = svM) \/ (sv1 = svM /\ sv2 = svC)) /\
+    svC = Sop (Olongconst l) (Snil hid3) hid1 /\ svM = Sop Omull lsv hid2.
+Proof.
+  unfold match_affine_add_args; repeat autodestruct;
+  try_simplify_someHyps. all: do 5 eexists; split; eauto.
+Qed.
+
 Definition match_affine_mul_values sv1 sv2 :=
   match sv1, sv2 with
   | Sop (Olongconst l) [] _, Sinput r _
@@ -594,6 +604,32 @@ Ltac long_arith :=
   try rewrite Int64.mul_assoc;
   try rewrite Int64.add_commut;
   trivial.
+
+Lemma affine_long_add_correct sv1 sv2: forall fsv v1 v2 ctx,
+  affine_long_add sv1 sv2 = Some fsv ->
+  eval_sval ctx sv1 = Some v1 ->
+  eval_sval ctx sv2 = Some v2 ->
+  eval_sval ctx fsv = Some (Val.addl v1 v2).
+Proof.
+  destruct sv1 eqn:EQSV1, sv2 eqn:EQSV2; simpl; try congruence.
+  - repeat autodestruct.
+  - do 14 autodestruct; try_simplify_someHyps.
+    do 4 autodestruct; try_simplify_someHyps.
+    intros EV1 EV2 EV3 EV4 AFF1 AFF2 M1 M2.
+    apply match_affine_add_args_correct in M1.
+    apply match_affine_add_args_correct in M2.
+    destruct M1 as (l1 & lsv1 & hida1 & hida2 & hida3 & (EQSV1 & S1 & S2)).
+    destruct M2 as (l2 & lsv2 & hida4 & hida5 & hida6 & (EQSV2 & S3 & S4)).
+    subst; simpl in *. inv AFF2.
+    repeat (destruct lsv2; try congruence).
+    repeat (destruct lsv1; try congruence).
+    simpl; revert AFF1; unfold match_affine_mul_values.
+
+    destruct sv1 eqn:LR1.
+    + destruct sv2; try congruence.
+      destruct op; try congruence.
+      destruct lsv, sv5, sv6; try congruence.
+Admitted.
 
 Lemma affine_long_mul_correct sv: forall l p v ctx,
   affine_long_mul sv l true = Some p ->
@@ -737,6 +773,8 @@ Definition op_strength_reduction (op: operation) (lsv: list sval): option sval :
   | Oaddlimm l, sv :: nil =>
       let const := fSop (Olongconst l) fSnil in
       Some (fSop Oaddl (make_lfsv_cmp false const sv))
+  | Oaddl, sv1 :: sv2 :: nil =>
+      affine_long_add sv1 sv2
   | Omull, sv1 :: sv2 :: nil =>
       SOME l_sv <- ok_sr_mul sv1 sv2 IN
       let (l, sv) := l_sv in
@@ -763,6 +801,25 @@ Proof.
   repeat (destruct lsv; try congruence); simpl; intros; inv H; inv LMAP.
   rewrite <- ELSVEQ in OK; simpl in *; autodestruct.
   inv ELSVEQ; inv OK. intros; f_equal; apply Val.addl_commut.
+Qed.
+
+Lemma sr_addl_correct (ctx: iblock_common_context) args fsv lsv l hlsv: forall
+  (H: match lsv with
+      | nil => None
+      | sv1 :: nil => None
+      | sv1 :: sv2 :: nil => affine_long_add sv1 sv2
+      | sv1 :: sv2 :: _ :: _ => None
+      end = Some fsv)
+  (LMAP: lmap_sv (fun sv : sval => Some sv) lsv = Some l)
+  (ELSVEQ: eval_list_sval ctx l = eval_list_sval ctx hlsv)
+  (OK: eval_list_sval ctx hlsv = Some args),
+  eval_sval ctx fsv = eval_operation (cge ctx) (csp ctx) Oaddl args (cm0 ctx).
+Proof.
+  repeat (destruct lsv; try congruence); simpl.
+  intros AFF X1 ELSVEQ OK; inv X1.
+  simpl in ELSVEQ; revert ELSVEQ; do 2 autodestruct; intros.
+  rewrite <- ELSVEQ in OK; inv OK.
+  erewrite affine_long_add_correct; eauto.
 Qed.
 
 Lemma sr_mull_correct (ctx: iblock_common_context) args fsv lsv l hlsv: forall
@@ -2171,6 +2228,7 @@ Lemma op_strength_reduction_correct ctx op lsv l hlsv fsv args: forall
 Proof.
   unfold op_strength_reduction; simpl.
   destruct op; try congruence.
+  - eapply sr_addl_correct; eauto.
   - eapply sr_addlimm_correct; eauto.
   - eapply sr_mull_correct; eauto.
   - eapply sr_shllimm_correct; eauto.
