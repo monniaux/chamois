@@ -203,7 +203,8 @@ let is_cand_node pc cand = Option.is_some (OrdIS.find_opt pc cand.lhs_s)
 
 (** Read and write a selected predicate in [cand] *)
 let get_predicate_cand cand pred =
-  get_some @@
+  get_some
+  @@
   match pred with
   | P_transp -> cand.state.transp
   | P_ncomp -> cand.state.ncomp
@@ -302,14 +303,14 @@ let reset_stats () =
 
 let stat_incr i = i := !i + 1
 
-let stat_entry_ckind is_entry ckind is_insert =
+let stat_entry_ckey is_entry ckey is_insert =
   if is_entry then
-    if not (is_trapping_cand ckind) then
+    if not (is_trapping_ckey ckey) then
       if is_insert then stat_incr stat_nb_n_insert_notrap
       else stat_incr stat_nb_n_replace_notrap
     else if is_insert then stat_incr stat_nb_n_insert_trap
     else stat_incr stat_nb_n_replace_trap
-  else if not (is_trapping_cand ckind) then
+  else if not (is_trapping_ckey ckey) then
     if is_insert then stat_incr stat_nb_x_insert_notrap
     else stat_incr stat_nb_x_replace_notrap
   else if is_insert then stat_incr stat_nb_x_insert_trap
@@ -344,20 +345,7 @@ let llog lvl =
         flush stderr))
 
 let print_ordiset pp iset =
-  if !debug_flag then OrdIS.iter (fun i -> fprintf pp "%d " i) iset
-
-(*
-let print_rid pp rid =
-  let p = fst rid in
-  if snd rid then fprintf pp "Const %d" (p2i p) else fprintf pp "Var %d" (p2i p)
-
-let rec print_lrid pp = function
-  | rid :: lrid ->
-      print_rid pp rid;
-      fprintf pp " * ";
-      print_lrid pp lrid
-  | [] -> ()
-*)
+  OrdIS.iter (fun i -> fprintf pp "%d " i) iset
 
 let rec print_plist pp = function
   | p :: l ->
@@ -405,14 +393,14 @@ let print_predicates wl blk2id =
             let index = pget (i2p n) blk2id in
             let transp = get_predicate_value cand index P_transp
             and injured =
-              if sr_cand then get_predicate_value cand index P_injured
+              if sr_ckey then get_predicate_value cand index P_injured
               else false
             and nupdate =
-              if sr_cand then get_predicate_value cand index P_nupdate
+              if sr_ckey then get_predicate_value cand index P_nupdate
               else false
             and xupdate =
               (* TODO should we have a single update predicate? *)
-              if false && sr_cand then get_predicate_value cand index P_xupdate
+              if false && sr_ckey then get_predicate_value cand index P_xupdate
               else false
             and ncomp = get_predicate_value cand index P_ncomp
             and xcomp = get_predicate_value cand index P_xcomp
@@ -433,28 +421,30 @@ let print_predicates wl blk2id =
             and nreplace = get_predicate_value cand index P_nreplace
             and xreplace = get_predicate_value cand index P_xreplace
             and ncritical =
-              if sr_cand then get_predicate_value cand index P_ncritical
+              if sr_ckey then get_predicate_value cand index P_ncritical
               else false
             and xcritical =
-              if sr_cand then get_predicate_value cand index P_xcritical
+              if sr_ckey then get_predicate_value cand index P_xcritical
               else false
             and ncritinsert =
-              if sr_cand then get_predicate_value cand index P_ncritinsert
+              if sr_ckey then get_predicate_value cand index P_ncritinsert
               else false
             and xcritinsert =
-              if sr_cand then get_predicate_value cand index P_xcritinsert
+              if sr_ckey then get_predicate_value cand index P_xcritinsert
               else false
             and nsubstcrit =
-              if sr_cand then get_predicate_value cand index P_nsubstcrit
+              if sr_ckey then get_predicate_value cand index P_nsubstcrit
               else false
             and xsubstcrit =
-              if sr_cand then get_predicate_value cand index P_xsubstcrit
+              if sr_ckey then get_predicate_value cand index P_xsubstcrit
               else false
             in
             eprintf
               "%d;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b\n"
-              n transp injured nupdate xupdate ncomp xcomp ndsafe xdsafe nusafe xusafe nearliest xearliest ndelayed xdelayed
-              nlatest xlatest nisolated xisolated ninsert xinsert nreplace xreplace ncritical xcritical ncritinsert xcritinsert nsubstcrit xsubstcrit)
+              n transp injured nupdate xupdate ncomp xcomp ndsafe xdsafe nusafe
+              xusafe nearliest xearliest ndelayed xdelayed nlatest xlatest
+              nisolated xisolated ninsert xinsert nreplace xreplace ncritical
+              xcritical ncritinsert xcritinsert nsubstcrit xsubstcrit)
           wl)
       candidates
 
@@ -464,5 +454,5 @@ let print_constants () =
 let print_candidates () =
   if !debug_flag then
     Hashtbl.iter
-      (fun ckind cand -> eprintf "%a\n" print_cand (ckind, cand))
+      (fun ckey cand -> eprintf "%a\n" print_cand (ckey, cand))
       candidates
