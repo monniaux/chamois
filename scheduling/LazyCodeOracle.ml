@@ -977,14 +977,18 @@ let compute_insertion_point ckey cand ib is_entry =
   if is_entry then !insertion_point_N else !insertion_point_X
 
 (** Translate a virtual candidate to a concrete BTL instruction *)
-let rec build_inst_from_ckey vaux = function
-  | CCM (CMop (_, op, args)) -> Bop (op, args, vaux, def_iinfo ())
+let rec build_inst_from_ckey ovaux ckey =
+  match ckey with
+  | CCM (CMop (_, op, args)) -> Bop (op, args, get_some ovaux, def_iinfo ())
   | CCM (CMload (trap, chk, addr, args)) ->
-      Bload (trap, chk, addr, args, vaux, def_iinfo ())
-  | CSR (SRcons (op, args, _, SRnil)) -> Bop (op, args, vaux, def_iinfo ())
+      Bload (trap, chk, addr, args, get_some ovaux, def_iinfo ())
+  | CSR (SRcons (op, args, dst, SRnil)) ->
+      let dst = match ovaux with Some vaux -> vaux | None -> dst in
+      Bop (op, args, dst, def_iinfo ())
   | CSR (SRcons (op, args, dst, csr)) ->
+      let dst = match ovaux with Some vaux -> vaux | None -> dst in
       Bseq
-        (build_inst_from_ckey vaux (CSR csr), Bop (op, args, dst, def_iinfo ()))
+        (build_inst_from_ckey None (CSR csr), Bop (op, args, dst, def_iinfo ()))
   | CSR SRnil -> failwith "build_inst_from_ckey: SRnil"
 
 let strength_reduce_update vaux ckey const ib =
@@ -1040,7 +1044,7 @@ let code_motion_gen btl id2blk ckey cand vaux insert_pred replace_pred is_entry
             "code_motion_gen: insert with i is %d, blk_target is %d, \
              insertion_point is %d\n"
             i (p2i blk_target) !insertion_point;
-          let inst = build_inst_from_ckey vaux ckey in
+          let inst = build_inst_from_ckey (Some vaux) ckey in
           ib := insert_node inst !insertion_point !ib;
           insertion_point := !insertion_point + 2);
         if replace then (
@@ -1049,8 +1053,7 @@ let code_motion_gen btl id2blk ckey cand vaux insert_pred replace_pred is_entry
             "code_motion_gen: replace with i is %d, blk_target is %d, \
              insertion_point is %d\n"
             i (p2i blk_target) !insertion_point;
-       ib := replace_original_occurence !insertion_point ckey vaux !ib
-        );
+          ib := replace_original_occurence !insertion_point ckey vaux !ib);
         commit_new_block btl blk_target !ib ibf))
     insert_pred
 
@@ -1103,10 +1106,19 @@ let rewrite_graph btl id2blk =
 
 (** Invariant construction part *)
 
-let build_rsv_from_ckey = function
-  | CCM (CMop (_, op, _)) -> Rop op
-  | CCM (CMload (trap, chk, addr, _)) -> Rload (trap, chk, addr)
-  | CSR (SRcons (op, _, _, _)) -> Rop op
+let rec build_ival_list_from_ckey input ovaux ckey =
+  match ckey with
+  | CCM (CMop (_, op, args)) ->
+      [ (Iop (Rop op, List.map (mk_ir input) args), get_some ovaux) ]
+  | CCM (CMload (trap, chk, addr, args)) ->
+      [ (Iop (Rload (trap, chk, addr), List.map (mk_ir input) args), get_some ovaux) ]
+  | CSR (SRcons (op, args, dst, (SRcons (_, _, _, _) as csr))) ->
+    let dst, input' = match ovaux with Some vaux -> vaux, false | None -> dst, input in
+      (Iop (Rop op, List.map (mk_ir input') args), dst)
+      :: build_ival_list_from_ckey input None (CSR csr)
+  | CSR (SRcons (op, args, dst, SRnil)) ->
+    let dst = match ovaux with Some vaux -> vaux | None -> dst in
+      [ (Iop (Rop op, List.map (mk_ir input) args), dst) ]
   | CSR SRnil -> failwith "build_rsv_from_ckey: SRnil"
 
 (** Build a liveness bitvector for an auxiliary variable [vaux] *)
@@ -1172,13 +1184,11 @@ let build_invariants btl entry card blk2id id2blk =
                 | _ -> ());
                 if b then
                   let input = not (is_sr_ckey ckey && Bitv.get nusafe i) in
-                  let lir =
-                    List.map
-                      (fun arg -> mk_ir input arg)
-                      (extract_ckey_args ckey)
-                  in
-                  let giv = Iop (build_rsv_from_ckey ckey, lir) in
-                  gm := add_aseq_in_gm blk_target !gm vaux giv Gluing))
+                  let lgiv = build_ival_list_from_ckey input (Some vaux) ckey in
+                  List.iter
+                    (fun (giv, dst) ->
+                      gm := add_aseq_in_gm blk_target !gm dst giv Gluing)
+                    lgiv))
             preserv_pts
       | None -> ())
     candidates;
@@ -1264,7 +1274,7 @@ let lazy_code_oracle btl entry =
   llog 1 "Start build_invariants...\n";
   let need_dce = update_liveness_btl btl_optim in
   let btl_dce =
-    if false && (* XXX *) need_dce then btl_simple_dead_code_elimination btl_optim else btl_optim
+    if need_dce then btl_simple_dead_code_elimination btl_optim else btl_optim
   in
   let gm_seq =
     if ok_lazy_optim then build_invariants btl_dce entry card blk2id id2blk
