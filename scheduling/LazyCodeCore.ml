@@ -12,10 +12,6 @@ open DebugPrint
 
 module IM = Map.Make (Int)
 
-type rid = P.t * bool
-(** Type of register id, the snd argument is true when the register is a constant
- NB: not used for now but might be useful when upgrading to SR... *)
-
 type lct_predicates = {
   mutable transp : Bitv.t option;
   mutable ncomp : Bitv.t option;
@@ -78,10 +74,13 @@ type lct_predicate_t =
   | P_nsubstcrit
   | P_xsubstcrit
 
-type cand_kind =
-  | SR of operation * rid list
+type cm_ckey_t =
   | CMop of trapping_mode * operation * P.t list
   | CMload of trapping_mode * memory_chunk * addressing * P.t list
+
+type sr_ckey_t = SRnil | SRcons of operation * P.t list * P.t * sr_ckey_t
+
+type ckey_t = CCM of cm_ckey_t | CSR of sr_ckey_t
 
 (** Kind of candidates for CM/SR
  - SR: not used yet
@@ -110,8 +109,8 @@ type cand_t = {
 (** Maps registers to immediate constant operation (if they are unchanged over the whole function) *)
 let constants : (P.t, operation) Hashtbl.t = Hashtbl.create 100
 
-(** Maps candidates kind to candidate type (cand_t) *)
-let candidates : (cand_kind, cand_t) Hashtbl.t = Hashtbl.create 100
+(** Maps candidates keys to candidate type (cand_t) *)
+let candidates : (ckey_t, cand_t) Hashtbl.t = Hashtbl.create 100
 
 let is_SR = ref true
 let ok_trap = ref false
@@ -133,31 +132,26 @@ let check_time () =
   if !tlimit != 0 && has_timeout () then raise TimeLimitReached
 
 let candidate_op_filter = function Omove -> false | _ -> true
-let is_sr_candidate = function SR (_, _) -> true | _ -> false
+let is_sr_ckey = function CSR _ -> true | _ -> false
 let is_constant_reg r = Option.is_some (Hashtbl.find_opt constants r)
 
-let is_trapping_cand = function
-  | CMload (_, _, _, _) | CMop (TRAP, _, _) -> true
+let is_trapping_ckey = function
+  | CCM (CMload (_, _, _, _)) | CCM (CMop (TRAP, _, _)) -> true
   | _ -> false
 
 (** Default predicate value *)
 let default_predicate_value = function
-  | P_ncomp | P_xcomp | P_injured | P_nearliest | P_xearliest | P_nlatest | P_xlatest | P_ninsert
-  | P_xinsert | P_nreplace | P_xreplace ->
+  | P_ncomp | P_xcomp | P_injured | P_nearliest | P_xearliest | P_nlatest
+  | P_xlatest | P_ninsert | P_xinsert | P_nreplace | P_xreplace ->
       false
   | _ -> true
 
 (** Is the predicate requiring a forward analysis? *)
 let is_fwd_predicate = function
-  | P_ndsafe | P_xdsafe | P_nisolated | P_xisolated | P_ncritical | P_xcritical | P_nupdate | P_xupdate -> false
+  | P_ndsafe | P_xdsafe | P_nisolated | P_xisolated | P_ncritical | P_xcritical
+  | P_nupdate | P_xupdate ->
+      false
   | _ -> true
-
-(* TODO not used
-   (** Simply extract the id of a variable or constant *)
-   let rec get_lrid_ids = function
-     | rid :: lrid -> fst rid :: get_lrid_ids lrid
-     | [] -> []
-*)
 
 (** At the beginning, every predicate option is set to None *)
 let mk_def_df_predicates () =
@@ -371,42 +365,38 @@ let rec print_plist pp = function
       print_plist pp l
   | [] -> ()
 
-let print_ckind pp = function
-  | SR (_, _) -> fprintf pp "SR"
-  | CMop (_, _, _) -> fprintf pp "CMop"
-  | CMload (_, _, _, _) -> fprintf pp "CMload"
+let rec print_sr_ckey pp csr =
+  match csr with
+  | SRcons (op, args, dst, csr) ->
+      fprintf pp "(%a, dst=%d) ; "
+        (print_operation PrintRTL.reg)
+        (op, args) (p2i dst);
+      print_sr_ckey pp csr
+  | SRnil -> ()
 
-let rec print_lrid_consts pp = function
-  | (r, isc) :: lrid ->
-      if isc then fprintf pp "%d " (p2i r);
-      print_lrid_consts pp lrid
-  | [] -> ()
-
-let print_cand pp (ckind, cand) =
-  match ckind with
-  | CMop (trap, op, args) ->
-      fprintf pp "[%a of (%a, %a)] (n=[%a], memdep=%b) / " print_ckind ckind
+let print_cand pp (ckey, cand) =
+  match ckey with
+  | CCM (CMop (trap, op, args)) ->
+      fprintf pp "[CMop of (%a, %a)] (n=[%a], memdep=%b) / "
         PrintAST.print_trapping_mode trap
         (print_operation PrintRTL.reg)
         (op, args) print_ordiset cand.lhs_s cand.memdep
-  | CMload (trap, chk, addr, args) ->
-      fprintf pp "[%a of (%a, %s, %a)] (n=[%a], memdep=%b) / " print_ckind ckind
+  | CCM (CMload (trap, chk, addr, args)) ->
+      fprintf pp "[CMload of (%a, %s, %a)] (n=[%a], memdep=%b) / "
         PrintAST.print_trapping_mode trap
         (PrintAST.name_of_chunk chk)
         (PrintOp.print_addressing PrintRTL.reg)
         (addr, args) print_ordiset cand.lhs_s cand.memdep
-  | SR (op, lrid) ->
-      let args = List.map fst lrid in
-      fprintf pp "[%a of (%a)] (consts=[%a], n=[%a]) / " print_ckind ckind
-        (print_operation PrintRTL.reg)
-        (op, args) print_lrid_consts lrid print_ordiset cand.lhs_s
+  | CSR csr ->
+      fprintf pp "[CSR of [%a]], (n=[%a]) / " print_sr_ckey csr print_ordiset
+        cand.lhs_s
 
 let print_predicates wl blk2id =
   if log_lvl >= 2 then
     Hashtbl.iter
-      (fun ckind cand ->
-        let sr_cand = is_sr_candidate ckind in
-        eprintf "%a\n" print_cand (ckind, cand);
+      (fun ckey cand ->
+        let sr_ckey = is_sr_ckey ckey in
+        eprintf "%a\n" print_cand (ckey, cand);
         eprintf
           "\n\
            index;P_transp;P_injured;P_nupdate;P_xupdate;P_ncomp;P_xcomp;P_ndsafe;P_xdsafe;P_nusafe;P_xusafe;P_nearliest;P_xearliest;P_ndelayed;P_xdelayed;P_nlatest;P_xlatest;P_nisolated;P_xisolated;P_ninsert;P_xinsert;P_nreplace;P_xreplace;P_ncritical;P_xcritical;P_ncritinsert;P_xcritinsert;P_nsubstcrit;P_xsubstcrit\n";

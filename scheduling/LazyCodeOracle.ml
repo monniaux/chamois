@@ -36,44 +36,66 @@ let is_injuring_op op args cargs =
         List.exists (P.( = ) ax) cargs
   | _ -> false
 
-let is_sr_candidate_op op args =
+let is_sr_candidate_op op args dst sr_pattern =
   if !is_SR then
     match (op, args) with
-    | Omul, [ a1; a2 ] -> None (* TODO *)
-    | Oshllimm l, [ a1 ] ->
-        let is_c1 = is_constant_reg a1 in Some [ (a1, is_c1) ]
+    | Omul, [ a1; a2 ] -> false (* TODO *)
+    | Oshllimm l, [ a1 ] -> (
+        match !sr_pattern with
+        | SRnil | SRcons (Oshllimm _, _, _, SRnil) -> true
+        | _ ->
+            sr_pattern := SRnil;
+            true)
     | Omull, [ a1; a2 ] ->
+        sr_pattern := SRnil;
         let is_c1 = is_constant_reg a1 and is_c2 = is_constant_reg a2 in
-        if is_c1 || is_c2 then Some [ (a1, is_c1); (a2, is_c2) ] else None
-    | _ -> None
-  else None
+        is_c1 || is_c2
+    | Oaddl, [ a1; a2 ] -> (
+        match !sr_pattern with
+        | SRcons (Oshllimm _, [ s2 ], d2, SRcons (Oshllimm _, [ s1 ], d1, SRnil))
+          ->
+            s1 = s2 && a1 = d1 && a2 = d2
+        | _ -> false)
+    | _ -> false
+  else false
 
 let is_immediate_sr_op = function Oshllimm _ -> true | _ -> false
 
 (** Detection, construction and insertion of candidates *)
 
-let build_op_cand trap op args =
-  match is_sr_candidate_op op args with
-  | Some lrid -> SR (op, lrid)
-  | None ->
-      (match trap with
-      | TRAP -> stat_incr stat_nb_cand_trap
-      | NOTRAP -> stat_incr stat_nb_cand_notrap);
-      CMop (trap, op, args)
+let build_op_ckey trap op args dst sr_pattern =
+  if is_sr_candidate_op op args dst sr_pattern then (
+    sr_pattern := SRcons (op, args, dst, !sr_pattern);
+    CSR !sr_pattern)
+  else (
+    sr_pattern := SRnil;
+    (match trap with
+    | TRAP -> stat_incr stat_nb_cand_trap
+    | NOTRAP -> stat_incr stat_nb_cand_notrap);
+    CCM (CMop (trap, op, args)))
 
-let build_load_cand trap chk addr args =
+let build_load_ckey trap chk addr args =
   stat_incr stat_nb_cand_trap;
-  CMload (trap, chk, addr, args)
+  CCM (CMload (trap, chk, addr, args))
 
-let insert_cand cand pc memdep =
-  let ipc = p2i pc in
-  match Hashtbl.find_opt candidates cand with
-  | None -> Hashtbl.add candidates cand (mk_cand ipc memdep)
-  | Some old_cand -> old_cand.lhs_s <- OrdIS.add ipc old_cand.lhs_s
+let insert_cand ckey pc memdep =
+  let insert_cand_aux target_ckey =
+    let ipc = p2i pc in
+    match Hashtbl.find_opt candidates target_ckey with
+    | None -> Hashtbl.add candidates ckey (mk_cand ipc memdep)
+    | Some old_cand ->
+        Hashtbl.remove candidates target_ckey;
+        Hashtbl.add candidates ckey old_cand;
+        old_cand.lhs_s <- OrdIS.add ipc old_cand.lhs_s
+  in
+  match ckey with
+  | CCM ccm -> insert_cand_aux ckey
+  | CSR (SRcons (_, _, _, csr)) -> insert_cand_aux (CSR csr)
+  | CSR SRnil -> failwith "insert_cand: found CSR SRnil key"
 
 (** Detect constants *)
 
-let detect_constants btl =
+let detect_constants elts =
   let ps = ref PSet.empty in
   let detect_constants_aux oop dst =
     if PSet.contains !ps dst then Hashtbl.remove constants dst
@@ -95,26 +117,28 @@ let detect_constants btl =
         detect_constants_rec pc ib2
     | _ -> ()
   in
-  List.iter
-    (fun (n, ibf) -> tf_ibf_ib detect_constants_rec n ibf)
-    (PTree.elements btl)
+  List.iter (fun (n, ibf) -> tf_ibf_ib detect_constants_rec n ibf) elts
 
 (** Detect candidates (transfer function to be used with apply_over_function) *)
-let rec detect_candidates pc = function
-  | Bop (op, args, dst, _) ->
-      let is_trap = is_trapping_op op in
-      if candidate_op_filter op && ((is_trap && !ok_trap) || not is_trap) then
-        let trap = if is_trap then TRAP else NOTRAP in
-        let cand = build_op_cand trap op args in
-        insert_cand cand pc (op_depends_on_memory op)
-  | Bload (trap, chk, addr, args, dst, _) ->
-      if !ok_trap then
-        let cand = build_load_cand trap chk addr args in
-        insert_cand cand pc true
-  | Bseq (ib1, ib2) | Bcond (_, _, ib1, ib2, _) ->
-      detect_candidates pc ib1;
-      detect_candidates pc ib2
-  | _ -> ()
+let detect_candidates pc ibf =
+  let sr_pattern = ref SRnil in
+  let rec detect_candidates_rec pc = function
+    | Bop (op, args, dst, _) ->
+        let is_trap = is_trapping_op op in
+        if candidate_op_filter op && ((is_trap && !ok_trap) || not is_trap) then
+          let trap = if is_trap then TRAP else NOTRAP in
+          let ckey = build_op_ckey trap op args dst sr_pattern in
+          insert_cand ckey pc (op_depends_on_memory op)
+    | Bload (trap, chk, addr, args, dst, _) ->
+        if !ok_trap then
+          let ckey = build_load_ckey trap chk addr args in
+          insert_cand ckey pc true
+    | Bseq (ib1, ib2) | Bcond (_, _, ib1, ib2, _) ->
+        detect_candidates_rec pc ib1;
+        detect_candidates_rec pc ib2
+    | _ -> ()
+  in
+  tf_ibf_ib detect_candidates_rec pc ibf
 
 (** Extraction and match functions for candidates *)
 
@@ -129,9 +153,9 @@ let filter_candidates () =
         (fun k v a ->
           a.(!counter) <-
             (match k with
-            | CMop (_, op, args) ->
+            | CCM (CMop (_, op, args)) ->
                 (opweights.latency_of_op op (List.length args), Some k)
-            | CMload (trap, chk, addr, args) ->
+            | CCM (CMload (trap, chk, addr, args)) ->
                 ( opweights.latency_of_load trap chk addr (List.length args),
                   Some k )
             | _ -> (0, None));
@@ -154,32 +178,54 @@ let filter_candidates () =
 let get_const_from_reg r =
   match Hashtbl.find constants r with
   | Olongconst l -> Camlcoq.camlint64_of_coqint l
-  | _ -> failwith "extract_candidate_const: unsupported constant"
+  | _ -> failwith "get_const_from_reg: unsupported constant"
 
-let extract_candidate_const = function
-  | SR (Oshllimm l, _) -> Int64.shift_left 1L (Int32.to_int (Camlcoq.camlint_of_coqint l))
-  | SR (_, lrid) ->
-      let rid = List.find snd lrid in
-      get_const_from_reg (fst rid)
-  | _ -> failwith "extract_candidate_const: unsupported ckind"
+let extract_ckey_const = function
+  | CSR (SRcons (Oshllimm l, _, _, SRnil)) ->
+      Int64.shift_left 1L (Int32.to_int (Camlcoq.camlint_of_coqint l))
+  | CSR
+      (SRcons
+        ( Oaddl,
+          _,
+          _,
+          SRcons (Oshllimm l1, _, _, SRcons (Oshllimm l2, _, _, SRnil)) )) ->
+      Int64.add
+        (Int64.shift_left 1L (Int32.to_int (Camlcoq.camlint_of_coqint l1)))
+        (Int64.shift_left 1L (Int32.to_int (Camlcoq.camlint_of_coqint l2)))
+  | CSR (SRcons (_, args, _, SRnil)) ->
+      let r = List.find is_constant_reg args in
+      get_const_from_reg r
+  | _ -> failwith "extract_ckey_const: unsupported ckey"
 
-let extract_candidate_args = function
-  | CMop (_, _, args) | CMload (_, _, _, args) -> args
-  | SR (_, lrid) -> List.map fst lrid
+let extract_ckey_args = function
+  | CSR
+      (SRcons
+        ( Oaddl,
+          _,
+          _,
+          SRcons (Oshllimm _, args1, _, SRcons (Oshllimm _, args2, _, SRnil)) ))
+    ->
+      assert (args1 = args2);
+      args1
+  | CSR (SRcons (_, args, _, _))
+  | CCM (CMop (_, _, args))
+  | CCM (CMload (_, _, _, args)) ->
+      args
+  | CSR SRnil -> failwith "extract_ckey_args: SRnil"
 
-let match_op_cand op args = function
-  | CMop (_, op', args') -> op = op' && args = args'
-  | SR (op', lrid) -> op = op' && List.map fst lrid = args
+let match_op_ckey op args = function
+  | CCM (CMop (_, op', args')) -> op = op' && args = args'
+  | CSR (SRcons (op', args', _, csr)) -> op = op' && args = args'
   | _ -> false
 
-let match_load_cand trap chk addr args = function
-  | CMload (trap', chk', addr', args') ->
+let match_load_ckey trap chk addr args = function
+  | CCM (CMload (trap', chk', addr', args')) ->
       trap = trap' && chk = chk' && addr = addr' && args = args'
   | _ -> false
 
-let match_injuring_inst op args dst = function
-  | SR (_, lrid) -> (
-      let r = List.find (fun b -> snd b |> not) lrid |> fst in
+let rec match_injuring_inst op args dst = function
+  | CSR (SRcons (_, args', _, SRnil)) -> (
+      let r = List.find (fun b -> is_constant_reg b |> not) args' in
       match op with
       | Oaddlimm l ->
           if List.hd args = r && r = dst then
@@ -926,23 +972,27 @@ let compute_insertion_point ckind cand ib is_entry =
           else insertion_point_X := offset
     | _ -> ()
   in
-  bb_analysis ckind cand tf ib;
+  bb_analysis ckey cand tf ib;
   if is_entry then !insertion_point_N else !insertion_point_X
 
 (** Translate a virtual candidate to a concrete BTL instruction *)
-let build_inst_from_ckind vaux = function
-  | CMop (_, op, args) -> Bop (op, args, vaux, def_iinfo ())
-  | CMload (trap, chk, addr, args) ->
+let rec build_inst_from_ckey vaux = function
+  | CCM (CMop (_, op, args)) -> Bop (op, args, vaux, def_iinfo ())
+  | CCM (CMload (trap, chk, addr, args)) ->
       Bload (trap, chk, addr, args, vaux, def_iinfo ())
-  | SR (op, lrid) -> Bop (op, List.map fst lrid, vaux, def_iinfo ())
+  | CSR (SRcons (op, args, _, SRnil)) -> Bop (op, args, vaux, def_iinfo ())
+  | CSR (SRcons (op, args, dst, csr)) ->
+      Bseq
+        (build_inst_from_ckey vaux (CSR csr), Bop (op, args, dst, def_iinfo ()))
+  | CSR SRnil -> failwith "build_inst_from_ckey: SRnil"
 
-let strength_reduce_update vaux ckind const ib =
+let strength_reduce_update vaux ckey const ib =
   let was_updated = ref false in
   let rec strength_reduce_update_rec ib =
     match ib with
     | Bop (op, args, dst, _) ->
         if dst != vaux && not !was_updated then
-          match match_injuring_inst op args dst ckind with
+          match match_injuring_inst op args dst ckey with
           | Some vinj ->
               llog 2 "strength_reduce_update: update\n";
               was_updated := true;
@@ -1031,30 +1081,31 @@ let code_motion btl id2blk ckind cand =
     let vaux = r2pi () in
     cand.vaux <- Some vaux;
     llog 2 "code_motion_gen() for ninsert\n";
-    code_motion_gen btl id2blk ckind cand vaux ninsert nreplace true;
+    code_motion_gen btl id2blk ckey cand vaux ninsert nreplace true;
     llog 2 "code_motion_gen() for xinsert\n";
-    code_motion_gen btl id2blk ckind cand vaux xinsert xreplace false;
-    if is_sr_candidate ckind then strength_reduction btl id2blk ckind cand vaux)
+    code_motion_gen btl id2blk ckey cand vaux xinsert xreplace false;
+    if is_sr_ckey ckey then strength_reduction btl id2blk ckey cand vaux)
 
 (** Apply the transformation based on previous analysis *)
 let rewrite_graph btl id2blk =
   let btl_optim = ref btl in
   (*and new_entry = ref f.fn_entrypoint*)
   Hashtbl.iter
-    (fun ckind cand ->
+    (fun ckey cand ->
       llog 2 "applying for candidate ";
-      if log_lvl >= 2 then eprintf "%a\n" print_cand (ckind, cand);
+      if log_lvl >= 2 then eprintf "%a\n" print_cand (ckey, cand);
       llog 2 "\n";
-      code_motion btl_optim id2blk ckind cand)
+      code_motion btl_optim id2blk ckey cand)
     candidates;
   !btl_optim
 
 (** Invariant construction part *)
 
-let build_candidate_rsv = function
-  | CMop (_, op, _) -> Rop op
-  | CMload (trap, chk, addr, _) -> Rload (trap, chk, addr)
-  | SR (op, _) -> Rop op
+let build_rsv_from_ckey = function
+  | CCM (CMop (_, op, _)) -> Rop op
+  | CCM (CMload (trap, chk, addr, _)) -> Rload (trap, chk, addr)
+  | CSR (SRcons (op, _, _, _)) -> Rop op
+  | CSR SRnil -> failwith "build_rsv_from_ckey: SRnil"
 
 (** Build a liveness bitvector for an auxiliary variable [vaux] *)
 let liveness_pred_for_vaux btl card vaux blk2id =
@@ -1107,26 +1158,24 @@ let build_invariants btl entry card blk2id id2blk =
               (* TODO add something to remember where (which block) the constant has been seen for the first time *)
               let blk_target = IM.find i id2blk in
               if not (P.( = ) blk_target entry) then (
-                (match ckind with
-                | SR (op, lrid) ->
+                (match ckey with
+                | CSR (SRcons (op, args, _, SRnil)) ->
                     if not (is_immediate_sr_op op) then (
-                    let r = fst @@ List.find snd lrid in
-                    let hiv = Iop (Rop (Hashtbl.find constants r), []) in
-                    gm := add_aseq_in_gm blk_target !gm r hiv History;
-                    gm :=
-                      add_outputs_in_gm blk_target !gm (Regset.singleton r)
-                        History)
+                      let r = List.find is_constant_reg args in
+                      let hiv = Iop (Rop (Hashtbl.find constants r), []) in
+                      gm := add_aseq_in_gm blk_target !gm r hiv History;
+                      gm :=
+                        add_outputs_in_gm blk_target !gm (Regset.singleton r)
+                          History)
                 | _ -> ());
                 if b then
-                  let input =
-                    not (is_sr_candidate ckind && Bitv.get nusafe i)
-                  in
+                  let input = not (is_sr_ckey ckey && Bitv.get nusafe i) in
                   let lir =
                     List.map
                       (fun arg -> mk_ir input arg)
-                      (extract_candidate_args ckind)
+                      (extract_ckey_args ckey)
                   in
-                  let giv = Iop (build_candidate_rsv ckind, lir) in
+                  let giv = Iop (build_rsv_from_ckey ckey, lir) in
                   gm := add_aseq_in_gm blk_target !gm vaux giv Gluing))
             preserv_pts
       | None -> ())
