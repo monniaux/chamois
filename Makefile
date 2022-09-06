@@ -157,7 +157,7 @@ BACKEND=\
   Mach.v \
   Bounds.v Stacklayout.v Stacking.v Stackingproof.v \
   Asm.v Asmgen.v Asmgenproof.v Asmaux.v \
-	BTL_SEsimplify.v \
+	BTL_SEsimplify.v BTL_SEsimplifyproof.v \
   MultiFixpoint.v \
   $(BACKENDLIB)
 
