@@ -11,55 +11,11 @@ open BTLtypes
 open BTL_Liveness
 open Registers
 open LazyCodeCore
+open LazyCodeBackend
 open BTL_Invariants
 open BTL_SyntheticNodes
 open PrepassSchedulingOracleDeps
 open HashedSet
-
-let is_constant_op op =
-  match op with
-  | Ointconst _ -> false (* TODO for now we only focus on long *)
-  | Olongconst _ -> true
-  | _ -> false
-
-let is_injuring_op op args cargs =
-  match op with
-  | Oaddimm _ -> false (* TODO *)
-  | Oadd -> false (* TODO *)
-  | Oaddlimm _ -> List.exists (P.( = ) (List.hd args)) cargs
-  | Oaddl ->
-      let a1 = List.nth args 0 and a2 = List.nth args 1 in
-      let is_c1 = is_constant_reg a1 and is_c2 = is_constant_reg a2 in
-      if (not is_c1) && not is_c2 then false
-      else
-        let ax = if is_c1 then a2 else a1 in
-        List.exists (P.( = ) ax) cargs
-  | _ -> false
-
-let is_sr_candidate_op op args dst sr_pattern =
-  if !is_SR then
-    match (op, args) with
-    | Omul, [ a1; a2 ] -> false (* TODO *)
-    | Oshllimm l, [ a1 ] -> (
-        match !sr_pattern with
-        | SRnil | SRcons (Oshllimm _, _, _, SRnil) -> true
-        | _ ->
-            sr_pattern := SRnil;
-            true)
-    | Omull, [ a1; a2 ] ->
-        sr_pattern := SRnil;
-        let is_c1 = is_constant_reg a1 and is_c2 = is_constant_reg a2 in
-        is_c1 || is_c2
-    | Oaddl, [ a1; a2 ] -> (
-        match !sr_pattern with
-        | SRcons (Oshllimm _, [ s2 ], d2, SRcons (Oshllimm _, [ s1 ], d1, SRnil))
-          ->
-            s1 = s2 && a1 = d1 && a2 = d2
-        | _ -> false)
-    | _ -> false
-  else false
-
-let is_immediate_sr_op = function Oshllimm _ -> true | _ -> false
 
 (** Detection, construction and insertion of candidates *)
 
@@ -144,8 +100,6 @@ let detect_candidates pc ibf =
 
 let filter_candidates () =
   let clen = Hashtbl.length candidates in
-  Printf.eprintf "CLEN IS %d\n" clen;
-  flush stderr;
   if !nlimit != 0 && clen > !nlimit then (
     let counter = ref 0 and opweights = OpWeights.get_opweights () in
     let larray =
@@ -158,7 +112,7 @@ let filter_candidates () =
             | CCM (CMload (trap, chk, addr, args)) ->
                 ( opweights.latency_of_load trap chk addr (List.length args),
                   Some k )
-            | _ -> (0, None));
+            | _ -> (Int.max_int, Some k));
           counter := !counter + 1;
           a)
         candidates
@@ -173,45 +127,7 @@ let filter_candidates () =
       clen !nlimit
       (Hashtbl.length candidates))
 
-(** Extraction and match functions for candidates *)
-
-let get_const_from_reg r =
-  match Hashtbl.find constants r with
-  | Olongconst l -> Camlcoq.camlint64_of_coqint l
-  | _ -> failwith "get_const_from_reg: unsupported constant"
-
-let extract_ckey_const = function
-  | CSR (SRcons (Oshllimm l, _, _, SRnil)) ->
-      Int64.shift_left 1L (Int32.to_int (Camlcoq.camlint_of_coqint l))
-  | CSR
-      (SRcons
-        ( Oaddl,
-          _,
-          _,
-          SRcons (Oshllimm l1, _, _, SRcons (Oshllimm l2, _, _, SRnil)) )) ->
-      Int64.add
-        (Int64.shift_left 1L (Int32.to_int (Camlcoq.camlint_of_coqint l1)))
-        (Int64.shift_left 1L (Int32.to_int (Camlcoq.camlint_of_coqint l2)))
-  | CSR (SRcons (_, args, _, SRnil)) ->
-      let r = List.find is_constant_reg args in
-      get_const_from_reg r
-  | _ -> failwith "extract_ckey_const: unsupported ckey"
-
-let extract_ckey_args = function
-  | CSR
-      (SRcons
-        ( Oaddl,
-          _,
-          _,
-          SRcons (Oshllimm _, args1, _, SRcons (Oshllimm _, args2, _, SRnil)) ))
-    ->
-      assert (args1 = args2);
-      args1
-  | CSR (SRcons (_, args, _, _))
-  | CCM (CMop (_, _, args))
-  | CCM (CMload (_, _, _, args)) ->
-      args
-  | CSR SRnil -> failwith "extract_ckey_args: SRnil"
+(** Match functions for candidates *)
 
 let match_op_ckey op args = function
   | CCM (CMop (_, op', args')) -> op = op' && args = args'
@@ -224,21 +140,9 @@ let match_load_ckey trap chk addr args = function
   | _ -> false
 
 let rec match_injuring_inst op args dst = function
-  | CSR (SRcons (_, args', _, SRnil)) -> (
+  | CSR (SRcons (_, args', _, SRnil)) ->
       let r = List.find (fun b -> is_constant_reg b |> not) args' in
-      match op with
-      | Oaddlimm l ->
-          if List.hd args = r && r = dst then
-            Some (Camlcoq.camlint64_of_coqint l)
-          else None
-      | Oaddl ->
-          let a1 = List.nth args 0 and a2 = List.nth args 1 in
-          let is_c1 = is_constant_reg a1 and is_c2 = is_constant_reg a2 in
-          if (not is_c1) && not is_c2 then None
-          else
-            let ax, ac = if is_c1 then (a2, a1) else (a1, a2) in
-            if ax = r && r = dst then Some (get_const_from_reg ac) else None
-      | _ -> None)
+      match_injuring_op op args dst r
   | CSR (SRcons (_, _, _, csr)) -> match_injuring_inst op args dst (CSR csr)
   | _ -> None
 
@@ -1003,7 +907,8 @@ let strength_reduce_update vaux ckey const ib =
               was_updated := true;
               Bseq
                 ( Bop
-                    ( Oaddlimm
+                    ( (* TODO *)
+                      sr_update_op
                         (Camlcoq.coqint_of_camlint64 (Int64.mul const vinj)),
                       [ vaux ],
                       vaux,
@@ -1066,12 +971,6 @@ let strength_reduction btl id2blk ckey cand vaux =
       let ibf = pget blk_target !btl in
       let const = extract_ckey_const ckey in
       let ib = strength_reduce_update vaux ckey const ibf.entry in
-
-      let open DebugPrint in
-      debug_flag := true;
-      debug "SROKFLAG\n";
-      (*print_iblock stderr true "   " ib;*)
-      debug_flag := false;
       commit_new_block btl blk_target ib ibf)
     (Bitv.bw_and update_bv injured_bv)
 
@@ -1111,13 +1010,18 @@ let rec build_ival_list_from_ckey input ovaux ckey =
   | CCM (CMop (_, op, args)) ->
       [ (Iop (Rop op, List.map (mk_ir input) args), get_some ovaux) ]
   | CCM (CMload (trap, chk, addr, args)) ->
-      [ (Iop (Rload (trap, chk, addr), List.map (mk_ir input) args), get_some ovaux) ]
+      [
+        ( Iop (Rload (trap, chk, addr), List.map (mk_ir input) args),
+          get_some ovaux );
+      ]
   | CSR (SRcons (op, args, dst, (SRcons (_, _, _, _) as csr))) ->
-    let dst, input' = match ovaux with Some vaux -> vaux, false | None -> dst, input in
+      let dst, input' =
+        match ovaux with Some vaux -> (vaux, false) | None -> (dst, input)
+      in
       (Iop (Rop op, List.map (mk_ir input') args), dst)
       :: build_ival_list_from_ckey input None (CSR csr)
   | CSR (SRcons (op, args, dst, SRnil)) ->
-    let dst = match ovaux with Some vaux -> vaux | None -> dst in
+      let dst = match ovaux with Some vaux -> vaux | None -> dst in
       [ (Iop (Rop op, List.map (mk_ir input) args), dst) ]
   | CSR SRnil -> failwith "build_rsv_from_ckey: SRnil"
 
@@ -1282,9 +1186,9 @@ let lazy_code_oracle btl entry =
   in
   let gm_full = build_liveness_invariants (PTree.elements btl_dce) gm_seq in
 
-  let open DebugPrint in
-  debug_flag := true;
-  if btl != btl_dce || true then (
+  (*let open DebugPrint in*)
+  (*debug_flag := true;*)
+  if btl != btl_dce then (
     print_predicates wl blk2id;
     llog 2 "entry is %d\n" (p2i entry);
     llog 2 "btl orig code\n";
@@ -1292,8 +1196,8 @@ let lazy_code_oracle btl entry =
     llog 2 "trans code (lazy_optim + simple dce)\n";
     print_btl_code stderr btl_dce;
     print_gluemap gm_full);
-  debug_flag := false;
 
+  (*debug_flag := false;*)
   stat_lct_exec_time := Unix.gettimeofday () -. !tstart;
   if save_stats then write_stats ();
   if log_lvl >= 1 then
