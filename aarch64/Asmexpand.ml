@@ -193,7 +193,7 @@ let memcpy_small_arg sz arg tmp =
 
 let expand_builtin_memcpy_small sz al src dst =
   let tsrc = if dst <> BA (DR(IR(RR1 X17))) then X17 else X15 in
-  let tdst = if src <> BA (DR(IR(RR1 X29))) then X15 else X17 in
+  let tdst = if src <> BA (DR(IR(RR1 X15))) then X15 else X17 in
   let (rsrc, osrc) = memcpy_small_arg sz src tsrc in
   let (rdst, odst) = memcpy_small_arg sz dst tdst in
   let rec copy osrc odst sz =

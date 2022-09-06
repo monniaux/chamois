@@ -211,8 +211,10 @@ module Target (*: TARGET*) =
          variable_section ~sec:".data" ~bss:".bss" i
       | Section_const i | Section_small_const i ->
          variable_section ~sec:".section       .rodata" i
-      | Section_string       -> ".section	.rodata"
-      | Section_literal      -> ".section	.rodata"
+      | Section_string sz      ->
+         elf_mergeable_string_section sz ".section	.rodata"
+      | Section_literal sz     ->
+         elf_mergeable_literal_section sz ".section	.rodata"
       | Section_jumptable    -> ".section	.rodata"
       | Section_debug_info _ -> ".section	.debug_info,\"\",%progbits"
       | Section_debug_loc    -> ".section	.debug_loc,\"\",%progbits"
@@ -846,13 +848,6 @@ module Target (*: TARGET*) =
          fprintf oc "	cmoved.%a %a? %a = %a\n"
            bcond bt ireg rcond ireg rd coqint64 imm
         
-    let get_section_names name =
-      let (text, lit) =
-        match C2C.atom_sections name with
-        | t :: l :: _ -> (t, l)
-        | _    -> (Section_text, Section_literal) in
-      text,lit,Section_jumptable
-
     let print_align oc alignment =
       fprintf oc "	.balign %d\n" alignment
       

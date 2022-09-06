@@ -386,10 +386,11 @@ Proof.
   - destruct bf; try discriminate.
     + (* copy *)
       inv ARGS. discriminate.
-      inv H0. 2: discriminate.
+      inv H0. discriminate.
+      inv H2. 2: discriminate.
       inv SEL. inv SEM.
       eexists. split. econstructor. constructor. eassumption. constructor.
-      cbn. reflexivity. constructor.
+      eassumption. constructor. reflexivity. constructor.
 + (* select *)
   inv ARGS; try discriminate. inv H0; try discriminate. inv H2; try discriminate. inv H3; try discriminate.
   inv SEL.

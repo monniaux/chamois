@@ -405,6 +405,7 @@ let build_constraints_and_resources (opweights : opweights) seqa btl ifliftopt
           (opweights.latency_of_load trap chk addr (List.length lr))
           rd
     | Bstore (chk, addr, lr, src, _) ->
+       irreversible_action i;
         store chk addr lr src;
         add_input_regs i lr;
         add_input_reg i src;

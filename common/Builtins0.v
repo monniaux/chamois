@@ -429,7 +429,7 @@ Definition standard_builtin_table : list (string * standard_builtin) :=
 Definition standard_builtin_sig (b: standard_builtin) : signature :=
   match b with
   | BI_copy t =>
-      mksignature (t :: nil) t cc_default
+      mksignature (t :: Tint :: nil) t cc_default
   | BI_select t =>
       mksignature (Tint :: t :: t :: nil) t cc_default
   | BI_fabs | BI_fsqrt =>
@@ -464,7 +464,7 @@ Definition standard_builtin_sig (b: standard_builtin) : signature :=
 Program Definition standard_builtin_sem (b: standard_builtin) : builtin_sem (sig_res (standard_builtin_sig b)) :=
   match b with
   | BI_copy ty =>
-      mkbuiltin_v1t ty (fun (x : val) => Val.normalize x ty) _ _
+      mkbuiltin_v2t ty (fun (x : val) (y : val) => Val.normalize x ty) _ _
   | BI_select t =>
       mkbuiltin t 
        (fun vargs => match vargs with

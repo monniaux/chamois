@@ -107,7 +107,7 @@ let print_condition reg pp = function
 
 let print_operation reg pp = function
   | Omove, [r1] -> reg pp r1
-  | (Ocopy ty), [r1] -> fprintf pp "copy(%a, %s)" reg r1 (PrintAST.name_of_type ty)
+  | (Ocopy ty), [r1; r2] -> fprintf pp "copy(%a, %a, %s)" reg r1 reg r2 (PrintAST.name_of_type ty)
   | Ointconst n, [] -> fprintf pp "Ointconst(%ld)" (camlint_of_coqint n)
   | Olongconst n, [] -> fprintf pp "Olongconst(%LdL)" (camlint64_of_coqint n)
   | Ofloatconst n, [] -> fprintf pp "Ofloatconst(%F)" (camlfloat_of_coqfloat n)

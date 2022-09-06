@@ -112,10 +112,10 @@ Qed.
     Activated if either expansions or lct are on;
     Convert into BTL with basic-blocks, and with synthetic nodes
     only in the lct case;
-    Expansions are applied before lct, and verified separately
+    Expansions are applied after lct, and verified separately
     (not using the same set of rewriting rules);
     Code is translated back to RTL using the classical way.
-    RTL -> BTL (BB \/ BBSN) -> BTL (Expansed) + BTL (Lazy code optim) -> RTL
+   RTL -> BTL (BB \/ BBSN) -> BTL (Lazy code optim) + BTL (Expansed) -> RTL
  *)
 Module BTL_BBpasses.
 
@@ -123,8 +123,8 @@ Module BTL_BBpasses.
     (if negb (Compopts.optim_lct tt) then
       mkpass RTLtoBTL_BBlocks.match_prog
     else mkpass RTLtoBTL_BBlocksSNodes.match_prog)
-    ::: mkpass (match_if Compopts.optims_expanse BTL_Expansions.match_prog)
     ::: mkpass (match_if Compopts.optim_lct BTL_LazyCode.match_prog)
+    ::: mkpass (match_if Compopts.optims_expanse BTL_Expansions.match_prog)
     ::: mkpass BTLtoRTL_Classic.match_prog
     ::: pass_nil _.
 
@@ -133,10 +133,10 @@ Module BTL_BBpasses.
     do btlp <- if negb (Compopts.optim_lct tt) then
       RTLtoBTL_BBlocks.transf_program p
     else RTLtoBTL_BBlocksSNodes.transf_program p;
-    do p1 <- if Compopts.optims_expanse tt then
-      BTL_Expansions.transf_program btlp else OK btlp;
-    do p2 <- if Compopts.optim_lct tt then
-      BTL_LazyCode.transf_program p1 else OK p1;
+    do p1 <- if Compopts.optim_lct tt then
+      BTL_LazyCode.transf_program btlp else OK btlp;
+    do p2 <- if Compopts.optims_expanse tt then
+      BTL_Expansions.transf_program p1 else OK p1;
     BTLtoRTL_Classic.transf_program p2.
 
 End BTL_BBpasses.
@@ -162,13 +162,14 @@ Module BTL_BBpassesproof.
       destruct optims_expanse; inv H1; subst.
     1,2:
       apply bind_inversion in H2; destruct H2; inversion_clear H.
-    all: exists x0; split; auto.
-    1,4: apply BTL_Expansions.transf_program_match; auto.
-    1: exists x1; split; auto.
     3: exists x; split; auto.
-    5,6: exists x0; split; auto.
+    1,2,4: exists x0; split; auto.
     1,3: apply BTL_LazyCode.transf_program_match; auto.
-    all: exists tp; split; auto; apply BTLtoRTL_Classic.transf_program_match; auto.
+    1: exists x1; split; auto.
+    3,4,5: exists x0; split; auto.
+    1,5: apply BTL_Expansions.transf_program_match; auto.
+    2: inv H1.
+    1,2,3,4: exists tp; split; auto; apply BTLtoRTL_Classic.transf_program_match; auto.
   Qed.
 
   Section PRESERVATION.
@@ -190,12 +191,12 @@ Module BTL_BBpassesproof.
       eapply compose_forward_simulations;
       [ (apply RTLtoBTL_BBlocks.transf_program_correct; eauto; fail)
      || (apply RTLtoBTL_BBlocksSNodes.transf_program_correct; eauto; fail) |].
-    1,2:
-      eapply compose_forward_simulations;
-      [ apply BTL_Expansions.transf_program_correct; eauto |].
     1,3:
       eapply compose_forward_simulations;
       [ apply BTL_LazyCode.transf_program_correct; eauto |].
+    1,3:
+      eapply compose_forward_simulations;
+      [ apply BTL_Expansions.transf_program_correct; eauto |].
     all: apply BTLtoRTL_Classic.transf_program_correct; eauto.
   Qed.
 

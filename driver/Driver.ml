@@ -444,9 +444,9 @@ let cmdline_actions =
   @ f_opt "redundancy" option_fredundancy
   @ [ Exact "-mtune", String (fun s -> option_mtune := s) ]
   @ f_opt "lct" option_flct
-  @ f_opt "lct_trap" option_flct_trap
-  @ [ Exact "-flct_tlimit", Integer (fun n -> option_flct_tlimit := n) ]
-  @ [ Exact "-flct_nlimit", Integer (fun n -> option_flct_nlimit := n) ]
+  @ f_opt "lct-trap" option_flct_trap
+  @ [ Exact "-flct-tlimit", Integer (fun n -> option_flct_tlimit := n) ]
+  @ [ Exact "-flct-nlimit", Integer (fun n -> option_flct_nlimit := n) ]
   @ f_opt "prepass" option_fprepass
   @ f_opt "prepass-alias-rel" option_fprepass_alias_rel
   @ f_opt "prepass-alias-abs" option_fprepass_alias_abs
