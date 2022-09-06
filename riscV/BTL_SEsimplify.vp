@@ -501,7 +501,7 @@ Nondetfunction affine_long_add sv1 sv2 :=
       SOME svC <- affine_long_add_aux svC1 svC2 IN
       SOME svM <- affine_long_add_aux svM1 svM2 IN
       Some (fSop Oaddl (make_lfsv_cmp false svC svM))
-  | _, _ => None
+  | _, _ => affine_long_add_aux sv1 sv2
   end.
 
 Notation "'[]'" := (Snil _).
@@ -569,6 +569,14 @@ Compute affine_long_add
     (fScons (fSop Omull
       (fScons (fSinput xH)
       (fScons (fSop (Olongconst (Int64.repr 8)) fSnil) fSnil))) fSnil))).
+
+Compute affine_long_add
+  (fSop Omull
+    (fScons (fSinput xH)
+    (fScons (fSop (Olongconst (Int64.repr 2)) fSnil) fSnil)))
+  (fSop Omull
+    (fScons (fSop (Olongconst (Int64.repr 8)) fSnil)
+    (fScons (fSinput xH) fSnil))).
 
 Definition ok_sr_long (sv: sval) :=
   match sv with

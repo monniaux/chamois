@@ -102,6 +102,30 @@ Proof.
   split; eauto. inv S; reflexivity.
 Qed.
 
+Lemma affine_long_add_aux_default_correct sv1 sv2: forall fsv v1 v2 ctx,
+  affine_long_add_aux sv1 sv2 = Some fsv ->
+  eval_sval ctx sv1 = Some v1 ->
+  eval_sval ctx sv2 = Some v2 ->
+  eval_sval ctx fsv = Some (Val.addl v1 v2).
+Proof.
+  intros until ctx; unfold affine_long_add_aux.
+  destruct (affine_long_add_aux_match _ _); try congruence.
+  - intros H; inv H; simpl; do 4 autodestruct; try_simplify_someHyps.
+  - do 5 autodestruct; intros; try_simplify_someHyps.
+    apply Pos.eqb_eq in EQ; subst. intros MA1 MA2.
+    apply match_add_term_values_correct in MA1.
+    apply match_add_term_values_correct in MA2.
+    destruct MA1 as (h3_1 & h3_2 & h3_3 & MA1).
+    destruct MA2 as (h4_1 & h4_2 & h4_3 & MA2).
+    destruct MA1 as [[MA1L MA1R]|[MA1L MA1R]],
+             MA2 as [[MA2L MA2R]|[MA2L MA2R]]; subst; simpl.
+    all: destruct (_ # _); intros H1 H2; inv H1; inv H2; simpl; trivial;
+         rewrite Int64.mul_add_distr_l; do 2 f_equal.
+    + rewrite Int64.mul_commut; reflexivity.
+    + rewrite (Int64.mul_commut i0 _); reflexivity.
+    + rewrite Int64.mul_commut; rewrite (Int64.mul_commut i0 _); reflexivity.
+Qed.
+
 Lemma affine_long_add_correct sv1 sv2: forall fsv v1 v2 ctx,
   affine_long_add sv1 sv2 = Some fsv ->
   eval_sval ctx sv1 = Some v1 ->
@@ -110,85 +134,86 @@ Lemma affine_long_add_correct sv1 sv2: forall fsv v1 v2 ctx,
 Proof.
   unfold affine_long_add.
   destruct (affine_long_add_match _ _); try congruence.
-  do 4 autodestruct; intros p1 p2 MM1 MM2; subst.
-  apply match_mul_term_correct in MM1 as MM1'.
-  destruct MM1' as (l1 & svm1_1 & svm1_2 & h1_1 & h1_2 & h1_3 & h1_4 & h1_5 & h1_6 & svC1 & svM1).
-  apply match_mul_term_correct in MM2 as MM2'.
-  destruct MM2' as (l2 & svm2_1 & svm2_2 & h2_1 & h2_2 & h2_3 & h2_4 & h2_5 & h2_6 & svC2 & svM2).
-  subst.
-  erewrite affine_long_add_aux_case1_correct; eauto.
-  destruct (affine_long_add_aux _ _) eqn:AFF; try congruence.
-  eapply affine_long_add_aux_case2_correct in AFF; eauto.
-  destruct AFF as (l3 & l4 & r1 & r2 & l & MA1 & MA2 & PEQ & HL & S).
-  subst; intros. inv H.
-  apply match_mul_term_split in MM1.
-  apply match_mul_term_split in MM2.
-  apply match_add_term_values_correct in MA1.
-  apply match_add_term_values_correct in MA2.
-  destruct MA1 as (h3_1 & h3_2 & h3_3 & MA1).
-  destruct MA2 as (h4_1 & h4_2 & h4_3 & MA2).
-  destruct MM1 as [[MM1L MM1R]|[MM1L MM1R]],
-           MM2 as [[MM2L MM2R]|[MM2L MM2R]],
-           MA1 as [[MA1L MA1R]|[MA1L MA1R]],
-           MA2 as [[MA2L MA2R]|[MA2L MA2R]]; subst;
-  revert H0; revert H1; simpl.
-  all: destruct (_ # _); intros H1 H2; inv H1; inv H2; simpl; trivial.
-  all: do 2 f_equal.
-  - rewrite Int64.mul_add_distr_l, 2Int64.add_assoc.
-    f_equal. rewrite <- 2Int64.add_assoc, (Int64.add_commut l1 _).
-    reflexivity.
-  - rewrite Int64.mul_add_distr_l, 2Int64.add_assoc.
-    f_equal. rewrite <- 2Int64.add_assoc, (Int64.add_commut l1 _).
-    rewrite (Int64.mul_commut l4 _); reflexivity.
-  - rewrite Int64.mul_add_distr_l, 2Int64.add_assoc.
-    f_equal. rewrite <- 2Int64.add_assoc, (Int64.add_commut l1 _).
-    rewrite (Int64.mul_commut l3 _); reflexivity.
-  - rewrite Int64.mul_add_distr_l, 2Int64.add_assoc.
-    f_equal. rewrite <- 2Int64.add_assoc, (Int64.add_commut l1 _).
-    rewrite (Int64.mul_commut l3 _); rewrite (Int64.mul_commut l4 _);
-    reflexivity.
-  - rewrite Int64.mul_add_distr_l, <- 2Int64.add_assoc.
-    f_equal. rewrite 2Int64.add_assoc. rewrite <- Int64.add_assoc.
-    rewrite Int64.add_commut; reflexivity.
-  - rewrite Int64.mul_add_distr_l, <- 2Int64.add_assoc.
-    rewrite (Int64.mul_commut l4 _). f_equal.
-    rewrite 2Int64.add_assoc. rewrite <- Int64.add_assoc.
-    rewrite Int64.add_commut; reflexivity.
-  - rewrite Int64.mul_add_distr_l, <- 2Int64.add_assoc.
-    f_equal. rewrite 2Int64.add_assoc. rewrite <- Int64.add_assoc.
-    rewrite Int64.add_commut, Int64.mul_commut; reflexivity.
-  - rewrite Int64.mul_add_distr_l, <- 2Int64.add_assoc.
-    rewrite (Int64.mul_commut l4 _). f_equal.
-    rewrite 2Int64.add_assoc. rewrite <- Int64.add_assoc.
-    rewrite Int64.add_commut, Int64.mul_commut; reflexivity.
-  - rewrite Int64.mul_add_distr_l. rewrite 2Int64.add_assoc.
-    f_equal. rewrite <- (Int64.add_assoc (Int64.mul _ _) _).
-    rewrite Int64.add_commut, Int64.mul_commut; reflexivity.
-  - rewrite Int64.mul_add_distr_l. rewrite 2Int64.add_assoc.
-    f_equal. rewrite <- (Int64.add_assoc (Int64.mul _ _) _).
-    rewrite Int64.add_commut, (Int64.mul_commut l4 _); reflexivity.
-  - rewrite Int64.mul_add_distr_l. rewrite 2Int64.add_assoc.
-    f_equal. rewrite <- (Int64.add_assoc (Int64.mul _ _) _).
-    rewrite Int64.add_commut, (Int64.mul_commut l3 _); reflexivity.
-  - rewrite Int64.mul_add_distr_l. rewrite 2Int64.add_assoc.
-    f_equal. rewrite <- (Int64.add_assoc (Int64.mul _ _) _).
-    rewrite Int64.add_commut.
-    rewrite (Int64.mul_commut l3 _), (Int64.mul_commut l4 _); reflexivity.
-  - rewrite Int64.mul_add_distr_l. rewrite (Int64.add_commut _ l2).
-    rewrite 2Int64.add_assoc. f_equal.
-    rewrite Int64.add_commut, Int64.add_assoc; reflexivity.
-  - rewrite Int64.mul_add_distr_l. rewrite (Int64.add_commut _ l2).
-    rewrite 2Int64.add_assoc. f_equal.
-    rewrite Int64.add_commut, Int64.add_assoc.
-    rewrite (Int64.mul_commut l4 _); reflexivity.
-  - rewrite Int64.mul_add_distr_l. rewrite (Int64.add_commut _ l2).
-    rewrite 2Int64.add_assoc. f_equal.
-    rewrite Int64.add_commut, Int64.add_assoc.
-    rewrite (Int64.mul_commut l3 _); reflexivity.
-  - rewrite Int64.mul_add_distr_l. rewrite (Int64.add_commut _ l2).
-    rewrite 2Int64.add_assoc. f_equal.
-    rewrite Int64.add_commut, Int64.add_assoc.
-    rewrite (Int64.mul_commut l3 _), (Int64.mul_commut l4 _); reflexivity.
+  - do 4 autodestruct; intros p1 p2 MM1 MM2; subst.
+    apply match_mul_term_correct in MM1 as MM1'.
+    destruct MM1' as (l1 & svm1_1 & svm1_2 & h1_1 & h1_2 & h1_3 & h1_4 & h1_5 & h1_6 & svC1 & svM1).
+    apply match_mul_term_correct in MM2 as MM2'.
+    destruct MM2' as (l2 & svm2_1 & svm2_2 & h2_1 & h2_2 & h2_3 & h2_4 & h2_5 & h2_6 & svC2 & svM2).
+    subst.
+    erewrite affine_long_add_aux_case1_correct; eauto.
+    destruct (affine_long_add_aux _ _) eqn:AFF; try congruence.
+    eapply affine_long_add_aux_case2_correct in AFF; eauto.
+    destruct AFF as (l3 & l4 & r1 & r2 & l & MA1 & MA2 & PEQ & HL & S).
+    subst; intros. inv H.
+    apply match_mul_term_split in MM1.
+    apply match_mul_term_split in MM2.
+    apply match_add_term_values_correct in MA1.
+    apply match_add_term_values_correct in MA2.
+    destruct MA1 as (h3_1 & h3_2 & h3_3 & MA1).
+    destruct MA2 as (h4_1 & h4_2 & h4_3 & MA2).
+    destruct MM1 as [[MM1L MM1R]|[MM1L MM1R]],
+             MM2 as [[MM2L MM2R]|[MM2L MM2R]],
+             MA1 as [[MA1L MA1R]|[MA1L MA1R]],
+             MA2 as [[MA2L MA2R]|[MA2L MA2R]]; subst;
+    revert H0; revert H1; simpl.
+    all: destruct (_ # _); intros H1 H2; inv H1; inv H2; simpl; trivial.
+    all: do 2 f_equal.
+    + rewrite Int64.mul_add_distr_l, 2Int64.add_assoc.
+      f_equal. rewrite <- 2Int64.add_assoc, (Int64.add_commut l1 _).
+      reflexivity.
+    + rewrite Int64.mul_add_distr_l, 2Int64.add_assoc.
+      f_equal. rewrite <- 2Int64.add_assoc, (Int64.add_commut l1 _).
+      rewrite (Int64.mul_commut l4 _); reflexivity.
+    + rewrite Int64.mul_add_distr_l, 2Int64.add_assoc.
+      f_equal. rewrite <- 2Int64.add_assoc, (Int64.add_commut l1 _).
+      rewrite (Int64.mul_commut l3 _); reflexivity.
+    + rewrite Int64.mul_add_distr_l, 2Int64.add_assoc.
+      f_equal. rewrite <- 2Int64.add_assoc, (Int64.add_commut l1 _).
+      rewrite (Int64.mul_commut l3 _); rewrite (Int64.mul_commut l4 _);
+      reflexivity.
+    + rewrite Int64.mul_add_distr_l, <- 2Int64.add_assoc.
+      f_equal. rewrite 2Int64.add_assoc. rewrite <- Int64.add_assoc.
+      rewrite Int64.add_commut; reflexivity.
+    + rewrite Int64.mul_add_distr_l, <- 2Int64.add_assoc.
+      rewrite (Int64.mul_commut l4 _). f_equal.
+      rewrite 2Int64.add_assoc. rewrite <- Int64.add_assoc.
+      rewrite Int64.add_commut; reflexivity.
+    + rewrite Int64.mul_add_distr_l, <- 2Int64.add_assoc.
+      f_equal. rewrite 2Int64.add_assoc. rewrite <- Int64.add_assoc.
+      rewrite Int64.add_commut, Int64.mul_commut; reflexivity.
+    + rewrite Int64.mul_add_distr_l, <- 2Int64.add_assoc.
+      rewrite (Int64.mul_commut l4 _). f_equal.
+      rewrite 2Int64.add_assoc. rewrite <- Int64.add_assoc.
+      rewrite Int64.add_commut, Int64.mul_commut; reflexivity.
+    + rewrite Int64.mul_add_distr_l. rewrite 2Int64.add_assoc.
+      f_equal. rewrite <- (Int64.add_assoc (Int64.mul _ _) _).
+      rewrite Int64.add_commut, Int64.mul_commut; reflexivity.
+    + rewrite Int64.mul_add_distr_l. rewrite 2Int64.add_assoc.
+      f_equal. rewrite <- (Int64.add_assoc (Int64.mul _ _) _).
+      rewrite Int64.add_commut, (Int64.mul_commut l4 _); reflexivity.
+    + rewrite Int64.mul_add_distr_l. rewrite 2Int64.add_assoc.
+      f_equal. rewrite <- (Int64.add_assoc (Int64.mul _ _) _).
+      rewrite Int64.add_commut, (Int64.mul_commut l3 _); reflexivity.
+    + rewrite Int64.mul_add_distr_l. rewrite 2Int64.add_assoc.
+      f_equal. rewrite <- (Int64.add_assoc (Int64.mul _ _) _).
+      rewrite Int64.add_commut.
+      rewrite (Int64.mul_commut l3 _), (Int64.mul_commut l4 _); reflexivity.
+    + rewrite Int64.mul_add_distr_l. rewrite (Int64.add_commut _ l2).
+      rewrite 2Int64.add_assoc. f_equal.
+      rewrite Int64.add_commut, Int64.add_assoc; reflexivity.
+    + rewrite Int64.mul_add_distr_l. rewrite (Int64.add_commut _ l2).
+      rewrite 2Int64.add_assoc. f_equal.
+      rewrite Int64.add_commut, Int64.add_assoc.
+      rewrite (Int64.mul_commut l4 _); reflexivity.
+    + rewrite Int64.mul_add_distr_l. rewrite (Int64.add_commut _ l2).
+      rewrite 2Int64.add_assoc. f_equal.
+      rewrite Int64.add_commut, Int64.add_assoc.
+      rewrite (Int64.mul_commut l3 _); reflexivity.
+    + rewrite Int64.mul_add_distr_l. rewrite (Int64.add_commut _ l2).
+      rewrite 2Int64.add_assoc. f_equal.
+      rewrite Int64.add_commut, Int64.add_assoc.
+      rewrite (Int64.mul_commut l3 _), (Int64.mul_commut l4 _); reflexivity.
+  - apply affine_long_add_aux_default_correct.
 Qed.
 
 Lemma affine_long_mul_correct sv: forall l p v ctx,
