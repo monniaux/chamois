@@ -112,7 +112,7 @@ let constants : (P.t, operation) Hashtbl.t = Hashtbl.create 100
 (** Maps candidates keys to candidate type (cand_t) *)
 let candidates : (ckey_t, cand_t) Hashtbl.t = Hashtbl.create 100
 
-let is_SR = ref true
+let is_SR = ref false
 let ok_trap = ref false
 let tlimit = ref 0
 let nlimit = ref 0
