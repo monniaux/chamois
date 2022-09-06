@@ -274,7 +274,7 @@ let set_predicate_value cand bitvi pred b =
 
 (** Debugging functions*)
 
-let log_lvl = 2
+let log_lvl = 0
 let save_stats = false
 let stat_nb_cand_notrap = ref 0
 let stat_nb_cand_trap = ref 0
