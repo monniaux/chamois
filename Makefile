@@ -211,7 +211,7 @@ FILES=$(VLIB) $(COMMON) $(BACKEND) $(BTL) $(CFRONTEND) $(DRIVER) $(FLOCQ) \
 # Generated source files
 
 GENERATED=\
-  $(ARCH)/ConstpropOp.v $(ARCH)/SelectOp.v $(ARCH)/SelectLong.v \
+  $(ARCH)/ConstpropOp.v $(ARCH)/SelectOp.v $(ARCH)/SelectLong.v $(ARCH)/BTL_SEsimplify.v \
   backend/SelectDiv.v backend/SplitLong.v \
   cparser/Parser.v
 
