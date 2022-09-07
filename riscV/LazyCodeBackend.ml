@@ -4,14 +4,18 @@ open LazyCodeCore
 
 let is_constant_op op =
   match op with
-  | Ointconst _ -> false (* TODO for now we only focus on long *)
+  | Ointconst _ -> false (* TODO future work for now we only focus on long *)
   | Olongconst _ -> true
   | _ -> false
 
+(* When the candidate is a pattern, this function is call on the first SRcons
+ * (i.e. the last one when iterating, which is ending with SRnil).
+ * If the instruction does not contains an immediate argument, then we
+ * ensure one of the input register is detected as a constant. *)
 let is_injuring_op op args cargs =
   match op with
-  | Oaddimm _ -> false (* TODO *)
-  | Oadd -> false (* TODO *)
+  | Oaddimm _ -> false (* TODO future work *)
+  | Oadd -> false (* TODO future work *)
   | Oaddlimm _ -> List.exists (P.( = ) (List.hd args)) cargs
   | Oaddl ->
       let a1 = List.nth args 0 and a2 = List.nth args 1 in
@@ -22,10 +26,15 @@ let is_injuring_op op args cargs =
         List.exists (P.( = ) ax) cargs
   | _ -> false
 
+(* Auxiliary function for candidate detection: the [sr_pattern] parameter
+ * is a reference containing the current sequence, which will be either:
+ * - continued if [sr_pattern] + [op, args, dst] is a valid pattern
+ * - stopped (by writing [SRnil] in [sr_pattern]) if the triplet is
+ *   a new candidate outside the pattern or if it is not a candidate. *)
 let is_sr_candidate_op op args dst sr_pattern =
   if !is_SR then
     match (op, args) with
-    | Omul, [ a1; a2 ] -> false (* TODO *)
+    | Omul, [ a1; a2 ] -> false (* TODO future work *)
     | Oshllimm l, [ a1 ] -> (
         match !sr_pattern with
         | SRnil | SRcons (Oshllimm _, _, _, SRnil) -> true
@@ -52,9 +61,12 @@ let get_const_from_reg r =
   | Olongconst l -> Camlcoq.camlint64_of_coqint l
   | _ -> failwith "get_const_from_reg: unsupported constant"
 
+(* Extracting the constant value from a SR key. *)
 let extract_ckey_const = function
+  (* When we have a single shift *)
   | CSR (SRcons (Oshllimm l, _, _, SRnil)) ->
       Int64.shift_left 1L (Int32.to_int (Camlcoq.camlint_of_coqint l))
+  (* When we have two combined shifts (instruction selection) *)
   | CSR
       (SRcons
         ( Oaddl,
@@ -64,11 +76,17 @@ let extract_ckey_const = function
       Int64.add
         (Int64.shift_left 1L (Int32.to_int (Camlcoq.camlint_of_coqint l1)))
         (Int64.shift_left 1L (Int32.to_int (Camlcoq.camlint_of_coqint l2)))
+  (* General case *)
   | CSR (SRcons (_, args, _, SRnil)) ->
       let r = List.find is_constant_reg args in
       get_const_from_reg r
   | _ -> failwith "extract_ckey_const: unsupported ckey"
 
+(* Extracting the arguments to consider when looking a candidate.
+ * For instance, when the candidate is the (shift + shift) pattern,
+ * we first assert that arguments for both shifts are equal, and we
+ * ignore the argument of the add, as it is simply the combination
+ * of the shifts results. *)
 let extract_ckey_args = function
   | CSR
       (SRcons
@@ -99,4 +117,5 @@ let match_injuring_op op args dst r =
         if ax = r && r = dst then Some (get_const_from_reg ac) else None
   | _ -> None
 
+(* This is the operation that we will use to insert an update in SR *)
 let sr_update_op l = Oaddlimm l

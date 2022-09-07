@@ -5,6 +5,8 @@ Require Import BTL_SEtheory BTL_SEsimuref BTL_SEsimplify.
 
 Import SvalNotations.
 
+(** * Proofs for affine operations *)
+
 Theorem sval_ind_affine:
   forall (P: sval -> Prop)
   (f : forall (r : reg) (hid : hashcode), P (Sinput r hid))

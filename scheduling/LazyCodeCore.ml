@@ -82,8 +82,13 @@ type sr_ckey_t = SRnil | SRcons of operation * P.t list * P.t * sr_ckey_t
 
 type ckey_t = CCM of cm_ckey_t | CSR of sr_ckey_t
 
-(** Kind of candidates for CM/SR
- - SR: not used yet
+(** Kind of candidates for CM/SR (splitted with the CCM|CSR type)
+ - SRcons: Strength-Reduction candidate, as for CMop but with two additional info:
+   + The destination register
+   + A list of SR candidate, to form a pattern (initially for detecting
+     instruction selection sequences)
+   Note that when a SRcons contains multiple elements every "sub" key is
+   pointing to the same [cand_t] record (patterns are seen as a whole).
  - CMop: Code Motion candidate representing a RTL Op
  - CMload: Code Motion candidate representing a RTL Load *)
 
@@ -109,10 +114,11 @@ type cand_t = {
 (** Maps registers to immediate constant operation (if they are unchanged over the whole function) *)
 let constants : (P.t, operation) Hashtbl.t = Hashtbl.create 100
 
-(** Maps candidates keys to candidate type (cand_t) *)
+(** Maps candidates keys to candidate type [cand_t] *)
 let candidates : (ckey_t, cand_t) Hashtbl.t = Hashtbl.create 100
 
-let is_SR = ref false
+(* Manually activate SR *)
+let is_SR = ref true
 let ok_trap = ref false
 let tlimit = ref 0
 let nlimit = ref 0

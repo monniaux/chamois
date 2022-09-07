@@ -105,6 +105,7 @@ Definition orimm64 (fsv1: sval) (n: int64) := opimm64 fsv1 n Oorl OEoril.
 Definition xorimm64 (fsv1: sval) (n: int64) := opimm64 fsv1 n Oxorl OExoril.
 Definition sltimm64 (fsv1: sval) (n: int64) := opimm64 fsv1 n (OEsltl None) OEsltil.
 Definition sltuimm64 (fsv1: sval) (n: int64) := opimm64 fsv1 n (OEsltul None) OEsltiul.
+
 (** ** Comparisons intructions *)
 
 Definition cond_int32s (cmp: comparison) (lsv: list_sval) (optR: option oreg) :=
@@ -457,6 +458,10 @@ Nondetfunction target_op_expanse (op: operation) (lsv: list sval) :=
 Local Open Scope option_monad_scope.
 Local Open Scope positive_scope.
 
+(** * Affine terms rewritings *)
+
+(** ** Affine addition *)
+
 Nondetfunction match_add_term_values sv1 sv2 :=
   match sv1, sv2 with
   | Sop (Olongconst l) (Snil hid1) hid2, Sinput r hid3 => Some (l, r)
@@ -504,6 +509,8 @@ Nondetfunction affine_long_add sv1 sv2 :=
   | _, _ => affine_long_add_aux sv1 sv2
   end.
 
+(** ** Affine multiplication *)
+
 Notation "'[]'" := (Snil _).
 Notation "'[' sv1 ';' sv2 ']'" := (Scons sv1 (Scons sv2 (Snil _) _) _).
 
@@ -532,21 +539,27 @@ Fixpoint affine_long_mul sv l (rec_mode: bool) : option (sval * positive) :=
   | _ => None
   end.
 
-(* (3 + x1) * 10 = Some (30 + 10 * x1) *)
+(** Some tests to see if it works:
+    LHS: input; RHS: expected output
+ *)
+
+(*
+
+(** (3 + x1) * 10 = Some (30 + 10 * x1) *)
 Compute affine_long_mul
   (fSop Oaddl
     (fScons (fSop (Olongconst (Int64.repr 3)) fSnil)
     (fScons (fSinput xH) fSnil)))
   (Int64.repr 10).
 
-(* x1 * x1 * 10 = None (not under affine form) *)
+(** x1 * x1 * 10 = None (not under affine form) *)
 Compute affine_long_mul
   (fSop Omull
     (fScons (fSinput xH)
     (fScons (fSinput xH) fSnil)))
   (Int64.repr 10).
 
-(* ((x4 * 12 + x7) + 3) * 12 = Some(36 + 144 * x4 + 12 * x7) *)
+(** ((x4 * 12 + x7) + 3) * 12 = Some(36 + 144 * x4 + 12 * x7) *)
 Compute affine_long_mul
   (fSop Oaddl
     (fScons (fSop Oaddl
@@ -557,7 +570,7 @@ Compute affine_long_mul
     (fScons (fSop (Olongconst (Int64.repr 3)) fSnil) fSnil)))
   (Int64.repr 12).
 
-(* (2 + (x1 * 2)) + (8 + (x1 * 8)) = 10 * (10 * x1) *)
+(** (2 + (x1 * 2)) + (8 + (x1 * 8)) = 10 * (10 * x1) *)
 Compute affine_long_add
   (fSop Oaddl
     (fScons (fSop (Olongconst (Int64.repr 2)) fSnil)
@@ -570,6 +583,7 @@ Compute affine_long_add
       (fScons (fSinput xH)
       (fScons (fSop (Olongconst (Int64.repr 8)) fSnil) fSnil))) fSnil))).
 
+(** (x1 * 2) + (8 * x1) = (10 * x1) *)
 Compute affine_long_add
   (fSop Omull
     (fScons (fSinput xH)
@@ -577,6 +591,11 @@ Compute affine_long_add
   (fSop Omull
     (fScons (fSop (Olongconst (Int64.repr 8)) fSnil)
     (fScons (fSinput xH) fSnil))).
+
+ *)
+
+(** Filtering multiplications before entering the recursive
+    affine transformation *)
 
 Definition ok_sr_long (sv: sval) :=
   match sv with
@@ -590,6 +609,8 @@ Definition ok_sr_mul (sv1 sv2: sval) : option (int64 * sval) :=
   | _, Some l => Some (l, sv1)
   | _, _ => None
   end.
+
+(** Rewriting SR *)
 
 Definition op_strength_reduction (op: operation) (lsv: list sval) :=
   match op, lsv with
@@ -612,17 +633,17 @@ Definition op_strength_reduction (op: operation) (lsv: list sval) :=
 
 Local Close Scope positive_scope.
 
+(** Choosing what to do according to rewriting rules set *)
+
 Definition rewrite_ops (RRULES: rrules_set) (op: operation) (lsv: list sval):
   option sval :=
   match RRULES with
-  | RRexpansions => target_op_expanse op lsv (* TODO Add something to control branches expansions? *)
+  | RRexpansions => target_op_expanse op lsv (* TODO future work Add something to control branches expansions? *)
   | RRstrength => op_strength_reduction op lsv
   | RRnone => None
   end.
 
 Local Open Scope option_monad_scope.
-
-(** Target branches expansions using "fake" values *)
 
 (** Target branches expansions using "fake" values *)
 

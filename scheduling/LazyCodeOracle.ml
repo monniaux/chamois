@@ -169,17 +169,25 @@ let initialize_static_predicates card ckey cand =
 
 type bb_tf_event_t = E_matchN | E_matchX | E_smash | E_injure | E_end
 
-(** TODO 
- * This function is parametrized with a transfer function [tf],
- to apply when encountering the candidate ([ckey], [cand]) in the block [ib].
- It updates 3 pointers:
- - [offset]: is equal to the number of BTL instruction at the end
- - [border]: indicates the point separating the entry part from the exit part
- - [first_smash]: contains the offset of the first instruction smashing the
-   candidate dependencies *)
-
-(* TODO modify this to be far more adaptative in order to support LSR,
- * ie, we want to have a more flexible tf, and less reference parameters... *)
+(** This function performs an analysis over a single basic-block [ib].
+ *  It has currently two main purposes:
+ *  - Computing the transp, injure, ncomp, and xcomp predicates
+ *  - Computing insertion points
+ *  A transfer function [tf] must be given as an argument, with the
+ *  following expected signature:
+ *  tf : (offset: int) -> (border: int) -> (first_smash: int) -> bb_tf_event_t -> unit
+ *  where:
+    - [offset]: current position in the block;
+      it is equal to the number of BTL instruction at the end
+    - [border]: indicates the point separating the entry part from the exit part
+    - [first_smash]: contains the offset of the first instruction smashing the
+      given candidate dependencies
+    - [bb_tf_event_t]: sum type given to [tf] to indicate one of five cases:
+      + E_matchN: we matched the candidate in the entry part
+      + E_matchX: we matched the candidate in the exit part
+      + E_smash: one of the candidate dependencies was smashed
+      + E_injure: one of the candidate dependencies was injured
+      + E_end: we reached the end of the basic-block. *)
 let bb_analysis ckey cand tf ib =
   let offset = ref 0 and border = ref 0 and first_smash = ref 0 in
   let inc_offset () = offset := !offset + 1
@@ -441,6 +449,9 @@ let update_tf blk2id succs_list cand pc bitvi sols =
   llog 3 "nupdate is %b\n" nupdate;
   [| xupdate; nupdate |]
 
+(* TODO I am not so sure about the update predicate,
+ * it might be useless to separate N-update from X-update
+ * above. Below is an attempt doing it all in one *)
 let update_tf' blk2id succs_list cand pc bitvi sols =
   let ncomp = get_predicate_value cand bitvi P_ncomp
   and xcomp = get_predicate_value cand bitvi P_xcomp in
@@ -493,9 +504,10 @@ let round_robin btl tf wl blk2id card predicates cand =
         let succs_list = ibf.binfo.successors
         and preds_list = ibf.binfo.predecessors in
         let alist = if is_fwd then preds_list else succs_list in
-        (* Apply the transfer function here *)
         let old_outs = Array.map (fun sol -> Bitv.get sol bitvi) sols in
+        (* Applying the transfer function *)
         let outs = tf blk2id alist cand pc bitvi sols in
+        (* This condition tests if something changed *)
         if
           Array.exists2 (fun a b -> a != b) outs old_outs
           || not (Bitv.get visited bitvi)
@@ -617,6 +629,7 @@ let find_substcrit_targets btl blk2id id2blk cand =
     List.iter
       (fun succ ->
         let succi = pget succ blk2id in
+        (* XXX can do a stack overflow here?! *)
         llog 1 "iterate over succ=%d\n" (p2i succ);
         if (not (Bitv.get ncritical_bv succi)) && Bitv.get nsubstcrit_bv succi
         then (
