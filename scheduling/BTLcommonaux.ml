@@ -66,11 +66,7 @@ let mk_function _fn_info _fn_gm _fn_sig _fn_params _fn_stacksize _fn_code
 let pget p t = get_some @@ PTree.get p t
 
 let reset_visited_ibf btl =
-  PTree.map
-    (fun n ibf ->
-      ibf.binfo.visited <- false;
-      ibf)
-    btl
+  List.iter (fun (n, ibf) -> ibf.binfo.visited <- false) (PTree.elements btl)
 
 let apply_over_function btl tf =
   List.iter (fun (n, ibf) -> tf n ibf) (PTree.elements btl)
@@ -175,7 +171,6 @@ let plist2IS l = OrdIS.of_list (List.map p2i l)
 (** Invariants map related functions *)
 
 let mk_ir _force_input _regof = { force_input = _force_input; regof = _regof }
-
 let empty_csasv () = { aseq = []; outputs = Regset.empty }
 
 let get_inv_in_gm_or_def n gm =
@@ -213,28 +208,26 @@ let add_aseq_in_gm n gm dst iv inv_type =
   let inv =
     match inv_type with
     | Gluing ->
-      {
-        history = inv.history;
-        glue =
-          {
-            aseq = (dst, iv) :: inv.glue.aseq;
-            outputs = inv.glue.outputs
-          };
-      }
+        {
+          history = inv.history;
+          glue =
+            { aseq = (dst, iv) :: inv.glue.aseq; outputs = inv.glue.outputs };
+        }
     | History ->
-      {
-        glue = inv.glue;
-        history =
-          {
-            aseq = (dst, iv) :: inv.history.aseq;
-            outputs = inv.history.outputs;
-          };
-      }
+        {
+          glue = inv.glue;
+          history =
+            {
+              aseq = (dst, iv) :: inv.history.aseq;
+              outputs = inv.history.outputs;
+            };
+        }
   in
   PTree.set n inv gm
 
 let build_liveness_invariants elts gm =
   let gm = ref gm in
-  List.iter (fun (n, ibf) ->
-      gm := add_outputs_in_gm n !gm ibf.binfo.input_regs Gluing) elts;
+  List.iter
+    (fun (n, ibf) -> gm := add_outputs_in_gm n !gm ibf.binfo.input_regs Gluing)
+    elts;
   !gm
