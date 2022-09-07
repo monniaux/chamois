@@ -851,6 +851,7 @@ S debug
 S export
 S cparser
 S extraction
+S scheduling
 
 B lib
 B common
@@ -862,6 +863,7 @@ B debug
 B export
 B cparser
 B extraction
+B scheduling
 EOF
 
 $make CoqProject
