@@ -21,6 +21,7 @@ open HashedSet
 
 let build_op_ckey trap op args dst sr_pattern =
   if is_sr_candidate_op op args dst sr_pattern then (
+    stat_incr stat_nb_cand_sr;
     sr_pattern := SRcons (op, args, dst, !sr_pattern);
     CSR !sr_pattern)
   else (
@@ -40,6 +41,7 @@ let insert_cand ckey pc memdep =
     match Hashtbl.find_opt candidates target_ckey with
     | None -> Hashtbl.add candidates ckey (mk_cand ipc memdep)
     | Some old_cand ->
+        if is_sr_ckey ckey then stat_decr stat_nb_cand_sr;
         Hashtbl.remove candidates target_ckey;
         Hashtbl.add candidates ckey old_cand;
         old_cand.lhs_s <- OrdIS.add ipc old_cand.lhs_s
@@ -451,7 +453,9 @@ let update_tf blk2id succs_list cand pc bitvi sols =
 
 (* TODO I am not so sure about the update predicate,
  * it might be useless to separate N-update from X-update
- * above. Below is an attempt doing it all in one *)
+ * above. Below is an attempt doing it all in one.
+ * Apparently it works well :)
+ * *)
 let update_tf' blk2id succs_list cand pc bitvi sols =
   let ncomp = get_predicate_value cand bitvi P_ncomp
   and xcomp = get_predicate_value cand bitvi P_xcomp in
@@ -924,6 +928,7 @@ let strength_reduce_update ckey cand const ib =
           | Some vinj ->
               llog 2 "strength_reduce_update: update\n";
               was_updated := true;
+              stat_incr stat_nb_update_sr;
               Bseq
                 ( Bop
                     ( sr_update_op
@@ -963,7 +968,7 @@ let code_motion_gen btl id2blk ckey cand insert_pred replace_pred is_entry =
           ref (compute_insertion_point ckey cand !ib is_entry)
         in
         if insert then (
-          stat_entry_ckey is_entry ckey true;
+          stat_code_motion is_entry ckey true;
           llog 2
             "code_motion_gen: insert with i is %d, blk_target is %d, \
              insertion_point is %d\n"
@@ -972,7 +977,7 @@ let code_motion_gen btl id2blk ckey cand insert_pred replace_pred is_entry =
           ib := insert_node inst !insertion_point !ib;
           insertion_point := !insertion_point + 2);
         if replace then (
-          stat_entry_ckey is_entry ckey false;
+          stat_code_motion is_entry ckey false;
           llog 2
             "code_motion_gen: replace with i is %d, blk_target is %d, \
              insertion_point is %d\n"
@@ -1003,6 +1008,7 @@ let code_motion btl id2blk ckey cand =
   and nreplace = get_predicate_cand cand P_nreplace
   and xreplace = get_predicate_cand cand P_xreplace in
   let ok_insert = not (Bitv.all_zeros ninsert && Bitv.all_zeros xinsert) in
+  (*let ok_replace = not (Bitv.all_zeros nreplace && Bitv.all_zeros xreplace) in*)
   if ok_insert then (
     let vaux = r2pi () in
     cand.vaux <- Some vaux;
@@ -1095,7 +1101,8 @@ let build_invariants btl entry card blk2id id2blk =
           in
           Bitv.iteri
             (fun i b ->
-              (* TODO add something to remember where (which block) the constant has been seen for the first time *)
+              (* TODO add something to remember where (which block) the constant has been seen for the first time?
+               * Normally the above suggestion should be useless thanks to the transparency analysis... *)
               let blk_target = IM.find i id2blk in
               if not (P.( = ) blk_target entry) then (
                 (match ckey with

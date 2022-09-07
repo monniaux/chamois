@@ -79,7 +79,6 @@ type cm_ckey_t =
   | CMload of trapping_mode * memory_chunk * addressing * P.t list
 
 type sr_ckey_t = SRnil | SRcons of operation * P.t list * P.t * sr_ckey_t
-
 type ckey_t = CCM of cm_ckey_t | CSR of sr_ckey_t
 
 (** Kind of candidates for CM/SR (splitted with the CCM|CSR type)
@@ -150,7 +149,8 @@ let is_trapping_ckey = function
 (** Default predicate value *)
 let default_predicate_value = function
   | P_ncomp | P_xcomp | P_injured | P_nearliest | P_xearliest | P_nlatest
-  | P_xlatest | P_ninsert | P_xinsert | P_nreplace | P_xreplace | P_nupdate | P_xupdate ->
+  | P_xlatest | P_ninsert | P_xinsert | P_nreplace | P_xreplace | P_nupdate
+  | P_xupdate ->
       false
   | _ -> true
 
@@ -284,58 +284,81 @@ let set_predicate_value cand bitvi pred b =
 (** Debugging functions*)
 
 let log_lvl = 0
-let save_stats = false
+let save_stats = true
 let stat_nb_cand_notrap = ref 0
-let stat_nb_cand_trap = ref 0
 let stat_nb_n_insert_notrap = ref 0
 let stat_nb_x_insert_notrap = ref 0
-let stat_nb_n_insert_trap = ref 0
-let stat_nb_x_insert_trap = ref 0
 let stat_nb_n_replace_notrap = ref 0
 let stat_nb_x_replace_notrap = ref 0
+let stat_nb_cand_trap = ref 0
+let stat_nb_n_insert_trap = ref 0
+let stat_nb_x_insert_trap = ref 0
 let stat_nb_n_replace_trap = ref 0
 let stat_nb_x_replace_trap = ref 0
+let stat_nb_cand_sr = ref 0
+let stat_nb_n_insert_sr = ref 0
+let stat_nb_x_insert_sr = ref 0
+let stat_nb_n_replace_sr = ref 0
+let stat_nb_x_replace_sr = ref 0
+let stat_nb_update_sr = ref 0
 let stat_lct_exec_time = ref 0.
 
 let reset_stats () =
   stat_nb_cand_notrap := 0;
-  stat_nb_cand_trap := 0;
   stat_nb_n_insert_notrap := 0;
   stat_nb_x_insert_notrap := 0;
-  stat_nb_n_insert_trap := 0;
-  stat_nb_x_insert_trap := 0;
   stat_nb_n_replace_notrap := 0;
   stat_nb_x_replace_notrap := 0;
+  stat_nb_cand_trap := 0;
+  stat_nb_n_insert_trap := 0;
+  stat_nb_x_insert_trap := 0;
   stat_nb_n_replace_trap := 0;
   stat_nb_x_replace_trap := 0;
+  stat_nb_cand_sr := 0;
+  stat_nb_n_insert_sr := 0;
+  stat_nb_x_insert_sr := 0;
+  stat_nb_n_replace_sr := 0;
+  stat_nb_x_replace_sr := 0;
+  stat_nb_update_sr := 0;
   stat_lct_exec_time := 0.
 
 let stat_incr i = i := !i + 1
+let stat_decr i = i := !i - 1
 
-let stat_entry_ckey is_entry ckey is_insert =
+let stat_code_motion is_entry ckey is_insert =
+  let is_trap = is_trapping_ckey ckey and is_sr = is_sr_ckey ckey in
   if is_entry then
-    if not (is_trapping_ckey ckey) then
-      if is_insert then stat_incr stat_nb_n_insert_notrap
-      else stat_incr stat_nb_n_replace_notrap
-    else if is_insert then stat_incr stat_nb_n_insert_trap
-    else stat_incr stat_nb_n_replace_trap
-  else if not (is_trapping_ckey ckey) then
-    if is_insert then stat_incr stat_nb_x_insert_notrap
-    else stat_incr stat_nb_x_replace_notrap
-  else if is_insert then stat_incr stat_nb_x_insert_trap
-  else stat_incr stat_nb_x_replace_trap
+    if is_trap then
+      if is_insert then stat_incr stat_nb_n_insert_trap
+      else stat_incr stat_nb_n_replace_trap
+    else if is_sr then
+      if is_insert then stat_incr stat_nb_n_insert_sr
+      else stat_incr stat_nb_n_replace_sr
+    else if is_insert then stat_incr stat_nb_n_insert_notrap
+    else stat_incr stat_nb_n_replace_notrap
+  else if is_trap then
+    if is_insert then stat_incr stat_nb_x_insert_trap
+    else stat_incr stat_nb_x_replace_trap
+  else if is_sr then
+    if is_insert then stat_incr stat_nb_x_insert_sr
+    else stat_incr stat_nb_x_replace_sr
+  else if is_insert then stat_incr stat_nb_x_insert_notrap
+  else stat_incr stat_nb_x_replace_notrap
 
 let fprint_stats_header oc () =
   fprintf oc
-    "nb_notrap, nb_trap, nb_ni_nt, nb_xi_nt, nb_ni_t, nb_xi_t, nb_nr_nt, \
-     nb_xr_nt, nb_nr_t, nb_xr_t, etime\n"
+    "notrap, ni_notrap, xi_notrap, nr_notrap, xr_notrap, trap, ni_trap, \
+     xi_trap, nr_trap, xr_trap, sr, ni_sr, xi_sr, nr_sr, xr_sr, u_sr, etime\n"
 
 let fprint_stats oc () =
-  fprintf oc "%d, %d, %d, %d, %d, %d, %d, %d, %d, %d, %f\n" !stat_nb_cand_notrap
-    !stat_nb_cand_trap !stat_nb_n_insert_notrap !stat_nb_x_insert_notrap
-    !stat_nb_n_insert_trap !stat_nb_x_insert_trap !stat_nb_n_replace_notrap
-    !stat_nb_x_replace_notrap !stat_nb_n_replace_trap !stat_nb_x_replace_trap
-    !stat_lct_exec_time
+  fprintf oc
+    "%d, %d, %d, %d, %d, %d, %d, %d, %d, %d, %d, %d, %d, %d, %d, %d, %f\n"
+    !stat_nb_cand_notrap !stat_nb_n_insert_notrap !stat_nb_x_insert_notrap
+    !stat_nb_n_replace_notrap !stat_nb_x_replace_notrap !stat_nb_cand_trap
+    !stat_nb_n_insert_trap !stat_nb_x_insert_trap !stat_nb_n_replace_trap
+    !stat_nb_x_replace_trap !stat_nb_cand_sr !stat_nb_n_insert_sr
+    !stat_nb_x_insert_sr !stat_nb_n_replace_sr !stat_nb_x_replace_sr
+    !stat_nb_update_sr !stat_lct_exec_time
 
 let write_stats () =
   let oc =
@@ -353,8 +376,7 @@ let llog lvl =
         Format.eprintf "[Level=%d] %s" lvl str;
         flush stderr))
 
-let print_ordiset pp iset =
-  OrdIS.iter (fun i -> fprintf pp "%d " i) iset
+let print_ordiset pp iset = OrdIS.iter (fun i -> fprintf pp "%d " i) iset
 
 let rec print_plist pp = function
   | p :: l ->
