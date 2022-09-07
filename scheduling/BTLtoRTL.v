@@ -1,6 +1,6 @@
-Require Import Coqlib Maps.
-Require Import AST Integers Values Events Memory Globalenvs Smallstep.
-Require Import RTL Op Registers OptionMonad BTL.
+Require Import Maps.
+Require Import AST.
+Require Import RTL.
 Require Export BTLmatchRTL.
 
 Require Import Errors.

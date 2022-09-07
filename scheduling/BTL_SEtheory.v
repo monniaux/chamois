@@ -1,8 +1,8 @@
 (** * A theory of symbolic simulation (i.e. simulation of symbolic executions) on BTL blocks.
 *)
 
-Require Import Coqlib Maps Floats.
-Require Import AST Integers Values Events Memory Globalenvs Smallstep.
+Require Import Coqlib Maps.
+Require Import AST Integers Values Events Memory Globalenvs.
 Require Import Op Registers.
 Require Import RTL BTL OptionMonad.
 Require Export BTL_Invariants.

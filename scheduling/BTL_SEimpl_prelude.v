@@ -1,7 +1,7 @@
 Require Import Coqlib AST Registers Maps.
 Require Import Op OptionMonad.
 Require Import BTL_SEtheory BTL_SEsimuref.
-Require Import BTL_SEsimplify.
+Require Import BTL_SEsimplify BTL_SEsimplifyproof.
 Import Notations.
 Import HConsing.
 Import SvalNotations.

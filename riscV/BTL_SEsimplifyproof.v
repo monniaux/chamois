@@ -1,579 +1,391 @@
-Require Import Coqlib Floats Values Memory.
-Require Import Integers.
-Require Import Op Registers.
-Require Import BTL_SEtheory.
-Require Import BTL_SEsimuref.
+Require Import Integers Floats Op Registers Memory Values.
+Require Import Coqlib OptionMonad.
 Require Import Asmgen Asmgenproof1.
-Require Import OptionMonad.
+Require Import BTL_SEtheory BTL_SEsimuref BTL_SEsimplify.
 
 Import SvalNotations.
 
-(** Useful functions for conditions/branches expansion *)
+(** * Proofs for affine operations *)
 
-Definition is_inv_cmp_int (cmp: comparison) : bool :=
-  match cmp with | Cle | Cgt => true | _ => false end.
+Theorem sval_ind_affine:
+  forall (P: sval -> Prop)
+  (f : forall (r : reg) (hid : hashcode), P (Sinput r hid))
+  (f0 : forall (op : operation) (lsv : list_sval),
+        forall hid : hashcode,
+        match lsv with
+        | (Scons sv1 (Scons sv2 (Snil _) _) _) =>
+            P sv2
+        | _ => True
+        end -> P (Sop op lsv hid))
+  (f1 : forall sm : smem,
+        forall (trap : AST.trapping_mode) (chunk : AST.memory_chunk)
+          (addr : addressing) (lsv : list_sval),
+        forall hid : hashcode, P (Sload sm trap chunk addr lsv hid)),
+  forall sv, P sv.
+Proof.
+  intros P f f0 f1.
+  refine (fix sval_ind_affine_f sv : P sv :=
+  match sv with
+  | Sinput r hid => f r hid
+  | Sop op lsv hid => f0 op lsv hid _
+  | Sload sm trap chunk addr lsv hid => f1 sm trap chunk addr lsv hid
+  end).
+  destruct lsv as [ | sv1 [ | sv2 [ | ] ] ]; trivial.
+Defined.
+  
+Print sval_ind_affine.
 
-Definition is_inv_cmp_float (cmp: comparison) : bool :=
-  match cmp with | Cge | Cgt => true | _ => false end.
+Ltac long_arith :=
+  try rewrite Int64.mul_add_distr_l;
+  try rewrite Int64.mul_commut;
+  try rewrite Int64.mul_assoc;
+  try rewrite Int64.add_commut;
+  trivial.
 
-Definition make_optR (is_x0 is_inv: bool) : option oreg :=
-  if is_x0 then
-    (if is_inv then Some (X0_L)
-    else Some (X0_R))
-  else None.
+Lemma match_mul_term_correct sv1 sv2: forall svC svM,
+  match_mul_term sv1 sv2 = Some (svC, svM) ->
+  exists l svm1 svm2 h1 h2 h3 h4 h5 h6,
+    svC = Sop (Olongconst l) (Snil h1) h2 /\
+    svM = Sop Omull (Scons svm1 (Scons svm2 (Snil h3) h4) h5) h6.
+Proof.
+  unfold match_mul_term; autodestruct;
+  intros; inv H; repeat eexists; eauto.
+Qed.
 
-(** Functions to manage lists of "fake" values *)
+Lemma match_mul_term_split sv1 sv2: forall svC svM,
+  match_mul_term sv1 sv2 = Some (svC, svM) ->
+  sv1 = svC /\ sv2 = svM \/ sv1 = svM /\ sv2 = svC.
+Proof.
+  unfold match_mul_term; autodestruct; intros; inv H; intuition.
+Qed.
 
-Definition make_lfsv_cmp (is_inv: bool) (fsv1 fsv2: sval) : list_sval :=
-  let (fsvfirst, fsvsec) := if is_inv then (fsv1, fsv2) else (fsv2, fsv1) in
-  let lfsv := fScons fsvfirst fSnil in
-  fScons fsvsec lfsv.
+Lemma match_add_term_values_correct sv1 sv2: forall l r,
+  match_add_term_values sv1 sv2 = Some (l, r) ->
+  exists h1 h2 h3,
+    sv1 = Sop (Olongconst l) (Snil h1) h2 /\ sv2 = Sinput r h3 \/
+    sv1 = Sinput r h3 /\ sv2 = Sop (Olongconst l) (Snil h1) h2.
+Proof.
+  unfold match_add_term_values; autodestruct;
+  intros; inv H; repeat eexists; eauto.
+Qed.
 
-Definition make_lfsv_single (fsv: sval) : list_sval :=
-  fScons fsv fSnil.
+Lemma affine_long_add_aux_case1_correct sv1 sv2 sv3 sv4 sv1' sv2' sv3' sv4':
+  forall l1 l2 h1_1 h1_2 h2_1 h2_2
+  (EQ1: sv1' = Sop (Olongconst l1) (Snil h1_1) h1_2)
+  (EQ2: sv3' = Sop (Olongconst l2) (Snil h2_1) h2_2)
+  (MM1: match_mul_term sv1 sv2 = Some (sv1', sv2'))
+  (MM2: match_mul_term sv3 sv4 = Some (sv3', sv4')),
+  affine_long_add_aux sv1' sv3' =
+  Some (fSop (Olongconst (Int64.add l1 l2)) fSnil).
+Proof.
+  intros; subst. unfold affine_long_add_aux. simpl; auto.
+Qed.
 
-(** * Expansion functions *)
+Lemma affine_long_add_aux_case2_correct sv1 sv2 sv3 sv4 sv1' sv2' sv3' sv4':
+  forall svm1_1 svm1_2 svm2_1 svm2_2 s
+  h1_1 h1_2 h1_3 h1_4 h2_1 h2_2 h2_3 h2_4
+  (EQ1: sv2' = Sop Omull (Scons svm1_1 (Scons svm1_2 (Snil h1_1) h1_2) h1_3) h1_4)
+  (EQ2: sv4' = Sop Omull (Scons svm2_1 (Scons svm2_2 (Snil h2_1) h2_2) h2_3) h2_4)
+  (MM1: match_mul_term sv1 sv2 = Some (sv1', sv2'))
+  (MM2: match_mul_term sv3 sv4 = Some (sv3', sv4'))
+  (AFF: affine_long_add_aux sv2' sv4' = Some s),
+  exists l1 l2 r1 r2 l,
+    match_add_term_values svm1_1 svm1_2 = Some (l1, r1) /\
+    match_add_term_values svm2_1 svm2_2 = Some (l2, r2) /\
+    r1 = r2 /\ l = Int64.add l1 l2 /\
+    s = fSop Omull (make_lfsv_cmp false
+                     (fSop (Olongconst l) fSnil) (fSinput r1)).
+Proof.
+  intros until h2_4; intros S1 S2 MM1 MM2; subst.
+  unfold affine_long_add_aux; simpl. do 5 autodestruct;
+  intros PEQ p1 p2 MA1 MA2 S; subst.
+  exists i; exists i0; exists r; exists r0; eexists.
+  do 3 split; auto. apply Pos.eqb_eq in PEQ; subst; trivial.
+  split; eauto. inv S; reflexivity.
+Qed.
 
-(** ** Immediate loads *)
+Lemma affine_long_add_aux_default_correct sv1 sv2: forall fsv v1 v2 ctx,
+  affine_long_add_aux sv1 sv2 = Some fsv ->
+  eval_sval ctx sv1 = Some v1 ->
+  eval_sval ctx sv2 = Some v2 ->
+  eval_sval ctx fsv = Some (Val.addl v1 v2).
+Proof.
+  intros until ctx; unfold affine_long_add_aux.
+  destruct (affine_long_add_aux_match _ _); try congruence.
+  - intros H; inv H; simpl; do 4 autodestruct; try_simplify_someHyps.
+  - do 5 autodestruct; intros; try_simplify_someHyps.
+    apply Pos.eqb_eq in EQ; subst. intros MA1 MA2.
+    apply match_add_term_values_correct in MA1.
+    apply match_add_term_values_correct in MA2.
+    destruct MA1 as (h3_1 & h3_2 & h3_3 & MA1).
+    destruct MA2 as (h4_1 & h4_2 & h4_3 & MA2).
+    destruct MA1 as [[MA1L MA1R]|[MA1L MA1R]],
+             MA2 as [[MA2L MA2R]|[MA2L MA2R]]; subst; simpl.
+    all: destruct (_ # _); intros H1 H2; inv H1; inv H2; simpl; trivial;
+         rewrite Int64.mul_add_distr_l; do 2 f_equal.
+    + rewrite Int64.mul_commut; reflexivity.
+    + rewrite (Int64.mul_commut i0 _); reflexivity.
+    + rewrite Int64.mul_commut; rewrite (Int64.mul_commut i0 _); reflexivity.
+Qed.
 
-Definition load_hilo32 (hi lo: int) :=
-  if Int.eq lo Int.zero then
-    fSop (OEluiw hi) fSnil
-  else
-    let fsv := fSop (OEluiw hi) fSnil in
-    let lfsv := make_lfsv_single fsv in
-    fSop (OEaddiw None lo) lfsv.
+Lemma affine_long_add_correct sv1 sv2: forall fsv v1 v2 ctx,
+  affine_long_add sv1 sv2 = Some fsv ->
+  eval_sval ctx sv1 = Some v1 ->
+  eval_sval ctx sv2 = Some v2 ->
+  eval_sval ctx fsv = Some (Val.addl v1 v2).
+Proof.
+  unfold affine_long_add.
+  destruct (affine_long_add_match _ _); try congruence.
+  - do 4 autodestruct; intros p1 p2 MM1 MM2; subst.
+    apply match_mul_term_correct in MM1 as MM1'.
+    destruct MM1' as (l1 & svm1_1 & svm1_2 & h1_1 & h1_2 & h1_3 & h1_4 & h1_5 & h1_6 & svC1 & svM1).
+    apply match_mul_term_correct in MM2 as MM2'.
+    destruct MM2' as (l2 & svm2_1 & svm2_2 & h2_1 & h2_2 & h2_3 & h2_4 & h2_5 & h2_6 & svC2 & svM2).
+    subst.
+    erewrite affine_long_add_aux_case1_correct; eauto.
+    destruct (affine_long_add_aux _ _) eqn:AFF; try congruence.
+    eapply affine_long_add_aux_case2_correct in AFF; eauto.
+    destruct AFF as (l3 & l4 & r1 & r2 & l & MA1 & MA2 & PEQ & HL & S).
+    subst; intros. inv H.
+    apply match_mul_term_split in MM1.
+    apply match_mul_term_split in MM2.
+    apply match_add_term_values_correct in MA1.
+    apply match_add_term_values_correct in MA2.
+    destruct MA1 as (h3_1 & h3_2 & h3_3 & MA1).
+    destruct MA2 as (h4_1 & h4_2 & h4_3 & MA2).
+    destruct MM1 as [[MM1L MM1R]|[MM1L MM1R]],
+             MM2 as [[MM2L MM2R]|[MM2L MM2R]],
+             MA1 as [[MA1L MA1R]|[MA1L MA1R]],
+             MA2 as [[MA2L MA2R]|[MA2L MA2R]]; subst;
+    revert H0; revert H1; simpl.
+    all: destruct (_ # _); intros H1 H2; inv H1; inv H2; simpl; trivial.
+    all: do 2 f_equal.
+    + rewrite Int64.mul_add_distr_l, 2Int64.add_assoc.
+      f_equal. rewrite <- 2Int64.add_assoc, (Int64.add_commut l1 _).
+      reflexivity.
+    + rewrite Int64.mul_add_distr_l, 2Int64.add_assoc.
+      f_equal. rewrite <- 2Int64.add_assoc, (Int64.add_commut l1 _).
+      rewrite (Int64.mul_commut l4 _); reflexivity.
+    + rewrite Int64.mul_add_distr_l, 2Int64.add_assoc.
+      f_equal. rewrite <- 2Int64.add_assoc, (Int64.add_commut l1 _).
+      rewrite (Int64.mul_commut l3 _); reflexivity.
+    + rewrite Int64.mul_add_distr_l, 2Int64.add_assoc.
+      f_equal. rewrite <- 2Int64.add_assoc, (Int64.add_commut l1 _).
+      rewrite (Int64.mul_commut l3 _); rewrite (Int64.mul_commut l4 _);
+      reflexivity.
+    + rewrite Int64.mul_add_distr_l, <- 2Int64.add_assoc.
+      f_equal. rewrite 2Int64.add_assoc. rewrite <- Int64.add_assoc.
+      rewrite Int64.add_commut; reflexivity.
+    + rewrite Int64.mul_add_distr_l, <- 2Int64.add_assoc.
+      rewrite (Int64.mul_commut l4 _). f_equal.
+      rewrite 2Int64.add_assoc. rewrite <- Int64.add_assoc.
+      rewrite Int64.add_commut; reflexivity.
+    + rewrite Int64.mul_add_distr_l, <- 2Int64.add_assoc.
+      f_equal. rewrite 2Int64.add_assoc. rewrite <- Int64.add_assoc.
+      rewrite Int64.add_commut, Int64.mul_commut; reflexivity.
+    + rewrite Int64.mul_add_distr_l, <- 2Int64.add_assoc.
+      rewrite (Int64.mul_commut l4 _). f_equal.
+      rewrite 2Int64.add_assoc. rewrite <- Int64.add_assoc.
+      rewrite Int64.add_commut, Int64.mul_commut; reflexivity.
+    + rewrite Int64.mul_add_distr_l. rewrite 2Int64.add_assoc.
+      f_equal. rewrite <- (Int64.add_assoc (Int64.mul _ _) _).
+      rewrite Int64.add_commut, Int64.mul_commut; reflexivity.
+    + rewrite Int64.mul_add_distr_l. rewrite 2Int64.add_assoc.
+      f_equal. rewrite <- (Int64.add_assoc (Int64.mul _ _) _).
+      rewrite Int64.add_commut, (Int64.mul_commut l4 _); reflexivity.
+    + rewrite Int64.mul_add_distr_l. rewrite 2Int64.add_assoc.
+      f_equal. rewrite <- (Int64.add_assoc (Int64.mul _ _) _).
+      rewrite Int64.add_commut, (Int64.mul_commut l3 _); reflexivity.
+    + rewrite Int64.mul_add_distr_l. rewrite 2Int64.add_assoc.
+      f_equal. rewrite <- (Int64.add_assoc (Int64.mul _ _) _).
+      rewrite Int64.add_commut.
+      rewrite (Int64.mul_commut l3 _), (Int64.mul_commut l4 _); reflexivity.
+    + rewrite Int64.mul_add_distr_l. rewrite (Int64.add_commut _ l2).
+      rewrite 2Int64.add_assoc. f_equal.
+      rewrite Int64.add_commut, Int64.add_assoc; reflexivity.
+    + rewrite Int64.mul_add_distr_l. rewrite (Int64.add_commut _ l2).
+      rewrite 2Int64.add_assoc. f_equal.
+      rewrite Int64.add_commut, Int64.add_assoc.
+      rewrite (Int64.mul_commut l4 _); reflexivity.
+    + rewrite Int64.mul_add_distr_l. rewrite (Int64.add_commut _ l2).
+      rewrite 2Int64.add_assoc. f_equal.
+      rewrite Int64.add_commut, Int64.add_assoc.
+      rewrite (Int64.mul_commut l3 _); reflexivity.
+    + rewrite Int64.mul_add_distr_l. rewrite (Int64.add_commut _ l2).
+      rewrite 2Int64.add_assoc. f_equal.
+      rewrite Int64.add_commut, Int64.add_assoc.
+      rewrite (Int64.mul_commut l3 _), (Int64.mul_commut l4 _); reflexivity.
+  - apply affine_long_add_aux_default_correct.
+Qed.
 
-Definition load_hilo64 (hi lo: int64) :=
-  if Int64.eq lo Int64.zero then
-    fSop (OEluil hi) fSnil
-  else
-    let fsv := fSop (OEluil hi) fSnil in
-    let lfsv := make_lfsv_single fsv in
-    fSop (OEaddil None lo) lfsv.
+Lemma affine_long_mul_correct sv: forall l p v ctx,
+  affine_long_mul sv l true = Some p ->
+  eval_sval ctx sv = Some v ->
+  eval_sval ctx (fst p) =
+  eval_operation (cge ctx) (csp ctx) Omull (v :: (Vlong l) :: nil) (cm0 ctx).
+Proof.
+  induction sv using sval_ind_affine.
+  - (* Sinput *)
+    intros; inv H; inv H0; simpl; autodestruct; simpl.
+    intros; do 2 f_equal; long_arith.
+  - (* Sop *)
+    destruct op; simpl; try congruence.
+    + (* Olongconst *)
+      destruct lsv; try congruence.
+      intros; inv H0. revert H1; autodestruct.
+      simpl; try_simplify_someHyps; do 2 f_equal; long_arith.
+    + (* Oaddl (recursive case *)
+      repeat (destruct lsv; try congruence).
+      simpl; intros. revert H0; do 4 autodestruct; try_simplify_someHyps.
+      destruct sv eqn:EQSV; simpl; try congruence.
+      * (* Oaddl with Sinput on left side *)
+        do 2 autodestruct; intros; try_simplify_someHyps;
+        intros; erewrite H with (p:=(s0,p3)); eauto;
+        unfold Val.addl; repeat (autodestruct; simpl; try congruence);
+        intros; try inv EQ0; inv EQ4; simpl; do 2 f_equal; repeat long_arith.
+      * (* Oaddl with Sop on left side *)
+        do 4 autodestruct; intros; try_simplify_someHyps.
+        { (* Oaddl (Sop Olongconst) *)
+          do 3 autodestruct; intros; try_simplify_someHyps;
+          intros; erewrite H with (p:=(s0,p3)); eauto;
+          repeat (autodestruct; simpl; try congruence);
+          intros; do 2 f_equal; do 2 long_arith. }
+        { (* Oaddl (Sop Oaddl) (Illegal case) *)
+          repeat (destruct lsv; try congruence). }
+        { (* Oaddl (Sop Omull) *)
+          repeat (destruct l0; try congruence).
+          do 6 autodestruct; try_simplify_someHyps;
+          do 4 autodestruct; try_simplify_someHyps.
+          all:
+            intros; erewrite H with (p:=(s0,p3)); eauto;
+            unfold Val.addl; repeat (autodestruct; simpl; try congruence);
+            intros; inv EQ1; inv EQ2; do 2 f_equal;
+            do 2 long_arith; try rewrite (Int64.mul_commut l n); trivial.
+            - do 3 long_arith; rewrite (Int64.mul_commut l n); reflexivity.
+            - do 2 long_arith. rewrite (Int64.mul_commut l i); reflexivity. }
+    + (* Omull *)
+      destruct lsv; try congruence.
+      do 5 autodestruct; try_simplify_someHyps;
+      autodestruct; try_simplify_someHyps;
+      repeat autodestruct; simpl; intros; do 2 f_equal.
+      * long_arith; rewrite (Int64.mul_commut n l0); reflexivity.
+      * rewrite Int64.mul_assoc, Int64.mul_commut; reflexivity.
+  - (* Sload (Illegal case) *)
+    simpl; congruence.
+Qed.
 
-Definition loadimm32 (n: int) :=
-  match make_immed32 n with
-  | Imm32_single imm =>
-      fSop (OEaddiw (Some X0_R) imm) fSnil
-  | Imm32_pair hi lo => load_hilo32 hi lo
-  end.
+Lemma ok_sr_long_correct: forall sv l,
+  ok_sr_long sv = Some l ->
+  exists lsv hid, sv = Sop (Olongconst l) lsv hid.
+Proof.
+  unfold ok_sr_long; destruct sv; try congruence.
+  destruct op; try congruence.
+  intros l H; inv H; eauto.
+Qed.
 
-Definition loadimm64 (n: int64) :=
-  match make_immed64 n with
-  | Imm64_single imm =>
-      fSop (OEaddil (Some X0_R) imm) fSnil
-  | Imm64_pair hi lo => load_hilo64 hi lo
-  | Imm64_large imm => fSop (OEloadli imm) fSnil
-  end.
+Lemma ok_sr_mul_correct: forall sv1 sv2 sv3 l,
+  ok_sr_mul sv1 sv2 = Some (l, sv3) ->
+  exists lsv hid,
+    (sv1 = sv3 /\ sv2 = Sop (Olongconst l) lsv hid) \/
+    (sv2 = sv3 /\ sv1 = Sop (Olongconst l) lsv hid).
+Proof.
+  unfold ok_sr_mul. intros until l; autodestruct; intros OKL.
+  - exploit ok_sr_long_correct; eauto.
+    intros (lsv & hid & SV1) H; inv H; eauto.
+  - autodestruct; intros OKR.
+    exploit ok_sr_long_correct; eauto.
+    intros (lsv & hid & SV1) H; inv H; eauto.
+Qed.
 
-Definition opimm32 (fsv1: sval) (n: int) (op: operation) (opimm: int -> operation) :=
-  match make_immed32 n with
-  | Imm32_single imm =>
-      let lfsv := make_lfsv_single fsv1 in
-      fSop (opimm imm) lfsv
-  | Imm32_pair hi lo =>
-      let fsv := load_hilo32 hi lo in
-      let lfsv := make_lfsv_cmp false fsv1 fsv in
-      fSop op lfsv
-  end.
+Lemma sr_addlimm_correct (ctx: iblock_common_context) args fsv lsv l hlsv n: forall
+  (H: match lsv with
+      | nil => None
+      | sv :: nil =>
+          Some (fSop Oaddl (make_lfsv_cmp false (fSop (Olongconst n) fSnil) sv))
+      | sv :: _ :: _ => None
+      end = Some fsv)
+  (LMAP: lmap_sv (fun sv : sval => Some sv) lsv = Some l)
+  (ELSVEQ: eval_list_sval ctx l = eval_list_sval ctx hlsv)
+  (OK: eval_list_sval ctx hlsv = Some args),
+  eval_sval ctx fsv =
+  eval_operation (cge ctx) (csp ctx) (Oaddlimm n) args (cm0 ctx).
+Proof.
+  repeat (destruct lsv; try congruence); simpl; intros; inv H; inv LMAP.
+  rewrite <- ELSVEQ in OK; simpl in *; autodestruct.
+  inv ELSVEQ; inv OK. intros; f_equal; apply Val.addl_commut.
+Qed.
 
-Definition opimm64 (fsv1: sval) (n: int64) (op: operation) (opimm: int64 -> operation) :=
-  match make_immed64 n with
-  | Imm64_single imm =>
-      let lfsv := make_lfsv_single fsv1 in
-      fSop (opimm imm) lfsv
-  | Imm64_pair hi lo =>
-      let fsv := load_hilo64 hi lo in
-      let lfsv := make_lfsv_cmp false fsv1 fsv in
-      fSop op lfsv
-  | Imm64_large imm =>
-      let fsv := fSop (OEloadli imm) fSnil in
-      let lfsv := make_lfsv_cmp false fsv1 fsv in
-      fSop op lfsv
-  end.
-
-Definition addimm32 (fsv1: sval) (n: int) (or: option oreg) := opimm32 fsv1 n Oadd (OEaddiw or).
-Definition andimm32 (fsv1: sval) (n: int) := opimm32 fsv1 n Oand OEandiw.
-Definition orimm32 (fsv1: sval) (n: int) := opimm32 fsv1 n Oor OEoriw.
-Definition xorimm32 (fsv1: sval) (n: int) := opimm32 fsv1 n Oxor OExoriw.
-Definition sltimm32 (fsv1: sval) (n: int) := opimm32 fsv1 n (OEsltw None) OEsltiw.
-Definition sltuimm32 (fsv1: sval) (n: int) := opimm32 fsv1 n (OEsltuw None) OEsltiuw.
-Definition addimm64 (fsv1: sval) (n: int64) (or: option oreg) := opimm64 fsv1 n Oaddl (OEaddil or).
-Definition andimm64 (fsv1: sval) (n: int64) := opimm64 fsv1 n Oandl OEandil.
-Definition orimm64 (fsv1: sval) (n: int64) := opimm64 fsv1 n Oorl OEoril.
-Definition xorimm64 (fsv1: sval) (n: int64) := opimm64 fsv1 n Oxorl OExoril.
-Definition sltimm64 (fsv1: sval) (n: int64) := opimm64 fsv1 n (OEsltl None) OEsltil.
-Definition sltuimm64 (fsv1: sval) (n: int64) := opimm64 fsv1 n (OEsltul None) OEsltiul.
-(** ** Comparisons intructions *)
-
-Definition cond_int32s (cmp: comparison) (lsv: list_sval) (optR: option oreg) :=
-  match cmp with
-  | Ceq => fSop (OEseqw optR) lsv
-  | Cne => fSop (OEsnew optR) lsv
-  | Clt | Cgt => fSop (OEsltw optR) lsv
-  | Cle | Cge =>
-      let fsv := (fSop (OEsltw optR) lsv) in
-      let lfsv := make_lfsv_single fsv in
-      fSop (OExoriw Int.one) lfsv
-  end.
-
-Definition cond_int32u (cmp: comparison) (lsv: list_sval) (optR: option oreg) :=
-  match cmp with
-  | Ceq => fSop (OEsequw optR) lsv
-  | Cne => fSop (OEsneuw optR) lsv
-  | Clt | Cgt => fSop (OEsltuw optR) lsv
-  | Cle | Cge =>
-      let fsv := (fSop (OEsltuw optR) lsv) in
-      let lfsv := make_lfsv_single fsv in
-      fSop (OExoriw Int.one) lfsv
-  end.
-
-Definition cond_int64s (cmp: comparison) (lsv: list_sval) (optR: option oreg) :=
-  match cmp with
-  | Ceq => fSop (OEseql optR) lsv
-  | Cne => fSop (OEsnel optR) lsv
-  | Clt | Cgt => fSop (OEsltl optR) lsv
-  | Cle | Cge =>
-      let fsv := (fSop (OEsltl optR) lsv) in
-      let lfsv := make_lfsv_single fsv in
-      fSop (OExoriw Int.one) lfsv
-  end.
-
-Definition cond_int64u (cmp: comparison) (lsv: list_sval) (optR: option oreg) :=
-  match cmp with
-  | Ceq => fSop (OEsequl optR) lsv
-  | Cne => fSop (OEsneul optR) lsv
-  | Clt | Cgt => fSop (OEsltul optR) lsv
-  | Cle | Cge =>
-      let fsv := (fSop (OEsltul optR) lsv) in
-      let lfsv := make_lfsv_single fsv in
-      fSop (OExoriw Int.one) lfsv
-  end.
-
-Definition expanse_condimm_int32s (cmp: comparison) (fsv1: sval) (n: int) :=
-  let is_inv := is_inv_cmp_int cmp in
-  if Int.eq n Int.zero then
-    let optR := make_optR true is_inv in
-    let lfsv := make_lfsv_cmp is_inv fsv1 fsv1 in
-    cond_int32s cmp lfsv optR
-  else
-    match cmp with
-    | Ceq | Cne =>
-        let optR := make_optR true is_inv in
-        let fsv := xorimm32 fsv1 n in
-        let lfsv := make_lfsv_cmp false fsv fsv in
-        cond_int32s cmp lfsv optR
-    | Clt => sltimm32 fsv1 n
-    | Cle =>
-        if Int.eq n (Int.repr Int.max_signed) then
-          let fsv := loadimm32 Int.one in
-          let lfsv := make_lfsv_cmp false fsv1 fsv in
-          fSop (OEmayundef MUint) lfsv
-        else sltimm32 fsv1 (Int.add n Int.one)
-    | _ =>
-        let optR := make_optR false is_inv in
-        let fsv := loadimm32 n in
-        let lfsv := make_lfsv_cmp is_inv fsv1 fsv in
-        cond_int32s cmp lfsv optR
-    end.
-
-Definition expanse_condimm_int32u (cmp: comparison) (fsv1: sval) (n: int) :=
-  let is_inv := is_inv_cmp_int cmp in
-  if Int.eq n Int.zero then
-    let optR := make_optR true is_inv in
-    let lfsv := make_lfsv_cmp is_inv fsv1 fsv1 in
-    cond_int32u cmp lfsv optR
-  else
-    match cmp with
-    | Clt => sltuimm32 fsv1 n
-    | _ =>
-        let optR := make_optR false is_inv in
-        let fsv := loadimm32 n in
-        let lfsv := make_lfsv_cmp is_inv fsv1 fsv in
-        cond_int32u cmp lfsv optR
-    end.
-
-Definition expanse_condimm_int64s (cmp: comparison) (fsv1: sval) (n: int64) :=
-  let is_inv := is_inv_cmp_int cmp in
-  if Int64.eq n Int64.zero then
-    let optR := make_optR true is_inv in
-    let lfsv := make_lfsv_cmp is_inv fsv1 fsv1 in
-    cond_int64s cmp lfsv optR
-  else
-    match cmp with
-    | Ceq | Cne =>
-        let optR := make_optR true is_inv in
-        let fsv := xorimm64 fsv1 n in
-        let lfsv := make_lfsv_cmp false fsv fsv in
-        cond_int64s cmp lfsv optR
-    | Clt => sltimm64 fsv1 n
-    | Cle =>
-        if Int64.eq n (Int64.repr Int64.max_signed) then
-          let fsv := loadimm32 Int.one in
-          let lfsv := make_lfsv_cmp false fsv1 fsv in
-          fSop (OEmayundef MUlong) lfsv
-        else sltimm64 fsv1 (Int64.add n Int64.one)
-    | _ =>
-        let optR := make_optR false is_inv in
-        let fsv := loadimm64 n in
-        let lfsv := make_lfsv_cmp is_inv fsv1 fsv in
-        cond_int64s cmp lfsv optR
-    end.
-
-Definition expanse_condimm_int64u (cmp: comparison) (fsv1: sval) (n: int64) :=
-  let is_inv := is_inv_cmp_int cmp in
-  if Int64.eq n Int64.zero then
-    let optR := make_optR true is_inv in
-    let lfsv := make_lfsv_cmp is_inv fsv1 fsv1 in
-    cond_int64u cmp lfsv optR
-  else
-    match cmp with
-    | Clt => sltuimm64 fsv1 n
-    | _ =>
-        let optR := make_optR false is_inv in
-        let fsv := loadimm64 n in
-        let lfsv := make_lfsv_cmp is_inv fsv1 fsv in
-        cond_int64u cmp lfsv optR
-    end.
-
-Definition cond_float (cmp: comparison) (lsv: list_sval) :=
-  match cmp with
-  | Ceq | Cne => fSop OEfeqd lsv
-  | Clt | Cgt => fSop OEfltd lsv
-  | Cle | Cge => fSop OEfled lsv
-  end.
-
-Definition cond_single (cmp: comparison) (lsv: list_sval) :=
-  match cmp with
-  | Ceq | Cne => fSop OEfeqs lsv
-  | Clt | Cgt => fSop OEflts lsv
-  | Cle | Cge => fSop OEfles lsv
-  end.
-
-Definition is_normal_cmp cmp :=
-  match cmp with | Cne => false | _ => true end.
-
-Definition expanse_cond_fp (cnot: bool) fn_cond cmp (lsv: list_sval) :=
-  let normal := is_normal_cmp cmp in
-  let normal' := if cnot then negb normal else normal in
-  let fsv := fn_cond cmp lsv in
-  let lfsv := make_lfsv_single fsv in
-  if normal' then fsv else fSop (OExoriw Int.one) lfsv.
-
-(** ** Branches instructions *)
-
-Definition transl_cbranch_int32s (cmp: comparison) (optR: option oreg) :=
-  match cmp with
-  | Ceq => CEbeqw optR
-  | Cne => CEbnew optR
-  | Clt => CEbltw optR
-  | Cle => CEbgew optR
-  | Cgt => CEbltw optR
-  | Cge => CEbgew optR
-  end.
-
-Definition transl_cbranch_int32u (cmp: comparison) (optR: option oreg) :=
-  match cmp with
-  | Ceq => CEbequw optR
-  | Cne => CEbneuw optR
-  | Clt => CEbltuw optR
-  | Cle => CEbgeuw optR
-  | Cgt => CEbltuw optR
-  | Cge => CEbgeuw optR
-  end.
-
-Definition transl_cbranch_int64s (cmp: comparison) (optR: option oreg) :=
-  match cmp with
-  | Ceq => CEbeql optR
-  | Cne => CEbnel optR
-  | Clt => CEbltl optR
-  | Cle => CEbgel optR
-  | Cgt => CEbltl optR
-  | Cge => CEbgel optR
-  end.
-
-Definition transl_cbranch_int64u (cmp: comparison) (optR: option oreg) :=
-  match cmp with
-  | Ceq => CEbequl optR
-  | Cne => CEbneul optR
-  | Clt => CEbltul optR
-  | Cle => CEbgeul optR
-  | Cgt => CEbltul optR
-  | Cge => CEbgeul optR
-  end.
-
-Definition expanse_cbranch_fp (cnot: bool) fn_cond cmp (lfsv: list_sval) : (condition * list_sval) :=
-  let normal := is_normal_cmp cmp in
-  let normal' := if cnot then negb normal else normal in
-  let fsv := fn_cond cmp lfsv in
-  let lfsv' := make_lfsv_cmp false fsv fsv in
-  if normal' then ((CEbnew (Some X0_R)), lfsv') else ((CEbeqw (Some X0_R)), lfsv').
-
-(** Target op expansions using "fake" values *)
-
-Definition target_op_expanse (op: operation) (lsv: list sval): option sval :=
-  match op, lsv with
-  | Ocmp (Ccomp c), sv1 :: sv2 :: nil =>
-      let is_inv := is_inv_cmp_int c in
-      let optR := make_optR false is_inv in
-      let lfsv := make_lfsv_cmp is_inv sv1 sv2 in
-      Some (cond_int32s c lfsv optR)
-  | Ocmp (Ccompu c), sv1 :: sv2 :: nil =>
-      let is_inv := is_inv_cmp_int c in
-      let optR := make_optR false is_inv in
-      let lfsv := make_lfsv_cmp is_inv sv1 sv2 in
-      Some (cond_int32u c lfsv optR)
-  | Ocmp (Ccompimm c imm), sv1 :: nil =>
-      Some (expanse_condimm_int32s c sv1 imm)
-  | Ocmp (Ccompuimm c imm), sv1 :: nil =>
-      Some (expanse_condimm_int32u c sv1 imm)
-  | Ocmp (Ccompl c), sv1 :: sv2 :: nil =>
-      let is_inv := is_inv_cmp_int c in
-      let optR := make_optR false is_inv in
-      let lfsv := make_lfsv_cmp is_inv sv1 sv2 in
-      Some (cond_int64s c lfsv optR)
-  | Ocmp (Ccomplu c), sv1 :: sv2 :: nil =>
-      let is_inv := is_inv_cmp_int c in
-      let optR := make_optR false is_inv in
-      let lfsv := make_lfsv_cmp is_inv sv1 sv2 in
-      Some (cond_int64u c lfsv optR)
-  | Ocmp (Ccomplimm c imm), sv1 :: nil =>
-      Some (expanse_condimm_int64s c sv1 imm)
-  | Ocmp (Ccompluimm c imm), sv1 :: nil =>
-      Some (expanse_condimm_int64u c sv1 imm)
-  | Ocmp (Ccompf c), sv1 :: sv2 :: nil =>
-      let is_inv := is_inv_cmp_float c in
-      let lfsv := make_lfsv_cmp is_inv sv1 sv2 in
-      Some (expanse_cond_fp false cond_float c lfsv)
-  | Ocmp (Cnotcompf c), sv1 :: sv2 :: nil =>
-      let is_inv := is_inv_cmp_float c in
-      let lfsv := make_lfsv_cmp is_inv sv1 sv2 in
-      Some (expanse_cond_fp true cond_float c lfsv)
-  | Ocmp (Ccompfs c), sv1 :: sv2 :: nil =>
-      let is_inv := is_inv_cmp_float c in
-      let lfsv := make_lfsv_cmp is_inv sv1 sv2 in
-      Some (expanse_cond_fp false cond_single c lfsv)
-  | Ocmp (Cnotcompfs c), sv1 :: sv2 :: nil =>
-      let is_inv := is_inv_cmp_float c in
-      let lfsv := make_lfsv_cmp is_inv sv1 sv2 in
-       Some (expanse_cond_fp true cond_single c lfsv)
-  | Ofloatconst f, nil =>
-      let fsv := loadimm64 (Float.to_bits f) in
-      let lfsv := make_lfsv_single fsv in
-      Some (fSop (Ofloat_of_bits) lfsv)
-  | Osingleconst f, nil =>
-      let fsv := loadimm32 (Float32.to_bits f) in
-      let lfsv := make_lfsv_single fsv in
-      Some (fSop (Osingle_of_bits) lfsv)
-  | Ointconst n, nil =>
-      Some (loadimm32 n)
-  | Olongconst n, nil =>
-      Some (loadimm64 n)
-  | Oaddimm n, sv1 :: nil =>
-      Some (addimm32 sv1 n None)
-  | Oaddlimm n, sv1 :: nil =>
-      Some (addimm64 sv1 n None)
-  | Oandimm n, sv1 :: nil =>
-      Some (andimm32 sv1 n)
-  | Oandlimm n, sv1 :: nil =>
-      Some (andimm64 sv1 n)
-  | Oorimm n, sv1 :: nil =>
-      Some (orimm32 sv1 n)
-  | Oorlimm n, sv1 :: nil =>
-      Some (orimm64 sv1 n)
-  | Oxorimm n, sv1 :: nil =>
-      Some (xorimm32 sv1 n)
-  | Oxorlimm n, sv1 :: nil =>
-      Some (xorimm64 sv1 n)
-  | Ocast8signed, sv1 :: nil =>
-      let lfsv := make_lfsv_single sv1 in
-      let fsv := fSop (Oshlimm (Int.repr 24)) lfsv in
-      let hl' := make_lfsv_single fsv in
-      Some (fSop (Oshrimm (Int.repr 24)) hl')
-  | Ocast16signed, sv1 :: nil =>
-      let lfsv := make_lfsv_single sv1 in
-      let fsv := fSop (Oshlimm (Int.repr 16)) lfsv in
-      let hl' := make_lfsv_single fsv in
-      Some (fSop (Oshrimm (Int.repr 16)) hl')
-  | Ocast32unsigned, sv1 :: nil =>
-      let lfsv := make_lfsv_single sv1 in
-      let cast32s_s := fSop Ocast32signed lfsv in
-      let cast32s_l := make_lfsv_single cast32s_s in
-      let sllil_s := fSop (Oshllimm (Int.repr 32)) cast32s_l in
-      let sllil_l := make_lfsv_single sllil_s in
-      Some (fSop (Oshrluimm (Int.repr 32)) sllil_l)
-  | Oshrximm n, sv1 :: nil =>
-      let lfsv := make_lfsv_single sv1 in
-      if Int.eq n Int.zero then
-        let lhl := make_lfsv_cmp false sv1 sv1 in
-        Some (fSop (OEmayundef (MUshrx n)) lhl)
-      else
-        if Int.eq n Int.one then
-          let srliw_s := fSop (Oshruimm (Int.repr 31)) lfsv in
-          let srliw_l := make_lfsv_cmp false sv1 srliw_s in
-          let addw_s := fSop Oadd srliw_l in
-          let addw_l := make_lfsv_single addw_s in
-          let sraiw_s := fSop (Oshrimm Int.one) addw_l in
-          let sraiw_l := make_lfsv_cmp false sraiw_s sraiw_s in
-          Some (fSop (OEmayundef (MUshrx n)) sraiw_l)
-        else 
-          let sraiw_s := fSop (Oshrimm (Int.repr 31)) lfsv in
-          let sraiw_l := make_lfsv_single sraiw_s in
-          let srliw_s := fSop (Oshruimm (Int.sub Int.iwordsize n)) sraiw_l in
-          let srliw_l := make_lfsv_cmp false sv1 srliw_s in
-          let addw_s := fSop Oadd srliw_l in
-          let addw_l := make_lfsv_single addw_s in
-          let sraiw_s' := fSop (Oshrimm n) addw_l in
-          let sraiw_l' := make_lfsv_cmp false sraiw_s' sraiw_s' in
-          Some (fSop (OEmayundef (MUshrx n)) sraiw_l')
-  | Oshrxlimm n, sv1 :: nil =>
-      let lfsv := make_lfsv_single sv1 in
-      if Int.eq n Int.zero then
-        let lhl := make_lfsv_cmp false sv1 sv1 in
-        Some (fSop (OEmayundef (MUshrxl n)) lhl)
-      else
-        if Int.eq n Int.one then
-          let srlil_s := fSop (Oshrluimm (Int.repr 63)) lfsv in
-          let srlil_l := make_lfsv_cmp false sv1 srlil_s in
-          let addl_s := fSop Oaddl srlil_l in
-          let addl_l := make_lfsv_single addl_s in
-          let srail_s := fSop (Oshrlimm Int.one) addl_l in
-          let srail_l := make_lfsv_cmp false srail_s srail_s in
-          Some (fSop (OEmayundef (MUshrxl n)) srail_l)
-        else
-          let srail_s := fSop (Oshrlimm (Int.repr 63)) lfsv in
-          let srail_l := make_lfsv_single srail_s in
-          let srlil_s := fSop (Oshrluimm (Int.sub Int64.iwordsize' n)) srail_l in
-          let srlil_l := make_lfsv_cmp false sv1 srlil_s in
-          let addl_s := fSop Oaddl srlil_l in
-          let addl_l := make_lfsv_single addl_s in
-          let srail_s' := fSop (Oshrlimm n) addl_l in
-          let srail_l' := make_lfsv_cmp false srail_s' srail_s' in
-          Some (fSop (OEmayundef (MUshrxl n)) srail_l')
-  | _, _ => None
-  end.
-
-Definition rewrite_ops (RRULES: rrules_set) (op: operation) (lsv: list sval):
-  option sval :=
-  match RRULES with
-  | RRexpansions => target_op_expanse op lsv
-  | _ => None
-  end.
+Lemma sr_addl_correct (ctx: iblock_common_context) args fsv lsv l hlsv: forall
+  (H: match lsv with
+      | nil => None
+      | sv1 :: nil => None
+      | sv1 :: sv2 :: nil => affine_long_add sv1 sv2
+      | sv1 :: sv2 :: _ :: _ => None
+      end = Some fsv)
+  (LMAP: lmap_sv (fun sv : sval => Some sv) lsv = Some l)
+  (ELSVEQ: eval_list_sval ctx l = eval_list_sval ctx hlsv)
+  (OK: eval_list_sval ctx hlsv = Some args),
+  eval_sval ctx fsv = eval_operation (cge ctx) (csp ctx) Oaddl args (cm0 ctx).
+Proof.
+  repeat (destruct lsv; try congruence); simpl.
+  intros AFF X1 ELSVEQ OK; inv X1.
+  simpl in ELSVEQ; revert ELSVEQ; do 2 autodestruct; intros.
+  rewrite <- ELSVEQ in OK; inv OK.
+  erewrite affine_long_add_correct; eauto.
+Qed.
 
 Local Open Scope option_monad_scope.
 
-Definition target_cbranch_expanse (prev: ristate) (cond: condition) (args: list reg) : option (condition * list_sval) :=
-  match cond, args with
-  | (Ccomp c), (a1 :: a2 :: nil) =>
-      let is_inv := is_inv_cmp_int c in
-      let cond := transl_cbranch_int32s c (make_optR false is_inv) in
-      SOME fsv1 <- ris_sreg_get prev a1 IN
-      SOME fsv2 <- ris_sreg_get prev a2 IN
-      let lfsv := make_lfsv_cmp is_inv fsv1 fsv2 in
-      Some (cond, lfsv)
-  | (Ccompu c), (a1 :: a2 :: nil) =>
-      let is_inv := is_inv_cmp_int c in
-      let cond := transl_cbranch_int32u c (make_optR false is_inv) in
-      SOME fsv1 <- ris_sreg_get prev a1 IN
-      SOME fsv2 <- ris_sreg_get prev a2 IN
-      let lfsv := make_lfsv_cmp is_inv fsv1 fsv2 in
-      Some (cond, lfsv)
-  | (Ccompimm c n), (a1 :: nil) =>
-      let is_inv := is_inv_cmp_int c in
-      SOME fsv1 <- ris_sreg_get prev a1 IN
-      (if Int.eq n Int.zero then
-        let lfsv := make_lfsv_cmp is_inv fsv1 fsv1 in
-        let cond := transl_cbranch_int32s c (make_optR true is_inv) in
-        Some (cond, lfsv)
-      else
-        let fsv := loadimm32 n in
-        let lfsv := make_lfsv_cmp is_inv fsv1 fsv in
-        let cond := transl_cbranch_int32s c (make_optR false is_inv) in
-        Some (cond, lfsv))
-  | (Ccompuimm c n), (a1 :: nil) =>
-      let is_inv := is_inv_cmp_int c in
-      SOME fsv1 <- ris_sreg_get prev a1 IN
-      (if Int.eq n Int.zero then
-        let lfsv := make_lfsv_cmp is_inv fsv1 fsv1 in
-        let cond := transl_cbranch_int32u c (make_optR true is_inv) in
-        Some (cond, lfsv)
-      else
-        let fsv := loadimm32 n in
-        let lfsv := make_lfsv_cmp is_inv fsv1 fsv in
-        let cond := transl_cbranch_int32u c (make_optR false is_inv) in
-         Some (cond, lfsv))
-  | (Ccompl c), (a1 :: a2 :: nil) =>
-      let is_inv := is_inv_cmp_int c in
-      let cond := transl_cbranch_int64s c (make_optR false is_inv) in
-      SOME fsv1 <- ris_sreg_get prev a1 IN
-      SOME fsv2 <- ris_sreg_get prev a2 IN
-      let lfsv := make_lfsv_cmp is_inv fsv1 fsv2 in
-      Some (cond, lfsv)
-  | (Ccomplu c), (a1 :: a2 :: nil) =>
-      let is_inv := is_inv_cmp_int c in
-      let cond := transl_cbranch_int64u c (make_optR false is_inv) in
-      SOME fsv1 <- ris_sreg_get prev a1 IN
-      SOME fsv2 <- ris_sreg_get prev a2 IN
-      let lfsv := make_lfsv_cmp is_inv fsv1 fsv2 in
-      Some (cond, lfsv)
-  | (Ccomplimm c n), (a1 :: nil) =>
-      let is_inv := is_inv_cmp_int c in
-      SOME fsv1 <- ris_sreg_get prev a1 IN
-      (if Int64.eq n Int64.zero then
-        let lfsv := make_lfsv_cmp is_inv fsv1 fsv1 in
-        let cond := transl_cbranch_int64s c (make_optR true is_inv) in
-        Some (cond, lfsv)
-      else
-        let fsv := loadimm64 n in
-        let lfsv := make_lfsv_cmp is_inv fsv1 fsv in
-        let cond := transl_cbranch_int64s c (make_optR false is_inv) in
-        Some (cond, lfsv))
-  | (Ccompluimm c n), (a1 :: nil) =>
-      let is_inv := is_inv_cmp_int c in
-      SOME fsv1 <- ris_sreg_get prev a1 IN
-      (if Int64.eq n Int64.zero then
-        let lfsv := make_lfsv_cmp is_inv fsv1 fsv1 in
-        let cond := transl_cbranch_int64u c (make_optR true is_inv) in
-        Some (cond, lfsv)
-      else
-        let fsv := loadimm64 n in
-        let lfsv := make_lfsv_cmp is_inv fsv1 fsv in
-        let cond := transl_cbranch_int64u c (make_optR false is_inv) in
-        Some (cond, lfsv))
-  | (Ccompf c), (a1 :: a2 :: nil) =>
-      SOME fsv1 <- ris_sreg_get prev a1 IN
-      SOME fsv2 <- ris_sreg_get prev a2 IN
-      let is_inv := is_inv_cmp_float c in
-      let lfsv := make_lfsv_cmp is_inv fsv1 fsv2 in
-      Some (expanse_cbranch_fp false cond_float c lfsv)
-  | (Cnotcompf c), (a1 :: a2 :: nil) =>
-      SOME fsv1 <- ris_sreg_get prev a1 IN
-      SOME fsv2 <- ris_sreg_get prev a2 IN
-      let is_inv := is_inv_cmp_float c in
-      let lfsv := make_lfsv_cmp is_inv fsv1 fsv2 in
-      Some (expanse_cbranch_fp true cond_float c lfsv)
-  | (Ccompfs c), (a1 :: a2 :: nil) =>
-      SOME fsv1 <- ris_sreg_get prev a1 IN
-      SOME fsv2 <- ris_sreg_get prev a2 IN
-      let is_inv := is_inv_cmp_float c in
-      let lfsv := make_lfsv_cmp is_inv fsv1 fsv2 in
-      Some (expanse_cbranch_fp false cond_single c lfsv)
-  | (Cnotcompfs c), (a1 :: a2 :: nil) =>
-      SOME fsv1 <- ris_sreg_get prev a1 IN
-      SOME fsv2 <- ris_sreg_get prev a2 IN
-      let is_inv := is_inv_cmp_float c in
-      let lfsv := make_lfsv_cmp is_inv fsv1 fsv2 in
-      Some (expanse_cbranch_fp true cond_single c lfsv)
-  | _, _ => None
-   end.
+Lemma sr_mull_correct (ctx: iblock_common_context) args fsv lsv l hlsv: forall
+  (H: match lsv with
+      | nil => None
+      | sv1 :: nil => None
+      | sv1 :: sv2 :: nil =>
+          match ok_sr_mul sv1 sv2 with
+          | Some (l2, sv) => SOME svr <- affine_long_mul sv l2 true IN Some (fst svr)
+          | None => None
+          end
+      | sv1 :: sv2 :: _ :: _ => None
+      end = Some fsv)
+  (LMAP: lmap_sv (fun sv : sval => Some sv) lsv = Some l)
+  (ELSVEQ: eval_list_sval ctx l = eval_list_sval ctx hlsv)
+  (OK: eval_list_sval ctx hlsv = Some args),
+  eval_sval ctx fsv = eval_operation (cge ctx) (csp ctx) Omull args (cm0 ctx).
+Proof.
+  repeat (destruct lsv; try congruence); simpl.
+  do 3 autodestruct; intros AFF X1 OKM X2 X3 ELSVEQ OK; inv X1; inv X2; inv X3.
+  apply ok_sr_mul_correct in OKM.
+  simpl in ELSVEQ; revert ELSVEQ; do 2 autodestruct; intros.
+  destruct OKM as [lsv [hid [[OKL1 OKL2]|[OKR1 OKR2]]]]; subst;
+  erewrite affine_long_mul_correct; eauto; try_simplify_someHyps;
+  repeat (autodestruct; try_simplify_someHyps).
+  intros; f_equal; rewrite Int64.mul_commut; reflexivity.
+Qed.
 
-Definition rewrite_cbranches (RRULES: rrules_set) (prev: ristate)
-  (cond: condition) (args: list reg) : option (condition * list_sval) :=
-  match RRULES with
-  | RRexpansions => target_cbranch_expanse prev cond args
-  | _ => None
-  end.
+Lemma sr_shllimm_correct (ctx: iblock_common_context) args fsv lsv l n hlsv: forall
+  (H: match lsv with
+      | nil => None
+      | sv1 :: nil =>
+          if negb (Int.ltu n Int64.iwordsize')
+          then None
+          else
+            SOME svr <- affine_long_mul sv1 (Int64.shl' Int64.one n) true
+            IN Some (fst svr)
+      | sv1 :: _ :: _ => None
+      end = Some fsv)
+  (LMAP: lmap_sv (fun sv : sval => Some sv) lsv = Some l)
+  (ELSVEQ: eval_list_sval ctx l = eval_list_sval ctx hlsv)
+  (OK: eval_list_sval ctx hlsv = Some args),
+  eval_sval ctx fsv = eval_operation (cge ctx) (csp ctx) (Oshllimm n) args (cm0 ctx).
+Proof.
+  repeat (destruct lsv; try congruence); simpl.
+  do 2 autodestruct; intros AFF LTU X1 X2 ELSVEQ OK; inv X1; inv X2.
+  simpl in ELSVEQ; revert ELSVEQ; autodestruct; intros.
+  erewrite affine_long_mul_correct; eauto; try_simplify_someHyps.
+  intros; f_equal; unfold Val.shll, Val.mull; autodestruct.
+  destruct (Int.ltu _ _); try discriminate.
+  intros; f_equal; symmetry; apply Int64.shl'_mul.
+Qed.
 
 (** * Auxiliary lemmas on comparisons *)
 
@@ -1155,19 +967,14 @@ Proof.
   all: destruct (Float32.cmp _ _ _); trivial.
 Qed.
 
-Lemma simplify_intconst_correct (ctx: iblock_common_context) args fsv lsv l hlsv n: forall
-  (H : match lsv with
-       | nil => Some (loadimm32 n)
-       | _ :: _ => None
-       end = Some fsv)
-  (LMAP: lmap_sv (fun sv => Some sv) lsv = Some l)
+Lemma simplify_intconst_correct (ctx: iblock_common_context) args l hlsv n: forall
+  (LMAP: lmap_sv (fun sv => Some sv) nil = Some l)
   (ELSVEQ: list_sval_equiv ctx l hlsv)
   (OK: eval_list_sval ctx hlsv = Some args),
-  eval_sval ctx fsv =
+  eval_sval ctx (loadimm32 n) =
   eval_operation (cge ctx) (csp ctx) (Ointconst n) args (cm0 ctx).
 Proof.
   intros.
-  repeat (destruct lsv; simpl; try congruence).
   try_simplify_someHyps; intros.
   unfold loadimm32, load_hilo32, make_lfsv_single; simpl.
   specialize make_immed32_sound with (n).
@@ -1178,19 +985,14 @@ Proof.
   try rewrite ltu_12_wordsize; try rewrite H; trivial.
 Qed.
 
-Lemma simplify_longconst_correct (ctx: iblock_common_context) args fsv lsv l hlsv n: forall
-  (H : match lsv with
-       | nil => Some (loadimm64 n)
-       | _ :: _ => None
-       end = Some fsv)
-  (LMAP: lmap_sv (fun sv => Some sv) lsv = Some l)
+Lemma simplify_longconst_correct (ctx: iblock_common_context) args l hlsv n: forall
+  (LMAP: lmap_sv (fun sv => Some sv) nil = Some l)
   (ELSVEQ: list_sval_equiv ctx l hlsv)
   (OK: eval_list_sval ctx hlsv = Some args),
-  eval_sval ctx fsv =
+  eval_sval ctx (loadimm64 n) =
   eval_operation (cge ctx) (csp ctx) (Olongconst n) args (cm0 ctx).
 Proof.
   intros.
-  repeat (destruct lsv; simpl; try congruence);
   try_simplify_someHyps; intros.
   unfold loadimm64, load_hilo64, make_lfsv_single; simpl.
   specialize make_immed64_sound with (n).
@@ -1202,22 +1004,15 @@ Proof.
   try rewrite ltu_12_wordsize; try rewrite H; trivial.
 Qed.
 
-Lemma simplify_floatconst_correct (ctx: iblock_common_context) args fsv lsv l hlsv n: forall
-  (H : match lsv with
-       | nil =>
-           Some
-             (fSop Ofloat_of_bits
-                (make_lfsv_single (loadimm64 (Float.to_bits n))))
-       | _ :: _ => None
-       end = Some fsv)
-  (LMAP: lmap_sv (fun sv => Some sv) lsv = Some l)
+Lemma simplify_floatconst_correct (ctx: iblock_common_context) args l hlsv n: forall
+  (LMAP: lmap_sv (fun sv => Some sv) nil = Some l)
   (ELSVEQ: list_sval_equiv ctx l hlsv)
   (OK: eval_list_sval ctx hlsv = Some args),
-  eval_sval ctx fsv =
+  eval_sval ctx (fSop Ofloat_of_bits
+                (make_lfsv_single (loadimm64 (Float.to_bits n)))) =
   eval_operation (cge ctx) (csp ctx) (Ofloatconst n) args (cm0 ctx).
 Proof.
   intros.
-  repeat (destruct lsv; simpl; try congruence);
   try_simplify_someHyps; intros.
   unfold loadimm64, load_hilo64; simpl.
   specialize make_immed64_sound with (Float.to_bits n).
@@ -1233,22 +1028,15 @@ Proof.
   - rewrite <- H; try rewrite Float.of_to_bits; trivial.
 Qed.
 
-Lemma simplify_singleconst_correct (ctx: iblock_common_context) args fsv lsv l hlsv n: forall
-  (H : match lsv with
-       | nil =>
-           Some
-             (fSop Osingle_of_bits
-                (make_lfsv_single (loadimm32 (Float32.to_bits n))))
-       | _ :: _ => None
-       end = Some fsv)
-  (LMAP: lmap_sv (fun sv => Some sv) lsv = Some l)
+Lemma simplify_singleconst_correct (ctx: iblock_common_context) args l hlsv n: forall
+  (LMAP: lmap_sv (fun sv => Some sv) nil = Some l)
   (ELSVEQ: list_sval_equiv ctx l hlsv)
   (OK: eval_list_sval ctx hlsv = Some args),
-  eval_sval ctx fsv =
+  eval_sval ctx (fSop Osingle_of_bits
+                (make_lfsv_single (loadimm32 (Float32.to_bits n)))) =
   eval_operation (cge ctx) (csp ctx) (Osingleconst n) args (cm0 ctx).
 Proof.
   intros.
-  repeat (destruct lsv; simpl; try congruence);
   try_simplify_someHyps; intros.
   unfold loadimm32, load_hilo32; simpl.
   specialize make_immed32_sound with (Float32.to_bits n).
@@ -1264,217 +1052,172 @@ Proof.
     try rewrite Float32.of_to_bits; trivial.
 Qed.
 
-Lemma simplify_cast8signed_correct (ctx: iblock_common_context) args fsv lsv l hlsv: forall
-  (H : match lsv with
-       | nil => None
-       | sv1 :: nil =>
-           Some
-             (fSop (Oshrimm (Int.repr 24))
-                (make_lfsv_single
-                   (fSop (Oshlimm (Int.repr 24)) (make_lfsv_single sv1))))
-       | sv1 :: _ :: _ => None
-       end = Some fsv)
-  (LMAP: lmap_sv (fun sv => Some sv) lsv = Some l)
+Lemma simplify_cast8signed_correct (ctx: iblock_common_context) args sv1 l hlsv: forall
+  (LMAP: lmap_sv (fun sv => Some sv) (sv1 :: nil) = Some l)
   (ELSVEQ: list_sval_equiv ctx l hlsv)
   (OK: eval_list_sval ctx hlsv = Some args),
-  eval_sval ctx fsv =
+  eval_sval ctx (fSop (Oshrimm (Int.repr 24))
+                (make_lfsv_single
+                   (fSop (Oshlimm (Int.repr 24)) (make_lfsv_single sv1)))) =
   eval_operation (cge ctx) (csp ctx) Ocast8signed args (cm0 ctx).
 Proof.
   intros.
-  repeat (destruct lsv; simpl; try congruence);
   try_simplify_someHyps; intros.
-  destruct (eval_sval ctx s) eqn:OKv1; try congruence; inv ELSVEQ.
+  destruct (eval_sval ctx sv1) eqn:OKv1; try congruence; inv ELSVEQ.
   unfold Val.shr, Val.shl, Val.sign_ext;
   destruct v; simpl; auto.
   assert (A: Int.ltu (Int.repr 24) Int.iwordsize = true) by auto.
   rewrite A. rewrite Int.sign_ext_shr_shl; simpl; trivial. cbn; lia.
 Qed.
 
-Lemma simplify_cast16signed_correct (ctx: iblock_common_context) args fsv lsv l hlsv: forall
-  (H : match lsv with
-       | nil => None
-       | sv1 :: nil =>
-           Some
-             (fSop (Oshrimm (Int.repr 16))
-                (make_lfsv_single
-                   (fSop (Oshlimm (Int.repr 16)) (make_lfsv_single sv1))))
-       | sv1 :: _ :: _ => None
-       end = Some fsv)
-  (LMAP: lmap_sv (fun sv => Some sv) lsv = Some l)
+Lemma simplify_cast16signed_correct (ctx: iblock_common_context) args sv1 l hlsv: forall
+  (LMAP: lmap_sv (fun sv => Some sv) (sv1 :: nil) = Some l)
   (ELSVEQ: list_sval_equiv ctx l hlsv)
   (OK: eval_list_sval ctx hlsv = Some args),
-  eval_sval ctx fsv =
+  eval_sval ctx (fSop (Oshrimm (Int.repr 16))
+                (make_lfsv_single
+                   (fSop (Oshlimm (Int.repr 16)) (make_lfsv_single sv1)))) =
   eval_operation (cge ctx) (csp ctx) Ocast16signed args (cm0 ctx).
 Proof.
   intros.
-  repeat (destruct lsv; simpl; try congruence);
   try_simplify_someHyps; intros.
-  destruct (eval_sval ctx s) eqn:OKv1; try congruence; inv ELSVEQ.
+  destruct (eval_sval ctx sv1) eqn:OKv1; try congruence; inv ELSVEQ.
   unfold Val.shr, Val.shl, Val.sign_ext;
   destruct v; simpl; auto.
   assert (A: Int.ltu (Int.repr 16) Int.iwordsize = true) by auto.
   rewrite A. rewrite Int.sign_ext_shr_shl; simpl; trivial. cbn; lia.
 Qed.
 
-Lemma simplify_addimm_correct (ctx: iblock_common_context) args fsv lsv l hlsv n: forall
-  (H : match lsv with
-       | nil => None
-       | sv1 :: nil => Some (addimm32 sv1 n None)
-       | sv1 :: _ :: _ => None
-       end = Some fsv)
-  (LMAP: lmap_sv (fun sv => Some sv) lsv = Some l)
+Lemma simplify_addimm_correct (ctx: iblock_common_context) args sv1 l hlsv n: forall
+  (LMAP: lmap_sv (fun sv => Some sv) (sv1 :: nil) = Some l)
   (ELSVEQ: list_sval_equiv ctx l hlsv)
   (OK: eval_list_sval ctx hlsv = Some args),
-  eval_sval ctx fsv =
+  eval_sval ctx (addimm32 sv1 n None) =
   eval_operation (cge ctx) (csp ctx) (Oaddimm n) args (cm0 ctx).
 Proof.
   intros.
-  repeat (destruct lsv; simpl; try congruence);
   try_simplify_someHyps; intros.
   unfold addimm32, opimm32, load_hilo32, make_lfsv_cmp; simpl;
   specialize make_immed32_sound with (n);
   destruct (make_immed32 (n)) eqn:EQMKI; intros; simpl;
   try destruct (Int.eq lo Int.zero) eqn:EQLO; simpl;
-  destruct (eval_sval ctx s) eqn:OKv1; try congruence; inv ELSVEQ; trivial.
+  destruct (eval_sval ctx sv1) eqn:OKv1; try congruence; inv ELSVEQ; trivial.
   apply Int.same_if_eq in EQLO; subst;
   rewrite Int.add_commut, Int.add_zero_l;
   rewrite ltu_12_wordsize; trivial.
 Qed.
 
-Lemma simplify_andimm_correct (ctx: iblock_common_context) args fsv lsv l hlsv n: forall
-  (H : match lsv with
-       | nil => None
-       | sv1 :: nil => Some (andimm32 sv1 n)
-       | sv1 :: _ :: _ => None
-       end = Some fsv)
-  (LMAP: lmap_sv (fun sv => Some sv) lsv = Some l)
+Lemma simplify_andimm_correct (ctx: iblock_common_context) args sv1 l hlsv n: forall
+  (LMAP: lmap_sv (fun sv => Some sv) (sv1 :: nil) = Some l)
   (ELSVEQ: list_sval_equiv ctx l hlsv)
   (OK: eval_list_sval ctx hlsv = Some args),
-  eval_sval ctx fsv =
+  eval_sval ctx (andimm32 sv1 n) =
   eval_operation (cge ctx) (csp ctx) (Oandimm n) args (cm0 ctx).
 Proof.
   intros.
-  repeat (destruct lsv; simpl; try congruence);
   try_simplify_someHyps; intros.
   unfold andimm32, opimm32, load_hilo32, make_lfsv_cmp; simpl;
   specialize make_immed32_sound with (n);
   destruct (make_immed32 (n)) eqn:EQMKI; intros; simpl;
   try destruct (Int.eq lo Int.zero) eqn:EQLO; simpl;
-  destruct (eval_sval ctx s) eqn:OKv1; try congruence; inv ELSVEQ; trivial.
+  destruct (eval_sval ctx sv1) eqn:OKv1; try congruence; inv ELSVEQ; trivial.
   fold (Val.and (Vint imm) v); rewrite Val.and_commut; trivial.
   apply Int.same_if_eq in EQLO; subst;
   rewrite Int.add_commut, Int.add_zero_l;
   rewrite ltu_12_wordsize; trivial.
 Qed.
 
-Lemma simplify_orimm_correct (ctx: iblock_common_context) args fsv lsv l hlsv n: forall
-  (H : match lsv with
-       | nil => None
-       | sv1 :: nil => Some (orimm32 sv1 n)
-       | sv1 :: _ :: _ => None
-       end = Some fsv)
-  (LMAP: lmap_sv (fun sv => Some sv) lsv = Some l)
+Lemma simplify_orimm_correct (ctx: iblock_common_context) args sv1 l hlsv n: forall
+  (LMAP: lmap_sv (fun sv => Some sv) (sv1 :: nil) = Some l)
   (ELSVEQ: list_sval_equiv ctx l hlsv)
   (OK: eval_list_sval ctx hlsv = Some args),
-  eval_sval ctx fsv =
+  eval_sval ctx (orimm32 sv1 n) =
   eval_operation (cge ctx) (csp ctx) (Oorimm n) args (cm0 ctx).
 Proof.
   intros.
-  repeat (destruct lsv; simpl; try congruence);
   try_simplify_someHyps; intros.
   unfold orimm32, opimm32, load_hilo32, make_lfsv_cmp; simpl;
   specialize make_immed32_sound with (n);
   destruct (make_immed32 (n)) eqn:EQMKI; intros; simpl;
   try destruct (Int.eq lo Int.zero) eqn:EQLO; simpl;
-  destruct (eval_sval ctx s) eqn:OKv1; try congruence; inv ELSVEQ; trivial.
+  destruct (eval_sval ctx sv1) eqn:OKv1; try congruence; inv ELSVEQ; trivial.
   fold (Val.or (Vint imm) v); rewrite Val.or_commut; trivial.
   apply Int.same_if_eq in EQLO; subst;
   rewrite Int.add_commut, Int.add_zero_l;
   rewrite ltu_12_wordsize; trivial.
 Qed.
 
-Lemma simplify_xorimm_correct (ctx: iblock_common_context) args fsv lsv l hlsv n: forall
-  (H : match lsv with
-       | nil => None
-       | sv1 :: nil => Some (xorimm32 sv1 n)
-       | sv1 :: _ :: _ => None
-       end = Some fsv)
-  (LMAP: lmap_sv (fun sv => Some sv) lsv = Some l)
+Lemma simplify_xorimm_correct (ctx: iblock_common_context) args sv1 l hlsv n: forall
+  (LMAP: lmap_sv (fun sv => Some sv) (sv1 :: nil) = Some l)
   (ELSVEQ: list_sval_equiv ctx l hlsv)
   (OK: eval_list_sval ctx hlsv = Some args),
-  eval_sval ctx fsv =
+  eval_sval ctx (xorimm32 sv1 n) =
   eval_operation (cge ctx) (csp ctx) (Oxorimm n) args (cm0 ctx).
 Proof.
   intros.
-  repeat (destruct lsv; simpl; try congruence);
   try_simplify_someHyps; intros.
   unfold xorimm32, opimm32, load_hilo32, make_lfsv_cmp; simpl;
   specialize make_immed32_sound with (n);
   destruct (make_immed32 (n)) eqn:EQMKI; intros; simpl;
   try destruct (Int.eq lo Int.zero) eqn:EQLO; simpl;
-  destruct (eval_sval ctx s) eqn:OKv1; try congruence; inv ELSVEQ; trivial.
+  destruct (eval_sval ctx sv1) eqn:OKv1; try congruence; inv ELSVEQ; trivial.
   apply Int.same_if_eq in EQLO; subst;
   rewrite Int.add_commut, Int.add_zero_l;
   rewrite ltu_12_wordsize; trivial.
 Qed.
 
-Lemma simplify_shrximm_correct (ctx: iblock_common_context) args fsv lsv l hlsv n: forall
-  (H : match lsv with
-       | nil => None
-       | sv1 :: nil =>
-           if Int.eq n Int.zero
-           then
-            Some
-              (fSop (OEmayundef (MUshrx n))
-                 (make_lfsv_cmp false sv1 sv1))
-           else
-            if Int.eq n Int.one
-            then
-             Some
-               (fSop (OEmayundef (MUshrx n))
-                  (make_lfsv_cmp false
-                     (fSop (Oshrimm Int.one)
-                        (make_lfsv_single
-                           (fSop Oadd
-                              (make_lfsv_cmp false sv1
-                                 (fSop (Oshruimm (Int.repr 31))
-                                    (make_lfsv_single sv1))))))
-                     (fSop (Oshrimm Int.one)
-                        (make_lfsv_single
-                           (fSop Oadd
-                              (make_lfsv_cmp false sv1
-                                 (fSop (Oshruimm (Int.repr 31))
-                                    (make_lfsv_single sv1))))))))
-            else
-             Some
-               (fSop (OEmayundef (MUshrx n))
-                  (make_lfsv_cmp false
-                     (fSop (Oshrimm n)
-                        (make_lfsv_single
-                           (fSop Oadd
-                              (make_lfsv_cmp false sv1
-                                 (fSop (Oshruimm (Int.sub Int.iwordsize n))
-                                    (make_lfsv_single
-                                       (fSop (Oshrimm (Int.repr 31))
-                                          (make_lfsv_single sv1))))))))
-                     (fSop (Oshrimm n)
-                        (make_lfsv_single
-                           (fSop Oadd
-                              (make_lfsv_cmp false sv1
-                                 (fSop (Oshruimm (Int.sub Int.iwordsize n))
-                                    (make_lfsv_single
-                                       (fSop (Oshrimm (Int.repr 31))
-                                          (make_lfsv_single sv1))))))))))
-       | sv1 :: _ :: _ => None
-       end = Some fsv)
-  (LMAP: lmap_sv (fun sv => Some sv) lsv = Some l)
+Lemma simplify_shrximm_correct (ctx: iblock_common_context) args fsv sv1 l hlsv n: forall
+  (H : (if Int.eq n Int.zero
+       then
+        Some
+          (fSop (OEmayundef (MUshrx n))
+             (make_lfsv_cmp false sv1 sv1))
+       else
+        if Int.eq n Int.one
+        then
+         Some
+           (fSop (OEmayundef (MUshrx n))
+              (make_lfsv_cmp false
+                 (fSop (Oshrimm Int.one)
+                    (make_lfsv_single
+                       (fSop Oadd
+                          (make_lfsv_cmp false sv1
+                             (fSop (Oshruimm (Int.repr 31))
+                                (make_lfsv_single sv1))))))
+                 (fSop (Oshrimm Int.one)
+                    (make_lfsv_single
+                       (fSop Oadd
+                          (make_lfsv_cmp false sv1
+                             (fSop (Oshruimm (Int.repr 31))
+                                (make_lfsv_single sv1))))))))
+        else
+         Some
+           (fSop (OEmayundef (MUshrx n))
+              (make_lfsv_cmp false
+                 (fSop (Oshrimm n)
+                    (make_lfsv_single
+                       (fSop Oadd
+                          (make_lfsv_cmp false sv1
+                             (fSop (Oshruimm (Int.sub Int.iwordsize n))
+                                (make_lfsv_single
+                                   (fSop (Oshrimm (Int.repr 31))
+                                      (make_lfsv_single sv1))))))))
+                 (fSop (Oshrimm n)
+                    (make_lfsv_single
+                       (fSop Oadd
+                          (make_lfsv_cmp false sv1
+                             (fSop (Oshruimm (Int.sub Int.iwordsize n))
+                                (make_lfsv_single
+                                   (fSop (Oshrimm (Int.repr 31))
+                                      (make_lfsv_single sv1)))))))))))
+       = Some fsv)
+  (LMAP: lmap_sv (fun sv => Some sv) (sv1 :: nil) = Some l)
   (ELSVEQ: list_sval_equiv ctx l hlsv)
   (OK: eval_list_sval ctx hlsv = Some args),
   eval_sval ctx fsv =
   eval_operation (cge ctx) (csp ctx) (Oshrximm n) args (cm0 ctx).
 Proof.
   intros.
-  repeat (destruct lsv; simpl; try congruence).
   assert (A: Int.ltu Int.zero (Int.repr 31) = true) by auto.
   assert (B: Int.ltu (Int.repr 31) Int.iwordsize = true) by auto.
   assert (C: Int.ltu Int.one Int.iwordsize = true) by auto.
@@ -1484,7 +1227,7 @@ Proof.
     apply Int.same_if_eq in EQ1; subst. discriminate. }
   all:
     simpl in LMAP; inv LMAP; simpl in *; inv H;
-    destruct (eval_sval ctx s) eqn:OKv1; try congruence; inv OK;
+    destruct (eval_sval ctx sv1) eqn:OKv1; try congruence; inv OK;
     destruct (Val.shrx v (Vint n)) eqn:TOTAL; cbn;
     unfold eval_may_undef; rewrite OKv1; rewrite <- ELSVEQ in H0; inv H0.
   2,4,6:
@@ -1515,28 +1258,20 @@ Proof.
     reflexivity.
 Qed.
 
-Lemma simplify_cast32unsigned_correct (ctx: iblock_common_context) args fsv lsv l hlsv: forall
-  (H : match lsv with
-       | nil => None
-       | sv1 :: nil =>
-           Some
-             (fSop (Oshrluimm (Int.repr 32))
+Lemma simplify_cast32unsigned_correct (ctx: iblock_common_context) args sv1 l hlsv: forall
+  (LMAP: lmap_sv (fun sv => Some sv) (sv1 :: nil) = Some l)
+  (ELSVEQ: list_sval_equiv ctx l hlsv)
+  (OK: eval_list_sval ctx hlsv = Some args),
+  eval_sval ctx (fSop (Oshrluimm (Int.repr 32))
                 (make_lfsv_single
                    (fSop (Oshllimm (Int.repr 32))
                       (make_lfsv_single
-                         (fSop Ocast32signed (make_lfsv_single sv1))))))
-       | sv1 :: _ :: _ => None
-       end = Some fsv)
-  (LMAP: lmap_sv (fun sv => Some sv) lsv = Some l)
-  (ELSVEQ: list_sval_equiv ctx l hlsv)
-  (OK: eval_list_sval ctx hlsv = Some args),
-  eval_sval ctx fsv =
+                         (fSop Ocast32signed (make_lfsv_single sv1)))))) =
   eval_operation (cge ctx) (csp ctx) Ocast32unsigned args (cm0 ctx).
 Proof.
   intros.
-  repeat (destruct lsv; simpl; try congruence);
   try_simplify_someHyps; intros.
-  destruct (eval_sval ctx s) eqn:OKv1; try congruence; inv ELSVEQ.
+  destruct (eval_sval ctx sv1) eqn:OKv1; try congruence; inv ELSVEQ.
   unfold Val.shrlu, Val.shll, Val.longofint, Val.longofintu.
   destruct v; simpl; auto.
   assert (A: Int.ltu (Int.repr 32) Int64.iwordsize' = true) by auto.
@@ -1549,161 +1284,132 @@ Proof.
   rewrite Int64.shru'_zero. reflexivity.
 Qed.
 
-Lemma simplify_addlimm_correct (ctx: iblock_common_context) args fsv lsv l hlsv n: forall
-  (H : match lsv with
-       | nil => None
-       | sv1 :: nil => Some (addimm64 sv1 n None)
-       | sv1 :: _ :: _ => None
-       end = Some fsv)
-  (LMAP: lmap_sv (fun sv => Some sv) lsv = Some l)
+Lemma simplify_addlimm_correct (ctx: iblock_common_context) args sv1 l hlsv n: forall
+  (LMAP: lmap_sv (fun sv => Some sv) (sv1 :: nil) = Some l)
   (ELSVEQ: list_sval_equiv ctx l hlsv)
   (OK: eval_list_sval ctx hlsv = Some args),
-  eval_sval ctx fsv =
+  eval_sval ctx (addimm64 sv1 n None) =
   eval_operation (cge ctx) (csp ctx) (Oaddlimm n) args (cm0 ctx).
 Proof.
   intros.
-  repeat (destruct lsv; simpl; try congruence);
   try_simplify_someHyps; intros.
   unfold addimm64, opimm64, load_hilo64, make_lfsv_cmp; simpl;
   specialize make_immed64_sound with (n);
   destruct (make_immed64 (n)) eqn:EQMKI; intros; simpl;
   try destruct (Int64.eq lo Int64.zero) eqn:EQLO; simpl;
-  destruct (eval_sval ctx s) eqn:OKv1; try congruence; inv ELSVEQ; trivial.
+  destruct (eval_sval ctx sv1) eqn:OKv1; try congruence; inv ELSVEQ; trivial.
   apply Int64.same_if_eq in EQLO; subst.
   rewrite Int64.add_commut, Int64.add_zero_l; trivial.
 Qed.
 
-Lemma simplify_andlimm_correct (ctx: iblock_common_context) args fsv lsv l hlsv n: forall
-  (H : match lsv with
-       | nil => None
-       | sv1 :: nil => Some (andimm64 sv1 n)
-       | sv1 :: _ :: _ => None
-       end = Some fsv)
-  (LMAP: lmap_sv (fun sv => Some sv) lsv = Some l)
+Lemma simplify_andlimm_correct (ctx: iblock_common_context) args sv1 l hlsv n: forall
+  (LMAP: lmap_sv (fun sv => Some sv) (sv1 :: nil) = Some l)
   (ELSVEQ: list_sval_equiv ctx l hlsv)
   (OK: eval_list_sval ctx hlsv = Some args),
-  eval_sval ctx fsv =
+  eval_sval ctx (andimm64 sv1 n) =
   eval_operation (cge ctx) (csp ctx) (Oandlimm n) args (cm0 ctx).
 Proof.
   intros.
-  repeat (destruct lsv; simpl; try congruence);
   try_simplify_someHyps; intros.
   unfold andimm64, opimm64, load_hilo64, make_lfsv_cmp; simpl;
   specialize make_immed64_sound with (n);
   destruct (make_immed64 (n)) eqn:EQMKI; intros; simpl;
   try destruct (Int64.eq lo Int64.zero) eqn:EQLO; simpl;
-  destruct (eval_sval ctx s) eqn:OKv1; try congruence; inv ELSVEQ; trivial.
+  destruct (eval_sval ctx sv1) eqn:OKv1; try congruence; inv ELSVEQ; trivial.
   fold (Val.andl (Vlong imm) v); rewrite Val.andl_commut; trivial.
   apply Int64.same_if_eq in EQLO; subst;
   rewrite Int64.add_commut, Int64.add_zero_l; trivial.
 Qed.
 
-Lemma simplify_orlimm_correct (ctx: iblock_common_context) args fsv lsv l hlsv n: forall
-  (H : match lsv with
-       | nil => None
-       | sv1 :: nil => Some (orimm64 sv1 n)
-       | sv1 :: _ :: _ => None
-       end = Some fsv)
-  (LMAP: lmap_sv (fun sv => Some sv) lsv = Some l)
+Lemma simplify_orlimm_correct (ctx: iblock_common_context) args sv1 l hlsv n: forall
+  (LMAP: lmap_sv (fun sv => Some sv) (sv1 :: nil) = Some l)
   (ELSVEQ: list_sval_equiv ctx l hlsv)
   (OK: eval_list_sval ctx hlsv = Some args),
-  eval_sval ctx fsv =
+  eval_sval ctx (orimm64 sv1 n) =
   eval_operation (cge ctx) (csp ctx) (Oorlimm n) args (cm0 ctx).
 Proof.
   intros.
-  repeat (destruct lsv; simpl; try congruence);
   try_simplify_someHyps; intros.
   unfold orimm64, opimm64, load_hilo64, make_lfsv_cmp; simpl;
   specialize make_immed64_sound with (n);
   destruct (make_immed64 (n)) eqn:EQMKI; intros; simpl;
   try destruct (Int64.eq lo Int64.zero) eqn:EQLO; simpl;
-  destruct (eval_sval ctx s) eqn:OKv1; try congruence; inv ELSVEQ; trivial.
+  destruct (eval_sval ctx sv1) eqn:OKv1; try congruence; inv ELSVEQ; trivial.
   fold (Val.orl (Vlong imm) v); rewrite Val.orl_commut; trivial.
   apply Int64.same_if_eq in EQLO; subst;
   rewrite Int64.add_commut, Int64.add_zero_l; trivial.
 Qed.
 
-Lemma simplify_xorlimm_correct (ctx: iblock_common_context) args fsv lsv l hlsv n: forall
-  (H : match lsv with
-       | nil => None
-       | sv1 :: nil => Some (xorimm64 sv1 n)
-       | sv1 :: _ :: _ => None
-       end = Some fsv)
-  (LMAP: lmap_sv (fun sv => Some sv) lsv = Some l)
+Lemma simplify_xorlimm_correct (ctx: iblock_common_context) args sv1 l hlsv n: forall
+  (LMAP: lmap_sv (fun sv => Some sv) (sv1 :: nil) = Some l)
   (ELSVEQ: list_sval_equiv ctx l hlsv)
   (OK: eval_list_sval ctx hlsv = Some args),
-  eval_sval ctx fsv =
+  eval_sval ctx (xorimm64 sv1 n) =
   eval_operation (cge ctx) (csp ctx) (Oxorlimm n) args (cm0 ctx).
 Proof.
   intros.
-  repeat (destruct lsv; simpl; try congruence);
   try_simplify_someHyps; intros.
   unfold xorimm64, opimm64, load_hilo64, make_lfsv_cmp; simpl;
   specialize make_immed64_sound with (n);
   destruct (make_immed64 (n)) eqn:EQMKI; intros; simpl;
   try destruct (Int64.eq lo Int64.zero) eqn:EQLO; simpl;
-  destruct (eval_sval ctx s) eqn:OKv1; try congruence; inv ELSVEQ; trivial.
+  destruct (eval_sval ctx sv1) eqn:OKv1; try congruence; inv ELSVEQ; trivial.
   apply Int64.same_if_eq in EQLO; subst;
   rewrite Int64.add_commut, Int64.add_zero_l; trivial.
 Qed.
 
-Lemma simplify_shrxlimm_correct (ctx: iblock_common_context) args fsv lsv l hlsv n: forall
-  (H : match lsv with
-       | nil => None
-       | sv1 :: nil =>
-           if Int.eq n Int.zero
-           then
-            Some
-              (fSop (OEmayundef (MUshrxl n))
-                 (make_lfsv_cmp false sv1 sv1))
-           else
-            if Int.eq n Int.one
-            then
-             Some
-               (fSop (OEmayundef (MUshrxl n))
-                  (make_lfsv_cmp false
-                     (fSop (Oshrlimm Int.one)
-                        (make_lfsv_single
-                           (fSop Oaddl
-                              (make_lfsv_cmp false sv1
-                                 (fSop (Oshrluimm (Int.repr 63))
-                                    (make_lfsv_single sv1))))))
-                     (fSop (Oshrlimm Int.one)
-                        (make_lfsv_single
-                           (fSop Oaddl
-                              (make_lfsv_cmp false sv1
-                                 (fSop (Oshrluimm (Int.repr 63))
-                                    (make_lfsv_single sv1))))))))
-            else
-             Some
-               (fSop (OEmayundef (MUshrxl n))
-                  (make_lfsv_cmp false
-                     (fSop (Oshrlimm n)
-                        (make_lfsv_single
-                           (fSop Oaddl
-                              (make_lfsv_cmp false sv1
-                                 (fSop (Oshrluimm (Int.sub Int64.iwordsize' n))
-                                    (make_lfsv_single
-                                       (fSop (Oshrlimm (Int.repr 63))
-                                          (make_lfsv_single sv1))))))))
-                     (fSop (Oshrlimm n)
-                        (make_lfsv_single
-                           (fSop Oaddl
-                              (make_lfsv_cmp false sv1
-                                 (fSop (Oshrluimm (Int.sub Int64.iwordsize' n))
-                                    (make_lfsv_single
-                                       (fSop (Oshrlimm (Int.repr 63))
-                                          (make_lfsv_single sv1))))))))))
-       | sv1 :: _ :: _ => None
-       end = Some fsv)
-  (LMAP: lmap_sv (fun sv => Some sv) lsv = Some l)
+Lemma simplify_shrxlimm_correct (ctx: iblock_common_context) args fsv sv1 l hlsv n: forall
+  (H : (if Int.eq n Int.zero
+       then
+        Some
+          (fSop (OEmayundef (MUshrxl n))
+             (make_lfsv_cmp false sv1 sv1))
+       else
+        if Int.eq n Int.one
+        then
+         Some
+           (fSop (OEmayundef (MUshrxl n))
+              (make_lfsv_cmp false
+                 (fSop (Oshrlimm Int.one)
+                    (make_lfsv_single
+                       (fSop Oaddl
+                          (make_lfsv_cmp false sv1
+                             (fSop (Oshrluimm (Int.repr 63))
+                                (make_lfsv_single sv1))))))
+                 (fSop (Oshrlimm Int.one)
+                    (make_lfsv_single
+                       (fSop Oaddl
+                          (make_lfsv_cmp false sv1
+                             (fSop (Oshrluimm (Int.repr 63))
+                                (make_lfsv_single sv1))))))))
+        else
+         Some
+           (fSop (OEmayundef (MUshrxl n))
+              (make_lfsv_cmp false
+                 (fSop (Oshrlimm n)
+                    (make_lfsv_single
+                       (fSop Oaddl
+                          (make_lfsv_cmp false sv1
+                             (fSop (Oshrluimm (Int.sub Int64.iwordsize' n))
+                                (make_lfsv_single
+                                   (fSop (Oshrlimm (Int.repr 63))
+                                      (make_lfsv_single sv1))))))))
+                 (fSop (Oshrlimm n)
+                    (make_lfsv_single
+                       (fSop Oaddl
+                          (make_lfsv_cmp false sv1
+                             (fSop (Oshrluimm (Int.sub Int64.iwordsize' n))
+                                (make_lfsv_single
+                                   (fSop (Oshrlimm (Int.repr 63))
+                                      (make_lfsv_single sv1)))))))))))
+       = Some fsv)
+  (LMAP: lmap_sv (fun sv => Some sv) (sv1 :: nil) = Some l)
   (ELSVEQ: list_sval_equiv ctx l hlsv)
   (OK: eval_list_sval ctx hlsv = Some args),
   eval_sval ctx fsv =
   eval_operation (cge ctx) (csp ctx) (Oshrxlimm n) args (cm0 ctx).
 Proof.
   intros.
-  repeat (destruct lsv; simpl; try congruence).
   assert (A: Int.ltu Int.zero (Int.repr 63) = true) by auto.
   assert (B: Int.ltu (Int.repr 63) Int64.iwordsize' = true) by auto.
   assert (C: Int.ltu Int.one Int64.iwordsize' = true) by auto.
@@ -1713,7 +1419,7 @@ Proof.
     apply Int.same_if_eq in EQ1; subst. discriminate. }
   all:
     simpl in LMAP; inv LMAP; simpl in *; inv H;
-    destruct (eval_sval ctx s) eqn:OKv1; try congruence; inv OK;
+    destruct (eval_sval ctx sv1) eqn:OKv1; try congruence; inv OK;
     destruct (Val.shrxl v (Vint n)) eqn:TOTAL; cbn;
     unfold eval_may_undef; rewrite OKv1; rewrite <- ELSVEQ in H0; inv H0.
   2,4,6:
@@ -1745,7 +1451,7 @@ Proof.
     reflexivity.
 Qed.
 
-(* Main proof of simplification *)
+(** * Main proof of simplification *)
 
 Lemma target_op_expanse_correct ctx op lsv l hlsv fsv args: forall
    (H: target_op_expanse op lsv = Some fsv)
@@ -1755,30 +1461,14 @@ Lemma target_op_expanse_correct ctx op lsv l hlsv fsv args: forall
    eval_sval ctx fsv = eval_operation (cge ctx) (csp ctx) op args (cm0 ctx).
 Proof.
   unfold target_op_expanse; simpl.
-  (*intros H ? ? ?; inv REF.*)
-  destruct op; try congruence.
-  eapply simplify_intconst_correct; eauto.
-  eapply simplify_longconst_correct; eauto.
-  eapply simplify_floatconst_correct; eauto. 
-  eapply simplify_singleconst_correct; eauto. 
-  eapply simplify_cast8signed_correct; eauto.
-  eapply simplify_cast16signed_correct; eauto.
-  eapply simplify_addimm_correct; eauto.
-  eapply simplify_andimm_correct; eauto.
-  eapply simplify_orimm_correct; eauto.
-  eapply simplify_xorimm_correct; eauto.
-  eapply simplify_shrximm_correct; eauto.
-  eapply simplify_cast32unsigned_correct; eauto.
-  eapply simplify_addlimm_correct; eauto.
-  eapply simplify_andlimm_correct; eauto.
-  eapply simplify_orlimm_correct; eauto.
-  eapply simplify_xorlimm_correct; eauto.
-  eapply simplify_shrxlimm_correct; eauto.
+  destruct target_op_expanse_match; try congruence.
+  1-12:
+    try_simplify_someHyps;
+    try (destruct (eval_sval ctx sv1) eqn:OKv1; try congruence);
+    try (destruct (eval_sval ctx sv2) eqn:OKv2; try congruence);
+    intros; inv ELSVEQ.
+  13-29: intros H; inv H.
   (* Ocmp expansions *)
-  destruct cond; repeat (destruct lsv; simpl; try congruence); try_simplify_someHyps; intros;
-  try (destruct (eval_sval ctx s) eqn:OKv1; try congruence);
-  try (destruct (eval_sval ctx s0) eqn:OKv2; try congruence);
-  inv ELSVEQ.
   - eapply simplify_ccomp_correct; eauto.
   - eapply simplify_ccompu_correct; eauto.
   - eapply simplify_ccompimm_correct; eauto.
@@ -1791,9 +1481,44 @@ Proof.
   - eapply simplify_cnotcompf_correct; eauto.
   - eapply simplify_ccompfs_correct; eauto.
   - eapply simplify_cnotcompfs_correct; eauto.
-Qed.
+  (* Op expansions *)
+  - eapply simplify_floatconst_correct; eauto. 
+  - eapply simplify_singleconst_correct; eauto. 
+  - eapply simplify_intconst_correct; eauto.
+  - eapply simplify_longconst_correct; eauto.
+  - eapply simplify_addimm_correct; eauto.
+  - eapply simplify_addlimm_correct; eauto.
+  - eapply simplify_andimm_correct; eauto.
+  - eapply simplify_andlimm_correct; eauto.
+  - eapply simplify_orimm_correct; eauto.
+  - eapply simplify_orlimm_correct; eauto.
+  - eapply simplify_xorimm_correct; eauto.
+  - eapply simplify_xorlimm_correct; eauto.
+  - eapply simplify_cast8signed_correct; eauto.
+  - eapply simplify_cast16signed_correct; eauto.
+  - eapply simplify_cast32unsigned_correct; eauto.
+  - eapply simplify_shrximm_correct; eauto.
+  - eapply simplify_shrxlimm_correct; eauto.
+  Qed.
 Global Opaque target_op_expanse.
 Local Hint Resolve target_op_expanse_correct: core.
+
+Lemma op_strength_reduction_correct ctx op lsv l hlsv fsv args: forall
+   (H: op_strength_reduction op lsv = Some fsv)
+   (LMAP: lmap_sv (fun sv => Some sv) lsv = Some l)
+   (ELSVEQ: list_sval_equiv ctx l hlsv)
+   (OK: eval_list_sval ctx hlsv = Some args),
+   eval_sval ctx fsv = eval_operation (cge ctx) (csp ctx) op args (cm0 ctx).
+Proof.
+  unfold op_strength_reduction; simpl.
+  destruct op; try congruence.
+  - eapply sr_addl_correct; eauto.
+  - eapply sr_addlimm_correct; eauto.
+  - eapply sr_mull_correct; eauto.
+  - eapply sr_shllimm_correct; eauto.
+Qed.
+Global Opaque op_strength_reduction.
+Local Hint Resolve op_strength_reduction_correct: core.
 
 Theorem rewrite_ops_correct RRULES ctx op lsv l hlsv fsv args: forall
    (H: rewrite_ops RRULES op lsv = Some fsv)
@@ -1829,19 +1554,20 @@ Lemma target_cbranch_expanse_correct hrs c1 l1 ctx sis c2 l2 l3: forall
   eval_scondition ctx c1 l3.
 Proof.
   unfold target_cbranch_expanse, eval_scondition; simpl.
-  intros H ? ?. inversion REF.
-  destruct c1; try congruence;
-  repeat (destruct l1; simpl in H; try congruence); simpl.
+  destruct (target_cbranch_expanse_match _ _); simpl; intros.
+  (*do 2 autodestruct; simpl; intros; inv TARGET.*)
+  (*intros H ? ?. inversion REF.*)
+  (*repeat (destruct l1; simpl in H; try congruence); simpl.*)
   1,2,5,6:
-    destruct (sis r) eqn:SIS1; try congruence;
-    destruct (sis r0) eqn:SIS2; try congruence;
-    destruct (hrs r) eqn:HRS1 in H; try congruence;
-    destruct (hrs r0) eqn:HRS2 in H; try congruence;
-    destruct c; inv H; simpl; intros; inv LMAP; simpl;
+    destruct (sis a1) eqn:SIS1; try congruence;
+    destruct (sis a2) eqn:SIS2; try congruence;
+    destruct (hrs a1) eqn:HRS1 in TARGET; try congruence;
+    destruct (hrs a2) eqn:HRS2 in TARGET; try congruence;
+    destruct c; inv TARGET; simpl; intros; inv LMAP; simpl;
     fold (eval_osv ctx (Some s1)); fold (eval_osv ctx (Some s2));
     fold (eval_osv ctx (Some s)); fold (eval_osv ctx (Some s0));
     rewrite <- SIS1; rewrite <- SIS2; rewrite <- HRS1; rewrite <- HRS2;
-    rewrite !REG_EQ; auto; repeat autodestruct;
+    erewrite !REG_EQ; eauto; repeat autodestruct;
     try replace (Cle) with (swap_comparison Cge) by auto;
     try replace (Clt) with (swap_comparison Cgt) by auto;
     try rewrite Val.swap_cmp_bool; trivial;
@@ -1849,19 +1575,19 @@ Proof.
     try rewrite Val.swap_cmpl_bool; trivial;
     try rewrite Val.swap_cmplu_bool; trivial.
   1,2,3,4:
-    destruct (sis r) eqn:SIS1; try congruence;
-    destruct (hrs r) eqn:HRS1 in H; try congruence;
+    destruct (sis a1) eqn:SIS1; try congruence;
+    destruct (hrs a1) eqn:HRS1 in TARGET; try congruence;
     intros; inv LMAP; simpl;
     try destruct (Int.eq n Int.zero) eqn: EQIMM;
     try apply Int.same_if_eq in EQIMM;
     try destruct (Int64.eq n Int64.zero) eqn: EQIMM;
     try apply Int64.same_if_eq in EQIMM;
-    destruct c; inv H; simpl;
+    destruct c; inv TARGET; simpl;
     unfold loadimm32, load_hilo32, Val.cmp, Val.cmpu, zero32;
     unfold loadimm64, load_hilo64, Val.cmpl, Val.cmplu, zero64;
     fold (eval_osv ctx (Some s)); fold (eval_osv ctx (Some s0));
     rewrite <- SIS1; rewrite <- HRS1;
-    rewrite !REG_EQ; auto; destruct (eval_osv _ _) eqn:OKv1; try congruence;
+    erewrite !REG_EQ; eauto; destruct (eval_osv _ _) eqn:OKv1; try congruence;
     intros; try (specialize make_immed32_sound with (n);
     destruct (make_immed32 n) eqn:EQMKI); intros; simpl;
     intros; try (specialize make_immed64_sound with (n);
@@ -1888,15 +1614,15 @@ Proof.
     try rewrite EQIMM; simpl;
     try destruct (Archi.ptr64); trivial.
   1,2,3,4:
-    destruct (sis r) eqn:SIS1; try congruence;
-    destruct (sis r0) eqn:SIS2; try congruence;
-    destruct (hrs r) eqn:HRS1 in H; try congruence;
-    destruct (hrs r0) eqn:HRS2 in H; try congruence;
-    destruct c; inv H; simpl; intros; inv LMAP; simpl;
+    destruct (sis a1) eqn:SIS1; try congruence;
+    destruct (sis a2) eqn:SIS2; try congruence;
+    destruct (hrs a1) eqn:HRS1 in TARGET; try congruence;
+    destruct (hrs a2) eqn:HRS2 in TARGET; try congruence;
+    destruct c; inv TARGET; simpl; intros; inv LMAP; simpl;
     fold (eval_osv ctx (Some s1)); fold (eval_osv ctx (Some s2));
     fold (eval_osv ctx (Some s)); fold (eval_osv ctx (Some s0));
     rewrite <- SIS1; rewrite <- SIS2; rewrite <- HRS1; rewrite <- HRS2;
-    rewrite !REG_EQ; auto; repeat autodestruct;
+    erewrite !REG_EQ; eauto; repeat autodestruct;
     unfold zero32, zero64, Val.cmpf, Val.cmpfs;
     destruct v, v0; simpl; trivial;
     try rewrite Float.cmp_ne_eq;
@@ -1908,6 +1634,7 @@ Proof.
     try rewrite Int.eq_true; simpl;
     try rewrite Int.eq_false; try apply Int.one_not_zero;
     simpl; trivial.
+  congruence.
 Qed.
 Global Opaque target_cbranch_expanse.
 Local Hint Resolve target_cbranch_expanse_nofail

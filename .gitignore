@@ -52,6 +52,7 @@
 /riscV/ConstpropOp.v
 /riscV/SelectOp.v
 /riscV/SelectLong.v
+/riscV/BTL_SEsimplify.v
 /kvx/ConstpropOp.v
 /kvx/SelectOp.v
 /kvx/SelectLong.v

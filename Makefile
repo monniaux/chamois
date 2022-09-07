@@ -157,7 +157,7 @@ BACKEND=\
   Mach.v \
   Bounds.v Stacklayout.v Stacking.v Stackingproof.v \
   Asm.v Asmgen.v Asmgenproof.v Asmaux.v \
-	BTL_SEsimplify.v \
+	BTL_SEsimplify.v BTL_SEsimplifyproof.v \
   MultiFixpoint.v \
   $(BACKENDLIB)
 
@@ -211,7 +211,7 @@ FILES=$(VLIB) $(COMMON) $(BACKEND) $(BTL) $(CFRONTEND) $(DRIVER) $(FLOCQ) \
 # Generated source files
 
 GENERATED=\
-  $(ARCH)/ConstpropOp.v $(ARCH)/SelectOp.v $(ARCH)/SelectLong.v \
+  $(ARCH)/ConstpropOp.v $(ARCH)/SelectOp.v $(ARCH)/SelectLong.v $(ARCH)/BTL_SEsimplify.v \
   backend/SelectDiv.v backend/SplitLong.v \
   cparser/Parser.v
 

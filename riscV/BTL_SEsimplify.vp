@@ -1,0 +1,760 @@
+Require Import Coqlib Floats Values Memory.
+Require Import Integers.
+Require Import Op Registers.
+Require Import BTL_SEtheory.
+Require Import BTL_SEsimuref.
+Require Import Asmgen Asmgenproof1.
+Require Import OptionMonad.
+
+Import SvalNotations.
+
+(** Useful functions for conditions/branches expansion *)
+
+Definition is_inv_cmp_int (cmp: comparison) : bool :=
+  match cmp with | Cle | Cgt => true | _ => false end.
+
+Definition is_inv_cmp_float (cmp: comparison) : bool :=
+  match cmp with | Cge | Cgt => true | _ => false end.
+
+Definition make_optR (is_x0 is_inv: bool) : option oreg :=
+  if is_x0 then
+    (if is_inv then Some (X0_L)
+    else Some (X0_R))
+  else None.
+
+(** Functions to manage lists of "fake" values *)
+
+Definition make_lfsv_cmp (is_inv: bool) (fsv1 fsv2: sval) : list_sval :=
+  let (fsvfirst, fsvsec) := if is_inv then (fsv1, fsv2) else (fsv2, fsv1) in
+  let lfsv := fScons fsvfirst fSnil in
+  fScons fsvsec lfsv.
+
+Definition make_lfsv_single (fsv: sval) : list_sval :=
+  fScons fsv fSnil.
+
+(** * Rewriting functions *)
+
+(** ** Immediate loads *)
+
+Definition load_hilo32 (hi lo: int) :=
+  if Int.eq lo Int.zero then
+    fSop (OEluiw hi) fSnil
+  else
+    let fsv := fSop (OEluiw hi) fSnil in
+    let lfsv := make_lfsv_single fsv in
+    fSop (OEaddiw None lo) lfsv.
+
+Definition load_hilo64 (hi lo: int64) :=
+  if Int64.eq lo Int64.zero then
+    fSop (OEluil hi) fSnil
+  else
+    let fsv := fSop (OEluil hi) fSnil in
+    let lfsv := make_lfsv_single fsv in
+    fSop (OEaddil None lo) lfsv.
+
+Definition loadimm32 (n: int) :=
+  match make_immed32 n with
+  | Imm32_single imm =>
+      fSop (OEaddiw (Some X0_R) imm) fSnil
+  | Imm32_pair hi lo => load_hilo32 hi lo
+  end.
+
+Definition loadimm64 (n: int64) :=
+  match make_immed64 n with
+  | Imm64_single imm =>
+      fSop (OEaddil (Some X0_R) imm) fSnil
+  | Imm64_pair hi lo => load_hilo64 hi lo
+  | Imm64_large imm => fSop (OEloadli imm) fSnil
+  end.
+
+Definition opimm32 (fsv1: sval) (n: int) (op: operation) (opimm: int -> operation) :=
+  match make_immed32 n with
+  | Imm32_single imm =>
+      let lfsv := make_lfsv_single fsv1 in
+      fSop (opimm imm) lfsv
+  | Imm32_pair hi lo =>
+      let fsv := load_hilo32 hi lo in
+      let lfsv := make_lfsv_cmp false fsv1 fsv in
+      fSop op lfsv
+  end.
+
+Definition opimm64 (fsv1: sval) (n: int64) (op: operation) (opimm: int64 -> operation) :=
+  match make_immed64 n with
+  | Imm64_single imm =>
+      let lfsv := make_lfsv_single fsv1 in
+      fSop (opimm imm) lfsv
+  | Imm64_pair hi lo =>
+      let fsv := load_hilo64 hi lo in
+      let lfsv := make_lfsv_cmp false fsv1 fsv in
+      fSop op lfsv
+  | Imm64_large imm =>
+      let fsv := fSop (OEloadli imm) fSnil in
+      let lfsv := make_lfsv_cmp false fsv1 fsv in
+      fSop op lfsv
+  end.
+
+Definition addimm32 (fsv1: sval) (n: int) (or: option oreg) := opimm32 fsv1 n Oadd (OEaddiw or).
+Definition andimm32 (fsv1: sval) (n: int) := opimm32 fsv1 n Oand OEandiw.
+Definition orimm32 (fsv1: sval) (n: int) := opimm32 fsv1 n Oor OEoriw.
+Definition xorimm32 (fsv1: sval) (n: int) := opimm32 fsv1 n Oxor OExoriw.
+Definition sltimm32 (fsv1: sval) (n: int) := opimm32 fsv1 n (OEsltw None) OEsltiw.
+Definition sltuimm32 (fsv1: sval) (n: int) := opimm32 fsv1 n (OEsltuw None) OEsltiuw.
+Definition addimm64 (fsv1: sval) (n: int64) (or: option oreg) := opimm64 fsv1 n Oaddl (OEaddil or).
+Definition andimm64 (fsv1: sval) (n: int64) := opimm64 fsv1 n Oandl OEandil.
+Definition orimm64 (fsv1: sval) (n: int64) := opimm64 fsv1 n Oorl OEoril.
+Definition xorimm64 (fsv1: sval) (n: int64) := opimm64 fsv1 n Oxorl OExoril.
+Definition sltimm64 (fsv1: sval) (n: int64) := opimm64 fsv1 n (OEsltl None) OEsltil.
+Definition sltuimm64 (fsv1: sval) (n: int64) := opimm64 fsv1 n (OEsltul None) OEsltiul.
+
+(** ** Comparisons intructions *)
+
+Definition cond_int32s (cmp: comparison) (lsv: list_sval) (optR: option oreg) :=
+  match cmp with
+  | Ceq => fSop (OEseqw optR) lsv
+  | Cne => fSop (OEsnew optR) lsv
+  | Clt | Cgt => fSop (OEsltw optR) lsv
+  | Cle | Cge =>
+      let fsv := (fSop (OEsltw optR) lsv) in
+      let lfsv := make_lfsv_single fsv in
+      fSop (OExoriw Int.one) lfsv
+  end.
+
+Definition cond_int32u (cmp: comparison) (lsv: list_sval) (optR: option oreg) :=
+  match cmp with
+  | Ceq => fSop (OEsequw optR) lsv
+  | Cne => fSop (OEsneuw optR) lsv
+  | Clt | Cgt => fSop (OEsltuw optR) lsv
+  | Cle | Cge =>
+      let fsv := (fSop (OEsltuw optR) lsv) in
+      let lfsv := make_lfsv_single fsv in
+      fSop (OExoriw Int.one) lfsv
+  end.
+
+Definition cond_int64s (cmp: comparison) (lsv: list_sval) (optR: option oreg) :=
+  match cmp with
+  | Ceq => fSop (OEseql optR) lsv
+  | Cne => fSop (OEsnel optR) lsv
+  | Clt | Cgt => fSop (OEsltl optR) lsv
+  | Cle | Cge =>
+      let fsv := (fSop (OEsltl optR) lsv) in
+      let lfsv := make_lfsv_single fsv in
+      fSop (OExoriw Int.one) lfsv
+  end.
+
+Definition cond_int64u (cmp: comparison) (lsv: list_sval) (optR: option oreg) :=
+  match cmp with
+  | Ceq => fSop (OEsequl optR) lsv
+  | Cne => fSop (OEsneul optR) lsv
+  | Clt | Cgt => fSop (OEsltul optR) lsv
+  | Cle | Cge =>
+      let fsv := (fSop (OEsltul optR) lsv) in
+      let lfsv := make_lfsv_single fsv in
+      fSop (OExoriw Int.one) lfsv
+  end.
+
+Definition expanse_condimm_int32s (cmp: comparison) (fsv1: sval) (n: int) :=
+  let is_inv := is_inv_cmp_int cmp in
+  if Int.eq n Int.zero then
+    let optR := make_optR true is_inv in
+    let lfsv := make_lfsv_cmp is_inv fsv1 fsv1 in
+    cond_int32s cmp lfsv optR
+  else
+    match cmp with
+    | Ceq | Cne =>
+        let optR := make_optR true is_inv in
+        let fsv := xorimm32 fsv1 n in
+        let lfsv := make_lfsv_cmp false fsv fsv in
+        cond_int32s cmp lfsv optR
+    | Clt => sltimm32 fsv1 n
+    | Cle =>
+        if Int.eq n (Int.repr Int.max_signed) then
+          let fsv := loadimm32 Int.one in
+          let lfsv := make_lfsv_cmp false fsv1 fsv in
+          fSop (OEmayundef MUint) lfsv
+        else sltimm32 fsv1 (Int.add n Int.one)
+    | _ =>
+        let optR := make_optR false is_inv in
+        let fsv := loadimm32 n in
+        let lfsv := make_lfsv_cmp is_inv fsv1 fsv in
+        cond_int32s cmp lfsv optR
+    end.
+
+Definition expanse_condimm_int32u (cmp: comparison) (fsv1: sval) (n: int) :=
+  let is_inv := is_inv_cmp_int cmp in
+  if Int.eq n Int.zero then
+    let optR := make_optR true is_inv in
+    let lfsv := make_lfsv_cmp is_inv fsv1 fsv1 in
+    cond_int32u cmp lfsv optR
+  else
+    match cmp with
+    | Clt => sltuimm32 fsv1 n
+    | _ =>
+        let optR := make_optR false is_inv in
+        let fsv := loadimm32 n in
+        let lfsv := make_lfsv_cmp is_inv fsv1 fsv in
+        cond_int32u cmp lfsv optR
+    end.
+
+Definition expanse_condimm_int64s (cmp: comparison) (fsv1: sval) (n: int64) :=
+  let is_inv := is_inv_cmp_int cmp in
+  if Int64.eq n Int64.zero then
+    let optR := make_optR true is_inv in
+    let lfsv := make_lfsv_cmp is_inv fsv1 fsv1 in
+    cond_int64s cmp lfsv optR
+  else
+    match cmp with
+    | Ceq | Cne =>
+        let optR := make_optR true is_inv in
+        let fsv := xorimm64 fsv1 n in
+        let lfsv := make_lfsv_cmp false fsv fsv in
+        cond_int64s cmp lfsv optR
+    | Clt => sltimm64 fsv1 n
+    | Cle =>
+        if Int64.eq n (Int64.repr Int64.max_signed) then
+          let fsv := loadimm32 Int.one in
+          let lfsv := make_lfsv_cmp false fsv1 fsv in
+          fSop (OEmayundef MUlong) lfsv
+        else sltimm64 fsv1 (Int64.add n Int64.one)
+    | _ =>
+        let optR := make_optR false is_inv in
+        let fsv := loadimm64 n in
+        let lfsv := make_lfsv_cmp is_inv fsv1 fsv in
+        cond_int64s cmp lfsv optR
+    end.
+
+Definition expanse_condimm_int64u (cmp: comparison) (fsv1: sval) (n: int64) :=
+  let is_inv := is_inv_cmp_int cmp in
+  if Int64.eq n Int64.zero then
+    let optR := make_optR true is_inv in
+    let lfsv := make_lfsv_cmp is_inv fsv1 fsv1 in
+    cond_int64u cmp lfsv optR
+  else
+    match cmp with
+    | Clt => sltuimm64 fsv1 n
+    | _ =>
+        let optR := make_optR false is_inv in
+        let fsv := loadimm64 n in
+        let lfsv := make_lfsv_cmp is_inv fsv1 fsv in
+        cond_int64u cmp lfsv optR
+    end.
+
+Definition cond_float (cmp: comparison) (lsv: list_sval) :=
+  match cmp with
+  | Ceq | Cne => fSop OEfeqd lsv
+  | Clt | Cgt => fSop OEfltd lsv
+  | Cle | Cge => fSop OEfled lsv
+  end.
+
+Definition cond_single (cmp: comparison) (lsv: list_sval) :=
+  match cmp with
+  | Ceq | Cne => fSop OEfeqs lsv
+  | Clt | Cgt => fSop OEflts lsv
+  | Cle | Cge => fSop OEfles lsv
+  end.
+
+Definition is_normal_cmp cmp :=
+  match cmp with | Cne => false | _ => true end.
+
+Definition expanse_cond_fp (cnot: bool) fn_cond cmp (lsv: list_sval) :=
+  let normal := is_normal_cmp cmp in
+  let normal' := if cnot then negb normal else normal in
+  let fsv := fn_cond cmp lsv in
+  let lfsv := make_lfsv_single fsv in
+  if normal' then fsv else fSop (OExoriw Int.one) lfsv.
+
+(** ** Branches instructions *)
+
+Definition transl_cbranch_int32s (cmp: comparison) (optR: option oreg) :=
+  match cmp with
+  | Ceq => CEbeqw optR
+  | Cne => CEbnew optR
+  | Clt => CEbltw optR
+  | Cle => CEbgew optR
+  | Cgt => CEbltw optR
+  | Cge => CEbgew optR
+  end.
+
+Definition transl_cbranch_int32u (cmp: comparison) (optR: option oreg) :=
+  match cmp with
+  | Ceq => CEbequw optR
+  | Cne => CEbneuw optR
+  | Clt => CEbltuw optR
+  | Cle => CEbgeuw optR
+  | Cgt => CEbltuw optR
+  | Cge => CEbgeuw optR
+  end.
+
+Definition transl_cbranch_int64s (cmp: comparison) (optR: option oreg) :=
+  match cmp with
+  | Ceq => CEbeql optR
+  | Cne => CEbnel optR
+  | Clt => CEbltl optR
+  | Cle => CEbgel optR
+  | Cgt => CEbltl optR
+  | Cge => CEbgel optR
+  end.
+
+Definition transl_cbranch_int64u (cmp: comparison) (optR: option oreg) :=
+  match cmp with
+  | Ceq => CEbequl optR
+  | Cne => CEbneul optR
+  | Clt => CEbltul optR
+  | Cle => CEbgeul optR
+  | Cgt => CEbltul optR
+  | Cge => CEbgeul optR
+  end.
+
+Definition expanse_cbranch_fp (cnot: bool) fn_cond cmp (lfsv: list_sval) : (condition * list_sval) :=
+  let normal := is_normal_cmp cmp in
+  let normal' := if cnot then negb normal else normal in
+  let fsv := fn_cond cmp lfsv in
+  let lfsv' := make_lfsv_cmp false fsv fsv in
+  if normal' then ((CEbnew (Some X0_R)), lfsv') else ((CEbeqw (Some X0_R)), lfsv').
+
+(** Target op expansions using "fake" values *)
+
+Nondetfunction target_op_expanse (op: operation) (lsv: list sval) :=
+  match op, lsv with
+  | Ocmp (Ccomp c), sv1 :: sv2 :: nil =>
+      let is_inv := is_inv_cmp_int c in
+      let optR := make_optR false is_inv in
+      let lfsv := make_lfsv_cmp is_inv sv1 sv2 in
+      Some (cond_int32s c lfsv optR)
+  | Ocmp (Ccompu c), sv1 :: sv2 :: nil =>
+      let is_inv := is_inv_cmp_int c in
+      let optR := make_optR false is_inv in
+      let lfsv := make_lfsv_cmp is_inv sv1 sv2 in
+      Some (cond_int32u c lfsv optR)
+  | Ocmp (Ccompimm c imm), sv1 :: nil =>
+      Some (expanse_condimm_int32s c sv1 imm)
+  | Ocmp (Ccompuimm c imm), sv1 :: nil =>
+      Some (expanse_condimm_int32u c sv1 imm)
+  | Ocmp (Ccompl c), sv1 :: sv2 :: nil =>
+      let is_inv := is_inv_cmp_int c in
+      let optR := make_optR false is_inv in
+      let lfsv := make_lfsv_cmp is_inv sv1 sv2 in
+      Some (cond_int64s c lfsv optR)
+  | Ocmp (Ccomplu c), sv1 :: sv2 :: nil =>
+      let is_inv := is_inv_cmp_int c in
+      let optR := make_optR false is_inv in
+      let lfsv := make_lfsv_cmp is_inv sv1 sv2 in
+      Some (cond_int64u c lfsv optR)
+  | Ocmp (Ccomplimm c imm), sv1 :: nil =>
+      Some (expanse_condimm_int64s c sv1 imm)
+  | Ocmp (Ccompluimm c imm), sv1 :: nil =>
+      Some (expanse_condimm_int64u c sv1 imm)
+  | Ocmp (Ccompf c), sv1 :: sv2 :: nil =>
+      let is_inv := is_inv_cmp_float c in
+      let lfsv := make_lfsv_cmp is_inv sv1 sv2 in
+      Some (expanse_cond_fp false cond_float c lfsv)
+  | Ocmp (Cnotcompf c), sv1 :: sv2 :: nil =>
+      let is_inv := is_inv_cmp_float c in
+      let lfsv := make_lfsv_cmp is_inv sv1 sv2 in
+      Some (expanse_cond_fp true cond_float c lfsv)
+  | Ocmp (Ccompfs c), sv1 :: sv2 :: nil =>
+      let is_inv := is_inv_cmp_float c in
+      let lfsv := make_lfsv_cmp is_inv sv1 sv2 in
+      Some (expanse_cond_fp false cond_single c lfsv)
+  | Ocmp (Cnotcompfs c), sv1 :: sv2 :: nil =>
+      let is_inv := is_inv_cmp_float c in
+      let lfsv := make_lfsv_cmp is_inv sv1 sv2 in
+       Some (expanse_cond_fp true cond_single c lfsv)
+  | Ofloatconst f, nil =>
+      let fsv := loadimm64 (Float.to_bits f) in
+      let lfsv := make_lfsv_single fsv in
+      Some (fSop (Ofloat_of_bits) lfsv)
+  | Osingleconst f, nil =>
+      let fsv := loadimm32 (Float32.to_bits f) in
+      let lfsv := make_lfsv_single fsv in
+      Some (fSop (Osingle_of_bits) lfsv)
+  | Ointconst n, nil =>
+      Some (loadimm32 n)
+  | Olongconst n, nil =>
+      Some (loadimm64 n)
+  | Oaddimm n, sv1 :: nil =>
+      Some (addimm32 sv1 n None)
+  | Oaddlimm n, sv1 :: nil =>
+      Some (addimm64 sv1 n None)
+  | Oandimm n, sv1 :: nil =>
+      Some (andimm32 sv1 n)
+  | Oandlimm n, sv1 :: nil =>
+      Some (andimm64 sv1 n)
+  | Oorimm n, sv1 :: nil =>
+      Some (orimm32 sv1 n)
+  | Oorlimm n, sv1 :: nil =>
+      Some (orimm64 sv1 n)
+  | Oxorimm n, sv1 :: nil =>
+      Some (xorimm32 sv1 n)
+  | Oxorlimm n, sv1 :: nil =>
+      Some (xorimm64 sv1 n)
+  | Ocast8signed, sv1 :: nil =>
+      let lfsv := make_lfsv_single sv1 in
+      let fsv := fSop (Oshlimm (Int.repr 24)) lfsv in
+      let hl' := make_lfsv_single fsv in
+      Some (fSop (Oshrimm (Int.repr 24)) hl')
+  | Ocast16signed, sv1 :: nil =>
+      let lfsv := make_lfsv_single sv1 in
+      let fsv := fSop (Oshlimm (Int.repr 16)) lfsv in
+      let hl' := make_lfsv_single fsv in
+      Some (fSop (Oshrimm (Int.repr 16)) hl')
+  | Ocast32unsigned, sv1 :: nil =>
+      let lfsv := make_lfsv_single sv1 in
+      let cast32s_s := fSop Ocast32signed lfsv in
+      let cast32s_l := make_lfsv_single cast32s_s in
+      let sllil_s := fSop (Oshllimm (Int.repr 32)) cast32s_l in
+      let sllil_l := make_lfsv_single sllil_s in
+      Some (fSop (Oshrluimm (Int.repr 32)) sllil_l)
+  | Oshrximm n, sv1 :: nil =>
+      let lfsv := make_lfsv_single sv1 in
+      if Int.eq n Int.zero then
+        let lhl := make_lfsv_cmp false sv1 sv1 in
+        Some (fSop (OEmayundef (MUshrx n)) lhl)
+      else
+        if Int.eq n Int.one then
+          let srliw_s := fSop (Oshruimm (Int.repr 31)) lfsv in
+          let srliw_l := make_lfsv_cmp false sv1 srliw_s in
+          let addw_s := fSop Oadd srliw_l in
+          let addw_l := make_lfsv_single addw_s in
+          let sraiw_s := fSop (Oshrimm Int.one) addw_l in
+          let sraiw_l := make_lfsv_cmp false sraiw_s sraiw_s in
+          Some (fSop (OEmayundef (MUshrx n)) sraiw_l)
+        else 
+          let sraiw_s := fSop (Oshrimm (Int.repr 31)) lfsv in
+          let sraiw_l := make_lfsv_single sraiw_s in
+          let srliw_s := fSop (Oshruimm (Int.sub Int.iwordsize n)) sraiw_l in
+          let srliw_l := make_lfsv_cmp false sv1 srliw_s in
+          let addw_s := fSop Oadd srliw_l in
+          let addw_l := make_lfsv_single addw_s in
+          let sraiw_s' := fSop (Oshrimm n) addw_l in
+          let sraiw_l' := make_lfsv_cmp false sraiw_s' sraiw_s' in
+          Some (fSop (OEmayundef (MUshrx n)) sraiw_l')
+  | Oshrxlimm n, sv1 :: nil =>
+      let lfsv := make_lfsv_single sv1 in
+      if Int.eq n Int.zero then
+        let lhl := make_lfsv_cmp false sv1 sv1 in
+        Some (fSop (OEmayundef (MUshrxl n)) lhl)
+      else
+        if Int.eq n Int.one then
+          let srlil_s := fSop (Oshrluimm (Int.repr 63)) lfsv in
+          let srlil_l := make_lfsv_cmp false sv1 srlil_s in
+          let addl_s := fSop Oaddl srlil_l in
+          let addl_l := make_lfsv_single addl_s in
+          let srail_s := fSop (Oshrlimm Int.one) addl_l in
+          let srail_l := make_lfsv_cmp false srail_s srail_s in
+          Some (fSop (OEmayundef (MUshrxl n)) srail_l)
+        else
+          let srail_s := fSop (Oshrlimm (Int.repr 63)) lfsv in
+          let srail_l := make_lfsv_single srail_s in
+          let srlil_s := fSop (Oshrluimm (Int.sub Int64.iwordsize' n)) srail_l in
+          let srlil_l := make_lfsv_cmp false sv1 srlil_s in
+          let addl_s := fSop Oaddl srlil_l in
+          let addl_l := make_lfsv_single addl_s in
+          let srail_s' := fSop (Oshrlimm n) addl_l in
+          let srail_l' := make_lfsv_cmp false srail_s' srail_s' in
+          Some (fSop (OEmayundef (MUshrxl n)) srail_l')
+  | _, _ => None
+  end.
+
+Local Open Scope option_monad_scope.
+Local Open Scope positive_scope.
+
+(** * Affine terms rewritings *)
+
+(** ** Affine addition *)
+
+Nondetfunction match_add_term_values sv1 sv2 :=
+  match sv1, sv2 with
+  | Sop (Olongconst l) (Snil hid1) hid2, Sinput r hid3 => Some (l, r)
+  | Sinput r hid3, Sop (Olongconst l) (Snil hid1) hid2 => Some (l, r)
+  | _, _ => None
+  end.
+  
+Nondetfunction affine_long_add_aux sv1 sv2 :=
+  match sv1, sv2 with
+  | Sop (Olongconst l1) args1 hid1, Sop (Olongconst l2) args2 hid2 =>
+      Some (fSop (Olongconst (Int64.add l1 l2)) fSnil)
+  | Sop Omull (Scons sv1 (Scons sv2 (Snil hid1) hid2) hid3) hid4,
+    Sop Omull (Scons sv3 (Scons sv4 (Snil hid5) hid6) hid7) hid8 =>
+      SOME lr1 <- match_add_term_values sv1 sv2 IN
+      SOME lr2 <- match_add_term_values sv3 sv4 IN
+      let (l1, r1) := lr1 in
+      let (l2, r2) := lr2 in
+      if r1 =? r2 then
+        let l := Int64.add l1 l2 in
+        Some (fSop Omull (make_lfsv_cmp false (fSop (Olongconst l) fSnil) (fSinput r1)))
+      else None
+  | _, _ => None
+  end.
+
+Nondetfunction match_mul_term sv1 sv2 :=
+  match sv1, sv2 with
+  | Sop (Olongconst l) (Snil hid1) hid2, Sop Omull (Scons svm1 (Scons svm2 (Snil hid3) hid4) hid5) hid6 =>
+      Some (sv1, sv2)
+  | Sop Omull (Scons svm1 (Scons svm2 (Snil hid3) hid4) hid5) hid6, Sop (Olongconst l) (Snil hid1) hid2 =>
+      Some (sv2, sv1)
+  | _, _ => None
+  end.
+
+Nondetfunction affine_long_add sv1 sv2 :=
+  match sv1, sv2 with
+  | Sop Oaddl (Scons sv1 (Scons sv2 (Snil hid1) hid2) hid3) hid4,
+    Sop Oaddl (Scons sv3 (Scons sv4 (Snil hid5) hid6) hid7) hid8 =>
+      SOME svCM1 <- match_mul_term sv1 sv2 IN
+      SOME svCM2 <- match_mul_term sv3 sv4 IN
+      let (svC1, svM1) := svCM1 in
+      let (svC2, svM2) := svCM2 in
+      SOME svC <- affine_long_add_aux svC1 svC2 IN
+      SOME svM <- affine_long_add_aux svM1 svM2 IN
+      Some (fSop Oaddl (make_lfsv_cmp false svC svM))
+  | _, _ => affine_long_add_aux sv1 sv2
+  end.
+
+(** ** Affine multiplication *)
+
+Notation "'[]'" := (Snil _).
+Notation "'[' sv1 ';' sv2 ']'" := (Scons sv1 (Scons sv2 (Snil _) _) _).
+
+Fixpoint affine_long_mul sv l (rec_mode: bool) : option (sval * positive) :=
+  match sv with
+  | Sinput r _ =>
+      let const := fSop (Olongconst l) fSnil in
+      Some (fSop Omull (make_lfsv_cmp false const sv), r)
+  | Sop (Olongconst l') [] _ =>
+      Some (fSop (Olongconst (Int64.mul l l')) fSnil, xH)
+  | Sop Omull (Scons ((Sop (Olongconst l') _ _) as svC)
+      (Scons ((Sinput r _) as svI) (Snil _) _) _) _
+  | Sop Omull (Scons ((Sinput r _) as svI) 
+      (Scons ((Sop (Olongconst l') _ _) as svC) (Snil _) _) _) _ =>
+      SOME svrC <- affine_long_mul svC l false IN
+      let (svC', _) := svrC in
+      Some (fSop Omull (make_lfsv_cmp false svC' svI), r)
+  | Sop Oaddl [ svL ; svR ] _ =>
+      (* can recurse on the right only *)
+      if negb rec_mode then None else
+      SOME svrL <- affine_long_mul svL l false IN
+      SOME svrR <- affine_long_mul svR l true IN
+      let (svL, r1) := svrL in let (svR, r2) := svrR in
+      let (max, order) := if r1 <=? r2 then (r2, false) else (r1, true) in
+      Some (fSop Oaddl (make_lfsv_cmp order svL svR), max)
+  | _ => None
+  end.
+
+(** Some tests to see if it works:
+    LHS: input; RHS: expected output
+ *)
+
+(*
+
+(** (3 + x1) * 10 = Some (30 + 10 * x1) *)
+Compute affine_long_mul
+  (fSop Oaddl
+    (fScons (fSop (Olongconst (Int64.repr 3)) fSnil)
+    (fScons (fSinput xH) fSnil)))
+  (Int64.repr 10).
+
+(** x1 * x1 * 10 = None (not under affine form) *)
+Compute affine_long_mul
+  (fSop Omull
+    (fScons (fSinput xH)
+    (fScons (fSinput xH) fSnil)))
+  (Int64.repr 10).
+
+(** ((x4 * 12 + x7) + 3) * 12 = Some(36 + 144 * x4 + 12 * x7) *)
+Compute affine_long_mul
+  (fSop Oaddl
+    (fScons (fSop Oaddl
+      (fScons (fSop Omull
+        (fScons (fSinput (xO (xO xH)))
+        (fScons (fSop (Olongconst (Int64.repr 12)) fSnil) fSnil)))
+      (fScons (fSinput (xI (xI xH))) fSnil)))
+    (fScons (fSop (Olongconst (Int64.repr 3)) fSnil) fSnil)))
+  (Int64.repr 12).
+
+(** (2 + (x1 * 2)) + (8 + (x1 * 8)) = 10 * (10 * x1) *)
+Compute affine_long_add
+  (fSop Oaddl
+    (fScons (fSop (Olongconst (Int64.repr 2)) fSnil)
+    (fScons (fSop Omull
+      (fScons (fSinput xH)
+      (fScons (fSop (Olongconst (Int64.repr 2)) fSnil) fSnil))) fSnil)))
+  (fSop Oaddl
+    (fScons (fSop (Olongconst (Int64.repr 8)) fSnil)
+    (fScons (fSop Omull
+      (fScons (fSinput xH)
+      (fScons (fSop (Olongconst (Int64.repr 8)) fSnil) fSnil))) fSnil))).
+
+(** (x1 * 2) + (8 * x1) = (10 * x1) *)
+Compute affine_long_add
+  (fSop Omull
+    (fScons (fSinput xH)
+    (fScons (fSop (Olongconst (Int64.repr 2)) fSnil) fSnil)))
+  (fSop Omull
+    (fScons (fSop (Olongconst (Int64.repr 8)) fSnil)
+    (fScons (fSinput xH) fSnil))).
+
+ *)
+
+(** Filtering multiplications before entering the recursive
+    affine transformation *)
+
+Definition ok_sr_long (sv: sval) :=
+  match sv with
+  | Sop (Olongconst l) args hid => Some l
+  | _ => None
+  end.
+
+Definition ok_sr_mul (sv1 sv2: sval) : option (int64 * sval) :=
+  match ok_sr_long sv1, ok_sr_long sv2 with
+  | Some l, _ => Some (l, sv2)
+  | _, Some l => Some (l, sv1)
+  | _, _ => None
+  end.
+
+(** Rewriting SR *)
+
+Definition op_strength_reduction (op: operation) (lsv: list sval) :=
+  match op, lsv with
+  | Oshllimm n, sv1 :: nil =>
+      if negb (Int.ltu n Int64.iwordsize') then None else
+      SOME svr <- affine_long_mul sv1 (Int64.shl' Int64.one n) true IN
+      Some (fst svr)
+  | Oaddlimm l, sv :: nil =>
+      let const := fSop (Olongconst l) fSnil in
+      Some (fSop Oaddl (make_lfsv_cmp false const sv))
+  | Oaddl, sv1 :: sv2 :: nil =>
+      affine_long_add sv1 sv2
+  | Omull, sv1 :: sv2 :: nil =>
+      SOME l_sv <- ok_sr_mul sv1 sv2 IN
+      let (l, sv) := l_sv in
+      SOME svr <- affine_long_mul sv l true IN
+      Some (fst svr)
+  | _, _ => None
+  end.
+
+Local Close Scope positive_scope.
+
+(** Choosing what to do according to rewriting rules set *)
+
+Definition rewrite_ops (RRULES: rrules_set) (op: operation) (lsv: list sval):
+  option sval :=
+  match RRULES with
+  | RRexpansions => target_op_expanse op lsv (* TODO future work Add something to control branches expansions? *)
+  | RRstrength => op_strength_reduction op lsv
+  | RRnone => None
+  end.
+
+Local Open Scope option_monad_scope.
+
+(** Target branches expansions using "fake" values *)
+
+Nondetfunction target_cbranch_expanse (prev: ristate) (cond: condition) (args: list reg) :=
+  match cond, args with
+  | (Ccomp c), (a1 :: a2 :: nil) =>
+      let is_inv := is_inv_cmp_int c in
+      let cond := transl_cbranch_int32s c (make_optR false is_inv) in
+      SOME fsv1 <- ris_sreg_get prev a1 IN
+      SOME fsv2 <- ris_sreg_get prev a2 IN
+      let lfsv := make_lfsv_cmp is_inv fsv1 fsv2 in
+      Some (cond, lfsv)
+  | (Ccompu c), (a1 :: a2 :: nil) =>
+      let is_inv := is_inv_cmp_int c in
+      let cond := transl_cbranch_int32u c (make_optR false is_inv) in
+      SOME fsv1 <- ris_sreg_get prev a1 IN
+      SOME fsv2 <- ris_sreg_get prev a2 IN
+      let lfsv := make_lfsv_cmp is_inv fsv1 fsv2 in
+      Some (cond, lfsv)
+  | (Ccompimm c n), (a1 :: nil) =>
+      let is_inv := is_inv_cmp_int c in
+      SOME fsv1 <- ris_sreg_get prev a1 IN
+      (if Int.eq n Int.zero then
+        let lfsv := make_lfsv_cmp is_inv fsv1 fsv1 in
+        let cond := transl_cbranch_int32s c (make_optR true is_inv) in
+        Some (cond, lfsv)
+      else
+        let fsv := loadimm32 n in
+        let lfsv := make_lfsv_cmp is_inv fsv1 fsv in
+        let cond := transl_cbranch_int32s c (make_optR false is_inv) in
+        Some (cond, lfsv))
+  | (Ccompuimm c n), (a1 :: nil) =>
+      let is_inv := is_inv_cmp_int c in
+      SOME fsv1 <- ris_sreg_get prev a1 IN
+      (if Int.eq n Int.zero then
+        let lfsv := make_lfsv_cmp is_inv fsv1 fsv1 in
+        let cond := transl_cbranch_int32u c (make_optR true is_inv) in
+        Some (cond, lfsv)
+      else
+        let fsv := loadimm32 n in
+        let lfsv := make_lfsv_cmp is_inv fsv1 fsv in
+        let cond := transl_cbranch_int32u c (make_optR false is_inv) in
+         Some (cond, lfsv))
+  | (Ccompl c), (a1 :: a2 :: nil) =>
+      let is_inv := is_inv_cmp_int c in
+      let cond := transl_cbranch_int64s c (make_optR false is_inv) in
+      SOME fsv1 <- ris_sreg_get prev a1 IN
+      SOME fsv2 <- ris_sreg_get prev a2 IN
+      let lfsv := make_lfsv_cmp is_inv fsv1 fsv2 in
+      Some (cond, lfsv)
+  | (Ccomplu c), (a1 :: a2 :: nil) =>
+      let is_inv := is_inv_cmp_int c in
+      let cond := transl_cbranch_int64u c (make_optR false is_inv) in
+      SOME fsv1 <- ris_sreg_get prev a1 IN
+      SOME fsv2 <- ris_sreg_get prev a2 IN
+      let lfsv := make_lfsv_cmp is_inv fsv1 fsv2 in
+      Some (cond, lfsv)
+  | (Ccomplimm c n), (a1 :: nil) =>
+      let is_inv := is_inv_cmp_int c in
+      SOME fsv1 <- ris_sreg_get prev a1 IN
+      (if Int64.eq n Int64.zero then
+        let lfsv := make_lfsv_cmp is_inv fsv1 fsv1 in
+        let cond := transl_cbranch_int64s c (make_optR true is_inv) in
+        Some (cond, lfsv)
+      else
+        let fsv := loadimm64 n in
+        let lfsv := make_lfsv_cmp is_inv fsv1 fsv in
+        let cond := transl_cbranch_int64s c (make_optR false is_inv) in
+        Some (cond, lfsv))
+  | (Ccompluimm c n), (a1 :: nil) =>
+      let is_inv := is_inv_cmp_int c in
+      SOME fsv1 <- ris_sreg_get prev a1 IN
+      (if Int64.eq n Int64.zero then
+        let lfsv := make_lfsv_cmp is_inv fsv1 fsv1 in
+        let cond := transl_cbranch_int64u c (make_optR true is_inv) in
+        Some (cond, lfsv)
+      else
+        let fsv := loadimm64 n in
+        let lfsv := make_lfsv_cmp is_inv fsv1 fsv in
+        let cond := transl_cbranch_int64u c (make_optR false is_inv) in
+        Some (cond, lfsv))
+  | (Ccompf c), (a1 :: a2 :: nil) =>
+      SOME fsv1 <- ris_sreg_get prev a1 IN
+      SOME fsv2 <- ris_sreg_get prev a2 IN
+      let is_inv := is_inv_cmp_float c in
+      let lfsv := make_lfsv_cmp is_inv fsv1 fsv2 in
+      Some (expanse_cbranch_fp false cond_float c lfsv)
+  | (Cnotcompf c), (a1 :: a2 :: nil) =>
+      SOME fsv1 <- ris_sreg_get prev a1 IN
+      SOME fsv2 <- ris_sreg_get prev a2 IN
+      let is_inv := is_inv_cmp_float c in
+      let lfsv := make_lfsv_cmp is_inv fsv1 fsv2 in
+      Some (expanse_cbranch_fp true cond_float c lfsv)
+  | (Ccompfs c), (a1 :: a2 :: nil) =>
+      SOME fsv1 <- ris_sreg_get prev a1 IN
+      SOME fsv2 <- ris_sreg_get prev a2 IN
+      let is_inv := is_inv_cmp_float c in
+      let lfsv := make_lfsv_cmp is_inv fsv1 fsv2 in
+      Some (expanse_cbranch_fp false cond_single c lfsv)
+  | (Cnotcompfs c), (a1 :: a2 :: nil) =>
+      SOME fsv1 <- ris_sreg_get prev a1 IN
+      SOME fsv2 <- ris_sreg_get prev a2 IN
+      let is_inv := is_inv_cmp_float c in
+      let lfsv := make_lfsv_cmp is_inv fsv1 fsv2 in
+      Some (expanse_cbranch_fp true cond_single c lfsv)
+  | _, _ => None
+   end.
+
+Definition rewrite_cbranches (RRULES: rrules_set) (prev: ristate)
+  (cond: condition) (args: list reg) : option (condition * list_sval) :=
+  match RRULES with
+  | RRexpansions => target_cbranch_expanse prev cond args
+  | _ => None
+  end.

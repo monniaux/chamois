@@ -62,6 +62,11 @@ The `temporary` option is useful when writing automated scripts.
 Finally, the `time` option is used to record system time (in seconds) of execution in addition to
 the number of clock ticks.
 
+To simply sort the result by execution time, one can use the below jq template:
+```
+jq -S '.nodes | sort_by(.sys_time) | .[] | { name: .name, sys_time: .sys_time}' <file>
+```
+
 ## Extract the profiling ratios for some function(s)
 
 Using the above command, you can get a profiling database for any program compiled with CompCert.
