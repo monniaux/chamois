@@ -32,7 +32,7 @@ let is_injuring_op op args cargs =
  * - stopped (by writing [SRnil] in [sr_pattern]) if the triplet is
  *   a new candidate outside the pattern or if it is not a candidate. *)
 let is_sr_candidate_op op args dst sr_pattern =
-  if !is_SR then
+  if !ok_sr then
     match (op, args) with
     | Omul, [ a1; a2 ] -> false (* TODO future work *)
     | Oshllimm l, [ a1 ] -> (

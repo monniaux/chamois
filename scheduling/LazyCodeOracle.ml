@@ -1150,13 +1150,14 @@ let initialize () =
   tstart := Unix.gettimeofday ();
   tcounter := 0;
   ok_trap := !Clflags.option_flct_trap;
+  ok_sr := !Clflags.option_flct_sr;
   tlimit := !Clflags.option_flct_tlimit;
   nlimit := !Clflags.option_flct_nlimit;
   reset_stats ()
 
 let prepare_data btl entry =
   let elts = PTree.elements btl in
-  if !is_SR then (
+  if !ok_sr then (
     llog 1 "detect_constants...\n";
     detect_constants elts;
     if log_lvl >= 2 then print_constants ());

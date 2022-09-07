@@ -119,7 +119,7 @@ let constants : (P.t, operation) Hashtbl.t = Hashtbl.create 100
 let candidates : (ckey_t, cand_t) Hashtbl.t = Hashtbl.create 100
 
 (* Manually activate SR *)
-let is_SR = ref true
+let ok_sr = ref false
 let ok_trap = ref false
 let tlimit = ref 0
 let nlimit = ref 0

@@ -213,15 +213,23 @@ Processing options:
   -fredundancy   Perform redundancy elimination [on]
   -mtune=         Type of CPU (for scheduling on some architectures)
   -fprepass      Perform prepass scheduling (only on some architectures) [on]
-  -fprepass= <optim> Perform postpass scheduling with the specified optimization [regpres]
+  -fprepass= <optim> Perform prepass scheduling with the specified optimization [regpres]
                    (<optim>=list: list scheduling, <optim>=revlist: reverse list scheduling, <optim>=regpres: list scheduling aware of register pressure, <optim>=regpres_bis: variant of regpres, <optim>=zigzag: zigzag scheduling, <optim>=ilp: ILP, <optim>=greedy: just packing bundles)
   -fprepass-alias-rel   Use alias analysis for relative addressing during prepass scheduling [OFF; currently needs disabling of checks, see DISABLING in scheduling/BTL_SEimpl_check.v]
  -fprepass-alias-abs   Use alias analysis for abstract absolute classes of addresses during prepass scheduling [OFF; currently needs disabling of checks, see DISABLING in scheduling/BTL_SEimpl_check.v]
   -regpres-threshold n   With `-fprepass= regpres`, set threshold value for number of free registers before trying to decrease register pressure
   -fregpres-wait-window  When register pressure is high, use a 5-cycle waiting window instead of scheduling short paths first (default no)
-  -fpostpass     Perform postpass scheduling (only for K1 architecture) [on] 
+  -fpostpass     Perform postpass scheduling on aarch64 and kvx [on] 
   -fpostpass= <optim> Perform postpass scheduling with the specified optimization [list]
                    (<optim>=list: list scheduling, <optim>=ilp: ILP, <optim>=greedy: just packing bundles)
+  -fcoalesce-mem Perform load pairing by peephole on aarch64 and kvx [on]
+  -fexpanse-rtlcond Expanse branches on riscv [off]
+  -fexpanse-others Expanse operations on riscv [off]
+  -flct Run the Lazy Code Transformations oracle [off]
+  -flct-trap Support trapping operations in LCT [off]
+  -flct-sr Support strength-reduction in LCT for riscv [off]
+  -flct-tlimit Limit the LCT oracle runtime (in seconds) [0]
+  -flct-nlimit Limit the LCT oracle number of candidates [500]
   -fpredict      Insert static branch prediction information [on]
                  Also swaps ifso/ifnot branches accordingly at RTL level
   -ftailduplicate n Perform tail duplication for RTL code blocks of size n (not counting Inops) [0]
@@ -231,12 +239,14 @@ Processing options:
   -flooprotate n  Duplicates the header (condition computation part) of innermost loops to perform a loop rotate [0]
                   Doesn't duplicate if the size of that header is strictly greater than n
   -fforward-moves   Forward moves after CSE
+  -freg-renaming Register renaming [off]
   -freg-renaming= <policy>  Register renaming [backward] (<policy>=forward: forward renaming, <policy>=backward: backward renaming)
+  -fif-lift If-lifting scheduling [off]
   -fif-lift= <policy>       Apply if-lifting scheduling. It moves certain instructions over conditions. If lifting is disabled by default [movstores]
                             (<policy>=movstores: moves stores, <policy>=passlive: stores are fixed)
   -fif-lift-ratio n         Ratio for controlling if-lifting code duplication length (only applies when -fif-lift is active). By default, always applies if-lifting [0]
   -fschedule-compense       Compensated blocks also get scheduled [on]
-  -ffactorize               Factorizes the program on code duplications [on]
+  -ffactorize               Factorizes the program on code duplications [off]
   -finline       Perform inlining of functions [on]
   -finline-functions-called-once Integrate functions only required by their
                  single caller [on]
@@ -445,6 +455,7 @@ let cmdline_actions =
   @ [ Exact "-mtune", String (fun s -> option_mtune := s) ]
   @ f_opt "lct" option_flct
   @ f_opt "lct-trap" option_flct_trap
+  @ f_opt "lct-sr" option_flct_sr
   @ [ Exact "-flct-tlimit", Integer (fun n -> option_flct_tlimit := n) ]
   @ [ Exact "-flct-nlimit", Integer (fun n -> option_flct_nlimit := n) ]
   @ f_opt "prepass" option_fprepass
