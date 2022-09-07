@@ -587,6 +587,9 @@ let compute_latestness btl blk2id wl cand =
       if xlatest then set_predicate_value cand bitvi P_xlatest xlatest)
     wl
 
+(* Compute critical insertion points:
+ * P_ncritinsert = P_ninsert /\ P_ncritical
+ * P_xcritinsert = P_xinsert /\ P_xcritical *)
 let compute_critical_insertion cand =
   let ncritinsert_bv =
     Bitv.bw_and
@@ -625,6 +628,7 @@ let find_substcrit_targets btl blk2id id2blk cand =
   and xcritinsert_bv = get_predicate_cand cand P_xcritinsert in
   let rec find_substcrit_targets_rec pc =
     let ibf = pget pc btl in
+    ibf.binfo.visited <- true;
     let succs_list = ibf.binfo.successors in
     List.iter
       (fun succ ->
@@ -638,12 +642,13 @@ let find_substcrit_targets btl blk2id id2blk cand =
           (*else if*)
           (*(not (Bitv.get xcritical_bv succi)) && Bitv.get xsubstcrit_bv succi*)
           (*then (llog 1 "not xcrit && xsubstcrit\n"; Bitv.set xinsert_bv succi true)*))
-        else (
+        else if not (pget succ btl).binfo.visited then (
           llog 1 "recursive call\n";
           find_substcrit_targets_rec succ))
       succs_list
   in
   let find_substcrit_targets_gen ins_bv ins_crit_bv =
+    reset_visited_ibf btl;
     Bitv.iteri_true
       (fun bitvi ->
         Bitv.set ins_bv bitvi false;
@@ -908,7 +913,8 @@ let rec build_inst_from_ckey ovaux ckey =
         (build_inst_from_ckey None (CSR csr), Bop (op, args, dst, def_iinfo ()))
   | CSR SRnil -> failwith "build_inst_from_ckey: SRnil"
 
-let strength_reduce_update vaux ckey const ib =
+let strength_reduce_update ckey cand const ib =
+  let vaux = get_some cand.vaux in
   let was_updated = ref false in
   let rec strength_reduce_update_rec ib =
     match ib with
@@ -920,8 +926,7 @@ let strength_reduce_update vaux ckey const ib =
               was_updated := true;
               Bseq
                 ( Bop
-                    ( (* TODO *)
-                      sr_update_op
+                    ( sr_update_op
                         (Camlcoq.coqint_of_camlint64 (Int64.mul const vinj)),
                       [ vaux ],
                       vaux,
@@ -935,7 +940,9 @@ let strength_reduce_update vaux ckey const ib =
         Bseq (ib1', ib2')
     | _ -> ib
   in
-  strength_reduce_update_rec ib
+  let ib = strength_reduce_update_rec ib in
+  cand.was_updated <- !was_updated;
+  ib
 
 let commit_new_block btl blk_target ib ibf =
   let ibf' = mk_ibinfo ib ibf.binfo in
@@ -944,8 +951,7 @@ let commit_new_block btl blk_target ib ibf =
 
 (** Applies code motion using the information in [insert_pred] and
  [replace_pred] *)
-let code_motion_gen btl id2blk ckey cand vaux insert_pred replace_pred is_entry
-    =
+let code_motion_gen btl id2blk ckey cand insert_pred replace_pred is_entry =
   Bitv.iteri
     (fun i insert ->
       let replace = Bitv.get replace_pred i in
@@ -962,7 +968,7 @@ let code_motion_gen btl id2blk ckey cand vaux insert_pred replace_pred is_entry
             "code_motion_gen: insert with i is %d, blk_target is %d, \
              insertion_point is %d\n"
             i (p2i blk_target) !insertion_point;
-          let inst = build_inst_from_ckey (Some vaux) ckey in
+          let inst = build_inst_from_ckey cand.vaux ckey in
           ib := insert_node inst !insertion_point !ib;
           insertion_point := !insertion_point + 2);
         if replace then (
@@ -971,11 +977,13 @@ let code_motion_gen btl id2blk ckey cand vaux insert_pred replace_pred is_entry
             "code_motion_gen: replace with i is %d, blk_target is %d, \
              insertion_point is %d\n"
             i (p2i blk_target) !insertion_point;
-          ib := replace_original_occurence !insertion_point ckey vaux !ib);
+          ib :=
+            replace_original_occurence !insertion_point ckey
+              (get_some cand.vaux) !ib);
         commit_new_block btl blk_target !ib ibf))
     insert_pred
 
-let strength_reduction btl id2blk ckey cand vaux =
+let strength_reduction btl id2blk ckey cand =
   let update_bv = get_predicate_cand cand P_nupdate in
   let injured_bv = get_predicate_cand cand P_injured in
   Bitv.iteri_true
@@ -983,7 +991,8 @@ let strength_reduction btl id2blk ckey cand vaux =
       let blk_target = IM.find i id2blk in
       let ibf = pget blk_target !btl in
       let const = extract_ckey_const ckey in
-      let ib = strength_reduce_update vaux ckey const ibf.entry in
+      llog 2 "sr insupd for id=%d which is blk=%d with const=%Ld\n" i (p2i blk_target) const;
+      let ib = strength_reduce_update ckey cand const ibf.entry in
       commit_new_block btl blk_target ib ibf)
     (Bitv.bw_and update_bv injured_bv)
 
@@ -998,10 +1007,10 @@ let code_motion btl id2blk ckey cand =
     let vaux = r2pi () in
     cand.vaux <- Some vaux;
     llog 2 "code_motion_gen() for ninsert\n";
-    code_motion_gen btl id2blk ckey cand vaux ninsert nreplace true;
+    code_motion_gen btl id2blk ckey cand ninsert nreplace true;
     llog 2 "code_motion_gen() for xinsert\n";
-    code_motion_gen btl id2blk ckey cand vaux xinsert xreplace false;
-    if is_sr_ckey ckey then strength_reduction btl id2blk ckey cand vaux)
+    code_motion_gen btl id2blk ckey cand xinsert xreplace false;
+    if is_sr_ckey ckey then strength_reduction btl id2blk ckey cand)
 
 (** Apply the transformation based on previous analysis *)
 let rewrite_graph btl id2blk =
@@ -1091,7 +1100,7 @@ let build_invariants btl entry card blk2id id2blk =
               if not (P.( = ) blk_target entry) then (
                 (match ckey with
                 | CSR (SRcons (op, args, _, SRnil)) ->
-                    if not (is_immediate_sr_op op) then (
+                    if not (is_immediate_sr_op op) && cand.was_updated then (
                       let r = List.find is_constant_reg args in
                       let hiv = Iop (Rop (Hashtbl.find constants r), []) in
                       gm := add_aseq_in_gm blk_target !gm r hiv History;
@@ -1209,8 +1218,8 @@ let lazy_code_oracle btl entry =
     llog 2 "trans code (lazy_optim + simple dce)\n";
     print_btl_code stderr btl_dce;
     print_gluemap gm_full);
-
   (*debug_flag := false;*)
+
   stat_lct_exec_time := Unix.gettimeofday () -. !tstart;
   if save_stats then write_stats ();
   if log_lvl >= 1 then

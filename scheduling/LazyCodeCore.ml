@@ -97,12 +97,14 @@ type cand_t = {
   state : lct_predicates;
   mutable vaux : P.t option;
   memdep : bool;
+  mutable was_updated : bool;
 }
 (** A candidate is a struct with
  - a set of nodes where the operation occurs in [lhs_s]
  - the bitvector predicates in [state]
  - a dedicated auxialiary variable to insert and replace the instruction
- - a boolean indicating if the candidate depends on memory *)
+ - a boolean indicating if the candidate depends on memory
+ - a boolean indicating if the candidate was strength-reduced *)
 
 (* TODO not used for now
    type extd_bb_predicates = { mutable entries : Bitv.t; mutable exits : Bitv.t }
@@ -148,7 +150,7 @@ let is_trapping_ckey = function
 (** Default predicate value *)
 let default_predicate_value = function
   | P_ncomp | P_xcomp | P_injured | P_nearliest | P_xearliest | P_nlatest
-  | P_xlatest | P_ninsert | P_xinsert | P_nreplace | P_xreplace ->
+  | P_xlatest | P_ninsert | P_xinsert | P_nreplace | P_xreplace | P_nupdate | P_xupdate ->
       false
   | _ -> true
 
@@ -201,6 +203,7 @@ let mk_cand pc _memdep =
     state = mk_def_df_predicates ();
     vaux = None;
     memdep = _memdep;
+    was_updated = false;
   }
 
 (** This checks if node pc is in the candidate lhs set.
