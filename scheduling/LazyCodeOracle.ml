@@ -1109,11 +1109,12 @@ let build_invariants btl entry card blk2id id2blk =
                 | CSR (SRcons (op, args, _, SRnil)) ->
                     if not (is_immediate_sr_op op) && cand.was_updated then (
                       let r = List.find is_constant_reg args in
+                      if b || Regset.mem r (pget blk_target btl).binfo.input_regs then (
                       let hiv = Iop (Rop (Hashtbl.find constants r), []) in
                       gm := add_aseq_in_gm blk_target !gm r hiv History;
                       gm :=
                         add_outputs_in_gm blk_target !gm (Regset.singleton r)
-                          History)
+                          History))
                 | _ -> ());
                 if b then
                   let input = not (is_sr_ckey ckey && Bitv.get nusafe i) in
