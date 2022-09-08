@@ -39,7 +39,7 @@ let insert_cand ckey pc memdep =
   let insert_cand_aux target_ckey =
     let ipc = p2i pc in
     match Hashtbl.find_opt candidates target_ckey with
-    | None -> Hashtbl.add candidates ckey (mk_cand ipc memdep)
+    | None -> Hashtbl.replace candidates ckey (mk_cand ipc memdep)
     | Some old_cand ->
         if is_sr_ckey ckey then stat_decr stat_nb_cand_sr;
         Hashtbl.remove candidates target_ckey;
