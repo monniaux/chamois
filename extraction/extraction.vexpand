@@ -42,6 +42,7 @@ Require CSE3.
 Require CSE3analysis.
 
 Require BTL_ValueAnalysis.
+Require BTL_SEsimuref.
 
 (* Standard lib *)
 Require Import ExtrOcamlBasic.
@@ -269,4 +270,5 @@ Separate Extraction
    BTL_Invariants.list_sval
    BTL_ValueAnalysis.analyze
    ValueDomain.vdisjoint
+   BTL_SEsimuref.ristate
    
