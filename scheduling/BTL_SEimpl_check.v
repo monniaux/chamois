@@ -401,7 +401,8 @@ Definition simu_check (RRULES: rrules_set) (f1 f2: function) (ibf1 ibf2: iblock_
   | _ => OK tt
   end.
 
-Axiom simu_check_correct RRULES f1 f2 ibf1 ibf2 gm pc:
+
+Axiom simu_check_correct : forall RRULES f1 f2 ibf1 ibf2 gm pc,
   simu_check RRULES f1 f2 ibf1 ibf2 gm pc = OK tt ->
   instantiate_context match_sexec_si gm ibf1.(entry) ibf2.(entry) pc.
 *)
