@@ -1,5 +1,3 @@
-open LazyCodeCore
-
 let is_constant_op op = false
 
 let is_injuring_op op args cargs = false
@@ -22,8 +20,8 @@ let match_injuring_op op args dst r = None
 
 let sr_update_op l = failwith "sr_update_op: SR NYS"
 
-let rec build_inst_from_csr lvaux ckey it =
+let build_inst_from_csr lvaux ckey it =
   failwith "build_inst_from_csr: SR NYS"
 
-let rec build_ival_list_from_csr input lvaux ckey it =
+let build_ival_list_from_csr input lvaux ckey it =
   failwith "build_inst_from_csr: SR NYS"
