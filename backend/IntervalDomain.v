@@ -124,3 +124,58 @@ Proof.
 Qed.
 
 End Interval.
+
+Module Interval_Bot <: SEMILATTICE.
+  Include ADD_BOTTOM(Interval).
+
+  Program Definition glb_nb (a b : Interval.t) : t :=
+    let lo := Z.max a.(Interval.itv_lo) b.(Interval.itv_lo) in
+    let hi := Z.min a.(Interval.itv_hi) b.(Interval.itv_hi) in
+    if zle lo hi
+    then Some (Interval.mkinterval lo hi _)
+    else None.
+  Next Obligation.
+    lia.
+  Qed.
+  
+  Lemma ge_glb_nb_left: forall (a b : Interval.t),
+      ge (Some a) (glb_nb a b).
+  Proof.
+    unfold glb_nb, ge.
+    intros.
+    destruct zle. 2: constructor.
+    constructor; cbn; lia.
+  Qed.
+  
+  Lemma ge_glb_nb_right: forall (a b : Interval.t),
+      ge (Some b) (glb_nb a b).
+  Proof.
+    unfold glb_nb, ge.
+    intros.
+    destruct zle. 2: constructor.
+    constructor; cbn; lia.
+  Qed.
+
+  Definition glb (a b : t) : t :=
+    match a, b with
+    | None, _ | _, None => None
+    | (Some x), (Some y) => glb_nb x y
+    end.
+  
+  Lemma glb_greatest:
+    forall r p q, ge p r -> ge q r -> ge (glb p q) r.
+  Proof.
+    unfold ge. intros until q. intros GE0 GE1.
+    destruct p; destruct q; destruct r; cbn; trivial.
+    { unfold glb_nb.
+      destruct t0 as [lo0 hi0 LE0].
+      destruct t1 as [lo1 hi1 LE1].
+      destruct t2 as [lo2 hi2 LE2].
+      inv GE0. inv GE1. cbn in *.
+      destruct zle ; cbn in *.
+      - constructor; cbn; lia.
+      - lia.
+    }
+    destruct glb_nb; trivial.
+  Qed.
+End Interval_Bot.
