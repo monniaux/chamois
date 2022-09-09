@@ -15,12 +15,15 @@ let get_const_from_reg r =
 let extract_ckey_const = function
   | _ -> failwith "extract_ckey_const: unsupported ckey"
 
-let extract_ckey_args = function
-  | CCM (CMop (_, _, args))
-  | CCM (CMload (_, _, _, args)) ->
-      args
-  | _ -> failwith "extract_ckey_args: SR NYS"
+let extract_ckey_args_sr = function
+  | _ -> failwith "extract_ckey_args_sr: SR NYS"
 
 let match_injuring_op op args dst r = None
 
 let sr_update_op l = failwith "sr_update_op: SR NYS"
+
+let rec build_inst_from_csr lvaux ckey it =
+  failwith "build_inst_from_csr: SR NYS"
+
+let rec build_ival_list_from_csr input lvaux ckey it =
+  failwith "build_inst_from_csr: SR NYS"

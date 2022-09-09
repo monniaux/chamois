@@ -94,7 +94,7 @@ type ckey_t = CCM of cm_ckey_t | CSR of sr_ckey_t
 type cand_t = {
   mutable lhs_s : OrdIS.t;
   state : lct_predicates;
-  mutable vaux : P.t option;
+  mutable lvaux : P.t list option;
   memdep : bool;
   mutable was_updated : bool;
 }
@@ -140,6 +140,12 @@ let check_time () =
 
 let candidate_op_filter = function Omove -> false | _ -> true
 let is_sr_ckey = function CSR _ -> true | _ -> false
+
+let rec ckey_len = function
+  | CSR (SRcons (_, _, _, csr)) -> ckey_len (CSR csr) + 1
+  | CCM _ -> 1
+  | CSR SRnil -> 0
+
 let is_constant_reg r = Option.is_some (Hashtbl.find_opt constants r)
 
 let is_trapping_ckey = function
@@ -201,7 +207,7 @@ let mk_cand pc _memdep =
   {
     lhs_s = OrdIS.add pc pset;
     state = mk_def_df_predicates ();
-    vaux = None;
+    lvaux = None;
     memdep = _memdep;
     was_updated = false;
   }
@@ -284,7 +290,7 @@ let set_predicate_value cand bitvi pred b =
 (** Debugging functions*)
 
 let log_lvl = 0
-let save_stats = true
+let save_stats = false
 let stat_nb_cand_notrap = ref 0
 let stat_nb_n_insert_notrap = ref 0
 let stat_nb_x_insert_notrap = ref 0
