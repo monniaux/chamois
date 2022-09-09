@@ -2,7 +2,7 @@ let is_constant_op op = false
 
 let is_injuring_op op args cargs = false
 
-let is_sr_candidate_op op args dst sr_pattern = false
+let is_sr_candidate_op op args dst sr_pattern = false, false
 
 let is_immediate_sr_op = function _ -> false
 
