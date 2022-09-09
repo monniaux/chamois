@@ -67,6 +67,11 @@ Proof.
   unfold ge. intuition lia.
 Qed.
 
+Lemma ge_antisym : forall x y, ge x y -> ge y x -> eq x y.
+Proof.
+  unfold ge, eq. intuition lia.
+Qed.    
+
 Program Definition lub (a b : t) :=
   {| itv_lo := Z.min a.(itv_lo) b.(itv_lo);
      itv_hi := Z.max a.(itv_hi) b.(itv_hi);
@@ -123,6 +128,34 @@ Proof.
   auto.
 Qed.
 
+Definition eq_sem a b :=
+  forall z, (zmatch z a) <-> (zmatch z b).
+
+Lemma eq_sem_eqv : forall a b,
+    eq a b <-> eq_sem a b.
+Proof.
+  intros.
+  destruct a as [la ha LEa].
+  destruct b as [lb hb LEb].
+  split.
+  - unfold eq_sem, eq, zmatch. cbn. intuition lia.
+  - intro SEM. apply ge_antisym.
+    + apply ge_sem_eqv. unfold eq_sem, ge_sem in *.
+      intros. apply SEM. assumption.
+    + apply ge_sem_eqv. unfold eq_sem, ge_sem in *.
+      intros. apply SEM. assumption.
+Qed.
+
+Lemma eq_is_equal : forall a b, eq a b <-> a = b.
+Proof.
+  destruct a as [la ha LEa].
+  destruct b as [lb hb LEb].
+  unfold eq. cbn.
+  split.
+  - intros (lEQ & hEQ).
+    apply itv_eq_bounds; cbn; assumption.
+  - intuition congruence.
+Qed.
 End Interval.
 
 Module Interval_Bot <: SEMILATTICE.
@@ -177,5 +210,5 @@ Module Interval_Bot <: SEMILATTICE.
       - lia.
     }
     destruct glb_nb; trivial.
-  Qed.
+  Qed.  
 End Interval_Bot.
