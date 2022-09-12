@@ -172,6 +172,22 @@ Proof.
   destruct a. destruct b. unfold add, zmatch. cbn. lia.
 Qed.
 
+Lemma minimal_add :
+  forall itv a b
+         (OK :
+           forall (x y : Z.t)
+                  (AMATCH : zmatch x a) (BMATCH : zmatch y b),
+             zmatch (Z.add x y) itv),
+    ge itv (add a b).
+Proof.
+  destruct a. destruct b. destruct itv.
+  unfold zmatch, ge. cbn.
+  intros.
+  pose proof (OK itv_hi0 itv_hi1).
+  pose proof (OK itv_lo0 itv_lo1).
+  lia.
+Qed.
+
 Program Definition sub (a b : t) : t :=
   {| itv_lo := Z.sub a.(itv_lo) b.(itv_hi) ;
      itv_hi := Z.sub a.(itv_hi) b.(itv_lo) ;
