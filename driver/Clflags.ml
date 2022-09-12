@@ -45,8 +45,8 @@ let option_fpredict = ref true (* insert static branch prediction information, a
 let option_ftailduplicate = ref 0 (* perform tail duplication for blocks of size n *)
 let option_ftracelinearize = ref true (* uses branch prediction information to improve the linearization *)
 let option_funrollsingle = ref 0 (* unroll a single iteration of innermost loops of size n *)
-let option_funrollbody = ref 100 (* unroll the body of innermost loops of size n *)
-let option_flooprotate = ref 100 (* rotate the innermost loops to have the condition inside the loop body *)
+let option_funrollbody = ref 0 (* unroll the body of innermost loops of size n *)
+let option_flooprotate = ref 0 (* rotate the innermost loops to have the condition inside the loop body *)
 
 (* Scheduling *)
 let option_mtune = ref ""
@@ -120,8 +120,8 @@ let option_fexpanse_rtlcond = ref false
 let option_fexpanse_others = ref false
 let option_fforward_moves = ref false
 let option_reg_renaming_opt = ref "backward"
-let option_reg_renaming = ref true
-let option_if_lift = ref true
+let option_reg_renaming = ref false
+let option_if_lift = ref false
 let option_if_lift_pol = ref "movstores"
 let option_if_lift_ratio = ref 0
 let option_schedule_compense = ref true
