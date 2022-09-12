@@ -171,6 +171,21 @@ Lemma zmatch_add :
 Proof.
   destruct a. destruct b. unfold add, zmatch. cbn. lia.
 Qed.
+
+Program Definition sub (a b : t) : t :=
+  {| itv_lo := Z.sub a.(itv_lo) b.(itv_hi) ;
+     itv_hi := Z.sub a.(itv_hi) b.(itv_lo) ;
+     itv_ok := _ |}.
+Next Obligation.
+  destruct a. destruct b. cbn. lia.
+Qed.
+
+Lemma zmatch_sub :
+  forall (x y : Z.t) (a b : t) (AMATCH : zmatch x a) (BMATCH : zmatch y b),
+    zmatch (Z.sub x y) (sub a b).
+Proof.
+  destruct a. destruct b. unfold sub, zmatch. cbn. lia.
+Qed.
 End Interval.
 
 Module Interval_Bot <: SEMILATTICE.
