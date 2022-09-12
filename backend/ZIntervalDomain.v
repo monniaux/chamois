@@ -322,6 +322,10 @@ Module Modulus_Interval.
     lia.
   Qed.
 
+  Definition add (a b : t) :=
+    force (Interval.add a.(mod_itv) b.(mod_itv)).
+
+  (*
   Lemma zmatch_force : forall z a,
       (Interval.zmatch z a) ->
       (zmatch z (force a)).
@@ -336,4 +340,17 @@ Module Modulus_Interval.
     rewrite Zmod_small. assumption.
     lia.
   Qed.
+
+
+  Lemma zmatch_add:
+        forall (x y : Z.t) (a b : t)
+               (AMATCH : zmatch x a) (BMATCH : zmatch y b),
+          zmatch (Z.add x y) (add a b).
+  Proof.
+    destruct a. destruct b. unfold add. cbn. intros.
+    apply zmatch_force.
+    unfold zmatch in *. cbn in *.
+    apply Interval.zmatch_add.
+  Qed.
+*)
 End Modulus_Interval.
