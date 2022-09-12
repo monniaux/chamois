@@ -419,3 +419,38 @@ Proof.
   apply Int_Modulus_Interval.zmatch_add; assumption.
 Qed.
   
+Definition sub a1 a2 :=
+  match a1, a2 with
+  | Iint i1, Iint i2 => Iint (Int_Modulus_Interval.sub i1 i2)
+  | _, _ => Itop
+  end.
+
+Lemma sub_sound:
+  forall v w x y
+         (MATCHx : vmatch v x) (MATCHy : vmatch w y),
+    vmatch (Val.sub v w) (sub x y).
+Proof.
+  intros.
+  inv MATCHx; cbn; try constructor.
+  inv MATCHy; cbn; try constructor.
+  unfold Int.sub. rewrite Int.unsigned_repr_eq.
+  apply Int_Modulus_Interval.zmatch_sub; assumption.
+Qed.
+  
+Definition mul a1 a2 :=
+  match a1, a2 with
+  | Iint i1, Iint i2 => Iint (Int_Modulus_Interval.mul i1 i2)
+  | _, _ => Itop
+  end.
+
+Lemma mul_sound:
+  forall v w x y
+         (MATCHx : vmatch v x) (MATCHy : vmatch w y),
+    vmatch (Val.mul v w) (mul x y).
+Proof.
+  intros.
+  inv MATCHx; cbn; try constructor.
+  inv MATCHy; cbn; try constructor.
+  unfold Int.mul. rewrite Int.unsigned_repr_eq.
+  apply Int_Modulus_Interval.zmatch_mul; assumption.
+Qed.
