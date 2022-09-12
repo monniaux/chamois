@@ -203,6 +203,22 @@ Proof.
   destruct a. destruct b. unfold sub, zmatch. cbn. lia.
 Qed.
 
+Lemma minimal_sub :
+  forall itv a b
+         (OK :
+           forall (x y : Z.t)
+                  (AMATCH : zmatch x a) (BMATCH : zmatch y b),
+             zmatch (Z.sub x y) itv),
+    ge itv (sub a b).
+Proof.
+  destruct a. destruct b. destruct itv.
+  unfold zmatch, ge. cbn.
+  intros.
+  pose proof (OK itv_hi0 itv_lo1).
+  pose proof (OK itv_lo0 itv_hi1).
+  lia.
+Qed.
+
 Program Definition mul (a b : t) : t :=
   let c1 := Z.mul a.(itv_lo) b.(itv_lo) in
   let c2 := Z.mul a.(itv_lo) b.(itv_hi) in
