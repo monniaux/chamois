@@ -300,16 +300,14 @@ Module Modulus_Interval.
     lia.
   Qed.
 
-  Definition zmatch z a := Interval.zmatch (z mod modulus) a.(mod_itv).
+  Definition zmatch z a := Interval.zmatch z a.(mod_itv).
 
   Lemma zmatch_full_range :
-    forall z, zmatch z full_range.
+    forall z (RANGE : 0 <= z < modulus), zmatch z full_range.
   Proof.
     pose proof modulus_positive.
     unfold full_range, zmatch, Interval.zmatch. cbn.
-    intros.
-    pose proof (Z_mod_lt z modulus).
-    lia.
+    intros. lia.
   Qed.
 
   Program Definition force (a : Interval.t) : t :=
@@ -325,32 +323,32 @@ Module Modulus_Interval.
   Definition add (a b : t) :=
     force (Interval.add a.(mod_itv) b.(mod_itv)).
 
-  (*
   Lemma zmatch_force : forall z a,
       (Interval.zmatch z a) ->
-      (zmatch z (force a)).
+      (zmatch (z mod modulus) (force a)).
   Proof.
     pose proof modulus_positive.
     unfold force. intros.
+    destruct Z_ge_lt_dec; cycle 1.
+    { apply zmatch_full_range.
+      apply Z_mod_lt. assumption. }
     destruct Z_ge_lt_dec.
-    2: apply zmatch_full_range; fail.
-    destruct Z_ge_lt_dec.
-    apply zmatch_full_range; fail.
+    { apply zmatch_full_range.
+      apply Z_mod_lt. assumption. }
     unfold zmatch, Interval.zmatch in *. cbn.
     rewrite Zmod_small. assumption.
     lia.
   Qed.
 
-
   Lemma zmatch_add:
         forall (x y : Z.t) (a b : t)
                (AMATCH : zmatch x a) (BMATCH : zmatch y b),
-          zmatch (Z.add x y) (add a b).
+          zmatch ((x + y) mod modulus) (add a b).
   Proof.
     destruct a. destruct b. unfold add. cbn. intros.
     apply zmatch_force.
     unfold zmatch in *. cbn in *.
-    apply Interval.zmatch_add.
+    apply Interval.zmatch_add; assumption.
   Qed.
-*)
+
 End Modulus_Interval.
