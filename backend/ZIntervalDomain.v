@@ -272,13 +272,15 @@ Module Interval_Bot <: SEMILATTICE.
   Qed.  
 End Interval_Bot.
 
-Module Modulus.
+Module Type MODULUS_TYPE.
   Axiom modulus : Z.t.
-  Axiom modulus_positive : modulus > 0.
-End Modulus.
+  Axiom modulus_pos : modulus > 0.
+End MODULUS_TYPE.
 
-Module Modulus_Interval.
-  Import Modulus.
+Module Modulus_Interval(Int_Type : MODULUS_TYPE).
+  Notation modulus := Int_Type.modulus.
+  Notation modulus_positive := Int_Type.modulus_pos.
+  
   Record mod_interval :=
     mkmod_interval { mod_itv : Interval.t ;
                      mod_lo : 0 <= mod_itv.(Interval.itv_lo);
@@ -380,3 +382,12 @@ Module Modulus_Interval.
   Qed.
 
 End Modulus_Interval.
+
+Module Int_Modulus_Interval := Modulus_Interval(Int).
+Module Int64_Modulus_Interval := Modulus_Interval(Int64).
+
+Inductive ival :=
+  | Itop : ival
+  | Iint : Int_Modulus_Interval.t -> ival
+  | Ibot : ival.
+
