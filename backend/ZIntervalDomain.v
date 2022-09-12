@@ -274,10 +274,11 @@ End Interval_Bot.
 
 Module Modulus.
   Axiom modulus : Z.t.
+  Axiom modulus_positive : modulus > 0.
 End Modulus.
 
 Module Modulus_Interval.
-  Let modulus := Modulus.modulus.
+  Import Modulus.
   Record mod_interval :=
     mkmod_interval { mod_itv : Interval.t ;
                      mod_lo : 0 <= mod_itv.(Interval.itv_lo);
@@ -285,13 +286,54 @@ Module Modulus_Interval.
   Definition t := mod_interval.
 
   Program Definition lub (a b : t) :=
-    mkmod_interval (Interval.lub a.(mod_itv) b.(mod_itv))
-                   _ _.
+    mkmod_interval (Interval.lub a.(mod_itv) b.(mod_itv)) _ _.
+  Solve Obligations with (destruct a; destruct b; cbn; lia).
+
+  Program Definition full_range : t :=
+    mkmod_interval (Interval.mkinterval 0 (modulus - 1) _) _ _.
   Next Obligation.
-    destruct a. destruct b. cbn. lia.
+    pose proof modulus_positive.
+    lia.
   Qed.
   Next Obligation.
-    destruct a. destruct b. cbn. lia.
+    pose proof modulus_positive.
+    lia.
   Qed.
 
-End Bounded_Interval.
+  Definition zmatch z a := Interval.zmatch (z mod modulus) a.(mod_itv).
+
+  Lemma zmatch_full_range :
+    forall z, zmatch z full_range.
+  Proof.
+    pose proof modulus_positive.
+    unfold full_range, zmatch, Interval.zmatch. cbn.
+    intros.
+    pose proof (Z_mod_lt z modulus).
+    lia.
+  Qed.
+
+  Program Definition force (a : Interval.t) : t :=
+    if Z_ge_lt_dec a.(Interval.itv_lo) 0
+    then if Z_ge_lt_dec a.(Interval.itv_hi) modulus
+         then full_range
+         else mkmod_interval a _ _
+    else full_range.
+  Next Obligation.
+    lia.
+  Qed.
+
+  Lemma zmatch_force : forall z a,
+      (Interval.zmatch z a) ->
+      (zmatch z (force a)).
+  Proof.
+    pose proof modulus_positive.
+    unfold force. intros.
+    destruct Z_ge_lt_dec.
+    2: apply zmatch_full_range; fail.
+    destruct Z_ge_lt_dec.
+    apply zmatch_full_range; fail.
+    unfold zmatch, Interval.zmatch in *. cbn.
+    rewrite Zmod_small. assumption.
+    lia.
+  Qed.
+End Modulus_Interval.
