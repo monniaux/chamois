@@ -215,6 +215,16 @@ Proof.
     pose proof (Z.compare_spec y 0) as CMP; inv CMP.
   all: nia.
 Qed.
+
+Program Definition intconst i := mkinterval i i _.
+Next Obligation.
+  lia.
+Qed.
+
+Lemma zmatch_intconst: forall i, zmatch i (intconst i).
+Proof.
+  unfold zmatch, intconst. cbn. lia.
+Qed.
 End Interval.
 
 Module Interval_Bot <: SEMILATTICE.
@@ -381,6 +391,21 @@ Module Modulus_Interval(Int_Type : MODULUS_TYPE).
     apply Interval.zmatch_mul; assumption.
   Qed.
 
+  Program Definition intconst i :=
+    mkmod_interval (Interval.intconst (i mod modulus)) _ _.
+  Next Obligation.
+    pose proof (Z_mod_lt i modulus modulus_positive). lia.
+  Qed.
+  Next Obligation.
+    pose proof (Z_mod_lt i modulus modulus_positive). lia.
+  Qed.
+
+  Lemma zmatch_intconst :
+    forall i, zmatch (i mod modulus) (intconst i).
+  Proof.
+    intros. unfold zmatch, intconst. cbn.
+    apply Interval.zmatch_intconst.
+  Qed.
 End Modulus_Interval.
 
 Module Int_Modulus_Interval := Modulus_Interval(Int).
@@ -401,6 +426,19 @@ Inductive vmatch : val -> ival -> Prop :=
     vmatch (Vlong l) (Ilong itv)
 | vmatch_top : forall v, vmatch v Itop.
 
+Definition intconst i : ival :=
+  Iint ( Int_Modulus_Interval.intconst (Int.unsigned i)).
+
+Lemma intconst_sound : forall i,
+    vmatch (Vint i) (intconst i).
+Proof.
+  unfold intconst. constructor.
+  replace (Int.unsigned i) with ((Int.unsigned i) mod Int.modulus) at 1.
+  { apply Int_Modulus_Interval.zmatch_intconst. }
+  apply Z.mod_small.
+  apply Int.unsigned_range.
+Qed.
+  
 Definition add a1 a2 :=
   match a1, a2 with
   | Iint i1, Iint i2 => Iint (Int_Modulus_Interval.add i1 i2)
