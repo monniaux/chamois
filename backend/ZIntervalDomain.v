@@ -400,3 +400,22 @@ Inductive vmatch : val -> ival -> Prop :=
     Int64_Modulus_Interval.zmatch (Int64.unsigned l) itv ->
     vmatch (Vlong l) (Ilong itv)
 | vmatch_top : forall v, vmatch v Itop.
+
+Definition add a1 a2 :=
+  match a1, a2 with
+  | Iint i1, Iint i2 => Iint (Int_Modulus_Interval.add i1 i2)
+  | _, _ => Itop
+  end.
+
+Lemma add_sound:
+  forall v w x y
+         (MATCHx : vmatch v x) (MATCHy : vmatch w y),
+    vmatch (Val.add v w) (add x y).
+Proof.
+  intros.
+  inv MATCHx; cbn; try constructor.
+  inv MATCHy; cbn; try constructor.
+  unfold Int.add. rewrite Int.unsigned_repr_eq.
+  apply Int_Modulus_Interval.zmatch_add; assumption.
+Qed.
+  
