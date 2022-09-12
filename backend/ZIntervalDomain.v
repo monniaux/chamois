@@ -248,6 +248,24 @@ Proof.
   all: nia.
 Qed.
 
+Lemma minimal_mul :
+  forall itv a b
+         (OK :
+           forall (x y : Z.t)
+                  (AMATCH : zmatch x a) (BMATCH : zmatch y b),
+             zmatch (Z.mul x y) itv),
+    ge itv (mul a b).
+Proof.
+  destruct a. destruct b. destruct itv.
+  unfold zmatch, ge. cbn.
+  intros.
+  pose proof (OK itv_hi0 itv_lo1).
+  pose proof (OK itv_lo0 itv_hi1).
+  pose proof (OK itv_lo0 itv_lo1).
+  pose proof (OK itv_hi0 itv_hi1).
+  lia.
+Qed.
+
 Program Definition intconst i := mkinterval i i _.
 Next Obligation.
   lia.
