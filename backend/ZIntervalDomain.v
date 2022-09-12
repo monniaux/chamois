@@ -186,6 +186,35 @@ Lemma zmatch_sub :
 Proof.
   destruct a. destruct b. unfold sub, zmatch. cbn. lia.
 Qed.
+
+Program Definition mul (a b : t) : t :=
+  let c1 := Z.mul a.(itv_lo) b.(itv_lo) in
+  let c2 := Z.mul a.(itv_lo) b.(itv_hi) in
+  let c3 := Z.mul a.(itv_hi) b.(itv_lo) in
+  let c4 := Z.mul a.(itv_hi) b.(itv_hi) in
+  {| itv_lo := Z.min (Z.min c1 c2) (Z.min c3 c4) ;
+     itv_hi := Z.max (Z.max c1 c2) (Z.max c3 c4) ;
+    itv_ok := _ |}.
+Next Obligation.
+  destruct a. destruct b. unfold zmatch. cbn. nia.
+Qed.
+
+Lemma zmatch_mul :
+  forall (x y : Z.t) (a b : t) (AMATCH : zmatch x a) (BMATCH : zmatch y b),
+    zmatch (Z.mul x y) (mul a b).
+Proof.
+  destruct a. destruct b. unfold mul, zmatch. cbn. intros.
+  pose proof (Z.compare_spec itv_lo0 0) as CMP; inv CMP;
+    pose proof (Z.compare_spec itv_hi0 0) as CMP; inv CMP.
+  all: try lia.
+  all: pose proof (Z.compare_spec itv_lo1 0) as CMP; inv CMP;
+    pose proof (Z.compare_spec itv_hi1 0) as CMP; inv CMP.
+  all: try lia.
+  all: try nia.
+  pose proof (Z.compare_spec x 0) as CMP; inv CMP;
+    pose proof (Z.compare_spec y 0) as CMP; inv CMP.
+  all: nia.
+Qed.
 End Interval.
 
 Module Interval_Bot <: SEMILATTICE.
