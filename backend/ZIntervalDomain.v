@@ -156,6 +156,21 @@ Proof.
     apply itv_eq_bounds; cbn; assumption.
   - intuition congruence.
 Qed.
+
+Program Definition add (a b : t) : t :=
+  {| itv_lo := Z.add a.(itv_lo) b.(itv_lo) ;
+     itv_hi := Z.add a.(itv_hi) b.(itv_hi) ;
+     itv_ok := _ |}.
+Next Obligation.
+  destruct a. destruct b. cbn. lia.
+Qed.
+
+Lemma zmatch_add :
+  forall (x y : Z.t) (a b : t) (AMATCH : zmatch x a) (BMATCH : zmatch y b),
+    zmatch (Z.add x y) (add a b).
+Proof.
+  destruct a. destruct b. unfold add, zmatch. cbn. lia.
+Qed.
 End Interval.
 
 Module Interval_Bot <: SEMILATTICE.
@@ -212,3 +227,27 @@ Module Interval_Bot <: SEMILATTICE.
     destruct glb_nb; trivial.
   Qed.  
 End Interval_Bot.
+
+Module Modulus.
+  Axiom modulus : Z.t.
+End Modulus.
+
+Module Modulus_Interval.
+  Let modulus := Modulus.modulus.
+  Record mod_interval :=
+    mkmod_interval { mod_itv : Interval.t ;
+                     mod_lo : 0 <= mod_itv.(Interval.itv_lo);
+                     mod_hi : mod_itv.(Interval.itv_hi) < modulus }.
+  Definition t := mod_interval.
+
+  Program Definition lub (a b : t) :=
+    mkmod_interval (Interval.lub a.(mod_itv) b.(mod_itv))
+                   _ _.
+  Next Obligation.
+    destruct a. destruct b. cbn. lia.
+  Qed.
+  Next Obligation.
+    destruct a. destruct b. cbn. lia.
+  Qed.
+
+End Bounded_Interval.
