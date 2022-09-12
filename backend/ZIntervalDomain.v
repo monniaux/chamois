@@ -323,6 +323,12 @@ Module Modulus_Interval.
   Definition add (a b : t) :=
     force (Interval.add a.(mod_itv) b.(mod_itv)).
 
+  Definition sub (a b : t) :=
+    force (Interval.sub a.(mod_itv) b.(mod_itv)).
+
+  Definition mul (a b : t) :=
+    force (Interval.mul a.(mod_itv) b.(mod_itv)).
+
   Lemma zmatch_force : forall z a,
       (Interval.zmatch z a) ->
       (zmatch (z mod modulus) (force a)).
@@ -349,6 +355,28 @@ Module Modulus_Interval.
     apply zmatch_force.
     unfold zmatch in *. cbn in *.
     apply Interval.zmatch_add; assumption.
+  Qed.
+
+  Lemma zmatch_sub:
+        forall (x y : Z.t) (a b : t)
+               (AMATCH : zmatch x a) (BMATCH : zmatch y b),
+          zmatch ((x - y) mod modulus) (sub a b).
+  Proof.
+    destruct a. destruct b. unfold sub. cbn. intros.
+    apply zmatch_force.
+    unfold zmatch in *. cbn in *.
+    apply Interval.zmatch_sub; assumption.
+  Qed.
+
+  Lemma zmatch_mul:
+        forall (x y : Z.t) (a b : t)
+               (AMATCH : zmatch x a) (BMATCH : zmatch y b),
+          zmatch ((x * y) mod modulus) (mul a b).
+  Proof.
+    destruct a. destruct b. unfold mul. cbn. intros.
+    apply zmatch_force.
+    unfold zmatch in *. cbn in *.
+    apply Interval.zmatch_mul; assumption.
   Qed.
 
 End Modulus_Interval.
