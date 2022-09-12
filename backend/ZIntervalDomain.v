@@ -389,9 +389,13 @@ Module Int64_Modulus_Interval := Modulus_Interval(Int64).
 Inductive ival :=
   | Itop : ival
   | Iint : Int_Modulus_Interval.t -> ival
+  | Ilong : Int64_Modulus_Interval.t -> ival
   | Ibot : ival.
 
 Inductive vmatch : val -> ival -> Prop :=
 | vmatch_iitv : forall i itv,
     Int_Modulus_Interval.zmatch (Int.unsigned i) itv ->
-    vmatch (Vint i) (Iint itv).
+    vmatch (Vint i) (Iint itv)
+| vmatch_litv : forall l itv,
+    Int64_Modulus_Interval.zmatch (Int64.unsigned l) itv ->
+    vmatch (Vlong l) (Ilong itv).
