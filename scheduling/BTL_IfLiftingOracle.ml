@@ -63,6 +63,8 @@ let if_lift n ibf btl typing va_start ren_map =
   | "passlive" -> Ignore_Liveness
   | s -> failwith ("unknown if-lifting policy: " ^ s) in
 
+  reset_visited_ib_rec n ibf.entry;
+
   let retreive_compense ibf =
     let rec retrieve_goto ib =
       match ib with
@@ -72,6 +74,10 @@ let if_lift n ibf btl typing va_start ren_map =
     let rec traverse ib =
       match ib with
       | Bseq (ib1, ib2) ->
+        (match ib1 with Bcond (_, _, _, _, iinfo) ->
+          (match ib2 with BF _ -> iinfo.visited <- true
+                          | _ -> ())
+        | _ -> ());
         let ib1' = traverse ib1 in
         let ib2' = traverse ib2 in
         Bseq (ib1', ib2')
