@@ -398,4 +398,5 @@ Inductive vmatch : val -> ival -> Prop :=
     vmatch (Vint i) (Iint itv)
 | vmatch_litv : forall l itv,
     Int64_Modulus_Interval.zmatch (Int64.unsigned l) itv ->
-    vmatch (Vlong l) (Ilong itv).
+    vmatch (Vlong l) (Ilong itv)
+| vmatch_top : forall v, vmatch v Itop.
