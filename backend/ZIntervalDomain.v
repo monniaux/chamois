@@ -465,6 +465,18 @@ Module Modulus_Interval(Int_Type : MODULUS_TYPE).
     mkmod_interval (Interval.lub a.(mod_itv) b.(mod_itv)) _ _.
   Solve Obligations with (destruct a; destruct b; cbn; lia).
 
+  Lemma ge_lub_left: forall x y, ge (lub x y) x.
+  Proof.
+    unfold ge, lub. cbn. intros.
+    apply Interval.ge_lub_left.
+  Qed.
+  
+  Lemma ge_lub_right: forall x y, ge (lub x y) y.
+  Proof.
+    unfold ge, lub. cbn. intros.
+    apply Interval.ge_lub_right.
+  Qed.
+
   Program Definition full_range : t :=
     mkmod_interval (Interval.mkinterval 0 (modulus - 1) _) _ _.
   Next Obligation.
@@ -679,7 +691,35 @@ Proof.
   - eapply Int64_Modulus_Interval.ge_trans; eassumption.
 Qed.
 
-Module AVal (* <: SEMILATTICE_WITH_TOP *).
+Definition ilub x y :=
+  match x, y with
+  | Ibot, x | x, Ibot => x
+  | (Iint i1), (Iint i2) => Iint (Int_Modulus_Interval.lub i1 i2)
+  | (Ilong i1), (Ilong i2) => Ilong (Int64_Modulus_Interval.lub i1 i2)
+  | _, _ => Itop
+  end.
+
+Lemma ige_lub_left : forall x y,
+    ige (ilub x y) x.
+Proof.
+  destruct x; destruct y; cbn; constructor.
+  - apply Int_Modulus_Interval.ge_lub_left.
+  - apply Int_Modulus_Interval.ge_refl. constructor.
+  - apply Int64_Modulus_Interval.ge_lub_left.
+  - apply Int64_Modulus_Interval.ge_refl. constructor.
+Qed.
+
+Lemma ige_lub_right : forall x y,
+    ige (ilub x y) y.
+Proof.
+  destruct x; destruct y; cbn; constructor.
+  - apply Int_Modulus_Interval.ge_lub_right.
+  - apply Int64_Modulus_Interval.ge_lub_right.
+  - apply Int_Modulus_Interval.ge_refl. constructor.
+  - apply Int64_Modulus_Interval.ge_refl. constructor.
+Qed.
+
+Module AVal <: SEMILATTICE_WITH_TOP.
 
   Definition t := ival.
   Definition eq (x y: t) := (x = y).
@@ -709,4 +749,22 @@ Module AVal (* <: SEMILATTICE_WITH_TOP *).
   Qed.
   
   Definition ge_trans := ige_trans.
+
+  Definition lub := ilub.
+  Definition ge_lub_left := ige_lub_left.
+  Definition ge_lub_right := ige_lub_right.
+
+  Definition bot := Ibot.
+
+  Lemma ge_bot: forall x, ge x bot.
+  Proof.
+    intro. constructor.
+  Qed.
+
+  Definition top := Itop.
+
+  Lemma ge_top: forall x, ge top x.
+  Proof.
+    intro. constructor.
+  Qed.
 End AVal.
