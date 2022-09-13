@@ -309,34 +309,46 @@ Lemma zmatch_intconst: forall i, zmatch i (intconst i).
 Proof.
   unfold zmatch, intconst. cbn. lia.
 Qed.
+
+Program Definition glb_nb (a b : t) : option t :=
+  let lo := Z.max a.(itv_lo) b.(itv_lo) in
+  let hi := Z.min a.(itv_hi) b.(itv_hi) in
+  if zle lo hi
+  then Some (mkinterval lo hi _)
+  else None.
+Next Obligation.
+  lia.
+Qed.
+
+Lemma zmatch_glb_nb:
+  forall x a b
+         (MATCHx : zmatch x a) (MATCHy : zmatch x b),
+  exists c,
+    glb_nb a b = Some c /\ zmatch x c.
+Proof.
+  unfold zmatch, glb_nb; destruct a; destruct b; cbn; intros.
+  destruct zle.
+  - eexists. split. reflexivity. cbn. lia.
+  - exfalso. lia.
+Qed.
 End Interval.
 
 Module Interval_Bot <: SEMILATTICE.
   Include ADD_BOTTOM(Interval).
 
-  Program Definition glb_nb (a b : Interval.t) : t :=
-    let lo := Z.max a.(Interval.itv_lo) b.(Interval.itv_lo) in
-    let hi := Z.min a.(Interval.itv_hi) b.(Interval.itv_hi) in
-    if zle lo hi
-    then Some (Interval.mkinterval lo hi _)
-    else None.
-  Next Obligation.
-    lia.
-  Qed.
-  
   Lemma ge_glb_nb_left: forall (a b : Interval.t),
-      ge (Some a) (glb_nb a b).
+      ge (Some a) (Interval.glb_nb a b).
   Proof.
-    unfold glb_nb, ge.
+    unfold Interval.glb_nb, ge.
     intros.
     destruct zle. 2: constructor.
     constructor; cbn; lia.
   Qed.
   
   Lemma ge_glb_nb_right: forall (a b : Interval.t),
-      ge (Some b) (glb_nb a b).
+      ge (Some b) (Interval.glb_nb a b).
   Proof.
-    unfold glb_nb, ge.
+    unfold Interval.glb_nb, ge.
     intros.
     destruct zle. 2: constructor.
     constructor; cbn; lia.
@@ -345,7 +357,7 @@ Module Interval_Bot <: SEMILATTICE.
   Definition glb (a b : t) : t :=
     match a, b with
     | None, _ | _, None => None
-    | (Some x), (Some y) => glb_nb x y
+    | (Some x), (Some y) => Interval.glb_nb x y
     end.
   
   Lemma glb_greatest:
@@ -353,7 +365,7 @@ Module Interval_Bot <: SEMILATTICE.
   Proof.
     unfold ge. intros until q. intros GE0 GE1.
     destruct p; destruct q; destruct r; cbn; trivial.
-    { unfold glb_nb.
+    { unfold Interval.glb_nb.
       destruct t0 as [lo0 hi0 LE0].
       destruct t1 as [lo1 hi1 LE1].
       destruct t2 as [lo2 hi2 LE2].
@@ -362,8 +374,15 @@ Module Interval_Bot <: SEMILATTICE.
       - constructor; cbn; lia.
       - lia.
     }
-    destruct glb_nb; trivial.
-  Qed.  
+    destruct Interval.glb_nb; trivial.
+  Qed.
+
+  Definition eq_dec:
+    forall (x y : t), {x = y} + {x <> y}.
+  Proof.
+    generalize Interval.eq_dec.
+    decide equality.
+  Qed.
 End Interval_Bot.
 
 Module Type MODULUS_TYPE.
@@ -595,6 +614,24 @@ Module Modulus_Interval(Int_Type : MODULUS_TYPE).
     unfold ge. intros.
     eapply Interval.zmatch_ge; eassumption.
   Qed.
+
+  Program Definition glb_nb (a b : t) : option t :=
+    match Interval.glb_nb a.(mod_itv) b.(mod_itv) with
+    | Some itv => Some (mkmod_interval itv _ _)
+    | None => None
+    end.
+  Next Obligation.
+    destruct a; destruct b; unfold Interval.glb_nb in *; cbn in *.
+    destruct zle. 2: discriminate.
+    inv Heq_anonymous. cbn.
+    lia.
+  Qed.
+  Next Obligation.
+    destruct a; destruct b; unfold Interval.glb_nb in *; cbn in *.
+    destruct zle. 2: discriminate.
+    inv Heq_anonymous. cbn.
+    lia.
+  Qed.    
 End Modulus_Interval.
 
 Module Int_Modulus_Interval := Modulus_Interval(Int).
