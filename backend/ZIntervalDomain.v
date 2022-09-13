@@ -25,13 +25,11 @@ Qed.
 
 Definition t := interval.
 
-Definition eq (a b : t) :=
-  a.(itv_lo) = b.(itv_lo) /\
-    a.(itv_hi) = b.(itv_hi).
+Definition eq := @eq t.
 
 Lemma eq_refl: forall x, eq x x.
 Proof.
-  unfold eq. auto.
+  apply (@eq_refl t).
 Qed.
 
 Lemma eq_sym: forall x y, eq x y -> eq y x.
@@ -39,9 +37,20 @@ Proof.
   unfold eq. intuition auto.
 Qed.
 
+Definition eq2 a b := a.(itv_lo) = b.(itv_lo) /\ a.(itv_hi) = b.(itv_hi).
+
+Lemma eq2_eqv: forall a b, eq a b <-> eq2 a b.
+Proof.
+  unfold eq, eq2. intros. split.
+  intuition congruence.
+  intros (LO & HI).
+  apply itv_eq_bounds; assumption.
+Qed.
+
 Lemma eq_trans: forall x y z, eq x y -> eq y z -> eq x z.
 Proof.
-  unfold eq. intuition lia.
+  intros.
+  rewrite eq2_eqv in *. unfold eq2 in *. intuition congruence.
 Qed.
 
 Definition beq (a b : t) :=
@@ -49,9 +58,10 @@ Definition beq (a b : t) :=
 
 Lemma beq_correct: forall x y, beq x y = true -> eq x y.
 Proof.
-  unfold beq, eq. intuition lia.
+  intros. rewrite eq2_eqv.
+  unfold beq, eq2 in *.
+  intuition lia.
 Qed.
-
 
 Definition ge (a b : t) :=
   a.(itv_lo) <= b.(itv_lo) /\
@@ -59,7 +69,8 @@ Definition ge (a b : t) :=
 
 Lemma ge_refl: forall x y, eq x y -> ge x y.
 Proof.
-  unfold eq, ge. intuition lia.
+  unfold eq, ge. intros. subst.
+  intuition lia.
 Qed.
 
 Lemma ge_trans: forall x y z, ge x y -> ge y z -> ge x z.
@@ -69,7 +80,8 @@ Qed.
 
 Lemma ge_antisym : forall x y, ge x y -> ge y x -> eq x y.
 Proof.
-  unfold ge, eq. intuition lia.
+  intros. rewrite eq2_eqv. unfold ge, eq2 in *.
+  intuition lia.
 Qed.    
 
 Program Definition lub (a b : t) :=
@@ -138,23 +150,13 @@ Proof.
   destruct a as [la ha LEa].
   destruct b as [lb hb LEb].
   split.
-  - unfold eq_sem, eq, zmatch. cbn. intuition lia.
+  - unfold eq_sem, eq, zmatch. cbn.
+    intro EQ. inv EQ. lia.
   - intro SEM. apply ge_antisym.
     + apply ge_sem_eqv. unfold eq_sem, ge_sem in *.
       intros. apply SEM. assumption.
     + apply ge_sem_eqv. unfold eq_sem, ge_sem in *.
       intros. apply SEM. assumption.
-Qed.
-
-Lemma eq_is_equal : forall a b, eq a b <-> a = b.
-Proof.
-  destruct a as [la ha LEa].
-  destruct b as [lb hb LEb].
-  unfold eq. cbn.
-  split.
-  - intros (lEQ & hEQ).
-    apply itv_eq_bounds; cbn; assumption.
-  - intuition congruence.
 Qed.
 
 Program Definition add (a b : t) : t :=
