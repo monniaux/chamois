@@ -49,8 +49,7 @@ Qed.
 
 Lemma eq_trans: forall x y z, eq x y -> eq y z -> eq x z.
 Proof.
-  intros.
-  rewrite eq2_eqv in *. unfold eq2 in *. intuition congruence.
+  intros. intuition congruence.
 Qed.
 
 Definition beq (a b : t) :=
@@ -348,6 +347,52 @@ Module Modulus_Interval(Int_Type : MODULUS_TYPE).
                      mod_lo : (0 <=? mod_itv.(Interval.itv_lo) = true);
                      mod_hi : (mod_itv.(Interval.itv_hi) <? modulus) = true }.
   Definition t := mod_interval.
+
+  Definition eq := @eq t.
+
+  Lemma eq_refl : forall x, eq x x.
+  Proof.
+    apply @eq_refl.
+  Qed.
+
+  Lemma eq_sym: forall x y, eq x y -> eq y x.
+  Proof.
+    unfold eq. intuition auto.
+  Qed.
+
+  Definition eq2 a b := a.(mod_itv) = b.(mod_itv).
+
+  Lemma itv_eq_bounds :
+    forall a b,
+      a.(mod_itv) = b.(mod_itv) ->
+      a = b.
+  Proof.
+    destruct a. destruct b. cbn in *.
+    intro. subst. f_equal.
+    all: apply Eqdep_dec.UIP_dec; decide equality.
+  Qed.
+  
+  Lemma eq2_eqv: forall a b, eq a b <-> eq2 a b.
+  Proof.
+    unfold eq, eq2. intros. split.
+    intuition congruence.
+    intro.
+    apply itv_eq_bounds; assumption.
+  Qed.
+
+  Lemma eq_trans: forall x y z, eq x y -> eq y z -> eq x z.
+  Proof.
+    intuition congruence.
+  Qed.
+  
+  Definition beq (a b : t) := Interval.beq a.(mod_itv) b.(mod_itv).
+
+  Lemma beq_correct: forall x y, beq x y = true -> eq x y.
+  Proof.
+    intros. rewrite eq2_eqv.
+    unfold beq, eq2 in *.
+    apply Interval.beq_correct. assumption.
+  Qed.
 
   Program Definition lub (a b : t) :=
     mkmod_interval (Interval.lub a.(mod_itv) b.(mod_itv)) _ _.
