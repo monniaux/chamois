@@ -426,6 +426,20 @@ Module Modulus_Interval(Int_Type : MODULUS_TYPE).
     apply Interval.beq_correct. assumption.
   Qed.
 
+  Lemma beq_correct2: forall x y, beq x y = false -> x <> y.
+  Proof.
+    intros.
+    destruct x. destruct y.
+    unfold beq in *. cbn in *.
+    apply Interval.beq_correct2 in H.
+    congruence.
+  Qed.
+
+  Lemma eq_dec: forall (a b : t), {a=b} + {a<>b}.
+  Proof.
+    exact (eq_dec t beq beq_correct beq_correct2).
+  Qed.
+
   Program Definition lub (a b : t) :=
     mkmod_interval (Interval.lub a.(mod_itv) b.(mod_itv)) _ _.
   Solve Obligations with (destruct a; destruct b; cbn; lia).
