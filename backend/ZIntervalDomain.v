@@ -52,7 +52,7 @@ Qed.
 
 Lemma eq_sym: forall x y, eq x y -> eq y x.
 Proof.
-  unfold eq. intuition auto.
+  apply (@eq_sym t).
 Qed.
 
 Definition eq2 a b := a.(itv_lo) = b.(itv_lo) /\ a.(itv_hi) = b.(itv_hi).
@@ -67,7 +67,7 @@ Qed.
 
 Lemma eq_trans: forall x y z, eq x y -> eq y z -> eq x z.
 Proof.
-  intros. intuition congruence.
+  exact (@eq_trans t).
 Qed.
 
 Definition beq (a b : t) :=
@@ -389,7 +389,12 @@ Module Modulus_Interval(Int_Type : MODULUS_TYPE).
 
   Lemma eq_sym: forall x y, eq x y -> eq y x.
   Proof.
-    unfold eq. intuition auto.
+    apply @eq_sym.
+  Qed.
+
+  Lemma eq_trans: forall x y z, eq x y -> eq y z -> eq x z.
+  Proof.
+    apply @eq_trans.
   Qed.
 
   Definition eq2 a b := a.(mod_itv) = b.(mod_itv).
@@ -410,11 +415,6 @@ Module Modulus_Interval(Int_Type : MODULUS_TYPE).
     intuition congruence.
     intro.
     apply itv_eq_bounds; assumption.
-  Qed.
-
-  Lemma eq_trans: forall x y z, eq x y -> eq y z -> eq x z.
-  Proof.
-    intuition congruence.
   Qed.
   
   Definition beq (a b : t) := Interval.beq a.(mod_itv) b.(mod_itv).
@@ -439,6 +439,8 @@ Module Modulus_Interval(Int_Type : MODULUS_TYPE).
   Proof.
     exact (eq_dec t beq beq_correct beq_correct2).
   Qed.
+
+  Definition ge (a b : t) := Interval.ge a.(mod_itv) b.(mod_itv).
 
   Program Definition lub (a b : t) :=
     mkmod_interval (Interval.lub a.(mod_itv) b.(mod_itv)) _ _.
@@ -634,32 +636,32 @@ Proof.
   apply Int_Modulus_Interval.zmatch_mul; assumption.
 Qed.
 
-(*
-Module AVal <: SEMILATTICE_WITH_TOP.
+Inductive ige : ival -> ival -> Prop :=
+| Ige_int : forall i1 i2,
+    Int_Modulus_Interval.ge i1 i2 -> ige (Iint i1) (Iint i2)
+| Ige_long : forall i1 i2,
+    Int64_Modulus_Interval.ge i1 i2 -> ige (Ilong i1) (Ilong i2)
+| Ige_top : forall x, ige Itop x.
+
+Module AVal (* <: SEMILATTICE_WITH_TOP *).
 
   Definition t := ival.
   Definition eq (x y: t) := (x = y).
   Definition eq_refl: forall x, eq x x := (@eq_refl t).
   Definition eq_sym: forall x y, eq x y -> eq y x := (@eq_sym t).
   Definition eq_trans: forall x y z, eq x y -> eq y z -> eq x z := (@eq_trans t).
-  Definition beq (x y: t) : bool := proj_sumbool (eq_aval x y).
+  Definition eq_dec (x y : t) : {x=y} + {x<>y}.
+  Proof.
+    generalize Int_Modulus_Interval.eq_dec.
+    generalize Int64_Modulus_Interval.eq_dec.
+    decide equality.
+  Qed.
+    
+  Definition beq (x y: t) : bool := if eq_dec x y then true else false.
   Lemma beq_correct: forall x y, beq x y = true -> eq x y.
-  Proof. unfold beq; intros. InvBooleans. auto. Qed.
-  Definition ge := vge.
-  Lemma ge_refl: forall x y, eq x y -> ge x y.
-  Proof. unfold eq, ge; intros. subst y. apply vge_refl. Qed.
-  Lemma ge_trans: forall x y z, ge x y -> ge y z -> ge x z.
-  Proof. unfold ge; intros. eapply vge_trans; eauto. Qed.
-  Definition bot : t := Vbot.
-  Lemma ge_bot: forall x, ge x bot.
-  Proof. intros. constructor. Qed.
-  Definition top : t := Vtop.
-  Lemma ge_top: forall x, ge top x.
-  Proof. intros. apply vge_top. Qed.
-  Definition lub := vlub.
-  Lemma ge_lub_left: forall x y, ge (lub x y) x.
-  Proof vge_lub_l.
-  Lemma ge_lub_right: forall x y, ge (lub x y) y.
-  Proof vge_lub_r.
+  Proof.
+    unfold beq, eq.
+    intros.
+    destruct eq_dec; congruence.
+  Qed.
 End AVal.
-*)
