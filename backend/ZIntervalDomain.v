@@ -1,6 +1,24 @@
 Require Import Coqlib Values Zbits Integers Lattice.
 Require Eqdep_dec.
 
+Section Decidable.
+
+  Variable T: Type.
+  Variable beq : T -> T -> bool.
+  Variable beq_correct: forall x y, beq x y = true -> x = y.
+  Variable beq_correct2: forall x y, beq x y = false -> x <> y.
+
+  Definition eq_dec: forall (x y : T), {x=y} + {x<>y}.
+  Proof.
+    intros.
+    pose proof (beq_correct x y).
+    pose proof (beq_correct2 x y).
+    destruct (beq x y).
+    - left. auto.
+    - right. auto.
+  Qed.
+End Decidable.
+
 Module Interval <: SEMILATTICE_WITHOUT_BOTTOM.
 
 Record interval :=
@@ -60,6 +78,20 @@ Proof.
   intros. rewrite eq2_eqv.
   unfold beq, eq2 in *.
   intuition lia.
+Qed.
+
+Lemma beq_correct2: forall x y, beq x y = false -> x <> y.
+Proof.
+  intros.
+  destruct x. destruct y.
+  unfold beq in *. cbn in *.
+  intro Z. inv Z.
+  lia.
+Qed.
+
+Lemma eq_dec: forall (a b : t), {a=b} + {a<>b}.
+Proof.
+  exact (eq_dec t beq beq_correct beq_correct2).
 Qed.
 
 Definition ge (a b : t) :=
