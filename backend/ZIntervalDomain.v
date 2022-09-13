@@ -1,4 +1,5 @@
 Require Import Coqlib Values Zbits Integers Lattice.
+Require Import RTL Registers Maps.
 Require Eqdep_dec.
 
 Section Decidable.
@@ -163,7 +164,7 @@ Proof.
     + apply Z.le_ge. apply ZZ. lia.
 Qed.
 
-Lemma ge_zmatch:
+Lemma zmatch_ge:
   forall a b z, ge a b -> zmatch z b -> zmatch z a.
 Proof.
   intros. rewrite ge_sem_eqv in H.
@@ -580,6 +581,13 @@ Module Modulus_Interval(Int_Type : MODULUS_TYPE).
     intros. unfold zmatch, intconst. cbn.
     apply Interval.zmatch_intconst.
   Qed.
+  
+  Lemma zmatch_ge:
+    forall a b z, ge a b -> zmatch z b -> zmatch z a.
+  Proof.
+    unfold ge. intros.
+    eapply Interval.zmatch_ge; eassumption.
+  Qed.
 End Modulus_Interval.
 
 Module Int_Modulus_Interval := Modulus_Interval(Int).
@@ -719,6 +727,14 @@ Proof.
   - apply Int64_Modulus_Interval.ge_refl. constructor.
 Qed.
 
+Lemma vmatch_ge:
+  forall v x y, ige x y -> vmatch v y -> vmatch v x.
+Proof.
+  intros. inv H; inv H0; try constructor.
+  - eapply Int_Modulus_Interval.zmatch_ge; eassumption.
+  - eapply Int64_Modulus_Interval.zmatch_ge; eassumption.  
+Qed.
+
 Module AVal <: SEMILATTICE_WITH_TOP.
 
   Definition t := ival.
@@ -768,3 +784,27 @@ Module AVal <: SEMILATTICE_WITH_TOP.
     intro. constructor.
   Qed.
 End AVal.
+
+Module AE := LPMap(AVal).
+
+Definition aenv := AE.t.
+
+Definition ematch (e: regset) (ae: aenv) : Prop :=
+  forall r, vmatch e#r (AE.get r ae).
+
+Lemma ematch_ge:
+  forall e ae1 ae2,
+  ematch e ae1 -> AE.ge ae2 ae1 -> ematch e ae2.
+Proof.
+  intros; red; intros. apply vmatch_ge with (AE.get r ae1); auto. apply H0.
+Qed.
+
+Lemma ematch_update:
+  forall e ae v av r,
+  ematch e ae -> vmatch v av -> ematch (e#r <- v) (AE.set r av ae).
+Proof.
+  intros; red; intros. rewrite AE.gsspec. rewrite PMap.gsspec.
+  destruct (peq r0 r); auto.
+  red; intros. specialize (H xH). subst ae. simpl in H. inv H.
+  unfold AVal.eq; red; intros. subst av. inv H0.
+Qed.
