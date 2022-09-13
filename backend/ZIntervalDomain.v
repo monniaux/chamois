@@ -734,6 +734,14 @@ Proof.
   - apply Int64_Modulus_Interval.ge_refl. constructor.
 Qed.
 
+Lemma ilub_least:
+  forall r p q, ige r p -> ige r q -> ige r (ilub p q).
+Proof.
+  intros. inv H; inv H0; constructor;
+            auto using Int_Modulus_Interval.lub_least,
+            Int64_Modulus_Interval.lub_least.
+Qed.
+
 Lemma vmatch_ge:
   forall v x y, ige x y -> vmatch v y -> vmatch v x.
 Proof.
