@@ -478,6 +478,13 @@ Module Modulus_Interval(Int_Type : MODULUS_TYPE).
     apply Interval.ge_lub_right.
   Qed.
 
+  Lemma lub_least:
+    forall r p q, ge r p -> ge r q -> ge r (lub p q).
+  Proof.
+    unfold ge, lub. cbn. intros.
+    apply Interval.lub_least; assumption.
+  Qed.
+
   Program Definition full_range : t :=
     mkmod_interval (Interval.mkinterval 0 (modulus - 1) _) _ _.
   Next Obligation.
