@@ -343,8 +343,8 @@ Module Modulus_Interval(Int_Type : MODULUS_TYPE).
   
   Record mod_interval :=
     mkmod_interval { mod_itv : Interval.t ;
-                     mod_lo : 0 <= mod_itv.(Interval.itv_lo);
-                     mod_hi : mod_itv.(Interval.itv_hi) < modulus }.
+                     mod_lo : (0 <=? mod_itv.(Interval.itv_lo) = true);
+                     mod_hi : (mod_itv.(Interval.itv_hi) <? modulus) = true }.
   Definition t := mod_interval.
 
   Program Definition lub (a b : t) :=
@@ -378,10 +378,8 @@ Module Modulus_Interval(Int_Type : MODULUS_TYPE).
          then full_range
          else mkmod_interval a _ _
     else full_range.
-  Next Obligation.
-    lia.
-  Qed.
-
+  Solve Obligations with lia.
+     
   Definition add (a b : t) :=
     force (Interval.add a.(mod_itv) b.(mod_itv)).
 
@@ -542,3 +540,33 @@ Proof.
   unfold Int.mul. rewrite Int.unsigned_repr_eq.
   apply Int_Modulus_Interval.zmatch_mul; assumption.
 Qed.
+
+(*
+Module AVal <: SEMILATTICE_WITH_TOP.
+
+  Definition t := ival.
+  Definition eq (x y: t) := (x = y).
+  Definition eq_refl: forall x, eq x x := (@eq_refl t).
+  Definition eq_sym: forall x y, eq x y -> eq y x := (@eq_sym t).
+  Definition eq_trans: forall x y z, eq x y -> eq y z -> eq x z := (@eq_trans t).
+  Definition beq (x y: t) : bool := proj_sumbool (eq_aval x y).
+  Lemma beq_correct: forall x y, beq x y = true -> eq x y.
+  Proof. unfold beq; intros. InvBooleans. auto. Qed.
+  Definition ge := vge.
+  Lemma ge_refl: forall x y, eq x y -> ge x y.
+  Proof. unfold eq, ge; intros. subst y. apply vge_refl. Qed.
+  Lemma ge_trans: forall x y z, ge x y -> ge y z -> ge x z.
+  Proof. unfold ge; intros. eapply vge_trans; eauto. Qed.
+  Definition bot : t := Vbot.
+  Lemma ge_bot: forall x, ge x bot.
+  Proof. intros. constructor. Qed.
+  Definition top : t := Vtop.
+  Lemma ge_top: forall x, ge top x.
+  Proof. intros. apply vge_top. Qed.
+  Definition lub := vlub.
+  Lemma ge_lub_left: forall x y, ge (lub x y) x.
+  Proof vge_lub_l.
+  Lemma ge_lub_right: forall x y, ge (lub x y) y.
+  Proof vge_lub_r.
+End AVal.
+*)
