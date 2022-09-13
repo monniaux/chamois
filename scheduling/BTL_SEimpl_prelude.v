@@ -466,6 +466,18 @@ Qed.
 Global Opaque hSload.
 Hint Resolve hSload_correct: wlp.
 
+Definition hSinit (_:unit): ?? smem :=
+  hC_smem HCF {| hdata := Sinit unknown_hid; hcodes := nil |}.
+
+Lemma hSinit_correct:
+  WHEN hSinit () ~> sm THEN forall ctx,
+  smem_equiv ctx sm (Sinit unknown_hid).
+Proof.
+  unfold hSinit. wlp_simplify.
+Qed.
+Global Opaque hSinit.
+Hint Resolve hSinit_correct: wlp.
+
 Definition hSstore (sm: smem) (chunk: memory_chunk)
   (addr: addressing) (lsv: list_sval) (srce: sval): ?? smem :=
   DO sv <~ hSstore_hcodes sm chunk addr lsv srce;;
@@ -495,11 +507,17 @@ Fixpoint fsval_proj sv: ?? sval :=
       else RET sv (* already hash-consed *)
   | Sop op hl hc => 
       DO b <~ phys_eq hc unknown_hid;;
-      if b then (* was not yet really hash-consed *) 
+      if b then (* was not yet really hash-consed *)
         DO hl' <~ fsval_list_proj hl;;
         hSop op hl'
       else RET sv (* already hash-consed *)
-  | Sload hm t chk addr hl _ => RET sv (* TODO *)
+  | Sload hm t chk addr hl hc =>
+      DO b <~ phys_eq hc unknown_hid;;
+      if b then (* was not yet really hash-consed *)
+        DO hm' <~ fsmem_proj hm;;
+        DO hl' <~ fsval_list_proj hl;;
+        hSload hm' t chk addr hl'
+      else RET sv (* already hash-consed *)
   end
 with fsval_list_proj sl: ?? list_sval :=
   match sl with
@@ -514,20 +532,48 @@ with fsval_list_proj sl: ?? list_sval :=
         DO hl' <~ fsval_list_proj hl;;
         hScons sv' hl' 
       else RET sl (* already hash-consed *)
+  end
+with fsmem_proj sm: ??smem :=
+  match sm with
+  | Sinit hc =>
+      DO b <~ phys_eq hc unknown_hid;;
+      if b then hSinit() (* was not yet really hash-consed *)
+      else RET sm (* already hash-consed *)
+  | Sstore sm1 chk addr hl hv hc =>
+      DO b <~ phys_eq hc unknown_hid;;
+      if b then (* was not yet really hash-consed *)
+        DO sm1' <~ fsmem_proj sm1;;
+        DO hl'  <~ fsval_list_proj hl;;
+        DO hv'  <~ fsval_proj hv;;
+        hSstore sm1' chk addr hl' hv'
+      else RET sm (* already hash-consed *)
   end.
 
 Lemma fsval_proj_correct sv:
   WHEN fsval_proj sv ~> sv' THEN forall ctx,
   sval_equiv ctx sv sv'.
 Proof.
- induction sv using sval_mut 
- with (P0 := fun lsv => 
-       WHEN fsval_list_proj lsv ~> lsv' THEN forall ctx,
-         eval_list_sval ctx lsv = eval_list_sval ctx lsv')
-       (P1 := fun sm => True); try (wlp_simplify; tauto).
- - wlp_xsimplify ltac:(intuition eauto with wlp_raw wlp).
-   rewrite H, H0; auto.
- - wlp_simplify; erewrite H0, H1; eauto.
+  induction sv using sval_mut
+  with (P0 := fun lsv =>
+        WHEN fsval_list_proj lsv ~> lsv' THEN forall ctx,
+          eval_list_sval ctx lsv = eval_list_sval ctx lsv')
+        (P1 := fun sm =>
+        WHEN fsmem_proj sm ~> sm' THEN forall ctx,
+           smem_equiv ctx sm sm');
+     try (wlp_simplify; tauto).
+  - (* Sop *)
+    wlp_xsimplify ltac:(intuition eauto with wlp_raw wlp).
+    rewrite H, H0; auto.
+  - (* Sload *)
+    wlp_xsimplify ltac:(intuition eauto).
+    rewrite H, H0.
+    exploit hSload_correct; eauto.
+  - (* Scons *)
+    wlp_simplify; erewrite H0, H1; eauto.
+  - (* Sstore *)
+    wlp_xsimplify ltac:(intuition eauto).
+    rewrite H, H0, H1.
+    exploit hSstore_correct; eauto.
 Qed.
 Global Opaque fsval_proj.
 Hint Resolve fsval_proj_correct: wlp.
@@ -541,6 +587,16 @@ Proof.
 Qed.
 Global Opaque fsval_list_proj.
 Hint Resolve fsval_list_proj_correct: wlp.
+
+Lemma fsmem_proj_correct sm:
+  WHEN fsmem_proj sm ~> sm' THEN forall ctx,
+  smem_equiv ctx sm sm'.
+Proof.
+  induction sm; wlp_simplify.
+  erewrite H0, H1, H2; eauto.
+Qed.
+Global Opaque fsmem_proj.
+Hint Resolve fsmem_proj_correct: wlp.
 
 (** ** Access of registers *)
 
