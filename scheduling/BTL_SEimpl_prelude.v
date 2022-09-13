@@ -2,6 +2,7 @@ Require Import Coqlib AST Registers Maps.
 Require Import Op OptionMonad.
 Require Import BTL_SEtheory BTL_SEsimuref.
 Require Import BTL_SEsimplify BTL_SEsimplifyproof.
+Require Import BTL_SEsimplifyMem.
 Import Notations.
 Import HConsing.
 Import SvalNotations.
@@ -857,7 +858,10 @@ Definition simplify (rsv: root_op) (lsv: list sval) (lhsv: list_sval) (sm: smem)
         end
       end
   | Rload _ chunk addr => 
-       hSload sm NOTRAP chunk addr lhsv
+      match rewrite_load RRULES sm chunk addr lhsv with
+      | Some fsv => fsval_proj fsv
+      | None => hSload sm NOTRAP chunk addr lhsv
+      end
   end.
 
 Lemma simplify_input_correct ctx (rsv: root_op) lr hrs hrs_old sis si sv
@@ -890,13 +894,18 @@ Proof.
     erewrite H; eauto; simpl.
     exploit hrs_lir_get_input_correct; eauto.
   - (* Rload *)
-    destruct trap; wlp_simplify; intros.
-    + revert SEVAL; simpl. repeat autodestruct.
-      erewrite H; eauto. intros; erewrite hrs_lir_get_input_correct; eauto.
-      simplify_option.
-    + erewrite H; eauto.
-      * erewrite hrs_lir_get_input_correct; eauto.
-      * rewrite MEM_EQ; auto.
+    intros (lsv & hlsv) Hlir_get sv' Hsv'.
+    cut (sval_equiv ctx sv' (fSload (ris_smem hrs) NOTRAP chunk addr hlsv)).
+    + intros -> MEM_EQ1.
+      specialize (MEM_EQ ROK_OLD). rewrite <- MEM_EQ1 in MEM_EQ. clear MEM_EQ1.
+      eapply hrs_lir_get_input_correct with (ctx := ctx) in Hlir_get.
+        apply Hlir_get in EQ. 2:solve [eauto]. simpl in EQ.
+      destruct trap; simpl; repeat autodestruct; rewrite EQ.
+    + unfold simplify in Hsv'. destruct (rewrite_load _ _ _ _ _) as [rew|] eqn:REW_EQ in Hsv'.
+      * etransitivity.
+        -- apply fsval_proj_correct in Hsv'. symmetry. apply Hsv'.
+        -- eapply rewrite_load_correct. eassumption.
+      * exploit hSload_correct; eauto.
 Qed.
 
 Lemma simplify_correct ctx (rsv: root_op) lir hrs hrs_old sis si sv
@@ -930,13 +939,18 @@ Proof.
     erewrite H; eauto; simpl.
     exploit hrs_lir_get_correct; eauto.
   - (* Rload *)
-    destruct trap; wlp_simplify; intros.
-    + revert SEVAL; simpl. repeat autodestruct.
-      erewrite H; eauto. intros; erewrite hrs_lir_get_correct; eauto.
-      simplify_option.
-    + erewrite H; eauto.
-      * erewrite hrs_lir_get_correct; eauto.
-      * rewrite MEM_EQ; auto.
+    intros (lsv & hlsv) Hlir_get sv' Hsv' MEM_EQ1 IsSome REG_SUBST. revert IsSome.
+    cut (sval_equiv ctx sv' (fSload (ris_smem hrs) NOTRAP chunk addr hlsv)). (* TODO? factorize *)
+    + intros ->.
+      specialize (MEM_EQ ROK_OLD). rewrite <- MEM_EQ1 in MEM_EQ. clear MEM_EQ1.
+      eapply hrs_lir_get_correct with (ctx := ctx) in Hlir_get.
+        apply Hlir_get in EQ. 2,3:solve [eauto]. simpl in EQ.
+      destruct trap; simpl; repeat autodestruct; rewrite EQ.
+    + unfold simplify in Hsv'. destruct (rewrite_load _ _ _ _ _) as [rew|] eqn:REW_EQ in Hsv'.
+      * etransitivity.
+        -- apply fsval_proj_correct in Hsv'. symmetry. apply Hsv'.
+        -- eapply rewrite_load_correct. eassumption.
+      * exploit hSload_correct; eauto.
 Qed.
 Local Hint Resolve simplify_input_correct: wlp.
 Global Opaque simplify.

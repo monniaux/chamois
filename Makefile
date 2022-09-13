@@ -166,7 +166,8 @@ BTL= \
   BTLpasses.v BTL_BlockSimulation.v BTL_BlockSimulationproof.v\
 	BTL_Invariants.v BTL_SEtheory.v BTL_SEsimuref.v BTL_SEsimurefproof.v\
 	BTL_SEimpl_prelude.v BTL_SEimpl_SI.v BTL_SEimpl_SE.v BTL_SEimpl_check.v \
-	BTL_ValueAnalysis.v
+	BTL_ValueAnalysis.v\
+	BTL_SEsimplifyMem.v
 
 # C front-end modules (in cfrontend/)
 

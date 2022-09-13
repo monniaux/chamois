@@ -640,7 +640,7 @@ Definition rewrite_ops (RRULES: rrules_set) (op: operation) (lsv: list sval):
   match RRULES with
   | RRexpansions => target_op_expanse op lsv (* TODO future work Add something to control branches expansions? *)
   | RRstrength => op_strength_reduction op lsv
-  | RRnone => None
+  | RRschedule | RRnone => None
   end.
 
 Local Open Scope option_monad_scope.
