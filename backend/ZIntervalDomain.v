@@ -442,6 +442,25 @@ Module Modulus_Interval(Int_Type : MODULUS_TYPE).
 
   Definition ge (a b : t) := Interval.ge a.(mod_itv) b.(mod_itv).
 
+  Lemma ge_refl: forall x y, eq x y -> ge x y.
+  Proof.
+    unfold eq, ge. intros. subst.
+    apply Interval.ge_refl. constructor.
+  Qed.
+
+  Lemma ge_trans: forall x y z, ge x y -> ge y z -> ge x z.
+  Proof.
+    unfold ge. intros.
+    eapply Interval.ge_trans; eassumption.
+  Qed.
+
+  Lemma ge_antisym : forall x y, ge x y -> ge y x -> eq x y.
+  Proof.
+    unfold ge, eq. intros.
+    rewrite eq2_eqv.
+    apply Interval.ge_antisym; assumption.
+  Qed.
+
   Program Definition lub (a b : t) :=
     mkmod_interval (Interval.lub a.(mod_itv) b.(mod_itv)) _ _.
   Solve Obligations with (destruct a; destruct b; cbn; lia).
@@ -641,7 +660,24 @@ Inductive ige : ival -> ival -> Prop :=
     Int_Modulus_Interval.ge i1 i2 -> ige (Iint i1) (Iint i2)
 | Ige_long : forall i1 i2,
     Int64_Modulus_Interval.ge i1 i2 -> ige (Ilong i1) (Ilong i2)
-| Ige_top : forall x, ige Itop x.
+| Ige_top : forall x, ige Itop x
+| Ige_bot : forall x, ige x Ibot.
+
+Lemma ige_refl: forall x, ige x x.
+Proof.
+  destruct x.
+  - constructor.
+  - constructor. apply Int_Modulus_Interval.ge_refl. constructor.
+  - constructor. apply Int64_Modulus_Interval.ge_refl. constructor.
+  - constructor.
+Qed.
+
+Lemma ige_trans: forall x y z, ige x y -> ige y z -> ige x z.
+Proof.
+  intros. inv H; inv H0; constructor.
+  - eapply Int_Modulus_Interval.ge_trans; eassumption.
+  - eapply Int64_Modulus_Interval.ge_trans; eassumption.
+Qed.
 
 Module AVal (* <: SEMILATTICE_WITH_TOP *).
 
@@ -664,4 +700,13 @@ Module AVal (* <: SEMILATTICE_WITH_TOP *).
     intros.
     destruct eq_dec; congruence.
   Qed.
+
+  Definition ge := ige.
+  Lemma ge_refl : forall x y : t, eq x y -> ge x y.
+  Proof.
+    unfold eq, ge.
+    intros. subst. apply ige_refl.
+  Qed.
+  
+  Definition ge_trans := ige_trans.
 End AVal.
