@@ -867,17 +867,18 @@ let insert_node inst offset_target ib =
   let offset = ref 0 in
   let rec insert_node_rec ib =
     offset := !offset + 1;
-    llog 2 "insert_node_tf: new offset is %d, offset_target is %d and inst is "
+    llog 2 "insert_node: new offset is %d, offset_target is %d and inst is "
       !offset offset_target;
     if log_lvl >= 2 then print_btl_inst stderr ib;
     llog 2 "\n";
     if !offset = offset_target then Bseq (inst, ib)
-    else
+    else if !offset < offset_target then
       match ib with
       | Bseq (ib1, ib2) ->
           let ib1' = insert_node_rec ib1 and ib2' = insert_node_rec ib2 in
           Bseq (ib1', ib2')
       | _ -> ib
+    else ib
   in
   insert_node_rec ib
 
@@ -888,24 +889,38 @@ let replace_original_occurence offset_target ckey vaux ib =
   let match_lvl = ref len in
   let rec replace_original_occurence_rec ib =
     offset := !offset + 1;
-    let ok_replace = !offset = offset_target in
-    match ib with
-    | Bop (op, args, dst, _) ->
-        if match_op_ckey !match_lvl op args ckey then
-          match_lvl := !match_lvl - 1;
-        if !match_lvl = 0 && dst != vaux && ok_replace then (
-          match_lvl := len;
-          Bop (Omove, [ vaux ], dst, def_iinfo ()))
-        else ib
-    | Bload (trap, chk, addr, args, dst, _) ->
-        if match_load_ckey trap chk addr args ckey && dst != vaux && ok_replace
-        then Bop (Omove, [ vaux ], dst, def_iinfo ())
-        else ib
-    | Bseq (ib1, ib2) ->
-        let ib1' = replace_original_occurence_rec ib1
-        and ib2' = replace_original_occurence_rec ib2 in
-        Bseq (ib1', ib2')
-    | _ -> ib
+    llog 2
+      "replace_original_occurence: new offset is %d, offset_target is %d and \
+       inst is "
+      !offset offset_target;
+    if log_lvl >= 2 then print_btl_inst stderr ib;
+    llog 2 "\n";
+    if !offset <= offset_target then
+      let ok_replace = !offset = offset_target in
+      match ib with
+      | Bop (op, args, dst, _) ->
+          if match_op_ckey !match_lvl op args ckey then
+            match_lvl := !match_lvl - 1;
+          let ok_match =
+            if !match_lvl = 0 then (
+              match_lvl := len;
+              true)
+            else false
+          in
+          if ok_match && dst != vaux && ok_replace then
+            Bop (Omove, [ vaux ], dst, def_iinfo ())
+          else ib
+      | Bload (trap, chk, addr, args, dst, _) ->
+          if
+            match_load_ckey trap chk addr args ckey && dst != vaux && ok_replace
+          then Bop (Omove, [ vaux ], dst, def_iinfo ())
+          else ib
+      | Bseq (ib1, ib2) ->
+          let ib1' = replace_original_occurence_rec ib1
+          and ib2' = replace_original_occurence_rec ib2 in
+          Bseq (ib1', ib2')
+      | _ -> ib
+    else ib
   in
   replace_original_occurence_rec ib
 
@@ -1248,8 +1263,8 @@ let lazy_code_oracle btl entry =
     llog 2 "trans code (lazy_optim + simple dce)\n";
     print_btl_code stderr btl_dce;
     print_gluemap gm_full);
-  (*debug_flag := false;*)
 
+  (*debug_flag := false;*)
   stat_lct_exec_time := Unix.gettimeofday () -. !tstart;
   if save_stats then write_stats ();
   if log_lvl >= 1 then
