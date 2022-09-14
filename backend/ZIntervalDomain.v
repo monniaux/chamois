@@ -151,6 +151,20 @@ Qed.
 Definition zmatch z itv :=
   itv.(itv_lo) <= z <= itv.(itv_hi).
 
+Lemma zmatch_lub_left :
+  forall z a b (MATCH : zmatch z a), (zmatch z (lub a b)).
+Proof.
+  destruct a, b.
+  unfold zmatch, lub; cbn. lia.
+Qed.
+
+Lemma zmatch_lub_right :
+  forall z a b (MATCH : zmatch z b), (zmatch z (lub a b)).
+Proof.
+  destruct a, b.
+  unfold zmatch, lub; cbn. lia.
+Qed.
+
 Definition ge_sem a b :=
   forall z, (zmatch z b) -> (zmatch z a).
 
@@ -563,6 +577,20 @@ Module Modulus_Interval(Int_Type : MODULUS_TYPE).
   Qed.
 
   Definition zmatch z a := Interval.zmatch z a.(mod_itv).
+  
+  Lemma zmatch_lub_left :
+    forall z a b (MATCH : zmatch z a), (zmatch z (lub a b)).
+  Proof.
+    destruct a, b. unfold zmatch, lub. cbn. intros.
+    apply Interval.zmatch_lub_left; assumption.
+  Qed.
+  
+  Lemma zmatch_lub_right :
+    forall z a b (MATCH : zmatch z b), (zmatch z (lub a b)).
+  Proof.
+    destruct a, b. unfold zmatch, lub. cbn. intros.
+    apply Interval.zmatch_lub_right; assumption.
+  Qed.
 
   Lemma zmatch_full_range :
     forall z (RANGE : 0 <= z < modulus), zmatch z full_range.
@@ -1188,8 +1216,8 @@ Definition filter_cmpu (cmp : comparison)
           match (Int_Modulus_Interval.filter_less i0 i1),
                 (Int_Modulus_Interval.filter_less i1 i0) with
           | Some(i0', i1'), None => ((Iint i0'), (Iint i1'))
-          | None, Some(i0', i1') => ((Iint i0'), (Iint i1'))
-          | Some(i0', i1'), Some(i0'', i1'') =>
+          | None, Some(i1', i0') => ((Iint i0'), (Iint i1'))
+          | Some(i0', i1'), Some(i1'', i0'') =>
               ((Iint (Int_Modulus_Interval.lub i0' i0'')),
                (Iint (Int_Modulus_Interval.lub i1' i1'')))
           | None, None => (Ibot, Ibot)
@@ -1209,33 +1237,54 @@ Lemma filter_cmpu_sound:
 Proof.
   intros. inv MATCH0; inv MATCH1; cbn in *; try discriminate.
   all: try (split; constructor; auto; fail).
-  - destruct cmp; inv CMP.
-    + rewrite (Int.same_if_eq _ _ H2) in *.
-      destruct (Int_Modulus_Interval.zmatch_glb_nb _ _ _ H H0)
-        as (c & RE & MATCH).
-      rewrite RE. split; constructor; assumption.
-    + admit.
-    + unfold Int.ltu in H2. destruct zlt as [CMP | BAD]. 2: discriminate.
-      destruct (Int_Modulus_Interval.zmatch_filter_less _ _ _ _ H H0 CMP)
-               as (i0' & i1' & RE & MATCH0' & MATCH1').
+  destruct cmp; inv CMP.
+  - rewrite (Int.same_if_eq _ _ H2) in *.
+    destruct (Int_Modulus_Interval.zmatch_glb_nb _ _ _ H H0)
+      as (c & RE & MATCH).
+    rewrite RE. split; constructor; assumption.
+  - unfold Int.eq in H2. destruct zeq as [EQ | NEQ]. discriminate.
+    assert ((Int.unsigned i) < (Int.unsigned i0) \/
+            (Int.unsigned i0) < (Int.unsigned i)) as CMP by lia.
+    destruct CMP as [CMP | CMP].
+    + destruct (Int_Modulus_Interval.zmatch_filter_less _ _ _ _ H H0 CMP)
+        as (i0' & i1' & RE & MATCH0' & MATCH1').
       rewrite RE.
-      split; constructor; assumption.
-    + unfold Int.ltu in H2. destruct zlt as [BAD | CMP]. discriminate.
-      assert (Int.unsigned i <= Int.unsigned i0) as CMP' by lia.
-      destruct (Int_Modulus_Interval.zmatch_filter_less_equal _ _ _ _ H H0 CMP')
-               as (i0' & i1' & RE & MATCH0' & MATCH1').
-      rewrite RE. split; constructor; assumption.
-    + unfold Int.ltu in H2. destruct zlt as [CMP | BAD]. 2: discriminate.
-      destruct (Int_Modulus_Interval.zmatch_filter_less _ _ _ _ H0 H CMP)
-               as (i0' & i1' & RE & MATCH0' & MATCH1').
+      destruct (Int_Modulus_Interval.filter_less itv0 itv).
+      * destruct p.
+        split; constructor;
+          apply Int_Modulus_Interval.zmatch_lub_left; assumption.
+      * split; constructor; assumption.
+    + destruct (Int_Modulus_Interval.zmatch_filter_less _ _ _ _ H0 H CMP)
+        as (i0' & i1' & RE & MATCH0' & MATCH1').
       rewrite RE.
-      split; constructor; assumption.
-    + unfold Int.ltu in H2. destruct zlt as [BAD | CMP]. discriminate.
-      assert (Int.unsigned i0 <= Int.unsigned i) as CMP' by lia.
-      destruct (Int_Modulus_Interval.zmatch_filter_less_equal _ _ _ _ H0 H CMP')
-               as (i0' & i1' & RE & MATCH0' & MATCH1').
-      rewrite RE. split; constructor; assumption.
-Admitted.
+      destruct (Int_Modulus_Interval.filter_less itv itv0).
+      * destruct p.
+        split; constructor;
+          apply Int_Modulus_Interval.zmatch_lub_right; assumption.
+
+      * split; constructor; assumption.
+      
+  - unfold Int.ltu in H2. destruct zlt as [CMP | BAD]. 2: discriminate.
+    destruct (Int_Modulus_Interval.zmatch_filter_less _ _ _ _ H H0 CMP)
+      as (i0' & i1' & RE & MATCH0' & MATCH1').
+    rewrite RE.
+    split; constructor; assumption.
+  - unfold Int.ltu in H2. destruct zlt as [BAD | CMP]. discriminate.
+    assert (Int.unsigned i <= Int.unsigned i0) as CMP' by lia.
+    destruct (Int_Modulus_Interval.zmatch_filter_less_equal _ _ _ _ H H0 CMP')
+      as (i0' & i1' & RE & MATCH0' & MATCH1').
+    rewrite RE. split; constructor; assumption.
+  - unfold Int.ltu in H2. destruct zlt as [CMP | BAD]. 2: discriminate.
+    destruct (Int_Modulus_Interval.zmatch_filter_less _ _ _ _ H0 H CMP)
+      as (i0' & i1' & RE & MATCH0' & MATCH1').
+    rewrite RE.
+    split; constructor; assumption.
+  - unfold Int.ltu in H2. destruct zlt as [BAD | CMP]. discriminate.
+    assert (Int.unsigned i0 <= Int.unsigned i) as CMP' by lia.
+    destruct (Int_Modulus_Interval.zmatch_filter_less_equal _ _ _ _ H0 H CMP')
+      as (i0' & i1' & RE & MATCH0' & MATCH1').
+    rewrite RE. split; constructor; assumption.
+Qed.
       
 Module AVal <: SEMILATTICE_WITH_TOP.
 
