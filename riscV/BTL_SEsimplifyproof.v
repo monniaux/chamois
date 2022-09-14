@@ -1,5 +1,5 @@
 Require Import Integers Floats Op Registers Memory Values.
-Require Import Coqlib OptionMonad.
+Require Import Coqlib OptionMonad Lia.
 Require Import Asmgen Asmgenproof1.
 Require Import BTL_SEtheory BTL_SEsimuref BTL_SEsimplify.
 
@@ -42,6 +42,7 @@ Ltac long_arith :=
   try rewrite Int64.add_commut;
   trivial.
 
+(*
 Lemma match_mul_term_correct sv1 sv2: forall svC svM,
   match_mul_term sv1 sv2 = Some (svC, svM) ->
   exists l svm1 svm2 h1 h2 h3 h4 h5 h6,
@@ -127,6 +128,63 @@ Proof.
     + rewrite (Int64.mul_commut i0 _); reflexivity.
     + rewrite Int64.mul_commut; rewrite (Int64.mul_commut i0 _); reflexivity.
 Qed.
+ *)
+
+Lemma affine_long_add_aux_correct sv1 sv2: forall fsv v1 v2 ctx,
+  affine_long_add_aux sv1 sv2 = Some fsv ->
+  eval_sval ctx sv1 = Some v1 ->
+  eval_sval ctx sv2 = Some v2 ->
+  eval_sval ctx fsv = Some (Val.addl v1 v2).
+Proof.
+  unfold affine_long_add_aux; autodestruct.
+  - (* Sinput x Sinput *)
+    admit.
+Admitted.
+
+Hint Resolve affine_long_add_aux_correct: core.
+
+Local Open Scope hashlist_full.
+
+Inductive affine_long_add_view: forall sv, Type :=
+  | affine_long_add_ok: forall sv1 sv2 h1 h2 h3 h4,
+      affine_long_add_view (Sop Oaddl [ sv1 \ h1 ; sv2 \ h2 ; \ h3 ] h4)
+  | affine_long_add_ko: forall sv, affine_long_add_view sv.
+
+Definition affine_long_add_match sv :=
+  match sv as zz return affine_long_add_view zz with
+  | Sop Oaddl [ sv1 \ h1 ; sv2 \ h2 ; \ h3 ] h4 => affine_long_add_ok sv1 sv2 h1 h2 h3 h4
+  | sv => affine_long_add_ko sv
+  end.
+
+Local Close Scope hashlist_full.
+
+Lemma affine_long_add_position_Zneg: forall sv p,
+  affine_long_add_position sv = Zneg p -> False.
+Proof.
+  intros until p; unfold affine_long_add_position; repeat autodestruct.
+Qed.
+
+Lemma mul_two_add i:
+  Int64.mul (Int64.repr 2) i = Int64.add i i.
+Proof.
+  unfold Int64.mul, Int64.add.
+  rewrite Int64.unsigned_repr. 2: cbn; lia.
+  replace 2 with (Z.succ 1) by auto.
+  rewrite Z.mul_comm, <- Zmult_succ_r_reverse, Z.mul_1_r; reflexivity.
+Qed.
+
+Lemma add_ptrofs_of_int64 i1 i2:
+  Archi.ptr64 = true ->
+  Ptrofs.of_int64 (Int64.add i1 i2) =
+  Ptrofs.add (Ptrofs.of_int64 i1) (Ptrofs.of_int64 i2).
+Proof.
+  unfold Ptrofs.of_int64, Ptrofs.add, Int64.add; intros.
+  rewrite (Ptrofs.agree64_repr H (Int64.unsigned i1)).
+  rewrite (Ptrofs.agree64_repr H (Int64.unsigned i2)).
+  rewrite 2Int64.repr_unsigned.
+  rewrite <- (Ptrofs.agree64_repr H (Int64.unsigned i1 + Int64.unsigned i2)).
+  rewrite Ptrofs.repr_unsigned; reflexivity.
+Qed.
 
 Lemma affine_long_add_correct sv1 sv2: forall fsv v1 v2 ctx,
   affine_long_add sv1 sv2 = Some fsv ->
@@ -134,6 +192,54 @@ Lemma affine_long_add_correct sv1 sv2: forall fsv v1 v2 ctx,
   eval_sval ctx sv2 = Some v2 ->
   eval_sval ctx fsv = Some (Val.addl v1 v2).
 Proof.
+  induction sv1 using sval_ind_affine.
+  - simpl. induction sv2 using sval_ind_affine; eauto.
+    destruct op eqn:EQOP; eauto.
+    repeat (destruct lsv; eauto).
+    autodestruct.
+    + simpl; intros until ctx; autodestruct.
+      intros FIX HI; inv HI; do 2 autodestruct.
+      intros EV1 EV2 H1 H2; inv H1; inv H2.
+      simpl; rewrite EV2. destruct (affine_long_add_match sv0) eqn:EQA;
+      erewrite H; eauto.
+      1,2:
+        f_equal; rewrite <- 2Val.addl_assoc; f_equal;
+        rewrite Val.addl_commut; reflexivity.
+      destruct sv0; eauto.
+      destruct op; eauto.
+      repeat (destruct lsv; eauto).
+    + autodestruct; simpl.
+      * intros until ctx; do 3 autodestruct.
+        intros EV1 EV2 AFF H1 H2 H3; inv H1; inv H2; inv H3.
+        revert EQ0; unfold affine_long_add_position.
+        autodestruct.
+        -- intros; subst; revert AFF; unfold affine_long_add_aux; simpl.
+           inv EQ1; rewrite EQ; intros H1; inv H1; simpl.
+           rewrite EV1. apply Pos.eqb_eq in EQ; subst.
+           simpl in EV2; inv EV2. unfold Val.addl; repeat autodestruct;
+           intros; do 2 f_equal.
+           ++ rewrite mul_two_add, Int64.add_assoc; reflexivity.
+           ++ rewrite mul_two_add, add_ptrofs_of_int64; auto.
+              rewrite Ptrofs.add_assoc; reflexivity.
+        -- destruct op; try congruence.
+           destruct lsv; try congruence.
+           destruct sv1; try congruence;
+           intros H1 HP; inv H1; revert AFF;
+           unfold affine_long_add_aux; simpl; try congruence.
+           do 6 autodestruct; try_simplify_someHyps.
+           inv HP; apply Pos.eqb_eq in EQ; subst.
+Admitted.
+           (*
+           repeat (autodestruct; simpl).
+           destruct op; try congruence. 
+           repeat (destruct lsv0; try congruence).
+           destruct lsv; try congruence.
+           destruct sv; try congruence.
+           repeat autodestruct. intros; try_simplify_someHyps;
+           intros; inv AFF.
+        simpl. destruct (affine_long_add_match sv0) eqn:EQA;
+      erewrite H; eauto.
+
   unfold affine_long_add.
   destruct (affine_long_add_match _ _); try congruence.
   - do 4 autodestruct; intros p1 p2 MM1 MM2; subst.
@@ -217,6 +323,7 @@ Proof.
       rewrite (Int64.mul_commut l3 _), (Int64.mul_commut l4 _); reflexivity.
   - apply affine_long_add_aux_default_correct.
 Qed.
+            *)
 
 Lemma affine_long_mul_correct sv: forall l p v ctx,
   affine_long_mul sv l true = Some p ->
