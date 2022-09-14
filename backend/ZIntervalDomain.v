@@ -1,6 +1,7 @@
 Require Import Coqlib Values Zbits Integers Lattice.
 Require Import RTL Registers Maps.
 Require Eqdep_dec.
+Require Import Program.
 
 Section Decidable.
 
@@ -615,7 +616,8 @@ Module Modulus_Interval(Int_Type : MODULUS_TYPE).
     eapply Interval.zmatch_ge; eassumption.
   Qed.
 
-  Program Definition glb_nb (a b : t) : option t :=
+  (*
+  Program Definition glb_nb2 (a b : t) : option t :=
     match Interval.glb_nb a.(mod_itv) b.(mod_itv) with
     | Some itv => Some (mkmod_interval itv _ _)
     | None => None
@@ -631,7 +633,38 @@ Module Modulus_Interval(Int_Type : MODULUS_TYPE).
     destruct zle. 2: discriminate.
     inv Heq_anonymous. cbn.
     lia.
-  Qed.    
+  Qed.
+  *)
+
+  Program Definition glb_nb (a b : t) : option t :=
+    let lo := Z.max a.(mod_itv).(Interval.itv_lo) b.(mod_itv).(Interval.itv_lo) in
+    let hi := Z.min a.(mod_itv).(Interval.itv_hi) b.(mod_itv).(Interval.itv_hi) in
+    if zle lo hi
+    then Some (mkmod_interval (Interval.mkinterval lo hi _) _ _)
+    else None.
+  Next Obligation.
+    lia.
+  Qed.
+  Next Obligation.
+    destruct a. destruct b. cbn in *. lia.
+  Qed.
+  Next Obligation.
+    destruct a. destruct b. cbn in *. lia.
+  Qed.
+
+  Lemma zmatch_glb_nb:
+    forall x a b
+           (MATCHx : zmatch x a) (MATCHy : zmatch x b),
+    exists c,
+      glb_nb a b = Some c /\ zmatch x c.
+  Proof.
+    unfold zmatch, glb_nb, Interval.zmatch, Interval.glb_nb.
+    destruct a; destruct b.
+    destruct mod_itv0; destruct mod_itv1; cbn in *.
+    destruct zle.
+    - eexists. split. reflexivity. cbn. lia.
+    - intros. exfalso. lia.
+  Qed.
 End Modulus_Interval.
 
 Module Int_Modulus_Interval := Modulus_Interval(Int).
