@@ -722,8 +722,10 @@ Module Modulus_Interval_Bot(Int_Type : MODULUS_TYPE) <: SEMILATTICE.
   Qed.
 End Modulus_Interval_Bot.
 
-Module Int_Modulus_Interval := Modulus_Interval(Int).
-Module Int64_Modulus_Interval := Modulus_Interval(Int64).
+Module Int_Modulus_Interval_Bot := Modulus_Interval_Bot(Int).
+Module Int_Modulus_Interval := Int_Modulus_Interval_Bot.ModInt.
+Module Int64_Modulus_Interval_Bot := Modulus_Interval_Bot(Int64).
+Module Int64_Modulus_Interval := Int64_Modulus_Interval_Bot.ModInt.
 
 Inductive ival :=
   | Itop : ival
@@ -865,6 +867,58 @@ Proof.
   intros. inv H; inv H0; constructor;
             auto using Int_Modulus_Interval.lub_least,
             Int64_Modulus_Interval.lub_least.
+Qed.
+
+Definition iglb x y :=
+  match x, y with
+  | Itop, x | x, Itop => x
+  | (Iint i1), (Iint i2) =>
+      match Int_Modulus_Interval.glb_nb i1 i2 with
+      | Some z => Iint z
+      | None => Ibot
+      end
+  | (Ilong i1), (Ilong i2) =>
+      match Int64_Modulus_Interval.glb_nb i1 i2 with
+      | Some z => Ilong z
+      | None => Ibot
+      end
+  | _, _ => Ibot
+  end.
+
+Lemma ige_glb_left : forall x y,
+    ige x (iglb x y).
+Proof.
+  destruct x, y; cbn; try constructor.
+  - apply Int_Modulus_Interval.ge_refl. constructor.
+  - pose proof (Int_Modulus_Interval_Bot.ge_glb_nb_left t t0).
+    change Int_Modulus_Interval_Bot.ModInt.glb_nb with
+      Int_Modulus_Interval.glb_nb in *.
+    destruct Int_Modulus_Interval.glb_nb; constructor.
+    assumption.
+  - apply Int64_Modulus_Interval.ge_refl. constructor.
+  - pose proof (Int64_Modulus_Interval_Bot.ge_glb_nb_left t t0).
+    change Int64_Modulus_Interval_Bot.ModInt.glb_nb with
+      Int64_Modulus_Interval.glb_nb in *.
+    destruct Int64_Modulus_Interval.glb_nb; constructor.
+    assumption.
+Qed.
+
+Lemma ige_glb_right : forall x y,
+    ige y (iglb x y).
+Proof.
+  destruct x, y; cbn; try constructor.
+  - apply Int_Modulus_Interval.ge_refl. constructor.
+  - apply Int64_Modulus_Interval.ge_refl. constructor.
+  - pose proof (Int_Modulus_Interval_Bot.ge_glb_nb_right t t0).
+    change Int_Modulus_Interval_Bot.ModInt.glb_nb with
+      Int_Modulus_Interval.glb_nb in *.
+    destruct Int_Modulus_Interval.glb_nb; constructor.
+    assumption.
+  - pose proof (Int64_Modulus_Interval_Bot.ge_glb_nb_right t t0).
+    change Int64_Modulus_Interval_Bot.ModInt.glb_nb with
+      Int64_Modulus_Interval.glb_nb in *.
+    destruct Int64_Modulus_Interval.glb_nb; constructor.
+    assumption.
 Qed.
 
 Lemma vmatch_ge:
