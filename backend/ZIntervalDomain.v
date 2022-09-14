@@ -1208,6 +1208,7 @@ Lemma filter_cmpu_sound:
     vmatch x0 a0' /\ vmatch x1 a1'.
 Proof.
   intros. inv MATCH0; inv MATCH1; cbn in *; try discriminate.
+  all: try (split; constructor; auto; fail).
   - destruct cmp; inv CMP.
     + rewrite (Int.same_if_eq _ _ H2) in *.
       destruct (Int_Modulus_Interval.zmatch_glb_nb _ _ _ H H0)
@@ -1234,10 +1235,6 @@ Proof.
       destruct (Int_Modulus_Interval.zmatch_filter_less_equal _ _ _ _ H0 H CMP')
                as (i0' & i1' & RE & MATCH0' & MATCH1').
       rewrite RE. split; constructor; assumption.
-  - admit.
-  - admit.
-  - admit.
-  - admit.
 Admitted.
       
 Module AVal <: SEMILATTICE_WITH_TOP.
