@@ -1177,7 +1177,12 @@ Definition filter_int_comparison (cmp : comparison)
           | Some(i1', i0') => ((Iint i1'), (Iint i0'))
           | None => (Ibot, Ibot)
           end
-      | _ => (a0, a1)
+      | Ceq =>
+          match Int_Modulus_Interval.glb_nb i0 i1 with
+          | Some i' => ((Iint i'), (Iint i'))
+          | None => (Ibot, Ibot)
+          end
+      | Cne => (a0, a1)
       end
   | _, _ => (a0, a1)
   end.
