@@ -921,6 +921,26 @@ Proof.
     assumption.
 Qed.
 
+Lemma iglb_greatest:
+  forall r p q, ige p r -> ige q r -> ige (iglb p q) r.
+Proof.
+  intros. inv H; inv H0; cbn; try constructor; trivial.
+  - pose proof (Int_Modulus_Interval_Bot.glb_greatest (Some i2) (Some i1) (Some i0) H1 H3).
+    unfold Int_Modulus_Interval_Bot.glb in *.
+    change Int_Modulus_Interval_Bot.ModInt.glb_nb
+      with Int_Modulus_Interval.glb_nb in H.
+    destruct Int_Modulus_Interval.glb_nb.
+    + constructor. assumption.
+    + inv H.
+ - pose proof (Int64_Modulus_Interval_Bot.glb_greatest (Some i2) (Some i1) (Some i0) H1 H3).
+    unfold Int64_Modulus_Interval_Bot.glb in *.
+    change Int64_Modulus_Interval_Bot.ModInt.glb_nb
+      with Int64_Modulus_Interval.glb_nb in H.
+    destruct Int64_Modulus_Interval.glb_nb.
+    + constructor. assumption.
+    + inv H.
+Qed.
+
 Lemma vmatch_ge:
   forall v x y, ige x y -> vmatch v y -> vmatch v x.
 Proof.
