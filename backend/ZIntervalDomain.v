@@ -667,6 +667,61 @@ Module Modulus_Interval(Int_Type : MODULUS_TYPE).
   Qed.
 End Modulus_Interval.
 
+
+Module Modulus_Interval_Bot(Int_Type : MODULUS_TYPE) <: SEMILATTICE.
+  Module ModInt := Modulus_Interval(Int_Type).
+  Include ADD_BOTTOM(ModInt).
+
+  Lemma ge_glb_nb_left: forall (a b : ModInt.t),
+      ge (Some a) (ModInt.glb_nb a b).
+  Proof.
+    unfold ModInt.glb_nb, ge.
+    intros.
+    destruct zle. 2: constructor.
+    constructor; cbn; lia.
+  Qed.
+  
+  Lemma ge_glb_nb_right: forall (a b : ModInt.t),
+      ge (Some b) (ModInt.glb_nb a b).
+  Proof.
+    unfold ModInt.glb_nb, ge.
+    intros.
+    destruct zle. 2: constructor.
+    constructor; cbn; lia.
+  Qed.
+
+  Definition glb (a b : t) : t :=
+    match a, b with
+    | None, _ | _, None => None
+    | (Some x), (Some y) => ModInt.glb_nb x y
+    end.
+  
+  Lemma glb_greatest:
+    forall r p q, ge p r -> ge q r -> ge (glb p q) r.
+  Proof.
+    unfold ge. intros until q. intros GE0 GE1.
+    destruct p, q, r; cbn; trivial.
+    { unfold ModInt.glb_nb.
+      destruct t0 as [lo0 hi0 LE0].
+      destruct t1 as [lo1 hi1 LE1].
+      destruct t2 as [lo2 hi2 LE2].
+      inv GE0. inv GE1. cbn in *.
+      destruct zle ; cbn in *.
+      - constructor; cbn; lia.
+      - destruct lo0, lo1, lo2; cbn in *.
+        lia.
+    }
+    destruct ModInt.glb_nb; trivial.
+  Qed.
+
+  Definition eq_dec:
+    forall (x y : t), {x = y} + {x <> y}.
+  Proof.
+    generalize ModInt.eq_dec.
+    decide equality.
+  Qed.
+End Modulus_Interval_Bot.
+
 Module Int_Modulus_Interval := Modulus_Interval(Int).
 Module Int64_Modulus_Interval := Modulus_Interval(Int64).
 
