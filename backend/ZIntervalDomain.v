@@ -335,21 +335,21 @@ Proof.
   - exfalso. lia.
 Qed.
 
-Program Definition less_equal (i0 i1 : t) : option (t*t) :=
+Program Definition filter_less_equal (i0 i1 : t) : option (t*t) :=
   if zle i0.(itv_lo) i1.(itv_hi)
   then Some((mkinterval i0.(itv_lo) (Z.min i0.(itv_hi) i1.(itv_hi)) _),
              (mkinterval (Z.max i0.(itv_lo) i1.(itv_lo)) i1.(itv_hi) _))
   else None.
 Solve Obligations with destruct i0, i1; cbn in *; lia.
 
-Lemma zmatch_less_equal :
+Lemma zmatch_filter_less_equal :
   forall (x y : Z.t) (a b : t)
          (AMATCH : zmatch x a) (BMATCH : zmatch y b)
          (CMP : x <= y),
     exists a', exists b',
-      less_equal a b = Some(a', b') /\ zmatch x a' /\ zmatch y b'.
+      filter_less_equal a b = Some(a', b') /\ zmatch x a' /\ zmatch y b'.
 Proof.
-  unfold zmatch, less_equal.
+  unfold zmatch, filter_less_equal.
   destruct a, b. cbn. intros.
   destruct zle; cbn; cycle 1.
   { exfalso. lia. }
@@ -357,7 +357,7 @@ Proof.
   split; lia.
 Qed.
 
-Program Definition less (i0 i1 : t) : option (t*t) :=
+Program Definition filter_less (i0 i1 : t) : option (t*t) :=
   if zlt i0.(itv_lo) i1.(itv_hi)
   then Some((mkinterval i0.(itv_lo) (Z.min i0.(itv_hi) (i1.(itv_hi)-1)) _),
              (mkinterval (Z.max (i0.(itv_lo)+1) i1.(itv_lo)) i1.(itv_hi) _))
@@ -369,9 +369,9 @@ Lemma zmatch_less :
          (AMATCH : zmatch x a) (BMATCH : zmatch y b)
          (CMP : x < y),
     exists a', exists b',
-      less a b = Some(a', b') /\ zmatch x a' /\ zmatch y b'.
+      filter_less a b = Some(a', b') /\ zmatch x a' /\ zmatch y b'.
 Proof.
-  unfold zmatch, less.
+  unfold zmatch, filter_less.
   destruct a, b. cbn. intros.
   destruct zlt; cbn; cycle 1.
   { exfalso. lia. }
@@ -712,7 +712,7 @@ Module Modulus_Interval(Int_Type : MODULUS_TYPE).
     - intros. exfalso. lia.
   Qed.
 
-Program Definition less_equal (i0 i1 : t) : option (t*t) :=
+Program Definition filter_less_equal (i0 i1 : t) : option (t*t) :=
   if zle i0.(mod_itv).(Interval.itv_lo) i1.(mod_itv).(Interval.itv_hi)
   then Some((mkmod_interval
             (Interval.mkinterval i0.(mod_itv).(Interval.itv_lo)
@@ -730,9 +730,9 @@ Lemma zmatch_less_equal :
          (AMATCH : zmatch x a) (BMATCH : zmatch y b)
          (CMP : x <= y),
     exists a', exists b',
-      less_equal a b = Some(a', b') /\ zmatch x a' /\ zmatch y b'.
+      filter_less_equal a b = Some(a', b') /\ zmatch x a' /\ zmatch y b'.
 Proof.
-  unfold zmatch, Interval.zmatch, less_equal.
+  unfold zmatch, Interval.zmatch, filter_less_equal.
   destruct a, b, mod_itv0, mod_itv1. cbn. intros.
   destruct zle; cbn; cycle 1.
   { exfalso. lia. }
@@ -740,7 +740,7 @@ Proof.
   split; lia.
 Qed.
 
-Program Definition less (i0 i1 : t) : option (t*t) :=
+Program Definition filter_less (i0 i1 : t) : option (t*t) :=
   if zlt i0.(mod_itv).(Interval.itv_lo) i1.(mod_itv).(Interval.itv_hi)
   then Some((mkmod_interval
                (Interval.mkinterval i0.(mod_itv).(Interval.itv_lo)
@@ -758,9 +758,9 @@ Lemma zmatch_less :
          (AMATCH : zmatch x a) (BMATCH : zmatch y b)
          (CMP : x < y),
     exists a', exists b',
-      less a b = Some(a', b') /\ zmatch x a' /\ zmatch y b'.
+      filter_less a b = Some(a', b') /\ zmatch x a' /\ zmatch y b'.
 Proof.
-  unfold zmatch, Interval.zmatch, less.
+  unfold zmatch, Interval.zmatch, filter_less.
   destruct a, b, mod_itv0, mod_itv1. cbn. intros.
   destruct zlt; cbn; cycle 1.
   { exfalso. lia. }
