@@ -855,6 +855,19 @@ Proof.
   apply Z.mod_small.
   apply Int.unsigned_range.
 Qed.
+
+Definition longconst i : ival :=
+  Ilong ( Int64_Modulus_Interval.intconst (Int64.unsigned i)).
+
+Lemma longconst_sound : forall i,
+    vmatch (Vlong i) (longconst i).
+Proof.
+  unfold intconst. constructor.
+  replace (Int64.unsigned i) with ((Int64.unsigned i) mod Int64.modulus) at 1.
+  { apply Int64_Modulus_Interval.zmatch_intconst. }
+  apply Z.mod_small.
+  apply Int64.unsigned_range.
+Qed.
   
 Definition add a1 a2 :=
   match a1, a2 with

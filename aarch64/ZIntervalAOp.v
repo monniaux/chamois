@@ -33,3 +33,11 @@ Proof.
   subst; apply vmatch_glb; auto; constructor; auto with ival.
 Qed.
 
+Definition eval_static_operation (op: operation) (vl: list ival): ival :=
+  match op, vl with
+  | Omove, v1::nil => v1
+  | Ocopy _, v1::v2::nil => Itop
+  | Ointconst n, nil => intconst n
+  | Olongconst n, nil => longconst n
+  | _, _ => Ibot
+  end.
