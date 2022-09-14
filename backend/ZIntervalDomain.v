@@ -364,7 +364,7 @@ Program Definition filter_less (i0 i1 : t) : option (t*t) :=
   else None.
 Solve Obligations with destruct i0, i1; cbn in *; lia.
 
-Lemma zmatch_less :
+Lemma zmatch_filter_less :
   forall (x y : Z.t) (a b : t)
          (AMATCH : zmatch x a) (BMATCH : zmatch y b)
          (CMP : x < y),
@@ -725,7 +725,7 @@ Program Definition filter_less_equal (i0 i1 : t) : option (t*t) :=
   else None.
 Solve Obligations with (destruct i0, i1, mod_itv0, mod_itv1; cbn in *; lia).
   
-Lemma zmatch_less_equal :
+Lemma zmatch_filter_less_equal :
   forall (x y : Z.t) (a b : t)
          (AMATCH : zmatch x a) (BMATCH : zmatch y b)
          (CMP : x <= y),
@@ -753,7 +753,7 @@ Program Definition filter_less (i0 i1 : t) : option (t*t) :=
   else None.
 Solve Obligations with (destruct i0, i1, mod_itv0, mod_itv1; cbn in *; lia).
 
-Lemma zmatch_less :
+Lemma zmatch_filter_less :
   forall (x y : Z.t) (a b : t)
          (AMATCH : zmatch x a) (BMATCH : zmatch y b)
          (CMP : x < y),
@@ -842,6 +842,8 @@ Inductive vmatch : val -> ival -> Prop :=
     Int64_Modulus_Interval.zmatch (Int64.unsigned l) itv ->
     vmatch (Vlong l) (Ilong itv)
 | vmatch_top : forall v, vmatch v Itop.
+
+Global Hint Constructors vmatch : ival.
 
 Definition intconst i : ival :=
   Iint ( Int_Modulus_Interval.intconst (Int.unsigned i)).
@@ -1152,7 +1154,7 @@ Proof.
   apply Int64.unsigned_range.
 Qed.
 
-Definition filter_int_comparison (cmp : comparison)
+Definition filter_cmpu (cmp : comparison)
            (a0 a1 : ival) : ival*ival :=
   match a0, a1 with
   | (Iint i0), (Iint i1) =>
@@ -1164,7 +1166,7 @@ Definition filter_int_comparison (cmp : comparison)
           end
       | Cge =>
           match Int_Modulus_Interval.filter_less_equal i1 i0 with
-          | Some(i1', i0') => ((Iint i1'), (Iint i0'))
+          | Some(i1', i0') => ((Iint i0'), (Iint i1'))
           | None => (Ibot, Ibot)
           end
       | Clt =>
@@ -1174,7 +1176,7 @@ Definition filter_int_comparison (cmp : comparison)
           end
       | Cgt =>
           match Int_Modulus_Interval.filter_less i1 i0 with
-          | Some(i1', i0') => ((Iint i1'), (Iint i0'))
+          | Some(i1', i0') => ((Iint i0'), (Iint i1'))
           | None => (Ibot, Ibot)
           end
       | Ceq =>
@@ -1197,6 +1199,47 @@ Definition filter_int_comparison (cmp : comparison)
   | _, _ => (a0, a1)
   end.
 
+Lemma filter_cmpu_sound:
+  forall valid_ptr (cmp : comparison)
+         (a0 a1 : ival) (x0 x1 : val)
+         (MATCH0 : vmatch x0 a0) (MATCH1 : vmatch x1 a1)
+         (CMP : (Val.cmpu_bool valid_ptr cmp x0 x1) = Some true),
+    let (a0', a1') := filter_cmpu cmp a0 a1 in
+    vmatch x0 a0' /\ vmatch x1 a1'.
+Proof.
+  intros. inv MATCH0; inv MATCH1; cbn in *; try discriminate.
+  - destruct cmp; inv CMP.
+    + rewrite (Int.same_if_eq _ _ H2) in *.
+      destruct (Int_Modulus_Interval.zmatch_glb_nb _ _ _ H H0)
+        as (c & RE & MATCH).
+      rewrite RE. split; constructor; assumption.
+    + admit.
+    + unfold Int.ltu in H2. destruct zlt as [CMP | BAD]. 2: discriminate.
+      destruct (Int_Modulus_Interval.zmatch_filter_less _ _ _ _ H H0 CMP)
+               as (i0' & i1' & RE & MATCH0' & MATCH1').
+      rewrite RE.
+      split; constructor; assumption.
+    + unfold Int.ltu in H2. destruct zlt as [BAD | CMP]. discriminate.
+      assert (Int.unsigned i <= Int.unsigned i0) as CMP' by lia.
+      destruct (Int_Modulus_Interval.zmatch_filter_less_equal _ _ _ _ H H0 CMP')
+               as (i0' & i1' & RE & MATCH0' & MATCH1').
+      rewrite RE. split; constructor; assumption.
+    + unfold Int.ltu in H2. destruct zlt as [CMP | BAD]. 2: discriminate.
+      destruct (Int_Modulus_Interval.zmatch_filter_less _ _ _ _ H0 H CMP)
+               as (i0' & i1' & RE & MATCH0' & MATCH1').
+      rewrite RE.
+      split; constructor; assumption.
+    + unfold Int.ltu in H2. destruct zlt as [BAD | CMP]. discriminate.
+      assert (Int.unsigned i0 <= Int.unsigned i) as CMP' by lia.
+      destruct (Int_Modulus_Interval.zmatch_filter_less_equal _ _ _ _ H0 H CMP')
+               as (i0' & i1' & RE & MATCH0' & MATCH1').
+      rewrite RE. split; constructor; assumption.
+  - admit.
+  - admit.
+  - admit.
+  - admit.
+Admitted.
+      
 Module AVal <: SEMILATTICE_WITH_TOP.
 
   Definition t := ival.
