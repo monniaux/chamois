@@ -1,27 +1,234 @@
-Require Import AST Values.
+Require Import Coqlib AST Values Integers Memory.
 Require Import Op.
 Require Import BTL_SEtheory.
 Require Import BTL_SEsimuref.
 
 Import SvalNotations.
+Local Open Scope lazy_bool_scope.
 
 (** Rewriting a load *)
 
 (* If we can prove that [x] and [y] are disjoints,
    then [load (store m x v) y = load m y] *)
 
+(* TODO: RM *)
+Lemma disjoint_interval_modulo1 (m : Z) (a b c d : Z):
+  0 < m ->
+  a <= b -> c <= d ->
+  b <= c ->
+  d <= a + m ->
+  b mod m <= c mod m \/ d mod m <= a mod m.
+Proof.
+  intros Hmpos Le0 Le1 Le2 Le3.
+  assert (Hmn0: m <> 0) by lia.
+  case (Z_le_gt_dec (d mod m) (a mod m)) as [?|Dge].
+  - right. assumption.
+  - left.
+    apply (fun x y => Z.div_le_mono x y m Hmpos) in Le0, Le1, Le2 as Le2'.
+    assert (a/m = d/m). {
+      case (Z_dec (a /m) (d / m)) as [[|]|]; try assumption; exfalso.
+      - rewrite (Z.mod_eq a m Hmn0), (Z.mod_eq d m Hmn0) in Dge.
+        assert (Le: a / m <= d / m - 1) by lia.
+        apply Zmult_le_compat_l with (p:=m) in Le; lia.
+      - lia.
+    }
+    rewrite (Z.mod_eq b m Hmn0), (Z.mod_eq c m Hmn0).
+    assert (b/m = c/m) by lia.
+    lia.
+Qed.
+
+Lemma disjoint_interval_modulo (m : Z) (a b : Z) (al bl : Z) (c : Z):
+  0 < m ->
+  0 <= al -> 0 <= bl ->
+  a + al <= b ->
+  b + bl <= a + m ->
+  (c + a) mod m + al <= (c + b) mod m \/ (c + b) mod m + bl <= (c + a) mod m.
+Proof.
+  intros Hmpos Le0 Le1 Le2 Le3.
+  rewrite !Z.mod_eq by lia.
+  case (Z_le_lt_eq_dec ((c + a) / m) ((c + b) / m)) as [Wrap|NoWrap].
+    { apply Z.div_le_mono; lia. }
+  - right.
+    assert (Le: (c + a) / m + 1 <= (c + b) / m) by lia.
+    apply Zmult_le_compat_l with (p:=m) in Le; lia.
+  - left. lia.
+Qed.
+
+Definition offset_chunk_lt (ofs0 : ptrofs) (chk0 : memory_chunk)
+                           (ofs1 : ptrofs) (chk1 : memory_chunk)
+  := (Ptrofs.unsigned ofs0 + size_chunk chk0) <= Ptrofs.unsigned ofs1 /\
+     (Ptrofs.unsigned ofs1 + size_chunk chk1) <= Ptrofs.unsigned ofs0 + Ptrofs.modulus.
+
+Lemma rewrite_load_store ctx (sm : smem) (chk0 chk1 : memory_chunk)
+  (ofs0 ofs1 : ptrofs) (sbase : list_sval) (sv1 : sval)
+  hc0 hc1
+  (Lt : offset_chunk_lt ofs0 chk0 ofs1 chk1 \/ offset_chunk_lt ofs1 chk1 ofs0 chk0):
+  let r0 := eval_sval ctx (Sload  (Sstore sm chk1 (Aindexed ofs1) sbase sv1 hc0)
+                                  NOTRAP chk0 (Aindexed ofs0) sbase hc1) in
+  let r1 := eval_sval ctx (fSload sm NOTRAP chk0 (Aindexed ofs0) sbase)  in
+  r0 <> None -> r0 = r1.
+Proof.
+  simpl.
+  case (eval_list_sval ctx sbase) as [[|b[|]]|]; try solve [reflexivity|congruence].
+  case (eval_smem      ctx    sm) as [m0|].      2:reflexivity.
+  case (eval_sval      ctx   sv1) as [v1|].      2:congruence.
+  intros HSome.
+  assert (b_eq: exists bb bo, b = Vptr bb bo).
+    { revert HSome. case b as []; simpl; try congruence; eauto. }
+  case b_eq as [bb [bo ->]].
+  revert HSome. unfold Mem.storev. simpl.
+  case (Mem.store _ _ _ _)  as [m1|] eqn:EQ_MEM. 2:congruence.
+  intros _.
+  set (bofs0 := Ptrofs.unsigned _).
+  replace (Mem.load chk0 m1 bb bofs0) with (Mem.load chk0 m0 bb bofs0). reflexivity.
+
+  symmetry. eapply Mem.load_store_other. eassumption.
+  right.
+  pose (u := Ptrofs.unsigned). unfold bofs0, Ptrofs.add. fold u.
+  rewrite !Ptrofs.unsigned_repr_eq.
+  specialize Ptrofs.modulus_pos as ?.
+  specialize (size_chunk_pos chk0) as ?. specialize (size_chunk_pos chk1) as ?.
+  case Lt as [Lt|Lt]; [|apply or_comm];
+    apply disjoint_interval_modulo; solve [apply Lt|lia].
+Qed.
+
+(*** implementation of the rewriting rule *)
+
+(* TODO? {offset_chunk_lt ofs0 chk0 ofs1 chk1}+{True} *)
+Definition test_offset_lt (ofs0 : ptrofs) (chk0 : memory_chunk)
+                          (ofs1 : ptrofs) (chk1 : memory_chunk)
+  : bool
+  := zle (Ptrofs.unsigned ofs0 + size_chunk chk0) (Ptrofs.unsigned ofs1) &&&
+     zle (Ptrofs.unsigned ofs1 + size_chunk chk1) (Ptrofs.unsigned ofs0 + Ptrofs.modulus).
+
+Lemma test_offset_lt_sound ofs0 chk0 ofs1 chk1:
+  test_offset_lt ofs0 chk0 ofs1 chk1 = true ->
+  offset_chunk_lt ofs0 chk0 ofs1 chk1.
+Proof.
+  unfold test_offset_lt, offset_chunk_lt.
+  repeat case (zle _ _) as [|]; simpl; try congruence; eauto.
+Qed.
+
+Definition test_disjoint_offsets (ofs0 : ptrofs) (chk0 : memory_chunk)
+                                 (ofs1 : ptrofs) (chk1 : memory_chunk)
+  : bool
+  := test_offset_lt ofs0 chk0 ofs1 chk1 ||| test_offset_lt ofs1 chk1 ofs0 chk0.
+
+Lemma test_disjoint_offsets_sound ofs0 chk0 ofs1 chk1:
+  test_disjoint_offsets ofs0 chk0 ofs1 chk1 = true ->
+  offset_chunk_lt ofs0 chk0 ofs1 chk1 \/ offset_chunk_lt ofs1 chk1 ofs0 chk0.
+Proof.
+  unfold test_disjoint_offsets.
+  case (test_offset_lt ofs0 _ _ _) as [|] eqn:?. 2:case (test_offset_lt ofs1 _ _ _) as [|] eqn:?.
+  all:eauto using test_offset_lt_sound.
+Qed.
+
+
+(* Structural equality test on sval, ignoring the hashcodes *)
+
+Program
+Fixpoint sval_eqv_dec (v0 v1 : sval)
+  : {forall ctx, sval_equiv ctx v0 v1}+{True}
+  := match v0, v1 with
+  | Sinput r0 _, Sinput r1 _ =>
+      if Pos.eq_dec r0 r1 then left _ else right I
+  | Sop o0 vs0 _, Sop o1 vs1 _ =>
+      if Op.eq_operation o0 o1
+      then if list_sval_eqv_dec vs0 vs1
+      then left _ else right I else right I
+  | Sload m0 t0 c0 a0 l0 _, Sload m1 t1 c1 a1 l1 _ =>
+      if smem_eqv_dec m0 m1
+      then if trapping_mode_eq t0 t1
+      then if chunk_eq c0 c1
+      then if eq_addressing a0 a1
+      then if list_sval_eqv_dec l0 l1
+      then left _
+      else right I else right I else right I else right I else right I
+  | _,_ => right I
+  end
+with list_sval_eqv_dec (l0 l1 : list_sval)
+  : {forall ctx, list_sval_equiv ctx l0 l1}+{True}
+  := match l0, l1 with
+  | Snil _, Snil _ => left _
+  | Scons v0 vs0 _, Scons v1 vs1 _ =>
+      if sval_eqv_dec v0 v1
+      then if list_sval_eqv_dec vs0 vs1
+      then left _
+      else right I else right I
+  | _,_ => right I
+  end
+with smem_eqv_dec (m0 m1 : smem)
+  : {forall ctx, smem_equiv ctx m0 m1}+{True}
+  := match m0, m1 with
+  | Sinit _, Sinit _ => left _
+  | Sstore m0' c0 a0 l0 r0 _, Sstore m1' c1 a1 l1 r1 _ =>
+      if smem_eqv_dec m0' m1'
+      then if chunk_eq c0 c1
+      then if eq_addressing a0 a1
+      then if list_sval_eqv_dec l0 l1
+      then if sval_eqv_dec r0 r1
+      then left _
+      else right I else right I else right I else right I else right I
+  | _,_ => right I
+  end.
+Next Obligation. rewrite H, H0. reflexivity. Qed.
+Next Obligation. split; intros; intros []; congruence. Qed.
+Next Obligation. split; intros; intros []; congruence. Qed.
+Next Obligation. rewrite H, H2, H3. reflexivity. Qed.
+Next Obligation. split; intros; intros []; congruence. Qed.
+Next Obligation. split; intros; intros []; congruence. Qed.
+Next Obligation. rewrite H0. reflexivity. Qed.
+Next Obligation. rewrite H,H3. reflexivity. Qed.
+Next Obligation. repeat split; intros; intros []; congruence. Qed.
+Next Obligation. repeat split; intros; intros []; congruence. Qed.
+Next Obligation. repeat split; intros; intros []; congruence. Qed.
+Next Obligation. repeat split; intros; intros []; congruence. Qed.
+Next Obligation. repeat split; intros; intros []; congruence. Qed.
+Next Obligation. repeat split; intros; intros []; congruence. Qed.
+
+
 (* TODO? sargs: [list_sval] vs [list sval] *)
-Definition rewrite_load_base_offsets (sm: smem)
-  (chunk: memory_chunk) (addr: addressing) (sargs : list_sval)
+Fixpoint rewrite_load_base_offsets (sm: smem)
+  (chk: memory_chunk) (addr: addressing) (sargs : list_sval)
+  {struct sm}
   : option sval
-  := Some (fSload sm NOTRAP chunk addr sargs).
+  := match addr, sm with
+  | Aindexed ofs, Sstore sm1 chk1 (Aindexed ofs1) sargs1 sv1 _ =>
+      if list_sval_eqv_dec sargs sargs1 (* Structural equality test *)
+        &&& test_disjoint_offsets ofs chk ofs1 chk1
+      then Some match rewrite_load_base_offsets sm1 chk addr sargs with
+           | Some sv' => sv'
+           | None     => fSload sm1 NOTRAP chk addr sargs
+           end
+      else None
+  | _,_ => None
+  end.
 
 Lemma rewrite_load_base_offsets_correct
    (ctx : iblock_common_context) sm chunk addr sargs rew
    (RW: rewrite_load_base_offsets sm chunk addr sargs = Some rew):
-   sval_equiv ctx rew (fSload sm NOTRAP chunk addr sargs).
+   let r := eval_sval ctx (fSload sm NOTRAP chunk addr sargs) in
+   r <> None -> eval_sval ctx rew = r.
 Proof.
-  injection RW as <-. reflexivity.
+  induction sm as [|sm1 IH chk1 addr1 sargs1 sv1 ?]; simpl in RW; destruct addr; try congruence.
+  destruct addr1; try congruence.
+  destruct list_sval_eqv_dec as [EQ|]in RW. 2:congruence.
+  destruct test_disjoint_offsets eqn:Disj in RW. 2:congruence.
+  apply test_disjoint_offsets_sound in Disj.
+  injection RW as RW.
+  match goal with |- context G[sargs1] =>
+      let cG := context G [sargs1] in let cG' := context G [sargs ] in
+      replace cG with cG' by (simpl; rewrite EQ; reflexivity)
+  end; clear EQ.
+  intros r Hr.
+  exploit rewrite_load_store.
+    exact Disj.
+    exact Hr.
+  unfold fSload in r. fold r. intro LS. rewrite LS.
+  destruct rewrite_load_base_offsets eqn:Rec in RW; subst rew.
+  - apply IH in Rec. 2:{ rewrite <- LS. exact Hr. }
+    apply Rec.
+  - reflexivity.
 Qed.
 
 
@@ -36,7 +243,8 @@ Definition rewrite_load (RRULES: rrules_set) (sm: smem)
 Lemma rewrite_load_correct
    (ctx : iblock_common_context) (RRULES: rrules_set) sm chunk addr sargs rew
    (RW: rewrite_load RRULES sm chunk addr sargs = Some rew):
-   sval_equiv ctx rew (fSload sm NOTRAP chunk addr sargs).
+   let r := eval_sval ctx (fSload sm NOTRAP chunk addr sargs) in
+   r <> None -> eval_sval ctx rew = r.
 Proof.
   destruct RRULES; simpl in RW; try congruence.
   - (*Case RRschedule*)

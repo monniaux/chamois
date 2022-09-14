@@ -951,17 +951,20 @@ Proof.
     exploit hrs_lir_get_input_correct; eauto.
   - (* Rload *)
     intros (lsv & hlsv) Hlir_get sv' Hsv'.
-    cut (sval_equiv ctx sv' (fSload (ris_smem hrs) NOTRAP chunk addr hlsv)).
-    + intros -> MEM_EQ1.
+    intros MEM_EQ1 SEVAL.
+    set (r0 := fSload (sis_smem sis) _ _ _ _) in *.
+    set (r1 := fSload (ris_smem hrs) NOTRAP chunk addr hlsv).
+    assert (EQ0: sval_equiv ctx r0 r1).
+    { revert SEVAL.
       specialize (MEM_EQ ROK_OLD). rewrite <- MEM_EQ1 in MEM_EQ. clear MEM_EQ1.
       eapply hrs_lir_get_input_correct with (ctx := ctx) in Hlir_get.
         apply Hlir_get in EQ. 2:solve [eauto]. simpl in EQ.
-      destruct trap; simpl; repeat autodestruct; rewrite EQ.
-    + unfold simplify in Hsv'. destruct (rewrite_load _ _ _ _ _) as [rew|] eqn:REW_EQ in Hsv'.
-      * etransitivity.
-        -- apply fsval_proj_correct in Hsv'. symmetry. apply Hsv'.
-        -- eapply rewrite_load_correct. eassumption.
-      * exploit hSload_correct; eauto.
+      destruct trap; simpl; repeat autodestruct; rewrite EQ. }
+    rewrite EQ0. rewrite EQ0 in SEVAL.
+    unfold simplify in Hsv'. destruct (rewrite_load _ _ _ _ _) as [rew|] eqn:REW_EQ in Hsv'.
+    + apply fsval_proj_correct in Hsv'. rewrite <- Hsv'.
+      symmetry. eapply rewrite_load_correct; eassumption.
+    + exploit hSload_correct; eauto.
 Qed.
 
 Lemma simplify_correct ctx (rsv: root_op) lir hrs hrs_old sis si sv
@@ -995,18 +998,21 @@ Proof.
     erewrite H; eauto; simpl.
     exploit hrs_lir_get_correct; eauto.
   - (* Rload *)
-    intros (lsv & hlsv) Hlir_get sv' Hsv' MEM_EQ1 IsSome REG_SUBST. revert IsSome.
-    cut (sval_equiv ctx sv' (fSload (ris_smem hrs) NOTRAP chunk addr hlsv)). (* TODO? factorize *)
-    + intros ->.
+    intros (lsv & hlsv) Hlir_get sv' Hsv'.
+    intros MEM_EQ1 SEVAL REG_SUBST.
+    set (r0 := fSload (sis_smem sis) _ _ _ _) in *.
+    set (r1 := fSload (ris_smem hrs) NOTRAP chunk addr hlsv).
+    assert (EQ0: sval_equiv ctx r0 r1).
+    { revert SEVAL.
       specialize (MEM_EQ ROK_OLD). rewrite <- MEM_EQ1 in MEM_EQ. clear MEM_EQ1.
       eapply hrs_lir_get_correct with (ctx := ctx) in Hlir_get.
         apply Hlir_get in EQ. 2,3:solve [eauto]. simpl in EQ.
-      destruct trap; simpl; repeat autodestruct; rewrite EQ.
-    + unfold simplify in Hsv'. destruct (rewrite_load _ _ _ _ _) as [rew|] eqn:REW_EQ in Hsv'.
-      * etransitivity.
-        -- apply fsval_proj_correct in Hsv'. symmetry. apply Hsv'.
-        -- eapply rewrite_load_correct. eassumption.
-      * exploit hSload_correct; eauto.
+      destruct trap; simpl; repeat autodestruct; rewrite EQ. }
+    rewrite EQ0. rewrite EQ0 in SEVAL.
+    unfold simplify in Hsv'. destruct (rewrite_load _ _ _ _ _) as [rew|] eqn:REW_EQ in Hsv'.
+    + apply fsval_proj_correct in Hsv'. rewrite <- Hsv'.
+      symmetry. eapply rewrite_load_correct; eassumption.
+    + exploit hSload_correct; eauto.
 Qed.
 Local Hint Resolve simplify_input_correct: wlp.
 Global Opaque simplify.

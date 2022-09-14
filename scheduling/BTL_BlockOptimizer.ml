@@ -119,4 +119,4 @@ let btl_scheduling_oracle ro f =
 
 let btl_expansions_rrules = BTL_SEsimuref.RRexpansions
 let btl_lazy_code_rrules = BTL_SEsimuref.RRstrength
-let btl_scheduling_rrules = BTL_SEsimuref.RRnone
+let btl_scheduling_rrules = BTL_SEsimuref.RRschedule
