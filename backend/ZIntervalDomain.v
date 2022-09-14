@@ -1151,7 +1151,37 @@ Proof.
   rewrite Zmod_small in H. assumption.
   apply Int64.unsigned_range.
 Qed.
-                             
+
+Definition filter_int_comparison (cmp : comparison)
+           (a0 a1 : ival) : ival*ival :=
+  match a0, a1 with
+  | (Iint i0), (Iint i1) =>
+      match cmp with
+      | Cle =>
+          match Int_Modulus_Interval.filter_less_equal i0 i1 with
+          | Some(i0', i1') => ((Iint i0'), (Iint i1'))
+          | None => (Ibot, Ibot)
+          end
+      | Cge =>
+          match Int_Modulus_Interval.filter_less_equal i1 i0 with
+          | Some(i1', i0') => ((Iint i1'), (Iint i0'))
+          | None => (Ibot, Ibot)
+          end
+      | Clt =>
+          match Int_Modulus_Interval.filter_less i0 i1 with
+          | Some(i0', i1') => ((Iint i0'), (Iint i1'))
+          | None => (Ibot, Ibot)
+          end
+      | Cgt =>
+          match Int_Modulus_Interval.filter_less i1 i0 with
+          | Some(i1', i0') => ((Iint i1'), (Iint i0'))
+          | None => (Ibot, Ibot)
+          end
+      | _ => (a0, a1)
+      end
+  | _, _ => (a0, a1)
+  end.
+
 Module AVal <: SEMILATTICE_WITH_TOP.
 
   Definition t := ival.
