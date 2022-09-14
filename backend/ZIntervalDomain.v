@@ -1076,3 +1076,63 @@ Proof.
   red; intros. specialize (H xH). subst ae. simpl in H. inv H.
   unfold AVal.eq; red; intros. subst av. inv H0.
 Qed.
+
+Fixpoint einit_regs (rl: list reg) : aenv :=
+  match rl with
+  | r1 :: rs => AE.set r1 Itop (einit_regs rs)
+  | nil => AE.top
+  end.
+
+Lemma ematch_init:
+  forall rl vl,
+  (forall v, In v vl -> vmatch v Itop) ->
+  ematch (init_regs vl rl) (einit_regs rl).
+Proof.
+  induction rl; simpl; intros.
+- red; intros. rewrite Regmap.gi. simpl.
+  constructor.
+- destruct vl as [ | v1 vs ].
+  + assert (ematch (init_regs nil rl) (einit_regs rl)).
+    { apply IHrl. simpl; tauto. }
+    replace (init_regs nil rl) with (Regmap.init Vundef) in H0 by (destruct rl; auto).
+    red; intros. rewrite AE.gsspec. destruct (peq r a).
+    rewrite Regmap.gi. constructor.
+    apply H0.
+    red; intros EQ; rewrite EQ in H0. specialize (H0 xH). simpl in H0. inv H0.
+    unfold AVal.eq, AVal.bot. congruence.
+  + assert (ematch (init_regs vs rl) (einit_regs rl)).
+    { apply IHrl. eauto with coqlib. }
+    red; intros. rewrite Regmap.gsspec. rewrite AE.gsspec. destruct (peq r a).
+    auto with coqlib.
+    apply H0.
+    red; intros EQ; rewrite EQ in H0. specialize (H0 xH). simpl in H0. inv H0.
+    unfold AVal.eq, AVal.bot. congruence.
+Qed.
+
+Fixpoint eforget (rl: list reg) (ae: aenv) {struct rl} : aenv :=
+  match rl with
+  | nil => ae
+  | r1 :: rs => eforget rs (AE.set r1 Itop ae)
+  end.
+
+Lemma eforget_ge:
+  forall rl ae, AE.ge (eforget rl ae) ae.
+Proof.
+  unfold AE.ge; intros. revert rl ae; induction rl; intros; simpl.
+  apply AVal.ge_refl. apply AVal.eq_refl.
+  destruct ae. unfold AE.get at 2. apply AVal.ge_bot.
+  eapply AVal.ge_trans. apply IHrl. rewrite AE.gsspec.
+  destruct (peq p a). apply AVal.ge_top. apply AVal.ge_refl. apply AVal.eq_refl.
+  congruence.
+  unfold AVal.eq, AVal.bot. congruence.
+Qed.
+
+Lemma ematch_forget:
+  forall e rl ae, ematch e ae -> ematch e (eforget rl ae).
+Proof.
+  intros. eapply ematch_ge; eauto. apply eforget_ge.
+Qed.
+
+(** * Lattice for dataflow analysis *)
+
+Module Interval_Analysis := ADD_BOTTOM(AE).
