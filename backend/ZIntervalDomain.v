@@ -1182,7 +1182,17 @@ Definition filter_int_comparison (cmp : comparison)
           | Some i' => ((Iint i'), (Iint i'))
           | None => (Ibot, Ibot)
           end
-      | Cne => (a0, a1)
+      | Cne =>
+          match (Int_Modulus_Interval.filter_less i0 i1),
+                (Int_Modulus_Interval.filter_less i1 i0) with
+          | Some(i0', i1'), None => ((Iint i0'), (Iint i1'))
+          | None, Some(i0', i1') => ((Iint i0'), (Iint i1'))
+          | Some(i0', i1'), Some(i0'', i1'') =>
+              ((Iint (Int_Modulus_Interval.lub i0' i0'')),
+               (Iint (Int_Modulus_Interval.lub i1' i1'')))
+          | None, None => (Ibot, Ibot)
+          end
+
       end
   | _, _ => (a0, a1)
   end.
