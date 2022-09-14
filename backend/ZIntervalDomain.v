@@ -808,6 +808,60 @@ Proof.
   unfold Int.mul. rewrite Int.unsigned_repr_eq.
   apply Int_Modulus_Interval.zmatch_mul; assumption.
 Qed.
+  
+Definition addl a1 a2 :=
+  match a1, a2 with
+  | Ilong i1, Ilong i2 => Ilong (Int64_Modulus_Interval.add i1 i2)
+  | _, _ => Itop
+  end.
+
+Lemma addl_sound:
+  forall v w x y
+         (MATCHx : vmatch v x) (MATCHy : vmatch w y),
+    vmatch (Val.addl v w) (addl x y).
+Proof.
+  intros.
+  inv MATCHx; cbn; try constructor.
+  inv MATCHy; cbn; try constructor.
+  unfold Int64.add. rewrite Int64.unsigned_repr_eq.
+  apply Int64_Modulus_Interval.zmatch_add; assumption.
+Qed.
+  
+Definition subl a1 a2 :=
+  match a1, a2 with
+  | Ilong i1, Ilong i2 => Ilong (Int64_Modulus_Interval.sub i1 i2)
+  | _, _ => Itop
+  end.
+
+Lemma subl_sound:
+  forall v w x y
+         (MATCHx : vmatch v x) (MATCHy : vmatch w y),
+    vmatch (Val.subl v w) (subl x y).
+Proof.
+  intros.
+  inv MATCHx; cbn; try constructor.
+  inv MATCHy; cbn; try constructor.
+  unfold Int64.sub. rewrite Int64.unsigned_repr_eq.
+  apply Int64_Modulus_Interval.zmatch_sub; assumption.
+Qed.
+  
+Definition mull a1 a2 :=
+  match a1, a2 with
+  | Ilong i1, Ilong i2 => Ilong (Int64_Modulus_Interval.mul i1 i2)
+  | _, _ => Itop
+  end.
+
+Lemma mull_sound:
+  forall v w x y
+         (MATCHx : vmatch v x) (MATCHy : vmatch w y),
+    vmatch (Val.mull v w) (mull x y).
+Proof.
+  intros.
+  inv MATCHx; cbn; try constructor.
+  inv MATCHy; cbn; try constructor.
+  unfold Int64.mul. rewrite Int64.unsigned_repr_eq.
+  apply Int64_Modulus_Interval.zmatch_mul; assumption.
+Qed.
 
 Inductive ige : ival -> ival -> Prop :=
 | Ige_int : forall i1 i2,
