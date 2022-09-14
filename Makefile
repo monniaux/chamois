@@ -133,6 +133,7 @@ BACKEND=\
   RTLtyping.v \
   Kildall.v Liveness.v \
   ValueDomain.v ValueAOp.v ValueAnalysis.v \
+  ZIntervalDomain.v ZIntervalAOp.v \
   ConstpropOp.v Constprop.v ConstpropOpproof.v Constpropproof.v \
   Inject.v Injectproof.v \
   CSEdomain.v CombineOp.v CSE.v CombineOpproof.v CSEproof.v \

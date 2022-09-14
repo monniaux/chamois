@@ -1116,7 +1116,29 @@ Proof.
   - destruct (Int64_Modulus_Interval.zmatch_glb_nb (Int64.unsigned l) itv itv0 H H1) as [c [RE MATCH]].
     rewrite RE. constructor. assumption.
 Qed.
-    
+
+Lemma zmatch_intconst:
+ forall n,
+   Int_Modulus_Interval.zmatch (Int.unsigned n)
+     (Int_Modulus_Interval.intconst (Int.unsigned n)).
+Proof.
+  intro.
+  pose proof (Int_Modulus_Interval.zmatch_intconst (Int.unsigned n)).
+  rewrite Zmod_small in H. assumption.
+  apply Int.unsigned_range.
+Qed.
+
+Lemma zmatch_longconst:
+ forall n,
+   Int64_Modulus_Interval.zmatch (Int64.unsigned n)
+     (Int64_Modulus_Interval.intconst (Int64.unsigned n)).
+Proof.
+  intro.
+  pose proof (Int64_Modulus_Interval.zmatch_intconst (Int64.unsigned n)).
+  rewrite Zmod_small in H. assumption.
+  apply Int64.unsigned_range.
+Qed.
+                             
 Module AVal <: SEMILATTICE_WITH_TOP.
 
   Definition t := ival.
@@ -1250,3 +1272,5 @@ Qed.
 (** * Lattice for dataflow analysis *)
 
 Module Interval_Analysis := ADD_BOTTOM(AE).
+
+Global Hint Resolve vmatch_glb zmatch_intconst zmatch_longconst : ival.
