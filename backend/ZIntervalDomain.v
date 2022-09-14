@@ -359,6 +359,33 @@ Proof.
   eexists. eexists. split. reflexivity. cbn.
   split; lia.
 Qed.
+
+Program Definition less (i0 i1 : t) : option (t*t) :=
+  if zlt i0.(itv_lo) i1.(itv_hi)
+  then Some((mkinterval i0.(itv_lo) (Z.min i0.(itv_hi) (i1.(itv_hi)-1)) _),
+             (mkinterval (Z.max (i0.(itv_lo)+1) i1.(itv_lo)) i1.(itv_hi) _))
+  else None.
+Next Obligation.
+  destruct i0, i1; cbn in *; lia.
+Qed.
+Next Obligation.
+  destruct i0, i1; cbn in *; lia.
+Qed.
+
+Lemma zmatch_less :
+  forall (x y : Z.t) (a b : t)
+         (AMATCH : zmatch x a) (BMATCH : zmatch y b)
+         (CMP : x < y),
+    exists a', exists b',
+      less a b = Some(a', b') /\ zmatch x a' /\ zmatch y b'.
+Proof.
+  unfold zmatch, less.
+  destruct a, b. cbn. intros.
+  destruct zlt; cbn; cycle 1.
+  { exfalso. lia. }
+  eexists. eexists. split. reflexivity. cbn.
+  split; lia.
+Qed.
 End Interval.
 
 Module Interval_Bot <: SEMILATTICE.
