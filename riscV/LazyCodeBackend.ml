@@ -47,7 +47,9 @@ let is_sr_candidate_op op args dst sr_pattern =
         match !sr_pattern with
         | SRnil -> (true, true)
         | SRcons (Oshllimm _, _, _, SRnil) -> (false, true)
-        | _ -> sr_pattern := SRnil; (true, false))
+        | _ ->
+            sr_pattern := SRnil;
+            (true, false))
     | Omull, [ a1; a2 ] ->
         sr_pattern := SRnil;
         let is_c1 = is_constant_reg a1 and is_c2 = is_constant_reg a2 in
@@ -57,6 +59,8 @@ let is_sr_candidate_op op args dst sr_pattern =
         | SRcons (Oshllimm _, [ s2 ], d2, SRcons (Oshllimm _, [ s1 ], d1, SRnil))
           ->
             (s1 = s2 && a1 = d1 && a2 = d2, false)
+        | SRcons (Oshllimm _, [ s ], d, SRnil) ->
+            ((s = a1 && d = a2) || (s = a2 && d = a1), false)
         | _ -> (false, false))
     | _ -> (false, false)
   else (false, false)
@@ -70,10 +74,15 @@ let get_const_from_reg r =
 
 (* Extracting the constant value from a SR key. *)
 let extract_ckey_const = function
-  (* When we have a single shift *)
+  (* Single shift *)
   | CSR (SRcons (Oshllimm l, _, _, SRnil)) ->
       Int64.shift_left 1L (Int32.to_int (Camlcoq.camlint_of_coqint l))
-  (* When we have two combined shifts (instruction selection) *)
+  (* A shift of n where the result is added with n (odd multiplication) *)
+  | CSR (SRcons (Oaddl, _, _, SRcons (Oshllimm l, _, _, SRnil))) ->
+      Int64.add
+        (Int64.shift_left 1L (Int32.to_int (Camlcoq.camlint_of_coqint l)))
+        1L
+  (* Two combined shifts (instruction selection) *)
   | CSR
       (SRcons
         ( Oaddl,
@@ -95,6 +104,7 @@ let extract_ckey_const = function
  * ignore the argument of the add, as it is simply the combination
  * of the shifts results. *)
 let extract_ckey_args_sr = function
+  | CSR (SRcons (Oaddl, _, _, SRcons (Oshllimm _, args, _, SRnil))) -> args
   | CSR
       (SRcons
         ( Oaddl,
@@ -129,20 +139,37 @@ let rec build_inst_from_csr lvaux csr it =
   | SRcons (op, args, dst, SRnil) ->
       let dst = List.hd lvaux in
       Bop (op, args, dst, def_iinfo ())
-  | SRcons (op, args, dst, csr) ->
-      let dst = List.hd lvaux in
-      let args = if it = 0 then List.tl lvaux else args in
+  | SRcons (Oaddl, _, dst, (SRcons (_, args, _, SRnil) as csr)) ->
+      let dst = List.hd lvaux and tl = List.tl lvaux in
+      let args = tl @ args in
       Bseq
-        (build_inst_from_csr (List.tl lvaux) csr (it + 1), Bop (op, args, dst, def_iinfo ()))
+        ( build_inst_from_csr tl csr (it + 1),
+          Bop (Oaddl, args, dst, def_iinfo ()) )
+      (*| SRcons (Oaddl, args, dst, (SRcons (_, _, _, SRcons (_, _, _, _)) as csr)) ->*)
+      (*let dst = List.hd lvaux and args = List.tl lvaux in*)
+      (*Bseq (build_inst_from_csr args csr, Bop (Oaddl, args, dst, def_iinfo ()))*)
+  | SRcons (op, args, dst, csr) ->
+      let dst = List.hd lvaux
+      and args = if it = 0 then List.tl lvaux else args in
+      Bseq
+        ( build_inst_from_csr (List.tl lvaux) csr (it + 1),
+          Bop (op, args, dst, def_iinfo ()) )
   | SRnil -> failwith "build_inst_from_csr: SRnil"
 
 let rec build_ival_list_from_csr input lvaux ckey it =
   match ckey with
   | SRcons (op, args, dst, SRnil) ->
-    let dst = List.hd lvaux in
-    [ (Iop (Rop op, List.map (mk_ir input) args), dst) ]
+      let dst = List.hd lvaux in
+      [ (Iop (Rop op, List.map (mk_ir input) args), dst) ]
+  | SRcons (Oaddl, _, dst, (SRcons (_, args, _, SRnil) as csr)) ->
+      let input' = if it = 0 then false else input and tl = List.tl lvaux in
+      let args = tl @ args in
+      (Iop (Rop Oaddl, List.map (mk_ir input') args), List.hd lvaux)
+      :: build_ival_list_from_csr input tl csr (it + 1)
   | SRcons (op, args, dst, csr) ->
-    let input', args = if it = 0 then false, List.tl lvaux else input, args in
+      let input', args =
+        if it = 0 then (false, List.tl lvaux) else (input, args)
+      in
       (Iop (Rop op, List.map (mk_ir input') args), List.hd lvaux)
       :: build_ival_list_from_csr input (List.tl lvaux) csr (it + 1)
   | SRnil -> []
