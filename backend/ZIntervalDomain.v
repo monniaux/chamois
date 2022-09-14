@@ -1104,6 +1104,19 @@ Proof.
   - eapply Int64_Modulus_Interval.zmatch_ge; eassumption.  
 Qed.
 
+Lemma vmatch_glb:
+  forall v a1 a2
+    (MATCH1 : vmatch v a1)
+    (MATCH2 : vmatch v a2),
+    vmatch v (iglb a1 a2).
+Proof.
+  intros. inv MATCH1; inv MATCH2; cbn; try constructor; trivial.
+  - destruct (Int_Modulus_Interval.zmatch_glb_nb (Int.unsigned i) itv itv0 H H1) as [c [RE MATCH]].
+    rewrite RE. constructor. assumption.
+  - destruct (Int64_Modulus_Interval.zmatch_glb_nb (Int64.unsigned l) itv itv0 H H1) as [c [RE MATCH]].
+    rewrite RE. constructor. assumption.
+Qed.
+    
 Module AVal <: SEMILATTICE_WITH_TOP.
 
   Definition t := ival.
