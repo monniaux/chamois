@@ -3,6 +3,8 @@ Require Import RTL Registers Maps.
 Require Eqdep_dec.
 Require Import Program.
 
+Unset Transparent Obligations.
+
 Section Decidable.
 
   Variable T: Type.
@@ -338,12 +340,7 @@ Program Definition less_equal (i0 i1 : t) : option (t*t) :=
   then Some((mkinterval i0.(itv_lo) (Z.min i0.(itv_hi) i1.(itv_hi)) _),
              (mkinterval (Z.max i0.(itv_lo) i1.(itv_lo)) i1.(itv_hi) _))
   else None.
-Next Obligation.
-  destruct i0, i1; cbn in *; lia.
-Qed.
-Next Obligation.
-  destruct i0, i1; cbn in *; lia.
-Qed.
+Solve Obligations with destruct i0, i1; cbn in *; lia.
 
 Lemma zmatch_less_equal :
   forall (x y : Z.t) (a b : t)
@@ -365,12 +362,7 @@ Program Definition less (i0 i1 : t) : option (t*t) :=
   then Some((mkinterval i0.(itv_lo) (Z.min i0.(itv_hi) (i1.(itv_hi)-1)) _),
              (mkinterval (Z.max (i0.(itv_lo)+1) i1.(itv_lo)) i1.(itv_hi) _))
   else None.
-Next Obligation.
-  destruct i0, i1; cbn in *; lia.
-Qed.
-Next Obligation.
-  destruct i0, i1; cbn in *; lia.
-Qed.
+Solve Obligations with destruct i0, i1; cbn in *; lia.
 
 Lemma zmatch_less :
   forall (x y : Z.t) (a b : t)
@@ -719,8 +711,63 @@ Module Modulus_Interval(Int_Type : MODULUS_TYPE).
     - eexists. split. reflexivity. cbn. lia.
     - intros. exfalso. lia.
   Qed.
-End Modulus_Interval.
 
+Program Definition less_equal (i0 i1 : t) : option (t*t) :=
+  if zle i0.(mod_itv).(Interval.itv_lo) i1.(mod_itv).(Interval.itv_hi)
+  then Some((mkmod_interval
+            (Interval.mkinterval i0.(mod_itv).(Interval.itv_lo)
+                       (Z.min i0.(mod_itv).(Interval.itv_hi)
+                              i1.(mod_itv).(Interval.itv_hi)) _) _ _),
+            (mkmod_interval
+            (Interval.mkinterval (Z.max i0.(mod_itv).(Interval.itv_lo)
+                                i1.(mod_itv).(Interval.itv_lo))
+                         i1.(mod_itv).(Interval.itv_hi) _) _ _))
+  else None.
+Solve Obligations with (destruct i0, i1, mod_itv0, mod_itv1; cbn in *; lia).
+  
+Lemma zmatch_less_equal :
+  forall (x y : Z.t) (a b : t)
+         (AMATCH : zmatch x a) (BMATCH : zmatch y b)
+         (CMP : x <= y),
+    exists a', exists b',
+      less_equal a b = Some(a', b') /\ zmatch x a' /\ zmatch y b'.
+Proof.
+  unfold zmatch, Interval.zmatch, less_equal.
+  destruct a, b, mod_itv0, mod_itv1. cbn. intros.
+  destruct zle; cbn; cycle 1.
+  { exfalso. lia. }
+  eexists. eexists. split. reflexivity. cbn.
+  split; lia.
+Qed.
+
+Program Definition less (i0 i1 : t) : option (t*t) :=
+  if zlt i0.(mod_itv).(Interval.itv_lo) i1.(mod_itv).(Interval.itv_hi)
+  then Some((mkmod_interval
+               (Interval.mkinterval i0.(mod_itv).(Interval.itv_lo)
+                    (Z.min i0.(mod_itv).(Interval.itv_hi)
+                          (i1.(mod_itv).(Interval.itv_hi)-1)) _) _ _),
+            (mkmod_interval
+            (Interval.mkinterval (Z.max (i0.(mod_itv).(Interval.itv_lo)+1)
+                                i1.(mod_itv).(Interval.itv_lo))
+                         i1.(mod_itv).(Interval.itv_hi) _) _ _))
+  else None.
+Solve Obligations with (destruct i0, i1, mod_itv0, mod_itv1; cbn in *; lia).
+
+Lemma zmatch_less :
+  forall (x y : Z.t) (a b : t)
+         (AMATCH : zmatch x a) (BMATCH : zmatch y b)
+         (CMP : x < y),
+    exists a', exists b',
+      less a b = Some(a', b') /\ zmatch x a' /\ zmatch y b'.
+Proof.
+  unfold zmatch, Interval.zmatch, less.
+  destruct a, b, mod_itv0, mod_itv1. cbn. intros.
+  destruct zlt; cbn; cycle 1.
+  { exfalso. lia. }
+  eexists. eexists. split. reflexivity. cbn.
+  split; lia.
+Qed.
+End Modulus_Interval.
 
 Module Modulus_Interval_Bot(Int_Type : MODULUS_TYPE) <: SEMILATTICE.
   Module ModInt := Modulus_Interval(Int_Type).
