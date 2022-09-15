@@ -60,16 +60,6 @@ Inductive final: Type :=
           element of the list [tbl], where [n] is the unsigned integer value of register [arg]. *)
 .
 
-Definition successors fi :=
-  match fi with
-  | Bgoto succ => succ :: nil
-  | Breturn _ => nil
-  | Bcall _ _ _ _ succ => succ :: nil
-  | Btailcall _ _ _ => nil
-  | Bbuiltin _ _ _ succ => succ :: nil
-  | Bjumptable _ tbl => tbl
-  end.
-
 (* instruction block *)
 Inductive iblock: Type :=
 (* final instructions that stops block execution *)
