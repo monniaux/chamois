@@ -92,14 +92,14 @@ type ckey_t = CCM of cm_ckey_t | CSR of sr_ckey_t
  - CMload: Code Motion candidate representing a RTL Load *)
 
 type cand_t = {
-  mutable lhs_s : OrdIS.t;
+  mutable lhs : int IM.t;
   state : lct_predicates;
   mutable lvaux : P.t list option;
   memdep : bool;
   mutable was_updated : bool;
 }
 (** A candidate is a struct with
- - a set of nodes where the operation occurs in [lhs_s]
+ - a map (block |-> offset) of where the operation occurs in [lhs]
  - the bitvector predicates in [state]
  - a dedicated auxialiary variable to insert and replace the instruction
  - a boolean indicating if the candidate depends on memory
@@ -202,19 +202,19 @@ let mk_def_df_predicates () =
 
 (** Initialize a new candidate appearing at node [pc] with default predicate
  values *)
-let mk_cand pc _memdep =
-  let pset = OrdIS.empty in
+let mk_cand pc offset _memdep =
+  let im = IM.empty in
   {
-    lhs_s = OrdIS.add pc pset;
+    lhs = IM.add pc offset im;
     state = mk_def_df_predicates ();
     lvaux = None;
     memdep = _memdep;
     was_updated = false;
   }
 
-(** This checks if node pc is in the candidate lhs set.
- It corresponds to the "Used" predicate in analysis. *)
-let is_cand_node pc cand = Option.is_some (OrdIS.find_opt pc cand.lhs_s)
+(** TODO not sure to keep that This checks if node pc is in the candidate lhs set.
+ It corresponds to the "Used" predicate in analysis.
+let is_cand_node pc cand = OrdIS.mem pc cand.lhs*)
 
 (** Read and write a selected predicate in [cand] *)
 let get_predicate_cand cand pred =
@@ -382,7 +382,7 @@ let llog lvl =
         Format.eprintf "[Level=%d] %s" lvl str;
         flush stderr))
 
-let print_ordiset pp iset = OrdIS.iter (fun i -> fprintf pp "%d " i) iset
+let print_imap pp im = IM.iter (fun k v -> fprintf pp "(%d |-> %d) " k v) im
 
 let rec print_plist pp = function
   | p :: l ->
@@ -405,16 +405,16 @@ let print_cand pp (ckey, cand) =
       fprintf pp "[CMop of (%a, %a)] (n=[%a], memdep=%b) / "
         PrintAST.print_trapping_mode trap
         (print_operation PrintRTL.reg)
-        (op, args) print_ordiset cand.lhs_s cand.memdep
+        (op, args) print_imap cand.lhs cand.memdep
   | CCM (CMload (trap, chk, addr, args)) ->
       fprintf pp "[CMload of (%a, %s, %a)] (n=[%a], memdep=%b) / "
         PrintAST.print_trapping_mode trap
         (PrintAST.name_of_chunk chk)
         (PrintOp.print_addressing PrintRTL.reg)
-        (addr, args) print_ordiset cand.lhs_s cand.memdep
+        (addr, args) print_imap cand.lhs cand.memdep
   | CSR csr ->
-      fprintf pp "[CSR of [%a]], (n=[%a]) / " print_sr_ckey csr print_ordiset
-        cand.lhs_s
+      fprintf pp "[CSR of [%a]], (n=[%a]) / " print_sr_ckey csr print_imap
+        cand.lhs
 
 let print_predicates wl blk2id =
   if log_lvl >= 2 then
