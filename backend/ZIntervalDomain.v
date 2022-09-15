@@ -1285,6 +1285,110 @@ Proof.
       as (i0' & i1' & RE & MATCH0' & MATCH1').
     rewrite RE. split; constructor; assumption.
 Qed.
+
+Definition filter_cmplu (cmp : comparison)
+           (a0 a1 : ival) : ival*ival :=
+  match a0, a1 with
+  | (Ilong i0), (Ilong i1) =>
+      match cmp with
+      | Cle =>
+          match Int64_Modulus_Interval.filter_less_equal i0 i1 with
+          | Some(i0', i1') => ((Ilong i0'), (Ilong i1'))
+          | None => (Ibot, Ibot)
+          end
+      | Cge =>
+          match Int64_Modulus_Interval.filter_less_equal i1 i0 with
+          | Some(i1', i0') => ((Ilong i0'), (Ilong i1'))
+          | None => (Ibot, Ibot)
+          end
+      | Clt =>
+          match Int64_Modulus_Interval.filter_less i0 i1 with
+          | Some(i0', i1') => ((Ilong i0'), (Ilong i1'))
+          | None => (Ibot, Ibot)
+          end
+      | Cgt =>
+          match Int64_Modulus_Interval.filter_less i1 i0 with
+          | Some(i1', i0') => ((Ilong i0'), (Ilong i1'))
+          | None => (Ibot, Ibot)
+          end
+      | Ceq =>
+          match Int64_Modulus_Interval.glb_nb i0 i1 with
+          | Some i' => ((Ilong i'), (Ilong i'))
+          | None => (Ibot, Ibot)
+          end
+      | Cne =>
+          match (Int64_Modulus_Interval.filter_less i0 i1),
+                (Int64_Modulus_Interval.filter_less i1 i0) with
+          | Some(i0', i1'), None => ((Ilong i0'), (Ilong i1'))
+          | None, Some(i1', i0') => ((Ilong i0'), (Ilong i1'))
+          | Some(i0', i1'), Some(i1'', i0'') =>
+              ((Ilong (Int64_Modulus_Interval.lub i0' i0'')),
+               (Ilong (Int64_Modulus_Interval.lub i1' i1'')))
+          | None, None => (Ibot, Ibot)
+          end
+
+      end
+  | _, _ => (a0, a1)
+  end.
+
+Lemma filter_cmplu_sound:
+  forall valid_ptr (cmp : comparison)
+         (a0 a1 : ival) (x0 x1 : val)
+         (MATCH0 : vmatch x0 a0) (MATCH1 : vmatch x1 a1)
+         (CMP : (Val.cmplu_bool valid_ptr cmp x0 x1) = Some true),
+    let (a0', a1') := filter_cmplu cmp a0 a1 in
+    vmatch x0 a0' /\ vmatch x1 a1'.
+Proof.
+  intros. inv MATCH0; inv MATCH1; cbn in *; try discriminate.
+  all: try (split; constructor; auto; fail).
+  destruct cmp; inv CMP.
+  - rewrite (Int64.same_if_eq _ _ H2) in *.
+    destruct (Int64_Modulus_Interval.zmatch_glb_nb _ _ _ H H0)
+      as (c & RE & MATCH).
+    rewrite RE. split; constructor; assumption.
+  - unfold Int64.eq in H2. destruct zeq as [EQ | NEQ]. discriminate.
+    assert ((Int64.unsigned l) < (Int64.unsigned l0) \/
+            (Int64.unsigned l0) < (Int64.unsigned l)) as CMP by lia.
+    destruct CMP as [CMP | CMP].
+    + destruct (Int64_Modulus_Interval.zmatch_filter_less _ _ _ _ H H0 CMP)
+        as (l0' & l1' & RE & MATCH0' & MATCH1').
+      rewrite RE.
+      destruct (Int64_Modulus_Interval.filter_less itv0 itv).
+      * destruct p.
+        split; constructor;
+          apply Int64_Modulus_Interval.zmatch_lub_left; assumption.
+      * split; constructor; assumption.
+    + destruct (Int64_Modulus_Interval.zmatch_filter_less _ _ _ _ H0 H CMP)
+        as (l0' & l1' & RE & MATCH0' & MATCH1').
+      rewrite RE.
+      destruct (Int64_Modulus_Interval.filter_less itv itv0).
+      * destruct p.
+        split; constructor;
+          apply Int64_Modulus_Interval.zmatch_lub_right; assumption.
+
+      * split; constructor; assumption.
+      
+  - unfold Int64.ltu in H2. destruct zlt as [CMP | BAD]. 2: discriminate.
+    destruct (Int64_Modulus_Interval.zmatch_filter_less _ _ _ _ H H0 CMP)
+      as (l0' & l1' & RE & MATCH0' & MATCH1').
+    rewrite RE.
+    split; constructor; assumption.
+  - unfold Int64.ltu in H2. destruct zlt as [BAD | CMP]. discriminate.
+    assert (Int64.unsigned l <= Int64.unsigned l0) as CMP' by lia.
+    destruct (Int64_Modulus_Interval.zmatch_filter_less_equal _ _ _ _ H H0 CMP')
+      as (l0' & l1' & RE & MATCH0' & MATCH1').
+    rewrite RE. split; constructor; assumption.
+  - unfold Int64.ltu in H2. destruct zlt as [CMP | BAD]. 2: discriminate.
+    destruct (Int64_Modulus_Interval.zmatch_filter_less _ _ _ _ H0 H CMP)
+      as (l0' & l1' & RE & MATCH0' & MATCH1').
+    rewrite RE.
+    split; constructor; assumption.
+  - unfold Int64.ltu in H2. destruct zlt as [BAD | CMP]. discriminate.
+    assert (Int64.unsigned l0 <= Int64.unsigned l) as CMP' by lia.
+    destruct (Int64_Modulus_Interval.zmatch_filter_less_equal _ _ _ _ H0 H CMP')
+      as (l0' & l1' & RE & MATCH0' & MATCH1').
+    rewrite RE. split; constructor; assumption.
+Qed.
       
 Module AVal <: SEMILATTICE_WITH_TOP.
 
