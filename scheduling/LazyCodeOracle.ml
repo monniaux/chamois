@@ -933,11 +933,6 @@ let replace_original_occurence offset_target ckey vaux ib =
           match ib with
           | Bstore (chk, addr, args, src, iinfo) ->
               Bstore (chk, addr, subst_vaux args, src, iinfo)
-          | BF (Bcall (s, rind, args, dst, succ), iinfo) ->
-              BF (Bcall (s, rind, subst_vaux args, dst, succ), iinfo)
-          | BF (Btailcall (s, rind, args), iinfo) ->
-              BF (Btailcall (s, rind, subst_vaux args), iinfo)
-          | BF (Bjumptable (_, tbl), iinfo) -> BF (Bjumptable (vaux, tbl), iinfo)
           | _ -> ib
         else ib
   in
