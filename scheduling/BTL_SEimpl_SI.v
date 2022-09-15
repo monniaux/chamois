@@ -109,7 +109,7 @@ Proof.
   exploit (hrs_lir_get_exists_rop ctx args hrs hrs_old rop sis si); eauto;
   intros (sv' & RSV); subst.
   exploit root_sapply_rop_subst; eauto; intros ESVEQ1.
-  exploit root_happly_correct; eauto; intros ESVEQ2.
+  exploit @root_happly_correct; eauto; intros ESVEQ2.
   exists (rop_subst (ext si) rop args); split; eauto.
   rewrite ESVEQ2; eassumption.
 Qed.
@@ -156,7 +156,7 @@ Proof.
     exploit hrs_lir_get_subst; eauto; intros ELSVEQ.
     remember ROP as ROP'; clear HeqROP'; revert ROP'; unfold root_sapply; autodestruct.
     intros LMAP HROP; exploit hrs_lir_get_correct; eauto; intros LREQ.
-    exploit root_happly_correct; eauto; intros SEVAL_RHA.
+    exploit @root_happly_correct; eauto; intros SEVAL_RHA.
     exploit (@simplify_correct _ _ RRULES); eauto; [ rewrite <- SEVAL_RHA; inv ROK; apply OK_RREG; auto |].
     intros ESVEQ; erewrite <- red_PTree_set_rop_sv_subst; eauto.
     unfold ris_sreg_set, ris_sreg_get; reflexivity.
@@ -193,7 +193,7 @@ Proof.
   - exploit (hrs_lir_get_exists_rop ctx args hrs hrs_old rop sis si); eauto.
     intros (sv' & RSV); subst.
     exploit root_sapply_rop_subst; eauto; intros ESVEQ1.
-    exploit root_happly_correct; eauto; intros ESVEQ2.
+    exploit @root_happly_correct; eauto; intros ESVEQ2.
     rewrite <- ESVEQ1, <- ESVEQ2; eauto.
   - exploit (hrs_lir_get_exists_rop ctx args hrs hrs_old rop sis si); eauto.
     intros (sv' & RSV); subst.
@@ -231,7 +231,7 @@ Proof.
     + remember RSV as RSV'; clear HeqRSV'; revert RSV'; unfold root_sapply; autodestruct.
       intros LMAP HROP; exploit hrs_lir_get_correct; eauto; intros LREQ.
       revert H3; unfold rop_subst.
-      exploit root_happly_correct; eauto; intros SEVAL_RHA.
+      exploit @root_happly_correct; eauto; intros SEVAL_RHA.
       exploit hrs_lir_get_subst; eauto; intros LRSUBST.
       eapply lsv_in_imp_correct in Hexta1; eauto.
       assert (OK_RHA: eval_sval ctx exta0 <> None) by eauto.

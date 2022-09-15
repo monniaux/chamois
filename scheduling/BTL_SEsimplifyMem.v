@@ -1,4 +1,5 @@
 Require Import Coqlib AST Values Integers Memory.
+Require Import OptionMonad.
 Require Import Op.
 Require Import BTL_SEtheory.
 Require Import BTL_SEsimuref.
@@ -59,24 +60,25 @@ Definition offset_chunk_lt (ofs0 : ptrofs) (chk0 : memory_chunk)
   := (Ptrofs.unsigned ofs0 + size_chunk chk0) <= Ptrofs.unsigned ofs1 /\
      (Ptrofs.unsigned ofs1 + size_chunk chk1) <= Ptrofs.unsigned ofs0 + Ptrofs.modulus.
 
-Lemma rewrite_load_store ctx (sm : smem) (chk0 chk1 : memory_chunk)
+Lemma rewrite_load_store ctx (sm : smem) (trap : trapping_mode) (chk0 chk1 : memory_chunk)
   (ofs0 ofs1 : ptrofs) (sbase : list_sval) (sv1 : sval)
   hc0 hc1
   (Lt : offset_chunk_lt ofs0 chk0 ofs1 chk1 \/ offset_chunk_lt ofs1 chk1 ofs0 chk0):
-  let r0 := eval_sval ctx (Sload  (Sstore sm chk1 (Aindexed ofs1) sbase sv1 hc0)
-                                  NOTRAP chk0 (Aindexed ofs0) sbase hc1) in
-  let r1 := eval_sval ctx (fSload sm NOTRAP chk0 (Aindexed ofs0) sbase)  in
-  r0 <> None -> r0 = r1.
+  let sm' := Sstore sm chk1 (Aindexed ofs1) sbase sv1 hc0 in
+  alive (eval_smem ctx sm') ->
+  sval_equiv ctx
+    (Sload  sm' trap chk0 (Aindexed ofs0) sbase hc1)
+    (fSload sm  trap chk0 (Aindexed ofs0) sbase).
 Proof.
   simpl.
   case (eval_list_sval ctx sbase) as [[|b[|]]|]; try solve [reflexivity|congruence].
   case (eval_smem      ctx    sm) as [m0|].      2:reflexivity.
   case (eval_sval      ctx   sv1) as [v1|].      2:congruence.
-  intros HSome.
+  intros MALIVE.
   assert (b_eq: exists bb bo, b = Vptr bb bo).
-    { revert HSome. case b as []; simpl; try congruence; eauto. }
+    { revert MALIVE. case b as []; simpl; try congruence; eauto. }
   case b_eq as [bb [bo ->]].
-  revert HSome. unfold Mem.storev. simpl.
+  revert MALIVE. unfold Mem.storev. simpl.
   case (Mem.store _ _ _ _)  as [m1|] eqn:EQ_MEM. 2:congruence.
   intros _.
   set (bofs0 := Ptrofs.unsigned _).
@@ -189,26 +191,26 @@ Next Obligation. repeat split; intros; intros []; congruence. Qed.
 
 (* TODO? sargs: [list_sval] vs [list sval] *)
 Fixpoint rewrite_load_base_offsets (sm: smem)
-  (chk: memory_chunk) (addr: addressing) (sargs : list_sval)
+  (trap : trapping_mode) (chk: memory_chunk) (addr: addressing) (sargs : list_sval)
   {struct sm}
   : option sval
   := match addr, sm with
   | Aindexed ofs, Sstore sm1 chk1 (Aindexed ofs1) sargs1 sv1 _ =>
       if list_sval_eqv_dec sargs sargs1 (* Structural equality test *)
         &&& test_disjoint_offsets ofs chk ofs1 chk1
-      then Some match rewrite_load_base_offsets sm1 chk addr sargs with
+      then Some match rewrite_load_base_offsets sm1 trap chk addr sargs with
            | Some sv' => sv'
-           | None     => fSload sm1 NOTRAP chk addr sargs
+           | None     => fSload sm1 trap chk addr sargs
            end
       else None
   | _,_ => None
   end.
 
 Lemma rewrite_load_base_offsets_correct
-   (ctx : iblock_common_context) sm chunk addr sargs rew
-   (RW: rewrite_load_base_offsets sm chunk addr sargs = Some rew):
-   let r := eval_sval ctx (fSload sm NOTRAP chunk addr sargs) in
-   r <> None -> eval_sval ctx rew = r.
+   (ctx : iblock_common_context) sm trap chunk addr sargs rew
+   (RW: rewrite_load_base_offsets sm trap chunk addr sargs = Some rew):
+   let r := eval_sval ctx (fSload sm trap chunk addr sargs) in
+   alive (eval_smem ctx sm) -> eval_sval ctx rew = r.
 Proof.
   induction sm as [|sm1 IH chk1 addr1 sargs1 sv1 ?]; simpl in RW; destruct addr; try congruence.
   destruct addr1; try congruence.
@@ -216,35 +218,37 @@ Proof.
   destruct test_disjoint_offsets eqn:Disj in RW. 2:congruence.
   apply test_disjoint_offsets_sound in Disj.
   injection RW as RW.
-  match goal with |- context G[sargs1] =>
+  do 2 match goal with |- context G[sargs1] =>
       let cG := context G [sargs1] in let cG' := context G [sargs ] in
       replace cG with cG' by (simpl; rewrite EQ; reflexivity)
   end; clear EQ.
-  intros r Hr.
+  intros r MALIVE.
   exploit rewrite_load_store.
     exact Disj.
-    exact Hr.
-  unfold fSload in r. fold r. intro LS. rewrite LS.
+    exact MALIVE.
+  set (r' := _ : option val). replace r' with r by (unfold r, r', fSload; reflexivity).
+  intro LS. rewrite LS.
   destruct rewrite_load_base_offsets eqn:Rec in RW; subst rew.
-  - apply IH in Rec. 2:{ rewrite <- LS. exact Hr. }
-    apply Rec.
+  - apply IH in Rec. apply Rec.
+    revert MALIVE.
+    simpl. repeat autodestruct.
   - reflexivity.
 Qed.
 
 
 Definition rewrite_load (RRULES: rrules_set) (sm: smem)
-  (chunk: memory_chunk) (addr: addressing) (lsv: list_sval)
+  (trap : trapping_mode) (chunk: memory_chunk) (addr: addressing) (lsv: list_sval)
   : option sval
   := match RRULES with
-  | RRschedule => rewrite_load_base_offsets sm chunk addr lsv
+  | RRschedule => rewrite_load_base_offsets sm trap chunk addr lsv
   | _ => None
   end.
 
 Lemma rewrite_load_correct
-   (ctx : iblock_common_context) (RRULES: rrules_set) sm chunk addr sargs rew
-   (RW: rewrite_load RRULES sm chunk addr sargs = Some rew):
-   let r := eval_sval ctx (fSload sm NOTRAP chunk addr sargs) in
-   r <> None -> eval_sval ctx rew = r.
+   (ctx : iblock_common_context) (RRULES: rrules_set) sm trap chunk addr sargs rew
+   (RW: rewrite_load RRULES sm trap chunk addr sargs = Some rew):
+   let r := eval_sval ctx (fSload sm trap chunk addr sargs) in
+   alive (eval_smem ctx sm) -> eval_sval ctx rew = r.
 Proof.
   destruct RRULES; simpl in RW; try congruence.
   - (*Case RRschedule*)

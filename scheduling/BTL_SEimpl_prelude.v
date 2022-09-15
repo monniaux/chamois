@@ -827,10 +827,33 @@ Proof.
 Qed.
 Local Hint Resolve lsv_in_imp_correct: wlp.
 
+
+Definition hrewrite_load (sm: smem)
+  (trap : trapping_mode) (chunk: memory_chunk) (addr: addressing) (lsv: list_sval)
+  : ?? sval :=
+  match rewrite_load RRULES sm trap chunk addr lsv with
+  | Some fsv => fsval_proj fsv
+  | None => hSload sm trap chunk addr lsv
+  end.
+
+Lemma hrewrite_load_correct sm trap chunk addr lsv:
+  WHEN hrewrite_load sm trap chunk addr lsv ~> rew THEN
+  forall ctx,
+  alive (eval_smem ctx sm) -> sval_equiv ctx rew (fSload sm trap chunk addr lsv).
+Proof.
+  unfold hrewrite_load.
+  case rewrite_load as [rew|] eqn:REW0; intros rew' REW ctx MALIVE.
+  + apply fsval_proj_correct in REW. rewrite <- REW.
+    eapply rewrite_load_correct in REW0; eauto.
+  + apply hSload_correct in REW; eauto.
+Qed.
+Global Opaque hrewrite_load.
+
+
 Definition root_happly (rsv: root_op) (lsv: list_sval) (sm: smem): ?? sval :=
   match rsv with
   | Rop op => hSop op lsv
-  | Rload trap chunk addr => hSload sm trap chunk addr lsv
+  | Rload trap chunk addr => hrewrite_load sm trap chunk addr lsv
   end.
 
 Lemma root_happly_correct (rsv: root_op) lir hrs hrs_old:
@@ -845,9 +868,14 @@ Lemma root_happly_correct (rsv: root_op) lir hrs hrs_old:
 Proof.
   unfold root_sapply, root_happly; destruct rsv; wlp_simplify;
   generalize RSV; clear RSV; autodestruct; intros; inv RSV; inversion RR_OLD.
-  all:
-    simpl; erewrite H; try rewrite MEM_EQ; eauto with wlp;
-    eapply hrs_lir_get_correct; eauto.
+  - simpl; erewrite H; eauto with wlp; eapply hrs_lir_get_correct; eauto.
+  - exploit hrewrite_load_correct; eauto.
+    + rewrite MEM_EQ. apply ROK_OLD.
+    + intros ->.
+      simpl.
+      rewrite MEM_EQ, MEM_EQ0 by assumption.
+      exploit hrs_lir_get_correct; eauto.
+      intros ->. reflexivity.
 Qed.
 
 Lemma root_happly_input_correct (rsv: root_op) lr hrs hrs_old:
@@ -861,9 +889,14 @@ Lemma root_happly_input_correct (rsv: root_op) lr hrs hrs_old:
 Proof.
   unfold root_sapply, root_happly; destruct rsv; wlp_simplify;
   generalize RSV; clear RSV; autodestruct; intros; inv RSV; inversion RR_OLD.
-  all:
-    simpl; erewrite H; try rewrite MEM_EQ; eauto with wlp;
-    eapply hrs_lir_get_input_correct; eauto.
+  - simpl; erewrite H; eauto with wlp; eapply hrs_lir_get_input_correct; eauto.
+  - exploit hrewrite_load_correct; eauto.
+    + rewrite MEM_EQ. apply ROK_OLD.
+    + intros ->.
+      simpl.
+      rewrite MEM_EQ, MEM_EQ0 by assumption.
+      exploit hrs_lir_get_input_correct; eauto.
+      intros ->. reflexivity.
 Qed.
 Global Opaque root_happly.
 
@@ -900,11 +933,8 @@ Definition simplify (rsv: root_op) (lsv: list sval) (lhsv: list_sval) (sm: smem)
         | None => hSop op lhsv
         end
       end
-  | Rload _ chunk addr => 
-      match rewrite_load RRULES sm chunk addr lhsv with
-      | Some fsv => fsval_proj fsv
-      | None => hSload sm NOTRAP chunk addr lhsv
-      end
+  | Rload _ chunk addr =>
+      hrewrite_load sm NOTRAP chunk addr lhsv
   end.
 
 Lemma simplify_input_correct ctx (rsv: root_op) lr hrs hrs_old sis si sv
@@ -948,10 +978,9 @@ Proof.
         apply Hlir_get in EQ. 2:solve [eauto]. simpl in EQ.
       destruct trap; simpl; repeat autodestruct; rewrite EQ. }
     rewrite EQ0. rewrite EQ0 in SEVAL.
-    unfold simplify in Hsv'. destruct (rewrite_load _ _ _ _ _) as [rew|] eqn:REW_EQ in Hsv'.
-    + apply fsval_proj_correct in Hsv'. rewrite <- Hsv'.
-      symmetry. eapply rewrite_load_correct; eassumption.
-    + exploit hSload_correct; eauto.
+    apply hrewrite_load_correct in Hsv'.
+    symmetry. apply Hsv'.
+    revert SEVAL. simpl. repeat autodestruct.
 Qed.
 
 Lemma simplify_correct ctx (rsv: root_op) lir hrs hrs_old sis si sv
@@ -996,10 +1025,9 @@ Proof.
         apply Hlir_get in EQ. 2,3:solve [eauto]. simpl in EQ.
       destruct trap; simpl; repeat autodestruct; rewrite EQ. }
     rewrite EQ0. rewrite EQ0 in SEVAL.
-    unfold simplify in Hsv'. destruct (rewrite_load _ _ _ _ _) as [rew|] eqn:REW_EQ in Hsv'.
-    + apply fsval_proj_correct in Hsv'. rewrite <- Hsv'.
-      symmetry. eapply rewrite_load_correct; eassumption.
-    + exploit hSload_correct; eauto.
+    apply hrewrite_load_correct in Hsv'.
+    symmetry. apply Hsv'.
+    revert SEVAL. simpl. repeat autodestruct.
 Qed.
 Local Hint Resolve simplify_input_correct: wlp.
 Global Opaque simplify.
