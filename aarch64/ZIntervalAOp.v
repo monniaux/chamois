@@ -4,11 +4,30 @@ Require Import Op RTL ZIntervalDomain.
 
 Definition filter_static_condition (cond: condition) (vl: list ival): list ival :=
   match cond, vl with
-  | (Ccomp Ceq | Ccompu Ceq), v1 :: v2 :: nil =>
-      let v := iglb v1 v2 in
-      v :: v :: nil
-  | (Ccompimm Ceq n | Ccompuimm Ceq n), v1 :: nil =>
-      (iglb v1 (intconst n))::nil
+  | (Ccomp cmp), v1 :: v2 :: nil =>
+      let v' := filter_cmp cmp v1 v2 in
+      (fst v') :: (snd v') :: nil
+  | (Ccompimm cmp imm), v1 :: nil =>
+      let v' := filter_cmp cmp v1 (intconst imm) in
+      (fst v') :: nil
+  | (Ccompu cmp), v1 :: v2 :: nil =>
+      let v' := filter_cmpu cmp v1 v2 in
+      (fst v') :: (snd v') :: nil
+  | (Ccompuimm cmp imm), v1 :: nil =>
+      let v' := filter_cmpu cmp v1 (intconst imm) in
+      (fst v') :: nil
+  | (Ccompl cmp), v1 :: v2 :: nil =>
+      let v' := filter_cmpl cmp v1 v2 in
+      (fst v') :: (snd v') :: nil
+  | (Ccomplimm cmp imm), v1 :: nil =>
+      let v' := filter_cmpl cmp v1 (longconst imm) in
+      (fst v') :: nil
+  | (Ccomplu cmp), v1 :: v2 :: nil =>
+      let v' := filter_cmplu cmp v1 v2 in
+      (fst v') :: (snd v') :: nil
+  | (Ccompluimm cmp imm), v1 :: nil =>
+      let v' := filter_cmplu cmp v1 (longconst imm) in
+      (fst v') :: nil
   | _, _ => vl
   end.
 
@@ -18,19 +37,71 @@ Theorem filter_static_condition_sound:
          (COND : (eval_condition cond vargs m) = Some true),
      (list_forall2 vmatch vargs (filter_static_condition cond aargs)).
 Proof.
-  intros.
-  destruct cond; cbn in *; try discriminate ; auto.
-  all: destruct c; cbn in *; try discriminate; auto.
-  all: destruct aargs as [ | a1 [ | a2 [ | ]]]; try discriminate;
-    destruct vargs as [ | v1 [ | v2 [ | ]]]; try discriminate;
-    repeat constructor; inv MATCH; try inv H4; auto.
-
-  1, 2,3,4: destruct v1; destruct v2; cbn in COND; try discriminate;
-    inv COND; apply Int.same_if_eq in H0;
-  subst i0; apply vmatch_glb; assumption.
-  1, 2: destruct v1; cbn in COND; try discriminate;
-    inv COND; apply Int.same_if_eq in H0;
-  subst; apply vmatch_glb; auto; constructor; auto with ival.
+  destruct cond; intros; cbn; trivial.
+  - destruct aargs ; [assumption | idtac];
+    destruct aargs ; [assumption | idtac];
+    destruct aargs ; [idtac | assumption].
+    inv MATCH. inv H3. inv H5. cbn in COND.
+    pose proof (filter_cmp_sound _ _ _ _ _ H2 H4 COND) as SOUND.
+    destruct filter_cmp as (a1' & a0').
+    destruct SOUND as (SOUND1 & SOUND0).
+    repeat (constructor; cbn; trivial).
+  - destruct aargs ; [assumption | idtac];
+    destruct aargs ; [assumption | idtac];
+    destruct aargs ; [idtac | assumption].
+    inv MATCH. inv H3. inv H5. cbn in COND.
+    pose proof (filter_cmpu_sound _ _ _ _ _ _ H2 H4 COND) as SOUND.
+    destruct filter_cmpu as (a1' & a0').
+    destruct SOUND as (SOUND1 & SOUND0).
+    repeat (constructor; cbn; trivial).
+  - destruct aargs ; [assumption | idtac];
+    destruct aargs ; [idtac | assumption].
+    inv MATCH. inv H3. cbn in COND.
+    pose proof (intconst_sound n) as CONST.
+    pose proof (filter_cmp_sound _ _ _ _ _ H2 CONST COND) as SOUND.
+    destruct filter_cmp as (a1' & a0').
+    destruct SOUND as (SOUND1 & SOUND0).
+    repeat (constructor; cbn; trivial).
+  - destruct aargs ; [assumption | idtac];
+    destruct aargs ; [idtac | assumption].
+    inv MATCH. inv H3. cbn in COND.
+    pose proof (intconst_sound n) as CONST.
+    pose proof (filter_cmpu_sound _ _ _ _ _ _ H2 CONST COND) as SOUND.
+    destruct filter_cmpu as (a1' & a0').
+    destruct SOUND as (SOUND1 & SOUND0).
+    repeat (constructor; cbn; trivial).
+  - destruct aargs ; [assumption | idtac];
+    destruct aargs ; [assumption | idtac];
+    destruct aargs ; [idtac | assumption].
+    inv MATCH. inv H3. inv H5. cbn in COND.
+    pose proof (filter_cmpl_sound _ _ _ _ _ H2 H4 COND) as SOUND.
+    destruct filter_cmpl as (a1' & a0').
+    destruct SOUND as (SOUND1 & SOUND0).
+    repeat (constructor; cbn; trivial).
+  - destruct aargs ; [assumption | idtac];
+    destruct aargs ; [assumption | idtac];
+    destruct aargs ; [idtac | assumption].
+    inv MATCH. inv H3. inv H5. cbn in COND.
+    pose proof (filter_cmplu_sound _ _ _ _ _ _ H2 H4 COND) as SOUND.
+    destruct filter_cmplu as (a1' & a0').
+    destruct SOUND as (SOUND1 & SOUND0).
+    repeat (constructor; cbn; trivial).
+  - destruct aargs ; [assumption | idtac];
+    destruct aargs ; [idtac | assumption].
+    inv MATCH. inv H3. cbn in COND.
+    pose proof (longconst_sound n) as CONST.
+    pose proof (filter_cmpl_sound _ _ _ _ _ H2 CONST COND) as SOUND.
+    destruct filter_cmpl as (a1' & a0').
+    destruct SOUND as (SOUND1 & SOUND0).
+    repeat (constructor; cbn; trivial).
+  - destruct aargs ; [assumption | idtac];
+    destruct aargs ; [idtac | assumption].
+    inv MATCH. inv H3. cbn in COND.
+    pose proof (longconst_sound n) as CONST.
+    pose proof (filter_cmplu_sound _ _ _ _ _ _ H2 CONST COND) as SOUND.
+    destruct filter_cmplu as (a1' & a0').
+    destruct SOUND as (SOUND1 & SOUND0).
+    repeat (constructor; cbn; trivial).
 Qed.
 
 Definition eval_static_operation (op: operation) (vl: list ival): ival :=
