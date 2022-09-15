@@ -1525,7 +1525,55 @@ Proof.
 
       * split; constructor; assumption.
 Qed.
-      
+
+Definition any_int := Iint Int_Modulus_Interval.full_range.
+
+Lemma any_int_sound : forall z, vmatch (Vint z) any_int.
+Proof.
+  intro. constructor.
+  apply Int_Modulus_Interval.zmatch_full_range.
+  apply Int.unsigned_range.
+Qed.
+
+Definition any_long := Ilong Int64_Modulus_Interval.full_range.
+
+Lemma any_long_sound : forall z, vmatch (Vlong z) any_long.
+Proof.
+  intro. constructor.
+  apply Int64_Modulus_Interval.zmatch_full_range.
+  apply Int64.unsigned_range.
+Qed.
+
+Definition neg v := sub (intconst (Int.zero)) v.
+Lemma neg_sound: forall v x (MATCH : vmatch x v), vmatch (Val.neg x) (neg v).
+Proof.
+  intros. inv MATCH; cbn in *; try constructor.
+  change (Int.unsigned Int.zero) with 0.
+  replace (Int.unsigned (Int.neg i)) with ((0 - Int.unsigned i) mod Int.modulus).
+  { apply Int_Modulus_Interval.zmatch_sub.
+    - apply Int_Modulus_Interval.zmatch_intconst.
+    - assumption.
+  }
+  unfold Int.neg.
+  rewrite Int.unsigned_repr_eq.
+  reflexivity.
+Qed.
+
+Definition negl v := subl (longconst (Int64.zero)) v.
+Lemma negl_sound: forall v x (MATCH : vmatch x v), vmatch (Val.negl x) (negl v).
+Proof.
+  intros. inv MATCH; cbn in *; try constructor.
+  change (Int64.unsigned Int64.zero) with 0.
+  replace (Int64.unsigned (Int64.neg l)) with ((0 - Int64.unsigned l) mod Int64.modulus).
+  { apply Int64_Modulus_Interval.zmatch_sub.
+    - apply Int64_Modulus_Interval.zmatch_intconst.
+    - assumption.
+  }
+  unfold Int64.neg.
+  rewrite Int64.unsigned_repr_eq.
+  reflexivity.
+Qed.
+
 Module AVal <: SEMILATTICE_WITH_TOP.
 
   Definition t := ival.
@@ -1660,4 +1708,4 @@ Qed.
 
 Module Interval_Analysis := ADD_BOTTOM(AE).
 
-Global Hint Resolve vmatch_glb zmatch_intconst zmatch_longconst : ival.
+Global Hint Resolve vmatch_glb zmatch_intconst zmatch_longconst intconst_sound longconst_sound any_int_sound any_long_sound add_sound sub_sound mul_sound addl_sound subl_sound mull_sound neg_sound negl_sound : ival.

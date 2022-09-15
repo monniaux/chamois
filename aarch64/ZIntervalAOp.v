@@ -31,6 +31,159 @@ Definition filter_static_condition (cond: condition) (vl: list ival): list ival 
   | _, _ => vl
   end.
 
+Definition eval_static_operation (op: operation) (vl: list ival): ival :=
+  match op, vl with
+  | Omove, v1::nil => v1
+  | Ocopy ty, v1::v2::nil => Itop
+  | Ointconst n, nil => intconst n
+  | Olongconst n, nil => longconst n
+  | Ofloatconst n, nil => Itop
+  | Osingleconst n, nil => Itop
+  | Oaddrsymbol id ofs, nil => Itop
+  | Oaddrstack ofs, nil => Itop
+
+  | Oshift s a, v1::nil => Itop  
+  | Oadd, v1::v2::nil => add v1 v2
+  | Oaddshift s a, v1::v2::nil => Itop (* TODO *)
+  | Oaddimm n, v1::nil => add v1 (intconst n)
+  | Oneg, v1::nil => neg v1
+  | Onegshift s a, v1::nil => Itop (* TODO *)
+  | Osub, v1::v2::nil => sub v1 v2
+  | Osubshift s a, v1::v2::nil => Itop (* TODO *)
+  | Omul, v1::v2::nil => mul v1 v2
+  | Omuladd, v1::v2::v3::nil => add v1 (mul v2 v3)
+  | Omulsub, v1::v2::v3::nil => sub v1 (mul v2 v3)
+  | Odiv, v1::v2::nil => Itop
+  | Odivu, v1::v2::nil => Itop
+  | Oand, v1::v2::nil => Itop
+  | Oandshift s a, v1::v2::nil => Itop
+  | Oandimm n, v1::nil => Itop
+  | Oor, v1::v2::nil => Itop
+  | Oorshift s a, v1::v2::nil => Itop
+  | Oorimm n, v1::nil => Itop
+  | Oxor, v1::v2::nil => Itop
+  | Oxorshift s a, v1::v2::nil => Itop
+  | Oxorimm n, v1::nil => Itop
+  | Onot, v1::nil => Itop
+  | Onotshift s a, v1::nil => Itop
+  | Obic, v1::v2::nil => Itop
+  | Obicshift s a, v1::v2::nil => Itop
+  | Oorn, v1::v2::nil => Itop
+  | Oornshift s a, v1::v2::nil => Itop
+  | Oeqv, v1::v2::nil => Itop
+  | Oeqvshift s a, v1::v2::nil => Itop
+  | Oshl, v1::v2::nil => Itop
+  | Oshr, v1::v2::nil => Itop
+  | Oshru, v1::v2::nil => Itop
+  | Oshrximm n, v1::nil => Itop
+  | Ozext s, v1::nil => Itop (* TODO *)
+  | Osext s, v1::nil => Itop (* TODO *)
+  | Oshlzext s a, v1::nil => Itop
+  | Oshlsext s a, v1::nil => Itop
+  | Ozextshr a s, v1::nil => Itop
+  | Osextshr a s, v1::nil => Itop
+
+  | Oshiftl s a, v1::nil => Itop
+  | Oextend x a, v1::nil => Itop (* TODO *)
+  | Omakelong, v1::v2::nil => Itop (* TODO *)
+  | Olowlong, v1::nil => Itop
+  | Ohighlong, v1::nil => Itop
+  | Oaddl, v1::v2::nil => addl v1 v2
+  | Oaddlshift s a, v1::v2::nil => Itop (* TODO *)
+  | Oaddlext x a, v1::v2::nil => Itop (* TODO *)
+  | Oaddlimm n, v1::nil => addl v1 (longconst n)
+  | Onegl, v1::nil => negl v1
+  | Oneglshift s a, v1::nil => Itop (* TODO *)
+  | Osubl, v1::v2::nil => subl v1 v2
+  | Osublshift s a, v1::v2::nil => Itop (* TODO *)
+  | Osublext x a, v1::v2::nil => Itop (* TODO *)
+  | Omull, v1::v2::nil => mull v1 v2
+  | Omulladd, v1::v2::v3::nil => addl v1 (mull v2 v3)
+  | Omullsub, v1::v2::v3::nil => subl v1 (mull v2 v3)
+  | Omullhs, v1::v2::nil => Itop
+  | Omullhu, v1::v2::nil => Itop
+  | Odivl, v1::v2::nil => Itop
+  | Odivlu, v1::v2::nil => Itop
+  | Oandl, v1::v2::nil => Itop
+  | Oandlshift s a, v1::v2::nil => Itop
+  | Oandlimm n, v1::nil => Itop
+  | Oorl, v1::v2::nil => Itop
+  | Oorlshift s a, v1::v2::nil => Itop
+  | Oorlimm n, v1::nil => Itop
+  | Oxorl, v1::v2::nil => Itop
+  | Oxorlshift s a, v1::v2::nil => Itop
+  | Oxorlimm n, v1::nil => Itop
+  | Onotl, v1::nil => Itop
+  | Onotlshift s a, v1::nil => Itop
+  | Obicl, v1::v2::nil => Itop
+  | Obiclshift s a, v1::v2::nil => Itop
+  | Oornl, v1::v2::nil => Itop
+  | Oornlshift s a, v1::v2::nil => Itop
+  | Oeqvl, v1::v2::nil => Itop
+  | Oeqvlshift s a, v1::v2::nil => Itop
+  | Oshll, v1::v2::nil => Itop
+  | Oshrl, v1::v2::nil => Itop
+  | Oshrlu, v1::v2::nil => Itop
+  | Oshrlximm n, v1::nil => Itop
+  | Ozextl s, v1::nil => Itop
+  | Osextl s, v1::nil => Itop
+  | Oshllzext s a, v1::nil => Itop
+  | Oshllsext s a, v1::nil => Itop
+  | Ozextshrl a s, v1::nil => Itop
+  | Osextshrl a s, v1::nil => Itop
+
+  | Onegf, v1::nil => Itop
+  | Oabsf, v1::nil => Itop
+  | Oaddf, v1::v2::nil => Itop
+  | Osubf, v1::v2::nil => Itop
+  | Omulf, v1::v2::nil => Itop
+  | Odivf, v1::v2::nil => Itop
+
+  | Onegfs, v1::nil => Itop
+  | Oabsfs, v1::nil => Itop
+  | Oaddfs, v1::v2::nil => Itop
+  | Osubfs, v1::v2::nil => Itop
+  | Omulfs, v1::v2::nil => Itop
+  | Odivfs, v1::v2::nil => Itop
+
+  | Osingleoffloat, v1::nil => Itop
+  | Ofloatofsingle, v1::nil => Itop
+  | Ointoffloat, v1::nil => Itop
+  | Ointuoffloat, v1::nil => Itop
+  | Ofloatofint, v1::nil => Itop
+  | Ofloatofintu, v1::nil => Itop
+  | Ointofsingle, v1::nil => Itop
+  | Ointuofsingle, v1::nil => Itop
+  | Osingleofint, v1::nil => Itop
+  | Osingleofintu, v1::nil => Itop
+  | Olongoffloat, v1::nil => Itop
+  | Olonguoffloat, v1::nil => Itop
+  | Ofloatoflong, v1::nil => Itop
+  | Ofloatoflongu, v1::nil => Itop
+  | Olongofsingle, v1::nil => Itop
+  | Olonguofsingle, v1::nil => Itop
+  | Osingleoflong, v1::nil => Itop
+  | Osingleoflongu, v1::nil => Itop
+
+  | Ocmp c, _ => Itop (* TODO *)
+  | Osel c ty, v1::v2::vl => Itop (* TODO *)
+
+  | Obits_of_single, v1::nil => Itop
+  | Obits_of_float, v1::nil => Itop
+  | Osingle_of_bits, v1::nil => Itop
+  | Ofloat_of_bits, v1::nil => Itop
+
+  | _, _ => Ibot
+  end.
+
+Section SOUNDNESS.
+(* Variable bc: block_classification. *)
+Variable genF genV: Type.  
+Variable ge: Genv.t genF genV.
+(* Hypothesis GENV: genv_match bc ge. *)
+Variable sp: block.
+(* Hypothesis STACK: bc sp = BCstack. *)
+
 Theorem filter_static_condition_sound:
   forall cond vargs m aargs
          (MATCH : list_forall2 vmatch vargs aargs)
@@ -104,147 +257,21 @@ Proof.
     repeat (constructor; cbn; trivial).
 Qed.
 
-Definition eval_static_operation (op: operation) (vl: list ival): ival :=
-  match op, vl with
-  | Omove, v1::nil => v1
-  | Ocopy ty, v1::v2::nil => any_int
-  | Ointconst n, nil => intconst n
-  | Olongconst n, nil => longconst n
-  | Ofloatconst n, nil => any_int
-  | Osingleconst n, nil => any_int
-  | Oaddrsymbol id ofs, nil => any_int
-  | Oaddrstack ofs, nil => any_int
-
-  | Oshift s a, v1::nil => any_int  
-  | Oadd, v1::v2::nil => add v1 v2
-  | Oaddshift s a, v1::v2::nil => any_int (* TODO *)
-  | Oaddimm n, v1::nil => add v1 (intconst n)
-  | Oneg, v1::nil => sub (intconst Int.zero) v1
-  | Onegshift s a, v1::nil => any_int (* TODO *)
-  | Osub, v1::v2::nil => sub v1 v2
-  | Osubshift s a, v1::v2::nil => any_int (* TODO *)
-  | Omul, v1::v2::nil => mul v1 v2
-  | Omuladd, v1::v2::v3::nil => add v1 (mul v2 v3)
-  | Omulsub, v1::v2::v3::nil => sub v1 (mul v2 v3)
-  | Odiv, v1::v2::nil => any_int
-  | Odivu, v1::v2::nil => any_int
-  | Oand, v1::v2::nil => any_int
-  | Oandshift s a, v1::v2::nil => any_int
-  | Oandimm n, v1::nil => any_int
-  | Oor, v1::v2::nil => any_int
-  | Oorshift s a, v1::v2::nil => any_int
-  | Oorimm n, v1::nil => any_int
-  | Oxor, v1::v2::nil => any_int
-  | Oxorshift s a, v1::v2::nil => any_int
-  | Oxorimm n, v1::nil => any_int
-  | Onot, v1::nil => any_int
-  | Onotshift s a, v1::nil => any_int
-  | Obic, v1::v2::nil => any_int
-  | Obicshift s a, v1::v2::nil => any_int
-  | Oorn, v1::v2::nil => any_int
-  | Oornshift s a, v1::v2::nil => any_int
-  | Oeqv, v1::v2::nil => any_int
-  | Oeqvshift s a, v1::v2::nil => any_int
-  | Oshl, v1::v2::nil => any_int
-  | Oshr, v1::v2::nil => any_int
-  | Oshru, v1::v2::nil => any_int
-  | Oshrximm n, v1::nil => any_int
-  | Ozext s, v1::nil => any_int (* TODO *)
-  | Osext s, v1::nil => any_int (* TODO *)
-  | Oshlzext s a, v1::nil => any_int
-  | Oshlsext s a, v1::nil => any_int
-  | Ozextshr a s, v1::nil => any_int
-  | Osextshr a s, v1::nil => any_int
-
-  | Oshiftl s a, v1::nil => any_long
-  | Oextend x a, v1::nil => any_long (* TODO *)
-  | Omakelong, v1::v2::nil => any_long (* TODO *)
-  | Olowlong, v1::nil => any_int
-  | Ohighlong, v1::nil => any_int
-  | Oaddl, v1::v2::nil => addl v1 v2
-  | Oaddlshift s a, v1::v2::nil => any_long (* TODO *)
-  | Oaddlext x a, v1::v2::nil => any_long (* TODO *)
-  | Oaddlimm n, v1::nil => addl v1 (longconst n)
-  | Onegl, v1::nil => subl (longconst Int64.zero) v1
-  | Oneglshift s a, v1::nil => any_long (* TODO *)
-  | Osubl, v1::v2::nil => subl v1 v2
-  | Osublshift s a, v1::v2::nil => any_long (* TODO *)
-  | Osublext x a, v1::v2::nil => any_long (* TODO *)
-  | Omull, v1::v2::nil => mull v1 v2
-  | Omulladd, v1::v2::v3::nil => addl v1 (mull v2 v3)
-  | Omullsub, v1::v2::v3::nil => subl v1 (mull v2 v3)
-  | Omullhs, v1::v2::nil => any_long
-  | Omullhu, v1::v2::nil => any_long
-  | Odivl, v1::v2::nil => any_long
-  | Odivlu, v1::v2::nil => any_long
-  | Oandl, v1::v2::nil => any_long
-  | Oandlshift s a, v1::v2::nil => any_long
-  | Oandlimm n, v1::nil => any_long
-  | Oorl, v1::v2::nil => any_long
-  | Oorlshift s a, v1::v2::nil => any_long
-  | Oorlimm n, v1::nil => any_long
-  | Oxorl, v1::v2::nil => any_long
-  | Oxorlshift s a, v1::v2::nil => any_long
-  | Oxorlimm n, v1::nil => any_long
-  | Onotl, v1::nil => any_long
-  | Onotlshift s a, v1::nil => any_long
-  | Obicl, v1::v2::nil => any_long
-  | Obiclshift s a, v1::v2::nil => any_long
-  | Oornl, v1::v2::nil => any_long
-  | Oornlshift s a, v1::v2::nil => any_long
-  | Oeqvl, v1::v2::nil => any_long
-  | Oeqvlshift s a, v1::v2::nil => any_long
-  | Oshll, v1::v2::nil => any_long
-  | Oshrl, v1::v2::nil => any_long
-  | Oshrlu, v1::v2::nil => any_long
-  | Oshrlximm n, v1::nil => any_long
-  | Ozextl s, v1::nil => any_long
-  | Osextl s, v1::nil => any_long
-  | Oshllzext s a, v1::nil => any_long
-  | Oshllsext s a, v1::nil => any_long
-  | Ozextshrl a s, v1::nil => any_long
-  | Osextshrl a s, v1::nil => any_long
-
-  | Onegf, v1::nil => Itop
-  | Oabsf, v1::nil => Itop
-  | Oaddf, v1::v2::nil => Itop
-  | Osubf, v1::v2::nil => Itop
-  | Omulf, v1::v2::nil => Itop
-  | Odivf, v1::v2::nil => Itop
-
-  | Onegfs, v1::nil => Itop
-  | Oabsfs, v1::nil => Itop
-  | Oaddfs, v1::v2::nil => Itop
-  | Osubfs, v1::v2::nil => Itop
-  | Omulfs, v1::v2::nil => Itop
-  | Odivfs, v1::v2::nil => Itop
-
-  | Osingleoffloat, v1::nil => Itop
-  | Ofloatofsingle, v1::nil => Itop
-  | Ointoffloat, v1::nil => Itop
-  | Ointuoffloat, v1::nil => Itop
-  | Ofloatofint, v1::nil => Itop
-  | Ofloatofintu, v1::nil => Itop
-  | Ointofsingle, v1::nil => Itop
-  | Ointuofsingle, v1::nil => Itop
-  | Osingleofint, v1::nil => Itop
-  | Osingleofintu, v1::nil => Itop
-  | Olongoffloat, v1::nil => Itop
-  | Olonguoffloat, v1::nil => Itop
-  | Ofloatoflong, v1::nil => Itop
-  | Ofloatoflongu, v1::nil => Itop
-  | Olongofsingle, v1::nil => Itop
-  | Olonguofsingle, v1::nil => Itop
-  | Osingleoflong, v1::nil => Itop
-  | Osingleoflongu, v1::nil => Itop
-
-  | Ocmp c, _ => any_int (* TODO *)
-  | Osel c ty, v1::v2::vl => Itop (* TODO *)
-
-  | Obits_of_single, v1::nil => any_int
-  | Obits_of_float, v1::nil => any_long
-  | Osingle_of_bits, v1::nil => Itop
-  | Ofloat_of_bits, v1::nil => Itop
-
-  | _, _ => Ibot
+Ltac InvHyps :=
+  match goal with
+  | [H: None = Some _ |- _ ] => discriminate
+  | [H: Some _ = Some _ |- _] => inv H
+  | [H1: match ?vl with nil => _ | _ :: _ => _ end = Some _ ,
+     H2: list_forall2 _ ?vl _ |- _ ] => inv H2; InvHyps
+  | _ => idtac
   end.
+
+Theorem eval_static_operation_sound:
+  forall op vargs m vres aargs,
+  eval_operation ge (Vptr sp Ptrofs.zero) op vargs m = Some vres ->
+  list_forall2 vmatch vargs aargs ->
+  vmatch vres (eval_static_operation op aargs).
+Proof.
+  unfold eval_operation, eval_static_operation; intros;
+    destruct op; InvHyps; eauto with ival.
+Qed.
