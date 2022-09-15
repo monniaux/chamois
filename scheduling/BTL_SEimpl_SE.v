@@ -2,7 +2,7 @@ Require Import Coqlib AST.
 Require Import Op Registers.
 Require Import BTL.
 Require Import BTL_SEsimuref BTL_SEtheory OptionMonad.
-Require Import BTL_SEsimplify BTL_SEsimplifyproof BTL_SEimpl_prelude.
+Require Import BTL_SEsimplify BTL_SEsimplifyproof BTL_SEsimplifyMem BTL_SEimpl_prelude.
 
 Import Notations.
 Import HConsing.
@@ -114,10 +114,31 @@ Global Opaque cbranch_expanse.
 
 (** ** Assignment of memory *)
 
+Definition hrewrite_store (sm: smem)
+  (chunk: memory_chunk) (addr: addressing) (lsv: list_sval) (sv : sval)
+  : ?? smem :=
+  match rewrite_store RRULES sm chunk addr lsv sv with
+  | Some fsv => @fsmem_proj HCF fsv
+  | None => @hSstore HCF sm chunk addr lsv sv
+  end.
+
+Lemma hrewrite_store_correct sm chunk addr lsv sv:
+  WHEN hrewrite_store sm chunk addr lsv sv ~> rew THEN
+  forall ctx,
+  smem_equiv ctx rew (fSstore sm chunk addr lsv sv).
+Proof.
+  unfold hrewrite_store.
+  case rewrite_store as [rew|] eqn:REW0; intros rew' REW ctx.
+  + apply fsmem_proj_correct in REW. rewrite <- REW.
+    eapply rewrite_store_correct in REW0; eauto.
+  + apply hSstore_correct in REW; eauto.
+Qed.
+Global Opaque hrewrite_store.
+
 Definition hrexec_store chunk addr args src hrs: ?? ristate :=
   DO hargs <~ hlist_sreg_get hrs args;;
   DO hsrc <~ @hrs_sreg_get HCF hrs src;;
-  DO hm <~ @hSstore HCF hrs chunk addr hargs hsrc;;
+  DO hm <~ hrewrite_store hrs chunk addr hargs hsrc;;
   RET (rset_smem hm hrs).
 
 Lemma hrexec_store_preserv_rinit chunk addr args src hrs b:
@@ -153,12 +174,15 @@ Lemma hrexec_store_correct chunk addr args src hrs:
   ris_refines ctx hrs' sis'.
 Proof.
   wlp_simplify. generalize SEXEC; clear SEXEC.
+  exploit hrewrite_store_correct. eassumption. intros H1.
   unfold sexec_store; repeat autodestruct; intros.
   inv SEXEC; eapply rset_mem_correct; simpl; eauto.
   - intros X; erewrite H1; eauto.
     simplify_option.
   - intros X; inversion RR.
-    erewrite H1; eauto. erewrite H0 with (sreg:=sis), EQ; eauto.
+    erewrite H1; eauto. simpl. erewrite H0 with (sreg:=sis), EQ; eauto.
+    rewrite MEM_EQ.
+    erewrite H. 4:exact X. 3:eauto. 2:eauto. reflexivity.
 Qed.
 Local Hint Resolve hrexec_store_correct: wlp.
 
@@ -167,9 +191,9 @@ Lemma hrs_ok_store_okpreserv ctx chunk addr args src hrs:
   ris_ok ctx rst -> ris_ok ctx hrs.
 Proof.
   unfold hrexec_store; wlp_simplify.
-  generalize H2. erewrite ok_rset_mem; intuition.
-  specialize H1 with (sm2 := hrs).
-  erewrite H1; eauto. rewrite H3. repeat autodestruct.
+  exploit hrewrite_store_correct. eassumption. intros H2.
+  generalize H1. erewrite ok_rset_mem; intuition.
+  erewrite H2; eauto. simpl. rewrite H3. repeat autodestruct.
 Qed.
 Global Opaque hrexec_store.
 
