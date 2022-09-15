@@ -466,18 +466,6 @@ Qed.
 Global Opaque hSload.
 Hint Resolve hSload_correct: wlp.
 
-Definition hSinit (_:unit): ?? smem :=
-  hC_smem HCF {| hdata := Sinit unknown_hid; hcodes := nil |}.
-
-Lemma hSinit_correct:
-  WHEN hSinit () ~> sm THEN forall ctx,
-  smem_equiv ctx sm (Sinit unknown_hid).
-Proof.
-  unfold hSinit. wlp_simplify.
-Qed.
-Global Opaque hSinit.
-Hint Resolve hSinit_correct: wlp.
-
 Definition hSstore (sm: smem) (chunk: memory_chunk)
   (addr: addressing) (lsv: list_sval) (srce: sval): ?? smem :=
   DO sv <~ hSstore_hcodes sm chunk addr lsv srce;;
@@ -536,9 +524,8 @@ with fsval_list_proj sl: ?? list_sval :=
 with fsmem_proj sm: ??smem :=
   match sm with
   | Sinit hc =>
-      DO b <~ phys_eq hc unknown_hid;;
-      if b then hSinit() (* was not yet really hash-consed *)
-      else RET sm (* already hash-consed *)
+      (* There should be only one Sinit, created in ris_empty, we do not hash-cons it *)
+      RET sm
   | Sstore sm1 chk addr hl hv hc =>
       DO b <~ phys_eq hc unknown_hid;;
       if b then (* was not yet really hash-consed *)
