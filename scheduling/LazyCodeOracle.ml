@@ -25,35 +25,12 @@ let insert_cand ckey offset pc memdep =
   | None -> Hashtbl.add candidates ckey (mk_cand ipc offset memdep)
   | Some old_cand -> old_cand.lhs <- IM.add ipc offset old_cand.lhs
 
-let rec clean_sub_patterns = function
-  | SRcons (_, _, _, csr) ->
-      Hashtbl.remove candidates (CSR csr);
-      clean_sub_patterns csr
-  | SRnil -> ()
-
-let split_pattern offset pc sr_pattern =
-  match sr_pattern with
-  | SRcons (op, args, dst, csr) ->
-      clean_sub_patterns csr;
-      let src = SRcons (op, args, dst, SRnil) in
-      let csr = CSR src in
-      insert_cand csr offset pc (op_depends_on_memory op)
-  | _ -> ()
-
-let make_op_ckey offset pc trap op args dst sr_pattern =
-  match is_sr_candidate_op op args dst sr_pattern with
-  | true, continue ->
-      sr_pattern := SRcons (op, args, dst, !sr_pattern);
-      clean_sub_patterns !sr_pattern;
-      let csr = CSR !sr_pattern in
+let make_op_ckey offset pc trap op args =
+  match is_sr_candidate_op op args with
+  | Some csr ->
       insert_cand csr offset pc (op_depends_on_memory op);
-      if not continue then (
-        sr_pattern := SRnil;
-        stat_incr stat_nb_cand_sr)
-  | false, true -> sr_pattern := SRcons (op, args, dst, !sr_pattern)
-  | false, false ->
-      split_pattern offset pc !sr_pattern;
-      sr_pattern := SRnil;
+      stat_incr stat_nb_cand_sr
+  | None ->
       (match trap with
       | TRAP -> stat_incr stat_nb_cand_trap
       | NOTRAP -> stat_incr stat_nb_cand_notrap);
@@ -93,22 +70,21 @@ let detect_constants elts =
 
 (** Detect candidates (transfer function to be used with apply_over_function) *)
 let detect_candidates pc ibf =
-  let sr_pattern = ref SRnil in
   let offset = ref 0 in
   let rec detect_candidates_rec offset pc ib =
     offset := !offset + 1;
     match ib with
-    | Bop (op, args, dst, _) ->
+    | Bop (op, args, _, _) ->
         let is_trap = is_trapping_op op in
         if candidate_op_filter op && ((is_trap && !ok_trap) || not is_trap) then
           let trap = if is_trap then TRAP else NOTRAP in
-          make_op_ckey !offset pc trap op args dst sr_pattern
-    | Bload (trap, chk, addr, args, dst, _) ->
+          make_op_ckey !offset pc trap op args
+    | Bload (trap, chk, addr, args, _, _) ->
         if !ok_trap then make_load_ckey !offset pc trap chk addr args
     | Bseq (ib1, ib2) | Bcond (_, _, ib1, ib2, _) ->
         detect_candidates_rec offset pc ib1;
         detect_candidates_rec offset pc ib2
-    | _ -> split_pattern !offset pc !sr_pattern
+    | _ -> ()
   in
   tf_ibf_ib (detect_candidates_rec offset) pc ibf
 
@@ -145,24 +121,14 @@ let filter_candidates () =
 
 (** Match functions for candidates *)
 
-let rec match_op_ckey match_lvl op args = function
-  | CCM (CMop (_, op', args')) -> op = op' && args = args'
-  | CSR (SRcons (op', args', d, csr)) ->
-      if match_lvl = 1 then op = op' && args = args'
-      else match_op_ckey (match_lvl - 1) op args (CSR csr)
+let match_op_ckey op args = function
+  | CCM (CMop (_, op', args')) | CSR (_, op', args') -> op = op' && args = args'
   | _ -> false
 
 let match_load_ckey trap chk addr args = function
   | CCM (CMload (trap', chk', addr', args')) ->
       trap = trap' && chk = chk' && addr = addr' && args = args'
   | _ -> false
-
-let rec match_injuring_inst op args dst = function
-  | CSR (SRcons (_, args', _, SRnil)) ->
-      let r = List.find (fun b -> is_constant_reg b |> not) args' in
-      match_injuring_op op args dst r
-  | CSR (SRcons (_, _, _, csr)) -> match_injuring_inst op args dst (CSR csr)
-  | _ -> None
 
 (** Static analysis part *)
 
@@ -186,8 +152,8 @@ let initialize_static_predicates card ckey cand =
     set_predicate_cand cand injured P_injured
 
 let extract_ckey_args = function
-  | CCM (CMop (_, _, args)) | CCM (CMload (_, _, _, args)) -> args
-  | e -> extract_ckey_args_sr e
+  | CCM (CMop (_, _, args)) | CCM (CMload (_, _, _, args)) | CSR (_, _, args) ->
+      args
 
 type bb_tf_event_t = E_matchN | E_matchX | E_smash | E_injure | E_end
 
@@ -211,11 +177,13 @@ type bb_tf_event_t = E_matchN | E_matchX | E_smash | E_injure | E_end
       + E_injure: one of the candidate dependencies was injured
       + E_end: we reached the end of the basic-block. *)
 let bb_analysis ckey cand tf ib =
+  let open DebugPrint in
+  debug_flag := true;
+  print_cand stderr (ckey, cand);
+  debug "\n";
   let offset = ref 0 and border = ref 0 and first_smash = ref 0 in
   let inc_offset () = offset := !offset + 1
-  and cargs = extract_ckey_args ckey
-  and len = ckey_len ckey in
-  let match_lvl = ref len in
+  and cargs = extract_ckey_args ckey in
   let is_smashing dst w_mem =
     (cand.memdep && w_mem) || List.exists (P.( = ) dst) cargs
   and update_smashing e =
@@ -233,15 +201,19 @@ let bb_analysis ckey cand tf ib =
     inc_offset ();
     match ib with
     | Bop (op, args, dst, _) ->
-        if is_smashing dst false then
-          if is_sr_ckey ckey && is_injuring_op op args cargs then
-            update_smashing E_injure
-          else update_smashing E_smash;
-        if match_op_ckey !match_lvl op args ckey then
-          match_lvl := !match_lvl - 1;
-        if !match_lvl = 0 then (
-          match_lvl := len;
-          apply_tf ())
+        let matched = match_op_ckey op args ckey in
+        (* TODO not sure about the line below, maybe prevent only for SRadd? *)
+        if is_smashing dst false && not (matched && is_sr_ckey ckey) then
+          if
+            is_sr_ckey ckey
+            && match_injuring_op op args dst cargs |> Option.is_some
+          then update_smashing E_injure
+          else (
+            llog 1 "SMASHED!! offset=%d, and inst is: " !offset;
+            print_btl_inst stderr ib;
+            llog 1 "\n";
+            update_smashing E_smash);
+        if matched then apply_tf ()
     | Bload (trap, chk, addr, args, dst, _) ->
         if is_smashing dst false then update_smashing E_smash;
         if match_load_ckey trap chk addr args ckey then apply_tf ()
@@ -261,9 +233,10 @@ let bb_analysis ckey cand tf ib =
     | _ -> ()
   in
   find_exit_part_border ib;
+  debug_flag := false;
   tf !offset !border !first_smash E_end
 
-let static_predicates_for_cand ckey cand blk2id pc ib =
+let static_predicates_for_cand blk2id ckey cand pc ib =
   let blkid = pget pc blk2id
   and transp_bv = get_predicate_cand cand P_transp
   and xcomp_bv = get_predicate_cand cand P_xcomp
@@ -282,11 +255,11 @@ let static_predicates_for_cand ckey cand blk2id pc ib =
   in
   bb_analysis ckey cand tf ib
 
-let static_analysis btl ckey cand blk2id wl card =
+let static_analysis btl blk_tools ckey cand =
   check_time ();
-  initialize_static_predicates card ckey cand;
+  initialize_static_predicates blk_tools.card ckey cand;
   apply_over_function btl
-    (tf_ibf_ib (static_predicates_for_cand ckey cand blk2id))
+    (tf_ibf_ib (static_predicates_for_cand blk_tools.blk2id ckey cand))
 
 (** Predicates transfer functions (to be used with round-robin algorithm) *)
 
@@ -501,15 +474,16 @@ let update_tf' blk2id succs_list cand pc bitvi sols =
  based dataflow algorithm taking a transfer function [tf] as parameter,
  and working on a single candidate [cand] at a time. The [predicates] parameter
  is an array containing the dataflow predicates to evaluate. *)
-let round_robin btl tf wl blk2id card predicates cand =
+let round_robin btl blk_tools tf predicates cand =
   (* The worklist is made from CFG nodes *)
-  let wl = ref wl
-  and visited = Bitv.create card false
+  let wl = ref blk_tools.wl
+  and visited = Bitv.create blk_tools.card false
   (* The output will be a bitvector *)
   and is_fwd = is_fwd_predicate predicates.(0) in
   let sols =
     Array.map
-      (fun predicate -> Bitv.create card (default_predicate_value predicate))
+      (fun predicate ->
+        Bitv.create blk_tools.card (default_predicate_value predicate))
       predicates
   in
   (* Pick function depends on forward/backward analysis: on a renumbered code,
@@ -524,7 +498,7 @@ let round_robin btl tf wl blk2id card predicates cand =
         llog 3 "fixpoint()\n";
         check_time ();
         let pc = i2p ipc in
-        let bitvi = pget pc blk2id in
+        let bitvi = pget pc blk_tools.blk2id in
         wl := OrdIS.remove ipc !wl;
         let ibf = pget pc btl in
         let succs_list = ibf.binfo.successors
@@ -532,7 +506,7 @@ let round_robin btl tf wl blk2id card predicates cand =
         let alist = if is_fwd then preds_list else succs_list in
         let old_outs = Array.map (fun sol -> Bitv.get sol bitvi) sols in
         (* Applying the transfer function *)
-        let outs = tf blk2id alist cand pc bitvi sols in
+        let outs = tf blk_tools.blk2id alist cand pc bitvi sols in
         (* This condition tests if something changed *)
         if
           Array.exists2 (fun a b -> a != b) outs old_outs
@@ -554,11 +528,11 @@ let round_robin btl tf wl blk2id card predicates cand =
 
 (** Computation of predicates based on dataflow equations *)
 
-let compute_earliestness btl blk2id wl cand =
+let compute_earliestness btl blk_tools cand =
   OrdIS.iter
     (fun ipc ->
       let pc = i2p ipc in
-      let bitvi = pget pc blk2id in
+      let bitvi = pget pc blk_tools.blk2id in
       let nearliest =
         let ndsafe = get_predicate_value cand bitvi P_ndsafe in
         if not ndsafe then ndsafe
@@ -566,7 +540,7 @@ let compute_earliestness btl blk2id wl cand =
           let preds = (pget pc btl).binfo.predecessors in
           List.for_all
             (fun pred ->
-              let predi = pget pred blk2id in
+              let predi = pget pred blk_tools.blk2id in
               let xdsafe = get_predicate_value cand predi P_xdsafe in
               let xusafe = get_predicate_value cand predi P_xusafe in
               not (xdsafe || xusafe))
@@ -579,13 +553,13 @@ let compute_earliestness btl blk2id wl cand =
         xdsafe && not transp
       in
       if x_earliest then set_predicate_value cand bitvi P_xearliest x_earliest)
-    wl
+    blk_tools.wl
 
-let compute_latestness btl blk2id wl cand =
+let compute_latestness btl blk_tools cand =
   OrdIS.iter
     (fun ipc ->
       let pc = i2p ipc in
-      let bitvi = pget pc blk2id in
+      let bitvi = pget pc blk_tools.blk2id in
       let nlatest =
         let ndelayed = get_predicate_value cand bitvi P_ndelayed in
         if not ndelayed then ndelayed
@@ -605,13 +579,15 @@ let compute_latestness btl blk2id wl cand =
             List.exists
               (fun succ ->
                 let ndelayed =
-                  get_predicate_value cand (pget succ blk2id) P_ndelayed
+                  get_predicate_value cand
+                    (pget succ blk_tools.blk2id)
+                    P_ndelayed
                 in
                 not ndelayed)
               succs
       in
       if xlatest then set_predicate_value cand bitvi P_xlatest xlatest)
-    wl
+    blk_tools.wl
 
 (* Compute critical insertion points:
  * P_ncritinsert = P_ninsert /\ P_ncritical
@@ -641,7 +617,7 @@ let set_lcm_targets cand ninsert_bv xinsert_bv nreplace_bv xreplace_bv =
   set_predicate_cand cand nreplace_bv P_nreplace;
   set_predicate_cand cand xreplace_bv P_xreplace
 
-let find_substcrit_targets btl blk2id id2blk cand =
+let find_substcrit_targets btl blk_tools cand =
   let ninsert_bv = get_predicate_cand cand P_ninsert
   and xinsert_bv = get_predicate_cand cand P_xinsert
   and ncritical_bv = get_predicate_cand cand P_ncritical
@@ -658,7 +634,7 @@ let find_substcrit_targets btl blk2id id2blk cand =
     let succs_list = ibf.binfo.successors in
     List.iter
       (fun succ ->
-        let succi = pget succ blk2id in
+        let succi = pget succ blk_tools.blk2id in
         (* XXX can do a stack overflow here?! *)
         llog 1 "iterate over succ=%d\n" (p2i succ);
         if (not (Bitv.get ncritical_bv succi)) && Bitv.get nsubstcrit_bv succi
@@ -678,7 +654,7 @@ let find_substcrit_targets btl blk2id id2blk cand =
     Bitv.iteri_true
       (fun bitvi ->
         Bitv.set ins_bv bitvi false;
-        let pc = IM.find bitvi id2blk in
+        let pc = IM.find bitvi blk_tools.id2blk in
         llog 1 "will call find_substcrit_targets_rec for pc=%d\n" (p2i pc);
         find_substcrit_targets_rec pc)
       ins_crit_bv
@@ -709,20 +685,21 @@ let compute_lcm_targets_notrap cand =
   in
   set_lcm_targets cand ninsert_bv xinsert_bv nreplace_bv xreplace_bv
 
-let compute_lcm_targets_trap btl entry blk2id id2blk card cand =
+let compute_lcm_targets_trap btl entry blk_tools cand =
   llog 2 "compute_lcm_targets_trap\n";
   List.iter (fun (_, ibf) -> ibf.binfo.visited <- false) (PTree.elements btl);
   let transp_bv = get_predicate_cand cand P_transp
   and ncomp_bv = get_predicate_cand cand P_ncomp
   and xcomp_bv = get_predicate_cand cand P_xcomp
   and nusafe_bv = get_predicate_cand cand P_nusafe
-  and ninsert_bv = Bitv.create card false
-  and xinsert_bv = Bitv.create card false
-  and nreplace_bv = Bitv.create card false
-  and xreplace_bv = Bitv.create card false in
+  and ninsert_bv = Bitv.create blk_tools.card false
+  and xinsert_bv = Bitv.create blk_tools.card false
+  and nreplace_bv = Bitv.create blk_tools.card false
+  and xreplace_bv = Bitv.create blk_tools.card false in
   let lhs_s =
     Bitv.foldi_left
-      (fun ps i b -> if b then OrdIS.add (p2i (IM.find i id2blk)) ps else ps)
+      (fun ps i b ->
+        if b then OrdIS.add (p2i (IM.find i blk_tools.id2blk)) ps else ps)
       OrdIS.empty
       (Bitv.bw_or ncomp_bv xcomp_bv)
   in
@@ -748,7 +725,7 @@ let compute_lcm_targets_trap btl entry blk2id id2blk card cand =
               else (
                 visited := OrdIS.add si !visited;
                 llog 2 "else reach\n";
-                let transp = Bitv.get transp_bv (pget s blk2id) in
+                let transp = Bitv.get transp_bv (pget s blk_tools.blk2id) in
                 if (not isfst) && (OrdIS.mem si lhs_s || not transp) then
                   reachable_from false l
                 else
@@ -767,7 +744,7 @@ let compute_lcm_targets_trap btl entry blk2id id2blk card cand =
     else (
       llog 2 "TT not visited\n";
       ibf.binfo.visited <- true;
-      let bitvi = pget pc blk2id in
+      let bitvi = pget pc blk_tools.blk2id in
       let ncomp = Bitv.get ncomp_bv bitvi
       and nusafe = Bitv.get nusafe_bv bitvi in
       if ncomp && nusafe then pot_replace := OrdIS.add (p2i pc) !pot_replace;
@@ -781,11 +758,11 @@ let compute_lcm_targets_trap btl entry blk2id id2blk card cand =
       llog 2 "for pot rep %d\n" pot_rep;
       let ir_points = find_ir_points_to pot_rep in
       (if OrdIS.cardinal ir_points > 0 then
-       let bitvi = pget (i2p pot_rep) blk2id in
+       let bitvi = pget (i2p pot_rep) blk_tools.blk2id in
        Bitv.set nreplace_bv bitvi true);
       OrdIS.iter
         (fun irpt ->
-          let bitvi = pget (i2p irpt) blk2id in
+          let bitvi = pget (i2p irpt) blk_tools.blk2id in
           let xcomp = Bitv.get xcomp_bv bitvi in
           let ins_bv, rep_bv = get_ins_rep_bvs (not xcomp) in
           Bitv.set ins_bv bitvi true;
@@ -798,7 +775,7 @@ let compute_lcm_targets_trap btl entry blk2id id2blk card cand =
          (Bitv.bw_not (Bitv.bw_or ninsert_bv xinsert_bv))
          (Bitv.bw_or nreplace_bv xreplace_bv))
   then
-    let false_bv = Bitv.create card false in
+    let false_bv = Bitv.create blk_tools.card false in
     set_lcm_targets cand false_bv false_bv false_bv false_bv
   else set_lcm_targets cand ninsert_bv xinsert_bv nreplace_bv xreplace_bv
 
@@ -806,57 +783,56 @@ let set_predicates_array cand preds sols =
   Array.iteri (fun i p -> set_predicate_cand cand sols.(i) p) preds
 
 (** Main dataflow analysis *)
-let dataflow_analysis btl ckey cand entry blk2id id2blk wl card =
+let dataflow_analysis btl entry blk_tools ckey cand =
   let sr_ckey = is_sr_ckey ckey in
+  let sr_mul_ckey = is_sr_mul_ckey ckey in
   let dsafe_preds = [| P_xdsafe; P_ndsafe |] in
-  let dsafe_sols = round_robin btl d_safe_tf wl blk2id card dsafe_preds cand in
+  let dsafe_sols = round_robin btl blk_tools d_safe_tf dsafe_preds cand in
   set_predicates_array cand dsafe_preds dsafe_sols;
 
   let usafe_preds = [| P_nusafe; P_xusafe |] in
-  let usafe_sols = round_robin btl u_safe_tf wl blk2id card usafe_preds cand in
+  let usafe_sols = round_robin btl blk_tools u_safe_tf usafe_preds cand in
   set_predicates_array cand usafe_preds usafe_sols;
 
-  compute_earliestness btl blk2id wl cand;
+  compute_earliestness btl blk_tools cand;
 
   let delayed_preds = [| P_ndelayed; P_xdelayed |] in
-  let delayed_sols =
-    round_robin btl delayed_tf wl blk2id card delayed_preds cand
-  in
+  let delayed_sols = round_robin btl blk_tools delayed_tf delayed_preds cand in
   set_predicates_array cand delayed_preds delayed_sols;
 
-  compute_latestness btl blk2id wl cand;
+  compute_latestness btl blk_tools cand;
 
   let isolated_preds = [| P_xisolated; P_nisolated |] in
   let isolated_sols =
-    round_robin btl isolated_tf wl blk2id card isolated_preds cand
+    round_robin btl blk_tools isolated_tf isolated_preds cand
   in
   set_predicates_array cand isolated_preds isolated_sols;
 
-  (if sr_ckey then
+  (if sr_mul_ckey then
    let critical_preds = [| P_xcritical; P_ncritical |] in
    let critical_sols =
-     round_robin btl critical_tf wl blk2id card critical_preds cand
+     round_robin btl blk_tools critical_tf critical_preds cand
    in
    set_predicates_array cand critical_preds critical_sols);
 
   if not (is_trapping_ckey ckey) then compute_lcm_targets_notrap cand
   else (
     assert (not sr_ckey);
-    compute_lcm_targets_trap btl entry blk2id id2blk card cand);
-  if sr_ckey then (
+    compute_lcm_targets_trap btl entry blk_tools cand);
+  if sr_mul_ckey then (
+    (* TODO not sure about this *)
     compute_critical_insertion cand;
     let substcrit_preds = [| P_nsubstcrit; P_xsubstcrit |] in
     let substcrit_sols =
-      round_robin btl substcrit_tf wl blk2id card substcrit_preds cand
+      round_robin btl blk_tools substcrit_tf substcrit_preds cand
     in
     set_predicates_array cand substcrit_preds substcrit_sols;
-    find_substcrit_targets btl blk2id id2blk cand;
+    find_substcrit_targets btl blk_tools cand);
+  if sr_ckey then
     let update_preds = [| P_nupdate |] in
     (*let update_preds = [| P_xupdate; P_nupdate |] in*)
-    let update_sols =
-      round_robin btl update_tf' wl blk2id card update_preds cand
-    in
-    set_predicates_array cand update_preds update_sols)
+    let update_sols = round_robin btl blk_tools update_tf' update_preds cand in
+    set_predicates_array cand update_preds update_sols
 
 (** Rewriting part (modifying the CFG once analysis is done) *)
 
@@ -939,12 +915,36 @@ let commit_new_block btl blk_target ib ibf =
   (* Commit modification to the code *)
   btl := PTree.set blk_target ibf' !btl
 
+let mark_updated_ckey ckey nargs =
+  match Hashtbl.find_opt candidates ckey with
+  | Some cand -> cand.updated_args <- Some nargs
+  | None -> ()
+
+let mark_updated_op op args nargs =
+  let ckey =
+    match is_sr_candidate_op op args with
+    | Some csr -> csr
+    | None ->
+        let trap = if is_trapping_op op then TRAP else NOTRAP in
+        CCM (CMop (trap, op, args))
+  in
+  mark_updated_ckey ckey nargs
+
+let mark_updated_load trap chk addr args nargs =
+  let ckey = CCM (CMload (trap, chk, addr, args)) in
+  mark_updated_ckey ckey nargs
+
+let subst_arg old_a new_a arg = if arg = old_a then new_a else arg
+let subst_arg_list old_a new_a args = List.map (subst_arg old_a new_a) args
+
 let forward_replace offset_target ckey vaux ib =
   llog 2 "forward_replace: offset_target is %d\n" offset_target;
-  let offset = ref 0 and len = ckey_len ckey in
-  let match_lvl = ref len and orig_dst = ref None in
-  let subst_arg arg = if arg = get_some !orig_dst then vaux else arg in
-  let subst_arg_list args = List.map subst_arg args in
+  let offset = ref 0
+  and orig_dst = ref None
+  and cargs = extract_ckey_args ckey
+  and stop = ref false in
+  let tsubst_arg arg = subst_arg (get_some !orig_dst) vaux arg in
+  let tsubst_arg_list args = subst_arg_list (get_some !orig_dst) vaux args in
   let build_move () = Bop (Omove, [ vaux ], get_some !orig_dst, def_iinfo ())
   and build_bnop () = Bnop (Some (def_iinfo ())) in
   let rec forward_replace_rec ib =
@@ -953,25 +953,25 @@ let forward_replace offset_target ckey vaux ib =
     let replace_mode = compare !offset offset_target in
     match ib with
     | Bop (op, args, dst, iinfo) ->
-        if Option.is_none !orig_dst then (
-          if match_op_ckey !match_lvl op args ckey then
-            match_lvl := !match_lvl - 1;
-          let ok_match =
-            if !match_lvl = 0 then (
-              match_lvl := len;
-              true)
-            else false
-          in
-          if ok_match && dst != vaux && replace_mode = 0 then (
+        if !stop then ib
+        else if Option.is_none !orig_dst then
+          if match_op_ckey op args ckey && dst != vaux && replace_mode = 0 then (
             orig_dst := Some dst;
             llog 2 "Replaced!\n";
             build_bnop ())
-          else ib)
-        else if dst != vaux then
-          Bop (op, subst_arg_list args, subst_arg dst, iinfo)
-        else Bseq (build_move (), ib)
+          else ib
+        else if
+          dst != vaux && (Option.is_none @@ match_injuring_op op args dst cargs)
+        then (
+          let nargs = tsubst_arg_list args in
+          if nargs != args then mark_updated_op op args nargs;
+          Bop (op, nargs, tsubst_arg dst, iinfo))
+        else (
+          stop := true;
+          Bseq (build_move (), ib))
     | Bload (trap, chk, addr, args, dst, iinfo) ->
-        if Option.is_none !orig_dst then
+        if !stop then ib
+        else if Option.is_none !orig_dst then
           if
             match_load_ckey trap chk addr args ckey
             && dst != vaux && replace_mode = 0
@@ -979,18 +979,22 @@ let forward_replace offset_target ckey vaux ib =
             orig_dst := Some dst;
             build_bnop ())
           else ib
-        else if dst != vaux then
-          Bload (trap, chk, addr, subst_arg_list args, subst_arg dst, iinfo)
-        else Bseq (build_move (), ib)
+        else if dst != vaux then (
+          let nargs = tsubst_arg_list args in
+          if nargs != args then mark_updated_load trap chk addr args nargs;
+          Bload (trap, chk, addr, nargs, tsubst_arg dst, iinfo))
+        else (
+          stop := true;
+          Bseq (build_move (), ib))
     | _ -> (
-        if Option.is_none !orig_dst && replace_mode > 0 then ib
+        if !stop || (Option.is_none !orig_dst && replace_mode > 0) then ib
         else
           match ib with
           | Bstore (chk, addr, args, src, iinfo) ->
-              if Option.is_some !orig_dst then Bstore (chk, addr, subst_arg_list args, subst_arg src, iinfo)
+              if Option.is_some !orig_dst then
+                Bstore (chk, addr, tsubst_arg_list args, tsubst_arg src, iinfo)
               else ib
-          | Bseq (Bcond (_, _, _, _, _), ib2) ->
-              Bseq (build_move (), ib)
+          | Bseq (Bcond (_, _, _, _, _), ib2) -> Bseq (build_move (), ib)
           | Bseq (ib1, ib2) ->
               let ib1' = forward_replace_rec ib1
               and ib2' = forward_replace_rec ib2 in
@@ -1121,33 +1125,43 @@ let compute_insertion_point ckey cand ib is_entry =
   if is_entry then !insertion_point_N else !insertion_point_X
 
 (** Translate a virtual candidate to a concrete BTL instruction *)
-let build_inst_from_ckey lvaux ckey =
+let build_inst_from_ckey vaux ckey =
   match ckey with
-  | CCM (CMop (_, op, args)) -> Bop (op, args, List.hd lvaux, def_iinfo ())
+  | CCM (CMop (_, op, args)) | CSR (_, op, args) ->
+      Bop (op, args, vaux, def_iinfo ())
   | CCM (CMload (trap, chk, addr, args)) ->
-      Bload (trap, chk, addr, args, List.hd lvaux, def_iinfo ())
-  | CSR csr -> build_inst_from_csr lvaux csr 0
+      Bload (trap, chk, addr, args, vaux, def_iinfo ())
 
-let strength_reduce_update ckey cand const ib =
-  let vaux = List.hd @@ get_some @@ cand.lvaux in
-  let was_updated = ref false in
+let strength_reduce_update ckey cand ib =
+  let vaux = get_some cand.vaux in
+  let was_reduced = ref false in
   let rec strength_reduce_update_rec ib =
     match ib with
-    | Bop (op, args, dst, _) ->
-        if dst != vaux && not !was_updated then
-          match match_injuring_inst op args dst ckey with
-          | Some vinj ->
+    | Bop (op, args, dst, iinfo) ->
+        if dst != vaux && not !was_reduced then
+          let cargs = extract_ckey_args ckey in
+          match match_injuring_op op args dst cargs with
+          | Some (iarg, vinj) ->
               llog 2 "strength_reduce_update: update\n";
-              was_updated := true;
+              was_reduced := true;
+              (* TODO improve stats *)
               stat_incr stat_nb_update_sr;
-              Bseq
-                ( Bop
-                    ( sr_update_op
-                        (Camlcoq.coqint_of_camlint64 (Int64.mul const vinj)),
-                      [ vaux ],
-                      vaux,
-                      def_iinfo () ),
-                  ib )
+              if is_sr_mul_ckey ckey then
+                let const = extract_ckey_const ckey in
+                Bseq
+                  ( Bop
+                      ( sr_update_op
+                          (Camlcoq.coqint_of_camlint64 (Int64.mul const vinj)),
+                        [ vaux ],
+                        vaux,
+                        def_iinfo () ),
+                    ib )
+              else
+                Bop
+                  ( op,
+                    subst_arg_list iarg vaux args,
+                    subst_arg iarg vaux dst,
+                    iinfo )
           | None -> ib
         else ib
     | Bseq (ib1, ib2) ->
@@ -1157,7 +1171,7 @@ let strength_reduce_update ckey cand const ib =
     | _ -> ib
   in
   let ib = strength_reduce_update_rec ib in
-  cand.was_updated <- !was_updated;
+  cand.was_reduced <- !was_reduced;
   ib
 
 (** Applies code motion using the information in [insert_pred] and
@@ -1179,7 +1193,7 @@ let code_motion btl id2blk ckey cand insert_pred replace_pred is_entry =
             "code_motion_gen: insert with i is %d, blk_target is %d, \
              insertion_point is %d\n"
             i (p2i blk_target) !insertion_point;
-          let inst = build_inst_from_ckey (get_some cand.lvaux) ckey in
+          let inst = build_inst_from_ckey (get_some cand.vaux) ckey in
           ib := insert_node inst !insertion_point !ib;
           insertion_point := !insertion_point + 2);
         if replace then (
@@ -1188,10 +1202,7 @@ let code_motion btl id2blk ckey cand insert_pred replace_pred is_entry =
             "code_motion_gen: replace with i is %d, blk_target is %d, \
              insertion_point is %d\n"
             i (p2i blk_target) !insertion_point;
-          ib :=
-            forward_replace !insertion_point ckey
-              (List.hd @@ get_some @@ cand.lvaux)
-              !ib);
+          ib := forward_replace !insertion_point ckey (get_some cand.vaux) !ib);
         commit_new_block btl blk_target !ib ibf))
     insert_pred
 
@@ -1202,21 +1213,12 @@ let strength_reduction btl id2blk ckey cand =
     (fun i ->
       let blk_target = IM.find i id2blk in
       let ibf = pget blk_target !btl in
-      let const = extract_ckey_const ckey in
-      llog 2 "sr insupd for id=%d which is blk=%d with const=%Ld\n" i
-        (p2i blk_target) const;
-      let ib = strength_reduce_update ckey cand const ibf.entry in
+      llog 2 "sr insupd for id=%d which is blk=%d\n" i (p2i blk_target);
+      let ib = strength_reduce_update ckey cand ibf.entry in
       commit_new_block btl blk_target ib ibf)
     (Bitv.bw_and update_bv injured_bv)
 
-let rec build_auxiliary_variables ckey =
-  match ckey with
-  | CSR (SRcons (_, _, _, csr)) ->
-      r2pi () :: build_auxiliary_variables (CSR csr)
-  | CCM _ -> [ r2pi () ]
-  | CSR SRnil -> []
-
-let rewrite_graph btl_ref ckey cand id2blk =
+let rewrite_graph btl_ref blk_tools ckey cand =
   let ninsert = get_predicate_cand cand P_ninsert
   and xinsert = get_predicate_cand cand P_xinsert
   and nreplace = get_predicate_cand cand P_nreplace
@@ -1224,25 +1226,24 @@ let rewrite_graph btl_ref ckey cand id2blk =
   let ok_insert = not (Bitv.all_zeros ninsert && Bitv.all_zeros xinsert) in
   (*let ok_replace = not (Bitv.all_zeros nreplace && Bitv.all_zeros xreplace) in*)
   if ok_insert then (
-    cand.lvaux <- Some (build_auxiliary_variables ckey);
+    let _vaux = r2pi () in
+    cand.vaux <- Some _vaux;
+    blk_tools.vauxs <- PSet.add _vaux blk_tools.vauxs;
     llog 2 "code_motion() for ninsert\n";
-    code_motion btl_ref id2blk ckey cand ninsert nreplace true;
+    code_motion btl_ref blk_tools.id2blk ckey cand ninsert nreplace true;
     llog 2 "code_motion() for xinsert\n";
-    code_motion btl_ref id2blk ckey cand xinsert xreplace false;
-    if is_sr_ckey ckey then strength_reduction btl_ref id2blk ckey cand)
+    code_motion btl_ref blk_tools.id2blk ckey cand xinsert xreplace false;
+    if is_sr_ckey ckey then
+      strength_reduction btl_ref blk_tools.id2blk ckey cand)
 
 (** Invariant construction part *)
 
-let build_ival_list_from_ckey input lvaux ckey =
+let build_ival_from_ckey input_b vauxs ckey =
   match ckey with
-  | CCM (CMop (_, op, args)) ->
-      [ (Iop (Rop op, List.map (mk_ir input) args), List.hd lvaux) ]
+  | CCM (CMop (_, op, args)) | CSR (_, op, args) ->
+      Iop (Rop op, List.map (fun a -> mk_ir (input_b && not @@ PSet.contains vauxs a) a) args)
   | CCM (CMload (trap, chk, addr, args)) ->
-      [
-        ( Iop (Rload (trap, chk, addr), List.map (mk_ir input) args),
-          List.hd lvaux );
-      ]
-  | CSR csr -> build_ival_list_from_csr input lvaux csr 0
+      Iop (Rload (trap, chk, addr), List.map (mk_ir input_b) args)
 
 (** Build a liveness bitvector for an auxiliary variable [vaux] *)
 let liveness_pred_for_vaux btl card vaux blk2id =
@@ -1254,17 +1255,18 @@ let liveness_pred_for_vaux btl card vaux blk2id =
   live_bv
 
 (** Build all the needed invariants for LCM *)
-let build_invariants btl entry card blk2id id2blk =
+let build_invariants btl entry blk_tools =
   let gm = ref PTree.empty in
   Hashtbl.iter
     (fun ckey cand ->
       llog 2 "invariants for candidate ";
       if log_lvl >= 2 then eprintf "%a\n" print_cand (ckey, cand);
       llog 2 "\n";
-      match cand.lvaux with
-      | Some lvaux ->
+      match cand.vaux with
+      | Some vaux ->
           let ninsert = get_predicate_cand cand P_ninsert
           and nreplace = get_predicate_cand cand P_nreplace
+          (*and xreplace = get_predicate_cand cand P_xreplace*)
           (*and ncomp = get_predicate_cand cand P_ncomp*)
           and nisolated = get_predicate_cand cand P_nisolated
           and ndelayed = get_predicate_cand cand P_ndelayed
@@ -1277,6 +1279,7 @@ let build_invariants btl entry card blk2id id2blk =
             Bitv.bw_and nreplace (Bitv.bw_not ninsert)
             (*and x_replace_and_not_insert =*)
             (*Bitv.bw_and xreplace (Bitv.bw_not xinsert)*)
+            (*and n_replace_or_x_replace = Bitv.bw_or nreplace xreplace*)
           in
           let preserv_pts_op =
             (*Bitv.bw_or*)
@@ -1286,7 +1289,7 @@ let build_invariants btl entry card blk2id id2blk =
           let preserv_pts =
             if is_trapping_ckey ckey then
               let vlive =
-                liveness_pred_for_vaux btl card (List.hd lvaux) blk2id
+                liveness_pred_for_vaux btl blk_tools.card vaux blk_tools.blk2id
               in
               Bitv.bw_and vlive preserv_pts_op
               (*Bitv.bw_and preservation_points (Bitv.bw_or ncomp nusafe)*)
@@ -1296,15 +1299,14 @@ let build_invariants btl entry card blk2id id2blk =
             (fun i b ->
               (* TODO add something to remember where (which block) the constant has been seen for the first time?
                * Normally the above suggestion should be useless thanks to the transparency analysis... *)
-              let blk_target = IM.find i id2blk in
+              let blk_target = IM.find i blk_tools.id2blk in
               if not (P.( = ) blk_target entry) then (
+                let inputs = (pget blk_target btl).binfo.input_regs in
                 (match ckey with
-                | CSR (SRcons (op, args, _, SRnil)) ->
-                    if (not (is_immediate_sr_op op)) && cand.was_updated then
+                | CSR (SRmul, op, args) ->
+                    if (not (is_immediate_sr_op op)) && cand.was_reduced then
                       let r = List.find is_constant_reg args in
-                      if
-                        b || Regset.mem r (pget blk_target btl).binfo.input_regs
-                      then (
+                      if b || Regset.mem r inputs then (
                         let hiv = Iop (Rop (Hashtbl.find constants r), []) in
                         gm := add_aseq_in_gm blk_target !gm r hiv History;
                         gm :=
@@ -1312,12 +1314,19 @@ let build_invariants btl entry card blk2id id2blk =
                             History)
                 | _ -> ());
                 if b then
-                  let input = not (is_sr_ckey ckey && Bitv.get nusafe i) in
-                  let lgiv = build_ival_list_from_ckey input lvaux ckey in
-                  List.iter
-                    (fun (giv, dst) ->
-                      gm := add_aseq_in_gm blk_target !gm dst giv Gluing)
-                    lgiv))
+                  (*(if Option.is_some cand.updated_args && Bitv.get nusafe i then
+                    let move_target =
+                      List.find
+                        (fun a -> not (PSet.contains blk_tools.vauxs a))
+                        (extract_ckey_args ckey)
+                    in
+                    if Regset.mem move_target inputs then
+                      let giv = Iop (Rop Omove, [ mk_ir false vaux ]) in
+                      gm := add_aseq_in_gm blk_target !gm move_target giv Gluing);*)
+                  let input = (not @@ is_sr_mul_ckey ckey) && Bitv.get nusafe i in
+                  (*let input = not (is_sr_ckey ckey && Bitv.get nusafe i) in*)
+                  let giv = build_ival_from_ckey input blk_tools.vauxs ckey in
+                  gm := add_aseq_in_gm blk_target !gm vaux giv Gluing))
             preserv_pts
       | None -> ())
     candidates;
@@ -1353,6 +1362,8 @@ let initialize () =
 
 let prepare_data btl entry =
   let elts = PTree.elements btl in
+  find_last_node elts;
+  find_last_reg_btl elts;
   if !ok_sr then (
     llog 1 "detect_constants...\n";
     detect_constants elts;
@@ -1386,30 +1397,56 @@ let prepare_data btl entry =
   llog 1 "compute surrounding blocks\n";
   compute_surrounding_blocks btl entry;
   llog 1 "identify_blocks...\n";
-  let blk2id, id2blk = identify_blocks btl in
+  let _blk2id, _id2blk = identify_blocks btl in
   llog 1 "making elts map...\n";
   let keys = List.map (fun t -> fst t) elts in
   llog 1 "making worklist...\n";
-  let wl = plist2IS keys in
+  let _wl = plist2IS keys in
   llog 1 "making cardinal...\n";
-  let card = OrdIS.cardinal wl in
-  (elts, blk2id, id2blk, wl, card, lcandidates)
+  let _card = OrdIS.cardinal _wl in
+  let blk_tools =
+    {
+      blk2id = _blk2id;
+      id2blk = _id2blk;
+      wl = _wl;
+      card = _card;
+      vauxs = PSet.empty;
+    }
+  in
+  (blk_tools, lcandidates)
 
-let rec lazy_optim btl_ref entry elts blk2id id2blk wl card = function
+let update_ckey blk_tools ckey cand =
+  match cand.updated_args with
+  | Some args -> (
+      llog 1 "cand args were updated!\n";
+      match ckey with
+      | CCM (CMop (trap, op, _)) -> CCM (CMop (trap, op, args))
+      | CCM (CMload (trap, chk, addr, _)) ->
+          CCM (CMload (trap, chk, addr, args))
+      | CSR (SRmul, op, _) -> CSR (SRmul, op, args)
+      | CSR (SRadd, op, _) ->
+          if List.exists (PSet.contains blk_tools.vauxs) args then
+            CSR (SRadd, op, args)
+          else CCM (CMop (NOTRAP, op, args)))
+  | None -> ckey
+
+let rec lazy_optim btl_ref entry blk_tools = function
   | [] -> ()
   | (ckey, cand) :: l ->
-      llog 1 "lazy_optim for cand: ";
-      if log_lvl >= 1 then eprintf "%a\n" print_cand (ckey, cand);
+      llog 1 "lazy_optim\n";
+      let uckey = update_ckey blk_tools ckey cand in
+      Hashtbl.remove candidates ckey;
+      Hashtbl.add candidates uckey cand;
+      llog 1 "cand: ";
+      if log_lvl >= 1 then eprintf "%a\n" print_cand (uckey, cand);
       llog 1 "\n";
       llog 1 "Start static_analysis...\n";
-      static_analysis !btl_ref ckey cand blk2id wl card;
+      static_analysis !btl_ref blk_tools uckey cand;
       llog 1 "Start dataflow_analysis...\n";
-      dataflow_analysis !btl_ref ckey cand entry blk2id id2blk wl card;
-      find_last_node elts;
-      find_last_reg_btl elts;
+      dataflow_analysis !btl_ref entry blk_tools uckey cand;
       llog 1 "Start rewrite_graph...\n";
-      rewrite_graph btl_ref ckey cand id2blk;
-      lazy_optim btl_ref entry elts blk2id id2blk wl card l
+      rewrite_graph btl_ref blk_tools uckey cand;
+      lazy_optim btl_ref entry blk_tools l
 
 (** Launch according to cli args *)
 let lazy_code_oracle btl entry =
@@ -1420,11 +1457,11 @@ let lazy_code_oracle btl entry =
   (*debug_flag := false;*)
   initialize ();
   llog 1 "Start Lazy Code Oracle...\n";
-  let elts, blk2id, id2blk, wl, card, lcandidates = prepare_data btl entry in
+  let blk_tools, lcandidates = prepare_data btl entry in
   let btl_optim, ok_lazy_optim =
     let btl_ref = ref btl in
     try
-      lazy_optim btl_ref entry elts blk2id id2blk wl card lcandidates;
+      lazy_optim btl_ref entry blk_tools lcandidates;
       (!btl_ref, true)
     with TimeLimitReached ->
       llog 1 "TimeLimitReached exception! LCM aborted!\n";
@@ -1436,15 +1473,15 @@ let lazy_code_oracle btl entry =
     if need_dce then btl_simple_dead_code_elimination btl_optim else btl_optim
   in
   let gm_seq =
-    if ok_lazy_optim then build_invariants btl_dce entry card blk2id id2blk
+    if ok_lazy_optim then build_invariants btl_dce entry blk_tools
     else PTree.empty
   in
   let gm_full = build_liveness_invariants (PTree.elements btl_dce) gm_seq in
 
-  (*let open DebugPrint in*)
-  (*debug_flag := true;*)
-  if btl != btl_dce then (
-    print_predicates wl blk2id;
+  let open DebugPrint in
+  debug_flag := true;
+  if true || btl != btl_dce then (
+    print_predicates blk_tools.wl blk_tools.blk2id;
     llog 2 "entry is %d\n" (p2i entry);
     llog 2 "btl orig code\n";
     print_btl_code stderr btl;
@@ -1452,7 +1489,7 @@ let lazy_code_oracle btl entry =
     print_btl_code stderr btl_dce;
     print_gluemap gm_full);
 
-  (*debug_flag := false;*)
+  debug_flag := false;
   stat_lct_exec_time := Unix.gettimeofday () -. !tstart;
   if save_stats then write_stats ();
   if log_lvl >= 1 then

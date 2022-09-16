@@ -1,5 +1,7 @@
 open Op
 open AST
+open Maps
+open HashedSet
 open BTLtypes
 open RTLcommonaux
 open BTLcommonaux
@@ -78,25 +80,41 @@ type cm_ckey_t =
   | CMop of trapping_mode * operation * P.t list
   | CMload of trapping_mode * memory_chunk * addressing * P.t list
 
-type sr_ckey_t = SRnil | SRcons of operation * P.t list * P.t * sr_ckey_t
-type ckey_t = CCM of cm_ckey_t | CSR of sr_ckey_t
+type sr_t =
+  | SRmul
+  | SRadd
+
+type ckey_t = CCM of cm_ckey_t | CSR of sr_t * operation * P.t list
+
+(* An idea of affine representation in the oracle
+type 'a affine_form =
+  | Aff_const of 'a
+  | Aff_input of P.t
+  | Aff_term of 'a * P.t
+*)
 
 (** Kind of candidates for CM/SR (splitted with the CCM|CSR type)
- - SRcons: Strength-Reduction candidate, as for CMop but with two additional info:
-   + The destination register
-   + A list of SR candidate, to form a pattern (initially for detecting
-     instruction selection sequences)
-   Note that when a SRcons contains multiple elements every "sub" key is
-   pointing to the same [cand_t] record (patterns are seen as a whole).
+ - CSR: Strength-Reduction candidate, as for CMop but
+   with one one less information
+   as trapping_mode is not considered for SR (always non-trap)
+   SR candidates also have two possible types :
+   + SRmul where we expect to insert an update operation
+   + SRadd to represent potentially addition SR (SRadd candidates
+     might be downgraded to CM ones if they do not contain an
+     auxiliary variable in their argument when starting the LCT process).
+     They do not require an update operation, but instead a substitution
+     in an existing update. Thus, the injuring operation for SRadd actually
+     corresponds to the update operation of SRmul!
  - CMop: Code Motion candidate representing a RTL Op
  - CMload: Code Motion candidate representing a RTL Load *)
 
 type cand_t = {
   mutable lhs : int IM.t;
   state : lct_predicates;
-  mutable lvaux : P.t list option;
+  mutable vaux : P.t option;
   memdep : bool;
-  mutable was_updated : bool;
+  mutable was_reduced : bool;
+  mutable updated_args : (P.t list) option;
 }
 (** A candidate is a struct with
  - a map (block |-> offset) of where the operation occurs in [lhs]
@@ -105,10 +123,13 @@ type cand_t = {
  - a boolean indicating if the candidate depends on memory
  - a boolean indicating if the candidate was strength-reduced *)
 
-(* TODO not used for now
-   type extd_bb_predicates = { mutable entries : Bitv.t; mutable exits : Bitv.t }
-   (** A type to represent predicates on extended basic blocks *)
-*)
+type blk_tools_t = {
+  blk2id: int PTree.t;
+  id2blk: P.t IM.t;
+  wl: OrdIS.t;
+  card: int;
+  mutable vauxs: PSet.t;
+}
 
 (** Tools for managing variables and predicates *)
 
@@ -140,11 +161,10 @@ let check_time () =
 
 let candidate_op_filter = function Omove -> false | _ -> true
 let is_sr_ckey = function CSR _ -> true | _ -> false
-
-let rec ckey_len = function
-  | CSR (SRcons (_, _, _, csr)) -> ckey_len (CSR csr) + 1
-  | CCM _ -> 1
-  | CSR SRnil -> 0
+let is_sr_mul_ckey = function
+  | CSR (SRmul, _, _) -> true
+  | CSR (SRadd, _, _) -> false
+  | _ -> false
 
 let is_constant_reg r = Option.is_some (Hashtbl.find_opt constants r)
 
@@ -207,9 +227,10 @@ let mk_cand pc offset _memdep =
   {
     lhs = IM.add pc offset im;
     state = mk_def_df_predicates ();
-    lvaux = None;
+    vaux = None;
     memdep = _memdep;
-    was_updated = false;
+    was_reduced = false;
+    updated_args = None;
   }
 
 (** TODO not sure to keep that This checks if node pc is in the candidate lhs set.
@@ -289,7 +310,7 @@ let set_predicate_value cand bitvi pred b =
 
 (** Debugging functions*)
 
-let log_lvl = 0
+let log_lvl = 2
 let save_stats = false
 let stat_nb_cand_notrap = ref 0
 let stat_nb_n_insert_notrap = ref 0
@@ -390,14 +411,9 @@ let rec print_plist pp = function
       print_plist pp l
   | [] -> ()
 
-let rec print_sr_ckey pp csr =
-  match csr with
-  | SRcons (op, args, dst, csr) ->
-      fprintf pp "(%a, dst=%d) ; "
-        (print_operation PrintRTL.reg)
-        (op, args) (p2i dst);
-      print_sr_ckey pp csr
-  | SRnil -> ()
+let print_sr_type pp = function
+  | SRmul -> fprintf pp "SRmul"
+  | SRadd -> fprintf pp "SRadd"
 
 let print_cand pp (ckey, cand) =
   match ckey with
@@ -412,15 +428,18 @@ let print_cand pp (ckey, cand) =
         (PrintAST.name_of_chunk chk)
         (PrintOp.print_addressing PrintRTL.reg)
         (addr, args) print_imap cand.lhs cand.memdep
-  | CSR csr ->
-      fprintf pp "[CSR of [%a]], (n=[%a]) / " print_sr_ckey csr print_imap
-        cand.lhs
+  | CSR (sr_type, op, args) ->
+      fprintf pp "[CSR of (%a, %a)], (n=[%a], memdep=false) / "
+        print_sr_type sr_type
+        (print_operation PrintRTL.reg) (op, args)
+        print_imap cand.lhs
 
 let print_predicates wl blk2id =
   if log_lvl >= 2 then
     Hashtbl.iter
       (fun ckey cand ->
         let sr_ckey = is_sr_ckey ckey in
+        let sr_mul_ckey = is_sr_mul_ckey ckey in
         eprintf "%a\n" print_cand (ckey, cand);
         eprintf
           "\n\
@@ -458,22 +477,22 @@ let print_predicates wl blk2id =
             and nreplace = get_predicate_value cand index P_nreplace
             and xreplace = get_predicate_value cand index P_xreplace
             and ncritical =
-              if sr_ckey then get_predicate_value cand index P_ncritical
+              if sr_mul_ckey then get_predicate_value cand index P_ncritical
               else false
             and xcritical =
-              if sr_ckey then get_predicate_value cand index P_xcritical
+              if sr_mul_ckey then get_predicate_value cand index P_xcritical
               else false
             and ncritinsert =
-              if sr_ckey then get_predicate_value cand index P_ncritinsert
+              if sr_mul_ckey then get_predicate_value cand index P_ncritinsert
               else false
             and xcritinsert =
-              if sr_ckey then get_predicate_value cand index P_xcritinsert
+              if sr_mul_ckey then get_predicate_value cand index P_xcritinsert
               else false
             and nsubstcrit =
-              if sr_ckey then get_predicate_value cand index P_nsubstcrit
+              if sr_mul_ckey then get_predicate_value cand index P_nsubstcrit
               else false
             and xsubstcrit =
-              if sr_ckey then get_predicate_value cand index P_xsubstcrit
+              if sr_mul_ckey then get_predicate_value cand index P_xsubstcrit
               else false
             in
             eprintf
