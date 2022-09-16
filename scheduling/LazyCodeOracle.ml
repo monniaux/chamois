@@ -880,15 +880,13 @@ let insert_node inst offset_target ib =
   in
   insert_node_rec ib
 
+(*
 (** Replace the occurence of [ckey] at [offset_target] in [ib] by a move of
  the content in [vaux], using [offset] as iterator *)
 let replace_original_occurence offset_target ckey vaux ib =
   let offset = ref 0 and len = ckey_len ckey in
   let match_lvl = ref len in
   let orig_dst = ref None in
-  let subst_vaux args =
-    List.map (fun a -> if a = get_some !orig_dst then vaux else a) args
-  in
   let rec replace_original_occurence_rec ib =
     offset := !offset + 1;
     llog 2
@@ -900,7 +898,8 @@ let replace_original_occurence offset_target ckey vaux ib =
     let replace_mode = compare !offset offset_target in
     match ib with
     | Bop (op, args, dst, iinfo) ->
-        if replace_mode > 0 then Bop (op, subst_vaux args, dst, iinfo)
+        if replace_mode > 0 then
+          replace_register_btl (get_some !orig_dst) vaux ib
         else (
           if match_op_ckey !match_lvl op args ckey then
             match_lvl := !match_lvl - 1;
@@ -916,7 +915,7 @@ let replace_original_occurence offset_target ckey vaux ib =
           else ib)
     | Bload (trap, chk, addr, args, dst, iinfo) ->
         if replace_mode > 0 then
-          Bload (trap, chk, addr, subst_vaux args, dst, iinfo)
+          replace_register_btl (get_some !orig_dst) vaux ib
         else if
           match_load_ckey trap chk addr args ckey
           && dst != vaux && replace_mode = 0
@@ -930,13 +929,178 @@ let replace_original_occurence offset_target ckey vaux ib =
         Bseq (ib1', ib2')
     | _ ->
         if replace_mode > 0 then
-          match ib with
-          | Bstore (chk, addr, args, src, iinfo) ->
-              Bstore (chk, addr, subst_vaux args, src, iinfo)
-          | _ -> ib
+          replace_register_btl (get_some !orig_dst) vaux ib
         else ib
   in
   replace_original_occurence_rec ib
+*)
+let commit_new_block btl blk_target ib ibf =
+  let ibf' = mk_ibinfo ib ibf.binfo in
+  (* Commit modification to the code *)
+  btl := PTree.set blk_target ibf' !btl
+
+let forward_replace offset_target ckey vaux ib =
+  llog 2 "forward_replace: offset_target is %d\n" offset_target;
+  let offset = ref 0 and len = ckey_len ckey in
+  let match_lvl = ref len and orig_dst = ref None in
+  let subst_arg arg = if arg = get_some !orig_dst then vaux else arg in
+  let subst_arg_list args = List.map subst_arg args in
+  let build_move () = Bop (Omove, [ vaux ], get_some !orig_dst, def_iinfo ())
+  and build_bnop () = Bnop (Some (def_iinfo ())) in
+  let rec forward_replace_rec ib =
+    offset := !offset + 1;
+    llog 2 "forward_replace_rec: offset is %d\n" !offset;
+    let replace_mode = compare !offset offset_target in
+    match ib with
+    | Bop (op, args, dst, iinfo) ->
+        if Option.is_none !orig_dst then (
+          if match_op_ckey !match_lvl op args ckey then
+            match_lvl := !match_lvl - 1;
+          let ok_match =
+            if !match_lvl = 0 then (
+              match_lvl := len;
+              true)
+            else false
+          in
+          if ok_match && dst != vaux && replace_mode = 0 then (
+            orig_dst := Some dst;
+            llog 2 "Replaced!\n";
+            build_bnop ())
+          else ib)
+        else if dst != vaux then
+          Bop (op, subst_arg_list args, subst_arg dst, iinfo)
+        else Bseq (build_move (), ib)
+    | Bload (trap, chk, addr, args, dst, iinfo) ->
+        if Option.is_none !orig_dst then
+          if
+            match_load_ckey trap chk addr args ckey
+            && dst != vaux && replace_mode = 0
+          then (
+            orig_dst := Some dst;
+            build_bnop ())
+          else ib
+        else if dst != vaux then
+          Bload (trap, chk, addr, subst_arg_list args, subst_arg dst, iinfo)
+        else Bseq (build_move (), ib)
+    | _ -> (
+        if Option.is_none !orig_dst && replace_mode > 0 then ib
+        else
+          match ib with
+          | Bstore (chk, addr, args, src, iinfo) ->
+              if Option.is_some !orig_dst then Bstore (chk, addr, subst_arg_list args, subst_arg src, iinfo)
+              else ib
+          | Bseq (Bcond (_, _, _, _, _), ib2) ->
+              Bseq (build_move (), ib)
+          | Bseq (ib1, ib2) ->
+              let ib1' = forward_replace_rec ib1
+              and ib2' = forward_replace_rec ib2 in
+              Bseq (ib1', ib2')
+          | BF (_, _) -> Bseq (build_move (), ib)
+          | _ -> ib)
+  in
+  forward_replace_rec ib
+
+(*
+let max_forward_replace btl blk_target offset_target ckey vaux =
+  llog 2 "max_forward_replace: offset_target is %d\n" offset_target;
+  reset_visited_ibf !btl;
+  let tovisit = ref [ blk_target ] and offset = ref 0 and len = ckey_len ckey in
+  let match_lvl = ref len and orig_dst = ref None and stop = ref false in
+  let subst_arg arg = if arg = get_some !orig_dst then vaux else arg in
+  let subst_arg_list args = List.map subst_arg args in
+  let subst_bargs bargs = List.map (AST.map_builtin_arg subst_arg) bargs in
+  let build_move () = Bop (Omove, [ vaux ], get_some !orig_dst, def_iinfo ()) in
+  let rec max_forward_replace_rec ib =
+    offset := !offset + 1;
+    llog 2 "max_forward_replace_rec: offset is %d\n" !offset;
+    llog 2 "inst is: ";
+    let open DebugPrint in debug_flag := true;
+    print_btl_inst stderr ib; debug_flag := false;
+    let replace_mode = compare !offset offset_target in
+    match ib with
+    | Bop (op, args, dst, iinfo) ->
+        if Option.is_none !orig_dst then (
+          if match_op_ckey !match_lvl op args ckey then
+            match_lvl := !match_lvl - 1;
+          let ok_match =
+            if !match_lvl = 0 then (
+              match_lvl := len;
+              true)
+            else false in
+          if ok_match && dst != vaux && replace_mode = 0 then (
+            orig_dst := Some dst;
+            llog 2 "Replaced!\n";
+            Bnop None)
+          else ib)
+        else if dst != vaux then Bop (op, subst_arg_list args, subst_arg dst, iinfo)
+        else ib
+    | Bload (trap, chk, addr, args, dst, iinfo) ->
+        if Option.is_none !orig_dst then
+          if
+            match_load_ckey trap chk addr args ckey
+            && dst != vaux && replace_mode = 0
+          then (
+            orig_dst := Some dst;
+            Bnop None)
+          else ib
+        else if dst != vaux then Bload (trap, chk, addr, subst_arg_list args, subst_arg dst, iinfo)
+        else ib
+    | _ -> (
+        if Option.is_none !orig_dst && replace_mode > 0 then (
+          stop := true;
+          ib)
+        else
+          match ib with
+          | Bstore (chk, addr, args, src, iinfo) ->
+              Bstore (chk, addr, subst_arg_list args, subst_arg src, iinfo)
+          | Bseq (ib1, ib2) ->
+              let ib1' = max_forward_replace_rec ib1
+              and ib2' = max_forward_replace_rec ib2 in
+              Bseq (ib1', ib2')
+          | Bcond (cond, args, ib1, ib2, iinfo) ->
+              let ib1' = max_forward_replace_rec ib1
+              and ib2' = max_forward_replace_rec ib2 in
+              Bcond (cond, subst_arg_list args, ib1', ib2', iinfo)
+          | BF (Bgoto e, iinfo) ->
+              tovisit := e :: !tovisit;
+              BF (Bgoto e, iinfo)
+          | BF (Breturn (Some r), iinfo) ->
+              BF (Breturn (Some (subst_arg r)), iinfo)
+          | BF (Bcall (s, t, args, dst, e), iinfo) ->
+              if dst = get_some !orig_dst then (
+                stop := true;
+                Bseq (build_move (), ib))
+              else (
+                tovisit := e :: !tovisit;
+                BF (Bcall (s, t, subst_arg_list args, dst, e), iinfo))
+          | BF (Btailcall (s, t, args), iinfo) ->
+              BF (Btailcall (s, t, subst_arg_list args), iinfo)
+          | BF (Bbuiltin (ef, bargs, bres, e), iinfo) ->
+              if
+                List.exists
+                  (P.( = ) (get_some !orig_dst))
+                  (params_of_builtin_res bres)
+              then (
+                stop := true;
+                Bseq (build_move (), ib))
+              else (
+                tovisit := e :: !tovisit;
+                BF (Bbuiltin (ef, subst_bargs bargs, bres, e), iinfo))
+          | BF (Bjumptable (arg, tbl), iinfo) ->
+              tovisit := tbl @ !tovisit;
+              BF (Bjumptable (subst_arg arg, tbl), iinfo)
+          | _ -> ib)
+  in
+  while (not !stop) && List.length !tovisit > 0 do
+    let pc = List.hd !tovisit in
+    tovisit := List.tl !tovisit;
+    let ibf = pget pc !btl in
+    if not ibf.binfo.visited then (
+      ibf.binfo.visited <- true;
+      let ib = max_forward_replace_rec ibf.entry in
+      if Option.is_some !orig_dst then commit_new_block btl pc ib ibf)
+  done
+*)
 
 (** Compute the insertion point for a given basic-block and candidate *)
 let compute_insertion_point ckey cand ib is_entry =
@@ -996,11 +1160,6 @@ let strength_reduce_update ckey cand const ib =
   cand.was_updated <- !was_updated;
   ib
 
-let commit_new_block btl blk_target ib ibf =
-  let ibf' = mk_ibinfo ib ibf.binfo in
-  (* Commit modification to the code *)
-  btl := PTree.set blk_target ibf' !btl
-
 (** Applies code motion using the information in [insert_pred] and
  [replace_pred] *)
 let code_motion btl id2blk ckey cand insert_pred replace_pred is_entry =
@@ -1030,7 +1189,7 @@ let code_motion btl id2blk ckey cand insert_pred replace_pred is_entry =
              insertion_point is %d\n"
             i (p2i blk_target) !insertion_point;
           ib :=
-            replace_original_occurence !insertion_point ckey
+            forward_replace !insertion_point ckey
               (List.hd @@ get_some @@ cand.lvaux)
               !ib);
         commit_new_block btl blk_target !ib ibf))
