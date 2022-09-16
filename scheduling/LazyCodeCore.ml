@@ -86,12 +86,11 @@ type sr_t =
 
 type ckey_t = CCM of cm_ckey_t | CSR of sr_t * operation * P.t list
 
-(* An idea of affine representation in the oracle
+(* An idea of affine representation in the oracle *)
 type 'a affine_form =
   | Aff_const of 'a
   | Aff_input of P.t
   | Aff_term of 'a * P.t
-*)
 
 (** Kind of candidates for CM/SR (splitted with the CCM|CSR type)
  - CSR: Strength-Reduction candidate, as for CMop but
@@ -128,16 +127,21 @@ type blk_tools_t = {
   id2blk: P.t IM.t;
   wl: OrdIS.t;
   card: int;
-  mutable vauxs: PSet.t;
+  last_reg: P.t;
+  mutable sr_vauxs: PSet.t;
 }
+
+type const_t = operation * P.t
 
 (** Tools for managing variables and predicates *)
 
 (** Maps registers to immediate constant operation (if they are unchanged over the whole function) *)
-let constants : (P.t, operation) Hashtbl.t = Hashtbl.create 100
+let constants : (P.t, const_t) Hashtbl.t = Hashtbl.create 100
 
 (** Maps candidates keys to candidate type [cand_t] *)
 let candidates : (ckey_t, cand_t) Hashtbl.t = Hashtbl.create 100
+
+let affine_int64 : (P.t, int64 affine_form) Hashtbl.t = Hashtbl.create 30
 
 (* Manually activate SR *)
 let ok_sr = ref false

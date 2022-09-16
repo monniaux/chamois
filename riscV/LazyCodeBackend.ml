@@ -10,7 +10,7 @@ let is_constant_op op =
 
 let get_const_from_reg r =
   match Hashtbl.find constants r with
-  | Olongconst l -> Camlcoq.camlint64_of_coqint l
+  | (Olongconst l, _) -> Camlcoq.camlint64_of_coqint l
   | _ -> failwith "get_const_from_reg: unsupported constant"
 
 let match_injuring_op op args dst cargs =
