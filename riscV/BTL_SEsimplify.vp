@@ -460,7 +460,235 @@ Local Open Scope positive_scope.
 
 (** * Affine terms rewritings *)
 
+Declare Scope hashlist_match.
+
+Notation "'[]'" := (Snil _): hashlist_match.
+Notation "'[' sv1 ';' sv2 ']'" := (Scons sv1 (Scons sv2 (Snil _) _) _): hashlist_match.
+
+Declare Scope hashlist_full.
+
+Notation "[ \ h ]" := (Snil h): hashlist_full.
+Notation "[ sv1 \ h1 ; sv2 \ h2 ; \ h3 ]" := (Scons sv1 (Scons sv2 (Snil h1) h2) h3) (h2 at next level): hashlist_full.
+
+Local Open Scope hashlist_match.
+
+(** ** Affine multiplication *)
+
+Fixpoint affine_long_mul sv l (rec_mode: bool) : option (sval * positive) :=
+  match sv with
+  | Sinput r _ =>
+      let const := fSop (Olongconst l) fSnil in
+      Some (fSop Omull (make_lfsv_cmp false const sv), r)
+  | Sop (Olongconst l') [] _ =>
+      Some (fSop (Olongconst (Int64.mul l l')) fSnil, xH)
+  | Sop Omull (Scons ((Sop (Olongconst l') _ _) as svC)
+      (Scons ((Sinput r _) as svI) (Snil _) _) _) _
+  | Sop Omull (Scons ((Sinput r _) as svI) 
+      (Scons ((Sop (Olongconst l') _ _) as svC) (Snil _) _) _) _ =>
+      SOME svrC <- affine_long_mul svC l false IN
+      let (svC', _) := svrC in
+      Some (fSop Omull (make_lfsv_cmp false svC' svI), r)
+  | Sop Oaddl [ svL ; svR ] _ =>
+      (* can recurse on the right only *)
+      if negb rec_mode then None else
+      SOME svrL <- affine_long_mul svL l false IN
+      SOME svrR <- affine_long_mul svR l true IN
+      let (svL, r1) := svrL in let (svR, r2) := svrR in
+      let (max, order) := if r1 <=? r2 then (r2, false) else (r1, true) in
+      Some (fSop Oaddl (make_lfsv_cmp order svL svR), max)
+  | _ => None
+  end.
+
 (** ** Affine addition *)
+
+Local Close Scope hashlist_match.
+Local Open Scope hashlist_full.
+
+Nondetfunction affine_long_add_aux sv1 sv2 :=
+  match sv1, sv2 with
+  | Sinput r1 h1, Sinput r2 h2 =>
+      if r1 =? r2 then Some (fSop Omull (make_lfsv_cmp false (fSop (Olongconst (Int64.repr 2)) fSnil) (fSinput r1)))
+      else let order := negb (r1 <=? r2) in Some (fSop Oaddl (make_lfsv_cmp order sv1 sv2))
+  | Sop (Olongconst l1) [ \ j1 ] h1, Sop (Olongconst l2) [ \ j2 ] h2 =>
+      Some (fSop (Olongconst (Int64.add l1 l2)) fSnil)
+  | Sinput r h1, Sop (Olongconst l) [ \ j1 ] h2 =>
+      Some (fSop Oaddl (make_lfsv_cmp false sv2 sv1))
+  | Sop (Olongconst l) [ \ j1 ] h1, Sinput r h2 =>
+      Some (fSop Oaddl (make_lfsv_cmp false sv1 sv2))
+  | Sinput r1 h1, Sop Omull [ (Sop (Olongconst l) [ \ j1 ] j2) \ j3 ; (Sinput r2 j4) \j5 ; \ j6 ] h2 =>
+      if r1 =? r2 then Some (fSop Omull (make_lfsv_cmp false (fSop (Olongconst (Int64.add l (Int64.repr 1))) fSnil) (fSinput r1)))
+      else let order := negb (r1 <=? r2) in Some (fSop Oaddl (make_lfsv_cmp order sv1 sv2))
+  | Sop Omull [ (Sop (Olongconst l) [ \ j1 ] j2) \ j3 ; (Sinput r1 j4) \ j5 ; \ j6 ] h2, Sinput r2 h1 =>
+      if r1 =? r2 then Some (fSop Omull (make_lfsv_cmp false (fSop (Olongconst (Int64.add l (Int64.repr 1))) fSnil) (fSinput r1)))
+      else let order := negb (r1 <=? r2) in Some (fSop Oaddl (make_lfsv_cmp order sv1 sv2))
+  | Sop (Olongconst l1) [ \ j1 ] h1, Sop Omull [ (Sop (Olongconst l2) [ \ j2 ] j3) \ j4 ; (Sinput r j5) \ j6 ; \ j7 ] h2 =>
+      Some (fSop Oaddl (make_lfsv_cmp false sv1 sv2))
+  | Sop Omull [ (Sop (Olongconst l2) [ \ j1 ] j2) \ j3 ; (Sinput r j4) \ j5 ; \ j6 ] h2, Sop (Olongconst l1) [ \ j7 ] h1 =>
+      Some (fSop Oaddl (make_lfsv_cmp false sv2 sv1))
+  | Sop Omull [ (Sop (Olongconst l1) [ \ j1 ] j2) \ j3 ; (Sinput r1 j4) \ j5 ; \ j6 ] h1, Sop Omull [ (Sop (Olongconst l2) [ \ j7 ] j8) \ j9 ; (Sinput r2 j10) \ j11 ; \ j12 ] h2 =>
+      if r1 =? r2 then
+        let const := fSop (Olongconst (Int64.add l1 l2)) fSnil in
+        Some (fSop Omull (make_lfsv_cmp false const (fSinput r1)))
+      else
+        let order := negb (r1 <=? r2) in
+        Some (fSop Oaddl (make_lfsv_cmp order sv1 sv2))
+  | _, _ => None
+  end.
+
+Inductive affine_long_add_cases: forall sv1 sv2, Type :=
+  | affine_long_add_case1: forall svL1 svL2 svR1 svR2 h1 h2 h3 h4 h5 h6 h7 h8,
+      affine_long_add_cases (Sop Oaddl [ svL1 \ h1 ; svR1 \ h2 ; \ h3 ] h4)
+                            (Sop Oaddl [ svL2 \ h5 ; svR2 \ h6 ; \ h7 ] h8)
+  | affine_long_add_case2: forall svL svR sv h1 h2 h3 h4,
+      affine_long_add_cases (Sop Oaddl [ svL \ h1 ; svR \ h2 ; \ h3 ] h4) (sv)
+  | affine_long_add_case3: forall svL svR sv h1 h2 h3 h4,
+      affine_long_add_cases (sv) (Sop Oaddl [ svL \ h1 ; svR \ h2 ; \ h3 ] h4)
+  | affine_long_add_default: forall sv1 sv2, affine_long_add_cases sv1 sv2.
+
+Definition affine_long_add_match sv1 sv2 :=
+  match sv1 as zz1, sv2 as zz2 return affine_long_add_cases zz1 zz2 with
+  | (Sop Oaddl [ svL1 \ h1 ; svR1 \ h2 ; \ h3 ] h4), (Sop Oaddl [ svL2 \ h5 ; svR2 \ h6 ; \ h7 ] h8) => affine_long_add_case1 svL1 svL2 svR1 svR2 h1 h2 h3 h4 h5 h6 h7 h8
+  | (Sop Oaddl [ svL \ h1 ; svR \ h2 ; \ h3 ] h4), (sv) => affine_long_add_case2 svL svR sv h1 h2 h3 h4
+  | (sv), (Sop Oaddl [ svL \ h1 ; svR \ h2 ; \ h3 ] h4) => affine_long_add_case3 svL svR sv h1 h2 h3 h4
+  | sv1, sv2 => affine_long_add_default sv1 sv2
+  end.
+
+Local Close Scope hashlist_full.
+Local Close Scope positive_scope.
+
+Local Open Scope hashlist_match.
+Local Open Scope Z_scope.
+
+Definition affine_long_add_position sv :=
+  match sv with
+  | Sinput r _ => Zpos r
+  | Sop Omull [ (Sop (Olongconst l) [] _) ; (Sinput r _) ] _
+  | Sop Omull [ (Sinput r _) ; (Sop (Olongconst l) [] _) ] _ => Zpos r
+  | _ => Z0
+  end.
+
+(* This was a tentative of doing the fix with a inductive property on sval
+   but it fails as it can not find the decreasing argument.
+Fixpoint affine_long_add sv1 sv2 :=
+  match affine_long_add_match sv1 sv2 with
+  | affine_long_add_case1 svL1 svL2 svR1 svR2 _ _ _ _ _ _ _ _ =>
+      let posL1 := affine_long_add_position svL1 in
+      let posL2 := affine_long_add_position svL2 in
+      if posL1 =? posL2 then
+        SOME svL <- affine_long_add_aux svL1 svL2 IN
+        SOME svR <- affine_long_add svR1 svR2 IN
+        Some (fSop Oaddl (make_lfsv_cmp false svL svR))
+      else
+        let order := negb (posL1 <=? posL2) in
+        let add := fSop Oaddl (make_lfsv_cmp order svL1 svL2) in
+        SOME svR <- affine_long_add svR1 svR2 IN
+        Some (fSop Oaddl (make_lfsv_cmp false add svR))
+  | affine_long_add_case2 svL svR sv h1 h2 h3 h4
+  | affine_long_add_case3 svL svR sv h1 h2 h3 h4 =>
+      let svI := Sop Oaddl (Scons svL (Scons svR (Snil h1) h2) h3) h4 in
+      let posSV := affine_long_add_position sv in
+      (fix affine_long_add_inner (svI: sval): option sval :=
+        match svI with
+        | Sop Oaddl [ svL ; svR ] _ =>
+            let posL := affine_long_add_position svL in
+            if posSV =? posL then
+              SOME svL <- affine_long_add_aux sv svL IN
+              Some (fSop Oaddl (make_lfsv_cmp false svL svR))
+            else if (posSV <=? posL) then
+              Some (fSop Oaddl (make_lfsv_cmp false sv svI))
+            else
+              SOME svR <- affine_long_add_inner svR IN
+              Some (fSop Oaddl (make_lfsv_cmp false svL svR))
+        | _ => affine_long_add_aux sv svI
+        end) svI
+  | affine_long_add_default sv1 sv2 => affine_long_add_aux sv1 sv2
+   end.*)
+
+Fixpoint affine_long_add sv1 sv2 :=
+  match sv1, sv2 with
+  | Sop Oaddl [ svL1 ; svR1 ] _, Sop Oaddl [ svL2 ; svR2 ] _ =>
+      let posL1 := affine_long_add_position svL1 in
+      let posL2 := affine_long_add_position svL2 in
+      if posL1 =? posL2 then
+        SOME svL <- affine_long_add_aux svL1 svL2 IN
+        SOME svR <- affine_long_add svR1 svR2 IN
+        Some (fSop Oaddl (make_lfsv_cmp false svL svR))
+      else
+        let order := negb (posL1 <=? posL2) in
+        let add := fSop Oaddl (make_lfsv_cmp order svL1 svL2) in
+        SOME svR <- affine_long_add svR1 svR2 IN
+        Some (fSop Oaddl (make_lfsv_cmp false add svR))
+  | Sop Oaddl [ svL ; svR ] _ as svI, sv
+  | sv, Sop Oaddl [ svL ; svR ] _ as svI =>
+      let posSV := affine_long_add_position sv in
+      (fix affine_long_add_inner (svI: sval): option sval :=
+        match svI with
+        | Sop Oaddl [ svL ; svR ] _ =>
+            let posL := affine_long_add_position svL in
+            if posSV =? posL then
+              SOME svL <- affine_long_add_aux sv svL IN
+              Some (fSop Oaddl (make_lfsv_cmp false svL svR))
+            else if (posSV <=? posL) then
+              Some (fSop Oaddl (make_lfsv_cmp false sv svI))
+            else
+              SOME svR <- affine_long_add_inner svR IN
+              Some (fSop Oaddl (make_lfsv_cmp false svL svR))
+        | _ => affine_long_add_aux sv svI
+        end) svI
+  | _, _ => affine_long_add_aux sv1 sv2
+  end.
+
+Definition n2p n := BinPosDef.Pos.of_nat n.
+Definition n2l n := Int64.repr n.
+
+Definition wrapper_add sv1 sv2 :=
+  match affine_long_add sv1 sv2 with
+  | Some sv => sv
+  | None => fSinput xH
+  end.
+
+Definition wrapper_mul sv l :=
+  match affine_long_mul sv l true with
+  | Some (sv, _) => sv
+  | None => fSinput xH
+  end.
+
+Declare Scope affine_examples.
+
+Notation "s1 \+ s2" := (wrapper_add s1 s2) (at level 50, left associativity): affine_examples.
+Notation "s \* l" := (wrapper_mul s l) (at level 40, left associativity): affine_examples.
+Notation "[ x ; y ; .. ; z ]" := (fScons x (fScons y .. (fScons z fSnil) ..)): affine_examples.
+Notation "'OL' n" := (fSop (Olongconst (n2l n)) []) (at level 30): affine_examples.
+Notation "'OI' n" := (fSinput (n2p n)) (at level 30): affine_examples.
+
+Local Open Scope affine_examples.
+
+(* (3 + x1) = (3 + x1) *)
+Compute (OL 3) \+ (OI 1).
+
+(* (x1 + 3) = (3 + x1) *)
+Compute (OI 1) \+ (OL 3).
+
+(* ((3 + x1) * 10) = (30 + (10 * x1)) *)
+Compute ((OL 3) \+ (OI 1)) \* (n2l 10).
+
+(* ((x1 + x1) * 10) = (20 * x1) *)
+Compute ((OI 1) \+ (OI 1)) \* (n2l 10).
+
+(* ((((x4 * 12) + x7) + 3) * 1)2 = (36 + 144 * x4 + 12 * x7) *)
+Compute ((OI 4) \* (n2l 12) \+ (OI 7) \+ (OL 3)) \* (n2l 12).
+
+(* ((2 + (x1 * 2)) + (8 + (x1 * 8))) = (10 + (10 * x1)) *)
+Compute ((OL 2) \+ (OI 1) \* (n2l 2)) \+ ((OL 8) \+ (OI 1) \* (n2l 8)).
+
+(* ((x1 * 2) + (x1 * 8)) = (10 * x1) *)
+Compute (OI 1) \* (n2l 2) \+ (OI 1) \* (n2l 8).
+
+(* (x1 + (x1 * 2)) = (3 * x1) *)
+Compute (OI 1) \+ (OI 1) \* (n2l 2).
+
+Local Close Scope affine_examples.
+(*
 
 Nondetfunction match_add_term_values sv1 sv2 :=
   match sv1, sv2 with
@@ -509,88 +737,75 @@ Nondetfunction affine_long_add sv1 sv2 :=
   | _, _ => affine_long_add_aux sv1 sv2
   end.
 
-(** ** Affine multiplication *)
-
-Notation "'[]'" := (Snil _).
-Notation "'[' sv1 ';' sv2 ']'" := (Scons sv1 (Scons sv2 (Snil _) _) _).
-
-Fixpoint affine_long_mul sv l (rec_mode: bool) : option (sval * positive) :=
+Definition affine_long_add_position sv :=
   match sv with
-  | Sinput r _ =>
-      let const := fSop (Olongconst l) fSnil in
-      Some (fSop Omull (make_lfsv_cmp false const sv), r)
-  | Sop (Olongconst l') [] _ =>
-      Some (fSop (Olongconst (Int64.mul l l')) fSnil, xH)
-  | Sop Omull (Scons ((Sop (Olongconst l') _ _) as svC)
+  | Sinput r _ => r
+  | Sop Omull (Scons ((Sop (Olongconst l) _ _) as svC)
       (Scons ((Sinput r _) as svI) (Snil _) _) _) _
   | Sop Omull (Scons ((Sinput r _) as svI) 
-      (Scons ((Sop (Olongconst l') _ _) as svC) (Snil _) _) _) _ =>
-      SOME svrC <- affine_long_mul svC l false IN
-      let (svC', _) := svrC in
-      Some (fSop Omull (make_lfsv_cmp false svC' svI), r)
-  | Sop Oaddl [ svL ; svR ] _ =>
-      (* can recurse on the right only *)
-      if negb rec_mode then None else
-      SOME svrL <- affine_long_mul svL l false IN
-      SOME svrR <- affine_long_mul svR l true IN
-      let (svL, r1) := svrL in let (svR, r2) := svrR in
-      let (max, order) := if r1 <=? r2 then (r2, false) else (r1, true) in
-      Some (fSop Oaddl (make_lfsv_cmp order svL svR), max)
-  | _ => None
+      (Scons ((Sop (Olongconst l) _ _) as svC) (Snil _) _) _) _ => r
+  | _ => xH
   end.
 
-(** Some tests to see if it works:
-    LHS: input; RHS: expected output
- *)
-
-(*
-
-(** (3 + x1) * 10 = Some (30 + 10 * x1) *)
-Compute affine_long_mul
-  (fSop Oaddl
-    (fScons (fSop (Olongconst (Int64.repr 3)) fSnil)
-    (fScons (fSinput xH) fSnil)))
-  (Int64.repr 10).
-
-(** x1 * x1 * 10 = None (not under affine form) *)
-Compute affine_long_mul
-  (fSop Omull
-    (fScons (fSinput xH)
-    (fScons (fSinput xH) fSnil)))
-  (Int64.repr 10).
-
-(** ((x4 * 12 + x7) + 3) * 12 = Some(36 + 144 * x4 + 12 * x7) *)
-Compute affine_long_mul
-  (fSop Oaddl
-    (fScons (fSop Oaddl
-      (fScons (fSop Omull
-        (fScons (fSinput (xO (xO xH)))
-        (fScons (fSop (Olongconst (Int64.repr 12)) fSnil) fSnil)))
-      (fScons (fSinput (xI (xI xH))) fSnil)))
-    (fScons (fSop (Olongconst (Int64.repr 3)) fSnil) fSnil)))
-  (Int64.repr 12).
-
-(** (2 + (x1 * 2)) + (8 + (x1 * 8)) = 10 * (10 * x1) *)
-Compute affine_long_add
-  (fSop Oaddl
-    (fScons (fSop (Olongconst (Int64.repr 2)) fSnil)
-    (fScons (fSop Omull
-      (fScons (fSinput xH)
-      (fScons (fSop (Olongconst (Int64.repr 2)) fSnil) fSnil))) fSnil)))
-  (fSop Oaddl
-    (fScons (fSop (Olongconst (Int64.repr 8)) fSnil)
-    (fScons (fSop Omull
-      (fScons (fSinput xH)
-      (fScons (fSop (Olongconst (Int64.repr 8)) fSnil) fSnil))) fSnil))).
-
-(** (x1 * 2) + (8 * x1) = (10 * x1) *)
-Compute affine_long_add
-  (fSop Omull
-    (fScons (fSinput xH)
-    (fScons (fSop (Olongconst (Int64.repr 2)) fSnil) fSnil)))
-  (fSop Omull
-    (fScons (fSop (Olongconst (Int64.repr 8)) fSnil)
-    (fScons (fSinput xH) fSnil))).
+Fixpoint affine_long_add_aux l r sv :=
+  match sv with
+  | Sinput r' _ =>
+      let const := fSop (Olongconst l) fSnil in
+      if r =? r' then
+        Some (fSop Omull (make_lfsv_cmp false const sv), r)
+      else
+        let input := fSinput r in
+        let mul := fSop Omull (make_lfsv_cmp false const input) in
+        let max := if r <=? r' then r' else r in
+          Some (fSop Oaddl (make_lfsv_cmp false mul sv), max)
+  | Sop (Olongconst l') [] _ =>
+      let const := fSop (Olongconst (Int64.add l l')) fSnil in
+      let input := fSinput r in Some (fSop Oaddl (make_lfsv_cmp false const input), r)
+  | Sop Omull (Scons ((Sop (Olongconst l') _ _) as svC)
+      (Scons ((Sinput r' _) as svI) (Snil _) _) _) _
+  | Sop Omull (Scons ((Sinput r' _) as svI) 
+      (Scons ((Sop (Olongconst l') _ _) as svC) (Snil _) _) _) _ =>
+      if r =? r' then
+        let const := fSop (Olongconst (Int64.add l l')) fSnil in
+        Some (fSop Omull (make_lfsv_cmp false const svI), r)
+      else
+        let input := fSinput r in
+        let const := fSop (Olongconst l) fSnil in
+        let mul := fSop Omull (make_lfsv_cmp false const input) in
+        let max := if r <=? r' then r' else r in
+        Some (fSop Oaddl (make_lfsv_cmp false mul sv), max)
+  | Sop Oaddl [ svL ; svR ] _ =>
+      let r' := affine_long_add_position svR in
+      if r' <=? r then affine_long_add_aux l r svR
+      else affine_long_add_aux l r svL
+  | _ => None
+  end.
+        
+Fixpoint affine_long_add sv1 sv2 (rec_mode: bool) :=
+  match sv1 with
+  | Sinput r _ =>
+      SOME svr <- affine_long_add_aux (Int64.repr 1) r sv2 IN Some (fst svr)
+  | Sop (Olongconst l) [] _ =>
+      match sv2 with
+      | Sop (Olongconst l') [] _ =>
+          Some (fSop (Olongconst (Int64.add l l')) fSnil)
+      | Sop Oaddl [ (Sop (Olongconst l') [] _) ; svR ] _ =>
+          let const := fSop (Olongconst (Int64.add l l')) fSnil in
+          Some (fSop Oaddl (make_lfsv_cmp false const svR))
+      | _ =>
+          let const := fSop (Olongconst l) fSnil in
+          Some (fSop Oaddl (make_lfsv_cmp false const sv2))
+      end
+  | Sop Omull (Scons ((Sop (Olongconst l) _ _) as svC)
+      (Scons ((Sinput r _) as svI) (Snil _) _) _) _
+  | Sop Omull (Scons ((Sinput r _) as svI) 
+      (Scons ((Sop (Olongconst l) _ _) as svC) (Snil _) _) _) _ =>
+      SOME svr <- affine_long_add_aux l r sv2 IN Some (fst svr)
+  | Sop Oaddl [ svL ; svR ] _ =>
+      SOME svA <- affine_long_add svL sv2 false IN
+      affine_long_add svR svA true
+  | _ => None
+  end.
 
  *)
 
