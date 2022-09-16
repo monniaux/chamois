@@ -19,6 +19,7 @@ open PrintBTL
 open DebugPrint
 open BTLtypes
 open ValueDomain
+open BTLcommonaux
 
 open BinInt (* Z *)
 
@@ -410,15 +411,15 @@ let build_constraints_and_resources (opweights : opweights) seqa btl ifliftopt
         add_input_regs i lr;
         add_input_reg i src;
         add_output_mem i (loc_of_access addr lr chk)
-    | Bcond (cond, lr, ibso, ibnot, _) ->
+    | Bcond (cond, lr, ibso, ibnot, iinfo) ->
        condition cond lr;
         (* useless to irreversible action here, branch is set at the same place *)
         set_branch i; 
         let in_r = ibso_input_regs ibso i in
         let out_r = ibso_output_regs ibso i in
-        (match ifliftopt with
-        | Ignore_Liveness -> add_input_mem_formality i
-        | Move_Stores -> ()
+        (match ifliftopt, iinfo.visited with
+        | Ignore_Liveness, false -> add_input_mem_formality i
+        | Move_Stores, false -> ()
         | _ -> add_input_mem i default_loc);
         add_input_regs i (lr @ in_r);
         List.iter (fun reg -> add_output_reg i 0 reg) out_r;
@@ -465,9 +466,9 @@ let build_constraints_and_resources (opweights : opweights) seqa btl ifliftopt
   in
   Array.iteri
     (fun i (inst, other_uses) ->
-      (match ifliftopt with
+      (match ifliftopt, get_visited inst with
       (* ignoring liveness of outer blocks *)
-      | Ignore_Liveness | Move_Stores ->
+      | Ignore_Liveness, false | Move_Stores, false ->
         List.iter
           (fun use ->
             last_reg_reads := PTree.set use 

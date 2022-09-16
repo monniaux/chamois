@@ -89,6 +89,16 @@ let rec reset_visited_ib_rec pc = function
       iinfo.visited <- false
   | _ -> ()
 
+let get_visited = function
+  | Bcond (_, _, _, _, iinfo)
+  | Bnop (Some iinfo)
+  | Bop (_, _, _, iinfo)
+  | Bload (_, _, _, _, _, iinfo)
+  | Bstore (_, _, _, _, iinfo)
+  | BF (_, iinfo) ->
+      iinfo.visited
+  | _ -> failwith "get_visited: invalid iblock"
+
 let jump_visit = function
   | Bcond (_, _, _, _, iinfo)
   | Bnop (Some iinfo)
