@@ -10,43 +10,52 @@ let is_constant_op op =
 
 let get_const_from_reg r =
   match Hashtbl.find constants r with
-  | (Olongconst l, _) -> Camlcoq.camlint64_of_coqint l
+  | Olongconst l, _ -> l
   | _ -> failwith "get_const_from_reg: unsupported constant"
 
 let match_injuring_op op args dst cargs =
   let check_arg_dst arg =
-    match List.find_opt (P.(=) arg) cargs with
+    match List.find_opt (P.( = ) arg) cargs with
     | Some reg -> reg = dst
-    | None -> false in
+    | None -> false
+  in
   match op with
   | Oaddimm _ -> None (* TODO future work *)
   | Oadd -> None (* TODO future work *)
   | Oaddlimm l ->
-    let arg = List.hd args in
-    if check_arg_dst arg then Some (arg, Camlcoq.camlint64_of_coqint l)
-    else None
+      let arg = List.hd args in
+      if check_arg_dst arg then Some (arg, l) else None
   | Oaddl ->
       let a1 = List.nth args 0 and a2 = List.nth args 1 in
       let is_c1 = is_constant_reg a1 and is_c2 = is_constant_reg a2 in
       if (not is_c1) && not is_c2 then None
       else
-        let ax, ac = if is_c1 then a2, a1 else a1, a2 in
-        if check_arg_dst ax then Some (ax, get_const_from_reg ac)
-        else None
+        let ax, ac = if is_c1 then (a2, a1) else (a1, a2) in
+        if check_arg_dst ax then Some (ax, get_const_from_reg ac) else None
   | _ -> None
 
 (* Auxiliary function for candidate detection: the [sr_pattern] parameter
  * is a reference containing the current sequence, which will be either:TODO*)
-let is_sr_candidate_op op args =
+let is_sr_candidate_op op args odst =
   if !ok_sr then
     match (op, args) with
     | Omul, [ a1; a2 ] -> None (* TODO future work *)
-    | Oshllimm l, [ a1 ] -> Some (CSR (SRmul, op, args))
+    | Oshllimm l, [ a1 ] ->
+        let l = Integers.Int64.shl Integers.Int64.one l in
+        (match odst with Some dst -> affine_mul_int64 dst a1 l | _ -> ());
+        Some (CSR (SRmul, op, args))
     | Omull, [ a1; a2 ] ->
         let is_c1 = is_constant_reg a1 and is_c2 = is_constant_reg a2 in
-        if is_c1 || is_c2 then Some (CSR (SRmul, op, args))
+        if is_c1 || is_c2 then (
+          let ax, ac = if is_c1 then (a2, a1) else (a1, a2) in
+          (match odst with
+          | Some dst -> affine_mul_int64 dst ax (get_const_from_reg ac)
+          | _ -> ());
+          Some (CSR (SRmul, op, args)))
         else None
-    | Oaddl, [ a1; a2 ] -> Some (CSR (SRadd, op, args))
+    | Oaddl, [ a1; a2 ] ->
+        (match odst with Some dst -> affine_add_int64 dst a1 a2 | _ -> ());
+        Some (CSR (SRadd, op, args))
     | _ -> None
   else None
 
@@ -54,12 +63,12 @@ let is_immediate_sr_op = function Oshllimm _ -> true | _ -> false
 
 (* Extracting the constant value from a SR key. *)
 let extract_ckey_const = function
-  | CSR (SRmul, Oshllimm l, _) ->
-      Int64.shift_left 1L (Int32.to_int (Camlcoq.camlint_of_coqint l))
+  | CSR (SRmul, Oshllimm l, _) -> Integers.Int64.shl Integers.Int64.one l
   | CSR (SRmul, Omull, args) ->
       let r = List.find is_constant_reg args in
       get_const_from_reg r
   | _ -> failwith "extract_ckey_const: unsupported ckey"
 
 (* This is the operation that we will use to insert an update in SR *)
-let sr_update_op l = Oaddlimm l
+let mk_sr_update_op l = Oaddlimm l
+let is_sr_update_op op = match op with Oaddlimm _ -> true | _ -> false

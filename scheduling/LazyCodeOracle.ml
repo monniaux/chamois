@@ -25,8 +25,8 @@ let insert_cand ckey offset pc memdep =
   | None -> Hashtbl.add candidates ckey (mk_cand ipc offset memdep)
   | Some old_cand -> old_cand.lhs <- IM.add ipc offset old_cand.lhs
 
-let make_op_ckey offset pc trap op args =
-  match is_sr_candidate_op op args with
+let make_op_ckey offset pc trap op args dst =
+  match is_sr_candidate_op op args (Some dst) with
   | Some csr ->
       insert_cand csr offset pc (op_depends_on_memory op);
       stat_incr stat_nb_cand_sr
@@ -74,11 +74,11 @@ let detect_candidates pc ibf =
   let rec detect_candidates_rec offset pc ib =
     offset := !offset + 1;
     match ib with
-    | Bop (op, args, _, _) ->
+    | Bop (op, args, dst, _) ->
         let is_trap = is_trapping_op op in
         if candidate_op_filter op && ((is_trap && !ok_trap) || not is_trap) then
           let trap = if is_trap then TRAP else NOTRAP in
-          make_op_ckey !offset pc trap op args
+          make_op_ckey !offset pc trap op args dst
     | Bload (trap, chk, addr, args, _, _) ->
         if !ok_trap then make_load_ckey !offset pc trap chk addr args
     | Bseq (ib1, ib2) | Bcond (_, _, ib1, ib2, _) ->
@@ -922,7 +922,7 @@ let mark_updated_ckey ckey nargs =
 
 let mark_updated_op op args nargs =
   let ckey =
-    match is_sr_candidate_op op args with
+    match is_sr_candidate_op op args None with
     | Some csr -> csr
     | None ->
         let trap = if is_trapping_op op then TRAP else NOTRAP in
@@ -960,6 +960,9 @@ let forward_replace offset_target ckey vaux ib =
             llog 2 "Replaced!\n";
             if is_constant_reg dst then
               Hashtbl.find constants dst |> Hashtbl.add constants vaux;
+            (match Hashtbl.find_opt affine_int64 dst with
+            | Some aff -> Hashtbl.add affine_int64 vaux aff
+            | None -> ());
             build_bnop ())
           else ib
         else if
@@ -1034,20 +1037,17 @@ let build_inst_from_ckey vaux ckey =
 
 let strength_reduce_update blk_tools ckey cand ib =
   let vaux = get_some cand.vaux in
-  let was_reduced = ref 0 in
+  let reduce_count = ref 0 in
   let cargs = extract_ckey_args ckey in
   let len =
     if not @@ is_sr_mul_ckey ckey then
-      List.fold_right
-        (fun arg acc ->
-          if PSet.contains blk_tools.sr_vauxs arg then acc + 1 else acc)
-        cargs 0
+      List.length @@ get_some @@ cand.updated_args
     else 1
-  and sracc = ref 0L in
+  in
   let rec strength_reduce_update_rec ib =
     match ib with
     | Bop (op, args, dst, iinfo) ->
-        if dst != vaux && !was_reduced < len then
+        if dst != vaux && !reduce_count < len then
           match match_injuring_op op args dst cargs with
           | Some (iarg, vinj) ->
               llog 2 "strength_reduce_update: update\n";
@@ -1055,23 +1055,24 @@ let strength_reduce_update blk_tools ckey cand ib =
               stat_incr stat_nb_update_sr;
               if is_sr_mul_ckey ckey then (
                 let const = extract_ckey_const ckey in
-                was_reduced := len;
+                reduce_count := len;
+                blk_tools.sr_vars <- PSet.add iarg blk_tools.sr_vars;
                 Bseq
                   ( Bop
-                      ( sr_update_op
-                          (Camlcoq.coqint_of_camlint64 (Int64.mul const vinj)),
+                      ( mk_sr_update_op (Integers.Int64.mul const vinj),
                         [ vaux ],
                         vaux,
                         def_iinfo () ),
                     ib ))
               else (
-                was_reduced := !was_reduced + 1;
-                sracc := Int64.add !sracc vinj;
-                let ok_acc = match op with Oaddlimm _ -> true | _ -> false in
-                if !was_reduced = len then
+                reduce_count := !reduce_count + 1;
+                let ok_acc = is_sr_update_op op in
+                if !reduce_count = len then
                   let op =
                     if ok_acc then
-                      sr_update_op (Camlcoq.coqint_of_camlint64 !sracc)
+                      mk_sr_update_op
+                        (acc_affine_inj Integers.Int64.add vaux
+                           blk_tools.sr_vars)
                     else op
                   in
                   Bop
@@ -1090,7 +1091,7 @@ let strength_reduce_update blk_tools ckey cand ib =
     | _ -> ib
   in
   let ib = strength_reduce_update_rec ib in
-  cand.was_reduced <- !was_reduced = len;
+  cand.was_reduced <- !reduce_count = len;
   ib
 
 (** Applies code motion using the information in [insert_pred] and
@@ -1224,16 +1225,22 @@ let build_invariants btl entry blk_tools lcandidates =
                 let inputs = (pget blk_target btl).binfo.input_regs in
                 (match ckey with
                 | CSR (SRmul, op, args) ->
-                    if (not (is_immediate_sr_op op)) && cand.was_reduced then
+                    if (not (is_immediate_sr_op op)) && cand.was_reduced then (
                       let r = List.find is_constant_reg args in
                       let constop, cpc = Hashtbl.find constants r in
-                      llog 1 "want to add a constant in blk_target %d and cpc %d\n" (p2i blk_target) (p2i cpc);
-                      if P.(<) blk_target cpc && P.(<=) r blk_tools.last_reg && (b || Regset.mem r inputs) then (
+                      llog 1
+                        "want to add a constant in blk_target %d and cpc %d\n"
+                        (p2i blk_target) (p2i cpc);
+                      if
+                        P.( < ) blk_target cpc
+                        && P.( <= ) r blk_tools.last_reg
+                        && (b || Regset.mem r inputs)
+                      then (
                         let hiv = Iop (Rop constop, []) in
                         gm := add_aseq_in_gm blk_target !gm r hiv History;
                         gm :=
                           add_outputs_in_gm blk_target !gm (Regset.singleton r)
-                            History)
+                            History))
                 | _ -> ());
                 if b then
                   (*(if Option.is_some cand.updated_args && Bitv.get nusafe i then
@@ -1275,6 +1282,7 @@ let identify_blocks btl =
 let initialize () =
   Hashtbl.clear constants;
   Hashtbl.clear candidates;
+  Hashtbl.clear affine_int64;
   tstart := Unix.gettimeofday ();
   tcounter := 0;
   ok_trap := !Clflags.option_flct_trap;
@@ -1333,16 +1341,79 @@ let prepare_data btl entry =
       id2blk = _id2blk;
       wl = _wl;
       card = _card;
-      last_reg = r2p();
+      last_reg = r2p ();
       sr_vauxs = PSet.empty;
+      sr_vars = PSet.empty;
     }
   in
   (blk_tools, lcandidates)
 
-let may_downgrade_ckey blk_tools ckey cand =
+let was_read_sr_result op args vaux ibf =
+  let rvaux = ref 0 and rdst = ref 0 and odst = ref None in
+  let lmem arg args = List.exists (P.( = ) arg) args in
+  let add_read args =
+    (match !odst with
+    | Some dst -> if lmem dst args then rdst := !rdst + 1
+    | None -> ());
+    if lmem vaux args then rvaux := !rvaux + 1
+  in
+  let rec get_read_sr_result_rec = function
+    | Bop (Omove, [ arg ], dst, iinfo) ->
+        if arg = vaux && iinfo.inumb = -1 then odst := Some dst
+    | Bop (op', args', dst, iinfo) ->
+        if
+          (op != op' || args != args')
+          && iinfo.inumb = -1
+          && ((not (is_sr_update_op op')) || List.hd args' != dst)
+        then add_read args'
+    | Bload (_, _, _, args', _, _)
+    | Bstore (_, _, args', _, _)
+    | Bcond (_, args', _, _, _)
+    | BF (Bcall (_, _, args', _, _), _)
+    | BF (Btailcall (_, _, args'), _) ->
+        add_read args'
+    | BF (Bjumptable (r, _), _) | BF (Breturn (Some r), _) -> add_read [ r ]
+    | BF (Bbuiltin (_, bargs, _, _), _) ->
+        AST.params_of_builtin_args bargs |> add_read
+    | Bseq (ib1, ib2) ->
+        get_read_sr_result_rec ib1;
+        get_read_sr_result_rec ib2
+    | _ -> ()
+  in
+  get_read_sr_result_rec ibf.entry;
+  !rvaux > 0 || !rdst > 0
+
+let may_downgrade_ckey btl blk_tools ckey cand =
   match ckey with
   | CSR (SRadd, op, args) ->
-      if List.exists (PSet.contains blk_tools.sr_vauxs) args then ckey
+      (* If the sr-arguments of the add are either read or live after,
+       * then it is not worth it to apply sr again, so we downgrade it. *)
+      let sr_args = List.find_all (PSet.contains blk_tools.sr_vauxs) args in
+      let ok_sr_add =
+        List.length sr_args > 0
+        && IM.for_all
+             (fun ipc _ ->
+               let pc = i2p ipc in
+               let ibf = pget pc btl in
+               let live_after =
+                 List.fold_right
+                   (fun succ la ->
+                     Regset.union la (pget succ btl).binfo.input_regs)
+                   ibf.binfo.successors Regset.empty
+               in
+               let ok_dead =
+                 List.for_all (fun a -> not (Regset.mem a live_after)) sr_args
+               in
+               if not ok_dead then false
+               else
+                 List.for_all
+                   (fun a -> not (was_read_sr_result op args a ibf))
+                   sr_args)
+             cand.lhs
+      in
+      if ok_sr_add then (
+        cand.updated_args <- Some sr_args;
+        ckey)
       else
         let uckey = CCM (CMop (NOTRAP, op, args)) in
         Hashtbl.remove candidates ckey;
@@ -1350,19 +1421,19 @@ let may_downgrade_ckey blk_tools ckey cand =
         uckey
   | _ -> ckey
 
-let update_ckey blk_tools ckey cand =
+let update_ckey btl blk_tools ckey cand =
   let ckey =
     match cand.updated_args with
     | Some args -> update_args_ckey ckey args
     | None -> ckey
   in
-  may_downgrade_ckey blk_tools ckey cand
+  may_downgrade_ckey btl blk_tools ckey cand
 
 let rec lazy_optim btl_ref entry blk_tools = function
   | [] -> []
   | (ckey, cand) :: l ->
       llog 1 "lazy_optim\n";
-      let ckey = update_ckey blk_tools ckey cand in
+      let ckey = update_ckey !btl_ref blk_tools ckey cand in
       llog 1 "cand: ";
       if log_lvl >= 1 then eprintf "%a\n" print_cand (ckey, cand);
       llog 1 "\n";
@@ -1382,6 +1453,8 @@ let lazy_code_oracle btl entry =
   (*print_btl_code stderr btl;*)
   (*debug_flag := false;*)
   initialize ();
+  llog 1 "Pre-analyze liveness\n";
+  let _ = if !ok_sr then update_liveness_btl btl else false in
   llog 1 "Start Lazy Code Oracle...\n";
   let blk_tools, lcandidates = prepare_data btl entry in
   let btl_optim, lcandidates, ok_lazy_optim =
@@ -1399,7 +1472,8 @@ let lazy_code_oracle btl entry =
     if need_dce then btl_simple_dead_code_elimination btl_optim else btl_optim
   in
   let gm_seq =
-    if ok_lazy_optim then build_invariants btl_dce entry blk_tools (List.rev lcandidates)
+    if ok_lazy_optim then
+      build_invariants btl_dce entry blk_tools (List.rev lcandidates)
     else PTree.empty
   in
   let gm_full = build_liveness_invariants (PTree.elements btl_dce) gm_seq in

@@ -80,17 +80,11 @@ type cm_ckey_t =
   | CMop of trapping_mode * operation * P.t list
   | CMload of trapping_mode * memory_chunk * addressing * P.t list
 
-type sr_t =
-  | SRmul
-  | SRadd
-
+type sr_t = SRmul | SRadd
 type ckey_t = CCM of cm_ckey_t | CSR of sr_t * operation * P.t list
 
 (* An idea of affine representation in the oracle *)
-type 'a affine_form =
-  | Aff_const of 'a
-  | Aff_input of P.t
-  | Aff_term of 'a * P.t
+type 'a affine_form = Aff_term of 'a * P.t * 'a affine_form | Aff_const of 'a
 
 (** Kind of candidates for CM/SR (splitted with the CCM|CSR type)
  - CSR: Strength-Reduction candidate, as for CMop but
@@ -113,7 +107,7 @@ type cand_t = {
   mutable vaux : P.t option;
   memdep : bool;
   mutable was_reduced : bool;
-  mutable updated_args : (P.t list) option;
+  mutable updated_args : P.t list option;
 }
 (** A candidate is a struct with
  - a map (block |-> offset) of where the operation occurs in [lhs]
@@ -123,12 +117,13 @@ type cand_t = {
  - a boolean indicating if the candidate was strength-reduced *)
 
 type blk_tools_t = {
-  blk2id: int PTree.t;
-  id2blk: P.t IM.t;
-  wl: OrdIS.t;
-  card: int;
-  last_reg: P.t;
-  mutable sr_vauxs: PSet.t;
+  blk2id : int PTree.t;
+  id2blk : P.t IM.t;
+  wl : OrdIS.t;
+  card : int;
+  last_reg : P.t;
+  mutable sr_vauxs : PSet.t;
+  mutable sr_vars : PSet.t;
 }
 
 type const_t = operation * P.t
@@ -141,7 +136,63 @@ let constants : (P.t, const_t) Hashtbl.t = Hashtbl.create 100
 (** Maps candidates keys to candidate type [cand_t] *)
 let candidates : (ckey_t, cand_t) Hashtbl.t = Hashtbl.create 100
 
-let affine_int64 : (P.t, int64 affine_form) Hashtbl.t = Hashtbl.create 30
+let affine_int64 : (P.t, Integers.Int64.int affine_form) Hashtbl.t =
+  Hashtbl.create 30
+
+let rec affine_mul (mul : 'a -> 'a -> 'a) (a : 'a) = function
+  | Aff_term (a', r, aff) -> Aff_term (mul a a', r, affine_mul mul a aff)
+  | Aff_const a' -> Aff_const (mul a a')
+
+let rec affine_add (add : 'a -> 'a -> 'a) aff1 aff2 =
+  match (aff1, aff2) with
+  | Aff_term (a1, r1, aff1'), Aff_term (a2, r2, aff2') ->
+      if P.( = ) r1 r2 then Aff_term (add a1 a2, r1, affine_add add aff1' aff2')
+      else if P.( < ) r1 r2 then Aff_term (a1, r1, affine_add add aff1' aff2)
+      else Aff_term (a2, r2, affine_add add aff2' aff1)
+  | Aff_term (a, r, aff), Aff_const a' | Aff_const a', Aff_term (a, r, aff) ->
+      Aff_term (a, r, affine_add add (Aff_const a') aff)
+  | Aff_const a, Aff_const a' -> Aff_const (add a a')
+
+let affine_mul_int64 dst r l =
+  let aff =
+    match Hashtbl.find_opt affine_int64 r with
+    | Some aff -> affine_mul Integers.Int64.mul l aff
+    | None -> Aff_term (l, r, Aff_const Integers.Int64.zero)
+  in
+  Hashtbl.add affine_int64 dst aff
+
+let affine_add_int64 dst a1 a2 =
+  Printf.eprintf "affine_add_int64 for (%d, %d, %d)\n" (p2i dst) (p2i a1)
+    (p2i a2);
+  let aff =
+    match
+      (Hashtbl.find_opt affine_int64 a1, Hashtbl.find_opt affine_int64 a2)
+    with
+    | Some aff1, Some aff2 -> affine_add Integers.Int64.add aff1 aff2
+    | Some aff, None ->
+        affine_add Integers.Int64.add aff
+          (Aff_term (Integers.Int64.one, a2, Aff_const Integers.Int64.zero))
+    | None, Some aff ->
+        Printf.eprintf "going here\n";
+        affine_add Integers.Int64.add aff
+          (Aff_term (Integers.Int64.one, a1, Aff_const Integers.Int64.zero))
+    | None, None -> Aff_const Integers.Int64.zero
+  in
+  Hashtbl.add affine_int64 dst aff
+
+let acc_affine_inj (add : 'a -> 'a -> 'a) a sr_vars =
+  Printf.eprintf "acc_aff_inj for r %d\n" (p2i a);
+  let aff = Hashtbl.find affine_int64 a in
+  let rec acc_affine_inj_rec = function
+    | Aff_term (a', r, aff) ->
+        Printf.eprintf "acc_aff_inj_rec with a %Ld and r %d\n"
+          (Camlcoq.camlint64_of_coqint a')
+          (p2i r);
+        if PSet.contains sr_vars r then add a' (acc_affine_inj_rec aff)
+        else acc_affine_inj_rec aff
+    | Aff_const a -> a
+  in
+  acc_affine_inj_rec aff
 
 (* Manually activate SR *)
 let ok_sr = ref false
@@ -165,6 +216,7 @@ let check_time () =
 
 let candidate_op_filter = function Omove -> false | _ -> true
 let is_sr_ckey = function CSR _ -> true | _ -> false
+
 let is_sr_mul_ckey = function
   | CSR (SRmul, _, _) -> true
   | CSR (SRadd, _, _) -> false
@@ -433,10 +485,10 @@ let print_cand pp (ckey, cand) =
         (PrintOp.print_addressing PrintRTL.reg)
         (addr, args) print_imap cand.lhs cand.memdep
   | CSR (sr_type, op, args) ->
-      fprintf pp "[CSR of (%a, %a)], (n=[%a], memdep=false) / "
-        print_sr_type sr_type
-        (print_operation PrintRTL.reg) (op, args)
-        print_imap cand.lhs
+      fprintf pp "[CSR of (%a, %a)], (n=[%a], memdep=false) / " print_sr_type
+        sr_type
+        (print_operation PrintRTL.reg)
+        (op, args) print_imap cand.lhs
 
 let print_predicates wl blk2id =
   if log_lvl >= 2 then
