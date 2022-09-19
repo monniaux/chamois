@@ -25,6 +25,32 @@ let insert_cand ckey offset pc memdep =
   | None -> Hashtbl.add candidates ckey (mk_cand ipc offset memdep)
   | Some old_cand -> old_cand.lhs <- IM.add ipc offset old_cand.lhs
 
+let merge_cand ckey cand =
+  let merge_lhs pc o1 o2 =
+    match (o1, o2) with
+    | Some off1, Some off2 ->
+        assert (off1 = off2);
+        Some off1
+    | Some off, None | None, Some off -> Some off
+    | None, None -> None
+  in
+  match Hashtbl.find_opt candidates ckey with
+  | None -> Hashtbl.add candidates ckey cand
+  | Some old_cand ->
+      let lhs = IM.merge merge_lhs old_cand.lhs cand.lhs in
+      let new_max = IM.max_binding cand.lhs |> fst
+      and old_max = IM.max_binding old_cand.lhs |> fst in
+      if new_max >= old_max then (
+        if new_max = old_max then
+          assert (IM.find new_max cand.lhs = IM.find old_max old_cand.lhs);
+        Hashtbl.replace candidates ckey cand; 
+        old_cand.lhs <- IM.empty;
+        cand.lhs <- lhs)
+      else if new_max < old_max then (
+        Hashtbl.replace candidates ckey old_cand; 
+        cand.lhs <- IM.empty;
+        old_cand.lhs <- lhs)
+
 let make_op_ckey offset pc trap op args dst =
   match is_sr_candidate_op op args (Some dst) with
   | Some csr ->
@@ -217,9 +243,10 @@ let bb_analysis ckey cand tf ib =
                (fun dst -> is_smashing dst false)
                (AST.params_of_builtin_res bdst)
         then update_smashing E_smash
-    | Bseq (ib1, ib2) | Bcond (_, _, ib1, ib2, _) ->
+    | Bseq (ib1, ib2) ->
         find_exit_part_border ib1;
         find_exit_part_border ib2
+    | Bcond (_, _, _, _, _) -> offset := !offset - 2;
     | _ -> ()
   in
   find_exit_part_border ib;
@@ -768,9 +795,6 @@ let compute_lcm_targets_trap btl entry blk_tools cand =
     set_lcm_targets cand false_bv false_bv false_bv false_bv
   else set_lcm_targets cand ninsert_bv xinsert_bv nreplace_bv xreplace_bv
 
-let set_predicates_array cand preds sols =
-  Array.iteri (fun i p -> set_predicate_cand cand sols.(i) p) preds
-
 (** Main dataflow analysis *)
 let dataflow_analysis btl entry blk_tools ckey cand =
   let sr_ckey = is_sr_ckey ckey in
@@ -797,7 +821,8 @@ let dataflow_analysis btl entry blk_tools ckey cand =
   in
   set_predicates_array cand isolated_preds isolated_sols;
 
-  (if sr_mul_ckey then
+  let need_sr_preds = sr_mul_ckey && is_really_sr_cand cand in
+  (if need_sr_preds then
    let critical_preds = [| P_xcritical; P_ncritical |] in
    let critical_sols =
      round_robin btl blk_tools critical_tf critical_preds cand
@@ -808,8 +833,7 @@ let dataflow_analysis btl entry blk_tools ckey cand =
   else (
     assert (not sr_ckey);
     compute_lcm_targets_trap btl entry blk_tools cand);
-  if sr_mul_ckey then (
-    (* TODO not sure about this *)
+  if need_sr_preds then (
     compute_critical_insertion cand;
     let substcrit_preds = [| P_nsubstcrit; P_xsubstcrit |] in
     let substcrit_sols =
@@ -917,7 +941,7 @@ let mark_updated_ckey ckey nargs =
       cand.updated_args <- Some nargs;
       let uckey = update_args_ckey ckey nargs in
       Hashtbl.remove candidates ckey;
-      Hashtbl.add candidates uckey cand
+      merge_cand uckey cand
   | None -> ()
 
 let mark_updated_op op args nargs =
@@ -1181,7 +1205,7 @@ let build_invariants btl entry blk_tools lcandidates =
   List.iter
     (fun (ckey, cand) ->
       llog 2 "invariants for candidate ";
-      if log_lvl >= 2 then eprintf "%a\n" print_cand (ckey, cand);
+      print_cand stderr (ckey, cand);
       llog 2 "\n";
       match cand.vaux with
       | Some vaux ->
@@ -1190,8 +1214,8 @@ let build_invariants btl entry blk_tools lcandidates =
           (*and xreplace = get_predicate_cand cand P_xreplace*)
           (*and ncomp = get_predicate_cand cand P_ncomp*)
           and nisolated = get_predicate_cand cand P_nisolated
-          and ndelayed = get_predicate_cand cand P_ndelayed in
-          (*and nusafe = get_predicate_cand cand P_nusafe in*)
+          and ndelayed = get_predicate_cand cand P_ndelayed
+          and nusafe = get_predicate_cand cand P_nusafe in
           let n_not_delayed_nor_isolated =
             Bitv.bw_and (Bitv.bw_not nisolated) (Bitv.bw_not ndelayed)
           (*and x_not_delayed_nor_isolated =*)
@@ -1209,10 +1233,12 @@ let build_invariants btl entry blk_tools lcandidates =
           in
           let preserv_pts =
             if is_trapping_ckey ckey then
-              let vlive =
-                liveness_pred_for_vaux btl blk_tools.card vaux blk_tools.blk2id
-              in
-              Bitv.bw_and vlive preserv_pts_op
+              (*let vlive =*)
+                (*liveness_pred_for_vaux btl blk_tools.card vaux blk_tools.blk2id*)
+              (*in*)
+              (*let vlive_or_replace = Bitv.bw_or vlive nreplace in*)
+              (*Bitv.bw_and vlive_or_replace preserv_pts_op*)
+              Bitv.bw_and nusafe preserv_pts_op
               (*Bitv.bw_and preservation_points (Bitv.bw_or ncomp nusafe)*)
             else preserv_pts_op
           in
@@ -1320,11 +1346,11 @@ let prepare_data btl entry =
                (IM.find max_common_blks v2.lhs))
   in
   llog 1 "Printing ordered candidates\n";
-  (*List.iter
+  List.iter
     (fun tup ->
       print_cand stderr tup;
-      llog 1 "\n")
-    lcandidates;*)
+      llog 2 "\n")
+    lcandidates;
   llog 1 "compute surrounding blocks\n";
   compute_surrounding_blocks btl entry;
   llog 1 "identify_blocks...\n";
@@ -1417,7 +1443,7 @@ let may_downgrade_ckey btl blk_tools ckey cand =
       else
         let uckey = CCM (CMop (NOTRAP, op, args)) in
         Hashtbl.remove candidates ckey;
-        Hashtbl.add candidates uckey cand;
+        merge_cand uckey cand;
         uckey
   | _ -> ckey
 
@@ -1432,26 +1458,25 @@ let update_ckey btl blk_tools ckey cand =
 let rec lazy_optim btl_ref entry blk_tools = function
   | [] -> []
   | (ckey, cand) :: l ->
-      llog 1 "lazy_optim\n";
-      let ckey = update_ckey !btl_ref blk_tools ckey cand in
-      llog 1 "cand: ";
-      if log_lvl >= 1 then eprintf "%a\n" print_cand (ckey, cand);
-      llog 1 "\n";
-      llog 1 "Start static_analysis...\n";
-      static_analysis !btl_ref blk_tools ckey cand;
-      llog 1 "Start dataflow_analysis...\n";
-      dataflow_analysis !btl_ref entry blk_tools ckey cand;
-      llog 1 "Start rewrite_graph...\n";
-      rewrite_graph btl_ref blk_tools ckey cand;
-      (ckey, cand) :: lazy_optim btl_ref entry blk_tools l
+      if IM.cardinal cand.lhs = 0 then lazy_optim btl_ref entry blk_tools l
+      else (
+        llog 1 "lazy_optim\n";
+        let ckey = update_ckey !btl_ref blk_tools ckey cand in
+        llog 2 "cand: ";
+        print_cand stderr (ckey, cand);
+        llog 2 "\n";
+        llog 1 "Start static_analysis...\n";
+        static_analysis !btl_ref blk_tools ckey cand;
+        llog 1 "Start dataflow_analysis...\n";
+        dataflow_analysis !btl_ref entry blk_tools ckey cand;
+        llog 1 "Start rewrite_graph...\n";
+        rewrite_graph btl_ref blk_tools ckey cand;
+        (ckey, cand) :: lazy_optim btl_ref entry blk_tools l)
 
 (** Launch according to cli args *)
 let lazy_code_oracle btl entry =
   (*let open LazyCodeExamples in*)
   (*let btl, entry = example_sr in*)
-  (*debug_flag := true;*)
-  (*print_btl_code stderr btl;*)
-  (*debug_flag := false;*)
   initialize ();
   llog 1 "Pre-analyze liveness\n";
   let _ = if !ok_sr then update_liveness_btl btl else false in
@@ -1478,9 +1503,9 @@ let lazy_code_oracle btl entry =
   in
   let gm_full = build_liveness_invariants (PTree.elements btl_dce) gm_seq in
 
-  let open DebugPrint in
-  debug_flag := true;
-  if true || btl != btl_dce then (
+  (*let open DebugPrint in*)
+  (*debug_flag := true;*)
+  if btl != btl_dce then (
     print_predicates blk_tools.wl blk_tools.blk2id;
     llog 2 "entry is %d\n" (p2i entry);
     llog 2 "btl orig code\n";
@@ -1489,7 +1514,7 @@ let lazy_code_oracle btl entry =
     print_btl_code stderr btl_dce;
     print_gluemap gm_full);
 
-  debug_flag := false;
+  (*debug_flag := false;*)
   stat_lct_exec_time := Unix.gettimeofday () -. !tstart;
   if save_stats then write_stats ();
   if log_lvl >= 1 then
