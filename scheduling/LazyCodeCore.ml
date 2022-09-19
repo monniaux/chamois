@@ -8,7 +8,6 @@ open BTLcommonaux
 open Printf
 open Camlcoq
 open PrintOp
-open DebugPrint
 
 (** Types *)
 
@@ -44,6 +43,7 @@ type lct_predicates = {
   mutable nsubstcrit : Bitv.t option;
   mutable xsubstcrit : Bitv.t option;
 }
+
 (** Each candidate for CM/SR have a list of bitvector predicates *)
 
 type lct_predicate_t =
@@ -83,23 +83,23 @@ type cm_ckey_t =
 type sr_t = SRmul | SRadd
 type ckey_t = CCM of cm_ckey_t | CSR of sr_t * operation * P.t list
 
-(* An idea of affine representation in the oracle *)
-type 'a affine_form = Aff_term of 'a * P.t * 'a affine_form | Aff_const of 'a
-
 (** Kind of candidates for CM/SR (splitted with the CCM|CSR type)
- - CSR: Strength-Reduction candidate, as for CMop but
-   with one one less information
-   as trapping_mode is not considered for SR (always non-trap)
-   SR candidates also have two possible types :
-   + SRmul where we expect to insert an update operation
-   + SRadd to represent potentially addition SR (SRadd candidates
-     might be downgraded to CM ones if they do not contain an
-     auxiliary variable in their argument when starting the LCT process).
-     They do not require an update operation, but instead a substitution
-     in an existing update. Thus, the injuring operation for SRadd actually
-     corresponds to the update operation of SRmul!
- - CMop: Code Motion candidate representing a RTL Op
- - CMload: Code Motion candidate representing a RTL Load *)
+- CMop: Code Motion candidate representing a BTL Op
+- CMload: Code Motion candidate representing a BTL Load
+- CSR: Strength-Reduction candidate, as for CMop but
+  with one one less information as trapping_mode is not considered for SR
+  (always non-trap).
+  SR candidates also have two possible types :
+  {ul
+  {- SRmul where we expect to insert an update operation}
+  {- SRadd to represent potentially addition SR (SRadd candidates
+    might be downgraded to CM ones if they do not contain an
+    auxiliary variable in their argument when starting the LCT process. They
+    can also be downgraded if the oracle estimates that there is no gain
+    to move them. See the downgrade function in LazyCodeOracle module).
+    SRadd candidates do not require an update operation, but instead a
+    substitution in an existing update. Thus, the injuring operation for
+    SRadd actually corresponds to the update operation of SRmul.}} *)
 
 type cand_t = {
   mutable lhs : int IM.t;
@@ -109,12 +109,17 @@ type cand_t = {
   mutable was_reduced : bool;
   mutable updated_args : P.t list option;
 }
+
 (** A candidate is a struct with
- - a map (block |-> offset) of where the operation occurs in [lhs]
- - the bitvector predicates in [state]
- - a dedicated auxialiary variable to insert and replace the instruction
- - a boolean indicating if the candidate depends on memory
- - a boolean indicating if the candidate was strength-reduced *)
+- A map (block |-> offset) of where the operation occurs in [lhs].
+- The bitvector predicates in [state]
+- A dedicated auxialiary variable to insert and replace the instruction
+- A boolean indicating if the candidate depends on memory
+- A boolean indicating if the candidate was strength-reduced
+- A mutable list of arguments that can be modified to permit substitution
+  during the algorithm (a previous candidate can replace arguments of a future
+  one). This list can also be emptied when the candidate was merged with
+  another, so that it will be skipped by the algorithm. *)
 
 type blk_tools_t = {
   blk2id : int PTree.t;
@@ -126,7 +131,27 @@ type blk_tools_t = {
   mutable sr_vars : PSet.t;
 }
 
+(** We define a struct containing useful information for the algorithm:
+- [blk2id] and [id2blk] are two maps from block ids to bitvector id and the
+  reverse, respectively
+- A worklist in [wl] to be used with the round-robin fixpoint
+- The corresponding cardinality in [card]
+- In [last_reg], the Coq positive corresponding to the last register id before
+  executing the oracle (thus, for all [n] > [last_reg], we know that n is
+  a fresh variable)
+- Two sets [sr_vaux] and [sr_vars] corresponding to the fresh variables
+  introduced by strength-reduction and to the variables that were actually
+  "reduced" by inserting an update instruction, respectively *)
+
 type const_t = operation * P.t
+
+(** Type for constants, were the Coq positive corresponds to the block in which
+the constant is. *)
+
+type 'a affine_form = Aff_term of 'a * P.t * 'a affine_form | Aff_const of 'a
+
+(** The above is a simple inductive polymorphic affine form, with ['a] the
+type of constants, and Coq positive for registers. *)
 
 (** Tools for managing variables and predicates *)
 
@@ -136,13 +161,17 @@ let constants : (P.t, const_t) Hashtbl.t = Hashtbl.create 100
 (** Maps candidates keys to candidate type [cand_t] *)
 let candidates : (ckey_t, cand_t) Hashtbl.t = Hashtbl.create 100
 
+(** Maps registers to their [int64] affine value, if applicable *)
 let affine_int64 : (P.t, Integers.Int64.int affine_form) Hashtbl.t =
   Hashtbl.create 30
 
+(** Affine value times a constant *)
 let rec affine_mul (mul : 'a -> 'a -> 'a) (a : 'a) = function
   | Aff_term (a', r, aff) -> Aff_term (mul a a', r, affine_mul mul a aff)
   | Aff_const a' -> Aff_const (mul a a')
 
+(** Addition over affine values.
+We sort them by increasing order of registers in terms. *)
 let rec affine_add (add : 'a -> 'a -> 'a) aff1 aff2 =
   match (aff1, aff2) with
   | Aff_term (a1, r1, aff1'), Aff_term (a2, r2, aff2') ->
@@ -153,6 +182,7 @@ let rec affine_add (add : 'a -> 'a -> 'a) aff1 aff2 =
       Aff_term (a, r, affine_add add (Aff_const a') aff)
   | Aff_const a, Aff_const a' -> Aff_const (add a a')
 
+(** Wrappers to mul and add over affine_int64 *)
 let affine_mul_int64 dst r l =
   let aff =
     match Hashtbl.find_opt affine_int64 r with
@@ -162,8 +192,6 @@ let affine_mul_int64 dst r l =
   Hashtbl.add affine_int64 dst aff
 
 let affine_add_int64 dst a1 a2 =
-  Printf.eprintf "affine_add_int64 for (%d, %d, %d)\n" (p2i dst) (p2i a1)
-    (p2i a2);
   let aff =
     match
       (Hashtbl.find_opt affine_int64 a1, Hashtbl.find_opt affine_int64 a2)
@@ -173,21 +201,20 @@ let affine_add_int64 dst a1 a2 =
         affine_add Integers.Int64.add aff
           (Aff_term (Integers.Int64.one, a2, Aff_const Integers.Int64.zero))
     | None, Some aff ->
-        Printf.eprintf "going here\n";
         affine_add Integers.Int64.add aff
           (Aff_term (Integers.Int64.one, a1, Aff_const Integers.Int64.zero))
     | None, None -> Aff_const Integers.Int64.zero
   in
   Hashtbl.add affine_int64 dst aff
 
+(** Affine injured value accumulation: we take a source register [a] and
+the set of source variables [sr_vars] updated by strength-reduction so far,
+and we accumulate all factors of registers defined in the affine form that
+correspond to a variable in [sr_vars]. *)
 let acc_affine_inj (add : 'a -> 'a -> 'a) a sr_vars =
-  Printf.eprintf "acc_aff_inj for r %d\n" (p2i a);
   let aff = Hashtbl.find affine_int64 a in
   let rec acc_affine_inj_rec = function
     | Aff_term (a', r, aff) ->
-        Printf.eprintf "acc_aff_inj_rec with a %Ld and r %d\n"
-          (Camlcoq.camlint64_of_coqint a')
-          (p2i r);
         if PSet.contains sr_vars r then add a' (acc_affine_inj_rec aff)
         else acc_affine_inj_rec aff
     | Aff_const a -> a
@@ -202,6 +229,8 @@ let nlimit = ref 0
 let tstart = ref 0.
 let tcounter = ref 0
 
+(** Below tools to limit the oracle in runtime *)
+
 exception TimeLimitReached
 
 let has_timeout () =
@@ -214,6 +243,7 @@ let has_timeout () =
 let check_time () =
   if !tlimit != 0 && has_timeout () then raise TimeLimitReached
 
+(** Utility functions for candidates *)
 let candidate_op_filter = function Omove -> false | _ -> true
 let is_sr_ckey = function CSR _ -> true | _ -> false
 
@@ -228,7 +258,7 @@ let is_trapping_ckey = function
   | CCM (CMload (_, _, _, _)) | CCM (CMop (TRAP, _, _)) -> true
   | _ -> false
 
-(** Default predicate value *)
+(** Default predicate value, this setting is very important and quite touchy... *)
 let default_predicate_value = function
   | P_ncomp | P_xcomp | P_injured | P_nearliest | P_xearliest | P_nlatest
   | P_xlatest | P_ninsert | P_xinsert | P_nreplace | P_xreplace | P_nupdate
@@ -288,10 +318,6 @@ let mk_cand pc offset _memdep =
     was_reduced = false;
     updated_args = None;
   }
-
-(** TODO not sure to keep that This checks if node pc is in the candidate lhs set.
- It corresponds to the "Used" predicate in analysis.
-let is_cand_node pc cand = OrdIS.mem pc cand.lhs*)
 
 (** Read and write a selected predicate in [cand] *)
 let get_predicate_cand cand pred =
@@ -364,9 +390,17 @@ let set_predicate_cand cand bv = function
 let set_predicate_value cand bitvi pred b =
   Bitv.set (get_predicate_cand cand pred) bitvi b
 
-(** Debugging functions*)
+let set_predicates_array cand preds sols =
+  Array.iteri (fun i p -> set_predicate_cand cand sols.(i) p) preds
 
-let log_lvl = 2
+(** If a candidate for strength-reduction is never injured, then we can
+downgrade it to a code-motion candidate. *)
+let is_really_sr_cand cand =
+  not (Bitv.all_zeros (get_predicate_cand cand P_injured))
+
+(** Debugging functions, and statistics *)
+
+let log_lvl = 0
 let save_stats = false
 let stat_nb_cand_notrap = ref 0
 let stat_nb_n_insert_notrap = ref 0
@@ -472,30 +506,33 @@ let print_sr_type pp = function
   | SRadd -> fprintf pp "SRadd"
 
 let print_cand pp (ckey, cand) =
-  match ckey with
-  | CCM (CMop (trap, op, args)) ->
-      fprintf pp "[CMop of (%a, %a)] (n=[%a], memdep=%b) / "
-        PrintAST.print_trapping_mode trap
-        (print_operation PrintRTL.reg)
-        (op, args) print_imap cand.lhs cand.memdep
-  | CCM (CMload (trap, chk, addr, args)) ->
-      fprintf pp "[CMload of (%a, %s, %a)] (n=[%a], memdep=%b) / "
-        PrintAST.print_trapping_mode trap
-        (PrintAST.name_of_chunk chk)
-        (PrintOp.print_addressing PrintRTL.reg)
-        (addr, args) print_imap cand.lhs cand.memdep
-  | CSR (sr_type, op, args) ->
-      fprintf pp "[CSR of (%a, %a)], (n=[%a], memdep=false) / " print_sr_type
-        sr_type
-        (print_operation PrintRTL.reg)
-        (op, args) print_imap cand.lhs
+  if log_lvl >= 2 then
+    match ckey with
+    | CCM (CMop (trap, op, args)) ->
+        fprintf pp "[CMop of (%a, %a)] (n=[%a], memdep=%b) / "
+          PrintAST.print_trapping_mode trap
+          (print_operation PrintRTL.reg)
+          (op, args) print_imap cand.lhs cand.memdep
+    | CCM (CMload (trap, chk, addr, args)) ->
+        fprintf pp "[CMload of (%a, %s, %a)] (n=[%a], memdep=%b) / "
+          PrintAST.print_trapping_mode trap
+          (PrintAST.name_of_chunk chk)
+          (PrintOp.print_addressing PrintRTL.reg)
+          (addr, args) print_imap cand.lhs cand.memdep
+    | CSR (sr_type, op, args) ->
+        fprintf pp "[CSR of (%a, %a)], (n=[%a], memdep=false) / " print_sr_type
+          sr_type
+          (print_operation PrintRTL.reg)
+          (op, args) print_imap cand.lhs
 
+(** Print every predicates of every candidates in a CSV-like format
+separated with semicolumns. *)
 let print_predicates wl blk2id =
   if log_lvl >= 2 then
     Hashtbl.iter
       (fun ckey cand ->
-        let sr_ckey = is_sr_ckey ckey in
-        let sr_mul_ckey = is_sr_mul_ckey ckey in
+        let sr_ckey = is_sr_ckey ckey
+        and real_sr_mul_cand = is_sr_mul_ckey ckey && is_really_sr_cand cand in
         eprintf "%a\n" print_cand (ckey, cand);
         eprintf
           "\n\
@@ -533,22 +570,28 @@ let print_predicates wl blk2id =
             and nreplace = get_predicate_value cand index P_nreplace
             and xreplace = get_predicate_value cand index P_xreplace
             and ncritical =
-              if sr_mul_ckey then get_predicate_value cand index P_ncritical
+              if real_sr_mul_cand then
+                get_predicate_value cand index P_ncritical
               else false
             and xcritical =
-              if sr_mul_ckey then get_predicate_value cand index P_xcritical
+              if real_sr_mul_cand then
+                get_predicate_value cand index P_xcritical
               else false
             and ncritinsert =
-              if sr_mul_ckey then get_predicate_value cand index P_ncritinsert
+              if real_sr_mul_cand then
+                get_predicate_value cand index P_ncritinsert
               else false
             and xcritinsert =
-              if sr_mul_ckey then get_predicate_value cand index P_xcritinsert
+              if real_sr_mul_cand then
+                get_predicate_value cand index P_xcritinsert
               else false
             and nsubstcrit =
-              if sr_mul_ckey then get_predicate_value cand index P_nsubstcrit
+              if real_sr_mul_cand then
+                get_predicate_value cand index P_nsubstcrit
               else false
             and xsubstcrit =
-              if sr_mul_ckey then get_predicate_value cand index P_xsubstcrit
+              if real_sr_mul_cand then
+                get_predicate_value cand index P_xsubstcrit
               else false
             in
             eprintf
@@ -564,7 +607,7 @@ let print_constants () =
   Hashtbl.iter (fun dst _ -> eprintf "Constant dst=%d\n" (p2i dst)) constants
 
 let print_candidates () =
-  if !debug_flag then
+  if log_lvl >= 2 then
     Hashtbl.iter
       (fun ckey cand -> eprintf "%a\n" print_cand (ckey, cand))
       candidates

@@ -2,6 +2,9 @@ open Op
 open Camlcoq
 open LazyCodeCore
 
+(** Functions of the LCT oracle that are specific to the underlying
+architecture. We only define SR-related functions here. *)
+
 let is_constant_op op =
   match op with
   | Ointconst _ -> false (* TODO future work for now we only focus on long *)
