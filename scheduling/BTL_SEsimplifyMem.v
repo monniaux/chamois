@@ -1,4 +1,5 @@
 Require Import Coqlib AST Values Integers Memory.
+Require Import RelationClasses.
 Require Import OptionMonad.
 Require Import Op.
 Require Import BTL_SEtheory.
@@ -33,10 +34,19 @@ Section LemmasMemory. (* -- Some additionnal properties of Mem *)
   Lemma store_fail_iff chk m b ofs v:
     Mem.store chk m b ofs v = None <-> ~Mem.valid_access m chk b ofs Writable.
   Proof.
-    specialize (store_success_iff chk m b ofs v) as L.
+    rewrite <- (not_iff_compat (store_success_iff chk m b ofs v)).
     destruct Mem.store; split; intro H1; try congruence.
-    - exfalso. apply H1. apply L. congruence.
-    - intro H2. apply L in H2. congruence.
+    exfalso. apply H1. intro. congruence.
+  Qed.
+  
+  Lemma load_success_iff chk m b ofs:
+    Mem.load chk m b ofs <> None <-> Mem.valid_access m chk b ofs Readable.
+  Proof.
+    split; intro H.
+    - case Mem.load as [|] eqn:LOAD. 2:congruence.
+      eapply Mem.load_valid_access. eauto.
+    - eapply Mem.valid_access_load in H as [? ->].
+      congruence.
   Qed.
 
   Lemma perm_store_iff [chunk m1 b ofs v m2]:
@@ -55,40 +65,101 @@ Section LemmasMemory. (* -- Some additionnal properties of Mem *)
     split; [eapply Mem.store_valid_access_1|eapply Mem.store_valid_access_2]; eassumption.
   Qed.
 
-  Lemma ZMap_setN_preserve_eq_on ofs vl:
-    forall ofs' c0 c1,
-    Maps.ZMap.get ofs c0 = Maps.ZMap.get ofs c1 ->
-    Maps.ZMap.get ofs (Mem.setN vl ofs' c0) = Maps.ZMap.get ofs (Mem.setN vl ofs' c1).
+  Section Equiv_on.
+    Variable P : Values.block -> Z -> Prop.
+
+    Record mem_equiv_on (m0 m1 : mem) : Prop :=
+      mk_mem_equiv_on {
+        EQ_PERM : forall b ofs k p, Mem.perm m0 b ofs k p <-> Mem.perm m1 b ofs k p;
+        EQ_CTNT : forall b ofs, P b ofs ->
+                  Maps.ZMap.get ofs (Maps.PMap.get b (Mem.mem_contents m0)) =
+                  Maps.ZMap.get ofs (Maps.PMap.get b (Mem.mem_contents m1))
+      }.
+
+    Lemma mem_equiv_on_valid_access [m0 m1]:
+      mem_equiv_on m0 m1 ->
+      forall chk b ofs p,
+      Mem.valid_access m0 chk b ofs p <-> Mem.valid_access m1 chk b ofs p.
+    Proof.
+      intros [PM _]. intros. unfold Mem.valid_access, Mem.range_perm.
+      setoid_rewrite PM.
+      reflexivity.
+    Qed.
+
+    Lemma ZMap_setN_preserve_eq_on ofs vl:
+      forall ofs' c0 c1,
+      Maps.ZMap.get ofs c0 = Maps.ZMap.get ofs c1 ->
+      Maps.ZMap.get ofs (Mem.setN vl ofs' c0) = Maps.ZMap.get ofs (Mem.setN vl ofs' c1).
+    Proof.
+      induction vl; simpl; intros.
+      - assumption.
+      - apply IHvl.
+        rewrite !Maps.ZMap.gsspec.
+        case Maps.ZIndexed.eq as []; auto.
+    Qed.
+
+    Lemma store_morph_equiv_on chk m0 m1 b ofs v m0' m1':
+      mem_equiv_on m0 m1 ->
+      Mem.store chk m0 b ofs v = Some m0' ->
+      Mem.store chk m1 b ofs v = Some m1' ->
+      mem_equiv_on m0' m1'.
+    Proof.
+      intros [PM CT] S0 S1. constructor.
+      - intros.
+        rewrite <- (perm_store_iff S0), <- (perm_store_iff S1).
+        apply PM.
+      - intros b' ofs' HP.
+        apply CT in HP as CT_EQ.
+        apply Mem.store_mem_contents in S0 as ->, S1 as ->.
+        rewrite !Maps.PMap.gsspec.
+        case peq as [<-|]. 2:apply CT_EQ.
+        apply ZMap_setN_preserve_eq_on. exact CT_EQ.
+    Qed.
+
+    Lemma store_equiv_on chk m b ofs v m':
+      Mem.store chk m b ofs v = Some m' ->
+      (forall i : Z, ofs <= i < ofs + size_chunk chk -> ~ P b i) ->
+      mem_equiv_on m m'.
+    Proof.
+      intros HS HP. constructor.
+      - eapply perm_store_iff. eassumption.
+      - intros b' ofs' P'.
+        apply Mem.store_mem_contents in HS. rewrite HS.
+        rewrite Maps.PMap.gsspec.
+        destruct peq. 2:reflexivity. subst b'.
+        symmetry. apply Mem.setN_outside.
+        rewrite encode_val_length, <- size_chunk_conv.
+        destruct (zlt ofs' ofs); auto.
+        destruct (zlt ofs' (ofs + size_chunk chk)); auto.
+        elim (HP ofs'). lia. auto.
+    Qed.
+
+    Lemma load_equiv_on m0 m1 chk b ofs:
+      mem_equiv_on m0 m1 ->
+      (forall i, ofs <= i < ofs + size_chunk chk -> P b i) ->
+      Mem.load chk m0 b ofs = Mem.load chk m1 b ofs.
+    Proof.
+      intros EQ HP.
+      specialize (load_success_iff chk m0 b ofs).
+        rewrite (mem_equiv_on_valid_access EQ).
+        rewrite <- load_success_iff.
+      case (Mem.load chk m0 b ofs) as [v0|] eqn:L0, (Mem.load chk m1 b ofs) as [v1|] eqn:L1; cycle 1;
+        try solve [reflexivity | intros [F0 F1]; exfalso; (apply F0 + apply F1); congruence].
+      intros _; apply Mem.load_result in L0 as ->, L1 as ->; do 2 f_equal.
+      apply Mem.getN_exten; rewrite <- size_chunk_conv.
+      intros; apply EQ; auto.
+    Qed.
+  End Equiv_on.
+
+  Global Instance mem_equiv_on_Equivalence {P}:
+    Equivalence (mem_equiv_on P).
   Proof.
-    induction vl; simpl; intros.
-    - assumption.
-    - apply IHvl.
-      rewrite !Maps.ZMap.gsspec.
-      case Maps.ZIndexed.eq as []; auto.
+    constructor.
+    - constructor; reflexivity.
+    - intros m0 m1 H. constructor; symmetry; apply H; auto.
+    - intros m0 m1 m2 H0 H1. constructor; (etransitivity; [apply H0|apply H1]); auto.
   Qed.
 
-  Lemma store_morph_unchanged_on
-    (P : Values.block -> Z -> Prop)
-    chk m0 m1 b ofs v m0' m1':
-    Mem.unchanged_on P m0 m1 ->
-    Mem.store chk m0 b ofs v = Some m0' ->
-    Mem.store chk m1 b ofs v = Some m1' ->
-    Mem.unchanged_on P m0' m1'.
-  Proof.
-    intros [NB PM CT] S0 S1. constructor.
-    - apply Mem.nextblock_store in S0,S1. rewrite S0,S1. exact NB.
-    - intros.
-      rewrite <- (perm_store_iff S0), <- (perm_store_iff S1).
-      apply PM. eauto.
-      eapply Mem.store_valid_block_2; eauto.
-    - intros b' ofs' P' Pm.
-      apply CT in P' as CT_EQ.
-        2:{ eapply Mem.perm_store_2; eauto. }
-      apply Mem.store_mem_contents in S0 as ->, S1 as ->.
-      rewrite !Maps.PMap.gsspec.
-      case peq as [<-|]. 2:apply CT_EQ.
-      apply ZMap_setN_preserve_eq_on. exact CT_EQ.
-  Qed.
 End LemmasMemory.
 
 Section DisjointnessCriteria.
@@ -196,18 +267,21 @@ Inductive smem_equiv_on (P : Values.block -> Z -> Prop) (ctx : iblock_common_con
   := Smem_equiv_on m0 m1
       (EVAL_M0 : eval_smem ctx sm0 = Some m0)
       (EVAL_M1 : eval_smem ctx sm1 = Some m1)
-      (UNCHANGED : Mem.unchanged_on P m0 m1)
-      (* Mem.unchanged_on is not symmetric, but there are already some lemmas about it *)
-      (ACCESS : forall chk b ofs p, Mem.valid_access m0 chk b ofs p <-> Mem.valid_access m1 chk b ofs p).
+      (EQ_ON : mem_equiv_on P m0 m1).
 
 Lemma smem_equiv_on_refl P ctx sm:
   alive (eval_smem ctx sm) ->
   smem_equiv_on P ctx sm sm.
 Proof.
   case eval_smem as [m|] eqn:M. 2:congruence.
-  exists m m; auto.
-  - apply Mem.unchanged_on_refl.
-  - reflexivity.
+  exists m m; auto. reflexivity.
+Qed.
+
+Lemma smem_equiv_on_sym P ctx sm0 sm1:
+  smem_equiv_on P ctx sm0 sm1 ->
+  smem_equiv_on P ctx sm1 sm0.
+Proof.
+  intros []. econstructor; eauto. symmetry; assumption.
 Qed.
 
 Lemma smem_equiv_on_trans P ctx sm0 sm1 sm2:
@@ -215,10 +289,10 @@ Lemma smem_equiv_on_trans P ctx sm0 sm1 sm2:
   smem_equiv_on P ctx sm1 sm2 ->
   smem_equiv_on P ctx sm0 sm2.
 Proof.
-  intros [m0 m1 E0 E1 ? U0] [m1' m2 E1' E2 ? U1].
+  intros [m0 m1 E0 E1 EQ0] [m1' m2 E1' E2 EQ1].
   rewrite E1 in E1'. injection E1' as ?. subst m1'.
-  exists m0 m2; eauto using Mem.unchanged_on_trans.
-  intros. rewrite U0. apply U1.
+  exists m0 m2; eauto.
+  etransitivity; eassumption.
 Qed.
 
 Lemma smem_equiv_on_morph_smem_equiv P ctx sm0 sm1 sm0' sm1':
@@ -250,54 +324,37 @@ Proof.
   case (eval_list_sval ctx sargs) as [[|[][|]]|] eqn:EVAL_SARGS; try solve [reflexivity|congruence].
   set (v0 := Mem.load chk m0 _ _). set (v1 := Mem.load chk m1 _ _).
   replace v0 with v1. reflexivity.
-  case v0 as [v0v|] eqn:V0.
-  - eapply Mem.load_unchanged_on in V0.
-    + apply V0.
-    + apply UNCHANGED.
-    + intros i' RANGE.
-      econstructor. exact EVAL_SARGS.
-      unfold Ptrofs.add in RANGE.
-      rewrite !Ptrofs.unsigned_repr_eq in RANGE. exact RANGE.
-  - case v1 as [v1v|] eqn:V1; [exfalso|reflexivity].
-    apply Mem.load_valid_access in V1.
-    apply ACCESS in V1.
-    apply Mem.valid_access_load in V1 as [? V0'].
-    fold v0 in V0'.
-    congruence.
+  eapply load_equiv_on.
+  - symmetry. exact EQ_ON.
+  - intros i' RANGE.
+    econstructor. exact EVAL_SARGS.
+    unfold Ptrofs.add in RANGE.
+    rewrite !Ptrofs.unsigned_repr_eq in RANGE. exact RANGE.
 Qed.
 
 Lemma apply_store_smem_equiv_on P ctx sm0 sm1 chk addr sargs sv hc0 hc1:
   smem_equiv_on P ctx sm0 sm1 ->
   let sm0' := Sstore sm0 chk addr sargs sv hc0 in
   let sm1' := Sstore sm1 chk addr sargs sv hc1 in
-  alive (eval_smem ctx sm0') \/ alive (eval_smem ctx sm1') ->
+  alive (eval_smem ctx sm0') ->
   smem_equiv_on P ctx sm0' sm1'.
 Proof.
-  intros [m0 m1 M0 M1 U A] sm0' sm1'.
-  case (eval_smem ctx sm0') as [m0'|] eqn:M0'.
-  2:{ intros [?|MALIVE]; exfalso. congruence.
-      revert M0' MALIVE. simpl. unfold Mem.storev. repeat autodestruct. intros.
-      injection M0 as ?. injection M1 as ?. subst.
-      apply store_fail_iff in M0'.
-      apply store_success_iff in MALIVE.
-      apply M0'. apply A. apply MALIVE. }
-  intros _. revert M0'. simpl. unfold Mem.storev. rewrite M0.
-  do 4 autodestruct; intros.
+  intros [m0 m1 M0 M1 EM] sm0' sm1'.
+  case (eval_smem ctx sm0') as [m0'|] eqn:M0'. 2:congruence. intros _.
+  revert M0'. simpl. unfold Mem.storev. rewrite M0.
+  repeat autodestruct; intros.
   apply Mem.store_valid_access_3 in M0' as A0.
-  apply A in A0.
+  apply (mem_equiv_on_valid_access _ EM) in A0.
   eapply Mem.valid_access_store in A0 as [m1' M1'].
   exists m0' m1'.
   - simpl. rewrite M0, EQ0, EQ2, EQ1. apply M0'.
   - simpl. rewrite M1, EQ0, EQ2, EQ1. apply M1'.
-  - eapply store_morph_unchanged_on; eauto.
-  - intros.
-    rewrite <- (store_valid_access_iff M0'), <- (store_valid_access_iff M1').
-    apply A.
+  - eapply store_morph_equiv_on; eauto.
 Qed.
 
 Lemma disjoint_store_smem_equiv_on ctx chk ofs sargs sm0 chk' ofs' sv' hc
   (DJ : offset_chunk_disjoint ofs chk ofs' chk'):
-  let range := load_range ctx chk ofs sargs                in
+  let range := load_range ctx chk ofs sargs                 in
   let sm1   := Sstore sm0 chk' (Aindexed ofs') sargs sv' hc in
   forall (MALIVE: alive (eval_smem ctx sm1)),
   smem_equiv_on range ctx sm0 sm1.
@@ -309,7 +366,7 @@ Proof.
   eexists _ m1.
   - eassumption.
   - simpl. rewrite EQ4, EQ1, EQ0. apply M1.
-  - eapply Mem.store_unchanged_on. eassumption.
+  - eapply store_equiv_on. eassumption.
     intros i' RANGE [? EVAL_SARGS RANGE'].
     rewrite EQ4 in EVAL_SARGS. injection EVAL_SARGS as ?. subst.
     revert RANGE. unfold Ptrofs.add. rewrite !Ptrofs.unsigned_repr_eq.
@@ -320,7 +377,6 @@ Proof.
     assert ((x + u ofs') mod md < (x + u ofs ) mod md + size_chunk chk ) by lia.
     apply computed_addr_disjoint with (bo := Ptrofs.unsigned bo) in DJ.
     fold u x md in DJ; lia.
-  - eapply store_valid_access_iff. eassumption.
 Qed.
 
 End RewritingRules.
@@ -456,9 +512,9 @@ Next Obligation.
     rewrite <- e in H. exact H.
 Defined.
 Next Obligation.
-  apply apply_store_smem_equiv_on.
-  - apply s. revert H. repeat autodestruct.
-  - right. exact H.
+  apply smem_equiv_on_sym. apply apply_store_smem_equiv_on.
+  - apply smem_equiv_on_sym. apply s. revert H. repeat autodestruct.
+  - exact H.
 Defined.
 Next Obligation.
   apply smem_equiv_on_refl. exact H.
