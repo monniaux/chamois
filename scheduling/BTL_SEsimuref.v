@@ -835,13 +835,23 @@ Global Hint Resolve substitution_rule_si_empty: sempty.
 
 (** [root_op] application *)
 
+Definition root_apply (o : root_op) (args : list_sval) (sm : smem): sval :=
+  match o with
+  | Rop op => fSop op args
+  | Rload trap chunk addr => fSload sm trap chunk addr args
+  end.
+
+Lemma root_apply_morph_equiv o args0 args1 sm0 sm1 ctx
+  (EARGS: list_sval_equiv ctx args0 args1)
+  (EMEM:  smem_equiv ctx sm0 sm1):
+  sval_equiv ctx (root_apply o args0 sm0) (root_apply o args1 sm1).
+Proof.
+  case o; simpl; rewrite ?EARGS, ?EMEM; reflexivity.
+Qed.
+
 Definition root_sapply (rsv: root_op) (lir: list ireg) (sis: sistate) si: option sval :=
   SOME lsv <- lmap_sv (ir_subst_si sis si) lir IN
-  let sm := sis_smem sis in
-  match rsv with
-  | Rop op => Some (fSop op lsv)
-  | Rload trap chunk addr => Some (fSload sm trap chunk addr lsv)
-  end.
+  Some (root_apply rsv lsv (sis_smem sis)).
 Coercion root_sapply: root_op >-> Funclass.
 
 Lemma root_sapply_rop_subst ctx (rop: root_op) args sis si sv
