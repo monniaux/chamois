@@ -228,7 +228,7 @@ Proof.
       1: destruct (s); try (apply si_wf in HSI; [| intros CONTRA; inv CONTRA ]; eauto; fail).
       all: simpl; autodestruct; simpl; try congruence; apply OK_SREG.
   - revert H2; destruct (rop args sis si) eqn:RSV.
-    + remember RSV as RSV'; clear HeqRSV'; revert RSV'; unfold root_sapply; autodestruct.
+    + remember RSV as RSV'; clear HeqRSV'; revert RSV'; unfold root_sapply, root_apply; autodestruct.
       intros LMAP HROP; exploit hrs_lir_get_correct; eauto; intros LREQ.
       revert H3; unfold rop_subst.
       exploit @root_happly_correct; eauto; intros SEVAL_RHA.
@@ -239,7 +239,7 @@ Proof.
       autodestruct; intros ROP HINV ?; inv HINV; simpl in *.
       all: rewrite <- LRSUBST, LREQ; congruence.
     + revert RSV; unfold root_sapply.
-      autodestruct; [ autodestruct |];
+      autodestruct.
       wlp_exploit hrs_lir_get_lmap_nofail.
   - revert H1; destruct (rop args sis si) eqn:RSV.
     + remember RSV as RSV'; clear HeqRSV'; revert RSV'; unfold root_sapply; autodestruct.
@@ -251,7 +251,7 @@ Proof.
       1,3: simpl in H; rewrite <- LRSUBST, LREQ; auto.
       all: rewrite <- LREQ; eapply hrs_lir_get_eval_nofail; eauto.
     + revert RSV; unfold root_sapply.
-      autodestruct; [ autodestruct |];
+      autodestruct.
       wlp_exploit hrs_lir_get_lmap_nofail.
 Qed.
 Global Opaque hrs_ival_set hrs_sv_set.
