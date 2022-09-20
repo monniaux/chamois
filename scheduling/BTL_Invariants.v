@@ -195,6 +195,12 @@ Inductive root_op: Type :=
   | Rload (trap: trapping_mode) (chunk: memory_chunk) (addr: addressing)
   .
 
+Definition root_apply (o : root_op) (args : list_sval) (sm : smem): sval :=
+  match o with
+  | Rop op => fSop op args
+  | Rload trap chunk addr => fSload sm trap chunk addr args
+  end.
+
 (** values in invariant *)
 Inductive ival: Type :=
   | Ireg (ir: ireg)
@@ -207,30 +213,13 @@ Fixpoint lsvof subst (l: list ireg): list_sval :=
   | ir::l => fScons (ir_subst subst ir) (lsvof subst l)
   end.
 
-Fixpoint ir_input_of args: list ireg :=
-  match args with
-  | nil => nil
-  | r::args => input r :: ir_input_of args
-  end.
-
-Fixpoint ir_last_of args: list ireg :=
-  match args with
-  | nil => nil
-  | r::args => last r :: ir_last_of args
-  end.
-
-Fixpoint ir_reg_of (lir: list ireg): list reg :=
-  match lir with
-  | nil => nil
-  | r::lir => regof r :: ir_reg_of lir
-  end.
+Definition ir_input_of : list reg  -> list ireg := map input.
+Definition ir_last_of  : list reg  -> list ireg := map last.
+Definition ir_reg_of   : list ireg -> list reg  := map regof.
 
 Definition rop_subst subst (rop: root_op) (lr: list ireg): sval :=
   let lsv := lsvof subst lr in
-  match rop with
-  | Rop op => fSop op lsv
-  | Rload trap chunk addr => fSload fSinit trap chunk addr lsv
-  end.
+  root_apply rop (lsvof subst lr) fSinit.
 
 Definition iv_subst subst (iv: ival): sval :=
   match iv with
@@ -550,6 +539,7 @@ Proof.
   subst. left; constructor.
 Qed.
 
+(* [svfree sv r] holds when [sv] does not depend on [r] *)
 Fixpoint svfree (sv: sval) (r:reg): Prop :=
   match sv with
   | Sinput r' _ => r <> r'
@@ -571,6 +561,7 @@ with smfree (sm: smem) (r: reg): Prop :=
      smfree sm r /\ lsvfree lsv r /\ svfree srce r
   end.
 
+(* [svfreem sv] holds when [sv] does not depends on the memory *)
 Fixpoint svfreem (sv: sval): Prop :=
   match sv with
   | Sop op l _ =>
@@ -617,13 +608,12 @@ Qed.
 Hint Rewrite andb_rew negb_rew Pos.eqb_neq Pos.eqb_eq: bools.
 
 Ltac simplify_ir_subst :=
-  simpl; unfold ir_subst, rop_subst in *;
+  simpl; unfold ir_subst, rop_subst, root_apply in *;
   repeat autodestruct; simpl in *;
   intros; autorewrite with bools in *;
   intuition (congruence || eauto).
 
 Lemma iv_subst_preserv_lsvfreem (lr: list ireg): forall (subst: reg -> sval),
-  lsvfreem (lsvof fSinput lr) ->
   (forall r, svfreem (subst r)) ->
   lsvfreem (lsvof subst lr).
 Proof.
@@ -819,12 +809,11 @@ Definition test_only_liveness (csi: csasv): bool :=
 
 Theorem test_only_liveness_correct csi: test_only_liveness csi = true -> only_liveness csi.
 Proof.
-  unfold test_only_liveness. intros H; split; simpl.
-  - destruct (aseq csi); simpl in *; try congruence.
+  unfold test_only_liveness. case csi as [[|] ?]; simpl. 2:congruence. intros _.
+  split; simpl.
+  - reflexivity.
   - intros r sv X; exploit csi_alive_get. eapply X.
-    intros; subst.
-    destruct (aseq csi); try congruence.
-    unfold ext; simpl; auto.
+    unfold ext. simpl. auto.
 Qed.
 
 Definition test_clobberable (csi: csasv) (res: reg): bool 

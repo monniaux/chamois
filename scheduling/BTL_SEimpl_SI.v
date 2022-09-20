@@ -242,7 +242,7 @@ Proof.
       autodestruct.
       wlp_exploit hrs_lir_get_lmap_nofail.
   - revert H1; destruct (rop args sis si) eqn:RSV.
-    + remember RSV as RSV'; clear HeqRSV'; revert RSV'; unfold root_sapply; autodestruct.
+    + remember RSV as RSV'; clear HeqRSV'; revert RSV'; unfold root_sapply, root_apply; autodestruct.
       intros LMAP HROP; exploit hrs_lir_get_correct; eauto; intros LREQ.
       rewrite <- H2. unfold rop_subst.
       exploit hrs_lir_get_subst; eauto; intros LRSUBST.

@@ -290,7 +290,7 @@ Lemma red_PTree_set_rop_sv_subst sv sv' (r r0: reg) ctx (ris: ristate)
   :eval_osv ctx (ris_sreg_set ris (red_PTree_set r sv' ris) r0) =
   eval_sval ctx (sv_subst (sis_smem sis) sis (ext (si_set r (rop_subst (ext si) rop args) si) r0)).
 Proof.
-  unfold reg_subst, ris_sreg_set, ris_sreg_get, red_PTree_set, rop_subst, ext in *; simpl.
+  unfold reg_subst, ris_sreg_set, ris_sreg_get, red_PTree_set, rop_subst, root_apply, ext in *; simpl.
   revert RSV; unfold root_sapply; rewrite LMAP; intros HROP.
   destruct (Pos.eq_dec r r0); subst; rewrite si_gss || rewrite si_gso; auto.
   - repeat (autodestruct; subst;
@@ -667,16 +667,8 @@ Fixpoint hrs_lir_get hrs hrs_old (lir: list ireg): ?? ((list sval) * list_sval) 
 
 (* The two lists returned by [hrs_lir_get] are equivalents: *)
 
-Fixpoint collect_list [A] (l : list (option A)) : option (list A) :=
-  match l with
-  | nil       => Some nil
-  | cons x xs => SOME y  <- x  IN
-                 SOME ys <- collect_list xs IN
-                 Some (cons y ys)
-  end.
-
 Definition list_sval_equiv_list ctx (hls : list_sval) (ls : list sval) : Prop
-  := eval_list_sval ctx hls = collect_list (map (eval_sval ctx) ls).
+  := eval_list_sval ctx hls = map_opt (eval_sval ctx) ls.
 
 Lemma hrs_lir_get_equiv_list hrs hrs_old lir:
   WHEN hrs_lir_get hrs hrs_old lir ~> ls_hls THEN forall ctx,

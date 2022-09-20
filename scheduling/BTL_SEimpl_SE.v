@@ -240,6 +240,7 @@ Lemma hbuiltin_arg_correct hrs arg:
   sarg (SARG: map_builtin_arg_opt sreg arg = Some sarg),
   eval_builtin_sval ctx hargs = eval_builtin_sval ctx sarg.
 Proof.
+  unfold eval_builtin_sval.
   induction arg; wlp_simplify; try (inv SARG; eauto; fail).
   + erewrite H; eauto.
     simplify_option.
@@ -272,7 +273,7 @@ Lemma hbuiltin_args_nofail hrs args:
   (RR: ris_refines ctx hrs sis),
   bamap_opt (map_builtin_arg_opt sis) args = None -> False.
 Proof.
-  unfold bargs_refines; induction args; wlp_simplify; try (inv H; fail).
+  unfold bamap_opt, bargs_refines; induction args; wlp_simplify; try solve [inv H].
   generalize H1; clear H1. repeat autodestruct; intros; inv H1; eauto.
   exploit hbuiltin_arg_nofail; eauto.
 Qed.
@@ -283,7 +284,8 @@ Lemma hbuiltin_args_correct hrs args:
   sargs (SARGS: bamap_opt (map_builtin_arg_opt sreg) args = Some sargs),
   bargs_refines ctx hargs sargs.
 Proof.
-  unfold bargs_refines; induction args; wlp_simplify.
+  unfold bamap_opt, bargs_refines, eval_list_builtin_sval.
+  induction args; wlp_simplify.
   - inv SARGS; simpl; reflexivity.
   - generalize SARGS; clear SARGS. do 2 autodestruct; intros; inv SARGS; simpl.
     erewrite H; eauto. erewrite H0; eauto.

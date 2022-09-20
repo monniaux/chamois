@@ -403,6 +403,7 @@ Lemma eval_builtin_sval_refpreserv ctx arg ris sis:
   map_builtin_arg_opt sis arg = Some ba' ->
   eval_builtin_sval ctx ba = eval_builtin_sval ctx ba'.
 Proof.
+  unfold eval_builtin_sval.
   induction arg; simpl; repeat autodestruct; try_simplify_someHyps.
   - intros; erewrite refines_opt_sv; eauto.
   - intros; erewrite (IHarg1 _ _ b b1), (IHarg2 _ _ b0 b2); eauto.
@@ -418,7 +419,7 @@ Lemma bargs_refpreserv ctx args ris sis:
   bamap_opt (map_builtin_arg_opt sis) args = Some lba' ->
   bargs_refines ctx lba lba'.
 Proof.
-  unfold bargs_refines. intros REF OK.
+  unfold bargs_refines, bamap_opt, eval_list_builtin_sval. intros REF OK.
   induction args; simpl; try_simplify_someHyps.
   repeat autodestruct; try_simplify_someHyps.
   intros; erewrite eval_builtin_sval_refpreserv, IHargs; eauto.
@@ -835,20 +836,6 @@ Global Hint Resolve substitution_rule_si_empty: sempty.
 
 (** [root_op] application *)
 
-Definition root_apply (o : root_op) (args : list_sval) (sm : smem): sval :=
-  match o with
-  | Rop op => fSop op args
-  | Rload trap chunk addr => fSload sm trap chunk addr args
-  end.
-
-Lemma root_apply_morph_equiv o args0 args1 sm0 sm1 ctx
-  (EARGS: list_sval_equiv ctx args0 args1)
-  (EMEM:  smem_equiv ctx sm0 sm1):
-  sval_equiv ctx (root_apply o args0 sm0) (root_apply o args1 sm1).
-Proof.
-  case o; simpl; rewrite ?EARGS, ?EMEM; reflexivity.
-Qed.
-
 Definition root_sapply (rsv: root_op) (lir: list ireg) (sis: sistate) si: option sval :=
   SOME lsv <- lmap_sv (ir_subst_si sis si) lir IN
   Some (root_apply rsv lsv (sis_smem sis)).
@@ -858,7 +845,7 @@ Lemma root_sapply_rop_subst ctx (rop: root_op) args sis si sv
   (RSV: rop args sis si = Some sv)
   :sval_equiv ctx sv (sv_subst (sis_smem sis) sis (rop_subst (ext si) rop args)).
 Proof.
-  revert RSV; unfold root_sapply, rop_subst.
+  revert RSV; unfold root_sapply, rop_subst, root_apply.
   repeat autodestruct; intros ROP LMAP HINV; inv HINV; simpl;
   erewrite lmap_sv_lsv_subst; auto.
 Qed.
