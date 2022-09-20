@@ -82,19 +82,8 @@ type rel_loc =
     rel_loc_ofs : Z.t;
     rel_loc_len : Z.t };;
 
-let between l x r =
-  match (Z.compare l x), (Z.compare x r) with
-  | (Datatypes.Lt | Datatypes.Eq), Datatypes.Lt -> true
-  | _ -> false;;
-
-let between2 l x r =
-  match (Z.compare l x), (Z.compare x r) with
-  | Datatypes.Lt, (Datatypes.Lt | Datatypes.Eq) -> true
-  | _ -> false;;
-
 let overlap al ar bl br =
-  (between al bl ar) ||
-  (between2 al br ar);;
+  Z.compare (Z.max al bl) (Z.min ar br) = Datatypes.Lt
 
 let can_interfere_rel loc1 loc2 =
   if loc1.rel_loc_base = loc2.rel_loc_base
