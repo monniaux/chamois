@@ -43,11 +43,11 @@ let merge_cand ckey cand =
       if new_max >= old_max then (
         if new_max = old_max then
           assert (IM.find new_max cand.lhs = IM.find old_max old_cand.lhs);
-        Hashtbl.replace candidates ckey cand; 
+        Hashtbl.replace candidates ckey cand;
         old_cand.lhs <- IM.empty;
         cand.lhs <- lhs)
       else if new_max < old_max then (
-        Hashtbl.replace candidates ckey old_cand; 
+        Hashtbl.replace candidates ckey old_cand;
         cand.lhs <- IM.empty;
         old_cand.lhs <- lhs)
 
@@ -246,7 +246,7 @@ let bb_analysis ckey cand tf ib =
     | Bseq (ib1, ib2) ->
         find_exit_part_border ib1;
         find_exit_part_border ib2
-    | Bcond (_, _, _, _, _) -> offset := !offset - 2;
+    | Bcond (_, _, _, _, _) -> offset := !offset - 2
     | _ -> ()
   in
   find_exit_part_border ib;
@@ -1080,7 +1080,7 @@ let strength_reduce_update blk_tools ckey cand ib =
               if is_sr_mul_ckey ckey then (
                 let const = extract_ckey_const ckey in
                 reduce_count := len;
-                blk_tools.sr_vars <- PSet.add iarg blk_tools.sr_vars;
+                blk_tools.sr_vars <- OrdIS.add (p2i iarg) blk_tools.sr_vars;
                 Bseq
                   ( Bop
                       ( mk_sr_update_op (Integers.Int64.mul const vinj),
@@ -1177,7 +1177,7 @@ let rewrite_graph btl_ref blk_tools ckey cand =
     llog 2 "code_motion() for xinsert\n";
     code_motion btl_ref blk_tools.id2blk ckey cand xinsert xreplace false;
     if is_sr_ckey ckey then (
-      blk_tools.sr_vauxs <- PSet.add _vaux blk_tools.sr_vauxs;
+      blk_tools.sr_vauxs <- OrdIS.add (p2i _vaux) blk_tools.sr_vauxs;
       strength_reduction btl_ref blk_tools ckey cand))
 
 (** Invariant construction part *)
@@ -1186,7 +1186,6 @@ let build_ival_from_ckey input ckey =
   match ckey with
   | CCM (CMop (_, op, args)) | CSR (_, op, args) ->
       Iop (Rop op, List.map (mk_ir input) args)
-      (*Iop (Rop op, List.map (fun a -> mk_ir (input && not @@ PSet.contains sr_vauxs a) a) args)*)
   | CCM (CMload (trap, chk, addr, args)) ->
       Iop (Rload (trap, chk, addr), List.map (mk_ir input) args)
 
@@ -1234,7 +1233,7 @@ let build_invariants btl entry blk_tools lcandidates =
           let preserv_pts =
             if is_trapping_ckey ckey then
               (*let vlive =*)
-                (*liveness_pred_for_vaux btl blk_tools.card vaux blk_tools.blk2id*)
+              (*liveness_pred_for_vaux btl blk_tools.card vaux blk_tools.blk2id*)
               (*in*)
               (*let vlive_or_replace = Bitv.bw_or vlive nreplace in*)
               (*Bitv.bw_and vlive_or_replace preserv_pts_op*)
@@ -1368,76 +1367,121 @@ let prepare_data btl entry =
       wl = _wl;
       card = _card;
       last_reg = r2p ();
-      sr_vauxs = PSet.empty;
-      sr_vars = PSet.empty;
+      sr_vauxs = OrdIS.empty;
+      sr_vars = OrdIS.empty;
     }
   in
   (blk_tools, lcandidates)
 
-let was_read_sr_result op args vaux ibf =
-  let rvaux = ref 0 and rdst = ref 0 and odst = ref None in
-  let lmem arg args = List.exists (P.( = ) arg) args in
-  let add_read args =
-    (match !odst with
-    | Some dst -> if lmem dst args then rdst := !rdst + 1
-    | None -> ());
-    if lmem vaux args then rvaux := !rvaux + 1
+(** The function runs over a basic-block for an SRadd candidate with [op] and
+[args], and for its sr-arguments [sr_args]. It find every original sr_variable
+by looking for moves, and it returns true if either
+- it exist an lcm argument in the SRadd (so neither input nor sr)
+- a sr_variable or an original one is read with [sr_var_read]
+- a non-sr-argument is written by a non-affine operation before [offset_target]
+  with [non_affine_write]
+The function ignores sr moves, sr update instructions, and the candidate itself. *)
+let is_incompatible_sradd op args sr_args ibf offset_target last_reg =
+  let offset = ref 0 and ps_dsts = ref OrdIS.empty in
+  let ps_args = plist2IS args and ps_sr = plist2IS sr_args in
+  let lmem args ps = List.exists (fun a -> OrdIS.mem (p2i a) ps) args in
+  let sr_var_read args = lmem args !ps_dsts || lmem args ps_sr
+  and non_affine_write dst =
+    let ldst = [ dst ] in
+    !offset < offset_target && (not (lmem ldst ps_sr)) && lmem ldst ps_args
   in
-  let rec get_read_sr_result_rec = function
-    | Bop (Omove, [ arg ], dst, iinfo) ->
-        if arg = vaux && iinfo.inumb = -1 then odst := Some dst
-    | Bop (op', args', dst, iinfo) ->
-        if
-          (op != op' || args != args')
-          && iinfo.inumb = -1
-          && ((not (is_sr_update_op op')) || List.hd args' != dst)
-        then add_read args'
-    | Bload (_, _, _, args', _, _)
-    | Bstore (_, _, args', _, _)
-    | Bcond (_, args', _, _, _)
-    | BF (Bcall (_, _, args', _, _), _)
-    | BF (Btailcall (_, _, args'), _) ->
-        add_read args'
-    | BF (Bjumptable (r, _), _) | BF (Breturn (Some r), _) -> add_read [ r ]
-    | BF (Bbuiltin (_, bargs, _, _), _) ->
-        AST.params_of_builtin_args bargs |> add_read
-    | Bseq (ib1, ib2) ->
-        get_read_sr_result_rec ib1;
-        get_read_sr_result_rec ib2
-    | _ -> ()
-  in
-  get_read_sr_result_rec ibf.entry;
-  !rvaux > 0 || !rdst > 0
+  (* If at least one of the arguments is an lcm one, we do not have to analyse
+   * the block and we can already be sure to downgrade *)
+  if OrdIS.exists (fun a -> p2i last_reg < a && not (OrdIS.mem a ps_sr)) ps_args
+  then true
+  else
+    let rec get_read_sr_result_rec ib =
+      offset := !offset + 1;
+      match ib with
+      | Bop (Omove, [ arg ], dst, iinfo) ->
+          (* This condition recognize a sr-move *)
+          if OrdIS.mem (p2i arg) ps_sr && iinfo.inumb = -1 then (
+            ps_dsts := OrdIS.add (p2i dst) !ps_dsts;
+            false)
+          else sr_var_read [ arg ]
+      | Bop (op', args', dst, iinfo) ->
+          (* The first conditional is true if the operation
+           * is not affine but write one of the non-sr arguments; and the second
+           * if it is neither the candidate itself, nor an update update operation. *)
+          if (not (is_affine_op op')) && non_affine_write dst then true
+          else if
+            (op != op' || args != args')
+            && iinfo.inumb = -1
+            && ((not (is_sr_update_op op')) || List.hd args' != dst)
+          then sr_var_read args'
+          else false
+      | Bstore (_, _, args', _, _)
+      | Bcond (_, args', _, _, _)
+      | BF (Btailcall (_, _, args'), _) ->
+          sr_var_read args'
+      | Bload (_, _, _, args', dst, _) | BF (Bcall (_, _, args', dst, _), _) ->
+          non_affine_write dst || sr_var_read args'
+      | BF (Bjumptable (r, _), _) | BF (Breturn (Some r), _) ->
+          sr_var_read [ r ]
+      | BF (Bbuiltin (_, bargs, bdst, _), _) ->
+          AST.params_of_builtin_res bdst |> List.exists non_affine_write
+          || AST.params_of_builtin_args bargs |> sr_var_read
+      | Bseq (ib1, ib2) ->
+          get_read_sr_result_rec ib1 || get_read_sr_result_rec ib2
+      | _ -> false
+    in
+    get_read_sr_result_rec ibf.entry
 
+(** Downgrading an SRadd candidate to a LCM one. Cases of downgrading:
+- If none of the arguments are strength-reduction auxiliary variables
+- If, for at least one of the blocks where the candidate is present:
+{ul {- One of the sr-arguments is live after (union of live variables
+       of the successors)}
+    {- One of the arguments is read in the block}}
+% TODO faudrait genre downgrader en 2 fois ? une fois après la sélection des candidats
+    pour virer ceux qui on des arguments pas affines NON
+    il faudrait plutôt avoir un type qui englobe les valeurs affines, pour distinguer
+    aff_64 (il pourrait y en avoir d'autres), input(x), et des types pas supportés !
+    on aurait juste à mettre à jour ce type lors de la sélection.
+    Une autre option ça aurait été de regarder les variables non-sr mais explicitement lcm,
+    c'est moins général mais ça peut suffire pour le moment étant donné qu'on fera un truc
+    ordonné sur les hid plus tard...
+*)
 let may_downgrade_ckey btl blk_tools ckey cand =
   match ckey with
   | CSR (SRadd, op, args) ->
-      (* If the sr-arguments of the add are either read or live after,
-       * then it is not worth it to apply sr again, so we downgrade it. *)
-      let sr_args = List.find_all (PSet.contains blk_tools.sr_vauxs) args in
-      let ok_sr_add =
-        List.length sr_args > 0
-        && IM.for_all
-             (fun ipc _ ->
+      (* [sr_args] are arguments which were previously strength-reduced *)
+      let sr_args =
+        List.find_all (fun a -> OrdIS.mem (p2i a) blk_tools.sr_vauxs) args
+      in
+      let must_downgrade =
+        (* If there is zero sr-argument, we downgrade *)
+        List.length sr_args = 0
+        || IM.exists (* If a single block is incompatible *)
+             (fun ipc off ->
                let pc = i2p ipc in
                let ibf = pget pc btl in
+               (* Union of live variables of every successor *)
                let live_after =
                  List.fold_right
                    (fun succ la ->
                      Regset.union la (pget succ btl).binfo.input_regs)
                    ibf.binfo.successors Regset.empty
                in
-               let ok_dead =
-                 List.for_all (fun a -> not (Regset.mem a live_after)) sr_args
+               (* If at least one sr-argument is live after, downgrade *)
+               let ko_dead =
+                 List.exists (fun a -> Regset.mem a live_after) sr_args
                in
-               if not ok_dead then false
-               else
-                 List.for_all
-                   (fun a -> not (was_read_sr_result op args a ibf))
-                   sr_args)
+               if
+                 is_incompatible_sradd op args sr_args ibf off
+                   blk_tools.last_reg
+               then llog 1 "ko_dead!!\n";
+               ko_dead
+               || is_incompatible_sradd op args sr_args ibf off
+                    blk_tools.last_reg)
              cand.lhs
       in
-      if ok_sr_add then (
+      if not must_downgrade then (
         cand.updated_args <- Some sr_args;
         ckey)
       else

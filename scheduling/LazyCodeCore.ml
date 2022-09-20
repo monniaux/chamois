@@ -1,7 +1,6 @@
 open Op
 open AST
 open Maps
-open HashedSet
 open BTLtypes
 open RTLcommonaux
 open BTLcommonaux
@@ -127,8 +126,8 @@ type blk_tools_t = {
   wl : OrdIS.t;
   card : int;
   last_reg : P.t;
-  mutable sr_vauxs : PSet.t;
-  mutable sr_vars : PSet.t;
+  mutable sr_vauxs : OrdIS.t;
+  mutable sr_vars : OrdIS.t;
 }
 
 (** We define a struct containing useful information for the algorithm:
@@ -215,7 +214,7 @@ let acc_affine_inj (add : 'a -> 'a -> 'a) a sr_vars =
   let aff = Hashtbl.find affine_int64 a in
   let rec acc_affine_inj_rec = function
     | Aff_term (a', r, aff) ->
-        if PSet.contains sr_vars r then add a' (acc_affine_inj_rec aff)
+        if OrdIS.mem (p2i r) sr_vars then add a' (acc_affine_inj_rec aff)
         else acc_affine_inj_rec aff
     | Aff_const a -> a
   in

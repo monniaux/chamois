@@ -74,4 +74,7 @@ let extract_ckey_const = function
 
 (* This is the operation that we will use to insert an update in SR *)
 let mk_sr_update_op l = Oaddlimm l
-let is_sr_update_op op = match op with Oaddlimm _ -> true | _ -> false
+
+let is_sr_update_op = function Oaddlimm _ -> true | _ -> false
+
+let is_affine_op = function Oaddlimm _ | Oshllimm _ | Oaddl | Omull -> true | _ -> false
