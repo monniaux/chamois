@@ -608,6 +608,21 @@ let print_solution sol =
   Array.iteri (fun i time ->
       Printf.printf "time[%d] = %d\n" i time) sol;;
 
+let solution_to_position solution =
+  let positions = Array.init ((Array.length solution)-1) (fun i -> i) in
+  Array.sort
+    (fun i j ->
+              let si = solution.(i) and sj = solution.(j) in
+              if si < sj then -1 else if si > sj then 1 else i - j)
+    positions;
+  positions;;
+
+let compute_greedy_makespan opweights seqa btl =
+  let seq_problem = define_sequential_problem opweights Regset.empty (fun _ -> AST.coq_Tptr) BTL_ValueAnalysis.va_top None seqa btl Default in
+  match list_scheduler seq_problem with
+  | None -> failwith "compute_makespan fails?!"
+  | Some sol -> makespan_of_solution sol;;
+     
 let schedule_sequence seqa btl (live_regs_entry : Registers.Regset.t)
       (typing : RTLtyping.regenv) (va_start : VA.t)
       reference ifliftopt =
@@ -631,38 +646,27 @@ let schedule_sequence seqa btl (live_regs_entry : Registers.Regset.t)
           Printf.printf "no solution in prepass scheduling\n";
           None
       | Some solution ->
+         let new_positions = solution_to_position solution in
           (*debug_flag := true;*)
           debug "solution:\n";
           Array.iteri (fun i e -> debug "%d: %d\n" i e) solution;
           (*debug_flag := false;*)
           (if !Clflags.option_fprepass_print_makespan then
-             (let seq_problem = define_sequential_problem opweights live_regs_entry typing va_start (Some reference) seqa btl ifliftopt in
-              match list_scheduler seq_problem with
-              | None -> failwith "cannot solve sequential problem?!"
-              | Some seq_solution ->
-                 (* print_solution seq_solution;
-                 print_solution solution; *)
-                 let sched_makespan = makespan_of_solution solution
-                 and seq_makespan = makespan_of_solution seq_solution in
+             let seq_makespan = compute_greedy_makespan opweights seqa btl
+             and sched_makespan = compute_greedy_makespan opweights
+                         (Array.map (fun i -> seqa.(i)) new_positions) btl in
                  Printf.printf "prepass_sched: len=%d seq_makespan=%d sched_makespan=%d sched_ok=%b sched_reduces=%b block=%s\n"
                    (Array.length seqa) seq_makespan sched_makespan
                    (sched_makespan <= seq_makespan)
                    (sched_makespan < seq_makespan)
               (Marshal.to_bytes seqa [] |> Digest.bytes |> Digest.to_hex)
-             )
           );
-          let positions = Array.init nr_instructions (fun i -> i) in
-          Array.sort
-            (fun i j ->
-              let si = solution.(i) and sj = solution.(j) in
-              if si < sj then -1 else if si > sj then 1 else i - j)
-            positions;
-          Some (positions, solution.(nr_instructions))
+          Some (new_positions, solution.(nr_instructions))
   with Failure s ->
     Printf.printf "failure in prepass scheduling: %s\n" s;
     None
 
-let compute_greedy_makespan seqa btl =
+let dubious_compute_greedy_makespan seqa btl =
   if Array.length seqa > 0 then (
     let opweights = OpWeights.get_opweights () in
     let problem = define_problem opweights Regset.empty (fun _ -> AST.coq_Tptr) BTL_ValueAnalysis.va_top None seqa btl Default in
