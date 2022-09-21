@@ -635,17 +635,18 @@ let schedule_sequence seqa btl (live_regs_entry : Registers.Regset.t)
           debug "solution:\n";
           Array.iteri (fun i e -> debug "%d: %d\n" i e) solution;
           (*debug_flag := false;*)
-          (if true then
+          (if !Clflags.option_fprepass_print_makespan then
              (let seq_problem = define_sequential_problem opweights live_regs_entry typing va_start (Some reference) seqa btl ifliftopt in
               match list_scheduler seq_problem with
               | None -> failwith "cannot solve sequential problem?!"
               | Some seq_solution ->
                  let sched_makespan = makespan_of_solution solution
                  and seq_makespan = makespan_of_solution seq_solution in
-                 Printf.printf "prepass_sched: len=%d seq_makespan=%d sched_makespan=%d sched_ok=%b sched_reduces=%b\n"
+                 Printf.printf "prepass_sched: len=%d seq_makespan=%d sched_makespan=%d sched_ok=%b sched_reduces=%b block=%s\n"
                    (Array.length seqa) seq_makespan sched_makespan
                    (sched_makespan <= seq_makespan)
                    (sched_makespan < seq_makespan)
+              (Marshal.to_bytes seqa [] |> Digest.bytes |> Digest.to_hex)
              )
           );
           let positions = Array.init nr_instructions (fun i -> i) in
