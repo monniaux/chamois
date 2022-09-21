@@ -1142,7 +1142,7 @@ Record tr_hst_coherent ctx1 ctx2 input_init (trss ss: sstate) (rst0 rst: rstate)
 
 Lemma tr_sfv_correct_aux ctx1 ctx2 sis hrs0 hrs si sfv1 sfv2
   (SOK : sis_ok ctx1 sis)
-  (RFV : rfv_refines ctx1 sfv1 sfv2)
+  (RFV : sfv_simu ctx1 sfv1 sfv2)
   (TRC: tr_hrs_coherent ctx2 (ris_si_mode_true hrs0) hrs sis si)
   (RINIT : ris_input_init hrs = false)
   (HCTX: ctx_switch_prop ctx1 ctx2)
@@ -1157,7 +1157,7 @@ Proof.
     destruct_ctx_sw HCTX. intros; rewrite eval_sval_preserved.
     apply TRSOK0; auto. apply sis_ok_preserved; auto.
   - constructor; auto; intros.
-    destruct_ctx_sw HCTX. apply rfv_refines_preserved; auto.
+    destruct_ctx_sw HCTX. apply sfv_simu_preserved; auto.
   - do 2 econstructor; simpl; auto.
     apply ok_tr_sis; auto.
     destruct_ctx_sw HCTX. apply sis_ok_preserved; auto.

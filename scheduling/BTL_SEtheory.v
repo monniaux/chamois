@@ -133,7 +133,7 @@ Proof.
 Qed.
 
 (** We build the regset obtained by evaluating in [ctx] the result of [map] on [sreg] *) 
-Definition eval_map_sreg (ctx:iblock_common_context) (map: sval -> sval) sreg: regset :=
+Definition eval_map_sreg (ctx:iblock_common_context) (map: sval -> sval) (sreg : PTree.tree sval): regset :=
   let default  := fst (crs0 ctx) in
   let rsmap := PTree.map (fun r sv =>
        match eval_sval ctx (map sv) with 
@@ -146,6 +146,19 @@ Definition eval_map_sreg (ctx:iblock_common_context) (map: sval -> sval) sreg: r
       | None => oa
       end) (snd (crs0 ctx)) rsmap).
 
+Lemma eval_map_sreg_correct ctx map sreg r:
+  (eval_map_sreg ctx map sreg)#r
+  = match (SOME sv <- sreg!r IN eval_sval ctx (map sv)) with
+    | Some v => v
+    | None   => (crs0 ctx)#r
+    end.
+Proof.
+  unfold eval_map_sreg, Regmap.get, eval_osv; simpl.
+  rewrite PTree.gcombine; auto.
+  rewrite PTree.gmap.
+  case (sreg ! r); reflexivity.
+Qed.
+
 Lemma eval_map_sreg_correct_some ctx map (sreg: PTree.t sval) sv r: 
   sreg!r = Some sv ->
   (eval_map_sreg ctx map sreg)#r = 
@@ -154,20 +167,14 @@ Lemma eval_map_sreg_correct_some ctx map (sreg: PTree.t sval) sv r:
        | None => (crs0 ctx)#r 
        end.
 Proof.
-  unfold eval_map_sreg, Regmap.get; simpl.
-  rewrite PTree.gcombine; auto.
-  rewrite PTree.gmap; unfold option_map.
-  try_simplify_someHyps.
+  rewrite eval_map_sreg_correct. intros ->. reflexivity.
 Qed.
 
 Lemma eval_map_sreg_correct_none ctx map (sreg: PTree.t sval) r: 
   sreg!r = None ->
   (eval_map_sreg ctx map sreg)#r = (crs0 ctx)#r.
 Proof.
-  unfold eval_map_sreg, Regmap.get; simpl.
-  rewrite PTree.gcombine; auto.
-  rewrite PTree.gmap; unfold option_map.
-  intros. rewrite H; simpl; auto.
+  rewrite eval_map_sreg_correct. intros ->. reflexivity.
 Qed.
 
 (** REM: not really useful. Only for information... *)
@@ -1838,14 +1845,14 @@ Qed.
 (** * Simulation properties on internal states *)
 Inductive optsv_simu ctx: (option sval) -> (option sval) -> Prop :=
   | Ssome_simu sv1 sv2
-      (SIMU: eval_sval ctx sv1 = eval_sval ctx sv2)
+      (SIMU: sval_equiv ctx sv1 sv2)
      :optsv_simu ctx (Some sv1) (Some sv2)
   | Snone_simu: optsv_simu ctx None None
   .
 
 Inductive svident_simu ctx: (sval + ident) -> (sval + ident) -> Prop :=
   | Sleft_simu sv1 sv2
-      (SIMU: eval_sval ctx sv1 = eval_sval ctx sv2)
+      (SIMU: sval_equiv ctx sv1 sv2)
       :svident_simu ctx (inl sv1) (inl sv2)
   | Sright_simu id1 id2
       (IDSIMU: id1 = id2)

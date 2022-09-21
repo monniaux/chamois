@@ -273,7 +273,7 @@ Lemma hbuiltin_args_nofail hrs args:
   (RR: ris_refines ctx hrs sis),
   bamap_opt (map_builtin_arg_opt sis) args = None -> False.
 Proof.
-  unfold bamap_opt, bargs_refines; induction args; wlp_simplify; try solve [inv H].
+  unfold bamap_opt; induction args; wlp_simplify; try solve [inv H].
   generalize H1; clear H1. repeat autodestruct; intros; inv H1; eauto.
   exploit hbuiltin_arg_nofail; eauto.
 Qed.
@@ -282,9 +282,9 @@ Lemma hbuiltin_args_correct hrs args:
   WHEN hbuiltin_args hrs args ~> hargs THEN forall ctx (sreg: reg -> option sval)
   (EOSVEQ: forall r, osval_equiv ctx (hrs r) (sreg r))
   sargs (SARGS: bamap_opt (map_builtin_arg_opt sreg) args = Some sargs),
-  bargs_refines ctx hargs sargs.
+  bargs_simu ctx hargs sargs.
 Proof.
-  unfold bamap_opt, bargs_refines, eval_list_builtin_sval.
+  unfold bamap_opt, bargs_simu, eval_list_builtin_sval.
   induction args; wlp_simplify.
   - inv SARGS; simpl; reflexivity.
   - generalize SARGS; clear SARGS. do 2 autodestruct; intros; inv SARGS; simpl.
@@ -317,7 +317,7 @@ Lemma hsum_left_optmap_correct hrs ros:
   forall ctx (sreg: reg -> option sval) (svi: sval + ident)
   (EOSVEQ: forall r, osval_equiv ctx (hrs r) (sreg r))
   (SUM: sum_left_optmap sreg ros = Some svi),
-  rsvident_refines ctx hsi svi.
+  svident_simu ctx hsi svi.
 Proof.
   destruct ros; wlp_simplify;
   simplify_option; econstructor; eauto.
@@ -373,7 +373,7 @@ Lemma hrexec_final_sfv_correct ctx fi hrs sis:
   (ROK: ris_ok ctx hrs)
   (RR: ris_refines ctx hrs sis)
   (SFV: sexec_final_sfv fi sis = Some sfv'),
-  rfv_refines ctx sfv sfv'.
+  sfv_simu ctx sfv sfv'.
 Proof.
   destruct fi; simpl; wlp_simplify; inv SFV; inversion RR.
   1,3: simplify_option; repeat econstructor.
