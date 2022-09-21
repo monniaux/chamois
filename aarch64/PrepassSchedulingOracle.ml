@@ -640,6 +640,8 @@ let schedule_sequence seqa btl (live_regs_entry : Registers.Regset.t)
               match list_scheduler seq_problem with
               | None -> failwith "cannot solve sequential problem?!"
               | Some seq_solution ->
+                 (* print_solution seq_solution;
+                 print_solution solution; *)
                  let sched_makespan = makespan_of_solution solution
                  and seq_makespan = makespan_of_solution seq_solution in
                  Printf.printf "prepass_sched: len=%d seq_makespan=%d sched_makespan=%d sched_ok=%b sched_reduces=%b block=%s\n"
