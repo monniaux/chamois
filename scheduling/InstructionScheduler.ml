@@ -942,7 +942,7 @@ let max_scheduled_time solution =
   done;
   !time;;
 
-(*
+(* dubious
 let recompute_makespan problem solution =
   let n = (Array.length solution) - 1 and ms = ref 0 in
   List.iter (fun cstr ->
@@ -951,7 +951,7 @@ let recompute_makespan problem solution =
     ) problem.latency_constraints;
   !ms;;
  *)
-    
+
 let recompute_makespan problem solution =
   let predecessors = get_predecessors problem
   and nr_instructions = Array.length solution - 1 in
