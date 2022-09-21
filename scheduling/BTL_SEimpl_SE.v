@@ -391,7 +391,7 @@ Fixpoint hrexec_rec ib hrs (k: ristate -> ?? rstate): ?? rstate :=
   match ib with
   | BF fin _ =>
       DO sfv <~ hrexec_final_sfv fin hrs;;
-      RET (Rfinal hrs sfv)
+      RET (Sfinal hrs sfv)
   (* basic instructions *)
   | Bnop _ => k hrs
   | Bop op args dst _ =>
@@ -411,12 +411,12 @@ Fixpoint hrexec_rec ib hrs (k: ristate -> ?? rstate): ?? rstate :=
       let (cond, vargs) := res in
       DO ifso <~ hrexec_rec ifso hrs k;;
       DO ifnot <~ hrexec_rec ifnot hrs k;;
-      RET (Rcond cond vargs ifso ifnot)
+      RET (Scond cond vargs ifso ifnot)
   end
   .
 
 Definition hrexec ib hrinit :=
-  hrexec_rec ib hrinit (fun _ => RET Rabort).
+  hrexec_rec ib hrinit (fun _ => RET Sabort).
 
 Local Hint Resolve exec_final_refpreserv: core.
 Local Hint Constructors rst_refines: core.
@@ -500,12 +500,12 @@ Lemma hrexec_rec_okpreserv ctx ib:
   forall k
   (CONT: forall hrs lhrs rfv,
     WHEN k hrs ~> rst THEN
-    get_routcome ctx rst = Some (rout lhrs rfv) ->
+    get_soutcome ctx rst = Some (sout lhrs rfv) ->
     ris_ok ctx lhrs ->
     ris_ok ctx hrs)
   hrs lhrs rfv,
   WHEN hrexec_rec ib hrs k ~> rst THEN forall
-  (ROUT: get_routcome ctx rst = Some (rout lhrs rfv))
+  (ROUT: get_soutcome ctx rst = Some (sout lhrs rfv))
   (ROK: ris_ok ctx lhrs),
   ris_ok ctx hrs.
 Proof.
@@ -526,20 +526,20 @@ Lemma hrexec_rec_correct2 ctx ib:
   forall rk k
   (CONTh: forall hrs lhrs rfv,
     WHEN rk hrs ~> rst THEN
-    get_routcome ctx rst = Some (rout lhrs rfv) ->
+    get_soutcome ctx rst = Some (sout lhrs rfv) ->
     ris_ok ctx lhrs ->
     ris_ok ctx hrs)
   (CONT: forall hrs sis lhrs rfv,
     ris_refines ctx hrs sis ->
     WHEN rk hrs ~> rst THEN
-    get_routcome ctx rst = Some (rout lhrs rfv) ->
+    get_soutcome ctx rst = Some (sout lhrs rfv) ->
     ris_ok ctx lhrs ->
     ris_input_init hrs = false ->
     rst_refines false ctx rst (k sis))
   hrs sis lhrs rfv
   (RR: ris_refines ctx hrs sis),
   WHEN hrexec_rec ib hrs rk ~> rst THEN forall
-  (ROUT: get_routcome ctx rst = Some (rout lhrs rfv))
+  (ROUT: get_soutcome ctx rst = Some (sout lhrs rfv))
   (ROK: ris_ok ctx lhrs)
   (RINIT: ris_input_init hrs = false),
   rst_refines false ctx rst (sexec_rec ib sis k).
@@ -603,7 +603,7 @@ Qed.
 
 Lemma hrexec_correct2 ctx ib hrs rfv sinit hrinit:
   WHEN hrexec ib hrinit ~> rst THEN forall
-  (ROUT: get_routcome ctx rst = Some (rout hrs rfv))
+  (ROUT: get_soutcome ctx rst = Some (sout hrs rfv))
   (ROK: ris_ok ctx hrs)
   (RR: ris_refines ctx hrinit sinit)
   (RINIT: ris_input_init hrinit = false),

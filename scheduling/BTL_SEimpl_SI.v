@@ -1148,7 +1148,7 @@ Lemma tr_sfv_correct_aux ctx1 ctx2 sis hrs0 hrs si sfv1 sfv2
   (HCTX: ctx_switch_prop ctx1 ctx2)
   :exists ss : sstate, tr_hst_coherent ctx1 ctx2 false
     (Sfinal (tr_sis sis si false) sfv2) ss
-    (Rfinal hrs0 sfv1) (Rfinal hrs sfv1) sfv2.
+    (Sfinal hrs0 sfv1) (Sfinal hrs sfv1) sfv2.
 Proof.
   unfold symb_exec_ok. inv TRC.
   eexists; repeat (split; eauto).
@@ -1168,12 +1168,12 @@ Hint Resolve fpa_eq_refl fpa_eq_csi_si_empty: core.
 Lemma tr_sfv_correct ctx1 ctx2 gm_select ss1E hrs1_E rfv sis1 sfv1
   (SOUT : get_soutcome ctx1 ss1E = Some {| _sis := sis1; _sfv := sfv1 |})
   (SOK : sis_ok ctx1 sis1)
-  (REF1E : rst_refines true ctx1 (Rfinal (ris_si_mode_true hrs1_E) rfv) ss1E)
+  (REF1E : rst_refines true ctx1 (Sfinal (ris_si_mode_true hrs1_E) rfv) ss1E)
   (HCTX: ctx_switch_prop ctx1 ctx2)
   :WHEN tr_sfv (ris_si_mode_true hrs1_E) gm_select rfv ~> hrs1_EI THEN
   exists ss1EI : sstate, tr_hst_coherent ctx1 ctx2 false
     (tr_sstate ctx2 (fun pc => gm_select pc) ss1E) ss1EI
-    (Rfinal hrs1_E rfv) (Rfinal hrs1_EI rfv) sfv1.
+    (Sfinal hrs1_E rfv) (Sfinal hrs1_EI rfv) sfv1.
 Proof.
   inv REF1E; inversion RIS; rewrite <- OK_EQUIV in RFV.
   simpl in *; inv SOUT.
@@ -1190,14 +1190,14 @@ Hint Resolve tr_sfv_correct: wlp.
 
 Fixpoint tr_hstate (gm_select: node -> csasv) hst: ?? rstate :=
   match hst with
-  | Rfinal hrs sfv =>
+  | Sfinal hrs sfv =>
       DO hrs' <~ tr_sfv (ris_si_mode_true hrs) gm_select sfv;;
-      RET (Rfinal hrs' sfv)
-  | Rcond cond args ifso ifnot =>
+      RET (Sfinal hrs' sfv)
+  | Scond cond args ifso ifnot =>
       DO ifso' <~ tr_hstate gm_select ifso;;
       DO ifnot' <~ tr_hstate gm_select ifnot;;
-      RET (Rcond cond args ifso' ifnot')
-  | Rabort => RET Rabort
+      RET (Scond cond args ifso' ifnot')
+  | Sabort => RET Sabort
   end.
 
 Theorem tr_hstate_correct hst1_E ctx1 ctx2: forall gm_select ss1E sis1 sfv1

@@ -249,10 +249,10 @@ Global Opaque sfval_simu_check.
 
 Fixpoint rst_simu_check (light_check: bool) (rst1 rst2: rstate) {struct rst1} :=
   match rst1, rst2 with
-  | Rfinal hrs1 sfv1, Rfinal hrs2 sfv2 =>
+  | Sfinal hrs1 sfv1, Sfinal hrs2 sfv2 =>
       hrs_simu_check light_check hrs1 hrs2;;
       sfval_simu_check sfv1 sfv2
-  | Rcond cond1 lsv1 rsL1 rsR1, Rcond cond2 lsv2 rsL2 rsR2 =>
+  | Scond cond1 lsv1 rsL1 rsR1, Scond cond2 lsv2 rsL2 rsR2 =>
       struct_check cond1 cond2 "rst_simu_check: conditions do not match";;
       phys_check lsv1 lsv2 "rst_simu_check: args do not match";;
       rst_simu_check light_check rsL1 rsL2;;

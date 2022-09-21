@@ -1401,19 +1401,30 @@ Qed.
 (** * symbolic execution of blocks *)
 
 (** symbolic state *)
-Inductive sstate :=
-  | Sfinal (sis: sistate) (sfv: sfval)
-  | Scond (cond: condition) (args: list_sval) (ifso ifnot: sstate)
+
+(* a version parametrized by the representation [S] of the internal states, to be reused in BTL_SEsimuref *)
+Inductive pstate (S : Type) :=
+  | Sfinal (sis: S) (sfv: sfval)
+  | Scond  (cond: condition) (args: list_sval) (ifso ifnot: pstate S)
   | Sabort
  .
+Arguments Sfinal {_}.
+Arguments Scond  {_}.
+Arguments Sabort {_}.
+
+Definition sstate := pstate sistate.
 
 (** outcome of a symbolic execution path *)
-Record soutcome := sout {
-   _sis: sistate;
+
+Record poutcome (istate : Type) := sout {
+   _sis: istate;
    _sfv: sfval;
 }.
+Arguments sout {_}.
 
-Fixpoint get_soutcome ctx (ss:sstate): option soutcome :=
+Definition soutcome := poutcome sistate.
+
+Fixpoint get_soutcome [S] ctx (ss:pstate S): option (poutcome S) :=
   match ss with
   | Sfinal sis sfv => Some (sout sis sfv)
   | Scond cond args ifso ifnot =>
@@ -2571,7 +2582,7 @@ Definition symb_exec_ok ctx ss sis sfv :=
 Definition trss_ok ctx ss := exists sis sfv, symb_exec_ok ctx ss sis sfv.
 
 (** Property on the symbolic execution for a supposed target block *)
-Definition match_sexec_target ctx (sis1EI: sistate) sfv1EI ss2IE: Prop :=
+Definition match_sexec_target ctx (sis1EI: sistate) sfv1EI (ss2IE: sstate): Prop :=
   exists sis2IE sfv2IE, get_soutcome ctx ss2IE = Some (sout sis2IE sfv2IE)
     /\ (forall r, build_frame sis1EI r -> build_frame sis2IE r)
     /\ sistate_simu ctx sis1EI sis2IE

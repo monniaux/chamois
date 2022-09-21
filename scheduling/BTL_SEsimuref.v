@@ -404,22 +404,17 @@ Qed.
 
 (** * refinement of (symbolic) states *)
 
-(* TODO? parametrize sstate *)
-Inductive rstate :=
-  | Rfinal (ris: ristate) (rfv: sfval)
-  | Rcond (cond: condition) (rargs: list_sval) (rifso rifnot: rstate)
-  | Rabort
-  .
+Definition rstate := pstate ristate.
 
 Inductive rst_ok_in ctx: rstate -> rstate -> Prop :=
   | Okinfinal ris1 ris2 sfv1 sfv2
       (INCL: incl (ok_rsval ris1) (ok_rsval ris2))
-      :rst_ok_in ctx (Rfinal ris1 sfv1) (Rfinal ris2 sfv2)
+      :rst_ok_in ctx (Sfinal ris1 sfv1) (Sfinal ris2 sfv2)
   | Okincond rcond rargs rifso1 rifso2 rifnot1 rifnot2
       (OKso:  eval_scondition ctx rcond rargs = Some true  -> rst_ok_in ctx rifso1  rifso2)
       (OKnot: eval_scondition ctx rcond rargs = Some false -> rst_ok_in ctx rifnot1 rifnot2)
-      :rst_ok_in ctx (Rcond rcond rargs rifso1 rifnot1) (Rcond rcond rargs rifso2 rifnot2)
-  | Okinabort: rst_ok_in ctx Rabort Rabort.
+      :rst_ok_in ctx (Scond rcond rargs rifso1 rifnot1) (Scond rcond rargs rifso2 rifnot2)
+  | Okinabort: rst_ok_in ctx Sabort Sabort.
 Global Hint Constructors rst_ok_in: core.
 
 Inductive rst_refines (input_init: bool) ctx: rstate -> sstate -> Prop :=
@@ -427,23 +422,23 @@ Inductive rst_refines (input_init: bool) ctx: rstate -> sstate -> Prop :=
       (RIS: ris_refines ctx ris sis)
       (RIS_init: ris_input_init ris = input_init)
       (RFV: ris_ok ctx ris -> sfv_simu ctx rfv sfv)
-      :rst_refines input_init ctx (Rfinal ris rfv) (Sfinal sis sfv)
+      :rst_refines input_init ctx (Sfinal ris rfv) (Sfinal sis sfv)
   | Refcond rcond cond rargs args rifso rifnot ifso ifnot
       (RCOND: eval_scondition ctx rcond rargs = eval_scondition ctx cond args)
       (REFso: eval_scondition ctx rcond rargs = Some true ->
         rst_refines input_init ctx rifso ifso)
       (REFnot: eval_scondition ctx rcond rargs = Some false ->
         rst_refines input_init ctx rifnot ifnot)
-      :rst_refines input_init ctx (Rcond rcond rargs rifso rifnot) (Scond cond args ifso ifnot)
+      :rst_refines input_init ctx (Scond rcond rargs rifso rifnot) (Scond cond args ifso ifnot)
   | Refabort
-      :rst_refines input_init ctx Rabort Sabort
+      :rst_refines input_init ctx Sabort Sabort
   .
 
 Lemma rst_refines_trsis_final_preserved ctx csi sis1 sis2 sfv1 sfv2:
   sfv_simu (bcctx1 ctx) sfv1 sfv2 ->
   ris_refines (bcctx2 ctx) sis1 (tr_sis sis2 csi false) ->
   ris_input_init sis1 = false ->
-  rst_refines false (bcctx2 ctx) (Rfinal sis1 sfv1) (Sfinal (tr_sis sis2 csi false) sfv2).
+  rst_refines false (bcctx2 ctx) (Sfinal sis1 sfv1) (Sfinal (tr_sis sis2 csi false) sfv2).
 Proof.
   econstructor; eauto.
   intros; apply sfv_simu_preserved; auto.
@@ -543,41 +538,28 @@ Definition rfv_simu (rfv1 rfv2: sfval): Prop := rfv1 = rfv2.
 Inductive rst_simu ctx: bool -> rstate -> rstate -> Prop :=
   | Rfinal_simu_light ris1 ris2 rfv1 rfv2
       (RIS: ris_simu ris1 ris2)
-      : rst_simu ctx true (Rfinal ris1 rfv1) (Rfinal ris2 rfv2)
+      : rst_simu ctx true (Sfinal ris1 rfv1) (Sfinal ris2 rfv2)
   | Rfinal_simu_hard ris1 ris2 rfv1 rfv2
       (RIS: ris_simu ris1 ris2)
       (RFV: rfv_simu rfv1 rfv2)
-      : rst_simu ctx false (Rfinal ris1 rfv1) (Rfinal ris2 rfv2)
+      : rst_simu ctx false (Sfinal ris1 rfv1) (Sfinal ris2 rfv2)
   | Rcond_simu cond rargs rifso1 rifnot1 rifso2 rifnot2 light_check
       (IFSO: eval_scondition ctx cond rargs = Some true ->
         rst_simu ctx light_check rifso1 rifso2)
       (IFNOT: eval_scondition ctx cond rargs = Some false ->
         rst_simu ctx light_check rifnot1 rifnot2)
       : rst_simu ctx light_check
-        (Rcond cond rargs rifso1 rifnot1) (Rcond cond rargs rifso2 rifnot2)
-  | Rabort_simu light_check: rst_simu ctx light_check Rabort Rabort
+        (Scond cond rargs rifso1 rifnot1) (Scond cond rargs rifso2 rifnot2)
+  | Rabort_simu light_check: rst_simu ctx light_check Sabort Sabort
 (* TODO: extension à voir dans un second temps !
   | Rcond_skip cond rargs rifso1 rifnot1 rst:
       rst_simu rifso1 rst ->
       rst_simu rifnot1 rst ->
-      rst_simu (Rcond cond rargs rifso1 rifnot1) rst
+      rst_simu (Scond cond rargs rifso1 rifnot1) rst
 *)
   .
 
-Record routcome := rout {
-  _ris: ristate;
-  _rfv: sfval;
-}.
-
-Fixpoint get_routcome ctx (rst:rstate): option routcome :=
-  match rst with
-  | Rfinal ris rfv => Some (rout ris rfv)
-  | Rcond cond args ifso ifnot =>
-     SOME b <- eval_scondition ctx cond args IN
-     get_routcome ctx (if b then ifso else ifnot)
-  | Rabort => None
-  end.
-
+Definition routcome := poutcome ristate.
 
 Local Hint Resolve eval_sval_preserved list_sval_eval_preserved
   smem_eval_preserved eval_list_builtin_sval_preserved: core.
@@ -614,8 +596,8 @@ Lemma rst_simu_lroutcome_light ctx light_check rst1 rst2:
    rst_simu ctx light_check rst1 rst2 ->
    light_check = true ->
    forall ris1 ris2 rfv1 rfv2,
-   get_routcome ctx rst1 = Some (rout ris1 rfv1) ->
-   get_routcome ctx rst2 = Some (rout ris2 rfv2) ->
+   get_soutcome ctx rst1 = Some (sout ris1 rfv1) ->
+   get_soutcome ctx rst2 = Some (sout ris2 rfv2) ->
    ris_simu ris1 ris2.
 Proof.
   induction 1; simpl; intros lc lris1 lris2 lrfv1 lrfv2 ROUT1 ROUT2; try_simplify_someHyps.
@@ -626,9 +608,9 @@ Lemma rst_simu_lroutcome_hard ctx light_check rst1 rst2:
    rst_simu ctx light_check rst1 rst2 ->
    light_check = false ->
    forall ris1 rfv1,
-   get_routcome ctx rst1 = Some (rout ris1 rfv1) ->
+   get_soutcome ctx rst1 = Some (sout ris1 rfv1) ->
    exists ris2 rfv2,
-    get_routcome ctx rst2 = Some (rout ris2 rfv2) /\ ris_simu ris1 ris2 /\ rfv_simu rfv1 rfv2.
+    get_soutcome ctx rst2 = Some (sout ris2 rfv2) /\ ris_simu ris1 ris2 /\ rfv_simu rfv1 rfv2.
 Proof.
   induction 1; simpl; intros lc lris1 lrfv1 ROUT; try_simplify_someHyps.
   - discriminate.
@@ -638,7 +620,7 @@ Qed.
 Lemma rst_refines_outcome_up light_check ctx rst st:
    rst_refines light_check ctx rst st ->
    forall ris rfv,
-   get_routcome ctx rst = Some (rout ris rfv) ->
+   get_soutcome ctx rst = Some (sout ris rfv) ->
    exists sis sfv,
     get_soutcome ctx st = Some (sout sis sfv) /\ ris_refines ctx ris sis
     /\ (ris_ok ctx ris -> sfv_simu ctx rfv sfv).
@@ -654,7 +636,7 @@ Lemma rst_refines_outcome_okpreserv light_check ctx rst st:
    forall sis sfv,
    get_soutcome ctx st = Some (sout sis sfv) ->
    exists ris rfv,
-    get_routcome ctx rst = Some (rout ris rfv) /\ ris_refines ctx ris sis
+    get_soutcome ctx rst = Some (sout ris rfv) /\ ris_refines ctx ris sis
     /\ (ris_ok ctx ris -> sfv_simu ctx rfv sfv).
 Proof.
   induction 1; simpl; intros lris lrfv ROUT; try_simplify_someHyps.
@@ -692,7 +674,7 @@ Lemma rst_simu_hard_correct b1 b2 ctx rst1 rst2 st1 st2
   (SIMU: rst_simu ctx false rst1 rst2)
   (REF1: forall sis sfv, get_soutcome ctx st1 = Some (sout sis sfv) -> sis_ok ctx sis ->
     rst_refines b1 ctx rst1 st1)
-  (REF2: forall ris rfv, get_routcome ctx rst2 = Some (rout ris rfv) -> ris_ok ctx ris ->
+  (REF2: forall ris rfv, get_soutcome ctx rst2 = Some (sout ris rfv) -> ris_ok ctx ris ->
     rst_refines b2 ctx rst2 st2)
   :match_sexec_live ctx st1 st2.
 Proof.
