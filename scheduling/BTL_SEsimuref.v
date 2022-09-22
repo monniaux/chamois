@@ -196,6 +196,19 @@ Local Hint Constructors ris_refines: core.
 Local Hint Unfold build_frame: core.
 Local Hint Resolve build_frame_intro: core.
 
+Lemma ris_refines_reg_some [ctx ris sis r sv]
+  (OK: ris_ok ctx ris)
+  (RR: ris_refines ctx ris sis)
+  (RG: ris r = Some sv):
+  exists sv', sis r = Some sv' /\ sval_equiv ctx sv sv'.
+Proof.
+  inversion RR.
+  case (sis r) as [sv'|] eqn:SIS.
+  - eexists; split; eauto.
+    specialize (REG_EQ0 OK r); rewrite RG, SIS in REG_EQ0; auto.
+  - exfalso. apply ALIVE_EQ0 in SIS; auto; congruence.
+Qed.
+
 Lemma ris_refines_preserved ctx ris sis:
   ris_refines (bcctx1 ctx) ris sis <-> ris_refines (bcctx2 ctx) ris sis.
 Proof.
@@ -789,14 +802,6 @@ Proof.
   revert RSV; unfold root_sapply, rop_subst, root_apply.
   repeat autodestruct; intros ROP LMAP HINV; inv HINV; simpl;
   erewrite lmap_sv_lsv_subst; auto.
-Qed.
-
-Lemma ok_rsv_set_sreg (rsv:root_op) ctx (sis: sistate) si r lr sv
-  (RSV: rsv lr sis si = Some sv)
-  :sis_ok ctx (set_sreg r sv sis)
-  <-> (sis_ok ctx sis /\ eval_sval ctx sv <> None).
-Proof.
-  apply ok_set_sreg.
 Qed.
 
 (* NB: return [false] if the rsv cannot fail *)

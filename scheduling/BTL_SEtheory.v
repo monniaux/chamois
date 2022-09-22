@@ -1,7 +1,7 @@
 (** * A theory of symbolic simulation (i.e. simulation of symbolic executions) on BTL blocks.
 *)
 
-Require Import Coqlib Maps.
+Require Import Coqlib Maps RelationClasses.
 Require Import AST Integers Values Events Memory Globalenvs.
 Require Import Op Registers.
 Require Import RTL BTL OptionMonad.
@@ -1861,6 +1861,23 @@ Inductive optsv_simu ctx: (option sval) -> (option sval) -> Prop :=
   | Snone_simu: optsv_simu ctx None None
   .
 
+Global Instance optsv_simu_Equivalence {ctx} : Equivalence (optsv_simu ctx).
+Proof.
+  constructor.
+  - intros []; constructor; reflexivity.
+  - intros ? ? []; constructor; auto.
+  - intros ? ? ?; do 2 inversion 1; try constructor; auto.
+    rewrite SIMU. apply SIMU0.
+Qed.
+
+Lemma eval_osv_morph [ctx osv0 osv1]
+  (EQ : optsv_simu ctx osv0 osv1):
+  eval_osv ctx osv0 = eval_osv ctx osv1.
+Proof.
+  case EQ; simpl; auto.
+Qed.
+
+
 Inductive svident_simu ctx: (sval + ident) -> (sval + ident) -> Prop :=
   | Sleft_simu sv1 sv2
       (SIMU: sval_equiv ctx sv1 sv2)
@@ -2072,6 +2089,14 @@ Qed.
 Global Hint Resolve lsv_subst_sis_empty: sempty.
 Hint Rewrite lsv_subst_sis_empty: sempty.
 
+Lemma ir_subst_si_sv_subst sis si ir sv:
+  ir_subst_si sis si ir = Some sv ->
+  sv = sv_subst (sis_smem sis) sis (ir_subst (ext si) ir).
+Proof.
+  unfold ir_subst_si, ir_subst; autodestruct; simpl.
+  intros _ ->. reflexivity.
+Qed.
+
 Lemma lmap_sv_lsv_subst args: forall ctx l (si: fpasv) sis,
   lmap_sv (ir_subst_si sis si) args = Some l ->
   list_sval_equiv ctx (lsv_subst (sis_smem sis) sis (lsvof (ext si) args)) l.
@@ -2079,11 +2104,9 @@ Proof.
   induction args; simpl.
   - intros; inv H; simpl; reflexivity.
   - intros until sis.
-    unfold ir_subst_si at 1; unfold ir_subst.
-    autodestruct; simpl.
-    + do 2 autodestruct; intros LMAP SIR FINPUT HINV; inv HINV.
-      erewrite IHargs; simpl; eauto.
-    + autodestruct; intros LMAP FINPUT HINV; inv HINV. erewrite IHargs; simpl; eauto.
+    autodestruct. intro IR.  apply ir_subst_si_sv_subst in IR as ->.
+    autodestruct. intros IS. eapply IHargs in IS as ->.
+    injection 1 as <-. reflexivity.
 Qed.
 
 Lemma lmap_sv_input_subst args: forall (sis: sistate) (si: fpasv),
@@ -2093,6 +2116,27 @@ Proof.
   induction args; intros; simpl; auto.
   unfold input, ir_subst_si in *; simpl.
   autodestruct. erewrite IHargs; auto.
+Qed.
+
+Lemma eval_ir_subst_si_ok_nofail sis si ctx ir sv
+  (SIS_OK: sis_ok ctx sis)
+  (SI_OK : si_ok_subst sis si ctx)
+  (SUBST : ir_subst_si sis si ir = Some sv):
+  alive (eval_sval ctx sv).
+Proof.
+  apply OK_SREG in SIS_OK. 
+  revert SUBST; unfold ir_subst_si; autodestruct; intro.
+  - intros SIS. apply SIS_OK in SIS. exact SIS.
+  - injection 1 as <-.
+    assert (CASE: let C := is_input (ext si ir) in C \/ ~C)
+      by (destruct ext; simpl; solve [left; constructor|right; inversion 1]).
+    case CASE as [[?]|NIN].
+    + simpl; autodestruct; simpl.
+      * intros SIS. apply SIS_OK in SIS. exact SIS.
+      * congruence.
+    + apply SI_OK. apply fpa_wf with (r := regof ir). 2:exact NIN.
+      revert NIN; unfold ext; autodestruct.
+      intros _ C; exfalso; apply C; constructor.
 Qed.
 
 Lemma eval_lmap_sv_input_nofail (lr: list reg): forall ctx sis si lsv
