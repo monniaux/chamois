@@ -1311,7 +1311,8 @@ let initialize () =
   tstart := Unix.gettimeofday ();
   tcounter := 0;
   ok_trap := !Clflags.option_flct_trap;
-  ok_sr := !Clflags.option_flct_sr;
+  let open Machine in
+  ok_sr := !Clflags.option_flct_sr && !config.name = "rv64";
   tlimit := !Clflags.option_flct_tlimit;
   nlimit := !Clflags.option_flct_nlimit;
   reset_stats ()
