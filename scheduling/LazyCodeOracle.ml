@@ -118,7 +118,7 @@ let detect_candidates pc ibf =
 
 let filter_candidates () =
   let clen = Hashtbl.length candidates in
-  if !nlimit != 0 && clen > !nlimit then (
+  if !nlimit <> 0 && clen > !nlimit then (
     let counter = ref 0 and opweights = OpWeights.get_opweights () in
     let larray =
       Hashtbl.fold
@@ -216,7 +216,7 @@ let bb_analysis ckey cand tf ib =
   let apply_tf () =
     if !offset <= !first_smash || !border = 0 then
       tf !offset !border !first_smash E_matchN
-    else if !border != 0 && !offset > !border then
+    else if !border <> 0 && !offset > !border then
       tf !offset !border !first_smash E_matchX
   in
   let rec find_exit_part_border ib =
@@ -525,7 +525,7 @@ let round_robin btl blk_tools tf predicates cand =
         let outs = tf blk_tools.blk2id alist cand pc bitvi sols in
         (* This condition tests if something changed *)
         if
-          Array.exists2 (fun a b -> a != b) outs old_outs
+          Array.exists2 (fun a b -> a <> b) outs old_outs
           || not (Bitv.get visited bitvi)
         then (
           llog 3 "update!\n";
@@ -979,7 +979,7 @@ let forward_replace offset_target ckey vaux ib =
     | Bop (op, args, dst, iinfo) ->
         if !stop then ib
         else if Option.is_none !orig_dst then
-          if match_op_ckey op args ckey && dst != vaux && replace_mode = 0 then (
+          if match_op_ckey op args ckey && dst <> vaux && replace_mode = 0 then (
             orig_dst := Some dst;
             llog 2 "Replaced!\n";
             if is_constant_reg dst then
@@ -991,10 +991,10 @@ let forward_replace offset_target ckey vaux ib =
             build_bnop ())
           else ib
         else if
-          dst != vaux && dst != (get_some !orig_dst) && (Option.is_none @@ match_injuring_op op args dst cargs)
+          dst <> vaux && dst <> (get_some !orig_dst) && (Option.is_none @@ match_injuring_op op args dst cargs)
         then (
           let nargs = tsubst_arg_list args in
-          if nargs != args then mark_updated_op op args nargs;
+          if nargs <> args then mark_updated_op op args nargs;
           Bop (op, nargs, tsubst_arg dst, iinfo))
         else (
           stop := true;
@@ -1004,14 +1004,14 @@ let forward_replace offset_target ckey vaux ib =
         else if Option.is_none !orig_dst then
           if
             match_load_ckey trap chk addr args ckey
-            && dst != vaux && replace_mode = 0
+            && dst <> vaux && replace_mode = 0
           then (
             orig_dst := Some dst;
             build_bnop ())
           else ib
-        else if dst != vaux && dst != (get_some !orig_dst) then (
+        else if dst <> vaux && dst <> (get_some !orig_dst) then (
           let nargs = tsubst_arg_list args in
-          if nargs != args then mark_updated_load trap chk addr args nargs;
+          if nargs <> args then mark_updated_load trap chk addr args nargs;
           Bload (trap, chk, addr, nargs, tsubst_arg dst, iinfo))
         else (
           stop := true;
@@ -1045,7 +1045,7 @@ let compute_insertion_point ckey cand ib is_entry =
           if first_smash > 0 then insertion_point_N := first_smash
           else insertion_point_N := offset;
         if !insertion_point_X = 0 then
-          if border != 0 then insertion_point_X := border + 1
+          if border <> 0 then insertion_point_X := border + 1
           else insertion_point_X := offset
     | _ -> ()
   in
@@ -1072,7 +1072,7 @@ let strength_reduce_update blk_tools ckey cand ib =
   let rec strength_reduce_update_rec ib =
     match ib with
     | Bop (op, args, dst, iinfo) ->
-        if dst != vaux && !reduce_count < len then
+        if dst <> vaux && !reduce_count < len then
           match match_injuring_op op args dst cargs with
           | Some (iarg, vinj) ->
               llog 2 "strength_reduce_update: update\n";
@@ -1247,7 +1247,7 @@ let build_invariants btl entry blk_tools lcandidates =
               (* TODO add something to remember where (which block) the constant has been seen for the first time?
                * Normally the above suggestion should be useless thanks to the transparency analysis... *)
               let blk_target = IM.find i blk_tools.id2blk in
-              if not (P.( = ) blk_target entry) then (
+              if blk_target <> entry then (
                 let inputs = (pget blk_target btl).binfo.input_regs in
                 (match ckey with
                 | CSR (SRmul, op, args) ->
@@ -1412,9 +1412,9 @@ let is_incompatible_sradd op args sr_args ibf offset_target last_reg =
            * if it is neither the candidate itself, nor an update update operation. *)
           if (not (is_affine_op op')) && non_affine_write dst then true
           else if
-            (op != op' || args != args')
+            (op <> op' || args <> args')
             && iinfo.inumb = -1
-            && ((not (is_sr_update_op op')) || List.hd args' != dst)
+            && ((not (is_sr_update_op op')) || List.hd args' <> dst)
           then sr_var_read args'
           else false
       | Bstore (_, _, args', _, _)

@@ -174,7 +174,7 @@ We sort them by increasing order of registers in terms. *)
 let rec affine_add (add : 'a -> 'a -> 'a) aff1 aff2 =
   match (aff1, aff2) with
   | Aff_term (a1, r1, aff1'), Aff_term (a2, r2, aff2') ->
-      if P.( = ) r1 r2 then Aff_term (add a1 a2, r1, affine_add add aff1' aff2')
+      if r1 = r2 then Aff_term (add a1 a2, r1, affine_add add aff1' aff2')
       else if P.( < ) r1 r2 then Aff_term (a1, r1, affine_add add aff1' aff2)
       else Aff_term (a2, r2, affine_add add aff2' aff1)
   | Aff_term (a, r, aff), Aff_const a' | Aff_const a', Aff_term (a, r, aff) ->
@@ -240,7 +240,7 @@ let has_timeout () =
   else false
 
 let check_time () =
-  if !tlimit != 0 && has_timeout () then raise TimeLimitReached
+  if !tlimit <> 0 && has_timeout () then raise TimeLimitReached
 
 (** Utility functions for candidates *)
 let candidate_op_filter = function Omove -> false | _ -> true
