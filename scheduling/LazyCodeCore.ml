@@ -107,6 +107,7 @@ type cand_t = {
   memdep : bool;
   mutable was_reduced : bool;
   mutable updated_args : P.t list option;
+  orig_args : P.t list;
 }
 
 (** A candidate is a struct with
@@ -160,8 +161,8 @@ let constants : (P.t, const_t) Hashtbl.t = Hashtbl.create 100
 (** Maps candidates keys to candidate type [cand_t] *)
 let candidates : (ckey_t, cand_t) Hashtbl.t = Hashtbl.create 100
 
-(** Maps registers to their [int64] affine value, if applicable *)
-let affine_int64 : (P.t, Integers.Int64.int affine_form) Hashtbl.t =
+(** Maps a tuple (block pc, register) to its [int64] affine value, if applicable *)
+let affine_int64 : (P.t * P.t, Integers.Int64.int affine_form) Hashtbl.t =
   Hashtbl.create 30
 
 (** Affine value times a constant *)
@@ -182,18 +183,18 @@ let rec affine_add (add : 'a -> 'a -> 'a) aff1 aff2 =
   | Aff_const a, Aff_const a' -> Aff_const (add a a')
 
 (** Wrappers to mul and add over affine_int64 *)
-let affine_mul_int64 dst r l =
+let affine_mul_int64 pc dst r l =
   let aff =
-    match Hashtbl.find_opt affine_int64 r with
+    match Hashtbl.find_opt affine_int64 (pc, r) with
     | Some aff -> affine_mul Integers.Int64.mul l aff
     | None -> Aff_term (l, r, Aff_const Integers.Int64.zero)
   in
-  Hashtbl.add affine_int64 dst aff
+  Hashtbl.add affine_int64 (pc, dst) aff
 
-let affine_add_int64 dst a1 a2 =
+let affine_add_int64 pc dst a1 a2 =
   let aff =
     match
-      (Hashtbl.find_opt affine_int64 a1, Hashtbl.find_opt affine_int64 a2)
+      (Hashtbl.find_opt affine_int64 (pc, a1), Hashtbl.find_opt affine_int64 (pc, a2))
     with
     | Some aff1, Some aff2 -> affine_add Integers.Int64.add aff1 aff2
     | Some aff, None ->
@@ -204,14 +205,14 @@ let affine_add_int64 dst a1 a2 =
           (Aff_term (Integers.Int64.one, a1, Aff_const Integers.Int64.zero))
     | None, None -> Aff_const Integers.Int64.zero
   in
-  Hashtbl.add affine_int64 dst aff
+  Hashtbl.add affine_int64 (pc, dst) aff
 
-(** Affine injured value accumulation: we take a source register [a] and
-the set of source variables [sr_vars] updated by strength-reduction so far,
-and we accumulate all factors of registers defined in the affine form that
-correspond to a variable in [sr_vars]. *)
-let acc_affine_inj (add : 'a -> 'a -> 'a) a sr_vars =
-  let aff = Hashtbl.find affine_int64 a in
+(** Affine injured value accumulation: we take a (block*register)
+tuple [tup] and the set of source variables [sr_vars] updated by
+strength-reduction so far, and we accumulate all factors of registers
+defined in the affine form that correspond to a variable in [sr_vars]. *)
+let acc_affine_inj (add : 'a -> 'a -> 'a) tup sr_vars =
+  let aff = Hashtbl.find affine_int64 tup in
   let rec acc_affine_inj_rec = function
     | Aff_term (a', r, aff) ->
         if OrdIS.mem (p2i r) sr_vars then add a' (acc_affine_inj_rec aff)
@@ -307,7 +308,7 @@ let mk_def_df_predicates () =
 
 (** Initialize a new candidate appearing at node [pc] with default predicate
  values *)
-let mk_cand pc offset _memdep =
+let mk_cand pc offset _memdep args =
   let im = IM.empty in
   {
     lhs = IM.add pc offset im;
@@ -316,6 +317,7 @@ let mk_cand pc offset _memdep =
     memdep = _memdep;
     was_reduced = false;
     updated_args = None;
+    orig_args = args;
   }
 
 (** Read and write a selected predicate in [cand] *)

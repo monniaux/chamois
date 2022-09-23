@@ -19,42 +19,58 @@ open HashedSet
 
 (** Detection, construction and insertion of candidates *)
 
-let insert_cand ckey offset pc memdep =
+let insert_cand ckey offset pc memdep args =
   let ipc = p2i pc in
   match Hashtbl.find_opt candidates ckey with
-  | None -> Hashtbl.add candidates ckey (mk_cand ipc offset memdep)
-  | Some old_cand -> old_cand.lhs <- IM.add ipc offset old_cand.lhs
+  | None -> Hashtbl.add candidates ckey (mk_cand ipc offset memdep args)
+  | Some old_cand -> llog 1 "viewed a second time at %d\n" ipc; old_cand.lhs <- IM.add ipc offset old_cand.lhs
+
+(** Try merging candidates after arguments substitution:
+The merge can fail if the same candidate appears more than once in a block.
+In this case, we keep both of them as their arguments, even if registers are
+equals, may not contain the same values.
+*)
+let erase_latest_cand ckey cand old_cand lhs =
+  let new_max = IM.max_binding cand.lhs |> fst
+  and old_max = IM.max_binding old_cand.lhs |> fst in
+  if new_max >= old_max then (
+    if new_max = old_max then
+      assert (IM.find new_max cand.lhs = IM.find old_max old_cand.lhs);
+    Hashtbl.replace candidates ckey cand;
+    old_cand.lhs <- IM.empty;
+    cand.lhs <- lhs)
+  else if new_max < old_max then (
+    Hashtbl.replace candidates ckey old_cand;
+    cand.lhs <- IM.empty;
+    old_cand.lhs <- lhs)
+
+exception CandImpossibleMerge
 
 let merge_cand ckey cand =
+  llog 1 "MERGE\n";
+  print_cand stderr (ckey, cand);
   let merge_lhs pc o1 o2 =
     match (o1, o2) with
     | Some off1, Some off2 ->
-        assert (off1 = off2);
-        Some off1
+        if off1 <> off2 then raise CandImpossibleMerge else Some off1
     | Some off, None | None, Some off -> Some off
     | None, None -> None
   in
   match Hashtbl.find_opt candidates ckey with
   | None -> Hashtbl.add candidates ckey cand
-  | Some old_cand ->
-      let lhs = IM.merge merge_lhs old_cand.lhs cand.lhs in
-      let new_max = IM.max_binding cand.lhs |> fst
-      and old_max = IM.max_binding old_cand.lhs |> fst in
-      if new_max >= old_max then (
-        if new_max = old_max then
-          assert (IM.find new_max cand.lhs = IM.find old_max old_cand.lhs);
-        Hashtbl.replace candidates ckey cand;
-        old_cand.lhs <- IM.empty;
-        cand.lhs <- lhs)
-      else if new_max < old_max then (
-        Hashtbl.replace candidates ckey old_cand;
-        cand.lhs <- IM.empty;
-        old_cand.lhs <- lhs)
+  | Some old_cand -> (
+      let olhs =
+        try Some (IM.merge merge_lhs old_cand.lhs cand.lhs)
+        with CandImpossibleMerge -> None
+      in
+      match olhs with
+      | Some lhs -> erase_latest_cand ckey cand old_cand lhs
+      | None -> Hashtbl.add candidates ckey cand)
 
 let make_op_ckey offset pc trap op args dst =
-  match is_sr_candidate_op op args (Some dst) with
+  match is_sr_candidate_op op args (Some (pc, dst)) with
   | Some csr ->
-      insert_cand csr offset pc (op_depends_on_memory op);
+      insert_cand csr offset pc (op_depends_on_memory op) args;
       stat_incr stat_nb_cand_sr
   | None ->
       (match trap with
@@ -62,11 +78,11 @@ let make_op_ckey offset pc trap op args dst =
       | NOTRAP -> stat_incr stat_nb_cand_notrap);
       insert_cand
         (CCM (CMop (trap, op, args)))
-        offset pc (op_depends_on_memory op)
+        offset pc (op_depends_on_memory op) args
 
 let make_load_ckey offset pc trap chk addr args =
   stat_incr stat_nb_cand_trap;
-  insert_cand (CCM (CMload (trap, chk, addr, args))) offset pc true
+  insert_cand (CCM (CMload (trap, chk, addr, args))) offset pc true args
 
 (** Detect constants *)
 
@@ -961,7 +977,7 @@ let mark_updated_load trap chk addr args nargs =
 let subst_arg old_a new_a arg = if arg = old_a then new_a else arg
 let subst_arg_list old_a new_a args = List.map (subst_arg old_a new_a) args
 
-let forward_replace offset_target ckey vaux ib =
+let forward_replace pc offset_target ckey vaux ib =
   llog 2 "forward_replace: offset_target is %d\n" offset_target;
   let offset = ref 0
   and orig_dst = ref None
@@ -985,13 +1001,15 @@ let forward_replace offset_target ckey vaux ib =
             if is_constant_reg dst then
               Hashtbl.find constants dst |> Hashtbl.add constants vaux;
             (if is_affine_op op then
-             match Hashtbl.find_opt affine_int64 dst with
-             | Some aff -> Hashtbl.add affine_int64 vaux aff
+             match Hashtbl.find_opt affine_int64 (pc, dst) with
+             | Some aff -> Hashtbl.add affine_int64 (pc, vaux) aff
              | None -> ());
             build_bnop ())
           else ib
         else if
-          dst <> vaux && dst <> (get_some !orig_dst) && (Option.is_none @@ match_injuring_op op args dst cargs)
+          dst <> vaux
+          && dst <> get_some !orig_dst
+          && (Option.is_none @@ match_injuring_op op args dst cargs)
         then (
           let nargs = tsubst_arg_list args in
           if nargs <> args then mark_updated_op op args nargs;
@@ -1009,7 +1027,7 @@ let forward_replace offset_target ckey vaux ib =
             orig_dst := Some dst;
             build_bnop ())
           else ib
-        else if dst <> vaux && dst <> (get_some !orig_dst) then (
+        else if dst <> vaux && dst <> get_some !orig_dst then (
           let nargs = tsubst_arg_list args in
           if nargs <> args then mark_updated_load trap chk addr args nargs;
           Bload (trap, chk, addr, nargs, tsubst_arg dst, iinfo))
@@ -1060,7 +1078,7 @@ let build_inst_from_ckey vaux ckey =
   | CCM (CMload (trap, chk, addr, args)) ->
       Bload (trap, chk, addr, args, vaux, def_iinfo ())
 
-let strength_reduce_update blk_tools ckey cand ib =
+let strength_reduce_update pc blk_tools ckey cand ib =
   let vaux = get_some cand.vaux in
   let reduce_count = ref 0 in
   let cargs = extract_ckey_args ckey in
@@ -1096,7 +1114,8 @@ let strength_reduce_update blk_tools ckey cand ib =
                   let op =
                     if ok_acc then
                       mk_sr_update_op
-                        (acc_affine_inj Integers.Int64.add vaux
+                        (acc_affine_inj Integers.Int64.add
+                           (IM.choose cand.lhs |> fst |> i2p, vaux)
                            blk_tools.sr_vars)
                     else op
                   in
@@ -1147,7 +1166,9 @@ let code_motion btl id2blk ckey cand insert_pred replace_pred is_entry =
             "code_motion_gen: replace with i is %d, blk_target is %d, \
              insertion_point is %d\n"
             i (p2i blk_target) !insertion_point;
-          ib := forward_replace !insertion_point ckey (get_some cand.vaux) !ib);
+          ib :=
+            forward_replace blk_target !insertion_point ckey
+              (get_some cand.vaux) !ib);
         commit_new_block btl blk_target !ib ibf))
     insert_pred
 
@@ -1159,7 +1180,9 @@ let strength_reduction btl blk_tools ckey cand =
       let blk_target = IM.find i blk_tools.id2blk in
       let ibf = pget blk_target !btl in
       llog 2 "sr insupd for id=%d which is blk=%d\n" i (p2i blk_target);
-      let ib = strength_reduce_update blk_tools ckey cand ibf.entry in
+      let ib =
+        strength_reduce_update blk_target blk_tools ckey cand ibf.entry
+      in
       commit_new_block btl blk_target ib ibf)
     (Bitv.bw_and update_bv injured_bv)
 
@@ -1191,13 +1214,15 @@ let build_ival_from_ckey input ckey =
       Iop (Rload (trap, chk, addr), List.map (mk_ir input) args)
 
 (** Build a liveness bitvector for an auxiliary variable [vaux] *)
-let liveness_pred_for_vaux btl card vaux blk2id =
-  let live_bv = Bitv.create card false in
-  apply_over_function btl (fun n ibf ->
-      let bitvi = pget n blk2id in
-      let is_live = Regset.mem vaux ibf.binfo.input_regs in
-      Bitv.set live_bv bitvi is_live);
-  live_bv
+(* TODO we do not need this?
+   let liveness_pred_for_vaux btl card vaux blk2id =
+     let live_bv = Bitv.create card false in
+     apply_over_function btl (fun n ibf ->
+         let bitvi = pget n blk2id in
+         let is_live = Regset.mem vaux ibf.binfo.input_regs in
+         Bitv.set live_bv bitvi is_live);
+     live_bv
+*)
 
 (** Build all the needed invariants for LCM *)
 let build_invariants btl entry blk_tools lcandidates =
@@ -1470,14 +1495,18 @@ let may_downgrade_ckey btl blk_tools ckey cand =
                      Regset.union la (pget succ btl).binfo.input_regs)
                    ibf.binfo.successors Regset.empty
                in
-               (* If at least one sr-argument is live after, downgrade *)
+               (* If at least one sr-argument is live after, downgrade!
+                * The below command takes the original arguments of the
+                * candidate to test the liveness, but to be sure that the
+                * argument is also an sr one, we compare it with the
+                * updated args (it must not be found) *)
                let ko_dead =
-                 List.exists (fun a -> Regset.mem a live_after) sr_args
+                 List.exists
+                   (fun a ->
+                     Regset.mem a live_after
+                     && List.for_all (fun a' -> not @@ P.( = ) a a') args)
+                   cand.orig_args
                in
-               if
-                 is_incompatible_sradd op args sr_args ibf off
-                   blk_tools.last_reg
-               then llog 1 "ko_dead!!\n";
                ko_dead
                || is_incompatible_sradd op args sr_args ibf off
                     blk_tools.last_reg)
