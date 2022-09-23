@@ -984,13 +984,14 @@ let forward_replace offset_target ckey vaux ib =
             llog 2 "Replaced!\n";
             if is_constant_reg dst then
               Hashtbl.find constants dst |> Hashtbl.add constants vaux;
-            (match Hashtbl.find_opt affine_int64 dst with
-            | Some aff -> Hashtbl.add affine_int64 vaux aff
-            | None -> ());
+            (if is_affine_op op then
+             match Hashtbl.find_opt affine_int64 dst with
+             | Some aff -> Hashtbl.add affine_int64 vaux aff
+             | None -> ());
             build_bnop ())
           else ib
         else if
-          dst != vaux && (Option.is_none @@ match_injuring_op op args dst cargs)
+          dst != vaux && dst != (get_some !orig_dst) && (Option.is_none @@ match_injuring_op op args dst cargs)
         then (
           let nargs = tsubst_arg_list args in
           if nargs != args then mark_updated_op op args nargs;
@@ -1008,7 +1009,7 @@ let forward_replace offset_target ckey vaux ib =
             orig_dst := Some dst;
             build_bnop ())
           else ib
-        else if dst != vaux then (
+        else if dst != vaux && dst != (get_some !orig_dst) then (
           let nargs = tsubst_arg_list args in
           if nargs != args then mark_updated_load trap chk addr args nargs;
           Bload (trap, chk, addr, nargs, tsubst_arg dst, iinfo))
