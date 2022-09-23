@@ -392,6 +392,38 @@ Proof.
   eexists. eexists. split. reflexivity. cbn.
   split; lia.
 Qed.
+
+Definition filter_not_equal i0 i1 :=  
+  match (filter_less i0 i1),
+        (filter_less i1 i0) with
+  | Some(i0', i1'), None => Some(i0', i1')
+  | None, Some(i1', i0') => Some(i0', i1')
+  | Some(i0', i1'), Some(i1'', i0'') => Some ((lub i0' i0''), (lub i1' i1''))
+  | None, None => None
+  end.
+
+Lemma zmatch_filter_not_equal :
+  forall (x y : Z.t) (a b : t)
+         (AMATCH : zmatch x a) (BMATCH : zmatch y b)
+         (CMP : x <> y),
+    exists a', exists b',
+      filter_not_equal a b = Some(a', b') /\ zmatch x a' /\ zmatch y b'.
+Proof.
+  intros. unfold filter_not_equal.
+  assert (x < y \/ y < x) as INEQ by lia.
+  destruct INEQ as [LT | GT].
+  { destruct (zmatch_filter_less x y a b AMATCH BMATCH LT) as (a' & b' & RE & AMATCH' & BMATCH').
+    rewrite RE.
+    destruct (filter_less b a) as [[b''  a'']| ].
+    { eexists. eexists. eauto using zmatch_lub_left. }
+    eexists. eexists. eauto.
+  }
+  destruct (zmatch_filter_less y x b a BMATCH AMATCH GT) as (b' & a' & RE & BMATCH' & AMATCH').
+  rewrite RE.
+  destruct (filter_less a b) as [[a''  b'']| ].
+  { eexists. eexists. eauto using zmatch_lub_right. }
+  eexists. eexists. eauto.
+Qed.
 End Interval.
 
 Module Interval_Bot <: SEMILATTICE.
@@ -1245,16 +1277,10 @@ Definition filter_cmpu (cmp : comparison)
           | None => (Ibot, Ibot)
           end
       | Cne =>
-          match (Int_Modulus_Interval.filter_less i0 i1),
-                (Int_Modulus_Interval.filter_less i1 i0) with
-          | Some(i0', i1'), None => ((Iint i0'), (Iint i1'))
-          | None, Some(i1', i0') => ((Iint i0'), (Iint i1'))
-          | Some(i0', i1'), Some(i1'', i0'') =>
-              ((Iint (Int_Modulus_Interval.lub i0' i0'')),
-               (Iint (Int_Modulus_Interval.lub i1' i1'')))
-          | None, None => (Ibot, Ibot)
+          match Int_Modulus_Interval.filter_not_equal i1 i0 with
+          | Some(i1', i0') => ((Iint i0'), (Iint i1'))
+          | None => (Ibot, Ibot)
           end
-
       end
   | _, _ => (a0, a1)
   end.
@@ -1275,27 +1301,11 @@ Proof.
       as (c & RE & MATCH).
     rewrite RE. split; constructor; assumption.
   - unfold Int.eq in H2. destruct zeq as [EQ | NEQ]. discriminate.
-    assert ((Int.unsigned i) < (Int.unsigned i0) \/
-            (Int.unsigned i0) < (Int.unsigned i)) as CMP by lia.
-    destruct CMP as [CMP | CMP].
-    + destruct (Int_Modulus_Interval.zmatch_filter_less _ _ _ _ H H0 CMP)
-        as (i0' & i1' & RE & MATCH0' & MATCH1').
-      rewrite RE.
-      destruct (Int_Modulus_Interval.filter_less itv0 itv).
-      * destruct p.
-        split; constructor;
-          apply Int_Modulus_Interval.zmatch_lub_left; assumption.
-      * split; constructor; assumption.
-    + destruct (Int_Modulus_Interval.zmatch_filter_less _ _ _ _ H0 H CMP)
-        as (i0' & i1' & RE & MATCH0' & MATCH1').
-      rewrite RE.
-      destruct (Int_Modulus_Interval.filter_less itv itv0).
-      * destruct p.
-        split; constructor;
-          apply Int_Modulus_Interval.zmatch_lub_right; assumption.
-
-      * split; constructor; assumption.
-      
+    assert (Int.unsigned i0 <> Int.unsigned i) as NEQ' by lia.
+    destruct (Int_Modulus_Interval.zmatch_filter_not_equal _ _ _ _ H0 H NEQ')
+      as (i0' & i1' & RE & MATCH0' & MATCH1').
+    rewrite RE.
+    split; constructor; assumption.
   - unfold Int.ltu in H2. destruct zlt as [CMP | BAD]. 2: discriminate.
     destruct (Int_Modulus_Interval.zmatch_filter_less _ _ _ _ H H0 CMP)
       as (i0' & i1' & RE & MATCH0' & MATCH1').
