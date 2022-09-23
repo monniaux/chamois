@@ -580,7 +580,7 @@ Definition hrs_sreg_get (hrs: ristate) r: ?? sval :=
        (* DO is_hc <~ is_hash_consed sv;;*) RET sv
    end.
 
-Lemma hrs_sreg_get_spec hrs r:
+Lemma hrs_sreg_get_spec0 hrs r:
   WHEN hrs_sreg_get hrs r ~> hsv THEN
   exists sv, hrs r = Some sv /\
     forall ctx, sval_equiv ctx hsv sv.
@@ -588,13 +588,25 @@ Proof.
   unfold hrs_sreg_get, ris_sreg_get.
   repeat autodestruct; wlp_simplify.
 Qed.
+Global Opaque hrs_sreg_get.
+
+Lemma hrs_sreg_get_spec hrs r:
+  WHEN hrs_sreg_get hrs r ~> hsv THEN
+  forall ctx sis
+  (ROK: ris_ok ctx hrs)
+  (RR: ris_refines ctx hrs sis),
+  exists sv, sis r = Some sv /\ sval_equiv ctx hsv sv.
+Proof.
+  intros hsv H; intros. apply hrs_sreg_get_spec0 in H as [? [H ->]].
+  eapply ris_refines_reg_some in H as [? [? ->]]; eauto.
+Qed.
 
 Lemma hrs_sreg_get_correct hrs r:
   WHEN hrs_sreg_get hrs r ~> hsv THEN forall ctx (sreg: reg -> option sval)
   (ESVEQ: forall r, osval_equiv ctx (hrs r) (sreg r)),
   osval_equiv ctx (Some hsv) (sreg r).
 Proof.
-  intros hsv HSV ? ? <-. apply hrs_sreg_get_spec in HSV as [sv [-> H]]. apply H.
+  intros hsv HSV ? ? <-. apply hrs_sreg_get_spec0 in HSV as [sv [-> H]]. apply H.
 Qed.
 
 Lemma hrs_sreg_get_nofail hrs r:
@@ -603,11 +615,10 @@ Lemma hrs_sreg_get_nofail hrs r:
   (RR: ris_refines ctx hrs sis),
   sis r = None -> False.
 Proof.
-  intros hsv HSV. apply hrs_sreg_get_spec in HSV as [sv [HRS _]].
-  intros ctx sis ? [?].
-  rewrite <- ALIVE_EQ by apply ROK. congruence.
+  intros hsv HSV; intros.
+  apply hrs_sreg_get_spec in HSV; ecase HSV as [sv [HRS _]]; eauto.
+  congruence.
 Qed.
-Global Opaque hrs_sreg_get.
 Hint Resolve hrs_sreg_get_correct: wlp.
 
 (** ** Hash-consed operations on [ireg] *)
@@ -632,7 +643,7 @@ Lemma hrs_ir_get_spec hrs hrs_old ir:
   exists sv, ir_subst_si sis si ir = Some sv /\ sval_equiv ctx s sv.
 Proof.
   unfold hrs_ir_get, ir_subst_si.
-  case force_input; intros s GET ? ? ? ? ?; apply hrs_sreg_get_spec in GET as [sv [RS ->]].
+  case force_input; intros s GET ? ? ? ? ?; eapply hrs_sreg_get_spec0 in GET as [sv [RS ->]].
   - intros _. apply (ris_refines_reg_some ROK_OLD RR_OLD RS).
   - intros [|REG_SUBST]. congruence. eexists; split. reflexivity.
     rewrite <- REG_SUBST, RS. reflexivity.
@@ -648,7 +659,7 @@ Lemma hrs_ir_get_spec1 hrs hrs_old ir:
   sval_equiv ctx s sv.
 Proof.
   unfold hrs_ir_get, ir_subst_si.
-  case force_input; intros s GET ? ? ? ?; apply hrs_sreg_get_spec in GET as [sv' [RS ->]].
+  case force_input; intros s GET ? ? ? ?; apply hrs_sreg_get_spec0 in GET as [sv' [RS ->]].
   - intros ? _ ?. specialize (RR_OLD (regof ir)). rewrite RS, SUBST in RR_OLD. apply RR_OLD.
   - intros ? [|REG_SUBST]. congruence. injection 1 as <-.
     rewrite <- REG_SUBST, RS. reflexivity.

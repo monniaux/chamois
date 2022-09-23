@@ -35,10 +35,25 @@ Fixpoint hlist_sreg_get (hrs: ristate) (l: list reg): ?? list_sval :=
   match l with
   | nil => @hSnil HCF ()
   | r::l =>
-    DO v <~ @hrs_sreg_get HCF hrs r;;
+    DO v   <~ @hrs_sreg_get HCF hrs r;;
     DO lsv <~ hlist_sreg_get hrs l;;
     @hScons HCF v lsv
   end.
+
+Lemma hlist_sreg_get_spec hrs l:
+  WHEN hlist_sreg_get hrs l ~> lsv THEN
+  forall ctx sis
+  (ROK: ris_ok ctx hrs)
+  (RR: ris_refines ctx hrs sis),
+  exists lsv', lmap_sv sis l = Some lsv' /\ list_sval_equiv ctx lsv lsv'.
+Proof.
+  induction l; simpl; [wlp_simplify|wlp_seq].
+  intros v GET lsv' GETL lsv CONS; intros.
+  eapply hScons_correct in CONS as ->; try reflexivity; simpl.
+  eapply hrs_sreg_get_spec in GET as [? [-> ->]]; eauto.
+  eapply IHl in GETL as [? [-> ->]]; eauto.
+Qed.
+Global Opaque hlist_sreg_get. 
 
 Lemma hlist_sreg_get_nofail hrs l:
   WHEN hlist_sreg_get hrs l ~> lsv THEN forall ctx sis
@@ -46,26 +61,18 @@ Lemma hlist_sreg_get_nofail hrs l:
   (RR: ris_refines ctx hrs sis)
   (LMAP: lmap_sv sis l = None), False.
 Proof.
-  induction l; wlp_simplify.
-  - inv LMAP.
-  - generalize LMAP; clear LMAP.
-    repeat autodestruct; intros; eauto.
-    exploit hrs_sreg_get_nofail; eauto.
+  intros ? H; intros. eapply hlist_sreg_get_spec in H as [? [?]]; eauto. congruence.
 Qed.
 
 Lemma hlist_sreg_get_correct hrs l:
-  WHEN hlist_sreg_get hrs l ~> lsv THEN forall ctx (sreg: reg -> option sval) lsv'
-  (ESVEQ: forall r, osval_equiv ctx (hrs r) (sreg r))
-  (LMAP: lmap_sv sreg l = Some lsv'),
+  WHEN hlist_sreg_get hrs l ~> lsv THEN forall ctx sis lsv'
+  (ROK: ris_ok ctx hrs)
+  (RR: ris_refines ctx hrs sis)
+  (LMAP: lmap_sv sis l = Some lsv'),
   list_sval_equiv ctx lsv lsv'.
 Proof.
-  unfold hlist_sreg_get; induction l; wlp_simplify.
-  - inv LMAP; auto.
-  - generalize LMAP; clear LMAP.
-    repeat autodestruct; intros. inv LMAP; simpl.
-    erewrite H1; eauto. erewrite H, EQ0; eauto.
+  intros ? H; intros. eapply hlist_sreg_get_spec in H as [? [?]]; eauto. congruence.
 Qed.
-Global Opaque hlist_sreg_get. 
 Local Hint Resolve hlist_sreg_get_correct: wlp.
 
 (** ** Normalization and rewritings *)
@@ -81,16 +88,34 @@ Definition cbranch_expanse (prev: ristate) (cond: condition)
       RET (cond, vargs)
   end.
 
+Lemma cbranch_expanse_spec hrs c l:
+  WHEN cbranch_expanse hrs c l ~> r THEN
+  forall ctx sis
+  (ROK: ris_ok ctx hrs)
+  (RR: ris_refines ctx hrs sis),
+  exists lsv, lmap_sv sis l = Some lsv /\
+    eval_scondition ctx (fst r) (snd r) = eval_scondition ctx c lsv.
+Proof.
+  unfold cbranch_expanse.
+  case rewrite_cbranches as [(cond', vargs)|] eqn:REW; wlp_seq.
+  - intros vargs' PJ; intros; apply fsval_list_proj_correct in PJ.
+    case lmap_sv as [lsv|] eqn:LSV.
+    + exists lsv; split. reflexivity. simpl.
+      eapply rewrite_cbranches_correct in REW as <-; eauto.
+      unfold eval_scondition. rewrite PJ. reflexivity.
+    + exfalso. eapply rewrite_cbranches_nofail in REW; eauto.
+  - intros vargs GETL; intros; eapply hlist_sreg_get_spec in GETL as [lsv [? EVAL]]; eauto.
+    exists lsv; simpl; unfold eval_scondition; rewrite EVAL; auto.
+Qed.
+Global Opaque cbranch_expanse.
+
 Lemma cbranch_expanse_lmap_nofail hrs c l:
   WHEN cbranch_expanse hrs c l ~> r THEN forall ctx sis
   (ROK: ris_ok ctx hrs)
   (RR: ris_refines ctx hrs sis),
   lmap_sv sis l = None -> False.
 Proof.
-  unfold cbranch_expanse.
-  destruct (rewrite_cbranches _ _ _ _) eqn: TARGET;
-  wlp_simplify; [| wlp_exploit hlist_sreg_get_nofail ].
-  destruct p; eapply rewrite_cbranches_nofail; eauto.
+  intros ? H; intros. eapply cbranch_expanse_spec in H as [?[?]]; eauto. congruence.
 Qed.
   
 Lemma cbranch_expanse_correct hrs c1 l1:
@@ -101,16 +126,9 @@ Lemma cbranch_expanse_correct hrs c1 l1:
   eval_scondition ctx (fst r) (snd r) =
   eval_scondition ctx c1 l3.
 Proof.
-  unfold cbranch_expanse.
-  destruct (rewrite_cbranches _ _ _ _) eqn: TARGET;
-  wlp_simplify; unfold eval_scondition; inversion RR.
-  - destruct p as [c2 l2]; simpl.
-    rewrite <- H; simpl.
-    exploit rewrite_cbranches_correct; eauto.
-  - erewrite H with (sreg:=sis); eauto.
+  intros ? H; intros. eapply cbranch_expanse_spec in H as [?[?]]; eauto. congruence.
 Qed.
 Local Hint Resolve cbranch_expanse_correct: wlp.
-Global Opaque cbranch_expanse.
 
 (** ** Assignment of memory *)
 
@@ -135,22 +153,43 @@ Proof.
 Qed.
 Global Opaque hrewrite_store.
 
+
 Definition hrexec_store chunk addr args src hrs: ?? ristate :=
   DO hargs <~ hlist_sreg_get hrs args;;
   DO hsrc <~ @hrs_sreg_get HCF hrs src;;
   DO hm <~ hrewrite_store hrs chunk addr hargs hsrc;;
   RET (rset_smem hm hrs).
 
+Lemma hrexec_store_spec chunk addr args src hrs:
+  WHEN hrexec_store chunk addr args src hrs ~> hrs' THEN
+  forall ctx sis
+  (ROK: ris_ok ctx hrs)
+  (RR: ris_refines ctx hrs sis),
+  exists sis',
+    sexec_store chunk addr args src sis = Some sis' /\
+    ris_refines ctx hrs' sis'.
+Proof.
+  unfold hrexec_store, sexec_store.
+  wlp_seq; intros hargs GARGS hsrc GSRC hm REW; intros.
+    eapply hlist_sreg_get_spec    in GARGS as [sargs [-> EQA]]; eauto.
+    eapply hrs_sreg_get_spec      in GSRC  as [ssrc  [-> EQS]]; eauto.
+    eapply hrewrite_store_correct in REW.
+  eexists; split. reflexivity.
+  apply rset_mem_correct; auto.
+  - rewrite REW. simpl; intros ->. repeat autodestruct.
+  - rewrite REW. simpl. erewrite MEM_EQ, EQA, EQS; eauto.
+Qed.
+
 Lemma hrexec_store_preserv_rinit chunk addr args src hrs b:
   WHEN hrexec_store chunk addr args src hrs ~> hrs' THEN
-  ris_input_init hrs = b ->
+  ris_input_init hrs  = b ->
   ris_input_init hrs' = b.
 Proof.
   wlp_simplify.
 Qed.
 
 Lemma hrexec_store_nofail chunk addr args src hrs:
-  WHEN hrexec_store chunk addr args src hrs ~> hrs' THEN forall ctx sis
+  WHEN hrexec_store chunk addr args src hrs ~> _ THEN forall ctx sis
   (ROK: ris_ok ctx hrs)
   (RR: ris_refines ctx hrs sis),
   sis src = None -> False.
@@ -159,14 +198,14 @@ Proof.
 Qed.
 
 Lemma hrexec_store_lmap_nofail chunk addr args src hrs:
-  WHEN hrexec_store chunk addr args src hrs ~> hrs' THEN forall ctx sis
+  WHEN hrexec_store chunk addr args src hrs ~> _ THEN forall ctx sis
   (ROK: ris_ok ctx hrs)
   (RR: ris_refines ctx hrs sis),
   lmap_sv sis args = None -> False.
 Proof.
   wlp_simplify. wlp_exploit hlist_sreg_get_nofail.
 Qed.
-
+  
 Lemma hrexec_store_correct chunk addr args src hrs:
   WHEN hrexec_store chunk addr args src hrs ~> hrs' THEN forall ctx sis sis'
   (SEXEC: sexec_store chunk addr args src sis = Some sis')
@@ -182,7 +221,7 @@ Proof.
   - intros X; inversion RR.
     erewrite H1; eauto. simpl. erewrite H0 with (sreg:=sis), EQ; eauto.
     rewrite MEM_EQ.
-    erewrite H. 4:exact X. 3:eauto. 2:eauto. reflexivity.
+    erewrite H. all:eauto.
 Qed.
 Local Hint Resolve hrexec_store_correct: wlp.
 
@@ -382,7 +421,7 @@ Proof.
        rewrite <- SREG; eauto.
   all: simplify_option; intros SREG; repeat econstructor;
        try (eapply H with (sreg:=sis); eauto; autodestruct);
-       try (erewrite H0 with (sreg:=sis); eauto).
+       try (erewrite H0; eauto).
 Qed.
 
 (** ** Symbolic execution of the whole block *)
