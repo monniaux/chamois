@@ -1,6 +1,7 @@
 Require Import Coqlib Compopts.
 Require Import AST Integers Floats Values Memory Globalenvs.
 Require Import Op RTL ZIntervalDomain.
+Require ValueDomain.
 
 Definition filter_static_condition (cond: condition) (vl: list ival): list ival :=
   match cond, vl with
@@ -29,6 +30,24 @@ Definition filter_static_condition (cond: condition) (vl: list ival): list ival 
       let v' := filter_cmplu cmp v1 (longconst imm) in
       (fst v') :: nil
   | _, _ => vl
+  end.
+
+Definition eval_static_condition 
+ (cond: condition) (vl: list ival): ValueDomain.abool :=
+  match cond, vl with
+  | (Ccomp cmp), v1 :: v2 :: nil => ValueDomain.Btop
+  | (Ccompimm cmp imm), v1 :: nil => ValueDomain.Btop
+  | (Ccompu cmp), v1 :: v2 :: nil =>
+      cmpu_bool cmp v1 v2
+  | (Ccompuimm cmp imm), v1 :: nil =>
+      cmpu_bool cmp v1 (intconst imm)
+  | (Ccompl cmp), v1 :: v2 :: nil => ValueDomain.Btop
+  | (Ccomplimm cmp imm), v1 :: nil => ValueDomain.Btop
+  | (Ccomplu cmp), v1 :: v2 :: nil =>
+      cmplu_bool cmp v1 v2
+  | (Ccompluimm cmp imm), v1 :: nil =>
+      cmplu_bool cmp v1 (longconst imm)
+  | _, _ => ValueDomain.Btop
   end.
 
 Definition eval_static_operation (op: operation) (vl: list ival): ival :=
@@ -274,4 +293,18 @@ Theorem eval_static_operation_sound:
 Proof.
   unfold eval_operation, eval_static_operation; intros;
     destruct op; InvHyps; eauto with ival.
+Qed.
+
+Theorem eval_static_condition_sound:
+  forall cond vargs m aargs,
+  list_forall2 vmatch vargs aargs ->
+  ValueDomain.cmatch (eval_condition cond vargs m) (eval_static_condition cond aargs).
+Proof.
+  intros until aargs; intros VM. inv VM.
+  destruct cond; cbn; try constructor.
+  inv H0.
+  { destruct cond; cbn; auto with ival. }
+  inv H2.
+  { destruct cond; cbn; auto with ival. }
+  destruct cond; cbn; constructor.
 Qed.

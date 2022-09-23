@@ -814,6 +814,18 @@ Program Definition filter_less (i0 i1 : t) : option (t*t) :=
   else None.
 Solve Obligations with (destruct i0, i1, mod_itv0, mod_itv1; cbn in *; lia).
 
+Definition filter_greater (i0 i1 : t) :=
+  match filter_less i1 i0 with
+  | Some(i1', i0') => (Some(i0', i1'))
+  | None => None
+  end.
+
+Definition filter_greater_equal (i0 i1 : t) :=
+  match filter_less_equal i1 i0 with
+  | Some(i1', i0') => (Some(i0', i1'))
+  | None => None
+  end.
+  
 Lemma zmatch_filter_less :
   forall (x y : Z.t) (a b : t)
          (AMATCH : zmatch x a) (BMATCH : zmatch y b)
@@ -828,7 +840,33 @@ Proof.
   eexists. eexists. split. reflexivity. cbn.
   split; lia.
 Qed.
-
+  
+Lemma zmatch_filter_greater :
+  forall (x y : Z.t) (a b : t)
+         (AMATCH : zmatch x a) (BMATCH : zmatch y b)
+         (CMP : x > y),
+    exists a', exists b',
+      filter_greater a b = Some(a', b') /\ zmatch x a' /\ zmatch y b'.
+Proof.
+  unfold filter_greater. intros.
+  assert (y < x) as ORDER by lia.
+  destruct (zmatch_filter_less y x b a BMATCH AMATCH ORDER) as (b' & a' & RE & MATCHB' & MATCHA' ).
+  exists a'. exists b'. rewrite RE. auto.
+Qed.
+  
+Lemma zmatch_filter_greater_equal :
+  forall (x y : Z.t) (a b : t)
+         (AMATCH : zmatch x a) (BMATCH : zmatch y b)
+         (CMP : x >= y),
+    exists a', exists b',
+      filter_greater_equal a b = Some(a', b') /\ zmatch x a' /\ zmatch y b'.
+Proof.
+  unfold filter_greater_equal. intros.
+  assert (y <= x) as ORDER by lia.
+  destruct (zmatch_filter_less_equal y x b a BMATCH AMATCH ORDER) as (b' & a' & RE & MATCHB' & MATCHA' ).
+  exists a'. exists b'. rewrite RE. auto.
+Qed.
+      
 Definition filter_not_equal i0 i1 :=  
   match (filter_less i0 i1),
         (filter_less i1 i0) with
@@ -859,6 +897,24 @@ Proof.
   destruct (filter_less a b) as [[a''  b'']| ].
   { eexists. eexists. eauto using zmatch_lub_right. }
   eexists. eexists. eauto.
+Qed.
+
+Definition filter_equal i0 i1 :=
+  match glb_nb i0 i1 with
+  | Some x => Some(x, x)
+  | None => None
+  end.
+
+Lemma zmatch_filter_equal :
+  forall (x y : Z.t) (a b : t)
+         (AMATCH : zmatch x a) (BMATCH : zmatch y b)
+         (CMP : x = y),
+    exists a', exists b',
+      filter_equal a b = Some(a', b') /\ zmatch x a' /\ zmatch y b'.
+Proof.
+  intros. unfold filter_equal. subst y.
+  destruct (zmatch_glb_nb x a b AMATCH BMATCH) as (c & RE & MATCH).
+  exists c. exists c. rewrite RE. auto.
 Qed.
 
 Section FILTER_TO_ABOOL.
@@ -1368,6 +1424,85 @@ Proof.
     rewrite RE. split; constructor; assumption.
 Qed.
 
+Definition cmpu_bool (cmp : comparison)
+           (a0 a1 : ival) : ValueDomain.abool :=
+  match a0, a1 with
+  | (Iint i0), (Iint i1) =>
+      match cmp with
+      | Cle =>
+          Int_Modulus_Interval.filter_to_eval
+            Int_Modulus_Interval.filter_less_equal
+            Int_Modulus_Interval.filter_greater i0 i1
+      | Cge =>
+          Int_Modulus_Interval.filter_to_eval
+            Int_Modulus_Interval.filter_greater_equal
+            Int_Modulus_Interval.filter_less i0 i1
+      | Clt =>
+          Int_Modulus_Interval.filter_to_eval
+            Int_Modulus_Interval.filter_less
+            Int_Modulus_Interval.filter_greater_equal i0 i1
+      | Cgt =>
+          Int_Modulus_Interval.filter_to_eval
+            Int_Modulus_Interval.filter_greater
+            Int_Modulus_Interval.filter_less_equal i0 i1
+      | Ceq =>
+          Int_Modulus_Interval.filter_to_eval
+            Int_Modulus_Interval.filter_equal
+            Int_Modulus_Interval.filter_not_equal i0 i1
+      | Cne =>
+          Int_Modulus_Interval.filter_to_eval
+            Int_Modulus_Interval.filter_not_equal 
+            Int_Modulus_Interval.filter_equal
+            i0 i1
+      end
+  | _, _ => ValueDomain.Btop
+  end.
+
+Lemma cmpu_bool_sound:
+  forall valid c v w x y, vmatch v x -> vmatch w y ->
+    ValueDomain.cmatch (Val.cmpu_bool valid c v w) (cmpu_bool c x y).
+Proof.
+  intros. unfold Val.cmpu_bool, cmpu_bool.
+  inv H; try constructor; inv H0; try constructor.
+  destruct c; cbn.
+  - change (Int.eq i i0) with ((fun x y => if zeq x y then true else false) (Int.unsigned i) (Int.unsigned i0)).
+    apply Int_Modulus_Interval.filter_to_eval_sound; trivial.
+    + intros. apply Int_Modulus_Interval.zmatch_filter_equal; auto.
+      destruct zeq; congruence.
+    + intros. apply Int_Modulus_Interval.zmatch_filter_not_equal; auto.
+      destruct zeq; congruence.
+ - change (negb (Int.eq i i0)) with ((fun x y => negb (if zeq x y then true else false)) (Int.unsigned i) (Int.unsigned i0)).
+   apply Int_Modulus_Interval.filter_to_eval_sound; trivial.
+    + intros. apply Int_Modulus_Interval.zmatch_filter_not_equal; auto.
+      destruct zeq; cbn in CMP; congruence.
+    + intros. apply Int_Modulus_Interval.zmatch_filter_equal; auto.
+      destruct zeq; cbn in CMP; congruence.
+ - change (Int.ltu i i0) with ((fun x y => if zlt x y then true else false) (Int.unsigned i) (Int.unsigned i0)).
+    apply Int_Modulus_Interval.filter_to_eval_sound; trivial.
+    + intros. apply Int_Modulus_Interval.zmatch_filter_less; auto.
+      destruct zlt; congruence.
+    + intros. apply Int_Modulus_Interval.zmatch_filter_greater_equal; auto.
+      destruct zlt; lia. 
+ - change (negb (Int.ltu i0 i)) with ((fun x y => negb (if zlt y x then true else false)) (Int.unsigned i) (Int.unsigned i0)).
+    apply Int_Modulus_Interval.filter_to_eval_sound; trivial.
+   + intros. apply Int_Modulus_Interval.zmatch_filter_less_equal; auto.
+     destruct zlt; lia.
+   + intros. apply Int_Modulus_Interval.zmatch_filter_greater; auto.
+     destruct zlt; lia.
+ - change (Int.ltu i0 i) with ((fun x y => (if zlt y x then true else false)) (Int.unsigned i) (Int.unsigned i0)).
+    apply Int_Modulus_Interval.filter_to_eval_sound; trivial.
+   + intros. apply Int_Modulus_Interval.zmatch_filter_greater; auto.
+     destruct zlt; lia.
+   + intros. apply Int_Modulus_Interval.zmatch_filter_less_equal; auto.
+     destruct zlt; lia.
+ - change (negb (Int.ltu i i0)) with ((fun x y => negb (if zlt x y then true else false)) (Int.unsigned i) (Int.unsigned i0)).
+    apply Int_Modulus_Interval.filter_to_eval_sound; trivial.
+   + intros. apply Int_Modulus_Interval.zmatch_filter_greater_equal; auto.
+     destruct zlt; lia.
+   + intros. apply Int_Modulus_Interval.zmatch_filter_less; auto.
+     destruct zlt; lia.
+Qed.
+   
 Definition filter_cmplu (cmp : comparison)
            (a0 a1 : ival) : ival*ival :=
   match a0, a1 with
@@ -1470,6 +1605,85 @@ Proof.
     destruct (Int64_Modulus_Interval.zmatch_filter_less_equal _ _ _ _ H0 H CMP')
       as (l0' & l1' & RE & MATCH0' & MATCH1').
     rewrite RE. split; constructor; assumption.
+Qed.
+
+Definition cmplu_bool (cmp : comparison)
+           (a0 a1 : ival) : ValueDomain.abool :=
+  match a0, a1 with
+  | (Ilong i0), (Ilong i1) =>
+      match cmp with
+      | Cle =>
+          Int64_Modulus_Interval.filter_to_eval
+            Int64_Modulus_Interval.filter_less_equal
+            Int64_Modulus_Interval.filter_greater i0 i1
+      | Cge =>
+          Int64_Modulus_Interval.filter_to_eval
+            Int64_Modulus_Interval.filter_greater_equal
+            Int64_Modulus_Interval.filter_less i0 i1
+      | Clt =>
+          Int64_Modulus_Interval.filter_to_eval
+            Int64_Modulus_Interval.filter_less
+            Int64_Modulus_Interval.filter_greater_equal i0 i1
+      | Cgt =>
+          Int64_Modulus_Interval.filter_to_eval
+            Int64_Modulus_Interval.filter_greater
+            Int64_Modulus_Interval.filter_less_equal i0 i1
+      | Ceq =>
+          Int64_Modulus_Interval.filter_to_eval
+            Int64_Modulus_Interval.filter_equal
+            Int64_Modulus_Interval.filter_not_equal i0 i1
+      | Cne =>
+          Int64_Modulus_Interval.filter_to_eval
+            Int64_Modulus_Interval.filter_not_equal 
+            Int64_Modulus_Interval.filter_equal
+            i0 i1
+      end
+  | _, _ => ValueDomain.Btop
+  end.
+
+Lemma cmplu_bool_sound:
+  forall valid c v w x y, vmatch v x -> vmatch w y ->
+    ValueDomain.cmatch (Val.cmplu_bool valid c v w) (cmplu_bool c x y).
+Proof.
+  intros. unfold Val.cmplu_bool, cmplu_bool.
+  inv H; try constructor; inv H0; try constructor.
+  destruct c; cbn.
+  - change (Int64.eq l l0) with ((fun x y => if zeq x y then true else false) (Int64.unsigned l) (Int64.unsigned l0)).
+    apply Int64_Modulus_Interval.filter_to_eval_sound; trivial.
+    + intros. apply Int64_Modulus_Interval.zmatch_filter_equal; auto.
+      destruct zeq; congruence.
+    + intros. apply Int64_Modulus_Interval.zmatch_filter_not_equal; auto.
+      destruct zeq; congruence.
+ - change (negb (Int64.eq l l0)) with ((fun x y => negb (if zeq x y then true else false)) (Int64.unsigned l) (Int64.unsigned l0)).
+   apply Int64_Modulus_Interval.filter_to_eval_sound; trivial.
+    + intros. apply Int64_Modulus_Interval.zmatch_filter_not_equal; auto.
+      destruct zeq; cbn in CMP; congruence.
+    + intros. apply Int64_Modulus_Interval.zmatch_filter_equal; auto.
+      destruct zeq; cbn in CMP; congruence.
+ - change (Int64.ltu l l0) with ((fun x y => if zlt x y then true else false) (Int64.unsigned l) (Int64.unsigned l0)).
+    apply Int64_Modulus_Interval.filter_to_eval_sound; trivial.
+    + intros. apply Int64_Modulus_Interval.zmatch_filter_less; auto.
+      destruct zlt; congruence.
+    + intros. apply Int64_Modulus_Interval.zmatch_filter_greater_equal; auto.
+      destruct zlt; lia. 
+ - change (negb (Int64.ltu l0 l)) with ((fun x y => negb (if zlt y x then true else false)) (Int64.unsigned l) (Int64.unsigned l0)).
+    apply Int64_Modulus_Interval.filter_to_eval_sound; trivial.
+   + intros. apply Int64_Modulus_Interval.zmatch_filter_less_equal; auto.
+     destruct zlt; lia.
+   + intros. apply Int64_Modulus_Interval.zmatch_filter_greater; auto.
+     destruct zlt; lia.
+ - change (Int64.ltu l0 l) with ((fun x y => (if zlt y x then true else false)) (Int64.unsigned l) (Int64.unsigned l0)).
+    apply Int64_Modulus_Interval.filter_to_eval_sound; trivial.
+   + intros. apply Int64_Modulus_Interval.zmatch_filter_greater; auto.
+     destruct zlt; lia.
+   + intros. apply Int64_Modulus_Interval.zmatch_filter_less_equal; auto.
+     destruct zlt; lia.
+ - change (negb (Int64.ltu l l0)) with ((fun x y => negb (if zlt x y then true else false)) (Int64.unsigned l) (Int64.unsigned l0)).
+    apply Int64_Modulus_Interval.filter_to_eval_sound; trivial.
+   + intros. apply Int64_Modulus_Interval.zmatch_filter_greater_equal; auto.
+     destruct zlt; lia.
+   + intros. apply Int64_Modulus_Interval.zmatch_filter_less; auto.
+     destruct zlt; lia.
 Qed.
 
 Definition filter_cmp (cmp : comparison)
@@ -1790,4 +2004,5 @@ Qed.
 
 Module Interval_Analysis := ADD_BOTTOM(AE).
 
-Global Hint Resolve vmatch_glb zmatch_intconst zmatch_longconst intconst_sound longconst_sound any_int_sound any_long_sound add_sound sub_sound mul_sound addl_sound subl_sound mull_sound neg_sound negl_sound : ival.
+Global Hint Resolve vmatch_glb zmatch_intconst zmatch_longconst intconst_sound longconst_sound any_int_sound any_long_sound add_sound sub_sound mul_sound addl_sound subl_sound mull_sound neg_sound negl_sound cmpu_bool_sound cmplu_bool_sound : ival.
+Global Hint Constructors ValueDomain.cmatch : ival.
