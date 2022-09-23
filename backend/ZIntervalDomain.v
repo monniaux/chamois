@@ -795,6 +795,38 @@ Proof.
   eexists. eexists. split. reflexivity. cbn.
   split; lia.
 Qed.
+
+Definition filter_not_equal i0 i1 :=  
+  match (filter_less i0 i1),
+        (filter_less i1 i0) with
+  | Some(i0', i1'), None => Some(i0', i1')
+  | None, Some(i1', i0') => Some(i0', i1')
+  | Some(i0', i1'), Some(i1'', i0'') => Some ((lub i0' i0''), (lub i1' i1''))
+  | None, None => None
+  end.
+
+Lemma zmatch_filter_not_equal :
+  forall (x y : Z.t) (a b : t)
+         (AMATCH : zmatch x a) (BMATCH : zmatch y b)
+         (CMP : x <> y),
+    exists a', exists b',
+      filter_not_equal a b = Some(a', b') /\ zmatch x a' /\ zmatch y b'.
+Proof.
+  intros. unfold filter_not_equal.
+  assert (x < y \/ y < x) as INEQ by lia.
+  destruct INEQ as [LT | GT].
+  { destruct (zmatch_filter_less x y a b AMATCH BMATCH LT) as (a' & b' & RE & AMATCH' & BMATCH').
+    rewrite RE.
+    destruct (filter_less b a) as [[b''  a'']| ].
+    { eexists. eexists. eauto using zmatch_lub_left. }
+    eexists. eexists. eauto.
+  }
+  destruct (zmatch_filter_less y x b a BMATCH AMATCH GT) as (b' & a' & RE & BMATCH' & AMATCH').
+  rewrite RE.
+  destruct (filter_less a b) as [[a''  b'']| ].
+  { eexists. eexists. eauto using zmatch_lub_right. }
+  eexists. eexists. eauto.
+Qed.
 End Modulus_Interval.
 
 Module Modulus_Interval_Bot(Int_Type : MODULUS_TYPE) <: SEMILATTICE.
