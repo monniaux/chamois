@@ -57,7 +57,7 @@ Proof.
   - apply proj2_sig.
   - discriminate. 
 Qed.
-Hint Resolve is_present_correct: wlp.
+Global Hint Resolve is_present_correct: wlp.
 Global Opaque is_present.
 
 Definition msg_assert_incl: pstring := "Sets.assert_incl".
@@ -80,7 +80,7 @@ Lemma assert_incl_correct A (hp: hash_params A) l mod (d:t mod):
 Proof.
   induction l; wlp_simplify; subst; eauto.
 Qed.
-Hint Resolve assert_incl_correct: wlp.
+Global Hint Resolve assert_incl_correct: wlp.
 Global Opaque assert_incl.
 
 Definition assert_list_incl {A} (hp: hash_params A) (l1 l2: list A): ?? unit :=
@@ -95,7 +95,7 @@ Proof.
   wlp_simplify.
 Qed.
 Global Opaque assert_list_incl.
-Hint Resolve assert_list_incl_correct: wlp.
+Global Hint Resolve assert_list_incl_correct: wlp.
 
 End Sets.
 
@@ -139,7 +139,7 @@ Proof.
   wlp_simplify.
 Qed.
 Global Opaque hCons.
-Hint Resolve hCons_correct: wlp.
+Global Hint Resolve hCons_correct: wlp.
 
 
 
@@ -173,7 +173,7 @@ Proof.
   + intros; congruence.
 Qed.
 Global Opaque hConsV.
-Hint Resolve hConsV_correct: wlp.
+Global Hint Resolve hConsV_correct: wlp.
 
 Definition hC_known {A} (hco:hashConsing (hashV A)) (unknownHash_msg: hashinfo (hashV A) -> ?? pstring) (x:hashinfo (hashV A)): ?? hashV A :=
   DO clock <~ hco.(next_hid)();;
@@ -195,6 +195,42 @@ Proof.
   unfold wlp in * |- ; eauto.
 Qed.
 Global Opaque hC_known.
-Hint Resolve hC_known_correct: wlp.
+Global Hint Resolve hC_known_correct: wlp.
 
 End HConsing.
+
+
+
+Import Datatypes.
+
+
+(** Pure Comparison for Hash-Consed Values *)
+Module PureComparisons.
+
+Axiom hash_code_cmp: hashcode -> hashcode -> comparison.
+Extract Constant hash_code_cmp => "(fun x y -> if x < y then Datatypes.Lt else if x = y then Datatypes.Eq else Datatypes.Gt)".
+
+Axiom very_fast_eq: forall {A}, A -> A -> bool.
+Extract Constant very_fast_eq => "(fun x y -> x==y || assert false)".
+
+Axiom very_fast_eq_axiom: forall {A} (x y: A), very_fast_eq x y = true -> x=y.
+
+Definition fast_cmp {A} (h: A -> hashcode) (x y: A): comparison 
+ := match hash_code_cmp (h x) (h y) with
+    | Eq => if very_fast_eq x y then Eq else Gt
+    | r => r
+    end.
+
+Lemma fast_cmp_Eq_correct A (h: A -> hashcode) (x y: A):
+  fast_cmp h x y = Eq -> x=y.
+Proof.
+  unfold fast_cmp.
+  destruct (hash_code_cmp _ _); try congruence.
+  destruct (very_fast_eq _ _) eqn: X; try congruence.
+  intros; apply very_fast_eq_axiom. auto.
+Qed.
+
+End PureComparisons.
+
+ 
+
