@@ -2,6 +2,7 @@ Require Import Coqlib Values Zbits Integers Lattice.
 Require Import RTL Registers Maps.
 Require Eqdep_dec.
 Require Import Program.
+Require ValueDomain.
 
 Unset Transparent Obligations.
 
@@ -859,6 +860,45 @@ Proof.
   { eexists. eexists. eauto using zmatch_lub_right. }
   eexists. eexists. eauto.
 Qed.
+
+Section FILTER_TO_ABOOL.
+Variable pred: Z.t -> Z.t -> bool.  
+Variable filter : t -> t -> option (t*t).
+Hypothesis zmatch_filter :
+  forall (x y : Z.t) (a b : t)
+         (AMATCH : zmatch x a) (BMATCH : zmatch y b)
+         (CMP : pred x y = true),
+    exists a', exists b',
+      filter a b = Some(a', b') /\ zmatch x a' /\ zmatch y b'.
+Variable filter_not : t -> t -> option (t*t).
+Hypothesis zmatch_filter_not :
+  forall (x y : Z.t) (a b : t)
+         (AMATCH : zmatch x a) (BMATCH : zmatch y b)
+         (CMP : pred x y = false),
+    exists a', exists b',
+      filter_not a b = Some(a', b') /\ zmatch x a' /\ zmatch y b'.
+Definition filter_to_eval (a b : t) : ValueDomain.abool :=
+  match (filter a b), (filter_not a b) with
+  | (Some _), (Some _) => ValueDomain.Btop
+  | (Some _), None => ValueDomain.Just true
+  | None, (Some _) => ValueDomain.Just false
+  | None, None => ValueDomain.Bnone
+  end.
+
+Lemma filter_to_eval_sound:
+  forall (x y : Z.t) (a b : t) (AMATCH: zmatch x a) (BMATCH: zmatch y b),
+    ValueDomain.cmatch (Some (pred x y)) (filter_to_eval a b).
+Proof.
+  intros. unfold filter_to_eval.
+  destruct (pred x y) eqn:PRED.
+  - pose proof (zmatch_filter x y a b AMATCH BMATCH PRED) as (a' & b' & RE & MATCHA' & MATCHB').
+    rewrite RE.
+    destruct filter_not; constructor.
+  - pose proof (zmatch_filter_not x y a b AMATCH BMATCH PRED) as (a' & b' & RE & MATCHA' & MATCHB').
+    rewrite RE.
+    destruct filter; constructor.
+Qed.
+End FILTER_TO_ABOOL.
 End Modulus_Interval.
 
 Module Modulus_Interval_Bot(Int_Type : MODULUS_TYPE) <: SEMILATTICE.
@@ -1327,7 +1367,7 @@ Proof.
       as (i0' & i1' & RE & MATCH0' & MATCH1').
     rewrite RE. split; constructor; assumption.
 Qed.
-  
+
 Definition filter_cmplu (cmp : comparison)
            (a0 a1 : ival) : ival*ival :=
   match a0, a1 with
