@@ -94,6 +94,12 @@ Proof.
   reflexivity.
 Qed.
 
+Lemma is_empty_correct :
+  forall x, is_empty x = true <-> x = empty.
+Proof.
+  destruct x; unfold empty; cbn; intuition congruence.
+Qed.
+
 Definition pset_eq :
   forall s s': pset, { s=s' } + { s <> s' }.
 Proof.
@@ -996,6 +1002,10 @@ Module Type POSITIVE_SET.
 Parameter t : Type.
 Parameter empty : t.
 
+Parameter is_empty : t -> bool.
+Axiom is_empty_correct :
+  forall x, is_empty x = true <-> x = empty.
+
 Parameter contains: t -> positive -> bool.
 
 Axiom gempty :
@@ -1120,6 +1130,8 @@ Record pset : Type := mkpset
 Definition t := pset.
 
 Program Definition empty : t := mkpset PSet_internals.empty _.
+
+Definition is_empty (s : t) := PSet_internals.is_empty (pset_x s).
 
 Definition contains (s : t) (i : positive) :=
   PSet_internals.contains (pset_x s) i.
@@ -1311,7 +1323,6 @@ Qed.
 
 Definition elements (m : t) := PSet_internals.elements (pset_x m).
 
-
 Theorem elements_correct:
   forall (m: pset) (i: positive),
     contains m i = true -> In i (elements m).
@@ -1406,6 +1417,16 @@ Proof.
   simpl.
   intros.
   apply PSet_internals.gfilter.
+Qed.
+
+Lemma is_empty_correct :
+  forall x, is_empty x = true <-> x = empty.
+Proof.
+  unfold is_empty, empty. destruct x. cbn.
+  rewrite PSet_internals.is_empty_correct.
+  split; intro EQ.
+  { subst. f_equal. apply PSet_internals.wf_irrelevant. }
+  congruence.
 Qed.
 End PSet.
 
