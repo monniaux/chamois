@@ -570,8 +570,8 @@ Lemma hrs_sreg_get_correct hrs r:
   osval_equiv ctx (Some hsv) (sreg r).
 Proof.
   unfold ris_sreg_get; wlp_simplify; specialize ESVEQ with r;
-  rewrite H in ESVEQ; try_simplify_someHyps;
-  rewrite H0 in ESVEQ; rewrite <- ESVEQ; simpl; auto.
+  rewrite H in ESVEQ; try_simplify_someHyps.
+  rewrite <- ESVEQ; simpl; auto.
 Qed.
 
 Lemma hrs_sreg_get_nofail hrs r:

@@ -56,6 +56,7 @@ let option_fprepass_sched = ref "regpres"
 let option_fprepass_alias_rel = ref false
 let option_fprepass_alias_abs = ref false
 let option_fprepass_alias_trivial = ref false
+let option_fprepass_print_makespan = ref false
 
 let option_fpostpass = ref true
 let option_fpostpass_sched = ref "list"

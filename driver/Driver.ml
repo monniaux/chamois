@@ -217,6 +217,7 @@ Processing options:
                    (<optim>=list: list scheduling, <optim>=revlist: reverse list scheduling, <optim>=regpres: list scheduling aware of register pressure, <optim>=regpres_bis: variant of regpres, <optim>=zigzag: zigzag scheduling, <optim>=ilp: ILP, <optim>=greedy: just packing bundles)
   -fprepass-alias-rel   Use alias analysis for relative addressing during prepass scheduling [OFF; currently needs disabling of checks, see DISABLING in scheduling/BTL_SEimpl_check.v]
  -fprepass-alias-abs   Use alias analysis for abstract absolute classes of addresses during prepass scheduling [OFF; currently needs disabling of checks, see DISABLING in scheduling/BTL_SEimpl_check.v]
+ -fprepass-print-makespan Print makespan information during prepass scheduling
   -regpres-threshold n   With `-fprepass= regpres`, set threshold value for number of free registers before trying to decrease register pressure
   -fregpres-wait-window  When register pressure is high, use a 5-cycle waiting window instead of scheduling short paths first (default no)
   -fpostpass     Perform postpass scheduling on aarch64 and kvx [on] 
@@ -462,6 +463,7 @@ let cmdline_actions =
   @ f_opt "prepass-alias-rel" option_fprepass_alias_rel
   @ f_opt "prepass-alias-abs" option_fprepass_alias_abs
   @ f_opt "prepass-alias-trivial" option_fprepass_alias_trivial
+  @ f_opt "prepass-print-makespan" option_fprepass_print_makespan
   @ f_opt "regpres-wait-window" option_regpres_wait_window
   @ f_opt "postpass" option_fpostpass
   @ [ Exact "-ftailduplicate", Integer (fun n -> option_ftailduplicate := n) ]
