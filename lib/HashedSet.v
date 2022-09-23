@@ -11,6 +11,7 @@
 (* *************************************************************)
 
 Require Import ZArith.
+Require Import Lia.
 Require Import Bool.
 Require Import List.
 Require Coq.Logic.Eqdep_dec.
@@ -996,6 +997,50 @@ Definition elements (m : pset) := xelements m xH nil.
     intros.
     apply wf_xfilter; auto.
   Qed.
+
+  Fixpoint cardinal_z (s : pset) : Z.t :=
+    match s with
+    | Empty => 0%Z
+    | Node l b r => ((if b then 1 else 0) + (cardinal_z l) + (cardinal_z r))%Z
+    end.
+
+  Fixpoint cardinal_nat (s : pset) : nat :=
+    match s with
+    | Empty => 0%nat
+    | Node l b r => ((if b then 1 else 0) + (cardinal_nat l) + (cardinal_nat r))%nat
+    end.
+
+  Lemma cardinal_z_correct:
+    forall s, (Z.of_nat (cardinal_nat s)) = (cardinal_z s).
+  Proof.
+    induction s. reflexivity. cbn.
+    destruct b; lia.
+  Qed.
+
+  Lemma cardinal_nat_correct1: forall s k,
+      (cardinal_nat s) = (List.length (xelements s k nil)).
+  Proof.
+    induction s; cbn. reflexivity.
+    intro.
+    rewrite (IHs1 (xO k)).
+    rewrite (IHs2 (xI k)).
+    clear IHs1. clear IHs2.
+    change (prev k :: xelements s2 k~1 nil) with
+      ((prev k :: nil) ++ xelements s2 k~1 nil).
+    rewrite xelements_append.
+    change (prev k :: nil) with (nil ++ (prev k :: nil)).
+    rewrite xelements_append.
+    change (xelements s2 k~1 nil) with (nil ++ (xelements s2 k~1 nil)).
+    rewrite xelements_append.    
+    destruct b; repeat rewrite app_length ; cbn; lia.
+  Qed.
+
+  Lemma cardinal_nat_correct: forall s,
+      (cardinal_nat s) = (List.length (elements s)).
+  Proof.
+    intro. unfold elements.
+    apply cardinal_nat_correct1.
+  Qed.
 End PSet_internals.
 
 Module Type POSITIVE_SET.
@@ -1117,6 +1162,12 @@ Axiom gfilter:
     contains (filter fn s) j =
     contains s j && (fn j).
   
+Parameter cardinal_z: t -> Z.t.
+Parameter cardinal_nat: t -> nat.
+Axiom cardinal_z_correct:
+    forall s, (Z.of_nat (cardinal_nat s)) = (cardinal_z s).
+Axiom cardinal_nat_correct: forall s,
+      (cardinal_nat s) = (List.length (elements s)).
 End POSITIVE_SET.
 
 Module PSet : POSITIVE_SET.
@@ -1427,6 +1478,21 @@ Proof.
   split; intro EQ.
   { subst. f_equal. apply PSet_internals.wf_irrelevant. }
   congruence.
+Qed.
+  
+Definition cardinal_z s := PSet_internals.cardinal_z (pset_x s).
+Definition cardinal_nat s := PSet_internals.cardinal_nat (pset_x s).
+
+Lemma cardinal_z_correct:
+  forall s, (Z.of_nat (cardinal_nat s)) = (cardinal_z s).
+Proof.
+  intro. apply PSet_internals.cardinal_z_correct.
+Qed.
+
+Lemma cardinal_nat_correct: forall s,
+    (cardinal_nat s) = (List.length (elements s)).
+Proof.
+  intros. apply PSet_internals.cardinal_nat_correct.
 Qed.
 End PSet.
 
