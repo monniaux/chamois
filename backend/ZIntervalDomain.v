@@ -1,3 +1,5 @@
+(* TODO reform abool with one element "any Boolean but not Vundef" *)
+
 Require Import Coqlib Values Zbits Integers Lattice.
 Require Import RTL Registers Maps.
 Require Eqdep_dec.
@@ -1868,6 +1870,19 @@ Proof.
   unfold Int64.neg.
   rewrite Int64.unsigned_repr_eq.
   reflexivity.
+Qed.
+
+Definition of_optbool (x : ValueDomain.abool) :=
+  match x with
+  | ValueDomain.Just b => intconst (if b then Int.one else Int.zero)
+  | _ => Itop
+  end.
+
+Lemma of_optbool_sound:
+  forall ob ab, ValueDomain.cmatch ob ab -> vmatch (Val.of_optbool ob) (of_optbool ab).
+Proof.
+  intros. inv H; cbn; try constructor.
+  destruct b; constructor; apply Int_Modulus_Interval.zmatch_intconst.
 Qed.
 
 Module AVal <: SEMILATTICE_WITH_TOP.
