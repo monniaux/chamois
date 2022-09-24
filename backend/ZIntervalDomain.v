@@ -1885,6 +1885,46 @@ Proof.
   destruct b; constructor; apply Int_Modulus_Interval.zmatch_intconst.
 Qed.
 
+Program Definition longofintu (v: ival) :=
+  match v with
+  | Iint i => Ilong (Int64_Modulus_Interval.mkmod_interval i.(Int_Modulus_Interval.mod_itv) _ _)
+  | _ => Itop
+  end.
+Next Obligation.
+  destruct i. cbn. assumption.
+Qed.
+Next Obligation.
+  destruct i. cbn.
+  change Int.modulus with (2^32)%Z in *.
+  change Int64.modulus with (2^64)%Z in *.
+  cbn in *. lia.
+Qed.
+
+Lemma longofintu_sound:
+  forall v x, vmatch v x -> vmatch (Val.longofintu v) (longofintu x).
+Proof.
+  unfold Val.longofintu, longofintu; intros; inv H; constructor.
+  rewrite Int64.unsigned_repr; cycle 1.
+  { pose proof (Int.unsigned_range i).
+    change Int.modulus with (2^32)%Z in *.
+    change Int64.max_unsigned with (2^64-1)%Z in *.
+    cbn in *. lia.
+  }
+  inv H0.
+  constructor; cbn; assumption.
+Qed.
+
+Definition loword (x: ival) :=
+  match x with
+  | Ilong i => Iint (Int_Modulus_Interval.force i.(Int64_Modulus_Interval.mod_itv))
+  | _   => Itop
+  end.
+
+Lemma loword_sound: forall v x, vmatch v x -> vmatch (Val.loword v) (loword x).
+Proof.
+  (* TODO *)
+Admitted.
+
 Module AVal <: SEMILATTICE_WITH_TOP.
 
   Definition t := ival.
