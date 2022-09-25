@@ -23,7 +23,11 @@ let insert_cand ckey offset pc memdep args =
   let ipc = p2i pc in
   match Hashtbl.find_opt candidates ckey with
   | None -> Hashtbl.add candidates ckey (mk_cand ipc offset memdep args)
-  | Some old_cand -> llog 1 "viewed a second time at %d\n" ipc; old_cand.lhs <- IM.add ipc offset old_cand.lhs
+  | Some old_cand ->
+      old_cand.lhs <-
+        (match IM.find_opt ipc old_cand.lhs with
+        | Some loff -> IM.add ipc (offset $+ loff) old_cand.lhs
+        | None -> IM.add ipc ~$offset old_cand.lhs)
 
 (** Try merging candidates after arguments substitution:
 The merge can fail if the same candidate appears more than once in a block.
@@ -34,38 +38,28 @@ let erase_latest_cand ckey cand old_cand lhs =
   let new_max = IM.max_binding cand.lhs |> fst
   and old_max = IM.max_binding old_cand.lhs |> fst in
   if new_max >= old_max then (
-    if new_max = old_max then
-      assert (IM.find new_max cand.lhs = IM.find old_max old_cand.lhs);
     Hashtbl.replace candidates ckey cand;
     old_cand.lhs <- IM.empty;
     cand.lhs <- lhs)
-  else if new_max < old_max then (
+  else (
     Hashtbl.replace candidates ckey old_cand;
     cand.lhs <- IM.empty;
     old_cand.lhs <- lhs)
 
-exception CandImpossibleMerge
-
 let merge_cand ckey cand =
   llog 1 "MERGE\n";
   print_cand stderr (ckey, cand);
-  let merge_lhs pc o1 o2 =
-    match (o1, o2) with
-    | Some off1, Some off2 ->
-        if off1 <> off2 then raise CandImpossibleMerge else Some off1
-    | Some off, None | None, Some off -> Some off
+  let merge_lhs pc os1 os2 =
+    match (os1, os2) with
+    | Some soff1, Some soff2 -> Some (soff1 $|$ soff2)
+    | Some soff, None | None, Some soff -> Some soff
     | None, None -> None
   in
   match Hashtbl.find_opt candidates ckey with
   | None -> Hashtbl.add candidates ckey cand
-  | Some old_cand -> (
-      let olhs =
-        try Some (IM.merge merge_lhs old_cand.lhs cand.lhs)
-        with CandImpossibleMerge -> None
-      in
-      match olhs with
-      | Some lhs -> erase_latest_cand ckey cand old_cand lhs
-      | None -> Hashtbl.add candidates ckey cand)
+  | Some old_cand ->
+      let lhs = IM.merge merge_lhs old_cand.lhs cand.lhs in
+      erase_latest_cand ckey cand old_cand lhs
 
 let make_op_ckey offset pc trap op args dst =
   match is_sr_candidate_op op args (Some (pc, dst)) with
@@ -552,7 +546,7 @@ let round_robin btl blk_tools tf predicates cand =
               llog 3 "set i=%d out=%b\n" i out;
               Bitv.set sols.(i) bitvi out)
             outs;
-          wl := OrdIS.union !wl (plist2IS nlist));
+          wl := !wl $|$ plist2IS nlist);
         fixpoint ()
   in
   fixpoint ();
@@ -724,14 +718,14 @@ let compute_lcm_targets_trap btl entry blk_tools cand =
   and ncomp_bv = get_predicate_cand cand P_ncomp
   and xcomp_bv = get_predicate_cand cand P_xcomp
   and nusafe_bv = get_predicate_cand cand P_nusafe
+  and xlatest_bv = get_predicate_cand cand P_xlatest
   and ninsert_bv = Bitv.create blk_tools.card false
   and xinsert_bv = Bitv.create blk_tools.card false
   and nreplace_bv = Bitv.create blk_tools.card false
   and xreplace_bv = Bitv.create blk_tools.card false in
   let lhs_s =
     Bitv.foldi_left
-      (fun ps i b ->
-        if b then OrdIS.add (p2i (IM.find i blk_tools.id2blk)) ps else ps)
+      (fun ps i b -> if b then p2i (IM.find i blk_tools.id2blk) $+ ps else ps)
       OrdIS.empty
       (Bitv.bw_or ncomp_bv xcomp_bv)
   in
@@ -750,15 +744,15 @@ let compute_lcm_targets_trap btl entry blk_tools cand =
           | s :: l ->
               let si = p2i s in
               llog 2 "reachable_from %b %d\n" isfst si;
-              let seen = OrdIS.mem si !visited in
+              let seen = si $? !visited in
               if isfst && s = ptarget then false
               else if s = ptarget then true
               else if seen then reachable_from false l
               else (
-                visited := OrdIS.add si !visited;
+                visited := si $+ !visited;
                 llog 2 "else reach\n";
                 let transp = Bitv.get transp_bv (pget s blk_tools.blk2id) in
-                if (not isfst) && (OrdIS.mem si lhs_s || not transp) then
+                if (not isfst) && (si $? lhs_s || not transp) then
                   reachable_from false l
                 else
                   let succs = (pget s btl).binfo.successors in
@@ -778,8 +772,9 @@ let compute_lcm_targets_trap btl entry blk_tools cand =
       ibf.binfo.visited <- true;
       let bitvi = pget pc blk_tools.blk2id in
       let ncomp = Bitv.get ncomp_bv bitvi
-      and nusafe = Bitv.get nusafe_bv bitvi in
-      if ncomp && nusafe then pot_replace := OrdIS.add (p2i pc) !pot_replace;
+      and nusafe = Bitv.get nusafe_bv bitvi
+      and xlatest = Bitv.get xlatest_bv bitvi in
+      if ncomp && nusafe && not xlatest then pot_replace := p2i pc $+ !pot_replace;
       List.iter (fun s -> visit_code_fwd s) ibf.binfo.successors)
   in
   visit_code_fwd entry;
@@ -993,9 +988,10 @@ let forward_replace pc offset_target ckey vaux ib =
     let replace_mode = compare !offset offset_target in
     match ib with
     | Bop (op, args, dst, iinfo) ->
+        let matched = match_op_ckey op args ckey && dst <> vaux in
         if !stop then ib
         else if Option.is_none !orig_dst then
-          if match_op_ckey op args ckey && dst <> vaux && replace_mode = 0 then (
+          if matched && replace_mode = 0 then (
             orig_dst := Some dst;
             llog 2 "Replaced!\n";
             if is_constant_reg dst then
@@ -1010,6 +1006,7 @@ let forward_replace pc offset_target ckey vaux ib =
           dst <> vaux
           && dst <> get_some !orig_dst
           && (Option.is_none @@ match_injuring_op op args dst cargs)
+          && not matched
         then (
           let nargs = tsubst_arg_list args in
           if nargs <> args then mark_updated_op op args nargs;
@@ -1018,16 +1015,14 @@ let forward_replace pc offset_target ckey vaux ib =
           stop := true;
           Bseq (build_move (), ib))
     | Bload (trap, chk, addr, args, dst, iinfo) ->
+        let matched = match_load_ckey trap chk addr args ckey && dst <> vaux in
         if !stop then ib
         else if Option.is_none !orig_dst then
-          if
-            match_load_ckey trap chk addr args ckey
-            && dst <> vaux && replace_mode = 0
-          then (
+          if matched && replace_mode = 0 then (
             orig_dst := Some dst;
             build_bnop ())
           else ib
-        else if dst <> vaux && dst <> get_some !orig_dst then (
+        else if dst <> vaux && dst <> get_some !orig_dst && not matched then (
           let nargs = tsubst_arg_list args in
           if nargs <> args then mark_updated_load trap chk addr args nargs;
           Bload (trap, chk, addr, nargs, tsubst_arg dst, iinfo))
@@ -1078,7 +1073,7 @@ let build_inst_from_ckey vaux ckey =
   | CCM (CMload (trap, chk, addr, args)) ->
       Bload (trap, chk, addr, args, vaux, def_iinfo ())
 
-let strength_reduce_update pc blk_tools ckey cand ib =
+let strength_reduce_update blk_tools replace_pts ckey cand ib =
   let vaux = get_some cand.vaux in
   let reduce_count = ref 0 in
   let cargs = extract_ckey_args ckey in
@@ -1093,13 +1088,19 @@ let strength_reduce_update pc blk_tools ckey cand ib =
         if dst <> vaux && !reduce_count < len then
           match match_injuring_op op args dst cargs with
           | Some (iarg, vinj) ->
-              llog 2 "strength_reduce_update: update\n";
               (* TODO improve stats *)
               stat_incr stat_nb_update_sr;
               if is_sr_mul_ckey ckey then (
                 let const = extract_ckey_const ckey in
+                llog 2
+                  "strength_reduce_update_rec: mul; update iarg %d vinj %Ld \
+                   const %Ld\n"
+                  (p2i iarg)
+                  (Camlcoq.camlint64_of_coqint vinj)
+                  (Camlcoq.camlint64_of_coqint const);
                 reduce_count := len;
-                blk_tools.sr_vars <- OrdIS.add (p2i iarg) blk_tools.sr_vars;
+                blk_tools.sr_vars <- p2i iarg $+ blk_tools.sr_vars;
+                List.iter (fun pt -> Hashtbl.remove affine_int64 (pt, iarg); affine_mul_int64 pt iarg iarg vinj) replace_pts;
                 Bseq
                   ( Bop
                       ( mk_sr_update_op (Integers.Int64.mul const vinj),
@@ -1108,23 +1109,31 @@ let strength_reduce_update pc blk_tools ckey cand ib =
                         def_iinfo () ),
                     ib ))
               else (
+                llog 2 "==================================== hd replace_pts %d\n" (p2i (List.hd replace_pts));
                 reduce_count := !reduce_count + 1;
                 let ok_acc = is_sr_update_op op in
                 if !reduce_count = len then
                   let op =
-                    if ok_acc then
-                      mk_sr_update_op
-                        (acc_affine_inj Integers.Int64.add
-                           (IM.choose cand.lhs |> fst |> i2p, vaux)
-                           blk_tools.sr_vars)
+                    if ok_acc then (
+                      let vinj =
+                        acc_affine_inj Integers.Int64.add Integers.Int64.mul
+                          (List.hd replace_pts, vaux) blk_tools.sr_vars
+                      in
+                      llog 2
+                        "strength_reduce_update_rec: add; update vaux %d vinj \
+                         %Ld\n"
+                        (p2i vaux)
+                        (Camlcoq.camlint64_of_coqint vinj);
+                      mk_sr_update_op vinj)
                     else op
                   in
-                  Bop
-                    ( op,
-                      subst_arg_list iarg vaux args,
-                      subst_arg iarg vaux dst,
-                      iinfo )
-                else if ok_acc then Bnop (Some (def_iinfo ()))
+                  Bseq (ib, Bop (op, [ vaux ], vaux, def_iinfo()))
+                  (*Bop*)
+                    (*( op,*)
+                      (*subst_arg_list iarg vaux args,*)
+                      (*subst_arg iarg vaux dst,*)
+                      (*iinfo )*)
+                (*else if ok_acc then Bnop (Some (def_iinfo ()))*)
                 else ib)
           | None -> ib
         else ib
@@ -1172,7 +1181,7 @@ let code_motion btl id2blk ckey cand insert_pred replace_pred is_entry =
         commit_new_block btl blk_target !ib ibf))
     insert_pred
 
-let strength_reduction btl blk_tools ckey cand =
+let strength_reduction btl blk_tools initial_pos ckey cand =
   let update_bv = get_predicate_cand cand P_nupdate in
   let injured_bv = get_predicate_cand cand P_injured in
   Bitv.iteri_true
@@ -1181,7 +1190,7 @@ let strength_reduction btl blk_tools ckey cand =
       let ibf = pget blk_target !btl in
       llog 2 "sr insupd for id=%d which is blk=%d\n" i (p2i blk_target);
       let ib =
-        strength_reduce_update blk_target blk_tools ckey cand ibf.entry
+        strength_reduce_update blk_tools initial_pos ckey cand ibf.entry
       in
       commit_new_block btl blk_target ib ibf)
     (Bitv.bw_and update_bv injured_bv)
@@ -1192,7 +1201,6 @@ let rewrite_graph btl_ref blk_tools ckey cand =
   and nreplace = get_predicate_cand cand P_nreplace
   and xreplace = get_predicate_cand cand P_xreplace in
   let ok_insert = not (Bitv.all_zeros ninsert && Bitv.all_zeros xinsert) in
-  (*let ok_replace = not (Bitv.all_zeros nreplace && Bitv.all_zeros xreplace) in*)
   if ok_insert then (
     let _vaux = r2pi () in
     cand.vaux <- Some _vaux;
@@ -1201,8 +1209,12 @@ let rewrite_graph btl_ref blk_tools ckey cand =
     llog 2 "code_motion() for xinsert\n";
     code_motion btl_ref blk_tools.id2blk ckey cand xinsert xreplace false;
     if is_sr_ckey ckey then (
-      blk_tools.sr_vauxs <- OrdIS.add (p2i _vaux) blk_tools.sr_vauxs;
-      strength_reduction btl_ref blk_tools ckey cand))
+      assert (not (Bitv.all_zeros nreplace && Bitv.all_zeros xreplace));
+      let replace_pts =
+          Bitv.foldi_right (fun i b l -> if b then (IM.find i blk_tools.id2blk) :: l else l) (Bitv.bw_or nreplace xreplace) []
+      in
+      if is_really_sr_cand cand then blk_tools.sr_vauxs <- p2i _vaux $+ blk_tools.sr_vauxs;
+      strength_reduction btl_ref blk_tools replace_pts ckey cand))
 
 (** Invariant construction part *)
 
@@ -1358,18 +1370,20 @@ let prepare_data btl entry =
   let lcandidates =
     Hashtbl.fold (fun k v acc -> (k, v) :: acc) candidates []
     |> List.sort (fun (k1, v1) (k2, v2) ->
-           let im_to_ordis im =
-             IM.fold (fun blkid _ ps -> OrdIS.add blkid ps) im OrdIS.empty
+           let imk_to_ordis im =
+             IM.fold (fun blkid _ ps -> blkid $+ ps) im OrdIS.empty
            in
-           let blks1 = im_to_ordis v1.lhs and blks2 = im_to_ordis v2.lhs in
-           let common_blks = OrdIS.inter blks1 blks2 in
+           let blks1 = imk_to_ordis v1.lhs and blks2 = imk_to_ordis v2.lhs in
+           let common_blks = blks1 $&$ blks2 in
            if OrdIS.cardinal common_blks = 0 then
-             compare (IM.max_binding v2.lhs) (IM.max_binding v1.lhs)
-           else
-             let max_common_blks = OrdIS.max_elt common_blks in
              compare
-               (IM.find max_common_blks v1.lhs)
-               (IM.find max_common_blks v2.lhs))
+               (fst @@ IM.max_binding v2.lhs)
+               (fst @@ IM.max_binding v1.lhs)
+           else
+             let max_common_blks = !$+common_blks in
+             compare
+               !$-(IM.find max_common_blks v1.lhs)
+               !$-(IM.find max_common_blks v2.lhs))
   in
   llog 1 "Printing ordered candidates\n";
   List.iter
@@ -1408,27 +1422,27 @@ by looking for moves, and it returns true if either
 - a non-sr-argument is written by a non-affine operation before [offset_target]
   with [non_affine_write]
 The function ignores sr moves, sr update instructions, and the candidate itself. *)
-let is_incompatible_sradd op args sr_args ibf offset_target last_reg =
+let is_incompatible_sradd op args sr_args ibf last_reg offset_target =
   let offset = ref 0 and ps_dsts = ref OrdIS.empty in
   let ps_args = plist2IS args and ps_sr = plist2IS sr_args in
-  let lmem args ps = List.exists (fun a -> OrdIS.mem (p2i a) ps) args in
+  let lmem args ps = List.exists (fun a -> p2i a $? ps) args in
   let sr_var_read args = lmem args !ps_dsts || lmem args ps_sr
   and non_affine_write dst =
     let ldst = [ dst ] in
     !offset < offset_target && (not (lmem ldst ps_sr)) && lmem ldst ps_args
   in
-  (* If at least one of the arguments is an lcm one, we do not have to analyse
+  (* If at least one of the arguments is an lcm one, we do not have to analyze
    * the block and we can already be sure to downgrade *)
-  if OrdIS.exists (fun a -> p2i last_reg < a && not (OrdIS.mem a ps_sr)) ps_args
-  then true
+  if OrdIS.exists (fun a -> p2i last_reg < a && not (a $? ps_sr)) ps_args then
+    true
   else
     let rec get_read_sr_result_rec ib =
       offset := !offset + 1;
       match ib with
       | Bop (Omove, [ arg ], dst, iinfo) ->
           (* This condition recognize a sr-move *)
-          if OrdIS.mem (p2i arg) ps_sr && iinfo.inumb = -1 then (
-            ps_dsts := OrdIS.add (p2i dst) !ps_dsts;
+          if p2i arg $? ps_sr && iinfo.inumb = -1 then (
+            ps_dsts := p2i dst $+ !ps_dsts;
             false)
           else sr_var_read [ arg ]
       | Bop (op', args', dst, iinfo) ->
@@ -1438,7 +1452,6 @@ let is_incompatible_sradd op args sr_args ibf offset_target last_reg =
           if (not (is_affine_op op')) && non_affine_write dst then true
           else if
             (op <> op' || args <> args')
-            && iinfo.inumb = -1
             && ((not (is_sr_update_op op')) || List.hd args' <> dst)
           then sr_var_read args'
           else false
@@ -1463,7 +1476,7 @@ let is_incompatible_sradd op args sr_args ibf offset_target last_reg =
 - If none of the arguments are strength-reduction auxiliary variables
 - If, for at least one of the blocks where the candidate is present:
 {ul {- One of the sr-arguments is live after (union of live variables
-       of the successors)}
+       of the successors)} TODO really?
     {- One of the arguments is read in the block}}
 % TODO faudrait genre downgrader en 2 fois ? une fois après la sélection des candidats
     pour virer ceux qui on des arguments pas affines NON
@@ -1478,14 +1491,12 @@ let may_downgrade_ckey btl blk_tools ckey cand =
   match ckey with
   | CSR (SRadd, op, args) ->
       (* [sr_args] are arguments which were previously strength-reduced *)
-      let sr_args =
-        List.find_all (fun a -> OrdIS.mem (p2i a) blk_tools.sr_vauxs) args
-      in
+      let sr_args = List.find_all (fun a -> p2i a $? blk_tools.sr_vauxs) args in
       let must_downgrade =
         (* If there is zero sr-argument, we downgrade *)
         List.length sr_args = 0
         || IM.exists (* If a single block is incompatible *)
-             (fun ipc off ->
+             (fun ipc soff ->
                let pc = i2p ipc in
                let ibf = pget pc btl in
                (* Union of live variables of every successor *)
@@ -1508,8 +1519,10 @@ let may_downgrade_ckey btl blk_tools ckey cand =
                    cand.orig_args
                in
                ko_dead
-               || is_incompatible_sradd op args sr_args ibf off
-                    blk_tools.last_reg)
+               || OrdIS.exists
+                    (is_incompatible_sradd op args sr_args ibf
+                       blk_tools.last_reg)
+                    soff)
              cand.lhs
       in
       if not must_downgrade then (

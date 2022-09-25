@@ -101,7 +101,7 @@ type ckey_t = CCM of cm_ckey_t | CSR of sr_t * operation * P.t list
     SRadd actually corresponds to the update operation of SRmul.}} *)
 
 type cand_t = {
-  mutable lhs : int IM.t;
+  mutable lhs : OrdIS.t IM.t;
   state : lct_predicates;
   mutable vaux : P.t option;
   memdep : bool;
@@ -111,7 +111,7 @@ type cand_t = {
 }
 
 (** A candidate is a struct with
-- A map (block |-> offset) of where the operation occurs in [lhs].
+- A map (block |-> offset set) of where the operation occurs in [lhs].
 - The bitvector predicates in [state]
 - A dedicated auxialiary variable to insert and replace the instruction
 - A boolean indicating if the candidate depends on memory
@@ -194,7 +194,8 @@ let affine_mul_int64 pc dst r l =
 let affine_add_int64 pc dst a1 a2 =
   let aff =
     match
-      (Hashtbl.find_opt affine_int64 (pc, a1), Hashtbl.find_opt affine_int64 (pc, a2))
+      ( Hashtbl.find_opt affine_int64 (pc, a1),
+        Hashtbl.find_opt affine_int64 (pc, a2) )
     with
     | Some aff1, Some aff2 -> affine_add Integers.Int64.add aff1 aff2
     | Some aff, None ->
@@ -211,11 +212,20 @@ let affine_add_int64 pc dst a1 a2 =
 tuple [tup] and the set of source variables [sr_vars] updated by
 strength-reduction so far, and we accumulate all factors of registers
 defined in the affine form that correspond to a variable in [sr_vars]. *)
-let acc_affine_inj (add : 'a -> 'a -> 'a) tup sr_vars =
+let acc_affine_inj (add : 'a -> 'a -> 'a) (mul : 'a -> 'a -> 'a) tup sr_vars =
   let aff = Hashtbl.find affine_int64 tup in
   let rec acc_affine_inj_rec = function
-    | Aff_term (a', r, aff) ->
-        if OrdIS.mem (p2i r) sr_vars then add a' (acc_affine_inj_rec aff)
+    | Aff_term (a, r, aff) ->
+        if p2i r $? sr_vars then
+          let xa =
+            match Hashtbl.find_opt affine_int64 (fst tup, r) with
+            | Some (Aff_term (a', r', Aff_const z)) ->
+                assert (r = r' && z = Integers.Int64.zero);
+                mul a a'
+            | None -> a
+            | Some _ -> failwith "recursive affine form over an sr variable"
+          in
+          add xa (acc_affine_inj_rec aff)
         else acc_affine_inj_rec aff
     | Aff_const a -> a
   in
@@ -311,7 +321,7 @@ let mk_def_df_predicates () =
 let mk_cand pc offset _memdep args =
   let im = IM.empty in
   {
-    lhs = IM.add pc offset im;
+    lhs = IM.add pc ~$offset im;
     state = mk_def_df_predicates ();
     vaux = None;
     memdep = _memdep;
@@ -395,7 +405,7 @@ let set_predicates_array cand preds sols =
   Array.iteri (fun i p -> set_predicate_cand cand sols.(i) p) preds
 
 (** If a candidate for strength-reduction is never injured, then we can
-downgrade it to a code-motion candidate. *)
+perform the code-motion dataflow analysis only. *)
 let is_really_sr_cand cand =
   not (Bitv.all_zeros (get_predicate_cand cand P_injured))
 
@@ -494,13 +504,10 @@ let llog lvl =
         Format.eprintf "[Level=%d] %s" lvl str;
         flush stderr))
 
-let print_imap pp im = IM.iter (fun k v -> fprintf pp "(%d |-> %d) " k v) im
+let print_ordis pp is = OrdIS.iter (fun i -> fprintf pp "%d " i) is
 
-let rec print_plist pp = function
-  | p :: l ->
-      fprintf pp "%d " (p2i p);
-      print_plist pp l
-  | [] -> ()
+let print_imap pp im =
+  IM.iter (fun k v -> fprintf pp "(%d |-> [%a]) " k print_ordis v) im
 
 let print_sr_type pp = function
   | SRmul -> fprintf pp "SRmul"
