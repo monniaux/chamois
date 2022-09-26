@@ -173,9 +173,10 @@ let extract_ckey_args = function
   | CCM (CMop (_, _, args)) | CCM (CMload (_, _, _, args)) | CSR (_, _, args) ->
       args
 
-(** Static analysis part *)
+(** Local analysis part *)
 
-let initialize_static_predicates card ckey cand =
+(** Initialize local and non-recursive predicates *)
+let initialize_nonrec_predicates card ckey cand =
   let transp = Bitv.create card (default_predicate_value P_transp)
   and ncomp = Bitv.create card (default_predicate_value P_ncomp)
   and xcomp = Bitv.create card (default_predicate_value P_xcomp)
@@ -198,7 +199,7 @@ type bb_tf_event_t = E_matchN | E_matchX | E_smash | E_injure | E_end
 
 (** This function performs an analysis over a single basic-block [ib].
   It has currently two main purposes:
-  - Computing the transp, injure, ncomp, and xcomp predicates
+  - Computing the transp, injure, ncomp, and xcomp predicates (which are local)
   - Computing insertion points
   A transfer function [tf] must be given as an argument, with the
   following expected signature:
@@ -267,7 +268,7 @@ let bb_analysis ckey cand tf ib =
   tf !offset !border !first_smash E_end
 
 (** Computes transp, injure, ncomp and xcomp predicates *)
-let static_predicates_for_cand blk2id ckey cand pc ib =
+let local_predicates_for_cand blk2id ckey cand pc ib =
   let blkid = pget pc blk2id
   and transp_bv = get_predicate_cand cand P_transp
   and xcomp_bv = get_predicate_cand cand P_xcomp
@@ -286,12 +287,12 @@ let static_predicates_for_cand blk2id ckey cand pc ib =
   in
   bb_analysis ckey cand tf ib
 
-(** Computes static predicates for a whole function *)
-let static_analysis btl blk_tools ckey cand =
+(** Init non-recursive predicates and computes local ones for a whole function *)
+let init_and_local_analysis btl blk_tools ckey cand =
   check_time ();
-  initialize_static_predicates blk_tools.card ckey cand;
+  initialize_nonrec_predicates blk_tools.card ckey cand;
   apply_over_function btl
-    (tf_ibf_ib (static_predicates_for_cand blk_tools.blk2id ckey cand))
+    (tf_ibf_ib (local_predicates_for_cand blk_tools.blk2id ckey cand))
 
 (** Predicates transfer functions (to be used with round-robin algorithm) *)
 
@@ -622,8 +623,6 @@ let compute_latestness btl blk_tools cand =
       if xlatest then set_predicate_value cand bitvi P_xlatest xlatest)
     blk_tools.wl
 
-
-
 (** Insertion points predicates and related functions *)
 
 (* Compute critical insertion points:
@@ -641,6 +640,7 @@ let compute_critical_insertion cand =
   in
   set_predicate_cand cand ncritinsert_bv P_ncritinsert;
   set_predicate_cand cand xcritinsert_bv P_xcritinsert
+
 (** Set insertion and replacement points in the candidate record *)
 let set_lcm_targets cand ninsert_bv xinsert_bv nreplace_bv xreplace_bv =
   set_predicate_cand cand ninsert_bv P_ninsert;
@@ -781,7 +781,8 @@ let compute_lcm_targets_trap btl entry blk_tools cand =
       let ncomp = Bitv.get ncomp_bv bitvi
       and nusafe = Bitv.get nusafe_bv bitvi
       and xlatest = Bitv.get xlatest_bv bitvi in
-      if ncomp && nusafe && not xlatest then pot_replace := p2i pc $+ !pot_replace;
+      if ncomp && nusafe && not xlatest then
+        pot_replace := p2i pc $+ !pot_replace;
       List.iter (fun s -> visit_code_fwd s) ibf.binfo.successors)
   in
   visit_code_fwd entry;
@@ -886,60 +887,6 @@ let insert_node inst offset_target ib =
   in
   insert_node_rec ib
 
-(*
-(** Replace the occurence of [ckey] at [offset_target] in [ib] by a move of
- the content in [vaux], using [offset] as iterator *)
-let replace_original_occurence offset_target ckey vaux ib =
-  let offset = ref 0 and len = ckey_len ckey in
-  let match_lvl = ref len in
-  let orig_dst = ref None in
-  let rec replace_original_occurence_rec ib =
-    offset := !offset + 1;
-    llog 2
-      "replace_original_occurence: new offset is %d, offset_target is %d and \
-       inst is "
-      !offset offset_target;
-    if log_lvl >= 2 then print_btl_inst stderr ib;
-    llog 2 "\n";
-    let replace_mode = compare !offset offset_target in
-    match ib with
-    | Bop (op, args, dst, iinfo) ->
-        if replace_mode > 0 then
-          replace_register_btl (get_some !orig_dst) vaux ib
-        else (
-          if match_op_ckey !match_lvl op args ckey then
-            match_lvl := !match_lvl - 1;
-          let ok_match =
-            if !match_lvl = 0 then (
-              match_lvl := len;
-              true)
-            else false
-          in
-          if ok_match && dst != vaux && replace_mode = 0 then (
-            orig_dst := Some dst;
-            Bop (Omove, [ vaux ], dst, def_iinfo ()))
-          else ib)
-    | Bload (trap, chk, addr, args, dst, iinfo) ->
-        if replace_mode > 0 then
-          replace_register_btl (get_some !orig_dst) vaux ib
-        else if
-          match_load_ckey trap chk addr args ckey
-          && dst != vaux && replace_mode = 0
-        then (
-          orig_dst := Some dst;
-          Bop (Omove, [ vaux ], dst, def_iinfo ()))
-        else ib
-    | Bseq (ib1, ib2) ->
-        let ib1' = replace_original_occurence_rec ib1
-        and ib2' = replace_original_occurence_rec ib2 in
-        Bseq (ib1', ib2')
-    | _ ->
-        if replace_mode > 0 then
-          replace_register_btl (get_some !orig_dst) vaux ib
-        else ib
-  in
-  replace_original_occurence_rec ib
-*)
 let commit_new_block btl blk_target ib ibf =
   let ibf' = mk_ibinfo ib ibf.binfo in
   (* Commit modification to the code *)
@@ -1106,7 +1053,11 @@ let strength_reduce_update blk_tools replace_pts ckey cand ib =
                   (Camlcoq.camlint64_of_coqint const);
                 reduce_count := len;
                 blk_tools.sr_vars <- p2i iarg $+ blk_tools.sr_vars;
-                List.iter (fun pt -> Hashtbl.remove affine_int64 (pt, iarg); aff_mul_int64_uset pt iarg iarg vinj) replace_pts;
+                List.iter
+                  (fun pt ->
+                    Hashtbl.remove affine_int64 (pt, iarg);
+                    aff_mul_int64_uset pt iarg iarg vinj)
+                  replace_pts;
                 Bseq
                   ( Bop
                       ( mk_sr_update_op (Integers.Int64.mul const vinj),
@@ -1115,7 +1066,9 @@ let strength_reduce_update blk_tools replace_pts ckey cand ib =
                         def_iinfo () ),
                     ib ))
               else (
-                llog 2 "==================================== hd replace_pts %d\n" (p2i (List.hd replace_pts));
+                llog 2
+                  "==================================== hd replace_pts %d\n"
+                  (p2i (List.hd replace_pts));
                 reduce_count := !reduce_count + 1;
                 let ok_acc = is_sr_update_op op in
                 if !reduce_count = len then
@@ -1123,7 +1076,8 @@ let strength_reduce_update blk_tools replace_pts ckey cand ib =
                     if ok_acc then (
                       let vinj =
                         aff_acc_inj_int64
-                          (List.hd replace_pts, vaux) blk_tools.sr_vars
+                          (List.hd replace_pts, vaux)
+                          blk_tools.sr_vars
                       in
                       llog 2
                         "strength_reduce_update_rec: add; update vaux %d vinj \
@@ -1133,13 +1087,13 @@ let strength_reduce_update blk_tools replace_pts ckey cand ib =
                       mk_sr_update_op vinj)
                     else op
                   in
-                  Bseq (ib, Bop (op, [ vaux ], vaux, def_iinfo()))
+                  Bseq (ib, Bop (op, [ vaux ], vaux, def_iinfo ()))
                   (*Bop*)
-                    (*( op,*)
-                      (*subst_arg_list iarg vaux args,*)
-                      (*subst_arg iarg vaux dst,*)
-                      (*iinfo )*)
-                (*else if ok_acc then Bnop (Some (def_iinfo ()))*)
+                  (*( op,*)
+                  (*subst_arg_list iarg vaux args,*)
+                  (*subst_arg iarg vaux dst,*)
+                  (*iinfo )*)
+                  (*else if ok_acc then Bnop (Some (def_iinfo ()))*)
                 else ib)
           | None -> ib
         else ib
@@ -1217,9 +1171,13 @@ let rewrite_graph btl_ref blk_tools ckey cand =
     if is_sr_ckey ckey then (
       assert (not (Bitv.all_zeros nreplace && Bitv.all_zeros xreplace));
       let replace_pts =
-          Bitv.foldi_right (fun i b l -> if b then (IM.find i blk_tools.id2blk) :: l else l) (Bitv.bw_or nreplace xreplace) []
+        Bitv.foldi_right
+          (fun i b l -> if b then IM.find i blk_tools.id2blk :: l else l)
+          (Bitv.bw_or nreplace xreplace)
+          []
       in
-      if is_really_sr_cand cand then blk_tools.sr_vauxs <- p2i _vaux $+ blk_tools.sr_vauxs;
+      if is_really_sr_cand cand then
+        blk_tools.sr_vauxs <- p2i _vaux $+ blk_tools.sr_vauxs;
       strength_reduction btl_ref blk_tools replace_pts ckey cand))
 
 (** Invariant construction part *)
@@ -1421,13 +1379,14 @@ let prepare_data btl entry =
   (blk_tools, lcandidates)
 
 (** The function runs over a basic-block for an SRadd candidate with [op] and
-[args], and for its sr-arguments [sr_args]. It find every original sr_variable
-by looking for moves, and it returns true if either
-- it exist an lcm argument in the SRadd (so neither input nor sr)
-- a sr_variable or an original one is read with [sr_var_read]
-- a non-sr-argument is written by a non-affine operation before [offset_target]
-  with [non_affine_write]
-The function ignores sr moves, sr update instructions, and the candidate itself. *)
+    [args], and for its sr-arguments [sr_args]. It find every original
+    sr_variable by looking for moves, and it returns true if either
+    - it exist an lcm argument in the SRadd (so neither input nor sr)
+    - a sr_variable or an original one is read with [sr_var_read]
+    - a non-sr-argument is written by a non-affine operation before
+      [offset_target] with [non_affine_write]
+    The function ignores sr moves, sr update instructions,
+    and the candidate itself. *)
 let is_incompatible_sradd op args sr_args ibf last_reg offset_target =
   let offset = ref 0 and ps_dsts = ref OrdIS.empty in
   let ps_args = plist2IS args and ps_sr = plist2IS sr_args in
@@ -1479,19 +1438,12 @@ let is_incompatible_sradd op args sr_args ibf last_reg offset_target =
     get_read_sr_result_rec ibf.entry
 
 (** Downgrading an SRadd candidate to a LCM one. Cases of downgrading:
-- If none of the arguments are strength-reduction auxiliary variables
-- If, for at least one of the blocks where the candidate is present:
-{ul {- One of the sr-arguments is live after (union of live variables
-       of the successors)} TODO really?
-    {- One of the arguments is read in the block}}
-% TODO faudrait genre downgrader en 2 fois ? une fois après la sélection des candidats
-    pour virer ceux qui on des arguments pas affines NON
-    il faudrait plutôt avoir un type qui englobe les valeurs affines, pour distinguer
-    aff_64 (il pourrait y en avoir d'autres), input(x), et des types pas supportés !
-    on aurait juste à mettre à jour ce type lors de la sélection.
-    Une autre option ça aurait été de regarder les variables non-sr mais explicitement lcm,
-    c'est moins général mais ça peut suffire pour le moment étant donné qu'on fera un truc
-    ordonné sur les hid plus tard...
+    - If none of the arguments are strength-reduction auxiliary variables
+    - If, for at least one of the blocks where the candidate is present:
+    {ul
+      {- One of the sr-arguments is live after (union of live variables
+         of the successors)} TODO sure we need that?
+      {- One of the arguments is read in the block}}
 *)
 let may_downgrade_ckey btl blk_tools ckey cand =
   match ckey with
@@ -1559,8 +1511,8 @@ let rec lazy_optim btl_ref entry blk_tools = function
         llog 2 "cand: ";
         print_cand stderr (ckey, cand);
         llog 2 "\n";
-        llog 1 "Start static_analysis...\n";
-        static_analysis !btl_ref blk_tools ckey cand;
+        llog 1 "Start init_and_local_analysis...\n";
+        init_and_local_analysis !btl_ref blk_tools ckey cand;
         llog 1 "Start dataflow_analysis...\n";
         dataflow_analysis !btl_ref entry blk_tools ckey cand;
         llog 1 "Start rewrite_graph...\n";
