@@ -1,7 +1,9 @@
-(* Declare Scope option_monad_scope. *)
+Require Import List.
+
+Declare Scope option_monad_scope.
 
 Notation "'SOME' X <- A 'IN' B" := (match A with Some X => B | None => None end)
-         (at level 200, X ident, A at level 100, B at level 200)
+         (at level 200, X name, A at level 100, B at level 200)
          : option_monad_scope.
 
 Notation "'ASSERT' A 'IN' B" := (if A then B else None)
@@ -53,3 +55,30 @@ Ltac try_simplify_someHyps :=
 
 Ltac simplify_option := repeat (try_simplify_someHyps; autodestruct); try_simplify_someHyps.
 
+
+Local Open Scope list_scope.
+
+Section OFoldr.
+
+Variable A B: Type.
+Variable f: A -> B -> option B.
+Variable b: B.
+
+Fixpoint ofoldr (l: list A): option B :=
+  match l with
+  | nil => Some b
+  | a::l' => 
+    SOME aux <- ofoldr l' IN
+    f a aux
+  end.
+
+End OFoldr.
+Arguments ofoldr [A B].
+
+Lemma ofoldr_ext A B (f1 f2: A -> B -> option B) b l:
+   (forall x y, f1 x y = f2 x y) ->
+   ofoldr f1 b l = ofoldr f2 b l.
+Proof.
+  intros EQ. induction l; simpl; auto.
+  rewrite IHl; autodestruct.
+Qed.

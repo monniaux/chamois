@@ -22,6 +22,8 @@ Record iblock_common_context := Bcctx {
 
 Local Open Scope option_monad_scope.
 
+Import ListNotations.
+
 (** Semantics *)
 Fixpoint eval_sval ctx (sv: sval): option val :=
   match sv with
@@ -29,6 +31,11 @@ Fixpoint eval_sval ctx (sv: sval): option val :=
   | Sop op l _ =>
      SOME args <- eval_list_sval ctx l IN
      eval_operation (cge ctx) (csp ctx) op args (cm0 ctx)
+  | Sfoldr op l sv0 _ =>
+     SOME args <- eval_list_sval ctx l IN
+     SOME v0 <- eval_sval ctx sv0 IN
+     ofoldr (fun a b => eval_operation (cge ctx) (csp ctx) op [a;b] (cm0 ctx))
+            v0 args
   | Sload sm trap chunk addr lsv _ =>
       SOME args <- eval_list_sval ctx lsv IN
       SOME m <- eval_smem ctx sm IN
@@ -66,6 +73,8 @@ with eval_smem ctx (sm: smem): option mem :=
      Mem.storev chunk m a sv
   end.
 
+
+
 (** Wrapping the evaluation in the option monad *)
 Definition eval_osv ctx (osv: option sval): option val :=
   SOME sv' <- osv IN eval_sval ctx sv'.
@@ -88,6 +97,121 @@ Notation "'alive' o" := (o = None -> False) (at level 0).
 
 End SvalNotations.
 Import SvalNotations.
+
+(****
+  Quelques essais sur la représentation des formes affines (à déplacer / effacer).
+*)
+
+
+(* forme généralisée du lemme qui dit que la multiplication se distribue sur l'addition ?
+*)
+
+Section Scale.
+
+Variable scalev: val -> option val.
+Variable select_op: operation -> bool.
+
+Hypothesis scalev_op: forall ctx op v1 scv1 v2,
+    select_op op = true ->
+    scalev v1 = Some scv1 ->
+    (SOME scv2 <- scalev v2 IN eval_operation (cge ctx) (csp ctx) op [scv1; scv2] (cm0 ctx)) =
+    SOME r <- eval_operation (cge ctx) (csp ctx) op [v1; v2] (cm0 ctx) IN scalev r.
+
+Lemma scale_distr_aux ctx op v0 scv0
+  (SCALE_v0: scalev v0 = Some scv0)
+  (OK_op: select_op op = true)
+  :forall l scl
+  (SCALE_l: ofoldr (fun a l0 => SOME sca <- scalev a IN Some (sca::l0)) nil l = Some scl) 
+  , ofoldr (fun a b => eval_operation (cge ctx) (csp ctx) op [a;b] (cm0 ctx)) scv0 scl = 
+    SOME r <- ofoldr (fun a b => eval_operation (cge ctx) (csp ctx) op [a;b] (cm0 ctx)) v0 l IN 
+    (scalev r).
+Proof.
+  induction l; simpl.
+  - try_simplify_someHyps.
+  - intros lsc. clear SCALE_v0.
+    autodestruct. intros ACC0.
+    autodestruct; try_simplify_someHyps.
+    intros. rewrite IHl; clear IHl; eauto.
+    autodestruct.
+    auto.
+Qed.
+
+Variable scale: sval -> sval.
+
+Hypothesis scale_correct: forall ctx sv, 
+   eval_sval ctx (scale sv) = SOME v <- eval_sval ctx sv IN scalev v.
+
+Fixpoint scale_l (lsv: list_sval): list_sval :=
+  match lsv with
+  | Snil _ => fSnil 
+  | Scons sv lsv' _ => fScons (scale sv) (scale_l lsv')
+  end.
+
+Lemma scale_l_correct: forall ctx lsv, 
+   eval_list_sval ctx (scale_l lsv) = SOME lv <- eval_list_sval ctx lsv IN ofoldr (fun a l0 => SOME sca <- scalev a IN Some (sca::l0)) nil lv.
+Proof.
+  induction lsv; simpl; auto.
+  rewrite !scale_correct.
+  simplify_option.
+Qed.
+
+Definition rescale (sv: sval): sval :=
+  match sv with
+  | Sfoldr op l sv0 _ => 
+    if select_op op then fSfoldr op (scale_l l) (scale sv0) else scale sv
+  | _ => scale sv
+  end.
+
+Lemma rescale_correct ctx sv v:
+  eval_sval ctx (scale sv) = Some v ->
+  eval_sval ctx (rescale sv) = Some v.
+Proof.
+  unfold rescale.
+  do 2 autodestruct.
+  intros OP _. simpl.
+  rewrite !scale_correct. simpl.
+  rewrite !scale_l_correct. simpl.
+  do 4 autodestruct.
+  - autodestruct. 
+    * intros; erewrite scale_distr_aux; eauto.
+      try_simplify_someHyps.
+    * admit. (* FIXME *)
+  -  admit. (* FIXME *)
+Admitted.
+
+End Scale.
+
+
+(* Essai d'une fonction "merge" sur les listes triées *)
+Import Datatypes.
+
+Section merge.
+
+Variable merge1: sval -> sval -> sval.
+Variable compare: sval -> sval -> comparison. (* typiquement définie à l'aide "ImpHCons.PureComparisons.fast_cmp" *)
+
+Fixpoint merge (l1 l2: list_sval) {struct l1}: list_sval :=
+  match l1 with
+  | Snil _ => l2
+  | Scons sv1 l1' _ =>
+     (fix merge_in l2 { struct l2 } :=
+     match l2 with
+     | Snil _ => l1
+     | Scons sv2 l2' _ =>
+       match compare sv1 sv2 with
+       | Lt => fScons sv1 (merge l1' l2)
+       | Eq => fScons (merge1 sv1 sv2) (merge l1' l2')
+       | Gt => fScons sv2 (merge_in l2')
+       end
+    end) l2
+  end.
+
+End merge.
+
+(****
+  FIN des essais sur la représentation des formes affines 
+*)
+
 
 Definition eval_scondition ctx (cond: condition) (lsv: list_sval): option bool :=
   SOME args <- eval_list_sval ctx lsv IN
@@ -235,6 +359,7 @@ Proof.
       eval_smem (Bcctx ge sp rs1 m) sm = eval_smem (Bcctx ge sp rs2 m) sm); simpl in *; auto.
   + intros. rewrite EQREGS; auto.
   + intros. rewrite IHsv; auto.
+  + intros (SVF & LSVF). rewrite IHsv, IHsv0; auto.
   + intros (SMF & LSVF). rewrite IHsv, IHsv0; auto.
   + intros (SVF & LSVF). rewrite IHsv, IHsv0; auto.
   + intros (SMF & LSVF & SVF). rewrite IHsv, IHsv0, IHsv1; auto.
@@ -250,6 +375,10 @@ Proof.
     (P1 := fun sm => True); simpl in *; try tauto.
   + intros (SMF & LSVF). rewrite IHsv; auto.
     autodestruct.
+    intros; eapply op_depends_on_memory_correct; eauto.
+  + intros (SMF & LSVF & SVF). rewrite IHsv, IHsv0; auto.
+    do 2 autodestruct.
+    intros; eapply ofoldr_ext.
     intros; eapply op_depends_on_memory_correct; eauto.
   + intros (SVF & LSVF). rewrite IHsv, IHsv0; auto.
 Qed.
@@ -849,8 +978,9 @@ Proof.
   induction sv using sval_mut with
     (P0 := fun lsv => eval_list_sval (bcctx1 ctx) lsv = eval_list_sval (bcctx2 ctx) lsv)
     (P1 := fun sm => eval_smem (bcctx1 ctx) sm = eval_smem (bcctx2 ctx) sm); simpl in *; auto.
-  + rewrite IHsv; clear IHsv. destruct (eval_list_sval _ _); auto.
+  + rewrite IHsv; clear IHsv. autodestruct.
     erewrite eval_operation_preserved; eauto.
+  + rewrite IHsv, IHsv0; clear IHsv IHsv0; autodestruct. 
   + rewrite IHsv0; clear IHsv0. 
     autodestruct; intros.
     erewrite IHsv; do 2 autodestruct;
@@ -1909,6 +2039,10 @@ Fixpoint sv_subst (substm: smem) (subst: reg -> option sval) (sv: sval): sval :=
   | Sop op lsv _ =>
      let lsv' := lsv_subst substm subst lsv in
      fSop op lsv'
+  | Sfoldr op lsv sv0 _ => 
+     let lsv' := lsv_subst substm subst lsv in
+     let sv0' := sv_subst substm subst sv0 in
+     fSfoldr op lsv' sv0'
   | Sload sm trap chunk addr lsv _ =>
      let sm' := sm_subst substm subst sm in
      let lsv' := lsv_subst substm subst lsv in
@@ -1946,6 +2080,8 @@ Proof.
     simpl; try (rewrite IHsv); try (rewrite IHsv0); try (rewrite IHsv1); eauto.
   - generalize (EVAL_REG r); autodestruct; simpl; try_simplify_someHyps.
   - autodestruct. intros; eapply op_valid_pointer_eq; eauto.
+  - do 2 autodestruct. intros; eapply ofoldr_ext.
+    intros; eapply op_valid_pointer_eq; eauto. 
 Qed.
 
 (* Unused but good to know... *)
