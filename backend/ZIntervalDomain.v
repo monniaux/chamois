@@ -4,7 +4,21 @@ Require Import Coqlib Values Zbits Integers Lattice.
 Require Import RTL Registers Maps.
 Require Eqdep_dec.
 Require Import Program.
-Require ValueDomain.
+
+Inductive ibool :=
+  | Bnone
+  | Just (b : bool)
+  | Maybe (b: bool)
+  | Any_bool
+  | Btop.
+
+Inductive cmatch : option bool -> ibool -> Prop :=
+  | cmatch_none : cmatch None Bnone
+  | cmatch_just : forall b, cmatch (Some b) (Just b)
+  | cmatch_maybe_none: forall b, cmatch None (Maybe b)
+  | cmatch_maybe_some: forall b, cmatch (Some b) (Maybe b)
+  | cmatch_any: forall b, cmatch (Some b) Any_bool
+  | cmatch_top: forall ob, cmatch ob Btop.
 
 Unset Transparent Obligations.
 
@@ -935,17 +949,18 @@ Hypothesis zmatch_filter_not :
          (CMP : pred x y = false),
     exists a', exists b',
       filter_not a b = Some(a', b') /\ zmatch x a' /\ zmatch y b'.
-Definition filter_to_eval (a b : t) : ValueDomain.abool :=
+
+Definition filter_to_eval (a b : t) : ibool :=
   match (filter a b), (filter_not a b) with
-  | (Some _), (Some _) => ValueDomain.Btop
-  | (Some _), None => ValueDomain.Just true
-  | None, (Some _) => ValueDomain.Just false
-  | None, None => ValueDomain.Bnone
+  | (Some _), (Some _) => Any_bool
+  | (Some _), None => Just true
+  | None, (Some _) => Just false
+  | None, None => Bnone
   end.
 
 Lemma filter_to_eval_sound:
   forall (x y : Z.t) (a b : t) (AMATCH: zmatch x a) (BMATCH: zmatch y b),
-    ValueDomain.cmatch (Some (pred x y)) (filter_to_eval a b).
+    cmatch (Some (pred x y)) (filter_to_eval a b).
 Proof.
   intros. unfold filter_to_eval.
   destruct (pred x y) eqn:PRED.
@@ -1322,6 +1337,56 @@ Proof.
     rewrite RE. constructor. assumption.
 Qed.
 
+Module AVal <: SEMILATTICE_WITH_TOP.
+
+  Definition t := ival.
+  Definition eq (x y: t) := (x = y).
+  Definition eq_refl: forall x, eq x x := (@eq_refl t).
+  Definition eq_sym: forall x y, eq x y -> eq y x := (@eq_sym t).
+  Definition eq_trans: forall x y z, eq x y -> eq y z -> eq x z := (@eq_trans t).
+  Definition eq_dec (x y : t) : {x=y} + {x<>y}.
+  Proof.
+    generalize Int_Modulus_Interval.eq_dec.
+    generalize Int64_Modulus_Interval.eq_dec.
+    decide equality.
+  Qed.
+    
+  Definition beq (x y: t) : bool := if eq_dec x y then true else false.
+  Lemma beq_correct: forall x y, beq x y = true -> eq x y.
+  Proof.
+    unfold beq, eq.
+    intros.
+    destruct eq_dec; congruence.
+  Qed.
+
+  Definition ge := ige.
+  Lemma ge_refl : forall x y : t, eq x y -> ge x y.
+  Proof.
+    unfold eq, ge.
+    intros. subst. apply ige_refl.
+  Qed.
+  
+  Definition ge_trans := ige_trans.
+
+  Definition lub := ilub.
+  Definition ge_lub_left := ige_lub_left.
+  Definition ge_lub_right := ige_lub_right.
+
+  Definition bot := Ibot.
+
+  Lemma ge_bot: forall x, ge x bot.
+  Proof.
+    intro. constructor.
+  Qed.
+
+  Definition top := Itop.
+
+  Lemma ge_top: forall x, ge top x.
+  Proof.
+    intro. constructor.
+  Qed.
+End AVal.
+
 Lemma zmatch_intconst:
  forall n,
    Int_Modulus_Interval.zmatch (Int.unsigned n)
@@ -1427,7 +1492,7 @@ Proof.
 Qed.
 
 Definition cmpu_bool (cmp : comparison)
-           (a0 a1 : ival) : ValueDomain.abool :=
+           (a0 a1 : ival) : ibool :=
   match a0, a1 with
   | (Iint i0), (Iint i1) =>
       match cmp with
@@ -1457,12 +1522,12 @@ Definition cmpu_bool (cmp : comparison)
             Int_Modulus_Interval.filter_equal
             i0 i1
       end
-  | _, _ => ValueDomain.Btop
+  | _, _ => Btop
   end.
 
 Lemma cmpu_bool_sound:
   forall valid c v w x y, vmatch v x -> vmatch w y ->
-    ValueDomain.cmatch (Val.cmpu_bool valid c v w) (cmpu_bool c x y).
+    cmatch (Val.cmpu_bool valid c v w) (cmpu_bool c x y).
 Proof.
   intros. unfold Val.cmpu_bool, cmpu_bool.
   inv H; try constructor; inv H0; try constructor.
@@ -1610,7 +1675,7 @@ Proof.
 Qed.
 
 Definition cmplu_bool (cmp : comparison)
-           (a0 a1 : ival) : ValueDomain.abool :=
+           (a0 a1 : ival) : ibool :=
   match a0, a1 with
   | (Ilong i0), (Ilong i1) =>
       match cmp with
@@ -1640,12 +1705,12 @@ Definition cmplu_bool (cmp : comparison)
             Int64_Modulus_Interval.filter_equal
             i0 i1
       end
-  | _, _ => ValueDomain.Btop
+  | _, _ => Btop
   end.
 
 Lemma cmplu_bool_sound:
   forall valid c v w x y, vmatch v x -> vmatch w y ->
-    ValueDomain.cmatch (Val.cmplu_bool valid c v w) (cmplu_bool c x y).
+    cmatch (Val.cmplu_bool valid c v w) (cmplu_bool c x y).
 Proof.
   intros. unfold Val.cmplu_bool, cmplu_bool.
   inv H; try constructor; inv H0; try constructor.
@@ -1872,17 +1937,25 @@ Proof.
   reflexivity.
 Qed.
 
-Definition of_optbool (x : ValueDomain.abool) :=
+Definition int0 := intconst Int.zero.
+Definition int1 := intconst Int.one.
+Definition int01 := AVal.lub int0 int1.
+
+Definition of_optbool (x : ibool) :=
   match x with
-  | ValueDomain.Just b => intconst (if b then Int.one else Int.zero)
+  | Just b => if b then int1 else int0
+  | Any_bool => int01
   | _ => Itop
   end.
 
 Lemma of_optbool_sound:
-  forall ob ab, ValueDomain.cmatch ob ab -> vmatch (Val.of_optbool ob) (of_optbool ab).
+  forall ob ab, cmatch ob ab -> vmatch (Val.of_optbool ob) (of_optbool ab).
 Proof.
   intros. inv H; cbn; try constructor.
-  destruct b; constructor; apply Int_Modulus_Interval.zmatch_intconst.
+  - destruct b; constructor; apply Int_Modulus_Interval.zmatch_intconst.
+  - destruct b; constructor.
+    + apply Int_Modulus_Interval.zmatch_lub_right. apply Int_Modulus_Interval.zmatch_intconst.
+    + apply Int_Modulus_Interval.zmatch_lub_left. apply Int_Modulus_Interval.zmatch_intconst.
 Qed.
 
 Program Definition longofintu (v: ival) :=
@@ -1924,56 +1997,6 @@ Lemma loword_sound: forall v x, vmatch v x -> vmatch (Val.loword v) (loword x).
 Proof.
   (* TODO *)
 Admitted.
-
-Module AVal <: SEMILATTICE_WITH_TOP.
-
-  Definition t := ival.
-  Definition eq (x y: t) := (x = y).
-  Definition eq_refl: forall x, eq x x := (@eq_refl t).
-  Definition eq_sym: forall x y, eq x y -> eq y x := (@eq_sym t).
-  Definition eq_trans: forall x y z, eq x y -> eq y z -> eq x z := (@eq_trans t).
-  Definition eq_dec (x y : t) : {x=y} + {x<>y}.
-  Proof.
-    generalize Int_Modulus_Interval.eq_dec.
-    generalize Int64_Modulus_Interval.eq_dec.
-    decide equality.
-  Qed.
-    
-  Definition beq (x y: t) : bool := if eq_dec x y then true else false.
-  Lemma beq_correct: forall x y, beq x y = true -> eq x y.
-  Proof.
-    unfold beq, eq.
-    intros.
-    destruct eq_dec; congruence.
-  Qed.
-
-  Definition ge := ige.
-  Lemma ge_refl : forall x y : t, eq x y -> ge x y.
-  Proof.
-    unfold eq, ge.
-    intros. subst. apply ige_refl.
-  Qed.
-  
-  Definition ge_trans := ige_trans.
-
-  Definition lub := ilub.
-  Definition ge_lub_left := ige_lub_left.
-  Definition ge_lub_right := ige_lub_right.
-
-  Definition bot := Ibot.
-
-  Lemma ge_bot: forall x, ge x bot.
-  Proof.
-    intro. constructor.
-  Qed.
-
-  Definition top := Itop.
-
-  Lemma ge_top: forall x, ge top x.
-  Proof.
-    intro. constructor.
-  Qed.
-End AVal.
 
 Module AE := LPMap(AVal).
 
@@ -2060,4 +2083,4 @@ Qed.
 Module Interval_Analysis := ADD_BOTTOM(AE).
 
 Global Hint Resolve vmatch_glb zmatch_intconst zmatch_longconst intconst_sound longconst_sound any_int_sound any_long_sound add_sound sub_sound mul_sound addl_sound subl_sound mull_sound neg_sound negl_sound cmpu_bool_sound cmplu_bool_sound : ival.
-Global Hint Constructors ValueDomain.cmatch : ival.
+Global Hint Constructors cmatch : ival.
