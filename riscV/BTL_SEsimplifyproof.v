@@ -1532,8 +1532,7 @@ Qed.
 
 Lemma target_cbranch_expanse_nofail hrs c1 l1 ctx sis c2 l2: forall
   (TARGET: target_cbranch_expanse hrs c1 l1 = Some (c2, l2))
-  (REF: ris_refines ctx hrs sis)
-  (OK: ris_ok ctx hrs)
+  (REF: ris_refines_ok ctx hrs sis)
   (LMAP: lmap_sv sis l1 = None),
   False.
 Proof.
@@ -1547,8 +1546,7 @@ Qed.
 
 Lemma target_cbranch_expanse_correct hrs c1 l1 ctx sis c2 l2 l3: forall
   (TARGET: target_cbranch_expanse hrs c1 l1 = Some (c2, l2))
-  (REF: ris_refines ctx hrs sis)
-  (OK: ris_ok ctx hrs)
+  (REF: ris_refines_ok ctx hrs sis)
   (LMAP: lmap_sv sis l1 = Some l3),
   eval_scondition ctx c2 l2 =
   eval_scondition ctx c1 l3.
@@ -1642,8 +1640,7 @@ Local Hint Resolve target_cbranch_expanse_nofail
 
 Theorem rewrite_cbranches_nofail RRULES hrs c1 l1 ctx sis c2 l2: forall
   (H: rewrite_cbranches RRULES hrs c1 l1 = Some (c2, l2))
-  (REF: ris_refines ctx hrs sis)
-  (OK: ris_ok ctx hrs)
+  (REF: ris_refines_ok ctx hrs sis)
   (LMAP: lmap_sv sis l1 = None),
   False.
 Proof.
@@ -1652,8 +1649,7 @@ Qed.
 
 Theorem rewrite_cbranches_correct RRULES hrs c1 l1 ctx sis c2 l2 l3: forall
   (H: rewrite_cbranches RRULES hrs c1 l1 = Some (c2, l2))
-  (REF: ris_refines ctx hrs sis)
-  (OK: ris_ok ctx hrs)
+  (REF: ris_refines_ok ctx hrs sis)
   (LMAP: lmap_sv sis l1 = Some l3),
   eval_scondition ctx c2 l2 =
   eval_scondition ctx c1 l3.

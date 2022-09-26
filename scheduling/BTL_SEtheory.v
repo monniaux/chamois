@@ -98,6 +98,31 @@ Proof.
   case o; simpl; rewrite ?EARGS, ?EMEM; reflexivity.
 Qed.
 
+(* Equivalence relation on [option sval] *)
+Inductive optsv_simu ctx: option sval -> option sval -> Prop :=
+  | Ssome_simu sv1 sv2
+      (SIMU: sval_equiv ctx sv1 sv2)
+     :optsv_simu ctx (Some sv1) (Some sv2)
+  | Snone_simu: optsv_simu ctx None None
+.
+
+Global Instance optsv_simu_Equivalence {ctx} : Equivalence (optsv_simu ctx).
+Proof.
+  constructor.
+  - intros []; constructor; reflexivity.
+  - intros ? ? []; constructor; auto.
+  - intros ? ? ?; do 2 inversion 1; try constructor; auto.
+    rewrite SIMU. apply SIMU0.
+Qed.
+
+Lemma eval_osv_morph [ctx osv0 osv1]
+  (EQ : optsv_simu ctx osv0 osv1):
+  eval_osv ctx osv0 = eval_osv ctx osv1.
+Proof.
+  case EQ; simpl; auto.
+Qed.
+
+
 Definition eval_scondition ctx (cond: condition) (lsv: list_sval): option bool :=
   SOME args <- eval_list_sval ctx lsv IN
   eval_condition cond args (cm0 ctx).
@@ -989,6 +1014,35 @@ Record sistate :=
     sis_pre_preserved: forall pctx, sis_pre (bcctx1 pctx) <-> sis_pre (bcctx2 pctx)
   }.
 
+Record sistate_eq ctx (si0 si1 : sistate) : Prop := {
+    EQ_SIS_PRE:  si0.(sis_pre) ctx <-> si1.(sis_pre) ctx;
+    EQ_SIS_SREG: forall (r : reg), optsv_simu ctx (si0.(sis_sreg) r) (si1.(sis_sreg) r);
+    EQ_SIS_SMEM: smem_equiv ctx (si0.(sis_smem)) (si1.(sis_smem))
+  }.
+
+Global Instance sistate_Equivalence {ctx : iblock_common_context} : Equivalence (sistate_eq ctx).
+Proof.
+  constructor.
+  - intros ?; constructor; reflexivity.
+  - intros ? ? []; constructor; symmetry; auto.
+  - intros ? ? ? [] []; constructor; etransitivity; eauto.
+Qed.
+
+Lemma sreg_ok_morph [ctx si0 si1]:
+  sistate_eq ctx si0 si1 ->
+  sreg_ok ctx si0 <-> sreg_ok ctx si1.
+Proof.
+  revert si0 si1; eassert (Sym : _). 2:{
+    intros si0 si1 EQ; split.
+    + apply (Sym si0 si1 EQ).
+    + apply Sym; symmetry; apply EQ.
+  }
+  unfold sreg_ok; intros si0 si1 [] H r ?.
+  specialize (EQ_SIS_SREG0 r); inversion EQ_SIS_SREG0; [|congruence].
+  injection 1 as <-; rewrite <- SIMU; eapply H; eauto.
+Qed.
+
+
 (** Predicate on which (rs, m) is a possible final state after evaluating [ss]
     on ((crs0 ctx), (cm0 ctx)) *)
 Definition sem_sistate ctx (sis: sistate) (rs: regset) (m: mem): Prop :=
@@ -1216,6 +1270,21 @@ Record sis_ok ctx (sis: sistate): Prop := {
   OK_SMEM: eval_smem ctx sis.(sis_smem) <> None;
   OK_SREG: sreg_ok ctx sis
 }.
+
+Lemma sis_ok_morph [ctx si0 si1]:
+  sistate_eq ctx si0 si1 ->
+  sis_ok ctx si0 <-> sis_ok ctx si1.
+Proof.
+  revert si0 si1; eassert (Sym : _). 2:{
+    intros si0 si1 EQ; split.
+    + apply (Sym si0 si1 EQ).
+    + apply Sym; symmetry; apply EQ.
+  }
+  intros si0 si1 EQ []; inversion EQ; constructor.
+  + apply EQ_SIS_PRE0; auto.
+  + rewrite <- EQ_SIS_SMEM0; auto.
+  + apply (sreg_ok_morph EQ); auto.
+Qed.
 
 Lemma sis_ok_preserved ctx sis:
   sis_ok (bcctx1 ctx) sis <-> sis_ok (bcctx2 ctx) sis.
@@ -1854,29 +1923,6 @@ Proof.
 Qed.
 
 (** * Simulation properties on internal states *)
-Inductive optsv_simu ctx: (option sval) -> (option sval) -> Prop :=
-  | Ssome_simu sv1 sv2
-      (SIMU: sval_equiv ctx sv1 sv2)
-     :optsv_simu ctx (Some sv1) (Some sv2)
-  | Snone_simu: optsv_simu ctx None None
-  .
-
-Global Instance optsv_simu_Equivalence {ctx} : Equivalence (optsv_simu ctx).
-Proof.
-  constructor.
-  - intros []; constructor; reflexivity.
-  - intros ? ? []; constructor; auto.
-  - intros ? ? ?; do 2 inversion 1; try constructor; auto.
-    rewrite SIMU. apply SIMU0.
-Qed.
-
-Lemma eval_osv_morph [ctx osv0 osv1]
-  (EQ : optsv_simu ctx osv0 osv1):
-  eval_osv ctx osv0 = eval_osv ctx osv1.
-Proof.
-  case EQ; simpl; auto.
-Qed.
-
 
 Inductive svident_simu ctx: (sval + ident) -> (sval + ident) -> Prop :=
   | Sleft_simu sv1 sv2
@@ -2170,6 +2216,16 @@ Next Obligation.
   unfold sreg_ok; intuition eauto;
   try (rewrite eval_sval_preserved in * || rewrite <- eval_sval_preserved in *; eauto);
   try (apply sis_pre_preserved; auto).
+Qed.
+
+Lemma tr_sis_morph [ctx sis fp0 fp1 sinit]:
+  fpa_eq fp0 fp1 ->
+  sistate_eq ctx (tr_sis sis fp0 sinit) (tr_sis sis fp1 sinit).
+Proof.
+  intros [FPA_OK_EQ FPA_REG_EQ]; constructor.
+  - simpl; setoid_rewrite FPA_OK_EQ; reflexivity.
+  - intro r; simpl. unfold si_apply. rewrite FPA_REG_EQ. reflexivity.
+  - reflexivity.
 Qed.
 
 Definition tr_sis_ok ctx sis (si: fpasv): Prop :=

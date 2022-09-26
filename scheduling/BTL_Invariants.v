@@ -111,6 +111,7 @@
 *)
 
 Require Import Coqlib Maps Floats.
+Require Import Classes.RelationClasses.
 Require Import AST.
 Require Import Op Registers.
 Require Import OptionMonad.
@@ -262,6 +263,15 @@ Lemma fpa_eq_refl: forall si, fpa_eq si si.
 Proof.
   intros; repeat constructor; auto.
 Qed.
+
+Global Instance fpasv_Equivalence : Equivalence fpa_eq.
+Proof.
+  constructor.
+  - intros ?; constructor; reflexivity.
+  - intros ? ? []; constructor; symmetry; auto.
+  - intros ? ? ? [] []; constructor; etransitivity; eauto.
+Qed.
+
 
 Definition si_apply (si: fpasv) r: option sval := (fpa_reg si)!r.
 Coercion si_apply: fpasv >-> Funclass.

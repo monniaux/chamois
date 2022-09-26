@@ -322,8 +322,8 @@ Lemma simu_check_single_correct (RRULES: rrules_set) (f1 f2: function) (ibf1 ibf
   WHEN simu_check_single RRULES f1 f2 ibf1 ibf2 gm pc ~> _ THEN
   instantiate_context match_sexec_si_ref gm ibf1.(entry) ibf2.(entry) pc. 
 Proof.
-  unfold instantiate_context, match_sexec_si_ref, match_sexec_live_ref, 
-  symb_exec_ok; wlp_simplify.
+  unfold instantiate_context, match_sexec_si_ref, match_sexec_live_ref, symb_exec_ok;
+  wlp_simplify.
   set (HCF := {| hC_sval := hC (fst (fst exta));
                hC_list_sval := hC (snd (fst exta));
                hC_smem := hC (snd exta) |}).
@@ -335,8 +335,9 @@ Proof.
   intros (REF_INVS & MEM_EQ_INVS & RINIT_INVS & INCL_INVS & GLUE_ALIVE).
   assert (MEM_EQ_H_INV: ris_smem exta1 = ris_smem exta0) by (rewrite MEM_EQ_H, MEM_EQ_INVS; auto).
   exploit sis_source_refines; eauto; wlp_simplify.
-  intros REF_SRC. assert (RST1E: rst_refines true (bcctx1 ctx) exta2 ssE) by
-  (eapply hrexec_correct1; eauto; wlp_simplify).
+  intros REF_SRC.
+  assert (RST1E: rst_refines true (bcctx1 ctx) exta2 ssE)
+    by (eapply hrexec_correct1; eauto; wlp_simplify).
   eapply tr_hstate_correct with (ctx2:=bcctx1 ctx) in Hexta4; eauto; wlp_simplify.
   2: unfold ctx_switch_prop; left; reflexivity.
   eapply tr_hstate_correct with (ctx2:=bcctx2 ctx) in Hexta5; eauto; wlp_simplify.

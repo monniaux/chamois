@@ -43,8 +43,7 @@ Fixpoint hlist_sreg_get (hrs: ristate) (l: list reg): ?? list_sval :=
 Lemma hlist_sreg_get_spec hrs l:
   WHEN hlist_sreg_get hrs l ~> lsv THEN
   forall ctx sis
-  (ROK: ris_ok ctx hrs)
-  (RR: ris_refines ctx hrs sis),
+  (RR: ris_refines_ok ctx hrs sis),
   exists lsv', lmap_sv sis l = Some lsv' /\ list_sval_equiv ctx lsv lsv'.
 Proof.
   induction l; simpl; [wlp_simplify|wlp_seq].
@@ -57,8 +56,7 @@ Global Opaque hlist_sreg_get.
 
 Lemma hlist_sreg_get_nofail hrs l:
   WHEN hlist_sreg_get hrs l ~> lsv THEN forall ctx sis
-  (ROK: ris_ok ctx hrs)
-  (RR: ris_refines ctx hrs sis)
+  (RR: ris_refines_ok ctx hrs sis)
   (LMAP: lmap_sv sis l = None), False.
 Proof.
   intros ? H; intros. eapply hlist_sreg_get_spec in H as [? [?]]; eauto. congruence.
@@ -66,8 +64,7 @@ Qed.
 
 Lemma hlist_sreg_get_correct hrs l:
   WHEN hlist_sreg_get hrs l ~> lsv THEN forall ctx sis lsv'
-  (ROK: ris_ok ctx hrs)
-  (RR: ris_refines ctx hrs sis)
+  (RR: ris_refines_ok ctx hrs sis)
   (LMAP: lmap_sv sis l = Some lsv'),
   list_sval_equiv ctx lsv lsv'.
 Proof.
@@ -91,8 +88,7 @@ Definition cbranch_expanse (prev: ristate) (cond: condition)
 Lemma cbranch_expanse_spec hrs c l:
   WHEN cbranch_expanse hrs c l ~> r THEN
   forall ctx sis
-  (ROK: ris_ok ctx hrs)
-  (RR: ris_refines ctx hrs sis),
+  (RR: ris_refines_ok ctx hrs sis),
   exists lsv, lmap_sv sis l = Some lsv /\
     eval_scondition ctx (fst r) (snd r) = eval_scondition ctx c lsv.
 Proof.
@@ -101,9 +97,9 @@ Proof.
   - intros vargs' PJ; intros; apply fsval_list_proj_correct in PJ.
     case lmap_sv as [lsv|] eqn:LSV.
     + exists lsv; split. reflexivity. simpl.
-      eapply rewrite_cbranches_correct in REW as <-; eauto.
+      eapply rewrite_cbranches_correct in REW as <-; eauto using ROK.
       unfold eval_scondition. rewrite PJ. reflexivity.
-    + exfalso. eapply rewrite_cbranches_nofail in REW; eauto.
+    + exfalso. eapply rewrite_cbranches_nofail in REW; eauto using ROK.
   - intros vargs GETL; intros; eapply hlist_sreg_get_spec in GETL as [lsv [? EVAL]]; eauto.
     exists lsv; simpl; unfold eval_scondition; rewrite EVAL; auto.
 Qed.
@@ -111,17 +107,15 @@ Global Opaque cbranch_expanse.
 
 Lemma cbranch_expanse_lmap_nofail hrs c l:
   WHEN cbranch_expanse hrs c l ~> r THEN forall ctx sis
-  (ROK: ris_ok ctx hrs)
-  (RR: ris_refines ctx hrs sis),
+  (RR: ris_refines_ok ctx hrs sis),
   lmap_sv sis l = None -> False.
 Proof.
   intros ? H; intros. eapply cbranch_expanse_spec in H as [?[?]]; eauto. congruence.
 Qed.
-  
+
 Lemma cbranch_expanse_correct hrs c1 l1:
   WHEN cbranch_expanse hrs c1 l1 ~> r THEN forall ctx sis l3
-  (ROK: ris_ok ctx hrs)
-  (RR: ris_refines ctx hrs sis)
+  (RR: ris_refines_ok ctx hrs sis)
   (LMAP: lmap_sv sis l1 = Some l3),
   eval_scondition ctx (fst r) (snd r) =
   eval_scondition ctx c1 l3.
@@ -163,8 +157,7 @@ Definition hrexec_store chunk addr args src hrs: ?? ristate :=
 Lemma hrexec_store_spec chunk addr args src hrs:
   WHEN hrexec_store chunk addr args src hrs ~> hrs' THEN
   forall ctx sis
-  (ROK: ris_ok ctx hrs)
-  (RR: ris_refines ctx hrs sis),
+  (RR: ris_refines_ok ctx hrs sis),
   exists sis',
     sexec_store chunk addr args src sis = Some sis' /\
     ris_refines ctx hrs' sis'.
@@ -175,7 +168,7 @@ Proof.
     eapply hrs_sreg_get_spec      in GSRC  as [ssrc  [-> EQS]]; eauto.
     eapply hrewrite_store_correct in REW.
   eexists; split. reflexivity.
-  apply rset_mem_correct; auto.
+  apply rset_mem_correct1; auto.
   - rewrite REW. simpl; intros ->. repeat autodestruct.
   - rewrite REW. simpl. erewrite MEM_EQ, EQA, EQS; eauto.
 Qed.
@@ -190,8 +183,7 @@ Qed.
 
 Lemma hrexec_store_nofail chunk addr args src hrs:
   WHEN hrexec_store chunk addr args src hrs ~> _ THEN forall ctx sis
-  (ROK: ris_ok ctx hrs)
-  (RR: ris_refines ctx hrs sis),
+  (RR: ris_refines_ok ctx hrs sis),
   sis src = None -> False.
 Proof.
   wlp_simplify. wlp_exploit hrs_sreg_get_nofail.
@@ -199,8 +191,7 @@ Qed.
 
 Lemma hrexec_store_lmap_nofail chunk addr args src hrs:
   WHEN hrexec_store chunk addr args src hrs ~> _ THEN forall ctx sis
-  (ROK: ris_ok ctx hrs)
-  (RR: ris_refines ctx hrs sis),
+  (RR: ris_refines_ok ctx hrs sis),
   lmap_sv sis args = None -> False.
 Proof.
   wlp_simplify. wlp_exploit hlist_sreg_get_nofail.
@@ -216,9 +207,9 @@ Proof.
   exploit hrewrite_store_correct. eassumption. intros H1.
   unfold sexec_store; repeat autodestruct; intros.
   inv SEXEC; eapply rset_mem_correct; simpl; eauto.
-  - intros X; erewrite H1; eauto.
+  - intros; erewrite H1; eauto.
     simplify_option.
-  - intros X; inversion RR.
+  - intros ROK; apply (ok_ref ROK) in RR. inversion RR.
     erewrite H1; eauto. simpl. erewrite H0 with (sreg:=sis), EQ; eauto.
     rewrite MEM_EQ.
     erewrite H. all:eauto.
@@ -263,8 +254,7 @@ Fixpoint hbuiltin_arg (hrs: ristate) (arg : builtin_arg reg): ?? builtin_arg sva
 
 Lemma hbuiltin_arg_nofail hrs arg:
   WHEN hbuiltin_arg hrs arg ~> hargs THEN forall ctx sis
-  (ROK: ris_ok ctx hrs)
-  (RR: ris_refines ctx hrs sis),
+  (RR: ris_refines_ok ctx hrs sis),
   map_builtin_arg_opt sis arg = None -> False.
 Proof.
   induction arg; wlp_simplify; try (inv H; fail);
@@ -308,8 +298,7 @@ Fixpoint hbuiltin_args hrs (args: list (builtin_arg reg)): ?? list (builtin_arg 
 
 Lemma hbuiltin_args_nofail hrs args:
   WHEN hbuiltin_args hrs args ~> hargs THEN forall ctx sis
-  (ROK: ris_ok ctx hrs)
-  (RR: ris_refines ctx hrs sis),
+  (RR: ris_refines_ok ctx hrs sis),
   bamap_opt (map_builtin_arg_opt sis) args = None -> False.
 Proof.
   unfold bamap_opt; induction args; wlp_simplify; try solve [inv H].
@@ -342,8 +331,7 @@ Definition hsum_left_optmap {A B C} (f: A -> ?? B) (x: A + C): ?? (B + C) :=
 
 Lemma hsum_left_optmap_nofail hrs (ros: reg + ident):
   WHEN hsum_left_optmap (@hrs_sreg_get HCF hrs) ros ~> hsi THEN forall ctx (sis: sistate)
-  (ROK: ris_ok ctx hrs)
-  (RR: ris_refines ctx hrs sis),
+  (RR: ris_refines_ok ctx hrs sis),
   sum_left_optmap sis ros = None -> False.
 Proof.
   destruct ros; wlp_simplify; try congruence.
@@ -391,8 +379,7 @@ Definition hrexec_final_sfv (i: final) hrs: ?? sfval :=
 
 Lemma hrexec_final_sfv_nofail ctx fi hrs sis:
   WHEN hrexec_final_sfv fi hrs ~> sfv THEN forall
-  (ROK: ris_ok ctx hrs)
-  (RR: ris_refines ctx hrs sis)
+  (RR: ris_refines_ok ctx hrs sis)
   (SEXEC: sexec_final_sfv fi sis = None),
   False.
 Proof.
@@ -409,8 +396,7 @@ Qed.
 
 Lemma hrexec_final_sfv_correct ctx fi hrs sis:
   WHEN hrexec_final_sfv fi hrs ~> sfv THEN forall sfv'
-  (ROK: ris_ok ctx hrs)
-  (RR: ris_refines ctx hrs sis)
+  (RR: ris_refines_ok ctx hrs sis)
   (SFV: sexec_final_sfv fi sis = Some sfv'),
   sfv_simu ctx sfv sfv'.
 Proof.
@@ -484,7 +470,7 @@ Lemma hrexec_rec_correct1 ctx ib:
   rst_refines true ctx rst ss.
 Proof.
   induction ib; wlp_simplify; simpl in *;
-  try (autodestruct; [| inv SOUT; fail ]); inversion RR.
+  try (autodestruct; [| solve [inv SOUT]]); inversion RR.
   - (* BF *)
     inv SOUT. apply OK_EQUIV in SOK.
     intros; exploit hrexec_final_sfv_correct; eauto.
@@ -585,7 +571,7 @@ Lemma hrexec_rec_correct2 ctx ib:
 Proof.
   induction ib; simpl; intros; wlp_simplify; eauto.
   - (* BF *)
-    inv ROUT. autodestruct; intros.
+    inv ROUT; apply (ok_ref ROK) in RR. autodestruct; intros.
     exploit hrexec_final_sfv_correct; eauto.
     exploit hrexec_final_sfv_nofail; eauto; contradiction.
   - (* Bnop *) eapply CONT; eauto.
@@ -597,7 +583,7 @@ Proof.
         unfold root_sapply. rewrite <- lmap_sv_input_subst, EQ. reflexivity.
       * wlp_exploit (@hrs_rsv_set_preserv_rinit HCF).
     + wlp_exploit (@hrs_rsv_set_input_lmap_nofail _ _ RRULES).
-      exploit (@hrs_ok_op_okpreserv HCF); eauto.
+      exploit (@hrs_ok_op_okpreserv HCF); eauto using ok_ref.
       rewrite <- lmap_sv_input_subst; auto.
   - (* Bload *)
     unfold sexec_load.
@@ -607,7 +593,7 @@ Proof.
         unfold root_sapply. rewrite <- lmap_sv_input_subst, EQ. reflexivity.
       * wlp_exploit (@hrs_rsv_set_preserv_rinit HCF).
     + wlp_exploit (@hrs_rsv_set_input_lmap_nofail _ _ RRULES).
-      exploit (@hrs_ok_load_okpreserv HCF); eauto.
+      exploit (@hrs_ok_load_okpreserv HCF); eauto using ok_ref.
       rewrite <- lmap_sv_input_subst; auto.
   - (* Bstore *)
     unfold sexec_store in *.
@@ -617,18 +603,19 @@ Proof.
         rewrite EQ, EQ0. reflexivity.
       * wlp_exploit hrexec_store_preserv_rinit.
     + wlp_exploit hrexec_store_nofail.
-      exploit hrs_ok_store_okpreserv; eauto.
+      exploit hrs_ok_store_okpreserv; eauto using ok_ref.
     + wlp_exploit hrexec_store_lmap_nofail.
-      exploit hrs_ok_store_okpreserv; eauto.
+      exploit hrs_ok_store_okpreserv; eauto using ok_ref.
   - (* Bseq *)
     eapply IHib1. 3-7: eauto.
     + simpl; eapply hrexec_rec_okpreserv; eauto.
     + intros; eapply IHib2; eauto.
   - (* Bcond *)
     autodestruct; [ intros | wlp_exploit cbranch_expanse_lmap_nofail;
-        generalize H1; clear H1; simplify_option ].
+        generalize H1; clear H1; simplify_option; eauto using ok_ref].
     assert (ROK': ris_ok ctx hrs).
     { simpl in ROUT; generalize ROUT; simplify_option. }
+    apply (ok_ref ROK') in RR.
     exploit (Refcond false ctx (fst exta) cond (snd exta) l exta0 exta1
             (sexec_rec ib1 sis k) (sexec_rec ib2 sis k));
     exploit H; eauto; intros SEVAL; auto.
