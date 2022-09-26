@@ -45,19 +45,19 @@ let is_sr_candidate_op op args o_pc_dst =
     | Omul, [ a1; a2 ] -> None (* TODO future work *)
     | Oshllimm l, [ a1 ] ->
         let l = Integers.Int64.shl Integers.Int64.one l in
-        (match o_pc_dst with Some (pc, dst) -> affine_mul_int64 pc dst a1 l | _ -> ());
+        (match o_pc_dst with Some (pc, dst) -> aff_mul_int64_uset pc dst a1 l | _ -> ());
         Some (CSR (SRmul, op, args))
     | Omull, [ a1; a2 ] ->
         let is_c1 = is_constant_reg a1 and is_c2 = is_constant_reg a2 in
         if is_c1 || is_c2 then (
           let ax, ac = if is_c1 then (a2, a1) else (a1, a2) in
           (match o_pc_dst with
-          | Some (pc, dst) -> affine_mul_int64 pc dst ax (get_const_from_reg ac)
+          | Some (pc, dst) -> aff_mul_int64_uset pc dst ax (get_const_from_reg ac)
           | _ -> ());
           Some (CSR (SRmul, op, args)))
         else None
     | Oaddl, [ a1; a2 ] ->
-        (match o_pc_dst with Some (pc, dst) -> affine_add_int64 pc dst a1 a2 | _ -> ());
+        (match o_pc_dst with Some (pc, dst) -> affine_add_int64_uset pc dst a1 a2 | _ -> ());
         Some (CSR (SRadd, op, args))
     | _ -> None
   else None

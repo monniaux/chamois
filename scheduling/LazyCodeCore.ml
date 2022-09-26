@@ -17,8 +17,7 @@ type lct_predicates = {
   mutable ncomp : Bitv.t option;
   mutable xcomp : Bitv.t option;
   mutable injured : Bitv.t option;
-  mutable nupdate : Bitv.t option;
-  mutable xupdate : Bitv.t option;
+  mutable update : Bitv.t option;
   mutable ndsafe : Bitv.t option;
   mutable xdsafe : Bitv.t option;
   mutable nusafe : Bitv.t option;
@@ -42,16 +41,15 @@ type lct_predicates = {
   mutable nsubstcrit : Bitv.t option;
   mutable xsubstcrit : Bitv.t option;
 }
-
-(** Each candidate for CM/SR have a list of bitvector predicates *)
+(** Each candidate for CM/SR have a list of bitvector predicates.
+    The six last ones are only used for SR. *)
 
 type lct_predicate_t =
   | P_transp
   | P_ncomp
   | P_xcomp
   | P_injured
-  | P_nupdate
-  | P_xupdate
+  | P_update
   | P_ndsafe
   | P_xdsafe
   | P_nusafe
@@ -83,22 +81,21 @@ type sr_t = SRmul | SRadd
 type ckey_t = CCM of cm_ckey_t | CSR of sr_t * operation * P.t list
 
 (** Kind of candidates for CM/SR (splitted with the CCM|CSR type)
-- CMop: Code Motion candidate representing a BTL Op
-- CMload: Code Motion candidate representing a BTL Load
-- CSR: Strength-Reduction candidate, as for CMop but
-  with one one less information as trapping_mode is not considered for SR
-  (always non-trap).
-  SR candidates also have two possible types :
-  {ul
-  {- SRmul where we expect to insert an update operation}
-  {- SRadd to represent potentially addition SR (SRadd candidates
-    might be downgraded to CM ones if they do not contain an
-    auxiliary variable in their argument when starting the LCT process. They
-    can also be downgraded if the oracle estimates that there is no gain
-    to move them. See the downgrade function in LazyCodeOracle module).
-    SRadd candidates do not require an update operation, but instead a
-    substitution in an existing update. Thus, the injuring operation for
-    SRadd actually corresponds to the update operation of SRmul.}} *)
+  - CMop: Code Motion candidate representing a BTL Op
+  - CMload: Code Motion candidate representing a BTL Load
+  - CSR: Strength-Reduction candidate, as for CMop but
+    with one one less information as trapping_mode is not considered for SR
+    (always non-trap).
+    SR candidates also have two possible types :
+    {ul
+    {- SRmul where we expect to insert an update operation}
+    {- SRadd to represent potentially addition SR (SRadd candidates
+       might be downgraded to CM ones if they do not contain an
+       auxiliary variable in their argument when starting the LCT process. They
+       can also be downgraded if the oracle estimates that there is no gain
+       to move them. See the downgrade function in LazyCodeOracle module).
+       SRadd candidates have an update operation computed using affine values
+       Their injuring operation corresponds to the update operation of SRmul.}} *)
 
 type cand_t = {
   mutable lhs : OrdIS.t IM.t;
@@ -111,15 +108,16 @@ type cand_t = {
 }
 
 (** A candidate is a struct with
-- A map (block |-> offset set) of where the operation occurs in [lhs].
-- The bitvector predicates in [state]
-- A dedicated auxialiary variable to insert and replace the instruction
-- A boolean indicating if the candidate depends on memory
-- A boolean indicating if the candidate was strength-reduced
-- A mutable list of arguments that can be modified to permit substitution
-  during the algorithm (a previous candidate can replace arguments of a future
-  one). This list can also be emptied when the candidate was merged with
-  another, so that it will be skipped by the algorithm. *)
+  - A map (block |-> offset set) of where the operation occurs in [lhs].
+  - The bitvector predicates in [state]
+  - A dedicated auxialiary variable to insert and replace the instruction
+  - A boolean indicating if the candidate depends on memory
+  - A boolean indicating if the candidate was strength-reduced
+  - A mutable list of arguments that is modified to permit substitution
+    during the algorithm (a previous candidate can replace arguments of a future
+    one). This list can also be emptied when the candidate was merged with
+    another, so that it will be skipped by the algorithm
+  - The list of initial arguments before any substitution *)
 
 type blk_tools_t = {
   blk2id : int PTree.t;
@@ -132,16 +130,16 @@ type blk_tools_t = {
 }
 
 (** We define a struct containing useful information for the algorithm:
-- [blk2id] and [id2blk] are two maps from block ids to bitvector id and the
-  reverse, respectively
-- A worklist in [wl] to be used with the round-robin fixpoint
-- The corresponding cardinality in [card]
-- In [last_reg], the Coq positive corresponding to the last register id before
-  executing the oracle (thus, for all [n] > [last_reg], we know that n is
-  a fresh variable)
-- Two sets [sr_vaux] and [sr_vars] corresponding to the fresh variables
-  introduced by strength-reduction and to the variables that were actually
-  "reduced" by inserting an update instruction, respectively *)
+  - [blk2id] and [id2blk] are two maps from block ids to bitvector ids and the
+    reverse, respectively
+  - A worklist in [wl] to be used with the round-robin fixpoint
+  - The corresponding cardinality in [card]
+  - In [last_reg], the Coq positive corresponding to the last register id before
+    executing the oracle (thus, for all [n] > [last_reg], we know that n is
+    a fresh variable)
+  - Two sets [sr_vaux] and [sr_vars] corresponding to the fresh variables
+    introduced by strength-reduction and to the variables that were actually
+    "reduced" by inserting an update instruction, respectively *)
 
 type const_t = operation * P.t
 
@@ -155,23 +153,28 @@ type of constants, and Coq positive for registers. *)
 
 (** Tools for managing variables and predicates *)
 
-(** Maps registers to immediate constant operation (if they are unchanged over the whole function) *)
+(** Maps registers to immediate constant operation (if they are unchanged over
+    the whole function) *)
 let constants : (P.t, const_t) Hashtbl.t = Hashtbl.create 100
 
 (** Maps candidates keys to candidate type [cand_t] *)
 let candidates : (ckey_t, cand_t) Hashtbl.t = Hashtbl.create 100
 
-(** Maps a tuple (block pc, register) to its [int64] affine value, if applicable *)
+(** Maps a tuple (block pc, register) to its [int64] affine value,
+    if applicable *)
 let affine_int64 : (P.t * P.t, Integers.Int64.int affine_form) Hashtbl.t =
   Hashtbl.create 30
 
-(** Affine value times a constant *)
+(** Affine operations: multiplication, addition, and accumulation of
+    injuring amounts for a given set of variables *)
+
+(** Affine value times a constant of type ['a] *)
 let rec affine_mul (mul : 'a -> 'a -> 'a) (a : 'a) = function
   | Aff_term (a', r, aff) -> Aff_term (mul a a', r, affine_mul mul a aff)
   | Aff_const a' -> Aff_const (mul a a')
 
-(** Addition over affine values.
-We sort them by increasing order of registers in terms. *)
+(** Addition over affine values with type ['a].
+    We sort them by increasing order of registers in terms. *)
 let rec affine_add (add : 'a -> 'a -> 'a) aff1 aff2 =
   match (aff1, aff2) with
   | Aff_term (a1, r1, aff1'), Aff_term (a2, r2, aff2') ->
@@ -182,8 +185,43 @@ let rec affine_add (add : 'a -> 'a -> 'a) aff1 aff2 =
       Aff_term (a, r, affine_add add (Aff_const a') aff)
   | Aff_const a, Aff_const a' -> Aff_const (add a a')
 
-(** Wrappers to mul and add over affine_int64 *)
-let affine_mul_int64 pc dst r l =
+(** Affine injured value accumulation: we take a (block*register)
+    tuple [tup] and the set of source variables [sr_vars] updated by
+    strength-reduction so far, and we accumulate all factors of registers
+    defined in the affine form that correspond to a variable in [sr_vars]. *)
+let affine_acc_inj (add : 'a -> 'a -> 'a) (mul : 'a -> 'a -> 'a) tup sr_vars =
+  let aff = Hashtbl.find affine_int64 tup in
+  let rec acc_affine_inj_rec = function
+    | Aff_term (a, r, aff) ->
+        if p2i r $? sr_vars then
+          let xa =
+            match Hashtbl.find_opt affine_int64 (fst tup, r) with
+            | Some (Aff_term (a', r', Aff_const z)) ->
+                assert (r = r' && z = Integers.Int64.zero);
+                mul a a'
+            | None -> a
+            | Some _ ->
+                (* An sr-variable must not be tied to a full affine form,
+                   but only to a single affine term *)
+                failwith "recursive affine form over an sr variable"
+          in
+          add xa (acc_affine_inj_rec aff)
+        else acc_affine_inj_rec aff
+    | Aff_const a -> a
+  in
+  acc_affine_inj_rec aff
+
+(** Wrappers to mul add, and acc_inj over affine_int64 *)
+
+let aff_mul_int64 l aff = affine_mul Integers.Int64.mul l aff
+let aff_add_int64 aff1 aff2 = affine_add Integers.Int64.add aff1 aff2
+
+let aff_acc_inj_int64 tup s =
+  affine_acc_inj Integers.Int64.add Integers.Int64.mul tup s
+
+(** Set [r * l] in [(pc, dst)] after eventually updating with the
+    old value at [(pc, r)] *)
+let aff_mul_int64_uset pc dst r l =
   let aff =
     match Hashtbl.find_opt affine_int64 (pc, r) with
     | Some aff -> affine_mul Integers.Int64.mul l aff
@@ -191,7 +229,9 @@ let affine_mul_int64 pc dst r l =
   in
   Hashtbl.add affine_int64 (pc, dst) aff
 
-let affine_add_int64 pc dst a1 a2 =
+(** Set [a1 + a2] in [(pc, dst)] after eventually updating with the
+    old values of [{(pc, a1), (pc, a2)}] *)
+let affine_add_int64_uset pc dst a1 a2 =
   let aff =
     match
       ( Hashtbl.find_opt affine_int64 (pc, a1),
@@ -208,34 +248,15 @@ let affine_add_int64 pc dst a1 a2 =
   in
   Hashtbl.add affine_int64 (pc, dst) aff
 
-(** Affine injured value accumulation: we take a (block*register)
-tuple [tup] and the set of source variables [sr_vars] updated by
-strength-reduction so far, and we accumulate all factors of registers
-defined in the affine form that correspond to a variable in [sr_vars]. *)
-let acc_affine_inj (add : 'a -> 'a -> 'a) (mul : 'a -> 'a -> 'a) tup sr_vars =
-  let aff = Hashtbl.find affine_int64 tup in
-  let rec acc_affine_inj_rec = function
-    | Aff_term (a, r, aff) ->
-        if p2i r $? sr_vars then
-          let xa =
-            match Hashtbl.find_opt affine_int64 (fst tup, r) with
-            | Some (Aff_term (a', r', Aff_const z)) ->
-                assert (r = r' && z = Integers.Int64.zero);
-                mul a a'
-            | None -> a
-            | Some _ -> failwith "recursive affine form over an sr variable"
-          in
-          add xa (acc_affine_inj_rec aff)
-        else acc_affine_inj_rec aff
-    | Aff_const a -> a
-  in
-  acc_affine_inj_rec aff
+(** Flags default values *)
 
-(* Manually activate SR *)
 let ok_sr = ref false
 let ok_trap = ref false
 let tlimit = ref 0
 let nlimit = ref 0
+
+(** TODO make a struct with stats *)
+
 let tstart = ref 0.
 let tcounter = ref 0
 
@@ -254,6 +275,7 @@ let check_time () =
   if !tlimit <> 0 && has_timeout () then raise TimeLimitReached
 
 (** Utility functions for candidates *)
+
 let candidate_op_filter = function Omove -> false | _ -> true
 let is_sr_ckey = function CSR _ -> true | _ -> false
 
@@ -271,15 +293,14 @@ let is_trapping_ckey = function
 (** Default predicate value, this setting is very important and quite touchy... *)
 let default_predicate_value = function
   | P_ncomp | P_xcomp | P_injured | P_nearliest | P_xearliest | P_nlatest
-  | P_xlatest | P_ninsert | P_xinsert | P_nreplace | P_xreplace | P_nupdate
-  | P_xupdate ->
+  | P_xlatest | P_ninsert | P_xinsert | P_nreplace | P_xreplace | P_update ->
       false
   | _ -> true
 
 (** Is the predicate requiring a forward analysis? *)
 let is_fwd_predicate = function
   | P_ndsafe | P_xdsafe | P_nisolated | P_xisolated | P_ncritical | P_xcritical
-  | P_nupdate | P_xupdate ->
+  | P_update ->
       false
   | _ -> true
 
@@ -290,8 +311,7 @@ let mk_def_df_predicates () =
     ncomp = None;
     xcomp = None;
     injured = None;
-    nupdate = None;
-    xupdate = None;
+    update = None;
     ndsafe = None;
     xdsafe = None;
     nusafe = None;
@@ -316,8 +336,8 @@ let mk_def_df_predicates () =
     xsubstcrit = None;
   }
 
-(** Initialize a new candidate appearing at node [pc] with default predicate
- values *)
+(** Initialize a new candidate appearing at [pc, offset] with [_memdep, args] 
+    and default values *)
 let mk_cand pc offset _memdep args =
   let im = IM.empty in
   {
@@ -330,7 +350,8 @@ let mk_cand pc offset _memdep args =
     orig_args = args;
   }
 
-(** Read and write a selected predicate in [cand] *)
+(** Read and write a predicate, or its values in [cand] *)
+
 let get_predicate_cand cand pred =
   get_some
   @@
@@ -339,8 +360,7 @@ let get_predicate_cand cand pred =
   | P_ncomp -> cand.state.ncomp
   | P_xcomp -> cand.state.xcomp
   | P_injured -> cand.state.injured
-  | P_nupdate -> cand.state.nupdate
-  | P_xupdate -> cand.state.xupdate
+  | P_update -> cand.state.update
   | P_ndsafe -> cand.state.ndsafe
   | P_xdsafe -> cand.state.xdsafe
   | P_nusafe -> cand.state.nusafe
@@ -373,8 +393,7 @@ let set_predicate_cand cand bv = function
   | P_ncomp -> cand.state.ncomp <- Some bv
   | P_xcomp -> cand.state.xcomp <- Some bv
   | P_injured -> cand.state.injured <- Some bv
-  | P_nupdate -> cand.state.nupdate <- Some bv
-  | P_xupdate -> cand.state.xupdate <- Some bv
+  | P_update -> cand.state.update <- Some bv
   | P_ndsafe -> cand.state.ndsafe <- Some bv
   | P_xdsafe -> cand.state.xdsafe <- Some bv
   | P_nusafe -> cand.state.nusafe <- Some bv
@@ -401,11 +420,12 @@ let set_predicate_cand cand bv = function
 let set_predicate_value cand bitvi pred b =
   Bitv.set (get_predicate_cand cand pred) bitvi b
 
+(** Write an array of predicates [preds] with an array of solutions [sols] *)
 let set_predicates_array cand preds sols =
   Array.iteri (fun i p -> set_predicate_cand cand sols.(i) p) preds
 
 (** If a candidate for strength-reduction is never injured, then we can
-perform the code-motion dataflow analysis only. *)
+    perform the code-motion dataflow analysis only. *)
 let is_really_sr_cand cand =
   not (Bitv.all_zeros (get_predicate_cand cand P_injured))
 
@@ -534,7 +554,7 @@ let print_cand pp (ckey, cand) =
           (op, args) print_imap cand.lhs
 
 (** Print every predicates of every candidates in a CSV-like format
-separated with semicolumns. *)
+    separated with semicolumns. *)
 let print_predicates wl blk2id =
   if log_lvl >= 2 then
     Hashtbl.iter
@@ -544,7 +564,7 @@ let print_predicates wl blk2id =
         eprintf "%a\n" print_cand (ckey, cand);
         eprintf
           "\n\
-           index;P_transp;P_injured;P_nupdate;P_xupdate;P_ncomp;P_xcomp;P_ndsafe;P_xdsafe;P_nusafe;P_xusafe;P_nearliest;P_xearliest;P_ndelayed;P_xdelayed;P_nlatest;P_xlatest;P_nisolated;P_xisolated;P_ninsert;P_xinsert;P_nreplace;P_xreplace;P_ncritical;P_xcritical;P_ncritinsert;P_xcritinsert;P_nsubstcrit;P_xsubstcrit\n";
+           index;P_transp;P_injured;P_update;P_ncomp;P_xcomp;P_ndsafe;P_xdsafe;P_nusafe;P_xusafe;P_nearliest;P_xearliest;P_ndelayed;P_xdelayed;P_nlatest;P_xlatest;P_nisolated;P_xisolated;P_ninsert;P_xinsert;P_nreplace;P_xreplace;P_ncritical;P_xcritical;P_ncritinsert;P_xcritinsert;P_nsubstcrit;P_xsubstcrit\n";
         OrdIS.iter
           (fun n ->
             let index = pget (i2p n) blk2id in
@@ -552,13 +572,8 @@ let print_predicates wl blk2id =
             and injured =
               if sr_ckey then get_predicate_value cand index P_injured
               else false
-            and nupdate =
-              if sr_ckey then get_predicate_value cand index P_nupdate
-              else false
-            and xupdate =
-              (* TODO should we have a single update predicate? *)
-              if false && sr_ckey then get_predicate_value cand index P_xupdate
-              else false
+            and update =
+              if sr_ckey then get_predicate_value cand index P_update else false
             and ncomp = get_predicate_value cand index P_ncomp
             and xcomp = get_predicate_value cand index P_xcomp
             and ndsafe = get_predicate_value cand index P_ndsafe
@@ -603,11 +618,11 @@ let print_predicates wl blk2id =
               else false
             in
             eprintf
-              "%d;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b\n"
-              n transp injured nupdate xupdate ncomp xcomp ndsafe xdsafe nusafe
-              xusafe nearliest xearliest ndelayed xdelayed nlatest xlatest
-              nisolated xisolated ninsert xinsert nreplace xreplace ncritical
-              xcritical ncritinsert xcritinsert nsubstcrit xsubstcrit)
+              "%d;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b\n"
+              n transp injured update ncomp xcomp ndsafe xdsafe nusafe xusafe
+              nearliest xearliest ndelayed xdelayed nlatest xlatest nisolated
+              xisolated ninsert xinsert nreplace xreplace ncritical xcritical
+              ncritinsert xcritinsert nsubstcrit xsubstcrit)
           wl)
       candidates
 

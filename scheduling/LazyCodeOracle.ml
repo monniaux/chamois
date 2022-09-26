@@ -19,6 +19,9 @@ open HashedSet
 
 (** Detection, construction and insertion of candidates *)
 
+(** If the [ckey] already exist, we check if the candidate was already
+    seen in block [pc], ifso, we add it to the offset set,
+    ifnot, we create a singleton. *)
 let insert_cand ckey offset pc memdep args =
   let ipc = p2i pc in
   match Hashtbl.find_opt candidates ckey with
@@ -29,11 +32,9 @@ let insert_cand ckey offset pc memdep args =
         | Some loff -> IM.add ipc (offset $+ loff) old_cand.lhs
         | None -> IM.add ipc ~$offset old_cand.lhs)
 
-(** Try merging candidates after arguments substitution:
-The merge can fail if the same candidate appears more than once in a block.
-In this case, we keep both of them as their arguments, even if registers are
-equals, may not contain the same values.
-*)
+(** Compare both [cand] and [old_cand] according to their position,
+    update the [lhs] field of the earlier,
+    and and erase the last one by emptying [lhs]. *)
 let erase_latest_cand ckey cand old_cand lhs =
   let new_max = IM.max_binding cand.lhs |> fst
   and old_max = IM.max_binding old_cand.lhs |> fst in
@@ -46,6 +47,8 @@ let erase_latest_cand ckey cand old_cand lhs =
     cand.lhs <- IM.empty;
     old_cand.lhs <- lhs)
 
+(** Merge and eventually existing candidate at [ckey] with [cand],
+    and erase the latest one. *)
 let merge_cand ckey cand =
   llog 1 "MERGE\n";
   print_cand stderr (ckey, cand);
@@ -61,6 +64,7 @@ let merge_cand ckey cand =
       let lhs = IM.merge merge_lhs old_cand.lhs cand.lhs in
       erase_latest_cand ckey cand old_cand lhs
 
+(** Build a candidate from a btl operation *)
 let make_op_ckey offset pc trap op args dst =
   match is_sr_candidate_op op args (Some (pc, dst)) with
   | Some csr ->
@@ -74,12 +78,12 @@ let make_op_ckey offset pc trap op args dst =
         (CCM (CMop (trap, op, args)))
         offset pc (op_depends_on_memory op) args
 
+(* Build a candidate from a btl load *)
 let make_load_ckey offset pc trap chk addr args =
   stat_incr stat_nb_cand_trap;
   insert_cand (CCM (CMload (trap, chk, addr, args))) offset pc true args
 
-(** Detect constants *)
-
+(** Detect constants over the whole function (never erased) *)
 let detect_constants elts =
   let ps = ref PSet.empty in
   let detect_constants_aux o_op_pc dst =
@@ -124,8 +128,7 @@ let detect_candidates pc ibf =
   in
   tf_ibf_ib (detect_candidates_rec offset) pc ibf
 
-(** Extraction and match functions for candidates *)
-
+(** TODO move in core? We limit the number of candidates according to the user flag *)
 let filter_candidates () =
   let clen = Hashtbl.length candidates in
   if !nlimit <> 0 && clen > !nlimit then (
@@ -155,7 +158,7 @@ let filter_candidates () =
       clen !nlimit
       (Hashtbl.length candidates))
 
-(** Match functions for candidates *)
+(** Match and extraction functions for candidates *)
 
 let match_op_ckey op args = function
   | CCM (CMop (_, op', args')) | CSR (_, op', args') -> op = op' && args = args'
@@ -165,6 +168,10 @@ let match_load_ckey trap chk addr args = function
   | CCM (CMload (trap', chk', addr', args')) ->
       trap = trap' && chk = chk' && addr = addr' && args = args'
   | _ -> false
+
+let extract_ckey_args = function
+  | CCM (CMop (_, _, args)) | CCM (CMload (_, _, _, args)) | CSR (_, _, args) ->
+      args
 
 (** Static analysis part *)
 
@@ -187,31 +194,28 @@ let initialize_static_predicates card ckey cand =
     let injured = Bitv.create card (default_predicate_value P_injured) in
     set_predicate_cand cand injured P_injured
 
-let extract_ckey_args = function
-  | CCM (CMop (_, _, args)) | CCM (CMload (_, _, _, args)) | CSR (_, _, args) ->
-      args
-
 type bb_tf_event_t = E_matchN | E_matchX | E_smash | E_injure | E_end
 
 (** This function performs an analysis over a single basic-block [ib].
- *  It has currently two main purposes:
- *  - Computing the transp, injure, ncomp, and xcomp predicates
- *  - Computing insertion points
- *  A transfer function [tf] must be given as an argument, with the
- *  following expected signature:
- *  tf : (offset: int) -> (border: int) -> (first_smash: int) -> bb_tf_event_t -> unit
- *  where:
-    - [offset]: current position in the block;
-      it is equal to the number of BTL instruction at the end
-    - [border]: indicates the point separating the entry part from the exit part
-    - [first_smash]: contains the offset of the first instruction smashing the
-      given candidate dependencies
-    - [bb_tf_event_t]: sum type given to [tf] to indicate one of five cases:
-      + E_matchN: we matched the candidate in the entry part
-      + E_matchX: we matched the candidate in the exit part
-      + E_smash: one of the candidate dependencies was smashed
-      + E_injure: one of the candidate dependencies was injured
-      + E_end: we reached the end of the basic-block. *)
+  It has currently two main purposes:
+  - Computing the transp, injure, ncomp, and xcomp predicates
+  - Computing insertion points
+  A transfer function [tf] must be given as an argument, with the
+  following expected signature:
+  tf : (offset: int) -> (border: int) -> (first_smash: int) -> bb_tf_event_t -> unit
+  where:
+  - [offset]: current position in the block;
+    it is equal to the number of BTL instruction at the end
+  - [border]: indicates the point separating the entry part from the exit part
+  - [first_smash]: contains the offset of the first instruction smashing the
+    given candidate dependencies
+  - [bb_tf_event_t]: sum type given to [tf] to indicate one of five cases:
+    {ul
+    {- E_matchN: we matched the candidate in the entry part}
+    {- E_matchX: we matched the candidate in the exit part}
+    {- E_smash: one of the candidate dependencies was smashed}
+    {- E_injure: one of the candidate dependencies was injured}
+    {- E_end: we reached the end of the basic-block}} *)
 let bb_analysis ckey cand tf ib =
   let offset = ref 0 and border = ref 0 and first_smash = ref 0 in
   let inc_offset () = offset := !offset + 1
@@ -262,6 +266,7 @@ let bb_analysis ckey cand tf ib =
   find_exit_part_border ib;
   tf !offset !border !first_smash E_end
 
+(** Computes transp, injure, ncomp and xcomp predicates *)
 let static_predicates_for_cand blk2id ckey cand pc ib =
   let blkid = pget pc blk2id
   and transp_bv = get_predicate_cand cand P_transp
@@ -281,6 +286,7 @@ let static_predicates_for_cand blk2id ckey cand pc ib =
   in
   bb_analysis ckey cand tf ib
 
+(** Computes static predicates for a whole function *)
 let static_analysis btl blk_tools ckey cand =
   check_time ();
   initialize_static_predicates blk_tools.card ckey cand;
@@ -444,8 +450,8 @@ let substcrit_tf blk2id preds_list cand pc bitvi sols =
   llog 3 "xsubstcrit is %b\n" xsubstcrit;
   [| nsubstcrit; xsubstcrit |]
 
-(** Update transfer function
- sols.(0) should be xupdate and sols.(1) should be nupdate *)
+(** Update transfer function with two equations
+ sols.(0) should be xupdate and sols.(1) should be nupdate
 let update_tf blk2id succs_list cand pc bitvi sols =
   llog 3 "Update analyzing %d\n" (p2i pc);
   let xupdate =
@@ -471,13 +477,14 @@ let update_tf blk2id succs_list cand pc bitvi sols =
   in
   llog 3 "nupdate is %b\n" nupdate;
   [| xupdate; nupdate |]
+    *)
 
 (* TODO I am not so sure about the update predicate,
  * it might be useless to separate N-update from X-update
- * above. Below is an attempt doing it all in one.
- * Apparently it works well :)
+ * above. Below is an attempt doing it all in one equation.
+ * Apparently it works well! :)
  * *)
-let update_tf' blk2id succs_list cand pc bitvi sols =
+let update_tf blk2id succs_list cand pc bitvi sols =
   let ncomp = get_predicate_value cand bitvi P_ncomp
   and xcomp = get_predicate_value cand bitvi P_xcomp in
   let update =
@@ -499,7 +506,7 @@ let update_tf' blk2id succs_list cand pc bitvi sols =
 (** Main dataflow function: a unidirectionnal round-robin worklist (in [wl])
  based dataflow algorithm taking a transfer function [tf] as parameter,
  and working on a single candidate [cand] at a time. The [predicates] parameter
- is an array containing the dataflow predicates to evaluate. *)
+ is an array containing the system of equations to evaluate. *)
 let round_robin btl blk_tools tf predicates cand =
   (* The worklist is made from CFG nodes *)
   let wl = ref blk_tools.wl
@@ -552,7 +559,7 @@ let round_robin btl blk_tools tf predicates cand =
   fixpoint ();
   sols
 
-(** Computation of predicates based on dataflow equations *)
+(** Computation of predicates from dataflow equations *)
 
 let compute_earliestness btl blk_tools cand =
   OrdIS.iter
@@ -615,6 +622,10 @@ let compute_latestness btl blk_tools cand =
       if xlatest then set_predicate_value cand bitvi P_xlatest xlatest)
     blk_tools.wl
 
+
+
+(** Insertion points predicates and related functions *)
+
 (* Compute critical insertion points:
  * P_ncritinsert = P_ninsert /\ P_ncritical
  * P_xcritinsert = P_xinsert /\ P_xcritical *)
@@ -630,12 +641,6 @@ let compute_critical_insertion cand =
   in
   set_predicate_cand cand ncritinsert_bv P_ncritinsert;
   set_predicate_cand cand xcritinsert_bv P_xcritinsert
-
-(** Computation of insertion points:
- - Non trapping operations:
-      Insert(n) = Latest(n) /\ not Isolated(n)
- - Trapping operations (and loads): custom algorithm (explained below) *)
-
 (** Set insertion and replacement points in the candidate record *)
 let set_lcm_targets cand ninsert_bv xinsert_bv nreplace_bv xreplace_bv =
   set_predicate_cand cand ninsert_bv P_ninsert;
@@ -643,6 +648,7 @@ let set_lcm_targets cand ninsert_bv xinsert_bv nreplace_bv xreplace_bv =
   set_predicate_cand cand nreplace_bv P_nreplace;
   set_predicate_cand cand xreplace_bv P_xreplace
 
+(** TODO comment *)
 let find_substcrit_targets btl blk_tools cand =
   let ninsert_bv = get_predicate_cand cand P_ninsert
   and xinsert_bv = get_predicate_cand cand P_xinsert
@@ -694,6 +700,7 @@ let find_substcrit_targets btl blk_tools cand =
   set_predicate_cand cand ninsert_bv P_ninsert;
   set_predicate_cand cand xinsert_bv P_xinsert
 
+(** Non-trapping insertion points: Insert(n) = Latest(n) /\ not Isolated(n) *)
 let compute_lcm_targets_notrap cand =
   llog 2 "compute_lcm_targets_notrap\n";
   let nlatest_bv = get_predicate_cand cand P_nlatest
@@ -853,9 +860,8 @@ let dataflow_analysis btl entry blk_tools ckey cand =
     set_predicates_array cand substcrit_preds substcrit_sols;
     find_substcrit_targets btl blk_tools cand);
   if sr_ckey then
-    let update_preds = [| P_nupdate |] in
-    (*let update_preds = [| P_xupdate; P_nupdate |] in*)
-    let update_sols = round_robin btl blk_tools update_tf' update_preds cand in
+    let update_preds = [| P_update |] in
+    let update_sols = round_robin btl blk_tools update_tf update_preds cand in
     set_predicates_array cand update_preds update_sols
 
 (** Rewriting part (modifying the CFG once analysis is done) *)
@@ -1100,7 +1106,7 @@ let strength_reduce_update blk_tools replace_pts ckey cand ib =
                   (Camlcoq.camlint64_of_coqint const);
                 reduce_count := len;
                 blk_tools.sr_vars <- p2i iarg $+ blk_tools.sr_vars;
-                List.iter (fun pt -> Hashtbl.remove affine_int64 (pt, iarg); affine_mul_int64 pt iarg iarg vinj) replace_pts;
+                List.iter (fun pt -> Hashtbl.remove affine_int64 (pt, iarg); aff_mul_int64_uset pt iarg iarg vinj) replace_pts;
                 Bseq
                   ( Bop
                       ( mk_sr_update_op (Integers.Int64.mul const vinj),
@@ -1116,7 +1122,7 @@ let strength_reduce_update blk_tools replace_pts ckey cand ib =
                   let op =
                     if ok_acc then (
                       let vinj =
-                        acc_affine_inj Integers.Int64.add Integers.Int64.mul
+                        aff_acc_inj_int64
                           (List.hd replace_pts, vaux) blk_tools.sr_vars
                       in
                       llog 2
@@ -1182,7 +1188,7 @@ let code_motion btl id2blk ckey cand insert_pred replace_pred is_entry =
     insert_pred
 
 let strength_reduction btl blk_tools initial_pos ckey cand =
-  let update_bv = get_predicate_cand cand P_nupdate in
+  let update_bv = get_predicate_cand cand P_update in
   let injured_bv = get_predicate_cand cand P_injured in
   Bitv.iteri_true
     (fun i ->
