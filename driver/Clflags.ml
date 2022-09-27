@@ -67,6 +67,7 @@ let option_flct_trap = ref false
 let option_flct_sr = ref false
 let option_flct_tlimit = ref 0
 let option_flct_nlimit = ref 500
+let option_flct_tun = ref false
                 
 let option_fifconversion = ref true
 let option_Obranchless = ref false
