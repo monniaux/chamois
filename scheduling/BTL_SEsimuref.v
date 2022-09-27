@@ -905,14 +905,34 @@ Proof.
   unfold negb. repeat autodestruct; simpl; intuition (try congruence).
 Qed.
 
-Lemma eval_list_sval_length ctx sis si (lir:list ireg):
+Lemma eval_list_sval_length ctx f (lir:list ireg):
   forall l,
-  lmap_sv (ir_subst_si sis si) lir = Some l ->
+  lmap_sv f lir = Some l ->
   forall l', eval_list_sval ctx l = Some l' ->
   Datatypes.length lir = Datatypes.length l'.
 Proof.
   induction lir; simplify_option.
   simpl. intros. inv H0. reflexivity.
+Qed.
+
+Lemma may_trap_correct0 ctx (rsv: root_op) (lir: list ireg) (sis : sistate):
+  forall lsv lv,
+  may_trap rsv lir = false -> 
+  eval_list_sval ctx lsv = Some lv ->
+  length lv = length lir ->
+  eval_smem ctx (sis_smem sis) <> None ->
+  eval_sval ctx (root_apply rsv lsv (sis_smem sis)) <> None.
+Proof.
+  destruct rsv; simpl; try congruence; intros lsv lv.
+  - rewrite lazy_orb_negb_false. intros (TRAP1 & LEN) OK1 LEN1 OK2.
+    simpl; autodestruct; intros; injection OK1 as ->.
+    eapply is_trapping_op_sound; eauto.
+    rewrite LEN1.
+    apply Nat.eqb_eq in LEN.
+    eassumption.
+  - intros X LMAP OK1 OK2.
+    unfold root_sapply.
+    repeat autodestruct; try congruence.
 Qed.
 
 Lemma may_trap_correct ctx (rsv: root_op) (lir: list ireg) (sis: sistate) si:
@@ -924,17 +944,10 @@ Lemma may_trap_correct ctx (rsv: root_op) (lir: list ireg) (sis: sistate) si:
   rsv lir sis si = Some sv ->
   eval_sval ctx sv <> None.
 Proof.
-  destruct rsv; simpl; try congruence; intros lsv sv.
-  - rewrite lazy_orb_negb_false. intros (TRAP1 & LEN) LMAP OK1 OK2.
-    unfold root_sapply; rewrite LMAP.
-    intros H; inv H.
-    simpl; autodestruct; intros.
-    eapply is_trapping_op_sound; eauto.
-    erewrite <- eval_list_sval_length; eauto.
-    apply Nat.eqb_eq in LEN.
-    eassumption.
-  - intros X LMAP OK1 OK2.
-    unfold root_sapply.
-    rewrite LMAP. intros H; inv H; simpl.
-    repeat autodestruct; try congruence.
+  unfold root_sapply.
+  intros lsv sv MT LMAP OK1 OK2.
+  rewrite LMAP; injection 1 as <-.
+  case eval_list_sval as [lv|] eqn:LV in OK1. 2:congruence.
+  eapply may_trap_correct0; eauto.
+  eapply eval_list_sval_length in LMAP; eauto.
 Qed.

@@ -140,6 +140,13 @@ Proof.
   destruct x; simpl; auto.
 Qed.
 
+Lemma revert_wlp [A : Type] [k : ?? A] [P : A -> Prop]:
+  wlp k P -> forall (a : A), (k ~~> a) -> P a.
+Proof.
+  auto.
+Qed.
+
+
 (* Tactics 
 
 MAIN tactics:  

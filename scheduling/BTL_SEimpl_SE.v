@@ -565,22 +565,15 @@ Lemma hrexec_rec_okpreserv ctx ib:
 Proof.
   induction ib; simpl; try (wlp_simplify; try_simplify_someHyps; fail).
   - (* Bop *)
-    wlp_simplify. exploit (@hrs_ok_op_okpreserv HCF); eauto.
+    wlp_simplify. exploit (@hrs_rsv_set_okpreserv HCF); eauto.
   - (* Bload *)
-    destruct trap; wlp_simplify; try_simplify_someHyps;
-    exploit (@hrs_ok_load_okpreserv HCF); eauto.
+    wlp_simplify. exploit (@hrs_rsv_set_okpreserv HCF); eauto.
   - (* Bstore *)
     wlp_simplify; exploit hrs_ok_store_okpreserv; eauto.
   - (* Bcond *)
-    wlp_simplify; generalize ROUT; clear ROUT; simplify_option.
+    wlp_simplify; revert ROUT; simplify_option.
 Qed.
 Local Hint Resolve hrexec_rec_okpreserv: wlp.
-
-Lemma revert_wlp [A : Type] [k : ?? A] [P : A -> Prop]:
-  wlp k P -> forall (a : A), (k ~~> a) -> P a.
-Proof.
-  auto.
-Qed.
 
 Lemma hrexec_rec_correct2 ctx ib: 
   forall rk k
@@ -621,7 +614,7 @@ Proof.
         unfold root_sapply. rewrite <- lmap_sv_input_subst, EQ. reflexivity.
       * wlp_exploit (@hrs_rsv_set_preserv_rinit HCF).
     + wlp_exploit (@hrs_rsv_set_input_lmap_nofail _ _ RRULES).
-      exploit (@hrs_ok_op_okpreserv HCF); eauto using ok_ref.
+      exploit (@hrs_rsv_set_okpreserv HCF); eauto using ok_ref.
       rewrite <- lmap_sv_input_subst; auto.
   - (* Bload *)
     unfold sexec_load.
@@ -631,7 +624,7 @@ Proof.
         unfold root_sapply. rewrite <- lmap_sv_input_subst, EQ. reflexivity.
       * wlp_exploit (@hrs_rsv_set_preserv_rinit HCF).
     + wlp_exploit (@hrs_rsv_set_input_lmap_nofail _ _ RRULES).
-      exploit (@hrs_ok_load_okpreserv HCF); eauto using ok_ref.
+      exploit (@hrs_rsv_set_okpreserv HCF); eauto using ok_ref.
       rewrite <- lmap_sv_input_subst; auto.
   - (* Bstore *)
     unfold sexec_store in *.

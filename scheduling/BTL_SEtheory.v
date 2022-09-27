@@ -2281,6 +2281,38 @@ Proof.
     intros; exploit trREGOK2; intuition eauto.
 Qed.
 
+(** * Operations on two [sistate] *)
+
+Definition sis_get_ireg (sis0 sis1 : sistate) (r : ireg) : option sval :=
+  if r.(force_input) then sis0 r else sis1 r.
+
+Lemma sis_get_ireg_nofail ctx sis0 sis1 r sv
+  (SOK0 : sis_ok ctx sis0)
+  (SOK1 : sis_ok ctx sis1)
+  (GET: sis_get_ireg sis0 sis1 r = Some sv):
+  alive (eval_sval ctx sv).
+Proof.
+  unfold sis_get_ireg in GET; case force_input in GET; [inversion SOK0|inversion SOK1];
+  apply OK_SREG0 in GET; exact GET.
+Qed.
+
+Lemma sis_get_ireg_lmap_nofail ctx sis0 sis1 rs lsv
+  (SOK0 : sis_ok ctx sis0)
+  (SOK1 : sis_ok ctx sis1)
+  (GET: lmap_sv (sis_get_ireg sis0 sis1) rs = Some lsv):
+  alive (eval_list_sval ctx lsv).
+Proof.
+  revert lsv GET. induction rs as [|r]; simpl.
+  - injection 1 as <-; simpl; congruence.
+  - do 2 autodestruct; injection 3 as <-; simpl; repeat autodestruct; intros C; exfalso.
+    + eapply IHrs; eauto.
+    + eapply sis_get_ireg_nofail in EQ0; eauto.
+Qed.
+
+Definition sis_tr_rop (r : reg) (rop : root_op) (lir : list ireg) (sis0 sis1 : sistate): option sistate :=
+  SOME lsv <- lmap_sv (sis_get_ireg sis0 sis1) lir IN
+  Some (set_sreg r (root_apply rop lsv sis0.(sis_smem)) sis1).
+
 (** * Source symbolic state builder and register/memory set functions *)
 
 (** Idea: [sis_invariants] first apply the history invariants (from initial state)
