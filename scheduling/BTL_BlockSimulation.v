@@ -46,20 +46,20 @@ Inductive match_stackframes (ge: genv): stackframe -> stackframe -> Prop :=
 
 Inductive match_states (ge: genv): state -> state -> Prop :=
   | match_states_intro 
-      st f pc sp rs rs' m st' f'
+      stk f pc sp rs rs' m stk' f'
       (TRANSF: match_function f f')
       (MATCHI: match_invs (Bcctx ge sp rs m) (f'.(fn_gm) pc) rs')
-      (STACKS: list_forall2 (match_stackframes ge) st st')
-      : match_states ge (State st f sp pc rs m) (State st' f' sp pc rs' m)
+      (STACKS: list_forall2 (match_stackframes ge) stk stk')
+      : match_states ge (State stk f sp pc rs m) (State stk' f' sp pc rs' m)
   | match_states_call
-      st st' f f' args m
-      (STACKS: list_forall2 (match_stackframes ge) st st')
+      stk stk' f f' args m
+      (STACKS: list_forall2 (match_stackframes ge) stk stk')
       (TRANSF: match_fundef f f')
-      : match_states ge (Callstate st f args m) (Callstate st' f' args m)
+      : match_states ge (Callstate stk f args m) (Callstate stk' f' args m)
   | match_states_return
-      st st' v m
-      (STACKS: list_forall2 (match_stackframes ge) st st')
-      : match_states ge (Returnstate st v m) (Returnstate st' v m)
+      stk stk' v m
+      (STACKS: list_forall2 (match_stackframes ge) stk stk')
+      : match_states ge (Returnstate stk v m) (Returnstate stk' v m)
    .
 Local Hint Resolve match_invs_eqlive: core.
 
