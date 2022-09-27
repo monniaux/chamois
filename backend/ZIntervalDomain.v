@@ -410,7 +410,45 @@ Proof.
   split; lia.
 Qed.
 
-Definition filter_not_equal i0 i1 :=  
+Definition pair_lub ip0 ip1 :=
+  match ip0, ip1 with
+  | Some(i0', i1'), None => Some(i0', i1')
+  | None, Some(i0', i1') => Some(i0', i1')
+  | Some(i0', i1'), Some(i0'', i1'') => Some ((lub i0' i0''), (lub i1' i1''))
+  | None, None => None
+  end.
+
+Lemma zmatch_pair_lub_left :
+  forall (x y : Z.t) (a b : t) (other : option(t*t))
+         (AMATCH : zmatch x a) (BMATCH : zmatch y b),
+    exists a', exists b',
+      pair_lub (Some (a, b)) other = Some(a', b') /\ zmatch x a' /\ zmatch y b'.
+Proof.
+  intros.
+  unfold pair_lub.
+  destruct other as [[a' b'] | ]; cbn.
+  - eexists. eexists. split. reflexivity. split.
+    + apply zmatch_lub_left. assumption.
+    + apply zmatch_lub_left. assumption.
+  - eexists. eexists. split. reflexivity. split; assumption.
+Qed.
+
+Lemma zmatch_pair_lub_right :
+  forall (other : option(t*t)) (x y : Z.t) (a b : t)
+         (AMATCH : zmatch x a) (BMATCH : zmatch y b),
+    exists a', exists b',
+      pair_lub other (Some (a, b)) = Some(a', b') /\ zmatch x a' /\ zmatch y b'.
+Proof.
+  intros.
+  unfold pair_lub.
+  destruct other as [[a' b'] | ]; cbn.
+  - eexists. eexists. split. reflexivity. split.
+    + apply zmatch_lub_right. assumption.
+    + apply zmatch_lub_right. assumption.
+  - eexists. eexists. split. reflexivity. split; assumption.
+Qed.
+
+Definition filter_not_equal i0 i1 :=
   match (filter_less i0 i1),
         (filter_less i1 i0) with
   | Some(i0', i1'), None => Some(i0', i1')
