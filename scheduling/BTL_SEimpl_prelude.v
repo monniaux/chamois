@@ -925,37 +925,35 @@ Global Opaque root_happly.
 
 Lemma root_happly_correct (rsv: root_op) lir hrs hrs_old:
   WHEN hrs_lir_get hrs hrs_old lir ~> lsv_hlsv THEN
-  WHEN root_happly rsv (snd lsv_hlsv) (ris_smem hrs) ~> sv THEN forall ctx sis si sv'
+  WHEN root_happly rsv (snd lsv_hlsv) (ris_smem hrs_old) ~> sv THEN forall ctx sis si sv'
   (RR_OLD: ris_refines_ok ctx hrs_old sis)
-  (MEM_EQ: (ris_smem hrs) = (ris_smem hrs_old))
   (RSV: rsv lir sis si = Some sv')
   (REG_SUBST: reg_subst hrs sis si ctx),
   sval_equiv ctx sv sv'.
 Proof.
   intros (lsv, hlsv) LIR sv ROP; intros.
-  apply root_happly_spec in ROP as ->. 2:rewrite MEM_EQ; apply RR_OLD.
+  apply root_happly_spec in ROP as ->. 2:apply RR_OLD.
   simpl; revert RSV; unfold root_sapply; autodestruct.
   intros SUBST; injection 1 as <-.
   inversion RR_OLD. apply root_apply_morph_equiv.
   - exploit hrs_lir_get_correct; eauto.
-  - rewrite MEM_EQ, MEM_EQ0; auto.
+  - rewrite MEM_EQ; auto.
 Qed.
 
 Lemma root_happly_input_correct (rsv: root_op) lr hrs hrs_old:
   WHEN hrs_lir_get hrs hrs_old (ir_input_of lr) ~> lsv_hlsv THEN
-  WHEN root_happly rsv (snd lsv_hlsv) (ris_smem hrs) ~> sv THEN forall ctx sis si sv'
+  WHEN root_happly rsv (snd lsv_hlsv) (ris_smem hrs_old) ~> sv THEN forall ctx sis si sv'
   (RR_OLD: ris_refines_ok ctx hrs_old sis)
-  (MEM_EQ: (ris_smem hrs) = (ris_smem hrs_old))
   (RSV: rsv (ir_input_of lr) sis si = Some sv'),
   sval_equiv ctx sv sv'.
 Proof.
   intros (lsv, hlsv) LIR sv ROP; intros.
-  apply root_happly_spec in ROP as ->. 2:rewrite MEM_EQ; apply RR_OLD.
+  apply root_happly_spec in ROP as ->. 2:apply RR_OLD.
   simpl; revert RSV; unfold root_sapply; autodestruct.
   intros SUBST; injection 1 as <-.
   inversion RR_OLD. apply root_apply_morph_equiv.
   - exploit hrs_lir_get_input_correct; eauto.
-  - rewrite MEM_EQ, MEM_EQ0; auto.
+  - rewrite MEM_EQ; auto.
 Qed.
 
 
@@ -1026,18 +1024,17 @@ Lemma simplify_input_correct ctx (rsv: root_op) lr hrs hrs_old sis si sv
   (RR_OLD: ris_refines_ok ctx hrs_old sis)
   (RSV: rsv (ir_input_of lr) sis si = Some sv):
   WHEN hrs_lir_get hrs hrs_old (ir_input_of lr) ~> lsv_hlsv THEN
-  WHEN simplify rsv (fst lsv_hlsv) (snd lsv_hlsv) (ris_smem hrs) ~> sv' THEN forall
-  (MEM_EQ: (ris_smem hrs) = (ris_smem hrs_old))
+  WHEN simplify rsv (fst lsv_hlsv) (snd lsv_hlsv) (ris_smem hrs_old) ~> sv' THEN forall
   (SEVAL: eval_sval ctx sv <> None),
   sval_equiv ctx sv sv'.
 Proof.
-  intros (lsv, hlsv) Hlir_get sv' Hsimplify MEM_EQ1.
-  assert (sval_equiv ctx sv (root_apply rsv hlsv hrs)) as ->. {
+  intros (lsv, hlsv) Hlir_get sv' Hsimplify.
+  assert (sval_equiv ctx sv (root_apply rsv hlsv hrs_old)) as ->. {
     apply elim_SOME_Some in RSV as [lsv' LSV' H]. injection H as <-.
     inversion RR_OLD.
     apply root_apply_morph_equiv.
     - eapply hrs_lir_get_input_correct in Hlir_get. apply Hlir_get in LSV'; eauto.
-    - rewrite MEM_EQ1, MEM_EQ; auto.
+    - rewrite MEM_EQ; auto.
   }
   simpl in Hsimplify. eapply simplify_spec in Hsimplify.
     2:{ apply hrs_lir_get_equiv_list in Hlir_get. apply Hlir_get. }
@@ -1048,19 +1045,18 @@ Lemma simplify_correct ctx (rsv: root_op) lir hrs hrs_old sis si sv
   (RR_OLD: ris_refines_ok ctx hrs_old sis)
   (RSV: rsv lir sis si = Some sv):
   WHEN hrs_lir_get hrs hrs_old lir ~> lsv_hlsv THEN
-  WHEN simplify rsv (fst lsv_hlsv) (snd lsv_hlsv) (ris_smem hrs) ~> sv' THEN forall
-  (MEM_EQ: (ris_smem hrs) = (ris_smem hrs_old))
+  WHEN simplify rsv (fst lsv_hlsv) (snd lsv_hlsv) (ris_smem hrs_old) ~> sv' THEN forall
   (SEVAL: eval_sval ctx sv <> None)
   (REG_SUBST: reg_subst hrs sis si ctx),
   sval_equiv ctx sv sv'.
 Proof.
-  intros (lsv, hlsv) Hlir_get sv' Hsimplify MEM_EQ1 SEVAL REG_SUBST. revert SEVAL.
-  assert (sval_equiv ctx sv (root_apply rsv hlsv hrs)) as ->. {
+  intros (lsv, hlsv) Hlir_get sv' Hsimplify SEVAL REG_SUBST. revert SEVAL.
+  assert (sval_equiv ctx sv (root_apply rsv hlsv hrs_old)) as ->. {
     apply elim_SOME_Some in RSV as [lsv' LSV' H]. injection H as <-.
     inversion RR_OLD.
     apply root_apply_morph_equiv.
     - eapply hrs_lir_get_correct in Hlir_get. apply Hlir_get in LSV'; eauto.
-    - rewrite MEM_EQ1, MEM_EQ; auto.
+    - rewrite MEM_EQ; auto.
   }
   simpl in Hsimplify. eapply simplify_spec in Hsimplify.
     2:{ apply hrs_lir_get_equiv_list in Hlir_get. apply Hlir_get. }
@@ -1070,9 +1066,8 @@ Local Hint Resolve simplify_input_correct: wlp.
 
 Lemma hrs_lir_get_reg_subst_rop ctx (si: fpasv) hrs hrs_old r r0 rop args sis:
   WHEN hrs_lir_get hrs hrs_old args ~> lsv_hlsv THEN
-  WHEN simplify rop (fst lsv_hlsv) (snd lsv_hlsv) hrs ~> sv THEN forall
+  WHEN simplify rop (fst lsv_hlsv) (snd lsv_hlsv) hrs_old ~> sv THEN forall
   (RR: ris_refines_ok ctx hrs_old sis)
-  (MEM_EQ: ris_smem hrs = ris_smem hrs_old)
   (OK_SUBST: si_ok_subst sis (si_set r0 (rop_subst (ext si) rop args) si) ctx)
   (REG_SUBST: reg_subst hrs sis si ctx),
   eval_osv ctx (ris_sreg_set hrs (red_PTree_set r0 sv hrs) r) =
@@ -1176,9 +1171,9 @@ Proof.
   erewrite <- simplify_input_correct; eauto.
 Qed.
 
-Definition hrs_rsv_set_trap r (lsv: list sval) (hlsv: list_sval)
-  rsv (hrs hrs_old: ristate): ?? ristate :=
-  DO sv <~ root_happly rsv hlsv (ris_smem hrs);;
+Definition hrs_rsv_set_trap r (lsv: list sval) (hlsv: list_sval) (emem : smem)
+  rsv (hrs : ristate): ?? ristate :=
+  DO sv <~ root_happly rsv hlsv emem;;
   DO ok_lsv <~
     (if (negb hrs.(si_mode)) then (
        XDEBUG sv (fun sv => DO sv_name <~ string_of_hashcode (sval_get_hid sv);;
@@ -1188,20 +1183,21 @@ Definition hrs_rsv_set_trap r (lsv: list sval) (hlsv: list_sval)
        DO bin <~ lsv_in_imp sv (ok_rsval hrs);;
        if bin then RET (ok_rsval hrs)
        else FAILWITH "hrs_rsv_set: adding potential failure"));;
-  DO simp <~ simplify rsv lsv hlsv (ris_smem hrs);;
+  DO simp <~ simplify rsv lsv hlsv emem;;
   RET (ris_sreg_ok_set hrs (red_PTree_set r simp hrs) ok_lsv).
 
-Definition hrs_rsv_set_notrap r (lsv: list sval) (hlsv: list_sval)
-  rsv (hrs hrs_old: ristate): ?? ristate :=
-  DO simp <~ simplify rsv lsv hlsv (ris_smem hrs);;
+Definition hrs_rsv_set_notrap r (lsv: list sval) (hlsv: list_sval) (emem : smem)
+  rsv (hrs : ristate): ?? ristate :=
+  DO simp <~ simplify rsv lsv hlsv emem;;
   RET (ris_sreg_ok_set hrs (red_PTree_set r simp hrs) (ok_rsval hrs)).
 
 Definition hrs_rsv_set r (lir: list ireg) rsv (hrs hrs_old: ristate): ?? ristate :=
   DO lsv_hlsv <~ hrs_lir_get hrs hrs_old lir;;
   let (lsv, hlsv) := lsv_hlsv in
   let mayt := may_trap rsv lir in
-  if mayt then hrs_rsv_set_trap r lsv hlsv rsv hrs hrs_old
-  else hrs_rsv_set_notrap r lsv hlsv rsv hrs hrs_old.
+  if mayt
+  then hrs_rsv_set_trap   r lsv hlsv (ris_smem hrs_old) rsv hrs
+  else hrs_rsv_set_notrap r lsv hlsv (ris_smem hrs_old) rsv hrs.
 
 Definition hrs_rsv_set_input r (args: list reg) rsv hrs :=
   hrs_rsv_set r (ir_input_of args) rsv hrs hrs.

@@ -322,41 +322,41 @@ Lemma simu_check_single_correct (RRULES: rrules_set) (f1 f2: function) (ibf1 ibf
   WHEN simu_check_single RRULES f1 f2 ibf1 ibf2 gm pc ~> _ THEN
   instantiate_context match_sexec_si_ref gm ibf1.(entry) ibf2.(entry) pc. 
 Proof.
-  unfold instantiate_context, match_sexec_si_ref, match_sexec_live_ref, symb_exec_ok;
-  wlp_simplify.
-  set (HCF := {| hC_sval := hC (fst (fst exta));
-               hC_list_sval := hC (snd (fst exta));
-               hC_smem := hC (snd exta) |}).
-  rename H1 into SOUT1E; rename H2 into SOK1E.
-  set (ssE := (sexec (entry ibf1) (sis_source (gm pc)))).
-  exploit (@sis_history_refines _ _ RRULES); eauto; wlp_simplify.
-  intros (REF_H & RINIT_H & MEM_EQ_H & SIM_H).
-  exploit (@sis_invariants_refines _ _ RRULES); eauto. clear Hexta0.
-  intros (REF_INVS & MEM_EQ_INVS & RINIT_INVS & INCL_INVS & GLUE_ALIVE).
-  assert (MEM_EQ_H_INV: ris_smem exta1 = ris_smem exta0) by (rewrite MEM_EQ_H, MEM_EQ_INVS; auto).
-  exploit sis_source_refines; eauto; wlp_simplify.
-  intros REF_SRC.
-  assert (RST1E: rst_refines true (bcctx1 ctx) exta2 ssE)
-    by (eapply hrexec_correct1; eauto; wlp_simplify).
-  eapply tr_hstate_correct with (ctx2:=bcctx1 ctx) in Hexta4; eauto; wlp_simplify.
-  2: unfold ctx_switch_prop; left; reflexivity.
-  eapply tr_hstate_correct with (ctx2:=bcctx2 ctx) in Hexta5; eauto; wlp_simplify.
-  2: unfold ctx_switch_prop; right; eauto.
-  destruct Hexta4 as (ss1EH & THC_EH); inversion THC_EH;
-  destruct SYMB as (sis1EH & SOUT1EH & SOK1EH).
-  destruct Hexta5 as (ss1EG & THC_EG); inversion THC_EG;
-  destruct SYMB as (sis1EG & SOUT1EG & SOK1EG).
+  unfold simu_check_single; wlp_seq.
+  intros HCs H_HCs
+         hst_H H_hst_H    hst_HI H_hst_HI
+         hst1_E H_hst1_E  hst2_IE H_hst2_IE  hst1_EH H_hst1_EH  hst1_EI H_hst1_EI
+         () ChkE () ChkI.
+  apply HashConsing_Instance_correct in H_HCs.
+  unfold instantiate_context, match_sexec_si_ref, match_sexec_live_ref, symb_exec_ok.
+  set (ssE := sexec (entry ibf1) (sis_source (gm pc))).
+  intros ctx sis1E sfv1E (SOUT1E & SOK1).
+  
+  eapply sis_history_refines in H_hst_H as (REF_H & RINIT_H & MEM_EQ_H & SIM_H).
+  eapply sis_invariants_refines in H_hst_HI as (REF_INVS & MEM_EQ_INVS & RINIT_INVS & INCL_INVS & GLUE_ALIVE);
+     eauto.
+  assert (MEM_EQ_H_INV: ris_smem hst_HI = ris_smem hst_H) by (rewrite MEM_EQ_H, MEM_EQ_INVS; auto).
+  exploit sis_source_refines; eauto. intros REF_SRC.
+  assert (RST1E: rst_refines true (bcctx1 ctx) hst1_E ssE)
+      by (eapply hrexec_correct1; eauto; wlp_simplify).
+  eapply tr_hstate_correct with (ctx2:=bcctx1 ctx) in H_hst1_EH as [ss1EH THC_EH];
+    eauto. 2:left; reflexivity.
+  eapply tr_hstate_correct with (ctx2:=bcctx2 ctx) in H_hst1_EI as [ss1EG THC_EG];
+    eauto. 2:right; eauto.
+  inversion THC_EH; destruct SYMB as (sis1EH & SOUT1EH & SOK1EH).
+  inversion THC_EG. destruct SYMB as (sis1EG & SOUT1EG & SOK1EG).
+  eapply rst_simu_check_correct in ChkE, ChkI; eauto; specialize (ChkE OKIN).
+
   exists ss1EH; do 2 (split; auto).
   exists ss1EG; do 2 (split; auto).
   exists sis1EH; exists sfv1E. split; auto.
-  split; [ eapply rst_simu_check_correct in Hexta6; eauto;
-           eapply rst_simu_light_correct; unfold symb_exec_ok; intuition eauto |].
-  exists sis1EG; exists sfv1E; split; auto.
-  eapply rst_simu_check_correct in Hexta7; eauto.
-  eapply rst_simu_hard_correct; unfold symb_exec_ok; simplify_ctx; intuition eauto.
-  eapply hrexec_correct2; eauto; wlp_simplify.
-  eapply (sis_target_refines (bcctx2 ctx) (gm pc) exta0 exta1); eauto.
-  1,2: apply ris_refines_preserved; auto.
+  split.
+  - eapply rst_simu_light_correct; unfold symb_exec_ok; intuition eauto.
+  - exists sis1EG; exists sfv1E; split; auto.
+    eapply rst_simu_hard_correct; unfold symb_exec_ok; simplify_ctx; intuition eauto.
+    eapply hrexec_correct2; eauto.
+    eapply (sis_target_refines (bcctx2 ctx) (gm pc) hst_H hst_HI); eauto.
+    all: apply ris_refines_preserved; auto.
 Qed.
 Global Opaque simu_check_single.
 Local Hint Resolve simu_check_single_correct: wlp.

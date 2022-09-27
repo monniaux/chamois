@@ -31,7 +31,11 @@ Record ristate :=
         See [ris_sreg_get] below.
      *)
     ris_input_init: bool;
-    si_mode: bool; (*TODO: describe *)
+    (** When [si_mode] is set, the [hrs_rsv_set] will imediatly fail
+        instead of adding new values to [ok_rsval]. *)
+    si_mode: bool;
+    (** [ok_rsval] is a list of expresions that evaluate without error
+        when [ris_ok] holds. *)
     ok_rsval: list sval;
     ris_sreg: PTree.t sval
   }.

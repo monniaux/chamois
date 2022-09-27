@@ -21,13 +21,8 @@ Section SymbolicInvariants.
   Context `{HC : HashConsingHyps HCF}.
   Context `{RRULES: rrules_set}.
 
-Local Transparent hrs_rsv_set.
 Definition hrs_sv_set r sv (hrs: ristate): ?? ristate :=
-  RET {| ris_smem := hrs.(ris_smem);
-         ris_input_init := hrs.(ris_input_init);
-         si_mode := hrs.(si_mode);
-         ok_rsval := hrs.(ok_rsval);
-         ris_sreg:= red_PTree_set r sv hrs |}.
+  RET (ris_sreg_set hrs (red_PTree_set r sv hrs)).
 
 Definition hrs_ival_set (hrs hrs_old: ristate) (r: reg) (iv: ival): ?? ristate :=
   match iv with
@@ -37,6 +32,7 @@ Definition hrs_ival_set (hrs hrs_old: ristate) (r: reg) (iv: ival): ?? ristate :
   | Iop rop args => @hrs_rsv_set HCF RRULES r args rop hrs hrs_old
   end.
 
+Local Transparent hrs_rsv_set.
 Lemma hrs_ival_set_preserv_rinit hrs hrs_old r iv:
   WHEN hrs_ival_set hrs hrs_old r iv ~> hrs' THEN
   hrs.(ris_input_init) = hrs'.(ris_input_init).
@@ -95,7 +91,6 @@ Lemma hrs_ival_set_in hrs hrs_old r iv
            sval_equiv ctx sv (sv_subst (sis_smem sis) sis sv')
            /\ In sv' (fpa_ok si))
   (SIM: si_mode hrs = false)
-  (MEM_EQ: ris_smem hrs = ris_smem hrs_old)
   (REG_SUBST: reg_subst hrs sis si ctx)
   (HIN: In sv (ok_rsval hrs')),
   exists sv',
@@ -117,7 +112,6 @@ Qed.
 Lemma hrs_ival_set_reg_subst_nosim hrs hrs_old r0 iv
   :WHEN hrs_ival_set hrs hrs_old r0 iv ~> hrs' THEN forall ctx (si: fpasv) sis
   (RR_OLD: ris_refines_ok ctx hrs_old sis)
-  (MEM_EQ: ris_smem hrs = ris_smem hrs_old)
   (SMEM: sis_smem sis = fSinit)
   (OK_SUBST: si_ok_subst sis (si_set r0 (iv_subst (ext si) iv) si) ctx)
   (REG_SUBST: reg_subst hrs sis si ctx),
@@ -138,7 +132,6 @@ Lemma hrs_ival_set_reg_subst_sim ctx hrs hrs_old sis (si: fpasv) r0 iv:
   (ROK: ris_ok ctx hrs)
   (RR_OLD: ris_refines_ok ctx hrs_old sis)
   (SIM: si_mode hrs = true)
-  (MEM_EQ: (ris_smem hrs) = (ris_smem hrs_old))
   (OK_SUBST: si_ok_subst sis si ctx)
   (REG_SUBST: reg_subst hrs sis si ctx),
   reg_subst hrs' sis (si_set r0 (iv_subst (ext si) iv) si) ctx.
@@ -148,7 +141,6 @@ Proof.
   2: rewrite SIM in H0; inv H0.
   - exploit hrs_ir_get_subst; eauto; intros ESVEQ.
     erewrite <- red_PTree_set_ir_sv_subst; eauto.
-    unfold ris_sreg_set, ris_sreg_get; simpl. reflexivity.
   - exploit (hrs_lir_get_exists_rop ctx args hrs hrs_old rop sis si); eauto; intros (sv & ROP).
     exploit hrs_lir_get_subst; eauto; intros ELSVEQ.
     remember ROP as ROP'; clear HeqROP'; revert ROP'; unfold root_sapply; autodestruct.
@@ -172,7 +164,6 @@ Lemma hrs_ival_set_si_ok_subst_nosim hrs hrs_old r iv
   :WHEN hrs_ival_set hrs hrs_old r iv ~> hrs' THEN forall ctx (si: fpasv) sis
   (RR_OLD: ris_refines_ok ctx hrs_old sis)
   (SIM: si_mode hrs = false)
-  (MEM_EQ: ris_smem hrs = ris_smem hrs_old)
   (OK_SUBST: si_ok_subst sis si ctx)
   (REG_SUBST: reg_subst hrs sis si ctx)
   (OK_RREG: forall sv, In sv (ok_rsval hrs') -> eval_sval ctx sv <> None),
@@ -206,7 +197,6 @@ Lemma hrs_ival_set_si_ok_subst_sim ctx hrs hrs_old sis (si: fpasv) r iv:
   (ROK: ris_ok ctx hrs)
   (RR_OLD: ris_refines_ok ctx hrs_old sis)
   (SIM: si_mode hrs = true)
-  (MEM_EQ: (ris_smem hrs) = (ris_smem hrs_old))
   (OK_SUBST: si_ok_subst sis si ctx)
   (REG_SUBST: reg_subst hrs sis si ctx),
   si_ok_subst sis (si_set r (iv_subst (ext si) iv) si) ctx.
@@ -315,7 +305,6 @@ Lemma exec_seq_imp_in lseq: forall (hrs hrs_old: ristate),
          sval_equiv ctx sv (sv_subst (sis_smem sis) sis sv')
          /\ In sv' (fpa_ok si))
   (SIM: si_mode hrs = false)
-  (MEM_EQ: ris_smem hrs = ris_smem hrs_old)
   (SMEM: sis_smem sis = fSinit)
   (OK_SUBST: si_ok_subst sis (exec_seq lseq si) ctx)
   (REG_SUBST: reg_subst hrs sis si ctx)
@@ -330,7 +319,6 @@ Proof.
   eapply si_ok_subst_hd in OK_SUBST as OK_SUBST_SET.
   eapply H; eauto.
   - eapply hrs_ival_set_in; eauto.
-  - rewrite <- MEM_EQ'; assumption.
   - eapply hrs_ival_set_reg_subst_nosim; eauto.
 Qed.
 
@@ -338,7 +326,6 @@ Lemma exec_seq_imp_si_ok_subst_nosim lseq: forall (hrs hrs_old: ristate),
   WHEN exec_seq_imp hrs hrs_old lseq ~> hrs' THEN forall ctx (si: fpasv) sis
   (RR_OLD: ris_refines_ok ctx hrs_old sis)
   (SIM: si_mode hrs = false)
-  (MEM_EQ: ris_smem hrs = ris_smem hrs_old)
   (SMEM: sis_smem sis = fSinit)
   (OK_SUBST: si_ok_subst sis si ctx)
   (REG_SUBST: reg_subst hrs sis si ctx)
@@ -349,8 +336,7 @@ Proof.
   eapply hrs_ival_set_preserv_sim in Hexta as SIMEQ; eauto.
   eapply hrs_ival_set_preserv_smem in Hexta as MEM_EQ'; eauto.
   eapply exec_seq_imp_incl in Hexta0 as INCL; eauto.
-  eapply H; eauto;
-  [ rewrite <- MEM_EQ'; assumption | idtac | eapply hrs_ival_set_reg_subst_nosim; eauto ].
+  eapply H; eauto; [| eapply hrs_ival_set_reg_subst_nosim; eauto ].
   all: eapply hrs_ival_set_si_ok_subst_nosim; eauto.
 Qed.
 
@@ -359,7 +345,6 @@ Lemma exec_seq_imp_si_ok_subst_sim lseq: forall (hrs hrs_old: ristate),
   (ROK: ris_ok ctx hrs)
   (RR_OLD: ris_refines_ok ctx hrs_old sis)
   (SIM: si_mode hrs = true)
-  (MEM_EQ: (ris_smem hrs) = (ris_smem hrs_old))
   (OK_SUBST: si_ok_subst sis si ctx)
   (REG_SUBST: reg_subst hrs sis si ctx),
   tr_sis_ok ctx sis (exec_seq lseq si).
@@ -370,7 +355,6 @@ Proof.
     exploit (hrs_ival_set_preserv_sim hrs hrs_old a0); eauto; intros SIM'.
     exploit (hrs_ival_set_preserv_smem hrs hrs_old a0); eauto; intros MEM_EQ'.
     eapply (H ctx sis (si_set a0 (iv_subst (ext si) b) si)); eauto.
-    + rewrite <- MEM_EQ'; assumption.
     + eapply hrs_ival_set_si_ok_subst_sim; eauto.
     + eapply hrs_ival_set_reg_subst_sim; eauto.
 Qed.
@@ -379,7 +363,6 @@ Lemma exec_seq_imp_reg_subst_nosim lseq: forall (hrs hrs_old: ristate),
   WHEN exec_seq_imp hrs hrs_old lseq ~> hrs' THEN forall ctx (sis: sistate) (si: fpasv)
   (RR_OLD: ris_refines_ok ctx hrs_old sis)
   (SIM: si_mode hrs = false)
-  (MEM_EQ: (ris_smem hrs) = (ris_smem hrs_old))
   (SMEM: sis_smem sis = fSinit)
   (OK_SUBST: si_ok_subst sis si ctx)
   (REG_SUBST: reg_subst hrs sis si ctx)
@@ -393,7 +376,7 @@ Proof.
   exploit (hrs_ival_set_preserv_sim hrs hrs_old a0); eauto; intros SIM'.
   eapply exec_seq_imp_incl in Hexta0 as INCL; eauto.
   eapply H; eauto;
-  [ rewrite <- MEM_EQ'; assumption | idtac | eapply hrs_ival_set_reg_subst_nosim ; eauto ].
+  [ | eapply hrs_ival_set_reg_subst_nosim ; eauto ].
   all: eapply hrs_ival_set_si_ok_subst_nosim; eauto.
 Qed.
 
@@ -401,7 +384,6 @@ Lemma exec_seq_imp_reg_subst_sim lseq: forall (hrs hrs_old: ristate),
   WHEN exec_seq_imp hrs hrs_old lseq ~> hrs' THEN forall ctx (sis: sistate) (si: fpasv)
   (ROK: ris_ok ctx hrs)
   (RR_OLD: ris_refines_ok ctx hrs_old sis)
-  (MEM_EQ: (ris_smem hrs) = (ris_smem hrs_old))
   (OK_SUBST: si_ok_subst sis si ctx)
   (REG_SUBST: reg_subst hrs sis si ctx)
   (RINIT: ris_input_init hrs = true)
@@ -415,7 +397,6 @@ Proof.
   exploit (hrs_ival_set_preserv_sim hrs hrs_old a0); eauto; intros SIM'.
   exploit (hrs_ival_set_preserv_smem hrs hrs_old a0); eauto; intros MEM_EQ'.
   eapply H; eauto.
-  - rewrite <- MEM_EQ'; assumption.
   - eapply hrs_ival_set_si_ok_subst_sim; eauto.
   - eapply hrs_ival_set_reg_subst_sim; eauto.
 Qed.
