@@ -20,15 +20,15 @@ Module BTL_BlockSimulation (B: BTL_BlockSimulationConfig).
 Export B.
 
 (* a specification of the verification to do on each function *)
-Record match_function (f1 f2: BTL.function) : Prop := {
-  preserv_fnsig: fn_sig f1 = fn_sig f2;
-  preserv_fnparams: fn_params f1 = fn_params f2;
-  preserv_fnstacksize: fn_stacksize f1 = fn_stacksize f2;
-  preserv_entrypoint: fn_entrypoint f1 = fn_entrypoint f2;
-  trivial_histinv_entrypoint: only_liveness (history (f2.(fn_gm) (fn_entrypoint f1)));
-  trivial_glueinv_entrypoint: only_liveness (glue (f2.(fn_gm) (fn_entrypoint f1)));
-  match_sexec_ok: forall pc ib1, (fn_code f1)!pc = Some ib1 ->
-                    exists ib2, (fn_code f2)!pc = Some ib2 /\ instantiate_context match_sexec_si f2.(fn_gm) (entry ib1) (entry ib2) pc;
+Record match_function (f f': BTL.function) : Prop := {
+  preserv_fnsig: fn_sig f = fn_sig f';
+  preserv_fnparams: fn_params f = fn_params f';
+  preserv_fnstacksize: fn_stacksize f = fn_stacksize f';
+  preserv_entrypoint: fn_entrypoint f = fn_entrypoint f';
+  trivial_histinv_entrypoint: only_liveness (history (f'.(fn_gm) (fn_entrypoint f)));
+  trivial_glueinv_entrypoint: only_liveness (glue (f'.(fn_gm) (fn_entrypoint f)));
+  match_sexec_ok: forall pc ib, (fn_code f)!pc = Some ib ->
+                    exists ib', (fn_code f')!pc = Some ib' /\ forall ctx, match_sexec_si ctx f'.(fn_gm) (entry ib) (entry ib') pc;
 }.
 
 Inductive match_fundef: fundef -> fundef -> Prop :=
@@ -39,18 +39,18 @@ Local Open Scope option_monad_scope.
 
 Inductive match_stackframes (ge: genv): stackframe -> stackframe -> Prop :=
   | match_stackframe_intro 
-      sp res f pc rs1 rs2 f'
+      sp res f pc rs rs' f'
       (TRANSF: match_function f f')
-      (MATCHI: forall v m, match_invs (Bcctx ge sp (rs1#res <- v) m) (f'.(fn_gm) pc) (rs2#res <- v))
-      : match_stackframes ge (BTL.Stackframe res f sp pc rs1) (BTL.Stackframe res f' sp pc rs2).
+      (MATCHI: forall v m, match_invs (Bcctx ge sp (rs#res <- v) m) (f'.(fn_gm) pc) (rs'#res <- v))
+      : match_stackframes ge (BTL.Stackframe res f sp pc rs) (BTL.Stackframe res f' sp pc rs').
 
 Inductive match_states (ge: genv): state -> state -> Prop :=
   | match_states_intro 
-      st f pc sp rs1 rs2 m st' f'
+      st f pc sp rs rs' m st' f'
       (TRANSF: match_function f f')
-      (MATCHI: match_invs (Bcctx ge sp rs1 m) (f'.(fn_gm) pc) rs2)
+      (MATCHI: match_invs (Bcctx ge sp rs m) (f'.(fn_gm) pc) rs')
       (STACKS: list_forall2 (match_stackframes ge) st st')
-      : match_states ge (State st f sp pc rs1 m) (State st' f' sp pc rs2 m)
+      : match_states ge (State st f sp pc rs m) (State st' f' sp pc rs' m)
   | match_states_call
       st st' f f' args m
       (STACKS: list_forall2 (match_stackframes ge) st st')
@@ -143,7 +143,7 @@ Lemma check_symbolic_simu_rec_correct lpc: forall f1 f2 x,
   check_symbolic_simu_rec f1 f2 lpc = OK x ->
   forall pc ib1, (fn_code f1)!pc = Some ib1 /\ In pc lpc ->
     exists ib2, (fn_code f2)!pc = Some ib2
-    /\ instantiate_context match_sexec_si (fn_gm f2) (entry ib1) (entry ib2) pc.
+    /\ forall ctx, match_sexec_si ctx (fn_gm f2) (entry ib1) (entry ib2) pc.
 Proof.
   induction lpc; simpl; intros f1 f2 x X pc ib1 (PC & HIN); try contradiction.
   destruct HIN; subst.
@@ -157,7 +157,7 @@ Lemma check_symbolic_simu_correct x f1 f2:
   check_symbolic_simu f1 f2 = OK x ->
   forall pc ib1, (fn_code f1)!pc = Some ib1 ->
     exists ib2, (fn_code f2)!pc = Some ib2
-    /\ instantiate_context match_sexec_si (fn_gm f2) (entry ib1) (entry ib2) pc.
+    /\ forall ctx, match_sexec_si ctx (fn_gm f2) (entry ib1) (entry ib2) pc.
 Proof.
   unfold check_symbolic_simu; intros X pc ib1 PC.
   eapply check_symbolic_simu_rec_correct; intuition eauto.
