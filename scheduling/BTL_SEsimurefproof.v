@@ -404,8 +404,9 @@ Proof.
   - intros until sv; repeat autodestruct; intros;
     destruct (Pos.eq_dec a r); subst;
     destruct BA as [[HL1 HL2]|[HR1 HR2]];
-    try (try_simplify_someHyps; rewrite PTree.gss in *; congruence);
-    try (try_simplify_someHyps; rewrite PTree.gso in *; eauto).
+    try_simplify_someHyps;
+    try (rewrite PTree.gss in *; congruence);
+    repeat (rewrite PTree.gso in *; eauto).
 Qed.
 
 Definition tr_ris_single (ris: ristate) (csi: csasv): option ristate :=

@@ -456,8 +456,9 @@ Proof.
   1,2: rewrite PTree.gEmpty in *; congruence.
   all:
     destruct (Pos.eq_dec a r); subst;
-    try (try_simplify_someHyps; rewrite PTree.gss in *; congruence);
-    try (try_simplify_someHyps; rewrite PTree.gso in *; eauto).
+    try_simplify_someHyps;
+    try (rewrite PTree.gss in *; congruence);
+    repeat (rewrite PTree.gso in *; eauto).
 Qed.
 
 Lemma build_alive_imp_sv_subst loutputs: forall hrs,

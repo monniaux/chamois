@@ -16,10 +16,12 @@ open LazyCodeOracle
 open BTL_SyntheticNodes
 module IM = Map.Make (Int)
 
+(*
 let compute_makespan_ibf ibf btl =
   let bseq, olast = flatten_blk_basics ibf in
   let seqa = Array.mapi (fun i inst -> (inst, get_liveins inst)) bseq in
   compute_greedy_makespan seqa btl
+ *)
 
 let simple_schedule n ibf btl typing va_start =
   let bseq, olast = flatten_blk_basics ibf in

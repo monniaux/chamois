@@ -115,7 +115,8 @@ Proof.
   destruct (affine_long_add_aux_match _ _); try congruence.
   - intros H; inv H; simpl; do 4 autodestruct; try_simplify_someHyps.
   - do 5 autodestruct; intros; try_simplify_someHyps.
-    apply Pos.eqb_eq in EQ; subst. intros MA1 MA2.
+    rewrite Pos.eqb_eq; try_simplify_someHyps.
+    intros MA1 MA2.
     apply match_add_term_values_correct in MA1.
     apply match_add_term_values_correct in MA2.
     destruct MA1 as (h3_1 & h3_2 & h3_3 & MA1).

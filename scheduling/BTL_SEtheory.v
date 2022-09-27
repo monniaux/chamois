@@ -1575,6 +1575,26 @@ Proof.
   erewrite <- REG2; eauto.
 Qed.
 
+
+Local Hint Constructors eqlive_stackframes list_forall2: core.
+Local Hint Resolve eqlive_reg_update eqlive_reg_monotonic list_nth_z_in: core.
+
+Lemma sem_sfval_equiv rs1 rs2 ctx stk sfv m t s:
+  sem_sfval ctx stk sfv rs1 m t s ->
+  (eqlive_reg (sfv_frame (cf ctx) sfv) rs1 rs2) ->
+  exists s', sem_sfval ctx stk sfv rs2 m t s' /\ eqlive_states s s'.
+Proof.
+  destruct 1; simpl in *; intros; subst; eexists; split; econstructor; eauto.
+  + (* Builtin *)
+    unfold regmap_setres; autodestruct; 
+    intros; try (apply eqlive_reg_update; intros); eapply eqlive_reg_monotonic; intuition subst; eauto.
+    inv H2; contradiction.
+    all: split; auto; intros r' RES EQ; inv RES.
+  + (* Jumptable *)
+     eapply eqlive_reg_monotonic; intuition eauto.
+Qed.
+
+
 (** Few properties on symbolic execution failure *)
 
 Definition abort_sistate ctx (sis: sistate): Prop :=
@@ -1642,6 +1662,9 @@ Lemma sem_sstate_Sabort SVFF ctx stk t s:
 Proof.
   intros X; inv X.
 Qed.
+
+
+Section REC_EXACT_PROOF.
 
 Local Hint Resolve sexec_op_preserv_abort sexec_load_preserv_abort
   sexec_store_preserv_abort sem_sistate_exclude_abort sem_sstate_Sabort: core.
@@ -1727,24 +1750,6 @@ Proof.
   intros; autodestruct; eauto.
 Qed.
 
-Local Hint Constructors eqlive_stackframes list_forall2: core.
-Local Hint Resolve eqlive_reg_update eqlive_reg_monotonic list_nth_z_in: core.
-
-Lemma sem_sfval_equiv rs1 rs2 ctx stk sfv m t s:
-  sem_sfval ctx stk sfv rs1 m t s ->
-  (eqlive_reg (sfv_frame (cf ctx) sfv) rs1 rs2) ->
-  exists s', sem_sfval ctx stk sfv rs2 m t s' /\ eqlive_states s s'.
-Proof.
-  destruct 1; simpl in *; intros; subst; eexists; split; econstructor; eauto.
-  + (* Builtin *)
-    unfold regmap_setres; autodestruct; 
-    intros; try (apply eqlive_reg_update; intros); eapply eqlive_reg_monotonic; intuition subst; eauto.
-    inv H2; contradiction.
-    all: split; auto; intros r' RES EQ; inv RES.
-  + (* Jumptable *)
-     eapply eqlive_reg_monotonic; intuition eauto.
-Qed.
-
 Local Hint Resolve sexec_op_abort sexec_load_TRAP_abort sexec_store_abort sexec_final_sfv_exact: core.
 
 Lemma sexec_rec_exact ctx stk ib t s1: forall sis k
@@ -1828,6 +1833,9 @@ Proof.
   - intros D1 D2 ISTEP (sis & SEXEC & _); subst.
     inversion SEXEC.
 Qed.
+
+End REC_EXACT_PROOF.
+
 
 (** * Simulation properties on internal states *)
 Inductive optsv_simu ctx: (option sval) -> (option sval) -> Prop :=
@@ -1993,7 +2001,7 @@ Proof.
   all: erewrite IHsv; auto; erewrite IHsv0; auto; erewrite IHsv1; auto.
 Qed.
 Global Hint Resolve sv_subst_sis_empty: sempty.
-Hint Rewrite sv_subst_sis_empty: sempty.
+Global Hint Rewrite sv_subst_sis_empty: sempty.
 
 (** Variant of the si_ok definition with substitution *)
 Definition si_ok_subst (sis: sistate) (si: fpasv) ctx: Prop :=
@@ -2047,7 +2055,7 @@ Proof.
   - autorewrite with sempty using reflexivity.
 Qed.
 Global Hint Resolve lsv_subst_sis_empty: sempty.
-Hint Rewrite lsv_subst_sis_empty: sempty.
+Global Hint Rewrite lsv_subst_sis_empty: sempty.
 
 Lemma lmap_sv_lsv_subst args: forall ctx l (si: fpasv) sis,
   lmap_sv (ir_subst_si sis si) args = Some l ->
@@ -2080,11 +2088,10 @@ Proof.
   induction lr.
   - simpl; intros; try_simplify_someHyps.
   - intros; simplify_option.
-    generalize H; clear H; repeat autodestruct; intros.
-    + eapply IHlr; eauto.
-    + inv SOK. generalize EQ1; clear EQ1 H.
-      unfold ir_subst_si; simpl.
-      intros; eapply OK_SREG0 in EQ; eauto.
+    inv SOK.
+    intros. generalize EQ1; clear EQ1.
+    unfold ir_subst_si; simpl.
+    intros; eapply OK_SREG0 in EQ; eauto.
 Qed.
 
 (** Transfer an internal state by applying the invariant and updating the pre-condition. 

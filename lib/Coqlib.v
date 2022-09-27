@@ -87,6 +87,18 @@ Ltac exploit x :=
  || refine (modusponens _ _ (x _ _) _)
  || refine (modusponens _ _ (x _) _).
 
+
+(**r apply (possibly existential) 'thm' in forward style (based on Leroy's exploit) *)
+Ltac feapply thm :=
+  exploit thm; eauto;
+  let H := fresh "FWD" in
+  intro H;
+  match type of H with
+  | (@ex _ _ ) => decompose [ex and] H; clear H; eauto
+  | (@and _ _) => decompose [ex and] H; clear H; eauto
+  | _ => generalize H; clear H
+  end.
+
 (** * Definitions and theorems over the type [positive] *)
 
 Definition peq: forall (x y: positive), {x = y} + {x <> y} := Pos.eq_dec.
