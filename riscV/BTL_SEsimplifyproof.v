@@ -228,7 +228,7 @@ Proof.
            intros H1 HP; inv H1; revert AFF;
            unfold affine_long_add_aux; simpl; try congruence.
            do 6 autodestruct; try_simplify_someHyps.
-           inv HP; apply Pos.eqb_eq in EQ; subst.
+           (*inv HP; apply Pos.eqb_eq in EQ; subst.*)
 Admitted.
            (*
            repeat (autodestruct; simpl).
