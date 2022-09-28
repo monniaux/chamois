@@ -107,7 +107,7 @@ let print_btl_block pp ibf n =
     fprintf pp "[BTL Liveness] ";
     print_regset ibf.binfo.input_regs;
     fprintf pp "\n";
-    fprintf pp "[BTL block %d with inumb %d]\n" (P.to_int n) ibf.binfo.bnumb;
+    fprintf pp "[BTL block %d with bnumb %d]\n" (P.to_int n) ibf.binfo.bnumb;
     print_iblock pp true "  " ibf.entry;
     fprintf pp "\n")
   else ()
@@ -123,7 +123,7 @@ let print_btl_code pp btl =
         fprintf pp "[BTL Liveness] ";
         print_regset ibf.binfo.input_regs;
         fprintf pp "\n";
-        fprintf pp "[BTL block %d with inumb %d]\n" (P.to_int n) ibf.binfo.bnumb;
+        fprintf pp "[BTL block %d with bnumb %d]\n" (P.to_int n) ibf.binfo.bnumb;
         fprintf pp "\n";
         print_iblock pp true "  " ibf.entry;
         fprintf pp "\n")
