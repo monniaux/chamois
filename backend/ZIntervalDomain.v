@@ -1905,9 +1905,21 @@ Proof.
      (pair_bot (Int_Modulus_Interval.glb_nb a int_negative) (Some yGLB))
       _ _ _ _
       MA2 MB2) as (a3 & b3 & RE3 & MA3 & MB3).
-    exists a3.exists b3. auto.
+    exists a3. exists b3. auto.
 
- - admit.
+ -  assert (Int_Modulus_Interval.zmatch (Int.unsigned x) int_negative) as xMNEG.
+    { constructor; cbn; lia. }
+    destruct (Int_Modulus_Interval.zmatch_glb_nb (Int.unsigned x) a int_negative AMATCH xMNEG) as (xGLB & xGLB_RE & xGLB_MA).
+    rewrite xGLB_RE.
+    
+    assert (Int_Modulus_Interval.zmatch (Int.unsigned y) int_positive) as yMPOS.
+    { constructor; cbn; lia. }
+    destruct (Int_Modulus_Interval.zmatch_glb_nb (Int.unsigned y) b int_positive BMATCH yMPOS) as (yGLB & yGLB_RE & yGLB_MA).
+    rewrite yGLB_RE.
+    simpl pair_bot.
+
+    apply Int_Modulus_Interval.zmatch_pair_lub_left; assumption.
+    
  - admit.
 Admitted.
 
