@@ -1944,6 +1944,114 @@ Proof.
     apply Int_Modulus_Interval.zmatch_pair_lub_right; assumption.
 Qed.
 
+Definition signed_int_filter_less_equal i0 i1 :=
+  let p0 := Int_Modulus_Interval.glb_nb i0 int_positive in
+  let n0 := Int_Modulus_Interval.glb_nb i0 int_negative in
+  let p1 := Int_Modulus_Interval.glb_nb i1 int_positive in
+  let n1 := Int_Modulus_Interval.glb_nb i1 int_negative in
+  let pos_pos :=
+    match p0, p1 with
+    | (Some a), (Some b) =>
+        Int_Modulus_Interval.filter_less_equal a b
+    | _, _ => None
+    end in
+  let neg_neg :=
+    match n0, n1 with
+    | (Some a), (Some b) =>
+        Int_Modulus_Interval.filter_less_equal a b
+    | _, _ => None
+    end in
+  let neg_pos := pair_bot n0 p1 in
+  Int_Modulus_Interval.pair_lub neg_pos
+    (Int_Modulus_Interval.pair_lub pos_pos neg_neg).
+
+Lemma zmatch_signed_intfilter_less_equal :
+  forall (x y : int) (a b : Int_Modulus_Interval.t)
+         (AMATCH : Int_Modulus_Interval.zmatch (Int.unsigned x) a)
+         (BMATCH : Int_Modulus_Interval.zmatch (Int.unsigned y) b)
+         (CMP : Int.lt y x = false),
+    exists a', exists b',
+      signed_int_filter_less_equal a b = Some(a', b') /\
+        Int_Modulus_Interval.zmatch (Int.unsigned x) a' /\
+        Int_Modulus_Interval.zmatch (Int.unsigned y) b'.
+Proof.
+  unfold Int.lt, Int.signed. intros.
+  pose proof (Int.unsigned_range x) as xRANGE.
+  pose proof (Int.unsigned_range y) as yRANGE.
+  destruct (zlt (Int.unsigned x) Int.half_modulus) as [xPOS | xNEG];
+    destruct (zlt (Int.unsigned y) Int.half_modulus) as [yPOS | yNEG];
+    change Int.half_modulus with (2^31)%Z in *;
+    change Int.modulus with (2^32)%Z in *.
+  all: destruct zlt as [ LT | GEQ ]; try discriminate; try lia; clear CMP.
+  all: unfold signed_int_filter_less_equal.
+  - assert (Int_Modulus_Interval.zmatch (Int.unsigned x) int_positive) as xMPOS.
+    { constructor; cbn; lia. }
+    destruct (Int_Modulus_Interval.zmatch_glb_nb (Int.unsigned x) a int_positive AMATCH xMPOS) as (xGLB & xGLB_RE & xGLB_MA).
+    rewrite xGLB_RE.
+    
+    assert (Int_Modulus_Interval.zmatch (Int.unsigned y) int_positive) as yMPOS.
+    { constructor; cbn; lia. }
+    destruct (Int_Modulus_Interval.zmatch_glb_nb (Int.unsigned y) b int_positive BMATCH yMPOS) as (yGLB & yGLB_RE & yGLB_MA).
+    rewrite yGLB_RE.
+
+    assert (LEQ : Int.unsigned x <= Int.unsigned y) by lia.
+    destruct (Int_Modulus_Interval.zmatch_filter_less_equal (Int.unsigned x) (Int.unsigned y) xGLB yGLB xGLB_MA yGLB_MA LEQ) as (a1 & b1 & RE1 & MA1 & MB1).
+    rewrite RE1.
+    
+    destruct (Int_Modulus_Interval.zmatch_pair_lub_left _ _ _ _
+      (match Int_Modulus_Interval.glb_nb a int_negative with
+       | Some a0 =>
+           match Int_Modulus_Interval.glb_nb b int_negative with
+           | Some b0 => Int_Modulus_Interval.filter_less_equal a0 b0
+           | None => None
+           end
+       | None => None
+       end) MA1 MB1) as (a2 & b2 & RE2 & MA2 & MB2).
+    rewrite RE2.
+
+    apply Int_Modulus_Interval.zmatch_pair_lub_right; assumption.
+
+ -  assert (Int_Modulus_Interval.zmatch (Int.unsigned x) int_negative) as xMNEG.
+    { constructor; cbn; lia. }
+    destruct (Int_Modulus_Interval.zmatch_glb_nb (Int.unsigned x) a int_negative AMATCH xMNEG) as (xGLB & xGLB_RE & xGLB_MA).
+    rewrite xGLB_RE.
+    
+    assert (Int_Modulus_Interval.zmatch (Int.unsigned y) int_positive) as yMPOS.
+    { constructor; cbn; lia. }
+    destruct (Int_Modulus_Interval.zmatch_glb_nb (Int.unsigned y) b int_positive BMATCH yMPOS) as (yGLB & yGLB_RE & yGLB_MA).
+    rewrite yGLB_RE.
+    simpl pair_bot.
+
+    apply Int_Modulus_Interval.zmatch_pair_lub_left; assumption.
+    
+ -  assert (Int_Modulus_Interval.zmatch (Int.unsigned x) int_negative) as xMNEG.
+    { constructor; cbn; lia. }
+    destruct (Int_Modulus_Interval.zmatch_glb_nb (Int.unsigned x) a int_negative AMATCH xMNEG) as (xGLB & xGLB_RE & xGLB_MA).
+    rewrite xGLB_RE.
+    
+    assert (Int_Modulus_Interval.zmatch (Int.unsigned y) int_negative) as yMNEG.
+    { constructor; cbn; lia. }
+    destruct (Int_Modulus_Interval.zmatch_glb_nb (Int.unsigned y) b int_negative BMATCH yMNEG) as (yGLB & yGLB_RE & yGLB_MA).
+    rewrite yGLB_RE.
+
+    assert (LEQ' : Int.unsigned x <= Int.unsigned y) by lia.
+    destruct (Int_Modulus_Interval.zmatch_filter_less_equal (Int.unsigned x) (Int.unsigned y) xGLB yGLB xGLB_MA yGLB_MA LEQ') as (a1 & b1 & RE1 & MA1 & MB1).
+    rewrite RE1.
+    
+    destruct (Int_Modulus_Interval.zmatch_pair_lub_right
+         (match Int_Modulus_Interval.glb_nb a int_positive with
+         | Some a0 =>
+             match Int_Modulus_Interval.glb_nb b int_positive with
+             | Some b0 => Int_Modulus_Interval.filter_less_equal a0 b0
+             | None => None
+             end
+         | None => None
+         end) _ _ _ _ MA1 MB1) as (a2 & b2 & RE2 & MA2 & MB2).
+    rewrite RE2.
+
+    apply Int_Modulus_Interval.zmatch_pair_lub_right; assumption.
+Qed.
+
 Definition filter_cmp (cmp : comparison)
            (a0 a1 : ival) : ival*ival :=
   match a0, a1 with
