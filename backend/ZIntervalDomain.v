@@ -1901,11 +1901,7 @@ Proof.
        end) MA1 MB1) as (a2 & b2 & RE2 & MA2 & MB2).
     rewrite RE2.
 
-    destruct(Int_Modulus_Interval.zmatch_pair_lub_right
-     (pair_bot (Int_Modulus_Interval.glb_nb a int_negative) (Some yGLB))
-      _ _ _ _
-      MA2 MB2) as (a3 & b3 & RE3 & MA3 & MB3).
-    exists a3. exists b3. auto.
+    apply Int_Modulus_Interval.zmatch_pair_lub_right; assumption.
 
  -  assert (Int_Modulus_Interval.zmatch (Int.unsigned x) int_negative) as xMNEG.
     { constructor; cbn; lia. }
