@@ -1008,6 +1008,44 @@ Proof.
     destruct filter; constructor.
 Qed.
 End FILTER_TO_ABOOL.
+
+Definition pair_lub ip0 ip1 :=
+  match ip0, ip1 with
+  | Some(i0', i1'), None => Some(i0', i1')
+  | None, Some(i0', i1') => Some(i0', i1')
+  | Some(i0', i1'), Some(i0'', i1'') => Some ((lub i0' i0''), (lub i1' i1''))
+  | None, None => None
+  end.
+
+Lemma zmatch_pair_lub_left :
+  forall (x y : Z.t) (a b : t) (other : option(t*t))
+         (AMATCH : zmatch x a) (BMATCH : zmatch y b),
+    exists a', exists b',
+      pair_lub (Some (a, b)) other = Some(a', b') /\ zmatch x a' /\ zmatch y b'.
+Proof.
+  intros.
+  unfold pair_lub.
+  destruct other as [[a' b'] | ]; cbn.
+  - eexists. eexists. split. reflexivity. split.
+    + apply zmatch_lub_left. assumption.
+    + apply zmatch_lub_left. assumption.
+  - eexists. eexists. split. reflexivity. split; assumption.
+Qed.
+
+Lemma zmatch_pair_lub_right :
+  forall (other : option(t*t)) (x y : Z.t) (a b : t)
+         (AMATCH : zmatch x a) (BMATCH : zmatch y b),
+    exists a', exists b',
+      pair_lub other (Some (a, b)) = Some(a', b') /\ zmatch x a' /\ zmatch y b'.
+Proof.
+  intros.
+  unfold pair_lub.
+  destruct other as [[a' b'] | ]; cbn.
+  - eexists. eexists. split. reflexivity. split.
+    + apply zmatch_lub_right. assumption.
+    + apply zmatch_lub_right. assumption.
+  - eexists. eexists. split. reflexivity. split; assumption.
+Qed.
 End Modulus_Interval.
 
 Module Modulus_Interval_Bot(Int_Type : MODULUS_TYPE) <: SEMILATTICE.
@@ -1788,6 +1826,37 @@ Proof.
    + intros. apply Int64_Modulus_Interval.zmatch_filter_less; auto.
      destruct zlt; lia.
 Qed.
+
+Program Definition int_positive := (Int_Modulus_Interval.mkmod_interval (Interval.mkinterval 0 (Int.half_modulus-1) _) _ _)%Z.
+
+Program Definition int_negative := (Int_Modulus_Interval.mkmod_interval (Interval.mkinterval Int.half_modulus (Int.modulus-1) _) _ _)%Z.
+
+Definition pair_bot {A B: Type} (a : option A) (b : option B) : option(A*B) :=
+  match a, b with
+  | (Some a'), (Some b') => Some(a', b')
+  | None, _ | _, None => None
+  end.
+
+Definition signed_int_filter_less i0 i1 :=
+  let p0 := Int_Modulus_Interval.glb_nb i0 int_positive in
+  let n0 := Int_Modulus_Interval.glb_nb i0 int_negative in
+  let p1 := Int_Modulus_Interval.glb_nb i1 int_positive in
+  let n1 := Int_Modulus_Interval.glb_nb i1 int_negative in
+  let pos_pos :=
+    match p0, p1 with
+    | (Some a), (Some b) =>
+        Int_Modulus_Interval.filter_less a b
+    | _, _ => None
+    end in
+  let neg_neg :=
+    match n0, n1 with
+    | (Some a), (Some b) =>
+        Int_Modulus_Interval.filter_less a b
+    | _, _ => None
+    end in
+  let neg_pos := pair_bot n0 p1 in
+  Int_Modulus_Interval.pair_lub neg_pos
+    (Int_Modulus_Interval.pair_lub pos_pos neg_neg).
 
 Definition filter_cmp (cmp : comparison)
            (a0 a1 : ival) : ival*ival :=
