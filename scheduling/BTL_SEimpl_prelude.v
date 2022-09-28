@@ -1,4 +1,5 @@
 Require Import Coqlib AST Registers Maps.
+Require Import Classes.RelationClasses.
 Require Import Op OptionMonad.
 Require Import BTL_SEtheory BTL_SEsimuref.
 Require Import BTL_SEsimplify BTL_SEsimplifyproof.
@@ -1272,17 +1273,43 @@ Proof.
   injection SIS'_EQ as ->. assumption.
 Qed.
 
-(** ** [ris_ok] preservation between implementation and refinement *)
+(** ** Relation between the implementation states for common operations *)
+
+Record ris_rel (ris0 ris1 : ristate) := {
+  RRL_INPUT: ris0.(ris_input_init) = ris1.(ris_input_init);
+  RRL_SI:    ris0.(si_mode)  = ris1.(si_mode);
+  RRL_MEM:   ris0.(ris_smem) = ris1.(ris_smem);
+  (* This property states that the operations are strict
+     (if executed on an error state, they outputs an error state) *)
+  RRL_OK:    forall ctx, ris_ok ctx ris1 -> ris_ok ctx ris0;
+  (* When [si_mode] is set, the implementation should abort instead of (potentially)
+     returning an error state from a correct state *)
+  RRL_OK_SI: ris0.(si_mode) = true ->
+             forall ctx, ris_ok ctx ris0 -> ris_ok ctx ris1;
+}.
+
+Global Instance ris_rel_PreOrder: PreOrder ris_rel.
+Proof.
+  constructor.
+  - constructor; solve [reflexivity|tauto].
+  - intros ? ? ? [?] [?]; constructor; eauto; etransitivity; eauto.
+Qed.
+
+Lemma hrs_rsv_set_rel dest args rop hrs hrs_old:
+  WHEN hrs_rsv_set dest args rop hrs hrs_old ~> rst THEN
+  ris_rel hrs rst.
+Proof.
+  wlp_simplify; (constructor; simpl; try reflexivity; [|intro SI]; intro ctx);
+  intros [?]; constructor; simpl in *; try solve [assumption|auto].
+  - exfalso. rewrite SI in H0. discriminate H0.
+Qed.
 
 Lemma hrs_rsv_set_okpreserv dest args rop hrs hrs_old:
   WHEN hrs_rsv_set dest args rop hrs hrs_old ~> rst THEN
   forall ctx,
   ris_ok ctx rst -> ris_ok ctx hrs.
 Proof.
-  wlp_simplify;
-    match goal with H:ris_ok _ _ |- _ => revert H end;
-    clear.
-  all:inversion 1; simpl in *; constructor; auto.
+  intros rst H. apply hrs_rsv_set_rel in H. apply H.
 Qed.
 Global Opaque hrs_rsv_set.
 

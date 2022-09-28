@@ -90,6 +90,19 @@ Record ris_ok ctx (ris: ristate) : Prop := {
 Local Hint Resolve OK_RMEM OK_RREG: core.
 Local Hint Constructors ris_ok: core.
 
+Lemma ris_ok_dec ctx ris:
+  {ris_ok ctx ris}+{~ris_ok ctx ris}.
+Proof.
+  case (eval_smem ctx ris.(ris_smem)) eqn:MEM.
+    2:right; intros []; congruence.
+  case (Forall_dec (fun sv => alive (eval_sval ctx sv))) with (l:=ris.(ok_rsval)) as [OK|KO].
+    { intros sv; case eval_sval as [|]; [left|right]; congruence. }
+  - left; constructor. congruence.
+    intros sv ?. eapply Forall_forall in OK; eauto.
+  - right; intros []. apply KO.
+    apply Forall_forall. exact OK_RREG0.
+Qed.
+
 Lemma ris_ok_preserved ctx ris:
   ris_ok (bcctx1 ctx) ris <-> ris_ok (bcctx2 ctx) ris.
 Proof.
@@ -221,6 +234,14 @@ Proof.
   intros ROK; apply OK_EQUIV in ROK as SOK.
   case (REF ROK SOK) as [?].
   constructor; auto.
+Qed.
+
+Lemma ris_refines_intro_not_ok ctx ris sis:
+  ~ris_ok ctx ris ->
+  ~sis_ok ctx sis ->
+  ris_refines ctx ris sis.
+Proof.
+  intros; constructor; tauto.
 Qed.
 
 Global Hint Resolve wref: core.
@@ -359,22 +380,6 @@ Local Hint Resolve ris_refines_sreg_ok: core.
 
 (** * Properties of the (abstract) operators involved in symbolic execution *)
 
-Lemma ok_set_sreg ctx r sv sis:
-  sis_ok ctx (set_sreg r sv sis)
-  <-> (sis_ok ctx sis /\ eval_sval ctx sv <> None).
-Proof.
-  unfold set_sreg; split.
-  + intros [(SVAL & PRE) SMEM SREG]; simpl in *; split.
-    - econstructor; eauto.
-      intros r0; generalize (SREG r0); destruct (Pos.eq_dec r r0);
-      intuition subst. specialize (SVAL sv0); auto.
-    - generalize (SREG r sv); destruct (Pos.eq_dec r r); auto.
-  + intros ([PRE SMEM SREG] & SVAL).
-    econstructor; simpl; eauto.
-    intros r0; destruct (Pos.eq_dec r r0); try congruence.
-    intros; specialize (SREG r0 sv0); auto.
-Qed.
-
 Lemma ok_set_mem ctx sm sis:
   sis_ok ctx (set_smem sm sis)
   <-> (sis_ok ctx sis /\ eval_smem ctx sm <> None).
@@ -510,7 +515,7 @@ Definition rstate := pstate ristate.
 
 Inductive rst_ok_in ctx: rstate -> rstate -> Prop :=
   | Okinfinal ris1 ris2 sfv1 sfv2
-      (INCL: incl (ok_rsval ris1) (ok_rsval ris2))
+      (INCL: ris_ok ctx ris2 -> ris_ok ctx ris1)
       :rst_ok_in ctx (Sfinal ris1 sfv1) (Sfinal ris2 sfv2)
   | Okincond rcond rargs rifso1 rifso2 rifnot1 rifnot2
       (OKso:  eval_scondition ctx rcond rargs = Some true  -> rst_ok_in ctx rifso1  rifso2)
@@ -549,8 +554,8 @@ Local Hint Resolve rst_refines_trsis_final_preserved: core.
 
 (** * Simulation properties on internal states *)
 
-Record ris_simu ris1 ris2: Prop := {
-  SIMU_FAILS: forall sv, List.In sv ris2.(ok_rsval) -> List.In sv ris1.(ok_rsval);
+Record ris_simu ctx ris1 ris2: Prop := {
+  SIMU_FAILS: ris_ok ctx ris1 -> ris_ok ctx ris2;
   SIMU_MEM: ris1.(ris_smem) = ris2.(ris_smem);
   (* rem: simulation only on live variables *)
   SIMU_REG: forall r, alive (ris1 r) -> ris1 r = ris2 r
@@ -562,14 +567,13 @@ Local Hint Resolve sge_match: core.
 (* NB: this lemma should only need to work on iblock_common_context, 
        because now, the simulation is tested only in the target context ! *)
 Lemma ris_simu_ok_preserv ris1 ris2 ctx:
-  ris_simu ris1 ris2 -> ris_ok ctx ris1 -> ris_ok ctx ris2.
+  ris_simu ctx ris1 ris2 -> ris_ok ctx ris1 -> ris_ok ctx ris2.
 Proof.
-  intros SIMU OK; econstructor; eauto.
-  erewrite <- SIMU_MEM; eauto.
+  intros SIMU OK; eauto.
 Qed.
 
 Lemma ris_simu_match_sreg_preserv ris1 ris2 ctx rs:
-  ris_simu ris1 ris2 ->
+  ris_simu ctx ris1 ris2 ->
   sreg_ok ctx ris2 ->
   match_sreg ctx ris1 rs -> 
   exists rs', match_sreg ctx ris2 rs' /\ eqlive_reg (build_frame ris1) rs rs'.
@@ -588,7 +592,7 @@ Proof.
 Qed.
 
 Lemma ris_simu_correct ris1 ris2 ctx sis1 sis2: 
-  ris_simu ris1 ris2 ->
+  ris_simu ctx ris1 ris2 ->
   ris_refines ctx ris1 sis1 ->
   ris_refines ctx ris2 sis2 ->
   sistate_simu ctx sis1 sis2.
@@ -614,7 +618,7 @@ Proof.
 Qed.
 
 Lemma ris_simu_correct_build_frame ris1 ris2 ctx sis1 sis2: 
-  ris_simu ris1 ris2 ->
+  ris_simu ctx ris1 ris2 ->
   ris_refines_ok ctx ris1 sis1 ->
   ris_refines ctx ris2 sis2 ->
   forall r, build_frame sis1 r -> build_frame sis2 r.
@@ -639,10 +643,10 @@ Definition rfv_simu (rfv1 rfv2: sfval): Prop := rfv1 = rfv2.
 *)
 Inductive rst_simu ctx: bool -> rstate -> rstate -> Prop :=
   | Rfinal_simu_light ris1 ris2 rfv1 rfv2
-      (RIS: ris_simu ris1 ris2)
+      (RIS: ris_simu ctx ris1 ris2)
       : rst_simu ctx true (Sfinal ris1 rfv1) (Sfinal ris2 rfv2)
   | Rfinal_simu_hard ris1 ris2 rfv1 rfv2
-      (RIS: ris_simu ris1 ris2)
+      (RIS: ris_simu ctx ris1 ris2)
       (RFV: rfv_simu rfv1 rfv2)
       : rst_simu ctx false (Sfinal ris1 rfv1) (Sfinal ris2 rfv2)
   | Rcond_simu cond rargs rifso1 rifnot1 rifso2 rifnot2 light_check
@@ -700,7 +704,7 @@ Lemma rst_simu_lroutcome_light ctx light_check rst1 rst2:
    forall ris1 ris2 rfv1 rfv2,
    get_soutcome ctx rst1 = Some (sout ris1 rfv1) ->
    get_soutcome ctx rst2 = Some (sout ris2 rfv2) ->
-   ris_simu ris1 ris2.
+   ris_simu ctx ris1 ris2.
 Proof.
   induction 1; simpl; intros lc lris1 lris2 lrfv1 lrfv2 ROUT1 ROUT2; try_simplify_someHyps.
   repeat autodestruct; eauto.
@@ -712,7 +716,7 @@ Lemma rst_simu_lroutcome_hard ctx light_check rst1 rst2:
    forall ris1 rfv1,
    get_soutcome ctx rst1 = Some (sout ris1 rfv1) ->
    exists ris2 rfv2,
-    get_soutcome ctx rst2 = Some (sout ris2 rfv2) /\ ris_simu ris1 ris2 /\ rfv_simu rfv1 rfv2.
+    get_soutcome ctx rst2 = Some (sout ris2 rfv2) /\ ris_simu ctx ris1 ris2 /\ rfv_simu rfv1 rfv2.
 Proof.
   induction 1; simpl; intros lc lris1 lrfv1 ROUT; try_simplify_someHyps.
   - discriminate.

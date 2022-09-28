@@ -119,8 +119,8 @@ Local Hint Resolve regset_elements_in: core.
 
 Lemma hrs_simu_check_light_correct hrs1 hrs2:
   WHEN hrs_simu_check true hrs1 hrs2 ~> _ THEN
-  incl (ok_rsval hrs2) (ok_rsval hrs1) ->
-  ris_simu hrs1 hrs2.
+  forall ctx, (ris_ok ctx hrs1 -> ris_ok ctx hrs2) ->
+  ris_simu ctx hrs1 hrs2.
 Proof.
   wlp_simplify; constructor; auto.
   intros r ALIVE; unfold ris_sreg_get in *.
@@ -131,13 +131,15 @@ Qed.
 
 Lemma hrs_simu_check_hard_correct hrs1 hrs2:
   WHEN hrs_simu_check false hrs1 hrs2 ~> _ THEN
-  ris_simu hrs1 hrs2.
+  forall ctx,
+  ris_simu ctx hrs1 hrs2.
 Proof.
   wlp_simplify; constructor; auto.
-  intros r ALIVE; unfold ris_sreg_get in *.
-  repeat autodestruct;
-  specialize H3 with r; destruct H3;
-  try congruence.
+  - unfold incl in H; intros [?]; constructor; eauto; congruence.
+  - intros r ALIVE; unfold ris_sreg_get in *.
+    repeat autodestruct;
+    specialize H3 with r; destruct H3;
+    try congruence.
 Qed.
 Local Hint Resolve hrs_simu_check_light_correct hrs_simu_check_hard_correct: wlp.
 Global Opaque hrs_simu_check.
@@ -331,7 +333,7 @@ Proof.
   unfold instantiate_context, match_sexec_si_ref, match_sexec_live_ref, symb_exec_ok.
   set (ssE := sexec (entry ibf1) (sis_source (gm pc))).
   intros ctx sis1E sfv1E (SOUT1E & SOK1).
-  
+
   eapply sis_history_refines in H_hst_H as (REF_H & RINIT_H & MEM_EQ_H & SIM_H).
   eapply sis_invariants_refines in H_hst_HI as (REF_INVS & MEM_EQ_INVS & RINIT_INVS & INCL_INVS & GLUE_ALIVE);
      eauto.
@@ -340,9 +342,9 @@ Proof.
   assert (RST1E: rst_refines true (bcctx1 ctx) hst1_E ssE)
       by (eapply hrexec_correct1; eauto; wlp_simplify).
   eapply tr_hstate_correct with (ctx2:=bcctx1 ctx) in H_hst1_EH as [ss1EH THC_EH];
-    eauto. 2:left; reflexivity.
+    eauto. 2:apply ctx_switch_prop_refl.
   eapply tr_hstate_correct with (ctx2:=bcctx2 ctx) in H_hst1_EI as [ss1EG THC_EG];
-    eauto. 2:right; eauto.
+    eauto. 2:eexists; eauto.
   inversion THC_EH; destruct SYMB as (sis1EH & SOUT1EH & SOK1EH).
   inversion THC_EG. destruct SYMB as (sis1EG & SOUT1EG & SOK1EG).
   eapply rst_simu_check_correct in ChkE, ChkI; eauto; specialize (ChkE OKIN).
@@ -356,6 +358,7 @@ Proof.
     eapply rst_simu_hard_correct; unfold symb_exec_ok; simplify_ctx; intuition eauto.
     eapply hrexec_correct2; eauto.
     eapply (sis_target_refines (bcctx2 ctx) (gm pc) hst_H hst_HI); eauto.
+    3:rewrite <- ris_ok_preserved; apply GLUE_ALIVE.
     all: apply ris_refines_preserved; auto.
 Qed.
 Global Opaque simu_check_single.

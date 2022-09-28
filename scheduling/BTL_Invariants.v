@@ -382,6 +382,16 @@ Proof.
     + rewrite PTree.gso; eauto.
 Qed.
 
+Lemma build_alive_spec subst l r:
+  (build_alive subst l) ! r = (ASSERT (in_dec Reg.eq r l) IN Some (subst r)).
+Proof.
+  case in_dec as [|].
+  - apply build_alive_In; assumption.
+  - case ((build_alive subst l) ! r) eqn:R; [exfalso|reflexivity].
+    apply build_alive_alive in R; tauto.
+Qed.
+
+
 (** Semantics of csasv as "abstract" symbolic invariants *)
 Program Definition siof (csi: csasv): fpasv :=
   let si := exec_seq csi.(aseq) si_empty in

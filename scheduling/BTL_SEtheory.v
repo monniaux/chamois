@@ -1338,6 +1338,23 @@ Proof.
   intros r; autodestruct.
 Qed.
 
+Lemma ok_set_sreg ctx r sv sis:
+  sis_ok ctx (set_sreg r sv sis)
+  <-> (sis_ok ctx sis /\ eval_sval ctx sv <> None).
+Proof.
+  unfold set_sreg; split.
+  + intros [(SVAL & PRE) SMEM SREG]; simpl in *; split.
+    - econstructor; eauto.
+      intros r0; generalize (SREG r0); destruct (Pos.eq_dec r r0);
+      intuition subst. specialize (SVAL sv0); auto.
+    - generalize (SREG r sv); destruct (Pos.eq_dec r r); auto.
+  + intros ([PRE SMEM SREG] & SVAL).
+    econstructor; simpl; eauto.
+    intros r0; destruct (Pos.eq_dec r r0); try congruence.
+    intros; specialize (SREG r0 sv0); auto.
+Qed.
+
+
 Program Definition set_smem (sm:smem) (sis:sistate): sistate :=
   {| sis_pre:=(fun ctx => eval_smem ctx sis.(sis_smem) <> None /\ (sis.(sis_pre) ctx));
      sis_sreg:= sis.(sis_sreg);
@@ -2228,6 +2245,12 @@ Proof.
   - reflexivity.
 Qed.
 
+Lemma tr_sis_okpreserv ctx sis si sinit:
+  sis_ok ctx (tr_sis sis si sinit) -> sis_ok ctx sis.
+Proof.
+  intros [(PRE & REG & _) MEM _]; simpl in *; constructor; auto.
+Qed.
+
 Definition tr_sis_ok ctx sis (si: fpasv): Prop :=
   sis_ok ctx sis -> si_ok_subst sis si ctx.
 
@@ -2235,7 +2258,8 @@ Lemma ok_tr_sis ctx sis (si: fpasv) sinit
   (SI_DONT_TRAP: tr_sis_ok ctx sis si)
   :sis_ok ctx (tr_sis sis si sinit) <-> sis_ok ctx sis.
 Proof.
-  split; intro OK; generalize OK; inv OK; econstructor; eauto;
+  split. apply tr_sis_okpreserv.
+  intro OK; generalize OK; inv OK; econstructor; eauto;
   unfold tr_sis_ok, si_ok_subst in *; simpl in *; intuition.
   intros r sv GETR SEVAL; destruct (si r) as [sv0|] eqn:EQSI;
   [| destruct (sinit) eqn:SINIT ]; inv GETR; [| simpl in SEVAL; congruence ].
@@ -2282,6 +2306,7 @@ Proof.
 Qed.
 
 (** * Operations on two [sistate] *)
+Section TwoStatesOp.
 
 Definition sis_get_ireg (sis0 sis1 : sistate) (r : ireg) : option sval :=
   if r.(force_input) then sis0 r else sis1 r.
@@ -2312,6 +2337,39 @@ Qed.
 Definition sis_tr_rop (r : reg) (rop : root_op) (lir : list ireg) (sis0 sis1 : sistate): option sistate :=
   SOME lsv <- lmap_sv (sis_get_ireg sis0 sis1) lir IN
   Some (set_sreg r (root_apply rop lsv sis0.(sis_smem)) sis1).
+
+Definition sis_get_ival (sis0 sis1 : sistate) (iv : ival) : option sval :=
+  match iv with
+  | Ireg ir      => sis_get_ireg sis0 sis1 ir
+  | Iop rop args => SOME lsv <- lmap_sv (sis_get_ireg sis0 sis1) args IN
+                    Some (root_apply rop lsv sis0.(sis_smem))
+  end.
+
+Definition sis_set_ival (r : reg) (iv : ival) (sis0 sis1 : sistate): option sistate :=
+  SOME sv <- sis_get_ival sis0 sis1 iv IN
+  Some (set_sreg r sv sis1).
+
+Fixpoint sis_set_seq (l : list (reg*ival)) (sis0 sis1 : sistate): option sistate :=
+  match l with
+  | nil => Some sis1
+  | (r, iv) :: l =>
+      SOME sis2 <- sis_set_ival r iv sis0 sis1 IN
+      sis_set_seq l sis0 sis2
+  end.
+
+Lemma sis_set_seq_okpreserv ctx l sis0 sis1 sis2:
+  sis_set_seq l sis0 sis1 = Some sis2 ->
+  sis_ok ctx sis2 -> sis_ok ctx sis1.
+Proof.
+  intros SEQ ?; revert sis1 SEQ; induction l as [|(r, iv)]; simpl; intro sis1.
+  - injection 1 as ->; assumption.
+  - unfold sis_set_ival; autodestruct; intros _ SEQ.
+    apply IHl in SEQ.
+    apply ok_set_sreg in SEQ.
+    apply SEQ.
+Qed.
+
+End TwoStatesOp.
 
 (** * Source symbolic state builder and register/memory set functions *)
 
