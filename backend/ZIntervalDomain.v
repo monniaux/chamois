@@ -1858,7 +1858,7 @@ Definition signed_int_filter_less i0 i1 :=
   Int_Modulus_Interval.pair_lub neg_pos
     (Int_Modulus_Interval.pair_lub pos_pos neg_neg).
 
-Lemma zmatch_signed_intfilter_less :
+Lemma zmatch_signed_int_filter_less :
   forall (x y : int) (a b : Int_Modulus_Interval.t)
          (AMATCH : Int_Modulus_Interval.zmatch (Int.unsigned x) a)
          (BMATCH : Int_Modulus_Interval.zmatch (Int.unsigned y) b)
@@ -1965,7 +1965,7 @@ Definition signed_int_filter_less_equal i0 i1 :=
   Int_Modulus_Interval.pair_lub neg_pos
     (Int_Modulus_Interval.pair_lub pos_pos neg_neg).
 
-Lemma zmatch_signed_intfilter_less_equal :
+Lemma zmatch_signed_int_filter_less_equal :
   forall (x y : int) (a b : Int_Modulus_Interval.t)
          (AMATCH : Int_Modulus_Interval.zmatch (Int.unsigned x) a)
          (BMATCH : Int_Modulus_Interval.zmatch (Int.unsigned y) b)
@@ -2050,6 +2050,48 @@ Proof.
     rewrite RE2.
 
     apply Int_Modulus_Interval.zmatch_pair_lub_right; assumption.
+Qed.
+
+Definition signed_int_filter_greater i0 i1 :=
+  match signed_int_filter_less i1 i0 with
+  | Some(i1', i0') => (Some(i0', i1'))
+  | None => None
+  end.
+
+Definition signed_int_filter_greater_equal i0 i1 :=
+  match signed_int_filter_less_equal i1 i0 with
+  | Some(i1', i0') => (Some(i0', i1'))
+  | None => None
+  end.
+  
+Lemma zmatch_signed_int_filter_greater :
+  forall (x y : int) a b
+         (AMATCH : Int_Modulus_Interval.zmatch (Int.unsigned x) a)
+         (BMATCH : Int_Modulus_Interval.zmatch (Int.unsigned y) b)
+         (CMP : Int.lt y x = true),
+    exists a', exists b',
+      signed_int_filter_greater a b = Some(a', b') /\
+        Int_Modulus_Interval.zmatch (Int.unsigned x) a' /\
+        Int_Modulus_Interval.zmatch (Int.unsigned y) b'.
+Proof.
+  unfold signed_int_filter_greater. intros.
+  destruct (zmatch_signed_int_filter_less y x b a BMATCH AMATCH CMP) as (b' & a' & RE & MATCHB' & MATCHA' ).
+  exists a'. exists b'. rewrite RE. auto.
+Qed.
+  
+Lemma zmatch_signed_int_filter_greater_equal :
+  forall (x y : int) a b
+         (AMATCH : Int_Modulus_Interval.zmatch (Int.unsigned x) a)
+         (BMATCH : Int_Modulus_Interval.zmatch (Int.unsigned y) b)
+         (CMP : Int.lt x y = false),
+    exists a', exists b',
+      signed_int_filter_greater_equal a b = Some(a', b') /\
+        Int_Modulus_Interval.zmatch (Int.unsigned x) a' /\
+        Int_Modulus_Interval.zmatch (Int.unsigned y) b'.
+Proof.
+  unfold signed_int_filter_greater_equal. intros.
+  destruct (zmatch_signed_int_filter_less_equal y x b a BMATCH AMATCH CMP) as (b' & a' & RE & MATCHB' & MATCHA' ).
+  exists a'. exists b'. rewrite RE. auto.
 Qed.
 
 Definition filter_cmp (cmp : comparison)
