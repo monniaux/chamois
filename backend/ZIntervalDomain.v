@@ -1858,6 +1858,59 @@ Definition signed_int_filter_less i0 i1 :=
   Int_Modulus_Interval.pair_lub neg_pos
     (Int_Modulus_Interval.pair_lub pos_pos neg_neg).
 
+Lemma zmatch_signed_intfilter_less :
+  forall (x y : int) (a b : Int_Modulus_Interval.t)
+         (AMATCH : Int_Modulus_Interval.zmatch (Int.unsigned x) a)
+         (BMATCH : Int_Modulus_Interval.zmatch (Int.unsigned y) b)
+         (CMP : Int.lt x y = true),
+    exists a', exists b',
+      signed_int_filter_less a b = Some(a', b') /\
+        Int_Modulus_Interval.zmatch (Int.unsigned x) a' /\
+        Int_Modulus_Interval.zmatch (Int.unsigned y) b'.
+Proof.
+  unfold Int.lt, Int.signed. intros.
+  pose proof (Int.unsigned_range x) as xRANGE.
+  pose proof (Int.unsigned_range y) as yRANGE.
+  destruct (zlt (Int.unsigned x) Int.half_modulus) as [xPOS | xNEG];
+    destruct (zlt (Int.unsigned y) Int.half_modulus) as [yPOS | yNEG];
+    change Int.half_modulus with (2^31)%Z in *;
+    change Int.modulus with (2^32)%Z in *.
+  all: destruct zlt as [ LESS | GT ]; try discriminate; try lia; clear CMP.
+  all: unfold signed_int_filter_less.
+  - assert (Int_Modulus_Interval.zmatch (Int.unsigned x) int_positive) as xMPOS.
+    { constructor; cbn; lia. }
+    destruct (Int_Modulus_Interval.zmatch_glb_nb (Int.unsigned x) a int_positive AMATCH xMPOS) as (xGLB & xGLB_RE & xGLB_MA).
+    rewrite xGLB_RE.
+    
+    assert (Int_Modulus_Interval.zmatch (Int.unsigned y) int_positive) as yMPOS.
+    { constructor; cbn; lia. }
+    destruct (Int_Modulus_Interval.zmatch_glb_nb (Int.unsigned y) b int_positive BMATCH yMPOS) as (yGLB & yGLB_RE & yGLB_MA).
+    rewrite yGLB_RE.
+
+    destruct (Int_Modulus_Interval.zmatch_filter_less (Int.unsigned x) (Int.unsigned y) xGLB yGLB xGLB_MA yGLB_MA LESS) as (a1 & b1 & RE1 & MA1 & MB1).
+    rewrite RE1.
+    
+    destruct (Int_Modulus_Interval.zmatch_pair_lub_left _ _ _ _
+      (match Int_Modulus_Interval.glb_nb a int_negative with
+       | Some a0 =>
+           match Int_Modulus_Interval.glb_nb b int_negative with
+           | Some b0 => Int_Modulus_Interval.filter_less a0 b0
+           | None => None
+           end
+       | None => None
+       end) MA1 MB1) as (a2 & b2 & RE2 & MA2 & MB2).
+    rewrite RE2.
+
+    destruct(Int_Modulus_Interval.zmatch_pair_lub_right
+     (pair_bot (Int_Modulus_Interval.glb_nb a int_negative) (Some yGLB))
+      _ _ _ _
+      MA2 MB2) as (a3 & b3 & RE3 & MA3 & MB3).
+    exists a3.exists b3. auto.
+
+ - admit.
+ - admit.
+Admitted.
+
 Definition filter_cmp (cmp : comparison)
            (a0 a1 : ival) : ival*ival :=
   match a0, a1 with
