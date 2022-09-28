@@ -1916,8 +1916,33 @@ Proof.
 
     apply Int_Modulus_Interval.zmatch_pair_lub_left; assumption.
     
- - admit.
-Admitted.
+ -  assert (Int_Modulus_Interval.zmatch (Int.unsigned x) int_negative) as xMNEG.
+    { constructor; cbn; lia. }
+    destruct (Int_Modulus_Interval.zmatch_glb_nb (Int.unsigned x) a int_negative AMATCH xMNEG) as (xGLB & xGLB_RE & xGLB_MA).
+    rewrite xGLB_RE.
+    
+    assert (Int_Modulus_Interval.zmatch (Int.unsigned y) int_negative) as yMNEG.
+    { constructor; cbn; lia. }
+    destruct (Int_Modulus_Interval.zmatch_glb_nb (Int.unsigned y) b int_negative BMATCH yMNEG) as (yGLB & yGLB_RE & yGLB_MA).
+    rewrite yGLB_RE.
+
+    assert (LESS' : Int.unsigned x < Int.unsigned y) by lia.
+    destruct (Int_Modulus_Interval.zmatch_filter_less (Int.unsigned x) (Int.unsigned y) xGLB yGLB xGLB_MA yGLB_MA LESS') as (a1 & b1 & RE1 & MA1 & MB1).
+    rewrite RE1.
+    
+    destruct (Int_Modulus_Interval.zmatch_pair_lub_right
+         (match Int_Modulus_Interval.glb_nb a int_positive with
+         | Some a0 =>
+             match Int_Modulus_Interval.glb_nb b int_positive with
+             | Some b0 => Int_Modulus_Interval.filter_less a0 b0
+             | None => None
+             end
+         | None => None
+         end) _ _ _ _ MA1 MB1) as (a2 & b2 & RE2 & MA2 & MB2).
+    rewrite RE2.
+
+    apply Int_Modulus_Interval.zmatch_pair_lub_right; assumption.
+Qed.
 
 Definition filter_cmp (cmp : comparison)
            (a0 a1 : ival) : ival*ival :=
