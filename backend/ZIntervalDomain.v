@@ -1,5 +1,3 @@
-(* TODO reform abool with one element "any Boolean but not Vundef" *)
-
 Require Import Coqlib Values Zbits Integers Lattice.
 Require Import RTL Registers Maps.
 Require Eqdep_dec.
@@ -8,15 +6,15 @@ Require Import Program.
 Inductive ibool :=
   | Bnone
   | Just (b : bool)
-  | Maybe (b: bool)
+  (* | Maybe (b: bool) *)
   | Any_bool
   | Btop.
 
 Inductive cmatch : option bool -> ibool -> Prop :=
   | cmatch_none : cmatch None Bnone
   | cmatch_just : forall b, cmatch (Some b) (Just b)
-  | cmatch_maybe_none: forall b, cmatch None (Maybe b)
-  | cmatch_maybe_some: forall b, cmatch (Some b) (Maybe b)
+  (* | cmatch_maybe_none: forall b, cmatch None (Maybe b)
+     | cmatch_maybe_some: forall b, cmatch (Some b) (Maybe b) *)
   | cmatch_any: forall b, cmatch (Some b) Any_bool
   | cmatch_top: forall ob, cmatch ob Btop.
 
