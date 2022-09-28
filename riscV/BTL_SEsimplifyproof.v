@@ -7,6 +7,7 @@ Import SvalNotations.
 
 (** * Proofs for affine operations *)
 
+(*
 Theorem sval_ind_affine:
   forall (P: sval -> Prop)
   (f : forall (r : reg) (hid : hashcode), P (Sinput r hid))
@@ -32,8 +33,8 @@ Proof.
   end).
   destruct lsv as [ | sv1 [ | sv2 [ | ] ] ]; trivial.
 Defined.
-  
-Print sval_ind_affine.
+ *)
+(*Print sval_ind_affine.*)
 
 Ltac long_arith :=
   try rewrite Int64.mul_add_distr_l;
@@ -131,18 +132,7 @@ Proof.
 Qed.
  *)
 
-Lemma affine_long_add_aux_correct sv1 sv2: forall fsv v1 v2 ctx,
-  affine_long_add_aux sv1 sv2 = Some fsv ->
-  eval_sval ctx sv1 = Some v1 ->
-  eval_sval ctx sv2 = Some v2 ->
-  eval_sval ctx fsv = Some (Val.addl v1 v2).
-Proof.
-  unfold affine_long_add_aux; autodestruct.
-  - (* Sinput x Sinput *)
-    admit.
-Admitted.
 
-Hint Resolve affine_long_add_aux_correct: core.
 
 Local Open Scope hashlist_full.
 
@@ -159,11 +149,6 @@ Definition affine_long_add_match sv :=
 
 Local Close Scope hashlist_full.
 
-Lemma affine_long_add_position_Zneg: forall sv p,
-  affine_long_add_position sv = Zneg p -> False.
-Proof.
-  intros until p; unfold affine_long_add_position; repeat autodestruct.
-Qed.
 
 Lemma mul_two_add i:
   Int64.mul (Int64.repr 2) i = Int64.add i i.
@@ -187,6 +172,7 @@ Proof.
   rewrite Ptrofs.repr_unsigned; reflexivity.
 Qed.
 
+(*
 Lemma affine_long_add_correct sv1 sv2: forall fsv v1 v2 ctx,
   affine_long_add sv1 sv2 = Some fsv ->
   eval_sval ctx sv1 = Some v1 ->
@@ -404,6 +390,7 @@ Proof.
     exploit ok_sr_long_correct; eauto.
     intros (lsv & hid & SV1) H; inv H; eauto.
 Qed.
+ *)
 
 Lemma sr_addlimm_correct (ctx: iblock_common_context) args fsv lsv l hlsv n: forall
   (H: match lsv with
@@ -423,6 +410,7 @@ Proof.
   inv ELSVEQ; inv OK. intros; f_equal; apply Val.addl_commut.
 Qed.
 
+(*
 Lemma sr_addl_correct (ctx: iblock_common_context) args fsv lsv l hlsv: forall
   (H: match lsv with
       | nil => None
@@ -441,8 +429,6 @@ Proof.
   rewrite <- ELSVEQ in OK; inv OK.
   erewrite affine_long_add_correct; eauto.
 Qed.
-
-Local Open Scope option_monad_scope.
 
 Lemma sr_mull_correct (ctx: iblock_common_context) args fsv lsv l hlsv: forall
   (H: match lsv with
@@ -469,6 +455,7 @@ Proof.
   repeat (autodestruct; try_simplify_someHyps).
   intros; f_equal; rewrite Int64.mul_commut; reflexivity.
 Qed.
+Local Open Scope option_monad_scope.
 
 Lemma sr_shllimm_correct (ctx: iblock_common_context) args fsv lsv l n hlsv: forall
   (H: match lsv with
@@ -494,6 +481,7 @@ Proof.
   destruct (Int.ltu _ _); try discriminate.
   intros; f_equal; symmetry; apply Int64.shl'_mul.
 Qed.
+ *)
 
 (** * Auxiliary lemmas on comparisons *)
 
@@ -1620,11 +1608,13 @@ Lemma op_strength_reduction_correct ctx op lsv l hlsv fsv args: forall
 Proof.
   unfold op_strength_reduction; simpl.
   destruct op; try congruence.
+Admitted.
+  (*
   - eapply sr_addl_correct; eauto.
   - eapply sr_addlimm_correct; eauto.
   - eapply sr_mull_correct; eauto.
   - eapply sr_shllimm_correct; eauto.
-Qed.
+     Qed.*)
 Global Opaque op_strength_reduction.
 Local Hint Resolve op_strength_reduction_correct: core.
 

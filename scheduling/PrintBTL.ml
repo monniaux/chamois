@@ -9,6 +9,7 @@ open BTLtypes
 open BTL_Invariants
 open BTL_SEsimuref
 open PrintOp
+open RTLcommonaux
 
 (* Printing of BTL code *)
 
@@ -169,7 +170,7 @@ let rec lsval_length = function
   | Snil _ -> 0
   | Scons (_, lsv, _) -> 1 + lsval_length lsv
 
-let fake_args lsv = List.init (lsval_length lsv) (fun _ -> P.of_int 1)
+let fake_args lsv = List.init (lsval_length lsv) (fun _ -> i2p 1)
 
 let rec print_sval pp = function
   | Sinput (r, _) -> fprintf pp "Sinput (%d)" (P.to_int r)
@@ -177,6 +178,10 @@ let rec print_sval pp = function
       fprintf pp "Sop (%a, %a)" (print_operation reg)
         (op, fake_args lsv)
         print_lsval lsv
+  | Sfoldr (op, lsv, sv0, _) ->
+      let fargs = [i2p 1; i2p 1] in
+      fprintf pp "Sfoldr (%a, %a, %a)" (print_operation reg)
+        (op, fargs) print_lsval lsv print_sval sv0
   | Sload (sm, trap, chk, addr, lsv, _) ->
       fprintf pp "Sload (%a, %a, %s, %a, %a)" print_smem sm print_trapping_mode
         trap (name_of_chunk chk) (print_addressing reg)
