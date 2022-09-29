@@ -2222,15 +2222,15 @@ Qed.
 *)
 Program Definition tr_sis (sis: sistate) (si: fpasv) (sis_input_init: bool): sistate :=
   {| sis_pre := fun ctx => sis.(sis_pre) ctx
-                          /\ sreg_ok ctx sis
-                          /\ (forall sv, List.In sv (fpa_ok si) -> eval_sval ctx (sv_subst sis.(sis_smem) sis sv) <> None);
+                        /\ sreg_ok ctx sis
+                        /\ si_ok_subst sis si ctx;
      sis_sreg := fun r => match si r with
                           | Some sv => Some (sv_subst sis.(sis_smem) sis sv)
                           | None => if sis_input_init then Some (fSinput r) else None
                           end;
      sis_smem := sis.(sis_smem) |}.
 Next Obligation.
-  unfold sreg_ok; intuition eauto;
+  unfold sreg_ok, si_ok_subst; intuition eauto;
   try (rewrite eval_sval_preserved in * || rewrite <- eval_sval_preserved in *; eauto);
   try (apply sis_pre_preserved; auto).
 Qed.
@@ -2240,7 +2240,7 @@ Lemma tr_sis_morph [ctx sis fp0 fp1 sinit]:
   sistate_eq ctx (tr_sis sis fp0 sinit) (tr_sis sis fp1 sinit).
 Proof.
   intros [FPA_OK_EQ FPA_REG_EQ]; constructor.
-  - simpl; setoid_rewrite FPA_OK_EQ; reflexivity.
+  - simpl; unfold si_ok_subst; setoid_rewrite FPA_OK_EQ; reflexivity.
   - intro r; simpl. unfold si_apply. rewrite FPA_REG_EQ. reflexivity.
   - reflexivity.
 Qed.
@@ -2249,6 +2249,15 @@ Lemma tr_sis_okpreserv ctx sis si sinit:
   sis_ok ctx (tr_sis sis si sinit) -> sis_ok ctx sis.
 Proof.
   intros [(PRE & REG & _) MEM _]; simpl in *; constructor; auto.
+Qed.
+
+Lemma tr_sis_ok_indep_sinit ctx sis si:
+  sis_ok ctx (tr_sis sis si true) <-> sis_ok ctx (tr_sis sis si false).
+Proof.
+  split; intros []; constructor; simpl in *; try assumption.
+  all:intros r sv; specialize (OK_SREG0 r); simpl in OK_SREG0;
+      autodestruct; intro; try solve [apply OK_SREG0].
+  - injection 1 as <-; discriminate 1.
 Qed.
 
 Definition tr_sis_ok ctx sis (si: fpasv): Prop :=
@@ -2373,153 +2382,46 @@ End TwoStatesOp.
 
 (** * Source symbolic state builder and register/memory set functions *)
 
-(** Idea: [sis_invariants] first apply the history invariants (from initial state)
-    with [sis_history], and then the gluing invariants in the resulting state.
+Section InvariantApplication.
 
-    rem: [sis_source] and [sis_target] are both special cases of [sis_invariants],
-    and thus a combination of two calls of [tr_sis] above. 
- *)
+  Variable csix : invariants.
+  Variable ctx  : iblock_common_context.
 
-Definition sis_history csix := tr_sis sis_empty (history csix) true.
+(** [sis_history] is obtained by applying the history invariants to the inital state *)
+
+Definition sis_history := tr_sis sis_empty (history csix) true.
 
 (** Simplification of [sv_subst] with [match_sreg] *)
-Lemma sv_subst_pre_history ctx sv csix
+Lemma sv_subst_pre_history sv
   (MSreg : match_sreg ctx (history csix) (crs0 ctx))
-  :eval_sval ctx (sv_subst fSinit (sis_history csix) sv) = eval_sval ctx sv.
+  :eval_sval ctx (sv_subst fSinit sis_history sv) = eval_sval ctx sv.
 Proof.
   induction sv using sval_mut with
-    (P0 := fun lsv => eval_list_sval ctx (lsv_subst fSinit (sis_history csix) lsv) =
+    (P0 := fun lsv => eval_list_sval ctx (lsv_subst fSinit sis_history lsv) =
       eval_list_sval ctx lsv)
-    (P1 := fun sm => eval_smem ctx (sm_subst fSinit (sis_history csix) sm) = eval_smem ctx sm);
+    (P1 := fun sm => eval_smem ctx (sm_subst fSinit sis_history sm) = eval_smem ctx sm);
     intros; simpl in *; subst; auto.
   1: autodestruct; autorewrite with sempty; eauto.
   all: erewrite IHsv; auto; erewrite IHsv0; auto; erewrite IHsv1; auto.
 Qed.
 
-Definition sis_invariants csix :=
-  let sis_H := sis_history csix in tr_sis sis_H (glue csix) true.
+(** [sis_target] is obtained by applying the gluing invariants to [sis_history] *)
 
-Lemma sis_invariants_ok_sis_history ctx csix:
-  sis_ok ctx (sis_invariants csix) ->
-  sis_ok ctx (sis_history csix).
+Definition sis_target :=
+  let sis_H := sis_history in
+  tr_sis sis_H (glue csix) false.
+
+Lemma sis_target_ok_sis_history:
+  sis_ok ctx sis_target -> sis_ok ctx sis_history.
 Proof.
-  unfold tr_sis, sis_history; intros SOK; inv SOK.
-  constructor; simpl in *; intuition auto.
+  apply tr_sis_okpreserv.
 Qed.
 
-(** A specialized version of the [si_ok_sreg] lemma with invariants substitution. *)
-Lemma si_ok_subst_invariants_sreg ctx csix:
-  sis_ok ctx (sis_history csix) ->
-  si_ok_subst (sis_history csix) (exec_seq (aseq (glue csix)) si_empty) ctx ->
-  sreg_ok ctx (sis_invariants csix).
-Proof.
-  unfold sis_invariants, sis_history; simpl.
-  intros SOK OK_SUBST r sv; autodestruct; intros GETR HINV; inv HINV; simpl; try congruence.
-  inv SOK; destruct (is_input_dec s) as [X|X]; eauto.
-  * inv X; simpl; autodestruct; simpl; try congruence.
-    intros; eapply OK_SREG0. unfold tr_sis; simpl.
-    erewrite EQ; reflexivity.
-  * exploit si_wf; eauto.
-Qed.
-
-Program Definition sis_source csix :=
-  let sis_H := sis_history csix in
-  let sis_HG := sis_invariants csix in
-  {| sis_pre := sis_pre sis_HG; sis_sreg := sis_sreg sis_H; sis_smem := fSinit |}.
-Next Obligation.
-  split; unfold sreg_ok; intros ((_ & H1 & H2) & H3 & H4); repeat split; intros.
-  all: erewrite <- eval_sval_preserved || erewrite eval_sval_preserved; eauto.
-Qed.
-
-Lemma sis_source_ok_sis_history ctx csix:
-  sis_ok ctx (sis_source csix) ->
-  sis_ok ctx (sis_history csix).
-Proof.
-  unfold sis_source; intros SOK; inv SOK.
-  constructor; simpl in *; intuition auto.
-Qed.
-
-Lemma sis_source_ok_sis_invariants ctx csix:
-  sis_ok ctx (sis_history csix) ->
-  sis_ok ctx (sis_source csix) ->
-  sis_ok ctx (sis_invariants csix).
-Proof.
-  unfold sis_source, sis_invariants; intros SOKh SOKsrc; inv SOKsrc.
-  constructor; simpl in *; intuition auto.
-  eapply si_ok_subst_invariants_sreg; eauto.
-Qed.
-
-Lemma sis_invariants_ok_sis_source ctx csix:
-  sis_ok ctx (sis_invariants csix) ->
-  sis_ok ctx (sis_source csix).
-Proof.
-  unfold sis_source; intros SOK; inv SOK.
-  constructor; simpl in *; intuition auto.
-Qed.
-
-Lemma sis_source_correct csix ctx:
-  match_si ctx (history csix) (crs0 ctx) -> 
-  si_ok ctx (glue csix) ->
-  sem_sistate ctx (sis_source csix) (crs0 ctx) (cm0 ctx).
-Proof.
-  unfold sem_sistate; simpl.
-  intros (OKh & MSREGh) OKg; intuition eauto.
-  - intros r sv HINV; inv HINV; simpl; congruence.
-  - autorewrite with sempty in H0; apply OKh in H; congruence.
-  - unfold match_si, match_sreg, ext in *.
-    intros r sv; autodestruct; intros GETR HINV; inv HINV;
-    autorewrite with sempty; simpl; try congruence.
-    erewrite MSREGh; eauto; congruence.
-  - exploit sv_subst_pre_history; eauto.
-    unfold sis_history; simpl; intros ESVEQ; rewrite ESVEQ in H0.
-    apply OKg in H; congruence.
-  - intros r sv; autodestruct; intros GETR HINV; inv HINV;
-    autorewrite with sempty; simpl; try congruence.
-    erewrite MSREGh; eauto; congruence.
-Qed.
-
-Program Definition sis_target csix :=
-  let sis_HG := sis_invariants csix in
-  {| sis_pre := sis_pre sis_HG;
-     sis_sreg := fun r => SOME sv <- (glue csix) r IN sis_HG r; sis_smem := sis_smem sis_HG |}.
-Next Obligation.
-  split; unfold sreg_ok; intros ((_ & H1 & H2) & H3 & H4); repeat split; intros.
-  all: erewrite <- eval_sval_preserved || erewrite eval_sval_preserved; eauto.
-Qed.
-
-Lemma sis_target_ok_sis_history ctx csix:
-  sis_ok ctx (sis_target csix) ->
-  sis_ok ctx (sis_history csix).
-Proof.
-  unfold sis_target; intros SOK; inv SOK.
-  constructor; simpl in *; intuition auto.
-Qed.
-
-Lemma sis_target_ok_sis_invariants ctx csix:
-  sis_ok ctx (sis_history csix) ->
-  sis_ok ctx (sis_target csix) ->
-  sis_ok ctx (sis_invariants csix).
-Proof.
-  unfold sis_target, sis_invariants; intros SOKh SOKsrc; inv SOKsrc.
-  constructor; simpl in *; intuition auto.
-  eapply si_ok_subst_invariants_sreg; eauto.
-Qed.
-
-Lemma sis_invariants_ok_sis_target ctx csix:
-  sis_ok ctx (sis_invariants csix) ->
-  sis_ok ctx (sis_target csix).
-Proof.
-  unfold sis_target; intros SOK; inv SOK.
-  constructor; simpl in *; intuition auto.
-  intros r sv; autodestruct; intros GETR HINV; inv HINV.
-  eapply OK_SREG0; rewrite GETR; reflexivity.
-Qed.
-
-Lemma sis_target_correct ctx csix rs:
+Lemma sis_target_correct rs:
   match_invs ctx csix rs ->
-  sem_sistate ctx (sis_target csix) rs (cm0 ctx).
+  sem_sistate ctx sis_target rs (cm0 ctx).
 Proof.
-  unfold sem_sistate; simpl.
+  unfold sem_sistate; simpl; unfold si_ok_subst.
   intros ((OKh & MSREGh) & (OKg & MSREGg)); intuition eauto.
   - intros r sv HINV; inv HINV; simpl; congruence.
   - autorewrite with sempty in H0; apply OKh in H; congruence.
@@ -2535,6 +2437,58 @@ Proof.
     unfold sis_history; simpl; intros ESVEQ; rewrite ESVEQ.
     erewrite MSREGg; eauto.
 Qed.
+
+(** [sis_source] has the same registers as [sis_history]
+    but with the more restrictive precondition of [sis_target] *)
+
+Program Definition sis_source :=
+  let sis_H  := sis_history in
+  let sis_HG := sis_target  in
+  {| sis_pre := sis_pre sis_HG; sis_sreg := sis_sreg sis_H; sis_smem := fSinit |}.
+Next Obligation.
+  split; unfold sreg_ok; intros ((_ & H1 & H2) & H3 & H4); unfold si_ok_subst; repeat split; intros.
+  all: erewrite <- eval_sval_preserved || erewrite eval_sval_preserved; eauto.
+Qed.
+
+Lemma sis_source_ok_sis_target:
+  sis_ok ctx sis_source <-> sis_ok ctx sis_target.
+Proof.
+  unfold sis_source, sis_target; split.
+  - intros [(PRE & REG & SUBST) MEM _]; apply <- ok_tr_sis.
+    + constructor; assumption.
+    + intro. exact SUBST.
+  - intros []; constructor; simpl in *; tauto.
+Qed.
+
+Lemma sis_source_ok_sis_history:
+  sis_ok ctx sis_source -> sis_ok ctx sis_history.
+Proof.
+  rewrite sis_source_ok_sis_target; exact sis_target_ok_sis_history.
+Qed.
+
+Lemma sis_source_correct:
+  match_si ctx (history csix) (crs0 ctx) -> 
+  si_ok ctx (glue csix) ->
+  sem_sistate ctx sis_source (crs0 ctx) (cm0 ctx).
+Proof.
+  unfold sem_sistate; simpl; unfold si_ok_subst.
+  intros (OKh & MSREGh) OKg; intuition eauto.
+  - intros r sv HINV; inv HINV; simpl; congruence.
+  - autorewrite with sempty in H0; apply OKh in H; congruence.
+  - unfold match_si, match_sreg, ext in *.
+    intros r sv; autodestruct; intros GETR HINV; inv HINV;
+    autorewrite with sempty; simpl; try congruence.
+    erewrite MSREGh; eauto; congruence.
+  - exploit sv_subst_pre_history; eauto.
+    unfold sis_history; simpl; intros ESVEQ; rewrite ESVEQ in H0.
+    apply OKg in H; congruence.
+  - intros r sv; autodestruct; intros GETR HINV; inv HINV;
+    autorewrite with sempty; simpl; try congruence.
+    erewrite MSREGh; eauto; congruence.
+Qed.
+
+End InvariantApplication.
+
 
 (** A notion of symbolic equality over substitution to be used in union of invariants. *)
 Definition symbolic_eq (ctx: iblock_common_context) sis (sv1 sv2: sval): bool :=

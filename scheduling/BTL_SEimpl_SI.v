@@ -385,6 +385,7 @@ Qed.
 
 Global Opaque tr_hrs_single.
 
+(* The implementation of [tr_sis] with [input_init=true] can be deduced from the above properties. *)
 Lemma tr_hrs_single_spec_input ctx hrs sis csi
   (RR: ris_refines_ok ctx hrs sis)
   (INPUT: hrs.(ris_input_init) = true):
@@ -410,6 +411,58 @@ Proof.
     + intros _ _ [_ C]; exfalso. lapply C; congruence.
     + intros _ _ _ [C _]; exfalso. lapply C; congruence.
 Qed.
+
+(* Compositions of [tr_hrs_single] used to implements [sis_history], [sis_target] and [sis_source] *)
+
+Lemma sis_history_refines ctx (csix: invariants):
+  WHEN tr_hrs_single ris_empty (history csix) ~> hrsH THEN
+  ris_refines ctx hrsH (sis_history csix) /\
+  ris_input_init hrsH = true.
+Proof.
+  intros hrsH TR.
+  apply tr_hrs_single_rel in TR as REL; apply RRL_INPUT in REL as <-.
+  eapply tr_hrs_single_spec_input in TR; eauto using ris_refines_ok_empty.
+Qed.
+
+Lemma sis_target_refines ctx csix hrsH
+  (RR: ris_refines ctx hrsH (sis_history csix)):
+  WHEN tr_hrs_single hrsH (glue csix) ~> hrsHG THEN
+  ris_refines ctx (ris_input_false hrsHG) (sis_target csix) /\
+  ris_input_init hrsH = ris_input_init hrsHG /\
+  (ris_ok ctx hrsHG -> ris_ok ctx hrsH).
+Proof.
+  intros hrsHG TR.
+  split. 2:apply tr_hrs_single_rel in TR; split; apply TR.
+  case (ris_ok_dec ctx hrsH) as [ROK|RKO].
+  - apply (ok_ref ROK) in RR.
+    eapply tr_hrs_single_spec in TR; eauto using tr_sis_total.
+  - apply ris_refines_intro_not_ok.
+    + intros ROK1; apply RKO.
+      apply tr_hrs_single_rel in TR; apply TR.
+      apply ris_input_false_ok; exact ROK1.
+    + intros SOK1; apply RKO.
+      apply sis_target_ok_sis_history in SOK1.
+      apply RR; exact SOK1.
+Qed.
+
+Lemma sis_source_refines ctx csix hrsH hrsHG
+  (RR1: ris_refines ctx          hrsH           (sis_history csix))
+  (RR2: ris_refines ctx (ris_input_false hrsHG) (sis_target  csix))
+  (RINIT_EQ: ris_input_init hrsH = ris_input_init hrsHG)
+  (OK_IMP: ris_ok ctx hrsHG -> ris_ok ctx hrsH):
+  ris_refines ctx (ris_sreg_set hrsHG (ris_sreg hrsH)) (sis_source csix).
+Proof.
+  apply ris_refines_intro.
+  - rewrite sis_source_ok_sis_target, <-ris_ok_set_sreg.
+    rewrite ris_input_false_ok; apply RR2.
+  - intros ROK SOK.
+    apply ok_ref_si in RR1. 2:apply sis_source_ok_sis_history; exact SOK.
+    apply ok_ref_si in RR2. 2:apply sis_source_ok_sis_target;  exact SOK.
+    constructor.
+    1:apply RR2.
+    all:intro r; unfold ris_sreg_get; simpl; rewrite <- RINIT_EQ; apply RR1.
+Qed.
+
 
 (** ** Verifying that the input state has [ris_input_init] set to [true] *)
 
@@ -475,116 +528,6 @@ Definition tr_hrs (hrs: ristate) (lcsi: list csasv): ?? ristate :=
   DO _ <~ chk_si_mode hrs;;
   DO hrs' <~ tr_hrs_rec hrs lcsi;;
   RET hrs'.
-
-
-Lemma sis_history_refines ctx (csix: invariants):
-  WHEN tr_hrs_single ris_empty (history csix) ~> hrsH THEN
-  ris_refines ctx hrsH (sis_history csix)
-  /\ ris_input_init hrsH = true
-  /\ ris_smem hrsH = fSinit
-  /\ si_mode hrsH = false.
-Proof.
-  intros hrsH TR.
-  apply tr_hrs_single_rel in TR as REL; inversion REL as [<- <- <- _ _].
-  eapply tr_hrs_single_spec_input in TR; eauto using ris_refines_ok_empty.
-Qed.
-
-Lemma sis_invariants_refines ctx (csix: invariants) hrsH:
-  WHEN tr_hrs_single hrsH (glue csix) ~> hrsHG THEN forall
-  (RR: ris_refines ctx hrsH (sis_history csix))
-  (RINIT: ris_input_init hrsH = true)
-  (MEM_EQ: ris_smem hrsH = fSinit),
-  ris_refines ctx hrsHG (sis_invariants csix)
-  /\ ris_smem hrsHG = fSinit
-  /\ ris_input_init hrsHG = true
-  /\ (ris_ok ctx hrsHG -> ris_ok ctx hrsH)
-  /\ (ris_ok ctx hrsHG -> forall r, (ris_sreg hrsHG) ! r = None <-> (glue csix r) = None).
-Proof.
-  intros hrsHG TR; intros.
-  apply tr_hrs_single_rel in TR as REL; inversion REL as [<- ? <- ? ?].
-  split; [|do 3 (split; auto)].
-  - constructor.
-    + unfold sis_invariants; split.
-      1:intros SOK; apply ok_ref_si in RR; [|apply tr_sis_okpreserv in SOK; apply SOK].
-      2:intros ROK; apply ok_ref    in RR; [|apply RRL_OK in ROK; apply ROK].
-      all:eapply tr_hrs_single_spec_input in TR; eauto;
-          apply OK_EQUIV in TR; apply TR; assumption.
-    + intros ROK; apply ok_ref in RR; [|apply RRL_OK in ROK; apply ROK].
-      eapply tr_hrs_single_spec_input in TR; eauto.
-      exact (ok_ref ROK TR).
-  - intros ROK; apply ok_ref in RR; [|apply RRL_OK in ROK; apply ROK].
-    eapply tr_hrs_single_spec in TR; eauto. 2:apply tr_sis_total.
-    apply ok_ref in TR. 2:apply -> ris_input_false_ok; exact ROK.
-    intro r; eapply ALIVE_EQ with (r:=r) in TR; revert TR.
-    unfold ris_sreg_get; simpl; repeat autodestruct.
-    + split; congruence.
-    + intros _ _ [C _]; exfalso; lapply C; congruence.
-Qed.
-
-Lemma sis_source_refines ctx csix hrsH hrsHG
-  (RR1: ris_refines ctx hrsH (sis_history csix))
-  (RR2: ris_refines ctx hrsHG (sis_invariants csix))
-  (MEM_EQ1: ris_smem hrsHG = fSinit)
-  (MEM_EQ2: ris_smem hrsHG = ris_smem hrsH)
-  (RINIT_EQ: ris_input_init hrsHG = ris_input_init hrsH)
-  (OK_IMP: ris_ok ctx hrsHG -> ris_ok ctx hrsH)
-  :ris_refines ctx (ris_sreg_set hrsHG (ris_sreg hrsH)) (sis_source csix).
-Proof.
-  unfold sis_history, sis_invariants, sis_source.
-  apply ris_refines_intro.
-  - apply OK_EQUIV in RR2.
-    split; intros OK; inversion OK.
-    + apply sis_source_ok_sis_history in OK as SOKh.
-      apply sis_source_ok_sis_invariants in OK as SOKinvs; auto.
-      apply ris_ok_set_sreg. apply RR2. assumption.
-    + apply ris_ok_set_sreg in OK.
-      apply sis_invariants_ok_sis_source. apply RR2. assumption.
-  - intros ROK1 _.
-    apply ris_ok_set_sreg in ROK1; apply OK_IMP in ROK1.
-    apply (ok_ref ROK1) in RR1 as [].
-    constructor.
-    + simpl; rewrite MEM_EQ1; simpl; congruence.
-    + intro r; unfold ris_sreg_set, ris_sreg_get in *; simpl in *.
-      rewrite RINIT_EQ, <- ALIVE_EQ. reflexivity.
-    + intro r; unfold ris_sreg_set, ris_sreg_get in *; simpl in *.
-      rewrite RINIT_EQ, REG_EQ; auto.
-Qed.
-
-Lemma sis_target_refines ctx csix hrsH hrsHG
-  (RR1: ris_refines ctx hrsH  (sis_history    csix))
-  (RR2: ris_refines ctx hrsHG (sis_invariants csix))
-  (MEM_EQ1: ris_smem hrsHG = fSinit)
-  (MEM_EQ2: ris_smem hrsHG = ris_smem hrsH)
-  (RINIT_EQ: ris_input_init hrsHG = ris_input_init hrsH)
-  (GLUE_ALIVE: ris_ok ctx hrsHG -> forall r, (ris_sreg hrsHG) ! r = None <-> (glue csix r) = None)
-  :ris_refines ctx (ris_input_false hrsHG) (sis_target csix).
-Proof.
-  unfold sis_history, sis_invariants, sis_source.
-  apply ris_refines_intro.
-  - apply OK_EQUIV in RR2.
-    split; intros OK; inversion OK.
-    + apply sis_target_ok_sis_history in OK as SOKh.
-      apply sis_target_ok_sis_invariants in OK as SOKinvs; auto.
-      rewrite <- ris_input_false_ok.
-      apply RR2. assumption.
-    + apply ris_input_false_ok in OK.
-      apply sis_invariants_ok_sis_target.
-      apply RR2. assumption.
-  - intros ROK1 _.
-    apply ris_input_false_ok in ROK1; auto.
-    apply (ok_ref ROK1) in RR2 as [].
-    specialize (GLUE_ALIVE ROK1).
-    constructor.
-    + simpl; rewrite MEM_EQ1; simpl; congruence.
-    + intro r; unfold ris_sreg_set, ris_sreg_get in *; simpl in *.
-      apply ris_input_false_ok in ROK1; auto. split; repeat autodestruct;
-      rewrite GLUE_ALIVE || rewrite <- GLUE_ALIVE; congruence.
-    + intro r; unfold ris_sreg_set, ris_sreg_get in *; simpl in *.
-      repeat autodestruct.
-      2,3: rewrite GLUE_ALIVE || rewrite <- GLUE_ALIVE; congruence.
-      intros CSIR GETR; specialize (REG_EQ r).
-      rewrite CSIR, GETR in REG_EQ; auto.
-Qed.
 
 (** Grouping together properties about the consistency
     of invariants application on a symbolic internal state. *)

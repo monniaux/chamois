@@ -1278,7 +1278,6 @@ Qed.
 Record ris_rel (ris0 ris1 : ristate) := {
   RRL_INPUT: ris0.(ris_input_init) = ris1.(ris_input_init);
   RRL_SI:    ris0.(si_mode)  = ris1.(si_mode);
-  RRL_MEM:   ris0.(ris_smem) = ris1.(ris_smem);
   (* This property states that the operations are strict
      (if executed on an error state, they outputs an error state) *)
   RRL_OK:    forall ctx, ris_ok ctx ris1 -> ris_ok ctx ris0;

@@ -301,7 +301,7 @@ Definition simu_check_single (RRULES: rrules_set) (f1 f2: function)
   let tr_hrs_single := @tr_hrs_single HCF RRULES in
   let tr_hstate := @tr_hstate HCF RRULES in
   (** performing the hash-consed executions *)
-  DO hst_H <~ tr_hrs_single ris_empty (history (gm pc));;
+  DO hst_H  <~ tr_hrs_single ris_empty (history (gm pc));;
   DO hst_HI <~ tr_hrs_single hst_H (glue (gm pc));;
   let src1 := ris_sreg_set hst_HI hst_H.(ris_sreg) in
   let src2 := ris_input_false hst_HI in
@@ -334,11 +334,10 @@ Proof.
   set (ssE := sexec (entry ibf1) (sis_source (gm pc))).
   intros ctx sis1E sfv1E (SOUT1E & SOK1).
 
-  eapply sis_history_refines in H_hst_H as (REF_H & RINIT_H & MEM_EQ_H & SIM_H).
-  eapply sis_invariants_refines in H_hst_HI as (REF_INVS & MEM_EQ_INVS & RINIT_INVS & INCL_INVS & GLUE_ALIVE);
-     eauto.
-  assert (MEM_EQ_H_INV: ris_smem hst_HI = ris_smem hst_H) by (rewrite MEM_EQ_H, MEM_EQ_INVS; auto).
+  eapply sis_history_refines in H_hst_H  as (REF_H & RINIT_H).
+  eapply sis_target_refines  in H_hst_HI as (REF_T & RINIT_T & OK_T); eauto.
   exploit sis_source_refines; eauto. intros REF_SRC.
+  
   assert (RST1E: rst_refines true (bcctx1 ctx) hst1_E ssE)
       by (eapply hrexec_correct1; eauto; wlp_simplify).
   eapply tr_hstate_correct with (ctx2:=bcctx1 ctx) in H_hst1_EH as [ss1EH THC_EH];
@@ -357,9 +356,7 @@ Proof.
   - exists sis1EG; exists sfv1E; split; auto.
     eapply rst_simu_hard_correct; unfold symb_exec_ok; simplify_ctx; intuition eauto.
     eapply hrexec_correct2; eauto.
-    eapply (sis_target_refines (bcctx2 ctx) (gm pc) hst_H hst_HI); eauto.
-    3:rewrite <- ris_ok_preserved; apply GLUE_ALIVE.
-    all: apply ris_refines_preserved; auto.
+    apply ris_refines_preserved; apply REF_T.
 Qed.
 Global Opaque simu_check_single.
 Local Hint Resolve simu_check_single_correct: wlp.
