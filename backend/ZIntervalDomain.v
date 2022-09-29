@@ -2913,17 +2913,44 @@ Proof.
   inv H0.
   constructor; cbn; assumption.
 Qed.
+(*
+Definition select (ab: ibool) (x y: ival) :=
+  match ab with
+  | Bnone | Btop => Itop
+  | Just b => if b then x else y
+  | Any_bool => ilub x y
+  end.
 
+Lemma select_sound:
+  forall ob v w ab x y ty,
+  cmatch ob ab -> vmatch v x -> vmatch w y ->
+  vmatch (Val.select ob v w ty) (select ab x y).
+Proof.
+  unfold Val.select, select; intros. inv H.
+- auto with ival.
+- destruct b.
+- apply add_undef_undef.
+- apply add_undef_normalize; destruct b; auto.
+- destruct ob as [b|]. 
++ apply add_undef_normalize. destruct b; [apply vmatch_lub_l|apply vmatch_lub_r]; auto.
++ apply add_undef_undef.
+Qed.
+*)
 Definition loword (x: ival) :=
   match x with
   | Ilong i => Iint (Int_Modulus_Interval.force i.(Int64_Modulus_Interval.mod_itv))
   | _   => Itop
   end.
 
-Lemma loword_sound: forall v x, vmatch v x -> vmatch (Val.loword v) (loword x).
+Lemma loword_sound: forall v x (MATCH : vmatch v x),
+    vmatch (Val.loword v) (loword x).
 Proof.
-  (* TODO *)
-Admitted.
+  intros. inv MATCH; constructor.
+  unfold Int64.loword.
+  rewrite Int.unsigned_repr_eq.
+  apply Int_Modulus_Interval.zmatch_force.
+  exact H.
+Qed.
 
 Module AE := LPMap(AVal).
 
@@ -3009,5 +3036,5 @@ Qed.
 
 Module Interval_Analysis := ADD_BOTTOM(AE).
 
-Global Hint Resolve vmatch_glb zmatch_intconst zmatch_longconst intconst_sound longconst_sound any_int_sound any_long_sound add_sound sub_sound mul_sound addl_sound subl_sound mull_sound neg_sound negl_sound cmpu_bool_sound cmplu_bool_sound : ival.
+Global Hint Resolve vmatch_glb zmatch_intconst zmatch_longconst intconst_sound longconst_sound any_int_sound any_long_sound add_sound sub_sound mul_sound addl_sound subl_sound mull_sound neg_sound negl_sound cmpu_bool_sound cmplu_bool_sound of_optbool_sound : ival.
 Global Hint Constructors cmatch : ival.
