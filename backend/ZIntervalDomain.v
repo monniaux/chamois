@@ -1827,15 +1827,15 @@ Proof.
      destruct zlt; lia.
 Qed.
 
-Program Definition int_positive := (Int_Modulus_Interval.mkmod_interval (Interval.mkinterval 0 (Int.half_modulus-1) _) _ _)%Z.
-
-Program Definition int_negative := (Int_Modulus_Interval.mkmod_interval (Interval.mkinterval Int.half_modulus (Int.modulus-1) _) _ _)%Z.
-
 Definition pair_bot {A B: Type} (a : option A) (b : option B) : option(A*B) :=
   match a, b with
   | (Some a'), (Some b') => Some(a', b')
   | None, _ | _, None => None
   end.
+
+Program Definition int_positive := (Int_Modulus_Interval.mkmod_interval (Interval.mkinterval 0 (Int.half_modulus-1) _) _ _)%Z.
+
+Program Definition int_negative := (Int_Modulus_Interval.mkmod_interval (Interval.mkinterval Int.half_modulus (Int.modulus-1) _) _ _)%Z.
 
 Definition signed_int_filter_less i0 i1 :=
   let p0 := Int_Modulus_Interval.glb_nb i0 int_positive in
@@ -2331,29 +2331,302 @@ Proof.
      apply negb_false_then_true. exact H3.
 Qed.
 
+Program Definition int64_positive := (Int64_Modulus_Interval.mkmod_interval (Interval.mkinterval 0 (Int64.half_modulus-1) _) _ _)%Z.
+
+Program Definition int64_negative := (Int64_Modulus_Interval.mkmod_interval (Interval.mkinterval Int64.half_modulus (Int64.modulus-1) _) _ _)%Z.
+
+Definition signed_int64_filter_less i0 i1 :=
+  let p0 := Int64_Modulus_Interval.glb_nb i0 int64_positive in
+  let n0 := Int64_Modulus_Interval.glb_nb i0 int64_negative in
+  let p1 := Int64_Modulus_Interval.glb_nb i1 int64_positive in
+  let n1 := Int64_Modulus_Interval.glb_nb i1 int64_negative in
+  let pos_pos :=
+    match p0, p1 with
+    | (Some a), (Some b) =>
+        Int64_Modulus_Interval.filter_less a b
+    | _, _ => None
+    end in
+  let neg_neg :=
+    match n0, n1 with
+    | (Some a), (Some b) =>
+        Int64_Modulus_Interval.filter_less a b
+    | _, _ => None
+    end in
+  let neg_pos := pair_bot n0 p1 in
+  Int64_Modulus_Interval.pair_lub neg_pos
+    (Int64_Modulus_Interval.pair_lub pos_pos neg_neg).
+
+Lemma zmatch_signed_int64_filter_less :
+  forall (x y : int64) (a b : Int64_Modulus_Interval.t)
+         (AMATCH : Int64_Modulus_Interval.zmatch (Int64.unsigned x) a)
+         (BMATCH : Int64_Modulus_Interval.zmatch (Int64.unsigned y) b)
+         (CMP : Int64.lt x y = true),
+    exists a', exists b',
+      signed_int64_filter_less a b = Some(a', b') /\
+        Int64_Modulus_Interval.zmatch (Int64.unsigned x) a' /\
+        Int64_Modulus_Interval.zmatch (Int64.unsigned y) b'.
+Proof.
+  unfold Int64.lt, Int64.signed. intros.
+  pose proof (Int64.unsigned_range x) as xRANGE.
+  pose proof (Int64.unsigned_range y) as yRANGE.
+  destruct (zlt (Int64.unsigned x) Int64.half_modulus) as [xPOS | xNEG];
+    destruct (zlt (Int64.unsigned y) Int64.half_modulus) as [yPOS | yNEG];
+    change Int64.half_modulus with (2^63)%Z in *;
+    change Int64.modulus with (2^64)%Z in *.
+  all: destruct zlt as [ LESS | GT ]; try discriminate; try lia; clear CMP.
+  all: unfold signed_int64_filter_less.
+  - assert (Int64_Modulus_Interval.zmatch (Int64.unsigned x) int64_positive) as xMPOS.
+    { constructor; cbn; lia. }
+    destruct (Int64_Modulus_Interval.zmatch_glb_nb (Int64.unsigned x) a int64_positive AMATCH xMPOS) as (xGLB & xGLB_RE & xGLB_MA).
+    rewrite xGLB_RE.
+    
+    assert (Int64_Modulus_Interval.zmatch (Int64.unsigned y) int64_positive) as yMPOS.
+    { constructor; cbn; lia. }
+    destruct (Int64_Modulus_Interval.zmatch_glb_nb (Int64.unsigned y) b int64_positive BMATCH yMPOS) as (yGLB & yGLB_RE & yGLB_MA).
+    rewrite yGLB_RE.
+
+    destruct (Int64_Modulus_Interval.zmatch_filter_less (Int64.unsigned x) (Int64.unsigned y) xGLB yGLB xGLB_MA yGLB_MA LESS) as (a1 & b1 & RE1 & MA1 & MB1).
+    rewrite RE1.
+    
+    destruct (Int64_Modulus_Interval.zmatch_pair_lub_left _ _ _ _
+      (match Int64_Modulus_Interval.glb_nb a int64_negative with
+       | Some a0 =>
+           match Int64_Modulus_Interval.glb_nb b int64_negative with
+           | Some b0 => Int64_Modulus_Interval.filter_less a0 b0
+           | None => None
+           end
+       | None => None
+       end) MA1 MB1) as (a2 & b2 & RE2 & MA2 & MB2).
+    rewrite RE2.
+
+    apply Int64_Modulus_Interval.zmatch_pair_lub_right; assumption.
+
+ -  assert (Int64_Modulus_Interval.zmatch (Int64.unsigned x) int64_negative) as xMNEG.
+    { constructor; cbn; lia. }
+    destruct (Int64_Modulus_Interval.zmatch_glb_nb (Int64.unsigned x) a int64_negative AMATCH xMNEG) as (xGLB & xGLB_RE & xGLB_MA).
+    rewrite xGLB_RE.
+    
+    assert (Int64_Modulus_Interval.zmatch (Int64.unsigned y) int64_positive) as yMPOS.
+    { constructor; cbn; lia. }
+    destruct (Int64_Modulus_Interval.zmatch_glb_nb (Int64.unsigned y) b int64_positive BMATCH yMPOS) as (yGLB & yGLB_RE & yGLB_MA).
+    rewrite yGLB_RE.
+    simpl pair_bot.
+
+    apply Int64_Modulus_Interval.zmatch_pair_lub_left; assumption.
+    
+ -  assert (Int64_Modulus_Interval.zmatch (Int64.unsigned x) int64_negative) as xMNEG.
+    { constructor; cbn; lia. }
+    destruct (Int64_Modulus_Interval.zmatch_glb_nb (Int64.unsigned x) a int64_negative AMATCH xMNEG) as (xGLB & xGLB_RE & xGLB_MA).
+    rewrite xGLB_RE.
+    
+    assert (Int64_Modulus_Interval.zmatch (Int64.unsigned y) int64_negative) as yMNEG.
+    { constructor; cbn; lia. }
+    destruct (Int64_Modulus_Interval.zmatch_glb_nb (Int64.unsigned y) b int64_negative BMATCH yMNEG) as (yGLB & yGLB_RE & yGLB_MA).
+    rewrite yGLB_RE.
+
+    assert (LESS' : Int64.unsigned x < Int64.unsigned y) by lia.
+    destruct (Int64_Modulus_Interval.zmatch_filter_less (Int64.unsigned x) (Int64.unsigned y) xGLB yGLB xGLB_MA yGLB_MA LESS') as (a1 & b1 & RE1 & MA1 & MB1).
+    rewrite RE1.
+    
+    destruct (Int64_Modulus_Interval.zmatch_pair_lub_right
+         (match Int64_Modulus_Interval.glb_nb a int64_positive with
+         | Some a0 =>
+             match Int64_Modulus_Interval.glb_nb b int64_positive with
+             | Some b0 => Int64_Modulus_Interval.filter_less a0 b0
+             | None => None
+             end
+         | None => None
+         end) _ _ _ _ MA1 MB1) as (a2 & b2 & RE2 & MA2 & MB2).
+    rewrite RE2.
+
+    apply Int64_Modulus_Interval.zmatch_pair_lub_right; assumption.
+Qed.
+
+Definition signed_int64_filter_less_equal i0 i1 :=
+  let p0 := Int64_Modulus_Interval.glb_nb i0 int64_positive in
+  let n0 := Int64_Modulus_Interval.glb_nb i0 int64_negative in
+  let p1 := Int64_Modulus_Interval.glb_nb i1 int64_positive in
+  let n1 := Int64_Modulus_Interval.glb_nb i1 int64_negative in
+  let pos_pos :=
+    match p0, p1 with
+    | (Some a), (Some b) =>
+        Int64_Modulus_Interval.filter_less_equal a b
+    | _, _ => None
+    end in
+  let neg_neg :=
+    match n0, n1 with
+    | (Some a), (Some b) =>
+        Int64_Modulus_Interval.filter_less_equal a b
+    | _, _ => None
+    end in
+  let neg_pos := pair_bot n0 p1 in
+  Int64_Modulus_Interval.pair_lub neg_pos
+    (Int64_Modulus_Interval.pair_lub pos_pos neg_neg).
+
+Lemma zmatch_signed_int64_filter_less_equal :
+  forall (x y : int64) (a b : Int64_Modulus_Interval.t)
+         (AMATCH : Int64_Modulus_Interval.zmatch (Int64.unsigned x) a)
+         (BMATCH : Int64_Modulus_Interval.zmatch (Int64.unsigned y) b)
+         (CMP : Int64.lt y x = false),
+    exists a', exists b',
+      signed_int64_filter_less_equal a b = Some(a', b') /\
+        Int64_Modulus_Interval.zmatch (Int64.unsigned x) a' /\
+        Int64_Modulus_Interval.zmatch (Int64.unsigned y) b'.
+Proof.
+  unfold Int64.lt, Int64.signed. intros.
+  pose proof (Int64.unsigned_range x) as xRANGE.
+  pose proof (Int64.unsigned_range y) as yRANGE.
+  destruct (zlt (Int64.unsigned x) Int64.half_modulus) as [xPOS | xNEG];
+    destruct (zlt (Int64.unsigned y) Int64.half_modulus) as [yPOS | yNEG];
+    change Int64.half_modulus with (2^63)%Z in *;
+    change Int64.modulus with (2^64)%Z in *.
+  all: destruct zlt as [ LT | GEQ ]; try discriminate; try lia; clear CMP.
+  all: unfold signed_int64_filter_less_equal.
+  - assert (Int64_Modulus_Interval.zmatch (Int64.unsigned x) int64_positive) as xMPOS.
+    { constructor; cbn; lia. }
+    destruct (Int64_Modulus_Interval.zmatch_glb_nb (Int64.unsigned x) a int64_positive AMATCH xMPOS) as (xGLB & xGLB_RE & xGLB_MA).
+    rewrite xGLB_RE.
+    
+    assert (Int64_Modulus_Interval.zmatch (Int64.unsigned y) int64_positive) as yMPOS.
+    { constructor; cbn; lia. }
+    destruct (Int64_Modulus_Interval.zmatch_glb_nb (Int64.unsigned y) b int64_positive BMATCH yMPOS) as (yGLB & yGLB_RE & yGLB_MA).
+    rewrite yGLB_RE.
+
+    assert (LEQ : Int64.unsigned x <= Int64.unsigned y) by lia.
+    destruct (Int64_Modulus_Interval.zmatch_filter_less_equal (Int64.unsigned x) (Int64.unsigned y) xGLB yGLB xGLB_MA yGLB_MA LEQ) as (a1 & b1 & RE1 & MA1 & MB1).
+    rewrite RE1.
+    
+    destruct (Int64_Modulus_Interval.zmatch_pair_lub_left _ _ _ _
+      (match Int64_Modulus_Interval.glb_nb a int64_negative with
+       | Some a0 =>
+           match Int64_Modulus_Interval.glb_nb b int64_negative with
+           | Some b0 => Int64_Modulus_Interval.filter_less_equal a0 b0
+           | None => None
+           end
+       | None => None
+       end) MA1 MB1) as (a2 & b2 & RE2 & MA2 & MB2).
+    rewrite RE2.
+
+    apply Int64_Modulus_Interval.zmatch_pair_lub_right; assumption.
+
+ -  assert (Int64_Modulus_Interval.zmatch (Int64.unsigned x) int64_negative) as xMNEG.
+    { constructor; cbn; lia. }
+    destruct (Int64_Modulus_Interval.zmatch_glb_nb (Int64.unsigned x) a int64_negative AMATCH xMNEG) as (xGLB & xGLB_RE & xGLB_MA).
+    rewrite xGLB_RE.
+    
+    assert (Int64_Modulus_Interval.zmatch (Int64.unsigned y) int64_positive) as yMPOS.
+    { constructor; cbn; lia. }
+    destruct (Int64_Modulus_Interval.zmatch_glb_nb (Int64.unsigned y) b int64_positive BMATCH yMPOS) as (yGLB & yGLB_RE & yGLB_MA).
+    rewrite yGLB_RE.
+    simpl pair_bot.
+
+    apply Int64_Modulus_Interval.zmatch_pair_lub_left; assumption.
+    
+ -  assert (Int64_Modulus_Interval.zmatch (Int64.unsigned x) int64_negative) as xMNEG.
+    { constructor; cbn; lia. }
+    destruct (Int64_Modulus_Interval.zmatch_glb_nb (Int64.unsigned x) a int64_negative AMATCH xMNEG) as (xGLB & xGLB_RE & xGLB_MA).
+    rewrite xGLB_RE.
+    
+    assert (Int64_Modulus_Interval.zmatch (Int64.unsigned y) int64_negative) as yMNEG.
+    { constructor; cbn; lia. }
+    destruct (Int64_Modulus_Interval.zmatch_glb_nb (Int64.unsigned y) b int64_negative BMATCH yMNEG) as (yGLB & yGLB_RE & yGLB_MA).
+    rewrite yGLB_RE.
+
+    assert (LEQ' : Int64.unsigned x <= Int64.unsigned y) by lia.
+    destruct (Int64_Modulus_Interval.zmatch_filter_less_equal (Int64.unsigned x) (Int64.unsigned y) xGLB yGLB xGLB_MA yGLB_MA LEQ') as (a1 & b1 & RE1 & MA1 & MB1).
+    rewrite RE1.
+    
+    destruct (Int64_Modulus_Interval.zmatch_pair_lub_right
+         (match Int64_Modulus_Interval.glb_nb a int64_positive with
+         | Some a0 =>
+             match Int64_Modulus_Interval.glb_nb b int64_positive with
+             | Some b0 => Int64_Modulus_Interval.filter_less_equal a0 b0
+             | None => None
+             end
+         | None => None
+         end) _ _ _ _ MA1 MB1) as (a2 & b2 & RE2 & MA2 & MB2).
+    rewrite RE2.
+
+    apply Int64_Modulus_Interval.zmatch_pair_lub_right; assumption.
+Qed.
+
+Definition signed_int64_filter_greater i0 i1 :=
+  match signed_int64_filter_less i1 i0 with
+  | Some(i1', i0') => (Some(i0', i1'))
+  | None => None
+  end.
+
+Definition signed_int64_filter_greater_equal i0 i1 :=
+  match signed_int64_filter_less_equal i1 i0 with
+  | Some(i1', i0') => (Some(i0', i1'))
+  | None => None
+  end.
+  
+Lemma zmatch_signed_int64_filter_greater :
+  forall (x y : int64) a b
+         (AMATCH : Int64_Modulus_Interval.zmatch (Int64.unsigned x) a)
+         (BMATCH : Int64_Modulus_Interval.zmatch (Int64.unsigned y) b)
+         (CMP : Int64.lt y x = true),
+    exists a', exists b',
+      signed_int64_filter_greater a b = Some(a', b') /\
+        Int64_Modulus_Interval.zmatch (Int64.unsigned x) a' /\
+        Int64_Modulus_Interval.zmatch (Int64.unsigned y) b'.
+Proof.
+  unfold signed_int64_filter_greater. intros.
+  destruct (zmatch_signed_int64_filter_less y x b a BMATCH AMATCH CMP) as (b' & a' & RE & MATCHB' & MATCHA' ).
+  exists a'. exists b'. rewrite RE. auto.
+Qed.
+  
+Lemma zmatch_signed_int64_filter_greater_equal :
+  forall (x y : int64) a b
+         (AMATCH : Int64_Modulus_Interval.zmatch (Int64.unsigned x) a)
+         (BMATCH : Int64_Modulus_Interval.zmatch (Int64.unsigned y) b)
+         (CMP : Int64.lt x y = false),
+    exists a', exists b',
+      signed_int64_filter_greater_equal a b = Some(a', b') /\
+        Int64_Modulus_Interval.zmatch (Int64.unsigned x) a' /\
+        Int64_Modulus_Interval.zmatch (Int64.unsigned y) b'.
+Proof.
+  unfold signed_int64_filter_greater_equal. intros.
+  destruct (zmatch_signed_int64_filter_less_equal y x b a BMATCH AMATCH CMP) as (b' & a' & RE & MATCHB' & MATCHA' ).
+  exists a'. exists b'. rewrite RE. auto.
+Qed.
+
 Definition filter_cmpl (cmp : comparison)
            (a0 a1 : ival) : ival*ival :=
   match a0, a1 with
   | (Ilong i0), (Ilong i1) =>
       match cmp with
+      | Cle =>
+          match signed_int64_filter_less_equal i0 i1 with
+          | Some(i0', i1') => ((Ilong i0'), (Ilong i1'))
+          | None => (Ibot, Ibot)
+          end
+      | Cge =>
+          match signed_int64_filter_less_equal i1 i0 with
+          | Some(i1', i0') => ((Ilong i0'), (Ilong i1'))
+          | None => (Ibot, Ibot)
+          end
+      | Clt =>
+          match signed_int64_filter_less i0 i1 with
+          | Some(i0', i1') => ((Ilong i0'), (Ilong i1'))
+          | None => (Ibot, Ibot)
+          end
+      | Cgt =>
+          match signed_int64_filter_less i1 i0 with
+          | Some(i1', i0') => ((Ilong i0'), (Ilong i1'))
+          | None => (Ibot, Ibot)
+          end
       | Ceq =>
           match Int64_Modulus_Interval.glb_nb i0 i1 with
           | Some i' => ((Ilong i'), (Ilong i'))
           | None => (Ibot, Ibot)
           end
-
       | Cne =>
-          match (Int64_Modulus_Interval.filter_less i0 i1),
-                (Int64_Modulus_Interval.filter_less i1 i0) with
-          | Some(i0', i1'), None => ((Ilong i0'), (Ilong i1'))
-          | None, Some(i1', i0') => ((Ilong i0'), (Ilong i1'))
-          | Some(i0', i1'), Some(i1'', i0'') =>
-              ((Ilong (Int64_Modulus_Interval.lub i0' i0'')),
-               (Ilong (Int64_Modulus_Interval.lub i1' i1'')))
-          | None, None => (Ibot, Ibot)
+          match Int64_Modulus_Interval.filter_not_equal i1 i0 with
+          | Some(i1', i0') => ((Ilong i0'), (Ilong i1'))
+          | None => (Ibot, Ibot)
           end
-
-      | _ => (a0, a1)
       end
   | _, _ => (a0, a1)
   end.
@@ -2369,34 +2642,178 @@ Proof.
   intros. inv MATCH0; inv MATCH1; cbn in *; try discriminate.
   all: try (split; constructor; auto; fail).
   destruct cmp; inv CMP.
-  all: try (split; constructor; assumption).
-
   - rewrite (Int64.same_if_eq _ _ H2) in *.
     destruct (Int64_Modulus_Interval.zmatch_glb_nb _ _ _ H H0)
       as (c & RE & MATCH).
     rewrite RE. split; constructor; assumption.
-    
   - unfold Int64.eq in H2. destruct zeq as [EQ | NEQ]. discriminate.
-    assert ((Int64.unsigned l) < (Int64.unsigned l0) \/
-            (Int64.unsigned l0) < (Int64.unsigned l)) as CMP by lia.
-    destruct CMP as [CMP | CMP].
-    + destruct (Int64_Modulus_Interval.zmatch_filter_less _ _ _ _ H H0 CMP)
-        as (i0' & i1' & RE & MATCH0' & MATCH1').
-      rewrite RE.
-      destruct (Int64_Modulus_Interval.filter_less itv0 itv).
-      * destruct p.
-        split; constructor;
-          apply Int64_Modulus_Interval.zmatch_lub_left; assumption.
-      * split; constructor; assumption.
-    + destruct (Int64_Modulus_Interval.zmatch_filter_less _ _ _ _ H0 H CMP)
-        as (i0' & i1' & RE & MATCH0' & MATCH1').
-      rewrite RE.
-      destruct (Int64_Modulus_Interval.filter_less itv itv0).
-      * destruct p.
-        split; constructor;
-          apply Int64_Modulus_Interval.zmatch_lub_right; assumption.
+    assert (Int64.unsigned l0 <> Int64.unsigned l) as NEQ' by lia.
+    destruct (Int64_Modulus_Interval.zmatch_filter_not_equal _ _ _ _ H0 H NEQ')
+      as (i0' & i1' & RE & MATCH0' & MATCH1').
+    rewrite RE.
+    split; constructor; assumption.
+  - destruct (zmatch_signed_int64_filter_less _ _ _ _ H H0 H2)
+      as (i0' & i1' & RE & MATCH0' & MATCH1').
+    rewrite RE.
+    split; constructor; assumption.
+  - assert (CMP : Int64.lt l0 l = false).
+    { destruct (Int64.lt l0 l); cbn in *; congruence. }
+    destruct (zmatch_signed_int64_filter_less_equal _ _ _ _ H H0 CMP)
+      as (i0' & i1' & RE & MATCH0' & MATCH1').
+    rewrite RE. split; constructor; assumption.
+  - destruct (zmatch_signed_int64_filter_less _ _ _ _ H0 H H2)
+      as (i0' & i1' & RE & MATCH0' & MATCH1').
+    rewrite RE.
+    split; constructor; assumption.
+  - assert (CMP : Int64.lt l l0 = false).
+    { destruct (Int64.lt l l0); cbn in *; congruence. }
+    destruct (zmatch_signed_int64_filter_less_equal _ _ _ _ H0 H CMP)
+      as (i0' & i1' & RE & MATCH0' & MATCH1').
+    rewrite RE. split; constructor; assumption.
+Qed.
 
-      * split; constructor; assumption.
+Definition cmpl_bool (cmp : comparison)
+           (a0 a1 : ival) : ibool :=
+  match a0, a1 with
+  | (Ilong i0), (Ilong i1) =>
+      match cmp with
+      | Cle =>
+          Int64_Modulus_Interval.filter_to_eval
+            signed_int64_filter_less_equal
+            signed_int64_filter_greater i0 i1
+      | Cge =>
+          Int64_Modulus_Interval.filter_to_eval
+            signed_int64_filter_greater_equal
+            signed_int64_filter_less i0 i1
+      | Clt =>
+          Int64_Modulus_Interval.filter_to_eval
+            signed_int64_filter_less
+            signed_int64_filter_greater_equal i0 i1
+      | Cgt =>
+          Int64_Modulus_Interval.filter_to_eval
+            signed_int64_filter_greater
+            signed_int64_filter_less_equal i0 i1
+      | Ceq =>
+          Int64_Modulus_Interval.filter_to_eval
+            Int64_Modulus_Interval.filter_equal
+            Int64_Modulus_Interval.filter_not_equal i0 i1
+      | Cne =>
+          Int64_Modulus_Interval.filter_to_eval
+            Int64_Modulus_Interval.filter_not_equal 
+            Int64_Modulus_Interval.filter_equal
+            i0 i1
+      end
+  | _, _ => Btop
+  end.
+
+Lemma int64_filter_to_eval_sound :
+ forall (pred : Z.t -> Z.t -> bool)
+         (filter : Int64_Modulus_Interval.t ->
+                   Int64_Modulus_Interval.t ->
+                   option (Int64_Modulus_Interval.t * Int64_Modulus_Interval.t))
+       (zmatch_filter : forall (x y : int64) (a b : Int64_Modulus_Interval.t),
+        Int64_Modulus_Interval.zmatch (Int64.unsigned x) a ->
+        Int64_Modulus_Interval.zmatch (Int64.unsigned y) b ->
+        pred (Int64.unsigned x) (Int64.unsigned y) = true ->
+        exists a' b' : Int64_Modulus_Interval.t,
+          filter a b = Some (a', b') /\
+            Int64_Modulus_Interval.zmatch (Int64.unsigned x) a' /\
+            Int64_Modulus_Interval.zmatch (Int64.unsigned y) b')
+       (filter_not : Int64_Modulus_Interval.t ->
+                      Int64_Modulus_Interval.t ->
+                      option (Int64_Modulus_Interval.t * Int64_Modulus_Interval.t))
+       (zmatch_filter_not : forall (x y : int64) (a b : Int64_Modulus_Interval.t),
+        Int64_Modulus_Interval.zmatch (Int64.unsigned x) a ->
+        Int64_Modulus_Interval.zmatch (Int64.unsigned y) b ->
+        pred (Int64.unsigned x) (Int64.unsigned y) = false ->
+        exists a' b' : Int64_Modulus_Interval.t,
+          filter_not a b = Some (a', b') /\
+            Int64_Modulus_Interval.zmatch (Int64.unsigned x) a' /\
+            Int64_Modulus_Interval.zmatch (Int64.unsigned y) b')
+       (x y : int64) (a b : Int64_Modulus_Interval.t)
+       (AMATCH : Int64_Modulus_Interval.zmatch (Int64.unsigned x) a)
+       (BMATCH : Int64_Modulus_Interval.zmatch (Int64.unsigned y) b),
+       cmatch (Some (pred (Int64.unsigned x) (Int64.unsigned y)))
+              (Int64_Modulus_Interval.filter_to_eval filter filter_not a b).
+Proof.
+  intros.
+  unfold Int64_Modulus_Interval.filter_to_eval.
+  destruct pred eqn:PRED.
+  - pose proof (zmatch_filter _ _ _ _ AMATCH BMATCH PRED) as (a' & b' & RE & MATCHA' & MATCHB').
+    rewrite RE.
+    destruct filter_not; constructor.
+  - pose proof (zmatch_filter_not _ _ _ _ AMATCH BMATCH PRED) as (a' & b' & RE & MATCHA' & MATCHB').
+    rewrite RE.
+    destruct filter; constructor.
+Qed.
+
+Lemma cmpl_bool_sound:
+  forall c v w x y, vmatch v x -> vmatch w y ->
+    cmatch (Val.cmpl_bool c v w) (cmpl_bool c x y).
+Proof.
+  intros. unfold Val.cmpl_bool, cmpl_bool.
+  inv H; try constructor; inv H0; try constructor.
+  destruct c; cbn.
+  - change (Int64.eq l l0) with ((fun x y => if zeq x y then true else false) (Int64.unsigned l) (Int64.unsigned l0)).
+    apply Int64_Modulus_Interval.filter_to_eval_sound; trivial.
+    + intros. apply Int64_Modulus_Interval.zmatch_filter_equal; auto.
+      destruct zeq; congruence.
+    + intros. apply Int64_Modulus_Interval.zmatch_filter_not_equal; auto.
+      destruct zeq; congruence.
+ - change (negb (Int64.eq l l0)) with ((fun x y => negb (if zeq x y then true else false)) (Int64.unsigned l) (Int64.unsigned l0)).
+   apply Int64_Modulus_Interval.filter_to_eval_sound; trivial.
+    + intros. apply Int64_Modulus_Interval.zmatch_filter_not_equal; auto.
+      destruct zeq; cbn in CMP; congruence.
+    + intros. apply Int64_Modulus_Interval.zmatch_filter_equal; auto.
+      destruct zeq; cbn in CMP; congruence.
+ - apply (int64_filter_to_eval_sound
+     (fun x y => zlt
+           (if zlt x Int64.half_modulus
+            then x
+            else x - Int64.modulus)
+           (if zlt y Int64.half_modulus
+            then y
+            else y - Int64.modulus))); trivial.
+    + intros. apply zmatch_signed_int64_filter_less; auto.
+    + intros. apply zmatch_signed_int64_filter_greater_equal; auto.
+      
+ - apply (int64_filter_to_eval_sound
+     (fun y x => negb (zlt
+           (if zlt x Int64.half_modulus
+            then x
+            else x - Int64.modulus)
+           (if zlt y Int64.half_modulus
+            then y
+            else y - Int64.modulus)))); trivial.
+   + intros. apply zmatch_signed_int64_filter_less_equal; auto.
+     apply negb_true_then_false. exact H3.
+     
+   + intros. apply zmatch_signed_int64_filter_greater; auto.
+     apply negb_false_then_true. exact H3.
+     
+ - apply (int64_filter_to_eval_sound
+     (fun y x => zlt
+           (if zlt x Int64.half_modulus
+            then x
+            else x - Int64.modulus)
+           (if zlt y Int64.half_modulus
+            then y
+            else y - Int64.modulus))); trivial.
+   + intros. apply zmatch_signed_int64_filter_greater; auto.
+   + intros. apply zmatch_signed_int64_filter_less_equal; auto.
+     
+ - apply (int64_filter_to_eval_sound
+     (fun x y => negb (zlt
+           (if zlt x Int64.half_modulus
+            then x
+            else x - Int64.modulus)
+           (if zlt y Int64.half_modulus
+            then y
+            else y - Int64.modulus)))); trivial.
+   + intros. apply zmatch_signed_int64_filter_greater_equal; auto.
+     apply negb_true_then_false. exact H3.
+   + intros. apply zmatch_signed_int64_filter_less; auto.
+     apply negb_false_then_true. exact H3.
 Qed.
 
 Definition any_int := Iint Int_Modulus_Interval.full_range.
