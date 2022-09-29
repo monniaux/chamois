@@ -2175,6 +2175,165 @@ Proof.
     rewrite RE. split; constructor; assumption.
 Qed.
 
+Definition cmp_bool (cmp : comparison)
+           (a0 a1 : ival) : ibool :=
+  match a0, a1 with
+  | (Iint i0), (Iint i1) =>
+      match cmp with
+      | Cle =>
+          Int_Modulus_Interval.filter_to_eval
+            signed_int_filter_less_equal
+            signed_int_filter_greater i0 i1
+      | Cge =>
+          Int_Modulus_Interval.filter_to_eval
+            signed_int_filter_greater_equal
+            signed_int_filter_less i0 i1
+      | Clt =>
+          Int_Modulus_Interval.filter_to_eval
+            signed_int_filter_less
+            signed_int_filter_greater_equal i0 i1
+      | Cgt =>
+          Int_Modulus_Interval.filter_to_eval
+            signed_int_filter_greater
+            signed_int_filter_less_equal i0 i1
+      | Ceq =>
+          Int_Modulus_Interval.filter_to_eval
+            Int_Modulus_Interval.filter_equal
+            Int_Modulus_Interval.filter_not_equal i0 i1
+      | Cne =>
+          Int_Modulus_Interval.filter_to_eval
+            Int_Modulus_Interval.filter_not_equal 
+            Int_Modulus_Interval.filter_equal
+            i0 i1
+      end
+  | _, _ => Btop
+  end.
+
+Definition int_of_signed x :=
+  if zlt x Int.half_modulus then x else x - Int.modulus.
+
+Lemma filter_to_eval_sound :
+ forall (pred : Z.t -> Z.t -> bool)
+         (filter : Int_Modulus_Interval.t ->
+                   Int_Modulus_Interval.t ->
+                   option (Int_Modulus_Interval.t * Int_Modulus_Interval.t))
+       (zmatch_filter : forall (x y : int) (a b : Int_Modulus_Interval.t),
+        Int_Modulus_Interval.zmatch (Int.unsigned x) a ->
+        Int_Modulus_Interval.zmatch (Int.unsigned y) b ->
+        pred (Int.unsigned x) (Int.unsigned y) = true ->
+        exists a' b' : Int_Modulus_Interval.t,
+          filter a b = Some (a', b') /\
+            Int_Modulus_Interval.zmatch (Int.unsigned x) a' /\
+            Int_Modulus_Interval.zmatch (Int.unsigned y) b')
+       (filter_not : Int_Modulus_Interval.t ->
+                      Int_Modulus_Interval.t ->
+                      option (Int_Modulus_Interval.t * Int_Modulus_Interval.t))
+       (zmatch_filter_not : forall (x y : int) (a b : Int_Modulus_Interval.t),
+        Int_Modulus_Interval.zmatch (Int.unsigned x) a ->
+        Int_Modulus_Interval.zmatch (Int.unsigned y) b ->
+        pred (Int.unsigned x) (Int.unsigned y) = false ->
+        exists a' b' : Int_Modulus_Interval.t,
+          filter_not a b = Some (a', b') /\
+            Int_Modulus_Interval.zmatch (Int.unsigned x) a' /\
+            Int_Modulus_Interval.zmatch (Int.unsigned y) b')
+       (x y : int) (a b : Int_Modulus_Interval.t)
+       (AMATCH : Int_Modulus_Interval.zmatch (Int.unsigned x) a)
+       (BMATCH : Int_Modulus_Interval.zmatch (Int.unsigned y) b),
+       cmatch (Some (pred (Int.unsigned x) (Int.unsigned y)))
+              (Int_Modulus_Interval.filter_to_eval filter filter_not a b).
+Proof.
+  intros.
+  unfold Int_Modulus_Interval.filter_to_eval.
+  destruct pred eqn:PRED.
+  - pose proof (zmatch_filter _ _ _ _ AMATCH BMATCH PRED) as (a' & b' & RE & MATCHA' & MATCHB').
+    rewrite RE.
+    destruct filter_not; constructor.
+  - pose proof (zmatch_filter_not _ _ _ _ AMATCH BMATCH PRED) as (a' & b' & RE & MATCHA' & MATCHB').
+    rewrite RE.
+    destruct filter; constructor.
+Qed.
+
+Lemma negb_true_then_false:
+  forall b, negb b = true -> b = false.
+Proof.
+  destruct b; cbn; congruence.
+Qed.
+
+Lemma negb_false_then_true:
+  forall b, negb b = false -> b = true.
+Proof.
+  destruct b; cbn; congruence.
+Qed.
+
+Lemma cmp_bool_sound:
+  forall c v w x y, vmatch v x -> vmatch w y ->
+    cmatch (Val.cmp_bool c v w) (cmp_bool c x y).
+Proof.
+  intros. unfold Val.cmp_bool, cmp_bool.
+  inv H; try constructor; inv H0; try constructor.
+  destruct c; cbn.
+  - change (Int.eq i i0) with ((fun x y => if zeq x y then true else false) (Int.unsigned i) (Int.unsigned i0)).
+    apply Int_Modulus_Interval.filter_to_eval_sound; trivial.
+    + intros. apply Int_Modulus_Interval.zmatch_filter_equal; auto.
+      destruct zeq; congruence.
+    + intros. apply Int_Modulus_Interval.zmatch_filter_not_equal; auto.
+      destruct zeq; congruence.
+ - change (negb (Int.eq i i0)) with ((fun x y => negb (if zeq x y then true else false)) (Int.unsigned i) (Int.unsigned i0)).
+   apply Int_Modulus_Interval.filter_to_eval_sound; trivial.
+    + intros. apply Int_Modulus_Interval.zmatch_filter_not_equal; auto.
+      destruct zeq; cbn in CMP; congruence.
+    + intros. apply Int_Modulus_Interval.zmatch_filter_equal; auto.
+      destruct zeq; cbn in CMP; congruence.
+ - apply (filter_to_eval_sound
+     (fun x y => zlt
+           (if zlt x Int.half_modulus
+            then x
+            else x - Int.modulus)
+           (if zlt y Int.half_modulus
+            then y
+            else y - Int.modulus))); trivial.
+    + intros. apply zmatch_signed_int_filter_less; auto.
+    + intros. apply zmatch_signed_int_filter_greater_equal; auto.
+      
+ - apply (filter_to_eval_sound
+     (fun y x => negb (zlt
+           (if zlt x Int.half_modulus
+            then x
+            else x - Int.modulus)
+           (if zlt y Int.half_modulus
+            then y
+            else y - Int.modulus)))); trivial.
+   + intros. apply zmatch_signed_int_filter_less_equal; auto.
+     apply negb_true_then_false. exact H3.
+     
+   + intros. apply zmatch_signed_int_filter_greater; auto.
+     apply negb_false_then_true. exact H3.
+     
+ - apply (filter_to_eval_sound
+     (fun y x => zlt
+           (if zlt x Int.half_modulus
+            then x
+            else x - Int.modulus)
+           (if zlt y Int.half_modulus
+            then y
+            else y - Int.modulus))); trivial.
+   + intros. apply zmatch_signed_int_filter_greater; auto.
+   + intros. apply zmatch_signed_int_filter_less_equal; auto.
+     
+ - apply (filter_to_eval_sound
+     (fun x y => negb (zlt
+           (if zlt x Int.half_modulus
+            then x
+            else x - Int.modulus)
+           (if zlt y Int.half_modulus
+            then y
+            else y - Int.modulus)))); trivial.
+   + intros. apply zmatch_signed_int_filter_greater_equal; auto.
+     apply negb_true_then_false. exact H3.
+   + intros. apply zmatch_signed_int_filter_less; auto.
+     apply negb_false_then_true. exact H3.
+Qed.
+
 Definition filter_cmpl (cmp : comparison)
            (a0 a1 : ival) : ival*ival :=
   match a0, a1 with
