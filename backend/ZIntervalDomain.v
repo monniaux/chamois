@@ -2993,6 +2993,47 @@ Proof.
     apply Zpow_facts.Zpower_le_monotone. lia. lia.
 Qed.
 
+Program Definition shll v1 v2 :=
+  match v1, v2 with
+  | (Ilong i1), (Iint i2) =>
+      if zlt i2.(Int_Modulus_Interval.mod_itv).(Interval.itv_hi) Int.zwordsize
+      then Ilong (Int64_Modulus_Interval.force (Interval.mkinterval
+             (i1.(Int64_Modulus_Interval.mod_itv).(Interval.itv_lo)
+                * 2^(i2.(Int_Modulus_Interval.mod_itv).(Interval.itv_lo)))
+             (i1.(Int64_Modulus_Interval.mod_itv).(Interval.itv_hi)
+                * 2^(i2.(Int_Modulus_Interval.mod_itv).(Interval.itv_hi))) _))
+      else Itop
+  | _, _ => Itop
+  end.
+Next Obligation.
+  destruct i1, i2, mod_itv, mod_itv0. cbn in *.
+  apply Zle_imp_le_bool.
+  apply Z.mul_le_mono_nonneg. lia. lia. nia.
+  apply Zpow_facts.Zpower_le_monotone. lia. lia.
+Qed.
+
+Lemma shll_sound:
+  forall v w x y
+         (MATCHx : vmatch v x) (MATCHy : vmatch w y),
+    vmatch (Val.shll v w) (shll x y).
+Proof.
+  intros. inv MATCHx; cbn; try constructor.
+  inv MATCHy; cbn; try constructor.
+  destruct itv, itv0, mod_itv, mod_itv0; cbn in *.
+  inv H; inv H0; cbn in *. unfold Int.ltu.
+  change (Int.unsigned Int64.iwordsize') with 64.
+  destruct zlt; cycle 1.
+  { destruct zlt. lia. constructor. }
+  destruct zlt; constructor.
+  unfold Int64.shl'. rewrite Int64.unsigned_repr_eq.
+  apply Int64_Modulus_Interval.zmatch_force.
+  constructor; cbn; rewrite Z.shiftl_mul_pow2; try lia.
+  - apply Z.mul_le_mono_nonneg. lia. lia. nia.
+    apply Zpow_facts.Zpower_le_monotone. lia. lia.
+  - apply Z.mul_le_mono_nonneg. lia. lia. nia.
+    apply Zpow_facts.Zpower_le_monotone. lia. lia.
+Qed.
+
 Module AE := LPMap(AVal).
 
 Definition aenv := AE.t.
