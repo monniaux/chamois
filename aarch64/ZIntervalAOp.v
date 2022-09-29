@@ -183,7 +183,7 @@ Definition eval_static_operation (op: operation) (vl: list ival): ival :=
   | Osingleoflong, v1::nil => Itop
   | Osingleoflongu, v1::nil => Itop
 
-  | Ocmp c, _ => Itop (* TODO *)
+  | Ocmp c, vl => of_optbool (eval_static_condition c vl)
   | Osel c ty, v1::v2::vl => Itop (* TODO *)
 
   | Obits_of_single, v1::nil => Itop
@@ -284,16 +284,6 @@ Ltac InvHyps :=
   | _ => idtac
   end.
 
-Theorem eval_static_operation_sound:
-  forall op vargs m vres aargs,
-  eval_operation ge (Vptr sp Ptrofs.zero) op vargs m = Some vres ->
-  list_forall2 vmatch vargs aargs ->
-  vmatch vres (eval_static_operation op aargs).
-Proof.
-  unfold eval_operation, eval_static_operation; intros;
-    destruct op; InvHyps; eauto with ival.
-Qed.
-
 Theorem eval_static_condition_sound:
   forall cond vargs m aargs,
   list_forall2 vmatch vargs aargs ->
@@ -306,5 +296,17 @@ Proof.
   inv H2.
   { destruct cond; cbn; auto with ival. }
   destruct cond; cbn; constructor.
+Qed.
+
+Hint Resolve eval_static_condition_sound : ival.
+
+Theorem eval_static_operation_sound:
+  forall op vargs m vres aargs,
+  eval_operation ge (Vptr sp Ptrofs.zero) op vargs m = Some vres ->
+  list_forall2 vmatch vargs aargs ->
+  vmatch vres (eval_static_operation op aargs).
+Proof.
+  unfold eval_operation, eval_static_operation; intros;
+    destruct op; InvHyps; eauto with ival.
 Qed.
 End SOUNDNESS.
