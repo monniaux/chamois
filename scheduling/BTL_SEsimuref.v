@@ -305,6 +305,17 @@ Proof.
   - exfalso. apply ALIVE_EQ0 in SIS; auto; congruence.
 Qed.
 
+Lemma ris_refines_reg_simu ctx ris sis r
+  (RR: ris_refines_ok ctx ris sis):
+  optsv_simu ctx (ris r) (sis r).
+Proof.
+  apply ALIVE_EQ with (r:=r) in RR as A.
+  apply REG_EQ   with (r:=r) in RR as E.
+  revert A E.
+  case (ris r), (sis r); try solve [constructor; auto].
+  1:intros [_ C]. 2:intros [C _]. all:exfalso; lapply C; congruence.
+Qed.
+
 Lemma ris_refines_ok_preserved ctx ris sis:
   ris_refines_ok (bcctx1 ctx) ris sis <-> ris_refines_ok (bcctx2 ctx) ris sis.
 Proof.

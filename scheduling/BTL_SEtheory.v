@@ -2343,7 +2343,7 @@ Proof.
     + eapply sis_get_ireg_nofail in EQ0; eauto.
 Qed.
 
-Definition sis_tr_rop (r : reg) (rop : root_op) (lir : list ireg) (sis0 sis1 : sistate): option sistate :=
+Definition sis_set_rop (r : reg) (rop : root_op) (lir : list ireg) (sis0 sis1 : sistate): option sistate :=
   SOME lsv <- lmap_sv (sis_get_ireg sis0 sis1) lir IN
   Some (set_sreg r (root_apply rop lsv sis0.(sis_smem)) sis1).
 

@@ -1181,11 +1181,11 @@ Lemma hrs_rsv_set_spec ctx sis0 sis1 r args rop hrs hrs_old
   (RR1: ris_refines_ok ctx hrs     sis1):
   WHEN hrs_rsv_set r args rop hrs hrs_old ~> hrs' THEN
   exists sis2,
-    sis_tr_rop r rop args sis0 sis1 = Some sis2 /\
+    sis_set_rop r rop args sis0 sis1 = Some sis2 /\
     ris_refines ctx hrs' sis2.
 Proof.
   inversion RR0; inversion ROK.
-  unfold hrs_rsv_set, sis_tr_rop; wlp_seq.
+  unfold hrs_rsv_set, sis_set_rop; wlp_seq.
   intros (lsv, hlsv) GET.
   eapply hrs_lir_get_equiv_list  in GET as LEQ.
   eapply hrs_lir_get_spec in GET as [slsv [Hlsv_get Hlsv]]; eauto; rewrite Hlsv_get.
@@ -1233,11 +1233,11 @@ Qed.
 Definition hrs_rsv_set_input r (args: list reg) rsv hrs :=
   hrs_rsv_set r (ir_input_of args) rsv hrs hrs.
 
-Lemma sis_tr_rop_input r rop lr sis sv:
+Lemma sis_set_rop_input r rop lr sis sv:
   root_sapply rop (ir_input_of lr) sis si_empty = Some sv ->
-  sis_tr_rop r rop (ir_input_of lr) sis sis = Some (set_sreg r sv sis).
+  sis_set_rop r rop (ir_input_of lr) sis sis = Some (set_sreg r sv sis).
 Proof.
-  unfold root_sapply, sis_tr_rop.
+  unfold root_sapply, sis_set_rop.
   replace (lmap_sv (ir_subst_si sis si_empty) (ir_input_of lr))
      with (lmap_sv (sis_get_ireg sis sis) (ir_input_of lr)).
   autodestruct.
@@ -1269,7 +1269,7 @@ Lemma hrs_rsv_set_input_correct r lr rsv hrs:
 Proof.
   intros hrs' H; intros.
   eapply hrs_rsv_set_spec with (sis0 := sis) (sis1 := sis) in H as [sis' [SIS'_EQ]]; eauto.
-  erewrite sis_tr_rop_input in SIS'_EQ. 2:eassumption.
+  erewrite sis_set_rop_input in SIS'_EQ. 2:eassumption.
   injection SIS'_EQ as ->. assumption.
 Qed.
 
