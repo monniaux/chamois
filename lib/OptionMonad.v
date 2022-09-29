@@ -29,13 +29,20 @@ Ltac autodestruct :=
 
 Ltac simplify_someHyp :=
   match goal with
-  | H: None = Some _ |- _  => inversion H; clear H; subst
-  | H: Some _ = None |- _  => inversion H; clear H; subst
+  | H: None = Some _ |- _  => inversion H
+  | H: Some _ = None |- _  => inversion H
+  | H: false = true |- _  => inversion H
+  | H: true = false |- _  => inversion H
   | H: ?t = ?t |- _ => clear H
   | H: Some _ = Some _ |- _  => inversion H; clear H; subst
   | H: Some _ <> None |- _ => clear H
   | H: None <> Some _ |- _ => clear H
+  | H: true <> false |- _ => clear H
+  | H: false <> true |- _ => clear H
   | H: _ = Some _ |- _ => (try rewrite !H in * |- *); generalize H; clear H
+  | H: _ = None |- _ => (try rewrite !H in * |- *); generalize H; clear H
+  | H: _ = true |- _ => (try rewrite !H in * |- *); generalize H; clear H
+  | H: _ = false |- _ => (try rewrite !H in * |- *); generalize H; clear H
   end.
 
 Ltac simplify_someHyps := 

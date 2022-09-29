@@ -84,7 +84,7 @@ val reg_pres_scheduler : problem -> solution option
 
 val reg_pres_scheduler_bis : problem -> solution option
   
-(** Schedule the problem using the order of instructions without any reordering *)
+(** Schedule the problem using the order of instructions without any reordering. DOES NOT COMPUTE A CORRECT MAKESPAN, the "times" are logical not cycles. *)
 val greedy_scheduler : problem -> solution option
 
 val recompute_makespan : problem -> solution -> int option

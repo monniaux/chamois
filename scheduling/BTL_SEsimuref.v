@@ -729,9 +729,7 @@ Lemma rst_simu_lroutcome_hard ctx light_check rst1 rst2:
    exists ris2 rfv2,
     get_soutcome ctx rst2 = Some (sout ris2 rfv2) /\ ris_simu ctx ris1 ris2 /\ rfv_simu rfv1 rfv2.
 Proof.
-  induction 1; simpl; intros lc lris1 lrfv1 ROUT; try_simplify_someHyps.
-  - discriminate.
-  - autodestruct. destruct b; simpl; auto.
+  induction 1; simpl; intros lc lris1 lrfv1 ROUT; simplify_option.
 Qed.
 
 Lemma rst_refines_outcome_up light_check ctx rst st:
@@ -742,10 +740,7 @@ Lemma rst_refines_outcome_up light_check ctx rst st:
     get_soutcome ctx st = Some (sout sis sfv) /\ ris_refines ctx ris sis
     /\ (ris_ok ctx ris -> sfv_simu ctx rfv sfv).
 Proof.
-  induction 1; simpl; intros lris lrfv ROUT; try_simplify_someHyps.
-  rewrite RCOND.
-  autodestruct.
-  destruct b; simpl; auto.
+  induction 1; simpl; intros lris lrfv ROUT; simplify_option.
 Qed.
 
 Lemma rst_refines_outcome_okpreserv light_check ctx rst st:
@@ -756,10 +751,7 @@ Lemma rst_refines_outcome_okpreserv light_check ctx rst st:
     get_soutcome ctx rst = Some (sout ris rfv) /\ ris_refines ctx ris sis
     /\ (ris_ok ctx ris -> sfv_simu ctx rfv sfv).
 Proof.
-  induction 1; simpl; intros lris lrfv ROUT; try_simplify_someHyps.
-  rewrite RCOND.
-  autodestruct.
-  destruct b; simpl; auto.
+  induction 1; simpl; intros lris lrfv ROUT; simplify_option.
 Qed.
 
 Local Hint Resolve ris_simu_correct rvf_simu_correct: core.
@@ -885,7 +877,7 @@ Proof.
   - autodestruct; eauto.
     rewrite <- ALIVE_EQ0; congruence.
   - unfold ris_sreg_get. rewrite RINIT.
-    autodestruct. 
+    autodestruct.
 Qed.
 Global Hint Resolve substitution_rule_si_empty: sempty.
 

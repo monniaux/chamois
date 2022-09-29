@@ -82,19 +82,8 @@ type rel_loc =
     rel_loc_ofs : Z.t;
     rel_loc_len : Z.t };;
 
-let between l x r =
-  match (Z.compare l x), (Z.compare x r) with
-  | (Datatypes.Lt | Datatypes.Eq), Datatypes.Lt -> true
-  | _ -> false;;
-
-let between2 l x r =
-  match (Z.compare l x), (Z.compare x r) with
-  | Datatypes.Lt, (Datatypes.Lt | Datatypes.Eq) -> true
-  | _ -> false;;
-
 let overlap al ar bl br =
-  (between al bl ar) ||
-  (between2 al br ar);;
+  Z.compare (Z.max al bl) (Z.min ar br) = Datatypes.Lt
 
 let can_interfere_rel loc1 loc2 =
   if loc1.rel_loc_base = loc2.rel_loc_base
@@ -151,7 +140,7 @@ let can_interfere loc1 loc2 =
    else true);;
     
 
-let build_constraints_and_resources (opweights : opweights) seqa btl ifliftopt
+let build_constraints (opweights : opweights) seqa btl ifliftopt
    (va_start : VA.t) =
   let last_reg_reads : int list PTree.t ref = ref PTree.empty
   and last_reg_write : (int * int) PTree.t ref = ref PTree.empty
@@ -433,7 +422,7 @@ let build_constraints_and_resources (opweights : opweights) seqa btl ifliftopt
         add_input_regs i lr;
         add_output_reg i (opweights.latency_of_call signature ef) rd;
         add_output_mem i default_loc;
-        failwith "build_constraints_and_resources: invalid Bcall"
+        failwith "build_constraints: invalid Bcall"
     | BF (Btailcall (signature, ef, lr), _) ->
         set_branch i;
         (match ef with
@@ -441,28 +430,28 @@ let build_constraints_and_resources (opweights : opweights) seqa btl ifliftopt
         | Datatypes.Coq_inr symbol -> ());
         add_input_mem i default_loc;
         add_input_regs i lr;
-        failwith "build_constraints_and_resources: invalid Btailcall"
+        failwith "build_constraints: invalid Btailcall"
     | BF (Bbuiltin (ef, lr, rd, _), _) ->
         set_branch i;
         add_input_mem i default_loc;
         List.iter (add_builtin_arg i) lr;
         add_builtin_res i rd;
         add_output_mem i default_loc;
-        failwith "build_constraints_and_resources: invalid Bbuiltin"
+        failwith "build_constraints: invalid Bbuiltin"
     | BF (Bjumptable (lr, _), _) ->
         set_branch i;
         add_input_reg i lr;
-        failwith "build_constraints_and_resources: invalid Bjumptable"
+        failwith "build_constraints: invalid Bjumptable"
     | BF (Breturn (Some r), _) ->
         set_branch i;
         add_input_reg i r;
-        failwith "build_constraints_and_resources: invalid Breturn Some"
+        failwith "build_constraints: invalid Breturn Some"
     | BF (Breturn None, _) ->
         set_branch i;
-        failwith "build_constraints_and_resources: invalid Breturn None"
+        failwith "build_constraints: invalid Breturn None"
     | BF (Bgoto _, _) ->
-        failwith "build_constraints_and_resources: invalid Bgoto"
-    | Bseq (_, _) -> failwith "build_constraints_and_resources: Bseq"
+        failwith "build_constraints: invalid Bgoto"
+    | Bseq (_, _) -> failwith "build_constraints: Bseq"
   in
   Array.iteri
     (fun i (inst, other_uses) ->
@@ -539,7 +528,7 @@ let length_of_chunk = function
 let define_problem (opweights : opweights) (live_entry_regs : Regset.t)
       (typing : RTLtyping.regenv) (va_start : VA.t)
       reference_counting seqa btl ifliftopt =
-  let simple_deps = build_constraints_and_resources opweights seqa btl ifliftopt va_start in
+  let simple_deps = build_constraints opweights seqa btl ifliftopt va_start in
   (*debug_flag := true;*)
   print_deps simple_deps seqa;
   (*debug_flag := false;*)
@@ -552,7 +541,32 @@ let define_problem (opweights : opweights) (live_entry_regs : Regset.t)
     instruction_usages =
       Array.map (resources_of_instruction opweights) (Array.map fst seqa);
     latency_constraints = simple_deps;
-  }
+  };;
+
+let add_sequentiality_constraints n constraints0 =
+  let tab = Hashtbl.create (2*n) in
+  List.iter (fun ctr -> Hashtbl.add tab (ctr.instr_from, ctr.instr_to) ())
+            constraints0 ;
+  let constraints = ref constraints0 in
+  for i=0 to n-2
+  do
+    if not (Hashtbl.mem tab (i, i+1))
+    then
+      constraints := { instr_from = i;
+                       instr_to = i+1;
+                       latency = 0 } :: !constraints
+  done;
+  !constraints;;
+
+let define_sequential_problem (opweights : opweights) (live_entry_regs : Regset.t)
+      (typing : RTLtyping.regenv) (va_start : VA.t)
+      reference_counting seqa btl ifliftopt =
+  let usual_problem =  define_problem (opweights : opweights) (live_entry_regs : Regset.t)
+      (typing : RTLtyping.regenv) (va_start : VA.t)
+      reference_counting seqa btl ifliftopt in
+  { usual_problem with latency_constraints =
+                         add_sequentiality_constraints (Array.length seqa)
+      usual_problem.latency_constraints };;
 
 let zigzag_scheduler problem early_ones =
   let nr_instructions = get_nr_instructions problem in
@@ -588,6 +602,27 @@ let prepass_scheduler_by_name name problem seqa =
       zigzag_scheduler problem early_ones
   | _ -> scheduler_by_name name problem
 
+let makespan_of_solution sol = sol.((Array.length sol) - 1);;
+
+let print_solution sol =
+  Array.iteri (fun i time ->
+      Printf.printf "time[%d] = %d\n" i time) sol;;
+
+let solution_to_position solution =
+  let positions = Array.init ((Array.length solution)-1) (fun i -> i) in
+  Array.sort
+    (fun i j ->
+              let si = solution.(i) and sj = solution.(j) in
+              if si < sj then -1 else if si > sj then 1 else i - j)
+    positions;
+  positions;;
+
+let compute_greedy_makespan opweights seqa btl =
+  let seq_problem = define_sequential_problem opweights Regset.empty (fun _ -> AST.coq_Tptr) BTL_ValueAnalysis.va_top None seqa btl Default in
+  match list_scheduler seq_problem with
+  | None -> failwith "compute_makespan fails?!"
+  | Some sol -> makespan_of_solution sol;;
+     
 let schedule_sequence seqa btl (live_regs_entry : Registers.Regset.t)
       (typing : RTLtyping.regenv) (va_start : VA.t)
       reference ifliftopt =
@@ -611,22 +646,27 @@ let schedule_sequence seqa btl (live_regs_entry : Registers.Regset.t)
           Printf.printf "no solution in prepass scheduling\n";
           None
       | Some solution ->
+         let new_positions = solution_to_position solution in
           (*debug_flag := true;*)
           debug "solution:\n";
           Array.iteri (fun i e -> debug "%d: %d\n" i e) solution;
           (*debug_flag := false;*)
-          let positions = Array.init nr_instructions (fun i -> i) in
-          Array.sort
-            (fun i j ->
-              let si = solution.(i) and sj = solution.(j) in
-              if si < sj then -1 else if si > sj then 1 else i - j)
-            positions;
-          Some (positions, solution.(nr_instructions))
+          (if !Clflags.option_fprepass_print_makespan then
+             let seq_makespan = compute_greedy_makespan opweights seqa btl
+             and sched_makespan = compute_greedy_makespan opweights
+                         (Array.map (fun i -> seqa.(i)) new_positions) btl in
+                 Printf.printf "prepass_sched: len=%d seq_makespan=%d sched_makespan=%d sched_ok=%b sched_reduces=%b block=%s\n"
+                   (Array.length seqa) seq_makespan sched_makespan
+                   (sched_makespan <= seq_makespan)
+                   (sched_makespan < seq_makespan)
+              (Marshal.to_bytes seqa [] |> Digest.bytes |> Digest.to_hex)
+          );
+          Some (new_positions, solution.(nr_instructions))
   with Failure s ->
     Printf.printf "failure in prepass scheduling: %s\n" s;
     None
 
-let compute_greedy_makespan seqa btl =
+let dubious_compute_greedy_makespan seqa btl =
   if Array.length seqa > 0 then (
     let opweights = OpWeights.get_opweights () in
     let problem = define_problem opweights Regset.empty (fun _ -> AST.coq_Tptr) BTL_ValueAnalysis.va_top None seqa btl Default in
@@ -642,4 +682,3 @@ let compute_greedy_makespan seqa btl =
         | Some ms -> ms
         | None -> failwith "compute_makespan: recompute_makespan failed")
   | None -> failwith "compute_makespan: greedy scheduler failed") else 0
-
