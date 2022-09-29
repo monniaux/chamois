@@ -2094,29 +2094,42 @@ Proof.
   exists a'. exists b'. rewrite RE. auto.
 Qed.
 
+
 Definition filter_cmp (cmp : comparison)
            (a0 a1 : ival) : ival*ival :=
   match a0, a1 with
   | (Iint i0), (Iint i1) =>
       match cmp with
+      | Cle =>
+          match signed_int_filter_less_equal i0 i1 with
+          | Some(i0', i1') => ((Iint i0'), (Iint i1'))
+          | None => (Ibot, Ibot)
+          end
+      | Cge =>
+          match signed_int_filter_less_equal i1 i0 with
+          | Some(i1', i0') => ((Iint i0'), (Iint i1'))
+          | None => (Ibot, Ibot)
+          end
+      | Clt =>
+          match signed_int_filter_less i0 i1 with
+          | Some(i0', i1') => ((Iint i0'), (Iint i1'))
+          | None => (Ibot, Ibot)
+          end
+      | Cgt =>
+          match signed_int_filter_less i1 i0 with
+          | Some(i1', i0') => ((Iint i0'), (Iint i1'))
+          | None => (Ibot, Ibot)
+          end
       | Ceq =>
           match Int_Modulus_Interval.glb_nb i0 i1 with
           | Some i' => ((Iint i'), (Iint i'))
           | None => (Ibot, Ibot)
           end
-
       | Cne =>
-          match (Int_Modulus_Interval.filter_less i0 i1),
-                (Int_Modulus_Interval.filter_less i1 i0) with
-          | Some(i0', i1'), None => ((Iint i0'), (Iint i1'))
-          | None, Some(i1', i0') => ((Iint i0'), (Iint i1'))
-          | Some(i0', i1'), Some(i1'', i0'') =>
-              ((Iint (Int_Modulus_Interval.lub i0' i0'')),
-               (Iint (Int_Modulus_Interval.lub i1' i1'')))
-          | None, None => (Ibot, Ibot)
+          match Int_Modulus_Interval.filter_not_equal i1 i0 with
+          | Some(i1', i0') => ((Iint i0'), (Iint i1'))
+          | None => (Ibot, Ibot)
           end
-
-      | _ => (a0, a1)
       end
   | _, _ => (a0, a1)
   end.
@@ -2132,34 +2145,34 @@ Proof.
   intros. inv MATCH0; inv MATCH1; cbn in *; try discriminate.
   all: try (split; constructor; auto; fail).
   destruct cmp; inv CMP.
-  all: try (split; constructor; assumption).
-
   - rewrite (Int.same_if_eq _ _ H2) in *.
     destruct (Int_Modulus_Interval.zmatch_glb_nb _ _ _ H H0)
       as (c & RE & MATCH).
     rewrite RE. split; constructor; assumption.
-    
   - unfold Int.eq in H2. destruct zeq as [EQ | NEQ]. discriminate.
-    assert ((Int.unsigned i) < (Int.unsigned i0) \/
-            (Int.unsigned i0) < (Int.unsigned i)) as CMP by lia.
-    destruct CMP as [CMP | CMP].
-    + destruct (Int_Modulus_Interval.zmatch_filter_less _ _ _ _ H H0 CMP)
-        as (i0' & i1' & RE & MATCH0' & MATCH1').
-      rewrite RE.
-      destruct (Int_Modulus_Interval.filter_less itv0 itv).
-      * destruct p.
-        split; constructor;
-          apply Int_Modulus_Interval.zmatch_lub_left; assumption.
-      * split; constructor; assumption.
-    + destruct (Int_Modulus_Interval.zmatch_filter_less _ _ _ _ H0 H CMP)
-        as (i0' & i1' & RE & MATCH0' & MATCH1').
-      rewrite RE.
-      destruct (Int_Modulus_Interval.filter_less itv itv0).
-      * destruct p.
-        split; constructor;
-          apply Int_Modulus_Interval.zmatch_lub_right; assumption.
-
-      * split; constructor; assumption.
+    assert (Int.unsigned i0 <> Int.unsigned i) as NEQ' by lia.
+    destruct (Int_Modulus_Interval.zmatch_filter_not_equal _ _ _ _ H0 H NEQ')
+      as (i0' & i1' & RE & MATCH0' & MATCH1').
+    rewrite RE.
+    split; constructor; assumption.
+  - destruct (zmatch_signed_int_filter_less _ _ _ _ H H0 H2)
+      as (i0' & i1' & RE & MATCH0' & MATCH1').
+    rewrite RE.
+    split; constructor; assumption.
+  - assert (CMP : Int.lt i0 i = false).
+    { destruct (Int.lt i0 i); cbn in *; congruence. }
+    destruct (zmatch_signed_int_filter_less_equal _ _ _ _ H H0 CMP)
+      as (i0' & i1' & RE & MATCH0' & MATCH1').
+    rewrite RE. split; constructor; assumption.
+  - destruct (zmatch_signed_int_filter_less _ _ _ _ H0 H H2)
+      as (i0' & i1' & RE & MATCH0' & MATCH1').
+    rewrite RE.
+    split; constructor; assumption.
+  - assert (CMP : Int.lt i i0 = false).
+    { destruct (Int.lt i i0); cbn in *; congruence. }
+    destruct (zmatch_signed_int_filter_less_equal _ _ _ _ H0 H CMP)
+      as (i0' & i1' & RE & MATCH0' & MATCH1').
+    rewrite RE. split; constructor; assumption.
 Qed.
 
 Definition filter_cmpl (cmp : comparison)
