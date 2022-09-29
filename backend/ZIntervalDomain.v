@@ -2095,6 +2095,18 @@ Proof.
 Qed.
 
 
+Lemma negb_true_then_false:
+  forall b, negb b = true -> b = false.
+Proof.
+  destruct b; cbn; congruence.
+Qed.
+
+Lemma negb_false_then_true:
+  forall b, negb b = false -> b = true.
+Proof.
+  destruct b; cbn; congruence.
+Qed.
+
 Definition filter_cmp (cmp : comparison)
            (a0 a1 : ival) : ival*ival :=
   match a0, a1 with
@@ -2209,10 +2221,7 @@ Definition cmp_bool (cmp : comparison)
   | _, _ => Btop
   end.
 
-Definition int_of_signed x :=
-  if zlt x Int.half_modulus then x else x - Int.modulus.
-
-Lemma filter_to_eval_sound :
+Lemma int_filter_to_eval_sound :
  forall (pred : Z.t -> Z.t -> bool)
          (filter : Int_Modulus_Interval.t ->
                    Int_Modulus_Interval.t ->
@@ -2253,18 +2262,6 @@ Proof.
     destruct filter; constructor.
 Qed.
 
-Lemma negb_true_then_false:
-  forall b, negb b = true -> b = false.
-Proof.
-  destruct b; cbn; congruence.
-Qed.
-
-Lemma negb_false_then_true:
-  forall b, negb b = false -> b = true.
-Proof.
-  destruct b; cbn; congruence.
-Qed.
-
 Lemma cmp_bool_sound:
   forall c v w x y, vmatch v x -> vmatch w y ->
     cmatch (Val.cmp_bool c v w) (cmp_bool c x y).
@@ -2284,7 +2281,7 @@ Proof.
       destruct zeq; cbn in CMP; congruence.
     + intros. apply Int_Modulus_Interval.zmatch_filter_equal; auto.
       destruct zeq; cbn in CMP; congruence.
- - apply (filter_to_eval_sound
+ - apply (int_filter_to_eval_sound
      (fun x y => zlt
            (if zlt x Int.half_modulus
             then x
@@ -2295,7 +2292,7 @@ Proof.
     + intros. apply zmatch_signed_int_filter_less; auto.
     + intros. apply zmatch_signed_int_filter_greater_equal; auto.
       
- - apply (filter_to_eval_sound
+ - apply (int_filter_to_eval_sound
      (fun y x => negb (zlt
            (if zlt x Int.half_modulus
             then x
@@ -2309,7 +2306,7 @@ Proof.
    + intros. apply zmatch_signed_int_filter_greater; auto.
      apply negb_false_then_true. exact H3.
      
- - apply (filter_to_eval_sound
+ - apply (int_filter_to_eval_sound
      (fun y x => zlt
            (if zlt x Int.half_modulus
             then x
@@ -2320,7 +2317,7 @@ Proof.
    + intros. apply zmatch_signed_int_filter_greater; auto.
    + intros. apply zmatch_signed_int_filter_less_equal; auto.
      
- - apply (filter_to_eval_sound
+ - apply (int_filter_to_eval_sound
      (fun x y => negb (zlt
            (if zlt x Int.half_modulus
             then x
