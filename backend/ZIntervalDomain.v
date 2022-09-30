@@ -2957,16 +2957,18 @@ Program Definition shl v1 v2 :=
   | (Iint i1), (Iint i2) =>
       if zlt i2.(Int_Modulus_Interval.mod_itv).(Interval.itv_hi) Int.zwordsize
       then Iint (Int_Modulus_Interval.force (Interval.mkinterval
-             (i1.(Int_Modulus_Interval.mod_itv).(Interval.itv_lo)
-                * 2^(i2.(Int_Modulus_Interval.mod_itv).(Interval.itv_lo)))
-             (i1.(Int_Modulus_Interval.mod_itv).(Interval.itv_hi)
-                * 2^(i2.(Int_Modulus_Interval.mod_itv).(Interval.itv_hi))) _))
+             (Z.shiftl i1.(Int_Modulus_Interval.mod_itv).(Interval.itv_lo)
+                       i2.(Int_Modulus_Interval.mod_itv).(Interval.itv_lo))
+             (Z.shiftl i1.(Int_Modulus_Interval.mod_itv).(Interval.itv_hi)
+                       i2.(Int_Modulus_Interval.mod_itv).(Interval.itv_hi)) _))
       else Itop
   | _, _ => Itop
   end.
 Next Obligation.
   destruct i1, i2, mod_itv, mod_itv0. cbn in *.
   apply Zle_imp_le_bool.
+  rewrite Z.shiftl_mul_pow2 by lia.
+  rewrite Z.shiftl_mul_pow2 by lia.
   apply Z.mul_le_mono_nonneg. lia. lia. nia.
   apply Zpow_facts.Zpower_le_monotone. lia. lia.
 Qed.
@@ -2986,11 +2988,63 @@ Proof.
   destruct zlt; constructor.
   unfold Int.shl. rewrite Int.unsigned_repr_eq.
   apply Int_Modulus_Interval.zmatch_force.
-  constructor; cbn; rewrite Z.shiftl_mul_pow2; try lia.
+  constructor; cbn;
+  repeat (rewrite Z.shiftl_mul_pow2 by lia).
   - apply Z.mul_le_mono_nonneg. lia. lia. nia.
     apply Zpow_facts.Zpower_le_monotone. lia. lia.
   - apply Z.mul_le_mono_nonneg. lia. lia. nia.
     apply Zpow_facts.Zpower_le_monotone. lia. lia.
+Qed.
+
+Program Definition shru v1 v2 :=
+  match v1, v2 with
+  | (Iint i1), (Iint i2) =>
+      if zlt i2.(Int_Modulus_Interval.mod_itv).(Interval.itv_hi) Int.zwordsize
+      then Iint (Int_Modulus_Interval.force (Interval.mkinterval
+             (Z.shiftr i1.(Int_Modulus_Interval.mod_itv).(Interval.itv_lo)
+                       i2.(Int_Modulus_Interval.mod_itv).(Interval.itv_hi))
+             (Z.shiftr i1.(Int_Modulus_Interval.mod_itv).(Interval.itv_hi)
+                       i2.(Int_Modulus_Interval.mod_itv).(Interval.itv_lo)) _))
+      else Itop
+  | _, _ => Itop
+  end.
+Next Obligation.
+  destruct i1, i2, mod_itv, mod_itv0. cbn in *.
+  apply Zle_imp_le_bool.
+  repeat (rewrite Z.shiftr_div_pow2 by lia).
+  apply Z.le_trans with (m := itv_hi / 2 ^ itv_hi0).
+  { apply Z.div_le_mono. nia. lia. }
+  apply Z.div_le_compat_l. lia.
+  split. nia.
+  apply Zpow_facts.Zpower_le_monotone; lia.
+Qed.
+
+Lemma shru_sound:
+  forall v w x y
+         (MATCHx : vmatch v x) (MATCHy : vmatch w y),
+    vmatch (Val.shru v w) (shru x y).
+Proof.
+  intros. inv MATCHx; cbn; try constructor.
+  inv MATCHy; cbn; try constructor.
+  destruct itv, itv0, mod_itv, mod_itv0; cbn in *.
+  inv H; inv H0; cbn in *. unfold Int.ltu.
+  change (Int.unsigned Int.iwordsize) with 32.
+  destruct zlt; cycle 1.
+  { destruct zlt. lia. constructor. }
+  destruct zlt; constructor.
+  unfold Int.shru. rewrite Int.unsigned_repr_eq.
+  apply Int_Modulus_Interval.zmatch_force.
+  constructor; cbn; repeat (rewrite Z.shiftr_div_pow2 by lia).
+  - apply Z.le_trans with (m := Int.unsigned i / 2 ^ itv_hi0).
+    + apply Z.div_le_mono. nia. lia.
+    + apply Z.div_le_compat_l. lia.
+      split. nia.
+      apply Zpow_facts.Zpower_le_monotone; lia.
+  - apply Z.le_trans with (m := itv_hi / 2 ^ Int.unsigned i0).
+    + apply Z.div_le_mono. nia. lia.
+    + apply Z.div_le_compat_l. lia.
+      split. nia.
+      apply Zpow_facts.Zpower_le_monotone; lia.
 Qed.
 
 Program Definition shll v1 v2 :=
@@ -3032,6 +3086,57 @@ Proof.
     apply Zpow_facts.Zpower_le_monotone. lia. lia.
   - apply Z.mul_le_mono_nonneg. lia. lia. nia.
     apply Zpow_facts.Zpower_le_monotone. lia. lia.
+Qed.
+
+Program Definition shrlu v1 v2 :=
+  match v1, v2 with
+  | (Ilong i1), (Iint i2) =>
+      if zlt i2.(Int_Modulus_Interval.mod_itv).(Interval.itv_hi) Int.zwordsize
+      then Ilong (Int64_Modulus_Interval.force (Interval.mkinterval
+             (Z.shiftr i1.(Int64_Modulus_Interval.mod_itv).(Interval.itv_lo)
+                       i2.(Int_Modulus_Interval.mod_itv).(Interval.itv_hi))
+             (Z.shiftr i1.(Int64_Modulus_Interval.mod_itv).(Interval.itv_hi)
+                       i2.(Int_Modulus_Interval.mod_itv).(Interval.itv_lo)) _))
+      else Itop
+  | _, _ => Itop
+  end.
+Next Obligation.
+  destruct i1, i2, mod_itv, mod_itv0. cbn in *.
+  apply Zle_imp_le_bool.
+  repeat (rewrite Z.shiftr_div_pow2 by lia).
+  apply Z.le_trans with (m := itv_hi / 2 ^ itv_hi0).
+  { apply Z.div_le_mono. nia. lia. }
+  apply Z.div_le_compat_l. lia.
+  split. nia.
+  apply Zpow_facts.Zpower_le_monotone; lia.
+Qed.
+
+Lemma shrlu_sound:
+  forall v w x y
+         (MATCHx : vmatch v x) (MATCHy : vmatch w y),
+    vmatch (Val.shrlu v w) (shrlu x y).
+Proof.
+  intros. inv MATCHx; cbn; try constructor.
+  inv MATCHy; cbn; try constructor.
+  destruct itv, itv0, mod_itv, mod_itv0; cbn in *.
+  inv H; inv H0; cbn in *. unfold Int.ltu.
+  change (Int.unsigned Int64.iwordsize') with 64.
+  destruct zlt; cycle 1.
+  { destruct zlt. lia. constructor. }
+  destruct zlt; constructor.
+  unfold Int64.shru, Int64.shru'. rewrite Int64.unsigned_repr_eq.
+  apply Int64_Modulus_Interval.zmatch_force.
+  constructor; cbn; repeat (rewrite Z.shiftr_div_pow2 by lia).
+  - apply Z.le_trans with (m := Int64.unsigned l / 2 ^ itv_hi0).
+    + apply Z.div_le_mono. nia. lia.
+    + apply Z.div_le_compat_l. lia.
+      split. nia.
+      apply Zpow_facts.Zpower_le_monotone; lia.
+  - apply Z.le_trans with (m := itv_hi / 2 ^ Int.unsigned i).
+    + apply Z.div_le_mono. nia. lia.
+    + apply Z.div_le_compat_l. lia.
+      split. nia.
+      apply Zpow_facts.Zpower_le_monotone; lia.
 Qed.
 
 Module AE := LPMap(AVal).
