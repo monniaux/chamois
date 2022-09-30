@@ -30,7 +30,19 @@ Proof.
   intros. unfold eval_shiftl, eval_static_shiftl; destruct s; auto with ival.
 Qed.
 
-Hint Resolve eval_static_shift_sound eval_static_shiftl_sound : ival.
+Definition eval_static_extend (x: extension) (v: ival) (n: amount64) : ival :=
+  shll (match x with
+        | Xsgn32 => Itop (* TODO *)
+        | Xuns32 => longofintu v end) (intconst n).
+
+Lemma eval_static_extend_sound: forall v av x n,
+  vmatch v av -> vmatch (eval_extend x v n) (eval_static_extend x av n).
+Proof.
+  intros. unfold eval_extend, eval_static_extend; destruct x;
+  auto with ival.
+Qed.
+
+Hint Resolve eval_static_shift_sound eval_static_shiftl_sound eval_static_extend_sound : ival.
 
 Definition filter_static_condition (cond: condition) (vl: list ival): list ival :=
   match cond, vl with
@@ -132,19 +144,19 @@ Definition eval_static_operation (op: operation) (vl: list ival): ival :=
   | Osextshr a s, v1::nil => Itop
 
   | Oshiftl s a, v1::nil => eval_static_shiftl s v1 a
-  | Oextend x a, v1::nil => Itop (* TODO *)
+  | Oextend x a, v1::nil => eval_static_extend x v1 a
   | Omakelong, v1::v2::nil => Itop (* TODO *)
-  | Olowlong, v1::nil => Itop
+  | Olowlong, v1::nil => loword v1
   | Ohighlong, v1::nil => Itop
   | Oaddl, v1::v2::nil => addl v1 v2
   | Oaddlshift s a, v1::v2::nil => addl v1 (eval_static_shiftl s v2 a)
-  | Oaddlext x a, v1::v2::nil => Itop (* TODO *)
+  | Oaddlext x a, v1::v2::nil => addl v1 (eval_static_extend x v2 a)
   | Oaddlimm n, v1::nil => addl v1 (longconst n)
   | Onegl, v1::nil => negl v1
   | Oneglshift s a, v1::nil => negl (eval_static_shiftl s v1 a)
   | Osubl, v1::v2::nil => subl v1 v2
   | Osublshift s a, v1::v2::nil => subl v1 (eval_static_shiftl s v2 a)
-  | Osublext x a, v1::v2::nil => Itop (* TODO *)
+  | Osublext x a, v1::v2::nil => subl v1 (eval_static_extend x v2 a)
   | Omull, v1::v2::nil => mull v1 v2
   | Omulladd, v1::v2::v3::nil => addl v1 (mull v2 v3)
   | Omullsub, v1::v2::v3::nil => subl v1 (mull v2 v3)
