@@ -1,7 +1,37 @@
 Require Import Coqlib Compopts.
 Require Import AST Integers Floats Values Memory Globalenvs.
 Require Import Op RTL ZIntervalDomain.
-                                   
+
+Definition eval_static_shift (s: shift) (v: ival) (n: amount32) : ival :=
+  match s with
+  | Slsl => shl v (intconst n)
+  | Slsr => shru v (intconst n)
+  | Sasr => Itop (* shr v (intconst n) *)
+  | Sror => Itop (* ror v (intconst n) *)
+  end.
+
+Lemma eval_static_shift_sound: forall v av s n,
+  vmatch v av -> vmatch (eval_shift s v n) (eval_static_shift s av n).
+Proof.
+  intros. unfold eval_shift, eval_static_shift; destruct s; auto with ival.
+Qed.
+
+Definition eval_static_shiftl (s: shift) (v: ival) (n: amount64) : ival :=
+  match s with
+  | Slsl => shll v (intconst n)
+  | Slsr => shrlu v (intconst n)
+  | Sasr => Itop (* shrl v (intconst n) *)
+  | Sror => Itop (* rorl v (intconst n) *)
+  end.
+
+Lemma eval_static_shiftl_sound: forall v av s n,
+  vmatch v av -> vmatch (eval_shiftl s v n) (eval_static_shiftl s av n).
+Proof.
+  intros. unfold eval_shiftl, eval_static_shiftl; destruct s; auto with ival.
+Qed.
+
+Hint Resolve eval_static_shift_sound eval_static_shiftl_sound : ival.
+
 Definition filter_static_condition (cond: condition) (vl: list ival): list ival :=
   match cond, vl with
   | (Ccomp cmp), v1 :: v2 :: nil =>
@@ -60,14 +90,14 @@ Definition eval_static_operation (op: operation) (vl: list ival): ival :=
   | Oaddrsymbol id ofs, nil => Itop
   | Oaddrstack ofs, nil => Itop
 
-  | Oshift s a, v1::nil => Itop  
+  | Oshift s a, v1::nil => eval_static_shift s v1 a
   | Oadd, v1::v2::nil => add v1 v2
-  | Oaddshift s a, v1::v2::nil => Itop (* TODO *)
+  | Oaddshift s a, v1::v2::nil => add v1 (eval_static_shift s v2 a)
   | Oaddimm n, v1::nil => add v1 (intconst n)
   | Oneg, v1::nil => neg v1
-  | Onegshift s a, v1::nil => Itop (* TODO *)
+  | Onegshift s a, v1::nil => neg (eval_static_shift s v1 a)
   | Osub, v1::v2::nil => sub v1 v2
-  | Osubshift s a, v1::v2::nil => Itop (* TODO *)
+  | Osubshift s a, v1::v2::nil =>  sub v1 (eval_static_shift s v2 a)
   | Omul, v1::v2::nil => mul v1 v2
   | Omuladd, v1::v2::v3::nil => add v1 (mul v2 v3)
   | Omulsub, v1::v2::v3::nil => sub v1 (mul v2 v3)
@@ -101,19 +131,19 @@ Definition eval_static_operation (op: operation) (vl: list ival): ival :=
   | Ozextshr a s, v1::nil => Itop
   | Osextshr a s, v1::nil => Itop
 
-  | Oshiftl s a, v1::nil => Itop
+  | Oshiftl s a, v1::nil => eval_static_shiftl s v1 a
   | Oextend x a, v1::nil => Itop (* TODO *)
   | Omakelong, v1::v2::nil => Itop (* TODO *)
   | Olowlong, v1::nil => Itop
   | Ohighlong, v1::nil => Itop
   | Oaddl, v1::v2::nil => addl v1 v2
-  | Oaddlshift s a, v1::v2::nil => Itop (* TODO *)
+  | Oaddlshift s a, v1::v2::nil => addl v1 (eval_static_shiftl s v2 a)
   | Oaddlext x a, v1::v2::nil => Itop (* TODO *)
   | Oaddlimm n, v1::nil => addl v1 (longconst n)
   | Onegl, v1::nil => negl v1
-  | Oneglshift s a, v1::nil => Itop (* TODO *)
+  | Oneglshift s a, v1::nil => negl (eval_static_shiftl s v1 a)
   | Osubl, v1::v2::nil => subl v1 v2
-  | Osublshift s a, v1::v2::nil => Itop (* TODO *)
+  | Osublshift s a, v1::v2::nil => subl v1 (eval_static_shiftl s v2 a)
   | Osublext x a, v1::v2::nil => Itop (* TODO *)
   | Omull, v1::v2::nil => mull v1 v2
   | Omulladd, v1::v2::v3::nil => addl v1 (mull v2 v3)
