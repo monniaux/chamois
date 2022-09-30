@@ -267,8 +267,16 @@ Lemma rst_simu_check_correct rst1: forall ctx light_check rst2,
   (if light_check then rst_ok_in ctx rst2 rst1 else True) ->
   rst_simu ctx light_check rst1 rst2.
 Proof.
-  induction rst1; destruct rst2, light_check; wlp_simplify;
-  inv H1; constructor; eauto.
+  induction rst1; destruct rst2, light_check; wlp_simplify; constructor; eauto.
+  - apply H.
+    intros OK. ecase H1 as (? & ? & ?).
+    * reflexivity.
+    * exact OK.
+    * injection H2 as ?; subst; assumption.
+  - intros CD. apply H; revert H1; unfold rst_ok_in; simpl.
+    rewrite CD. tauto.
+  - intros CD. apply H0; revert H1; unfold rst_ok_in; simpl.
+    rewrite CD. tauto.
 Qed.
 Global Opaque rst_simu_check.
 
@@ -338,7 +346,7 @@ Proof.
   eapply sis_target_refines  in H_hst_HI as (REF_T & RINIT_T & OK_T); eauto.
   exploit sis_source_refines; eauto. intros REF_SRC.
   
-  assert (RST1E: rst_refines true (bcctx1 ctx) hst1_E ssE)
+  assert (RST1E: rst_refines (bcctx1 ctx) hst1_E ssE)
       by (eapply hrexec_correct1; eauto; wlp_simplify).
   eapply tr_hstate_correct with (ctx2:=bcctx1 ctx) in H_hst1_EH as [ss1EH THC_EH];
     eauto. 2:apply ctx_switch_prop_refl.

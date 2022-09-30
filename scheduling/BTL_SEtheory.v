@@ -1507,6 +1507,9 @@ Record poutcome (istate : Type) := sout {
    _sfv: sfval;
 }.
 Arguments sout {_}.
+Arguments _sis [_].
+Arguments _sfv [_].
+
 
 Definition soutcome := poutcome sistate.
 
@@ -2700,6 +2703,14 @@ Definition si_sfv (ctx: iblock_common_context) sis (gm: node -> csasv) sfv: opti
   | Sjumptable sv lpc => union_si ctx sis (List.map gm lpc)
   end.
 
+Lemma si_sfv_morph ctx sis gm sfv0 sfv1:
+  sfv_simu ctx sfv0 sfv1 ->
+  si_sfv ctx sis gm sfv0 = si_sfv ctx sis gm sfv1.
+Proof.
+  inversion 1; reflexivity.
+Qed.
+
+
 (** Applying the invariant on a symbolic state *)
 Fixpoint tr_sstate (ctx: iblock_common_context) (gm: node -> csasv) ss: sstate :=
   match ss with
@@ -2712,6 +2723,18 @@ Fixpoint tr_sstate (ctx: iblock_common_context) (gm: node -> csasv) ss: sstate :
       Scond cond args ifso' ifnot'
   | Sabort => Sabort
   end. 
+
+Lemma get_soutcome_tr_sstate ctx gm ss sis sfv:
+  get_soutcome ctx ss = Some (sout sis sfv) ->
+  get_soutcome ctx (tr_sstate ctx gm ss)
+    = option_map (fun si => sout (tr_sis sis si false) sfv) (si_sfv ctx sis gm sfv).
+Proof.
+  intros OUT; induction ss; simpl in *.
+  - injection OUT as ? ?; subst; autodestruct.
+  - revert OUT; case eval_scondition as [[]|]; auto; discriminate 1.
+  - discriminate OUT.
+Qed.
+
 
 (** * High-Level specification of the symbolic simulation test as predicate [match_sexec_si] *)
 

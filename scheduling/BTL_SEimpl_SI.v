@@ -481,21 +481,6 @@ Proof.
 Qed.
 
 
-(** ** Verifying that the input state has [ris_input_init] set to [true] *)
-
-Definition chk_input_init hrs: ?? unit :=
-  if ris_input_init hrs then RET tt else FAILWITH "chk_input_init: input_init is false".
-
-Definition chk_si_mode hrs: ?? unit :=
-  if si_mode hrs then RET tt else FAILWITH "chk_si_mode: si_mode is false".
-
-Lemma chk_si_mode_correct hrs:
-  WHEN chk_si_mode hrs ~> _ THEN
-  si_mode hrs = true.
-Proof. wlp_simplify. Qed.
-Global Opaque chk_si_mode.
-Hint Resolve chk_si_mode_correct: wlp.
-
 (** ** Combining trees of invariant (union) for jumptables *)
 
 Definition most_defined_sv_imp (sv1 sv2: sval): ?? sval :=
@@ -652,7 +637,7 @@ Qed.
 Global Opaque tr_ris_union.
 
 (** ** Updating an hashed refined state by applying the invariant
-       NOTE that unlike in theory, here we use the same function for
+       NOTE that unlike in theory ([si_sfv]), here we use the same function for
        every final value.
 *)
 
@@ -703,26 +688,27 @@ Qed.
 Global Opaque tr_hrs_rec.
 
 
+(** ** Verifying that the input state has [ris_input_init] set to [true] *)
+
+Definition chk_input_init hrs: ?? unit :=
+  if ris_input_init hrs then RET tt else FAILWITH "chk_input_init: input_init is false".
+
 Definition tr_hrs (hrs: ristate) (lcsi: list csasv): ?? ristate :=
   DO _ <~ chk_input_init hrs;;
-  DO _ <~ chk_si_mode hrs;;
-  DO hrs' <~ tr_hrs_rec hrs lcsi;;
-  RET hrs'.
+  tr_hrs_rec (ris_si_mode_true hrs) lcsi.
 
-
-Definition ctx_switch_prop ctx1 ctx2 :=
-  exists ctx, (ctx1 = bcctx1 ctx) /\ (ctx2 = bcctx2 ctx).
-
-Lemma ctx_switch_prop_refl ctx:
-  ctx_switch_prop ctx ctx.
+Lemma tr_hrs_spec lcsi ctx hrs sis
+  (RR: ris_refines_ok ctx hrs sis):
+  WHEN tr_hrs hrs lcsi ~> hrs' THEN
+  exists si,
+    union_si ctx sis lcsi = Some si /\
+    ris_refines_ok ctx hrs' (tr_sis sis si false).
 Proof.
-  destruct ctx.
-  unshelve eexists;cycle 1. 2:econstructor.
-  unfold bcctx1, bcctx2; simpl; split; reflexivity.
-  reflexivity.
+  unfold tr_hrs; wlp_simplify.
+  eapply tr_hrs_rec_spec in Hexta as (si & U & RR1 & _); eauto.
+  apply <- ris_refines_ok_preserv_sim; exact RR.
 Qed.
-
-Ltac destruct_ctx_sw hctx := destruct hctx as [ctx [HCTX1 HCTX2]]; subst; auto.
+Global Opaque tr_hrs.
 
 
 (** ** Applying invariant for a hashed refined state *)
@@ -749,66 +735,29 @@ Definition tr_sfv hrs (gm_select: node -> csasv) sfv: ?? ristate :=
   | Sjumptable sv lpc => tr_hrs hrs (List.map (fun pc => gm_select pc) lpc)
   end.
 
-(** Grouping together properties about the consistency
-    of invariants application on a symbolic general state. *)
-Record tr_hst_coherent ctx1 ctx2 input_init (trss ss: sstate) (rst0 rst: rstate) sfv := {
-  TRSS: trss = ss;
-  TRSS_OK: trss_ok ctx1 ss;
-  REF: rst_refines input_init ctx2 rst ss;
-  SYMB: exists sis, symb_exec_ok ctx2 ss sis sfv;
-  OKIN: rst_ok_in ctx1 rst0 rst }.
-
-Lemma tr_sfv_correct_aux ctx1 ctx2 sis hrs0 hrs si sfv1 sfv2
-  (RR1 : ris_refines_ok ctx2 hrs0 sis)
-  (RR2 : ris_refines_ok ctx2 hrs (tr_sis sis si false))
-  (RFV : sfv_simu ctx1 sfv1 sfv2)
-  (RINIT : ris_input_init hrs = false)
-  (HCTX: ctx_switch_prop ctx1 ctx2)
-  :exists ss : sstate,
-    tr_hst_coherent ctx1 ctx2 false
-      (Sfinal (tr_sis sis si false) sfv2) ss
-      (Sfinal hrs0 sfv1) (Sfinal hrs sfv1) sfv2.
+Lemma tr_sfv_spec ctx hrs sis gm sfv
+  (RR: ris_refines_ok ctx hrs sis):
+  WHEN tr_sfv hrs gm sfv ~> hrs' THEN
+  exists si,
+    si_sfv ctx sis gm sfv = Some si /\
+    ris_refines_ok ctx hrs' (tr_sis sis si false).
 Proof.
-  destruct_ctx_sw HCTX.
-  eexists; repeat split.
-  - do 3 econstructor; simpl; auto. apply sis_ok_preserved; apply RR2.
-  - constructor; auto.
-    apply sfv_simu_preserved. auto.
-  - do 2 econstructor; simpl; auto. apply RR2.
-  - constructor; intro. apply ris_ok_preserved; apply RR1.
-Qed.
-Hint Resolve tr_sfv_correct_aux: core.
-
-Lemma tr_sfv_correct ctx1 ctx2 gm_select ss1E hrs1_E rfv sis1 sfv1
-  (SOUT : get_soutcome ctx1 ss1E = Some {| _sis := sis1; _sfv := sfv1 |})
-  (SOK : sis_ok ctx1 sis1)
-  (REF1E : rst_refines true ctx1 (Sfinal (ris_si_mode_true hrs1_E) rfv) ss1E)
-  (HCTX: ctx_switch_prop ctx1 ctx2)
-  :WHEN tr_sfv (ris_si_mode_true hrs1_E) gm_select rfv ~> hrs1_EI THEN
-  exists ss1EI : sstate,
-    tr_hst_coherent ctx1 ctx2 false
-      (tr_sstate ctx2 (fun pc => gm_select pc) ss1E) ss1EI
-      (Sfinal hrs1_E rfv) (Sfinal hrs1_EI rfv) sfv1.
-Proof.
-  inversion HCTX as [ctx []]; subst.
-  inv REF1E; simpl in *; inv SOUT.
-  apply (ok_ref_si SOK) in RIS.
-  unfold tr_sfv; destruct rfv; wlp_ssimplify ltac:(intuition eauto with wlp);
-  inversion RFV; subst; simpl; repeat autodestruct;
-  intros; apply ris_refines_ok_preserved in RIS;
-  eapply tr_hrs_rec_spec in Hexta0 as (si & U & RR2 & INI2); eauto;
-  apply -> ris_refines_ok_preserv_sim in RIS;
-  try (apply union_si_single in U;
-       eapply ris_refines_ok_morph in RR2; [|apply tr_sis_morph; exact U]);
-  try_simplify_someHyps.
+  unfold tr_sfv, si_sfv; repeat autodestruct;
+  intros; try solve [wlp_simplify];
+  intros hrs' TR;
+  eapply tr_hrs_spec in TR as (si & U & RR'); eauto;
+  eexists; (split; [reflexivity|]);
+  apply union_si_single in U;
+  (eapply ris_refines_ok_morph; [|exact RR']);
+  apply tr_sis_morph; assumption.
 Qed.
 Global Opaque tr_sfv.
-Hint Resolve tr_sfv_correct: wlp.
+
 
 Fixpoint tr_hstate (gm_select: node -> csasv) hst: ?? rstate :=
   match hst with
   | Sfinal hrs sfv =>
-      DO hrs' <~ tr_sfv (ris_si_mode_true hrs) gm_select sfv;;
+      DO hrs' <~ tr_sfv hrs gm_select sfv;;
       RET (Sfinal hrs' sfv)
   | Scond cond args ifso ifnot =>
       DO ifso'  <~ tr_hstate gm_select ifso;;
@@ -817,35 +766,92 @@ Fixpoint tr_hstate (gm_select: node -> csasv) hst: ?? rstate :=
   | Sabort => RET Sabort
   end.
 
-Theorem tr_hstate_correct hst1_E ctx1 ctx2: forall gm_select ss1E sis1 sfv1
-  (SOUT: get_soutcome ctx1 ss1E = Some {| _sis := sis1; _sfv := sfv1 |})
-  (SOK : sis_ok ctx1 sis1)
-  (REF1E: rst_refines true ctx1 hst1_E ss1E)
-  (HCTX: ctx_switch_prop ctx1 ctx2),
-  WHEN tr_hstate gm_select hst1_E ~> hst1_EI THEN
-  exists ss1EI,
-    tr_hst_coherent ctx1 ctx2 false
-      (tr_sstate ctx2 (fun pc => gm_select pc) ss1E) ss1EI hst1_E hst1_EI sfv1.
+Lemma tr_hstate_spec rs ss ctx gm
+  (RR: rst_refines_ok ctx rs ss):
+  WHEN tr_hstate gm rs ~> rs' THEN
+  rst_refines_ok ctx rs' (tr_sstate ctx gm ss).
 Proof.
-  unfold tr_hstate; induction hst1_E; wlp_simplify.
-  - eapply tr_sfv_correct in Hexta; eauto.
-    inv REF1E. constructor; auto.
-    + apply ris_refines_preserv_sim; auto.
-  - inversion REF1E; subst; inv SOUT.
-    generalize H0; clear H0; repeat autodestruct; intros; subst;
-    [ exploit IHhst1_E1; eauto | exploit IHhst1_E2; eauto ]; intros (ss1EI & THC);
-    inv THC; destruct SYMB0 as (sis1' & SYMB); simpl in *.
-    all:
-      eexists; repeat split; simpl; eauto;
-      unfold trss_ok, symb_exec_ok in *; simpl.
-    3,7: exists sis1'.
-    1,3,4,6: destruct_ctx_sw HCTX; simplify_ctx; rewrite EQ0; eauto.
-    2,4: eapply Okincond; eauto; rewrite RCOND; congruence.
-    all:
-      destruct_ctx_sw HCTX; econstructor; simplify_ctx; auto;
-      try rewrite RCOND, EQ0; auto; try congruence.
-  - inv REF1E; try_simplify_someHyps; congruence.
+  revert ss RR; unfold rst_refines_ok.
+  induction rs as [ris0 rfv0| |]; intros ss; simpl; inversion 1; wlp_seq.
+  - intros hrs' TR. destruct st.
+    eapply tr_sfv_spec in TR as (si & SI & RR1); eauto; simpl in *.
+    erewrite get_soutcome_tr_sstate; eauto.
+    erewrite <- si_sfv_morph, SI; eauto.
+    simpl; constructor; simpl in *; auto.
+  - intros ifso' TR0 ifnot' TR1; simpl.
+    revert RR; case eval_scondition as [[]|].
+    + intro; apply IHrs1; eauto.
+    + intro; apply IHrs2; eauto.
+    + inversion 1.
 Qed.
 Global Opaque tr_hstate.
+
+(** Grouping together properties about the consistency
+    of invariants application on a symbolic general state. *)
+Record tr_hst_coherent ctx1 ctx2 (trss ss: sstate) (rst0 rst: rstate) sfv := {
+  TRSS: trss = ss;
+  TRSS_OK: trss_ok ctx1 ss;
+  REF: rst_refines ctx2 rst ss;
+  SYMB: exists sis, symb_exec_ok ctx2 ss sis sfv;
+  OKIN: rst_ok_in ctx1 rst0 rst }.
+
+Definition ctx_switch_prop ctx1 ctx2 :=
+  exists ctx, (ctx1 = bcctx1 ctx) /\ (ctx2 = bcctx2 ctx).
+
+Lemma ctx_switch_prop_refl ctx:
+  ctx_switch_prop ctx ctx.
+Proof.
+  destruct ctx.
+  unshelve eexists;cycle 1. 2:econstructor.
+  unfold bcctx1, bcctx2; simpl; split; reflexivity.
+  reflexivity.
+Qed.
+
+Lemma get_soutcome_preserved [S] ctx (s : pstate S):
+  get_soutcome (bcctx1 ctx) s = get_soutcome (bcctx2 ctx) s.
+Proof.
+  induction s; simpl; try reflexivity.
+  rewrite eval_scondition_preserved; do 2 autodestruct; auto.
+Qed.
+
+Lemma rst_refines_ok_preserved ctx rs ss:
+  rst_refines_ok (bcctx1 ctx) rs ss <-> rst_refines_ok (bcctx2 ctx) rs ss.
+Proof.
+  unfold rst_refines_ok; do 2 rewrite <- get_soutcome_preserved.
+  split; inversion 1; (constructor; [apply ris_refines_ok_preserved|apply sfv_simu_preserved]); assumption.
+Qed.
+
+Theorem tr_hstate_correct hst1_E ctx1 ctx2 gm_select ss1E sis1 sfv1
+  (SOUT: get_soutcome ctx1 ss1E = Some {| _sis := sis1; _sfv := sfv1 |})
+  (SOK : sis_ok ctx1 sis1)
+  (REF1E: rst_refines ctx1 hst1_E ss1E)
+  (HCTX: ctx_switch_prop ctx1 ctx2):
+  WHEN tr_hstate gm_select hst1_E ~> hst1_EI THEN
+  exists ss1EI,
+    tr_hst_coherent ctx1 ctx2
+      (tr_sstate ctx2 (fun pc => gm_select pc) ss1E) ss1EI hst1_E hst1_EI sfv1.
+Proof.
+  intros hst1_EI TR.
+  case HCTX as (ctx & ? & ?); subst.
+  eapply ok_rst_ref_si in REF1E; eauto.
+  apply rst_refines_ok_preserved in REF1E as REF1E'.
+  eapply tr_hstate_spec with (ctx := bcctx2 ctx) in TR; eauto.
+  inversion TR as [[ris2 rfv2] [sis2 sfv2]].
+  assert (sfv2 = sfv1). {
+    rewrite get_soutcome_preserved in SOUT.
+    eapply get_soutcome_tr_sstate in SOUT; rewrite <- H0 in SOUT; revert SOUT.
+    case si_sfv as [|]; simpl; congruence.
+  }
+  subst sfv2.
+  eexists; constructor. reflexivity.
+  - eexists sis2, sfv1; split.
+    + rewrite H0, get_soutcome_preserved. reflexivity.
+    + apply sis_ok_preserved. apply RST_RR.
+  - apply wrst_ref. exact TR.
+  - unfold symb_exec_ok. exists sis2; split.
+    + symmetry; exact H0.
+    + apply RST_RR.
+  - intros _ _ _. inversion REF1E; eexists; split. reflexivity. apply RST_RR0.
+Qed.
 
 End SymbolicInvariants.
