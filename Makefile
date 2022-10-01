@@ -423,6 +423,9 @@ distclean:
 check-admitted: $(FILES)
 	@if grep -w 'admit\|Admitted\|ADMITTED' $^ ; then exit 1; else echo "Nothing admitted."; fi
 
+check-admitted-full:
+	@if grep -w 'admit\|Admitted\|ADMITTED' **/*.v ; then exit 1; else echo "Nothing admitted."; fi
+
 check-proof: $(FILES)
 	$(COQCHK) -o compcert.driver.Complements
 

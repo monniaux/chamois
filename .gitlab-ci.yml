@@ -10,7 +10,7 @@ check-admitted:
     - opam install -y menhir
   script:
     - ./config_x86_64.sh
-    - make check-admitted
+    - make check-admitted-full
   rules:
     - if: '$CI_COMMIT_BRANCH == "kvx-work"'
       when: always
