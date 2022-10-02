@@ -261,7 +261,6 @@ build_rv32:
     - ./config_rv32.sh -no-runtime-lib
     - make -j "$NJOBS"
     - make -j "$NJOBS" clightgen
-    - make -C test/monniaux/ccg
   rules:
     - if: '$CI_COMMIT_BRANCH == "kvx-work"'
       when: always
