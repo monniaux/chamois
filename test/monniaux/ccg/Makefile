@@ -7,7 +7,7 @@ MAX=500
 PREFIX=ran%06.f
 
 # CCOMPOPTS=-Wl,--defsym=USER_STACK_SIZE=0x80000
-CCOMPFLAGS+= -stdlib ../../../runtime -dall -fno-cse3
+CCOMPFLAGS+= -stdlib ../../../runtime -fno-cse3
 
 TESTS_C=$(shell seq --format $(PREFIX)/source.c 1 $(MAX))
 TESTS_CCOMP_TARGET_S=$(TESTS_C:.c=.ccomp.target.s)
@@ -20,8 +20,8 @@ tests_c: $(TESTS_C)
 
 tests_s: $(TESTS_CCOMP_TARGET_S)
 
-%.ccomp.target.s : %.c
-	$(TARGET_CCOMP) $(INCLUDES) $(CCOMPFLAGS) $(CCOMPOPTS) -S -o $@ $<
+%.ccomp.target.s %.ccomp.target.log : %.c
+	$(TARGET_CCOMP) $(INCLUDES) $(CCOMPFLAGS) $(CCOMPOPTS) -S -o $@ $< > $*.ccomp.target.log  2>&1
 
 ran%/source.c:
 	mkdir -p ran$*
