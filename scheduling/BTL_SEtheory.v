@@ -34,8 +34,8 @@ Fixpoint eval_sval ctx (sv: sval): option val :=
   | Sfoldr op l sv0 _ =>
      SOME args <- eval_list_sval ctx l IN
      SOME v0 <- eval_sval ctx sv0 IN
-     ofoldr (fun a b => eval_operation (cge ctx) (csp ctx) op [a;b] (cm0 ctx))
-            v0 args
+     fold_right (fun a ob => SOME b <- ob IN
+       eval_operation (cge ctx) (csp ctx) op [a;b] (cm0 ctx)) (Some v0) args
   | Sload sm trap chunk addr lsv _ =>
       SOME args <- eval_list_sval ctx lsv IN
       SOME m <- eval_smem ctx sm IN
@@ -108,38 +108,75 @@ Import SvalNotations.
 
 Section Scale.
 
-Variable scalev: val -> option val.
+Variable scalev: val -> val.
 Variable select_op: operation -> bool.
 
-Hypothesis scalev_op: forall ctx op v1 scv1 v2,
-    select_op op = true ->
-    scalev v1 = Some scv1 ->
-    (SOME scv2 <- scalev v2 IN eval_operation (cge ctx) (csp ctx) op [scv1; scv2] (cm0 ctx)) =
-    SOME r <- eval_operation (cge ctx) (csp ctx) op [v1; v2] (cm0 ctx) IN scalev r.
+Hypothesis scalev_distr: forall ctx op v1 scv1 v2,
+  select_op op = true ->
+  scalev v1 = scv1 ->
+  eval_operation (cge ctx) (csp ctx) op [scv1; scalev v2] (cm0 ctx) =
+  SOME r <- eval_operation (cge ctx) (csp ctx) op [v1; v2] (cm0 ctx) IN Some (scalev r).
 
-Lemma scale_distr_aux ctx op v0 scv0
-  (SCALE_v0: scalev v0 = Some scv0)
+(*
+Hypothesis scalev_distr_rev: forall ctx op v1 v2 vr scvr,
+  select_op op = true ->
+  eval_operation (cge ctx) (csp ctx) op [v1;v2] (cm0 ctx) = Some vr ->
+  scalev vr = Some scvr ->
+  exists scv1 scv2, scalev v1 = Some scv1 /\ scalev v2 = Some scv2.
+ *)
+
+Lemma scalev_distr_list ctx op v0 scv0
+  (SCALE_v0: scalev v0 = scv0)
   (OK_op: select_op op = true)
   :forall l scl
-  (SCALE_l: ofoldr (fun a l0 => SOME sca <- scalev a IN Some (sca::l0)) nil l = Some scl) 
-  , ofoldr (fun a b => eval_operation (cge ctx) (csp ctx) op [a;b] (cm0 ctx)) scv0 scl = 
-    SOME r <- ofoldr (fun a b => eval_operation (cge ctx) (csp ctx) op [a;b] (cm0 ctx)) v0 l IN 
-    (scalev r).
+  (SCALE_l: fold_right (fun a l0 => scalev a::l0) nil l = scl),
+  fold_right (fun a ob => SOME b <- ob IN
+    eval_operation (cge ctx) (csp ctx) op [a;b] (cm0 ctx)) (Some scv0) scl = 
+  SOME r <- fold_right (fun a ob => SOME b <- ob IN
+      eval_operation (cge ctx) (csp ctx) op [a;b] (cm0 ctx)) (Some v0) l IN 
+  Some (scalev r).
 Proof.
   induction l; simpl.
-  - try_simplify_someHyps.
+  - intros; subst; simpl; auto.
   - intros lsc. clear SCALE_v0.
-    autodestruct. intros ACC0.
-    autodestruct; try_simplify_someHyps.
-    intros. rewrite IHl; clear IHl; eauto.
-    autodestruct.
-    auto.
+    intros ACC0; inv ACC0; simpl.
+    rewrite IHl; clear IHl; auto.
+    autodestruct. auto.
 Qed.
+
+(*
+Lemma scalev_distr_rev_list ctx op
+  (OK_op: select_op op = true)
+  : forall l v0 vr scvr
+  (SCALE_none: scalev v0 = None \/ exists vi, In vi l /\ scalev vi = None)
+  (LEVAL_l: ofoldr (fun a b => eval_operation (cge ctx) (csp ctx) op [a;b] (cm0 ctx)) v0 l = Some vr)
+  (SCALE_vr: scalev vr = Some scvr)
+  , False.
+Proof.
+  induction l; simpl.
+  - intros v0 vr scvr [C1|[vi [C2 C3]]]; try_simplify_someHyps.
+  - intros v0 vr scvr; autodestruct; intros FOLD ? ? ?.
+    apply scalev_distr_rev with (scvr:=scvr) in LEVAL_l; auto.
+    destruct LEVAL_l as [scv1 [scv2 [SCALE_v1 SCALE_v2]]].
+    destruct SCALE_none as [C1|[vi [Hin C2]]]; eauto.
+    destruct Hin; subst; try_simplify_someHyps.
+   Qed.*)
+
+(*
+Lemma scalev_none_list: forall l
+  (SCALE_l: ofoldr (fun a l0 => SOME sca <- scalev a IN Some (sca::l0)) nil l = None)
+  , False.
+Proof.
+  induction l; simpl.
+  - discriminate.
+  - repeat autodestruct.
+Qed.
+ *)
 
 Variable scale: sval -> sval.
 
-Hypothesis scale_correct: forall ctx sv, 
-   eval_sval ctx (scale sv) = SOME v <- eval_sval ctx sv IN scalev v.
+Hypothesis scale_correct: forall ctx sv,
+  eval_sval ctx (scale sv) = SOME v <- eval_sval ctx sv IN Some (scalev v).
 
 Fixpoint scale_l (lsv: list_sval): list_sval :=
   match lsv with
@@ -147,18 +184,21 @@ Fixpoint scale_l (lsv: list_sval): list_sval :=
   | Scons sv lsv' _ => fScons (scale sv) (scale_l lsv')
   end.
 
-Lemma scale_l_correct: forall ctx lsv, 
-   eval_list_sval ctx (scale_l lsv) = SOME lv <- eval_list_sval ctx lsv IN ofoldr (fun a l0 => SOME sca <- scalev a IN Some (sca::l0)) nil lv.
+Lemma scale_l_correct: forall ctx lsv,
+  eval_list_sval ctx (scale_l lsv) = SOME lv <- eval_list_sval ctx lsv IN
+  Some (fold_right (fun a l0 => scalev a::l0) nil lv).
 Proof.
   induction lsv; simpl; auto.
-  rewrite !scale_correct.
+  rewrite scale_correct with (sv:=sv); auto.
+  autodestruct. rewrite IHlsv; auto.
   simplify_option.
 Qed.
 
 Definition rescale (sv: sval): sval :=
   match sv with
-  | Sfoldr op l sv0 _ => 
-    if select_op op then fSfoldr op (scale_l l) (scale sv0) else scale sv
+  | Sfoldr op l sv0 _ =>
+      if select_op op then fSfoldr op (scale_l l) (scale sv0)
+      else scale sv
   | _ => scale sv
   end.
 
@@ -166,29 +206,60 @@ Lemma rescale_correct ctx sv v:
   eval_sval ctx (scale sv) = Some v ->
   eval_sval ctx (rescale sv) = Some v.
 Proof.
-  unfold rescale.
-  do 2 autodestruct.
-  intros OP _. simpl.
-  rewrite !scale_correct. simpl.
-  rewrite !scale_l_correct. simpl.
-  do 4 autodestruct.
-  - autodestruct. 
-    * intros; erewrite scale_distr_aux; eauto.
-      try_simplify_someHyps.
-    * admit. (* FIXME *)
-  -  admit. (* FIXME *)
-Admitted.
+  unfold rescale. do 2 autodestruct.
+  intros OP _ ; simpl.
+  rewrite !scale_correct; auto.
+  rewrite scale_l_correct with (lsv:=lsv); auto.
+  simpl; do 3 autodestruct; intros FOLD ESV ELSV HI; inv HI.
+  erewrite scalev_distr_list; auto.
+  rewrite FOLD; reflexivity.
+Qed.
 
 End Scale.
 
-
-(* Essai d'une fonction "merge" sur les listes triées *)
 Import Datatypes.
+(*
+(* Essai d'une fonction "merge" sur les listes triées *)
 
-Section merge.
+Section Accumulate.
 
+Variable accv: val -> option val.
+Variable select_op: operation -> bool.
+
+Hypothesis accv_assoc: forall ctx op v1 v2,
+  select_op op = true ->
+  (SOME scv2 <- accv v2 IN eval_operation (cge ctx) (csp ctx) op [v1; scv2] (cm0 ctx)) =
+  SOME r <- eval_operation (cge ctx) (csp ctx) op [v1; v2] (cm0 ctx) IN accv r.
+
+Hypothesis accv_nofail: forall v, accv v <> None.
+
+Lemma accv_assoc_list ctx op v0 accv0
+  (ACC_vr: accv v0 = Some accv0)
+  (OK_op: select_op op = true)
+  :forall l vr
+  (ACC_l: ofoldr (fun a b => eval_operation (cge ctx) (csp ctx) op [a;b] (cm0 ctx)) v0 l = Some vr) 
+  , ofoldr (fun a b => eval_operation (cge ctx) (csp ctx) op [a;b] (cm0 ctx)) accv0 l =
+    accv vr.
+Proof.
+  induction l; simpl.
+  - try_simplify_someHyps.
+  - intros vr. autodestruct.
+    intros FOLD.
+    erewrite IHl; eauto.
+    rewrite accv_assoc; auto.
+    autodestruct.
+Qed.
+
+Variable acc: sval -> sval.
 Variable merge1: sval -> sval -> sval.
+
+Hypothesis acc_correct: forall ctx sv, 
+  eval_sval ctx (acc sv) = SOME v <- eval_sval ctx sv IN accv v.
+
 Variable compare: sval -> sval -> comparison. (* typiquement définie à l'aide "ImpHCons.PureComparisons.fast_cmp" *)
+
+Hypothesis compare_correct: forall sv1 sv2,
+  compare sv1 sv2 = Eq -> sv1 = sv2.
 
 Fixpoint merge (l1 l2: list_sval) {struct l1}: list_sval :=
   match l1 with
@@ -206,7 +277,216 @@ Fixpoint merge (l1 l2: list_sval) {struct l1}: list_sval :=
     end) l2
   end.
 
-End merge.
+(* Peut être unifier les cas en utilisant une fonction qui fait
+   acc et/ou scale en même temps avec un paramètre?
+
+   C'est bien de garder des types option car on peut échouer pour le cas addition.
+ *)
+
+Lemma merge_correct ctx l1 op
+  (OK_op: select_op op = true): forall l2 v1 v2 sv0_1 sv0_2 h1 h2,
+  eval_sval ctx (Sfoldr op l1 sv0_1 h1) = Some v1 -> 
+  eval_sval ctx (Sfoldr op l2 sv0_2 h2) = Some v2 ->
+  eval_sval ctx (fSfoldr op (merge l1 l2) (acc true sv0_1 sv0_2)) = accv v1 v2.
+Proof.
+  induction l1; simpl.
+  - intros until sv0_2; intros _ _.
+    autodestruct; intros EV01 HI; inv HI.
+    do 2 autodestruct. rewrite acc_correct.
+    intros EV02 ELV2 FOLD. rewrite EV01, EV02.
+    autodestruct. intros; eapply accv_assoc_list; eauto.
+  - do 2 autodestruct. intros ELV1 ESV l2.
+    induction l2; simpl; intros until sv0_2; intros _ _.
+    + do 3 autodestruct; intros EV02 FOLD EV01 ACC0 HI; inv HI.
+      rewrite ESV, ELV1, acc_correct, EV01, EV02.
+      autodestruct; simpl. intros ACC1.
+      rewrite accv_commut in ACC1.
+      erewrite accv_assoc_list with (accv0:=v4) (v0:=v0); eauto.
+      autodestruct; rewrite accv_eval in *; auto. intros ACC2.
+      rewrite accv_commut in ACC0, ACC2.
+      apply (accv_solve1 v3 v v1 v2 v5) in ACC0; auto.
+      rewrite ACC0, accv_commut; reflexivity.
+    + do 5 autodestruct; intros EV02 ELV2 ESV0 FOLD0 EV01 ACC0 FOLD1.
+      revert FOLD1; simpl; autodestruct; intros FOLD1 ACC1.
+      autodestruct.
+      * generalize (IHl1 l2 v3 v6 sv0_1 sv0_2).
+        simpl. rewrite ELV1, ELV2, !acc_correct, ESV, ESV0, EV01, EV02.
+        intros IHl1S; exploit IHl1S; eauto; clear IHl1S; intros IHl1S.
+        destruct (accv v3 v6) eqn:ACC2; try congruence.
+        revert IHl1S. do 2 autodestruct.
+        destruct (accv v v4) eqn:ACC3; try congruence.
+        simpl. intros ACC4 ELVM IHl1S COMP. rewrite IHl1S.
+        erewrite accv_eval in *; eauto.
+        apply compare_correct in COMP; subst.
+        rewrite accv_commut in ACC1.
+        apply (accv_solve2 v v4 v3 v6); auto.
+      * generalize (IHl1 (Scons sv0 l2 hid1) v3 v2 sv0_1 sv0_2).
+        simpl. rewrite ELV1, ELV2, !acc_correct, ESV, ESV0, EV01, EV02.
+        intros IHl1S; exploit IHl1S; eauto; clear IHl1S.
+        { simpl; rewrite FOLD1; auto. } intros IHl1S.
+        destruct (accv v3 v2) eqn:ACC2; try congruence.
+        revert IHl1S. do 2 autodestruct.
+        simpl. intros ACC3 ELVM IHl1S COMP. rewrite IHl1S.
+        erewrite accv_eval in *; eauto.
+        rewrite accv_commut in ACC0.
+        rewrite (accv_commut v1 v2).
+        apply (accv_solve1 v3 v v1 v2 v7); auto.
+      * generalize (IHl2 v1 v6 sv0_1 sv0_2).
+        simpl. rewrite !acc_correct, ESV0, EV01, EV02.
+        intros IHl2S; exploit IHl2S; eauto; clear IHl2S.
+        { rewrite FOLD0; auto. } intros IHl2S.
+        destruct (accv v1 v6) eqn:ACC2; try congruence.
+        revert IHl2S. do 2 autodestruct.
+        simpl. intros ACC3 ELVM IHl2S COMP. rewrite IHl2S.
+        erewrite accv_eval in *; eauto.
+        rewrite accv_commut in ACC1, ACC2.
+        apply (accv_solve1 v6 v4 v2 v1 v7); auto.
+Qed.
+
+End Accumulate.
+ *)
+
+Section Accumulate.
+
+Variable accv: val -> val -> val.
+Variable select_op: operation -> bool.
+
+Hypothesis accv_eval: forall ctx v1 v2 op,
+    select_op op = true ->
+    eval_operation (cge ctx) (csp ctx) op [v1; v2] (cm0 ctx) = Some (accv v1 v2).
+
+Hypothesis accv_solve1: forall vl v1 v2 v3 v4,
+  accv vl v1 = v2 ->
+  accv vl v3 = v4 ->
+  accv v1 v4 = accv v3 v2.
+
+Hypothesis accv_solve2: forall v1 v2 v3 v4 vL vR vL' vR',
+  accv v1 v2 = vL ->
+  accv v3 v4 = vR ->
+  accv v1 v3 = vL' ->
+  accv v4 v2 = vR' ->
+  accv vL vR = accv vL' vR'.
+
+Hypothesis accv_commut: forall v1 v2, accv v1 v2 = accv v2 v1.
+
+Hypothesis accv_assoc: forall v1 v2 v3, accv v1 (accv v2 v3) = accv (accv v1 v2) v3.
+
+Lemma accv_assoc_list ctx op vl v0 accv0
+  (ACC_vr: accv vl v0 = accv0)
+  (OK_op: select_op op = true)
+  :forall l vr
+  (ACC_l: fold_right (fun a ob => SOME b <- ob IN
+    eval_operation (cge ctx) (csp ctx) op [a;b] (cm0 ctx)) (Some v0) l = Some vr),
+  fold_right (fun a ob => SOME b <- ob IN
+    eval_operation (cge ctx) (csp ctx) op [a;b] (cm0 ctx)) (Some accv0) l =
+  Some (accv vl vr).
+Proof.
+  induction l; simpl.
+  - try_simplify_someHyps.
+  - intros vr. autodestruct.
+    intros FOLD. erewrite IHl; eauto.
+    rewrite !accv_eval; auto.
+    intros HI; inv HI.
+    rewrite !accv_assoc, (accv_commut a vl); reflexivity.
+Qed.
+
+Variable merge1: sval -> sval -> option sval.
+Variable acc0: sval -> sval -> sval.
+Variable compare: sval -> sval -> comparison. (* typiquement définie à l'aide "ImpHCons.PureComparisons.fast_cmp" *)
+
+Hypothesis compare_correct: forall ctx sv1 sv2 sv3,
+  compare sv1 sv2 = Eq ->
+  merge1 sv1 sv2 = Some sv3 ->
+  eval_sval ctx sv3 =
+  SOME v1 <- eval_sval ctx sv1 IN
+  SOME v2 <- eval_sval ctx sv2 IN Some (accv v1 v2).
+
+Hypothesis acc0_correct: forall ctx (sv1 sv2: sval),
+  eval_sval ctx (acc0 sv1 sv2) =
+  SOME v1 <- eval_sval ctx sv1 IN
+  SOME v2 <- eval_sval ctx sv2 IN Some (accv v1 v2).
+
+Fixpoint merge (l1 l2: list_sval) {struct l1}: list_sval :=
+  match l1 with
+  | Snil _ => l2
+  | Scons sv1 l1' _ =>
+     (fix merge_in l2 { struct l2 } :=
+     match l2 with
+     | Snil _ => l1
+     | Scons sv2 l2' _ =>
+       match compare sv1 sv2 with
+       | Lt => fScons sv1 (merge l1' l2)
+       | Eq => match merge1 sv1 sv2 with
+               | Some sv3 => fScons sv3 (merge l1' l2')
+               | None => fScons sv1 (fScons sv2 (merge l1' l2'))
+               end
+       | Gt => fScons sv2 (merge_in l2')
+       end
+    end) l2
+  end.
+
+(* Peut être unifier les cas en utilisant une fonction qui fait
+   acc et/ou scale en même temps avec un paramètre?
+
+   C'est bien de garder des types option car on peut échouer pour le cas addition.
+ *)
+
+Lemma merge_correct ctx l1 op
+  (OK_op: select_op op = true): forall l2 v1 v2 sv0_1 sv0_2 h1 h2,
+  eval_sval ctx (Sfoldr op l1 sv0_1 h1) = Some v1 -> 
+  eval_sval ctx (Sfoldr op l2 sv0_2 h2) = Some v2 ->
+  eval_sval ctx (fSfoldr op (merge l1 l2) (acc0 sv0_1 sv0_2)) = Some (accv v1 v2).
+Proof.
+  induction l1; simpl.
+  - intros until sv0_2; intros _ _.
+    autodestruct; intros EV01 HI; inv HI.
+    do 2 autodestruct. rewrite acc0_correct.
+    intros EV02 ELV2 FOLD. rewrite EV01, EV02.
+    intros; eapply accv_assoc_list; eauto.
+  - do 2 autodestruct. intros ELV1 ESV l2.
+    induction l2; simpl; intros until sv0_2; intros _ _.
+    + do 3 autodestruct; intros EV02 FOLD EV01 ACC0 HI; inv HI.
+      rewrite ESV, ELV1, acc0_correct, EV01, EV02; trivial.
+      simpl. set (vacc:=accv v0 v2).
+      erewrite accv_assoc_list with (accv0:=vacc) (v0:=v0); eauto.
+      rewrite accv_eval in *; auto. inv ACC0.
+      rewrite <- !accv_assoc, (accv_commut v2 v3); reflexivity.
+    + do 5 autodestruct; intros EV02 ELV2 ESV0 FOLD0 EV01 ACC0 FOLD1.
+      revert FOLD1; simpl; autodestruct; intros FOLD1 ACC1.
+      autodestruct; intros COMP.
+      * generalize (IHl1 l2 v3 v6 sv0_1 sv0_2).
+        simpl. rewrite ELV1, ELV2, EV01, EV02.
+        intros IHl1S; exploit IHl1S; eauto; clear IHl1S.
+        do 2 autodestruct.
+        intros ACC2 ELVM IHl1S. autodestruct.
+        -- intros MERGE1; simpl. erewrite compare_correct; eauto.
+           rewrite ESV, ESV0, ELVM; simpl. rewrite IHl1S.
+           erewrite accv_eval in *; eauto. inv ACC0; inv ACC1.
+           rewrite !accv_assoc; do 2 f_equal.
+           rewrite <- !accv_assoc, (accv_commut v3 v4); reflexivity.
+        -- intros; simpl. rewrite ESV, ESV0, ELVM; simpl. rewrite IHl1S.
+           erewrite !accv_eval in *; eauto. inv ACC0; inv ACC1.
+           rewrite !accv_assoc; do 2 f_equal.
+           rewrite <- !accv_assoc, (accv_commut v3 v4); reflexivity.
+      * generalize (IHl1 (Scons sv0 l2 hid1) v3 v2 sv0_1 sv0_2).
+        simpl. rewrite ELV1, ELV2, !acc0_correct, ESV, ESV0, EV01, EV02; trivial.
+        intros IHl1S; exploit IHl1S; eauto; clear IHl1S.
+        { simpl; rewrite FOLD1; auto. } autodestruct.
+        simpl. intros ELVM IHl1S. rewrite IHl1S.
+        erewrite accv_eval in *; eauto. inv ACC0; inv ACC1.
+        rewrite !accv_assoc; reflexivity.
+      * generalize (IHl2 v1 v6 sv0_1 sv0_2).
+        simpl. rewrite !acc0_correct, ESV0, EV01, EV02; trivial.
+        intros IHl2S; exploit IHl2S; eauto; clear IHl2S.
+        { rewrite FOLD0; auto. }
+        autodestruct.
+        simpl. intros ELVM IHl2S. rewrite IHl2S.
+        erewrite accv_eval in *; eauto. inv ACC0; inv ACC1.
+        rewrite !accv_assoc; do 2 f_equal.
+        rewrite <- accv_assoc, accv_commut; reflexivity.
+Qed.
+
+End Accumulate.
 
 (****
   FIN des essais sur la représentation des formes affines 
@@ -365,6 +645,15 @@ Proof.
   + intros (SMF & LSVF & SVF). rewrite IHsv, IHsv0, IHsv1; auto.
 Qed.
 
+(* TODO move elsewhere? *)
+Lemma fold_right_ext {A B} (f1 f2: A -> B -> B) b l:
+  (forall x y, f1 x y = f2 x y) ->
+  fold_right f1 b l = fold_right f2 b l.
+Proof.
+  intros EQ; induction l; simpl; auto.
+  rewrite IHl, EQ; reflexivity.
+Qed.
+
 Lemma svfreem_preserv ge sp rs m1 m2 sv:
   svfreem sv -> 
   eval_sval (Bcctx ge sp rs m1) sv = eval_sval (Bcctx ge sp rs m2) sv.
@@ -378,8 +667,9 @@ Proof.
     intros; eapply op_depends_on_memory_correct; eauto.
   + intros (SMF & LSVF & SVF). rewrite IHsv, IHsv0; auto.
     do 2 autodestruct.
-    intros; eapply ofoldr_ext.
-    intros; eapply op_depends_on_memory_correct; eauto.
+    intros; eapply fold_right_ext.
+    intros; destruct y; auto.
+    eapply op_depends_on_memory_correct; eauto.
   + intros (SVF & LSVF). rewrite IHsv, IHsv0; auto.
 Qed.
 
@@ -2080,8 +2370,9 @@ Proof.
     simpl; try (rewrite IHsv); try (rewrite IHsv0); try (rewrite IHsv1); eauto.
   - generalize (EVAL_REG r); autodestruct; simpl; try_simplify_someHyps.
   - autodestruct. intros; eapply op_valid_pointer_eq; eauto.
-  - do 2 autodestruct. intros; eapply ofoldr_ext.
-    intros; eapply op_valid_pointer_eq; eauto. 
+  - do 2 autodestruct. intros; eapply fold_right_ext.
+    intros; destruct y; auto.
+    eapply op_valid_pointer_eq; eauto. 
 Qed.
 
 (* Unused but good to know... *)
