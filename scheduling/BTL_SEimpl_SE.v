@@ -25,9 +25,7 @@ Section SymbolicExecution.
   Hint Resolve hSnil_correct: wlp.
   Hint Resolve hScons_correct: wlp.
   Hint Resolve hSstore_correct: wlp.
-  Hint Resolve hrs_sreg_get_correct: wlp.
   Hint Resolve fsval_list_proj_correct: wlp.
-  Hint Resolve hrs_rsv_set_input_correct: wlp.
 
 (** ** Hash-consed operations on [list_sval] *)
 
@@ -53,24 +51,6 @@ Proof.
   eapply IHl in GETL as [? [-> ->]]; eauto.
 Qed.
 Global Opaque hlist_sreg_get. 
-
-Lemma hlist_sreg_get_nofail hrs l:
-  WHEN hlist_sreg_get hrs l ~> lsv THEN forall ctx sis
-  (RR: ris_refines_ok ctx hrs sis)
-  (LMAP: lmap_sv sis l = None), False.
-Proof.
-  intros ? H; intros. eapply hlist_sreg_get_spec in H as [? [?]]; eauto. congruence.
-Qed.
-
-Lemma hlist_sreg_get_correct hrs l:
-  WHEN hlist_sreg_get hrs l ~> lsv THEN forall ctx sis lsv'
-  (RR: ris_refines_ok ctx hrs sis)
-  (LMAP: lmap_sv sis l = Some lsv'),
-  list_sval_equiv ctx lsv lsv'.
-Proof.
-  intros ? H; intros. eapply hlist_sreg_get_spec in H as [? [?]]; eauto. congruence.
-Qed.
-Local Hint Resolve hlist_sreg_get_correct: wlp.
 
 (** ** Normalization and rewritings *)
 
@@ -104,24 +84,6 @@ Proof.
     exists lsv; simpl; unfold eval_scondition; rewrite EVAL; auto.
 Qed.
 Global Opaque cbranch_expanse.
-
-Lemma cbranch_expanse_lmap_nofail hrs c l:
-  WHEN cbranch_expanse hrs c l ~> r THEN forall ctx sis
-  (RR: ris_refines_ok ctx hrs sis),
-  lmap_sv sis l = None -> False.
-Proof.
-  intros ? H; intros. eapply cbranch_expanse_spec in H as [?[?]]; eauto. congruence.
-Qed.
-
-Lemma cbranch_expanse_correct hrs c1 l1:
-  WHEN cbranch_expanse hrs c1 l1 ~> r THEN forall ctx sis l3
-  (RR: ris_refines_ok ctx hrs sis)
-  (LMAP: lmap_sv sis l1 = Some l3),
-  eval_scondition ctx (fst r) (snd r) = eval_scondition ctx c1 l3.
-Proof.
-  intros ? H; intros. eapply cbranch_expanse_spec in H as [?[?]]; eauto. congruence.
-Qed.
-Local Hint Resolve cbranch_expanse_correct: wlp.
 
 (** ** Assignment of memory *)
 
@@ -173,57 +135,14 @@ Proof.
   - rewrite REW. simpl. erewrite MEM_EQ, EQA, EQS; eauto.
 Qed.
 
-Lemma hrexec_store_preserv_rinit chunk addr args src hrs b:
-  WHEN hrexec_store chunk addr args src hrs ~> hrs' THEN
-  ris_input_init hrs  = b ->
-  ris_input_init hrs' = b.
-Proof.
-  wlp_simplify.
-Qed.
-
-Lemma hrexec_store_nofail chunk addr args src hrs:
-  WHEN hrexec_store chunk addr args src hrs ~> _ THEN forall ctx sis
-  (RR: ris_refines_ok ctx hrs sis),
-  sis src = None -> False.
-Proof.
-  wlp_simplify. wlp_exploit hrs_sreg_get_nofail.
-Qed.
-
-Lemma hrexec_store_lmap_nofail chunk addr args src hrs:
-  WHEN hrexec_store chunk addr args src hrs ~> _ THEN forall ctx sis
-  (RR: ris_refines_ok ctx hrs sis),
-  lmap_sv sis args = None -> False.
-Proof.
-  wlp_simplify. wlp_exploit hlist_sreg_get_nofail.
-Qed.
-  
-Lemma hrexec_store_correct chunk addr args src hrs:
-  WHEN hrexec_store chunk addr args src hrs ~> hrs' THEN forall ctx sis sis'
-  (SEXEC: sexec_store chunk addr args src sis = Some sis')
-  (RR: ris_refines ctx hrs sis),
-  ris_refines ctx hrs' sis'.
-Proof.
-  wlp_simplify. generalize SEXEC; clear SEXEC.
-  exploit hrewrite_store_correct. eassumption. intros H1.
-  unfold sexec_store; repeat autodestruct; intros.
-  inv SEXEC; eapply rset_mem_correct; simpl; eauto.
-  - intros; erewrite H1; eauto.
-    simplify_option.
-  - intros ROK; apply (ok_ref ROK) in RR. inversion RR.
-    erewrite H1; eauto. simpl. erewrite H0 with (sreg:=sis), EQ; eauto.
-    rewrite MEM_EQ.
-    erewrite H. all:eauto.
-Qed.
-Local Hint Resolve hrexec_store_correct: wlp.
-
 Lemma hrs_ok_store_okpreserv ctx chunk addr args src hrs:
   WHEN hrexec_store chunk addr args src hrs ~> rst THEN
   ris_ok ctx rst -> ris_ok ctx hrs.
 Proof.
-  unfold hrexec_store; wlp_simplify.
-  exploit hrewrite_store_correct. eassumption. intros H2.
-  generalize H1. erewrite ok_rset_mem; intuition.
-  erewrite H2; eauto. simpl. rewrite H3. repeat autodestruct.
+  unfold hrexec_store; wlp_seq; intros.
+  exploit hrewrite_store_correct. eassumption. intros MEM_EQ.
+  rewrite ok_rset_mem in H2 by (rewrite MEM_EQ; simpl; intros ->; repeat autodestruct).
+  apply H2.
 Qed.
 Global Opaque hrexec_store.
 
@@ -269,26 +188,6 @@ Proof.
 Qed.
 Global Opaque hbuiltin_arg.
 
-Lemma hbuiltin_arg_nofail hrs arg:
-  WHEN hbuiltin_arg hrs arg ~> hargs THEN
-  forall ctx sis
-  (RR: ris_refines_ok ctx hrs sis),
-  map_builtin_arg_opt sis arg = None -> False.
-Proof.
-  intros ? H; intros. eapply hbuiltin_arg_spec in H as [?[?]]; eauto. congruence.
-Qed.
-
-Lemma hbuiltin_arg_correct hrs arg:
-  WHEN hbuiltin_arg hrs arg ~> hargs THEN
-  forall ctx sis
-  (RR: ris_refines_ok ctx hrs sis)
-  sarg (SARG: map_builtin_arg_opt sis arg = Some sarg),
-  eval_builtin_sval ctx hargs = eval_builtin_sval ctx sarg.
-Proof.
-  intros ? H; intros. eapply hbuiltin_arg_spec in H as [?[?]]; eauto. congruence.
-Qed.
-Local Hint Resolve hbuiltin_arg_correct: wlp.
-
 
 Fixpoint hbuiltin_args hrs (args: list (builtin_arg reg)): ?? list (builtin_arg sval) :=
   match args with
@@ -314,25 +213,6 @@ Proof.
 Qed.
 Global Opaque hbuiltin_args.
 
-Lemma hbuiltin_args_nofail hrs args:
-  WHEN hbuiltin_args hrs args ~> hargs THEN
-  forall ctx sis
-  (RR: ris_refines_ok ctx hrs sis),
-  bamap_opt (map_builtin_arg_opt sis) args = None -> False.
-Proof.
-  intros ? H; intros. eapply hbuiltin_args_spec in H as [?[?]]; eauto. congruence.
-Qed.
-
-Lemma hbuiltin_args_correct hrs args:
-  WHEN hbuiltin_args hrs args ~> hargs THEN
-  forall ctx sis
-  (RR: ris_refines_ok ctx hrs sis)
-  sargs (SARGS: bamap_opt (map_builtin_arg_opt sis) args = Some sargs),
-  bargs_simu ctx hargs sargs.
-Proof.
-  intros ? H; intros. eapply hbuiltin_args_spec in H as [?[?]]; eauto. congruence.
-Qed.
-Local Hint Resolve hbuiltin_args_correct: wlp.
 
 (** ** Execution of final instructions *)
 
@@ -357,24 +237,6 @@ Proof.
 Qed.
 Global Opaque hsum_left_optmap.
 
-Lemma hsum_left_optmap_nofail hrs (ros: reg + ident):
-  WHEN hsum_left_optmap (@hrs_sreg_get HCF hrs) ros ~> hsi THEN forall ctx (sis: sistate)
-  (RR: ris_refines_ok ctx hrs sis),
-  sum_left_optmap sis ros = None -> False.
-Proof.
-  intros ? H; intros. eapply hsum_left_optmap_spec in H as [?[?]]; eauto. congruence.
-Qed.
-
-Lemma hsum_left_optmap_correct hrs ros:
-  WHEN hsum_left_optmap (@hrs_sreg_get HCF hrs) ros ~> hsi THEN
-  forall ctx sis (svi: sval + ident)
-  (RR: ris_refines_ok ctx hrs sis)
-  (SUM: sum_left_optmap sis ros = Some svi),
-  svident_simu ctx hsi svi.
-Proof.
-  intros ? H; intros. eapply hsum_left_optmap_spec in H as [?[?]]; eauto. congruence.
-Qed.
-Local Hint Resolve hsum_left_optmap_correct: wlp.
 
 Definition hrexec_final_sfv (i: final) hrs: ?? sfval := 
   match i with
@@ -421,23 +283,6 @@ Proof.
 Qed.
 Global Opaque hrexec_final_sfv.
 
-Lemma hrexec_final_sfv_nofail ctx fi hrs sis:
-  WHEN hrexec_final_sfv fi hrs ~> sfv THEN forall
-  (RR: ris_refines_ok ctx hrs sis)
-  (SEXEC: sexec_final_sfv fi sis = None),
-  False.
-Proof.
-  intros ? H; intros. eapply hrexec_final_sfv_spec in H as [?[?]]; eauto. congruence.
-Qed.
-
-Lemma hrexec_final_sfv_correct ctx fi hrs sis:
-  WHEN hrexec_final_sfv fi hrs ~> sfv THEN forall sfv'
-  (RR: ris_refines_ok ctx hrs sis)
-  (SFV: sexec_final_sfv fi sis = Some sfv'),
-  sfv_simu ctx sfv sfv'.
-Proof.
-  intros ? H; intros. eapply hrexec_final_sfv_spec in H as [?[?]]; eauto. congruence.
-Qed.
 
 (** ** Symbolic execution of the whole block *)
 
@@ -488,9 +333,9 @@ Lemma hrexec_rec_okpreserv ctx ib:
 Proof.
   induction ib; simpl; try (wlp_simplify; try_simplify_someHyps; fail).
   - (* Bop *)
-    wlp_simplify. exploit (@hrs_rsv_set_okpreserv HCF); eauto.
+    wlp_simplify. exploit (@hrs_rsv_set_input_okpreserv HCF); eauto.
   - (* Bload *)
-    wlp_simplify. exploit (@hrs_rsv_set_okpreserv HCF); eauto.
+    wlp_simplify. exploit (@hrs_rsv_set_input_okpreserv HCF); eauto.
   - (* Bstore *)
     wlp_simplify; exploit hrs_ok_store_okpreserv; eauto.
   - (* Bcond *)

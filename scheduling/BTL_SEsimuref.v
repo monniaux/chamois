@@ -3,6 +3,7 @@
 *)
 
 Require Import Coqlib Maps Floats.
+Require Import Classes.RelationClasses.
 Require Import AST Integers Values Events Memory Globalenvs Smallstep.
 Require Import Op Registers.
 Require Import OptionMonad BTL_SEtheory.
@@ -152,6 +153,44 @@ Ltac simplify_ctx :=
   try erewrite <- !eval_sval_preserved in *;
   try erewrite <- !eval_scondition_preserved in *;
   try erewrite <- !sis_pre_preserved in *.
+
+
+(* Reduced setter wiht respect to [ris_sreg_get] *)
+
+Definition red_PTree_set (r: reg) (sv: sval) (ris: ristate): PTree.t sval :=
+  match (ris_input_init ris), sv with
+  | true, Sinput r' _ =>
+      if Pos.eq_dec r r' 
+      then PTree.remove r' ris.(ris_sreg)
+           (* with [ris_input_init], [ris_sreg_get] returns [Sinput r] for a register [r] without binding *)
+      else PTree.set r sv ris.(ris_sreg)
+  | _, _ => PTree.set r sv ris.(ris_sreg)
+  end.
+
+Lemma red_PTree_set_spec r sv ris ctx r0:
+  optsv_simu ctx (ris_sreg_set ris (red_PTree_set r sv ris) r0)
+                 (if Pos.eq_dec r r0 then Some sv else ris r0).
+Proof.
+  unfold red_PTree_set, ris_sreg_set, ris_sreg_get; simpl.
+  case (Pos.eq_dec r r0) as [<- | R0].
+  - case ris_input_init.
+    + case sv; simpl; intros; try (rewrite PTree.gss; reflexivity).
+      case Pos.eq_dec as [<-|].
+      * rewrite PTree.grs. constructor; reflexivity.
+      * rewrite PTree.gss. reflexivity.
+    + rewrite PTree.gss. reflexivity.
+  - case ris_input_init. case sv; intros. case Pos.eq_dec as [<-|].
+    all:rewrite ?PTree.gso, ?PTree.gro by auto; reflexivity.
+Qed.
+Global Opaque red_PTree_set.
+
+Lemma red_PTree_set_refines_none (ctx: iblock_common_context) (r r0:reg) ris sv:
+  ris_sreg_set ris (red_PTree_set r sv ris) r0 = None <->
+  (if Pos.eq_dec r r0 then Some sv else ris r0) = None.
+Proof.
+  specialize (red_PTree_set_spec r sv ris ctx r0); inversion 1; split; congruence.
+Qed.
+
 
 (** * refinement of (symbolic) internal states *)
 
@@ -991,3 +1030,25 @@ Proof.
   eapply may_trap_correct0; eauto.
   eapply eval_list_sval_length in LMAP; eauto.
 Qed.
+
+(** ** Relation between the implementation states for common operations *)
+
+Record ris_rel (ris0 ris1 : ristate) := {
+  RRL_INPUT: ris0.(ris_input_init) = ris1.(ris_input_init);
+  RRL_SI:    ris0.(si_mode)  = ris1.(si_mode);
+  (* This property states that the operations are strict
+     (if executed on an error state, they outputs an error state) *)
+  RRL_OK:    forall ctx, ris_ok ctx ris1 -> ris_ok ctx ris0;
+  (* When [si_mode] is set, the implementation should abort instead of (potentially)
+     returning an error state from a correct state *)
+  RRL_OK_SI: ris0.(si_mode) = true ->
+             forall ctx, ris_ok ctx ris0 -> ris_ok ctx ris1;
+}.
+
+Global Instance ris_rel_PreOrder: PreOrder ris_rel.
+Proof.
+  constructor.
+  - constructor; solve [reflexivity|tauto].
+  - intros ? ? ? [?] [?]; constructor; eauto; etransitivity; eauto.
+Qed.
+
