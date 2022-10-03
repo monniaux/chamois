@@ -56,7 +56,7 @@ Module BTLtoRTL_Classic := BTLtoRTL_Classicproof.
 Module BTL_ExpansionsOracle <: BTL_BlockSimulationConfig.
   Axiom btl_optim_oracle: ValueDomain.romem -> BTL.function -> BTL.code * function_info * gluemap.
   Extract Constant btl_optim_oracle => "fun _ -> BTL_BlockOptimizer.btl_expansions_oracle".
-  Axiom btl_rrules: rrules_set.
+  Axiom btl_rrules: unit -> rrules_set.
   Extract Constant btl_rrules => "BTL_BlockOptimizer.btl_expansions_rrules".
 End BTL_ExpansionsOracle. 
 
@@ -69,7 +69,7 @@ Module BTL_Expansions := BTL_Expansionsproof.
 Module BTL_LazyCodeOracle <: BTL_BlockSimulationConfig.
   Axiom btl_optim_oracle: ValueDomain.romem -> BTL.function -> BTL.code * function_info * gluemap.
   Extract Constant btl_optim_oracle => "fun _ -> BTL_BlockOptimizer.btl_lazy_code_oracle".
-  Axiom btl_rrules: rrules_set.
+  Axiom btl_rrules: unit -> rrules_set.
   Extract Constant btl_rrules => "BTL_BlockOptimizer.btl_lazy_code_rrules".
 End BTL_LazyCodeOracle.
 
@@ -81,7 +81,7 @@ Module BTL_LazyCode := BTL_LazyCodeproof.
 Module BTL_SchedulingOracle <: BTL_BlockSimulationConfig.
   Axiom btl_optim_oracle: ValueDomain.romem -> BTL.function -> BTL.code * function_info * gluemap.
   Extract Constant btl_optim_oracle => "BTL_BlockOptimizer.btl_scheduling_oracle".
-  Axiom btl_rrules: rrules_set.
+  Axiom btl_rrules: unit -> rrules_set.
   Extract Constant btl_rrules => "BTL_BlockOptimizer.btl_scheduling_rrules".
 End BTL_SchedulingOracle.
 
