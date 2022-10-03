@@ -72,7 +72,7 @@ let dreg_of_freg r = FR r
  * candidate *)
 let verify_load_affect reg rd b rev =
   let b = IR b in
-  if not rev then dreg_eq reg b else dreg_eq reg b || dreg_eq reg rd
+  if rev then dreg_eq reg b else dreg_eq reg b || dreg_eq reg rd
 
 (* Return true if an intermediate
  * read eliminates the potential
