@@ -522,8 +522,8 @@ Qed.
 
 (** * refinement of (symbolic) states *)
 
-(* We lift [ris_refines] to states. The refinment hold between any error states (that is, states where
-   [get_soutcome] returns [None] or an internal state that has an [sis_ok]/[ris_ok] predicate that does
+(* We lift [ris_refines] to states. The refinement [rest_refines] holds between any error states (that is, states
+   where the outcome is [None] or has an internal state that has an [sis_ok]/[ris_ok] predicate that does
    not hold on the context). *)
 
 Definition rstate := pstate ristate.
@@ -531,43 +531,6 @@ Definition rstate := pstate ristate.
 Definition rst_ok_in ctx rs1 rs2 :=
   forall ris2, get_soutcome ctx rs2 = Some ris2 -> ris_ok ctx ris2.(_sis) ->
   exists ris1, get_soutcome ctx rs1 = Some ris1 /\ ris_ok ctx ris1.(_sis).
-
-Section OptionOkRel.
-  Context {A B : Type}.
-  Variables (OKA : A -> Prop) (OKB : B -> Prop) (R : A -> B -> Prop).
-  
-  Inductive option_ok_rel: option A -> option B -> Prop :=
-    | ook_rel_OK (x : A) (y : B) (RR : R x y)
-        : option_ok_rel (Some x) (Some y)
-    | ook_rel_KO a b (AKO : forall x, a = Some x -> ~OKA x) (BKO : forall y, b = Some y -> ~OKB y)
-        : option_ok_rel a b.
-
-  Lemma ook_rel_None:
-    option_ok_rel None None.
-  Proof.
-    apply ook_rel_KO; discriminate 1.
-  Qed.
-
-  Lemma ook_rel_inv1 x b (P : option B -> Prop)
-    (AOK: OKA x)
-    (H : forall y, b = Some y -> R x y -> P (Some y)):
-    option_ok_rel (Some x) b -> P b.
-  Proof.
-    inversion 1; auto.
-    exfalso. eapply AKO. reflexivity. assumption.
-  Qed.
-
-  Lemma ook_rel_inv2 a y (P : option A -> Prop)
-    (BOK: OKB y)
-    (H : forall x, a = Some x -> R x y -> P (Some x)):
-    option_ok_rel a (Some y) -> P a.
-  Proof.
-    inversion 1; auto.
-    exfalso. eapply BKO. reflexivity. assumption.
-  Qed.
-End OptionOkRel.
-Arguments ook_rel_inv1 : clear implicits.
-Arguments ook_rel_inv2 : clear implicits.
 
 Inductive rout_refines_ok ctx : option (poutcome ristate) -> option (poutcome sistate) -> Prop :=
   rst_refines_ok_intro
@@ -580,12 +543,13 @@ Inductive rout_refines_ok ctx : option (poutcome ristate) -> option (poutcome si
 Definition rst_refines_ok ctx (rs : rstate) (ss : sstate) :=
   rout_refines_ok ctx (get_soutcome ctx rs) (get_soutcome ctx ss).
 
+Inductive rout_refines ctx (rt : option (poutcome ristate)) (st : option (poutcome sistate)) : Prop :=
+  | ROUT_OK_intro (RR_OUT : rout_refines_ok ctx rt st)
+  | ROUT_KO_intro (ROUT_KO : forall rout, rt = Some rout -> ~ris_ok ctx rout.(_sis))
+                  (SOUT_KO : forall sout, st = Some sout -> ~sis_ok ctx sout.(_sis)).
+
 Definition rst_refines ctx (rs : rstate) (ss : sstate) :=
-  option_ok_rel (fun rout => ris_ok ctx rout.(_sis))
-                (fun sout => sis_ok ctx sout.(_sis))
-                (fun rout sout => ris_refines_ok ctx rout.(_sis) sout.(_sis) /\
-                                  sfv_simu ctx rout.(_sfv) sout.(_sfv))
-                (get_soutcome ctx rs) (get_soutcome ctx ss).
+  rout_refines ctx (get_soutcome ctx rs) (get_soutcome ctx ss).
 
 Lemma ok_rst_ref ctx rs ss out
   (ROUT : get_soutcome ctx rs = Some out)
@@ -593,10 +557,8 @@ Lemma ok_rst_ref ctx rs ss out
   (RST  : rst_refines ctx rs ss):
   rst_refines_ok ctx rs ss.
 Proof.
-  unfold rst_refines in RST; rewrite ROUT in RST.
-  inversion RST using ook_rel_inv1; auto.
-  intros ? SOUT []; unfold rst_refines_ok; rewrite ROUT, SOUT.
-  constructor; eauto.
+  inversion RST. 2:exfalso; eapply ROUT_KO; eauto.
+  unfold rst_refines_ok; exact RR_OUT.
 Qed.
 
 Lemma ok_rst_ref_si ctx rs ss out
@@ -605,18 +567,23 @@ Lemma ok_rst_ref_si ctx rs ss out
   (RST  : rst_refines ctx rs ss):
   rst_refines_ok ctx rs ss.
 Proof.
-  unfold rst_refines in RST; rewrite SOUT in RST.
-  inversion RST using ook_rel_inv2; auto.
-  intros ? ROUT []; unfold rst_refines_ok; rewrite ROUT, SOUT.
-  constructor; eauto.
+  inversion RST. 2:exfalso; eapply SOUT_KO; eauto.
+  unfold rst_refines_ok; exact RR_OUT.
 Qed.
 
 Lemma wrst_ref ctx rs ss:
   rst_refines_ok ctx rs ss ->
   rst_refines ctx rs ss.
 Proof.
-  unfold rst_refines; inversion 1; apply ook_rel_OK; auto.
+  apply ROUT_OK_intro.
 Qed.
+
+Lemma rout_refines_None ctx:
+  rout_refines ctx None None.
+Proof.
+  apply ROUT_KO_intro; discriminate 1.
+Qed.
+
 
 Inductive rst_refines_struct ctx: rstate -> sstate -> Prop :=
   | Reffinal ris sis rfv sfv
@@ -641,18 +608,20 @@ Proof.
   unfold rst_refines; induction 1; simpl.
   - case (ris_ok_dec ctx ris) as [OK|KO].
     + apply (ok_ref OK) in RIS; inversion RIS.
-      apply ook_rel_OK; simpl; tauto.
-    + apply OK_EQUIV in RIS; apply ook_rel_KO; injection 1 as <-; simpl; tauto.
+      apply ROUT_OK_intro; constructor; simpl; tauto.
+    + apply OK_EQUIV in RIS; apply ROUT_KO_intro; injection 1 as <-; simpl; tauto.
   - rewrite <- RCOND; destruct eval_scondition as [[|]|].
     + apply H;  reflexivity.
     + apply H0; reflexivity.
-    + apply ook_rel_None.
-  - apply ook_rel_None.
+    + apply rout_refines_None.
+  - apply rout_refines_None.
 Qed.
+
+(** * Simulation between refined (internal) states *)
 
 (** * Simulation properties on internal states *)
 
-Record ris_simu ctx ris1 ris2: Prop := {
+Record ris_simu ctx (ris1 ris2 : ristate) : Prop := {
   SIMU_FAILS: ris_ok ctx ris1 -> ris_ok ctx ris2;
   SIMU_MEM: ris1.(ris_smem) = ris2.(ris_smem);
   (* rem: simulation only on live variables *)
@@ -835,8 +804,10 @@ Proof.
   exploit REF1; eauto; exploit REF2; eauto.
   clear REF2; clear REF1.
   unfold rst_refines; rewrite SOUT1, SOUT2.
-  inversion 1 using ook_rel_inv2; simpl. auto. intros [ris2 rsfv2] ROUT2 (RR2 & _).
-  inversion 1 using ook_rel_inv2; simpl. auto. intros [ris1 rsfv1] ROUT1 (RR1 & _).
+  inversion 1. 2:exfalso; eapply SOUT_KO; eauto.
+    inversion RR_OUT  as [[ris2 rsfv2] ? RR2 _ ROUT2]; simpl in *.
+  inversion 1. 2:exfalso; eapply SOUT_KO; eauto.
+    inversion RR_OUT0 as [[ris1 rsfv1] ? RR1 _ ROUT1]; simpl in *.
   exploit rst_simu_lroutcome_light; eauto.
 Qed.
 
@@ -852,14 +823,16 @@ Proof.
   intros sis1 sfv1 (SOUT & OK1).
   exploit REF1; eauto. clear REF1.
   unfold rst_refines; rewrite SOUT.
-  inversion 1 using ook_rel_inv2; simpl. auto. intros [ris1 rsfv1] ROUT1 (RR1 & RF1).
+  inversion 1. 2:exfalso; eapply SOUT_KO; eauto.
+    inversion RR_OUT as [[ris1 rsfv1] ? RR1 RF1 ROUT1]; simpl in *.
   exploit rst_simu_lroutcome_hard; eauto.
   intros (ris2 & rfv2 & ROUT2 & SIMUI & SIMUF); clear ROUT1.
   exploit ris_simu_ok_preserv; eauto.
   intros ROK2.
   exploit REF2; eauto. clear REF2.
   unfold rst_refines; rewrite ROUT2.
-  inversion 1 using ook_rel_inv1; simpl. auto. intros [sis2 sfv2] SOUT2 (RR2 & RF2).
+  inversion 1. 2:exfalso; eapply ROUT_KO; eauto.
+    inversion RR_OUT0 as [? [sis2 sfv2] RR2 RF2 _ROUT2 SOUT2]; simpl in *.
   exists sis2, sfv2; repeat (split; eauto).
   intros; eapply ris_simu_correct_build_frame; eauto.
 Qed.

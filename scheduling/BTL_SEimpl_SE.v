@@ -472,78 +472,6 @@ Fixpoint hrexec_rec ib hrs (k: ristate -> ?? rstate): ?? rstate :=
 Definition hrexec ib hrinit :=
   hrexec_rec ib hrinit (fun _ => RET Sabort).
 
-Local Hint Resolve exec_final_refpreserv: core.
-Local Hint Constructors rst_refines_struct: core.
-
-
-Lemma hrexec_rec_correct1 ctx ib: 
-  forall rk k
-  (CONTh: forall sis lsis sfv,
-    get_soutcome ctx (k sis) = Some (sout lsis sfv) ->
-    sis_ok ctx lsis ->
-    sis_ok ctx sis)
-  (CONT: forall hrs sis lsis sfv ss,
-    ris_refines ctx hrs sis ->
-    k sis = ss ->
-    get_soutcome ctx (k sis) = Some (sout lsis sfv) ->
-    sis_ok ctx lsis ->
-    WHEN rk hrs ~> rst THEN
-    rst_refines_struct ctx rst (k sis))
-  hrs sis lsis sfv ss
-  (RR: ris_refines ctx hrs sis)
-  (EXEC: sexec_rec ib sis k = ss)
-  (SOUT: get_soutcome ctx ss = Some (sout lsis sfv))
-  (SOK: sis_ok ctx lsis),
-  WHEN hrexec_rec ib hrs rk ~> rst THEN
-  rst_refines_struct ctx rst ss.
-Proof.
-  induction ib; intros;
-    (apply ok_ref_si in RR; [|rewrite <- EXEC in SOUT; apply sexec_rec_okpreserv in SOUT; auto]);
-    wlp_simplify; simpl in *;
-    try (autodestruct; [| solve [inv SOUT]]); inversion RR.
-  - (* BF *)
-    inv SOUT.
-    intros; exploit hrexec_final_sfv_correct; eauto.
-  - (* Bop *)
-    intros; eapply CONT with (hrs:=exta); eauto.
-    + generalize EQ; clear EQ; unfold sexec_op.
-      autodestruct; intros. inv EQ0. eapply H; eauto.
-      unfold root_sapply. rewrite <- lmap_sv_input_subst, EQ. reflexivity.
-  - (* Bload *)
-    intros; eapply CONT with (hrs:=exta); eauto.
-    + generalize EQ; clear EQ; unfold sexec_load.
-    autodestruct; intros. inv EQ0. eapply H; eauto.
-      unfold root_sapply. rewrite <- lmap_sv_input_subst, EQ. reflexivity.
-  - (* Bstore *)
-    intros; eapply CONT; eauto.
-  - (* Bseq *)
-    eapply IHib1. 3-7: solve [eauto].
-    + simpl; eapply sexec_rec_okpreserv; eauto.
-    + intros; eapply IHib2; eauto.
-  - (* Bcond *)
-    intros.
-    exploit (Refcond ctx (fst exta) cond (snd exta) l exta0 exta1
-               (sexec_rec ib1 sis k) (sexec_rec ib2 sis k));
-    exploit H; eauto; intros SEVAL; auto.
-    all:
-      simpl in SOUT; generalize SOUT; clear SOUT;
-      simplify_option.
-    + intros; eapply IHib1; eauto.
-    + intros; eapply IHib2; eauto.
-Qed.
-
-Lemma hrexec_correct1 ctx ib sis sfv sinit hrinit:
-  WHEN hrexec ib hrinit ~> rst THEN forall
-  (SOUT: get_soutcome ctx (sexec ib sinit) = Some (sout sis sfv))
-  (SOK: sis_ok ctx sis)
-  (RR: ris_refines ctx hrinit sinit),
-  rst_refines ctx rst (sexec ib sinit).
-Proof.
-  unfold sexec; intros; wlp_simplify.
-  apply rst_refines_of_struct.
-  eapply hrexec_rec_correct1; eauto; simpl;
-  congruence.
-Qed.
 
 Lemma hrexec_rec_okpreserv ctx ib: 
   forall k
@@ -568,81 +496,105 @@ Proof.
   - (* Bcond *)
     wlp_simplify; revert ROUT; simplify_option.
 Qed.
-Local Hint Resolve hrexec_rec_okpreserv: wlp.
 
-Lemma hrexec_rec_correct2 ctx ib: 
+Lemma hrexec_rec_spec ctx ib hrs sis:
   forall rk k
-  (CONTh: forall hrs lhrs rfv,
+  (STRICT_R: forall hrs out,
     WHEN rk hrs ~> rst THEN
-    get_soutcome ctx rst = Some (sout lhrs rfv) ->
-    ris_ok ctx lhrs ->
+    get_soutcome ctx rst = Some out ->
+    ris_ok ctx out.(_sis) ->
     ris_ok ctx hrs)
-  (CONT: forall hrs sis lhrs rfv,
+  (STRICT_S: forall sis out,
+    get_soutcome ctx (k sis) = Some out ->
+    sis_ok ctx out.(_sis) ->
+    sis_ok ctx sis)
+  (CONT: forall hrs sis,
     ris_refines ctx hrs sis ->
     WHEN rk hrs ~> rst THEN
-    get_soutcome ctx rst = Some (sout lhrs rfv) ->
-    ris_ok ctx lhrs ->
-    rst_refines_struct ctx rst (k sis))
-  hrs sis lhrs rfv
+    rst_refines ctx rst (k sis))
   (RR: ris_refines ctx hrs sis),
-  WHEN hrexec_rec ib hrs rk ~> rst THEN forall
-  (ROUT: get_soutcome ctx rst = Some (sout lhrs rfv))
-  (ROK: ris_ok ctx lhrs),
-  rst_refines_struct ctx rst (sexec_rec ib sis k).
+  WHEN hrexec_rec ib hrs rk ~> rst THEN
+  rst_refines ctx rst (sexec_rec ib sis k).
 Proof.
+  pattern ib, hrs, sis; match goal with |- ?G ib hrs sis => set (Goal := G) end; revert ib hrs sis.
+  assert (INTRO: forall ib hrs sis, (ris_refines_ok ctx hrs sis -> Goal ib hrs sis) -> Goal ib hrs sis). {
+    (* We handle here the case when [ris_ok ctx hrs] does not hold (<=> [sis_ok ctx sis] does not hold).
+       We use the strictness of [hrexec_rec] and [sexec_rec]. *)
+    intros ib hrs sis C_OK rk k ? ? ? RR;
+    case (ris_ok_dec ctx hrs) as [ROK|RKO].
+    - apply (ok_ref ROK) in RR; apply C_OK; auto.
+    - intros rst EXEC; apply ROUT_KO_intro.
+      + intros [?] OUT OK; apply RKO.
+        eapply hrexec_rec_okpreserv in EXEC; eauto.
+        intros; apply STRICT_R.
+      + intros [?] OUT OK; apply RKO; apply RR.
+        apply sexec_rec_okpreserv in OUT; eauto.
+  }
+    
   induction ib;
-    intros; intros rst r; intros;
-    (apply ok_ref in RR; [revert rst r ROUT; refine (revert_wlp _) |eapply hrexec_rec_okpreserv in r; eauto]);
-    simpl in *; wlp_simplify.
+      intros hrs sis; apply INTRO; clear INTRO;
+      intros RR rk k ? ? ? _;
+      simpl; try wlp_seq; auto.
   - (* BF *)
-    inv ROUT. autodestruct; intros.
-    exploit hrexec_final_sfv_correct; eauto.
-    exploit hrexec_final_sfv_nofail; eauto; contradiction.
-  - (* Bnop *) eapply CONT; eauto.
+    intros sfv SFV.
+    eapply hrexec_final_sfv_spec in SFV as (sfv' & -> & SIMU); eauto.
+    apply wrst_ref; constructor; simpl; auto.
   - (* Bop *)
-    unfold sexec_op.
-    repeat autodestruct.
-    + intros; eapply CONT; eauto.
-      * eapply H; eauto.
-        unfold root_sapply. rewrite <- lmap_sv_input_subst, EQ. reflexivity.
-    + wlp_exploit (@hrs_rsv_set_input_lmap_nofail _ _ RRULES).
-      exploit (@hrs_rsv_set_okpreserv HCF); eauto using ok_ref.
-      rewrite <- lmap_sv_input_subst; auto.
+    intros next SET rst K.
+    replace (sexec_op op args dest sis)
+       with (SOME sv <- root_sapply (Rop op) (ir_input_of args) sis si_empty IN
+             Some (set_sreg dest sv sis))
+       by (unfold sexec_op, root_sapply; rewrite <- lmap_sv_input_subst; autodestruct).
+    eapply hrs_rsv_set_input_spec in SET as (sis1 & -> & RR1); eauto.
+    eapply CONT; eauto.
   - (* Bload *)
-    unfold sexec_load.
-    repeat autodestruct.
-    + intros; eapply CONT; eauto.
-      * eapply H; eauto.
-        unfold root_sapply. rewrite <- lmap_sv_input_subst, EQ. reflexivity.
-    + wlp_exploit (@hrs_rsv_set_input_lmap_nofail _ _ RRULES).
-      exploit (@hrs_rsv_set_okpreserv HCF); eauto using ok_ref.
-      rewrite <- lmap_sv_input_subst; auto.
+    intros next SET rst K.
+    replace (sexec_load trap chunk addr args dest sis)
+       with (SOME sv <- root_sapply (Rload trap chunk addr) (ir_input_of args) sis si_empty IN
+             Some (set_sreg dest sv sis))
+       by (unfold sexec_load, root_sapply; rewrite <- lmap_sv_input_subst; autodestruct).
+    eapply hrs_rsv_set_input_spec in SET as (sis1 & -> & RR1); eauto.
+    eapply CONT; eauto.
   - (* Bstore *)
-    unfold sexec_store in *.
-    repeat autodestruct.
-    + intros; eapply CONT; eauto.
-      * eapply H; eauto.
-        rewrite EQ, EQ0. reflexivity.
-    + wlp_exploit hrexec_store_nofail.
-    + wlp_exploit hrexec_store_lmap_nofail.
+    intros next STORE rst K.
+    eapply hrexec_store_spec in STORE as (sis1 & -> & RR1); eauto.
+    eapply CONT; eauto.
   - (* Bseq *)
-    eapply IHib1. 3-6: solve [eauto].
-    + simpl; eapply hrexec_rec_okpreserv; eauto.
-    + intros; eapply IHib2; eauto.
+    eapply IHib1; eauto.
+    + intros hrs1 [?]; apply hrexec_rec_okpreserv. intros;       apply STRICT_R.
+    + intros sis1 [?]; apply sexec_rec_okpreserv.  intros ? ? ?; apply STRICT_S.
+    + intros; apply IHib2; auto.
   - (* Bcond *)
-    autodestruct; [ intros | wlp_exploit cbranch_expanse_lmap_nofail;
-        generalize H1; clear H1; simplify_option; eauto using ok_ref].
-    assert (ROK': ris_ok ctx hrs).
-    { simpl in ROUT; generalize ROUT; simplify_option. }
-    exploit (Refcond ctx (fst exta) cond (snd exta) l exta0 exta1
-            (sexec_rec ib1 sis k) (sexec_rec ib2 sis k));
-    exploit H; eauto; intros SEVAL; auto.
-    all:
-      simpl in ROUT; generalize ROUT; clear ROUT;
-      simplify_option.
-    + intros; eapply IHib1; eauto.
-    + intros; eapply IHib2; eauto.
-    Unshelve. all: auto.
+    intros (cond0, vargs) BRANCH; wlp_seq;
+    intros ifso0 RECso ifnot0 RECnot.
+    eapply cbranch_expanse_spec in BRANCH as (clsv & -> & CEVAL); eauto; simpl in CEVAL.
+    unfold rst_refines; simpl; rewrite CEVAL.
+    case eval_scondition as [[|]|] in |-*.
+    + eapply IHib1; eauto.
+    + eapply IHib2; eauto.
+    + apply rout_refines_None.
+Qed.
+Global Opaque hrexec_rec.
+
+Theorem hrexec_spec ctx ib hrs sis
+  (RR: ris_refines ctx hrs sis):
+  WHEN hrexec ib hrs ~> rst THEN
+  rst_refines ctx rst (sexec ib sis).
+Proof.
+  apply hrexec_rec_spec;
+  auto; simpl; intros; try wlp_seq; simpl; try congruence.
+  apply rout_refines_None.
+Qed.
+Global Opaque hrexec.
+
+Lemma hrexec_correct1 ctx ib sis sfv sinit hrinit:
+  WHEN hrexec ib hrinit ~> rst THEN forall
+  (SOUT: get_soutcome ctx (sexec ib sinit) = Some (sout sis sfv))
+  (SOK: sis_ok ctx sis)
+  (RR: ris_refines ctx hrinit sinit),
+  rst_refines ctx rst (sexec ib sinit).
+Proof.
+  intros rst H; intros; eapply hrexec_spec in H; eauto.
 Qed.
 
 Lemma hrexec_correct2 ctx ib hrs rfv sinit hrinit:
@@ -652,12 +604,7 @@ Lemma hrexec_correct2 ctx ib hrs rfv sinit hrinit:
   (RR: ris_refines ctx hrinit sinit),
   rst_refines ctx rst (sexec ib sinit).
 Proof.
-  unfold hrexec; intros; wlp_simplify.
-  apply rst_refines_of_struct.
-  eapply hrexec_rec_correct2; eauto; simpl;
-  wlp_simplify; congruence.
+  intros rst H; intros; eapply hrexec_spec in H; eauto.
 Qed.
-
-Global Opaque hrexec.
 
 End SymbolicExecution.
