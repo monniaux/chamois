@@ -16,6 +16,72 @@ Ltac replace_by x y tc :=
       replace Gx with Gy; [|tc]
   end.
 
+Section IsIndexedAddr.
+
+  Definition is_indexed_addr (addr : addressing) (ofs : ptrofs) : Prop :=
+    forall F V (genv: Globalenvs.Genv.t F V) (sp: val) (args: list val)
+           (rb : Values.block) (rofs : ptrofs),
+    eval_addressing genv sp addr args = Some (Vptr rb rofs) <->
+    exists bofs, args = Vptr rb bofs :: nil /\ rofs = Ptrofs.add bofs ofs.
+
+  Local Obligation Tactic := simpl; intros.
+  Local Transparent Archi.ptr64.
+  Program Definition test_is_indexed (addr : addressing):
+    {ofs : ptrofs | is_indexed_addr addr ofs} + {True} :=
+    match addr with
+    | Aindexed iofs => inleft (exist _ _ _)
+    | _ => inright I
+    end.
+  Next Obligation.
+    (* Depending on the architecture, we may need to convert [iofs].
+       An alternative to this test would be to define [test_is_indexed] for each architecture. *)
+    solve [exact iofs
+          |exact (Ptrofs.of_int   iofs)
+          |exact (Ptrofs.of_int64 iofs)
+          |exact (if Archi.ptr64
+                  then Ptrofs.of_int64 (Int64.repr iofs)
+                  else Ptrofs.of_int   (Int.repr   iofs))].
+  Defined.
+  Local Obligation Tactic := program_simpl.
+  Solve All Obligations.
+  Next Obligation.
+    unfold test_is_indexed_obligation_1, is_indexed_addr, eval_addressing;
+      try unfold Archi.ptr64;
+      try unfold eval_addressing32, eval_addressing64;
+      unfold Val.offset_ptr, Val.add, Val.addl;
+      intros.
+    split.
+    2:intros [bofs [-> ->]]; reflexivity.
+    repeat autodestruct; repeat first [injection 1 as <- <- | intro]; eauto.
+  Qed.
+  Local Opaque Archi.ptr64.
+  Global Opaque test_is_indexed.
+
+  Lemma is_indexed_addr_case [addr ofs] (ADDR : is_indexed_addr addr ofs)
+    [F V] (genv: Globalenvs.Genv.t F V) sp args
+    :
+    (exists b bofs,
+      eval_addressing genv sp addr args = Some (Vptr b (Ptrofs.add bofs ofs)) /\
+      args = Vptr b bofs :: nil) \/
+    (match eval_addressing genv sp addr args with
+     | Some (Vptr b rofs) => False
+     | _ => True
+     end).
+  Proof.
+    specialize (ADDR F V genv sp args). revert ADDR.
+    destruct (eval_addressing genv sp addr args) as [[]|]; simpl; eauto.
+    intros [[bofs EQ] _]. reflexivity.
+    case EQ as [-> ->]; eauto.
+  Qed.
+
+  Lemma is_indexed_addr_eval [addr ofs] (ADDR : is_indexed_addr addr ofs)
+    [F V] (genv: Globalenvs.Genv.t F V) sp b bofs:
+    eval_addressing genv sp addr (Vptr b bofs :: nil) = Some (Vptr b (Ptrofs.add bofs ofs)).
+  Proof.
+    eapply proj2 in ADDR. rewrite ADDR; eauto.
+  Qed.
+
+End IsIndexedAddr.
 
 (*** Semantic justification of the rules *)
 
@@ -209,26 +275,25 @@ Section RewritingRules.
 
 (* This is a particular case of rewrite_load_equiv_on + disjoint_store_smem_equiv_on *)
 Lemma rewrite_load_store ctx (sm : smem) (trap : trapping_mode) (chk0 chk1 : memory_chunk)
-  (ofs0 ofs1 : ptrofs) (sbase : list_sval) (sv1 : sval)
+  (addr0 addr1 : addressing) (ofs0 ofs1 : ptrofs) (sbase : list_sval) (sv1 : sval)
   hc0 hc1
+  (ADDR0 : is_indexed_addr addr0 ofs0) (ADDR1 : is_indexed_addr addr1 ofs1)
   (DJ : offset_chunk_disjoint ofs0 chk0 ofs1 chk1):
-  let sm' := Sstore sm chk1 (Aindexed ofs1) sbase sv1 hc0 in
+  let sm' := Sstore sm chk1 addr1 sbase sv1 hc0 in
   alive (eval_smem ctx sm') ->
   sval_equiv ctx
-    (Sload  sm' trap chk0 (Aindexed ofs0) sbase hc1)
-    (fSload sm  trap chk0 (Aindexed ofs0) sbase).
+    (Sload  sm' trap chk0 addr0 sbase hc1)
+    (fSload sm  trap chk0 addr0 sbase).
 Proof.
   simpl.
-  case (eval_list_sval ctx sbase) as [[|b[|]]|]; try solve [reflexivity|congruence].
-  case (eval_smem      ctx    sm) as [m0|].      2:reflexivity.
-  case (eval_sval      ctx   sv1) as [v1|].      2:congruence.
-  intros MALIVE.
-  assert (b_eq: exists bb bo, b = Vptr bb bo).
-    { revert MALIVE. case b as []; simpl; try congruence; eauto. }
-  case b_eq as [bb [bo ->]].
-  revert MALIVE. unfold Mem.storev. simpl.
-  case (Mem.store _ _ _ _)  as [m1|] eqn:EQ_MEM. 2:congruence.
-  intros _.
+  case (eval_list_sval ctx sbase) as [lbase|]. 2:reflexivity.
+  ecase (is_indexed_addr_case ADDR1) as [[bb [bofs [-> ->]]]|C].
+    2:unfold Mem.storev; repeat autodestruct; elim C.
+  rewrite (is_indexed_addr_eval ADDR0).
+  case (eval_smem ctx  sm) as [m0|]. 2:reflexivity.
+  case (eval_sval ctx sv1) as [v1|]. 2:congruence.
+  unfold Mem.storev, Mem.loadv.
+  case Mem.store as [m1|] eqn:EQ_MEM. 2:congruence. intros _.
   set (bofs0 := Ptrofs.unsigned _).
   replace (Mem.load chk0 m1 bb bofs0) with (Mem.load chk0 m0 bb bofs0). reflexivity.
 
@@ -240,14 +305,19 @@ Proof.
 Qed.
 
 Lemma rewrite_store_store ctx (sm : smem) (chk0 chk1 : memory_chunk)
-  (ofs0 ofs1 : ptrofs) (sbase : list_sval) (sv0 sv1 : sval)
+  addr0 addr1 ofs0 ofs1 (sbase : list_sval) (sv0 sv1 : sval)
   hc0 hc1
+  (ADDR0 : is_indexed_addr addr0 ofs0) (ADDR1 : is_indexed_addr addr1 ofs1)
   (DJ : offset_chunk_disjoint ofs0 chk0 ofs1 chk1):
   smem_equiv ctx
-    (Sstore (Sstore sm chk1 (Aindexed ofs1) sbase sv1 hc1) chk0 (Aindexed ofs0) sbase sv0 hc0)
-    (fSstore (fSstore sm chk0 (Aindexed ofs0) sbase sv0) chk1 (Aindexed ofs1) sbase sv1).
+    (Sstore  (Sstore  sm chk1 addr1 sbase sv1 hc1) chk0 addr0 sbase sv0 hc0)
+    (fSstore (fSstore sm chk0 addr0 sbase sv0    ) chk1 addr1 sbase sv1).
 Proof.
-  simpl; unfold Mem.storev, Val.offset_ptr.
+  simpl; unfold Mem.storev, Val.offset_ptr, Val.addl.
+  case (eval_list_sval ctx sbase) as [lbase|]. 2:reflexivity.
+  ecase (is_indexed_addr_case ADDR1) as [[bb [bofs [-> ->]]]|C].
+    2:unfold Mem.storev; repeat autodestruct; elim C.
+  rewrite (is_indexed_addr_eval ADDR0).
   repeat autodestruct.
   2,3:
     repeat (let H := fresh "H" in intro H; try apply store_fail_iff in H);
@@ -308,20 +378,23 @@ Proof.
 Qed.
 
 Inductive load_range (ctx : iblock_common_context) (chunk : memory_chunk) (ofs : ptrofs) (sargs : list_sval)
-                       (b : Values.block) (i : Z) : Prop
+                     (b : Values.block) (i : Z) : Prop
   := Load_range bo
       (EVAL_SARGS: eval_list_sval ctx sargs = Some (cons (Vptr b bo) nil))
       (RANGE: let bofs := (Ptrofs.unsigned bo + Ptrofs.unsigned ofs) mod Ptrofs.modulus in
               bofs <= i < bofs + size_chunk chunk).
 
-Lemma rewrite_load_equiv_on ctx sm0 sm1 trap chk ofs sargs hc0 hc1:
+Lemma rewrite_load_equiv_on ctx sm0 sm1 trap chk addr ofs sargs hc0 hc1
+  (ADDR: is_indexed_addr addr ofs):
   smem_equiv_on (load_range ctx chk ofs sargs) ctx sm0 sm1 ->
-  sval_equiv ctx (Sload sm0 trap chk (Aindexed ofs) sargs hc0)
-                 (Sload sm1 trap chk (Aindexed ofs) sargs hc1).
+  sval_equiv ctx (Sload sm0 trap chk addr sargs hc0)
+                 (Sload sm1 trap chk addr sargs hc1).
 Proof.
   intros [].
-  simpl. unfold Mem.loadv, Val.offset_ptr. rewrite EVAL_M0, EVAL_M1.
-  case (eval_list_sval ctx sargs) as [[|[][|]]|] eqn:EVAL_SARGS; try solve [reflexivity|congruence].
+  simpl. unfold Mem.loadv, Val.offset_ptr, Val.addl. rewrite EVAL_M0, EVAL_M1.
+  case eval_list_sval as [lbase|] eqn:EVAL_SARGS. 2:reflexivity.
+  ecase (is_indexed_addr_case ADDR) as [[bb [bofs [-> ->]]]|C].
+    2:repeat autodestruct; elim C.
   set (v0 := Mem.load chk m0 _ _). set (v1 := Mem.load chk m1 _ _).
   replace v0 with v1. reflexivity.
   eapply load_equiv_on.
@@ -352,31 +425,36 @@ Proof.
   - eapply store_morph_equiv_on; eauto.
 Qed.
 
-Lemma disjoint_store_smem_equiv_on ctx chk ofs sargs sm0 chk' ofs' sv' hc
+Lemma disjoint_store_smem_equiv_on ctx chk ofs sargs sm0 chk' addr' ofs' sv' hc
+  (ADDR' : is_indexed_addr addr' ofs')
   (DJ : offset_chunk_disjoint ofs chk ofs' chk'):
-  let range := load_range ctx chk ofs sargs                 in
-  let sm1   := Sstore sm0 chk' (Aindexed ofs') sargs sv' hc in
+  let range := load_range ctx chk ofs sargs       in
+  let sm1   := Sstore sm0 chk' addr' sargs sv' hc in
   forall (MALIVE: alive (eval_smem ctx sm1)),
   smem_equiv_on range ctx sm0 sm1.
 Proof.
   intros ? ?.
-  simpl. unfold Mem.storev, Val.offset_ptr.
-  repeat autodestruct; intros.
+  simpl. unfold Mem.storev, Val.offset_ptr, Val.addl.
+  case eval_list_sval as [lbase|] eqn:EVAL_SARGS. 2:congruence.
+  ecase (is_indexed_addr_case ADDR') as [[bb [bofs [-> ->]]]|C].
+    2:repeat autodestruct; elim C.
+  repeat autodestruct. intros EVAL_SV' EVAL_SM0 MALIVE.
   case Mem.store as [m1|] eqn:M1 in MALIVE. 2:congruence.
   eexists _ m1.
   - eassumption.
-  - simpl. rewrite EQ4, EQ1, EQ0. apply M1.
+  - simpl. unfold Val.addl.
+    rewrite EVAL_SARGS, (is_indexed_addr_eval ADDR'), EVAL_SM0, EVAL_SV'. apply M1.
   - eapply store_equiv_on. eassumption.
-    intros i' RANGE [? EVAL_SARGS RANGE'].
-    rewrite EQ4 in EVAL_SARGS. injection EVAL_SARGS as ?. subst.
+    intros i' RANGE [? EVAL_SARGS' RANGE'].
+    rewrite EVAL_SARGS' in EVAL_SARGS. injection EVAL_SARGS as ?. subst.
     revert RANGE. unfold Ptrofs.add. rewrite !Ptrofs.unsigned_repr_eq.
     simpl in RANGE'. revert RANGE'.
-    set (u := Ptrofs.unsigned). set (x := u bo). set (md := Ptrofs.modulus).
+    set (u := Ptrofs.unsigned). set (x := u bofs). set (md := Ptrofs.modulus).
     intros [? ?] [? ?].
-    assert ((x + u ofs ) mod md < (x + u ofs') mod md + size_chunk chk') by lia.
-    assert ((x + u ofs') mod md < (x + u ofs ) mod md + size_chunk chk ) by lia.
-    apply computed_addr_disjoint with (bo := Ptrofs.unsigned bo) in DJ.
-    fold u x md in DJ; lia.
+    assert (Lt0: (x + u ofs ) mod md < (x + u ofs') mod md + size_chunk chk') by lia.
+    assert (Lt1: (x + u ofs') mod md < (x + u ofs ) mod md + size_chunk chk ) by lia.
+    apply computed_addr_disjoint with (bo := x) in DJ.
+    fold u md in DJ; lia.
 Qed.
 
 End RewritingRules.
@@ -385,32 +463,31 @@ End RewritingRules.
 
 Section UtilityFunctions.
 
-Definition test_offset_lt (ofs0 : ptrofs) (chk0 : memory_chunk)
-                          (ofs1 : ptrofs) (chk1 : memory_chunk)
-  : {offset_chunk_lt ofs0 chk0 ofs1 chk1}+{True}.
-  case (zle (Ptrofs.unsigned ofs0 + size_chunk chk0) (Ptrofs.unsigned ofs1)) as [H0|].
-  case (zle (Ptrofs.unsigned ofs1 + size_chunk chk1) (Ptrofs.unsigned ofs0 + Ptrofs.modulus)) as [H1|].
-    2,3:exact (right I).
-  left. unfold offset_chunk_lt. auto.
-Defined.
+Program Definition test_offset_lt (ofs0 : ptrofs) (chk0 : memory_chunk)
+                                  (ofs1 : ptrofs) (chk1 : memory_chunk)
+  : {offset_chunk_lt ofs0 chk0 ofs1 chk1}+{True} :=
+  if zle (Ptrofs.unsigned ofs0 + size_chunk chk0) (Ptrofs.unsigned ofs1)
+  then if zle (Ptrofs.unsigned ofs1 + size_chunk chk1) (Ptrofs.unsigned ofs0 + Ptrofs.modulus)
+  then left _ else right I else right I.
+Next Obligation. unfold offset_chunk_lt. auto. Qed.
 
-Definition test_disjoint_offsets (ofs0 : ptrofs) (chk0 : memory_chunk)
-                                 (ofs1 : ptrofs) (chk1 : memory_chunk)
-  : {offset_chunk_disjoint ofs0 chk0 ofs1 chk1}+{True}.
-  case (test_offset_lt ofs0 chk0 ofs1 chk1) as [H0|_].
-  2:case (test_offset_lt ofs1 chk1 ofs0 chk0) as [H1|_].
-  1,2:left; unfold offset_chunk_disjoint; auto.
-  exact (right I).
-Defined.
+Program Definition test_disjoint_offsets (ofs0 : ptrofs) (chk0 : memory_chunk)
+                                         (ofs1 : ptrofs) (chk1 : memory_chunk)
+  : {offset_chunk_disjoint ofs0 chk0 ofs1 chk1}+{True} :=
+  if test_offset_lt ofs0 chk0 ofs1 chk1
+  then left _
+  else if test_offset_lt ofs1 chk1 ofs0 chk0
+  then left _ else right I.
+Solve All Obligations with (unfold offset_chunk_disjoint; auto).
 
-Definition test_disjoint ofs0 chk0 addr1 chk1
-  : {exists ofs1, addr1 = Aindexed ofs1 /\ offset_chunk_disjoint ofs0 chk0 ofs1 chk1}+{True}.
-  refine (match addr1 with Aindexed ofs1 => _ | _ => right I end).
-  case (test_disjoint_offsets ofs0 chk0 ofs1 chk1) as [T|].
-  - left. eauto.
-  - right. exact I.
-Defined.
-
+Program Definition test_disjoint ofs0 chk0 addr1 chk1
+  : {exists ofs1, is_indexed_addr addr1 ofs1 /\ offset_chunk_disjoint ofs0 chk0 ofs1 chk1}+{True} :=
+  match test_is_indexed addr1 with
+  | inleft ofs1 => if test_disjoint_offsets ofs0 chk0 ofs1 chk1
+                   then left _ else right I
+  | inright _   => right I
+  end.
+Next Obligation. eauto. Qed.
 
 (* Structural equality test on sval, ignoring the hashcodes *)
 
@@ -505,10 +582,10 @@ Program Fixpoint rewrite_stores_under_load (sm: smem) (chk0: memory_chunk) (ofs0
   end.
 Next Obligation.
   eapply smem_equiv_on_trans. { apply s. revert H. simpl eval_smem. repeat autodestruct. }
-  eapply smem_equiv_on_morph_smem_equiv with (sm1:=Sstore sm1 chk1 (Aindexed e0) sargs0 sv1 hc); cycle 1.
+  eapply smem_equiv_on_morph_smem_equiv with (sm1:=Sstore sm1 chk1 addr1 sargs0 sv1 hc); cycle 1.
   - reflexivity.
   - simpl. rewrite e. reflexivity.
-  - apply disjoint_store_smem_equiv_on. assumption.
+  - eapply disjoint_store_smem_equiv_on. 1,2:eassumption.
     rewrite <- e in H. exact H.
 Defined.
 Next Obligation.
@@ -529,14 +606,14 @@ Program Definition rewrite_load_deep (sm: smem)
   (trap : trapping_mode) (chk: memory_chunk) (addr: addressing) (sargs : list_sval)
   : {sv : sval |
       forall ctx, alive (eval_smem ctx sm) -> sval_equiv ctx sv (fSload sm trap chk addr sargs)}
-  := match addr with
-  | Aindexed ofs =>
+  := match test_is_indexed addr with
+  | inleft ofs =>
          fSload (rewrite_stores_under_load sm chk ofs sargs) trap chk addr sargs
   | _ => fSload sm trap chk addr sargs
   end.
 Next Obligation.
   case rewrite_stores_under_load as [sm' SM]. simpl.
-  apply rewrite_load_equiv_on.
+  eapply rewrite_load_equiv_on. eassumption.
   apply SM.
   assumption.
 Qed.
@@ -548,10 +625,10 @@ Fixpoint rewrite_load_shallow (sm: smem)
   (trap : trapping_mode) (chk: memory_chunk) (addr: addressing) (sargs : list_sval)
   {struct sm}
   : option sval
-  := match addr, sm with
-  | Aindexed ofs, Sstore sm1 chk1 (Aindexed ofs1) sargs1 sv1 _ =>
+  := match test_is_indexed addr, sm with
+  | inleft (exist _ ofs _), Sstore sm1 chk1 addr1 sargs1 sv1 _ =>
       if list_sval_eqv_dec sargs sargs1
-        &&& (if test_disjoint_offsets ofs chk ofs1 chk1 then true else false)
+        &&& (if test_disjoint ofs chk addr1 chk1 then true else false)
       then Some match rewrite_load_shallow sm1 trap chk addr sargs with
            | Some sv' => sv'
            | None     => fSload sm1 trap chk addr sargs
@@ -566,16 +643,14 @@ Lemma rewrite_load_shallow_correct
    let r := eval_sval ctx (fSload sm trap chunk addr sargs) in
    alive (eval_smem ctx sm) -> eval_sval ctx rew = r.
 Proof.
-  induction sm as [|sm1 IH chk1 addr1 sargs1 sv1 ?]; simpl in RW; destruct addr; try congruence.
-  destruct addr1; try congruence.
+  induction sm as [|sm1 IH chk1 addr1 sargs1 sv1 ?]; simpl in RW;
+    destruct (test_is_indexed addr) as [[ofs]|]; try congruence.
   destruct list_sval_eqv_dec as [EQ|] in RW. 2:congruence.
-  destruct test_disjoint_offsets as [DISJ|] in RW. 2:congruence.
+  destruct test_disjoint as [[ofs1 [? DISJ]]|] in RW. 2:congruence.
   injection RW as RW.
   do 2 replace_by sargs1 sargs ltac:(simpl; rewrite EQ; reflexivity).
   intros r MALIVE.
-  exploit rewrite_load_store.
-    exact DISJ.
-    exact MALIVE.
+  exploit rewrite_load_store. 3:exact DISJ. all:eauto.
   set (r' := _ : option val). replace r' with r by (unfold r, r', fSload; reflexivity).
   intro LS. rewrite LS.
   destruct rewrite_load_shallow eqn:Rec in RW; subst rew.
@@ -625,19 +700,23 @@ Fixpoint rewrite_store_base_offsets (sm: smem)
   (chk: memory_chunk) (addr: addressing) (sargs : list_sval) (sv : sval)
   {struct sm}
   : option smem
-  := match addr, sm with
-  | Aindexed ofs, Sstore sm1 chk1 (Aindexed ofs1) sargs1 sv1 _ =>
-      if zlt ofs1.(Ptrofs.intval) ofs.(Ptrofs.intval)
-        &&& (list_sval_eqv_dec sargs sargs1
-        &&& (if test_disjoint_offsets ofs chk ofs1 chk1 then true else false))
-      then let sm2 :=
-              match rewrite_store_base_offsets sm1 chk addr sargs sv with
-              | Some sv' => sv'
-              | None     => fSstore sm1 chk addr sargs sv
-              end
-            in
-            Some (fSstore sm2 chk1 (Aindexed ofs1) sargs1 sv1)
-      else None
+  := match test_is_indexed addr, sm with
+  | inleft (exist _ ofs _), Sstore sm1 chk1 addr1 sargs1 sv1 _ =>
+      match test_is_indexed addr1 with
+      | inleft (exist _ ofs1 _) =>
+          if zlt ofs1.(Ptrofs.intval) ofs.(Ptrofs.intval)
+            &&& (list_sval_eqv_dec sargs sargs1
+            &&& (if test_disjoint_offsets ofs chk ofs1 chk1 then true else false))
+          then let sm2 :=
+                  match rewrite_store_base_offsets sm1 chk addr sargs sv with
+                  | Some sv' => sv'
+                  | None     => fSstore sm1 chk addr sargs sv
+                  end
+                in
+                Some (fSstore sm2 chk1 addr1 sargs1 sv1)
+          else None
+      | _ => None
+      end
   | _,_ => None
   end.
 
@@ -646,22 +725,23 @@ Lemma rewrite_store_base_offsets_correct
    forall rew (RW: rewrite_store_base_offsets sm chunk addr sargs sv = Some rew),
    smem_equiv ctx rew (fSstore sm chunk addr sargs sv).
 Proof.
-  induction sm as [|sm1 IH chk1 addr1 sargs1 sv1 ?]; intros; simpl in RW; destruct addr; try congruence.
-  destruct addr1; try congruence.
+  induction sm as [|sm1 IH chk1 addr1 sargs1 sv1 ?]; intros; simpl in RW;
+    destruct (test_is_indexed addr) as [[]|]; try congruence.
+  destruct (test_is_indexed addr1) as [[]|]; try congruence.
   destruct zlt in RW. 2:congruence.
   destruct list_sval_eqv_dec as [EQ|] in RW. 2:congruence.
   destruct test_disjoint_offsets as [DISJ|] in RW. 2:congruence.
   injection RW as RW.
   set (sm2 := _ : smem) in RW at 2.
   subst rew.
-  set (sm2' := fSstore sm1 chunk (Aindexed i) sargs sv).
+  set (sm2' := fSstore sm1 chunk addr sargs sv).
   assert (SM2: smem_equiv ctx sm2 sm2').
     { unfold sm2. autodestruct. intro.
       apply IH. reflexivity. }
   clearbody sm2.
   do 2 replace_by sargs1 sargs ltac:(simpl; rewrite EQ; reflexivity).
   replace_by sm2 sm2' ltac:(simpl; rewrite SM2; reflexivity).
-  apply rewrite_store_store.
+  eapply rewrite_store_store; eauto.
   apply or_comm. exact DISJ.
 Qed.
 
