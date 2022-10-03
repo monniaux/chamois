@@ -53,7 +53,7 @@ let option_mtune = ref ""
 
 let option_fprepass = ref true
 let option_fprepass_sched = ref "regpres"
-let option_fprepass_alias_rel = ref true
+let option_fprepass_alias_rel = ref false
 let option_fprepass_alias_abs = ref false
 let option_fprepass_alias_trivial = ref false
 let option_fprepass_print_makespan = ref false
