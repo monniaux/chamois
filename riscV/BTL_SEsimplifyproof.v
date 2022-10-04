@@ -28,17 +28,20 @@ Proof.
   intros; rewrite Ptrofs.add_assoc, Ptrofs.add_zero_l. reflexivity.
 Qed.
 
+Lemma mull_shll_lone v n:
+  Int.ltu n Int64.iwordsize' = true ->
+  Val.mull v (Vlong (Int64.shl' Int64.one n)) = Val.shll v (Vint n).
+Proof.
+  unfold Val.mull, Val.shll; autodestruct.
+  intros _ LTU; rewrite LTU; clear LTU; f_equal.
+  symmetry; apply Int64.shl'_mul.
+Qed.
+
 Local Open Scope hashlist_full.
 Local Open Scope option_monad_scope.
 Import ListNotations.
 
-Remark find_subterm_aff64_rv_inl sv l:
-  find_subterm_aff64_rv sv = Some (inl l) ->
-  exists h1 h2, sv = Sop (Olongconst l) [ \ h1 ] h2.
-Proof.
-  unfold find_subterm_aff64_rv; autodestruct.
-  try_simplify_someHyps.
-Qed.
+(** Decomposing properties about affine symbolic values *)
 
 Remark select_op_aff64_rv_correct op:
   select_op_aff64_rv op = true -> op = Oaddl.
@@ -55,8 +58,36 @@ Proof.
   try_simplify_someHyps.
 Qed.
 
+Remark find_subterm_aff64_rv_inl sv l:
+  find_subterm_aff64_rv sv = Some (inl l) ->
+  exists h1 h2, sv = Sop (Olongconst l) [ \ h1 ] h2.
+Proof.
+  unfold find_subterm_aff64_rv; autodestruct.
+  try_simplify_someHyps.
+Qed.
+
+Remark find_term_const_aff64_rv_correct sv1 sv2: forall l sv3,
+  find_term_const_aff64_rv sv1 sv2 = Some (l, sv3) ->
+  exists h1 h2,
+    sv1 = Sop (Olongconst l) [ \ h1 ] h2 /\ sv2 = sv3 \/
+    sv2 = Sop (Olongconst l) [ \ h1 ] h2 /\ sv1 = sv3.
+Proof.
+  unfold find_term_const_aff64_rv.
+  destruct (find_subterm_aff64_rv sv1) as [[l1|rsv1]|] eqn:ST1.
+  2,3: destruct (find_subterm_aff64_rv sv2) as [[l2|rsv2]|] eqn:ST2.
+  3,4,6,7: congruence.
+  all: intros ? ? HI; inv HI.
+  1:
+    apply find_subterm_aff64_rv_inl in ST1 as (h1' & h2' & SV1); subst;
+    do 2 eexists; left; auto.
+  all:
+    apply find_subterm_aff64_rv_inl in ST2 as (h1' & h2' & SV2); subst;
+    do 2 eexists; right; auto.
+Qed.
+
+(** Affine accumulation properties *)
+
 Definition accv_aff64_rv v1 v2 := Val.addl v1 v2.
-Definition scalev_aff64_rv l v := Val.mull l v.
 
 Remark accv_aff64_rv_eval: forall ctx v1 v2 op,
   select_op_aff64_rv op = true ->
@@ -83,43 +114,7 @@ Proof.
 Qed.
 Local Hint Resolve accv_aff64_rv_assoc: core.
 
-Remark scalev_aff64_rv_distr: forall ctx op vl v1 scv1 v2,
-  select_op_aff64_rv op = true ->
-  scalev_aff64_rv vl v1 = scv1 ->
-  eval_operation (cge ctx) (csp ctx) op [scv1; scalev_aff64_rv vl v2]
-    (cm0 ctx) =
-  (SOME vr <- eval_operation (cge ctx) (csp ctx) op [v1; v2] (cm0 ctx)
-     IN Some (scalev_aff64_rv vl vr)).
-Proof.
-  intros until v2; intros SEL.
-  apply select_op_aff64_rv_correct in SEL; subst; simpl.
-  intros X; inv X; unfold scalev_aff64_rv; f_equal.
-  rewrite Val.mull_addl_distr_r; reflexivity.
-Qed.
-Local Hint Resolve scalev_aff64_rv_distr: core.
-
-Remark find_term_const_aff64_rv_correct sv1 sv2: forall l sv3,
-  find_term_const_aff64_rv sv1 sv2 = Some (l, sv3) ->
-  exists h1 h2,
-    sv1 = Sop (Olongconst l) [ \ h1 ] h2 /\ sv2 = sv3 \/
-    sv2 = Sop (Olongconst l) [ \ h1 ] h2 /\ sv1 = sv3.
-Proof.
-  unfold find_term_const_aff64_rv.
-  destruct (find_subterm_aff64_rv sv1) as [[l1|rsv1]|] eqn:ST1.
-  2,3: destruct (find_subterm_aff64_rv sv2) as [[l2|rsv2]|] eqn:ST2.
-  3,4,6,7: congruence.
-  all: intros ? ? HI; inv HI.
-  1:
-    apply find_subterm_aff64_rv_inl in ST1 as (h1' & h2' & SV1); subst;
-    do 2 eexists; left; auto.
-  all:
-    apply find_subterm_aff64_rv_inl in ST2 as (h1' & h2' & SV2); subst;
-    do 2 eexists; right; auto.
-Qed.
-
-(* TODO remove the _aff64 and make a section *)
-
-Remark mul_increment ctx sv1 sv2 sv3 sv4 i:
+Remark accv_mul_increment ctx sv1 sv2 sv3 sv4 i:
   find_mul_aff64_rv sv1 = Some (i, sv2) ->
   sv1 = sv3 /\ sv2 = sv4 \/ sv1 = sv4 /\ sv2 = sv3 ->
   eval_sval ctx (build_mul_aff64_rv (build_const_aff64_rv
@@ -138,7 +133,55 @@ Proof.
     rewrite Int64.add_commut; auto.
 Qed.
 
-Remark compare_aff64_rv_correct: forall ctx sv1 sv2 sv3,
+(** Affine scale properties *)
+
+Definition scalev_aff64_rv l v := Val.mull l v.
+
+Remark scalev_aff64_rv_distr: forall ctx op vl v1 scv1 v2,
+  select_op_aff64_rv op = true ->
+  scalev_aff64_rv vl v1 = scv1 ->
+  eval_operation (cge ctx) (csp ctx) op [scv1; scalev_aff64_rv vl v2]
+    (cm0 ctx) =
+  (SOME vr <- eval_operation (cge ctx) (csp ctx) op [v1; v2] (cm0 ctx)
+     IN Some (scalev_aff64_rv vl vr)).
+Proof.
+  intros until v2; intros SEL.
+  apply select_op_aff64_rv_correct in SEL; subst; simpl.
+  intros X; inv X; unfold scalev_aff64_rv; f_equal.
+  rewrite Val.mull_addl_distr_r; reflexivity.
+Qed.
+Local Hint Resolve scalev_aff64_rv_distr: core.
+
+Remark scale_aff64_rv_correct: forall ctx l sv,
+  eval_sval ctx (scale_aff64_rv l sv) =
+  (SOME v <- eval_sval ctx sv IN Some (scalev_aff64_rv (Vlong l) v)).
+Proof.
+  intros until sv; unfold scale_aff64_rv.
+  destruct (find_mul_aff64_rv _) eqn:FIND1;
+  [ destruct p | destruct (find_subterm_aff64_rv _) as [[|]|] eqn:FIND2 ].
+  - (* sv2 = mul *)
+    revert FIND1; unfold find_mul_aff64_rv; autodestruct.
+    intros X FIND1; inv X.
+    apply find_term_const_aff64_rv_correct in FIND1 as (h6 & h7 & [C|C]);
+    decompose [and] C; clear C; subst; simpl; autodestruct.
+    all: intros _; f_equal; fold (Val.mull (Vlong l) (Vlong i)).
+    all: rewrite Val.mull_assoc; auto.
+    rewrite (Val.mull_commut v _); auto.
+  - (* sv2 = const *)
+    apply find_subterm_aff64_rv_inl in FIND2 as (h3 & h4 & SV); subst.
+    simpl; f_equal.
+  - (* sv2 = input *)
+    revert FIND2; unfold find_subterm_aff64_rv; autodestruct.
+  - (* sv2 = unknown *)
+    simpl; autodestruct. 
+Qed.
+Local Hint Resolve scale_aff64_rv_correct: core.
+
+(* TODO remove the _aff64 and make a section *)
+
+(** Compare, merge, and "acc0" (addition over the constant term of Sfoldr) *)
+
+Lemma compare_aff64_rv_correct: forall ctx sv1 sv2 sv3,
   compare_aff64_rv sv1 sv2 = Eq ->
   merge_aff64_rv sv1 sv2 = Some sv3 ->
   eval_sval ctx (sv3) =
@@ -151,7 +194,7 @@ Proof.
   try destruct p; try destruct p0;
   intros sv3 FCMP HI; inv HI;
   apply fast_cmp_Eq_correct in FCMP; subst.
-  2,3: eapply mul_increment; eauto.
+  2,3: eapply accv_mul_increment; eauto.
   - (* mul * mul *)
     revert FIND1 FIND2; unfold find_mul_aff64_rv; do 2 autodestruct.
     intros X1 X2 FIND1 FIND2; inv X1; inv X2.
@@ -176,7 +219,7 @@ Proof.
 Qed.
 Local Hint Resolve compare_aff64_rv_correct: core.
 
-Remark acc0_aff64_rv_correct: forall ctx sv1 sv2,
+Lemma acc0_aff64_rv_correct: forall ctx sv1 sv2,
   eval_sval ctx (acc0_aff64_rv sv1 sv2) =
   (SOME v1 <- eval_sval ctx sv1
      IN SOME v2 <- eval_sval ctx sv2 IN Some (accv_aff64_rv v1 v2)).
@@ -191,6 +234,8 @@ Proof.
   all: simpl; do 2 autodestruct.
 Qed.
 Local Hint Resolve acc0_aff64_rv_correct: core.
+
+(** Convertion of symbolic values to affine terms *)
 
 Remark foldrof_aff64_rv_break sv op lsv sv0:
   foldrof_aff64_rv sv = (op, lsv, sv0) ->
@@ -272,7 +317,9 @@ Proof.
     apply addl_neutral_protected.
 Qed.
 
-Lemma add_foldr_aff64_rv_correct sv1 sv2: forall fsv v1 v2 ctx,
+(** Addition over affine terms *)
+
+Theorem add_foldr_aff64_rv_correct sv1 sv2: forall fsv v1 v2 ctx,
   add_foldr_aff64_rv sv1 sv2 = Some fsv ->
   eval_sval ctx sv1 = Some v1 ->
   eval_sval ctx sv2 = Some v2 ->
@@ -288,47 +335,6 @@ Proof.
     (acc0_aff64_rv s s0) by (subst; simpl; auto).
   replace (Val.addl v1 v2) with (accv_aff64_rv v1' v2').
   erewrite (merge_correct accv_aff64_rv); eauto.
-Qed.
-
-Remark scale_aff64_rv_correct: forall ctx l sv,
-  eval_sval ctx (scale_aff64_rv l sv) =
-  (SOME v <- eval_sval ctx sv IN Some (scalev_aff64_rv (Vlong l) v)).
-Proof.
-  intros until sv; unfold scale_aff64_rv.
-  destruct (find_mul_aff64_rv _) eqn:FIND1;
-  [ destruct p | destruct (find_subterm_aff64_rv _) as [[|]|] eqn:FIND2 ].
-  - (* sv2 = mul *)
-    revert FIND1; unfold find_mul_aff64_rv; autodestruct.
-    intros X FIND1; inv X.
-    apply find_term_const_aff64_rv_correct in FIND1 as (h6 & h7 & [C|C]);
-    decompose [and] C; clear C; subst; simpl; autodestruct.
-    all: intros _; f_equal; fold (Val.mull (Vlong l) (Vlong i)).
-    all: rewrite Val.mull_assoc; auto.
-    rewrite (Val.mull_commut v _); auto.
-  - (* sv2 = const *)
-    apply find_subterm_aff64_rv_inl in FIND2 as (h3 & h4 & SV); subst.
-    simpl; f_equal.
-  - (* sv2 = input *)
-    revert FIND2; unfold find_subterm_aff64_rv; autodestruct.
-  - (* sv2 = unknown *)
-    simpl; autodestruct. 
-Qed.
-Local Hint Resolve scale_aff64_rv_correct: core.
-
-Lemma find_term_const_rescale_correct sv1 sv2: forall l sv3 v1 v2 ctx,
-  find_term_const_aff64_rv sv1 sv2 = Some (l, sv3) ->
-  eval_sval ctx sv1 = Some v1 ->
-  eval_sval ctx sv2 = Some v2 ->
-  eval_sval ctx (rescale select_op_aff64_rv (scale_aff64_rv l) sv3)
-  = Some (Val.mull v1 v2).
-Proof.
-  intros until ctx; intros FIND ESV1 ESV2.
-  apply find_term_const_aff64_rv_correct in FIND as (h1 & h2 & [C|C]);
-  decompose [and] C; clear C; subst; simpl.
-  all: erewrite (rescale_correct (scalev_aff64_rv (Vlong l))); eauto;
-       rewrite scale_aff64_rv_correct; rewrite ESV1 || rewrite ESV2;
-       simpl in ESV1, ESV2; inv ESV1; inv ESV2; try reflexivity.
-  rewrite Val.mull_commut; reflexivity.
 Qed.
 
 Lemma sr_addl_correct (ctx: iblock_common_context) args fsv lsv l hlsv: forall
@@ -369,6 +375,24 @@ Proof.
   apply (add_foldr_aff64_rv_correct (build_const_aff64_rv n) s); auto.
 Qed.
 
+(** Multiplication over affine terms *)
+
+Theorem find_term_const_rescale_correct sv1 sv2: forall l sv3 v1 v2 ctx,
+  find_term_const_aff64_rv sv1 sv2 = Some (l, sv3) ->
+  eval_sval ctx sv1 = Some v1 ->
+  eval_sval ctx sv2 = Some v2 ->
+  eval_sval ctx (rescale select_op_aff64_rv (scale_aff64_rv l) sv3)
+  = Some (Val.mull v1 v2).
+Proof.
+  intros until ctx; intros FIND ESV1 ESV2.
+  apply find_term_const_aff64_rv_correct in FIND as (h1 & h2 & [C|C]);
+  decompose [and] C; clear C; subst; simpl.
+  all: erewrite (rescale_correct (scalev_aff64_rv (Vlong l))); eauto;
+       rewrite scale_aff64_rv_correct; rewrite ESV1 || rewrite ESV2;
+       simpl in ESV1, ESV2; inv ESV1; inv ESV2; try reflexivity.
+  rewrite Val.mull_commut; reflexivity.
+Qed.
+
 Lemma sr_mull_correct (ctx: iblock_common_context) args fsv lsv l hlsv: forall
   (H: match lsv with
       | nil => None
@@ -390,15 +414,6 @@ Proof.
   simpl in ELSVEQ; revert ELSVEQ; do 2 autodestruct; intros.
   rewrite <- ELSVEQ in OK; inv OK.
   apply (find_term_const_rescale_correct s s0); auto.
-Qed.
-
-Lemma mull_shll_lone v n:
-  Int.ltu n Int64.iwordsize' = true ->
-  Val.mull v (Vlong (Int64.shl' Int64.one n)) = Val.shll v (Vint n).
-Proof.
-  unfold Val.mull, Val.shll; autodestruct.
-  intros _ LTU; rewrite LTU; clear LTU; f_equal.
-  symmetry; apply Int64.shl'_mul.
 Qed.
 
 Lemma sr_shllimm_correct (ctx: iblock_common_context) args fsv lsv l n hlsv: forall

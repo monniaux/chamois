@@ -98,13 +98,9 @@ Notation "'alive' o" := (o = None -> False) (at level 0).
 End SvalNotations.
 Import SvalNotations.
 
-(****
-  Quelques essais sur la représentation des formes affines (à déplacer / effacer).
-*)
+(** Semantics of partial affine forms with [Sfoldr] *)
 
-
-(* forme généralisée du lemme qui dit que la multiplication se distribue sur l'addition ?
-*)
+(** Scaling affine forms *)
 
 Section Scale.
 
@@ -165,7 +161,7 @@ Definition rescale (sv: sval): sval :=
   | _ => scale sv
   end.
 
-Lemma rescale_correct ctx sv v:
+Theorem rescale_correct ctx sv v:
   eval_sval ctx (scale sv) = Some v ->
   eval_sval ctx (rescale sv) = Some v.
 Proof.
@@ -181,13 +177,13 @@ Qed.
 End Scale.
 
 Import Datatypes.
-(* Essai d'une fonction "merge" sur les listes triées *)
+
+(** Accumulating and merging affine forms *)
 
 Section Accumulate.
 
 Variable accv: val -> val -> val.
 Variable select_op: operation -> bool.
-Variable illtyped: val -> Prop.
 
 Hypothesis accv_eval: forall ctx v1 v2 op,
     select_op op = true ->
@@ -251,12 +247,7 @@ Fixpoint merge (l1 l2: list_sval) {struct l1}: list_sval :=
     end) l2
   end.
 
-(* Peut être unifier les cas en utilisant une fonction qui fait
-   acc et/ou scale en même temps avec un paramètre?
-
- *)
-
-Lemma merge_correct ctx l1 op
+Theorem merge_correct ctx l1 op
   (OK_op: select_op op = true): forall l2 v1 v2 sv0_1 sv0_2 h1 h2,
   eval_sval ctx (Sfoldr op l1 sv0_1 h1) = Some v1 -> 
   eval_sval ctx (Sfoldr op l2 sv0_2 h2) = Some v2 ->
@@ -313,10 +304,7 @@ Qed.
 
 End Accumulate.
 
-(****
-  FIN des essais sur la représentation des formes affines 
-*)
-
+(** End of semantics of partial affine forms *)
 
 Definition eval_scondition ctx (cond: condition) (lsv: list_sval): option bool :=
   SOME args <- eval_list_sval ctx lsv IN

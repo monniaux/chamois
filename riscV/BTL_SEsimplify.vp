@@ -462,12 +462,10 @@ Local Open Scope positive_scope.
 (** * Affine terms rewritings *)
 
 Declare Scope hashlist_match.
-
 Notation "'[]'" := (Snil _): hashlist_match.
 Notation "'[' sv1 ';' sv2 ']'" := (Scons sv1 (Scons sv2 (Snil _) _) _): hashlist_match.
 
 Declare Scope hashlist_full.
-
 Notation "[ \ h ]" := (Snil h): hashlist_full.
 Notation "[ sv1 \ h1 ; sv2 \ h2 ; \ h3 ]" := (Scons sv1 (Scons sv2 (Snil h1) h2) h3) (h2 at next level): hashlist_full.
 
@@ -594,6 +592,9 @@ Definition add_foldr_aff64_rv sv1 sv2 :=
     Some (fSfoldr op1 lsv const)
   else None.
 
+(** Some examples for computing affine forms *)
+
+(*
 Definition wrapper_add sv1 sv2 :=
   match add_foldr_aff64_rv sv1 sv2 with
   | Some sv => sv
@@ -627,6 +628,7 @@ Compute (OI 1) \+ (OL 3).
 Compute ((OL 3) \+ (OI 1)) \* (n2l 10).
 
 Local Close Scope affine_examples.
+*)
 
 (** Rewriting SR *)
 
