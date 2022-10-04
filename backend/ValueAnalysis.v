@@ -16,6 +16,7 @@ Require Import Compopts AST Linking.
 Require Import Values Memory Globalenvs Builtins Events.
 Require Import Registers Op RTL.
 Require Import ValueDomain ValueAOp Liveness.
+Require Import Axioms.
 
 (** * The dataflow analysis *)
 
@@ -1929,8 +1930,6 @@ Proof.
   intros; red; intros. exploit Q; eauto. intros [U V].
   unfold Genv.perm_globvar in V; rewrite RO, NVOL in V. inv V.
 Qed.
-
-Require Import Axioms.
 
 Theorem sound_initial:
   forall st, initial_state prog st -> sound_state prog st.

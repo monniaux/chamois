@@ -202,7 +202,7 @@ Module BTL_BBpassesproof.
 
   End PRESERVATION.
 
-  Instance TransfBTL_BBpasses: TransfLink match_prog := pass_match_link (compose_passes bb_passes).
+  Global Instance TransfBTL_BBpasses: TransfLink match_prog := pass_match_link (compose_passes bb_passes).
 
 End BTL_BBpassesproof.
 
@@ -266,6 +266,6 @@ Module BTL_SBpassesproof.
 
   End PRESERVATION.
 
-  Instance TransfBTL_SBpasses: TransfLink match_prog := pass_match_link (compose_passes sbscheduling_passes).
+  Global Instance TransfBTL_SBpasses: TransfLink match_prog := pass_match_link (compose_passes sbscheduling_passes).
 
 End BTL_SBpassesproof.
