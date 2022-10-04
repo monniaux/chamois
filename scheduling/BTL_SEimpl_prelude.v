@@ -861,27 +861,26 @@ Definition hrs_rsv_set_input r (args: list reg) rsv hrs :=
 
 Lemma sis_set_rop_input r rop lr sis:
   sis_set_rop r rop (ir_input_of lr) sis sis
-  = option_map (fun sv => set_sreg r sv sis)
-      (root_sapply rop (ir_input_of lr) sis si_empty).
+  = SOME args <- lmap_sv sis lr IN
+    Some (set_sreg r (root_apply rop args (sis_smem sis)) sis).
 Proof.
-  unfold root_sapply, sis_set_rop, option_map.
-  replace (lmap_sv (ir_subst_si sis si_empty) (ir_input_of lr))
-     with (lmap_sv (sis_get_ireg sis sis)     (ir_input_of lr)).
-  autodestruct.
-  induction lr. reflexivity. simpl.
-  rewrite IHlr. reflexivity.
+  unfold sis_set_rop.
+  replace (lmap_sv (sis_get_ireg sis sis) (ir_input_of lr)) with (lmap_sv sis lr). reflexivity.
+  induction lr.
+  - reflexivity.
+  - simpl; rewrite IHlr; reflexivity.
 Qed.
 
 Lemma hrs_rsv_set_input_spec ctx sis r lr rsv hrs
   (RR: ris_refines_ok ctx hrs sis):
   WHEN hrs_rsv_set_input r lr rsv hrs ~> hrs' THEN
-  exists sv,
-    rsv (ir_input_of lr) sis si_empty = Some sv /\
-    ris_refines ctx hrs' (set_sreg r sv sis).
+  exists args,
+    lmap_sv sis lr = Some args /\
+    ris_refines ctx hrs' (set_sreg r (root_apply rsv args (sis_smem sis)) sis).
 Proof.
   intros hrs' SET.
   eapply hrs_rsv_set_spec in SET as (sv & ROP & RR'); eauto.
-  rewrite sis_set_rop_input in ROP; revert ROP; unfold option_map.
+  rewrite sis_set_rop_input in ROP; revert ROP.
   autodestruct; intros _; injection 1 as <-; eauto.
 Qed.
 

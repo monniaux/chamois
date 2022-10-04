@@ -385,19 +385,11 @@ Proof.
     eapply hrexec_final_sfv_spec in SFV as (sfv' & -> & SIMU); eauto.
     apply wrst_ref; constructor; simpl; auto.
   - (* Bop *)
-    intros next SET rst K.
-    replace (sexec_op op args dest sis)
-       with (SOME sv <- root_sapply (Rop op) (ir_input_of args) sis si_empty IN
-             Some (set_sreg dest sv sis))
-       by (unfold sexec_op, root_sapply; rewrite <- lmap_sv_input_subst; autodestruct).
+    intros next SET rst K; unfold sexec_op.
     eapply hrs_rsv_set_input_spec in SET as (sis1 & -> & RR1); eauto.
     eapply CONT; eauto.
   - (* Bload *)
-    intros next SET rst K.
-    replace (sexec_load trap chunk addr args dest sis)
-       with (SOME sv <- root_sapply (Rload trap chunk addr) (ir_input_of args) sis si_empty IN
-             Some (set_sreg dest sv sis))
-       by (unfold sexec_load, root_sapply; rewrite <- lmap_sv_input_subst; autodestruct).
+    intros next SET rst K; unfold sexec_load.
     eapply hrs_rsv_set_input_spec in SET as (sis1 & -> & RR1); eauto.
     eapply CONT; eauto.
   - (* Bstore *)
