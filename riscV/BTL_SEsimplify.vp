@@ -481,24 +481,24 @@ Nondetfunction select_op_aff64_rv op :=
   | _ => false
   end.
 
-Nondetfunction get_subterm_aff64_rv sv :=
+Nondetfunction find_subterm_aff64_rv sv :=
   match sv with
-  | Sinput r h => Some (inr (r, sv))
+  | Sinput r h => Some (inr r)
   | Sop (Olongconst l) [ \ h1 ] h2 => Some (inl l)
   | _ => None
   end.
 
-Definition split_term_const_aff64_rv sv1 sv2 :=
-  match get_subterm_aff64_rv sv1, get_subterm_aff64_rv sv2 with
+Definition find_term_const_aff64_rv sv1 sv2 :=
+  match find_subterm_aff64_rv sv1, find_subterm_aff64_rv sv2 with
   | Some (inl l), _ => Some (l, sv2)
   | _, Some (inl l) => Some (l, sv1)
   | _, _ => None
   end.
 
-Nondetfunction match_mul_aff64_rv sv :=
+Nondetfunction find_mul_aff64_rv sv :=
   match sv with
   | Sop Omull [ sv1 \ h1 ; sv2 \ h2; \ h3 ] h4 =>
-      split_term_const_aff64_rv sv1 sv2
+      find_term_const_aff64_rv sv1 sv2
   | _ => None
   end.
 
@@ -507,39 +507,56 @@ Definition build_mul_aff64_rv sv1 sv2 := fSop Omull (make_lfsv_cmp false sv1 sv2
 Definition build_flsv_single sv := fScons sv fSnil.
 
 Definition scale_aff64_rv l1 sv :=
-  match match_mul_aff64_rv sv with
+  match find_mul_aff64_rv sv with
   | Some (l2, sv') =>
       let const := build_const_aff64_rv (Int64.mul l1 l2) in
       build_mul_aff64_rv const sv'
   | None =>
-      match get_subterm_aff64_rv sv with
+      match find_subterm_aff64_rv sv with
       | Some (inl l2) =>
           build_const_aff64_rv (Int64.mul l1 l2)
       | _ =>
-          let fconst := build_const_aff64_rv Int64.zero in
-          let const :=  build_const_aff64_rv l1 in
-          let mul := build_mul_aff64_rv const sv in
-          fSfoldr op_aff64_rv (build_flsv_single mul) fconst
+          let const := build_const_aff64_rv l1 in
+          build_mul_aff64_rv const sv
       end
   end.
 
 Nondetfunction is_aff64_rv sv :=
   match sv with
-  | Sfoldr op l sv0 h => Some (op, l, sv0)
+  | Sfoldr op l sv0 h =>
+      if select_op_aff64_rv op then Some (Oaddl, l, sv0)
+      else None
   | _ => None
   end.
 
 Definition merge_aff64_rv sv1 sv2 :=
-  match match_mul_aff64_rv sv1, match_mul_aff64_rv sv2 with
+  match find_mul_aff64_rv sv1, find_mul_aff64_rv sv2 with
   | Some (l1, sv1), Some (l2, sv2) =>
       let const := build_const_aff64_rv (Int64.add l1 l2) in
-      build_mul_aff64_rv const sv1
-  | _, _ => sv1
+      Some (build_mul_aff64_rv const sv1)
+  | Some (l, sv), None
+  | None, Some (l, sv) =>
+      let const := build_const_aff64_rv (Int64.add Int64.one l) in
+      Some (build_mul_aff64_rv const sv)
+  | _, _ => match find_subterm_aff64_rv sv1 with
+            | Some (inr _) =>
+                let const := build_const_aff64_rv (Int64.repr 2) in
+                Some (build_mul_aff64_rv const sv1)
+            | _ => None
+            end
+  end.
+
+Definition acc0_aff64_rv sv1 sv2 :=
+  match find_subterm_aff64_rv sv1, find_subterm_aff64_rv sv2 with
+  | Some (inl l1), Some (inl l2) => build_const_aff64_rv (Int64.add l1 l2)
+  | _, _ => fSop op_aff64_rv (make_lfsv_cmp false sv1 sv2)
   end.
 
 Definition compare_aff64_rv sv1 sv2 :=
-  match match_mul_aff64_rv sv1, match_mul_aff64_rv sv2 with
+  match find_mul_aff64_rv sv1, find_mul_aff64_rv sv2 with
   | Some (l1, sv1), Some (l2, sv2) => fast_cmp sval_get_hid sv1 sv2
+  | Some (l, sv), None => fast_cmp sval_get_hid sv sv2
+  | None, Some (l, sv) => fast_cmp sval_get_hid sv sv1
   | _, _ => fast_cmp sval_get_hid sv1 sv2
   end.
 
@@ -551,64 +568,31 @@ Notation "'INL' X <- A 'IN' B" := (match A with inl X => B | inr _ => None end)
 
 Local Open Scope sum_type_scope.
 
-Definition add_foldr_aff64_rv_aux1 (op: operation) (lsv: list_sval) (sv0 sv: sval): option sval :=
-  match get_subterm_aff64_rv sv with
-  | Some (inl l1) =>
-      SOME s_l2_sv <- get_subterm_aff64_rv sv0 IN
-      INL l2 <- s_l2_sv IN
-      let const := build_const_aff64_rv (Int64.add l1 l2) in
-      Some (fSfoldr op lsv const)
-  | Some (inr (_, svI)) =>
-      let const := build_const_aff64_rv (Int64.one) in
-      let flsv := build_flsv_single (build_mul_aff64_rv const svI) in
-      let lsv' := merge merge_aff64_rv compare_aff64_rv lsv flsv in
-      Some (fSfoldr op lsv' sv0)
+Definition foldrof_aff64_rv sv: (operation * list_sval * sval) :=
+  match is_aff64_rv sv with
+  | Some (op, lsv, sv0) => (op, lsv, sv0)
   | None =>
-      let flsv := build_flsv_single sv in
-      let lsv' := merge merge_aff64_rv compare_aff64_rv lsv flsv in
-      Some (fSfoldr op lsv' sv0)
+      match find_subterm_aff64_rv sv with
+      | Some (inl l) => (op_aff64_rv, fSnil, build_const_aff64_rv l)
+      | _ =>
+          let lsv := build_flsv_single sv in
+          (op_aff64_rv, lsv, build_const_aff64_rv Int64.zero)
+      end
   end.
 
-Definition add_foldr_aff64_rv_aux2 (sv1 sv2: sval): option sval :=
-  match get_subterm_aff64_rv sv1, get_subterm_aff64_rv sv2 with
-  | Some (inl l1), Some (inl l2) => Some (build_const_aff64_rv (Int64.add l1 l2))
-  | Some (inl l), Some (inr (_, svI))
-  | Some (inr (_, svI)), Some (inl l) =>
-      let const := build_const_aff64_rv Int64.one in
-      let flsv := build_flsv_single (build_mul_aff64_rv const svI) in
-      let fconst := build_const_aff64_rv l in
-      Some (fSfoldr op_aff64_rv flsv fconst)
-  | Some (inr (r1, svI1)), Some (inr (r2, svI2)) =>
-      let fconst := build_const_aff64_rv Int64.zero in
-      if r1 =? r2 then
-        let const := build_const_aff64_rv (Int64.repr 2) in
-        let flsv := build_flsv_single (build_mul_aff64_rv const svI1) in
-        Some (fSfoldr op_aff64_rv flsv fconst)
-      else
-        let const1 := build_const_aff64_rv Int64.one in
-        let const2 := build_const_aff64_rv Int64.one in
-        let mul1 := build_mul_aff64_rv const1 svI1 in
-        let mul2 := build_mul_aff64_rv const2 svI2 in
-        let flsv := fScons mul2 (build_flsv_single mul1) in
-        Some (fSfoldr op_aff64_rv flsv fconst)
-  | _, _ => None
-  end.
+Local Open Scope lazy_bool_scope.
 
 Definition add_foldr_aff64_rv sv1 sv2 :=
-  match is_aff64_rv sv1, is_aff64_rv sv2 with
-  | Some (op1, lsv1, sv0_1), Some (op2, lsv2, sv0_2) =>
-      if eq_operation op1 op2 then
-        let lsv := merge merge_aff64_rv compare_aff64_rv lsv1 lsv2 in
-        SOME s_l1_sv <- get_subterm_aff64_rv sv0_1 IN
-        SOME s_l2_sv <- get_subterm_aff64_rv sv0_2 IN
-        INL l1 <- s_l1_sv IN INL l2 <- s_l2_sv IN
-        let const := build_const_aff64_rv (Int64.add l1 l2) in
-        Some (fSfoldr op1 lsv const)
-      else None
-  | Some (op, lsv, sv0), None => add_foldr_aff64_rv_aux1 op lsv sv0 sv2
-  | None, Some (op, lsv, sv0) => add_foldr_aff64_rv_aux1 op lsv sv0 sv1
-  | _, _ => add_foldr_aff64_rv_aux2 sv1 sv2
-  end.
+  let (t1, sv0_1) := foldrof_aff64_rv sv1 in let (op1, lsv1) := t1 in
+  let (t2, sv0_2) := foldrof_aff64_rv sv2 in let (op2, lsv2) := t2 in
+  if eq_operation op1 op2 &&& select_op_aff64_rv op1 then
+    let lsv := merge merge_aff64_rv compare_aff64_rv lsv1 lsv2 in
+    SOME s_l1_sv <- find_subterm_aff64_rv sv0_1 IN
+    SOME s_l2_sv <- find_subterm_aff64_rv sv0_2 IN
+    INL l1 <- s_l1_sv IN INL l2 <- s_l2_sv IN
+    let const := build_const_aff64_rv (Int64.add l1 l2) in
+    Some (fSfoldr op1 lsv const)
+  else None.
 
 Definition wrapper_add sv1 sv2 :=
   match add_foldr_aff64_rv sv1 sv2 with
@@ -642,9 +626,6 @@ Compute (OI 1) \+ (OL 3).
 (* (3 + x1) * 10 = [10 * x1] + 30 *)
 Compute ((OL 3) \+ (OI 1)) \* (n2l 10).
 
-(* (x1 + x1) * 10 = [20 * x1] + 0 *)
-Compute ((OI 1) \+ (OI 1)) \* (n2l 10).
-
 Local Close Scope affine_examples.
 
 (** Rewriting SR *)
@@ -661,7 +642,7 @@ Definition op_strength_reduction (op: operation) (lsv: list sval) :=
   | Oaddl, sv1 :: sv2 :: nil =>
       add_foldr_aff64_rv sv1 sv2
   | Omull, sv1 :: sv2 :: nil =>
-      SOME l_sv <- split_term_const_aff64_rv sv1 sv2 IN
+      SOME l_sv <- find_term_const_aff64_rv sv1 sv2 IN
       let (l, sv) := l_sv in
       Some (rescale select_op_aff64_rv (scale_aff64_rv l) sv)
   | _, _ => None

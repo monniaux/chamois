@@ -1,40 +1,12 @@
 Require Import Integers Floats Op Registers Memory Values.
 Require Import Coqlib OptionMonad Lia.
 Require Import Asmgen Asmgenproof1.
-Require Import BTL_SEtheory BTL_SEsimuref BTL_SEsimplify.
+Require Import BTL_SEtheory BTL_SEsimuref BTL_SEsimplify ImpHCons.
 
 Import SvalNotations.
+Import PureComparisons.
 
 (** * Proofs for affine operations *)
-
-(*
-Theorem sval_ind_affine:
-  forall (P: sval -> Prop)
-  (f : forall (r : reg) (hid : hashcode), P (Sinput r hid))
-  (f0 : forall (op : operation) (lsv : list_sval),
-        forall hid : hashcode,
-        match lsv with
-        | (Scons sv1 (Scons sv2 (Snil _) _) _) =>
-            P sv2
-        | _ => True
-        end -> P (Sop op lsv hid))
-  (f1 : forall sm : smem,
-        forall (trap : AST.trapping_mode) (chunk : AST.memory_chunk)
-          (addr : addressing) (lsv : list_sval),
-        forall hid : hashcode, P (Sload sm trap chunk addr lsv hid)),
-  forall sv, P sv.
-Proof.
-  intros P f f0 f1.
-  refine (fix sval_ind_affine_f sv : P sv :=
-  match sv with
-  | Sinput r hid => f r hid
-  | Sop op lsv hid => f0 op lsv hid _
-  | Sload sm trap chunk addr lsv hid => f1 sm trap chunk addr lsv hid
-  end).
-  destruct lsv as [ | sv1 [ | sv2 [ | ] ] ]; trivial.
-Defined.
- *)
-(*Print sval_ind_affine.*)
 
 Ltac long_arith :=
   try rewrite Int64.mul_add_distr_l;
@@ -44,30 +16,30 @@ Ltac long_arith :=
   trivial.
 
 (*
-Lemma match_mul_term_correct sv1 sv2: forall svC svM,
-  match_mul_term sv1 sv2 = Some (svC, svM) ->
+Lemma find_mul_term_correct sv1 sv2: forall svC svM,
+  find_mul_term sv1 sv2 = Some (svC, svM) ->
   exists l svm1 svm2 h1 h2 h3 h4 h5 h6,
     svC = Sop (Olongconst l) (Snil h1) h2 /\
     svM = Sop Omull (Scons svm1 (Scons svm2 (Snil h3) h4) h5) h6.
 Proof.
-  unfold match_mul_term; autodestruct;
+  unfold find_mul_term; autodestruct;
   intros; inv H; repeat eexists; eauto.
 Qed.
 
-Lemma match_mul_term_split sv1 sv2: forall svC svM,
-  match_mul_term sv1 sv2 = Some (svC, svM) ->
+Lemma find_mul_term_split sv1 sv2: forall svC svM,
+  find_mul_term sv1 sv2 = Some (svC, svM) ->
   sv1 = svC /\ sv2 = svM \/ sv1 = svM /\ sv2 = svC.
 Proof.
-  unfold match_mul_term; autodestruct; intros; inv H; intuition.
+  unfold find_mul_term; autodestruct; intros; inv H; intuition.
 Qed.
 
-Lemma match_add_term_values_correct sv1 sv2: forall l r,
-  match_add_term_values sv1 sv2 = Some (l, r) ->
+Lemma find_add_term_values_correct sv1 sv2: forall l r,
+  find_add_term_values sv1 sv2 = Some (l, r) ->
   exists h1 h2 h3,
     sv1 = Sop (Olongconst l) (Snil h1) h2 /\ sv2 = Sinput r h3 \/
     sv1 = Sinput r h3 /\ sv2 = Sop (Olongconst l) (Snil h1) h2.
 Proof.
-  unfold match_add_term_values; autodestruct;
+  unfold find_add_term_values; autodestruct;
   intros; inv H; repeat eexists; eauto.
 Qed.
 
@@ -75,8 +47,8 @@ Lemma affine_long_add_aux_case1_correct sv1 sv2 sv3 sv4 sv1' sv2' sv3' sv4':
   forall l1 l2 h1_1 h1_2 h2_1 h2_2
   (EQ1: sv1' = Sop (Olongconst l1) (Snil h1_1) h1_2)
   (EQ2: sv3' = Sop (Olongconst l2) (Snil h2_1) h2_2)
-  (MM1: match_mul_term sv1 sv2 = Some (sv1', sv2'))
-  (MM2: match_mul_term sv3 sv4 = Some (sv3', sv4')),
+  (MM1: find_mul_term sv1 sv2 = Some (sv1', sv2'))
+  (MM2: find_mul_term sv3 sv4 = Some (sv3', sv4')),
   affine_long_add_aux sv1' sv3' =
   Some (fSop (Olongconst (Int64.add l1 l2)) fSnil).
 Proof.
@@ -88,12 +60,12 @@ Lemma affine_long_add_aux_case2_correct sv1 sv2 sv3 sv4 sv1' sv2' sv3' sv4':
   h1_1 h1_2 h1_3 h1_4 h2_1 h2_2 h2_3 h2_4
   (EQ1: sv2' = Sop Omull (Scons svm1_1 (Scons svm1_2 (Snil h1_1) h1_2) h1_3) h1_4)
   (EQ2: sv4' = Sop Omull (Scons svm2_1 (Scons svm2_2 (Snil h2_1) h2_2) h2_3) h2_4)
-  (MM1: match_mul_term sv1 sv2 = Some (sv1', sv2'))
-  (MM2: match_mul_term sv3 sv4 = Some (sv3', sv4'))
+  (MM1: find_mul_term sv1 sv2 = Some (sv1', sv2'))
+  (MM2: find_mul_term sv3 sv4 = Some (sv3', sv4'))
   (AFF: affine_long_add_aux sv2' sv4' = Some s),
   exists l1 l2 r1 r2 l,
-    match_add_term_values svm1_1 svm1_2 = Some (l1, r1) /\
-    match_add_term_values svm2_1 svm2_2 = Some (l2, r2) /\
+    find_add_term_values svm1_1 svm1_2 = Some (l1, r1) /\
+    find_add_term_values svm2_1 svm2_2 = Some (l2, r2) /\
     r1 = r2 /\ l = Int64.add l1 l2 /\
     s = fSop Omull (make_lfsv_cmp false
                      (fSop (Olongconst l) fSnil) (fSinput r1)).
@@ -118,8 +90,8 @@ Proof.
   - do 5 autodestruct; intros; try_simplify_someHyps.
     rewrite Pos.eqb_eq; try_simplify_someHyps.
     intros MA1 MA2.
-    apply match_add_term_values_correct in MA1.
-    apply match_add_term_values_correct in MA2.
+    apply find_add_term_values_correct in MA1.
+    apply find_add_term_values_correct in MA2.
     destruct MA1 as (h3_1 & h3_2 & h3_3 & MA1).
     destruct MA2 as (h4_1 & h4_2 & h4_3 & MA2).
     destruct MA1 as [[MA1L MA1R]|[MA1L MA1R]],
@@ -132,186 +104,273 @@ Proof.
 Qed.
  *)
 
+(** Theory of affine values *)
 
-
-Local Open Scope hashlist_full.
-
-Inductive affine_long_add_view: forall sv, Type :=
-  | affine_long_add_ok: forall sv1 sv2 h1 h2 h3 h4,
-      affine_long_add_view (Sop Oaddl [ sv1 \ h1 ; sv2 \ h2 ; \ h3 ] h4)
-  | affine_long_add_ko: forall sv, affine_long_add_view sv.
-
-Definition affine_long_add_match sv :=
-  match sv as zz return affine_long_add_view zz with
-  | Sop Oaddl [ sv1 \ h1 ; sv2 \ h2 ; \ h3 ] h4 => affine_long_add_ok sv1 sv2 h1 h2 h3 h4
-  | sv => affine_long_add_ko sv
-  end.
-
-Local Close Scope hashlist_full.
-
-
-Lemma mul_two_add i:
-  Int64.mul (Int64.repr 2) i = Int64.add i i.
+Lemma mull_two_addl l:
+  Val.mull (Vlong (Int64.repr 2)) (Vlong l) = Val.addl (Vlong l) (Vlong l).
 Proof.
-  unfold Int64.mul, Int64.add.
+  unfold Val.addl, Val.mull, Int64.mul, Int64.add.
   rewrite Int64.unsigned_repr. 2: cbn; lia.
   replace 2 with (Z.succ 1) by auto.
   rewrite Z.mul_comm, <- Zmult_succ_r_reverse, Z.mul_1_r; reflexivity.
 Qed.
 
-Lemma add_ptrofs_of_int64 i1 i2:
-  Archi.ptr64 = true ->
-  Ptrofs.of_int64 (Int64.add i1 i2) =
-  Ptrofs.add (Ptrofs.of_int64 i1) (Ptrofs.of_int64 i2).
+Lemma addl_neutral_protected v1 v2:
+  Val.addl v1 v2 = Val.addl v1 (Val.addl v2 (Vlong Int64.zero)).
 Proof.
-  unfold Ptrofs.of_int64, Ptrofs.add, Int64.add; intros.
-  rewrite (Ptrofs.agree64_repr H (Int64.unsigned i1)).
-  rewrite (Ptrofs.agree64_repr H (Int64.unsigned i2)).
-  rewrite 2Int64.repr_unsigned.
-  rewrite <- (Ptrofs.agree64_repr H (Int64.unsigned i1 + Int64.unsigned i2)).
-  rewrite Ptrofs.repr_unsigned; reflexivity.
+  unfold Val.addl. simplify_option;
+  try rewrite (Int64.add_commut _ Int64.zero), Int64.add_zero_l; auto.
+  replace (Ptrofs.of_int64 Int64.zero) with (Ptrofs.zero) by auto.
+  intros; rewrite Ptrofs.add_assoc, Ptrofs.add_zero_l. reflexivity.
 Qed.
 
-(*
-Lemma affine_long_add_correct sv1 sv2: forall fsv v1 v2 ctx,
-  affine_long_add sv1 sv2 = Some fsv ->
+Local Open Scope hashlist_full.
+Local Open Scope option_monad_scope.
+Import ListNotations.
+
+Remark find_subterm_aff64_rv_inl sv l:
+  find_subterm_aff64_rv sv = Some (inl l) ->
+  exists h1 h2, sv = Sop (Olongconst l) [ \ h1 ] h2.
+Proof.
+  unfold find_subterm_aff64_rv; autodestruct.
+  try_simplify_someHyps.
+Qed.
+
+Remark select_op_aff64_rv_correct op:
+  select_op_aff64_rv op = true -> op = Oaddl.
+Proof.
+  unfold select_op_aff64_rv; autodestruct.
+Qed.
+
+Remark is_aff64_rv_correct sv op lsv sv0:
+  is_aff64_rv sv = Some (op, lsv, sv0) ->
+  exists hid, sv = Sfoldr op lsv sv0 hid /\ select_op_aff64_rv op = true.
+Proof.
+  unfold is_aff64_rv; do 2 autodestruct.
+  intros SEL; apply select_op_aff64_rv_correct in SEL.
+  try_simplify_someHyps.
+Qed.
+
+Definition accv_aff64_rv v1 v2 := Val.addl v1 v2.
+
+Remark accv_aff64_rv_eval: forall ctx v1 v2 op,
+  select_op_aff64_rv op = true ->
+  eval_operation (cge ctx) (csp ctx) op [v1; v2] (cm0 ctx) =
+  Some (accv_aff64_rv v1 v2).
+Proof.
+  intros until op; intros SEL; apply select_op_aff64_rv_correct in SEL; subst.
+  simpl; auto.
+Qed.
+Local Hint Resolve accv_aff64_rv_eval: core.
+
+Remark accv_aff64_rv_commut: forall v1 v2,
+  accv_aff64_rv v1 v2 = accv_aff64_rv v2 v1.
+Proof.
+  unfold accv_aff64_rv; intros; rewrite Val.addl_commut; auto.
+Qed.
+Local Hint Resolve accv_aff64_rv_commut: core.
+
+Remark accv_aff64_rv_assoc: forall v1 v2 v3,
+  accv_aff64_rv v1 (accv_aff64_rv v2 v3) =
+  accv_aff64_rv (accv_aff64_rv v1 v2) v3.
+Proof.
+  unfold accv_aff64_rv; intros; rewrite Val.addl_assoc; auto.
+Qed.
+Local Hint Resolve accv_aff64_rv_assoc: core.
+
+Remark find_mul_aff64_rv_correct: forall sv l svI,
+  find_mul_aff64_rv sv = Some (l, svI) ->
+  exists h1 h2 h3 h4 h5 h6,
+    (sv = Sop Omull [ (Sop (Olongconst l) [ \ h1 ] h2) \ h3 ; svI \ h4 ; \ h5 ] h6 \/
+     sv = Sop Omull [ svI \ h4 ; (Sop (Olongconst l) [ \ h1 ] h2) \ h3 ; \ h5 ] h6).
+Proof.
+  unfold find_mul_aff64_rv; intros until svI.
+  autodestruct; try_simplify_someHyps.
+  unfold find_term_const_aff64_rv.
+  destruct (find_subterm_aff64_rv sv1) as [[l1|rsv1]|] eqn:ST1.
+  2,3: destruct (find_subterm_aff64_rv sv2) as [[l2|rsv2]|] eqn:ST2.
+  3,4,6,7: congruence.
+  all: intro HI; inv HI.
+  1:
+    apply find_subterm_aff64_rv_inl in ST1 as (h1' & h2' & SV1); subst;
+    do 6 eexists; left; auto.
+  all:
+    apply find_subterm_aff64_rv_inl in ST2 as (h1' & h2' & SV2); subst;
+    do 6 eexists; right; auto.
+Qed.
+
+(* TODO remove the _aff64 and make a section *)
+
+Remark mul_increment ctx sv1 sv2 sv3 sv4 i:
+  find_mul_aff64_rv sv1 = Some (i, sv2) ->
+  sv1 = sv3 /\ sv2 = sv4 \/ sv1 = sv4 /\ sv2 = sv3 ->
+  eval_sval ctx (build_mul_aff64_rv (build_const_aff64_rv
+    (Int64.add Int64.one i)) sv2) =
+  (SOME v1 <- eval_sval ctx sv3
+    IN SOME v2 <- eval_sval ctx sv4 IN Some (accv_aff64_rv v1 v2)).
+Proof.
+  intros FIND [[C1 C2]|[C1 C2]]; subst;
+  apply find_mul_aff64_rv_correct in FIND;
+  destruct FIND as (h1 & h2 & h3 & h4 & h5 & h6 & SV);
+  destruct SV; subst; simpl; repeat (autodestruct; simpl).
+  all:
+    intros _ _; do 2 f_equal;
+    rewrite Int64.mul_add_distr_l, Int64.mul_commut, Int64.mul_one; auto;
+    try rewrite (Int64.mul_commut i0 i); auto;
+    rewrite Int64.add_commut; auto.
+Qed.
+
+Remark compare_aff64_rv_correct: forall ctx sv1 sv2 sv3,
+  compare_aff64_rv sv1 sv2 = Eq ->
+  merge_aff64_rv sv1 sv2 = Some sv3 ->
+  eval_sval ctx (sv3) =
+  (SOME v1 <- eval_sval ctx sv1
+     IN SOME v2 <- eval_sval ctx sv2 IN Some (accv_aff64_rv v1 v2)).
+Proof.
+  unfold compare_aff64_rv, merge_aff64_rv; intros ctx sv1 sv2.
+  destruct (find_mul_aff64_rv sv1) eqn:FIND1;
+  destruct (find_mul_aff64_rv sv2) eqn:FIND2;
+  try destruct p; try destruct p0;
+  intros sv3 FCMP HI; inv HI;
+  apply fast_cmp_Eq_correct in FCMP; subst.
+  2,3: eapply mul_increment; eauto.
+  - (* mul * mul *)
+    apply find_mul_aff64_rv_correct in FIND1.
+    destruct FIND1 as (h1 & h2 & h3 & h4 & h5 & h6 & SV1).
+    apply find_mul_aff64_rv_correct in FIND2.
+    destruct FIND2 as (h7 & h8 & h9 & h10 & h11 & h12 & SV2).
+    destruct SV1, SV2; subst; simpl.
+    all:
+      repeat autodestruct; intros; unfold accv_aff64_rv; f_equal;
+      fold (Val.addl (Vlong i) (Vlong i0));
+    rewrite Val.mull_addl_distr_l; trivial.
+    + rewrite (Val.mull_commut (Vlong i0) v); reflexivity.
+    + rewrite (Val.mull_commut (Vlong i) v); reflexivity.
+    + rewrite (Val.mull_commut (Vlong i) v), (Val.mull_commut (Vlong i0) v);
+      reflexivity.
+  - (* general case *)
+    destruct (find_subterm_aff64_rv sv2) as [[|]|]eqn:FIND; try congruence.
+    clear FIND; inv H0.
+    simpl. repeat (autodestruct; simpl). intros _ _; f_equal.
+    apply mull_two_addl.
+Qed.
+Local Hint Resolve compare_aff64_rv_correct: core.
+
+Remark acc0_aff64_rv_correct: forall ctx sv1 sv2,
+  eval_sval ctx (acc0_aff64_rv sv1 sv2) =
+  (SOME v1 <- eval_sval ctx sv1
+     IN SOME v2 <- eval_sval ctx sv2 IN Some (accv_aff64_rv v1 v2)).
+Proof.
+  unfold acc0_aff64_rv; intros.
+  destruct (find_subterm_aff64_rv sv1) as [[l1|rsv1]|] eqn:ST1.
+  destruct (find_subterm_aff64_rv sv2) as [[l2|rsv2]|] eqn:ST2.
+  { apply find_subterm_aff64_rv_inl in ST1 as (h1 & h2 & SV1).
+    apply find_subterm_aff64_rv_inl in ST2 as (h3 & h4 & SV2).
+    subst; unfold build_const_aff64_rv; simpl.
+    unfold accv_aff64_rv; simpl; reflexivity. }
+  all: simpl; do 2 autodestruct.
+Qed.
+Local Hint Resolve acc0_aff64_rv_correct: core.
+
+Remark foldrof_aff64_rv_break sv op lsv sv0:
+  foldrof_aff64_rv sv = (op, lsv, sv0) ->
+  is_aff64_rv sv = Some (op, lsv, sv0) \/
+  (exists l, find_subterm_aff64_rv sv = Some (inl l) /\
+    op = op_aff64_rv /\ lsv = fSnil /\ sv0 = build_const_aff64_rv l) \/
+  let lsv' := build_flsv_single sv in
+  (op, lsv, sv0) = (op_aff64_rv, lsv', build_const_aff64_rv Int64.zero).
+Proof.
+  unfold foldrof_aff64_rv; repeat autodestruct; intros; subst; inv H; auto.
+  right; left; exists i; auto.
+Qed.
+
+Lemma foldrof_aff64_rv_correct ctx sv1 sv2 v1 v2 op1 op2 lsv1 lsv2 sv0_1 sv0_2:
+  eval_sval ctx sv1 = Some v1 ->
+  eval_sval ctx sv2 = Some v2 ->
+  foldrof_aff64_rv sv1 = (op1, lsv1, sv0_1) ->
+  foldrof_aff64_rv sv2 = (op2, lsv2, sv0_2) ->
+  exists v1' v2',
+    eval_sval ctx (fSfoldr op1 lsv1 sv0_1) = Some v1' /\
+    eval_sval ctx (fSfoldr op2 lsv2 sv0_2) = Some v2' /\
+    accv_aff64_rv v1 v2 = accv_aff64_rv v1' v2'.
+Proof.
+  intros ESV1 ESV2 F1 F2.
+  apply foldrof_aff64_rv_break in F1.
+  apply foldrof_aff64_rv_break in F2.
+  decompose [or] F1; decompose [or] F2; clear F1; clear F2.
+  - (* foldr + foldr *)
+    apply is_aff64_rv_correct in H as (h1 & SVA1 & _).
+    apply is_aff64_rv_correct in H0 as (h2 & SVA2 & _).
+    subst; eauto.
+  - (* foldr + const *)
+    apply is_aff64_rv_correct in H as (h1 & SVA & _).
+    destruct H1 as (l & ST & D); decompose [and] D; clear D; subst.
+    apply find_subterm_aff64_rv_inl in ST as (h2 & h3 & SVC).
+    exists v1; eexists; split; subst; auto; clear ESV1.
+    simpl in *; inv ESV2; split; auto.
+  - (* foldr + unknown *)
+    apply is_aff64_rv_correct in H as (h1 & SVA & _).
+    simpl in H1. inv H1. exists v1; eexists; split; subst; auto; clear ESV1.
+    simpl; rewrite ESV2; simpl; split; [ f_equal |].
+    apply addl_neutral_protected.
+  - (* const + foldr *)
+    apply is_aff64_rv_correct in H as (h1 & SVA & _).
+    destruct H0 as (l & ST & D); decompose [and] D; clear D; subst.
+    apply find_subterm_aff64_rv_inl in ST as (h2 & h3 & SVC).
+    eexists; exists v2; split; subst; auto; clear ESV2.
+    simpl in *; inv ESV1; split; auto.
+  - (* const + const *)
+    destruct H0 as (l1 & ST1 & D1); destruct H1 as (l2 & ST2 & D2).
+    decompose [and] D1; decompose [and] D2; clear D1; clear D2.
+    apply find_subterm_aff64_rv_inl in ST1 as (h1 & h2 & SVC1).
+    apply find_subterm_aff64_rv_inl in ST2 as (h3 & h4 & SVC2).
+    subst; simpl; eauto.
+  - (* const + unknown *)
+    destruct H0 as (l & ST & D); decompose [and] D; clear D; subst.
+    apply find_subterm_aff64_rv_inl in ST as (h1 & h2 & SVC).
+    simpl in H1; inv H1. simpl. rewrite ESV2; simpl.
+    do 2 eexists; split; [| split ]; eauto.
+    apply addl_neutral_protected.
+  - (* unknown + foldr *)
+    apply is_aff64_rv_correct in H as (h1 & SVA & _).
+    simpl in H0. inv H0. eexists; exists v2; split; [| split; [ auto |] ].
+    simpl; rewrite ESV1; simpl; f_equal.
+    rewrite (Val.addl_commut (Val.addl _ _) v2).
+    rewrite Val.addl_commut. apply addl_neutral_protected.
+  - (* unknown + const *)
+    destruct H1 as (l & ST & D); decompose [and] D; clear D; subst.
+    apply find_subterm_aff64_rv_inl in ST as (h1 & h2 & SVC).
+    simpl in H0; inv H0. simpl. rewrite ESV1; simpl.
+    do 2 eexists; split; [| split ]; eauto.
+    rewrite (Val.addl_commut (Val.addl _ _) v2).
+    rewrite Val.addl_commut. apply addl_neutral_protected.
+  - (* unknown + unknown *)
+    simpl in *; inv H0; inv H1; simpl.
+    rewrite ESV1, ESV2; simpl; do 2 eexists; split; [| split ]; eauto.
+    rewrite Val.addl_assoc, (Val.addl_commut (Vlong _) (Val.addl _ _)).
+    rewrite (Val.addl_assoc v2 (Vlong Int64.zero)).
+    apply addl_neutral_protected.
+Qed.
+
+Lemma add_foldr_aff64_rv_correct sv1 sv2: forall fsv v1 v2 ctx,
+  add_foldr_aff64_rv sv1 sv2 = Some fsv ->
   eval_sval ctx sv1 = Some v1 ->
   eval_sval ctx sv2 = Some v2 ->
   eval_sval ctx fsv = Some (Val.addl v1 v2).
 Proof.
-  induction sv1 using sval_ind_affine.
-  - simpl. induction sv2 using sval_ind_affine; eauto.
-    destruct op eqn:EQOP; eauto.
-    repeat (destruct lsv; eauto).
-    autodestruct.
-    + simpl; intros until ctx; autodestruct.
-      intros FIX HI; inv HI; do 2 autodestruct.
-      intros EV1 EV2 H1 H2; inv H1; inv H2.
-      simpl; rewrite EV2. destruct (affine_long_add_match sv0) eqn:EQA;
-      erewrite H; eauto.
-      1,2:
-        f_equal; rewrite <- 2Val.addl_assoc; f_equal;
-        rewrite Val.addl_commut; reflexivity.
-      destruct sv0; eauto.
-      destruct op; eauto.
-      repeat (destruct lsv; eauto).
-    + autodestruct; simpl.
-      * intros until ctx; do 3 autodestruct.
-        intros EV1 EV2 AFF H1 H2 H3; inv H1; inv H2; inv H3.
-        revert EQ0; unfold affine_long_add_position.
-        autodestruct.
-        -- intros; subst; revert AFF; unfold affine_long_add_aux; simpl.
-           inv EQ1; rewrite EQ; intros H1; inv H1; simpl.
-           rewrite EV1. apply Pos.eqb_eq in EQ; subst.
-           simpl in EV2; inv EV2. unfold Val.addl; repeat autodestruct;
-           intros; do 2 f_equal.
-           ++ rewrite mul_two_add, Int64.add_assoc; reflexivity.
-           ++ rewrite mul_two_add, add_ptrofs_of_int64; auto.
-              rewrite Ptrofs.add_assoc; reflexivity.
-        -- destruct op; try congruence.
-           destruct lsv; try congruence.
-           destruct sv1; try congruence;
-           intros H1 HP; inv H1; revert AFF;
-           unfold affine_long_add_aux; simpl; try congruence.
-           do 6 autodestruct; try_simplify_someHyps.
-           (*inv HP; apply Pos.eqb_eq in EQ; subst.*)
-Admitted.
-           (*
-           repeat (autodestruct; simpl).
-           destruct op; try congruence. 
-           repeat (destruct lsv0; try congruence).
-           destruct lsv; try congruence.
-           destruct sv; try congruence.
-           repeat autodestruct. intros; try_simplify_someHyps;
-           intros; inv AFF.
-        simpl. destruct (affine_long_add_match sv0) eqn:EQA;
-      erewrite H; eauto.
-
-  unfold affine_long_add.
-  destruct (affine_long_add_match _ _); try congruence.
-  - do 4 autodestruct; intros p1 p2 MM1 MM2; subst.
-    apply match_mul_term_correct in MM1 as MM1'.
-    destruct MM1' as (l1 & svm1_1 & svm1_2 & h1_1 & h1_2 & h1_3 & h1_4 & h1_5 & h1_6 & svC1 & svM1).
-    apply match_mul_term_correct in MM2 as MM2'.
-    destruct MM2' as (l2 & svm2_1 & svm2_2 & h2_1 & h2_2 & h2_3 & h2_4 & h2_5 & h2_6 & svC2 & svM2).
-    subst.
-    erewrite affine_long_add_aux_case1_correct; eauto.
-    destruct (affine_long_add_aux _ _) eqn:AFF; try congruence.
-    eapply affine_long_add_aux_case2_correct in AFF; eauto.
-    destruct AFF as (l3 & l4 & r1 & r2 & l & MA1 & MA2 & PEQ & HL & S).
-    subst; intros. inv H.
-    apply match_mul_term_split in MM1.
-    apply match_mul_term_split in MM2.
-    apply match_add_term_values_correct in MA1.
-    apply match_add_term_values_correct in MA2.
-    destruct MA1 as (h3_1 & h3_2 & h3_3 & MA1).
-    destruct MA2 as (h4_1 & h4_2 & h4_3 & MA2).
-    destruct MM1 as [[MM1L MM1R]|[MM1L MM1R]],
-             MM2 as [[MM2L MM2R]|[MM2L MM2R]],
-             MA1 as [[MA1L MA1R]|[MA1L MA1R]],
-             MA2 as [[MA2L MA2R]|[MA2L MA2R]]; subst;
-    revert H0; revert H1; simpl.
-    all: destruct (_ # _); intros H1 H2; inv H1; inv H2; simpl; trivial.
-    all: do 2 f_equal.
-    + rewrite Int64.mul_add_distr_l, 2Int64.add_assoc.
-      f_equal. rewrite <- 2Int64.add_assoc, (Int64.add_commut l1 _).
-      reflexivity.
-    + rewrite Int64.mul_add_distr_l, 2Int64.add_assoc.
-      f_equal. rewrite <- 2Int64.add_assoc, (Int64.add_commut l1 _).
-      rewrite (Int64.mul_commut l4 _); reflexivity.
-    + rewrite Int64.mul_add_distr_l, 2Int64.add_assoc.
-      f_equal. rewrite <- 2Int64.add_assoc, (Int64.add_commut l1 _).
-      rewrite (Int64.mul_commut l3 _); reflexivity.
-    + rewrite Int64.mul_add_distr_l, 2Int64.add_assoc.
-      f_equal. rewrite <- 2Int64.add_assoc, (Int64.add_commut l1 _).
-      rewrite (Int64.mul_commut l3 _); rewrite (Int64.mul_commut l4 _);
-      reflexivity.
-    + rewrite Int64.mul_add_distr_l, <- 2Int64.add_assoc.
-      f_equal. rewrite 2Int64.add_assoc. rewrite <- Int64.add_assoc.
-      rewrite Int64.add_commut; reflexivity.
-    + rewrite Int64.mul_add_distr_l, <- 2Int64.add_assoc.
-      rewrite (Int64.mul_commut l4 _). f_equal.
-      rewrite 2Int64.add_assoc. rewrite <- Int64.add_assoc.
-      rewrite Int64.add_commut; reflexivity.
-    + rewrite Int64.mul_add_distr_l, <- 2Int64.add_assoc.
-      f_equal. rewrite 2Int64.add_assoc. rewrite <- Int64.add_assoc.
-      rewrite Int64.add_commut, Int64.mul_commut; reflexivity.
-    + rewrite Int64.mul_add_distr_l, <- 2Int64.add_assoc.
-      rewrite (Int64.mul_commut l4 _). f_equal.
-      rewrite 2Int64.add_assoc. rewrite <- Int64.add_assoc.
-      rewrite Int64.add_commut, Int64.mul_commut; reflexivity.
-    + rewrite Int64.mul_add_distr_l. rewrite 2Int64.add_assoc.
-      f_equal. rewrite <- (Int64.add_assoc (Int64.mul _ _) _).
-      rewrite Int64.add_commut, Int64.mul_commut; reflexivity.
-    + rewrite Int64.mul_add_distr_l. rewrite 2Int64.add_assoc.
-      f_equal. rewrite <- (Int64.add_assoc (Int64.mul _ _) _).
-      rewrite Int64.add_commut, (Int64.mul_commut l4 _); reflexivity.
-    + rewrite Int64.mul_add_distr_l. rewrite 2Int64.add_assoc.
-      f_equal. rewrite <- (Int64.add_assoc (Int64.mul _ _) _).
-      rewrite Int64.add_commut, (Int64.mul_commut l3 _); reflexivity.
-    + rewrite Int64.mul_add_distr_l. rewrite 2Int64.add_assoc.
-      f_equal. rewrite <- (Int64.add_assoc (Int64.mul _ _) _).
-      rewrite Int64.add_commut.
-      rewrite (Int64.mul_commut l3 _), (Int64.mul_commut l4 _); reflexivity.
-    + rewrite Int64.mul_add_distr_l. rewrite (Int64.add_commut _ l2).
-      rewrite 2Int64.add_assoc. f_equal.
-      rewrite Int64.add_commut, Int64.add_assoc; reflexivity.
-    + rewrite Int64.mul_add_distr_l. rewrite (Int64.add_commut _ l2).
-      rewrite 2Int64.add_assoc. f_equal.
-      rewrite Int64.add_commut, Int64.add_assoc.
-      rewrite (Int64.mul_commut l4 _); reflexivity.
-    + rewrite Int64.mul_add_distr_l. rewrite (Int64.add_commut _ l2).
-      rewrite 2Int64.add_assoc. f_equal.
-      rewrite Int64.add_commut, Int64.add_assoc.
-      rewrite (Int64.mul_commut l3 _); reflexivity.
-    + rewrite Int64.mul_add_distr_l. rewrite (Int64.add_commut _ l2).
-      rewrite 2Int64.add_assoc. f_equal.
-      rewrite Int64.add_commut, Int64.add_assoc.
-      rewrite (Int64.mul_commut l3 _), (Int64.mul_commut l4 _); reflexivity.
-  - apply affine_long_add_aux_default_correct.
+  intros until ctx. unfold add_foldr_aff64_rv.
+  do 10 autodestruct. intros p2 p1 ST2 ST1 SEL EQO p4 F2 p3 F1 HI; inv HI.
+  intros ESV1 ESV2; exploit (foldrof_aff64_rv_correct ctx sv1 sv2); eauto.
+  intros (v1' & v2' & ESVF1 & ESVF2 & ACCEQ).
+  apply find_subterm_aff64_rv_inl in ST1 as (h1 & h2 & SL1).
+  apply find_subterm_aff64_rv_inl in ST2 as (h3 & h4 & SL2).
+  replace (build_const_aff64_rv (Int64.add i i0)) with
+    (acc0_aff64_rv s s0) by (subst; simpl; auto).
+  replace (Val.addl v1 v2) with (accv_aff64_rv v1' v2').
+  erewrite (merge_correct accv_aff64_rv); eauto.
 Qed.
-            *)
 
+(*
 Lemma affine_long_mul_correct sv: forall l p v ctx,
   affine_long_mul sv l true = Some p ->
   eval_sval ctx sv = Some v ->
@@ -392,30 +451,11 @@ Proof.
 Qed.
  *)
 
-Lemma sr_addlimm_correct (ctx: iblock_common_context) args fsv lsv l hlsv n: forall
-  (H: match lsv with
-      | nil => None
-      | sv :: nil =>
-          Some (fSop Oaddl (make_lfsv_cmp false (fSop (Olongconst n) fSnil) sv))
-      | sv :: _ :: _ => None
-      end = Some fsv)
-  (LMAP: lmap_sv (fun sv : sval => Some sv) lsv = Some l)
-  (ELSVEQ: eval_list_sval ctx l = eval_list_sval ctx hlsv)
-  (OK: eval_list_sval ctx hlsv = Some args),
-  eval_sval ctx fsv =
-  eval_operation (cge ctx) (csp ctx) (Oaddlimm n) args (cm0 ctx).
-Proof.
-  repeat (destruct lsv; try congruence); simpl; intros; inv H; inv LMAP.
-  rewrite <- ELSVEQ in OK; simpl in *; autodestruct.
-  inv ELSVEQ; inv OK. intros; f_equal; apply Val.addl_commut.
-Qed.
-
-(*
 Lemma sr_addl_correct (ctx: iblock_common_context) args fsv lsv l hlsv: forall
   (H: match lsv with
       | nil => None
       | sv1 :: nil => None
-      | sv1 :: sv2 :: nil => affine_long_add sv1 sv2
+      | sv1 :: sv2 :: nil => add_foldr_aff64_rv sv1 sv2
       | sv1 :: sv2 :: _ :: _ => None
       end = Some fsv)
   (LMAP: lmap_sv (fun sv : sval => Some sv) lsv = Some l)
@@ -427,9 +467,30 @@ Proof.
   intros AFF X1 ELSVEQ OK; inv X1.
   simpl in ELSVEQ; revert ELSVEQ; do 2 autodestruct; intros.
   rewrite <- ELSVEQ in OK; inv OK.
-  erewrite affine_long_add_correct; eauto.
+  apply (add_foldr_aff64_rv_correct s s0); auto.
 Qed.
 
+Lemma sr_addlimm_correct (ctx: iblock_common_context) args fsv lsv l hlsv n: forall
+  (H: match lsv with
+      | nil => None
+      | sv :: nil => add_foldr_aff64_rv (build_const_aff64_rv n) sv
+      | sv :: _ :: _ => None
+      end = Some fsv)
+  (LMAP: lmap_sv (fun sv : sval => Some sv) lsv = Some l)
+  (ELSVEQ: eval_list_sval ctx l = eval_list_sval ctx hlsv)
+  (OK: eval_list_sval ctx hlsv = Some args),
+  eval_sval ctx fsv = eval_operation (cge ctx) (csp ctx) (Oaddlimm n) args (cm0 ctx).
+Proof.
+  repeat (destruct lsv; try congruence); simpl.
+  intros AFF X1 ELSVEQ OK; inv X1.
+  simpl in ELSVEQ; revert ELSVEQ; autodestruct; intros.
+  rewrite <- ELSVEQ in OK; inv OK.
+  rewrite Val.addl_commut.
+  apply (add_foldr_aff64_rv_correct (build_const_aff64_rv n) s); auto.
+Qed.
+
+
+(*
 Lemma sr_mull_correct (ctx: iblock_common_context) args fsv lsv l hlsv: forall
   (H: match lsv with
       | nil => None
@@ -1608,10 +1669,10 @@ Lemma op_strength_reduction_correct ctx op lsv l hlsv fsv args: forall
 Proof.
   unfold op_strength_reduction; simpl.
   destruct op; try congruence.
-Admitted.
-  (*
   - eapply sr_addl_correct; eauto.
   - eapply sr_addlimm_correct; eauto.
+Admitted.
+    (*
   - eapply sr_mull_correct; eauto.
   - eapply sr_shllimm_correct; eauto.
      Qed.*)
