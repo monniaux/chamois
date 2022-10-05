@@ -17,7 +17,7 @@ open Int64
 open Printf
 
 (* If true, the oracle will print a msg for each applied peephole *)
-let debug = false
+let debug = true
 
 (* Functions to verify the immediate offset range for ldp/stp *)
 let is_valid_immofs_32 z =
@@ -70,19 +70,19 @@ let dreg_of_freg r = FR r
 (* Return true if an intermediate
  * affectation eliminates the potential
  * candidate *)
-let verify_load_affect reg rd b rev =
+let verify_load_affect reg rd b =
   let b = IR b in
-  if rev then dreg_eq reg b else dreg_eq reg b || dreg_eq reg rd
+  dreg_eq reg b || dreg_eq reg rd
 
 (* Return true if an intermediate
  * read eliminates the potential
  * candidate *)
-let verify_load_read reg rd b rev = dreg_eq reg rd
+let verify_load_read reg rd = dreg_eq reg rd
 
 (* Return true if an intermediate
  * affectation eliminates the potential
  * candidate *)
-let verify_store_affect reg rs b rev =
+let verify_store_affect reg rs b =
   let b = IR b in
   dreg_eq reg b || dreg_eq reg rs
 
@@ -106,129 +106,129 @@ let symb_mem = Hashtbl.create 9
 
 (* Affect a symbolic memory list of potential replacements
  * for a given write in reg *)
-let rec affect_symb_mem reg insta pot_rep stype rev =
+let rec affect_symb_mem reg insta pot_rep stype =
   match pot_rep with
   | [] -> []
   | h0 :: t0 -> (
       match (insta.(h0), stype) with
       | PLoad (PLd_rd_a (_, rd, ADimm (b, n))), Ldr _ ->
-          if verify_load_affect reg rd b rev then
-            affect_symb_mem reg insta t0 stype rev
-          else h0 :: affect_symb_mem reg insta t0 stype rev
+          if verify_load_affect reg rd b then
+            affect_symb_mem reg insta t0 stype
+          else h0 :: affect_symb_mem reg insta t0 stype
       | PStore (PSt_rs_a (_, rs, ADimm (b, n))), Str _ ->
-          if verify_store_affect reg rs b rev then
-            affect_symb_mem reg insta t0 stype rev
-          else h0 :: affect_symb_mem reg insta t0 stype rev
+          if verify_store_affect reg rs b then
+            affect_symb_mem reg insta t0 stype
+          else h0 :: affect_symb_mem reg insta t0 stype
       | _, _ ->
           failwith "affect_symb_mem: Found an inconsistent inst in pot_rep")
 
 (* Affect a symbolic memory list of potential replacements
  * for a given read in reg *)
-let rec read_symb_mem reg insta pot_rep stype rev =
+let rec read_symb_mem reg insta pot_rep stype =
   match pot_rep with
   | [] -> []
   | h0 :: t0 -> (
       match (insta.(h0), stype) with
       | PLoad (PLd_rd_a (_, rd, ADimm (b, n))), Ldr _ ->
-          if verify_load_read reg rd b rev then
-            read_symb_mem reg insta t0 stype rev
-          else h0 :: read_symb_mem reg insta t0 stype rev
+          if verify_load_read reg rd then
+            read_symb_mem reg insta t0 stype
+          else h0 :: read_symb_mem reg insta t0 stype
       | PStore (PSt_rs_a (_, rs, ADimm (b, n))), Str _ ->
-          h0 :: read_symb_mem reg insta t0 stype rev
+          h0 :: read_symb_mem reg insta t0 stype
       | _, _ -> failwith "read_symb_mem: Found an inconsistent inst in pot_rep")
 
 (* Update a symbolic memory list of potential replacements
  * for any addressing *)
-let update_pot_rep_addressing a insta pot_rep stype rev =
+let update_pot_rep_addressing a insta pot_rep stype =
   match a with
   | ADimm (base, _) ->
-      pot_rep := read_symb_mem (IR base) insta !pot_rep stype rev
+      pot_rep := read_symb_mem (IR base) insta !pot_rep stype
   | ADreg (base, r) ->
-      pot_rep := read_symb_mem (IR base) insta !pot_rep stype rev;
-      pot_rep := read_symb_mem (dreg_of_ireg r) insta !pot_rep stype rev
+      pot_rep := read_symb_mem (IR base) insta !pot_rep stype;
+      pot_rep := read_symb_mem (dreg_of_ireg r) insta !pot_rep stype
   | ADlsl (base, r, _) ->
-      pot_rep := read_symb_mem (IR base) insta !pot_rep stype rev;
-      pot_rep := read_symb_mem (dreg_of_ireg r) insta !pot_rep stype rev
+      pot_rep := read_symb_mem (IR base) insta !pot_rep stype;
+      pot_rep := read_symb_mem (dreg_of_ireg r) insta !pot_rep stype
   | ADsxt (base, r, _) ->
-      pot_rep := read_symb_mem (IR base) insta !pot_rep stype rev;
-      pot_rep := read_symb_mem (dreg_of_ireg r) insta !pot_rep stype rev
+      pot_rep := read_symb_mem (IR base) insta !pot_rep stype;
+      pot_rep := read_symb_mem (dreg_of_ireg r) insta !pot_rep stype
   | ADuxt (base, r, _) ->
-      pot_rep := read_symb_mem (IR base) insta !pot_rep stype rev;
-      pot_rep := read_symb_mem (dreg_of_ireg r) insta !pot_rep stype rev
+      pot_rep := read_symb_mem (IR base) insta !pot_rep stype;
+      pot_rep := read_symb_mem (dreg_of_ireg r) insta !pot_rep stype
   | ADadr (base, _, _) ->
-      pot_rep := read_symb_mem (IR base) insta !pot_rep stype rev
+      pot_rep := read_symb_mem (IR base) insta !pot_rep stype
   | ADpostincr (base, _) ->
-      pot_rep := read_symb_mem (IR base) insta !pot_rep stype rev
+      pot_rep := read_symb_mem (IR base) insta !pot_rep stype
 
 (* Update a symbolic memory list of potential replacements
  * for any basic instruction *)
-let update_pot_rep_basic inst insta stype rev =
+let update_pot_rep_basic inst insta stype =
   let pot_rep = Hashtbl.find symb_mem stype in
   (match inst with
   | PArith i -> (
       match i with
       | PArithP (_, rd) ->
-          pot_rep := affect_symb_mem rd insta !pot_rep stype rev
+          pot_rep := affect_symb_mem rd insta !pot_rep stype
       | PArithPP (_, rd, rs) ->
-          pot_rep := affect_symb_mem rd insta !pot_rep stype rev;
-          pot_rep := read_symb_mem rs insta !pot_rep stype rev
+          pot_rep := affect_symb_mem rd insta !pot_rep stype;
+          pot_rep := read_symb_mem rs insta !pot_rep stype
       | PArithPPP (_, rd, rs1, rs2) ->
-          pot_rep := affect_symb_mem rd insta !pot_rep stype rev;
-          pot_rep := read_symb_mem rs1 insta !pot_rep stype rev;
-          pot_rep := read_symb_mem rs2 insta !pot_rep stype rev
+          pot_rep := affect_symb_mem rd insta !pot_rep stype;
+          pot_rep := read_symb_mem rs1 insta !pot_rep stype;
+          pot_rep := read_symb_mem rs2 insta !pot_rep stype
       | PArithRR0R (_, rd, rs1, rs2) ->
-          pot_rep := affect_symb_mem (dreg_of_ireg rd) insta !pot_rep stype rev;
+          pot_rep := affect_symb_mem (dreg_of_ireg rd) insta !pot_rep stype;
           (match rs1 with
           | RR0 rs1 ->
               pot_rep :=
-                read_symb_mem (dreg_of_ireg rs1) insta !pot_rep stype rev
+                read_symb_mem (dreg_of_ireg rs1) insta !pot_rep stype
           | _ -> ());
-          pot_rep := read_symb_mem (dreg_of_ireg rs2) insta !pot_rep stype rev
+          pot_rep := read_symb_mem (dreg_of_ireg rs2) insta !pot_rep stype
       | PArithRR0 (_, rd, rs) -> (
-          pot_rep := affect_symb_mem (dreg_of_ireg rd) insta !pot_rep stype rev;
+          pot_rep := affect_symb_mem (dreg_of_ireg rd) insta !pot_rep stype;
           match rs with
           | RR0 rs1 ->
               pot_rep :=
-                read_symb_mem (dreg_of_ireg rs1) insta !pot_rep stype rev
+                read_symb_mem (dreg_of_ireg rs1) insta !pot_rep stype
           | _ -> ())
       | PArithARRRR0 (_, rd, rs1, rs2, rs3) -> (
-          pot_rep := affect_symb_mem (dreg_of_ireg rd) insta !pot_rep stype rev;
-          pot_rep := read_symb_mem (dreg_of_ireg rs1) insta !pot_rep stype rev;
-          pot_rep := read_symb_mem (dreg_of_ireg rs2) insta !pot_rep stype rev;
+          pot_rep := affect_symb_mem (dreg_of_ireg rd) insta !pot_rep stype;
+          pot_rep := read_symb_mem (dreg_of_ireg rs1) insta !pot_rep stype;
+          pot_rep := read_symb_mem (dreg_of_ireg rs2) insta !pot_rep stype;
           match rs3 with
           | RR0 rs1 ->
               pot_rep :=
-                read_symb_mem (dreg_of_ireg rs1) insta !pot_rep stype rev
+                read_symb_mem (dreg_of_ireg rs1) insta !pot_rep stype
           | _ -> ())
       | PArithComparisonPP (_, rs1, rs2) ->
-          pot_rep := read_symb_mem rs1 insta !pot_rep stype rev;
-          pot_rep := read_symb_mem rs2 insta !pot_rep stype rev
+          pot_rep := read_symb_mem rs1 insta !pot_rep stype;
+          pot_rep := read_symb_mem rs2 insta !pot_rep stype
       | PArithComparisonR0R (_, rs1, rs2) ->
           (match rs1 with
           | RR0 rs1 ->
               pot_rep :=
-                read_symb_mem (dreg_of_ireg rs1) insta !pot_rep stype rev
+                read_symb_mem (dreg_of_ireg rs1) insta !pot_rep stype
           | _ -> ());
-          pot_rep := read_symb_mem (dreg_of_ireg rs2) insta !pot_rep stype rev
+          pot_rep := read_symb_mem (dreg_of_ireg rs2) insta !pot_rep stype
       | PArithComparisonP (_, rs1) ->
-          pot_rep := read_symb_mem rs1 insta !pot_rep stype rev
+          pot_rep := read_symb_mem rs1 insta !pot_rep stype
       | Pcset (rd, _) ->
-          pot_rep := affect_symb_mem (dreg_of_ireg rd) insta !pot_rep stype rev
+          pot_rep := affect_symb_mem (dreg_of_ireg rd) insta !pot_rep stype
       | Pfmovi (_, rd, rs) -> (
-          pot_rep := affect_symb_mem (dreg_of_freg rd) insta !pot_rep stype rev;
+          pot_rep := affect_symb_mem (dreg_of_freg rd) insta !pot_rep stype;
           match rs with
           | RR0 rs ->
               pot_rep :=
-                read_symb_mem (dreg_of_ireg rs) insta !pot_rep stype rev
+                read_symb_mem (dreg_of_ireg rs) insta !pot_rep stype
           | _ -> ())
       | Pcsel (rd, rs1, rs2, _) ->
-          pot_rep := affect_symb_mem rd insta !pot_rep stype rev;
-          pot_rep := read_symb_mem rs1 insta !pot_rep stype rev;
-          pot_rep := read_symb_mem rs2 insta !pot_rep stype rev
+          pot_rep := affect_symb_mem rd insta !pot_rep stype;
+          pot_rep := read_symb_mem rs1 insta !pot_rep stype;
+          pot_rep := read_symb_mem rs2 insta !pot_rep stype
       | Pfnmul (_, rd, rs1, rs2) ->
-          pot_rep := affect_symb_mem (dreg_of_freg rd) insta !pot_rep stype rev;
-          pot_rep := read_symb_mem (dreg_of_freg rs1) insta !pot_rep stype rev;
-          pot_rep := read_symb_mem (dreg_of_freg rs2) insta !pot_rep stype rev
+          pot_rep := affect_symb_mem (dreg_of_freg rd) insta !pot_rep stype;
+          pot_rep := read_symb_mem (dreg_of_freg rs1) insta !pot_rep stype;
+          pot_rep := read_symb_mem (dreg_of_freg rs2) insta !pot_rep stype
       | PPAC _ -> ())
   | PLoad i -> (
       (* Here, we consider a different behavior for load and store potential candidates:
@@ -237,12 +237,12 @@ let update_pot_rep_basic inst insta stype rev =
       | Ldr _ -> (
           match i with
           | PLd_rd_a (_, rd, a) ->
-              pot_rep := affect_symb_mem rd insta !pot_rep stype rev;
-              update_pot_rep_addressing a insta pot_rep stype rev
+              pot_rep := affect_symb_mem rd insta !pot_rep stype;
+              update_pot_rep_addressing a insta pot_rep stype
           | Pldp (_, rd1, rd2, _, _, a) ->
-              pot_rep := affect_symb_mem rd1 insta !pot_rep stype rev;
-              pot_rep := affect_symb_mem rd2 insta !pot_rep stype rev;
-              update_pot_rep_addressing a insta pot_rep stype rev)
+              pot_rep := affect_symb_mem rd1 insta !pot_rep stype;
+              pot_rep := affect_symb_mem rd2 insta !pot_rep stype;
+              update_pot_rep_addressing a insta pot_rep stype)
       | _ -> pot_rep := [])
   | PStore _ -> (
       (* Here, we consider that a store cancel all ldp candidates, but it is far more complicated for stp ones :
@@ -252,16 +252,16 @@ let update_pot_rep_basic inst insta stype rev =
   | Pallocframe (_, _) -> pot_rep := []
   | Pfreeframe (_, _) -> pot_rep := []
   | Ploadsymbol (rd, _) ->
-      pot_rep := affect_symb_mem (dreg_of_ireg rd) insta !pot_rep stype rev
+      pot_rep := affect_symb_mem (dreg_of_ireg rd) insta !pot_rep stype
   | Pcvtsw2x (rd, rs) ->
-      pot_rep := affect_symb_mem (dreg_of_ireg rd) insta !pot_rep stype rev;
-      pot_rep := read_symb_mem (dreg_of_ireg rs) insta !pot_rep stype rev
+      pot_rep := affect_symb_mem (dreg_of_ireg rd) insta !pot_rep stype;
+      pot_rep := read_symb_mem (dreg_of_ireg rs) insta !pot_rep stype
   | Pcvtuw2x (rd, rs) ->
-      pot_rep := affect_symb_mem (dreg_of_ireg rd) insta !pot_rep stype rev;
-      pot_rep := read_symb_mem (dreg_of_ireg rs) insta !pot_rep stype rev
+      pot_rep := affect_symb_mem (dreg_of_ireg rd) insta !pot_rep stype;
+      pot_rep := read_symb_mem (dreg_of_ireg rs) insta !pot_rep stype
   | Pcvtx2w rd ->
-      pot_rep := affect_symb_mem (dreg_of_ireg rd) insta !pot_rep stype rev;
-      pot_rep := read_symb_mem (dreg_of_ireg rd) insta !pot_rep stype rev
+      pot_rep := affect_symb_mem (dreg_of_ireg rd) insta !pot_rep stype;
+      pot_rep := read_symb_mem (dreg_of_ireg rd) insta !pot_rep stype
   | Pnop -> ());
   Hashtbl.replace symb_mem stype pot_rep
 
@@ -396,6 +396,16 @@ let reset_str_symb_mem () =
   Hashtbl.replace symb_mem (Str P32f) (ref []);
   Hashtbl.replace symb_mem (Str P64f) (ref [])
 
+let update_pot_rep_basic_wrap h0 insta =
+  update_pot_rep_basic h0 insta (Ldr P32);
+  update_pot_rep_basic h0 insta (Ldr P64);
+  update_pot_rep_basic h0 insta (Ldr P32f);
+  update_pot_rep_basic h0 insta (Ldr P64f);
+  update_pot_rep_basic h0 insta (Str P32);
+  update_pot_rep_basic h0 insta (Str P64);
+  update_pot_rep_basic h0 insta (Str P32f);
+  update_pot_rep_basic h0 insta (Str P64f)
+
 (* Main peephole function in backward style *)
 let pair_rep_inv insta =
   (* Each list below is a symbolic mem representation
@@ -405,14 +415,7 @@ let pair_rep_inv insta =
   for i = Array.length insta - 1 downto 0 do
     let h0 = insta.(i) in
     (* Here we need to update every symbolic memory according to the matched inst *)
-    update_pot_rep_basic h0 insta (Ldr P32) true;
-    update_pot_rep_basic h0 insta (Ldr P64) true;
-    update_pot_rep_basic h0 insta (Ldr P32f) true;
-    update_pot_rep_basic h0 insta (Ldr P64f) true;
-    update_pot_rep_basic h0 insta (Str P32) true;
-    update_pot_rep_basic h0 insta (Str P64) true;
-    update_pot_rep_basic h0 insta (Str P32f) true;
-    update_pot_rep_basic h0 insta (Str P64f) true;
+    update_pot_rep_basic_wrap h0 insta;
     match h0 with
     (* Non-consecutive ldr *)
     | PLoad (PLd_rd_a (ldi, rd1, ADimm (b1, n1))) ->
@@ -485,14 +488,7 @@ let pair_rep insta =
     let h0 = insta.(i) in
     let h1 = insta.(i + 1) in
     (* Here we need to update every symbolic memory according to the matched inst *)
-    update_pot_rep_basic h0 insta (Ldr P32) false;
-    update_pot_rep_basic h0 insta (Ldr P64) false;
-    update_pot_rep_basic h0 insta (Ldr P32f) false;
-    update_pot_rep_basic h0 insta (Ldr P64f) false;
-    update_pot_rep_basic h0 insta (Str P32) false;
-    update_pot_rep_basic h0 insta (Str P64) false;
-    update_pot_rep_basic h0 insta (Str P32f) false;
-    update_pot_rep_basic h0 insta (Str P64f) false;
+    update_pot_rep_basic_wrap h0 insta;
     match (h0, h1) with
     (* Consecutive ldr *)
     | ( PLoad (PLd_rd_a (ldi1, rd1, ADimm (b1, n1))),
