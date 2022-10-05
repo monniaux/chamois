@@ -1318,6 +1318,37 @@ Proof.
             Int64_Modulus_Interval.lub_least.
 Qed.
 
+Definition ieq_dec (x y : ival) : {x=y} + {x<>y}.
+Proof.
+  generalize Int_Modulus_Interval.eq_dec.
+  generalize Int64_Modulus_Interval.eq_dec.
+  decide equality.
+Qed.
+
+Definition iwiden x y :=
+  let z := ilub x y in
+  if ieq_dec z x
+  then x
+  else Itop.
+       
+Lemma ige_widen_left :
+  forall x y, ige (iwiden x y) x.
+Proof.
+  intros. unfold iwiden.
+  destruct ieq_dec.
+  - apply ige_refl.
+  - constructor.
+Qed.
+  
+Lemma ige_widen_right :
+  forall x y, ige (iwiden x y) y.
+Proof.
+  intros. unfold iwiden.
+  destruct ieq_dec.
+  - rewrite <- e. apply ige_lub_right.
+  - constructor.
+Qed.
+
 Definition iglb x y :=
   match x, y with
   | Itop, x | x, Itop => x
@@ -1418,12 +1449,7 @@ Module AVal <: SEMILATTICE_WITH_TOP.
   Definition eq_refl: forall x, eq x x := (@eq_refl t).
   Definition eq_sym: forall x y, eq x y -> eq y x := (@eq_sym t).
   Definition eq_trans: forall x y z, eq x y -> eq y z -> eq x z := (@eq_trans t).
-  Definition eq_dec (x y : t) : {x=y} + {x<>y}.
-  Proof.
-    generalize Int_Modulus_Interval.eq_dec.
-    generalize Int64_Modulus_Interval.eq_dec.
-    decide equality.
-  Qed.
+  Definition eq_dec := ieq_dec.
     
   Definition beq (x y: t) : bool := if eq_dec x y then true else false.
   Lemma beq_correct: forall x y, beq x y = true -> eq x y.
@@ -1445,6 +1471,10 @@ Module AVal <: SEMILATTICE_WITH_TOP.
   Definition lub := ilub.
   Definition ge_lub_left := ige_lub_left.
   Definition ge_lub_right := ige_lub_right.
+
+  Definition widen := iwiden.
+  Definition ge_widen_left := ige_widen_left.
+  Definition ge_widen_right := ige_widen_right.
 
   Definition bot := Ibot.
 
@@ -3241,7 +3271,7 @@ Proof.
   apply intconst_sound. apply longconst_sound.
 Qed.
 
-Module AE := LPMap(AVal).
+Module AE := LPWMap(AVal).
 
 Definition aenv := AE.t.
 
@@ -3323,7 +3353,7 @@ Qed.
 
 (** * Lattice for dataflow analysis *)
 
-Module Interval_Analysis := ADD_BOTTOM(AE).
+Module Interval_Analysis := ADD_BOTTOM_WITH_WIDENING(AE).
 
 Global Hint Resolve vmatch_glb zmatch_intconst zmatch_longconst intconst_sound longconst_sound any_int_sound any_long_sound add_sound sub_sound mul_sound addl_sound subl_sound mull_sound neg_sound negl_sound cmpu_bool_sound cmplu_bool_sound of_optbool_sound shl_sound shll_sound shru_sound shrlu_sound loword_sound longofintu_sound longofwords_sound ematch_update: ival.
 Global Hint Constructors cmatch : ival.

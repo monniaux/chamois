@@ -18,7 +18,14 @@ Require ValueAnalysis.
 Require MultiFixpoint.
 Require Kildall.
 
-Module DS := MultiFixpoint.Solver(Kildall.NodeSetForward)(VA).
+Module VAW.
+  Include VA.
+  Definition widen := lub.
+  Definition ge_widen_left := ge_lub_left. 
+  Definition ge_widen_right := ge_lub_right. 
+End VAW.
+
+Module DS := MultiFixpoint.Solver(Kildall.NodeSetForward)(VAW).
 (** * The dataflow analysis *)
 
 Notation areg := ValueAnalysis.areg.
@@ -193,7 +200,8 @@ Definition va_top := VA.State AE.top mtop.
 Definition analyze (rm : romem) (f : function) :=
   let entry := VA.State (einit_regs f.(fn_params)) ValueAnalysis.mfunction_entry in
   match
-    DS.solution_opt (transfer rm f.(fn_code))
+    DS.solution_opt (* TODO *) (fun _ => false)
+                    (transfer rm f.(fn_code))
                     ((f.(fn_entrypoint), entry)::nil) with
   | Some solution => solution
   | None => PMap.init va_top
@@ -230,7 +238,7 @@ Proof.
   { rewrite PMap.gi.
     apply ge_va_top.
   }
-  pose proof (DS.solution_stable _ (transfer_strict _ _) _ _ SOL) as STABLE.
+  pose proof (DS.solution_stable _ _ (transfer_strict _ _) _ _ SOL) as STABLE.
   apply STABLE with (n := n).
   unfold transfer.
   rewrite ANALYZE.

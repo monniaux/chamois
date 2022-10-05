@@ -251,7 +251,8 @@ Definition itv_analysis_top := Some AE.top.
 Definition analyze (f : function) :=
   let entry := Some (einit_regs f.(fn_params))  in
   match
-    DS.solution_opt (transfer f.(fn_code))
+    DS.solution_opt (* TODO *) (fun _ => true)
+                    (transfer f.(fn_code))
                     ((f.(fn_entrypoint), entry)::nil) with
   | Some solution => solution
   | None => PMap.init itv_analysis_top
@@ -285,7 +286,7 @@ Proof.
   { rewrite PMap.gi.
     apply ge_va_top.
   }
-  pose proof (DS.solution_stable _ (transfer_strict _) _ _ SOL) as STABLE.
+  pose proof (DS.solution_stable _ _ (transfer_strict _) _ _ SOL) as STABLE.
   apply STABLE with (n := n).
   unfold transfer.
   rewrite ANALYZE.

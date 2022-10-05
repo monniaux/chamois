@@ -976,3 +976,199 @@ Proof.
 Qed.
 
 End LOption.
+
+Module Type SEMILATTICE_WITHOUT_BOTTOM_WITH_WIDENING.
+  Include SEMILATTICE_WITHOUT_BOTTOM.
+  Parameter widen: t -> t -> t.
+  Axiom ge_widen_left: forall x y, ge (widen x y) x.
+  Axiom ge_widen_right: forall x y, ge (widen x y) y.
+End SEMILATTICE_WITHOUT_BOTTOM_WITH_WIDENING.
+
+Module Type SEMILATTICE_WITH_WIDENING.
+  Include SEMILATTICE.
+  Parameter widen: t -> t -> t.
+  Axiom ge_widen_left: forall x y, ge (widen x y) x.
+  Axiom ge_widen_right: forall x y, ge (widen x y) y.
+End SEMILATTICE_WITH_WIDENING.
+
+Module Type SEMILATTICE_WITH_WIDENING_AND_TOP.
+  Include SEMILATTICE_WITH_TOP.
+  Parameter widen: t -> t -> t.
+  Axiom ge_widen_left: forall x y, ge (widen x y) x.
+  Axiom ge_widen_right: forall x y, ge (widen x y) y.
+End SEMILATTICE_WITH_WIDENING_AND_TOP.
+
+Module LPWMap(L: SEMILATTICE_WITH_WIDENING_AND_TOP) <: SEMILATTICE_WITH_WIDENING_AND_TOP.
+  Include Lattice.LPMap(L).
+  
+  Definition opt_widen (x y: L.t) : option L.t :=
+    let z := L.widen x y in
+    if L.beq z L.top then None else Some z.
+
+  Definition widen (x y: t) : t :=
+    match x, y with
+    | Bot, _ => y
+    | _, Bot => x
+    | Top_except m, Top_except n =>
+        Top_except
+          (LM.combine
+             (fun a b =>
+                match a, b with
+                | Some u, Some v => opt_widen u v
+                | _, _ => None
+                end)
+             m n)
+    end.
+
+  Lemma ge_widen_left:
+    forall x y, ge (widen x y) x.
+  Proof.
+    unfold ge, widen; intros. destruct x; destruct y.
+    rewrite get_bot. apply L.ge_bot.
+    rewrite get_bot. apply L.ge_bot.
+    apply L.ge_refl. apply L.eq_refl.
+    eapply L.ge_trans. apply L.ge_refl. apply gcombine_top; auto.
+    unfold get. destruct t0!p. destruct t1!p.
+    unfold opt_widen. destruct (L.beq (L.widen t2 t3) L.top) eqn:E.
+    apply L.ge_top. apply L.ge_widen_left.
+    apply L.ge_top.
+    apply L.ge_top.
+  Qed.
+
+  Lemma ge_widen_right:
+    forall x y, ge (widen x y) y.
+  Proof.
+    unfold ge, widen; intros. destruct x; destruct y.
+    rewrite get_bot. apply L.ge_bot.
+    apply L.ge_refl. apply L.eq_refl.
+    rewrite get_bot. apply L.ge_bot.
+    eapply L.ge_trans. apply L.ge_refl. apply gcombine_top; auto.
+    unfold get. destruct t0!p; destruct t1!p.
+    unfold opt_widen. destruct (L.beq (L.widen t2 t3) L.top) eqn:E.
+    apply L.ge_top. apply L.ge_widen_right.
+    apply L.ge_top.
+    apply L.ge_top.
+    apply L.ge_top.
+  Qed.
+End LPWMap.
+
+Module ADD_BOTTOM_WITH_WIDENING(L : SEMILATTICE_WITHOUT_BOTTOM_WITH_WIDENING) <: SEMILATTICE_WITH_WIDENING.
+  Definition t := option L.t.
+  Definition eq (a b : t) :=
+    match a, b with
+    | None, None => True
+    | Some x, Some y => L.eq x y
+    | Some _, None | None, Some _ => False
+    end.
+  
+  Lemma eq_refl: forall x, eq x x.
+  Proof.
+    unfold eq; destruct x; trivial.
+    apply L.eq_refl.
+  Qed.
+
+  Lemma eq_sym: forall x y, eq x y -> eq y x.
+  Proof.
+    unfold eq; destruct x; destruct y; trivial.
+    apply L.eq_sym.
+  Qed.
+  
+  Lemma eq_trans: forall x y z, eq x y -> eq y z -> eq x z.
+  Proof.
+    unfold eq; destruct x; destruct y; destruct z; trivial.
+    - apply L.eq_trans.
+    - contradiction.
+  Qed.
+  
+  Definition beq (x y : t) :=
+    match x, y with
+    | None, None => true
+    | Some x, Some y => L.beq x y
+    | Some _, None | None, Some _ => false
+    end.
+  
+  Lemma beq_correct: forall x y, beq x y = true -> eq x y.
+  Proof.
+    unfold beq, eq.
+    destruct x; destruct y; trivial; try congruence.
+    apply L.beq_correct.
+  Qed.
+  
+  Definition ge (x y : t) :=
+    match x, y with
+    | None, Some _ => False
+    | _, None => True
+    | Some a, Some b => L.ge a b
+    end.
+  
+  Lemma ge_refl: forall x y, eq x y -> ge x y.
+  Proof.
+    unfold eq, ge.
+    destruct x; destruct y; trivial.
+    apply L.ge_refl.
+  Qed.
+  
+  Lemma ge_trans: forall x y z, ge x y -> ge y z -> ge x z.
+  Proof.
+    unfold ge.
+    destruct x; destruct y; destruct z; trivial; try contradiction.
+    apply L.ge_trans.
+  Qed.
+  
+  Definition bot: t := None.
+  Lemma ge_bot: forall x, ge x bot.
+  Proof.
+    unfold ge, bot.
+    destruct x; trivial.
+  Qed.
+  
+  Definition lub (a b : t) :=
+    match a, b with
+    | None, _ => b
+    | _, None => a
+    | (Some x), (Some y) => Some (L.lub x y)
+    end.
+
+  Lemma ge_lub_left: forall x y, ge (lub x y) x.
+  Proof.
+    unfold ge, lub.
+    destruct x; destruct y; trivial.
+    - apply L.ge_lub_left.
+    - apply L.ge_refl.
+      apply L.eq_refl.
+  Qed.
+  
+  Lemma ge_lub_right: forall x y, ge (lub x y) y.
+  Proof.
+    unfold ge, lub.
+    destruct x; destruct y; trivial.
+    - apply L.ge_lub_right.
+    - apply L.ge_refl.
+      apply L.eq_refl.
+  Qed.
+  
+  Definition widen (a b : t) :=
+    match a, b with
+    | None, _ => b
+    | _, None => a
+    | (Some x), (Some y) => Some (L.widen x y)
+    end.
+
+  Lemma ge_widen_left: forall x y, ge (widen x y) x.
+  Proof.
+    unfold ge, widen.
+    destruct x; destruct y; trivial.
+    - apply L.ge_widen_left.
+    - apply L.ge_refl.
+      apply L.eq_refl.
+  Qed.
+  
+  Lemma ge_widen_right: forall x y, ge (widen x y) y.
+  Proof.
+    unfold ge, widen.
+    destruct x; destruct y; trivial.
+    - apply L.ge_widen_right.
+    - apply L.ge_refl.
+      apply L.eq_refl.
+  Qed.
+End ADD_BOTTOM_WITH_WIDENING.

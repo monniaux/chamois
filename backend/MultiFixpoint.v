@@ -5,14 +5,14 @@ David Monniaux, 2022, CNRS / VERIMAG
  **)
 
 Require Import Maps.
-Require Import Lattice.
+Require Lattice.
 Require Import Coqlib.
 Require Import Iteration.
 Require Import Classical. (* not really needed *)
 Require Kildall.
 Require List.
-
-Module Solver (NS: Kildall.NODE_SET) (L: SEMILATTICE).
+  
+Module Solver (NS: Kildall.NODE_SET) (L: Lattice.SEMILATTICE_WITH_WIDENING).
   Module NodeMap := PMap.
   Definition node := positive.
 
@@ -36,10 +36,32 @@ Module Solver (NS: Kildall.NODE_SET) (L: SEMILATTICE).
       { state_map : NodeMap.t L.t;
         state_unstable : NS.t }.
 
+  Section WIDEN_SELECT.
+    Variable use_widening: node -> bool.
+    Definition lub_or_widen n := if use_widening n then L.widen else L.lub.
+
+    Lemma ge_lub_or_widen_left:
+      forall n x y, L.ge (lub_or_widen n x y) x.
+    Proof.
+      unfold lub_or_widen. intros.
+      destruct use_widening.
+      - apply L.ge_widen_left.
+      - apply L.ge_lub_left.
+    Qed.
+
+    Lemma ge_lub_or_widen_right:
+      forall n x y, L.ge (lub_or_widen n x y) y.
+    Proof.
+      unfold lub_or_widen. intros.
+      destruct use_widening.
+      - apply L.ge_widen_right.
+      - apply L.ge_lub_right.
+    Qed.
+    
   Definition update_once (s : state) (n : node) (update : L.t): state :=
     let map := s.(state_map) in
     let previous := NodeMap.get n map in
-    let updated := L.lub previous update in 
+    let updated := lub_or_widen n previous update in 
     let changed := negb (L.beq previous updated) in
     let map' := if changed
                 then NodeMap.set n updated map
@@ -56,7 +78,7 @@ Module Solver (NS: Kildall.NODE_SET) (L: SEMILATTICE).
   Proof.
     intros.
     unfold update_once.
-    pose proof (L.beq_correct (state_map s) !! n' (L.lub (state_map s) !! n' update)) as BEQ.
+    pose proof (L.beq_correct (state_map s) !! n' (lub_or_widen n' (state_map s) !! n' update)) as BEQ.
     destruct L.beq; cbn in *.
     assumption.
     pose proof (NS.add_spec n' n (state_unstable s)) as ADD.
@@ -64,10 +86,10 @@ Module Solver (NS: Kildall.NODE_SET) (L: SEMILATTICE).
     auto.
   Qed.
 
-  Definition increase_b (a b : L.t) :=
-    negb (L.beq a (L.lub a b)).
+  Definition increase_b n (a b : L.t) :=
+    negb (L.beq a (lub_or_widen n a b)).
 
-  Definition increase a b := increase_b a b = true.
+  Definition increase n a b := increase_b n a b = true.
 
   Lemma update_once_map_stable_remains:
     forall s n update n'
@@ -131,27 +153,27 @@ Module Solver (NS: Kildall.NODE_SET) (L: SEMILATTICE).
                              {| state_map := NodeMap.init L.bot ;
                                 state_unstable := NS.empty |}.
 
-  Lemma Nge_lub:
-    forall a b c
-           (NGE : ~ L.ge (L.lub a b) c),
+  Lemma Nge_widen:
+    forall n a b c
+           (NGE : ~ L.ge (lub_or_widen n a b) c),
       ~ L.ge a c.
   Proof.
     intros.
     intro GE.
     apply NGE.
     apply L.ge_trans with (y := a).
-    - apply L.ge_lub_left.
+    - apply ge_lub_or_widen_left.
     - assumption.
   Qed.
 
-  Lemma eq_lub_ge:
-    forall a b
-           (EQ : L.eq a (L.lub a b)), (L.ge a b).
+  Lemma eq_widen_ge:
+    forall n a b
+           (EQ : L.eq a (lub_or_widen n a b)), (L.ge a b).
   Proof.
     intros.
-    apply L.ge_trans with (y := L.lub a b).
+    apply L.ge_trans with (y := lub_or_widen n a b).
     - apply L.ge_refl. assumption.
-    - apply L.ge_lub_right.
+    - apply ge_lub_or_widen_right.
   Qed.
   
   Lemma update_once_greater2:
@@ -160,11 +182,11 @@ Module Solver (NS: Kildall.NODE_SET) (L: SEMILATTICE).
   Proof.
     intros.
     unfold update_once.
-    pose proof (L.beq_correct (state_map s) !! n (L.lub (state_map s) !! n update)) as CORRECT.
+    pose proof (L.beq_correct (state_map s) !! n (lub_or_widen n (state_map s) !! n update)) as CORRECT.
     destruct L.beq; cbn in *.
-    { apply eq_lub_ge. auto. }
+    { apply (eq_widen_ge n). auto. }
     rewrite NodeMap.gss.
-    apply L.ge_lub_right.
+    apply ge_lub_or_widen_right.
   Qed.
 
   Lemma update_once_greater1:
@@ -174,7 +196,7 @@ Module Solver (NS: Kildall.NODE_SET) (L: SEMILATTICE).
   Proof.
     intros.
     unfold update_once.
-    pose proof (L.beq_correct (state_map s) !! n (L.lub (state_map s) !! n update)) as CORRECT.
+    pose proof (L.beq_correct (state_map s) !! n (lub_or_widen n (state_map s) !! n update)) as CORRECT.
     destruct L.beq; cbn in *.
     { apply L.ge_refl.
       apply L.eq_refl.
@@ -182,7 +204,7 @@ Module Solver (NS: Kildall.NODE_SET) (L: SEMILATTICE).
     destruct (peq n n') as [EQ | NEQ].
     { subst n'.
       rewrite NodeMap.gss.
-      apply L.ge_lub_left.
+      apply ge_lub_or_widen_left.
     }
     rewrite NodeMap.gso by congruence.
     apply L.ge_refl.
@@ -246,7 +268,7 @@ Module Solver (NS: Kildall.NODE_SET) (L: SEMILATTICE).
     Proof.
       unfold stabilized_node, update_once.
       intros.
-      pose proof (L.beq_correct (state_map s) !! nu (L.lub (state_map s) !! nu update)) as EQZ.
+      pose proof (L.beq_correct (state_map s) !! nu (lub_or_widen nu (state_map s) !! nu update)) as EQZ.
       destruct L.beq; cbn in *.
       { pose proof (EQZ eq_refl) as EQ. 
         clear EQZ.
@@ -264,7 +286,7 @@ Module Solver (NS: Kildall.NODE_SET) (L: SEMILATTICE).
       { subst nu.
         rewrite NodeMap.gss in INCREASE.
         apply (STABLE _ _ IN_UPDATE).
-        eapply Nge_lub.
+        eapply Nge_widen.
         eassumption.
       }
       rewrite NodeMap.gso in INCREASE by congruence.
@@ -508,7 +530,7 @@ Module Solver (NS: Kildall.NODE_SET) (L: SEMILATTICE).
     Section INVARIANT.
       Variable P : L.t -> Prop.
       Hypothesis P_bot : P L.bot.
-      Hypothesis P_lub : forall x y, P x -> P y -> P (L.lub x y).
+      Hypothesis P_widen : forall n x y, P x -> P y -> P (lub_or_widen n x y).
       Hypothesis P_f : forall n v n' v',
           P v ->
           In (n', v') (f n v) ->
@@ -624,4 +646,5 @@ Module Solver (NS: Kildall.NODE_SET) (L: SEMILATTICE).
     Qed.
     End INVARIANT.
   End STEP.
+  End WIDEN_SELECT.
 End Solver.
