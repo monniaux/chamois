@@ -1,9 +1,9 @@
 open Op
-open BTL
-open BTL_Invariants
-open BTLcommonaux
 open Camlcoq
 open LazyCodeCore
+
+(** Functions of the LCT oracle that are specific to the underlying
+architecture. We only define SR-related functions here. *)
 
 let is_constant_op op =
   match op with
@@ -11,138 +11,70 @@ let is_constant_op op =
   | Olongconst _ -> true
   | _ -> false
 
-(* When the candidate is a pattern, this function is call on the first SRcons
- * (i.e. the last one when iterating, which is ending with SRnil).
- * If the instruction does not contains an immediate argument, then we
- * ensure one of the input register is detected as a constant. *)
-let is_injuring_op op args cargs =
-  match op with
-  | Oaddimm _ -> false (* TODO future work *)
-  | Oadd -> false (* TODO future work *)
-  | Oaddlimm _ -> List.exists (P.( = ) (List.hd args)) cargs
-  | Oaddl ->
-      let a1 = List.nth args 0 and a2 = List.nth args 1 in
-      let is_c1 = is_constant_reg a1 and is_c2 = is_constant_reg a2 in
-      if (not is_c1) && not is_c2 then false
-      else
-        let ax = if is_c1 then a2 else a1 in
-        List.exists (P.( = ) ax) cargs
-  | _ -> false
-
-(* Auxiliary function for candidate detection: the [sr_pattern] parameter
- * is a reference containing the current sequence, which will be either:
- * - continued if [sr_pattern] + [op, args, dst] is a valid pattern
- * - stopped (by writing [SRnil] in [sr_pattern]) if the triplet is
- *   a new candidate outside the pattern or if it is not a candidate. *)
-
-(* - ~Insert /\ Continue = pattern valide, mais pas SR donc on attend l'instruction suivante...
- * - Insert /\ Continue = on est valide en SR, et potentiel pattern (shift seul par ex)
- * - ~Insert /\ ~Continue = on passe en CM
- * - Insert /\ ~Continue = SR valide mais pattern perdu (on insère et écrase) *)
-let is_sr_candidate_op op args dst sr_pattern =
-  if !ok_sr then
-    match (op, args) with
-    | Omul, [ a1; a2 ] -> (false, false) (* TODO future work *)
-    | Oshllimm l, [ a1 ] -> (
-        match !sr_pattern with
-        | SRnil -> (true, true)
-        | SRcons (Oshllimm _, _, _, SRnil) -> (false, true)
-        | _ -> sr_pattern := SRnil; (true, false))
-    | Omull, [ a1; a2 ] ->
-        sr_pattern := SRnil;
-        let is_c1 = is_constant_reg a1 and is_c2 = is_constant_reg a2 in
-        (is_c1 || is_c2, false)
-    | Oaddl, [ a1; a2 ] -> (
-        match !sr_pattern with
-        | SRcons (Oshllimm _, [ s2 ], d2, SRcons (Oshllimm _, [ s1 ], d1, SRnil))
-          ->
-            (s1 = s2 && a1 = d1 && a2 = d2, false)
-        | _ -> (false, false))
-    | _ -> (false, false)
-  else (false, false)
-
-let is_immediate_sr_op = function Oshllimm _ -> true | _ -> false
-
 let get_const_from_reg r =
   match Hashtbl.find constants r with
-  | Olongconst l -> Camlcoq.camlint64_of_coqint l
+  | Olongconst l, _ -> l
   | _ -> failwith "get_const_from_reg: unsupported constant"
 
-(* Extracting the constant value from a SR key. *)
-let extract_ckey_const = function
-  (* When we have a single shift *)
-  | CSR (SRcons (Oshllimm l, _, _, SRnil)) ->
-      Int64.shift_left 1L (Int32.to_int (Camlcoq.camlint_of_coqint l))
-  (* When we have two combined shifts (instruction selection) *)
-  | CSR
-      (SRcons
-        ( Oaddl,
-          _,
-          _,
-          SRcons (Oshllimm l1, _, _, SRcons (Oshllimm l2, _, _, SRnil)) )) ->
-      Int64.add
-        (Int64.shift_left 1L (Int32.to_int (Camlcoq.camlint_of_coqint l1)))
-        (Int64.shift_left 1L (Int32.to_int (Camlcoq.camlint_of_coqint l2)))
-  (* General case *)
-  | CSR (SRcons (_, args, _, SRnil)) ->
-      let r = List.find is_constant_reg args in
-      get_const_from_reg r
-  | _ -> failwith "extract_ckey_const: unsupported ckey"
-
-(* Extracting the arguments to consider when looking a candidate.
- * For instance, when the candidate is the (shift + shift) pattern,
- * we first assert that arguments for both shifts are equal, and we
- * ignore the argument of the add, as it is simply the combination
- * of the shifts results. *)
-let extract_ckey_args_sr = function
-  | CSR
-      (SRcons
-        ( Oaddl,
-          _,
-          _,
-          SRcons (Oshllimm _, args1, _, SRcons (Oshllimm _, args2, _, SRnil)) ))
-    ->
-      assert (args1 = args2);
-      args1
-  | CSR (SRcons (_, args, _, _)) -> args
-  | _ -> failwith "extract_ckey_args_sr: invalid ckey"
-
-let match_injuring_op op args dst r =
+let match_injuring_op op args dst cargs =
+  let check_arg_dst arg =
+    match List.find_opt (P.( = ) arg) cargs with
+    | Some reg -> reg = dst
+    | None -> false
+  in
   match op with
+  | Oaddimm _ -> None (* TODO future work *)
+  | Oadd -> None (* TODO future work *)
   | Oaddlimm l ->
-      if List.hd args = r && r = dst then Some (Camlcoq.camlint64_of_coqint l)
-      else None
+      let arg = List.hd args in
+      if check_arg_dst arg then Some (arg, l) else None
   | Oaddl ->
       let a1 = List.nth args 0 and a2 = List.nth args 1 in
       let is_c1 = is_constant_reg a1 and is_c2 = is_constant_reg a2 in
       if (not is_c1) && not is_c2 then None
       else
         let ax, ac = if is_c1 then (a2, a1) else (a1, a2) in
-        if ax = r && r = dst then Some (get_const_from_reg ac) else None
+        if check_arg_dst ax then Some (ax, get_const_from_reg ac) else None
   | _ -> None
 
+(* Auxiliary function for candidate detection: the [sr_pattern] parameter
+ * is a reference containing the current sequence, which will be either:TODO*)
+let is_sr_candidate_op op args o_pc_dst =
+  if !ok_sr then
+    match (op, args) with
+    | Omul, [ a1; a2 ] -> None (* TODO future work *)
+    | Oshllimm l, [ a1 ] ->
+        let l = Integers.Int64.shl Integers.Int64.one l in
+        (match o_pc_dst with Some (pc, dst) -> aff_mul_int64_uset pc dst a1 l | _ -> ());
+        Some (CSR (SRmul, op, args))
+    | Omull, [ a1; a2 ] ->
+        let is_c1 = is_constant_reg a1 and is_c2 = is_constant_reg a2 in
+        if is_c1 || is_c2 then (
+          let ax, ac = if is_c1 then (a2, a1) else (a1, a2) in
+          (match o_pc_dst with
+          | Some (pc, dst) -> aff_mul_int64_uset pc dst ax (get_const_from_reg ac)
+          | _ -> ());
+          Some (CSR (SRmul, op, args)))
+        else None
+    | Oaddl, [ a1; a2 ] ->
+        (match o_pc_dst with Some (pc, dst) -> affine_add_int64_uset pc dst a1 a2 | _ -> ());
+        Some (CSR (SRadd, op, args))
+    | _ -> None
+  else None
+
+let is_immediate_sr_op = function Oshllimm _ -> true | _ -> false
+
+(* Extracting the constant value from a SR key. *)
+let extract_ckey_const = function
+  | CSR (SRmul, Oshllimm l, _) -> Integers.Int64.shl Integers.Int64.one l
+  | CSR (SRmul, Omull, args) ->
+      let r = List.find is_constant_reg args in
+      get_const_from_reg r
+  | _ -> failwith "extract_ckey_const: unsupported ckey"
+
 (* This is the operation that we will use to insert an update in SR *)
-let sr_update_op l = Oaddlimm l
+let mk_sr_update_op l = Oaddlimm l
 
-let rec build_inst_from_csr lvaux csr it =
-  match csr with
-  | SRcons (op, args, dst, SRnil) ->
-      let dst = List.hd lvaux in
-      Bop (op, args, dst, def_iinfo ())
-  | SRcons (op, args, dst, csr) ->
-      let dst = List.hd lvaux in
-      let args = if it = 0 then List.tl lvaux else args in
-      Bseq
-        (build_inst_from_csr (List.tl lvaux) csr (it + 1), Bop (op, args, dst, def_iinfo ()))
-  | SRnil -> failwith "build_inst_from_csr: SRnil"
+let is_sr_update_op = function Oaddlimm _ -> true | _ -> false
 
-let rec build_ival_list_from_csr input lvaux ckey it =
-  match ckey with
-  | SRcons (op, args, dst, SRnil) ->
-    let dst = List.hd lvaux in
-    [ (Iop (Rop op, List.map (mk_ir input) args), dst) ]
-  | SRcons (op, args, dst, csr) ->
-    let input', args = if it = 0 then false, List.tl lvaux else input, args in
-      (Iop (Rop op, List.map (mk_ir input') args), List.hd lvaux)
-      :: build_ival_list_from_csr input (List.tl lvaux) csr (it + 1)
-  | SRnil -> []
+let is_affine_op = function Oaddlimm _ | Oshllimm _ | Oaddl | Omull -> true | _ -> false
