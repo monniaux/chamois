@@ -2952,6 +2952,54 @@ Proof.
   exact H.
 Qed.
 
+Definition longofwords (hi lo : ival) :=
+  match hi, lo with
+  | (Iint ihi), (Iint ilo) => Ilong Int64_Modulus_Interval.full_range
+  | _, _ => Itop
+  end.
+
+(* not needed
+Lemma zlor_range:
+  forall p x y (RANGEx : 0 <= x < two_p p) (RANGEy : 0 <= y < two_p p),
+    (0 <= Z.lor x y < two_p p).
+Proof.
+  intros. split.
+  { rewrite Z.lor_nonneg. lia. }
+  destruct (Z.eq_dec x 0).
+  { subst. cbn. lia. }
+  destruct (Z.eq_dec y 0).
+  { subst. rewrite Z.lor_0_r. lia. }
+  assert (Z.log2 x < p).
+  { apply Z.log2_lt_pow2. lia.
+    rewrite two_p_correct in *. lia. }
+  assert (Z.log2 y < p).
+  { apply Z.log2_lt_pow2. lia.
+    rewrite two_p_correct in *. lia. }
+  assert (Z.log2 (Z.lor x y) < p) as LOG_LOR.
+  { rewrite Z.log2_lor; lia. }
+  rewrite two_p_correct.
+  apply Z.log2_lt_pow2.
+  {
+    assert (0 <= Z.lor x y).
+    { apply Z.lor_nonneg ; lia. }
+    destruct (Z.eq_dec (Z.lor x y) 0) as [EQ | NEQ]. 2: lia.
+    rewrite Z.lor_eq_0_iff in EQ.
+    lia.
+  }
+  assumption.
+Qed. *)
+  
+Lemma longofwords_sound:
+  forall v w x y (MATCHx : vmatch v x) (MATCHy : vmatch w y),
+    vmatch (Val.longofwords v w) (longofwords x y).
+Proof.
+  unfold longofwords. intros.
+  inv MATCHx; inv MATCHy; try constructor.
+  apply Int64_Modulus_Interval.zmatch_full_range.
+  unfold Int64.ofwords.
+  apply Int64.unsigned_range.
+Qed.
+ 
 Program Definition shl v1 v2 :=
   match v1, v2 with
   | (Iint i1), (Iint i2) =>
@@ -3139,6 +3187,60 @@ Proof.
       apply Zpow_facts.Zpower_le_monotone; lia.
 Qed.
 
+Definition val_of_ival (a: ival) : val :=
+  match a with
+  | Iint itv =>
+      if Z.eq_dec itv.(Int_Modulus_Interval.mod_itv).(Interval.itv_lo)
+                  itv.(Int_Modulus_Interval.mod_itv).(Interval.itv_hi) 
+      then Vint (Int.repr itv.(Int_Modulus_Interval.mod_itv).(Interval.itv_lo))
+      else Vundef
+  | Ilong itv =>
+      if Z.eq_dec itv.(Int64_Modulus_Interval.mod_itv).(Interval.itv_lo)
+                  itv.(Int64_Modulus_Interval.mod_itv).(Interval.itv_hi) 
+      then Vlong (Int64.repr itv.(Int64_Modulus_Interval.mod_itv).(Interval.itv_lo))
+      else Vundef
+  | _ => Vundef
+  end.
+
+Definition ival_of_val (v: val) : option ival :=
+  match v with
+  | Vint n => Some (intconst n)
+  | Vlong n => Some (longconst n)
+  | Vfloat f => Some Itop
+  | Vsingle f => Some Itop
+  | _ => None
+  end.
+
+Lemma val_of_ival_sound:
+  forall v a (MATCH : vmatch v a), Val.lessdef (val_of_ival a) v.
+Proof.
+  intros. unfold val_of_ival. inv MATCH; try constructor.
+  - destruct Z.eq_dec.
+    + inv H. destruct itv ; destruct mod_itv; cbn in *.
+      replace itv_lo with (Int.unsigned i) by lia.
+      rewrite Int.repr_unsigned. constructor.
+    + constructor.
+  - destruct Z.eq_dec.
+    + inv H. destruct itv ; destruct mod_itv; cbn in *.
+      replace itv_lo with (Int64.unsigned l) by lia.
+      rewrite Int64.repr_unsigned. constructor.
+    + constructor.
+Qed.
+
+Corollary list_val_of_ival_sound:
+  forall vl al (MATCHL : list_forall2 vmatch vl al),
+    Val.lessdef_list (map val_of_ival al) vl.
+Proof.
+  induction 1; simpl; constructor; auto using val_of_ival_sound.
+Qed.
+
+Lemma ival_of_val_sound:
+  forall v a (CONV: ival_of_val v = Some a), vmatch v a. 
+Proof.
+  intros v a E; destruct v; simpl in E; inv E; auto with ival.
+  apply intconst_sound. apply longconst_sound.
+Qed.
+
 Module AE := LPMap(AVal).
 
 Definition aenv := AE.t.
@@ -3223,5 +3325,5 @@ Qed.
 
 Module Interval_Analysis := ADD_BOTTOM(AE).
 
-Global Hint Resolve vmatch_glb zmatch_intconst zmatch_longconst intconst_sound longconst_sound any_int_sound any_long_sound add_sound sub_sound mul_sound addl_sound subl_sound mull_sound neg_sound negl_sound cmpu_bool_sound cmplu_bool_sound of_optbool_sound shl_sound shll_sound shru_sound shrlu_sound loword_sound longofintu_sound: ival.
+Global Hint Resolve vmatch_glb zmatch_intconst zmatch_longconst intconst_sound longconst_sound any_int_sound any_long_sound add_sound sub_sound mul_sound addl_sound subl_sound mull_sound neg_sound negl_sound cmpu_bool_sound cmplu_bool_sound of_optbool_sound shl_sound shll_sound shru_sound shrlu_sound loword_sound longofintu_sound longofwords_sound ematch_update: ival.
 Global Hint Constructors cmatch : ival.

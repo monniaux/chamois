@@ -352,3 +352,5 @@ Proof.
     destruct op; InvHyps; eauto with ival.
 Qed.
 End SOUNDNESS.
+
+Arguments eval_static_operation_sound {genF genV}.

@@ -12,6 +12,7 @@ Require Import Compopts AST Linking.
 Require Import Values Memory Globalenvs Builtins Events.
 Require Import Registers Op BTL.
 Require Import ValueDomain ValueAOp Liveness.
+Require Import BTL_AnalysisLib.
 Require List.
 Require ValueAnalysis.
 Require MultiFixpoint.
@@ -31,41 +32,8 @@ Fixpoint ae_set_multiple (regs : list reg) (avals : list aval) (ae : aenv): aenv
   end.
 
 Definition transfer_condition (cond: condition) (regs: list reg) (ae : aenv) : aenv :=
-  ae_set_multiple regs (filter_static_condition cond (aregs ae regs)) ae.
-                        
-(** Analysis of function calls.  We treat specially the case where
-  neither the arguments nor the global variables point within the
-  stack frame of the current function.  In this case, no pointer
-  within the stack frame escapes during the call. *)
+  ae_set_multiple regs (filter_static_condition cond (aregs ae regs)) ae.                        
 
-Inductive binary_tree (A : Type) :=
-| binary_tree_leaf : A -> binary_tree A
-| binary_tree_split : binary_tree A -> binary_tree A -> binary_tree A.
-Arguments binary_tree_leaf {A}.
-Arguments binary_tree_split {A}.
-
-Fixpoint binary_tree_fold {A B : Type} (f : A -> B -> B)
-         (tr : binary_tree A) (b0 : B) :=
-  match tr with
-  | binary_tree_leaf a => f a b0
-  | binary_tree_split l r =>
-      binary_tree_fold f l (binary_tree_fold f r b0)
-  end.
-
-Fixpoint apply_at_leaves {A B : Type} (f : A -> binary_tree B)
-         (tree : binary_tree A) :=
-  match tree with
-  | binary_tree_leaf a => f a
-  | binary_tree_split l r =>
-    binary_tree_split (apply_at_leaves f l) (apply_at_leaves f r)
-  end.
-
-Fixpoint match_tree {A : Type} (P : A -> Prop) (tr : binary_tree A) :=
-  match tr with
-  | binary_tree_leaf l => P l
-  | binary_tree_split l r =>
-      match_tree P l \/ match_tree P r
-  end.
 
 Definition outcome :=  (VA.t * (option final))%type.
 Definition outcomes := binary_tree outcome.
@@ -205,72 +173,6 @@ Proof.
 Qed.
 
 Hint Resolve romatch_storev : va.
-
-Fixpoint flatten_outcomes_rec
-           { T : Type} (t : binary_tree (list T)) (already : list T) : list T :=
-  match t with
-  | binary_tree_leaf l => List.rev_append l already
-  | binary_tree_split l r =>
-      flatten_outcomes_rec l (flatten_outcomes_rec r already)
-  end.
-
-Lemma In_rev_append:
-  forall {T} l1 l2 x, In (x : T) (List.rev_append l1 l2) <-> In x l1 \/ In x l2.
-Proof.
-  induction l1; intros; cbn.
-  tauto.
-  split; intro IN.
-  { apply IHl1 in IN.
-    cbn in IN.
-    tauto.
-  }
-  pose proof (IHl1 (a :: l2) x) as Z.
-  cbn in Z.
-  tauto.
-Qed.
-
-Lemma apply_match_tree:
-  forall {A B : Type} (P : A -> Prop) (Q : B -> Prop) (f : A -> binary_tree B)
-         (MAP : forall x, P x -> match_tree Q (f x))
-         tr
-         (EX : match_tree P tr),
-    match_tree Q (apply_at_leaves f tr).
-Proof.
-  induction tr; cbn; intros; intuition.
-Qed.
-    
-Lemma In_binary_tree_flatten_outcomes_rec :
-  forall { T : Type } 
-         (t : binary_tree (list T))
-         (already : list T)
-         (x : T),
-      In x (flatten_outcomes_rec t already) <->
-         match_tree (In x) t \/ In x already.
-Proof.
-  induction t; cbn; intros.
-  { apply In_rev_append. }
-  rewrite IHt1.
-  rewrite IHt2.
-  tauto.
-Qed.
-
-Definition flatten_outcomes
-           { T : Type} (t : binary_tree (list T)) :=
-  flatten_outcomes_rec t nil.
-
-Lemma In_binary_tree_flatten_outcomes :
-  forall { T : Type }
-         (t : binary_tree (list T))
-         (x : T),
-      In x (flatten_outcomes t) <->
-         match_tree (In x) t.
-Proof.
-  intros.
-  unfold flatten_outcomes.
-  rewrite In_binary_tree_flatten_outcomes_rec.
-  cbn.
-  tauto.
-Qed.
 
 Definition flat_transfer_block rm ibi ae am :=
    flatten_outcomes (transfer_block rm ibi.(entry) ae am).
@@ -433,9 +335,6 @@ Definition match_outcomes bc e m (ofi : option final) :=
              ofi = ofi'
        | (VA.Bot, _) => False
        end).
-
-Definition In_tree {T : Type} (l0 : T) : binary_tree T -> Prop :=
-  match_tree (fun l => l = l0).
 
 Lemma match_outcomes_iff_exists:
   forall bc e m ofi tr,

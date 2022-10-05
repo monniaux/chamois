@@ -42,6 +42,7 @@ Require CSE3.
 Require CSE3analysis.
 
 Require BTL_ValueAnalysis.
+Require BTL_ZIntervalAnalysis.
 Require BTL_SEsimuref.
 
 (* Standard lib *)
@@ -269,6 +270,7 @@ Separate Extraction
    Archi.has_notrap_loads
    BTL_Invariants.list_sval
    BTL_ValueAnalysis.analyze
+   BTL_ZIntervalAnalysis.analyze
    ValueDomain.vdisjoint
    BTL_SEsimuref.ristate
    

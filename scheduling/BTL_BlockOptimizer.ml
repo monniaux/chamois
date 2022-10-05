@@ -101,6 +101,7 @@ let btl_lazy_code_oracle f =
   ((btl_nosynth, f.fn_info), gm)
 
 let btl_scheduling_oracle ro f =
+  let _ = BTL_ZIntervalAnalysis.analyze f in
   let va =
     if !Clflags.option_fprepass_alias_abs
     then BTL_ValueAnalysis.analyze ro f

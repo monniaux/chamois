@@ -146,7 +146,7 @@ Definition transfer_builtin
   | _, _ =>
       transfer_builtin_default ae args res
   end.
-Check eval_builtin_arg.
+
 Lemma abuiltin_arg_sound:
   forall {F V : Type} (ge : Genv.t F V) rs m ae sp
   (EMATCH : ematch rs ae)
