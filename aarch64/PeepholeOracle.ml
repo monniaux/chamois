@@ -17,7 +17,7 @@ open Int64
 open Printf
 
 (* If true, the oracle will print a msg for each applied peephole *)
-let debug = true
+let debug = false
 
 (* Functions to verify the immediate offset range for ldp/stp *)
 let is_valid_immofs_32 z =
