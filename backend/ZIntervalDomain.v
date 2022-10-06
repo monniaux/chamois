@@ -1338,7 +1338,7 @@ Fixpoint find_first {T: Type} (P : T->bool) l last_resort :=
   | nil => last_resort
   end.
 
-Lemma find_first_P: forall (T: Type) (P P': T->bool) l last_resort
+Lemma find_first_P: forall {T: Type} (P P': T->bool) l last_resort
   (ALL: List.forallb P l = true) (Plast: P last_resort = true),
     P(find_first P' l last_resort) = true.
 Proof.
@@ -1347,7 +1347,7 @@ Proof.
   destruct (P' a); auto.
 Qed.
 
-Lemma find_first_P2: forall (T: Type) (P : T->bool) l last_resort
+Lemma find_first_P2: forall {T: Type} (P : T->bool) l last_resort
     (Plast: P last_resort = true),
     P(find_first P l last_resort) = true.
 Proof.
@@ -1409,11 +1409,41 @@ Qed.
 
 Lemma ge_int_widen_left: forall i i0,
     Int_Modulus_Interval.ge (int_widen i i0) i.
-Admitted.
+Proof.
+  unfold int_widen.
+  destruct i, i0, mod_itv, mod_itv0.
+  constructor; cbn in *.
+  - unfold widen_down, widen_down'.
+    destruct Z.eq_dec; lia.
+  - unfold widen_up, widen_up'.
+    destruct Z.eq_dec. lia.
+    unfold find_in_ramp.
+    assert ((fun x : Z => Z.max itv_hi itv_hi0 <=? x)
+              (find_first (fun x : Z => Z.max itv_hi itv_hi0 <=? x) int_ramp 4294967295) = true) as LEQ.
+    { apply find_first_P2.
+      change Int.modulus with 4294967296 in *. lia. }
+    cbn beta in LEQ.
+    lia.
+Qed.
 
 Lemma ge_int_widen_right: forall i i0,
     Int_Modulus_Interval.ge (int_widen i i0) i0.
-Admitted.
+Proof.
+  unfold int_widen.
+  destruct i, i0, mod_itv, mod_itv0.
+  constructor; cbn in *.
+  - unfold widen_down, widen_down'.
+    destruct Z.eq_dec; lia.
+  - unfold widen_up, widen_up'.
+    destruct Z.eq_dec. lia.
+    unfold find_in_ramp.
+    assert ((fun x : Z => Z.max itv_hi itv_hi0 <=? x)
+              (find_first (fun x : Z => Z.max itv_hi itv_hi0 <=? x) int_ramp 4294967295) = true) as LEQ.
+    { apply find_first_P2.
+      change Int.modulus with 4294967296 in *. lia. }
+    cbn beta in LEQ.
+    lia.
+Qed.
 
 Definition long_ramp := 0 :: 1 :: 2147483646 :: 2147483647 ::
                           4294967294 :: 4294967295 ::
@@ -1462,11 +1492,40 @@ Qed.
 
 Lemma ge_long_widen_left: forall i i0,
     Int64_Modulus_Interval.ge (long_widen i i0) i.
-Admitted.
+Proof.
+  unfold int_widen.
+  destruct i, i0, mod_itv, mod_itv0.
+  constructor; cbn in *.
+  - unfold widen_down, widen_down'.
+    destruct Z.eq_dec; lia.
+  - unfold widen_up, widen_up'.
+    destruct Z.eq_dec. lia.
+    unfold find_in_ramp.
+    assert ((fun x : Z => Z.max itv_hi itv_hi0 <=? x)
+              (find_first (fun x : Z => Z.max itv_hi itv_hi0 <=? x) long_ramp 18446744073709551615) = true) as LEQ.
+    { apply find_first_P2.
+      change Int64.modulus with 18446744073709551616 in *. lia. }
+    cbn beta in LEQ.
+    lia.
+Qed.
 
 Lemma ge_long_widen_right: forall i i0,
     Int64_Modulus_Interval.ge (long_widen i i0) i0.
-Admitted.
+  unfold int_widen.
+  destruct i, i0, mod_itv, mod_itv0.
+  constructor; cbn in *.
+  - unfold widen_down, widen_down'.
+    destruct Z.eq_dec; lia.
+  - unfold widen_up, widen_up'.
+    destruct Z.eq_dec. lia.
+    unfold find_in_ramp.
+    assert ((fun x : Z => Z.max itv_hi itv_hi0 <=? x)
+              (find_first (fun x : Z => Z.max itv_hi itv_hi0 <=? x) long_ramp 18446744073709551615) = true) as LEQ.
+    { apply find_first_P2.
+      change Int64.modulus with 18446744073709551616 in *. lia. }
+    cbn beta in LEQ.
+    lia.
+Qed.
 
 Definition iwiden x y :=
   match x, y with
