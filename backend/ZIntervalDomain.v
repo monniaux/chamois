@@ -2,6 +2,7 @@ Require Import Coqlib Values Zbits Integers Lattice.
 Require Import RTL Registers Maps.
 Require Eqdep_dec.
 Require Import Program.
+Require AST.
 
 Inductive ibool :=
   | Bnone
@@ -2943,29 +2944,7 @@ Proof.
   inv H0.
   constructor; cbn; assumption.
 Qed.
-(*
-Definition select (ab: ibool) (x y: ival) :=
-  match ab with
-  | Bnone | Btop => Itop
-  | Just b => if b then x else y
-  | Any_bool => ilub x y
-  end.
 
-Lemma select_sound:
-  forall ob v w ab x y ty,
-  cmatch ob ab -> vmatch v x -> vmatch w y ->
-  vmatch (Val.select ob v w ty) (select ab x y).
-Proof.
-  unfold Val.select, select; intros. inv H.
-- auto with ival.
-- destruct b.
-- apply add_undef_undef.
-- apply add_undef_normalize; destruct b; auto.
-- destruct ob as [b|]. 
-+ apply add_undef_normalize. destruct b; [apply vmatch_lub_l|apply vmatch_lub_r]; auto.
-+ apply add_undef_undef.
-Qed.
-*)
 Definition loword (x: ival) :=
   match x with
   | Ilong i => Iint (Int_Modulus_Interval.force i.(Int64_Modulus_Interval.mod_itv))
@@ -3271,6 +3250,41 @@ Proof.
   apply intconst_sound. apply longconst_sound.
 Qed.
 
+Definition normalize (v: ival) (ty: AST.typ) : ival :=
+  match v, ty with
+  | (Iint _), AST.Tint
+  | (Ilong _), AST.Tlong
+  | Ibot, _ => v
+  | _, _ => Itop
+  end.
+
+Lemma normalize_sound : forall x v (MATCH : vmatch x v) (ty: AST.typ),
+    vmatch (Val.normalize x ty) (normalize v ty).
+Proof.
+  intros. inv MATCH; cbn. 3: constructor.
+  all: destruct ty; constructor; trivial.
+Qed.
+
+Definition select (ab: ibool) (x y: ival) (ty : AST.typ) :=
+  match ab with
+  | Bnone | Btop  => Itop
+  | Just b => normalize (if b then x else y) ty
+  | Any_bool => normalize (ilub x y) ty
+  end.
+
+Lemma select_sound:
+  forall ob v w ab x y ty
+  (CMATCH : cmatch ob ab) (VMATCHx : vmatch v x) (VMATCHy : vmatch w y),
+  vmatch (Val.select ob v w ty) (select ab x y ty).
+Proof.
+  intros. unfold Val.select.
+  inv CMATCH; cbn; try constructor.
+  - destruct b; apply normalize_sound; assumption.
+  - destruct b; apply normalize_sound.
+    + eapply vmatch_ge. apply ige_lub_left. assumption.
+    + eapply vmatch_ge. apply ige_lub_right. assumption.
+Qed.
+
 Module AE := LPWMap(AVal).
 
 Definition aenv := AE.t.
@@ -3355,5 +3369,5 @@ Qed.
 
 Module Interval_Analysis := ADD_BOTTOM_WITH_WIDENING(AE).
 
-Global Hint Resolve vmatch_glb zmatch_intconst zmatch_longconst intconst_sound longconst_sound any_int_sound any_long_sound add_sound sub_sound mul_sound addl_sound subl_sound mull_sound neg_sound negl_sound cmpu_bool_sound cmplu_bool_sound of_optbool_sound shl_sound shll_sound shru_sound shrlu_sound loword_sound longofintu_sound longofwords_sound ematch_update: ival.
+Global Hint Resolve vmatch_glb zmatch_intconst zmatch_longconst intconst_sound longconst_sound any_int_sound any_long_sound add_sound sub_sound mul_sound addl_sound subl_sound mull_sound neg_sound negl_sound cmpu_bool_sound cmplu_bool_sound of_optbool_sound shl_sound shll_sound shru_sound shrlu_sound loword_sound longofintu_sound longofwords_sound normalize_sound select_sound ematch_update: ival.
 Global Hint Constructors cmatch : ival.

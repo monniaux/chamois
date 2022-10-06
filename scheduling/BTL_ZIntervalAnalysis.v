@@ -251,7 +251,7 @@ Definition itv_analysis_top := Some AE.top.
 Definition analyze (f : function) :=
   let entry := Some (einit_regs f.(fn_params))  in
   match
-    DS.solution_opt (* TODO *) (fun _ => true)
+    DS.solution_opt (* TODO *) (fun _ => false)
                     (transfer f.(fn_code))
                     ((f.(fn_entrypoint), entry)::nil) with
   | Some solution => solution

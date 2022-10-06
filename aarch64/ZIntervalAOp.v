@@ -226,7 +226,7 @@ Definition eval_static_operation (op: operation) (vl: list ival): ival :=
   | Osingleoflongu, v1::nil => Itop
 
   | Ocmp c, vl => of_optbool (eval_static_condition c vl)
-  | Osel c ty, v1::v2::vl => Itop (* TODO *)
+  | Osel c ty, v1::v2::vl => select (eval_static_condition c vl) v1 v2 ty
 
   | Obits_of_single, v1::nil => Itop
   | Obits_of_float, v1::nil => Itop
