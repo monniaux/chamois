@@ -271,6 +271,7 @@ Separate Extraction
    BTL_Invariants.list_sval
    BTL_ValueAnalysis.analyze
    BTL_ZIntervalAnalysis.analyze
+   ZIntervalDomain.AE.elements
    ValueDomain.vdisjoint
    BTL_SEsimuref.ristate
-   
+      

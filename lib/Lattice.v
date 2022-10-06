@@ -1000,7 +1000,13 @@ End SEMILATTICE_WITH_WIDENING_AND_TOP.
 
 Module LPWMap(L: SEMILATTICE_WITH_WIDENING_AND_TOP) <: SEMILATTICE_WITH_WIDENING_AND_TOP.
   Include Lattice.LPMap(L).
-  
+
+  Definition elements (x : t) : option (list (positive * L.t)) :=
+    match x with
+    | Bot => None
+    | Top_except l => Some (PTree.elements l)
+    end.
+
   Definition opt_widen (x y: L.t) : option L.t :=
     let z := L.widen x y in
     if L.beq z L.top then None else Some z.
