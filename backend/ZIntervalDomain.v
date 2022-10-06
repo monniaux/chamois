@@ -2332,8 +2332,8 @@ Definition filter_cmp (cmp : comparison)
           | None => (Ibot, Ibot)
           end
       | Cge =>
-          match signed_int_filter_less_equal i1 i0 with
-          | Some(i1', i0') => ((Iint i0'), (Iint i1'))
+          match signed_int_filter_greater_equal i0 i1 with
+          | Some(i0', i1') => ((Iint i0'), (Iint i1'))
           | None => (Ibot, Ibot)
           end
       | Clt =>
@@ -2342,8 +2342,8 @@ Definition filter_cmp (cmp : comparison)
           | None => (Ibot, Ibot)
           end
       | Cgt =>
-          match signed_int_filter_less i1 i0 with
-          | Some(i1', i0') => ((Iint i0'), (Iint i1'))
+          match signed_int_filter_greater i0 i1 with
+          | Some(i0', i1') => ((Iint i0'), (Iint i1'))
           | None => (Ibot, Ibot)
           end
       | Ceq =>
@@ -2352,8 +2352,8 @@ Definition filter_cmp (cmp : comparison)
           | None => (Ibot, Ibot)
           end
       | Cne =>
-          match Int_Modulus_Interval.filter_not_equal i1 i0 with
-          | Some(i1', i0') => ((Iint i0'), (Iint i1'))
+          match Int_Modulus_Interval.filter_not_equal i0 i1 with
+          | Some(i0', i1') => ((Iint i0'), (Iint i1'))
           | None => (Ibot, Ibot)
           end
       end
@@ -2376,8 +2376,8 @@ Proof.
       as (c & RE & MATCH).
     rewrite RE. split; constructor; assumption.
   - unfold Int.eq in H2. destruct zeq as [EQ | NEQ]. discriminate.
-    assert (Int.unsigned i0 <> Int.unsigned i) as NEQ' by lia.
-    destruct (Int_Modulus_Interval.zmatch_filter_not_equal _ _ _ _ H0 H NEQ')
+    assert (Int.unsigned i <> Int.unsigned i0) as NEQ' by lia.
+    destruct (Int_Modulus_Interval.zmatch_filter_not_equal _ _ _ _ H H0 NEQ')
       as (i0' & i1' & RE & MATCH0' & MATCH1').
     rewrite RE.
     split; constructor; assumption.
@@ -2390,13 +2390,13 @@ Proof.
     destruct (zmatch_signed_int_filter_less_equal _ _ _ _ H H0 CMP)
       as (i0' & i1' & RE & MATCH0' & MATCH1').
     rewrite RE. split; constructor; assumption.
-  - destruct (zmatch_signed_int_filter_less _ _ _ _ H0 H H2)
+  - destruct (zmatch_signed_int_filter_greater _ _ _ _ H H0 H2)
       as (i0' & i1' & RE & MATCH0' & MATCH1').
     rewrite RE.
     split; constructor; assumption.
   - assert (CMP : Int.lt i i0 = false).
     { destruct (Int.lt i i0); cbn in *; congruence. }
-    destruct (zmatch_signed_int_filter_less_equal _ _ _ _ H0 H CMP)
+    destruct (zmatch_signed_int_filter_greater_equal _ _ _ _ H H0 CMP)
       as (i0' & i1' & RE & MATCH0' & MATCH1').
     rewrite RE. split; constructor; assumption.
 Qed.
