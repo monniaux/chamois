@@ -19,68 +19,6 @@ Definition DEBUG (s: pstring): ?? unit := XDEBUG tt (fun _ => RET s).
 
 (** * Implementation of Data-structure use in Hash-consing *)
 
-Definition sval_get_hid (sv: sval): hashcode :=
-  match sv with
-  | Sinput _ hid => hid
-  | Sop _ _ hid => hid
-  | Sload _ _ _ _ _ hid => hid
-  end.
-
-Definition list_sval_get_hid (lsv: list_sval): hashcode :=
-  match lsv with
-  | Snil hid => hid
-  | Scons _ _ hid => hid
-  end.
-
-Definition smem_get_hid (sm: smem): hashcode :=
-  match sm with
-  | Sinit hid => hid
-  | Sstore _ _ _ _ _ hid => hid
-  end.
-
-Definition sval_set_hid (sv: sval) (hid: hashcode): sval :=
-  match sv with
-  | Sinput r _ => Sinput r hid
-  | Sop o lsv _ => Sop o lsv hid
-  | Sload sm trap chunk addr lsv _ => Sload sm trap chunk addr lsv hid
-  end.
-
-Definition list_sval_set_hid (lsv: list_sval) (hid: hashcode): list_sval :=
-  match lsv with
-  | Snil _ => Snil hid
-  | Scons sv lsv _ => Scons sv lsv hid
-  end.
-
-Definition smem_set_hid (sm: smem) (hid: hashcode): smem :=
-  match sm with
-  | Sinit _ => Sinit hid
-  | Sstore sm chunk addr lsv srce _ => Sstore sm chunk addr lsv srce hid
-  end.
-
-Lemma sval_set_hid_correct ctx x y:
-  sval_set_hid x unknown_hid = sval_set_hid y unknown_hid ->
-  sval_equiv ctx x y.
-Proof.
-  destruct x, y; intro H; inversion H; subst; simpl; auto.
-Qed.
-Global Hint Resolve sval_set_hid_correct: core.
-
-Lemma list_sval_set_hid_correct ctx x y:
-  list_sval_set_hid x unknown_hid = list_sval_set_hid y unknown_hid ->
-  list_sval_equiv ctx x y.
-Proof.
-  destruct x, y; intro H; inversion H; subst; simpl; auto.
-Qed.
-Global Hint Resolve list_sval_set_hid_correct: core.
-
-Lemma smem_set_hid_correct ctx x y:
-  smem_set_hid x unknown_hid = smem_set_hid y unknown_hid ->
-  smem_equiv ctx x y.
-Proof.
-  destruct x, y; intro H; inversion H; subst; simpl; auto.
-Qed.
-Global Hint Resolve smem_set_hid_correct: core.
-
 (** Now, we build the hash-Cons value from a "hash_eq".
 
   Informal specification: 
@@ -106,6 +44,14 @@ Definition sval_hash_eq (sv1 sv2: sval): ?? bool :=
      if b1 && b2 && b3 && b4
      then struct_eq addr1 addr2
      else RET false
+  | Sfoldr op1 lsv1 sv0_1 _, Sfoldr op2 lsv2 sv0_2 _ =>
+      DO b1 <~ phys_eq lsv1 lsv2;;
+      if b1 then
+        DO b2 <~ phys_eq sv0_1 sv0_2;;
+        if b2 then
+          struct_eq op1 op2
+        else RET false
+      else RET false
   | _,_ => RET false
   end.
 
@@ -351,8 +297,9 @@ Section SymbolicCommon.
 
 Definition reg_hcode := 1.
 Definition op_hcode := 2.
-Definition load_hcode := 3.
-Definition undef_code := 4.
+Definition foldr_hcode := 3.
+Definition load_hcode := 4.
+Definition undef_code := 5.
 
 Definition hSinput_hcodes (r: reg) :=
   DO hc <~ hash reg_hcode;;
@@ -365,6 +312,12 @@ Definition hSop_hcodes (op:operation) (lsv: list_sval) :=
   DO sv <~ hash op;;
   RET [hc;sv;list_sval_get_hid lsv].
 Extraction Inline hSop_hcodes.
+
+Definition hSfoldr_hcodes (op: operation) (lsv: list_sval) (sv0: sval) :=
+  DO hc <~ hash foldr_hcode;;
+  DO sv <~ hash op;;
+  RET [hc;sv;list_sval_get_hid lsv; sval_get_hid sv0].
+Extraction Inline hSfoldr_hcodes.
 
 Definition hSload_hcodes (sm: smem) (trap: trapping_mode) (chunk: memory_chunk)
   (addr: addressing) (lsv: list_sval):=
@@ -446,6 +399,23 @@ Proof.
   rewrite <- ELSVEQ. erewrite H; eauto.
 Qed.
 Hint Resolve hSop_correct: wlp.
+
+Definition hSfoldr (op: operation) (lsv: list_sval) (sv0: sval): ?? sval :=
+  DO sv <~ hSfoldr_hcodes op lsv sv0;;
+  hC_sval HCF {| hdata:=Sfoldr op lsv sv0 unknown_hid; hcodes := sv |}.
+
+Lemma hSfoldr_correct op lsv1 sv0_1:
+  WHEN hSfoldr op lsv1 sv0_1 ~> sv THEN forall ctx lsv2 sv0_2
+  (ELSVEQ: list_sval_equiv ctx lsv1 lsv2)
+  (ESVEQ: sval_equiv ctx sv0_1 sv0_2),
+  sval_equiv ctx sv (Sfoldr op lsv2 sv0_2 unknown_hid).
+Proof.
+  wlp_simplify.
+  rewrite <- ELSVEQ, <- ESVEQ.
+  auto.
+Qed.
+Global Opaque hSfoldr.
+Hint Resolve hSfoldr_correct: wlp.
   
 Definition hSload (sm: smem) (trap: trapping_mode) (chunk: memory_chunk)
   (addr: addressing) (lsv: list_sval): ?? sval :=
@@ -498,6 +468,13 @@ Fixpoint fsval_proj sv: ?? sval :=
         DO hl' <~ fsval_list_proj hl;;
         hSop op hl'
       else RET sv (* already hash-consed *)
+  | Sfoldr op hl hv hc =>
+      DO b <~ phys_eq hc unknown_hid;;
+      if b then (* was not yet really hash-consed *)
+        DO hl' <~ fsval_list_proj hl;;
+        DO hv' <~ fsval_proj hv;;
+        hSfoldr op hl' hv'
+      else RET sv (* already hash-consed *)
   | Sload hm t chk addr hl _ => RET sv (* TODO *)
   end
 with fsval_list_proj sl: ?? list_sval :=
@@ -524,8 +501,9 @@ Proof.
        WHEN fsval_list_proj lsv ~> lsv' THEN forall ctx,
          eval_list_sval ctx lsv = eval_list_sval ctx lsv')
        (P1 := fun sm => True); try (wlp_simplify; tauto).
- - wlp_xsimplify ltac:(intuition eauto with wlp_raw wlp).
-   rewrite H, H0; auto.
+ 1,2: wlp_xsimplify ltac:(intuition eauto with wlp_raw wlp);
+      rewrite H, H0; auto.
+ - erewrite H1; eauto.
  - wlp_simplify; erewrite H0, H1; eauto.
 Qed.
 Global Opaque fsval_proj.
@@ -740,7 +718,7 @@ Proof.
     + autodestruct; intros; exploit H; eauto.
     + unfold ext; destruct (si (regof a)) eqn:EQSI.
       * destruct s; simpl.
-        2,3:
+        2,3,4:
           apply si_wf in EQSI; [| intros ISINPUT; inv ISINPUT ];
           intros CONTRA _; apply OK_SUBST in EQSI; auto.
         autodestruct; simpl; try congruence; intros.
