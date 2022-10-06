@@ -6,14 +6,14 @@ let print_interval oc (itv : Interval.t) =
   let low = Z.to_int64 itv.Interval.itv_lo
   and high = Z.to_int64 itv.Interval.itv_hi in
   if low=high then
-    Printf.fprintf oc "%Ld" low
+    Printf.fprintf oc "%Lu" low
   else
-    Printf.fprintf oc "[%Ld, %Ld]" low high;;
+    Printf.fprintf oc "[%Lu, %Lu]" low high;;
 
 let print_ival oc (x : ival) =
   match x with
   | Iint i -> Printf.fprintf oc "I%a" print_interval i
-  | Ilong l -> Printf.fprintf oc "I%a" print_interval l
+  | Ilong l -> Printf.fprintf oc "L%a" print_interval l
   | Itop -> output_string oc "T"
   | Ibot -> output_string oc "B";;
 

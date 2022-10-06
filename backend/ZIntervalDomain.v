@@ -1332,8 +1332,14 @@ Definition widen_down' z1 z2 :=
 Definition widen_down z1 z2 :=
   widen_down' z1 (Z.min z1 z2).
 
+Fixpoint find_in_ramp ramp z last_resort :=
+  match ramp with
+  | h::t => if z <=? h then h else find_in_ramp t z last_resort
+  | nil => last_resort
+  end.
+  
 Definition widen_up' z1 z2 (ramp : list Z.t) last_resort :=
-  if Z.eq_dec z1 z2 then z1 else last_resort.
+  if Z.eq_dec z1 z2 then z1 else find_in_ramp ramp z2 last_resort.
 
 Definition widen_up z1 z2 ramp last_resort :=
   widen_up' z1 (Z.max z1 z2) ramp last_resort.
