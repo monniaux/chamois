@@ -638,6 +638,11 @@ Qed.
 Global Opaque hrewrite_load.
 
 
+(** Build a symbolic value representing the application of a [root_op].
+    This symbolic value can be used to detect the failure of the expression.
+    Hence the simplifications done here must be correct even if the application of
+    the operator fails. *)
+
 Definition root_happly (rsv: root_op) (lsv: list_sval) (sm: smem): ?? sval :=
   match rsv with
   | Rop op => hSop op lsv
@@ -690,10 +695,12 @@ Definition simplify (rsv: root_op) (lsv: list sval) (lhsv: list_sval) (sm: smem)
       hrewrite_load sm NOTRAP chunk addr lhsv
   end.
 
+
 Lemma simplify_spec ctx rsv lsv lhsv sm
   (LSV: list_sval_equiv_list ctx lhsv lsv):
   let sv0 := root_apply rsv lhsv sm in
   WHEN simplify rsv lsv lhsv sm ~> sv1 THEN forall
+  (* The simplification only has to be correct if the original expression evaluates without error. *)
   (SEVAL: eval_sval ctx sv0 <> None),
   sval_equiv ctx sv0 sv1.
 Proof.
@@ -721,6 +728,9 @@ Qed.
 Global Opaque simplify.
 
 
+(* NOTE: We use [root_happly] when we need a simplification that preserves errors and [simplify]
+         when we are only interested in the case where the expression evaluates without errors.
+         With the current rewriting rules, this results in two calls to [hrewrite_load] that could be factorized. *)
 Definition hrs_rsv_set_trap r (lsv: list sval) (hlsv: list_sval) (emem : smem)
     (rsv : root_op) (hrs : ristate): ?? ristate :=
   DO sv <~ root_happly rsv hlsv emem;;
