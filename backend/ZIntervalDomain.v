@@ -1332,12 +1332,32 @@ Definition widen_down' z1 z2 :=
 Definition widen_down z1 z2 :=
   widen_down' z1 (Z.min z1 z2).
 
-Fixpoint find_in_ramp ramp z last_resort :=
-  match ramp with
-  | h::t => if z <=? h then h else find_in_ramp t z last_resort
+Fixpoint find_first {T: Type} (P : T->bool) l last_resort :=
+  match l with
+  | h::t => if P h then h else find_first P t last_resort
   | nil => last_resort
   end.
-  
+
+Lemma find_first_P: forall (T: Type) (P P': T->bool) l last_resort
+  (ALL: List.forallb P l = true) (Plast: P last_resort = true),
+    P(find_first P' l last_resort) = true.
+Proof.
+  induction l; cbn. { auto. }
+  intros. rewrite andb_true_iff in ALL. destruct ALL.
+  destruct (P' a); auto.
+Qed.
+
+Lemma find_first_P2: forall (T: Type) (P : T->bool) l last_resort
+    (Plast: P last_resort = true),
+    P(find_first P l last_resort) = true.
+Proof.
+  induction l; cbn. { auto. } intros.
+  destruct (P a) eqn:DEC; auto.
+Qed.
+
+Definition find_in_ramp ramp z last_resort :=
+  find_first (fun x => z <=? x) ramp last_resort.
+
 Definition widen_up' z1 z2 (ramp : list Z.t) last_resort :=
   if Z.eq_dec z1 z2 then z1 else find_in_ramp ramp z2 last_resort.
 
@@ -1357,7 +1377,35 @@ Program Definition int_widen i i0 :=
                    int_ramp
                    Int.max_unsigned) _)
     _ _.
-Admit Obligations.
+Next Obligation.
+  destruct i, i0, mod_itv, mod_itv0; cbn in *.
+  assert (widen_down itv_lo itv_lo0 <= Z.min itv_lo itv_lo0).
+  { unfold widen_down, widen_down'.
+    destruct Z.eq_dec; lia.
+  }
+  assert (Z.max itv_hi itv_hi0 <= widen_up itv_hi itv_hi0 int_ramp 4294967295).
+  { unfold widen_up, widen_up'.
+    destruct Z.eq_dec. lia.
+    apply Z.leb_le.
+    apply find_first_P2 with (P := fun x => Z.max itv_hi itv_hi0 <=? x).
+    change Int.modulus with 4294967296 in *.
+    lia.
+  }
+  lia.
+Qed.
+
+Next Obligation.
+  destruct i, i0, mod_itv, mod_itv0; cbn in *.
+  unfold widen_down, widen_down'.
+  destruct Z.eq_dec; lia.
+Qed.
+Next Obligation.
+  destruct i, i0, mod_itv, mod_itv0; cbn in *.
+  unfold widen_up, widen_up'.
+  destruct Z.eq_dec. lia.
+  unfold find_in_ramp.
+  apply find_first_P with (P := fun z => z <? Int.modulus); reflexivity.
+Qed.
 
 Definition long_ramp := 0 :: 1 :: 2147483646 :: 2147483647 ::
                           4294967294 :: 4294967295 ::
@@ -1374,7 +1422,35 @@ Program Definition long_widen i i0 :=
                    long_ramp
                    Int64.max_unsigned) _)
     _ _.
-Admit Obligations.
+Next Obligation.
+  destruct i, i0, mod_itv, mod_itv0; cbn in *.
+  assert (widen_down itv_lo itv_lo0 <= Z.min itv_lo itv_lo0).
+  { unfold widen_down, widen_down'.
+    destruct Z.eq_dec; lia.
+  }
+  assert (Z.max itv_hi itv_hi0 <= widen_up itv_hi itv_hi0 long_ramp 18446744073709551615).
+  { unfold widen_up, widen_up'.
+    destruct Z.eq_dec. lia.
+    apply Z.leb_le.
+    apply find_first_P2 with (P := fun x => Z.max itv_hi itv_hi0 <=? x).
+    change Int64.modulus with 18446744073709551616 in *.
+    lia.
+  }
+  lia.
+Qed.
+
+Next Obligation.
+  destruct i, i0, mod_itv, mod_itv0; cbn in *.
+  unfold widen_down, widen_down'.
+  destruct Z.eq_dec; lia.
+Qed.
+Next Obligation.
+  destruct i, i0, mod_itv, mod_itv0; cbn in *.
+  unfold widen_up, widen_up'.
+  destruct Z.eq_dec. lia.
+  unfold find_in_ramp.
+  apply find_first_P with (P := fun z => z <? Int64.modulus); reflexivity.
+Qed.
 
 Definition iwiden x y :=
   match x, y with

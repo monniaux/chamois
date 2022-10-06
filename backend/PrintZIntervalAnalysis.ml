@@ -27,7 +27,7 @@ let print_ae oc (ae : AE.t) =
      Array.sort (fun (k, v) (k', v') -> Int64.compare k k') ae'';
      Array.iteri (fun i (k, v) ->
          (if i>0 then output_string oc "; ");
-         Printf.fprintf oc "V%Ld=%a" k print_ival v) ae'';;
+         Printf.fprintf oc "x%Ld=%a" k print_ival v) ae'';;
 
 let print_ae_bot oc (x : Interval_Analysis.t) =
   match x with
