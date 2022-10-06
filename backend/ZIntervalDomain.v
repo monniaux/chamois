@@ -2321,6 +2321,24 @@ Proof.
   destruct b; cbn; congruence.
 Qed.
 
+Definition any_int := Iint Int_Modulus_Interval.full_range.
+
+Lemma any_int_sound : forall z, vmatch (Vint z) any_int.
+Proof.
+  intro. constructor.
+  apply Int_Modulus_Interval.zmatch_full_range.
+  apply Int.unsigned_range.
+Qed.
+
+Definition any_long := Ilong Int64_Modulus_Interval.full_range.
+
+Lemma any_long_sound : forall z, vmatch (Vlong z) any_long.
+Proof.
+  intro. constructor.
+  apply Int64_Modulus_Interval.zmatch_full_range.
+  apply Int64.unsigned_range.
+Qed.
+
 Definition filter_cmp (cmp : comparison)
            (a0 a1 : ival) : ival*ival :=
   match a0, a1 with
@@ -2357,6 +2375,35 @@ Definition filter_cmp (cmp : comparison)
           | None => (Ibot, Ibot)
           end
       end
+  | (Iint i0), _ =>
+      match cmp with
+      | Cle =>
+          match signed_int_filter_less_equal i0 Int_Modulus_Interval.full_range with
+          | Some(i0', _) => ((Iint i0'), a1)
+          | None => (Ibot, Ibot)
+          end
+      | Cge =>
+          match signed_int_filter_greater_equal i0 Int_Modulus_Interval.full_range with
+          | Some(i0', _) => ((Iint i0'), a1)
+          | None => (Ibot, Ibot)
+          end
+      | Clt =>
+          match signed_int_filter_less i0 Int_Modulus_Interval.full_range with
+          | Some(i0', _) => ((Iint i0'), a1)
+          | None => (Ibot, Ibot)
+          end
+      | Cgt =>
+          match signed_int_filter_greater i0 Int_Modulus_Interval.full_range with
+          | Some(i0', _) => ((Iint i0'), a1)
+          | None => (Ibot, Ibot)
+          end
+      | Ceq => (a0, a0)
+      | Cne =>
+          match Int_Modulus_Interval.filter_not_equal i0 Int_Modulus_Interval.full_range with
+          | Some(i0', _) => ((Iint i0'), a1)
+          | None => (Ibot, Ibot)
+          end
+      end
   | _, _ => (a0, a1)
   end.
 
@@ -2370,6 +2417,7 @@ Lemma filter_cmp_sound:
 Proof.
   intros. inv MATCH0; inv MATCH1; cbn in *; try discriminate.
   all: try (split; constructor; auto; fail).
+  {
   destruct cmp; inv CMP.
   - rewrite (Int.same_if_eq _ _ H2) in *.
     destruct (Int_Modulus_Interval.zmatch_glb_nb _ _ _ H H0)
@@ -2399,6 +2447,51 @@ Proof.
     destruct (zmatch_signed_int_filter_greater_equal _ _ _ _ H H0 CMP)
       as (i0' & i1' & RE & MATCH0' & MATCH1').
     rewrite RE. split; constructor; assumption.
+  }
+  {
+    destruct cmp; destruct x1; inv CMP.
+    - pose proof (Int.same_if_eq _ _ H1). subst.
+      split ; constructor; assumption.
+  - unfold Int.eq in H1. destruct zeq as [EQ | NEQ]. discriminate.
+    assert (Int.unsigned i <> Int.unsigned i0) as NEQ' by lia.
+    assert (Int_Modulus_Interval.zmatch (Int.unsigned i0) Int_Modulus_Interval.full_range) as H0.
+    { apply Int_Modulus_Interval.zmatch_full_range.
+      apply Int.unsigned_range. }
+    destruct (Int_Modulus_Interval.zmatch_filter_not_equal _ _ _ _ H H0 NEQ')
+      as (i0' & i1' & RE & MATCH0' & MATCH1').
+    rewrite RE.
+    split; constructor; assumption.
+  - assert (Int_Modulus_Interval.zmatch (Int.unsigned i0) Int_Modulus_Interval.full_range) as H0.
+    { apply Int_Modulus_Interval.zmatch_full_range.
+      apply Int.unsigned_range. }
+    destruct (zmatch_signed_int_filter_less _ _ _ _ H H0 H1)
+      as (i0' & i1' & RE & MATCH0' & MATCH1').
+    rewrite RE.
+    split; constructor; assumption.
+  - assert (Int_Modulus_Interval.zmatch (Int.unsigned i0) Int_Modulus_Interval.full_range) as H0.
+    { apply Int_Modulus_Interval.zmatch_full_range.
+      apply Int.unsigned_range. }
+    assert (CMP : Int.lt i0 i = false).
+    { destruct (Int.lt i0 i); cbn in *; congruence. }
+    destruct (zmatch_signed_int_filter_less_equal _ _ _ _ H H0 CMP)
+      as (i0' & i1' & RE & MATCH0' & MATCH1').
+    rewrite RE. split; constructor; assumption.
+  - assert (Int_Modulus_Interval.zmatch (Int.unsigned i0) Int_Modulus_Interval.full_range) as H0.
+    { apply Int_Modulus_Interval.zmatch_full_range.
+      apply Int.unsigned_range. }
+    destruct (zmatch_signed_int_filter_greater _ _ _ _ H H0 H1)
+      as (i0' & i1' & RE & MATCH0' & MATCH1').
+    rewrite RE.
+    split; constructor; assumption.
+  - assert (Int_Modulus_Interval.zmatch (Int.unsigned i0) Int_Modulus_Interval.full_range) as H0.
+    { apply Int_Modulus_Interval.zmatch_full_range.
+      apply Int.unsigned_range. }
+    assert (CMP : Int.lt i i0 = false).
+    { destruct (Int.lt i i0); cbn in *; congruence. }
+    destruct (zmatch_signed_int_filter_greater_equal _ _ _ _ H H0 CMP)
+      as (i0' & i1' & RE & MATCH0' & MATCH1').
+    rewrite RE. split; constructor; assumption.
+  }
 Qed.
 
 Definition cmp_bool (cmp : comparison)
@@ -3028,24 +3121,6 @@ Proof.
      apply negb_true_then_false. exact H3.
    + intros. apply zmatch_signed_int64_filter_less; auto.
      apply negb_false_then_true. exact H3.
-Qed.
-
-Definition any_int := Iint Int_Modulus_Interval.full_range.
-
-Lemma any_int_sound : forall z, vmatch (Vint z) any_int.
-Proof.
-  intro. constructor.
-  apply Int_Modulus_Interval.zmatch_full_range.
-  apply Int.unsigned_range.
-Qed.
-
-Definition any_long := Ilong Int64_Modulus_Interval.full_range.
-
-Lemma any_long_sound : forall z, vmatch (Vlong z) any_long.
-Proof.
-  intro. constructor.
-  apply Int64_Modulus_Interval.zmatch_full_range.
-  apply Int64.unsigned_range.
 Qed.
 
 Definition neg v := sub (intconst (Int.zero)) v.
