@@ -1326,29 +1326,77 @@ Proof.
   decide equality.
 Qed.
 
+Definition widen_down' z1 z2 :=
+  if Z.eq_dec z1 z2 then z1 else 0.
+
+Definition widen_down z1 z2 :=
+  widen_down' z1 (Z.min z1 z2).
+
+Definition widen_up' z1 z2 (ramp : list Z.t) last_resort :=
+  if Z.eq_dec z1 z2 then z1 else last_resort.
+
+Definition widen_up z1 z2 ramp last_resort :=
+  widen_up' z1 (Z.max z1 z2) ramp last_resort.
+
+Definition int_ramp := 0 :: 1 :: 2147483646 :: 2147483647 ::
+                         4294967294 :: nil.
+
+Program Definition int_widen i i0 :=
+  Int_Modulus_Interval.mkmod_interval
+    (Interval.mkinterval
+       (widen_down i.(Int_Modulus_Interval.mod_itv).(Interval.itv_lo)
+                   i0.(Int_Modulus_Interval.mod_itv).(Interval.itv_lo))
+       (widen_up   i.(Int_Modulus_Interval.mod_itv).(Interval.itv_hi)
+                   i0.(Int_Modulus_Interval.mod_itv).(Interval.itv_hi)
+                   int_ramp
+                   Int.max_unsigned) _)
+    _ _.
+Admit Obligations.
+
+Definition long_ramp := 0 :: 1 :: 2147483646 :: 2147483647 ::
+                          4294967294 :: 4294967295 ::
+                          9223372036854775806 :: 9223372036854775807 ::
+   18446744073709551614 :: nil.
+
+Program Definition long_widen i i0 :=
+  Int64_Modulus_Interval.mkmod_interval
+    (Interval.mkinterval
+       (widen_down i.(Int64_Modulus_Interval.mod_itv).(Interval.itv_lo)
+                   i0.(Int64_Modulus_Interval.mod_itv).(Interval.itv_lo))
+       (widen_up   i.(Int64_Modulus_Interval.mod_itv).(Interval.itv_hi)
+                   i0.(Int64_Modulus_Interval.mod_itv).(Interval.itv_hi)
+                   long_ramp
+                   Int64.max_unsigned) _)
+    _ _.
+Admit Obligations.
+
 Definition iwiden x y :=
-  let z := ilub x y in
-  if ieq_dec z x
-  then x
-  else Itop.
+  match x, y with
+  | Ibot, x | x, Ibot => x
+  | (Iint i1), (Iint i2) => Iint (int_widen i1 i2)
+  | (Ilong i1), (Ilong i2) => Ilong (long_widen i1 i2)
+  | _, _ => Itop
+  end.
        
 Lemma ige_widen_left :
   forall x y, ige (iwiden x y) x.
 Proof.
-  intros. unfold iwiden.
-  destruct ieq_dec.
-  - apply ige_refl.
-  - constructor.
-Qed.
+  destruct x, y; try constructor.
+  - admit.
+  - apply Int_Modulus_Interval.ge_refl. constructor.
+  - admit.
+  - apply Int64_Modulus_Interval.ge_refl. constructor.
+Admitted.
   
 Lemma ige_widen_right :
   forall x y, ige (iwiden x y) y.
 Proof.
-  intros. unfold iwiden.
-  destruct ieq_dec.
-  - rewrite <- e. apply ige_lub_right.
-  - constructor.
-Qed.
+  destruct x, y; try constructor.
+  - admit.
+  - admit.
+  - apply Int_Modulus_Interval.ge_refl. constructor.
+  - apply Int64_Modulus_Interval.ge_refl. constructor.
+Admitted.
 
 Definition iglb x y :=
   match x, y with
