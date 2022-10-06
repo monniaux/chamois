@@ -354,9 +354,9 @@ let build_constraints (opweights : opweights) seqa btl ifliftopt
   let apply_constraints inst i =
     let rec ibso_input_regs ib i =
       match ib with
-      | Bop (_, lr, _, _) | Bload (_, _, _, lr, _, _) ->
+      | Bop (_, lr, _, _) | Bload (_, _, _, lr, _, _, _) ->
           lr
-      | Bstore (_, _, lr, src, _) ->
+      | Bstore (_, _, lr, _, src, _) ->
           (src :: lr)
       | Bseq (ib1, ib2) ->
           (ibso_input_regs ib1 i @ ibso_input_regs ib2 i)
@@ -364,14 +364,14 @@ let build_constraints (opweights : opweights) seqa btl ifliftopt
     let rec ibso_output_regs ib i =
       match ib with
       | Bop (_, _, rd, _)
-      | Bload (_, _, _, _, rd, _) ->
+      | Bload (_, _, _, _, _, rd, _) ->
           [rd]
       | Bseq (ib1, ib2) ->
           (ibso_output_regs ib1 i @ ibso_output_regs ib2 i)
       | _ -> [] in
     let rec ibso_output_mem ib i =
       match ib with
-      | Bstore (_, _, _, _, _) ->
+      | Bstore (_, _, _, _, _, _) ->
           add_output_mem_formality i
       | Bseq (ib1, ib2) ->
           ibso_output_mem ib1 i;
@@ -387,14 +387,14 @@ let build_constraints (opweights : opweights) seqa btl ifliftopt
         add_input_regs i lr;
         add_output_reg i (opweights.latency_of_op op (List.length lr)) rd;
         assign_op rd op lr
-    | Bload (trap, chk, addr, lr, rd, _) ->
+    | Bload (trap, chk, addr, lr, _, rd, _) ->
         (if trap = TRAP then irreversible_action i);
         add_input_mem i (loc_of_access addr lr chk);
         add_input_regs i lr;
         add_output_reg i
           (opweights.latency_of_load trap chk addr (List.length lr))
           rd
-    | Bstore (chk, addr, lr, src, _) ->
+    | Bstore (chk, addr, lr, _, src, _) ->
        irreversible_action i;
         store chk addr lr src;
         add_input_regs i lr;
@@ -475,8 +475,8 @@ let get_inum seqa_elem =
   match inst with
   | Bnop (Some iinfo)
   | Bop (_, _, _, iinfo)
-  | Bload (_, _, _, _, _, iinfo)
-  | Bstore (_, _, _, _, iinfo)
+  | Bload (_, _, _, _, _, _, iinfo)
+  | Bstore (_, _, _, _, _, iinfo)
   | Bcond (_, _, _, _, iinfo)
   | BF (_, iinfo) ->
     iinfo.inumb
@@ -494,9 +494,9 @@ let resources_of_instruction (opweights : opweights) = function
   | Bnop _ -> Array.map (fun _ -> 0) opweights.pipelined_resource_bounds
   | Bop (op, inputs, output, _) ->
       opweights.resources_of_op op (List.length inputs)
-  | Bload (trap, chunk, addressing, addr_regs, output, _) ->
+  | Bload (trap, chunk, addressing, addr_regs, _, output, _) ->
       opweights.resources_of_load trap chunk addressing (List.length addr_regs)
-  | Bstore (chunk, addressing, addr_regs, input, _) ->
+  | Bstore (chunk, addressing, addr_regs, _, input, _) ->
       opweights.resources_of_store chunk addressing (List.length addr_regs)
   | BF (Bcall (signature, ef, inputs, output, _), _) ->
       opweights.resources_of_call signature ef

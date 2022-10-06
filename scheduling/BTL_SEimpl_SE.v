@@ -88,18 +88,18 @@ Global Opaque cbranch_expanse.
 (** ** Assignment of memory *)
 
 Definition hrewrite_store (sm: smem)
-  (chunk: memory_chunk) (addr: addressing) (lsv: list_sval) (sv : sval)
+  (chunk: memory_chunk) (addr: addressing) (lsv: list_sval) aaddr (sv : sval)
   : ?? smem :=
-  match rewrite_store RRULES sm chunk addr lsv sv with
+  match rewrite_store RRULES sm chunk addr lsv aaddr sv with
   | Some fsv => @fsmem_proj HCF fsv
-  | None => @hSstore HCF sm chunk addr lsv sv
+  | None => @hSstore HCF sm chunk addr lsv aaddr sv
   end.
 
 (* In order to obtain [hrs_ok_store_okpreserv], we cannot assume here that [sm] evaluates without error. *)
-Lemma hrewrite_store_correct sm chunk addr lsv sv:
-  WHEN hrewrite_store sm chunk addr lsv sv ~> rew THEN
+Lemma hrewrite_store_correct sm chunk addr lsv aaddr sv:
+  WHEN hrewrite_store sm chunk addr lsv aaddr sv ~> rew THEN
   forall ctx,
-  smem_equiv ctx rew (fSstore sm chunk addr lsv sv).
+  smem_equiv ctx rew (fSstore sm chunk addr lsv aaddr sv).
 Proof.
   unfold hrewrite_store.
   case rewrite_store as [rew|] eqn:REW0; intros rew' REW ctx.
@@ -110,18 +110,18 @@ Qed.
 Global Opaque hrewrite_store.
 
 
-Definition hrexec_store chunk addr args src hrs: ?? ristate :=
+Definition hrexec_store chunk addr args aaddr src hrs: ?? ristate :=
   DO hargs <~ hlist_sreg_get hrs args;;
   DO hsrc <~ @hrs_sreg_get HCF hrs src;;
-  DO hm <~ hrewrite_store hrs chunk addr hargs hsrc;;
+  DO hm <~ hrewrite_store hrs chunk addr hargs aaddr hsrc;;
   RET (rset_smem hm hrs).
 
-Lemma hrexec_store_spec chunk addr args src hrs:
-  WHEN hrexec_store chunk addr args src hrs ~> hrs' THEN
+Lemma hrexec_store_spec chunk addr args aaddr src hrs:
+  WHEN hrexec_store chunk addr args aaddr src hrs ~> hrs' THEN
   forall ctx sis
   (RR: ris_refines_ok ctx hrs sis),
   exists sis',
-    sexec_store chunk addr args src sis = Some sis' /\
+    sexec_store chunk addr args aaddr src sis = Some sis' /\
     ris_refines ctx hrs' sis'.
 Proof.
   unfold hrexec_store, sexec_store.
@@ -135,8 +135,8 @@ Proof.
   - rewrite REW. simpl. erewrite MEM_EQ, EQA, EQS; eauto.
 Qed.
 
-Lemma hrs_ok_store_okpreserv ctx chunk addr args src hrs:
-  WHEN hrexec_store chunk addr args src hrs ~> rst THEN
+Lemma hrs_ok_store_okpreserv ctx chunk addr args aaddr src hrs:
+  WHEN hrexec_store chunk addr args aaddr src hrs ~> rst THEN
   ris_ok ctx rst -> ris_ok ctx hrs.
 Proof.
   unfold hrexec_store; wlp_seq; intros.
@@ -296,11 +296,11 @@ Fixpoint hrexec_rec ib hrs (k: ristate -> ?? rstate): ?? rstate :=
   | Bop op args dst _ =>
       DO next <~ @hrs_rsv_set_input HCF RRULES dst args (Rop op) hrs;;
       k next
-  | Bload trap chunk addr args dst _ =>
-      DO next <~ @hrs_rsv_set_input HCF RRULES dst args (Rload trap chunk addr) hrs;;
+  | Bload trap chunk addr args aaddr dst _ =>
+      DO next <~ @hrs_rsv_set_input HCF RRULES dst args (Rload trap chunk addr aaddr) hrs;;
       k next
-  | Bstore chunk addr args src _ =>
-      DO next <~ hrexec_store chunk addr args src hrs;;
+  | Bstore chunk addr args aaddr src _ =>
+      DO next <~ hrexec_store chunk addr args aaddr src hrs;;
       k next
  (* composed instructions *)
   | Bseq ib1 ib2 =>

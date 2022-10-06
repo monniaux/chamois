@@ -93,7 +93,7 @@ Definition root_rapply (rsv: root_op) (lir: list ireg) (ris ris_old: ristate): o
   SOME lsv <- ris_lir_get ris ris_old lir IN
   match rsv with
   | Rop op => Some (fSop op lsv)
-  | Rload trap chunk addr => Some (fSload ris trap chunk addr lsv)
+  | Rload trap chunk addr aaddr => Some (fSload ris trap chunk addr lsv aaddr)
   end.
 
 Fixpoint lsv_in_ref (sv: sval) lsv: bool :=
@@ -261,7 +261,7 @@ Proof.
         specialize (OK_RREG (fSop op l)); simpl in OK_RREG;
         apply OK_RREG; auto.
       * erewrite <- ris_lir_get_subst, <- MEM_EQ0, <- MEM_EQ; eauto; intros;
-        specialize (OK_RREG (fSload ris trap chunk addr l)); simpl in OK_RREG;
+        specialize (OK_RREG (fSload ris trap chunk addr l aaddr)); simpl in OK_RREG;
         apply OK_RREG; auto.
 Qed.
 

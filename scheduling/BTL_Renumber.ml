@@ -29,8 +29,8 @@ let recompute_inumbs btl entry =
              Bcond"
       | Bnop (Some iinfo)
       | Bop (_, _, _, iinfo)
-      | Bload (_, _, _, _, _, iinfo)
-      | Bstore (_, _, _, _, iinfo) ->
+      | Bload (_, _, _, _, _, _, iinfo)
+      | Bstore (_, _, _, _, _, iinfo) ->
           continue ();
           iinfo.inumb <- ipos ()
       | Bcond (_, _, ib1, Bnop None, iinfo) ->

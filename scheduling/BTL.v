@@ -18,6 +18,7 @@ Require Import Coqlib Maps.
 Require Import AST Integers Values Events Memory Globalenvs Smallstep.
 Require Import RTL Op Registers OptionMonad.
 Require Import BTL_Invariants.
+Require Import ValueDomain.
 
 Import ListNotations.
 
@@ -78,11 +79,12 @@ Inductive iblock: Type :=
   | Bnop (oiinfo: option inst_info) (* nop instruction *)
   | Bop (op:operation) (args:list reg) (dest:reg) (iinfo: inst_info)
       (** performs the arithmetic operation [op] over the values of registers [args], stores the result in [dest] *)
-  | Bload (trap:trapping_mode) (chunk:memory_chunk) (addr:addressing) (args:list reg) (dest:reg) (iinfo: inst_info)
+  | Bload (trap:trapping_mode) (chunk:memory_chunk) (addr:addressing) (args:list reg) (aaddr:aval)
+          (dest:reg) (iinfo: inst_info)
       (** loads a [chunk] quantity from the address determined by the addressing mode [addr] 
           and the values of the [args] registers, stores the quantity just read into [dest].
           If trap=NOTRAP, then failures lead to a default value written to [dest]. *)
-  | Bstore (chunk:memory_chunk) (addr:addressing) (args:list reg) (src:reg) (iinfo: inst_info)
+  | Bstore (chunk:memory_chunk) (addr:addressing) (args:list reg) (aaddr:aval) (src:reg) (iinfo: inst_info)
       (** stores the value of register [src] in the [chunk] quantity at the
           the address determined by the addressing mode [addr] and the
           values of the [args] registers. *)
@@ -216,13 +218,13 @@ Inductive iblock_istep sp: regset -> mem -> iblock -> regset -> mem -> option fi
   | exec_op rs m op args res v iinfo
      (EVAL: eval_operation ge sp op rs##args m = Some v)
      : iblock_istep sp rs m (Bop op args res iinfo) (rs#res <- v) m None
-  | exec_load rs m trap chunk addr args dst v iinfo
+  | exec_load rs m trap chunk addr args aaddr dst v iinfo
       (LOAD: has_loaded ge sp rs m chunk addr args v trap)
-     : iblock_istep sp rs m (Bload trap chunk addr args dst iinfo) (rs#dst <- v) m None
-  | exec_store rs m chunk addr args src a m' iinfo
+     : iblock_istep sp rs m (Bload trap chunk addr args aaddr dst iinfo) (rs#dst <- v) m None
+  | exec_store rs m chunk addr args aaddr src a m' iinfo
      (EVAL: eval_addressing ge sp addr rs##args = Some a)
      (STORE: Mem.storev chunk m a rs#src = Some m')
-     : iblock_istep sp rs m (Bstore chunk addr args src iinfo) rs m' None
+     : iblock_istep sp rs m (Bstore chunk addr args aaddr src iinfo) rs m' None
   | exec_seq_stop rs m b1 b2 rs' m' fin
      (EXEC: iblock_istep sp rs m b1 rs' m' (Some fin))
      : iblock_istep sp rs m (Bseq b1 b2) rs' m' (Some fin)
@@ -250,11 +252,11 @@ Fixpoint iblock_istep_run sp ib rs m: option outcome :=
   | Bop op args res _ =>
       SOME v <- eval_operation ge sp op rs##args m IN
       Some {| _rs := rs#res <- v; _m:= m; _fin := None |}
-  | Bload TRAP chunk addr args dst _ =>
+  | Bload TRAP chunk addr args _ dst _ =>
       SOME a <- eval_addressing ge sp addr rs##args IN
       SOME v <- Mem.loadv chunk m a IN
       Some {| _rs := rs#dst <- v; _m:= m; _fin := None |}
-  | Bload NOTRAP chunk addr args dst _ =>
+  | Bload NOTRAP chunk addr args _ dst _ =>
       match eval_addressing ge sp addr rs##args with
       | Some a =>
           match Mem.loadv chunk m a with
@@ -265,7 +267,7 @@ Fixpoint iblock_istep_run sp ib rs m: option outcome :=
       | None =>
           Some {| _rs := rs#dst <- Vundef; _m:= m; _fin := None |}
       end
-  | Bstore chunk addr args src _ =>
+  | Bstore chunk addr args _ src _ =>
       SOME a <- eval_addressing ge sp addr rs##args IN
       SOME m' <- Mem.storev chunk m a rs#src IN
       Some {| _rs := rs; _m:= m'; _fin := None |}
@@ -281,8 +283,8 @@ Fixpoint iblock_istep_run sp ib rs m: option outcome :=
       iblock_istep_run sp (if b then ifso else ifnot) rs m
   end.
 
-Lemma iblock_istep_run_equiv_load sp ib v rs rs' m trap chunk addr args dst iinfo ofin:
-  ib = (Bload trap chunk addr args dst iinfo) ->
+Lemma iblock_istep_run_equiv_load sp ib v rs rs' m trap chunk addr args aaddr dst iinfo ofin:
+  ib = (Bload trap chunk addr args aaddr dst iinfo) ->
   rs' = rs # dst <- v ->
   has_loaded ge sp rs m chunk addr args v trap ->
   iblock_istep sp rs m ib rs' m ofin <->

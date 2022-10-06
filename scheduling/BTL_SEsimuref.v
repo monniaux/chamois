@@ -887,8 +887,8 @@ Proof.
   rewrite ok_set_sreg. intuition.
 Qed.
 
-Lemma sis_ok_load_okpreserv ctx chunk addr args dest sis sis' trap:
-  sexec_load trap chunk addr args dest sis = Some sis' ->
+Lemma sis_ok_load_okpreserv ctx chunk addr args aaddr dest sis sis' trap:
+  sexec_load trap chunk addr args aaddr dest sis = Some sis' ->
   sis_ok ctx sis' ->
   sis_ok ctx sis.
 Proof.
@@ -897,8 +897,8 @@ Proof.
   rewrite ok_set_sreg. intuition.
 Qed.
 
-Lemma sis_ok_store_okpreserv ctx chunk addr args src sis sis':
-  sexec_store chunk addr args src sis = Some sis' ->
+Lemma sis_ok_store_okpreserv ctx chunk addr args aargs src sis sis':
+  sexec_store chunk addr args aargs src sis = Some sis' ->
   sis_ok ctx sis' ->
   sis_ok ctx sis.
 Proof.
@@ -974,7 +974,7 @@ Definition may_trap {A} (rsv: root_op) (args: list A): bool :=
   match rsv with 
   (* cf. lemma is_trapping_op_sound *)
   | Rop op => is_trapping_op op ||| negb (Nat.eqb (length args) (args_of_operation op))
-  | Rload TRAP _ _  => true
+  | Rload TRAP _ _ _ => true
   | _ => false
   end.
 

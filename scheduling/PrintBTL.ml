@@ -38,12 +38,12 @@ let rec print_iblock pp is_rec pref ib =
       print_pref pp pref;
       fprintf pp "%d: Bop: %a = %a\n" iinfo.inumb reg res (print_operation reg)
         (op, args)
-  | Bload (trap, chunk, addr, args, dst, iinfo) ->
+  | Bload (trap, chunk, addr, args, aaddr, dst, iinfo) ->
       print_pref pp pref;
       fprintf pp "%d: Bload: %a = %s[%a]%a\n" iinfo.inumb reg dst
         (name_of_chunk chunk) (print_addressing reg) (addr, args)
         print_trapping_mode trap
-  | Bstore (chunk, addr, args, src, iinfo) ->
+  | Bstore (chunk, addr, args, aaddr, src, iinfo) ->
       print_pref pp pref;
       fprintf pp "%d: Bstore: %s[%a] = %a\n" iinfo.inumb (name_of_chunk chunk)
         (print_addressing reg) (addr, args) reg src
@@ -153,7 +153,7 @@ let rec print_ireg_list pp = function
 let print_rop pp (rop, args) =
   match rop with
   | Rop op -> fprintf pp "Rop [%a]" (print_operation reg) (op, args)
-  | Rload (trap, chk, addr) ->
+  | Rload (trap, chk, addr, aaddr) ->
       fprintf pp "Rload [%a, %s, %a]" print_trapping_mode trap
         (name_of_chunk chk) (print_addressing reg) (addr, args)
 
@@ -187,7 +187,7 @@ let rec print_sval pp = function
         print_sval_hc hc
         (print_operation reg) (op, fake_args lsv)
         print_lsval lsv
-  | Sload (sm, trap, chk, addr, lsv, hc) ->
+  | Sload (sm, trap, chk, addr, lsv, aaddr, hc) ->
       fprintf pp "Sload%a (%a, %a, %s, %a, %a)"
         print_sval_hc hc
         print_smem sm
@@ -203,7 +203,7 @@ and print_lsval pp = function
 
 and print_smem pp = function
   | Sinit hc -> fprintf pp "Sinit%a" print_sval_hc hc
-  | Sstore (sm, chk, addr, lsv, src, hc) ->
+  | Sstore (sm, chk, addr, lsv, aaddr, src, hc) ->
       fprintf pp "Sstore%a (%a, %s, %a, %a, %a)" print_sval_hc hc print_smem sm (name_of_chunk chk)
         (print_addressing reg)
         (addr, fake_args lsv)

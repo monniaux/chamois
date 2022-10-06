@@ -59,9 +59,9 @@ let make_op_ckey pc trap op args dst sr_pattern =
       | NOTRAP -> stat_incr stat_nb_cand_notrap);
       insert_cand (CCM (CMop (trap, op, args))) pc (op_depends_on_memory op)
 
-let make_load_ckey pc trap chk addr args =
+let make_load_ckey pc trap chk addr args aaddr =
   stat_incr stat_nb_cand_trap;
-  insert_cand (CCM (CMload (trap, chk, addr, args))) pc true
+  insert_cand (CCM (CMload (trap, chk, addr, args, aaddr))) pc true
 
 (** Detect constants *)
 
@@ -78,7 +78,7 @@ let detect_constants elts =
   in
   let rec detect_constants_rec pc = function
     | Bop (op, _, dst, _) -> detect_constants_aux (Some op) dst
-    | Bload (_, _, _, _, dst, _) | BF (Bcall (_, _, _, dst, _), _) ->
+    | Bload (_, _, _, _, _, dst, _) | BF (Bcall (_, _, _, dst, _), _) ->
         detect_constants_aux None dst
     | BF (Bbuiltin (_, _, bdst, _), _) ->
         List.iter (detect_constants_aux None) (AST.params_of_builtin_res bdst)
@@ -98,8 +98,8 @@ let detect_candidates pc ibf =
         if candidate_op_filter op && ((is_trap && !ok_trap) || not is_trap) then
           let trap = if is_trap then TRAP else NOTRAP in
           make_op_ckey pc trap op args dst sr_pattern
-    | Bload (trap, chk, addr, args, dst, _) ->
-        if !ok_trap then make_load_ckey pc trap chk addr args
+    | Bload (trap, chk, addr, args, aaddr, dst, _) ->
+        if !ok_trap then make_load_ckey pc trap chk addr args aaddr
     | Bseq (ib1, ib2) | Bcond (_, _, ib1, ib2, _) ->
         detect_candidates_rec pc ib1;
         detect_candidates_rec pc ib2
@@ -120,7 +120,7 @@ let filter_candidates () =
             (match k with
             | CCM (CMop (_, op, args)) ->
                 (opweights.latency_of_op op (List.length args), Some k)
-            | CCM (CMload (trap, chk, addr, args)) ->
+            | CCM (CMload (trap, chk, addr, args, _)) ->
                 ( opweights.latency_of_load trap chk addr (List.length args),
                   Some k )
             | _ -> (Int.max_int, Some k));
@@ -148,7 +148,8 @@ let rec match_op_ckey match_lvl op args = function
   | _ -> false
 
 let match_load_ckey trap chk addr args = function
-  | CCM (CMload (trap', chk', addr', args')) ->
+  | CCM (CMload (trap', chk', addr', args', _)) ->
+      (* TODO? compare aaddr *)
       trap = trap' && chk = chk' && addr = addr' && args = args'
   | _ -> false
 
@@ -181,7 +182,7 @@ let initialize_static_predicates card ckey cand =
     set_predicate_cand cand injured P_injured
 
 let extract_ckey_args = function
-  | CCM (CMop (_, _, args)) | CCM (CMload (_, _, _, args)) -> args
+  | CCM (CMop (_, _, args)) | CCM (CMload (_, _, _, args, _)) -> args
   | e -> extract_ckey_args_sr e
 
 type bb_tf_event_t = E_matchN | E_matchX | E_smash | E_injure | E_end
@@ -237,10 +238,10 @@ let bb_analysis ckey cand tf ib =
         if !match_lvl = 0 then (
           match_lvl := len;
           apply_tf ())
-    | Bload (trap, chk, addr, args, dst, _) ->
+    | Bload (trap, chk, addr, args, _, dst, _) ->
         if is_smashing dst false then update_smashing E_smash;
         if match_load_ckey trap chk addr args ckey then apply_tf ()
-    | Bstore (_, _, _, _, _) -> if cand.memdep then update_smashing E_smash
+    | Bstore (_, _, _, _, _, _) -> if cand.memdep then update_smashing E_smash
     | BF (Bcall (_, _, _, dst, _), _) ->
         if is_smashing dst true then update_smashing E_smash
     | BF (Bbuiltin (_, _, bdst, _), _) ->
@@ -910,7 +911,7 @@ let replace_original_occurence offset_target ckey vaux ib =
           if ok_match && dst != vaux && ok_replace then
             Bop (Omove, [ vaux ], dst, def_iinfo ())
           else ib
-      | Bload (trap, chk, addr, args, dst, _) ->
+      | Bload (trap, chk, addr, args, _, dst, _) ->
           if
             match_load_ckey trap chk addr args ckey && dst != vaux && ok_replace
           then Bop (Omove, [ vaux ], dst, def_iinfo ())
@@ -946,8 +947,8 @@ let compute_insertion_point ckey cand ib is_entry =
 let build_inst_from_ckey lvaux ckey =
   match ckey with
   | CCM (CMop (_, op, args)) -> Bop (op, args, List.hd lvaux, def_iinfo ())
-  | CCM (CMload (trap, chk, addr, args)) ->
-      Bload (trap, chk, addr, args, List.hd lvaux, def_iinfo ())
+  | CCM (CMload (trap, chk, addr, args, aaddr)) ->
+      Bload (trap, chk, addr, args, aaddr, List.hd lvaux, def_iinfo ())
   | CSR csr -> build_inst_from_csr lvaux csr 0
 
 let strength_reduce_update ckey cand const ib =
@@ -1078,9 +1079,9 @@ let build_ival_list_from_ckey input lvaux ckey =
   match ckey with
   | CCM (CMop (_, op, args)) ->
       [ (Iop (Rop op, List.map (mk_ir input) args), List.hd lvaux) ]
-  | CCM (CMload (trap, chk, addr, args)) ->
+  | CCM (CMload (trap, chk, addr, args, aaddr)) ->
       [
-        ( Iop (Rload (trap, chk, addr), List.map (mk_ir input) args),
+        ( Iop (Rload (trap, chk, addr, aaddr), List.map (mk_ir input) args),
           List.hd lvaux );
       ]
   | CSR csr -> build_ival_list_from_csr input lvaux csr 0

@@ -91,13 +91,13 @@ Fixpoint transfer_iblock (rm: romem) (ib : iblock) (ae: aenv) (am: amem) :
   | Bop op args res iinfo =>
       let a := eval_static_operation op (aregs ae args) in
       binary_tree_leaf ((VA.State (AE.set res a ae) am), None)
-  | Bload TRAP chunk addr args dst iinfo =>
+  | Bload TRAP chunk addr args _ dst iinfo =>
       let a := loadv chunk rm am
                      (eval_static_addressing addr (aregs ae args)) in
       binary_tree_leaf ((VA.State (AE.set dst a ae) am), None)
-  | Bload NOTRAP chunk addr args dst iinfo =>
+  | Bload NOTRAP chunk addr args _ dst iinfo =>
       binary_tree_leaf ((VA.State (AE.set dst Vtop ae) am), None)
-  | Bstore chunk addr args src iinfo =>
+  | Bstore chunk addr args _ src iinfo =>
       let am' := storev chunk am
                         (eval_static_addressing addr (aregs ae args))
                         (areg ae src) in

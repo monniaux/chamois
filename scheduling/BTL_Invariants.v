@@ -116,6 +116,7 @@ Require Import AST.
 Require Import Op Registers.
 Require Import OptionMonad.
 Require Export Impure.ImpHCons.
+Require Import ValueDomain.
 Import HConsing.
 
 (** * Syntax of symbolic values *)
@@ -125,7 +126,7 @@ Inductive sval :=
   | Sinput (r: reg) (hid: hashcode)
   | Sop (op:operation) (lsv: list_sval) (hid: hashcode)
   | Sload (sm: smem) (trap: trapping_mode) (chunk:memory_chunk)
-      (addr:addressing) (lsv:list_sval) (hid: hashcode)
+      (addr:addressing) (lsv:list_sval) (aaddr: aval) (hid: hashcode)
 (** list of symbolic values *)
 with list_sval :=
   | Snil (hid: hashcode)
@@ -134,7 +135,7 @@ with list_sval :=
 with smem :=
   | Sinit (hid: hashcode)
   | Sstore (sm: smem) (chunk:memory_chunk)
-      (addr:addressing) (lsv:list_sval) (srce: sval) (hid: hashcode)
+      (addr:addressing) (lsv:list_sval) (aaddr: aval) (srce: sval) (hid: hashcode)
 .
 
 Definition fst_lsv lsv :=
@@ -153,15 +154,15 @@ Definition fst_lsv lsv :=
 Definition fSinput (r: reg) := Sinput r unknown_hid.
 Definition fSop (op:operation) (lsv: list_sval) := Sop op lsv unknown_hid.
 Definition fSload (sm: smem) (trap: trapping_mode)
-  (chunk:memory_chunk) (addr:addressing) (lsv:list_sval)
- := Sload sm trap chunk addr lsv unknown_hid.
+  (chunk:memory_chunk) (addr:addressing) (lsv:list_sval) (aaddr:aval)
+ := Sload sm trap chunk addr lsv aaddr unknown_hid.
 
 Definition fSnil := Snil unknown_hid.
 Definition fScons (sv: sval) (lsv: list_sval) := Scons sv lsv unknown_hid.
 
 Definition fSinit := Sinit unknown_hid.
-Definition fSstore (sm: smem) (chunk:memory_chunk) (addr:addressing) (lsv:list_sval) (srce: sval) 
-  := Sstore sm chunk addr lsv srce unknown_hid.
+Definition fSstore (sm: smem) (chunk:memory_chunk) (addr:addressing) (lsv:list_sval) (aaddr:aval) (srce: sval)
+  := Sstore sm chunk addr lsv aaddr srce unknown_hid.
 
 Scheme sval_mut := Induction for sval Sort Prop
 with list_sval_mut := Induction for list_sval Sort Prop
@@ -172,7 +173,7 @@ with lsveq_dec: forall (lsv1 lsv2: list_sval), {lsv1=lsv2} + {lsv1<>lsv2}
 with smeq_dec: forall (sm1 sm2: list_sval), {sm1=sm2} + {sm1<>sm2}.
 Proof.
   all:
-  generalize hashcode_eq Pos.eq_dec Op.eq_operation eq_addressing chunk_eq trapping_mode_eq;
+  generalize hashcode_eq Pos.eq_dec Op.eq_operation eq_addressing chunk_eq trapping_mode_eq eq_aval;
   decide equality; auto.
   decide equality.
 Qed.
@@ -193,13 +194,13 @@ Definition ir_subst (subst: reg -> sval) (ir: ireg): sval :=
 (** operations in invariant *)
 Inductive root_op: Type :=
   | Rop (op: operation)
-  | Rload (trap: trapping_mode) (chunk: memory_chunk) (addr: addressing)
+  | Rload (trap: trapping_mode) (chunk: memory_chunk) (addr: addressing) (aaddr: aval)
   .
 
 Definition root_apply (o : root_op) (args : list_sval) (sm : smem): sval :=
   match o with
   | Rop op => fSop op args
-  | Rload trap chunk addr => fSload sm trap chunk addr args
+  | Rload trap chunk addr aaddr => fSload sm trap chunk addr args aaddr
   end.
 
 (** values in invariant *)
@@ -565,7 +566,7 @@ Fixpoint svfree (sv: sval) (r:reg): Prop :=
   | Sinput r' _ => r <> r'
   | Sop _ l _ =>
      lsvfree l r
-  | Sload sm _ _ _ lsv _ =>
+  | Sload sm _ _ _ lsv _ _ =>
      smfree sm r /\ lsvfree lsv r
   end
 with lsvfree (lsv: list_sval) (r: reg): Prop :=
@@ -577,7 +578,7 @@ with lsvfree (lsv: list_sval) (r: reg): Prop :=
 with smfree (sm: smem) (r: reg): Prop :=
   match sm with
   | Sinit _ => True
-  | Sstore sm _ _ lsv srce _ =>
+  | Sstore sm _ _ lsv _ srce _ =>
      smfree sm r /\ lsvfree lsv r /\ svfree srce r
   end.
 
@@ -587,7 +588,7 @@ Fixpoint svfreem (sv: sval): Prop :=
   | Sop op l _ =>
      op_depends_on_memory op = false
      /\ lsvfreem l
-  | Sload _ _ _ _ _ _ => False
+  | Sload _ _ _ _ _ _ _ => False
   | _ => True
   end
 with lsvfreem (lsv: list_sval): Prop :=
@@ -667,7 +668,7 @@ Qed.
 Definition test_ivfreem (iv: ival): bool :=
   match iv with
   | Iop (Rop op) _ => negb (op_depends_on_memory op)
-  | Iop (Rload _ _ _) _ => false
+  | Iop (Rload _ _ _ _) _ => false
   | _ => true
   end.
 

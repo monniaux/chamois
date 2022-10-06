@@ -3,6 +3,7 @@ Require Import Op OptionMonad.
 Require Import BTL_SEtheory BTL_SEsimuref.
 Require Import BTL_SEsimplify BTL_SEsimplifyproof.
 Require Import BTL_SEsimplifyMem.
+Import ValueDomain.
 Import Notations.
 Import HConsing.
 Import SvalNotations.
@@ -24,7 +25,7 @@ Definition sval_get_hid (sv: sval): hashcode :=
   match sv with
   | Sinput _ hid => hid
   | Sop _ _ hid => hid
-  | Sload _ _ _ _ _ hid => hid
+  | Sload _ _ _ _ _ _ hid => hid
   end.
 
 Definition list_sval_get_hid (lsv: list_sval): hashcode :=
@@ -36,14 +37,14 @@ Definition list_sval_get_hid (lsv: list_sval): hashcode :=
 Definition smem_get_hid (sm: smem): hashcode :=
   match sm with
   | Sinit hid => hid
-  | Sstore _ _ _ _ _ hid => hid
+  | Sstore _ _ _ _ _ _ hid => hid
   end.
 
 Definition sval_set_hid (sv: sval) (hid: hashcode): sval :=
   match sv with
   | Sinput r _ => Sinput r hid
   | Sop o lsv _ => Sop o lsv hid
-  | Sload sm trap chunk addr lsv _ => Sload sm trap chunk addr lsv hid
+  | Sload sm trap chunk addr lsv aaddr _ => Sload sm trap chunk addr lsv aaddr hid
   end.
 
 Definition list_sval_set_hid (lsv: list_sval) (hid: hashcode): list_sval :=
@@ -55,7 +56,7 @@ Definition list_sval_set_hid (lsv: list_sval) (hid: hashcode): list_sval :=
 Definition smem_set_hid (sm: smem) (hid: hashcode): smem :=
   match sm with
   | Sinit _ => Sinit hid
-  | Sstore sm chunk addr lsv srce _ => Sstore sm chunk addr lsv srce hid
+  | Sstore sm chunk addr lsv aaddr srce _ => Sstore sm chunk addr lsv aaddr srce hid
   end.
 
 Lemma sval_set_hid_correct ctx x y:
@@ -99,14 +100,15 @@ Definition sval_hash_eq (sv1 sv2: sval): ?? bool :=
      if b1
      then struct_eq op1 op2 (* NB: really need a struct_eq here ? *)
      else RET false
-  | Sload sm1 trap1 chk1 addr1 lsv1 _, Sload sm2 trap2 chk2 addr2 lsv2 _ =>
+  | Sload sm1 trap1 chk1 addr1 lsv1 aaddr1 _, Sload sm2 trap2 chk2 addr2 lsv2 aaddr2 _ =>
      DO b1 <~ phys_eq lsv1 lsv2;;
      DO b2 <~ phys_eq sm1 sm2;;
      DO b3 <~ struct_eq trap1 trap2;;
      DO b4 <~ struct_eq chk1 chk2;;
      if b1 && b2 && b3 && b4
+     then if ValueDomain.eq_aval aaddr1 aaddr2
      then struct_eq addr1 addr2
-     else RET false
+     else RET false else RET false
   | _,_ => RET false
   end.
 
@@ -147,14 +149,15 @@ Global Hint Resolve list_sval_hash_eq_correct: wlp.
 Definition smem_hash_eq (sm1 sm2: smem): ?? bool :=
   match sm1, sm2 with
   | Sinit _, Sinit _ => RET true
-  | Sstore sm1 chk1 addr1 lsv1 sv1 _, Sstore sm2 chk2 addr2 lsv2 sv2 _ =>
+  | Sstore sm1 chk1 addr1 lsv1 aaddr1 sv1 _, Sstore sm2 chk2 addr2 lsv2 aaddr2 sv2 _ =>
      DO b1 <~ phys_eq lsv1 lsv2;;
      DO b2 <~ phys_eq sm1 sm2;;
      DO b3 <~ phys_eq sv1 sv2;;
      DO b4 <~ struct_eq chk1 chk2;;
      if b1 && b2 && b3 && b4
+     then if ValueDomain.eq_aval aaddr1 aaddr2
      then struct_eq addr1 addr2
-     else RET false
+     else RET false else RET false
   | _,_ => RET false
   end.
 
@@ -317,15 +320,15 @@ Qed.
 Hint Resolve hSop_correct: wlp.
   
 Definition hSload (sm: smem) (trap: trapping_mode) (chunk: memory_chunk)
-  (addr: addressing) (lsv: list_sval): ?? sval :=
+  (addr: addressing) (lsv: list_sval) aaddr: ?? sval :=
   DO sv <~ hSload_hcodes sm trap chunk addr lsv;;
-  hC_sval HCF {| hdata := Sload sm trap chunk addr lsv unknown_hid; hcodes := sv |}.
+  hC_sval HCF {| hdata := Sload sm trap chunk addr lsv aaddr unknown_hid; hcodes := sv |}.
 
-Lemma hSload_correct sm1 trap chunk addr lsv1:
-  WHEN hSload sm1 trap chunk addr lsv1 ~> sv THEN forall ctx lsv2 sm2
+Lemma hSload_correct sm1 trap chunk addr lsv1 aaddr:
+  WHEN hSload sm1 trap chunk addr lsv1 aaddr ~> sv THEN forall ctx lsv2 sm2
   (ELSVEQ: list_sval_equiv ctx lsv1 lsv2)
   (EMEQ: smem_equiv ctx sm1 sm2),
-  sval_equiv ctx sv (Sload sm2 trap chunk addr lsv2 unknown_hid).
+  sval_equiv ctx sv (Sload sm2 trap chunk addr lsv2 aaddr unknown_hid).
 Proof.
   wlp_simplify.
   rewrite <- ELSVEQ, <- EMEQ.
@@ -335,16 +338,16 @@ Global Opaque hSload.
 Hint Resolve hSload_correct: wlp.
 
 Definition hSstore (sm: smem) (chunk: memory_chunk)
-  (addr: addressing) (lsv: list_sval) (srce: sval): ?? smem :=
+  (addr: addressing) (lsv: list_sval) aaddr (srce: sval): ?? smem :=
   DO sv <~ hSstore_hcodes sm chunk addr lsv srce;;
-  hC_smem HCF {| hdata := Sstore sm chunk addr lsv srce unknown_hid; hcodes := sv |}.
+  hC_smem HCF {| hdata := Sstore sm chunk addr lsv aaddr srce unknown_hid; hcodes := sv |}.
 
-Lemma hSstore_correct sm1 chunk addr lsv1 sv1:
-  WHEN hSstore sm1 chunk addr lsv1 sv1 ~> sm1' THEN forall ctx lsv2 sm2 sv2
+Lemma hSstore_correct sm1 chunk addr lsv1 aaddr sv1:
+  WHEN hSstore sm1 chunk addr lsv1 aaddr sv1 ~> sm1' THEN forall ctx lsv2 sm2 sv2
   (ELSVEQ: list_sval_equiv ctx lsv1 lsv2)
   (EMEQ: smem_equiv ctx sm1 sm2)
   (ESVEQ: sval_equiv ctx sv1 sv2),
-  smem_equiv ctx sm1' (Sstore sm2 chunk addr lsv2 sv2 unknown_hid).
+  smem_equiv ctx sm1' (Sstore sm2 chunk addr lsv2 aaddr sv2 unknown_hid).
 Proof.
   wlp_simplify.
   rewrite <- ELSVEQ, <- EMEQ, <- ESVEQ.
@@ -367,12 +370,12 @@ Fixpoint fsval_proj sv: ?? sval :=
         DO hl' <~ fsval_list_proj hl;;
         hSop op hl'
       else RET sv (* already hash-consed *)
-  | Sload hm t chk addr hl hc =>
+  | Sload hm t chk addr hl aaddr hc =>
       DO b <~ phys_eq hc unknown_hid;;
       if b then (* was not yet really hash-consed *)
         DO hm' <~ fsmem_proj hm;;
         DO hl' <~ fsval_list_proj hl;;
-        hSload hm' t chk addr hl'
+        hSload hm' t chk addr hl' aaddr
       else RET sv (* already hash-consed *)
   end
 with fsval_list_proj sl: ?? list_sval :=
@@ -394,13 +397,13 @@ with fsmem_proj sm: ??smem :=
   | Sinit hc =>
       (* There should be only one Sinit, created in ris_empty, we do not hash-cons it *)
       RET sm
-  | Sstore sm1 chk addr hl hv hc =>
+  | Sstore sm1 chk addr hl aaddr hv hc =>
       DO b <~ phys_eq hc unknown_hid;;
       if b then (* was not yet really hash-consed *)
         DO sm1' <~ fsmem_proj sm1;;
         DO hl'  <~ fsval_list_proj hl;;
         DO hv'  <~ fsval_proj hv;;
-        hSstore sm1' chk addr hl' hv'
+        hSstore sm1' chk addr hl' aaddr hv'
       else RET sm (* already hash-consed *)
   end.
 
@@ -617,17 +620,17 @@ Local Hint Resolve lsv_in_imp_correct: wlp.
 
 
 Definition hrewrite_load (sm: smem)
-  (trap : trapping_mode) (chunk: memory_chunk) (addr: addressing) (lsv: list_sval)
+  (trap : trapping_mode) (chunk: memory_chunk) (addr: addressing) (lsv: list_sval) aaddr
   : ?? sval :=
-  match rewrite_load RRULES sm trap chunk addr lsv with
+  match rewrite_load RRULES sm trap chunk addr lsv aaddr with
   | Some fsv => fsval_proj fsv
-  | None => hSload sm trap chunk addr lsv
+  | None => hSload sm trap chunk addr lsv aaddr
   end.
 
-Lemma hrewrite_load_correct sm trap chunk addr lsv:
-  WHEN hrewrite_load sm trap chunk addr lsv ~> rew THEN
+Lemma hrewrite_load_correct sm trap chunk addr lsv aaddr:
+  WHEN hrewrite_load sm trap chunk addr lsv aaddr ~> rew THEN
   forall ctx,
-  alive (eval_smem ctx sm) -> sval_equiv ctx rew (fSload sm trap chunk addr lsv).
+  alive (eval_smem ctx sm) -> sval_equiv ctx rew (fSload sm trap chunk addr lsv aaddr).
 Proof.
   unfold hrewrite_load.
   case rewrite_load as [rew|] eqn:REW0; intros rew' REW ctx MALIVE.
@@ -641,7 +644,7 @@ Global Opaque hrewrite_load.
 Definition root_happly (rsv: root_op) (lsv: list_sval) (sm: smem): ?? sval :=
   match rsv with
   | Rop op => hSop op lsv
-  | Rload trap chunk addr => hrewrite_load sm trap chunk addr lsv
+  | Rload trap chunk addr aaddr => hrewrite_load sm trap chunk addr lsv aaddr
   end.
 
 Definition root_happly_spec rop lsv sm:
@@ -686,8 +689,8 @@ Definition simplify (rsv: root_op) (lsv: list sval) (lhsv: list_sval) (sm: smem)
         | None => hSop op lhsv
         end
       end
-  | Rload _ chunk addr =>
-      hrewrite_load sm NOTRAP chunk addr lhsv
+  | Rload _ chunk addr aaddr =>
+      hrewrite_load sm NOTRAP chunk addr lhsv aaddr
   end.
 
 Lemma simplify_spec ctx rsv lsv lhsv sm

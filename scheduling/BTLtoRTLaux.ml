@@ -43,11 +43,11 @@ let translate_function btl entry =
            Bcond"
     | Bop (op, lr, rd, iinfo) ->
         add_rtl (Iop (op, lr, rd, get_inumb2p (get_some k))) (inumb2p iinfo)
-    | Bload (trap, chk, addr, lr, rd, iinfo) ->
+    | Bload (trap, chk, addr, lr, _, rd, iinfo) ->
         add_rtl
           (Iload (trap, chk, addr, lr, rd, get_inumb2p (get_some k)))
           (inumb2p iinfo)
-    | Bstore (chk, addr, lr, src, iinfo) ->
+    | Bstore (chk, addr, lr, _, src, iinfo) ->
         add_rtl
           (Istore (chk, addr, lr, src, get_inumb2p (get_some k)))
           (inumb2p iinfo)

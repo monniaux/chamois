@@ -20,7 +20,7 @@ Theorem sval_ind_affine:
   (f1 : forall sm : smem,
         forall (trap : AST.trapping_mode) (chunk : AST.memory_chunk)
           (addr : addressing) (lsv : list_sval),
-        forall hid : hashcode, P (Sload sm trap chunk addr lsv hid)),
+        forall aaddr (hid : hashcode), P (Sload sm trap chunk addr lsv aaddr hid)),
   forall sv, P sv.
 Proof.
   intros P f f0 f1.
@@ -28,7 +28,7 @@ Proof.
   match sv with
   | Sinput r hid => f r hid
   | Sop op lsv hid => f0 op lsv hid _
-  | Sload sm trap chunk addr lsv hid => f1 sm trap chunk addr lsv hid
+  | Sload sm trap chunk addr lsv aaddr hid => f1 sm trap chunk addr lsv aaddr hid
   end).
   destruct lsv as [ | sv1 [ | sv2 [ | ] ] ]; trivial.
 Defined.

@@ -45,9 +45,9 @@ let compute_compense_makespan bseq =
       n + (match inst with
       | Bop (op, args, _, _) ->
           opweights.latency_of_op op (List.length args)
-      | Bload (trap, chunk, addr, args, _, _) ->
+      | Bload (trap, chunk, addr, args, _, _, _) ->
           opweights.latency_of_load trap chunk addr (List.length args)
-      | Bstore (_, _, _, _, _) -> 0
+      | Bstore (_, _, _, _, _, _) -> 0
       | _ -> 0)) 0 bseq
 
 let if_lift n ibf btl typing va_start ren_map =
@@ -178,15 +178,15 @@ let if_lift n ibf btl typing va_start ren_map =
       let get_dest inst =
         match inst with
         | Bop (_, _, dest, _)
-        | Bload (_, _, _, _, dest, _) -> Some dest
-        | Bnop _ | Bstore (_, _, _, _, _) -> None
+        | Bload (_, _, _, _, _, dest, _) -> Some dest
+        | Bnop _ | Bstore (_, _, _, _, _, _) -> None
         | _ -> failwith "if_lift: cannot get dest reg" in
       let get_args inst =
         match inst with 
         | Bop (_, args, _, _)
-        | Bload (_, _, _, args, _, _) ->
+        | Bload (_, _, _, args, _, _, _) ->
             args
-        | Bstore (_, _, args, src, _) ->
+        | Bstore (_, _, args, _, src, _) ->
             (src :: args)
         | _ -> [] in
       let new_inst inst =
@@ -197,10 +197,10 @@ let if_lift n ibf btl typing va_start ren_map =
             Bnop (Some (mk_iinfo undef_node None))
         | Bop (op, args, dest, _) ->
             Bop (op, args, dest, mk_iinfo undef_node None)
-        | Bload (trap, chunk, addr, args, dest, iinfo) ->
-            Bload (trap, chunk, addr, args, dest, mk_iinfo undef_node iinfo.opt_info)
-        | Bstore (chunk, addr, args, src, _) ->
-            Bstore (chunk, addr, args, src, mk_iinfo undef_node None)
+        | Bload (trap, chunk, addr, args, aaddr, dest, iinfo) ->
+            Bload (trap, chunk, addr, args, aaddr, dest, mk_iinfo undef_node iinfo.opt_info)
+        | Bstore (chunk, addr, args, aaddr, src, _) ->
+            Bstore (chunk, addr, args, aaddr, src, mk_iinfo undef_node None)
         | _ -> failwith "if_lift: illegal move instruction type" in
 
       (* build compense blocks *)
