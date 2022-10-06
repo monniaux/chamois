@@ -1407,6 +1407,14 @@ Next Obligation.
   apply find_first_P with (P := fun z => z <? Int.modulus); reflexivity.
 Qed.
 
+Lemma ge_int_widen_left: forall i i0,
+    Int_Modulus_Interval.ge (int_widen i i0) i.
+Admitted.
+
+Lemma ge_int_widen_right: forall i i0,
+    Int_Modulus_Interval.ge (int_widen i i0) i0.
+Admitted.
+
 Definition long_ramp := 0 :: 1 :: 2147483646 :: 2147483647 ::
                           4294967294 :: 4294967295 ::
                           9223372036854775806 :: 9223372036854775807 ::
@@ -1452,6 +1460,14 @@ Next Obligation.
   apply find_first_P with (P := fun z => z <? Int64.modulus); reflexivity.
 Qed.
 
+Lemma ge_long_widen_left: forall i i0,
+    Int64_Modulus_Interval.ge (long_widen i i0) i.
+Admitted.
+
+Lemma ge_long_widen_right: forall i i0,
+    Int64_Modulus_Interval.ge (long_widen i i0) i0.
+Admitted.
+
 Definition iwiden x y :=
   match x, y with
   | Ibot, x | x, Ibot => x
@@ -1464,21 +1480,21 @@ Lemma ige_widen_left :
   forall x y, ige (iwiden x y) x.
 Proof.
   destruct x, y; try constructor.
-  - admit.
+  - apply ge_int_widen_left.
   - apply Int_Modulus_Interval.ge_refl. constructor.
-  - admit.
+  - apply ge_long_widen_left.
   - apply Int64_Modulus_Interval.ge_refl. constructor.
-Admitted.
+Qed.
   
 Lemma ige_widen_right :
   forall x y, ige (iwiden x y) y.
 Proof.
   destruct x, y; try constructor.
-  - admit.
-  - admit.
+  - apply ge_int_widen_right.
+  - apply ge_long_widen_right.
   - apply Int_Modulus_Interval.ge_refl. constructor.
   - apply Int64_Modulus_Interval.ge_refl. constructor.
-Admitted.
+Qed.
 
 Definition iglb x y :=
   match x, y with
