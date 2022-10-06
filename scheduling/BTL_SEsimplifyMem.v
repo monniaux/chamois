@@ -291,6 +291,7 @@ Proof.
   ecase (is_indexed_addr_case ADDR1) as [[bb [bofs [-> ->]]]|C].
     2:unfold Mem.storev; repeat autodestruct; elim C.
   rewrite (is_indexed_addr_eval ADDR0).
+  autodestruct; intros _.
   case (eval_smem ctx  sm) as [m0|]. 2:reflexivity.
   case (eval_sval ctx sv1) as [v1|]. 2:congruence.
   unfold Mem.storev, Mem.loadv.
@@ -416,13 +417,13 @@ Proof.
   intros [m0 m1 M0 M1 EM] sm0' sm1'.
   case (eval_smem ctx sm0') as [m0'|] eqn:M0'. 2:congruence. intros _.
   revert M0'. simpl. unfold Mem.storev. rewrite M0.
-  repeat autodestruct; intros.
+  repeat autodestruct. intros _ EQ_SV EQ_VM EQ_AD EQ_AG M0'.
   apply Mem.store_valid_access_3 in M0' as A0.
   apply (mem_equiv_on_valid_access _ EM) in A0.
   eapply Mem.valid_access_store in A0 as [m1' M1'].
   exists m0' m1'.
-  - simpl. rewrite M0, EQ0, EQ2, EQ1. apply M0'.
-  - simpl. rewrite M1, EQ0, EQ2, EQ1. apply M1'.
+  - simpl. rewrite EQ_AG, EQ_AD, EQ_VM, M0, EQ_SV. apply M0'.
+  - simpl. rewrite EQ_AG, EQ_AD, EQ_VM, M1, EQ_SV. apply M1'.
   - eapply store_morph_equiv_on; eauto.
 Qed.
 
@@ -439,12 +440,12 @@ Proof.
   case eval_list_sval as [lbase|] eqn:EVAL_SARGS. 2:congruence.
   ecase (is_indexed_addr_case ADDR') as [[bb [bofs [-> ->]]]|C].
     2:repeat autodestruct; elim C.
-  repeat autodestruct. intros EVAL_SV' EVAL_SM0 MALIVE.
+  repeat autodestruct. intros EVAL_SV' EVAL_SM0 VMATCH MALIVE.
   case Mem.store as [m1|] eqn:M1 in MALIVE. 2:congruence.
   eexists _ m1.
   - eassumption.
   - simpl. unfold Val.addl.
-    rewrite EVAL_SARGS, (is_indexed_addr_eval ADDR'), EVAL_SM0, EVAL_SV'. apply M1.
+    rewrite EVAL_SARGS, (is_indexed_addr_eval ADDR'), VMATCH, EVAL_SM0, EVAL_SV'. apply M1.
   - eapply store_equiv_on. eassumption.
     intros i' RANGE [? EVAL_SARGS' RANGE'].
     rewrite EVAL_SARGS' in EVAL_SARGS. injection EVAL_SARGS as ?. subst.

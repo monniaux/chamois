@@ -4,6 +4,7 @@
       when adding new features to decompose the proof outside the Impure library.
 *)
 
+(*
 Require Import Coqlib Maps OptionMonad Registers.
 Require Import BTL_SEtheory BTL_SEsimuref.
 Import SvalNotations.
@@ -466,3 +467,4 @@ Proof.
       eapply build_alive_ref_sv_subst; eauto.
       eapply (exec_seq_ref_sv_subst (aseq csi) ctx ris ris r); eauto with sempty.
 Qed.
+*)

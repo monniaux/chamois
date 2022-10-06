@@ -160,24 +160,32 @@ Inductive stackframe : Type :=
 
 Inductive state : Type :=
   | State:
-      forall (stack: list stackframe) (**r call stack *)
-             (f: function)            (**r current function *)
-             (sp: val)                (**r stack pointer *)
-             (pc: node)               (**r current program point in [c] *)
-             (rs: regset)             (**r register state *)
-             (m: mem),                (**r memory state *)
+      forall (stack: list stackframe)    (**r call stack *)
+             (f: function)               (**r current function *)
+             (sp: val)                   (**r stack pointer *)
+             (pc: node)                  (**r current program point in [c] *)
+             (rs: regset)                (**r register state *)
+             (m: mem)                    (**r memory state *)
+             (bc: block_classification),
       state
   | Callstate:
-      forall (stack: list stackframe) (**r call stack *)
-             (f: fundef)              (**r function to call *)
-             (args: list val)         (**r arguments to the call *)
-             (m: mem),                (**r memory state *)
+      forall (stack: list stackframe)    (**r call stack *)
+             (f: fundef)                 (**r function to call *)
+             (args: list val)            (**r arguments to the call *)
+             (m: mem)                    (**r memory state *)
+             (bc: block_classification),
       state
   | Returnstate:
-      forall (stack: list stackframe) (**r call stack *)
-             (v: val)                 (**r return value for the call *)
-             (m: mem),                (**r memory state *)
+      forall (stack: list stackframe)    (**r call stack *)
+             (v: val)                    (**r return value for the call *)
+             (m: mem)                    (**r memory state *)
+             (bc: block_classification),
       state.
+
+Definition dummy_block_classification : block_classification.
+Proof.
+  exists (fun _ => BCother); discriminate 1.
+Qed.
 
 (** outcome of a block execution *)
 Record outcome := out {
@@ -195,6 +203,7 @@ Definition reg_builtin_res (res: builtin_res reg): option reg :=
 
 Section RELSEM.
 
+Variable strict : bool.
 Variable ge: genv.
 
 Definition find_function (ros: reg + ident) (rs: regset) : option fundef :=
@@ -211,38 +220,119 @@ Local Open Scope option_monad_scope.
 
 Local Hint Constructors has_loaded: core.
 
+Definition vmatch_opt (bc : option block_classification) (v : val) (a : aval) : Prop :=
+  match bc with
+  | Some bc => vmatch bc v a
+  | None    => True
+  end.
+
 (** internal big-step execution of one iblock *)
-Inductive iblock_istep sp: regset -> mem -> iblock -> regset -> mem -> option final -> Prop :=
-  | exec_final rs m fin iinfo: iblock_istep sp rs m (BF fin iinfo) rs m (Some fin)
-  | exec_nop rs m oiinfo: iblock_istep sp rs m (Bnop oiinfo) rs m None
+Inductive iblock_istep sp (bc : option block_classification):
+      regset -> mem -> iblock -> regset -> mem -> option final -> Prop :=
+  | exec_final rs m fin iinfo: iblock_istep sp bc rs m (BF fin iinfo) rs m (Some fin)
+  | exec_nop rs m oiinfo: iblock_istep sp bc rs m (Bnop oiinfo) rs m None
   | exec_op rs m op args res v iinfo
      (EVAL: eval_operation ge sp op rs##args m = Some v)
-     : iblock_istep sp rs m (Bop op args res iinfo) (rs#res <- v) m None
+     : iblock_istep sp bc rs m (Bop op args res iinfo) (rs#res <- v) m None
   | exec_load rs m trap chunk addr args aaddr dst v iinfo
-      (LOAD: has_loaded ge sp rs m chunk addr args v trap)
-     : iblock_istep sp rs m (Bload trap chunk addr args aaddr dst iinfo) (rs#dst <- v) m None
+     (VMATCH: forall a, eval_addressing ge sp addr rs##args = Some a -> vmatch_opt bc a aaddr)
+     (LOAD: has_loaded ge sp rs m chunk addr args v trap)
+     : iblock_istep sp bc rs m (Bload trap chunk addr args aaddr dst iinfo) (rs#dst <- v) m None
   | exec_store rs m chunk addr args aaddr src a m' iinfo
      (EVAL: eval_addressing ge sp addr rs##args = Some a)
+     (VMATCH: vmatch_opt bc a aaddr)
      (STORE: Mem.storev chunk m a rs#src = Some m')
-     : iblock_istep sp rs m (Bstore chunk addr args aaddr src iinfo) rs m' None
+     : iblock_istep sp bc rs m (Bstore chunk addr args aaddr src iinfo) rs m' None
   | exec_seq_stop rs m b1 b2 rs' m' fin
-     (EXEC: iblock_istep sp rs m b1 rs' m' (Some fin))
-     : iblock_istep sp rs m (Bseq b1 b2) rs' m' (Some fin)
+     (EXEC: iblock_istep sp bc rs m b1 rs' m' (Some fin))
+     : iblock_istep sp bc rs m (Bseq b1 b2) rs' m' (Some fin)
   | exec_seq_continue rs m b1 b2 rs1 m1 rs' m' ofin
-     (EXEC1: iblock_istep sp rs m b1 rs1 m1 None)
-     (EXEC2: iblock_istep sp rs1 m1 b2 rs' m' ofin)
-     : iblock_istep sp rs m (Bseq b1 b2) rs' m' ofin
+     (EXEC1: iblock_istep sp bc rs m b1 rs1 m1 None)
+     (EXEC2: iblock_istep sp bc rs1 m1 b2 rs' m' ofin)
+     : iblock_istep sp bc rs m (Bseq b1 b2) rs' m' ofin
   | exec_cond rs m cond args ifso ifnot b rs' m' ofin iinfo
      (EVAL: eval_condition cond rs##args m = Some b)
-     (EXEC: iblock_istep sp rs m (if b then ifso else ifnot) rs' m' ofin)
-     : iblock_istep sp rs m (Bcond cond args ifso ifnot iinfo) rs' m' ofin
+     (EXEC: iblock_istep sp bc rs m (if b then ifso else ifnot) rs' m' ofin)
+     : iblock_istep sp bc rs m (Bcond cond args ifso ifnot iinfo) rs' m' ofin
   .
 Local Hint Constructors iblock_istep: core.
 
-(** A functional variant of [iblock_istep_run] of [iblock_istep].
+(** A functional variant [iblock_istep_run] of [iblock_istep].
 Lemma [iblock_istep_run_equiv] below provides a proof that "relation" [iblock_istep] is a "partial function".
 *)
-Fixpoint iblock_istep_run sp ib rs m: option outcome := 
+
+(* In order to define [iblock_istep_run], we need the [vmatch] relation to be decidable *)
+
+Lemma Z_bounded_dec (lb : Z) (ub : Z) (P : Z -> Prop) (dec : forall m, {P m}+{~P m}):
+  let PI := forall m, lb <= m < ub -> P m in
+  {PI}+{~PI}.
+Proof.
+  intro PI.
+  pose (l := Intv.elements_rec lb ub).
+  assert (PI <-> Forall P l). {
+    unfold PI, l; rewrite Forall_forall.
+    setoid_rewrite Intv.In_elements_rec.
+    reflexivity.
+  }
+  case (Forall_dec P dec l) as [|]; [left|right]; rewrite H; assumption.
+Qed.
+
+Lemma is_uns_dec (n : Z) (i : int):
+  {is_uns n i}+{~is_uns n i}.
+Proof.
+  apply Z_bounded_dec; intro m.
+  case (Z_ge_dec m n) as [|]. case (Int.testbit i m) as [|].
+  1:right; discriminate 1; auto.
+  all:left; intros; try reflexivity; exfalso; auto.
+Qed.
+
+Lemma is_sgn_dec (n : Z) (i : int):
+  {is_sgn n i}+{~is_sgn n i}.
+Proof.
+  apply Z_bounded_dec; intro m.
+  case (Z_ge_dec m (n - 1)) as [|].
+  case (bool_dec (Int.testbit i m) (Int.testbit i (Int.zwordsize - 1))) as [|NEQ].
+  2:right; intro; apply NEQ; auto.
+  all:left; intros; auto; exfalso; auto.
+Qed.
+
+Lemma pmatch_dec bc b ofs a:
+  {pmatch bc b ofs a}+{~pmatch bc b ofs a}.
+Proof.
+  case (bc b) eqn:BC, a;
+    try solve [right; inversion 1; congruence | left; constructor; auto];
+    try (case (Ptrofs.eq_dec ofs ofs0) as [|]; [subst ofs0|]);
+    try (case (Pos.eq_dec id id0) as [|]; [subst id0|]);
+    solve [right; inversion 1; congruence | left; econstructor; eauto; congruence].
+Qed.
+
+Lemma vmatch_dec bc v a:
+  {vmatch bc v a}+{~vmatch bc v a}.
+Proof.
+  case v, a; try solve [right; inversion 1 | left; constructor].
+  - case (Int.eq_dec i n) as [<-|]; [left; constructor | right; inversion 1; congruence].
+  - case (Z_le_dec 0 n) as [|].
+    case (is_uns_dec n i) as [|].
+    1:left; constructor; auto. all:right; inversion 1; auto.
+  - case (Z_lt_dec 0 n) as [|].
+    case (is_sgn_dec n i) as [|].
+    1:left; constructor; auto. all:right; inversion 1; auto.
+  - case (Int64.eq_dec i n) as [<-|]; [left; constructor | right; inversion 1; congruence].
+  - case (Floats.Float.eq_dec f f0) as [<-|]; [left; constructor | right; inversion 1; congruence].
+  - case (Floats.Float32.eq_dec f f0) as [<-|]; [left; constructor | right; inversion 1; congruence].
+  - case (pmatch_dec bc b i p) as [|]; [left; constructor | right; inversion 1]; auto.
+  - case (pmatch_dec bc b i p) as [|]; [left; constructor | right; inversion 1]; auto.
+Qed.
+
+Definition vmatch_opt_dec bc v a:
+  {vmatch_opt bc v a}+{~vmatch_opt bc v a}.
+Proof.
+  case bc as [bc|]; simpl.
+  - apply vmatch_dec.
+  - left; constructor.
+Defined.
+
+Fixpoint iblock_istep_run sp bc ib rs m: option outcome := 
   match ib with
   | BF fin _ =>
       Some {| _rs := rs; _m := m; _fin := Some fin |}
@@ -252,13 +342,15 @@ Fixpoint iblock_istep_run sp ib rs m: option outcome :=
   | Bop op args res _ =>
       SOME v <- eval_operation ge sp op rs##args m IN
       Some {| _rs := rs#res <- v; _m:= m; _fin := None |}
-  | Bload TRAP chunk addr args _ dst _ =>
+  | Bload TRAP chunk addr args aaddr dst _ =>
       SOME a <- eval_addressing ge sp addr rs##args IN
+      ASSERT (vmatch_opt_dec bc a aaddr) IN
       SOME v <- Mem.loadv chunk m a IN
       Some {| _rs := rs#dst <- v; _m:= m; _fin := None |}
-  | Bload NOTRAP chunk addr args _ dst _ =>
+  | Bload NOTRAP chunk addr args aaddr dst _ =>
       match eval_addressing ge sp addr rs##args with
       | Some a =>
+          ASSERT (vmatch_opt_dec bc a aaddr) IN
           match Mem.loadv chunk m a with
           | Some v => Some {| _rs := rs#dst <- v; _m:= m; _fin := None |}
           | None =>
@@ -267,91 +359,103 @@ Fixpoint iblock_istep_run sp ib rs m: option outcome :=
       | None =>
           Some {| _rs := rs#dst <- Vundef; _m:= m; _fin := None |}
       end
-  | Bstore chunk addr args _ src _ =>
+  | Bstore chunk addr args aaddr src _ =>
       SOME a <- eval_addressing ge sp addr rs##args IN
+      ASSERT (vmatch_opt_dec bc a aaddr) IN
       SOME m' <- Mem.storev chunk m a rs#src IN
       Some {| _rs := rs; _m:= m'; _fin := None |}
  (* composed instructions *)
   | Bseq b1 b2 =>
-      SOME out1 <- iblock_istep_run sp b1 rs m IN
+      SOME out1 <- iblock_istep_run sp bc b1 rs m IN
       match out1.(_fin) with
-      | None => iblock_istep_run sp b2 out1.(_rs) out1.(_m)
+      | None => iblock_istep_run sp bc b2 out1.(_rs) out1.(_m)
       | _ => Some out1 (* stop execution on the 1st final instruction *)
       end
   | Bcond cond args ifso ifnot _ =>
       SOME b <- eval_condition cond rs##args m IN
-      iblock_istep_run sp (if b then ifso else ifnot) rs m
+      iblock_istep_run sp bc (if b then ifso else ifnot) rs m
   end.
 
-Lemma iblock_istep_run_equiv_load sp ib v rs rs' m trap chunk addr args aaddr dst iinfo ofin:
+Lemma iblock_istep_run_equiv_load sp bc ib v rs rs' m trap chunk addr args aaddr dst iinfo ofin:
   ib = (Bload trap chunk addr args aaddr dst iinfo) ->
   rs' = rs # dst <- v ->
   has_loaded ge sp rs m chunk addr args v trap ->
-  iblock_istep sp rs m ib rs' m ofin <->
-  iblock_istep_run sp ib rs m = Some {| _rs := rs'; _m := m; _fin := ofin |}.
+  iblock_istep sp bc rs m ib rs' m ofin <->
+  iblock_istep_run sp bc ib rs m = Some {| _rs := rs'; _m := m; _fin := ofin |}.
 Proof.
   split; subst; inv H1; simpl in *; intros.
-  - destruct trap; inv H; simpl in *; repeat autodestruct.
+  - destruct trap; inv H; simpl in *; repeat autodestruct;
+    exfalso; specialize (VMATCH _ eq_refl); auto.
   - inv H; autodestruct; rewrite LOAD; auto.
-  - destruct trap; inv H; simpl in *;
-    rewrite EVAL, LOAD in H1; inv H1; repeat econstructor; eauto.
-  - generalize H; autodestruct.
-    + rewrite LOAD in *; inv H; auto; constructor.
+    specialize (VMATCH _ eq_refl); autodestruct.
+  - destruct trap; inv H; simpl in *; revert H1;
+    rewrite EVAL, LOAD; autodestruct; injection 2 as ?; subst;
+    repeat econstructor; eauto; congruence.
+  - revert H; autodestruct.
+    + autodestruct. rewrite LOAD by reflexivity. injection 3 as ?; subst.
+      constructor; [congruence|].
       eapply has_loaded_default; eauto; try_simplify_someHyps.
-    + inv H; constructor. eapply has_loaded_default; eauto; try_simplify_someHyps.
+    + injection 2 as ?; subst. constructor; [congruence|].
+      eapply has_loaded_default; eauto; try_simplify_someHyps.
 Qed.
 Local Hint Resolve iblock_istep_run_equiv_load: core.
 
-Lemma iblock_istep_run_equiv sp rs m ib rs' m' ofin:
-  iblock_istep sp rs m ib rs' m' ofin <-> iblock_istep_run sp ib rs m = Some {| _rs := rs'; _m:= m'; _fin := ofin |}.
+Lemma iblock_istep_run_equiv sp bc rs m ib rs' m' ofin:
+  iblock_istep sp bc rs m ib rs' m' ofin <->
+  iblock_istep_run sp bc ib rs m = Some {| _rs := rs'; _m:= m'; _fin := ofin |}.
 Proof.
   constructor.
-  - induction 1; try (eapply iblock_istep_run_equiv_load; eauto; fail);
-    simpl; try autodestruct; try_simplify_someHyps.
-  - generalize rs m rs' m' ofin; clear rs m rs' m' ofin.
-    induction ib; simpl; repeat (try autodestruct; try_simplify_someHyps).
-    1,2: constructor; eapply has_loaded_default; try_simplify_someHyps.
-    destruct o; try_simplify_someHyps; subst; eauto.
+  - induction 1; try solve [eapply iblock_istep_run_equiv_load; eauto];
+    simpl; repeat autodestruct; try_simplify_someHyps.
+  - revert rs m rs' m' ofin.
+    induction ib; intros until ofin; intro R; generalize R;
+    simpl; repeat (autodestruct); try solve [try_simplify_someHyps]; intros;
+    try (injection R0 as ?; subst).
+    2-4: constructor; [congruence|]; eauto; eapply has_loaded_default; try_simplify_someHyps.
+    + eapply iblock_istep_run_equiv_load; eauto.
+    + destruct o; try_simplify_someHyps; subst; eauto.
 Qed.
 
 Local Open Scope list_scope.
 
-Inductive final_step stack f sp rs m: final -> trace -> state -> Prop :=
+Inductive final_step stack f sp rs m bc: final -> trace -> state -> Prop :=
   | exec_Bgoto pc:
-      final_step stack f sp rs m (Bgoto pc) E0
-                 (State stack f sp pc rs m)
-  | exec_Breturn or stk m':
+      final_step stack f sp rs m bc (Bgoto pc) E0
+                 (State stack f sp pc rs m bc)
+  | exec_Breturn or stk m' bc':
       sp = (Vptr stk Ptrofs.zero) ->
       Mem.free m stk 0 f.(fn_stacksize) = Some m' ->
-      final_step stack f sp rs m (Breturn or)
-        E0 (Returnstate stack (regmap_optget or Vundef rs) m')
+      final_step stack f sp rs m bc (Breturn or)
+        E0 (Returnstate stack (regmap_optget or Vundef rs) m' bc')
   | exec_Bcall sig ros args res pc' fd:
       find_function ros rs = Some fd ->
       funsig fd = sig ->
-      final_step stack f sp rs m (Bcall sig ros args res pc')
-        E0 (Callstate (Stackframe res f sp pc' rs :: stack) fd rs##args m)
-  | exec_Btailcall sig ros args stk m' fd:
+      final_step stack f sp rs m bc (Bcall sig ros args res pc')
+        E0 (Callstate (Stackframe res f sp pc' rs :: stack) fd rs##args m bc)
+  | exec_Btailcall sig ros args stk m' bc' fd:
       find_function ros rs = Some fd ->
       funsig fd = sig ->
       sp = (Vptr stk Ptrofs.zero) ->
       Mem.free m stk 0 f.(fn_stacksize) = Some m' ->
-      final_step stack f sp rs m (Btailcall sig ros args)
-        E0 (Callstate stack fd rs##args m')
-  | exec_Bbuiltin ef args res pc' vargs t vres m':
+      final_step stack f sp rs m bc (Btailcall sig ros args)
+        E0 (Callstate stack fd rs##args m' bc')
+  | exec_Bbuiltin ef args res pc' vargs t vres m' bc':
       eval_builtin_args ge (fun r => rs#r) sp m args vargs ->
       external_call ef ge vargs m t vres m' ->
-      final_step stack f sp rs m (Bbuiltin ef args res pc')
-         t (State stack f sp pc' (regmap_setres res vres rs) m')
+      final_step stack f sp rs m bc (Bbuiltin ef args res pc')
+         t (State stack f sp pc' (regmap_setres res vres rs) m' bc')
   | exec_Bjumptable arg tbl n pc':
       rs#arg = Vint n ->
       list_nth_z tbl (Int.unsigned n) = Some pc' ->
-      final_step stack f sp rs m (Bjumptable arg tbl)
-        E0 (State stack f sp pc' rs m)
+      final_step stack f sp rs m bc (Bjumptable arg tbl)
+        E0 (State stack f sp pc' rs m bc)
 .
 
 (** big-step execution of one iblock *)
-Definition iblock_step stack f sp rs m ib t s: Prop :=
-  exists rs' m' fin, iblock_istep sp rs m ib rs' m' (Some fin) /\ final_step stack f sp rs' m' fin t s.
+Definition iblock_step stack f sp rs m bc ib t s: Prop :=
+  exists rs' m' fin,
+    iblock_istep sp (ASSERT strict IN Some bc) rs m ib rs' m' (Some fin) /\
+    final_step stack f sp rs' m' bc fin t s.
 
 (** The transitions are presented as an inductive predicate
   [step ge st1 t st2], where [ge] is the global environment,
@@ -359,26 +463,26 @@ Definition iblock_step stack f sp rs m ib t s: Prop :=
   of system calls performed during this transition. *)
 
 Inductive step: state -> trace -> state -> Prop :=
-  | exec_iblock stack ib f sp pc rs m t s
+  | exec_iblock stack ib f sp pc rs m bc t s
       (PC: (fn_code f)!pc = Some ib)
-      (STEP: iblock_step stack f sp rs m ib.(entry) t s)
-      :step (State stack f sp pc rs m) t s
-  | exec_function_internal stack f args m m' stk
+      (STEP: iblock_step stack f sp rs m bc ib.(entry) t s)
+      :step (State stack f sp pc rs m bc) t s
+  | exec_function_internal stack f args m bc m' bc' stk
       (ALLOC: Mem.alloc m 0 f.(fn_stacksize) = (m', stk))
-      :step (Callstate stack (Internal f) args m)
+      :step (Callstate stack (Internal f) args m bc)
          E0 (State stack
                   f
                   (Vptr stk Ptrofs.zero)
                   f.(fn_entrypoint)
                   (init_regs args f.(fn_params))
-                  m')
-  | exec_function_external stack ef args res t m m'
+                  m' bc')
+  | exec_function_external stack ef args res t m bc m' bc'
       (EXTCALL: external_call ef ge args m t res m')
-      :step (Callstate stack (External ef) args m)
-          t (Returnstate stack res m')
-  | exec_return stack res f sp pc rs vres m
-      :step (Returnstate (Stackframe res f sp pc rs :: stack) vres m)
-         E0 (State stack f sp pc (rs#res <- vres) m)
+      :step (Callstate stack (External ef) args m bc)
+          t (Returnstate stack res m' bc')
+  | exec_return stack res f sp pc rs vres m bc
+      :step (Returnstate (Stackframe res f sp pc rs :: stack) vres m bc)
+         E0 (State stack f sp pc (rs#res <- vres) m bc)
 .
 
 End RELSEM.
@@ -389,22 +493,22 @@ End RELSEM.
   without arguments and with an empty call stack. *)
 
 Inductive initial_state (p: program): state -> Prop :=
-  | initial_state_intro: forall b f m0,
+  | initial_state_intro: forall b f m0 bc0,
       let ge := Genv.globalenv p in
       Genv.init_mem p = Some m0 ->
       Genv.find_symbol ge p.(prog_main) = Some b ->
       Genv.find_funct_ptr ge b = Some f ->
       funsig f = signature_main ->
-      initial_state p (Callstate nil f nil m0).
+      initial_state p (Callstate nil f nil m0 bc0).
 
 (** A final state is a [Returnstate] with an empty call stack. *)
 
 Inductive final_state: state -> int -> Prop :=
-  | final_state_intro: forall r m,
-      final_state (Returnstate nil (Vint r) m) r.
+  | final_state_intro: forall r m bc,
+      final_state (Returnstate nil (Vint r) m bc) r.
 
-Definition sem (p: program) :=
-  Semantics step (initial_state p) final_state (Genv.globalenv p).
+Definition sem (strict : bool) (p: program) :=
+  Semantics (step strict) (initial_state p) final_state (Genv.globalenv p).
 
 (** * Auxiliary general purpose functions on BTL *)
 

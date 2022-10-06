@@ -6,7 +6,9 @@ Require Import Coqlib Maps Floats.
 Require Import Classes.RelationClasses.
 Require Import AST Integers Values Events Memory Globalenvs Smallstep.
 Require Import Op Registers.
-Require Import OptionMonad BTL_SEtheory.
+Require Import OptionMonad BTL BTL_SEtheory.
+Require Import ValueDomain.
+Import ListNotations.
 Import SvalNotations.
 
 Local Open Scope option_monad_scope.
@@ -17,6 +19,49 @@ Local Hint Constructors sis_ok: core.
 
 (* enumeration to control the set of rewriting rules used *)
 Inductive rrules_set: Type := RRexpansions | RRstrength | RRschedule | RRnone.
+
+
+(** * clauses to represent an ok predicate *)
+
+Inductive ok_clause : Type :=
+  | ROK_Eval (sv : sval)
+      (* [sv] evaluates without error *)
+  | ROK_Addr (addr : addressing) (sargs : list_sval) (aaddr : aval)
+      (* The evaluation of [addr] on [args] matches [aaddr] *)
+.
+
+Definition ok_pred (ctx : iblock_common_context) (c : ok_clause) : Prop :=
+  match c with
+  | ROK_Eval sv =>
+      alive (eval_sval ctx sv)
+  | ROK_Addr addr sargs aaddr =>
+      forall args a,
+      eval_list_sval ctx sargs = Some args ->
+      eval_addressing (cge ctx) (csp ctx) addr args = Some a ->
+      vmatch_opt (ctx_bc ctx) a aaddr
+  end.
+
+Lemma rok_pred_dec ctx c:
+  {ok_pred ctx c}+{~ok_pred ctx c}.
+Proof.
+  case c as [|]; simpl.
+  - case eval_sval as [|]; [left|right]; congruence.
+  - case eval_list_sval as [args|].
+    case (eval_addressing (cge ctx) (csp ctx) addr args) as [a|] eqn:EVAL.
+    case (vmatch_opt_dec (ctx_bc ctx) a aaddr) as [|NM].
+      2:right; eauto. all:left; congruence.
+Qed.
+
+Lemma rok_pred_preserved ctx c:
+  ok_pred (bcctx1 ctx) c <-> ok_pred (bcctx2 ctx) c.
+Proof.
+  case c as [|]; simpl.
+  - rewrite eval_sval_preserved. reflexivity.
+  - setoid_rewrite list_sval_eval_preserved.
+    setoid_rewrite eval_addressing_preserved at 1. 2:apply ctx.
+    reflexivity.
+Qed.
+
 
 (** * refined (symbolic) internal state and abstract operators over states *)
 
@@ -35,10 +80,9 @@ Record ristate :=
     (** When [si_mode] is set, the [hrs_rsv_set] will imediatly fail
         instead of adding new values to [ok_rsval]. *)
     si_mode: bool;
-    (** [ok_rsval] is a list of expresions that evaluate without error
-        when [ris_ok] holds. *)
-    ok_rsval: list sval;
-    ris_sreg: PTree.t sval
+    (** [ok_clauses] is a list of clauses that are satisfied when [ris_ok] holds. *)
+    ok_clauses: list ok_clause;
+    ris_sreg: PTree.t sval;
   }.
 
 Definition ris_sreg_get (ris: ristate) r: option sval :=
@@ -53,40 +97,40 @@ Definition ris_sreg_set (ris: ristate) (sreg: PTree.t sval): ristate :=
   {| ris_smem := ris.(ris_smem);
      ris_input_init := ris.(ris_input_init);
      si_mode := ris.(si_mode);
-     ok_rsval := ris.(ok_rsval);
+     ok_clauses := ris.(ok_clauses);
      ris_sreg := sreg |}.
 
 Definition ris_input_false (ris: ristate): ristate :=
   {| ris_smem := ris.(ris_smem);
      ris_input_init := false;
      si_mode := ris.(si_mode);
-     ok_rsval := ris.(ok_rsval);
+     ok_clauses := ris.(ok_clauses);
      ris_sreg := ris.(ris_sreg) |}.
 
 Definition ris_si_mode_true (ris: ristate): ristate :=
   {| ris_smem := ris.(ris_smem);
      ris_input_init := ris.(ris_input_init);
      si_mode := true;
-     ok_rsval := ris.(ok_rsval);
+     ok_clauses := ris.(ok_clauses);
      ris_sreg := ris.(ris_sreg) |}.
 
-Definition ris_sreg_ok_set (ris: ristate) sreg rsvals: ristate :=
+Definition ris_sreg_ok_set (ris: ristate) sreg clauses: ristate :=
   {| ris_smem := ris.(ris_smem);
      ris_input_init := ris.(ris_input_init);
      si_mode := ris.(si_mode);
-     ok_rsval := rsvals;
+     ok_clauses := clauses;
      ris_sreg := sreg |}.
 
 Definition rset_smem rm (ris:ristate): ristate :=
   {| ris_smem := rm;
      ris_input_init := ris.(ris_input_init);
      si_mode := ris.(si_mode);
-     ok_rsval := ris.(ok_rsval);
+     ok_clauses := ris.(ok_clauses);
      ris_sreg := ris.(ris_sreg) |}.
 
 Record ris_ok ctx (ris: ristate) : Prop := {
   OK_RMEM: (eval_smem ctx (ris_smem ris)) <> None;
-  OK_RREG: forall sv, List.In sv (ok_rsval ris) -> eval_sval ctx sv <> None
+  OK_RREG: Forall (ok_pred ctx) (ok_clauses ris);
 }.
 Local Hint Resolve OK_RMEM OK_RREG: core.
 Local Hint Constructors ris_ok: core.
@@ -96,20 +140,17 @@ Lemma ris_ok_dec ctx ris:
 Proof.
   case (eval_smem ctx ris.(ris_smem)) eqn:MEM.
     2:right; intros []; congruence.
-  case (Forall_dec (fun sv => alive (eval_sval ctx sv))) with (l:=ris.(ok_rsval)) as [OK|KO].
-    { intros sv; case eval_sval as [|]; [left|right]; congruence. }
-  - left; constructor. congruence.
-    intros sv ?. eapply Forall_forall in OK; eauto.
-  - right; intros []. apply KO.
-    apply Forall_forall. exact OK_RREG0.
+  case (Forall_dec (ok_pred ctx) (rok_pred_dec ctx) ris.(ok_clauses)) as [OK|KO].
+  - left; constructor; congruence.
+  - right; intros []; auto.
 Qed.
 
 Lemma ris_ok_preserved ctx ris:
   ris_ok (bcctx1 ctx) ris <-> ris_ok (bcctx2 ctx) ris.
 Proof.
   split; intros H; inv H; econstructor; eauto;
-  try (rewrite smem_eval_preserved in *; auto);
-  try (intros; (rewrite eval_sval_preserved || rewrite <- eval_sval_preserved); auto).
+  solve [rewrite smem_eval_preserved in *; auto
+        |eapply Forall_impl; [|eassumption]; apply rok_pred_preserved].
 Qed.
 
 Lemma ris_ok_preserv_sim ctx ris:
@@ -126,11 +167,11 @@ Qed.
 
 Lemma ris_sreg_set_incl_ok ctx ris ris' sreg:
   ris_smem ris = ris_smem ris' ->
-  incl (ok_rsval ris') (ok_rsval ris) ->
+  incl (ok_clauses ris') (ok_clauses ris) ->
   ris_ok ctx (ris_sreg_set ris sreg) ->
   ris_ok ctx ris'.
 Proof.
-  intros MEM_EQ INCL ROK; inv ROK; constructor; [ rewrite <- MEM_EQ |]; auto.
+  intros MEM_EQ INCL ROK; inv ROK; constructor; [ rewrite <- MEM_EQ |]; eauto using incl_Forall.
 Qed.
 
 Lemma ris_sreg_set_access (ris: ristate) (sreg: PTree.t sval) r rsval:
@@ -221,7 +262,7 @@ Qed.
 Definition ris_empty := {| ris_smem := fSinit;
                            ris_input_init := true;
                            si_mode := false;
-                           ok_rsval := nil;
+                           ok_clauses := nil;
                            ris_sreg := PTree.empty _ |}.
 
 Record ris_refines_ok ctx (ris: ristate) (sis: sistate): Prop := {
@@ -314,7 +355,7 @@ Qed.
 Lemma ris_ok_empty ctx:
   ris_ok ctx ris_empty.
 Proof.
-  unfold ris_empty; constructor; simpl; congruence.
+  unfold ris_empty; constructor; simpl; auto; congruence.
 Qed.
 
 Lemma ris_refines_ok_empty ctx:
@@ -969,7 +1010,13 @@ Proof.
   erewrite lmap_sv_lsv_subst; auto.
 Qed.
 
-(* NB: return [false] if the rsv cannot fail *)
+Definition strict_precondition (rsv : root_op) (args : list_sval) : list ok_clause :=
+  match rsv with
+  | Rload _ _ addr aaddr => [ROK_Addr addr args aaddr]
+  | _ => []
+  end.
+
+(* NB: return [false] if the rsv cannot fail in non-strict mode or under [strict_precondition] *)
 Definition may_trap {A} (rsv: root_op) (args: list A): bool :=
   match rsv with 
   (* cf. lemma is_trapping_op_sound *)
@@ -994,28 +1041,34 @@ Proof.
   simpl. intros. inv H0. reflexivity.
 Qed.
 
-Lemma may_trap_correct0 ctx (rsv: root_op) (lir: list ireg) (sis : sistate):
-  forall lsv lv,
+Lemma may_trap_correct0 ctx (rsv: root_op) (lir: list ireg) (sm : smem):
+  forall lsv lv
+  (PRE: alive (ctx_bc ctx) -> Forall (ok_pred ctx) (strict_precondition rsv lsv)),
   may_trap rsv lir = false -> 
   eval_list_sval ctx lsv = Some lv ->
   length lv = length lir ->
-  eval_smem ctx (sis_smem sis) <> None ->
-  eval_sval ctx (root_apply rsv lsv (sis_smem sis)) <> None.
+  eval_smem ctx sm <> None ->
+  eval_sval ctx (root_apply rsv lsv sm) <> None.
 Proof.
   destruct rsv; simpl; try congruence; intros lsv lv.
-  - rewrite lazy_orb_negb_false. intros (TRAP1 & LEN) OK1 LEN1 OK2.
+  - rewrite lazy_orb_negb_false. intros _ (TRAP1 & LEN) OK1 LEN1 OK2.
     simpl; autodestruct; intros; injection OK1 as ->.
     eapply is_trapping_op_sound; eauto.
     rewrite LEN1.
     apply Nat.eqb_eq in LEN.
     eassumption.
-  - intros X LMAP OK1 OK2.
-    unfold root_sapply.
+  - intros PRE X LMAP OK1 OK2.
+    simpl. unfold root_sapply.
     repeat autodestruct; try congruence.
+    intros; exfalso; apply n.
+    rewrite Forall_cons_iff in PRE; simpl in PRE.
+    destruct ctx_bc. 2:constructor.
+    eapply PRE; eauto; congruence.
 Qed.
 
 Lemma may_trap_correct ctx (rsv: root_op) (lir: list ireg) (sis: sistate) si:
-  forall lsv sv,
+  forall lsv sv
+  (PRE: alive (ctx_bc ctx) -> Forall (ok_pred ctx) (strict_precondition rsv lsv)),
   may_trap rsv lir = false -> 
   lmap_sv (ir_subst_si sis si) lir = Some lsv ->
   eval_list_sval ctx lsv <> None ->
@@ -1024,7 +1077,7 @@ Lemma may_trap_correct ctx (rsv: root_op) (lir: list ireg) (sis: sistate) si:
   eval_sval ctx sv <> None.
 Proof.
   unfold root_sapply.
-  intros lsv sv MT LMAP OK1 OK2.
+  intros lsv sv PRE MT LMAP OK1 OK2.
   rewrite LMAP; injection 1 as <-.
   case eval_list_sval as [lv|] eqn:LV in OK1. 2:congruence.
   eapply may_trap_correct0; eauto.

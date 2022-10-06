@@ -117,13 +117,13 @@ Qed.
 
 Local Hint Constructors iblock_istep: core.
 Lemma normRTLrec_iblock_istep_correct tge sp ib rs0 m0 rs1 m1 ofin1:
-  forall (ISTEP: iblock_istep tge sp rs0 m0 ib rs1 m1 ofin1)
+  forall (ISTEP: iblock_istep tge sp None rs0 m0 ib rs1 m1 ofin1)
   k ofin2 rs2 m2
   (CONT: match ofin1 with
-         | None => iblock_istep tge sp rs1 m1 k rs2 m2 ofin2
+         | None => iblock_istep tge sp None rs1 m1 k rs2 m2 ofin2
          | Some fin1 => rs2=rs1 /\ m2=m1 /\ ofin2=Some fin1
          end),
-  iblock_istep tge sp rs0 m0 (normRTLrec ib k) rs2 m2 ofin2.
+  iblock_istep tge sp None rs0 m0 (normRTLrec ib k) rs2 m2 ofin2.
 Proof.
   induction 1; simpl; intuition subst; eauto.
   - (* Bnop *) autodestruct; eauto.
@@ -138,8 +138,8 @@ Proof.
 Qed.
 
 Lemma normRTL_iblock_istep_correct tge sp ib rs0 m0 rs1 m1 ofin:
-  iblock_istep tge sp rs0 m0 ib rs1 m1 ofin ->
-  iblock_istep tge sp rs0 m0 (normRTL ib) rs1 m1 ofin.
+  iblock_istep tge sp None rs0 m0 ib rs1 m1 ofin ->
+  iblock_istep tge sp None rs0 m0 (normRTL ib) rs1 m1 ofin.
 Proof.
   intros; eapply normRTLrec_iblock_istep_correct; eauto.
   destruct ofin; simpl; auto.
@@ -147,13 +147,13 @@ Qed.
 
 Lemma normRTLrec_iblock_istep_run_None tge sp ib:
   forall rs0 m0 k
-  (CONT: match iblock_istep_run tge sp ib rs0 m0 with
+  (CONT: match iblock_istep_run tge sp None ib rs0 m0 with
          | Some (out rs1 m1 ofin) =>
              ofin = None /\
-             iblock_istep_run tge sp k rs1 m1 = None
+             iblock_istep_run tge sp None k rs1 m1 = None
          | _ => True
      end),
-  iblock_istep_run tge sp (normRTLrec ib k) rs0 m0 = None.
+  iblock_istep_run tge sp None (normRTLrec ib k) rs0 m0 = None.
 Proof.
   induction ib; simpl; intros; subst; intuition (try discriminate).
   - (* Bnop *)
@@ -175,19 +175,19 @@ Proof.
 Qed.
 
 Lemma normRTL_preserves_iblock_istep_run_None tge sp ib:
-  forall rs m, iblock_istep_run tge sp ib rs m = None
-  -> iblock_istep_run tge sp (normRTL ib) rs m = None.
+  forall rs m, iblock_istep_run tge sp None ib rs m = None
+  -> iblock_istep_run tge sp None (normRTL ib) rs m = None.
 Proof.
   intros; eapply normRTLrec_iblock_istep_run_None; eauto.
   rewrite H; simpl; auto.
 Qed.
 
 Lemma normRTL_preserves_iblock_istep_run tge sp ib:
-  forall rs m, iblock_istep_run tge sp ib rs m =
-  iblock_istep_run tge sp (normRTL ib) rs m.
+  forall rs m, iblock_istep_run tge sp None ib rs m =
+  iblock_istep_run tge sp None (normRTL ib) rs m.
 Proof.
   intros.
-  destruct (iblock_istep_run tge sp ib rs m) eqn:ISTEP.
+  destruct (iblock_istep_run tge sp None ib rs m) eqn:ISTEP.
   - destruct o. symmetry.
     rewrite <- iblock_istep_run_equiv in *.
     apply normRTL_iblock_istep_correct; auto.
@@ -331,25 +331,25 @@ Inductive match_strong_state dupmap st st' f f' sp rs1 m1 rs0 m0 pcX pcB pcR0 pc
       (MIB: match_iblock dupmap (fn_code f') (RTL.fn_code f) indirect isfst pcR1 ib None)
       (IS_EXPD: is_normRTL ib)
       (RTL_RUN: star RTL.step ge (RTL.State st f sp pcR0 rs0 m0) E0 (RTL.State st f sp pcR1 rs1 m1))
-      (BTL_RUN: iblock_istep_run tge sp ib0.(entry) rs0 m0 = iblock_istep_run tge sp ib rs1 m1)
+      (BTL_RUN: iblock_istep_run tge sp None ib0.(entry) rs0 m0 = iblock_istep_run tge sp None ib rs1 m1)
       : match_strong_state dupmap st st' f f' sp rs1 m1 rs0 m0 pcX pcB pcR0 pcR1 ib ib0 isfst
   .
 
 Inductive match_states: (option iblock) -> RTL.state -> state -> Prop :=
   | match_states_intro
-      dupmap st st' f f' sp rs1 m1 rs0 m0 pcX pcB pcR0 pcR1 ib ib0 isfst
+      dupmap st st' f f' sp rs1 m1 rs0 m0 bc pcX pcB pcR0 pcR1 ib ib0 isfst
       (MSTRONG: match_strong_state dupmap st st' f f' sp rs1 m1 rs0 m0 pcX pcB pcR0 pcR1 ib ib0 isfst)
       (NGOTO: is_goto ib = false)
-      : match_states (Some ib) (RTL.State st f sp pcR1 rs1 m1) (State st' f' sp pcX rs0 m0)
+      : match_states (Some ib) (RTL.State st f sp pcR1 rs1 m1) (State st' f' sp pcX rs0 m0 bc)
   | match_states_call
-      st st' f f' args m
+      st st' f f' args m bc
       (STACKS: list_forall2 match_stackframes st st')
       (TRANSF: match_fundef f f')
-      : match_states None (RTL.Callstate st f args m) (Callstate st' f' args m)
+      : match_states None (RTL.Callstate st f args m) (Callstate st' f' args m bc)
   | match_states_return
-      st st' v m
+      st st' v m bc
       (STACKS: list_forall2 match_stackframes st st')
-      : match_states None (RTL.Returnstate st v m) (Returnstate st' v m)
+      : match_states None (RTL.Returnstate st v m) (Returnstate st' v m bc)
   .
 
 Lemma symbols_preserved s: Genv.find_symbol tge s = Genv.find_symbol ge s.
@@ -403,6 +403,7 @@ Proof.
   - constructor; eauto.
     constructor.
     apply transf_fundef_correct; auto.
+Unshelve. exact dummy_block_classification.
 Qed.
 
 Lemma transf_final_states ib s1 s2 r:
@@ -471,25 +472,25 @@ Local Hint Constructors match_strong_state RTL.step: core.
     synthetic node at [pcX] whose successor is [ib] at [pcB].
 *)
 
-Lemma match_states_entry_direct dupmap st f sp pcR ib rs m st' f' pcB indirect
+Lemma match_states_entry_direct dupmap st f sp pcR ib rs m bc st' f' pcB indirect
   (STACKS : list_forall2 match_stackframes st st')
   (TRANSF : match_function dupmap f f')
   (FN : (fn_code f') ! pcB = Some ib)
   (MI : match_iblock dupmap (fn_code f') (RTL.fn_code f) indirect true pcR (entry ib) None)
   (DUP: dupmap ! pcB = Some pcR)
-  :match_states (Some (normRTL (entry ib))) (RTL.State st f sp pcR rs m) (State st' f' sp pcB rs m).
+  :match_states (Some (normRTL (entry ib))) (RTL.State st f sp pcR rs m) (State st' f' sp pcB rs m bc).
 Proof.
   exploit is_normRTL_correct; eauto.
   econstructor; eauto.
 Qed.
 
-Lemma match_states_entry_indirect dupmap st f sp pcX pcB pcR ib rs m st' f' indirect
+Lemma match_states_entry_indirect dupmap st f sp pcX pcB pcR ib rs m bc st' f' indirect
   (STACKS : list_forall2 match_stackframes st st')
   (TRANSF : match_function dupmap f f')
   (FN : (fn_code f') ! pcB = Some ib)
   (MI : match_iblock dupmap (fn_code f') (RTL.fn_code f) indirect true pcR (entry ib) None)
   (MSN: match_synthetic_node dupmap (fn_code f') indirect pcX pcB pcR)
-  :match_states (Some (normRTL (entry ib))) (RTL.State st f sp pcR rs m) (State st' f' sp pcX rs m).
+  :match_states (Some (normRTL (entry ib))) (RTL.State st f sp pcR rs m) (State st' f' sp pcX rs m bc).
 Proof.
   inversion MSN; subst.
   - eapply match_states_entry_direct; eauto.
@@ -572,7 +573,7 @@ Hint Resolve match_synthetic_node_dupmap: core.
       code that may start with a synthetic node;
     - right (internal instruction): no step but a decrease in the measure. *)
 Lemma match_strong_state_simu
-  dupmap st st' f f' sp rs2 m2 rs1 m1 rs0 m0 pcX pcB pcR0 pcR1 pcR2 isfst ib1 ib2 ib0 n t s1'
+  dupmap st st' f f' sp rs2 m2 rs1 m1 rs0 m0 bc0 pcX pcB pcR0 pcR1 pcR2 isfst ib1 ib2 ib0 n t s1'
   (EQt: t=E0)
   (EQs1': s1'=(RTL.State st f sp pcR2 rs2 m2))
   (STEP : RTL.step ge (RTL.State st f sp pcR1 rs1 m1) t s1')
@@ -580,10 +581,10 @@ Lemma match_strong_state_simu
   (MSS2 : match_strong_state dupmap st st' f f' sp rs2 m2 rs0 m0 pcX pcB pcR0 pcR2 ib2 ib0 false)
   (MES  : measure ib2 < n)
   : exists (oib' : option iblock),
-      (exists s2', plus step tge (State st' f' sp pcX rs0 m0) E0 s2'
+      (exists s2', plus (step false) tge (State st' f' sp pcX rs0 m0 bc0) E0 s2'
           /\ match_states oib' s1' s2')
           \/ (omeasure oib' < n /\ t=E0
-          /\ match_states oib' s1' (State st' f' sp pcX rs0 m0)).
+          /\ match_states oib' s1' (State st' f' sp pcX rs0 m0 bc0)).
 Proof.
   subst.
   destruct (is_goto ib2) eqn:GT.
@@ -634,11 +635,11 @@ Qed.
 
 (** Executing the BTL step corresponding to a synthetic node. *)
 Lemma opt_simu_indirect
-  dupmap indirect st' f' sp rs0 m0 pcX pcB ibf (fin: final) inst iinfo0
+  dupmap indirect st' f' sp rs0 m0 bc0 pcX pcB ibf (fin: final) inst iinfo0
   (PC: (fn_code f') ! pcX = Some ibf)
   (BLK: entry ibf = Bgoto pcB iinfo0)
   (MFI: match_final_inst dupmap (fn_code f') indirect fin inst)
-  :step tge (State st' f' sp pcX rs0 m0) E0 (State st' f' sp pcB rs0 m0).
+  :step false tge (State st' f' sp pcX rs0 m0 bc0) E0 (State st' f' sp pcB rs0 m0 bc0).
 Proof.
   inv MFI; econstructor; eauto.
   all: rewrite BLK; repeat econstructor; eauto.
@@ -647,7 +648,7 @@ Hint Resolve opt_simu_indirect: core.
 
 (* Executing the BTL step corresponding to the RTL code. *)
 Lemma opt_simu_direct
-  dupmap indirect st st' f f' sp rs m rs0 m0 pcB pcR0 pcR1 ib0 s1' t (fin: final) inst iinfo
+  dupmap indirect st st' f f' sp rs m rs0 m0 bc0 pcB pcR0 pcR1 ib0 s1' t (fin: final) inst iinfo
   (TRANSF: match_function dupmap f f')
   (STACKS: list_forall2 match_stackframes st st')
   (STEP: RTL.step ge (RTL.State st f sp pcR1 rs m) t s1')
@@ -657,10 +658,10 @@ Lemma opt_simu_direct
   (ATpcB : (fn_code f') ! pcB = Some ib0)
   (RTL_RUN : star RTL.step ge (RTL.State st f sp pcR0 rs0 m0) E0
              (RTL.State st f sp pcR1 rs m))
-  (BTL_RUN : iblock_istep_run tge sp (entry ib0) rs0 m0 =
-             iblock_istep_run tge sp (fin iinfo) rs m)
+  (BTL_RUN : iblock_istep_run tge sp None (entry ib0) rs0 m0 =
+             iblock_istep_run tge sp None (fin iinfo) rs m)
   (PC: (RTL.fn_code f) ! pcR1 = Some inst)
-  :exists oib' s2', step tge (State st' f' sp pcB rs0 m0) t s2' /\ match_states oib' s1' s2'.
+  :exists oib' s2', step false tge (State st' f' sp pcB rs0 m0 bc0) t s2' /\ match_states oib' s1' s2'.
 Proof.
   inv MFI; inversion STEP; subst; try_simplify_someHyps; intros.
   - do 2 eexists; split.
@@ -713,17 +714,18 @@ Proof.
       econstructor; eauto; do 3 econstructor;
       split; eapply iblock_istep_run_equiv in BTL_RUN; eauto.
     all: econstructor; eauto.
+Unshelve. all:exact dummy_block_classification.
 Qed.
  
 (** [opt_simu_intro] combines the two lemmas above. *)
 Lemma opt_simu_intro
-  dupmap st st' f f' sp rs m rs0 m0 pcX pcB pcR0 pcR1 ib ib0 isfst s1' t
+  dupmap st st' f f' sp rs m rs0 m0 bc0 pcX pcB pcR0 pcR1 ib ib0 isfst s1' t
   (STEP: RTL.step ge (RTL.State st f sp pcR1 rs m) t s1')
   (MSTRONG: match_strong_state dupmap st st' f f' sp rs m rs0 m0 pcX pcB pcR0 pcR1 ib ib0 isfst)
   (NGOTO: is_goto ib = false)
   : exists (oib' : option iblock),
-     (exists s2', plus step tge (State st' f' sp pcX rs0 m0) t s2' /\ match_states oib' s1' s2')
-  \/ (omeasure oib' < omeasure (Some ib) /\ t=E0 /\ match_states oib' s1' (State st' f' sp pcX rs0 m0)).
+     (exists s2', plus (step false) tge (State st' f' sp pcX rs0 m0 bc0) t s2' /\ match_states oib' s1' s2')
+  \/ (omeasure oib' < omeasure (Some ib) /\ t=E0 /\ match_states oib' s1' (State st' f' sp pcX rs0 m0 bc0)).
 Proof.
   inv MSTRONG; subst. inv MIB.
   - (* mib_BF *)
@@ -799,7 +801,7 @@ Theorem opt_simu s1 t s1' oib s2:
  RTL.step ge s1 t s1' ->
  match_states oib s1 s2 ->
  exists (oib' : option iblock),
-     (exists s2', plus step tge s2 t s2' /\ match_states oib' s1' s2')
+     (exists s2', plus (step false) tge s2 t s2' /\ match_states oib' s1' s2')
   \/ (omeasure oib' < omeasure oib /\ t=E0 /\ match_states oib' s1' s2) 
  .
 Proof.
@@ -845,14 +847,15 @@ Proof.
       econstructor; eauto. rewrite H1.
       repeat econstructor; eauto. eauto.
     + eapply match_states_entry_indirect; eauto.
+Unshelve. all:exact dummy_block_classification.
 Qed.
 
 Local Hint Resolve plus_one star_refl: core.
 
 Theorem transf_program_correct:
-  forward_simulation (RTL.semantics prog) (BTL.sem tprog).
+  forward_simulation (RTL.semantics prog) (BTL.sem false tprog).
 Proof.
-  eapply (Forward_simulation (L1:=RTL.semantics prog) (L2:=BTL.sem tprog) (ltof _ omeasure) match_states).
+  eapply (Forward_simulation (L1:=RTL.semantics prog) (L2:=BTL.sem false tprog) (ltof _ omeasure) match_states).
   constructor 1; simpl.
   - apply well_founded_ltof.
   - eapply transf_initial_states.

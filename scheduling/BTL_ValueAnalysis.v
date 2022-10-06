@@ -517,7 +517,7 @@ Qed.
 Lemma iblock_istep_romatch :
   forall ib rm e m e' m' ofi
     (ROMATCH : romatch bc m rm)
-    (STEP : iblock_istep ge (Vptr sp Ptrofs.zero) e m ib e' m' ofi),
+    (STEP : iblock_istep ge (Vptr sp Ptrofs.zero) None e m ib e' m' ofi),
     romatch bc m' rm.
 Proof.
   induction ib; cbn; intros; inv STEP; eauto with va.
@@ -529,7 +529,7 @@ Lemma transfer_iblock_correct :
     (EMATCH : ematch bc e ae)
     (MMATCH : mmatch bc m am)
     (ROMATCH : romatch bc m rm)
-    (STEP : iblock_istep ge  (Vptr sp Ptrofs.zero) e m ib e' m' ofi),
+    (STEP : iblock_istep ge  (Vptr sp Ptrofs.zero) None e m ib e' m' ofi),
     match_outcomes bc e' m' ofi (transfer_iblock rm ib ae am).
 Proof.
   induction ib; cbn; intros; inv STEP.
@@ -607,12 +607,12 @@ Proof.
 Qed.
 
 Definition transfer_final_nobuiltin_correct:
-  forall fi stack f rm ae am e m tr pc' e' m'
+  forall fi stack f rm ae am e m _bc0 _bc1 tr pc' e' m'
     (EMATCH : ematch bc e ae)
     (MMATCH : mmatch bc m am)
     (ROMATCH : romatch bc m rm)
-    (STEP : final_step ge stack f (Vptr sp Ptrofs.zero) e m fi tr
-                       (State stack f (Vptr sp Ptrofs.zero) pc' e' m'))
+    (STEP : final_step ge stack f (Vptr sp Ptrofs.zero) e m _bc0 fi tr
+                       (State stack f (Vptr sp Ptrofs.zero) pc' e' m' _bc1))
     (NOBUILTIN: match fi with
              | Bbuiltin _ _ _ _ => False
              | _ => True
@@ -720,7 +720,7 @@ Inductive sound_stack: block_classification -> list stackframe -> mem -> block -
 
 Inductive sound_state_base: state -> Prop :=
   | sound_regular_state:
-      forall s f sp pc e m ae am bc
+      forall s f sp pc e m _bc ae am bc
         (STK: sound_stack bc s m sp)
         (AN: (analyze rm f)!!pc = VA.State ae am)
         (EM: ematch bc e ae)
@@ -728,25 +728,25 @@ Inductive sound_state_base: state -> Prop :=
         (MM: mmatch bc m am)
         (GE: genv_match bc ge)
         (SP: bc sp = BCstack),
-      sound_state_base (State s f (Vptr sp Ptrofs.zero) pc e m)
+      sound_state_base (State s f (Vptr sp Ptrofs.zero) pc e m _bc)
   | sound_call_state:
-      forall s fd args m bc
+      forall s fd args m _bc bc
         (STK: sound_stack bc s m (Mem.nextblock m))
         (ARGS: forall v, In v args -> vmatch bc v Vtop)
         (RO: romatch bc m rm)
         (MM: mmatch bc m mtop)
         (GE: genv_match bc ge)
         (NOSTK: ValueAnalysis.bc_nostack bc),
-      sound_state_base (Callstate s fd args m)
+      sound_state_base (Callstate s fd args m _bc)
   | sound_return_state:
-      forall s v m bc
+      forall s v m _bc bc
         (STK: sound_stack bc s m (Mem.nextblock m))
         (RES: vmatch bc v Vtop)
         (RO: romatch bc m rm)
         (MM: mmatch bc m mtop)
         (GE: genv_match bc ge)
         (NOSTK: ValueAnalysis.bc_nostack bc),
-      sound_state_base (Returnstate s v m).
+      sound_state_base (Returnstate s v m _bc).
 (** Properties of the [sound_stack] invariant on call stacks. *)
 
 Lemma sound_stack_ext:
@@ -877,7 +877,7 @@ Lemma sound_stack_istep:
          (MM : mmatch bc m am)
          (RM: romatch bc m rm)
          (SOUND : sound_stack bc stack m sp)
-         (ISTEP : iblock_istep ge (Vptr sp Ptrofs.zero) rs m 
+         (ISTEP : iblock_istep ge (Vptr sp Ptrofs.zero) None rs m 
                                ib rs' m' fin)
          (BC : bc sp = BCstack),
     sound_stack bc stack m' sp.
@@ -899,7 +899,7 @@ Proof.
 Qed.
 
 Lemma sound_succ_state:
-  forall bc pc ae am ibi ae' am'  s f sp pc' e' m'
+  forall bc pc ae am ibi ae' am'  s f sp pc' e' m' _bc
   (ANALYZE : (analyze rm f)!!pc = VA.State ae am)
   (AT : f.(fn_code)!pc = Some ibi)
   (IN : In (pc', VA.State ae' am') (flat_transfer_block rm ibi ae am))
@@ -909,7 +909,7 @@ Lemma sound_succ_state:
   (GENV : genv_match bc ge)
   (BC : bc sp = BCstack)
   (SOUND : sound_stack bc s m' sp),
-  sound_state_base (State s f (Vptr sp Ptrofs.zero) pc' e' m').
+  sound_state_base (State s f (Vptr sp Ptrofs.zero) pc' e' m' _bc).
 Proof.
   intros. exploit analyze_succ; eauto. intros (ae'' & am'' & AN & EM & MM).
   econstructor; eauto.
@@ -934,10 +934,10 @@ Qed.
        
 
 Theorem sound_step_base:
-  forall st t st', BTL.step ge st t st' -> sound_state_base st -> sound_state_base st'.
+  forall st t st', BTL.step false ge st t st' -> sound_state_base st -> sound_state_base st'.
 Proof.
-  induction 1; intro SOUND; inv SOUND.
-  -  rename s into st'.
+  induction 1; rename bc into _bc; try rename bc' into _bc'; intro SOUND; inv SOUND.
+  - rename s into st'.
     rename t into trace.
     destruct STEP as (rs' & m' & fin & ISTEP & FINAL).
     pose proof (transfer_iblock_correct bc ge GE sp0 SP (entry ib) rm ae am rs m rs' m' (Some fin) EM MM RO ISTEP) as MATCH_ISTEP.
@@ -945,13 +945,13 @@ Proof.
     destruct MATCH_ISTEP as (ae' & am' & IN' & EM' & MM').
     unfold In_tree in IN'.
     pose proof (iblock_istep_romatch bc ge sp0 (entry ib) rm rs m rs' m' (Some fin) RO ISTEP) as RO'.
-    inversion FINAL.
+    inversion FINAL; try rename bc' into _bc'.
     all: try assert (match fin with
               | Bbuiltin _ _ _ _ => False
                      | _ => True
                      end) as NOBUILTIN by (subst fin; trivial).
     + (* goto *)
-      subst st'; destruct (transfer_final_nobuiltin_correct bc ge sp0 fin stack f rm ae' am' rs' m' trace _ rs' m' EM' MM' RO' FINAL NOBUILTIN) as (ae'' & am'' & IN'' & EM'' & AM'').
+      subst st'; destruct (transfer_final_nobuiltin_correct bc ge sp0 fin stack f rm ae' am' rs' m' _ _ trace _ rs' m' EM' MM' RO' FINAL NOBUILTIN) as (ae'' & am'' & IN'' & EM'' & AM'').
       apply propagate_to_final with (ib := ib) (ae := ae) (am := am) in IN''.
       2: assumption.
       eapply sound_succ_state; eauto.
@@ -1497,7 +1497,7 @@ Proof.
           apply ValueAnalysis.set_builtin_res_sound; auto.
           
     + (* jumptable *)
-      subst st'; destruct (transfer_final_nobuiltin_correct bc ge sp0 fin stack f rm ae' am' rs' m' trace _ rs' m' EM' MM' RO' FINAL NOBUILTIN) as (ae'' & am'' & IN'' & EM'' & AM'').
+      subst st'; destruct (transfer_final_nobuiltin_correct bc ge sp0 fin stack f rm ae' am' rs' m' _ _ trace _ rs' m' EM' MM' RO' FINAL NOBUILTIN) as (ae'' & am'' & IN'' & EM'' & AM'').
       apply propagate_to_final with (ib := ib) (ae := ae) (am := am) in IN''.
       2: assumption.
       eapply sound_succ_state; eauto.
@@ -1607,7 +1607,7 @@ Inductive sound_state: state -> Prop :=
       sound_state st.
 
 Theorem sound_step:
-  forall st t st', step ge st t st' -> sound_state st -> sound_state st'.
+  forall st t st', step false ge st t st' -> sound_state st -> sound_state st'.
 Proof.
   intros. inv H0. constructor; intros. eapply sound_step_base; eauto.
 Qed.
