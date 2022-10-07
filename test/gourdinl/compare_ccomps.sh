@@ -26,8 +26,8 @@ for file in $dir/*.c; do
   if cmp -s $dir/$tmp1 $dir/$tmp2; then
     echo "for $file => OK"
   else
-    echo "for $file => KO!"
     diff -y $dir/$tmp1 $dir/$tmp2
+    echo "for $file => KO!"
     #exit 1
   fi
 done
