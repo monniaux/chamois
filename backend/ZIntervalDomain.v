@@ -3463,7 +3463,7 @@ Proof.
     split; constructor; assumption.
   - assert (Int64_Modulus_Interval.zmatch (Int64.unsigned i) Int64_Modulus_Interval.full_range) as H0.
     { apply Int64_Modulus_Interval.zmatch_full_range.
-      apply Int64.unsigned_range.}
+      apply Int64.unsigned_range. }
     destruct (zmatch_signed_int64_filter_less _ _ _ _ H0 H H1)
       as (i0' & i1' & RE & MATCH0' & MATCH1').
     rewrite RE.
