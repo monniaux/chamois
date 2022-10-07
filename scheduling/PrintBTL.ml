@@ -172,31 +172,44 @@ let rec lsval_length = function
 
 let fake_args lsv = List.init (lsval_length lsv) (fun _ -> i2p 1)
 
+let print_sval_hashcode_opt = ref true
+
+let print_sval_hc pp hc =
+    if !print_sval_hashcode_opt
+    then fprintf pp "#%d" hc
+    else ()
+
 let rec print_sval pp = function
-  | Sinput (r, _) -> fprintf pp "Sinput (%d)" (P.to_int r)
-  | Sop (op, lsv, _) ->
-      fprintf pp "Sop (%a, %a)" (print_operation reg)
-        (op, fake_args lsv)
+  | Sinput (r, hc) ->
+      fprintf pp "Sinput%a (%d)"
+        print_sval_hc hc (P.to_int r)
+  | Sop (op, lsv, hc) ->
+      fprintf pp "Sop%a (%a, %a)"
+        print_sval_hc hc
+        (print_operation reg) (op, fake_args lsv)
         print_lsval lsv
   | Sfoldr (op, lsv, sv0, _) ->
       let fargs = [i2p 1; i2p 1] in
       fprintf pp "Sfoldr (%a, %a, %a)" (print_operation reg)
         (op, fargs) print_lsval lsv print_sval sv0
-  | Sload (sm, trap, chk, addr, lsv, _) ->
-      fprintf pp "Sload (%a, %a, %s, %a, %a)" print_smem sm print_trapping_mode
-        trap (name_of_chunk chk) (print_addressing reg)
-        (addr, fake_args lsv)
+  | Sload (sm, trap, chk, addr, lsv, hc) ->
+      fprintf pp "Sload%a (%a, %a, %s, %a, %a)"
+        print_sval_hc hc
+        print_smem sm
+        print_trapping_mode trap
+        (name_of_chunk chk)
+        (print_addressing reg) (addr, fake_args lsv)
         print_lsval lsv
 
 and print_lsval pp = function
-  | Snil _ -> fprintf pp ""
-  | Scons (sv, lsv, _) ->
-      fprintf pp "Scons (%a, %a)" print_sval sv print_lsval lsv
+  | Snil hc -> fprintf pp "%a" print_sval_hc hc
+  | Scons (sv, lsv, hc) ->
+      fprintf pp "Scons%a (%a, %a)" print_sval_hc hc print_sval sv print_lsval lsv
 
 and print_smem pp = function
-  | Sinit _ -> fprintf pp "Sinit"
-  | Sstore (sm, chk, addr, lsv, src, _) ->
-      fprintf pp "Sstore (%a, %s, %a, %a, %a)" print_smem sm (name_of_chunk chk)
+  | Sinit hc -> fprintf pp "Sinit%a" print_sval_hc hc
+  | Sstore (sm, chk, addr, lsv, src, hc) ->
+      fprintf pp "Sstore%a (%a, %s, %a, %a, %a)" print_sval_hc hc print_smem sm (name_of_chunk chk)
         (print_addressing reg)
         (addr, fake_args lsv)
         print_lsval lsv print_sval src
