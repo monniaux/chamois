@@ -286,7 +286,7 @@ Global Opaque hrexec_final_sfv.
 
 (** ** Symbolic execution of the whole block *)
 
-Fixpoint hrexec_rec ib hrs (k: ristate -> ?? rstate): ?? rstate := 
+Fixpoint hrexec_rec (m : se_mode) ib hrs (k: ristate -> ?? rstate): ?? rstate := 
   match ib with
   | BF fin _ =>
       DO sfv <~ hrexec_final_sfv fin hrs;;
@@ -294,31 +294,31 @@ Fixpoint hrexec_rec ib hrs (k: ristate -> ?? rstate): ?? rstate :=
   (* basic instructions *)
   | Bnop _ => k hrs
   | Bop op args dst _ =>
-      DO next <~ @hrs_rsv_set_input HCF RRULES dst args (Rop op) hrs;;
+      DO next <~ @hrs_rsv_set_input HCF RRULES m dst args (Rop op) hrs;;
       k next
   | Bload trap chunk addr args aaddr dst _ =>
-      DO next <~ @hrs_rsv_set_input HCF RRULES dst args (Rload trap chunk addr aaddr) hrs;;
+      DO next <~ @hrs_rsv_set_input HCF RRULES m dst args (Rload trap chunk addr aaddr) hrs;;
       k next
   | Bstore chunk addr args aaddr src _ =>
       DO next <~ hrexec_store chunk addr args aaddr src hrs;;
       k next
  (* composed instructions *)
   | Bseq ib1 ib2 =>
-      hrexec_rec ib1 hrs (fun hrs2 => hrexec_rec ib2 hrs2 k)
+      hrexec_rec m ib1 hrs (fun hrs2 => hrexec_rec m ib2 hrs2 k)
   | Bcond cond args ifso ifnot _ =>
       DO res <~ cbranch_expanse hrs cond args;;
       let (cond, vargs) := res in
-      DO ifso <~ hrexec_rec ifso hrs k;;
-      DO ifnot <~ hrexec_rec ifnot hrs k;;
+      DO ifso  <~ hrexec_rec m ifso hrs k;;
+      DO ifnot <~ hrexec_rec m ifnot hrs k;;
       RET (Scond cond vargs ifso ifnot)
   end
   .
 
-Definition hrexec ib hrinit :=
-  hrexec_rec ib hrinit (fun _ => RET Sabort).
+Definition hrexec m ib hrinit :=
+  hrexec_rec m ib hrinit (fun _ => RET Sabort).
 
 
-Lemma hrexec_rec_okpreserv ctx ib: 
+Lemma hrexec_rec_okpreserv m ctx ib:
   forall k
   (CONT: forall hrs lhrs rfv,
     WHEN k hrs ~> rst THEN
@@ -326,7 +326,7 @@ Lemma hrexec_rec_okpreserv ctx ib:
     ris_ok ctx lhrs ->
     ris_ok ctx hrs)
   hrs lhrs rfv,
-  WHEN hrexec_rec ib hrs k ~> rst THEN forall
+  WHEN hrexec_rec m ib hrs k ~> rst THEN forall
   (ROUT: get_soutcome ctx rst = Some (sout lhrs rfv))
   (ROK: ris_ok ctx lhrs),
   ris_ok ctx hrs.
@@ -342,7 +342,8 @@ Proof.
     wlp_simplify; revert ROUT; simplify_option.
 Qed.
 
-Lemma hrexec_rec_spec ctx ib hrs sis:
+Lemma hrexec_rec_spec m ctx ib hrs sis
+  (CTXM: ctx_se_mode m ctx):
   forall rk k
   (STRICT_R: forall hrs out,
     WHEN rk hrs ~> rst THEN
@@ -358,7 +359,7 @@ Lemma hrexec_rec_spec ctx ib hrs sis:
     WHEN rk hrs ~> rst THEN
     rst_refines ctx rst (k sis))
   (RR: ris_refines ctx hrs sis),
-  WHEN hrexec_rec ib hrs rk ~> rst THEN
+  WHEN hrexec_rec m ib hrs rk ~> rst THEN
   rst_refines ctx rst (sexec_rec ib sis k).
 Proof.
   pattern ib, hrs, sis; match goal with |- ?G ib hrs sis => set (Goal := G) end; revert ib hrs sis.
@@ -375,7 +376,7 @@ Proof.
       + intros [?] OUT OK; apply RKO; apply RR.
         apply sexec_rec_okpreserv in OUT; eauto.
   }
-    
+
   induction ib;
       intros hrs sis; apply INTRO; clear INTRO;
       intros RR rk k ? ? ? _;
@@ -413,9 +414,10 @@ Proof.
 Qed.
 Global Opaque hrexec_rec.
 
-Theorem hrexec_spec ctx ib hrs sis
+Theorem hrexec_spec m ctx ib hrs sis
+  (CTXM: ctx_se_mode m ctx)
   (RR: ris_refines ctx hrs sis):
-  WHEN hrexec ib hrs ~> rst THEN
+  WHEN hrexec m ib hrs ~> rst THEN
   rst_refines ctx rst (sexec ib sis).
 Proof.
   apply hrexec_rec_spec;
@@ -424,8 +426,9 @@ Proof.
 Qed.
 Global Opaque hrexec.
 
-Lemma hrexec_correct1 ctx ib sis sfv sinit hrinit:
-  WHEN hrexec ib hrinit ~> rst THEN forall
+Lemma hrexec_correct1 m ctx ib sis sfv sinit hrinit
+  (CTXM: ctx_se_mode m ctx):
+  WHEN hrexec m ib hrinit ~> rst THEN forall
   (SOUT: get_soutcome ctx (sexec ib sinit) = Some (sout sis sfv))
   (SOK: sis_ok ctx sis)
   (RR: ris_refines ctx hrinit sinit),
@@ -434,8 +437,9 @@ Proof.
   intros rst H; intros; eapply hrexec_spec in H; eauto.
 Qed.
 
-Lemma hrexec_correct2 ctx ib hrs rfv sinit hrinit:
-  WHEN hrexec ib hrinit ~> rst THEN forall
+Lemma hrexec_correct2 m ctx ib hrs rfv sinit hrinit
+  (CTXM: ctx_se_mode m ctx):
+  WHEN hrexec m ib hrinit ~> rst THEN forall
   (ROUT: get_soutcome ctx rst = Some (sout hrs rfv))
   (ROK: ris_ok ctx hrs)
   (RR: ris_refines ctx hrinit sinit),

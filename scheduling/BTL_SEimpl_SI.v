@@ -222,6 +222,9 @@ Section SymbolicInvariants.
   Context `{HC : HashConsingHyps HCF}.
   Context `{RRULES: rrules_set}.
 
+Section TrSingle.
+  Variable (m : se_mode).
+
 Definition hrs_sv_set r sv (hrs: ristate): ?? ristate :=
   RET (ris_sreg_set hrs (red_PTree_set r sv hrs)).
 
@@ -230,10 +233,11 @@ Definition hrs_ival_set (hrs hrs_old: ristate) (r: reg) (iv: ival): ?? ristate :
   | Ireg ir =>
       DO sv <~ @hrs_ir_get HCF hrs hrs_old ir;;
       hrs_sv_set r sv hrs
-  | Iop rop args => @hrs_rsv_set HCF RRULES r args rop hrs hrs_old
+  | Iop rop args => @hrs_rsv_set HCF RRULES m r args rop hrs hrs_old
   end.
 
 Lemma hrs_ival_set_spec ctx sis0 sis1 hrs hrs_old r iv
+  (CTXM: ctx_se_mode m ctx)
   (RR0: ris_refines_ok ctx hrs_old sis0)
   (RR1: ris_refines_ok ctx hrs     sis1):
   WHEN hrs_ival_set hrs hrs_old r iv ~> hrs' THEN
@@ -247,7 +251,7 @@ Proof.
     eapply hrs_ir_get_spec in GET as [?[GET]]; eauto; rewrite GET.
     eexists; split. reflexivity.
     apply ris_set_reg_refines; auto.
-    intuition exfalso.
+    intuition; intro.
     eapply sis_get_ireg_nofail in GET; eauto using SOK.
   - intros hrs' H.
     eapply hrs_rsv_set_spec in H as [sis2 [EQ REF]]; eauto.
@@ -289,6 +293,7 @@ Proof.
 Qed.
 
 Lemma exec_seq_imp_spec ctx sis0 sis1 hrs hrs_old l
+  (CTXM: ctx_se_mode m ctx)
   (RR0: ris_refines_ok ctx hrs_old sis0)
   (RR1: ris_refines_ok ctx hrs     sis1):
   WHEN exec_seq_imp hrs hrs_old l ~> hrs' THEN
@@ -312,7 +317,7 @@ Qed.
 Global Opaque exec_seq_imp.
 
 (** ** Building a tree from the compact invariants representation, only on live variables *)
-  
+
 Fixpoint build_alive_imp (loutputs: list reg) (hrs: ristate): ?? (PTree.t sval) :=
   match loutputs with
   | nil => RET (PTree.empty sval)
@@ -355,7 +360,11 @@ Proof.
   constructor; simpl; try assumption; setoid_rewrite <- ris_ok_set_sreg; auto.
 Qed.
 
-Lemma tr_hrs_single_spec ctx hrs sis csi
+Section TrSingleSpec.
+  Variable (ctx : iblock_common_context).
+  Hypothesis (CTXM : ctx_se_mode m ctx).
+
+Lemma tr_hrs_single_spec hrs sis csi
   (RR: ris_refines_ok ctx hrs sis)
   (T : is_total_sistate sis):
   WHEN tr_hrs_single hrs csi ~> hrs' THEN
@@ -386,7 +395,7 @@ Qed.
 Global Opaque tr_hrs_single.
 
 (* The implementation of [tr_sis] with [input_init=true] can be deduced from the above properties. *)
-Lemma tr_hrs_single_spec_input ctx hrs sis csi
+Lemma tr_hrs_single_spec_input hrs sis csi
   (RR: ris_refines_ok ctx hrs sis)
   (INPUT: hrs.(ris_input_init) = true):
   WHEN tr_hrs_single hrs csi ~> hrs' THEN
@@ -413,7 +422,7 @@ Proof.
 Qed.
 
 (* When [si_mode] is set, we obtain a [ris_refines_ok] refinement. *)
-Theorem tr_hrs_single_correct ctx hrs sis csi
+Theorem tr_hrs_single_correct hrs sis csi
   (RINIT: ris_input_init hrs = true)
   (SIM:   si_mode hrs = true)
   (RR:    ris_refines_ok ctx hrs sis):
@@ -431,7 +440,7 @@ Qed.
 
 (* Compositions of [tr_hrs_single] used to implements [sis_history], [sis_target] and [sis_source] *)
 
-Lemma sis_history_refines ctx (csix: invariants):
+Lemma sis_history_refines (csix: invariants):
   WHEN tr_hrs_single ris_empty (history csix) ~> hrsH THEN
   ris_refines ctx hrsH (sis_history csix) /\
   ris_input_init hrsH = true.
@@ -441,7 +450,7 @@ Proof.
   eapply tr_hrs_single_spec_input in TR; eauto using ris_refines_ok_empty.
 Qed.
 
-Lemma sis_target_refines ctx csix hrsH
+Lemma sis_target_refines csix hrsH
   (RR: ris_refines ctx hrsH (sis_history csix)):
   WHEN tr_hrs_single hrsH (glue csix) ~> hrsHG THEN
   ris_refines ctx (ris_input_false hrsHG) (sis_target csix) /\
@@ -462,7 +471,7 @@ Proof.
       apply RR; exact SOK1.
 Qed.
 
-Lemma sis_source_refines ctx csix hrsH hrsHG
+Lemma sis_source_refines csix hrsH hrsHG
   (RR1: ris_refines ctx          hrsH           (sis_history csix))
   (RR2: ris_refines ctx (ris_input_false hrsHG) (sis_target  csix))
   (RINIT_EQ: ris_input_init hrsH = ris_input_init hrsHG)
@@ -479,6 +488,9 @@ Proof.
     1:apply RR2.
     all:intro r; unfold ris_sreg_get; simpl; rewrite <- RINIT_EQ; apply RR1.
 Qed.
+
+End TrSingleSpec.
+End TrSingle.
 
 
 (** ** Combining trees of invariant (union) for jumptables *)
@@ -626,7 +638,7 @@ Proof.
        specialize (EQV r).
   - constructor.
     + apply ROK.
-    + simpl; intros ? H; apply in_app_or in H as [H|H]; [apply ROK0|apply ROK]; assumption.
+    + apply Forall_app; split; [apply ROK0|apply ROK].
   - apply tr_sis_okpreserv in SOK as SIS_OK.
     apply combine_tr_sis_ok_preserv in U. 2,3:intros _; solve [apply SOK|apply SOK0].
     apply ok_tr_sis; auto.
@@ -641,21 +653,22 @@ Global Opaque tr_ris_union.
        every final value.
 *)
 
-Fixpoint tr_hrs_rec (hrs: ristate) (lcsi: list csasv) {struct lcsi}: ?? ristate :=
+Fixpoint tr_hrs_rec m (hrs: ristate) (lcsi: list csasv) {struct lcsi}: ?? ristate :=
   match lcsi with
-  | nil => DO hrs' <~ tr_hrs_single hrs csi_empty;; RET (ris_input_false hrs')
-  | csi :: nil => DO hrs' <~ tr_hrs_single hrs csi;; RET (ris_input_false hrs')
+  | nil => DO hrs' <~ tr_hrs_single m hrs csi_empty;; RET (ris_input_false hrs')
+  | csi :: nil => DO hrs' <~ tr_hrs_single m hrs csi;; RET (ris_input_false hrs')
   | csi :: lcsi' =>
-      DO hrsR <~ tr_hrs_rec hrs lcsi';;
-      DO hrsL <~ tr_hrs_single hrs csi;;
+      DO hrsR <~ tr_hrs_rec m hrs lcsi';;
+      DO hrsL <~ tr_hrs_single m hrs csi;;
       tr_ris_union hrsL hrsR
   end.
 
-Lemma tr_hrs_rec_spec lcsi ctx hrs sis
+Lemma tr_hrs_rec_spec m lcsi ctx hrs sis
+  (CTXM:  ctx_se_mode m ctx)
   (RINIT: ris_input_init hrs = true)
   (SIM:   si_mode hrs = true)
   (RR:    ris_refines_ok ctx hrs sis):
-  WHEN tr_hrs_rec hrs lcsi ~> hrs' THEN
+  WHEN tr_hrs_rec m hrs lcsi ~> hrs' THEN
   exists si,
     union_si ctx sis lcsi = Some si /\
     ris_refines_ok ctx hrs' (tr_sis sis si false) /\
@@ -693,13 +706,16 @@ Global Opaque tr_hrs_rec.
 Definition chk_input_init hrs: ?? unit :=
   if ris_input_init hrs then RET tt else FAILWITH "chk_input_init: input_init is false".
 
-Definition tr_hrs (hrs: ristate) (lcsi: list csasv): ?? ristate :=
-  DO _ <~ chk_input_init hrs;;
-  tr_hrs_rec (ris_si_mode_true hrs) lcsi.
+(** * Appying an union of invariants *)
 
-Lemma tr_hrs_spec lcsi ctx hrs sis
-  (RR: ris_refines_ok ctx hrs sis):
-  WHEN tr_hrs hrs lcsi ~> hrs' THEN
+Definition tr_hrs m (hrs: ristate) (lcsi: list csasv): ?? ristate :=
+  DO _ <~ chk_input_init hrs;;
+  tr_hrs_rec m (ris_si_mode_true hrs) lcsi.
+
+Lemma tr_hrs_spec m lcsi ctx hrs sis
+  (CTXM: ctx_se_mode m ctx)
+  (RR:   ris_refines_ok ctx hrs sis):
+  WHEN tr_hrs m hrs lcsi ~> hrs' THEN
   exists si,
     union_si ctx sis lcsi = Some si /\
     ris_refines_ok ctx hrs' (tr_sis sis si false).
@@ -713,31 +729,32 @@ Global Opaque tr_hrs.
 
 (** ** Applying invariant for a hashed refined state *)
 
-Definition tr_sfv hrs (gm_select: node -> csasv) sfv: ?? ristate :=
+Definition tr_sfv m hrs (gm_select: node -> csasv) sfv: ?? ristate :=
   match sfv with
-  | Sgoto pc => tr_hrs hrs [gm_select pc]
+  | Sgoto pc => tr_hrs m hrs [gm_select pc]
   | Scall sig svid args res pc =>
       if test_clobberable (gm_select pc) res then
-        tr_hrs hrs [(csi_remove res (gm_select pc))]
+        tr_hrs m hrs [(csi_remove res (gm_select pc))]
       else FAILWITH "ri_sfv: Scall res not clobberable"
   | Sbuiltin ef args bres pc =>
       match reg_builtin_res bres with
       | Some r =>
           if test_clobberable (gm_select pc) r then
-            tr_hrs hrs [(csi_remove r (gm_select pc))]
+            tr_hrs m hrs [(csi_remove r (gm_select pc))]
           else FAILWITH "ri_sfv: Sbuiltin res not clobberable"
       | None =>
-          if test_csifreem (gm_select pc) then tr_hrs hrs [gm_select pc]
+          if test_csifreem (gm_select pc) then tr_hrs m hrs [gm_select pc]
           else FAILWITH "ri_sfv: Sbuiltin memory dependent"
       end
-  | Stailcall sig svid args => tr_hrs hrs []
-  | Sreturn osv => tr_hrs hrs []
-  | Sjumptable sv lpc => tr_hrs hrs (List.map (fun pc => gm_select pc) lpc)
+  | Stailcall sig svid args => tr_hrs m hrs []
+  | Sreturn osv => tr_hrs m hrs []
+  | Sjumptable sv lpc => tr_hrs m hrs (List.map (fun pc => gm_select pc) lpc)
   end.
 
-Lemma tr_sfv_spec ctx hrs sis gm sfv
+Lemma tr_sfv_spec m ctx hrs sis gm sfv
+  (CTXM: ctx_se_mode m ctx)
   (RR: ris_refines_ok ctx hrs sis):
-  WHEN tr_sfv hrs gm sfv ~> hrs' THEN
+  WHEN tr_sfv m hrs gm sfv ~> hrs' THEN
   exists si,
     si_sfv ctx sis gm sfv = Some si /\
     ris_refines_ok ctx hrs' (tr_sis sis si false).
@@ -754,21 +771,22 @@ Qed.
 Global Opaque tr_sfv.
 
 
-Fixpoint tr_hstate (gm_select: node -> csasv) hst: ?? rstate :=
+Fixpoint tr_hstate m (gm_select: node -> csasv) hst: ?? rstate :=
   match hst with
   | Sfinal hrs sfv =>
-      DO hrs' <~ tr_sfv hrs gm_select sfv;;
+      DO hrs' <~ tr_sfv m hrs gm_select sfv;;
       RET (Sfinal hrs' sfv)
   | Scond cond args ifso ifnot =>
-      DO ifso'  <~ tr_hstate gm_select ifso;;
-      DO ifnot' <~ tr_hstate gm_select ifnot;;
+      DO ifso'  <~ tr_hstate m gm_select ifso;;
+      DO ifnot' <~ tr_hstate m gm_select ifnot;;
       RET (Scond cond args ifso' ifnot')
   | Sabort => RET Sabort
   end.
 
-Lemma tr_hstate_spec rs ss ctx gm
+Lemma tr_hstate_spec m rs ss ctx gm
+  (CTXM: ctx_se_mode m ctx)
   (RR: rst_refines_ok ctx rs ss):
-  WHEN tr_hstate gm rs ~> rs' THEN
+  WHEN tr_hstate m gm rs ~> rs' THEN
   rst_refines_ok ctx rs' (tr_sstate ctx gm ss).
 Proof.
   revert ss RR; unfold rst_refines_ok.
@@ -821,12 +839,13 @@ Proof.
   split; inversion 1; (constructor; [apply ris_refines_ok_preserved|apply sfv_simu_preserved]); assumption.
 Qed.
 
-Theorem tr_hstate_correct hst1_E ctx1 ctx2 gm_select ss1E sis1 sfv1
+Theorem tr_hstate_correct m hst1_E ctx1 ctx2 gm_select ss1E sis1 sfv1
+  (CTXM: ctx_se_mode m ctx2)
   (SOUT: get_soutcome ctx1 ss1E = Some {| _sis := sis1; _sfv := sfv1 |})
   (SOK : sis_ok ctx1 sis1)
   (REF1E: rst_refines ctx1 hst1_E ss1E)
   (HCTX: ctx_switch_prop ctx1 ctx2):
-  WHEN tr_hstate gm_select hst1_E ~> hst1_EI THEN
+  WHEN tr_hstate m gm_select hst1_E ~> hst1_EI THEN
   exists ss1EI,
     tr_hst_coherent ctx1 ctx2
       (tr_sstate ctx2 (fun pc => gm_select pc) ss1E) ss1EI hst1_E hst1_EI sfv1.

@@ -20,48 +20,16 @@ Local Hint Constructors sis_ok: core.
 (* enumeration to control the set of rewriting rules used *)
 Inductive rrules_set: Type := RRexpansions | RRstrength | RRschedule | RRnone.
 
+(** parameters to control the symbolic execution *)
 
-(** * clauses to represent an ok predicate *)
+Record se_mode := {
+  (** [se_abs_strict] is true if we consider the semantics that checks that the addresses
+      match their annotations (that is [ctx_bc <> None]) *)
+  se_abs_strict: bool
+}.
 
-Inductive ok_clause : Type :=
-  | ROK_Eval (sv : sval)
-      (* [sv] evaluates without error *)
-  | ROK_Addr (addr : addressing) (sargs : list_sval) (aaddr : aval)
-      (* The evaluation of [addr] on [args] matches [aaddr] *)
-.
-
-Definition ok_pred (ctx : iblock_common_context) (c : ok_clause) : Prop :=
-  match c with
-  | ROK_Eval sv =>
-      alive (eval_sval ctx sv)
-  | ROK_Addr addr sargs aaddr =>
-      forall args a,
-      eval_list_sval ctx sargs = Some args ->
-      eval_addressing (cge ctx) (csp ctx) addr args = Some a ->
-      vmatch_opt (ctx_bc ctx) a aaddr
-  end.
-
-Lemma rok_pred_dec ctx c:
-  {ok_pred ctx c}+{~ok_pred ctx c}.
-Proof.
-  case c as [|]; simpl.
-  - case eval_sval as [|]; [left|right]; congruence.
-  - case eval_list_sval as [args|].
-    case (eval_addressing (cge ctx) (csp ctx) addr args) as [a|] eqn:EVAL.
-    case (vmatch_opt_dec (ctx_bc ctx) a aaddr) as [|NM].
-      2:right; eauto. all:left; congruence.
-Qed.
-
-Lemma rok_pred_preserved ctx c:
-  ok_pred (bcctx1 ctx) c <-> ok_pred (bcctx2 ctx) c.
-Proof.
-  case c as [|]; simpl.
-  - rewrite eval_sval_preserved. reflexivity.
-  - setoid_rewrite list_sval_eval_preserved.
-    setoid_rewrite eval_addressing_preserved at 1. 2:apply ctx.
-    reflexivity.
-Qed.
-
+Definition ctx_se_mode (m : se_mode) (ctx : iblock_common_context) : Prop :=
+  ctx_strict_reflect (ctx_bc ctx) (se_abs_strict m).
 
 (** * refined (symbolic) internal state and abstract operators over states *)
 
@@ -80,9 +48,10 @@ Record ristate :=
     (** When [si_mode] is set, the [hrs_rsv_set] will imediatly fail
         instead of adding new values to [ok_rsval]. *)
     si_mode: bool;
-    (** [ok_clauses] is a list of clauses that are satisfied when [ris_ok] holds. *)
-    ok_clauses: list ok_clause;
-    ris_sreg: PTree.t sval;
+    (** [ok_rsval] is a list of expresions that evaluate without error
+        when [ris_ok] holds. *)
+    ok_rsval: list sval;
+    ris_sreg: PTree.t sval
   }.
 
 Definition ris_sreg_get (ris: ristate) r: option sval :=
@@ -97,40 +66,43 @@ Definition ris_sreg_set (ris: ristate) (sreg: PTree.t sval): ristate :=
   {| ris_smem := ris.(ris_smem);
      ris_input_init := ris.(ris_input_init);
      si_mode := ris.(si_mode);
-     ok_clauses := ris.(ok_clauses);
+     ok_rsval := ris.(ok_rsval);
      ris_sreg := sreg |}.
 
 Definition ris_input_false (ris: ristate): ristate :=
   {| ris_smem := ris.(ris_smem);
      ris_input_init := false;
      si_mode := ris.(si_mode);
-     ok_clauses := ris.(ok_clauses);
+     ok_rsval := ris.(ok_rsval);
      ris_sreg := ris.(ris_sreg) |}.
 
 Definition ris_si_mode_true (ris: ristate): ristate :=
   {| ris_smem := ris.(ris_smem);
      ris_input_init := ris.(ris_input_init);
      si_mode := true;
-     ok_clauses := ris.(ok_clauses);
+     ok_rsval := ris.(ok_rsval);
      ris_sreg := ris.(ris_sreg) |}.
 
-Definition ris_sreg_ok_set (ris: ristate) sreg clauses: ristate :=
+Definition ris_sreg_ok_set (ris: ristate) sreg rsvals: ristate :=
   {| ris_smem := ris.(ris_smem);
      ris_input_init := ris.(ris_input_init);
      si_mode := ris.(si_mode);
-     ok_clauses := clauses;
+     ok_rsval := rsvals;
      ris_sreg := sreg |}.
 
 Definition rset_smem rm (ris:ristate): ristate :=
   {| ris_smem := rm;
      ris_input_init := ris.(ris_input_init);
      si_mode := ris.(si_mode);
-     ok_clauses := ris.(ok_clauses);
+     ok_rsval := ris.(ok_rsval);
      ris_sreg := ris.(ris_sreg) |}.
 
+Definition alive_sval (ctx : iblock_common_context) (sv : sval) : Prop :=
+  alive (eval_sval ctx sv).
+
 Record ris_ok ctx (ris: ristate) : Prop := {
-  OK_RMEM: (eval_smem ctx (ris_smem ris)) <> None;
-  OK_RREG: Forall (ok_pred ctx) (ok_clauses ris);
+  OK_RMEM: alive (eval_smem ctx (ris_smem ris));
+  OK_RREG: Forall (alive_sval ctx) (ok_rsval ris)
 }.
 Local Hint Resolve OK_RMEM OK_RREG: core.
 Local Hint Constructors ris_ok: core.
@@ -140,9 +112,10 @@ Lemma ris_ok_dec ctx ris:
 Proof.
   case (eval_smem ctx ris.(ris_smem)) eqn:MEM.
     2:right; intros []; congruence.
-  case (Forall_dec (ok_pred ctx) (rok_pred_dec ctx) ris.(ok_clauses)) as [OK|KO].
+  case (Forall_dec (alive_sval ctx)) with (l:=ris.(ok_rsval)) as [OK|KO].
+    { intros sv; unfold alive_sval; case eval_sval as [|]; [left|right]; congruence. }
   - left; constructor; congruence.
-  - right; intros []; auto.
+  - right; auto.
 Qed.
 
 Lemma ris_ok_preserved ctx ris:
@@ -150,7 +123,8 @@ Lemma ris_ok_preserved ctx ris:
 Proof.
   split; intros H; inv H; econstructor; eauto;
   solve [rewrite smem_eval_preserved in *; auto
-        |eapply Forall_impl; [|eassumption]; apply rok_pred_preserved].
+        |eapply Forall_impl; try eassumption; eauto;
+         intro; unfold alive_sval; rewrite eval_sval_preserved; auto].
 Qed.
 
 Lemma ris_ok_preserv_sim ctx ris:
@@ -163,15 +137,6 @@ Lemma ris_ok_set_sreg ctx ris sreg:
   ris_ok ctx ris <-> ris_ok ctx (ris_sreg_set ris sreg).
 Proof.
   split; intro OK; inv OK; econstructor; auto.
-Qed.
-
-Lemma ris_sreg_set_incl_ok ctx ris ris' sreg:
-  ris_smem ris = ris_smem ris' ->
-  incl (ok_clauses ris') (ok_clauses ris) ->
-  ris_ok ctx (ris_sreg_set ris sreg) ->
-  ris_ok ctx ris'.
-Proof.
-  intros MEM_EQ INCL ROK; inv ROK; constructor; [ rewrite <- MEM_EQ |]; eauto using incl_Forall.
 Qed.
 
 Lemma ris_sreg_set_access (ris: ristate) (sreg: PTree.t sval) r rsval:
@@ -262,7 +227,7 @@ Qed.
 Definition ris_empty := {| ris_smem := fSinit;
                            ris_input_init := true;
                            si_mode := false;
-                           ok_clauses := nil;
+                           ok_rsval := nil;
                            ris_sreg := PTree.empty _ |}.
 
 Record ris_refines_ok ctx (ris: ristate) (sis: sistate): Prop := {
@@ -355,7 +320,7 @@ Qed.
 Lemma ris_ok_empty ctx:
   ris_ok ctx ris_empty.
 Proof.
-  unfold ris_empty; constructor; simpl; auto; congruence.
+  unfold ris_empty; constructor; simpl; solve [constructor|congruence].
 Qed.
 
 Lemma ris_refines_ok_empty ctx:
@@ -1010,19 +975,13 @@ Proof.
   erewrite lmap_sv_lsv_subst; auto.
 Qed.
 
-Definition strict_precondition (rsv : root_op) (args : list_sval) : list ok_clause :=
-  match rsv with
-  | Rload _ _ addr aaddr => [ROK_Addr addr args aaddr]
-  | _ => []
-  end.
-
-(* NB: return [false] if the rsv cannot fail in non-strict mode or under [strict_precondition] *)
-Definition may_trap {A} (rsv: root_op) (args: list A): bool :=
+(* NB: return [false] if the rsv cannot fail in mode [strict] *)
+Definition may_trap (strict : bool) (rsv: root_op) (args_len : nat): bool :=
   match rsv with 
   (* cf. lemma is_trapping_op_sound *)
-  | Rop op => is_trapping_op op ||| negb (Nat.eqb (length args) (args_of_operation op))
+  | Rop op => is_trapping_op op ||| negb (Nat.eqb args_len (args_of_operation op))
   | Rload TRAP _ _ _ => true
-  | _ => false
+  | Rload NOTE _ _ _ => strict
   end.
 
 Lemma lazy_orb_negb_false (b1 b2:bool):
@@ -1031,58 +990,42 @@ Proof.
   unfold negb. repeat autodestruct; simpl; intuition (try congruence).
 Qed.
 
-Lemma eval_list_sval_length ctx f (lir:list ireg):
-  forall l,
-  lmap_sv f lir = Some l ->
-  forall l', eval_list_sval ctx l = Some l' ->
-  Datatypes.length lir = Datatypes.length l'.
-Proof.
-  induction lir; simplify_option.
-  simpl. intros. inv H0. reflexivity.
-Qed.
-
-Lemma may_trap_correct0 ctx (rsv: root_op) (lir: list ireg) (sm : smem):
-  forall lsv lv
-  (PRE: alive (ctx_bc ctx) -> Forall (ok_pred ctx) (strict_precondition rsv lsv)),
-  may_trap rsv lir = false -> 
+Lemma may_trap_correct ctx strict (rsv: root_op) (sm : smem)
+  (STRICT : ctx_strict_reflect (ctx_bc ctx) strict):
+  forall lsv lv,
   eval_list_sval ctx lsv = Some lv ->
-  length lv = length lir ->
+  may_trap strict rsv (length lv) = false -> 
   eval_smem ctx sm <> None ->
   eval_sval ctx (root_apply rsv lsv sm) <> None.
 Proof.
   destruct rsv; simpl; try congruence; intros lsv lv.
-  - rewrite lazy_orb_negb_false. intros _ (TRAP1 & LEN) OK1 LEN1 OK2.
+  - rewrite lazy_orb_negb_false. intros OK1 (TRAP1 & LEN)OK2.
     simpl; autodestruct; intros; injection OK1 as ->.
     eapply is_trapping_op_sound; eauto.
-    rewrite LEN1.
     apply Nat.eqb_eq in LEN.
     eassumption.
-  - intros PRE X LMAP OK1 OK2.
+  - intros OK1 X OK2.
     simpl. unfold root_sapply.
-    repeat autodestruct; try congruence.
-    intros; exfalso; apply n.
-    rewrite Forall_cons_iff in PRE; simpl in PRE.
-    destruct ctx_bc. 2:constructor.
-    eapply PRE; eauto; congruence.
+    repeat autodestruct.
+    intros; subst; exfalso; apply n.
+    inversion STRICT; simpl; trivial.
 Qed.
 
-Lemma may_trap_correct ctx (rsv: root_op) (lir: list ireg) (sis: sistate) si:
-  forall lsv sv
-  (PRE: alive (ctx_bc ctx) -> Forall (ok_pred ctx) (strict_precondition rsv lsv)),
-  may_trap rsv lir = false -> 
-  lmap_sv (ir_subst_si sis si) lir = Some lsv ->
-  eval_list_sval ctx lsv <> None ->
-  eval_smem ctx (sis_smem sis) <> None ->
-  rsv lir sis si = Some sv ->
-  eval_sval ctx sv <> None.
+(* Length of a [list_sval] *)
+
+Fixpoint lsv_length (l : list_sval) : nat :=
+  match l with
+  | Snil  _     => O
+  | Scons _ l _ => S (lsv_length l)
+  end.
+
+Lemma eval_list_sval_length ctx lsv lv:
+  eval_list_sval ctx lsv = Some lv ->
+  lsv_length lsv = Datatypes.length lv.
 Proof.
-  unfold root_sapply.
-  intros lsv sv PRE MT LMAP OK1 OK2.
-  rewrite LMAP; injection 1 as <-.
-  case eval_list_sval as [lv|] eqn:LV in OK1. 2:congruence.
-  eapply may_trap_correct0; eauto.
-  eapply eval_list_sval_length in LMAP; eauto.
+  revert lv; induction lsv; simplify_option; injection 1 as <-; reflexivity.
 Qed.
+
 
 (** ** Relation between the implementation states for common operations *)
 

@@ -19,6 +19,8 @@ Module BTL_BlockSimulation (B: BTL_BlockSimulationConfig).
 
 Export B.
 
+  Definition strict := false. (* TODO: parameter *)
+
 (* a specification of the verification to do on each function *)
 Record match_function (f f': BTL.function) : Prop := {
   preserv_fnsig: fn_sig f = fn_sig f';
@@ -28,7 +30,9 @@ Record match_function (f f': BTL.function) : Prop := {
   trivial_histinv_entrypoint: only_liveness (history (f'.(fn_gm) (fn_entrypoint f)));
   trivial_glueinv_entrypoint: only_liveness (glue (f'.(fn_gm) (fn_entrypoint f)));
   match_sexec_ok: forall pc ib, (fn_code f)!pc = Some ib ->
-                    exists ib', (fn_code f')!pc = Some ib' /\ forall ctx, match_sexec_si ctx f'.(fn_gm) (entry ib) (entry ib') pc;
+                  exists ib', (fn_code f')!pc = Some ib' /\
+                  forall ctx, ctx_strict_reflect (snd (smbc ctx)) strict ->
+                              match_sexec_si ctx f'.(fn_gm) (entry ib) (entry ib') pc;
 }.
 
 Inductive match_fundef: fundef -> fundef -> Prop :=
@@ -41,25 +45,27 @@ Inductive match_stackframes (ge: genv): stackframe -> stackframe -> Prop :=
   | match_stackframe_intro 
       sp res f pc rs rs' f'
       (TRANSF: match_function f f')
-      (MATCHI: forall v m, match_invs (Bcctx ge sp (rs#res <- v) m) (f'.(fn_gm) pc) (rs'#res <- v))
+      (MATCHI: forall v mbc,
+          match_invs (Bcctx ge sp (rs#res <- v) mbc) (f'.(fn_gm) pc) (rs'#res <- v))
+          (* The invariants in the stackframe must hold independently  of the memory. *)
       : match_stackframes ge (BTL.Stackframe res f sp pc rs) (BTL.Stackframe res f' sp pc rs').
 
 Inductive match_states (ge: genv): state -> state -> Prop :=
   | match_states_intro 
-      stk f pc sp rs rs' m stk' f'
+      stk f pc sp rs rs' m bc stk' f'
       (TRANSF: match_function f f')
-      (MATCHI: match_invs (Bcctx ge sp rs m) (f'.(fn_gm) pc) rs')
+      (MATCHI: match_invs (Bcctx ge sp rs (m, ASSERT strict IN Some bc)) (f'.(fn_gm) pc) rs')
       (STACKS: list_forall2 (match_stackframes ge) stk stk')
-      : match_states ge (State stk f sp pc rs m) (State stk' f' sp pc rs' m)
+      : match_states ge (State stk f sp pc rs m bc) (State stk' f' sp pc rs' m bc)
   | match_states_call
-      stk stk' f f' args m
+      stk stk' f f' args m bc
       (STACKS: list_forall2 (match_stackframes ge) stk stk')
       (TRANSF: match_fundef f f')
-      : match_states ge (Callstate stk f args m) (Callstate stk' f' args m)
+      : match_states ge (Callstate stk f args m bc) (Callstate stk' f' args m bc)
   | match_states_return
-      stk stk' v m
+      stk stk' v m bc
       (STACKS: list_forall2 (match_stackframes ge) stk stk')
-      : match_states ge (Returnstate stk v m) (Returnstate stk' v m)
+      : match_states ge (Returnstate stk v m bc) (Returnstate stk' v m bc)
    .
 Local Hint Resolve match_invs_eqlive: core.
 
@@ -108,7 +114,7 @@ Fixpoint check_symbolic_simu_rec (f1 f2: BTL.function) (lpc: list node): res uni
   | pc :: lpc' =>
       match (fn_code f1)!pc, (fn_code f2)!pc with
       | Some ibf1, Some ibf2 =>
-          do _ <- simu_check (btl_rrules tt) f1 f2 ibf1 ibf2 (fn_gm f2) pc;
+          do _ <- simu_check (btl_rrules tt) strict f1 f2 ibf1 ibf2 (fn_gm f2) pc;
           check_symbolic_simu_rec f1 f2 lpc'
       | _, _ => Error (msg "check_symbolic_simu_rec: code tree mismatch")
       end
@@ -143,7 +149,8 @@ Lemma check_symbolic_simu_rec_correct lpc: forall f1 f2 x,
   check_symbolic_simu_rec f1 f2 lpc = OK x ->
   forall pc ib1, (fn_code f1)!pc = Some ib1 /\ In pc lpc ->
     exists ib2, (fn_code f2)!pc = Some ib2
-    /\ forall ctx, match_sexec_si ctx (fn_gm f2) (entry ib1) (entry ib2) pc.
+    /\ forall ctx, ctx_strict_reflect (snd (smbc ctx)) strict ->
+          match_sexec_si ctx (fn_gm f2) (entry ib1) (entry ib2) pc.
 Proof.
   induction lpc; simpl; intros f1 f2 x X pc ib1 (PC & HIN); try contradiction.
   destruct HIN; subst.
@@ -157,7 +164,8 @@ Lemma check_symbolic_simu_correct x f1 f2:
   check_symbolic_simu f1 f2 = OK x ->
   forall pc ib1, (fn_code f1)!pc = Some ib1 ->
     exists ib2, (fn_code f2)!pc = Some ib2
-    /\ forall ctx, match_sexec_si ctx (fn_gm f2) (entry ib1) (entry ib2) pc.
+    /\ forall ctx, ctx_strict_reflect (snd (smbc ctx)) strict ->
+          match_sexec_si ctx (fn_gm f2) (entry ib1) (entry ib2) pc.
 Proof.
   unfold check_symbolic_simu; intros X pc ib1 PC.
   eapply check_symbolic_simu_rec_correct; intuition eauto.

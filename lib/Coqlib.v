@@ -614,6 +614,14 @@ Definition option_map (A B: Type) (f: A -> B) (x: option A) : option B :=
   | Some y => Some (f y)
   end.
 
+(** Lifting a predicate to an option type. *)
+
+Definition if_Some [A] (o : option A) (P : A -> Prop) : Prop :=
+  match o with
+  | Some x => P x
+  | None   => True
+  end.
+
 (** Mapping a function over a sum type. *)
 
 Definition sum_left_map (A B C: Type) (f: A -> B) (x: A + C) : B + C :=

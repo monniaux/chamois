@@ -26,6 +26,10 @@ Record iblock_common_context := Bcctx {
 Definition cm0 ctx : mem := fst (cmbc ctx).
 Definition ctx_bc ctx : option block_classification := snd (cmbc ctx).
 
+Inductive ctx_strict_reflect : option block_classification -> bool -> Prop :=
+  | mode_strict bc : ctx_strict_reflect (Some bc) true
+  | mode_lax       : ctx_strict_reflect   None   false.
+
 
 Local Open Scope option_monad_scope.
 
@@ -884,6 +888,8 @@ Record simu_proof_context := Sctx {
   srs0: regset;
   smbc: mem * option block_classification
 }.
+
+Definition sm0 ctx : mem := fst (smbc ctx).
 
 Definition bcctx1 (ctx: simu_proof_context) := Bcctx ctx.(sge1) ctx.(ssp) ctx.(srs0) ctx.(smbc).
 Definition bcctx2 (ctx: simu_proof_context) := Bcctx ctx.(sge2) ctx.(ssp) ctx.(srs0) ctx.(smbc).
@@ -2851,8 +2857,8 @@ Definition match_sexec_si_ref ctx (gm: gluemap) ib1 ib2 pc: Prop :=
   match_sexec_live_ref ctx gm (sexec ib1 (sis_source (gm pc))) (sexec ib2 (sis_target (gm pc))).
 
 (** Instantiate and fix a context for symbolic execution *)
-Definition instantiate_context (P: simu_proof_context -> gluemap -> iblock -> iblock -> node -> Prop)
-  gm ib1 ib2 pc: Prop := forall ctx, P ctx gm ib1 ib2 pc.
+Definition instantiate_context (strict : bool) (P: simu_proof_context -> gluemap -> iblock -> iblock -> node -> Prop)
+  gm ib1 ib2 pc: Prop := forall ctx, ctx_strict_reflect (snd (smbc ctx)) strict -> P ctx gm ib1 ib2 pc.
 
 (** Final implication between both main properties *)
 Theorem match_sexec_si_ref_imp ctx (gm: gluemap) ib1 ib2 pc:
