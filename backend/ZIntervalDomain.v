@@ -1778,11 +1778,7 @@ Definition filter_cmpu (cmp : comparison)
           | None => (Ibot, Ibot)
           end
       | Ceq => (a0, a0)
-      | Cne =>
-          match Int_Modulus_Interval.filter_not_equal i0 Int_Modulus_Interval.full_range with
-          | Some(i0', _) => ((Iint i0'), a1)
-          | None => (Ibot, Ibot)
-          end
+      | Cne => (a0, a1)
       end
   | _, (Iint i1) =>
       match cmp with
@@ -1807,14 +1803,36 @@ Definition filter_cmpu (cmp : comparison)
           | None => (Ibot, Ibot)
           end
       | Ceq => (a1, a1)
-      | Cne =>
-          match Int_Modulus_Interval.filter_not_equal Int_Modulus_Interval.full_range i1 with
-          | Some(_, i1') => (a0, (Iint i1'))
-          | None => (Ibot, Ibot)
-          end
+      | Cne => (a0, a1)
       end
   | _, _ => (a0, a1)
   end.
+
+Lemma bad_test: forall (x : bool) (P: Prop),
+    (if negb Archi.ptr64 then None else if x then Some false else None) = Some true -> P.
+Proof.
+  destruct Archi.ptr64, x; discriminate.
+Qed.
+
+Lemma bad_test2: forall (x : bool) (P: Prop),
+    (if negb Archi.ptr64 then None else if x then None else None) = Some true -> P.
+Proof.
+  destruct Archi.ptr64, x; discriminate.
+Qed.
+
+Lemma bad_test3: forall (x : bool) (P: Prop),
+    (if Archi.ptr64 then None else if x then Some false else None) = Some true -> P.
+Proof.
+  intros.
+  destruct Archi.ptr64, x; discriminate.
+Qed.
+
+Lemma bad_test4: forall (x : bool) (P: Prop),
+    (if Archi.ptr64 then None else if x then None else None) = Some true -> P.
+Proof.
+  intros.
+  destruct Archi.ptr64, x; discriminate.
+Qed.
 
 Lemma filter_cmpu_sound:
   forall mb (cmp : comparison)
@@ -1859,19 +1877,14 @@ Proof.
       as (i0' & i1' & RE & MATCH0' & MATCH1').
     rewrite RE. split; constructor; assumption.
   }
-  {
+  { 
     destruct cmp; destruct x1; inv CMP.
+    all: try (split; constructor; eassumption).
+    all: try (eapply bad_test3; eassumption).
+    all: try (eapply bad_test4; eassumption).
+
     - pose proof (Int.same_if_eq _ _ H1). subst.
-      split ; constructor; assumption.
-  - unfold Int.eq in H1. destruct zeq as [EQ | NEQ]. discriminate.
-    assert (Int.unsigned i <> Int.unsigned i0) as NEQ' by lia.
-    assert (Int_Modulus_Interval.zmatch (Int.unsigned i0) Int_Modulus_Interval.full_range) as H0.
-    { apply Int_Modulus_Interval.zmatch_full_range.
-      apply Int.unsigned_range. }
-    destruct (Int_Modulus_Interval.zmatch_filter_not_equal _ _ _ _ H H0 NEQ')
-      as (i0' & i1' & RE & MATCH0' & MATCH1').
-    rewrite RE.
-    split; constructor; assumption.
+      split ; constructor; assumption. 
   - unfold Int.ltu in *. destruct zlt as [CMP | CMP]; try discriminate.
     assert (Int_Modulus_Interval.zmatch (Int.unsigned i0) Int_Modulus_Interval.full_range) as H0.
     { apply Int_Modulus_Interval.zmatch_full_range.
@@ -1907,16 +1920,12 @@ Proof.
   }
   {
     destruct cmp; destruct x0; inv CMP.    
+    all: try (split; constructor; eassumption).
+    all: try (eapply bad_test3; eassumption).
+    all: try (eapply bad_test4; eassumption).
+
   - pose proof (Int.same_if_eq _ _ H1). subst.
       split ; constructor; assumption.
-  - unfold Int.eq in H1. destruct zeq as [EQ | NEQ]. discriminate.
-    assert (Int_Modulus_Interval.zmatch (Int.unsigned i0) Int_Modulus_Interval.full_range) as H0.
-    { apply Int_Modulus_Interval.zmatch_full_range.
-      apply Int.unsigned_range. }
-    destruct (Int_Modulus_Interval.zmatch_filter_not_equal _ _ _ _ H0 H NEQ)
-      as (i0' & i1' & RE & MATCH0' & MATCH1').
-    rewrite RE.
-    split; constructor; assumption.
   - assert (Int_Modulus_Interval.zmatch (Int.unsigned i0) Int_Modulus_Interval.full_range) as H0.
     { apply Int_Modulus_Interval.zmatch_full_range.
       apply Int.unsigned_range. }
@@ -2119,19 +2128,6 @@ Definition filter_cmplu (cmp : comparison)
       end
   | _, _ => (a0, a1)
   end.
-
-Lemma bad_test: forall (x : bool) (P: Prop),
-    (if negb Archi.ptr64 then None else if x then Some false else None) = Some true -> P.
-Proof.
-  destruct Archi.ptr64, x; discriminate.
-Qed.
-
-
-Lemma bad_test2: forall (x : bool) (P: Prop),
-    (if negb Archi.ptr64 then None else if x then None else None) = Some true -> P.
-Proof.
-  destruct Archi.ptr64, x; discriminate.
-Qed.
 
 Lemma filter_cmplu_sound:
   forall mb (cmp : comparison)
