@@ -833,7 +833,7 @@ Proof.
 
   - (* return *)
     inv STK.
-    destruct (analyze f)#pc as [ |ae' am'] eqn:EQ; simpl in AN; try contradiction.
+    destruct (analyze f)#pc as [ ae'| ] eqn:EQ; simpl in AN; try contradiction.
     eapply sound_regular_state; eauto.
     eapply ematch_ge; eauto. apply ematch_update; auto with ival.
 Qed.
