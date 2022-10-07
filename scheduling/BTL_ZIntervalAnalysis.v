@@ -469,6 +469,7 @@ Proof.
     + right. apply IHoc1_2 with (e1 := e1); auto.
 Qed.
 
+Opaque eval_static_condition.
 Lemma transfer_iblock_correct :
   forall ib ae e m e' m' ofi
     (EMATCH : ematch e ae)
