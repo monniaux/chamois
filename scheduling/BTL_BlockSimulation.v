@@ -11,7 +11,7 @@ Module Type BTL_BlockSimulationConfig.
   (** External oracle that can be configured according to the optimization mode *)
   Parameter btl_optim_oracle: ValueDomain.romem -> BTL.function -> BTL.code * function_info * gluemap.
   (** Set of rewriting rules to use in SE *)
-  Parameter btl_rrules: rrules_set.
+  Parameter btl_rrules: unit -> rrules_set.
 
 End BTL_BlockSimulationConfig.
 
@@ -108,7 +108,7 @@ Fixpoint check_symbolic_simu_rec (f1 f2: BTL.function) (lpc: list node): res uni
   | pc :: lpc' =>
       match (fn_code f1)!pc, (fn_code f2)!pc with
       | Some ibf1, Some ibf2 =>
-          do _ <- simu_check btl_rrules f1 f2 ibf1 ibf2 (fn_gm f2) pc;
+          do _ <- simu_check (btl_rrules tt) f1 f2 ibf1 ibf2 (fn_gm f2) pc;
           check_symbolic_simu_rec f1 f2 lpc'
       | _, _ => Error (msg "check_symbolic_simu_rec: code tree mismatch")
       end

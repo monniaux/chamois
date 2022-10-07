@@ -1028,17 +1028,18 @@ let build_inst_from_ckey vaux ckey =
 
 let strength_reduce_update blk_tools replace_pts ckey cand ib =
   let vaux = get_some cand.vaux in
-  let reduce_count = ref 0 in
+  let was_reduced = ref false in
   let cargs = extract_ckey_args ckey in
   let len =
     if not @@ is_sr_mul_ckey ckey then
       List.length @@ get_some @@ cand.updated_args
     else 1
   in
+  llog 2 "================================================len is %d\n" len;
   let rec strength_reduce_update_rec ib =
     match ib with
     | Bop (op, args, dst, iinfo) ->
-        if dst <> vaux && !reduce_count < len then
+        if dst <> vaux && not !was_reduced then
           match match_injuring_op op args dst cargs with
           | Some (iarg, vinj) ->
               (* TODO improve stats *)
@@ -1051,12 +1052,22 @@ let strength_reduce_update blk_tools replace_pts ckey cand ib =
                   (p2i iarg)
                   (Camlcoq.camlint64_of_coqint vinj)
                   (Camlcoq.camlint64_of_coqint const);
-                reduce_count := len;
+                was_reduced := true;
                 blk_tools.sr_vars <- p2i iarg $+ blk_tools.sr_vars;
                 List.iter
                   (fun pt ->
-                    Hashtbl.remove affine_int64 (pt, iarg);
-                    aff_mul_int64_uset pt iarg iarg vinj)
+                    llog 2
+                      "add_or_nothing (pt, iarg)=(%d, %d) to replace with %Ld\n"
+                      (p2i pt) (p2i iarg)
+                      (Camlcoq.camlint64_of_coqint vinj);
+                    if
+                      Hashtbl.find_opt affine_int64 (pt, iarg) |> Option.is_none
+                    then
+                      let vinj =
+                        vinj |> Camlcoq.camlint64_of_coqint |> Int64.abs
+                        |> Camlcoq.coqint_of_camlint64
+                      in
+                      aff_mul_int64_uset pt iarg iarg vinj)
                   replace_pts;
                 Bseq
                   ( Bop
@@ -1067,34 +1078,35 @@ let strength_reduce_update blk_tools replace_pts ckey cand ib =
                     ib ))
               else (
                 llog 2
-                  "==================================== hd replace_pts %d\n"
-                  (p2i (List.hd replace_pts));
-                reduce_count := !reduce_count + 1;
+                  "==================================== hd replace_pts %d and \
+                   vinj is %Ld\n"
+                  (p2i (List.hd replace_pts))
+                  (Camlcoq.camlint64_of_coqint vinj);
+                was_reduced := true;
                 let ok_acc = is_sr_update_op op in
-                if !reduce_count = len then
-                  let op =
-                    if ok_acc then (
-                      let vinj =
-                        aff_acc_inj_int64
-                          (List.hd replace_pts, vaux)
-                          blk_tools.sr_vars
-                      in
-                      llog 2
-                        "strength_reduce_update_rec: add; update vaux %d vinj \
-                         %Ld\n"
-                        (p2i vaux)
-                        (Camlcoq.camlint64_of_coqint vinj);
-                      mk_sr_update_op vinj)
-                    else op
-                  in
-                  Bseq (ib, Bop (op, [ vaux ], vaux, def_iinfo ()))
-                  (*Bop*)
-                  (*( op,*)
-                  (*subst_arg_list iarg vaux args,*)
-                  (*subst_arg iarg vaux dst,*)
-                  (*iinfo )*)
-                  (*else if ok_acc then Bnop (Some (def_iinfo ()))*)
-                else ib)
+                (*if !reduce_count = len then*)
+                let op =
+                  if ok_acc then (
+                    let is_neg = Integers.Int64.lt vinj Integers.Int64.zero in
+                    let sign =
+                      if is_neg then Camlcoq.coqint_of_camlint64 (-1L)
+                      else Camlcoq.coqint_of_camlint64 1L
+                    in
+                    let vinj =
+                      Integers.Int64.mul sign
+                        (aff_acc_inj_int64
+                           (List.hd replace_pts, vaux)
+                           blk_tools.sr_vars)
+                    in
+                    llog 2
+                      "strength_reduce_update_rec: add; update vaux %d vinj %Ld\n"
+                      (p2i vaux)
+                      (Camlcoq.camlint64_of_coqint vinj);
+                    mk_sr_update_op vinj)
+                  else op
+                in
+                Bseq (ib, Bop (op, [ vaux ], vaux, def_iinfo ()))
+                (*else ib*))
           | None -> ib
         else ib
     | Bseq (ib1, ib2) ->
@@ -1104,7 +1116,7 @@ let strength_reduce_update blk_tools replace_pts ckey cand ib =
     | _ -> ib
   in
   let ib = strength_reduce_update_rec ib in
-  cand.was_reduced <- !reduce_count = len;
+  cand.was_reduced <- !was_reduced;
   ib
 
 (** Applies code motion using the information in [insert_pred] and
@@ -1169,7 +1181,6 @@ let rewrite_graph btl_ref blk_tools ckey cand =
     llog 2 "code_motion() for xinsert\n";
     code_motion btl_ref blk_tools.id2blk ckey cand xinsert xreplace false;
     if is_sr_ckey ckey then (
-      assert (not (Bitv.all_zeros nreplace && Bitv.all_zeros xreplace));
       let replace_pts =
         Bitv.foldi_right
           (fun i b l -> if b then IM.find i blk_tools.id2blk :: l else l)
@@ -1450,6 +1461,7 @@ let may_downgrade_ckey btl blk_tools ckey cand =
   | CSR (SRadd, op, args) ->
       (* [sr_args] are arguments which were previously strength-reduced *)
       let sr_args = List.find_all (fun a -> p2i a $? blk_tools.sr_vauxs) args in
+      (*
       let must_downgrade =
         (* If there is zero sr-argument, we downgrade *)
         List.length sr_args = 0
@@ -1482,10 +1494,9 @@ let may_downgrade_ckey btl blk_tools ckey cand =
                        blk_tools.last_reg)
                     soff)
              cand.lhs
-      in
-      if not must_downgrade then (
-        cand.updated_args <- Some sr_args;
-        ckey)
+      in*)
+      let must_downgrade = List.length sr_args = 0 in
+      if not must_downgrade then ckey
       else
         let uckey = CCM (CMop (NOTRAP, op, args)) in
         Hashtbl.remove candidates ckey;

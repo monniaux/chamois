@@ -119,6 +119,9 @@ let btl_scheduling_oracle ro f =
   if BTL_IfLiftingOracle.save_stats then BTL_IfLiftingOracle.write_stats ();
   ((btl_optim, f.fn_info), gm)
 
-let btl_expansions_rrules = BTL_SEsimuref.RRexpansions
-let btl_lazy_code_rrules = BTL_SEsimuref.RRstrength
-let btl_scheduling_rrules = BTL_SEsimuref.RRnone
+let btl_expansions_rrules () = BTL_SEsimuref.RRexpansions
+let btl_lazy_code_rrules  () = BTL_SEsimuref.RRstrength
+let btl_scheduling_rrules () =
+    if !Clflags.option_fprepass_alias_rel
+    then BTL_SEsimuref.RRschedule
+    else BTL_SEsimuref.RRnone

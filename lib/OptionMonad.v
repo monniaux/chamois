@@ -55,3 +55,25 @@ Ltac try_simplify_someHyps :=
 
 Ltac simplify_option := repeat (try_simplify_someHyps; autodestruct); try_simplify_someHyps.
 
+(** Related operations *)
+
+Fixpoint map_opt {A B} (f : A -> option B) (l : list A) : option (list B) :=
+  match l with
+  | nil       => Some nil
+  | cons x xs => SOME y  <- f x          IN
+                 SOME ys <- map_opt f xs IN
+                 Some (cons y ys)
+  end.
+
+(** Simple lemmas *)
+
+Inductive elim_SOME_someT [A B] (a : option A) (f : A -> option B) (y : B) : Prop :=
+  | Elim_SOME_someT (x : A) (SOME_x : a = Some x) (SOME_y : f x = Some y).
+
+Lemma elim_SOME_Some [A B] [a : option A] [f : A -> option B] [y : B]:
+  (SOME x <- a IN f x) = Some y ->
+  elim_SOME_someT a f y.
+Proof.
+  autodestruct; econstructor; eauto.
+Qed.
+
