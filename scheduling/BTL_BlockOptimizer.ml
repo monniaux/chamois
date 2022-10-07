@@ -103,7 +103,7 @@ let btl_lazy_code_oracle f =
 let btl_scheduling_oracle ro f =
   let itv_a = BTL_ZIntervalAnalysis.analyze f in
   let control_points = f.fn_code |> PTree.elements |> List.map (fun (k,v)->k) in
-  PrintZIntervalAnalysis.print_analysis_results stdout control_points itv_a;
+  (* TODO PrintZIntervalAnalysis.print_analysis_results stdout control_points itv_a; *)
   let va =
     if !Clflags.option_fprepass_alias_abs
     then BTL_ValueAnalysis.analyze ro f
