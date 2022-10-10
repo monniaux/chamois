@@ -852,12 +852,12 @@ Inductive sem_sfval ctx stk bc: sfval -> regset -> mem -> trace -> state -> Prop
       match osv with Some sv => eval_sval ctx sv | None => Some Vundef end = Some v ->
       sem_sfval ctx stk bc (Sreturn osv) rs m
          E0 (Returnstate stk v m' bc')
-  | exec_Scall rs m sig svos lsv args res pc fd:
+  | exec_Scall rs m sig svos lsv args res pc fd bc':
       sfind_function ctx svos = Some fd ->
       funsig fd = sig ->
       eval_list_sval ctx lsv = Some args ->
       sem_sfval ctx stk bc (Scall sig svos lsv res pc) rs m
-        E0 (Callstate (Stackframe res (cf ctx) (csp ctx) pc rs::stk) fd args m bc)
+        E0 (Callstate (Stackframe res (cf ctx) (csp ctx) pc rs::stk) fd args m bc')
   | exec_Stailcall pstk rs m sig svos args fd m' bc' lsv:
       sfind_function ctx svos = Some fd ->
       funsig fd = sig ->

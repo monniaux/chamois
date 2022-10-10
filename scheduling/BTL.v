@@ -427,11 +427,11 @@ Inductive final_step stack f sp rs m bc: final -> trace -> state -> Prop :=
       Mem.free m stk 0 f.(fn_stacksize) = Some m' ->
       final_step stack f sp rs m bc (Breturn or)
         E0 (Returnstate stack (regmap_optget or Vundef rs) m' bc')
-  | exec_Bcall sig ros args res pc' fd:
+  | exec_Bcall sig ros args res pc' fd bc':
       find_function ros rs = Some fd ->
       funsig fd = sig ->
       final_step stack f sp rs m bc (Bcall sig ros args res pc')
-        E0 (Callstate (Stackframe res f sp pc' rs :: stack) fd rs##args m bc)
+        E0 (Callstate (Stackframe res f sp pc' rs :: stack) fd rs##args m bc')
   | exec_Btailcall sig ros args stk m' bc' fd:
       find_function ros rs = Some fd ->
       funsig fd = sig ->
@@ -480,9 +480,9 @@ Inductive step: state -> trace -> state -> Prop :=
       (EXTCALL: external_call ef ge args m t res m')
       :step (Callstate stack (External ef) args m bc)
           t (Returnstate stack res m' bc')
-  | exec_return stack res f sp pc rs vres m bc
+  | exec_return stack res f sp pc rs vres m bc bc'
       :step (Returnstate (Stackframe res f sp pc rs :: stack) vres m bc)
-         E0 (State stack f sp pc (rs#res <- vres) m bc)
+         E0 (State stack f sp pc (rs#res <- vres) m bc')
 .
 
 End RELSEM.
