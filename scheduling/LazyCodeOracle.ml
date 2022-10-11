@@ -96,7 +96,7 @@ let detect_constants elts =
       | None -> ()
   in
   let rec detect_constants_rec pc = function
-    | Bop (op, _, dst, _) -> detect_constants_aux (Some op, pc) dst
+    | Bop (op, _, dst, _) -> detect_constants_aux (Some (op, pc)) dst
     | Bload (_, _, _, _, _, dst, _) | BF (Bcall (_, _, _, dst, _), _) ->
         detect_constants_aux None dst
     | BF (Bbuiltin (_, _, bdst, _), _) ->
@@ -120,7 +120,7 @@ let detect_candidates pc ibf =
           let trap = if is_trap then TRAP else NOTRAP in
           make_op_ckey !offset pc trap op args dst
     | Bload (trap, chk, addr, args, aaddr, dst, _) ->
-        if !ok_trap then make_load_ckey !offset trap chk addr args aaddr
+        if !ok_trap then make_load_ckey !offset pc trap chk addr args aaddr
     | Bseq (ib1, ib2) | Bcond (_, _, ib1, ib2, _) ->
         detect_candidates_rec offset pc ib1;
         detect_candidates_rec offset pc ib2
@@ -171,7 +171,7 @@ let match_load_ckey trap chk addr args = function
   | _ -> false
 
 let extract_ckey_args = function
-  | CCM (CMop (_, _, args)) | CCM (CMload (_, _, _, args)) | CSR (_, _, args) ->
+  | CCM (CMop (_, _, args)) | CCM (CMload (_, _, _, args, _)) | CSR (_, _, args) ->
       args
 
 (** Local analysis part *)
@@ -919,8 +919,8 @@ let mark_updated_op op args nargs =
   in
   mark_updated_ckey ckey nargs
 
-let mark_updated_load trap chk addr args nargs =
-  let ckey = CCM (CMload (trap, chk, addr, args)) in
+let mark_updated_load trap chk addr args nargs aaddr =
+  let ckey = CCM (CMload (trap, chk, addr, args, aaddr)) in
   mark_updated_ckey ckey nargs
 
 let subst_arg old_a new_a arg = if arg = old_a then new_a else arg
@@ -968,7 +968,7 @@ let forward_replace pc offset_target ckey vaux ib =
         else (
           stop := true;
           Bseq (build_move (), ib))
-    | Bload (trap, chk, addr, args, dst, iinfo) ->
+    | Bload (trap, chk, addr, args, aaddr, dst, iinfo) ->
         let matched = match_load_ckey trap chk addr args ckey && dst <> vaux in
         if !stop then ib
         else if Option.is_none !orig_dst then
@@ -978,8 +978,8 @@ let forward_replace pc offset_target ckey vaux ib =
           else ib
         else if dst <> vaux && dst <> get_some !orig_dst && not matched then (
           let nargs = tsubst_arg_list args in
-          if nargs <> args then mark_updated_load trap chk addr args nargs;
-          Bload (trap, chk, addr, nargs, tsubst_arg dst, iinfo))
+          if nargs <> args then mark_updated_load trap chk addr args nargs aaddr;
+          Bload (trap, chk, addr, nargs, aaddr, tsubst_arg dst, iinfo))
         else (
           stop := true;
           Bseq (build_move (), ib))
@@ -987,9 +987,9 @@ let forward_replace pc offset_target ckey vaux ib =
         if !stop || (Option.is_none !orig_dst && replace_mode > 0) then ib
         else
           match ib with
-          | Bstore (chk, addr, args, src, iinfo) ->
+          | Bstore (chk, addr, args, aaddr, src, iinfo) ->
               if Option.is_some !orig_dst then
-                Bstore (chk, addr, tsubst_arg_list args, tsubst_arg src, iinfo)
+                Bstore (chk, addr, tsubst_arg_list args, aaddr, tsubst_arg src, iinfo)
               else ib
           | Bseq (Bcond (_, _, _, _, _), ib2) -> Bseq (build_move (), ib)
           | Bseq (ib1, ib2) ->
@@ -1432,11 +1432,11 @@ let is_incompatible_sradd op args sr_args ibf last_reg offset_target =
             && ((not (is_sr_update_op op')) || List.hd args' <> dst)
           then sr_var_read args'
           else false
-      | Bstore (_, _, args', _, _)
+      | Bstore (_, _, args', _, _, _)
       | Bcond (_, args', _, _, _)
       | BF (Btailcall (_, _, args'), _) ->
           sr_var_read args'
-      | Bload (_, _, _, args', dst, _) | BF (Bcall (_, _, args', dst, _), _) ->
+      | Bload (_, _, _, args', _, dst, _) | BF (Bcall (_, _, args', dst, _), _) ->
           non_affine_write dst || sr_var_read args'
       | BF (Bjumptable (r, _), _) | BF (Breturn (Some r), _) ->
           sr_var_read [ r ]

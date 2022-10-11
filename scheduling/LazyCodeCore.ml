@@ -75,7 +75,7 @@ type lct_predicate_t =
 
 type cm_ckey_t =
   | CMop of trapping_mode * operation * P.t list
-  | CMload of trapping_mode * memory_chunk * addressing * P.t list
+  | CMload of trapping_mode * memory_chunk * addressing * P.t list * ValueDomain.aval
 
 type sr_t = SRmul | SRadd
 type ckey_t = CCM of cm_ckey_t | CSR of sr_t * operation * P.t list
@@ -287,7 +287,7 @@ let is_sr_mul_ckey = function
 let is_constant_reg r = Option.is_some (Hashtbl.find_opt constants r)
 
 let is_trapping_ckey = function
-  | CCM (CMload (_, _, _, _)) | CCM (CMop (TRAP, _, _)) -> true
+  | CCM (CMload (_, _, _, _, _)) | CCM (CMop (TRAP, _, _)) -> true
   | _ -> false
 
 (** Default predicate value, this setting is very important and quite touchy... *)
@@ -541,7 +541,7 @@ let print_cand pp (ckey, cand) =
           PrintAST.print_trapping_mode trap
           (print_operation PrintRTL.reg)
           (op, args) print_imap cand.lhs cand.memdep
-    | CCM (CMload (trap, chk, addr, args)) ->
+    | CCM (CMload (trap, chk, addr, args, aaddr)) ->
         fprintf pp "[CMload of (%a, %s, %a)] (n=[%a], memdep=%b) / "
           PrintAST.print_trapping_mode trap
           (PrintAST.name_of_chunk chk)

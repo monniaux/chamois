@@ -39,7 +39,7 @@ Definition sval_get_hid (sv: sval): hashcode :=
   | Sinput _ hid => hid
   | Sop _ _ hid => hid
   | Sfoldr _ _ _ hid => hid
-  | Sload _ _ _ _ _ hid => hid
+  | Sload _ _ _ _ _ _ hid => hid
   end.
 
 Definition list_sval_get_hid (lsv: list_sval): hashcode :=
@@ -51,7 +51,7 @@ Definition list_sval_get_hid (lsv: list_sval): hashcode :=
 Definition smem_get_hid (sm: smem): hashcode :=
   match sm with
   | Sinit hid => hid
-  | Sstore _ _ _ _ _ hid => hid
+  | Sstore _ _ _ _ _ _ hid => hid
   end.
 
 Definition sval_set_hid (sv: sval) (hid: hashcode): sval :=

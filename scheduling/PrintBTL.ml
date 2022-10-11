@@ -192,7 +192,7 @@ let rec print_sval pp = function
       let fargs = [i2p 1; i2p 1] in
       fprintf pp "Sfoldr (%a, %a, %a)" (print_operation reg)
         (op, fargs) print_lsval lsv print_sval sv0
-  | Sload (sm, trap, chk, addr, lsv, hc) ->
+  | Sload (sm, trap, chk, addr, lsv, aaddr, hc) ->
       fprintf pp "Sload%a (%a, %a, %s, %a, %a)"
         print_sval_hc hc
         print_smem sm
