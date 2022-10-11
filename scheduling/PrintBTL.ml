@@ -4,6 +4,7 @@ open Datatypes
 open Maps
 open BTL
 open PrintAST
+open PrintVA
 open DebugPrint
 open BTLtypes
 open BTL_Invariants
@@ -12,6 +13,10 @@ open PrintOp
 open RTLcommonaux
 
 (* Printing of BTL code *)
+
+(* options *)
+let print_aaddr_annot_opt = ref false
+let print_sval_hashcode_opt = ref false
 
 let reg pp r = fprintf pp "x%d" (P.to_int r)
 
@@ -27,6 +32,10 @@ let ros pp = function
 let print_succ pp s = fprintf pp "\tsucc %d\n" (P.to_int s)
 let print_pref pp pref = fprintf pp "%s" pref
 
+let print_aaddr pp a =
+  if !print_aaddr_annot_opt
+  then fprintf pp " %a" print_aval a
+
 let rec print_iblock pp is_rec pref ib =
   match ib with
   | Bnop None ->
@@ -41,13 +50,14 @@ let rec print_iblock pp is_rec pref ib =
         (op, args)
   | Bload (trap, chunk, addr, args, aaddr, dst, iinfo) ->
       print_pref pp pref;
-      fprintf pp "%d: Bload: %a = %s[%a]%a\n" iinfo.inumb reg dst
+      fprintf pp "%d: Bload: %a = %s[%a%a]%a\n" iinfo.inumb reg dst
         (name_of_chunk chunk) (print_addressing reg) (addr, args)
+        print_aaddr aaddr
         print_trapping_mode trap
   | Bstore (chunk, addr, args, aaddr, src, iinfo) ->
       print_pref pp pref;
-      fprintf pp "%d: Bstore: %s[%a] = %a\n" iinfo.inumb (name_of_chunk chunk)
-        (print_addressing reg) (addr, args) reg src
+      fprintf pp "%d: Bstore: %s[%a%a] = %a\n" iinfo.inumb (name_of_chunk chunk)
+        (print_addressing reg) (addr, args) print_aaddr aaddr reg src
   | BF (Bcall (sg, fn, args, res, s), iinfo) ->
       print_pref pp pref;
       fprintf pp "%d: Bcall: %a = %a(%a)\n" iinfo.inumb reg res ros fn regs args;
@@ -155,8 +165,9 @@ let print_rop pp (rop, args) =
   match rop with
   | Rop op -> fprintf pp "Rop [%a]" (print_operation reg) (op, args)
   | Rload (trap, chk, addr, aaddr) ->
-      fprintf pp "Rload [%a, %s, %a]" print_trapping_mode trap
+      fprintf pp "Rload [%a, %s, %a%a]" print_trapping_mode trap
         (name_of_chunk chk) (print_addressing reg) (addr, args)
+        print_aaddr aaddr
 
 let rec lir_to_lr = function [] -> [] | ir :: lir -> ir.regof :: lir_to_lr lir
 
@@ -171,8 +182,6 @@ let rec lsval_length = function
   | Scons (_, lsv, _) -> 1 + lsval_length lsv
 
 let fake_args lsv = List.init (lsval_length lsv) (fun _ -> i2p 1)
-
-let print_sval_hashcode_opt = ref true
 
 let print_sval_hc pp hc =
     if !print_sval_hashcode_opt
@@ -193,13 +202,14 @@ let rec print_sval pp = function
       fprintf pp "Sfoldr (%a, %a, %a)" (print_operation reg)
         (op, fargs) print_lsval lsv print_sval sv0
   | Sload (sm, trap, chk, addr, lsv, aaddr, hc) ->
-      fprintf pp "Sload%a (%a, %a, %s, %a, %a)"
+      fprintf pp "Sload%a (%a, %a, %s, %a, %a%a)"
         print_sval_hc hc
         print_smem sm
         print_trapping_mode trap
         (name_of_chunk chk)
         (print_addressing reg) (addr, fake_args lsv)
         print_lsval lsv
+        print_aaddr aaddr
 
 and print_lsval pp = function
   | Snil hc -> fprintf pp "%a" print_sval_hc hc
@@ -209,10 +219,10 @@ and print_lsval pp = function
 and print_smem pp = function
   | Sinit hc -> fprintf pp "Sinit%a" print_sval_hc hc
   | Sstore (sm, chk, addr, lsv, aaddr, src, hc) ->
-      fprintf pp "Sstore%a (%a, %s, %a, %a, %a)" print_sval_hc hc print_smem sm (name_of_chunk chk)
-        (print_addressing reg)
-        (addr, fake_args lsv)
+      fprintf pp "Sstore%a (%a, %s, %a, %a, %a%a)" print_sval_hc hc print_smem sm (name_of_chunk chk)
+        (print_addressing reg) (addr, fake_args lsv)
         print_lsval lsv print_sval src
+        print_aaddr aaddr
 
 let rec print_list_sval pp = function
   | [] -> ()
