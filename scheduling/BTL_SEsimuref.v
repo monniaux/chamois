@@ -10,6 +10,7 @@ Require Import OptionMonad BTL BTL_SEtheory.
 Require Import ValueDomain.
 Import ListNotations.
 Import SvalNotations.
+Import HConsing.
 
 Local Open Scope option_monad_scope.
 Local Open Scope lazy_bool_scope.
@@ -30,6 +31,72 @@ Record se_mode := {
 
 Definition ctx_se_mode (m : se_mode) (ctx : iblock_common_context) : Prop :=
   ctx_strict_reflect (ctx_bc ctx) (se_abs_strict m).
+
+(** Getters and setters for hid *)
+
+Definition sval_get_hid (sv: sval): hashcode :=
+  match sv with
+  | Sinput _ hid => hid
+  | Sop _ _ hid => hid
+  | Sfoldr _ _ _ hid => hid
+  | Sload _ _ _ _ _ hid => hid
+  end.
+
+Definition list_sval_get_hid (lsv: list_sval): hashcode :=
+  match lsv with
+  | Snil hid => hid
+  | Scons _ _ hid => hid
+  end.
+
+Definition smem_get_hid (sm: smem): hashcode :=
+  match sm with
+  | Sinit hid => hid
+  | Sstore _ _ _ _ _ hid => hid
+  end.
+
+Definition sval_set_hid (sv: sval) (hid: hashcode): sval :=
+  match sv with
+  | Sinput r _ => Sinput r hid
+  | Sop o lsv _ => Sop o lsv hid
+  | Sfoldr op lsv sv0 _ => Sfoldr op lsv sv0 hid
+  | Sload sm trap chunk addr lsv aaddr _ => Sload sm trap chunk addr lsv aaddr hid
+  end.
+
+Definition list_sval_set_hid (lsv: list_sval) (hid: hashcode): list_sval :=
+  match lsv with
+  | Snil _ => Snil hid
+  | Scons sv lsv _ => Scons sv lsv hid
+  end.
+
+Definition smem_set_hid (sm: smem) (hid: hashcode): smem :=
+  match sm with
+  | Sinit _ => Sinit hid
+  | Sstore sm chunk addr lsv aaddr srce _ => Sstore sm chunk addr lsv aaddr srce hid
+  end.
+
+Lemma sval_set_hid_correct ctx x y:
+  sval_set_hid x unknown_hid = sval_set_hid y unknown_hid ->
+  sval_equiv ctx x y.
+Proof.
+  destruct x, y; intro H; inversion H; subst; simpl; auto.
+Qed.
+Global Hint Resolve sval_set_hid_correct: core.
+
+Lemma list_sval_set_hid_correct ctx x y:
+  list_sval_set_hid x unknown_hid = list_sval_set_hid y unknown_hid ->
+  list_sval_equiv ctx x y.
+Proof.
+  destruct x, y; intro H; inversion H; subst; simpl; auto.
+Qed.
+Global Hint Resolve list_sval_set_hid_correct: core.
+
+Lemma smem_set_hid_correct ctx x y:
+  smem_set_hid x unknown_hid = smem_set_hid y unknown_hid ->
+  smem_equiv ctx x y.
+Proof.
+  destruct x, y; intro H; inversion H; subst; simpl; auto.
+Qed.
+Global Hint Resolve smem_set_hid_correct: core.
 
 (** * refined (symbolic) internal state and abstract operators over states *)
 

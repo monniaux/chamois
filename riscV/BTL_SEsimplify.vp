@@ -4,9 +4,10 @@ Require Import Op Registers.
 Require Import BTL_SEtheory.
 Require Import BTL_SEsimuref.
 Require Import Asmgen Asmgenproof1.
-Require Import OptionMonad.
+Require Import OptionMonad ImpHCons.
 
 Import SvalNotations.
+Import PureComparisons.
 
 (** Useful functions for conditions/branches expansion *)
 
@@ -460,174 +461,192 @@ Local Open Scope positive_scope.
 
 (** * Affine terms rewritings *)
 
-(** ** Affine addition *)
+Declare Scope hashlist_match.
+Notation "'[]'" := (Snil _): hashlist_match.
+Notation "'[' sv1 ';' sv2 ']'" := (Scons sv1 (Scons sv2 (Snil _) _) _): hashlist_match.
 
-Nondetfunction match_add_term_values sv1 sv2 :=
-  match sv1, sv2 with
-  | Sop (Olongconst l) (Snil hid1) hid2, Sinput r hid3 => Some (l, r)
-  | Sinput r hid3, Sop (Olongconst l) (Snil hid1) hid2 => Some (l, r)
-  | _, _ => None
-  end.
-  
-Nondetfunction affine_long_add_aux sv1 sv2 :=
-  match sv1, sv2 with
-  | Sop (Olongconst l1) args1 hid1, Sop (Olongconst l2) args2 hid2 =>
-      Some (fSop (Olongconst (Int64.add l1 l2)) fSnil)
-  | Sop Omull (Scons sv1 (Scons sv2 (Snil hid1) hid2) hid3) hid4,
-    Sop Omull (Scons sv3 (Scons sv4 (Snil hid5) hid6) hid7) hid8 =>
-      SOME lr1 <- match_add_term_values sv1 sv2 IN
-      SOME lr2 <- match_add_term_values sv3 sv4 IN
-      let (l1, r1) := lr1 in
-      let (l2, r2) := lr2 in
-      if r1 =? r2 then
-        let l := Int64.add l1 l2 in
-        Some (fSop Omull (make_lfsv_cmp false (fSop (Olongconst l) fSnil) (fSinput r1)))
-      else None
-  | _, _ => None
+Declare Scope hashlist_full.
+Notation "[ \ h ]" := (Snil h): hashlist_full.
+Notation "[ sv1 \ h1 ; sv2 \ h2 ; \ h3 ]" := (Scons sv1 (Scons sv2 (Snil h1) h2) h3) (h2 at next level): hashlist_full.
+
+Local Open Scope hashlist_full.
+
+Definition op_aff64_rv := Oaddl.
+
+Nondetfunction select_op_aff64_rv op :=
+  match op with
+  | Oaddl => true
+  | _ => false
   end.
 
-Nondetfunction match_mul_term sv1 sv2 :=
-  match sv1, sv2 with
-  | Sop (Olongconst l) (Snil hid1) hid2, Sop Omull (Scons svm1 (Scons svm2 (Snil hid3) hid4) hid5) hid6 =>
-      Some (sv1, sv2)
-  | Sop Omull (Scons svm1 (Scons svm2 (Snil hid3) hid4) hid5) hid6, Sop (Olongconst l) (Snil hid1) hid2 =>
-      Some (sv2, sv1)
-  | _, _ => None
-  end.
-
-Nondetfunction affine_long_add sv1 sv2 :=
-  match sv1, sv2 with
-  | Sop Oaddl (Scons sv1 (Scons sv2 (Snil hid1) hid2) hid3) hid4,
-    Sop Oaddl (Scons sv3 (Scons sv4 (Snil hid5) hid6) hid7) hid8 =>
-      SOME svCM1 <- match_mul_term sv1 sv2 IN
-      SOME svCM2 <- match_mul_term sv3 sv4 IN
-      let (svC1, svM1) := svCM1 in
-      let (svC2, svM2) := svCM2 in
-      SOME svC <- affine_long_add_aux svC1 svC2 IN
-      SOME svM <- affine_long_add_aux svM1 svM2 IN
-      Some (fSop Oaddl (make_lfsv_cmp false svC svM))
-  | _, _ => affine_long_add_aux sv1 sv2
-  end.
-
-(** ** Affine multiplication *)
-
-Notation "'[]'" := (Snil _).
-Notation "'[' sv1 ';' sv2 ']'" := (Scons sv1 (Scons sv2 (Snil _) _) _).
-
-Fixpoint affine_long_mul sv l (rec_mode: bool) : option (sval * positive) :=
+Nondetfunction find_subterm_aff64_rv sv :=
   match sv with
-  | Sinput r _ =>
-      let const := fSop (Olongconst l) fSnil in
-      Some (fSop Omull (make_lfsv_cmp false const sv), r)
-  | Sop (Olongconst l') [] _ =>
-      Some (fSop (Olongconst (Int64.mul l l')) fSnil, xH)
-  | Sop Omull (Scons ((Sop (Olongconst l') _ _) as svC)
-      (Scons ((Sinput r _) as svI) (Snil _) _) _) _
-  | Sop Omull (Scons ((Sinput r _) as svI) 
-      (Scons ((Sop (Olongconst l') _ _) as svC) (Snil _) _) _) _ =>
-      SOME svrC <- affine_long_mul svC l false IN
-      let (svC', _) := svrC in
-      Some (fSop Omull (make_lfsv_cmp false svC' svI), r)
-  | Sop Oaddl [ svL ; svR ] _ =>
-      (* can recurse on the right only *)
-      if negb rec_mode then None else
-      SOME svrL <- affine_long_mul svL l false IN
-      SOME svrR <- affine_long_mul svR l true IN
-      let (svL, r1) := svrL in let (svR, r2) := svrR in
-      let (max, order) := if r1 <=? r2 then (r2, false) else (r1, true) in
-      Some (fSop Oaddl (make_lfsv_cmp order svL svR), max)
+  | Sinput r h => Some (inr r)
+  | Sop (Olongconst l) [ \ h1 ] h2 => Some (inl l)
   | _ => None
   end.
 
-(** Some tests to see if it works:
-    LHS: input; RHS: expected output
- *)
+Definition find_term_const_aff64_rv sv1 sv2 :=
+  match find_subterm_aff64_rv sv1, find_subterm_aff64_rv sv2 with
+  | Some (inl l), _ => Some (l, sv2)
+  | _, Some (inl l) => Some (l, sv1)
+  | _, _ => None
+  end.
+
+Nondetfunction find_mul_aff64_rv sv :=
+  match sv with
+  | Sop Omull [ sv1 \ h1 ; sv2 \ h2; \ h3 ] h4 =>
+      find_term_const_aff64_rv sv1 sv2
+  | _ => None
+  end.
+
+Definition build_const_aff64_rv l := fSop (Olongconst l) fSnil.
+Definition build_mul_aff64_rv sv1 sv2 := fSop Omull (make_lfsv_cmp false sv1 sv2).
+Definition build_flsv_single sv := fScons sv fSnil.
+
+Definition scale_aff64_rv l1 sv :=
+  match find_mul_aff64_rv sv with
+  | Some (l2, sv') =>
+      let const := build_const_aff64_rv (Int64.mul l1 l2) in
+      build_mul_aff64_rv const sv'
+  | None =>
+      match find_subterm_aff64_rv sv with
+      | Some (inl l2) =>
+          build_const_aff64_rv (Int64.mul l1 l2)
+      | _ =>
+          let const := build_const_aff64_rv l1 in
+          build_mul_aff64_rv const sv
+      end
+  end.
+
+Nondetfunction is_aff64_rv sv :=
+  match sv with
+  | Sfoldr op l sv0 h =>
+      if select_op_aff64_rv op then Some (Oaddl, l, sv0)
+      else None
+  | _ => None
+  end.
+
+Definition merge_aff64_rv sv1 sv2 :=
+  match find_mul_aff64_rv sv1, find_mul_aff64_rv sv2 with
+  | Some (l1, sv1), Some (l2, sv2) =>
+      let const := build_const_aff64_rv (Int64.add l1 l2) in
+      Some (build_mul_aff64_rv const sv1)
+  | Some (l, sv), None
+  | None, Some (l, sv) =>
+      let const := build_const_aff64_rv (Int64.add Int64.one l) in
+      Some (build_mul_aff64_rv const sv)
+  | _, _ => match find_subterm_aff64_rv sv1 with
+            | Some (inr _) =>
+                let const := build_const_aff64_rv (Int64.repr 2) in
+                Some (build_mul_aff64_rv const sv1)
+            | _ => None
+            end
+  end.
+
+Definition acc0_aff64_rv sv1 sv2 :=
+  match find_subterm_aff64_rv sv1, find_subterm_aff64_rv sv2 with
+  | Some (inl l1), Some (inl l2) => build_const_aff64_rv (Int64.add l1 l2)
+  | _, _ => fSop op_aff64_rv (make_lfsv_cmp false sv1 sv2)
+  end.
+
+Definition compare_aff64_rv sv1 sv2 :=
+  match find_mul_aff64_rv sv1, find_mul_aff64_rv sv2 with
+  | Some (l1, sv1), Some (l2, sv2) => fast_cmp sval_get_hid sv1 sv2
+  | Some (l, sv), None => fast_cmp sval_get_hid sv sv2
+  | None, Some (l, sv) => fast_cmp sval_get_hid sv sv1
+  | _, _ => fast_cmp sval_get_hid sv1 sv2
+  end.
+
+Declare Scope sum_type_scope.
+
+Notation "'INL' X <- A 'IN' B" := (match A with inl X => B | inr _ => None end)
+         (at level 200, X name, A at level 100, B at level 200)
+         : sum_type_scope.
+
+Local Open Scope sum_type_scope.
+
+Definition foldrof_aff64_rv sv: (operation * list_sval * sval) :=
+  match is_aff64_rv sv with
+  | Some (op, lsv, sv0) => (op, lsv, sv0)
+  | None =>
+      match find_subterm_aff64_rv sv with
+      | Some (inl l) => (op_aff64_rv, fSnil, build_const_aff64_rv l)
+      | _ =>
+          let lsv := build_flsv_single sv in
+          (op_aff64_rv, lsv, build_const_aff64_rv Int64.zero)
+      end
+  end.
+
+Local Open Scope lazy_bool_scope.
+
+Definition add_foldr_aff64_rv sv1 sv2 :=
+  let (t1, sv0_1) := foldrof_aff64_rv sv1 in let (op1, lsv1) := t1 in
+  let (t2, sv0_2) := foldrof_aff64_rv sv2 in let (op2, lsv2) := t2 in
+  if eq_operation op1 op2 &&& select_op_aff64_rv op1 then
+    let lsv := merge merge_aff64_rv compare_aff64_rv lsv1 lsv2 in
+    SOME s_l1_sv <- find_subterm_aff64_rv sv0_1 IN
+    SOME s_l2_sv <- find_subterm_aff64_rv sv0_2 IN
+    INL l1 <- s_l1_sv IN INL l2 <- s_l2_sv IN
+    let const := build_const_aff64_rv (Int64.add l1 l2) in
+    Some (fSfoldr op1 lsv const)
+  else None.
+
+(** Some examples for computing affine forms *)
 
 (*
-
-(** (3 + x1) * 10 = Some (30 + 10 * x1) *)
-Compute affine_long_mul
-  (fSop Oaddl
-    (fScons (fSop (Olongconst (Int64.repr 3)) fSnil)
-    (fScons (fSinput xH) fSnil)))
-  (Int64.repr 10).
-
-(** x1 * x1 * 10 = None (not under affine form) *)
-Compute affine_long_mul
-  (fSop Omull
-    (fScons (fSinput xH)
-    (fScons (fSinput xH) fSnil)))
-  (Int64.repr 10).
-
-(** ((x4 * 12 + x7) + 3) * 12 = Some(36 + 144 * x4 + 12 * x7) *)
-Compute affine_long_mul
-  (fSop Oaddl
-    (fScons (fSop Oaddl
-      (fScons (fSop Omull
-        (fScons (fSinput (xO (xO xH)))
-        (fScons (fSop (Olongconst (Int64.repr 12)) fSnil) fSnil)))
-      (fScons (fSinput (xI (xI xH))) fSnil)))
-    (fScons (fSop (Olongconst (Int64.repr 3)) fSnil) fSnil)))
-  (Int64.repr 12).
-
-(** (2 + (x1 * 2)) + (8 + (x1 * 8)) = 10 * (10 * x1) *)
-Compute affine_long_add
-  (fSop Oaddl
-    (fScons (fSop (Olongconst (Int64.repr 2)) fSnil)
-    (fScons (fSop Omull
-      (fScons (fSinput xH)
-      (fScons (fSop (Olongconst (Int64.repr 2)) fSnil) fSnil))) fSnil)))
-  (fSop Oaddl
-    (fScons (fSop (Olongconst (Int64.repr 8)) fSnil)
-    (fScons (fSop Omull
-      (fScons (fSinput xH)
-      (fScons (fSop (Olongconst (Int64.repr 8)) fSnil) fSnil))) fSnil))).
-
-(** (x1 * 2) + (8 * x1) = (10 * x1) *)
-Compute affine_long_add
-  (fSop Omull
-    (fScons (fSinput xH)
-    (fScons (fSop (Olongconst (Int64.repr 2)) fSnil) fSnil)))
-  (fSop Omull
-    (fScons (fSop (Olongconst (Int64.repr 8)) fSnil)
-    (fScons (fSinput xH) fSnil))).
-
- *)
-
-(** Filtering multiplications before entering the recursive
-    affine transformation *)
-
-Definition ok_sr_long (sv: sval) :=
-  match sv with
-  | Sop (Olongconst l) args hid => Some l
-  | _ => None
+Definition wrapper_add sv1 sv2 :=
+  match add_foldr_aff64_rv sv1 sv2 with
+  | Some sv => sv
+  | None => fSinput xH
   end.
 
-Definition ok_sr_mul (sv1 sv2: sval) : option (int64 * sval) :=
-  match ok_sr_long sv1, ok_sr_long sv2 with
-  | Some l, _ => Some (l, sv2)
-  | _, Some l => Some (l, sv1)
-  | _, _ => None
-  end.
+Definition wrapper_mul sv l :=
+  rescale select_op_aff64_rv (scale_aff64_rv l) sv.
+
+Definition n2p n := BinPosDef.Pos.of_nat n.
+Definition n2l n := Int64.repr n.
+
+Local Open Scope hashlist_match.
+Declare Scope affine_examples.
+
+Notation "s1 \+ s2" := (wrapper_add s1 s2) (at level 50, left associativity): affine_examples.
+Notation "s \* l" := (wrapper_mul s l) (at level 40, left associativity): affine_examples.
+Notation "[ x ; y ; .. ; z ]" := (fScons x (fScons y .. (fScons z fSnil) ..)): affine_examples.
+Notation "'OL' n" := (fSop (Olongconst (n2l n)) []) (at level 30): affine_examples.
+Notation "'OI' n" := (fSinput (n2p n)) (at level 30): affine_examples.
+
+Local Open Scope affine_examples.
+
+(* 3 + x1 = [1 * x1] + 3 *)
+Compute (OL 3) \+ (OI 1).
+
+(* x1 + 3 = [1 * x1] + 3 *)
+Compute (OI 1) \+ (OL 3).
+
+(* (3 + x1) * 10 = [10 * x1] + 30 *)
+Compute ((OL 3) \+ (OI 1)) \* (n2l 10).
+
+Local Close Scope affine_examples.
+*)
 
 (** Rewriting SR *)
 
 Definition op_strength_reduction (op: operation) (lsv: list sval) :=
   match op, lsv with
-  | Oshllimm n, sv1 :: nil =>
+  | Oshllimm n, sv :: nil =>
       if negb (Int.ltu n Int64.iwordsize') then None else
-      SOME svr <- affine_long_mul sv1 (Int64.shl' Int64.one n) true IN
-      Some (fst svr)
+      let l := Int64.shl' Int64.one n in
+      Some (rescale select_op_aff64_rv (scale_aff64_rv l) sv)
   | Oaddlimm l, sv :: nil =>
-      let const := fSop (Olongconst l) fSnil in
-      Some (fSop Oaddl (make_lfsv_cmp false const sv))
+      let const := build_const_aff64_rv l in
+      add_foldr_aff64_rv const sv
   | Oaddl, sv1 :: sv2 :: nil =>
-      affine_long_add sv1 sv2
+      add_foldr_aff64_rv sv1 sv2
   | Omull, sv1 :: sv2 :: nil =>
-      SOME l_sv <- ok_sr_mul sv1 sv2 IN
+      SOME l_sv <- find_term_const_aff64_rv sv1 sv2 IN
       let (l, sv) := l_sv in
-      SOME svr <- affine_long_mul sv l true IN
-      Some (fst svr)
+      Some (rescale select_op_aff64_rv (scale_aff64_rv l) sv)
   | _, _ => None
   end.
 

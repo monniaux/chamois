@@ -125,6 +125,7 @@ Import HConsing.
 Inductive sval :=
   | Sinput (r: reg) (hid: hashcode)
   | Sop (op:operation) (lsv: list_sval) (hid: hashcode)
+  | Sfoldr (op:operation) (lsv: list_sval) (sv0: sval) (hid: hashcode)
   | Sload (sm: smem) (trap: trapping_mode) (chunk:memory_chunk)
       (addr:addressing) (lsv:list_sval) (aaddr: aval) (hid: hashcode)
 (** list of symbolic values *)
@@ -153,6 +154,7 @@ Definition fst_lsv lsv :=
 
 Definition fSinput (r: reg) := Sinput r unknown_hid.
 Definition fSop (op:operation) (lsv: list_sval) := Sop op lsv unknown_hid.
+Definition fSfoldr (op:operation) (lsv: list_sval) (sv0: sval) := Sfoldr op lsv sv0 unknown_hid.
 Definition fSload (sm: smem) (trap: trapping_mode)
   (chunk:memory_chunk) (addr:addressing) (lsv:list_sval) (aaddr:aval)
  := Sload sm trap chunk addr lsv aaddr unknown_hid.
@@ -566,6 +568,8 @@ Fixpoint svfree (sv: sval) (r:reg): Prop :=
   | Sinput r' _ => r <> r'
   | Sop _ l _ =>
      lsvfree l r
+  | Sfoldr _ lsv sv0 _ =>
+     lsvfree lsv r /\ svfree sv0 r
   | Sload sm _ _ _ lsv _ _ =>
      smfree sm r /\ lsvfree lsv r
   end
@@ -588,6 +592,10 @@ Fixpoint svfreem (sv: sval): Prop :=
   | Sop op l _ =>
      op_depends_on_memory op = false
      /\ lsvfreem l
+  | Sfoldr op l sv0 _ =>
+     op_depends_on_memory op = false
+     /\ lsvfreem l
+     /\ svfreem sv0
   | Sload _ _ _ _ _ _ _ => False
   | _ => True
   end

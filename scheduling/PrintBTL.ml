@@ -9,6 +9,7 @@ open BTLtypes
 open BTL_Invariants
 open BTL_SEsimuref
 open PrintOp
+open RTLcommonaux
 
 (* Printing of BTL code *)
 
@@ -106,7 +107,7 @@ let print_btl_block pp ibf n =
     fprintf pp "[BTL Liveness] ";
     print_regset ibf.binfo.input_regs;
     fprintf pp "\n";
-    fprintf pp "[BTL block %d with inumb %d]\n" (P.to_int n) ibf.binfo.bnumb;
+    fprintf pp "[BTL block %d with bnumb %d]\n" (P.to_int n) ibf.binfo.bnumb;
     print_iblock pp true "  " ibf.entry;
     fprintf pp "\n")
   else ()
@@ -122,7 +123,7 @@ let print_btl_code pp btl =
         fprintf pp "[BTL Liveness] ";
         print_regset ibf.binfo.input_regs;
         fprintf pp "\n";
-        fprintf pp "[BTL block %d with inumb %d]\n" (P.to_int n) ibf.binfo.bnumb;
+        fprintf pp "[BTL block %d with bnumb %d]\n" (P.to_int n) ibf.binfo.bnumb;
         fprintf pp "\n";
         print_iblock pp true "  " ibf.entry;
         fprintf pp "\n")
@@ -169,7 +170,7 @@ let rec lsval_length = function
   | Snil _ -> 0
   | Scons (_, lsv, _) -> 1 + lsval_length lsv
 
-let fake_args lsv = List.init (lsval_length lsv) (fun _ -> P.of_int 1)
+let fake_args lsv = List.init (lsval_length lsv) (fun _ -> i2p 1)
 
 let print_sval_hashcode_opt = ref true
 
@@ -187,7 +188,11 @@ let rec print_sval pp = function
         print_sval_hc hc
         (print_operation reg) (op, fake_args lsv)
         print_lsval lsv
-  | Sload (sm, trap, chk, addr, lsv, aaddr, hc) ->
+  | Sfoldr (op, lsv, sv0, _) ->
+      let fargs = [i2p 1; i2p 1] in
+      fprintf pp "Sfoldr (%a, %a, %a)" (print_operation reg)
+        (op, fargs) print_lsval lsv print_sval sv0
+  | Sload (sm, trap, chk, addr, lsv, hc) ->
       fprintf pp "Sload%a (%a, %a, %s, %a, %a)"
         print_sval_hc hc
         print_smem sm

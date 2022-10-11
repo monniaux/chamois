@@ -554,6 +554,10 @@ Next Obligation. repeat split; intros; intros []; congruence. Qed.
 Next Obligation. repeat split; intros; intros []; congruence. Qed.
 Next Obligation. repeat split; intros; intros []; congruence. Qed.
 Next Obligation. repeat split; intros; intros []; congruence. Qed.
+Next Obligation. repeat split; intros; intros []; congruence. Qed.
+Next Obligation. repeat split; intros; intros []; congruence. Qed.
+Next Obligation. repeat split; intros; intros []; congruence. Qed.
+Next Obligation. repeat split; intros; intros []; congruence. Qed.
 
 End UtilityFunctions.
 

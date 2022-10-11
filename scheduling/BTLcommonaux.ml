@@ -170,11 +170,14 @@ let rec get_regs_ib = function
   | BF (Bjumptable (arg, _), _) -> [ arg ]
   | _ -> []
 
-let rec find_last_reg_btl = function
-  | [] -> ()
-  | (pc, ibf) :: k ->
-      traverse_list reg (get_regs_ib ibf.entry);
-      find_last_reg_btl k
+let find_last_reg_btl elts =
+  reg := 1;
+  let rec find_last_reg_btl_rec = function
+    | [] -> ()
+    | (pc, ibf) :: k ->
+        traverse_list reg (get_regs_ib ibf.entry);
+        find_last_reg_btl_rec k in
+  find_last_reg_btl_rec elts
 
 let plist2IS l = OrdIS.of_list (List.map p2i l)
 

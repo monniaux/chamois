@@ -129,6 +129,8 @@ Parameter btl_bb : unit -> bool.
 (* btl_sb = freg-renaming \/ fif-lift \/ fprepass *)
 Parameter btl_sb : unit -> bool.
 
+Parameter lct_tun : unit -> bool.
+
 (** Generate inline division *)
 Parameter inline_fp_div32 : unit -> bool.
 Parameter inline_fp_div64 : unit -> bool.

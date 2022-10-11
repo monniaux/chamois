@@ -1,7 +1,9 @@
-(* Declare Scope option_monad_scope. *)
+Require Import List.
+
+Declare Scope option_monad_scope.
 
 Notation "'SOME' X <- A 'IN' B" := (match A with Some X => B | None => None end)
-         (at level 200, X ident, A at level 100, B at level 200)
+         (at level 200, X name, A at level 100, B at level 200)
          : option_monad_scope.
 
 Notation "'ASSERT' A 'IN' B" := (if A then B else None)
