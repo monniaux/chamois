@@ -52,6 +52,7 @@ Require Import Coqlib Events Errors OptionMonad.
 Require Import RTL BTL BTL_SEtheory.
 Require Import BTLmatchRTL BTL_BlockSimulation.
 Require Import ValueDomain.
+Require BTL_ValueAnalysisAnnotate.
 
 
 Module BTL_BlockSimulationproof (B: BTL_BlockSimulationConfig).
@@ -602,3 +603,66 @@ Qed.
 End PRESERVATION.
 
 End BTL_BlockSimulationproof.
+
+
+
+Module BTL_BlockSimulationCompproof (B: BTL_BlockSimulationConfig).
+
+Include BTL_BlockSimulationComp B.
+Module SimuProof := BTL_BlockSimulationproof B.
+
+Local Open Scope linking_scope.
+
+Definition passes :=
+  if SimuProof.strict
+  then (mkpass BTL_ValueAnalysisAnnotate.match_prog
+    ::: mkpass SimuProof.match_prog
+    ::: pass_nil _ )
+  else (mkpass SimuProof.match_prog
+    ::: pass_nil _).
+
+Definition pass := compose_passes passes.
+
+Lemma transf_program_match prog tprog:
+  transf_program prog = OK tprog -> pass_match pass prog tprog.
+Proof.
+  unfold transf_program, pass, passes, SimuProof.strict.
+  case btl_value_analysis; simpl.
+  - intro TR.
+    eexists; split.
+    apply BTL_ValueAnalysisAnnotate.transf_program_match.
+    eexists; split.
+    apply SimuProof.transf_program_match; eassumption.
+    reflexivity.
+  - intro TR.
+    eexists; split.
+    apply SimuProof.transf_program_match; eassumption.
+    reflexivity.
+Qed.
+
+Section PRESERVATION.
+
+Variable prog: program.
+Variable tprog: program.
+
+Hypothesis TRANSL: pass_match pass prog tprog.
+
+Theorem transf_program_correct:
+  forward_simulation (sem false prog) (sem false tprog).
+Proof.
+  revert TRANSL.
+  unfold pass, passes.
+  case SimuProof.strict eqn:va_opt; simpl.
+  - intros (an_prog & M0 & _tprog & M1 & ?); subst _tprog.
+    eapply compose_forward_simulations; [|eapply compose_forward_simulations].
+    + apply BTL_ValueAnalysisAnnotate.transf_program_correct; eassumption.
+    + rewrite <- va_opt. apply SimuProof.transf_program_correct; eassumption.
+    + rewrite va_opt. apply sem_to_lax.
+  - intros (_tprog & M & ?); subst _tprog.
+    rewrite <- va_opt.
+    apply SimuProof.transf_program_correct; assumption.
+Qed.
+
+End PRESERVATION.
+
+End BTL_BlockSimulationCompproof.

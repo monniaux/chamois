@@ -4,7 +4,7 @@ Require Import RTL Registers OptionMonad BTL.
 
 Require Import Errors Linking BTL_SEtheory BTL_SEsimuref BTL_SEimpl_check.
 
-Require ValueDomain ValueAnalysis.
+Require ValueDomain ValueAnalysis BTL_ValueAnalysisAnnotate.
 
 Module Type BTL_BlockSimulationConfig.
 
@@ -12,6 +12,8 @@ Module Type BTL_BlockSimulationConfig.
   Parameter btl_optim_oracle: ValueDomain.romem -> BTL.function -> BTL.code * function_info * gluemap.
   (** Set of rewriting rules to use in SE *)
   Parameter btl_rrules: unit -> rrules_set.
+  (** Value analysis and strict semantic *)
+  Parameter btl_value_analysis: unit -> bool.
 
 End BTL_BlockSimulationConfig.
 
@@ -19,7 +21,7 @@ Module BTL_BlockSimulation (B: BTL_BlockSimulationConfig).
 
 Export B.
 
-  Definition strict := false. (* TODO: parameter *)
+  Let strict := btl_value_analysis tt.
 
 (* a specification of the verification to do on each function *)
 Record match_function (f f': BTL.function) : Prop := {
@@ -114,7 +116,7 @@ Fixpoint check_symbolic_simu_rec (f1 f2: BTL.function) (lpc: list node): res uni
   | pc :: lpc' =>
       match (fn_code f1)!pc, (fn_code f2)!pc with
       | Some ibf1, Some ibf2 =>
-          do _ <- simu_check (btl_rrules tt) strict f1 f2 ibf1 ibf2 (fn_gm f2) pc;
+          do _ <- simu_check (btl_rrules tt) (btl_value_analysis tt) f1 f2 ibf1 ibf2 (fn_gm f2) pc;
           check_symbolic_simu_rec f1 f2 lpc'
       | _, _ => Error (msg "check_symbolic_simu_rec: code tree mismatch")
       end
@@ -180,3 +182,17 @@ Definition transf_program (p: program) : res program :=
   transform_partial_program (transf_fundef ro) p.
 
 End BTL_BlockSimulation.
+
+Module BTL_BlockSimulationComp (B: BTL_BlockSimulationConfig).
+  Export B.
+  Module Simu := BTL_BlockSimulation B.
+
+  Definition transf_program (p : program) : res program :=
+    if btl_value_analysis tt
+    then
+      let an_p := BTL_ValueAnalysisAnnotate.transf_program p in
+      Simu.transf_program an_p
+    else
+      Simu.transf_program p.
+
+End BTL_BlockSimulationComp.

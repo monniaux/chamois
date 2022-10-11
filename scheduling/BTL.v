@@ -517,3 +517,28 @@ Definition is_goto (ib: iblock): bool :=
   | BF (Bgoto _) _ => true
   | _ => false
   end.
+
+(** * Simulation of the strict semantics by the lax one *)
+
+Lemma iblock_istep_to_lax ge sp bc rs m ib rs' m' fin:
+  iblock_istep ge sp bc rs m ib rs' m' fin ->
+  iblock_istep ge sp None rs m ib rs' m' fin.
+Proof.
+  induction 1; econstructor; simpl; eauto.
+Qed.
+
+Lemma step_to_lax strict ge s0 t s1:
+  step strict ge s0 t s1 ->
+  step false  ge s0 t s1.
+Proof.
+  inversion 1; econstructor; eauto.
+  case STEP as (rs' & m' & fin & ISTEP & FIN).
+  exists rs', m', fin; eauto using iblock_istep_to_lax.
+Qed.
+
+Lemma sem_to_lax strict p:
+  forward_simulation (sem strict p) (sem false p).
+Proof.
+  apply forward_simulation_step with (@eq state); simpl; eauto; try congruence.
+  intros s1 ? s1' ? ? <-; exists s1'; eauto using step_to_lax.
+Qed.

@@ -642,15 +642,12 @@ Proof.
 Qed.
 End LOCAL.
 
-Definition romem_for (p: program) : romem :=
-  List.fold_left ValueAnalysis.alloc_global p.(prog_defs) (PTree.empty _).
-
 Section SOUNDNESS.
 
 Variable prog: program.
 Variable ge: genv.
 
-Let rm := romem_for prog.
+Let rm := ValueAnalysis.romem_for prog.
 
 (** Properties of the dataflow solution. *)
 
@@ -1592,7 +1589,8 @@ Variable prog: program.
 Let ge := Genv.globalenv prog.
 
 Lemma romem_for_consistent_2:
-  forall (cunit : program), linkorder cunit prog -> ValueAnalysis.romem_consistent (prog_defmap prog) (romem_for cunit).
+  forall (cunit : program), linkorder cunit prog ->
+  ValueAnalysis.romem_consistent (prog_defmap prog) (ValueAnalysis.romem_for cunit).
 Proof.
   intros; red; intros.
   exploit (ValueAnalysis.romem_for_consistent cunit); eauto. intros (v & DM & RO & VO & DEFN & AB).
@@ -1611,7 +1609,7 @@ Theorem initial_mem_matches:
      genv_match bc ge
   /\ bc_below bc (Mem.nextblock m)
   /\ ValueAnalysis.bc_nostack bc
-  /\ (forall cunit, linkorder cunit prog -> romatch bc m (romem_for cunit))
+  /\ (forall cunit, linkorder cunit prog -> romatch bc m (ValueAnalysis.romem_for cunit))
   /\ (forall b, Mem.valid_block m b -> bc b <> BCinvalid).
 Proof.
   intros.
@@ -1624,7 +1622,8 @@ Proof.
     rewrite ValueAnalysis.genv_find_empty in H1.
     discriminate.
   }
-  assert (B: ValueAnalysis.romem_consistent (prog_defmap prog) (romem_for cunit)) by (apply romem_for_consistent_2; auto).
+  assert (B: ValueAnalysis.romem_consistent (prog_defmap prog) (ValueAnalysis.romem_for cunit))
+      by (apply romem_for_consistent_2; auto).
   red; intros.
   exploit B; eauto. intros (v & DM & RO & NVOL & DEFN & EQ).
   rewrite Genv.find_def_symbol in DM. destruct DM as (b1 & FS & FD).

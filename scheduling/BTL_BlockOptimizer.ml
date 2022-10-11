@@ -120,8 +120,14 @@ let btl_scheduling_oracle ro f =
   ((btl_optim, f.fn_info), gm)
 
 let btl_expansions_rrules () = BTL_SEsimuref.RRexpansions
+let btl_expansions_value_analysis () = false
+
 let btl_lazy_code_rrules  () = BTL_SEsimuref.RRstrength
+let btl_lazy_code_value_analysis () = false
+
 let btl_scheduling_rrules () =
     if !Clflags.option_fprepass_alias_rel
     then BTL_SEsimuref.RRschedule
     else BTL_SEsimuref.RRnone
+let btl_scheduling_value_analysis () =
+    !Clflags.option_fprepass_alias_abs

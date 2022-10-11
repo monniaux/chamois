@@ -1,5 +1,5 @@
 Require Import Coqlib Maps Integers Smallstep.
-Require Import Op AST BTL Values Registers Memory Globalenvs.
+Require Import Op AST BTL Values Registers Memory Globalenvs Linking.
 Require Import ValueDomain ValueAOp BTL_ValueAnalysis.
 Require ValueAnalysis.
 
@@ -74,8 +74,20 @@ Definition transf_fundef (rm : romem) (f : fundef) : fundef :=
   AST.transf_fundef (transf_function rm) f.
 
 Definition transf_program (p : program) : BTL.program :=
-  AST.transform_program (transf_fundef (romem_for p)) p.
+  AST.transform_program (transf_fundef (ValueAnalysis.romem_for p)) p.
 
+
+Definition match_prog (p tp: program) :=
+  match_program (fun cu f tf => tf = transf_fundef (ValueAnalysis.romem_for cu) f) eq p tp.
+
+Lemma transf_program_match p:
+  match_prog p (transf_program p).
+Proof.
+  apply match_transform_program_contextual; reflexivity.
+Qed.
+
+
+(** Soundness *)
 
 Section iblock_istep.
 
@@ -86,18 +98,18 @@ Variable sp: block.
 Hypothesis STACK: bc sp = BCstack.
 Hypothesis PRESERVED: forall s : ident, Genv.find_symbol ge1 s = Genv.find_symbol ge0 s.
 
-Definition match_state e m (astate : VA.t) :=
+Definition amatch_state e m (astate : VA.t) :=
   match astate with
   | VA.Bot => False
   | VA.State ae am => ematch bc e ae /\ mmatch bc m am
   end.
 
-Lemma match_state_ge e m a a':
-  match_state e m a ->
+Lemma amatch_state_ge e m a a':
+  amatch_state e m a ->
   VA.ge a' a ->
-  match_state e m a'.
+  amatch_state e m a'.
 Proof.
-  unfold match_state, VA.ge; destruct a, a'; intuition (eauto using ematch_ge).
+  unfold amatch_state, VA.ge; destruct a, a'; intuition (eauto using ematch_ge).
 Qed.
 
 Lemma transf_iblock_simu rm ib ae am e m e' m' ofi
@@ -106,7 +118,7 @@ Lemma transf_iblock_simu rm ib ae am e m e' m' ofi
     (ROMATCH : romatch bc m rm)
     (STEP : iblock_istep ge0 (Vptr sp Ptrofs.zero) None e m ib e' m' ofi):
     let (ib', s') := transf_iblock rm ib ae am in
-    (ofi = None -> match_state e' m' s') /\
+    (ofi = None -> amatch_state e' m' s') /\
     iblock_istep ge1 (Vptr sp Ptrofs.zero) (Some bc) e m ib' e' m' ofi.
 Proof.
   revert ae am EMATCH MMATCH ROMATCH; induction STEP; simpl; intros. simpl.
@@ -175,7 +187,7 @@ Proof.
      epose proof (IH := IHSTEP _ am); rewrite ?eq_so, ?eq_not in IH;
      (case IH as (? & ?); auto; [eapply transfer_condition_sound; eauto|]);
      (split;
-        [intro; eapply match_state_ge; eauto using VA.ge_lub_left, VA.ge_lub_right
+        [intro; eapply amatch_state_ge; eauto using VA.ge_lub_left, VA.ge_lub_right
         |econstructor; eauto ]).
 Qed.
 
@@ -183,76 +195,97 @@ End iblock_istep.
 
 Section program.
 
-Variable (prog : program).
+Variable prog: program.
+Variable tprog: program.
+
+Hypothesis TRANSL: match_prog prog tprog.
+
 Let ge0 := Genv.globalenv prog.
-Let ge1 := Genv.globalenv (transf_program prog).
-Let rm := romem_for prog.
+Let ge1 := Genv.globalenv tprog.
+Notation rmf := ValueAnalysis.romem_for.
 
 Lemma ge_find_symbol (s : ident):
   Genv.find_symbol ge1 s = Genv.find_symbol ge0 s.
 Proof.
-  eapply Genv.find_symbol_transf.
-  apply Linking.match_transform_program.
+  apply (Genv.find_symbol_match TRANSL).
 Qed.
 
 Local Hint Resolve ge_find_symbol : core.
 
 Lemma ge_find_function (fp : reg + ident) rs f:
   find_function ge0 fp rs = Some f ->
-  find_function ge1 fp rs = Some (transf_fundef rm f).
+  exists cunit,
+    find_function ge1 fp rs = Some (transf_fundef (ValueAnalysis.romem_for cunit) f) /\
+    linkorder cunit prog.
 Proof.
   unfold find_function; case fp as [|].
-  + apply Genv.find_funct_transf. apply Linking.match_transform_program.
+  + intro F0. apply (Genv.find_funct_match TRANSL) in F0 as (cu & ? & F1 & ? & ?); subst.
+    exists cu; tauto.
   + rewrite ge_find_symbol; case Genv.find_symbol as [|]; [|discriminate 1].
-    apply Genv.find_funct_ptr_transf. apply Linking.match_transform_program.
+    intro F0. apply (Genv.find_funct_ptr_match TRANSL) in F0 as (cu & ? & F1 & ? & ?); subst.
+    exists cu; tauto.
 Qed.
 
 
 Inductive match_stackframe: stackframe -> stackframe -> Prop :=
   | match_stackframe_intro 
-      sp res f pc rs
-      : match_stackframe (BTL.Stackframe res f sp pc rs) (BTL.Stackframe res (transf_function rm f) sp pc rs).
+      sp res f pc rs cu
+      (LINK: linkorder cu prog)
+      : match_stackframe (BTL.Stackframe res f sp pc rs)
+                         (BTL.Stackframe res (transf_function (rmf cu) f) sp pc rs).
 
 Definition match_stackframes : list stackframe -> list stackframe -> Prop :=
   list_forall2 match_stackframe.
 
-Inductive match_states: state -> state -> Prop :=
-  | match_states_intro stk stk' f pc sp rs m _bc bc
+Inductive match_states0 rm : state -> state -> Prop :=
+  | match_states_norm stk stk' f pc sp rs m _bc bc
       (STACK: match_stackframes stk stk')
-      : match_states (State stk f sp pc rs m _bc) (State stk' (transf_function rm f) sp pc rs m bc)
+      : match_states0 rm (State stk f sp pc rs m _bc)
+                         (State stk' (transf_function rm f) sp pc rs m bc)
   | match_states_call stk stk' f args m _bc bc
       (STACK: match_stackframes stk stk')
-      : match_states (Callstate stk f args m _bc) (Callstate stk' (transf_fundef rm f) args m bc)
+      : match_states0 rm (Callstate stk f args m _bc)
+                         (Callstate stk' (transf_fundef rm f) args m bc)
   | match_states_return stk stk' v m _bc bc
       (STACK: match_stackframes stk stk')
-      : match_states (Returnstate stk v m _bc) (Returnstate stk' v m bc)
+      : match_states0 rm (Returnstate stk  v m _bc)
+                         (Returnstate stk' v m  bc)
    .
 
-Definition state_bc (s : state) : block_classification.
-  case s as []; assumption.
-Defined.
+Definition state_bc (s : state) : block_classification :=
+  match s with
+  | State _ _ _ _ _ _ bc
+  | Callstate _ _ _ _ bc
+  | Returnstate _ _ _ bc
+      => bc
+  end.
+
+Inductive match_states (st st' : state) : Prop :=
+  match_states_intro
+    (cu : program) (LINK: linkorder cu prog)
+    (SOUND: sound_state_base cu ge0 (state_bc st') st)
+    (MATCH: match_states0 (rmf cu) st st').
 
 Lemma transfer_step st0 t st1 st0'
   (STEP  : step false ge0 st0 t st1)
-  (SOUND : sound_state_base prog ge0 (state_bc st0') st0)
-  (MATCH : match_states st0 st0'):
+  (MATCH : match_states st0 st0')
+  (OSOUND: sound_state prog st0):
   exists st1',
-    step true ge1 st0' t st1' /\
-    sound_state_base prog ge0 (state_bc st1') st1 /\
-    match_states st1 st1'.
+    step true ge1 st0' t st1' /\ match_states st1 st1'.
 Proof.
-  inversion STEP; try rename bc into _bc; try rename bc' into _bc'; subst; inv MATCH; simpl in *.
-  2-4:exploit sound_step_base; eauto; intros [bc' SOUND'].
+  eapply sound_step in OSOUND; eauto.
+  inversion STEP; try rename bc into _bc; try rename bc' into _bc'; subst; inv MATCH; inv MATCH0; simpl in *.
+  2,3:exploit sound_step_base; eauto; intros [bc' SOUND'].
   - (* exec_iblock *)
     case STEP0 as (rs' & m' & fin & ISTEP & FIN).
     inversion SOUND; subst.
-    cut (exists st1', final_step ge1 stk' (transf_function rm f) (Vptr sp0 Ptrofs.zero) rs' m' bc fin t st1' /\
-                      sound_state_base prog ge0 (state_bc st1') st1 /\
-                      match_states st1 st1'). {
-      intros (st1' & FIN' & ? & ?); exists st1'; repeat split; auto.
+    cut (exists st1',
+          final_step ge1 stk' (transf_function (rmf cu) f) (Vptr sp0 Ptrofs.zero) rs' m' bc fin t st1' /\
+          match_states st1 st1'). {
+      intros (st1' & FIN' & ?); exists st1'; repeat split; auto.
       eapply exec_iblock.
       - etransitivity. apply PTree.gmap.
-        unfold rm; rewrite PC, AN; simpl; reflexivity.
+        rewrite PC, AN; simpl; reflexivity.
       - simpl.
         exists rs', m', fin; split; auto.
         eapply transf_iblock_simu with (ge0 := ge0) (ge1 := ge1) in ISTEP as ISTEP'; eauto.
@@ -260,81 +293,90 @@ Proof.
     }
     exploit sound_step_base_exec_iblock; eauto; intros SOUND'.
     inversion FIN; try rename bc' into _bc'; subst; simpl in *.
-    2-5:case SOUND' as [bc' SOUND'].
-    1,2,6:eexists; (repeat split; [econstructor;eauto | simpl;apply SOUND' | constructor;auto]).
-    + (* exec_Bcall *)
-      eexists; repeat split.
-      * econstructor; eauto using ge_find_function.
-        case fd; reflexivity.
-      * apply SOUND'.
-      * do 2 constructor; auto. constructor.
-    + (* exec_Btailcall *)
-      eexists; repeat split.
-      * econstructor; eauto using ge_find_function.
-        case fd; reflexivity.
-      * apply SOUND'.
-      * constructor; auto.
+    2,5:case SOUND' as [bc' SOUND'].
+    1,2,6:solve [eexists; split;
+                  [econstructor;eauto
+                  |exists cu; [auto | simpl;apply SOUND' | constructor;auto]]].
     + (* exec_Bbuiltin *)
-      eexists; repeat split.
+      eexists; split; [|exists cu; auto].
       * econstructor; eauto.
         -- eapply Events.eval_builtin_args_preserved; eauto.
         -- eapply Events.external_call_symbols_preserved; eauto.
-           eapply Genv.senv_transf; apply Linking.match_transform_program.
-      * apply SOUND'.
+           eapply (Genv.senv_match TRANSL).
+      * exact SOUND'.
+      * constructor; auto.
+    (* When executing calls, [ge_find_function] gives a new [cu'] for the callee.
+       We recover the soundness with respect to the analysis with [cu'] using [OSOUND]. *)
+    + (* exec_Bcall *)
+      apply ge_find_function in H as (cu' & ? & ?).
+      clear SOUND'; apply sound_state_inv with (cunit := cu') in OSOUND as [bc' SOUND']; auto.
+      eexists; split; [|exists cu'; auto].
+      * econstructor. eassumption.
+        case fd; reflexivity.
+      * exact SOUND'.
+      * repeat (constructor; auto).
+    + (* exec_Btailcall *)
+      apply ge_find_function in H as (cu' & ? & ?).
+      clear SOUND'; apply sound_state_inv with (cunit := cu') in OSOUND as [bc' SOUND']; auto.
+      eexists; split; [|exists cu'; auto].
+      * econstructor; eauto.
+        case fd; reflexivity.
+      * exact SOUND'.
       * constructor; auto.
   
   - (* exec_function_internal *)
-    eexists; repeat split.
-    + eapply exec_function_internal with (f:=transf_function rm f); simpl; eauto.
-    + apply SOUND'.
+    eexists; split; [|exists cu; auto].
+    + eapply exec_function_internal with (f:=transf_function (rmf cu) f); simpl; eauto.
+    + exact SOUND'.
     + constructor; auto.
 
   - (* exec_function_external *)
-    eexists; repeat split.
+    eexists; split; [|exists cu; auto].
     + eapply exec_function_external; auto.
       eapply Events.external_call_symbols_preserved; eauto.
-      eapply Genv.senv_transf; apply Linking.match_transform_program.
-    + apply SOUND'.
+      eapply (Genv.senv_match TRANSL).
+    + exact SOUND'.
     + constructor; auto.
+
   - (* exec_return *)
+    clear cu LINK SOUND.
     inversion STACK as [|? ? ? ? STACK0 STACK1].
     inv STACK0.
-    eexists; repeat split.
+    apply sound_state_inv with (cunit := cu) in OSOUND as [bc' SOUND']; auto.
+    eexists; split; [|exists cu; auto].
     + eapply exec_return.
-    + apply SOUND'.
+    + exact SOUND'.
     + constructor; auto.
 Qed.
 
 
 Theorem transf_program_correct:
-  forward_simulation (sem false prog) (sem true (transf_program prog)).
+  forward_simulation (sem false prog) (sem true tprog).
 Proof.
   eapply forward_simulation_step
-    with (fun s s' => sound_state_base prog ge0 (state_bc s') s /\
-                      match_states s s');
+    with (fun s s' => sound_state prog s /\ match_states s s');
     simpl.
-  - eapply Genv.senv_transf; apply Linking.match_transform_program.
+  - apply (Genv.senv_match TRANSL).
   - intros ? INI.
     apply sound_initial in INI as SOUND.
-      inversion_clear SOUND as [? SOUND0];
-      case (SOUND0 _ (Linking.linkorder_refl prog)) as [bc SOUND].
     inv INI.
+    exploit (Genv.find_funct_ptr_match TRANSL); eauto; intros (cu & ? & ? & ? & ?); subst.
+    exploit sound_state_inv; eauto; intros [bc SOUND_b].
     eexists; repeat split.
     + econstructor.
-      * eapply (@Genv.init_mem_transf fundef).
-        eapply Linking.match_transform_program.
-        eassumption.
-      * rewrite ge_find_symbol; eassumption.
-      * eapply (@Genv.find_funct_ptr_transf fundef).
-        apply Linking.match_transform_program.
-        eassumption.
+      * eapply (Genv.init_mem_match TRANSL); eauto.
+      * rewrite ge_find_symbol, (match_program_gen_main _ _ _ _ _ TRANSL). eassumption.
+      * eassumption.
       * destruct f; simpl in *; assumption.
-    + eassumption.
-    + do 2 constructor.
+    + intros; exploit sound_state_inv; eauto.
+    + exists cu; eauto. do 2 constructor.
   - intros ? ? ? [_ MATCH].
-    inversion 1; subst; inv MATCH; inv STACK.
+    inversion 1; subst; inv MATCH; inv MATCH0; inv STACK.
     constructor.
-  - intros; eapply transfer_step; eauto; tauto.
+  - intuition.
+    exploit transfer_step; eauto; intros (s2' & ? & ?).
+    exists s2'; intuition.
+    exploit sound_step; eauto.
 Qed.
 
 End program.
