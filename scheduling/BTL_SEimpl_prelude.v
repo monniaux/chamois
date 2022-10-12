@@ -600,10 +600,14 @@ Qed.
 Local Hint Resolve lsv_in_imp_correct: wlp.
 
 
+Section Rewriting.
+
+  Variable strict : bool.
+
 Definition hrewrite_load (sm: smem)
   (trap : trapping_mode) (chunk: memory_chunk) (addr: addressing) (lsv: list_sval) aaddr
   : ?? sval :=
-  match rewrite_load RRULES sm trap chunk addr lsv aaddr with
+  match rewrite_load RRULES strict sm trap chunk addr lsv aaddr with
   | Some fsv => fsval_proj fsv
   | None => hSload sm trap chunk addr lsv aaddr
   end.
@@ -611,10 +615,11 @@ Definition hrewrite_load (sm: smem)
 Lemma hrewrite_load_correct sm trap chunk addr lsv aaddr:
   WHEN hrewrite_load sm trap chunk addr lsv aaddr ~> rew THEN
   forall ctx,
+  ctx_strict_reflect (ctx_bc ctx) strict ->
   alive (eval_smem ctx sm) -> sval_equiv ctx rew (fSload sm trap chunk addr lsv aaddr).
 Proof.
   unfold hrewrite_load.
-  case rewrite_load as [rew|] eqn:REW0; intros rew' REW ctx MALIVE.
+  case rewrite_load as [rew|] eqn:REW0; intros rew' REW ctx STRICT MALIVE.
   + apply fsval_proj_correct in REW. rewrite <- REW.
     eapply rewrite_load_correct in REW0; eauto.
   + apply hSload_correct in REW; eauto.
@@ -636,12 +641,13 @@ Definition root_happly (rsv: root_op) (lsv: list_sval) (sm: smem): ?? sval :=
 Definition root_happly_spec rop lsv sm:
   WHEN root_happly rop lsv sm ~> sv THEN
   forall ctx
+  (STRICT: ctx_strict_reflect (ctx_bc ctx) strict)
   (MALIVE: alive (eval_smem ctx sm)),
   sval_equiv ctx sv (root_apply rop lsv sm).
 Proof.
   unfold root_happly; case rop as [|].
-  - intros sv Op  ? _. eapply hSop_correct in Op as ->; reflexivity.
-  - intros sv REW ? ?. apply hrewrite_load_correct in REW as ->; auto.
+  - intros sv Op  ? _ _. eapply hSop_correct in Op as ->; reflexivity.
+  - intros sv REW ? ? ?. apply hrewrite_load_correct in REW as ->; auto.
 Qed.
 Global Opaque root_happly.
 
@@ -679,8 +685,8 @@ Definition simplify (rsv: root_op) (lsv: list sval) (lhsv: list_sval) (sm: smem)
       hrewrite_load sm NOTRAP chunk addr lhsv aaddr
   end.
 
-
 Lemma simplify_spec ctx rsv lsv lhsv sm
+  (STRICT: ctx_strict_reflect (ctx_bc ctx) strict)
   (LSV: list_sval_equiv_list ctx lhsv lsv):
   let sv0 := root_apply rsv lhsv sm in
   WHEN simplify rsv lsv lhsv sm ~> sv1 THEN forall
@@ -711,6 +717,7 @@ Proof.
 Qed.
 Global Opaque simplify.
 
+End Rewriting.
 
 Definition hrs_add_okval (hrs : ristate) (osv : option sval) : ?? list sval :=
   match osv with
@@ -752,7 +759,7 @@ Global Opaque hrs_add_okval.
          With the current rewriting rules, this results in two calls to [hrewrite_load] that could be factorized. *)
 Definition hrs_rsv_ok_clauses (m : se_mode) (rsv : root_op) (args : list_sval) (emem : smem): ?? option sval :=
   if may_trap (se_abs_strict m) rsv (lsv_length args)
-  then DO sv <~ root_happly rsv args emem;;
+  then DO sv <~ root_happly (se_abs_strict m) rsv args emem;;
        RET (Some sv)
   else RET None.
 
@@ -782,7 +789,7 @@ Definition hrs_rsv_set (m : se_mode) r (lir: list ireg) rsv (hrs hrs_old: ristat
   let emem := ris_smem hrs_old in
   DO osv  <~ hrs_rsv_ok_clauses m rsv hlsv emem;;
   DO ok'  <~ hrs_add_okval hrs osv;;
-  DO simp <~ simplify rsv lsv hlsv emem;;
+  DO simp <~ simplify (se_abs_strict m) rsv lsv hlsv emem;;
   RET (ris_sreg_ok_set hrs (red_PTree_set r simp hrs) ok').
 
 Lemma ris_set_reg_refines ctx hrs sis r sv0 sv1 rok

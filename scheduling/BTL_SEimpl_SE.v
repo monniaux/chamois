@@ -87,22 +87,23 @@ Global Opaque cbranch_expanse.
 
 (** ** Assignment of memory *)
 
-Definition hrewrite_store (sm: smem)
+Definition hrewrite_store (strict : bool) (sm: smem)
   (chunk: memory_chunk) (addr: addressing) (lsv: list_sval) aaddr (sv : sval)
   : ?? smem :=
-  match rewrite_store RRULES sm chunk addr lsv aaddr sv with
+  match rewrite_store RRULES strict sm chunk addr lsv aaddr sv with
   | Some fsv => @fsmem_proj HCF fsv
   | None => @hSstore HCF sm chunk addr lsv aaddr sv
   end.
 
 (* In order to obtain [hrs_ok_store_okpreserv], we cannot assume here that [sm] evaluates without error. *)
-Lemma hrewrite_store_correct sm chunk addr lsv aaddr sv:
-  WHEN hrewrite_store sm chunk addr lsv aaddr sv ~> rew THEN
-  forall ctx,
+Lemma hrewrite_store_correct strict sm chunk addr lsv aaddr sv:
+  WHEN hrewrite_store strict sm chunk addr lsv aaddr sv ~> rew THEN
+  forall ctx
+  (STRICT: ctx_strict_reflect (ctx_bc ctx) strict),
   smem_equiv ctx rew (fSstore sm chunk addr lsv aaddr sv).
 Proof.
   unfold hrewrite_store.
-  case rewrite_store as [rew|] eqn:REW0; intros rew' REW ctx.
+  case rewrite_store as [rew|] eqn:REW0; intros rew' REW ctx STRICT.
   + apply fsmem_proj_correct in REW. rewrite <- REW.
     eapply rewrite_store_correct in REW0; eauto.
   + apply hSstore_correct in REW; eauto.
@@ -110,15 +111,16 @@ Qed.
 Global Opaque hrewrite_store.
 
 
-Definition hrexec_store chunk addr args aaddr src hrs: ?? ristate :=
+Definition hrexec_store m chunk addr args aaddr src hrs: ?? ristate :=
   DO hargs <~ hlist_sreg_get hrs args;;
   DO hsrc <~ @hrs_sreg_get HCF hrs src;;
-  DO hm <~ hrewrite_store hrs chunk addr hargs aaddr hsrc;;
+  DO hm <~ hrewrite_store (se_abs_strict m) hrs chunk addr hargs aaddr hsrc;;
   RET (rset_smem hm hrs).
 
-Lemma hrexec_store_spec chunk addr args aaddr src hrs:
-  WHEN hrexec_store chunk addr args aaddr src hrs ~> hrs' THEN
+Lemma hrexec_store_spec m chunk addr args aaddr src hrs:
+  WHEN hrexec_store m chunk addr args aaddr src hrs ~> hrs' THEN
   forall ctx sis
+  (CTXM: ctx_se_mode m ctx)
   (RR: ris_refines_ok ctx hrs sis),
   exists sis',
     sexec_store chunk addr args aaddr src sis = Some sis' /\
@@ -131,16 +133,17 @@ Proof.
     eapply hrewrite_store_correct in REW.
   eexists; split. reflexivity.
   apply rset_mem_correct1; auto.
-  - rewrite REW. simpl; intros ->. repeat autodestruct.
-  - rewrite REW. simpl. erewrite MEM_EQ, EQA, EQS; eauto.
+  - rewrite REW; auto. simpl; intros ->. repeat autodestruct.
+  - rewrite REW; auto. simpl. erewrite MEM_EQ, EQA, EQS; eauto.
 Qed.
 
-Lemma hrs_ok_store_okpreserv ctx chunk addr args aaddr src hrs:
-  WHEN hrexec_store chunk addr args aaddr src hrs ~> rst THEN
+Lemma hrs_ok_store_okpreserv m ctx chunk addr args aaddr src hrs
+  (CTXM: ctx_se_mode m ctx):
+  WHEN hrexec_store m chunk addr args aaddr src hrs ~> rst THEN
   ris_ok ctx rst -> ris_ok ctx hrs.
 Proof.
   unfold hrexec_store; wlp_seq; intros.
-  exploit hrewrite_store_correct. eassumption. intros MEM_EQ.
+  exploit hrewrite_store_correct; eauto. intros MEM_EQ.
   rewrite ok_rset_mem in H2 by (rewrite MEM_EQ; simpl; intros ->; repeat autodestruct).
   apply H2.
 Qed.
@@ -300,7 +303,7 @@ Fixpoint hrexec_rec (m : se_mode) ib hrs (k: ristate -> ?? rstate): ?? rstate :=
       DO next <~ @hrs_rsv_set_input HCF RRULES m dst args (Rload trap chunk addr aaddr) hrs;;
       k next
   | Bstore chunk addr args aaddr src _ =>
-      DO next <~ hrexec_store chunk addr args aaddr src hrs;;
+      DO next <~ hrexec_store m chunk addr args aaddr src hrs;;
       k next
  (* composed instructions *)
   | Bseq ib1 ib2 =>
@@ -318,7 +321,8 @@ Definition hrexec m ib hrinit :=
   hrexec_rec m ib hrinit (fun _ => RET Sabort).
 
 
-Lemma hrexec_rec_okpreserv m ctx ib:
+Lemma hrexec_rec_okpreserv m ctx ib
+  (CTXM: ctx_se_mode m ctx):
   forall k
   (CONT: forall hrs lhrs rfv,
     WHEN k hrs ~> rst THEN
@@ -399,8 +403,10 @@ Proof.
     eapply CONT; eauto.
   - (* Bseq *)
     eapply IHib1; eauto.
-    + intros hrs1 [?]; apply hrexec_rec_okpreserv. intros;       apply STRICT_R.
-    + intros sis1 [?]; apply sexec_rec_okpreserv.  intros ? ? ?; apply STRICT_S.
+    + intros hrs1 [?]; apply hrexec_rec_okpreserv; auto.
+      intros; apply STRICT_R.
+    + intros sis1 [?]; apply sexec_rec_okpreserv.
+      intros ? ? ?; apply STRICT_S.
     + intros; apply IHib2; auto.
   - (* Bcond *)
     intros (cond0, vargs) BRANCH; wlp_seq;

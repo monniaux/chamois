@@ -126,8 +126,8 @@ let btl_lazy_code_rrules  () = BTL_SEsimuref.RRstrength
 let btl_lazy_code_value_analysis () = false
 
 let btl_scheduling_rrules () =
-    if !Clflags.option_fprepass_alias_rel
-    then BTL_SEsimuref.RRschedule
+    if !Clflags.option_fprepass_alias_rel || !Clflags.option_fprepass_alias_abs
+    then BTL_SEsimuref.RRschedule !Clflags.option_fprepass_alias_rel
     else BTL_SEsimuref.RRnone
 let btl_scheduling_value_analysis () =
     !Clflags.option_fprepass_alias_abs
