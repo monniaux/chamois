@@ -5492,6 +5492,20 @@ Definition vdisjoint (v1: aval) (sz1: Z) (v2: aval) (sz2: Z) :=
     ((Uns p2 _) | (Sgn p2 _) | Ptr p2 | Ifptr p2) => pdisjoint p1 sz1 p2 sz2
   end.
 
+Lemma vdisjoint_Vtop_false_r : forall bc b ofs av sz1 sz2
+    (MATCH : vmatch bc (Vptr b ofs) av),                                  
+    vdisjoint av sz1 Vtop sz2 = false.
+Proof.
+  intros. inv MATCH; cbn; unfold pdisjoint; cbn; inv H2; trivial.
+Qed.
+
+Lemma vdisjoint_Vtop_false_l : forall bc b ofs av sz1 sz2
+    (MATCH : vmatch bc (Vptr b ofs) av),                                  
+    vdisjoint Vtop sz1 av sz2 = false.
+Proof.
+  intros. inv MATCH; cbn; unfold pdisjoint; cbn; inv H2; trivial.
+Qed.
+
 Lemma vdisjoint_sound:
   forall bc b1 ofs1 sz1 ap1 b2 ofs2 sz2 ap2
          (DISJOINT : vdisjoint ap1 sz1 ap2 sz2 = true)
