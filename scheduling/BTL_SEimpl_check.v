@@ -345,12 +345,12 @@ Proof.
   assert (ctx_se_mode {|se_abs_strict := strict|} (bcctx1 ctx)) by exact CTXS.
   assert (ctx_se_mode {|se_abs_strict := strict|} (bcctx2 ctx)) by exact CTXS.
 
-  eapply sis_history_refines with (ctx := bcctx1 ctx) in H_hst_H  as (REF_H & RINIT_H); eauto.
-  eapply sis_target_refines  with (ctx := bcctx1 ctx) in H_hst_HI as (REF_T & RINIT_T & OK_T); eauto.
+  eapply (sis_history_refines _ (bcctx1 ctx)) in H_hst_H  as (REF_H & RINIT_H); eauto.
+  eapply (sis_target_refines _ (bcctx1 ctx)) in H_hst_HI as (REF_T & RINIT_T & OK_T); eauto.
   exploit (sis_source_refines (bcctx1 ctx)); eauto. intros REF_SRC.
-  
+
   assert (RST1E: rst_refines (bcctx1 ctx) hst1_E ssE)
-    by (eapply hrexec_correct1 with (ctx:=bcctx1 ctx); eauto; wlp_simplify).
+    by (eapply (hrexec_correct1 _ (bcctx1 ctx)); eauto; wlp_simplify).
   eapply tr_hstate_correct with (ctx2:=bcctx1 ctx) in H_hst1_EH as [ss1EH THC_EH];
     eauto. 2:apply ctx_switch_prop_refl.
   eapply tr_hstate_correct with (ctx2:=bcctx2 ctx) in H_hst1_EI as [ss1EG THC_EG];
