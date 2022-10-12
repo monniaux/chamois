@@ -23,7 +23,7 @@ let compute_makespan_ibf ibf btl =
   compute_greedy_makespan seqa btl
  *)
 
-let simple_schedule n ibf btl typing va_start =
+let simple_schedule n ibf btl typing va =
   let bseq, olast = flatten_blk_basics ibf in
   let seqa = Array.mapi (fun i inst -> (inst, get_liveins inst)) bseq in
   let live_regs_entry = get_live_regs_entry seqa ibf btl in
@@ -37,7 +37,7 @@ let simple_schedule n ibf btl typing va_start =
     bseq;
   (*debug_flag := false;*)
   match
-    schedule_sequence seqa btl live_regs_entry typing va_start refcount Default
+    schedule_sequence seqa btl live_regs_entry typing va refcount Default
   with
   | Some (positions, s) ->
       let new_ib = apply_schedule bseq olast positions in
@@ -64,21 +64,20 @@ let turn_all_loads_nontrap n ibf btl =
     let ibf' = mk_ibinfo ib' ibf.binfo in
     PTree.set n ibf' btl
 
-let schedule_blk n ibf btl typing ren_map va_start =
+let schedule_blk n ibf btl typing ren_map va =
   if !Clflags.option_if_lift
-  then if_lift n ibf btl typing va_start ren_map
+  then if_lift n ibf btl typing va ren_map
   else if !Clflags.option_fprepass
-  then simple_schedule n ibf btl typing va_start
+  then simple_schedule n ibf btl typing va
   else btl
 
-let schedule_tf (va : ValueDomain.VA.t PMap.t) btl fi n ibf =
-  let va_start = PMap.get n va in
+let schedule_tf (va : bool) btl fi n ibf =
   compute_liveins n ibf btl;
   let code_nt = turn_all_loads_nontrap n ibf btl in
   let ibf_nt = get_some @@ PTree.get n code_nt in
   let code_freg, ren_map = get_freg n ibf_nt code_nt in
   let ibf_freg = get_some @@ PTree.get n code_freg in
-  schedule_blk n ibf_freg code_freg fi.typing ren_map va_start
+  schedule_blk n ibf_freg code_freg fi.typing ren_map va
 
 let rec apply_optims tf btl fi = function
   | [] -> btl
@@ -103,18 +102,13 @@ let btl_lazy_code_oracle f =
   ((btl_nosynth, f.fn_info), gm)
 
 let btl_scheduling_oracle ro f =
-  let va =
-    if !Clflags.option_fprepass_alias_abs
-    then BTL_ValueAnalysis.analyze ro f
-    else PMap.init BTL_ValueAnalysis.va_top
-  in
   let need_dce = update_liveness_btl f.fn_code in
   let btl_dce =
     if need_dce then btl_simple_dead_code_elimination f.fn_code else f.fn_code
   in
   let elts = PTree.elements btl_dce in
   find_last_reg_btl elts;
-  let btl_optim = apply_optims (schedule_tf va) btl_dce f.fn_info elts in
+  let btl_optim = apply_optims (schedule_tf !Clflags.option_fprepass_alias_abs) btl_dce f.fn_info elts in
   let gm = build_liveness_invariants elts PTree.empty in
   if BTL_IfLiftingOracle.save_stats then BTL_IfLiftingOracle.write_stats ();
   ((btl_optim, f.fn_info), gm)

@@ -139,9 +139,10 @@ let can_interfere loc1 loc2 =
    then can_interfere_abs loc1.abs_loc loc2.abs_loc
    else true);;
     
-
-let build_constraints (opweights : opweights) seqa btl ifliftopt
-   (va_start : VA.t) =
+(* [va] should be true if the program contains meaningful abstract value annotations,
+   that is, if a BTL_ValueAnalysisAnnotate pass has been executed.
+   It must be false otherwise. *)
+let build_constraints (opweights : opweights) seqa btl ifliftopt (va : bool) =
   let last_reg_reads : int list PTree.t ref = ref PTree.empty
   and last_reg_write : (int * int) PTree.t ref = ref PTree.empty
   and last_mem_reads : int list ref = ref []
@@ -153,7 +154,6 @@ let build_constraints (opweights : opweights) seqa btl ifliftopt
     Array.make opweights.nr_non_pipelined_units (-1)
   and latency_constraints : latency_constraint list ref = ref []
   and current_relvalues : relvalue PTree.t ref = ref PTree.empty
-  and current_absvalues : VA.t ref = ref va_start
   and next_relsymbol_ctr = ref 0 in
   let next_relsymbol () =
     let r = !next_relsymbol_ctr in
@@ -194,59 +194,27 @@ let build_constraints (opweights : opweights) seqa btl ifliftopt
       | Some x -> x in
     set_relvalue rd res in
 
-  let abs_assign_op rd op rs =
-    match !current_absvalues with
-    | VA.State(ae, am) ->
-       current_absvalues :=
-         VA.State((AE.set rd
-                     (ValueAOp.eval_static_operation op
-                        (ValueAnalysis.aregs ae rs))
-                     ae), am)
-    | VA.Bot -> () in
-
   let assign_op rd op rs =
-    (if !Clflags.option_fprepass_alias_abs
-    then abs_assign_op rd op rs);
     (if !Clflags.option_fprepass_alias_rel
-    then rel_assign_op rd op rs)
+    then rel_assign_op rd op rs) in
 
-  and abs_condition cond rs = 
-    match !current_absvalues with
-    | VA.State(ae, am) ->
-       current_absvalues :=
-         VA.State(BTL_ValueAnalysis.transfer_condition cond rs ae, am)
-    | VA.Bot -> ()
+  let store chk addr args src = () in
 
-  and abs_store chk addr args src =
-    match !current_absvalues with
-    | VA.State(ae, am) ->
-       current_absvalues :=
-         VA.State(ae, 
-         ValueDomain.storev chk am
-           (ValueAOp.eval_static_addressing addr
-              (ValueAnalysis.aregs ae args)) (ValueAnalysis.areg ae src))
-    | VA.Bot -> () in
+  let condition cond rs = () in
 
-  let condition cond rs =
-    if !Clflags.option_fprepass_alias_abs
-    then abs_condition cond rs
-
-  and store chk addr args src =
-    if !Clflags.option_fprepass_alias_abs
-    then abs_store chk addr args src
-      
-  and get_reladdr addr rs =
-    eval_reladdr addr (List.map get_relvalue rs)
-
-  and get_absaddr addr rs =
-    match !current_absvalues with
-    | VA.State(ae, am) ->
-       ValueAOp.eval_static_addressing addr (ValueAnalysis.aregs ae rs)
-    | VA.Bot -> Vbot in
+  let get_reladdr addr rs =
+    eval_reladdr addr (List.map get_relvalue rs) in
   
-  let loc_of_access addr lr chk =
+  let rel_load rd =
+    set_relvalue rd (get_new_relvalue ()) in
+
+  let load dst =
+    (if !Clflags.option_fprepass_alias_rel
+    then rel_load dst) in
+
+  let loc_of_access addr lr aaddr chk =
     { rel_loc_opt = rel_loc_of_rv_chunk (get_reladdr addr lr) chk;
-      abs_loc = abs_loc_of_av_chunk (get_absaddr addr lr) chk }
+      abs_loc = abs_loc_of_av_chunk (if va then aaddr else coq_Vtop) chk }
 
   and add_input_mem_l i loc latency =
     if use_alias_analysis () then
@@ -387,19 +355,20 @@ let build_constraints (opweights : opweights) seqa btl ifliftopt
         add_input_regs i lr;
         add_output_reg i (opweights.latency_of_op op (List.length lr)) rd;
         assign_op rd op lr
-    | Bload (trap, chk, addr, lr, _, rd, _) ->
+    | Bload (trap, chk, addr, lr, aaddr, rd, _) ->
         (if trap = TRAP then irreversible_action i);
-        add_input_mem i (loc_of_access addr lr chk);
+        load rd;
+        add_input_mem i (loc_of_access addr lr aaddr chk);
         add_input_regs i lr;
         add_output_reg i
           (opweights.latency_of_load trap chk addr (List.length lr))
           rd
-    | Bstore (chk, addr, lr, _, src, _) ->
+    | Bstore (chk, addr, lr, aaddr, src, _) ->
        irreversible_action i;
         store chk addr lr src;
         add_input_regs i lr;
         add_input_reg i src;
-        add_output_mem i (loc_of_access addr lr chk)
+        add_output_mem i (loc_of_access addr lr aaddr chk)
     | Bcond (cond, lr, ibso, ibnot, iinfo) ->
        condition cond lr;
         (* useless to irreversible action here, branch is set at the same place *)
@@ -526,9 +495,9 @@ let length_of_chunk = function
   | Mint64 | Mfloat64 | Many64 -> 8
 
 let define_problem (opweights : opweights) (live_entry_regs : Regset.t)
-      (typing : RTLtyping.regenv) (va_start : VA.t)
+      (typing : RTLtyping.regenv) (va : bool)
       reference_counting seqa btl ifliftopt =
-  let simple_deps = build_constraints opweights seqa btl ifliftopt va_start in
+  let simple_deps = build_constraints opweights seqa btl ifliftopt va in
   (*debug_flag := true;*)
   print_deps simple_deps seqa;
   (*debug_flag := false;*)
@@ -559,10 +528,10 @@ let add_sequentiality_constraints n constraints0 =
   !constraints;;
 
 let define_sequential_problem (opweights : opweights) (live_entry_regs : Regset.t)
-      (typing : RTLtyping.regenv) (va_start : VA.t)
+      (typing : RTLtyping.regenv) (va : bool)
       reference_counting seqa btl ifliftopt =
   let usual_problem =  define_problem (opweights : opweights) (live_entry_regs : Regset.t)
-      (typing : RTLtyping.regenv) (va_start : VA.t)
+      (typing : RTLtyping.regenv) va
       reference_counting seqa btl ifliftopt in
   { usual_problem with latency_constraints =
                          add_sequentiality_constraints (Array.length seqa)
@@ -618,13 +587,13 @@ let solution_to_position solution =
   positions;;
 
 let compute_greedy_makespan opweights seqa btl =
-  let seq_problem = define_sequential_problem opweights Regset.empty (fun _ -> AST.coq_Tptr) BTL_ValueAnalysis.va_top None seqa btl Default in
+  let seq_problem = define_sequential_problem opweights Regset.empty (fun _ -> AST.coq_Tptr) false None seqa btl Default in
   match list_scheduler seq_problem with
   | None -> failwith "compute_makespan fails?!"
   | Some sol -> makespan_of_solution sol;;
      
 let schedule_sequence seqa btl (live_regs_entry : Registers.Regset.t)
-      (typing : RTLtyping.regenv) (va_start : VA.t)
+      (typing : RTLtyping.regenv) (va : bool)
       reference ifliftopt =
   let opweights = OpWeights.get_opweights () in
   try
@@ -634,7 +603,7 @@ let schedule_sequence seqa btl (live_regs_entry : Registers.Regset.t)
       if !Clflags.option_debug_compcert > 6 then
         Printf.printf "prepass scheduling length = %d\n" nr_instructions;
       let problem =
-        define_problem opweights live_regs_entry typing va_start (Some reference) seqa btl ifliftopt
+        define_problem opweights live_regs_entry typing va (Some reference) seqa btl ifliftopt
       in
       if !Clflags.option_debug_compcert > 7 then (
         print_sequence stdout seqa;
@@ -669,7 +638,7 @@ let schedule_sequence seqa btl (live_regs_entry : Registers.Regset.t)
 let dubious_compute_greedy_makespan seqa btl =
   if Array.length seqa > 0 then (
     let opweights = OpWeights.get_opweights () in
-    let problem = define_problem opweights Regset.empty (fun _ -> AST.coq_Tptr) BTL_ValueAnalysis.va_top None seqa btl Default in
+    let problem = define_problem opweights Regset.empty (fun _ -> AST.coq_Tptr) false None seqa btl Default in
     match greedy_scheduler problem with
     | Some solution -> (
         let positions = Array.init (Array.length seqa) (fun i -> i) in
