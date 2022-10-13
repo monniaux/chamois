@@ -629,78 +629,11 @@ End DisjointnessTest.
 
 (*** Ordering relation on the stores *)
 
-Section Ordering.
+(* [a0 < a1] means that the store associated with a0 should be executed first, that is,
+   the canonical representation is [store (store _ a0 _) a1 _] *)
 
-(* rel *)
-
-Definition store_order_rel (a0 a1 : address) : bool :=
-  match test_is_indexed (a_addr a0), test_is_indexed  (a_addr a1) with
-  | inleft ofs0, inleft ofs1 => zlt (`ofs0).(Ptrofs.intval) (`ofs1).(Ptrofs.intval)
-  | _,_ => false
-  end.
-
-(* abs *)
-
-Definition aptr_parents (a : aptr) : list aptr :=
-  match a with
-  | Pbot      => []
-  | Gl id ofs => [Ptop; Nonstack; Glob; Glo id; Gl id ofs]
-  | Glo id    => [Ptop; Nonstack; Glob; Glo id]
-  | Glob      => [Ptop; Nonstack; Glob]
-  | Nonstack  => [Ptop; Nonstack]
-  | Stk ofs   => [Ptop; Stack; Stk ofs]
-  | Stack     => [Ptop; Stack]
-  | Ptop      => [Ptop]
-  end.
-
-Definition aptr_lt1 (a0 a1 : aptr) : bool :=
-  match a0, a1 with
-  | Nonstack, Stack => true
-  | Glo id0, Glo id1 => Pos.ltb id0 id1
-  | Gl _ ofs0, Gl _ ofs1 => zlt ofs0.(Ptrofs.intval) ofs1.(Ptrofs.intval)
-  | Stk ofs0, Stk ofs1 => zlt ofs0.(Ptrofs.intval) ofs1.(Ptrofs.intval)
-  | _, _ => false
-  end.
-
-Definition aptr_order (a0 a1 : aptr) : Datatypes.comparison :=
-  let aux := fix aux (l0 l1 : list aptr) {struct l0} : Datatypes.comparison :=
-    match l0, l1 with
-    | [], [] => Eq
-    | [], _ :: _ => Lt
-    | _ :: _, [] => Gt
-    | x0 :: xs0, x1 :: xs1 =>
-        if aptr_lt1 x0 x1 then Lt
-        else if aptr_lt1 x1 x0 then Gt
-        else aux xs0 xs1
-    end
-  in aux (aptr_parents a0) (aptr_parents a1).
-
-Definition aval_get_aptr (a : aval) : option aptr :=
-  match a with
-  | Vbot | I _ | L _ | F _ | FS _ => None
-  | (Uns p _) | (Sgn p _) | Ptr p | Ifptr p => Some p
-  end.
-
-Definition aval_order (a0 a1 : aval) : Datatypes.comparison :=
-  match aval_get_aptr a0, aval_get_aptr a1 with
-  | None, None => Eq
-  | None, Some _ => Lt
-  | Some _, None => Gt
-  | Some p0, Some p1 => aptr_order p0 p1
-  end.
-
-Definition store_order_abs (a0 a1 : address) : Datatypes.comparison :=
-  aval_order (ai_aval (a_info a0)) (ai_aval (a_info a1)).
-
-(* combined *)
-
-Definition store_order (abs : bool) (a0 a1 : address) : bool :=
-  match (if abs then store_order_abs a0 a1 else Eq) with
-  | Lt => true | Gt => false
-  | Eq => store_order_rel a0 a1 (* TODO arbitrary order if equality: hashcodes ? *) 
-  end.
-
-End Ordering.
+Definition store_order (a0 a1 : address) : bool :=
+  Pos.ltb (ai_num (a_info a0)) (ai_num (a_info a1)).
 
 (*** Implementation of the rewriting rules *)
 
@@ -776,9 +709,7 @@ Global Opaque rewrite_load_impl.
    If we can prove that [a0] and [a1] are disjoints, then:
      store (store m a0 v0) a1 v1 = store (store m a1 v1) a0 v0
    We use this property to normalize the representation of the memory by reordering (when they commute)
-   consecutive [store] according to the order on the offsets.
-   NOTE: In order to reach an unique canonical representation, there must be a relation between the order used and
-         the disjointness relation.
+   consecutive [store] according to their order in the source program.
  *)
 
 Program Fixpoint rewrite_store_impl (sm: smem)
@@ -844,7 +775,7 @@ Definition rewrite_store (RRULES: rrules_set) (strict : bool) (sm: smem)
   : option smem
   := match RRULES with
   | RRschedule rel =>
-      match rewrite_store_impl _ (test_disjoint rel strict) (store_order strict)
+      match rewrite_store_impl _ (test_disjoint rel strict) store_order
                                sm chk addr sargs aaddr sv with
       | Some rw => Some (proj1_sig rw)
       | None => None
