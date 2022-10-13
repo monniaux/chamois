@@ -53,8 +53,8 @@ let option_mtune = ref ""
 
 let option_fprepass = ref true
 let option_fprepass_sched = ref "regpres"
-let option_fprepass_alias_rel = ref false
-let option_fprepass_alias_abs = ref false
+let option_fprepass_alias_rel = ref true
+let option_fprepass_alias_abs = ref true
 let option_fprepass_alias_trivial = ref false
 let option_fprepass_print_makespan = ref false
 
@@ -129,7 +129,7 @@ let option_if_lift_ratio = ref 0
 let option_schedule_compense = ref true
 let option_factorize = ref false
 let option_fmove_loop_invariants = ref false
-let option_fnontrap_loads = ref true
+let option_fnontrap_loads = ref false (* TODO FIXME: disabled because of scheduling *)
 let option_all_loads_nontrap = ref false
 let option_inline_auto_threshold = ref 0
 let option_profile_arcs = ref false
