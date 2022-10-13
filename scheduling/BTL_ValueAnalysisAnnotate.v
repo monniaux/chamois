@@ -184,15 +184,17 @@ Proof.
           erewrite eval_addressing_preserved in AEVAL; eauto.
           eapply eval_static_addressing_sound in AEVAL as AMATCH; eauto with va.
           apply c_addr_correct; exact AMATCH.
-       -- apply RTL.has_loaded_default; auto.
-          setoid_rewrite eval_addressing_preserved; eauto.
+       -- apply RTL.has_loaded_default.
+          1:setoid_rewrite eval_addressing_preserved.
+          all:eauto.
  - (* exec_store *)
    eapply eval_static_addressing_sound in EVAL as AMATCH; eauto with va.
    split.
    + split; auto.
      eapply storev_sound; eauto.
-   + econstructor; eauto.
-     erewrite eval_addressing_preserved; eauto with va.
+   + econstructor.
+     1:erewrite eval_addressing_preserved.
+     all:eauto with va.
      apply c_addr_correct; exact AMATCH.
  - (* exec_seq_stop *)
    specialize (IHSTEP ae am).
