@@ -113,11 +113,8 @@ Proof.
 - red; intros. subst tp1 tp2. exists p; auto.
 Qed.
 
-Program Definition pass_if {L : Language} (flag : unit -> bool) (p : Pass L L) : Pass L L :=
-  if flag tt then p else @mkpass _ _ eq _.
-Next Obligation.
-  red; intros; subst; eauto.
-Qed.
+Definition pass_if {L : Language} (flag : unit -> bool) (p : Pass L L) : Pass L L :=
+  if flag tt then p else pass_identity L.
 
 (** Basic-blocks transformations composed passes:
     If Compopts.btl_bb is false, the pass is not called;
@@ -195,21 +192,21 @@ Module BTL_BBpassesproof.
   Theorem transf_program_correct:
     forward_simulation (RTL.semantics prog) (RTL.semantics tprog).
   Proof.
-    unfold match_prog, bb_passes, pass_if in TRANSF.
-    simpl in TRANSF; subst.
-    inv TRANSF. inv H. inv H1. inv H. inv H2. inv H. inv H3. inv H.
-    destruct optims_expanse, optim_lct; simpl in *; subst.
-    all:
-      eapply compose_forward_simulations;
-      [ (apply RTLtoBTL_BBlocks.transf_program_correct; eauto; fail)
-     || (apply RTLtoBTL_BBlocksSNodes.transf_program_correct; eauto; fail) |].
-    1,3:
-      eapply compose_forward_simulations;
-      [ apply BTL_LazyCode.transf_program_correct; eauto |].
-    1,3:
-      eapply compose_forward_simulations;
-      [ apply BTL_Expansions.transf_program_correct; eauto |].
-    all: apply BTLtoRTL_Classic.transf_program_correct; eauto.
+    revert TRANSF; unfold match_prog, bb_passes, pass_if; simpl.
+    intros (p1 & P1 & p2 & P2 & p3 & P3 & ? & P4 & ?); subst.
+    apply compose_forward_simulations with (L2 := sem false p1); [|
+    apply compose_forward_simulations with (L2 := sem false p2); [|
+    apply compose_forward_simulations with (L2 := sem false p3)  ]].
+    - revert P1; case optim_lct; simpl.
+      + apply RTLtoBTL_BBlocksSNodes.transf_program_correct.
+      + apply RTLtoBTL_BBlocks.transf_program_correct.
+    - revert P2; case optim_lct.
+      + apply BTL_LazyCode.transf_program_correct.
+      + intros ->. apply forward_simulation_refl.
+    - revert P3; case optims_expanse.
+      + apply BTL_Expansions.transf_program_correct.
+      + intros ->. apply forward_simulation_refl.
+    - revert P4. apply BTLtoRTL_Classic.transf_program_correct.
   Qed.
 
   End PRESERVATION.
@@ -267,13 +264,13 @@ Module BTL_SBpassesproof.
   Theorem transf_program_correct:
     forward_simulation (RTL.semantics prog) (RTL.semantics tprog).
   Proof.
-    unfold match_prog in TRANSF. simpl in TRANSF.
-    inv TRANSF. inv H. inv H1. inv H. inv H2. inv H.
+    revert TRANSF; unfold match_prog, sbscheduling_passes.
+    intros (p1 & P1 & p2 & P2 & p3 & P3 & E3); simpl in E3; subst p3.
     eapply compose_forward_simulations.
     { apply RTLtoBTL_SuperBlocks.transf_program_correct; eauto. }
     eapply compose_forward_simulations.
     { apply BTL_Scheduling.transf_program_correct; eauto. }
-    apply BTLtoRTL_Classic.transf_program_correct; eauto.
+    { apply BTLtoRTL_Classic.transf_program_correct; eauto. }
   Qed.
 
   End PRESERVATION.

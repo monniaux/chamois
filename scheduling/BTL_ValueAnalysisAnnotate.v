@@ -254,12 +254,7 @@ Lemma ge_find_function (fp : reg + ident) rs f:
     find_function ge1 fp rs = Some (transf_fundef (ValueAnalysis.romem_for cunit) f) /\
     linkorder cunit prog.
 Proof.
-  unfold find_function; case fp as [|].
-  + intro F0. apply (Genv.find_funct_match TRANSL) in F0 as (cu & ? & F1 & ? & ?); subst.
-    exists cu; tauto.
-  + rewrite ge_find_symbol; case Genv.find_symbol as [|]; [|discriminate 1].
-    intro F0. apply (Genv.find_funct_ptr_match TRANSL) in F0 as (cu & ? & F1 & ? & ?); subst.
-    exists cu; tauto.
+  intro F0; apply (find_function_match TRANSL) in F0 as (cu & ? & ? & ? & ?); subst; eauto.
 Qed.
 
 

@@ -3,6 +3,7 @@ Require Import AST.
 Require Import RTL Registers OptionMonad BTL.
 
 Require Import Errors Linking BTL_SEtheory BTL_SEsimuref BTL_SEimpl_check BTL_ValueAnalysisAnnotate.
+Require BTL_LoadNumbering.
 
 Require ValueDomain ValueAnalysis.
 
@@ -192,12 +193,17 @@ Module BTL_BlockSimulationComp (B: BTL_BlockSimulationConfig).
   End VAannotConfig.
   Module VAannot := BTL_VAannot VAannotConfig.
 
+  Definition number_load u : bool :=
+    match btl_rrules u with
+    | RRschedule _ => true
+    | _ => false
+    end.
+
   Definition transf_program (p : program) : res program :=
-    if btl_value_analysis tt
-    then
-      let an_p := VAannot.transf_program p in
-      Simu.transf_program an_p
-    else
-      Simu.transf_program p.
+    let p := if number_load tt then BTL_LoadNumbering.transf_program p
+             else p in
+    let p := if btl_value_analysis tt then VAannot.transf_program p
+             else p in
+    Simu.transf_program p.
 
 End BTL_BlockSimulationComp.

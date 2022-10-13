@@ -532,3 +532,22 @@ Proof.
   apply forward_simulation_step with (@eq state); simpl; eauto; try congruence.
   intros s1 ? s1' ? ? <-; exists s1'; eauto using step_to_lax.
 Qed.
+
+
+Lemma find_function_match [match_fundef match_varinfo ctx p tp]
+  (TRANSL: @Linking.match_program_gen program fundef unit fundef unit _ match_fundef match_varinfo ctx p tp)
+  (fp : reg + ident) rs f:
+  find_function (Genv.globalenv p) fp rs = Some f ->
+  exists (cunit : program) (tf : fundef),
+    find_function (Genv.globalenv tp) fp rs = Some tf /\
+    match_fundef cunit f tf /\
+    Linking.linkorder cunit ctx.
+Proof.
+  unfold find_function; case fp as [|].
+  + intro F0. apply (Genv.find_funct_match TRANSL) in F0 as (cu & tf & ?).
+    exists cu, tf; tauto.
+  + rewrite (Genv.find_symbol_match TRANSL); case Genv.find_symbol as [|]; [|discriminate 1].
+    intro F0. apply (Genv.find_funct_ptr_match TRANSL) in F0 as (cu & tf & ?).
+    exists cu, tf; tauto.
+Qed.
+

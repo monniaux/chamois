@@ -131,6 +131,9 @@ Record addr_info : Type := mk_addr_info {
 Definition dummy_addr_info : addr_info :=
   mk_addr_info 1%positive Vtop.
 
+Definition addr_info_set_num (ai : addr_info) (n : positive) : addr_info :=
+  mk_addr_info n (ai_aval ai).
+
 Definition addr_info_set_aval (ai : addr_info) (av : aval) : addr_info :=
   mk_addr_info (ai_num ai) av.
 
