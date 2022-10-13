@@ -3,13 +3,40 @@ Require Import Op AST BTL Values Registers Memory Globalenvs Linking.
 Require Import ValueDomain ValueAOp BTL_ValueAnalysis.
 Require ValueAnalysis.
 
+Module Type BTL_VAannotConfig.
+  (* If this option is set, the pass will annotate Vtop on non-reachable points
+     and instead of non-pointer aval (there is an error if the program reach those addresses). *)
+  Parameter conservative_bot : bool.
+End BTL_VAannotConfig.
+
+Module BTL_VAannot (C : BTL_VAannotConfig).
+
+Definition c_Vbot : aval :=
+  if C.conservative_bot then Vtop else Vbot.
+
+Definition c_aaddr (a : aval) : aval :=
+  if C.conservative_bot
+  then match a with
+       | Vbot | I _ | L _ | F _ | FS _ => Vtop
+       | Uns _ _ | Sgn _ _ | Ptr _ | Ifptr _ => a
+       end
+  else a.
+
+Lemma c_addr_correct bc v (a: aval):
+  vmatch bc v a ->
+  vmatch bc v (c_aaddr a).
+Proof.
+  unfold c_aaddr; destruct C.conservative_bot; [destruct a|]; eauto using vmatch_top.
+Qed.
+
+
 Fixpoint transf_iblock_bot (ib : iblock) :=
   match ib with
   | BF _ _ | Bnop _ | Bop _ _ _ _ => ib
   | Bload trap chunk addr args _ dst iinfo =>
-      Bload trap chunk addr args Vbot dst iinfo
+      Bload trap chunk addr args c_Vbot dst iinfo
   | Bstore chunk addr args _ src iinfo =>
-      Bstore chunk addr args Vbot src iinfo
+      Bstore chunk addr args c_Vbot src iinfo
   | Bseq b1 b2 =>
       Bseq (transf_iblock_bot b1) (transf_iblock_bot b2)
   | Bcond cond args ifso ifnot iinfo =>
@@ -33,12 +60,12 @@ Fixpoint transf_iblock (rm: romem) (ib : iblock) (ae: aenv) (am: amem) {struct i
                    | NOTRAP => Vtop
                    end
       in
-      (Bload trap chunk addr args aaddr dst iinfo,
+      (Bload trap chunk addr args (c_aaddr aaddr) dst iinfo,
        VA.State (AE.set dst v ae) am)
   | Bstore chunk addr args _ src iinfo =>
       let aaddr := eval_static_addressing addr (aregs ae args) in
       let am'   := storev chunk am aaddr (areg ae src)         in
-      (Bstore chunk addr args aaddr src iinfo,
+      (Bstore chunk addr args (c_aaddr aaddr) src iinfo,
        VA.State ae am')
   | Bseq b1 b2 =>
       let (b1', s1) := transf_iblock rm b1 ae am in
@@ -143,7 +170,8 @@ Proof.
        case trap; [|eapply vmatch_top]; eapply loadv_sound; eauto.
      * constructor.
        -- erewrite eval_addressing_preserved; eauto.
-         rewrite AEVAL; injection 1 as <-; exact AMATCH.
+         rewrite AEVAL; injection 1 as <-.
+         apply c_addr_correct; exact AMATCH.
        -- case LOAD as [|]; [econstructor 1 | econstructor 2]; eauto;
           setoid_rewrite eval_addressing_preserved; eauto.
    + (* default load *)
@@ -155,6 +183,7 @@ Proof.
        -- intros a AEVAL.
           erewrite eval_addressing_preserved in AEVAL; eauto.
           eapply eval_static_addressing_sound in AEVAL as AMATCH; eauto with va.
+          apply c_addr_correct; exact AMATCH.
        -- apply RTL.has_loaded_default; auto.
           setoid_rewrite eval_addressing_preserved; eauto.
  - (* exec_store *)
@@ -163,7 +192,8 @@ Proof.
    + split; auto.
      eapply storev_sound; eauto.
    + econstructor; eauto.
-     erewrite eval_addressing_preserved; eauto.
+     erewrite eval_addressing_preserved; eauto with va.
+     apply c_addr_correct; exact AMATCH.
  - (* exec_seq_stop *)
    specialize (IHSTEP ae am).
    destruct (transf_iblock _ b1) as [b1' [|ae' am']]; [|case (transf_iblock _ b2) as [b2' s2]];
@@ -380,3 +410,5 @@ Proof.
 Qed.
 
 End program.
+
+End BTL_VAannot.

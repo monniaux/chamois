@@ -2,9 +2,9 @@ Require Import Coqlib Maps.
 Require Import AST.
 Require Import RTL Registers OptionMonad BTL.
 
-Require Import Errors Linking BTL_SEtheory BTL_SEsimuref BTL_SEimpl_check.
+Require Import Errors Linking BTL_SEtheory BTL_SEsimuref BTL_SEimpl_check BTL_ValueAnalysisAnnotate.
 
-Require ValueDomain ValueAnalysis BTL_ValueAnalysisAnnotate.
+Require ValueDomain ValueAnalysis.
 
 Module Type BTL_BlockSimulationConfig.
 
@@ -21,7 +21,7 @@ Module BTL_BlockSimulation (B: BTL_BlockSimulationConfig).
 
 Export B.
 
-  Let strict := btl_value_analysis tt.
+  Definition strict := btl_value_analysis tt.
 
 (* a specification of the verification to do on each function *)
 Record match_function (f f': BTL.function) : Prop := {
@@ -187,10 +187,15 @@ Module BTL_BlockSimulationComp (B: BTL_BlockSimulationConfig).
   Export B.
   Module Simu := BTL_BlockSimulation B.
 
+  Module VAannotConfig <: BTL_VAannotConfig.
+    Definition conservative_bot : bool := true.
+  End VAannotConfig.
+  Module VAannot := BTL_VAannot VAannotConfig.
+
   Definition transf_program (p : program) : res program :=
     if btl_value_analysis tt
     then
-      let an_p := BTL_ValueAnalysisAnnotate.transf_program p in
+      let an_p := VAannot.transf_program p in
       Simu.transf_program an_p
     else
       Simu.transf_program p.

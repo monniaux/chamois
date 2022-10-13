@@ -615,7 +615,7 @@ Local Open Scope linking_scope.
 
 Definition passes :=
   if SimuProof.strict
-  then (mkpass BTL_ValueAnalysisAnnotate.match_prog
+  then (mkpass VAannot.match_prog
     ::: mkpass SimuProof.match_prog
     ::: pass_nil _ )
   else (mkpass SimuProof.match_prog
@@ -630,7 +630,7 @@ Proof.
   case btl_value_analysis; simpl.
   - intro TR.
     eexists; split.
-    apply BTL_ValueAnalysisAnnotate.transf_program_match.
+    apply VAannot.transf_program_match.
     eexists; split.
     apply SimuProof.transf_program_match; eassumption.
     reflexivity.
@@ -655,7 +655,7 @@ Proof.
   case SimuProof.strict eqn:va_opt; simpl.
   - intros (an_prog & M0 & _tprog & M1 & ?); subst _tprog.
     eapply compose_forward_simulations; [|eapply compose_forward_simulations].
-    + apply BTL_ValueAnalysisAnnotate.transf_program_correct; eassumption.
+    + apply VAannot.transf_program_correct; eassumption.
     + rewrite <- va_opt. apply SimuProof.transf_program_correct; eassumption.
     + rewrite va_opt. apply sem_to_lax.
   - intros (_tprog & M & ?); subst _tprog.
