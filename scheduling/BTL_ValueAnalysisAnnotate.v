@@ -1,4 +1,4 @@
-Require Import Coqlib Maps Integers Smallstep.
+Require Import Coqlib Maps Integers Smallstep OptionMonad.
 Require Import Op AST BTL Values Registers Memory Globalenvs Linking.
 Require Import ValueDomain ValueAOp BTL_ValueAnalysis.
 Require ValueAnalysis.
@@ -18,7 +18,11 @@ Definition c_aaddr (a : aval) : aval :=
   if C.conservative_bot
   then match a with
        | Vbot | I _ | L _ | F _ | FS _ => Vtop
-       | Uns _ _ | Sgn _ _ | Ptr _ | Ifptr _ => a
+       | Uns p _ | Sgn p _ | Ptr p | Ifptr p =>
+           match p with
+           | Pbot => Vtop
+           | _ => a
+           end
        end
   else a.
 
@@ -26,7 +30,7 @@ Lemma c_addr_correct bc v (a: aval):
   vmatch bc v a ->
   vmatch bc v (c_aaddr a).
 Proof.
-  unfold c_aaddr; destruct C.conservative_bot; [destruct a|]; eauto using vmatch_top.
+  unfold c_aaddr; repeat autodestruct; eauto using vmatch_top.
 Qed.
 
 
