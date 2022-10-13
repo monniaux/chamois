@@ -1,5 +1,5 @@
 Require Import Coqlib Maps Integers Smallstep OptionMonad.
-Require Import Op AST BTL Values Registers Memory Globalenvs Linking.
+Require Import Op AST BTL_Invariants BTL Values Registers Memory Globalenvs Linking.
 Require Import ValueDomain ValueAOp BTL_ValueAnalysis.
 Require ValueAnalysis.
 
@@ -37,10 +37,10 @@ Qed.
 Fixpoint transf_iblock_bot (ib : iblock) :=
   match ib with
   | BF _ _ | Bnop _ | Bop _ _ _ _ => ib
-  | Bload trap chunk addr args _ dst iinfo =>
-      Bload trap chunk addr args c_Vbot dst iinfo
-  | Bstore chunk addr args _ src iinfo =>
-      Bstore chunk addr args c_Vbot src iinfo
+  | Bload trap chunk addr args ai dst iinfo =>
+      Bload trap chunk addr args (addr_info_set_aval ai c_Vbot) dst iinfo
+  | Bstore chunk addr args ai src iinfo =>
+      Bstore chunk addr args (addr_info_set_aval ai c_Vbot) src iinfo
   | Bseq b1 b2 =>
       Bseq (transf_iblock_bot b1) (transf_iblock_bot b2)
   | Bcond cond args ifso ifnot iinfo =>
@@ -57,19 +57,19 @@ Fixpoint transf_iblock (rm: romem) (ib : iblock) (ae: aenv) (am: amem) {struct i
   | Bop op args res iinfo =>
       let a := eval_static_operation op (aregs ae args) in
       (ib, VA.State (AE.set res a ae) am)
-  | Bload trap chunk addr args _ dst iinfo =>
+  | Bload trap chunk addr args ai dst iinfo =>
       let aaddr := eval_static_addressing addr (aregs ae args) in
       let v     := match trap with
                    | TRAP   => loadv chunk rm am aaddr
                    | NOTRAP => Vtop
                    end
       in
-      (Bload trap chunk addr args (c_aaddr aaddr) dst iinfo,
+      (Bload trap chunk addr args (addr_info_set_aval ai (c_aaddr aaddr)) dst iinfo,
        VA.State (AE.set dst v ae) am)
-  | Bstore chunk addr args _ src iinfo =>
+  | Bstore chunk addr args ai src iinfo =>
       let aaddr := eval_static_addressing addr (aregs ae args) in
       let am'   := storev chunk am aaddr (areg ae src)         in
-      (Bstore chunk addr args (c_aaddr aaddr) src iinfo,
+      (Bstore chunk addr args (addr_info_set_aval ai (c_aaddr aaddr)) src iinfo,
        VA.State ae am')
   | Bseq b1 b2 =>
       let (b1', s1) := transf_iblock rm b1 ae am in

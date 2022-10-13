@@ -69,12 +69,12 @@ Inductive iblock: Type :=
   | Bnop (oiinfo: option inst_info) (* nop instruction *)
   | Bop (op:operation) (args:list reg) (dest:reg) (iinfo: inst_info)
       (** performs the arithmetic operation [op] over the values of registers [args], stores the result in [dest] *)
-  | Bload (trap:trapping_mode) (chunk:memory_chunk) (addr:addressing) (args:list reg) (aaddr:aval)
+  | Bload (trap:trapping_mode) (chunk:memory_chunk) (addr:addressing) (args:list reg) (aaddr:addr_info)
           (dest:reg) (iinfo: inst_info)
       (** loads a [chunk] quantity from the address determined by the addressing mode [addr] 
           and the values of the [args] registers, stores the quantity just read into [dest].
           If trap=NOTRAP, then failures lead to a default value written to [dest]. *)
-  | Bstore (chunk:memory_chunk) (addr:addressing) (args:list reg) (aaddr:aval) (src:reg) (iinfo: inst_info)
+  | Bstore (chunk:memory_chunk) (addr:addressing) (args:list reg) (aaddr:addr_info) (src:reg) (iinfo: inst_info)
       (** stores the value of register [src] in the [chunk] quantity at the
           the address determined by the addressing mode [addr] and the
           values of the [args] registers. *)
@@ -225,12 +225,12 @@ Inductive iblock_istep sp (bc : option block_classification):
      (EVAL: eval_operation ge sp op rs##args m = Some v)
      : iblock_istep sp bc rs m (Bop op args res iinfo) (rs#res <- v) m None
   | exec_load rs m trap chunk addr args aaddr dst v iinfo
-     (VMATCH: forall a, eval_addressing ge sp addr rs##args = Some a -> vmatch_opt bc a aaddr)
+     (VMATCH: forall a, eval_addressing ge sp addr rs##args = Some a -> vmatch_opt bc a (ai_aval aaddr))
      (LOAD: has_loaded ge sp rs m chunk addr args v trap)
      : iblock_istep sp bc rs m (Bload trap chunk addr args aaddr dst iinfo) (rs#dst <- v) m None
   | exec_store rs m chunk addr args aaddr src a m' iinfo
      (EVAL: eval_addressing ge sp addr rs##args = Some a)
-     (VMATCH: vmatch_opt bc a aaddr)
+     (VMATCH: vmatch_opt bc a (ai_aval aaddr))
      (STORE: Mem.storev chunk m a rs#src = Some m')
      : iblock_istep sp bc rs m (Bstore chunk addr args aaddr src iinfo) rs m' None
   | exec_seq_stop rs m b1 b2 rs' m' fin
@@ -334,13 +334,13 @@ Fixpoint iblock_istep_run sp bc ib rs m: option outcome :=
       Some {| _rs := rs#res <- v; _m:= m; _fin := None |}
   | Bload TRAP chunk addr args aaddr dst _ =>
       SOME a <- eval_addressing ge sp addr rs##args IN
-      ASSERT (vmatch_opt_dec bc a aaddr) IN
+      ASSERT (vmatch_opt_dec bc a (ai_aval aaddr)) IN
       SOME v <- Mem.loadv chunk m a IN
       Some {| _rs := rs#dst <- v; _m:= m; _fin := None |}
   | Bload NOTRAP chunk addr args aaddr dst _ =>
       match eval_addressing ge sp addr rs##args with
       | Some a =>
-          ASSERT (vmatch_opt_dec bc a aaddr) IN
+          ASSERT (vmatch_opt_dec bc a (ai_aval aaddr)) IN
           match Mem.loadv chunk m a with
           | Some v => Some {| _rs := rs#dst <- v; _m:= m; _fin := None |}
           | None =>
@@ -351,7 +351,7 @@ Fixpoint iblock_istep_run sp bc ib rs m: option outcome :=
       end
   | Bstore chunk addr args aaddr src _ =>
       SOME a <- eval_addressing ge sp addr rs##args IN
-      ASSERT (vmatch_opt_dec bc a aaddr) IN
+      ASSERT (vmatch_opt_dec bc a (ai_aval aaddr)) IN
       SOME m' <- Mem.storev chunk m a rs#src IN
       Some {| _rs := rs; _m:= m'; _fin := None |}
  (* composed instructions *)

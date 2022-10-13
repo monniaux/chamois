@@ -234,13 +234,13 @@ Record address := mk_addr {
   a_chunk: memory_chunk;
   a_addr:  addressing;
   a_args:  list_sval;
-  a_aval:  aval
+  a_info:  addr_info
 }.
 
 Definition eval_address (ctx : iblock_common_context) (a : address): option (Values.block * ptrofs) :=
   SOME args <- eval_list_sval ctx (a_args a) IN
   SOME v    <- eval_addressing (cge ctx) (csp ctx) (a_addr a) args IN
-  ASSERT (vmatch_opt_dec (ctx_bc ctx) v (a_aval a)) IN
+  ASSERT (vmatch_opt_dec (ctx_bc ctx) v (ai_aval (a_info a))) IN
   match v with
   | Vptr b o => Some (b, o)
   | _ => None
@@ -330,7 +330,8 @@ Section DisjointnessCriteria.
 
   Lemma abs_disjoint_sound ctx a0 a1
     (S: ctx_bc ctx <> None)
-    (D: vdisjoint (a_aval a0) (size_chunk (a_chunk a0)) (a_aval a1) (size_chunk (a_chunk a1)) = true):
+    (D: vdisjoint (ai_aval (a_info a0)) (size_chunk (a_chunk a0))
+                  (ai_aval (a_info a1)) (size_chunk (a_chunk a1)) = true):
     addr_disjoint ctx a0 a1.
   Proof.
     unfold addr_disjoint, eval_address.
@@ -513,7 +514,7 @@ Fixpoint sval_eqv_dec (v0 v1 : sval)
       then if chunk_eq c0 c1
       then if eq_addressing a0 a1
       then if list_sval_eqv_dec l0 l1
-      then if ValueDomain.eq_aval aaddr0 aaddr1
+      then if addr_info_eq_dec aaddr0 aaddr1
       then left _
       else right _ else right _ else right _ else right _ else right _ else right _
   | _,_ => right _
@@ -538,7 +539,7 @@ with smem_eqv_dec (m0 m1 : smem)
       then if chunk_eq c0 c1
       then if eq_addressing a0 a1
       then if list_sval_eqv_dec l0 l1
-      then if ValueDomain.eq_aval aaddr0 aaddr1
+      then if addr_info_eq_dec aaddr0 aaddr1
       then if sval_eqv_dec r0 r1
       then left _
       else right _ else right _ else right _ else right _ else right _ else right _
@@ -602,7 +603,8 @@ Global Opaque test_disjoint_rel.
 
 Definition test_disjoint_abs (a0 a1 : address)
   : {forall ctx, ctx_bc ctx <> None -> addr_disjoint ctx a0 a1}+{True}.
-  case (vdisjoint (a_aval a0) (size_chunk (a_chunk a0)) (a_aval a1) (size_chunk (a_chunk a1))) eqn:D.
+  case (vdisjoint (ai_aval (a_info a0)) (size_chunk (a_chunk a0))
+                  (ai_aval (a_info a1)) (size_chunk (a_chunk a1))) eqn:D.
   - left; intros.
     apply abs_disjoint_sound; auto.
   - right; trivial.
@@ -688,7 +690,7 @@ Definition aval_order (a0 a1 : aval) : Datatypes.comparison :=
   end.
 
 Definition store_order_abs (a0 a1 : address) : Datatypes.comparison :=
-  aval_order (a_aval a0) (a_aval a1).
+  aval_order (ai_aval (a_info a0)) (ai_aval (a_info a1)).
 
 (* combined *)
 

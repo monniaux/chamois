@@ -269,7 +269,7 @@ Separate Extraction
    Parser.translation_unit_file
    Compopts.optim_postpass
    Archi.has_notrap_loads
-   BTL_Invariants.list_sval
+   BTL_Invariants.dummy_addr_info BTL_Invariants.list_sval
    BTL_ValueAnalysis.analyze
    ValueDomain.vdisjoint
    BTL_SEsimuref.ristate

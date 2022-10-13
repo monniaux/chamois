@@ -53,13 +53,13 @@ Fixpoint eval_sval ctx (sv: sval): option val :=
       match trap with
       | TRAP =>
           SOME a <- eval_addressing (cge ctx) (csp ctx) addr args IN
-          ASSERT (vmatch_opt_dec (ctx_bc ctx) a aaddr) IN
+          ASSERT (vmatch_opt_dec (ctx_bc ctx) a (ai_aval aaddr)) IN
           Mem.loadv chunk m a
       | NOTRAP =>
           match eval_addressing (cge ctx) (csp ctx) addr args with
           | None => Some Vundef
           | Some a =>
-              ASSERT (vmatch_opt_dec (ctx_bc ctx) a aaddr) IN
+              ASSERT (vmatch_opt_dec (ctx_bc ctx) a (ai_aval aaddr)) IN
               match Mem.loadv chunk m a with
               | None => Some Vundef
               | Some val => Some val
@@ -81,7 +81,7 @@ with eval_smem ctx (sm: smem): option mem :=
   | Sstore sm chunk addr lsv aaddr srce _ =>
      SOME args <- eval_list_sval ctx lsv IN
      SOME a <- eval_addressing (cge ctx) (csp ctx) addr args IN
-     ASSERT (vmatch_opt_dec (ctx_bc ctx) a aaddr) IN
+     ASSERT (vmatch_opt_dec (ctx_bc ctx) a (ai_aval aaddr)) IN
      SOME m <- eval_smem ctx sm IN
      SOME sv <- eval_sval ctx srce IN
      Mem.storev chunk m a sv
@@ -1674,7 +1674,7 @@ Qed.
 Lemma sexec_load_correct ctx chunk addr args aaddr dst sis sis' rs m v trap
  (HLOAD: has_loaded (cge ctx) (csp ctx) rs m chunk addr args v trap)
  (VMATCH: forall a, eval_addressing (cge ctx) (csp ctx) addr rs ## args = Some a ->
-          vmatch_opt (ctx_bc ctx) a aaddr)
+          vmatch_opt (ctx_bc ctx) a (ai_aval aaddr))
  (SIS: sem_sistate ctx sis rs m)
  : (sexec_load trap chunk addr args aaddr dst sis = Some sis') -> 
    (sem_sistate ctx sis' (rs#dst <- v) m).
@@ -1713,7 +1713,7 @@ Qed.
 
 Lemma sexec_store_correct ctx chunk addr args aaddr src sis sis' rs m m' a
   (EVAL: eval_addressing (cge ctx) (csp ctx) addr rs ## args = Some a)
-  (VMATCH: vmatch_opt (ctx_bc ctx) a aaddr)
+  (VMATCH: vmatch_opt (ctx_bc ctx) a (ai_aval aaddr))
   (STORE: Mem.storev chunk m a (rs # src) = Some m')
   (SIS: sem_sistate ctx sis rs m)
   :sexec_store chunk addr args aaddr src sis = Some sis' -> sem_sistate ctx sis' rs m'.
@@ -2077,7 +2077,7 @@ Qed.
 Lemma sexec_load_TRAP_abort ctx chunk addr args aaddr dst sis sis' rs m
   (EVAL: forall a,
            eval_addressing (cge ctx) (csp ctx) addr rs ## args = Some a ->
-           vmatch_opt (ctx_bc ctx) a aaddr ->
+           vmatch_opt (ctx_bc ctx) a (ai_aval aaddr) ->
          Mem.loadv chunk m a = None)
   (SIS: sem_sistate ctx sis rs m)
   :(sexec_load TRAP chunk addr args aaddr dst sis = Some sis') -> abort_sistate ctx sis'.
@@ -2094,7 +2094,7 @@ Qed.
 Lemma sexec_load_NOTRAP_abort ctx chunk addr args aaddr dst sis sis' rs m
   (EVAL: exists a,
            eval_addressing (cge ctx) (csp ctx) addr rs ## args = Some a /\
-           ~vmatch_opt (ctx_bc ctx) a aaddr)
+           ~vmatch_opt (ctx_bc ctx) a (ai_aval aaddr))
   (SIS: sem_sistate ctx sis rs m)
   :(sexec_load NOTRAP chunk addr args aaddr dst sis = Some sis') -> abort_sistate ctx sis'.
 Proof.
@@ -2120,7 +2120,7 @@ Qed.
 Lemma sexec_store_abort ctx chunk addr args aaddr src sis sis' rs m
   (EVAL: forall a,
            eval_addressing (cge ctx) (csp ctx) addr rs ## args = Some a ->
-           vmatch_opt (ctx_bc ctx) a aaddr ->
+           vmatch_opt (ctx_bc ctx) a (ai_aval aaddr) ->
          Mem.storev chunk m a (rs # src) = None)
   (SIS: sem_sistate ctx sis rs m)
   :sexec_store chunk addr args aaddr src sis = Some sis' -> abort_sistate ctx sis'.

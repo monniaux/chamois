@@ -121,13 +121,32 @@ Import HConsing.
 
 (** * Syntax of symbolic values *)
 
+(** Additional informations attached to the addresses.
+    Used by the semantics (if strict) and the rewriting rules. *)
+Record addr_info : Type := mk_addr_info {
+  ai_num:  positive; (* useful only for the stores ? *)
+  ai_aval: aval;
+}.
+
+Definition dummy_addr_info : addr_info :=
+  mk_addr_info 1%positive Vtop.
+
+Definition addr_info_set_aval (ai : addr_info) (av : aval) : addr_info :=
+  mk_addr_info (ai_num ai) av.
+
+Definition addr_info_eq_dec (ai0 ai1 : addr_info): {ai0 = ai1}+{ai0<>ai1}.
+Proof.
+  generalize Pos.eq_dec eq_aval;
+  decide equality.
+Defined.
+
 (** symbolic value *)
 Inductive sval :=
   | Sinput (r: reg) (hid: hashcode)
   | Sop (op:operation) (lsv: list_sval) (hid: hashcode)
   | Sfoldr (op:operation) (lsv: list_sval) (sv0: sval) (hid: hashcode)
   | Sload (sm: smem) (trap: trapping_mode) (chunk:memory_chunk)
-      (addr:addressing) (lsv:list_sval) (aaddr: aval) (hid: hashcode)
+      (addr:addressing) (lsv:list_sval) (ainfo: addr_info) (hid: hashcode)
 (** list of symbolic values *)
 with list_sval :=
   | Snil (hid: hashcode)
@@ -136,7 +155,7 @@ with list_sval :=
 with smem :=
   | Sinit (hid: hashcode)
   | Sstore (sm: smem) (chunk:memory_chunk)
-      (addr:addressing) (lsv:list_sval) (aaddr: aval) (srce: sval) (hid: hashcode)
+      (addr:addressing) (lsv:list_sval) (ainfo: addr_info) (srce: sval) (hid: hashcode)
 .
 
 Definition fst_lsv lsv :=
@@ -156,15 +175,15 @@ Definition fSinput (r: reg) := Sinput r unknown_hid.
 Definition fSop (op:operation) (lsv: list_sval) := Sop op lsv unknown_hid.
 Definition fSfoldr (op:operation) (lsv: list_sval) (sv0: sval) := Sfoldr op lsv sv0 unknown_hid.
 Definition fSload (sm: smem) (trap: trapping_mode)
-  (chunk:memory_chunk) (addr:addressing) (lsv:list_sval) (aaddr:aval)
- := Sload sm trap chunk addr lsv aaddr unknown_hid.
+  (chunk:memory_chunk) (addr:addressing) (lsv:list_sval) (ainfo:addr_info)
+ := Sload sm trap chunk addr lsv ainfo unknown_hid.
 
 Definition fSnil := Snil unknown_hid.
 Definition fScons (sv: sval) (lsv: list_sval) := Scons sv lsv unknown_hid.
 
 Definition fSinit := Sinit unknown_hid.
-Definition fSstore (sm: smem) (chunk:memory_chunk) (addr:addressing) (lsv:list_sval) (aaddr:aval) (srce: sval)
-  := Sstore sm chunk addr lsv aaddr srce unknown_hid.
+Definition fSstore (sm: smem) (chunk:memory_chunk) (addr:addressing) (lsv:list_sval) (ainfo:addr_info) (srce: sval)
+  := Sstore sm chunk addr lsv ainfo srce unknown_hid.
 
 Scheme sval_mut := Induction for sval Sort Prop
 with list_sval_mut := Induction for list_sval Sort Prop
@@ -175,7 +194,7 @@ with lsveq_dec: forall (lsv1 lsv2: list_sval), {lsv1=lsv2} + {lsv1<>lsv2}
 with smeq_dec: forall (sm1 sm2: list_sval), {sm1=sm2} + {sm1<>sm2}.
 Proof.
   all:
-  generalize hashcode_eq Pos.eq_dec Op.eq_operation eq_addressing chunk_eq trapping_mode_eq eq_aval;
+  generalize hashcode_eq Pos.eq_dec Op.eq_operation eq_addressing chunk_eq trapping_mode_eq addr_info_eq_dec;
   decide equality; auto.
   decide equality.
 Qed.
@@ -196,7 +215,7 @@ Definition ir_subst (subst: reg -> sval) (ir: ireg): sval :=
 (** operations in invariant *)
 Inductive root_op: Type :=
   | Rop (op: operation)
-  | Rload (trap: trapping_mode) (chunk: memory_chunk) (addr: addressing) (aaddr: aval)
+  | Rload (trap: trapping_mode) (chunk: memory_chunk) (addr: addressing) (ainfo: addr_info)
   .
 
 Definition root_apply (o : root_op) (args : list_sval) (sm : smem): sval :=

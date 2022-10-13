@@ -32,9 +32,9 @@ let ros pp = function
 let print_succ pp s = fprintf pp "\tsucc %d\n" (P.to_int s)
 let print_pref pp pref = fprintf pp "%s" pref
 
-let print_aaddr pp a =
+let print_addr_info pp ainfo =
   if !print_aaddr_annot_opt
-  then fprintf pp " %a" print_aval a
+  then fprintf pp " (#%d < %a)" (P.to_int ainfo.ai_num) print_aval ainfo.ai_aval
 
 let rec print_iblock pp is_rec pref ib =
   match ib with
@@ -48,16 +48,16 @@ let rec print_iblock pp is_rec pref ib =
       print_pref pp pref;
       fprintf pp "%d: Bop: %a = %a\n" iinfo.inumb reg res (print_operation reg)
         (op, args)
-  | Bload (trap, chunk, addr, args, aaddr, dst, iinfo) ->
+  | Bload (trap, chunk, addr, args, ainfo, dst, iinfo) ->
       print_pref pp pref;
       fprintf pp "%d: Bload: %a = %s[%a%a]%a\n" iinfo.inumb reg dst
         (name_of_chunk chunk) (print_addressing reg) (addr, args)
-        print_aaddr aaddr
+        print_addr_info ainfo
         print_trapping_mode trap
-  | Bstore (chunk, addr, args, aaddr, src, iinfo) ->
+  | Bstore (chunk, addr, args, ainfo, src, iinfo) ->
       print_pref pp pref;
       fprintf pp "%d: Bstore: %s[%a%a] = %a\n" iinfo.inumb (name_of_chunk chunk)
-        (print_addressing reg) (addr, args) print_aaddr aaddr reg src
+        (print_addressing reg) (addr, args) print_addr_info ainfo reg src
   | BF (Bcall (sg, fn, args, res, s), iinfo) ->
       print_pref pp pref;
       fprintf pp "%d: Bcall: %a = %a(%a)\n" iinfo.inumb reg res ros fn regs args;
@@ -164,10 +164,10 @@ let rec print_ireg_list pp = function
 let print_rop pp (rop, args) =
   match rop with
   | Rop op -> fprintf pp "Rop [%a]" (print_operation reg) (op, args)
-  | Rload (trap, chk, addr, aaddr) ->
+  | Rload (trap, chk, addr, ainfo) ->
       fprintf pp "Rload [%a, %s, %a%a]" print_trapping_mode trap
         (name_of_chunk chk) (print_addressing reg) (addr, args)
-        print_aaddr aaddr
+        print_addr_info ainfo
 
 let rec lir_to_lr = function [] -> [] | ir :: lir -> ir.regof :: lir_to_lr lir
 
@@ -201,7 +201,7 @@ let rec print_sval pp = function
       let fargs = [i2p 1; i2p 1] in
       fprintf pp "Sfoldr (%a, %a, %a)" (print_operation reg)
         (op, fargs) print_lsval lsv print_sval sv0
-  | Sload (sm, trap, chk, addr, lsv, aaddr, hc) ->
+  | Sload (sm, trap, chk, addr, lsv, ainfo, hc) ->
       fprintf pp "Sload%a (%a, %a, %s, %a, %a%a)"
         print_sval_hc hc
         print_smem sm
@@ -209,7 +209,7 @@ let rec print_sval pp = function
         (name_of_chunk chk)
         (print_addressing reg) (addr, fake_args lsv)
         print_lsval lsv
-        print_aaddr aaddr
+        print_addr_info ainfo
 
 and print_lsval pp = function
   | Snil hc -> fprintf pp "%a" print_sval_hc hc
@@ -218,11 +218,11 @@ and print_lsval pp = function
 
 and print_smem pp = function
   | Sinit hc -> fprintf pp "Sinit%a" print_sval_hc hc
-  | Sstore (sm, chk, addr, lsv, aaddr, src, hc) ->
+  | Sstore (sm, chk, addr, lsv, ainfo, src, hc) ->
       fprintf pp "Sstore%a (%a, %s, %a, %a, %a%a)" print_sval_hc hc print_smem sm (name_of_chunk chk)
         (print_addressing reg) (addr, fake_args lsv)
         print_lsval lsv print_sval src
-        print_aaddr aaddr
+        print_addr_info ainfo
 
 let rec print_list_sval pp = function
   | [] -> ()

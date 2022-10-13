@@ -214,7 +214,7 @@ let build_constraints (opweights : opweights) seqa btl ifliftopt (va : bool) =
 
   let loc_of_access addr lr aaddr chk =
     { rel_loc_opt = rel_loc_of_rv_chunk (get_reladdr addr lr) chk;
-      abs_loc = abs_loc_of_av_chunk (if va then aaddr else coq_Vtop) chk }
+      abs_loc = abs_loc_of_av_chunk (if va then aaddr.BTL_Invariants.ai_aval else coq_Vtop) chk }
 
   and add_input_mem_l i loc latency =
     if use_alias_analysis () then
