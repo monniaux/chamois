@@ -118,16 +118,23 @@ let can_interfere_abs loc1 loc2 =
          loc1.abs_loc_base loc1.abs_loc_len
          loc2.abs_loc_base loc2.abs_loc_len);;
 
+let can_interfere_abs_opt loc1 loc2 =
+  match loc1, loc2 with
+  | (Some l1), (Some l2) -> can_interfere_abs l1 l2
+  | None, _ | _, None -> true;;
+
 type loc = {
-    abs_loc : abs_loc;
+    abs_loc : abs_loc option;
     rel_loc_opt : rel_loc option };;
 
-let default_abs_loc = {
-    abs_loc_base = ValueDomain.coq_Vtop;
-    abs_loc_len = Camlcoq.Z.of_uint 0 };;
-
+(* Since some abstract values are disjoints with [Vtop] (for instance [Vbot]),
+   using [Vtop] does not prevent all instruction commutations.
+   Even if this behaviour is correct (since a [Vbot] abstract value means that the source location is
+   unreachable or raises an error), this yields program transformations that are not expected by the verifier,
+   notably, some stores could be moved below branches.
+   In order to avoid this, [default_loc] has [None] as abstract location, which prevents all commutations. *)
 let default_loc = {
-    abs_loc = default_abs_loc;
+    abs_loc = None;
     rel_loc_opt = None };;
 
 let can_interfere loc1 loc2 =
@@ -136,7 +143,7 @@ let can_interfere loc1 loc2 =
    then can_interfere_rel_opt loc1.rel_loc_opt loc2.rel_loc_opt
    else true) &&
   (if !Clflags.option_fprepass_alias_abs
-   then can_interfere_abs loc1.abs_loc loc2.abs_loc
+   then can_interfere_abs_opt loc1.abs_loc loc2.abs_loc
    else true);;
     
 (* [va] should be true if the program contains meaningful abstract value annotations,
@@ -214,7 +221,7 @@ let build_constraints (opweights : opweights) seqa btl ifliftopt (va : bool) =
 
   let loc_of_access addr lr aaddr chk =
     { rel_loc_opt = rel_loc_of_rv_chunk (get_reladdr addr lr) chk;
-      abs_loc = abs_loc_of_av_chunk (if va then aaddr.BTL_Invariants.ai_aval else coq_Vtop) chk }
+      abs_loc = Some (abs_loc_of_av_chunk (if va then aaddr.BTL_Invariants.ai_aval else coq_Vtop) chk) }
 
   and add_input_mem_l i loc latency =
     if use_alias_analysis () then
