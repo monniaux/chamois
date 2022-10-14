@@ -87,8 +87,8 @@ Lemma transf_istep sp bc rs m ib rs' m' fin
   forall n,
   iblock_istep ge1 sp bc rs m (fst (transf_iblock ib n)) rs' m' fin.
 Proof.
-  induction ISTEP; intro n; simpl;
-    try solve [econstructor; eauto].
+  induction ISTEP; intro n; simpl.
+  1,2:solve [econstructor; eauto].
   - constructor.
     erewrite Op.eval_operation_preserved; eauto.
   - constructor.
