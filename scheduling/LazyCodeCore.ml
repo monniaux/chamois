@@ -138,9 +138,9 @@ type blk_tools_t = {
   - In [last_reg], the Coq positive corresponding to the last register id before
     executing the oracle (thus, for all [n] > [last_reg], we know that n is
     a fresh variable)
-  - Two sets [sr_vaux] and [sr_vars] corresponding to the fresh variables
-    introduced by strength-reduction and to the variables that were actually
-    "reduced" by inserting an update instruction, respectively *)
+  - A map (r |-> r') in [sr_vauxs] that represents the mapping between fresh
+    SR-variables from the oracle to their injured variable.
+*)
 
 type const_t = operation * P.t
 
@@ -187,9 +187,9 @@ let rec affine_add (add : 'a -> 'a -> 'a) aff1 aff2 =
   | Aff_const a, Aff_const a' -> Aff_const (add a a')
 
 (** Affine injured value accumulation: we take a (block*register)
-    tuple [tup] and the set of source variables [sr_vars] updated by
-    strength-reduction so far, and we accumulate all factors of registers
-    defined in the affine form that correspond to a variable in [sr_vars].
+    tuple [tup] and a source variable [srv] updated by
+    strength-reduction, and we accumulate all factors of registers
+    defined in the affine form that correspond to [srv].
     *)
 let affine_acc_inj (add : 'a -> 'a -> 'a) (mul : 'a -> 'a -> 'a) tup srv =
   let aff = Hashtbl.find affine_int64 tup in
@@ -432,7 +432,8 @@ let set_predicates_array cand preds sols =
 let is_really_sr_cand cand =
   not (Bitv.all_zeros (get_predicate_cand cand P_injured))
 
-(** If [a] is a constant, then add it to [gm] from the apparition point
+(** /!\ This function is not used yet.
+ * If [a] is a constant, then add it to [gm] from the apparition point
  *  and until [pc] *)
 let radd_constant_to_gm btl gm id2blk a pc =
   match Hashtbl.find_opt constants a with
