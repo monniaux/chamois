@@ -46,7 +46,7 @@ let erase_latest_cand ckey cand old_cand lhs =
     cand.lhs <- IM.empty;
     old_cand.lhs <- lhs)
 
-(** Merge and eventually existing candidate at [ckey] with [cand],
+(** Merge an eventually existing candidate at [ckey] with [cand],
     and erase the latest one. *)
 let merge_cand ckey cand =
   llog 3 "MERGE\n";
@@ -82,20 +82,21 @@ let make_load_ckey offset pc trap chk addr args =
   stat_incr stat_nb_cand_trap;
   insert_cand (CCM (CMload (trap, chk, addr, args))) offset pc true args
 
-(** Detect constants over the whole function (never erased) *)
+(** Detect constants over the whole function (never erased)
+ * A constant that is defined multiple times is still a constant,
+ * and in this case we keep the oldest (former) one. *)
 let detect_constants elts =
   let pt = ref PTree.empty in
   let detect_constants_aux o_op_pc dst =
-    match o_op_pc, PTree.get dst !pt with
+    match (o_op_pc, PTree.get dst !pt) with
     | Some (op, pc), Some (op', pc') ->
-      if op <> op' then Hashtbl.remove constants dst
-      else if pc < pc' then Hashtbl.replace constants dst (op', pc')
-    | None, Some (op', pc') ->
-      Hashtbl.remove constants dst
+        if op <> op' then Hashtbl.remove constants dst
+        else if pc < pc' then Hashtbl.replace constants dst (op', pc')
+    | None, Some (op', pc') -> Hashtbl.remove constants dst
     | Some (op, pc), None ->
-      if is_constant_op op then (
-        Hashtbl.add constants dst (op, pc);
-        pt := PTree.set dst (op, pc) !pt)
+        if is_constant_op op then (
+          Hashtbl.add constants dst (op, pc);
+          pt := PTree.set dst (op, pc) !pt)
     | None, None -> ()
   in
   let rec detect_constants_rec pc = function
@@ -109,8 +110,8 @@ let detect_constants elts =
         detect_constants_rec pc ib2
     | _ -> ()
   in
-  List.sort (fun a b -> P.compare (fst b) (fst a)) elts |>
-  List.iter (fun (n, ibf) -> tf_ibf_ib detect_constants_rec n ibf)
+  List.sort (fun a b -> P.compare (fst b) (fst a)) elts
+  |> List.iter (fun (n, ibf) -> tf_ibf_ib detect_constants_rec n ibf)
 
 (** Detect candidates (transfer function to be used with apply_over_function) *)
 let detect_candidates pc ibf =
@@ -120,8 +121,7 @@ let detect_candidates pc ibf =
     match ib with
     | Bop (Omove, [ a ], dst, _) -> (
         match Hashtbl.find_opt affine_int64 (pc, a) with
-        | Some aff ->
-            Hashtbl.replace affine_int64 (pc, dst) aff
+        | Some aff -> Hashtbl.replace affine_int64 (pc, dst) aff
         | None -> ())
     | Bop (op, args, dst, _) ->
         let is_trap = is_trapping_op op in
@@ -664,9 +664,9 @@ let find_substcrit_targets btl blk_tools cand =
   and ncritical_bv = get_predicate_cand cand P_ncritical
   (* TODO I am not sure about this algorithm, should we push insertion
    * targets forward a node with non-critial but substitution-critical end part? *)
-  (*and xcritical_bv = get_predicate_cand cand P_xcritical*)
+  and xcritical_bv = get_predicate_cand cand P_xcritical
   and nsubstcrit_bv = get_predicate_cand cand P_nsubstcrit
-  (*and xsubstcrit_bv = get_predicate_cand cand P_xsubstcrit*)
+  and xsubstcrit_bv = get_predicate_cand cand P_xsubstcrit
   and ncritinsert_bv = get_predicate_cand cand P_ncritinsert
   and xcritinsert_bv = get_predicate_cand cand P_xcritinsert in
   let rec find_substcrit_targets_rec pc =
@@ -681,10 +681,12 @@ let find_substcrit_targets btl blk_tools cand =
         if (not (Bitv.get ncritical_bv succi)) && Bitv.get nsubstcrit_bv succi
         then (
           llog 3 "not ncrit && nsubstcrit\n";
-          Bitv.set ninsert_bv succi true
-          (*else if*)
-          (*(not (Bitv.get xcritical_bv succi)) && Bitv.get xsubstcrit_bv succi*)
-          (*then (llog 3 "not xcrit && xsubstcrit\n"; Bitv.set xinsert_bv succi true)*))
+          Bitv.set ninsert_bv succi true)
+        else if
+          (not (Bitv.get xcritical_bv succi)) && Bitv.get xsubstcrit_bv succi
+        then (
+          llog 3 "not xcrit && xsubstcrit\n";
+          Bitv.set xinsert_bv succi true)
         else if not (pget succ btl).binfo.visited then (
           llog 3 "recursive call\n";
           find_substcrit_targets_rec succ))
@@ -779,7 +781,6 @@ let compute_lcm_targets_trap btl entry blk_tools cand =
       lhs_s
   in
   let rec visit_code_fwd pc =
-    llog 3 "TT node is %d\n" (p2i pc);
     let ibf = pget pc btl in
     if ibf.binfo.visited then ()
     else (
@@ -953,16 +954,15 @@ let forward_replace pc offset_target ckey vaux ib =
         else if Option.is_none !orig_dst then
           if matched && replace_mode = 0 then (
             orig_dst := Some dst;
-            llog 2 "Replaced (%d, %d) with (%d, %d)!\n" (p2i pc) (p2i dst) (p2i pc) (p2i vaux);
+            llog 2 "Replaced (%d, %d) with (%d, %d)!\n" (p2i pc) (p2i dst)
+              (p2i pc) (p2i vaux);
             if is_constant_reg dst then
               Hashtbl.find constants dst |> Hashtbl.add constants vaux;
-            llog 2 "coming here\n";
             (if is_affine_op op then
-               llog 2 "coming here\n";
              match Hashtbl.find_opt affine_int64 (pc, dst) with
-             | Some aff ->(
-                 print_affine_form stderr (Camlcoq.camlint64_of_coqint, aff);
-               Hashtbl.replace affine_int64 (pc, vaux) aff)
+             | Some aff ->
+                 (*print_affine_form stderr (Camlcoq.camlint64_of_coqint, aff);*)
+                 Hashtbl.replace affine_int64 (pc, vaux) aff
              | None -> ());
             build_bnop ())
           else ib
@@ -1046,17 +1046,17 @@ let strength_reduce_update blk_tools replace_pts ckey cand ib =
       List.length @@ get_some @@ cand.updated_args
     else 1
   in
-  llog 2 "================================================len is %d\n" len;
+  llog 2 "len is %d\n" len;
   List.iter (fun a -> llog 2 "%d " (p2i a)) cargs;
   let rec strength_reduce_update_rec ib =
     match ib with
     | Bop (op, args, dst, iinfo) ->
         llog 2
-          "================================================dst is %d, vaux is %d\n"
+          "dst is %d, vaux is %d\n"
           (p2i dst) (p2i vaux);
         if dst <> vaux && not !was_reduced then
           match match_injuring_op op args dst cargs with
-          | Some (iarg, vinj) -> (
+          | Some (iarg, vinj) ->
               (* TODO improve stats *)
               stat_incr stat_nb_update_sr;
               if is_sr_mul_ckey ckey then (
@@ -1091,36 +1091,36 @@ let strength_reduce_update blk_tools replace_pts ckey cand ib =
                         vaux,
                         def_iinfo () ),
                     ib ))
-              else
-                if not (is_sr_update_op op) then ib
-                else (
-                    llog 2 "add_may_sr iarg %d\n" (p2i iarg);
-                    let vinj = 
-                      match PTree.get dst blk_tools.sr_vauxs with
-                      | Some iarg ->
-                        print_affine_map affine_int64 Camlcoq.camlint64_of_coqint;
-                          llog 2 "add_sr iarg %d\n" (p2i iarg);
-                          let is_neg = Integers.Int64.lt vinj Integers.Int64.zero in
-                          let sign =
-                           if is_neg then Camlcoq.coqint_of_camlint64 (-1L)
-                            else Camlcoq.coqint_of_camlint64 1L
-                          in
-                          blk_tools.sr_vauxs <- PTree.set vaux iarg blk_tools.sr_vauxs;
-                          Integers.Int64.mul sign
-                            (aff_acc_inj_int64 (List.hd replace_pts, vaux) iarg)
-                      | None -> Integers.Int64.one in
-                      llog 2
-                        "==================================== hd replace_pts \
-                         %d and vinj is %Ld\n"
-                        (p2i (List.hd replace_pts))
-                        (Camlcoq.camlint64_of_coqint vinj);
-                      was_reduced := true;
-                      let op =
-                        llog 2 "strength_reduce_update_rec: add; vinj %Ld\n"
-                          (Camlcoq.camlint64_of_coqint vinj);
-                        mk_sr_update_op vinj
+              else if not (is_sr_update_op op) then ib
+              else (
+                llog 2 "add_may_sr iarg %d\n" (p2i iarg);
+                let vinj =
+                  match PTree.get dst blk_tools.sr_vauxs with
+                  | Some iarg ->
+                      print_affine_map affine_int64 Camlcoq.camlint64_of_coqint;
+                      llog 2 "add_sr iarg %d\n" (p2i iarg);
+                      let is_neg = Integers.Int64.lt vinj Integers.Int64.zero in
+                      let sign =
+                        if is_neg then Camlcoq.coqint_of_camlint64 (-1L)
+                        else Camlcoq.coqint_of_camlint64 1L
                       in
-                      Bseq (ib, Bop (op, [ vaux ], vaux, def_iinfo ()))))
+                      blk_tools.sr_vauxs <-
+                        PTree.set vaux iarg blk_tools.sr_vauxs;
+                      Integers.Int64.mul sign
+                        (aff_acc_inj_int64 (List.hd replace_pts, vaux) iarg)
+                  | None -> Integers.Int64.one
+                in
+                llog 2
+                  "hd replace_pts %d and vinj is %Ld\n"
+                  (p2i (List.hd replace_pts))
+                  (Camlcoq.camlint64_of_coqint vinj);
+                was_reduced := true;
+                let op =
+                  llog 2 "strength_reduce_update_rec: add; vinj %Ld\n"
+                    (Camlcoq.camlint64_of_coqint vinj);
+                  mk_sr_update_op vinj
+                in
+                Bseq (ib, Bop (op, [ vaux ], vaux, def_iinfo ())))
           | None -> ib
         else ib
     | Bseq (ib1, ib2) ->
@@ -1195,7 +1195,7 @@ let rewrite_graph btl_ref blk_tools ckey cand =
     code_motion btl_ref blk_tools.id2blk ckey cand ninsert nreplace true;
     llog 2 "code_motion() for xinsert\n";
     code_motion btl_ref blk_tools.id2blk ckey cand xinsert xreplace false;
-    if is_sr_ckey ckey then (
+    if is_sr_ckey ckey then
       let replace_pts =
         Bitv.foldi_right
           (fun i b l -> if b then IM.find i blk_tools.id2blk :: l else l)
@@ -1203,7 +1203,7 @@ let rewrite_graph btl_ref blk_tools ckey cand =
           []
       in
       if is_really_sr_cand cand then
-      strength_reduction btl_ref blk_tools replace_pts ckey cand))
+        strength_reduction btl_ref blk_tools replace_pts ckey cand)
 
 (** Invariant construction part *)
 
@@ -1353,13 +1353,14 @@ let prepare_data btl entry =
   llog 1 "identify_blocks...\n";
   let _blk2id, _id2blk = identify_blocks btl in
   let btl_prep, gm =
-  if !ok_sr then (
-    llog 1 "detect_constants...\n";
-    detect_constants elts;
-    if log_lvl >= 2 then print_constants ();
-    (*simplify_trivial_ops btl _id2blk*)
-    (btl, PTree.empty))
-  else (btl, PTree.empty) in
+    if !ok_sr then (
+      llog 1 "detect_constants...\n";
+      detect_constants elts;
+      if log_lvl >= 2 then print_constants ();
+      (*simplify_trivial_ops btl _id2blk*)
+      (btl, PTree.empty))
+    else (btl, PTree.empty)
+  in
   llog 1 "detect_candidates...\n";
   apply_over_function btl_prep detect_candidates;
   filter_candidates ();
@@ -1477,7 +1478,11 @@ let may_downgrade_ckey btl blk_tools ckey cand =
   match ckey with
   | CSR (SRadd, op, args) ->
       (* [sr_args] are arguments which were previously strength-reduced *)
-      let sr_args = List.find_all (fun a -> PTree.get a blk_tools.sr_vauxs |> Option.is_some) args in
+      let sr_args =
+        List.find_all
+          (fun a -> PTree.get a blk_tools.sr_vauxs |> Option.is_some)
+          args
+      in
       (*
       let must_downgrade =
         (* If there is zero sr-argument, we downgrade *)
