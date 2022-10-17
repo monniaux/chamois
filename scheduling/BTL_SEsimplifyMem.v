@@ -510,6 +510,11 @@ Fixpoint sval_eqv_dec (v0 v1 : sval)
       if Op.eq_operation o0 o1
       then if list_sval_eqv_dec vs0 vs1
       then left _ else right _ else right _
+  | Sfoldr o0 vs0 v0 _, Sfoldr o1 vs1 v1 _ =>
+      if Op.eq_operation o0 o1
+      then if list_sval_eqv_dec vs0 vs1
+      then if sval_eqv_dec v0 v1
+      then left _ else right _ else right _ else right _
   | Sload m0 t0 c0 a0 l0 aaddr0 _, Sload m1 t1 c1 a1 l1 aaddr1 _ =>
       if smem_eqv_dec m0 m1
       then if trapping_mode_eq t0 t1
@@ -519,7 +524,8 @@ Fixpoint sval_eqv_dec (v0 v1 : sval)
       then if eq_aval aaddr0 aaddr1
       then left _
       else right _ else right _ else right _ else right _ else right _ else right _
-  | _,_ => right _
+  (* | _,_ => right _ *)
+  | Sinput _ _, _ | Sop _ _ _, _ | Sfoldr _ _ _ _, _| Sload _ _ _ _ _ _ _, _ => right _
   end
 with list_sval_eqv_dec (l0 l1 : list_sval)
   : {forall ctx, list_sval_equiv ctx l0 l1}+{True}
@@ -530,7 +536,8 @@ with list_sval_eqv_dec (l0 l1 : list_sval)
       then if list_sval_eqv_dec vs0 vs1
       then left _
       else right _ else right _
-  | _,_ => right _
+  (* | _,_ => right _ *)
+  | Snil _, _ | Scons _ _ _, _ => right _
   end
 with smem_eqv_dec (m0 m1 : smem)
   : {forall ctx, smem_equiv ctx m0 m1}+{True}
@@ -545,26 +552,12 @@ with smem_eqv_dec (m0 m1 : smem)
       then if sval_eqv_dec r0 r1
       then left _
       else right _ else right _ else right _ else right _ else right _ else right _
-  | _,_ => right _
+  (* | _,_ => right _ *)
+  | Sinit _, _ | Sstore _ _ _ _ _ _ _, _ => right _
   end.
-Next Obligation. rewrite H, H0. reflexivity. Qed.
-Next Obligation. split; intros; intros []; congruence. Qed.
-Next Obligation. split; intros; intros []; congruence. Qed.
-Next Obligation. rewrite H, H2, H4. reflexivity. Qed.
-Next Obligation. split; intros; intros []; congruence. Qed.
-Next Obligation. split; intros; intros []; congruence. Qed.
-Next Obligation. rewrite H0. reflexivity. Qed.
-Next Obligation. rewrite H,H3. reflexivity. Qed.
-Next Obligation. repeat split; intros; intros []; congruence. Qed.
-Next Obligation. repeat split; intros; intros []; congruence. Qed.
-Next Obligation. repeat split; intros; intros []; congruence. Qed.
-Next Obligation. repeat split; intros; intros []; congruence. Qed.
-Next Obligation. repeat split; intros; intros []; congruence. Qed.
-Next Obligation. repeat split; intros; intros []; congruence. Qed.
-Next Obligation. repeat split; intros; intros []; congruence. Qed.
-Next Obligation. repeat split; intros; intros []; congruence. Qed.
-Next Obligation. repeat split; intros; intros []; congruence. Qed.
-Next Obligation. repeat split; intros; intros []; congruence. Qed.
+Solve All Obligations with solve [program_simpl |
+  let rec intro_use := try (let H := fresh "H" in intro H; intro_use; try rewrite H)
+  in simpl; intro_use; reflexivity].
 
 (* rel *)
 
