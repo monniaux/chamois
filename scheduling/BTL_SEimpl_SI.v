@@ -261,7 +261,7 @@ Qed.
 
 Lemma hrs_ival_set_rel hrs hrs_old r iv:
   WHEN hrs_ival_set hrs hrs_old r iv ~> hrs' THEN
-  ris_rel hrs hrs'.
+  ris_rel m hrs hrs'.
 Proof.
   unfold hrs_ival_set, hrs_sv_set; case iv as [|]; try wlp_seq; simpl.
   - intros ? _. constructor; simpl; try reflexivity.
@@ -283,7 +283,7 @@ Fixpoint exec_seq_imp (hrs hrs_old: ristate) (l: list (reg*ival)): ?? ristate :=
 
 Lemma exec_seq_imp_rel hrs hrs_old l:
   WHEN exec_seq_imp hrs hrs_old l ~> hrs' THEN
-  ris_rel hrs hrs'.
+  ris_rel m hrs hrs'.
 Proof.
   revert hrs. induction l as [|(r, iv)]; intros; simpl; wlp_seq.
   - reflexivity.
@@ -353,7 +353,7 @@ Definition tr_hrs_single (hrs: ristate) (csi: csasv): ?? ristate :=
 
 Lemma tr_hrs_single_rel hrs csi:
   WHEN tr_hrs_single hrs csi ~> hrs' THEN
-  ris_rel hrs hrs'.
+  ris_rel m hrs hrs'.
 Proof.
   unfold tr_hrs_single; wlp_seq.
   intros hrs' SEQ ? _; apply exec_seq_imp_rel in SEQ as [?].
@@ -421,10 +421,10 @@ Proof.
     + intros _ _ _ [C _]; exfalso. lapply C; congruence.
 Qed.
 
-(* When [si_mode] is set, we obtain a [ris_refines_ok] refinement. *)
+(* When [se_ok_check] is set, we obtain a [ris_refines_ok] refinement. *)
 Theorem tr_hrs_single_correct hrs sis csi
   (RINIT: ris_input_init hrs = true)
-  (SIM:   si_mode hrs = true)
+  (SIM:   se_ok_check m = true)
   (RR:    ris_refines_ok ctx hrs sis):
   WHEN tr_hrs_single hrs csi ~> hrs' THEN
   ris_refines_ok ctx (ris_input_false hrs') (tr_sis sis (siof csi) false).
@@ -666,7 +666,7 @@ Fixpoint tr_hrs_rec m (hrs: ristate) (lcsi: list csasv) {struct lcsi}: ?? ristat
 Lemma tr_hrs_rec_spec m lcsi ctx hrs sis
   (CTXM:  ctx_se_mode m ctx)
   (RINIT: ris_input_init hrs = true)
-  (SIM:   si_mode hrs = true)
+  (SIM:   se_ok_check m = true)
   (RR:    ris_refines_ok ctx hrs sis):
   WHEN tr_hrs_rec m hrs lcsi ~> hrs' THEN
   exists si,
@@ -710,7 +710,7 @@ Definition chk_input_init hrs: ?? unit :=
 
 Definition tr_hrs m (hrs: ristate) (lcsi: list csasv): ?? ristate :=
   DO _ <~ chk_input_init hrs;;
-  tr_hrs_rec m (ris_si_mode_true hrs) lcsi.
+  tr_hrs_rec (se_mode_set_ok_check m) hrs lcsi.
 
 Lemma tr_hrs_spec m lcsi ctx hrs sis
   (CTXM: ctx_se_mode m ctx)
@@ -722,7 +722,6 @@ Lemma tr_hrs_spec m lcsi ctx hrs sis
 Proof.
   unfold tr_hrs; wlp_simplify.
   eapply tr_hrs_rec_spec in Hexta as (si & U & RR1 & _); eauto.
-  apply <- ris_refines_ok_preserv_sim; exact RR.
 Qed.
 Global Opaque tr_hrs.
 

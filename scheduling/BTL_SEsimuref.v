@@ -26,11 +26,18 @@ Inductive rrules_set: Type := RRexpansions | RRstrength | RRschedule (rel : bool
 Record se_mode := {
   (** [se_abs_strict] is true if we consider the semantics that checks that the addresses
       match their annotations (that is [ctx_bc <> None]) *)
-  se_abs_strict: bool
+  se_abs_strict: bool;
+  (** When [se_ok_check] is set, the check will imediatly fail
+      instead of adding new values to [ok_rsval]. *)
+  se_ok_check: bool;
 }.
 
 Definition ctx_se_mode (m : se_mode) (ctx : iblock_common_context) : Prop :=
   ctx_strict_reflect (ctx_bc ctx) (se_abs_strict m).
+
+Definition se_mode_set_ok_check (m : se_mode) : se_mode :=
+  {| se_abs_strict := se_abs_strict m;
+     se_ok_check   := true |}.
 
 (** Getters and setters for hid *)
 
@@ -112,9 +119,6 @@ Record ristate :=
         See [ris_sreg_get] below.
      *)
     ris_input_init: bool;
-    (** When [si_mode] is set, the [hrs_rsv_set] will imediatly fail
-        instead of adding new values to [ok_rsval]. *)
-    si_mode: bool;
     (** [ok_rsval] is a list of expresions that evaluate without error
         when [ris_ok] holds. *)
     ok_rsval: list sval;
@@ -132,35 +136,24 @@ Coercion ris_sreg_get: ristate >-> Funclass.
 Definition ris_sreg_set (ris: ristate) (sreg: PTree.t sval): ristate :=
   {| ris_smem := ris.(ris_smem);
      ris_input_init := ris.(ris_input_init);
-     si_mode := ris.(si_mode);
      ok_rsval := ris.(ok_rsval);
      ris_sreg := sreg |}.
 
 Definition ris_input_false (ris: ristate): ristate :=
   {| ris_smem := ris.(ris_smem);
      ris_input_init := false;
-     si_mode := ris.(si_mode);
-     ok_rsval := ris.(ok_rsval);
-     ris_sreg := ris.(ris_sreg) |}.
-
-Definition ris_si_mode_true (ris: ristate): ristate :=
-  {| ris_smem := ris.(ris_smem);
-     ris_input_init := ris.(ris_input_init);
-     si_mode := true;
      ok_rsval := ris.(ok_rsval);
      ris_sreg := ris.(ris_sreg) |}.
 
 Definition ris_sreg_ok_set (ris: ristate) sreg rsvals: ristate :=
   {| ris_smem := ris.(ris_smem);
      ris_input_init := ris.(ris_input_init);
-     si_mode := ris.(si_mode);
      ok_rsval := rsvals;
      ris_sreg := sreg |}.
 
 Definition rset_smem rm (ris:ristate): ristate :=
   {| ris_smem := rm;
      ris_input_init := ris.(ris_input_init);
-     si_mode := ris.(si_mode);
      ok_rsval := ris.(ok_rsval);
      ris_sreg := ris.(ris_sreg) |}.
 
@@ -192,12 +185,6 @@ Proof.
   solve [rewrite smem_eval_preserved in *; auto
         |eapply Forall_impl; try eassumption; eauto;
          intro; unfold alive_sval; rewrite eval_sval_preserved; auto].
-Qed.
-
-Lemma ris_ok_preserv_sim ctx ris:
-  ris_ok ctx (ris_si_mode_true ris) <-> ris_ok ctx ris.
-Proof.
-  split; intros H; inv H; econstructor; eauto.
 Qed.
 
 Lemma ris_ok_set_sreg ctx ris sreg:
@@ -293,7 +280,6 @@ Qed.
 
 Definition ris_empty := {| ris_smem := fSinit;
                            ris_input_init := true;
-                           si_mode := false;
                            ok_rsval := nil;
                            ris_sreg := PTree.empty _ |}.
 
@@ -442,20 +428,6 @@ Lemma ris_refines_preserved ctx ris sis:
 Proof.
   split; intros []; constructor; simplify_ctx; auto.
   all:intro OK; apply ris_refines_ok_preserved; auto.
-Qed.
-
-Lemma ris_refines_ok_preserv_sim ctx ris sis:
-  ris_refines_ok ctx (ris_si_mode_true ris) sis <-> ris_refines_ok ctx ris sis.
-Proof.
-  intuition; econstructor; inv H; unfold ris_si_mode_true in *; simpl in *; auto.
-  all: try rewrite <- ris_ok_preserv_sim in *; auto.
-Qed.
-
-Lemma ris_refines_preserv_sim ctx ris sis:
-  ris_refines ctx (ris_si_mode_true ris) sis <-> ris_refines ctx ris sis.
-Proof.
-  split; intros []; constructor; rewrite ris_ok_preserv_sim in *; auto.
-  all:intros; apply ris_refines_ok_preserv_sim; auto.
 Qed.
 
 Lemma eval_osv_match_sreg ctx si1 si2:
@@ -1095,19 +1067,18 @@ Qed.
 
 (** ** Relation between the implementation states for common operations *)
 
-Record ris_rel (ris0 ris1 : ristate) := {
+Record ris_rel (m : se_mode) (ris0 ris1 : ristate) := {
   RRL_INPUT: ris0.(ris_input_init) = ris1.(ris_input_init);
-  RRL_SI:    ris0.(si_mode)  = ris1.(si_mode);
   (* This property states that the operations are strict
      (if executed on an error state, they outputs an error state) *)
   RRL_OK:    forall ctx, ris_ok ctx ris1 -> ris_ok ctx ris0;
-  (* When [si_mode] is set, the implementation should abort instead of (potentially)
+  (* When [se_ok_check] is set, the implementation should abort instead of (potentially)
      returning an error state from a correct state *)
-  RRL_OK_SI: ris0.(si_mode) = true ->
+  RRL_OK_SI: m.(se_ok_check) = true ->
              forall ctx, ris_ok ctx ris0 -> ris_ok ctx ris1;
 }.
 
-Global Instance ris_rel_PreOrder: PreOrder ris_rel.
+Global Instance ris_rel_PreOrder {m : se_mode}: PreOrder (ris_rel m).
 Proof.
   constructor.
   - constructor; solve [reflexivity|tauto].

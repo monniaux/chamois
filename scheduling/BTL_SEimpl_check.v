@@ -305,7 +305,8 @@ Definition simu_check_single (RRULES: rrules_set) (strict : bool) (f1 f2: functi
   let HCF := {| hC_sval := (fst (fst HCs)).(hC);
                 hC_list_sval := (snd (fst HCs)).(hC);
                 hC_smem := (snd HCs).(hC) |} in
-  let se_mode := {| se_abs_strict := strict |} in
+  let se_mode := {| se_abs_strict := strict;
+                    se_ok_check := false |} in
   let hrexec := @hrexec HCF RRULES se_mode in
   let tr_hrs_single := @tr_hrs_single HCF RRULES se_mode in
   let tr_hstate := @tr_hstate HCF RRULES se_mode in
@@ -341,9 +342,10 @@ Proof.
   apply HashConsing_Instance_correct in H_HCs.
   unfold instantiate_context, match_sexec_si_ref, match_sexec_live_ref, symb_exec_ok.
   set (ssE := sexec (entry ibf1) (sis_source (gm pc))).
+  set (se_mode := {| se_abs_strict := _ |}) in *.
   intros ctx CTXS sis1E sfv1E (SOUT1E & SOK1).
-  assert (ctx_se_mode {|se_abs_strict := strict|} (bcctx1 ctx)) by exact CTXS.
-  assert (ctx_se_mode {|se_abs_strict := strict|} (bcctx2 ctx)) by exact CTXS.
+  assert (ctx_se_mode se_mode (bcctx1 ctx)) by exact CTXS.
+  assert (ctx_se_mode se_mode (bcctx2 ctx)) by exact CTXS.
 
   eapply (sis_history_refines _ (bcctx1 ctx)) in H_hst_H  as (REF_H & RINIT_H); eauto.
   eapply (sis_target_refines _ (bcctx1 ctx)) in H_hst_HI as (REF_T & RINIT_T & OK_T); eauto.

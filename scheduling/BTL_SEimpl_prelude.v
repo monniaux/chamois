@@ -719,33 +719,32 @@ Global Opaque simplify.
 
 End Rewriting.
 
-Definition hrs_add_okval (hrs : ristate) (osv : option sval) : ?? list sval :=
+Definition hrs_add_okval (m : se_mode) (hrs : ristate) (osv : option sval) : ?? list sval :=
   match osv with
   | Some sv =>
-      if (negb hrs.(si_mode)) then (
-         RET (sv :: ok_rsval hrs)
-      ) else (
+      if se_ok_check m then (
          DO bin <~ lsv_in_imp sv (ok_rsval hrs);;
          if bin then RET (ok_rsval hrs)
          else FAILWITH "hrs_rsv_set: adding potential failure"
-      )
+      ) else
+         RET (sv :: ok_rsval hrs)
   | None => RET (ok_rsval hrs)
   end.
 
-Lemma hrs_add_okval_correct ctx hrs osv:
-  WHEN hrs_add_okval hrs osv ~> ok' THEN
+Lemma hrs_add_okval_correct ctx m hrs osv:
+  WHEN hrs_add_okval m hrs osv ~> ok' THEN
   let P := alive_sval ctx in
   Forall P ok' <-> Forall P (ok_rsval hrs) /\ if_Some osv P.
 Proof.
   unfold hrs_add_okval; repeat autodestruct; intros; simpl.
-  - wlp_seq. rewrite Forall_cons_iff. tauto.
   - wlp_simplify. eapply Forall_forall in H; eauto.
+  - wlp_seq. rewrite Forall_cons_iff. tauto.
   - wlp_simplify.
 Qed.
 
-Lemma hrs_add_okval_si_mode ctx hrs sv
-  (SI: si_mode hrs = true):
-  WHEN hrs_add_okval hrs sv ~> ok' THEN
+Lemma hrs_add_okval_ok_check ctx m hrs sv
+  (SI: se_ok_check m = true):
+  WHEN hrs_add_okval m hrs sv ~> ok' THEN
   let P := alive_sval ctx in
   Forall P (ok_rsval hrs) -> Forall P ok'.
 Proof.
@@ -788,7 +787,7 @@ Definition hrs_rsv_set (m : se_mode) r (lir: list ireg) rsv (hrs hrs_old: ristat
   let (lsv, hlsv) := lsv_hlsv  in
   let emem := ris_smem hrs_old in
   DO osv  <~ hrs_rsv_ok_clauses m rsv hlsv emem;;
-  DO ok'  <~ hrs_add_okval hrs osv;;
+  DO ok'  <~ hrs_add_okval m hrs osv;;
   DO simp <~ simplify (se_abs_strict m) rsv lsv hlsv emem;;
   RET (ris_sreg_ok_set hrs (red_PTree_set r simp hrs) ok').
 
@@ -849,12 +848,12 @@ Qed.
 
 Lemma hrs_rsv_set_rel m dest args rop hrs hrs_old:
   WHEN hrs_rsv_set m dest args rop hrs hrs_old ~> rst THEN
-  ris_rel hrs rst.
+  ris_rel m hrs rst.
 Proof.
   wlp_simplify; constructor; simpl; try reflexivity; [|intro SI]; intro ctx;
   intros [?]; constructor; simpl in *; try assumption.
   - eapply hrs_add_okval_correct in Hexta1; apply Hexta1 in OK_RREG; tauto.
-  - eapply hrs_add_okval_si_mode in Hexta1; auto.
+  - eapply hrs_add_okval_ok_check in Hexta1; auto.
 Qed.
 
 Lemma hrs_rsv_set_okpreserv m dest args rop hrs hrs_old:

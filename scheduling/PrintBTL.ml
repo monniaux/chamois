@@ -240,7 +240,6 @@ let print_sreg sreg =
 let print_sstate (sst: BTL_SEsimuref.ristate) =
   debug "ris_smem=%a;\n" print_smem sst.ris_smem;
   debug "ris_input_init=%b;\n" sst.ris_input_init;
-  debug "si_mode=%b;\n" sst.si_mode;
   debug "ok_rsval=%a;\n" print_list_sval sst.ok_rsval;
   debug "{\nris_sreg =\n";
   print_sreg sst.ris_sreg;
