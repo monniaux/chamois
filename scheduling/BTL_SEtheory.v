@@ -53,13 +53,13 @@ Fixpoint eval_sval ctx (sv: sval): option val :=
       match trap with
       | TRAP =>
           SOME a <- eval_addressing (cge ctx) (csp ctx) addr args IN
-          ASSERT (vmatch_opt_dec (ctx_bc ctx) a (ai_aval aaddr)) IN
+          ASSERT (vmatch_opt_dec (ctx_bc ctx) a aaddr) IN
           Mem.loadv chunk m a
       | NOTRAP =>
           match eval_addressing (cge ctx) (csp ctx) addr args with
           | None => Some Vundef
           | Some a =>
-              match vmatch_opt_dec (ctx_bc ctx) a (ai_aval aaddr), Mem.loadv chunk m a with
+              match vmatch_opt_dec (ctx_bc ctx) a aaddr, Mem.loadv chunk m a with
               | left _, Some val => Some val
               | _, _ => Some Vundef
               end
@@ -77,10 +77,10 @@ with eval_list_sval ctx (lsv: list_sval): option (list val) :=
 with eval_smem ctx (sm: smem): option mem :=
   match sm with
   | Sinit _ => Some (cm0 ctx)
-  | Sstore sm chunk addr lsv aaddr srce _ =>
+  | Sstore sm chunk addr lsv sinfo srce _ =>
      SOME args <- eval_list_sval ctx lsv IN
      SOME a <- eval_addressing (cge ctx) (csp ctx) addr args IN
-     ASSERT (vmatch_opt_dec (ctx_bc ctx) a (ai_aval aaddr)) IN
+     ASSERT (vmatch_opt_dec (ctx_bc ctx) a (store_aaddr sinfo)) IN
      SOME m <- eval_smem ctx sm IN
      SOME sv <- eval_sval ctx srce IN
      Mem.storev chunk m a sv
@@ -1671,7 +1671,7 @@ Proof.
 Qed.
 
 Lemma sexec_load_correct ctx chunk addr args aaddr dst sis sis' rs m v trap
- (HLOAD: has_loaded (cge ctx) (csp ctx) (ctx_bc ctx) rs m chunk addr args (ai_aval aaddr) v trap)
+ (HLOAD: has_loaded (cge ctx) (csp ctx) (ctx_bc ctx) rs m chunk addr args aaddr v trap)
  (SIS: sem_sistate ctx sis rs m)
  : (sexec_load trap chunk addr args aaddr dst sis = Some sis') -> 
    (sem_sistate ctx sis' (rs#dst <- v) m).
@@ -1689,15 +1689,15 @@ Proof.
     rewrite MEM; simpl. do 2 autodestruct. rewrite LOAD; auto.
 Qed.
 
-Definition sexec_store chunk addr args aaddr src (sis: sistate): option sistate :=
+Definition sexec_store chunk addr args sinfo src (sis: sistate): option sistate :=
    SOME args <- lmap_sv sis args IN
    SOME src <- sis src IN
-   Some (set_smem (fSstore sis.(sis_smem) chunk addr args aaddr src) sis).
+   Some (set_smem (fSstore sis.(sis_smem) chunk addr args sinfo src) sis).
 
-Lemma sexec_store_TRIV_alive sis chunk addr args aaddr src ctx rs m
+Lemma sexec_store_TRIV_alive sis chunk addr args sinfo src ctx rs m
   (SIS: sem_sistate ctx sis rs m)
   (TRIVFRAME: forall r, build_frame sis r)
-  :exists sis', sexec_store chunk addr args aaddr src sis = Some sis' 
+  :exists sis', sexec_store chunk addr args sinfo src sis = Some sis' 
    /\ forall r, build_frame sis' r.
 Proof.
   unfold sexec_store.
@@ -1705,12 +1705,12 @@ Proof.
   exploit lmap_sv_TRIV_alive; intuition eauto.
 Qed.
 
-Lemma sexec_store_correct ctx chunk addr args aaddr src sis sis' rs m m' a
+Lemma sexec_store_correct ctx chunk addr args sinfo src sis sis' rs m m' a
   (EVAL: eval_addressing (cge ctx) (csp ctx) addr rs ## args = Some a)
-  (VMATCH: vmatch_opt (ctx_bc ctx) a (ai_aval aaddr))
+  (VMATCH: vmatch_opt (ctx_bc ctx) a (store_aaddr sinfo))
   (STORE: Mem.storev chunk m a (rs # src) = Some m')
   (SIS: sem_sistate ctx sis rs m)
-  :sexec_store chunk addr args aaddr src sis = Some sis' -> sem_sistate ctx sis' rs m'.
+  :sexec_store chunk addr args sinfo src sis = Some sis' -> sem_sistate ctx sis' rs m'.
 Proof.
   unfold sexec_store; repeat autodestruct; try_simplify_someHyps.
   intros; eapply set_smem_correct; eauto.
@@ -1847,8 +1847,8 @@ Fixpoint sexec_rec ib (sis:sistate) (k: sistate -> sstate): sstate :=
   | Bload trap chunk addr args aaddr dst _ => 
      STBIND sis' <- sexec_load trap chunk addr args aaddr dst sis IN
      k sis'
-  | Bstore chunk addr args aaddr src _ => 
-     STBIND sis' <- sexec_store chunk addr args aaddr src sis IN
+  | Bstore chunk addr args sinfo src _ => 
+     STBIND sis' <- sexec_store chunk addr args sinfo src sis IN
      k sis'
   (** composed instructions *)
   | Bseq ib1 ib2 =>
@@ -2007,9 +2007,9 @@ Proof.
   unfold abort_sistate; simpl; try tauto.
 Qed.
 
-Lemma sexec_store_preserv_abort ctx chunk addr args aaddr src sis sis':
+Lemma sexec_store_preserv_abort ctx chunk addr args sinfo src sis sis':
   abort_sistate ctx sis ->
-  sexec_store chunk addr args aaddr src sis = Some sis' ->
+  sexec_store chunk addr args sinfo src sis = Some sis' ->
   abort_sistate ctx sis'.
 Proof.
   unfold sexec_store. intros SABORT.
@@ -2071,7 +2071,7 @@ Qed.
 Lemma sexec_load_TRAP_abort ctx chunk addr args aaddr dst sis sis' rs m
   (EVAL: forall a,
            eval_addressing (cge ctx) (csp ctx) addr rs ## args = Some a ->
-           vmatch_opt (ctx_bc ctx) a (ai_aval aaddr) ->
+           vmatch_opt (ctx_bc ctx) a aaddr ->
          Mem.loadv chunk m a = None)
   (SIS: sem_sistate ctx sis rs m)
   :(sexec_load TRAP chunk addr args aaddr dst sis = Some sis') -> abort_sistate ctx sis'.
@@ -2095,13 +2095,13 @@ Proof.
   tauto.
 Qed.
 
-Lemma sexec_store_abort ctx chunk addr args aaddr src sis sis' rs m
+Lemma sexec_store_abort ctx chunk addr args sinfo src sis sis' rs m
   (EVAL: forall a,
            eval_addressing (cge ctx) (csp ctx) addr rs ## args = Some a ->
-           vmatch_opt (ctx_bc ctx) a (ai_aval aaddr) ->
+           vmatch_opt (ctx_bc ctx) a (store_aaddr sinfo) ->
          Mem.storev chunk m a (rs # src) = None)
   (SIS: sem_sistate ctx sis rs m)
-  :sexec_store chunk addr args aaddr src sis = Some sis' -> abort_sistate ctx sis'.
+  :sexec_store chunk addr args sinfo src sis = Some sis' -> abort_sistate ctx sis'.
 Proof.
   unfold sexec_store; repeat autodestruct. 
   simpl in *; intuition; try_simplify_someHyps.
@@ -2291,11 +2291,11 @@ with lsv_subst (substm: smem) (subst: reg -> option sval) (lsv0: list_sval): lis
 with sm_subst substm (subst: reg -> option sval) (sm0: smem): smem :=
   match sm0 with
   | Sinit _ => substm
-  | Sstore sm chunk addr lsv aaddr sv _ =>
+  | Sstore sm chunk addr lsv sinfo sv _ =>
      let sm' := sm_subst substm subst sm in
      let lsv' := lsv_subst substm subst lsv in
      let sv' := sv_subst substm subst sv in
-     fSstore sm' chunk addr lsv' aaddr sv'
+     fSstore sm' chunk addr lsv' sinfo sv'
   end.
 
 Lemma sv_subst_correct rs m ctx substm subst sv:

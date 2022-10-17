@@ -6,8 +6,8 @@ Require Import OptionMonad.
 Fixpoint transf_iblock (ib : iblock) (n : positive) {struct ib}: iblock * positive :=
   match ib with
   | BF _ _ |  Bnop _ | Bop _ _ _ _ | Bload _ _ _ _ _ _ _ => (ib, n)
-  | Bstore chk addr args ainfo src iinfo =>
-      (Bstore chk addr args (addr_info_set_num ainfo n) src iinfo,
+  | Bstore chk addr args sinfo src iinfo =>
+      (Bstore chk addr args (store_info_set_num sinfo n) src iinfo,
        Pos.succ n)
   | Bseq ib1 ib2 =>
       let (ib1', n1) := transf_iblock ib1 n  in

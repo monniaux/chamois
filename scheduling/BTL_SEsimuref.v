@@ -71,7 +71,7 @@ Definition list_sval_set_hid (lsv: list_sval) (hid: hashcode): list_sval :=
 Definition smem_set_hid (sm: smem) (hid: hashcode): smem :=
   match sm with
   | Sinit _ => Sinit hid
-  | Sstore sm chunk addr lsv aaddr srce _ => Sstore sm chunk addr lsv aaddr srce hid
+  | Sstore sm chunk addr lsv sinfo srce _ => Sstore sm chunk addr lsv sinfo srce hid
   end.
 
 Lemma sval_set_hid_correct ctx x y:

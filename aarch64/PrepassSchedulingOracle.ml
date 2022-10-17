@@ -219,9 +219,9 @@ let build_constraints (opweights : opweights) seqa btl ifliftopt (va : bool) =
     (if !Clflags.option_fprepass_alias_rel
     then rel_load dst) in
 
-  let loc_of_access addr lr aaddr chk =
+  let loc_of_access addr lr (aaddr : aval) chk =
     { rel_loc_opt = rel_loc_of_rv_chunk (get_reladdr addr lr) chk;
-      abs_loc = Some (abs_loc_of_av_chunk (if va then aaddr.BTL_Invariants.ai_aval else coq_Vtop) chk) }
+      abs_loc = Some (abs_loc_of_av_chunk (if va then aaddr else coq_Vtop) chk) }
 
   and add_input_mem_l i loc latency =
     if use_alias_analysis () then
@@ -375,7 +375,7 @@ let build_constraints (opweights : opweights) seqa btl ifliftopt (va : bool) =
         store chk addr lr src;
         add_input_regs i lr;
         add_input_reg i src;
-        add_output_mem i (loc_of_access addr lr aaddr chk)
+        add_output_mem i (loc_of_access addr lr aaddr.BTL_Invariants.store_aaddr chk)
     | Bcond (cond, lr, ibso, ibnot, iinfo) ->
        condition cond lr;
         (* useless to irreversible action here, branch is set at the same place *)
