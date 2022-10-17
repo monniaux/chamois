@@ -173,24 +173,19 @@ Proof.
        apply ematch_update; auto.
        case trap; [|eapply vmatch_top]; eapply loadv_sound; eauto.
      * constructor.
-       -- erewrite eval_addressing_preserved; eauto.
-         rewrite AEVAL; injection 1 as <-.
-         apply c_addr_correct; exact AMATCH.
-       -- case LOAD as [|]; [econstructor 1 | econstructor 2]; eauto;
-          setoid_rewrite eval_addressing_preserved; eauto.
+       case LOAD as [|]; [econstructor 1 | econstructor 2]; eauto;
+         try setoid_rewrite eval_addressing_preserved; eauto.
+       apply c_addr_correct; assumption.
    + (* default load *)
      subst; split.
      * split; auto.
        apply ematch_update; auto.
        constructor.
-     * constructor; auto.
-       -- intros a AEVAL.
-          erewrite eval_addressing_preserved in AEVAL; eauto.
-          eapply eval_static_addressing_sound in AEVAL as AMATCH; eauto with va.
-          apply c_addr_correct; exact AMATCH.
-       -- apply RTL.has_loaded_default.
-          1:setoid_rewrite eval_addressing_preserved.
-          all:eauto.
+     * constructor; apply BTL.has_loaded_default; auto.
+       intros a AEVAL _.
+       erewrite eval_addressing_preserved in AEVAL; eauto.
+       eapply eval_static_addressing_sound in AEVAL as AMATCH; eauto with va.
+       apply LOAD0; simpl; auto.
  - (* exec_store *)
    eapply eval_static_addressing_sound in EVAL as AMATCH; eauto with va.
    split.

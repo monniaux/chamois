@@ -216,6 +216,29 @@ Definition vmatch_opt (bc : option block_classification) (v : val) (a : aval) : 
   | None    => True
   end.
 
+Inductive has_loaded (sp : val) (bc : option block_classification) (rs : Regmap.t val) (m : mem)
+    (chunk : memory_chunk) (addr : addressing) (args : list positive) (aaddr : aval) (v : val):
+    trapping_mode -> Prop :=
+  | has_loaded_normal (a : val) (trap : trapping_mode)
+      (EVAL: eval_addressing ge sp addr rs ## args = Some a)
+      (VMATCH: vmatch_opt bc a aaddr)
+      (LOAD: Mem.loadv chunk m a = Some v):
+      has_loaded sp bc rs m chunk addr args aaddr v trap
+  | has_loaded_default
+      (LOAD: forall a : val,
+        eval_addressing ge sp addr rs ## args = Some a ->
+        vmatch_opt bc a aaddr ->
+        Mem.loadv chunk m a = None)
+      (DEFAULT: v = Vundef):
+      has_loaded sp bc rs m chunk addr args aaddr v NOTRAP.
+
+Lemma has_loaded_iff_RTL sp rs m chunk addr args aaddr v trap:
+  has_loaded sp None rs m chunk addr args aaddr v trap <->
+  RTL.has_loaded ge sp rs m chunk addr args v trap.
+Proof.
+  split; (inversion 1; [econstructor 1 | econstructor 2]; simpl in *; eauto).
+Qed.
+
 (** internal big-step execution of one iblock *)
 Inductive iblock_istep sp (bc : option block_classification):
       regset -> mem -> iblock -> regset -> mem -> option final -> Prop :=
@@ -225,8 +248,7 @@ Inductive iblock_istep sp (bc : option block_classification):
      (EVAL: eval_operation ge sp op rs##args m = Some v)
      : iblock_istep sp bc rs m (Bop op args res iinfo) (rs#res <- v) m None
   | exec_load rs m trap chunk addr args aaddr dst v iinfo
-     (VMATCH: forall a, eval_addressing ge sp addr rs##args = Some a -> vmatch_opt bc a (ai_aval aaddr))
-     (LOAD: has_loaded ge sp rs m chunk addr args v trap)
+     (LOAD: has_loaded sp bc rs m chunk addr args (ai_aval aaddr) v trap)
      : iblock_istep sp bc rs m (Bload trap chunk addr args aaddr dst iinfo) (rs#dst <- v) m None
   | exec_store rs m chunk addr args aaddr src a m' iinfo
      (EVAL: eval_addressing ge sp addr rs##args = Some a)
@@ -340,10 +362,9 @@ Fixpoint iblock_istep_run sp bc ib rs m: option outcome :=
   | Bload NOTRAP chunk addr args aaddr dst _ =>
       match eval_addressing ge sp addr rs##args with
       | Some a =>
-          ASSERT (vmatch_opt_dec bc a (ai_aval aaddr)) IN
-          match Mem.loadv chunk m a with
-          | Some v => Some {| _rs := rs#dst <- v; _m:= m; _fin := None |}
-          | None =>
+          match vmatch_opt_dec bc a (ai_aval aaddr), Mem.loadv chunk m a with
+          | left _, Some v => Some {| _rs := rs#dst <- v; _m:= m; _fin := None |}
+          | _, _ =>
               Some {| _rs := rs#dst <- Vundef; _m:= m; _fin := None |}
           end
       | None =>
@@ -366,27 +387,21 @@ Fixpoint iblock_istep_run sp bc ib rs m: option outcome :=
       iblock_istep_run sp bc (if b then ifso else ifnot) rs m
   end.
 
-Lemma iblock_istep_run_equiv_load sp bc ib v rs rs' m trap chunk addr args aaddr dst iinfo ofin:
-  ib = (Bload trap chunk addr args aaddr dst iinfo) ->
-  rs' = rs # dst <- v ->
-  has_loaded ge sp rs m chunk addr args v trap ->
+Lemma iblock_istep_run_equiv_load sp bc ib v rs rs' m trap chunk addr args aaddr dst iinfo ofin
+  (IB: ib = (Bload trap chunk addr args aaddr dst iinfo))
+  (RS': rs' = rs # dst <- v)
+  (LOAD: has_loaded sp bc rs m chunk addr args (ai_aval aaddr) v trap):
   iblock_istep sp bc rs m ib rs' m ofin <->
   iblock_istep_run sp bc ib rs m = Some {| _rs := rs'; _m := m; _fin := ofin |}.
 Proof.
-  split; subst; inv H1; simpl in *; intros.
-  - destruct trap; inv H; simpl in *; repeat autodestruct;
-    exfalso; specialize (VMATCH _ eq_refl); auto.
-  - inv H; autodestruct; rewrite LOAD; auto.
-    specialize (VMATCH _ eq_refl); autodestruct.
-  - destruct trap; inv H; simpl in *; revert H1;
-    rewrite EVAL, LOAD; autodestruct; injection 2 as ?; subst;
-    repeat econstructor; eauto; congruence.
-  - revert H; autodestruct.
-    + autodestruct. rewrite LOAD by reflexivity. injection 3 as ?; subst.
-      constructor; [congruence|].
-      eapply has_loaded_default; eauto; try_simplify_someHyps.
-    + injection 2 as ?; subst. constructor; [congruence|].
-      eapply has_loaded_default; eauto; try_simplify_someHyps.
+  subst; split; intro H.
+  - inv H; clear LOAD0.
+    simpl; inv LOAD.
+    + rewrite EVAL, LOAD0; repeat autodestruct.
+    + repeat autodestruct. intro LOAD; exfalso.
+      rewrite (LOAD0 _ eq_refl) in LOAD; congruence.
+  - replace ofin with (@None final); auto.
+    revert H; simpl; repeat autodestruct.
 Qed.
 Local Hint Resolve iblock_istep_run_equiv_load: core.
 
@@ -399,11 +414,11 @@ Proof.
     simpl; repeat autodestruct; try_simplify_someHyps.
   - revert rs m rs' m' ofin.
     induction ib; intros until ofin; intro R; generalize R;
-    simpl; repeat (autodestruct); try solve [try_simplify_someHyps]; intros;
+    simpl; repeat autodestruct; try solve [try_simplify_someHyps]; intros;
     try (injection R0 as ?; subst).
-    2-4: constructor; [congruence|]; eauto; eapply has_loaded_default; try_simplify_someHyps.
-    + eapply iblock_istep_run_equiv_load; eauto.
-    + destruct o; try_simplify_someHyps; subst; eauto.
+    all:try solve [apply exec_load; eapply has_loaded_normal; eauto
+                  |eapply iblock_istep_run_equiv_load; eauto; apply has_loaded_default; congruence].
+    + (* Bseq *) destruct o; try_simplify_someHyps; subst; eauto.
 Qed.
 
 Local Open Scope list_scope.
@@ -510,29 +525,188 @@ Definition is_goto (ib: iblock): bool :=
 
 (** * Simulation of the strict semantics by the lax one *)
 
-Lemma iblock_istep_to_lax ge sp bc rs m ib rs' m' fin:
-  iblock_istep ge sp bc rs m ib rs' m' fin ->
-  iblock_istep ge sp None rs m ib rs' m' fin.
+(** Additionnal lessdef lemmas *)
+
+Inductive opt_lessdef [A] : option A -> option A -> Prop :=
+  | opt_lessdef_refl x: opt_lessdef x x
+  | opt_lessdef_None x: opt_lessdef None x.
+
+Lemma has_loaded_lessdef ge sp bc bc' rs rs' m m' chk addr args aaddr v trap
+  (LD_BC: opt_lessdef bc' bc) (* For Strict_to_Lax, we only need the case [bc'=None] *)
+  (LD_RS: regs_lessdef rs rs')
+  (LD_M:  Mem.extends m m')
+  (LOAD: has_loaded ge sp bc rs m chk addr args aaddr v trap):
+  exists v',
+    has_loaded ge sp bc' rs' m' chk addr args aaddr v' trap /\
+    Val.lessdef v v'.
 Proof.
-  induction 1; econstructor; simpl; eauto.
+  inv LOAD.
+  - eapply eval_addressing_lessdef in EVAL as (a' & EVAL' & LD_A); eauto using regs_lessdef_regs.
+    assert (a' = a) by (inv LD_A; [reflexivity|discriminate LOAD0]); subst a'.
+    eapply Mem.loadv_extends in LOAD0 as (v' & LOAD0' & LD_V); eauto.
+    exists v'; split; auto.
+    apply has_loaded_normal with a; auto.
+    destruct bc' as [bc'|]; [|constructor]; inv LD_BC; auto.
+  - assert (exists v', has_loaded ge sp bc' rs' m' chk addr args aaddr v' NOTRAP) as [v']. {
+      clear.
+      case (eval_addressing ge sp addr (rs' ## args)) as [a'|] eqn:EVAL.
+      case (vmatch_opt_dec bc' a' aaddr) as [|].
+      case (Mem.loadv chk m' a') as [v'|] eqn:LOAD.
+      2-4:exists Vundef; apply has_loaded_default; congruence.
+      exists v'; apply has_loaded_normal with a'; auto.
+    }
+    exists v'; auto.
 Qed.
 
-Lemma step_to_lax strict ge s0 t s1:
-  step strict ge s0 t s1 ->
-  step false  ge s0 t s1.
+Lemma regmap_optget_lessdef r d d' rs rs'
+  (LD_D  : Val.lessdef d d')
+  (LD_RS : regs_lessdef rs rs'):
+  Val.lessdef (regmap_optget r d rs) (regmap_optget r d' rs').
 Proof.
-  inversion 1; econstructor; eauto.
-  case STEP as (rs' & m' & fin & ISTEP & FIN).
-  exists rs', m', fin; eauto using iblock_istep_to_lax.
+  case r as [r|]; simpl; eauto.
 Qed.
 
-Lemma sem_to_lax strict p:
-  forward_simulation (sem strict p) (sem false p).
+Lemma find_function_lessdef ge ros rs rs' fd
+  (LD_RS : regs_lessdef rs rs'):
+  find_function ge ros rs  = Some fd ->
+  find_function ge ros rs' = Some fd.
 Proof.
-  apply forward_simulation_step with (@eq state); simpl; eauto; try congruence.
-  intros s1 ? s1' ? ? <-; exists s1'; eauto using step_to_lax.
+  unfold find_function.
+  case ros as [r|symb]; auto.
+  specialize (LD_RS r).
+  unfold Genv.find_funct; autodestruct.
+  inv LD_RS; auto.
 Qed.
 
+Lemma init_regs_lessdef vs vs' rs
+  (LD_VS : Val.lessdef_list vs vs'):
+  regs_lessdef (init_regs vs rs) (init_regs vs' rs).
+Proof.
+  revert vs vs' LD_VS; induction rs; intros ? ?; simpl.
+  - constructor.
+  - case vs; inversion 1; [constructor|].
+    intro r; rewrite !Regmap.gsspec; case peq as [|]; auto.
+    apply IHrs; assumption.
+Qed.
+
+
+Module Strict_to_Lax.
+  
+  Lemma transf_iblock_istep ge sp bc rs0 rs0' m0 m0' ib rs1 m1 fin
+    (STEP : iblock_istep ge sp bc rs0 m0 ib rs1 m1 fin)
+    (M_RS : regs_lessdef rs0 rs0')
+    (M_M  : Mem.extends  m0  m0'):
+    exists rs1' m1',
+      iblock_istep ge sp None rs0' m0' ib rs1' m1' fin /\
+      regs_lessdef rs1 rs1' /\ Mem.extends m1 m1'.
+  Proof.
+    Local Ltac slv := 
+      solve [eexists _, _; split; [econstructor|split]; simpl; eauto using set_reg_lessdef].
+    revert rs0' m0' M_RS M_M; induction STEP; intros ? ? ? ?.
+    1,2:slv.
+    - eapply eval_operation_lessdef in EVAL as (v' & ? & ?); eauto using regs_lessdef_regs. slv.
+    - eapply has_loaded_lessdef with (bc':=None) in LOAD as (v' & ? & ?); eauto using opt_lessdef_None. slv.
+    - eapply eval_addressing_lessdef in EVAL as (a' & ? & ?); eauto using regs_lessdef_regs.
+      eapply Mem.storev_extends in STORE as (m1' & ? & ?); eauto. slv.
+    - ecase IHSTEP as (rs1' & m1' & ? & ? & ?); eauto. slv.
+    - ecase IHSTEP1 as (rs1' & m1' & ? & ? & ?); eauto.
+      ecase IHSTEP2 as (rs2' & m2' & ? & ? & ?); eauto. slv.
+    - eapply eval_condition_lessdef in EVAL; eauto using regs_lessdef_regs.
+      ecase IHSTEP as (rs1' & m1' & ? & ? & ?); eauto. slv.
+  Qed.
+
+  Inductive match_stackframe: stackframe -> stackframe -> Prop :=
+    | match_stackframe_intro 
+        sp res f pc rs rs'
+        (M_RS: regs_lessdef rs rs')
+        : match_stackframe (Stackframe res f sp pc rs)
+                           (Stackframe res f sp pc rs').
+
+  Definition match_stackframes : list stackframe -> list stackframe -> Prop :=
+    list_forall2 match_stackframe.
+
+  Inductive match_states: state -> state -> Prop :=
+    | match_states_norm stk stk' f pc sp rs rs' m m' bc
+        (STACK : match_stackframes stk stk')
+        (M_RS : regs_lessdef rs rs')
+        (M_M : Mem.extends m m')
+        : match_states (State stk  f sp pc rs  m  bc)
+                       (State stk' f sp pc rs' m' bc)
+    | match_states_call stk stk' f args args' m m' bc
+        (STACK : match_stackframes stk stk')
+        (M_ARGS : Val.lessdef_list args args')
+        (M_M : Mem.extends m m')
+        : match_states (Callstate stk  f args  m  bc)
+                       (Callstate stk' f args' m' bc)
+    | match_states_return stk stk' v v' m m' bc
+        (STACK : match_stackframes stk stk')
+        (M_V : Val.lessdef v v')
+        (M_M : Mem.extends m m')
+        : match_states (Returnstate stk  v  m  bc)
+                       (Returnstate stk' v' m' bc).
+  
+  Lemma transf_final_step ge stk stk' f sp rs rs' m m' bc fin t s
+    (STEP  : final_step ge stk f sp rs m bc fin t s)
+    (M_STK : match_stackframes stk stk')
+    (M_RS  : regs_lessdef rs rs')
+    (M_M   : Mem.extends  m  m'):
+    exists s',
+      final_step ge stk' f sp rs' m' bc fin t s' /\
+      match_states s s'.
+  Proof.
+    Local Ltac slv ::=
+      solve [eexists _; split; econstructor;
+             repeat first [apply list_forall2_cons | apply match_stackframe_intro];
+             eauto using set_res_lessdef, regs_lessdef_regs, regmap_optget_lessdef].
+    inv STEP.
+    - slv.
+    - exploit Mem.free_parallel_extends; eauto. intros (m1' & ? & ?); slv.
+    - exploit find_function_lessdef; eauto. slv.
+    - exploit find_function_lessdef; eauto. intro.
+      exploit Mem.free_parallel_extends; eauto. intros (m1' & ? & ?); slv.
+    - exploit eval_builtin_args_lessdef. 1:apply M_RS. all:eauto. intros (vargs' & ? & ?).
+      exploit external_call_mem_extends; eauto using regs_lessdef_regs. intros (vres' & m1' & ? & ? & ? & _).
+      slv.
+    - specialize (M_RS arg) as LD_ARG; rewrite H in LD_ARG; inv LD_ARG.
+      slv.
+  Qed.
+
+  Lemma transf_step strict ge s0 s0' t s1
+    (STEP  : step strict ge s0 t s1)
+    (MATCH : match_states s0 s0'):
+    exists s1', step false ge s0' t s1' /\ match_states s1 s1'.
+  Proof.
+    inv STEP; inv MATCH.
+    - case STEP0 as (rs1 & m1 & fin & ISTEP & FIN).
+      eapply transf_iblock_istep in ISTEP as (rs1' & m1' & ISTEP & ? & ?); eauto.
+      eapply transf_final_step in FIN as (s1' & ? & ?); eauto.
+      exists s1'; split; auto.
+      eapply exec_iblock; eauto.
+      exists rs1', m1', fin; tauto.
+    - eapply Mem.alloc_extends in ALLOC as (m1' & ? & ?); try apply Z.le_refl; eauto.
+      eexists _; split; econstructor; eauto using init_regs_lessdef.
+    - eapply external_call_mem_extends in EXTCALL as (vres' & m1' & ? & ? & ? & _); eauto.
+      eexists _; split; econstructor; eauto.
+    - inv STACK; inv H1.
+      eexists _; split; econstructor; eauto using set_reg_lessdef.
+  Qed.
+
+  Lemma transf_program strict p:
+    forward_simulation (sem strict p) (sem false p).
+  Proof.
+    apply forward_simulation_step with match_states; simpl; eauto using transf_step.
+    - (* initial_state *)
+      intros s INI; exists s; split; auto.
+      inv INI; constructor; eauto using Mem.extends_refl; constructor.
+    - (* final_state *)
+      intros s s' r MATCH FINAL; inv FINAL; inv MATCH; inv STACK; inv M_V.
+      constructor.
+  Qed.
+
+End Strict_to_Lax.
+
+
+(** * Other lemmas *)
 
 Lemma find_function_match [match_fundef match_varinfo ctx p tp]
   (TRANSL: @Linking.match_program_gen program fundef unit fundef unit _ match_fundef match_varinfo ctx p tp)

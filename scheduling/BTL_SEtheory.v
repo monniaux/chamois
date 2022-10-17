@@ -59,10 +59,9 @@ Fixpoint eval_sval ctx (sv: sval): option val :=
           match eval_addressing (cge ctx) (csp ctx) addr args with
           | None => Some Vundef
           | Some a =>
-              ASSERT (vmatch_opt_dec (ctx_bc ctx) a (ai_aval aaddr)) IN
-              match Mem.loadv chunk m a with
-              | None => Some Vundef
-              | Some val => Some val
+              match vmatch_opt_dec (ctx_bc ctx) a (ai_aval aaddr), Mem.loadv chunk m a with
+              | left _, Some val => Some val
+              | _, _ => Some Vundef
               end
           end
       end
@@ -1672,9 +1671,7 @@ Proof.
 Qed.
 
 Lemma sexec_load_correct ctx chunk addr args aaddr dst sis sis' rs m v trap
- (HLOAD: has_loaded (cge ctx) (csp ctx) rs m chunk addr args v trap)
- (VMATCH: forall a, eval_addressing (cge ctx) (csp ctx) addr rs ## args = Some a ->
-          vmatch_opt (ctx_bc ctx) a (ai_aval aaddr))
+ (HLOAD: has_loaded (cge ctx) (csp ctx) (ctx_bc ctx) rs m chunk addr args (ai_aval aaddr) v trap)
  (SIS: sem_sistate ctx sis rs m)
  : (sexec_load trap chunk addr args aaddr dst sis = Some sis') -> 
    (sem_sistate ctx sis' (rs#dst <- v) m).
@@ -1685,14 +1682,11 @@ Proof.
   - simpl. destruct SIS as (PRE&MEM&REG).
     destruct trap; rewrite Regmap.gss; simpl; auto;
     erewrite eval_lmap_sv; simpl; eauto;
-    try_simplify_someHyps;
-    specialize (VMATCH _ eq_refl); autodestruct.
-    intros. rewrite LOAD; auto.
+    try_simplify_someHyps; repeat autodestruct.
   - simpl. destruct SIS as (PRE&MEM&REG).
     rewrite Regmap.gss; simpl; auto.
     erewrite eval_lmap_sv; simpl; eauto.
-    rewrite MEM; simpl. autodestruct. rewrite LOAD; auto.
-    specialize (VMATCH _ eq_refl); autodestruct.
+    rewrite MEM; simpl. do 2 autodestruct. rewrite LOAD; auto.
 Qed.
 
 Definition sexec_store chunk addr args aaddr src (sis: sistate): option sistate :=
@@ -2091,22 +2085,6 @@ Proof.
   intros; do 2 autodestruct; try_simplify_someHyps.
 Qed.
 
-Lemma sexec_load_NOTRAP_abort ctx chunk addr args aaddr dst sis sis' rs m
-  (EVAL: exists a,
-           eval_addressing (cge ctx) (csp ctx) addr rs ## args = Some a /\
-           ~vmatch_opt (ctx_bc ctx) a (ai_aval aaddr))
-  (SIS: sem_sistate ctx sis rs m)
-  :(sexec_load NOTRAP chunk addr args aaddr dst sis = Some sis') -> abort_sistate ctx sis'.
-Proof.
-  unfold sexec_load; autodestruct.
-  simpl; try_simplify_someHyps.
-  intros; eapply set_sreg_abort; eauto.
-  simpl. destruct SIS as (PRE&MEM&REG).
-  erewrite eval_lmap_sv; simpl; eauto.
-  try_simplify_someHyps.
-  case EVAL as (? & -> & ?); autodestruct.
-Qed.
-
 Lemma set_smem_abort ctx sm sis rs m:
   sem_sistate ctx sis rs m ->
   eval_smem ctx sm = None ->
@@ -2169,16 +2147,13 @@ Proof.
     + repeat autodestruct.
       { eexists; split; eauto.
         eapply sexec_load_correct; eauto.
-        - econstructor; eauto.
-        - congruence. }
+        econstructor; eauto. }
       all:
         intros; apply CONT with (sis':=s); auto;
         eapply sexec_load_TRAP_abort; eauto;
         intros; try_simplify_someHyps;
         exfalso; auto.
     + repeat autodestruct.
-        3:{ intros; apply (CONT _ SEXEC).
-            eapply sexec_load_NOTRAP_abort; eauto. }
       all:eexists; split; eauto;
           eapply sexec_load_correct; eauto;
           solve [econstructor; eauto; intros; congruence

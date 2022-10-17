@@ -666,7 +666,7 @@ Proof.
     + intros ->. apply forward_simulation_refl.
   - revert P3. apply SimuProof.transf_program_correct.
   - case btl_value_analysis.
-    + apply sem_to_lax.
+    + apply Strict_to_Lax.transf_program.
     + apply forward_simulation_refl.
 Qed.
 

@@ -91,11 +91,9 @@ Proof.
   1,2:solve [econstructor; eauto].
   - constructor.
     erewrite Op.eval_operation_preserved; eauto.
-  - constructor.
-    + setoid_rewrite Op.eval_addressing_preserved; eauto.
-    + inversion LOAD.
-      * econstructor 1; try erewrite Op.eval_addressing_preserved; eauto.
-      * constructor 2;  try setoid_rewrite Op.eval_addressing_preserved; eauto.
+  - constructor; inversion LOAD.
+    + econstructor 1; try erewrite Op.eval_addressing_preserved; eauto.
+    + constructor 2;  try setoid_rewrite Op.eval_addressing_preserved; eauto.
   - econstructor; try erewrite Op.eval_addressing_preserved; eauto.
   - specialize (IHISTEP n).
     do 2 autodestruct; simpl in *; intros.

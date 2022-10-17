@@ -1042,13 +1042,14 @@ Proof.
   erewrite lmap_sv_lsv_subst; auto.
 Qed.
 
-(* NB: return [false] if the rsv cannot fail in mode [strict] *)
+(* NB: return [false] if the rsv cannot fail in mode [strict].
+       It is currently independent of [strict]. *)
 Definition may_trap (strict : bool) (rsv: root_op) (args_len : nat): bool :=
   match rsv with 
   (* cf. lemma is_trapping_op_sound *)
   | Rop op => is_trapping_op op ||| negb (Nat.eqb args_len (args_of_operation op))
-  | Rload TRAP _ _ _ => true
-  | Rload NOTE _ _ _ => strict
+  | Rload TRAP   _ _ _ => true
+  | Rload NOTRAP _ _ _ => false
   end.
 
 Lemma lazy_orb_negb_false (b1 b2:bool):
@@ -1074,8 +1075,6 @@ Proof.
   - intros OK1 X OK2.
     simpl. unfold root_sapply.
     repeat autodestruct.
-    intros; subst; exfalso; apply n.
-    inversion STRICT; simpl; trivial.
 Qed.
 
 (* Length of a [list_sval] *)
