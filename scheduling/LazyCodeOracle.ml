@@ -1037,7 +1037,7 @@ let build_inst_from_ckey vaux ckey =
   | CCM (CMload (trap, chk, addr, args)) ->
       Bload (trap, chk, addr, args, vaux, def_iinfo ())
 
-let strength_reduce_update blk_tools replace_pts ckey cand ib =
+let strength_reduce_update blk_tools replace_pts pc ckey cand ib =
   let vaux = get_some cand.vaux in
   let was_reduced = ref false in
   let cargs = extract_ckey_args ckey in
@@ -1047,7 +1047,6 @@ let strength_reduce_update blk_tools replace_pts ckey cand ib =
     else 1
   in
   llog 2 "len is %d\n" len;
-  List.iter (fun a -> llog 2 "%d " (p2i a)) cargs;
   let rec strength_reduce_update_rec ib =
     match ib with
     | Bop (op, args, dst, iinfo) ->
@@ -1057,9 +1056,11 @@ let strength_reduce_update blk_tools replace_pts ckey cand ib =
         if dst <> vaux && not !was_reduced then
           match match_injuring_op op args dst cargs with
           | Some (iarg, vinj) ->
+              print_affine_map affine_int64 Camlcoq.camlint64_of_coqint;
               (* TODO improve stats *)
               stat_incr stat_nb_update_sr;
               if is_sr_mul_ckey ckey then (
+                let vinj = aff_inj_const_int64 (pc, iarg) iarg in
                 let const = extract_ckey_const ckey in
                 llog 2
                   "strength_reduce_update_rec: mul; update iarg %d vinj %Ld \
@@ -1097,7 +1098,6 @@ let strength_reduce_update blk_tools replace_pts ckey cand ib =
                 let vinj =
                   match PTree.get dst blk_tools.sr_vauxs with
                   | Some iarg ->
-                      print_affine_map affine_int64 Camlcoq.camlint64_of_coqint;
                       llog 2 "add_sr iarg %d\n" (p2i iarg);
                       let is_neg = Integers.Int64.lt vinj Integers.Int64.zero in
                       let sign =
@@ -1177,7 +1177,7 @@ let strength_reduction btl blk_tools initial_pos ckey cand =
       let ibf = pget blk_target !btl in
       llog 2 "sr insupd for id=%d which is blk=%d\n" i (p2i blk_target);
       let ib =
-        strength_reduce_update blk_tools initial_pos ckey cand ibf.entry
+        strength_reduce_update blk_tools initial_pos blk_target ckey cand ibf.entry
       in
       commit_new_block btl blk_target ib ibf)
     (Bitv.bw_and update_bv injured_bv)

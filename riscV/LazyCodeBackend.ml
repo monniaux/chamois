@@ -65,9 +65,14 @@ let is_sr_candidate_op op args o_pc_dst =
         else None
     | Oaddl, [ a1; a2 ] ->
         (match o_pc_dst with
-        | Some (pc, dst) -> affine_add_int64_uset pc dst a1 a2
+        | Some (pc, dst) -> aff_add2_int64_uset pc dst a1 a2
         | _ -> ());
-        Some (CSR (SRadd, op, args)) 
+        Some (CSR (SRadd, op, args))
+    | Oaddlimm l, [ a1 ] ->
+        (match o_pc_dst with
+        | Some (pc, dst) -> aff_add1_int64_uset pc dst a1 l
+        | _ -> ());
+        None
     | _ -> None
   else None
 
