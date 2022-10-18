@@ -4,6 +4,8 @@ open Maps
 open BTLtypes
 open RTLcommonaux
 open BTLcommonaux
+open BTL_Invariants
+open Registers
 open Printf
 open Camlcoq
 open PrintOp
@@ -125,8 +127,7 @@ type blk_tools_t = {
   wl : OrdIS.t;
   card : int;
   last_reg : P.t;
-  mutable sr_vauxs : OrdIS.t;
-  mutable sr_vars : OrdIS.t;
+  mutable sr_vauxs : P.t PTree.t;
 }
 
 (** We define a struct containing useful information for the algorithm:
@@ -137,9 +138,9 @@ type blk_tools_t = {
   - In [last_reg], the Coq positive corresponding to the last register id before
     executing the oracle (thus, for all [n] > [last_reg], we know that n is
     a fresh variable)
-  - Two sets [sr_vaux] and [sr_vars] corresponding to the fresh variables
-    introduced by strength-reduction and to the variables that were actually
-    "reduced" by inserting an update instruction, respectively *)
+  - A map (r |-> r') in [sr_vauxs] that represents the mapping between fresh
+    SR-variables from the oracle to their injured variable.
+*)
 
 type const_t = operation * P.t
 
@@ -186,14 +187,15 @@ let rec affine_add (add : 'a -> 'a -> 'a) aff1 aff2 =
   | Aff_const a, Aff_const a' -> Aff_const (add a a')
 
 (** Affine injured value accumulation: we take a (block*register)
-    tuple [tup] and the set of source variables [sr_vars] updated by
-    strength-reduction so far, and we accumulate all factors of registers
-    defined in the affine form that correspond to a variable in [sr_vars]. *)
-let affine_acc_inj (add : 'a -> 'a -> 'a) (mul : 'a -> 'a -> 'a) tup sr_vars =
+    tuple [tup] and a source variable [srv] updated by
+    strength-reduction, and we accumulate all factors of registers
+    defined in the affine form that correspond to [srv].
+    *)
+let affine_acc_inj (add : 'a -> 'a -> 'a) (mul : 'a -> 'a -> 'a) tup srv =
   let aff = Hashtbl.find affine_int64 tup in
   let rec acc_affine_inj_rec = function
     | Aff_term (a, r, aff) ->
-        if p2i r $? sr_vars then
+        if r = srv then (
           let xa =
             match Hashtbl.find_opt affine_int64 (fst tup, r) with
             | Some (Aff_term (a', r', Aff_const z)) ->
@@ -203,9 +205,10 @@ let affine_acc_inj (add : 'a -> 'a -> 'a) (mul : 'a -> 'a -> 'a) tup sr_vars =
             | Some _ ->
                 (* An sr-variable must not be tied to a full affine form,
                    but only to a single affine term *)
-                failwith "recursive affine form over an sr variable"
+                failwith "affine_acc_inj: recursive affine form over an sr variable"
           in
-          add xa (acc_affine_inj_rec aff)
+          (*Hashtbl.replace affine_int64 (fst tup, r) (Aff_term (Integers.Int64.zero, r, Aff_const Integers.Int64.zero));*)
+          add xa (acc_affine_inj_rec aff))
         else acc_affine_inj_rec aff
     | Aff_const a -> a
   in
@@ -227,7 +230,7 @@ let aff_mul_int64_uset pc dst r l =
     | Some aff -> affine_mul Integers.Int64.mul l aff
     | None -> Aff_term (l, r, Aff_const Integers.Int64.zero)
   in
-  Hashtbl.add affine_int64 (pc, dst) aff
+  Hashtbl.replace affine_int64 (pc, dst) aff
 
 (** Set [a1 + a2] in [(pc, dst)] after eventually updating with the
     old values of [{(pc, a1), (pc, a2)}] *)
@@ -246,7 +249,7 @@ let affine_add_int64_uset pc dst a1 a2 =
           (Aff_term (Integers.Int64.one, a1, Aff_const Integers.Int64.zero))
     | None, None -> Aff_const Integers.Int64.zero
   in
-  Hashtbl.add affine_int64 (pc, dst) aff
+  Hashtbl.replace affine_int64 (pc, dst) aff
 
 (** Flags default values *)
 
@@ -428,6 +431,20 @@ let set_predicates_array cand preds sols =
     perform the code-motion dataflow analysis only. *)
 let is_really_sr_cand cand =
   not (Bitv.all_zeros (get_predicate_cand cand P_injured))
+
+(** /!\ This function is not used yet.
+ * If [a] is a constant, then add it to [gm] from the apparition point
+ *  and until [pc] *)
+let radd_constant_to_gm btl gm id2blk a pc =
+  match Hashtbl.find_opt constants a with
+  | Some (op, pc') ->
+    if pc <> pc' then
+      IM.iter (fun _ v ->
+          if P.(<=) pc v && P.(<) v pc' (*|| Regset.mem a (pget v btl).binfo.input_regs*) then (
+            let hiv = Iop (Rop op, []) in
+            gm := add_aseq_in_gm v !gm a hiv History;
+            gm := add_outputs_in_gm v !gm (Regset.singleton a) History)) id2blk
+  | None -> ()
 
 (** Debugging functions, and statistics *)
 
@@ -627,10 +644,22 @@ let print_predicates wl blk2id =
       candidates
 
 let print_constants () =
-  Hashtbl.iter (fun dst _ -> eprintf "Constant dst=%d\n" (p2i dst)) constants
+  if log_lvl >= 2 then
+    Hashtbl.iter (fun dst _ -> eprintf "Constant dst=%d\n" (p2i dst)) constants
 
 let print_candidates () =
   if log_lvl >= 2 then
     Hashtbl.iter
       (fun ckey cand -> eprintf "%a\n" print_cand (ckey, cand))
       candidates
+
+let rec print_affine_form pp (tol, aff) =
+  if log_lvl >= 2 then
+    match aff with
+    | Aff_term (a, r, aff) -> fprintf pp "AT[%Ld * x%d] + %a" (tol a) (p2i r) print_affine_form (tol, aff)
+    | Aff_const a -> fprintf pp "AC [%Ld]\n" (tol a)
+
+let print_affine_map (m: (P.t * P.t, 'a affine_form) Hashtbl.t) (tol: 'a -> int64) =
+  if log_lvl >= 2 then
+    Hashtbl.iter (fun (blk, r) a ->
+        eprintf "(%d, %d) |-> %a\n" (p2i blk) (p2i r) print_affine_form (tol, a)) m

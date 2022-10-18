@@ -1,4 +1,7 @@
 open Op
+open BTL
+open BTLcommonaux
+open Maps
 open Camlcoq
 open LazyCodeCore
 
@@ -40,27 +43,60 @@ let match_injuring_op op args dst cargs =
 (* Auxiliary function for candidate detection: the [sr_pattern] parameter
  * is a reference containing the current sequence, which will be either:TODO*)
 let is_sr_candidate_op op args o_pc_dst =
+  (*print_affine_map affine_int64 Camlcoq.camlint64_of_coqint;*)
   if !ok_sr then
     match (op, args) with
     | Omul, [ a1; a2 ] -> None (* TODO future work *)
     | Oshllimm l, [ a1 ] ->
         let l = Integers.Int64.shl Integers.Int64.one l in
-        (match o_pc_dst with Some (pc, dst) -> aff_mul_int64_uset pc dst a1 l | _ -> ());
+        (match o_pc_dst with
+        | Some (pc, dst) -> aff_mul_int64_uset pc dst a1 l
+        | _ -> ());
         Some (CSR (SRmul, op, args))
     | Omull, [ a1; a2 ] ->
         let is_c1 = is_constant_reg a1 and is_c2 = is_constant_reg a2 in
         if is_c1 || is_c2 then (
           let ax, ac = if is_c1 then (a2, a1) else (a1, a2) in
           (match o_pc_dst with
-          | Some (pc, dst) -> aff_mul_int64_uset pc dst ax (get_const_from_reg ac)
+          | Some (pc, dst) ->
+              aff_mul_int64_uset pc dst ax (get_const_from_reg ac)
           | _ -> ());
           Some (CSR (SRmul, op, args)))
         else None
     | Oaddl, [ a1; a2 ] ->
-        (match o_pc_dst with Some (pc, dst) -> affine_add_int64_uset pc dst a1 a2 | _ -> ());
-        Some (CSR (SRadd, op, args))
+        (match o_pc_dst with
+        | Some (pc, dst) -> affine_add_int64_uset pc dst a1 a2
+        | _ -> ());
+        Some (CSR (SRadd, op, args)) 
     | _ -> None
   else None
+
+let simplify_trivial_ops btl id2blk =
+  let gm = ref PTree.empty in
+  let rec simplify_trivial_ops_rec pc ib =
+    match ib with
+    | Bop (Omull, [ a1; a2 ], dst, iinfo) ->
+        if
+          Hashtbl.find_opt constants a1 |> Option.is_some
+          && Hashtbl.find_opt constants a2 |> Option.is_some
+        then (
+          let l1 = get_const_from_reg a1 and l2 = get_const_from_reg a2 in
+          radd_constant_to_gm btl gm id2blk a1 pc;
+          radd_constant_to_gm btl gm id2blk a2 pc;
+          Bop (Olongconst (Integers.Int64.mul l1 l2), [], dst, iinfo))
+        else ib
+    | Bseq (ib1, ib2) ->
+        Bseq (simplify_trivial_ops_rec pc ib1, simplify_trivial_ops_rec pc ib2)
+    | ib -> ib
+  in
+  let btl' = ref PTree.empty in
+  List.iter
+    (fun (pc, ibf) ->
+      let ib' = simplify_trivial_ops_rec pc ibf.entry in
+      let ibf' = mk_ibinfo ib' ibf.binfo in
+      btl' := PTree.set pc ibf' !btl')
+    (PTree.elements btl);
+  (!btl', !gm)
 
 let is_immediate_sr_op = function Oshllimm _ -> true | _ -> false
 
@@ -74,7 +110,8 @@ let extract_ckey_const = function
 
 (* This is the operation that we will use to insert an update in SR *)
 let mk_sr_update_op l = Oaddlimm l
-
 let is_sr_update_op = function Oaddlimm _ -> true | _ -> false
 
-let is_affine_op = function Oaddlimm _ | Oshllimm _ | Oaddl | Omull -> true | _ -> false
+let is_affine_op = function
+  | Oaddlimm _ | Oshllimm _ | Oaddl | Omull -> true
+  | _ -> false
