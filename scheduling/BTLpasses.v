@@ -56,11 +56,13 @@ Module BTLtoRTL_Classic := BTLtoRTL_Classicproof.
 Module BTL_ExpansionsOracle <: BTL_BlockSimulationConfig.
   Axiom btl_optim_oracle: ValueDomain.romem -> BTL.function -> BTL.code * function_info * gluemap.
   Extract Constant btl_optim_oracle => "fun _ -> BTL_BlockOptimizer.btl_expansions_oracle".
-  Axiom btl_rrules: rrules_set.
+  Axiom btl_rrules: unit -> rrules_set.
   Extract Constant btl_rrules => "BTL_BlockOptimizer.btl_expansions_rrules".
+  Axiom btl_value_analysis: unit -> bool.
+  Extract Constant btl_value_analysis => "BTL_BlockOptimizer.btl_expansions_value_analysis".
 End BTL_ExpansionsOracle. 
 
-Module BTL_Expansionsproof := BTL_BlockSimulationproof BTL_ExpansionsOracle.
+Module BTL_Expansionsproof := BTL_BlockSimulationCompproof BTL_ExpansionsOracle.
 
 Module BTL_Expansions := BTL_Expansionsproof.
 
@@ -69,11 +71,13 @@ Module BTL_Expansions := BTL_Expansionsproof.
 Module BTL_LazyCodeOracle <: BTL_BlockSimulationConfig.
   Axiom btl_optim_oracle: ValueDomain.romem -> BTL.function -> BTL.code * function_info * gluemap.
   Extract Constant btl_optim_oracle => "fun _ -> BTL_BlockOptimizer.btl_lazy_code_oracle".
-  Axiom btl_rrules: rrules_set.
+  Axiom btl_rrules: unit -> rrules_set.
   Extract Constant btl_rrules => "BTL_BlockOptimizer.btl_lazy_code_rrules".
+  Axiom btl_value_analysis: unit -> bool.
+  Extract Constant btl_value_analysis => "BTL_BlockOptimizer.btl_lazy_code_value_analysis".
 End BTL_LazyCodeOracle.
 
-Module BTL_LazyCodeproof := BTL_BlockSimulationproof BTL_LazyCodeOracle.
+Module BTL_LazyCodeproof := BTL_BlockSimulationCompproof BTL_LazyCodeOracle.
 
 Module BTL_LazyCode := BTL_LazyCodeproof.
 
@@ -81,11 +85,13 @@ Module BTL_LazyCode := BTL_LazyCodeproof.
 Module BTL_SchedulingOracle <: BTL_BlockSimulationConfig.
   Axiom btl_optim_oracle: ValueDomain.romem -> BTL.function -> BTL.code * function_info * gluemap.
   Extract Constant btl_optim_oracle => "BTL_BlockOptimizer.btl_scheduling_oracle".
-  Axiom btl_rrules: rrules_set.
+  Axiom btl_rrules: unit -> rrules_set.
   Extract Constant btl_rrules => "BTL_BlockOptimizer.btl_scheduling_rrules".
+  Axiom btl_value_analysis: unit -> bool.
+  Extract Constant btl_value_analysis => "BTL_BlockOptimizer.btl_scheduling_value_analysis".
 End BTL_SchedulingOracle.
 
-Module BTL_Schedulingproof := BTL_BlockSimulationproof BTL_SchedulingOracle.
+Module BTL_Schedulingproof := BTL_BlockSimulationCompproof BTL_SchedulingOracle.
 
 Module BTL_Scheduling := BTL_Schedulingproof.
 
@@ -107,6 +113,9 @@ Proof.
 - red; intros. subst tp1 tp2. exists p; auto.
 Qed.
 
+Definition pass_if {L : Language} (flag : unit -> bool) (p : Pass L L) : Pass L L :=
+  if flag tt then p else pass_identity L.
+
 (** Basic-blocks transformations composed passes:
     If Compopts.btl_bb is false, the pass is not called;
     Activated if either expansions or lct are on;
@@ -123,8 +132,8 @@ Module BTL_BBpasses.
     (if negb (Compopts.optim_lct tt) then
       mkpass RTLtoBTL_BBlocks.match_prog
     else mkpass RTLtoBTL_BBlocksSNodes.match_prog)
-    ::: mkpass (match_if Compopts.optim_lct BTL_LazyCode.match_prog)
-    ::: mkpass (match_if Compopts.optims_expanse BTL_Expansions.match_prog)
+    ::: pass_if Compopts.optim_lct BTL_LazyCode.pass
+    ::: pass_if Compopts.optims_expanse BTL_Expansions.pass
     ::: mkpass BTLtoRTL_Classic.match_prog
     ::: pass_nil _.
 
@@ -150,7 +159,7 @@ Module BTL_BBpassesproof.
   Lemma transf_program_match:
     forall p tp, transf_program p = OK tp -> match_prog p tp.
   Proof.
-    intros p tp H. unfold transf_program in H; unfold match_prog, bb_passes, match_if.
+    intros p tp H. unfold transf_program in H; unfold match_prog, bb_passes, pass_if.
     destruct btl_bb; simpl; [| inv H; auto ].
     apply bind_inversion in H. destruct H. inversion_clear H.
     destruct optim_lct; simpl in *;
@@ -166,7 +175,7 @@ Module BTL_BBpassesproof.
     1,2,4: exists x0; split; auto.
     1,3: apply BTL_LazyCode.transf_program_match; auto.
     1: exists x1; split; auto.
-    3,4,5: exists x0; split; auto.
+    3,4,5: exists x0; split; auto; try reflexivity.
     1,5: apply BTL_Expansions.transf_program_match; auto.
     2: inv H1.
     1,2,3,4: exists tp; split; auto; apply BTLtoRTL_Classic.transf_program_match; auto.
@@ -183,26 +192,26 @@ Module BTL_BBpassesproof.
   Theorem transf_program_correct:
     forward_simulation (RTL.semantics prog) (RTL.semantics tprog).
   Proof.
-    unfold match_prog, bb_passes, match_if in TRANSF.
-    simpl in TRANSF; subst.
-    inv TRANSF. inv H. inv H1. inv H. inv H2. inv H. inv H3. inv H.
-    destruct optims_expanse, optim_lct; subst; simpl in H0.
-    all:
-      eapply compose_forward_simulations;
-      [ (apply RTLtoBTL_BBlocks.transf_program_correct; eauto; fail)
-     || (apply RTLtoBTL_BBlocksSNodes.transf_program_correct; eauto; fail) |].
-    1,3:
-      eapply compose_forward_simulations;
-      [ apply BTL_LazyCode.transf_program_correct; eauto |].
-    1,3:
-      eapply compose_forward_simulations;
-      [ apply BTL_Expansions.transf_program_correct; eauto |].
-    all: apply BTLtoRTL_Classic.transf_program_correct; eauto.
+    revert TRANSF; unfold match_prog, bb_passes, pass_if; simpl.
+    intros (p1 & P1 & p2 & P2 & p3 & P3 & ? & P4 & ?); subst.
+    apply compose_forward_simulations with (L2 := sem false p1); [|
+    apply compose_forward_simulations with (L2 := sem false p2); [|
+    apply compose_forward_simulations with (L2 := sem false p3)  ]].
+    - revert P1; case optim_lct; simpl.
+      + apply RTLtoBTL_BBlocksSNodes.transf_program_correct.
+      + apply RTLtoBTL_BBlocks.transf_program_correct.
+    - revert P2; case optim_lct.
+      + apply BTL_LazyCode.transf_program_correct.
+      + intros ->. apply forward_simulation_refl.
+    - revert P3; case optims_expanse.
+      + apply BTL_Expansions.transf_program_correct.
+      + intros ->. apply forward_simulation_refl.
+    - revert P4. apply BTLtoRTL_Classic.transf_program_correct.
   Qed.
 
   End PRESERVATION.
 
-  Instance TransfBTL_BBpasses: TransfLink match_prog := pass_match_link (compose_passes bb_passes).
+  Global Instance TransfBTL_BBpasses: TransfLink match_prog := pass_match_link (compose_passes bb_passes).
 
 End BTL_BBpassesproof.
 
@@ -213,7 +222,7 @@ Module BTL_SBpasses.
 
   Definition sbscheduling_passes :=
         mkpass RTLtoBTL_SuperBlocks.match_prog
-    ::: mkpass BTL_Scheduling.match_prog
+    ::: BTL_Scheduling.pass
     ::: mkpass BTLtoRTL_Classic.match_prog
     ::: pass_nil _.
 
@@ -255,17 +264,17 @@ Module BTL_SBpassesproof.
   Theorem transf_program_correct:
     forward_simulation (RTL.semantics prog) (RTL.semantics tprog).
   Proof.
-    unfold match_prog in TRANSF. simpl in TRANSF.
-    inv TRANSF. inv H. inv H1. inv H. inv H2. inv H.
+    revert TRANSF; unfold match_prog, sbscheduling_passes.
+    intros (p1 & P1 & p2 & P2 & p3 & P3 & E3); simpl in E3; subst p3.
     eapply compose_forward_simulations.
     { apply RTLtoBTL_SuperBlocks.transf_program_correct; eauto. }
     eapply compose_forward_simulations.
     { apply BTL_Scheduling.transf_program_correct; eauto. }
-    apply BTLtoRTL_Classic.transf_program_correct; eauto.
+    { apply BTLtoRTL_Classic.transf_program_correct; eauto. }
   Qed.
 
   End PRESERVATION.
 
-  Instance TransfBTL_SBpasses: TransfLink match_prog := pass_match_link (compose_passes sbscheduling_passes).
+  Global Instance TransfBTL_SBpasses: TransfLink match_prog := pass_match_link (compose_passes sbscheduling_passes).
 
 End BTL_SBpassesproof.

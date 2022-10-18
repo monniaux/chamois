@@ -4,13 +4,19 @@ open Datatypes
 open Maps
 open BTL
 open PrintAST
+open PrintVA
 open DebugPrint
 open BTLtypes
 open BTL_Invariants
 open BTL_SEsimuref
 open PrintOp
+open RTLcommonaux
 
 (* Printing of BTL code *)
+
+(* options *)
+let print_aaddr_annot_opt = ref false
+let print_sval_hashcode_opt = ref false
 
 let reg pp r = fprintf pp "x%d" (P.to_int r)
 
@@ -26,6 +32,14 @@ let ros pp = function
 let print_succ pp s = fprintf pp "\tsucc %d\n" (P.to_int s)
 let print_pref pp pref = fprintf pp "%s" pref
 
+let print_aaddr pp aaddr =
+  if !print_aaddr_annot_opt
+  then fprintf pp " (< %a)" print_aval aaddr
+
+let print_store_info pp sinfo =
+  if !print_aaddr_annot_opt
+  then fprintf pp " (#%d < %a)" (P.to_int sinfo.store_num) print_aval sinfo.store_aaddr
+
 let rec print_iblock pp is_rec pref ib =
   match ib with
   | Bnop None ->
@@ -38,15 +52,16 @@ let rec print_iblock pp is_rec pref ib =
       print_pref pp pref;
       fprintf pp "%d: Bop: %a = %a\n" iinfo.inumb reg res (print_operation reg)
         (op, args)
-  | Bload (trap, chunk, addr, args, dst, iinfo) ->
+  | Bload (trap, chunk, addr, args, aaddr, dst, iinfo) ->
       print_pref pp pref;
-      fprintf pp "%d: Bload: %a = %s[%a]%a\n" iinfo.inumb reg dst
+      fprintf pp "%d: Bload: %a = %s[%a%a]%a\n" iinfo.inumb reg dst
         (name_of_chunk chunk) (print_addressing reg) (addr, args)
+        print_aaddr aaddr
         print_trapping_mode trap
-  | Bstore (chunk, addr, args, src, iinfo) ->
+  | Bstore (chunk, addr, args, sinfo, src, iinfo) ->
       print_pref pp pref;
-      fprintf pp "%d: Bstore: %s[%a] = %a\n" iinfo.inumb (name_of_chunk chunk)
-        (print_addressing reg) (addr, args) reg src
+      fprintf pp "%d: Bstore: %s[%a%a] = %a\n" iinfo.inumb (name_of_chunk chunk)
+        (print_addressing reg) (addr, args) print_store_info sinfo reg src
   | BF (Bcall (sg, fn, args, res, s), iinfo) ->
       print_pref pp pref;
       fprintf pp "%d: Bcall: %a = %a(%a)\n" iinfo.inumb reg res ros fn regs args;
@@ -106,7 +121,7 @@ let print_btl_block pp ibf n =
     fprintf pp "[BTL Liveness] ";
     print_regset ibf.binfo.input_regs;
     fprintf pp "\n";
-    fprintf pp "[BTL block %d with inumb %d]\n" (P.to_int n) ibf.binfo.bnumb;
+    fprintf pp "[BTL block %d with bnumb %d]\n" (P.to_int n) ibf.binfo.bnumb;
     print_iblock pp true "  " ibf.entry;
     fprintf pp "\n")
   else ()
@@ -122,7 +137,7 @@ let print_btl_code pp btl =
         fprintf pp "[BTL Liveness] ";
         print_regset ibf.binfo.input_regs;
         fprintf pp "\n";
-        fprintf pp "[BTL block %d with inumb %d]\n" (P.to_int n) ibf.binfo.bnumb;
+        fprintf pp "[BTL block %d with bnumb %d]\n" (P.to_int n) ibf.binfo.bnumb;
         fprintf pp "\n";
         print_iblock pp true "  " ibf.entry;
         fprintf pp "\n")
@@ -153,9 +168,10 @@ let rec print_ireg_list pp = function
 let print_rop pp (rop, args) =
   match rop with
   | Rop op -> fprintf pp "Rop [%a]" (print_operation reg) (op, args)
-  | Rload (trap, chk, addr) ->
-      fprintf pp "Rload [%a, %s, %a]" print_trapping_mode trap
+  | Rload (trap, chk, addr, aaddr) ->
+      fprintf pp "Rload [%a, %s, %a%a]" print_trapping_mode trap
         (name_of_chunk chk) (print_addressing reg) (addr, args)
+        print_aaddr aaddr
 
 let rec lir_to_lr = function [] -> [] | ir :: lir -> ir.regof :: lir_to_lr lir
 
@@ -169,32 +185,48 @@ let rec lsval_length = function
   | Snil _ -> 0
   | Scons (_, lsv, _) -> 1 + lsval_length lsv
 
-let fake_args lsv = List.init (lsval_length lsv) (fun _ -> P.of_int 1)
+let fake_args lsv = List.init (lsval_length lsv) (fun _ -> i2p 1)
+
+let print_sval_hc pp hc =
+    if !print_sval_hashcode_opt
+    then fprintf pp "#%d" hc
+    else ()
 
 let rec print_sval pp = function
-  | Sinput (r, _) -> fprintf pp "Sinput (%d)" (P.to_int r)
-  | Sop (op, lsv, _) ->
-      fprintf pp "Sop (%a, %a)" (print_operation reg)
-        (op, fake_args lsv)
+  | Sinput (r, hc) ->
+      fprintf pp "Sinput%a (%d)"
+        print_sval_hc hc (P.to_int r)
+  | Sop (op, lsv, hc) ->
+      fprintf pp "Sop%a (%a, %a)"
+        print_sval_hc hc
+        (print_operation reg) (op, fake_args lsv)
         print_lsval lsv
-  | Sload (sm, trap, chk, addr, lsv, _) ->
-      fprintf pp "Sload (%a, %a, %s, %a, %a)" print_smem sm print_trapping_mode
-        trap (name_of_chunk chk) (print_addressing reg)
-        (addr, fake_args lsv)
+  | Sfoldr (op, lsv, sv0, _) ->
+      let fargs = [i2p 1; i2p 1] in
+      fprintf pp "Sfoldr (%a, %a, %a)" (print_operation reg)
+        (op, fargs) print_lsval lsv print_sval sv0
+  | Sload (sm, trap, chk, addr, lsv, aaddr, hc) ->
+      fprintf pp "Sload%a (%a, %a, %s, %a, %a%a)"
+        print_sval_hc hc
+        print_smem sm
+        print_trapping_mode trap
+        (name_of_chunk chk)
+        (print_addressing reg) (addr, fake_args lsv)
         print_lsval lsv
+        print_aaddr aaddr
 
 and print_lsval pp = function
-  | Snil _ -> fprintf pp ""
-  | Scons (sv, lsv, _) ->
-      fprintf pp "Scons (%a, %a)" print_sval sv print_lsval lsv
+  | Snil hc -> fprintf pp "%a" print_sval_hc hc
+  | Scons (sv, lsv, hc) ->
+      fprintf pp "Scons%a (%a, %a)" print_sval_hc hc print_sval sv print_lsval lsv
 
 and print_smem pp = function
-  | Sinit _ -> fprintf pp "Sinit"
-  | Sstore (sm, chk, addr, lsv, src, _) ->
-      fprintf pp "Sstore (%a, %s, %a, %a, %a)" print_smem sm (name_of_chunk chk)
-        (print_addressing reg)
-        (addr, fake_args lsv)
+  | Sinit hc -> fprintf pp "Sinit%a" print_sval_hc hc
+  | Sstore (sm, chk, addr, lsv, sinfo, src, hc) ->
+      fprintf pp "Sstore%a (%a, %s, %a, %a, %a%a)" print_sval_hc hc print_smem sm (name_of_chunk chk)
+        (print_addressing reg) (addr, fake_args lsv)
         print_lsval lsv print_sval src
+        print_store_info sinfo
 
 let rec print_list_sval pp = function
   | [] -> ()
@@ -208,7 +240,6 @@ let print_sreg sreg =
 let print_sstate (sst: BTL_SEsimuref.ristate) =
   debug "ris_smem=%a;\n" print_smem sst.ris_smem;
   debug "ris_input_init=%b;\n" sst.ris_input_init;
-  debug "si_mode=%b;\n" sst.si_mode;
   debug "ok_rsval=%a;\n" print_list_sval sst.ok_rsval;
   debug "{\nris_sreg =\n";
   print_sreg sst.ris_sreg;

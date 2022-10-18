@@ -140,6 +140,13 @@ Proof.
   destruct x; simpl; auto.
 Qed.
 
+Lemma revert_wlp [A : Type] [k : ?? A] [P : A -> Prop]:
+  wlp k P -> forall (a : A), (k ~~> a) -> P a.
+Proof.
+  auto.
+Qed.
+
+
 (* Tactics 
 
 MAIN tactics:  
@@ -181,6 +188,20 @@ Ltac wlp_step hint :=
         || apply_wlp_hint hint
         || (apply wlp_unfold; introcomp)
     end.
+
+(* decompose a sequence of binds into hypotheses that can be introduced with [intros] *)
+Ltac wlp_seq :=
+  match goal with
+  | |- wlp (ret _) _ =>
+      apply wlp_ret
+  | |- wlp (bind _ _) _ =>
+      apply wlp_bind;
+      let x := fresh "x" in
+      let H := fresh "H" in
+      intros x H;
+      try wlp_seq;
+      revert x H
+  end.
 
 (* main general tactic 
 WARNING: for the good behavior of "wlp_xsimplify", "hint" must at least perform a "eauto".

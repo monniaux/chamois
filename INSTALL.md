@@ -49,7 +49,7 @@ apt install bison flex libmpfr-dev libboost-dev
 
 This install Gappa and Flocq:
 ```
-opam pin add coq-flocq 3.4.0 --no-action
+opam pin add coq-flocq 4.1.0 --no-action
 opam install gappa coq-gappa coq-flocq
 ```
 

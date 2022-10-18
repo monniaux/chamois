@@ -83,18 +83,28 @@ let rec reset_visited_ib_rec pc = function
       iinfo.visited <- false
   | Bnop (Some iinfo)
   | Bop (_, _, _, iinfo)
-  | Bload (_, _, _, _, _, iinfo)
-  | Bstore (_, _, _, _, iinfo)
+  | Bload (_, _, _, _, _, _, iinfo)
+  | Bstore (_, _, _, _, _, iinfo)
   | BF (_, iinfo) ->
       iinfo.visited <- false
   | _ -> ()
+
+let get_visited = function
+  | Bcond (_, _, _, _, iinfo)
+  | Bnop (Some iinfo)
+  | Bop (_, _, _, iinfo)
+  | Bload (_, _, _, _, _, _, iinfo)
+  | Bstore (_, _, _, _, _, iinfo)
+  | BF (_, iinfo) ->
+      iinfo.visited
+  | _ -> failwith "get_visited: invalid iblock"
 
 let jump_visit = function
   | Bcond (_, _, _, _, iinfo)
   | Bnop (Some iinfo)
   | Bop (_, _, _, iinfo)
-  | Bload (_, _, _, _, _, iinfo)
-  | Bstore (_, _, _, _, iinfo)
+  | Bload (_, _, _, _, _, _, iinfo)
+  | Bstore (_, _, _, _, _, iinfo)
   | BF (_, iinfo) ->
       if iinfo.visited then true
       else (
@@ -108,8 +118,8 @@ let rec get_inumb skip_goto = function
   | BF (_, iinfo)
   | Bnop (Some iinfo)
   | Bop (_, _, _, iinfo)
-  | Bload (_, _, _, _, _, iinfo)
-  | Bstore (_, _, _, _, iinfo)
+  | Bload (_, _, _, _, _, _, iinfo)
+  | Bstore (_, _, _, _, _, iinfo)
   | Bcond (_, _, _, _, iinfo) ->
       iinfo.inumb
   | Bseq (ib1, _) -> get_inumb skip_goto ib1
@@ -148,8 +158,8 @@ let get_regindent = function Coq_inr _ -> [] | Coq_inl r -> [ r ]
 let rec get_regs_ib = function
   | Bnop _ -> []
   | Bop (_, args, dest, _) -> dest :: args
-  | Bload (_, _, _, args, dest, _) -> dest :: args
-  | Bstore (_, _, args, src, _) -> src :: args
+  | Bload (_, _, _, args, _, dest, _) -> dest :: args
+  | Bstore (_, _, args, _, src, _) -> src :: args
   | Bcond (_, args, ib1, ib2, _) -> get_regs_ib ib1 @ get_regs_ib ib2 @ args
   | Bseq (ib1, ib2) -> get_regs_ib ib1 @ get_regs_ib ib2
   | BF (Breturn (Some r), _) -> [ r ]
@@ -160,11 +170,14 @@ let rec get_regs_ib = function
   | BF (Bjumptable (arg, _), _) -> [ arg ]
   | _ -> []
 
-let rec find_last_reg_btl = function
-  | [] -> ()
-  | (pc, ibf) :: k ->
-      traverse_list reg (get_regs_ib ibf.entry);
-      find_last_reg_btl k
+let find_last_reg_btl elts =
+  reg := 1;
+  let rec find_last_reg_btl_rec = function
+    | [] -> ()
+    | (pc, ibf) :: k ->
+        traverse_list reg (get_regs_ib ibf.entry);
+        find_last_reg_btl_rec k in
+  find_last_reg_btl_rec elts
 
 let plist2IS l = OrdIS.of_list (List.map p2i l)
 

@@ -16,6 +16,7 @@ Require Import Compopts AST Linking.
 Require Import Values Memory Globalenvs Builtins Events.
 Require Import Registers Op RTL.
 Require Import ValueDomain ValueAOp Liveness.
+Require Import Axioms.
 
 (** * The dataflow analysis *)
 
@@ -344,7 +345,7 @@ Qed.
 Lemma aregs_sound:
   forall bc e ae rl, ematch bc e ae -> list_forall2 (vmatch bc) (e##rl) (aregs ae rl).
 Proof.
-  induction rl; simpl; intros. constructor. constructor; auto. apply areg_sound; auto.
+  induction rl; simpl; intros. constructor. constructor; [apply areg_sound|]; auto.
 Qed.
 
 Global Hint Resolve areg_sound aregs_sound: va.
@@ -1929,8 +1930,6 @@ Proof.
   intros; red; intros. exploit Q; eauto. intros [U V].
   unfold Genv.perm_globvar in V; rewrite RO, NVOL in V. inv V.
 Qed.
-
-Require Import Axioms.
 
 Theorem sound_initial:
   forall st, initial_state prog st -> sound_state prog st.

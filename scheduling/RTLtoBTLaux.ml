@@ -74,10 +74,10 @@ let translate_inst code (iinfo : BTL.inst_info) inst is_final
         Bop (op, lr, rd, iinfo)
     | Iload (trap, chk, addr, lr, rd, s) ->
         osucc := Some s;
-        Bload (trap, chk, addr, lr, rd, iinfo)
+        Bload (trap, chk, addr, lr, ValueDomain.coq_Vtop, rd, iinfo)
     | Istore (chk, addr, lr, src, s) ->
         osucc := Some s;
-        Bstore (chk, addr, lr, src, iinfo)
+        Bstore (chk, addr, lr, BTL_Invariants.dummy_store_info, src, iinfo)
     | Icall (sign, fn, lr, rd, s) -> BF (Bcall (sign, fn, lr, rd, s), iinfo)
     | Itailcall (sign, fn, lr) -> BF (Btailcall (sign, fn, lr), iinfo)
     | Ibuiltin (ef, lr, rd, s) -> BF (Bbuiltin (ef, lr, rd, s), iinfo)

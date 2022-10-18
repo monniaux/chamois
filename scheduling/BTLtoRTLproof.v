@@ -22,20 +22,20 @@ Inductive match_stackframes: BTL.stackframe -> RTL.stackframe -> Prop :=
 
 Inductive match_states: BTL.state -> RTL.state -> Prop :=
   | match_states_intro 
-      dupmap st f sp pc rs m st' f' pc'
+      dupmap st f sp pc rs m bc st' f' pc'
       (STACKS: list_forall2 match_stackframes st st')
       (TRANSF: match_function dupmap f f' false)
       (DUPLIC: dupmap!pc = Some pc')
-      : match_states (State st f sp pc rs m) (RTL.State st' f' sp pc' rs m)
+      : match_states (State st f sp pc rs m bc) (RTL.State st' f' sp pc' rs m)
   | match_states_call
-      st st' f f' args m
+      st st' f f' args m bc
       (STACKS: list_forall2 match_stackframes st st')
       (TRANSF: match_fundef f f')
-      : match_states (Callstate st f args m) (RTL.Callstate st' f' args m)
+      : match_states (Callstate st f args m bc) (RTL.Callstate st' f' args m)
   | match_states_return
-      st st' v m
+      st st' v m bc
       (STACKS: list_forall2 match_stackframes st st')
-      : match_states (Returnstate st v m) (RTL.Returnstate st' v m)
+      : match_states (Returnstate st v m bc) (RTL.Returnstate st' v m)
    .
 
 Lemma transf_function_correct f f':
@@ -209,7 +209,7 @@ Local Hint Constructors RTL.step match_states: core.
 Local Hint Resolve css_refl plus_one transf_fundef_correct: core.
 
 Lemma iblock_istep_simulation sp dupmap stack' f' rs0 m0 ib rs1 m1 ofin btlcode
-  (IBIS: iblock_istep ge sp rs0 m0 ib rs1 m1 ofin):
+  (IBIS: iblock_istep ge sp None rs0 m0 ib rs1 m1 ofin):
   forall pc0 opc isfst
   (MIB: match_iblock dupmap btlcode (RTL.fn_code f') false isfst pc0 ib opc),
    match ofin with 
@@ -233,17 +233,17 @@ Proof.
     intros; rewrite symbols_preserved; trivial.
   - (* exec_load *)
     inv MIB. exists pc'; split; auto; constructor.
-    apply plus_one. inversion LOAD; subst.
-    + try (eapply exec_Iload; eauto; eapply has_loaded_normal; eauto;
+    apply plus_one. apply has_loaded_iff_RTL in LOAD; inversion LOAD; subst.
+    + try (eapply exec_Iload; eauto; eapply RTL.has_loaded_normal; eauto;
       rewrite <- EVAL; erewrite <- eval_addressing_preserved; eauto;
       intros; rewrite symbols_preserved; trivial).
     + destruct (eval_addressing) eqn:EVAL in LOAD0.
       * specialize (LOAD0 v).
-        eapply exec_Iload; eauto. eapply has_loaded_default; eauto.
+        eapply exec_Iload; eauto. eapply RTL.has_loaded_default; eauto.
         rewrite eval_addressing_preserved with (ge1:=ge).
         intros a EVAL'; rewrite EVAL in EVAL'; inv EVAL'. apply LOAD0; auto.
         intros; rewrite symbols_preserved; trivial.
-      * eapply exec_Iload; eauto. eapply has_loaded_default; eauto.
+      * eapply exec_Iload; eauto. eapply RTL.has_loaded_default; eauto.
         rewrite eval_addressing_preserved with (ge1:=ge).
         intros a EVAL'; rewrite EVAL in EVAL'; inv EVAL'.
         intros; rewrite symbols_preserved; trivial.
@@ -294,10 +294,10 @@ Proof.
           eapply css_plus_trans; eauto.
 Qed.
 
-Lemma final_simu_except_goto sp dupmap stack stack' f f' rs1 m1 pc1 fin t s btlcode
+Lemma final_simu_except_goto sp dupmap stack stack' f f' rs1 m1 bc pc1 fin t s btlcode
   (STACKS : list_forall2 match_stackframes stack stack')
   (TRANSF : match_function dupmap f f' false)
-  (FS : final_step ge stack f sp rs1 m1 fin t s)
+  (FS : final_step ge stack f sp rs1 m1 bc fin t s)
   (i : instruction)
   (ATpc1 : (RTL.fn_code f') ! pc1 = Some i)
   (MF : match_final_inst dupmap btlcode false fin i)
@@ -340,12 +340,12 @@ Proof.
     econstructor; eauto.
 Qed.
 
-Lemma iblock_step_simulation sp dupmap stack stack' f f' ib rs0 m0 rs1 m1 pc0 fin t s btlcode
+Lemma iblock_step_simulation sp dupmap stack stack' f f' ib rs0 m0 rs1 m1 bc pc0 fin t s btlcode
   (STACKS: list_forall2 match_stackframes stack stack')
   (TRANSF: match_function dupmap f f' false)
-  (IBIS: iblock_istep ge sp rs0 m0 ib rs1 m1 (Some fin))
+  (IBIS: iblock_istep ge sp None rs0 m0 ib rs1 m1 (Some fin))
   (MIB : match_iblock dupmap btlcode (RTL.fn_code f') false true pc0 ib None)
-  (FS : final_step ge stack f sp rs1 m1 fin t s)
+  (FS : final_step ge stack f sp rs1 m1 bc fin t s)
   : exists s', plus RTL.step tge (RTL.State stack' f' sp pc0 rs0 m0) t s' /\ match_states s s'.
 Proof.
   intros; exploit iblock_istep_simulation; eauto.
@@ -367,7 +367,7 @@ Proof.
 Qed.
 
 Theorem plus_simulation s1 t s1':
-  step ge s1 t s1' ->
+  step false ge s1 t s1' ->
   forall s2 (MS: match_states s1 s2),
   exists s2',
      plus RTL.step tge s2 t s2'
@@ -400,7 +400,7 @@ Proof.
 Qed.
 
 Theorem transf_program_correct:
-  forward_simulation (BTL.sem prog) (RTL.semantics tprog).
+  forward_simulation (BTL.sem false prog) (RTL.semantics tprog).
 Proof.
   eapply forward_simulation_plus with match_states.
   - eapply senv_preserved.

@@ -2,7 +2,8 @@ Require Import Coqlib Maps.
 Require Import AST.
 Require Import RTL Registers OptionMonad BTL.
 
-Require Import Errors Linking BTL_SEtheory BTL_SEsimuref BTL_SEimpl_check.
+Require Import Errors Linking BTL_SEtheory BTL_SEsimuref BTL_SEimpl_check BTL_ValueAnalysisAnnotate.
+Require BTL_LoadNumbering.
 
 Require ValueDomain ValueAnalysis.
 
@@ -11,7 +12,9 @@ Module Type BTL_BlockSimulationConfig.
   (** External oracle that can be configured according to the optimization mode *)
   Parameter btl_optim_oracle: ValueDomain.romem -> BTL.function -> BTL.code * function_info * gluemap.
   (** Set of rewriting rules to use in SE *)
-  Parameter btl_rrules: rrules_set.
+  Parameter btl_rrules: unit -> rrules_set.
+  (** Value analysis and strict semantic *)
+  Parameter btl_value_analysis: unit -> bool.
 
 End BTL_BlockSimulationConfig.
 
@@ -19,16 +22,20 @@ Module BTL_BlockSimulation (B: BTL_BlockSimulationConfig).
 
 Export B.
 
+  Definition strict := btl_value_analysis tt.
+
 (* a specification of the verification to do on each function *)
-Record match_function (f1 f2: BTL.function) : Prop := {
-  preserv_fnsig: fn_sig f1 = fn_sig f2;
-  preserv_fnparams: fn_params f1 = fn_params f2;
-  preserv_fnstacksize: fn_stacksize f1 = fn_stacksize f2;
-  preserv_entrypoint: fn_entrypoint f1 = fn_entrypoint f2;
-  trivial_histinv_entrypoint: only_liveness (history (f2.(fn_gm) (fn_entrypoint f1)));
-  trivial_glueinv_entrypoint: only_liveness (glue (f2.(fn_gm) (fn_entrypoint f1)));
-  match_sexec_ok: forall pc ib1, (fn_code f1)!pc = Some ib1 ->
-                    exists ib2, (fn_code f2)!pc = Some ib2 /\ instantiate_context match_sexec_si f2.(fn_gm) (entry ib1) (entry ib2) pc;
+Record match_function (f f': BTL.function) : Prop := {
+  preserv_fnsig: fn_sig f = fn_sig f';
+  preserv_fnparams: fn_params f = fn_params f';
+  preserv_fnstacksize: fn_stacksize f = fn_stacksize f';
+  preserv_entrypoint: fn_entrypoint f = fn_entrypoint f';
+  trivial_histinv_entrypoint: only_liveness (history (f'.(fn_gm) (fn_entrypoint f)));
+  trivial_glueinv_entrypoint: only_liveness (glue (f'.(fn_gm) (fn_entrypoint f)));
+  match_sexec_ok: forall pc ib, (fn_code f)!pc = Some ib ->
+                  exists ib', (fn_code f')!pc = Some ib' /\
+                  forall ctx, ctx_strict_reflect (snd (smbc ctx)) strict ->
+                              match_sexec_si ctx f'.(fn_gm) (entry ib) (entry ib') pc;
 }.
 
 Inductive match_fundef: fundef -> fundef -> Prop :=
@@ -39,27 +46,29 @@ Local Open Scope option_monad_scope.
 
 Inductive match_stackframes (ge: genv): stackframe -> stackframe -> Prop :=
   | match_stackframe_intro 
-      sp res f pc rs1 rs2 f'
+      sp res f pc rs rs' f'
       (TRANSF: match_function f f')
-      (MATCHI: forall v m, match_invs (Bcctx ge sp (rs1#res <- v) m) (f'.(fn_gm) pc) (rs2#res <- v))
-      : match_stackframes ge (BTL.Stackframe res f sp pc rs1) (BTL.Stackframe res f' sp pc rs2).
+      (MATCHI: forall v mbc,
+          match_invs (Bcctx ge sp (rs#res <- v) mbc) (f'.(fn_gm) pc) (rs'#res <- v))
+          (* The invariants in the stackframe must hold independently  of the memory. *)
+      : match_stackframes ge (BTL.Stackframe res f sp pc rs) (BTL.Stackframe res f' sp pc rs').
 
 Inductive match_states (ge: genv): state -> state -> Prop :=
   | match_states_intro 
-      st f pc sp rs1 rs2 m st' f'
+      stk f pc sp rs rs' m bc stk' f'
       (TRANSF: match_function f f')
-      (MATCHI: match_invs (Bcctx ge sp rs1 m) (f'.(fn_gm) pc) rs2)
-      (STACKS: list_forall2 (match_stackframes ge) st st')
-      : match_states ge (State st f sp pc rs1 m) (State st' f' sp pc rs2 m)
+      (MATCHI: match_invs (Bcctx ge sp rs (m, ASSERT strict IN Some bc)) (f'.(fn_gm) pc) rs')
+      (STACKS: list_forall2 (match_stackframes ge) stk stk')
+      : match_states ge (State stk f sp pc rs m bc) (State stk' f' sp pc rs' m bc)
   | match_states_call
-      st st' f f' args m
-      (STACKS: list_forall2 (match_stackframes ge) st st')
+      stk stk' f f' args m bc
+      (STACKS: list_forall2 (match_stackframes ge) stk stk')
       (TRANSF: match_fundef f f')
-      : match_states ge (Callstate st f args m) (Callstate st' f' args m)
+      : match_states ge (Callstate stk f args m bc) (Callstate stk' f' args m bc)
   | match_states_return
-      st st' v m
-      (STACKS: list_forall2 (match_stackframes ge) st st')
-      : match_states ge (Returnstate st v m) (Returnstate st' v m)
+      stk stk' v m bc
+      (STACKS: list_forall2 (match_stackframes ge) stk stk')
+      : match_states ge (Returnstate stk v m bc) (Returnstate stk' v m bc)
    .
 Local Hint Resolve match_invs_eqlive: core.
 
@@ -108,7 +117,7 @@ Fixpoint check_symbolic_simu_rec (f1 f2: BTL.function) (lpc: list node): res uni
   | pc :: lpc' =>
       match (fn_code f1)!pc, (fn_code f2)!pc with
       | Some ibf1, Some ibf2 =>
-          do _ <- simu_check btl_rrules f1 f2 ibf1 ibf2 (fn_gm f2) pc;
+          do _ <- simu_check (btl_rrules tt) (btl_value_analysis tt) f1 f2 ibf1 ibf2 (fn_gm f2) pc;
           check_symbolic_simu_rec f1 f2 lpc'
       | _, _ => Error (msg "check_symbolic_simu_rec: code tree mismatch")
       end
@@ -143,7 +152,8 @@ Lemma check_symbolic_simu_rec_correct lpc: forall f1 f2 x,
   check_symbolic_simu_rec f1 f2 lpc = OK x ->
   forall pc ib1, (fn_code f1)!pc = Some ib1 /\ In pc lpc ->
     exists ib2, (fn_code f2)!pc = Some ib2
-    /\ instantiate_context match_sexec_si (fn_gm f2) (entry ib1) (entry ib2) pc.
+    /\ forall ctx, ctx_strict_reflect (snd (smbc ctx)) strict ->
+          match_sexec_si ctx (fn_gm f2) (entry ib1) (entry ib2) pc.
 Proof.
   induction lpc; simpl; intros f1 f2 x X pc ib1 (PC & HIN); try contradiction.
   destruct HIN; subst.
@@ -157,7 +167,8 @@ Lemma check_symbolic_simu_correct x f1 f2:
   check_symbolic_simu f1 f2 = OK x ->
   forall pc ib1, (fn_code f1)!pc = Some ib1 ->
     exists ib2, (fn_code f2)!pc = Some ib2
-    /\ instantiate_context match_sexec_si (fn_gm f2) (entry ib1) (entry ib2) pc.
+    /\ forall ctx, ctx_strict_reflect (snd (smbc ctx)) strict ->
+          match_sexec_si ctx (fn_gm f2) (entry ib1) (entry ib2) pc.
 Proof.
   unfold check_symbolic_simu; intros X pc ib1 PC.
   eapply check_symbolic_simu_rec_correct; intuition eauto.
@@ -172,3 +183,27 @@ Definition transf_program (p: program) : res program :=
   transform_partial_program (transf_fundef ro) p.
 
 End BTL_BlockSimulation.
+
+Module BTL_BlockSimulationComp (B: BTL_BlockSimulationConfig).
+  Export B.
+  Module Simu := BTL_BlockSimulation B.
+
+  Module VAannotConfig <: BTL_VAannotConfig.
+    Definition conservative_bot : bool := true.
+  End VAannotConfig.
+  Module VAannot := BTL_VAannot VAannotConfig.
+
+  Definition number_load u : bool :=
+    match btl_rrules u with
+    | RRschedule _ => true
+    | _ => false
+    end.
+
+  Definition transf_program (p : program) : res program :=
+    let p := if number_load tt then BTL_LoadNumbering.transf_program p
+             else p in
+    let p := if btl_value_analysis tt then VAannot.transf_program p
+             else p in
+    Simu.transf_program p.
+
+End BTL_BlockSimulationComp.

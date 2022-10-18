@@ -43,12 +43,15 @@
 /x86/ConstpropOp.v
 /x86/SelectOp.v
 /x86/SelectLong.v
+/x86/BTL_SEsimplify.v
 /powerpc/ConstpropOp.v
 /powerpc/SelectOp.v
 /powerpc/SelectLong.v
+/powerpc/BTL_SEsimplify.v
 /arm/ConstpropOp.v
 /arm/SelectOp.v
 /arm/SelectLong.v
+/arm/BTL_SEsimplify.v
 /riscV/ConstpropOp.v
 /riscV/SelectOp.v
 /riscV/SelectLong.v
@@ -56,9 +59,11 @@
 /kvx/ConstpropOp.v
 /kvx/SelectOp.v
 /kvx/SelectLong.v
+/kvx/BTL_SEsimplify.v
 /aarch64/ConstpropOp.v
 /aarch64/SelectOp.v
 /aarch64/SelectLong.v
+/aarch64/BTL_SEsimplify.v
 /backend/SelectDiv.v
 /backend/SplitLong.v
 /cparser/Parser.v

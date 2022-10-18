@@ -52,9 +52,6 @@ endif
 
 # Notes on silenced Coq warnings:
 #
-# undeclared-scope:
-#    warning introduced in 8.12
-#    suggested change (use `Declare Scope`) supported since 8.12
 # unused-pattern-matching-variable:
 #    warning introduced in 8.13
 #    the code rewrite that avoids the warning is not desirable
@@ -66,7 +63,6 @@ endif
 #    triggered by Menhir-generated files, to be solved upstream in Menhir
 
 COQCOPTS ?= \
-  -w -undeclared-scope \
   -w -unused-pattern-matching-variable \
   -w -deprecated-ident-entry
 
@@ -167,7 +163,8 @@ BTL= \
   BTLpasses.v BTL_BlockSimulation.v BTL_BlockSimulationproof.v\
 	BTL_Invariants.v BTL_SEtheory.v BTL_SEsimuref.v BTL_SEsimurefproof.v\
 	BTL_SEimpl_prelude.v BTL_SEimpl_SI.v BTL_SEimpl_SE.v BTL_SEimpl_check.v \
-	BTL_ValueAnalysis.v BTL_ZIntervalAnalysis.v
+	BTL_ValueAnalysis.v BTL_ZIntervalAnalysis.v BTL_ValueAnalysisAnnotate.v BTL_LoadNumbering.v\
+	BTL_SEsimplifyMem.v
 
 # C front-end modules (in cfrontend/)
 
@@ -426,7 +423,7 @@ distclean:
 	rm -f Makefile.config
 
 check-admitted: $(FILES)
-	@if grep -w 'admit\|Admitted\|ADMITTED' $^ ; then exit 1; else echo "Nothing admitted."; fi
+	@if grep -w 'admit\|Admitted\|ADMITTED' **/*.v ; then exit 1; else echo "Nothing admitted."; fi
 
 check-proof: $(FILES)
 	$(COQCHK) -o compcert.driver.Complements

@@ -49,12 +49,12 @@ let apply_schedule bseq olast positions =
      (fun n ib ->
        let n' = fseq.(n) in
        match ib with
-       | Bload (t, a, b, c, d, e) ->
+       | Bload (t, a, b, c, aa, d, e) ->
            let set_old = Hashtbl.find cbs_above_old n' in
            let set_new = Hashtbl.find cbs_above_new n' in
            if SI.subset set_old set_new then
              if get_some @@ e.opt_info then
-               bseq_new.(n') <- Bload (AST.TRAP, a, b, c, d, e)
+               bseq_new.(n') <- Bload (AST.TRAP, a, b, c, aa, d, e)
              else assert !config.has_non_trapping_loads
        | _ -> ())
      bseq);
@@ -93,13 +93,13 @@ let reference_counting (seqa : (iblock * Regset.t) array) (out_regs : Regset.t)
   Array.iteri
     (fun i (ins, _) ->
       match ins with
-      | Bop (_, args, dest, _) | Bload (_, _, _, args, dest, _) ->
+      | Bop (_, args, dest, _) | Bload (_, _, _, args, _, dest, _) ->
           List.iter add_reg args;
           retr.(i) <- (dest, false) :: map_true args
       | Bcond (_, args, ibso, _, _) ->
           List.iter add_reg args;
           retr.(i) <- map_true args
-      | Bstore (_, _, args, src, _) ->
+      | Bstore (_, _, args, _, src, _) ->
           List.iter add_reg args;
           add_reg src;
           retr.(i) <- (src, true) :: map_true args
@@ -187,12 +187,12 @@ let get_live_regs_entry seqa ibf btl =
         let regset = Regset.union liveins regset_i in
         match ins with
         | Bnop _ -> regset
-        | Bop (_, args, dest, _) | Bload (_, _, _, args, dest, _) ->
+        | Bop (_, args, dest, _) | Bload (_, _, _, args, _, dest, _) ->
             List.fold_left
               (fun set reg -> Regset.add reg set)
               (Regset.remove dest regset)
               args
-        | Bstore (_, _, args, src, _) ->
+        | Bstore (_, _, args, _, src, _) ->
             List.fold_left
               (fun set reg -> Regset.add reg set)
               (Regset.add src regset) args

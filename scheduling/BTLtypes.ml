@@ -41,5 +41,12 @@ type function_info = {
  *)
 
 module OrdIS = Set.Make (Int)
+let ($?) i is = OrdIS.mem i is
+let ($+) i is = OrdIS.add i is
+let ($|$) is1 is2 = OrdIS.union is1 is2
+let ($&$) is1 is2 = OrdIS.inter is1 is2
+let (~$) i = OrdIS.singleton i
+let (!$-) is = OrdIS.min_elt is
+let (!$+) is = OrdIS.max_elt is
 
 type inv_t = Gluing | History

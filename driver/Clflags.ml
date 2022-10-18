@@ -53,9 +53,10 @@ let option_mtune = ref ""
 
 let option_fprepass = ref true
 let option_fprepass_sched = ref "regpres"
-let option_fprepass_alias_rel = ref false
-let option_fprepass_alias_abs = ref false
+let option_fprepass_alias_rel = ref true
+let option_fprepass_alias_abs = ref true
 let option_fprepass_alias_trivial = ref false
+let option_fprepass_print_makespan = ref false
 
 let option_fpostpass = ref true
 let option_fpostpass_sched = ref "list"
@@ -66,6 +67,7 @@ let option_flct_trap = ref false
 let option_flct_sr = ref false
 let option_flct_tlimit = ref 0
 let option_flct_nlimit = ref 500
+let option_flct_tun = ref false
                 
 let option_fifconversion = ref true
 let option_Obranchless = ref false

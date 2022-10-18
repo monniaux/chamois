@@ -180,8 +180,11 @@ let transl_ndfun filename lineno s =
     let bv = boundvarspat patlist in
     if not (Str.string_match re_default_pat patlist 0) then begin
       incr numcase;
-      bprintf a "  | %s_case%d: forall %s, %s_cases %s\n"
-          name !numcase bv name (parenpats patlist);
+      bprintf a "  | %s_case%d: " name !numcase;
+      if String.length bv > 0 then
+        bprintf a "forall %s, " bv;
+      bprintf a "%s_cases %s\n"
+          name (parenpats patlist);
       if guard = "" then
         bprintf b "  | %s => %s_case%d %s\n" patlist name !numcase bv
       else

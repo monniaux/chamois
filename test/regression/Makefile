@@ -20,6 +20,8 @@ TESTS?=int32 int64 floats floats-basics floats-lit \
   decl1 bitfields9 ptrs3 \
   parsing krfun ifconv generic many_parameters union_passing
 
+# stringlit charlit # temporarily removed
+
 # Can run, but only in compiled mode, and have reference output in Results
 
 TESTS_COMP?=attribs1 bitfields1 bitfields2 bitfields3 bitfields4 \

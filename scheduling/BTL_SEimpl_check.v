@@ -119,8 +119,8 @@ Local Hint Resolve regset_elements_in: core.
 
 Lemma hrs_simu_check_light_correct hrs1 hrs2:
   WHEN hrs_simu_check true hrs1 hrs2 ~> _ THEN
-  incl (ok_rsval hrs2) (ok_rsval hrs1) ->
-  ris_simu hrs1 hrs2.
+  forall ctx, (ris_ok ctx hrs1 -> ris_ok ctx hrs2) ->
+  ris_simu ctx hrs1 hrs2.
 Proof.
   wlp_simplify; constructor; auto.
   intros r ALIVE; unfold ris_sreg_get in *.
@@ -131,13 +131,15 @@ Qed.
 
 Lemma hrs_simu_check_hard_correct hrs1 hrs2:
   WHEN hrs_simu_check false hrs1 hrs2 ~> _ THEN
-  ris_simu hrs1 hrs2.
+  forall ctx,
+  ris_simu ctx hrs1 hrs2.
 Proof.
   wlp_simplify; constructor; auto.
-  intros r ALIVE; unfold ris_sreg_get in *.
-  repeat autodestruct;
-  specialize H3 with r; destruct H3;
-  try congruence.
+  - intros [?]; constructor; eauto. congruence. eapply incl_Forall; eauto.
+  - intros r ALIVE; unfold ris_sreg_get in *.
+    repeat autodestruct;
+    specialize H3 with r; destruct H3;
+    try congruence.
 Qed.
 Local Hint Resolve hrs_simu_check_light_correct hrs_simu_check_hard_correct: wlp.
 Global Opaque hrs_simu_check.
@@ -249,10 +251,10 @@ Global Opaque sfval_simu_check.
 
 Fixpoint rst_simu_check (light_check: bool) (rst1 rst2: rstate) {struct rst1} :=
   match rst1, rst2 with
-  | Rfinal hrs1 sfv1, Rfinal hrs2 sfv2 =>
+  | Sfinal hrs1 sfv1, Sfinal hrs2 sfv2 =>
       hrs_simu_check light_check hrs1 hrs2;;
       sfval_simu_check sfv1 sfv2
-  | Rcond cond1 lsv1 rsL1 rsR1, Rcond cond2 lsv2 rsL2 rsR2 =>
+  | Scond cond1 lsv1 rsL1 rsR1, Scond cond2 lsv2 rsL2 rsR2 =>
       struct_check cond1 cond2 "rst_simu_check: conditions do not match";;
       phys_check lsv1 lsv2 "rst_simu_check: args do not match";;
       rst_simu_check light_check rsL1 rsL2;;
@@ -265,8 +267,16 @@ Lemma rst_simu_check_correct rst1: forall ctx light_check rst2,
   (if light_check then rst_ok_in ctx rst2 rst1 else True) ->
   rst_simu ctx light_check rst1 rst2.
 Proof.
-  induction rst1; destruct rst2, light_check; wlp_simplify;
-  inv H1; constructor; eauto.
+  induction rst1; destruct rst2, light_check; wlp_simplify; constructor; eauto.
+  - apply H.
+    intros OK. ecase H1 as (? & ? & ?).
+    * reflexivity.
+    * exact OK.
+    * injection H2 as ?; subst; assumption.
+  - intros CD. apply H; revert H1; unfold rst_ok_in; simpl.
+    rewrite CD. tauto.
+  - intros CD. apply H0; revert H1; unfold rst_ok_in; simpl.
+    rewrite CD. tauto.
 Qed.
 Global Opaque rst_simu_check.
 
@@ -288,18 +298,20 @@ Qed.
 Global Opaque HashConsing.
 Global Hint Resolve HashConsing_Instance_correct: wlp.
 
-Definition simu_check_single (RRULES: rrules_set) (f1 f2: function)
+Definition simu_check_single (RRULES: rrules_set) (strict : bool) (f1 f2: function)
   (ibf1 ibf2: iblock_info) (gm: gluemap) pc: ?? unit :=
   (** creating the hash-consing tables *)
   DO HCs <~ HashConsing;;
   let HCF := {| hC_sval := (fst (fst HCs)).(hC);
                 hC_list_sval := (snd (fst HCs)).(hC);
                 hC_smem := (snd HCs).(hC) |} in
-  let hrexec := @hrexec HCF RRULES in
-  let tr_hrs_single := @tr_hrs_single HCF RRULES in
-  let tr_hstate := @tr_hstate HCF RRULES in
+  let se_mode := {| se_abs_strict := strict;
+                    se_ok_check := false |} in
+  let hrexec := @hrexec HCF RRULES se_mode in
+  let tr_hrs_single := @tr_hrs_single HCF RRULES se_mode in
+  let tr_hstate := @tr_hstate HCF RRULES se_mode in
   (** performing the hash-consed executions *)
-  DO hst_H <~ tr_hrs_single ris_empty (history (gm pc));;
+  DO hst_H  <~ tr_hrs_single ris_empty (history (gm pc));;
   DO hst_HI <~ tr_hrs_single hst_H (glue (gm pc));;
   let src1 := ris_sreg_set hst_HI hst_H.(ris_sreg) in
   let src2 := ris_input_false hst_HI in
@@ -317,73 +329,75 @@ Definition simu_check_single (RRULES: rrules_set) (f1 f2: function)
   DO _ <~ rst_simu_check true hst1_EH hst1_E;;
   rst_simu_check false hst1_EI hst2_IE.
 
-Lemma simu_check_single_correct (RRULES: rrules_set) (f1 f2: function) (ibf1 ibf2: iblock_info)
+Lemma simu_check_single_correct (RRULES: rrules_set) (strict : bool) (f1 f2: function) (ibf1 ibf2: iblock_info)
   (gm: gluemap) pc:
-  WHEN simu_check_single RRULES f1 f2 ibf1 ibf2 gm pc ~> _ THEN
-  instantiate_context match_sexec_si_ref gm ibf1.(entry) ibf2.(entry) pc. 
+  WHEN simu_check_single RRULES strict f1 f2 ibf1 ibf2 gm pc ~> _ THEN
+  instantiate_context strict match_sexec_si_ref gm ibf1.(entry) ibf2.(entry) pc. 
 Proof.
-  unfold instantiate_context, match_sexec_si_ref, match_sexec_live_ref, 
-  symb_exec_ok; wlp_simplify.
-  set (HCF := {| hC_sval := hC (fst (fst exta));
-               hC_list_sval := hC (snd (fst exta));
-               hC_smem := hC (snd exta) |}).
-  rename H1 into SOUT1E; rename H2 into SOK1E.
-  set (ssE := (sexec (entry ibf1) (sis_source (gm pc)))).
-  exploit (@sis_history_refines _ _ RRULES); eauto; wlp_simplify.
-  intros (REF_H & RINIT_H & MEM_EQ_H & SIM_H).
-  exploit (@sis_invariants_refines _ _ RRULES); eauto. clear Hexta0.
-  intros (REF_INVS & MEM_EQ_INVS & RINIT_INVS & INCL_INVS & GLUE_ALIVE).
-  assert (MEM_EQ_H_INV: ris_smem exta1 = ris_smem exta0) by (rewrite MEM_EQ_H, MEM_EQ_INVS; auto).
-  exploit sis_source_refines; eauto; wlp_simplify.
-  intros REF_SRC. assert (RST1E: rst_refines true (bcctx1 ctx) exta2 ssE) by
-  (eapply hrexec_correct1; eauto; wlp_simplify).
-  eapply tr_hstate_correct with (ctx2:=bcctx1 ctx) in Hexta4; eauto; wlp_simplify.
-  2: unfold ctx_switch_prop; left; reflexivity.
-  eapply tr_hstate_correct with (ctx2:=bcctx2 ctx) in Hexta5; eauto; wlp_simplify.
-  2: unfold ctx_switch_prop; right; eauto.
-  destruct Hexta4 as (ss1EH & THC_EH); inversion THC_EH;
-  destruct SYMB as (sis1EH & SOUT1EH & SOK1EH).
-  destruct Hexta5 as (ss1EG & THC_EG); inversion THC_EG;
-  destruct SYMB as (sis1EG & SOUT1EG & SOK1EG).
+  unfold simu_check_single; wlp_seq.
+  intros HCs H_HCs
+         hst_H H_hst_H    hst_HI H_hst_HI
+         hst1_E H_hst1_E  hst2_IE H_hst2_IE  hst1_EH H_hst1_EH  hst1_EI H_hst1_EI
+         () ChkE () ChkI.
+  apply HashConsing_Instance_correct in H_HCs.
+  unfold instantiate_context, match_sexec_si_ref, match_sexec_live_ref, symb_exec_ok.
+  set (ssE := sexec (entry ibf1) (sis_source (gm pc))).
+  set (se_mode := {| se_abs_strict := _ |}) in *.
+  intros ctx CTXS sis1E sfv1E (SOUT1E & SOK1).
+  assert (ctx_se_mode se_mode (bcctx1 ctx)) by exact CTXS.
+  assert (ctx_se_mode se_mode (bcctx2 ctx)) by exact CTXS.
+
+  eapply (sis_history_refines _ (bcctx1 ctx)) in H_hst_H  as (REF_H & RINIT_H); eauto.
+  eapply (sis_target_refines _ (bcctx1 ctx)) in H_hst_HI as (REF_T & RINIT_T & OK_T); eauto.
+  exploit (sis_source_refines (bcctx1 ctx)); eauto. intros REF_SRC.
+
+  assert (RST1E: rst_refines (bcctx1 ctx) hst1_E ssE)
+    by (eapply (hrexec_correct1 _ (bcctx1 ctx)); eauto; wlp_simplify).
+  eapply tr_hstate_correct with (ctx2:=bcctx1 ctx) in H_hst1_EH as [ss1EH THC_EH];
+    eauto. 2:apply ctx_switch_prop_refl.
+  eapply tr_hstate_correct with (ctx2:=bcctx2 ctx) in H_hst1_EI as [ss1EG THC_EG];
+    eauto. 2:eexists; eauto.
+  inversion THC_EH; destruct SYMB as (sis1EH & SOUT1EH & SOK1EH).
+  inversion THC_EG. destruct SYMB as (sis1EG & SOUT1EG & SOK1EG).
+  eapply rst_simu_check_correct in ChkE, ChkI; eauto; specialize (ChkE OKIN).
+
   exists ss1EH; do 2 (split; auto).
   exists ss1EG; do 2 (split; auto).
   exists sis1EH; exists sfv1E. split; auto.
-  split; [ eapply rst_simu_check_correct in Hexta6; eauto;
-           eapply rst_simu_light_correct; unfold symb_exec_ok; intuition eauto |].
-  exists sis1EG; exists sfv1E; split; auto.
-  eapply rst_simu_check_correct in Hexta7; eauto.
-  eapply rst_simu_hard_correct; unfold symb_exec_ok; simplify_ctx; intuition eauto.
-  eapply hrexec_correct2; eauto; wlp_simplify.
-  eapply (sis_target_refines (bcctx2 ctx) (gm pc) exta0 exta1); eauto.
-  1,2: apply ris_refines_preserved; auto.
+  split.
+  - eapply rst_simu_light_correct; unfold symb_exec_ok; intuition eauto.
+  - exists sis1EG; exists sfv1E; split; auto.
+    eapply rst_simu_hard_correct; unfold symb_exec_ok; simplify_ctx; intuition eauto.
+    eapply hrexec_correct2; eauto.
+    apply ris_refines_preserved; apply REF_T.
 Qed.
 Global Opaque simu_check_single.
 Local Hint Resolve simu_check_single_correct: wlp.
 
-Program Definition aux_simu_check (RRULES: rrules_set) (f1 f2: function) (ibf1 ibf2: iblock_info)
+Program Definition aux_simu_check (RRULES: rrules_set) (strict : bool) (f1 f2: function) (ibf1 ibf2: iblock_info)
   (gm: gluemap) (pc: node): ?? bool :=
    DO r <~ 
      (TRY 
        XDEBUG pc (fun pc => DO name_pc <~ string_of_Z (Zpos pc);; RET ("simu_check_single?:BTL block n°" +; name_pc)%string);;
-       simu_check_single RRULES f1 f2 ibf1 ibf2 gm pc;; 
+       simu_check_single RRULES strict f1 f2 ibf1 ibf2 gm pc;; 
        DEBUG("simu_check_single=>OK");;
        RET true
       CATCH_FAIL s, _ =>
        println ("simu_check_failure:" +; s);;
        RET false
        ENSURE (fun b => b=true ->
-         instantiate_context match_sexec_si gm ibf1.(entry) ibf2.(entry) pc));;
+         instantiate_context strict match_sexec_si gm ibf1.(entry) ibf2.(entry) pc));;
    RET (`r).
 Next Obligation.
   split; wlp_simplify.
-  - unfold instantiate_context in *; intros ctx. apply match_sexec_si_ref_imp; eauto.
+  - unfold instantiate_context in *; intros ctx ?. apply match_sexec_si_ref_imp; eauto.
   - discriminate.
 Qed.
 
-Lemma aux_simu_check_correct (RRULES: rrules_set) (f1 f2: function) (ibf1 ibf2: iblock_info)
+Lemma aux_simu_check_correct (RRULES: rrules_set) (strict : bool) (f1 f2: function) (ibf1 ibf2: iblock_info)
   (gm: gluemap) (pc: node):
-  WHEN aux_simu_check RRULES f1 f2 ibf1 ibf2 gm pc ~> b THEN
-  b=true -> instantiate_context match_sexec_si gm ibf1.(entry) ibf2.(entry) pc.
+  WHEN aux_simu_check RRULES strict f1 f2 ibf1 ibf2 gm pc ~> b THEN
+  b=true -> instantiate_context strict match_sexec_si gm ibf1.(entry) ibf2.(entry) pc.
 Proof.
   unfold aux_simu_check; wlp_simplify.
   destruct exta; simpl; auto.
@@ -407,19 +421,20 @@ Axiom simu_check_correct : forall RRULES f1 f2 ibf1 ibf2 gm pc,
   instantiate_context match_sexec_si gm ibf1.(entry) ibf2.(entry) pc.
 *)
 
-Definition simu_check (RRULES: rrules_set) (f1 f2: function) (ibf1 ibf2: iblock_info)
+Definition simu_check (RRULES: rrules_set) (strict : bool) (f1 f2: function) (ibf1 ibf2: iblock_info)
   (gm: gluemap) (pc: node): res unit :=
-  match unsafe_coerce (aux_simu_check RRULES f1 f2 ibf1 ibf2 gm pc) with
+  match unsafe_coerce (aux_simu_check RRULES strict f1 f2 ibf1 ibf2 gm pc) with
   | Some true => OK tt
   | _ => Error (msg "simu_check has failed")
   end.
 
-Lemma simu_check_correct RRULES f1 f2 ibf1 ibf2 gm pc:
-  simu_check RRULES f1 f2 ibf1 ibf2 gm pc = OK tt ->
-  instantiate_context match_sexec_si gm ibf1.(entry) ibf2.(entry) pc.
+Lemma simu_check_correct RRULES strict f1 f2 ibf1 ibf2 gm pc:
+  simu_check RRULES strict f1 f2 ibf1 ibf2 gm pc = OK tt ->
+  instantiate_context strict match_sexec_si gm ibf1.(entry) ibf2.(entry) pc.
 Proof.
   unfold simu_check.
-  destruct (unsafe_coerce (aux_simu_check RRULES f1 f2 ibf1 ibf2 gm pc)) as [[|]|] eqn:Hres; simpl; try discriminate.
+  destruct (unsafe_coerce (aux_simu_check RRULES strict f1 f2 ibf1 ibf2 gm pc)) as [[|]|] eqn:Hres;
+    simpl; try discriminate.
   intros; eapply aux_simu_check_correct; eauto.
   eapply unsafe_coerce_not_really_correct; eauto.
 Qed.

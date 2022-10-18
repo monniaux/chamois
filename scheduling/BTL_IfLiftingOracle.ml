@@ -35,9 +35,9 @@ let write_stats () =
   fprint_stats oc ();
   close_out oc
 
-let schedule_get_positions seqa btl ibf live_regs_entry typing va_start ifliftopt =
+let schedule_get_positions seqa btl ibf live_regs_entry typing va ifliftopt =
   let refcount = reference_counting seqa ibf.binfo.s_output_regs typing in
-  schedule_sequence seqa btl live_regs_entry typing va_start refcount ifliftopt
+  schedule_sequence seqa btl live_regs_entry typing va refcount ifliftopt
 
 let compute_compense_makespan bseq =
   let opweights = OpWeights.get_opweights () in
@@ -45,12 +45,12 @@ let compute_compense_makespan bseq =
       n + (match inst with
       | Bop (op, args, _, _) ->
           opweights.latency_of_op op (List.length args)
-      | Bload (trap, chunk, addr, args, _, _) ->
+      | Bload (trap, chunk, addr, args, _, _, _) ->
           opweights.latency_of_load trap chunk addr (List.length args)
-      | Bstore (_, _, _, _, _) -> 0
+      | Bstore (_, _, _, _, _, _) -> 0
       | _ -> 0)) 0 bseq
 
-let if_lift n ibf btl typing va_start ren_map =
+let if_lift n ibf btl typing va ren_map =
   if not !Clflags.option_if_lift || not !Clflags.option_fprepass then btl else
   (* scheduling for two policies:
    * - one reference schedule (Compare), the schedule is constrained with register
@@ -63,6 +63,8 @@ let if_lift n ibf btl typing va_start ren_map =
   | "passlive" -> Ignore_Liveness
   | s -> failwith ("unknown if-lifting policy: " ^ s) in
 
+  reset_visited_ib_rec n ibf.entry;
+
   let retreive_compense ibf =
     let rec retrieve_goto ib =
       match ib with
@@ -72,6 +74,10 @@ let if_lift n ibf btl typing va_start ren_map =
     let rec traverse ib =
       match ib with
       | Bseq (ib1, ib2) ->
+        (match ib1 with Bcond (_, _, _, _, iinfo) ->
+          (match ib2 with BF _ -> iinfo.visited <- true
+                          | _ -> ())
+        | _ -> ());
         let ib1' = traverse ib1 in
         let ib2' = traverse ib2 in
         Bseq (ib1', ib2')
@@ -97,8 +103,8 @@ let if_lift n ibf btl typing va_start ren_map =
   let seqa_nc = Array.map (fun inst -> (inst, get_liveins inst)) bseq_nc in
   let live_regs_entry_nc = get_live_regs_entry seqa_nc ibf_nc btl in
 
-  let sched_iflifted = schedule_get_positions seqa_nc btl ibf_nc live_regs_entry_nc typing va_start move_pol in
-  let sched_ref = schedule_get_positions seqa btl ibf live_regs_entry typing va_start Default in
+  let sched_iflifted = schedule_get_positions seqa_nc btl ibf_nc live_regs_entry_nc typing va move_pol in
+  let sched_ref = schedule_get_positions seqa btl ibf live_regs_entry typing va Default in
 
   let btl' = match sched_ref, sched_iflifted with
   | Some (pr, sr), Some (pi, si) ->
@@ -172,15 +178,15 @@ let if_lift n ibf btl typing va_start ren_map =
       let get_dest inst =
         match inst with
         | Bop (_, _, dest, _)
-        | Bload (_, _, _, _, dest, _) -> Some dest
-        | Bnop _ | Bstore (_, _, _, _, _) -> None
+        | Bload (_, _, _, _, _, dest, _) -> Some dest
+        | Bnop _ | Bstore (_, _, _, _, _, _) -> None
         | _ -> failwith "if_lift: cannot get dest reg" in
       let get_args inst =
         match inst with 
         | Bop (_, args, _, _)
-        | Bload (_, _, _, args, _, _) ->
+        | Bload (_, _, _, args, _, _, _) ->
             args
-        | Bstore (_, _, args, src, _) ->
+        | Bstore (_, _, args, _, src, _) ->
             (src :: args)
         | _ -> [] in
       let new_inst inst =
@@ -191,10 +197,10 @@ let if_lift n ibf btl typing va_start ren_map =
             Bnop (Some (mk_iinfo undef_node None))
         | Bop (op, args, dest, _) ->
             Bop (op, args, dest, mk_iinfo undef_node None)
-        | Bload (trap, chunk, addr, args, dest, iinfo) ->
-            Bload (trap, chunk, addr, args, dest, mk_iinfo undef_node iinfo.opt_info)
-        | Bstore (chunk, addr, args, src, _) ->
-            Bstore (chunk, addr, args, src, mk_iinfo undef_node None)
+        | Bload (trap, chunk, addr, args, aaddr, dest, iinfo) ->
+            Bload (trap, chunk, addr, args, aaddr, dest, mk_iinfo undef_node iinfo.opt_info)
+        | Bstore (chunk, addr, args, aaddr, src, _) ->
+            Bstore (chunk, addr, args, aaddr, src, mk_iinfo undef_node None)
         | _ -> failwith "if_lift: illegal move instruction type" in
 
       (* build compense blocks *)
@@ -238,7 +244,7 @@ let if_lift n ibf btl typing va_start ren_map =
               reference_counting seqa ibf.binfo.s_output_regs typing
             in
             match
-              schedule_sequence seqa btl live_regs_entry typing va_start refcount Default
+              schedule_sequence seqa btl live_regs_entry typing va refcount Default
             with
             | Some (positions, _) ->
                 apply_schedule bseq olast positions

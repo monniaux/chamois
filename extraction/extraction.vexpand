@@ -184,6 +184,8 @@ Extract Constant Compopts.btl_bb =>
   "fun _ -> Clflags.get_btl_bb()".
 Extract Constant Compopts.btl_sb =>
   "fun _ -> Clflags.get_btl_sb()".
+Extract Constant Compopts.lct_tun =>
+  "fun _ -> !Clflags.option_flct_tun".
 
 Extract Constant Compopts.inline_fp_div32 =>
   "fun () -> !Clflags.option_div_i32 = ""inline-fp""".
@@ -268,10 +270,9 @@ Separate Extraction
    Parser.translation_unit_file
    Compopts.optim_postpass
    Archi.has_notrap_loads
-   BTL_Invariants.list_sval
+   BTL_Invariants.dummy_store_info BTL_Invariants.list_sval
    BTL_ValueAnalysis.analyze
    BTL_ZIntervalAnalysis.analyze
    ZIntervalDomain.AE.elements
    ValueDomain.vdisjoint
    BTL_SEsimuref.ristate
-      

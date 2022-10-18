@@ -113,6 +113,7 @@ Definition preg_of_iregsp (r: iregsp) : preg :=
   
 (** Conventional name for return address ([RA]) *)
 
+Declare Scope asm.
 Notation "'RA'" := X30 (only parsing) : asm.
 
 (** The instruction set.  Most instructions correspond exactly to
