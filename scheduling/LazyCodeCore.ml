@@ -225,9 +225,7 @@ let aff_acc_inj_int64 tup s =
 
 let aff_inj_const_int64 tup a =
   match Hashtbl.find affine_int64 tup with
-  | Aff_term (f, r, Aff_const c) ->
-      assert (f = Integers.Int64.one && a = r);
-      c
+  | Aff_term (f, r, Aff_const c) -> c
   | _ -> failwith "affine_inj_const: invalid affine form"
 
 (** Set [a * l] in [(pc, dst)] after eventually updating with the
