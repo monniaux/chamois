@@ -1050,12 +1050,10 @@ let strength_reduce_update blk_tools replace_pts pc ckey cand ib =
   let rec strength_reduce_update_rec ib =
     match ib with
     | Bop (op, args, dst, iinfo) ->
-        llog 2
-          "dst is %d, vaux is %d\n"
-          (p2i dst) (p2i vaux);
+        llog 2 "dst is %d, vaux is %d\n" (p2i dst) (p2i vaux);
         if dst <> vaux && not !was_reduced then
           match match_injuring_op op args dst cargs with
-          | Some (iarg, vinj) ->
+          | Some (iarg, _) ->
               print_affine_map affine_int64 Camlcoq.camlint64_of_coqint;
               (* TODO improve stats *)
               stat_incr stat_nb_update_sr;
@@ -1070,21 +1068,22 @@ let strength_reduce_update blk_tools replace_pts pc ckey cand ib =
                   (Camlcoq.camlint64_of_coqint const);
                 was_reduced := true;
                 blk_tools.sr_vauxs <- PTree.set vaux iarg blk_tools.sr_vauxs;
-                List.iter
-                  (fun pt ->
-                    llog 2
-                      "add_or_nothing (pt, iarg)=(%d, %d) to replace with %Ld\n"
-                      (p2i pt) (p2i iarg)
-                      (Camlcoq.camlint64_of_coqint vinj);
-                    if
-                      Hashtbl.find_opt affine_int64 (pt, iarg) |> Option.is_none
-                    then
-                      let vinj =
-                        vinj |> Camlcoq.camlint64_of_coqint |> Int64.abs
-                        |> Camlcoq.coqint_of_camlint64
-                      in
-                      aff_mul_int64_uset pt iarg iarg vinj)
-                  replace_pts;
+                aff_add1_int64_uset pc vaux vaux vinj;
+                (*List.iter*)
+                (*(fun pt ->*)
+                (*llog 2*)
+                (*"add_or_nothing (pt, iarg)=(%d, %d) to replace with %Ld\n"*)
+                (*(p2i pt) (p2i iarg)*)
+                (*(Camlcoq.camlint64_of_coqint vinj);*)
+                (*if*)
+                (*Hashtbl.find_opt affine_int64 (pt, iarg) |> Option.is_none*)
+                (*then*)
+                (*let vinj =*)
+                (*vinj |> Camlcoq.camlint64_of_coqint |> Int64.abs*)
+                (*|> Camlcoq.coqint_of_camlint64*)
+                (*in*)
+                (*aff_mul_int64_uset pt iarg iarg vinj)*)
+                (*replace_pts;*)
                 Bseq
                   ( Bop
                       ( mk_sr_update_op (Integers.Int64.mul const vinj),
@@ -1098,20 +1097,21 @@ let strength_reduce_update blk_tools replace_pts pc ckey cand ib =
                 let vinj =
                   match PTree.get dst blk_tools.sr_vauxs with
                   | Some iarg ->
-                      llog 2 "add_sr iarg %d\n" (p2i iarg);
-                      let is_neg = Integers.Int64.lt vinj Integers.Int64.zero in
-                      let sign =
-                        if is_neg then Camlcoq.coqint_of_camlint64 (-1L)
-                        else Camlcoq.coqint_of_camlint64 1L
-                      in
+                      let old_vinj = aff_inj_const_int64 (pc, iarg) iarg in
+                      llog 2 "add_sr iarg %d old_vinj %Ld\n" (p2i iarg)
+                        (Camlcoq.camlint64_of_coqint old_vinj);
+                      (*let is_neg = Integers.Int64.lt old_vinj Integers.Int64.zero in*)
+                      (*let sign =*)
+                      (*if is_neg then Camlcoq.coqint_of_camlint64 (-1L)*)
+                      (*else Camlcoq.coqint_of_camlint64 1L*)
+                      (*in*)
                       blk_tools.sr_vauxs <-
                         PTree.set vaux iarg blk_tools.sr_vauxs;
-                      Integers.Int64.mul sign
+                      Integers.Int64.mul old_vinj
                         (aff_acc_inj_int64 (List.hd replace_pts, vaux) iarg)
                   | None -> Integers.Int64.one
                 in
-                llog 2
-                  "hd replace_pts %d and vinj is %Ld\n"
+                llog 2 "hd replace_pts %d and vinj is %Ld\n"
                   (p2i (List.hd replace_pts))
                   (Camlcoq.camlint64_of_coqint vinj);
                 was_reduced := true;
@@ -1177,7 +1177,8 @@ let strength_reduction btl blk_tools initial_pos ckey cand =
       let ibf = pget blk_target !btl in
       llog 2 "sr insupd for id=%d which is blk=%d\n" i (p2i blk_target);
       let ib =
-        strength_reduce_update blk_tools initial_pos blk_target ckey cand ibf.entry
+        strength_reduce_update blk_tools initial_pos blk_target ckey cand
+          ibf.entry
       in
       commit_new_block btl blk_target ib ibf)
     (Bitv.bw_and update_bv injured_bv)
