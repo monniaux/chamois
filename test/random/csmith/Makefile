@@ -54,10 +54,10 @@ tests_s: $(TESTS_CCOMP_TARGET_S)
 tests_O3: $(TESTS_CMP_O3)
 
 %.ccomp.target.s : %.c
-	$(TARGET_CCOMP) $(INCLUDES) $(CCOMPFLAGS) $(CCOMPOPTS) -S -o $@ $<
+	$(TARGET_CCOMP) $(INCLUDES) $(CCOMPFLAGS) $(CCOMPOPTS) -S -o $@ $< 2> $*.ccomp.target.log
 
 %.gcc.target.s : %.c
-	$(TARGET_CC) $(INCLUDES) $(CFLAGS) -S -o $@ $<
+	$(TARGET_CC) $(INCLUDES) $(CFLAGS) -S -o $@ $< 2> $*.gcc.target.log
 
 %.gcc_O3.target.s : %.c
 	$(TARGET_CC) $(INCLUDES) $(CFLAGS) -O3 -S -o $@ $<
