@@ -3,7 +3,7 @@ CCGFLAGS=--no-omitted-operand-conditional --max-functions 4 --max-block-nesting 
 
 TARGET_CCOMP=../../../ccomp
 
-MAX=2000
+MAX=1000
 PREFIX=ran%06.f
 
 # CCOMPOPTS=-Wl,--defsym=USER_STACK_SIZE=0x80000
