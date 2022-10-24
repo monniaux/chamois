@@ -3,8 +3,6 @@ Require Import Op AST BTL_Invariants BTL Values Registers Memory Globalenvs Link
 Require Import ValueDomain ValueAOp BTL_ValueAnalysis.
 Require ValueAnalysis.
 
-Module D := ValueAADomain.
-
 Module Type BTL_VAannotConfig.
   (* If this option is set, the pass will annotate Vtop on non-reachable points
      and instead of non-pointer aval (there is an error if the program reach those addresses). *)
@@ -12,6 +10,8 @@ Module Type BTL_VAannotConfig.
 End BTL_VAannotConfig.
 
 Module BTL_VAannot (C : BTL_VAannotConfig).
+
+Import ValueAADomain.
 
 Definition c_Vbot : aval :=
   if C.conservative_bot then Vtop else Vbot.
@@ -49,16 +49,18 @@ Fixpoint transf_iblock_bot (ib : iblock) :=
       Bcond cond args (transf_iblock_bot ifso) (transf_iblock_bot ifnot) iinfo
   end.
 
-Fixpoint transf_iblock (rm: romem) (ib : iblock) (ae: aenv) (am: amem) {struct ib}:
+Fixpoint transf_iblock (rm: romem) (ib : iblock) (s : VA.t) {struct ib}:
   iblock * VA.t :=
+  match s with
+  | VA.Bot         => (transf_iblock_bot ib, VA.Bot)
+  | VA.State ae am =>
   match ib with
   | BF fi iinfo =>
       (ib, VA.Bot)
   | Bnop iinfo =>
       (ib, VA.State ae am)
   | Bop op args res iinfo =>
-      let a := eval_static_operation op (aregs ae args) in
-      (ib, VA.State (AE.set res a ae) am)
+      (ib, transfer_op rm op args res (mk_astate ae am))
   | Bload trap chunk addr args _ dst iinfo =>
       let aaddr := eval_static_addressing addr (aregs ae args) in
       let v     := match trap with
@@ -74,31 +76,22 @@ Fixpoint transf_iblock (rm: romem) (ib : iblock) (ae: aenv) (am: amem) {struct i
       (Bstore chunk addr args (store_info_set_aaddr sinfo (c_aaddr aaddr)) src iinfo,
        VA.State ae am')
   | Bseq b1 b2 =>
-      let (b1', s1) := transf_iblock rm b1 ae am in
-      match s1 with
-      | VA.State ae' am' =>
-          let (b2', s2) := transf_iblock rm b2 ae' am' in
-          (Bseq b1' b2', s2)
-      | VA.Bot =>
-          (Bseq b1' (transf_iblock_bot b2), VA.Bot)
-      end
+      let (b1', s1) := transf_iblock rm b1 (VA.State ae am) in
+      let (b2', s2) := transf_iblock rm b2 s1                in
+      (Bseq b1' b2', s2)
   | Bcond cond args ifso ifnot iinfo =>
-      let (ifso',  s1) :=
-        transf_iblock rm ifso  (D.filter_condition                   cond  args ae) am in
-      let (ifnot', s2) :=
-        transf_iblock rm ifnot (D.filter_condition (negate_condition cond) args ae) am in
+      let (s_ifso, s_ifnot) := transfer_condition rm cond args (mk_astate ae am) in
+      let (ifso',  s1) := transf_iblock rm ifso  s_ifso  in
+      let (ifnot', s2) := transf_iblock rm ifnot s_ifnot in
       (Bcond cond args ifso' ifnot' iinfo,
        VA.lub s1 s2)
        (* On a superblock, one of the branches should leave the superblock, so s1 or s2 is VBot. *)
-  end.
+  end end.
 
 Definition transf_function (rm : romem) (f : function) : BTL.function :=
   let an    := analyze rm f in
   let code' := PTree.map (fun i ib =>
-                    let ib' := match an !! i with
-                               | VA.State ae am => fst (transf_iblock rm (entry ib) ae am)
-                               | VA.Bot => transf_iblock_bot (entry ib)
-                               end in
+                    let ib' := fst (transf_iblock rm (entry ib) (an !! i)) in
                     mk_ibinfo ib' (binfo ib))
                   (fn_code f) in
   BTL.mkfunction (fn_sig f) (fn_params f) (fn_stacksize f) code' (fn_entrypoint f) (fn_gm f) (fn_info f).
@@ -126,7 +119,6 @@ Section iblock_istep.
 
 Variable bc: block_classification.
 Variable ge0 ge1: genv.
-Hypothesis GENV : genv_match bc ge0.
 Variable sp: block.
 Hypothesis STACK: bc sp = BCstack.
 Hypothesis PRESERVED: forall s : ident, Genv.find_symbol ge1 s = Genv.find_symbol ge0 s.
@@ -145,33 +137,30 @@ Proof.
   unfold amatch_state, VA.ge; destruct a, a'; intuition (eauto using ematch_ge).
 Qed.
 
-Lemma transf_iblock_simu rm ib ae am e m e' m' ofi
-    (EMATCH : ematch bc e ae)
-    (MMATCH : mmatch bc m am)
-    (ROMATCH : romatch bc m rm)
-    (STEP : iblock_istep ge0 (Vptr sp Ptrofs.zero) None e m ib e' m' ofi):
-    let (ib', s') := transf_iblock rm ib ae am in
-    (ofi = None -> amatch_state e' m' s') /\
-    iblock_istep ge1 (Vptr sp Ptrofs.zero) (Some bc) e m ib' e' m' ofi.
+Lemma transf_iblock_simu rm ib aa e m e' m' ofi
+  (MATCH : asmatch rm ge0 bc sp e m aa)
+  (STEP : iblock_istep ge0 (Vptr sp Ptrofs.zero) None e m ib e' m' ofi):
+  let (ib', aa1) := transf_iblock rm ib (Astate aa) in
+  (ofi = None -> exists aa1', aa1 = Astate aa1' /\ asmatch rm ge0 bc sp e' m' aa1') /\
+  iblock_istep ge1 (Vptr sp Ptrofs.zero) (Some bc) e m ib' e' m' ofi.
 Proof.
-  revert ae am EMATCH MMATCH ROMATCH; induction STEP; simpl; intros. simpl.
+  revert aa MATCH; induction STEP; simpl; intros (ae, am) ?; simpl.
   - (* exec_final *)
     split. discriminate 1. constructor.
   - (* exec_nop *)
-    split; auto. constructor.
+    split. eexists (mk_astate _ _); split. reflexivity. assumption. constructor.
  - (* exec_op *)
    split.
-   + split; auto.
-     apply ematch_update; auto.
-     apply (eval_static_operation_sound bc ge0 GENV sp STACK op (rs ## args) m v (aregs ae args));
-     eauto with va.
+   + ecase transfer_op_correct; eauto.
    + constructor. erewrite eval_operation_preserved; eauto.
  - (* exec_load *)
+   case MATCH as [].
    inversion LOAD as [? ? AEVAL|].
    + (* normal load *)
      eapply eval_static_addressing_sound in AEVAL as AMATCH; eauto with va.
      split.
-     * split; auto.
+     * eexists (mk_astate _ _); split. reflexivity.
+       constructor; auto.
        apply ematch_update; auto.
        case trap; [|eapply vmatch_top]; eapply loadv_sound; eauto.
      * constructor.
@@ -180,7 +169,8 @@ Proof.
        apply c_addr_correct; assumption.
    + (* default load *)
      subst; split.
-     * split; auto.
+     * eexists (mk_astate _ _); split. reflexivity.
+       constructor; auto.
        apply ematch_update; auto.
        constructor.
      * constructor; apply BTL.has_loaded_default; auto.
@@ -189,42 +179,50 @@ Proof.
        eapply eval_static_addressing_sound in AEVAL as AMATCH; eauto with va.
        apply LOAD0; simpl; auto.
  - (* exec_store *)
+   case MATCH as [].
    eapply eval_static_addressing_sound in EVAL as AMATCH; eauto with va.
    split.
-   + split; auto.
-     eapply storev_sound; eauto.
+   + eexists (mk_astate _ _); split. reflexivity.
+     constructor; eauto using romatch_storev, storev_sound.
    + econstructor.
      1:erewrite eval_addressing_preserved.
      all:eauto with va.
      apply c_addr_correct; exact AMATCH.
  - (* exec_seq_stop *)
-   specialize (IHSTEP ae am).
-   destruct (transf_iblock _ b1) as [b1' [|ae' am']]; [|case (transf_iblock _ b2) as [b2' s2]];
+   specialize (IHSTEP (mk_astate ae am)).
+   destruct (transf_iblock _ b1) as [b1' [|ae' am']]; case (transf_iblock _ b2) as [b2' s2];
    (split; [discriminate 1|constructor; apply IHSTEP; auto]).
  - (* exec_seq_continue *)
-   ecase AA.transfer_iblock_correct with (ib := b1) (s := D.mk_astate ae am) as [MO1 _]; eauto.
-     { constructor; eauto. }
-   apply AA.match_outcomes_iff_exists in MO1 as ([] & _ & []).
-   specialize (IHSTEP1 ae am).
-   destruct (transf_iblock _ b1) as [b1' [|ae1 am1]].
-     { exfalso; apply IHSTEP1; auto. }
-   case IHSTEP1 as ((? & ?) & ?); auto.
-   specialize (IHSTEP2 ae1 am1).
-   destruct (transf_iblock _ b2) as [b2' s2].
+   specialize (IHSTEP1 (mk_astate ae am)).
+   destruct (transf_iblock _ b1) as [b1' ?].
+   case IHSTEP1 as ((aa1 & ? & MATCH1) & STEP1'); auto; subst.
+   specialize (IHSTEP2 aa1).
+   destruct (transf_iblock _ b2) as [b2' ?].
    case IHSTEP2 as (? & ?); eauto.
    split; auto.
    econstructor; eauto.
  - (* exec_cond *)
+   ecase transfer_condition_correct as (aa1 & ? & MATCH1); eauto.
+   destruct transfer_condition as (aa_so & aa_not).
    destruct (transf_iblock _ ifso)  as [ifso'  s1] eqn:eq_so,
             (transf_iblock _ ifnot) as [ifnot' s2] eqn:eq_not.
-   assert (EVAL_NOT : eval_condition (negate_condition cond) (rs ## args) m = Some (negb b))
-    by (rewrite eval_negate_condition, EVAL; reflexivity).
-   destruct b;
-     epose proof (IH := IHSTEP _ am); rewrite ?eq_so, ?eq_not in IH;
-     (case IH as (? & ?); auto; [eapply D.filter_condition_sound; eauto|]);
-     (split;
-        [intro; eapply amatch_state_ge; eauto using VA.ge_lub_left, VA.ge_lub_right
-        |econstructor; eauto ]).
+   set (Goal1 := exists (aa2' : astate), _).
+   assert (GOAL1 : forall aa2, s1 = Astate aa2 \/ s2 = Astate aa2 ->
+                     asmatch rm ge0 bc sp rs' m' aa2 -> Goal1). {
+     unfold Goal1; intros aa2 aa2_eq MATCH2.
+     assert (Ge: VA.ge (VA.lub s1 s2) (Astate aa2))
+       by (case aa2_eq as [<-|<-]; auto using VA.ge_lub_left, VA.ge_lub_right).
+    ecase (filter_astate (VA.lub s1 s2)) as [aa2'|] eqn:FLT.
+      2:{ exfalso. apply filter_ge in Ge; auto. rewrite AA.Astate_filter in Ge; congruence. }
+    rewrite (AA.filter_Astate FLT) in *.
+    exists aa2'; split. reflexivity.
+    eapply asmatch_ge; eauto.
+  }
+   destruct b; subst;
+   epose proof (IH := IHSTEP aa1 MATCH1); rewrite ?eq_so, ?eq_not in IH; case IH as (MATCH2 & STEP');
+    (split;
+     [intro; case MATCH2 as (aa2 & ? & ?); auto; eapply GOAL1; eauto
+     |econstructor; eauto]).
 Qed.
 
 End iblock_istep.
@@ -262,7 +260,7 @@ Inductive match_stackframe: stackframe -> stackframe -> Prop :=
       sp res f pc rs cu
       (LINK: linkorder cu prog)
       : match_stackframe (BTL.Stackframe res f sp pc rs)
-                         (BTL.Stackframe res (transf_function (D.get_prog_info cu) f) sp pc rs).
+                         (BTL.Stackframe res (transf_function (get_prog_info cu) f) sp pc rs).
 
 Definition match_stackframes : list stackframe -> list stackframe -> Prop :=
   list_forall2 match_stackframe.
@@ -293,8 +291,8 @@ Definition state_bc (s : state) : block_classification :=
 Inductive match_states (st st' : state) : Prop :=
   match_states_intro
     (cu : program) (LINK: linkorder cu prog)
-    (SOUND: AA.sound_state_base (D.get_prog_info cu) ge0 (state_bc st') st)
-    (MATCH: match_states0 (D.get_prog_info cu) st st').
+    (SOUND: AA.sound_state_base (get_prog_info cu) ge0 (state_bc st') st)
+    (MATCH: match_states0 (get_prog_info cu) st st').
 
 Lemma transfer_step st0 t st1 st0'
   (STEP  : step false ge0 st0 t st1)
@@ -310,7 +308,7 @@ Proof.
     case STEP0 as (rs' & m' & fin & ISTEP & FIN).
     inversion SOUND; subst.
     cut (exists st1',
-          final_step ge1 stk' (transf_function (D.get_prog_info cu) f) (Vptr sp0 Ptrofs.zero) rs' m' bc fin t st1' /\
+          final_step ge1 stk' (transf_function (get_prog_info cu) f) (Vptr sp0 Ptrofs.zero) rs' m' bc fin t st1' /\
           match_states st1 st1'). {
       intros (st1' & FIN' & ?); exists st1'; repeat split; auto.
       eapply exec_iblock.
@@ -318,7 +316,6 @@ Proof.
         unfold analyze; rewrite PC, AN; simpl; reflexivity.
       - simpl.
         exists rs', m', fin; split; auto.
-        case aa, MATCH; simpl.
         eapply transf_iblock_simu with (ge0 := ge0) (ge1 := ge1) in ISTEP as ISTEP'; eauto.
         destruct transf_iblock. apply ISTEP'.
     }
@@ -354,10 +351,10 @@ Proof.
         case fd; reflexivity.
       * exact SOUND'.
       * constructor; auto.
-  
+
   - (* exec_function_internal *)
     eexists; split; [|exists cu; auto].
-    + eapply exec_function_internal with (f:=transf_function (D.get_prog_info cu) f); simpl; eauto.
+    + eapply exec_function_internal with (f:=transf_function (get_prog_info cu) f); simpl; eauto.
     + exact SOUND'.
     + constructor; auto.
 
@@ -391,8 +388,8 @@ Proof.
   - intros ? INI.
     apply AA.sound_initial in INI as SOUND.
     inv INI.
-    exploit (Genv.find_funct_ptr_match TRANSL); eauto; intros (cu & ? & ? & ? & ?); subst.
-    exploit AA.sound_state_inv; eauto; intros [bc SOUND_b].
+    ecase (Genv.find_funct_ptr_match TRANSL) as (cu & ? & ? & ? & ?); eauto; subst.
+    ecase AA.sound_state_inv as [bc SOUND_b]; eauto.
     eexists; repeat split.
     + econstructor.
       * eapply (Genv.init_mem_match TRANSL); eauto.
@@ -405,7 +402,7 @@ Proof.
     inversion 1; subst; inv MATCH; inv MATCH0; inv STACK.
     constructor.
   - intuition.
-    exploit transfer_step; eauto; intros (s2' & ? & ?).
+    ecase transfer_step as (s2' & ? & ?); eauto.
     exists s2'; intuition.
     eapply AA.sound_step; eauto.
 Qed.

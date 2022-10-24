@@ -671,6 +671,8 @@ Module ValueAADomain <: AADomain.
 
   End TRANSFER_SOUNDNDESS.
 
+  Global Opaque transfer_op transfer_load transfer_store filter_condition transfer_condition
+                transfer_call transfer_builtin transfer_jumpi.
 End ValueAADomain.
 
 Module AA := BTL_AbstractAnalysis(Kildall.NodeSetForward)(ValueAADomain).
