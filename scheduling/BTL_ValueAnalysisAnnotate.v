@@ -3,6 +3,8 @@ Require Import Op AST BTL_Invariants BTL Values Registers Memory Globalenvs Link
 Require Import ValueDomain ValueAOp BTL_ValueAnalysis.
 Require ValueAnalysis.
 
+Module D := ValueAADomain.
+
 Module Type BTL_VAannotConfig.
   (* If this option is set, the pass will annotate Vtop on non-reachable points
      and instead of non-pointer aval (there is an error if the program reach those addresses). *)
@@ -82,9 +84,9 @@ Fixpoint transf_iblock (rm: romem) (ib : iblock) (ae: aenv) (am: amem) {struct i
       end
   | Bcond cond args ifso ifnot iinfo =>
       let (ifso',  s1) :=
-        transf_iblock rm ifso  (transfer_condition                   cond  args ae) am in
+        transf_iblock rm ifso  (D.filter_condition                   cond  args ae) am in
       let (ifnot', s2) :=
-        transf_iblock rm ifnot (transfer_condition (negate_condition cond) args ae) am in
+        transf_iblock rm ifnot (D.filter_condition (negate_condition cond) args ae) am in
       (Bcond cond args ifso' ifnot' iinfo,
        VA.lub s1 s2)
        (* On a superblock, one of the branches should leave the superblock, so s1 or s2 is VBot. *)
@@ -200,13 +202,16 @@ Proof.
    destruct (transf_iblock _ b1) as [b1' [|ae' am']]; [|case (transf_iblock _ b2) as [b2' s2]];
    (split; [discriminate 1|constructor; apply IHSTEP; auto]).
  - (* exec_seq_continue *)
+   ecase AA.transfer_iblock_correct with (ib := b1) (s := D.mk_astate ae am) as [MO1 _]; eauto.
+     { constructor; eauto. }
+   apply AA.match_outcomes_iff_exists in MO1 as ([] & _ & []).
    specialize (IHSTEP1 ae am).
    destruct (transf_iblock _ b1) as [b1' [|ae1 am1]].
      { exfalso; apply IHSTEP1; auto. }
    case IHSTEP1 as ((? & ?) & ?); auto.
    specialize (IHSTEP2 ae1 am1).
    destruct (transf_iblock _ b2) as [b2' s2].
-   case IHSTEP2 as (? & ?); eauto using iblock_istep_romatch.
+   case IHSTEP2 as (? & ?); eauto.
    split; auto.
    econstructor; eauto.
  - (* exec_cond *)
@@ -216,7 +221,7 @@ Proof.
     by (rewrite eval_negate_condition, EVAL; reflexivity).
    destruct b;
      epose proof (IH := IHSTEP _ am); rewrite ?eq_so, ?eq_not in IH;
-     (case IH as (? & ?); auto; [eapply transfer_condition_sound; eauto|]);
+     (case IH as (? & ?); auto; [eapply D.filter_condition_sound; eauto|]);
      (split;
         [intro; eapply amatch_state_ge; eauto using VA.ge_lub_left, VA.ge_lub_right
         |econstructor; eauto ]).
@@ -233,7 +238,6 @@ Hypothesis TRANSL: match_prog prog tprog.
 
 Let ge0 := Genv.globalenv prog.
 Let ge1 := Genv.globalenv tprog.
-Notation rmf := ValueAnalysis.romem_for.
 
 Lemma ge_find_symbol (s : ident):
   Genv.find_symbol ge1 s = Genv.find_symbol ge0 s.
@@ -258,7 +262,7 @@ Inductive match_stackframe: stackframe -> stackframe -> Prop :=
       sp res f pc rs cu
       (LINK: linkorder cu prog)
       : match_stackframe (BTL.Stackframe res f sp pc rs)
-                         (BTL.Stackframe res (transf_function (rmf cu) f) sp pc rs).
+                         (BTL.Stackframe res (transf_function (D.get_prog_info cu) f) sp pc rs).
 
 Definition match_stackframes : list stackframe -> list stackframe -> Prop :=
   list_forall2 match_stackframe.
@@ -289,35 +293,36 @@ Definition state_bc (s : state) : block_classification :=
 Inductive match_states (st st' : state) : Prop :=
   match_states_intro
     (cu : program) (LINK: linkorder cu prog)
-    (SOUND: sound_state_base cu ge0 (state_bc st') st)
-    (MATCH: match_states0 (rmf cu) st st').
+    (SOUND: AA.sound_state_base (D.get_prog_info cu) ge0 (state_bc st') st)
+    (MATCH: match_states0 (D.get_prog_info cu) st st').
 
 Lemma transfer_step st0 t st1 st0'
   (STEP  : step false ge0 st0 t st1)
   (MATCH : match_states st0 st0')
-  (OSOUND: sound_state prog st0):
+  (OSOUND: AA.sound_state prog st0):
   exists st1',
     step true ge1 st0' t st1' /\ match_states st1 st1'.
 Proof.
-  eapply sound_step in OSOUND; eauto.
+  eapply AA.sound_step in OSOUND; eauto.
   inversion STEP; try rename bc into _bc; try rename bc' into _bc'; subst; inv MATCH; inv MATCH0; simpl in *.
-  2,3:exploit sound_step_base; eauto; intros [bc' SOUND'].
+  2,3:exploit AA.sound_step_base; eauto; intros [bc' SOUND'].
   - (* exec_iblock *)
     case STEP0 as (rs' & m' & fin & ISTEP & FIN).
     inversion SOUND; subst.
     cut (exists st1',
-          final_step ge1 stk' (transf_function (rmf cu) f) (Vptr sp0 Ptrofs.zero) rs' m' bc fin t st1' /\
+          final_step ge1 stk' (transf_function (D.get_prog_info cu) f) (Vptr sp0 Ptrofs.zero) rs' m' bc fin t st1' /\
           match_states st1 st1'). {
       intros (st1' & FIN' & ?); exists st1'; repeat split; auto.
       eapply exec_iblock.
       - etransitivity. apply PTree.gmap.
-        rewrite PC, AN; simpl; reflexivity.
+        unfold analyze; rewrite PC, AN; simpl; reflexivity.
       - simpl.
         exists rs', m', fin; split; auto.
+        case aa, MATCH; simpl.
         eapply transf_iblock_simu with (ge0 := ge0) (ge1 := ge1) in ISTEP as ISTEP'; eauto.
         destruct transf_iblock. apply ISTEP'.
     }
-    exploit sound_step_base_exec_iblock; eauto; intros SOUND'.
+    exploit AA.sound_step_base_exec_iblock; eauto; intros SOUND'.
     inversion FIN; try rename bc' into _bc'; subst; simpl in *.
     2,5:case SOUND' as [bc' SOUND'].
     1,2,6:solve [eexists; split;
@@ -335,7 +340,7 @@ Proof.
        We recover the soundness with respect to the analysis with [cu'] using [OSOUND]. *)
     + (* exec_Bcall *)
       apply ge_find_function in H as (cu' & ? & ?).
-      clear SOUND'; apply sound_state_inv with (cunit := cu') in OSOUND as [bc' SOUND']; auto.
+      clear SOUND'; apply AA.sound_state_inv with (cunit := cu') in OSOUND as [bc' SOUND']; auto.
       eexists; split; [|exists cu'; auto].
       * econstructor. eassumption.
         case fd; reflexivity.
@@ -343,7 +348,7 @@ Proof.
       * repeat (constructor; auto).
     + (* exec_Btailcall *)
       apply ge_find_function in H as (cu' & ? & ?).
-      clear SOUND'; apply sound_state_inv with (cunit := cu') in OSOUND as [bc' SOUND']; auto.
+      clear SOUND'; apply AA.sound_state_inv with (cunit := cu') in OSOUND as [bc' SOUND']; auto.
       eexists; split; [|exists cu'; auto].
       * econstructor; eauto.
         case fd; reflexivity.
@@ -352,7 +357,7 @@ Proof.
   
   - (* exec_function_internal *)
     eexists; split; [|exists cu; auto].
-    + eapply exec_function_internal with (f:=transf_function (rmf cu) f); simpl; eauto.
+    + eapply exec_function_internal with (f:=transf_function (D.get_prog_info cu) f); simpl; eauto.
     + exact SOUND'.
     + constructor; auto.
 
@@ -368,7 +373,7 @@ Proof.
     clear cu LINK SOUND.
     inversion STACK as [|? ? ? ? STACK0 STACK1].
     inv STACK0.
-    apply sound_state_inv with (cunit := cu) in OSOUND as [bc' SOUND']; auto.
+    apply AA.sound_state_inv with (cunit := cu) in OSOUND as [bc' SOUND']; auto.
     eexists; split; [|exists cu; auto].
     + eapply exec_return.
     + exact SOUND'.
@@ -380,21 +385,21 @@ Theorem transf_program_correct:
   forward_simulation (sem false prog) (sem true tprog).
 Proof.
   eapply forward_simulation_step
-    with (fun s s' => sound_state prog s /\ match_states s s');
+    with (fun s s' => AA.sound_state prog s /\ match_states s s');
     simpl.
   - apply (Genv.senv_match TRANSL).
   - intros ? INI.
-    apply sound_initial in INI as SOUND.
+    apply AA.sound_initial in INI as SOUND.
     inv INI.
     exploit (Genv.find_funct_ptr_match TRANSL); eauto; intros (cu & ? & ? & ? & ?); subst.
-    exploit sound_state_inv; eauto; intros [bc SOUND_b].
+    exploit AA.sound_state_inv; eauto; intros [bc SOUND_b].
     eexists; repeat split.
     + econstructor.
       * eapply (Genv.init_mem_match TRANSL); eauto.
       * rewrite ge_find_symbol, (match_program_gen_main _ _ _ _ _ TRANSL). eassumption.
       * eassumption.
       * destruct f; simpl in *; assumption.
-    + intros; exploit sound_state_inv; eauto.
+    + intros; exploit AA.sound_state_inv; eauto.
     + exists cu; eauto. do 2 constructor.
   - intros ? ? ? [_ MATCH].
     inversion 1; subst; inv MATCH; inv MATCH0; inv STACK.
@@ -402,7 +407,7 @@ Proof.
   - intuition.
     exploit transfer_step; eauto; intros (s2' & ? & ?).
     exists s2'; intuition.
-    exploit sound_step; eauto.
+    eapply AA.sound_step; eauto.
 Qed.
 
 End program.

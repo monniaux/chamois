@@ -216,7 +216,12 @@ Module ZIntervalAADomain <: AADomain.
 
   Definition valid_callstate (_ : prog_info) (_ : genv) (_ : ghost_env) (_ : mem) (_ : list val): Prop :=
     True.
-  
+  Definition valid_returnstate (_ : prog_info) (_ : genv) (_ : ghost_env) (_ : mem) (_ : val) : Prop :=
+    True.
+  Definition succ_state (_ : prog_info) (_ : genv) (_ : block)
+                        (_ : ghost_env) (_ : mem) (_ : ghost_env) (_ : mem) : Prop :=
+    True.
+
   Lemma asmatch_ge: forall pi ge gh sp rs m s0 s1,
     VA.ge (Astate s1) (Astate s0) ->
     asmatch pi ge gh sp rs m s0 ->
@@ -224,6 +229,16 @@ Module ZIntervalAADomain <: AADomain.
   Proof.
     unfold asmatch; simpl; intros. eapply ematch_ge; eauto.
   Qed.
+  
+  Lemma succ_state_refl pi ge bd gh m:
+    succ_state pi ge bd gh m gh m.
+  Proof. constructor. Qed.
+
+  Lemma succ_state_trans pi ge bd gh0 m0 gh1 m1 gh2 m2:
+    succ_state pi ge bd gh0 m0 gh1 m1 ->
+    succ_state pi ge bd gh1 m1 gh2 m2 ->
+    succ_state pi ge bd gh0 m0 gh2 m2.
+  Proof. constructor. Qed.
 
   Lemma initial_valid_callstate prog f m _bc cu
     (INIT : initial_state prog (Callstate nil f nil m _bc))
@@ -231,21 +246,48 @@ Module ZIntervalAADomain <: AADomain.
     exists gh, valid_callstate (get_prog_info cu) (Genv.globalenv prog) gh m nil.
   Proof. exists dummy_block_classification; constructor. Qed.
 
-  Lemma step_valid_callstate pi ge gh sp m m' rs aa args
+  Lemma sound_tailcall pi ge gh sp m lo hi m' rs aa args
     (MATCH : asmatch pi ge gh sp rs m aa)
-    (MEM : m' = m \/ exists lo hi, Mem.free m sp lo hi = Some m'):
-    exists gh', valid_callstate pi ge gh' m' (rs ## args).
-  Proof. exists dummy_block_classification; constructor. Qed.
+    (MEM : Mem.free m sp lo hi = Some m'):
+    exists gh',
+      valid_callstate pi ge gh' m' (rs ## args) /\
+      (forall gh1 m1, succ_state pi ge (Mem.nextblock m') gh' m' gh1 m1 ->
+                      succ_state pi ge sp gh m gh1 m1).
+  Proof.
+    exists dummy_block_classification; split; constructor.
+  Qed.
   
-  Lemma call_init pi ge gh m args f m' sp
+  Lemma sound_return pi ge gh sp m lo hi m' rs aa or
+    (MATCH : asmatch pi ge gh sp rs m aa)
+    (MEM : Mem.free m sp lo hi = Some m'):
+    exists gh',
+      valid_returnstate pi ge gh' m' (regmap_optget or Vundef rs) /\
+      succ_state pi ge sp gh m gh' m'.
+  Proof.
+    exists dummy_block_classification; split; constructor.
+  Qed.
+
+  Lemma sound_external_call pi ge gh m args ef t res m'
+    (VCS : valid_callstate pi ge gh m args)
+    (EXTCALL : external_call ef ge args m t res m'):
+    exists gh',
+      valid_returnstate pi ge gh' m' res /\
+      succ_state pi ge (Mem.nextblock m) gh m gh' m'.
+  Proof.
+    exists dummy_block_classification; split; constructor.
+  Qed.
+
+  Lemma function_init pi ge gh m args f m' sp
     (VCS : valid_callstate pi ge gh m args)
     (ALLOC: Mem.alloc m 0 (fn_stacksize f) = (m', sp)):
     exists aa gh',
       entry_state f = Astate aa /\
-      asmatch pi ge gh' sp (RTL.init_regs args (fn_params f)) m' aa.
+      asmatch pi ge gh' sp (RTL.init_regs args (fn_params f)) m' aa /\
+      succ_state pi ge sp gh m gh' m'.
   Proof.
     eexists _, dummy_block_classification; split. reflexivity.
-    apply ematch_init. constructor.
+    split. apply ematch_init. constructor.
+    constructor.
   Qed.
 
   Section BUILTIN_SOUNDNESS.
@@ -338,9 +380,10 @@ Module ZIntervalAADomain <: AADomain.
     (STORE : Mem.storev chunk m a rs # src = Some m'):
     exists s1,
       transfer_store pi chunk addr args src s0 = Astate s1 /\
-      asmatch pi ge gh sp rs m' s1.
+      asmatch pi ge gh sp rs m' s1 /\
+      succ_state pi ge sp gh m gh m'.
   Proof.
-    eexists; split. reflexivity. assumption.
+    eexists; repeat split. assumption.
   Qed.
 
   Lemma filter_condition_sound cond regs
@@ -376,13 +419,21 @@ Module ZIntervalAADomain <: AADomain.
       apply filter_condition_sound; eauto.
   Qed.
 
-  Lemma transfer_call_correct args res vres m'
+  Lemma transfer_call_correct args res
     (MATCH : asmatch pi ge gh sp rs m s0):
-    exists s1 gh',
+    exists gh_ce0,
+      valid_callstate pi ge gh_ce0 m (rs ## args) /\
+    forall gh_ce1 m' vres,
+      valid_returnstate pi ge gh_ce1 m' vres ->
+      succ_state pi ge (Mem.nextblock m) gh_ce0 m gh_ce1 m' ->
+    exists s1 gh_cr1,
       transfer_call pi args res s0 = Astate s1 /\
-      asmatch pi ge gh' sp (rs # res <- vres) m' s1.
+      asmatch pi ge gh_cr1 sp (rs # res <- vres) m' s1 /\
+      succ_state pi ge sp gh m gh_cr1 m'.
   Proof.
-    eexists _, gh; split. reflexivity.
+    eexists gh; split. constructor.
+    intros ? m' vres _ _.
+    eexists _, gh; repeat split.
     apply ematch_update; eauto with ival.
   Qed.
 
@@ -392,10 +443,12 @@ Module ZIntervalAADomain <: AADomain.
     (CALL  : external_call ef ge vargs m t vres m'):
     exists s1 gh',
       transfer_builtin pi ef args res s0 = Astate s1 /\
-      asmatch pi ge gh' sp (regmap_setres res vres rs) m' s1.
+      asmatch pi ge gh' sp (regmap_setres res vres rs) m' s1 /\
+      succ_state pi ge sp gh m gh' m'.
   Proof.
     Local Ltac intro_goal :=
-      eexists _, gh; split; [reflexivity|apply set_builtin_res_sound; auto with ival].
+      eexists _, gh; split; [|split];
+        [reflexivity|apply set_builtin_res_sound; auto with ival|constructor].
     set (tr := transfer_builtin pi ef args res s0).
     set (Goal := _).
     assert (DEFAULT: tr = transfer_builtin_default s0 args res -> Goal); subst Goal. {
@@ -442,5 +495,5 @@ Module ZIntervalAADomain <: AADomain.
 
 End ZIntervalAADomain.
 
-Module BTL_ZIntervalAnalysis := BTL_AbstractAnalysis(Kildall.NodeSetForward)(ZIntervalAADomain).
-Definition analyze : function -> Maps.PMap.t (option aenv) := BTL_ZIntervalAnalysis.analyze tt.
+Module AA := BTL_AbstractAnalysis(Kildall.NodeSetForward)(ZIntervalAADomain).
+Definition analyze : function -> Maps.PMap.t (option aenv) := AA.analyze tt.

@@ -189,28 +189,61 @@ Module Type AADomain.
   Parameter asmatch : prog_info -> genv -> ghost_env -> block(*sp*) -> RTL.regset -> mem -> astate -> Prop.
 
   Parameter valid_callstate : prog_info -> genv -> ghost_env -> mem -> list val -> Prop.
+
+  Parameter valid_returnstate : prog_info -> genv -> ghost_env -> mem -> val -> Prop.
+
+  Parameter succ_state : prog_info -> genv -> block(*bound*) ->
+                         ghost_env -> mem ->
+                         ghost_env -> mem -> Prop.
+                                            
   
   Axiom asmatch_ge: forall pi ge gh sp rs m s0 s1,
     VA.ge (Astate s1) (Astate s0) ->
     asmatch pi ge gh sp rs m s0 ->
     asmatch pi ge gh sp rs m s1.
 
+  Axiom succ_state_refl : forall pi ge bd gh m,
+    succ_state pi ge bd gh m gh m.
+
+  Axiom succ_state_trans : forall pi ge bd gh0 m0 gh1 m1 gh2 m2,
+    succ_state pi ge bd gh0 m0 gh1 m1 ->
+    succ_state pi ge bd gh1 m1 gh2 m2 ->
+    succ_state pi ge bd gh0 m0 gh2 m2.
+
   Axiom initial_valid_callstate: forall prog f m _bc cu
     (INIT : initial_state prog (Callstate nil f nil m _bc))
     (LINK : linkorder cu prog),
     exists gh, valid_callstate (get_prog_info cu) (Genv.globalenv prog) gh m nil.
 
-  Axiom step_valid_callstate: forall pi ge gh sp m m' rs aa args
+  Axiom sound_tailcall: forall pi ge gh sp m lo hi m' rs aa args
     (MATCH : asmatch pi ge gh sp rs m aa)
-    (MEM : m' = m \/ exists lo hi, Mem.free m sp lo hi = Some m'),
-    exists gh', valid_callstate pi ge gh' m' (rs ## args).
-  
-  Axiom call_init: forall pi ge gh m args f m' sp
+    (MEM : Mem.free m sp lo hi = Some m'),
+    exists gh',
+      valid_callstate pi ge gh' m' (rs ## args) /\
+      (forall gh1 m1, succ_state pi ge (Mem.nextblock m') gh' m' gh1 m1 ->
+                      succ_state pi ge sp gh m gh1 m1).
+
+  Axiom sound_return: forall pi ge gh sp m lo hi m' rs aa or
+    (MATCH : asmatch pi ge gh sp rs m aa)
+    (MEM : Mem.free m sp lo hi = Some m'),
+    exists gh',
+      valid_returnstate pi ge gh' m' (regmap_optget or Vundef rs) /\
+      succ_state pi ge sp gh m gh' m'.
+
+  Axiom sound_external_call: forall pi ge gh m args ef t res m'
+    (VCS : valid_callstate pi ge gh m args)
+    (EXTCALL : external_call ef ge args m t res m'),
+    exists gh',
+      valid_returnstate pi ge gh' m' res /\
+      succ_state pi ge (Mem.nextblock m) gh m gh' m'.
+
+  Axiom function_init: forall pi ge gh m args f m' sp
     (VCS : valid_callstate pi ge gh m args)
     (ALLOC: Mem.alloc m 0 (fn_stacksize f) = (m', sp)),
     exists aa gh',
       entry_state f = Astate aa /\
-      asmatch pi ge gh' sp (RTL.init_regs args (fn_params f)) m' aa.
+      asmatch pi ge gh' sp (RTL.init_regs args (fn_params f)) m' aa /\
+      succ_state pi ge sp gh m gh' m'.
 
 
   Axiom transfer_op_correct: forall pi ge gh sp rs m s0 op args res v
@@ -233,7 +266,8 @@ Module Type AADomain.
     (STORE : Mem.storev chunk m a rs # src = Some m'),
     exists s1,
       transfer_store pi chunk addr args src s0 = Astate s1 /\
-      asmatch pi ge gh sp rs m' s1.
+      asmatch pi ge gh sp rs m' s1 /\
+      succ_state pi ge sp gh m gh m'.
 
   Axiom transfer_condition_correct: forall pi ge gh sp rs m s0 cond args b
     (MATCH : asmatch pi ge gh sp rs m s0)
@@ -243,11 +277,17 @@ Module Type AADomain.
        if b then sso else snot) = Astate s1 /\
       asmatch pi ge gh sp rs m s1.
 
-  Axiom transfer_call_correct: forall pi ge gh sp rs m s0 args res vres m'
+  Axiom transfer_call_correct: forall pi ge gh sp rs m s0 args res
     (MATCH : asmatch pi ge gh sp rs m s0),
-    exists s1 gh',
+    exists gh_ce0,
+      valid_callstate pi ge gh_ce0 m (rs ## args) /\
+    forall gh_ce1 m' vres,
+      valid_returnstate pi ge gh_ce1 m' vres ->
+      succ_state pi ge (Mem.nextblock m) gh_ce0 m gh_ce1 m' ->
+    exists s1 gh_cr1,
       transfer_call pi args res s0 = Astate s1 /\
-      asmatch pi ge gh' sp (rs # res <- vres) m' s1.
+      asmatch pi ge gh_cr1 sp (rs # res <- vres) m' s1 /\
+      succ_state pi ge sp gh m gh_cr1 m'.
 
   Axiom transfer_builtin_correct: forall pi ge gh sp rs m s0 args vargs ef t vres m' res
     (MATCH : asmatch pi ge gh sp rs m s0)
@@ -255,7 +295,8 @@ Module Type AADomain.
     (CALL  : external_call ef ge vargs m t vres m'),
     exists s1 gh',
       transfer_builtin pi ef args res s0 = Astate s1 /\
-      asmatch pi ge gh' sp (regmap_setres res vres rs) m' s1.
+      asmatch pi ge gh' sp (regmap_setres res vres rs) m' s1 /\
+      succ_state pi ge sp gh m gh' m'.
 
   Axiom transfer_jumpi_correct: forall pi ge gh sp rs m s0 arg i
     (MATCH : asmatch pi ge gh sp rs m s0)
@@ -532,25 +573,32 @@ Qed.
 Lemma transfer_iblock_correct _bc ib e m e' m' ofi
   (STEP : iblock_istep ge (Vptr sp Ptrofs.zero) _bc e m ib e' m' ofi):
   forall s (MATCH : amatch e m s),
-    match_outcomes e' m' ofi (transfer_iblock pi ib s).
+    match_outcomes e' m' ofi (transfer_iblock pi ib s) /\
+    succ_state pi ge sp gh m gh m'.
 Proof.
-  Local Ltac slv := rewrite Astate_filter; tauto.
+  Local Ltac slv := rewrite Astate_filter; intuition auto using succ_state_refl.
   induction STEP; cbn; intros.
   - slv.
   - slv.
   - eapply transfer_op_correct    in EVAL  as (s1 & -> & ?); eauto. slv.
   - eapply transfer_load_correct  in LOAD  as (s1 & -> & ?); eauto. slv.
   - eapply transfer_store_correct in STORE as (s1 & -> & ?); eauto. slv.
-  - apply match_apply_on_outcomes1.
-    apply IHSTEP; auto.
-  - eapply match_apply_on_outcomes2.
-    + apply IHSTEP1; auto.
-    + apply IHSTEP2.
-  - eapply transfer_condition_correct in EVAL as TR; eauto. case TR as (s1 & TR & ?).
+  - case (IHSTEP _ MATCH) as (IH & SUCC). split. 2:exact SUCC.
+    apply match_apply_on_outcomes1.
+    apply IH; auto.
+  - case (IHSTEP1 _ MATCH) as (IH1 & SUCC1).
+    split.
+    + eapply match_apply_on_outcomes2.
+      * exact IH1.
+      * apply IHSTEP2.
+    + apply match_outcomes_iff_exists in IH1 as (s1 & _ & MATCH1).
+      case (IHSTEP2 _ MATCH1) as (_ & SUCC2).
+      eapply succ_state_trans; eauto.
+  - eapply transfer_condition_correct in EVAL as TR; eauto. case TR as (s1 & TR & MATCH1).
+    specialize (IHSTEP _ MATCH1) as (IH & SUCC).
+    split. 2:exact SUCC.
     destruct transfer_condition as (sso, snot).
-    destruct b; rewrite TR, Astate_filter; case filter_astate as [?|] in |-*; cbn.
-    1:left. 3:right.
-    all:apply IHSTEP; auto.
+    destruct b; rewrite TR, Astate_filter; case filter_astate as [?|] in |-*; cbn; tauto.
 Qed.
 
 End ISTEP.
@@ -560,18 +608,20 @@ Variable pi: prog_info.
 Variable ge: genv.
 
 Local Notation amatch := (asmatch pi ge).
-Local Notation valid_callstate := (valid_callstate pi ge).
-
 
 Inductive sound_stack : ghost_env -> list stackframe -> mem -> block -> Prop :=
   | sound_stack_nil
         gh m bound:
         sound_stack gh nil m bound
   | sound_stack_call
-        gh res f sp pc e gh' stk m bound
-        (STK   : sound_stack gh' stk m sp)
-        (MATCH : forall m' vres, exists aa gh1,
-                   (analyze pi f) !! pc = Astate aa /\ amatch gh1 sp (e#res <- vres) m' aa):
+        gh res f sp pc e stk m bound
+        (MATCH : forall gh_ce1 m' vres
+                   (VRS : valid_returnstate pi ge gh_ce1 m' vres)
+                   (SUCC : succ_state pi ge bound gh m gh_ce1 m'),
+                 exists aa gh1,
+                   (analyze pi f) !! pc = Astate aa /\
+                   amatch gh1 sp (e#res <- vres) m' aa /\
+                   sound_stack gh1 stk m' sp):
         sound_stack gh (Stackframe res f (Vptr sp Ptrofs.zero) pc e :: stk) m bound.
 
 Inductive sound_state_base (gh : ghost_env) : state -> Prop :=
@@ -584,30 +634,30 @@ Inductive sound_state_base (gh : ghost_env) : state -> Prop :=
   | sound_call_state
         stk fd args m _bc
         (STK  : sound_stack gh stk m (Mem.nextblock m))
-        (VCS  : valid_callstate gh m args):
+        (VCS  : valid_callstate pi ge gh m args):
       sound_state_base gh (Callstate stk fd args m _bc)
   | sound_return_state
-        stk v m _bc
-        (STK : sound_stack gh stk m (Mem.nextblock m)):
+        stk v m bound _bc
+        (STK  : sound_stack gh stk m bound)
+        (VRS  : valid_returnstate pi ge gh m v):
       sound_state_base gh (Returnstate stk v m _bc).
 
-(* Temporary *)
-Lemma sound_stack_TODO gh gh' stk m m' bound bound'
-  (STACK : sound_stack gh stk m bound):
+Lemma sound_stack_succ_imp [gh gh' stk m m' bound bound']
+  (STACK : sound_stack gh stk m bound)
+  (IMP : forall gh1 m1, succ_state pi ge bound' gh' m' gh1 m1 -> succ_state pi ge bound gh m gh1 m1):
   sound_stack gh' stk m' bound'.
 Proof.
-  revert gh' m' bound'; induction STACK; econstructor; eauto.
-Unshelve. eauto.
+  inversion STACK; constructor; intros; eauto.
 Qed.
 
-Lemma sound_stack_istep gh ib _bc fin stk rs m rs' m' sp aa
-  (MATCH : amatch gh sp rs m aa)
-  (STACK : sound_stack gh stk m sp)
-  (ISTEP : iblock_istep ge (Vptr sp Ptrofs.zero) _bc rs m ib rs' m' fin):
-  sound_stack gh stk m' sp.
+Lemma sound_stack_succ [gh gh' stk m m' bound]
+  (SUCC : succ_state pi ge bound gh m gh' m')
+  (STACK : sound_stack gh stk m bound):
+  sound_stack gh' stk m' bound.
 Proof.
-  eapply sound_stack_TODO; eassumption.
+  eapply sound_stack_succ_imp; eauto using succ_state_trans.
 Qed.
+
 
 Lemma sound_succ_state gh pc s0 ibi s1  stk f sp pc' e' m' _bc
   (ANALYZE : (analyze pi f)!!pc = Astate s0)
@@ -652,11 +702,11 @@ Lemma sound_step_base_exec_iblock stack f sp pc rs m _bc0 _bc1 _bc2 trace gh ib 
   else exists gh', sound_state_base gh' st'.
 Proof.
   inv SOUND.
-  eapply transfer_iblock_correct in ISTEP as MATCH_ISTEP; eauto.
+  eapply transfer_iblock_correct in ISTEP as (MATCH_ISTEP & SUCC); eauto.
   rewrite match_outcomes_iff_exists in MATCH_ISTEP.
   case MATCH_ISTEP as (aa' & IN' & MATCH').
   unfold In_tree in IN'.
-  eapply sound_stack_istep in STK; eauto.
+  eapply sound_stack_succ in STK; eauto. clear SUCC.
   clear MATCH.
   inversion FINAL; subst; simpl; try rename bc' into _bc'.
   - (* goto *)
@@ -666,34 +716,36 @@ Proof.
 
   - (* return *)
     inv H.
-    exists gh; constructor.
-    eapply sound_stack_TODO; eassumption.
+    ecase sound_return as (gh' & VRS & SUCC); eauto.
+    exists gh'; econstructor; eauto.
+    eapply sound_stack_succ; eauto.
   
   - (* call *)
     eapply propagate_to_final in IN'.
       2:{ cbn. left. reflexivity. }
-    ecase step_valid_callstate as (gh' & VCS). 2:left; reflexivity. 1:eauto.
-    exists gh'; constructor; eauto.
-    econstructor. eauto.
-    intros m2 vres.
-    eapply transfer_call_correct with (vres:=vres) (m':=m2) in MATCH' as (aa2 & gh1 & TR & MATCH2).
+    ecase transfer_call_correct as (gh_ce0 & VCS & RT); eauto.
+    exists gh_ce0; constructor; eauto.
+    econstructor.
+    intros gh_ce1 m_ce1 vres VRS SUCC.
+    ecase RT as (s1 & gh_cr1 & TR & MATH_CR1 & SUCC1); eauto.
     rewrite TR in IN'.
-    ecase analyze_succ as (aa3 & -> & MATCH3); eauto.
+    eapply (sound_stack_succ SUCC1) in STK.
+    ecase analyze_succ as (s1' & -> & MATCH_CR1'); eauto.
 
   - (* tailcall *)
     inv H1.
-    ecase step_valid_callstate as (gh' & VCS). 2:right; eauto. 1:eauto.
+    ecase sound_tailcall as (gh' & VCS & IMP); eauto.
     exists gh'; constructor; eauto.
-    eapply sound_stack_TODO; eassumption.
+    exact (sound_stack_succ_imp STK IMP).
 
   - (* builtin *)
     eapply propagate_to_final in IN'.
       2:{ simpl. left. reflexivity. }
-    ecase transfer_builtin_correct as (aa2 & gh' & TR & MATCH2); eauto.
+    ecase transfer_builtin_correct as (aa2 & gh' & TR & MATCH2 & SUCC); eauto.
     rewrite TR in IN'.
     ecase analyze_succ as (s2 & ? & ?); eauto.
     exists gh'; econstructor; eauto.
-    eapply sound_stack_TODO; eassumption.
+    eapply sound_stack_succ; eauto.
 
   - (* jumptable *)
     eapply propagate_to_final in IN'.
@@ -720,20 +772,21 @@ Proof.
     case final_preserv_gh; eauto.
 
   - (* internal call *)
-    ecase call_init as (aa & gh' & ENTRY & ?); eauto.
+    ecase function_init as (aa & gh' & ENTRY & MATCH & SUCC); eauto.
     ecase analyze_entrypoint as (aa' & ? & ?); eauto.
     exists gh'; econstructor; eauto.
-    eapply sound_stack_TODO; eassumption.
+    apply Mem.alloc_result in ALLOC; subst stk.
+    eapply sound_stack_succ; eauto.
 
    - (* external call *)
-    exists gh; constructor.
-    eapply sound_stack_TODO; eassumption.
+    ecase sound_external_call as (gh' & VRS & SUCC); eauto.
+    exists gh'; econstructor; eauto.
+    eapply sound_stack_succ; eauto.
 
   - (* return *)
     inv STK.
-    case (MATCH m vres) as (aa & gh1 & ? & ?).
+    ecase MATCH as (aa & gh1 & AN & MATCH1 & SUCC); eauto using succ_state_refl.
     exists gh1; econstructor; eauto.
-    eapply sound_stack_TODO; eassumption.
 Qed.
 
 End STEP.
@@ -745,6 +798,12 @@ Let ge := Genv.globalenv prog.
 Inductive sound_state (st : state) : Prop :=
   | sound_state_intro
       (SOUND: forall cunit, linkorder cunit prog -> exists gh, sound_state_base (get_prog_info cunit) ge gh st).
+
+Remark sound_state_inv st cunit:
+  sound_state st -> linkorder cunit prog -> exists bc, sound_state_base (get_prog_info cunit) ge bc st.
+Proof.
+  intros. inv H. eauto.
+Qed.
 
 Theorem sound_initial st
   (INIT : initial_state prog st):
