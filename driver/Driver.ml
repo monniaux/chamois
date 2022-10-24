@@ -215,9 +215,9 @@ Processing options:
   -fprepass      Perform prepass scheduling (only on some architectures) [on]
   -fprepass= <optim> Perform prepass scheduling with the specified optimization [regpres]
                    (<optim>=list: list scheduling, <optim>=revlist: reverse list scheduling, <optim>=regpres: list scheduling aware of register pressure, <optim>=regpres_bis: variant of regpres, <optim>=zigzag: zigzag scheduling, <optim>=ilp: ILP, <optim>=greedy: just packing bundles)
-  -fprepass-alias-rel   Use alias analysis for relative addressing during prepass scheduling [off]
- -fprepass-alias-abs   Use alias analysis for abstract absolute classes of addresses during prepass scheduling [OFF; currently needs disabling of checks, see DISABLING in scheduling/BTL_SEimpl_check.v]
- -fprepass-print-makespan Print makespan information during prepass scheduling
+  -fprepass-alias-rel   Use alias analysis for relative addressing during prepass scheduling [on]
+  -fprepass-alias-abs   Use alias analysis for abstract absolute classes of addresses during prepass scheduling [on]
+  -fprepass-print-makespan Print makespan information during prepass scheduling
   -regpres-threshold n   With `-fprepass= regpres`, set threshold value for number of free registers before trying to decrease register pressure
   -fregpres-wait-window  When register pressure is high, use a 5-cycle waiting window instead of scheduling short paths first (default no)
   -fpostpass     Perform postpass scheduling on aarch64 and kvx [on] 
