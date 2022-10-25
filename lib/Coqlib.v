@@ -845,6 +845,46 @@ Proof.
   exists (a0 :: l1); exists l2; intuition. simpl; congruence.
 Qed.
 
+(* [mapi] *)
+
+Fixpoint mapi_rec (x : Z.t) {A B : Type} (f : Z.t -> A -> B) (l:list A) : list B :=
+    match l with
+      | nil => nil
+      | a :: t => (f x a) :: (mapi_rec (Z.succ x) f t)
+    end.
+
+Definition mapi := @mapi_rec 0%Z.
+Global Arguments mapi {A} {B}.
+
+Lemma list_nth_z_mapi_rec:
+  forall {A B : Type} l (f : Z -> A -> B) z z0 (x : A)
+         (NTH : (list_nth_z l z) = Some x),
+    list_nth_z (mapi_rec z0 f l) z = Some (f (z0 + z)%Z x).
+Proof.
+  induction l; cbn; intros.
+  discriminate.
+  destruct (zeq z 0) as [ZERO | OTHER].
+  { subst z.
+    rewrite Z.add_0_r.
+    congruence.
+  }
+  rewrite IHl with (x := x) by assumption.
+  f_equal. f_equal.
+  lia.
+Qed.
+
+Lemma list_nth_z_mapi:
+  forall {A B : Type} l (f : Z -> A -> B) z (x : A)
+         (NTH : (list_nth_z l z) = Some x),
+    list_nth_z (mapi f l) z = Some (f z x).
+Proof.
+  unfold mapi.
+  intros.
+  erewrite list_nth_z_mapi_rec by eassumption.
+  rewrite Z.add_0_l.
+  reflexivity.
+Qed.
+
 (** Properties of [List.app] (concatenation) *)
 
 Lemma list_append_injective_l:

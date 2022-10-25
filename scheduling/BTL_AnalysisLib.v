@@ -1,6 +1,7 @@
 Require Import ZArith List Maps Coqlib Lattice.
 Require Import AST BTL Registers Op.
 Require Import Linking Values Integers Memory Events Globalenvs.
+Require Import AnalysisDomain.
 Require RTL ValueDomain.
 Require Kildall MultiFixpoint.
 
@@ -34,44 +35,6 @@ Fixpoint match_tree {A : Type} (P : A -> Prop) (tr : binary_tree A) :=
   | binary_tree_split l r =>
       match_tree P l \/ match_tree P r
   end.
-
-Fixpoint mapi_rec (x : Z.t) {A B : Type} (f : Z.t -> A -> B) (l:list A) : list B :=
-    match l with
-      | nil => nil
-      | a :: t => (f x a) :: (mapi_rec (Z.succ x) f t)
-    end.
-
-Definition mapi := @mapi_rec 0%Z.
-Global Arguments mapi {A} {B}.
-
-Lemma list_nth_z_mapi_rec:
-  forall {A B : Type} l (f : Z -> A -> B) z z0 (x : A)
-         (NTH : (list_nth_z l z) = Some x),
-    list_nth_z (mapi_rec z0 f l) z = Some (f (z0 + z)%Z x).
-Proof.
-  induction l; cbn; intros.
-  discriminate.
-  destruct (zeq z 0) as [ZERO | OTHER].
-  { subst z.
-    rewrite Z.add_0_r.
-    congruence.
-  }
-  rewrite IHl with (x := x) by assumption.
-  f_equal. f_equal.
-  lia.
-Qed.
-
-Lemma list_nth_z_mapi:
-  forall {A B : Type} l (f : Z -> A -> B) z (x : A)
-         (NTH : (list_nth_z l z) = Some x),
-    list_nth_z (mapi f l) z = Some (f z x).
-Proof.
-  unfold mapi.
-  intros.
-  erewrite list_nth_z_mapi_rec by eassumption.
-  rewrite Z.add_0_l.
-  reflexivity.
-Qed.
 
 Fixpoint flatten_outcomes_rec
            { T : Type} (t : binary_tree (list T)) (already : list T) : list T :=
@@ -144,173 +107,18 @@ Definition In_tree {T : Type} (l0 : T) : binary_tree T -> Prop :=
 
 End BINARY_TREE.
 
-Definition ghost_env := ValueDomain.block_classification.  
+Module BTL_IRspec <: IRspec.
+  Definition function := BTL.function.
+  Definition node := RTL.node.
+  Definition fn_stacksize := BTL.fn_stacksize.
+  Definition fn_params := BTL.fn_params.
+  Definition funsig := BTL.funsig.
+End BTL_IRspec.
 
-Module Type AADomain.
-  Declare Module VA : SEMILATTICE_WITH_WIDENING.
- 
-  Parameter astate : Type.
-  Parameter Astate : astate -> VA.t.
-  Parameter filter_astate: VA.t -> option astate.
-  Axiom filter_astate_bot: filter_astate VA.bot = None.
-  Axiom filter_iff_Astate: forall s s', filter_astate s = Some s' <-> s = Astate s'.
-  Axiom filter_ge: forall s s', VA.ge s s' -> filter_astate s = None -> filter_astate s' = None.
-
-  (* default value used if the analysis fails*)
-  Parameter default_top : VA.t.
-  Axiom ge_default_top: forall s', VA.ge default_top s'.
-
-  Parameter entry_state : function -> VA.t.
-
-  (* Information about the program that can be used by the transfer functions *)
-  Parameter prog_info : Type.
-  Parameter get_prog_info : program -> prog_info.
- 
-  Parameter transfer_op        : prog_info -> operation -> list reg -> reg ->
-                                 astate -> VA.t.
-  Parameter transfer_load      : prog_info -> trapping_mode -> memory_chunk -> addressing -> list reg -> reg ->
-                                 astate -> VA.t.
-  Parameter transfer_store     : prog_info -> memory_chunk -> addressing -> list reg -> reg ->
-                                 astate -> VA.t.
-  Parameter transfer_condition : prog_info -> condition -> list reg ->
-                                 astate -> VA.t * VA.t.
-  Parameter transfer_call      : prog_info -> list reg -> reg ->
-                                 astate -> VA.t.
-  Parameter transfer_builtin   : prog_info -> external_function -> list (builtin_arg reg) -> builtin_res reg ->
-                                 astate -> VA.t.
-  Parameter transfer_jumpi     : prog_info -> reg -> int ->
-                                 astate -> VA.t.
-
-  (* widening points *)
-  Parameter widen_node : function -> RTL.node -> bool.
-
-  (** Semantics *)
-
-  Parameter asmatch : prog_info -> genv -> ghost_env -> block(*sp*) -> RTL.regset -> mem -> astate -> Prop.
-
-  Parameter valid_callstate : prog_info -> genv -> ghost_env -> mem -> list val -> Prop.
-
-  Parameter valid_returnstate : prog_info -> genv -> ghost_env -> mem -> val -> Prop.
-
-  Parameter succ_state : prog_info -> genv -> block(*bound*) ->
-                         ghost_env -> mem ->
-                         ghost_env -> mem -> Prop.
-                                            
-  
-  Axiom asmatch_ge: forall pi ge gh sp rs m s0 s1,
-    VA.ge (Astate s1) (Astate s0) ->
-    asmatch pi ge gh sp rs m s0 ->
-    asmatch pi ge gh sp rs m s1.
-
-  Axiom succ_state_refl : forall pi ge bd gh m,
-    succ_state pi ge bd gh m gh m.
-
-  Axiom succ_state_trans : forall pi ge bd gh0 m0 gh1 m1 gh2 m2,
-    succ_state pi ge bd gh0 m0 gh1 m1 ->
-    succ_state pi ge bd gh1 m1 gh2 m2 ->
-    succ_state pi ge bd gh0 m0 gh2 m2.
-
-  Axiom initial_valid_callstate: forall prog f m _bc cu
-    (INIT : initial_state prog (Callstate nil f nil m _bc))
-    (LINK : linkorder cu prog),
-    exists gh, valid_callstate (get_prog_info cu) (Genv.globalenv prog) gh m nil.
-
-  Axiom sound_tailcall: forall pi ge gh sp m lo hi m' rs aa args
-    (MATCH : asmatch pi ge gh sp rs m aa)
-    (MEM : Mem.free m sp lo hi = Some m'),
-    exists gh',
-      valid_callstate pi ge gh' m' (rs ## args) /\
-      (forall gh1 m1, succ_state pi ge (Mem.nextblock m') gh' m' gh1 m1 ->
-                      succ_state pi ge sp gh m gh1 m1).
-
-  Axiom sound_return: forall pi ge gh sp m lo hi m' rs aa or
-    (MATCH : asmatch pi ge gh sp rs m aa)
-    (MEM : Mem.free m sp lo hi = Some m'),
-    exists gh',
-      valid_returnstate pi ge gh' m' (regmap_optget or Vundef rs) /\
-      succ_state pi ge sp gh m gh' m'.
-
-  Axiom sound_external_call: forall pi ge gh m args ef t res m'
-    (VCS : valid_callstate pi ge gh m args)
-    (EXTCALL : external_call ef ge args m t res m'),
-    exists gh',
-      valid_returnstate pi ge gh' m' res /\
-      succ_state pi ge (Mem.nextblock m) gh m gh' m'.
-
-  Axiom function_init: forall pi ge gh m args f m' sp
-    (VCS : valid_callstate pi ge gh m args)
-    (ALLOC: Mem.alloc m 0 (fn_stacksize f) = (m', sp)),
-    exists aa gh',
-      entry_state f = Astate aa /\
-      asmatch pi ge gh' sp (RTL.init_regs args (fn_params f)) m' aa /\
-      succ_state pi ge sp gh m gh' m'.
-
-
-  Axiom transfer_op_correct: forall pi ge gh sp rs m s0 op args res v
-    (MATCH : asmatch pi ge gh sp rs m s0)
-    (EVAL  : eval_operation ge (Vptr sp Ptrofs.zero) op rs ## args m = Some v),
-    exists s1,
-      transfer_op pi op args res s0 = Astate s1 /\
-      asmatch pi ge gh sp (rs#res <- v) m s1.
-
-  Axiom transfer_load_correct: forall pi ge gh sp rs m s0 _bc trap chunk addr args aaddr res v
-    (MATCH : asmatch pi ge gh sp rs m s0)
-    (LOAD  : has_loaded ge (Vptr sp Ptrofs.zero) _bc rs m chunk addr args aaddr v trap),
-    exists s1,
-      transfer_load pi trap chunk addr args res s0 = Astate s1 /\
-      asmatch pi ge gh sp (rs#res <- v) m s1.
-
-  Axiom transfer_store_correct: forall pi ge gh sp rs m s0 chunk addr args a src m'
-    (MATCH : asmatch pi ge gh sp rs m s0)
-    (EVAL  : eval_addressing ge (Vptr sp Ptrofs.zero) addr rs##args = Some a)
-    (STORE : Mem.storev chunk m a rs # src = Some m'),
-    exists s1,
-      transfer_store pi chunk addr args src s0 = Astate s1 /\
-      asmatch pi ge gh sp rs m' s1 /\
-      succ_state pi ge sp gh m gh m'.
-
-  Axiom transfer_condition_correct: forall pi ge gh sp rs m s0 cond args b
-    (MATCH : asmatch pi ge gh sp rs m s0)
-    (EVAL : eval_condition cond rs ## args m = Some b),
-    exists s1,
-      (let (sso, snot) := transfer_condition pi cond args s0 in
-       if b then sso else snot) = Astate s1 /\
-      asmatch pi ge gh sp rs m s1.
-
-  Axiom transfer_call_correct: forall pi ge gh sp rs m s0 args res
-    (MATCH : asmatch pi ge gh sp rs m s0),
-    exists gh_ce0,
-      valid_callstate pi ge gh_ce0 m (rs ## args) /\
-    forall gh_ce1 m' vres,
-      valid_returnstate pi ge gh_ce1 m' vres ->
-      succ_state pi ge (Mem.nextblock m) gh_ce0 m gh_ce1 m' ->
-    exists s1 gh_cr1,
-      transfer_call pi args res s0 = Astate s1 /\
-      asmatch pi ge gh_cr1 sp (rs # res <- vres) m' s1 /\
-      succ_state pi ge sp gh m gh_cr1 m'.
-
-  Axiom transfer_builtin_correct: forall pi ge gh sp rs m s0 args vargs ef t vres m' res
-    (MATCH : asmatch pi ge gh sp rs m s0)
-    (EVAL  : eval_builtin_args ge (fun r : positive => rs # r) (Vptr sp Ptrofs.zero) m args vargs)
-    (CALL  : external_call ef ge vargs m t vres m'),
-    exists s1 gh',
-      transfer_builtin pi ef args res s0 = Astate s1 /\
-      asmatch pi ge gh' sp (regmap_setres res vres rs) m' s1 /\
-      succ_state pi ge sp gh m gh' m'.
-
-  Axiom transfer_jumpi_correct: forall pi ge gh sp rs m s0 arg i
-    (MATCH : asmatch pi ge gh sp rs m s0)
-    (R_EQ : rs # arg = Vint i),
-    exists s1,
-      transfer_jumpi pi arg i s0 = Astate s1 /\
-      asmatch pi ge gh sp rs m s1.
-
-End AADomain.
-
-Module BTL_AbstractAnalysis (NS : Kildall.NODE_SET) (D : AADomain).
+Module BTL_AbstractAnalysis (D : AADomain BTL_IRspec).
   Include D.
 
-  Module DS := MultiFixpoint.Solver(NS)(D.VA).
+  Module DS := MultiFixpoint.Solver(Kildall.NodeSetForward)(D.VA).
 
 Definition outcome :=  (VA.t * (option final))%type.
 Definition outcomes := binary_tree outcome.
@@ -570,8 +378,8 @@ Proof.
     + right. apply IHoc1_2; auto.
 Qed.
 
-Lemma transfer_iblock_correct _bc ib e m e' m' ofi
-  (STEP : iblock_istep ge (Vptr sp Ptrofs.zero) _bc e m ib e' m' ofi):
+Lemma transfer_iblock_correct ib e m e' m' ofi
+  (STEP : iblock_istep ge (Vptr sp Ptrofs.zero) None e m ib e' m' ofi):
   forall s (MATCH : amatch e m s),
     match_outcomes e' m' ofi (transfer_iblock pi ib s) /\
     succ_state pi ge sp gh m gh m'.
@@ -581,7 +389,8 @@ Proof.
   - slv.
   - slv.
   - eapply transfer_op_correct    in EVAL  as (s1 & -> & ?); eauto. slv.
-  - eapply transfer_load_correct  in LOAD  as (s1 & -> & ?); eauto. slv.
+  - apply has_loaded_iff_RTL in LOAD.
+    eapply transfer_load_correct  in LOAD  as (s1 & -> & ?); eauto. slv.
   - eapply transfer_store_correct in STORE as (s1 & -> & ?); eauto. slv.
   - case (IHSTEP _ MATCH) as (IH & SUCC). split. 2:exact SUCC.
     apply match_apply_on_outcomes1.
@@ -692,10 +501,10 @@ Definition final_preserv_gh (f : final) : bool :=
   | _ => false
   end.
 
-Lemma sound_step_base_exec_iblock stack f sp pc rs m _bc0 _bc1 _bc2 trace gh ib rs' m' fin st'
+Lemma sound_step_base_exec_iblock stack f sp pc rs m _bc0 _bc2 trace gh ib rs' m' fin st'
   (SOUND: sound_state_base gh (State stack f sp pc rs m _bc0))
   (PC: (fn_code f) ! pc = Some ib)
-  (ISTEP: iblock_istep ge sp _bc1 rs m (entry ib) rs' m' (Some fin))
+  (ISTEP: iblock_istep ge sp None rs m (entry ib) rs' m' (Some fin))
   (FINAL: final_step ge stack f sp rs' m' _bc2 fin trace st'):
   if final_preserv_gh fin
   then sound_state_base gh st'
@@ -760,8 +569,8 @@ Proof.
     econstructor; eauto.
 Qed.
 
-Theorem sound_step_base strict st t st' gh
-  (STEP:  BTL.step strict ge st t st')
+Theorem sound_step_base st t st' gh
+  (STEP:  BTL.step false ge st t st')
   (SOUND: sound_state_base gh st):
   exists gh', sound_state_base gh' st'.
 Proof.
@@ -815,8 +624,8 @@ Proof.
   exists gh; repeat constructor; auto.
 Qed.
 
-Theorem sound_step strict st t st'
-  (STEP  : BTL.step strict ge st t st')
+Theorem sound_step st t st'
+  (STEP  : BTL.step false ge st t st')
   (SOUND : sound_state st):
   sound_state st'.
 Proof.

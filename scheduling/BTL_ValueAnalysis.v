@@ -7,11 +7,11 @@
 (* *********************************************************************)
 
 Require Import Coqlib ZArith Lattice.
-Require Import BTL_AnalysisLib.
+Require Import AnalysisDomain.
 Require Import ValueDomain ValueAOp.
-Require Import Linking AST BTL Op Registers Builtins.
+Require Import Linking AST Op Registers Builtins.
 Require Import Values Memory Integers Globalenvs Events.
-Require ValueAnalysis.
+Require ValueAnalysis BTL_AnalysisLib.
 Require Axioms.
 
 (* Auxiliary *)
@@ -101,7 +101,7 @@ Local Hint Resolve romatch_storev : va.
 
 (* Domain *)
 
-Module ValueAADomain <: AADomain.
+Module ValueAADomain (IR : IRspec) <: AADomain IR.
   Module VA := VAW.
  
   Inductive astate' : Type :=
@@ -134,9 +134,10 @@ Module ValueAADomain <: AADomain.
     - eapply mmatch_top'; eassumption.
   Qed.
 
-  Definition entry_state (f : function) : VA.t :=
-    VA.State (einit_regs f.(fn_params)) ValueAnalysis.mfunction_entry.
+  Definition entry_state (f : IR.function) : VA.t :=
+    VA.State (einit_regs (IR.fn_params f)) ValueAnalysis.mfunction_entry.
 
+  Definition program := AST.program (fundef IR.function) unit.
   Definition prog_info : Type := romem.
   Definition get_prog_info (p : program) : prog_info := ValueAnalysis.romem_for p.
  
@@ -192,9 +193,11 @@ Module ValueAADomain <: AADomain.
     VA.State (AE.set arg (I i) ae) am.
 
   (* widening points *)
-  Definition widen_node (_ : function) (_ : RTL.node) : bool := false.
+  Definition widen_node (_ : IR.function) (_ : IR.node) : bool := false.
 
   (** Semantics *)
+
+  Local Notation genv := (Genv.t (fundef IR.function) unit).
 
   Inductive asmatch' (bc : block_classification) (rm : romem) (ge : genv) (sp : block) (e : RTL.regset) (m : mem)
                      (ae : aenv) (am : amem) : Prop :=
@@ -373,12 +376,16 @@ Module ValueAADomain <: AADomain.
     unfold Genv.perm_globvar in V; rewrite RO, NVOL in V. inv V.
   Qed.
 
-  Lemma initial_valid_callstate prog f m _bc cu
-    (INIT : initial_state prog (Callstate nil f nil m _bc))
-    (LINK : linkorder cu prog):
+  Lemma initial_valid_callstate prog b f m cu:
+    let ge := Genv.globalenv prog in
+    Genv.init_mem prog = Some m ->
+    Genv.find_symbol ge prog.(prog_main) = Some b ->
+    Genv.find_funct_ptr ge b = Some f ->
+    IR.funsig f = signature_main ->
+    forall (LINK : linkorder cu prog),
     exists gh, valid_callstate (get_prog_info cu) (Genv.globalenv prog) gh m nil.
   Proof.
-    inv INIT.
+    intros.
     ecase initial_mem_matches as (bc & GE & ? & NS & RO & ?); eauto.
     exists bc; constructor; auto.
     apply mmatch_inj_top with m.
@@ -455,10 +462,10 @@ Module ValueAADomain <: AADomain.
 
   Lemma function_init pi ge gh m args f m' sp
     (VCS : valid_callstate pi ge gh m args)
-    (ALLOC: Mem.alloc m 0 (fn_stacksize f) = (m', sp)):
+    (ALLOC: Mem.alloc m 0 (IR.fn_stacksize f) = (m', sp)):
     exists aa gh',
       entry_state f = Astate aa /\
-      asmatch pi ge gh' sp (RTL.init_regs args (fn_params f)) m' aa /\
+      asmatch pi ge gh' sp (RTL.init_regs args (IR.fn_params f)) m' aa /\
       succ_state pi ge sp gh m gh' m'.
   Proof.
     case VCS as [].
@@ -494,9 +501,9 @@ Module ValueAADomain <: AADomain.
     eapply eval_static_operation_sound; eauto with va.
   Qed.
 
-  Lemma transfer_load_correct _bc trap chunk addr args aaddr res v
+  Lemma transfer_load_correct trap chunk addr args res v
     (MATCH : asmatch pi ge gh sp rs m s0)
-    (LOAD  : has_loaded ge (Vptr sp Ptrofs.zero) _bc rs m chunk addr args aaddr v trap):
+    (LOAD  : RTL.has_loaded ge (Vptr sp Ptrofs.zero) rs m chunk addr args v trap):
     exists s1,
       transfer_load pi trap chunk addr args res s0 = Astate s1 /\
       asmatch pi ge gh sp (rs#res <- v) m s1.
@@ -675,5 +682,8 @@ Module ValueAADomain <: AADomain.
                 transfer_call transfer_builtin transfer_jumpi.
 End ValueAADomain.
 
-Module AA := BTL_AbstractAnalysis(Kildall.NodeSetForward)(ValueAADomain).
-Definition analyze : romem -> function -> Maps.PMap.t VA.t := AA.analyze.
+(* Specialization to BTL *)
+
+Module AAD := ValueAADomain BTL_AnalysisLib.BTL_IRspec.
+Module AA  := BTL_AnalysisLib.BTL_AbstractAnalysis AAD.
+Definition analyze : romem -> BTL.function -> Maps.PMap.t VA.t := AA.analyze.

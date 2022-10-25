@@ -11,7 +11,7 @@ End BTL_VAannotConfig.
 
 Module BTL_VAannot (C : BTL_VAannotConfig).
 
-Import ValueAADomain.
+Import AAD.
 
 Definition c_Vbot : aval :=
   if C.conservative_bot then Vtop else Vbot.

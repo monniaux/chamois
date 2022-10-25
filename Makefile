@@ -128,8 +128,9 @@ BACKEND=\
   Duplicate.v Duplicateproof.v Duplicatepasses.v \
   RTLtyping.v \
   Kildall.v Liveness.v \
+  AnalysisDomain.v RTL_AnalysisLib.v \
   ValueDomain.v ValueAOp.v ValueAnalysis.v \
-  ZIntervalDomain.v ZIntervalAOp.v \
+  ZIntervalDomain.v ZIntervalAOp.v ZIntervalAnalysis.v \
   ConstpropOp.v Constprop.v ConstpropOpproof.v Constpropproof.v \
   Inject.v Injectproof.v \
   CSEdomain.v CombineOp.v CSE.v CombineOpproof.v CSEproof.v \
