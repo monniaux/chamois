@@ -70,10 +70,10 @@ tests_s: $(TESTS_CCOMP_TARGET_S)
 tests_O3: $(TESTS_CMP_O3)
 
 %.ccomp.target.s : %.c
-	$(TARGET_CCOMP) $(CCOMPOPTS) $(CCOMPFLAGS) -S -o $@ $<
+	$(TARGET_CCOMP) $(CCOMPOPTS) $(CCOMPFLAGS) -S -o $@ $< 2> $*.ccomp.target.log
 
 %.gcc.target.s : %.c
-	$(TARGET_CC) $(TARGET_CFLAGS) -S -o $@ $<
+	$(TARGET_CC) $(TARGET_CFLAGS) -S -o $@ $< 2> $*.gcc.target.s
 
 %.gcc_O3.target.s : %.c
 	$(TARGET_CC) $(TARGET_CFLAGS) -O3 -S -o $@ $<
