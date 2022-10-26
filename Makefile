@@ -131,6 +131,7 @@ BACKEND=\
   AnalysisDomain.v RTL_AnalysisLib.v \
   ValueDomain.v ValueAOp.v ValueAnalysis.v \
   ZIntervalDomain.v ZIntervalAOp.v ZIntervalAnalysis.v \
+  IntPromotionCommon.v IntPromotion.v \
   ConstpropOp.v Constprop.v ConstpropOpproof.v Constpropproof.v \
   Inject.v Injectproof.v \
   CSEdomain.v CombineOp.v CSE.v CombineOpproof.v CSEproof.v \

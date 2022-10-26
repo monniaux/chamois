@@ -1,47 +1,9 @@
 Require Import Coqlib.
 Require Import Op.
 Require Import Values Integers.
+Require Import IntPromotionCommon.
+Require Import ZIntervalDomain.
 Import ListNotations.
-
-(* NB: using an usigned extension, since the interval domain reason about the unsigned values. *)
-Definition promote (n : int) : int64 :=
-  Int64.repr (Int.unsigned n).
-
-Definition in_int_range (x : Z) : Prop :=
-  0 <= x <= Int.max_unsigned.
-
-Definition in_int_pos_range (x : Z) : Prop :=
-  0 <= x <= Int.max_signed.
-
-Lemma promote_unsigned_eq i:
-  Int64.unsigned (promote i) = Int.unsigned i.
-Proof.
-  unfold promote.
-  rewrite Int64.unsigned_repr by apply Int64.int_unsigned_range.
-  reflexivity.
-Qed.
-
-Lemma promote_signed_eq i:
-  in_int_pos_range (Int.unsigned i) ->
-  Int64.signed (promote i) = Int.signed i.
-Proof.
-  intros [_ Lt].
-  unfold Int64.signed, Int.signed.
-  rewrite !zlt_true; unfold promote.
-  - rewrite Int64.unsigned_repr
-      by apply Int64.int_unsigned_range.
-    reflexivity.
-  - revert Lt. unfold Int.max_signed. lia.
-  - rewrite Int64.unsigned_repr
-      by apply Int64.int_unsigned_range.
-    assert (Int.max_signed < Int64.half_modulus)
-      by (cbn; lia).
-    lia.
-Qed.
-
-Inductive op_promotion : Set :=
-  | OpProm (op' : operation) (args : list bool) (res : bool)
-  | OpNoProm.
 
 Definition promote_op (op : operation) : op_promotion :=
   match op with
@@ -58,31 +20,54 @@ Definition promote_op (op : operation) : op_promotion :=
 
 Inductive promotable_op : operation -> list val -> Prop :=
   | promotable_move x:
-      promotable_op Omove (x :: nil)
+      promotable_op Omove [x]
   (* We do not handle the pointer + integer case since it would return Vundef *)
   | promotable_add i1 i2:
       in_int_range (Int.unsigned i1 + Int.unsigned i2) ->
-      promotable_op Oadd (Vint i1 :: Vint i2 :: nil)
+      promotable_op Oadd [Vint i1; Vint i2]
   | promotable_addimm i1 n:
       in_int_range (Int.unsigned i1 + Int.unsigned n) ->
-      promotable_op (Oaddimm n) (Vint i1 :: nil)
+      promotable_op (Oaddimm n) [Vint i1]
   | promotable_sub i1 i2:
       in_int_range (Int.unsigned i1 - Int.unsigned i2) ->
-      promotable_op Osub (Vint i1 :: Vint i2 :: nil)
+      promotable_op Osub [Vint i1; Vint i2]
   | promotable_shl i1 i2:
       Int.ltu i2 Int.iwordsize = true ->
       in_int_range (Z.shiftl (Int.unsigned i1) (Int.unsigned i2)) ->
-      promotable_op Oshl (Vint i1 :: Vint i2 :: nil)
+      promotable_op Oshl [Vint i1; Vint i2]
   | promotable_shlimm i1 n:
       Int.ltu n Int.iwordsize = true ->
       in_int_range (Z.shiftl (Int.unsigned i1) (Int.unsigned n)) ->
-      promotable_op (Oshlimm n) (Vint i1 :: nil)
+      promotable_op (Oshlimm n) [Vint i1]
   | promote_cast32s i1:
       in_int_pos_range (Int.unsigned i1) ->
-      promotable_op Ocast32signed (Vint i1 :: nil)
+      promotable_op Ocast32signed [Vint i1]
   | promote_cast32u i1:
-      promotable_op Ocast32unsigned (Vint i1 :: nil)
+      promotable_op Ocast32unsigned [Vint i1]
   .
+
+Lemma int_unsigned_pos n:
+  0 <=? Int.unsigned n = true.
+Proof.
+  apply Z.leb_le; apply Int.unsigned_range.
+Qed.
+
+Definition is_promotable_op (op : operation) (args : list ival) : bool :=
+  match op, args with
+  | Omove,           [x]                => true
+  | Oadd,            [Iint i1; Iint i2] => is_in_int_range (Itv.add (Itv32.mod_itv i1) (Itv32.mod_itv i2))
+  | Oaddimm n,       [Iint i1]          => is_in_int_range (Itv.add (Itv32.mod_itv i1) (Itv.intconst (Int.unsigned n)))
+  | Osub,            [Iint i1; Iint i2] => is_in_int_range (Itv.sub (Itv32.mod_itv i1) (Itv32.mod_itv i2))
+  | Oshl,            [Iint i1; Iint i2] => zlt (Itv.itv_hi (Itv32.mod_itv i2)) Int.zwordsize &&
+                                           is_in_int_range (Itv.shl (Itv32.mod_itv i1) (Itv32.mod_itv i2)
+                                                                    (Itv32.mod_lo  i1) (Itv32.mod_lo  i2))
+  | Oshlimm n,       [Iint i1]          => Int.ltu n Int.iwordsize &&
+                                           is_in_int_range (Itv.shl (Itv32.mod_itv i1) (Itv.intconst (Int.unsigned n))
+                                                                    (Itv32.mod_lo  i1) (int_unsigned_pos _))
+  | Ocast32signed,   [Iint i1]          => is_int_pos i1
+  | Ocast32unsigned, [Iint i1]          => true
+  | _, _ => false
+  end.
 
 
 Definition promote_condition (cond : condition) : option condition :=
@@ -98,39 +83,26 @@ Inductive promotable_condition : condition -> list val -> Prop :=
   | promotable_comp c i1 i2:
       in_int_pos_range (Int.unsigned i1) ->
       in_int_pos_range (Int.unsigned i2) ->
-      promotable_condition (Ccomp c) (Vint i1 :: Vint i2 :: nil)
+      promotable_condition (Ccomp c) [Vint i1; Vint i2]
   | promotable_compu c i1 i2:
-      promotable_condition (Ccompu c) (Vint i1 :: Vint i2 :: nil)
+      promotable_condition (Ccompu c) [Vint i1; Vint i2]
   | promotable_compimm c i1 n:
       in_int_pos_range (Int.unsigned i1) ->
       in_int_pos_range (Int.unsigned n) ->
-      promotable_condition (Ccompimm c n) (Vint i1 :: nil)
+      promotable_condition (Ccompimm c n) [Vint i1]
   | promotable_compuimm c i1 n:
-      promotable_condition (Ccompuimm c n) (Vint i1 :: nil).
+      promotable_condition (Ccompuimm c n) [Vint i1].
 
-
-Definition promote_val (v : val) : val :=
-  match v with
-  | Vint i => Vlong (promote i)
-  | _ => v
+Definition is_promotable_condition (cond : condition) (args : list ival) : bool :=
+  match cond, args with
+  | Ccomp     c,   [Iint i1; Iint i2] => is_int_pos i1 && is_int_pos i2
+  | Ccompu    c,   [Iint i1; Iint i2] => true
+  | Ccompimm  c n, [Iint i1]          => is_int_pos i1 && is_imm_pos n
+  | Ccompuimm c n, [Iint i1]          => true
+  | _,_ => false
   end.
 
-Definition promote_valb (a : bool * val) : val :=
-  let (p, v) := a in
-  if p then promote_val v else v.
-
-Lemma ltu_wordsize_64 [i]
-  (H : Int.ltu i Int.iwordsize = true):
-  Int.ltu i Int64.iwordsize' = true.
-Proof.
-  apply zlt_true.
-  apply Int.ltu_inv in H.
-  assert (Int.unsigned Int.iwordsize <= Int.unsigned Int64.iwordsize'). {
-    unfold Int.iwordsize, Int64.iwordsize'.
-    rewrite !Int.unsigned_repr; cbn; lia.
-  }
-  lia.
-Qed.
+(** Soundness *)
 
 Lemma promote_op_sound F V ge sp (op op' : operation) (pargs : list bool) (pres : bool) (vl : list val) m v
   (PBL  : promotable_op op vl)
@@ -169,58 +141,67 @@ Proof.
     reflexivity.
 Qed.
 
-Definition cmp_Z (c : comparison) (x y : Z) : bool :=
-  match c with
-  | Ceq => zeq x y
-  | Cne => negb (zeq x y)
-  | Clt => if zlt x y then true else false
-  | Cle => negb (if zlt y x then true else false)
-  | Cgt => if zlt y x then true else false
-  | Cge => negb (if zlt x y then true else false)
-  end.
+Local Ltac TAC_is_promotable PROM :=
+  simpl in PROM; try discriminate PROM;
+  repeat (match goal with
+          | PROM : context f [match ?arg with |_ => _ end] |- _ =>
+              destruct arg; try discriminate PROM
+          end);
+  InvBooleans;
+  repeat (match goal with
+          | H : list_forall2 _ _ _ |- _ => inv H
+          end);
+  repeat (match goal with
+          | H : vmatch _ (Iint _) |- _ => inversion H; subst; revert H
+          end).
 
-Lemma int_cmp_Z c x y:
-  Int.cmp c x y = cmp_Z c (Int.signed x) (Int.signed y).
+Lemma is_promotable_op_sound op args iargs
+  (MATCH : list_forall2 vmatch args iargs)
+  (PROM  : is_promotable_op op iargs = true):
+  promotable_op op args.
 Proof.
-  case c; simpl; rewrite ?Int.signed_eq; reflexivity.
-Qed.
-
-Lemma int_cmpu_Z c x y:
-  Int.cmpu c x y = cmp_Z c (Int.unsigned x) (Int.unsigned y).
-Proof.
-  reflexivity.
-Qed.
-
-Lemma int64_cmp_Z c x y:
-  Int64.cmp c x y = cmp_Z c (Int64.signed x) (Int64.signed y).
-Proof.
-  case c; simpl; rewrite ?Int64.signed_eq; reflexivity.
-Qed.
-
-Lemma int64_cmpu_Z c x y:
-  Int64.cmpu c x y = cmp_Z c (Int64.unsigned x) (Int64.unsigned y).
-Proof.
-  reflexivity.
+  destruct op; TAC_is_promotable PROM;
+    try solve [constructor; eauto using is_int_pos_sound].
+  - constructor.
+    eapply is_in_int_range_sound in PROM. exact PROM.
+    apply Itv.zmatch_add; auto.
+  - constructor.
+    eapply is_in_int_range_sound in PROM. exact PROM.
+    apply Itv.zmatch_add; auto using Itv.zmatch_intconst.
+  - constructor.
+    eapply is_in_int_range_sound in PROM. exact PROM.
+    apply Itv.zmatch_sub; auto.
+  - constructor.
+    + unfold Int.ltu. rewrite zlt_true. reflexivity.
+      unfold Int.iwordsize; rewrite Int.unsigned_repr by (cbn; lia).
+      apply proj2 in H3.
+      lia.
+    + eapply is_in_int_range_sound; eauto.
+      apply Itv.zmatch_shl; auto.
+  - constructor; auto.
+    eapply is_in_int_range_sound; eauto.
+    apply Itv.zmatch_shl; auto using Itv.zmatch_intconst.
 Qed.
 
 Lemma promote_condition_sound (cond cond' : condition) (vl : list val) m b
   (PBL  : promotable_condition cond vl)
   (PCD  : promote_condition cond = Some cond')
-  (EVAL : @eval_condition cond vl m = Some b):
+  (EVAL : eval_condition cond vl m = Some b):
   eval_condition cond' (map promote_val vl) m = Some b.
 Proof.
   destruct PBL; injection PCD as <-; simpl;
-    simpl in EVAL; try (injection EVAL as <-; simpl).
-  - rewrite int_cmp_Z, int64_cmp_Z.
-    rewrite !promote_signed_eq by assumption.
+    simpl in EVAL; try (injection EVAL as <-; simpl);
+    rewrite ?int_cmp_Z, ?int_cmpu_Z, ?int64_cmp_Z, ?int64_cmpu_Z;
+    first [ rewrite !promote_signed_eq   by assumption
+          | rewrite !promote_unsigned_eq by assumption ];
     reflexivity.
-  - rewrite int_cmpu_Z, int64_cmpu_Z.
-    rewrite !promote_unsigned_eq by assumption.
-    reflexivity.
-  - rewrite int_cmp_Z, int64_cmp_Z.
-    rewrite !promote_signed_eq by assumption.
-    reflexivity.
-  - rewrite int_cmpu_Z, int64_cmpu_Z.
-    rewrite !promote_unsigned_eq by assumption.
-    reflexivity.
+Qed.
+
+Lemma is_promotable_condition_sound cond args iargs
+  (MATCH : list_forall2 vmatch args iargs)
+  (PROM  : is_promotable_condition cond iargs = true):
+  promotable_condition cond args.
+Proof.
+  destruct cond; TAC_is_promotable PROM;
+    constructor; eauto using is_int_pos_sound, is_imm_pos_sound.
 Qed.

@@ -333,6 +333,33 @@ Proof.
   lia.
 Qed.
 
+Program Definition shl (lhs rhs : t)
+  (POS_lhs: 0 <=? itv_lo lhs = true)
+  (POS_rhs: 0 <=? itv_lo rhs = true) : t :=
+  mkinterval (Z.shiftl lhs.(itv_lo) rhs.(itv_lo))
+             (Z.shiftl lhs.(itv_hi) rhs.(itv_hi)) _.
+Next Obligation.
+  destruct lhs, rhs; cbn in *.
+  apply Zle_imp_le_bool.
+  rewrite Z.shiftl_mul_pow2 by lia.
+  rewrite Z.shiftl_mul_pow2 by lia.
+  apply Z.mul_le_mono_nonneg. lia. lia. nia.
+  apply Zpow_facts.Zpower_le_monotone. lia. lia.
+Qed.
+
+Lemma zmatch_shl (x y : Z.t) (a b : t) POS_a POS_b: 
+  zmatch x a -> zmatch y b ->
+  zmatch (Z.shiftl x y) (shl a b POS_a POS_b).
+Proof.
+  intros [] [].
+  constructor; cbn;
+  rewrite !Z.shiftl_mul_pow2 by lia.
+  - apply Z.mul_le_mono_nonneg. lia. lia. nia.
+    apply Zpow_facts.Zpower_le_monotone. lia. lia.
+  - apply Z.mul_le_mono_nonneg. lia. lia. nia.
+    apply Zpow_facts.Zpower_le_monotone. lia. lia.
+Qed.
+
 Program Definition intconst i := mkinterval i i _.
 Next Obligation.
   lia.
@@ -3778,26 +3805,16 @@ Proof.
   apply Int64.unsigned_range.
 Qed.
  
-Program Definition shl v1 v2 :=
+Definition shl v1 v2 :=
   match v1, v2 with
   | (Iint i1), (Iint i2) =>
       if zlt i2.(Int_Modulus_Interval.mod_itv).(Interval.itv_hi) Int.zwordsize
-      then Iint (Int_Modulus_Interval.force (Interval.mkinterval
-             (Z.shiftl i1.(Int_Modulus_Interval.mod_itv).(Interval.itv_lo)
-                       i2.(Int_Modulus_Interval.mod_itv).(Interval.itv_lo))
-             (Z.shiftl i1.(Int_Modulus_Interval.mod_itv).(Interval.itv_hi)
-                       i2.(Int_Modulus_Interval.mod_itv).(Interval.itv_hi)) _))
+      then Iint (Int_Modulus_Interval.force
+             (Interval.shl i1.(Int_Modulus_Interval.mod_itv) i2.(Int_Modulus_Interval.mod_itv)
+                           i1.(Int_Modulus_Interval.mod_lo)  i2.(Int_Modulus_Interval.mod_lo)))
       else Itop
   | _, _ => Itop
   end.
-Next Obligation.
-  destruct i1, i2, mod_itv, mod_itv0. cbn in *.
-  apply Zle_imp_le_bool.
-  rewrite Z.shiftl_mul_pow2 by lia.
-  rewrite Z.shiftl_mul_pow2 by lia.
-  apply Z.mul_le_mono_nonneg. lia. lia. nia.
-  apply Zpow_facts.Zpower_le_monotone. lia. lia.
-Qed.
 
 Lemma shl_sound:
   forall v w x y
@@ -3814,12 +3831,7 @@ Proof.
   destruct zlt; constructor.
   unfold Int.shl. rewrite Int.unsigned_repr_eq.
   apply Int_Modulus_Interval.zmatch_force.
-  constructor; cbn;
-  repeat (rewrite Z.shiftl_mul_pow2 by lia).
-  - apply Z.mul_le_mono_nonneg. lia. lia. nia.
-    apply Zpow_facts.Zpower_le_monotone. lia. lia.
-  - apply Z.mul_le_mono_nonneg. lia. lia. nia.
-    apply Zpow_facts.Zpower_le_monotone. lia. lia.
+  apply Interval.zmatch_shl; constructor; simpl; assumption.
 Qed.
 
 Program Definition shru v1 v2 :=
