@@ -20,4 +20,4 @@ let class_of_type = function
   | AST.Tany32 | AST.Tany64 -> assert false
 
 (* number of available registers per class *)
-let nr_regs = [| 29; 32 |]
+let nr_regs = [| 12; 16 |]
