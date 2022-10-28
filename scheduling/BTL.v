@@ -27,9 +27,37 @@ Import ListNotations.
 Definition exit := node.  (* we may generalize this with register renamings at exit, 
                              like in "phi" nodes of SSA-form *)
 
-(* inst_info is a ghost record to provide instruction information through oracles *)
-Parameter inst_info: Set.
-Extract Constant inst_info => "BTLtypes.inst_info".
+(* [inst_info] is composed of a pure part, used in the semantics, as informations for the
+   oracle and as hint for the verifier and a ghost part [inst_info_ghost] used by the oracles. *)
+Parameter inst_info_ghost : Set.
+Extract Constant inst_info_ghost => "BTLtypes.inst_info_ghost".
+
+Record inst_info := mk_iinfo {
+  addr_aval : option aval;
+  istore_num : positive;
+  iinfo_ghost :  inst_info_ghost;
+}.
+
+Definition make_def_inst_info (gh : inst_info_ghost) : inst_info :=
+  mk_iinfo None 1 gh.
+
+Definition set_store_num (num : positive) (ii : inst_info) :=
+  mk_iinfo ii.(addr_aval)
+           num
+           ii.(iinfo_ghost).
+
+Definition set_addr_aval (a : option aval) (ii : inst_info) :=
+  mk_iinfo a
+           ii.(istore_num)
+           ii.(iinfo_ghost).
+
+Definition copy_inst_info (ii : inst_info) (gh : inst_info_ghost) : inst_info :=
+  mk_iinfo ii.(addr_aval)
+           ii.(istore_num)
+           gh.
+
+Definition store_info_of_iinfo (ii : inst_info) : store_info :=
+  {| store_num := ii.(istore_num); store_aaddr := ii.(addr_aval) |}.
 
 (* block_info is a ghost record to provide block information through oracles *)
 Parameter block_info: Set.
@@ -69,12 +97,12 @@ Inductive iblock: Type :=
   | Bnop (oiinfo: option inst_info) (* nop instruction *)
   | Bop (op:operation) (args:list reg) (dest:reg) (iinfo: inst_info)
       (** performs the arithmetic operation [op] over the values of registers [args], stores the result in [dest] *)
-  | Bload (trap:trapping_mode) (chunk:memory_chunk) (addr:addressing) (args:list reg) (aaddr:aval)
+  | Bload (trap:trapping_mode) (chunk:memory_chunk) (addr:addressing) (args:list reg)
           (dest:reg) (iinfo: inst_info)
       (** loads a [chunk] quantity from the address determined by the addressing mode [addr] 
           and the values of the [args] registers, stores the quantity just read into [dest].
           If trap=NOTRAP, then failures lead to a default value written to [dest]. *)
-  | Bstore (chunk:memory_chunk) (addr:addressing) (args:list reg) (ainfo:store_info) (src:reg) (iinfo: inst_info)
+  | Bstore (chunk:memory_chunk) (addr:addressing) (args:list reg) (src:reg) (iinfo: inst_info)
       (** stores the value of register [src] in the [chunk] quantity at the
           the address determined by the addressing mode [addr] and the
           values of the [args] registers. *)
@@ -210,14 +238,15 @@ Local Open Scope option_monad_scope.
 
 Local Hint Constructors has_loaded: core.
 
-Definition vmatch_opt (bc : option block_classification) (v : val) (a : aval) : Prop :=
-  match bc with
-  | Some bc => vmatch bc v a
-  | None    => True
+(* TODO? with [a : option aval], one can maybe use [bc : block_classification] *)
+Definition vmatch_opt (bc : option block_classification) (v : val) (a : option aval) : Prop :=
+  match bc, a with
+  | Some bc, Some a => vmatch bc v a
+  | _, _            => True
   end.
 
 Inductive has_loaded (sp : val) (bc : option block_classification) (rs : Regmap.t val) (m : mem)
-    (chunk : memory_chunk) (addr : addressing) (args : list positive) (aaddr : aval) (v : val):
+    (chunk : memory_chunk) (addr : addressing) (args : list positive) (aaddr : option aval) (v : val):
     trapping_mode -> Prop :=
   | has_loaded_normal (a : val) (trap : trapping_mode)
       (EVAL: eval_addressing ge sp addr rs ## args = Some a)
@@ -247,14 +276,14 @@ Inductive iblock_istep sp (bc : option block_classification):
   | exec_op rs m op args res v iinfo
      (EVAL: eval_operation ge sp op rs##args m = Some v)
      : iblock_istep sp bc rs m (Bop op args res iinfo) (rs#res <- v) m None
-  | exec_load rs m trap chunk addr args aaddr dst v iinfo
-     (LOAD: has_loaded sp bc rs m chunk addr args aaddr v trap)
-     : iblock_istep sp bc rs m (Bload trap chunk addr args aaddr dst iinfo) (rs#dst <- v) m None
-  | exec_store rs m chunk addr args sinfo src a m' iinfo
+  | exec_load rs m trap chunk addr args dst v (iinfo : inst_info)
+     (LOAD: has_loaded sp bc rs m chunk addr args iinfo.(addr_aval) v trap)
+     : iblock_istep sp bc rs m (Bload trap chunk addr args dst iinfo) (rs#dst <- v) m None
+  | exec_store rs m chunk addr args src a m' (iinfo : inst_info)
      (EVAL: eval_addressing ge sp addr rs##args = Some a)
-     (VMATCH: vmatch_opt bc a (store_aaddr sinfo))
+     (VMATCH: vmatch_opt bc a iinfo.(addr_aval))
      (STORE: Mem.storev chunk m a rs#src = Some m')
-     : iblock_istep sp bc rs m (Bstore chunk addr args sinfo src iinfo) rs m' None
+     : iblock_istep sp bc rs m (Bstore chunk addr args src iinfo) rs m' None
   | exec_seq_stop rs m b1 b2 rs' m' fin
      (EXEC: iblock_istep sp bc rs m b1 rs' m' (Some fin))
      : iblock_istep sp bc rs m (Bseq b1 b2) rs' m' (Some fin)
@@ -339,9 +368,9 @@ Qed.
 Definition vmatch_opt_dec bc v a:
   {vmatch_opt bc v a}+{~vmatch_opt bc v a}.
 Proof.
-  case bc as [bc|]; simpl.
-  - apply vmatch_dec.
-  - left; constructor.
+  case bc as [bc|]; [|simpl; left; trivial].
+  case a  as [a |]; [|simpl; left; trivial].
+  apply vmatch_dec.
 Defined.
 
 Fixpoint iblock_istep_run sp bc ib rs m: option outcome := 
@@ -354,15 +383,15 @@ Fixpoint iblock_istep_run sp bc ib rs m: option outcome :=
   | Bop op args res _ =>
       SOME v <- eval_operation ge sp op rs##args m IN
       Some {| _rs := rs#res <- v; _m:= m; _fin := None |}
-  | Bload TRAP chunk addr args aaddr dst _ =>
-      SOME a <- eval_addressing ge sp addr rs##args IN
-      ASSERT (vmatch_opt_dec bc a aaddr) IN
+  | Bload TRAP chunk addr args dst iinfo =>
+      SOME a <- eval_addressing ge sp addr rs##args  IN
+      ASSERT (vmatch_opt_dec bc a iinfo.(addr_aval)) IN
       SOME v <- Mem.loadv chunk m a IN
       Some {| _rs := rs#dst <- v; _m:= m; _fin := None |}
-  | Bload NOTRAP chunk addr args aaddr dst _ =>
+  | Bload NOTRAP chunk addr args dst iinfo =>
       match eval_addressing ge sp addr rs##args with
       | Some a =>
-          match vmatch_opt_dec bc a aaddr, Mem.loadv chunk m a with
+          match vmatch_opt_dec bc a iinfo.(addr_aval), Mem.loadv chunk m a with
           | left _, Some v => Some {| _rs := rs#dst <- v; _m:= m; _fin := None |}
           | _, _ =>
               Some {| _rs := rs#dst <- Vundef; _m:= m; _fin := None |}
@@ -370,9 +399,9 @@ Fixpoint iblock_istep_run sp bc ib rs m: option outcome :=
       | None =>
           Some {| _rs := rs#dst <- Vundef; _m:= m; _fin := None |}
       end
-  | Bstore chunk addr args sinfo src _ =>
-      SOME a <- eval_addressing ge sp addr rs##args IN
-      ASSERT (vmatch_opt_dec bc a (store_aaddr sinfo)) IN
+  | Bstore chunk addr args src iinfo =>
+      SOME a <- eval_addressing ge sp addr rs##args  IN
+      ASSERT (vmatch_opt_dec bc a iinfo.(addr_aval)) IN
       SOME m' <- Mem.storev chunk m a rs#src IN
       Some {| _rs := rs; _m:= m'; _fin := None |}
  (* composed instructions *)
@@ -387,10 +416,10 @@ Fixpoint iblock_istep_run sp bc ib rs m: option outcome :=
       iblock_istep_run sp bc (if b then ifso else ifnot) rs m
   end.
 
-Lemma iblock_istep_run_equiv_load sp bc ib v rs rs' m trap chunk addr args aaddr dst iinfo ofin
-  (IB: ib = (Bload trap chunk addr args aaddr dst iinfo))
+Lemma iblock_istep_run_equiv_load sp bc ib v rs rs' m trap chunk addr args dst iinfo ofin
+  (IB: ib = (Bload trap chunk addr args dst iinfo))
   (RS': rs' = rs # dst <- v)
-  (LOAD: has_loaded sp bc rs m chunk addr args aaddr v trap):
+  (LOAD: has_loaded sp bc rs m chunk addr args iinfo.(addr_aval) v trap):
   iblock_istep sp bc rs m ib rs' m ofin <->
   iblock_istep_run sp bc ib rs m = Some {| _rs := rs'; _m := m; _fin := ofin |}.
 Proof.

@@ -1844,11 +1844,11 @@ Fixpoint sexec_rec ib (sis:sistate) (k: sistate -> sstate): sstate :=
   | Bop op args res _ => 
      STBIND sis' <- sexec_op op args res sis IN
      k sis'
-  | Bload trap chunk addr args aaddr dst _ => 
-     STBIND sis' <- sexec_load trap chunk addr args aaddr dst sis IN
+  | Bload trap chunk addr args dst iinfo => 
+     STBIND sis' <- sexec_load trap chunk addr args iinfo.(addr_aval) dst sis IN
      k sis'
-  | Bstore chunk addr args sinfo src _ => 
-     STBIND sis' <- sexec_store chunk addr args sinfo src sis IN
+  | Bstore chunk addr args src iinfo => 
+     STBIND sis' <- sexec_store chunk addr args (store_info_of_iinfo iinfo) src sis IN
      k sis'
   (** composed instructions *)
   | Bseq ib1 ib2 =>
@@ -1886,14 +1886,15 @@ Proof.
   induction ISTEP; simpl; eauto; intros.
   - (* final *) autodestruct; intuition eauto.
   - (* op *) 
-    exploit sexec_op_TRIV_alive; eauto.
-    intros (sis' & EQ & TRIV); try_simplify_someHyps.
+    ecase sexec_op_TRIV_alive as (sis' & EQ & TRIV); eauto.
+    try_simplify_someHyps.
   - (* load *) 
-    exploit sexec_load_TRIV_alive; eauto.
-    intros (sis' & EQ & TRIV); try_simplify_someHyps.
-  - (* store *) 
-     exploit sexec_store_TRIV_alive; eauto.
-     intros (sis' & EQ & TRIV); try_simplify_someHyps.
+    ecase sexec_load_TRIV_alive as (sis' & EQ & TRIV); eauto.
+    try_simplify_someHyps.
+  - (* store *)
+    ecase sexec_store_TRIV_alive as (sis' & EQ & TRIV); eauto.
+    try_simplify_someHyps; intros; apply CONT; auto.
+    eapply sexec_store_correct; eauto; simpl; auto.
   - (* condition *)
     autodestruct; intros; eauto.
     eapply sem_Scond; eauto.
@@ -2159,7 +2160,9 @@ Proof.
           solve [econstructor; eauto; intros; congruence
                 |rewrite EQ0; discriminate 1
                 |rewrite EQ2; injection 1 as ->; auto].
-  - repeat autodestruct; eauto.
+  - repeat autodestruct.
+      { exists s; split; auto.
+        eapply sexec_store_correct; eauto; simpl; auto. }
     all:
       intros; apply CONT with (sis':=s); auto;
       eapply sexec_store_abort; eauto;

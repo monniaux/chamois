@@ -142,9 +142,9 @@ Fixpoint transfer_iblock (pi: prog_info) (ib : iblock) (s : astate) : outcomes :
   | Bnop  _ => binary_tree_leaf (Astate s, None)
   | Bop op args res _ =>
       binary_tree_leaf (transfer_op pi op args res s, None)
-  | Bload trap chunk addr args _ dst _ =>
+  | Bload trap chunk addr args dst _ =>
       binary_tree_leaf (transfer_load pi trap chunk addr args dst s, None)
-  | Bstore chunk addr args _ src _ =>
+  | Bstore chunk addr args src _ =>
       binary_tree_leaf (transfer_store pi chunk addr args src s, None)
   | Bseq b1 b2 =>
       apply_on_outcomes (transfer_iblock pi b2)

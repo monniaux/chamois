@@ -234,7 +234,7 @@ Record address := mk_addr {
   a_chunk: memory_chunk;
   a_addr:  addressing;
   a_args:  list_sval;
-  a_aval:  aval
+  a_aval:  option aval
 }.
 
 Definition eval_address (ctx : iblock_common_context) (a : address): option (Values.block * ptrofs) :=
@@ -328,13 +328,15 @@ Section DisjointnessCriteria.
   (* Static criteria using the result of the abstract analysis, -fprepass-alive-abs.
      Valid only for the strict semantics. *)
 
-  Lemma abs_disjoint_sound ctx a0 a1
+  Lemma abs_disjoint_sound ctx a0 a1 aa0 aa1
     (S: ctx_bc ctx <> None)
-    (D: vdisjoint (a_aval a0) (size_chunk (a_chunk a0))
-                  (a_aval a1) (size_chunk (a_chunk a1)) = true):
+    (AA0 : a_aval a0 = Some aa0)
+    (AA1 : a_aval a1 = Some aa1)
+    (D: vdisjoint aa0 (size_chunk (a_chunk a0))
+                  aa1 (size_chunk (a_chunk a1)) = true):
     addr_disjoint ctx a0 a1.
   Proof.
-    unfold addr_disjoint, eval_address.
+    unfold addr_disjoint, eval_address; rewrite AA0, AA1.
     destruct ctx_bc as [bc|]; [simpl|congruence].
     repeat (autodestruct; simpl; trivial; intro).
     eapply vdisjoint_sound; eauto.
@@ -521,7 +523,7 @@ Fixpoint sval_eqv_dec (v0 v1 : sval)
       then if chunk_eq c0 c1
       then if eq_addressing a0 a1
       then if list_sval_eqv_dec l0 l1
-      then if eq_aval aaddr0 aaddr1
+      then if option_eq eq_aval aaddr0 aaddr1
       then left _
       else right _ else right _ else right _ else right _ else right _ else right _
   (* | _,_ => right _ *)
@@ -598,11 +600,13 @@ Global Opaque test_disjoint_rel.
 
 Definition test_disjoint_abs (a0 a1 : address)
   : {forall ctx, ctx_bc ctx <> None -> addr_disjoint ctx a0 a1}+{True}.
-  case (vdisjoint (a_aval a0) (size_chunk (a_chunk a0))
-                  (a_aval a1) (size_chunk (a_chunk a1))) eqn:D.
-  - left; intros.
-    apply abs_disjoint_sound; auto.
-  - right; trivial.
+  case (a_aval a0) as [aa0|] eqn:AA0; [|right; trivial].
+  case (a_aval a1) as [aa1|] eqn:AA1; [|right; trivial].
+  case (vdisjoint aa0 (size_chunk (a_chunk a0))
+                  aa1 (size_chunk (a_chunk a1))) eqn:D;
+    [|right; trivial].
+  left; intros.
+  eapply abs_disjoint_sound; eauto.
 Defined.
 Global Opaque test_disjoint_abs.
 
@@ -735,7 +739,7 @@ End RRImpl.
 
 
 Definition rewrite_load (RRULES: rrules_set) (strict : bool) (sm: smem)
-  (trap : trapping_mode) (chunk: memory_chunk) (addr: addressing) (lsv: list_sval) (aaddr: aval)
+  (trap : trapping_mode) (chunk: memory_chunk) (addr: addressing) (lsv: list_sval) (aaddr: option aval)
   : option sval
   := match RRULES with
   | RRschedule rel => Some (proj1_sig

@@ -751,12 +751,12 @@ Proof.
     (* Bload/Bstore *)
     inv H12; [ idtac | destruct (eval_addressing) eqn:EVAL in LOAD;[ specialize (LOAD v) |] ];
     rename LOAD into MEMT.
-    4: rename H12 into EVAL; rename H13 into MEMT.
+    4:rename H12 into EVAL; rename H13 into MEMT.
     all:
       erewrite eval_addressing_preserved in EVAL;
-      try erewrite EVAL in BTL_RUN; try erewrite MEMT in BTL_RUN;
-      simpl in BTL_RUN; try destruct trap; auto;
-      intros; rewrite <- symbols_preserved; trivial.
+      [|intros; rewrite <- symbols_preserved; reflexivity];
+      erewrite ?EVAL, ?MEMT in BTL_RUN; simpl in BTL_RUN;
+      try destruct trap; auto.
   - (* mib_cond *)
     inv IS_EXPD; try discriminate.
     inversion STEP; subst; try_simplify_someHyps; intros.

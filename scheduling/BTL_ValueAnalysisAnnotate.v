@@ -13,36 +13,36 @@ Module BTL_VAannot (C : BTL_VAannotConfig).
 
 Import AAD.
 
-Definition c_Vbot : aval :=
-  if C.conservative_bot then Vtop else Vbot.
+Definition c_Vbot : option aval :=
+  if C.conservative_bot then None else Some Vbot.
 
-Definition c_aaddr (a : aval) : aval :=
+Definition c_aaddr (a : aval) : option aval :=
   if C.conservative_bot
   then match a with
-       | Vbot | I _ | L _ | F _ | FS _ => Vtop
+       | Vbot | I _ | L _ | F _ | FS _ => None
        | Uns p _ | Sgn p _ | Ptr p | Ifptr p =>
            match p with
-           | Pbot => Vtop
-           | _ => a
+           | Pbot => None
+           | _ => Some a
            end
        end
-  else a.
+  else Some a.
 
 Lemma c_addr_correct bc v (a: aval):
   vmatch bc v a ->
-  vmatch bc v (c_aaddr a).
+  vmatch_opt (Some bc) v (c_aaddr a).
 Proof.
-  unfold c_aaddr; repeat autodestruct; eauto using vmatch_top.
+  unfold c_aaddr; repeat autodestruct; simpl; trivial; eauto using vmatch_top.
 Qed.
 
 
 Fixpoint transf_iblock_bot (ib : iblock) :=
   match ib with
   | BF _ _ | Bnop _ | Bop _ _ _ _ => ib
-  | Bload trap chunk addr args _ dst iinfo =>
-      Bload trap chunk addr args c_Vbot dst iinfo
-  | Bstore chunk addr args sinfo src iinfo =>
-      Bstore chunk addr args (store_info_set_aaddr sinfo c_Vbot) src iinfo
+  | Bload trap chunk addr args dst iinfo =>
+      Bload trap chunk addr args dst (set_addr_aval c_Vbot iinfo)
+  | Bstore chunk addr args src iinfo =>
+      Bstore chunk addr args src (set_addr_aval c_Vbot iinfo)
   | Bseq b1 b2 =>
       Bseq (transf_iblock_bot b1) (transf_iblock_bot b2)
   | Bcond cond args ifso ifnot iinfo =>
@@ -61,19 +61,19 @@ Fixpoint transf_iblock (rm: romem) (ib : iblock) (s : VA.t) {struct ib}:
       (ib, VA.State ae am)
   | Bop op args res iinfo =>
       (ib, transfer_op rm op args res (mk_astate ae am))
-  | Bload trap chunk addr args _ dst iinfo =>
+  | Bload trap chunk addr args dst iinfo =>
       let aaddr := eval_static_addressing addr (aregs ae args) in
       let v     := match trap with
                    | TRAP   => loadv chunk rm am aaddr
                    | NOTRAP => Vtop
                    end
       in
-      (Bload trap chunk addr args (c_aaddr aaddr) dst iinfo,
+      (Bload trap chunk addr args dst (set_addr_aval (c_aaddr aaddr) iinfo),
        VA.State (AE.set dst v ae) am)
-  | Bstore chunk addr args sinfo src iinfo =>
+  | Bstore chunk addr args src iinfo =>
       let aaddr := eval_static_addressing addr (aregs ae args) in
       let am'   := storev chunk am aaddr (areg ae src)         in
-      (Bstore chunk addr args (store_info_set_aaddr sinfo (c_aaddr aaddr)) src iinfo,
+      (Bstore chunk addr args src (set_addr_aval (c_aaddr aaddr) iinfo),
        VA.State ae am')
   | Bseq b1 b2 =>
       let (b1', s1) := transf_iblock rm b1 (VA.State ae am) in

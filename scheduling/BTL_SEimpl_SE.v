@@ -299,11 +299,11 @@ Fixpoint hrexec_rec (m : se_mode) ib hrs (k: ristate -> ?? rstate): ?? rstate :=
   | Bop op args dst _ =>
       DO next <~ @hrs_rsv_set_input HCF RRULES m dst args (Rop op) hrs;;
       k next
-  | Bload trap chunk addr args aaddr dst _ =>
-      DO next <~ @hrs_rsv_set_input HCF RRULES m dst args (Rload trap chunk addr aaddr) hrs;;
+  | Bload trap chunk addr args dst ii =>
+      DO next <~ @hrs_rsv_set_input HCF RRULES m dst args (Rload trap chunk addr ii.(addr_aval)) hrs;;
       k next
-  | Bstore chunk addr args aaddr src _ =>
-      DO next <~ hrexec_store m chunk addr args aaddr src hrs;;
+  | Bstore chunk addr args src ii =>
+      DO next <~ hrexec_store m chunk addr args (store_info_of_iinfo ii) src hrs;;
       k next
  (* composed instructions *)
   | Bseq ib1 ib2 =>

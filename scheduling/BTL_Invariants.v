@@ -125,21 +125,12 @@ Import HConsing.
     Used by the semantics (if strict) and the rewriting rules. *)
 Record store_info : Type := mk_store_info {
   store_num:   positive;
-  store_aaddr: aval;
+  store_aaddr: option aval;
 }.
-
-Definition dummy_store_info : store_info :=
-  mk_store_info 1%positive Vtop.
-
-Definition store_info_set_num (i : store_info) (n : positive) : store_info :=
-  mk_store_info n (store_aaddr i).
-
-Definition store_info_set_aaddr (i : store_info) (av : aval) : store_info :=
-  mk_store_info (store_num i) av.
 
 Definition store_info_eq_dec (ai0 ai1 : store_info): {ai0 = ai1}+{ai0<>ai1}.
 Proof.
-  generalize Pos.eq_dec eq_aval;
+  generalize Pos.eq_dec (option_eq eq_aval);
   decide equality.
 Defined.
 
@@ -149,7 +140,7 @@ Inductive sval :=
   | Sop (op:operation) (lsv: list_sval) (hid: hashcode)
   | Sfoldr (op:operation) (lsv: list_sval) (sv0: sval) (hid: hashcode)
   | Sload (sm: smem) (trap: trapping_mode) (chunk:memory_chunk)
-      (addr:addressing) (lsv:list_sval) (aaddr: aval) (hid: hashcode)
+      (addr:addressing) (lsv:list_sval) (aaddr: option aval) (hid: hashcode)
 (** list of symbolic values *)
 with list_sval :=
   | Snil (hid: hashcode)
@@ -178,7 +169,7 @@ Definition fSinput (r: reg) := Sinput r unknown_hid.
 Definition fSop (op:operation) (lsv: list_sval) := Sop op lsv unknown_hid.
 Definition fSfoldr (op:operation) (lsv: list_sval) (sv0: sval) := Sfoldr op lsv sv0 unknown_hid.
 Definition fSload (sm: smem) (trap: trapping_mode)
-  (chunk:memory_chunk) (addr:addressing) (lsv:list_sval) (aaddr:aval)
+  (chunk:memory_chunk) (addr:addressing) (lsv:list_sval) (aaddr:option aval)
  := Sload sm trap chunk addr lsv aaddr unknown_hid.
 
 Definition fSnil := Snil unknown_hid.
@@ -198,7 +189,7 @@ with smeq_dec: forall (sm1 sm2: list_sval), {sm1=sm2} + {sm1<>sm2}.
 Proof.
   all:
   generalize hashcode_eq Pos.eq_dec Op.eq_operation eq_addressing
-             chunk_eq trapping_mode_eq eq_aval store_info_eq_dec;
+             chunk_eq trapping_mode_eq (option_eq eq_aval) store_info_eq_dec;
   decide equality; auto.
   decide equality.
 Qed.
@@ -219,7 +210,7 @@ Definition ir_subst (subst: reg -> sval) (ir: ireg): sval :=
 (** operations in invariant *)
 Inductive root_op: Type :=
   | Rop (op: operation)
-  | Rload (trap: trapping_mode) (chunk: memory_chunk) (addr: addressing) (aaddr: aval)
+  | Rload (trap: trapping_mode) (chunk: memory_chunk) (addr: addressing) (aaddr: option aval)
   .
 
 Definition root_apply (o : root_op) (args : list_sval) (sm : smem): sval :=

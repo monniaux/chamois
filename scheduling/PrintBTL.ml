@@ -32,13 +32,22 @@ let ros pp = function
 let print_succ pp s = fprintf pp "\tsucc %d\n" (P.to_int s)
 let print_pref pp pref = fprintf pp "%s" pref
 
-let print_aaddr pp aaddr =
+let print_aaddr pp (aaddr : ValueDomain.aval option) =
   if !print_aaddr_annot_opt
-  then fprintf pp " (< %a)" print_aval aaddr
+  then match aaddr with
+  | None -> ()
+  | Some aaddr -> fprintf pp " (< %a)" print_aval aaddr
 
 let print_store_info pp sinfo =
   if !print_aaddr_annot_opt
-  then fprintf pp " (#%d < %a)" (P.to_int sinfo.store_num) print_aval sinfo.store_aaddr
+  then begin
+    fprintf pp " (#%d" (P.to_int sinfo.store_num);
+    begin match sinfo.store_aaddr with
+    | None -> ()
+    | Some aaddr -> fprintf pp " < %a" print_aval aaddr
+    end;
+    fprintf pp ")"
+  end
 
 let rec print_iblock pp is_rec pref ib =
   match ib with
@@ -47,39 +56,40 @@ let rec print_iblock pp is_rec pref ib =
       fprintf pp "??: Bnop None\n"
   | Bnop (Some iinfo) ->
       print_pref pp pref;
-      fprintf pp "%d: Bnop\n" iinfo.inumb
+      fprintf pp "%d: Bnop\n" iinfo.iinfo_ghost.inumb
   | Bop (op, args, res, iinfo) ->
       print_pref pp pref;
-      fprintf pp "%d: Bop: %a = %a\n" iinfo.inumb reg res (print_operation reg)
+      fprintf pp "%d: Bop: %a = %a\n" iinfo.iinfo_ghost.inumb reg res (print_operation reg)
         (op, args)
-  | Bload (trap, chunk, addr, args, aaddr, dst, iinfo) ->
+  | Bload (trap, chunk, addr, args, dst, iinfo) ->
       print_pref pp pref;
-      fprintf pp "%d: Bload: %a = %s[%a%a]%a\n" iinfo.inumb reg dst
+      fprintf pp "%d: Bload: %a = %s[%a%a]%a\n" iinfo.iinfo_ghost.inumb reg dst
         (name_of_chunk chunk) (print_addressing reg) (addr, args)
-        print_aaddr aaddr
+        print_aaddr iinfo.addr_aval
         print_trapping_mode trap
-  | Bstore (chunk, addr, args, sinfo, src, iinfo) ->
+  | Bstore (chunk, addr, args, src, iinfo) ->
       print_pref pp pref;
-      fprintf pp "%d: Bstore: %s[%a%a] = %a\n" iinfo.inumb (name_of_chunk chunk)
-        (print_addressing reg) (addr, args) print_store_info sinfo reg src
+      fprintf pp "%d: Bstore: %s[%a%a] = %a\n" iinfo.iinfo_ghost.inumb (name_of_chunk chunk)
+        (print_addressing reg) (addr, args)
+        print_store_info (BTL.store_info_of_iinfo iinfo) reg src
   | BF (Bcall (sg, fn, args, res, s), iinfo) ->
       print_pref pp pref;
-      fprintf pp "%d: Bcall: %a = %a(%a)\n" iinfo.inumb reg res ros fn regs args;
+      fprintf pp "%d: Bcall: %a = %a(%a)\n" iinfo.iinfo_ghost.inumb reg res ros fn regs args;
       print_succ pp s
   | BF (Btailcall (sg, fn, args), iinfo) ->
       print_pref pp pref;
-      fprintf pp "%d: Btailcall: %a(%a)\n" iinfo.inumb ros fn regs args
+      fprintf pp "%d: Btailcall: %a(%a)\n" iinfo.iinfo_ghost.inumb ros fn regs args
   | BF (Bbuiltin (ef, args, res, s), iinfo) ->
       print_pref pp pref;
-      fprintf pp "%d: Bbuiltin: %a = %s(%a)\n" iinfo.inumb
+      fprintf pp "%d: Bbuiltin: %a = %s(%a)\n" iinfo.iinfo_ghost.inumb
         (print_builtin_res reg) res (name_of_external ef)
         (print_builtin_args reg) args;
       print_succ pp s
   | Bcond (cond, args, ib1, ib2, iinfo) ->
       print_pref pp pref;
-      fprintf pp "%d: Bcond: (%a) (prediction: %s)\n" iinfo.inumb
+      fprintf pp "%d: Bcond: (%a) (prediction: %s)\n" iinfo.iinfo_ghost.inumb
         (print_condition reg) (cond, args)
-        (match iinfo.opt_info with
+        (match iinfo.iinfo_ghost.opt_info with
         | None -> "none"
         | Some true -> "branch"
         | Some false -> "fallthrough");
@@ -93,19 +103,19 @@ let rec print_iblock pp is_rec pref ib =
   | BF (Bjumptable (arg, tbl), iinfo) ->
       let tbl = Array.of_list tbl in
       print_pref pp pref;
-      fprintf pp "%d: Bjumptable: (%a)\n" iinfo.inumb reg arg;
+      fprintf pp "%d: Bjumptable: (%a)\n" iinfo.iinfo_ghost.inumb reg arg;
       for i = 0 to Array.length tbl - 1 do
         fprintf pp "\t\tcase %d: goto %d\n" i (P.to_int tbl.(i))
       done
   | BF (Breturn None, iinfo) ->
       print_pref pp pref;
-      fprintf pp "%d: Breturn\n" iinfo.inumb
+      fprintf pp "%d: Breturn\n" iinfo.iinfo_ghost.inumb
   | BF (Breturn (Some arg), iinfo) ->
       print_pref pp pref;
-      fprintf pp "%d: Breturn: %a\n" iinfo.inumb reg arg
+      fprintf pp "%d: Breturn: %a\n" iinfo.iinfo_ghost.inumb reg arg
   | BF (Bgoto s, iinfo) ->
       print_pref pp pref;
-      fprintf pp "%d: Bgoto: %d\n" iinfo.inumb (P.to_int s)
+      fprintf pp "%d: Bgoto: %d\n" iinfo.iinfo_ghost.inumb (P.to_int s)
   | Bseq (ib1, ib2) ->
       if is_rec then (
         print_iblock pp is_rec pref ib1;

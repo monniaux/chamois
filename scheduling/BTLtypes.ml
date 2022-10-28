@@ -1,6 +1,6 @@
 open Registers
 
-type inst_info = {
+type inst_info_ghost = {
   mutable inumb : int;
   mutable opt_info : bool option;
   mutable visited : bool;

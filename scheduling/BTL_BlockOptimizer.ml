@@ -52,12 +52,12 @@ let turn_all_loads_nontrap n ibf btl =
     let rec traverse_rec ib =
       match ib with
       | Bseq (ib1, ib2) -> Bseq (traverse_rec ib1, traverse_rec ib2)
-      | Bload (t, a, b, c, aa, d, e) ->
+      | Bload (t, a, b, c, d, e) ->
           let _opt_info =
             match t with AST.TRAP -> Some true | AST.NOTRAP -> Some false
           in
-          e.opt_info <- _opt_info;
-          Bload (AST.NOTRAP, a, b, c, aa, d, e)
+          e.iinfo_ghost.opt_info <- _opt_info;
+          Bload (AST.NOTRAP, a, b, c, d, e)
       | _ -> ib
     in
     let ib' = traverse_rec ibf.entry in

@@ -937,8 +937,8 @@ let expanse_list li =
           | Bop (op, args, dest, iinfo) ->
               let v = get_nvalues vn args in
               addsop vn v op dest
-          | Bload (_, _, _, _, _, dst, _) -> set_unknown vn dst
-          | Bstore (_, _, _, _, _, _) ->
+          | Bload (_, _, _, _, dst, _) -> set_unknown vn dst
+          | Bstore (_, _, _, _, _) ->
               !vn.seqs <- kill_mem_operations !vn.seqs
           | _ -> ());
           i :: expanse_list_rec li')

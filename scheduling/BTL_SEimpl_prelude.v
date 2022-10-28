@@ -44,7 +44,7 @@ Definition sval_hash_eq (sv1 sv2: sval): ?? bool :=
      DO b3 <~ struct_eq trap1 trap2;;
      DO b4 <~ struct_eq chk1 chk2;;
      if b1 && b2 && b3 && b4
-     then if eq_aval aaddr1 aaddr2
+     then if option_eq eq_aval aaddr1 aaddr2
      then struct_eq addr1 addr2
      else RET false else RET false
   | Sfoldr op1 lsv1 sv0_1 _, Sfoldr op2 lsv2 sv0_2 _ =>

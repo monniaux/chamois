@@ -270,7 +270,7 @@ Separate Extraction
    Parser.translation_unit_file
    Compopts.optim_postpass
    Archi.has_notrap_loads
-   BTL_Invariants.dummy_store_info BTL_Invariants.list_sval
+   BTL.make_def_inst_info BTL.copy_inst_info BTL_Invariants.list_sval
    BTL_ValueAnalysis.analyze
    BTL_ZIntervalAnalysis.analyze
    ZIntervalDomain.AE.elements

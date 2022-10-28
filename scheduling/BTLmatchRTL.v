@@ -85,12 +85,12 @@ Inductive match_iblock (dupmap: PTree.t node) (cfg: BTL.code) (cfg': RTL.code) (
   | mib_op isfst pc pc' op lr r iinfo:
       cfg'!pc = Some (Iop op lr r pc') ->
       match_iblock dupmap cfg cfg' indirect isfst pc (Bop op lr r iinfo) (Some pc')
-  | mib_load isfst pc pc' trap m a lr aa r iinfo:
+  | mib_load isfst pc pc' trap m a lr r iinfo:
       cfg'!pc = Some (Iload trap m a lr r pc') -> 
-      match_iblock dupmap cfg cfg' indirect isfst pc (Bload trap m a lr aa r iinfo) (Some pc')
-  | mib_store isfst pc pc' m a lr aa r iinfo:
+      match_iblock dupmap cfg cfg' indirect isfst pc (Bload trap m a lr r iinfo) (Some pc')
+  | mib_store isfst pc pc' m a lr r iinfo:
       cfg'!pc = Some (Istore m a lr r pc') -> 
-      match_iblock dupmap cfg cfg' indirect isfst pc (Bstore m a lr aa r iinfo) (Some pc')
+      match_iblock dupmap cfg cfg' indirect isfst pc (Bstore m a lr r iinfo) (Some pc')
   | mib_exit pc pc' iinfo: 
       match_nodes dupmap cfg indirect pc pc' ->
       match_iblock dupmap cfg cfg' indirect false pc' (BF (Bgoto pc) iinfo) None
@@ -276,7 +276,7 @@ Fixpoint verify_block (dupmap: PTree.t node) (cfg: code) (cfg': RTL.code)
           else Error (msg "BTL.verify_block: different operations in Bop")
       | _ => Error (msg "BTL.verify_block: incorrect cfg Bop")
       end
-  | Bload tm m a lr _ r _ =>
+  | Bload tm m a lr r _ =>
       match cfg'!pc with
       | Some (Iload tm' m' a' lr' r' pc') =>
           if (trapping_mode_eq tm tm') then
@@ -292,7 +292,7 @@ Fixpoint verify_block (dupmap: PTree.t node) (cfg: code) (cfg': RTL.code)
           else Error (msg "BTL.verify_block: different trapping_mode in Bload")
       | _ => Error (msg "BTL.verify_block: incorrect cfg Bload")
       end
-  | Bstore m a lr _ r _ =>
+  | Bstore m a lr r _ =>
       match cfg'!pc with
       | Some (Istore m' a' lr' r' pc') =>
           if (chunk_eq m m') then
