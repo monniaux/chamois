@@ -18,32 +18,32 @@ Definition promote_op (op : operation) : op_promotion :=
   | _ => OpNoProm
   end.
 
-Inductive promotable_op : operation -> list val -> Prop :=
+Inductive promotable_op0 : operation -> list val -> Prop :=
   | promotable_move x:
-      promotable_op Omove [x]
+      promotable_op0 Omove [x]
   (* We do not handle the pointer + integer case since it would return Vundef *)
   | promotable_add i1 i2:
       in_int_range (Int.unsigned i1 + Int.unsigned i2) ->
-      promotable_op Oadd [Vint i1; Vint i2]
+      promotable_op0 Oadd [Vint i1; Vint i2]
   | promotable_addimm i1 n:
       in_int_range (Int.unsigned i1 + Int.unsigned n) ->
-      promotable_op (Oaddimm n) [Vint i1]
+      promotable_op0 (Oaddimm n) [Vint i1]
   | promotable_sub i1 i2:
       in_int_range (Int.unsigned i1 - Int.unsigned i2) ->
-      promotable_op Osub [Vint i1; Vint i2]
+      promotable_op0 Osub [Vint i1; Vint i2]
   | promotable_shl i1 i2:
       Int.ltu i2 Int.iwordsize = true ->
       in_int_range (Z.shiftl (Int.unsigned i1) (Int.unsigned i2)) ->
-      promotable_op Oshl [Vint i1; Vint i2]
+      promotable_op0 Oshl [Vint i1; Vint i2]
   | promotable_shlimm i1 n:
       Int.ltu n Int.iwordsize = true ->
       in_int_range (Z.shiftl (Int.unsigned i1) (Int.unsigned n)) ->
-      promotable_op (Oshlimm n) [Vint i1]
+      promotable_op0 (Oshlimm n) [Vint i1]
   | promote_cast32s i1:
       in_int_pos_range (Int.unsigned i1) ->
-      promotable_op Ocast32signed [Vint i1]
+      promotable_op0 Ocast32signed [Vint i1]
   | promote_cast32u i1:
-      promotable_op Ocast32unsigned [Vint i1]
+      promotable_op0 Ocast32unsigned [Vint i1]
   .
 
 Lemma int_unsigned_pos n:
@@ -79,19 +79,19 @@ Definition promote_condition (cond : condition) : option condition :=
   | _ => None
   end.
 
-Inductive promotable_condition : condition -> list val -> Prop :=
+Inductive promotable_condition0 : condition -> list val -> Prop :=
   | promotable_comp c i1 i2:
       in_int_pos_range (Int.unsigned i1) ->
       in_int_pos_range (Int.unsigned i2) ->
-      promotable_condition (Ccomp c) [Vint i1; Vint i2]
+      promotable_condition0 (Ccomp c) [Vint i1; Vint i2]
   | promotable_compu c i1 i2:
-      promotable_condition (Ccompu c) [Vint i1; Vint i2]
+      promotable_condition0 (Ccompu c) [Vint i1; Vint i2]
   | promotable_compimm c i1 n:
       in_int_pos_range (Int.unsigned i1) ->
       in_int_pos_range (Int.unsigned n) ->
-      promotable_condition (Ccompimm c n) [Vint i1]
+      promotable_condition0 (Ccompimm c n) [Vint i1]
   | promotable_compuimm c i1 n:
-      promotable_condition (Ccompuimm c n) [Vint i1].
+      promotable_condition0 (Ccompuimm c n) [Vint i1].
 
 Definition is_promotable_condition (cond : condition) (args : list ival) : bool :=
   match cond, args with
@@ -104,8 +104,8 @@ Definition is_promotable_condition (cond : condition) (args : list ival) : bool 
 
 (** Soundness *)
 
-Lemma promote_op_sound F V ge sp (op op' : operation) (pargs : list bool) (pres : bool) (vl : list val) m v
-  (PBL  : promotable_op op vl)
+Lemma promotable_op0_sound F V ge sp (op op' : operation) (pargs : list bool) (pres : bool) (vl : list val) m v
+  (PBL  : promotable_op0 op vl)
   (POP  : promote_op op = OpProm op' pargs pres)
   (EVAL : @eval_operation F V ge sp op vl m = Some v):
   eval_operation ge sp op' (map promote_valb (combine pargs vl)) m = Some (promote_valb (pres, v)).
@@ -158,7 +158,7 @@ Local Ltac TAC_is_promotable PROM :=
 Lemma is_promotable_op_sound op args iargs
   (MATCH : list_forall2 vmatch args iargs)
   (PROM  : is_promotable_op op iargs = true):
-  promotable_op op args.
+  promotable_op0 op args.
 Proof.
   destruct op; TAC_is_promotable PROM;
     try solve [constructor; eauto using is_int_pos_sound].
@@ -183,8 +183,24 @@ Proof.
     apply Itv.zmatch_shl; auto using Itv.zmatch_intconst.
 Qed.
 
-Lemma promote_condition_sound (cond cond' : condition) (vl : list val) m b
-  (PBL  : promotable_condition cond vl)
+Lemma promote_op_sound F V ge sp m op args iargs
+  (MATCH : list_forall2 vmatch args iargs)
+  (PBL   : is_promotable_op op iargs = true):
+  exists op' pargs pres,
+    promote_op op = OpProm op' pargs pres /\
+    @promotable_op F V ge sp m op op' pargs pres args.
+Proof.
+  exploit is_promotable_op_sound; eauto.
+  intro PBL0.
+  assert (exists op' pargs pres, promote_op op = OpProm op' pargs pres) as (? & ? & ? & ?)
+    by (inversion PBL0; repeat econstructor).
+  eexists _, _, _; split. eassumption.
+  unfold promotable_op; intros. apply if_Some_iff; intros.
+  eapply promotable_op0_sound; eassumption.
+Qed.
+
+Lemma promotable_condition0_sound (cond cond' : condition) (vl : list val) m b
+  (PBL  : promotable_condition0 cond vl)
   (PCD  : promote_condition cond = Some cond')
   (EVAL : eval_condition cond vl m = Some b):
   eval_condition cond' (map promote_val vl) m = Some b.
@@ -200,8 +216,28 @@ Qed.
 Lemma is_promotable_condition_sound cond args iargs
   (MATCH : list_forall2 vmatch args iargs)
   (PROM  : is_promotable_condition cond iargs = true):
-  promotable_condition cond args.
+  promotable_condition0 cond args.
 Proof.
   destruct cond; TAC_is_promotable PROM;
     constructor; eauto using is_int_pos_sound, is_imm_pos_sound.
 Qed.
+
+Lemma promote_condition_sound m cond args iargs
+  (MATCH : list_forall2 vmatch args iargs)
+  (PBL   : is_promotable_condition cond iargs = true):
+  exists cond',
+    promote_condition cond = Some cond' /\
+    promotable_condition m cond cond' args.
+Proof.
+  exploit is_promotable_condition_sound; eauto.
+  intro PBL0.
+  assert (exists cond', promote_condition cond = Some cond') as (? & ?)
+    by (inversion PBL0; repeat econstructor).
+  eexists; split. eassumption.
+  unfold promotable_condition; intros. apply if_Some_iff; intros.
+  eapply promotable_condition0_sound; eassumption.
+Qed.
+
+
+Global Opaque promote_op        is_promotable_op
+              promote_condition is_promotable_condition.

@@ -25,6 +25,15 @@ Inductive op_promotion : Set :=
   | OpProm (op' : operation) (args : list bool) (res : bool)
   | OpNoProm.
 
+Definition promotable_op [F V] ge sp m
+    (op op' : operation) (pargs : list bool) (pres : bool) (vl : list val) : Prop :=
+  if_Some (@eval_operation F V ge sp op vl m) (fun v =>
+    eval_operation ge sp op' (map promote_valb (combine pargs vl)) m = Some (promote_valb (pres, v))).
+
+Definition promotable_condition m (cond cond' : condition) (vl : list val) : Prop :=
+  if_Some (eval_condition cond vl m) (fun b =>
+    eval_condition cond' (map promote_val vl) m = Some b).
+
 (* Some lemmas and auxiliary definitions for IntPromotion.v *)
 
 Lemma promote_unsigned_eq i:

@@ -90,7 +90,8 @@ Proof.
   induction ISTEP; intro n; simpl.
   1,2:solve [econstructor; eauto].
   - constructor.
-    erewrite Op.eval_operation_preserved; eauto.
+    + erewrite Op.eval_operation_preserved; eauto.
+    + eapply adp_op_preserved; eauto.
   - constructor; inversion LOAD.
     + econstructor 1; try erewrite Op.eval_addressing_preserved; eauto.
     + constructor 2;  try setoid_rewrite Op.eval_addressing_preserved; eauto.

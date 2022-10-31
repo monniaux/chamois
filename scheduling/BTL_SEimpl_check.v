@@ -95,7 +95,11 @@ Definition hrs_simu_check (light_check: bool) (hrs1 hrs2: ristate) : ?? unit :=
       "hrs_simu_check (hard): ris_input_init bools aren't equiv";;
     phys_check (ris_input_init hrs2) false
       "hrs_simu_check (hard): ris_input_init bools aren't false";;
-    Sets.assert_list_incl mk_hash_params (ok_rsval hrs2) (ok_rsval hrs1)));;
+    DO b <~ okclauses_incl (ris_pre hrs2) (ris_pre hrs1);;
+    if b then RET () else FAILWITH "hrs_simu_check (hard): ris_pre is not included"
+    (*TODO? more efficient:
+       Sets.assert_list_incl mk_hash_params (ok_rsval hrs2) (ok_rsval hrs1) *)
+  ));;
   PTree_incl_check (ris_sreg hrs1) (ris_sreg hrs2);;
   DEBUG("hrs_simu_check=>OK").
 
@@ -305,7 +309,7 @@ Definition simu_check_single (RRULES: rrules_set) (strict : bool) (f1 f2: functi
   let HCF := {| hC_sval := (fst (fst HCs)).(hC);
                 hC_list_sval := (snd (fst HCs)).(hC);
                 hC_smem := (snd HCs).(hC) |} in
-  let se_mode := {| se_abs_strict := strict;
+  let se_mode := {| se_strict   := strict;
                     se_ok_check := false |} in
   let hrexec := @hrexec HCF RRULES se_mode in
   let tr_hrs_single := @tr_hrs_single HCF RRULES se_mode in
@@ -342,7 +346,7 @@ Proof.
   apply HashConsing_Instance_correct in H_HCs.
   unfold instantiate_context, match_sexec_si_ref, match_sexec_live_ref, symb_exec_ok.
   set (ssE := sexec (entry ibf1) (sis_source (gm pc))).
-  set (se_mode := {| se_abs_strict := _ |}) in *.
+  set (se_mode := {| se_strict := _ |}) in *.
   intros ctx CTXS sis1E sfv1E (SOUT1E & SOK1).
   assert (ctx_se_mode se_mode (bcctx1 ctx)) by exact CTXS.
   assert (ctx_se_mode se_mode (bcctx2 ctx)) by exact CTXS.

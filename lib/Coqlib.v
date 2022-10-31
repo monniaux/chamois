@@ -622,6 +622,12 @@ Definition if_Some [A] (o : option A) (P : A -> Prop) : Prop :=
   | None   => True
   end.
 
+Lemma if_Some_iff [A] (o : option A) (P : A -> Prop):
+  if_Some o P <-> forall (x : A), o = Some x -> P x.
+Proof.
+  case o as [x|]; simpl; split; intuition solve [auto | congruence].
+Qed.
+
 (** Mapping a function over a sum type. *)
 
 Definition sum_left_map (A B C: Type) (f: A -> B) (x: A + C) : B + C :=

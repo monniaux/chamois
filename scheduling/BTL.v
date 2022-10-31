@@ -18,7 +18,7 @@ Require Import Coqlib Maps.
 Require Import AST Integers Values Events Memory Globalenvs Smallstep.
 Require Import RTL Op Registers OptionMonad.
 Require Import BTL_Invariants.
-Require Import ValueDomain.
+Require Import ValueDomain IntPromotionCommon IntPromotion.
 
 Import ListNotations.
 
@@ -35,26 +35,24 @@ Extract Constant inst_info_ghost => "BTLtypes.inst_info_ghost".
 Record inst_info := mk_iinfo {
   addr_aval : option aval;
   istore_num : positive;
-  iinfo_ghost :  inst_info_ghost;
+  inst_promotable : bool;
+  iinfo_ghost : inst_info_ghost;
 }.
 
 Definition make_def_inst_info (gh : inst_info_ghost) : inst_info :=
-  mk_iinfo None 1 gh.
-
-Definition set_store_num (num : positive) (ii : inst_info) :=
-  mk_iinfo ii.(addr_aval)
-           num
-           ii.(iinfo_ghost).
+  mk_iinfo None 1 false gh.
 
 Definition set_addr_aval (a : option aval) (ii : inst_info) :=
-  mk_iinfo a
-           ii.(istore_num)
-           ii.(iinfo_ghost).
+  mk_iinfo a ii.(istore_num) ii.(inst_promotable) ii.(iinfo_ghost).
+
+Definition set_store_num (num : positive) (ii : inst_info) :=
+  mk_iinfo ii.(addr_aval) num ii.(inst_promotable) ii.(iinfo_ghost).
+
+Definition set_inst_promotable (pbl : bool) (ii : inst_info) :=
+  mk_iinfo ii.(addr_aval) ii.(istore_num) pbl ii.(iinfo_ghost).
 
 Definition copy_inst_info (ii : inst_info) (gh : inst_info_ghost) : inst_info :=
-  mk_iinfo ii.(addr_aval)
-           ii.(istore_num)
-           gh.
+  mk_iinfo ii.(addr_aval) ii.(istore_num) ii.(inst_promotable) gh.
 
 Definition store_info_of_iinfo (ii : inst_info) : store_info :=
   {| store_num := ii.(istore_num); store_aaddr := ii.(addr_aval) |}.
@@ -238,7 +236,73 @@ Local Open Scope option_monad_scope.
 
 Local Hint Constructors has_loaded: core.
 
-(* TODO? with [a : option aval], one can maybe use [bc : block_classification] *)
+(* Additional properties that are not part of the standard semantics (that is the one equivalent of RTL)
+   but that are enforced to be propagated.
+   Those assertions are enabled only in the strict version of the semantics. *)
+
+(* we fix [sp] and [m] to make [adp_op] decidable *)
+Definition adp_op_promotable (sp : val) (m : mem) (op : operation) (args : list val) : Prop :=
+  match promote_op op with
+  | OpProm op' pargs pres => promotable_op ge sp m op op' pargs pres args
+  | OpNoProm => False
+  end.
+
+Definition adp_op (bc : option block_classification)
+                  (sp : val) (m : mem) (op : operation) (args : list val) (iinfo : inst_info) : Prop :=
+  if_Some bc (fun _ =>
+  if iinfo.(inst_promotable) then adp_op_promotable sp m op args else True).
+
+Lemma adp_op_promotable_dec sp m op args
+  : {adp_op_promotable sp m op args}+{~adp_op_promotable sp m op args}.
+Proof.
+  unfold adp_op_promotable.
+  case promote_op as [op' pargs pres|]; [|right; auto].
+  unfold promotable_op.
+  case eval_operation as [v |]; simpl; [|left; trivial].
+  case eval_operation as [v'|]; [|right; discriminate 1].
+  specialize Val.eq; decide equality.
+Defined.
+
+Lemma adp_op_dec bc sp m op args iinfo
+  : {adp_op bc sp m op args iinfo}+{~adp_op bc sp m op args iinfo}.
+Proof.
+  unfold adp_op.
+  case bc as [|]; simpl; [|left; trivial].
+  case inst_promotable; [|left; trivial].
+  apply adp_op_promotable_dec.
+Defined.
+
+Definition adp_cond_promotable (m : mem) (cond : condition) (args : list val) : Prop :=
+  match promote_condition cond with
+  | Some cond' => promotable_condition m cond cond' args
+  | None       => False
+  end.
+
+Definition adp_cond (bc : option block_classification) (m : mem)
+                    (cond : condition) (args : list val) (iinfo : inst_info) : Prop :=
+  if_Some bc (fun _ =>
+  if iinfo.(inst_promotable) then adp_cond_promotable m cond args else True).
+
+Lemma adp_cond_promotable_dec m cond args
+  : {adp_cond_promotable m cond args}+{~adp_cond_promotable m cond args}.
+Proof.
+  unfold adp_cond_promotable.
+  case promote_condition as [cond'|]; [|right; auto].
+  unfold promotable_condition.
+  case eval_condition as [b |]; simpl; [|left; trivial].
+  case eval_condition as [b'|]; [|right; discriminate 1].
+  specialize bool_dec. decide equality.
+Defined.
+
+Lemma adp_cond_dec bc m cond args iinfo
+  : {adp_cond bc m cond args iinfo}+{~adp_cond bc m cond args iinfo}.
+Proof.
+  unfold adp_cond.
+  case bc as [|]; simpl; [|left; trivial].
+  case inst_promotable; [|left; trivial].
+  apply adp_cond_promotable_dec.
+Defined.
+
 Definition vmatch_opt (bc : option block_classification) (v : val) (a : option aval) : Prop :=
   match bc, a with
   | Some bc, Some a => vmatch bc v a
@@ -275,6 +339,7 @@ Inductive iblock_istep sp (bc : option block_classification):
   | exec_nop rs m oiinfo: iblock_istep sp bc rs m (Bnop oiinfo) rs m None
   | exec_op rs m op args res v iinfo
      (EVAL: eval_operation ge sp op rs##args m = Some v)
+     (ADP : adp_op bc sp m op rs##args iinfo)
      : iblock_istep sp bc rs m (Bop op args res iinfo) (rs#res <- v) m None
   | exec_load rs m trap chunk addr args dst v (iinfo : inst_info)
      (LOAD: has_loaded sp bc rs m chunk addr args iinfo.(addr_aval) v trap)
@@ -293,6 +358,7 @@ Inductive iblock_istep sp (bc : option block_classification):
      : iblock_istep sp bc rs m (Bseq b1 b2) rs' m' ofin
   | exec_cond rs m cond args ifso ifnot b rs' m' ofin iinfo
      (EVAL: eval_condition cond rs##args m = Some b)
+     (ADP: adp_cond bc m cond rs##args iinfo)
      (EXEC: iblock_istep sp bc rs m (if b then ifso else ifnot) rs' m' ofin)
      : iblock_istep sp bc rs m (Bcond cond args ifso ifnot iinfo) rs' m' ofin
   .
@@ -380,7 +446,8 @@ Fixpoint iblock_istep_run sp bc ib rs m: option outcome :=
   (* basic instructions *)
   | Bnop _ =>
       Some {| _rs := rs; _m:= m; _fin := None |}
-  | Bop op args res _ =>
+  | Bop op args res iinfo =>
+      ASSERT (adp_op_dec bc sp m op rs##args iinfo) IN
       SOME v <- eval_operation ge sp op rs##args m IN
       Some {| _rs := rs#res <- v; _m:= m; _fin := None |}
   | Bload TRAP chunk addr args dst iinfo =>
@@ -411,7 +478,8 @@ Fixpoint iblock_istep_run sp bc ib rs m: option outcome :=
       | None => iblock_istep_run sp bc b2 out1.(_rs) out1.(_m)
       | _ => Some out1 (* stop execution on the 1st final instruction *)
       end
-  | Bcond cond args ifso ifnot _ =>
+  | Bcond cond args ifso ifnot iinfo =>
+      ASSERT (adp_cond_dec bc m cond rs##args iinfo) IN
       SOME b <- eval_condition cond rs##args m IN
       iblock_istep_run sp bc (if b then ifso else ifnot) rs m
   end.
@@ -752,5 +820,30 @@ Proof.
   + rewrite (Genv.find_symbol_match TRANSL); case Genv.find_symbol as [|]; [|discriminate 1].
     intro F0. apply (Genv.find_funct_ptr_match TRANSL) in F0 as (cu & tf & ?).
     exists cu, tf; tauto.
+Qed.
+
+Lemma adp_op_promotable_preserved ge1 ge2
+  (agree_on_symbols: forall s, Genv.find_symbol ge2 s = Genv.find_symbol ge1 s)
+  sp m op args:
+  adp_op_promotable ge2 sp m op args <->
+  adp_op_promotable ge1 sp m op args.
+Proof.
+  unfold adp_op_promotable, promotable_op, if_Some.
+  autodestruct; simpl; [intro|reflexivity].
+  erewrite eval_operation_preserved by eassumption.
+  destruct eval_operation; simpl; [|reflexivity].
+  erewrite eval_operation_preserved by eassumption.
+  reflexivity.
+Qed.
+
+Lemma adp_op_preserved ge1 ge2
+  (agree_on_symbols: forall s, Genv.find_symbol ge2 s = Genv.find_symbol ge1 s)
+  bc sp m op args iinfo:
+  adp_op ge2 bc sp m op args iinfo <->
+  adp_op ge1 bc sp m op args iinfo.
+Proof.
+  unfold adp_op, if_Some; simpl.
+  do 2 (autodestruct; simpl; [intro|reflexivity]).
+  apply adp_op_promotable_preserved; assumption.
 Qed.
 

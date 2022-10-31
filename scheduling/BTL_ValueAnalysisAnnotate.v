@@ -60,7 +60,8 @@ Fixpoint transf_iblock (rm: romem) (ib : iblock) (s : VA.t) {struct ib}:
   | Bnop iinfo =>
       (ib, VA.State ae am)
   | Bop op args res iinfo =>
-      (ib, transfer_op rm op args res (mk_astate ae am))
+      (Bop op args res (set_inst_promotable false(*TODO*) iinfo),
+       transfer_op rm op args res (mk_astate ae am))
   | Bload trap chunk addr args dst iinfo =>
       let aaddr := eval_static_addressing addr (aregs ae args) in
       let v     := match trap with
@@ -83,7 +84,7 @@ Fixpoint transf_iblock (rm: romem) (ib : iblock) (s : VA.t) {struct ib}:
       let (s_ifso, s_ifnot) := transfer_condition rm cond args (mk_astate ae am) in
       let (ifso',  s1) := transf_iblock rm ifso  s_ifso  in
       let (ifnot', s2) := transf_iblock rm ifnot s_ifnot in
-      (Bcond cond args ifso' ifnot' iinfo,
+      (Bcond cond args ifso' ifnot' (set_inst_promotable false(*TODO*) iinfo),
        VA.lub s1 s2)
        (* On a superblock, one of the branches should leave the superblock, so s1 or s2 is VBot. *)
   end end.
@@ -152,7 +153,9 @@ Proof.
  - (* exec_op *)
    split.
    + ecase transfer_op_correct; eauto.
-   + constructor. erewrite eval_operation_preserved; eauto.
+   + constructor.
+     * erewrite eval_operation_preserved; eauto.
+     * simpl; trivial.
  - (* exec_load *)
    case MATCH as [].
    inversion LOAD as [? ? AEVAL|].

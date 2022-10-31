@@ -242,6 +242,25 @@ let rec print_list_sval pp = function
   | [] -> ()
   | sv :: l -> fprintf pp "%a, " print_sval sv; print_list_sval pp l
 
+let print_okclause pp = function
+  | OKeval sv ->
+      fprintf pp "OKeval (%a)" print_sval sv
+  | OKpromotableOp (op, lsv) ->
+      fprintf pp "OKpromotableOp (%a, %a)"
+        (print_operation reg) (op, fake_args lsv)
+        print_lsval lsv
+  | OKpromotableCond (cond, lsv) ->
+      fprintf pp "OKpromotableCond (%a, %a)"
+        (print_condition reg) (cond, fake_args lsv)
+        print_lsval lsv
+
+let rec print_list ?(sep=fun pp -> fprintf pp ", ") f pp = function
+  | []      -> ()
+  | [x]     -> f pp x
+  | x :: xs -> f pp x;
+               sep pp;
+               print_list ~sep f pp xs
+
 let print_sreg sreg =
   List.iter
     (fun (n, sv) -> debug "%d |-> %a\n" (P.to_int n) print_sval sv)
@@ -250,7 +269,7 @@ let print_sreg sreg =
 let print_sstate (sst: BTL_SEsimuref.ristate) =
   debug "ris_smem=%a;\n" print_smem sst.ris_smem;
   debug "ris_input_init=%b;\n" sst.ris_input_init;
-  debug "ok_rsval=%a;\n" print_list_sval sst.ok_rsval;
+  debug "ris_pre=%a;\n" (print_list print_okclause) sst.ris_pre;
   debug "{\nris_sreg =\n";
   print_sreg sst.ris_sreg;
   debug "\n}\n"

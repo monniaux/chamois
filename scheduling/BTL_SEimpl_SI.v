@@ -251,7 +251,7 @@ Proof.
     eapply hrs_ir_get_spec in GET as [?[GET]]; eauto; rewrite GET.
     eexists; split. reflexivity.
     apply ris_set_reg_refines; auto.
-    intuition; intro.
+    intuition.
     eapply sis_get_ireg_nofail in GET; eauto using SOK.
   - intros hrs' H.
     eapply hrs_rsv_set_spec in H as [sis2 [EQ REF]]; eauto.
@@ -596,8 +596,8 @@ Global Opaque tr_sreg_union.
 
 Definition tr_ris_union (hrsL hrsR : ristate) : ??ristate :=
   DO sreg <~ tr_sreg_union hrsL.(ris_sreg) hrsR.(ris_sreg);;
-  let ok_rsval_u := hrsL.(ok_rsval) ++ hrsR.(ok_rsval) in
-  RET (ris_sreg_ok_set hrsR sreg ok_rsval_u).
+  let ok_rsval_u := hrsL.(ris_pre) ++ hrsR.(ris_pre) in
+  RET (ris_sreg_pre_set hrsR sreg ok_rsval_u).
 
 Lemma combine_tr_sis_ok_preserv ctx sis siL siR si
   (UNION2SI: union2_si ctx sis siL siR = Some si)

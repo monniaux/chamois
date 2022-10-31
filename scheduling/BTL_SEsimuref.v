@@ -24,20 +24,70 @@ Inductive rrules_set: Type := RRexpansions | RRstrength | RRschedule (rel : bool
 (** parameters to control the symbolic execution *)
 
 Record se_mode := {
-  (** [se_abs_strict] is true if we consider the semantics that checks that the addresses
-      match their annotations (that is [ctx_bc <> None]) *)
-  se_abs_strict: bool;
+  (** [se_strict] is true if we consider the semantics that checks the
+      additional properties (that is [ctx_bc <> None]) *)
+  se_strict: bool;
   (** When [se_ok_check] is set, the check will imediatly fail
       instead of adding new values to [ok_rsval]. *)
   se_ok_check: bool;
 }.
 
 Definition ctx_se_mode (m : se_mode) (ctx : iblock_common_context) : Prop :=
-  ctx_strict_reflect (ctx_bc ctx) (se_abs_strict m).
+  ctx_strict_reflect (ctx_bc ctx) (se_strict m).
 
 Definition se_mode_set_ok_check (m : se_mode) : se_mode :=
-  {| se_abs_strict := se_abs_strict m;
-     se_ok_check   := true |}.
+  {| se_strict   := se_strict m;
+     se_ok_check := true |}.
+
+(** [okclause] is a datatype used to represent [okpred] *)
+
+Inductive okclause :=
+  | OKeval (sv : sval)
+  | OKpromotableOp (op : operation) (sargs : list_sval)
+  | OKpromotableCond (cond : condition) (sargs : list_sval).
+
+Program Definition okclause_pred (c : okclause) : okpred :=
+  match c with
+  | OKeval sv =>
+      fun ctx => alive (eval_sval ctx sv)
+  | OKpromotableOp op sargs =>
+      fun ctx => exists args : list val,
+        eval_list_sval ctx sargs = Some args /\
+        adp_op_promotable (cge ctx) (csp ctx) (cm0 ctx) op args
+  | OKpromotableCond cond sargs =>
+      fun ctx => exists args : list val,
+        eval_list_sval ctx sargs = Some args /\
+        adp_cond_promotable (cm0 ctx) cond args
+  end.
+Next Obligation.
+  rewrite eval_sval_preserved. reflexivity.
+Qed.
+Next Obligation.
+  rewrite list_sval_eval_preserved.
+  setoid_rewrite adp_op_promotable_preserved at 1. 2:apply (sge_match pctx).
+  reflexivity.
+Qed.
+Next Obligation.
+  rewrite list_sval_eval_preserved. reflexivity.
+Qed.
+
+Definition eval_okclause (ctx : iblock_common_context) (c : okclause): Prop :=
+  proj1_sig (okclause_pred c) ctx.
+
+Lemma eval_ok_clause_dec ctx c:
+  {eval_okclause ctx c}+{~eval_okclause ctx c}.
+Proof.
+  unfold eval_okclause; destruct c; simpl.
+  - destruct eval_sval; [left|right]; congruence.
+  - destruct eval_list_sval as [args|]; [|right; intros (? & ? & _); discriminate].
+    case (adp_op_promotable_dec (cge ctx) (csp ctx) (cm0 ctx) op args) as [E|NE].
+    + left; repeat econstructor; assumption.
+    + right; intros (? & ? & ?); congruence.
+  - destruct eval_list_sval as [args|]; [|right; intros (? & ? & _); discriminate].
+    case (adp_cond_promotable_dec (cm0 ctx) cond args) as [E|NE].
+    + left; repeat econstructor; assumption.
+    + right; intros (? & ? & ?); congruence.
+Defined.
 
 (** Getters and setters for hid *)
 
@@ -119,9 +169,8 @@ Record ristate :=
         See [ris_sreg_get] below.
      *)
     ris_input_init: bool;
-    (** [ok_rsval] is a list of expresions that evaluate without error
-        when [ris_ok] holds. *)
-    ok_rsval: list sval;
+    (** [ris_pre] is a list of clauses whose conjunction is used to define [ris_ok]. *)
+    ris_pre: list okclause;
     ris_sreg: PTree.t sval
   }.
 
@@ -136,35 +185,38 @@ Coercion ris_sreg_get: ristate >-> Funclass.
 Definition ris_sreg_set (ris: ristate) (sreg: PTree.t sval): ristate :=
   {| ris_smem := ris.(ris_smem);
      ris_input_init := ris.(ris_input_init);
-     ok_rsval := ris.(ok_rsval);
+     ris_pre := ris.(ris_pre);
      ris_sreg := sreg |}.
 
 Definition ris_input_false (ris: ristate): ristate :=
   {| ris_smem := ris.(ris_smem);
      ris_input_init := false;
-     ok_rsval := ris.(ok_rsval);
+     ris_pre := ris.(ris_pre);
      ris_sreg := ris.(ris_sreg) |}.
 
-Definition ris_sreg_ok_set (ris: ristate) sreg rsvals: ristate :=
+Definition ris_pre_set (ris: ristate) pre: ristate :=
   {| ris_smem := ris.(ris_smem);
      ris_input_init := ris.(ris_input_init);
-     ok_rsval := rsvals;
+     ris_pre := pre;
+     ris_sreg := ris.(ris_sreg) |}.
+
+Definition ris_sreg_pre_set (ris: ristate) sreg pre: ristate :=
+  {| ris_smem := ris.(ris_smem);
+     ris_input_init := ris.(ris_input_init);
+     ris_pre := pre;
      ris_sreg := sreg |}.
 
 Definition rset_smem rm (ris:ristate): ristate :=
   {| ris_smem := rm;
      ris_input_init := ris.(ris_input_init);
-     ok_rsval := ris.(ok_rsval);
+     ris_pre := ris.(ris_pre);
      ris_sreg := ris.(ris_sreg) |}.
-
-Definition alive_sval (ctx : iblock_common_context) (sv : sval) : Prop :=
-  alive (eval_sval ctx sv).
 
 Record ris_ok ctx (ris: ristate) : Prop := {
   OK_RMEM: alive (eval_smem ctx (ris_smem ris));
-  OK_RREG: Forall (alive_sval ctx) (ok_rsval ris)
+  OK_RPRE: Forall (eval_okclause ctx) (ris_pre ris)
 }.
-Local Hint Resolve OK_RMEM OK_RREG: core.
+Local Hint Resolve OK_RMEM OK_RPRE: core.
 Local Hint Constructors ris_ok: core.
 
 Lemma ris_ok_dec ctx ris:
@@ -172,8 +224,7 @@ Lemma ris_ok_dec ctx ris:
 Proof.
   case (eval_smem ctx ris.(ris_smem)) eqn:MEM.
     2:right; intros []; congruence.
-  case (Forall_dec (alive_sval ctx)) with (l:=ris.(ok_rsval)) as [OK|KO].
-    { intros sv; unfold alive_sval; case eval_sval as [|]; [left|right]; congruence. }
+  case (Forall_dec _ (eval_ok_clause_dec ctx) ris.(ris_pre)) as [OK|KO].
   - left; constructor; congruence.
   - right; auto.
 Qed.
@@ -183,8 +234,7 @@ Lemma ris_ok_preserved ctx ris:
 Proof.
   split; intros H; inv H; econstructor; eauto;
   solve [rewrite smem_eval_preserved in *; auto
-        |eapply Forall_impl; try eassumption; eauto;
-         intro; unfold alive_sval; rewrite eval_sval_preserved; auto].
+        |eapply Forall_impl; try eassumption; intro; apply okpred_preserved].
 Qed.
 
 Lemma ris_ok_set_sreg ctx ris sreg:
@@ -194,7 +244,7 @@ Proof.
 Qed.
 
 Lemma ris_sreg_set_access (ris: ristate) (sreg: PTree.t sval) r rsval:
-  ris_sreg_ok_set ris sreg rsval r = ris_sreg_set ris sreg r.
+  ris_sreg_pre_set ris sreg rsval r = ris_sreg_set ris sreg r.
 Proof.
   unfold ris_sreg_set, ris_sreg_get; simpl.
   reflexivity.
@@ -280,7 +330,7 @@ Qed.
 
 Definition ris_empty := {| ris_smem := fSinit;
                            ris_input_init := true;
-                           ok_rsval := nil;
+                           ris_pre := nil;
                            ris_sreg := PTree.empty _ |}.
 
 Record ris_refines_ok ctx (ris: ristate) (sis: sistate): Prop := {
@@ -340,6 +390,13 @@ Lemma ris_refines_intro_not_ok ctx ris sis:
   ris_refines ctx ris sis.
 Proof.
   intros; constructor; tauto.
+Qed.
+
+Lemma ris_refines_case [ctx ris sis]:
+  ris_refines ctx ris sis ->
+  ris_refines_ok ctx ris sis \/ (~ris_ok ctx ris /\ ~sis_ok ctx sis).
+Proof.
+  intros [?]. case (ris_ok_dec ctx ris); tauto.
 Qed.
 
 Global Hint Resolve wref: core.
@@ -923,13 +980,14 @@ Qed.
 
 (** si_ok preservation under [sexec] *)
 
-Lemma sis_ok_op_okpreserv ctx op args dest sis sis':
-  sexec_op op args dest sis = Some sis' ->
-  sis_ok ctx sis' -> sis_ok ctx sis.
+Lemma sis_ok_op_okpreserv ctx op args dest iinfo sis sis':
+  sexec_op op args dest iinfo sis = Some sis' ->
+  sis_ok ctx sis' ->
+  sis_ok ctx sis.
 Proof.
   unfold sexec_op. autodestruct.
   intros H1 H2; inv H2.
-  rewrite ok_set_sreg. intuition.
+  rewrite ok_add_okpred, ok_set_sreg. tauto.
 Qed.
 
 Lemma sis_ok_load_okpreserv ctx chunk addr args aaddr dest sis sis' trap:
@@ -973,8 +1031,11 @@ Proof.
   - intros. eapply IHib1. 2-3: eauto.
     eapply IHib2; eauto.
   - intros k CONT sis lsis sfv.
+    autodestruct. 2:simpl; congruence.
+    set (sis' := add_okpred _ sis).
+    intros; cut (sis_ok ctx sis').
+      { unfold sis'; rewrite ok_add_okpred; tauto. }
     repeat (intros; try_simplify_someHyps; autodestruct).
-    simpl; congruence.
 Qed.
 
 (** * Refinement definitions used in the implementation and in the intermediate ref proof. *)
