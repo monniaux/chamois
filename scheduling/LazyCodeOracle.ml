@@ -737,7 +737,6 @@ let compute_lcm_targets_trap btl entry blk_tools cand =
   and ncomp_bv = get_predicate_cand cand P_ncomp
   and xcomp_bv = get_predicate_cand cand P_xcomp
   and nusafe_bv = get_predicate_cand cand P_nusafe
-  and xlatest_bv = get_predicate_cand cand P_xlatest
   and ninsert_bv = Bitv.create blk_tools.card false
   and xinsert_bv = Bitv.create blk_tools.card false
   and nreplace_bv = Bitv.create blk_tools.card false
@@ -788,9 +787,8 @@ let compute_lcm_targets_trap btl entry blk_tools cand =
       ibf.binfo.visited <- true;
       let bitvi = pget pc blk_tools.blk2id in
       let ncomp = Bitv.get ncomp_bv bitvi
-      and nusafe = Bitv.get nusafe_bv bitvi
-      and xlatest = Bitv.get xlatest_bv bitvi in
-      if ncomp && nusafe && not xlatest then
+      and nusafe = Bitv.get nusafe_bv bitvi in
+      if ncomp && nusafe then
         pot_replace := p2i pc $+ !pot_replace;
       List.iter (fun s -> visit_code_fwd s) ibf.binfo.successors)
   in
@@ -803,7 +801,11 @@ let compute_lcm_targets_trap btl entry blk_tools cand =
       let ir_points = find_ir_points_to pot_rep in
       (if OrdIS.cardinal ir_points > 0 then
        let bitvi = pget (i2p pot_rep) blk_tools.blk2id in
-       Bitv.set nreplace_bv bitvi true);
+       Bitv.set nreplace_bv bitvi true;
+       if Bitv.get xcomp_bv bitvi then (
+       Bitv.set xinsert_bv bitvi true;
+       Bitv.set xreplace_bv bitvi true)
+      );
       OrdIS.iter
         (fun irpt ->
           let bitvi = pget (i2p irpt) blk_tools.blk2id in
@@ -813,15 +815,7 @@ let compute_lcm_targets_trap btl entry blk_tools cand =
           Bitv.set rep_bv bitvi true)
         ir_points)
     !pot_replace;
-  if
-    Bitv.all_zeros
-      (Bitv.bw_and
-         (Bitv.bw_not (Bitv.bw_or ninsert_bv xinsert_bv))
-         (Bitv.bw_or nreplace_bv xreplace_bv))
-  then
-    let false_bv = Bitv.create blk_tools.card false in
-    set_lcm_targets cand false_bv false_bv false_bv false_bv
-  else set_lcm_targets cand ninsert_bv xinsert_bv nreplace_bv xreplace_bv
+  set_lcm_targets cand ninsert_bv xinsert_bv nreplace_bv xreplace_bv
 
 (** Main dataflow analysis *)
 let dataflow_analysis btl entry blk_tools ckey cand =
