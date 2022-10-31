@@ -208,7 +208,6 @@ let affine_acc_inj (add : 'a -> 'a -> 'a) (mul : 'a -> 'a -> 'a) tup srv =
                 failwith
                   "affine_acc_inj: recursive affine form over an sr variable"
           in
-          (*Hashtbl.replace affine_int64 (fst tup, r) (Aff_term (Integers.Int64.zero, r, Aff_const Integers.Int64.zero));*)
           add xa (acc_affine_inj_rec aff)
         else acc_affine_inj_rec aff
     | Aff_const a -> Integers.Int64.zero
@@ -228,27 +227,36 @@ let aff_inj_const_int64 tup a =
   | Aff_term (f, r, Aff_const c) -> c
   | _ -> failwith "affine_inj_const: invalid affine form"
 
+let aff_may_replace_int64 tup aff force =
+  if force then Hashtbl.replace affine_int64 tup aff
+  else if Hashtbl.find_opt affine_int64 tup |> Option.is_none then
+    Hashtbl.add affine_int64 tup aff
+
+(** Below, for [_uset] operations, the replacement in the hash table is
+ * abandoned if the entry already exists and if [force] is not true.
+ * Otherwise, the entry is replaced. *)
+
 (** Set [a * l] in [(pc, dst)] after eventually updating with the
     old value at [(pc, a)] *)
-let aff_mul_int64_uset pc dst a l =
+let aff_mul_int64_uset pc dst a l force =
   let aff =
     match Hashtbl.find_opt affine_int64 (pc, a) with
     | Some aff -> aff_mul_int64 l aff
     | None -> Aff_term (l, a, Aff_const Integers.Int64.zero)
   in
-  Hashtbl.replace affine_int64 (pc, dst) aff
+  aff_may_replace_int64 (pc, dst) aff force
 
-let aff_add1_int64_uset pc dst a l =
+let aff_add1_int64_uset pc dst a l force =
   let aff =
     match Hashtbl.find_opt affine_int64 (pc, a) with
     | Some aff -> aff_add_int64 aff (Aff_const l)
     | None -> Aff_term (Integers.Int64.one, a, Aff_const l)
   in
-  Hashtbl.replace affine_int64 (pc, dst) aff
+  aff_may_replace_int64 (pc, dst) aff force
 
 (** Set [a1 + a2] in [(pc, dst)] after eventually updating with the
     old values of [{(pc, a1), (pc, a2)}] *)
-let aff_add2_int64_uset pc dst a1 a2 =
+let aff_add2_int64_uset pc dst a1 a2 force =
   let aff =
     match
       ( Hashtbl.find_opt affine_int64 (pc, a1),
@@ -263,7 +271,7 @@ let aff_add2_int64_uset pc dst a1 a2 =
           (Aff_term (Integers.Int64.one, a1, Aff_const Integers.Int64.zero))
     | None, None -> Aff_const Integers.Int64.zero
   in
-  Hashtbl.replace affine_int64 (pc, dst) aff
+  aff_may_replace_int64 (pc, dst) aff force
 
 (** Flags default values *)
 

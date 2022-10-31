@@ -50,7 +50,7 @@ let is_sr_candidate_op op args o_pc_dst =
     | Oshllimm l, [ a1 ] ->
         let l = Integers.Int64.shl Integers.Int64.one l in
         (match o_pc_dst with
-        | Some (pc, dst) -> aff_mul_int64_uset pc dst a1 l
+        | Some (pc, dst) -> aff_mul_int64_uset pc dst a1 l false
         | _ -> ());
         Some (CSR (SRmul, op, args))
     | Omull, [ a1; a2 ] ->
@@ -59,18 +59,18 @@ let is_sr_candidate_op op args o_pc_dst =
           let ax, ac = if is_c1 then (a2, a1) else (a1, a2) in
           (match o_pc_dst with
           | Some (pc, dst) ->
-              aff_mul_int64_uset pc dst ax (get_const_from_reg ac)
+              aff_mul_int64_uset pc dst ax (get_const_from_reg ac) false
           | _ -> ());
           Some (CSR (SRmul, op, args)))
         else None
     | Oaddl, [ a1; a2 ] ->
         (match o_pc_dst with
-        | Some (pc, dst) -> aff_add2_int64_uset pc dst a1 a2
+        | Some (pc, dst) -> aff_add2_int64_uset pc dst a1 a2 false
         | _ -> ());
         Some (CSR (SRadd, op, args))
     | Oaddlimm l, [ a1 ] ->
         (match o_pc_dst with
-        | Some (pc, dst) -> aff_add1_int64_uset pc dst a1 l
+        | Some (pc, dst) -> aff_add1_int64_uset pc dst a1 l true
         | _ -> ());
         None
     | _ -> None

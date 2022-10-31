@@ -1063,7 +1063,7 @@ let strength_reduce_update blk_tools replace_pts pc ckey cand ib =
                   (Camlcoq.camlint64_of_coqint const);
                 was_reduced := true;
                 blk_tools.sr_vauxs <- PTree.set vaux iarg blk_tools.sr_vauxs;
-                aff_add1_int64_uset pc vaux vaux vinj;
+                aff_add1_int64_uset pc vaux vaux vinj true;
                 (*List.iter*)
                 (*(fun pt ->*)
                 (*llog 2*)
