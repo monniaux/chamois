@@ -1568,7 +1568,7 @@ let lazy_code_oracle btl entry =
   (*let open LazyCodeExamples in*)
   (*let btl, entry = example_sr in*)
   initialize ();
-  llog 1 "Pre-analyze liveness\n";
+  (*llog 1 "Pre-analyze liveness\n";*)
   (*let _ = if !ok_sr then update_liveness_btl btl else false in*)
   llog 1 "Start Lazy Code Oracle...\n";
   let btl_prep, gm, blk_tools, lcandidates = prepare_data btl entry in
