@@ -14,7 +14,6 @@ open LazyCodeCore
 open LazyCodeBackend
 open BTL_Invariants
 open BTL_SyntheticNodes
-open PrepassSchedulingOracleDeps
 
 (** Detection, construction and insertion of candidates *)
 
@@ -83,8 +82,8 @@ let make_load_ckey offset pc trap chk addr args aaddr =
   insert_cand (CCM (CMload (trap, chk, addr, args, aaddr))) offset pc true args
 
 (** Detect constants over the whole function (never erased)
- * A constant that is defined multiple times is still a constant,
- * and in this case we keep the oldest (former) one. *)
+    A constant that is defined multiple times is still a constant,
+    and in this case we keep the oldest (former) one. *)
 let detect_constants elts =
   let pt = ref PTree.empty in
   let detect_constants_aux o_op_pc dst =
@@ -137,36 +136,6 @@ let detect_candidates pc ibf =
   in
   tf_ibf_ib (detect_candidates_rec offset) pc ibf
 
-(** TODO move in core? We limit the number of candidates according to the user flag *)
-let filter_candidates () =
-  let clen = Hashtbl.length candidates in
-  if !nlimit <> 0 && clen > !nlimit then (
-    let counter = ref 0 and opweights = OpWeights.get_opweights () in
-    let larray =
-      Hashtbl.fold
-        (fun k v a ->
-          a.(!counter) <-
-            (match k with
-            | CCM (CMop (_, op, args)) ->
-                (opweights.latency_of_op op (List.length args), Some k)
-            | CCM (CMload (trap, chk, addr, args, _)) ->
-                ( opweights.latency_of_load trap chk addr (List.length args),
-                  Some k )
-            | _ -> (Int.max_int, Some k));
-          counter := !counter + 1;
-          a)
-        candidates
-        (Array.make clen (0, None))
-    in
-    Array.sort (fun a b -> compare (fst a) (fst b)) larray;
-    for i = 0 to clen - !nlimit - 1 do
-      Hashtbl.remove candidates (get_some @@ snd @@ larray.(i))
-    done;
-    llog 1
-      "Too many candidates! Filtered map: (clen=%d, nlimit=%d, newlen=%d)\n"
-      clen !nlimit
-      (Hashtbl.length candidates))
-
 (** Match and extraction functions for candidates *)
 
 let match_op_ckey op args = function
@@ -208,13 +177,13 @@ let initialize_nonrec_predicates card ckey cand =
 type bb_tf_event_t = E_matchN | E_matchX | E_smash | E_injure | E_end
 
 (** This function performs an analysis over a single basic-block [ib].
-  It has currently two main purposes:
+    It has currently two main purposes:
   - Computing the transp, injure, ncomp, and xcomp predicates (which are local)
   - Computing insertion points
-  A transfer function [tf] must be given as an argument, with the
-  following expected signature:
-  tf : (offset: int) -> (border: int) -> (first_smash: int) -> bb_tf_event_t -> unit
-  where:
+    A transfer function [tf] must be given as an argument, with the
+    following expected signature:
+    tf : (offset: int) -> (border: int) -> (first_smash: int) -> bb_tf_event_t -> unit
+    where:
   - [offset]: current position in the block;
     it is equal to the number of BTL instruction at the end
   - [border]: indicates the point separating the entry part from the exit part
@@ -307,7 +276,7 @@ let init_and_local_analysis btl blk_tools ckey cand =
 (** Predicates transfer functions (to be used with round-robin algorithm) *)
 
 (** D_Safe transfer function
- sols.(0) should be xdsafe and sols.(1) should be ndsafe *)
+    sols.(0) should be xdsafe and sols.(1) should be ndsafe *)
 let d_safe_tf blk2id succs_list cand pc bitvi sols =
   llog 3 "D_Safe analyzing %d\n" (p2i pc);
   let xdsafe =
@@ -334,7 +303,7 @@ let d_safe_tf blk2id succs_list cand pc bitvi sols =
   [| xdsafe; ndsafe |]
 
 (** U_Safe transfer function
- sols.(0) should be nusafe and sols.(1) should be xusafe *)
+    sols.(0) should be nusafe and sols.(1) should be xusafe *)
 let u_safe_tf blk2id preds_list cand pc bitvi sols =
   llog 3 "U_Safe analyzing %d\n" (p2i pc);
   let nusafe =
@@ -358,7 +327,7 @@ let u_safe_tf blk2id preds_list cand pc bitvi sols =
   [| nusafe; xusafe |]
 
 (** Delayed transfer function
- sols.(0) should be ndelayed and sols.(1) should be xdelayed *)
+    sols.(0) should be ndelayed and sols.(1) should be xdelayed *)
 let delayed_tf blk2id preds_list cand pc bitvi sols =
   llog 3 "Delayed analyzing %d\n" (p2i pc);
   let ndelayed =
@@ -388,7 +357,7 @@ let delayed_tf blk2id preds_list cand pc bitvi sols =
   [| ndelayed; xdelayed |]
 
 (** Isolated transfer function
- sols.(0) should be xisolated and sols.(1) should be nisolated *)
+    sols.(0) should be xisolated and sols.(1) should be nisolated *)
 let isolated_tf blk2id succs_list cand pc bitvi sols =
   llog 3 "Isolated analyzing %d\n" (p2i pc);
   let xisolated =
@@ -410,7 +379,7 @@ let isolated_tf blk2id succs_list cand pc bitvi sols =
   [| xisolated; nisolated |]
 
 (** Critical transfer function
- sols.(0) should be xcritical and sols.(1) should be ncritical *)
+    sols.(0) should be xcritical and sols.(1) should be ncritical *)
 let critical_tf blk2id succs_list cand pc bitvi sols =
   llog 3 "Critical analyzing %d\n" (p2i pc);
   let xcritical =
@@ -433,7 +402,7 @@ let critical_tf blk2id succs_list cand pc bitvi sols =
   [| xcritical; ncritical |]
 
 (** Subst-Crit transfer function
- sols.(0) should be nsubstcrit and sols.(1) should be xsubstcrit *)
+    sols.(0) should be nsubstcrit and sols.(1) should be xsubstcrit *)
 let substcrit_tf blk2id preds_list cand pc bitvi sols =
   llog 3 "Subst-crit analyzing %d\n" (p2i pc);
   let nsubstcrit =
@@ -462,7 +431,7 @@ let substcrit_tf blk2id preds_list cand pc bitvi sols =
   [| nsubstcrit; xsubstcrit |]
 
 (** Update transfer function with two equations
- sols.(0) should be xupdate and sols.(1) should be nupdate
+sols.(0) should be xupdate and sols.(1) should be nupdate
 let update_tf blk2id succs_list cand pc bitvi sols =
   llog 3 "Update analyzing %d\n" (p2i pc);
   let xupdate =
@@ -490,11 +459,8 @@ let update_tf blk2id succs_list cand pc bitvi sols =
   [| xupdate; nupdate |]
     *)
 
-(* TODO I am not so sure about the update predicate,
- * it might be useless to separate N-update from X-update
- * above. Below is an attempt doing it all in one equation.
- * Apparently it works well! :)
- * *)
+(** Update transfer function
+    sols contains the single equation *)
 let update_tf blk2id succs_list cand pc bitvi sols =
   let ncomp = get_predicate_value cand bitvi P_ncomp
   and xcomp = get_predicate_value cand bitvi P_xcomp in
@@ -515,9 +481,9 @@ let update_tf blk2id succs_list cand pc bitvi sols =
 (** Dataflow analysis part *)
 
 (** Main dataflow function: a unidirectionnal round-robin worklist (in [wl])
- based dataflow algorithm taking a transfer function [tf] as parameter,
- and working on a single candidate [cand] at a time. The [predicates] parameter
- is an array containing the system of equations to evaluate. *)
+    based dataflow algorithm taking a transfer function [tf] as parameter,
+    and working on a single candidate [cand] at a time. The [predicates] parameter
+    is an array containing the system of equations to evaluate. *)
 let round_robin btl blk_tools tf predicates cand =
   (* The worklist is made from CFG nodes *)
   let wl = ref blk_tools.wl
@@ -636,8 +602,8 @@ let compute_latestness btl blk_tools cand =
 (** Insertion points predicates and related functions *)
 
 (* Compute critical insertion points:
- * P_ncritinsert = P_ninsert /\ P_ncritical
- * P_xcritinsert = P_xinsert /\ P_xcritical *)
+ - P_ncritinsert = P_ninsert /\ P_ncritical
+ - P_xcritinsert = P_xinsert /\ P_xcritical *)
 let compute_critical_insertion cand =
   let ncritinsert_bv =
     Bitv.bw_and
@@ -658,7 +624,8 @@ let set_lcm_targets cand ninsert_bv xinsert_bv nreplace_bv xreplace_bv =
   set_predicate_cand cand nreplace_bv P_nreplace;
   set_predicate_cand cand xreplace_bv P_xreplace
 
-(** TODO comment *)
+(** Push critical insertion points forward to the first non critical but
+    substitution critical point, in the direction of the control-flow. *)
 let find_substcrit_targets btl blk_tools cand =
   let ninsert_bv = get_predicate_cand cand P_ninsert
   and xinsert_bv = get_predicate_cand cand P_xinsert
@@ -730,6 +697,18 @@ let compute_lcm_targets_notrap cand =
   in
   set_lcm_targets cand ninsert_bv xinsert_bv nreplace_bv xreplace_bv
 
+(** Trapping insertion points:
+  - First computes a set P = {pc_p | N-Comp(n) /\ N-Up-Safe(n) }
+  - For each pc_p, build the set I = {pc_i | pc_i != pc_p /\
+    (N-Comp(pc_i) \/ X-Comp(pc_i)) /\ exists (p : path),
+    p = (pc_i, pc_p) /\ forall n, n in p /\ n > pc_i /\ n < pc_p -> Transp(n)
+    Then, it applies the below rules:
+    |I| > 0 -> N-Replace(pc_p) <- true
+    X-Comp(pc_p) = true -> X-Insert(pc_p) <- true /\ X-replace(pc_p) <- true
+    For each pc_i,
+    {ul
+    {- N-Comp(pc_i) -> N-Insert(pc_i) <- true /\ N-Replace(pc_i) <- true}
+    {- X-Comp(pc_i) -> X-Insert(pc_i) <- true /\ X-Replace(pc_i) <- true}} *)
 let compute_lcm_targets_trap btl entry blk_tools cand =
   llog 2 "compute_lcm_targets_trap\n";
   List.iter (fun (_, ibf) -> ibf.binfo.visited <- false) (PTree.elements btl);
@@ -928,6 +907,31 @@ let mark_updated_load trap chk addr args nargs aaddr =
 let subst_arg old_a new_a arg = if arg = old_a then new_a else arg
 let subst_arg_list old_a new_a args = List.map (subst_arg old_a new_a) args
 
+(** Forward substitution of auxiliary variables, and candidate
+    replacement procedure. This function takes the target 
+    block [pc], the target offset [offset_target], and recurses through the
+    basic-block [ib]. It bases its behavior on the comparison between the
+    current offset [offset] and [offset_target]:
+  - if [offset] < [offset_target]: continue and increment [offset];
+  - if [offset] = [offset_target]: ensure a match between the current
+    instruction and the candidate to replace, replace it by a nop
+    (rather than directly by a move), and continue. At this point, we also
+    update the tables of affine values and constants by copying the previous
+    mapping (if existing) to a new one bound to the auxiliary variable of the
+    candidate. The algorithm saves the original destination of the replaced
+    instruction;
+  - if [offset] > [offset_target]: (meaning the candidate was already replaced
+    by a nop), there are two possible subcases:
+    {ul
+    {- A final case when either (i) the auxiliary variable or the original
+       destination of the candidate is rewritten; (ii) the current instruction
+       is another occurrence of the candidate or an injuring operation;
+       (iii) we are reaching the end of the block.
+       If so, we insert the move from the auxiliary variable and stop
+       the substitution algorithm;}
+    {- A recursive case otherwise, where we substitute the previously saved
+       original destination in the [updated_args] field of the current
+       candidate by its auxiliary variable.}} *)
 let forward_replace pc offset_target ckey vaux ib =
   llog 2 "forward_replace: offset_target is %d\n" offset_target;
   let offset = ref 0
@@ -1053,7 +1057,7 @@ let strength_reduce_update blk_tools replace_pts pc ckey cand ib =
               (* TODO improve stats *)
               stat_incr stat_nb_update_sr;
               if is_sr_mul_ckey ckey then (
-                let vinj = aff_inj_const_int64 (pc, iarg) iarg in
+                let vinj = aff_inj_const_int64 (pc, iarg) in
                 let const = extract_ckey_const ckey in
                 llog 2
                   "strength_reduce_update_rec: mul; update iarg %d vinj %Ld \
@@ -1092,7 +1096,7 @@ let strength_reduce_update blk_tools replace_pts pc ckey cand ib =
                 let vinj =
                   match PTree.get dst blk_tools.sr_vauxs with
                   | Some iarg ->
-                      let old_vinj = aff_inj_const_int64 (pc, iarg) iarg in
+                      let old_vinj = aff_inj_const_int64 (pc, iarg) in
                       llog 2 "add_sr iarg %d old_vinj %Ld\n" (p2i iarg)
                         (Camlcoq.camlint64_of_coqint old_vinj);
                       (*let is_neg = Integers.Int64.lt old_vinj Integers.Int64.zero in*)
@@ -1130,7 +1134,7 @@ let strength_reduce_update blk_tools replace_pts pc ckey cand ib =
   ib
 
 (** Applies code motion using the information in [insert_pred] and
- [replace_pred] *)
+    [replace_pred] *)
 let code_motion btl id2blk ckey cand insert_pred replace_pred is_entry =
   Bitv.iteri
     (fun i insert ->
@@ -1221,7 +1225,19 @@ let build_ival_from_ckey input ckey =
      live_bv
 *)
 
-(** Build all the needed invariants for LCM *)
+(** Build all the needed invariants for LCT:
+for each candidate in the list, with a defined vaux:
+  pp = (N-REPLACE /\ not N-INSERT) \/ (not N-ISOLATED /\ not N-DELAYED)
+  if the candidate is trapping:
+    pp = pp_op /\ N-U-SAFE
+  for blk_pc in CFG
+    if blk_pc <> entry && candidate is a SRmul && candidate is not immediate SR op && candidate was reduced:
+      r = constant_reg of candidate
+      cop, cpc = obtain the constant operation and first appearance block pc
+      if blk_pc < cpc && r <= last_reg (ie is not a fresh variable) && (blk_pc in pp || r live in blk_pc)
+        add an history invariant based on the constant operation, along with a corresponding liveness entry.
+    if blk_pc in pp:
+      add a gluing invariant based on the candidate operation in ckey *)
 let build_invariants btl gm entry blk_tools lcandidates =
   let gm = ref gm in
   List.iter
@@ -1313,7 +1329,7 @@ let build_invariants btl gm entry blk_tools lcandidates =
 (** Main part *)
 
 (** This function builds two mappings from block ids to bitvector ids
- and its reverse, to facilitate bitvector manipulation *)
+    and its reverse, to facilitate bitvector manipulation *)
 let identify_blocks btl =
   let last_id = ref 0 in
   let blk2id =
@@ -1406,10 +1422,10 @@ let prepare_data btl entry =
 (** The function runs over a basic-block for an SRadd candidate with [op] and
     [args], and for its sr-arguments [sr_args]. It find every original
     sr_variable by looking for moves, and it returns true if either
-    - it exist an lcm argument in the SRadd (so neither input nor sr)
-    - a sr_variable or an original one is read with [sr_var_read]
-    - a non-sr-argument is written by a non-affine operation before
-      [offset_target] with [non_affine_write]
+  - it exist an lcm argument in the SRadd (so neither input nor sr);
+  - a sr_variable or an original one is read with [sr_var_read];
+  - a non-sr-argument is written by a non-affine operation before
+    [offset_target] with [non_affine_write].
     The function ignores sr moves, sr update instructions,
     and the candidate itself. *)
 let is_incompatible_sradd op args sr_args ibf last_reg offset_target =
@@ -1463,12 +1479,12 @@ let is_incompatible_sradd op args sr_args ibf last_reg offset_target =
     get_read_sr_result_rec ibf.entry
 
 (** Downgrading an SRadd candidate to a LCM one. Cases of downgrading:
-    - If none of the arguments are strength-reduction auxiliary variables
-    - If, for at least one of the blocks where the candidate is present:
+  - If none of the arguments are strength-reduction auxiliary variables
+  - If, for at least one of the blocks where the candidate is present:
     {ul
-      {- One of the sr-arguments is live after (union of live variables
-         of the successors)} TODO sure we need that?
-      {- One of the arguments is read in the block}}
+    {- One of the sr-arguments is live after (union of live variables
+       of the successors)} TODO sure we need that?
+    {- One of the arguments is read in the block}}
 *)
 let may_downgrade_ckey btl blk_tools ckey cand =
   match ckey with
@@ -1553,7 +1569,7 @@ let lazy_code_oracle btl entry =
   (*let btl, entry = example_sr in*)
   initialize ();
   llog 1 "Pre-analyze liveness\n";
-  let _ = if !ok_sr then update_liveness_btl btl else false in
+  (*let _ = if !ok_sr then update_liveness_btl btl else false in*)
   llog 1 "Start Lazy Code Oracle...\n";
   let btl_prep, gm, blk_tools, lcandidates = prepare_data btl entry in
   let btl_optim, lcandidates, ok_lazy_optim =

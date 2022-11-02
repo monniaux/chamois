@@ -9,6 +9,7 @@ open Registers
 open Printf
 open Camlcoq
 open PrintOp
+open PrepassSchedulingOracleDeps
 
 (** Types *)
 
@@ -77,7 +78,8 @@ type lct_predicate_t =
 
 type cm_ckey_t =
   | CMop of trapping_mode * operation * P.t list
-  | CMload of trapping_mode * memory_chunk * addressing * P.t list * ValueDomain.aval
+  | CMload of
+      trapping_mode * memory_chunk * addressing * P.t list * ValueDomain.aval
 
 type sr_t = SRmul | SRadd
 type ckey_t = CCM of cm_ckey_t | CSR of sr_t * operation * P.t list
@@ -139,18 +141,17 @@ type blk_tools_t = {
     executing the oracle (thus, for all [n] > [last_reg], we know that n is
     a fresh variable)
   - A map (r |-> r') in [sr_vauxs] that represents the mapping between fresh
-    SR-variables from the oracle to their injured variable.
-*)
+    SR-variables from the oracle to their injured variable. *)
 
 type const_t = operation * P.t
 
 (** Type for constants, were the Coq positive corresponds to the block in which
-the constant is. *)
+    the constant is. *)
 
 type 'a affine_form = Aff_term of 'a * P.t * 'a affine_form | Aff_const of 'a
 
 (** The above is a simple inductive polymorphic affine form, with ['a] the
-type of constants, and Coq positive for registers. *)
+    type of constants, and Coq positive for registers. *)
 
 (** Tools for managing variables and predicates *)
 
@@ -189,8 +190,7 @@ let rec affine_add (add : 'a -> 'a -> 'a) aff1 aff2 =
 (** Affine injured value accumulation: we take a (block*register)
     tuple [tup] and a source variable [srv] updated by
     strength-reduction, and we accumulate all factors of registers
-    defined in the affine form that correspond to [srv].
-    *)
+    defined in the affine form that correspond to [srv]. *)
 let affine_acc_inj (add : 'a -> 'a -> 'a) (mul : 'a -> 'a -> 'a) tup srv =
   let aff = Hashtbl.find affine_int64 tup in
   let rec acc_affine_inj_rec = function
@@ -222,19 +222,19 @@ let aff_add_int64 aff1 aff2 = affine_add Integers.Int64.add aff1 aff2
 let aff_acc_inj_int64 tup s =
   affine_acc_inj Integers.Int64.add Integers.Int64.mul tup s
 
-let aff_inj_const_int64 tup a =
+(** Grab the constant of affine form with key [tup];
+    Used for injuring operations. *)
+let aff_inj_const_int64 tup =
   match Hashtbl.find affine_int64 tup with
   | Aff_term (f, r, Aff_const c) -> c
   | _ -> failwith "affine_inj_const: invalid affine form"
 
+(** If [force], replace the value at [tup] by [aff],
+    else, add it only if [tup] is not already defined. *)
 let aff_may_replace_int64 tup aff force =
   if force then Hashtbl.replace affine_int64 tup aff
   else if Hashtbl.find_opt affine_int64 tup |> Option.is_none then
     Hashtbl.add affine_int64 tup aff
-
-(** Below, for [_uset] operations, the replacement in the hash table is
- * abandoned if the entry already exists and if [force] is not true.
- * Otherwise, the entry is replaced. *)
 
 (** Set [a * l] in [(pc, dst)] after eventually updating with the
     old value at [(pc, a)] *)
@@ -246,6 +246,8 @@ let aff_mul_int64_uset pc dst a l force =
   in
   aff_may_replace_int64 (pc, dst) aff force
 
+(** Set [a + l] in [(pc, dst)] after eventually updating with the
+    old value at [(pc, a)] *)
 let aff_add1_int64_uset pc dst a l force =
   let aff =
     match Hashtbl.find_opt affine_int64 (pc, a) with
@@ -454,9 +456,39 @@ let set_predicates_array cand preds sols =
 let is_really_sr_cand cand =
   not (Bitv.all_zeros (get_predicate_cand cand P_injured))
 
-(** /!\ This function is not used yet.
- * If [a] is a constant, then add it to [gm] from the apparition point
- *  and until [pc] *)
+(** Limit the number of candidates according to the user flag *)
+let filter_candidates () =
+  let clen = Hashtbl.length candidates in
+  if !nlimit <> 0 && clen > !nlimit then (
+    let counter = ref 0 and opweights = OpWeights.get_opweights () in
+    let larray =
+      Hashtbl.fold
+        (fun k v a ->
+          a.(!counter) <-
+            (match k with
+            | CCM (CMop (_, op, args)) ->
+                (opweights.latency_of_op op (List.length args), Some k)
+            | CCM (CMload (trap, chk, addr, args, _)) ->
+                ( opweights.latency_of_load trap chk addr (List.length args),
+                  Some k )
+            | _ -> (Int.max_int, Some k));
+          counter := !counter + 1;
+          a)
+        candidates
+        (Array.make clen (0, None))
+    in
+    Array.sort (fun a b -> compare (fst a) (fst b)) larray;
+    for i = 0 to clen - !nlimit - 1 do
+      Hashtbl.remove candidates (get_some @@ snd @@ larray.(i))
+    done)
+    (*llog 1*)
+      (*"Too many candidates! Filtered map: (clen=%d, nlimit=%d, newlen=%d)\n"*)
+      (*clen !nlimit*)
+      (*(Hashtbl.length candidates))*)
+
+(** /!\ This function is not used.
+    If [a] is a constant, then add it to [gm] from the apparition point
+    and until [pc] *)
 let radd_constant_to_gm btl gm id2blk a pc =
   match Hashtbl.find_opt constants a with
   | Some (op, pc') ->
