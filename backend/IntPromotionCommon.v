@@ -5,10 +5,11 @@ Require Import ZIntervalDomain.
 Definition promote (n : int) : int64 :=
   Int64.repr (Int.unsigned n).
 
+(* = Val.longofintu *)
 Definition promote_val (v : val) : val :=
   match v with
   | Vint i => Vlong (promote i)
-  | _ => v
+  | _ => Vundef
   end.
 
 Definition promote_valb (a : bool * val) : val :=
