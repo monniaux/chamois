@@ -11,7 +11,8 @@ Require Import AnalysisDomain.
 Require Import ValueDomain ValueAOp.
 Require Import Linking AST Op Registers Builtins.
 Require Import Values Memory Integers Globalenvs Events.
-Require ValueAnalysis BTL_AnalysisLib.
+Require Import OptionMonad.
+Require ValueAnalysis BTL BTL_AnalysisLib.
 Require Axioms.
 
 (* Auxiliary *)
@@ -687,3 +688,73 @@ End ValueAADomain.
 Module AAD := ValueAADomain BTL_AnalysisLib.BTL_IRspec.
 Module AA  := BTL_AnalysisLib.BTL_AbstractAnalysis AAD.
 Definition analyze : romem -> BTL.function -> Maps.PMap.t VA.t := AA.analyze.
+
+(* Annotation *)
+
+Module Type AnnotConfig.
+  (* If this option is set, the pass will annotate Vtop on non-reachable points
+     and instead of non-pointer aval (there is an error if the program reach those addresses). *)
+  Parameter conservative_bot : bool.
+End AnnotConfig.
+
+Module BTL_ValueAADomain_Annotate (C : AnnotConfig) <: BTL_AnalysisLib.BTL_AADomain_Annotate.
+  Include AAD.
+  
+  Definition unreachable_inst_promotable : bool := false.
+  Definition unreachable_addr_aval : option ValueDomain.aval :=
+    if C.conservative_bot then None else Some Vbot.
+  Definition c_aaddr (a : aval) : option aval :=
+    if C.conservative_bot
+    then match a with
+         | Vbot | I _ | L _ | F _ | FS _ => None
+         | Uns p _ | Sgn p _ | Ptr p | Ifptr p =>
+             match p with
+             | Pbot => None
+             | _ => Some a
+             end
+         end
+    else Some a.
+
+  Lemma c_addr_correct bc v (a: aval):
+    vmatch bc v a ->
+    BTL.vmatch_opt (Some bc) v (c_aaddr a).
+  Proof.
+    unfold c_aaddr; repeat autodestruct; simpl; trivial; eauto using vmatch_top.
+  Qed.
+
+  Definition is_op_inst_promotable   (_ : prog_info) (_ : astate) (_ : operation) (_ : list reg) : bool := false.
+  Definition is_cond_inst_promotable (_ : prog_info) (_ : astate) (_ : condition) (_ : list reg) : bool := false.
+  Definition get_addr_aval (pi : prog_info) (aa : astate) (addr : addressing) (args : list reg) : option aval :=
+    let (ae, am) := aa in
+    c_aaddr (eval_static_addressing addr (aregs ae args)).
+
+  Section SOUNDNESS.
+    Variables (pi : prog_info) (ge : BTL.genv) (gh : ghost_env) (sp : block) (rs : RTL.regset) (m : mem)
+              (aa : astate).
+
+  Lemma is_op_inst_promotable_correct op args
+    (MATCH : asmatch pi ge gh sp rs m aa)
+    (PROM : is_op_inst_promotable pi aa op args = true):
+    BTL.adp_op_promotable ge (Vptr sp Ptrofs.zero) m op rs##args.
+  Proof. discriminate PROM. Qed.
+  
+  Lemma is_cond_inst_promotable_correct cond args
+    (MATCH : asmatch pi ge gh sp rs m aa)
+    (PROM : is_cond_inst_promotable pi aa cond args = true):
+    BTL.adp_cond_promotable m cond rs##args.
+  Proof. discriminate PROM. Qed.
+
+  Lemma get_addr_aval_correct addr args a
+    (MATCH : asmatch pi ge gh sp rs m aa)
+    (EVAL  : eval_addressing ge (Vptr sp Ptrofs.zero) addr rs##args = Some a):
+    BTL.vmatch_opt (Some gh) a (get_addr_aval pi aa addr args).
+  Proof.
+    case aa as (ae, am).
+    apply c_addr_correct.
+    destruct MATCH.
+    eapply eval_static_addressing_sound; eauto with va.
+  Qed.
+
+  End SOUNDNESS.
+
+End BTL_ValueAADomain_Annotate.

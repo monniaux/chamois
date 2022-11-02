@@ -12,7 +12,7 @@ Module RTL_IRspec <: IRspec.
   Definition funsig := RTL.funsig.
 End RTL_IRspec.
 
-Module BTL_AbstractAnalysis (D : AADomain RTL_IRspec).
+Module RTL_AbstractAnalysis (D : AADomain RTL_IRspec).
   Include D.
 
   Module DS := MultiFixpoint.Solver(Kildall.NodeSetForward)(D.VA).
@@ -312,4 +312,4 @@ End PROGRAM.
 
 End SOUNDNESS.
 
-End BTL_AbstractAnalysis.
+End RTL_AbstractAnalysis.

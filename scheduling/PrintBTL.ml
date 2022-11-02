@@ -49,6 +49,10 @@ let print_store_info pp sinfo =
     fprintf pp ")"
   end
 
+let print_inst_info pp iinfo =
+  if iinfo.inst_promotable
+  then fprintf pp " [promotable]"
+
 let rec print_iblock pp is_rec pref ib =
   match ib with
   | Bnop None ->
@@ -59,8 +63,9 @@ let rec print_iblock pp is_rec pref ib =
       fprintf pp "%d: Bnop\n" iinfo.iinfo_ghost.inumb
   | Bop (op, args, res, iinfo) ->
       print_pref pp pref;
-      fprintf pp "%d: Bop: %a = %a\n" iinfo.iinfo_ghost.inumb reg res (print_operation reg)
-        (op, args)
+      fprintf pp "%d: Bop: %a = %a%a\n" iinfo.iinfo_ghost.inumb
+        reg res (print_operation reg) (op, args)
+        print_inst_info iinfo
   | Bload (trap, chunk, addr, args, dst, iinfo) ->
       print_pref pp pref;
       fprintf pp "%d: Bload: %a = %s[%a%a]%a\n" iinfo.iinfo_ghost.inumb reg dst
@@ -87,12 +92,13 @@ let rec print_iblock pp is_rec pref ib =
       print_succ pp s
   | Bcond (cond, args, ib1, ib2, iinfo) ->
       print_pref pp pref;
-      fprintf pp "%d: Bcond: (%a) (prediction: %s)\n" iinfo.iinfo_ghost.inumb
+      fprintf pp "%d: Bcond: (%a) (prediction: %s)%a\n" iinfo.iinfo_ghost.inumb
         (print_condition reg) (cond, args)
         (match iinfo.iinfo_ghost.opt_info with
         | None -> "none"
         | Some true -> "branch"
-        | Some false -> "fallthrough");
+        | Some false -> "fallthrough")
+        print_inst_info iinfo;
       let pref' = pref ^ "  " in
       fprintf pp "%sifso = [\n" pref;
       if is_rec then print_iblock pp is_rec pref' ib1 else fprintf pp "...\n";

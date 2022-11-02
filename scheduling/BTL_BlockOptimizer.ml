@@ -95,6 +95,15 @@ let btl_expansions_oracle f =
   let gm = build_liveness_invariants elts PTree.empty in
   ((btl_dce, f.fn_info), gm)
 
+let btl_int_promotion_oracle (f : BTL.coq_function)
+  : (BTL.code * BTL.function_info) * BTL_Invariants.gluemap =
+  debug_flag := true;
+  print_btl_code stderr f.fn_code;
+  let itv_a = BTL_ZIntervalAnalysis.analyze f in
+  let control_points = f.fn_code |> PTree.elements |> List.map (fun (k,v)->k) in
+  PrintZIntervalAnalysis.print_analysis_results stderr control_points itv_a;
+  assert false (* TODO *)
+
 let btl_lazy_code_oracle f =
   let btl = f.fn_code in
   let btl_optim, gm = lazy_code_oracle btl f.fn_entrypoint in
@@ -102,9 +111,6 @@ let btl_lazy_code_oracle f =
   ((btl_nosynth, f.fn_info), gm)
 
 let btl_scheduling_oracle ro f =
-  (* TODO let itv_a = BTL_ZIntervalAnalysis.analyze f in
-  let control_points = f.fn_code |> PTree.elements |> List.map (fun (k,v)->k) in
-  PrintZIntervalAnalysis.print_analysis_results stdout control_points itv_a; *)
   let need_dce = update_liveness_btl f.fn_code in
   let btl_dce =
     if need_dce then btl_simple_dead_code_elimination f.fn_code else f.fn_code
@@ -117,14 +123,12 @@ let btl_scheduling_oracle ro f =
   ((btl_optim, f.fn_info), gm)
 
 let btl_expansions_rrules () = BTL_SEsimuref.RRexpansions
-let btl_expansions_value_analysis () = false
 
 let btl_lazy_code_rrules  () = BTL_SEsimuref.RRstrength
-let btl_lazy_code_value_analysis () = false
 
 let btl_scheduling_rrules () =
     if !Clflags.option_fprepass_alias_rel || !Clflags.option_fprepass_alias_abs
     then BTL_SEsimuref.RRschedule !Clflags.option_fprepass_alias_rel
     else BTL_SEsimuref.RRnone
-let btl_scheduling_value_analysis () =
+let btl_scheduling_annotate_analysis () =
     !Clflags.option_fprepass_alias_abs
