@@ -272,10 +272,12 @@ Separate Extraction
    Parser.translation_unit_file
    Compopts.optim_postpass
    Archi.has_notrap_loads
-   BTL.make_def_inst_info BTL.copy_inst_info BTL_Invariants.list_sval
+   BTL_Invariants.input
+   BTL.make_def_inst_info BTL.copy_inst_info BTL.store_info_of_iinfo BTL_Invariants.list_sval
    BTL_ValueAnalysis.analyze
    BTL_ZIntervalAnalysis.analyze
    ZIntervalDomain.AE.elements
    ValueDomain.vdisjoint
    BTL_SEsimuref.ristate
    ImpPrelude.Dict.hash_params ImpPrelude.Dict.t
+   IntPromotion.promote_op IntPromotion.promote_condition

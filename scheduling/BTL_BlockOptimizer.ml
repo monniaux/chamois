@@ -98,11 +98,15 @@ let btl_expansions_oracle f =
 let btl_int_promotion_oracle (f : BTL.coq_function)
   : (BTL.code * BTL.function_info) * BTL_Invariants.gluemap =
   debug_flag := true;
-  print_btl_code stderr f.fn_code;
+  Printf.fprintf stderr "=================== source program ===================\n%a\n"
+    print_btl_code f.fn_code;
   let itv_a = BTL_ZIntervalAnalysis.analyze f in
-  let control_points = f.fn_code |> PTree.elements |> List.map (fun (k,v)->k) in
+  let control_points = f.fn_code |> PTree.elements |> List.map fst in
   PrintZIntervalAnalysis.print_analysis_results stderr control_points itv_a;
-  assert false (* TODO *)
+  let btl_optim, gm = IntPromotionOracle.int_promotion_oracle f.fn_code f.fn_entrypoint f.fn_params in
+  Printf.fprintf stderr "=================== target program ===================\n%a\n"
+    print_btl_code btl_optim;
+  ((btl_optim, f.fn_info), gm)
 
 let btl_lazy_code_oracle f =
   let btl = f.fn_code in

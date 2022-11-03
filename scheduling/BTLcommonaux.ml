@@ -187,6 +187,13 @@ let find_last_reg_btl elts =
 
 let plist2IS l = OrdIS.of_list (List.map p2i l)
 
+let rec flatten_iblock_aux ib (k : iblock -> iblock) =
+  match ib with
+  | Bseq (ib1, ib2) -> flatten_iblock_aux ib1 (fun ib -> Bseq (ib, flatten_iblock_aux ib2 k))
+  | _ -> k ib
+
+let flatten_iblock ib = flatten_iblock_aux ib (fun ib -> ib)
+
 (** Invariants map related functions *)
 
 let mk_ir _force_input _regof = { force_input = _force_input; regof = _regof }

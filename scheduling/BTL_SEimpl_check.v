@@ -412,17 +412,17 @@ Qed.
 Import UnsafeImpure.
 
 (* FOR DISABLING simu_check
-Definition simu_check (RRULES: rrules_set) (f1 f2: function) (ibf1 ibf2: iblock_info)
+Definition simu_check (RRULES: rrules_set) (strict : bool) (f1 f2: function) (ibf1 ibf2: iblock_info)
            (gm: gluemap) (pc: node): res unit :=
-  match unsafe_coerce (aux_simu_check RRULES f1 f2 ibf1 ibf2 gm pc) with
+  match unsafe_coerce (aux_simu_check RRULES strict f1 f2 ibf1 ibf2 gm pc) with
   | Some true => OK tt
   | _ => OK tt
   end.
 
 
-Axiom simu_check_correct : forall RRULES f1 f2 ibf1 ibf2 gm pc,
-  simu_check RRULES f1 f2 ibf1 ibf2 gm pc = OK tt ->
-  instantiate_context match_sexec_si gm ibf1.(entry) ibf2.(entry) pc.
+Axiom simu_check_correct : forall RRULES strict f1 f2 ibf1 ibf2 gm pc,
+  simu_check RRULES strict f1 f2 ibf1 ibf2 gm pc = OK tt ->
+  instantiate_context strict match_sexec_si gm ibf1.(entry) ibf2.(entry) pc.
 *)
 
 Definition simu_check (RRULES: rrules_set) (strict : bool) (f1 f2: function) (ibf1 ibf2: iblock_info)
