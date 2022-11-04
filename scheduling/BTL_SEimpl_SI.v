@@ -243,16 +243,16 @@ Lemma hrs_ival_set_spec ctx sis0 sis1 hrs hrs_old r iv
   WHEN hrs_ival_set hrs hrs_old r iv ~> hrs' THEN
   exists sis2,
     sis_set_ival r iv sis0 sis1 = Some sis2 /\
-    ris_refines ctx hrs' sis2.
+    ris_refines m ctx hrs' sis2.
 Proof.
   unfold hrs_ival_set, hrs_sv_set, sis_set_ival.
   case iv as [ir|rop args]; try wlp_seq; simpl.
   - intros sv GET.
     eapply hrs_ir_get_spec in GET as [?[GET]]; eauto; rewrite GET.
     eexists; split. reflexivity.
-    apply ris_set_reg_refines; auto.
-    intuition.
-    eapply sis_get_ireg_nofail in GET; eauto using SOK.
+    apply ris_set_reg_refines; auto. apply ok_equivp_intro_eqv; split; intros _.
+    + apply RR1.
+    + intro; eapply sis_get_ireg_nofail in GET; eauto using SOK.
   - intros hrs' H.
     eapply hrs_rsv_set_spec in H as [sis2 [EQ REF]]; eauto.
     exists sis2.
@@ -300,7 +300,8 @@ Lemma exec_seq_imp_spec ctx sis0 sis1 hrs hrs_old l
   (exists sis2,
     sis_set_seq l sis0 sis1 = Some sis2 /\
     ris_refines_ok ctx hrs' sis2)
-  \/ (~ris_ok ctx hrs' /\ (forall sis2, sis_set_seq l sis0 sis1 = Some sis2 -> ~sis_ok ctx sis2)).
+  \/ (~ris_ok ctx hrs' /\
+        (m.(se_ok_equiv) = true -> forall sis2, sis_set_seq l sis0 sis1 = Some sis2 -> ~sis_ok ctx sis2)).
 Proof.
   revert sis1 hrs RR1; induction l as [|(r, iv) l]; intros; simpl; wlp_seq.
   - left; eauto.
@@ -311,8 +312,9 @@ Proof.
       eapply IHl; eauto.
     + right; split.
       * intro; eapply exec_seq_imp_rel in SEQ; eapply RRL_OK in SEQ; eauto.
-      * intros sis3 EQ3 OK3; apply KO; apply RR2.
+      * intros ? sis3 EQ3 OK3; apply KO; apply RR2.
         eapply sis_set_seq_okpreserv in EQ3; eauto.
+        apply OK_EQUIV in RR2; apply (ok_equivp_elim_eqv RR2); auto.
 Qed.
 Global Opaque exec_seq_imp.
 
@@ -368,7 +370,7 @@ Lemma tr_hrs_single_spec hrs sis csi
   (RR: ris_refines_ok ctx hrs sis)
   (T : is_total_sistate sis):
   WHEN tr_hrs_single hrs csi ~> hrs' THEN
-  ris_refines ctx (ris_input_false hrs') (tr_sis sis (siof csi) false).
+  ris_refines m ctx (ris_input_false hrs') (tr_sis sis (siof csi) false).
 Proof.
   unfold tr_hrs_single; wlp_seq.
   intros hrs' SEQ sreg OUT.
@@ -384,9 +386,9 @@ Proof.
     + simpl; simpl in EQ_MEM. rewrite MEM_EQ, EQ_MEM; reflexivity.
   - apply ris_refines_intro_not_ok.
     + rewrite <- ris_input_false_ok, <- ris_ok_set_sreg. assumption.
-    + intros TR_OK.
+    + intros ? TR_OK.
       ecase (sis_set_seq_total) as (sis2 & SEQ & _); eauto.
-      eapply SERR. exact SEQ.
+      eapply SERR. assumption. exact SEQ.
       apply tr_sis_siof in SEQ as (EQ_OK & _ & _); specialize (EQ_OK ctx).
       rewrite sis_build_alive_ok in EQ_OK; apply EQ_OK.
       apply TR_OK.
@@ -399,7 +401,7 @@ Lemma tr_hrs_single_spec_input hrs sis csi
   (RR: ris_refines_ok ctx hrs sis)
   (INPUT: hrs.(ris_input_init) = true):
   WHEN tr_hrs_single hrs csi ~> hrs' THEN
-  ris_refines ctx hrs' (tr_sis sis (siof csi) true).
+  ris_refines m ctx hrs' (tr_sis sis (siof csi) true).
 Proof.
   intros hrs' TR.
   apply tr_hrs_single_rel in TR as REL; apply RRL_INPUT in REL; rewrite INPUT in REL.
@@ -407,7 +409,8 @@ Proof.
   inversion TR; apply ris_refines_intro;
     [|intros ROK _; apply ok_ref in TR; [|apply -> ris_input_false_ok; exact ROK];
       inversion TR; constructor].
-  - rewrite <- ris_input_false_ok in OK_EQUIV; rewrite <- OK_EQUIV.
+  - apply (ok_equivp_morph OK_EQUIV); symmetry.
+      2:apply ris_input_false_ok.
     split; intros []; constructor; simpl in *; auto.
     + intros r sv; specialize (OK_SREG r sv); revert OK_SREG; simpl; autodestruct.
     + intros r sv; autodestruct; intro csi_eq.
@@ -433,7 +436,7 @@ Proof.
   eapply ris_input_total in RINIT; eauto.
   eapply tr_hrs_single_spec in TR as RR1; eauto.
   apply tr_hrs_single_rel in TR as [?]; rewrite SIM in RRL_OK_SI.
-  apply ok_ref; auto.
+  eapply ok_ref; eauto.
   rewrite <- ris_input_false_ok; apply RRL_OK_SI; eauto using ROK.
 Qed.
 
@@ -442,7 +445,7 @@ Qed.
 
 Lemma sis_history_refines (csix: invariants):
   WHEN tr_hrs_single ris_empty (history csix) ~> hrsH THEN
-  ris_refines ctx hrsH (sis_history csix) /\
+  ris_refines m ctx hrsH (sis_history csix) /\
   ris_input_init hrsH = true.
 Proof.
   intros hrsH TR.
@@ -451,9 +454,9 @@ Proof.
 Qed.
 
 Lemma sis_target_refines csix hrsH
-  (RR: ris_refines ctx hrsH (sis_history csix)):
+  (RR: ris_refines m ctx hrsH (sis_history csix)):
   WHEN tr_hrs_single hrsH (glue csix) ~> hrsHG THEN
-  ris_refines ctx (ris_input_false hrsHG) (sis_target csix) /\
+  ris_refines m ctx (ris_input_false hrsHG) (sis_target csix) /\
   ris_input_init hrsH = ris_input_init hrsHG /\
   (ris_ok ctx hrsHG -> ris_ok ctx hrsH).
 Proof.
@@ -466,24 +469,26 @@ Proof.
     + intros ROK1; apply RKO.
       apply tr_hrs_single_rel in TR; apply TR.
       apply ris_input_false_ok; exact ROK1.
-    + intros SOK1; apply RKO.
+    + intros ? SOK1; apply RKO.
       apply sis_target_ok_sis_history in SOK1.
-      apply RR; exact SOK1.
+      apply OK_EQUIV in RR. apply (ok_equivp_elim_eqv RR); auto.
 Qed.
 
 Lemma sis_source_refines csix hrsH hrsHG
-  (RR1: ris_refines ctx          hrsH           (sis_history csix))
-  (RR2: ris_refines ctx (ris_input_false hrsHG) (sis_target  csix))
+  (SE_M: se_ok_equiv m = true)
+  (RR1: ris_refines m ctx          hrsH           (sis_history csix))
+  (RR2: ris_refines m ctx (ris_input_false hrsHG) (sis_target  csix))
   (RINIT_EQ: ris_input_init hrsH = ris_input_init hrsHG)
   (OK_IMP: ris_ok ctx hrsHG -> ris_ok ctx hrsH):
-  ris_refines ctx (ris_sreg_set hrsHG (ris_sreg hrsH)) (sis_source csix).
+  ris_refines m ctx (ris_sreg_set hrsHG (ris_sreg hrsH)) (sis_source csix).
 Proof.
   apply ris_refines_intro.
-  - rewrite sis_source_ok_sis_target, <-ris_ok_set_sreg.
-    rewrite ris_input_false_ok; apply RR2.
+  - eapply ok_equivp_morph. eapply RR2.
+    + symmetry. apply sis_source_ok_sis_target.
+    + rewrite <- ris_ok_set_sreg, <- ris_input_false_ok. reflexivity.
   - intros ROK SOK.
-    apply ok_ref_si in RR1. 2:apply sis_source_ok_sis_history; exact SOK.
-    apply ok_ref_si in RR2. 2:apply sis_source_ok_sis_target;  exact SOK.
+    apply ok_ref_si in RR1; auto. 2:apply sis_source_ok_sis_history; exact SOK.
+    apply ok_ref_si in RR2; auto. 2:apply sis_source_ok_sis_target;  exact SOK.
     constructor.
     1:apply RR2.
     all:intro r; unfold ris_sreg_get; simpl; rewrite <- RINIT_EQ; apply RR1.
@@ -805,10 +810,10 @@ Global Opaque tr_hstate.
 
 (** Grouping together properties about the consistency
     of invariants application on a symbolic general state. *)
-Record tr_hst_coherent ctx1 ctx2 (trss ss: sstate) (rst0 rst: rstate) sfv := {
+Record tr_hst_coherent (m : se_mode) ctx1 ctx2 (trss ss: sstate) (rst0 rst: rstate) sfv := {
   TRSS: trss = ss;
   TRSS_OK: trss_ok ctx1 ss;
-  REF: rst_refines ctx2 rst ss;
+  REF: rst_refines m ctx2 rst ss;
   SYMB: exists sis, symb_exec_ok ctx2 ss sis sfv;
   OKIN: rst_ok_in ctx1 rst0 rst }.
 
@@ -839,14 +844,15 @@ Proof.
 Qed.
 
 Theorem tr_hstate_correct m hst1_E ctx1 ctx2 gm_select ss1E sis1 sfv1
+  (SE_M: se_ok_equiv m = true)
   (CTXM: ctx_se_mode m ctx2)
   (SOUT: get_soutcome ctx1 ss1E = Some {| _sis := sis1; _sfv := sfv1 |})
   (SOK : sis_ok ctx1 sis1)
-  (REF1E: rst_refines ctx1 hst1_E ss1E)
+  (REF1E: rst_refines m ctx1 hst1_E ss1E)
   (HCTX: ctx_switch_prop ctx1 ctx2):
   WHEN tr_hstate m gm_select hst1_E ~> hst1_EI THEN
   exists ss1EI,
-    tr_hst_coherent ctx1 ctx2
+    tr_hst_coherent m ctx1 ctx2
       (tr_sstate ctx2 (fun pc => gm_select pc) ss1E) ss1EI hst1_E hst1_EI sfv1.
 Proof.
   intros hst1_EI TR.

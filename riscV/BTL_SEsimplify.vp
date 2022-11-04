@@ -655,10 +655,12 @@ Local Close Scope positive_scope.
 (** Choosing what to do according to rewriting rules set *)
 
 Definition rewrite_ops (RRULES: rrules_set) (op: operation) (lsv: list sval):
-  option sval :=
+  option (sval * list okclause) :=
   match RRULES with
-  | RRexpansions => target_op_expanse op lsv (* TODO future work Add something to control branches expansions? *)
-  | RRstrength => op_strength_reduction op lsv
+  | RRexpansions => SOME sv <- target_op_expanse op lsv IN (* TODO future work Add something to control branches expansions? *)
+                    Some (sv, nil)
+  | RRstrength   => SOME sv <- op_strength_reduction op lsv IN
+                    Some (sv, nil)
   | RRschedule _ | RRnone => None
   end.
 
@@ -772,8 +774,12 @@ Nondetfunction target_cbranch_expanse (prev: ristate) (cond: condition) (args: l
    end.
 
 Definition rewrite_cbranches (RRULES: rrules_set) (prev: ristate)
-  (cond: condition) (args: list reg) : option (condition * list_sval) :=
+  (cond: condition) (args: list reg) : option (condition * list_sval * list okclause) :=
   match RRULES with
-  | RRexpansions => target_cbranch_expanse prev cond args
+  | RRexpansions =>
+      match target_cbranch_expanse prev cond args with
+      | Some (cond', args') => Some (cond', args', nil)
+      | None => None
+      end
   | _ => None
   end.

@@ -1962,6 +1962,7 @@ Proof.
     inv MATCH0; inv MATCH1; injection CMP as ?.
     eapply filter_cmpu_Iint_sound; eauto.
   }
+  clear A64.
   inv MATCH0; inv MATCH1; cbn in *; try discriminate.
   all: try solve [split; constructor; auto].
   { injection CMP as ?; eapply filter_cmpu_Iint_sound; eauto. }

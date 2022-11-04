@@ -1578,14 +1578,15 @@ Qed.
 Global Opaque op_strength_reduction.
 Local Hint Resolve op_strength_reduction_correct: core.
 
-Theorem rewrite_ops_correct RRULES ctx op lsv l hlsv fsv args: forall
-   (H: rewrite_ops RRULES op lsv = Some fsv)
+Theorem rewrite_ops_correct RRULES ctx op lsv l hlsv fsv pre args: forall
+   (H: rewrite_ops RRULES op lsv = Some (fsv, pre))
    (LMAP: lmap_sv (fun sv => Some sv) lsv = Some l)
    (ELSVEQ: list_sval_equiv ctx l hlsv)
-   (OK: eval_list_sval ctx hlsv = Some args),
+   (OK: eval_list_sval ctx hlsv = Some args)
+   (PRE: Forall (eval_okclause ctx) pre),
    eval_sval ctx fsv = eval_operation (cge ctx) (csp ctx) op args (cm0 ctx).
 Proof.
-  unfold rewrite_ops; autodestruct; eauto.
+  unfold rewrite_ops; do 2 autodestruct; injection 3 as ?; subst; eauto.
 Qed.
 
 Lemma target_cbranch_expanse_nofail hrs c1 l1 ctx sis c2 l2: forall
@@ -1696,21 +1697,15 @@ Global Opaque target_cbranch_expanse.
 Local Hint Resolve target_cbranch_expanse_nofail
   target_cbranch_expanse_correct: core.
 
-Theorem rewrite_cbranches_nofail RRULES hrs c1 l1 ctx sis c2 l2: forall
-  (H: rewrite_cbranches RRULES hrs c1 l1 = Some (c2, l2))
+Theorem rewrite_cbranches_correct RRULES hrs c1 l1 ctx sis c2 l2 pre l3: forall
+  (H: rewrite_cbranches RRULES hrs c1 l1 = Some ((c2, l2), pre))
   (REF: ris_refines_ok ctx hrs sis)
-  (LMAP: lmap_sv sis l1 = None),
-  False.
-Proof.
-  unfold rewrite_cbranches; autodestruct; eauto.
-Qed.
-
-Theorem rewrite_cbranches_correct RRULES hrs c1 l1 ctx sis c2 l2 l3: forall
-  (H: rewrite_cbranches RRULES hrs c1 l1 = Some (c2, l2))
-  (REF: ris_refines_ok ctx hrs sis)
+  (PRE: Forall (eval_okclause ctx) pre)
   (LMAP: lmap_sv sis l1 = Some l3),
   eval_scondition ctx c2 l2 =
   eval_scondition ctx c1 l3.
 Proof.
-  unfold rewrite_cbranches; autodestruct; eauto.
+  unfold rewrite_cbranches; autodestruct.
+  case target_cbranch_expanse as [(cond', args')|] eqn:?. 2:discriminate.
+  injection 2 as ?; subst. eauto.
 Qed.
