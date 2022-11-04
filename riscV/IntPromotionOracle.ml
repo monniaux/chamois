@@ -133,6 +133,8 @@ end = struct
 
 end
 
+(** Step 1 : building the promotion graph *)
+
 let instr_all_deps : BTL.iblock -> reg list * reg list =
   function
   | Bop (_, args, dst, _) | Bload (_, _, _, args, dst, _) -> (args, [dst])
@@ -251,9 +253,11 @@ in
   g
 end (* build_graph *)
 
-let init_fresh_reg (btl : BTL.code) (params : reg list) : reg ref =
-  let ret = ref P.one in
-  let acc (r : reg) = let r = P.succ r in if P.gt r !ret then ret := r in
+(** Step 2 : building the target program *)
+
+let btl_max_reg (btl : BTL.code) (params : reg list) : int =
+  let ret = ref 0 in
+  let acc (r : reg) = ret := max !ret (P.to_int r) in
   let rec iter_iblock (ib : iblock) =
     let src, dst = instr_all_deps ib in
     List.iter acc src; List.iter acc dst;
@@ -264,28 +268,28 @@ let init_fresh_reg (btl : BTL.code) (params : reg list) : reg ref =
   in
   List.iter acc params;
   PTree.fold (fun () _ ib -> iter_iblock ib.entry) btl ();
-  ret
-
-let fresh_reg (r : reg ref) : reg =
-  let ret = !r in
-  r := P.succ !r;
-  ret
+  !ret
 
 let promote_btl (g : PromotionGraph.t) (btl : BTL.code) (params : reg list) : BTL.code * gluemap =
 begin
-let freg = init_fresh_reg btl params
-in
-let opcast rsrc rdst = Bop (Op.Ocast32unsigned, [rsrc], rdst, def_iinfo ())
-in
+(* Since for each register, we keep its original value xor its promoted value,
+   it seems that we could always reuse the same register in the target program.
+   However, this generates programs that are rejected by the type-checker when a register is promoted
+   only in a fragment of the program.
+   Instead, we use fresh registers [prom_reg] to store the promoted values. *)
+let reg_shift = btl_max_reg btl params in
+let prom_reg (r : reg) : reg = P.of_int (P.to_int r + reg_shift) in
+let opcast r = Bop (Op.Ocast32unsigned, [r], prom_reg r, def_iinfo ()) in
+
 let init_iblock_regs (ibnum : RTL.node) (ib : BTL.iblock_info) : bool PTree.t * invariants =
   let regs, inv = Regset.fold
     (fun r (regs, inv) ->
        let n  = Nblock (ibnum, r) in
        let b  = is_promoted (PromotionGraph.get_state g n) in
        (PTree.set r b regs,
-         { aseq    = if b then (r, Iop (Rop Op.Ocast32unsigned, [BTL_Invariants.input r])) :: inv.aseq
+         { aseq    = if b then (prom_reg r, Iop (Rop Op.Ocast32unsigned, [BTL_Invariants.input r])) :: inv.aseq
                      else inv.aseq;
-           outputs = Regset.add r inv.outputs }))
+           outputs = Regset.add (if b then prom_reg r else r) inv.outputs }))
     ib.binfo.input_regs (PTree.empty, {aseq = []; outputs = Regset.empty})
   in (regs, {history = csi_empty; glue = inv})
 in
@@ -294,21 +298,25 @@ let rec promote_iblock (regs : bool PTree.t) (ib : BTL.iblock) : (bool PTree.t o
   | BF _ -> (None, ib)
   | Bnop _ | Bload _ -> (Some regs, ib)
   | Bop (op, args, dst, iinfo) ->
-      let instr = iinfo.iinfo_ghost.inumb in
-      if iinfo.inst_promotable && is_promoted (PromotionGraph.get_state g (Ninstr instr))
-      then let (op', pargs, pres) = match promote_op op with
-                                    | OpProm (op', pargs, pres) -> (op', pargs, pres)
-                                    | OpNoProm -> failwith "bad inst_promotable annotation" in
-           let argsb = List.combine args pargs in
-           let (args', casts) = List.fold_right (fun (r, b) (args', casts) ->
-                    if not b || Option.get (PTree.get r regs)
-                    then (r :: args', casts)
-                    else let r' = fresh_reg freg in (r' :: args', (r, r') :: casts))
-                  argsb ([], []) in
-           (Some (PTree.set dst pres regs),
-            List.fold_right (fun (r, r') rhs -> Bseq (opcast r r', rhs))
-                            casts (Bop (op', args', dst, iinfo)))
-      else (Some (PTree.set dst false regs), ib)
+      let n = Ninstr iinfo.iinfo_ghost.inumb in
+      if iinfo.inst_promotable && is_promoted (PromotionGraph.get_state g n)
+      then
+        let (op', pargs, pres) = match promote_op op with
+                                 | OpProm (op', pargs, pres) -> (op', pargs, pres)
+                                 | OpNoProm -> failwith "bad inst_promotable annotation" in
+        let argsb = List.combine args pargs in
+        let (args', casts) = List.fold_right (fun (r, b) (args', casts) ->
+                 if not b
+                 then (r :: args', casts)
+                 else if Option.get (PTree.get r regs)
+                 then (prom_reg r :: args', casts)
+                 else (prom_reg r :: args', r :: casts))
+               argsb ([], []) in
+        (Some (PTree.set dst pres regs),
+         List.fold_right (fun r rhs -> Bseq (opcast r, rhs))
+                         casts (Bop (op', args', (if pres then prom_reg dst else dst), iinfo)))
+      else
+        (Some (PTree.set dst false regs), ib)
   | Bstore (_, _, _, dst, _) ->
       (Some (PTree.set dst false regs), ib)
   | Bseq (ib0, ib1) ->
@@ -324,21 +332,22 @@ let rec promote_iblock (regs : bool PTree.t) (ib : BTL.iblock) : (bool PTree.t o
                   | None, regs | regs, None -> regs
                   | Some _, Some _ -> failwith "BTL Bcond shape"
       in
-      let instr = iinfo.iinfo_ghost.inumb in
+      let n = Ninstr iinfo.iinfo_ghost.inumb in
       (regs',
-       if iinfo.inst_promotable && is_promoted (PromotionGraph.get_state g (Ninstr instr))
+       if iinfo.inst_promotable && is_promoted (PromotionGraph.get_state g n)
        then
          let cond' = match promote_condition cond with
                      | Some cond' -> cond'
                      | None -> failwith "bad inst_promotable annotation" in
          let (args', casts) = List.fold_right (fun r (args', casts) ->
                   if Option.get (PTree.get r regs)
-                  then (r :: args', casts)
-                  else let r' = fresh_reg freg in (r' :: args', (r, r') :: casts))
+                  then (prom_reg r :: args', casts)
+                  else (prom_reg r :: args', r :: casts))
                 args ([], []) in
-         List.fold_right (fun (r, r') rhs -> Bseq (opcast r r', rhs))
+         List.fold_right (fun r rhs -> Bseq (opcast r, rhs))
                          casts (Bcond (cond', args', ib0', ib1', iinfo))
-       else Bcond (cond, args, ib0', ib1', iinfo))
+       else
+         Bcond (cond, args, ib0', ib1', iinfo))
 in
   let res = PTree.map (fun ibnum ib ->
                 let (regs, inv) = init_iblock_regs ibnum ib in
