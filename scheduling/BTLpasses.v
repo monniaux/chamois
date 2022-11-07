@@ -66,7 +66,7 @@ Module BTL_Expansionsproof := BTL_BlockSimulationproof BTL_ExpansionsOracle.
 
 Module BTL_Expansions := BTL_Expansionsproof.
 
-(** Int promotion for the LCT *)
+(** Int promotion pass *)
 
 Module BTL_IntPromotionOracle <: BTL_BlockSimulationConfig.
   Axiom btl_optim_oracle: ValueDomain.romem -> BTL.function -> BTL.code * function_info * gluemap.
@@ -121,6 +121,72 @@ Local Open Scope error_monad_scope.
 Definition pass_if {L : Language} (flag : unit -> bool) (p : Pass L L) : Pass L L :=
   if flag tt then p else pass_identity L.
 
+(** Int Promotion pass:
+    This pass aims to replace some int instruction by instructions on long, that are supported by the SR of
+    the LCT pass. It is called before the move forwarding pass. *)
+
+Module BTL_IntPromotionpasses.
+
+  Definition prom_passes :=
+    mkpass RTLtoBTL_BBlocks.match_prog
+    ::: BTL_IntPromotion.pass
+    ::: mkpass BTLtoRTL_Classic.match_prog
+    ::: pass_nil _.
+  
+  Definition transf_program (p: RTL.program) : res RTL.program :=
+    do p0 <- RTLtoBTL_BBlocks.transf_program p;
+    do p1 <- BTL_IntPromotion.transf_program p0;
+    BTLtoRTL_Classic.transf_program p1.
+
+End BTL_IntPromotionpasses.
+
+Module BTL_IntPromotionpassesproof.
+
+  Include BTL_IntPromotionpasses.
+
+  Definition match_prog := pass_match (compose_passes prom_passes).
+
+  Lemma transf_program_match:
+    forall p tp, transf_program p = OK tp -> match_prog p tp.
+  Proof.
+    intros p tp H. unfold transf_program in H; unfold match_prog, prom_passes.
+    apply bind_inversion in H as (p0 & P0 & H).
+    apply bind_inversion in H as (p1 & P1 & TP).
+    exists p0; split. {
+      apply RTLtoBTL_BBlocks.transf_program_match; auto. }
+    exists p1; split. {
+      apply BTL_IntPromotion.transf_program_match; auto. }
+    exists tp; split. {
+      apply BTLtoRTL_Classic.transf_program_match; auto. }
+    reflexivity.
+  Qed.
+
+  Section PRESERVATION.
+
+  Variable prog: RTL.program.
+  Variable tprog: RTL.program.
+  Hypothesis TRANSF: match_prog prog tprog.
+  Let ge := Genv.globalenv prog.
+  Let tge := Genv.globalenv tprog.
+
+  Theorem transf_program_correct:
+    forward_simulation (RTL.semantics prog) (RTL.semantics tprog).
+  Proof.
+    revert TRANSF; unfold match_prog, prom_passes; simpl.
+    intros (p0 & P0 & p1 & P1 & ? & P2 & ?); subst.
+    apply compose_forward_simulations with (L2 := sem false p0); [|
+    apply compose_forward_simulations with (L2 := sem false p1)  ].
+    - revert P0; apply RTLtoBTL_BBlocks.transf_program_correct.
+    - revert P1; apply BTL_IntPromotion.transf_program_correct.
+    - revert P2; apply BTLtoRTL_Classic.transf_program_correct.
+  Qed.
+
+  End PRESERVATION.
+
+  Global Instance TransfBTL_IntPromotionpasses: TransfLink match_prog := pass_match_link (compose_passes prom_passes).
+
+End BTL_IntPromotionpassesproof.
+
 (** Basic-blocks transformations composed passes:
     If Compopts.btl_bb is false, the pass is not called;
     Activated if either expansions or lct are on;
@@ -137,7 +203,6 @@ Module BTL_BBpasses.
     (if negb (Compopts.optim_lct tt) then
       mkpass RTLtoBTL_BBlocks.match_prog
     else mkpass RTLtoBTL_BBlocksSNodes.match_prog)
-    ::: pass_if Compopts.optim_lct_promote BTL_IntPromotion.pass
     ::: pass_if Compopts.optim_lct BTL_LazyCode.pass
     ::: pass_if Compopts.optims_expanse BTL_Expansions.pass
     ::: mkpass BTLtoRTL_Classic.match_prog
@@ -148,13 +213,11 @@ Module BTL_BBpasses.
     do btlp <- if negb (Compopts.optim_lct tt) then
       RTLtoBTL_BBlocks.transf_program p
     else RTLtoBTL_BBlocksSNodes.transf_program p;
-    do p1 <- if Compopts.optim_lct_promote tt then
-      BTL_IntPromotion.transf_program btlp else OK btlp;
-    do p2 <- if Compopts.optim_lct tt then
-      BTL_LazyCode.transf_program p1 else OK p1;
-    do p3 <- if Compopts.optims_expanse tt then
-      BTL_Expansions.transf_program p2 else OK p2;
-    BTLtoRTL_Classic.transf_program p3.
+    do p1 <- if Compopts.optim_lct tt then
+      BTL_LazyCode.transf_program btlp else OK btlp;
+    do p2 <- if Compopts.optims_expanse tt then
+      BTL_Expansions.transf_program p1 else OK p1;
+    BTLtoRTL_Classic.transf_program p2.
 
 End BTL_BBpasses.
 
@@ -171,19 +234,15 @@ Module BTL_BBpassesproof.
     destruct btl_bb; simpl; [| discriminate H].
     apply bind_inversion in H as (btlp & P0 & H).
     apply bind_inversion in H as (p1   & P1 & H).
-    apply bind_inversion in H as (p2   & P2 & H).
-    apply bind_inversion in H as (p3   & P3 & TP).
+    apply bind_inversion in H as (p2   & P2 & TP).
     exists btlp; split. {
       destruct optim_lct.
       - apply RTLtoBTL_BBlocksSNodes.transf_program_match; auto.
       - apply RTLtoBTL_BBlocks.transf_program_match; auto. }
     exists p1; split. {
-      destruct optim_lct_promote; [|congruence].
-      apply BTL_IntPromotion.transf_program_match; auto. }
-    exists p2; split. {
       destruct optim_lct; [|congruence].
       apply BTL_LazyCode.transf_program_match; auto. }
-    exists p3; split. {
+    exists p2; split. {
       destruct optims_expanse; [|congruence].
       apply BTL_Expansions.transf_program_match; auto. }
     exists tp; split. {
@@ -203,24 +262,20 @@ Module BTL_BBpassesproof.
     forward_simulation (RTL.semantics prog) (RTL.semantics tprog).
   Proof.
     revert TRANSF; unfold match_prog, bb_passes, pass_if; simpl.
-    intros (p1 & P1 & p2 & P2 & p3 & P3 & p4 & P4 & ? & P5 & ?); subst.
+    intros (p1 & P1 & p2 & P2 & p3 & P3 & ? & P4 & ?); subst.
     apply compose_forward_simulations with (L2 := sem false p1); [|
     apply compose_forward_simulations with (L2 := sem false p2); [|
-    apply compose_forward_simulations with (L2 := sem false p3); [|
-    apply compose_forward_simulations with (L2 := sem false p4) ]]].
+    apply compose_forward_simulations with (L2 := sem false p3)  ]].
     - revert P1; case optim_lct; simpl.
       + apply RTLtoBTL_BBlocksSNodes.transf_program_correct.
       + apply RTLtoBTL_BBlocks.transf_program_correct.
-    - revert P2; case optim_lct_promote.
-      + apply BTL_IntPromotion.transf_program_correct.
-      + intros ->. apply forward_simulation_refl.
-    - revert P3; case optim_lct.
+    - revert P2; case optim_lct.
       + apply BTL_LazyCode.transf_program_correct.
       + intros ->. apply forward_simulation_refl.
-    - revert P4; case optims_expanse.
+    - revert P3; case optims_expanse.
       + apply BTL_Expansions.transf_program_correct.
       + intros ->. apply forward_simulation_refl.
-    - revert P5. apply BTLtoRTL_Classic.transf_program_correct.
+    - revert P4. apply BTLtoRTL_Classic.transf_program_correct.
   Qed.
 
   End PRESERVATION.
