@@ -696,14 +696,9 @@ Global Opaque fst_lhsv_imp.
 (** Simplify a symbolic value before assignment to a register *)
 
 Definition try_simplify_move (iinfo : option BTL.inst_info) : bool :=
-  match iinfo, RRULES with
-  | Some iinfo, RRpromotion =>
-      match iinfo.(BTL.inst_promotion) with
-      | BTL.IPromoted _ => false
-          (* The promotion rewrite some annotated moves into casts. *)
-      | _ => true
-      end
-  | _, _ => true
+  match RRULES with
+  | RRpromotion => false (* RRromotion needs to rewrite some moves into casts. *)
+  | _ => true
   end.
 
 Definition simplify (rsv: root_op) (lsv: list sval) (lhsv: list_sval) (iinfo : option BTL.inst_info) (sm: smem)
