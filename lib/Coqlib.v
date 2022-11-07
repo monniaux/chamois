@@ -1346,6 +1346,12 @@ Proof.
   intros P Q a. destruct a; simpl. auto. congruence.
 Qed.
 
+Lemma proj_sumbool_false [P Q : Prop] (a : {P} + {Q}):
+  proj_sumbool a = false -> Q.
+Proof.
+  destruct a; auto; discriminate 1.
+Qed.
+
 Lemma proj_sumbool_is_true:
   forall (P: Prop) (a: {P}+{~P}), P -> proj_sumbool a = true.
 Proof.

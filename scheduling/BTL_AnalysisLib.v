@@ -791,16 +791,16 @@ Proof.
    + ecase transfer_load_correct; eauto.
      eapply BTL.has_loaded_iff_RTL; eauto.
    + constructor; inversion LOAD.
-     * eapply BTL.has_loaded_normal; eauto; simpl.
+     * eapply BTL.has_loaded_normal; simpl. 3:eassumption.
        -- erewrite eval_addressing_preserved; eauto.
        -- eapply get_addr_aval_correct in EVAL; eauto.
      * eapply BTL.has_loaded_default; eauto.
-       intros; eapply LOAD0; simpl; trivial.
+       intros; eapply LOAD0; simpl. 2:trivial.
        erewrite eval_addressing_preserved; eauto.
  - (* exec_store *)
    split.
    + ecase transfer_store_correct as (aa1 & ? & ? & _); eauto.
-   + econstructor; eauto; simpl.
+   + econstructor; simpl. 3:eassumption.
      * erewrite eval_addressing_preserved; eauto.
      * eapply get_addr_aval_correct in EVAL; eauto.
  - (* exec_seq_stop *)

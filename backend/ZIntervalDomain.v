@@ -1809,13 +1809,6 @@ Definition filter_cmpu_Iint (cmp : comparison) (i0 i1 : Int_Modulus_Interval.t) 
       end
   end.
 
-(* TODO: MOVE *)
-Lemma proj_sumbool_false [P Q : Prop] (a : {P} + {Q}):
-  proj_sumbool a = false -> Q.
-Proof.
-  destruct a; auto; discriminate 1.
-Qed.
-
 Lemma filter_cmpu_Iint_sound cmp i0 i1 (x0 x1 : int)
   (Z0 : Int_Modulus_Interval.zmatch (Int.unsigned x0) i0)
   (Z1 : Int_Modulus_Interval.zmatch (Int.unsigned x1) i1)

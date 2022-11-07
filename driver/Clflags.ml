@@ -69,6 +69,9 @@ let option_flct_tlimit = ref 0
 let option_flct_nlimit = ref 500
 let option_flct_tun = ref false
 let option_flct_promote = ref false
+let get_flct_promote () : bool =
+    if Configuration.arch = "riscV" then !option_flct_promote
+    else false (* not implemented *)
                 
 let option_fifconversion = ref true
 let option_Obranchless = ref false

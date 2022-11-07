@@ -8,7 +8,7 @@ Import SvalNotations.
 
 (** Target op simplifications using "fake" values *)
 
-Definition rewrite_ops (RRULES: rrules_set) (op: operation) (lsv: list sval) (iinfo : BTL.inst_info)
+Definition rewrite_ops (RRULES: rrules_set) (op: operation) (lsv: list sval) (iinfo : option BTL.inst_info)
   : option (sval * list okclause) :=
   None.
 
