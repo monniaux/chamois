@@ -16,7 +16,7 @@ open RTLcommonaux
 
 (* options *)
 let print_aaddr_annot_opt = ref false
-let print_sval_hashcode_opt = ref false
+let print_sval_hashcode_opt = ref true
 
 let reg pp r = fprintf pp "x%d" (P.to_int r)
 
@@ -49,9 +49,15 @@ let print_store_info pp sinfo =
     fprintf pp ")"
   end
 
-let print_inst_info pp iinfo =
-  if iinfo.inst_promotable
-  then fprintf pp " [promotable]"
+let print_inst_info pp (iinfo, args) =
+  match iinfo.inst_promotion with
+  | IPromNone   -> ()
+  | IPromotable ->
+      fprintf pp " [promotable]"
+  | IPromoted (Coq_inl op) ->
+      fprintf pp " [promoted %a]" (print_operation reg) (op, args)
+  | IPromoted (Coq_inr cond) ->
+      fprintf pp " [promoted %a]" (print_condition reg) (cond, args)
 
 let rec print_iblock pp is_rec pref ib =
   match ib with
@@ -65,7 +71,7 @@ let rec print_iblock pp is_rec pref ib =
       print_pref pp pref;
       fprintf pp "%d: Bop: %a = %a%a\n" iinfo.iinfo_ghost.inumb
         reg res (print_operation reg) (op, args)
-        print_inst_info iinfo
+        print_inst_info (iinfo, args)
   | Bload (trap, chunk, addr, args, dst, iinfo) ->
       print_pref pp pref;
       fprintf pp "%d: Bload: %a = %s[%a%a]%a\n" iinfo.iinfo_ghost.inumb reg dst
@@ -98,7 +104,7 @@ let rec print_iblock pp is_rec pref ib =
         | None -> "none"
         | Some true -> "branch"
         | Some false -> "fallthrough")
-        print_inst_info iinfo;
+        print_inst_info (iinfo, args);
       let pref' = pref ^ "  " in
       fprintf pp "%sifso = [\n" pref;
       if is_rec then print_iblock pp is_rec pref' ib1 else fprintf pp "...\n";

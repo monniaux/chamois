@@ -31,9 +31,17 @@ Definition promotable_op [F V] ge sp m
   if_Some (@eval_operation F V ge sp op vl m) (fun v =>
     eval_operation ge sp op' (map promote_valb (combine pargs vl)) m = Some (promote_valb (pres, v))).
 
+Definition promotable_op_strong [F V] ge sp m
+    (op op' : operation) (pargs : list bool) (pres : bool) (vl : list val) : Prop :=
+  eval_operation ge sp op' (map promote_valb (combine pargs vl)) m =
+  option_map (fun v => promote_valb (pres, v)) (@eval_operation F V ge sp op vl m).
+
 Definition promotable_condition m (cond cond' : condition) (vl : list val) : Prop :=
   if_Some (eval_condition cond vl m) (fun b =>
     eval_condition cond' (map promote_val vl) m = Some b).
+
+Definition promotable_condition_strong m (cond cond' : condition) (vl : list val) : Prop :=
+  eval_condition cond' (map promote_val vl) m = eval_condition cond vl m.
 
 (* Some lemmas and auxiliary definitions for IntPromotion.v *)
 

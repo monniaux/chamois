@@ -695,15 +695,27 @@ Global Opaque fst_lhsv_imp.
 
 (** Simplify a symbolic value before assignment to a register *)
 
-Definition simplify (rsv: root_op) (lsv: list sval) (lhsv: list_sval) (sm: smem): ?? sval * list okclause :=
+Definition try_simplify_move (iinfo : option BTL.inst_info) : bool :=
+  match iinfo, RRULES with
+  | Some iinfo, RRpromotion =>
+      match iinfo.(BTL.inst_promotion) with
+      | BTL.IPromoted _ => false
+          (* The promotion rewrite some annotated moves into casts. *)
+      | _ => true
+      end
+  | _, _ => true
+  end.
+
+Definition simplify (rsv: root_op) (lsv: list sval) (lhsv: list_sval) (iinfo : option BTL.inst_info) (sm: smem)
+  : ?? sval * list okclause :=
   match rsv with
   | Rop op =>
-      match is_move_operation op lsv with
+      match (ASSERT (try_simplify_move iinfo) IN is_move_operation op lsv) with
       | Some arg =>
           DO sv <~ fst_lhsv_imp lhsv;;
           RET (sv, nil)
       | None =>
-        match rewrite_ops RRULES op lsv with
+        match rewrite_ops RRULES op lsv iinfo with
         | Some (fsv, pre) =>
             DO sv   <~ fsval_proj fsv;;
             DO pre' <~ imp_map okclause_proj pre;;
@@ -718,11 +730,11 @@ Definition simplify (rsv: root_op) (lsv: list sval) (lhsv: list_sval) (sm: smem)
       RET (sv, nil)
   end.
 
-Lemma simplify_spec ctx rsv lsv lhsv sm
+Lemma simplify_spec ctx rsv lsv lhsv iinfo sm
   (STRICT: ctx_strict_reflect (ctx_bc ctx) strict)
   (LSV: list_sval_equiv_list ctx lhsv lsv):
   let sv0 := root_apply rsv lhsv sm in
-  WHEN simplify rsv lsv lhsv sm ~> res THEN
+  WHEN simplify rsv lsv lhsv iinfo sm ~> res THEN
   let (sv1, pre) := res in
   forall
   (* The simplification only has to be correct if the original expression evaluates without error
@@ -734,8 +746,9 @@ Proof.
   intros sv0.
   destruct rsv as [op|trap chunk addr]; unfold simplify.
   - unfold simplify.
-    destruct is_move_operation eqn:HMOVE.
-    + wlp_seq; intros sv1 MV; subst sv0; simpl.
+    destruct (ASSERT (try_simplify_move iinfo) IN is_move_operation op lsv) eqn:HMOVE.
+    + revert HMOVE; autodestruct; intros _ ?.
+      wlp_seq; intros sv1 MV; subst sv0; simpl.
       apply is_move_operation_correct in HMOVE as [-> ->]; simpl.
       rewrite LSV. simpl.
       autodestruct. intros SEVAL _ _.
@@ -943,13 +956,14 @@ Qed.
 Global Opaque hrs_rsv_eval_okclauses.
 
 
-Definition hrs_rsv_set (m : se_mode) r (lir: list ireg) rsv (hrs hrs_old: ristate): ?? ristate :=
+Definition hrs_rsv_set (m : se_mode) r (lir: list ireg) rsv (iinfo : option BTL.inst_info) (hrs hrs_old: ristate)
+  : ?? ristate :=
   DO lsv_hlsv <~ hrs_lir_get hrs hrs_old lir;;
   let (lsv, hlsv) := lsv_hlsv  in
   let emem := ris_smem hrs_old in
   DO ecs  <~ hrs_rsv_eval_okclauses m rsv hlsv emem;;
   DO ok1  <~ hrs_add_okclauses_l m false (ris_pre hrs) ecs;;
-  DO simp <~ simplify (se_strict m) rsv lsv hlsv emem;;
+  DO simp <~ simplify (se_strict m) rsv lsv hlsv iinfo emem;;
   let (simp_sv, rcs) := simp in
   DO ok2  <~ hrs_add_okclauses_l m true ok1 rcs;;
   RET (ris_sreg_pre_set hrs (red_PTree_set r simp_sv hrs) ok2).
@@ -979,11 +993,11 @@ Proof.
     + apply ROK.
 Qed.
 
-Lemma hrs_rsv_set_spec m ctx sis0 sis1 r args rop hrs hrs_old
+Lemma hrs_rsv_set_spec m ctx sis0 sis1 r args rop iinfo hrs hrs_old
   (CTXM:  ctx_se_mode m ctx)
   (RR0: ris_refines_ok ctx hrs_old sis0)
   (RR1: ris_refines_ok ctx hrs     sis1):
-  WHEN hrs_rsv_set m r args rop hrs hrs_old ~> hrs' THEN
+  WHEN hrs_rsv_set m r args rop iinfo hrs hrs_old ~> hrs' THEN
   exists sis2,
     sis_set_rop r rop args sis0 sis1 = Some sis2 /\
     ris_refines m ctx hrs' sis2.
@@ -1016,8 +1030,8 @@ Proof.
 Qed.
 
 
-Lemma hrs_rsv_set_rel m dest args rop hrs hrs_old:
-  WHEN hrs_rsv_set m dest args rop hrs hrs_old ~> rst THEN
+Lemma hrs_rsv_set_rel m dest args rop iinfo hrs hrs_old:
+  WHEN hrs_rsv_set m dest args rop iinfo hrs hrs_old ~> rst THEN
   ris_rel m hrs rst.
 Proof.
   wlp_simplify; constructor; simpl; try reflexivity; [|intro SI]; intro ctx;
@@ -1026,8 +1040,8 @@ Proof.
   - eapply hrs_add_okclauses_l_ok_check with (ctx:=ctx) in Hexta1, Hexta3; simpl in *; tauto.
 Qed.
 
-Lemma hrs_rsv_set_okpreserv m dest args rop hrs hrs_old:
-  WHEN hrs_rsv_set m dest args rop hrs hrs_old ~> rst THEN
+Lemma hrs_rsv_set_okpreserv m dest args rop iinfo hrs hrs_old:
+  WHEN hrs_rsv_set m dest args rop iinfo hrs hrs_old ~> rst THEN
   forall ctx,
   ris_ok ctx rst -> ris_ok ctx hrs.
 Proof.
@@ -1037,8 +1051,8 @@ Global Opaque hrs_rsv_set.
 
 (* Case when [hrs=hrs_old] *)
 
-Definition hrs_rsv_set_input m r (args: list reg) rsv hrs :=
-  hrs_rsv_set m r (ir_input_of args) rsv hrs hrs.
+Definition hrs_rsv_set_input m r (args: list reg) rsv (iinfo : option BTL.inst_info) hrs :=
+  hrs_rsv_set m r (ir_input_of args) rsv iinfo hrs hrs.
 
 Lemma lmap_sv_get_ireg_input sis lr _sis:
   lmap_sv (sis_get_ireg sis _sis) (ir_input_of lr) = lmap_sv sis lr.
@@ -1056,10 +1070,10 @@ Proof.
   unfold sis_set_rop; rewrite lmap_sv_get_ireg_input; reflexivity.
 Qed.
 
-Lemma hrs_rsv_set_input_spec m ctx sis r lr rsv hrs
+Lemma hrs_rsv_set_input_spec m ctx sis r lr rsv iinfo hrs
   (CTXM:  ctx_se_mode m ctx)
   (RR: ris_refines_ok ctx hrs sis):
-  WHEN hrs_rsv_set_input m r lr rsv hrs ~> hrs' THEN
+  WHEN hrs_rsv_set_input m r lr rsv iinfo hrs ~> hrs' THEN
   exists args,
     lmap_sv sis lr = Some args /\
     ris_refines m ctx hrs' (set_sreg r (root_apply rsv args (sis_smem sis)) sis).
@@ -1070,8 +1084,8 @@ Proof.
   autodestruct; intros _; injection 1 as <-; eauto.
 Qed.
 
-Lemma hrs_rsv_set_input_okpreserv m dest args rop hrs:
-  WHEN hrs_rsv_set_input m dest args rop hrs ~> rst THEN
+Lemma hrs_rsv_set_input_okpreserv m dest args rop iinfo hrs:
+  WHEN hrs_rsv_set_input m dest args rop iinfo hrs ~> rst THEN
   forall ctx,
   ris_ok ctx rst -> ris_ok ctx hrs.
 Proof.

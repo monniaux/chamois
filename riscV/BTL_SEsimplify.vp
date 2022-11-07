@@ -5,6 +5,8 @@ Require Import BTL_SEtheory.
 Require Import BTL_SEsimuref.
 Require Import Asmgen Asmgenproof1.
 Require Import OptionMonad ImpHCons.
+Require Import IntPromotionCommon.
+Require IntPromotion.
 
 Import SvalNotations.
 Import PureComparisons.
@@ -652,19 +654,56 @@ Definition op_strength_reduction (op: operation) (lsv: list sval) :=
 
 Local Close Scope positive_scope.
 
+(** Rewriting promotions *)
+
+Definition unpromote_arg (arg : sval) (prom : bool) : option sval :=
+  if prom
+  then match arg with
+       | Sop Ocast32unsigned (Scons arg (Snil _) _) _ => Some arg
+       | _ => None
+       end
+  else Some arg.
+
+Fixpoint unpromote_args (args : list sval) (pargs : list bool) : option (list_sval) :=
+  match args, pargs with
+  | nil, nil => Some fSnil
+  | arg :: args, prom :: pargs =>
+      SOME r0 <- unpromote_arg  arg  prom  IN
+      SOME rs <- unpromote_args args pargs IN
+      Some (fScons r0 rs)
+  | _, _ => None
+  end.
+
+Definition unpromote_op (op : operation) (args : list sval) (iinfo : option BTL.inst_info):
+  option (sval * list okclause) :=
+  SOME iinfo <- iinfo IN
+  match iinfo.(BTL.inst_promotion) with
+  | BTL.IPromoted (inl op0) =>
+      (* In this case, we should always return Some (None means that there is a bug somewhere) *)
+      match IntPromotion.promote_op op0 with
+      | OpProm op' pargs pres =>
+          ASSERT (eq_operation op' op) IN
+          SOME args0 <- unpromote_args args pargs IN
+          let sv0 := fSop op0 args0 in
+          let okc := OKpromotableOp op0 args0 in
+          Some (if pres then fSop Ocast32unsigned (fScons sv0 fSnil) else sv0, okc :: nil)
+      | OpNoProm => None
+      end
+  | _ => None
+  end.
+
 (** Choosing what to do according to rewriting rules set *)
 
-Definition rewrite_ops (RRULES: rrules_set) (op: operation) (lsv: list sval):
+Definition rewrite_ops (RRULES: rrules_set) (op: operation) (lsv: list sval) (iinfo : option BTL.inst_info):
   option (sval * list okclause) :=
   match RRULES with
   | RRexpansions => SOME sv <- target_op_expanse op lsv IN (* TODO future work Add something to control branches expansions? *)
                     Some (sv, nil)
   | RRstrength   => SOME sv <- op_strength_reduction op lsv IN
                     Some (sv, nil)
+  | RRpromotion  => unpromote_op op lsv iinfo
   | RRschedule _ | RRnone => None
   end.
-
-Local Open Scope option_monad_scope.
 
 (** Target branches expansions using "fake" values *)
 
@@ -773,13 +812,29 @@ Nondetfunction target_cbranch_expanse (prev: ristate) (cond: condition) (args: l
   | _, _ => None
    end.
 
+Definition unpromote_condition (ris : ristate) (cond : condition) (argsr : list reg) (iinfo : BTL.inst_info)
+  : option (condition * list_sval * list okclause) :=
+  match iinfo.(BTL.inst_promotion) with
+  | BTL.IPromoted (inr cond0) =>
+      (* In this case, we should always return Some *)
+      SOME cond' <- IntPromotion.promote_condition cond0 IN
+      ASSERT (eq_condition cond' cond) IN
+      SOME args <- map_opt ris argsr IN
+      SOME args0 <- unpromote_args args (map (fun _ => true) args) IN
+      let okc := OKpromotableCond cond0 args0 in
+      Some (cond0, args0, okc :: nil)
+  | _ => None
+  end.
+
+
 Definition rewrite_cbranches (RRULES: rrules_set) (prev: ristate)
-  (cond: condition) (args: list reg) : option (condition * list_sval * list okclause) :=
+  (cond: condition) (args: list reg) (iinfo : BTL.inst_info) : option (condition * list_sval * list okclause) :=
   match RRULES with
   | RRexpansions =>
       match target_cbranch_expanse prev cond args with
       | Some (cond', args') => Some (cond', args', nil)
       | None => None
       end
+  | RRpromotion => unpromote_condition prev cond args iinfo
   | _ => None
   end.

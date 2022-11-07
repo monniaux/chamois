@@ -56,7 +56,7 @@ Global Opaque hlist_sreg_get.
 
 Definition adp_op_okclauses (m : se_mode) (op : operation) (sargs : list_sval) (iinfo : inst_info)
   : list okclause :=
-  if m.(se_strict) && iinfo.(inst_promotable)
+  if m.(se_strict) && is_promotable iinfo.(inst_promotion)
   then OKpromotableOp op sargs :: nil
   else nil.
 
@@ -68,7 +68,7 @@ Lemma adp_op_okclauses_correct ctx m op sargs iinfo
 Proof.
   unfold adp_op_okclauses; simpl.
   destruct eval_list_sval as [?|] eqn:ARGS in ALIVE; [|congruence].
-  unfold adp_op, eval_okclause; case CTXM as [|]; [case inst_promotable|]; simpl;
+  unfold adp_op, eval_okclause; case CTXM as [|]; [case is_promotable|]; simpl;
   rewrite ?Forall_cons_iff, ?Forall_nil_iff; simpl; rewrite ?ARGS;
   intuition eauto.
 Qed.
@@ -78,7 +78,7 @@ Global Opaque adp_op_okclauses.
 
 Definition adp_cond_okclauses (m : se_mode) (cond : condition) (sargs : list_sval) (iinfo : inst_info)
   : list okclause :=
-  if m.(se_strict) && iinfo.(inst_promotable)
+  if m.(se_strict) && is_promotable iinfo.(inst_promotion)
   then OKpromotableCond cond sargs :: nil
   else nil.
 
@@ -90,7 +90,7 @@ Lemma adp_cond_okclauses_correct ctx m cond sargs iinfo
 Proof.
   unfold adp_cond_okclauses; simpl.
   destruct eval_list_sval as [?|] eqn:ARGS in ALIVE; [|congruence].
-  unfold adp_cond, eval_okclause; case CTXM as [|]; [case inst_promotable|]; simpl;
+  unfold adp_cond, eval_okclause; case CTXM as [|]; [case is_promotable|]; simpl;
   rewrite ?Forall_cons_iff, ?Forall_nil_iff; simpl; rewrite ?ARGS;
   intuition eauto.
 Qed.
@@ -99,9 +99,9 @@ Global Opaque adp_cond_okclauses.
 
 (** ** Normalization and rewritings *)
 
-Definition cbranch_expanse (prev: ristate) (cond: condition) (args: list reg)
+Definition cbranch_expanse (prev: ristate) (cond: condition) (args: list reg) (iinfo: inst_info)
   : ?? (condition * list_sval * list okclause) :=
-  match rewrite_cbranches RRULES prev cond args with
+  match rewrite_cbranches RRULES prev cond args iinfo with
   | Some ((cond', vargs), pre) =>
       DO vargs' <~ @fsval_list_proj HCF vargs;;
       DO pre'   <~ imp_map (@okclause_proj HCF) pre;;
@@ -111,10 +111,10 @@ Definition cbranch_expanse (prev: ristate) (cond: condition) (args: list reg)
       RET (cond, vargs, nil)
   end.
 
-Lemma cbranch_expanse_spec ctx hrs sis c l lsv
+Lemma cbranch_expanse_spec ctx hrs sis c l iinfo lsv
   (RR : ris_refines_ok ctx hrs sis)
   (LSV: lmap_sv sis l = Some lsv):
-  WHEN cbranch_expanse hrs c l ~> r THEN
+  WHEN cbranch_expanse hrs c l iinfo ~> r THEN
   let '(c', l', pre) := r in
   forall (PRE: Forall (eval_okclause ctx) pre),
   eval_scondition ctx c' l' = eval_scondition ctx c lsv.
@@ -346,13 +346,14 @@ Fixpoint hrexec_rec (m : se_mode) ib hrs (k: ristate -> ?? rstate): ?? rstate :=
   | Bop op args dst iinfo =>
       DO lsv  <~ @hrs_lir_get HCF hrs hrs (ir_input_of args);; (* ALT: factorize with hrs_rsv_set_input *)
       DO hrs1 <~ hrs_add_okclauses m false hrs (adp_op_okclauses m op (snd lsv) iinfo);;
-      DO next <~ @hrs_rsv_set_input HCF RRULES m dst args (Rop op) hrs1;;
+      DO next <~ @hrs_rsv_set_input HCF RRULES m dst args (Rop op) (Some iinfo) hrs1;;
       k next
-  | Bload trap chunk addr args dst ii =>
-      DO next <~ @hrs_rsv_set_input HCF RRULES m dst args (Rload trap chunk addr ii.(addr_aval)) hrs;;
+  | Bload trap chunk addr args dst iinfo =>
+      DO next <~ @hrs_rsv_set_input HCF RRULES m dst args
+                    (Rload trap chunk addr iinfo.(addr_aval)) (Some iinfo) hrs;;
       k next
-  | Bstore chunk addr args src ii =>
-      DO next <~ hrexec_store m chunk addr args (store_info_of_iinfo ii) src hrs;;
+  | Bstore chunk addr args src iinfo =>
+      DO next <~ hrexec_store m chunk addr args (store_info_of_iinfo iinfo) src hrs;;
       k next
  (* composed instructions *)
   | Bseq ib1 ib2 =>
@@ -360,7 +361,7 @@ Fixpoint hrexec_rec (m : se_mode) ib hrs (k: ristate -> ?? rstate): ?? rstate :=
   | Bcond cond args ifso ifnot iinfo =>
       DO lsv  <~ @hrs_lir_get HCF hrs hrs (ir_input_of args);;
       DO hrs1 <~ hrs_add_okclauses m false hrs (adp_cond_okclauses m cond (snd lsv) iinfo);;
-      DO res  <~ cbranch_expanse hrs1 cond args;;
+      DO res  <~ cbranch_expanse hrs1 cond args iinfo;;
       let '(cond, vargs, pre) := res in
       DO hrs2 <~ hrs_add_okclauses m true hrs1 pre;;
       DO ifso  <~ hrexec_rec m ifso  hrs2 k;;

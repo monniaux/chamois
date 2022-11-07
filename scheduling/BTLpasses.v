@@ -71,7 +71,7 @@ Module BTL_Expansions := BTL_Expansionsproof.
 Module BTL_IntPromotionOracle <: BTL_BlockSimulationConfig.
   Axiom btl_optim_oracle: ValueDomain.romem -> BTL.function -> BTL.code * function_info * gluemap.
   Extract Constant btl_optim_oracle => "fun _ -> BTL_BlockOptimizer.btl_int_promotion_oracle".
-  Definition btl_rrules (_ : unit) := RRnone.
+  Definition btl_rrules (_ : unit) := RRpromotion.
   Definition btl_annotate_analysis (_ : unit) := true.
 End BTL_IntPromotionOracle.
 

@@ -652,7 +652,7 @@ Module Type BTL_AADomain_Annotate.
   (* ALT? iinfo -> iinfo *)
 
   (* Possibly conservative versions used in unreachable states *)
-  Parameter unreachable_inst_promotable : bool.
+  Parameter unreachable_inst_promotable : operation + condition -> bool.
   Parameter unreachable_addr_aval : option ValueDomain.aval.
 
   Parameter is_op_inst_promotable   : prog_info -> astate -> operation  -> list reg -> bool.
@@ -661,12 +661,14 @@ Module Type BTL_AADomain_Annotate.
 
   Axiom is_op_inst_promotable_correct : forall pi ge gh sp rs m aa op args
     (MATCH : asmatch pi ge gh sp rs m aa)
-    (PROM : is_op_inst_promotable pi aa op args = true),
+    (PROM  : is_op_inst_promotable pi aa op args = true)
+    (ALIVE : eval_operation ge (Vptr sp Ptrofs.zero) op rs##args m <> None),
     adp_op_promotable ge (Vptr sp Ptrofs.zero) m op rs##args.
   
   Axiom is_cond_inst_promotable_correct : forall pi ge gh sp rs m aa cond args
     (MATCH : asmatch pi ge gh sp rs m aa)
-    (PROM : is_cond_inst_promotable pi aa cond args = true),
+    (PROM  : is_cond_inst_promotable pi aa cond args = true)
+    (ALIVE : eval_condition cond rs##args m <> None),
     adp_cond_promotable m cond rs##args.
 
   Axiom get_addr_aval_correct : forall pi ge gh sp rs m aa addr args a
@@ -684,7 +686,7 @@ Fixpoint transf_iblock_bot (ib : iblock) :=
   match ib with
   | BF _ _ | Bnop _ => ib
   | Bop op args dst iinfo =>
-      Bop op args dst (set_inst_promotable unreachable_inst_promotable iinfo)
+      Bop op args dst (set_inst_promotable (unreachable_inst_promotable (inl op)) iinfo)
   | Bload trap chunk addr args dst iinfo =>
       Bload trap chunk addr args dst (set_addr_aval unreachable_addr_aval iinfo)
   | Bstore chunk addr args src iinfo =>
@@ -693,7 +695,7 @@ Fixpoint transf_iblock_bot (ib : iblock) :=
       Bseq (transf_iblock_bot b1) (transf_iblock_bot b2)
   | Bcond cond args ifso ifnot iinfo =>
       Bcond cond args (transf_iblock_bot ifso) (transf_iblock_bot ifnot)
-            (set_inst_promotable unreachable_inst_promotable iinfo)
+            (set_inst_promotable (unreachable_inst_promotable (inr cond)) iinfo)
   end.
 
 Fixpoint transf_iblock (pi: prog_info) (ib : iblock) (s : VA.t) {struct ib}:
@@ -783,6 +785,7 @@ Proof.
      * simpl; case is_op_inst_promotable eqn:PROM; trivial.
        eapply adp_op_promotable_preserved with (ge1 := ge0); eauto.
        eapply is_op_inst_promotable_correct; eauto.
+         unfold BTL.fundef in EVAL; unfold BTL_IRspec.function; rewrite EVAL; congruence.
  - (* exec_load *)
    split.
    + ecase transfer_load_correct; eauto.
@@ -818,7 +821,7 @@ Proof.
    assert (adp_cond (Some gh) m cond rs##args
                     (set_inst_promotable (is_cond_inst_promotable pi aa cond args) iinfo)). {
      simpl; case is_cond_inst_promotable eqn:PROM; trivial.
-     eapply is_cond_inst_promotable_correct; eauto.
+     eapply is_cond_inst_promotable_correct; eauto. congruence.
    }
    ecase transfer_condition_correct as (aa1 & ? & MATCH1); eauto.
    destruct transfer_condition as (s_so & s_not).

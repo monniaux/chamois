@@ -700,7 +700,7 @@ End AnnotConfig.
 Module BTL_ValueAADomain_Annotate (C : AnnotConfig) <: BTL_AnalysisLib.BTL_AADomain_Annotate.
   Include AAD.
   
-  Definition unreachable_inst_promotable : bool := false.
+  Definition unreachable_inst_promotable (_ : operation + condition): bool := false.
   Definition unreachable_addr_aval : option ValueDomain.aval :=
     if C.conservative_bot then None else Some Vbot.
   Definition c_aaddr (a : aval) : option aval :=
@@ -734,13 +734,15 @@ Module BTL_ValueAADomain_Annotate (C : AnnotConfig) <: BTL_AnalysisLib.BTL_AADom
 
   Lemma is_op_inst_promotable_correct op args
     (MATCH : asmatch pi ge gh sp rs m aa)
-    (PROM : is_op_inst_promotable pi aa op args = true):
+    (PROM : is_op_inst_promotable pi aa op args = true)
+    (ALIVE : eval_operation ge (Vptr sp Ptrofs.zero) op rs##args m <> None):
     BTL.adp_op_promotable ge (Vptr sp Ptrofs.zero) m op rs##args.
   Proof. discriminate PROM. Qed.
   
   Lemma is_cond_inst_promotable_correct cond args
     (MATCH : asmatch pi ge gh sp rs m aa)
-    (PROM : is_cond_inst_promotable pi aa cond args = true):
+    (PROM : is_cond_inst_promotable pi aa cond args = true)
+    (ALIVE : eval_condition cond rs##args m <> None):
     BTL.adp_cond_promotable m cond rs##args.
   Proof. discriminate PROM. Qed.
 

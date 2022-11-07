@@ -2,6 +2,7 @@ Require Import Integers Floats Op Registers Memory Values.
 Require Import Coqlib OptionMonad Lia.
 Require Import Asmgen Asmgenproof1.
 Require Import BTL_SEtheory BTL_SEsimuref BTL_SEsimplify ImpHCons.
+Require Import IntPromotionCommon.
 
 Import SvalNotations.
 Import PureComparisons.
@@ -1578,15 +1579,68 @@ Qed.
 Global Opaque op_strength_reduction.
 Local Hint Resolve op_strength_reduction_correct: core.
 
-Theorem rewrite_ops_correct RRULES ctx op lsv l hlsv fsv pre args: forall
-   (H: rewrite_ops RRULES op lsv = Some (fsv, pre))
+
+(** Rewriting promotions *)
+
+Lemma unpromote_arg_correct ctx sv b sv0:
+  unpromote_arg sv b = Some sv0 ->
+  eval_sval ctx sv = option_map (fun v0 => promote_valb (b, v0)) (eval_sval ctx sv0).
+Proof.
+  unfold unpromote_arg.
+  case b; [repeat (autodestruct; intro)|]; injection 1 as <-; simpl;
+  unfold option_map; autodestruct.
+Qed.
+
+Lemma unpromote_args_correct ctx lsv:
+  forall bs lsv0 lsv1
+  (UNP : unpromote_args lsv bs = Some lsv0)
+  (LSV1 : lmap_sv (fun sv => Some sv) lsv = Some lsv1),
+  eval_list_sval ctx lsv1 =
+  option_map (fun vs0 => map promote_valb (combine bs vs0)) (eval_list_sval ctx lsv0).
+Proof.
+  induction lsv as [|sv lsv]; simpl; intros [|b0 bs]; try discriminate 1; do 2 intro.
+  - do 2 injection 1 as <-. reflexivity.
+  - do 2 autodestruct; injection 3 as <-.
+    autodestruct; injection 2 as <-; simpl.
+    erewrite unpromote_arg_correct, IHlsv by eauto.
+    simpl; unfold option_map; repeat autodestruct.
+Qed.
+
+Lemma unpromote_op_correct ctx op lsv iinfo l fsv pre args
+   (H: unpromote_op op lsv iinfo = Some (fsv, pre))
+   (LMAP: lmap_sv (fun sv => Some sv) lsv = Some l)
+   (EARGS: eval_list_sval ctx l = Some args)
+   (PRE: Forall (eval_okclause ctx) pre):
+   eval_sval ctx fsv = eval_operation (cge ctx) (csp ctx) op args (cm0 ctx).
+Proof.
+  revert H; unfold unpromote_op.
+  do 6 autodestruct. injection 7 as ? ?; subst.
+  inversion_clear PRE as [|? ? PROM _].
+  case PROM as (args' & EARGS' & PROM).
+  unfold BTL.adp_op_promotable, promotable_op_strong in PROM; rewrite EQ1 in PROM.
+  assert (args = map promote_valb (combine args0 args')) as ->. {
+    eapply unpromote_args_correct in EQ; eauto.
+    rewrite EARGS, EARGS' in EQ. injection EQ as ->. reflexivity.
+  }
+  rewrite PROM.
+  autodestruct; simpl; rewrite EARGS';
+  unfold option_map; autodestruct.
+Qed.
+Global Opaque unpromote_op.
+Local Hint Resolve unpromote_op_correct: core.
+
+
+Theorem rewrite_ops_correct RRULES ctx op lsv iinfo l hlsv fsv pre args
+   (H: rewrite_ops RRULES op lsv iinfo = Some (fsv, pre))
    (LMAP: lmap_sv (fun sv => Some sv) lsv = Some l)
    (ELSVEQ: list_sval_equiv ctx l hlsv)
    (OK: eval_list_sval ctx hlsv = Some args)
-   (PRE: Forall (eval_okclause ctx) pre),
+   (PRE: Forall (eval_okclause ctx) pre):
    eval_sval ctx fsv = eval_operation (cge ctx) (csp ctx) op args (cm0 ctx).
 Proof.
-  unfold rewrite_ops; do 2 autodestruct; injection 3 as ?; subst; eauto.
+  assert (eval_list_sval ctx l = Some args) by congruence.
+  revert H; unfold rewrite_ops; autodestruct; eauto;
+  autodestruct; injection 3 as ?; subst; eauto.
 Qed.
 
 Lemma target_cbranch_expanse_nofail hrs c1 l1 ctx sis c2 l2: forall
@@ -1697,8 +1751,51 @@ Global Opaque target_cbranch_expanse.
 Local Hint Resolve target_cbranch_expanse_nofail
   target_cbranch_expanse_correct: core.
 
-Theorem rewrite_cbranches_correct RRULES hrs c1 l1 ctx sis c2 l2 pre l3: forall
-  (H: rewrite_cbranches RRULES hrs c1 l1 = Some ((c2, l2), pre))
+Lemma unpromote_condition_correct ctx hrs sis cond argsr args iinfo cond0 args0 pre
+  (UNP : unpromote_condition hrs cond argsr iinfo = Some ((cond0, args0), pre))
+  (RR  : ris_refines_ok ctx hrs sis)
+  (PRE: Forall (eval_okclause ctx) pre)
+  (LMAP: lmap_sv sis argsr = Some args):
+  eval_scondition ctx cond0 args0 = eval_scondition ctx cond args.
+Proof.
+  revert UNP; unfold unpromote_condition.
+  repeat (autodestruct; intro); injection 1 as ?; subst.
+  unfold eval_scondition.
+  assert (exists args1, lmap_sv (fun sv => Some sv) l = Some args1 /\ list_sval_equiv ctx args args1)
+      as (args1 & ? & ->). {
+    revert RR EQ3 LMAP; clear; intro RR; revert l args.
+    induction argsr as [|r rs]; simpl.
+    - do 2 injection 1 as <-; simpl; eauto.
+    - do 2 intro; do 2 (do 2 autodestruct; injection 3 as <-); simpl.
+      ecase IHrs as (args1s & -> & ->); eauto.
+      repeat esplit; simpl.
+      apply REG_EQ with (r:=r) in RR as EQ_S0; revert EQ_S0.
+      rewrite EQ0, EQ2; simpl; intros ->; reflexivity.
+  }
+  exploit unpromote_args_correct; eauto. intros ->.
+  autodestruct; intro; simpl.
+  assert (L: length l0 = length l). {
+    revert EQ4 EQ0; clear; revert args0 l0; induction l.
+    - do 2 injection 1 as <-. reflexivity.
+    - simpl; do 2 intro.
+      do 2 (repeat (autodestruct; intro); injection 1 as <-; simpl).
+      erewrite IHl; eauto.
+  }
+  replace (map promote_valb (combine (map (fun _ => true) l) l0)) with (map promote_val l0). 2:{
+    revert L; clear; revert l; induction l0; intros [|]; try discriminate 1; simpl.
+    - reflexivity.
+    - injection 1 as ?; f_equal. apply IHl0; auto.
+  }
+  inversion_clear PRE as [|? ? PROM _]; case PROM as (argsv & ? & PROM).
+    assert (argsv = l0) by congruence; subst.
+  unfold BTL.adp_cond_promotable in PROM; rewrite EQ1 in PROM.
+  symmetry. exact PROM.
+Qed.
+Global Opaque unpromote_condition.
+
+
+Theorem rewrite_cbranches_correct RRULES hrs c1 l1 iinfo ctx sis c2 l2 pre l3: forall
+  (H: rewrite_cbranches RRULES hrs c1 l1 iinfo = Some ((c2, l2), pre))
   (REF: ris_refines_ok ctx hrs sis)
   (PRE: Forall (eval_okclause ctx) pre)
   (LMAP: lmap_sv sis l1 = Some l3),
@@ -1706,6 +1803,7 @@ Theorem rewrite_cbranches_correct RRULES hrs c1 l1 ctx sis c2 l2 pre l3: forall
   eval_scondition ctx c1 l3.
 Proof.
   unfold rewrite_cbranches; autodestruct.
-  case target_cbranch_expanse as [(cond', args')|] eqn:?. 2:discriminate.
-  injection 2 as ?; subst. eauto.
+  - case target_cbranch_expanse as [(cond', args')|] eqn:?. 2:discriminate.
+    injection 2 as ?; subst. eauto.
+  - eauto using unpromote_condition_correct.
 Qed.

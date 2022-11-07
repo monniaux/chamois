@@ -207,8 +207,8 @@ let rec build_iblock_graph (regs : pnode PTree.t) (ib : BTL.iblock) : pnode PTre
       None
   | Bnop _ -> Some regs
   | Bop (op, args, dst, iinfo) ->
-      let instr = iinfo.iinfo_ghost.inumb  in
-      if iinfo.inst_promotable
+      let instr = iinfo.iinfo_ghost.inumb in
+      if is_promotable iinfo.inst_promotion
       then let (pargs, pres) = match promote_op op with
                                | OpProm (_, pargs, pres) -> (pargs, pres)
                                | OpNoProm -> failwith "bad inst_promotable annotation" in
@@ -231,7 +231,7 @@ let rec build_iblock_graph (regs : pnode PTree.t) (ib : BTL.iblock) : pnode PTre
       end
   | Bcond (cond, args, ib0, ib1, iinfo) ->
       let _(*=regs*) =
-        if iinfo.inst_promotable
+        if is_promotable iinfo.inst_promotion
         then make_instr_node regs regs (Ninstr iinfo.iinfo_ghost.inumb) PRable args []
         else make_noprom_node regs iinfo.iinfo_ghost.inumb args []
       in
@@ -299,7 +299,7 @@ let rec promote_iblock (regs : bool PTree.t) (ib : BTL.iblock) : (bool PTree.t o
   | Bnop _ | Bload _ -> (Some regs, ib)
   | Bop (op, args, dst, iinfo) ->
       let n = Ninstr iinfo.iinfo_ghost.inumb in
-      if iinfo.inst_promotable && is_promoted (PromotionGraph.get_state g n)
+      if is_promotable iinfo.inst_promotion && is_promoted (PromotionGraph.get_state g n)
       then
         let (op', pargs, pres) = match promote_op op with
                                  | OpProm (op', pargs, pres) -> (op', pargs, pres)
@@ -314,9 +314,11 @@ let rec promote_iblock (regs : bool PTree.t) (ib : BTL.iblock) : (bool PTree.t o
                argsb ([], []) in
         (Some (PTree.set dst pres regs),
          List.fold_right (fun r rhs -> Bseq (opcast r, rhs))
-                         casts (Bop (op', args', (if pres then prom_reg dst else dst), iinfo)))
+                         casts (Bop (op', args', (if pres then prom_reg dst else dst),
+                                     set_inst_promotion (IPromoted (Coq_inl op)) iinfo)))
       else
-        (Some (PTree.set dst false regs), ib)
+        (Some (PTree.set dst false regs),
+         Bop (op, args, dst, set_inst_promotion IPromNone iinfo))
   | Bstore (_, _, _, dst, _) ->
       (Some (PTree.set dst false regs), ib)
   | Bseq (ib0, ib1) ->
@@ -334,7 +336,7 @@ let rec promote_iblock (regs : bool PTree.t) (ib : BTL.iblock) : (bool PTree.t o
       in
       let n = Ninstr iinfo.iinfo_ghost.inumb in
       (regs',
-       if iinfo.inst_promotable && is_promoted (PromotionGraph.get_state g n)
+       if is_promotable iinfo.inst_promotion && is_promoted (PromotionGraph.get_state g n)
        then
          let cond' = match promote_condition cond with
                      | Some cond' -> cond'
@@ -345,9 +347,10 @@ let rec promote_iblock (regs : bool PTree.t) (ib : BTL.iblock) : (bool PTree.t o
                   else (prom_reg r :: args', r :: casts))
                 args ([], []) in
          List.fold_right (fun r rhs -> Bseq (opcast r, rhs))
-                         casts (Bcond (cond', args', ib0', ib1', iinfo))
+                         casts (Bcond (cond', args', ib0', ib1',
+                                       set_inst_promotion (IPromoted (Coq_inr cond)) iinfo))
        else
-         Bcond (cond, args, ib0', ib1', iinfo))
+         Bcond (cond, args, ib0', ib1', set_inst_promotion IPromNone iinfo))
 in
   let res = PTree.map (fun ibnum ib ->
                 let (regs, inv) = init_iblock_regs ibnum ib in
@@ -364,5 +367,4 @@ let int_promotion_oracle (btl : BTL.code) (entry : RTL.node) (params : reg list)
   let g = build_graph btl entry params in
   PromotionGraph.propagate g;
   let (btl', gm) = promote_btl g btl params in
-  BTL_Renumber.recompute_inumbs btl' entry; (* Necessary ? *)
   (btl', gm)

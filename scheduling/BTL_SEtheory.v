@@ -1686,10 +1686,8 @@ Proof.
     { split; [intros (? & ? & ?);congruence|repeat econstructor; auto]. }
   unfold adp_op, adp_op_promotable, if_Some.
   do 3 (autodestruct; simpl; [intro|reflexivity]).
-  unfold IntPromotionCommon.promotable_op.
-  rewrite op_valid_pointer_eq with (m2:=m); eauto.
-  destruct eval_operation; simpl; [|reflexivity].
-  rewrite op_valid_pointer_eq with (m2:=m); eauto.
+  unfold IntPromotionCommon.promotable_op_strong.
+  rewrite -> !op_valid_pointer_eq with (m1:=cm0 ctx) (m2:=m); eauto.
   reflexivity.
 Qed.
 
@@ -1812,10 +1810,8 @@ Proof.
     { split; [intros (? & ? & ?);congruence|repeat econstructor; auto]. }
   unfold adp_cond, adp_cond_promotable, if_Some.
   do 3 (autodestruct; simpl; [intro|reflexivity]).
-  unfold IntPromotionCommon.promotable_condition.
-  rewrite cond_valid_pointer_eq with (m2:=m); eauto.
-  destruct eval_condition; simpl; [|reflexivity].
-  rewrite cond_valid_pointer_eq with (m2:=m); eauto.
+  unfold IntPromotionCommon.promotable_condition_strong.
+  rewrite -> !cond_valid_pointer_eq with (m1:=cm0 ctx)(m2:=m); eauto.
   reflexivity.
 Qed.
 
