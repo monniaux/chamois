@@ -161,14 +161,12 @@ sum_arrays3o:
 	cmp	r4, r0
 	bge	.L108
 .L109:
-	add	r12, r2, r4, lsl #3
-	vldr	d0, [r12, #0]
-	add	r5, r3, r4, lsl #3
-	vldr	d1, [r5, #0]
+	vldmia	r2!, {d0}
+	vldmia	r3!, {d1}
 	add	r4, r4, #1
 	vadd.f64 d2, d0, d1
-	vstmia	r1!, {d2}
 	cmp	r4, r0
+	vstmia	r1!, {d2}
 	blt	.L109
 .L108:
 	ldr	r4, [sp, #8]
