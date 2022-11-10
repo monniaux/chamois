@@ -1,20 +1,19 @@
 Require Import Coqlib Values Integers Op.
 Require Import ZIntervalDomain.
 
-(* NB: using an usigned extension, since the interval domain reason about the unsigned values. *)
-Definition promote (n : int) : int64 :=
-  Int64.repr (Int.unsigned n).
+Definition promote (sgn : bool) (n : int) : int64 :=
+  Int64.repr (if sgn then Int.signed n else Int.unsigned n).
 
-(* = Val.longofintu *)
-Definition promote_val (v : val) : val :=
+(* = if sgn then Val.longofint v else Val.longofintu v *)
+Definition promote_val (sgn : bool) (v : val) : val :=
   match v with
-  | Vint i => Vlong (promote i)
+  | Vint i => Vlong (promote sgn i)
   | _ => Vundef
   end.
 
-Definition promote_valb (a : bool * val) : val :=
+Definition promote_valb (sgn : bool) (a : bool * val) : val :=
   let (p, v) := a in
-  if p then promote_val v else v.
+  if p then promote_val sgn v else v.
 
 Definition in_int_range (x : Z) : Prop :=
   0 <= x <= Int.max_unsigned.
@@ -22,31 +21,90 @@ Definition in_int_range (x : Z) : Prop :=
 Definition in_int_pos_range (x : Z) : Prop :=
   0 <= x <= Int.max_signed.
 
-Inductive op_promotion : Set :=
-  | OpProm (op' : operation) (args : list bool) (res : bool)
-  | OpNoProm.
+(* [mk_op_prom usg sgn args res] means when [usg = Some op'] (resp. [sgn = Some op']) that the operator
+   can be promoted by:
+   - replacing the operation by [op']
+   - doing an unsigned (resp. signed) promotion of the arguments for wich [args] is true
+   - the returned value is promoted as unsigned (resp signed) iff [res]. *)
+Record op_promotion : Set := mk_op_prom {
+  op_prom_usg  : option operation;
+  op_prom_sgn  : option operation;
+  op_prom_args : list bool;
+  op_prom_res  : bool
+}.
 
-Definition promotable_op [F V] ge sp m
+Definition op_prom_sgb (sgn : bool) (prom : op_promotion) : option operation :=
+  if sgn then prom.(op_prom_sgn) else prom.(op_prom_usg).
+
+Definition op_prom_None: op_promotion :=
+  mk_op_prom None None nil false.
+
+(* For the conditions, all arguments are promoted. *)
+Record cond_promotion : Set := mk_cond_prom {
+  cond_prom_usg : option condition;
+  cond_prom_sgn : option condition;
+}.
+
+Definition cond_prom_sgb (sgn : bool) (prom : cond_promotion) : option condition :=
+  if sgn then prom.(cond_prom_sgn) else prom.(cond_prom_usg).
+
+Definition cond_prom_None: cond_promotion :=
+  mk_cond_prom None None.
+
+Definition promotable_op [F V] ge sp m (sgn : bool)
     (op op' : operation) (pargs : list bool) (pres : bool) (vl : list val) : Prop :=
   if_Some (@eval_operation F V ge sp op vl m) (fun v =>
-    eval_operation ge sp op' (map promote_valb (combine pargs vl)) m = Some (promote_valb (pres, v))).
+    eval_operation ge sp op' (map (promote_valb sgn) (combine pargs vl)) m = Some (promote_valb sgn (pres, v))).
 
-Definition promotable_op_strong [F V] ge sp m
+Definition promotable_op_strong [F V] ge sp m (sgn : bool)
     (op op' : operation) (pargs : list bool) (pres : bool) (vl : list val) : Prop :=
-  eval_operation ge sp op' (map promote_valb (combine pargs vl)) m =
-  option_map (fun v => promote_valb (pres, v)) (@eval_operation F V ge sp op vl m).
+  eval_operation ge sp op' (map (promote_valb sgn) (combine pargs vl)) m =
+  option_map (fun v => promote_valb sgn (pres, v)) (@eval_operation F V ge sp op vl m).
 
-Definition promotable_condition m (cond cond' : condition) (vl : list val) : Prop :=
+Definition sound_op_promotion
+  (P : forall (sgn : bool) (op op' : operation) (pargs : list bool) (pres : bool) (vl : list val), Prop)
+  (op : operation) (prom : op_promotion) (vl : list val) : Prop :=
+  forall sgn : bool,
+    if_Some (op_prom_sgb sgn prom) (fun op' => P sgn op op' prom.(op_prom_args) prom.(op_prom_res) vl).
+
+Lemma sound_op_promotion_None P op vl:
+  sound_op_promotion P op op_prom_None vl.
+Proof.
+  intros [|]; constructor.
+Qed.
+
+Definition promotable_cond m (sgn : bool) (cond cond' : condition) (vl : list val) : Prop :=
   if_Some (eval_condition cond vl m) (fun b =>
-    eval_condition cond' (map promote_val vl) m = Some b).
+    eval_condition cond' (map (promote_val sgn) vl) m = Some b).
 
-Definition promotable_condition_strong m (cond cond' : condition) (vl : list val) : Prop :=
-  eval_condition cond' (map promote_val vl) m = eval_condition cond vl m.
+Definition promotable_cond_strong m (sgn : bool) (cond cond' : condition) (vl : list val) : Prop :=
+  eval_condition cond' (map (promote_val sgn) vl) m = eval_condition cond vl m.
+
+Definition sound_cond_promotion
+  (P : forall (sgn : bool) (con cond' : condition) (vl : list val), Prop)
+  (cond : condition) (prom : cond_promotion) (vl : list val) : Prop :=
+  forall sgn : bool,
+    if_Some (cond_prom_sgb sgn prom) (fun cond' => P sgn cond cond' vl).
+
+Lemma sound_cond_promotion_None P cond vl:
+  sound_cond_promotion P cond cond_prom_None vl.
+Proof.
+  intros [|]; constructor.
+Qed.
 
 (* Some lemmas and auxiliary definitions for IntPromotion.v *)
 
+Lemma int64_int_signed_range (i : int):
+  Int64.min_signed <= Int.signed i <= Int64.max_signed.
+Proof.
+  specialize (Int.signed_range i).
+  assert (Int64.min_signed <= Int.min_signed) by (cbn; lia).
+  assert (Int64.max_signed >= Int.max_signed) by (cbn; lia).
+  lia.
+Qed.
+
 Lemma promote_unsigned_eq i:
-  Int64.unsigned (promote i) = Int.unsigned i.
+  Int64.unsigned (promote false i) = Int.unsigned i.
 Proof.
   unfold promote.
   rewrite Int64.unsigned_repr by apply Int64.int_unsigned_range.
@@ -54,21 +112,20 @@ Proof.
 Qed.
 
 Lemma promote_signed_eq i:
+  Int64.signed (promote true i) = Int.signed i.
+Proof.
+  unfold promote.
+  rewrite Int64.signed_repr by apply int64_int_signed_range.
+  reflexivity.
+Qed.
+
+Lemma promote_pos_eq i:
   in_int_pos_range (Int.unsigned i) ->
-  Int64.signed (promote i) = Int.signed i.
+  promote false i = promote true i.
 Proof.
   intros [_ Lt].
-  unfold Int64.signed, Int.signed.
-  rewrite !zlt_true; unfold promote.
-  - rewrite Int64.unsigned_repr
-      by apply Int64.int_unsigned_range.
-    reflexivity.
-  - revert Lt. unfold Int.max_signed. lia.
-  - rewrite Int64.unsigned_repr
-      by apply Int64.int_unsigned_range.
-    assert (Int.max_signed < Int64.half_modulus)
-      by (cbn; lia).
-    lia.
+  unfold promote; f_equal.
+  symmetry. apply Int.signed_eq_unsigned. assumption.
 Qed.
 
 Lemma ltu_wordsize_64 [i]

@@ -1582,21 +1582,34 @@ Local Hint Resolve op_strength_reduction_correct: core.
 
 (** Rewriting promotions *)
 
-Lemma unpromote_arg_correct ctx sv b sv0:
-  unpromote_arg sv b = Some sv0 ->
-  eval_sval ctx sv = option_map (fun v0 => promote_valb (b, v0)) (eval_sval ctx sv0).
+Lemma promote_sval_correct ctx sgn sv:
+  eval_sval ctx (promote_sval sgn sv) = option_map (promote_val sgn) (eval_sval ctx sv).
+Proof.
+  case sgn; simpl; autodestruct; reflexivity.
+Qed.
+
+Lemma promote_svalb_correct ctx sgn sv b:
+  eval_sval ctx (promote_svalb sgn sv b) = option_map (fun v0 => promote_valb sgn (b, v0)) (eval_sval ctx sv).
+Proof.
+  case b. apply promote_sval_correct.
+  simpl; case eval_sval; reflexivity.
+Qed.
+
+Lemma unpromote_arg_correct ctx sv sgn b sv0:
+  unpromote_arg sgn sv b = Some sv0 ->
+  eval_sval ctx sv = option_map (fun v0 => promote_valb sgn (b, v0)) (eval_sval ctx sv0).
 Proof.
   unfold unpromote_arg.
   case b; [repeat (autodestruct; intro)|]; injection 1 as <-; simpl;
   unfold option_map; autodestruct.
 Qed.
 
-Lemma unpromote_args_correct ctx lsv:
+Lemma unpromote_args_correct ctx sgn lsv:
   forall bs lsv0 lsv1
-  (UNP : unpromote_args lsv bs = Some lsv0)
+  (UNP : unpromote_args sgn lsv bs = Some lsv0)
   (LSV1 : lmap_sv (fun sv => Some sv) lsv = Some lsv1),
   eval_list_sval ctx lsv1 =
-  option_map (fun vs0 => map promote_valb (combine bs vs0)) (eval_list_sval ctx lsv0).
+  option_map (fun vs0 => map (promote_valb sgn) (combine bs vs0)) (eval_list_sval ctx lsv0).
 Proof.
   induction lsv as [|sv lsv]; simpl; intros [|b0 bs]; try discriminate 1; do 2 intro.
   - do 2 injection 1 as <-. reflexivity.
@@ -1614,17 +1627,16 @@ Lemma unpromote_op_correct ctx op lsv iinfo l fsv pre args
    eval_sval ctx fsv = eval_operation (cge ctx) (csp ctx) op args (cm0 ctx).
 Proof.
   revert H; unfold unpromote_op.
-  do 6 autodestruct. injection 7 as ? ?; subst.
+  repeat (autodestruct; intro); injection 1 as ?; subst.
   inversion_clear PRE as [|? ? PROM _].
   case PROM as (args' & EARGS' & PROM).
-  unfold BTL.adp_op_promotable, promotable_op_strong in PROM; rewrite EQ1 in PROM.
-  assert (args = map promote_valb (combine args0 args')) as ->. {
-    eapply unpromote_args_correct in EQ; eauto.
-    rewrite EARGS, EARGS' in EQ. injection EQ as ->. reflexivity.
+  specialize (PROM sgn); rewrite EQ1 in PROM.
+  replace args with (map (promote_valb sgn) (combine prom.(op_prom_args) args')). 2:{
+    exploit unpromote_args_correct; eauto.
+    rewrite EARGS, EARGS'. injection 1 as ->. reflexivity.
   }
-  rewrite PROM.
-  autodestruct; simpl; rewrite EARGS';
-  unfold option_map; autodestruct.
+  rewrite PROM, promote_svalb_correct.
+  simpl; rewrite EARGS'. reflexivity.
 Qed.
 Global Opaque unpromote_op.
 Local Hint Resolve unpromote_op_correct: core.
@@ -1759,11 +1771,12 @@ Lemma unpromote_condition_correct ctx hrs sis cond argsr args iinfo cond0 args0 
   eval_scondition ctx cond0 args0 = eval_scondition ctx cond args.
 Proof.
   revert UNP; unfold unpromote_condition.
-  repeat (autodestruct; intro); injection 1 as ?; subst.
+  repeat autodestruct.
+  intros UNP MAP_OPT _ CONDP _; injection 1 as ?; subst.
   unfold eval_scondition.
   assert (exists args1, lmap_sv (fun sv => Some sv) l = Some args1 /\ list_sval_equiv ctx args args1)
       as (args1 & ? & ->). {
-    revert RR EQ3 LMAP; clear; intro RR; revert l args.
+    revert RR MAP_OPT LMAP; clear; intro RR; revert l args.
     induction argsr as [|r rs]; simpl.
     - do 2 injection 1 as <-; simpl; eauto.
     - do 2 intro; do 2 (do 2 autodestruct; injection 3 as <-); simpl.
@@ -1773,22 +1786,22 @@ Proof.
       rewrite EQ0, EQ2; simpl; intros ->; reflexivity.
   }
   exploit unpromote_args_correct; eauto. intros ->.
-  autodestruct; intro; simpl.
+  autodestruct; intro EARGS; simpl.
   assert (L: length l0 = length l). {
-    revert EQ4 EQ0; clear; revert args0 l0; induction l.
+    revert UNP EARGS; clear; revert args0 l0; induction l.
     - do 2 injection 1 as <-. reflexivity.
     - simpl; do 2 intro.
-      do 2 (repeat (autodestruct; intro); injection 1 as <-; simpl).
+      do 2 (repeat (autodestruct; intro); injection 1 as <-; simpl);
       erewrite IHl; eauto.
   }
-  replace (map promote_valb (combine (map (fun _ => true) l) l0)) with (map promote_val l0). 2:{
+  replace (map (promote_valb sgn) (combine (map (fun _ => true) l) l0)) with (map (promote_val sgn) l0). 2:{
     revert L; clear; revert l; induction l0; intros [|]; try discriminate 1; simpl.
     - reflexivity.
     - injection 1 as ?; f_equal. apply IHl0; auto.
   }
   inversion_clear PRE as [|? ? PROM _]; case PROM as (argsv & ? & PROM).
     assert (argsv = l0) by congruence; subst.
-  unfold BTL.adp_cond_promotable in PROM; rewrite EQ1 in PROM.
+  specialize (PROM sgn); rewrite CONDP in PROM.
   symmetry. exact PROM.
 Qed.
 Global Opaque unpromote_condition.

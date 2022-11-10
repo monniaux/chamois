@@ -6,7 +6,6 @@ Require Import BTL_SEsimuref.
 Require Import Asmgen Asmgenproof1.
 Require Import OptionMonad ImpHCons.
 Require Import IntPromotionCommon.
-Require IntPromotion.
 
 Import SvalNotations.
 Import PureComparisons.
@@ -656,20 +655,27 @@ Local Close Scope positive_scope.
 
 (** Rewriting promotions *)
 
-Definition unpromote_arg (arg : sval) (prom : bool) : option sval :=
+Definition promote_sval (sgn : bool) (sv : sval) : sval :=
+  fSop (if sgn then Ocast32signed else Ocast32unsigned) (fScons sv fSnil).
+
+Definition promote_svalb (sgn : bool) (sv : sval) (b : bool) : sval :=
+  if b then promote_sval sgn sv else sv.
+
+Definition unpromote_arg (sgn : bool) (arg : sval) (prom : bool) : option sval :=
   if prom
-  then match arg with
-       | Sop Ocast32unsigned (Scons arg (Snil _) _) _ => Some arg
-       | _ => None
+  then match sgn, arg with
+       | false, Sop Ocast32unsigned (Scons arg (Snil _) _) _ => Some arg
+       | true,  Sop Ocast32signed   (Scons arg (Snil _) _) _ => Some arg
+       | _, _ => None
        end
   else Some arg.
 
-Fixpoint unpromote_args (args : list sval) (pargs : list bool) : option (list_sval) :=
+Fixpoint unpromote_args (sgn : bool) (args : list sval) (pargs : list bool) : option (list_sval) :=
   match args, pargs with
   | nil, nil => Some fSnil
   | arg :: args, prom :: pargs =>
-      SOME r0 <- unpromote_arg  arg  prom  IN
-      SOME rs <- unpromote_args args pargs IN
+      SOME r0 <- unpromote_arg  sgn arg  prom  IN
+      SOME rs <- unpromote_args sgn args pargs IN
       Some (fScons r0 rs)
   | _, _ => None
   end.
@@ -678,17 +684,14 @@ Definition unpromote_op (op : operation) (args : list sval) (iinfo : option BTL.
   option (sval * list okclause) :=
   SOME iinfo <- iinfo IN
   match iinfo.(BTL.inst_promotion) with
-  | BTL.IPromoted (inl op0) =>
+  | BTL.IPromotedOp op0 prom sgn =>
       (* In this case, we should always return Some (None means that there is a bug somewhere) *)
-      match IntPromotion.promote_op op0 with
-      | OpProm op' pargs pres =>
-          ASSERT (eq_operation op' op) IN
-          SOME args0 <- unpromote_args args pargs IN
-          let sv0 := fSop op0 args0 in
-          let okc := OKpromotableOp op0 args0 in
-          Some (if pres then fSop Ocast32unsigned (fScons sv0 fSnil) else sv0, okc :: nil)
-      | OpNoProm => None
-      end
+      SOME op' <- op_prom_sgb sgn prom IN
+      ASSERT (eq_operation op' op) IN
+      SOME args0 <- unpromote_args sgn args prom.(op_prom_args) IN
+      let sv0 := fSop op0 args0 in
+      let okc := OKpromotableOp op0 prom args0 in
+      Some (promote_svalb sgn sv0 prom.(op_prom_res), okc :: nil)
   | _ => None
   end.
 
@@ -815,13 +818,13 @@ Nondetfunction target_cbranch_expanse (prev: ristate) (cond: condition) (args: l
 Definition unpromote_condition (ris : ristate) (cond : condition) (argsr : list reg) (iinfo : BTL.inst_info)
   : option (condition * list_sval * list okclause) :=
   match iinfo.(BTL.inst_promotion) with
-  | BTL.IPromoted (inr cond0) =>
+  | BTL.IPromotedCond cond0 prom sgn =>
       (* In this case, we should always return Some *)
-      SOME cond' <- IntPromotion.promote_condition cond0 IN
+      SOME cond' <- cond_prom_sgb sgn prom IN
       ASSERT (eq_condition cond' cond) IN
       SOME args <- map_opt ris argsr IN
-      SOME args0 <- unpromote_args args (map (fun _ => true) args) IN
-      let okc := OKpromotableCond cond0 args0 in
+      SOME args0 <- unpromote_args sgn args (map (fun _ => true) args) IN
+      let okc := OKpromotableCond cond0 prom args0 in
       Some (cond0, args0, okc :: nil)
   | _ => None
   end.

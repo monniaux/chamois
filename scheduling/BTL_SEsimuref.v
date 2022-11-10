@@ -8,6 +8,7 @@ Require Import AST Integers Values Events Memory Globalenvs Smallstep.
 Require Import Op Registers.
 Require Import OptionMonad BTL BTL_SEtheory.
 Require Import ValueDomain.
+Require Import IntPromotionCommon.
 Import ListNotations.
 Import SvalNotations.
 Import HConsing.
@@ -55,21 +56,21 @@ Definition se_mode_set_ok_equiv (eqv : bool) (m : se_mode) : se_mode :=
 
 Inductive okclause :=
   | OKeval (sv : sval)
-  | OKpromotableOp (op : operation) (sargs : list_sval)
-  | OKpromotableCond (cond : condition) (sargs : list_sval).
+  | OKpromotableOp   (op   : operation) (prom : op_promotion)   (sargs : list_sval)
+  | OKpromotableCond (cond : condition) (prom : cond_promotion) (sargs : list_sval).
 
 Program Definition okclause_pred (c : okclause) : okpred :=
   match c with
   | OKeval sv =>
       fun ctx => alive (eval_sval ctx sv)
-  | OKpromotableOp op sargs =>
+  | OKpromotableOp op prom sargs =>
       fun ctx => exists args : list val,
         eval_list_sval ctx sargs = Some args /\
-        adp_op_promotable (cge ctx) (csp ctx) (cm0 ctx) op args
-  | OKpromotableCond cond sargs =>
+        adp_op_promotable (cge ctx) (csp ctx) (cm0 ctx) op prom args
+  | OKpromotableCond cond prom sargs =>
       fun ctx => exists args : list val,
         eval_list_sval ctx sargs = Some args /\
-        adp_cond_promotable (cm0 ctx) cond args
+        adp_cond_promotable (cm0 ctx) cond prom args
   end.
 Next Obligation.
   rewrite eval_sval_preserved. reflexivity.
@@ -92,12 +93,12 @@ Proof.
   unfold eval_okclause; destruct c; simpl.
   - destruct eval_sval; [left|right]; congruence.
   - destruct eval_list_sval as [args|]; [|right; intros (? & ? & _); discriminate].
-    case (adp_op_promotable_dec (cge ctx) (csp ctx) (cm0 ctx) op args) as [E|NE].
-    + left; repeat econstructor; assumption.
+    case (adp_op_promotable_dec (cge ctx) (csp ctx) (cm0 ctx) op prom args) as [E|NE].
+    + left; eauto.
     + right; intros (? & ? & ?); congruence.
   - destruct eval_list_sval as [args|]; [|right; intros (? & ? & _); discriminate].
-    case (adp_cond_promotable_dec (cm0 ctx) cond args) as [E|NE].
-    + left; repeat econstructor; assumption.
+    case (adp_cond_promotable_dec (cm0 ctx) cond prom args) as [E|NE].
+    + left; eauto.
     + right; intros (? & ? & ?); congruence.
 Defined.
 

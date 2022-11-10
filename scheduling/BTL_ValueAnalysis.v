@@ -700,7 +700,7 @@ End AnnotConfig.
 Module BTL_ValueAADomain_Annotate (C : AnnotConfig) <: BTL_AnalysisLib.BTL_AADomain_Annotate.
   Include AAD.
   
-  Definition unreachable_inst_promotable (_ : operation + condition): bool := false.
+  Definition unreachable_inst_promotable (_ : operation + condition) (_ : list reg) := BTL.IPromNone.
   Definition unreachable_addr_aval : option ValueDomain.aval :=
     if C.conservative_bot then None else Some Vbot.
   Definition c_aaddr (a : aval) : option aval :=
@@ -722,8 +722,8 @@ Module BTL_ValueAADomain_Annotate (C : AnnotConfig) <: BTL_AnalysisLib.BTL_AADom
     unfold c_aaddr; repeat autodestruct; simpl; trivial; eauto using vmatch_top.
   Qed.
 
-  Definition is_op_inst_promotable   (_ : prog_info) (_ : astate) (_ : operation) (_ : list reg) : bool := false.
-  Definition is_cond_inst_promotable (_ : prog_info) (_ : astate) (_ : condition) (_ : list reg) : bool := false.
+  Definition op_inst_promotable   (_ : prog_info) (_ : astate) (_ : operation) (_ : list reg) := BTL.IPromNone.
+  Definition cond_inst_promotable (_ : prog_info) (_ : astate) (_ : condition) (_ : list reg) := BTL.IPromNone.
   Definition get_addr_aval (pi : prog_info) (aa : astate) (addr : addressing) (args : list reg) : option aval :=
     let (ae, am) := aa in
     c_aaddr (eval_static_addressing addr (aregs ae args)).
@@ -732,18 +732,18 @@ Module BTL_ValueAADomain_Annotate (C : AnnotConfig) <: BTL_AnalysisLib.BTL_AADom
     Variables (pi : prog_info) (ge : BTL.genv) (gh : ghost_env) (sp : block) (rs : RTL.regset) (m : mem)
               (aa : astate).
 
-  Lemma is_op_inst_promotable_correct op args
+  Lemma op_inst_promotable_correct op prom args
     (MATCH : asmatch pi ge gh sp rs m aa)
-    (PROM : is_op_inst_promotable pi aa op args = true)
+    (PROM : op_inst_promotable pi aa op args = BTL.IPromotableOp prom)
     (ALIVE : eval_operation ge (Vptr sp Ptrofs.zero) op rs##args m <> None):
-    BTL.adp_op_promotable ge (Vptr sp Ptrofs.zero) m op rs##args.
+    BTL.adp_op_promotable ge (Vptr sp Ptrofs.zero) m op prom rs##args.
   Proof. discriminate PROM. Qed.
   
-  Lemma is_cond_inst_promotable_correct cond args
+  Lemma cond_inst_promotable_correct cond prom args
     (MATCH : asmatch pi ge gh sp rs m aa)
-    (PROM : is_cond_inst_promotable pi aa cond args = true)
+    (PROM : cond_inst_promotable pi aa cond args = BTL.IPromotableCond prom)
     (ALIVE : eval_condition cond rs##args m <> None):
-    BTL.adp_cond_promotable m cond rs##args.
+    BTL.adp_cond_promotable m cond prom rs##args.
   Proof. discriminate PROM. Qed.
 
   Lemma get_addr_aval_correct addr args a
@@ -757,6 +757,6 @@ Module BTL_ValueAADomain_Annotate (C : AnnotConfig) <: BTL_AnalysisLib.BTL_AADom
     eapply eval_static_addressing_sound; eauto with va.
   Qed.
 
-  End SOUNDNESS.
+  End SOUNDNESS. 
 
 End BTL_ValueAADomain_Annotate.

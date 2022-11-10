@@ -34,14 +34,26 @@ Extract Constant inst_info_ghost => "BTLtypes.inst_info_ghost".
 
 Inductive inst_promotion_info :=
   | IPromNone
-  | IPromotable
-  | IPromoted (op : operation + condition).
+  | IPromotableOp   (prom : op_promotion)
+  | IPromotableCond (prom : cond_promotion)
+  | IPromotedOp     (op0   : operation) (prom : op_promotion)   (sgn : bool)
+  | IPromotedCond   (cond0 : condition) (prom : cond_promotion) (sgn : bool).
 
-Definition is_promotable (ipi : inst_promotion_info) :=
-  match ipi with
-  | IPromotable => true
-  | _ => false
+Definition proj_inst_promotion_info (iprom : inst_promotion_info) : inst_promotion_info :=
+  match iprom with
+  | IPromotableOp (mk_op_prom None None _ _) | IPromotableCond (mk_cond_prom None None)
+      => IPromNone
+  | _ => iprom
   end.
+  (* We maintain the invariant that we use [IPromNone] instead of [IPromotableOp]/[IPromotableCond]
+     with both unsigned and signed promotion set to None. *)
+
+Lemma inv_proj_inst_promotion_info iprom iprom'
+  (H : proj_inst_promotion_info iprom = iprom'):
+  iprom' = IPromNone \/ iprom = iprom'.
+Proof.
+  subst; unfold proj_inst_promotion_info; repeat autodestruct; tauto.
+Qed.
 
 Record inst_info := mk_iinfo {
   addr_aval : option aval;
@@ -61,9 +73,6 @@ Definition set_store_num (num : positive) (ii : inst_info) :=
 
 Definition set_inst_promotion (prom : inst_promotion_info) (ii : inst_info) :=
   mk_iinfo ii.(addr_aval) ii.(istore_num) prom ii.(iinfo_ghost).
-
-Definition set_inst_promotable (pbl : bool) :=
-  set_inst_promotion (if pbl then IPromotable else IPromNone).
 
 Definition copy_inst_info (ii : inst_info) (gh : inst_info_ghost) : inst_info :=
   mk_iinfo ii.(addr_aval) ii.(istore_num) ii.(inst_promotion) gh.
@@ -255,65 +264,99 @@ Local Hint Constructors has_loaded: core.
    Those assertions are enabled only in the strict version of the semantics. *)
 
 (* we fix [sp] and [m] to make [adp_op] decidable *)
-Definition adp_op_promotable (sp : val) (m : mem) (op : operation) (args : list val) : Prop :=
-  match promote_op op with
-  | OpProm op' pargs pres => promotable_op_strong ge sp m op op' pargs pres args
-  | OpNoProm => False
+Definition adp_op_promotable (sp : val) (m : mem) (op : operation) (prom : op_promotion) (args : list val) : Prop :=
+  sound_op_promotion (promotable_op_strong ge sp m) op prom args.
+
+Definition is_promotable_op (iprom : inst_promotion_info) : option op_promotion :=
+  match iprom with
+  | IPromotableOp prom => Some prom
+  | _ => None
   end.
 
 Definition adp_op (bc : option block_classification)
                   (sp : val) (m : mem) (op : operation) (args : list val) (iinfo : inst_info) : Prop :=
   if_Some bc (fun _ =>
-  if is_promotable iinfo.(inst_promotion) then adp_op_promotable sp m op args else True).
+    if_Some (is_promotable_op iinfo.(inst_promotion)) (fun prom =>
+      adp_op_promotable sp m op prom args)).
 
-Lemma adp_op_promotable_dec sp m op args
-  : {adp_op_promotable sp m op args}+{~adp_op_promotable sp m op args}.
+Lemma forall_bool_decidable [P : bool -> Prop] (p : forall b, {P b}+{~P b}):
+  {forall b, P b}+{~forall b, P b}.
 Proof.
-  unfold adp_op_promotable.
-  case promote_op as [op' pargs pres|]; [|right; auto].
+  case (p false); [case (p true)|]; intros.
+  1:left; intros [|]; assumption.
+  all:right; auto.
+Defined.
+
+Lemma promotable_op_strong_dec sp m sgn op op' pargs pres args:
+  let P := promotable_op_strong ge sp m sgn op op' pargs pres args in
+  {P}+{~P}.
+Proof.
   unfold promotable_op_strong.
-  case eval_operation as [v |], eval_operation as [v'|]; simpl;
+  do 2 case eval_operation as [|]; simpl;
     try solve [left + right; congruence].
   specialize Val.eq; decide equality.
-Defined.
+Qed.
+
+Lemma adp_op_promotable_dec sp m op prom args:
+  let P := adp_op_promotable sp m op prom args in
+  {P}+{~P}.
+Proof.
+  unfold adp_op_promotable, sound_op_promotion.
+  apply forall_bool_decidable; intro.
+  case op_prom_sgb as [op'|]; simpl; [|left; constructor].
+  apply promotable_op_strong_dec.
+Qed.
 
 Lemma adp_op_dec bc sp m op args iinfo
   : {adp_op bc sp m op args iinfo}+{~adp_op bc sp m op args iinfo}.
 Proof.
   unfold adp_op.
   case bc as [|]; simpl; [|left; trivial].
-  case is_promotable; [|left; trivial].
+  destruct is_promotable_op; simpl; try solve [left; trivial].
   apply adp_op_promotable_dec.
 Defined.
 
-Definition adp_cond_promotable (m : mem) (cond : condition) (args : list val) : Prop :=
-  match promote_condition cond with
-  | Some cond' => promotable_condition_strong m cond cond' args
-  | None       => False
+Definition adp_cond_promotable (m : mem) (cond : condition) (prom : cond_promotion) (args : list val) : Prop :=
+  sound_cond_promotion (promotable_cond_strong m) cond prom args.
+
+Definition is_promotable_cond (iprom : inst_promotion_info) : option cond_promotion :=
+  match iprom with
+  | IPromotableCond prom => Some prom
+  | _ => None
   end.
 
 Definition adp_cond (bc : option block_classification) (m : mem)
                     (cond : condition) (args : list val) (iinfo : inst_info) : Prop :=
   if_Some bc (fun _ =>
-  if is_promotable iinfo.(inst_promotion) then adp_cond_promotable m cond args else True).
+    if_Some (is_promotable_cond iinfo.(inst_promotion)) (fun prom =>
+      adp_cond_promotable m cond prom args)).
 
-Lemma adp_cond_promotable_dec m cond args
-  : {adp_cond_promotable m cond args}+{~adp_cond_promotable m cond args}.
+Lemma promotable_cond_strong_dec m sgn cond cond' args:
+  let P := promotable_cond_strong m sgn cond cond' args in
+  {P}+{~P}.
 Proof.
-  unfold adp_cond_promotable.
-  case promote_condition as [cond'|]; [|right; auto].
-  unfold promotable_condition_strong.
-  case eval_condition as [b |], eval_condition as [b'|]; simpl;
+  unfold promotable_cond_strong.
+  do 2 case eval_condition as [|]; simpl;
     try solve [left + right; congruence].
-  specialize bool_dec. decide equality.
-Defined.
+  specialize bool_dec; decide equality.
+Qed.
+
+Lemma adp_cond_promotable_dec m cond prom args:
+  let P := adp_cond_promotable m cond prom args in
+  {P}+{~P}.
+Proof.
+  unfold adp_cond_promotable, sound_cond_promotion.
+  apply forall_bool_decidable; intro.
+  case cond_prom_sgb as [cond'|]; simpl; [|left; constructor].
+  apply promotable_cond_strong_dec.
+Qed.
 
 Lemma adp_cond_dec bc m cond args iinfo
   : {adp_cond bc m cond args iinfo}+{~adp_cond bc m cond args iinfo}.
 Proof.
   unfold adp_cond.
   case bc as [|]; simpl; [|left; trivial].
-  case is_promotable; [|left; trivial].
+  destruct is_promotable_cond; simpl; try solve [left; trivial].
   apply adp_cond_promotable_dec.
 Defined.
 
@@ -836,14 +879,23 @@ Proof.
     exists cu, tf; tauto.
 Qed.
 
+Lemma forall_iff_compat [A] [P Q : A -> Prop]
+  (H : forall x, P x <-> Q x):
+  (forall x, P x) <-> (forall x, Q x).
+Proof.
+  setoid_rewrite H. reflexivity.
+Qed.
+
 Lemma adp_op_promotable_preserved ge1 ge2
   (agree_on_symbols: forall s, Genv.find_symbol ge2 s = Genv.find_symbol ge1 s)
-  sp m op args:
-  adp_op_promotable ge2 sp m op args <->
-  adp_op_promotable ge1 sp m op args.
+  sp m op prom args:
+  adp_op_promotable ge2 sp m op prom args <->
+  adp_op_promotable ge1 sp m op prom args.
 Proof.
-  unfold adp_op_promotable, promotable_op_strong, if_Some.
-  autodestruct; simpl; [intro|reflexivity].
+  unfold adp_op_promotable, sound_op_promotion.
+  apply forall_iff_compat; intro.
+  unfold if_Some; autodestruct; try reflexivity.
+  unfold promotable_op_strong.
   erewrite -> !eval_operation_preserved with (ge2:=ge2) by eassumption.
   reflexivity.
 Qed.
@@ -855,7 +907,7 @@ Lemma adp_op_preserved ge1 ge2
   adp_op ge1 bc sp m op args iinfo.
 Proof.
   unfold adp_op, if_Some; simpl.
-  do 2 (autodestruct; simpl; [intro|reflexivity]).
+  do 2 (autodestruct; simpl; try reflexivity; intro).
   apply adp_op_promotable_preserved; assumption.
 Qed.
 

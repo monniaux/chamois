@@ -280,4 +280,3 @@ Separate Extraction
    ValueDomain.vdisjoint
    BTL_SEsimuref.ristate
    ImpPrelude.Dict.hash_params ImpPrelude.Dict.t
-   IntPromotion.promote_op IntPromotion.promote_condition

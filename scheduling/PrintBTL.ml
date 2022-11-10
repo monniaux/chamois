@@ -10,6 +10,7 @@ open BTLtypes
 open BTL_Invariants
 open BTL_SEsimuref
 open PrintOp
+open IntPromotionCommon
 open RTLcommonaux
 
 (* Printing of BTL code *)
@@ -49,15 +50,26 @@ let print_store_info pp sinfo =
     fprintf pp ")"
   end
 
+let print_sgn pp sgn =
+  if sgn then fprintf pp "s" else fprintf pp "u"
+
+let print_prom_sgns pp (usg,sgn) =
+  if usg <> None then fprintf pp "u";
+  if sgn <> None then fprintf pp "s"
+
 let print_inst_info pp (iinfo, args) =
   match iinfo.inst_promotion with
   | IPromNone   -> ()
-  | IPromotable ->
-      fprintf pp " [promotable]"
-  | IPromoted (Coq_inl op) ->
-      fprintf pp " [promoted %a]" (print_operation reg) (op, args)
-  | IPromoted (Coq_inr cond) ->
-      fprintf pp " [promoted %a]" (print_condition reg) (cond, args)
+  | IPromotableOp prom ->
+      fprintf pp " [promotable %a]"
+        print_prom_sgns (prom.op_prom_usg, prom.op_prom_sgn)
+  | IPromotableCond prom ->
+      fprintf pp " [promotable %a]"
+        print_prom_sgns (prom.cond_prom_usg, prom.cond_prom_sgn)
+  | IPromotedOp (op, _, sgn) ->
+      fprintf pp " [promoted %a %a]" (print_operation reg) (op, args) print_sgn sgn
+  | IPromotedCond (cond, _, sgn) ->
+      fprintf pp " [promoted %a %a]" (print_condition reg) (cond, args) print_sgn sgn
 
 let rec print_iblock pp is_rec pref ib =
   match ib with
@@ -257,13 +269,15 @@ let rec print_list_sval pp = function
 let print_okclause pp = function
   | OKeval sv ->
       fprintf pp "OKeval (%a)" print_sval sv
-  | OKpromotableOp (op, lsv) ->
-      fprintf pp "OKpromotableOp (%a, %a)"
+  | OKpromotableOp (op, prom, lsv) ->
+      fprintf pp "OKpromotableOp (%a, %a, %a)"
         (print_operation reg) (op, fake_args lsv)
+        print_prom_sgns (prom.op_prom_usg, prom.op_prom_sgn)
         print_lsval lsv
-  | OKpromotableCond (cond, lsv) ->
-      fprintf pp "OKpromotableCond (%a, %a)"
+  | OKpromotableCond (cond, prom, lsv) ->
+      fprintf pp "OKpromotableCond (%a, %a, %a)"
         (print_condition reg) (cond, fake_args lsv)
+        print_prom_sgns (prom.cond_prom_usg, prom.cond_prom_sgn)
         print_lsval lsv
 
 let rec print_list ?(sep=fun pp -> fprintf pp ", ") f pp = function

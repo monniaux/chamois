@@ -6,33 +6,23 @@ Require Import Values.
 Require Import IntPromotionCommon.
 Require Import ZIntervalDomain.
 
-Definition promote_op (op : operation) : op_promotion := OpNoProm.
-Definition is_promotable_op (op : operation) (args : list ival) : bool := false.
-
-Definition promote_condition (cond : condition) : option condition := None.
-Definition is_promotable_condition (cond : condition) (args : list ival) : bool := false.
+Definition promote_operation (op   : operation) (args : list ival) : op_promotion   := op_prom_None.
+Definition promote_condition (cond : condition) (args : list ival) : cond_promotion := cond_prom_None.
 
 (** Soundness *)
 
-Lemma promote_op_sound F V ge sp m op args iargs
-  (MATCH : list_forall2 vmatch args iargs)
-  (PBL   : is_promotable_op op iargs = true):
-  exists op' pargs pres,
-    promote_op op = OpProm op' pargs pres /\
-    @promotable_op F V ge sp m op op' pargs pres args.
+Lemma promote_operation_sound F V ge sp m op args iargs
+  (MATCH : list_forall2 vmatch args iargs):
+  sound_op_promotion (@promotable_op F V ge sp m) op (promote_operation op iargs) args.
 Proof.
-  discriminate PBL.
+  apply sound_op_promotion_None.
 Qed.
 
 Lemma promote_condition_sound m cond args iargs
-  (MATCH : list_forall2 vmatch args iargs)
-  (PBL   : is_promotable_condition cond iargs = true):
-  exists cond',
-    promote_condition cond = Some cond' /\
-    promotable_condition m cond cond' args.
+  (MATCH : list_forall2 vmatch args iargs):
+  sound_cond_promotion (@promotable_cond m) cond (promote_condition cond iargs) args.
 Proof.
-  discriminate PBL.
+  apply sound_cond_promotion_None.
 Qed.
 
-Global Opaque promote_op        is_promotable_op
-              promote_condition is_promotable_condition.
+Global Opaque promote_operation promote_condition.

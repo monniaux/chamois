@@ -652,24 +652,24 @@ Module Type BTL_AADomain_Annotate.
   (* ALT? iinfo -> iinfo *)
 
   (* Possibly conservative versions used in unreachable states *)
-  Parameter unreachable_inst_promotable : operation + condition -> bool.
+  Parameter unreachable_inst_promotable : operation + condition -> list reg -> inst_promotion_info.
   Parameter unreachable_addr_aval : option ValueDomain.aval.
 
-  Parameter is_op_inst_promotable   : prog_info -> astate -> operation  -> list reg -> bool.
-  Parameter is_cond_inst_promotable : prog_info -> astate -> condition  -> list reg -> bool.
-  Parameter get_addr_aval           : prog_info -> astate -> addressing -> list reg -> option ValueDomain.aval.
+  Parameter op_inst_promotable   : prog_info -> astate -> operation  -> list reg -> inst_promotion_info.
+  Parameter cond_inst_promotable : prog_info -> astate -> condition  -> list reg -> inst_promotion_info.
+  Parameter get_addr_aval        : prog_info -> astate -> addressing -> list reg -> option ValueDomain.aval.
 
-  Axiom is_op_inst_promotable_correct : forall pi ge gh sp rs m aa op args
+  Axiom op_inst_promotable_correct : forall pi ge gh sp rs m aa op prom args
     (MATCH : asmatch pi ge gh sp rs m aa)
-    (PROM  : is_op_inst_promotable pi aa op args = true)
+    (PROM  : op_inst_promotable pi aa op args = IPromotableOp prom)
     (ALIVE : eval_operation ge (Vptr sp Ptrofs.zero) op rs##args m <> None),
-    adp_op_promotable ge (Vptr sp Ptrofs.zero) m op rs##args.
+    adp_op_promotable ge (Vptr sp Ptrofs.zero) m op prom rs##args.
   
-  Axiom is_cond_inst_promotable_correct : forall pi ge gh sp rs m aa cond args
+  Axiom cond_inst_promotable_correct : forall pi ge gh sp rs m aa cond prom args
     (MATCH : asmatch pi ge gh sp rs m aa)
-    (PROM  : is_cond_inst_promotable pi aa cond args = true)
+    (PROM  : cond_inst_promotable pi aa cond args = IPromotableCond prom)
     (ALIVE : eval_condition cond rs##args m <> None),
-    adp_cond_promotable m cond rs##args.
+    adp_cond_promotable m cond prom rs##args.
 
   Axiom get_addr_aval_correct : forall pi ge gh sp rs m aa addr args a
     (MATCH : asmatch pi ge gh sp rs m aa)
@@ -682,11 +682,14 @@ Module BTL_AnnotateAnalysis (D : BTL_AADomain_Annotate).
   Include D.
   Module AA := BTL_AbstractAnalysis D.
 
+Definition set_inst_promotion (iprom : inst_promotion_info) (ii : inst_info) : inst_info :=
+  BTL.set_inst_promotion (proj_inst_promotion_info iprom) ii.
+
 Fixpoint transf_iblock_bot (ib : iblock) :=
   match ib with
   | BF _ _ | Bnop _ => ib
   | Bop op args dst iinfo =>
-      Bop op args dst (set_inst_promotable (unreachable_inst_promotable (inl op)) iinfo)
+      Bop op args dst (set_inst_promotion (unreachable_inst_promotable (inl op) args) iinfo)
   | Bload trap chunk addr args dst iinfo =>
       Bload trap chunk addr args dst (set_addr_aval unreachable_addr_aval iinfo)
   | Bstore chunk addr args src iinfo =>
@@ -695,7 +698,7 @@ Fixpoint transf_iblock_bot (ib : iblock) :=
       Bseq (transf_iblock_bot b1) (transf_iblock_bot b2)
   | Bcond cond args ifso ifnot iinfo =>
       Bcond cond args (transf_iblock_bot ifso) (transf_iblock_bot ifnot)
-            (set_inst_promotable (unreachable_inst_promotable (inr cond)) iinfo)
+        (set_inst_promotion (unreachable_inst_promotable (inr cond) args) iinfo)
   end.
 
 Fixpoint transf_iblock (pi: prog_info) (ib : iblock) (s : VA.t) {struct ib}:
@@ -709,7 +712,7 @@ Fixpoint transf_iblock (pi: prog_info) (ib : iblock) (s : VA.t) {struct ib}:
   | Bnop iinfo =>
       (ib, Astate aa)
   | Bop op args res iinfo =>
-      (Bop op args res (set_inst_promotable (is_op_inst_promotable pi aa op args) iinfo),
+      (Bop op args res (set_inst_promotion (op_inst_promotable pi aa op args) iinfo),
        transfer_op pi op args res aa)
   | Bload trap chunk addr args dst iinfo =>
       (Bload trap chunk addr args dst (set_addr_aval (get_addr_aval pi aa addr args) iinfo),
@@ -725,7 +728,7 @@ Fixpoint transf_iblock (pi: prog_info) (ib : iblock) (s : VA.t) {struct ib}:
       let (s_ifso, s_ifnot) := transfer_condition pi cond args aa in
       let (ifso',  s1) := transf_iblock pi ifso  s_ifso  in
       let (ifnot', s2) := transf_iblock pi ifnot s_ifnot in
-      (Bcond cond args ifso' ifnot' (set_inst_promotable (is_cond_inst_promotable pi aa cond args) iinfo),
+      (Bcond cond args ifso' ifnot' (set_inst_promotion (cond_inst_promotable pi aa cond args) iinfo),
        VA.lub s1 s2)
        (* On a superblock, one of the branches should leave the superblock, so aa1 or aa2 is VBot. *)
   end end.
@@ -782,9 +785,11 @@ Proof.
    + ecase transfer_op_correct; eauto.
    + constructor.
      * erewrite eval_operation_preserved; eauto.
-     * simpl; case is_op_inst_promotable eqn:PROM; trivial.
+     * simpl.
+       case proj_inst_promotion_info eqn:PROM; trivial.
+       apply inv_proj_inst_promotion_info in PROM as [PROM|PROM]. discriminate PROM.
        eapply adp_op_promotable_preserved with (ge1 := ge0); eauto.
-       eapply is_op_inst_promotable_correct; eauto.
+       eapply op_inst_promotable_correct; eauto.
          unfold BTL.fundef in EVAL; unfold BTL_IRspec.function; rewrite EVAL; congruence.
  - (* exec_load *)
    split.
@@ -819,9 +824,11 @@ Proof.
    econstructor; eauto.
  - (* exec_cond *)
    assert (adp_cond (Some gh) m cond rs##args
-                    (set_inst_promotable (is_cond_inst_promotable pi aa cond args) iinfo)). {
-     simpl; case is_cond_inst_promotable eqn:PROM; trivial.
-     eapply is_cond_inst_promotable_correct; eauto. congruence.
+                    (set_inst_promotion (cond_inst_promotable pi aa cond args) iinfo)). {
+     simpl.
+     case proj_inst_promotion_info eqn:PROM; trivial.
+     apply inv_proj_inst_promotion_info in PROM as [PROM|PROM]. discriminate PROM.
+     eapply cond_inst_promotable_correct; eauto. congruence.
    }
    ecase transfer_condition_correct as (aa1 & ? & MATCH1); eauto.
    destruct transfer_condition as (s_so & s_not).

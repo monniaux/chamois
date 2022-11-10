@@ -442,12 +442,12 @@ Definition okclause_proj (c : okclause): ??okclause :=
   | OKeval sv =>
       DO sv' <~ fsval_proj sv;;
       RET (OKeval sv')
-  | OKpromotableOp op lsv =>
+  | OKpromotableOp op prom lsv =>
       DO lsv' <~ fsval_list_proj lsv;;
-      RET (OKpromotableOp op lsv')
-  | OKpromotableCond cond lsv =>
+      RET (OKpromotableOp op prom lsv')
+  | OKpromotableCond cond prom lsv =>
       DO lsv' <~ fsval_list_proj lsv;;
-      RET (OKpromotableCond cond lsv')
+      RET (OKpromotableCond cond prom lsv')
   end.
 
 Lemma okclause_proj_correct ctx c:
@@ -772,14 +772,16 @@ Definition okclause_eq_test0 (c0 c1 : okclause): ??bool :=
   match c0, c1 with
   | OKeval sv0, OKeval sv1 =>
       phys_eq sv0 sv1
-  | OKpromotableOp op0 args0, OKpromotableOp op1 args1 =>
-      DO b <~ struct_eq op0 op1;;
-      if b
+  | OKpromotableOp op0 prom0 args0, OKpromotableOp op1 prom1 args1 =>
+      DO b0 <~ struct_eq op0   op1;;
+      DO b1 <~ struct_eq prom0 prom1;;
+      if b0 && b1
       then phys_eq args0 args1
       else RET false
-  | OKpromotableCond cond0 args0, OKpromotableCond cond1 args1 =>
-      DO b <~ struct_eq cond0 cond1;;
-      if b
+  | OKpromotableCond cond0 prom0 args0, OKpromotableCond cond1 prom1 args1 =>
+      DO b0 <~ struct_eq cond0 cond1;;
+      DO b1 <~ struct_eq prom0 prom1;;
+      if b0 && b1
       then phys_eq args0 args1
       else RET false
   | _, _ => RET false
@@ -789,7 +791,7 @@ Lemma okclause_eq_test0_correct c0 c1:
   WHEN okclause_eq_test0 c0 c1 ~> b THEN b = true ->
   c0 = c1.
 Proof.
-  case c0, c1; wlp_simplify; congruence.
+  case c0, c1; wlp_simplify; rewrite ?and_true_split in *; intuition; subst; congruence.
 Qed.
 
 Program Definition okclause_eq_test (c0 c1 : okclause): ??{c0=c1}+{True} :=

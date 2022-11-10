@@ -1685,7 +1685,9 @@ Proof.
   transitivity (adp_op (cge ctx) (ctx_bc ctx) (csp ctx) (cm0 ctx) op rs ## args iinfo).
     { split; [intros (? & ? & ?);congruence|repeat econstructor; auto]. }
   unfold adp_op, adp_op_promotable, if_Some.
-  do 3 (autodestruct; simpl; [intro|reflexivity]).
+  do 2 (autodestruct; simpl; try reflexivity; intro).
+  apply forall_iff_compat; intro sgn.
+  unfold if_Some; autodestruct; try reflexivity; intro.
   unfold IntPromotionCommon.promotable_op_strong.
   rewrite -> !op_valid_pointer_eq with (m1:=cm0 ctx) (m2:=m); eauto.
   reflexivity.
@@ -1809,8 +1811,10 @@ Proof.
   transitivity (adp_cond (ctx_bc ctx) (cm0 ctx) cond rs ## args iinfo).
     { split; [intros (? & ? & ?);congruence|repeat econstructor; auto]. }
   unfold adp_cond, adp_cond_promotable, if_Some.
-  do 3 (autodestruct; simpl; [intro|reflexivity]).
-  unfold IntPromotionCommon.promotable_condition_strong.
+  do 2 (autodestruct; simpl; try reflexivity; intro).
+  apply forall_iff_compat; intro sgn.
+  unfold if_Some; autodestruct; try reflexivity; intro.
+  unfold IntPromotionCommon.promotable_cond_strong.
   rewrite -> !cond_valid_pointer_eq with (m1:=cm0 ctx)(m2:=m); eauto.
   reflexivity.
 Qed.

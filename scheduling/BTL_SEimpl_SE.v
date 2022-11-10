@@ -56,9 +56,10 @@ Global Opaque hlist_sreg_get.
 
 Definition adp_op_okclauses (m : se_mode) (op : operation) (sargs : list_sval) (iinfo : inst_info)
   : list okclause :=
-  if m.(se_strict) && is_promotable iinfo.(inst_promotion)
-  then OKpromotableOp op sargs :: nil
-  else nil.
+  match m.(se_strict), is_promotable_op iinfo.(inst_promotion) with
+  | true, Some prom => OKpromotableOp op prom sargs :: nil
+  | _, _ => nil
+  end.
 
 Lemma adp_op_okclauses_correct ctx m op sargs iinfo
   (CTXM  : ctx_se_mode m ctx)
@@ -68,7 +69,7 @@ Lemma adp_op_okclauses_correct ctx m op sargs iinfo
 Proof.
   unfold adp_op_okclauses; simpl.
   destruct eval_list_sval as [?|] eqn:ARGS in ALIVE; [|congruence].
-  unfold adp_op, eval_okclause; case CTXM as [|]; [case is_promotable|]; simpl;
+  unfold adp_op, eval_okclause; case CTXM as [|]; [destruct is_promotable_op|]; simpl;
   rewrite ?Forall_cons_iff, ?Forall_nil_iff; simpl; rewrite ?ARGS;
   intuition eauto.
 Qed.
@@ -78,9 +79,10 @@ Global Opaque adp_op_okclauses.
 
 Definition adp_cond_okclauses (m : se_mode) (cond : condition) (sargs : list_sval) (iinfo : inst_info)
   : list okclause :=
-  if m.(se_strict) && is_promotable iinfo.(inst_promotion)
-  then OKpromotableCond cond sargs :: nil
-  else nil.
+  match m.(se_strict), is_promotable_cond iinfo.(inst_promotion) with
+  | true, Some prom => OKpromotableCond cond prom sargs :: nil
+  | _, _ => nil
+  end.
 
 Lemma adp_cond_okclauses_correct ctx m cond sargs iinfo
   (CTXM  : ctx_se_mode m ctx)
@@ -90,7 +92,7 @@ Lemma adp_cond_okclauses_correct ctx m cond sargs iinfo
 Proof.
   unfold adp_cond_okclauses; simpl.
   destruct eval_list_sval as [?|] eqn:ARGS in ALIVE; [|congruence].
-  unfold adp_cond, eval_okclause; case CTXM as [|]; [case is_promotable|]; simpl;
+  unfold adp_cond, eval_okclause; case CTXM as [|]; [destruct is_promotable_cond|]; simpl;
   rewrite ?Forall_cons_iff, ?Forall_nil_iff; simpl; rewrite ?ARGS;
   intuition eauto.
 Qed.

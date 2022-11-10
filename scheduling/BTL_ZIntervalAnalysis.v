@@ -19,25 +19,22 @@ Definition analyze : function -> Maps.PMap.t (option aenv) := AA.analyze tt.
 Module BTL_ZIntervalAADomain_Annotate <: BTL_AnalysisLib.BTL_AADomain_Annotate.
   Include AAD.
  
-  (* The promotion oracle expects that any instruction annotated as promotable is given a
-     promotion by [promote_op]/[promote_condition]. We enforce this invariant even on dead code *)
-  Definition unreachable_inst_promotable (op : operation + condition) : bool :=
+  Definition unreachable_inst_promotable (op : operation + condition) (args : list reg) : inst_promotion_info :=
+    (* Using [intconst 0] since [promote_operation]/[promote_condition] do not expect the arguments to
+       be [Ibot]. *)
+    let fake_args := map (fun _ => intconst Int.zero) args in
     match op with
-    | inl op   => match promote_op op with
-                  | OpProm _ _ _ => true
-                  | OpNoProm => false
-                  end
-    | inr cond => match promote_condition cond with
-                  | Some _ => true
-                  | None   => false
-                  end
+    | inl op   => IPromotableOp   (promote_operation op   fake_args)
+    | inr cond => IPromotableCond (promote_condition cond fake_args)
     end.
   Definition unreachable_addr_aval : option ValueDomain.aval := None.
 
-  Definition is_op_inst_promotable   (_ : prog_info) (aa : astate) (op : operation) (args : list reg) : bool :=
-    is_promotable_op op (aregs aa args).
-  Definition is_cond_inst_promotable (_ : prog_info) (aa : astate) (cond : condition) (args : list reg) : bool :=
-    is_promotable_condition cond (aregs aa args).
+  Definition op_inst_promotable   (_ : prog_info) (aa : astate) (op : operation) (args : list reg)
+    : inst_promotion_info :=
+    IPromotableOp (promote_operation op (aregs aa args)).
+  Definition cond_inst_promotable (_ : prog_info) (aa : astate) (cond : condition) (args : list reg)
+    : inst_promotion_info :=
+    IPromotableCond (promote_condition cond (aregs aa args)).
   Definition get_addr_aval (_ : prog_info) (_ : astate) (_ : addressing) (_ : list reg) : option ValueDomain.aval :=
     None.
 
@@ -45,30 +42,34 @@ Module BTL_ZIntervalAADomain_Annotate <: BTL_AnalysisLib.BTL_AADomain_Annotate.
     Variables (pi : prog_info) (ge : genv) (gh : ghost_env) (sp : block) (rs : RTL.regset) (m : mem)
               (aa : astate).
 
-  Lemma is_op_inst_promotable_correct op args
+  Lemma op_inst_promotable_correct op prom args
     (MATCH : asmatch pi ge gh sp rs m aa)
-    (PROM : is_op_inst_promotable pi aa op args = true)
+    (PROM : op_inst_promotable pi aa op args = IPromotableOp prom)
     (ALIVE : eval_operation ge (Vptr sp Ptrofs.zero) op rs##args m <> None):
-    adp_op_promotable ge (Vptr sp Ptrofs.zero) m op rs##args.
+    adp_op_promotable ge (Vptr sp Ptrofs.zero) m op prom rs##args.
   Proof.
-    unfold adp_op_promotable.
-    ecase promote_op_sound as (op' & pargs & pres & -> & P); eauto using aregs_sound.
-    unfold promotable_op, promotable_op_strong in *.
-    destruct eval_operation as [v|] eqn:V in ALIVE. 2:congruence.
-    rewrite V. rewrite if_Some_iff in P. apply P in V as ->. reflexivity.
+    injection PROM as <-.
+    unfold adp_op_promotable; intro sgn.
+    pose proof (E := promote_operation_sound _ _ ge (Vptr sp Ptrofs.zero) m op (rs##args) (aregs aa args)).
+    exploit E; eauto using aregs_sound.
+    unfold promotable_op, promotable_op_strong.
+    destruct eval_operation eqn:EVAL in ALIVE; [rewrite EVAL|congruence].
+    exact (fun H => H).
   Qed.
   
-  Lemma is_cond_inst_promotable_correct cond args
+  Lemma cond_inst_promotable_correct cond prom args
     (MATCH : asmatch pi ge gh sp rs m aa)
-    (PROM : is_cond_inst_promotable pi aa cond args = true)
+    (PROM : cond_inst_promotable pi aa cond args = IPromotableCond prom)
     (ALIVE : eval_condition cond rs##args m <> None):
-    adp_cond_promotable m cond rs##args.
+    adp_cond_promotable m cond prom rs##args.
   Proof.
-    unfold adp_cond_promotable.
-    ecase promote_condition_sound as (cond' & -> & P); eauto using aregs_sound.
-    unfold promotable_condition, promotable_condition_strong in *.
-    destruct eval_condition as [v|] eqn:V in ALIVE. 2:congruence.
-    rewrite V. rewrite if_Some_iff in P. apply P in V as ->. reflexivity.
+    injection PROM as <-.
+    unfold adp_cond_promotable; intro sgn.
+    pose proof (E := promote_condition_sound m cond (rs##args) (aregs aa args)).
+    exploit E; eauto using aregs_sound.
+    unfold promotable_cond, promotable_cond_strong.
+    destruct eval_condition eqn:EVAL in ALIVE; [rewrite EVAL|congruence].
+    exact (fun H => H).
   Qed.
 
   Lemma get_addr_aval_correct addr args a
