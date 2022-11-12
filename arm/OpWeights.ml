@@ -14,7 +14,7 @@ module Cortex_R5=
       | Ointconst n ->
          List.length (Asmgen.loadimm Asm.IR3 n []) 
       | Omove
-      | Ocopy _
+      | Ocopy _ -> 1
       | Ofloatconst _ -> 4 (* TODO *)
       | Osingleconst _ -> 4 (* TODO *)
       | Oaddrsymbol(_, _) -> 4 (* TODO *)
