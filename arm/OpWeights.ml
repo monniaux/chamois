@@ -101,8 +101,10 @@ module Cortex_R5=
          | Cnotcompfszero _ -> 1
          | _ -> 1);;
 
-    let resource_bounds = [| 2; 1 |];; (* instr ; ALU *)
-    let res_no_alu = [| 1; 0 |] and res_alu = [| 1; 1 |];;
+    let resource_bounds = [| 2; 1; 1 |];; (* instr ; ALU ; load/store *)
+    let res_no_alu = [| 1; 0; 0 |]
+    and res_alu = [| 1; 1; 0 |]
+    and res_load_store = [| 1; 0; 1 |];;
     let resources_of_op (op : operation) (nargs : int) =
       match op with
       | Omove
@@ -187,9 +189,9 @@ module Cortex_R5=
     let latency_of_load trap chunk (addr : addressing) (nargs : int) = 3;;
     let latency_of_call _ _ = 6;;
     
-    let resources_of_load trap chunk addressing nargs = [| 1; 0 |];;
+    let resources_of_load trap chunk addressing nargs = res_load_store;;
     
-    let resources_of_store chunk addressing nargs = [| 1; 0 |];;
+    let resources_of_store chunk addressing nargs = res_load_store;;
     
     let resources_of_call _ _ = resource_bounds;;
     let resources_of_builtin _ = resource_bounds;;
