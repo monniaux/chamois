@@ -1,5 +1,6 @@
 Require Import Coqlib Values Integers Op.
 Require Import ZIntervalDomain.
+Require Import OptionMonad.
 
 Definition promote (sgn : bool) (n : int) : int64 :=
   Int64.repr (if sgn then Int.signed n else Int.unsigned n).
@@ -15,8 +16,11 @@ Definition promote_valb (sgn : bool) (a : bool * val) : val :=
   let (p, v) := a in
   if p then promote_val sgn v else v.
 
-Definition in_int_range (x : Z) : Prop :=
+Definition in_unsigned_range (x : Z) : Prop :=
   0 <= x <= Int.max_unsigned.
+
+Definition in_signed_range (x : Z) : Prop :=
+  Int.min_signed <= x <= Int.max_signed.
 
 Definition in_int_pos_range (x : Z) : Prop :=
   0 <= x <= Int.max_signed.
@@ -178,17 +182,30 @@ Qed.
 Module Itv   := Interval.
 Module Itv32 := Int_Modulus_Interval.
 
-Definition is_in_int_range (itv : Interval.t) : bool :=
+Definition is_in_unsigned_range (itv : Interval.t) : bool :=
   (0 <=? Itv.itv_lo itv) && (Itv.itv_hi itv <=? Int.max_unsigned).
 
-Lemma is_in_int_range_sound i itv:
+Lemma is_in_unsigned_range_sound i itv:
   Itv.zmatch i itv ->
-  is_in_int_range itv = true ->
-  in_int_range i.
+  is_in_unsigned_range itv = true ->
+  in_unsigned_range i.
 Proof.
   intros [LO HI] H.
-  apply andb_true_iff in H as (LO' & HI'); apply Zle_bool_imp_le in LO', HI'.
-  split; etransitivity; eassumption.
+  apply andb_true_iff in H as (LO' & HI').
+  split; lia.
+Qed.
+
+Definition is_in_signed_range (itv : Interval.t) : bool :=
+  (Int.min_signed <=? Itv.itv_lo itv) && (Itv.itv_hi itv <=? Int.max_signed).
+
+Lemma is_in_signed_range_sound i itv:
+  Itv.zmatch i itv ->
+  is_in_signed_range itv = true ->
+  in_signed_range i.
+Proof.
+  intros [LO HI] H.
+  apply andb_true_iff in H as (LO' & HI').
+  split; lia.
 Qed.
 
 Definition is_int_pos (itv : Itv32.t) : bool :=
@@ -217,4 +234,42 @@ Proof.
   split.
   - apply Int.unsigned_range.
   - apply Z.leb_le. assumption.
+Qed.
+
+(* Obtaining a bound on the signed value from a bound on the unsigned value *)
+Program Definition sgn32_top : Interval.t :=
+  {| Itv.itv_lo := Int.min_signed; Itv.itv_hi := Int.max_signed |}.
+
+Lemma zmatch_sgn32_top i:
+  Itv.zmatch (Int.signed i) sgn32_top.
+Proof.
+  apply Int.signed_range.
+Qed.
+
+Program Definition zinterval_sgn_of_usg (usg : Itv32.t) : Interval.t :=
+  let usg := usg.(Itv32.mod_itv) in
+  if Itv.itv_hi usg <? Int.half_modulus
+  then usg                                              (* Non-negative integer *)
+  else if Itv.itv_lo usg >=? Int.half_modulus
+  then {| Itv.itv_lo := usg.(Itv.itv_lo) - Int.modulus; (* Negative integer *)
+          Itv.itv_hi := usg.(Itv.itv_hi) - Int.modulus |}
+  else sgn32_top.
+Next Obligation.
+  destruct usg0 as [[] ? ?]; simpl in *; lia.
+Qed.
+
+Lemma zinterval_sgn_of_usg_correct (i : int) (usg : Itv32.t)
+  (MATCH : Itv32.zmatch (Int.unsigned i) usg):
+  Itv.zmatch (Int.signed i) (zinterval_sgn_of_usg usg).
+Proof.
+  rewrite <-(Int.repr_unsigned i); set (u := Int.unsigned i) in *.
+  assert (UMOD: u mod Int_Modulus_Interval.modulus = u)
+    by (apply Z.mod_small; apply Int.unsigned_range).
+  unfold zinterval_sgn_of_usg; repeat autodestruct; intros; try solve [apply zmatch_sgn32_top];
+    rewrite Int.signed_repr_eq, UMOD.
+  - rewrite zlt_true. assumption.
+    case MATCH as [_ ?]; lia.
+  - rewrite zlt_false.
+    + destruct MATCH; split; simpl; lia.
+    + case MATCH as [? _]; lia.
 Qed.

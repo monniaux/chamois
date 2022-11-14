@@ -37,24 +37,30 @@ Definition promote_operation (op : operation) (args : list ival) : op_promotion 
       mk_op_prom (Some (Olongconst (promote false n))) (Some (Olongconst (promote true n))) [] true
   | Oadd,            [Iint i1; Iint i2] =>
       mk_op_prom1 Oaddl
-        (is_in_int_range (Itv.add (Itv32.mod_itv i1) (Itv32.mod_itv i2)))
-        false (* TODO *)
+        (is_in_unsigned_range (Itv.add (Itv32.mod_itv        i1) (Itv32.mod_itv        i2)))
+        (is_in_signed_range   (Itv.add (zinterval_sgn_of_usg i1) (zinterval_sgn_of_usg i2)))
         [true; true] true
   | Oaddimm n,       [Iint i1]          =>
       mk_op_prom
-        (ASSERT (is_in_int_range (Itv.add (Itv32.mod_itv i1) (Itv.intconst (Int.unsigned n)))) IN
-         Some (Oaddlimm (promote false n)))
-        None (* TODO *)
+        (if is_in_unsigned_range (Itv.add (Itv32.mod_itv i1) (Itv.intconst (Int.unsigned n)))
+         then Some (Oaddlimm (promote false n))
+         else if is_in_unsigned_range (Itv.add (Itv32.mod_itv i1) (Itv.intconst (Int.signed n)))
+           (* We also try to do an unsigned promotion of the argument with a signed promotion
+              of the immediate. This allows to promote decreasing loops that use an unsigned iterator. *)
+         then Some (Oaddlimm (promote true n))
+         else None)
+        (ASSERT (is_in_signed_range (Itv.add (zinterval_sgn_of_usg i1) (Itv.intconst (Int.signed n)))) IN
+         Some (Oaddlimm (promote true n)))
         [true] true
   | Osub,            [Iint i1; Iint i2] =>
       mk_op_prom1 Osubl
-        (is_in_int_range (Itv.sub (Itv32.mod_itv i1) (Itv32.mod_itv i2)))
-        false (* TODO *)
+        (is_in_unsigned_range (Itv.sub (Itv32.mod_itv        i1) (Itv32.mod_itv        i2)))
+        (is_in_signed_range   (Itv.sub (zinterval_sgn_of_usg i1) (zinterval_sgn_of_usg i2)))
         [true; true] true
   | Oshl,            [Iint i1; Iint i2] =>
       mk_op_prom
         (ASSERT (zlt (Itv.itv_hi (Itv32.mod_itv i2)) Int.zwordsize &&
-                 is_in_int_range (Itv.shl (Itv32.mod_itv i1) (Itv32.mod_itv i2)
+                 is_in_unsigned_range (Itv.shl (Itv32.mod_itv i1) (Itv32.mod_itv i2)
                                  (Itv32.mod_lo  i1) (Itv32.mod_lo  i2))) IN
          Some Oshll)
         None
@@ -62,7 +68,7 @@ Definition promote_operation (op : operation) (args : list ival) : op_promotion 
   | Oshlimm n,       [Iint i1]          =>
       mk_op_prom
         (ASSERT (zlt (Int.unsigned n) Int.zwordsize &&
-                 is_in_int_range (Itv.shl (Itv32.mod_itv i1) (Itv.intconst (Int.unsigned n))
+                 is_in_unsigned_range (Itv.shl (Itv32.mod_itv i1) (Itv.intconst (Int.unsigned n))
                                  (Itv32.mod_lo  i1) (int_unsigned_pos _))) IN
          Some (Oshllimm n))
         None
@@ -108,7 +114,11 @@ Local Ltac inv_hypothesis :=
   | H : proj_sumbool _ = true |- _ => apply proj_sumbool_true in H
   end.
 
-Local Hint Resolve Itv.zmatch_intconst Itv.zmatch_add Itv.zmatch_sub Itv.zmatch_shl : itv.
+Local Hint Resolve zinterval_sgn_of_usg_correct Itv.zmatch_intconst
+                   Itv.zmatch_add Itv.zmatch_sub Itv.zmatch_shl : itv.
+
+Local Hint Resolve Int.eqm_signed_unsigned Int64.eqm_signed_unsigned Int.eqm_add Int64.eqm_add
+                   Int.eqm_sub Int64.eqm_sub : eqm.
 
 Lemma elim_hi_lt itv bd i
   (H : Itv.itv_hi itv < bd)
@@ -120,15 +130,20 @@ Qed.
 
 Local Ltac inv_hypothesis_unsafe :=
   match goal with
-  | H : is_in_int_range _ = true |- _ =>
-      eapply is_in_int_range_sound in H; [|eauto with itv]
+  | H : is_in_unsigned_range _ = true |- _ =>
+      eapply is_in_unsigned_range_sound in H; [|solve [eauto with itv]]
+  | H : is_in_signed_range _ = true |- _ =>
+      eapply is_in_signed_range_sound in H; [|solve [eauto with itv]]
   | H : Itv.itv_hi _ < _ |- _ =>
-      eapply elim_hi_lt in H; [|eauto with itv]
+      eapply elim_hi_lt in H; [|solve [eauto with itv]]
   end.
+
+Local Ltac unsigned_to_signed :=
+  erewrite <- Int.eqm_samerepr, <- Int64.eqm_samerepr by (eauto with eqm).
 
 Local Ltac slv_casts :=
   simpl; unfold promote; repeat f_equal;
-  rewrite ?Int.unsigned_repr, ?Int64.unsigned_repr, ?Int64.signed_repr
+  rewrite ?Int.unsigned_repr, ?Int.signed_repr, ?Int64.unsigned_repr, ?Int64.signed_repr
     by (auto using Int64.int_unsigned_range, int64_int_signed_range);
   reflexivity.
 
@@ -139,14 +154,24 @@ Proof.
   unfold sound_op_promotion.
   destruct op; intros [|]; simpl;
   repeat (autodestruct; simpl; try solve [constructor]);
-  try solve [constructor]; (* FIXME: Why isn't the first one enough ? *)
   intros; subst;
   repeat inv_hypothesis;
   unfold promotable_op; simpl;
   try reflexivity;
   unfold promote, Int.add, Int64.add, Int.sub, Int64.sub, Int.shl, Int64.shl',
          Int.ltu, Int64.iwordsize', Int.iwordsize;
-  try solve [repeat inv_hypothesis_unsafe; slv_casts].
+  try solve [repeat inv_hypothesis_unsafe; (idtac + unsigned_to_signed); slv_casts].
+  { (* addimm, unsigned promotion of the argument, signed promotion of the immediate *)
+    repeat inv_hypothesis_unsafe.
+    do 2 f_equal.
+    apply Int64.eqm_samerepr.
+    eapply Int64.eqm_trans.
+    - apply Int64.eqm_sym; apply Int64.eqm_add; apply Int64.eqm_unsigned_repr.
+    - apply Int64.eqm_refl2; symmetry.
+      erewrite <- Int.eqm_samerepr
+        by (apply Int.eqm_add; [apply Int.eqm_refl | apply Int.eqm_signed_unsigned]).
+      slv_casts.
+  }
   1,2:solve[ (* shl, shlimm *)
     repeat inv_hypothesis_unsafe;
     rewrite !Int.unsigned_repr by (cbn; lia);
