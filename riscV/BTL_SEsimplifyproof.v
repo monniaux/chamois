@@ -1,7 +1,7 @@
 Require Import Integers Floats Op Registers Memory Values.
 Require Import Coqlib OptionMonad Lia.
 Require Import Asmgen Asmgenproof1.
-Require Import BTL_SEtheory BTL_SEsimuref BTL_SEsimplify ImpHCons.
+Require Import BTL BTL_SEtheory BTL_SEsimuref BTL_SEsimplify ImpHCons.
 Require Import IntPromotionCommon.
 
 Import SvalNotations.
@@ -1595,27 +1595,55 @@ Proof.
   simpl; case eval_sval; reflexivity.
 Qed.
 
-Lemma unpromote_arg_correct ctx sv sgn b sv0:
-  unpromote_arg sgn sv b = Some sv0 ->
+Lemma ok_cast_sgn_correct sgn ceq sgn' v
+  (CEQ : ceq = true -> val_promotes_eq v)
+  (OKC : ok_cast_sgn sgn ceq sgn' = true):
+  promote_val sgn' v = promote_val sgn v.
+Proof.
+  apply orb_prop in OKC as [H|H].
+  - case sgn', sgn; rewrite ?(CEQ H); reflexivity.
+  - apply bool_eq_ok in H as ->; reflexivity.
+Qed.
+
+Lemma unpromote_args_length sgn args pargs cargs lsv:
+  unpromote_args sgn args pargs cargs = Some lsv ->
+  lsv_length lsv = length args.
+Proof.
+  revert pargs cargs lsv; induction args; do 3 intro; simpl;
+  repeat (autodestruct; intro); injection 1 as <-; simpl; f_equal; eauto.
+Qed.
+
+Lemma unpromote_arg_correct ctx sv sgn ceq b sv0
+  (CEQ : ceq = true -> if_Some (eval_sval ctx sv0) val_promotes_eq):
+  unpromote_arg sgn ceq sv b = Some sv0 ->
   eval_sval ctx sv = option_map (fun v0 => promote_valb sgn (b, v0)) (eval_sval ctx sv0).
 Proof.
   unfold unpromote_arg.
   case b; [repeat (autodestruct; intro)|]; injection 1 as <-; simpl;
-  unfold option_map; autodestruct.
+  unfold option_map; autodestruct;
+  eapply ok_cast_sgn_correct in EQ3 as ->; eauto.
 Qed.
 
 Lemma unpromote_args_correct ctx sgn lsv:
-  forall bs lsv0 lsv1
-  (UNP : unpromote_args sgn lsv bs = Some lsv0)
-  (LSV1 : lmap_sv (fun sv => Some sv) lsv = Some lsv1),
+  forall bs cargs lsv0 lsv1
+  (UNP : unpromote_args sgn lsv bs cargs = Some lsv0)
+  (LSV1 : lmap_sv (fun sv => Some sv) lsv = Some lsv1)
+  (CEQ : if_Some (eval_list_sval ctx lsv0) (list_val_promotes_eq cargs)),
   eval_list_sval ctx lsv1 =
   option_map (fun vs0 => map (promote_valb sgn) (combine bs vs0)) (eval_list_sval ctx lsv0).
 Proof.
-  induction lsv as [|sv lsv]; simpl; intros [|b0 bs]; try discriminate 1; do 2 intro.
+  induction lsv as [|sv lsv]; simpl; intros [|b0 bs] [|c0 cs]; try discriminate 1; do 2 intro.
   - do 2 injection 1 as <-. reflexivity.
   - do 2 autodestruct; injection 3 as <-.
     autodestruct; injection 2 as <-; simpl.
-    erewrite unpromote_arg_correct, IHlsv by eauto.
+    autodestruct.
+      2:{ intros ERR _. erewrite unpromote_arg_correct; eauto; rewrite ERR; constructor. }
+    intros.
+    erewrite IHlsv; eauto.
+      2:{ revert CEQ; autodestruct; simpl. inversion 2; assumption. }
+    destruct eval_list_sval. 2:repeat autodestruct.
+    erewrite unpromote_arg_correct; eauto.
+      2:{ intros ->; rewrite EQ2; simpl. inversion CEQ; assumption. }
     simpl; unfold option_map; repeat autodestruct.
 Qed.
 
@@ -1629,14 +1657,18 @@ Proof.
   revert H; unfold unpromote_op.
   repeat (autodestruct; intro); injection 1 as ?; subst.
   inversion_clear PRE as [|? ? PROM _].
-  case PROM as (args' & EARGS' & PROM).
+  case PROM as (args' & EARGS' & (PROM & CARGS & CRES)).
   specialize (PROM sgn); rewrite EQ1 in PROM.
   replace args with (map (promote_valb sgn) (combine prom.(op_prom_args) args')). 2:{
     exploit unpromote_args_correct; eauto.
+      { rewrite EARGS'; exact CARGS. }
     rewrite EARGS, EARGS'. injection 1 as ->. reflexivity.
   }
   rewrite PROM, promote_svalb_correct.
-  simpl; rewrite EARGS'. reflexivity.
+  simpl; rewrite EARGS'.
+  unfold option_map; repeat autodestruct; intros; f_equal.
+  eapply ok_cast_sgn_correct; eauto.
+  intros REQ. rewrite REQ in CRES. apply CRES.
 Qed.
 Global Opaque unpromote_op.
 Local Hint Resolve unpromote_op_correct: core.
@@ -1785,22 +1817,19 @@ Proof.
       apply REG_EQ with (r:=r) in RR as EQ_S0; revert EQ_S0.
       rewrite EQ0, EQ2; simpl; intros ->; reflexivity.
   }
-  exploit unpromote_args_correct; eauto. intros ->.
-  autodestruct; intro EARGS; simpl.
-  assert (L: length l0 = length l). {
-    revert UNP EARGS; clear; revert args0 l0; induction l.
-    - do 2 injection 1 as <-. reflexivity.
-    - simpl; do 2 intro.
-      do 2 (repeat (autodestruct; intro); injection 1 as <-; simpl);
-      erewrite IHl; eauto.
+  inversion_clear PRE as [|? ? PROM _]; case PROM as (argsv & EARGS & (PROM & CARGS)).
+  exploit unpromote_args_correct; eauto.
+    { rewrite EARGS. apply CARGS. }
+  rewrite EARGS; simpl. intros ARGS_EQ; rewrite ARGS_EQ.
+  assert (L: length argsv = length l). {
+    apply eval_list_sval_length in EARGS as <-.
+    apply unpromote_args_length in UNP; exact UNP.
   }
-  replace (map (promote_valb sgn) (combine (map (fun _ => true) l) l0)) with (map (promote_val sgn) l0). 2:{
-    revert L; clear; revert l; induction l0; intros [|]; try discriminate 1; simpl.
+  replace (map (promote_valb sgn) (combine (map (fun _ => true) l) argsv)) with (map (promote_val sgn) argsv). 2:{
+    revert L; clear; revert l; induction argsv; intros [|]; try discriminate 1; simpl.
     - reflexivity.
-    - injection 1 as ?; f_equal. apply IHl0; auto.
+    - injection 1 as ?; f_equal. apply IHargsv; auto.
   }
-  inversion_clear PRE as [|? ? PROM _]; case PROM as (argsv & ? & PROM).
-    assert (argsv = l0) by congruence; subst.
   specialize (PROM sgn); rewrite CONDP in PROM.
   symmetry. exact PROM.
 Qed.

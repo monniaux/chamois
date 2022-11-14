@@ -56,8 +56,8 @@ Definition se_mode_set_ok_equiv (eqv : bool) (m : se_mode) : se_mode :=
 
 Inductive okclause :=
   | OKeval (sv : sval)
-  | OKpromotableOp   (op   : operation) (prom : op_promotion)   (sargs : list_sval)
-  | OKpromotableCond (cond : condition) (prom : cond_promotion) (sargs : list_sval).
+  | OKpromotableOp   (op   : operation) (prom : op_promotion_ceq)   (sargs : list_sval)
+  | OKpromotableCond (cond : condition) (prom : cond_promotion_ceq) (sargs : list_sval).
 
 Program Definition okclause_pred (c : okclause) : okpred :=
   match c with

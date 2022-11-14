@@ -62,12 +62,12 @@ let print_inst_info pp (iinfo, args) =
   | IPromNone   -> ()
   | IPromotableOp prom ->
       fprintf pp " [promotable %a]"
-        print_prom_sgns (prom.op_prom_usg, prom.op_prom_sgn)
+        print_prom_sgns (prom.op_prom0.op_prom_usg, prom.op_prom0.op_prom_sgn)
   | IPromotableCond prom ->
       fprintf pp " [promotable %a]"
-        print_prom_sgns (prom.cond_prom_usg, prom.cond_prom_sgn)
-  | IPromotedOp (op, _, sgn) ->
-      fprintf pp " [promoted %a %a]" (print_operation reg) (op, args) print_sgn sgn
+        print_prom_sgns (prom.cond_prom0.cond_prom_usg, prom.cond_prom0.cond_prom_sgn)
+  | IPromotedOp (op, _, sgn, ret_sgn) ->
+      fprintf pp " [promoted %a %a%a]" (print_operation reg) (op, args) print_sgn sgn print_sgn ret_sgn
   | IPromotedCond (cond, _, sgn) ->
       fprintf pp " [promoted %a %a]" (print_condition reg) (cond, args) print_sgn sgn
 
@@ -272,12 +272,12 @@ let print_okclause pp = function
   | OKpromotableOp (op, prom, lsv) ->
       fprintf pp "OKpromotableOp (%a, %a, %a)"
         (print_operation reg) (op, fake_args lsv)
-        print_prom_sgns (prom.op_prom_usg, prom.op_prom_sgn)
+        print_prom_sgns (prom.op_prom0.op_prom_usg, prom.op_prom0.op_prom_sgn)
         print_lsval lsv
   | OKpromotableCond (cond, prom, lsv) ->
       fprintf pp "OKpromotableCond (%a, %a, %a)"
         (print_condition reg) (cond, fake_args lsv)
-        print_prom_sgns (prom.cond_prom_usg, prom.cond_prom_sgn)
+        print_prom_sgns (prom.cond_prom0.cond_prom_usg, prom.cond_prom0.cond_prom_sgn)
         print_lsval lsv
 
 let rec print_list ?(sep=fun pp -> fprintf pp ", ") f pp = function

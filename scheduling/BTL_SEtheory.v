@@ -1686,6 +1686,8 @@ Proof.
     { split; [intros (? & ? & ?);congruence|repeat econstructor; auto]. }
   unfold adp_op, adp_op_promotable, if_Some.
   do 2 (autodestruct; simpl; try reflexivity; intro).
+  rewrite -> op_valid_pointer_eq with (m1:=cm0 ctx) (m2:=m); eauto.
+  apply and_iff_compat_r.
   apply forall_iff_compat; intro sgn.
   unfold if_Some; autodestruct; try reflexivity; intro.
   unfold IntPromotionCommon.promotable_op_strong.
@@ -1812,6 +1814,7 @@ Proof.
     { split; [intros (? & ? & ?);congruence|repeat econstructor; auto]. }
   unfold adp_cond, adp_cond_promotable, if_Some.
   do 2 (autodestruct; simpl; try reflexivity; intro).
+  apply and_iff_compat_r.
   apply forall_iff_compat; intro sgn.
   unfold if_Some; autodestruct; try reflexivity; intro.
   unfold IntPromotionCommon.promotable_cond_strong.

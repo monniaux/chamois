@@ -13,12 +13,14 @@ type pnode =
   | Nparam  of reg
   | Nblock  of RTL.node * reg
   | Ninstr  of int
+  | Nresult of int
   | Nnoprom of int
 
 let print_pnode pp = function
   | Nparam r      -> fprintf pp "Nparam %d" (P.to_int r)
   | Nblock (b, r) -> fprintf pp "Nblock %d:%d" (P.to_int b) (P.to_int r)
   | Ninstr  i     -> fprintf pp "Ninstr %d"  i
+  | Nresult i     -> fprintf pp "Nresult %d" i
   | Nnoprom i     -> fprintf pp "Nnoprom %d" i
 
 type promotion_sgn =
@@ -43,11 +45,11 @@ let print_promotion pp = function
 
 type edgek =
   | Ejoin
-  | Esrc
+  | Esrc of bool (* true iff allow different signs *)
 
 let print_edgek pp = function
-  | Ejoin -> fprintf pp "Ejoin"
-  | Esrc  -> fprintf pp "Esrc"
+  | Ejoin  -> fprintf pp "Ejoin"
+  | Esrc b -> fprintf pp "Esrc%s" (if b then "~" else "=")
 
 let print_edge_dir pp (ek, dir) =
   fprintf pp "%a%c" print_edgek ek (if dir then '>' else '<')
@@ -56,11 +58,12 @@ let promotion_rank p =
   match p with
   | PRable _ -> 0 | PRconvertible -> 1 | PRimpossible -> 2
 
-let promotion_join0 (p0 : promotion) (p1 : promotion) : promotion option =
+let promotion_join0 (ek : edgek) (p0 : promotion) (p1 : promotion) : promotion option =
   match p0, p1 with
   | PRable (sgn0, want0), PRable (sgn1, want1) ->
       let want = want0 || want1 in
-      let res = match sgn0, sgn1 with
+      let res = if ek = Esrc true then PRable (sgn1, want)
+                else match sgn0, sgn1 with
                 | PSany, sgn | sgn, PSany -> PRable (sgn, want)
                 | PSsgn sgn0, PSsgn sgn1 when sgn0 = sgn1 -> PRable (PSsgn sgn0, want)
                 | PSsgn _, PSsgn _ -> PRimpossible
@@ -70,7 +73,7 @@ let promotion_join0 (p0 : promotion) (p1 : promotion) : promotion option =
 let promotion_join (p0 : promotion) (p1 : promotion) : promotion =
   let rk0 = promotion_rank p0 in
   let rk1 = promotion_rank p1 in
-  if rk0 = rk1 then match promotion_join0 p0 p1 with
+  if rk0 = rk1 then match promotion_join0 Ejoin p0 p1 with
                     | Some p -> p | None -> p1
   else if rk0 > rk1 then p0 else p1
 
@@ -78,21 +81,21 @@ let promotion_join (p0 : promotion) (p1 : promotion) : promotion =
    For termination, the result must be > p1. *)
 let promotion_join_edge (ek : edgek) (dir : bool) (p0 : promotion) (p1 : promotion) : promotion option =
   match ek, dir, p0, p1 with
-  | _, false, _, PRconvertible -> None
-  | Esrc, true,  PRconvertible, _ -> None
+  | _,     false, _, PRconvertible -> None
+  | Esrc _, true, PRconvertible, _ -> None
         (* If an instruction has a convertible register as source, we keep its promotion status
            since we allow ourselves to insert a cast to promote it. *)
   | _, _, _, _ ->
      let rk0 = promotion_rank p0 in
      let rk1 = promotion_rank p1 in
-     if rk0 = rk1 then promotion_join0 p0 p1
+     if rk0 = rk1 then promotion_join0 ek p0 p1
      else if rk0 > rk1 then Some p0 else None
 
+(* On riscV, the signed promotion is a no-op.
+   When possible, we use the signed promotion instead of the unsigned one. *)
 let is_promoted : promotion -> bool option = function
-  | PRable (sgn, true) ->
-      Some (match sgn with
-            | PSany -> true
-            | PSsgn b -> b)
+  | PRable (PSany,   true) -> Some true
+  | PRable (PSsgn b, true) -> Some b
   | _ -> None
 
 module PromotionGraph : sig
@@ -188,9 +191,9 @@ let op_want_prom = function
   | Op.Ocast32signed | Op.Ocast32unsigned -> true
   | _ -> false
 
-let op_promotion_sgn : inst_promotion_info -> (promotion_sgn * op_promotion) option = function
+let op_promotion_sgn : inst_promotion_info -> (promotion_sgn * op_promotion_ceq) option = function
   | IPromotableOp prom ->
-      begin match prom.op_prom_usg, prom.op_prom_sgn with
+      begin match prom.op_prom0.op_prom_usg, prom.op_prom0.op_prom_sgn with
       | Some _, Some _ -> Some (PSany, prom)
       | Some _, None   -> Some (PSsgn false, prom)
       | None,   Some _ -> Some (PSsgn true, prom)
@@ -198,9 +201,9 @@ let op_promotion_sgn : inst_promotion_info -> (promotion_sgn * op_promotion) opt
       end
   | _ -> None
 
-let cond_promotion_sgn : inst_promotion_info -> (promotion_sgn * cond_promotion) option = function
+let cond_promotion_sgn : inst_promotion_info -> (promotion_sgn * cond_promotion_ceq) option = function
   | IPromotableCond prom ->
-      begin match prom.cond_prom_usg, prom.cond_prom_sgn with
+      begin match prom.cond_prom0.cond_prom_usg, prom.cond_prom0.cond_prom_sgn with
       | Some _, Some _ -> Some (PSany, prom)
       | Some _, None   -> Some (PSsgn false, prom)
       | None,   Some _ -> Some (PSsgn true, prom)
@@ -217,6 +220,7 @@ let extract_promotion (g : PromotionGraph.t) (n : pnode)
       end
   | None -> None
 
+let partition_snd rbs = List.partition_map Either.(fun (r, b) -> if b then Left r else Right r) rbs
 
 let build_graph (btl : BTL.code) (entry : RTL.node) (params : reg list) : PromotionGraph.t =
 begin
@@ -246,17 +250,18 @@ let join_iblock_entry (ibnum : RTL.node) (rs : pnode PTree.t) : unit =
     ) ib.binfo.input_regs ()
 in
 let make_instr_node (src_regs : pnode PTree.t) (dst_regs : pnode PTree.t)
-                    (n : pnode) (p : promotion) (src : reg list) (dst : reg list)
+                    (n : pnode) (p : promotion) (src : (reg * bool) list) (dst : reg list)
   : pnode PTree.t =
   PromotionGraph.add_node g n p;
-  List.iter (fun r ->
+  List.iter (fun (r, ceq) ->
     let n0 = PTree.get r src_regs in
     match n0 with
     | None    -> failwith "get src, should be live"
-    | Some n0 -> PromotionGraph.add_edge g Esrc n0 n) src;
+    | Some n0 -> PromotionGraph.add_edge g (Esrc ceq) n0 n) src;
   List.fold_left (fun regs r -> PTree.set r n regs) dst_regs dst
 in
-let make_noprom_node regs instr = make_instr_node regs regs (Nnoprom instr) PRimpossible
+let make_noprom_node regs instr args =
+  make_instr_node regs regs (Nnoprom instr) PRimpossible (List.map (fun r -> (r, false)) args)
 in
 let rec build_iblock_graph (regs : pnode PTree.t) (ib : BTL.iblock) : pnode PTree.t option =
   match ib with
@@ -270,12 +275,13 @@ let rec build_iblock_graph (regs : pnode PTree.t) (ib : BTL.iblock) : pnode PTre
       let instr = iinfo.iinfo_ghost.inumb in
       begin match op_promotion_sgn iinfo.inst_promotion with
       | Some (sgn, prom) ->
-           let argsb = List.combine args prom.op_prom_args in
-           let resb  = [dst, prom.op_prom_res] in
-           let partition = List.partition_map Either.(fun (r, b) -> if b then Left r else Right r) in
-           let args_p, args_n = partition argsb in
-           let res_p,  res_n  = partition resb  in
-           let regs1 = make_instr_node regs regs (Ninstr instr) (PRable (sgn, op_want_prom op)) args_p res_p in
+           let argsb = List.combine (List.combine args prom.op_prom_args_eq) prom.op_prom0.op_prom_args in
+           let resb  = [dst, prom.op_prom0.op_prom_res] in
+           let args_p, args_n = partition_snd argsb in
+           let res_p,  res_n  = partition_snd resb  in
+           let   _   = make_instr_node regs regs (Ninstr instr) (PRable (sgn, op_want_prom op)) args_p [] in
+           let regs1 = make_instr_node regs regs (Nresult instr) (PRable (PSany, false)) [] res_p in
+           PromotionGraph.add_edge g (Esrc prom.op_prom_res_eq) (Ninstr instr) (Nresult instr);
            Some (make_instr_node regs regs1 (Nnoprom instr) PRimpossible args_n res_n)
       | None -> Some (make_noprom_node regs instr args [dst])
       end
@@ -290,8 +296,9 @@ let rec build_iblock_graph (regs : pnode PTree.t) (ib : BTL.iblock) : pnode PTre
   | Bcond (cond, args, ib0, ib1, iinfo) ->
       let _(*=regs*) =
         match cond_promotion_sgn iinfo.inst_promotion with
-        | Some (sgn, _) ->
-            make_instr_node regs regs (Ninstr iinfo.iinfo_ghost.inumb) (PRable (sgn, false)) args []
+        | Some (sgn, prom) ->
+            make_instr_node regs regs (Ninstr iinfo.iinfo_ghost.inumb) (PRable (sgn, false))
+              (List.combine args prom.cond_prom_args_eq) []
         | None ->
             make_noprom_node regs iinfo.iinfo_ghost.inumb args []
       in
@@ -340,7 +347,7 @@ begin
 let reg_shift = btl_max_reg btl params in
 let prom_reg (r : reg) : reg = P.of_int (P.to_int r + reg_shift) in
 let opcast (sgn : bool) = if sgn then Op.Ocast32signed else Op.Ocast32unsigned in
-let bopcast (sgn : bool) r = Bop (opcast sgn, [r], prom_reg r, def_iinfo ()) in
+let bopcast (sgn : bool) (ceq : bool) r = Bop (opcast (sgn || ceq), [r], prom_reg r, def_iinfo ()) in
 
 let init_iblock_regs (ibnum : RTL.node) (ib : BTL.iblock_info) : bool option PTree.t * invariants =
   let regs, inv = Regset.fold
@@ -361,25 +368,31 @@ let rec promote_iblock (regs : bool option PTree.t) (ib : BTL.iblock) : (bool op
   | BF _ -> (None, ib)
   | Bnop _ | Bload _ -> (Some regs, ib)
   | Bop (op, args, dst, iinfo) ->
-      begin match extract_promotion g (Ninstr iinfo.iinfo_ghost.inumb)
-                                      (op_promotion_sgn iinfo.inst_promotion) with
+      let inb = iinfo.iinfo_ghost.inumb in
+      begin match extract_promotion g (Ninstr inb) (op_promotion_sgn iinfo.inst_promotion) with
       | Some (sgn, prom) ->
-          let op' = match op_prom_sgb sgn prom with
+          let op' = match op_prom_sgb sgn prom.op_prom0 with
                     | Some op' -> op'
                     | None -> failwith "bad promotion" in
-          let argsb = List.combine args prom.op_prom_args in
-          let pres  = prom.op_prom_res in
-          let (args', casts) = List.fold_right (fun (r, b) (args', casts) ->
+          let argsb = List.combine (List.combine args prom.op_prom_args_eq) prom.op_prom0.op_prom_args in
+          let pres  = prom.op_prom0.op_prom_res in
+          let (args', casts) = List.fold_right (fun ((r, ceq), b) (args', casts) ->
                    if not b
                    then (r :: args', casts)
                    else if Option.get (PTree.get r regs) <> None
                    then (prom_reg r :: args', casts)
-                   else (prom_reg r :: args', r :: casts))
+                   else (prom_reg r :: args', (r, ceq) :: casts))
                  argsb ([], []) in
+          let ret_sgn = if pres
+                        then match PromotionGraph.get_state g (Nresult inb) with
+                             | PRable (PSany, _) -> sgn
+                             | PRable (PSsgn ret_sgn, _) -> ret_sgn 
+                             | _ -> failwith "result not promoted"
+                        else sgn in
           (Some (PTree.set dst (if pres then Some sgn else None) regs),
-           List.fold_right (fun r rhs -> Bseq (bopcast sgn r, rhs))
-                           casts (Bop (op', args', (if pres then prom_reg dst else dst),
-                                       set_inst_promotion (IPromotedOp (op, prom, sgn)) iinfo)))
+           List.fold_right (fun (r, ceq) rhs -> Bseq (bopcast sgn ceq r, rhs)) casts
+             (Bop (op', args', (if pres then prom_reg dst else dst),
+                   set_inst_promotion (IPromotedOp (op, prom, sgn, ret_sgn)) iinfo)))
       | None ->
           (Some (PTree.set dst None regs),
            Bop (op, args, dst, set_inst_promotion IPromNone iinfo))
@@ -403,17 +416,17 @@ let rec promote_iblock (regs : bool option PTree.t) (ib : BTL.iblock) : (bool op
       begin match extract_promotion g (Ninstr iinfo.iinfo_ghost.inumb)
                                       (cond_promotion_sgn iinfo.inst_promotion) with
       | Some (sgn, prom) ->
-          let cond' = match cond_prom_sgb sgn prom with
+          let cond' = match cond_prom_sgb sgn prom.cond_prom0 with
                     | Some op' -> op'
                     | None -> failwith "bad promotion" in
-          let (args', casts) = List.fold_right (fun r (args', casts) ->
+          let (args', casts) = List.fold_right (fun (r, ceq) (args', casts) ->
                   if Option.get (PTree.get r regs) <> None
                   then (prom_reg r :: args', casts)
-                  else (prom_reg r :: args', r :: casts))
-                args ([], []) in
-         List.fold_right (fun r rhs -> Bseq (bopcast sgn r, rhs))
-                         casts (Bcond (cond', args', ib0', ib1',
-                                       set_inst_promotion (IPromotedCond (cond, prom, sgn)) iinfo))
+                  else (prom_reg r :: args', (r, ceq) :: casts))
+                (List.combine args prom.cond_prom_args_eq) ([], []) in
+         List.fold_right (fun (r, ceq) rhs -> Bseq (bopcast sgn ceq r, rhs)) casts
+           (Bcond (cond', args', ib0', ib1',
+                   set_inst_promotion (IPromotedCond (cond, prom, sgn)) iinfo))
       | None ->
           Bcond (cond, args, ib0', ib1', set_inst_promotion IPromNone iinfo)
       end)

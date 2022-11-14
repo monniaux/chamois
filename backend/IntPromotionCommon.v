@@ -96,6 +96,26 @@ Proof.
   intros [|]; constructor.
 Qed.
 
+(* Equality between the two promotions *)
+
+Definition val_promotes_eq (v : val) : Prop :=
+  promote_val false v = promote_val true v.
+
+Definition list_val_promotes_eq : list bool -> list val -> Prop :=
+  list_forall2 (fun (e : bool) v => if e then val_promotes_eq v else True).
+
+Record op_promotion_ceq := mk_op_prom_ceq {
+  op_prom0 :> op_promotion;
+  op_prom_args_eq : list bool;
+  op_prom_res_eq  : bool;
+}.
+
+Record cond_promotion_ceq := mk_cond_prom_ceq {
+  cond_prom0 :> cond_promotion;
+  cond_prom_args_eq : list bool;
+}.
+
+
 (* Some lemmas and auxiliary definitions for IntPromotion.v *)
 
 Lemma int64_int_signed_range (i : int):
@@ -105,22 +125,6 @@ Proof.
   assert (Int64.min_signed <= Int.min_signed) by (cbn; lia).
   assert (Int64.max_signed >= Int.max_signed) by (cbn; lia).
   lia.
-Qed.
-
-Lemma promote_unsigned_eq i:
-  Int64.unsigned (promote false i) = Int.unsigned i.
-Proof.
-  unfold promote.
-  rewrite Int64.unsigned_repr by apply Int64.int_unsigned_range.
-  reflexivity.
-Qed.
-
-Lemma promote_signed_eq i:
-  Int64.signed (promote true i) = Int.signed i.
-Proof.
-  unfold promote.
-  rewrite Int64.signed_repr by apply int64_int_signed_range.
-  reflexivity.
 Qed.
 
 Lemma promote_pos_eq i:
@@ -212,28 +216,13 @@ Definition is_int_pos (itv : Itv32.t) : bool :=
   itv.(Itv32.mod_itv).(Itv.itv_hi) <=? Int.max_signed.
 
 Lemma is_int_pos_sound i itv:
-  vmatch (Vint i) (Iint itv) ->
+  Itv.zmatch i itv.(Itv32.mod_itv) ->
   is_int_pos itv = true ->
-  in_int_pos_range (Int.unsigned i).
+  in_int_pos_range i.
 Proof.
-  inversion 1; subst. case H2 as [LO HI].
-  intro Le; apply Zle_bool_imp_le in Le.
+  intros [LO HI]; unfold is_int_pos, in_int_pos_range.
   specialize (Itv32.mod_lo itv) as LO'.
-  apply Zle_bool_imp_le in LO'.
-  split; etransitivity; eassumption.
-Qed.
-
-Definition is_imm_pos (n : int) : bool :=
-  let n := Int.unsigned n in
-  n <=? Int.max_signed.
-
-Lemma is_imm_pos_sound n:
-  is_imm_pos n = true ->
-  in_int_pos_range (Int.unsigned n).
-Proof.
-  split.
-  - apply Int.unsigned_range.
-  - apply Z.leb_le. assumption.
+  lia.
 Qed.
 
 (* Obtaining a bound on the signed value from a bound on the unsigned value *)

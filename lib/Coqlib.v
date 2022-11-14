@@ -1288,6 +1288,12 @@ Proof.
   exploit IHlist_forall2; eauto. intros (x1 & U & V); exists x1; auto.
 Qed.
 
+Lemma list_forall2_cons_iff x xs y ys:
+  list_forall2 (x :: xs) (y :: ys) <-> P x y /\ list_forall2 xs ys.
+Proof.
+  split; [inversion 1 | constructor]; tauto.
+Qed.
+
 End FORALL2.
 
 Lemma list_forall2_imply:
@@ -1301,6 +1307,22 @@ Proof.
   constructor.
   constructor. auto with coqlib. apply IHlist_forall2; auto.
   intros. auto with coqlib.
+Qed.
+
+Lemma list_forall2_map1 [A0 A1 B] (f : A0 -> A1) (P : A1 -> B -> Prop) (u : list A0) (v : list B):
+  list_forall2 P (map f u) v <-> list_forall2 (fun x => P (f x)) u v.
+Proof.
+  revert v; induction u as [|x xs IH]; intros [|]; try solve [split; inversion 1]; simpl.
+  - split; constructor.
+  - rewrite !list_forall2_cons_iff, IH; reflexivity.
+Qed.
+
+Lemma list_forall2_swap [A B] (P : A -> B -> Prop) u v:
+  list_forall2 P u v <-> list_forall2 (fun y x => P x y) v u.
+Proof.
+  revert v; induction u as [|x xs IH]; intros [|]; try solve [split; inversion 1]; simpl.
+  - split; constructor.
+  - rewrite !list_forall2_cons_iff, IH; reflexivity.
 Qed.
 
 (** Dropping the first N elements of a list. *)
