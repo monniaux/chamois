@@ -341,13 +341,14 @@ pages: # TODO: change to "deploy" when "build" succeeds (or integrate with "buil
     - sudo dpkg -i download/*.deb
     - rm -rf download
     - eval `opam config env`
-    - opam update
-    - opam install -y menhir
+    - opam update && opam pin add coq-flocq 4.1.0 --no-action
+    - opam install -y menhir gappa coq-gappa coq-flocq
     - opam repo add coq-released https://coq.inria.fr/opam/released
     - opam install coq-coq2html
   script:
     - mkdir public
-    - source /opt/kalray/accesscore/kalray.sh && ./config_kvx.sh
+    - rm -rf flocq
+    - source /opt/kalray/accesscore/kalray.sh && ./config_kvx.sh --use-external-Flocq
     - source /opt/kalray/accesscore/kalray.sh && make -j "$NJOBS"
     - make -j "$NJOBS" clightgen
     - source /opt/kalray/accesscore/kalray.sh && make documentation
