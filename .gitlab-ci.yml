@@ -12,6 +12,8 @@ check-admitted:
     - ./config_x86_64.sh
     - make check-admitted-full
   rules:
+    - if: '$CI_COMMIT_BRANCH == "chamois"'
+      when: always
     - if: '$CI_COMMIT_BRANCH == "kvx-work"'
       when: always
     - if: '$CI_COMMIT_BRANCH == "kvx-work-ssa"'
@@ -38,6 +40,8 @@ build_x86_64:
     - ulimit -s65536 && make -C test/random/csmith
     - make -C test/random/ccg
   rules:
+    - if: '$CI_COMMIT_BRANCH == "chamois"'
+      when: always
     - if: '$CI_COMMIT_BRANCH == "kvx-work"'
       when: always
     - if: '$CI_COMMIT_BRANCH == "kvx-work-ssa"'
@@ -66,6 +70,8 @@ build_ia32:
     - ulimit -s65536 && make -C test/random/csmith TARGET_CC='gcc -m32'
     - make -C test/random/ccg
   rules:
+    - if: '$CI_COMMIT_BRANCH == "chamois"'
+      when: always
     - if: '$CI_COMMIT_BRANCH == "kvx-work"'
       when: always
     - if: '$CI_COMMIT_BRANCH == "kvx-work-ssa"'
@@ -94,6 +100,8 @@ build_aarch64:
     - ulimit -s65536 && make -C test/random/csmith TARGET_CC='aarch64-linux-gnu-gcc' EXECUTE='timeout 10s qemu-aarch64 -L /usr/aarch64-linux-gnu' CCOMPOPTS='-static' TARGET_CFLAGS='-static'
     - make -C test/random/ccg
   rules:
+    - if: '$CI_COMMIT_BRANCH == "chamois"'
+      when: always
     - if: '$CI_COMMIT_BRANCH == "kvx-work"'
       when: always
     - if: '$CI_COMMIT_BRANCH == "kvx-work-ssa"'
@@ -123,6 +131,8 @@ build_arm:
     - ulimit -s65536 && make -C test/random/csmith TARGET_CC='arm-linux-gnueabi-gcc' EXECUTE='timeout 10s qemu-arm -L /usr/arm-linux-gnueabi' CCOMPOPTS='-static' TARGET_CFLAGS='-static' BITS=32
     - make -C test/random/ccg
   rules:
+    - if: '$CI_COMMIT_BRANCH == "chamois"'
+      when: always
     - if: '$CI_COMMIT_BRANCH == "kvx-work"'
       when: always
     - if: '$CI_COMMIT_BRANCH == "kvx-work-ssa"'
@@ -153,6 +163,8 @@ build_armhf:
     - ulimit -s65536 && make -C test/random/csmith TARGET_CC='arm-linux-gnueabihf-gcc' EXECUTE='timeout 10s qemu-arm -L /usr/arm-linux-gnueabihf' CCOMPOPTS='-static' TARGET_CFLAGS='-static' BITS=32
     - make -C test/random/ccg
   rules:
+    - if: '$CI_COMMIT_BRANCH == "chamois"'
+      when: always
     - if: '$CI_COMMIT_BRANCH == "kvx-work"'
       when: always
     - if: '$CI_COMMIT_BRANCH == "kvx-work-ssa"'
@@ -185,6 +197,8 @@ build_ppc:
     - ulimit -s65536 && make -C test/random/csmith TARGET_CC='powerpc-linux-gnu-gcc' EXECUTE='timeout 10s qemu-ppc -L /usr/powerpc-linux-gnu -cpu 7400'
     - make -C test/random/ccg
   rules:
+    - if: '$CI_COMMIT_BRANCH == "chamois"'
+      when: always
     - if: '$CI_COMMIT_BRANCH == "kvx-work"'
       when: always
     - if: '$CI_COMMIT_BRANCH == "kvx-work-ssa"'
@@ -212,6 +226,8 @@ build_ppc64:
     # - ulimit -s65536 && make -C test/random/yarpgen TARGET_CC='powerpc64-linux-gnu-gcc' EXECUTE='qemu-ppc64 -L /usr/powerpc64-linux-gnu -cpu 7400' BITS=32
     - make -C test/random/ccg
   rules:
+    - if: '$CI_COMMIT_BRANCH == "chamois"'
+      when: always
     - if: '$CI_COMMIT_BRANCH == "kvx-work"'
       when: always
     - if: '$CI_COMMIT_BRANCH == "kvx-work-ssa"'
@@ -240,6 +256,8 @@ build_rv64:
     - ulimit -s65536 && make -C test/random/csmith TARGET_CC='riscv64-linux-gnu-gcc' EXECUTE='timeout 10s qemu-riscv64 -L /usr/riscv64-linux-gnu' CCOMPOPTS='-static' TARGET_CFLAGS='-static'
     - make -C test/random/ccg
   rules:
+    - if: '$CI_COMMIT_BRANCH == "chamois"'
+      when: always
     - if: '$CI_COMMIT_BRANCH == "kvx-work"'
       when: always
     - if: '$CI_COMMIT_BRANCH == "kvx-work-ssa"'
@@ -264,6 +282,8 @@ build_rv32:
     - make -j "$NJOBS"
     - make -j "$NJOBS" clightgen
   rules:
+    - if: '$CI_COMMIT_BRANCH == "chamois"'
+      when: always
     - if: '$CI_COMMIT_BRANCH == "kvx-work"'
       when: always
     - if: '$CI_COMMIT_BRANCH == "kvx-work-ssa"'
@@ -298,6 +318,8 @@ build_kvx:
     - source /opt/kalray/accesscore/kalray.sh && ulimit -s65536 && make -C test/random/yarpgen TARGET_CC='kvx-cos-gcc' EXECUTE='kvx-cluster -- ' CCOMPOPTS='-static' TARGET_CFLAGS='-static'
     - make -C test/random/ccg
   rules:
+    - if: '$CI_COMMIT_BRANCH == "chamois"'
+      when: always
     - if: '$CI_COMMIT_BRANCH == "kvx-work"'
       when: always
     - if: '$CI_COMMIT_BRANCH == "kvx-work-ssa"'
@@ -330,7 +352,7 @@ pages: # TODO: change to "deploy" when "build" succeeds (or integrate with "buil
     - make -j "$NJOBS" clightgen
     - source /opt/kalray/accesscore/kalray.sh && make documentation
     - cp -rf doc/* public/
-    - mv doc/index-verimag.html public/index.html
+    - mv doc/index-chamois-kvx.html public/index.html
   artifacts:
     paths:
     - public
@@ -361,6 +383,8 @@ build_kvx_coq15:
     - source /opt/kalray/accesscore/kalray.sh && ulimit -s65536 && make -C test/random/csmith TARGET_CC='kvx-cos-gcc' CCOMPOPTS="-Wl,--defsym=USER_STACK_SIZE=0x80000" EXECUTE="timeout 15s kvx-cluster -- "
     - source /opt/kalray/accesscore/kalray.sh && ulimit -s65536 && make -C test/random/yarpgen TARGET_CC='kvx-cos-gcc' EXECUTE='kvx-cluster -- ' CCOMPOPTS='-static' TARGET_CFLAGS='-static'
   rules:
+    - if: '$CI_COMMIT_BRANCH == "chamois"'
+      when: always
     - if: '$CI_COMMIT_BRANCH == "kvx-work"'
       when: always
     - if: '$CI_COMMIT_BRANCH == "kvx-work-ssa"'
