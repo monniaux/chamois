@@ -54,33 +54,42 @@ let print_edgek pp = function
 let print_edge_dir pp (ek, dir) =
   fprintf pp "%a%c" print_edgek ek (if dir then '>' else '<')
 
+type propagate_phase =
+  | PHconvertible
+  | PHpromotions
+  | PHwant
+
 let promotion_rank p =
   match p with
   | PRable _ -> 0 | PRconvertible -> 1 | PRimpossible -> 2
 
-let promotion_join0 (ek : edgek) (p0 : promotion) (p1 : promotion) : promotion option =
+let promotion_join0 (ph : propagate_phase) (ek : edgek) (p0 : promotion) (p1 : promotion) : promotion option =
   match p0, p1 with
   | PRable (sgn0, want0), PRable (sgn1, want1) ->
-      let want = want0 || want1 in
+      let want = match ph with
+                 | PHwant -> want0 || want1
+                 | _ -> want1                           in
       let res = if ek = Esrc true then PRable (sgn1, want)
                 else match sgn0, sgn1 with
                 | PSany, sgn | sgn, PSany -> PRable (sgn, want)
                 | PSsgn sgn0, PSsgn sgn1 when sgn0 = sgn1 -> PRable (PSsgn sgn0, want)
-                | PSsgn _, PSsgn _ -> PRimpossible
-      in if res = p1 then None else Some res
+                | PSsgn _, PSsgn _ -> PRimpossible      in
+      if res = p1 then None else Some res
   | _, _ -> None
 
 let promotion_join (p0 : promotion) (p1 : promotion) : promotion =
   let rk0 = promotion_rank p0 in
   let rk1 = promotion_rank p1 in
-  if rk0 = rk1 then match promotion_join0 Ejoin p0 p1 with
+  if rk0 = rk1 then match promotion_join0 PHpromotions Ejoin p0 p1 with
                     | Some p -> p | None -> p1
   else if rk0 > rk1 then p0 else p1
 
 (* Transfer the promotion status from a node of status [p0] to a node of status [p1] across an edge of kind [ek].
    For termination, the result must be > p1. *)
-let promotion_join_edge (ek : edgek) (dir : bool) (p0 : promotion) (p1 : promotion) : promotion option =
-  match ek, dir, p0, p1 with
+let promotion_join_edge (ph : propagate_phase) (ek : edgek) (dir : bool)
+                        (p0 : promotion) (p1 : promotion) : promotion option =
+  if ph = PHconvertible && p0 <> PRconvertible then None
+  else match ek, dir, p0, p1 with
   | _,     false, _, PRconvertible -> None
   | Esrc _, true, PRconvertible, _ -> None
         (* If an instruction has a convertible register as source, we keep its promotion status
@@ -88,7 +97,7 @@ let promotion_join_edge (ek : edgek) (dir : bool) (p0 : promotion) (p1 : promoti
   | _, _, _, _ ->
      let rk0 = promotion_rank p0 in
      let rk1 = promotion_rank p1 in
-     if rk0 = rk1 then promotion_join0 ek p0 p1
+     if rk0 = rk1 then promotion_join0 ph ek p0 p1
      else if rk0 > rk1 then Some p0 else None
 
 (* On riscV, the signed promotion is a no-op.
@@ -104,7 +113,7 @@ module PromotionGraph : sig
   val add_node  : t -> pnode -> promotion -> unit
   val add_edge  : t -> edgek -> pnode -> pnode -> unit
   val add_state : t -> pnode -> promotion -> unit
-  val propagate : t -> unit
+  val propagate : propagate_phase -> t -> unit
   val get_state : t -> pnode -> promotion
   val print     : out_channel -> t -> unit
 end = struct
@@ -135,7 +144,7 @@ end = struct
     let nd = Hashtbl.find g n in
     nd.nd_state <- promotion_join nd.nd_state p
 
-  let propagate (g : t) =
+  let propagate (ph : propagate_phase) (g : t) =
     let rec aux (wl : gnode list) =
       match wl with
       | [] -> ()
@@ -145,7 +154,7 @@ end = struct
            nd.nd_done <- true;
            aux (List.fold_left (fun wl (ek, dir, n') ->
              let nd' = Hashtbl.find g n' in
-             match promotion_join_edge ek dir nd.nd_state nd'.nd_state with
+             match promotion_join_edge ph ek dir nd.nd_state nd'.nd_state with
              | None    -> wl
              | Some p' -> nd'.nd_done  <- false;
                           nd'.nd_state <- p';
@@ -445,6 +454,8 @@ let int_promotion_oracle (btl : BTL.code) (entry : RTL.node) (params : reg list)
   let btl = if need_dce then BTL_Liveness.btl_simple_dead_code_elimination btl else btl in
   BTL_Renumber.recompute_inumbs btl entry;
   let g = build_graph btl entry params in
-  PromotionGraph.propagate g;
+  PromotionGraph.propagate PHconvertible g;
+  PromotionGraph.propagate PHpromotions  g;
+  PromotionGraph.propagate PHwant        g;
   let (btl', gm) = promote_btl g btl params in
   (btl', gm)
