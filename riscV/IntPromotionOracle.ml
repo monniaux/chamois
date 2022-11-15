@@ -9,6 +9,12 @@ open IntPromotionCommon
 open Printf
 open Camlcoq
 
+(* On riscV, the signed promotion is a no-op.
+   When possible, we use the signed promotion instead of the unsigned one. *)
+let prefer_signed_promotion = true
+(* We can even insert freely signed promotions. *)
+let free_signed_promotion = true
+
 type pnode =
   | Nparam  of reg
   | Nblock  of RTL.node * reg
@@ -77,13 +83,6 @@ let promotion_join0 (ph : propagate_phase) (ek : edgek) (p0 : promotion) (p1 : p
       if res = p1 then None else Some res
   | _, _ -> None
 
-let promotion_join (p0 : promotion) (p1 : promotion) : promotion =
-  let rk0 = promotion_rank p0 in
-  let rk1 = promotion_rank p1 in
-  if rk0 = rk1 then match promotion_join0 PHpromotions Ejoin p0 p1 with
-                    | Some p -> p | None -> p1
-  else if rk0 > rk1 then p0 else p1
-
 (* Transfer the promotion status from a node of status [p0] to a node of status [p1] across an edge of kind [ek].
    For termination, the result must be > p1. *)
 let promotion_join_edge (ph : propagate_phase) (ek : edgek) (dir : bool)
@@ -94,16 +93,18 @@ let promotion_join_edge (ph : propagate_phase) (ek : edgek) (dir : bool)
   | Esrc _, true, PRconvertible, _ -> None
         (* If an instruction has a convertible register as source, we keep its promotion status
            since we allow ourselves to insert a cast to promote it. *)
+  | Esrc ceq, true, PRimpossible, PRable (sgn, _)
+     when free_signed_promotion && (match sgn with PSany -> true | PSsgn sgn -> sgn || ceq) -> None
+        (* If we allow ourselves to insert freely signed conversion, we can promote an instruction that has a
+           non-promoted register as source. *)
   | _, _, _, _ ->
      let rk0 = promotion_rank p0 in
      let rk1 = promotion_rank p1 in
      if rk0 = rk1 then promotion_join0 ph ek p0 p1
      else if rk0 > rk1 then Some p0 else None
 
-(* On riscV, the signed promotion is a no-op.
-   When possible, we use the signed promotion instead of the unsigned one. *)
 let is_promoted : promotion -> bool option = function
-  | PRable (PSany,   true) -> Some true
+  | PRable (PSany,   true) -> Some true (* signed promotion if unconstrained *)
   | PRable (PSsgn b, true) -> Some b
   | _ -> None
 
@@ -112,7 +113,7 @@ module PromotionGraph : sig
   val make      : unit -> t
   val add_node  : t -> pnode -> promotion -> unit
   val add_edge  : t -> edgek -> pnode -> pnode -> unit
-  val add_state : t -> pnode -> promotion -> unit
+  val set_state : t -> pnode -> promotion -> unit
   val propagate : propagate_phase -> t -> unit
   val get_state : t -> pnode -> promotion
   val print     : out_channel -> t -> unit
@@ -140,9 +141,9 @@ end = struct
     add_edge1 g ek true  n0 n1;
     add_edge1 g ek false n1 n0
 
-  let add_state (g : t) (n : pnode) (p : promotion) =
+  let set_state (g : t) (n : pnode) (p : promotion) =
     let nd = Hashtbl.find g n in
-    nd.nd_state <- promotion_join nd.nd_state p
+    nd.nd_state <- p
 
   let propagate (ph : propagate_phase) (g : t) =
     let rec aux (wl : gnode list) =
@@ -252,10 +253,8 @@ let join_iblock_entry (ibnum : RTL.node) (rs : pnode PTree.t) : unit =
     (fun r () ->
        let n1 = Nblock (ibnum, r) in
        match PTree.get r rs with
-       | Some n0 -> PromotionGraph.add_edge  g Ejoin n0 n1
-       | None    -> PromotionGraph.add_state g n1 PRimpossible
-                    (* The program (syntactically) uses a register that is not defined in this path,
-                       we could maybe prove that it still can be promoted ? *)
+       | Some n0 -> PromotionGraph.add_edge g Ejoin n0 n1
+       | None    -> PromotionGraph.set_state g n1 PRimpossible
     ) ib.binfo.input_regs ()
 in
 let make_instr_node (src_regs : pnode PTree.t) (dst_regs : pnode PTree.t)
@@ -356,14 +355,15 @@ begin
 let reg_shift = btl_max_reg btl params in
 let prom_reg (r : reg) : reg = P.of_int (P.to_int r + reg_shift) in
 let opcast (sgn : bool) = if sgn then Op.Ocast32signed else Op.Ocast32unsigned in
-let bopcast (sgn : bool) (ceq : bool) r = Bop (opcast (sgn || ceq), [r], prom_reg r, def_iinfo ()) in
+let bopcast (sgn : bool) (ceq : bool) r =
+  Bop (opcast (sgn || (prefer_signed_promotion && ceq)), [r], prom_reg r, def_iinfo ()) in
 
-let init_iblock_regs (ibnum : RTL.node) (ib : BTL.iblock_info) : bool option PTree.t * invariants =
+let init_iblock_regs (ibnum : RTL.node) (ib : BTL.iblock_info) : bool PTree.t * invariants =
   let regs, inv = Regset.fold
     (fun r (regs, inv) ->
        let n    = Nblock (ibnum, r) in
        let prom = is_promoted (PromotionGraph.get_state g n) in
-       (PTree.set r prom regs,
+       (PTree.set r (prom <> None) regs,
         match prom with
         | Some sgn -> { aseq    = (prom_reg r, Iop (Rop (opcast sgn), [BTL_Invariants.input r])) :: inv.aseq;
                         outputs = Regset.add (prom_reg r) inv.outputs }
@@ -372,10 +372,10 @@ let init_iblock_regs (ibnum : RTL.node) (ib : BTL.iblock_info) : bool option PTr
     ib.binfo.input_regs (PTree.empty, {aseq = []; outputs = Regset.empty})
   in (regs, {history = csi_empty; glue = inv})
 in
-let rec promote_iblock (regs : bool option PTree.t) (ib : BTL.iblock) : (bool option PTree.t option * BTL.iblock) =
+let rec promote_iblock (regs : bool PTree.t) (ib : BTL.iblock) : (bool PTree.t option * BTL.iblock) =
   match ib with
   | BF _ -> (None, ib)
-  | Bnop _ | Bload _ -> (Some regs, ib)
+  | Bnop _ -> (Some regs, ib)
   | Bop (op, args, dst, iinfo) ->
       let inb = iinfo.iinfo_ghost.inumb in
       begin match extract_promotion g (Ninstr inb) (op_promotion_sgn iinfo.inst_promotion) with
@@ -388,7 +388,7 @@ let rec promote_iblock (regs : bool option PTree.t) (ib : BTL.iblock) : (bool op
           let (args', casts) = List.fold_right (fun ((r, ceq), b) (args', casts) ->
                    if not b
                    then (r :: args', casts)
-                   else if Option.get (PTree.get r regs) <> None
+                   else if Option.get (PTree.get r regs)
                    then (prom_reg r :: args', casts)
                    else (prom_reg r :: args', (r, ceq) :: casts))
                  argsb ([], []) in
@@ -398,16 +398,16 @@ let rec promote_iblock (regs : bool option PTree.t) (ib : BTL.iblock) : (bool op
                              | PRable (PSsgn ret_sgn, _) -> ret_sgn 
                              | _ -> failwith "result not promoted"
                         else sgn in
-          (Some (PTree.set dst (if pres then Some sgn else None) regs),
+          (Some (PTree.set dst pres regs),
            List.fold_right (fun (r, ceq) rhs -> Bseq (bopcast sgn ceq r, rhs)) casts
              (Bop (op', args', (if pres then prom_reg dst else dst),
                    set_inst_promotion (IPromotedOp (op, prom, sgn, ret_sgn)) iinfo)))
       | None ->
-          (Some (PTree.set dst None regs),
+          (Some (PTree.set dst false regs),
            Bop (op, args, dst, set_inst_promotion IPromNone iinfo))
       end
-  | Bstore (_, _, _, dst, _) ->
-      (Some (PTree.set dst None regs), ib)
+  | Bload (_, _, _, _, dst, _) | Bstore (_, _, _, dst, _) ->
+      (Some (PTree.set dst false regs), ib)
   | Bseq (ib0, ib1) ->
       begin match promote_iblock regs ib0 with
       | (Some regs1, ib0') -> let (regs2, ib1') = promote_iblock regs1 ib1 in
@@ -429,7 +429,7 @@ let rec promote_iblock (regs : bool option PTree.t) (ib : BTL.iblock) : (bool op
                     | Some op' -> op'
                     | None -> failwith "bad promotion" in
           let (args', casts) = List.fold_right (fun (r, ceq) (args', casts) ->
-                  if Option.get (PTree.get r regs) <> None
+                  if Option.get (PTree.get r regs)
                   then (prom_reg r :: args', casts)
                   else (prom_reg r :: args', (r, ceq) :: casts))
                 (List.combine args prom.cond_prom_args_eq) ([], []) in
