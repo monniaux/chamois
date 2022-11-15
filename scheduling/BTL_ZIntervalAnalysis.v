@@ -57,6 +57,8 @@ Module BTL_ZIntervalAADomain_Annotate <: BTL_AnalysisLib.BTL_AADomain_Annotate.
     Variables (pi : prog_info) (ge : genv) (gh : ghost_env) (sp : block) (rs : RTL.regset) (m : mem)
               (aa : astate).
 
+  Local Opaque eval_static_operation.
+
   Lemma is_int_pos_ival_correct (v : val) (a : ival)
     (MATCH : vmatch v a):
     is_int_pos_ival a = true -> val_promotes_eq v.
