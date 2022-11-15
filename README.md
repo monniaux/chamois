@@ -16,9 +16,9 @@ features, installation instructions, using the compiler, etc), please
 refer to the [Web site](https://compcert.org/) and especially
 the [user's manual](https://compcert.org/man/).
 
-## Verimag-Kalray version
+## Chamois version
 
-This is a special version with additions from Verimag and Kalray :
+This is a special version with additions from Verimag and previously from Kalray :
 
 * A backend for the Coolidge VLIW KVX processor.
 * Postpass scheduling passes for KVX, ARMv8 (aarch64) and RISC-V along with a
@@ -28,6 +28,7 @@ This is a special version with additions from Verimag and Kalray :
 * A generic prepass scheduling optimizer with a multi-purpose preprocessing
   front-end: rewritings, register renaming, if-lifting and some generic code
   transformations such as loop-rotation, loop-unrolling, or tail-duplication.
+* A pass of Lazy Code Transformations (Lazy Code Motion and Lazy Strength Reduction).
 * A profiling system: see [`OPTIM_PROFILING.md`](OPTIM_PROFILING.md) for details.
 * Static branch prediction.
   _The branch prediction is basic, it annotates each `Icond` node by an `option bool`. A `Some true` annotation indicates we predict the branch will be taken. `Some false` indicates the fallthrough case is predicted. `None` indicates we could not predict anything, and are not sure about which control will be preferred._
@@ -40,8 +41,12 @@ The people responsible for this version are
 
 * Sylvain Boulmé (Grenoble-INP, Verimag)
 * David Monniaux (CNRS, Verimag)
-* Cyril Six (Kalray)
 * Léo Gourdin (UGA, Verimag)
+* Benjamin Bonneau (ENS-Lyon, Verimag)
+
+and formerly
+
+* Cyril Six (Phd 2018-2021, Kalray)
 
 with contributions of:
 
