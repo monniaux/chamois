@@ -19,6 +19,21 @@ open Memdata
 
 (** Detection, construction and insertion of candidates *)
 
+let lhs_blk_add cand ipc offset =
+  cand.lhs <-
+    (match IM.find_opt ipc cand.lhs with
+    | Some loff -> IM.add ipc (offset $+ loff) cand.lhs
+    | None -> IM.add ipc ~$offset cand.lhs)
+
+let lhs_blk_rem cand ipc offset =
+  cand.lhs <-
+    (match IM.find_opt ipc cand.lhs with
+    | Some loff ->
+        let loff' = offset $- loff in
+        if OrdIS.is_empty loff' then IM.remove ipc cand.lhs
+        else IM.add ipc loff' cand.lhs
+    | None -> cand.lhs)
+
 (** If the [ckey] already exist, we check if the candidate was already
     seen in block [pc], ifso, we add it to the offset set,
     ifnot, we create a singleton. *)
@@ -26,11 +41,7 @@ let insert_cand ckey offset pc memdep args =
   let ipc = p2i pc in
   match Hashtbl.find_opt candidates ckey with
   | None -> Hashtbl.add candidates ckey (mk_cand ipc offset memdep args)
-  | Some old_cand ->
-      old_cand.lhs <-
-        (match IM.find_opt ipc old_cand.lhs with
-        | Some loff -> IM.add ipc (offset $+ loff) old_cand.lhs
-        | None -> IM.add ipc ~$offset old_cand.lhs)
+  | Some old_cand -> lhs_blk_add old_cand ipc offset
 
 (** Compare both [cand] and [old_cand] according to their position,
     update the [lhs] field of the earlier,
@@ -126,11 +137,13 @@ let detect_candidates pc ibf =
         | None -> ())
     | Bop (op, args, dst, _) ->
         let is_trap = is_trapping_op op in
-        if candidate_op_filter op && ((is_trap && !ok_trap) || not is_trap) then
+        if candidate_op_filter op && ((is_trap && flags.ok_trap) || not is_trap)
+        then
           let trap = if is_trap then TRAP else NOTRAP in
           make_op_ckey !offset pc trap op args dst
     | Bload (trap, chk, addr, args, dst, iinfo) ->
-        if !ok_trap then make_load_ckey !offset pc trap chk addr args iinfo.addr_aval
+        if flags.ok_trap then
+          make_load_ckey !offset pc trap chk addr args iinfo.addr_aval
     | Bseq (ib1, ib2) | Bcond (_, _, ib1, ib2, _) ->
         detect_candidates_rec offset pc ib1;
         detect_candidates_rec offset pc ib2
@@ -146,8 +159,8 @@ let match_op_ckey op args = function
 
 let match_load_ckey trap chk addr args aaddr = function
   | CCM (CMload (trap', chk', addr', args', aaddr')) ->
-      trap = trap' && chk = chk' && addr = addr' && args = args' &&
-      aaddr = aaddr'
+      trap = trap' && chk = chk' && addr = addr' && args = args'
+      && aaddr = aaddr'
   | _ -> false
 
 let extract_ckey_args = function
@@ -233,15 +246,19 @@ let bb_analysis ckey cand tf ib =
         if match_op_ckey op args ckey then apply_tf ()
     | Bload (trap, chk, addr, args, dst, iinfo) ->
         if is_smashing dst false then update_smashing E_smash;
-        if match_load_ckey trap chk addr args iinfo.addr_aval ckey then apply_tf ()
+        if match_load_ckey trap chk addr args iinfo.addr_aval ckey then
+          apply_tf ()
     | Bstore (s_chk, _, _, _, iinfo) ->
         if cand.memdep && is_ld_ckey ckey then
           let c_chk, oc_aaddr = extract_ckey_chk_aaddr ckey
           and os_aaddr = iinfo.addr_aval in
-          let disjoint = match oc_aaddr, os_aaddr with
-          | Some c_aaddr, Some s_aaddr -> vdisjoint c_aaddr (size_chunk c_chk) s_aaddr (size_chunk s_chk)
-            (*if vd then Printf.eprintf "LG_VD\n"; vd*)
-          | _, _ -> false in
+          let disjoint =
+            match (oc_aaddr, os_aaddr) with
+            | Some c_aaddr, Some s_aaddr ->
+                vdisjoint c_aaddr (size_chunk c_chk) s_aaddr (size_chunk s_chk)
+                (*if vd then Printf.eprintf "LG_VD\n"; vd*)
+            | _, _ -> false
+          in
           if not disjoint then update_smashing E_smash
     | BF (Bcall (_, _, _, dst, _), _) ->
         if is_smashing dst true then update_smashing E_smash
@@ -992,7 +1009,9 @@ let forward_replace pc offset_target ckey vaux ib =
           stop := true;
           Bseq (build_move (), ib))
     | Bload (trap, chk, addr, args, dst, iinfo) ->
-        let matched = match_load_ckey trap chk addr args iinfo.addr_aval ckey && dst <> vaux in
+        let matched =
+          match_load_ckey trap chk addr args iinfo.addr_aval ckey && dst <> vaux
+        in
         if !stop then ib
         else if Option.is_none !orig_dst then
           if matched && replace_mode = 0 then (
@@ -1001,7 +1020,8 @@ let forward_replace pc offset_target ckey vaux ib =
           else ib
         else if dst <> vaux && dst <> get_some !orig_dst && not matched then (
           let nargs = tsubst_arg_list args in
-          if nargs <> args then mark_updated_load trap chk addr args nargs iinfo.addr_aval;
+          if nargs <> args then
+            mark_updated_load trap chk addr args nargs iinfo.addr_aval;
           Bload (trap, chk, addr, nargs, tsubst_arg dst, iinfo))
         else (
           stop := true;
@@ -1049,7 +1069,7 @@ let build_inst_from_ckey vaux ckey =
       Bop (op, args, vaux, def_iinfo ())
   | CCM (CMload (trap, chk, addr, args, aaddr)) ->
       let iinfo = def_iinfo () in
-      Bload (trap, chk, addr, args, vaux, {iinfo with addr_aval = aaddr})
+      Bload (trap, chk, addr, args, vaux, { iinfo with addr_aval = aaddr })
 
 let strength_reduce_update blk_tools replace_pts pc ckey cand ib =
   let vaux = get_some cand.vaux in
@@ -1162,6 +1182,7 @@ let code_motion btl id2blk ckey cand insert_pred replace_pred is_entry =
           ref (compute_insertion_point ckey cand !ib is_entry)
         in
         if insert then (
+          lhs_blk_add cand (p2i blk_target) !insertion_point;
           stat_code_motion is_entry ckey true;
           llog 2
             "code_motion_gen: insert with i is %d, blk_target is %d, \
@@ -1171,6 +1192,7 @@ let code_motion btl id2blk ckey cand insert_pred replace_pred is_entry =
           ib := insert_node inst !insertion_point !ib;
           insertion_point := !insertion_point + 2);
         if replace then (
+          if not insert then lhs_blk_rem cand (p2i blk_target) !insertion_point;
           stat_code_motion is_entry ckey false;
           llog 2
             "code_motion_gen: replace with i is %d, blk_target is %d, \
@@ -1366,9 +1388,11 @@ let initialize () =
   tcounter := 0;
   ok_trap := !Clflags.option_flct_trap;
   let open Machine in
-  ok_sr := !Clflags.option_flct_sr && !config.name = "rv64";
-  tlimit := !Clflags.option_flct_tlimit;
-  nlimit := !Clflags.option_flct_nlimit;
+  flags.ok_trap <- !Clflags.option_flct_trap;
+  flags.ok_sr <- !Clflags.option_flct_sr && !config.name = "rv64";
+  flags.tlimit <- !Clflags.option_flct_tlimit;
+  flags.nlimit <- !Clflags.option_flct_nlimit;
+  stats.tstart <- (if flags.tlimit > 0 then Unix.gettimeofday () else 0.);
   reset_stats ()
 
 let prepare_data btl entry =
@@ -1618,9 +1642,10 @@ let lazy_code_oracle btl entry =
     llog 2 "trans code (lazy_optim + simple dce)\n";
     print_btl_code stderr btl_dce;
     print_gluemap gm_full);
-
   (*debug_flag := false;*)
-  stat_lct_exec_time := Unix.gettimeofday () -. !tstart;
+
+  if flags.tlimit > 0 then
+    stats.lct_exec_time <- Unix.gettimeofday () -. stats.tstart;
   if save_stats then write_stats ();
   if log_lvl >= 1 then
     eprintf "Stats: %a%a" fprint_stats_header () fprint_stats ();
