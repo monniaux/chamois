@@ -149,7 +149,8 @@ let match_load_ckey trap chk addr args = function
   | _ -> false
 
 let extract_ckey_args = function
-  | CCM (CMop (_, _, args)) | CCM (CMload (_, _, _, args, _)) | CSR (_, _, args) ->
+  | CCM (CMop (_, _, args)) | CCM (CMload (_, _, _, args, _)) | CSR (_, _, args)
+    ->
       args
 
 (** Local analysis part *)
@@ -602,8 +603,8 @@ let compute_latestness btl blk_tools cand =
 (** Insertion points predicates and related functions *)
 
 (* Compute critical insertion points:
- - P_ncritinsert = P_ninsert /\ P_ncritical
- - P_xcritinsert = P_xinsert /\ P_xcritical *)
+   - P_ncritinsert = P_ninsert /\ P_ncritical
+   - P_xcritinsert = P_xinsert /\ P_xcritical *)
 let compute_critical_insertion cand =
   let ncritinsert_bv =
     Bitv.bw_and
@@ -767,8 +768,7 @@ let compute_lcm_targets_trap btl entry blk_tools cand =
       let bitvi = pget pc blk_tools.blk2id in
       let ncomp = Bitv.get ncomp_bv bitvi
       and nusafe = Bitv.get nusafe_bv bitvi in
-      if ncomp && nusafe then
-        pot_replace := p2i pc $+ !pot_replace;
+      if ncomp && nusafe then pot_replace := p2i pc $+ !pot_replace;
       List.iter (fun s -> visit_code_fwd s) ibf.binfo.successors)
   in
   visit_code_fwd entry;
@@ -778,13 +778,12 @@ let compute_lcm_targets_trap btl entry blk_tools cand =
     (fun pot_rep ->
       llog 3 "for pot rep %d\n" pot_rep;
       let ir_points = find_ir_points_to pot_rep in
-      (if OrdIS.cardinal ir_points > 0 then
-       let bitvi = pget (i2p pot_rep) blk_tools.blk2id in
-       Bitv.set nreplace_bv bitvi true;
-       if Bitv.get xcomp_bv bitvi then (
-       Bitv.set xinsert_bv bitvi true;
-       Bitv.set xreplace_bv bitvi true)
-      );
+      if OrdIS.cardinal ir_points > 0 then (
+        let bitvi = pget (i2p pot_rep) blk_tools.blk2id in
+        Bitv.set nreplace_bv bitvi true;
+        if Bitv.get xcomp_bv bitvi then (
+          Bitv.set xinsert_bv bitvi true;
+          Bitv.set xreplace_bv bitvi true));
       OrdIS.iter
         (fun irpt ->
           let bitvi = pget (i2p irpt) blk_tools.blk2id in
@@ -878,7 +877,8 @@ let update_args_ckey ckey args =
   llog 3 "cand args were updated!\n";
   match ckey with
   | CCM (CMop (trap, op, _)) -> CCM (CMop (trap, op, args))
-  | CCM (CMload (trap, chk, addr, _, aaddr)) -> CCM (CMload (trap, chk, addr, args, aaddr))
+  | CCM (CMload (trap, chk, addr, _, aaddr)) ->
+      CCM (CMload (trap, chk, addr, args, aaddr))
   | CSR (sr_type, op, _) -> CSR (sr_type, op, args)
 
 let mark_updated_ckey ckey nargs =
@@ -998,7 +998,8 @@ let forward_replace pc offset_target ckey vaux ib =
           match ib with
           | Bstore (chk, addr, args, aaddr, src, iinfo) ->
               if Option.is_some !orig_dst then
-                Bstore (chk, addr, tsubst_arg_list args, aaddr, tsubst_arg src, iinfo)
+                Bstore
+                  (chk, addr, tsubst_arg_list args, aaddr, tsubst_arg src, iinfo)
               else ib
           | Bseq (Bcond (_, _, _, _, _), ib2) -> Bseq (build_move (), ib)
           | Bseq (ib1, ib2) ->
@@ -1465,7 +1466,8 @@ let is_incompatible_sradd op args sr_args ibf last_reg offset_target =
       | Bcond (_, args', _, _, _)
       | BF (Btailcall (_, _, args'), _) ->
           sr_var_read args'
-      | Bload (_, _, _, args', _, dst, _) | BF (Bcall (_, _, args', dst, _), _) ->
+      | Bload (_, _, _, args', _, dst, _) | BF (Bcall (_, _, args', dst, _), _)
+        ->
           non_affine_write dst || sr_var_read args'
       | BF (Bjumptable (r, _), _) | BF (Breturn (Some r), _) ->
           sr_var_read [ r ]
