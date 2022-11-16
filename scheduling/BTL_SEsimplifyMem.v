@@ -737,12 +737,18 @@ Global Opaque rewrite_store_impl.
 
 End RRImpl.
 
+Definition rrules_filter (RRULES: rrules_set) :=
+  match RRULES with
+  | RRschedule rel => Some rel
+  | RRlct _ true => Some false
+  | _ => None
+  end.
 
 Definition rewrite_load (RRULES: rrules_set) (strict : bool) (sm: smem)
   (trap : trapping_mode) (chunk: memory_chunk) (addr: addressing) (lsv: list_sval) (aaddr: option aval)
   : option sval
-  := match RRULES with
-  | RRschedule rel => Some (proj1_sig
+  := match rrules_filter RRULES with
+  | Some rel => Some (proj1_sig
         (rewrite_load_impl _ (test_disjoint rel strict) sm trap chunk addr lsv aaddr))
   | _ => None
   end.
@@ -754,12 +760,12 @@ Lemma rewrite_load_correct
    let r := eval_sval ctx (fSload sm trap chunk addr sargs aaddr) in
    alive (eval_smem ctx sm) -> eval_sval ctx rew = r.
 Proof.
-  destruct RRULES; simpl in RW; try congruence.
-  - (*Case RRschedule*)
-    case rewrite_load_impl as [? H] in RW.
-    injection RW as <-.
-    apply H.
-    unfold test_disjoint_pre. inversion STRICT; trivial; congruence.
+  destruct RRULES; unfold rewrite_load, rrules_filter in RW;
+  simpl in RW; try congruence.
+  1: destruct abs; try congruence.
+  all: case rewrite_load_impl as [? H] in RW; inv RW;
+       apply H; unfold test_disjoint_pre; inversion STRICT;
+       trivial; congruence.
 Qed.
 Global Opaque rewrite_load.
 

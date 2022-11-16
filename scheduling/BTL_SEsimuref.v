@@ -20,7 +20,7 @@ Local Hint Resolve OK_PRE OK_SMEM OK_SREG: core.
 Local Hint Constructors sis_ok: core.
 
 (* enumeration to control the set of rewriting rules used *)
-Inductive rrules_set: Type := RRexpansions | RRstrength | RRschedule (rel : bool) | RRpromotion | RRnone.
+Inductive rrules_set: Type := RRexpansions | RRlct (sr abs: bool) | RRschedule (rel : bool) | RRpromotion | RRnone.
 
 (** parameters to control the symbolic execution *)
 

@@ -1683,8 +1683,8 @@ Theorem rewrite_ops_correct RRULES ctx op lsv iinfo l hlsv fsv pre args
    eval_sval ctx fsv = eval_operation (cge ctx) (csp ctx) op args (cm0 ctx).
 Proof.
   assert (eval_list_sval ctx l = Some args) by congruence.
-  revert H; unfold rewrite_ops; autodestruct; eauto;
-  autodestruct; injection 3 as ?; subst; eauto.
+  revert H; unfold rewrite_ops; repeat (autodestruct; eauto);
+  try_simplify_someHyps.
 Qed.
 
 Lemma target_cbranch_expanse_nofail hrs c1 l1 ctx sis c2 l2: forall

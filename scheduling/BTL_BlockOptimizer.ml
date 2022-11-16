@@ -114,7 +114,7 @@ let btl_lazy_code_oracle f =
   let btl_nosynth = eliminate_synthetic_nodes btl_optim in
   ((btl_nosynth, f.fn_info), gm)
 
-let btl_scheduling_oracle ro f =
+let btl_scheduling_oracle f =
   let need_dce = update_liveness_btl f.fn_code in
   let btl_dce =
     if need_dce then btl_simple_dead_code_elimination f.fn_code else f.fn_code
@@ -128,7 +128,8 @@ let btl_scheduling_oracle ro f =
 
 let btl_expansions_rrules () = BTL_SEsimuref.RRexpansions
 
-let btl_lazy_code_rrules  () = BTL_SEsimuref.RRstrength
+let btl_lazy_code_rrules  () = BTL_SEsimuref.RRlct (!Clflags.option_flct_sr, !Clflags.option_flct_alias_abs)
+let btl_lazy_code_annotate_analysis () = !Clflags.option_flct_alias_abs
 
 let btl_scheduling_rrules () =
     if !Clflags.option_fprepass_alias_rel || !Clflags.option_fprepass_alias_abs

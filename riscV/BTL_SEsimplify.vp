@@ -709,10 +709,10 @@ Definition rewrite_ops (RRULES: rrules_set) (op: operation) (lsv: list sval) (ii
   match RRULES with
   | RRexpansions => SOME sv <- target_op_expanse op lsv IN (* TODO future work Add something to control branches expansions? *)
                     Some (sv, nil)
-  | RRstrength   => SOME sv <- op_strength_reduction op lsv IN
+  | RRlct true _ => SOME sv <- op_strength_reduction op lsv IN
                     Some (sv, nil)
   | RRpromotion  => unpromote_op op lsv iinfo
-  | RRschedule _ | RRnone => None
+  | _ => None
   end.
 
 (** Target branches expansions using "fake" values *)

@@ -55,8 +55,8 @@ Module BTLtoRTL_Classic := BTLtoRTL_Classicproof.
 (** Expansions (unfolding RTL pseudo-instructions) pass
     (can operates on any kind of btl block) *)
 Module BTL_ExpansionsOracle <: BTL_BlockSimulationConfig.
-  Axiom btl_optim_oracle: ValueDomain.romem -> BTL.function -> BTL.code * function_info * gluemap.
-  Extract Constant btl_optim_oracle => "fun _ -> BTL_BlockOptimizer.btl_expansions_oracle".
+  Axiom btl_optim_oracle: BTL.function -> BTL.code * function_info * gluemap.
+  Extract Constant btl_optim_oracle => "BTL_BlockOptimizer.btl_expansions_oracle".
   Axiom btl_rrules: unit -> rrules_set.
   Extract Constant btl_rrules => "BTL_BlockOptimizer.btl_expansions_rrules".
   Definition btl_annotate_analysis (_ : unit) := false.
@@ -69,8 +69,8 @@ Module BTL_Expansions := BTL_Expansionsproof.
 (** Int promotion pass *)
 
 Module BTL_IntPromotionOracle <: BTL_BlockSimulationConfig.
-  Axiom btl_optim_oracle: ValueDomain.romem -> BTL.function -> BTL.code * function_info * gluemap.
-  Extract Constant btl_optim_oracle => "fun _ -> BTL_BlockOptimizer.btl_int_promotion_oracle".
+  Axiom btl_optim_oracle: BTL.function -> BTL.code * function_info * gluemap.
+  Extract Constant btl_optim_oracle => "BTL_BlockOptimizer.btl_int_promotion_oracle".
   Definition btl_rrules (_ : unit) := RRpromotion.
   Definition btl_annotate_analysis (_ : unit) := true.
 End BTL_IntPromotionOracle.
@@ -80,34 +80,35 @@ Module BTL_IntPromotionproof :=
 
 Module BTL_IntPromotion := BTL_IntPromotionproof.
 
+Module ValueAnalysis_AnnotConfig <: BTL_ValueAnalysis.AnnotConfig.
+  Definition conservative_bot : bool := true.
+End ValueAnalysis_AnnotConfig.
+Module ValueAnalysis_Annot := BTL_ValueAnalysis.BTL_ValueAADomain_Annotate ValueAnalysis_AnnotConfig.
+
 (** Lazy Code Transformations pass
     (operates over basic-blocks + synthetic nodes) *)
 Module BTL_LazyCodeOracle <: BTL_BlockSimulationConfig.
-  Axiom btl_optim_oracle: ValueDomain.romem -> BTL.function -> BTL.code * function_info * gluemap.
-  Extract Constant btl_optim_oracle => "fun _ -> BTL_BlockOptimizer.btl_lazy_code_oracle".
+  Axiom btl_optim_oracle: BTL.function -> BTL.code * function_info * gluemap.
+  Extract Constant btl_optim_oracle => "BTL_BlockOptimizer.btl_lazy_code_oracle".
   Axiom btl_rrules: unit -> rrules_set.
   Extract Constant btl_rrules => "BTL_BlockOptimizer.btl_lazy_code_rrules".
-  Definition btl_annotate_analysis (_ : unit) := false.
+  Axiom btl_annotate_analysis: unit -> bool.
+  Extract Constant btl_annotate_analysis => "BTL_BlockOptimizer.btl_lazy_code_annotate_analysis".
 End BTL_LazyCodeOracle.
 
-Module BTL_LazyCodeproof := BTL_BlockSimulationproof BTL_LazyCodeOracle.
+Module BTL_LazyCodeproof := BTL_BlockSimulationCompproof BTL_LazyCodeOracle ValueAnalysis_Annot.
 
 Module BTL_LazyCode := BTL_LazyCodeproof.
 
 (** Superblocks scheduling pass *)
 Module BTL_SchedulingOracle <: BTL_BlockSimulationConfig.
-  Axiom btl_optim_oracle: ValueDomain.romem -> BTL.function -> BTL.code * function_info * gluemap.
+  Axiom btl_optim_oracle: BTL.function -> BTL.code * function_info * gluemap.
   Extract Constant btl_optim_oracle => "BTL_BlockOptimizer.btl_scheduling_oracle".
   Axiom btl_rrules: unit -> rrules_set.
   Extract Constant btl_rrules => "BTL_BlockOptimizer.btl_scheduling_rrules".
   Axiom btl_annotate_analysis: unit -> bool.
   Extract Constant btl_annotate_analysis => "BTL_BlockOptimizer.btl_scheduling_annotate_analysis".
 End BTL_SchedulingOracle.
-
-Module ValueAnalysis_AnnotConfig <: BTL_ValueAnalysis.AnnotConfig.
-  Definition conservative_bot : bool := true.
-End ValueAnalysis_AnnotConfig.
-Module ValueAnalysis_Annot := BTL_ValueAnalysis.BTL_ValueAADomain_Annotate ValueAnalysis_AnnotConfig.
 
 Module BTL_Schedulingproof := BTL_BlockSimulationCompproof BTL_SchedulingOracle ValueAnalysis_Annot.
 
@@ -269,7 +270,7 @@ Module BTL_BBpassesproof.
     - revert P1; case optim_lct; simpl.
       + apply RTLtoBTL_BBlocksSNodes.transf_program_correct.
       + apply RTLtoBTL_BBlocks.transf_program_correct.
-    - revert P2; case optim_lct.
+    - revert P2; case optim_lct; simpl.
       + apply BTL_LazyCode.transf_program_correct.
       + intros ->. apply forward_simulation_refl.
     - revert P3; case optims_expanse.
