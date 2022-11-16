@@ -1,5 +1,5 @@
-# CompCert
-The formally-verified C compiler.
+# Chamois CompCert 
+A fork of the formally verified C compiler by [Verimag](https://www-verimag.imag.fr) (in French Alps).
 
 ## Overview
 The CompCert C verified compiler is a compiler for a large subset of the
@@ -18,7 +18,8 @@ the [user's manual](https://compcert.org/man/).
 
 ## Chamois version
 
-This is a special version with additions from Verimag and previously from Kalray :
+Chamois CompCert is a version of CompCert with additions from Verimag and previously from Kalray (a chamois is an agile and fast alpine caprine). 
+Main features:
 
 * A backend for the Coolidge VLIW KVX processor.
 * Postpass scheduling passes for KVX, ARMv8 (aarch64) and RISC-V along with a
