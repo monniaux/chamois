@@ -304,6 +304,7 @@ let check_time () =
 
 let candidate_op_filter = function Omove -> false | _ -> true
 let is_sr_ckey = function CSR _ -> true | _ -> false
+let is_ld_ckey = function CCM (CMload (_, _, _, _, _)) -> true | _ -> false
 
 let is_sr_mul_ckey = function
   | CSR (SRmul, _, _) -> true

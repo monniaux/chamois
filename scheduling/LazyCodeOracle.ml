@@ -14,6 +14,8 @@ open LazyCodeCore
 open LazyCodeBackend
 open BTL_Invariants
 open BTL_SyntheticNodes
+open ValueDomain
+open Memdata
 
 (** Detection, construction and insertion of candidates *)
 
@@ -153,6 +155,10 @@ let extract_ckey_args = function
     ->
       args
 
+let extract_ckey_chk_aaddr = function
+  | CCM (CMload (_, chk, _, _, aaddr)) -> (chk, aaddr)
+  | _ -> failwith "extract_ckey_chk_aaddr: not a memory dependent candidate"
+
 (** Local analysis part *)
 
 (** Initialize local and non-recursive predicates *)
@@ -228,7 +234,15 @@ let bb_analysis ckey cand tf ib =
     | Bload (trap, chk, addr, args, dst, iinfo) ->
         if is_smashing dst false then update_smashing E_smash;
         if match_load_ckey trap chk addr args iinfo.addr_aval ckey then apply_tf ()
-    | Bstore (_, _, _, _, _) -> if cand.memdep then update_smashing E_smash
+    | Bstore (s_chk, _, _, _, iinfo) ->
+        if cand.memdep && is_ld_ckey ckey then
+          let c_chk, oc_aaddr = extract_ckey_chk_aaddr ckey
+          and os_aaddr = iinfo.addr_aval in
+          let disjoint = match oc_aaddr, os_aaddr with
+          | Some c_aaddr, Some s_aaddr -> vdisjoint c_aaddr (size_chunk c_chk) s_aaddr (size_chunk s_chk)
+            (*if vd then Printf.eprintf "LG_VD\n"; vd*)
+          | _, _ -> false in
+          if not disjoint then update_smashing E_smash
     | BF (Bcall (_, _, _, dst, _), _) ->
         if is_smashing dst true then update_smashing E_smash
     | BF (Bbuiltin (_, _, bdst, _), _) ->
