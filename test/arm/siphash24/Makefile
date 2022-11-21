@@ -22,8 +22,8 @@ siphash_ccomp_noprepass.s: siphash24.c
 #	echo "	.eabi_attribute 28, 1" > $@
 #	cat $@.zz >> $@
 
-#GCC=arm-linux-gnueabihf-gcc -mcpu=cortex-r5 -Wall -Werror -mthumb -fno-stack-protector
-GCC=arm-linux-gnueabihf-gcc -Wall -Werror -static
+GCC=arm-linux-gnueabihf-gcc -mcpu=cortex-r5 -Wall -Werror -mthumb -fno-stack-protector
+#GCC=arm-linux-gnueabihf-gcc -Wall -Werror -static 
 
 siphash_gcc_O0.s: siphash24.c
 	$(GCC) -S $+ -O0 -DSIPHASH=siphash_gcc_O0 -o $@
