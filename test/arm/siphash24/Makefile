@@ -9,14 +9,18 @@ clean:
 #CCOMP= /opt/CompCert/kvx-work/2022-11-12_632a63c6/armv7r-eabihf/bin/ccomp -mthumb -dall
 CCOMP= ../../../ccomp -stdlib ../../../runtime -mthumb
 siphash_ccomp.s: siphash24.c
-	$(CCOMP) -S $+ -DSIPHASH=siphash_ccomp -o $@.zz
-	echo "	.eabi_attribute 28, 1" > $@
-	cat $@.zz >> $@
+	$(CCOMP) -S $+ -DSIPHASH=siphash_ccomp -o $@
+#	no longer needed since upstream 1d14f7a8
+#	$(CCOMP) -S $+ -DSIPHASH=siphash_ccomp -o $@.zz
+#	echo "	.eabi_attribute 28, 1" > $@
+#	cat $@.zz >> $@
 
 siphash_ccomp_noprepass.s: siphash24.c
-	$(CCOMP) -S $+ -DSIPHASH=siphash_ccomp_noprepass -fno-prepass -o $@.zz
-	echo "	.eabi_attribute 28, 1" > $@
-	cat $@.zz >> $@
+	$(CCOMP) -S $+ -DSIPHASH=siphash_ccomp_noprepass -fno-prepass -o $@
+#	no longer needed since upstream 1d14f7a8
+#	$(CCOMP) -S $+ -DSIPHASH=siphash_ccomp_noprepass -fno-prepass -o $@.zz
+#	echo "	.eabi_attribute 28, 1" > $@
+#	cat $@.zz >> $@
 
 #GCC=arm-linux-gnueabihf-gcc -mcpu=cortex-r5 -Wall -Werror -mthumb -fno-stack-protector
 GCC=arm-linux-gnueabihf-gcc -Wall -Werror -static
