@@ -1,7 +1,8 @@
 Require Import Integers Floats Op Registers Memory Values.
 Require Import Coqlib OptionMonad Lia.
 Require Import Asmgen Asmgenproof1.
-Require Import BTL_SEtheory BTL_SEsimuref BTL_SEsimplify ImpHCons.
+Require Import BTL BTL_SEtheory BTL_SEsimuref BTL_SEsimplify ImpHCons.
+Require Import IntPromotionCommon.
 
 Import SvalNotations.
 Import PureComparisons.
@@ -1578,14 +1579,112 @@ Qed.
 Global Opaque op_strength_reduction.
 Local Hint Resolve op_strength_reduction_correct: core.
 
-Theorem rewrite_ops_correct RRULES ctx op lsv l hlsv fsv args: forall
-   (H: rewrite_ops RRULES op lsv = Some fsv)
+
+(** Rewriting promotions *)
+
+Lemma promote_sval_correct ctx sgn sv:
+  eval_sval ctx (promote_sval sgn sv) = option_map (promote_val sgn) (eval_sval ctx sv).
+Proof.
+  case sgn; simpl; autodestruct; reflexivity.
+Qed.
+
+Lemma promote_svalb_correct ctx sgn sv b:
+  eval_sval ctx (promote_svalb sgn sv b) = option_map (fun v0 => promote_valb sgn (b, v0)) (eval_sval ctx sv).
+Proof.
+  case b. apply promote_sval_correct.
+  simpl; case eval_sval; reflexivity.
+Qed.
+
+Lemma ok_cast_sgn_correct sgn ceq sgn' v
+  (CEQ : ceq = true -> val_promotes_eq v)
+  (OKC : ok_cast_sgn sgn ceq sgn' = true):
+  promote_val sgn' v = promote_val sgn v.
+Proof.
+  apply orb_prop in OKC as [H|H].
+  - case sgn', sgn; rewrite ?(CEQ H); reflexivity.
+  - apply bool_eq_ok in H as ->; reflexivity.
+Qed.
+
+Lemma unpromote_args_length sgn args pargs cargs lsv:
+  unpromote_args sgn args pargs cargs = Some lsv ->
+  lsv_length lsv = length args.
+Proof.
+  revert pargs cargs lsv; induction args; do 3 intro; simpl;
+  repeat (autodestruct; intro); injection 1 as <-; simpl; f_equal; eauto.
+Qed.
+
+Lemma unpromote_arg_correct ctx sv sgn ceq b sv0
+  (CEQ : ceq = true -> if_Some (eval_sval ctx sv0) val_promotes_eq):
+  unpromote_arg sgn ceq sv b = Some sv0 ->
+  eval_sval ctx sv = option_map (fun v0 => promote_valb sgn (b, v0)) (eval_sval ctx sv0).
+Proof.
+  unfold unpromote_arg.
+  case b; [repeat (autodestruct; intro)|]; injection 1 as <-; simpl;
+  unfold option_map; autodestruct;
+  eapply ok_cast_sgn_correct in EQ3 as ->; eauto.
+Qed.
+
+Lemma unpromote_args_correct ctx sgn lsv:
+  forall bs cargs lsv0 lsv1
+  (UNP : unpromote_args sgn lsv bs cargs = Some lsv0)
+  (LSV1 : lmap_sv (fun sv => Some sv) lsv = Some lsv1)
+  (CEQ : if_Some (eval_list_sval ctx lsv0) (list_val_promotes_eq cargs)),
+  eval_list_sval ctx lsv1 =
+  option_map (fun vs0 => map (promote_valb sgn) (combine bs vs0)) (eval_list_sval ctx lsv0).
+Proof.
+  induction lsv as [|sv lsv]; simpl; intros [|b0 bs] [|c0 cs]; try discriminate 1; do 2 intro.
+  - do 2 injection 1 as <-. reflexivity.
+  - do 2 autodestruct; injection 3 as <-.
+    autodestruct; injection 2 as <-; simpl.
+    autodestruct.
+      2:{ intros ERR _. erewrite unpromote_arg_correct; eauto; rewrite ERR; constructor. }
+    intros.
+    erewrite IHlsv; eauto.
+      2:{ revert CEQ; autodestruct; simpl. inversion 2; assumption. }
+    destruct eval_list_sval. 2:repeat autodestruct.
+    erewrite unpromote_arg_correct; eauto.
+      2:{ intros ->; rewrite EQ2; simpl. inversion CEQ; assumption. }
+    simpl; unfold option_map; repeat autodestruct.
+Qed.
+
+Lemma unpromote_op_correct ctx op lsv iinfo l fsv pre args
+   (H: unpromote_op op lsv iinfo = Some (fsv, pre))
    (LMAP: lmap_sv (fun sv => Some sv) lsv = Some l)
-   (ELSVEQ: list_sval_equiv ctx l hlsv)
-   (OK: eval_list_sval ctx hlsv = Some args),
+   (EARGS: eval_list_sval ctx l = Some args)
+   (PRE: Forall (eval_okclause ctx) pre):
    eval_sval ctx fsv = eval_operation (cge ctx) (csp ctx) op args (cm0 ctx).
 Proof.
-  unfold rewrite_ops; autodestruct; eauto.
+  revert H; unfold unpromote_op.
+  repeat (autodestruct; intro); injection 1 as ?; subst.
+  inversion_clear PRE as [|? ? PROM _].
+  case PROM as (args' & EARGS' & (PROM & CARGS & CRES)).
+  specialize (PROM sgn); rewrite EQ1 in PROM.
+  replace args with (map (promote_valb sgn) (combine prom.(op_prom_args) args')). 2:{
+    exploit unpromote_args_correct; eauto.
+      { rewrite EARGS'; exact CARGS. }
+    rewrite EARGS, EARGS'. injection 1 as ->. reflexivity.
+  }
+  rewrite PROM, promote_svalb_correct.
+  simpl; rewrite EARGS'.
+  unfold option_map; repeat autodestruct; intros; f_equal.
+  eapply ok_cast_sgn_correct; eauto.
+  intros REQ. rewrite REQ in CRES. apply CRES.
+Qed.
+Global Opaque unpromote_op.
+Local Hint Resolve unpromote_op_correct: core.
+
+
+Theorem rewrite_ops_correct RRULES ctx op lsv iinfo l hlsv fsv pre args
+   (H: rewrite_ops RRULES op lsv iinfo = Some (fsv, pre))
+   (LMAP: lmap_sv (fun sv => Some sv) lsv = Some l)
+   (ELSVEQ: list_sval_equiv ctx l hlsv)
+   (OK: eval_list_sval ctx hlsv = Some args)
+   (PRE: Forall (eval_okclause ctx) pre):
+   eval_sval ctx fsv = eval_operation (cge ctx) (csp ctx) op args (cm0 ctx).
+Proof.
+  assert (eval_list_sval ctx l = Some args) by congruence.
+  revert H; unfold rewrite_ops; autodestruct; eauto;
+  autodestruct; injection 3 as ?; subst; eauto.
 Qed.
 
 Lemma target_cbranch_expanse_nofail hrs c1 l1 ctx sis c2 l2: forall
@@ -1696,21 +1795,57 @@ Global Opaque target_cbranch_expanse.
 Local Hint Resolve target_cbranch_expanse_nofail
   target_cbranch_expanse_correct: core.
 
-Theorem rewrite_cbranches_nofail RRULES hrs c1 l1 ctx sis c2 l2: forall
-  (H: rewrite_cbranches RRULES hrs c1 l1 = Some (c2, l2))
-  (REF: ris_refines_ok ctx hrs sis)
-  (LMAP: lmap_sv sis l1 = None),
-  False.
+Lemma unpromote_condition_correct ctx hrs sis cond argsr args iinfo cond0 args0 pre
+  (UNP : unpromote_condition hrs cond argsr iinfo = Some ((cond0, args0), pre))
+  (RR  : ris_refines_ok ctx hrs sis)
+  (PRE: Forall (eval_okclause ctx) pre)
+  (LMAP: lmap_sv sis argsr = Some args):
+  eval_scondition ctx cond0 args0 = eval_scondition ctx cond args.
 Proof.
-  unfold rewrite_cbranches; autodestruct; eauto.
+  revert UNP; unfold unpromote_condition.
+  repeat autodestruct.
+  intros UNP MAP_OPT _ CONDP _; injection 1 as ?; subst.
+  unfold eval_scondition.
+  assert (exists args1, lmap_sv (fun sv => Some sv) l = Some args1 /\ list_sval_equiv ctx args args1)
+      as (args1 & ? & ->). {
+    revert RR MAP_OPT LMAP; clear; intro RR; revert l args.
+    induction argsr as [|r rs]; simpl.
+    - do 2 injection 1 as <-; simpl; eauto.
+    - do 2 intro; do 2 (do 2 autodestruct; injection 3 as <-); simpl.
+      ecase IHrs as (args1s & -> & ->); eauto.
+      repeat esplit; simpl.
+      apply REG_EQ with (r:=r) in RR as EQ_S0; revert EQ_S0.
+      rewrite EQ0, EQ2; simpl; intros ->; reflexivity.
+  }
+  inversion_clear PRE as [|? ? PROM _]; case PROM as (argsv & EARGS & (PROM & CARGS)).
+  exploit unpromote_args_correct; eauto.
+    { rewrite EARGS. apply CARGS. }
+  rewrite EARGS; simpl. intros ARGS_EQ; rewrite ARGS_EQ.
+  assert (L: length argsv = length l). {
+    apply eval_list_sval_length in EARGS as <-.
+    apply unpromote_args_length in UNP; exact UNP.
+  }
+  replace (map (promote_valb sgn) (combine (map (fun _ => true) l) argsv)) with (map (promote_val sgn) argsv). 2:{
+    revert L; clear; revert l; induction argsv; intros [|]; try discriminate 1; simpl.
+    - reflexivity.
+    - injection 1 as ?; f_equal. apply IHargsv; auto.
+  }
+  specialize (PROM sgn); rewrite CONDP in PROM.
+  symmetry. exact PROM.
 Qed.
+Global Opaque unpromote_condition.
 
-Theorem rewrite_cbranches_correct RRULES hrs c1 l1 ctx sis c2 l2 l3: forall
-  (H: rewrite_cbranches RRULES hrs c1 l1 = Some (c2, l2))
+
+Theorem rewrite_cbranches_correct RRULES hrs c1 l1 iinfo ctx sis c2 l2 pre l3: forall
+  (H: rewrite_cbranches RRULES hrs c1 l1 iinfo = Some ((c2, l2), pre))
   (REF: ris_refines_ok ctx hrs sis)
+  (PRE: Forall (eval_okclause ctx) pre)
   (LMAP: lmap_sv sis l1 = Some l3),
   eval_scondition ctx c2 l2 =
   eval_scondition ctx c1 l3.
 Proof.
-  unfold rewrite_cbranches; autodestruct; eauto.
+  unfold rewrite_cbranches; autodestruct.
+  - case target_cbranch_expanse as [(cond', args')|] eqn:?. 2:discriminate.
+    injection 2 as ?; subst. eauto.
+  - eauto using unpromote_condition_correct.
 Qed.

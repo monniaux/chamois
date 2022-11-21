@@ -2,8 +2,8 @@ Require Import Coqlib Maps.
 Require Import AST.
 Require Import RTL Registers OptionMonad BTL.
 
-Require Import Errors Linking BTL_SEtheory BTL_SEsimuref BTL_SEimpl_check BTL_ValueAnalysisAnnotate.
-Require BTL_LoadNumbering.
+Require Import Errors Linking BTL_SEtheory BTL_SEsimuref BTL_SEimpl_check.
+Require BTL_LoadNumbering BTL_AnalysisLib.
 
 Require ValueDomain ValueAnalysis.
 
@@ -13,8 +13,8 @@ Module Type BTL_BlockSimulationConfig.
   Parameter btl_optim_oracle: ValueDomain.romem -> BTL.function -> BTL.code * function_info * gluemap.
   (** Set of rewriting rules to use in SE *)
   Parameter btl_rrules: unit -> rrules_set.
-  (** Value analysis and strict semantic *)
-  Parameter btl_value_analysis: unit -> bool.
+  (** Analysis annotation and strict semantic *)
+  Parameter btl_annotate_analysis: unit -> bool.
 
 End BTL_BlockSimulationConfig.
 
@@ -22,7 +22,7 @@ Module BTL_BlockSimulation (B: BTL_BlockSimulationConfig).
 
 Export B.
 
-  Definition strict := btl_value_analysis tt.
+  Definition strict := btl_annotate_analysis tt.
 
 (* a specification of the verification to do on each function *)
 Record match_function (f f': BTL.function) : Prop := {
@@ -117,7 +117,7 @@ Fixpoint check_symbolic_simu_rec (f1 f2: BTL.function) (lpc: list node): res uni
   | pc :: lpc' =>
       match (fn_code f1)!pc, (fn_code f2)!pc with
       | Some ibf1, Some ibf2 =>
-          do _ <- simu_check (btl_rrules tt) (btl_value_analysis tt) f1 f2 ibf1 ibf2 (fn_gm f2) pc;
+          do _ <- simu_check (btl_rrules tt) (btl_annotate_analysis tt) f1 f2 ibf1 ibf2 (fn_gm f2) pc;
           check_symbolic_simu_rec f1 f2 lpc'
       | _, _ => Error (msg "check_symbolic_simu_rec: code tree mismatch")
       end
@@ -184,14 +184,12 @@ Definition transf_program (p: program) : res program :=
 
 End BTL_BlockSimulation.
 
-Module BTL_BlockSimulationComp (B: BTL_BlockSimulationConfig).
-  Export B.
-  Module Simu := BTL_BlockSimulation B.
+(* Composition of annotations pass and a pass validated by symbolic execution *)
 
-  Module VAannotConfig <: BTL_VAannotConfig.
-    Definition conservative_bot : bool := true.
-  End VAannotConfig.
-  Module VAannot := BTL_VAannot VAannotConfig.
+Module BTL_BlockSimulationComp (B: BTL_BlockSimulationConfig) (AN : BTL_AnalysisLib.BTL_AADomain_Annotate).
+  Export B.
+  Module VAannot := BTL_AnalysisLib.BTL_AnnotateAnalysis AN.
+  Module Simu    := BTL_BlockSimulation B.
 
   Definition number_load u : bool :=
     match btl_rrules u with
@@ -202,7 +200,7 @@ Module BTL_BlockSimulationComp (B: BTL_BlockSimulationConfig).
   Definition transf_program (p : program) : res program :=
     let p := if number_load tt then BTL_LoadNumbering.transf_program p
              else p in
-    let p := if btl_value_analysis tt then VAannot.transf_program p
+    let p := if btl_annotate_analysis tt then VAannot.transf_program p
              else p in
     Simu.transf_program p.
 

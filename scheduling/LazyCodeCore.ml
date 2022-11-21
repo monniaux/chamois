@@ -78,8 +78,7 @@ type lct_predicate_t =
 
 type cm_ckey_t =
   | CMop of trapping_mode * operation * P.t list
-  | CMload of
-      trapping_mode * memory_chunk * addressing * P.t list * ValueDomain.aval
+  | CMload of trapping_mode * memory_chunk * addressing * P.t list * ValueDomain.aval option
 
 type sr_t = SRmul | SRadd
 type ckey_t = CCM of cm_ckey_t | CSR of sr_t * operation * P.t list

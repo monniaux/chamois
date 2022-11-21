@@ -28,11 +28,11 @@ let get_freg_back n ibf btl =
         let ib1', m, p = ren_dest ib1 m p in
         Bseq (ib1', ib2'), m, p
     | Bop (op, args, dest, iinfo) ->
-        let dest', m, p = new_dest dest m p iinfo.inumb in
+        let dest', m, p = new_dest dest m p iinfo.iinfo_ghost.inumb in
         Bop (op, args, dest', iinfo), m, p
-    | Bload (trap, chunk, addr, args, aaddr, dest, iinfo) ->
-        let dest', m, p = new_dest dest m p iinfo.inumb in
-        Bload (trap, chunk, addr, args, aaddr, dest', iinfo), m, p
+    | Bload (trap, chunk, addr, args, dest, iinfo) ->
+        let dest', m, p = new_dest dest m p iinfo.iinfo_ghost.inumb in
+        Bload (trap, chunk, addr, args, dest', iinfo), m, p
     | _ -> ib, m, p in
   let get_reg r m =
     let rp = p2i r in
@@ -63,15 +63,15 @@ let get_freg_back n ibf btl =
         Bseq (ib1', ib2'), m, p
     | Bop (op, args, dest, iinfo) ->
         let args' = change_args args m in
-        let m = change_ren iinfo.inumb m p in
+        let m = change_ren iinfo.iinfo_ghost.inumb m p in
         Bop (op, args', dest, iinfo), m, p
-    | Bload (trap, chunk, addr, args, aaddr, dest, iinfo) ->
+    | Bload (trap, chunk, addr, args, dest, iinfo) ->
         let args' = change_args args m in
-        let m = change_ren iinfo.inumb m p in
-        Bload (trap, chunk, addr, args', aaddr, dest, iinfo), m, p
-    | Bstore (chunk, addr, args, aaddr, src, iinfo) ->
+        let m = change_ren iinfo.iinfo_ghost.inumb m p in
+        Bload (trap, chunk, addr, args', dest, iinfo), m, p
+    | Bstore (chunk, addr, args, src, iinfo) ->
         let args' = change_args args m in
-        Bstore (chunk, addr, args', aaddr, (get_reg src m), iinfo), m, p
+        Bstore (chunk, addr, args', (get_reg src m), iinfo), m, p
     | Bcond (cond, args, ifso, ifnot, iinfo) ->
         let args' = change_args args m in
         let ifso', m, p = ren_args ifso m p in
@@ -172,15 +172,15 @@ let get_freg_forw n ibf btl =
         Bseq(ib1', ib2')
     | Bop (op, args, dest, iinfo) ->
         let args' = change_args args in
-        let dest' = i2p (add_reg (p2i dest) iinfo.inumb) in
+        let dest' = i2p (add_reg (p2i dest) iinfo.iinfo_ghost.inumb) in
         Bop (op, args', dest', iinfo)
-    | Bload (trap, chunk, addr, args, aaddr, dest, iinfo) ->
+    | Bload (trap, chunk, addr, args, dest, iinfo) ->
         let args' = change_args args in
-        let dest' = i2p (add_reg (p2i dest) iinfo.inumb) in
-        Bload (trap, chunk, addr, args', aaddr, dest', iinfo)
-    | Bstore (chunk, addr, args, aaddr, src, iinfo) ->
+        let dest' = i2p (add_reg (p2i dest) iinfo.iinfo_ghost.inumb) in
+        Bload (trap, chunk, addr, args', dest', iinfo)
+    | Bstore (chunk, addr, args, src, iinfo) ->
         let args' = change_args args in
-        Bstore (chunk, addr, args', aaddr, i2p (get_reg (p2i src)), iinfo)
+        Bstore (chunk, addr, args', i2p (get_reg (p2i src)), iinfo)
     | Bcond (cond, args, ifso, ifnot, iinfo) ->
         let args' = change_args args in
         let ifso' = traverse_rec ifso in

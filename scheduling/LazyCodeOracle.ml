@@ -100,7 +100,7 @@ let detect_constants elts =
   in
   let rec detect_constants_rec pc = function
     | Bop (op, _, dst, _) -> detect_constants_aux (Some (op, pc)) dst
-    | Bload (_, _, _, _, _, dst, _) | BF (Bcall (_, _, _, dst, _), _) ->
+    | Bload (_, _, _, _, dst, _) | BF (Bcall (_, _, _, dst, _), _) ->
         detect_constants_aux None dst
     | BF (Bbuiltin (_, _, bdst, _), _) ->
         List.iter (detect_constants_aux None) (AST.params_of_builtin_res bdst)
@@ -127,8 +127,8 @@ let detect_candidates pc ibf =
         if candidate_op_filter op && ((is_trap && !ok_trap) || not is_trap) then
           let trap = if is_trap then TRAP else NOTRAP in
           make_op_ckey !offset pc trap op args dst
-    | Bload (trap, chk, addr, args, aaddr, dst, _) ->
-        if !ok_trap then make_load_ckey !offset pc trap chk addr args aaddr
+    | Bload (trap, chk, addr, args, dst, iinfo) ->
+        if !ok_trap then make_load_ckey !offset pc trap chk addr args iinfo.addr_aval
     | Bseq (ib1, ib2) | Bcond (_, _, ib1, ib2, _) ->
         detect_candidates_rec offset pc ib1;
         detect_candidates_rec offset pc ib2
@@ -142,10 +142,10 @@ let match_op_ckey op args = function
   | CCM (CMop (_, op', args')) | CSR (_, op', args') -> op = op' && args = args'
   | _ -> false
 
-let match_load_ckey trap chk addr args = function
-  | CCM (CMload (trap', chk', addr', args', _)) ->
-      (* TODO? compare aaddr *)
-      trap = trap' && chk = chk' && addr = addr' && args = args'
+let match_load_ckey trap chk addr args aaddr = function
+  | CCM (CMload (trap', chk', addr', args', aaddr')) ->
+      trap = trap' && chk = chk' && addr = addr' && args = args' &&
+      aaddr = aaddr'
   | _ -> false
 
 let extract_ckey_args = function
@@ -225,10 +225,10 @@ let bb_analysis ckey cand tf ib =
           then update_smashing E_injure
           else update_smashing E_smash;
         if match_op_ckey op args ckey then apply_tf ()
-    | Bload (trap, chk, addr, args, _, dst, _) ->
+    | Bload (trap, chk, addr, args, dst, iinfo) ->
         if is_smashing dst false then update_smashing E_smash;
-        if match_load_ckey trap chk addr args ckey then apply_tf ()
-    | Bstore (_, _, _, _, _, _) -> if cand.memdep then update_smashing E_smash
+        if match_load_ckey trap chk addr args iinfo.addr_aval ckey then apply_tf ()
+    | Bstore (_, _, _, _, _) -> if cand.memdep then update_smashing E_smash
     | BF (Bcall (_, _, _, dst, _), _) ->
         if is_smashing dst true then update_smashing E_smash
     | BF (Bbuiltin (_, _, bdst, _), _) ->
@@ -977,8 +977,8 @@ let forward_replace pc offset_target ckey vaux ib =
         else (
           stop := true;
           Bseq (build_move (), ib))
-    | Bload (trap, chk, addr, args, aaddr, dst, iinfo) ->
-        let matched = match_load_ckey trap chk addr args ckey && dst <> vaux in
+    | Bload (trap, chk, addr, args, dst, iinfo) ->
+        let matched = match_load_ckey trap chk addr args iinfo.addr_aval ckey && dst <> vaux in
         if !stop then ib
         else if Option.is_none !orig_dst then
           if matched && replace_mode = 0 then (
@@ -987,8 +987,8 @@ let forward_replace pc offset_target ckey vaux ib =
           else ib
         else if dst <> vaux && dst <> get_some !orig_dst && not matched then (
           let nargs = tsubst_arg_list args in
-          if nargs <> args then mark_updated_load trap chk addr args nargs aaddr;
-          Bload (trap, chk, addr, nargs, aaddr, tsubst_arg dst, iinfo))
+          if nargs <> args then mark_updated_load trap chk addr args nargs iinfo.addr_aval;
+          Bload (trap, chk, addr, nargs, tsubst_arg dst, iinfo))
         else (
           stop := true;
           Bseq (build_move (), ib))
@@ -996,10 +996,9 @@ let forward_replace pc offset_target ckey vaux ib =
         if !stop || (Option.is_none !orig_dst && replace_mode > 0) then ib
         else
           match ib with
-          | Bstore (chk, addr, args, aaddr, src, iinfo) ->
+          | Bstore (chk, addr, args, src, iinfo) ->
               if Option.is_some !orig_dst then
-                Bstore
-                  (chk, addr, tsubst_arg_list args, aaddr, tsubst_arg src, iinfo)
+                Bstore (chk, addr, tsubst_arg_list args, tsubst_arg src, iinfo)
               else ib
           | Bseq (Bcond (_, _, _, _, _), ib2) -> Bseq (build_move (), ib)
           | Bseq (ib1, ib2) ->
@@ -1035,7 +1034,8 @@ let build_inst_from_ckey vaux ckey =
   | CCM (CMop (_, op, args)) | CSR (_, op, args) ->
       Bop (op, args, vaux, def_iinfo ())
   | CCM (CMload (trap, chk, addr, args, aaddr)) ->
-      Bload (trap, chk, addr, args, aaddr, vaux, def_iinfo ())
+      let iinfo = def_iinfo () in
+      Bload (trap, chk, addr, args, vaux, {iinfo with addr_aval = aaddr})
 
 let strength_reduce_update blk_tools replace_pts pc ckey cand ib =
   let vaux = get_some cand.vaux in
@@ -1448,7 +1448,7 @@ let is_incompatible_sradd op args sr_args ibf last_reg offset_target =
       match ib with
       | Bop (Omove, [ arg ], dst, iinfo) ->
           (* This condition recognize a sr-move *)
-          if p2i arg $? ps_sr && iinfo.inumb = -1 then (
+          if p2i arg $? ps_sr && iinfo.iinfo_ghost.inumb = -1 then (
             ps_dsts := p2i dst $+ !ps_dsts;
             false)
           else sr_var_read [ arg ]
@@ -1462,12 +1462,11 @@ let is_incompatible_sradd op args sr_args ibf last_reg offset_target =
             && ((not (is_sr_update_op op')) || List.hd args' <> dst)
           then sr_var_read args'
           else false
-      | Bstore (_, _, args', _, _, _)
+      | Bstore (_, _, args', _, _)
       | Bcond (_, args', _, _, _)
       | BF (Btailcall (_, _, args'), _) ->
           sr_var_read args'
-      | Bload (_, _, _, args', _, dst, _) | BF (Bcall (_, _, args', dst, _), _)
-        ->
+      | Bload (_, _, _, args', dst, _) | BF (Bcall (_, _, args', dst, _), _) ->
           non_affine_write dst || sr_var_read args'
       | BF (Bjumptable (r, _), _) | BF (Breturn (Some r), _) ->
           sr_var_read [ r ]

@@ -5,9 +5,9 @@ Require Import OptionMonad.
 
 Fixpoint transf_iblock (ib : iblock) (n : positive) {struct ib}: iblock * positive :=
   match ib with
-  | BF _ _ |  Bnop _ | Bop _ _ _ _ | Bload _ _ _ _ _ _ _ => (ib, n)
-  | Bstore chk addr args sinfo src iinfo =>
-      (Bstore chk addr args (store_info_set_num sinfo n) src iinfo,
+  | BF _ _ |  Bnop _ | Bop _ _ _ _ | Bload _ _ _ _ _ _ => (ib, n)
+  | Bstore chk addr args src iinfo =>
+      (Bstore chk addr args src (set_store_num n iinfo),
        Pos.succ n)
   | Bseq ib1 ib2 =>
       let (ib1', n1) := transf_iblock ib1 n  in
@@ -90,7 +90,8 @@ Proof.
   induction ISTEP; intro n; simpl.
   1,2:solve [econstructor; eauto].
   - constructor.
-    erewrite Op.eval_operation_preserved; eauto.
+    + erewrite Op.eval_operation_preserved; eauto.
+    + eapply adp_op_preserved; eauto.
   - constructor; inversion LOAD.
     + econstructor 1; try erewrite Op.eval_addressing_preserved; eauto.
     + constructor 2;  try setoid_rewrite Op.eval_addressing_preserved; eauto.

@@ -33,6 +33,7 @@ TOTAL, Always, NoRequire, (Some "Renumbering pre unrolling"), "Renumber";
 PARTIAL, Always, NoRequire, (Some "Unrolling the body of innermost loops"), "Unrollbody";
 TOTAL, Always, NoRequire, (Some "Renumbering pre constprop"), "Renumber";
 TOTAL, (Option "optim_constprop"), Require, (Some "Constant propagation"), "Constprop";
+PARTIAL, (Option "optim_lct_promote"), NoRequire, (Some "Int promotion"), "BTL_IntPromotionpasses";
 TOTAL, Always, NoRequire, (Some "Renumbering pre CSE"), "Renumber";
 PARTIAL, (Option "optim_CSE"), Require, (Some "CSE"), "CSE";
 TOTAL, (Option "optim_CSE2"), Require, (Some "CSE2"), "CSE2";

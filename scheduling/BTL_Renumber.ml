@@ -29,10 +29,10 @@ let recompute_inumbs btl entry =
              Bcond"
       | Bnop (Some iinfo)
       | Bop (_, _, _, iinfo)
-      | Bload (_, _, _, _, _, _, iinfo)
-      | Bstore (_, _, _, _, _, iinfo) ->
+      | Bload (_, _, _, _, _, iinfo)
+      | Bstore (_, _, _, _, iinfo) ->
           continue ();
-          iinfo.inumb <- ipos ()
+          iinfo.iinfo_ghost.inumb <- ipos ()
       | Bcond (_, _, ib1, Bnop None, iinfo) ->
           let s1 = get_inumb false ib1 and ib2 = get_some @@ k in
           let s2 = get_inumb false ib2 in
@@ -42,18 +42,18 @@ let recompute_inumbs btl entry =
           else (
             walk ib2 None;
             walk ib1 None);
-          iinfo.inumb <- ipos ()
+          iinfo.iinfo_ghost.inumb <- ipos ()
       | Bcond (_, _, _, _, _) -> failwith "recompute_inumbs: unsupported Bcond"
       | BF (Bcall (_, _, _, _, s), iinfo)
       | BF (Bbuiltin (_, _, _, s), iinfo)
       | BF (Bgoto s, iinfo) ->
           final_case s;
-          iinfo.inumb <- ipos ()
+          iinfo.iinfo_ghost.inumb <- ipos ()
       | BF (Bjumptable (_, tbl), iinfo) ->
           List.iter final_case tbl;
-          iinfo.inumb <- ipos ()
+          iinfo.iinfo_ghost.inumb <- ipos ()
       | BF (Btailcall (_, _, _), iinfo) | BF (Breturn _, iinfo) ->
-          iinfo.inumb <- ipos ()
+          iinfo.iinfo_ghost.inumb <- ipos ()
   in
   walk ibf.entry None
 

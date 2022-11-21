@@ -6,19 +6,16 @@
 (*                                                                     *)
 (* *********************************************************************)
 
-Require Import FunInd.
-Require Import Coqlib Maps Integers Floats Lattice Kildall.
-Require Import Compopts AST Linking.
-Require Import Values Memory Globalenvs Builtins Events.
-Require Import Registers Op BTL.
-Require Import ValueDomain ValueAOp Liveness.
-Require List.
-Require ValueAnalysis.
-Require MultiFixpoint.
-Require Kildall.
+Require Import Coqlib ZArith Lattice.
+Require Import AnalysisDomain.
+Require Import ValueDomain ValueAOp.
+Require Import Linking AST Op Registers Builtins.
+Require Import Values Memory Integers Globalenvs Events.
+Require Import OptionMonad.
+Require ValueAnalysis BTL BTL_AnalysisLib.
+Require Axioms.
 
-Module DS := MultiFixpoint.Solver(Kildall.NodeSetForward)(VA).
-(** * The dataflow analysis *)
+(* Auxiliary *)
 
 Notation areg := ValueAnalysis.areg.
 Notation aregs := ValueAnalysis.aregs.
@@ -29,343 +26,6 @@ Fixpoint ae_set_multiple (regs : list reg) (avals : list aval) (ae : aenv): aenv
       ae_set_multiple regs0 avals0 (AE.set r av ae)
   | nil, _ | _, nil => ae
   end.
-
-Definition transfer_condition (cond: condition) (regs: list reg) (ae : aenv) : aenv :=
-  ae_set_multiple regs (filter_static_condition cond (aregs ae regs)) ae.
-                        
-(** Analysis of function calls.  We treat specially the case where
-  neither the arguments nor the global variables point within the
-  stack frame of the current function.  In this case, no pointer
-  within the stack frame escapes during the call. *)
-
-Inductive binary_tree (A : Type) :=
-| binary_tree_leaf : A -> binary_tree A
-| binary_tree_split : binary_tree A -> binary_tree A -> binary_tree A.
-Arguments binary_tree_leaf {A}.
-Arguments binary_tree_split {A}.
-
-Fixpoint binary_tree_fold {A B : Type} (f : A -> B -> B)
-         (tr : binary_tree A) (b0 : B) :=
-  match tr with
-  | binary_tree_leaf a => f a b0
-  | binary_tree_split l r =>
-      binary_tree_fold f l (binary_tree_fold f r b0)
-  end.
-
-Fixpoint apply_at_leaves {A B : Type} (f : A -> binary_tree B)
-         (tree : binary_tree A) :=
-  match tree with
-  | binary_tree_leaf a => f a
-  | binary_tree_split l r =>
-    binary_tree_split (apply_at_leaves f l) (apply_at_leaves f r)
-  end.
-
-Fixpoint match_tree {A : Type} (P : A -> Prop) (tr : binary_tree A) :=
-  match tr with
-  | binary_tree_leaf l => P l
-  | binary_tree_split l r =>
-      match_tree P l \/ match_tree P r
-  end.
-
-Definition outcome :=  (VA.t * (option final))%type.
-Definition outcomes := binary_tree outcome.
-
-Definition apply_on_outcomes (f : aenv -> amem -> outcomes):=
-  apply_at_leaves
-  (fun (oc : outcome) =>
-     let (s, final) := oc in
-     match s with
-     | VA.Bot => binary_tree_leaf oc
-     | VA.State ae am =>
-         match final with
-         | Some _ => binary_tree_leaf oc
-         | None => f ae am
-         end
-     end).
-
-Fixpoint transfer_iblock (rm: romem) (ib : iblock) (ae: aenv) (am: amem) :
-  outcomes :=
-  match ib with
-  | BF fi iinfo => binary_tree_leaf ((VA.State ae am), (Some fi))
-  | Bnop iinfo => binary_tree_leaf ((VA.State ae am), None)
-  | Bop op args res iinfo =>
-      let a := eval_static_operation op (aregs ae args) in
-      binary_tree_leaf ((VA.State (AE.set res a ae) am), None)
-  | Bload TRAP chunk addr args _ dst iinfo =>
-      let a := loadv chunk rm am
-                     (eval_static_addressing addr (aregs ae args)) in
-      binary_tree_leaf ((VA.State (AE.set dst a ae) am), None)
-  | Bload NOTRAP chunk addr args _ dst iinfo =>
-      binary_tree_leaf ((VA.State (AE.set dst Vtop ae) am), None)
-  | Bstore chunk addr args _ src iinfo =>
-      let am' := storev chunk am
-                        (eval_static_addressing addr (aregs ae args))
-                        (areg ae src) in
-      binary_tree_leaf ((VA.State ae am'), None)
-  | Bseq b1 b2 =>
-      apply_on_outcomes (transfer_iblock rm b2)
-                        (transfer_iblock rm b1 ae am)
-  | Bcond cond args ifso ifnot iinfo =>
-      match eval_static_condition cond (aregs ae args) with
-      | Bnone => binary_tree_leaf (VA.Bot, None)
-      | (Just b | Maybe b) =>
-          transfer_iblock rm (if b then ifso else ifnot) ae am
-      | Btop =>
-          binary_tree_split
-            (transfer_iblock rm ifso
-              (transfer_condition cond args ae) am)
-            (transfer_iblock rm ifnot
-              (transfer_condition (negate_condition cond) args ae) am)
-      end
-  end.
-      
-Definition final_outcome := (exit * VA.t)%type.
-Definition final_outcomes := binary_tree (list final_outcome).
-
-Fixpoint mapi_rec (x : Z.t) {A B : Type} (f : Z.t -> A -> B) (l:list A) : list B :=
-    match l with
-      | nil => nil
-      | a :: t => (f x a) :: (mapi_rec (Z.succ x) f t)
-    end.
-
-Definition mapi := @mapi_rec 0%Z.
-Arguments mapi {A} {B}.
-
-Lemma list_nth_z_mapi_rec:
-  forall {A B : Type} l (f : Z -> A -> B) z z0 (x : A)
-         (NTH : (list_nth_z l z) = Some x),
-    list_nth_z (mapi_rec z0 f l) z = Some (f (z0 + z)%Z x).
-Proof.
-  induction l; cbn; intros.
-  discriminate.
-  destruct (zeq z 0) as [ZERO | OTHER].
-  { subst z.
-    rewrite Z.add_0_r.
-    congruence.
-  }
-  rewrite IHl with (x := x) by assumption.
-  f_equal. f_equal.
-  lia.
-Qed.
-
-Lemma list_nth_z_mapi:
-  forall {A B : Type} l (f : Z -> A -> B) z (x : A)
-         (NTH : (list_nth_z l z) = Some x),
-    list_nth_z (mapi f l) z = Some (f z x).
-Proof.
-  unfold mapi.
-  intros.
-  erewrite list_nth_z_mapi_rec by eassumption.
-  rewrite Z.add_0_l.
-  reflexivity.
-Qed.
-
-Definition transfer_final (rm: romem) (fi : final) (ae: aenv) (am: amem)
-          : list final_outcome :=
-  match fi with
-  | Bgoto exit => (exit, VA.State ae am) :: nil
-  | Breturn arg => nil
-  | Bcall sig reg_ident args res exit =>
-      (exit, (ValueAnalysis.transfer_call ae am args res)) :: nil
-  | Btailcall sig reg_ident args => nil
-  | Bbuiltin ef args res exit =>
-      (exit, (ValueAnalysis.transfer_builtin ae am rm ef args res)) :: nil
-  | Bjumptable arg exits =>
-      mapi (fun i exit =>
-      (exit, VA.State (AE.set arg (I (Int.repr i)) ae) am)) exits
-  end.
-
-Definition transfer_block (rm: romem) (ib : iblock) (ae: aenv) (am: amem):
-  final_outcomes :=
-  apply_at_leaves
-    (fun (oc : outcome) =>
-       let (s, ofi) := oc in
-       binary_tree_leaf
-         (match ofi with
-          | Some fi =>
-              match s with
-              | VA.Bot => nil
-              | VA.State ae am => transfer_final rm fi ae am
-              end
-          | None => nil
-          end))
-    (transfer_iblock rm ib ae am).
-
-Lemma romatch_storev
-     : forall (bc : block_classification) (chunk : memory_chunk) 
-         (m : mem) (ptr v : val) 
-         (m' : mem) (rm : romem),
-       Mem.storev chunk m ptr v = Some m' ->
-       romatch bc m rm -> romatch bc m' rm.
-Proof.
-  intros.
-  unfold Mem.storev in *.
-  destruct ptr; try discriminate.
-  eapply romatch_store; eauto.
-Qed.
-
-Hint Resolve romatch_storev : va.
-
-Fixpoint flatten_outcomes_rec
-           { T : Type} (t : binary_tree (list T)) (already : list T) : list T :=
-  match t with
-  | binary_tree_leaf l => List.rev_append l already
-  | binary_tree_split l r =>
-      flatten_outcomes_rec l (flatten_outcomes_rec r already)
-  end.
-
-Lemma In_rev_append:
-  forall {T} l1 l2 x, In (x : T) (List.rev_append l1 l2) <-> In x l1 \/ In x l2.
-Proof.
-  induction l1; intros; cbn.
-  tauto.
-  split; intro IN.
-  { apply IHl1 in IN.
-    cbn in IN.
-    tauto.
-  }
-  pose proof (IHl1 (a :: l2) x) as Z.
-  cbn in Z.
-  tauto.
-Qed.
-
-Lemma apply_match_tree:
-  forall {A B : Type} (P : A -> Prop) (Q : B -> Prop) (f : A -> binary_tree B)
-         (MAP : forall x, P x -> match_tree Q (f x))
-         tr
-         (EX : match_tree P tr),
-    match_tree Q (apply_at_leaves f tr).
-Proof.
-  induction tr; cbn; intros; intuition.
-Qed.
-    
-Lemma In_binary_tree_flatten_outcomes_rec :
-  forall { T : Type } 
-         (t : binary_tree (list T))
-         (already : list T)
-         (x : T),
-      In x (flatten_outcomes_rec t already) <->
-         match_tree (In x) t \/ In x already.
-Proof.
-  induction t; cbn; intros.
-  { apply In_rev_append. }
-  rewrite IHt1.
-  rewrite IHt2.
-  tauto.
-Qed.
-
-Definition flatten_outcomes
-           { T : Type} (t : binary_tree (list T)) :=
-  flatten_outcomes_rec t nil.
-
-Lemma In_binary_tree_flatten_outcomes :
-  forall { T : Type }
-         (t : binary_tree (list T))
-         (x : T),
-      In x (flatten_outcomes t) <->
-         match_tree (In x) t.
-Proof.
-  intros.
-  unfold flatten_outcomes.
-  rewrite In_binary_tree_flatten_outcomes_rec.
-  cbn.
-  tauto.
-Qed.
-
-Definition flat_transfer_block rm ibi ae am :=
-   flatten_outcomes (transfer_block rm ibi.(entry) ae am).
-
-Definition transfer (rm: romem) (co : code) (n : positive) (va : VA.t) :
-  list (positive * VA.t)%type :=
-  match va with
-  | VA.Bot => nil
-  | VA.State ae am =>
-      match PTree.get n co with
-      | Some ibi => flat_transfer_block rm ibi ae am
-      | None => nil
-      end
-  end.
-
-Definition va_top := VA.State AE.top mtop.
-
-Definition analyze (rm : romem) (f : function) :=
-  let entry := VA.State (einit_regs f.(fn_params)) ValueAnalysis.mfunction_entry in
-  match
-    DS.solution_opt (transfer rm f.(fn_code))
-                    ((f.(fn_entrypoint), entry)::nil) with
-  | Some solution => solution
-  | None => PMap.init va_top
-  end.
-
-
-Lemma transfer_strict:
-   forall rm co n,
-     (transfer rm co n VA.bot) = nil.
-Proof.
-  reflexivity.
-Qed.
-
-Lemma ge_va_top: forall s', VA.ge va_top s'.
-Proof.
-  unfold va_top, VA.ge.
-  intros.
-  destruct s'. constructor.
-  split. { apply AE.ge_top. }
-  intros.
-  eapply mmatch_top'; eauto.
-Qed.
-
-Lemma analyze_successor:
-  forall f n ae am ibi n' s' rm
-  (ANALYZE : (analyze rm f)!!n = VA.State ae am)
-  (AT : f.(fn_code)!n = Some ibi)
-  (IN : In (n', s') (flat_transfer_block rm ibi ae am)),
-  VA.ge (analyze rm f)!!n' s'.
-Proof.
-  unfold analyze; intros.
-  set (entry := VA.State (einit_regs f.(fn_params)) ValueAnalysis.mfunction_entry) in *.
-  destruct DS.solution_opt eqn:SOL; cycle 1.
-  { rewrite PMap.gi.
-    apply ge_va_top.
-  }
-  pose proof (DS.solution_stable _ (transfer_strict _ _) _ _ SOL) as STABLE.
-  apply STABLE with (n := n).
-  unfold transfer.
-  rewrite ANALYZE.
-  rewrite AT.
-  assumption.
-Qed.
-
-Section LOCAL.
-Variable bc: block_classification.
-Variable ge: genv.
-Variable GENV : genv_match bc ge.
-Variable sp: block.
-Hypothesis STACK: bc sp = BCstack.
-
-Lemma analyze_succ:
-  forall e m f n ae am ibi n' ae' am' rm
-  (ANALYZE : (analyze rm f)!!n = VA.State ae am)
-  (AT : f.(fn_code)!n = Some ibi)
-  (IN : In (n', VA.State ae' am') (flat_transfer_block rm ibi ae am))
-  (EMATCH : ematch bc e ae')
-  (MMATCH : mmatch bc m am'),
-  exists ae'' am'',
-     (analyze rm f)!!n' = VA.State ae'' am''
-  /\ ematch bc e ae''
-  /\ mmatch bc m am''.
-Proof.
-  intros.
-  pose proof (analyze_successor _ _ _ _ _ _ _ _ ANALYZE AT IN) as SUCC.
-  unfold VA.ge in SUCC.
-  destruct ((analyze rm f) # n') as [ | ae'' am''] eqn:ANALYZE'.
-  contradiction.
-  destruct SUCC as [ESUCC MSUCC].
-  exists ae''. exists am''.
-  split. reflexivity. split.
-  - eapply ematch_ge; eauto.
-  - eauto.
-Qed.
 
 Lemma ematch_restrict:
   forall bc e ae (av : aval) r
@@ -395,11 +55,11 @@ Proof.
   apply EMATCH.
 Qed.
 
-Lemma ematch_restrict_multiple:
+Lemma ematch_restrict_multiple bc:
   forall regs avals e ae 
-         (ARG_MATCH : list_forall2 (vmatch bc) (e ## regs) avals)
-         (EMATCH : ematch bc e ae),
-    (ematch bc e (ae_set_multiple regs avals ae)).
+  (ARG_MATCH : list_forall2 (vmatch bc) (e ## regs) avals)
+  (EMATCH : ematch bc e ae),
+  ematch bc e (ae_set_multiple regs avals ae).
 Proof.
   induction regs; cbn; intros.
   assumption.
@@ -409,1278 +69,694 @@ Proof.
   apply ematch_restrict; assumption.
 Qed.
 
-Lemma transfer_condition_sound:
-  forall cond regs e m ae
-         (EMATCH : ematch bc e ae)
-         (COND : eval_condition cond (e ## regs) m = Some true),
-    (ematch bc e (transfer_condition cond regs ae)).
+Lemma match_not_invalid bc b ofs x
+  (MATCH : vmatch bc (Vptr b ofs) x):
+  bc b <> BCinvalid.
+Proof.
+  assert (A: pmatch bc b ofs Ptop)
+    by (inv MATCH; eapply pmatch_top'; eauto).
+  inv A. assumption.
+Qed.
+
+Module VAW <: SEMILATTICE_WITH_WIDENING.
+  Include ValueDomain.VA.
+  Definition widen := lub.
+  Definition ge_widen_left := ge_lub_left. 
+  Definition ge_widen_right := ge_lub_right. 
+End VAW.
+
+Lemma romatch_storev
+     : forall (bc : block_classification) (chunk : memory_chunk) 
+         (m : mem) (ptr v : val) 
+         (m' : mem) (rm : romem),
+       Mem.storev chunk m ptr v = Some m' ->
+       romatch bc m rm -> romatch bc m' rm.
 Proof.
   intros.
-  unfold transfer_condition.
-  apply ematch_restrict_multiple. 2: assumption.
-  apply filter_static_condition_sound with (m := m). 2: assumption.
-  apply ValueAnalysis.aregs_sound.
-  assumption.
+  unfold Mem.storev in *.
+  destruct ptr; try discriminate.
+  eapply romatch_store; eauto.
 Qed.
 
-Definition match_outcomes bc e m (ofi : option final) :=
-  match_tree
-    (fun l =>
-       match l with
-       | ((VA.State ae am), ofi') =>
-           ematch bc e ae /\
-             mmatch bc m am /\
-             ofi = ofi'
-       | (VA.Bot, _) => False
-       end).
+Local Hint Resolve romatch_storev : va.
 
-Definition In_tree {T : Type} (l0 : T) : binary_tree T -> Prop :=
-  match_tree (fun l => l = l0).
+(* Domain *)
 
-Lemma match_outcomes_iff_exists:
-  forall bc e m ofi tr,
-    match_outcomes bc e m ofi tr <->
-      exists ae am,
-        In_tree ((VA.State ae am), ofi) tr /\ ematch bc e ae /\ mmatch bc m am.
-Proof.
-  induction tr; cbn.
-  { destruct a as (v & ofi').
-    destruct v.
-    { split. tauto.
-      intros (ae & am & EQ & EM & MM).
-      congruence.
-    }
-    split.
-    { intros (EM & MM & OFI).
-      exists ae. exists am.
-      subst.
-      auto.
-    }
-    intros (ae' & am' & EQ & EM & MM).
-    inv EQ.
-    auto.
-  }
-  rewrite IHtr1. rewrite IHtr2.
-  clear IHtr1. clear IHtr2.
-  intuition trivial.
-  - destruct H0 as (ae & am & IN & EM & MM).
-    exists ae. exists am.
-    tauto.
-  - destruct H0 as (ae & am & IN & EM & MM).
-    exists ae. exists am.
-    tauto.
-  - destruct H as (ae & am & IN & EM & MM).
-    destruct IN.
-    1: left.
-    2: right.
-    all: exists ae; exists am; tauto.
-Qed.
+Module ValueAADomain (IR : IRspec) <: AADomain IR.
+  Module VA := VAW.
+ 
+  Inductive astate' : Type :=
+    mk_astate (ae : aenv) (am : amem).
+  Definition astate : Type := astate'.
+  Definition Astate (aa : astate) : VA.t :=
+    let (ae, am) := aa in VA.State ae am.
+  Definition filter_astate (aa : VA.t) : option astate :=
+    match aa with
+    | VA.Bot         => None
+    | VA.State ae am => Some (mk_astate ae am)
+    end.
+  Lemma filter_astate_bot: filter_astate VA.bot = None.
+  Proof. reflexivity. Qed.
+  Lemma filter_iff_Astate  s s': filter_astate s = Some s' <-> s = Astate s'.
+  Proof.
+    destruct s, s'; unfold Astate; simpl; split; try congruence.
+    injection 1 as <- <-; reflexivity.
+  Qed.
+  Lemma filter_ge s s': VA.ge s s' -> filter_astate s = None -> filter_astate s' = None.
+  Proof.
+    case s, s'; simpl; solve [tauto|congruence].
+  Qed.
 
-Lemma match_apply_on_outcomes1 : forall
-    bc oc1 f2 e1 m1 fi1
-    (MATCH1 : match_outcomes bc e1 m1 (Some fi1) oc1),
-    match_outcomes bc e1 m1 (Some fi1) (apply_on_outcomes f2 oc1).
-Proof.
-  induction oc1; cbn; intros.
-  - destruct a as (s1, ofi1).
-    destruct s1 as [ | ae1 am1].
-    contradiction.
-    destruct MATCH1 as (EMATCH1 & MMATCH1 & OFI1).
-    subst ofi1.
-    cbn. auto.
-  - destruct MATCH1 as [MATCH1_LEFT | MATCH1_RIGHT].
-    + left. apply IHoc1_1 with (e1 := e1) (m1 := m1); auto.
-    + right. apply IHoc1_2 with (e1 := e1) (m1 := m1); auto.
-Qed.
+  Definition default_top : VA.t := VA.State AE.top mtop.
+  Lemma ge_default_top s': VA.ge default_top s'.
+  Proof.
+    case s'; simpl; intuition.
+    - apply AE.ge_top.
+    - eapply mmatch_top'; eassumption.
+  Qed.
 
-Lemma match_apply_on_outcomes2 : forall
-    bc oc1 f2 e1 m1 e2 m2 ofi2
-    (MATCH1 : match_outcomes bc e1 m1 None oc1)
-    (MATCH2 :
-      forall ae1 am1,
-        ematch bc e1 ae1 -> mmatch bc m1 am1 ->
-      match_outcomes bc e2 m2 ofi2 (f2 ae1 am1)),                    
-    match_outcomes bc e2 m2 ofi2 (apply_on_outcomes f2 oc1).
-Proof.
-  induction oc1; cbn; intros.
-  - destruct a as (s1, ofi1).
-    destruct s1 as [ | ae1 am1].
-    contradiction.
-    destruct MATCH1 as (EMATCH1 & MMATCH1 & OFI1).
-    subst ofi1.
-    auto.
-  - destruct MATCH1 as [MATCH1_LEFT | MATCH1_RIGHT].
-    + left. apply IHoc1_1 with (e1 := e1) (m1 := m1); auto.
-    + right. apply IHoc1_2 with (e1 := e1) (m1 := m1); auto.
-Qed.
+  Definition entry_state (f : IR.function) : VA.t :=
+    VA.State (einit_regs (IR.fn_params f)) ValueAnalysis.mfunction_entry.
 
-Lemma iblock_istep_romatch :
-  forall ib rm e m e' m' ofi
-    (ROMATCH : romatch bc m rm)
-    (STEP : iblock_istep ge (Vptr sp Ptrofs.zero) None e m ib e' m' ofi),
-    romatch bc m' rm.
-Proof.
-  induction ib; cbn; intros; inv STEP; eauto with va.
-  destruct b; eauto with va.
-Qed.
-       
-Lemma transfer_iblock_correct :
-  forall ib rm ae am e m e' m' ofi
-    (EMATCH : ematch bc e ae)
-    (MMATCH : mmatch bc m am)
-    (ROMATCH : romatch bc m rm)
-    (STEP : iblock_istep ge  (Vptr sp Ptrofs.zero) None e m ib e' m' ofi),
-    match_outcomes bc e' m' ofi (transfer_iblock rm ib ae am).
-Proof.
-  induction ib; cbn; intros; inv STEP.
-  - auto.
-  - auto.
-  - (* Bop *)
-    rename m' into m.
-    split. 2: auto; fail.
-    apply ematch_update; auto.
-    apply (eval_static_operation_sound bc ge GENV sp STACK op (e ## args) m v (aregs ae args));
-    eauto with va.
-  - (* Bload *)
-    destruct trap; cbn.
-    + split. 2: auto; fail.
-      rename m' into m.
-      inv LOAD.
-      apply ematch_update; auto.
-      eapply loadv_sound; try eassumption.
-      apply eval_static_addressing_sound with (ge := ge) (sp := sp) (vargs := (e ## args)); eauto with va.
-    + split. 2: auto; fail.
-      rename m' into m.
-      inv LOAD.
-      * apply ematch_update; auto.
-        eapply vmatch_top.
-        eapply loadv_sound; try eassumption.
-        apply eval_static_addressing_sound with (ge := ge) (sp := sp) (vargs := (e ## args)); eauto with va.
-      * apply ematch_update; auto.
-        constructor.
-  - (* Bstore *)
-    split. auto; fail.
-    split. 2: auto; fail.
-    rename e' into e.
-    eapply storev_sound; eauto.
-    apply eval_static_addressing_sound with (ge := ge) (sp := sp) (vargs := (e ## args)); eauto with va.
+  Definition program := AST.program (fundef IR.function) unit.
+  Definition prog_info : Type := romem.
+  Definition get_prog_info (p : program) : prog_info := ValueAnalysis.romem_for p.
+ 
+  Definition transfer_op (_ : prog_info) (op : operation) (args : list reg) (res : reg) (aa : astate) : VA.t :=
+    let (ae, am) := aa in
+    let a := eval_static_operation op (aregs ae args) in
+    VA.State (AE.set res a ae) am.
 
-  - (* Bseq: final on first part *)
-    apply match_apply_on_outcomes1.
-    apply IHib1 with (e := e) (m := m); auto.
-    
-  - (* Bseq *)
-    apply match_apply_on_outcomes2 with (e1 := rs1) (m1 := m1).
-    + apply IHib1 with (e := e) (m := m); auto.
-    + intros.
-      apply IHib2 with (e := rs1) (m := m1); auto.
-      eapply iblock_istep_romatch; eassumption.
-  - (* Bcond *)
-    assert (list_forall2 (vmatch bc) e ## args (aregs ae args)) as ARGS by auto with va.
-    pose proof (eval_static_condition_sound bc cond (e ## args) m (aregs ae args) ARGS) as COND.
-    destruct (eval_static_condition cond (aregs ae args)); inv COND.
-    + congruence.
-    + replace b0 with b by congruence.
-      destruct b.
-      * apply IHib1 with (e := e) (m := m); auto.
-      * apply IHib2 with (e := e) (m := m); auto.
-    + congruence.
-    + replace b0 with b by congruence.
-      destruct b.
-      * apply IHib1 with (e := e) (m := m); auto.
-      * apply IHib2 with (e := e) (m := m); auto.
-    + cbn.
-      destruct b.
-      * left.
-        apply IHib1 with (e := e) (m := m).
-        apply transfer_condition_sound with (m := m).
-        all: assumption.
-      * right.
-        assert (eval_condition (negate_condition cond) e ## args m = Some true) as COND'.
-        { rewrite eval_negate_condition.
-          rewrite EVAL.
-          reflexivity.
-        }
-        apply IHib2 with (e := e) (m := m).
-        apply transfer_condition_sound with (m := m).
-        all: assumption.
-Qed.
+  Definition transfer_load (rm : prog_info) (trap : trapping_mode) (chunk : memory_chunk) (addr : addressing)
+                           (args : list reg) (dst : reg) (aa : astate) : VA.t :=
+    let (ae, am) := aa in
+    let v := match trap with
+             | TRAP   => ValueDomain.loadv chunk rm am (eval_static_addressing addr (aregs ae args))
+             | NOTRAP => Vtop
+             end in
+    VA.State (AE.set dst v ae) am.
 
-Definition transfer_final_nobuiltin_correct:
-  forall fi stack f rm ae am e m _bc0 _bc1 tr pc' e' m'
-    (EMATCH : ematch bc e ae)
-    (MMATCH : mmatch bc m am)
-    (ROMATCH : romatch bc m rm)
-    (STEP : final_step ge stack f (Vptr sp Ptrofs.zero) e m _bc0 fi tr
-                       (State stack f (Vptr sp Ptrofs.zero) pc' e' m' _bc1))
-    (NOBUILTIN: match fi with
-             | Bbuiltin _ _ _ _ => False
-             | _ => True
-             end),
-    exists ae' am',
-    In (pc', VA.State ae' am') (transfer_final rm fi ae am) /\
-    ematch bc e' ae' /\
-      mmatch bc m' am'.
-Proof.
-  destruct fi; intros; cbn; inv STEP.
-  - (* goto *)
-    exists ae. exists am. auto.
-  - (* builtin *)
-    contradiction.
-  - (* jumptable *)
-    eexists. exists am.
-    split.
-    { apply list_nth_z_in with (n := Int.unsigned n).
-      erewrite list_nth_z_mapi by eassumption.
-      reflexivity.
-    }
-    split. 2: assumption.
-    apply ematch_restrict. 2: assumption.
-    rewrite H3.
-    rewrite Int.repr_unsigned.
-    constructor.
-Qed.
-End LOCAL.
+  Definition transfer_store (_ : prog_info) (chunk : memory_chunk) (addr : addressing) (args : list reg)
+                            (src : reg) (aa : astate) : VA.t :=
+    let (ae, am) := aa in
+    let am' := ValueDomain.storev chunk am
+                  (eval_static_addressing addr (aregs ae args))
+                  (areg ae src) in
+    VA.State ae am'.
 
-Section SOUNDNESS.
+  Definition filter_condition (cond: condition) (regs: list reg) (ae : aenv) : aenv :=
+    ae_set_multiple regs (filter_static_condition cond (aregs ae regs)) ae.
 
-Variable prog: program.
-Variable ge: genv.
+  Definition transfer_condition (_ : prog_info) (cond : condition) (args : list reg) (aa : astate) : VA.t * VA.t :=
+    let (ae, am) := aa in
+    match eval_static_condition cond (aregs ae args) with
+    | Bnone => (VA.Bot, VA.Bot)
+    | (Just true | Maybe true) =>
+        (VA.State ae am, VA.Bot)
+    | (Just false | Maybe false) =>
+        (VA.Bot, VA.State ae am)
+    | Btop =>
+        (VA.State (filter_condition cond args ae) am,
+         VA.State (filter_condition (negate_condition cond) args ae) am)
+    end.
 
-Let rm := ValueAnalysis.romem_for prog.
+  Definition transfer_call (_ : prog_info) (args : list reg) (res : reg) (aa : astate) : VA.t :=
+    let (ae, am) := aa in
+    ValueAnalysis.transfer_call ae am args res.
 
-(** Properties of the dataflow solution. *)
+  Definition transfer_builtin (rm : prog_info) (ef : external_function) (args : list (builtin_arg reg))
+                              (res : builtin_res reg) (aa : astate) : VA.t :=
+    let (ae, am) := aa in
+    ValueAnalysis.transfer_builtin ae am rm ef args res.
 
-Lemma analyze_entrypoint:
-  forall rm f vl m bc,
-  (forall v, In v vl -> vmatch bc v (Ifptr Nonstack)) ->
-  mmatch bc m ValueAnalysis.mfunction_entry ->
-  exists ae am,
-     (analyze rm f)!!(fn_entrypoint f) = VA.State ae am
-  /\ ematch bc (RTL.init_regs vl (fn_params f)) ae
-  /\ mmatch bc m am.
-Proof.
-  intros.
-  unfold analyze.
-  set (entry := VA.State (einit_regs f.(fn_params)) ValueAnalysis.mfunction_entry).
-  destruct DS.solution_opt as [res|] eqn:FIX.
-  - assert (A: VA.ge res!!(fn_entrypoint f) entry).
-    { eapply DS.solution_includes_initial. eassumption.
-      constructor. reflexivity.
-    }
-    destruct (res!!(fn_entrypoint f)) as [ | ae am ]; cbn in A.
-    contradiction.
-    destruct A as [A1 A2].
-    exists ae, am.
-    split. auto.
-    split. eapply ematch_ge; eauto. apply ematch_init; auto.
-    auto.
-  - exists AE.top, mtop.
-    split. apply PMap.gi.
-    split. apply ematch_ge with (einit_regs (fn_params f)).
-    apply ematch_init; auto. apply AE.ge_top.
-    eapply mmatch_top'; eauto.
-Qed.
+  Definition transfer_jumpi (_ : prog_info) (arg : reg) (i : int) (aa : astate) : VA.t :=
+    let (ae, am) := aa in
+    VA.State (AE.set arg (I i) ae) am.
 
-(** * Soundness proof *)
+  (* widening points *)
+  Definition widen_node (_ : IR.function) (_ : IR.node) : bool := false.
 
-(* This comes from ValueAnalysis.v but we have different types, this seems difficult to factor *)
+  (** Semantics *)
 
-Inductive sound_stack: block_classification -> list stackframe -> mem -> block -> Prop :=
-  | sound_stack_nil: forall bc m bound,
-      sound_stack bc nil m bound
-  | sound_stack_public_call:
-      forall (bc: block_classification) res f sp pc e stk m bound bc' bound' ae
-        (STK: sound_stack bc' stk m sp)
-        (INCR: Ple bound' bound)
-        (BELOW: bc_below bc' bound')
-        (SP: bc sp = BCother)
-        (SP': bc' sp = BCstack)
-        (SAME: forall b, Plt b bound' -> b <> sp -> bc b = bc' b)
-        (GE: genv_match bc' ge)
-        (AN: VA.ge (analyze rm f)!!pc (VA.State (AE.set res Vtop ae) ValueAnalysis.mafter_public_call))
-        (EM: ematch bc' e ae),
-      sound_stack bc (Stackframe res f (Vptr sp Ptrofs.zero) pc e :: stk) m bound
-  | sound_stack_private_call:
-     forall (bc: block_classification) res f sp pc e stk m bound bc' bound' ae am
-        (STK: sound_stack bc' stk m sp)
-        (INCR: Ple bound' bound)
-        (BELOW: bc_below bc' bound')
-        (SP: bc sp = BCinvalid)
-        (SP': bc' sp = BCstack)
-        (SAME: forall b, Plt b bound' -> b <> sp -> bc b = bc' b)
-        (GE: genv_match bc' ge)
-        (AN: VA.ge (analyze rm f)!!pc (VA.State (AE.set res (Ifptr Nonstack) ae) (ValueAnalysis.mafter_private_call am)))
-        (EM: ematch bc' e ae)
-        (CONTENTS: bmatch bc' m sp am.(am_stack)),
-      sound_stack bc (Stackframe res f (Vptr sp Ptrofs.zero) pc e :: stk) m bound.
+  Local Notation genv := (Genv.t (fundef IR.function) unit).
 
-Inductive sound_state_base (bc : block_classification) : state -> Prop :=
-  | sound_regular_state:
-      forall s f sp pc e m _bc ae am
-        (STK: sound_stack bc s m sp)
-        (AN: (analyze rm f)!!pc = VA.State ae am)
+  Inductive asmatch' (bc : block_classification) (rm : romem) (ge : genv) (sp : block) (e : RTL.regset) (m : mem)
+                     (ae : aenv) (am : amem) : Prop :=
+    asmatch_intro
         (EM: ematch bc e ae)
         (RO: romatch bc m rm)
         (MM: mmatch bc m am)
         (GE: genv_match bc ge)
-        (SP: bc sp = BCstack),
-      sound_state_base bc (State s f (Vptr sp Ptrofs.zero) pc e m _bc)
-  | sound_call_state:
-      forall s fd args m _bc
-        (STK: sound_stack bc s m (Mem.nextblock m))
-        (ARGS: forall v, In v args -> vmatch bc v Vtop)
+        (SP: bc sp = BCstack).
+
+  Definition asmatch (rm : prog_info) (ge : genv) (bc : ghost_env) (sp : block) (rs : RTL.regset) (m : mem)
+                     (aa : astate): Prop :=
+    let (ae, am) := aa in
+    asmatch' bc rm ge sp rs m ae am.
+
+  Inductive valid_callstate' (bc : block_classification) (rm : romem) (ge : genv) (m : mem) (args : list val)
+                             : Prop :=
+    valid_callstate_intro
+        (ARGS: Forall (fun v => vmatch bc v Vtop) args)
         (RO: romatch bc m rm)
         (MM: mmatch bc m mtop)
         (GE: genv_match bc ge)
-        (NOSTK: ValueAnalysis.bc_nostack bc),
-      sound_state_base bc (Callstate s fd args m _bc)
-  | sound_return_state:
-      forall s v m _bc
-        (STK: sound_stack bc s m (Mem.nextblock m))
-        (RES: vmatch bc v Vtop)
+        (NOSTK: ValueAnalysis.bc_nostack bc).
+      
+  Definition valid_callstate (rm : prog_info) (ge : genv) (bc : ghost_env) (m : mem) (args : list val): Prop :=
+    valid_callstate' bc rm ge m args.
+
+  Inductive valid_returnstate' (bc : block_classification) (rm : romem) (ge : genv) (m : mem) (vres : val)
+                               : Prop :=
+    valid_returnstate_intro
+        (RES: vmatch bc vres Vtop)
         (RO: romatch bc m rm)
         (MM: mmatch bc m mtop)
         (GE: genv_match bc ge)
-        (NOSTK: ValueAnalysis.bc_nostack bc),
-      sound_state_base bc (Returnstate s v m _bc).
-(** Properties of the [sound_stack] invariant on call stacks. *)
+        (NOSTK: ValueAnalysis.bc_nostack bc).
 
-Lemma sound_stack_ext:
-  forall m' bc stk m bound,
-  sound_stack bc stk m bound ->
-  (forall b ofs n bytes,
-       Plt b bound -> bc b = BCinvalid -> n >= 0 ->
-       Mem.loadbytes m' b ofs n = Some bytes ->
-       Mem.loadbytes m b ofs n = Some bytes) ->
-  sound_stack bc stk m' bound.
-Proof.
-  induction 1; intros INV.
-- constructor.
-- assert (Plt sp bound') by eauto with va.
-  eapply sound_stack_public_call; eauto. apply IHsound_stack; intros.
-  apply INV. extlia. rewrite SAME; auto with ordered_type. extlia. auto. auto.
-- assert (Plt sp bound') by eauto with va.
-  eapply sound_stack_private_call; eauto. apply IHsound_stack; intros.
-  apply INV. extlia. rewrite SAME; auto with ordered_type. extlia. auto. auto.
-  apply bmatch_ext with m; auto. intros. apply INV. extlia. auto. auto. auto.
-Qed.
-
-Lemma sound_stack_inv:
-  forall m' bc stk m bound,
-  sound_stack bc stk m bound ->
-  (forall b ofs n, Plt b bound -> bc b = BCinvalid -> n >= 0 -> Mem.loadbytes m' b ofs n = Mem.loadbytes m b ofs n) ->
-  sound_stack bc stk m' bound.
-Proof.
-  intros. eapply sound_stack_ext; eauto. intros. rewrite <- H0; auto.
-Qed.
-
-Lemma match_not_invalid:
-  forall bc b ofs x,
-    (vmatch bc (Vptr b ofs) x) -> bc b <> BCinvalid.
-Proof.
-  intros.
-  assert (A: pmatch bc b ofs Ptop).
-  { inv H; eapply pmatch_top'; eauto. }
-  inv A.
-  assumption.
-Qed.  
-
-Lemma sound_stack_store:
-  forall chunk m b ofs v m' (bc : block_classification) stk bound
-    (BC : (bc b) <> BCinvalid)
-    (STORE : Mem.store chunk m b ofs v = Some m'),
-  sound_stack bc stk m bound ->
-  sound_stack bc stk m' bound.
-Proof.
-  intros.
-  intros. apply sound_stack_inv with m; auto.
-  intros.
-  eapply Mem.loadbytes_store_other. eassumption.
-  left.
-  congruence.
-Qed.
-
-Lemma sound_stack_storev:
-  forall chunk m addr v m' bc aaddr stk bound,
-  Mem.storev chunk m addr v = Some m' ->
-  vmatch bc addr aaddr ->
-  sound_stack bc stk m bound ->
-  sound_stack bc stk m' bound.
-Proof.
-  intros. destruct addr; simpl in H; try discriminate.
-  eapply sound_stack_store.
-  { eapply match_not_invalid. exact H0. }
-  exact H. assumption.
-Qed.
-
-Lemma sound_stack_storebytes:
-  forall m b ofs bytes m' bc aaddr stk bound,
-  Mem.storebytes m b (Ptrofs.unsigned ofs) bytes = Some m' ->
-  vmatch bc (Vptr b ofs) aaddr ->
-  sound_stack bc stk m bound ->
-  sound_stack bc stk m' bound.
-Proof.
-  intros. apply sound_stack_inv with m; auto.
-  assert (A: pmatch bc b ofs Ptop).
-  { inv H0; eapply pmatch_top'; eauto. }
-  inv A.
-  intros. eapply Mem.loadbytes_storebytes_other; eauto. left; congruence.
-Qed.
-
-Lemma sound_stack_free:
-  forall m b lo hi m' bc stk bound,
-  Mem.free m b lo hi = Some m' ->
-  sound_stack bc stk m bound ->
-  sound_stack bc stk m' bound.
-Proof.
-  intros. eapply sound_stack_ext; eauto. intros.
-  eapply Mem.loadbytes_free_2; eauto.
-Qed.
-
-Lemma sound_stack_new_bound:
-  forall bc stk m bound bound',
-  sound_stack bc stk m bound ->
-  Ple bound bound' ->
-  sound_stack bc stk m bound'.
-Proof.
-  intros. inv H.
-- constructor.
-- eapply sound_stack_public_call with (bound' := bound'0); eauto. extlia.
-- eapply sound_stack_private_call with (bound' := bound'0); eauto. extlia.
-Qed.
-
-Lemma sound_stack_exten:
-  forall bc stk m bound (bc1: block_classification),
-  sound_stack bc stk m bound ->
-  (forall b, Plt b bound -> bc1 b = bc b) ->
-  sound_stack bc1 stk m bound.
-Proof.
-  intros. inv H.
-- constructor.
-- assert (Plt sp bound') by eauto with va.
-  eapply sound_stack_public_call; eauto.
-  rewrite H0; auto. extlia.
-  intros. rewrite H0; auto. extlia.
-- assert (Plt sp bound') by eauto with va.
-  eapply sound_stack_private_call; eauto.
-  rewrite H0; auto. extlia.
-  intros. rewrite H0; auto. extlia.
-Qed.
-
-Lemma sound_stack_istep:
-  forall bc (GE : genv_match bc ge) ib  fin stack ae am rs m rs' m' sp
-         (EM : ematch bc rs ae)
-         (MM : mmatch bc m am)
-         (RM: romatch bc m rm)
-         (SOUND : sound_stack bc stack m sp)
-         (ISTEP : iblock_istep ge (Vptr sp Ptrofs.zero) None rs m 
-                               ib rs' m' fin)
-         (BC : bc sp = BCstack),
-    sound_stack bc stack m' sp.
-Proof.
-  induction ib; intros; inv ISTEP; trivial.
-  - exploit eval_static_addressing_sound; eauto with va.
-    intro VM.
-    eapply sound_stack_storev; eauto.
-  - eapply IHib1 in SOUND; eassumption.
-  - exploit IHib1; eauto.
-    intro.
-    exploit (transfer_iblock_correct bc ge GE sp BC ib1); eauto.
-    intro OUTCOMES.
-    rewrite match_outcomes_iff_exists in OUTCOMES.
-    destruct OUTCOMES as (ae1 & am1 & IN & EM1 & MM1).
-    exploit (IHib2 fin stack ae1 am1); eauto.
-    apply (iblock_istep_romatch bc ge sp ib1 rm rs m rs1 m1 None RM EXEC1).
-  - destruct b; eauto.
-Qed.
-
-Lemma sound_succ_state0:
-  forall bc pc ae am ibi ae' am'  s f sp pc' e' m' _bc
-  (ANALYZE : (analyze rm f)!!pc = VA.State ae am)
-  (AT : f.(fn_code)!pc = Some ibi)
-  (IN : In (pc', VA.State ae' am') (flat_transfer_block rm ibi ae am))
-  (EMATCH : ematch bc e' ae')
-  (MMATCH : mmatch bc m' am')
-  (ROMATCH : romatch bc m' rm)
-  (GENV : genv_match bc ge)
-  (BC : bc sp = BCstack)
-  (SOUND : sound_stack bc s m' sp),
-  sound_state_base bc (State s f (Vptr sp Ptrofs.zero) pc' e' m' _bc).
-Proof.
-  intros. exploit analyze_succ; eauto. intros (ae'' & am'' & AN & EM & MM).
-  econstructor; eauto.
-Qed.
-
-Lemma sound_succ_state:
-  forall bc pc ae am ibi ae' am'  s f sp pc' e' m' _bc
-  (ANALYZE : (analyze rm f)!!pc = VA.State ae am)
-  (AT : f.(fn_code)!pc = Some ibi)
-  (IN : In (pc', VA.State ae' am') (flat_transfer_block rm ibi ae am))
-  (EMATCH : ematch bc e' ae')
-  (MMATCH : mmatch bc m' am')
-  (ROMATCH : romatch bc m' rm)
-  (GENV : genv_match bc ge)
-  (BC : bc sp = BCstack)
-  (SOUND : sound_stack bc s m' sp),
-  exists bc, sound_state_base bc (State s f (Vptr sp Ptrofs.zero) pc' e' m' _bc).
-Proof.
-  intros. exists bc; eapply sound_succ_state0; eassumption.
-Qed.
-
-Lemma propagate_to_final: forall ib fin ae am rm ae' am' x
-    (MID : match_tree      
-          (fun l : VA.t' * option final => l = (VA.State ae' am', Some fin))
-          (transfer_iblock rm (entry ib) ae am))
-    (END : In x (transfer_final rm fin ae' am')),
-    In x (flat_transfer_block rm ib ae am).
-Proof.
-  intros.
-  unfold flat_transfer_block.
-  rewrite In_binary_tree_flatten_outcomes.
-  unfold transfer_block.
-  apply apply_match_tree with (P := (fun l : VA.t' * option final => l = (VA.State ae' am', Some fin))).
-  intros.
-  subst. exact END.
-  assumption.
-Qed.
-
-Definition final_preserv_bc (f : final) : bool :=
-  match f with
-  | Bgoto _ | Bjumptable _ _ => true
-  | _ => false
-  end.
-
-Lemma sound_step_base_exec_iblock stack f sp pc rs m _bc trace bc ib rs' m' fin st'
-  (SOUND: sound_state_base bc (State stack f sp pc rs m _bc))
-  (PC: (fn_code f) ! pc = Some ib)
-  (ISTEP: iblock_istep ge sp None rs m (entry ib) rs' m' (Some fin))
-  (FINAL: final_step ge stack f sp rs' m' _bc fin trace st'):
-  if final_preserv_bc fin
-  then sound_state_base bc st'
-  else exists bc', sound_state_base bc' st'.
-Proof.
-  inv SOUND.
-  pose proof (transfer_iblock_correct bc ge GE sp0 SP (entry ib) rm ae am rs m rs' m' (Some fin) EM MM RO ISTEP)
-          as MATCH_ISTEP.
-  rewrite match_outcomes_iff_exists in MATCH_ISTEP.
-  destruct MATCH_ISTEP as (ae' & am' & IN' & EM' & MM').
-  unfold In_tree in IN'.
-  pose proof (iblock_istep_romatch bc ge sp0 (entry ib) rm rs m rs' m' (Some fin) RO ISTEP) as RO'.
-  inversion FINAL; simpl; try rename bc' into _bc'.
-  all: try assert (match fin with
-            | Bbuiltin _ _ _ _ => False
-                   | _ => True
-                   end) as NOBUILTIN by (subst fin; trivial).
-  + (* goto *)
-    subst st'; destruct (transfer_final_nobuiltin_correct bc ge sp0 fin stack f rm ae' am' rs' m' _ _ trace _ rs' m' EM' MM' RO' FINAL NOBUILTIN) as (ae'' & am'' & IN'' & EM'' & AM'').
-    apply propagate_to_final with (ib := ib) (ae := ae) (am := am) in IN''.
-    2: assumption.
-    eapply sound_succ_state0; eauto.
-    apply sound_stack_istep with (ib := entry ib) (fin := Some fin) (ae := ae) (am := am) (rs := rs) (m := m) (rs' := rs'); auto.
-
-  + (* return *)
-    inv H.
-    exploit (ValueAnalysis.anonymize_stack ge); eauto.
-    intros (bc' & A & B & C & D & E & F & G).
-    exists bc'.
-    apply sound_return_state; auto.
-    erewrite Mem.nextblock_free by eauto.
-    apply sound_stack_new_bound with stk.
-    apply sound_stack_exten with bc.
-    eapply sound_stack_free; eauto.
-    apply sound_stack_istep with (ib := entry ib) (fin := Some (Breturn or)) (ae := ae) (am := am) (rs := rs) (m := m) (rs' := rs'); auto.
-
-    intros. apply C. apply Plt_ne; auto.
-    apply Plt_Ple. eapply mmatch_below; eauto with va.
-    destruct or; simpl. eapply D; eauto. constructor.
-    eapply romatch_free; eauto.
-    eapply mmatch_free; eauto.
+  Definition valid_returnstate (rm : prog_info) (ge : genv) (bc : ghost_env) (m : mem) (vres : val): Prop :=
+    valid_returnstate' bc rm ge m vres.
   
-  + (* call *)
-    subst.
-    eapply propagate_to_final with (ib := ib) (ae := ae) (am := am) in IN'; cycle 1.
-    { cbn. left. reflexivity. }
-    subst.
-    destruct (pincl (am_nonstack am') Nonstack &&
-                forallb (fun av => vpincl av Nonstack) (aregs ae' args)) eqn:NOLEAK.
-    * (* private call *)
-      unfold ValueAnalysis.transfer_call, ValueAnalysis.analyze_call in IN'.
-      rewrite NOLEAK in IN'.
-      InvBooleans.
-      exploit analyze_successor; eauto.
-      intro SUCC.
-      exploit (ValueAnalysis.hide_stack ge); eauto.
-      { apply pincl_ge; auto. }
-     intros (bc' & A & B & C & D & E & F & G).
-     exists bc'; apply sound_call_state; auto.
-      ++ eapply sound_stack_private_call with
-           (bound' := Mem.nextblock m') (bc' := bc); eauto.
-        ** apply sound_stack_istep with (ib := entry ib) (fin := Some (Bcall (funsig fd) ros args res pc')) (ae := ae) (am := am) (rs := rs) (m := m) (rs' := rs'); auto.
-        ** apply Ple_refl.
-        ** eapply mmatch_below; eauto.
-        ** eapply mmatch_stack; eauto.
-      ++ intros.
-         exploit list_in_map_inv; eauto.
-         intros (r & P & Q). subst v.
-         apply D with (areg ae' r).
-         apply vpincl_ge.
-         rewrite forallb_forall in H1.
-         apply H1. apply in_map. auto.
-         auto with va.
-    * (* public call *)
-      unfold ValueAnalysis.transfer_call, ValueAnalysis.analyze_call in IN'.
-      rewrite NOLEAK in IN'.
-      InvBooleans.
-      exploit analyze_successor; eauto.
-      intro SUCC.
-      exploit (ValueAnalysis.anonymize_stack ge); eauto.
-      intros (bc' & A & B & C & D & E & F & G).
-      exists bc'; apply sound_call_state; auto.
-      ++ eapply sound_stack_public_call with (bound' := Mem.nextblock m') (bc' := bc); eauto.
-         ** apply sound_stack_istep with (ib := entry ib) (fin := Some (Bcall (funsig fd) ros args res pc')) (ae := ae) (am := am) (rs := rs) (m := m) (rs' := rs'); auto.
-         ** apply Ple_refl.
-         ** eapply mmatch_below; eauto.
-      ++ intros.
-         exploit list_in_map_inv; eauto.
-         intros (r & P & Q).
-         subst v.
-         apply D with (areg ae' r).
-         auto with va.
+  Inductive succ_state' (bound : block)
+                        (bc0 : block_classification) (m0 : mem) (bc1 : block_classification) (m1 : mem): Prop :=
+    succ_state_intro
+      (SC_BC:   forall b, Plt b bound -> bc1 b = bc0 b)
+      (SC_LOAD: forall b ofs n bytes,
+                  Plt b bound -> bc0 b = BCinvalid -> n >= 0 ->
+                  Mem.loadbytes m1 b ofs n = Some bytes ->
+                  Mem.loadbytes m0 b ofs n = Some bytes)
+      (SC_NXTB: Ple (Mem.nextblock m0) (Mem.nextblock m1)).
+  
+  Definition succ_state (_ : prog_info) (_ : genv) (bound : block)
+                        (bc0 : ghost_env) (m0 : mem) (bc1 : ghost_env) (m1 : mem): Prop :=
+    succ_state' bound bc0 m0 bc1 m1.
+  
+  Lemma asmatch_ge pi ge gh sp rs m s0 s1
+    (GE : VA.ge (Astate s1) (Astate s0))
+    (MATCH : asmatch pi ge gh sp rs m s0):
+    asmatch pi ge gh sp rs m s1.
+  Proof.
+    case s0 as (ae0, am0), s1 as (ae1, am1), GE as (GE_E & GE_M).
+    destruct MATCH; constructor; eauto using ematch_ge.
+  Qed.
+ 
 
-  + (* tailcall *)
-    inv H1.
-    exploit (ValueAnalysis.anonymize_stack ge); eauto.
-    intros (bc' & A & B & C & D & E & F & G).
-    exists bc'; apply sound_call_state; auto.
-    { erewrite Mem.nextblock_free by eauto.
-      apply sound_stack_new_bound with stk.
-      apply sound_stack_exten with bc.
-      eapply sound_stack_free; eauto.
-      {
-        apply sound_stack_istep with (ib := entry ib) (fin := Some (Btailcall (funsig fd) ros args)) (ae := ae) (am := am) (rs := rs) (m := m) (rs' := rs'); auto.
-      }
-      intros. apply C. apply Plt_ne; auto.
-      apply Plt_Ple. eapply mmatch_below; eauto. congruence.
+  (* [succ_state] *)
+
+  Lemma succ_state_refl pi ge bd gh m:
+    succ_state pi ge bd gh m gh m.
+  Proof.
+    constructor; solve [reflexivity|tauto].
+  Qed.
+
+  Lemma succ_state_trans pi ge bd gh0 m0 gh1 m1 gh2 m2:
+    succ_state pi ge bd gh0 m0 gh1 m1 ->
+    succ_state pi ge bd gh1 m1 gh2 m2 ->
+    succ_state pi ge bd gh0 m0 gh2 m2.
+  Proof.
+    intros [A0 B0] [A1 B1]; constructor; intros.
+    - rewrite A1, A0 by assumption. reflexivity.
+    - apply B0; auto. apply B1; auto.
+      rewrite A0; auto.
+    - etransitivity; eassumption.
+  Qed.
+
+  Lemma succ_state_new_bound bd bd' gh0 m0 gh1 m1:
+    succ_state' bd' gh0 m0 gh1 m1 ->
+    Ple bd bd' ->
+    succ_state' bd gh0 m0 gh1 m1.
+  Proof.
+    intros [] Le; constructor; intros;
+    [eapply SC_BC|eapply SC_LOAD|eassumption]; eauto using Plt_Ple_trans.
+  Qed.
+
+  Lemma succ_state_new_bc (bc : block_classification) m bd (bc1 : block_classification)
+    (H : forall b : positive, Plt b bd -> bc1 b = bc b):
+    succ_state' bd bc m bc1 m.
+  Proof.
+    constructor; solve [reflexivity|tauto].
+  Qed.
+  
+  Lemma succ_state_free m b lo hi m' bc bd
+    (FREE : Mem.free m b lo hi = Some m'):
+    succ_state' bd bc m bc m'.
+  Proof.
+    constructor.
+    - reflexivity.
+    - intros. eapply Mem.loadbytes_free_2; eauto.
+    - erewrite <- Mem.nextblock_free by eauto. reflexivity. 
+  Qed.
+  
+  Lemma succ_state_store chk m b ofs v m' (bc : block_classification) bound
+    (BC : bc b <> BCinvalid)
+    (STORE : Mem.store chk m b ofs v = Some m'):
+    succ_state' bound bc m bc m'.
+  Proof.
+    constructor.
+    - reflexivity.
+    - intros. rewrite <- H2; symmetry.
+      eapply Mem.loadbytes_store_other. eassumption.
+      left; congruence.
+    - erewrite <- Mem.nextblock_store by eauto. reflexivity.
+  Qed.
+
+
+  (* intial state *)
+
+  Lemma romem_for_consistent_2 (prog cunit : program)
+    (LINK : linkorder cunit prog):
+    ValueAnalysis.romem_consistent (prog_defmap prog) (ValueAnalysis.romem_for cunit).
+  Proof.
+    intros; red; intros.
+    exploit (ValueAnalysis.romem_for_consistent cunit); eauto. intros (v & DM & RO & VO & DEFN & AB).
+    destruct (prog_defmap_linkorder _ _ _ _ LINK DM) as (gd & P & Q).
+    assert (gd = Gvar v).
+    { inv Q. inv H1. simpl in *. f_equal. f_equal.
+      destruct info1, info2; auto.
+      inv H2; auto; discriminate. }
+    subst gd. exists v; auto.
+  Qed.
+
+  Theorem initial_mem_matches (prog : program) m
+    (INIT : Genv.init_mem prog = Some m):
+    let ge := Genv.globalenv prog in
+    exists bc,
+       genv_match bc ge
+    /\ bc_below bc (Mem.nextblock m)
+    /\ ValueAnalysis.bc_nostack bc
+    /\ (forall cunit, linkorder cunit prog -> romatch bc m (ValueAnalysis.romem_for cunit))
+    /\ (forall b, Mem.valid_block m b -> bc b <> BCinvalid).
+  Proof.
+    intro ge.
+    ecase ValueAnalysis.initial_block_classification as (bc & GE & BELOW & NOSTACK & INV & VALID); eauto.
+    exists bc; ValueAnalysis.splitall; auto.
+    intros.
+    assert (A: ValueAnalysis.initial_mem_match bc m ge).
+    { eapply (ValueAnalysis.alloc_globals_match prog bc GE) with (m := Mem.empty); auto.
+      red. unfold Genv.find_symbol; simpl; intros.
+      rewrite ValueAnalysis.genv_find_empty in H1.
+      discriminate.
     }
-    intros. exploit list_in_map_inv; eauto. intros (r & P & Q). subst v.
-    { apply D with (areg ae' r). auto with va. }
-    { eapply romatch_free; eauto. }
-    eapply mmatch_free; eauto.
+    assert (B: ValueAnalysis.romem_consistent (prog_defmap prog) (ValueAnalysis.romem_for cunit))
+        by (apply romem_for_consistent_2; auto).
+    red; intros.
+    exploit B; eauto. intros (v & DM & RO & NVOL & DEFN & EQ).
+    rewrite Genv.find_def_symbol in DM. destruct DM as (b1 & FS & FD).
+    rewrite <- Genv.find_var_info_iff in FD.
+    assert (b1 = b).
+    { rewrite INV with (b:=b) in FS by auto.
+      congruence.
+    }
+    subst b1.
+    split. subst ab. apply ValueAnalysis.store_init_data_list_summary. constructor.
+    split. subst ab. eapply A; eauto.
+    exploit Genv.init_mem_characterization; eauto.
+    intros (P & Q & R).
+    intros; red; intros. exploit Q; eauto. intros [U V].
+    unfold Genv.perm_globvar in V; rewrite RO, NVOL in V. inv V.
+  Qed.
 
-  + (* builtin *)
-    subst.
-    assert (SPVALID: Plt sp0 (Mem.nextblock m')) by (eapply mmatch_below; eauto with va).
-    eapply propagate_to_final with (ib := ib) (ae := ae) (am := am) in IN'; cycle 1.
-    { cbn. left. reflexivity. }
-    subst.
-    set (aargs := map (ValueAnalysis.abuiltin_arg ae' am' rm) args) in *.
-    assert (ARGS: list_forall2 (vmatch bc) vargs aargs) by (eapply ValueAnalysis.abuiltin_args_sound; eauto).
-    destruct (pincl (am_nonstack am') Nonstack &&
-                forallb (fun av => vpincl av Nonstack) aargs)
-             eqn: NOLEAK.
-    * (* private builtin call *)
-       exploit (ValueAnalysis.hide_stack ge); eauto.
-       { InvBooleans. rewrite forallb_forall in H2. apply pincl_ge; auto. }
-       intros (bc1 & A & B & C & D & E & F & G).
-       
-       exploit (ValueAnalysis.external_call_match ge); eauto.
-       { InvBooleans. rewrite forallb_forall in H2.
-         intros. exploit list_forall2_in_left; eauto.
-         intros (av & U & V).
-         eapply D; eauto with va.
-         apply vpincl_ge.
-         apply H2; auto.
-       }
-       intros (bc2 & J & K & L & M & N & O & P & Q).
-       
-       exploit (ValueAnalysis.return_from_private_call ge bc bc2); eauto.
-       { eapply mmatch_below; eauto. }
-       { rewrite K; auto. }
-       { intros. rewrite K; auto. rewrite C; auto. }
-       { apply bmatch_inv with m'. eapply mmatch_stack; eauto.
-         intros. apply Q; auto.
-       }
-       { eapply external_call_nextblock; eauto. }
-       intros (bc3 & U & V & W & X & Y & Z & AA).
-       
-       destruct ef.
+  Lemma initial_valid_callstate prog b f m cu:
+    let ge := Genv.globalenv prog in
+    Genv.init_mem prog = Some m ->
+    Genv.find_symbol ge prog.(prog_main) = Some b ->
+    Genv.find_funct_ptr ge b = Some f ->
+    IR.funsig f = signature_main ->
+    forall (LINK : linkorder cu prog),
+    exists gh, valid_callstate (get_prog_info cu) (Genv.globalenv prog) gh m nil.
+  Proof.
+    intros.
+    ecase initial_mem_matches as (bc & GE & ? & NS & RO & ?); eauto.
+    exists bc; constructor; auto.
+    apply mmatch_inj_top with m.
+    replace (inj_of_bc bc) with (Mem.flat_inj (Mem.nextblock m)).
+    eapply Genv.initmem_inject; eauto.
+    symmetry; apply Axioms.extensionality; unfold Mem.flat_inj; intros x.
+    destruct (plt x (Mem.nextblock m)).
+    apply inj_of_bc_valid; auto.
+    unfold inj_of_bc. erewrite bc_below_invalid; eauto.
+  Qed.
 
-      all: unfold ValueAnalysis.transfer_builtin, ValueAnalysis.transfer_builtin_default, ValueAnalysis.analyze_call in IN'; fold aargs in IN';
-        try rewrite NOLEAK in IN'.
-
-      ++  eapply sound_succ_state with (bc := bc3); eauto.
-         { apply ValueAnalysis.set_builtin_res_sound; eauto. }
-         { apply sound_stack_exten with bc.
-           apply sound_stack_inv with m'.
-           { eapply sound_stack_istep with (m := m) (rs := rs); eauto. }
-           intros. apply Q. red. eapply Plt_trans; eauto.
-           rewrite C; auto with ordered_type.
-           exact AA.
-         }
-      ++ (* builtin function *)
-        destruct (lookup_builtin_function name sg) as [bf|] eqn:LK; auto.
-        destruct (ValueAnalysis.eval_static_builtin_function ae' am' rm bf args) as [av|] eqn:ES; auto.
-        { cbn in H0. red in H0. rewrite LK in H0. inv H0.
-          eapply sound_succ_state; eauto. simpl; auto.
-          apply ValueAnalysis.set_builtin_res_sound; auto.
-          eapply ValueAnalysis.eval_static_builtin_function_sound; eauto.
-          eapply sound_stack_istep with (m := m) (rs := rs); eauto.
-        }
-        { cbn in H0. red in H0. rewrite LK in H0. inv H0.
-          eapply sound_succ_state; eauto.
-          { apply ValueAnalysis.set_builtin_res_sound; auto. }
-          apply sound_stack_exten with (bc := bc).
-          { eapply sound_stack_istep with (m := m) (rs := rs); eauto. }
-          assumption.
-        }
-        eapply sound_succ_state with (bc := bc3); eauto.
-        { apply ValueAnalysis.set_builtin_res_sound; auto. }
-        apply sound_stack_exten with bc.
-        { apply sound_stack_inv with m'.
-          {  eapply sound_stack_istep with (m := m) (rs := rs); eauto. }
-          intros. apply Q.
-          { red. eapply Plt_trans; eauto. }
-          rewrite C. assumption.
-          auto with ordered_type.
-        }
-        exact AA.
-      ++ (* runtime *)
-        eapply sound_succ_state with (bc := bc3); eauto.
-         { apply ValueAnalysis.set_builtin_res_sound; eauto. }
-         { apply sound_stack_exten with bc.
-           apply sound_stack_inv with m'.
-           { eapply sound_stack_istep with (m := m) (rs := rs); eauto. }
-           intros. apply Q. red. eapply Plt_trans; eauto.
-           rewrite C; auto with ordered_type.
-           exact AA.
-         }
-      ++ (* volatile load *)
-        inv H0. destruct args as [ | addr l]; subst aargs; inv ARGS.
-        destruct l; cycle 1.
-        { cbn in H6. inv H6. }
-        clear H6.
-        eapply sound_succ_state; eauto; cycle 1.
-        { eapply sound_stack_istep with (m := m) (rs := rs); eauto. }
-        apply ValueAnalysis.set_builtin_res_sound; auto.
-        inv H1.
-        ** (* true volatile access *)
-          assert (VV: vmatch bc v (Ifptr Glob)).
-          { inv H3; simpl in *; constructor.
-            econstructor. eapply GE; eauto. }
-          destruct (va_strict tt). apply vmatch_lub_r. apply vnormalize_sound. auto.
-          apply vnormalize_sound. eapply vmatch_ge; eauto. constructor. constructor.
-        ** (* normal memory access *)
-          pose proof (loadv_sound bc chunk m'0 (Vptr b ofs) _ rm am' _ H2 RO' MM' H4) as LOAD.
-          destruct (va_strict tt).
-          { apply vmatch_lub_l. auto. }
-          { eapply vnormalize_cast; eauto. eapply vmatch_top; eauto. }
-          
-      ++ (* volatile store *)
-        inv H0. inv H. inv H5. inv H6.
-        exploit (ValueAnalysis.abuiltin_arg_sound ge).
-        exact EM'. exact RO'. exact MM'. assumption. exact SP. exact H4.
-        intro MATCH_v.
-        exploit (ValueAnalysis.abuiltin_arg_sound ge).
-        exact EM'. exact RO'. exact MM'. assumption. exact SP. exact H3.
-        intro MATCH_addr.
-
-        inv H1.
-        ** (* true volatile access *)
-          eapply sound_succ_state with (bc := bc); eauto.
-          { apply ValueAnalysis.set_builtin_res_sound; auto. constructor. }
-          apply mmatch_lub_l; auto.
-          {  eapply sound_stack_istep with (m := m) (rs := rs); eauto. }        
-        ** (* normal memory access *)
-          eapply sound_succ_state with (bc := bc); eauto.
-          { apply ValueAnalysis.set_builtin_res_sound; auto. constructor. }
-          { apply mmatch_lub_r.
-            eapply storev_sound; eauto. auto. }
-          { eapply romatch_store; eauto. }
-          eapply sound_stack_store; eauto.
-          { eapply match_not_invalid. exact MATCH_v. }
-          {  eapply sound_stack_istep with (m := m) (rs := rs); eauto. }
-          
-      ++ (* malloc *)
-        inv H0.
-        eapply sound_succ_state with (bc := bc3); eauto.
-        { apply ValueAnalysis.set_builtin_res_sound; auto. }
-        apply sound_stack_exten with bc.
-        { apply sound_stack_inv with m'.
-          {  eapply sound_stack_istep with (m := m) (rs := rs); eauto. }
-          intros. apply Q.
-          { red. eapply Plt_trans; eauto. }
-          rewrite C. assumption.
-          auto with ordered_type.
-        }
-        exact AA.
-        
-      ++ (* free *)
-        inv H0.
-        { eapply sound_succ_state; eauto.
-          { apply ValueAnalysis.set_builtin_res_sound; auto. }
-          { eapply sound_stack_free.
-            eassumption.
-            apply sound_stack_exten with (bc := bc). 2: assumption.
-            eapply sound_stack_istep with (m := m) (rs := rs); eauto.
-          }
-        }
-        { eapply sound_succ_state; eauto.
-          { apply ValueAnalysis.set_builtin_res_sound; auto. }
-          { apply sound_stack_exten with (bc := bc). 2: assumption.
-            eapply sound_stack_istep with (m := m) (rs := rs); eauto.
-          }
-        }
-        
-      ++ (* memcpy *)
-        inv H0. inv H. inv H12. inv H13.
-         exploit (ValueAnalysis.abuiltin_arg_sound ge).
-        exact EM'. exact RO'. exact MM'. assumption. eassumption.
-        exact H11.
-        intro MATCH1.
-        exploit (ValueAnalysis.abuiltin_arg_sound ge).
-        exact EM'. exact RO'. exact MM'. assumption. eassumption.
-        exact H10.
-        intro MATCH2.
-        eapply sound_succ_state with (bc := bc); eauto.
-        { apply ValueAnalysis.set_builtin_res_sound; eauto.
-          constructor. }
-        { eapply storebytes_sound; eauto.
-          apply match_aptr_of_aval; auto.
-          eapply Mem.loadbytes_length; eauto.
-          intros. eapply loadbytes_sound; eauto.
-          apply match_aptr_of_aval; auto.
-        }
-        eapply romatch_storebytes; eauto.
-        eapply sound_stack_storebytes; eauto.
-        eapply sound_stack_istep with (m := m) (rs := rs); eauto.
-      ++ (* annot *)
-        inv H0.
-        eapply sound_succ_state; eauto; cycle 1.
-        { eapply sound_stack_istep with (m := m) (rs := rs); eauto. }
-        apply ValueAnalysis.set_builtin_res_sound; auto. constructor.
-      ++ (* annot_val *)
-        inv H0.
-        destruct args.
-        { eapply sound_succ_state; eauto; cycle 1.
-          { apply sound_stack_exten with (bc := bc). 2: assumption.
-            eapply sound_stack_istep with (m := m) (rs := rs); eauto. }
-          apply ValueAnalysis.set_builtin_res_sound; auto.
-        }
-        destruct args; cycle 1.
-        { eapply sound_succ_state; eauto; cycle 1.
-          { apply sound_stack_exten with (bc := bc). 2: assumption.
-            eapply sound_stack_istep with (m := m) (rs := rs); eauto. }
-          apply ValueAnalysis.set_builtin_res_sound; auto.
-        }
-        { eapply sound_succ_state; eauto; cycle 1.
-          { eapply sound_stack_istep with (m := m) (rs := rs); eauto. }
-          inv ARGS.
-          apply ValueAnalysis.set_builtin_res_sound; auto.
-        }
-      ++ (* inline_asm *)
-         eapply sound_succ_state with (bc := bc3); eauto.
-        { apply ValueAnalysis.set_builtin_res_sound; auto. }
-        apply sound_stack_exten with bc.
-        { apply sound_stack_inv with m'.
-          {  eapply sound_stack_istep with (m := m) (rs := rs); eauto. }
-          intros. apply Q.
-          { red. eapply Plt_trans; eauto. }
-          rewrite C. assumption.
-          auto with ordered_type.
-        }
-        exact AA.
-
-      ++ (* debug *)
-        inv H0.
-        eapply sound_succ_state; eauto; cycle 1.
-        { eapply sound_stack_istep with (m := m) (rs := rs); eauto. }
-        apply ValueAnalysis.set_builtin_res_sound; auto. constructor.
-        
-      ++ (* profiling *)
-        inv H0.
-        eapply sound_succ_state; eauto; cycle 1.
-        { apply sound_stack_exten with (bc := bc). 2: assumption.
-          eapply sound_stack_istep with (m := m) (rs := rs); eauto. }
-        apply ValueAnalysis.set_builtin_res_sound; auto.
-
-    * (* public builtin call *)
-      exploit (ValueAnalysis.anonymize_stack ge); eauto.
-      intros (bc1 & A & B & C & D & E & F & G).
-      exploit (ValueAnalysis.external_call_match ge); eauto.
-      { intros.
-        exploit list_forall2_in_left; eauto.
-        intros (av & U & V). eapply D; eauto with va.
-      }
-      intros (bc2 & J & K & L & M & N & O & P & Q).
-      exploit (ValueAnalysis.return_from_public_call ge bc bc2); eauto.
-      { eapply mmatch_below; eauto. }
-      { rewrite K; auto. }
-      { intros. rewrite K; auto. rewrite C; auto. }
-      { eapply external_call_nextblock; eauto. }
-      intros (bc3 & U & V & W & X & Y & Z & AA).
-
-      destruct ef.
-      all: unfold ValueAnalysis.transfer_builtin, ValueAnalysis.transfer_builtin_default, ValueAnalysis.analyze_call in IN'; fold aargs in IN';
-        try rewrite NOLEAK in IN'.
-
-      ++ eapply sound_succ_state with (bc := bc3); eauto.
-         { apply ValueAnalysis.set_builtin_res_sound; eauto. }
-         { apply sound_stack_exten with bc.
-           apply sound_stack_inv with m'.
-           { eapply sound_stack_istep with (m := m) (rs := rs); eauto. }
-           intros. apply Q. red. eapply Plt_trans; eauto.
-           rewrite C; auto with ordered_type.
-           exact AA.
-         }
-      ++ (* builtin function *)
-        destruct (lookup_builtin_function name sg) as [bf|] eqn:LK; auto.
-        destruct (ValueAnalysis.eval_static_builtin_function ae' am' rm bf args) as [av|] eqn:ES; auto.
-        { cbn in H0. red in H0. rewrite LK in H0. inv H0.
-          eapply sound_succ_state; eauto. simpl; auto.
-          apply ValueAnalysis.set_builtin_res_sound; auto.
-          eapply ValueAnalysis.eval_static_builtin_function_sound; eauto.
-          eapply sound_stack_istep with (m := m) (rs := rs); eauto.
-        }
-        { cbn in H0. red in H0. rewrite LK in H0. inv H0.
-          eapply sound_succ_state; eauto.
-          { apply ValueAnalysis.set_builtin_res_sound; auto. }
-          apply sound_stack_exten with (bc := bc).
-          { eapply sound_stack_istep with (m := m) (rs := rs); eauto. }
-          assumption.
-        }
-        eapply sound_succ_state with (bc := bc3); eauto.
-        { apply ValueAnalysis.set_builtin_res_sound; auto. }
-        apply sound_stack_exten with bc.
-        { apply sound_stack_inv with m'.
-          {  eapply sound_stack_istep with (m := m) (rs := rs); eauto. }
-          intros. apply Q.
-          { red. eapply Plt_trans; eauto. }
-          rewrite C. assumption.
-          auto with ordered_type.
-        }
-        exact AA.
-      ++ (* runtime *)
-        eapply sound_succ_state with (bc := bc3); eauto.
-         { apply ValueAnalysis.set_builtin_res_sound; eauto. }
-         { apply sound_stack_exten with bc.
-           apply sound_stack_inv with m'.
-           { eapply sound_stack_istep with (m := m) (rs := rs); eauto. }
-           intros. apply Q. red. eapply Plt_trans; eauto.
-           rewrite C; auto with ordered_type.
-           exact AA.
-         }
-      ++ (* volatile load *)
-        inv H0. destruct args as [ | addr l]; subst aargs; inv ARGS.
-        destruct l; cycle 1.
-        { cbn in H6. inv H6. }
-        clear H6.
-        eapply sound_succ_state; eauto; cycle 1.
-        { eapply sound_stack_istep with (m := m) (rs := rs); eauto. }
-        apply ValueAnalysis.set_builtin_res_sound; auto.
-        inv H1.
-        ** (* true volatile access *)
-          assert (VV: vmatch bc v (Ifptr Glob)).
-          { inv H3; simpl in *; constructor.
-            econstructor. eapply GE; eauto. }
-          destruct (va_strict tt). apply vmatch_lub_r. apply vnormalize_sound. auto.
-          apply vnormalize_sound. eapply vmatch_ge; eauto. constructor. constructor.
-        ** (* normal memory access *)
-          pose proof (loadv_sound bc chunk m'0 (Vptr b ofs) _ rm am' _ H2 RO' MM' H4) as LOAD.
-          destruct (va_strict tt).
-          { apply vmatch_lub_l. auto. }
-          { eapply vnormalize_cast; eauto. eapply vmatch_top; eauto. }
-          
-      ++ (* volatile store *)
-        inv H0. inv H. inv H5. inv H6.
-        exploit (ValueAnalysis.abuiltin_arg_sound ge).
-        exact EM'. exact RO'. exact MM'. assumption. exact SP. exact H4.
-        intro MATCH_v.
-        exploit (ValueAnalysis.abuiltin_arg_sound ge).
-        exact EM'. exact RO'. exact MM'. assumption. exact SP. exact H3.
-        intro MATCH_addr.
-
-        inv H1.
-        ** (* true volatile access *)
-          eapply sound_succ_state with (bc := bc); eauto.
-          { apply ValueAnalysis.set_builtin_res_sound; auto. constructor. }
-          apply mmatch_lub_l; auto.
-          {  eapply sound_stack_istep with (m := m) (rs := rs); eauto. }        
-        ** (* normal memory access *)
-          eapply sound_succ_state with (bc := bc); eauto.
-          { apply ValueAnalysis.set_builtin_res_sound; auto. constructor. }
-          { apply mmatch_lub_r.
-            eapply storev_sound; eauto. auto. }
-          { eapply romatch_store; eauto. }
-          eapply sound_stack_store; eauto.
-          { eapply match_not_invalid. exact MATCH_v. }
-          {  eapply sound_stack_istep with (m := m) (rs := rs); eauto. }
-          
-      ++ (* malloc *)
-        inv H0.
-        eapply sound_succ_state with (bc := bc3); eauto.
-        { apply ValueAnalysis.set_builtin_res_sound; auto. }
-        apply sound_stack_exten with bc.
-        { apply sound_stack_inv with m'.
-          {  eapply sound_stack_istep with (m := m) (rs := rs); eauto. }
-          intros. apply Q.
-          { red. eapply Plt_trans; eauto. }
-          rewrite C. assumption.
-          auto with ordered_type.
-        }
-        exact AA.
-        
-      ++ (* free *)
-        inv H0.
-        { eapply sound_succ_state; eauto.
-          { apply ValueAnalysis.set_builtin_res_sound; auto. }
-          { eapply sound_stack_free.
-            eassumption.
-            apply sound_stack_exten with (bc := bc). 2: assumption.
-            eapply sound_stack_istep with (m := m) (rs := rs); eauto.
-          }
-        }
-        { eapply sound_succ_state; eauto.
-          { apply ValueAnalysis.set_builtin_res_sound; auto. }
-          { apply sound_stack_exten with (bc := bc). 2: assumption.
-            eapply sound_stack_istep with (m := m) (rs := rs); eauto.
-          }
-        }
-        
-      ++ (* memcpy *)
-        inv H0. inv H. inv H12. inv H13.
-         exploit (ValueAnalysis.abuiltin_arg_sound ge).
-        exact EM'. exact RO'. exact MM'. assumption. eassumption.
-        exact H11.
-        intro MATCH1.
-        exploit (ValueAnalysis.abuiltin_arg_sound ge).
-        exact EM'. exact RO'. exact MM'. assumption. eassumption.
-        exact H10.
-        intro MATCH2.
-        eapply sound_succ_state with (bc := bc); eauto.
-        { apply ValueAnalysis.set_builtin_res_sound; eauto.
-          constructor. }
-        { eapply storebytes_sound; eauto.
-          apply match_aptr_of_aval; auto.
-          eapply Mem.loadbytes_length; eauto.
-          intros. eapply loadbytes_sound; eauto.
-          apply match_aptr_of_aval; auto.
-        }
-        eapply romatch_storebytes; eauto.
-        eapply sound_stack_storebytes; eauto.
-        eapply sound_stack_istep with (m := m) (rs := rs); eauto.
-      ++ (* annot *)
-        inv H0.
-        eapply sound_succ_state; eauto; cycle 1.
-        { eapply sound_stack_istep with (m := m) (rs := rs); eauto. }
-        apply ValueAnalysis.set_builtin_res_sound; auto. constructor.
-      ++ (* annot_val *)
-        inv H0.
-        destruct args.
-        { eapply sound_succ_state; eauto; cycle 1.
-          { apply sound_stack_exten with (bc := bc). 2: assumption.
-            eapply sound_stack_istep with (m := m) (rs := rs); eauto. }
-          apply ValueAnalysis.set_builtin_res_sound; auto.
-        }
-        destruct args; cycle 1.
-        { eapply sound_succ_state; eauto; cycle 1.
-          { apply sound_stack_exten with (bc := bc). 2: assumption.
-            eapply sound_stack_istep with (m := m) (rs := rs); eauto. }
-          apply ValueAnalysis.set_builtin_res_sound; auto.
-        }
-        { eapply sound_succ_state; eauto; cycle 1.
-          { eapply sound_stack_istep with (m := m) (rs := rs); eauto. }
-          inv ARGS.
-          apply ValueAnalysis.set_builtin_res_sound; auto.
-        }
-      ++ (* inline_asm *)
-         eapply sound_succ_state with (bc := bc3); eauto.
-        { apply ValueAnalysis.set_builtin_res_sound; auto. }
-        apply sound_stack_exten with bc.
-        { apply sound_stack_inv with m'.
-          {  eapply sound_stack_istep with (m := m) (rs := rs); eauto. }
-          intros. apply Q.
-          { red. eapply Plt_trans; eauto. }
-          rewrite C. assumption.
-          auto with ordered_type.
-        }
-        exact AA.
-
-      ++ (* debug *)
-        inv H0.
-        eapply sound_succ_state; eauto; cycle 1.
-        { eapply sound_stack_istep with (m := m) (rs := rs); eauto. }
-        apply ValueAnalysis.set_builtin_res_sound; auto. constructor.
-        
-      ++ (* profiling *)
-        inv H0.
-        eapply sound_succ_state; eauto; cycle 1.
-        { apply sound_stack_exten with (bc := bc). 2: assumption.
-          eapply sound_stack_istep with (m := m) (rs := rs); eauto. }
-        apply ValueAnalysis.set_builtin_res_sound; auto.
-        
-  + (* jumptable *)
-    subst st'; destruct (transfer_final_nobuiltin_correct bc ge sp0 fin stack f rm ae' am' rs' m' _ _ trace _ rs' m' EM' MM' RO' FINAL NOBUILTIN) as (ae'' & am'' & IN'' & EM'' & AM'').
-    apply propagate_to_final with (ib := ib) (ae := ae) (am := am) in IN''.
-    2: assumption.
-    eapply sound_succ_state0; eauto.
-    apply sound_stack_istep with (ib := entry ib) (fin := Some fin) (ae := ae) (am := am) (rs := rs) (m := m) (rs' := rs'); auto.
-Qed.
-
-
-Theorem sound_step_base:
-  forall st t st' bc,
-    BTL.step false ge st t st' ->
-    sound_state_base bc st ->
-    exists bc', sound_state_base bc' st'.
-Proof.
-  induction 1; rename bc0 into _bc; try rename bc' into _bc'; intro SOUND; inversion SOUND.
-  - (* exec_iblock *)
-    case STEP as (rs' & m' & fin & ISTEP & FINAL).
-    exploit sound_step_base_exec_iblock; eauto.
-    case final_preserv_bc; eauto.
-  - (* internal call *)
-    exploit (ValueAnalysis.allocate_stack ge); eauto.
-    intros (bc' & A & B & C & D & E & F & G).
-    exists bc'.
-    exploit (analyze_entrypoint rm f args m' bc'); eauto.
-    intros (ae & am & AN & EM & MM').
-    econstructor; eauto.
-    erewrite Mem.alloc_result by eauto.
-    apply sound_stack_exten with bc; auto.
-    apply sound_stack_inv with m; auto.
-    intros. eapply Mem.loadbytes_alloc_unchanged; eauto.
-    intros. apply F. erewrite Mem.alloc_result by eauto. auto.
-
-   - (* external call *) 
-    exploit (ValueAnalysis.external_call_match ge); eauto with va.
-    intros (bc' & A & B & C & D & E & F & G & K).
-    exists bc'.
-    econstructor; eauto.
-    apply sound_stack_new_bound with (Mem.nextblock m).
-    apply sound_stack_exten with bc; auto.
-    apply sound_stack_inv with m; auto.
-    eapply external_call_nextblock; eauto.
-
-  - (* return *)
-    inv STK.
-    + (* from public call *)
-      exploit (ValueAnalysis.return_from_public_call ge); eauto.
-      intros; rewrite SAME; auto.
-      intros (bc1 & A & B & C & D & E & F & G).
-      destruct (analyze rm f)#pc as [ |ae' am'] eqn:EQ; simpl in AN; try contradiction. destruct AN as [A1 A2].
-      exists bc1; eapply sound_regular_state; eauto.
-      apply sound_stack_exten with bc'; auto.
-      eapply ematch_ge; eauto. apply ematch_update. auto. auto.
-    + (* from private call *)
-      exploit (ValueAnalysis.return_from_private_call ge); eauto.
-      intros; rewrite SAME; auto.
-      intros (bc1 & A & B & C & D & E & F & G).
-      destruct (analyze rm f)#pc as [ |ae' am'] eqn:EQ; simpl in AN; try contradiction. destruct AN as [A1 A2].
-      exists bc1; eapply sound_regular_state; eauto.
-      apply sound_stack_exten with bc'; auto.
-      eapply ematch_ge; eauto. apply ematch_update. auto. auto.
-Qed.
-End SOUNDNESS.
-
-Section INITIAL2.
-Variable prog: program.
-
-Let ge := Genv.globalenv prog.
-
-Lemma romem_for_consistent_2:
-  forall (cunit : program), linkorder cunit prog ->
-  ValueAnalysis.romem_consistent (prog_defmap prog) (ValueAnalysis.romem_for cunit).
-Proof.
-  intros; red; intros.
-  exploit (ValueAnalysis.romem_for_consistent cunit); eauto. intros (v & DM & RO & VO & DEFN & AB).
-  destruct (prog_defmap_linkorder _ _ _ _ H DM) as (gd & P & Q).
-  assert (gd = Gvar v).
-  { inv Q. inv H2. simpl in *. f_equal. f_equal.
-    destruct info1, info2; auto.
-    inv H3; auto; discriminate. }
-  subst gd. exists v; auto.
-Qed.
   
-Theorem initial_mem_matches:
-  forall m
-  (INIT : Genv.init_mem prog = Some m),
-  exists bc,
-     genv_match bc ge
-  /\ bc_below bc (Mem.nextblock m)
-  /\ ValueAnalysis.bc_nostack bc
-  /\ (forall cunit, linkorder cunit prog -> romatch bc m (ValueAnalysis.romem_for cunit))
-  /\ (forall b, Mem.valid_block m b -> bc b <> BCinvalid).
-Proof.
-  intros.
-  exploit ValueAnalysis.initial_block_classification; eauto. intros (bc & GE & BELOW & NOSTACK & INV & VALID).
-  exists bc; ValueAnalysis.splitall; auto.
-  intros.
-  assert (A: ValueAnalysis.initial_mem_match bc m ge).
-  { eapply (ValueAnalysis.alloc_globals_match prog bc GE) with (m := Mem.empty); auto.
-    red. unfold Genv.find_symbol; simpl; intros.
-    rewrite ValueAnalysis.genv_find_empty in H1.
-    discriminate.
-  }
-  assert (B: ValueAnalysis.romem_consistent (prog_defmap prog) (ValueAnalysis.romem_for cunit))
-      by (apply romem_for_consistent_2; auto).
-  red; intros.
-  exploit B; eauto. intros (v & DM & RO & NVOL & DEFN & EQ).
-  rewrite Genv.find_def_symbol in DM. destruct DM as (b1 & FS & FD).
-  rewrite <- Genv.find_var_info_iff in FD.
-  assert (b1 = b).
-  { rewrite INV with (b:=b) in FS by auto.
-    congruence.
-  }
-  subst b1.
-  split. subst ab. apply ValueAnalysis.store_init_data_list_summary. constructor.
-  split. subst ab. eapply A; eauto.
-  exploit Genv.init_mem_characterization; eauto.
-  intros (P & Q & R).
-  intros; red; intros. exploit Q; eauto. intros [U V].
-  unfold Genv.perm_globvar in V; rewrite RO, NVOL in V. inv V.
-Qed.
+  Lemma sound_tailcall pi ge gh sp m lo hi m' rs aa args
+    (MATCH : asmatch pi ge gh sp rs m aa)
+    (MEM : Mem.free m sp lo hi = Some m'):
+    exists gh',
+      valid_callstate pi ge gh' m' (rs ## args) /\
+      (forall gh1 m1, succ_state pi ge (Mem.nextblock m') gh' m' gh1 m1 ->
+                      succ_state pi ge sp gh m gh1 m1).
+  Proof.
+    case aa as (ae, am), MATCH.
+    ecase (ValueAnalysis.anonymize_stack ge) as (bc' & A & B & C & D & E & F & G); eauto.
+    exists bc'; split; [constructor; auto|].
+    - apply Forall_map; apply Forall_forall.
+      intros r _.
+      eapply D; eauto with va.
+    - eapply romatch_free; eauto.
+    - eapply mmatch_free; eauto.
+    - intros ? ? SUCC.
+      erewrite Mem.nextblock_free in SUCC by eauto.
+      do 2 only 1 : eapply succ_state_trans.
+      + eapply succ_state_free; eauto.
+      + eapply succ_state_new_bc; intros.
+        apply C; apply Plt_ne; assumption.
+      + eapply succ_state_new_bound; eauto.
+        apply Plt_Ple. eapply mmatch_below; eauto. congruence.
+  Qed.
+  
+  Lemma sound_return pi ge gh sp m lo hi m' rs aa or
+    (MATCH : asmatch pi ge gh sp rs m aa)
+    (MEM : Mem.free m sp lo hi = Some m'):
+    exists gh',
+      valid_returnstate pi ge gh' m' (regmap_optget or Vundef rs) /\
+      succ_state pi ge sp gh m gh' m'.
+  Proof.
+    case aa as (ae, am), MATCH.
+    ecase (ValueAnalysis.anonymize_stack ge) as (bc' & A & B & C & D & E & F & G); eauto.
+    exists bc'; split; [constructor;auto|].
+    - destruct or; simpl; unshelve eauto with va.
+      constructor.
+    - eapply romatch_free; eauto.
+    - eapply mmatch_free; eauto.
+    - eapply succ_state_trans.
+      + eapply succ_state_free; eauto.
+      + eapply succ_state_new_bc; intros.
+        apply C; apply Plt_ne; assumption.
+  Qed.
+  
+  Lemma sound_external_call pi ge gh m args ef t res m'
+    (VCS : valid_callstate pi ge gh m args)
+    (EXTCALL : external_call ef ge args m t res m'):
+    exists gh',
+      valid_returnstate pi ge gh' m' res /\
+      succ_state pi ge (Mem.nextblock m) gh m gh' m'.
+  Proof.
+    case VCS as [].
+    rewrite Forall_forall in ARGS.
+    ecase (ValueAnalysis.external_call_match ge) as (bc' & A & B & C & D & E & F & G & K); eauto.
+    exists bc'; split; [constructor; auto|constructor].
+    - apply B.
+    - intros; rewrite <- K; auto.
+    - eapply external_call_nextblock; eassumption.
+  Qed.
 
-Inductive sound_state: state -> Prop :=
-  | sound_state_intro: forall st,
-      (forall cunit, linkorder cunit prog -> exists bc, sound_state_base cunit ge bc st) ->
-      sound_state st.
+  Lemma function_init pi ge gh m args f m' sp
+    (VCS : valid_callstate pi ge gh m args)
+    (ALLOC: Mem.alloc m 0 (IR.fn_stacksize f) = (m', sp)):
+    exists aa gh',
+      entry_state f = Astate aa /\
+      asmatch pi ge gh' sp (RTL.init_regs args (IR.fn_params f)) m' aa /\
+      succ_state pi ge sp gh m gh' m'.
+  Proof.
+    case VCS as [].
+    ecase (ValueAnalysis.allocate_stack ge) as (bc' & A & B & C & D & E & F & G); eauto.
+    eexists (mk_astate _ _), bc'; split. reflexivity.
+    split; [constructor; auto|].
+    - apply ematch_init.
+      apply Forall_forall; eapply Forall_impl. 2:exact ARGS.
+      simpl. intro; apply G.
+    - constructor.
+      + exact F.
+      + apply Mem.alloc_result in ALLOC as sp_eq; subst sp.
+        intros; erewrite <- Mem.loadbytes_alloc_unchanged; eauto.
+      + apply Mem.nextblock_alloc in ALLOC as ->. apply Ple_succ.
+  Qed.
 
-Theorem sound_step:
-  forall st t st', step false ge st t st' -> sound_state st -> sound_state st'.
-Proof.
-  intros. inv H0. constructor; intros.
-  ecase H1 as [bc]; eauto.
-  eapply sound_step_base; eauto.
-Qed.
+  Section TRANSFER_SOUNDNDESS.
 
-Remark sound_state_inv:
-  forall st cunit,
-  sound_state st -> linkorder cunit prog -> exists bc, sound_state_base cunit ge bc st.
-Proof.
-  intros. inv H. eauto.
-Qed.
+    Variables (pi : prog_info) (ge : genv) (gh : ghost_env) (sp : block) (rs : RTL.regset) (m : mem)
+              (s0 : astate).
 
-Require Import Axioms.
+  Lemma transfer_op_correct op args res v
+    (MATCH : asmatch pi ge gh sp rs m s0)
+    (EVAL  : eval_operation ge (Vptr sp Ptrofs.zero) op rs ## args m = Some v):
+    exists s1,
+      transfer_op pi op args res s0 = Astate s1 /\
+      asmatch pi ge gh sp (rs#res <- v) m s1.
+  Proof.
+    case s0 as (ae, am), MATCH.
+    eexists (mk_astate _ _); split. reflexivity.
+    constructor; auto.
+    apply ematch_update; auto.
+    eapply eval_static_operation_sound; eauto with va.
+  Qed.
 
-Theorem sound_initial:
-  forall st, initial_state prog st -> sound_state st.
-Proof.
-  destruct 1.
-  exploit initial_mem_matches; eauto.
-  intros (bc & GE & BELOW & NOSTACK & RM & VALID).
-  constructor; intros. exists bc; apply sound_call_state.
-- constructor.
-- simpl; tauto.
-- apply RM; auto.
-- apply mmatch_inj_top with m0.
-  replace (inj_of_bc bc) with (Mem.flat_inj (Mem.nextblock m0)).
-  eapply Genv.initmem_inject; eauto.
-  symmetry; apply extensionality; unfold Mem.flat_inj; intros x.
-  destruct (plt x (Mem.nextblock m0)).
-  apply inj_of_bc_valid; auto.
-  unfold inj_of_bc. erewrite bc_below_invalid; eauto.
-- exact GE.
-- exact NOSTACK.
-Qed.
-End INITIAL2.
+  Lemma transfer_load_correct trap chunk addr args res v
+    (MATCH : asmatch pi ge gh sp rs m s0)
+    (LOAD  : RTL.has_loaded ge (Vptr sp Ptrofs.zero) rs m chunk addr args v trap):
+    exists s1,
+      transfer_load pi trap chunk addr args res s0 = Astate s1 /\
+      asmatch pi ge gh sp (rs#res <- v) m s1.
+  Proof.
+    case s0 as (ae, am), MATCH.
+    eexists (mk_astate _ _); split. reflexivity.
+    constructor; auto.
+    apply ematch_update; auto.
+    inv LOAD.
+    - (* has_loaded_normal *)
+      eapply eval_static_addressing_sound in EVAL; eauto with va.
+      eapply loadv_sound in LOAD0; eauto.
+      case trap; eauto using vmatch_top.
+    - (* has_loaded_default *)
+      constructor.
+  Qed.
+
+  Lemma transfer_store_correct chunk addr args a src m'
+    (MATCH : asmatch pi ge gh sp rs m s0)
+    (EVAL  : eval_addressing ge (Vptr sp Ptrofs.zero) addr rs##args = Some a)
+    (STORE : Mem.storev chunk m a rs # src = Some m'):
+    exists s1,
+      transfer_store pi chunk addr args src s0 = Astate s1 /\
+      asmatch pi ge gh sp rs m' s1 /\
+      succ_state pi ge sp gh m gh m'.
+  Proof.
+    case s0 as (ae, am), MATCH.
+    eapply eval_static_addressing_sound in EVAL; eauto with va.
+    eexists (mk_astate _ _); split. reflexivity.
+    split. constructor; eauto with va.
+    - eapply storev_sound; eauto.
+    - destruct a; try discriminate STORE; simpl in STORE.
+      eapply succ_state_store; eauto.
+      eapply match_not_invalid; eauto.
+  Qed.
+
+  Lemma filter_condition_sound cond args ae
+    (EMATCH : ematch gh rs ae)
+    (COND : eval_condition cond (rs ## args) m = Some true):
+    ematch gh rs (filter_condition cond args ae).
+  Proof.
+    unfold filter_condition.
+    apply ematch_restrict_multiple. 2: assumption.
+    apply filter_static_condition_sound with (m := m). 2: assumption.
+    apply ValueAnalysis.aregs_sound.
+    assumption.
+  Qed.
+
+  Lemma transfer_condition_correct cond args b
+    (MATCH : asmatch pi ge gh sp rs m s0)
+    (EVAL : eval_condition cond rs ## args m = Some b):
+    exists s1,
+      (let (sso, snot) := transfer_condition pi cond args s0 in
+       if b then sso else snot) = Astate s1 /\
+      asmatch pi ge gh sp rs m s1.
+  Proof.
+    case s0 as (ae, am), MATCH.
+    assert (EVALN : eval_condition (negate_condition cond) rs ## args m = Some (negb b))
+      by (rewrite eval_negate_condition, EVAL; reflexivity).
+    assert (ARGS: list_forall2 (vmatch gh) rs ## args (aregs ae args))
+      by auto with va.
+    pose proof (eval_static_condition_sound gh cond (rs ## args) m (aregs ae args) ARGS) as COND.
+    unfold transfer_condition; rewrite EVAL in COND.
+    set (sc := eval_static_condition cond (aregs ae args)) in *; clearbody sc.
+    inversion COND; subst;
+      (destruct b; eexists (mk_astate _ _);
+        (split; [reflexivity | try assumption||constructor;auto]));
+      apply filter_condition_sound; eauto.
+  Qed.
+
+  Lemma transfer_call_correct args res
+    (MATCH : asmatch pi ge gh sp rs m s0):
+    exists gh_ce0,
+      valid_callstate pi ge gh_ce0 m (rs ## args) /\
+    forall gh_ce1 m' vres,
+      valid_returnstate pi ge gh_ce1 m' vres ->
+      succ_state pi ge (Mem.nextblock m) gh_ce0 m gh_ce1 m' ->
+    exists s1 gh_cr1,
+      transfer_call pi args res s0 = Astate s1 /\
+      asmatch pi ge gh_cr1 sp (rs # res <- vres) m' s1 /\
+      succ_state pi ge sp gh m gh_cr1 m'.
+  Proof.
+    case s0 as (ae0, am0), MATCH.
+    assert (SP_LT: Plt sp (Mem.nextblock m)).
+      { eapply mmatch_below; eauto. congruence. }
+    unfold transfer_call, ValueAnalysis.transfer_call, ValueAnalysis.analyze_call.
+    case (pincl (am_nonstack am0) Nonstack &&
+          forallb (fun av : aval => vpincl av Nonstack) (aregs ae0 args))
+         eqn:NOLEAK.
+    - (* private call *)
+      InvBooleans. rename H into NSTACK, H0 into ARGS.
+        rewrite forallb_forall, <- Forall_forall in ARGS; apply Forall_map in ARGS.
+      ecase (ValueAnalysis.hide_stack ge) as (bc_ce0 & A & B & C & D & E & F & G); eauto using pincl_ge.
+      exists bc_ce0; split.
+        { constructor; auto.
+          apply Forall_map. eapply Forall_impl. 2:exact ARGS.
+          simpl; intros r INCL; apply vpincl_ge in INCL.
+          eapply D; eauto. }
+
+      intros bc_ce1 m' vres [] [].
+      ecase (ValueAnalysis.return_from_private_call ge)
+        with (caller := gh) (callee := bc_ce1) (bound := Mem.nextblock m) (m := m') (am := am0)
+        as (bc_cr1 & H & I & J & K & L & M & N);
+        eauto using mmatch_below.
+       { rewrite SC_BC; eauto. }
+       { intros. rewrite SC_BC, C by assumption. reflexivity. }
+       { eapply bmatch_ext. { apply MM; assumption. }
+         intros; apply SC_LOAD; assumption. }
+      eexists (mk_astate _ _), bc_cr1; split. reflexivity.
+      split. constructor; auto.
+      + apply ematch_update; auto.
+      + constructor; auto.
+        intros. apply SC_LOAD; auto.
+        * transitivity sp; auto.
+        * rewrite C; auto. apply Plt_ne; assumption.
+
+    - (* public call *)
+      ecase (ValueAnalysis.anonymize_stack ge) as (bc_ce0 & A & B & C & D & E & F & G); eauto.
+      exists bc_ce0; split.
+        { constructor; eauto.
+          apply Forall_map; apply Forall_forall.
+          intros r _; eapply D; eauto. }
+
+      intros bc_ce1 m' vres [] [].
+      ecase (ValueAnalysis.return_from_public_call ge)
+        with (caller := gh) (callee := bc_ce1) (bound := Mem.nextblock m) (m := m')
+        as (bc_cr1 & H & I & J & K & L & M & N);
+        eauto using mmatch_below.
+       { rewrite SC_BC; eauto. }
+       { intros. rewrite SC_BC, C by assumption. reflexivity. }
+      eexists (mk_astate _ _), bc_cr1; split. reflexivity.
+      split. constructor; auto.
+      + apply ematch_update; auto.
+      + constructor; auto.
+        intros. apply SC_LOAD; auto.
+        * transitivity sp; auto.
+        * rewrite C; auto. apply Plt_ne; assumption.
+  Qed.
+
+  Lemma transfer_builtin_correct args vargs ef t vres m' res
+    (MATCH : asmatch pi ge gh sp rs m s0)
+    (EVAL  : eval_builtin_args ge (fun r : positive => rs # r) (Vptr sp Ptrofs.zero) m args vargs)
+    (CALL  : external_call ef ge vargs m t vres m'):
+    exists s1 gh',
+      transfer_builtin pi ef args res s0 = Astate s1 /\
+      asmatch pi ge gh' sp (regmap_setres res vres rs) m' s1 /\
+      succ_state pi ge sp gh m gh' m'.
+  Proof.
+    case s0 as (ae, am), MATCH.
+    unfold transfer_builtin.
+    ecase ValueAnalysis.sound_exec_builtin as (bc' & ae' & am' & -> & EM' & RO' & MM' & GE' & SP' & PR); eauto.
+    eexists (mk_astate _ _), bc'; split. reflexivity.
+    split. constructor; auto.
+    destruct PR; constructor; try assumption.
+    eapply external_call_nextblock; eassumption.
+  Qed.
+
+  Lemma transfer_jumpi_correct arg i
+    (MATCH : asmatch pi ge gh sp rs m s0)
+    (R_EQ : rs # arg = Vint i):
+    exists s1,
+      transfer_jumpi pi arg i s0 = Astate s1 /\
+      asmatch pi ge gh sp rs m s1.
+  Proof.
+    case s0 as (ae, am), MATCH.
+    eexists (mk_astate _ _); split. reflexivity.
+    constructor; auto.
+    apply ematch_restrict. 2:assumption.
+    rewrite R_EQ.
+    constructor.
+  Qed.
+
+  End TRANSFER_SOUNDNDESS.
+
+  Global Opaque transfer_op transfer_load transfer_store filter_condition transfer_condition
+                transfer_call transfer_builtin transfer_jumpi.
+End ValueAADomain.
+
+(* Specialization to BTL *)
+
+Module AAD := ValueAADomain BTL_AnalysisLib.BTL_IRspec.
+Module AA  := BTL_AnalysisLib.BTL_AbstractAnalysis AAD.
+Definition analyze : romem -> BTL.function -> Maps.PMap.t VA.t := AA.analyze.
+
+(* Annotation *)
+
+Module Type AnnotConfig.
+  (* If this option is set, the pass will annotate Vtop on non-reachable points
+     and instead of non-pointer aval (there is an error if the program reach those addresses). *)
+  Parameter conservative_bot : bool.
+End AnnotConfig.
+
+Module BTL_ValueAADomain_Annotate (C : AnnotConfig) <: BTL_AnalysisLib.BTL_AADomain_Annotate.
+  Include AAD.
+  
+  Definition unreachable_inst_promotable (_ : operation + condition) (_ : list reg) := BTL.IPromNone.
+  Definition unreachable_addr_aval : option ValueDomain.aval :=
+    if C.conservative_bot then None else Some Vbot.
+  Definition c_aaddr (a : aval) : option aval :=
+    if C.conservative_bot
+    then match a with
+         | Vbot | I _ | L _ | F _ | FS _ => None
+         | Uns p _ | Sgn p _ | Ptr p | Ifptr p =>
+             match p with
+             | Pbot => None
+             | _ => Some a
+             end
+         end
+    else Some a.
+
+  Lemma c_addr_correct bc v (a: aval):
+    vmatch bc v a ->
+    BTL.vmatch_opt (Some bc) v (c_aaddr a).
+  Proof.
+    unfold c_aaddr; repeat autodestruct; simpl; trivial; eauto using vmatch_top.
+  Qed.
+
+  Definition op_inst_promotable   (_ : prog_info) (_ : astate) (_ : operation) (_ : list reg) := BTL.IPromNone.
+  Definition cond_inst_promotable (_ : prog_info) (_ : astate) (_ : condition) (_ : list reg) := BTL.IPromNone.
+  Definition get_addr_aval (pi : prog_info) (aa : astate) (addr : addressing) (args : list reg) : option aval :=
+    let (ae, am) := aa in
+    c_aaddr (eval_static_addressing addr (aregs ae args)).
+
+  Section SOUNDNESS.
+    Variables (pi : prog_info) (ge : BTL.genv) (gh : ghost_env) (sp : block) (rs : RTL.regset) (m : mem)
+              (aa : astate).
+
+  Lemma op_inst_promotable_correct op prom args
+    (MATCH : asmatch pi ge gh sp rs m aa)
+    (PROM : op_inst_promotable pi aa op args = BTL.IPromotableOp prom)
+    (ALIVE : eval_operation ge (Vptr sp Ptrofs.zero) op rs##args m <> None):
+    BTL.adp_op_promotable ge (Vptr sp Ptrofs.zero) m op prom rs##args.
+  Proof. discriminate PROM. Qed.
+  
+  Lemma cond_inst_promotable_correct cond prom args
+    (MATCH : asmatch pi ge gh sp rs m aa)
+    (PROM : cond_inst_promotable pi aa cond args = BTL.IPromotableCond prom)
+    (ALIVE : eval_condition cond rs##args m <> None):
+    BTL.adp_cond_promotable m cond prom rs##args.
+  Proof. discriminate PROM. Qed.
+
+  Lemma get_addr_aval_correct addr args a
+    (MATCH : asmatch pi ge gh sp rs m aa)
+    (EVAL  : eval_addressing ge (Vptr sp Ptrofs.zero) addr rs##args = Some a):
+    BTL.vmatch_opt (Some gh) a (get_addr_aval pi aa addr args).
+  Proof.
+    case aa as (ae, am).
+    apply c_addr_correct.
+    destruct MATCH.
+    eapply eval_static_addressing_sound; eauto with va.
+  Qed.
+
+  End SOUNDNESS. 
+
+End BTL_ValueAADomain_Annotate.

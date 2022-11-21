@@ -10,7 +10,7 @@ open BTL_Invariants
 
 let undef_node = -1
 
-let mk_iinfo _inumb _opt_info =
+let mk_iinfo_ghost _inumb _opt_info =
   {
     inumb = _inumb;
     opt_info = _opt_info;
@@ -18,13 +18,19 @@ let mk_iinfo _inumb _opt_info =
     liveins = Regset.empty;
   }
 
-let def_iinfo () =
+let new_iinfo (ii : inst_info) _inumb _opt_info : inst_info =
+  BTL.copy_inst_info ii (mk_iinfo_ghost _inumb _opt_info)
+
+let def_iinfo_ghost () =
   {
     inumb = undef_node;
     opt_info = None;
     visited = false;
     liveins = Regset.empty;
   }
+
+let def_iinfo () : inst_info =
+  BTL.make_def_inst_info (def_iinfo_ghost ())
 
 let mk_binfo _bnumb _input_regs _s_output_regs _successors _predecessors =
   {
@@ -80,48 +86,48 @@ let rec reset_visited_ib_rec pc = function
   | Bcond (_, _, ib1, ib2, iinfo) ->
       reset_visited_ib_rec pc ib1;
       reset_visited_ib_rec pc ib2;
-      iinfo.visited <- false
+      iinfo.iinfo_ghost.visited <- false
   | Bnop (Some iinfo)
   | Bop (_, _, _, iinfo)
-  | Bload (_, _, _, _, _, _, iinfo)
-  | Bstore (_, _, _, _, _, iinfo)
+  | Bload (_, _, _, _, _, iinfo)
+  | Bstore (_, _, _, _, iinfo)
   | BF (_, iinfo) ->
-      iinfo.visited <- false
+      iinfo.iinfo_ghost.visited <- false
   | _ -> ()
 
 let get_visited = function
   | Bcond (_, _, _, _, iinfo)
   | Bnop (Some iinfo)
   | Bop (_, _, _, iinfo)
-  | Bload (_, _, _, _, _, _, iinfo)
-  | Bstore (_, _, _, _, _, iinfo)
+  | Bload (_, _, _, _, _, iinfo)
+  | Bstore (_, _, _, _, iinfo)
   | BF (_, iinfo) ->
-      iinfo.visited
+      iinfo.iinfo_ghost.visited
   | _ -> failwith "get_visited: invalid iblock"
 
 let jump_visit = function
   | Bcond (_, _, _, _, iinfo)
   | Bnop (Some iinfo)
   | Bop (_, _, _, iinfo)
-  | Bload (_, _, _, _, _, _, iinfo)
-  | Bstore (_, _, _, _, _, iinfo)
+  | Bload (_, _, _, _, _, iinfo)
+  | Bstore (_, _, _, _, iinfo)
   | BF (_, iinfo) ->
-      if iinfo.visited then true
+      if iinfo.iinfo_ghost.visited then true
       else (
-        iinfo.visited <- true;
+        iinfo.iinfo_ghost.visited <- true;
         false)
   | Bseq (_, _) -> false
   | Bnop None -> true
 
 let rec get_inumb skip_goto = function
-  | BF (Bgoto s, iinfo) -> if skip_goto then p2i s else iinfo.inumb
+  | BF (Bgoto s, iinfo) -> if skip_goto then p2i s else iinfo.iinfo_ghost.inumb
   | BF (_, iinfo)
   | Bnop (Some iinfo)
   | Bop (_, _, _, iinfo)
-  | Bload (_, _, _, _, _, _, iinfo)
-  | Bstore (_, _, _, _, _, iinfo)
+  | Bload (_, _, _, _, _, iinfo)
+  | Bstore (_, _, _, _, iinfo)
   | Bcond (_, _, _, _, iinfo) ->
-      iinfo.inumb
+      iinfo.iinfo_ghost.inumb
   | Bseq (ib1, _) -> get_inumb skip_goto ib1
   | _ -> failwith "get_inumb: Bnop None, invalid iblock"
 
@@ -158,8 +164,8 @@ let get_regindent = function Coq_inr _ -> [] | Coq_inl r -> [ r ]
 let rec get_regs_ib = function
   | Bnop _ -> []
   | Bop (_, args, dest, _) -> dest :: args
-  | Bload (_, _, _, args, _, dest, _) -> dest :: args
-  | Bstore (_, _, args, _, src, _) -> src :: args
+  | Bload (_, _, _, args, dest, _) -> dest :: args
+  | Bstore (_, _, args, src, _) -> src :: args
   | Bcond (_, args, ib1, ib2, _) -> get_regs_ib ib1 @ get_regs_ib ib2 @ args
   | Bseq (ib1, ib2) -> get_regs_ib ib1 @ get_regs_ib ib2
   | BF (Breturn (Some r), _) -> [ r ]
@@ -180,6 +186,13 @@ let find_last_reg_btl elts =
   find_last_reg_btl_rec elts
 
 let plist2IS l = OrdIS.of_list (List.map p2i l)
+
+let rec flatten_iblock_aux ib (k : iblock -> iblock) =
+  match ib with
+  | Bseq (ib1, ib2) -> flatten_iblock_aux ib1 (fun ib -> Bseq (ib, flatten_iblock_aux ib2 k))
+  | _ -> k ib
+
+let flatten_iblock ib = flatten_iblock_aux ib (fun ib -> ib)
 
 (** Invariants map related functions *)
 

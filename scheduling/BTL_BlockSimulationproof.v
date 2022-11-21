@@ -52,7 +52,7 @@ Require Import Coqlib Events Errors OptionMonad.
 Require Import RTL BTL BTL_SEtheory.
 Require Import BTLmatchRTL BTL_BlockSimulation.
 Require Import ValueDomain.
-Require BTL_ValueAnalysisAnnotate BTL_LoadNumbering.
+Require BTL_LoadNumbering BTL_AnalysisLib.
 
 
 Module BTL_BlockSimulationproof (B: BTL_BlockSimulationConfig).
@@ -61,6 +61,8 @@ Include BTL_BlockSimulation B.
 
 Definition match_prog (p tp: program) :=
   match_program (fun cu f tf => transf_fundef (ValueAnalysis.romem_for cu) f = OK tf) eq p tp.
+
+Definition pass := mkpass match_prog.
 
 Lemma transf_program_match:
   forall prog tprog, transf_program prog = OK tprog -> match_prog prog tprog.
@@ -611,17 +613,17 @@ Proof.
 Qed.
 
 
-Module BTL_BlockSimulationCompproof (B: BTL_BlockSimulationConfig).
+Module BTL_BlockSimulationCompproof (B: BTL_BlockSimulationConfig) (AN : BTL_AnalysisLib.BTL_AADomain_Annotate).
 
-Include BTL_BlockSimulationComp B.
+Include BTL_BlockSimulationComp B AN.
 Module SimuProof := BTL_BlockSimulationproof B.
 
 Local Open Scope linking_scope.
 
 Definition passes :=
-  (if number_load tt        then mkpass BTL_LoadNumbering.match_prog else pass_identity _) :::
-  (if btl_value_analysis tt then mkpass VAannot.match_prog           else pass_identity _) :::
-  mkpass SimuProof.match_prog :::
+  (if number_load tt           then mkpass BTL_LoadNumbering.match_prog else pass_identity _) :::
+  (if btl_annotate_analysis tt then mkpass VAannot.match_prog           else pass_identity _) :::
+  SimuProof.pass :::
   pass_nil _.
 
 Definition pass := compose_passes passes.
@@ -631,13 +633,13 @@ Lemma transf_program_match prog tprog:
 Proof.
   unfold transf_program.
   set (p1 := if number_load () then _ else _).
-  set (p2 := if btl_value_analysis () then _ else _).
+  set (p2 := if btl_annotate_analysis () then _ else _).
   intro TR.
   unfold pass, passes; simpl.
   exists p1; split; [|exists p2; split; [|eexists; split; [|reflexivity]]].
   - unfold p1; case number_load. 2:reflexivity.
     apply BTL_LoadNumbering.transf_program_match.
-  - unfold p2; case btl_value_analysis. 2:reflexivity.
+  - unfold p2; case btl_annotate_analysis. 2:reflexivity.
     apply VAannot.transf_program_match.
   - apply SimuProof.transf_program_match; assumption.
 Qed.
@@ -656,20 +658,22 @@ Proof.
   unfold pass, passes; simpl.
   intros (p1 & P1 & p2 & P2 & p3 & P3 & ?); subst p3.
   apply compose_forward_simulations with (L2 := sem false p1); [|
-  apply compose_forward_simulations with (L2 := sem (btl_value_analysis ()) p2); [|
-  apply compose_forward_simulations with (L2 := sem (btl_value_analysis ()) tprog) ]].
+  apply compose_forward_simulations with (L2 := sem (btl_annotate_analysis ()) p2); [|
+  apply compose_forward_simulations with (L2 := sem (btl_annotate_analysis ()) tprog) ]].
   - revert P1; case number_load.
     + simpl. apply BTL_LoadNumbering.transf_program_correct.
     + intros ->. apply forward_simulation_refl.
-  - revert P2; case btl_value_analysis.
+  - revert P2; case btl_annotate_analysis.
     + simpl. apply VAannot.transf_program_correct.
     + intros ->. apply forward_simulation_refl.
   - revert P3. apply SimuProof.transf_program_correct.
-  - case btl_value_analysis.
+  - case btl_annotate_analysis.
     + apply Strict_to_Lax.transf_program.
     + apply forward_simulation_refl.
 Qed.
 
 End PRESERVATION.
+
+Global Opaque pass.
 
 End BTL_BlockSimulationCompproof.

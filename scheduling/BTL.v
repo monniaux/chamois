@@ -18,7 +18,7 @@ Require Import Coqlib Maps.
 Require Import AST Integers Values Events Memory Globalenvs Smallstep.
 Require Import RTL Op Registers OptionMonad.
 Require Import BTL_Invariants.
-Require Import ValueDomain.
+Require Import ValueDomain IntPromotionCommon IntPromotion.
 
 Import ListNotations.
 
@@ -27,9 +27,59 @@ Import ListNotations.
 Definition exit := node.  (* we may generalize this with register renamings at exit, 
                              like in "phi" nodes of SSA-form *)
 
-(* inst_info is a ghost record to provide instruction information through oracles *)
-Parameter inst_info: Set.
-Extract Constant inst_info => "BTLtypes.inst_info".
+(* [inst_info] is composed of a pure part, used in the semantics, as informations for the
+   oracle and as hint for the verifier and a ghost part [inst_info_ghost] used by the oracles. *)
+Parameter inst_info_ghost : Set.
+Extract Constant inst_info_ghost => "BTLtypes.inst_info_ghost".
+
+Inductive inst_promotion_info :=
+  | IPromNone
+  | IPromotableOp   (prom : op_promotion_ceq)
+  | IPromotableCond (prom : cond_promotion_ceq)
+  | IPromotedOp     (op0   : operation) (prom : op_promotion_ceq)   (sgn ret_sgn : bool)
+  | IPromotedCond   (cond0 : condition) (prom : cond_promotion_ceq) (sgn : bool).
+
+Definition proj_inst_promotion_info (iprom : inst_promotion_info) : inst_promotion_info :=
+  match iprom with
+  | IPromotableOp   (mk_op_prom_ceq   (mk_op_prom None None _ _) _ _)
+  | IPromotableCond (mk_cond_prom_ceq (mk_cond_prom None None) _)
+      => IPromNone
+  | _ => iprom
+  end.
+  (* We maintain the invariant that we use [IPromNone] instead of [IPromotableOp]/[IPromotableCond]
+     with both unsigned and signed promotion set to None. *)
+
+Lemma inv_proj_inst_promotion_info iprom iprom'
+  (H : proj_inst_promotion_info iprom = iprom'):
+  iprom' = IPromNone \/ iprom = iprom'.
+Proof.
+  subst; unfold proj_inst_promotion_info; repeat autodestruct; tauto.
+Qed.
+
+Record inst_info := mk_iinfo {
+  addr_aval : option aval;
+  istore_num : positive;
+  inst_promotion : inst_promotion_info;
+  iinfo_ghost : inst_info_ghost;
+}.
+
+Definition make_def_inst_info (gh : inst_info_ghost) : inst_info :=
+  mk_iinfo None 1 IPromNone gh.
+
+Definition set_addr_aval (a : option aval) (ii : inst_info) :=
+  mk_iinfo a ii.(istore_num) ii.(inst_promotion) ii.(iinfo_ghost).
+
+Definition set_store_num (num : positive) (ii : inst_info) :=
+  mk_iinfo ii.(addr_aval) num ii.(inst_promotion) ii.(iinfo_ghost).
+
+Definition set_inst_promotion (prom : inst_promotion_info) (ii : inst_info) :=
+  mk_iinfo ii.(addr_aval) ii.(istore_num) prom ii.(iinfo_ghost).
+
+Definition copy_inst_info (ii : inst_info) (gh : inst_info_ghost) : inst_info :=
+  mk_iinfo ii.(addr_aval) ii.(istore_num) ii.(inst_promotion) gh.
+
+Definition store_info_of_iinfo (ii : inst_info) : store_info :=
+  {| store_num := ii.(istore_num); store_aaddr := ii.(addr_aval) |}.
 
 (* block_info is a ghost record to provide block information through oracles *)
 Parameter block_info: Set.
@@ -69,12 +119,12 @@ Inductive iblock: Type :=
   | Bnop (oiinfo: option inst_info) (* nop instruction *)
   | Bop (op:operation) (args:list reg) (dest:reg) (iinfo: inst_info)
       (** performs the arithmetic operation [op] over the values of registers [args], stores the result in [dest] *)
-  | Bload (trap:trapping_mode) (chunk:memory_chunk) (addr:addressing) (args:list reg) (aaddr:aval)
+  | Bload (trap:trapping_mode) (chunk:memory_chunk) (addr:addressing) (args:list reg)
           (dest:reg) (iinfo: inst_info)
       (** loads a [chunk] quantity from the address determined by the addressing mode [addr] 
           and the values of the [args] registers, stores the quantity just read into [dest].
           If trap=NOTRAP, then failures lead to a default value written to [dest]. *)
-  | Bstore (chunk:memory_chunk) (addr:addressing) (args:list reg) (ainfo:store_info) (src:reg) (iinfo: inst_info)
+  | Bstore (chunk:memory_chunk) (addr:addressing) (args:list reg) (src:reg) (iinfo: inst_info)
       (** stores the value of register [src] in the [chunk] quantity at the
           the address determined by the addressing mode [addr] and the
           values of the [args] registers. *)
@@ -210,14 +260,148 @@ Local Open Scope option_monad_scope.
 
 Local Hint Constructors has_loaded: core.
 
-Definition vmatch_opt (bc : option block_classification) (v : val) (a : aval) : Prop :=
-  match bc with
-  | Some bc => vmatch bc v a
-  | None    => True
+(* Additional properties that are not part of the standard semantics (that is the one equivalent of RTL)
+   but that are enforced to be propagated.
+   Those assertions are enabled only in the strict version of the semantics. *)
+
+(* we fix [sp] and [m] to make [adp_op] decidable *)
+Definition adp_op_promotable (sp : val) (m : mem) (op : operation) (prom : op_promotion_ceq) (args : list val)
+  : Prop :=
+  sound_op_promotion (promotable_op_strong ge sp m) op prom args /\
+  list_val_promotes_eq prom.(op_prom_args_eq) args /\
+  if prom.(op_prom_res_eq) then if_Some (eval_operation ge sp op args m) val_promotes_eq else True.
+
+Definition is_promotable_op (iprom : inst_promotion_info) : option op_promotion_ceq :=
+  match iprom with
+  | IPromotableOp prom => Some prom
+  | _ => None
+  end.
+
+Definition adp_op (bc : option block_classification)
+                  (sp : val) (m : mem) (op : operation) (args : list val) (iinfo : inst_info) : Prop :=
+  if_Some bc (fun _ =>
+    if_Some (is_promotable_op iinfo.(inst_promotion)) (fun prom =>
+      adp_op_promotable sp m op prom args)).
+
+Lemma forall_bool_decidable [P : bool -> Prop] (p : forall b, {P b}+{~P b}):
+  {forall b, P b}+{~forall b, P b}.
+Proof.
+  case (p false); [case (p true)|]; intros.
+  1:left; intros [|]; assumption.
+  all:right; auto.
+Defined.
+
+Lemma and_decidable [P Q]: {P}+{~P} -> {Q}+{~Q} -> {P /\ Q}+{~(P /\ Q)}.
+Proof.
+  intros [|]; [intros [|]|intro]; (left + right); tauto.
+Defined.
+
+Lemma list_forall2_decidable [A B] [P : A -> B -> Prop]
+  (p : forall (x : A) (y : B), {P x y}+{~P x y}) (u : list A) (v : list B):
+  let R := list_forall2 P u v in {R}+{~R}.
+Proof.
+  revert v; induction u as [|x xs REC]; intros [|y ys]; try solve [right; inversion 1].
+  - left; constructor.
+  - case (p x y).  2:right; inversion 1; tauto.
+    case (REC ys). 2:right; inversion 1; tauto.
+    left; constructor; assumption.
+Qed.
+
+Lemma promotable_op_strong_dec sp m sgn op op' pargs pres args:
+  let P := promotable_op_strong ge sp m sgn op op' pargs pres args in
+  {P}+{~P}.
+Proof.
+  unfold promotable_op_strong.
+  do 2 case eval_operation as [|]; simpl;
+    try solve [left + right; congruence].
+  specialize Val.eq; decide equality.
+Qed.
+
+Lemma list_val_promotes_eq_dec es vs:
+  let P := list_val_promotes_eq es vs in {P}+{~P}.
+Proof.
+  apply list_forall2_decidable.
+  intros [|] ?. 2:left; constructor.
+  apply Val.eq.
+Qed.
+
+Lemma adp_op_promotable_dec sp m op prom args:
+  let P := adp_op_promotable sp m op prom args in
+  {P}+{~P}.
+Proof.
+  apply and_decidable. 2:apply and_decidable.
+  - unfold sound_op_promotion.
+    apply forall_bool_decidable; intro.
+    case op_prom_sgb as [op'|]; simpl; [|left; constructor].
+    apply promotable_op_strong_dec.
+  - apply list_val_promotes_eq_dec.
+  - unfold if_Some; do 2 (autodestruct; try solve [left; constructor]).
+    intros; apply Val.eq.
+Qed.
+
+Lemma adp_op_dec bc sp m op args iinfo
+  : {adp_op bc sp m op args iinfo}+{~adp_op bc sp m op args iinfo}.
+Proof.
+  unfold adp_op.
+  case bc as [|]; simpl; [|left; trivial].
+  destruct is_promotable_op; simpl; try solve [left; trivial].
+  apply adp_op_promotable_dec.
+Defined.
+
+Definition adp_cond_promotable (m : mem) (cond : condition) (prom : cond_promotion_ceq) (args : list val) : Prop :=
+  sound_cond_promotion (promotable_cond_strong m) cond prom args /\
+  list_val_promotes_eq prom.(cond_prom_args_eq) args.
+
+Definition is_promotable_cond (iprom : inst_promotion_info) : option cond_promotion_ceq :=
+  match iprom with
+  | IPromotableCond prom => Some prom
+  | _ => None
+  end.
+
+Definition adp_cond (bc : option block_classification) (m : mem)
+                    (cond : condition) (args : list val) (iinfo : inst_info) : Prop :=
+  if_Some bc (fun _ =>
+    if_Some (is_promotable_cond iinfo.(inst_promotion)) (fun prom =>
+      adp_cond_promotable m cond prom args)).
+
+Lemma promotable_cond_strong_dec m sgn cond cond' args:
+  let P := promotable_cond_strong m sgn cond cond' args in
+  {P}+{~P}.
+Proof.
+  unfold promotable_cond_strong.
+  do 2 case eval_condition as [|]; simpl;
+    try solve [left + right; congruence].
+  specialize bool_dec; decide equality.
+Qed.
+
+Lemma adp_cond_promotable_dec m cond prom args:
+  let P := adp_cond_promotable m cond prom args in
+  {P}+{~P}.
+Proof.
+  apply and_decidable.
+  - apply forall_bool_decidable; intro.
+    case cond_prom_sgb as [cond'|]; simpl; [|left; constructor].
+    apply promotable_cond_strong_dec.
+  - apply list_val_promotes_eq_dec.
+Qed.
+
+Lemma adp_cond_dec bc m cond args iinfo
+  : {adp_cond bc m cond args iinfo}+{~adp_cond bc m cond args iinfo}.
+Proof.
+  unfold adp_cond.
+  case bc as [|]; simpl; [|left; trivial].
+  destruct is_promotable_cond; simpl; try solve [left; trivial].
+  apply adp_cond_promotable_dec.
+Defined.
+
+Definition vmatch_opt (bc : option block_classification) (v : val) (a : option aval) : Prop :=
+  match bc, a with
+  | Some bc, Some a => vmatch bc v a
+  | _, _            => True
   end.
 
 Inductive has_loaded (sp : val) (bc : option block_classification) (rs : Regmap.t val) (m : mem)
-    (chunk : memory_chunk) (addr : addressing) (args : list positive) (aaddr : aval) (v : val):
+    (chunk : memory_chunk) (addr : addressing) (args : list positive) (aaddr : option aval) (v : val):
     trapping_mode -> Prop :=
   | has_loaded_normal (a : val) (trap : trapping_mode)
       (EVAL: eval_addressing ge sp addr rs ## args = Some a)
@@ -246,15 +430,16 @@ Inductive iblock_istep sp (bc : option block_classification):
   | exec_nop rs m oiinfo: iblock_istep sp bc rs m (Bnop oiinfo) rs m None
   | exec_op rs m op args res v iinfo
      (EVAL: eval_operation ge sp op rs##args m = Some v)
+     (ADP : adp_op bc sp m op rs##args iinfo)
      : iblock_istep sp bc rs m (Bop op args res iinfo) (rs#res <- v) m None
-  | exec_load rs m trap chunk addr args aaddr dst v iinfo
-     (LOAD: has_loaded sp bc rs m chunk addr args aaddr v trap)
-     : iblock_istep sp bc rs m (Bload trap chunk addr args aaddr dst iinfo) (rs#dst <- v) m None
-  | exec_store rs m chunk addr args sinfo src a m' iinfo
+  | exec_load rs m trap chunk addr args dst v (iinfo : inst_info)
+     (LOAD: has_loaded sp bc rs m chunk addr args iinfo.(addr_aval) v trap)
+     : iblock_istep sp bc rs m (Bload trap chunk addr args dst iinfo) (rs#dst <- v) m None
+  | exec_store rs m chunk addr args src a m' (iinfo : inst_info)
      (EVAL: eval_addressing ge sp addr rs##args = Some a)
-     (VMATCH: vmatch_opt bc a (store_aaddr sinfo))
+     (VMATCH: vmatch_opt bc a iinfo.(addr_aval))
      (STORE: Mem.storev chunk m a rs#src = Some m')
-     : iblock_istep sp bc rs m (Bstore chunk addr args sinfo src iinfo) rs m' None
+     : iblock_istep sp bc rs m (Bstore chunk addr args src iinfo) rs m' None
   | exec_seq_stop rs m b1 b2 rs' m' fin
      (EXEC: iblock_istep sp bc rs m b1 rs' m' (Some fin))
      : iblock_istep sp bc rs m (Bseq b1 b2) rs' m' (Some fin)
@@ -264,6 +449,7 @@ Inductive iblock_istep sp (bc : option block_classification):
      : iblock_istep sp bc rs m (Bseq b1 b2) rs' m' ofin
   | exec_cond rs m cond args ifso ifnot b rs' m' ofin iinfo
      (EVAL: eval_condition cond rs##args m = Some b)
+     (ADP: adp_cond bc m cond rs##args iinfo)
      (EXEC: iblock_istep sp bc rs m (if b then ifso else ifnot) rs' m' ofin)
      : iblock_istep sp bc rs m (Bcond cond args ifso ifnot iinfo) rs' m' ofin
   .
@@ -339,9 +525,9 @@ Qed.
 Definition vmatch_opt_dec bc v a:
   {vmatch_opt bc v a}+{~vmatch_opt bc v a}.
 Proof.
-  case bc as [bc|]; simpl.
-  - apply vmatch_dec.
-  - left; constructor.
+  case bc as [bc|]; [|simpl; left; trivial].
+  case a  as [a |]; [|simpl; left; trivial].
+  apply vmatch_dec.
 Defined.
 
 Fixpoint iblock_istep_run sp bc ib rs m: option outcome := 
@@ -351,18 +537,19 @@ Fixpoint iblock_istep_run sp bc ib rs m: option outcome :=
   (* basic instructions *)
   | Bnop _ =>
       Some {| _rs := rs; _m:= m; _fin := None |}
-  | Bop op args res _ =>
+  | Bop op args res iinfo =>
+      ASSERT (adp_op_dec bc sp m op rs##args iinfo) IN
       SOME v <- eval_operation ge sp op rs##args m IN
       Some {| _rs := rs#res <- v; _m:= m; _fin := None |}
-  | Bload TRAP chunk addr args aaddr dst _ =>
-      SOME a <- eval_addressing ge sp addr rs##args IN
-      ASSERT (vmatch_opt_dec bc a aaddr) IN
+  | Bload TRAP chunk addr args dst iinfo =>
+      SOME a <- eval_addressing ge sp addr rs##args  IN
+      ASSERT (vmatch_opt_dec bc a iinfo.(addr_aval)) IN
       SOME v <- Mem.loadv chunk m a IN
       Some {| _rs := rs#dst <- v; _m:= m; _fin := None |}
-  | Bload NOTRAP chunk addr args aaddr dst _ =>
+  | Bload NOTRAP chunk addr args dst iinfo =>
       match eval_addressing ge sp addr rs##args with
       | Some a =>
-          match vmatch_opt_dec bc a aaddr, Mem.loadv chunk m a with
+          match vmatch_opt_dec bc a iinfo.(addr_aval), Mem.loadv chunk m a with
           | left _, Some v => Some {| _rs := rs#dst <- v; _m:= m; _fin := None |}
           | _, _ =>
               Some {| _rs := rs#dst <- Vundef; _m:= m; _fin := None |}
@@ -370,9 +557,9 @@ Fixpoint iblock_istep_run sp bc ib rs m: option outcome :=
       | None =>
           Some {| _rs := rs#dst <- Vundef; _m:= m; _fin := None |}
       end
-  | Bstore chunk addr args sinfo src _ =>
-      SOME a <- eval_addressing ge sp addr rs##args IN
-      ASSERT (vmatch_opt_dec bc a (store_aaddr sinfo)) IN
+  | Bstore chunk addr args src iinfo =>
+      SOME a <- eval_addressing ge sp addr rs##args  IN
+      ASSERT (vmatch_opt_dec bc a iinfo.(addr_aval)) IN
       SOME m' <- Mem.storev chunk m a rs#src IN
       Some {| _rs := rs; _m:= m'; _fin := None |}
  (* composed instructions *)
@@ -382,15 +569,16 @@ Fixpoint iblock_istep_run sp bc ib rs m: option outcome :=
       | None => iblock_istep_run sp bc b2 out1.(_rs) out1.(_m)
       | _ => Some out1 (* stop execution on the 1st final instruction *)
       end
-  | Bcond cond args ifso ifnot _ =>
+  | Bcond cond args ifso ifnot iinfo =>
+      ASSERT (adp_cond_dec bc m cond rs##args iinfo) IN
       SOME b <- eval_condition cond rs##args m IN
       iblock_istep_run sp bc (if b then ifso else ifnot) rs m
   end.
 
-Lemma iblock_istep_run_equiv_load sp bc ib v rs rs' m trap chunk addr args aaddr dst iinfo ofin
-  (IB: ib = (Bload trap chunk addr args aaddr dst iinfo))
+Lemma iblock_istep_run_equiv_load sp bc ib v rs rs' m trap chunk addr args dst iinfo ofin
+  (IB: ib = (Bload trap chunk addr args dst iinfo))
   (RS': rs' = rs # dst <- v)
-  (LOAD: has_loaded sp bc rs m chunk addr args aaddr v trap):
+  (LOAD: has_loaded sp bc rs m chunk addr args iinfo.(addr_aval) v trap):
   iblock_istep sp bc rs m ib rs' m ofin <->
   iblock_istep_run sp bc ib rs m = Some {| _rs := rs'; _m := m; _fin := ofin |}.
 Proof.
@@ -723,5 +911,39 @@ Proof.
   + rewrite (Genv.find_symbol_match TRANSL); case Genv.find_symbol as [|]; [|discriminate 1].
     intro F0. apply (Genv.find_funct_ptr_match TRANSL) in F0 as (cu & tf & ?).
     exists cu, tf; tauto.
+Qed.
+
+Lemma forall_iff_compat [A] [P Q : A -> Prop]
+  (H : forall x, P x <-> Q x):
+  (forall x, P x) <-> (forall x, Q x).
+Proof.
+  setoid_rewrite H. reflexivity.
+Qed.
+
+Lemma adp_op_promotable_preserved ge1 ge2
+  (agree_on_symbols: forall s, Genv.find_symbol ge2 s = Genv.find_symbol ge1 s)
+  sp m op prom args:
+  adp_op_promotable ge2 sp m op prom args <->
+  adp_op_promotable ge1 sp m op prom args.
+Proof.
+  unfold adp_op_promotable, sound_op_promotion.
+  erewrite -> !eval_operation_preserved with (ge2:=ge2) by eassumption.
+  apply and_iff_compat_r.
+  apply forall_iff_compat; intro.
+  unfold if_Some; autodestruct; try reflexivity.
+  unfold promotable_op_strong.
+  erewrite -> !eval_operation_preserved with (ge2:=ge2) by eassumption.
+  reflexivity.
+Qed.
+
+Lemma adp_op_preserved ge1 ge2
+  (agree_on_symbols: forall s, Genv.find_symbol ge2 s = Genv.find_symbol ge1 s)
+  bc sp m op args iinfo:
+  adp_op ge2 bc sp m op args iinfo <->
+  adp_op ge1 bc sp m op args iinfo.
+Proof.
+  unfold adp_op, if_Some; simpl.
+  do 2 (autodestruct; simpl; try reflexivity; intro).
+  apply adp_op_promotable_preserved; assumption.
 Qed.
 

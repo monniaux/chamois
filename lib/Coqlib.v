@@ -622,6 +622,12 @@ Definition if_Some [A] (o : option A) (P : A -> Prop) : Prop :=
   | None   => True
   end.
 
+Lemma if_Some_iff [A] (o : option A) (P : A -> Prop):
+  if_Some o P <-> forall (x : A), o = Some x -> P x.
+Proof.
+  case o as [x|]; simpl; split; intuition solve [auto | congruence].
+Qed.
+
 (** Mapping a function over a sum type. *)
 
 Definition sum_left_map (A B C: Type) (f: A -> B) (x: A + C) : B + C :=
@@ -843,6 +849,46 @@ Proof.
   destruct l; simpl in H; inv H.
   exploit IHm1; eauto. intros [l1 [l2 [P [Q R]]]]. subst l.
   exists (a0 :: l1); exists l2; intuition. simpl; congruence.
+Qed.
+
+(* [mapi] *)
+
+Fixpoint mapi_rec (x : Z.t) {A B : Type} (f : Z.t -> A -> B) (l:list A) : list B :=
+    match l with
+      | nil => nil
+      | a :: t => (f x a) :: (mapi_rec (Z.succ x) f t)
+    end.
+
+Definition mapi := @mapi_rec 0%Z.
+Global Arguments mapi {A} {B}.
+
+Lemma list_nth_z_mapi_rec:
+  forall {A B : Type} l (f : Z -> A -> B) z z0 (x : A)
+         (NTH : (list_nth_z l z) = Some x),
+    list_nth_z (mapi_rec z0 f l) z = Some (f (z0 + z)%Z x).
+Proof.
+  induction l; cbn; intros.
+  discriminate.
+  destruct (zeq z 0) as [ZERO | OTHER].
+  { subst z.
+    rewrite Z.add_0_r.
+    congruence.
+  }
+  rewrite IHl with (x := x) by assumption.
+  f_equal. f_equal.
+  lia.
+Qed.
+
+Lemma list_nth_z_mapi:
+  forall {A B : Type} l (f : Z -> A -> B) z (x : A)
+         (NTH : (list_nth_z l z) = Some x),
+    list_nth_z (mapi f l) z = Some (f z x).
+Proof.
+  unfold mapi.
+  intros.
+  erewrite list_nth_z_mapi_rec by eassumption.
+  rewrite Z.add_0_l.
+  reflexivity.
 Qed.
 
 (** Properties of [List.app] (concatenation) *)
@@ -1242,6 +1288,12 @@ Proof.
   exploit IHlist_forall2; eauto. intros (x1 & U & V); exists x1; auto.
 Qed.
 
+Lemma list_forall2_cons_iff x xs y ys:
+  list_forall2 (x :: xs) (y :: ys) <-> P x y /\ list_forall2 xs ys.
+Proof.
+  split; [inversion 1 | constructor]; tauto.
+Qed.
+
 End FORALL2.
 
 Lemma list_forall2_imply:
@@ -1255,6 +1307,22 @@ Proof.
   constructor.
   constructor. auto with coqlib. apply IHlist_forall2; auto.
   intros. auto with coqlib.
+Qed.
+
+Lemma list_forall2_map1 [A0 A1 B] (f : A0 -> A1) (P : A1 -> B -> Prop) (u : list A0) (v : list B):
+  list_forall2 P (map f u) v <-> list_forall2 (fun x => P (f x)) u v.
+Proof.
+  revert v; induction u as [|x xs IH]; intros [|]; try solve [split; inversion 1]; simpl.
+  - split; constructor.
+  - rewrite !list_forall2_cons_iff, IH; reflexivity.
+Qed.
+
+Lemma list_forall2_swap [A B] (P : A -> B -> Prop) u v:
+  list_forall2 P u v <-> list_forall2 (fun y x => P x y) v u.
+Proof.
+  revert v; induction u as [|x xs IH]; intros [|]; try solve [split; inversion 1]; simpl.
+  - split; constructor.
+  - rewrite !list_forall2_cons_iff, IH; reflexivity.
 Qed.
 
 (** Dropping the first N elements of a list. *)
@@ -1298,6 +1366,12 @@ Lemma proj_sumbool_true:
   forall (P Q: Prop) (a: {P}+{Q}), proj_sumbool a = true -> P.
 Proof.
   intros P Q a. destruct a; simpl. auto. congruence.
+Qed.
+
+Lemma proj_sumbool_false [P Q : Prop] (a : {P} + {Q}):
+  proj_sumbool a = false -> Q.
+Proof.
+  destruct a; auto; discriminate 1.
 Qed.
 
 Lemma proj_sumbool_is_true:

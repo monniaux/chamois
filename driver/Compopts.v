@@ -123,6 +123,9 @@ Parameter optims_expanse : unit -> bool.
 (* flct *)
 Parameter optim_lct : unit -> bool.
 
+(* flct-promote *)
+Parameter optim_lct_promote : unit -> bool.
+
 (* btl_bb = optims_expanse \/ optim_lct *)
 Parameter btl_bb : unit -> bool.
 

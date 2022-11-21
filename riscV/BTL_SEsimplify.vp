@@ -1,10 +1,12 @@
 Require Import Coqlib Floats Values Memory.
 Require Import Integers.
 Require Import Op Registers.
+Require Import BTL.
 Require Import BTL_SEtheory.
 Require Import BTL_SEsimuref.
 Require Import Asmgen Asmgenproof1.
 Require Import OptionMonad ImpHCons.
+Require Import IntPromotionCommon.
 
 Import SvalNotations.
 Import PureComparisons.
@@ -652,17 +654,66 @@ Definition op_strength_reduction (op: operation) (lsv: list sval) :=
 
 Local Close Scope positive_scope.
 
-(** Choosing what to do according to rewriting rules set *)
+(** Rewriting promotions *)
 
-Definition rewrite_ops (RRULES: rrules_set) (op: operation) (lsv: list sval):
-  option sval :=
-  match RRULES with
-  | RRexpansions => target_op_expanse op lsv (* TODO future work Add something to control branches expansions? *)
-  | RRstrength => op_strength_reduction op lsv
-  | RRschedule _ | RRnone => None
+Definition promote_sval (sgn : bool) (sv : sval) : sval :=
+  fSop (if sgn then Ocast32signed else Ocast32unsigned) (fScons sv fSnil).
+
+Definition promote_svalb (sgn : bool) (sv : sval) (b : bool) : sval :=
+  if b then promote_sval sgn sv else sv.
+
+Definition ok_cast_sgn (sgn ceq sgn' : bool) : bool :=
+  ceq || bool_eq sgn' sgn.
+
+Definition unpromote_arg (sgn ceq : bool) (arg : sval) (prom : bool) : option sval :=
+  if prom
+  then match arg with
+       | Sop Ocast32unsigned (Scons arg (Snil _) _) _ => ASSERT (ok_cast_sgn sgn ceq false) IN Some arg
+       | Sop Ocast32signed   (Scons arg (Snil _) _) _ => ASSERT (ok_cast_sgn sgn ceq  true) IN Some arg
+       | _ => None
+       end
+  else Some arg.
+
+Fixpoint unpromote_args (sgn : bool) (args : list sval) (pargs : list bool) (cargs : list bool)
+  : option (list_sval) :=
+  match args, pargs, cargs with
+  | nil, nil, nil => Some fSnil
+  | arg :: args, prom :: pargs, ceq :: cargs =>
+      SOME r0 <- unpromote_arg  sgn ceq arg prom     IN
+      SOME rs <- unpromote_args sgn args pargs cargs IN
+      Some (fScons r0 rs)
+  | _, _, _ => None
   end.
 
-Local Open Scope option_monad_scope.
+Definition unpromote_op (op : operation) (args : list sval) (iinfo : option inst_info):
+  option (sval * list okclause) :=
+  SOME iinfo <- iinfo IN
+  match iinfo.(inst_promotion) with
+  | IPromotedOp op0 prom sgn ret_sgn =>
+      (* In this case, we should always return Some (None means that there is a bug somewhere) *)
+      SOME op' <- op_prom_sgb sgn prom                                IN
+      ASSERT (eq_operation op' op)                                    IN
+      ASSERT (ok_cast_sgn sgn prom.(op_prom_res_eq) ret_sgn)          IN
+      SOME args0 <- unpromote_args sgn args
+                        prom.(op_prom_args) prom.(op_prom_args_eq)    IN
+      let sv0 := fSop op0 args0                                       in
+      let okc := OKpromotableOp op0 prom args0                        in
+      Some (promote_svalb ret_sgn sv0 prom.(op_prom_res), okc :: nil)
+  | _ => None
+  end.
+
+(** Choosing what to do according to rewriting rules set *)
+
+Definition rewrite_ops (RRULES: rrules_set) (op: operation) (lsv: list sval) (iinfo : option inst_info):
+  option (sval * list okclause) :=
+  match RRULES with
+  | RRexpansions => SOME sv <- target_op_expanse op lsv IN (* TODO future work Add something to control branches expansions? *)
+                    Some (sv, nil)
+  | RRstrength   => SOME sv <- op_strength_reduction op lsv IN
+                    Some (sv, nil)
+  | RRpromotion  => unpromote_op op lsv iinfo
+  | RRschedule _ | RRnone => None
+  end.
 
 (** Target branches expansions using "fake" values *)
 
@@ -771,9 +822,30 @@ Nondetfunction target_cbranch_expanse (prev: ristate) (cond: condition) (args: l
   | _, _ => None
    end.
 
+Definition unpromote_condition (ris : ristate) (cond : condition) (argsr : list reg) (iinfo : inst_info)
+  : option (condition * list_sval * list okclause) :=
+  match iinfo.(inst_promotion) with
+  | IPromotedCond cond0 prom sgn =>
+      (* In this case, we should always return Some *)
+      SOME cond' <- cond_prom_sgb sgn prom                                  IN
+      ASSERT (eq_condition cond' cond)                                      IN
+      SOME args <- map_opt ris argsr                                        IN
+      SOME args0 <- unpromote_args sgn args
+                        (map (fun _ => true) args) prom.(cond_prom_args_eq) IN
+      let okc := OKpromotableCond cond0 prom args0                          in
+      Some (cond0, args0, okc :: nil)
+  | _ => None
+  end.
+
+
 Definition rewrite_cbranches (RRULES: rrules_set) (prev: ristate)
-  (cond: condition) (args: list reg) : option (condition * list_sval) :=
+  (cond: condition) (args: list reg) (iinfo : inst_info) : option (condition * list_sval * list okclause) :=
   match RRULES with
-  | RRexpansions => target_cbranch_expanse prev cond args
+  | RRexpansions =>
+      match target_cbranch_expanse prev cond args with
+      | Some (cond', args') => Some (cond', args', nil)
+      | None => None
+      end
+  | RRpromotion => unpromote_condition prev cond args iinfo
   | _ => None
   end.
