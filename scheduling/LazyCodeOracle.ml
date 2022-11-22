@@ -1249,17 +1249,21 @@ let find_max_insert_pt blk_tools nins xins =
 
 (** Build all the needed invariants for LCT:
 for each candidate in the list, with a defined vaux:
-  pp = (N-REPLACE /\ not N-INSERT) \/ (not N-ISOLATED /\ not N-DELAYED)
+  g1 = (N-REPLACE /\ not N-INSERT) \/ (X-REPLACE /\ not X-INSERT)
+  g2 = (not N-ISOLATED /\ not X-ISOLATED)
+  g3 = (not N-DELAYED /\ not X-DELAYED)
+  pp = g1 \/ (g2 /\ g3)
   if the candidate is trapping:
-    pp = pp_op /\ N-U-SAFE
+    pp = pp /\ N-U-SAFE
   for blk_pc in CFG
-    if blk_pc <> entry && candidate is a SRmul && candidate is not immediate SR op && candidate was reduced:
-      r = constant_reg of candidate
-      cop, cpc = obtain the constant operation and first appearance block pc
-      if blk_pc < cpc && r <= last_reg (ie is not a fresh variable) && (blk_pc in pp || r live in blk_pc)
-        add an history invariant based on the constant operation, along with a corresponding liveness entry.
-    if blk_pc in pp:
-      add a gluing invariant based on the candidate operation in ckey *)
+    if blk_pc <> entry:
+      if candidate is a SRmul && candidate is not immediate SR op && candidate was reduced:
+        r = constant_reg of candidate
+        cop, cpc = obtain the constant operation and first appearance block pc
+        if blk_pc < cpc && r <= last_reg (ie is not a fresh variable) && (blk_pc in pp || r live in blk_pc)
+          add an history invariant based on the constant operation, along with a corresponding liveness entry.
+      if blk_pc in pp:
+        add a gluing invariant based on the candidate operation in ckey *)
 let build_invariants btl gm entry blk_tools lcandidates =
   let gm = ref gm in
   List.iter
@@ -1270,27 +1274,21 @@ let build_invariants btl gm entry blk_tools lcandidates =
       match cand.vaux with
       | Some vaux ->
           let ninsert = get_predicate_cand cand P_ninsert
+          and xinsert = get_predicate_cand cand P_xinsert
           and nreplace = get_predicate_cand cand P_nreplace
-          (*and xreplace = get_predicate_cand cand P_xreplace*)
-          (*and ncomp = get_predicate_cand cand P_ncomp*)
+          and xreplace = get_predicate_cand cand P_xreplace
           and nisolated = get_predicate_cand cand P_nisolated
+          and xisolated = get_predicate_cand cand P_xisolated
           and ndelayed = get_predicate_cand cand P_ndelayed
+          and xdelayed = get_predicate_cand cand P_xdelayed
           and nusafe = get_predicate_cand cand P_nusafe in
-          let n_not_delayed_nor_isolated =
-            Bitv.bw_and (Bitv.bw_not nisolated) (Bitv.bw_not ndelayed)
-          (*and x_not_delayed_nor_isolated =*)
-          (*Bitv.bw_and (Bitv.bw_not xisolated) (Bitv.bw_not xdelayed)*)
-          and n_replace_and_not_insert =
-            Bitv.bw_and nreplace (Bitv.bw_not ninsert)
-            (*and x_replace_and_not_insert =*)
-            (*Bitv.bw_and xreplace (Bitv.bw_not xinsert)*)
-            (*and n_replace_or_x_replace = Bitv.bw_or nreplace xreplace*)
-          in
-          let preserv_pts_op =
-            (*Bitv.bw_or*)
-            Bitv.bw_or n_replace_and_not_insert n_not_delayed_nor_isolated
-            (*(Bitv.bw_or x_replace_and_not_insert x_not_delayed_nor_isolated)*)
-          in
+          let g1 =
+            Bitv.bw_or
+              (Bitv.bw_and nreplace (Bitv.bw_not ninsert))
+              (Bitv.bw_and xreplace (Bitv.bw_not xinsert))
+          and g2 = Bitv.bw_and (Bitv.bw_not nisolated) (Bitv.bw_not xisolated)
+          and g3 = Bitv.bw_and (Bitv.bw_not ndelayed) (Bitv.bw_not xdelayed) in
+          let preserv_pts_op = Bitv.bw_or g1 (Bitv.bw_and g2 g3) in
           let preserv_pts =
             if is_trapping_ckey ckey then Bitv.bw_and nusafe preserv_pts_op
             else preserv_pts_op
@@ -1617,8 +1615,8 @@ let lazy_code_oracle btl entry =
     llog 2 "trans code (lazy_optim + simple dce)\n";
     print_btl_code stderr btl_dce;
     print_gluemap gm_full);
-  (*debug_flag := false;*)
 
+  (*debug_flag := false;*)
   if flags.tlimit > 0 then
     stats.lct_exec_time <- Unix.gettimeofday () -. stats.tstart;
   if save_stats then write_stats ();
