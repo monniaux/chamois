@@ -650,7 +650,7 @@ let compute_critical_insertion cand =
   set_predicate_cand cand xcritinsert_bv P_xcritinsert
 
 (** Set insertion and replacement points in the candidate record *)
-let set_lcm_targets cand ninsert_bv xinsert_bv nreplace_bv xreplace_bv =
+let set_lct_targets cand ninsert_bv xinsert_bv nreplace_bv xreplace_bv =
   set_predicate_cand cand ninsert_bv P_ninsert;
   set_predicate_cand cand xinsert_bv P_xinsert;
   set_predicate_cand cand nreplace_bv P_nreplace;
@@ -662,8 +662,6 @@ let find_substcrit_targets btl blk_tools cand =
   let ninsert_bv = get_predicate_cand cand P_ninsert
   and xinsert_bv = get_predicate_cand cand P_xinsert
   and ncritical_bv = get_predicate_cand cand P_ncritical
-  (* TODO I am not sure about this algorithm, should we push insertion
-   * targets forward a node with non-critial but substitution-critical end part? *)
   and xcritical_bv = get_predicate_cand cand P_xcritical
   and nsubstcrit_bv = get_predicate_cand cand P_nsubstcrit
   and xsubstcrit_bv = get_predicate_cand cand P_xsubstcrit
@@ -676,7 +674,6 @@ let find_substcrit_targets btl blk_tools cand =
     List.iter
       (fun succ ->
         let succi = pget succ blk_tools.blk2id in
-        (* XXX can do a stack overflow here?! *)
         llog 3 "iterate over succ=%d\n" (p2i succ);
         if (not (Bitv.get ncritical_bv succi)) && Bitv.get nsubstcrit_bv succi
         then (
@@ -727,7 +724,7 @@ let compute_lcm_targets_notrap cand =
   and xreplace_bv =
     Bitv.bw_and xcomp_bv (Bitv.bw_not (Bitv.bw_and xlatest_bv xisolated_bv))
   in
-  set_lcm_targets cand ninsert_bv xinsert_bv nreplace_bv xreplace_bv
+  set_lct_targets cand ninsert_bv xinsert_bv nreplace_bv xreplace_bv
 
 (** Trapping insertion points:
   - First computes a set P = {pc_p | N-Comp(n) /\ N-Up-Safe(n) }
@@ -824,7 +821,7 @@ let compute_lcm_targets_trap btl entry blk_tools cand =
           Bitv.set rep_bv bitvi true)
         ir_points)
     !pot_replace;
-  set_lcm_targets cand ninsert_bv xinsert_bv nreplace_bv xreplace_bv
+  set_lct_targets cand ninsert_bv xinsert_bv nreplace_bv xreplace_bv
 
 (** Main dataflow analysis *)
 let dataflow_analysis btl entry blk_tools ckey cand =
@@ -1104,12 +1101,7 @@ let strength_reduce_update blk_tools replace_pts pc ckey cand ib =
                 let vinj = Integers.Int64.mul const vinj in
                 aff_add1_int64_uset pc vaux vaux vinj true;
                 Bseq
-                  ( Bop
-                      ( mk_sr_update_op vinj,
-                        [ vaux ],
-                        vaux,
-                        def_iinfo () ),
-                    ib ))
+                  (Bop (mk_sr_update_op vinj, [ vaux ], vaux, def_iinfo ()), ib))
               else if not (is_sr_update_op op) then ib
               else (
                 llog 2 "add_may_sr iarg %d\n" (p2i iarg);
