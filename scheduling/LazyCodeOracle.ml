@@ -1070,35 +1070,45 @@ let build_inst_from_ckey vaux ckey =
       let iinfo = def_iinfo () in
       Bload (trap, chk, addr, args, vaux, { iinfo with addr_aval = aaddr })
 
+let retrieve_original_srv blk_tools iarg =
+  let rec retrieve_original_srv_rec cur_iarg =
+    match PTree.get cur_iarg blk_tools.sr_vauxs with
+    | Some cur_iarg ->
+        if iarg <> cur_iarg then retrieve_original_srv_rec cur_iarg else None
+    | None -> if iarg <> cur_iarg then Some cur_iarg else None
+  in
+  retrieve_original_srv_rec iarg
+
 let strength_reduce_update blk_tools replace_pts pc ckey cand ib =
+  llog 2 "strength_reduce_update: for pc=%d\n" (p2i pc);
   let vaux = get_some cand.vaux in
+  llog 2 "strength_reduce_update: vaux=%d\n" (p2i vaux);
   let was_reduced = ref false in
   let cargs = extract_ckey_args ckey in
-  let len =
-    if not @@ is_sr_mul_ckey ckey then
-      List.length @@ get_some @@ cand.updated_args
-    else 1
-  in
-  llog 2 "len is %d\n" len;
   let rec strength_reduce_update_rec ib =
     match ib with
     | Bop (op, args, dst, iinfo) ->
-        llog 2 "dst is %d, vaux is %d\n" (p2i dst) (p2i vaux);
+        llog 2 "strength_reduce_update_rec: for dst=%d\n" (p2i dst);
         if dst <> vaux && not !was_reduced then
           match match_injuring_op op args dst cargs with
           | Some (iarg, _) ->
+              assert (iarg = dst);
               print_affine_map affine_int64 Camlcoq.camlint64_of_coqint;
               stats.nb_upd_sr <- stats.nb_upd_sr + 1;
               if is_sr_mul_ckey ckey then (
                 let vinj = aff_inj_const_int64 (pc, iarg) in
                 let const = extract_ckey_const ckey in
                 llog 2
-                  "strength_reduce_update_rec: mul; update iarg %d vinj %Ld \
+                  "strength_reduce_update_rec: [mul] update iarg=%d vinj=%Ld \
                    const %Ld\n"
                   (p2i iarg)
                   (Camlcoq.camlint64_of_coqint vinj)
                   (Camlcoq.camlint64_of_coqint const);
                 was_reduced := true;
+                llog 2
+                  "strength_reduce_update_rec: [mul] add an sr_vauxs mapping \
+                   vaux=%d |-> iarg=%d\n"
+                  (p2i vaux) (p2i iarg);
                 blk_tools.sr_vauxs <- PTree.set vaux iarg blk_tools.sr_vauxs;
                 let vinj = Integers.Int64.mul const vinj in
                 aff_add1_int64_uset pc vaux vaux vinj true;
@@ -1106,25 +1116,31 @@ let strength_reduce_update blk_tools replace_pts pc ckey cand ib =
                   (Bop (mk_sr_update_op vinj, [ vaux ], vaux, def_iinfo ()), ib))
               else if not (is_sr_update_op op) then ib
               else (
-                llog 2 "add_may_sr iarg %d\n" (p2i iarg);
+                llog 2 "strength_reduce_update_rec: [add] add_may_sr iarg=%d\n"
+                  (p2i iarg);
+                let iarg = retrieve_original_srv blk_tools iarg in
                 let vinj =
-                  match PTree.get dst blk_tools.sr_vauxs with
+                  match iarg with
                   | Some iarg ->
                       let old_vinj = aff_inj_const_int64 (pc, iarg) in
-                      llog 2 "add_sr iarg %d old_vinj %Ld\n" (p2i iarg)
+                      llog 2
+                        "strength_reduce_update_rec: [add] add_sr iarg=%d \
+                         old_vinj=%Ld\n"
+                        (p2i iarg)
                         (Camlcoq.camlint64_of_coqint old_vinj);
+                      llog 2
+                        "strength_reduce_update_rec: [add] add an sr_vauxs \
+                         mapping vaux=%d |-> iarg=%d\n"
+                        (p2i vaux) (p2i iarg);
                       blk_tools.sr_vauxs <-
                         PTree.set vaux iarg blk_tools.sr_vauxs;
                       Integers.Int64.mul old_vinj
                         (aff_inj_factor_int64 replace_pts vaux iarg)
                   | None -> Integers.Int64.one
                 in
-                llog 2 "hd replace_pts %d and vinj is %Ld\n"
-                  (p2i (List.hd replace_pts))
-                  (Camlcoq.camlint64_of_coqint vinj);
                 was_reduced := true;
                 let op =
-                  llog 2 "strength_reduce_update_rec: add; vinj %Ld\n"
+                  llog 2 "strength_reduce_update_rec: [add] new vinj=%Ld\n"
                     (Camlcoq.camlint64_of_coqint vinj);
                   mk_sr_update_op vinj
                 in
