@@ -188,10 +188,12 @@ let rec affine_add (add : 'a -> 'a -> 'a) aff1 aff2 =
       Aff_term (a, r, affine_add add (Aff_const a') aff)
   | Aff_const a, Aff_const a' -> Aff_const (add a a')
 
-(** TODO Affine injured value accumulation: we take a (block*register)
+(** Retrieves the affine factor of an injured value: we take a (block*register)
     tuple [tup] and a source variable [srv] updated by
-    strength-reduction, and we accumulate all factors of registers
-    defined in the affine form that correspond to [srv]. *)
+    strength-reduction, and we seek for the factor of the register
+    defined in the affine form that correspond to [srv].
+    The function is taking into account any eventual update applied over
+    the target register by fetching the affine table. *)
 let affine_inj_factor (mul : 'a -> 'a -> 'a) tup srv =
   let aff = Hashtbl.find affine_int64 tup in
   let rec affine_inj_factor_rec = function

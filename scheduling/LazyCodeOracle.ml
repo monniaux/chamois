@@ -1242,7 +1242,7 @@ let build_ival_from_ckey input ckey =
       Iop (Rload (trap, chk, addr, aaddr), List.map (mk_ir input) args)
 
 (* TODO unused we do not need this?
-   Build a liveness bitvector for an auxiliary variable [vaux] *)
+   Build a liveness bitvector for an auxiliary variable [vaux]
 let liveness_pred_for_vaux btl card vaux blk2id =
   let live_bv = Bitv.create card false in
   apply_over_function btl (fun n ibf ->
@@ -1251,7 +1251,6 @@ let liveness_pred_for_vaux btl card vaux blk2id =
       Bitv.set live_bv bitvi is_live);
   live_bv
 
-(*
 let find_max_insert_pt blk_tools nins xins =
   let nmax = ref 0 in
   Bitv.iteri
