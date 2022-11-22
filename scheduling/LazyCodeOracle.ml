@@ -405,7 +405,9 @@ let isolated_tf blk2id succs_list cand pc bitvi sols =
   in
   llog 3 "xisolated is %b\n" xisolated;
   let nisolated =
-    if xisolated then xisolated else get_predicate_value cand bitvi P_xearliest
+    let xcomp = get_predicate_value cand bitvi P_xcomp in
+    if (not xcomp) && xisolated then xisolated
+    else get_predicate_value cand bitvi P_xearliest
   in
   llog 3 "nisolated is %b\n" nisolated;
   [| xisolated; nisolated |]
