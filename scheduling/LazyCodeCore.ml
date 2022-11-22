@@ -183,40 +183,45 @@ let rec affine_add (add : 'a -> 'a -> 'a) aff1 aff2 =
       Aff_term (a, r, affine_add add (Aff_const a') aff)
   | Aff_const a, Aff_const a' -> Aff_const (add a a')
 
-(** Affine injured value accumulation: we take a (block*register)
+(** TODO Affine injured value accumulation: we take a (block*register)
     tuple [tup] and a source variable [srv] updated by
     strength-reduction, and we accumulate all factors of registers
     defined in the affine form that correspond to [srv]. *)
-let affine_acc_inj (add : 'a -> 'a -> 'a) (mul : 'a -> 'a -> 'a) tup srv =
+let affine_inj_factor (mul : 'a -> 'a -> 'a) tup srv =
   let aff = Hashtbl.find affine_int64 tup in
-  let rec acc_affine_inj_rec = function
+  let rec affine_inj_factor_rec = function
     | Aff_term (a, r, aff) ->
         if r = srv then
           let xa =
             match Hashtbl.find_opt affine_int64 (fst tup, r) with
             | Some (Aff_term (a', r', Aff_const z)) ->
-                assert (r = r');
-                mul a a'
+              if r = r' then mul a a' else a
             | None -> a
             | Some _ ->
                 (* An sr-variable must not be tied to a full affine form,
                    but only to a single affine term *)
                 failwith
-                  "affine_acc_inj: recursive affine form over an sr variable"
+                  "affine_inj_factor_rec: recursive affine form over an sr variable"
           in
-          add xa (acc_affine_inj_rec aff)
-        else acc_affine_inj_rec aff
-    | Aff_const a -> Integers.Int64.zero
+          Some xa
+        else affine_inj_factor_rec aff
+    | Aff_const a -> None
   in
-  acc_affine_inj_rec aff
+  affine_inj_factor_rec aff
 
 (** Wrappers to mul add, and acc_inj over affine_int64 *)
 
 let aff_mul_int64 l aff = affine_mul Integers.Int64.mul l aff
 let aff_add_int64 aff1 aff2 = affine_add Integers.Int64.add aff1 aff2
 
-let aff_acc_inj_int64 tup s =
-  affine_acc_inj Integers.Int64.add Integers.Int64.mul tup s
+let rec aff_inj_factor_int64 replace_pts a1 s =
+  match replace_pts with
+  | [] -> failwith "aff_inj_factor_int64: end of replace_pts list"
+  | pt :: replace_pts ->
+    Printf.eprintf "=========================================== affine_inj_factor for rp %d\n" (p2i pt);
+      match affine_inj_factor Integers.Int64.mul (pt, a1) s with
+      | Some factor -> factor
+      | None -> aff_inj_factor_int64 replace_pts a1 s
 
 (** Grab the constant of affine form with key [tup];
     Used for injuring operations. *)

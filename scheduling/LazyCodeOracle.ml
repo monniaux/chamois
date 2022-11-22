@@ -1101,10 +1101,11 @@ let strength_reduce_update blk_tools replace_pts pc ckey cand ib =
                   (Camlcoq.camlint64_of_coqint const);
                 was_reduced := true;
                 blk_tools.sr_vauxs <- PTree.set vaux iarg blk_tools.sr_vauxs;
+                let vinj = Integers.Int64.mul const vinj in
                 aff_add1_int64_uset pc vaux vaux vinj true;
                 Bseq
                   ( Bop
-                      ( mk_sr_update_op (Integers.Int64.mul const vinj),
+                      ( mk_sr_update_op vinj,
                         [ vaux ],
                         vaux,
                         def_iinfo () ),
@@ -1121,7 +1122,7 @@ let strength_reduce_update blk_tools replace_pts pc ckey cand ib =
                       blk_tools.sr_vauxs <-
                         PTree.set vaux iarg blk_tools.sr_vauxs;
                       Integers.Int64.mul old_vinj
-                        (aff_acc_inj_int64 (List.hd replace_pts, vaux) iarg)
+                        (aff_inj_factor_int64 replace_pts vaux iarg)
                   | None -> Integers.Int64.one
                 in
                 llog 2 "hd replace_pts %d and vinj is %Ld\n"
@@ -1183,16 +1184,16 @@ let code_motion btl id2blk ckey cand insert_pred replace_pred is_entry =
         commit_new_block btl blk_target !ib ibf))
     insert_pred
 
-let strength_reduction btl blk_tools initial_pos ckey cand =
-  let update_bv = get_predicate_cand cand P_update in
-  let injured_bv = get_predicate_cand cand P_injured in
+let strength_reduction btl blk_tools replace_pts ckey cand =
+  let update_bv = get_predicate_cand cand P_update
+  and injured_bv = get_predicate_cand cand P_injured in
   Bitv.iteri_true
     (fun i ->
       let blk_target = IM.find i blk_tools.id2blk in
       let ibf = pget blk_target !btl in
       llog 2 "sr insupd for id=%d which is blk=%d\n" i (p2i blk_target);
       let ib =
-        strength_reduce_update blk_tools initial_pos blk_target ckey cand
+        strength_reduce_update blk_tools replace_pts blk_target ckey cand
           ibf.entry
       in
       commit_new_block btl blk_target ib ibf)
@@ -1218,7 +1219,7 @@ let rewrite_graph btl_ref blk_tools ckey cand =
           (Bitv.bw_or nreplace xreplace)
           []
       in
-      if is_really_sr_cand cand then
+      if is_really_sr_cand cand && List.length replace_pts > 0 then
         strength_reduction btl_ref blk_tools replace_pts ckey cand)
 
 (** Invariant construction part *)
