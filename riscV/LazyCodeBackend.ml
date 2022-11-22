@@ -77,33 +77,33 @@ let is_sr_candidate_op op args o_pc_dst =
   else None
 
 (* TODO unused the idea is to simplify some computation during the LCT
-   preprocessing phase: in candidates' detection.
-let simplify_trivial_ops btl id2blk =
-  let gm = ref PTree.empty in
-  let rec simplify_trivial_ops_rec pc ib =
-    match ib with
-    | Bop (Omull, [ a1; a2 ], dst, iinfo) ->
-        if
-          Hashtbl.find_opt constants a1 |> Option.is_some
-          && Hashtbl.find_opt constants a2 |> Option.is_some
-        then (
-          let l1 = get_const_from_reg a1 and l2 = get_const_from_reg a2 in
-          radd_constant_to_gm btl gm id2blk a1 pc;
-          radd_constant_to_gm btl gm id2blk a2 pc;
-          Bop (Olongconst (Integers.Int64.mul l1 l2), [], dst, iinfo))
-        else ib
-    | Bseq (ib1, ib2) ->
-        Bseq (simplify_trivial_ops_rec pc ib1, simplify_trivial_ops_rec pc ib2)
-    | ib -> ib
-  in
-  let btl' = ref PTree.empty in
-  List.iter
-    (fun (pc, ibf) ->
-      let ib' = simplify_trivial_ops_rec pc ibf.entry in
-      let ibf' = mk_ibinfo ib' ibf.binfo in
-      btl' := PTree.set pc ibf' !btl')
-    (PTree.elements btl);
-  (!btl', !gm)
+      preprocessing phase: in candidates' detection.
+   let simplify_trivial_ops btl id2blk =
+     let gm = ref PTree.empty in
+     let rec simplify_trivial_ops_rec pc ib =
+       match ib with
+       | Bop (Omull, [ a1; a2 ], dst, iinfo) ->
+           if
+             Hashtbl.find_opt constants a1 |> Option.is_some
+             && Hashtbl.find_opt constants a2 |> Option.is_some
+           then (
+             let l1 = get_const_from_reg a1 and l2 = get_const_from_reg a2 in
+             radd_constant_to_gm btl gm id2blk a1 pc;
+             radd_constant_to_gm btl gm id2blk a2 pc;
+             Bop (Olongconst (Integers.Int64.mul l1 l2), [], dst, iinfo))
+           else ib
+       | Bseq (ib1, ib2) ->
+           Bseq (simplify_trivial_ops_rec pc ib1, simplify_trivial_ops_rec pc ib2)
+       | ib -> ib
+     in
+     let btl' = ref PTree.empty in
+     List.iter
+       (fun (pc, ibf) ->
+         let ib' = simplify_trivial_ops_rec pc ibf.entry in
+         let ibf' = mk_ibinfo ib' ibf.binfo in
+         btl' := PTree.set pc ibf' !btl')
+       (PTree.elements btl);
+     (!btl', !gm)
 *)
 
 let is_immediate_sr_op = function Oshllimm _ -> true | _ -> false
