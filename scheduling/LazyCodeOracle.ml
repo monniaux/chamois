@@ -1298,20 +1298,11 @@ let build_invariants btl gm entry blk_tools lcandidates =
             (*(Bitv.bw_or x_replace_and_not_insert x_not_delayed_nor_isolated)*)
           in
           let preserv_pts =
-            if is_trapping_ckey ckey then
-              (*let vlive =*)
-              (*liveness_pred_for_vaux btl blk_tools.card vaux blk_tools.blk2id*)
-              (*in*)
-              (*let vlive_or_replace = Bitv.bw_or vlive nreplace in*)
-              (*Bitv.bw_and vlive_or_replace preserv_pts_op*)
-              Bitv.bw_and nusafe preserv_pts_op
-              (*Bitv.bw_and preservation_points (Bitv.bw_or ncomp nusafe)*)
+            if is_trapping_ckey ckey then Bitv.bw_and nusafe preserv_pts_op
             else preserv_pts_op
           in
           Bitv.iteri
             (fun i b ->
-              (* TODO add something to remember where (which block) the constant has been seen for the first time?
-               * Normally the above suggestion should be useless thanks to the transparency analysis... *)
               let blk_target = IM.find i blk_tools.id2blk in
               if blk_target <> entry then (
                 let inputs = (pget blk_target btl).binfo.input_regs in
@@ -1335,24 +1326,23 @@ let build_invariants btl gm entry blk_tools lcandidates =
                             History))
                 | _ -> ());
                 if b then
-                  (*(if Option.is_some cand.updated_args && Bitv.get nusafe i then
-                    let move_target =
-                      List.find
-                        (fun a -> not (PSet.contains blk_tools.sr_vauxs a))
-                        (extract_ckey_args ckey)
-                    in
-                    if Regset.mem move_target inputs then
-                      let giv = Iop (Rop Omove, [ mk_ir false vaux ]) in
-                      gm := add_aseq_in_gm blk_target !gm move_target giv Gluing);*)
                   let input = false in
-                  (*let input = (not @@ is_sr_mul_ckey ckey) && Bitv.get nusafe i in*)
-                  (*let input = not (is_sr_ckey ckey && Bitv.get nusafe i) in*)
                   let giv = build_ival_from_ckey input ckey in
                   gm := add_aseq_in_gm blk_target !gm vaux giv Gluing))
             preserv_pts
       | None -> ())
     lcandidates;
-  !gm
+  PTree.fold
+    (fun ngm n inv ->
+      let inv' =
+        {
+          history =
+            { aseq = List.rev inv.history.aseq; outputs = inv.history.outputs };
+          glue = { aseq = List.rev inv.glue.aseq; outputs = inv.glue.outputs };
+        }
+      in
+      PTree.set n inv' ngm)
+    !gm PTree.empty
 
 (** Main part *)
 
@@ -1594,13 +1584,15 @@ let rec lazy_optim btl_ref entry blk_tools = function
         rewrite_graph btl_ref blk_tools ckey cand;
         (ckey, cand) :: lazy_optim btl_ref entry blk_tools l)
 
+let liveness_and_dce btl =
+  let need_dce = update_liveness_btl btl in
+  if need_dce then btl_simple_dead_code_elimination btl else btl
+
 (** Launch according to cli args *)
 let lazy_code_oracle btl entry =
   (*let open LazyCodeExamples in*)
   (*let btl, entry = example_sr in*)
   initialize ();
-  (*llog 1 "Pre-analyze liveness\n";*)
-  (*let _ = if !ok_sr then update_liveness_btl btl else false in*)
   llog 1 "Start Lazy Code Oracle...\n";
   let btl_prep, gm, blk_tools, lcandidates = prepare_data btl entry in
   let btl_optim, lcandidates, ok_lazy_optim =
@@ -1609,18 +1601,15 @@ let lazy_code_oracle btl entry =
       let lcandidates = lazy_optim btl_ref entry blk_tools lcandidates in
       (!btl_ref, lcandidates, true)
     with TimeLimitReached ->
-      llog 1 "TimeLimitReached exception! LCM aborted!\n";
+      llog 1 "TimeLimitReached exception! LCT aborted!\n";
       (btl, lcandidates, false)
   in
   llog 1 "Start build_invariants...\n";
-  let need_dce = update_liveness_btl btl_optim in
-  let btl_dce =
-    if need_dce then btl_simple_dead_code_elimination btl_optim else btl_optim
-  in
+  let btl_dce = liveness_and_dce btl_optim in
   let gm_seq =
     if ok_lazy_optim then
-      build_invariants btl_dce gm entry blk_tools (List.rev lcandidates)
-    else PTree.empty
+      build_invariants btl_dce gm entry blk_tools lcandidates
+    else gm
   in
   let gm_full = build_liveness_invariants (PTree.elements btl_dce) gm_seq in
 
