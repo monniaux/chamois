@@ -1,7 +1,4 @@
 open Op
-open BTL
-open BTLcommonaux
-open Maps
 open Camlcoq
 open LazyCodeCore
 
@@ -40,11 +37,14 @@ let match_injuring_op op args dst cargs =
         if check_arg_dst ax then Some (ax, get_const_from_reg ac) else None
   | _ -> None
 
-(* Auxiliary function for candidate detection: the [sr_pattern] parameter
- * is a reference containing the current sequence, which will be either:TODO*)
+(** Auxiliary function for candidate detection.
+    The [o_pc_dst] parameter must be defined when calling from the
+    detection procedure, at we use the destination register to initialize
+    affine forms. Otherwise, it may be None when the call comes from
+    the forward replace function. *)
 let is_sr_candidate_op op args o_pc_dst =
   (*print_affine_map affine_int64 Camlcoq.camlint64_of_coqint;*)
-  if !ok_sr then
+  if flags.ok_sr then
     match (op, args) with
     | Omul, [ a1; a2 ] -> None (* TODO future work *)
     | Oshllimm l, [ a1 ] ->
@@ -76,6 +76,8 @@ let is_sr_candidate_op op args o_pc_dst =
     | _ -> None
   else None
 
+(* TODO unused the idea is to simplify some computation during the LCT
+   preprocessing phase: in candidates' detection.
 let simplify_trivial_ops btl id2blk =
   let gm = ref PTree.empty in
   let rec simplify_trivial_ops_rec pc ib =
@@ -102,6 +104,7 @@ let simplify_trivial_ops btl id2blk =
       btl' := PTree.set pc ibf' !btl')
     (PTree.elements btl);
   (!btl', !gm)
+*)
 
 let is_immediate_sr_op = function Oshllimm _ -> true | _ -> false
 

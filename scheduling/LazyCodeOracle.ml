@@ -80,18 +80,18 @@ let make_op_ckey offset pc trap op args dst =
   match is_sr_candidate_op op args (Some (pc, dst)) with
   | Some csr ->
       insert_cand csr offset pc (op_depends_on_memory op) args;
-      stat_incr stat_nb_cand_sr
+      stats.nb_sr <- stats.nb_sr + 1
   | None ->
       (match trap with
-      | TRAP -> stat_incr stat_nb_cand_trap
-      | NOTRAP -> stat_incr stat_nb_cand_notrap);
+      | TRAP -> stats.nb_trap <- stats.nb_trap + 1
+      | NOTRAP -> stats.nb_notrap <- stats.nb_notrap + 1);
       insert_cand
         (CCM (CMop (trap, op, args)))
         offset pc (op_depends_on_memory op) args
 
 (* Build a candidate from a btl load *)
 let make_load_ckey offset pc trap chk addr args aaddr =
-  stat_incr stat_nb_cand_trap;
+  stats.nb_trap <- stats.nb_trap + 1;
   insert_cand (CCM (CMload (trap, chk, addr, args, aaddr))) offset pc true args
 
 (** Detect constants over the whole function (never erased)
@@ -1089,8 +1089,7 @@ let strength_reduce_update blk_tools replace_pts pc ckey cand ib =
           match match_injuring_op op args dst cargs with
           | Some (iarg, _) ->
               print_affine_map affine_int64 Camlcoq.camlint64_of_coqint;
-              (* TODO improve stats *)
-              stat_incr stat_nb_update_sr;
+              stats.nb_upd_sr <- stats.nb_upd_sr + 1;
               if is_sr_mul_ckey ckey then (
                 let vinj = aff_inj_const_int64 (pc, iarg) in
                 let const = extract_ckey_const ckey in
@@ -1103,21 +1102,6 @@ let strength_reduce_update blk_tools replace_pts pc ckey cand ib =
                 was_reduced := true;
                 blk_tools.sr_vauxs <- PTree.set vaux iarg blk_tools.sr_vauxs;
                 aff_add1_int64_uset pc vaux vaux vinj true;
-                (*List.iter*)
-                (*(fun pt ->*)
-                (*llog 2*)
-                (*"add_or_nothing (pt, iarg)=(%d, %d) to replace with %Ld\n"*)
-                (*(p2i pt) (p2i iarg)*)
-                (*(Camlcoq.camlint64_of_coqint vinj);*)
-                (*if*)
-                (*Hashtbl.find_opt affine_int64 (pt, iarg) |> Option.is_none*)
-                (*then*)
-                (*let vinj =*)
-                (*vinj |> Camlcoq.camlint64_of_coqint |> Int64.abs*)
-                (*|> Camlcoq.coqint_of_camlint64*)
-                (*in*)
-                (*aff_mul_int64_uset pt iarg iarg vinj)*)
-                (*replace_pts;*)
                 Bseq
                   ( Bop
                       ( mk_sr_update_op (Integers.Int64.mul const vinj),
@@ -1134,11 +1118,6 @@ let strength_reduce_update blk_tools replace_pts pc ckey cand ib =
                       let old_vinj = aff_inj_const_int64 (pc, iarg) in
                       llog 2 "add_sr iarg %d old_vinj %Ld\n" (p2i iarg)
                         (Camlcoq.camlint64_of_coqint old_vinj);
-                      (*let is_neg = Integers.Int64.lt old_vinj Integers.Int64.zero in*)
-                      (*let sign =*)
-                      (*if is_neg then Camlcoq.coqint_of_camlint64 (-1L)*)
-                      (*else Camlcoq.coqint_of_camlint64 1L*)
-                      (*in*)
                       blk_tools.sr_vauxs <-
                         PTree.set vaux iarg blk_tools.sr_vauxs;
                       Integers.Int64.mul old_vinj
@@ -1251,15 +1230,26 @@ let build_ival_from_ckey input ckey =
   | CCM (CMload (trap, chk, addr, args, aaddr)) ->
       Iop (Rload (trap, chk, addr, aaddr), List.map (mk_ir input) args)
 
-(** Build a liveness bitvector for an auxiliary variable [vaux] *)
-(* TODO we do not need this?
-   let liveness_pred_for_vaux btl card vaux blk2id =
-     let live_bv = Bitv.create card false in
-     apply_over_function btl (fun n ibf ->
-         let bitvi = pget n blk2id in
-         let is_live = Regset.mem vaux ibf.binfo.input_regs in
-         Bitv.set live_bv bitvi is_live);
-     live_bv
+(* TODO unused we do not need this?
+   Build a liveness bitvector for an auxiliary variable [vaux] *)
+let liveness_pred_for_vaux btl card vaux blk2id =
+  let live_bv = Bitv.create card false in
+  apply_over_function btl (fun n ibf ->
+      let bitvi = pget n blk2id in
+      let is_live = Regset.mem vaux ibf.binfo.input_regs in
+      Bitv.set live_bv bitvi is_live);
+  live_bv
+
+(*
+let find_max_insert_pt blk_tools nins xins =
+  let nmax = ref 0 in
+  Bitv.iteri
+    (fun i bnins ->
+      let bxins = Bitv.get xins i
+      and blkid = p2i (IM.find i blk_tools.id2blk) in
+      if (bnins || bxins) && blkid > !nmax then nmax := blkid)
+    nins;
+  !nmax
 *)
 
 (** Build all the needed invariants for LCT:
@@ -1384,9 +1374,7 @@ let initialize () =
   Hashtbl.clear constants;
   Hashtbl.clear candidates;
   Hashtbl.clear affine_int64;
-  tstart := Unix.gettimeofday ();
-  tcounter := 0;
-  ok_trap := !Clflags.option_flct_trap;
+  stats.tcounter <- 0;
   let open Machine in
   flags.ok_trap <- !Clflags.option_flct_trap;
   flags.ok_sr <- !Clflags.option_flct_sr && !config.name = "rv64";
@@ -1404,7 +1392,7 @@ let prepare_data btl entry =
   llog 1 "identify_blocks...\n";
   let _blk2id, _id2blk = identify_blocks btl in
   let btl_prep, gm =
-    if !ok_sr then (
+    if flags.ok_sr then (
       llog 1 "detect_constants...\n";
       detect_constants elts;
       if log_lvl >= 2 then print_constants ();
@@ -1458,73 +1446,76 @@ let prepare_data btl entry =
   in
   (btl_prep, gm, blk_tools, lcandidates)
 
-(** The function runs over a basic-block for an SRadd candidate with [op] and
-    [args], and for its sr-arguments [sr_args]. It find every original
-    sr_variable by looking for moves, and it returns true if either
-  - it exist an lcm argument in the SRadd (so neither input nor sr);
-  - a sr_variable or an original one is read with [sr_var_read];
-  - a non-sr-argument is written by a non-affine operation before
-    [offset_target] with [non_affine_write].
-    The function ignores sr moves, sr update instructions,
-    and the candidate itself. *)
-let is_incompatible_sradd op args sr_args ibf last_reg offset_target =
-  let offset = ref 0 and ps_dsts = ref OrdIS.empty in
-  let ps_args = plist2IS args and ps_sr = plist2IS sr_args in
-  let lmem args ps = List.exists (fun a -> p2i a $? ps) args in
-  let sr_var_read args = lmem args !ps_dsts || lmem args ps_sr
-  and non_affine_write dst =
-    let ldst = [ dst ] in
-    !offset < offset_target && (not (lmem ldst ps_sr)) && lmem ldst ps_args
-  in
-  (* If at least one of the arguments is an lcm one, we do not have to analyze
-   * the block and we can already be sure to downgrade *)
-  if OrdIS.exists (fun a -> p2i last_reg < a && not (a $? ps_sr)) ps_args then
-    true
-  else
-    let rec get_read_sr_result_rec ib =
-      offset := !offset + 1;
-      match ib with
-      | Bop (Omove, [ arg ], dst, iinfo) ->
-          (* This condition recognize a sr-move *)
-          if p2i arg $? ps_sr && iinfo.iinfo_ghost.inumb = -1 then (
-            ps_dsts := p2i dst $+ !ps_dsts;
-            false)
-          else sr_var_read [ arg ]
-      | Bop (op', args', dst, iinfo) ->
-          (* The first conditional is true if the operation
-           * is not affine but write one of the non-sr arguments; and the second
-           * if it is neither the candidate itself, nor an update update operation. *)
-          if (not (is_affine_op op')) && non_affine_write dst then true
-          else if
-            (op <> op' || args <> args')
-            && ((not (is_sr_update_op op')) || List.hd args' <> dst)
-          then sr_var_read args'
-          else false
-      | Bstore (_, _, args', _, _)
-      | Bcond (_, args', _, _, _)
-      | BF (Btailcall (_, _, args'), _) ->
-          sr_var_read args'
-      | Bload (_, _, _, args', dst, _) | BF (Bcall (_, _, args', dst, _), _) ->
-          non_affine_write dst || sr_var_read args'
-      | BF (Bjumptable (r, _), _) | BF (Breturn (Some r), _) ->
-          sr_var_read [ r ]
-      | BF (Bbuiltin (_, bargs, bdst, _), _) ->
-          AST.params_of_builtin_res bdst |> List.exists non_affine_write
-          || AST.params_of_builtin_args bargs |> sr_var_read
-      | Bseq (ib1, ib2) ->
-          get_read_sr_result_rec ib1 || get_read_sr_result_rec ib2
-      | _ -> false
-    in
-    get_read_sr_result_rec ibf.entry
+(* TODO unused The function runs over a basic-block for an SRadd candidate with [op] and
+       [args], and for its sr-arguments [sr_args]. It find every original
+       sr_variable by looking for moves, and it returns true if either
+     - it exist an lcm argument in the SRadd (so neither input nor sr);
+     - a sr_variable or an original one is read with [sr_var_read];
+     - a non-sr-argument is written by a non-affine operation before
+       [offset_target] with [non_affine_write].
+       The function ignores sr moves, sr update instructions,
+       and the candidate itself.
+   let is_incompatible_sradd op args sr_args ibf last_reg offset_target =
+     let offset = ref 0 and ps_dsts = ref OrdIS.empty in
+     let ps_args = plist2IS args and ps_sr = plist2IS sr_args in
+     let lmem args ps = List.exists (fun a -> p2i a $? ps) args in
+     let sr_var_read args = lmem args !ps_dsts || lmem args ps_sr
+     and non_affine_write dst =
+       let ldst = [ dst ] in
+       !offset < offset_target && (not (lmem ldst ps_sr)) && lmem ldst ps_args
+     in
+     (* If at least one of the arguments is an lcm one, we do not have to analyze
+      * the block and we can already be sure to downgrade *)
+     if OrdIS.exists (fun a -> p2i last_reg < a && not (a $? ps_sr)) ps_args then
+       true
+     else
+       let rec get_read_sr_result_rec ib =
+         offset := !offset + 1;
+         match ib with
+         | Bop (Omove, [ arg ], dst, iinfo) ->
+             (* This condition recognize a sr-move *)
+             if p2i arg $? ps_sr && iinfo.iinfo_ghost.inumb = -1 then (
+               ps_dsts := p2i dst $+ !ps_dsts;
+               false)
+             else sr_var_read [ arg ]
+         | Bop (op', args', dst, iinfo) ->
+             (* The first conditional is true if the operation
+              * is not affine but write one of the non-sr arguments; and the second
+              * if it is neither the candidate itself, nor an update update operation. *)
+             if (not (is_affine_op op')) && non_affine_write dst then true
+             else if
+               (op <> op' || args <> args')
+               && ((not (is_sr_update_op op')) || List.hd args' <> dst)
+             then sr_var_read args'
+             else false
+         | Bstore (_, _, args', _, _)
+         | Bcond (_, args', _, _, _)
+         | BF (Btailcall (_, _, args'), _) ->
+             sr_var_read args'
+         | Bload (_, _, _, args', dst, _) | BF (Bcall (_, _, args', dst, _), _) ->
+             non_affine_write dst || sr_var_read args'
+         | BF (Bjumptable (r, _), _) | BF (Breturn (Some r), _) ->
+             sr_var_read [ r ]
+         | BF (Bbuiltin (_, bargs, bdst, _), _) ->
+             AST.params_of_builtin_res bdst |> List.exists non_affine_write
+             || AST.params_of_builtin_args bargs |> sr_var_read
+         | Bseq (ib1, ib2) ->
+             get_read_sr_result_rec ib1 || get_read_sr_result_rec ib2
+         | _ -> false
+       in
+       get_read_sr_result_rec ibf.entry*)
 
-(** Downgrading an SRadd candidate to a LCM one. Cases of downgrading:
-  - If none of the arguments are strength-reduction auxiliary variables
-  - If, for at least one of the blocks where the candidate is present:
-    {ul
-    {- One of the sr-arguments is live after (union of live variables
-       of the successors)} TODO sure we need that?
-    {- One of the arguments is read in the block}}
+(* TODO old description
+   - If, for at least one of the blocks where the candidate is present:
+     {ul
+     {- One of the sr-arguments is live after (union of live variables
+        of the successors)} TODO sure we need that?
+     {- One of the arguments is read in the block}}
 *)
+
+(** Downgrading an SRadd candidate to a LCM one.
+    The candidate is downgraded if none of the arguments are
+    strength-reduction auxiliary variables. *)
 let may_downgrade_ckey btl blk_tools ckey cand =
   match ckey with
   | CSR (SRadd, op, args) ->
