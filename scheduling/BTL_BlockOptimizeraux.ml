@@ -96,7 +96,7 @@ let reference_counting (seqa : (iblock * Regset.t) array) (out_regs : Regset.t)
     let nr_regs = multiplicity_of_type ty in
     match Hashtbl.find_opt retl reg with
     | Some (t, n) -> Hashtbl.add retl reg (t, n + nr_regs)
-    | None -> Hashtbl.add retl reg (Machregsaux.class_of_type (typing reg), nr_regs)
+    | None -> Hashtbl.add retl reg (Machregsaux.class_of_type ty, nr_regs)
   in
   let map_true = List.map (fun r -> (r, true)) in
   Array.iteri
