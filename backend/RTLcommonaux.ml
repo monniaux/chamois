@@ -122,3 +122,7 @@ let find_last_node_reg_rtl code =
   node := 1;
   reg := 1;
   find_last_node_reg_rec_rtl code
+
+let multiplicity_of_type = function
+  | AST.Tlong when Archi.splitlong -> 2
+  | _ -> 1;;

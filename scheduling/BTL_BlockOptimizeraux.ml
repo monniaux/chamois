@@ -7,9 +7,6 @@ open DebugPrint
 open BTLtypes
 
 (* Number of registers used by a value *)
-let multiplicity_of_type = function
-  | AST.Tlong when Archi.splitlong -> 2
-  | _ -> 1;;
 
 module SI = Set.Make (Int)
 

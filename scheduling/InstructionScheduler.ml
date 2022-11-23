@@ -379,10 +379,12 @@ let reg_pres_scheduler (problem : problem) : solution option =
   
   let live_regs = Hashtbl.create 42 in
 
-  List.iter (fun r -> let classe = Machregsaux.class_of_type
-                                  (problem.typing r) in
+  List.iter (fun r ->
+      let ty = problem.typing r in
+      let classe = Machregsaux.class_of_type ty in
                    available_regs.(classe)
-                   <- available_regs.(classe) - 1;
+                   <- available_regs.(classe) -
+                      (RTLcommonaux.multiplicity_of_type ty);
                    Hashtbl.add live_regs r classe)
     (Registers.Regset.elements live_regs_entry);
 
