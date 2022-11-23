@@ -9,7 +9,7 @@ clean:
 .PHONY: clean
 
 #CCOMP= /opt/CompCert/kvx-work/2022-11-12_632a63c6/armv7r-eabihf/bin/ccomp -mthumb -dall
-CCOMP= ../../../ccomp -stdlib ../../../runtime -mthumb -dall
+CCOMP= ../../../ccomp -stdlib ../../../runtime -mthumb
 siphash_ccomp.s: siphash24.c
 	$(CCOMP) -S $+ -DSIPHASH=siphash_ccomp -o $@
 #	no longer needed since upstream 1d14f7a8
