@@ -23,6 +23,7 @@ typedef unsigned char u8;
 
 #define ROTL(x,b) (u64)( ((x) << (b)) | ( (x) >> (64 - (b))) )
 
+#define SPLIT 1
 #if SPLIT
 #define U32TO8_LE(p, v)         \
     (p)[0] = (u8)((v)      ); (p)[1] = (u8)((v) >>  8); \
