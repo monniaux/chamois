@@ -61,8 +61,9 @@ let encaps_final code inst osucc split_critical_edges join_points =
       encaps_final_aux inst
   | _ -> encaps_final_aux inst
 
-let translate_inst code (iinfo : BTL.inst_info) inst is_final
+let translate_inst code (iinfo : BTL.inst_info_ghost) inst is_final
     split_critical_edges join_points =
+  let iinfo = BTL.make_def_inst_info iinfo in
   let osucc = ref None in
   let btli =
     match inst with
@@ -74,16 +75,16 @@ let translate_inst code (iinfo : BTL.inst_info) inst is_final
         Bop (op, lr, rd, iinfo)
     | Iload (trap, chk, addr, lr, rd, s) ->
         osucc := Some s;
-        Bload (trap, chk, addr, lr, ValueDomain.coq_Vtop, rd, iinfo)
+        Bload (trap, chk, addr, lr, rd, iinfo)
     | Istore (chk, addr, lr, src, s) ->
         osucc := Some s;
-        Bstore (chk, addr, lr, BTL_Invariants.dummy_store_info, src, iinfo)
+        Bstore (chk, addr, lr, src, iinfo)
     | Icall (sign, fn, lr, rd, s) -> BF (Bcall (sign, fn, lr, rd, s), iinfo)
     | Itailcall (sign, fn, lr) -> BF (Btailcall (sign, fn, lr), iinfo)
     | Ibuiltin (ef, lr, rd, s) -> BF (Bbuiltin (ef, lr, rd, s), iinfo)
     | Icond (cond, lr, ifso, ifnot, info) ->
         osucc := Some ifnot;
-        iinfo.opt_info <- info;
+        iinfo.iinfo_ghost.opt_info <- info;
         Bcond (cond, lr, BF (Bgoto ifso, def_iinfo ()), Bnop None, iinfo)
     | Ijumptable (arg, tbl) -> BF (Bjumptable (arg, tbl), iinfo)
     | Ireturn oreg -> BF (Breturn oreg, iinfo)
@@ -115,13 +116,14 @@ let translate_function code entry join_points mk_basicblocks
         in
         let inst = get_some @@ PTree.get n code in
         let psucc = predicted_successor inst in
-        let iinfo = mk_iinfo (p2i n) None in
+        let iinfo = mk_iinfo_ghost (p2i n) None in
         let succ = no_join_point_successor join_points psucc in
         match succ with
         | Some s -> (
             match inst with
             | Icond (cond, lr, ifso, ifnot, info) ->
-                if mk_basicblocks then end_block inst iinfo [ ifso; ifnot ]
+                if mk_basicblocks
+                then end_block inst iinfo [ ifso; ifnot ]
                 else (
                   assert (s = ifnot);
                   next_nodes :=

@@ -1,6 +1,6 @@
 open Registers
 
-type inst_info = {
+type inst_info_ghost = {
   mutable inumb : int;
   mutable opt_info : bool option;
   mutable visited : bool;
@@ -43,6 +43,7 @@ type function_info = {
 module OrdIS = Set.Make (Int)
 let ($?) i is = OrdIS.mem i is
 let ($+) i is = OrdIS.add i is
+let ($-) i is = OrdIS.remove i is
 let ($|$) is1 is2 = OrdIS.union is1 is2
 let ($&$) is1 is2 = OrdIS.inter is1 is2
 let (~$) i = OrdIS.singleton i

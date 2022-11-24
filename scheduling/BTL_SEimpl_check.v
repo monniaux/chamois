@@ -95,7 +95,11 @@ Definition hrs_simu_check (light_check: bool) (hrs1 hrs2: ristate) : ?? unit :=
       "hrs_simu_check (hard): ris_input_init bools aren't equiv";;
     phys_check (ris_input_init hrs2) false
       "hrs_simu_check (hard): ris_input_init bools aren't false";;
-    Sets.assert_list_incl mk_hash_params (ok_rsval hrs2) (ok_rsval hrs1)));;
+    DO b <~ okclauses_incl (ris_pre hrs2) (ris_pre hrs1);;
+    if b then RET () else FAILWITH "hrs_simu_check (hard): ris_pre is not included"
+    (*TODO? more efficient:
+       Sets.assert_list_incl mk_hash_params (ok_rsval hrs2) (ok_rsval hrs1) *)
+  ));;
   PTree_incl_check (ris_sreg hrs1) (ris_sreg hrs2);;
   DEBUG("hrs_simu_check=>OK").
 
@@ -305,9 +309,11 @@ Definition simu_check_single (RRULES: rrules_set) (strict : bool) (f1 f2: functi
   let HCF := {| hC_sval := (fst (fst HCs)).(hC);
                 hC_list_sval := (snd (fst HCs)).(hC);
                 hC_smem := (snd HCs).(hC) |} in
-  let se_mode := {| se_abs_strict := strict;
-                    se_ok_check := false |} in
-  let hrexec := @hrexec HCF RRULES se_mode in
+  let se_mode := {| se_strict   := strict;
+                    se_ok_check := false;
+                    se_ok_equiv := true |} in
+  let se_mode_trg := se_mode_set_ok_equiv false se_mode in
+  let hrexec := @hrexec HCF RRULES in
   let tr_hrs_single := @tr_hrs_single HCF RRULES se_mode in
   let tr_hstate := @tr_hstate HCF RRULES se_mode in
   (** performing the hash-consed executions *)
@@ -317,9 +323,9 @@ Definition simu_check_single (RRULES: rrules_set) (strict : bool) (f1 f2: functi
   let src2 := ris_input_false hst_HI in
   (* The initial state for the source block is the empty state with the failure list
      of the target block initial state. *)
-  DO hst1_E <~ hrexec ibf1.(entry) src1;;
+  DO hst1_E <~ hrexec se_mode ibf1.(entry) src1;;
   (*DEBUG("hrexec ibf1=>OK");;*)
-  DO hst2_IE <~ hrexec ibf2.(entry) src2;;
+  DO hst2_IE <~ hrexec se_mode_trg ibf2.(entry) src2;;
   (*DEBUG("hrexec ibf2=>OK");;*)
   DO hst1_EH <~ tr_hstate (fun pc => history (gm pc)) hst1_E;;
   (*DEBUG("tr_hstate history hst1E=>OK");;*)
@@ -342,16 +348,16 @@ Proof.
   apply HashConsing_Instance_correct in H_HCs.
   unfold instantiate_context, match_sexec_si_ref, match_sexec_live_ref, symb_exec_ok.
   set (ssE := sexec (entry ibf1) (sis_source (gm pc))).
-  set (se_mode := {| se_abs_strict := _ |}) in *.
+  set (se_mode := {| se_strict := _ |}) in *.
   intros ctx CTXS sis1E sfv1E (SOUT1E & SOK1).
   assert (ctx_se_mode se_mode (bcctx1 ctx)) by exact CTXS.
   assert (ctx_se_mode se_mode (bcctx2 ctx)) by exact CTXS.
 
   eapply (sis_history_refines _ (bcctx1 ctx)) in H_hst_H  as (REF_H & RINIT_H); eauto.
   eapply (sis_target_refines _ (bcctx1 ctx)) in H_hst_HI as (REF_T & RINIT_T & OK_T); eauto.
-  exploit (sis_source_refines (bcctx1 ctx)); eauto. intros REF_SRC.
+  exploit (sis_source_refines se_mode (bcctx1 ctx)); eauto. intros REF_SRC.
 
-  assert (RST1E: rst_refines (bcctx1 ctx) hst1_E ssE)
+  assert (RST1E: rst_refines se_mode (bcctx1 ctx) hst1_E ssE)
     by (eapply (hrexec_correct1 _ (bcctx1 ctx)); eauto; wlp_simplify).
   eapply tr_hstate_correct with (ctx2:=bcctx1 ctx) in H_hst1_EH as [ss1EH THC_EH];
     eauto. 2:apply ctx_switch_prop_refl.
@@ -365,11 +371,12 @@ Proof.
   exists ss1EG; do 2 (split; auto).
   exists sis1EH; exists sfv1E. split; auto.
   split.
-  - eapply rst_simu_light_correct; unfold symb_exec_ok; intuition eauto.
+  - eapply rst_simu_light_correct; unfold symb_exec_ok; intuition eauto. reflexivity.
   - exists sis1EG; exists sfv1E; split; auto.
-    eapply rst_simu_hard_correct; unfold symb_exec_ok; simplify_ctx; intuition eauto.
-    eapply hrexec_correct2; eauto.
-    apply ris_refines_preserved; apply REF_T.
+    eapply rst_simu_hard_correct; unfold symb_exec_ok; simplify_ctx; intuition eauto. reflexivity.
+    eapply hrexec_correct2. 2:exact H_hst2_IE. all:eauto.
+    apply ris_refines_preserved. apply ris_refines_set_ok_equiv.
+    apply REF_T. reflexivity.
 Qed.
 Global Opaque simu_check_single.
 Local Hint Resolve simu_check_single_correct: wlp.
@@ -408,17 +415,17 @@ Qed.
 Import UnsafeImpure.
 
 (* FOR DISABLING simu_check
-Definition simu_check (RRULES: rrules_set) (f1 f2: function) (ibf1 ibf2: iblock_info)
+Definition simu_check (RRULES: rrules_set) (strict : bool) (f1 f2: function) (ibf1 ibf2: iblock_info)
            (gm: gluemap) (pc: node): res unit :=
-  match unsafe_coerce (aux_simu_check RRULES f1 f2 ibf1 ibf2 gm pc) with
+  match unsafe_coerce (aux_simu_check RRULES strict f1 f2 ibf1 ibf2 gm pc) with
   | Some true => OK tt
   | _ => OK tt
   end.
 
 
-Axiom simu_check_correct : forall RRULES f1 f2 ibf1 ibf2 gm pc,
-  simu_check RRULES f1 f2 ibf1 ibf2 gm pc = OK tt ->
-  instantiate_context match_sexec_si gm ibf1.(entry) ibf2.(entry) pc.
+Axiom simu_check_correct : forall RRULES strict f1 f2 ibf1 ibf2 gm pc,
+  simu_check RRULES strict f1 f2 ibf1 ibf2 gm pc = OK tt ->
+  instantiate_context strict match_sexec_si gm ibf1.(entry) ibf2.(entry) pc.
 *)
 
 Definition simu_check (RRULES: rrules_set) (strict : bool) (f1 f2: function) (ibf1 ibf2: iblock_info)

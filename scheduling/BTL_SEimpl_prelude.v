@@ -44,7 +44,7 @@ Definition sval_hash_eq (sv1 sv2: sval): ?? bool :=
      DO b3 <~ struct_eq trap1 trap2;;
      DO b4 <~ struct_eq chk1 chk2;;
      if b1 && b2 && b3 && b4
-     then if eq_aval aaddr1 aaddr2
+     then if option_eq eq_aval aaddr1 aaddr2
      then struct_eq addr1 addr2
      else RET false else RET false
   | Sfoldr op1 lsv1 sv0_1 _, Sfoldr op2 lsv2 sv0_2 _ =>
@@ -437,6 +437,49 @@ Qed.
 Global Opaque fsmem_proj.
 Hint Resolve fsmem_proj_correct: wlp.
 
+Definition okclause_proj (c : okclause): ??okclause :=
+  match c with
+  | OKeval sv =>
+      DO sv' <~ fsval_proj sv;;
+      RET (OKeval sv')
+  | OKpromotableOp op prom lsv =>
+      DO lsv' <~ fsval_list_proj lsv;;
+      RET (OKpromotableOp op prom lsv')
+  | OKpromotableCond cond prom lsv =>
+      DO lsv' <~ fsval_list_proj lsv;;
+      RET (OKpromotableCond cond prom lsv')
+  end.
+
+Lemma okclause_proj_correct ctx c:
+  WHEN okclause_proj c ~> c' THEN
+  eval_okclause ctx c <-> eval_okclause ctx c'.
+Proof.
+  destruct c; simpl; wlp_seq; unfold eval_okclause; simpl.
+  - intros sv'  P. apply fsval_proj_correct      in P as ->. reflexivity.
+  - intros lsv' P. apply fsval_list_proj_correct in P as ->. reflexivity.
+  - intros lsv' P. apply fsval_list_proj_correct in P as ->. reflexivity.
+Qed.
+
+Fixpoint imp_map [A B] (f : A -> ??B) (l : list A) : ?? list B :=
+  match l with
+  | nil     => RET nil
+  | x :: xs => DO y  <~ f x;;
+               DO ys <~ imp_map f xs;;
+               RET (y :: ys)
+  end.
+
+Lemma okclause_proj_list_correct ctx cs:
+  WHEN imp_map okclause_proj cs ~> cs' THEN
+  Forall (eval_okclause ctx) cs <-> Forall (eval_okclause ctx) cs'.
+Proof.
+  induction cs as [|x xs IH]; simpl; wlp_seq.
+  - reflexivity.
+  - intros y Y ys YS; rewrite !Forall_cons_iff.
+    eapply okclause_proj_correct in Y as ->.
+    eapply IH in YS as ->.
+    reflexivity.
+Qed.
+
 (** ** Access of registers *)
 
 (** rem: this is a defensive check to assert
@@ -582,24 +625,6 @@ Global Opaque hrs_ir_get hrs_lir_get.
 
 (** ** Assignment of registers *)
 
-Fixpoint lsv_in_imp (sv: sval) lsv :=
-  match lsv with
-  | nil => RET false
-  | sv'::lsv =>
-      DO b <~ phys_eq sv sv';;
-      if b then RET true
-      else lsv_in_imp sv lsv
-  end.
-
-Lemma lsv_in_imp_correct lsv: forall sv,
-  WHEN lsv_in_imp sv lsv ~> b THEN b = true ->
-  In sv lsv.
-Proof.
-  induction lsv; wlp_simplify; congruence.
-Qed.
-Local Hint Resolve lsv_in_imp_correct: wlp.
-
-
 Section Rewriting.
 
   Variable strict : bool.
@@ -670,141 +695,289 @@ Global Opaque fst_lhsv_imp.
 
 (** Simplify a symbolic value before assignment to a register *)
 
-Definition simplify (rsv: root_op) (lsv: list sval) (lhsv: list_sval) (sm: smem): ?? sval :=
+Definition try_simplify_move (iinfo : option BTL.inst_info) : bool :=
+  match RRULES with
+  | RRpromotion => false (* RRromotion needs to rewrite some moves into casts. *)
+  | _ => true
+  end.
+
+Definition simplify (rsv: root_op) (lsv: list sval) (lhsv: list_sval) (iinfo : option BTL.inst_info) (sm: smem)
+  : ?? sval * list okclause :=
   match rsv with
   | Rop op =>
-      match is_move_operation op lsv with
-      | Some arg => fst_lhsv_imp lhsv
+      match (ASSERT (try_simplify_move iinfo) IN is_move_operation op lsv) with
+      | Some arg =>
+          DO sv <~ fst_lhsv_imp lhsv;;
+          RET (sv, nil)
       | None =>
-        match rewrite_ops RRULES op lsv with
-        | Some fsv => fsval_proj fsv
-        | None => hSop op lhsv
+        match rewrite_ops RRULES op lsv iinfo with
+        | Some (fsv, pre) =>
+            DO sv   <~ fsval_proj fsv;;
+            DO pre' <~ imp_map okclause_proj pre;;
+            RET (sv, pre')
+        | None =>
+            DO sv <~ hSop op lhsv;;
+            RET (sv, nil)
         end
       end
   | Rload _ chunk addr aaddr =>
-      hrewrite_load sm NOTRAP chunk addr lhsv aaddr
+      DO sv <~ hrewrite_load sm NOTRAP chunk addr lhsv aaddr;;
+      RET (sv, nil)
   end.
 
-Lemma simplify_spec ctx rsv lsv lhsv sm
+Lemma simplify_spec ctx rsv lsv lhsv iinfo sm
   (STRICT: ctx_strict_reflect (ctx_bc ctx) strict)
   (LSV: list_sval_equiv_list ctx lhsv lsv):
   let sv0 := root_apply rsv lhsv sm in
-  WHEN simplify rsv lsv lhsv sm ~> sv1 THEN forall
-  (* The simplification only has to be correct if the original expression evaluates without error. *)
-  (SEVAL: eval_sval ctx sv0 <> None),
+  WHEN simplify rsv lsv lhsv iinfo sm ~> res THEN
+  let (sv1, pre) := res in
+  forall
+  (* The simplification only has to be correct if the original expression evaluates without error
+     and if the precondition returned is satisfied. *)
+  (SEVAL: eval_sval ctx sv0 <> None)
+  (PRE:   Forall (eval_okclause ctx) pre),
   sval_equiv ctx sv0 sv1.
 Proof.
-  intros sv0 sv1.
-  destruct rsv as [op|trap chunk addr].
+  intros sv0.
+  destruct rsv as [op|trap chunk addr]; unfold simplify.
   - unfold simplify.
-    destruct is_move_operation eqn:HMOVE.
-    + intros MV. subst sv0. simpl.
-      apply is_move_operation_correct in HMOVE as [? ?]. subst.
+    destruct (ASSERT (try_simplify_move iinfo) IN is_move_operation op lsv) eqn:HMOVE.
+    + revert HMOVE; autodestruct; intros _ ?.
+      wlp_seq; intros sv1 MV; subst sv0; simpl.
+      apply is_move_operation_correct in HMOVE as [-> ->]; simpl.
       rewrite LSV. simpl.
-      autodestruct. intros SEVAL _.
-      eapply fst_lhsv_imp_correct in MV. rewrite LSV in MV. simpl in MV. rewrite SEVAL in MV.
-      symmetry. apply MV; reflexivity.
-    + case rewrite_ops as [rew|] eqn:REW.
-      * intros PROJ. apply fsval_proj_correct in PROJ as <-.
+      autodestruct. intros SEVAL _ _.
+      eapply fst_lhsv_imp_correct in MV as ->. reflexivity.
+      rewrite LSV. simpl. rewrite SEVAL. reflexivity.
+    + case rewrite_ops as [(rew, pre)|] eqn:REW; wlp_seq.
+      * intros sv1 PJ0 pre' PJ1.
+        apply fsval_proj_correct in PJ0 as <-.
+        eapply okclause_proj_list_correct in PJ1 as <-.
         simpl. autodestruct. intros.
         apply list_sval_equiv_list_iff_lmap_sv in LSV as [lhsv' [? LSV']].
         eapply rewrite_ops_correct in REW. rewrite <-REW. reflexivity.
-        eassumption. reflexivity. rewrite <- LSV'. assumption.
-      * intros H _. apply hSop_correct in H. symmetry. eapply H. reflexivity.
-  - unfold simplify.
-    intros REW SEVAL. apply hrewrite_load_correct in REW. symmetry.
+        eassumption. reflexivity. rewrite <- LSV'; assumption. assumption.
+      * intros sv1 H _. eapply hSop_correct in H as ->; reflexivity.
+  - wlp_seq.
+    intros sv1 REW SEVAL _. apply hrewrite_load_correct in REW. symmetry.
     rewrite REW; revert SEVAL; simpl; repeat autodestruct.
 Qed.
 Global Opaque simplify.
 
 End Rewriting.
 
-Definition hrs_add_okval (m : se_mode) (hrs : ristate) (osv : option sval) : ?? list sval :=
-  match osv with
-  | Some sv =>
-      if se_ok_check m then (
-         DO bin <~ lsv_in_imp sv (ok_rsval hrs);;
-         if bin then RET (ok_rsval hrs)
-         else FAILWITH "hrs_rsv_set: adding potential failure"
-      ) else
-         RET (sv :: ok_rsval hrs)
-  | None => RET (ok_rsval hrs)
+(* Auxiliary functions for testing the membership / inclusion of okclause *)
+
+Definition okclause_eq_test0 (c0 c1 : okclause): ??bool :=
+  match c0, c1 with
+  | OKeval sv0, OKeval sv1 =>
+      phys_eq sv0 sv1
+  | OKpromotableOp op0 prom0 args0, OKpromotableOp op1 prom1 args1 =>
+      DO b0 <~ struct_eq op0   op1;;
+      DO b1 <~ struct_eq prom0 prom1;;
+      if b0 && b1
+      then phys_eq args0 args1
+      else RET false
+  | OKpromotableCond cond0 prom0 args0, OKpromotableCond cond1 prom1 args1 =>
+      DO b0 <~ struct_eq cond0 cond1;;
+      DO b1 <~ struct_eq prom0 prom1;;
+      if b0 && b1
+      then phys_eq args0 args1
+      else RET false
+  | _, _ => RET false
   end.
 
-Lemma hrs_add_okval_correct ctx m hrs osv:
-  WHEN hrs_add_okval m hrs osv ~> ok' THEN
-  let P := alive_sval ctx in
-  Forall P ok' <-> Forall P (ok_rsval hrs) /\ if_Some osv P.
+Lemma okclause_eq_test0_correct c0 c1:
+  WHEN okclause_eq_test0 c0 c1 ~> b THEN b = true ->
+  c0 = c1.
 Proof.
-  unfold hrs_add_okval; repeat autodestruct; intros; simpl.
-  - wlp_simplify. eapply Forall_forall in H; eauto.
-  - wlp_seq. rewrite Forall_cons_iff. tauto.
-  - wlp_simplify.
+  case c0, c1; wlp_simplify; rewrite ?and_true_split in *; intuition; subst; congruence.
 Qed.
 
-Lemma hrs_add_okval_ok_check ctx m hrs sv
+Program Definition okclause_eq_test (c0 c1 : okclause): ??{c0=c1}+{True} :=
+  DO b <~ mk_annot (okclause_eq_test0 c0 c1);;
+  if dec b then RET (left _) else RET (right _).
+Next Obligation.
+  exploit okclause_eq_test0_correct; eauto.
+Qed.
+
+Program Fixpoint exists_forall_imp [A : Type] [P Q : A -> Prop] (t : forall (x : A), ??{P x }+{Q x}) (l : list A)
+  : ??{Exists P l}+{Forall Q l} :=
+  match l with
+  | nil     => RET (right _)
+  | x :: xs =>
+      DO b0 <~ t x;;
+      if b0 then RET (left _)
+      else DO b1 <~ exists_forall_imp t xs;;
+           RET (if b1 then left _ else right _)
+           
+  end.
+
+Program Definition okclause_in (c : okclause) (cs : list okclause)
+  : ??{In c cs}+{True} :=
+  DO b <~ exists_forall_imp (okclause_eq_test c) cs;;
+  RET (if b then left _ else right _).
+Next Obligation.
+  apply Exists_exists in H as (? & ? & ?); congruence.
+Qed.
+
+Program Definition okclauses_incl (cs0 cs1 : list okclause)
+  : ??{incl cs0 cs1}+{True} :=
+  DO b <~ exists_forall_imp (fun c =>
+    DO b <~ okclause_in c cs1;;
+    RET (Sumbool.sumbool_not _ _ b)) cs0;;
+  RET (if b then right _ else left _).
+Next Obligation.
+  unfold incl; apply Forall_forall. assumption.
+Qed.
+
+
+Definition hrs_add_okclauses_l (m : se_mode) (rcl : bool) (pre cs : list okclause) : ?? list okclause :=
+  if se_ok_check m || (rcl && se_ok_equiv m) then (
+    DO bin <~ okclauses_incl cs pre;;
+    if bin then RET pre
+    else FAILWITH "hrs_rsv_set: adding potential failure"
+  ) else
+    RET (cs ++ pre).
+
+Lemma hrs_add_okclauses_l_correct ctx m rcl pre cs:
+  WHEN hrs_add_okclauses_l m rcl pre cs ~> ok' THEN
+  let P := eval_okclause ctx in
+  Forall P ok' <-> Forall P pre /\ Forall P cs.
+Proof.
+  unfold hrs_add_okclauses_l; autodestruct; intros _.
+  - wlp_seq; intros [INCL|_] _; wlp_simplify.
+    eapply incl_Forall; eauto.
+  - wlp_seq. rewrite Forall_app. tauto.
+Qed.
+
+Lemma hrs_add_okclauses_l_ok_check ctx m rcl pre cs
   (SI: se_ok_check m = true):
-  WHEN hrs_add_okval m hrs sv ~> ok' THEN
-  let P := alive_sval ctx in
-  Forall P (ok_rsval hrs) -> Forall P ok'.
+  WHEN hrs_add_okclauses_l m rcl pre cs ~> ok' THEN
+  let P := eval_okclause ctx in
+  Forall P pre -> Forall P ok'.
 Proof.
-  unfold hrs_add_okval; rewrite SI; simpl; wlp_simplify.
+  unfold hrs_add_okclauses_l; rewrite SI; simpl; wlp_simplify.
 Qed.
-Global Opaque hrs_add_okval.
 
+(* The [rcl] (refined clauses) flag is used to add additional preconditions used by the rewriting rules. *)
+Lemma hrs_add_okclauses_l_rcl ctx m pre cs
+  (EQV: se_ok_equiv m = true):
+  WHEN hrs_add_okclauses_l m true pre cs ~> ok' THEN
+  let P := eval_okclause ctx in
+  Forall P ok' <-> Forall P pre.
+Proof.
+  unfold hrs_add_okclauses_l; rewrite EQV; simpl; rewrite orb_true_r.
+  wlp_simplify.
+Qed.
+
+Global Opaque hrs_add_okclauses_l.
+
+Definition hrs_add_okclauses (m : se_mode) (rcl : bool) (hrs : ristate) (cs : list okclause) : ?? ristate :=
+  DO cs' <~ hrs_add_okclauses_l m rcl (ris_pre hrs) cs;;
+  RET (ris_pre_set hrs cs').
+
+Lemma hrs_add_okclauses_correct m ctx hrs sis cs okp
+  (RR:    ris_refines_ok ctx hrs sis)
+  (OK_EQ: Forall (eval_okclause ctx) cs <-> `okp ctx):
+  WHEN hrs_add_okclauses m false hrs cs ~> hrs1 THEN
+  ris_refines m ctx hrs1 (add_okpred okp sis).
+Proof.
+  unfold hrs_add_okclauses; wlp_seq.
+  intros cs' CS; apply hrs_add_okclauses_l_correct with (ctx:=ctx) in CS; simpl in CS.
+  destruct RR, ROK. apply ris_refines_intro.
+  - eapply ok_equivp_intro_eqv; rewrite ?ok_add_okpred, ?OK_EQ.
+    split; [constructor|intros [?]]; simpl; tauto.
+  - constructor; simpl; assumption.
+Qed.
+
+Lemma hrs_add_okclauses_rcl_correct m ctx hrs sis cs
+  (RR:    ris_refines_ok ctx hrs sis):
+  WHEN hrs_add_okclauses m true hrs cs ~> hrs1 THEN
+  ris_refines m ctx hrs1 sis /\ (ris_ok ctx hrs1 -> Forall (eval_okclause ctx) cs).
+Proof.
+  unfold hrs_add_okclauses; wlp_seq.
+  intros cs' CS.
+  apply hrs_add_okclauses_l_correct with (ctx:=ctx) in CS as CS0; simpl in CS0.
+  split.
+  - destruct RR, ROK. apply ris_refines_intro.
+    + eapply ok_equivp_morph with (sok0:=True) (rok0:=Forall (eval_okclause ctx) cs); cycle 1.
+      * tauto.
+      * split; [constructor|intros [?]]; simpl; tauto.
+      * case se_ok_equiv eqn:SE_M; constructor; [split|]; trivial; intros _.
+        eapply hrs_add_okclauses_l_rcl with (ctx:=ctx) in CS; simpl in CS; tauto.
+    + constructor; simpl; assumption.
+  - intros [_ PRE]; simpl in PRE; tauto.
+Qed.
+
+Lemma hrs_add_okclauses_rel m rcs hrs cs:
+  WHEN hrs_add_okclauses m rcs hrs cs ~> hrs' THEN
+  ris_rel m hrs hrs'.
+Proof.
+  unfold hrs_add_okclauses; wlp_seq; intros ? H; constructor; simpl; auto.
+  - intros ? [?]; eapply hrs_add_okclauses_l_correct in H; apply H in OK_RPRE;
+    constructor; tauto.
+  - intros ? ? [?]; eapply hrs_add_okclauses_l_ok_check in H; auto. apply H in OK_RPRE.
+    constructor; tauto.
+Qed.
+Global Opaque hrs_add_okclauses.
 
 (* NOTE: We use [root_happly] when we need a simplification that preserves errors and [simplify]
          when we are only interested in the case where the expression evaluates without errors.
          With the current rewriting rules, this results in two calls to [hrewrite_load] that could be factorized. *)
-Definition hrs_rsv_ok_clauses (m : se_mode) (rsv : root_op) (args : list_sval) (emem : smem): ?? option sval :=
-  if may_trap (se_abs_strict m) rsv (lsv_length args)
-  then DO sv <~ root_happly (se_abs_strict m) rsv args emem;;
-       RET (Some sv)
-  else RET None.
+Definition hrs_rsv_eval_okclauses (m : se_mode) (rsv : root_op) (args : list_sval) (emem : smem): ?? list okclause :=
+  if may_trap (se_strict m) rsv (lsv_length args)
+  then DO sv <~ root_happly (se_strict m) rsv args emem;;
+       RET (OKeval sv :: nil)
+  else RET nil.
 
-Lemma hrs_rsv_ok_clauses_correct ctx m rsv args emem
+Lemma hrs_rsv_eval_okclauses_correct ctx m rsv args emem
   (CTXM:  ctx_se_mode m ctx)
   (EMEM:  alive (eval_smem ctx emem))
   (EARGS: alive (eval_list_sval ctx args)):
-  WHEN hrs_rsv_ok_clauses m rsv args emem ~> osv THEN
-  alive (eval_sval ctx (root_apply rsv args emem)) <-> if_Some osv (alive_sval ctx).
+  WHEN hrs_rsv_eval_okclauses m rsv args emem ~> cs THEN
+  alive (eval_sval ctx (root_apply rsv args emem)) <-> Forall (eval_okclause ctx) cs.
 Proof.
-  unfold hrs_rsv_ok_clauses.
+  unfold hrs_rsv_eval_okclauses.
   case may_trap eqn:MT; wlp_seq.
-  - intros sv SV; simpl; unfold alive_sval.
+  - intros sv SV; simpl.
+    rewrite Forall_cons_iff, Forall_nil_iff.
+    unfold eval_okclause; simpl.
     eapply root_happly_spec in SV as ->; auto.
-    reflexivity.
+    tauto.
   - split; [simpl; trivial | intros _].
     case eval_list_sval eqn:EARGS_eq in EARGS. 2:congruence.
     eapply may_trap_correct; eauto.
     apply eval_list_sval_length in EARGS_eq; congruence.
 Qed.
-Global Opaque hrs_rsv_ok_clauses.
+Global Opaque hrs_rsv_eval_okclauses.
 
 
-Definition hrs_rsv_set (m : se_mode) r (lir: list ireg) rsv (hrs hrs_old: ristate): ?? ristate :=
+Definition hrs_rsv_set (m : se_mode) r (lir: list ireg) rsv (iinfo : option BTL.inst_info) (hrs hrs_old: ristate)
+  : ?? ristate :=
   DO lsv_hlsv <~ hrs_lir_get hrs hrs_old lir;;
   let (lsv, hlsv) := lsv_hlsv  in
   let emem := ris_smem hrs_old in
-  DO osv  <~ hrs_rsv_ok_clauses m rsv hlsv emem;;
-  DO ok'  <~ hrs_add_okval m hrs osv;;
-  DO simp <~ simplify (se_abs_strict m) rsv lsv hlsv emem;;
-  RET (ris_sreg_ok_set hrs (red_PTree_set r simp hrs) ok').
+  DO ecs  <~ hrs_rsv_eval_okclauses m rsv hlsv emem;;
+  DO ok1  <~ hrs_add_okclauses_l m false (ris_pre hrs) ecs;;
+  DO simp <~ simplify (se_strict m) rsv lsv hlsv iinfo emem;;
+  let (simp_sv, rcs) := simp in
+  DO ok2  <~ hrs_add_okclauses_l m true ok1 rcs;;
+  RET (ris_sreg_pre_set hrs (red_PTree_set r simp_sv hrs) ok2).
 
-Lemma ris_set_reg_refines ctx hrs sis r sv0 sv1 rok
+Lemma ris_set_reg_refines m ctx hrs sis r sv0 sv1 rok
   (RR:    ris_refines_ok ctx hrs sis)
-  (EQV:   alive (eval_sval ctx sv1) -> sval_equiv ctx sv1 sv0)
-  (OK_EQ: Forall (alive_sval ctx) rok <->
-          Forall (alive_sval ctx) (ok_rsval hrs) /\ alive_sval ctx sv1):
-  let hrs1 := ris_sreg_ok_set hrs (red_PTree_set r sv0 hrs) rok in
+  (EQV:   alive (eval_sval ctx sv1) -> Forall (eval_okclause ctx) rok -> sval_equiv ctx sv1 sv0)
+  (OK_EQ: ok_equivp (alive (eval_sval ctx sv1)) (Forall (eval_okclause ctx) rok) m.(se_ok_equiv)):
+  let hrs1 := ris_sreg_pre_set hrs (red_PTree_set r sv0 hrs) rok in
   let sis1 := set_sreg r sv1 sis in
-  ris_refines ctx hrs1 sis1.
+  ris_refines m ctx hrs1 sis1.
 Proof.
   apply ris_refines_intro; [|intros ROK SOK; constructor].
-  - transitivity (Forall (alive_sval ctx) rok).
-    + rewrite ok_set_sreg, OK_EQ by apply RR; unfold alive_sval.
-      intuition (apply RR).
-    + apply ROK in RR as [?]; split; [constructor|intros [?]]; tauto.
+  - destruct RR.
+    apply (ok_equivp_morph OK_EQ).
+    + rewrite ok_set_sreg. tauto.
+    + destruct ROK; split; [constructor|intros [?]]; tauto.
   - apply RR.
   - intro r0; rewrite ris_sreg_set_access, red_PTree_set_refines_none by auto; simpl.
     case Pos.eq_dec as [|]. 2:apply RR.
@@ -813,51 +986,59 @@ Proof.
     erewrite eval_osv_morph by apply red_PTree_set_spec; simpl.
     case Pos.eq_dec as [|]. 2:apply RR. simpl.
     symmetry; apply EQV.
-    apply ok_set_sreg in SOK as [_ OK]; exact OK.
+    + apply ok_set_sreg in SOK as [_ OK]; exact OK.
+    + apply ROK.
 Qed.
 
-Lemma hrs_rsv_set_spec m ctx sis0 sis1 r args rop hrs hrs_old
+Lemma hrs_rsv_set_spec m ctx sis0 sis1 r args rop iinfo hrs hrs_old
   (CTXM:  ctx_se_mode m ctx)
   (RR0: ris_refines_ok ctx hrs_old sis0)
   (RR1: ris_refines_ok ctx hrs     sis1):
-  WHEN hrs_rsv_set m r args rop hrs hrs_old ~> hrs' THEN
+  WHEN hrs_rsv_set m r args rop iinfo hrs hrs_old ~> hrs' THEN
   exists sis2,
     sis_set_rop r rop args sis0 sis1 = Some sis2 /\
-    ris_refines ctx hrs' sis2.
+    ris_refines m ctx hrs' sis2.
 Proof.
   unfold hrs_rsv_set, sis_set_rop.
   wlp_seq; intros (lsv, hlsv) GET.
-  wlp_seq; intros ok_cs CS s_ok_cs ACS simp SMP.
+  wlp_seq; intros ecs ECS ok1 AOK1 (simp_sv, rcs) SMP.
+  wlp_seq; intros ok2 AOK2.
   apply hrs_lir_get_spec in GET as GET'; ecase GET' as (lsv' & GET_lmap & EQ_lsv);
     eauto; rewrite GET_lmap; simpl in EQ_lsv; clear GET'.
   assert (REQ: eval_sval ctx (root_apply rop hlsv (ris_smem hrs_old))
              = eval_sval ctx (root_apply rop lsv' (sis_smem sis0)))
     by (apply root_apply_morph_equiv; [exact EQ_lsv|apply RR0]).
   eexists; split. reflexivity.
-  eapply hrs_rsv_ok_clauses_correct in CS; eauto; cycle 1.
+  eapply hrs_rsv_eval_okclauses_correct in ECS; eauto; cycle 1.
     { apply RR0. }
     { rewrite EQ_lsv; eapply sis_get_ireg_lmap_nofail; eauto; eauto using SOK. }
-  eapply hrs_add_okval_correct in ACS; simpl in ACS; erewrite <- CS in ACS.
+  eapply hrs_add_okclauses_l_correct in AOK1; simpl in AOK1; erewrite <- ECS in AOK1.
+  apply hrs_add_okclauses_l_correct with (ctx:=ctx) in AOK2 as AOK2_0; simpl in AOK2_0.
+  rewrite AOK1, REQ in AOK2_0.
   apply ris_set_reg_refines; auto.
-  - rewrite <- REQ; intro.
+  - rewrite <- REQ; intros.
     apply hrs_lir_get_equiv_list in GET.
-    eapply simplify_spec in SMP as <-; eauto.
-  - rewrite ACS, REQ; reflexivity.
+    eapply simplify_spec in SMP as <-; eauto. tauto.
+  - case se_ok_equiv eqn:SE_M; constructor.
+    + apply hrs_add_okclauses_l_rcl with (ctx:=ctx) in AOK2 as ->; auto.
+      rewrite AOK1, REQ.
+      apply ROK in RR1 as [?]; tauto.
+    + tauto.
 Qed.
 
 
-Lemma hrs_rsv_set_rel m dest args rop hrs hrs_old:
-  WHEN hrs_rsv_set m dest args rop hrs hrs_old ~> rst THEN
+Lemma hrs_rsv_set_rel m dest args rop iinfo hrs hrs_old:
+  WHEN hrs_rsv_set m dest args rop iinfo hrs hrs_old ~> rst THEN
   ris_rel m hrs rst.
 Proof.
   wlp_simplify; constructor; simpl; try reflexivity; [|intro SI]; intro ctx;
   intros [?]; constructor; simpl in *; try assumption.
-  - eapply hrs_add_okval_correct in Hexta1; apply Hexta1 in OK_RREG; tauto.
-  - eapply hrs_add_okval_ok_check in Hexta1; auto.
+  - eapply hrs_add_okclauses_l_correct  with (ctx:=ctx) in Hexta1, Hexta3. simpl in *; tauto.
+  - eapply hrs_add_okclauses_l_ok_check with (ctx:=ctx) in Hexta1, Hexta3; simpl in *; tauto.
 Qed.
 
-Lemma hrs_rsv_set_okpreserv m dest args rop hrs hrs_old:
-  WHEN hrs_rsv_set m dest args rop hrs hrs_old ~> rst THEN
+Lemma hrs_rsv_set_okpreserv m dest args rop iinfo hrs hrs_old:
+  WHEN hrs_rsv_set m dest args rop iinfo hrs hrs_old ~> rst THEN
   forall ctx,
   ris_ok ctx rst -> ris_ok ctx hrs.
 Proof.
@@ -867,28 +1048,32 @@ Global Opaque hrs_rsv_set.
 
 (* Case when [hrs=hrs_old] *)
 
-Definition hrs_rsv_set_input m r (args: list reg) rsv hrs :=
-  hrs_rsv_set m r (ir_input_of args) rsv hrs hrs.
+Definition hrs_rsv_set_input m r (args: list reg) rsv (iinfo : option BTL.inst_info) hrs :=
+  hrs_rsv_set m r (ir_input_of args) rsv iinfo hrs hrs.
+
+Lemma lmap_sv_get_ireg_input sis lr _sis:
+  lmap_sv (sis_get_ireg sis _sis) (ir_input_of lr) = lmap_sv sis lr.
+Proof.
+  induction lr.
+  - reflexivity.
+  - simpl; rewrite IHlr; reflexivity.
+Qed.
 
 Lemma sis_set_rop_input r rop lr sis:
   sis_set_rop r rop (ir_input_of lr) sis sis
   = SOME args <- lmap_sv sis lr IN
     Some (set_sreg r (root_apply rop args (sis_smem sis)) sis).
 Proof.
-  unfold sis_set_rop.
-  replace (lmap_sv (sis_get_ireg sis sis) (ir_input_of lr)) with (lmap_sv sis lr). reflexivity.
-  induction lr.
-  - reflexivity.
-  - simpl; rewrite IHlr; reflexivity.
+  unfold sis_set_rop; rewrite lmap_sv_get_ireg_input; reflexivity.
 Qed.
 
-Lemma hrs_rsv_set_input_spec m ctx sis r lr rsv hrs
+Lemma hrs_rsv_set_input_spec m ctx sis r lr rsv iinfo hrs
   (CTXM:  ctx_se_mode m ctx)
   (RR: ris_refines_ok ctx hrs sis):
-  WHEN hrs_rsv_set_input m r lr rsv hrs ~> hrs' THEN
+  WHEN hrs_rsv_set_input m r lr rsv iinfo hrs ~> hrs' THEN
   exists args,
     lmap_sv sis lr = Some args /\
-    ris_refines ctx hrs' (set_sreg r (root_apply rsv args (sis_smem sis)) sis).
+    ris_refines m ctx hrs' (set_sreg r (root_apply rsv args (sis_smem sis)) sis).
 Proof.
   intros hrs' SET.
   eapply hrs_rsv_set_spec in SET as (sv & ROP & RR'); eauto.
@@ -896,8 +1081,8 @@ Proof.
   autodestruct; intros _; injection 1 as <-; eauto.
 Qed.
 
-Lemma hrs_rsv_set_input_okpreserv m dest args rop hrs:
-  WHEN hrs_rsv_set_input m dest args rop hrs ~> rst THEN
+Lemma hrs_rsv_set_input_okpreserv m dest args rop iinfo hrs:
+  WHEN hrs_rsv_set_input m dest args rop iinfo hrs ~> rst THEN
   forall ctx,
   ris_ok ctx rst -> ris_ok ctx hrs.
 Proof.

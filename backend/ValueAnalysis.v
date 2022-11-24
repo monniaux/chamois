@@ -1074,6 +1074,197 @@ Qed.
 
 (** ** Semantic invariant *)
 
+Section BUILTINS.
+
+(* Preservation of the stack invariant *)
+Inductive stack_preserving (bc  : block_classification) m  bound
+                           (bc' : block_classification) m' bound' : Prop :=
+  stack_preserving_intro
+    (P_BC:   forall b, Plt b bound -> bc' b = bc b)
+    (P_LOAD: forall b ofs n bytes,
+               Plt b bound -> bc b = BCinvalid -> n >= 0 ->
+               Mem.loadbytes m' b ofs n = Some bytes ->
+               Mem.loadbytes m  b ofs n = Some bytes)
+    (P_BOUND: Ple bound bound')
+    .
+
+Lemma stack_preserving_refl bc m bound:
+  stack_preserving bc m bound bc m bound.
+Proof.
+  constructor; auto using Ple_refl.
+Qed.
+
+Lemma storev_stack_preserving chunk m addr v m' bc aaddr bound
+  (STORE: Mem.storev chunk m addr v = Some m')
+  (MATCH: vmatch bc addr aaddr):
+  stack_preserving bc m bound bc m' bound.
+Proof.
+  constructor; auto using Ple_refl.
+  destruct addr; simpl in STORE; try discriminate STORE.
+  assert (A: pmatch bc b i Ptop)
+    by (inv MATCH; eapply pmatch_top'; eauto).
+  inv A.
+  intros. symmetry; rewrite <- H3.
+  eapply Mem.loadbytes_store_other; eauto. left; congruence.
+Qed.
+
+Lemma storebytes_stack_preserving m b ofs bytes m' bc aaddr bound
+  (STORE: Mem.storebytes m b (Ptrofs.unsigned ofs) bytes = Some m')
+  (MATCH: vmatch bc (Vptr b ofs) aaddr):
+  stack_preserving bc m bound bc m' bound.
+Proof.
+  constructor; auto using Ple_refl.
+  assert (A: pmatch bc b ofs Ptop)
+    by (inv MATCH; eapply pmatch_top'; eauto).
+  inv A.
+  intros. symmetry; rewrite <- H3.
+  eapply Mem.loadbytes_storebytes_other; eauto. left; congruence.
+Qed.
+
+(* Soundness of [transfer_builtin] *)
+
+Lemma sound_exec_builtin
+  (genF genV : Type) (ge : Genv.t genF genV)
+  (rm : romem) sp bc e ae m am ef args vargs res vres m' t
+  (EM: ematch  bc e ae)
+  (RO: romatch bc m rm)
+  (MM: mmatch  bc m am)
+  (GE: genv_match bc ge)
+  (SP: bc sp = BCstack)
+  (EVAL : eval_builtin_args ge (fun r => e#r) (Vptr sp Ptrofs.zero) m args vargs)
+  (CALL : external_call ef ge vargs m t vres m'):
+  let e'  := regmap_setres res vres e in
+  exists bc' ae' am',
+    transfer_builtin ae am rm ef args res = VA.State ae' am' /\
+    ematch  bc' e' ae' /\
+    romatch bc' m' rm  /\
+    mmatch  bc' m' am' /\
+    genv_match bc' ge  /\
+    bc' sp = BCstack   /\
+    stack_preserving bc m sp bc' m' sp.
+Proof.
+  Local Ltac intro_goal bc :=
+    eexists bc, _, _; split; [reflexivity|];
+    repeat (apply conj; [auto|]);
+    (only 1 : apply set_builtin_res_sound);
+    auto using stack_preserving_refl.
+
+  assert (SPVALID: Plt sp (Mem.nextblock m)) by (eapply mmatch_below; eauto with va).
+  (* The default case *)
+  set (tr := transfer_builtin ae am rm ef args res).
+  set (Goal := _).
+  assert (DEFAULT: tr = transfer_builtin_default ae am rm args res -> Goal);
+  subst Goal. {
+    intros ->; unfold transfer_builtin_default, analyze_call.
+    set (aargs := map (abuiltin_arg ae am rm) args).
+    assert (ARGS: list_forall2 (vmatch bc) vargs aargs) by (eapply abuiltin_args_sound; eauto).
+    destruct (pincl (am_nonstack am) Nonstack &&
+              forallb (fun av => vpincl av Nonstack) aargs)
+          eqn: NOLEAK.
+    - (* private builtin call *)
+      InvBooleans. rewrite forallb_forall in H0.
+      exploit (hide_stack ge); eauto. apply pincl_ge; auto.
+      intros (bc1 & A & B & C & D & E & F & G).
+      exploit (external_call_match ge); eauto.
+      intros. exploit list_forall2_in_left; eauto. intros (av & U & V).
+      eapply D; eauto with va. apply vpincl_ge. apply H0; auto.
+      intros (bc2 & J & K & L & M & N & O & P & Q).
+      exploit (return_from_private_call ge bc bc2); eauto.
+      eapply mmatch_below; eauto.
+      rewrite K; auto.
+      intros. rewrite K; auto. rewrite C; auto.
+      apply bmatch_inv with m. eapply mmatch_stack; eauto.
+      intros. apply Q; auto.
+      eapply external_call_nextblock; eauto.
+      intros (bc3 & U & V & W & X & Y & Z & AA).
+      intro_goal bc3.
+      constructor; intros; auto using Ple_refl.
+      rewrite <- Q. assumption.
+      + red. eapply Plt_trans; eauto.
+      + rewrite C; auto with ordered_type.
+    - (* public builtin call *)
+      exploit (anonymize_stack ge); eauto.
+      intros (bc1 & A & B & C & D & E & F & G).
+      exploit (external_call_match ge); eauto.
+      intros. exploit list_forall2_in_left; eauto. intros (av & U & V). eapply D; eauto with va.
+      intros (bc2 & J & K & L & M & N & O & P & Q).
+      exploit (return_from_public_call ge bc bc2); eauto.
+      eapply mmatch_below; eauto.
+      rewrite K; auto.
+      intros. rewrite K; auto. rewrite C; auto.
+      eapply external_call_nextblock; eauto.
+      intros (bc3 & U & V & W & X & Y & Z & AA).
+      intro_goal bc3.
+      constructor; intros; auto using Ple_refl.
+      rewrite <- Q. assumption.
+      + red. eapply Plt_trans; eauto.
+      + rewrite C; auto with ordered_type.
+  }
+  unfold transfer_builtin in tr.
+  destruct ef; auto.
+  - (* builtin function *)
+    destruct (lookup_builtin_function name sg) as [bf|] eqn:LK; auto.
+    destruct (eval_static_builtin_function ae am rm bf args) as [av|] eqn:ES; auto.
+    simpl in CALL. red in CALL. rewrite LK in CALL. inv CALL.
+    intro_goal bc.
+    eapply eval_static_builtin_function_sound; eauto.
+  - (* volatile load *)
+    inv EVAL; auto. inv H0; auto.
+    inv CALL. rename H1 into LOAD.
+    exploit (abuiltin_arg_sound ge); eauto. intros VM1.
+    intro_goal bc.
+    inv LOAD.
+    + (* true volatile access *)
+      assert (V: vmatch bc v (Ifptr Glob)).
+      { inv H2; simpl in *; constructor. econstructor. eapply GE; eauto. }
+      destruct (va_strict tt). apply vmatch_lub_r. apply vnormalize_sound. auto.
+      apply vnormalize_sound. eapply vmatch_ge; eauto. constructor. constructor.
+    + (* normal memory access *)
+      exploit loadv_sound; eauto. simpl; eauto. intros V.
+      destruct (va_strict tt).
+      apply vmatch_lub_l. auto.
+      eapply vnormalize_cast; eauto. eapply vmatch_top; eauto.
+  - (* volatile store *)
+    inv EVAL; auto. inv H0; auto. inv H2; auto.
+    inv CALL. rename H7 into STORE.
+    exploit (abuiltin_arg_sound ge). eauto. eauto. eauto. eauto. eauto. eexact H.  intros VM1.
+    exploit (abuiltin_arg_sound ge). eauto. eauto. eauto. eauto. eauto. eexact H1. intros VM2.
+    inv STORE.
+    + (* true volatile access *)
+      intro_goal bc.
+      * constructor.
+      * apply mmatch_lub_l; auto.
+    + (* normal memory access *)
+      intro_goal bc.
+      * constructor.
+      * eapply romatch_store; eauto.
+      * apply mmatch_lub_r. eapply storev_sound; eauto. auto.
+      * eapply storev_stack_preserving with (addr := Vptr b ofs); eauto.
+  - (* memcpy *)
+    inv EVAL; auto. inv H0; auto. inv H2; auto.
+    inv CALL.
+    exploit (abuiltin_arg_sound ge). eauto. eauto. eauto. eauto. eauto. eexact H.  intros VM1.
+    exploit (abuiltin_arg_sound ge). eauto. eauto. eauto. eauto. eauto. eexact H1. intros VM2.
+    intro_goal bc.
+    + constructor.
+    + eapply romatch_storebytes; eauto.
+    + eapply storebytes_sound; eauto.
+      * apply match_aptr_of_aval; auto.
+      * eapply Mem.loadbytes_length; eauto.
+      * intros. eapply loadbytes_sound; eauto. apply match_aptr_of_aval; auto.
+    + eapply storebytes_stack_preserving; eauto.
+  - (* annot *)
+    inv CALL. intro_goal bc. constructor.
+  - (* annot val *)
+    inv EVAL; auto. inv H0; auto.
+    inv CALL. intro_goal bc.
+    eapply abuiltin_arg_sound; eauto.
+  - (* debug *)
+    inv CALL. intro_goal bc. constructor.
+Qed.
+
+End BUILTINS.
+
 Section SOUNDNESS.
 
 Variable prog: program.
@@ -1162,54 +1353,6 @@ Proof.
   apply bmatch_ext with m; auto. intros. apply INV. extlia. auto. auto. auto.
 Qed.
 
-Lemma sound_stack_inv:
-  forall m' bc stk m bound,
-  sound_stack bc stk m bound ->
-  (forall b ofs n, Plt b bound -> bc b = BCinvalid -> n >= 0 -> Mem.loadbytes m' b ofs n = Mem.loadbytes m b ofs n) ->
-  sound_stack bc stk m' bound.
-Proof.
-  intros. eapply sound_stack_ext; eauto. intros. rewrite <- H0; auto.
-Qed.
-
-Lemma sound_stack_storev:
-  forall chunk m addr v m' bc aaddr stk bound,
-  Mem.storev chunk m addr v = Some m' ->
-  vmatch bc addr aaddr ->
-  sound_stack bc stk m bound ->
-  sound_stack bc stk m' bound.
-Proof.
-  intros. apply sound_stack_inv with m; auto.
-  destruct addr; simpl in H; try discriminate.
-  assert (A: pmatch bc b i Ptop).
-  { inv H0; eapply pmatch_top'; eauto. }
-  inv A.
-  intros. eapply Mem.loadbytes_store_other; eauto. left; congruence.
-Qed.
-
-Lemma sound_stack_storebytes:
-  forall m b ofs bytes m' bc aaddr stk bound,
-  Mem.storebytes m b (Ptrofs.unsigned ofs) bytes = Some m' ->
-  vmatch bc (Vptr b ofs) aaddr ->
-  sound_stack bc stk m bound ->
-  sound_stack bc stk m' bound.
-Proof.
-  intros. apply sound_stack_inv with m; auto.
-  assert (A: pmatch bc b ofs Ptop).
-  { inv H0; eapply pmatch_top'; eauto. }
-  inv A.
-  intros. eapply Mem.loadbytes_storebytes_other; eauto. left; congruence.
-Qed.
-
-Lemma sound_stack_free:
-  forall m b lo hi m' bc stk bound,
-  Mem.free m b lo hi = Some m' ->
-  sound_stack bc stk m bound ->
-  sound_stack bc stk m' bound.
-Proof.
-  intros. eapply sound_stack_ext; eauto. intros.
-  eapply Mem.loadbytes_free_2; eauto.
-Qed.
-
 Lemma sound_stack_new_bound:
   forall bc stk m bound bound',
   sound_stack bc stk m bound ->
@@ -1238,6 +1381,51 @@ Proof.
   eapply sound_stack_private_call; eauto.
   rewrite H0; auto. extlia.
   intros. rewrite H0; auto. extlia.
+Qed.
+
+Lemma sound_stack_preserved stk bc m bound bc' m' bound':
+  sound_stack bc  stk m  bound ->
+  stack_preserving bc m bound bc' m' bound' ->
+  sound_stack bc' stk m' bound'.
+Proof.
+  intro S; inversion 1.
+  apply sound_stack_ext with (m' := m') in S.
+    2:exact P_LOAD.
+  apply sound_stack_exten with (bc1 := bc') in S.
+    2:exact P_BC.
+  apply sound_stack_new_bound with (bound' := bound') in S.
+    2:exact P_BOUND.
+  exact S.
+Qed.
+
+Lemma sound_stack_inv:
+  forall m' bc stk m bound,
+  sound_stack bc stk m bound ->
+  (forall b ofs n, Plt b bound -> bc b = BCinvalid -> n >= 0 -> Mem.loadbytes m' b ofs n = Mem.loadbytes m b ofs n) ->
+  sound_stack bc stk m' bound.
+Proof.
+  intros. eapply sound_stack_ext; eauto. intros. rewrite <- H0; auto.
+Qed.
+
+Lemma sound_stack_storev:
+  forall chunk m addr v m' bc aaddr stk bound,
+  Mem.storev chunk m addr v = Some m' ->
+  vmatch bc addr aaddr ->
+  sound_stack bc stk m bound ->
+  sound_stack bc stk m' bound.
+Proof.
+  intros; exploit sound_stack_preserved; eauto.
+  eapply storev_stack_preserving; eauto.
+Qed.
+
+Lemma sound_stack_free:
+  forall m b lo hi m' bc stk bound,
+  Mem.free m b lo hi = Some m' ->
+  sound_stack bc stk m bound ->
+  sound_stack bc stk m' bound.
+Proof.
+  intros. eapply sound_stack_ext; eauto. intros.
+  eapply Mem.loadbytes_free_2; eauto.
 Qed.
 
 (** ** Preservation of the semantic invariant by one step of execution *)
@@ -1343,123 +1531,13 @@ Proof.
   eapply mmatch_free; eauto.
 
 - (* builtin *)
-  assert (SPVALID: Plt sp0 (Mem.nextblock m)) by (eapply mmatch_below; eauto with va).
-  assert (TR: transfer f rm pc ae am = transfer_builtin ae am rm ef args res).
-  { unfold transfer; rewrite H; auto. }
-  (* The default case *)
-  assert (DEFAULT:
-            transfer f rm pc ae am = transfer_builtin_default ae am rm args res ->
-            sound_state_base
-               (State s f (Vptr sp0 Ptrofs.zero) pc' (regmap_setres res vres rs) m')).
-  { unfold transfer_builtin_default, analyze_call; intros TR'.
-  set (aargs := map (abuiltin_arg ae am rm) args) in *.
-  assert (ARGS: list_forall2 (vmatch bc) vargs aargs) by (eapply abuiltin_args_sound; eauto).
-  destruct (pincl (am_nonstack am) Nonstack &&
-            forallb (fun av => vpincl av Nonstack) aargs)
-        eqn: NOLEAK.
-* (* private builtin call *)
-  InvBooleans. rewrite forallb_forall in H3.
-  exploit (hide_stack ge); eauto. apply pincl_ge; auto.
-  intros (bc1 & A & B & C & D & E & F & G).
-  exploit (external_call_match ge); eauto.
-  intros. exploit list_forall2_in_left; eauto. intros (av & U & V).
-  eapply D; eauto with va. apply vpincl_ge. apply H3; auto.
-  intros (bc2 & J & K & L & M & N & O & P & Q).
-  exploit (return_from_private_call ge bc bc2); eauto.
-  eapply mmatch_below; eauto.
-  rewrite K; auto.
-  intros. rewrite K; auto. rewrite C; auto.
-  apply bmatch_inv with m. eapply mmatch_stack; eauto.
-  intros. apply Q; auto.
-  eapply external_call_nextblock; eauto.
-  intros (bc3 & U & V & W & X & Y & Z & AA).
-  eapply sound_succ_state with (bc := bc3); eauto. simpl; auto.
-  apply set_builtin_res_sound; auto.
-  apply sound_stack_exten with bc.
-  apply sound_stack_inv with m. auto.
-  intros. apply Q. red. eapply Plt_trans; eauto.
-  rewrite C; auto with ordered_type.
-  exact AA.
-* (* public builtin call *)
-  exploit (anonymize_stack ge); eauto.
-  intros (bc1 & A & B & C & D & E & F & G).
-  exploit (external_call_match ge); eauto.
-  intros. exploit list_forall2_in_left; eauto. intros (av & U & V). eapply D; eauto with va.
-  intros (bc2 & J & K & L & M & N & O & P & Q).
-  exploit (return_from_public_call ge bc bc2); eauto.
-  eapply mmatch_below; eauto.
-  rewrite K; auto.
-  intros. rewrite K; auto. rewrite C; auto.
-  eapply external_call_nextblock; eauto.
-  intros (bc3 & U & V & W & X & Y & Z & AA).
-  eapply sound_succ_state with (bc := bc3); eauto. simpl; auto.
-  apply set_builtin_res_sound; auto.
-  apply sound_stack_exten with bc.
-  apply sound_stack_inv with m. auto.
-  intros. apply Q. red. eapply Plt_trans; eauto.
-  rewrite C; auto with ordered_type.
-  exact AA.
-  }
-  unfold transfer_builtin in TR.
-  destruct ef; auto.
-+ (* builtin function *)
-  destruct (lookup_builtin_function name sg) as [bf|] eqn:LK; auto.
-  destruct (eval_static_builtin_function ae am rm bf args) as [av|] eqn:ES; auto.
-  simpl in H1. red in H1. rewrite LK in H1. inv H1.
-  eapply sound_succ_state; eauto. simpl; auto.
-  apply set_builtin_res_sound; auto.
-  eapply eval_static_builtin_function_sound; eauto.
-+ (* volatile load *)
-  inv H0; auto. inv H3; auto. inv H1.
-  exploit (abuiltin_arg_sound ge); eauto. intros VM1.
-  eapply sound_succ_state; eauto. simpl; auto.
-  apply set_builtin_res_sound; auto.
-  inv H3.
-  * (* true volatile access *)
-    assert (V: vmatch bc v (Ifptr Glob)).
-    { inv H4; simpl in *; constructor. econstructor. eapply GE; eauto. }
-    destruct (va_strict tt). apply vmatch_lub_r. apply vnormalize_sound. auto.
-    apply vnormalize_sound. eapply vmatch_ge; eauto. constructor. constructor.
-  * (* normal memory access *)
-    exploit loadv_sound; eauto. simpl; eauto. intros V.
-    destruct (va_strict tt).
-    apply vmatch_lub_l. auto.
-    eapply vnormalize_cast; eauto. eapply vmatch_top; eauto.
-+ (* volatile store *)
-  inv H0; auto. inv H3; auto. inv H4; auto. inv H1.
-  exploit (abuiltin_arg_sound ge). eauto. eauto. eauto. eauto. eauto. eexact H0. intros VM1.
-  exploit (abuiltin_arg_sound ge). eauto. eauto. eauto. eauto. eauto. eexact H2. intros VM2.
-  inv H9.
-  * (* true volatile access *)
-    eapply sound_succ_state; eauto. simpl; auto.
-    apply set_builtin_res_sound; auto. constructor.
-    apply mmatch_lub_l; auto.
-  * (* normal memory access *)
-    eapply sound_succ_state; eauto. simpl; auto.
-    apply set_builtin_res_sound; auto. constructor.
-    apply mmatch_lub_r. eapply storev_sound; eauto. auto.
-    eapply romatch_store; eauto.
-    eapply sound_stack_storev; eauto. simpl; eauto.
-+ (* memcpy *)
-  inv H0; auto. inv H3; auto. inv H4; auto. inv H1.
-  exploit (abuiltin_arg_sound ge). eauto. eauto. eauto. eauto. eauto. eexact H0. intros VM1.
-  exploit (abuiltin_arg_sound ge). eauto. eauto. eauto. eauto. eauto. eexact H2. intros VM2.
-  eapply sound_succ_state; eauto. simpl; auto.
-  apply set_builtin_res_sound; auto. constructor.
-  eapply storebytes_sound; eauto.
-  apply match_aptr_of_aval; auto.
-  eapply Mem.loadbytes_length; eauto.
-  intros. eapply loadbytes_sound; eauto. apply match_aptr_of_aval; auto.
-  eapply romatch_storebytes; eauto.
-  eapply sound_stack_storebytes; eauto.
-+ (* annot *)
-  inv H1. eapply sound_succ_state; eauto. simpl; auto. apply set_builtin_res_sound; auto. constructor.
-+ (* annot val *)
-  inv H0; auto. inv H3; auto. inv H1.
-  eapply sound_succ_state; eauto. simpl; auto.
-  apply set_builtin_res_sound; auto. eapply abuiltin_arg_sound; eauto.
-+ (* debug *)
-  inv H1. eapply sound_succ_state; eauto. simpl; auto. apply set_builtin_res_sound; auto. constructor.
+  exploit sound_exec_builtin; eauto.
+  intros (bc' & ae' & am' & TR & ? & ? & ? & ? & ? & ?).
+  replace (transfer_builtin ae am rm ef args res) with (transfer f rm pc ae am) in TR
+    by (unfold transfer; rewrite H; auto).
+  eapply sound_succ_state; eauto.
+  + left; reflexivity.
+  + eapply sound_stack_preserved; eauto.
 
 - (* cond *)
   eapply sound_succ_state; eauto.

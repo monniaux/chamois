@@ -226,11 +226,13 @@ Processing options:
   -fcoalesce-mem Perform load pairing by peephole on aarch64 and kvx [on]
   -fexpanse-rtlcond Expanse branches on riscv [off]
   -fexpanse-others Expanse operations on riscv [off]
-  -flct Run the Lazy Code Transformations oracle [off]
-  -flct-trap Support trapping operations in LCT [off]
-  -flct-sr Support strength-reduction in LCT for riscv [off]
+  -flct Run the Lazy Code Transformations oracle [on]
+  -flct-trap Support trapping operations in LCT [on]
+  -flct-sr Support strength-reduction in LCT for riscv [on]
   -flct-tlimit Limit the LCT oracle runtime (in seconds) [0]
   -flct-nlimit Limit the LCT oracle number of candidates [500]
+  -flct-promote Promote some instructions into their long variants [off]
+  -flct-alias-abs   Use alias analysis for abstract absolute classes of addresses during LCT [on]
   -fpredict      Insert static branch prediction information [on]
                  Also swaps ifso/ifnot branches accordingly at RTL level
   -ftailduplicate n Perform tail duplication for RTL code blocks of size n (not counting Inops) [0]
@@ -458,8 +460,10 @@ let cmdline_actions =
   @ f_opt "lct-trap" option_flct_trap
   @ f_opt "lct-sr" option_flct_sr
   @ f_opt "lct-tun" option_flct_tun
+  @ f_opt "lct-promote" option_flct_promote
   @ [ Exact "-flct-tlimit", Integer (fun n -> option_flct_tlimit := n) ]
   @ [ Exact "-flct-nlimit", Integer (fun n -> option_flct_nlimit := n) ]
+  @ f_opt "lct-alias-abs" option_flct_alias_abs
   @ f_opt "prepass" option_fprepass
   @ f_opt "prepass-alias-rel" option_fprepass_alias_rel
   @ f_opt "prepass-alias-abs" option_fprepass_alias_abs

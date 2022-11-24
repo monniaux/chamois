@@ -128,7 +128,10 @@ BACKEND=\
   Duplicate.v Duplicateproof.v Duplicatepasses.v \
   RTLtyping.v \
   Kildall.v Liveness.v \
+  AnalysisDomain.v RTL_AnalysisLib.v \
   ValueDomain.v ValueAOp.v ValueAnalysis.v \
+  ZIntervalDomain.v ZIntervalAOp.v ZIntervalAnalysis.v \
+  IntPromotionCommon.v IntPromotion.v \
   ConstpropOp.v Constprop.v ConstpropOpproof.v Constpropproof.v \
   Inject.v Injectproof.v \
   CSEdomain.v CombineOp.v CSE.v CombineOpproof.v CSEproof.v \
@@ -162,8 +165,8 @@ BTL= \
   BTLpasses.v BTL_BlockSimulation.v BTL_BlockSimulationproof.v\
 	BTL_Invariants.v BTL_SEtheory.v BTL_SEsimuref.v BTL_SEsimurefproof.v\
 	BTL_SEimpl_prelude.v BTL_SEimpl_SI.v BTL_SEimpl_SE.v BTL_SEimpl_check.v \
-	BTL_ValueAnalysis.v BTL_ValueAnalysisAnnotate.v BTL_LoadNumbering.v\
-	BTL_SEsimplifyMem.v
+	BTL_AnalysisLib.v BTL_ValueAnalysis.v BTL_ZIntervalAnalysis.v \
+	BTL_LoadNumbering.v BTL_SEsimplifyMem.v
 
 # C front-end modules (in cfrontend/)
 

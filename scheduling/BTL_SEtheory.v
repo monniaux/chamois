@@ -20,7 +20,7 @@ Record iblock_common_context := Bcctx {
   cmbc: mem * option block_classification;
   (** initial memory state and optional block classification.
       If the classification is not [None], the symbolic evaluation
-      will fail if an address does not match its annotation. *)
+      will reflect the strict semantics. *)
 }.
 
 Definition cm0 ctx : mem := fst (cmbc ctx).
@@ -1622,16 +1622,87 @@ Proof.
   intuition.
 Qed.
 
+
+Definition okpred := 
+  {p : iblock_common_context -> Prop | forall pctx : simu_proof_context, p (bcctx1 pctx) <-> p (bcctx2 pctx)}.
+
+Lemma okpred_preserved (p : okpred) (pctx : simu_proof_context):
+  `p (bcctx1 pctx) <-> `p (bcctx2 pctx).
+Proof.
+  apply (proj2_sig p).
+Qed.
+
+Program Definition add_okpred (p : okpred) (sis : sistate): sistate :=
+  {| sis_pre  := fun ctx => sis.(sis_pre) ctx /\ p ctx;
+     sis_sreg := sis.(sis_sreg);
+     sis_smem := sis.(sis_smem) |}.
+Next Obligation.
+  rewrite (okpred_preserved p), (sis_pre_preserved sis). reflexivity.
+Qed.
+
+Lemma ok_add_okpred ctx p sis:
+  sis_ok ctx (add_okpred p sis) <-> sis_ok ctx sis /\ `p ctx.
+Proof.
+  split; [intros []|intros [[] ?]]; simpl in *; intuition; constructor; simpl; auto.
+Qed.
+
+Lemma add_okpred_correct ctx (p:okpred) sis rs m:
+  sem_sistate ctx sis rs m ->
+  `p ctx ->
+  sem_sistate ctx (add_okpred p sis) rs m.
+Proof.
+  intros (? & ? & ?) P; repeat split; assumption.
+Qed.
+
+Lemma add_okpred_set_sreg_commute ctx p r v sis:
+  sistate_eq ctx (add_okpred p (set_sreg r v sis))
+                 (set_sreg r v (add_okpred p sis)).
+Proof.
+  constructor; try reflexivity.
+  simpl; tauto.
+Qed.
+
 (** * symbolic execution of basic instructions *)
 
-Definition sexec_op op args dst (sis: sistate): option sistate :=
-   SOME args <- lmap_sv sis args IN
-   Some (set_sreg dst (fSop op args) sis).
+Program Definition adp_op_okpred (op : operation) (sargs : list_sval) (iinfo : inst_info) : okpred :=
+  fun ctx => exists args : list val,
+    eval_list_sval ctx sargs = Some args /\
+    adp_op (cge ctx) (ctx_bc ctx) (csp ctx) (cm0 ctx) op args iinfo.
+Next Obligation.
+  rewrite list_sval_eval_preserved.
+  setoid_rewrite adp_op_preserved at 1. reflexivity.
+  apply (sge_match pctx).
+Qed.
 
-Lemma sexec_op_TRIV_alive ctx op args dst sis rs m
+Lemma adp_op_okpred_correct ctx sis rs m op args sargs iinfo
+  (SIS: sem_sistate ctx sis rs m)
+  (ARGS: lmap_sv sis args = Some sargs):
+  proj1_sig (adp_op_okpred op sargs iinfo) ctx <->
+  adp_op (cge ctx) (ctx_bc ctx) (csp ctx) m op rs##args iinfo.
+Proof.
+  case SIS as (_ & MEM & REG); simpl.
+  eapply eval_lmap_sv in ARGS as ->. 2:apply REG.
+  transitivity (adp_op (cge ctx) (ctx_bc ctx) (csp ctx) (cm0 ctx) op rs ## args iinfo).
+    { split; [intros (? & ? & ?);congruence|repeat econstructor; auto]. }
+  unfold adp_op, adp_op_promotable, if_Some.
+  do 2 (autodestruct; simpl; try reflexivity; intro).
+  rewrite -> op_valid_pointer_eq with (m1:=cm0 ctx) (m2:=m); eauto.
+  apply and_iff_compat_r.
+  apply forall_iff_compat; intro sgn.
+  unfold if_Some; autodestruct; try reflexivity; intro.
+  unfold IntPromotionCommon.promotable_op_strong.
+  rewrite -> !op_valid_pointer_eq with (m1:=cm0 ctx) (m2:=m); eauto.
+  reflexivity.
+Qed.
+
+Definition sexec_op op args dst iinfo (sis: sistate): option sistate :=
+   SOME args <- lmap_sv sis args IN
+   Some (add_okpred (adp_op_okpred op args iinfo) (set_sreg dst (fSop op args) sis)).
+
+Lemma sexec_op_TRIV_alive ctx op args dst iinfo sis rs m
   (SIS: sem_sistate ctx sis rs m)
   (TRIVFRAME: forall r, build_frame sis r)
-  :exists sis', sexec_op op args dst sis = Some sis' /\ forall r, build_frame sis' r.
+  :exists sis', sexec_op op args dst iinfo sis = Some sis' /\ forall r, build_frame sis' r.
 Proof.
   unfold sexec_op; autodestruct.
   intros; eexists; split; eauto.
@@ -1640,12 +1711,14 @@ Proof.
 Qed.
 
 Local Hint Resolve valid_pointer_preserv: core.
-Lemma sexec_op_correct ctx op args dst sis sis' rs m v
+Lemma sexec_op_correct ctx op args dst iinfo sis sis' rs m v
  (EVAL: eval_operation (cge ctx) (csp ctx) op rs ## args m = Some v)
+ (ADP: adp_op (cge ctx) (ctx_bc ctx) (csp ctx) m op rs##args iinfo)
  (SIS: sem_sistate ctx sis rs m)
- :sexec_op op args dst sis = Some sis' -> sem_sistate ctx sis' (rs#dst <- v) m.
+ :sexec_op op args dst iinfo sis = Some sis' -> sem_sistate ctx sis' (rs#dst <- v) m.
 Proof.
   unfold sexec_op; autodestruct; try_simplify_someHyps.
+  intros; apply add_okpred_correct.
   intros; eapply set_sreg_correct; eauto.
   - simpl. destruct SIS as (PRE&MEM&REG).
     rewrite Regmap.gss; simpl; auto.
@@ -1653,6 +1726,7 @@ Proof.
     try_simplify_someHyps.
     intros; erewrite op_valid_pointer_eq; eauto.
   - intros; rewrite Regmap.gso; auto.
+  - eapply adp_op_okpred_correct; eauto.
 Qed.
 
 Definition sexec_load trap chunk addr args aaddr dst (sis: sistate): option sistate :=
@@ -1718,6 +1792,34 @@ Proof.
   simpl. erewrite eval_lmap_sv; simpl; eauto.
   try_simplify_someHyps; autodestruct.
   intros; erewrite REG; eauto.
+Qed.
+
+Program Definition adp_cond_okpred (cond : condition) (sargs : list_sval) (iinfo : inst_info) : okpred :=
+  fun ctx => exists args : list val,
+    eval_list_sval ctx sargs = Some args /\
+    adp_cond (ctx_bc ctx) (cm0 ctx) cond args iinfo.
+Next Obligation.
+  rewrite list_sval_eval_preserved. reflexivity.
+Qed.
+
+Lemma adp_cond_okpred_correct ctx sis rs m cond args sargs iinfo
+  (SIS: sem_sistate ctx sis rs m)
+  (ARGS: lmap_sv sis args = Some sargs):
+  proj1_sig (adp_cond_okpred cond sargs iinfo) ctx <->
+  adp_cond (ctx_bc ctx) m cond rs##args iinfo.
+Proof.
+  case SIS as (_ & MEM & REG); simpl.
+  eapply eval_lmap_sv in ARGS as ->. 2:apply REG.
+  transitivity (adp_cond (ctx_bc ctx) (cm0 ctx) cond rs ## args iinfo).
+    { split; [intros (? & ? & ?);congruence|repeat econstructor; auto]. }
+  unfold adp_cond, adp_cond_promotable, if_Some.
+  do 2 (autodestruct; simpl; try reflexivity; intro).
+  apply and_iff_compat_r.
+  apply forall_iff_compat; intro sgn.
+  unfold if_Some; autodestruct; try reflexivity; intro.
+  unfold IntPromotionCommon.promotable_cond_strong.
+  rewrite -> !cond_valid_pointer_eq with (m1:=cm0 ctx)(m2:=m); eauto.
+  reflexivity.
 Qed.
 
 Lemma eval_scondition_eq ctx cond args sis rs m lsv
@@ -1841,22 +1943,23 @@ Fixpoint sexec_rec ib (sis:sistate) (k: sistate -> sstate): sstate :=
     Sfinal sis sfv
   (** basic instructions *)
   | Bnop _ => k sis
-  | Bop op args res _ => 
-     STBIND sis' <- sexec_op op args res sis IN
+  | Bop op args res iinfo => 
+     STBIND sis' <- sexec_op op args res iinfo sis IN
      k sis'
-  | Bload trap chunk addr args aaddr dst _ => 
-     STBIND sis' <- sexec_load trap chunk addr args aaddr dst sis IN
+  | Bload trap chunk addr args dst iinfo => 
+     STBIND sis' <- sexec_load trap chunk addr args iinfo.(addr_aval) dst sis IN
      k sis'
-  | Bstore chunk addr args sinfo src _ => 
-     STBIND sis' <- sexec_store chunk addr args sinfo src sis IN
+  | Bstore chunk addr args src iinfo => 
+     STBIND sis' <- sexec_store chunk addr args (store_info_of_iinfo iinfo) src sis IN
      k sis'
   (** composed instructions *)
   | Bseq ib1 ib2 =>
       sexec_rec ib1 sis (fun sis2 => sexec_rec ib2 sis2 k) 
-  | Bcond cond args ifso ifnot _ =>
-      let ifso := sexec_rec ifso sis k in
-      let ifnot := sexec_rec ifnot sis k in
+  | Bcond cond args ifso ifnot iinfo =>
       STBIND args <- lmap_sv sis args IN
+      let sis'  := add_okpred (adp_cond_okpred cond args iinfo) sis in
+      let ifso  := sexec_rec ifso  sis' k in
+      let ifnot := sexec_rec ifnot sis' k in
       Scond cond args ifso ifnot
   end
   .
@@ -1886,20 +1989,26 @@ Proof.
   induction ISTEP; simpl; eauto; intros.
   - (* final *) autodestruct; intuition eauto.
   - (* op *) 
-    exploit sexec_op_TRIV_alive; eauto.
-    intros (sis' & EQ & TRIV); try_simplify_someHyps.
+    ecase sexec_op_TRIV_alive as (sis' & EQ & TRIV); eauto.
+    try_simplify_someHyps.
   - (* load *) 
-    exploit sexec_load_TRIV_alive; eauto.
-    intros (sis' & EQ & TRIV); try_simplify_someHyps.
-  - (* store *) 
-     exploit sexec_store_TRIV_alive; eauto.
-     intros (sis' & EQ & TRIV); try_simplify_someHyps.
+    ecase sexec_load_TRIV_alive as (sis' & EQ & TRIV); eauto.
+    try_simplify_someHyps.
+  - (* store *)
+    ecase sexec_store_TRIV_alive as (sis' & EQ & TRIV); eauto.
+    try_simplify_someHyps; intros; apply CONT; auto.
+    eapply sexec_store_correct; eauto; simpl; auto.
   - (* condition *)
     autodestruct; intros; eauto.
+    set (sis' := add_okpred _ sis).
+    assert (SIS': sem_sistate ctx sis' rs m). {
+      apply add_okpred_correct; auto.
+      eapply adp_cond_okpred_correct; eauto.
+    }
     eapply sem_Scond; eauto.
       * erewrite eval_scondition_eq; eauto.
-      * replace (if b then sexec_rec ifso sis k else sexec_rec ifnot sis k)
-           with (sexec_rec (if b then ifso else ifnot) sis k);
+      * replace (if b then sexec_rec ifso sis' k else sexec_rec ifnot sis' k)
+           with (sexec_rec (if b then ifso else ifnot) sis' k);
         try autodestruct; eauto.
 Qed.
 
@@ -1982,13 +2091,20 @@ Proof.
   - right. right. eexists; eexists; rewrite HTEST, FRAMEr. eauto.
 Qed.
 
-Lemma sexec_op_preserv_abort ctx op args dest sis sis':
+Lemma add_okpred_preserv_abort ctx sis p:
   abort_sistate ctx sis ->
-  sexec_op op args dest sis = Some sis' ->
+  abort_sistate ctx (add_okpred p sis).
+Proof.
+  unfold abort_sistate; simpl; tauto.
+Qed.
+
+Lemma sexec_op_preserv_abort ctx op args dest iinfo sis sis':
+  abort_sistate ctx sis ->
+  sexec_op op args dest iinfo sis = Some sis' ->
   abort_sistate ctx sis'.
 Proof.
   unfold sexec_op; autodestruct; try_simplify_someHyps.
-  intros; eapply set_sreg_preserv_abort; eauto.
+  intros; eapply add_okpred_preserv_abort; eapply set_sreg_preserv_abort; eauto.
 Qed.
 
 Lemma sexec_load_preserv_abort ctx chunk addr args aaddr dest sis sis' trap:
@@ -2026,7 +2142,7 @@ Qed.
 
 Section REC_EXACT_PROOF.
 
-Local Hint Resolve sexec_op_preserv_abort sexec_load_preserv_abort
+Local Hint Resolve add_okpred_preserv_abort sexec_op_preserv_abort sexec_load_preserv_abort
   sexec_store_preserv_abort sem_sistate_exclude_abort sem_sstate_Sabort: core.
 
 Lemma sexec_exclude_abort SVFF ctx stk bc ib t s1: forall sis k
@@ -2055,17 +2171,27 @@ Proof.
   exists dst; exists sv; destruct (Pos.eq_dec dst dst); simpl; try intuition congruence.
 Qed.
 
-Lemma sexec_op_abort ctx sis op args dest sis' rs m
-  (EVAL: eval_operation (cge ctx) (csp ctx) op rs ## args m = None)
-  (SIS: sem_sistate ctx sis rs m)
-  :(sexec_op op args dest sis=Some sis') -> abort_sistate ctx sis'.
+Lemma add_okpred_abort ctx sis p:
+  ~`p ctx -> abort_sistate ctx (add_okpred p sis).
+Proof.
+  unfold abort_sistate; simpl; tauto.
+Qed.
+
+Lemma sexec_op_abort ctx sis op args dest iinfo sis' rs m
+  (FAIL: eval_operation (cge ctx) (csp ctx) op rs ## args m = None \/
+         ~adp_op (cge ctx) (ctx_bc ctx) (csp ctx) m op rs##args iinfo)
+  (SIS: sem_sistate ctx sis rs m):
+  sexec_op op args dest iinfo sis = Some sis' -> abort_sistate ctx sis'.
 Proof.
   unfold sexec_op; autodestruct.
-  simpl; try_simplify_someHyps.
-  intros; eapply set_sreg_abort; try eassumption.
-  simpl. destruct SIS as (PRE&MEM&REG).
-  erewrite eval_lmap_sv; simpl; eauto.
-  erewrite op_valid_pointer_eq; eauto.
+  simpl; try_simplify_someHyps; intros.
+  case FAIL as [EVAL|ADP].
+  - apply add_okpred_preserv_abort; eapply set_sreg_abort; try eassumption.
+    simpl. destruct SIS as (PRE&MEM&REG).
+    erewrite eval_lmap_sv; simpl; eauto.
+    erewrite op_valid_pointer_eq; eauto.
+  - apply add_okpred_abort.
+    rewrite adp_op_okpred_correct; eauto.
 Qed.
 
 Lemma sexec_load_TRAP_abort ctx chunk addr args aaddr dst sis sis' rs m
@@ -2141,7 +2267,7 @@ Proof.
     exploit (sem_sfval_equiv rs0 rs); eauto.
     intros (s2 & EQUIV & SFV'); eauto.
   - (* Bop *)
-     autodestruct; eauto.
+    do 2 (autodestruct; eauto).
   - (* Bload *)
     destruct trap.
     + repeat autodestruct.
@@ -2159,7 +2285,9 @@ Proof.
           solve [econstructor; eauto; intros; congruence
                 |rewrite EQ0; discriminate 1
                 |rewrite EQ2; injection 1 as ->; auto].
-  - repeat autodestruct; eauto.
+  - repeat autodestruct.
+      { exists s; split; auto.
+        eapply sexec_store_correct; eauto; simpl; auto. }
     all:
       intros; apply CONT with (sis':=s); auto;
       eapply sexec_store_abort; eauto;
@@ -2174,6 +2302,17 @@ Proof.
     exploit IHib2; eauto.
   - (* Bcond *)
     inv SEXEC.
+    set (sis' := add_okpred _ sis) in SELECT.
+    assert (SIS' : sem_sistate ctx sis' rs m). {
+      assert (A : ~abort_sistate ctx sis')
+        by (intro; destruct b; eapply sexec_exclude_abort in SELECT; eauto).
+      constructor. 2:apply SIS.
+      unfold abort_sistate in A; tauto.
+    }
+    case adp_cond_dec as [|C].
+      2:{ apply C.
+          case SIS' as ((_ & H) & _).
+          eapply adp_cond_okpred_correct; eauto. }
     erewrite eval_scondition_eq in SEVAL; eauto.
     rewrite SEVAL.
     destruct b.

@@ -8,10 +8,10 @@ Import SvalNotations.
 
 (** Target op simplifications using "fake" values *)
 
-Definition rewrite_ops (RRULES: rrules_set) (op: operation) (lsv: list sval)
-  : option sval :=
+Definition rewrite_ops (RRULES: rrules_set) (op: operation) (lsv: list sval) (iinfo : option BTL.inst_info)
+  : option (sval * list okclause) :=
   None.
 
 Definition rewrite_cbranches (RRULES: rrules_set) (prev: ristate)
-  (cond: condition) (args: list reg) : option (condition * list_sval) :=
+  (cond: condition) (args: list reg) (iinfo : BTL.inst_info) : option (condition * list_sval * list okclause) :=
   None.

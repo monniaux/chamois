@@ -11,7 +11,7 @@ open BTL_Renumber
 
 let translate_function btl entry =
   let rtl_code = ref PTree.empty
-  and inumb2p iinfo = P.of_int iinfo.inumb
+  and inumb2p iinfo = P.of_int iinfo.iinfo_ghost.inumb
   and get_inumb2p ib = P.of_int (get_inumb true ib)
   and get_inumb2p_succ s = P.of_int (get_inumb_succ btl true s) in
   let add_rtl inst inumb =
@@ -29,7 +29,7 @@ let translate_function btl entry =
                lr,
                get_inumb2p ib1,
                get_inumb2p (get_some k),
-               iinfo.opt_info ))
+               iinfo.iinfo_ghost.opt_info ))
           (inumb2p iinfo)
     | Bcond (_, _, _, _, _) -> failwith "translate_function: unsupported Bcond"
     | Bseq (ib1, ib2) ->
@@ -43,11 +43,11 @@ let translate_function btl entry =
            Bcond"
     | Bop (op, lr, rd, iinfo) ->
         add_rtl (Iop (op, lr, rd, get_inumb2p (get_some k))) (inumb2p iinfo)
-    | Bload (trap, chk, addr, lr, _, rd, iinfo) ->
+    | Bload (trap, chk, addr, lr, rd, iinfo) ->
         add_rtl
           (Iload (trap, chk, addr, lr, rd, get_inumb2p (get_some k)))
           (inumb2p iinfo)
-    | Bstore (chk, addr, lr, _, src, iinfo) ->
+    | Bstore (chk, addr, lr, src, iinfo) ->
         add_rtl
           (Istore (chk, addr, lr, src, get_inumb2p (get_some k)))
           (inumb2p iinfo)

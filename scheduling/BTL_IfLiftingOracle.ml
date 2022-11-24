@@ -45,9 +45,9 @@ let compute_compense_makespan bseq =
       n + (match inst with
       | Bop (op, args, _, _) ->
           opweights.latency_of_op op (List.length args)
-      | Bload (trap, chunk, addr, args, _, _, _) ->
+      | Bload (trap, chunk, addr, args, _, _) ->
           opweights.latency_of_load trap chunk addr (List.length args)
-      | Bstore (_, _, _, _, _, _) -> 0
+      | Bstore (_, _, _, _, _) -> 0
       | _ -> 0)) 0 bseq
 
 let if_lift n ibf btl typing va ren_map =
@@ -75,7 +75,7 @@ let if_lift n ibf btl typing va ren_map =
       match ib with
       | Bseq (ib1, ib2) ->
         (match ib1 with Bcond (_, _, _, _, iinfo) ->
-          (match ib2 with BF _ -> iinfo.visited <- true
+          (match ib2 with BF _ -> iinfo.iinfo_ghost.visited <- true
                           | _ -> ())
         | _ -> ());
         let ib1' = traverse ib1 in
@@ -178,29 +178,29 @@ let if_lift n ibf btl typing va ren_map =
       let get_dest inst =
         match inst with
         | Bop (_, _, dest, _)
-        | Bload (_, _, _, _, _, dest, _) -> Some dest
-        | Bnop _ | Bstore (_, _, _, _, _, _) -> None
+        | Bload (_, _, _, _, dest, _) -> Some dest
+        | Bnop _ | Bstore (_, _, _, _, _) -> None
         | _ -> failwith "if_lift: cannot get dest reg" in
       let get_args inst =
         match inst with 
         | Bop (_, args, _, _)
-        | Bload (_, _, _, args, _, _, _) ->
+        | Bload (_, _, _, args, _, _) ->
             args
-        | Bstore (_, _, args, _, src, _) ->
+        | Bstore (_, _, args, src, _) ->
             (src :: args)
         | _ -> [] in
       let new_inst inst =
         match inst with
         | Bnop None ->
             Bnop None
-        | Bnop (Some _) ->
-            Bnop (Some (mk_iinfo undef_node None))
-        | Bop (op, args, dest, _) ->
-            Bop (op, args, dest, mk_iinfo undef_node None)
-        | Bload (trap, chunk, addr, args, aaddr, dest, iinfo) ->
-            Bload (trap, chunk, addr, args, aaddr, dest, mk_iinfo undef_node iinfo.opt_info)
-        | Bstore (chunk, addr, args, aaddr, src, _) ->
-            Bstore (chunk, addr, args, aaddr, src, mk_iinfo undef_node None)
+        | Bnop (Some iinfo) ->
+            Bnop (Some (new_iinfo iinfo undef_node None))
+        | Bop (op, args, dest, iinfo) ->
+            Bop (op, args, dest, new_iinfo iinfo undef_node None)
+        | Bload (trap, chunk, addr, args, dest, iinfo) ->
+            Bload (trap, chunk, addr, args, dest, new_iinfo iinfo undef_node iinfo.iinfo_ghost.opt_info)
+        | Bstore (chunk, addr, args, src, iinfo) ->
+            Bstore (chunk, addr, args, src, new_iinfo iinfo undef_node None)
         | _ -> failwith "if_lift: illegal move instruction type" in
 
       (* build compense blocks *)
@@ -273,7 +273,7 @@ let if_lift n ibf btl typing va ren_map =
       let rec rebuild_iflifted ib =
         match ib with
         | Bcond (cond, args, ifso, ifnot, iinfo) ->
-            (match IM.find_opt iinfo.inumb compense_blocks with
+            (match IM.find_opt iinfo.iinfo_ghost.inumb compense_blocks with
             | Some block -> 
                 Bcond (cond, args, insert_last ifso block, ifnot, iinfo)
             | None -> ib)

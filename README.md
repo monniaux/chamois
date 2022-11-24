@@ -1,5 +1,5 @@
-# CompCert
-The formally-verified C compiler.
+# Chamois CompCert 
+A fork of the formally verified C compiler by [Verimag](https://www-verimag.imag.fr) (in French Alps).
 
 ## Overview
 The CompCert C verified compiler is a compiler for a large subset of the
@@ -16,9 +16,10 @@ features, installation instructions, using the compiler, etc), please
 refer to the [Web site](https://compcert.org/) and especially
 the [user's manual](https://compcert.org/man/).
 
-## Verimag-Kalray version
+## Chamois version
 
-This is a special version with additions from Verimag and Kalray :
+Chamois CompCert is a version of CompCert with additions from Verimag and previously from Kalray (a chamois is an agile and fast alpine caprine). 
+Main features:
 
 * A backend for the Coolidge VLIW KVX processor.
 * Postpass scheduling passes for KVX, ARMv8 (aarch64) and RISC-V along with a
@@ -28,6 +29,7 @@ This is a special version with additions from Verimag and Kalray :
 * A generic prepass scheduling optimizer with a multi-purpose preprocessing
   front-end: rewritings, register renaming, if-lifting and some generic code
   transformations such as loop-rotation, loop-unrolling, or tail-duplication.
+* A pass of Lazy Code Transformations (Lazy Code Motion and Lazy Strength Reduction).
 * A profiling system: see [`OPTIM_PROFILING.md`](OPTIM_PROFILING.md) for details.
 * Static branch prediction.
   _The branch prediction is basic, it annotates each `Icond` node by an `option bool`. A `Some true` annotation indicates we predict the branch will be taken. `Some false` indicates the fallthrough case is predicted. `None` indicates we could not predict anything, and are not sure about which control will be preferred._
@@ -40,8 +42,12 @@ The people responsible for this version are
 
 * Sylvain Boulmé (Grenoble-INP, Verimag)
 * David Monniaux (CNRS, Verimag)
-* Cyril Six (Kalray)
 * Léo Gourdin (UGA, Verimag)
+* Benjamin Bonneau (ENS-Lyon, Verimag)
+
+and formerly
+
+* Cyril Six (Phd 2018-2021, Kalray)
 
 with contributions of:
 
@@ -55,7 +61,7 @@ Please follow the instructions in [`INSTALL.md`](INSTALL.md)
 
 ## Papers, docs, etc on this CompCert version
 
-* [The documentation of the KVX backend Coq sources](https://certicompil.gricad-pages.univ-grenoble-alpes.fr/compcert-kvx).
+* [The documentation of the Chamois CompCert Coq sources for the KVX backend](https://certicompil.gricad-pages.univ-grenoble-alpes.fr/Chamois-CompCert).
 * [A 5-minutes video](http://www-verimag.imag.fr/~boulme/videos/poster-oopsla20.mp4) by C. Six, presenting the postpass scheduling and the KVX backend
 (also on [YouTube if you need subtitles](https://www.youtube.com/watch?v=RAzMDS9OVSw)).
 * [Certified and Efficient Instruction Scheduling](https://hal.archives-ouvertes.fr/hal-02185883), an OOPSLA'20 paper, by Six, Boulmé and Monniaux.
