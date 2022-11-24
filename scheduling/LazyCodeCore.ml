@@ -457,12 +457,8 @@ let flags = { ok_sr = false; ok_trap = false; tlimit = 0; nlimit = 0 }
 
 let log_lvl = 0
 
-let llog lvl =
-  Format.kasprintf (fun str ->
-      if lvl <= log_lvl then (
-        flush stderr;
-        Format.eprintf "[Level=%d] %s" lvl str;
-        flush stderr))
+let llog (lvl: int) (fmt: ('a, out_channel, unit) format) =
+  if lvl <= log_lvl then (fprintf stderr "[LCT lvl=%d] " lvl; fprintf stderr fmt) else ifprintf stderr fmt
 
 type t_lct_stats = {
   mutable tstart : float;
