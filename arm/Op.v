@@ -732,15 +732,6 @@ Proof.
   destruct sp; simpl; auto. rewrite Ptrofs.add_assoc. do 4 f_equal. symmetry; auto with ptrofs.
 Qed.
 
-(** Operations whose first operand is also the output register.
-    There are only float multiply-{add|subtract} in the ARM architecture. *)
-
-Definition two_address_op (op: operation) : bool :=
-  match op with
-  | Omlaf | Omlsf | Omlafs | Omlsfs => true
-  | _ => false
-  end.
-
 (** Operations that are so cheap to recompute that CSE should not factor them out. *)
 
 Definition is_trivial_op (op: operation) : bool :=

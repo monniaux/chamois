@@ -84,6 +84,7 @@ let print_operation reg pp = function
   | Orsubimm n, [r1] -> fprintf pp "%ld - %a" (camlint_of_coqint n) reg r1
   | Omul, [r1;r2] -> fprintf pp "%a * %a" reg r1 reg r2
   | Omla, [r1;r2;r3] -> fprintf pp "%a * %a + %a" reg r1 reg r2 reg r3
+  | Omls, [r1;r2;r3] -> fprintf pp "%a - %a * %a" reg r3 reg r1 reg r2
   | Odiv, [r1;r2] -> fprintf pp "%a /s %a" reg r1 reg r2
   | Odivu, [r1;r2] -> fprintf pp "%a /u %a" reg r1 reg r2
   | Oand, [r1;r2] -> fprintf pp "%a & %a" reg r1 reg r2
@@ -110,11 +111,15 @@ let print_operation reg pp = function
   | Osubf, [r1;r2] -> fprintf pp "%a -f %a" reg r1 reg r2
   | Omulf, [r1;r2] -> fprintf pp "%a *f %a" reg r1 reg r2
   | Odivf, [r1;r2] -> fprintf pp "%a /f %a" reg r1 reg r2
+  | Omlaf, [r1;r2;r3] -> fprintf pp "%a +f %a *f %a" reg r1 reg r2 reg r3
+  | Omlsf, [r1;r2;r3] -> fprintf pp "%a -f %a *f %a" reg r1 reg r2 reg r3
   | Onegfs, [r1] -> fprintf pp "negfs(%a)" reg r1
   | Oabsfs, [r1] -> fprintf pp "absfs(%a)" reg r1
   | Oaddfs, [r1;r2] -> fprintf pp "%a +fs %a" reg r1 reg r2
   | Osubfs, [r1;r2] -> fprintf pp "%a -fs %a" reg r1 reg r2
   | Omulfs, [r1;r2] -> fprintf pp "%a *fs %a" reg r1 reg r2
+  | Omlafs, [r1;r2;r3] -> fprintf pp "%a +fs %a *fs %a" reg r1 reg r2 reg r3
+  | Omlsfs, [r1;r2;r3] -> fprintf pp "%a -fs %a *fs %a" reg r1 reg r2 reg r3
   | Odivfs, [r1;r2] -> fprintf pp "%a /fs %a" reg r1 reg r2
   | Osingleoffloat, [r1] -> fprintf pp "singleoffloat(%a)" reg r1
   | Ointoffloat, [r1] -> fprintf pp "intoffloat(%a)" reg r1

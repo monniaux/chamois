@@ -186,10 +186,13 @@ Global Opaque
 
 (** Two-address operations.  Return [true] if the first argument and
   the result must be in the same location *and* are unconstrained
-  by [mregs_for_operation].  There are none for ARM. *)
+  by [mregs_for_operation]. *)
 
 Definition two_address_op (op: operation) : bool :=
-  false.
+  match op with
+  | Omlaf | Omlsf | Omlafs | Omlsfs => true
+  | _ => false
+  end.
 
 Global Opaque two_address_op.
 
