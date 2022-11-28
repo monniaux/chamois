@@ -416,6 +416,10 @@ Definition transl_op
       do r <- ireg_of res; do r1 <- ireg_of a1;
       do r2 <- ireg_of a2; do r3 <- ireg_of a3;
       OK (Pmla r r1 r2 r3 :: k)
+  | Omls, a1 :: a2 :: a3 :: nil =>
+      do r <- ireg_of res; do r1 <- ireg_of a1;
+      do r2 <- ireg_of a2; do r3 <- ireg_of a3;
+      OK (Pmls r r1 r2 r3 :: k)
   | Omulhs, a1 :: a2 :: nil =>
       do r <- ireg_of res; do r1 <- ireg_of a1; do r2 <- ireg_of a2;
       OK (Psmull IR14 r r1 r2 :: k)

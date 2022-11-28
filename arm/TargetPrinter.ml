@@ -311,6 +311,10 @@ struct
         thumbS ireg r1 ireg r2 ireg r3
     | Pmla(r1, r2, r3, r4) ->
       fprintf oc "	mla	%a, %a, %a, %a\n" ireg r1 ireg r2 ireg r3 ireg r4
+    | Pmls(r1, r2, r3, r4) ->
+      if Archi.mls_support
+      then fprintf oc "	mls	%a, %a, %a, %a\n" ireg r1 ireg r2 ireg r3 ireg r4
+      else failwith "mls not supported on this processor?!"
     | Pmov(r1, (SOimm _ | SOreg _ as so)) ->
       (* No S flag even in Thumb2 mode *)
       fprintf oc "	mov	%a, %a\n" ireg r1 shift_op so

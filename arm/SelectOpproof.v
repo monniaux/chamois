@@ -197,13 +197,16 @@ Proof.
   rewrite Val.sub_add_opp. apply eval_addimm; auto.
   subst. rewrite Val.sub_add_l. rewrite Val.sub_add_r.
     rewrite Val.add_assoc. simpl. rewrite Int.add_commut. rewrite <- Int.sub_add_opp.
-    apply eval_addimm; EvalOp.
-  subst. rewrite Val.sub_add_l. apply eval_addimm; EvalOp.
-  subst. rewrite Val.sub_add_r. apply eval_addimm; EvalOp.
-  apply eval_rsubimm; auto.
-  subst. TrivialExists.
-  subst. TrivialExists.
-  TrivialExists.
+  - apply eval_addimm; EvalOp.
+  - subst. rewrite Val.sub_add_l. apply eval_addimm; EvalOp.
+  - subst. rewrite Val.sub_add_r. apply eval_addimm; EvalOp.
+  - apply eval_rsubimm; auto.
+  - subst. TrivialExists.
+  - subst. TrivialExists.
+  - subst. destruct Archi.mls_support.
+    + TrivialExists.
+    + repeat econstructor; eassumption.
+  - TrivialExists.
 Qed.
 
 Theorem eval_negint: unary_constructor_sound negint (fun v => Val.sub Vzero v).

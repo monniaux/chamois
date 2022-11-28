@@ -29,7 +29,7 @@ module Cortex_R5=
       | Orsubshift _
       | Orsubimm _ -> 1
       | Omul
-      | Omla
+      | Omla | Omls
       | Omulhs
       | Omulhu -> 3
       | Odiv -> 12
@@ -124,7 +124,7 @@ module Cortex_R5=
       | Orsubshift _
       | Orsubimm _
       | Omul
-      | Omla
+      | Omla | Omls
       | Omulhs
       | Omulhu
       | Odiv

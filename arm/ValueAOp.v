@@ -90,6 +90,7 @@ Definition eval_static_operation (op: operation) (vl: list aval): aval :=
   | Orsubimm n, v1::nil => sub (I n) v1
   | Omul, v1::v2::nil => mul v1 v2
   | Omla, v1::v2::v3::nil => add (mul v1 v2) v3
+  | Omls, v1::v2::v3::nil => sub v3 (mul v1 v2)
   | Omulhs, v1::v2::nil => mulhs v1 v2
   | Omulhu, v1::v2::nil => mulhu v1 v2
   | Odiv, v1::v2::nil => divs v1 v2

@@ -35,6 +35,7 @@ Definition needs_of_shift (s: shift) (nv: nval): nval :=
 
 Definition op1 (nv: nval) := nv :: nil.
 Definition op2 (nv: nval) := nv :: nv :: nil.
+Definition op3 (nv: nval) := nv :: nv :: nv :: nil.
 Definition op2shift (s: shift) (nv: nval) := nv :: needs_of_shift s nv :: nil.
 
 Definition needs_of_operation (op: operation) (nv: nval): list nval :=
@@ -57,6 +58,7 @@ Definition needs_of_operation (op: operation) (nv: nval): list nval :=
   | Orsubimm _ => op1 (default nv)
   | Omul => op2 (modarith nv)
   | Omla => let n := modarith nv in let n2 := modarith n in n2::n2::n::nil
+  | Omls => op3 (default nv)
   | Omulhu | Omulhs | Odiv | Odivu => let n := default nv in n::n::nil
   | Oand => op2 (bitwise nv)
   | Oandshift s => op2shift s (bitwise nv)

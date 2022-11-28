@@ -160,6 +160,7 @@ Inductive instruction : Type :=
   | Plsl: ireg -> ireg -> ireg -> instruction       (**r shift left *)
   | Plsr: ireg -> ireg -> ireg -> instruction       (**r logical shift right *)
   | Pmla: ireg -> ireg -> ireg -> ireg -> instruction      (**r integer multiply-add *)
+  | Pmls: ireg -> ireg -> ireg -> ireg -> instruction      (**r integer multiply-subtract *)
   | Pmov: ireg -> shift_op -> instruction          (**r integer move *)
   | Pmovw: ireg -> int -> instruction              (**r move 16-bit immediate *)
   | Pmovt: ireg -> int -> instruction              (**r set high 16 bits *)
@@ -634,6 +635,8 @@ Definition exec_instr (f: function) (i: instruction) (rs: regset) (m: mem) : out
       Next (nextinstr_nf (rs#r1 <- (Val.shru rs#r2 rs#r3))) m
   | Pmla r1 r2 r3 r4 =>
       Next (nextinstr (rs#r1 <- (Val.add (Val.mul rs#r2 rs#r3) rs#r4))) m
+  | Pmls r1 r2 r3 r4 =>
+      Next (nextinstr (rs#r1 <- (Val.sub rs#r4 (Val.mul rs#r2 rs#r3)))) m
   | Pmov r1 so =>
       Next (nextinstr_nf (rs#r1 <- (eval_shift_op so rs))) m
   | Pmovw r n =>
