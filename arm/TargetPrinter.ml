@@ -438,9 +438,9 @@ struct
     | Pfmuls(r1, r2, r3) ->
       fprintf oc "	vmul.f32 %a, %a, %a\n" freg_single r1 freg_single r2 freg_single r3
     | Pfmlas(r1, r2, r3) ->
-      fprintf oc "	vmla.f32 %a, %a, %a\n" freg r1 freg r2 freg r3
+      fprintf oc "	vmla.f32 %a, %a, %a\n" freg_single r1 freg_single r2 freg_single r3
     | Pfmlss(r1, r2, r3) ->
-      fprintf oc "	vmls.f32 %a, %a, %a\n" freg r1 freg r2 freg r3
+      fprintf oc "	vmls.f32 %a, %a, %a\n" freg_single r1 freg_single r2 freg_single r3
     | Ppush rl ->
       let first = ref true in
       let sep () = if !first then first := false else output_string oc ", " in
