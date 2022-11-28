@@ -396,6 +396,10 @@ struct
       fprintf oc "	vdiv.f64 %a, %a, %a\n" freg r1 freg r2 freg r3
     | Pfmuld(r1, r2, r3) ->
       fprintf oc "	vmul.f64 %a, %a, %a\n" freg r1 freg r2 freg r3
+    | Pfmlad(r1, r2, r3) ->
+      fprintf oc "	vmla.f64 %a, %a, %a\n" freg r1 freg r2 freg r3
+    | Pfmlsd(r1, r2, r3) ->
+      fprintf oc "	vmls.f64 %a, %a, %a\n" freg r1 freg r2 freg r3
     | Pfsubd(r1, r2, r3) ->
       fprintf oc "	vsub.f64 %a, %a, %a\n" freg r1 freg r2 freg r3
     | Pflid(r1, f) ->
@@ -433,6 +437,10 @@ struct
       fprintf oc "	vdiv.f32 %a, %a, %a\n" freg_single r1 freg_single r2 freg_single r3
     | Pfmuls(r1, r2, r3) ->
       fprintf oc "	vmul.f32 %a, %a, %a\n" freg_single r1 freg_single r2 freg_single r3
+    | Pfmlas(r1, r2, r3) ->
+      fprintf oc "	vmla.f32 %a, %a, %a\n" freg r1 freg r2 freg r3
+    | Pfmlss(r1, r2, r3) ->
+      fprintf oc "	vmls.f32 %a, %a, %a\n" freg r1 freg r2 freg r3
     | Ppush rl ->
       let first = ref true in
       let sep () = if !first then first := false else output_string oc ", " in

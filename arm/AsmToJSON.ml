@@ -28,8 +28,10 @@ let mnemonic_names = StringSet.of_list
       "Pflid_lbl"; "Pflis_lbl"; "Pdmb"; "Pdsb"; "Peor"; "Pfabsd"; "Pfabss";
       "Pfaddd"; "Pfadds"; "Pfcmpd"; "Pfcmps"; "Pfcmpzd"; "Pfcmpzs"; "Pfcpyd";
       "Pfcpy_fs"; "Pfcpy_if";"Pfcvtds"; "Pfcvtsd"; "Pfdivd"; "Pfdivs"; "Pfldd";
-      "Pflid"; "Pflds"; "Pflid_imm"; "Pflis_imm"; "Pfmuld"; "Pfmuls"; "Pfnegd";
-      "Pfnegs"; "Pfsitod"; "Pfsitos"; "Pfsqrt"; "Pfstd"; "Pfsts"; "Pfsubd";
+      "Pflid"; "Pflds"; "Pflid_imm"; "Pflis_imm";
+      "Pfmuld"; "Pfmlad"; "Pfmlsd"; "Pfmuls"; "Pfmlas"; "Pfmlss";
+      "Pfnegd"; "Pfnegs"; "Pfsitod"; "Pfsitos";
+      "Pfsqrt"; "Pfstd"; "Pfsts"; "Pfsubd";
       "Pfsubs"; "Pftosizd"; "Pftosizs"; "Pftouizd"; "Pftouizs"; "Pfuitod";
       "Pfuitos"; "Pinlineasm"; "Pisb"; "Plabel"; "Pldr"; "Ploadsymbol_lbl";
       "Pldr_p"; "Pldrb"; "Pldrb_p"; "Pldrh"; "Pldrh_p"; "Pldrsb"; "Pldrsh";
@@ -233,7 +235,11 @@ let pp_instructions pp ic =
     | Pflds(r1, r2, n) -> instruction pp "Pflds" [SFreg r1; Ireg r2; Long n]
     | Pflid(r1, f) -> instruction pp "Pflid" [DFreg r1; Float64 f]
     | Pfmuld(r1, r2, r3) -> instruction pp "Pfmuld" [DFreg r1; DFreg r2; DFreg r3]
+    | Pfmlad(r1, r2, r3) -> instruction pp "Pfmlad" [DFreg r1; DFreg r2; DFreg r3]
+    | Pfmlsd(r1, r2, r3) -> instruction pp "Pfmlsd" [DFreg r1; DFreg r2; DFreg r3]
     | Pfmuls(r1, r2, r3) -> instruction pp "Pfmuls" [SFreg r1; SFreg r2; SFreg r3]
+    | Pfmlas(r1, r2, r3) -> instruction pp "Pfmlas" [SFreg r1; SFreg r2; SFreg r3]
+    | Pfmlss(r1, r2, r3) -> instruction pp "Pfmlss" [SFreg r1; SFreg r2; SFreg r3]
     | Pfnegd(r1, r2) -> instruction pp "Pfnegd" [DFreg r1; DFreg r2]
     | Pfnegs(r1, r2) -> instruction pp "Pfnegs" [SFreg r1; SFreg r2]
     | Pfsitod(r1, r2) -> instruction pp "Pfsitod" [DFreg r1; Ireg r2]

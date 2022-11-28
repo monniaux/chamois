@@ -120,12 +120,16 @@ Inductive operation : Type :=
   | Osubf: operation                    (**r [rd = r1 - r2] *)
   | Omulf: operation                    (**r [rd = r1 * r2] *)
   | Odivf: operation                    (**r [rd = r1 / r2] *)
+  | Omlaf : operation         
+  | Omlsf : operation         
   | Onegfs: operation                   (**r [rd = - r1] *)
   | Oabsfs: operation                   (**r [rd = abs(r1)] *)
   | Oaddfs: operation                   (**r [rd = r1 + r2] *)
   | Osubfs: operation                   (**r [rd = r1 - r2] *)
   | Omulfs: operation                   (**r [rd = r1 * r2] *)
   | Odivfs: operation                   (**r [rd = r1 / r2] *)
+  | Omlafs : operation         
+  | Omlsfs : operation         
   | Osingleoffloat: operation           (**r [rd] is [r1] truncated to single-precision float *)
   | Ofloatofsingle: operation           (**r [rd] is [r1] expanded to double-precision float *)
 (*c Conversions between int and float: *)
@@ -280,12 +284,16 @@ Definition eval_operation
   | Osubf, v1::v2::nil => Some(Val.subf v1 v2)
   | Omulf, v1::v2::nil => Some(Val.mulf v1 v2)
   | Odivf, v1::v2::nil => Some(Val.divf v1 v2)
+  | Omlaf, v1::v2::v3::nil => Some(Val.addf v1 (Val.mulf v2 v3))
+  | Omlsf, v1::v2::v3::nil => Some(Val.subf v1 (Val.mulf v2 v3))
   | Onegfs, v1::nil => Some(Val.negfs v1)
   | Oabsfs, v1::nil => Some(Val.absfs v1)
   | Oaddfs, v1::v2::nil => Some(Val.addfs v1 v2)
   | Osubfs, v1::v2::nil => Some(Val.subfs v1 v2)
   | Omulfs, v1::v2::nil => Some(Val.mulfs v1 v2)
   | Odivfs, v1::v2::nil => Some(Val.divfs v1 v2)
+  | Omlafs, v1::v2::v3::nil => Some(Val.addfs v1 (Val.mulfs v2 v3))
+  | Omlsfs, v1::v2::v3::nil => Some(Val.subfs v1 (Val.mulfs v2 v3))
   | Osingleoffloat, v1::nil => Some(Val.singleoffloat v1)
   | Ofloatofsingle, v1::nil => Some(Val.floatofsingle v1)
   | Ointoffloat, v1::nil => Val.intoffloat v1
@@ -408,12 +416,16 @@ Definition type_of_operation (op: operation) : list typ * typ :=
   | Osubf => (Tfloat :: Tfloat :: nil, Tfloat)
   | Omulf => (Tfloat :: Tfloat :: nil, Tfloat)
   | Odivf => (Tfloat :: Tfloat :: nil, Tfloat)
+  | Omlaf => (Tfloat :: Tfloat :: Tfloat :: nil, Tfloat)
+  | Omlsf => (Tfloat :: Tfloat :: Tfloat :: nil, Tfloat)
   | Onegfs => (Tsingle :: nil, Tsingle)
   | Oabsfs => (Tsingle :: nil, Tsingle)
   | Oaddfs => (Tsingle :: Tsingle :: nil, Tsingle)
   | Osubfs => (Tsingle :: Tsingle :: nil, Tsingle)
   | Omulfs => (Tsingle :: Tsingle :: nil, Tsingle)
   | Odivfs => (Tsingle :: Tsingle :: nil, Tsingle)
+  | Omlafs => (Tsingle :: Tsingle :: Tsingle :: nil, Tsingle)
+  | Omlsfs => (Tsingle :: Tsingle :: Tsingle :: nil, Tsingle)
   | Osingleoffloat => (Tfloat :: nil, Tsingle)
   | Ofloatofsingle => (Tsingle :: nil, Tfloat)
   | Ointoffloat => (Tfloat :: nil, Tint)
@@ -505,12 +517,20 @@ Proof with (try exact I; try reflexivity).
   - destruct v0; destruct v1...
   - destruct v0; destruct v1...
   - destruct v0; destruct v1...
+  - (* Omlaf *)
+    destruct v0, v1, v2...
+  - (* Omlsf *)
+    destruct v0, v1, v2...
   - destruct v0...
   - destruct v0...
   - destruct v0; destruct v1...
   - destruct v0; destruct v1...
   - destruct v0; destruct v1...
   - destruct v0; destruct v1...
+  - (* Omlafs *)
+    destruct v0, v1, v2...
+  - (* Omlsfs *)
+    destruct v0, v1, v2...
   - destruct v0...
   - destruct v0...
   - destruct v0; simpl in H0; inv H0. destruct (Float.to_int f); simpl in H2; inv H2...
@@ -712,9 +732,14 @@ Proof.
   destruct sp; simpl; auto. rewrite Ptrofs.add_assoc. do 4 f_equal. symmetry; auto with ptrofs.
 Qed.
 
-(** Two-address operations.  There are none in the ARM architecture. *)
+(** Operations whose first operand is also the output register.
+    There are only float multiply-{add|subtract} in the ARM architecture. *)
 
-Definition two_address_op (op: operation) : bool := false.
+Definition two_address_op (op: operation) : bool :=
+  match op with
+  | Omlaf | Omlsf | Omlafs | Omlsfs => true
+  | _ => false
+  end.
 
 (** Operations that are so cheap to recompute that CSE should not factor them out. *)
 
@@ -986,6 +1011,8 @@ Proof.
   - inv H4; inv H2; simpl; auto.
   - inv H4; inv H2; simpl; auto.
   - inv H4; inv H2; simpl; auto.
+  - inv H4; inv H2; inv H3; simpl; auto.
+  - inv H4; inv H2; inv H3; simpl; auto.
 
   - inv H4; simpl; auto.
   - inv H4; simpl; auto.
@@ -993,6 +1020,8 @@ Proof.
   - inv H4; inv H2; simpl; auto.
   - inv H4; inv H2; simpl; auto.
   - inv H4; inv H2; simpl; auto.
+  - inv H4; inv H2; inv H3; simpl; auto.
+  - inv H4; inv H2; inv H3; simpl; auto.
 
   - inv H4; simpl; auto.
   - inv H4; simpl; auto.

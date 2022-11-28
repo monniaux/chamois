@@ -56,13 +56,13 @@ module Cortex_R5=
       | Oabsf -> 1
       | Oaddf
       | Osubf -> 9
-      | Omulf -> 19
+      | Omulf | Omlaf | Omlsf -> 19
       | Odivf -> 63
       | Onegfs 
       | Oabsfs -> 1
       | Oaddfs
       | Osubfs -> 2
-      | Omulfs -> 5
+      | Omulfs | Omlafs | Omlsfs -> 5
       | Odivfs -> 16
       | Osingleoffloat -> 7
       | Ofloatofsingle -> 5
@@ -152,12 +152,16 @@ module Cortex_R5=
       | Oaddf
       | Osubf
       | Omulf
+      | Omlaf
+      | Omlsf
       | Odivf
       | Onegfs
       | Oabsfs
       | Oaddfs
       | Osubfs
       | Omulfs
+      | Omlafs
+      | Omlsfs
       | Odivfs
       | Osingleoffloat
       | Ofloatofsingle

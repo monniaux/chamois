@@ -186,6 +186,8 @@ Inductive instruction : Type :=
   | Pfaddd: freg -> freg -> freg -> instruction     (**r float addition *)
   | Pfdivd: freg -> freg -> freg -> instruction     (**r float division *)
   | Pfmuld: freg -> freg -> freg -> instruction     (**r float multiplication *)
+  | Pfmlad: freg -> freg -> freg -> instruction     (**r float multiplication-add *)
+  | Pfmlsd: freg -> freg -> freg -> instruction     (**r float multiplication-subtract *)
   | Pfsubd: freg -> freg -> freg -> instruction     (**r float subtraction *)
   | Pflid: freg -> float -> instruction             (**r load float constant *)
   | Pfcmpd: freg -> freg -> instruction             (**r float comparison *)
@@ -199,6 +201,8 @@ Inductive instruction : Type :=
   | Pfadds: freg -> freg -> freg -> instruction     (**r float addition *)
   | Pfdivs: freg -> freg -> freg -> instruction     (**r float division *)
   | Pfmuls: freg -> freg -> freg -> instruction     (**r float multiplication *)
+  | Pfmlas: freg -> freg -> freg -> instruction     (**r float multiplication-add *)
+  | Pfmlss: freg -> freg -> freg -> instruction     (**r float multiplication-subtract *)
   | Pfsubs: freg -> freg -> freg -> instruction     (**r float subtraction *)
   | Pflis: freg -> float32 -> instruction           (**r load float constant *)
   | Pfcmps: freg -> freg -> instruction             (**r float comparison *)
@@ -697,6 +701,10 @@ Definition exec_instr (f: function) (i: instruction) (rs: regset) (m: mem) : out
       Next (nextinstr (rs#r1 <- (Val.divf rs#r2 rs#r3))) m
   | Pfmuld r1 r2 r3 =>
       Next (nextinstr (rs#r1 <- (Val.mulf rs#r2 rs#r3))) m
+  | Pfmlad r1 r2 r3 =>
+      Next (nextinstr (rs#r1 <- (Val.addf rs#r1 (Val.mulf rs#r2 rs#r3)))) m
+  | Pfmlsd r1 r2 r3 =>
+      Next (nextinstr (rs#r1 <- (Val.subf rs#r1 (Val.mulf rs#r2 rs#r3)))) m
   | Pfsubd r1 r2 r3 =>
       Next (nextinstr (rs#r1 <- (Val.subf rs#r2 rs#r3))) m
   | Pflid r1 f =>
@@ -723,6 +731,10 @@ Definition exec_instr (f: function) (i: instruction) (rs: regset) (m: mem) : out
       Next (nextinstr (rs#r1 <- (Val.divfs rs#r2 rs#r3))) m
   | Pfmuls r1 r2 r3 =>
       Next (nextinstr (rs#r1 <- (Val.mulfs rs#r2 rs#r3))) m
+  | Pfmlas r1 r2 r3 =>
+      Next (nextinstr (rs#r1 <- (Val.addfs rs#r1 (Val.mulfs rs#r2 rs#r3)))) m
+  | Pfmlss r1 r2 r3 =>
+      Next (nextinstr (rs#r1 <- (Val.subfs rs#r1 (Val.mulfs rs#r2 rs#r3)))) m
   | Pfsubs r1 r2 r3 =>
       Next (nextinstr (rs#r1 <- (Val.subfs rs#r2 rs#r3))) m
   | Pflis r1 f =>

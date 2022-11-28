@@ -595,12 +595,20 @@ Qed.
 
 Theorem eval_addf: binary_constructor_sound addf Val.addf.
 Proof.
-  red; intros; TrivialExists.
+  intro. intros e1 v1 e2 v2 He1 He2.
+  unfold addf. destruct (addf_match e1 e2).
+  - InvEval. subst.
+    TrivialExists.
+  - TrivialExists.
 Qed.
 
 Theorem eval_subf: binary_constructor_sound subf Val.subf.
 Proof.
-  red; intros; TrivialExists.
+  intro. intros e1 v1 e2 v2 He1 He2.
+  unfold subf. destruct (subf_match e1 e2).
+  - InvEval. subst.
+    TrivialExists.
+  - TrivialExists.
 Qed.
 
 Theorem eval_mulf: binary_constructor_sound mulf Val.mulf.
@@ -618,14 +626,23 @@ Proof.
   red; intros. TrivialExists.
 Qed.
 
+
 Theorem eval_addfs: binary_constructor_sound addfs Val.addfs.
 Proof.
-  red; intros; TrivialExists.
+  intro. intros e1 v1 e2 v2 He1 He2.
+  unfold addfs. destruct (addfs_match e1 e2).
+  - InvEval. subst.
+    TrivialExists.
+  - TrivialExists.
 Qed.
 
 Theorem eval_subfs: binary_constructor_sound subfs Val.subfs.
 Proof.
-  red; intros; TrivialExists.
+  intro. intros e1 v1 e2 v2 He1 He2.
+  unfold subfs. destruct (subfs_match e1 e2).
+  - InvEval. subst.
+    TrivialExists.
+  - TrivialExists.
 Qed.
 
 Theorem eval_mulfs: binary_constructor_sound mulfs Val.mulfs.

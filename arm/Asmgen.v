@@ -513,6 +513,14 @@ Definition transl_op
   | Omulf, a1 :: a2 :: nil =>
       do r <- freg_of res; do r1 <- freg_of a1; do r2 <- freg_of a2;
       OK (Pfmuld r r1 r2 :: k)
+  | Omlaf, a1 :: a2 :: a3 :: nil =>
+      assertion (mreg_eq a1 res);
+      do r1 <- freg_of a1; do r2 <- freg_of a2; do r3 <- freg_of a3;
+      OK (Pfmlad r1 r2 r3 :: k)
+  | Omlsf, a1 :: a2 :: a3 :: nil =>
+      assertion (mreg_eq a1 res);
+      do r1 <- freg_of a1; do r2 <- freg_of a2; do r3 <- freg_of a3;
+      OK (Pfmlsd r1 r2 r3 :: k)
   | Odivf, a1 :: a2 :: nil =>
       do r <- freg_of res; do r1 <- freg_of a1; do r2 <- freg_of a2;
       OK (Pfdivd r r1 r2 :: k)
@@ -531,6 +539,14 @@ Definition transl_op
   | Omulfs, a1 :: a2 :: nil =>
       do r <- freg_of res; do r1 <- freg_of a1; do r2 <- freg_of a2;
       OK (Pfmuls r r1 r2 :: k)
+  | Omlafs, a1 :: a2 :: a3 :: nil =>
+      assertion (mreg_eq a1 res);
+      do r1 <- freg_of a1; do r2 <- freg_of a2; do r3 <- freg_of a3;
+      OK (Pfmlas r1 r2 r3 :: k)
+  | Omlsfs, a1 :: a2 :: a3 :: nil =>
+      assertion (mreg_eq a1 res);
+      do r1 <- freg_of a1; do r2 <- freg_of a2; do r3 <- freg_of a3;
+      OK (Pfmlss r1 r2 r3 :: k)
   | Odivfs, a1 :: a2 :: nil =>
       do r <- freg_of res; do r1 <- freg_of a1; do r2 <- freg_of a2;
       OK (Pfdivs r r1 r2 :: k)
