@@ -527,8 +527,8 @@ Qed.
 
 (* [hrs_ir_get hrs hrs_old ir] implements [ir_subst_si sis si ir] when:
    - [hrs_old] refines [sis]
-   - [hrs] is the obtained by applying the substitution [si] to [sis].
-     This second condition is not unnecessary if [force_input ir]
+   - [hrs] is the state obtained by applying the substitution [si] to [sis].
+     This second condition is not necessary if [force_input ir]
      (since [hrs_ir_get] will only depend on [hrs_old]). *)
 
 Definition hrs_ir_get hrs hrs_old ir: ?? sval :=

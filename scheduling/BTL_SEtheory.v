@@ -849,8 +849,8 @@ Proof.
       case arg as []; simpl; repeat autodestruct; intros; simplify_someHyps;
       subst g.
     all:try solve [econstructor; eauto].
-    + intros EVAL FB FS. rewrite (MATCH _ _ _ FS FB) in EVAL. injection EVAL as <-.
-      apply eval_BA.
+    intros EVAL FB FS. rewrite (MATCH _ _ _ FS FB) in EVAL. injection EVAL as <-.
+    apply eval_BA.
   - revert arg sarg MAP0 MAP1. induction EVAL; intros arg sarg; simpl;
       set (g := eval_builtin_sarg _ _ _ _);
       case arg as []; simpl; repeat autodestruct; intros; simplify_someHyps;
@@ -887,14 +887,13 @@ Proof.
   - apply map_builtin_arg_opt_id. reflexivity.
 Qed.
 
-Lemma builtin_arg_opt_map_exact arg:
-  forall (sreg: reg -> option sval) b,
-  map_builtin_arg_opt sreg arg = Some b -> 
-  forall ctx rs m varg, eval_builtin_sarg ctx m b varg ->
+Lemma builtin_arg_opt_map_exact ctx rs m arg varg:
+  forall (sreg: reg -> option sval) (b: builtin_arg sval), map_builtin_arg_opt sreg arg = Some b -> 
+  eval_builtin_sarg ctx m b varg ->
   match_sreg ctx sreg rs ->
   eval_builtin_arg (cge ctx) (fun r => rs # r) (csp ctx) m arg varg.
 Proof.
-  intros sreg b MAP ctx rs m varg EVAL MATCH.
+  intros sreg b MAP EVAL MATCH.
   eapply eval_builtin_sarg_iff with (fb := fun r => Some r) in EVAL; try eassumption.
   - injection 2 as ->. eauto.
   - apply map_builtin_arg_opt_id. reflexivity.
@@ -909,7 +908,7 @@ Proof.
   induction b; simpl; rewrite ?FSOME, ?IHb1, ?IHb2; reflexivity.
 Qed.
 
-(* unused ? *)
+(* XXX: unused *)
 Lemma eval_builtin_sarg_correct ctx rs m sreg: forall arg varg,
   (forall r, eval_sval ctx (sreg r) = Some rs # r) ->
   eval_builtin_arg (cge ctx) (fun r => rs # r) (csp ctx) m arg varg ->
@@ -2593,6 +2592,7 @@ Proof.
   autodestruct. erewrite IHargs; auto.
 Qed.
 
+(* XXX: unused *)
 Lemma eval_ir_subst_si_ok_nofail sis si ctx ir sv
   (SIS_OK: sis_ok ctx sis)
   (SI_OK : si_ok_subst sis si ctx)

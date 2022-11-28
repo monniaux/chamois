@@ -731,7 +731,7 @@ Qed.
 
 (** * refinement of (symbolic) states *)
 
-(* We lift [ris_refines] to states. The refinement [rest_refines] holds between any error states (that is, states
+(* We lift [ris_refines] to states. The refinement [rst_refines] holds between any error states (that is, states
    where the outcome is [None] or has an internal state that has an [sis_ok]/[ris_ok] predicate that does
    not hold on the context). *)
 
