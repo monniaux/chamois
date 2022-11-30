@@ -19,13 +19,12 @@ Proof.
 Qed.
 Global Opaque rewrite_ops.
 
-Theorem rewrite_cbranches_correct RRULES hrs c1 l1 iinfo ctx sis c2 l2 pre l3: forall
-  (H: rewrite_cbranches RRULES hrs c1 l1 iinfo = Some ((c2, l2), pre))
-  (REF: ris_refines_ok ctx hrs sis)
-  (PRE: Forall (eval_okclause ctx) pre)
-  (LMAP: lmap_sv sis l1 = Some l3),
+Theorem rewrite_cbranches_correct RRULES c1 l1 iinfo ctx c2 l2 pre: forall
+  (H     : rewrite_cbranches RRULES c1 l1 iinfo = Some ((c2, l2), pre))
+  (PRE   : Forall (eval_okclause ctx) pre)
+  (AARGS : Forall (fun sv => alive (eval_sval ctx sv)) l1),
   eval_scondition ctx c2 l2 =
-  eval_scondition ctx c1 l3.
+  eval_scondition ctx c1 (lsv_of_list l1).
 Proof.
   discriminate 1.
 Qed.

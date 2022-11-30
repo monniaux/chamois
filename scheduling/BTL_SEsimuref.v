@@ -453,6 +453,17 @@ Proof.
   intros [?]. case (ris_ok_dec ctx ris); [|inversion OK_EQUIV0]; intuition.
 Qed.
 
+Lemma ris_refines_step [m ctx hrs0 hrs1 sis0 sis1]
+  (H : ris_refines m ctx hrs0 sis0)
+  (R : ris_ok ctx hrs1 -> ris_ok ctx hrs0)
+  (S : sis_ok ctx sis1 -> sis_ok ctx sis0)
+  (P : forall (RR : ris_refines_ok ctx hrs0 sis0), ris_refines m ctx hrs1 sis1):
+  ris_refines m ctx hrs1 sis1.
+Proof.
+  apply ris_refines_case in H as [RR | (RKO & SRCM)]; auto.
+  apply ris_refines_intro_not_ok; tauto.
+Qed.
+
 Global Hint Resolve wref: core.
 
 Lemma ris_refines_ok_morph [ctx ri si0 si1]:

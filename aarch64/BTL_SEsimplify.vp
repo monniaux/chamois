@@ -12,6 +12,6 @@ Definition rewrite_ops (RRULES: rrules_set) (op: operation) (lsv: list sval) (ii
   : option (sval * list okclause) :=
   None.
 
-Definition rewrite_cbranches (RRULES: rrules_set) (prev: ristate)
-  (cond: condition) (args: list reg) (iinfo : BTL.inst_info) : option (condition * list_sval * list okclause) :=
+Definition rewrite_cbranches (RRULES: rrules_set)
+  (cond: condition) (args: list sval) (iinfo : BTL.inst_info) : option (condition * list_sval * list okclause) :=
   None.

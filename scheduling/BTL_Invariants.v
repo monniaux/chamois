@@ -194,6 +194,26 @@ Proof.
   decide equality.
 Qed.
 
+(* relation between [list_sval] and [list] *)
+
+Fixpoint lsv_of_list (l : list sval) : list_sval :=
+  match l with
+  | nil     => fSnil
+  | x :: xs => fScons x (lsv_of_list xs)
+  end.
+
+Fixpoint list_of_lsv (l : list_sval) : list sval :=
+  match l with
+  | Snil _       => nil
+  | Scons x xs _ => x :: list_of_lsv xs
+  end.
+
+Lemma l_lsv_l (l : list sval):
+  list_of_lsv (lsv_of_list l) = l.
+Proof.
+  induction l; simpl; f_equal; auto.
+Qed.
+
 (** * Representations and syntax of symbolic invariants *)
 
 (** registers in invariant *)
@@ -648,7 +668,7 @@ Proof.
   destruct a; simpl; intuition congruence.
 Qed.
 
-Hint Rewrite andb_rew negb_rew Pos.eqb_neq Pos.eqb_eq: bools.
+Local Hint Rewrite andb_rew negb_rew Pos.eqb_neq Pos.eqb_eq: bools.
 
 Ltac simplify_ir_subst :=
   simpl; unfold ir_subst, rop_subst, root_apply in *;
