@@ -515,6 +515,7 @@ let cmdline_actions =
   @ f_opt "branch-target-protection" option_branch_target_protection
   @ f_opt "retaddr-pac" option_retaddr_pac
   @ f_opt "aarch64-has-pac" option_aarch64_has_pac
+  @ f_opt "final-renumber" option_ffinal_renumber
   @ [
 (* Catch options that are not handled *)
   Prefix "-", Self (fun s ->
