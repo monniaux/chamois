@@ -87,8 +87,6 @@ Inductive operation : Type :=
   | Orevsubximm (shift: shift1_4) (n: int) (**r [rd = n -r1 << shift] *)
   | Omul                     (**r [rd = r1 * r2] *)
   | Omulimm (n: int)         (**r [rd = r1 * n] *)
-  | Omulhs                   (**r [rd = high part of r1 * r2, signed] *)
-  | Omulhu                   (**r [rd = high part of r1 * r2, unsigned] *)
   | Odiv                     (**r [rd = r1 / r2] (signed) *)
   | Odivu                    (**r [rd = r1 / r2] (unsigned) *)
   | Omod                     (**r [rd = r1 % r2] (signed) *)
@@ -353,8 +351,6 @@ Definition eval_operation
   | Orevsubximm shift n, v1 :: nil => Some (ExtValues.revsubx (int_of_shift1_4 shift) v1 (Vint n))
   | Omul, v1 :: v2 :: nil => Some (Val.mul v1 v2)
   | Omulimm n, v1 :: nil => Some (Val.mul v1 (Vint n))
-  | Omulhs, v1::v2::nil => Some (Val.mulhs v1 v2)
-  | Omulhu, v1::v2::nil => Some (Val.mulhu v1 v2)
   | Odiv, v1 :: v2 :: nil => Val.divs v1 v2
   | Odivu, v1 :: v2 :: nil => Val.divu v1 v2
   | Omod, v1 :: v2 :: nil => Val.mods v1 v2
@@ -582,8 +578,6 @@ Definition type_of_operation (op: operation) : list typ * typ :=
   | Orevsubximm _ _ => (Tint :: nil, Tint)
   | Omul => (Tint :: Tint :: nil, Tint)
   | Omulimm _ => (Tint :: nil, Tint)
-  | Omulhs => (Tint :: Tint :: nil, Tint)
-  | Omulhu => (Tint :: Tint :: nil, Tint)
   | Odiv => (Tint :: Tint :: nil, Tint)
   | Odivu => (Tint :: Tint :: nil, Tint)
   | Omod => (Tint :: Tint :: nil, Tint)
@@ -820,11 +814,9 @@ Proof with (try exact I; try reflexivity; auto using Val.Vptr_has_type).
   - apply type_sub.
   - destruct v0; cbn; trivial.
     destruct (Int.ltu _ _); cbn; trivial.
-  (* mul, mulimm, mulhs, mulhu *)
+  (* mul, mulimm *)
   - destruct v0; destruct v1...
   - destruct v0...
-  - destruct v0; destruct v1...
-  - destruct v0; destruct v1...
   (* div, divu *)
   - destruct v0; destruct v1; cbn in *; inv H0.
     destruct (_ || _); inv H2...
@@ -1509,8 +1501,6 @@ Proof.
   (* mul, mulimm, mulhs, mulhu *)
   - inv H4; inv H2; cbn; auto.
   - inv H4; cbn; auto.
-  - inv H4; inv H2; cbn; auto.
-  - inv H4; inv H2; cbn; auto.
   (* div, divu *)
   - inv H4; inv H3; cbn in H1; inv H1. cbn.
     destruct (_ || _); inv H2.

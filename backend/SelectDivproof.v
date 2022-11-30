@@ -788,7 +788,7 @@ Proof.
   econstructor; split. apply eval_longconst. constructor.
 + destruct (Int64.is_power2' n2) as [l|] eqn:POW.
 * exploit Val.divlu_pow2; eauto. intros EQ; subst z. apply eval_shrluimm; auto.
-* destruct (Compopts.optim_for_size tt). eapply eval_divlu_base; eauto.
+* destruct (Compopts.optim_for_size tt || _). eapply eval_divlu_base; eauto.
   destruct (divlu_mul_params (Int64.unsigned n2)) as [[p M]|] eqn:PARAMS.
 ** destruct x; simpl in H1; try discriminate.
    destruct (Int64.eq n2 Int64.zero); inv H1.
@@ -813,7 +813,7 @@ Proof.
   econstructor; split. apply eval_longconst. constructor.
 + destruct (Int64.is_power2 n2) as [l|] eqn:POW.
 * exploit Val.modlu_pow2; eauto. intros EQ; subst z. eapply eval_andl; eauto. apply eval_longconst.
-* destruct (Compopts.optim_for_size tt). eapply eval_modlu_base; eauto.
+* destruct (Compopts.optim_for_size tt || _). eapply eval_modlu_base; eauto.
   destruct (divlu_mul_params (Int64.unsigned n2)) as [[p M]|] eqn:PARAMS.
 ** destruct x; simpl in H1; try discriminate.
    destruct (Int64.eq n2 Int64.zero) eqn:Z; inv H1.
@@ -883,7 +883,7 @@ Proof.
 * destruct (Int.ltu l (Int.repr 63)) eqn:LT.
 ** exploit Val.divls_pow2; eauto. intros EQ. eapply eval_shrxlimm; eauto.
 ** eapply eval_divls_base; eauto.
-* destruct (Compopts.optim_for_size tt). eapply eval_divls_base; eauto.
+* destruct (Compopts.optim_for_size tt || _). eapply eval_divls_base; eauto.
   destruct (divls_mul_params (Int64.signed n2)) as [[p M]|] eqn:PARAMS.
 ** destruct x; simpl in H1; try discriminate.
    destruct (Int64.eq n2 Int64.zero
@@ -925,7 +925,7 @@ Proof.
   econstructor. eauto. eapply eval_modl_from_divl. eexact A1. reflexivity.
   rewrite Int64.mods_divs. auto.
 **eapply eval_modls_base; eauto.
-* destruct (Compopts.optim_for_size tt). eapply eval_modls_base; eauto.
+* destruct (Compopts.optim_for_size tt || _). eapply eval_modls_base; eauto.
   destruct (divls_mul_params (Int64.signed n2)) as [[p M]|] eqn:PARAMS.
 ** destruct x; simpl in H1; try discriminate.
    destruct (Int64.eq n2 Int64.zero

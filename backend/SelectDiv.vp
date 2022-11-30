@@ -117,7 +117,7 @@ Definition divuimm (e1: expr) (n2: int) :=
   match Int.is_power2 n2 with
   | Some l => shruimm e1 l
   | None =>
-      if optim_for_size tt then
+      if (optim_for_size tt) || negb Archi.has_mulhu then
         divu_base e1 (Eop (Ointconst n2) Enil)
       else
         match divu_mul_params (Int.unsigned n2) with
@@ -143,7 +143,7 @@ Definition moduimm (e1: expr) (n2: int) :=
   match Int.is_power2 n2 with
   | Some l => andimm (Int.sub n2 Int.one) e1
   | None =>
-      if optim_for_size tt then
+      if optim_for_size tt || negb Archi.has_mulhu then
         modu_base e1 (Eop (Ointconst n2) Enil)
       else
         match divu_mul_params (Int.unsigned n2) with
@@ -177,7 +177,7 @@ Definition divsimm (e1: expr) (n2: int) :=
       then shrximm e1 l
       else divs_base e1 (Eop (Ointconst n2) Enil)
   | None =>
-      if optim_for_size tt then
+      if optim_for_size tt || negb Archi.has_mulhs then
         divs_base e1 (Eop (Ointconst n2) Enil)
       else
         match divs_mul_params (Int.signed n2) with
@@ -203,7 +203,7 @@ Definition modsimm (e1: expr) (n2: int) :=
       then Elet e1 (mod_from_div (shrximm (Eletvar O) l) n2)
       else mods_base e1 (Eop (Ointconst n2) Enil)
   | None =>
-      if optim_for_size tt then
+      if optim_for_size tt || negb Archi.has_mulhs then
         mods_base e1 (Eop (Ointconst n2) Enil)
       else
         match divs_mul_params (Int.signed n2) with
@@ -236,7 +236,7 @@ Definition divlu (e1 e2: expr) :=
   | Some n2, _ =>
       match Int64.is_power2' n2 with
       | Some l => shrluimm e1 l
-      | None   => if optim_for_size tt then
+      | None   => if optim_for_size tt || negb Archi.has_mullhu then
                     divlu_base e1 e2
                   else
                     match divlu_mul_params (Int64.unsigned n2) with
@@ -253,7 +253,7 @@ Definition modlu (e1 e2: expr) :=
   | Some n2, _ =>
       match Int64.is_power2 n2 with
       | Some l => andl e1 (longconst (Int64.sub n2 Int64.one))
-      | None   => if optim_for_size tt then
+      | None   => if optim_for_size tt || negb Archi.has_mullhu then
                     modlu_base e1 e2
                   else
                     match divlu_mul_params (Int64.unsigned n2) with
@@ -280,7 +280,7 @@ Definition divls (e1 e2: expr) :=
       | Some l => if Int.ltu l (Int.repr 63)
                   then shrxlimm e1 l
                   else divls_base e1 e2
-      | None   => if optim_for_size tt then
+      | None   => if optim_for_size tt || negb Archi.has_mullhs then
                     divls_base e1 e2
                   else
                     match divls_mul_params (Int64.signed n2) with
@@ -299,7 +299,7 @@ Definition modls (e1 e2: expr) :=
       | Some l => if Int.ltu l (Int.repr 63)
                   then Elet e1 (modl_from_divl (shrxlimm (Eletvar O) l) n2)
                   else modls_base e1 e2
-      | None   => if optim_for_size tt then
+      | None   => if optim_for_size tt || negb Archi.has_mullhs then
                     modls_base e1 e2
                   else
                     match divls_mul_params (Int64.signed n2) with
