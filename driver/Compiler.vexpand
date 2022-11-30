@@ -300,6 +300,8 @@ EXPAND_ASM_SEMANTICS
 EXPAND_RTL_FORWARD_SIMULATIONS
 EXPAND_BTL_FORWARD_SIMULATIONS
   eapply compose_forward_simulations.
+    eapply match_if_simulation. eassumption. eapply Renumberproof.transf_program_correct; eassumption.
+  eapply compose_forward_simulations.
     eapply Allocationproof.transf_program_correct; eassumption.
   eapply compose_forward_simulations.
     eapply LTLTunnelingproof.transf_program_correct; eassumption.

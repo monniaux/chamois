@@ -270,6 +270,7 @@ Code generation options: (use -fno-<opt> to turn off -f<opt>)
   -fbranch-delta Take into account branch count difference above this fraction
   -fbranch-target-protection Branch target protection on targets supporting it
   -fretaddr-pac Return address authentification/protection on targets supporting it
+  -ffinal-renumber Renumber before register allocation
 |} ^
  target_help ^
  toolchain_help ^

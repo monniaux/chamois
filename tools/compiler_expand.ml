@@ -64,6 +64,7 @@ let btl_passes =
 
 let post_btl_passes =
 [|
+  TOTAL, (Option "final_renumber"), NoRequire, (Some "Final renumber"), "Renumber", Noprint;
   PARTIAL, Always, Require, (Some "Register allocation"), "Allocation", (Print "LTL 1");
   PARTIAL, Always, Require, (Some "LTL Branch tunneling"), "LTLTunneling", (Print "LTL 2");
   PARTIAL, Always, Require, (Some "CFG linearization"), "Linearize", Noprint;
