@@ -487,8 +487,6 @@ Definition transl_op
   | Omulimm n, a1 :: nil =>
       do rd <- ireg_of res; do rs1 <- ireg_of a1;
       OK (mulimm32 rd rs1 n ::i k)
-  | Omulhs, _ => Error(msg "Asmblockgen.transl_op: Omulhs") (* Normalement pas émis *)
-  | Omulhu, _ => Error(msg "Asmblockgen.transl_op: Omulhu") (* Normalement pas émis *)
   | Oand, a1 :: a2 :: nil =>
       do rd <- ireg_of res; do rs1 <- ireg_of a1; do rs2 <- ireg_of a2;
       OK (Pandw rd rs1 rs2 ::i k)
