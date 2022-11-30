@@ -78,5 +78,5 @@ Global Opaque ptr64 big_endian splitlong
 Definition has_notrap_loads := false.
 Definition has_mulhu := true.
 Definition has_mulhs := true.
-Definition has_mullhu := ppc64.
-Definition has_mullhs := ppc64.
+Definition has_mullhu := true.
+Definition has_mullhs := true.

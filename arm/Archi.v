@@ -108,5 +108,5 @@ Parameter mls_support: bool.
 Definition has_notrap_loads := false.
 Definition has_mulhu := true.
 Definition has_mulhs := true.
-Definition has_mullhu := false.
-Definition has_mullhs := false.
+Definition has_mullhu := true.
+Definition has_mullhs := true.
