@@ -4,6 +4,7 @@ Require Import OptionMonad.
 Require Import Op.
 Require Import BTL BTL_SEtheory BTL_SEsimuref.
 Require Import ValueDomain.
+Require Import Impure.ImpHCons.
 
 Import SvalNotations.
 Import ListNotations.
@@ -500,67 +501,6 @@ End RewritingRules.
 
 Section DisjointnessTest.
 
-(* Structural equality test on sval, ignoring the hashcodes *)
-
-Program
-Fixpoint sval_eqv_dec (v0 v1 : sval)
-  : {forall ctx, sval_equiv ctx v0 v1}+{True}
-  := match v0, v1 with
-  | Sinput r0 _, Sinput r1 _ =>
-      if Pos.eq_dec r0 r1 then left _ else right _
-  | Sop o0 vs0 _, Sop o1 vs1 _ =>
-      if Op.eq_operation o0 o1
-      then if list_sval_eqv_dec vs0 vs1
-      then left _ else right _ else right _
-  | Sfoldr o0 vs0 v0 _, Sfoldr o1 vs1 v1 _ =>
-      if Op.eq_operation o0 o1
-      then if list_sval_eqv_dec vs0 vs1
-      then if sval_eqv_dec v0 v1
-      then left _ else right _ else right _ else right _
-  | Sload m0 t0 c0 a0 l0 aaddr0 _, Sload m1 t1 c1 a1 l1 aaddr1 _ =>
-      if smem_eqv_dec m0 m1
-      then if trapping_mode_eq t0 t1
-      then if chunk_eq c0 c1
-      then if eq_addressing a0 a1
-      then if list_sval_eqv_dec l0 l1
-      then if option_eq eq_aval aaddr0 aaddr1
-      then left _
-      else right _ else right _ else right _ else right _ else right _ else right _
-  (* | _,_ => right _ *)
-  | Sinput _ _, _ | Sop _ _ _, _ | Sfoldr _ _ _ _, _| Sload _ _ _ _ _ _ _, _ => right _
-  end
-with list_sval_eqv_dec (l0 l1 : list_sval)
-  : {forall ctx, list_sval_equiv ctx l0 l1}+{True}
-  := match l0, l1 with
-  | Snil _, Snil _ => left _
-  | Scons v0 vs0 _, Scons v1 vs1 _ =>
-      if sval_eqv_dec v0 v1
-      then if list_sval_eqv_dec vs0 vs1
-      then left _
-      else right _ else right _
-  (* | _,_ => right _ *)
-  | Snil _, _ | Scons _ _ _, _ => right _
-  end
-with smem_eqv_dec (m0 m1 : smem)
-  : {forall ctx, smem_equiv ctx m0 m1}+{True}
-  := match m0, m1 with
-  | Sinit _, Sinit _ => left _
-  | Sstore m0' c0 a0 l0 sinfo0 r0 _, Sstore m1' c1 a1 l1 sinfo1 r1 _ =>
-      if smem_eqv_dec m0' m1'
-      then if chunk_eq c0 c1
-      then if eq_addressing a0 a1
-      then if list_sval_eqv_dec l0 l1
-      then if store_info_eq_dec sinfo0 sinfo1
-      then if sval_eqv_dec r0 r1
-      then left _
-      else right _ else right _ else right _ else right _ else right _ else right _
-  (* | _,_ => right _ *)
-  | Sinit _, _ | Sstore _ _ _ _ _ _ _, _ => right _
-  end.
-Solve All Obligations with solve [program_simpl |
-  let rec intro_use := try (let H := fresh "H" in intro H; intro_use; try rewrite H)
-  in simpl; intro_use; reflexivity].
-
 (* rel *)
 
 Program Definition test_offset_lt (ofs0 : ptrofs) (chk0 : memory_chunk)
@@ -582,7 +522,7 @@ Solve All Obligations with (unfold offset_disjoint; auto).
 
 Program Definition test_disjoint_rel (a0 a1 : address)
   : {forall ctx, addr_disjoint ctx a0 a1}+{True} :=
-  if list_sval_eqv_dec (a_args a0) (a_args a1)
+  if Sumbool.sumbool_of_bool (PureComparisons.fast_eq list_sval_get_hid (a_args a0) (a_args a1))
   then (* FIXME: a multiple pattern match is rejected *)
     match test_is_indexed (a_addr a0) with
     | inright _   => right _
@@ -593,7 +533,11 @@ Program Definition test_disjoint_rel (a0 a1 : address)
                      then left _ else right _
     end end
   else right _.
-Next Obligation. eapply offset_disjoint_sound; eauto. Qed.
+Next Obligation.
+  apply PureComparisons.fast_eq_correct in H.
+  eapply offset_disjoint_sound; eauto.
+  congruence.
+Qed.
 Global Opaque test_disjoint_rel.
 
 (* abs *)
