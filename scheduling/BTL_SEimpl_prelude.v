@@ -547,75 +547,28 @@ Proof.
   case force_input; intros s GET; intros; eapply hrs_sreg_get_spec in GET; eauto.
 Qed.
 
-Fixpoint hrs_lir_get hrs hrs_old (lir: list ireg): ?? ((list sval) * list_sval) :=
+Fixpoint hrs_lir_get hrs hrs_old (lir: list ireg): ?? list_sval :=
   match lir with
-  | nil => DO hlsv <~ hSnil();;
-      RET (nil, hlsv)
+  | nil =>
+      hSnil ()
   | ir::lir =>
-      DO lsv_hlsv <~ hrs_lir_get hrs hrs_old lir;;
-      DO sv       <~ hrs_ir_get hrs hrs_old ir;;
-      let (lsv, hlsv) := lsv_hlsv in
-      DO hlsv     <~ hScons sv hlsv;;
-      RET ((sv :: lsv), hlsv)
+      DO hlsv <~ hrs_lir_get hrs hrs_old lir;;
+      DO sv   <~ hrs_ir_get hrs hrs_old ir;;
+      hScons sv hlsv
   end.
 
-(* The two lists returned by [hrs_lir_get] are equivalents: *)
-
-Definition list_sval_equiv_list ctx (hls : list_sval) (ls : list sval) : Prop
-  := eval_list_sval ctx hls = map_opt (eval_sval ctx) ls.
-
-Lemma hrs_lir_get_equiv_list hrs hrs_old lir:
-  WHEN hrs_lir_get hrs hrs_old lir ~> ls_hls THEN forall ctx,
-  list_sval_equiv_list ctx (snd ls_hls) (fst ls_hls).
-Proof.
-  induction lir; simpl.
-  - wlp_simplify.
-  - wlp_seq; intros (ls0, hls0) REC sv _; apply IHlir in REC; simpl in REC.
-    wlp_seq; intros hlsv HSCONS ctx; apply hScons_correct in HSCONS; simpl.
-    unfold list_sval_equiv_list.
-    erewrite HSCONS. 2,3:reflexivity.
-    simpl. rewrite REC. reflexivity.
-Qed.
-
-(* Alternative definition of [list_sval_equiv_list] using lmap_sv: *)
-
-Lemma lmap_sv_Some (ls : list sval):
-  {hls : list_sval | lmap_sv (fun sv : sval => Some sv) ls = Some hls /\
-                     forall ctx, list_sval_equiv_list ctx hls ls}.
-Proof.
-  induction ls as [|x xs [ys [IH0 IH1]]]; eexists; split; try reflexivity.
-  - simpl. rewrite IH0. reflexivity.
-  - intro ctx. unfold list_sval_equiv_list. simpl. rewrite IH1. reflexivity.
-Qed.
-
-Lemma list_sval_equiv_list_iff_lmap_sv {ctx hls ls}:
-  list_sval_equiv_list ctx hls ls <->
-  (exists hls', lmap_sv (fun sv => Some sv) ls = Some hls' /\ list_sval_equiv ctx hls hls').
-Proof.
-  split.
-  - intros EV.
-    case (lmap_sv_Some ls) as [hls' [? EV']].
-    exists hls'. split. assumption.
-    rewrite EV, EV'. reflexivity.
-  - intros [hls' [EQ EV]]. revert hls hls' EQ EV.
-    induction ls; simpl; unfold list_sval_equiv_list.
-    + injection 1 as <-. simpl. auto.
-    + autodestruct. injection 2 as <-. intros ->.
-      simpl. erewrite IHls; reflexivity.
-Qed.
-
 Lemma hrs_lir_get_spec [hrs hrs_old: ristate] [lir]
-  :WHEN hrs_lir_get hrs hrs_old lir ~> lsv_hlsv THEN
+  :WHEN hrs_lir_get hrs hrs_old lir ~> hlsv THEN
   forall ctx (sis0 sis1: sistate)
   (RR0: ris_refines_ok ctx hrs_old sis0)
   (RR1: ris_refines_ok ctx hrs     sis1),
   exists lsv',
     lmap_sv (sis_get_ireg sis0 sis1) lir = Some lsv' /\
-    list_sval_equiv ctx (snd lsv_hlsv) lsv'.
+    list_sval_equiv ctx hlsv lsv'.
 Proof.
   induction lir; simpl.
   - wlp_simplify.
-  - wlp_seq; intros (lsv0, hlsv0) REC sv Hsv; simpl; wlp_seq; intros hlsv Hhlsv; intros; simpl.
+  - wlp_seq; intros hlsv0 REC sv Hsv hlsv Hhlsv; intros; simpl.
     eapply hScons_correct in Hhlsv as ->; try reflexivity; simpl.
     eapply IHlir in REC as [? [-> ->]]; eauto.
     eapply hrs_ir_get_spec in Hsv as [? [-> ->]]; eauto.
@@ -701,10 +654,11 @@ Definition try_simplify_move (iinfo : option BTL.inst_info) : bool :=
   | _ => true
   end.
 
-Definition simplify (rsv: root_op) (lsv: list sval) (lhsv: list_sval) (iinfo : option BTL.inst_info) (sm: smem)
+Definition simplify (rsv: root_op) (lhsv: list_sval) (iinfo : option BTL.inst_info) (sm: smem)
   : ?? sval * list okclause :=
   match rsv with
   | Rop op =>
+      let lsv := list_of_lsv lhsv in
       match (ASSERT (try_simplify_move iinfo) IN is_move_operation op lsv) with
       | Some arg =>
           DO sv <~ fst_lhsv_imp lhsv;;
@@ -725,11 +679,10 @@ Definition simplify (rsv: root_op) (lsv: list sval) (lhsv: list_sval) (iinfo : o
       RET (sv, nil)
   end.
 
-Lemma simplify_spec ctx rsv lsv lhsv iinfo sm
-  (STRICT: ctx_strict_reflect (ctx_bc ctx) strict)
-  (LSV: list_sval_equiv_list ctx lhsv lsv):
+Lemma simplify_spec ctx rsv lhsv iinfo sm
+  (STRICT: ctx_strict_reflect (ctx_bc ctx) strict):
   let sv0 := root_apply rsv lhsv sm in
-  WHEN simplify rsv lsv lhsv iinfo sm ~> res THEN
+  WHEN simplify rsv lhsv iinfo sm ~> res THEN
   let (sv1, pre) := res in
   forall
   (* The simplification only has to be correct if the original expression evaluates without error
@@ -740,23 +693,23 @@ Lemma simplify_spec ctx rsv lsv lhsv iinfo sm
 Proof.
   intros sv0.
   destruct rsv as [op|trap chunk addr]; unfold simplify.
-  - unfold simplify.
+  - set (lsv := list_of_lsv lhsv).
     destruct (ASSERT (try_simplify_move iinfo) IN is_move_operation op lsv) eqn:HMOVE.
     + revert HMOVE; autodestruct; intros _ ?.
       wlp_seq; intros sv1 MV; subst sv0; simpl.
       apply is_move_operation_correct in HMOVE as [-> ->]; simpl.
-      rewrite LSV. simpl.
-      autodestruct. intros SEVAL _ _.
-      eapply fst_lhsv_imp_correct in MV as ->. reflexivity.
-      rewrite LSV. simpl. rewrite SEVAL. reflexivity.
+      repeat autodestruct. intros _ _ SEVAL _ _.
+      eapply fst_lhsv_imp_correct in MV as ->; auto.
     + case rewrite_ops as [(rew, pre)|] eqn:REW; wlp_seq.
       * intros sv1 PJ0 pre' PJ1.
         apply fsval_proj_correct in PJ0 as <-.
         eapply okclause_proj_list_correct in PJ1 as <-.
         simpl. autodestruct. intros.
-        apply list_sval_equiv_list_iff_lmap_sv in LSV as [lhsv' [? LSV']].
         eapply rewrite_ops_correct in REW. rewrite <-REW. reflexivity.
-        eassumption. reflexivity. rewrite <- LSV'; assumption. assumption.
+        -- erewrite lmap_sv_eq, map_opt_tot, map_id; reflexivity.
+        -- reflexivity.
+        -- rewrite <- EQ, !eval_list_sval_eq, l_lsv_l. reflexivity.
+        -- assumption.
       * intros sv1 H _. eapply hSop_correct in H as ->; reflexivity.
   - wlp_seq.
     intros sv1 REW SEVAL _. apply hrewrite_load_correct in REW. symmetry.
@@ -955,12 +908,11 @@ Global Opaque hrs_rsv_eval_okclauses.
 
 Definition hrs_rsv_set (m : se_mode) r (lir: list ireg) rsv (iinfo : option BTL.inst_info) (hrs hrs_old: ristate)
   : ?? ristate :=
-  DO lsv_hlsv <~ hrs_lir_get hrs hrs_old lir;;
-  let (lsv, hlsv) := lsv_hlsv  in
+  DO hlsv <~ hrs_lir_get hrs hrs_old lir;;
   let emem := ris_smem hrs_old in
   DO ecs  <~ hrs_rsv_eval_okclauses m rsv hlsv emem;;
   DO ok1  <~ hrs_add_okclauses_l m false (ris_pre hrs) ecs;;
-  DO simp <~ simplify (se_strict m) rsv lsv hlsv iinfo emem;;
+  DO simp <~ simplify (se_strict m) rsv hlsv iinfo emem;;
   let (simp_sv, rcs) := simp in
   DO ok2  <~ hrs_add_okclauses_l m true ok1 rcs;;
   RET (ris_sreg_pre_set hrs (red_PTree_set r simp_sv hrs) ok2).
@@ -1000,10 +952,9 @@ Lemma hrs_rsv_set_spec m ctx sis0 sis1 r args rop iinfo hrs hrs_old
     ris_refines m ctx hrs' sis2.
 Proof.
   unfold hrs_rsv_set, sis_set_rop.
-  wlp_seq; intros (lsv, hlsv) GET.
-  wlp_seq; intros ecs ECS ok1 AOK1 (simp_sv, rcs) SMP.
+  wlp_seq; intros hlsv GET ecs ECS ok1 AOK1 (simp_sv, rcs) SMP.
   wlp_seq; intros ok2 AOK2.
-  apply hrs_lir_get_spec in GET as GET'; ecase GET' as (lsv' & GET_lmap & EQ_lsv);
+  apply hrs_lir_get_spec in GET as GET'. ecase GET' as (lsv' & GET_lmap & EQ_lsv);
     eauto; rewrite GET_lmap; simpl in EQ_lsv; clear GET'.
   assert (REQ: eval_sval ctx (root_apply rop hlsv (ris_smem hrs_old))
              = eval_sval ctx (root_apply rop lsv' (sis_smem sis0)))
@@ -1017,7 +968,6 @@ Proof.
   rewrite AOK1, REQ in AOK2_0.
   apply ris_set_reg_refines; auto.
   - rewrite <- REQ; intros.
-    apply hrs_lir_get_equiv_list in GET.
     eapply simplify_spec in SMP as <-; eauto. tauto.
   - case se_ok_equiv eqn:SE_M; constructor.
     + apply hrs_add_okclauses_l_rcl with (ctx:=ctx) in AOK2 as ->; auto.

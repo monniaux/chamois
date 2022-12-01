@@ -86,6 +86,12 @@ with eval_smem ctx (sm: smem): option mem :=
      Mem.storev chunk m a sv
   end.
 
+Lemma eval_list_sval_eq ctx lsv:
+  eval_list_sval ctx lsv = map_opt (eval_sval ctx) (list_of_lsv lsv).
+Proof.
+  induction lsv. reflexivity.
+  simpl. rewrite IHlsv. reflexivity.
+Qed.
 
 
 (** Wrapping the evaluation in the option monad *)
@@ -110,6 +116,21 @@ Notation "'alive' o" := (o = None -> False) (at level 0).
 
 End SvalNotations.
 Import SvalNotations.
+
+Lemma elim_alive [A] [x : option A] (H : alive x):
+  exists y, x = Some y.
+Proof.
+  destruct x. eauto. congruence.
+Qed.
+
+Lemma map_opt_alive [A B] (f : A -> option B) l:
+  alive (map_opt f l) <-> Forall (fun x => alive (f x)) l.
+Proof.
+  induction l.
+  - simpl. rewrite Forall_nil_iff; split; auto; congruence.
+  - simpl. rewrite Forall_cons_iff, <- IHl.
+    repeat autodestruct; intuition congruence.
+Qed.
 
 (** Semantics of partial affine forms with [Sfoldr] *)
 
@@ -1318,6 +1339,12 @@ Fixpoint lmap_sv {A} (sreg: A -> option sval) (l: list A): option list_sval :=
      Some (fScons sv lsv)
   end.
 
+Lemma lmap_sv_eq {A} sreg (l : list A):
+  lmap_sv sreg l = SOME lsv <- map_opt sreg l IN Some (lsv_of_list lsv).
+Proof.
+  induction l; simpl. reflexivity.
+  rewrite IHl. repeat autodestruct.
+Qed.
 (** Function to transform a list of builtin args
     reg in a list of symbolic values builtin args, it may fail.
     We use it to traduce the BTL [list (builtin_arg reg)] into a [list (builtin_arg sval)] *)

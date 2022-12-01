@@ -717,119 +717,98 @@ Definition rewrite_ops (RRULES: rrules_set) (op: operation) (lsv: list sval) (ii
 
 (** Target branches expansions using "fake" values *)
 
-Nondetfunction target_cbranch_expanse (prev: ristate) (cond: condition) (args: list reg) :=
+Nondetfunction target_cbranch_expanse (cond: condition) (args: list sval) :=
   match cond, args with
   | (Ccomp c), (a1 :: a2 :: nil) =>
       let is_inv := is_inv_cmp_int c in
       let cond := transl_cbranch_int32s c (make_optR false is_inv) in
-      SOME fsv1 <- ris_sreg_get prev a1 IN
-      SOME fsv2 <- ris_sreg_get prev a2 IN
-      let lfsv := make_lfsv_cmp is_inv fsv1 fsv2 in
+      let lfsv := make_lfsv_cmp is_inv a1 a2 in
       Some (cond, lfsv)
   | (Ccompu c), (a1 :: a2 :: nil) =>
       let is_inv := is_inv_cmp_int c in
       let cond := transl_cbranch_int32u c (make_optR false is_inv) in
-      SOME fsv1 <- ris_sreg_get prev a1 IN
-      SOME fsv2 <- ris_sreg_get prev a2 IN
-      let lfsv := make_lfsv_cmp is_inv fsv1 fsv2 in
+      let lfsv := make_lfsv_cmp is_inv a1 a2 in
       Some (cond, lfsv)
   | (Ccompimm c n), (a1 :: nil) =>
       let is_inv := is_inv_cmp_int c in
-      SOME fsv1 <- ris_sreg_get prev a1 IN
       (if Int.eq n Int.zero then
-        let lfsv := make_lfsv_cmp is_inv fsv1 fsv1 in
+        let lfsv := make_lfsv_cmp is_inv a1 a1 in
         let cond := transl_cbranch_int32s c (make_optR true is_inv) in
         Some (cond, lfsv)
       else
         let fsv := loadimm32 n in
-        let lfsv := make_lfsv_cmp is_inv fsv1 fsv in
+        let lfsv := make_lfsv_cmp is_inv a1 fsv in
         let cond := transl_cbranch_int32s c (make_optR false is_inv) in
         Some (cond, lfsv))
   | (Ccompuimm c n), (a1 :: nil) =>
       let is_inv := is_inv_cmp_int c in
-      SOME fsv1 <- ris_sreg_get prev a1 IN
       (if Int.eq n Int.zero then
-        let lfsv := make_lfsv_cmp is_inv fsv1 fsv1 in
+        let lfsv := make_lfsv_cmp is_inv a1 a1 in
         let cond := transl_cbranch_int32u c (make_optR true is_inv) in
         Some (cond, lfsv)
       else
         let fsv := loadimm32 n in
-        let lfsv := make_lfsv_cmp is_inv fsv1 fsv in
+        let lfsv := make_lfsv_cmp is_inv a1 fsv in
         let cond := transl_cbranch_int32u c (make_optR false is_inv) in
          Some (cond, lfsv))
   | (Ccompl c), (a1 :: a2 :: nil) =>
       let is_inv := is_inv_cmp_int c in
       let cond := transl_cbranch_int64s c (make_optR false is_inv) in
-      SOME fsv1 <- ris_sreg_get prev a1 IN
-      SOME fsv2 <- ris_sreg_get prev a2 IN
-      let lfsv := make_lfsv_cmp is_inv fsv1 fsv2 in
+      let lfsv := make_lfsv_cmp is_inv a1 a2 in
       Some (cond, lfsv)
   | (Ccomplu c), (a1 :: a2 :: nil) =>
       let is_inv := is_inv_cmp_int c in
       let cond := transl_cbranch_int64u c (make_optR false is_inv) in
-      SOME fsv1 <- ris_sreg_get prev a1 IN
-      SOME fsv2 <- ris_sreg_get prev a2 IN
-      let lfsv := make_lfsv_cmp is_inv fsv1 fsv2 in
+      let lfsv := make_lfsv_cmp is_inv a1 a2 in
       Some (cond, lfsv)
   | (Ccomplimm c n), (a1 :: nil) =>
       let is_inv := is_inv_cmp_int c in
-      SOME fsv1 <- ris_sreg_get prev a1 IN
       (if Int64.eq n Int64.zero then
-        let lfsv := make_lfsv_cmp is_inv fsv1 fsv1 in
+        let lfsv := make_lfsv_cmp is_inv a1 a1 in
         let cond := transl_cbranch_int64s c (make_optR true is_inv) in
         Some (cond, lfsv)
       else
         let fsv := loadimm64 n in
-        let lfsv := make_lfsv_cmp is_inv fsv1 fsv in
+        let lfsv := make_lfsv_cmp is_inv a1 fsv in
         let cond := transl_cbranch_int64s c (make_optR false is_inv) in
         Some (cond, lfsv))
   | (Ccompluimm c n), (a1 :: nil) =>
       let is_inv := is_inv_cmp_int c in
-      SOME fsv1 <- ris_sreg_get prev a1 IN
       (if Int64.eq n Int64.zero then
-        let lfsv := make_lfsv_cmp is_inv fsv1 fsv1 in
+        let lfsv := make_lfsv_cmp is_inv a1 a1 in
         let cond := transl_cbranch_int64u c (make_optR true is_inv) in
         Some (cond, lfsv)
       else
         let fsv := loadimm64 n in
-        let lfsv := make_lfsv_cmp is_inv fsv1 fsv in
+        let lfsv := make_lfsv_cmp is_inv a1 fsv in
         let cond := transl_cbranch_int64u c (make_optR false is_inv) in
         Some (cond, lfsv))
   | (Ccompf c), (a1 :: a2 :: nil) =>
-      SOME fsv1 <- ris_sreg_get prev a1 IN
-      SOME fsv2 <- ris_sreg_get prev a2 IN
       let is_inv := is_inv_cmp_float c in
-      let lfsv := make_lfsv_cmp is_inv fsv1 fsv2 in
+      let lfsv := make_lfsv_cmp is_inv a1 a2 in
       Some (expanse_cbranch_fp false cond_float c lfsv)
   | (Cnotcompf c), (a1 :: a2 :: nil) =>
-      SOME fsv1 <- ris_sreg_get prev a1 IN
-      SOME fsv2 <- ris_sreg_get prev a2 IN
       let is_inv := is_inv_cmp_float c in
-      let lfsv := make_lfsv_cmp is_inv fsv1 fsv2 in
+      let lfsv := make_lfsv_cmp is_inv a1 a2 in
       Some (expanse_cbranch_fp true cond_float c lfsv)
   | (Ccompfs c), (a1 :: a2 :: nil) =>
-      SOME fsv1 <- ris_sreg_get prev a1 IN
-      SOME fsv2 <- ris_sreg_get prev a2 IN
       let is_inv := is_inv_cmp_float c in
-      let lfsv := make_lfsv_cmp is_inv fsv1 fsv2 in
+      let lfsv := make_lfsv_cmp is_inv a1 a2 in
       Some (expanse_cbranch_fp false cond_single c lfsv)
   | (Cnotcompfs c), (a1 :: a2 :: nil) =>
-      SOME fsv1 <- ris_sreg_get prev a1 IN
-      SOME fsv2 <- ris_sreg_get prev a2 IN
       let is_inv := is_inv_cmp_float c in
-      let lfsv := make_lfsv_cmp is_inv fsv1 fsv2 in
+      let lfsv := make_lfsv_cmp is_inv a1 a2 in
       Some (expanse_cbranch_fp true cond_single c lfsv)
   | _, _ => None
    end.
 
-Definition unpromote_condition (ris : ristate) (cond : condition) (argsr : list reg) (iinfo : inst_info)
+Definition unpromote_condition (cond : condition) (args : list sval) (iinfo : inst_info)
   : option (condition * list_sval * list okclause) :=
   match iinfo.(inst_promotion) with
   | IPromotedCond cond0 prom sgn =>
       (* In this case, we should always return Some *)
       SOME cond' <- cond_prom_sgb sgn prom                                  IN
       ASSERT (eq_condition cond' cond)                                      IN
-      SOME args <- map_opt ris argsr                                        IN
       SOME args0 <- unpromote_args sgn args
                         (map (fun _ => true) args) prom.(cond_prom_args_eq) IN
       let okc := OKpromotableCond cond0 prom args0                          in
@@ -838,14 +817,14 @@ Definition unpromote_condition (ris : ristate) (cond : condition) (argsr : list 
   end.
 
 
-Definition rewrite_cbranches (RRULES: rrules_set) (prev: ristate)
-  (cond: condition) (args: list reg) (iinfo : inst_info) : option (condition * list_sval * list okclause) :=
+Definition rewrite_cbranches (RRULES: rrules_set)
+  (cond: condition) (args: list sval) (iinfo : inst_info) : option (condition * list_sval * list okclause) :=
   match RRULES with
   | RRexpansions =>
-      match target_cbranch_expanse prev cond args with
+      match target_cbranch_expanse cond args with
       | Some (cond', args') => Some (cond', args', nil)
       | None => None
       end
-  | RRpromotion => unpromote_condition prev cond args iinfo
+  | RRpromotion => unpromote_condition cond args iinfo
   | _ => None
   end.

@@ -1,4 +1,4 @@
-Require Import List.
+Require Import List Coqlib.
 
 Declare Scope option_monad_scope.
 
@@ -64,6 +64,37 @@ Fixpoint map_opt {A B} (f : A -> option B) (l : list A) : option (list B) :=
                  SOME ys <- map_opt f xs IN
                  Some (cons y ys)
   end.
+
+Lemma map_opt_iff_forall2 [A B] (f : A -> option B) l l':
+  map_opt f l = Some l' <-> list_forall2 (fun x y => f x = Some y) l l'.
+Proof.
+  revert l'; induction l; simpl.
+  - split.
+    + injection 1 as <-. constructor.
+    + inversion 1. reflexivity.
+  - split.
+    + do 2 autodestruct; injection 3 as <-.
+      constructor; auto.
+      apply IHl; reflexivity.
+    + inversion 1. erewrite H2, (proj2 (IHl _)); eauto.
+Qed.
+
+Lemma map_opt_length [A B] (f : A -> option B) l l'
+  (MAP : map_opt f l = Some l'):
+  length l' = length l.
+Proof.
+  apply map_opt_iff_forall2 in MAP.
+  apply list_forall2_length in MAP as ->.
+  reflexivity.
+Qed.
+
+Lemma map_opt_tot A B (f : A -> option B) (g : A -> B) (l : list A)
+  (F : forall x, In x l -> f x = Some (g x)):
+  map_opt f l = Some (map g l).
+Proof.
+  revert F; induction l; simpl; intro. reflexivity.
+  rewrite F, IHl by auto. reflexivity.
+Qed.
 
 (** Simple lemmas *)
 

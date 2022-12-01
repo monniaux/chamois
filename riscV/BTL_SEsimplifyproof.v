@@ -1687,52 +1687,22 @@ Proof.
   try_simplify_someHyps.
 Qed.
 
-Lemma target_cbranch_expanse_nofail hrs c1 l1 ctx sis c2 l2: forall
-  (TARGET: target_cbranch_expanse hrs c1 l1 = Some (c2, l2))
-  (REF: ris_refines_ok ctx hrs sis)
-  (LMAP: lmap_sv sis l1 = None),
-  False.
-Proof.
-  unfold target_cbranch_expanse, eval_scondition; simpl.
-  intros H ? ?. inversion REF.
-  destruct c1; try congruence;
-  repeat (destruct l1; simpl in H; try congruence);
-  revert H; repeat autodestruct; intros; revert LMAP; simpl;
-  repeat (destruct (sis _) eqn:GETR; try rewrite <- ALIVE_EQ in GETR; try congruence; clear GETR).
-Qed.
-
-Lemma target_cbranch_expanse_correct hrs c1 l1 ctx sis c2 l2 l3: forall
-  (TARGET: target_cbranch_expanse hrs c1 l1 = Some (c2, l2))
-  (REF: ris_refines_ok ctx hrs sis)
-  (LMAP: lmap_sv sis l1 = Some l3),
-  eval_scondition ctx c2 l2 =
-  eval_scondition ctx c1 l3.
+Lemma target_cbranch_expanse_correct ctx c1 l1 c2 l2: forall
+  (TARGET: target_cbranch_expanse c1 l1 = Some (c2, l2)),
+  eval_scondition ctx c2 l2 = eval_scondition ctx c1 (lsv_of_list l1).
 Proof.
   unfold target_cbranch_expanse, eval_scondition; simpl.
   destruct (target_cbranch_expanse_match _ _); simpl; intros.
-  (*do 2 autodestruct; simpl; intros; inv TARGET.*)
-  (*intros H ? ?. inversion REF.*)
-  (*repeat (destruct l1; simpl in H; try congruence); simpl.*)
   1,2,5,6:
-    destruct (sis a1) eqn:SIS1; try congruence;
-    destruct (sis a2) eqn:SIS2; try congruence;
-    destruct (hrs a1) eqn:HRS1 in TARGET; try congruence;
-    destruct (hrs a2) eqn:HRS2 in TARGET; try congruence;
-    destruct c; inv TARGET; simpl; intros; inv LMAP; simpl;
-    fold (eval_osv ctx (Some s1)); fold (eval_osv ctx (Some s2));
-    fold (eval_osv ctx (Some s)); fold (eval_osv ctx (Some s0));
-    rewrite <- SIS1; rewrite <- SIS2; rewrite <- HRS1; rewrite <- HRS2;
-    erewrite !REG_EQ; eauto; repeat autodestruct;
-    try replace (Cle) with (swap_comparison Cge) by auto;
-    try replace (Clt) with (swap_comparison Cgt) by auto;
-    try rewrite Val.swap_cmp_bool; trivial;
-    try rewrite Val.swap_cmpu_bool; trivial;
-    try rewrite Val.swap_cmpl_bool; trivial;
-    try rewrite Val.swap_cmplu_bool; trivial.
+    destruct c; inv TARGET; simpl;
+    destruct (eval_sval ctx a1); try reflexivity;
+    destruct (eval_sval ctx a2); try reflexivity;
+    try replace Cle with (swap_comparison Cge) by reflexivity;
+    try replace Clt with (swap_comparison Cgt) by reflexivity;
+    rewrite ?Val.swap_cmp_bool,  ?Val.swap_cmpu_bool,
+            ?Val.swap_cmpl_bool, ?Val.swap_cmplu_bool;
+    reflexivity.
   1,2,3,4:
-    destruct (sis a1) eqn:SIS1; try congruence;
-    destruct (hrs a1) eqn:HRS1 in TARGET; try congruence;
-    intros; inv LMAP; simpl;
     try destruct (Int.eq n Int.zero) eqn: EQIMM;
     try apply Int.same_if_eq in EQIMM;
     try destruct (Int64.eq n Int64.zero) eqn: EQIMM;
@@ -1740,9 +1710,7 @@ Proof.
     destruct c; inv TARGET; simpl;
     unfold loadimm32, load_hilo32, Val.cmp, Val.cmpu, zero32;
     unfold loadimm64, load_hilo64, Val.cmpl, Val.cmplu, zero64;
-    fold (eval_osv ctx (Some s)); fold (eval_osv ctx (Some s0));
-    rewrite <- SIS1; rewrite <- HRS1;
-    erewrite !REG_EQ; eauto; destruct (eval_osv _ _) eqn:OKv1; try congruence;
+    destruct (eval_sval ctx a1); try reflexivity;
     intros; try (specialize make_immed32_sound with (n);
     destruct (make_immed32 n) eqn:EQMKI); intros; simpl;
     intros; try (specialize make_immed64_sound with (n);
@@ -1769,15 +1737,9 @@ Proof.
     try rewrite EQIMM; simpl;
     try destruct (Archi.ptr64); trivial.
   1,2,3,4:
-    destruct (sis a1) eqn:SIS1; try congruence;
-    destruct (sis a2) eqn:SIS2; try congruence;
-    destruct (hrs a1) eqn:HRS1 in TARGET; try congruence;
-    destruct (hrs a2) eqn:HRS2 in TARGET; try congruence;
-    destruct c; inv TARGET; simpl; intros; inv LMAP; simpl;
-    fold (eval_osv ctx (Some s1)); fold (eval_osv ctx (Some s2));
-    fold (eval_osv ctx (Some s)); fold (eval_osv ctx (Some s0));
-    rewrite <- SIS1; rewrite <- SIS2; rewrite <- HRS1; rewrite <- HRS2;
-    erewrite !REG_EQ; eauto; repeat autodestruct;
+    destruct c; inv TARGET; simpl;
+    destruct (eval_sval ctx a1); try reflexivity;
+    destruct (eval_sval ctx a2); try reflexivity;
     unfold zero32, zero64, Val.cmpf, Val.cmpfs;
     destruct v, v0; simpl; trivial;
     try rewrite Float.cmp_ne_eq;
@@ -1792,41 +1754,30 @@ Proof.
   congruence.
 Qed.
 Global Opaque target_cbranch_expanse.
-Local Hint Resolve target_cbranch_expanse_nofail
-  target_cbranch_expanse_correct: core.
+Local Hint Resolve target_cbranch_expanse_correct: core.
 
-Lemma unpromote_condition_correct ctx hrs sis cond argsr args iinfo cond0 args0 pre
-  (UNP : unpromote_condition hrs cond argsr iinfo = Some ((cond0, args0), pre))
-  (RR  : ris_refines_ok ctx hrs sis)
-  (PRE: Forall (eval_okclause ctx) pre)
-  (LMAP: lmap_sv sis argsr = Some args):
-  eval_scondition ctx cond0 args0 = eval_scondition ctx cond args.
+Lemma unpromote_condition_correct ctx cond args iinfo cond0 args0 pre
+  (UNP : unpromote_condition cond args iinfo = Some ((cond0, args0), pre))
+  (PRE : Forall (eval_okclause ctx) pre):
+  eval_scondition ctx cond0 args0 = eval_scondition ctx cond (lsv_of_list args).
 Proof.
   revert UNP; unfold unpromote_condition.
   repeat autodestruct.
-  intros UNP MAP_OPT _ CONDP _; injection 1 as ?; subst.
+  intros UNP _ CONDP _; injection 1 as ?; subst.
   unfold eval_scondition.
-  assert (exists args1, lmap_sv (fun sv => Some sv) l = Some args1 /\ list_sval_equiv ctx args args1)
-      as (args1 & ? & ->). {
-    revert RR MAP_OPT LMAP; clear; intro RR; revert l args.
-    induction argsr as [|r rs]; simpl.
-    - do 2 injection 1 as <-; simpl; eauto.
-    - do 2 intro; do 2 (do 2 autodestruct; injection 3 as <-); simpl.
-      ecase IHrs as (args1s & -> & ->); eauto.
-      repeat esplit; simpl.
-      apply REG_EQ with (r:=r) in RR as EQ_S0; revert EQ_S0.
-      rewrite EQ0, EQ2; simpl; intros ->; reflexivity.
-  }
   inversion_clear PRE as [|? ? PROM _]; case PROM as (argsv & EARGS & (PROM & CARGS)).
   exploit unpromote_args_correct; eauto.
+    { erewrite lmap_sv_eq, map_opt_tot, map_id; reflexivity. }
     { rewrite EARGS. apply CARGS. }
-  rewrite EARGS; simpl. intros ARGS_EQ; rewrite ARGS_EQ.
-  assert (L: length argsv = length l). {
+  rewrite EARGS; simpl.
+  intro ARGS_EQ; rewrite ARGS_EQ.
+  assert (L: length argsv = length args). {
     apply eval_list_sval_length in EARGS as <-.
     apply unpromote_args_length in UNP; exact UNP.
   }
-  replace (map (promote_valb sgn) (combine (map (fun _ => true) l) argsv)) with (map (promote_val sgn) argsv). 2:{
-    revert L; clear; revert l; induction argsv; intros [|]; try discriminate 1; simpl.
+  replace (map (promote_valb sgn) (combine (map (fun _ => true) args) argsv))
+     with (map (promote_val sgn) argsv). 2:{
+    revert L; clear; revert args; induction argsv; intros [|]; try discriminate 1; simpl.
     - reflexivity.
     - injection 1 as ?; f_equal. apply IHargsv; auto.
   }
@@ -1836,13 +1787,12 @@ Qed.
 Global Opaque unpromote_condition.
 
 
-Theorem rewrite_cbranches_correct RRULES hrs c1 l1 iinfo ctx sis c2 l2 pre l3: forall
-  (H: rewrite_cbranches RRULES hrs c1 l1 iinfo = Some ((c2, l2), pre))
-  (REF: ris_refines_ok ctx hrs sis)
-  (PRE: Forall (eval_okclause ctx) pre)
-  (LMAP: lmap_sv sis l1 = Some l3),
+Theorem rewrite_cbranches_correct RRULES c1 l1 iinfo ctx c2 l2 pre: forall
+  (H     : rewrite_cbranches RRULES c1 l1 iinfo = Some ((c2, l2), pre))
+  (PRE   : Forall (eval_okclause ctx) pre)
+  (AARGS : Forall (fun sv => alive (eval_sval ctx sv)) l1),
   eval_scondition ctx c2 l2 =
-  eval_scondition ctx c1 l3.
+  eval_scondition ctx c1 (lsv_of_list l1).
 Proof.
   unfold rewrite_cbranches; autodestruct.
   - case target_cbranch_expanse as [(cond', args')|] eqn:?. 2:discriminate.
