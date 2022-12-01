@@ -54,74 +54,75 @@ Global Opaque hlist_sreg_get.
 
 (** ** Additional okclauses *)
 
-Definition adp_op_okclauses (m : se_mode) (op : operation) (sargs : list_sval) (iinfo : inst_info)
-  : list okclause :=
+Definition adp_op_okset (m : se_mode) (op : operation) (sargs : list_sval) (iinfo : inst_info)
+  : OKset.t :=
   match m.(se_strict), is_promotable_op iinfo.(inst_promotion) with
-  | true, Some prom => OKpromotableOp op prom sargs :: nil
-  | _, _ => nil
+  | true, Some prom => OKset.singleton (OKpromotableOp op prom sargs)
+  | _, _ => OKset.empty
   end.
 
-Lemma adp_op_okclauses_correct ctx m op sargs iinfo
+Lemma adp_op_okset_correct ctx m op sargs iinfo
   (CTXM  : ctx_se_mode m ctx)
   (ALIVE : alive (eval_list_sval ctx sargs)):
-  Forall (eval_okclause ctx) (adp_op_okclauses m op sargs iinfo) <->
+  OKset.eval ctx (adp_op_okset m op sargs iinfo) <->
   proj1_sig (adp_op_okpred op sargs iinfo) ctx.
 Proof.
-  unfold adp_op_okclauses; simpl.
+  unfold adp_op_okset; simpl.
   destruct eval_list_sval as [?|] eqn:ARGS in ALIVE; [|congruence].
   unfold adp_op, eval_okclause; case CTXM as [|]; [destruct is_promotable_op|]; simpl;
-  rewrite ?Forall_cons_iff, ?Forall_nil_iff; simpl; rewrite ?ARGS;
-  intuition eauto.
+  rewrite ?OKset.eval_singleton; simpl; rewrite ?ARGS;
+  intuition eauto using OKset.eval_empty.
 Qed.
 
-Global Opaque adp_op_okclauses.
+Global Opaque adp_op_okset.
 
 
-Definition adp_cond_okclauses (m : se_mode) (cond : condition) (sargs : list_sval) (iinfo : inst_info)
-  : list okclause :=
+Definition adp_cond_okset (m : se_mode) (cond : condition) (sargs : list_sval) (iinfo : inst_info)
+  : OKset.t :=
   match m.(se_strict), is_promotable_cond iinfo.(inst_promotion) with
-  | true, Some prom => OKpromotableCond cond prom sargs :: nil
-  | _, _ => nil
+  | true, Some prom => OKset.singleton (OKpromotableCond cond prom sargs)
+  | _, _ => OKset.empty
   end.
 
-Lemma adp_cond_okclauses_correct ctx m cond sargs iinfo
+Lemma adp_cond_okset_correct ctx m cond sargs iinfo
   (CTXM  : ctx_se_mode m ctx)
   (ALIVE : alive (eval_list_sval ctx sargs)):
-  Forall (eval_okclause ctx) (adp_cond_okclauses m cond sargs iinfo) <->
+  OKset.eval ctx (adp_cond_okset m cond sargs iinfo) <->
   proj1_sig (adp_cond_okpred cond sargs iinfo) ctx.
 Proof.
-  unfold adp_cond_okclauses; simpl.
+  unfold adp_cond_okset; simpl.
   destruct eval_list_sval as [?|] eqn:ARGS in ALIVE; [|congruence].
   unfold adp_cond, eval_okclause; case CTXM as [|]; [destruct is_promotable_cond|]; simpl;
-  rewrite ?Forall_cons_iff, ?Forall_nil_iff; simpl; rewrite ?ARGS;
-  intuition eauto.
+  rewrite ?OKset.eval_singleton; simpl; rewrite ?ARGS;
+  intuition eauto using OKset.eval_empty.
 Qed.
 
-Global Opaque adp_cond_okclauses.
+Global Opaque adp_cond_okset.
 
 (** ** Normalization and rewritings *)
 
 Definition cbranch_expanse (cond: condition) (args: list_sval) (iinfo: inst_info)
-  : ?? (condition * list_sval * list okclause) :=
+  : ?? (condition * list_sval * OKset.t) :=
   match rewrite_cbranches RRULES cond (list_of_lsv args) iinfo with
   | Some ((cond', vargs), pre) =>
       DO vargs' <~ @fsval_list_proj HCF vargs;;
-      DO pre'   <~ imp_map (@okclause_proj HCF) pre;;
-      RET (cond', vargs', pre')
+      DO pre'   <~ imp_map (@fokclause_proj HCF) pre;;
+      RET (cond', vargs', OKset.of_list pre')
   | None =>
-      RET (cond, args, nil)
+      RET (cond, args, OKset.empty)
   end.
 
 Lemma cbranch_expanse_spec ctx c l iinfo:
   WHEN cbranch_expanse c l iinfo ~> r THEN
   let '(c', l', pre) := r in
-  forall (PRE: Forall (eval_okclause ctx) pre)
+  forall (PRE : OKset.eval ctx pre)
          (ALIVE : alive (eval_list_sval ctx l)),
   eval_scondition ctx c' l' = eval_scondition ctx c l.
 Proof.
   unfold cbranch_expanse.
   case rewrite_cbranches as [((cond', vargs), pre)|] eqn:REW; wlp_seq.
   - intros vargs' PJ0 pre' PJ1; intros.
+    rewrite OKset.eval_of_list in PRE.
     apply fsval_list_proj_correct in PJ0. eapply okclause_proj_list_correct in PJ1.
     eapply rewrite_cbranches_correct in REW.
     + unfold eval_scondition in *.
@@ -234,10 +235,10 @@ Lemma hbuiltin_arg_spec hrs arg:
 Proof.
   unfold eval_builtin_sval.
   induction arg; try solve [wlp_simplify; inv SARG; eauto]; simpl; wlp_seq; simpl.
-  1  :intros v V; intros. eapply hrs_sreg_get_spec in V as [? [-> ->]]; eauto.
+  1  :intros v V; intros. eapply hrs_sreg_get_spec in V as (? & -> & ->); eauto.
   all:intros v1 V1 v2 V2; intros;
-      eapply IHarg1 in V1 as [? [-> ->]]; eauto;
-      eapply IHarg2 in V2 as [? [-> ->]]; eauto.
+      eapply IHarg1 in V1 as (? & -> & ->); eauto;
+      eapply IHarg2 in V2 as (? & -> & ->); eauto.
 Qed.
 Global Opaque hbuiltin_arg.
 
@@ -261,8 +262,8 @@ Lemma hbuiltin_args_spec hrs args:
 Proof.
   unfold bamap_opt, bargs_simu, eval_list_builtin_sval; induction args; simpl; wlp_seq; eauto.
   intros ha HA hl HL; intros; simpl.
-  eapply hbuiltin_arg_spec in HA as [? [-> ->]]; eauto.
-  eapply IHargs in HL as [? [-> ->]]; eauto.
+  eapply hbuiltin_arg_spec in HA as (? & -> & ->); eauto.
+  eapply IHargs in HL as (? & -> & ->); eauto.
 Qed.
 Global Opaque hbuiltin_args.
 
@@ -284,7 +285,7 @@ Lemma hsum_left_optmap_spec hrs (ros: reg + ident):
 Proof.
   case ros as [r|]; simpl; wlp_seq.
   - intros hr HR; intros.
-    eapply hrs_sreg_get_spec in HR as [? [->]]; eauto.
+    eapply hrs_sreg_get_spec in HR as (? & -> & ?); eauto.
     repeat econstructor; auto.
   - repeat econstructor.
 Qed.
@@ -348,7 +349,7 @@ Fixpoint hrexec_rec (m : se_mode) ib hrs (k: ristate -> ?? rstate): ?? rstate :=
   | Bnop _ => k hrs
   | Bop op args dst iinfo =>
       DO lsv  <~ @hrs_lir_get HCF hrs hrs (ir_input_of args);; (* ALT: factorize with hrs_rsv_set_input *)
-      DO hrs1 <~ hrs_add_okclauses m false hrs (adp_op_okclauses m op lsv iinfo);;
+      DO hrs1 <~ hrs_add_okset m false hrs (adp_op_okset m op lsv iinfo);;
       DO next <~ @hrs_rsv_set_input HCF RRULES m dst args (Rop op) (Some iinfo) hrs1;;
       k next
   | Bload trap chunk addr args dst iinfo =>
@@ -363,10 +364,10 @@ Fixpoint hrexec_rec (m : se_mode) ib hrs (k: ristate -> ?? rstate): ?? rstate :=
       hrexec_rec m ib1 hrs (fun hrs2 => hrexec_rec m ib2 hrs2 k)
   | Bcond cond args ifso ifnot iinfo =>
       DO lsv  <~ @hrs_lir_get HCF hrs hrs (ir_input_of args);;
-      DO hrs1 <~ hrs_add_okclauses m false hrs (adp_cond_okclauses m cond lsv iinfo);;
+      DO hrs1 <~ hrs_add_okset m false hrs (adp_cond_okset m cond lsv iinfo);;
       DO res  <~ cbranch_expanse cond lsv iinfo;;
       let '(cond, vargs, pre) := res in
-      DO hrs2 <~ hrs_add_okclauses m true hrs1 pre;;
+      DO hrs2 <~ hrs_add_okset m true hrs1 pre;;
       DO ifso  <~ hrexec_rec m ifso  hrs2 k;;
       DO ifnot <~ hrexec_rec m ifnot hrs2 k;;
       RET (Scond cond vargs ifso ifnot)
@@ -395,7 +396,7 @@ Proof.
   - (* Bop *)
     wlp_simplify.
     exploit @hrs_rsv_set_input_okpreserv; eauto.
-    exploit hrs_add_okclauses_rel; eauto.
+    exploit hrs_add_okset_rel; eauto.
     intros REL H1; apply REL in H1; eauto.
   - (* Bload *)
     wlp_simplify. exploit @hrs_rsv_set_input_okpreserv; eauto.
@@ -403,7 +404,7 @@ Proof.
     wlp_simplify; exploit hrs_ok_store_okpreserv; eauto.
   - (* Bcond *)
     wlp_simplify.
-    apply hrs_add_okclauses_rel in Hexta0, Hexta2.
+    apply hrs_add_okset_rel in Hexta0, Hexta2.
     destruct eval_scondition as [[|]|] in ROUT;
       [rename H into HB|rename H0 into HB|discriminate ROUT];
     apply Hexta2 in HB; eauto; apply Hexta0 in HB; eauto.
@@ -431,19 +432,14 @@ Lemma hrexec_rec_spec m ctx ib hrs sis
 Proof.
   pattern ib, hrs, sis; match goal with |- ?G ib hrs sis => set (Goal := G) end; revert ib hrs sis.
   assert (INTRO: forall ib hrs sis, (ris_refines_ok ctx hrs sis -> Goal ib hrs sis) -> Goal ib hrs sis). {
-    (* We handle here the case when [ris_ok ctx hrs] does not hold (<=> [sis_ok ctx sis] does not hold).
+    (* We handle here the case when [ris_ok ctx hrs] does not hold.
        We use the strictness of [hrexec_rec] and [sexec_rec]. *)
-    intros ib hrs sis C_OK rk k ? ? ? RR;
-    case (ris_ok_dec ctx hrs) as [ROK|RKO].
-    - apply (ok_ref ROK) in RR; apply C_OK; auto.
-    - apply OK_EQUIV in RR.
-      intros rst EXEC; apply ROUT_KO_intro.
-      + intros [?] OUT OK; apply RKO.
-        eapply hrexec_rec_okpreserv in EXEC; eauto.
-        intros; apply STRICT_R.
-      + intros SE_M [?] OUT OK; apply RKO.
-        apply (ok_equivp_elim_eqv RR); auto.
-        apply sexec_rec_okpreserv in OUT; eauto.
+    intros ib hrs sis C_OK rk k ? ? ? RR ? EXEC.
+    apply (ris_refines_step_rst RR).
+    + intros; eapply hrexec_rec_okpreserv in EXEC; eauto.
+      intros; apply STRICT_R.
+    + intros ? ? SOUT ?. apply sexec_rec_okpreserv in SOUT; eauto.
+    + intro. eapply C_OK; eauto.
   }
 
   induction ib;
@@ -460,27 +456,28 @@ Proof.
       pose proof (LSV_GET0 := LSV_GET).
       rewrite lmap_sv_get_ireg_input in LSV_GET; rewrite LSV_GET.
     eapply CONT; eauto.
-    eapply ris_refines_morph. { symmetry. eapply add_okpred_set_sreg_commute. }
+    eapply ris_refines_morph. { symmetry. eapply add_pre_set_sreg_commute. }
     (* add_okpred *)
-    set (sis1 := add_okpred _ sis).
-    eapply hrs_add_okclauses_correct in ADD; eauto.
-      2:{ apply adp_op_okclauses_correct; eauto.
-          rewrite LSV_EQ.
-          eapply sis_get_ireg_lmap_nofail; eauto using SOK. }
-    apply ris_refines_morph with (si1 := sis1) in ADD.
-      2:{ constructor; try reflexivity.
-          unfold sis1, add_okpred; simpl.
-          rewrite LSV_EQ; reflexivity. }
+    set (sis1 := add_pre _ sis).
+    assert (RR1 : ris_refines m ctx hrs1 sis1). {
+      eapply hrs_add_okset_pre_correct in ADD.
+      refine (ris_refines_morph _ ADD).
+      all:eauto; cycle 1.
+      - apply adp_op_okset_correct; eauto.
+        rewrite LSV_EQ.
+        eapply sis_get_ireg_lmap_nofail; eauto using SOK.
+      - apply add_pre_morph; simpl; rewrite ?LSV_EQ; reflexivity.
+    }
     (* set_sreg *)
-    case (ris_refines_case ADD) as [RR1|(RKO & SK0)].
-    + replace (lmap_sv sis args) with (lmap_sv sis1 args) in LSV_GET
-         by (clear; induction args; f_equal).
-      eapply hrs_rsv_set_input_spec in SET as (lsv'' & LSV_GET' & RR2); eauto.
-      assert (lsv'' = lsv') by congruence; subst.
-      exact RR2.
-    + apply ris_refines_intro_not_ok; [|intro]; intro OK1.
-      * exploit @hrs_rsv_set_input_okpreserv; eauto.
-      * rewrite ok_set_sreg in OK1; tauto.
+    apply (ris_refines_step RR1).
+      { apply hrs_rsv_set_input_okpreserv in SET. apply SET. }
+      { rewrite ok_set_sreg; tauto. }
+    clear RR1; intro RR1.
+    replace (lmap_sv sis args) with (lmap_sv sis1 args) in LSV_GET
+      by (clear; induction args; f_equal).
+    eapply hrs_rsv_set_input_spec in SET as (lsv'' & LSV_GET' & RR2); eauto.
+    assert (lsv'' = lsv') by congruence; subst.
+    exact RR2.
   - (* Bload *)
     intros next SET rst K; unfold sexec_load.
     eapply hrs_rsv_set_input_spec in SET as (sis1 & -> & RR1); eauto.
@@ -506,51 +503,43 @@ Proof.
       congruence.
     }
     rewrite lmap_sv_get_ireg_input in LSV_GET. rewrite LSV_GET.
-    set (sis1 := add_okpred _ sis).
-    (* add_okpred *)
-    assert (RR1': ris_refines m ctx hrs1 sis1). {
-      eapply hrs_add_okclauses_correct in ADD1; cycle 1. eauto.
-        { apply adp_cond_okclauses_correct; eauto. }
-      apply ris_refines_morph with (si1 := sis1) in ADD1; auto.
-        { constructor; try reflexivity.
-          unfold sis1, add_okpred; simpl.
-          rewrite LSV_EQ; reflexivity. }
+    set (sis1 := add_pre _ sis).
+    (* add pre *)
+    assert (RR1: ris_refines m ctx hrs1 sis1). {
+      eapply hrs_add_okset_pre_correct in ADD1.
+      refine (ris_refines_morph _ ADD1).
+      all:eauto; cycle 1.
+      - apply adp_cond_okset_correct; eauto.
+      - apply add_pre_morph; simpl; rewrite ?LSV_EQ; reflexivity.
     }
     clear RR.
-    (* add pre *)
-    assert (OK1: ris_ok ctx hrs2 -> ris_ok ctx hrs1)
-      by (apply hrs_add_okclauses_rel in ADD2; apply ADD2).
-    assert (ris_refines m ctx hrs2 sis1 /\ (ris_ok ctx hrs2 -> Forall (eval_okclause ctx) pre))
-        as (RR2' & PRE). {
-      split.
-      - apply (ris_refines_step RR1'); auto.
-        clear RR1'; intro RR1.
-        eapply hrs_add_okclauses_rcl_correct in ADD2 as (RR2 & _); eauto.
-      - intro; apply ok_ref in RR1'; auto.
-        eapply hrs_add_okclauses_rcl_correct in ADD2 as (_ & PRE); eauto.
+    (* add hyp *)
+    apply hrs_add_okset_impl with (ctx := ctx) in ADD2 as PRE.
+    assert (RR2 : ris_refines m ctx hrs2 sis1). {
+      apply (ris_refines_step RR1); auto.
+        { apply hrs_add_okset_rel in ADD2; apply ADD2. }
+      clear RR1; intro RR1.
+      eapply hrs_add_okset_rhy_correct in ADD2; eauto.
     }
     (* condition *)
-    case (ris_refines_case RR2') as [RR|(RKO & SKO)].
-    + replace (lmap_sv sis args) with (lmap_sv sis1 args) in LSV_GET
-        by (clear; induction args; f_equal).
-      apply ok_ref in RR1'.
-        2:{ apply OK1; apply RR. }
-      eapply cbranch_expanse_spec in BRANCH; eauto.
-      unfold rst_refines; simpl; rewrite BRANCH; auto.
-        2:{ apply PRE; apply RR. }
-      replace (eval_scondition _ _ lsv') with (eval_scondition ctx cond lsv)
-        by (unfold eval_scondition; rewrite LSV_EQ; reflexivity).
-      case eval_scondition as [[|]|] in |-*.
-      * eapply IHib1; eauto.
-      * eapply IHib2; eauto.
-      * apply rout_refines_None.
-    + apply ROUT_KO_intro; simpl.
-      * case eval_scondition as [[|]|]; intros [?] ? ?;
-        [rename RECso into RECb|rename RECnot into RECb|congruence];
-        apply RKO; eapply hrexec_rec_okpreserv in RECb; eauto; intros; apply STRICT_R.
-      * intro H; specialize (SKO H); clear H.
-        case eval_scondition as [[|]|]; intros [?] E ?. 3:congruence.
-        all:apply sexec_rec_okpreserv in E; eauto.
+    apply (ris_refines_step_rst RR2).
+      { simpl; case eval_scondition as [[|]|]; intros ? ? ?;
+        [rename RECso into RECb | rename RECnot into RECb | congruence];
+        eapply hrexec_rec_okpreserv in RECb; eauto; intros; apply STRICT_R. }
+      { simpl. case eval_scondition as [[|]|]; intros ? ? E ?. 3:congruence.
+        all:apply sexec_rec_okpreserv in E; eauto. }
+    clear RR1 RR2; intro RR2.
+    replace (lmap_sv sis args) with (lmap_sv sis1 args) in LSV_GET
+      by reflexivity.
+    eapply cbranch_expanse_spec in BRANCH; eauto.
+    unfold rst_refines; simpl; rewrite BRANCH; auto.
+      2:{ apply PRE; apply RR2. }
+    replace (eval_scondition _ _ lsv') with (eval_scondition ctx cond lsv)
+      by (unfold eval_scondition; rewrite LSV_EQ; reflexivity).
+    case eval_scondition as [[|]|] in |-*.
+    * eapply IHib1; eauto.
+    * eapply IHib2; eauto.
+    * apply rout_refines_None.
 Qed.
 Global Opaque hrexec_rec.
 

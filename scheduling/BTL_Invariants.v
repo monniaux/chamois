@@ -117,6 +117,7 @@ Require Import Op Registers.
 Require Import OptionMonad.
 Require Export Impure.ImpHCons.
 Require Import ValueDomain.
+Require Import IntPromotionCommon.
 Import HConsing.
 
 (** * Syntax of symbolic values *)
@@ -128,12 +129,6 @@ Record store_info : Type := mk_store_info {
   store_aaddr: option aval;
 }.
 
-Definition store_info_eq_dec (ai0 ai1 : store_info): {ai0 = ai1}+{ai0<>ai1}.
-Proof.
-  generalize Pos.eq_dec (option_eq eq_aval);
-  decide equality.
-Defined.
-
 (** symbolic value *)
 Inductive sval :=
   | Sinput (r: reg) (hid: hashcode)
@@ -141,6 +136,7 @@ Inductive sval :=
   | Sfoldr (op:operation) (lsv: list_sval) (sv0: sval) (hid: hashcode)
   | Sload (sm: smem) (trap: trapping_mode) (chunk:memory_chunk)
       (addr:addressing) (lsv:list_sval) (aaddr: option aval) (hid: hashcode)
+  | SmayUndef (cond : okclause) (sv : sval) (hid : hashcode)
 (** list of symbolic values *)
 with list_sval :=
   | Snil (hid: hashcode)
@@ -150,6 +146,12 @@ with smem :=
   | Sinit (hid: hashcode)
   | Sstore (sm: smem) (chunk:memory_chunk)
       (addr:addressing) (lsv:list_sval) (sinfo: store_info) (srce: sval) (hid: hashcode)
+(** symbolic clauses used to represent boolean conditions *)
+(* TODO ? hash-cons, list_okclause *)
+with okclause :=
+  | OKalive (sv : sval)
+  | OKpromotableOp   (op   : operation) (prom : op_promotion_ceq)   (sargs : list_sval)
+  | OKpromotableCond (cond : condition) (prom : cond_promotion_ceq) (sargs : list_sval)
 .
 
 Definition fst_lsv lsv :=
@@ -171,6 +173,7 @@ Definition fSfoldr (op:operation) (lsv: list_sval) (sv0: sval) := Sfoldr op lsv 
 Definition fSload (sm: smem) (trap: trapping_mode)
   (chunk:memory_chunk) (addr:addressing) (lsv:list_sval) (aaddr:option aval)
  := Sload sm trap chunk addr lsv aaddr unknown_hid.
+Definition fSmayUndef (cond : okclause) (sv : sval) := SmayUndef cond sv unknown_hid.
 
 Definition fSnil := Snil unknown_hid.
 Definition fScons (sv: sval) (lsv: list_sval) := Scons sv lsv unknown_hid.
@@ -181,18 +184,10 @@ Definition fSstore (sm: smem) (chunk:memory_chunk) (addr:addressing) (lsv:list_s
 
 Scheme sval_mut := Induction for sval Sort Prop
 with list_sval_mut := Induction for list_sval Sort Prop
-with smem_mut := Induction for smem Sort Prop.
+with smem_mut := Induction for smem Sort Prop
+with okclause_mut := Induction for okclause Sort Prop.
 
-Lemma sveq_dec: forall (sv1 sv2: sval), {sv1=sv2} + {sv1<>sv2}
-with lsveq_dec: forall (lsv1 lsv2: list_sval), {lsv1=lsv2} + {lsv1<>lsv2}
-with smeq_dec: forall (sm1 sm2: list_sval), {sm1=sm2} + {sm1<>sm2}.
-Proof.
-  all:
-  generalize hashcode_eq Pos.eq_dec Op.eq_operation eq_addressing
-             chunk_eq trapping_mode_eq (option_eq eq_aval) store_info_eq_dec;
-  decide equality; auto.
-  decide equality.
-Qed.
+Combined Scheme sval_mut_comb from sval_mut, list_sval_mut, smem_mut, okclause_mut.
 
 (* relation between [list_sval] and [list] *)
 
@@ -606,6 +601,8 @@ Fixpoint svfree (sv: sval) (r:reg): Prop :=
      lsvfree lsv r /\ svfree sv0 r
   | Sload sm _ _ _ lsv _ _ =>
      smfree sm r /\ lsvfree lsv r
+  | SmayUndef cond sv _ =>
+      okclausefree cond r /\ svfree sv r
   end
 with lsvfree (lsv: list_sval) (r: reg): Prop :=
   match lsv with
@@ -618,11 +615,17 @@ with smfree (sm: smem) (r: reg): Prop :=
   | Sinit _ => True
   | Sstore sm _ _ lsv _ srce _ =>
      smfree sm r /\ lsvfree lsv r /\ svfree srce r
+  end
+with okclausefree (okc : okclause) (r : reg): Prop :=
+  match okc with
+  | OKalive sv => svfree sv r
+  | OKpromotableOp _ _ sargs | OKpromotableCond _ _ sargs => lsvfree sargs r
   end.
 
 (* [svfreem sv] holds when [sv] does not depends on the memory *)
 Fixpoint svfreem (sv: sval): Prop :=
   match sv with
+  | Sinput _ _ => True
   | Sop op l _ =>
      op_depends_on_memory op = false
      /\ lsvfreem l
@@ -631,13 +634,19 @@ Fixpoint svfreem (sv: sval): Prop :=
      /\ lsvfreem l
      /\ svfreem sv0
   | Sload _ _ _ _ _ _ _ => False
-  | _ => True
+  | SmayUndef cond sv _ =>
+      okclausefreem cond /\ svfreem sv
   end
 with lsvfreem (lsv: list_sval): Prop :=
   match lsv with
   | Snil _ => True
   | Scons sv lsv' _ =>
     svfreem sv /\ lsvfreem lsv'
+  end
+with okclausefreem (okc : okclause): Prop :=
+  match okc with
+  | OKalive sv => svfreem sv
+  | OKpromotableOp _ _ sargs | OKpromotableCond _ _ sargs => False
   end.
 
 (* NB: in this definition, a constraint in [si] written [r := Sinput r] is considered

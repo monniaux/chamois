@@ -52,76 +52,86 @@ Definition se_mode_set_ok_equiv (eqv : bool) (m : se_mode) : se_mode :=
      se_ok_check := se_ok_check m;
      se_ok_equiv := eqv |}.
 
-(** [okclause] is a datatype used to represent [okpred] *)
+(** [OKset] *)
 
-Inductive okclause :=
-  | OKeval (sv : sval)
-  | OKpromotableOp   (op   : operation) (prom : op_promotion_ceq)   (sargs : list_sval)
-  | OKpromotableCond (cond : condition) (prom : cond_promotion_ceq) (sargs : list_sval).
+(* An [OKset.t] represents a predicate [okpred] on the context.
+   It is implemented as the conjunction of a list of [okclause]. *)
 
-Program Definition okclause_pred (c : okclause) : okpred :=
-  match c with
-  | OKeval sv =>
-      fun ctx => alive (eval_sval ctx sv)
-  | OKpromotableOp op prom sargs =>
-      fun ctx => exists args : list val,
-        eval_list_sval ctx sargs = Some args /\
-        adp_op_promotable (cge ctx) (csp ctx) (cm0 ctx) op prom args
-  | OKpromotableCond cond prom sargs =>
-      fun ctx => exists args : list val,
-        eval_list_sval ctx sargs = Some args /\
-        adp_cond_promotable (cm0 ctx) cond prom args
-  end.
-Next Obligation.
-  rewrite eval_sval_preserved. reflexivity.
-Qed.
-Next Obligation.
-  rewrite list_sval_eval_preserved.
-  setoid_rewrite adp_op_promotable_preserved at 1. 2:apply (sge_match pctx).
-  reflexivity.
-Qed.
-Next Obligation.
-  rewrite list_sval_eval_preserved. reflexivity.
-Qed.
+Module OKset.
 
-Definition eval_okclause (ctx : iblock_common_context) (c : okclause): Prop :=
-  proj1_sig (okclause_pred c) ctx.
+  Definition t : Type := list okclause.
 
-Lemma eval_ok_clause_dec ctx c:
-  {eval_okclause ctx c}+{~eval_okclause ctx c}.
-Proof.
-  unfold eval_okclause; destruct c; simpl.
-  - destruct eval_sval; [left|right]; congruence.
-  - destruct eval_list_sval as [args|]; [|right; intros (? & ? & _); discriminate].
-    case (adp_op_promotable_dec (cge ctx) (csp ctx) (cm0 ctx) op prom args) as [E|NE].
-    + left; eauto.
-    + right; intros (? & ? & ?); congruence.
-  - destruct eval_list_sval as [args|]; [|right; intros (? & ? & _); discriminate].
-    case (adp_cond_promotable_dec (cm0 ctx) cond prom args) as [E|NE].
-    + left; eauto.
-    + right; intros (? & ? & ?); congruence.
-Defined.
+  Program Definition pred (s : t) : okpred :=
+    fun ctx => Forall (eval_okclause ctx) s.
+  Next Obligation.
+    split; intro H; (eapply Forall_impl; [|exact H]);
+    intro; apply eval_okclause_preserved.
+  Qed.
+
+  Definition eval (ctx : iblock_common_context) (s : t) : Prop :=
+    proj1_sig (pred s) ctx.
+
+  Lemma fold_eval s ctx:
+    proj1_sig (pred s) ctx <-> eval ctx s.
+  Proof.
+    reflexivity.
+  Qed.
+
+
+  Definition empty : t := nil.
+
+  Lemma eval_empty ctx:
+    eval ctx empty.
+  Proof.
+    constructor.
+  Qed.
+
+  Definition singleton (c : okclause) : t := c :: nil.
+
+  Lemma eval_singleton ctx c:
+    eval ctx (singleton c) <-> eval_okclause ctx c.
+  Proof.
+    unfold eval, singleton; simpl.
+    rewrite Forall_cons_iff, Forall_nil_iff; tauto.
+  Qed.
+
+  Definition of_list (cs : list okclause) : t := cs.
+
+  Lemma eval_of_list ctx cs:
+    eval ctx (of_list cs) <-> Forall (eval_okclause ctx) cs.
+  Proof.
+    reflexivity.
+  Qed.
+
+  Definition union (s0 s1 : t) : t := s0 ++ s1.
+
+  Lemma eval_union ctx s0 s1:
+    eval ctx (union s0 s1) <-> eval ctx s0 /\ eval ctx s1.
+  Proof.
+    unfold eval, union; simpl.
+    rewrite Forall_app; reflexivity.
+  Qed.
+
+  Global Opaque t pred.
+End OKset.
 
 (** Getters and setters for hid *)
 
 Definition sval_get_hid (sv: sval): hashcode :=
   match sv with
-  | Sinput _ hid => hid
-  | Sop _ _ hid => hid
-  | Sfoldr _ _ _ hid => hid
-  | Sload _ _ _ _ _ _ hid => hid
+  | Sinput _ hid | Sop _ _ hid | Sfoldr _ _ _ hid
+  | Sload _ _ _ _ _ _ hid | SmayUndef _ _ hid
+      => hid
   end.
 
 Definition list_sval_get_hid (lsv: list_sval): hashcode :=
   match lsv with
-  | Snil hid => hid
-  | Scons _ _ hid => hid
+  | Snil hid | Scons _ _ hid => hid
   end.
 
 Definition smem_get_hid (sm: smem): hashcode :=
   match sm with
-  | Sinit hid => hid
-  | Sstore _ _ _ _ _ _ hid => hid
+  | Sinit hid | Sstore _ _ _ _ _ _ hid => hid
   end.
 
 Definition sval_set_hid (sv: sval) (hid: hashcode): sval :=
@@ -130,6 +140,7 @@ Definition sval_set_hid (sv: sval) (hid: hashcode): sval :=
   | Sop o lsv _ => Sop o lsv hid
   | Sfoldr op lsv sv0 _ => Sfoldr op lsv sv0 hid
   | Sload sm trap chunk addr lsv aaddr _ => Sload sm trap chunk addr lsv aaddr hid
+  | SmayUndef cond sv _ => SmayUndef cond sv hid
   end.
 
 Definition list_sval_set_hid (lsv: list_sval) (hid: hashcode): list_sval :=
@@ -183,7 +194,7 @@ Record ristate :=
      *)
     ris_input_init: bool;
     (** [ris_pre] is a list of clauses whose conjunction is used to define [ris_ok]. *)
-    ris_pre: list okclause;
+    ris_pre: OKset.t;
     ris_sreg: PTree.t sval
   }.
 
@@ -227,27 +238,17 @@ Definition rset_smem rm (ris:ristate): ristate :=
 
 Record ris_ok ctx (ris: ristate) : Prop := {
   OK_RMEM: alive (eval_smem ctx (ris_smem ris));
-  OK_RPRE: Forall (eval_okclause ctx) (ris_pre ris)
+  OK_RPRE: OKset.eval ctx (ris_pre ris)
 }.
 Local Hint Resolve OK_RMEM OK_RPRE: core.
 Local Hint Constructors ris_ok: core.
-
-Lemma ris_ok_dec ctx ris:
-  {ris_ok ctx ris}+{~ris_ok ctx ris}.
-Proof.
-  case (eval_smem ctx ris.(ris_smem)) eqn:MEM.
-    2:right; intros []; congruence.
-  case (Forall_dec _ (eval_ok_clause_dec ctx) ris.(ris_pre)) as [OK|KO].
-  - left; constructor; congruence.
-  - right; auto.
-Qed.
 
 Lemma ris_ok_preserved ctx ris:
   ris_ok (bcctx1 ctx) ris <-> ris_ok (bcctx2 ctx) ris.
 Proof.
   split; intros H; inv H; econstructor; eauto;
-  solve [rewrite smem_eval_preserved in *; auto
-        |eapply Forall_impl; try eassumption; intro; apply okpred_preserved].
+  solve [ rewrite smem_eval_preserved in *; auto
+        | unfold OKset.eval in *; rewrite okpred_preserved in *; auto ].
 Qed.
 
 Lemma ris_ok_set_sreg ctx ris sreg:
@@ -450,7 +451,7 @@ Lemma ris_refines_case [m ctx ris sis]:
   ris_refines m ctx ris sis ->
   ris_refines_ok ctx ris sis \/ (~ris_ok ctx ris /\ (m.(se_ok_equiv) = true -> ~sis_ok ctx sis)).
 Proof.
-  intros [?]. case (ris_ok_dec ctx ris); [|inversion OK_EQUIV0]; intuition.
+  intros [?]. case (Classical_Prop.classic (ris_ok ctx ris)); [|inversion OK_EQUIV0]; intuition.
 Qed.
 
 Lemma ris_refines_step [m ctx hrs0 hrs1 sis0 sis1]
@@ -460,8 +461,14 @@ Lemma ris_refines_step [m ctx hrs0 hrs1 sis0 sis1]
   (P : forall (RR : ris_refines_ok ctx hrs0 sis0), ris_refines m ctx hrs1 sis1):
   ris_refines m ctx hrs1 sis1.
 Proof.
-  apply ris_refines_case in H as [RR | (RKO & SRCM)]; auto.
-  apply ris_refines_intro_not_ok; tauto.
+  destruct H as [EQ0 RR0].
+  constructor.
+  - destruct se_ok_equiv eqn:OKEQ; inversion EQ0; constructor; [split|];
+    intro H; apply (conj R S) in H as H0.
+    1,3:apply ok_ref in P; eauto using SOK.
+    + apply ok_ref_si in P; eauto using ROK.
+      apply RR0; apply EQV; auto.
+  - intros; apply ok_ref in P; eauto.
 Qed.
 
 Global Hint Resolve wref: core.
@@ -805,6 +812,22 @@ Proof.
   apply ROUT_KO_intro; discriminate.
 Qed.
 
+Lemma ris_refines_step_rst [m ctx hrs0 hf1 sis0 sf1]
+  (H : ris_refines m ctx hrs0 sis0)
+  (R : forall hrs1 sfv, get_soutcome ctx hf1 = Some (sout hrs1 sfv) ->
+       ris_ok ctx hrs1 -> ris_ok ctx hrs0)
+  (S : forall sis1 sfv, get_soutcome ctx sf1 = Some (sout sis1 sfv) ->
+       sis_ok ctx sis1 -> sis_ok ctx sis0)
+  (P : forall (RR : ris_refines_ok ctx hrs0 sis0), rst_refines m ctx hf1 sf1):
+  rst_refines m ctx hf1 sf1.
+Proof.
+  apply ris_refines_case in H as [RR | (RKO & SKO)].
+  - apply (P RR).
+  - apply ROUT_KO_intro.
+    + intros [ ] ? ROK; eauto.
+    + intros ? [ ] ? SOK. eapply S in SOK; eauto. tauto.
+Qed.
+
 (** * Simulation between refined (internal) states *)
 
 (** * Simulation properties on internal states *)
@@ -1043,7 +1066,7 @@ Lemma sis_ok_op_okpreserv ctx op args dest iinfo sis sis':
 Proof.
   unfold sexec_op. autodestruct.
   intros H1 H2; inv H2.
-  rewrite ok_add_okpred, ok_set_sreg. tauto.
+  rewrite ok_add_pre, ok_set_sreg. tauto.
 Qed.
 
 Lemma sis_ok_load_okpreserv ctx chunk addr args aaddr dest sis sis' trap:
@@ -1088,9 +1111,9 @@ Proof.
     eapply IHib2; eauto.
   - intros k CONT sis lsis sfv.
     autodestruct. 2:simpl; congruence.
-    set (sis' := add_okpred _ sis).
+    set (sis' := add_pre _ sis).
     intros; cut (sis_ok ctx sis').
-      { unfold sis'; rewrite ok_add_okpred; tauto. }
+      { unfold sis'; rewrite ok_add_pre; tauto. }
     repeat (intros; try_simplify_someHyps; autodestruct).
 Qed.
 

@@ -95,7 +95,7 @@ Definition hrs_simu_check (light_check: bool) (hrs1 hrs2: ristate) : ?? unit :=
       "hrs_simu_check (hard): ris_input_init bools aren't equiv";;
     phys_check (ris_input_init hrs2) false
       "hrs_simu_check (hard): ris_input_init bools aren't false";;
-    DO b <~ okclauses_incl (ris_pre hrs2) (ris_pre hrs1);;
+    DO b <~ okset_incl (ris_pre hrs2) (ris_pre hrs1);;
     if b then RET () else FAILWITH "hrs_simu_check (hard): ris_pre is not included"
     (*TODO? more efficient:
        Sets.assert_list_incl mk_hash_params (ok_rsval hrs2) (ok_rsval hrs1) *)
@@ -139,7 +139,7 @@ Lemma hrs_simu_check_hard_correct hrs1 hrs2:
   ris_simu ctx hrs1 hrs2.
 Proof.
   wlp_simplify; constructor; auto.
-  - intros [?]; constructor; eauto. congruence. eapply incl_Forall; eauto.
+  - intros [?]; constructor; eauto. congruence.
   - intros r ALIVE; unfold ris_sreg_get in *.
     repeat autodestruct;
     specialize H3 with r; destruct H3;

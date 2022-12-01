@@ -348,6 +348,21 @@ Proof.
   apply adp_op_promotable_dec.
 Defined.
 
+Lemma adp_op_promotable_valid_pointer_eq sp op prom args m1 m2
+  (VPE : forall b z, Mem.valid_pointer m1 b z = Mem.valid_pointer m2 b z):
+  adp_op_promotable sp m1 op prom args <-> adp_op_promotable sp m2 op prom args.
+Proof.
+  unfold adp_op_promotable.
+  repeat apply Morphisms_Prop.and_iff_morphism; try reflexivity.
+  - unfold sound_op_promotion, promotable_op_strong.
+    setoid_rewrite if_Some_iff.
+    setoid_rewrite op_valid_pointer_eq with (m1:=m1). 2,3:eassumption.
+    reflexivity.
+  - case op_prom_res_eq; try reflexivity.
+    erewrite op_valid_pointer_eq by eassumption.
+    reflexivity.
+Qed.
+
 Definition adp_cond_promotable (m : mem) (cond : condition) (prom : cond_promotion_ceq) (args : list val) : Prop :=
   sound_cond_promotion (promotable_cond_strong m) cond prom args /\
   list_val_promotes_eq prom.(cond_prom_args_eq) args.
@@ -393,6 +408,18 @@ Proof.
   destruct is_promotable_cond; simpl; try solve [left; trivial].
   apply adp_cond_promotable_dec.
 Defined.
+
+Lemma adp_cond_promotable_valid_pointer_eq cond prom args m1 m2
+  (VPE : forall b z, Mem.valid_pointer m1 b z = Mem.valid_pointer m2 b z):
+  adp_cond_promotable m1 cond prom args <-> adp_cond_promotable m2 cond prom args.
+Proof.
+  unfold adp_cond_promotable.
+  repeat apply Morphisms_Prop.and_iff_morphism; try reflexivity.
+  unfold sound_cond_promotion, promotable_cond_strong.
+  setoid_rewrite if_Some_iff.
+  setoid_rewrite cond_valid_pointer_eq with (m1:=m1). 2,3:eassumption.
+  reflexivity.
+Qed.
 
 Definition vmatch_opt (bc : option block_classification) (v : val) (a : option aval) : Prop :=
   match bc, a with

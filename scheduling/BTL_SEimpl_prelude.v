@@ -30,6 +30,36 @@ Definition DEBUG (s: pstring): ?? unit := XDEBUG tt (fun _ => RET s).
     (hash_eq (hdata x) (hdata y) ~> true) <-> (hcodes x)=(hcodes y)
 *)
 
+(* TODO? hash-cons okclauses *)
+Definition okclause_hash_eq (c0 c1 : okclause): ??bool :=
+  match c0, c1 with
+  | OKalive sv0, OKalive sv1 =>
+      phys_eq sv0 sv1
+  | OKpromotableOp op0 prom0 args0, OKpromotableOp op1 prom1 args1 =>
+      DO b0 <~ struct_eq op0   op1;;
+      DO b1 <~ struct_eq prom0 prom1;;
+      if b0 && b1
+      then phys_eq args0 args1
+      else RET false
+  | OKpromotableCond cond0 prom0 args0, OKpromotableCond cond1 prom1 args1 =>
+      DO b0 <~ struct_eq cond0 cond1;;
+      DO b1 <~ struct_eq prom0 prom1;;
+      if b0 && b1
+      then phys_eq args0 args1
+      else RET false
+  | _, _ => RET false
+  end.
+
+Lemma okclause_hash_eq_correct c0 c1:
+  WHEN okclause_hash_eq c0 c1 ~> b THEN b = true ->
+  c0 = c1.
+Proof.
+  case c0, c1; wlp_simplify; rewrite ?andb_true_iff in *; intuition; subst; congruence.
+Qed.
+
+Global Opaque okclause_hash_eq.
+Global Hint Resolve okclause_hash_eq_correct: wlp.
+
 Definition sval_hash_eq (sv1 sv2: sval): ?? bool :=
   match sv1, sv2 with
   | Sinput r1 _, Sinput r2 _ => struct_eq r1 r2 (* NB: really need a struct_eq here ? *)
@@ -55,19 +85,20 @@ Definition sval_hash_eq (sv1 sv2: sval): ?? bool :=
           struct_eq op1 op2
         else RET false
       else RET false
-  | _,_ => RET false
+  | SmayUndef c0 sv0 _, SmayUndef c1 sv1 _ =>
+      DO b1 <~ okclause_hash_eq c0 c1;;
+      if b1
+      then phys_eq sv0 sv1
+      else RET false
+  | Sinput _ _,_ | Sop _ _ _,_ | Sload _ _ _ _ _ _ _,_
+  | Sfoldr _ _ _ _,_ | SmayUndef _ _ _, _ => RET false
   end.
-
-Lemma and_true_split a b: a && b = true <-> a = true /\ b = true.
-Proof.
-  destruct a; simpl; intuition.
-Qed.
 
 Lemma sval_hash_eq_correct x y:
   WHEN sval_hash_eq x y ~> b THEN 
   b = true -> sval_set_hid x unknown_hid = sval_set_hid y unknown_hid.
 Proof.
-  destruct x, y; wlp_simplify; try ( rewrite !and_true_split in * ); intuition; subst; try congruence.
+  destruct x, y; wlp_simplify; rewrite ?andb_true_iff in *; intuition; subst; try congruence.
 Qed.
 Global Opaque sval_hash_eq.
 Global Hint Resolve sval_hash_eq_correct: wlp.
@@ -80,14 +111,14 @@ Definition list_sval_hash_eq (lsv1 lsv2: list_sval): ?? bool :=
      if b 
      then phys_eq sv1 sv2
      else RET false
-  | _,_ => RET false
+  | Snil _,_ | Scons _ _ _, _=> RET false
   end.
 
 Lemma list_sval_hash_eq_correct x y:
   WHEN list_sval_hash_eq x y ~> b THEN 
   b = true -> list_sval_set_hid x unknown_hid = list_sval_set_hid y unknown_hid.
 Proof.
-  destruct x, y; wlp_simplify; try ( rewrite !and_true_split in * ); intuition; subst; try congruence.
+  destruct x, y; wlp_simplify; rewrite ?andb_true_iff in *; intuition; subst; try congruence.
 Qed.
 Global Opaque list_sval_hash_eq.
 Global Hint Resolve list_sval_hash_eq_correct: wlp.
@@ -95,23 +126,23 @@ Global Hint Resolve list_sval_hash_eq_correct: wlp.
 Definition smem_hash_eq (sm1 sm2: smem): ?? bool :=
   match sm1, sm2 with
   | Sinit _, Sinit _ => RET true
-  | Sstore sm1 chk1 addr1 lsv1 aaddr1 sv1 _, Sstore sm2 chk2 addr2 lsv2 aaddr2 sv2 _ =>
+  | Sstore sm1 chk1 addr1 lsv1 sinfo1 sv1 _, Sstore sm2 chk2 addr2 lsv2 sinfo2 sv2 _ =>
      DO b1 <~ phys_eq lsv1 lsv2;;
      DO b2 <~ phys_eq sm1 sm2;;
      DO b3 <~ phys_eq sv1 sv2;;
      DO b4 <~ struct_eq chk1 chk2;;
-     if b1 && b2 && b3 && b4
-     then if store_info_eq_dec aaddr1 aaddr2
+     DO b5 <~ struct_eq sinfo1 sinfo2;;
+     if b1 && b2 && b3 && b4 && b5
      then struct_eq addr1 addr2
-     else RET false else RET false
-  | _,_ => RET false
+     else RET false
+  | Sinit _,_ | Sstore _ _ _ _ _ _ _, _ => RET false
   end.
 
 Lemma smem_hash_eq_correct x y:
   WHEN smem_hash_eq x y ~> b THEN 
   b = true -> smem_set_hid x unknown_hid = smem_set_hid y unknown_hid.
 Proof.
-  destruct x, y; wlp_simplify; try ( rewrite !and_true_split in * ); intuition; subst; try congruence.
+  destruct x, y; wlp_simplify; rewrite ?andb_true_iff in *; intuition; subst; try congruence.
 Qed.
 Global Opaque smem_hash_eq.
 Global Hint Resolve smem_hash_eq_correct: wlp.
@@ -171,7 +202,8 @@ Definition reg_hcode := 1.
 Definition op_hcode := 2.
 Definition foldr_hcode := 3.
 Definition load_hcode := 4.
-Definition undef_code := 5.
+Definition mayundef_hcode := 5.
+Definition undef_code := 6.
 
 Definition hSinput_hcodes (r: reg) :=
   DO hc <~ hash reg_hcode;;
@@ -200,12 +232,18 @@ Definition hSload_hcodes (sm: smem) (trap: trapping_mode) (chunk: memory_chunk)
   RET [hc; smem_get_hid sm; sv1; sv2; sv3; list_sval_get_hid lsv].
 Extraction Inline hSload_hcodes.
 
+(* TODO: hash store_info *)
 Definition hSstore_hcodes (sm: smem) (chunk: memory_chunk)
   (addr: addressing) (lsv: list_sval) (srce: sval) :=
   DO sv1 <~ hash chunk;;
   DO sv2 <~ hash addr;;
   RET [smem_get_hid sm; sv1; sv2; list_sval_get_hid lsv; sval_get_hid srce].
 Extraction Inline hSstore_hcodes.
+
+(* TODO: hash condition *)
+Definition hSmayUndef_hcodes (okc : okclause) (sv : sval) :=
+  DO hc <~ hash mayundef_hcode;;
+  RET [hc; sval_get_hid sv].
 
 Definition hSnil (_: unit): ?? list_sval :=
   hC_list_sval HCF {| hdata := Snil unknown_hid; hcodes := nil |}.
@@ -307,6 +345,23 @@ Qed.
 Global Opaque hSload.
 Hint Resolve hSload_correct: wlp.
 
+Definition hSmayUndef (okc: okclause) (sv : sval): ??sval :=
+  DO hc <~ hSmayUndef_hcodes okc sv;;
+  hC_sval HCF {| hdata := SmayUndef okc sv unknown_hid; hcodes := hc |}.
+
+Lemma hSmayUndef_correct okc1 sv1:
+  WHEN hSmayUndef okc1 sv1 ~> sv' THEN forall ctx okc2 sv2
+  (OKEQ: eval_okclauseb ctx okc1 = eval_okclauseb ctx okc2)
+  (SVEQ: sval_equiv ctx sv1 sv2),
+  sval_equiv ctx sv' (SmayUndef okc2 sv2 unknown_hid).
+Proof.
+  wlp_simplify.
+  rewrite <- OKEQ, <- SVEQ.
+  auto.
+Qed.
+Global Opaque hSmayUndef.
+Hint Resolve hSmayUndef_correct: wlp.
+
 Definition hSstore (sm: smem) (chunk: memory_chunk)
   (addr: addressing) (lsv: list_sval) aaddr (srce: sval): ?? smem :=
   DO sv <~ hSstore_hcodes sm chunk addr lsv srce;;
@@ -329,32 +384,28 @@ Hint Resolve hSstore_correct: wlp.
 (* Convert a "fake" hash-consed term into a "real" hash-consed term *)
 
 Fixpoint fsval_proj sv: ?? sval :=
-  match sv with
-  | Sinput r hc => 
-      DO b <~ phys_eq hc unknown_hid;;
-      if b then hSinput r (* was not yet really hash-consed *)
-      else RET sv (* already hash-consed *)
-  | Sop op hl hc => 
-      DO b <~ phys_eq hc unknown_hid;;
-      if b then (* was not yet really hash-consed *)
+  DO b <~ phys_eq (sval_get_hid sv) unknown_hid;;
+  if b then (* was not yet really hash-consed *)
+    match sv with
+    | Sinput r _ => 
+        hSinput r
+    | Sop op hl _ => 
         DO hl' <~ fsval_list_proj hl;;
         hSop op hl'
-      else RET sv (* already hash-consed *)
-  | Sfoldr op hl hv hc =>
-      DO b <~ phys_eq hc unknown_hid;;
-      if b then (* was not yet really hash-consed *)
+    | Sfoldr op hl hv _ =>
         DO hl' <~ fsval_list_proj hl;;
         DO hv' <~ fsval_proj hv;;
         hSfoldr op hl' hv'
-      else RET sv (* already hash-consed *)
-  | Sload hm t chk addr hl aaddr hc =>
-      DO b <~ phys_eq hc unknown_hid;;
-      if b then (* was not yet really hash-consed *)
+    | Sload hm t chk addr hl aaddr _ =>
         DO hm' <~ fsmem_proj hm;;
         DO hl' <~ fsval_list_proj hl;;
         hSload hm' t chk addr hl' aaddr
-      else RET sv (* already hash-consed *)
-  end
+    | SmayUndef okc sv hc =>
+        DO okc' <~ fokclause_proj okc;;
+        DO sv'  <~ fsval_proj sv;;
+        hSmayUndef okc' sv'
+    end
+  else RET sv
 with fsval_list_proj sl: ?? list_sval :=
   match sl with
   | Snil hc => 
@@ -382,66 +433,12 @@ with fsmem_proj sm: ??smem :=
         DO hv'  <~ fsval_proj hv;;
         hSstore sm1' chk addr hl' aaddr hv'
       else RET sm (* already hash-consed *)
-  end.
-
-Lemma fsval_proj_correct sv:
-  WHEN fsval_proj sv ~> sv' THEN forall ctx,
-  sval_equiv ctx sv sv'.
-Proof.
-  induction sv using sval_mut
-  with (P0 := fun lsv =>
-        WHEN fsval_list_proj lsv ~> lsv' THEN forall ctx,
-          eval_list_sval ctx lsv = eval_list_sval ctx lsv')
-        (P1 := fun sm =>
-        WHEN fsmem_proj sm ~> sm' THEN forall ctx,
-           smem_equiv ctx sm sm');
-     try (wlp_simplify; tauto).
-  - (* Sop *)
-    wlp_xsimplify ltac:(intuition eauto with wlp_raw wlp).
-    rewrite H, H0; auto.
-  - (* Sfoldr *)
-    wlp_xsimplify ltac:(intuition eauto with wlp_raw wlp).
-    rewrite H, H0; auto.
-    erewrite H1; eauto.
-  - (* Sload *)
-    wlp_xsimplify ltac:(intuition eauto).
-    rewrite H, H0.
-    exploit hSload_correct; eauto.
-  - (* Scons *)
-    wlp_simplify; erewrite H0, H1; eauto.
-  - (* Sstore *)
-    wlp_xsimplify ltac:(intuition eauto).
-    rewrite H, H0, H1.
-    exploit hSstore_correct; eauto.
-Qed.
-Global Opaque fsval_proj.
-Hint Resolve fsval_proj_correct: wlp.
-
-Lemma fsval_list_proj_correct lsv:
-  WHEN fsval_list_proj lsv ~> lsv' THEN forall ctx,
-  list_sval_equiv ctx lsv lsv'.
-Proof.
-  induction lsv; wlp_simplify.
-  erewrite H0, H1; eauto.
-Qed.
-Global Opaque fsval_list_proj.
-Hint Resolve fsval_list_proj_correct: wlp.
-
-Lemma fsmem_proj_correct sm:
-  WHEN fsmem_proj sm ~> sm' THEN forall ctx,
-  smem_equiv ctx sm sm'.
-Proof.
-  induction sm; wlp_simplify.
-  erewrite H0, H1, H2; eauto.
-Qed.
-Global Opaque fsmem_proj.
-Hint Resolve fsmem_proj_correct: wlp.
-
-Definition okclause_proj (c : okclause): ??okclause :=
+  end
+with fokclause_proj (c : okclause): ??okclause :=
   match c with
-  | OKeval sv =>
+  | OKalive sv =>
       DO sv' <~ fsval_proj sv;;
-      RET (OKeval sv')
+      RET (OKalive sv')
   | OKpromotableOp op prom lsv =>
       DO lsv' <~ fsval_list_proj lsv;;
       RET (OKpromotableOp op prom lsv')
@@ -450,14 +447,61 @@ Definition okclause_proj (c : okclause): ??okclause :=
       RET (OKpromotableCond cond prom lsv')
   end.
 
+Lemma fsval_proj_correct_comb ctx:
+  (forall sv,  WHEN fsval_proj sv       ~> sv'  THEN sval_equiv ctx sv sv') /\
+  (forall lsv, WHEN fsval_list_proj lsv ~> lsv' THEN list_sval_equiv ctx lsv lsv') /\
+  (forall sm,  WHEN fsmem_proj sm       ~> sm'  THEN smem_equiv ctx sm sm') /\
+  (forall okc, WHEN fokclause_proj okc  ~> okc' THEN eval_okclauseb ctx okc = eval_okclauseb ctx okc').
+Proof.
+  apply sval_mut_comb;
+  intros; wlp_simplify; try tauto.
+  - (* Sop *)
+    erewrite H0, H1; reflexivity.
+  - (* Sfoldr *)
+    erewrite H1, H2, H3; reflexivity.
+  - (* Sload *)
+    erewrite H1, H2, H3; reflexivity.
+  - (* SmayUndef *)
+    erewrite H1, H2, H3; reflexivity.
+  - (* Scons *)
+    erewrite H1, H2, H3; reflexivity.
+  - (* Sstore *)
+    erewrite H2, H3, H4, H5; reflexivity.
+  - (* OKalive *)
+    rewrite H0; reflexivity.
+  - (* OKpromotableOp *)
+    rewrite H0; reflexivity.
+  - (* OKpromotableCond *)
+    rewrite H0; reflexivity.
+Qed.
+
+Global Opaque fsval_proj fsval_list_proj fsmem_proj fokclause_proj.
+
+Lemma fsval_proj_correct sv:
+  WHEN fsval_proj sv ~> sv' THEN forall ctx,
+  sval_equiv ctx sv sv'.
+Proof. do 3 intro; apply fsval_proj_correct_comb; auto. Qed.
+
+Lemma fsval_list_proj_correct lsv:
+  WHEN fsval_list_proj lsv ~> lsv' THEN forall ctx,
+  list_sval_equiv ctx lsv lsv'.
+Proof. do 3 intro; apply fsval_proj_correct_comb; auto. Qed.
+
+Lemma fsmem_proj_correct sm:
+  WHEN fsmem_proj sm ~> sm' THEN forall ctx,
+  smem_equiv ctx sm sm'.
+Proof. do 3 intro; apply fsval_proj_correct_comb; auto. Qed.
+
+Hint Resolve fsval_proj_correct fsval_list_proj_correct fsmem_proj_correct: wlp.
+
 Lemma okclause_proj_correct ctx c:
-  WHEN okclause_proj c ~> c' THEN
+  WHEN fokclause_proj c ~> c' THEN
   eval_okclause ctx c <-> eval_okclause ctx c'.
 Proof.
-  destruct c; simpl; wlp_seq; unfold eval_okclause; simpl.
-  - intros sv'  P. apply fsval_proj_correct      in P as ->. reflexivity.
-  - intros lsv' P. apply fsval_list_proj_correct in P as ->. reflexivity.
-  - intros lsv' P. apply fsval_list_proj_correct in P as ->. reflexivity.
+  do 2 intro.
+  rewrite <-!eval_okclauseb_iff.
+  ecase fsval_proj_correct_comb as (_ & _ & _ & ->); eauto.
+  reflexivity.
 Qed.
 
 Fixpoint imp_map [A B] (f : A -> ??B) (l : list A) : ?? list B :=
@@ -469,7 +513,7 @@ Fixpoint imp_map [A B] (f : A -> ??B) (l : list A) : ?? list B :=
   end.
 
 Lemma okclause_proj_list_correct ctx cs:
-  WHEN imp_map okclause_proj cs ~> cs' THEN
+  WHEN imp_map fokclause_proj cs ~> cs' THEN
   Forall (eval_okclause ctx) cs <-> Forall (eval_okclause ctx) cs'.
 Proof.
   induction cs as [|x xs IH]; simpl; wlp_seq.
@@ -655,28 +699,28 @@ Definition try_simplify_move (iinfo : option BTL.inst_info) : bool :=
   end.
 
 Definition simplify (rsv: root_op) (lhsv: list_sval) (iinfo : option BTL.inst_info) (sm: smem)
-  : ?? sval * list okclause :=
+  : ?? sval * OKset.t  :=
   match rsv with
   | Rop op =>
       let lsv := list_of_lsv lhsv in
       match (ASSERT (try_simplify_move iinfo) IN is_move_operation op lsv) with
       | Some arg =>
           DO sv <~ fst_lhsv_imp lhsv;;
-          RET (sv, nil)
+          RET (sv, OKset.empty)
       | None =>
         match rewrite_ops RRULES op lsv iinfo with
         | Some (fsv, pre) =>
             DO sv   <~ fsval_proj fsv;;
-            DO pre' <~ imp_map okclause_proj pre;;
-            RET (sv, pre')
+            DO pre' <~ imp_map fokclause_proj pre;;
+            RET (sv, OKset.of_list pre')
         | None =>
             DO sv <~ hSop op lhsv;;
-            RET (sv, nil)
+            RET (sv, OKset.empty)
         end
       end
   | Rload _ chunk addr aaddr =>
       DO sv <~ hrewrite_load sm NOTRAP chunk addr lhsv aaddr;;
-      RET (sv, nil)
+      RET (sv, OKset.empty)
   end.
 
 Lemma simplify_spec ctx rsv lhsv iinfo sm
@@ -688,7 +732,7 @@ Lemma simplify_spec ctx rsv lhsv iinfo sm
   (* The simplification only has to be correct if the original expression evaluates without error
      and if the precondition returned is satisfied. *)
   (SEVAL: eval_sval ctx sv0 <> None)
-  (PRE:   Forall (eval_okclause ctx) pre),
+  (PRE:   OKset.eval ctx pre),
   sval_equiv ctx sv0 sv1.
 Proof.
   intros sv0.
@@ -703,6 +747,7 @@ Proof.
     + case rewrite_ops as [(rew, pre)|] eqn:REW; wlp_seq.
       * intros sv1 PJ0 pre' PJ1.
         apply fsval_proj_correct in PJ0 as <-.
+        rewrite OKset.eval_of_list.
         eapply okclause_proj_list_correct in PJ1 as <-.
         simpl. autodestruct. intros.
         eapply rewrite_ops_correct in REW. rewrite <-REW. reflexivity.
@@ -721,37 +766,13 @@ End Rewriting.
 
 (* Auxiliary functions for testing the membership / inclusion of okclause *)
 
-Definition okclause_eq_test0 (c0 c1 : okclause): ??bool :=
-  match c0, c1 with
-  | OKeval sv0, OKeval sv1 =>
-      phys_eq sv0 sv1
-  | OKpromotableOp op0 prom0 args0, OKpromotableOp op1 prom1 args1 =>
-      DO b0 <~ struct_eq op0   op1;;
-      DO b1 <~ struct_eq prom0 prom1;;
-      if b0 && b1
-      then phys_eq args0 args1
-      else RET false
-  | OKpromotableCond cond0 prom0 args0, OKpromotableCond cond1 prom1 args1 =>
-      DO b0 <~ struct_eq cond0 cond1;;
-      DO b1 <~ struct_eq prom0 prom1;;
-      if b0 && b1
-      then phys_eq args0 args1
-      else RET false
-  | _, _ => RET false
-  end.
-
-Lemma okclause_eq_test0_correct c0 c1:
-  WHEN okclause_eq_test0 c0 c1 ~> b THEN b = true ->
-  c0 = c1.
-Proof.
-  case c0, c1; wlp_simplify; rewrite ?and_true_split in *; intuition; subst; congruence.
-Qed.
+Section OKset_IMP.
 
 Program Definition okclause_eq_test (c0 c1 : okclause): ??{c0=c1}+{True} :=
-  DO b <~ mk_annot (okclause_eq_test0 c0 c1);;
+  DO b <~ mk_annot (okclause_hash_eq c0 c1);;
   if dec b then RET (left _) else RET (right _).
 Next Obligation.
-  exploit okclause_eq_test0_correct; eauto.
+  exploit okclause_hash_eq_correct; eauto.
 Qed.
 
 Program Fixpoint exists_forall_imp [A : Type] [P Q : A -> Prop] (t : forall (x : A), ??{P x }+{Q x}) (l : list A)
@@ -766,114 +787,117 @@ Program Fixpoint exists_forall_imp [A : Type] [P Q : A -> Prop] (t : forall (x :
            
   end.
 
-Program Definition okclause_in (c : okclause) (cs : list okclause)
-  : ??{In c cs}+{True} :=
+Local Transparent OKset.pred.
+
+Program Definition okclause_in (c : okclause) (cs : OKset.t)
+  : ??{ forall ctx, OKset.eval ctx cs -> eval_okclause ctx c }+{True} :=
   DO b <~ exists_forall_imp (okclause_eq_test c) cs;;
   RET (if b then left _ else right _).
 Next Obligation.
-  apply Exists_exists in H as (? & ? & ?); congruence.
+  apply Exists_exists in H as (? & ? & ?); subst.
+  eapply Forall_forall in H0; eauto.
 Qed.
 
-Program Definition okclauses_incl (cs0 cs1 : list okclause)
-  : ??{incl cs0 cs1}+{True} :=
+Program Definition okset_incl (cs0 cs1 : OKset.t)
+  : ??{ forall ctx, OKset.eval ctx cs1 -> OKset.eval ctx cs0 }+{True} :=
   DO b <~ exists_forall_imp (fun c =>
     DO b <~ okclause_in c cs1;;
     RET (Sumbool.sumbool_not _ _ b)) cs0;;
   RET (if b then right _ else left _).
 Next Obligation.
-  unfold incl; apply Forall_forall. assumption.
+  eapply Forall_impl. 2:exact H.
+  intros ? H_IN. apply H_IN. auto.
 Qed.
 
+End OKset_IMP.
 
-Definition hrs_add_okclauses_l (m : se_mode) (rcl : bool) (pre cs : list okclause) : ?? list okclause :=
-  if se_ok_check m || (rcl && se_ok_equiv m) then (
-    DO bin <~ okclauses_incl cs pre;;
+
+Definition hrs_okset_union (m : se_mode) (hy : bool) (pre cs : OKset.t) : ?? OKset.t :=
+  if se_ok_check m || (hy && se_ok_equiv m) then (
+    DO bin <~ okset_incl cs pre;;
     if bin then RET pre
     else FAILWITH "hrs_rsv_set: adding potential failure"
   ) else
-    RET (cs ++ pre).
+    RET (OKset.union cs pre).
 
-Lemma hrs_add_okclauses_l_correct ctx m rcl pre cs:
-  WHEN hrs_add_okclauses_l m rcl pre cs ~> ok' THEN
-  let P := eval_okclause ctx in
-  Forall P ok' <-> Forall P pre /\ Forall P cs.
+Lemma hrs_okset_union_correct ctx m hy pre cs:
+  WHEN hrs_okset_union m hy pre cs ~> s THEN
+  OKset.eval ctx s <-> OKset.eval ctx pre /\ OKset.eval ctx cs.
 Proof.
-  unfold hrs_add_okclauses_l; autodestruct; intros _.
+  unfold hrs_okset_union; autodestruct; intros _.
   - wlp_seq; intros [INCL|_] _; wlp_simplify.
-    eapply incl_Forall; eauto.
-  - wlp_seq. rewrite Forall_app. tauto.
+  - wlp_seq. rewrite OKset.eval_union. tauto.
 Qed.
 
-Lemma hrs_add_okclauses_l_ok_check ctx m rcl pre cs
-  (SI: se_ok_check m = true):
-  WHEN hrs_add_okclauses_l m rcl pre cs ~> ok' THEN
-  let P := eval_okclause ctx in
-  Forall P pre -> Forall P ok'.
+Lemma hrs_okset_union_check ctx m hy pre cs
+  (CH: se_ok_check m || (hy && se_ok_equiv m) = true):
+  WHEN hrs_okset_union m hy pre cs ~> s THEN
+  OKset.eval ctx s <-> OKset.eval ctx pre.
 Proof.
-  unfold hrs_add_okclauses_l; rewrite SI; simpl; wlp_simplify.
+  unfold hrs_okset_union; rewrite CH; simpl; wlp_simplify.
 Qed.
 
-(* The [rcl] (refined clauses) flag is used to add additional preconditions used by the rewriting rules. *)
-Lemma hrs_add_okclauses_l_rcl ctx m pre cs
-  (EQV: se_ok_equiv m = true):
-  WHEN hrs_add_okclauses_l m true pre cs ~> ok' THEN
-  let P := eval_okclause ctx in
-  Forall P ok' <-> Forall P pre.
-Proof.
-  unfold hrs_add_okclauses_l; rewrite EQV; simpl; rewrite orb_true_r.
-  wlp_simplify.
-Qed.
+Global Opaque hrs_okset_union.
 
-Global Opaque hrs_add_okclauses_l.
-
-Definition hrs_add_okclauses (m : se_mode) (rcl : bool) (hrs : ristate) (cs : list okclause) : ?? ristate :=
-  DO cs' <~ hrs_add_okclauses_l m rcl (ris_pre hrs) cs;;
+Definition hrs_add_okset (m : se_mode) (hy : bool) (hrs : ristate) (cs : OKset.t) : ?? ristate :=
+  DO cs' <~ hrs_okset_union m hy (ris_pre hrs) cs;;
   RET (ris_pre_set hrs cs').
 
-Lemma hrs_add_okclauses_correct m ctx hrs sis cs okp
-  (RR:    ris_refines_ok ctx hrs sis)
-  (OK_EQ: Forall (eval_okclause ctx) cs <-> `okp ctx):
-  WHEN hrs_add_okclauses m false hrs cs ~> hrs1 THEN
-  ris_refines m ctx hrs1 (add_okpred okp sis).
+Lemma hrs_add_okset_impl ctx m hy hrs cs:
+  WHEN hrs_add_okset m hy hrs cs ~> hrs1 THEN
+  ris_ok ctx hrs1 -> OKset.eval ctx cs.
 Proof.
-  unfold hrs_add_okclauses; wlp_seq.
-  intros cs' CS; apply hrs_add_okclauses_l_correct with (ctx:=ctx) in CS; simpl in CS.
+  unfold hrs_add_okset; wlp_seq.
+  intros cs' CS; apply hrs_okset_union_correct with (ctx:=ctx) in CS.
+  intros [_ OK]; simpl in OK; tauto.
+Qed.
+
+Lemma hrs_add_okset_rhy_correct m ctx hrs sis cs
+  (RR : ris_refines_ok ctx hrs sis):
+  WHEN hrs_add_okset m true hrs cs ~> hrs1 THEN
+  ris_refines m ctx hrs1 sis.
+Proof.
+  unfold hrs_add_okset; wlp_seq.
+  intros cs' CS; apply hrs_okset_union_correct with (ctx:=ctx) in CS as U.
+  destruct RR, ROK.
+  apply ris_refines_intro.
+  - case se_ok_equiv eqn:SRC.
+    + constructor; auto.
+      split; intros _; auto.
+      constructor; auto.
+      eapply hrs_okset_union_check in CS as ->; auto.
+      rewrite SRC; apply orb_true_r.
+    + constructor; tauto.
+  - constructor; tauto.
+Qed.
+
+Lemma hrs_add_okset_pre_correct m ctx hrs sis cs (pre : okpred)
+  (RR  : ris_refines_ok ctx hrs sis)
+  (EQV : OKset.eval ctx cs <-> `pre ctx):
+  WHEN hrs_add_okset m false hrs cs ~> hrs1 THEN
+  ris_refines m ctx hrs1 (add_pre pre sis).
+Proof.
+  unfold hrs_add_okset; wlp_seq.
+  intros cs' CS; apply hrs_okset_union_correct with (ctx:=ctx) in CS.
   destruct RR, ROK. apply ris_refines_intro.
-  - eapply ok_equivp_intro_eqv; rewrite ?ok_add_okpred, ?OK_EQ.
-    split; [constructor|intros [?]]; simpl; tauto.
-  - constructor; simpl; assumption.
+    2:{ constructor; simpl; assumption. }
+  apply ok_equivp_intro_eqv.
+  rewrite ok_add_pre, <-EQV.
+  split; [constructor|intros [ ]]; tauto.
 Qed.
 
-Lemma hrs_add_okclauses_rcl_correct m ctx hrs sis cs
-  (RR:    ris_refines_ok ctx hrs sis):
-  WHEN hrs_add_okclauses m true hrs cs ~> hrs1 THEN
-  ris_refines m ctx hrs1 sis /\ (ris_ok ctx hrs1 -> Forall (eval_okclause ctx) cs).
-Proof.
-  unfold hrs_add_okclauses; wlp_seq.
-  intros cs' CS.
-  apply hrs_add_okclauses_l_correct with (ctx:=ctx) in CS as CS0; simpl in CS0.
-  split.
-  - destruct RR, ROK. apply ris_refines_intro.
-    + eapply ok_equivp_morph with (sok0:=True) (rok0:=Forall (eval_okclause ctx) cs); cycle 1.
-      * tauto.
-      * split; [constructor|intros [?]]; simpl; tauto.
-      * case se_ok_equiv eqn:SE_M; constructor; [split|]; trivial; intros _.
-        eapply hrs_add_okclauses_l_rcl with (ctx:=ctx) in CS; simpl in CS; tauto.
-    + constructor; simpl; assumption.
-  - intros [_ PRE]; simpl in PRE; tauto.
-Qed.
-
-Lemma hrs_add_okclauses_rel m rcs hrs cs:
-  WHEN hrs_add_okclauses m rcs hrs cs ~> hrs' THEN
+Lemma hrs_add_okset_rel m rcs hrs cs:
+  WHEN hrs_add_okset m rcs hrs cs ~> hrs' THEN
   ris_rel m hrs hrs'.
 Proof.
-  unfold hrs_add_okclauses; wlp_seq; intros ? H; constructor; simpl; auto.
-  - intros ? [?]; eapply hrs_add_okclauses_l_correct in H; apply H in OK_RPRE;
+  unfold hrs_add_okset; wlp_seq; intros ? H; constructor; simpl; auto.
+  - intros ? [?]; eapply hrs_okset_union_correct in H; apply H in OK_RPRE;
     constructor; tauto.
-  - intros ? ? [?]; eapply hrs_add_okclauses_l_ok_check in H; auto. apply H in OK_RPRE.
-    constructor; tauto.
+  - intros C ? [?]; eapply hrs_okset_union_check in H.
+    + apply H in OK_RPRE. constructor; tauto.
+    + rewrite C. reflexivity.
 Qed.
-Global Opaque hrs_add_okclauses.
+Global Opaque hrs_add_okset.
 
 (* NOTE: We use [root_happly] when we need a simplification that preserves errors and [simplify]
          when we are only interested in the case where the expression evaluates without errors.
@@ -881,24 +905,24 @@ Global Opaque hrs_add_okclauses.
 Definition hrs_rsv_eval_okclauses (m : se_mode) (rsv : root_op) (args : list_sval) (emem : smem): ?? list okclause :=
   if may_trap (se_strict m) rsv (lsv_length args)
   then DO sv <~ root_happly (se_strict m) rsv args emem;;
-       RET (OKeval sv :: nil)
-  else RET nil.
+       RET (OKset.singleton (OKalive sv))
+  else RET OKset.empty.
 
 Lemma hrs_rsv_eval_okclauses_correct ctx m rsv args emem
   (CTXM:  ctx_se_mode m ctx)
   (EMEM:  alive (eval_smem ctx emem))
   (EARGS: alive (eval_list_sval ctx args)):
   WHEN hrs_rsv_eval_okclauses m rsv args emem ~> cs THEN
-  alive (eval_sval ctx (root_apply rsv args emem)) <-> Forall (eval_okclause ctx) cs.
+  alive (eval_sval ctx (root_apply rsv args emem)) <-> OKset.eval ctx cs.
 Proof.
   unfold hrs_rsv_eval_okclauses.
   case may_trap eqn:MT; wlp_seq.
   - intros sv SV; simpl.
-    rewrite Forall_cons_iff, Forall_nil_iff.
+    rewrite OKset.eval_singleton.
     unfold eval_okclause; simpl.
     eapply root_happly_spec in SV as ->; auto.
     tauto.
-  - split; [simpl; trivial | intros _].
+  - split; intros _. 1:apply OKset.eval_empty.
     case eval_list_sval eqn:EARGS_eq in EARGS. 2:congruence.
     eapply may_trap_correct; eauto.
     apply eval_list_sval_length in EARGS_eq; congruence.
@@ -911,16 +935,16 @@ Definition hrs_rsv_set (m : se_mode) r (lir: list ireg) rsv (iinfo : option BTL.
   DO hlsv <~ hrs_lir_get hrs hrs_old lir;;
   let emem := ris_smem hrs_old in
   DO ecs  <~ hrs_rsv_eval_okclauses m rsv hlsv emem;;
-  DO ok1  <~ hrs_add_okclauses_l m false (ris_pre hrs) ecs;;
+  DO ok1  <~ hrs_okset_union m false (ris_pre hrs) ecs;;
   DO simp <~ simplify (se_strict m) rsv hlsv iinfo emem;;
-  let (simp_sv, rcs) := simp in
-  DO ok2  <~ hrs_add_okclauses_l m true ok1 rcs;;
+  let (simp_sv, simp_hy) := simp in
+  DO ok2  <~ hrs_okset_union m true ok1 simp_hy;;
   RET (ris_sreg_pre_set hrs (red_PTree_set r simp_sv hrs) ok2).
 
 Lemma ris_set_reg_refines m ctx hrs sis r sv0 sv1 rok
   (RR:    ris_refines_ok ctx hrs sis)
   (EQV:   alive (eval_sval ctx sv1) -> Forall (eval_okclause ctx) rok -> sval_equiv ctx sv1 sv0)
-  (OK_EQ: ok_equivp (alive (eval_sval ctx sv1)) (Forall (eval_okclause ctx) rok) m.(se_ok_equiv)):
+  (OK_EQ: ok_equivp (alive (eval_sval ctx sv1)) (OKset.eval ctx rok) m.(se_ok_equiv)):
   let hrs1 := ris_sreg_pre_set hrs (red_PTree_set r sv0 hrs) rok in
   let sis1 := set_sreg r sv1 sis in
   ris_refines m ctx hrs1 sis1.
@@ -952,7 +976,7 @@ Lemma hrs_rsv_set_spec m ctx sis0 sis1 r args rop iinfo hrs hrs_old
     ris_refines m ctx hrs' sis2.
 Proof.
   unfold hrs_rsv_set, sis_set_rop.
-  wlp_seq; intros hlsv GET ecs ECS ok1 AOK1 (simp_sv, rcs) SMP.
+  wlp_seq; intros hlsv GET ecs ECS ok1 AOK1 (simp_sv, simp_hy) SMP.
   wlp_seq; intros ok2 AOK2.
   apply hrs_lir_get_spec in GET as GET'. ecase GET' as (lsv' & GET_lmap & EQ_lsv);
     eauto; rewrite GET_lmap; simpl in EQ_lsv; clear GET'.
@@ -963,19 +987,19 @@ Proof.
   eapply hrs_rsv_eval_okclauses_correct in ECS; eauto; cycle 1.
     { apply RR0. }
     { rewrite EQ_lsv; eapply sis_get_ireg_lmap_nofail; eauto; eauto using SOK. }
-  eapply hrs_add_okclauses_l_correct in AOK1; simpl in AOK1; erewrite <- ECS in AOK1.
-  apply hrs_add_okclauses_l_correct with (ctx:=ctx) in AOK2 as AOK2_0; simpl in AOK2_0.
+  eapply hrs_okset_union_correct in AOK1; simpl in AOK1; erewrite <- ECS in AOK1.
+  apply hrs_okset_union_correct with (ctx:=ctx) in AOK2 as AOK2_0; simpl in AOK2_0.
   rewrite AOK1, REQ in AOK2_0.
   apply ris_set_reg_refines; auto.
   - rewrite <- REQ; intros.
     eapply simplify_spec in SMP as <-; eauto. tauto.
   - case se_ok_equiv eqn:SE_M; constructor.
-    + apply hrs_add_okclauses_l_rcl with (ctx:=ctx) in AOK2 as ->; auto.
+    + apply hrs_okset_union_check with (ctx:=ctx) in AOK2 as ->.
+        2:{ rewrite SE_M. apply orb_true_r. }
       rewrite AOK1, REQ.
-      apply ROK in RR1 as [?]; tauto.
+      apply ROK in RR1 as [ ]; tauto.
     + tauto.
 Qed.
-
 
 Lemma hrs_rsv_set_rel m dest args rop iinfo hrs hrs_old:
   WHEN hrs_rsv_set m dest args rop iinfo hrs hrs_old ~> rst THEN
@@ -983,8 +1007,9 @@ Lemma hrs_rsv_set_rel m dest args rop iinfo hrs hrs_old:
 Proof.
   wlp_simplify; constructor; simpl; try reflexivity; [|intro SI]; intro ctx;
   intros [?]; constructor; simpl in *; try assumption.
-  - eapply hrs_add_okclauses_l_correct  with (ctx:=ctx) in Hexta1, Hexta3. simpl in *; tauto.
-  - eapply hrs_add_okclauses_l_ok_check with (ctx:=ctx) in Hexta1, Hexta3; simpl in *; tauto.
+  - eapply hrs_okset_union_correct with (ctx:=ctx) in Hexta1, Hexta3. simpl in *; tauto.
+  - eapply hrs_okset_union_check with (ctx:=ctx) in Hexta1, Hexta3; simpl in *. tauto.
+    all:rewrite SI; reflexivity.
 Qed.
 
 Lemma hrs_rsv_set_okpreserv m dest args rop iinfo hrs hrs_old:

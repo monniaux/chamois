@@ -248,6 +248,11 @@ let rec print_sval pp = function
         (print_addressing reg) (addr, fake_args lsv)
         print_lsval lsv
         print_aaddr aaddr
+  | SmayUndef (okc, sv, hc) ->
+      fprintf pp "SmayUndef%a (%a, %a)"
+        print_sval_hc hc
+        print_okclause okc
+        print_sval sv
 
 and print_lsval pp = function
   | Snil hc -> fprintf pp "%a" print_sval_hc hc
@@ -262,13 +267,9 @@ and print_smem pp = function
         print_lsval lsv print_sval src
         print_store_info sinfo
 
-let rec print_list_sval pp = function
-  | [] -> ()
-  | sv :: l -> fprintf pp "%a, " print_sval sv; print_list_sval pp l
-
-let print_okclause pp = function
-  | OKeval sv ->
-      fprintf pp "OKeval (%a)" print_sval sv
+and print_okclause pp = function
+  | OKalive sv ->
+      fprintf pp "OKalive (%a)" print_sval sv
   | OKpromotableOp (op, prom, lsv) ->
       fprintf pp "OKpromotableOp (%a, %a, %a)"
         (print_operation reg) (op, fake_args lsv)
@@ -279,6 +280,11 @@ let print_okclause pp = function
         (print_condition reg) (cond, fake_args lsv)
         print_prom_sgns (prom.cond_prom0.cond_prom_usg, prom.cond_prom0.cond_prom_sgn)
         print_lsval lsv
+
+
+let rec print_list_sval pp = function
+  | [] -> ()
+  | sv :: l -> fprintf pp "%a, " print_sval sv; print_list_sval pp l
 
 let rec print_list ?(sep=fun pp -> fprintf pp ", ") f pp = function
   | []      -> ()

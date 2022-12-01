@@ -306,15 +306,13 @@ Proof.
   revert sis1 hrs RR1; induction l as [|(r, iv) l]; intros; simpl; wlp_seq.
   - left; eauto.
   - intros hrs2 SET hrs3 SEQ.
-    eapply hrs_ival_set_spec in SET as [sis2 [-> RR2]]; eauto.
-    case (ris_ok_dec ctx hrs2) as [OK|KO].
-    + apply (ok_ref OK) in RR2.
-      eapply IHl; eauto.
+    eapply hrs_ival_set_spec in SET as (sis2 & -> & RR2); eauto.
+    apply ris_refines_case in RR2 as [RR2|(RKO & SKO)].
+    + eapply IHl; eauto.
     + right; split.
       * intro; eapply exec_seq_imp_rel in SEQ; eapply RRL_OK in SEQ; eauto.
-      * intros ? sis3 EQ3 OK3; apply KO; apply RR2.
+      * intros ? sis3 EQ3 OK3. apply SKO; auto.
         eapply sis_set_seq_okpreserv in EQ3; eauto.
-        apply OK_EQUIV in RR2; apply (ok_equivp_elim_eqv RR2); auto.
 Qed.
 Global Opaque exec_seq_imp.
 
@@ -462,16 +460,14 @@ Lemma sis_target_refines csix hrsH
 Proof.
   intros hrsHG TR.
   split. 2:apply tr_hrs_single_rel in TR; split; apply TR.
-  case (ris_ok_dec ctx hrsH) as [ROK|RKO].
-  - apply (ok_ref ROK) in RR.
-    eapply tr_hrs_single_spec in TR; eauto using tr_sis_total.
+  apply ris_refines_case in RR as [RR|(RKO & SKO)].
+  - eapply tr_hrs_single_spec in TR; eauto using tr_sis_total.
   - apply ris_refines_intro_not_ok.
     + intros ROK1; apply RKO.
       apply tr_hrs_single_rel in TR; apply TR.
       apply ris_input_false_ok; exact ROK1.
-    + intros ? SOK1; apply RKO.
-      apply sis_target_ok_sis_history in SOK1.
-      apply OK_EQUIV in RR. apply (ok_equivp_elim_eqv RR); auto.
+    + intros ? SOK1; apply SKO; auto.
+      eapply sis_target_ok_sis_history; eauto.
 Qed.
 
 Lemma sis_source_refines csix hrsH hrsHG

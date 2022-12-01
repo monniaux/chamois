@@ -65,6 +65,10 @@ Fixpoint eval_sval ctx (sv: sval): option val :=
               end
           end
       end
+  | SmayUndef cond sv _ =>
+      if eval_okclauseb ctx cond
+      then eval_sval ctx sv
+      else Some Vundef
   end
 with eval_list_sval ctx (lsv: list_sval): option (list val) :=
   match lsv with
@@ -84,6 +88,25 @@ with eval_smem ctx (sm: smem): option mem :=
      SOME m <- eval_smem ctx sm IN
      SOME sv <- eval_sval ctx srce IN
      Mem.storev chunk m a sv
+  end
+with eval_okclauseb ctx (okc : okclause) : bool :=
+  match okc with
+  | OKalive sv => match eval_sval ctx sv with
+                  | Some _ => true
+                  | None   => false
+                  end
+  | OKpromotableOp op prom sargs =>
+      match eval_list_sval ctx sargs with
+      | Some vargs =>
+          adp_op_promotable_dec (cge ctx) (csp ctx) (cm0 ctx) op prom vargs
+      | None => false
+      end
+  | OKpromotableCond cond prom sargs =>
+      match eval_list_sval ctx sargs with
+      | Some vargs =>
+          adp_cond_promotable_dec (cm0 ctx) cond prom vargs
+      | None => false
+      end
   end.
 
 Lemma eval_list_sval_eq ctx lsv:
@@ -92,7 +115,6 @@ Proof.
   induction lsv. reflexivity.
   simpl. rewrite IHlsv. reflexivity.
 Qed.
-
 
 (** Wrapping the evaluation in the option monad *)
 Definition eval_osv ctx (osv: option sval): option val :=
@@ -130,6 +152,37 @@ Proof.
   - simpl. rewrite Forall_nil_iff; split; auto; congruence.
   - simpl. rewrite Forall_cons_iff, <- IHl.
     repeat autodestruct; intuition congruence.
+Qed.
+
+(** Evaluation of [okclause] as a predicate *)
+
+Definition eval_okclause ctx (c : okclause) : Prop :=
+  match c with
+  | OKalive sv =>
+      alive (eval_sval ctx sv)
+  | OKpromotableOp op prom sargs =>
+      exists args : list val,
+        eval_list_sval ctx sargs = Some args /\
+        adp_op_promotable (cge ctx) (csp ctx) (cm0 ctx) op prom args
+  | OKpromotableCond cond prom sargs =>
+      exists args : list val,
+        eval_list_sval ctx sargs = Some args /\
+        adp_cond_promotable (cm0 ctx) cond prom args
+  end.
+
+Lemma proj_sumbool_true_iff [P] (p : {P}+{~P}):
+  proj_sumbool p = true <-> P.
+Proof.
+  case p; simpl; split; auto; congruence.
+Qed.
+
+Lemma eval_okclauseb_iff ctx c:
+  eval_okclauseb ctx c = true <-> eval_okclause ctx c.
+Proof.
+  destruct c; simpl;
+    let intro_dc := intro H; decompose [Logic.ex Logic.and] H in
+    repeat (autodestruct; first [split; intro_dc; congruence | intro]);
+    rewrite proj_sumbool_true_iff; split; intro_dc; try_simplify_someHyps.
 Qed.
 
 (** Semantics of partial affine forms with [Sfoldr] *)
@@ -524,13 +577,14 @@ Proof.
     (P0 := fun lsv => lsvfree lsv r ->
       eval_list_sval (Bcctx ge sp rs1 m) lsv = eval_list_sval (Bcctx ge sp rs2 m) lsv)
     (P1 := fun sm => smfree sm r ->
-      eval_smem (Bcctx ge sp rs1 m) sm = eval_smem (Bcctx ge sp rs2 m) sm); simpl in *; auto.
-  + intros. rewrite EQREGS; auto.
-  + intros. rewrite IHsv; auto.
-  + intros (SVF & LSVF). rewrite IHsv, IHsv0; auto.
-  + intros (SMF & LSVF). rewrite IHsv, IHsv0; auto.
-  + intros (SVF & LSVF). rewrite IHsv, IHsv0; auto.
-  + intros (SMF & LSVF & SVF). rewrite IHsv, IHsv0, IHsv1; auto.
+      eval_smem (Bcctx ge sp rs1 m) sm = eval_smem (Bcctx ge sp rs2 m) sm)
+    (P2 := fun ok => okclausefree ok r ->
+      eval_okclauseb (Bcctx ge sp rs1 m) ok = eval_okclauseb (Bcctx ge sp rs2 m) ok);
+    simpl in *; auto;
+    try solve [ intro H; decompose [ Logic.and ] H;
+                try rewrite IHsv; try rewrite IHsv0; try rewrite IHsv1;
+                auto ].
+  intros. rewrite EQREGS; auto.
 Qed.
 
 (* TODO move elsewhere? *)
@@ -549,7 +603,14 @@ Proof.
   induction sv using sval_mut with
     (P0 := fun lsv => lsvfreem lsv ->
       eval_list_sval (Bcctx ge sp rs m1) lsv = eval_list_sval (Bcctx ge sp rs m2) lsv)
-    (P1 := fun sm => True); simpl in *; try tauto.
+    (P1 := fun sm => True)
+    (P2 := fun ok => okclausefreem ok ->
+      eval_okclauseb (Bcctx ge sp rs m1) ok = eval_okclauseb (Bcctx ge sp rs m2) ok);
+    simpl in *;
+    try solve [ tauto
+              | intro H; decompose [ Logic.and ] H;
+                try rewrite IHsv; try rewrite IHsv0; try rewrite IHsv1;
+                auto ].
   + intros (SMF & LSVF). rewrite IHsv; auto.
     autodestruct.
     intros; eapply op_depends_on_memory_correct; eauto.
@@ -558,7 +619,6 @@ Proof.
     intros; eapply fold_right_ext.
     intros; destruct y; auto.
     eapply op_depends_on_memory_correct; eauto.
-  + intros (SVF & LSVF). rewrite IHsv, IHsv0; auto.
 Qed.
 
 Lemma matchsi_update_r ge sp rs1 rs2 m res (csi: csasv)
@@ -1144,50 +1204,68 @@ Definition sm0 ctx : mem := fst (smbc ctx).
 Definition bcctx1 (ctx: simu_proof_context) := Bcctx ctx.(sge1) ctx.(ssp) ctx.(srs0) ctx.(smbc).
 Definition bcctx2 (ctx: simu_proof_context) := Bcctx ctx.(sge2) ctx.(ssp) ctx.(srs0) ctx.(smbc).
 
+Definition okpred := 
+  {p : iblock_common_context -> Prop | forall pctx : simu_proof_context, p (bcctx1 pctx) <-> p (bcctx2 pctx)}.
+
+Lemma okpred_preserved (p : okpred) (pctx : simu_proof_context):
+  `p (bcctx1 pctx) <-> `p (bcctx2 pctx).
+Proof.
+  apply (proj2_sig p).
+Qed.
+
 Section SymbValPreserved.
 
 Hypothesis ctx: simu_proof_context.
 Local Hint Resolve sge_match: core.
 
+Lemma rew_proj_sumbool_dec [P Q : Prop] (p : {P}+{~P}) (q : {Q}+{~Q})
+  (EQ : P <-> Q):
+  proj_sumbool p = proj_sumbool q.
+Proof.
+  destruct p, q; solve [reflexivity | exfalso; tauto].
+Qed.
+
+Lemma eval_sval_preserved_comb:
+  (forall sv,  eval_sval (bcctx1 ctx) sv = eval_sval (bcctx2 ctx) sv) /\
+  (forall lsv, eval_list_sval (bcctx1 ctx) lsv = eval_list_sval (bcctx2 ctx) lsv) /\
+  (forall sm,  eval_smem (bcctx1 ctx) sm = eval_smem (bcctx2 ctx) sm) /\
+  (forall ok,  eval_okclauseb (bcctx1 ctx) ok = eval_okclauseb (bcctx2 ctx) ok).
+Proof.
+  apply sval_mut_comb;
+    simpl in *; auto;
+    repeat first [intros ->|intro];
+    try solve [repeat autodestruct].
+  + autodestruct.
+    erewrite eval_operation_preserved; eauto.
+  + do 3 autodestruct; erewrite eval_addressing_preserved; eauto.
+  + autodestruct.
+    erewrite eval_addressing_preserved; eauto.
+  + autodestruct.
+    erewrite rew_proj_sumbool_dec. reflexivity.
+    apply adp_op_promotable_preserved; eauto.
+Qed.
+
 Lemma eval_sval_preserved sv:
   eval_sval (bcctx1 ctx) sv = eval_sval (bcctx2 ctx) sv.
-Proof.
-  induction sv using sval_mut with
-    (P0 := fun lsv => eval_list_sval (bcctx1 ctx) lsv = eval_list_sval (bcctx2 ctx) lsv)
-    (P1 := fun sm => eval_smem (bcctx1 ctx) sm = eval_smem (bcctx2 ctx) sm); simpl in *; auto.
-  + rewrite IHsv; clear IHsv. autodestruct.
-    erewrite eval_operation_preserved; eauto.
-  + rewrite IHsv, IHsv0; clear IHsv IHsv0; autodestruct. 
-  + rewrite IHsv0; clear IHsv0. 
-    autodestruct; intros.
-    erewrite IHsv; do 2 autodestruct;
-    erewrite eval_addressing_preserved; eauto.
-  + rewrite IHsv; clear IHsv. destruct (eval_sval _ _); auto.
-    rewrite IHsv0; auto.
-  + rewrite IHsv0; clear IHsv0. destruct (eval_list_sval _ _); auto.
-    erewrite eval_addressing_preserved; eauto.
-    destruct (eval_addressing _ _ _ _); auto.
-    rewrite IHsv; clear IHsv. destruct (eval_smem _ _); auto.
-    rewrite IHsv1; auto.
-Qed.
+Proof. apply eval_sval_preserved_comb. Qed.
 
 Lemma list_sval_eval_preserved lsv: 
   eval_list_sval (bcctx1 ctx) lsv = eval_list_sval (bcctx2 ctx) lsv.
-Proof.
-  induction lsv; simpl in *; auto.
-  rewrite eval_sval_preserved. destruct (eval_sval _ _); auto.
-  rewrite IHlsv; auto.
-Qed.
+Proof. apply eval_sval_preserved_comb. Qed.
 
 Lemma smem_eval_preserved sm: 
   eval_smem (bcctx1 ctx) sm = eval_smem (bcctx2 ctx) sm.
+Proof. apply eval_sval_preserved_comb. Qed.
+
+Lemma eval_okclauseb_preserved ok:
+  eval_okclauseb (bcctx1 ctx) ok = eval_okclauseb (bcctx2 ctx) ok.
+Proof. apply eval_sval_preserved_comb. Qed.
+
+Lemma eval_okclause_preserved ok:
+  eval_okclause (bcctx1 ctx) ok <-> eval_okclause (bcctx2 ctx) ok.
 Proof.
-  induction sm; simpl in *; auto.
-  rewrite list_sval_eval_preserved. destruct (eval_list_sval _ _); auto.
-  erewrite eval_addressing_preserved; eauto.
-  destruct (eval_addressing _ _ _ _); auto.
-  rewrite IHsm; clear IHsm. destruct (eval_smem _ _); auto.
-  rewrite eval_sval_preserved; auto.
+  rewrite <-!eval_okclauseb_iff, eval_okclauseb_preserved.
+  reflexivity.
 Qed.
 
 Lemma eval_builtin_sval_preserved sv:
@@ -1195,7 +1273,7 @@ Lemma eval_builtin_sval_preserved sv:
 Proof.
   unfold eval_builtin_sval; induction sv; simpl in *; auto.
   all: try (erewrite eval_sval_preserved by eauto); trivial.
-  all: erewrite IHsv1 by eauto; erewrite IHsv2 by eauto; reflexivity.
+  all: erewrite IHsv1, IHsv2 by eauto; reflexivity.
 Qed.
 
 Lemma eval_list_builtin_sval_preserved lsv:
@@ -1210,7 +1288,7 @@ Lemma eval_scondition_preserved cond lsv:
   eval_scondition (bcctx1 ctx) cond lsv = eval_scondition (bcctx2 ctx) cond lsv.
 Proof.
   unfold eval_scondition.
-  rewrite list_sval_eval_preserved. destruct (eval_list_sval _ _); auto.
+  rewrite list_sval_eval_preserved. destruct eval_list_sval; auto.
 Qed.
 
 Lemma match_sreg_preserved sreg rs:
@@ -1649,16 +1727,7 @@ Proof.
 Qed.
 
 
-Definition okpred := 
-  {p : iblock_common_context -> Prop | forall pctx : simu_proof_context, p (bcctx1 pctx) <-> p (bcctx2 pctx)}.
-
-Lemma okpred_preserved (p : okpred) (pctx : simu_proof_context):
-  `p (bcctx1 pctx) <-> `p (bcctx2 pctx).
-Proof.
-  apply (proj2_sig p).
-Qed.
-
-Program Definition add_okpred (p : okpred) (sis : sistate): sistate :=
+Program Definition add_pre (p : okpred) (sis : sistate): sistate :=
   {| sis_pre  := fun ctx => sis.(sis_pre) ctx /\ p ctx;
      sis_sreg := sis.(sis_sreg);
      sis_smem := sis.(sis_smem) |}.
@@ -1666,23 +1735,32 @@ Next Obligation.
   rewrite (okpred_preserved p), (sis_pre_preserved sis). reflexivity.
 Qed.
 
-Lemma ok_add_okpred ctx p sis:
-  sis_ok ctx (add_okpred p sis) <-> sis_ok ctx sis /\ `p ctx.
+Lemma add_pre_morph ctx (p0 p1 : okpred) (sis0 sis1 : sistate)
+  (PRE_EQ : `p0 ctx <-> `p1 ctx)
+  (SIS_EQ : sistate_eq ctx sis0 sis1):
+  sistate_eq ctx (add_pre p0 sis0) (add_pre p1 sis1).
+Proof.
+  constructor; try apply SIS_EQ.
+  simpl; case SIS_EQ as [? _ _]; tauto.
+Qed.
+
+Lemma ok_add_pre ctx p sis:
+  sis_ok ctx (add_pre p sis) <-> sis_ok ctx sis /\ `p ctx.
 Proof.
   split; [intros []|intros [[] ?]]; simpl in *; intuition; constructor; simpl; auto.
 Qed.
 
-Lemma add_okpred_correct ctx (p:okpred) sis rs m:
+Lemma add_pre_correct ctx (p:okpred) sis rs m:
   sem_sistate ctx sis rs m ->
   `p ctx ->
-  sem_sistate ctx (add_okpred p sis) rs m.
+  sem_sistate ctx (add_pre p sis) rs m.
 Proof.
   intros (? & ? & ?) P; repeat split; assumption.
 Qed.
 
-Lemma add_okpred_set_sreg_commute ctx p r v sis:
-  sistate_eq ctx (add_okpred p (set_sreg r v sis))
-                 (set_sreg r v (add_okpred p sis)).
+Lemma add_pre_set_sreg_commute ctx p r v sis:
+  sistate_eq ctx (add_pre p (set_sreg r v sis))
+                 (set_sreg r v (add_pre p sis)).
 Proof.
   constructor; try reflexivity.
   simpl; tauto.
@@ -1723,7 +1801,7 @@ Qed.
 
 Definition sexec_op op args dst iinfo (sis: sistate): option sistate :=
    SOME args <- lmap_sv sis args IN
-   Some (add_okpred (adp_op_okpred op args iinfo) (set_sreg dst (fSop op args) sis)).
+   Some (add_pre (adp_op_okpred op args iinfo) (set_sreg dst (fSop op args) sis)).
 
 Lemma sexec_op_TRIV_alive ctx op args dst iinfo sis rs m
   (SIS: sem_sistate ctx sis rs m)
@@ -1744,7 +1822,7 @@ Lemma sexec_op_correct ctx op args dst iinfo sis sis' rs m v
  :sexec_op op args dst iinfo sis = Some sis' -> sem_sistate ctx sis' (rs#dst <- v) m.
 Proof.
   unfold sexec_op; autodestruct; try_simplify_someHyps.
-  intros; apply add_okpred_correct.
+  intros; apply add_pre_correct.
   intros; eapply set_sreg_correct; eauto.
   - simpl. destruct SIS as (PRE&MEM&REG).
     rewrite Regmap.gss; simpl; auto.
@@ -1983,7 +2061,7 @@ Fixpoint sexec_rec ib (sis:sistate) (k: sistate -> sstate): sstate :=
       sexec_rec ib1 sis (fun sis2 => sexec_rec ib2 sis2 k) 
   | Bcond cond args ifso ifnot iinfo =>
       STBIND args <- lmap_sv sis args IN
-      let sis'  := add_okpred (adp_cond_okpred cond args iinfo) sis in
+      let sis'  := add_pre (adp_cond_okpred cond args iinfo) sis in
       let ifso  := sexec_rec ifso  sis' k in
       let ifnot := sexec_rec ifnot sis' k in
       Scond cond args ifso ifnot
@@ -2026,9 +2104,9 @@ Proof.
     eapply sexec_store_correct; eauto; simpl; auto.
   - (* condition *)
     autodestruct; intros; eauto.
-    set (sis' := add_okpred _ sis).
+    set (sis' := add_pre _ sis).
     assert (SIS': sem_sistate ctx sis' rs m). {
-      apply add_okpred_correct; auto.
+      apply add_pre_correct; auto.
       eapply adp_cond_okpred_correct; eauto.
     }
     eapply sem_Scond; eauto.
@@ -2117,9 +2195,9 @@ Proof.
   - right. right. eexists; eexists; rewrite HTEST, FRAMEr. eauto.
 Qed.
 
-Lemma add_okpred_preserv_abort ctx sis p:
+Lemma add_pre_preserv_abort ctx sis p:
   abort_sistate ctx sis ->
-  abort_sistate ctx (add_okpred p sis).
+  abort_sistate ctx (add_pre p sis).
 Proof.
   unfold abort_sistate; simpl; tauto.
 Qed.
@@ -2130,7 +2208,7 @@ Lemma sexec_op_preserv_abort ctx op args dest iinfo sis sis':
   abort_sistate ctx sis'.
 Proof.
   unfold sexec_op; autodestruct; try_simplify_someHyps.
-  intros; eapply add_okpred_preserv_abort; eapply set_sreg_preserv_abort; eauto.
+  intros; eapply add_pre_preserv_abort; eapply set_sreg_preserv_abort; eauto.
 Qed.
 
 Lemma sexec_load_preserv_abort ctx chunk addr args aaddr dest sis sis' trap:
@@ -2168,7 +2246,7 @@ Qed.
 
 Section REC_EXACT_PROOF.
 
-Local Hint Resolve add_okpred_preserv_abort sexec_op_preserv_abort sexec_load_preserv_abort
+Local Hint Resolve add_pre_preserv_abort sexec_op_preserv_abort sexec_load_preserv_abort
   sexec_store_preserv_abort sem_sistate_exclude_abort sem_sstate_Sabort: core.
 
 Lemma sexec_exclude_abort SVFF ctx stk bc ib t s1: forall sis k
@@ -2197,8 +2275,8 @@ Proof.
   exists dst; exists sv; destruct (Pos.eq_dec dst dst); simpl; try intuition congruence.
 Qed.
 
-Lemma add_okpred_abort ctx sis p:
-  ~`p ctx -> abort_sistate ctx (add_okpred p sis).
+Lemma add_pre_abort ctx sis p:
+  ~`p ctx -> abort_sistate ctx (add_pre p sis).
 Proof.
   unfold abort_sistate; simpl; tauto.
 Qed.
@@ -2212,11 +2290,11 @@ Proof.
   unfold sexec_op; autodestruct.
   simpl; try_simplify_someHyps; intros.
   case FAIL as [EVAL|ADP].
-  - apply add_okpred_preserv_abort; eapply set_sreg_abort; try eassumption.
+  - apply add_pre_preserv_abort; eapply set_sreg_abort; try eassumption.
     simpl. destruct SIS as (PRE&MEM&REG).
     erewrite eval_lmap_sv; simpl; eauto.
     erewrite op_valid_pointer_eq; eauto.
-  - apply add_okpred_abort.
+  - apply add_pre_abort.
     rewrite adp_op_okpred_correct; eauto.
 Qed.
 
@@ -2328,7 +2406,7 @@ Proof.
     exploit IHib2; eauto.
   - (* Bcond *)
     inv SEXEC.
-    set (sis' := add_okpred _ sis) in SELECT.
+    set (sis' := add_pre _ sis) in SELECT.
     assert (SIS' : sem_sistate ctx sis' rs m). {
       assert (A : ~abort_sistate ctx sis')
         by (intro; destruct b; eapply sexec_exclude_abort in SELECT; eauto).
@@ -2426,7 +2504,11 @@ Below, we enforce here a [sval] result (instead of an [option sval]) to simplify
 
 *)
 
-Fixpoint sv_subst (substm: smem) (subst: reg -> option sval) (sv: sval): sval :=
+Fixpoint sv_subst (substm : smem) (subst : reg -> option sval) (sv: sval): sval :=
+  let sv_subst       := sv_subst       substm subst in
+  let lsv_subst      := lsv_subst      substm subst in
+  let sm_subst       := sm_subst       substm subst in
+  let okclause_subst := okclause_subst substm subst in 
   match sv with
   | Sinput r _ => 
       match subst r with 
@@ -2434,64 +2516,88 @@ Fixpoint sv_subst (substm: smem) (subst: reg -> option sval) (sv: sval): sval :=
       | None => fSinput r
       end
   | Sop op lsv _ =>
-     let lsv' := lsv_subst substm subst lsv in
+     let lsv' := lsv_subst lsv in
      fSop op lsv'
   | Sfoldr op lsv sv0 _ => 
-     let lsv' := lsv_subst substm subst lsv in
-     let sv0' := sv_subst substm subst sv0 in
+     let lsv' := lsv_subst lsv in
+     let sv0' := sv_subst  sv0 in
      fSfoldr op lsv' sv0'
   | Sload sm trap chunk addr lsv aaddr _ =>
-     let sm' := sm_subst substm subst sm in
-     let lsv' := lsv_subst substm subst lsv in
+     let sm'  := sm_subst  sm  in
+     let lsv' := lsv_subst lsv in
      fSload sm' trap chunk addr lsv' aaddr
+  | SmayUndef cond sv _ =>
+     let cond' := okclause_subst  cond in
+     let sv'   := sv_subst         sv  in
+     fSmayUndef cond' sv'
   end
-with lsv_subst (substm: smem) (subst: reg -> option sval) (lsv0: list_sval): list_sval :=
+with lsv_subst substm subst (lsv0: list_sval): list_sval :=
   match lsv0 with
   | Snil _ => fSnil
   | Scons sv lsv _ => 
-    let sv' := sv_subst substm subst sv in
-    let lsv' := lsv_subst substm subst lsv in
+    let sv'  := sv_subst  substm subst  sv  in
+    let lsv' := lsv_subst substm subst  lsv in
     fScons sv' lsv'
   end
-with sm_subst substm (subst: reg -> option sval) (sm0: smem): smem :=
+with sm_subst substm subst (sm0: smem): smem :=
   match sm0 with
   | Sinit _ => substm
   | Sstore sm chunk addr lsv sinfo sv _ =>
-     let sm' := sm_subst substm subst sm in
+     let sm'  := sm_subst  substm subst sm  in
      let lsv' := lsv_subst substm subst lsv in
-     let sv' := sv_subst substm subst sv in
+     let sv'  := sv_subst  substm subst sv  in
      fSstore sm' chunk addr lsv' sinfo sv'
+  end
+with okclause_subst substm subst ok : okclause :=
+  let sv_subst  := sv_subst  substm subst in
+  let lsv_subst := lsv_subst substm subst in
+  match ok with
+  | OKalive sv =>
+      let sv' := sv_subst sv in
+      OKalive sv'
+  | OKpromotableOp op prom lsv =>
+      let lsv' := lsv_subst lsv in
+      OKpromotableOp op prom lsv'
+  | OKpromotableCond cond prom lsv =>
+      let lsv' := lsv_subst lsv in
+      OKpromotableCond cond prom lsv'
   end.
 
-Lemma sv_subst_correct rs m ctx substm subst sv:
-  (eval_smem ctx substm = Some m) ->
-  (forall r, eval_osv ctx (subst r) = Some (rs#r)) -> 
+Lemma sv_subst_correct rs m ctx substm subst sv
+  (EVAL_MEM : eval_smem ctx substm = Some m)
+  (EVAL_REG : forall r, eval_osv ctx (subst r) = Some (rs#r)):
   eval_sval ctx (sv_subst substm subst sv) = eval_sval (Bcctx (cge ctx) (csp ctx) rs (m, ctx_bc ctx)) sv.
 Proof.
-  intros EVAL_MEM EVAL_REG.
+  set (ctx1 := {|crs0 := rs|}).
   induction sv using sval_mut with
-    (P0:=(fun lsv => eval_list_sval ctx (lsv_subst substm subst lsv) =
-      eval_list_sval (Bcctx (cge ctx) (csp ctx) rs (m, ctx_bc ctx)) lsv)) 
-    (P1:=(fun sm => eval_smem ctx (sm_subst substm subst sm) =
-      eval_smem (Bcctx (cge ctx) (csp ctx) rs (m, ctx_bc ctx)) sm));
-    simpl; try (rewrite IHsv); try (rewrite IHsv0); try (rewrite IHsv1); eauto.
+    (P0 := fun lsv => eval_list_sval ctx (lsv_subst substm subst lsv)     = eval_list_sval ctx1 lsv)
+    (P1 := fun sm  => eval_smem      ctx (sm_subst substm subst sm)       = eval_smem ctx1 sm)
+    (P2 := fun ok  => eval_okclauseb ctx (okclause_subst substm subst ok) = eval_okclauseb ctx1 ok);
+    simpl; try rewrite IHsv; try rewrite IHsv0; try rewrite IHsv1; try reflexivity.
   - generalize (EVAL_REG r); autodestruct; simpl; try_simplify_someHyps.
   - autodestruct. intros; eapply op_valid_pointer_eq; eauto.
   - do 2 autodestruct. intros; eapply fold_right_ext.
     intros; destruct y; auto.
-    eapply op_valid_pointer_eq; eauto. 
+    eapply op_valid_pointer_eq; eauto.
+  - rewrite EVAL_MEM; reflexivity.
+  - autodestruct; intro; apply rew_proj_sumbool_dec.
+    apply adp_op_promotable_valid_pointer_eq; eauto.
+  - autodestruct; intro; apply rew_proj_sumbool_dec.
+    apply adp_cond_promotable_valid_pointer_eq; eauto.
 Qed.
 
 (* Unused but good to know... *)
-Lemma sv_subst_ext_equiv sv: forall sm sis,
+Lemma sv_subst_ext_equiv sv sm sis:
   sv_subst sm (fun r => Some (ext sis r)) sv = sv_subst sm sis sv.
 Proof.
-  induction sv using sval_mut
-  with (P0 := fun lsv => forall sm sis, lsv_subst sm (fun r => Some (ext sis r)) lsv =
-          lsv_subst sm sis lsv)
-       (P1 := fun sm => forall sm0 sis, sm_subst sm0 (fun r => Some (ext sis r)) sm =
-          sm_subst sm0 sis sm); simpl; auto.
-  all: intros; rewrite IHsv; try rewrite IHsv0; try rewrite IHsv1; auto.
+  induction sv using sval_mut with
+    (P0 := fun lsv =>
+      lsv_subst sm (fun r => Some (ext sis r)) lsv = lsv_subst sm sis lsv)
+    (P1 := fun sm0 =>
+      sm_subst sm (fun r => Some (ext sis r)) sm0 = sm_subst sm sis sm0)
+    (P2 := fun ok =>
+      okclause_subst sm (fun r => Some (ext sis r)) ok = okclause_subst sm sis ok);
+    simpl; try rewrite IHsv; try rewrite IHsv0; try rewrite IHsv1; reflexivity.
 Qed.
 
 (** we build the regset obtained by evaluating in [ctx] the result of [sis] on [si] *) 
@@ -2528,11 +2634,13 @@ Lemma sv_subst_sis_empty ctx sv:
   eval_sval ctx (sv_subst fSinit sis_empty sv) = eval_sval ctx sv.
 Proof.
   induction sv using sval_mut with
-    (P0 := fun lsv => eval_list_sval ctx (lsv_subst fSinit sis_empty lsv) =
-      eval_list_sval ctx lsv)
-    (P1 := fun sm => eval_smem ctx (sm_subst fSinit sis_empty sm) = eval_smem ctx sm);
-    intros; unfold ext; try rewrite H; simpl in *; eauto.
-  all: erewrite IHsv; auto; erewrite IHsv0; auto; erewrite IHsv1; auto.
+    (P0 := fun lsv =>
+      eval_list_sval ctx (lsv_subst fSinit sis_empty lsv) = eval_list_sval ctx lsv)
+    (P1 := fun sm =>
+      eval_smem ctx (sm_subst fSinit sis_empty sm) = eval_smem ctx sm)
+    (P2 := fun ok =>
+      eval_okclauseb ctx (okclause_subst fSinit sis_empty ok) = eval_okclauseb ctx ok);
+    cbn - [sis_empty]; try rewrite IHsv; try rewrite IHsv0; try rewrite IHsv1; reflexivity.
 Qed.
 Global Hint Resolve sv_subst_sis_empty: sempty.
 Global Hint Rewrite sv_subst_sis_empty: sempty.
@@ -2837,10 +2945,10 @@ Proof.
   induction sv using sval_mut with
     (P0 := fun lsv => eval_list_sval ctx (lsv_subst fSinit sis_history lsv) =
       eval_list_sval ctx lsv)
-    (P1 := fun sm => eval_smem ctx (sm_subst fSinit sis_history sm) = eval_smem ctx sm);
-    intros; simpl in *; subst; auto.
-  1: autodestruct; autorewrite with sempty; eauto.
-  all: erewrite IHsv; auto; erewrite IHsv0; auto; erewrite IHsv1; auto.
+    (P1 := fun sm => eval_smem ctx (sm_subst fSinit sis_history sm) = eval_smem ctx sm)
+    (P2 := fun ok => eval_okclauseb ctx (okclause_subst fSinit sis_history ok) = eval_okclauseb ctx ok).
+  all:try solve [cbn - [sis_history]; try rewrite IHsv; try rewrite IHsv0; try rewrite IHsv1; reflexivity].
+  - simpl. autodestruct; autorewrite with sempty; eauto.
 Qed.
 
 (** [sis_target] is obtained by applying the gluing invariants to [sis_history] *)
