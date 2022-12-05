@@ -177,7 +177,7 @@ Proof.
   symmetry; apply symbols_preserved.
 Qed.
 
-Let ctx := Sctx pge tpge symbols_preserved_rev sp0 rs0 (m0, if strict then Some bc else None).
+Let ctx := Sctx pge tpge symbols_preserved_rev sp0 rs0 (m0, bc).
 
 Lemma sfind_function_preserved ros1 ros2:
   svident_simu (bcctx2 ctx) ros1 ros2 ->
@@ -208,10 +208,10 @@ Local Hint Unfold symb_exec_ok: core.
 
 Theorem match_sexec_live_correct stk2 ssEI ssIE csEI t
   (SEL: match_sexec_live (Bfctx f2 (bcctx2 ctx)) ssEI ssIE)
-  (SST1: sem_sstate sfv_frame (Bfctx f2 (bcctx2 ctx)) stk2 bc t csEI ssEI)
+  (SST1: sem_sstate sfv_frame (Bfctx f2 (bcctx2 ctx)) stk2 t csEI ssEI)
   (MF: match_function f1 f2)
   :exists csIE,
-    sem_sstate sfv_frame (Bfctx f2 (bcctx2 ctx)) stk2 bc t csIE ssIE
+    sem_sstate sfv_frame (Bfctx f2 (bcctx2 ctx)) stk2 t csIE ssIE
     /\ eqlive_states csEI csIE.
 Proof.
   inversion MF. exploit sem_sstate_run; eauto.
@@ -282,7 +282,7 @@ Lemma match_sexec_redundant_final_correct (sisE: sistate) si sfv rs m
   (SIS : sem_sistate (bcctx1 ctx) sisE rs m)
   (SER : match_sexec_redundant (bcctx1 ctx) (Sfinal (tr_sis sisE si false) sfv) sisE)
   (TRSOKH : sis_ok (bcctx1 ctx) (tr_sis sisE si false))
-  : match_si {| cge := pge; csp := sp0; crs0 := rs; cmbc := (m, if strict then Some bc else None) |} si rs.
+  : match_si {| cge := pge; csp := sp0; crs0 := rs; cmbc := (m, bc) |} si rs.
 Proof.
    exploit (tr_sis_correct sisE); eauto.
    simpl. intros (SEMH & MATCHH).
@@ -315,7 +315,7 @@ Proof.
 Qed.
 
 Theorem tr_sstate_correct stk1 t csE ssE 
-  (SST: sem_sstate triv_frame (Bfctx f1 (bcctx1 ctx)) stk1 bc t csE ssE):
+  (SST: sem_sstate triv_frame (Bfctx f1 (bcctx1 ctx)) stk1 t csE ssE):
   forall stk2 sisE sfvE ssEI stEH
   (SOUT : get_soutcome (Bfctx f1 (bcctx1 ctx)) ssE = Some (sout sisE sfvE))
   (TRSS_H: tr_sstate (bcctx1 ctx) (fun pc => history (f2.(fn_gm) pc)) ssE = stEH)
@@ -326,7 +326,7 @@ Theorem tr_sstate_correct stk1 t csE ssE
   (STACKS : list_forall2 (match_stackframes pge) stk1 stk2)
   (MF: match_function f1 f2)
   , exists csEI,
-    sem_sstate sfv_frame (Bfctx f2 (bcctx2 ctx)) stk2 bc t csEI ssEI
+    sem_sstate sfv_frame (Bfctx f2 (bcctx2 ctx)) stk2 t csEI ssEI
     /\ match_states pge csE csEI.
 Proof.
   unfold triv_frame in *.
@@ -490,15 +490,15 @@ Theorem match_sexec_csi_correct stk1 stk2 ib1 ib2 sisE sfvE stEH ssEI (csix: inv
   (MATCHI: match_invs (bcctx1 ctx) csix rsI)
   (TRSS_OKH: trss_ok (bcctx1 ctx) stEH)
   (TRSS_OKG: trss_ok (bcctx1 ctx) ssEI)
-  (ISTEP: iblock_step strict (sge1 ctx) stk1 f1 (ssp ctx) (srs0 ctx) (sm0 ctx) bc ib1 t csE)
+  (ISTEP: iblock_step true (sge1 ctx) stk1 f1 (ssp ctx) (srs0 ctx) (sm0 ctx) bc ib1 t csE)
   (STACKS: list_forall2 (match_stackframes pge) stk1 stk2)
   (MF: match_function f1 f2)
   :exists ssIE',
-    iblock_step strict (sge2 ctx) stk2 f2 (ssp ctx) rsI (sm0 ctx) bc ib2 t ssIE'
+    iblock_step true (sge2 ctx) stk2 f2 (ssp ctx) rsI (sm0 ctx) bc ib2 t ssIE'
     /\ match_states pge csE ssIE'.
 Proof.
   unfold match_sexec_live in SEL.
-  exploit (sexec_correct strict (Bfctx f1 (bcctx1 ctx)) (sis_source csix)); simpl; eauto; try reflexivity.
+  exploit (sexec_correct (Bfctx f1 (bcctx1 ctx)) (sis_source csix)); simpl; eauto; try reflexivity.
   { intros; destruct MATCHI; eapply sis_source_correct; eauto. }
   { apply build_frame_history. }
   generalize SOUT TRSS_H TRSS_G; clear SOUT TRSS_H TRSS_G.
@@ -508,7 +508,7 @@ Proof.
   intros (csEI & SST_sEI & MS_E_EI).
   exploit match_sexec_live_correct; eauto.
   intros (csIE & SST_sIE & EQLIVE1).
-  exploit (sexec_exact strict (Bfctx f2 (bcctx2 ctx))); simpl; eauto; try reflexivity.
+  exploit (sexec_exact (Bfctx f2 (bcctx2 ctx))); simpl; eauto; try reflexivity.
   { eapply sis_target_correct; eauto.
     eapply match_invs_preserved; eauto.
   }
@@ -525,30 +525,28 @@ End SYMBOLIC_CTX.
 Local Hint Unfold symb_exec_ok: core.
 
 Theorem iblock_step_simulation stk1 stk2 f1 f2 sp rsS rsI m bc ibf1 t csE pc
-  (ISTEP: iblock_step strict pge stk1 f1 sp rsS m bc ibf1.(entry) t csE)
+  (ISTEP: iblock_step true pge stk1 f1 sp rsS m bc ibf1.(entry) t csE)
   (PC: (fn_code f1) ! pc = Some ibf1)
   (MF: match_function f1 f2)
-  (MATCHI: match_invs (Bcctx pge sp rsS (m, if strict then Some bc else None)) (f2.(fn_gm) pc) rsI)
+  (MATCHI: match_invs (Bcctx pge sp rsS (m, bc)) (f2.(fn_gm) pc) rsI)
   (STACKS: list_forall2 (match_stackframes pge) stk1 stk2)
   :exists ibf2 ssIE',
     (fn_code f2) ! pc = Some ibf2
-    /\ iblock_step strict tpge stk2 f2 sp rsI m bc ibf2.(entry) t ssIE'
+    /\ iblock_step true tpge stk2 f2 sp rsI m bc ibf2.(entry) t ssIE'
     /\ match_states pge csE ssIE'.
 Proof.
   exploit match_sexec_ok; eauto. 
   intros (ibf2 & PC' & SYMBS).
-  pose (obc := if strict then Some bc else None).
-  exploit (sexec_correct strict (Bfctx f1 (Bcctx pge sp rsS (m, obc))) (sis_source (fn_gm f2 pc)));
+  exploit (sexec_correct (Bfctx f1 (Bcctx pge sp rsS (m, bc))) (sis_source (fn_gm f2 pc)));
     simpl; eauto; try reflexivity.
   { intros; destruct MATCHI; eapply sis_source_correct; eauto. }
   { apply build_frame_history. }
   intros SEMSS. exploit sem_sstate_run; eauto.
   intros (sis & sfv & rs & m0 & SOUT & SEMSIS & TRIVFRAME & SEMSFV).
   apply sem_sis_ok in SEMSIS.
-  set (ctx:=Sctx pge tpge symbols_preserved_rev sp rsS (m, obc)).
-  replace ({| cge := pge; csp := sp; crs0 := rsS; cmbc := (m, obc) |}) with (bcctx1 ctx) in SOUT by auto.
+  set (ctx:=Sctx pge tpge symbols_preserved_rev sp rsS (m, bc)).
+  replace ({| cge := pge; csp := sp; crs0 := rsS; cmbc := (m, bc) |}) with (bcctx1 ctx) in SOUT by auto.
   exploit SYMBS; eauto.
-  { simpl; unfold obc; case strict; constructor. }
   intros (TRSS_OKH & TRSS_OKI & SER & SEL).
   exploit (match_sexec_csi_correct f1 f2 sp rsS m); repeat (eauto; simpl).
   simpl in SEL.
@@ -559,10 +557,10 @@ Qed.
 Local Hint Constructors step: core.
 
 Theorem step_simulation s1 s1' t s2
-  (STEP: step strict pge s1 t s1')
+  (STEP: step true pge s1 t s1')
   (MS: match_states pge s1 s2)
   :exists s2',
-    step strict tpge s2 t s2'
+    step true tpge s2 t s2'
   /\ match_states pge s1' s2'.
 Proof.
   destruct STEP as [stack ibf f sp n rs m bc t s PC STEP | | | ]; inv MS.
@@ -593,7 +591,7 @@ Proof.
 Qed.
 
 Theorem transf_program_correct:
-  forward_simulation (sem strict prog) (sem strict tprog).
+  forward_simulation (sem true prog) (sem true tprog).
 Proof.
   eapply forward_simulation_step with (match_states pge); simpl; eauto. (* lock-step with respect to match_states *)
   - eapply senv_preserved.
@@ -621,7 +619,7 @@ Module SimuProof := BTL_BlockSimulationproof B.
 Local Open Scope linking_scope.
 
 Definition passes :=
-  (if number_load tt           then mkpass BTL_LoadNumbering.match_prog else pass_identity _) :::
+  (if do_number_load tt        then mkpass BTL_LoadNumbering.match_prog else pass_identity _) :::
   (if btl_annotate_analysis tt then mkpass VAannot.match_prog           else pass_identity _) :::
   SimuProof.pass :::
   pass_nil _.
@@ -632,12 +630,12 @@ Lemma transf_program_match prog tprog:
   transf_program prog = OK tprog -> pass_match pass prog tprog.
 Proof.
   unfold transf_program.
-  set (p1 := if number_load () then _ else _).
+  set (p1 := if do_number_load () then _ else _).
   set (p2 := if btl_annotate_analysis () then _ else _).
   intro TR.
   unfold pass, passes; simpl.
   exists p1; split; [|exists p2; split; [|eexists; split; [|reflexivity]]].
-  - unfold p1; case number_load. 2:reflexivity.
+  - unfold p1; case do_number_load. 2:reflexivity.
     apply BTL_LoadNumbering.transf_program_match.
   - unfold p2; case btl_annotate_analysis. 2:reflexivity.
     apply VAannot.transf_program_match.
@@ -657,19 +655,19 @@ Proof.
   revert TRANSL.
   unfold pass, passes; simpl.
   intros (p1 & P1 & p2 & P2 & p3 & P3 & ?); subst p3.
-  apply compose_forward_simulations with (L2 := sem false p1); [|
-  apply compose_forward_simulations with (L2 := sem (btl_annotate_analysis ()) p2); [|
-  apply compose_forward_simulations with (L2 := sem (btl_annotate_analysis ()) tprog) ]].
-  - revert P1; case number_load.
+  apply compose_forward_simulations with (L2 := sem (negb (btl_annotate_analysis ())) p1); [|
+  apply compose_forward_simulations with (L2 := sem true p2); [|
+  apply compose_forward_simulations with (L2 := sem true tprog) ]].
+  - revert P1; case do_number_load eqn:NB.
     + simpl. apply BTL_LoadNumbering.transf_program_correct.
-    + intros ->. apply forward_simulation_refl.
+    + intros ->.
+      apply orb_false_elim in NB as (_ & ->).
+      apply forward_simulation_refl.
   - revert P2; case btl_annotate_analysis.
     + simpl. apply VAannot.transf_program_correct.
     + intros ->. apply forward_simulation_refl.
   - revert P3. apply SimuProof.transf_program_correct.
-  - case btl_annotate_analysis.
-    + apply Strict_to_Lax.transf_program.
-    + apply forward_simulation_refl.
+  - apply Strict_to_Lax.transf_program.
 Qed.
 
 End PRESERVATION.

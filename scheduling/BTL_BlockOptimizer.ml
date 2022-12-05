@@ -133,7 +133,7 @@ let btl_lazy_code_annotate_analysis () = !Clflags.option_flct_alias_abs
 
 let btl_scheduling_rrules () =
     if !Clflags.option_fprepass_alias_rel || !Clflags.option_fprepass_alias_abs
-    then BTL_SEsimuref.RRschedule !Clflags.option_fprepass_alias_rel
+    then BTL_SEsimuref.RRschedule (!Clflags.option_fprepass_alias_rel, !Clflags.option_fprepass_alias_abs)
     else BTL_SEsimuref.RRnone
 let btl_scheduling_annotate_analysis () =
     !Clflags.option_fprepass_alias_abs

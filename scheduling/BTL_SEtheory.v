@@ -17,18 +17,14 @@ Record iblock_common_context := Bcctx {
   cge: BTL.genv;   (** usual environment for identifiers *)
   csp: val;        (** stack pointer *)
   crs0: regset;    (** initial state of registers (at the block entry) *)
-  cmbc: mem * option block_classification;
-  (** initial memory state and optional block classification.
-      If the classification is not [None], the symbolic evaluation
-      will reflect the strict semantics. *)
+  cmbc: mem * block_classification;
+  (** initial memory state and block classification (constant on the block). *)
 }.
 
 Definition cm0 ctx : mem := fst (cmbc ctx).
-Definition ctx_bc ctx : option block_classification := snd (cmbc ctx).
-
-Inductive ctx_strict_reflect : option block_classification -> bool -> Prop :=
-  | mode_strict bc : ctx_strict_reflect (Some bc) true
-  | mode_lax       : ctx_strict_reflect   None   false.
+Definition ctx_bc ctx : block_classification := snd (cmbc ctx).
+Arguments cm0 !_/.
+Arguments ctx_bc !_/.
 
 
 Local Open Scope option_monad_scope.
@@ -36,10 +32,6 @@ Local Open Scope option_monad_scope.
 Import ListNotations.
 
 (** Semantics *)
-
-Definition adp_Sstore_dec ctx vaddr av :=
-  if_Some_dec (ctx_bc ctx) (fun bc =>
-    if_Some_dec av (vmatch_dec bc vaddr)).
 
 Fixpoint eval_sval ctx (sv: sval): option val :=
   match sv with
@@ -87,7 +79,7 @@ with eval_smem ctx (sm: smem): option mem :=
   | Sstore sm chunk addr lsv sinfo srce _ =>
      SOME args <- eval_list_sval ctx lsv IN
      SOME a <- eval_addressing (cge ctx) (csp ctx) addr args IN
-     ASSERT (adp_Sstore_dec ctx a (store_aaddr sinfo)) IN
+     ASSERT (if_Some_dec (store_aaddr sinfo) (vmatch_dec (ctx_bc ctx) a)) IN
      SOME m <- eval_smem ctx sm IN
      SOME sv <- eval_sval ctx srce IN
      Mem.storev chunk m a sv
@@ -111,9 +103,8 @@ with eval_okclauseb ctx (okc : okclause) : bool :=
       | None => false
       end
   | OKaddrMatch addr lsv av =>
-      if_Some_dec (ctx_bc ctx) (fun bc =>
       if_Some_dec (eval_list_sval ctx lsv) (fun vargs =>
-      adp_addr_match_dec (cge ctx) bc (csp ctx) addr vargs av))
+      adp_addr_match_dec (cge ctx) (ctx_bc ctx) (csp ctx) addr vargs av)
   end.
 
 Lemma eval_list_sval_eq ctx lsv:
@@ -176,9 +167,8 @@ Definition eval_okclause ctx (c : okclause) : Prop :=
         eval_list_sval ctx sargs = Some args /\
         adp_cond_promotable (cm0 ctx) cond prom args
   | OKaddrMatch addr lsv av =>
-      if_Some (ctx_bc ctx) (fun bc =>
       if_Some (eval_list_sval ctx lsv) (fun vargs =>
-      adp_addr_match (cge ctx) bc (csp ctx) addr vargs av))
+      adp_addr_match (cge ctx) (ctx_bc ctx) (csp ctx) addr vargs av)
   end.
 
 Lemma proj_sumbool_true_iff [P] (p : {P}+{~P}):
@@ -1173,20 +1163,20 @@ Record iblock_function_context := Bfctx {
 Import ListNotations.
 Local Open Scope list_scope.
 
-Inductive sem_sfval ctx stk bc: sfval -> regset -> mem -> trace -> state -> Prop :=
+Inductive sem_sfval ctx stk : sfval -> regset -> mem -> trace -> state -> Prop :=
   | exec_Sgoto pc rs m:
-      sem_sfval ctx stk bc (Sgoto pc) rs m E0 (State stk (cf ctx) (csp ctx) pc rs m bc)
+      sem_sfval ctx stk (Sgoto pc) rs m E0 (State stk (cf ctx) (csp ctx) pc rs m (ctx_bc ctx))
   | exec_Sreturn pstk osv rs m m' bc' v:
       (csp ctx) = (Vptr pstk Ptrofs.zero) ->
       Mem.free m pstk 0 (cf ctx).(fn_stacksize) = Some m' ->
       match osv with Some sv => eval_sval ctx sv | None => Some Vundef end = Some v ->
-      sem_sfval ctx stk bc (Sreturn osv) rs m
+      sem_sfval ctx stk (Sreturn osv) rs m
          E0 (Returnstate stk v m' bc')
   | exec_Scall rs m sig svos lsv args res pc fd bc':
       sfind_function ctx svos = Some fd ->
       funsig fd = sig ->
       eval_list_sval ctx lsv = Some args ->
-      sem_sfval ctx stk bc (Scall sig svos lsv res pc) rs m
+      sem_sfval ctx stk (Scall sig svos lsv res pc) rs m
         E0 (Callstate (Stackframe res (cf ctx) (csp ctx) pc rs::stk) fd args m bc')
   | exec_Stailcall pstk rs m sig svos args fd m' bc' lsv:
       sfind_function ctx svos = Some fd ->
@@ -1194,18 +1184,18 @@ Inductive sem_sfval ctx stk bc: sfval -> regset -> mem -> trace -> state -> Prop
       (csp ctx) = Vptr pstk Ptrofs.zero ->
       Mem.free m pstk 0 (cf ctx).(fn_stacksize) = Some m' ->
       eval_list_sval ctx lsv = Some args ->
-      sem_sfval ctx stk bc (Stailcall sig svos lsv) rs m
+      sem_sfval ctx stk (Stailcall sig svos lsv) rs m
         E0 (Callstate stk fd args m' bc')
   | exec_Sbuiltin m' bc' rs m vres res pc t sargs ef vargs:
       eval_builtin_sargs ctx m sargs vargs ->
       external_call ef (cge ctx) vargs m t vres m' ->
-      sem_sfval ctx stk bc (Sbuiltin ef sargs res pc) rs m
+      sem_sfval ctx stk (Sbuiltin ef sargs res pc) rs m
         t (State stk (cf ctx) (csp ctx) pc (regmap_setres res vres rs) m' bc')
   | exec_Sjumptable sv tbl pc' n rs m:
       eval_sval ctx sv = Some (Vint n) ->
       list_nth_z tbl (Int.unsigned n) = Some pc' ->
-      sem_sfval ctx stk bc (Sjumptable sv tbl) rs m
-        E0 (State stk (cf ctx) (csp ctx) pc' rs m bc)
+      sem_sfval ctx stk (Sjumptable sv tbl) rs m
+        E0 (State stk (cf ctx) (csp ctx) pc' rs m (ctx_bc ctx))
 .
 
 (** * Preservation properties under a [simu_proof_context] *)
@@ -1216,7 +1206,7 @@ Record simu_proof_context := Sctx {
   sge_match: forall s, Genv.find_symbol sge1 s = Genv.find_symbol sge2 s;
   ssp: val;
   srs0: regset;
-  smbc: mem * option block_classification
+  smbc: mem * block_classification
 }.
 
 Definition sm0 ctx : mem := fst (smbc ctx).
@@ -1252,7 +1242,7 @@ Lemma eval_sval_preserved_comb:
   (forall ok,  eval_okclauseb (bcctx1 ctx) ok = eval_okclauseb (bcctx2 ctx) ok).
 Proof.
   apply sval_mut_comb;
-    simpl in *; auto; unfold if_Some, ctx_bc; simpl;
+    simpl in *; auto; unfold if_Some; simpl;
     repeat first [intros ->|intro]; 
     try solve [ repeat (
       try erewrite ?eval_addressing_preserved, ?eval_operation_preserved,
@@ -1557,11 +1547,11 @@ Definition sexec_final_sfv (i: final) (sreg: reg -> option  sval): option sfval 
 
 Local Hint Constructors sem_sfval: core.
 
-Lemma sexec_final_sfv_correct (ctx: iblock_function_context) stk bc i sis t rs m s sfv:
+Lemma sexec_final_sfv_correct (ctx: iblock_function_context) stk i sis t rs m s sfv:
   sem_sistate ctx sis rs m ->
-  final_step (cge ctx) stk (cf ctx) (csp ctx) rs m bc i t s ->
+  final_step (cge ctx) stk (cf ctx) (csp ctx) rs m (ctx_bc ctx) i t s ->
   sexec_final_sfv i sis = Some sfv ->
-  sem_sfval ctx stk bc sfv rs m t s.
+  sem_sfval ctx stk sfv rs m t s.
 Proof.
   intros (PRE&MEM&REG).
   destruct 1; subst; simpl; intros; intuition eauto;
@@ -1593,11 +1583,11 @@ Local Hint Resolve sexec_final_sfv_TRIV_alive: core.
 
 Local Hint Constructors final_step: core.
 
-Lemma sexec_final_sfv_exact (ctx: iblock_function_context) stk bc i sis t rs m s sfv:
+Lemma sexec_final_sfv_exact (ctx: iblock_function_context) stk i sis t rs m s sfv:
   sem_sistate ctx sis rs m ->
   sexec_final_sfv i sis = Some sfv ->
-  sem_sfval ctx stk bc sfv rs m t s
-  -> final_step (cge ctx) stk (cf ctx) (csp ctx) rs m bc i t s.
+  sem_sfval ctx stk sfv rs m t s
+  -> final_step (cge ctx) stk (cf ctx) (csp ctx) rs m (ctx_bc ctx) i t s.
 Proof.
   intros (PRE&MEM&REG) SEXEC LAST.
   destruct i; simpl in *; try_simplify_someHyps;
@@ -1788,12 +1778,10 @@ Qed.
 Program Definition adp_op_okpred (op : operation) (sargs : list_sval) (iinfo : inst_info) : okpred :=
   fun ctx =>
     ex_Some (eval_list_sval ctx sargs) (fun args =>
-    if_Some (ctx_bc ctx) (fun _ =>
-    adp_op (cge ctx) (csp ctx) (cm0 ctx) op args iinfo)).
+    adp_op (cge ctx) (csp ctx) (cm0 ctx) op args iinfo).
 Next Obligation.
   rewrite list_sval_eval_preserved.
   setoid_rewrite ex_Some_iff.
-  setoid_rewrite if_Some_iff.
   setoid_rewrite adp_op_preserved at 1. reflexivity.
   apply (sge_match pctx).
 Qed.
@@ -1802,12 +1790,11 @@ Lemma adp_op_okpred_correct ctx sis rs m op args sargs iinfo
   (SIS: sem_sistate ctx sis rs m)
   (ARGS: lmap_sv sis args = Some sargs):
   proj1_sig (adp_op_okpred op sargs iinfo) ctx <->
-  if_Some (ctx_bc ctx) (fun _ => adp_op (cge ctx) (csp ctx) m op rs##args iinfo).
+  adp_op (cge ctx) (csp ctx) m op rs##args iinfo.
 Proof.
   case SIS as (_ & MEM & REG); simpl.
   eapply eval_lmap_sv in ARGS as ->. simpl. 2:apply REG.
-  rewrite !if_Some_iff.
-  setoid_rewrite adp_op_valid_pointer_eq with (m2 := m) at 1; eauto.
+  rewrite adp_op_valid_pointer_eq with (m2 := m) by eauto.
   reflexivity.
 Qed.
 
@@ -1829,7 +1816,7 @@ Qed.
 Local Hint Resolve valid_pointer_preserv: core.
 Lemma sexec_op_correct ctx op args dst iinfo sis sis' rs m v
  (EVAL: eval_operation (cge ctx) (csp ctx) op rs ## args m = Some v)
- (ADP: if_Some (ctx_bc ctx) (fun _ => adp_op (cge ctx) (csp ctx) m op rs##args iinfo))
+ (ADP: adp_op (cge ctx) (csp ctx) m op rs##args iinfo)
  (SIS: sem_sistate ctx sis rs m)
  :sexec_op op args dst iinfo sis = Some sis' -> sem_sistate ctx sis' (rs#dst <- v) m.
 Proof.
@@ -1861,24 +1848,21 @@ Proof.
 Qed.
 
 Lemma eval_mayundef_opt_iff ctx okc U sv v
-  (OK : if_Some okc (eval_okclause ctx) <-> if_Some (ctx_bc ctx) U):
+  (OK : if_Some okc (eval_okclause ctx) <-> U (ctx_bc ctx)):
   eval_sval ctx (fSmayUndef_opt okc sv) = Some v <->
-  ex_Some (eval_sval ctx sv) (fun v0 => may_undef_prop U v0 (ctx_bc ctx) v).
+  ex_Some (eval_sval ctx sv) (fun v0 => may_undef_prop U v0 (Some (ctx_bc ctx)) v).
 Proof.
   destruct okc as [okc|]; simpl in *;
     (destruct eval_sval; simpl;
      [ etransitivity; [split; [injection 1 as E; exact E | intros <-; reflexivity] |]
      | split; first [tauto | congruence]]).
   - case (eval_okclauseb_spec ctx okc) as [E|E]; rewrite OK in E.
-    + destruct ctx_bc; simpl in E;
-      (split; [intros ->; constructor; auto | inversion 1; tauto]).
-    + destruct (ctx_bc ctx); simpl in E. 2:exfalso; apply E; trivial.
-      split.
+    + split; [intros ->; constructor; auto | inversion 1; tauto].
+    + split.
       * intros <-; constructor; auto.
       * inversion 1; tauto.
   - pose proof (E := proj1 OK Logic.I).
-    destruct ctx_bc; simpl in E;
-    (split; [intros ->; constructor; auto | inversion 1; tauto]).
+    split; [intros ->; constructor; auto | inversion 1; tauto].
 Qed.
 
 Lemma root_apply_load_correct ctx rs m trap chunk addr args iinfo sargs sm v
@@ -1887,13 +1871,13 @@ Lemma root_apply_load_correct ctx rs m trap chunk addr args iinfo sargs sm v
   eval_sval ctx (root_apply (Rload trap chunk addr iinfo.(addr_aval)) sargs sm) = Some v <->
   exists v0,
     has_loaded (cge ctx) (csp ctx) rs m chunk addr args v0 trap /\
-    may_undef_prop (fun bc => udp_load (cge ctx) bc (csp ctx) addr rs##args iinfo) v0 (ctx_bc ctx) v.
+    may_undef_prop (fun bc => udp_load (cge ctx) bc (csp ctx) addr rs##args iinfo) v0 (Some (ctx_bc ctx)) v.
 Proof.
   simpl.
   rewrite eval_mayundef_opt_iff with (U := fun bc => udp_load (cge ctx) bc (csp ctx) addr rs##args iinfo);
   cycle 1.
   - unfold udp_load.
-    destruct addr_aval; simpl. 2:unfold if_Some; autodestruct; reflexivity.
+    destruct addr_aval; simpl. 2:reflexivity.
     rewrite ARGS. reflexivity.
   - simpl.
     rewrite ARGS, MEM.
@@ -1910,7 +1894,7 @@ Qed.
 
 Lemma sexec_load_correct ctx chunk addr args dst iinfo sis sis' rs m v v' trap
  (HLOAD: has_loaded (cge ctx) (csp ctx) rs m chunk addr args v trap)
- (UDP : may_undef_prop (fun bc => udp_load (cge ctx) bc (csp ctx) addr rs##args iinfo) v (ctx_bc ctx) v')
+ (UDP : may_undef_prop (fun bc => udp_load (cge ctx) bc (csp ctx) addr rs##args iinfo) v (Some (ctx_bc ctx)) v')
  (SIS: sem_sistate ctx sis rs m)
  : sexec_load trap chunk addr args dst iinfo sis = Some sis' -> 
    sem_sistate ctx sis' (rs#dst <- v') m.
@@ -1943,7 +1927,7 @@ Qed.
 
 Lemma sexec_store_correct ctx chunk addr args src iinfo sis sis' rs m m' a
   (EVAL: eval_addressing (cge ctx) (csp ctx) addr rs ## args = Some a)
-  (ADP : if_Some (ctx_bc ctx) (fun bc => adp_store (cge ctx) bc (csp ctx) addr rs##args iinfo))
+  (ADP : adp_store (cge ctx) (ctx_bc ctx) (csp ctx) addr rs##args iinfo)
   (STORE: Mem.storev chunk m a (rs # src) = Some m')
   (SIS: sem_sistate ctx sis rs m)
   : sexec_store chunk addr args src iinfo sis = Some sis' ->
@@ -1953,7 +1937,7 @@ Proof.
   intros; eapply set_smem_correct; eauto.
   destruct SIS as (PRE&MEM&REG).
   simpl. erewrite eval_lmap_sv, EVAL, MEM, REG, STORE; simpl; eauto.
-  case adp_Sstore_dec as [|E]. reflexivity.
+  case if_Some_dec as [|E]. reflexivity.
   exfalso; apply E.
   revert ADP; unfold if_Some, adp_store, adp_addr_match.
   rewrite EVAL. auto.
@@ -1962,8 +1946,7 @@ Qed.
 Program Definition adp_cond_okpred (cond : condition) (sargs : list_sval) (iinfo : inst_info) : okpred :=
   fun ctx =>
     ex_Some (eval_list_sval ctx sargs) (fun args =>
-    if_Some (ctx_bc ctx) (fun _ =>
-    adp_cond (cm0 ctx) cond args iinfo)).
+    adp_cond (cm0 ctx) cond args iinfo).
 Next Obligation.
   rewrite list_sval_eval_preserved. reflexivity.
 Qed.
@@ -1972,12 +1955,11 @@ Lemma adp_cond_okpred_correct ctx sis rs m cond args sargs iinfo
   (SIS: sem_sistate ctx sis rs m)
   (ARGS: lmap_sv sis args = Some sargs):
   proj1_sig (adp_cond_okpred cond sargs iinfo) ctx <->
-  if_Some (ctx_bc ctx) (fun _ => adp_cond m cond rs##args iinfo).
+  adp_cond m cond rs##args iinfo.
 Proof.
   case SIS as (_ & MEM & REG); simpl.
   eapply eval_lmap_sv in ARGS as ->. simpl. 2:apply REG.
-  rewrite !if_Some_iff.
-  setoid_rewrite adp_cond_valid_pointer_eq with (m2 := m) at 1; eauto.
+  rewrite adp_cond_valid_pointer_eq with (m2 := m) by eauto.
   reflexivity.
 Qed.
 
@@ -2044,26 +2026,26 @@ Definition triv_frame (f: function) (sfv: sfval) (r: reg):= True.
 
 (** transition (t,cs) produced by a sstate in initial context ctx *)
 Inductive sem_sstate (SVFF: function -> sfval -> reg -> Prop)
-  (ctx: iblock_function_context) stk bc t cs: sstate -> Prop :=
+  (ctx: iblock_function_context) stk t cs: sstate -> Prop :=
   | sem_Sfinal sis sfv rs m
      (SIS: sem_sistate ctx sis rs m)
      (LIVEOK: forall r, SVFF (cf ctx) sfv r -> build_frame sis r)
-     (SFV: sem_sfval ctx stk bc sfv rs m t cs)
-     : sem_sstate SVFF ctx stk bc t cs (Sfinal sis sfv)
+     (SFV: sem_sfval ctx stk sfv rs m t cs)
+     : sem_sstate SVFF ctx stk t cs (Sfinal sis sfv)
   | sem_Scond b cond args ifso ifnot
      (SEVAL: eval_scondition ctx cond args = Some b)
-     (SELECT: sem_sstate SVFF ctx stk bc t cs (if b then ifso else ifnot))
-     : sem_sstate SVFF ctx stk bc t cs (Scond cond args ifso ifnot)
+     (SELECT: sem_sstate SVFF ctx stk t cs (if b then ifso else ifnot))
+     : sem_sstate SVFF ctx stk t cs (Scond cond args ifso ifnot)
   (* NB: Sabort: fails to produce a transition *) 
   .
 
-Lemma sem_sstate_run SVFF ctx stk bc ss t cs:
-  sem_sstate SVFF ctx stk bc t cs ss -> 
+Lemma sem_sstate_run SVFF ctx stk ss t cs:
+  sem_sstate SVFF ctx stk t cs ss -> 
   exists sis sfv rs m, 
     get_soutcome ctx ss = Some (sout sis sfv)
     /\ sem_sistate ctx sis rs m
     /\ (forall r, SVFF (cf ctx) sfv r -> build_frame sis r)
-    /\ sem_sfval ctx stk bc sfv rs m t cs.
+    /\ sem_sfval ctx stk sfv rs m t cs.
 Proof.
   induction 1; simpl; try_simplify_someHyps; do 4 eexists; intuition eauto.
 Qed.
@@ -2073,11 +2055,11 @@ Local Hint Resolve sem_Sfinal: core.
 Lemma run_sem_sstate (SVFF: function -> sfval -> reg -> Prop)
   (ctx: iblock_function_context) ss sis sfv:
   get_soutcome ctx ss = Some (sout sis sfv) ->
-  forall rs m stk bc cs t, 
+  forall rs m stk cs t, 
   sem_sistate ctx sis rs m ->
   (forall r, SVFF (cf ctx) sfv r -> build_frame sis r) ->
-  sem_sfval ctx stk bc sfv rs m t cs ->
-  sem_sstate SVFF ctx stk bc t cs ss.
+  sem_sfval ctx stk sfv rs m t cs ->
+  sem_sstate SVFF ctx stk t cs ss.
 Proof.
   induction ss; simpl; try_simplify_someHyps.
   autodestruct; intros; econstructor; eauto.
@@ -2130,20 +2112,20 @@ Local Hint Constructors sem_sstate: core.
 Local Hint Resolve sexec_op_correct sexec_final_sfv_correct
   sexec_load_correct sexec_store_correct: core.
 
-Lemma intro_False_sem_sstate SVFF ctx stk bc t cs ss: False -> sem_sstate SVFF ctx stk bc t cs ss.
+Lemma intro_False_sem_sstate SVFF ctx stk t cs ss: False -> sem_sstate SVFF ctx stk t cs ss.
 Proof. destruct 1. Qed.
 Local Hint Resolve intro_False_sem_sstate: core.
 
-Lemma sexec_rec_correct (ctx: iblock_function_context) stk bc t s ib rs m rs1 m1 ofin
-  (ISTEP: iblock_istep (cge ctx) (csp ctx) (ctx_bc ctx) rs m ib rs1 m1 ofin): forall sis k
+Lemma sexec_rec_correct (ctx: iblock_function_context) stk t s ib rs m rs1 m1 ofin
+  (ISTEP: iblock_istep (cge ctx) (csp ctx) (Some (ctx_bc ctx)) rs m ib rs1 m1 ofin): forall sis k
   (SIS: sem_sistate ctx sis rs m)
   (TRIVFRAME: forall r, build_frame sis r)
   (CONT: match ofin with
          | None => forall sis', sem_sistate ctx sis' rs1 m1 ->
-             (forall r, build_frame sis' r) -> sem_sstate triv_frame ctx stk bc t s (k sis')
-         | Some fin => final_step (cge ctx) stk (cf ctx) (csp ctx) rs1 m1 bc fin t s
+             (forall r, build_frame sis' r) -> sem_sstate triv_frame ctx stk t s (k sis')
+         | Some fin => final_step (cge ctx) stk (cf ctx) (csp ctx) rs1 m1 (ctx_bc ctx) fin t s
          end),
-  sem_sstate triv_frame ctx stk bc t s (sexec_rec ib sis k).
+  sem_sstate triv_frame ctx stk t s (sexec_rec ib sis k).
 Proof.
   induction ISTEP; simpl; eauto; intros.
   - (* final *) autodestruct; intuition eauto.
@@ -2173,13 +2155,12 @@ Qed.
 (** NB: each concrete execution can be executed on the symbolic state (produced from [sexec]) 
     (sexec is a correct over-approximation)
 *)
-Theorem sexec_correct (strict : bool) (ctx: iblock_function_context) sinit bc stk ib t s
-  (CTX_BC: ctx_bc ctx = ASSERT strict IN Some bc):
-  iblock_step strict (cge ctx) stk (cf ctx) (csp ctx) (crs0 ctx) (cm0 ctx) bc ib t s ->
+Theorem sexec_correct (ctx: iblock_function_context) sinit stk ib t s:
+  iblock_step true (cge ctx) stk (cf ctx) (csp ctx) (crs0 ctx) (cm0 ctx) (ctx_bc ctx) ib t s ->
   (** NB: the two properties below gives the correctness property of an "history invariant" *)
   sem_sistate ctx sinit (crs0 ctx) (cm0 ctx) -> (* prop 1 *)
   (forall r : reg, build_frame sinit r) ->      (* prop 2 *) 
-  sem_sstate triv_frame ctx stk bc t s (sexec ib sinit).
+  sem_sstate triv_frame ctx stk t s (sexec ib sinit).
 Proof.
   intros (rs' & m' & fin & ISTEP & FSTEP) SIS TRIVFRAME.
   eapply sexec_rec_correct; simpl; rewrite ?CTX_BC; eauto.
@@ -2206,10 +2187,10 @@ Qed.
 Local Hint Constructors eqlive_stackframes list_forall2: core.
 Local Hint Resolve eqlive_reg_update eqlive_reg_monotonic list_nth_z_in: core.
 
-Lemma sem_sfval_equiv rs1 rs2 ctx stk bc sfv m t s:
-  sem_sfval ctx stk bc sfv rs1 m t s ->
+Lemma sem_sfval_equiv rs1 rs2 ctx stk sfv m t s:
+  sem_sfval ctx stk sfv rs1 m t s ->
   (eqlive_reg (sfv_frame (cf ctx) sfv) rs1 rs2) ->
-  exists s', sem_sfval ctx stk bc sfv rs2 m t s' /\ eqlive_states s s'.
+  exists s', sem_sfval ctx stk sfv rs2 m t s' /\ eqlive_states s s'.
 Proof.
   destruct 1; simpl in *; intros; subst; eexists; split; econstructor; eauto.
   + (* Builtin *)
@@ -2291,8 +2272,8 @@ Proof.
   intros; eapply set_smem_preserv_abort; eauto.
 Qed.
 
-Lemma sem_sstate_Sabort SVFF ctx stk bc t s:
-   sem_sstate SVFF ctx stk bc t s Sabort -> False.
+Lemma sem_sstate_Sabort SVFF ctx stk t s:
+   sem_sstate SVFF ctx stk t s Sabort -> False.
 Proof.
   intros X; inv X.
 Qed.
@@ -2303,9 +2284,9 @@ Section REC_EXACT_PROOF.
 Local Hint Resolve add_pre_preserv_abort sexec_op_preserv_abort sexec_load_preserv_abort
   sexec_store_preserv_abort sem_sistate_exclude_abort sem_sstate_Sabort: core.
 
-Lemma sexec_exclude_abort SVFF ctx stk bc ib t s1: forall sis k
-  (SEXEC: sem_sstate SVFF ctx stk bc t s1 (sexec_rec ib sis k))
-  (CONT: forall sis', sem_sstate SVFF ctx stk bc t s1 (k sis') -> (abort_sistate ctx sis') -> False)
+Lemma sexec_exclude_abort SVFF ctx stk ib t s1: forall sis k
+  (SEXEC: sem_sstate SVFF ctx stk t s1 (sexec_rec ib sis k))
+  (CONT: forall sis', sem_sstate SVFF ctx stk t s1 (k sis') -> (abort_sistate ctx sis') -> False)
   (ABORT: abort_sistate ctx sis),
   False.
 Proof.
@@ -2337,7 +2318,7 @@ Qed.
 
 Lemma sexec_op_abort ctx sis op args dest iinfo sis' rs m
   (FAIL: eval_operation (cge ctx) (csp ctx) op rs ## args m = None \/
-         ~if_Some (ctx_bc ctx) (fun _ => adp_op (cge ctx) (csp ctx) m op rs##args iinfo))
+         ~adp_op (cge ctx) (csp ctx) m op rs##args iinfo)
   (SIS: sem_sistate ctx sis rs m):
   sexec_op op args dest iinfo sis = Some sis' -> abort_sistate ctx sis'.
 Proof.
@@ -2382,7 +2363,7 @@ Qed.
 Lemma sexec_store_abort ctx chunk addr args src iinfo sis sis' rs m
   (EVAL: forall a,
          eval_addressing (cge ctx) (csp ctx) addr rs ## args = Some a ->
-         if_Some (ctx_bc ctx) (fun bc => adp_store (cge ctx) bc (csp ctx) addr rs##args iinfo) ->
+         adp_store (cge ctx) (ctx_bc ctx) (csp ctx) addr rs##args iinfo ->
          Mem.storev chunk m a (rs # src) = None)
   (SIS: sem_sistate ctx sis rs m)
   :sexec_store chunk addr args src iinfo sis = Some sis' -> abort_sistate ctx sis'.
@@ -2401,18 +2382,19 @@ Proof.
 Qed.
 
 Local Hint Resolve sexec_op_abort sexec_load_TRAP_abort sexec_store_abort sexec_final_sfv_exact: core.
+Local Arguments may_undef_val : simpl never.
 
-Lemma sexec_rec_exact ctx stk bc ib t s1: forall sis k
-  (SEXEC: sem_sstate sfv_frame ctx stk bc t s1 (sexec_rec ib sis k))
+Lemma sexec_rec_exact ctx stk ib t s1: forall sis k
+  (SEXEC: sem_sstate sfv_frame ctx stk t s1 (sexec_rec ib sis k))
   rs m
   (SIS: sem_sistate ctx sis rs m)
-  (CONT: forall sis', sem_sstate sfv_frame ctx stk bc t s1 (k sis') ->
+  (CONT: forall sis', sem_sstate sfv_frame ctx stk t s1 (k sis') ->
   (abort_sistate ctx sis') -> False),
-     match iblock_istep_run (cge ctx) (csp ctx) (ctx_bc ctx) ib rs m with
+     match iblock_istep_run (cge ctx) (csp ctx) (Some (ctx_bc ctx)) ib rs m with
      | Some (out rs' m' (Some fin)) =>
-        exists s2, final_step (cge ctx) stk (cf ctx) (csp ctx) rs' m' bc fin t s2
+        exists s2, final_step (cge ctx) stk (cf ctx) (csp ctx) rs' m' (ctx_bc ctx) fin t s2
                    /\ eqlive_states s1 s2
-     | Some (out rs' m' None) => exists sis', (sem_sstate sfv_frame ctx stk bc t s1 (k sis'))
+     | Some (out rs' m' None) => exists sis', (sem_sstate sfv_frame ctx stk t s1 (k sis'))
                                               /\ (sem_sistate ctx sis' rs' m')
      | None => False
      end.
@@ -2471,7 +2453,7 @@ Proof.
       constructor. 2:apply SIS.
       unfold abort_sistate in A; tauto.
     }
-    case if_Some_dec as [|C].
+    case adp_cond_dec as [|C].
       2:{ apply C.
           case SIS' as ((_ & H) & _).
           eapply adp_cond_okpred_correct; eauto. }
@@ -2485,17 +2467,15 @@ Qed.
 (** NB: each execution of a symbolic state (produced from [sexec]) represents a concrete execution
   (sexec is exact).
 *)
-Theorem sexec_exact (strict:bool) (ctx:iblock_function_context) stk bc ib t s1 sinit rs m
-  (CTX_BC: ctx_bc ctx = ASSERT strict IN Some bc):
+Theorem sexec_exact (ctx:iblock_function_context) stk ib t s1 sinit rs m:
   sem_sistate ctx sinit rs m ->
-  sem_sstate sfv_frame ctx stk bc t s1 (sexec ib sinit) ->
-  exists s2, iblock_step strict (cge ctx) stk (cf ctx) (csp ctx) rs m bc ib t s2
+  sem_sstate sfv_frame ctx stk t s1 (sexec ib sinit) ->
+  exists s2, iblock_step true (cge ctx) stk (cf ctx) (csp ctx) rs m (ctx_bc ctx) ib t s2
              /\ eqlive_states s1 s2.
 Proof.
   intros; exploit sexec_rec_exact; eauto.
   repeat autodestruct; simpl; try tauto.
   - intros D1 D2 ISTEP (s2 & FSTEP & EQSTEP); subst.
-    rewrite CTX_BC in ISTEP.
     eexists; split; eauto.
     repeat eexists; eauto.
     erewrite iblock_istep_run_equiv; eauto.
@@ -3406,8 +3386,8 @@ Definition match_sexec_si_ref ctx (gm: gluemap) ib1 ib2 pc: Prop :=
   match_sexec_live_ref ctx gm (sexec ib1 (sis_source (gm pc))) (sexec ib2 (sis_target (gm pc))).
 
 (** Instantiate and fix a context for symbolic execution *)
-Definition instantiate_context (strict : bool) (P: simu_proof_context -> gluemap -> iblock -> iblock -> node -> Prop)
-  gm ib1 ib2 pc: Prop := forall ctx, ctx_strict_reflect (snd (smbc ctx)) strict -> P ctx gm ib1 ib2 pc.
+Definition instantiate_context (P: simu_proof_context -> gluemap -> iblock -> iblock -> node -> Prop)
+  gm ib1 ib2 pc: Prop := forall ctx, P ctx gm ib1 ib2 pc.
 
 (** Final implication between both main properties *)
 Theorem match_sexec_si_ref_imp ctx (gm: gluemap) ib1 ib2 pc:

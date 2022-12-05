@@ -69,9 +69,6 @@ Definition make_def_inst_info (gh : inst_info_ghost) : inst_info :=
 Definition set_addr_aval (a : option aval) (ii : inst_info) :=
   mk_iinfo a ii.(istore_num) ii.(inst_promotion) ii.(iinfo_ghost).
 
-Definition set_store_num (num : positive) (ii : inst_info) :=
-  mk_iinfo ii.(addr_aval) num ii.(inst_promotion) ii.(iinfo_ghost).
-
 Definition set_inst_promotion (prom : inst_promotion_info) (ii : inst_info) :=
   mk_iinfo ii.(addr_aval) ii.(istore_num) prom ii.(iinfo_ghost).
 

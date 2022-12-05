@@ -236,7 +236,6 @@ Definition hrs_ival_set (hrs hrs_old: ristate) (r: reg) (iv: ival): ?? ristate :
   end.
 
 Lemma hrs_ival_set_spec ctx sis0 sis1 hrs hrs_old r iv
-  (CTXM: ctx_se_mode m ctx)
   (RR0: ris_refines_ok ctx hrs_old sis0)
   (RR1: ris_refines_ok ctx hrs     sis1):
   WHEN hrs_ival_set hrs hrs_old r iv ~> hrs' THEN
@@ -292,7 +291,6 @@ Proof.
 Qed.
 
 Lemma exec_seq_imp_spec ctx sis0 sis1 hrs hrs_old l
-  (CTXM: ctx_se_mode m ctx)
   (RR0: ris_refines_ok ctx hrs_old sis0)
   (RR1: ris_refines_ok ctx hrs     sis1):
   WHEN exec_seq_imp hrs hrs_old l ~> hrs' THEN
@@ -361,7 +359,6 @@ Qed.
 
 Section TrSingleSpec.
   Variable (ctx : iblock_common_context).
-  Hypothesis (CTXM : ctx_se_mode m ctx).
 
 Lemma tr_hrs_single_spec hrs sis csi
   (RR: ris_refines_ok ctx hrs sis)
@@ -664,7 +661,6 @@ Fixpoint tr_hrs_rec m (hrs: ristate) (lcsi: list csasv) {struct lcsi}: ?? ristat
   end.
 
 Lemma tr_hrs_rec_spec m lcsi ctx hrs sis
-  (CTXM:  ctx_se_mode m ctx)
   (RINIT: ris_input_init hrs = true)
   (SIM:   se_ok_check m = true)
   (RR:    ris_refines_ok ctx hrs sis):
@@ -713,7 +709,6 @@ Definition tr_hrs m (hrs: ristate) (lcsi: list csasv): ?? ristate :=
   tr_hrs_rec (se_mode_set_ok_check m) hrs lcsi.
 
 Lemma tr_hrs_spec m lcsi ctx hrs sis
-  (CTXM: ctx_se_mode m ctx)
   (RR:   ris_refines_ok ctx hrs sis):
   WHEN tr_hrs m hrs lcsi ~> hrs' THEN
   exists si,
@@ -751,7 +746,6 @@ Definition tr_sfv m hrs (gm_select: node -> csasv) sfv: ?? ristate :=
   end.
 
 Lemma tr_sfv_spec m ctx hrs sis gm sfv
-  (CTXM: ctx_se_mode m ctx)
   (RR: ris_refines_ok ctx hrs sis):
   WHEN tr_sfv m hrs gm sfv ~> hrs' THEN
   exists si,
@@ -783,7 +777,6 @@ Fixpoint tr_hstate m (gm_select: node -> csasv) hst: ?? rstate :=
   end.
 
 Lemma tr_hstate_spec m rs ss ctx gm
-  (CTXM: ctx_se_mode m ctx)
   (RR: rst_refines_ok ctx rs ss):
   WHEN tr_hstate m gm rs ~> rs' THEN
   rst_refines_ok ctx rs' (tr_sstate ctx gm ss).
@@ -840,7 +833,6 @@ Qed.
 
 Theorem tr_hstate_correct m hst1_E ctx1 ctx2 gm_select ss1E sis1 sfv1
   (SE_M: se_ok_equiv m = true)
-  (CTXM: ctx_se_mode m ctx2)
   (SOUT: get_soutcome ctx1 ss1E = Some {| _sis := sis1; _sfv := sfv1 |})
   (SOK : sis_ok ctx1 sis1)
   (REF1E: rst_refines m ctx1 hst1_E ss1E)

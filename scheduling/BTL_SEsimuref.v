@@ -20,14 +20,12 @@ Local Hint Resolve OK_PRE OK_SMEM OK_SREG: core.
 Local Hint Constructors sis_ok: core.
 
 (* enumeration to control the set of rewriting rules used *)
-Inductive rrules_set: Type := RRexpansions | RRlct (sr abs: bool) | RRschedule (rel : bool) | RRpromotion | RRnone.
+Inductive rrules_set: Type :=
+  RRexpansions | RRlct (sr abs: bool) | RRschedule (rel abs : bool) | RRpromotion | RRnone.
 
 (** parameters to control the symbolic execution *)
 
 Record se_mode := {
-  (** [se_strict] is true if we consider the semantics that checks the
-      additional properties (that is [ctx_bc <> None]) *)
-  se_strict: bool;
   (** When [se_ok_check] is set, the check will imediatly fail
       instead of adding new values to [ok_rsval]. *)
   se_ok_check: bool;
@@ -39,17 +37,12 @@ Record se_mode := {
   se_ok_equiv: bool;
 }.
 
-Definition ctx_se_mode (m : se_mode) (ctx : iblock_common_context) : Prop :=
-  ctx_strict_reflect (ctx_bc ctx) (se_strict m).
-
 Definition se_mode_set_ok_check (m : se_mode) : se_mode :=
-  {| se_strict   := se_strict m;
-     se_ok_check := true;
+  {| se_ok_check := true;
      se_ok_equiv := se_ok_equiv m |}.
 
 Definition se_mode_set_ok_equiv (eqv : bool) (m : se_mode) : se_mode :=
-  {| se_strict   := se_strict m;
-     se_ok_check := se_ok_check m;
+  {| se_ok_check := se_ok_check m;
      se_ok_equiv := eqv |}.
 
 (** [OKset] *)
@@ -1162,9 +1155,8 @@ Proof.
   symmetry; apply lmap_sv_lsv_subst; auto.
 Qed.
 
-(* NB: return [false] if the rsv cannot fail in mode [strict].
-       It is currently independent of [strict]. *)
-Definition may_trap (strict : bool) (rsv: root_op) (args_len : nat): bool :=
+(* NB: return [false] if the rsv cannot fail. *)
+Definition may_trap (rsv: root_op) (args_len : nat): bool :=
   match rsv with 
   (* cf. lemma is_trapping_op_sound *)
   | Rop op => is_trapping_op op ||| negb (Nat.eqb args_len (args_of_operation op))
@@ -1185,11 +1177,10 @@ Proof.
   split; congruence.
 Qed.
 
-Lemma may_trap_correct ctx strict (rsv: root_op) (sm : smem)
-  (STRICT : ctx_strict_reflect (ctx_bc ctx) strict):
+Lemma may_trap_correct ctx (rsv: root_op) (sm : smem):
   forall lsv lv,
   eval_list_sval ctx lsv = Some lv ->
-  may_trap strict rsv (length lv) = false -> 
+  may_trap rsv (length lv) = false -> 
   alive (eval_smem ctx sm) ->
   alive (eval_sval ctx (root_apply rsv lsv sm)).
 Proof.

@@ -241,7 +241,7 @@ Record address := mk_addr {
 Definition eval_address (ctx : iblock_common_context) (a : address): option (Values.block * ptrofs) :=
   SOME args <- eval_list_sval ctx (a_args a) IN
   SOME v    <- eval_addressing (cge ctx) (csp ctx) (a_addr a) args IN
-  ASSERT (if_Some_dec (ctx_bc ctx) (fun bc => if_Some_dec (a_aval a) (vmatch_dec bc v))) IN
+  ASSERT (if_Some_dec (a_aval a) (vmatch_dec (ctx_bc ctx) v)) IN
   match v with
   | Vptr b o => Some (b, o)
   | _ => None
@@ -330,7 +330,6 @@ Section DisjointnessCriteria.
      Valid only for the strict semantics. *)
 
   Lemma abs_disjoint_sound ctx a0 a1 aa0 aa1
-    (S: ctx_bc ctx <> None)
     (AA0 : a_aval a0 = Some aa0)
     (AA1 : a_aval a1 = Some aa1)
     (D: vdisjoint aa0 (size_chunk (a_chunk a0))
@@ -338,7 +337,6 @@ Section DisjointnessCriteria.
     addr_disjoint ctx a0 a1.
   Proof.
     unfold addr_disjoint, eval_address; rewrite AA0, AA1.
-    destruct ctx_bc as [bc|]; [simpl|congruence].
     repeat (autodestruct; simpl; trivial; intro).
     eapply vdisjoint_sound; eauto.
   Qed.
@@ -411,7 +409,7 @@ Definition eval_aSstore_eq ctx sm chk addr args sinfo sv hc:
   SOME m <- eval_smem ctx sm IN
   Mem.store chk m b (Ptrofs.unsigned ofs) v.
 Proof.
-  simpl; unfold eval_address, adp_Sstore_dec, Mem.storev, if_Some_dec.
+  simpl; unfold eval_address, Mem.storev, if_Some_dec.
   repeat (simpl; autodestruct).
 Qed.
 
@@ -616,7 +614,7 @@ Global Opaque test_disjoint_rel.
 (* abs *)
 
 Definition test_disjoint_abs (a0 a1 : address)
-  : {forall ctx, ctx_bc ctx <> None -> addr_disjoint ctx a0 a1}+{True}.
+  : {forall ctx, addr_disjoint ctx a0 a1}+{True}.
   case (a_aval a0) as [aa0|] eqn:AA0; [|right; trivial].
   case (a_aval a1) as [aa1|] eqn:AA1; [|right; trivial].
   case (vdisjoint aa0 (size_chunk (a_chunk a0))
@@ -629,15 +627,11 @@ Global Opaque test_disjoint_abs.
 
 (* combined *)
 
-Definition test_disjoint_pre (abs : bool) ctx :=
-  if abs then ctx_bc ctx <> None else True.
-
 Program Definition test_disjoint (rel abs : bool) (a0 a1 : address)
-  : {forall ctx, test_disjoint_pre abs ctx -> addr_disjoint ctx a0 a1}+{True} :=
+  : {forall ctx, addr_disjoint ctx a0 a1}+{True} :=
   if (if rel then test_disjoint_rel a0 a1 else right _)
   then left _
   else if abs
-    as abs' return {forall ctx, test_disjoint_pre abs' ctx -> addr_disjoint ctx a0 a1}+{True}
   then test_disjoint_abs a0 a1 
   else right _.
 
@@ -653,14 +647,10 @@ Section RRImpl.
    the rewritings under the loads earlier.
  *)
 
-  Variable ctx_pre : iblock_common_context -> Prop.
-
   Variable p_test_disjoint : forall (a0 a1 : address),
-    {forall ctx : iblock_common_context, ctx_pre ctx -> addr_disjoint ctx a0 a1} + {True}.
+    {forall ctx : iblock_common_context, addr_disjoint ctx a0 a1} + {True}.
 
-  Variable p_store_order : forall (a0 a1 : address), bool.
-
-  Local Obligation Tactic := try solve [program_simpl]; intros.
+  Local Obligation Tactic := try solve [program_simpl]; cbn beta; intros; subst.
 
 (*
    If we can prove that [x] and [y] are disjoints, then:
@@ -670,8 +660,7 @@ Section RRImpl.
 
 Program Fixpoint rewrite_stores_under_load (sm: smem) (a0 : address) {struct sm}
   : {sm' : smem |
-      forall ctx, ctx_pre ctx -> alive (eval_smem ctx sm) ->
-                  smem_equiv_on (addr_range ctx a0) ctx sm' sm}
+      forall ctx (MALIVE : alive (eval_smem ctx sm)), smem_equiv_on (addr_range ctx a0) ctx sm' sm}
   := match sm with
   | Sstore sm1 chk1 addr1 sargs1 sinfo1 sv1 hc =>
       let sm1' := rewrite_stores_under_load sm1 a0               in
@@ -682,20 +671,17 @@ Program Fixpoint rewrite_stores_under_load (sm: smem) (a0 : address) {struct sm}
   | _ => sm
   end.
 Next Obligation.
-  intros ctx PRE MALIVE.
   eapply smem_equiv_on_trans.
   - apply (proj2_sig sm1'); auto. revert MALIVE. simpl; repeat autodestruct.
   - apply disjoint_store_smem_equiv_on; auto.
 Defined.
 Next Obligation.
-  intros ctx PRE MALIVE.
   apply smem_equiv_on_sym. apply apply_store_smem_equiv_on.
   - apply smem_equiv_on_sym. apply (proj2_sig sm1'); auto.
     revert MALIVE; simpl; repeat autodestruct.
   - exact MALIVE.
 Defined.
 Next Obligation.
-  intros ctx PRE MALIVE; subst.
   apply smem_equiv_on_refl. exact MALIVE.
 Qed.
 Global Opaque rewrite_stores_under_load.
@@ -703,11 +689,10 @@ Global Opaque rewrite_stores_under_load.
 Program Definition rewrite_load_impl (sm: smem)
   (trap : trapping_mode) (chk: memory_chunk) (addr: addressing) (sargs : list_sval) aaddr
   : {sv : sval |
-      forall ctx, ctx_pre ctx -> alive (eval_smem ctx sm) ->
-                  sval_equiv ctx sv (aSload sm trap chk addr sargs aaddr)}
+      forall ctx (MALIVE : alive (eval_smem ctx sm)),
+        sval_equiv ctx sv (aSload sm trap chk addr sargs aaddr)}
   := aSload (rewrite_stores_under_load sm (mk_addr chk addr sargs aaddr)) trap chk addr sargs aaddr.
 Next Obligation.
-  intros ctx PRE MALIVE.
   case rewrite_stores_under_load as [sm' SM].
   eapply rewrite_load_equiv_on; auto.
 Qed.
@@ -722,7 +707,7 @@ Global Opaque rewrite_load_impl.
 
 Program Fixpoint rewrite_store_impl (sm: smem)
   (chk: memory_chunk) (addr: addressing) (sargs : list_sval) (sinfo : store_info) (sv : sval) {struct sm}
-  : option {sm' : smem | forall ctx, ctx_pre ctx -> smem_equiv ctx sm' (fSstore sm chk addr sargs sinfo sv)}
+  : option {sm' : smem | forall ctx, smem_equiv ctx sm' (fSstore sm chk addr sargs sinfo sv)}
   := match sm with
   | Sstore sm1 chk1 addr1 sargs1 sinfo1 sv1 _ =>
       let a0 := mk_addr chk  addr  sargs  (store_aaddr sinfo ) in
@@ -740,7 +725,6 @@ Program Fixpoint rewrite_store_impl (sm: smem)
   | _ => None
   end.
 Next Obligation.
-  intros ctx PRE.
   assert (SM2: smem_equiv ctx sm2 (fSstore sm1 chk addr sargs sinfo sv)). {
     case rewrite_store_impl as [[? IH]|] in sm2; simpl in sm2.
     - apply IH; auto.
@@ -756,40 +740,38 @@ End RRImpl.
 
 Definition rrules_filter (RRULES: rrules_set) :=
   match RRULES with
-  | RRschedule rel => Some rel
-  | RRlct _ true => Some false
+  | RRschedule rel abs => Some (rel, abs)
+  | RRlct _ true       => Some (false, true)
   | _ => None
   end.
 
-Definition rewrite_load (RRULES: rrules_set) (strict : bool) (sm: smem)
+Definition rewrite_load (RRULES: rrules_set) (sm: smem)
   (trap : trapping_mode) (chunk: memory_chunk) (addr: addressing) (lsv: list_sval) (aaddr: option aval)
   : option sval
   := match rrules_filter RRULES with
-  | Some rel => Some (proj1_sig
-        (rewrite_load_impl _ (test_disjoint rel strict) sm trap chunk addr lsv aaddr))
+  | Some (rel, abs) => Some (proj1_sig
+        (rewrite_load_impl (test_disjoint rel abs) sm trap chunk addr lsv aaddr))
   | _ => None
   end.
 
 Lemma rewrite_load_correct
-   (ctx : iblock_common_context) (RRULES: rrules_set) strict sm trap chunk addr sargs aaddr rew
-   (STRICT: ctx_strict_reflect (ctx_bc ctx) strict)
-   (RW: rewrite_load RRULES strict sm trap chunk addr sargs aaddr = Some rew):
+   (ctx : iblock_common_context) (RRULES: rrules_set) sm trap chunk addr sargs aaddr rew
+   (RW: rewrite_load RRULES sm trap chunk addr sargs aaddr = Some rew):
    alive (eval_smem ctx sm) ->
    sval_equiv ctx rew (root_apply (Rload trap chunk addr aaddr) sargs sm).
 Proof.
   unfold rewrite_load in RW.
-  destruct rrules_filter in RW; [injection RW as <-|discriminate RW].
+  destruct rrules_filter as [[]|] in RW; [injection RW as <-|discriminate RW].
   case rewrite_load_impl as [rew H]; apply H.
-  unfold test_disjoint_pre; inversion STRICT; trivial; congruence.
 Qed.
 Global Opaque rewrite_load.
 
-Definition rewrite_store (RRULES: rrules_set) (strict : bool) (sm: smem)
+Definition rewrite_store (RRULES: rrules_set) (sm: smem)
   (chk: memory_chunk) (addr: addressing) (sargs : list_sval) (sinfo : store_info) (sv : sval)
   : option smem
   := match RRULES with
-  | RRschedule rel =>
-      match rewrite_store_impl _ (test_disjoint rel strict) sm chk addr sargs sinfo sv with
+  | RRschedule rel abs =>
+      match rewrite_store_impl (test_disjoint rel abs) sm chk addr sargs sinfo sv with
       | Some rw => Some (proj1_sig rw)
       | None    => None
       end
@@ -797,15 +779,13 @@ Definition rewrite_store (RRULES: rrules_set) (strict : bool) (sm: smem)
   end.
 
 Lemma rewrite_store_correct
-   (ctx : iblock_common_context) (RRULES: rrules_set) strict sm chunk addr sargs sinfo sv rew
-   (STRICT: ctx_strict_reflect (ctx_bc ctx) strict)
-   (RW: rewrite_store RRULES strict sm chunk addr sargs sinfo sv = Some rew):
+   (ctx : iblock_common_context) (RRULES: rrules_set) sm chunk addr sargs sinfo sv rew
+   (RW: rewrite_store RRULES sm chunk addr sargs sinfo sv = Some rew):
    smem_equiv ctx rew (fSstore sm chunk addr sargs sinfo sv).
 Proof.
   destruct RRULES; simpl in RW; try congruence.
   - (*Case RRschedule*)
     case rewrite_store_impl as [[rw H]|] in RW; [injection RW as <-|discriminate RW].
     apply H.
-    unfold test_disjoint_pre. inversion STRICT; trivial; congruence.
 Qed.
 Global Opaque rewrite_store.

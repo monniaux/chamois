@@ -52,6 +52,8 @@ Module BTLtoRTL_Classic := BTLtoRTL_Classicproof.
 
 (** * BTL Block Simulation passes *)
 
+Module Dummy_Analysis := BTL_ZIntervalAnalysis.BTL_ZIntervalAADomain_Annotate.
+
 (** Expansions (unfolding RTL pseudo-instructions) pass
     (can operates on any kind of btl block) *)
 Module BTL_ExpansionsOracle <: BTL_BlockSimulationConfig.
@@ -62,7 +64,7 @@ Module BTL_ExpansionsOracle <: BTL_BlockSimulationConfig.
   Definition btl_annotate_analysis (_ : unit) := false.
 End BTL_ExpansionsOracle. 
 
-Module BTL_Expansionsproof := BTL_BlockSimulationproof BTL_ExpansionsOracle.
+Module BTL_Expansionsproof := BTL_BlockSimulationCompproof BTL_ExpansionsOracle Dummy_Analysis.
 
 Module BTL_Expansions := BTL_Expansionsproof.
 

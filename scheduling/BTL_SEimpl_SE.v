@@ -56,20 +56,18 @@ Global Opaque hlist_sreg_get.
 
 Definition adp_op_okset (m : se_mode) (op : operation) (sargs : list_sval) (iinfo : inst_info)
   : OKset.t :=
-  match m.(se_strict), is_promotable_op iinfo.(inst_promotion) with
-  | true, Some prom => OKset.singleton (OKpromotableOp op prom sargs)
-  | _, _ => OKset.empty
+  match is_promotable_op iinfo.(inst_promotion) with
+  | Some prom => OKset.singleton (OKpromotableOp op prom sargs)
+  | _ => OKset.empty
   end.
 
 Lemma adp_op_okset_correct ctx m op sargs iinfo
-  (CTXM  : ctx_se_mode m ctx)
   (ALIVE : alive (eval_list_sval ctx sargs)):
   OKset.eval ctx (adp_op_okset m op sargs iinfo) <->
   proj1_sig (adp_op_okpred op sargs iinfo) ctx.
 Proof.
   simpl; unfold adp_op_okset, adp_op.
   apply elim_alive in ALIVE as [? ARGS]; rewrite ARGS.
-  unfold adp_op; case CTXM as [|]; simpl.
   destruct is_promotable_op; simpl.
   rewrite OKset.eval_singleton; simpl; rewrite ARGS, <- ex_Some_iff.
   all:intuition auto using OKset.eval_empty.
@@ -80,20 +78,18 @@ Global Opaque adp_op_okset.
 
 Definition adp_cond_okset (m : se_mode) (cond : condition) (sargs : list_sval) (iinfo : inst_info)
   : OKset.t :=
-  match m.(se_strict), is_promotable_cond iinfo.(inst_promotion) with
-  | true, Some prom => OKset.singleton (OKpromotableCond cond prom sargs)
-  | _, _ => OKset.empty
+  match is_promotable_cond iinfo.(inst_promotion) with
+  | Some prom => OKset.singleton (OKpromotableCond cond prom sargs)
+  | _ => OKset.empty
   end.
 
 Lemma adp_cond_okset_correct ctx m cond sargs iinfo
-  (CTXM  : ctx_se_mode m ctx)
   (ALIVE : alive (eval_list_sval ctx sargs)):
   OKset.eval ctx (adp_cond_okset m cond sargs iinfo) <->
   proj1_sig (adp_cond_okpred cond sargs iinfo) ctx.
 Proof.
   simpl; unfold adp_cond_okset, adp_cond.
   apply elim_alive in ALIVE as [? ARGS]; rewrite ARGS.
-  case CTXM as [|]; simpl.
   destruct is_promotable_cond; simpl.
   rewrite OKset.eval_singleton; simpl; rewrite ARGS, <- ex_Some_iff.
   all:intuition auto using OKset.eval_empty.
@@ -140,23 +136,22 @@ Global Opaque cbranch_expanse.
 
 (** ** Assignment of memory *)
 
-Definition hrewrite_store (strict : bool) (sm: smem)
+Definition hrewrite_store (sm: smem)
   (chunk: memory_chunk) (addr: addressing) (lsv: list_sval) sinfo (sv : sval)
   : ?? smem :=
-  match rewrite_store RRULES strict sm chunk addr lsv sinfo sv with
+  match rewrite_store RRULES sm chunk addr lsv sinfo sv with
   | Some fsv => @fsmem_proj HCF fsv
   | None => @hSstore HCF sm chunk addr lsv sinfo sv
   end.
 
 (* In order to obtain [hrs_ok_store_okpreserv], we cannot assume here that [sm] evaluates without error. *)
-Lemma hrewrite_store_correct strict sm chunk addr lsv aaddr sv:
-  WHEN hrewrite_store strict sm chunk addr lsv aaddr sv ~> rew THEN
-  forall ctx
-  (STRICT: ctx_strict_reflect (ctx_bc ctx) strict),
+Lemma hrewrite_store_correct sm chunk addr lsv aaddr sv:
+  WHEN hrewrite_store sm chunk addr lsv aaddr sv ~> rew THEN
+  forall ctx,
   smem_equiv ctx rew (fSstore sm chunk addr lsv aaddr sv).
 Proof.
   unfold hrewrite_store.
-  case rewrite_store as [rew|] eqn:REW0; intros rew' REW ctx STRICT.
+  case rewrite_store as [rew|] eqn:REW0; intros rew' REW ctx.
   + apply fsmem_proj_correct in REW. rewrite <- REW.
     eapply rewrite_store_correct in REW0; eauto.
   + apply hSstore_correct in REW; eauto.
@@ -164,16 +159,15 @@ Qed.
 Global Opaque hrewrite_store.
 
 
-Definition hrexec_store m chunk addr args src iinfo hrs: ?? ristate :=
+Definition hrexec_store chunk addr args src iinfo hrs: ?? ristate :=
   DO hargs <~ hlist_sreg_get hrs args;;
   DO hsrc <~ @hrs_sreg_get HCF hrs src;;
-  DO hm <~ hrewrite_store (se_strict m) hrs chunk addr hargs (store_info_of_iinfo iinfo) hsrc;;
+  DO hm <~ hrewrite_store hrs chunk addr hargs (store_info_of_iinfo iinfo) hsrc;;
   RET (rset_smem hm hrs).
 
 Lemma hrexec_store_spec m chunk addr args src iinfo hrs:
-  WHEN hrexec_store m chunk addr args src iinfo hrs ~> hrs' THEN
+  WHEN hrexec_store chunk addr args src iinfo hrs ~> hrs' THEN
   forall ctx sis
-  (CTXM: ctx_se_mode m ctx)
   (RR: ris_refines_ok ctx hrs sis),
   exists sis',
     sexec_store chunk addr args src iinfo sis = Some sis' /\
@@ -190,9 +184,8 @@ Proof.
   - rewrite REW; auto. simpl. erewrite MEM_EQ, EQA, EQS; eauto.
 Qed.
 
-Lemma hrs_ok_store_okpreserv m ctx chunk addr args aaddr src hrs
-  (CTXM: ctx_se_mode m ctx):
-  WHEN hrexec_store m chunk addr args aaddr src hrs ~> rst THEN
+Lemma hrs_ok_store_okpreserv ctx chunk addr args aaddr src hrs:
+  WHEN hrexec_store chunk addr args aaddr src hrs ~> rst THEN
   ris_ok ctx rst -> ris_ok ctx hrs.
 Proof.
   unfold hrexec_store; wlp_seq; intros.
@@ -359,7 +352,7 @@ Fixpoint hrexec_rec (m : se_mode) ib hrs (k: ristate -> ?? rstate): ?? rstate :=
                     (Rload trap chunk addr iinfo.(addr_aval)) (Some iinfo) hrs;;
       k next
   | Bstore chunk addr args src iinfo =>
-      DO next <~ hrexec_store m chunk addr args src iinfo hrs;;
+      DO next <~ hrexec_store chunk addr args src iinfo hrs;;
       k next
  (* composed instructions *)
   | Bseq ib1 ib2 =>
@@ -380,8 +373,7 @@ Definition hrexec m ib hrinit :=
   hrexec_rec m ib hrinit (fun _ => RET Sabort).
 
 
-Lemma hrexec_rec_okpreserv m ctx ib
-  (CTXM: ctx_se_mode m ctx):
+Lemma hrexec_rec_okpreserv m ctx ib:
   forall k
   (CONT: forall hrs lhrs rfv,
     WHEN k hrs ~> rst THEN
@@ -412,8 +404,7 @@ Proof.
     apply Hexta2 in HB; eauto; apply Hexta0 in HB; eauto.
 Qed.
 
-Lemma hrexec_rec_spec m ctx ib hrs sis
-  (CTXM: ctx_se_mode m ctx):
+Lemma hrexec_rec_spec m ctx ib hrs sis:
   forall rk k
   (STRICT_R: forall hrs out,
     WHEN rk hrs ~> rst THEN
@@ -546,7 +537,6 @@ Qed.
 Global Opaque hrexec_rec.
 
 Theorem hrexec_spec m ctx ib hrs sis
-  (CTXM: ctx_se_mode m ctx)
   (RR: ris_refines m ctx hrs sis):
   WHEN hrexec m ib hrs ~> rst THEN
   rst_refines m ctx rst (sexec ib sis).
@@ -557,8 +547,7 @@ Proof.
 Qed.
 Global Opaque hrexec.
 
-Lemma hrexec_correct1 m ctx ib sis sfv sinit hrinit
-  (CTXM: ctx_se_mode m ctx):
+Lemma hrexec_correct1 m ctx ib sis sfv sinit hrinit:
   WHEN hrexec m ib hrinit ~> rst THEN forall
   (SOUT: get_soutcome ctx (sexec ib sinit) = Some (sout sis sfv))
   (SOK: sis_ok ctx sis)
@@ -568,8 +557,7 @@ Proof.
   intros rst H; intros; eapply hrexec_spec in H; eauto.
 Qed.
 
-Lemma hrexec_correct2 m ctx ib hrs rfv sinit hrinit
-  (CTXM: ctx_se_mode m ctx):
+Lemma hrexec_correct2 m ctx ib hrs rfv sinit hrinit:
   WHEN hrexec m ib hrinit ~> rst THEN forall
   (ROUT: get_soutcome ctx rst = Some (sout hrs rfv))
   (ROK: ris_ok ctx hrs)

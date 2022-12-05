@@ -13,7 +13,7 @@ Module Type BTL_BlockSimulationConfig.
   Parameter btl_optim_oracle: BTL.function -> BTL.code * function_info * gluemap.
   (** Set of rewriting rules to use in SE *)
   Parameter btl_rrules: unit -> rrules_set.
-  (** Analysis annotation and strict semantic *)
+  (** Analysis annotation for BTL_BlockSimulationComp *)
   Parameter btl_annotate_analysis: unit -> bool.
 
 End BTL_BlockSimulationConfig.
@@ -21,8 +21,6 @@ End BTL_BlockSimulationConfig.
 Module BTL_BlockSimulation (B: BTL_BlockSimulationConfig).
 
 Export B.
-
-  Definition strict := btl_annotate_analysis tt.
 
 (* a specification of the verification to do on each function *)
 Record match_function (f f': BTL.function) : Prop := {
@@ -34,8 +32,7 @@ Record match_function (f f': BTL.function) : Prop := {
   trivial_glueinv_entrypoint: only_liveness (glue (f'.(fn_gm) (fn_entrypoint f)));
   match_sexec_ok: forall pc ib, (fn_code f)!pc = Some ib ->
                   exists ib', (fn_code f')!pc = Some ib' /\
-                  forall ctx, ctx_strict_reflect (snd (smbc ctx)) strict ->
-                              match_sexec_si ctx f'.(fn_gm) (entry ib) (entry ib') pc;
+                  forall ctx, match_sexec_si ctx f'.(fn_gm) (entry ib) (entry ib') pc;
 }.
 
 Inductive match_fundef: fundef -> fundef -> Prop :=
@@ -57,7 +54,7 @@ Inductive match_states (ge: genv): state -> state -> Prop :=
   | match_states_intro 
       stk f pc sp rs rs' m bc stk' f'
       (TRANSF: match_function f f')
-      (MATCHI: match_invs (Bcctx ge sp rs (m, ASSERT strict IN Some bc)) (f'.(fn_gm) pc) rs')
+      (MATCHI: match_invs (Bcctx ge sp rs (m, bc)) (f'.(fn_gm) pc) rs')
       (STACKS: list_forall2 (match_stackframes ge) stk stk')
       : match_states ge (State stk f sp pc rs m bc) (State stk' f' sp pc rs' m bc)
   | match_states_call
@@ -117,7 +114,7 @@ Fixpoint check_symbolic_simu_rec (f1 f2: BTL.function) (lpc: list node): res uni
   | pc :: lpc' =>
       match (fn_code f1)!pc, (fn_code f2)!pc with
       | Some ibf1, Some ibf2 =>
-          do _ <- simu_check (btl_rrules tt) (btl_annotate_analysis tt) f1 f2 ibf1 ibf2 (fn_gm f2) pc;
+          do _ <- simu_check (btl_rrules tt) f1 f2 ibf1 ibf2 (fn_gm f2) pc;
           check_symbolic_simu_rec f1 f2 lpc'
       | _, _ => Error (msg "check_symbolic_simu_rec: code tree mismatch")
       end
@@ -152,8 +149,7 @@ Lemma check_symbolic_simu_rec_correct lpc: forall f1 f2 x,
   check_symbolic_simu_rec f1 f2 lpc = OK x ->
   forall pc ib1, (fn_code f1)!pc = Some ib1 /\ In pc lpc ->
     exists ib2, (fn_code f2)!pc = Some ib2
-    /\ forall ctx, ctx_strict_reflect (snd (smbc ctx)) strict ->
-          match_sexec_si ctx (fn_gm f2) (entry ib1) (entry ib2) pc.
+    /\ forall ctx, match_sexec_si ctx (fn_gm f2) (entry ib1) (entry ib2) pc.
 Proof.
   induction lpc; simpl; intros f1 f2 x X pc ib1 (PC & HIN); try contradiction.
   destruct HIN; subst.
@@ -167,8 +163,7 @@ Lemma check_symbolic_simu_correct x f1 f2:
   check_symbolic_simu f1 f2 = OK x ->
   forall pc ib1, (fn_code f1)!pc = Some ib1 ->
     exists ib2, (fn_code f2)!pc = Some ib2
-    /\ forall ctx, ctx_strict_reflect (snd (smbc ctx)) strict ->
-          match_sexec_si ctx (fn_gm f2) (entry ib1) (entry ib2) pc.
+    /\ forall ctx, match_sexec_si ctx (fn_gm f2) (entry ib1) (entry ib2) pc.
 Proof.
   unfold check_symbolic_simu; intros X pc ib1 PC.
   eapply check_symbolic_simu_rec_correct; intuition eauto.
@@ -190,16 +185,22 @@ Module BTL_BlockSimulationComp (B: BTL_BlockSimulationConfig) (AN : BTL_Analysis
   Module VAannot := BTL_AnalysisLib.BTL_AnnotateAnalysis AN.
   Module Simu    := BTL_BlockSimulation B.
 
-  Definition number_load u : bool :=
+  Definition need_number_load u : bool :=
     match btl_rrules u with
-    | RRschedule _ => true
+    | RRschedule _ _ => true
     | _ => false
     end.
 
+  (* BTL_LoadNumbering is alse used to reset the annotations on the BTL code *)
+  Definition do_number_load u : bool :=
+    need_number_load u || negb (btl_annotate_analysis u).
+
   Definition transf_program (p : program) : res program :=
-    let p := if number_load tt then BTL_LoadNumbering.transf_program p
+    let p := if do_number_load tt
+             then BTL_LoadNumbering.transf_program p
              else p in
-    let p := if btl_annotate_analysis tt then VAannot.transf_program p
+    let p := if btl_annotate_analysis tt
+             then VAannot.transf_program p
              else p in
     Simu.transf_program p.
 
