@@ -1252,21 +1252,14 @@ Lemma eval_sval_preserved_comb:
   (forall ok,  eval_okclauseb (bcctx1 ctx) ok = eval_okclauseb (bcctx2 ctx) ok).
 Proof.
   apply sval_mut_comb;
-    simpl in *; auto;
-    repeat first [intros ->|intro];
-    try solve [repeat autodestruct].
-  + autodestruct.
-    erewrite eval_operation_preserved; eauto.
-  + do 3 autodestruct; erewrite eval_addressing_preserved; eauto.
-  + autodestruct.
-    erewrite eval_addressing_preserved; eauto.
-  + autodestruct; intro.
-    apply rew_proj_sumbool_dec.
-    apply adp_op_promotable_preserved; eauto.
-  + apply rew_proj_sumbool_dec.
-    unfold if_Some, ctx_bc; simpl.
-    repeat (autodestruct; try reflexivity; intro).
-    apply adp_addr_match_preserved; eauto.
+    simpl in *; auto; unfold if_Some, ctx_bc; simpl;
+    repeat first [intros ->|intro]; 
+    try solve [ repeat (
+      try erewrite ?eval_addressing_preserved, ?eval_operation_preserved,
+                   ?adp_addr_match_preserved, ?adp_op_promotable_preserved
+                by eauto;
+      first [ reflexivity | apply rew_proj_sumbool_dec
+            | autodestruct; intro ] )].
 Qed.
 
 Lemma eval_sval_preserved sv:

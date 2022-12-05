@@ -553,8 +553,8 @@ Proof.
   unfold adp_op_promotable.
   repeat apply Morphisms_Prop.and_iff_morphism; try reflexivity.
   - unfold sound_op_promotion, promotable_op_strong.
-    setoid_rewrite if_Some_iff.
-    setoid_rewrite op_valid_pointer_eq with (m1:=m1). 2,3:eassumption.
+    setoid_rewrite if_Some_iff; do 3 (apply Morphisms_Prop.all_iff_morphism; intro).
+    erewrite !op_valid_pointer_eq with (m1:=m1) by eassumption.
     reflexivity.
   - case op_prom_res_eq; try reflexivity.
     erewrite op_valid_pointer_eq by eassumption.
@@ -575,8 +575,8 @@ Proof.
   unfold adp_cond_promotable.
   repeat apply Morphisms_Prop.and_iff_morphism; try reflexivity.
   unfold sound_cond_promotion, promotable_cond_strong.
-  setoid_rewrite if_Some_iff.
-  setoid_rewrite cond_valid_pointer_eq with (m1:=m1). 2,3:eassumption.
+  setoid_rewrite if_Some_iff. do 3 (apply Morphisms_Prop.all_iff_morphism; intro).
+  erewrite !cond_valid_pointer_eq with (m1:=m1) by eassumption.
   reflexivity.
 Qed.
 

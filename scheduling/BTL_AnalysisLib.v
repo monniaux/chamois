@@ -801,7 +801,7 @@ Proof.
      * apply MayUndefTrue.
        unfold udp_load, adp_addr_match; simpl.
        do 2 (apply if_Some_iff; intros ? ?).
-       eapply get_addr_aval_correct; eauto.
+       eapply get_addr_aval_correct. 1,2:eauto.
        erewrite eval_addressing_preserved; eauto.
  - (* exec_store *)
    pose proof (EVAL1 := EVAL).

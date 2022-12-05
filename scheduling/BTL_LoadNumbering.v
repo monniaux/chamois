@@ -97,10 +97,11 @@ Proof.
     + eapply has_loaded_preserved; eauto.
     + eapply may_undef_morph. 2:exact UDP.
       intro; apply udp_load_preserved; auto.
-  - econstructor; try erewrite Op.eval_addressing_preserved; eauto.
-    eapply if_Some_morph. 2:exact ADP.
-    intro; apply if_Some_morph.
-    apply adp_addr_match_preserved; auto.
+  - econstructor. 3:eauto.
+    + erewrite Op.eval_addressing_preserved; eauto.
+    + eapply if_Some_morph. 2:exact ADP.
+      intro; apply if_Some_morph.
+      apply adp_addr_match_preserved; auto.
   - specialize (IHISTEP n).
     do 2 autodestruct; simpl in *; intros.
     apply exec_seq_stop; assumption.
