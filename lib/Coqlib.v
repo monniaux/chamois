@@ -628,6 +628,18 @@ Proof.
   case o as [x|]; simpl; split; intuition solve [auto | congruence].
 Qed.
 
+Definition ex_Some [A : Type] (o : option A) (P : A -> Prop) : Prop :=
+  match o with
+  | Some x => P x
+  | None   => False
+  end.
+
+Lemma ex_Some_iff [A] (o : option A) (P : A -> Prop):
+  ex_Some o P <-> exists (x : A), o = Some x /\ P x.
+Proof.
+  case o as [x|]; simpl; (split; [|intros (? & ? & ?)]); intuition solve [eauto | congruence].
+Qed.
+
 (** Mapping a function over a sum type. *)
 
 Definition sum_left_map (A B C: Type) (f: A -> B) (x: A + C) : B + C :=

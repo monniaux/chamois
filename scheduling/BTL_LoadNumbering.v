@@ -33,7 +33,7 @@ Definition transf_program (p : program) : BTL.program :=
 
 
 Definition match_prog (p tp: program) :=
-  match_program (fun _ f tf => tf = transf_fundef f) eq p tp.
+match_program (fun _ f tf => tf = transf_fundef f) eq p tp.
 
 Lemma transf_program_match p:
   match_prog p (transf_program p).
@@ -91,11 +91,16 @@ Proof.
   1,2:solve [econstructor; eauto].
   - constructor.
     + erewrite Op.eval_operation_preserved; eauto.
-    + eapply adp_op_preserved; eauto.
-  - constructor; inversion LOAD.
-    + econstructor 1; try erewrite Op.eval_addressing_preserved; eauto.
-    + constructor 2;  try setoid_rewrite Op.eval_addressing_preserved; eauto.
+    + destruct bc; simpl in *; trivial.
+      eapply adp_op_preserved; eauto.
+  - econstructor.
+    + eapply has_loaded_preserved; eauto.
+    + eapply may_undef_morph. 2:exact UDP.
+      intro; apply udp_load_preserved; auto.
   - econstructor; try erewrite Op.eval_addressing_preserved; eauto.
+    eapply if_Some_morph. 2:exact ADP.
+    intro; apply if_Some_morph.
+    apply adp_addr_match_preserved; auto.
   - specialize (IHISTEP n).
     do 2 autodestruct; simpl in *; intros.
     apply exec_seq_stop; assumption.

@@ -391,7 +391,7 @@ Proof.
   - slv.
   - slv.
   - eapply transfer_op_correct    in EVAL  as (s1 & -> & ?); eauto. slv.
-  - apply has_loaded_iff_RTL in LOAD.
+  - apply may_undef_prop_lax in UDP as ->.
     eapply transfer_load_correct  in LOAD  as (s1 & -> & ?); eauto. slv.
   - eapply transfer_store_correct in STORE as (s1 & -> & ?); eauto. slv.
   - case (IHSTEP _ MATCH) as (IH & SUCC). split. 2:exact SUCC.
@@ -671,10 +671,11 @@ Module Type BTL_AADomain_Annotate.
     (ALIVE : eval_condition cond rs##args m <> None),
     adp_cond_promotable m cond prom rs##args.
 
-  Axiom get_addr_aval_correct : forall pi ge gh sp rs m aa addr args a
+  Axiom get_addr_aval_correct : forall pi ge gh sp rs m aa addr args aaddr a
     (MATCH : asmatch pi ge gh sp rs m aa)
+    (AADDR : get_addr_aval pi aa addr args = Some aaddr)
     (EVAL  : eval_addressing ge (Vptr sp Ptrofs.zero) addr rs##args = Some a),
-    vmatch_opt (Some gh) a (get_addr_aval pi aa addr args).
+    ValueDomain.vmatch gh a aaddr.
 
 End BTL_AADomain_Annotate.
 
@@ -785,29 +786,32 @@ Proof.
    + ecase transfer_op_correct; eauto.
    + constructor.
      * erewrite eval_operation_preserved; eauto.
-     * simpl.
+     * unfold adp_op; simpl.
        case proj_inst_promotion_info eqn:PROM; trivial.
        apply inv_proj_inst_promotion_info in PROM as [PROM|PROM]. discriminate PROM.
        eapply adp_op_promotable_preserved with (ge1 := ge0); eauto.
        eapply op_inst_promotable_correct; eauto.
          unfold BTL.fundef in EVAL; unfold BTL_IRspec.function; rewrite EVAL; congruence.
  - (* exec_load *)
+   apply may_undef_prop_lax in UDP as ->.
    split.
    + ecase transfer_load_correct; eauto.
-     eapply BTL.has_loaded_iff_RTL; eauto.
-   + constructor; inversion LOAD.
-     * eapply BTL.has_loaded_normal; simpl. 3:eassumption.
-       -- erewrite eval_addressing_preserved; eauto.
-       -- eapply get_addr_aval_correct in EVAL; eauto.
-     * eapply BTL.has_loaded_default; eauto.
-       intros; eapply LOAD0; simpl. 2:trivial.
+   + econstructor.
+     * eapply has_loaded_preserved; eauto.
+     * apply MayUndefTrue.
+       unfold udp_load, adp_addr_match; simpl.
+       do 2 (apply if_Some_iff; intros ? ?).
+       eapply get_addr_aval_correct; eauto.
        erewrite eval_addressing_preserved; eauto.
  - (* exec_store *)
+   pose proof (EVAL1 := EVAL).
+   rewrite eval_addressing_preserved with (ge1 := ge1) in EVAL1 by auto.
    split.
    + ecase transfer_store_correct as (aa1 & ? & ? & _); eauto.
-   + econstructor; simpl. 3:eassumption.
-     * erewrite eval_addressing_preserved; eauto.
-     * eapply get_addr_aval_correct in EVAL; eauto.
+   + econstructor; simpl; eauto.
+     unfold adp_store, adp_addr_match; rewrite EVAL1; simpl.
+     apply if_Some_iff; intros ? ?.
+     eapply get_addr_aval_correct; eauto.
  - (* exec_seq_stop *)
    specialize (IHSTEP aa).
    destruct (transf_iblock _ b1) as [b1' s1];
@@ -823,9 +827,8 @@ Proof.
    split; auto.
    econstructor; eauto.
  - (* exec_cond *)
-   assert (adp_cond (Some gh) m cond rs##args
-                    (set_inst_promotion (cond_inst_promotable pi aa cond args) iinfo)). {
-     simpl.
+   assert (adp_cond m cond rs##args (set_inst_promotion (cond_inst_promotable pi aa cond args) iinfo)). {
+     unfold adp_cond. simpl.
      case proj_inst_promotion_info eqn:PROM; trivial.
      apply inv_proj_inst_promotion_info in PROM as [PROM|PROM]. discriminate PROM.
      eapply cond_inst_promotable_correct; eauto. congruence.

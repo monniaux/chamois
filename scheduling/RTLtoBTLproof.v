@@ -126,12 +126,9 @@ Lemma normRTLrec_iblock_istep_correct tge sp ib rs0 m0 rs1 m1 ofin1:
   iblock_istep tge sp None rs0 m0 (normRTLrec ib k) rs2 m2 ofin2.
 Proof.
   induction 1; simpl; intuition subst; eauto.
-  - (* Bnop *) autodestruct; eauto.
-  - (* Bop *) repeat econstructor; eauto.
-  - (* Bload *) inv LOAD.
-    + repeat econstructor; eauto.
-    + do 2 (econstructor; eauto).
-      eapply has_loaded_default; eauto.
+  - (* Bnop *)  autodestruct; eauto.
+  - (* Bop *)   repeat econstructor; eauto.
+  - (* Bload *) repeat (econstructor; eauto).
   - (* Bcond *) repeat econstructor; eauto.
     destruct ofin; intuition subst;
     destruct b; eapply IHISTEP; eauto.

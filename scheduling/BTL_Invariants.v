@@ -120,6 +120,8 @@ Require Import ValueDomain.
 Require Import IntPromotionCommon.
 Import HConsing.
 
+Local Open Scope option_monad_scope.
+
 (** * Syntax of symbolic values *)
 
 (** Additional informations attached to the stores.
@@ -135,7 +137,7 @@ Inductive sval :=
   | Sop (op:operation) (lsv: list_sval) (hid: hashcode)
   | Sfoldr (op:operation) (lsv: list_sval) (sv0: sval) (hid: hashcode)
   | Sload (sm: smem) (trap: trapping_mode) (chunk:memory_chunk)
-      (addr:addressing) (lsv:list_sval) (aaddr: option aval) (hid: hashcode)
+      (addr:addressing) (lsv:list_sval) (hid: hashcode)
   | SmayUndef (cond : okclause) (sv : sval) (hid : hashcode)
 (** list of symbolic values *)
 with list_sval :=
@@ -152,6 +154,7 @@ with okclause :=
   | OKalive (sv : sval)
   | OKpromotableOp   (op   : operation) (prom : op_promotion_ceq)   (sargs : list_sval)
   | OKpromotableCond (cond : condition) (prom : cond_promotion_ceq) (sargs : list_sval)
+  | OKaddrMatch (addr : addressing) (lsv : list_sval) (av : aval)
 .
 
 Definition fst_lsv lsv :=
@@ -171,8 +174,8 @@ Definition fSinput (r: reg) := Sinput r unknown_hid.
 Definition fSop (op:operation) (lsv: list_sval) := Sop op lsv unknown_hid.
 Definition fSfoldr (op:operation) (lsv: list_sval) (sv0: sval) := Sfoldr op lsv sv0 unknown_hid.
 Definition fSload (sm: smem) (trap: trapping_mode)
-  (chunk:memory_chunk) (addr:addressing) (lsv:list_sval) (aaddr:option aval)
- := Sload sm trap chunk addr lsv aaddr unknown_hid.
+  (chunk:memory_chunk) (addr:addressing) (lsv:list_sval)
+ := Sload sm trap chunk addr lsv unknown_hid.
 Definition fSmayUndef (cond : okclause) (sv : sval) := SmayUndef cond sv unknown_hid.
 
 Definition fSnil := Snil unknown_hid.
@@ -181,6 +184,9 @@ Definition fScons (sv: sval) (lsv: list_sval) := Scons sv lsv unknown_hid.
 Definition fSinit := Sinit unknown_hid.
 Definition fSstore (sm: smem) (chunk:memory_chunk) (addr:addressing) (lsv:list_sval) (sinfo:store_info) (srce: sval)
   := Sstore sm chunk addr lsv sinfo srce unknown_hid.
+
+Definition fOKaddrMatch (addr : addressing) (lsv : list_sval) (av : aval)
+  := OKaddrMatch addr lsv av.
 
 Scheme sval_mut := Induction for sval Sort Prop
 with list_sval_mut := Induction for list_sval Sort Prop
@@ -228,10 +234,19 @@ Inductive root_op: Type :=
   | Rload (trap: trapping_mode) (chunk: memory_chunk) (addr: addressing) (aaddr: option aval)
   .
 
+Definition fSmayUndef_opt (okc : option okclause) (sv : sval) : sval :=
+  match okc with
+  | Some okc => fSmayUndef okc sv
+  | None     => sv
+  end.
+
 Definition root_apply (o : root_op) (args : list_sval) (sm : smem): sval :=
   match o with
   | Rop op => fSop op args
-  | Rload trap chunk addr aaddr => fSload sm trap chunk addr args aaddr
+  | Rload trap chunk addr aaddr =>
+      fSmayUndef_opt
+        (SOME aaddr <- aaddr IN Some (fOKaddrMatch addr args aaddr))
+        (fSload sm trap chunk addr args)
   end.
 
 (** values in invariant *)
@@ -599,7 +614,7 @@ Fixpoint svfree (sv: sval) (r:reg): Prop :=
      lsvfree l r
   | Sfoldr _ lsv sv0 _ =>
      lsvfree lsv r /\ svfree sv0 r
-  | Sload sm _ _ _ lsv _ _ =>
+  | Sload sm _ _ _ lsv _ =>
      smfree sm r /\ lsvfree lsv r
   | SmayUndef cond sv _ =>
       okclausefree cond r /\ svfree sv r
@@ -620,6 +635,7 @@ with okclausefree (okc : okclause) (r : reg): Prop :=
   match okc with
   | OKalive sv => svfree sv r
   | OKpromotableOp _ _ sargs | OKpromotableCond _ _ sargs => lsvfree sargs r
+  | OKaddrMatch _ sargs _ => lsvfree sargs r
   end.
 
 (* [svfreem sv] holds when [sv] does not depends on the memory *)
@@ -633,7 +649,7 @@ Fixpoint svfreem (sv: sval): Prop :=
      op_depends_on_memory op = false
      /\ lsvfreem l
      /\ svfreem sv0
-  | Sload _ _ _ _ _ _ _ => False
+  | Sload _ _ _ _ _ _ => False
   | SmayUndef cond sv _ =>
       okclausefreem cond /\ svfreem sv
   end
@@ -646,7 +662,8 @@ with lsvfreem (lsv: list_sval): Prop :=
 with okclausefreem (okc : okclause): Prop :=
   match okc with
   | OKalive sv => svfreem sv
-  | OKpromotableOp _ _ sargs | OKpromotableCond _ _ sargs => False
+  | OKpromotableOp _ _ _ | OKpromotableCond _ _ _ => False
+  | OKaddrMatch _ _ _ => False
   end.
 
 (* NB: in this definition, a constraint in [si] written [r := Sinput r] is considered

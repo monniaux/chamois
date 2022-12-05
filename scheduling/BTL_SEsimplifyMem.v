@@ -23,7 +23,7 @@ Section IsIndexedAddr.
 
   Definition is_indexed_addr (addr : addressing) (ofs : ptrofs) : Prop :=
     forall F V (genv: Globalenvs.Genv.t F V) (sp: val) (args: list val)
-           (rb : Values.block) (rofs : ptrofs),
+(rb : Values.block) (rofs : ptrofs),
     eval_addressing genv sp addr args = Some (Vptr rb rofs) <->
     exists bofs, args = Vptr rb bofs :: nil /\ rofs = Ptrofs.add bofs ofs.
 
@@ -241,7 +241,7 @@ Record address := mk_addr {
 Definition eval_address (ctx : iblock_common_context) (a : address): option (Values.block * ptrofs) :=
   SOME args <- eval_list_sval ctx (a_args a) IN
   SOME v    <- eval_addressing (cge ctx) (csp ctx) (a_addr a) args IN
-  ASSERT (vmatch_opt_dec (ctx_bc ctx) v (a_aval a)) IN
+  ASSERT (if_Some_dec (ctx_bc ctx) (fun bc => if_Some_dec (a_aval a) (vmatch_dec bc v))) IN
   match v with
   | Vptr b o => Some (b, o)
   | _ => None
@@ -347,26 +347,96 @@ End DisjointnessCriteria.
 
 Section RewritingRules.
 
+Definition aSload sm trap chk addr args aaddr :=
+  fSmayUndef_opt
+    (SOME aaddr <- aaddr IN Some (fOKaddrMatch addr args aaddr))
+    (fSload sm trap chk addr args).
+
+Definition eval_aSload_def_0 trap (v : option val) : option val :=
+  match v with
+  | Some v => Some v
+  | None =>
+      match trap with
+      | TRAP   => None
+      | NOTRAP => Some Vundef
+      end
+  end.
+
+Definition eval_aSload_def_1 ctx trap chk addr args m :=
+  SOME args <- eval_list_sval ctx args IN
+  match trap with
+  | TRAP   =>
+      SOME v <- eval_addressing (cge ctx) (csp ctx) addr args IN
+      match v with
+      | Vptr b ofs =>
+          match Mem.load chk m b (Ptrofs.unsigned ofs) with
+          | Some v => Some Vundef
+          | None   => None
+          end
+      | _ => None
+      end
+  | NOTRAP => Some Vundef
+  end.
+
+Lemma eval_aSload_def_1_unchanged ctx trap chk addr args m0 m1
+  (EQ_PERM : forall b ofs k p, Mem.perm m0 b ofs k p <-> Mem.perm m1 b ofs k p):
+  eval_aSload_def_1 ctx trap chk addr args m0 = eval_aSload_def_1 ctx trap chk addr args m1.
+Proof.
+  unfold eval_aSload_def_1; repeat autodestruct; [intros LKO LOK|intros LOK LKO]; exfalso;
+  (eapply load_success_iff; [|eapply LKO]);
+  apply Mem.load_valid_access in LOK; revert LOK;
+  unfold Mem.valid_access, Mem.range_perm; setoid_rewrite EQ_PERM; auto.
+Qed.
+
+Lemma eval_aSload_eq ctx sm m trap chk addr args aaddr
+  (MEM  : eval_smem ctx sm = Some m):
+  eval_sval ctx (aSload sm trap chk addr args aaddr) =
+  match eval_address ctx (mk_addr chk addr args aaddr) with
+  | Some (b, ofs) => eval_aSload_def_0 trap (Mem.load chk m b (Ptrofs.unsigned ofs))
+  | None => eval_aSload_def_1 ctx trap chk addr args m
+  end.
+Proof.
+  unfold aSload, eval_address, eval_aSload_def_0, eval_aSload_def_1, if_Some_dec; simpl.
+  destruct aaddr; simpl;
+  unfold adp_addr_match_dec, adp_addr_match, if_Some_dec, Mem.loadv, proj_sumbool; simpl;
+  rewrite MEM;
+  repeat (autodestruct; simpl).
+Qed.
+
+Definition eval_aSstore_eq ctx sm chk addr args sinfo sv hc:
+  eval_smem ctx (Sstore sm chk addr args sinfo sv hc) =
+  SOME a <- eval_address ctx (mk_addr chk addr args (store_aaddr sinfo)) IN
+  let (b, ofs) := a in
+  SOME v <- eval_sval ctx sv IN
+  SOME m <- eval_smem ctx sm IN
+  Mem.store chk m b (Ptrofs.unsigned ofs) v.
+Proof.
+  simpl; unfold eval_address, adp_Sstore_dec, Mem.storev, if_Some_dec.
+  repeat (simpl; autodestruct).
+Qed.
+
 (* This is a particular case of rewrite_load_equiv_on + disjoint_store_smem_equiv_on *)
 Lemma rewrite_load_store ctx (sm : smem) (trap : trapping_mode) (chk0 chk1 : memory_chunk)
-  (addr0 addr1 : addressing) (args0 args1 : list_sval) (sv1 : sval) aaddr0 sinfo1 hc0 hc1
+  (addr0 addr1 : addressing) (args0 args1 : list_sval) (sv1 : sval) aaddr0 sinfo1 hc0
   (DJ : addr_disjoint ctx (mk_addr chk0 addr0 args0 aaddr0)
                           (mk_addr chk1 addr1 args1 (store_aaddr sinfo1))):
   let sm' := Sstore sm chk1 addr1 args1 sinfo1 sv1 hc0 in
   alive (eval_smem ctx sm') ->
   sval_equiv ctx
-    (Sload  sm' trap chk0 addr0 args0 aaddr0 hc1)
-    (fSload sm  trap chk0 addr0 args0 aaddr0).
+    (aSload sm' trap chk0 addr0 args0 aaddr0)
+    (aSload sm  trap chk0 addr0 args0 aaddr0).
 Proof.
-  simpl.
-  intro MALIVE; revert MALIVE DJ.
-  unfold addr_disjoint, eval_address, Mem.storev; simpl.
-  do 6 (autodestruct; intro); simpl.
-  case Mem.store as [m1|] eqn:STORE; [intros _|congruence].
-  do 4 (autodestruct; intro); simpl; intro DJ.
-  set (load1 := Mem.load _ m1 _ _). set (load0 := Mem.load _ m  _ _).
-  replace load0 with load1. reflexivity.
-  eapply Mem.load_store_other; eauto.
+  intros sm' MEM'.
+  apply elim_alive in MEM' as (m' & MEM').
+  erewrite eval_aSload_eq by eassumption.
+  subst sm'; revert MEM' DJ.
+  rewrite eval_aSstore_eq; unfold addr_disjoint; simpl.
+  do 4 (autodestruct; intro); simpl; intro STORE.
+  erewrite eval_aSload_eq by eassumption.
+  case eval_address as [[]|] in |-*; simpl.
+  - intro; f_equal. eapply Mem.load_store_other; eauto.
+  - intros. apply eval_aSload_def_1_unchanged.
+    symmetry; eapply perm_store_iff; eauto.
 Qed.
 
 Lemma rewrite_store_store ctx (sm : smem) (chk0 chk1 : memory_chunk)
@@ -377,13 +447,17 @@ Lemma rewrite_store_store ctx (sm : smem) (chk0 chk1 : memory_chunk)
     (Sstore  (Sstore  sm chk1 addr1 args1 sinfo1 sv1 hc1) chk0 addr0 args0 sinfo0 sv0 hc0)
     (fSstore (fSstore sm chk0 addr0 args0 sinfo0 sv0    ) chk1 addr1 args1 sinfo1 sv1).
 Proof.
-  revert DJ; simpl; unfold addr_disjoint, eval_address, Mem.storev; simpl.
+  unfold fSstore.
+  rewrite !eval_aSstore_eq.
+  unfold addr_disjoint in DJ.
+  do 2 (case eval_address as [[]|]; [|solve [repeat autodestruct]]).
+  simpl in DJ.
   repeat autodestruct.
   2,3:
     repeat (let H := fresh "H" in intro H; try apply store_fail_iff in H);
     try ((idtac + symmetry); apply store_fail_iff);
     eauto using Mem.store_valid_access_2.
-  simpl; intros.
+  intros.
   eapply Mem.store_store_other; eauto.
 Qed.
 
@@ -440,19 +514,18 @@ Inductive addr_range (ctx : iblock_common_context) (a : address)
       (EVAL_ADDR: eval_address ctx a = Some (b, ofs))
       (RANGE: Ptrofs.unsigned ofs <= i < Ptrofs.unsigned ofs + size_chunk (a_chunk a)).
 
-Lemma rewrite_load_equiv_on ctx sm0 sm1 trap chk addr sargs aaddr hc0 hc1:
+Lemma rewrite_load_equiv_on ctx sm0 sm1 trap chk addr sargs aaddr:
   let a := mk_addr chk addr sargs aaddr in
   smem_equiv_on (addr_range ctx a) ctx sm0 sm1 ->
-  sval_equiv ctx (Sload sm0 trap chk addr sargs aaddr hc0)
-                 (Sload sm1 trap chk addr sargs aaddr hc1).
+  sval_equiv ctx (aSload sm0 trap chk addr sargs aaddr)
+                 (aSload sm1 trap chk addr sargs aaddr).
 Proof.
   intros a [].
-  specialize (eq_refl (eval_address ctx a)); set (a_v := eval_address ctx a) at 1.
-  simpl; unfold a, eval_address, Mem.loadv; rewrite EVAL_M0, EVAL_M1; simpl.
-  do 4 (autodestruct; intro); intro a_eval; subst a_v.
-  set (load1 := Mem.load _ m1 _ _). set (load0 := Mem.load _ m0 _ _).
-  replace load1 with load0. reflexivity.
-  eapply load_equiv_on. eassumption.
+  erewrite !eval_aSload_eq by eassumption.
+  case eval_address as [[]|] eqn:ADDR.
+    2:{ apply eval_aSload_def_1_unchanged. apply EQ_ON. }
+  f_equal.
+  eapply load_equiv_on. apply EQ_ON.
   intros; eexists; eauto.
 Qed.
 
@@ -463,17 +536,16 @@ Lemma apply_store_smem_equiv_on P ctx sm0 sm1 chk addr sargs sinfo sv hc0 hc1:
   alive (eval_smem ctx sm0') ->
   smem_equiv_on P ctx sm0' sm1'.
 Proof.
-  intros [m0 m1 M0 M1 EM] sm0' sm1'.
-  case (eval_smem ctx sm0') as [m0'|] eqn:M0'. 2:congruence. intros _.
-  revert M0'. simpl. unfold Mem.storev. rewrite M0.
-  repeat autodestruct. intros _ EQ_SV EQ_VM EQ_AD EQ_AG M0'.
+  intros [m0 m1 M0 M1 EM].
+  cbn zeta; rewrite eval_aSstore_eq, M0.
+  repeat autodestruct; intros EVAL _ EADDR.
+  intros M0'. apply elim_alive in M0' as (m0' & M0').
   apply Mem.store_valid_access_3 in M0' as A0.
   apply (mem_equiv_on_valid_access _ EM) in A0.
   eapply Mem.valid_access_store in A0 as [m1' M1'].
   exists m0' m1'.
-  - simpl. rewrite EQ_AG, EQ_AD, EQ_VM, M0, EQ_SV. apply M0'.
-  - simpl. rewrite EQ_AG, EQ_AD, EQ_VM, M1, EQ_SV. apply M1'.
-  - eapply store_morph_equiv_on; eauto.
+    1,2:rewrite eval_aSstore_eq, EADDR, EVAL, ?M0, ?M1; eassumption.
+  eapply store_morph_equiv_on; eauto.
 Qed.
 
 Lemma disjoint_store_smem_equiv_on ctx a sm0 chk addr sargs sinfo sv hc
@@ -483,15 +555,16 @@ Lemma disjoint_store_smem_equiv_on ctx a sm0 chk addr sargs sinfo sv hc
   forall (MALIVE: alive (eval_smem ctx sm1)),
   smem_equiv_on range ctx sm0 sm1.
 Proof.
-  intros ? ? MALIVE; revert MALIVE DJ.
-  simpl; unfold addr_disjoint, Mem.storev, Val.offset_ptr, Val.addl, eval_address at 2; simpl.
-  do 6 (autodestruct; intro); simpl.
-  case Mem.store as [m1|] eqn:STORE; [intros _|congruence].
+  cbn zeta; rewrite eval_aSstore_eq.
+  unfold addr_disjoint in DJ.
+  repeat autodestruct; intros EMEM EVAL _ EADDR.
+  intros M1. apply elim_alive in M1 as (m1 & STORE).
   eexists _ m1; eauto.
-  - simpl. rewrite EQ, EQ0, EQ1, EQ2, EQ3. apply STORE.
-  - eapply store_equiv_on. eassumption.
+  - rewrite eval_aSstore_eq, EADDR, EVAL, EMEM. exact STORE.
+  - eapply store_equiv_on. exact STORE.
     intros i' RANGE0 [ofs EVAL_ADDR RANGE1].
-    rewrite EVAL_ADDR in DJ; case DJ as [|DJ]; [congruence|].
+    rewrite EVAL_ADDR in DJ; simpl in DJ.
+    case DJ as [|DJ]; [congruence|].
     lia.
 Qed.
 
@@ -631,8 +704,8 @@ Program Definition rewrite_load_impl (sm: smem)
   (trap : trapping_mode) (chk: memory_chunk) (addr: addressing) (sargs : list_sval) aaddr
   : {sv : sval |
       forall ctx, ctx_pre ctx -> alive (eval_smem ctx sm) ->
-                  sval_equiv ctx sv (fSload sm trap chk addr sargs aaddr)}
-  := fSload (rewrite_stores_under_load sm (mk_addr chk addr sargs aaddr)) trap chk addr sargs aaddr.
+                  sval_equiv ctx sv (aSload sm trap chk addr sargs aaddr)}
+  := aSload (rewrite_stores_under_load sm (mk_addr chk addr sargs aaddr)) trap chk addr sargs aaddr.
 Next Obligation.
   intros ctx PRE MALIVE.
   case rewrite_stores_under_load as [sm' SM].
@@ -701,15 +774,13 @@ Lemma rewrite_load_correct
    (ctx : iblock_common_context) (RRULES: rrules_set) strict sm trap chunk addr sargs aaddr rew
    (STRICT: ctx_strict_reflect (ctx_bc ctx) strict)
    (RW: rewrite_load RRULES strict sm trap chunk addr sargs aaddr = Some rew):
-   let r := eval_sval ctx (fSload sm trap chunk addr sargs aaddr) in
-   alive (eval_smem ctx sm) -> eval_sval ctx rew = r.
+   alive (eval_smem ctx sm) ->
+   sval_equiv ctx rew (root_apply (Rload trap chunk addr aaddr) sargs sm).
 Proof.
-  destruct RRULES; unfold rewrite_load, rrules_filter in RW;
-  simpl in RW; try congruence.
-  1: destruct abs; try congruence.
-  all: case rewrite_load_impl as [? H] in RW; inv RW;
-       apply H; unfold test_disjoint_pre; inversion STRICT;
-       trivial; congruence.
+  unfold rewrite_load in RW.
+  destruct rrules_filter in RW; [injection RW as <-|discriminate RW].
+  case rewrite_load_impl as [rew H]; apply H.
+  unfold test_disjoint_pre; inversion STRICT; trivial; congruence.
 Qed.
 Global Opaque rewrite_load.
 
@@ -733,8 +804,8 @@ Lemma rewrite_store_correct
 Proof.
   destruct RRULES; simpl in RW; try congruence.
   - (*Case RRschedule*)
-    case rewrite_store_impl as [[rw H]|] in RW; try congruence.
-    injection RW as <-; apply H.
+    case rewrite_store_impl as [[rw H]|] in RW; [injection RW as <-|discriminate RW].
+    apply H.
     unfold test_disjoint_pre. inversion STRICT; trivial; congruence.
 Qed.
 Global Opaque rewrite_store.

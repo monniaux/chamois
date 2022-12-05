@@ -260,9 +260,39 @@ Local Open Scope option_monad_scope.
 
 Local Hint Constructors has_loaded: core.
 
+Section AdditionnalProperties.
+
 (* Additional properties that are not part of the standard semantics (that is the one equivalent of RTL)
    but that are enforced to be propagated.
-   Those assertions are enabled only in the strict version of the semantics. *)
+   Those assertions are enabled only in the strict version of the semantics.
+   There are two kind of additions:
+   - the adp_* are assertions: the semantics raises an error if they are not satisfied
+   - the udp_* are may_undef operations: if they are not satisfied, the result of the operation
+     is replaced by [Vundef]. *)
+
+Inductive may_undef_prop (f : block_classification -> Prop) (x : val)
+  : option block_classification -> val -> Prop :=
+  | MayUndefLax : may_undef_prop f x None x
+  | MayUndefTrue  bc (U_TRUE  :  f bc): may_undef_prop f x (Some bc) x
+  | MayUndefFalse bc (U_FALSE : ~f bc): may_undef_prop f x (Some bc) Vundef.
+
+Lemma may_undef_prop_lax f x x':
+  may_undef_prop f x None x' <-> x' = x.
+Proof.
+  split.
+  - inversion 1; reflexivity.
+  - intros ->; constructor.
+Qed.
+
+Lemma may_undef_morph f0 f1 x bc y
+  (F_EQ : forall bc, f0 bc <-> f1 bc):
+  may_undef_prop f0 x bc y <-> may_undef_prop f1 x bc y.
+Proof.
+  split; (inversion 1; [constructor 1|constructor 2|constructor 3]);
+  first [rewrite F_EQ | rewrite <- F_EQ]; assumption.
+Qed.
+
+(* Bop*)
 
 (* we fix [sp] and [m] to make [adp_op] decidable *)
 Definition adp_op_promotable (sp : val) (m : mem) (op : operation) (prom : op_promotion_ceq) (args : list val)
@@ -277,11 +307,62 @@ Definition is_promotable_op (iprom : inst_promotion_info) : option op_promotion_
   | _ => None
   end.
 
-Definition adp_op (bc : option block_classification)
-                  (sp : val) (m : mem) (op : operation) (args : list val) (iinfo : inst_info) : Prop :=
-  if_Some bc (fun _ =>
-    if_Some (is_promotable_op iinfo.(inst_promotion)) (fun prom =>
-      adp_op_promotable sp m op prom args)).
+Definition adp_op (sp : val) (m : mem) (op : operation) (args : list val) (iinfo : inst_info) : Prop :=
+  if_Some (is_promotable_op iinfo.(inst_promotion)) (fun prom =>
+    adp_op_promotable sp m op prom args).
+
+(* Bload *)
+
+Definition adp_addr_match (bc : block_classification) (sp : val) (addr : addressing) (args : list val)
+                          (aa : aval) : Prop :=
+  if_Some (eval_addressing ge sp addr args) (fun va => vmatch bc va aa).
+
+Definition udp_load (bc : block_classification) (sp : val) (addr:addressing) (args:list val)
+                    (iinfo: inst_info) : Prop :=
+  if_Some iinfo.(addr_aval) (adp_addr_match bc sp addr args).
+
+(* Bstore *)
+
+(* We could directly consider the computed address ? *)
+Definition adp_store (bc : block_classification) (sp : val) (addr : addressing) (args : list val)
+                     (iinfo: inst_info) : Prop :=
+  if_Some iinfo.(addr_aval) (adp_addr_match bc sp addr args).
+
+(* Bcond *)
+
+Definition adp_cond_promotable (m : mem) (cond : condition) (prom : cond_promotion_ceq) (args : list val) : Prop :=
+  sound_cond_promotion (promotable_cond_strong m) cond prom args /\
+  list_val_promotes_eq prom.(cond_prom_args_eq) args.
+
+Definition is_promotable_cond (iprom : inst_promotion_info) : option cond_promotion_ceq :=
+  match iprom with
+  | IPromotableCond prom => Some prom
+  | _ => None
+  end.
+
+Definition adp_cond (m : mem) (cond : condition) (args : list val) (iinfo : inst_info) : Prop :=
+  if_Some (is_promotable_cond iinfo.(inst_promotion)) (fun prom =>
+    adp_cond_promotable m cond prom args).
+
+
+(* Decidability of the additionnal properties *)
+
+Section Decidability.
+
+Definition if_Some_dec [A P] (x : option A) (p : forall x : A, {P x}+{~P x})
+  : { if_Some x P }+{~ if_Some x P} :=
+  match x with
+  | Some x => p x
+  | None   => left Logic.I
+  end.
+
+Program Definition may_undef_val [F] (f : forall bc, {F bc}+{~F bc}) x bc
+  : {y | forall y', may_undef_prop F x bc y' <-> y' = y} :=
+  match bc with
+  | None    => x
+  | Some bc => if f bc then x else Vundef
+  end.
+Solve All Obligations with (cbn; intros; split; [inversion 1 | intros ->; constructor]; tauto).
 
 Lemma forall_bool_decidable [P : bool -> Prop] (p : forall b, {P b}+{~P b}):
   {forall b, P b}+{~forall b, P b}.
@@ -332,52 +413,20 @@ Proof.
   apply and_decidable. 2:apply and_decidable.
   - unfold sound_op_promotion.
     apply forall_bool_decidable; intro.
-    case op_prom_sgb as [op'|]; simpl; [|left; constructor].
+    apply if_Some_dec; intro.
     apply promotable_op_strong_dec.
   - apply list_val_promotes_eq_dec.
   - unfold if_Some; do 2 (autodestruct; try solve [left; constructor]).
     intros; apply Val.eq.
 Qed.
 
-Lemma adp_op_dec bc sp m op args iinfo
-  : {adp_op bc sp m op args iinfo}+{~adp_op bc sp m op args iinfo}.
+Lemma adp_op_dec sp m op args iinfo
+  : {adp_op sp m op args iinfo}+{~adp_op sp m op args iinfo}.
 Proof.
   unfold adp_op.
-  case bc as [|]; simpl; [|left; trivial].
-  destruct is_promotable_op; simpl; try solve [left; trivial].
+  apply if_Some_dec; intro.
   apply adp_op_promotable_dec.
 Defined.
-
-Lemma adp_op_promotable_valid_pointer_eq sp op prom args m1 m2
-  (VPE : forall b z, Mem.valid_pointer m1 b z = Mem.valid_pointer m2 b z):
-  adp_op_promotable sp m1 op prom args <-> adp_op_promotable sp m2 op prom args.
-Proof.
-  unfold adp_op_promotable.
-  repeat apply Morphisms_Prop.and_iff_morphism; try reflexivity.
-  - unfold sound_op_promotion, promotable_op_strong.
-    setoid_rewrite if_Some_iff.
-    setoid_rewrite op_valid_pointer_eq with (m1:=m1). 2,3:eassumption.
-    reflexivity.
-  - case op_prom_res_eq; try reflexivity.
-    erewrite op_valid_pointer_eq by eassumption.
-    reflexivity.
-Qed.
-
-Definition adp_cond_promotable (m : mem) (cond : condition) (prom : cond_promotion_ceq) (args : list val) : Prop :=
-  sound_cond_promotion (promotable_cond_strong m) cond prom args /\
-  list_val_promotes_eq prom.(cond_prom_args_eq) args.
-
-Definition is_promotable_cond (iprom : inst_promotion_info) : option cond_promotion_ceq :=
-  match iprom with
-  | IPromotableCond prom => Some prom
-  | _ => None
-  end.
-
-Definition adp_cond (bc : option block_classification) (m : mem)
-                    (cond : condition) (args : list val) (iinfo : inst_info) : Prop :=
-  if_Some bc (fun _ =>
-    if_Some (is_promotable_cond iinfo.(inst_promotion)) (fun prom =>
-      adp_cond_promotable m cond prom args)).
 
 Lemma promotable_cond_strong_dec m sgn cond cond' args:
   let P := promotable_cond_strong m sgn cond cond' args in
@@ -395,98 +444,18 @@ Lemma adp_cond_promotable_dec m cond prom args:
 Proof.
   apply and_decidable.
   - apply forall_bool_decidable; intro.
-    case cond_prom_sgb as [cond'|]; simpl; [|left; constructor].
+    apply if_Some_dec; intro.
     apply promotable_cond_strong_dec.
   - apply list_val_promotes_eq_dec.
 Qed.
 
-Lemma adp_cond_dec bc m cond args iinfo
-  : {adp_cond bc m cond args iinfo}+{~adp_cond bc m cond args iinfo}.
+Lemma adp_cond_dec m cond args iinfo
+  : {adp_cond m cond args iinfo}+{~adp_cond m cond args iinfo}.
 Proof.
   unfold adp_cond.
-  case bc as [|]; simpl; [|left; trivial].
-  destruct is_promotable_cond; simpl; try solve [left; trivial].
+  apply if_Some_dec; intro.
   apply adp_cond_promotable_dec.
 Defined.
-
-Lemma adp_cond_promotable_valid_pointer_eq cond prom args m1 m2
-  (VPE : forall b z, Mem.valid_pointer m1 b z = Mem.valid_pointer m2 b z):
-  adp_cond_promotable m1 cond prom args <-> adp_cond_promotable m2 cond prom args.
-Proof.
-  unfold adp_cond_promotable.
-  repeat apply Morphisms_Prop.and_iff_morphism; try reflexivity.
-  unfold sound_cond_promotion, promotable_cond_strong.
-  setoid_rewrite if_Some_iff.
-  setoid_rewrite cond_valid_pointer_eq with (m1:=m1). 2,3:eassumption.
-  reflexivity.
-Qed.
-
-Definition vmatch_opt (bc : option block_classification) (v : val) (a : option aval) : Prop :=
-  match bc, a with
-  | Some bc, Some a => vmatch bc v a
-  | _, _            => True
-  end.
-
-Inductive has_loaded (sp : val) (bc : option block_classification) (rs : Regmap.t val) (m : mem)
-    (chunk : memory_chunk) (addr : addressing) (args : list positive) (aaddr : option aval) (v : val):
-    trapping_mode -> Prop :=
-  | has_loaded_normal (a : val) (trap : trapping_mode)
-      (EVAL: eval_addressing ge sp addr rs ## args = Some a)
-      (VMATCH: vmatch_opt bc a aaddr)
-      (LOAD: Mem.loadv chunk m a = Some v):
-      has_loaded sp bc rs m chunk addr args aaddr v trap
-  | has_loaded_default
-      (LOAD: forall a : val,
-        eval_addressing ge sp addr rs ## args = Some a ->
-        vmatch_opt bc a aaddr ->
-        Mem.loadv chunk m a = None)
-      (DEFAULT: v = Vundef):
-      has_loaded sp bc rs m chunk addr args aaddr v NOTRAP.
-
-Lemma has_loaded_iff_RTL sp rs m chunk addr args aaddr v trap:
-  has_loaded sp None rs m chunk addr args aaddr v trap <->
-  RTL.has_loaded ge sp rs m chunk addr args v trap.
-Proof.
-  split; (inversion 1; [econstructor 1 | econstructor 2]; simpl in *; eauto).
-Qed.
-
-(** internal big-step execution of one iblock *)
-Inductive iblock_istep sp (bc : option block_classification):
-      regset -> mem -> iblock -> regset -> mem -> option final -> Prop :=
-  | exec_final rs m fin iinfo: iblock_istep sp bc rs m (BF fin iinfo) rs m (Some fin)
-  | exec_nop rs m oiinfo: iblock_istep sp bc rs m (Bnop oiinfo) rs m None
-  | exec_op rs m op args res v iinfo
-     (EVAL: eval_operation ge sp op rs##args m = Some v)
-     (ADP : adp_op bc sp m op rs##args iinfo)
-     : iblock_istep sp bc rs m (Bop op args res iinfo) (rs#res <- v) m None
-  | exec_load rs m trap chunk addr args dst v (iinfo : inst_info)
-     (LOAD: has_loaded sp bc rs m chunk addr args iinfo.(addr_aval) v trap)
-     : iblock_istep sp bc rs m (Bload trap chunk addr args dst iinfo) (rs#dst <- v) m None
-  | exec_store rs m chunk addr args src a m' (iinfo : inst_info)
-     (EVAL: eval_addressing ge sp addr rs##args = Some a)
-     (VMATCH: vmatch_opt bc a iinfo.(addr_aval))
-     (STORE: Mem.storev chunk m a rs#src = Some m')
-     : iblock_istep sp bc rs m (Bstore chunk addr args src iinfo) rs m' None
-  | exec_seq_stop rs m b1 b2 rs' m' fin
-     (EXEC: iblock_istep sp bc rs m b1 rs' m' (Some fin))
-     : iblock_istep sp bc rs m (Bseq b1 b2) rs' m' (Some fin)
-  | exec_seq_continue rs m b1 b2 rs1 m1 rs' m' ofin
-     (EXEC1: iblock_istep sp bc rs m b1 rs1 m1 None)
-     (EXEC2: iblock_istep sp bc rs1 m1 b2 rs' m' ofin)
-     : iblock_istep sp bc rs m (Bseq b1 b2) rs' m' ofin
-  | exec_cond rs m cond args ifso ifnot b rs' m' ofin iinfo
-     (EVAL: eval_condition cond rs##args m = Some b)
-     (ADP: adp_cond bc m cond rs##args iinfo)
-     (EXEC: iblock_istep sp bc rs m (if b then ifso else ifnot) rs' m' ofin)
-     : iblock_istep sp bc rs m (Bcond cond args ifso ifnot iinfo) rs' m' ofin
-  .
-Local Hint Constructors iblock_istep: core.
-
-(** A functional variant [iblock_istep_run] of [iblock_istep].
-Lemma [iblock_istep_run_equiv] below provides a proof that "relation" [iblock_istep] is a "partial function".
-*)
-
-(* In order to define [iblock_istep_run], we need the [vmatch] relation to be decidable *)
 
 Lemma Z_bounded_dec (lb : Z) (ub : Z) (P : Z -> Prop) (dec : forall m, {P m}+{~P m}):
   let PI := forall m, lb <= m < ub -> P m in
@@ -549,15 +518,118 @@ Proof.
   - case (pmatch_dec bc b i p) as [|]; [left; constructor | right; inversion 1]; auto.
 Qed.
 
-Definition vmatch_opt_dec bc v a:
-  {vmatch_opt bc v a}+{~vmatch_opt bc v a}.
+Definition adp_addr_match_dec bc sp addr args aa:
+  let P := adp_addr_match bc sp addr args aa in {P}+{~P}.
 Proof.
-  case bc as [bc|]; [|simpl; left; trivial].
-  case a  as [a |]; [|simpl; left; trivial].
+  apply if_Some_dec; intro.
   apply vmatch_dec.
 Defined.
 
-Fixpoint iblock_istep_run sp bc ib rs m: option outcome := 
+Lemma udp_load_dec bc sp addr args iinfo:
+  let P := udp_load bc sp addr args iinfo in {P}+{~P}.
+Proof.
+  apply if_Some_dec; intro.
+  apply adp_addr_match_dec.
+Qed.
+
+Lemma adp_store_dec bc sp addr args iinfo:
+  let P := adp_store bc sp addr args iinfo in {P}+{~P}.
+Proof.
+  apply if_Some_dec; intro.
+  apply adp_addr_match_dec.
+Qed.
+
+End Decidability.
+
+(* Preservation by memory changes preserving [valid_pointer] *)
+
+Section ValidPointerPreservation.
+  Variables m1 m2 : mem.
+  Hypothesis VPE : forall b z, Mem.valid_pointer m1 b z = Mem.valid_pointer m2 b z.
+
+Lemma adp_op_promotable_valid_pointer_eq sp op prom args:
+  adp_op_promotable sp m1 op prom args <-> adp_op_promotable sp m2 op prom args.
+Proof.
+  unfold adp_op_promotable.
+  repeat apply Morphisms_Prop.and_iff_morphism; try reflexivity.
+  - unfold sound_op_promotion, promotable_op_strong.
+    setoid_rewrite if_Some_iff.
+    setoid_rewrite op_valid_pointer_eq with (m1:=m1). 2,3:eassumption.
+    reflexivity.
+  - case op_prom_res_eq; try reflexivity.
+    erewrite op_valid_pointer_eq by eassumption.
+    reflexivity.
+Qed.
+
+Lemma adp_op_valid_pointer_eq sp op args iinfo:
+  adp_op sp m1 op args iinfo <-> adp_op sp m2 op args iinfo.
+Proof.
+  unfold adp_op; rewrite !if_Some_iff.
+  setoid_rewrite adp_op_promotable_valid_pointer_eq.
+  reflexivity.
+Qed.
+
+Lemma adp_cond_promotable_valid_pointer_eq cond prom args:
+  adp_cond_promotable m1 cond prom args <-> adp_cond_promotable m2 cond prom args.
+Proof.
+  unfold adp_cond_promotable.
+  repeat apply Morphisms_Prop.and_iff_morphism; try reflexivity.
+  unfold sound_cond_promotion, promotable_cond_strong.
+  setoid_rewrite if_Some_iff.
+  setoid_rewrite cond_valid_pointer_eq with (m1:=m1). 2,3:eassumption.
+  reflexivity.
+Qed.
+
+Lemma adp_cond_valid_pointer_eq cond args iinfo:
+  adp_cond m1 cond args iinfo <-> adp_cond m2 cond args iinfo.
+Proof.
+  unfold adp_cond; rewrite !if_Some_iff.
+  setoid_rewrite adp_cond_promotable_valid_pointer_eq.
+  reflexivity.
+Qed.
+
+End ValidPointerPreservation.
+
+End AdditionnalProperties.
+
+(** internal big-step execution of one iblock *)
+Inductive iblock_istep sp (bc : option block_classification):
+      regset -> mem -> iblock -> regset -> mem -> option final -> Prop :=
+  | exec_final rs m fin iinfo: iblock_istep sp bc rs m (BF fin iinfo) rs m (Some fin)
+  | exec_nop rs m oiinfo: iblock_istep sp bc rs m (Bnop oiinfo) rs m None
+  | exec_op rs m op args res v iinfo
+     (EVAL: eval_operation ge sp op rs##args m = Some v)
+     (ADP : if_Some bc (fun _ => adp_op sp m op rs##args iinfo))
+     : iblock_istep sp bc rs m (Bop op args res iinfo) (rs#res <- v) m None
+  | exec_load rs m trap chunk addr args dst v v' (iinfo : inst_info)
+     (LOAD: has_loaded ge sp rs m chunk addr args v trap)
+     (UDP : may_undef_prop (fun bc => udp_load bc sp addr rs##args iinfo) v bc v')
+     : iblock_istep sp bc rs m (Bload trap chunk addr args dst iinfo) (rs#dst <- v') m None
+  | exec_store rs m chunk addr args src a m' (iinfo : inst_info)
+     (EVAL: eval_addressing ge sp addr rs##args = Some a)
+     (ADP : if_Some bc (fun bc => adp_store bc sp addr rs##args iinfo))
+     (STORE: Mem.storev chunk m a rs#src = Some m')
+     : iblock_istep sp bc rs m (Bstore chunk addr args src iinfo) rs m' None
+  | exec_seq_stop rs m b1 b2 rs' m' fin
+     (EXEC: iblock_istep sp bc rs m b1 rs' m' (Some fin))
+     : iblock_istep sp bc rs m (Bseq b1 b2) rs' m' (Some fin)
+  | exec_seq_continue rs m b1 b2 rs1 m1 rs' m' ofin
+     (EXEC1: iblock_istep sp bc rs m b1 rs1 m1 None)
+     (EXEC2: iblock_istep sp bc rs1 m1 b2 rs' m' ofin)
+     : iblock_istep sp bc rs m (Bseq b1 b2) rs' m' ofin
+  | exec_cond rs m cond args ifso ifnot b rs' m' ofin iinfo
+     (EVAL: eval_condition cond rs##args m = Some b)
+     (ADP: if_Some bc (fun _ => adp_cond m cond rs##args iinfo))
+     (EXEC: iblock_istep sp bc rs m (if b then ifso else ifnot) rs' m' ofin)
+     : iblock_istep sp bc rs m (Bcond cond args ifso ifnot iinfo) rs' m' ofin
+  .
+Local Hint Constructors iblock_istep: core.
+
+(** A functional variant [iblock_istep_run] of [iblock_istep].
+Lemma [iblock_istep_run_equiv] below provides a proof that "relation" [iblock_istep] is a "partial function".
+*)
+
+Fixpoint iblock_istep_run sp (bc : option block_classification) ib rs m: option outcome := 
   match ib with
   | BF fin _ =>
       Some {| _rs := rs; _m := m; _fin := Some fin |}
@@ -565,28 +637,28 @@ Fixpoint iblock_istep_run sp bc ib rs m: option outcome :=
   | Bnop _ =>
       Some {| _rs := rs; _m:= m; _fin := None |}
   | Bop op args res iinfo =>
-      ASSERT (adp_op_dec bc sp m op rs##args iinfo) IN
+      ASSERT (if_Some_dec bc (fun _ => adp_op_dec sp m op rs##args iinfo)) IN
       SOME v <- eval_operation ge sp op rs##args m IN
       Some {| _rs := rs#res <- v; _m:= m; _fin := None |}
   | Bload TRAP chunk addr args dst iinfo =>
       SOME a <- eval_addressing ge sp addr rs##args  IN
-      ASSERT (vmatch_opt_dec bc a iinfo.(addr_aval)) IN
       SOME v <- Mem.loadv chunk m a IN
-      Some {| _rs := rs#dst <- v; _m:= m; _fin := None |}
+      let v' := may_undef_val (fun bc => udp_load_dec bc sp addr rs##args iinfo) v bc in
+      Some {| _rs := rs#dst <- (`v'); _m:= m; _fin := None |}
   | Bload NOTRAP chunk addr args dst iinfo =>
-      match eval_addressing ge sp addr rs##args with
-      | Some a =>
-          match vmatch_opt_dec bc a iinfo.(addr_aval), Mem.loadv chunk m a with
-          | left _, Some v => Some {| _rs := rs#dst <- v; _m:= m; _fin := None |}
-          | _, _ =>
-              Some {| _rs := rs#dst <- Vundef; _m:= m; _fin := None |}
-          end
-      | None =>
-          Some {| _rs := rs#dst <- Vundef; _m:= m; _fin := None |}
-      end
+      let v := match eval_addressing ge sp addr rs##args with
+               | Some a =>
+                   match Mem.loadv chunk m a with
+                   | Some v => v
+                   | None   => Vundef
+                   end
+               | None => Vundef
+               end in
+      let v' := may_undef_val (fun bc => udp_load_dec bc sp addr rs##args iinfo) v bc in
+      Some {| _rs := rs#dst <- (`v'); _m:= m; _fin := None |}
   | Bstore chunk addr args src iinfo =>
       SOME a <- eval_addressing ge sp addr rs##args  IN
-      ASSERT (vmatch_opt_dec bc a iinfo.(addr_aval)) IN
+      ASSERT (if_Some_dec bc (fun bc => adp_store_dec bc sp addr rs##args iinfo)) IN
       SOME m' <- Mem.storev chunk m a rs#src IN
       Some {| _rs := rs; _m:= m'; _fin := None |}
  (* composed instructions *)
@@ -597,26 +669,31 @@ Fixpoint iblock_istep_run sp bc ib rs m: option outcome :=
       | _ => Some out1 (* stop execution on the 1st final instruction *)
       end
   | Bcond cond args ifso ifnot iinfo =>
-      ASSERT (adp_cond_dec bc m cond rs##args iinfo) IN
+      ASSERT (if_Some_dec bc (fun _ => adp_cond_dec m cond rs##args iinfo)) IN
       SOME b <- eval_condition cond rs##args m IN
       iblock_istep_run sp bc (if b then ifso else ifnot) rs m
   end.
 
-Lemma iblock_istep_run_equiv_load sp bc ib v rs rs' m trap chunk addr args dst iinfo ofin
-  (IB: ib = (Bload trap chunk addr args dst iinfo))
-  (RS': rs' = rs # dst <- v)
-  (LOAD: has_loaded sp bc rs m chunk addr args iinfo.(addr_aval) v trap):
+Lemma iblock_istep_run_equiv_load sp bc ib v v' rs rs' m trap chunk addr args dst iinfo ofin
+  (IB: ib = Bload trap chunk addr args dst iinfo)
+  (RS': rs' = rs # dst <- v')
+  (LOAD: has_loaded ge sp rs m chunk addr args v trap)
+  (UDP : may_undef_prop (fun bc => udp_load bc sp addr rs##args iinfo) v bc v'):
   iblock_istep sp bc rs m ib rs' m ofin <->
   iblock_istep_run sp bc ib rs m = Some {| _rs := rs'; _m := m; _fin := ofin |}.
 Proof.
   subst; split; intro H.
   - inv H; clear LOAD0.
     simpl; inv LOAD.
-    + rewrite EVAL, LOAD0; repeat autodestruct.
-    + repeat autodestruct. intro LOAD; exfalso.
+    + rewrite EVAL, LOAD0; repeat autodestruct;
+      destruct may_undef_val as [? MU]; simpl; intros; repeat f_equal;
+      symmetry; apply MU; assumption.
+    + repeat autodestruct;
+      try solve [destruct may_undef_val as [? MU]; simpl; ecase MU as (<- & _); eauto].
+      intro LOAD; exfalso.
       rewrite (LOAD0 _ eq_refl) in LOAD; congruence.
-  - replace ofin with (@None final); auto.
-    revert H; simpl; repeat autodestruct.
+  - replace ofin with (@None final) by (revert H; simpl; repeat autodestruct).
+    eauto.
 Qed.
 Local Hint Resolve iblock_istep_run_equiv_load: core.
 
@@ -624,14 +701,16 @@ Lemma iblock_istep_run_equiv sp bc rs m ib rs' m' ofin:
   iblock_istep sp bc rs m ib rs' m' ofin <->
   iblock_istep_run sp bc ib rs m = Some {| _rs := rs'; _m:= m'; _fin := ofin |}.
 Proof.
-  constructor.
+  split.
   - induction 1; try solve [eapply iblock_istep_run_equiv_load; eauto];
     simpl; repeat autodestruct; try_simplify_someHyps.
   - revert rs m rs' m' ofin.
     induction ib; intros until ofin; intro R; generalize R;
     simpl; repeat autodestruct; try solve [try_simplify_someHyps]; intros;
-    try (injection R0 as ?; subst).
-    all:try solve [apply exec_load; eapply has_loaded_normal; eauto
+    try (injection R0 as ?; subst);
+    try (destruct may_undef_val as [? MU]; simpl;
+         pose proof (MU' := proj2 (MU _) eq_refl)).
+    all:try solve [eapply exec_load; [eapply has_loaded_normal|]; eauto
                   |eapply iblock_istep_run_equiv_load; eauto; apply has_loaded_default; congruence].
     + (* Bseq *) destruct o; try_simplify_someHyps; subst; eauto.
 Qed.
@@ -746,13 +825,12 @@ Inductive opt_lessdef [A] : option A -> option A -> Prop :=
   | opt_lessdef_refl x: opt_lessdef x x
   | opt_lessdef_None x: opt_lessdef None x.
 
-Lemma has_loaded_lessdef ge sp bc bc' rs rs' m m' chk addr args aaddr v trap
-  (LD_BC: opt_lessdef bc' bc) (* For Strict_to_Lax, we only need the case [bc'=None] *)
+Lemma has_loaded_lessdef (ge : genv) sp rs rs' m m' chk addr args v trap
   (LD_RS: regs_lessdef rs rs')
   (LD_M:  Mem.extends m m')
-  (LOAD: has_loaded ge sp bc rs m chk addr args aaddr v trap):
+  (LOAD: has_loaded ge sp rs m chk addr args v trap):
   exists v',
-    has_loaded ge sp bc' rs' m' chk addr args aaddr v' trap /\
+    has_loaded ge sp rs' m' chk addr args v' trap /\
     Val.lessdef v v'.
 Proof.
   inv LOAD.
@@ -761,13 +839,11 @@ Proof.
     eapply Mem.loadv_extends in LOAD0 as (v' & LOAD0' & LD_V); eauto.
     exists v'; split; auto.
     apply has_loaded_normal with a; auto.
-    destruct bc' as [bc'|]; [|constructor]; inv LD_BC; auto.
-  - assert (exists v', has_loaded ge sp bc' rs' m' chk addr args aaddr v' NOTRAP) as [v']. {
+  - assert (exists v', has_loaded ge sp rs' m' chk addr args v' NOTRAP) as [v']. {
       clear.
       case (eval_addressing ge sp addr (rs' ## args)) as [a'|] eqn:EVAL.
-      case (vmatch_opt_dec bc' a' aaddr) as [|].
       case (Mem.loadv chk m' a') as [v'|] eqn:LOAD.
-      2-4:exists Vundef; apply has_loaded_default; congruence.
+      2,3:exists Vundef; apply has_loaded_default; congruence.
       exists v'; apply has_loaded_normal with a'; auto.
     }
     exists v'; auto.
@@ -804,6 +880,12 @@ Proof.
     apply IHrs; assumption.
 Qed.
 
+Lemma may_undef_prop_lessdef P v bc v':
+  may_undef_prop P v bc v' ->
+  Val.lessdef v' v.
+Proof.
+  inversion 1; constructor.
+Qed.
 
 Module Strict_to_Lax.
   
@@ -816,11 +898,14 @@ Module Strict_to_Lax.
       regs_lessdef rs1 rs1' /\ Mem.extends m1 m1'.
   Proof.
     Local Ltac slv := 
-      solve [eexists _, _; split; [econstructor|split]; simpl; eauto using set_reg_lessdef].
+      solve [eexists _, _; split; [econstructor|split]; simpl; eauto using set_reg_lessdef, MayUndefLax].
     revert rs0' m0' M_RS M_M; induction STEP; intros ? ? ? ?.
     1,2:slv.
     - eapply eval_operation_lessdef in EVAL as (v' & ? & ?); eauto using regs_lessdef_regs. slv.
-    - eapply has_loaded_lessdef with (bc':=None) in LOAD as (v' & ? & ?); eauto using opt_lessdef_None. slv.
+    - eapply has_loaded_lessdef in LOAD as (v0 & ? & LD0); eauto using opt_lessdef_None.
+      apply may_undef_prop_lessdef in UDP.
+      eapply Val.lessdef_trans in LD0. 2:eassumption.
+      slv.
     - eapply eval_addressing_lessdef in EVAL as (a' & ? & ?); eauto using regs_lessdef_regs.
       eapply Mem.storev_extends in STORE as (m1' & ? & ?); eauto. slv.
     - ecase IHSTEP as (rs1' & m1' & ? & ? & ?); eauto. slv.
@@ -940,37 +1025,73 @@ Proof.
     exists cu, tf; tauto.
 Qed.
 
-Lemma forall_iff_compat [A] [P Q : A -> Prop]
-  (H : forall x, P x <-> Q x):
-  (forall x, P x) <-> (forall x, Q x).
+Lemma has_loaded_preserved [F1 F2 V1 V2 : Type] (ge1 : Genv.t F1 V1) (ge2 : Genv.t F2 V2)
+  (agree_on_symbols : forall s : ident, Genv.find_symbol ge2 s = Genv.find_symbol ge1 s)
+  sp rs m chk addr args v trap:
+  has_loaded ge2 sp rs m chk addr args v trap <->
+  has_loaded ge1 sp rs m chk addr args v trap.
 Proof.
-  setoid_rewrite H. reflexivity.
+  split; (inversion 1; [eleft | right]);
+    try setoid_rewrite eval_addressing_preserved; eauto.
 Qed.
 
-Lemma adp_op_promotable_preserved ge1 ge2
-  (agree_on_symbols: forall s, Genv.find_symbol ge2 s = Genv.find_symbol ge1 s)
-  sp m op prom args:
+Section Preservation.
+  Variables ge1 ge2 : genv.
+  Hypothesis agree_on_symbols: forall s, Genv.find_symbol ge2 s = Genv.find_symbol ge1 s.
+
+Lemma adp_op_promotable_preserved sp m op prom args:
   adp_op_promotable ge2 sp m op prom args <->
   adp_op_promotable ge1 sp m op prom args.
 Proof.
   unfold adp_op_promotable, sound_op_promotion.
   erewrite -> !eval_operation_preserved with (ge2:=ge2) by eassumption.
   apply and_iff_compat_r.
-  apply forall_iff_compat; intro.
+  apply Morphisms_Prop.all_iff_morphism; intro.
   unfold if_Some; autodestruct; try reflexivity.
   unfold promotable_op_strong.
   erewrite -> !eval_operation_preserved with (ge2:=ge2) by eassumption.
   reflexivity.
 Qed.
 
-Lemma adp_op_preserved ge1 ge2
-  (agree_on_symbols: forall s, Genv.find_symbol ge2 s = Genv.find_symbol ge1 s)
-  bc sp m op args iinfo:
-  adp_op ge2 bc sp m op args iinfo <->
-  adp_op ge1 bc sp m op args iinfo.
+Lemma adp_op_preserved sp m op args iinfo:
+  adp_op ge2 sp m op args iinfo <->
+  adp_op ge1 sp m op args iinfo.
 Proof.
   unfold adp_op, if_Some; simpl.
-  do 2 (autodestruct; simpl; try reflexivity; intro).
+  autodestruct; simpl; try reflexivity; intro.
   apply adp_op_promotable_preserved; assumption.
 Qed.
 
+Lemma adp_addr_match_preserved bc sp addr args av:
+  adp_addr_match ge2 bc sp addr args av <->
+  adp_addr_match ge1 bc sp addr args av.
+Proof.
+  unfold adp_addr_match.
+  erewrite eval_addressing_preserved by eassumption.
+  reflexivity.
+Qed.
+
+Lemma if_Some_morph [A] (o : option A) P0 P1
+  (P_EQ : forall x, P0 x <-> P1 x):
+  if_Some o P0 <-> if_Some o P1.
+Proof.
+  case o; simpl; tauto.
+Qed.
+
+Lemma udp_load_preserved bc sp addr args iinfo:
+  udp_load ge2 bc sp addr args iinfo <->
+  udp_load ge1 bc sp addr args iinfo.
+Proof.
+  apply if_Some_morph.
+  apply adp_addr_match_preserved.
+Qed.
+
+Lemma adp_store_preserved bc sp addr args iinfo:
+  adp_store ge2 bc sp addr args iinfo <->
+  adp_store ge1 bc sp addr args iinfo.
+Proof.
+  apply if_Some_morph.
+  apply adp_addr_match_preserved.
+Qed.
+
+End Preservation.

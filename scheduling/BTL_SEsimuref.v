@@ -120,7 +120,7 @@ End OKset.
 Definition sval_get_hid (sv: sval): hashcode :=
   match sv with
   | Sinput _ hid | Sop _ _ hid | Sfoldr _ _ _ hid
-  | Sload _ _ _ _ _ _ hid | SmayUndef _ _ hid
+  | Sload _ _ _ _ _ hid | SmayUndef _ _ hid
       => hid
   end.
 
@@ -139,7 +139,7 @@ Definition sval_set_hid (sv: sval) (hid: hashcode): sval :=
   | Sinput r _ => Sinput r hid
   | Sop o lsv _ => Sop o lsv hid
   | Sfoldr op lsv sv0 _ => Sfoldr op lsv sv0 hid
-  | Sload sm trap chunk addr lsv aaddr _ => Sload sm trap chunk addr lsv aaddr hid
+  | Sload sm trap chunk addr lsv _ => Sload sm trap chunk addr lsv hid
   | SmayUndef cond sv _ => SmayUndef cond sv hid
   end.
 
@@ -1145,13 +1145,21 @@ Definition root_sapply (rsv: root_op) (lir: list ireg) (sis: sistate) si: option
   Some (root_apply rsv lsv (sis_smem sis)).
 Coercion root_sapply: root_op >-> Funclass.
 
-Lemma root_sapply_rop_subst ctx (rop: root_op) args sis si sv
-  (RSV: rop args sis si = Some sv)
-  :sval_equiv ctx sv (sv_subst (sis_smem sis) sis (rop_subst (ext si) rop args)).
+Lemma sv_subst_root_apply sm sb rsv alsv asm:
+  sv_subst sm sb (root_apply rsv alsv asm) = root_apply rsv (lsv_subst sm sb alsv) (sm_subst sm sb asm).
 Proof.
-  revert RSV; unfold root_sapply, rop_subst, root_apply.
-  repeat autodestruct; intros ROP LMAP HINV; inv HINV; simpl;
-  erewrite lmap_sv_lsv_subst; auto.
+  unfold root_apply; repeat autodestruct.
+Qed.
+
+Lemma root_sapply_rop_subst ctx (rop: root_op) args sis si sv
+  (RSV: rop args sis si = Some sv):
+  sval_equiv ctx sv (sv_subst (sis_smem sis) sis (rop_subst (ext si) rop args)).
+Proof.
+  revert RSV; unfold root_sapply, rop_subst.
+  autodestruct; injection 2 as <-.
+  erewrite sv_subst_root_apply.
+  apply root_apply_morph_equiv; try reflexivity.
+  symmetry; apply lmap_sv_lsv_subst; auto.
 Qed.
 
 (* NB: return [false] if the rsv cannot fail in mode [strict].
@@ -1170,13 +1178,20 @@ Proof.
   unfold negb. repeat autodestruct; simpl; intuition (try congruence).
 Qed.
 
+Lemma fSmayUndef_opt_alive_iff ctx okc sv:
+  alive (eval_sval ctx (fSmayUndef_opt okc sv)) <-> alive (eval_sval ctx sv).
+Proof.
+  destruct okc; simpl; try autodestruct; try reflexivity.
+  split; congruence.
+Qed.
+
 Lemma may_trap_correct ctx strict (rsv: root_op) (sm : smem)
   (STRICT : ctx_strict_reflect (ctx_bc ctx) strict):
   forall lsv lv,
   eval_list_sval ctx lsv = Some lv ->
   may_trap strict rsv (length lv) = false -> 
-  eval_smem ctx sm <> None ->
-  eval_sval ctx (root_apply rsv lsv sm) <> None.
+  alive (eval_smem ctx sm) ->
+  alive (eval_sval ctx (root_apply rsv lsv sm)).
 Proof.
   destruct rsv; simpl; try congruence; intros lsv lv.
   - rewrite lazy_orb_negb_false. intros OK1 (TRAP1 & LEN)OK2.
@@ -1185,8 +1200,8 @@ Proof.
     apply Nat.eqb_eq in LEN.
     eassumption.
   - intros OK1 X OK2.
-    simpl. unfold root_sapply.
-    repeat autodestruct.
+    apply fSmayUndef_opt_alive_iff.
+    simpl; repeat autodestruct.
 Qed.
 
 (* Length of a [list_sval] *)
@@ -1197,13 +1212,20 @@ Fixpoint lsv_length (l : list_sval) : nat :=
   | Scons _ l _ => S (lsv_length l)
   end.
 
-Lemma eval_list_sval_length ctx lsv lv:
-  eval_list_sval ctx lsv = Some lv ->
-  lsv_length lsv = Datatypes.length lv.
+Lemma  lsv_length_eq l:
+  lsv_length l = length (list_of_lsv l).
 Proof.
-  revert lv; induction lsv; simplify_option; injection 1 as <-; reflexivity.
+  induction l; simpl; f_equal; auto.
 Qed.
 
+Lemma eval_list_sval_length ctx lsv lv
+  (EVAL : eval_list_sval ctx lsv = Some lv):
+  lsv_length lsv = Datatypes.length lv.
+Proof.
+  rewrite lsv_length_eq.
+  rewrite eval_list_sval_eq in EVAL.
+  apply map_opt_length in EVAL; auto.
+Qed.
 
 (** ** Relation between the implementation states for common operations *)
 

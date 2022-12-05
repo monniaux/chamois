@@ -233,20 +233,11 @@ Proof.
     intros; rewrite symbols_preserved; trivial.
   - (* exec_load *)
     inv MIB. exists pc'; split; auto; constructor.
-    apply plus_one. apply has_loaded_iff_RTL in LOAD; inversion LOAD; subst.
-    + try (eapply exec_Iload; eauto; eapply RTL.has_loaded_normal; eauto;
-      rewrite <- EVAL; erewrite <- eval_addressing_preserved; eauto;
-      intros; rewrite symbols_preserved; trivial).
-    + destruct (eval_addressing) eqn:EVAL in LOAD0.
-      * specialize (LOAD0 v).
-        eapply exec_Iload; eauto. eapply RTL.has_loaded_default; eauto.
-        rewrite eval_addressing_preserved with (ge1:=ge).
-        intros a EVAL'; rewrite EVAL in EVAL'; inv EVAL'. apply LOAD0; auto.
-        intros; rewrite symbols_preserved; trivial.
-      * eapply exec_Iload; eauto. eapply RTL.has_loaded_default; eauto.
-        rewrite eval_addressing_preserved with (ge1:=ge).
-        intros a EVAL'; rewrite EVAL in EVAL'; inv EVAL'.
-        intros; rewrite symbols_preserved; trivial.
+    apply plus_one.
+    eapply exec_Iload; eauto.
+    apply may_undef_prop_lax in UDP as ->.
+    erewrite has_loaded_preserved by (apply symbols_preserved).
+    exact LOAD.
   - (* exec_store *)
     inv MIB. exists pc'; split; auto; constructor.
     apply plus_one. eapply exec_Istore; eauto.

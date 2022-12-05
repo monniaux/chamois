@@ -239,15 +239,14 @@ let rec print_sval pp = function
       let fargs = [i2p 1; i2p 1] in
       fprintf pp "Sfoldr (%a, %a, %a)" (print_operation reg)
         (op, fargs) print_lsval lsv print_sval sv0
-  | Sload (sm, trap, chk, addr, lsv, aaddr, hc) ->
-      fprintf pp "Sload%a (%a, %a, %s, %a, %a%a)"
+  | Sload (sm, trap, chk, addr, lsv, hc) ->
+      fprintf pp "Sload%a (%a, %a, %s, %a, %a)"
         print_sval_hc hc
         print_smem sm
         print_trapping_mode trap
         (name_of_chunk chk)
         (print_addressing reg) (addr, fake_args lsv)
         print_lsval lsv
-        print_aaddr aaddr
   | SmayUndef (okc, sv, hc) ->
       fprintf pp "SmayUndef%a (%a, %a)"
         print_sval_hc hc
@@ -280,6 +279,11 @@ and print_okclause pp = function
         (print_condition reg) (cond, fake_args lsv)
         print_prom_sgns (prom.cond_prom0.cond_prom_usg, prom.cond_prom0.cond_prom_sgn)
         print_lsval lsv
+  | OKaddrMatch (addr, args, aa) ->
+      fprintf pp "OKaddrMatch (%a, %a, %a)"
+        (print_addressing reg) (addr, fake_args args)
+        print_lsval args
+        print_aval aa
 
 
 let rec print_list_sval pp = function

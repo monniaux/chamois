@@ -47,7 +47,14 @@ Definition okclause_hash_eq (c0 c1 : okclause): ??bool :=
       if b0 && b1
       then phys_eq args0 args1
       else RET false
-  | _, _ => RET false
+  | OKaddrMatch addr0 args0 aa0, OKaddrMatch addr1 args1 aa1 =>
+      DO b0 <~ struct_eq addr0 addr1;;
+      DO b1 <~ phys_eq args0 args1;;
+      if b0 && b1
+      then struct_eq aa0 aa1
+      else RET false
+  | OKalive _, _ | OKpromotableOp _ _ _, _ | OKpromotableCond _ _ _, _ | OKaddrMatch _ _ _, _
+      => RET false
   end.
 
 Lemma okclause_hash_eq_correct c0 c1:
@@ -68,15 +75,14 @@ Definition sval_hash_eq (sv1 sv2: sval): ?? bool :=
      if b1
      then struct_eq op1 op2 (* NB: really need a struct_eq here ? *)
      else RET false
-  | Sload sm1 trap1 chk1 addr1 lsv1 aaddr1 _, Sload sm2 trap2 chk2 addr2 lsv2 aaddr2 _ =>
+  | Sload sm1 trap1 chk1 addr1 lsv1 _, Sload sm2 trap2 chk2 addr2 lsv2 _ =>
      DO b1 <~ phys_eq lsv1 lsv2;;
      DO b2 <~ phys_eq sm1 sm2;;
      DO b3 <~ struct_eq trap1 trap2;;
      DO b4 <~ struct_eq chk1 chk2;;
      if b1 && b2 && b3 && b4
-     then if option_eq eq_aval aaddr1 aaddr2
      then struct_eq addr1 addr2
-     else RET false else RET false
+     else RET false
   | Sfoldr op1 lsv1 sv0_1 _, Sfoldr op2 lsv2 sv0_2 _ =>
       DO b1 <~ phys_eq lsv1 lsv2;;
       if b1 then
@@ -90,7 +96,7 @@ Definition sval_hash_eq (sv1 sv2: sval): ?? bool :=
       if b1
       then phys_eq sv0 sv1
       else RET false
-  | Sinput _ _,_ | Sop _ _ _,_ | Sload _ _ _ _ _ _ _,_
+  | Sinput _ _,_ | Sop _ _ _,_ | Sload _ _ _ _ _ _,_
   | Sfoldr _ _ _ _,_ | SmayUndef _ _ _, _ => RET false
   end.
 
@@ -328,15 +334,15 @@ Global Opaque hSfoldr.
 Hint Resolve hSfoldr_correct: wlp.
   
 Definition hSload (sm: smem) (trap: trapping_mode) (chunk: memory_chunk)
-  (addr: addressing) (lsv: list_sval) aaddr: ?? sval :=
+  (addr: addressing) (lsv: list_sval) : ?? sval :=
   DO sv <~ hSload_hcodes sm trap chunk addr lsv;;
-  hC_sval HCF {| hdata := Sload sm trap chunk addr lsv aaddr unknown_hid; hcodes := sv |}.
+  hC_sval HCF {| hdata := Sload sm trap chunk addr lsv unknown_hid; hcodes := sv |}.
 
-Lemma hSload_correct sm1 trap chunk addr lsv1 aaddr:
-  WHEN hSload sm1 trap chunk addr lsv1 aaddr ~> sv THEN forall ctx lsv2 sm2
+Lemma hSload_correct sm1 trap chunk addr lsv1:
+  WHEN hSload sm1 trap chunk addr lsv1 ~> sv THEN forall ctx lsv2 sm2
   (ELSVEQ: list_sval_equiv ctx lsv1 lsv2)
   (EMEQ: smem_equiv ctx sm1 sm2),
-  sval_equiv ctx sv (Sload sm2 trap chunk addr lsv2 aaddr unknown_hid).
+  sval_equiv ctx sv (Sload sm2 trap chunk addr lsv2 unknown_hid).
 Proof.
   wlp_simplify.
   rewrite <- ELSVEQ, <- EMEQ.
@@ -396,10 +402,10 @@ Fixpoint fsval_proj sv: ?? sval :=
         DO hl' <~ fsval_list_proj hl;;
         DO hv' <~ fsval_proj hv;;
         hSfoldr op hl' hv'
-    | Sload hm t chk addr hl aaddr _ =>
+    | Sload hm t chk addr hl _ =>
         DO hm' <~ fsmem_proj hm;;
         DO hl' <~ fsval_list_proj hl;;
-        hSload hm' t chk addr hl' aaddr
+        hSload hm' t chk addr hl'
     | SmayUndef okc sv hc =>
         DO okc' <~ fokclause_proj okc;;
         DO sv'  <~ fsval_proj sv;;
@@ -445,6 +451,9 @@ with fokclause_proj (c : okclause): ??okclause :=
   | OKpromotableCond cond prom lsv =>
       DO lsv' <~ fsval_list_proj lsv;;
       RET (OKpromotableCond cond prom lsv')
+  | OKaddrMatch addr lsv aa =>
+      DO lsv' <~ fsval_list_proj lsv;;
+      RET (OKaddrMatch addr lsv' aa)
   end.
 
 Lemma fsval_proj_correct_comb ctx:
@@ -454,25 +463,11 @@ Lemma fsval_proj_correct_comb ctx:
   (forall okc, WHEN fokclause_proj okc  ~> okc' THEN eval_okclauseb ctx okc = eval_okclauseb ctx okc').
 Proof.
   apply sval_mut_comb;
-  intros; wlp_simplify; try tauto.
-  - (* Sop *)
-    erewrite H0, H1; reflexivity.
-  - (* Sfoldr *)
-    erewrite H1, H2, H3; reflexivity.
-  - (* Sload *)
-    erewrite H1, H2, H3; reflexivity.
-  - (* SmayUndef *)
-    erewrite H1, H2, H3; reflexivity.
-  - (* Scons *)
-    erewrite H1, H2, H3; reflexivity.
-  - (* Sstore *)
-    erewrite H2, H3, H4, H5; reflexivity.
-  - (* OKalive *)
-    rewrite H0; reflexivity.
-  - (* OKpromotableOp *)
-    rewrite H0; reflexivity.
-  - (* OKpromotableCond *)
-    rewrite H0; reflexivity.
+  intros; wlp_simplify; try tauto;
+  repeat (match goal with
+          | H : _ |- _ => try (erewrite H by reflexivity); first [clear H | revert H]
+          end);
+  reflexivity.
 Qed.
 
 Global Opaque fsval_proj fsval_list_proj fsmem_proj fokclause_proj.
@@ -631,20 +626,36 @@ Definition hrewrite_load (sm: smem)
   : ?? sval :=
   match rewrite_load RRULES strict sm trap chunk addr lsv aaddr with
   | Some fsv => fsval_proj fsv
-  | None => hSload sm trap chunk addr lsv aaddr
+  | None =>
+      DO load <~ hSload sm trap chunk addr lsv;;
+      match aaddr with
+      | Some aaddr =>
+          hSmayUndef (OKaddrMatch addr lsv aaddr) load
+      | None =>
+          RET load
+      end
   end.
 
 Lemma hrewrite_load_correct sm trap chunk addr lsv aaddr:
   WHEN hrewrite_load sm trap chunk addr lsv aaddr ~> rew THEN
   forall ctx,
   ctx_strict_reflect (ctx_bc ctx) strict ->
-  alive (eval_smem ctx sm) -> sval_equiv ctx rew (fSload sm trap chunk addr lsv aaddr).
+  alive (eval_smem ctx sm) ->
+  sval_equiv ctx rew (root_apply (Rload trap chunk addr aaddr) lsv sm).
 Proof.
   unfold hrewrite_load.
-  case rewrite_load as [rew|] eqn:REW0; intros rew' REW ctx STRICT MALIVE.
-  + apply fsval_proj_correct in REW. rewrite <- REW.
-    eapply rewrite_load_correct in REW0; eauto.
-  + apply hSload_correct in REW; eauto.
+  case rewrite_load as [rew|] eqn:REW.
+  - intros rew1 PROJ; intros.
+    apply fsval_proj_correct in PROJ as <-.
+    eapply rewrite_load_correct in REW; eauto.
+  - wlp_seq; intros load LOAD. eapply hSload_correct in LOAD.
+    unfold root_apply; case aaddr as [|]; try wlp_seq.
+    + intros rew MU; intros.
+      apply hSmayUndef_correct in MU.
+      apply MU; try reflexivity.
+      apply LOAD; reflexivity.
+    + intros.
+      apply LOAD; reflexivity.
 Qed.
 Global Opaque hrewrite_load.
 
@@ -723,6 +734,15 @@ Definition simplify (rsv: root_op) (lhsv: list_sval) (iinfo : option BTL.inst_in
       RET (sv, OKset.empty)
   end.
 
+Lemma load_alive_eq_NOTRAP ctx trap chk addr aa args sm:
+  let sv0 := root_apply (Rload trap   chk addr aa) args sm in
+  let sv1 := root_apply (Rload NOTRAP chk addr aa) args sm in
+  alive (eval_sval ctx sv0) ->
+  sval_equiv ctx sv0 sv1.
+Proof.
+  case trap; try reflexivity; simpl; repeat (simpl; autodestruct).
+Qed.
+
 Lemma simplify_spec ctx rsv lhsv iinfo sm
   (STRICT: ctx_strict_reflect (ctx_bc ctx) strict):
   let sv0 := root_apply rsv lhsv sm in
@@ -757,8 +777,10 @@ Proof.
         -- assumption.
       * intros sv1 H _. eapply hSop_correct in H as ->; reflexivity.
   - wlp_seq.
-    intros sv1 REW SEVAL _. apply hrewrite_load_correct in REW. symmetry.
-    rewrite REW; revert SEVAL; simpl; repeat autodestruct.
+    intros sv1 REW SEVAL _; unfold sv0.
+    apply load_alive_eq_NOTRAP in SEVAL as EQ_NT. rewrite EQ_NT.
+    apply hrewrite_load_correct in REW as ->; eauto.
+    revert SEVAL; unfold sv0; repeat (simpl; autodestruct).
 Qed.
 Global Opaque simplify.
 

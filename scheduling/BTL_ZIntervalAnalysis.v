@@ -118,12 +118,13 @@ Module BTL_ZIntervalAADomain_Annotate <: BTL_AnalysisLib.BTL_AADomain_Annotate.
     - apply is_int_pos_ival_list_correct; eauto using aregs_sound.
   Qed.
 
-  Lemma get_addr_aval_correct addr args a
+  Lemma get_addr_aval_correct addr args aaddr a
     (MATCH : asmatch pi ge gh sp rs m aa)
+    (AADDR : get_addr_aval pi aa addr args = Some aaddr)
     (EVAL  : eval_addressing ge (Vptr sp Ptrofs.zero) addr rs##args = Some a):
-    vmatch_opt (Some gh) a (get_addr_aval pi aa addr args).
+    ValueDomain.vmatch gh a aaddr.
   Proof.
-    simpl; trivial.
+    discriminate AADDR.
   Qed.
 
   End SOUNDNESS.

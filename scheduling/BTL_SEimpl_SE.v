@@ -67,11 +67,12 @@ Lemma adp_op_okset_correct ctx m op sargs iinfo
   OKset.eval ctx (adp_op_okset m op sargs iinfo) <->
   proj1_sig (adp_op_okpred op sargs iinfo) ctx.
 Proof.
-  unfold adp_op_okset; simpl.
-  destruct eval_list_sval as [?|] eqn:ARGS in ALIVE; [|congruence].
-  unfold adp_op, eval_okclause; case CTXM as [|]; [destruct is_promotable_op|]; simpl;
-  rewrite ?OKset.eval_singleton; simpl; rewrite ?ARGS;
-  intuition eauto using OKset.eval_empty.
+  simpl; unfold adp_op_okset, adp_op.
+  apply elim_alive in ALIVE as [? ARGS]; rewrite ARGS.
+  unfold adp_op; case CTXM as [|]; simpl.
+  destruct is_promotable_op; simpl.
+  rewrite OKset.eval_singleton; simpl; rewrite ARGS, <- ex_Some_iff.
+  all:intuition auto using OKset.eval_empty.
 Qed.
 
 Global Opaque adp_op_okset.
@@ -90,11 +91,12 @@ Lemma adp_cond_okset_correct ctx m cond sargs iinfo
   OKset.eval ctx (adp_cond_okset m cond sargs iinfo) <->
   proj1_sig (adp_cond_okpred cond sargs iinfo) ctx.
 Proof.
-  unfold adp_cond_okset; simpl.
-  destruct eval_list_sval as [?|] eqn:ARGS in ALIVE; [|congruence].
-  unfold adp_cond, eval_okclause; case CTXM as [|]; [destruct is_promotable_cond|]; simpl;
-  rewrite ?OKset.eval_singleton; simpl; rewrite ?ARGS;
-  intuition eauto using OKset.eval_empty.
+  simpl; unfold adp_cond_okset, adp_cond.
+  apply elim_alive in ALIVE as [? ARGS]; rewrite ARGS.
+  case CTXM as [|]; simpl.
+  destruct is_promotable_cond; simpl.
+  rewrite OKset.eval_singleton; simpl; rewrite ARGS, <- ex_Some_iff.
+  all:intuition auto using OKset.eval_empty.
 Qed.
 
 Global Opaque adp_cond_okset.
@@ -139,11 +141,11 @@ Global Opaque cbranch_expanse.
 (** ** Assignment of memory *)
 
 Definition hrewrite_store (strict : bool) (sm: smem)
-  (chunk: memory_chunk) (addr: addressing) (lsv: list_sval) aaddr (sv : sval)
+  (chunk: memory_chunk) (addr: addressing) (lsv: list_sval) sinfo (sv : sval)
   : ?? smem :=
-  match rewrite_store RRULES strict sm chunk addr lsv aaddr sv with
+  match rewrite_store RRULES strict sm chunk addr lsv sinfo sv with
   | Some fsv => @fsmem_proj HCF fsv
-  | None => @hSstore HCF sm chunk addr lsv aaddr sv
+  | None => @hSstore HCF sm chunk addr lsv sinfo sv
   end.
 
 (* In order to obtain [hrs_ok_store_okpreserv], we cannot assume here that [sm] evaluates without error. *)
@@ -162,19 +164,19 @@ Qed.
 Global Opaque hrewrite_store.
 
 
-Definition hrexec_store m chunk addr args aaddr src hrs: ?? ristate :=
+Definition hrexec_store m chunk addr args src iinfo hrs: ?? ristate :=
   DO hargs <~ hlist_sreg_get hrs args;;
   DO hsrc <~ @hrs_sreg_get HCF hrs src;;
-  DO hm <~ hrewrite_store (se_strict m) hrs chunk addr hargs aaddr hsrc;;
+  DO hm <~ hrewrite_store (se_strict m) hrs chunk addr hargs (store_info_of_iinfo iinfo) hsrc;;
   RET (rset_smem hm hrs).
 
-Lemma hrexec_store_spec m chunk addr args aaddr src hrs:
-  WHEN hrexec_store m chunk addr args aaddr src hrs ~> hrs' THEN
+Lemma hrexec_store_spec m chunk addr args src iinfo hrs:
+  WHEN hrexec_store m chunk addr args src iinfo hrs ~> hrs' THEN
   forall ctx sis
   (CTXM: ctx_se_mode m ctx)
   (RR: ris_refines_ok ctx hrs sis),
   exists sis',
-    sexec_store chunk addr args aaddr src sis = Some sis' /\
+    sexec_store chunk addr args src iinfo sis = Some sis' /\
     ris_refines m ctx hrs' sis'.
 Proof.
   unfold hrexec_store, sexec_store.
@@ -357,7 +359,7 @@ Fixpoint hrexec_rec (m : se_mode) ib hrs (k: ristate -> ?? rstate): ?? rstate :=
                     (Rload trap chunk addr iinfo.(addr_aval)) (Some iinfo) hrs;;
       k next
   | Bstore chunk addr args src iinfo =>
-      DO next <~ hrexec_store m chunk addr args (store_info_of_iinfo iinfo) src hrs;;
+      DO next <~ hrexec_store m chunk addr args src iinfo hrs;;
       k next
  (* composed instructions *)
   | Bseq ib1 ib2 =>

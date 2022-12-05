@@ -717,9 +717,9 @@ Module BTL_ValueAADomain_Annotate (C : AnnotConfig) <: BTL_AnalysisLib.BTL_AADom
 
   Lemma c_addr_correct bc v (a: aval):
     vmatch bc v a ->
-    BTL.vmatch_opt (Some bc) v (c_aaddr a).
+    if_Some (c_aaddr a) (vmatch bc v).
   Proof.
-    unfold c_aaddr; repeat autodestruct; simpl; trivial; eauto using vmatch_top.
+    unfold c_aaddr; repeat autodestruct; simpl; trivial.
   Qed.
 
   Definition op_inst_promotable   (_ : prog_info) (_ : astate) (_ : operation) (_ : list reg) := BTL.IPromNone.
@@ -746,13 +746,14 @@ Module BTL_ValueAADomain_Annotate (C : AnnotConfig) <: BTL_AnalysisLib.BTL_AADom
     BTL.adp_cond_promotable m cond prom rs##args.
   Proof. discriminate PROM. Qed.
 
-  Lemma get_addr_aval_correct addr args a
+  Lemma get_addr_aval_correct addr args aaddr a
     (MATCH : asmatch pi ge gh sp rs m aa)
+    (AADDR : get_addr_aval pi aa addr args = Some aaddr)
     (EVAL  : eval_addressing ge (Vptr sp Ptrofs.zero) addr rs##args = Some a):
-    BTL.vmatch_opt (Some gh) a (get_addr_aval pi aa addr args).
+    vmatch gh a aaddr.
   Proof.
     case aa as (ae, am).
-    apply c_addr_correct.
+    revert aaddr AADDR. apply if_Some_iff. apply c_addr_correct.
     destruct MATCH.
     eapply eval_static_addressing_sound; eauto with va.
   Qed.

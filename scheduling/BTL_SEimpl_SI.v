@@ -59,14 +59,13 @@ Proof.
   - apply sis_get_ireg_ir_subst. apply SIA.
   - autodestruct; intros LMAP; injection 1 as <-.
     unfold rop_subst.
-    assert (l_eq: l = lsv_subst sis0.(sis_smem) sis0 (lsvof (ext si) rargs)). {
-      revert l LMAP. induction rargs; intro l; simpl.
-      - congruence.
-      - do 2 autodestruct; intros _ GET; injection 1 as <-; f_equal.
-        + eapply sis_get_ireg_ir_subst; eauto.
-        + eapply IHrargs; reflexivity.
-    }
-    rewrite l_eq; case rop; reflexivity.
+    rewrite sv_subst_root_apply.
+    f_equal.
+    revert l LMAP. induction rargs; intro l; simpl.
+    + congruence.
+    + do 2 autodestruct; intros _ GET; injection 1 as <-; f_equal.
+      * eapply sis_get_ireg_ir_subst; eauto.
+      * eapply IHrargs; reflexivity.
 Qed.
 
 Lemma sia_set_si sis0 sis1 sis2 r iv si

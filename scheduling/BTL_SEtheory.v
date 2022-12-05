@@ -36,6 +36,11 @@ Local Open Scope option_monad_scope.
 Import ListNotations.
 
 (** Semantics *)
+
+Definition adp_Sstore_dec ctx vaddr av :=
+  if_Some_dec (ctx_bc ctx) (fun bc =>
+    if_Some_dec av (vmatch_dec bc vaddr)).
+
 Fixpoint eval_sval ctx (sv: sval): option val :=
   match sv with
   | Sinput r _ => Some ((crs0 ctx)#r)
@@ -47,28 +52,26 @@ Fixpoint eval_sval ctx (sv: sval): option val :=
      SOME v0 <- eval_sval ctx sv0 IN
      fold_right (fun a ob => SOME b <- ob IN
        eval_operation (cge ctx) (csp ctx) op [a;b] (cm0 ctx)) (Some v0) args
-  | Sload sm trap chunk addr lsv aaddr _ =>
+  | Sload sm trap chunk addr lsv _ =>
       SOME args <- eval_list_sval ctx lsv IN
       SOME m <- eval_smem ctx sm IN
       match trap with
       | TRAP =>
           SOME a <- eval_addressing (cge ctx) (csp ctx) addr args IN
-          ASSERT (vmatch_opt_dec (ctx_bc ctx) a aaddr) IN
           Mem.loadv chunk m a
       | NOTRAP =>
           match eval_addressing (cge ctx) (csp ctx) addr args with
           | None => Some Vundef
           | Some a =>
-              match vmatch_opt_dec (ctx_bc ctx) a aaddr, Mem.loadv chunk m a with
-              | left _, Some val => Some val
-              | _, _ => Some Vundef
+              match Mem.loadv chunk m a with
+              | Some val => Some val
+              | _ => Some Vundef
               end
           end
       end
   | SmayUndef cond sv _ =>
-      if eval_okclauseb ctx cond
-      then eval_sval ctx sv
-      else Some Vundef
+      SOME v <- eval_sval ctx sv IN
+      Some (if eval_okclauseb ctx cond then v else Vundef)
   end
 with eval_list_sval ctx (lsv: list_sval): option (list val) :=
   match lsv with
@@ -84,7 +87,7 @@ with eval_smem ctx (sm: smem): option mem :=
   | Sstore sm chunk addr lsv sinfo srce _ =>
      SOME args <- eval_list_sval ctx lsv IN
      SOME a <- eval_addressing (cge ctx) (csp ctx) addr args IN
-     ASSERT (vmatch_opt_dec (ctx_bc ctx) a (store_aaddr sinfo)) IN
+     ASSERT (adp_Sstore_dec ctx a (store_aaddr sinfo)) IN
      SOME m <- eval_smem ctx sm IN
      SOME sv <- eval_sval ctx srce IN
      Mem.storev chunk m a sv
@@ -107,6 +110,10 @@ with eval_okclauseb ctx (okc : okclause) : bool :=
           adp_cond_promotable_dec (cm0 ctx) cond prom vargs
       | None => false
       end
+  | OKaddrMatch addr lsv av =>
+      if_Some_dec (ctx_bc ctx) (fun bc =>
+      if_Some_dec (eval_list_sval ctx lsv) (fun vargs =>
+      adp_addr_match_dec (cge ctx) bc (csp ctx) addr vargs av))
   end.
 
 Lemma eval_list_sval_eq ctx lsv:
@@ -168,6 +175,10 @@ Definition eval_okclause ctx (c : okclause) : Prop :=
       exists args : list val,
         eval_list_sval ctx sargs = Some args /\
         adp_cond_promotable (cm0 ctx) cond prom args
+  | OKaddrMatch addr lsv av =>
+      if_Some (ctx_bc ctx) (fun bc =>
+      if_Some (eval_list_sval ctx lsv) (fun vargs =>
+      adp_addr_match (cge ctx) bc (csp ctx) addr vargs av))
   end.
 
 Lemma proj_sumbool_true_iff [P] (p : {P}+{~P}):
@@ -183,6 +194,15 @@ Proof.
     let intro_dc := intro H; decompose [Logic.ex Logic.and] H in
     repeat (autodestruct; first [split; intro_dc; congruence | intro]);
     rewrite proj_sumbool_true_iff; split; intro_dc; try_simplify_someHyps.
+Qed.
+
+Lemma eval_okclauseb_spec ctx c:
+  BoolSpec (eval_okclause ctx c) (~eval_okclause ctx c) (eval_okclauseb ctx c).
+Proof.
+  specialize (eval_okclauseb_iff ctx c) as E.
+  destruct eval_okclauseb; constructor.
+  - apply E; reflexivity.
+  - intro H. apply E in H. congruence.
 Qed.
 
 (** Semantics of partial affine forms with [Sfoldr] *)
@@ -399,7 +419,7 @@ Lemma root_apply_morph_equiv o args0 args1 sm0 sm1 ctx
   (EMEM:  smem_equiv ctx sm0 sm1):
   sval_equiv ctx (root_apply o args0 sm0) (root_apply o args1 sm1).
 Proof.
-  case o; simpl; rewrite ?EARGS, ?EMEM; reflexivity.
+  destruct o; [|destruct aaddr]; simpl; rewrite ?EARGS, ?EMEM; reflexivity.
 Qed.
 
 (* Equivalence relation on [option sval] *)
@@ -1240,9 +1260,13 @@ Proof.
   + do 3 autodestruct; erewrite eval_addressing_preserved; eauto.
   + autodestruct.
     erewrite eval_addressing_preserved; eauto.
-  + autodestruct.
-    erewrite rew_proj_sumbool_dec. reflexivity.
+  + autodestruct; intro.
+    apply rew_proj_sumbool_dec.
     apply adp_op_promotable_preserved; eauto.
+  + apply rew_proj_sumbool_dec.
+    unfold if_Some, ctx_bc; simpl.
+    repeat (autodestruct; try reflexivity; intro).
+    apply adp_addr_match_preserved; eauto.
 Qed.
 
 Lemma eval_sval_preserved sv:
@@ -1769,11 +1793,14 @@ Qed.
 (** * symbolic execution of basic instructions *)
 
 Program Definition adp_op_okpred (op : operation) (sargs : list_sval) (iinfo : inst_info) : okpred :=
-  fun ctx => exists args : list val,
-    eval_list_sval ctx sargs = Some args /\
-    adp_op (cge ctx) (ctx_bc ctx) (csp ctx) (cm0 ctx) op args iinfo.
+  fun ctx =>
+    ex_Some (eval_list_sval ctx sargs) (fun args =>
+    if_Some (ctx_bc ctx) (fun _ =>
+    adp_op (cge ctx) (csp ctx) (cm0 ctx) op args iinfo)).
 Next Obligation.
   rewrite list_sval_eval_preserved.
+  setoid_rewrite ex_Some_iff.
+  setoid_rewrite if_Some_iff.
   setoid_rewrite adp_op_preserved at 1. reflexivity.
   apply (sge_match pctx).
 Qed.
@@ -1782,20 +1809,12 @@ Lemma adp_op_okpred_correct ctx sis rs m op args sargs iinfo
   (SIS: sem_sistate ctx sis rs m)
   (ARGS: lmap_sv sis args = Some sargs):
   proj1_sig (adp_op_okpred op sargs iinfo) ctx <->
-  adp_op (cge ctx) (ctx_bc ctx) (csp ctx) m op rs##args iinfo.
+  if_Some (ctx_bc ctx) (fun _ => adp_op (cge ctx) (csp ctx) m op rs##args iinfo).
 Proof.
   case SIS as (_ & MEM & REG); simpl.
-  eapply eval_lmap_sv in ARGS as ->. 2:apply REG.
-  transitivity (adp_op (cge ctx) (ctx_bc ctx) (csp ctx) (cm0 ctx) op rs ## args iinfo).
-    { split; [intros (? & ? & ?);congruence|repeat econstructor; auto]. }
-  unfold adp_op, adp_op_promotable, if_Some.
-  do 2 (autodestruct; simpl; try reflexivity; intro).
-  rewrite -> op_valid_pointer_eq with (m1:=cm0 ctx) (m2:=m); eauto.
-  apply and_iff_compat_r.
-  apply forall_iff_compat; intro sgn.
-  unfold if_Some; autodestruct; try reflexivity; intro.
-  unfold IntPromotionCommon.promotable_op_strong.
-  rewrite -> !op_valid_pointer_eq with (m1:=cm0 ctx) (m2:=m); eauto.
+  eapply eval_lmap_sv in ARGS as ->. simpl. 2:apply REG.
+  rewrite !if_Some_iff.
+  setoid_rewrite adp_op_valid_pointer_eq with (m2 := m) at 1; eauto.
   reflexivity.
 Qed.
 
@@ -1817,7 +1836,7 @@ Qed.
 Local Hint Resolve valid_pointer_preserv: core.
 Lemma sexec_op_correct ctx op args dst iinfo sis sis' rs m v
  (EVAL: eval_operation (cge ctx) (csp ctx) op rs ## args m = Some v)
- (ADP: adp_op (cge ctx) (ctx_bc ctx) (csp ctx) m op rs##args iinfo)
+ (ADP: if_Some (ctx_bc ctx) (fun _ => adp_op (cge ctx) (csp ctx) m op rs##args iinfo))
  (SIS: sem_sistate ctx sis rs m)
  :sexec_op op args dst iinfo sis = Some sis' -> sem_sistate ctx sis' (rs#dst <- v) m.
 Proof.
@@ -1833,9 +1852,9 @@ Proof.
   - eapply adp_op_okpred_correct; eauto.
 Qed.
 
-Definition sexec_load trap chunk addr args aaddr dst (sis: sistate): option sistate :=
+Definition sexec_load trap chunk addr args dst iinfo (sis: sistate): option sistate :=
    SOME args <- lmap_sv sis args IN
-   Some (set_sreg dst (fSload sis.(sis_smem) trap chunk addr args aaddr) sis).
+   Some (set_sreg dst (root_apply (Rload trap chunk addr iinfo.(addr_aval)) args sis.(sis_smem)) sis).
 
 Lemma sexec_load_TRIV_alive ctx trap chunk addr args aaddr dst sis rs m
   (SIS: sem_sistate ctx sis rs m)
@@ -1848,34 +1867,80 @@ Proof.
   + intros; exploit lmap_sv_TRIV_alive; intuition eauto.
 Qed.
 
-Lemma sexec_load_correct ctx chunk addr args aaddr dst sis sis' rs m v trap
- (HLOAD: has_loaded (cge ctx) (csp ctx) (ctx_bc ctx) rs m chunk addr args aaddr v trap)
- (SIS: sem_sistate ctx sis rs m)
- : (sexec_load trap chunk addr args aaddr dst sis = Some sis') -> 
-   (sem_sistate ctx sis' (rs#dst <- v) m).
+Lemma eval_mayundef_opt_iff ctx okc U sv v
+  (OK : if_Some okc (eval_okclause ctx) <-> if_Some (ctx_bc ctx) U):
+  eval_sval ctx (fSmayUndef_opt okc sv) = Some v <->
+  ex_Some (eval_sval ctx sv) (fun v0 => may_undef_prop U v0 (ctx_bc ctx) v).
 Proof.
-  unfold sexec_load; autodestruct; try_simplify_someHyps.
-  intros; inv HLOAD; eapply set_sreg_correct; eauto.
-  2,4: intros; rewrite Regmap.gso; auto.
-  - simpl. destruct SIS as (PRE&MEM&REG).
-    destruct trap; rewrite Regmap.gss; simpl; auto;
-    erewrite eval_lmap_sv; simpl; eauto;
-    try_simplify_someHyps; repeat autodestruct.
-  - simpl. destruct SIS as (PRE&MEM&REG).
-    rewrite Regmap.gss; simpl; auto.
-    erewrite eval_lmap_sv; simpl; eauto.
-    rewrite MEM; simpl. do 2 autodestruct. rewrite LOAD; auto.
+  destruct okc as [okc|]; simpl in *;
+    (destruct eval_sval; simpl;
+     [ etransitivity; [split; [injection 1 as E; exact E | intros <-; reflexivity] |]
+     | split; first [tauto | congruence]]).
+  - case (eval_okclauseb_spec ctx okc) as [E|E]; rewrite OK in E.
+    + destruct ctx_bc; simpl in E;
+      (split; [intros ->; constructor; auto | inversion 1; tauto]).
+    + destruct (ctx_bc ctx); simpl in E. 2:exfalso; apply E; trivial.
+      split.
+      * intros <-; constructor; auto.
+      * inversion 1; tauto.
+  - pose proof (E := proj1 OK Logic.I).
+    destruct ctx_bc; simpl in E;
+    (split; [intros ->; constructor; auto | inversion 1; tauto]).
 Qed.
 
-Definition sexec_store chunk addr args sinfo src (sis: sistate): option sistate :=
+Lemma root_apply_load_correct ctx rs m trap chunk addr args iinfo sargs sm v
+  (ARGS : eval_list_sval ctx sargs = Some rs##args)
+  (MEM : eval_smem ctx sm = Some m):
+  eval_sval ctx (root_apply (Rload trap chunk addr iinfo.(addr_aval)) sargs sm) = Some v <->
+  exists v0,
+    has_loaded (cge ctx) (csp ctx) rs m chunk addr args v0 trap /\
+    may_undef_prop (fun bc => udp_load (cge ctx) bc (csp ctx) addr rs##args iinfo) v0 (ctx_bc ctx) v.
+Proof.
+  simpl.
+  rewrite eval_mayundef_opt_iff with (U := fun bc => udp_load (cge ctx) bc (csp ctx) addr rs##args iinfo);
+  cycle 1.
+  - unfold udp_load.
+    destruct addr_aval; simpl. 2:unfold if_Some; autodestruct; reflexivity.
+    rewrite ARGS. reflexivity.
+  - simpl.
+    rewrite ARGS, MEM.
+    split.
+    + case trap; unfold ex_Some; repeat (autodestruct; simpl; intro; try tauto);
+      (intro UDP; eexists; split; [|exact UDP]);
+      solve [ eapply has_loaded_normal; eauto
+            | eapply has_loaded_default; eauto; intros; congruence ].
+    + intros (? & HLOAD & UDP).
+      inv HLOAD.
+      * rewrite EVAL, LOAD. autodestruct.
+      * do 2 autodestruct. rewrite LOAD; congruence.
+Qed.
+
+Lemma sexec_load_correct ctx chunk addr args dst iinfo sis sis' rs m v v' trap
+ (HLOAD: has_loaded (cge ctx) (csp ctx) rs m chunk addr args v trap)
+ (UDP : may_undef_prop (fun bc => udp_load (cge ctx) bc (csp ctx) addr rs##args iinfo) v (ctx_bc ctx) v')
+ (SIS: sem_sistate ctx sis rs m)
+ : sexec_load trap chunk addr args dst iinfo sis = Some sis' -> 
+   sem_sistate ctx sis' (rs#dst <- v') m.
+Proof.
+  unfold sexec_load; autodestruct; try_simplify_someHyps.
+  intro LMAP.
+  eapply set_sreg_correct; eauto.
+  - rewrite PMap.gss.
+    case SIS as (PRE&MEM&REG).
+    eapply eval_lmap_sv in LMAP; eauto.
+    eapply root_apply_load_correct; eauto.
+  - do 2 intro; apply Regmap.gso.
+Qed.
+
+Definition sexec_store chunk addr args src iinfo (sis: sistate): option sistate :=
    SOME args <- lmap_sv sis args IN
    SOME src <- sis src IN
-   Some (set_smem (fSstore sis.(sis_smem) chunk addr args sinfo src) sis).
+   Some (set_smem (fSstore sis.(sis_smem) chunk addr args (store_info_of_iinfo iinfo) src) sis).
 
-Lemma sexec_store_TRIV_alive sis chunk addr args sinfo src ctx rs m
+Lemma sexec_store_TRIV_alive sis chunk addr args src iinfo ctx rs m
   (SIS: sem_sistate ctx sis rs m)
   (TRIVFRAME: forall r, build_frame sis r)
-  :exists sis', sexec_store chunk addr args sinfo src sis = Some sis' 
+  :exists sis', sexec_store chunk addr args src iinfo sis = Some sis' 
    /\ forall r, build_frame sis' r.
 Proof.
   unfold sexec_store.
@@ -1883,25 +1948,29 @@ Proof.
   exploit lmap_sv_TRIV_alive; intuition eauto.
 Qed.
 
-Lemma sexec_store_correct ctx chunk addr args sinfo src sis sis' rs m m' a
+Lemma sexec_store_correct ctx chunk addr args src iinfo sis sis' rs m m' a
   (EVAL: eval_addressing (cge ctx) (csp ctx) addr rs ## args = Some a)
-  (VMATCH: vmatch_opt (ctx_bc ctx) a (store_aaddr sinfo))
+  (ADP : if_Some (ctx_bc ctx) (fun bc => adp_store (cge ctx) bc (csp ctx) addr rs##args iinfo))
   (STORE: Mem.storev chunk m a (rs # src) = Some m')
   (SIS: sem_sistate ctx sis rs m)
-  :sexec_store chunk addr args sinfo src sis = Some sis' -> sem_sistate ctx sis' rs m'.
+  : sexec_store chunk addr args src iinfo sis = Some sis' ->
+    sem_sistate ctx sis' rs m'.
 Proof.
   unfold sexec_store; repeat autodestruct; try_simplify_someHyps.
   intros; eapply set_smem_correct; eauto.
   destruct SIS as (PRE&MEM&REG).
-  simpl. erewrite eval_lmap_sv; simpl; eauto.
-  try_simplify_someHyps; autodestruct.
-  intros; erewrite REG; eauto.
+  simpl. erewrite eval_lmap_sv, EVAL, MEM, REG, STORE; simpl; eauto.
+  case adp_Sstore_dec as [|E]. reflexivity.
+  exfalso; apply E.
+  revert ADP; unfold if_Some, adp_store, adp_addr_match.
+  rewrite EVAL. auto.
 Qed.
 
 Program Definition adp_cond_okpred (cond : condition) (sargs : list_sval) (iinfo : inst_info) : okpred :=
-  fun ctx => exists args : list val,
-    eval_list_sval ctx sargs = Some args /\
-    adp_cond (ctx_bc ctx) (cm0 ctx) cond args iinfo.
+  fun ctx =>
+    ex_Some (eval_list_sval ctx sargs) (fun args =>
+    if_Some (ctx_bc ctx) (fun _ =>
+    adp_cond (cm0 ctx) cond args iinfo)).
 Next Obligation.
   rewrite list_sval_eval_preserved. reflexivity.
 Qed.
@@ -1910,19 +1979,12 @@ Lemma adp_cond_okpred_correct ctx sis rs m cond args sargs iinfo
   (SIS: sem_sistate ctx sis rs m)
   (ARGS: lmap_sv sis args = Some sargs):
   proj1_sig (adp_cond_okpred cond sargs iinfo) ctx <->
-  adp_cond (ctx_bc ctx) m cond rs##args iinfo.
+  if_Some (ctx_bc ctx) (fun _ => adp_cond m cond rs##args iinfo).
 Proof.
   case SIS as (_ & MEM & REG); simpl.
-  eapply eval_lmap_sv in ARGS as ->. 2:apply REG.
-  transitivity (adp_cond (ctx_bc ctx) (cm0 ctx) cond rs ## args iinfo).
-    { split; [intros (? & ? & ?);congruence|repeat econstructor; auto]. }
-  unfold adp_cond, adp_cond_promotable, if_Some.
-  do 2 (autodestruct; simpl; try reflexivity; intro).
-  apply and_iff_compat_r.
-  apply forall_iff_compat; intro sgn.
-  unfold if_Some; autodestruct; try reflexivity; intro.
-  unfold IntPromotionCommon.promotable_cond_strong.
-  rewrite -> !cond_valid_pointer_eq with (m1:=cm0 ctx)(m2:=m); eauto.
+  eapply eval_lmap_sv in ARGS as ->. simpl. 2:apply REG.
+  rewrite !if_Some_iff.
+  setoid_rewrite adp_cond_valid_pointer_eq with (m2 := m) at 1; eauto.
   reflexivity.
 Qed.
 
@@ -2051,10 +2113,10 @@ Fixpoint sexec_rec ib (sis:sistate) (k: sistate -> sstate): sstate :=
      STBIND sis' <- sexec_op op args res iinfo sis IN
      k sis'
   | Bload trap chunk addr args dst iinfo => 
-     STBIND sis' <- sexec_load trap chunk addr args iinfo.(addr_aval) dst sis IN
+     STBIND sis' <- sexec_load trap chunk addr args dst iinfo sis IN
      k sis'
   | Bstore chunk addr args src iinfo => 
-     STBIND sis' <- sexec_store chunk addr args (store_info_of_iinfo iinfo) src sis IN
+     STBIND sis' <- sexec_store chunk addr args src iinfo sis IN
      k sis'
   (** composed instructions *)
   | Bseq ib1 ib2 =>
@@ -2101,7 +2163,6 @@ Proof.
   - (* store *)
     ecase sexec_store_TRIV_alive as (sis' & EQ & TRIV); eauto.
     try_simplify_someHyps; intros; apply CONT; auto.
-    eapply sexec_store_correct; eauto; simpl; auto.
   - (* condition *)
     autodestruct; intros; eauto.
     set (sis' := add_pre _ sis).
@@ -2283,7 +2344,7 @@ Qed.
 
 Lemma sexec_op_abort ctx sis op args dest iinfo sis' rs m
   (FAIL: eval_operation (cge ctx) (csp ctx) op rs ## args m = None \/
-         ~adp_op (cge ctx) (ctx_bc ctx) (csp ctx) m op rs##args iinfo)
+         ~if_Some (ctx_bc ctx) (fun _ => adp_op (cge ctx) (csp ctx) m op rs##args iinfo))
   (SIS: sem_sistate ctx sis rs m):
   sexec_op op args dest iinfo sis = Some sis' -> abort_sistate ctx sis'.
 Proof.
@@ -2301,7 +2362,6 @@ Qed.
 Lemma sexec_load_TRAP_abort ctx chunk addr args aaddr dst sis sis' rs m
   (EVAL: forall a,
            eval_addressing (cge ctx) (csp ctx) addr rs ## args = Some a ->
-           vmatch_opt (ctx_bc ctx) a aaddr ->
          Mem.loadv chunk m a = None)
   (SIS: sem_sistate ctx sis rs m)
   :(sexec_load TRAP chunk addr args aaddr dst sis = Some sis') -> abort_sistate ctx sis'.
@@ -2309,10 +2369,11 @@ Proof.
   unfold sexec_load; autodestruct.
   simpl; try_simplify_someHyps.
   intros; eapply set_sreg_abort; eauto.
-  simpl. destruct SIS as (PRE&MEM&REG).
-  erewrite eval_lmap_sv; simpl; eauto.
-  try_simplify_someHyps.
-  intros; do 2 autodestruct; try_simplify_someHyps.
+  case eval_sval as [|] eqn:E; [exfalso | reflexivity].
+  destruct SIS as (PRE&MEM&REG).
+  eapply eval_lmap_sv in EQ; eauto.
+  eapply root_apply_load_correct in E as (? & HLOAD & _); eauto.
+  inversion HLOAD. rewrite EVAL in LOAD; congruence.
 Qed.
 
 Lemma set_smem_abort ctx sm sis rs m:
@@ -2325,13 +2386,13 @@ Proof.
   tauto.
 Qed.
 
-Lemma sexec_store_abort ctx chunk addr args sinfo src sis sis' rs m
+Lemma sexec_store_abort ctx chunk addr args src iinfo sis sis' rs m
   (EVAL: forall a,
-           eval_addressing (cge ctx) (csp ctx) addr rs ## args = Some a ->
-           vmatch_opt (ctx_bc ctx) a (store_aaddr sinfo) ->
+         eval_addressing (cge ctx) (csp ctx) addr rs ## args = Some a ->
+         if_Some (ctx_bc ctx) (fun bc => adp_store (cge ctx) bc (csp ctx) addr rs##args iinfo) ->
          Mem.storev chunk m a (rs # src) = None)
   (SIS: sem_sistate ctx sis rs m)
-  :sexec_store chunk addr args sinfo src sis = Some sis' -> abort_sistate ctx sis'.
+  :sexec_store chunk addr args src iinfo sis = Some sis' -> abort_sistate ctx sis'.
 Proof.
   unfold sexec_store; repeat autodestruct. 
   simpl in *; intuition; try_simplify_someHyps.
@@ -2341,7 +2402,9 @@ Proof.
   try_simplify_someHyps.
   intros; erewrite REG; eauto. 
   try_simplify_someHyps.
-  intros; do 2 autodestruct; eauto.
+  intros; do 2 autodestruct.
+  intros; apply EVAL. reflexivity.
+  unfold adp_store, adp_addr_match; try_simplify_someHyps.
 Qed.
 
 Local Hint Resolve sexec_op_abort sexec_load_TRAP_abort sexec_store_abort sexec_final_sfv_exact: core.
@@ -2377,7 +2440,8 @@ Proof.
     + repeat autodestruct.
       { eexists; split; eauto.
         eapply sexec_load_correct; eauto.
-        econstructor; eauto. }
+        - econstructor; eauto.
+        - case may_undef_val as (? & MU). apply MU. reflexivity. }
       all:
         intros; apply CONT with (sis':=s); auto;
         eapply sexec_load_TRAP_abort; eauto;
@@ -2387,6 +2451,7 @@ Proof.
       all:eexists; split; eauto;
           eapply sexec_load_correct; eauto;
           solve [econstructor; eauto; intros; congruence
+                |case may_undef_val as (? & MU); apply MU; reflexivity
                 |rewrite EQ0; discriminate 1
                 |rewrite EQ2; injection 1 as ->; auto].
   - repeat autodestruct.
@@ -2395,7 +2460,7 @@ Proof.
     all:
       intros; apply CONT with (sis':=s); auto;
       eapply sexec_store_abort; eauto;
-      intros; try_simplify_someHyps; congruence.
+      intros; try_simplify_someHyps; try congruence.
   - (* Bseq *)
     exploit IHib1; eauto. clear sis SEXEC SIS.
     { simpl; intros; eapply sexec_exclude_abort; eauto. }
@@ -2413,7 +2478,7 @@ Proof.
       constructor. 2:apply SIS.
       unfold abort_sistate in A; tauto.
     }
-    case adp_cond_dec as [|C].
+    case if_Some_dec as [|C].
       2:{ apply C.
           case SIS' as ((_ & H) & _).
           eapply adp_cond_okpred_correct; eauto. }
@@ -2522,10 +2587,10 @@ Fixpoint sv_subst (substm : smem) (subst : reg -> option sval) (sv: sval): sval 
      let lsv' := lsv_subst lsv in
      let sv0' := sv_subst  sv0 in
      fSfoldr op lsv' sv0'
-  | Sload sm trap chunk addr lsv aaddr _ =>
+  | Sload sm trap chunk addr lsv _ =>
      let sm'  := sm_subst  sm  in
      let lsv' := lsv_subst lsv in
-     fSload sm' trap chunk addr lsv' aaddr
+     fSload sm' trap chunk addr lsv'
   | SmayUndef cond sv _ =>
      let cond' := okclause_subst  cond in
      let sv'   := sv_subst         sv  in
@@ -2561,6 +2626,9 @@ with okclause_subst substm subst ok : okclause :=
   | OKpromotableCond cond prom lsv =>
       let lsv' := lsv_subst lsv in
       OKpromotableCond cond prom lsv'
+  | OKaddrMatch addr lsv av =>
+      let lsv' := lsv_subst lsv in
+      OKaddrMatch addr lsv' av
   end.
 
 Lemma sv_subst_correct rs m ctx substm subst sv
