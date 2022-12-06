@@ -244,12 +244,12 @@ Definition hSload_hcodes (sm: smem) (trap: trapping_mode) (chunk: memory_chunk)
   RET [hc; smem_get_hid sm; sv1; sv2; sv3; list_sval_get_hid lsv].
 Extraction Inline hSload_hcodes.
 
-(* TODO: hash store_info *)
 Definition hSstore_hcodes (sm: smem) (chunk: memory_chunk)
-  (addr: addressing) (lsv: list_sval) (srce: sval) :=
+  (addr: addressing) (lsv: list_sval) (si : store_info) (srce: sval) :=
   DO sv1 <~ hash chunk;;
   DO sv2 <~ hash addr;;
-  RET [smem_get_hid sm; sv1; sv2; list_sval_get_hid lsv; sval_get_hid srce].
+  DO sv3 <~ hash si;;
+  RET [smem_get_hid sm; sv1; sv2; list_sval_get_hid lsv; sv3; sval_get_hid srce].
 Extraction Inline hSstore_hcodes.
 
 (* TODO: hash condition *)
@@ -375,16 +375,16 @@ Global Opaque hSmayUndef.
 Hint Resolve hSmayUndef_correct: wlp.
 
 Definition hSstore (sm: smem) (chunk: memory_chunk)
-  (addr: addressing) (lsv: list_sval) aaddr (srce: sval): ?? smem :=
-  DO sv <~ hSstore_hcodes sm chunk addr lsv srce;;
-  hC_smem HCF {| hdata := Sstore sm chunk addr lsv aaddr srce unknown_hid; hcodes := sv |}.
+  (addr: addressing) (lsv: list_sval) (si : store_info) (srce: sval): ?? smem :=
+  DO sv <~ hSstore_hcodes sm chunk addr lsv si srce;;
+  hC_smem HCF {| hdata := Sstore sm chunk addr lsv si srce unknown_hid; hcodes := sv |}.
 
-Lemma hSstore_correct sm1 chunk addr lsv1 aaddr sv1:
-  WHEN hSstore sm1 chunk addr lsv1 aaddr sv1 ~> sm1' THEN forall ctx lsv2 sm2 sv2
+Lemma hSstore_correct sm1 chunk addr lsv1 si sv1:
+  WHEN hSstore sm1 chunk addr lsv1 si sv1 ~> sm1' THEN forall ctx lsv2 sm2 sv2
   (ELSVEQ: list_sval_equiv ctx lsv1 lsv2)
   (EMEQ: smem_equiv ctx sm1 sm2)
   (ESVEQ: sval_equiv ctx sv1 sv2),
-  smem_equiv ctx sm1' (Sstore sm2 chunk addr lsv2 aaddr sv2 unknown_hid).
+  smem_equiv ctx sm1' (Sstore sm2 chunk addr lsv2 si sv2 unknown_hid).
 Proof.
   wlp_simplify.
   rewrite <- ELSVEQ, <- EMEQ, <- ESVEQ.
