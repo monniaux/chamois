@@ -127,6 +127,12 @@ Definition smem_get_hid (sm: smem): hashcode :=
   | Sinit hid | Sstore _ _ _ _ _ _ hid => hid
   end.
 
+Definition okclause_get_hid (okc : okclause) : hashcode :=
+  match okc with
+  | OKalive _ hid | OKpromotableOp _ _ _ hid | OKpromotableCond _ _ _ hid
+  | OKaddrMatch _ _ _ hid | OKloadRange _ _ _ hid => hid
+  end.
+
 Definition sval_set_hid (sv: sval) (hid: hashcode): sval :=
   match sv with
   | Sinput r _ => Sinput r hid
@@ -146,6 +152,15 @@ Definition smem_set_hid (sm: smem) (hid: hashcode): smem :=
   match sm with
   | Sinit _ => Sinit hid
   | Sstore sm chunk addr lsv sinfo srce _ => Sstore sm chunk addr lsv sinfo srce hid
+  end.
+
+Definition okclause_set_hid (okc : okclause) (hid : hashcode) : okclause :=
+  match okc with
+  | OKalive sv _ => OKalive sv hid
+  | OKpromotableOp op prom args _ => OKpromotableOp op prom args hid
+  | OKpromotableCond cond prom args _ => OKpromotableCond cond prom args hid
+  | OKaddrMatch addr args aa _ => OKaddrMatch addr args aa hid
+  | OKloadRange chk addr args _ => OKloadRange chk addr args hid
   end.
 
 Lemma sval_set_hid_correct ctx x y:
@@ -171,6 +186,14 @@ Proof.
   destruct x, y; intro H; inversion H; subst; simpl; auto.
 Qed.
 Global Hint Resolve smem_set_hid_correct: core.
+
+Lemma okclause_set_hid_correct ctx x y:
+  okclause_set_hid x unknown_hid = okclause_set_hid y unknown_hid ->
+  eval_okclauseb ctx x = eval_okclauseb ctx y.
+Proof.
+  destruct x, y; inversion 1; subst; simpl; auto.
+Qed.
+Global Hint Resolve okclause_set_hid_correct: core.
 
 (** * refined (symbolic) internal state and abstract operators over states *)
 

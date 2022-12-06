@@ -267,25 +267,31 @@ and print_smem pp = function
         print_store_info sinfo
 
 and print_okclause pp = function
-  | OKalive sv ->
-      fprintf pp "OKalive (%a)" print_sval sv
-  | OKpromotableOp (op, prom, lsv) ->
-      fprintf pp "OKpromotableOp (%a, %a, %a)"
+  | OKalive (sv, hc) ->
+      fprintf pp "OKalive%a (%a)"
+        print_sval_hc hc
+        print_sval sv
+  | OKpromotableOp (op, prom, lsv, hc) ->
+      fprintf pp "OKpromotableOp%a (%a, %a, %a)"
+        print_sval_hc hc
         (print_operation reg) (op, fake_args lsv)
         print_prom_sgns (prom.op_prom0.op_prom_usg, prom.op_prom0.op_prom_sgn)
         print_lsval lsv
-  | OKpromotableCond (cond, prom, lsv) ->
-      fprintf pp "OKpromotableCond (%a, %a, %a)"
+  | OKpromotableCond (cond, prom, lsv, hc) ->
+      fprintf pp "OKpromotableCond%a (%a, %a, %a)"
+        print_sval_hc hc
         (print_condition reg) (cond, fake_args lsv)
         print_prom_sgns (prom.cond_prom0.cond_prom_usg, prom.cond_prom0.cond_prom_sgn)
         print_lsval lsv
-  | OKaddrMatch (addr, args, aa) ->
-      fprintf pp "OKaddrMatch (%a, %a, %a)"
+  | OKaddrMatch (addr, args, aa, hc) ->
+      fprintf pp "OKaddrMatch%a (%a, %a, %a)"
+        print_sval_hc hc
         (print_addressing reg) (addr, fake_args args)
         print_lsval args
         print_aval aa
-  | OKloadRange (chk, addr, args) ->
-      fprintf pp "OKloadRange (%s, %a, %a)"
+  | OKloadRange (chk, addr, args, hc) ->
+      fprintf pp "OKloadRange%a (%s, %a, %a)"
+        print_sval_hc hc
         (name_of_chunk chk)
         (print_addressing reg) (addr, fake_args args)
         print_lsval args

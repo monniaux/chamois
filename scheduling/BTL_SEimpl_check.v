@@ -95,10 +95,7 @@ Definition hrs_simu_check (light_check: bool) (hrs1 hrs2: ristate) : ?? unit :=
       "hrs_simu_check (hard): ris_input_init bools aren't equiv";;
     phys_check (ris_input_init hrs2) false
       "hrs_simu_check (hard): ris_input_init bools aren't false";;
-    DO b <~ okset_incl (ris_pre hrs2) (ris_pre hrs1);;
-    if b then RET () else FAILWITH "hrs_simu_check (hard): ris_pre is not included"
-    (*TODO? more efficient:
-       Sets.assert_list_incl mk_hash_params (ok_rsval hrs2) (ok_rsval hrs1) *)
+    assert_okset_incl (ris_pre hrs2) (ris_pre hrs1)
   ));;
   PTree_incl_check (ris_sreg hrs1) (ris_sreg hrs2);;
   DEBUG("hrs_simu_check=>OK").
@@ -140,10 +137,10 @@ Lemma hrs_simu_check_hard_correct hrs1 hrs2:
 Proof.
   wlp_simplify; constructor; auto.
   - intros [?]; constructor; eauto. congruence.
+    eapply assert_okset_incl_correct; eauto.
   - intros r ALIVE; unfold ris_sreg_get in *.
     repeat autodestruct;
-    specialize H3 with r; destruct H3;
-    try congruence.
+    case (H r); congruence.
 Qed.
 Local Hint Resolve hrs_simu_check_light_correct hrs_simu_check_hard_correct: wlp.
 Global Opaque hrs_simu_check.
@@ -284,37 +281,42 @@ Proof.
 Qed.
 Global Opaque rst_simu_check.
 
-Definition HashConsing :=
-  DO hC_sval <~ hCons hSVAL;;
+(* The unit argument is used to create a new set of hash-tables for each block. *)
+Definition HashConsing_Fcts (_ : unit) :=
+  DO hC_sval      <~ hCons hSVAL;;
   DO hC_list_sval <~ hCons hLSVAL;;
-  DO hC_smem <~ hCons hSMEM;;
-  RET (hC_sval, hC_list_sval, hC_smem).
+  DO hC_smem      <~ hCons hSMEM;;
+  DO hC_okclause  <~ hCons hOKCL;;
+  RET (Build_HashConsingFcts hC_sval.(hC) hC_list_sval.(hC) hC_smem.(hC) hC_okclause.(hC)).
 
-Lemma HashConsing_Instance_correct:
-  WHEN HashConsing ~> HCs THEN
-  HashConsingHyps {| hC_sval := (fst (fst HCs)).(hC);
-                     hC_list_sval := (snd (fst HCs)).(hC);
-                     hC_smem := (snd HCs).(hC) |}.
+Lemma HashConsing_Instance_correct u:
+  WHEN HashConsing_Fcts u~> HCF THEN
+  HashConsingHyps HCF.
 Proof.
-  unfold HashConsing; wlp_simplify.
+  unfold HashConsing_Fcts; wlp_simplify.
   constructor; simpl; wlp_simplify.
 Qed.
+Global Opaque HashConsing_Fcts.
+
+Program Definition HashConsing (u : unit): ?? { HCF : HashConsingFcts | HashConsingHyps HCF } :=
+  DO HCF <~ mk_annot (HashConsing_Fcts u);;
+  RET (exist _ (`HCF) _).
+Next Obligation.
+  eapply HashConsing_Instance_correct; eauto.
+Qed.
 Global Opaque HashConsing.
-Global Hint Resolve HashConsing_Instance_correct: wlp.
 
 Definition simu_check_single (RRULES: rrules_set) (f1 f2: function)
   (ibf1 ibf2: iblock_info) (gm: gluemap) pc: ?? unit :=
   (** creating the hash-consing tables *)
-  DO HCs <~ HashConsing;;
-  let HCF := {| hC_sval := (fst (fst HCs)).(hC);
-                hC_list_sval := (snd (fst HCs)).(hC);
-                hC_smem := (snd HCs).(hC) |} in
+  DO HCF_HC <~ HashConsing tt;;
+  let (HCF, HC) := HCF_HC in
   let se_mode := {| se_ok_check := false;
                     se_ok_equiv := true |} in
   let se_mode_trg := se_mode_set_ok_equiv false se_mode in
-  let hrexec := @hrexec HCF RRULES in
-  let tr_hrs_single := @tr_hrs_single HCF RRULES se_mode in
-  let tr_hstate := @tr_hstate HCF RRULES se_mode in
+  let hrexec := @hrexec HCF HC RRULES in
+  let tr_hrs_single := @tr_hrs_single HCF HC RRULES se_mode in
+  let tr_hstate := @tr_hstate HCF HC RRULES se_mode in
   (** performing the hash-consed executions *)
   DO hst_H  <~ tr_hrs_single ris_empty (history (gm pc));;
   DO hst_HI <~ tr_hrs_single hst_H (glue (gm pc));;
@@ -340,11 +342,10 @@ Lemma simu_check_single_correct (RRULES: rrules_set) (f1 f2: function) (ibf1 ibf
   instantiate_context match_sexec_si_ref gm ibf1.(entry) ibf2.(entry) pc. 
 Proof.
   unfold simu_check_single; wlp_seq.
-  intros HCs H_HCs
-         hst_H H_hst_H    hst_HI H_hst_HI
+  intros [HCF HC] _; wlp_seq.
+  intros hst_H H_hst_H    hst_HI H_hst_HI
          hst1_E H_hst1_E  hst2_IE H_hst2_IE  hst1_EH H_hst1_EH  hst1_EI H_hst1_EI
          () ChkE () ChkI.
-  apply HashConsing_Instance_correct in H_HCs.
   unfold instantiate_context, match_sexec_si_ref, match_sexec_live_ref, symb_exec_ok.
   set (ssE := sexec (entry ibf1) (sis_source (gm pc))).
   set (se_mode := {| se_ok_check := _ |}) in *.

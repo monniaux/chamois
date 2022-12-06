@@ -697,7 +697,7 @@ Definition unpromote_op (op : operation) (args : list sval) (iinfo : option inst
       SOME args0 <- unpromote_args sgn args
                         prom.(op_prom_args) prom.(op_prom_args_eq)    IN
       let sv0 := fSop op0 args0                                       in
-      let okc := OKpromotableOp op0 prom args0                        in
+      let okc := fOKpromotableOp op0 prom args0                       in
       Some (promote_svalb ret_sgn sv0 prom.(op_prom_res), okc :: nil)
   | _ => None
   end.
@@ -811,7 +811,7 @@ Definition unpromote_condition (cond : condition) (args : list sval) (iinfo : in
       ASSERT (eq_condition cond' cond)                                      IN
       SOME args0 <- unpromote_args sgn args
                         (map (fun _ => true) args) prom.(cond_prom_args_eq) IN
-      let okc := OKpromotableCond cond0 prom args0                          in
+      let okc := fOKpromotableCond cond0 prom args0                         in
       Some (cond0, args0, okc :: nil)
   | _ => None
   end.

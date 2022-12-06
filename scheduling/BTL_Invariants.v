@@ -149,13 +149,12 @@ with smem :=
   | Sstore (sm: smem) (chunk:memory_chunk)
       (addr:addressing) (lsv:list_sval) (sinfo: store_info) (srce: sval) (hid: hashcode)
 (** symbolic clauses used to represent boolean conditions *)
-(* TODO ? hash-cons, list_okclause *)
 with okclause :=
-  | OKalive (sv : sval)
-  | OKpromotableOp   (op   : operation) (prom : op_promotion_ceq)   (sargs : list_sval)
-  | OKpromotableCond (cond : condition) (prom : cond_promotion_ceq) (sargs : list_sval)
-  | OKaddrMatch (addr : addressing) (lsv : list_sval) (av : aval)
-  | OKloadRange (chunk : memory_chunk) (addr : addressing) (lsv : list_sval)
+  | OKalive (sv : sval) (hid : hashcode)
+  | OKpromotableOp   (op   : operation) (prom : op_promotion_ceq)   (sargs : list_sval) (hid : hashcode)
+  | OKpromotableCond (cond : condition) (prom : cond_promotion_ceq) (sargs : list_sval) (hid : hashcode)
+  | OKaddrMatch (addr : addressing) (lsv : list_sval) (av : aval) (hid : hashcode)
+  | OKloadRange (chunk : memory_chunk) (addr : addressing) (lsv : list_sval) (hid : hashcode)
 .
 
 Definition fst_lsv lsv :=
@@ -186,8 +185,12 @@ Definition fSinit := Sinit unknown_hid.
 Definition fSstore (sm: smem) (chunk:memory_chunk) (addr:addressing) (lsv:list_sval) (sinfo:store_info) (srce: sval)
   := Sstore sm chunk addr lsv sinfo srce unknown_hid.
 
+Definition fOKpromotableOp (op : operation) (prom : op_promotion_ceq) (sargs : list_sval)
+  := OKpromotableOp op prom sargs unknown_hid.
+Definition fOKpromotableCond (cond : condition) (prom : cond_promotion_ceq) (sargs : list_sval)
+  := OKpromotableCond cond prom sargs unknown_hid.
 Definition fOKaddrMatch (addr : addressing) (lsv : list_sval) (av : aval)
-  := OKaddrMatch addr lsv av.
+  := OKaddrMatch addr lsv av unknown_hid.
 
 Scheme sval_mut := Induction for sval Sort Prop
 with list_sval_mut := Induction for list_sval Sort Prop
@@ -647,9 +650,9 @@ with smfree (sm: smem) (r: reg): Prop :=
   end
 with okclausefree (okc : okclause) (r : reg): Prop :=
   match okc with
-  | OKalive sv => svfree sv r
-  | OKpromotableOp _ _ sargs | OKpromotableCond _ _ sargs => lsvfree sargs r
-  | OKaddrMatch _ sargs _ | OKloadRange _ _ sargs => lsvfree sargs r
+  | OKalive sv _ => svfree sv r
+  | OKpromotableOp _ _ sargs _ | OKpromotableCond _ _ sargs _ => lsvfree sargs r
+  | OKaddrMatch _ sargs _ _ | OKloadRange _ _ sargs _ => lsvfree sargs r
   end.
 
 (* [svfreem sv] holds when [sv] does not depends on the memory *)
@@ -675,9 +678,9 @@ with lsvfreem (lsv: list_sval): Prop :=
   end
 with okclausefreem (okc : okclause): Prop :=
   match okc with
-  | OKalive sv => svfreem sv
-  | OKpromotableOp _ _ _ | OKpromotableCond _ _ _ => False
-  | OKaddrMatch _ _ _ | OKloadRange _ _ _ => False
+  | OKalive sv _ => svfreem sv
+  | OKpromotableOp _ _ _ _ | OKpromotableCond _ _ _ _ => False
+  | OKaddrMatch _ _ _ _ | OKloadRange _ _ _ _ => False
   end.
 
 (* NB: in this definition, a constraint in [si] written [r := Sinput r] is considered

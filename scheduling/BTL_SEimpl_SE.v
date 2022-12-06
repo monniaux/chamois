@@ -54,44 +54,54 @@ Global Opaque hlist_sreg_get.
 
 (** ** Additional okclauses *)
 
-Definition adp_op_okset (m : se_mode) (op : operation) (sargs : list_sval) (iinfo : inst_info)
-  : OKset.t :=
+Definition adp_op_okset (op : operation) (sargs : list_sval) (iinfo : inst_info)
+  : ?? OKset.t :=
   match is_promotable_op iinfo.(inst_promotion) with
-  | Some prom => OKset.singleton (OKpromotableOp op prom sargs)
-  | _ => OKset.empty
+  | Some prom =>
+      DO ok <~ hOKpromotableOp op prom sargs;;
+      RET (OKset.singleton (`ok))
+  | _ =>
+      RET OKset.empty
   end.
 
-Lemma adp_op_okset_correct ctx m op sargs iinfo
+Lemma adp_op_okset_correct ctx op sargs iinfo
   (ALIVE : alive (eval_list_sval ctx sargs)):
-  OKset.eval ctx (adp_op_okset m op sargs iinfo) <->
-  proj1_sig (adp_op_okpred op sargs iinfo) ctx.
+  WHEN adp_op_okset op sargs iinfo ~> ok THEN
+  OKset.eval ctx ok <-> proj1_sig (adp_op_okpred op sargs iinfo) ctx.
 Proof.
-  simpl; unfold adp_op_okset, adp_op.
+  simpl; unfold adp_op_okset, adp_op, proj1_sig.
   apply elim_alive in ALIVE as [? ARGS]; rewrite ARGS.
-  destruct is_promotable_op; simpl.
-  rewrite OKset.eval_singleton; simpl; rewrite ARGS, <- ex_Some_iff.
+  destruct is_promotable_op; simpl; wlp_seq.
+  intros [ok OK] _.
+  rewrite OKset.eval_singleton, (okclause_eqP OK); simpl.
+  rewrite ARGS, <- ex_Some_iff.
   all:intuition auto using OKset.eval_empty.
 Qed.
 
 Global Opaque adp_op_okset.
 
 
-Definition adp_cond_okset (m : se_mode) (cond : condition) (sargs : list_sval) (iinfo : inst_info)
-  : OKset.t :=
+Definition adp_cond_okset (cond : condition) (sargs : list_sval) (iinfo : inst_info)
+  : ?? OKset.t :=
   match is_promotable_cond iinfo.(inst_promotion) with
-  | Some prom => OKset.singleton (OKpromotableCond cond prom sargs)
-  | _ => OKset.empty
+  | Some prom =>
+      DO ok <~ hOKpromotableCond cond prom sargs;;
+      RET (OKset.singleton (`ok))
+  | _ =>
+      RET OKset.empty
   end.
 
-Lemma adp_cond_okset_correct ctx m cond sargs iinfo
+Lemma adp_cond_okset_correct ctx cond sargs iinfo
   (ALIVE : alive (eval_list_sval ctx sargs)):
-  OKset.eval ctx (adp_cond_okset m cond sargs iinfo) <->
-  proj1_sig (adp_cond_okpred cond sargs iinfo) ctx.
+  WHEN adp_cond_okset cond sargs iinfo ~> ok THEN
+  OKset.eval ctx ok <-> proj1_sig (adp_cond_okpred cond sargs iinfo) ctx.
 Proof.
-  simpl; unfold adp_cond_okset, adp_cond.
+  simpl; unfold adp_cond_okset, adp_cond, proj1_sig.
   apply elim_alive in ALIVE as [? ARGS]; rewrite ARGS.
-  destruct is_promotable_cond; simpl.
-  rewrite OKset.eval_singleton; simpl; rewrite ARGS, <- ex_Some_iff.
+  destruct is_promotable_cond; simpl; wlp_seq.
+  intros [ok OK] _.
+  rewrite OKset.eval_singleton, (okclause_eqP OK); simpl.
+  rewrite ARGS, <- ex_Some_iff.
   all:intuition auto using OKset.eval_empty.
 Qed.
 
@@ -103,8 +113,8 @@ Definition cbranch_expanse (cond: condition) (args: list_sval) (iinfo: inst_info
   : ?? (condition * list_sval * OKset.t) :=
   match rewrite_cbranches RRULES cond (list_of_lsv args) iinfo with
   | Some ((cond', vargs), pre) =>
-      DO vargs' <~ @fsval_list_proj HCF vargs;;
-      DO pre'   <~ imp_map (@fokclause_proj HCF) pre;;
+      DO vargs' <~ @fsval_list_proj HCF HC vargs;;
+      DO pre'   <~ imp_map (@fokclause_proj HCF HC) pre;;
       RET (cond', vargs', OKset.of_list pre')
   | None =>
       RET (cond, args, OKset.empty)
@@ -140,7 +150,7 @@ Definition hrewrite_store (sm: smem)
   (chunk: memory_chunk) (addr: addressing) (lsv: list_sval) sinfo (sv : sval)
   : ?? smem :=
   match rewrite_store RRULES sm chunk addr lsv sinfo sv with
-  | Some fsv => @fsmem_proj HCF fsv
+  | Some fsv => @fsmem_proj HCF HC fsv
   | None => @hSstore HCF sm chunk addr lsv sinfo sv
   end.
 
@@ -344,11 +354,12 @@ Fixpoint hrexec_rec (m : se_mode) ib hrs (k: ristate -> ?? rstate): ?? rstate :=
   | Bnop _ => k hrs
   | Bop op args dst iinfo =>
       DO lsv  <~ @hrs_lir_get HCF hrs hrs (ir_input_of args);; (* ALT: factorize with hrs_rsv_set_input *)
-      DO hrs1 <~ hrs_add_okset m false hrs (adp_op_okset m op lsv iinfo);;
-      DO next <~ @hrs_rsv_set_input HCF RRULES m dst args (Rop op) (Some iinfo) hrs1;;
+      DO ok   <~ adp_op_okset op lsv iinfo;;
+      DO hrs1 <~ hrs_add_okset m false hrs ok;;
+      DO next <~ @hrs_rsv_set_input HCF HC RRULES m dst args (Rop op) (Some iinfo) hrs1;;
       k next
   | Bload trap chunk addr args dst iinfo =>
-      DO next <~ @hrs_rsv_set_input HCF RRULES m dst args
+      DO next <~ @hrs_rsv_set_input HCF HC RRULES m dst args
                     (Rload trap chunk addr iinfo.(addr_aval)) (Some iinfo) hrs;;
       k next
   | Bstore chunk addr args src iinfo =>
@@ -359,10 +370,11 @@ Fixpoint hrexec_rec (m : se_mode) ib hrs (k: ristate -> ?? rstate): ?? rstate :=
       hrexec_rec m ib1 hrs (fun hrs2 => hrexec_rec m ib2 hrs2 k)
   | Bcond cond args ifso ifnot iinfo =>
       DO lsv  <~ @hrs_lir_get HCF hrs hrs (ir_input_of args);;
-      DO hrs1 <~ hrs_add_okset m false hrs (adp_cond_okset m cond lsv iinfo);;
+      DO ok   <~ adp_cond_okset cond lsv iinfo;;
+      DO hrs1 <~ hrs_add_okset m false hrs ok;;
       DO res  <~ cbranch_expanse cond lsv iinfo;;
       let '(cond, vargs, pre) := res in
-      DO hrs2 <~ hrs_add_okset m true hrs1 pre;;
+      DO hrs2  <~ hrs_add_okset m true hrs1 pre;;
       DO ifso  <~ hrexec_rec m ifso  hrs2 k;;
       DO ifnot <~ hrexec_rec m ifnot hrs2 k;;
       RET (Scond cond vargs ifso ifnot)
@@ -398,10 +410,10 @@ Proof.
     wlp_simplify; exploit hrs_ok_store_okpreserv; eauto.
   - (* Bcond *)
     wlp_simplify.
-    apply hrs_add_okset_rel in Hexta0, Hexta2.
+    apply hrs_add_okset_rel in Hexta1, Hexta3.
     destruct eval_scondition as [[|]|] in ROUT;
       [rename H into HB|rename H0 into HB|discriminate ROUT];
-    apply Hexta2 in HB; eauto; apply Hexta0 in HB; eauto.
+    apply Hexta3 in HB; eauto; apply Hexta1 in HB; eauto.
 Qed.
 
 Lemma hrexec_rec_spec m ctx ib hrs sis:
@@ -444,7 +456,7 @@ Proof.
     eapply hrexec_final_sfv_spec in SFV as (sfv' & -> & SIMU); eauto.
     apply wrst_ref; constructor; simpl; auto.
   - (* Bop *)
-    intros lsv LSV hrs1 ADD next SET rst K; unfold sexec_op.
+    intros lsv LSV ok OK hrs1 ADD next SET rst K; unfold sexec_op.
     eapply hrs_lir_get_spec in LSV as (lsv' & LSV_GET & LSV_EQ); eauto.
       pose proof (LSV_GET0 := LSV_GET).
       rewrite lmap_sv_get_ireg_input in LSV_GET; rewrite LSV_GET.
@@ -487,7 +499,7 @@ Proof.
       intros ? ? ?; apply STRICT_S.
     + intros; apply IHib2; auto.
   - (* Bcond *)
-    intros lsv LSV hrs1 ADD1 ((cond0, vargs), pre) BRANCH; wlp_seq;
+    intros lsv LSV ok OK hrs1 ADD1 ((cond0, vargs), pre) BRANCH; wlp_seq;
     intros hrs2 ADD2 ifso0 RECso ifnot0 RECnot.
     eapply hrs_lir_get_spec in LSV as (lsv' & LSV_GET & LSV_EQ); eauto.
     assert (ALSV : alive (eval_list_sval ctx lsv)). {

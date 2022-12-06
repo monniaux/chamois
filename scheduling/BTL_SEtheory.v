@@ -86,26 +86,27 @@ with eval_smem ctx (sm: smem): option mem :=
   end
 with eval_okclauseb ctx (okc : okclause) : bool :=
   match okc with
-  | OKalive sv => match eval_sval ctx sv with
-                  | Some _ => true
-                  | None   => false
-                  end
-  | OKpromotableOp op prom sargs =>
+  | OKalive sv _ =>
+      match eval_sval ctx sv with
+      | Some _ => true
+      | None   => false
+      end
+  | OKpromotableOp op prom sargs _ =>
       match eval_list_sval ctx sargs with
       | Some vargs =>
           adp_op_promotable_dec (cge ctx) (csp ctx) (cm0 ctx) op prom vargs
       | None => false
       end
-  | OKpromotableCond cond prom sargs =>
+  | OKpromotableCond cond prom sargs _ =>
       match eval_list_sval ctx sargs with
       | Some vargs =>
           adp_cond_promotable_dec (cm0 ctx) cond prom vargs
       | None => false
       end
-  | OKaddrMatch addr lsv av =>
+  | OKaddrMatch addr lsv av _ =>
       if_Some_dec (eval_list_sval ctx lsv) (fun vargs =>
       adp_addr_match_dec (cge ctx) (ctx_bc ctx) (csp ctx) addr vargs av)
-  | OKloadRange chk addr lsv =>
+  | OKloadRange chk addr lsv _ =>
       ex_Some_dec (eval_list_sval ctx lsv) (fun args =>
       ex_Some_dec (eval_addressing (cge ctx) (csp ctx) addr args) (fun a =>
       alive_dec (Mem.loadv chk (cm0 ctx) a)))
@@ -170,20 +171,20 @@ Qed.
 
 Definition eval_okclause ctx (c : okclause) : Prop :=
   match c with
-  | OKalive sv =>
+  | OKalive sv _ =>
       alive (eval_sval ctx sv)
-  | OKpromotableOp op prom sargs =>
+  | OKpromotableOp op prom sargs _ =>
       exists args : list val,
         eval_list_sval ctx sargs = Some args /\
         adp_op_promotable (cge ctx) (csp ctx) (cm0 ctx) op prom args
-  | OKpromotableCond cond prom sargs =>
+  | OKpromotableCond cond prom sargs _ =>
       exists args : list val,
         eval_list_sval ctx sargs = Some args /\
         adp_cond_promotable (cm0 ctx) cond prom args
-  | OKaddrMatch addr lsv av =>
+  | OKaddrMatch addr lsv av _ =>
       if_Some (eval_list_sval ctx lsv) (fun vargs =>
       adp_addr_match (cge ctx) (ctx_bc ctx) (csp ctx) addr vargs av)
-  | OKloadRange chk addr lsv =>
+  | OKloadRange chk addr lsv _ =>
       ex_Some (eval_list_sval ctx lsv) (fun args =>
       ex_Some (eval_addressing (cge ctx) (csp ctx) addr args) (fun a =>
       alive (Mem.loadv chk (cm0 ctx) a)))
@@ -2625,21 +2626,21 @@ with okclause_subst substm subst ok : okclause :=
   let sv_subst  := sv_subst  substm subst in
   let lsv_subst := lsv_subst substm subst in
   match ok with
-  | OKalive sv =>
+  | OKalive sv hid =>
       let sv' := sv_subst sv in
-      OKalive sv'
-  | OKpromotableOp op prom lsv =>
+      OKalive sv' hid
+  | OKpromotableOp op prom lsv hid =>
       let lsv' := lsv_subst lsv in
-      OKpromotableOp op prom lsv'
-  | OKpromotableCond cond prom lsv =>
+      OKpromotableOp op prom lsv' hid
+  | OKpromotableCond cond prom lsv hid =>
       let lsv' := lsv_subst lsv in
-      OKpromotableCond cond prom lsv'
-  | OKaddrMatch addr lsv av =>
+      OKpromotableCond cond prom lsv' hid
+  | OKaddrMatch addr lsv av hid =>
       let lsv' := lsv_subst lsv in
-      OKaddrMatch addr lsv' av
-  | OKloadRange chk addr lsv =>
+      OKaddrMatch addr lsv' av hid
+  | OKloadRange chk addr lsv hid =>
       let lsv' := lsv_subst lsv in
-      OKloadRange chk addr lsv'
+      OKloadRange chk addr lsv' hid
   end.
 
 Lemma sv_subst_correct rs m ctx substm subst sv

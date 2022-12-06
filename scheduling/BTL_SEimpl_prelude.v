@@ -30,49 +30,6 @@ Definition DEBUG (s: pstring): ?? unit := XDEBUG tt (fun _ => RET s).
     (hash_eq (hdata x) (hdata y) ~> true) <-> (hcodes x)=(hcodes y)
 *)
 
-(* TODO? hash-cons okclauses *)
-Definition okclause_hash_eq (c0 c1 : okclause): ??bool :=
-  match c0, c1 with
-  | OKalive sv0, OKalive sv1 =>
-      phys_eq sv0 sv1
-  | OKpromotableOp op0 prom0 args0, OKpromotableOp op1 prom1 args1 =>
-      DO b0 <~ struct_eq op0   op1;;
-      DO b1 <~ struct_eq prom0 prom1;;
-      if b0 && b1
-      then phys_eq args0 args1
-      else RET false
-  | OKpromotableCond cond0 prom0 args0, OKpromotableCond cond1 prom1 args1 =>
-      DO b0 <~ struct_eq cond0 cond1;;
-      DO b1 <~ struct_eq prom0 prom1;;
-      if b0 && b1
-      then phys_eq args0 args1
-      else RET false
-  | OKaddrMatch addr0 args0 aa0, OKaddrMatch addr1 args1 aa1 =>
-      DO b0 <~ struct_eq addr0 addr1;;
-      DO b1 <~ phys_eq args0 args1;;
-      if b0 && b1
-      then struct_eq aa0 aa1
-      else RET false
-  | OKloadRange chk0 addr0 args0, OKloadRange chk1 addr1 args1 =>
-      DO b0 <~ struct_eq chk0 chk1;;
-      DO b1 <~ struct_eq addr0 addr1;;
-      if b0 && b1
-      then phys_eq args0 args1
-      else RET false
-  | OKalive _, _ | OKpromotableOp _ _ _, _ | OKpromotableCond _ _ _, _
-  | OKaddrMatch _ _ _, _ | OKloadRange _ _ _, _ => RET false
-  end.
-
-Lemma okclause_hash_eq_correct c0 c1:
-  WHEN okclause_hash_eq c0 c1 ~> b THEN b = true ->
-  c0 = c1.
-Proof.
-  case c0, c1; wlp_simplify; rewrite ?andb_true_iff in *; intuition; subst; congruence.
-Qed.
-
-Global Opaque okclause_hash_eq.
-Global Hint Resolve okclause_hash_eq_correct: wlp.
-
 Definition sval_hash_eq (sv1 sv2: sval): ?? bool :=
   match sv1, sv2 with
   | Sinput r1 _, Sinput r2 _ => struct_eq r1 r2 (* NB: really need a struct_eq here ? *)
@@ -98,7 +55,7 @@ Definition sval_hash_eq (sv1 sv2: sval): ?? bool :=
         else RET false
       else RET false
   | SmayUndef c0 sv0 _, SmayUndef c1 sv1 _ =>
-      DO b1 <~ okclause_hash_eq c0 c1;;
+      DO b1 <~ phys_eq c0 c1;;
       if b1
       then phys_eq sv0 sv1
       else RET false
@@ -159,17 +116,61 @@ Qed.
 Global Opaque smem_hash_eq.
 Global Hint Resolve smem_hash_eq_correct: wlp.
 
+Definition okclause_hash_eq (c0 c1 : okclause): ??bool :=
+  match c0, c1 with
+  | OKalive sv0 _, OKalive sv1 _ =>
+      phys_eq sv0 sv1
+  | OKpromotableOp op0 prom0 args0 _, OKpromotableOp op1 prom1 args1 _ =>
+      DO b0 <~ struct_eq op0   op1;;
+      DO b1 <~ struct_eq prom0 prom1;;
+      if b0 && b1
+      then phys_eq args0 args1
+      else RET false
+  | OKpromotableCond cond0 prom0 args0 _, OKpromotableCond cond1 prom1 args1 _ =>
+      DO b0 <~ struct_eq cond0 cond1;;
+      DO b1 <~ struct_eq prom0 prom1;;
+      if b0 && b1
+      then phys_eq args0 args1
+      else RET false
+  | OKaddrMatch addr0 args0 aa0 _, OKaddrMatch addr1 args1 aa1 _ =>
+      DO b0 <~ struct_eq addr0 addr1;;
+      DO b1 <~ phys_eq args0 args1;;
+      if b0 && b1
+      then struct_eq aa0 aa1
+      else RET false
+  | OKloadRange chk0 addr0 args0 _, OKloadRange chk1 addr1 args1 _ =>
+      DO b0 <~ struct_eq chk0 chk1;;
+      DO b1 <~ struct_eq addr0 addr1;;
+      if b0 && b1
+      then phys_eq args0 args1
+      else RET false
+  | OKalive _ _, _ | OKpromotableOp _ _ _ _, _ | OKpromotableCond _ _ _ _, _
+  | OKaddrMatch _ _ _ _, _ | OKloadRange _ _ _ _, _ => RET false
+  end.
+
+Lemma okclause_hash_eq_correct x y:
+  WHEN okclause_hash_eq x y ~> b THEN b = true ->
+  okclause_set_hid x unknown_hid = okclause_set_hid y unknown_hid.
+Proof.
+  destruct x, y; wlp_simplify; rewrite ?andb_true_iff in *; intuition; subst; congruence.
+Qed.
+Global Opaque okclause_hash_eq.
+Global Hint Resolve okclause_hash_eq_correct: wlp.
+
+
 Definition hSVAL: hashP sval := {| hash_eq := sval_hash_eq; get_hid:=sval_get_hid; set_hid:=sval_set_hid |}. 
 Definition hLSVAL: hashP list_sval := {| hash_eq := list_sval_hash_eq; get_hid:= list_sval_get_hid; set_hid:= list_sval_set_hid |}.
 Definition hSMEM: hashP smem := {| hash_eq := smem_hash_eq; get_hid:= smem_get_hid; set_hid:= smem_set_hid |}.
+Definition hOKCL: hashP okclause :=
+  {| hash_eq := okclause_hash_eq; get_hid:= okclause_get_hid; set_hid:= okclause_set_hid |}.
 
-Program Definition mk_hash_params: Dict.hash_params sval :=
+Program Definition mk_okclause_hash_params: Dict.hash_params okclause :=
  {|
     Dict.test_eq := phys_eq;
-    Dict.hashing := fun (sv: sval) => RET (sval_get_hid sv);
-    Dict.log := fun sv =>
-         DO sv_name <~ string_of_hashcode (sval_get_hid sv);;
-         println ("unexpected undef behavior of hashcode:" +; (CamlStr sv_name)) |}.
+    Dict.hashing := fun (okc : okclause) => RET (okclause_get_hid okc);
+    Dict.log := fun okc =>
+         DO ok_name <~ string_of_hashcode (okclause_get_hid okc);;
+         println ("unexpected undef behavior of hashcode:" +; (CamlStr ok_name)) |}.
 Next Obligation.
   wlp_simplify.
 Qed.
@@ -179,7 +180,8 @@ Record HashConsingFcts :=
   {
     hC_sval: hashinfo sval -> ?? sval;
     hC_list_sval: hashinfo list_sval -> ?? list_sval;
-    hC_smem: hashinfo smem -> ?? smem
+    hC_smem: hashinfo smem -> ?? smem;
+    hC_okclause: hashinfo okclause -> ?? okclause;
   }.
 
 Class HashConsingHyps HCF :=
@@ -194,10 +196,14 @@ Class HashConsingHyps HCF :=
 
     hC_smem_correct: forall hm,
       WHEN HCF.(hC_smem) hm ~> hm' THEN forall ctx,
-      smem_equiv ctx (hdata hm) hm'
+      smem_equiv ctx (hdata hm) hm';
+    
+    hC_okclause_correct: forall ho,
+      WHEN HCF.(hC_okclause) ho ~> ho' THEN forall ctx,
+      eval_okclauseb ctx (hdata ho) = eval_okclauseb ctx ho';
   }.
 
-Global Hint Resolve hC_sval_correct hC_list_sval_correct hC_smem_correct: wlp.
+Global Hint Resolve hC_sval_correct hC_list_sval_correct hC_smem_correct hC_okclause_correct: wlp.
 
 (* Useful Ltac when an impure lemma conclude to a contradiction. *)
 Ltac wlp_exploit hint := try intros; exploit hint; eauto; try contradiction.
@@ -252,10 +258,42 @@ Definition hSstore_hcodes (sm: smem) (chunk: memory_chunk)
   RET [smem_get_hid sm; sv1; sv2; list_sval_get_hid lsv; sv3; sval_get_hid srce].
 Extraction Inline hSstore_hcodes.
 
-(* TODO: hash condition *)
 Definition hSmayUndef_hcodes (okc : okclause) (sv : sval) :=
   DO hc <~ hash mayundef_hcode;;
-  RET [hc; sval_get_hid sv].
+  RET [hc; okclause_get_hid okc; sval_get_hid sv].
+
+Definition okalive_hcode := 1.
+Definition okpromotableop_hcode := 2.
+Definition okpromotablecond_hcode := 3.
+Definition okaddrmatch_hcode := 4.
+Definition okloadrange_hcode := 5.
+
+Definition hOKclause_hcodes (ok : okclause) : ?? list hashcode :=
+  match ok with
+  | OKalive sv _ =>
+      DO hc <~ hash okalive_hcode;;
+      RET [hc; sval_get_hid sv]
+  | OKpromotableOp op prom lsv _ =>
+      DO hc <~ hash okpromotableop_hcode;;
+      DO hc1 <~ hash op;;
+      DO hc2 <~ hash prom;;
+      RET [hc; hc1; hc2; list_sval_get_hid lsv]
+  | OKpromotableCond cond prom lsv _ =>
+      DO hc <~ hash okpromotablecond_hcode;;
+      DO hc1 <~ hash cond;;
+      DO hc2 <~ hash prom;;
+      RET [hc; hc1; hc2; list_sval_get_hid lsv]
+  | OKaddrMatch addr lsv av _ =>
+      DO hc <~ hash okaddrmatch_hcode;;
+      DO hc1 <~ hash av;;
+      RET [hc; list_sval_get_hid lsv; hc1]
+  | OKloadRange chk addr lsv _ =>
+      DO hc <~ hash okloadrange_hcode;;
+      DO hc1 <~ hash chk;;
+      DO hc2 <~ hash addr;;
+      RET [hc; hc1; hc2; list_sval_get_hid lsv]
+  end.
+
 
 Definition hSnil (_: unit): ?? list_sval :=
   hC_list_sval HCF {| hdata := Snil unknown_hid; hcodes := nil |}.
@@ -393,6 +431,38 @@ Qed.
 Global Opaque hSstore.
 Hint Resolve hSstore_correct: wlp.
 
+Definition okclause_eq (okc0 okc1 : okclause) : Prop :=
+  forall ctx, eval_okclauseb ctx okc0 = eval_okclauseb ctx okc1.
+
+Lemma okclause_eqP [ctx okc0 okc1]
+  (H : okclause_eq okc0 okc1):
+  eval_okclause ctx okc0 <-> eval_okclause ctx okc1.
+Proof.
+  rewrite <-!eval_okclauseb_iff, H; reflexivity.
+Qed.
+
+Program Definition mk_hOKclause (okc0 : hashcode -> okclause)
+  : ?? { okc : okclause | okclause_eq okc (okc0 unknown_hid) } :=
+  DO hc <~ hOKclause_hcodes (okc0 unknown_hid);;
+  DO res <~ mk_annot (hC_okclause HCF {| hdata := okc0 unknown_hid; hcodes := hc |});;
+  RET (exist _ (`res) _).
+Next Obligation.
+  unfold okclause_eq; symmetry.
+  apply HC in H; apply H.
+Qed.
+
+Definition hOKalive (sv : sval)
+  := Eval cbv [mk_hOKclause hOKclause_hcodes] in mk_hOKclause (OKalive sv).
+Definition hOKpromotableOp (op : operation) prom (sargs : list_sval)
+  := Eval cbv [mk_hOKclause hOKclause_hcodes] in mk_hOKclause (OKpromotableOp op prom sargs).
+Definition hOKpromotableCond (cond : condition) prom (sargs : list_sval)
+  := Eval cbv [mk_hOKclause hOKclause_hcodes] in mk_hOKclause (OKpromotableCond cond prom sargs).
+Definition hOKaddrMatch (addr : addressing) (lsv : list_sval) (av : aval)
+  := Eval cbv [mk_hOKclause hOKclause_hcodes] in mk_hOKclause (OKaddrMatch addr lsv av).
+Definition hOKloadRange (chunk : memory_chunk) (addr : addressing) (lsv : list_sval)
+  := Eval cbv [mk_hOKclause hOKclause_hcodes] in mk_hOKclause (OKloadRange  chunk addr lsv).
+Global Opaque hOKalive hOKpromotableOp hOKpromotableCond hOKaddrMatch hOKloadRange.
+
 (* Convert a "fake" hash-consed term into a "real" hash-consed term *)
 
 Fixpoint fsval_proj sv: ?? sval :=
@@ -447,23 +517,31 @@ with fsmem_proj sm: ??smem :=
       else RET sm (* already hash-consed *)
   end
 with fokclause_proj (c : okclause): ??okclause :=
+  DO b <~ phys_eq (okclause_get_hid c) unknown_hid;;
+  if b then (* was not yet really hash-consed *)
   match c with
-  | OKalive sv =>
+  | OKalive sv _ =>
       DO sv' <~ fsval_proj sv;;
-      RET (OKalive sv')
-  | OKpromotableOp op prom lsv =>
+      DO c'  <~ hOKalive sv';;
+      RET `c'
+  | OKpromotableOp op prom lsv _ =>
       DO lsv' <~ fsval_list_proj lsv;;
-      RET (OKpromotableOp op prom lsv')
-  | OKpromotableCond cond prom lsv =>
+      DO c'   <~ hOKpromotableOp op prom lsv';;
+      RET `c'
+  | OKpromotableCond cond prom lsv _ =>
       DO lsv' <~ fsval_list_proj lsv;;
-      RET (OKpromotableCond cond prom lsv')
-  | OKaddrMatch addr lsv aa =>
+      DO c'   <~ hOKpromotableCond cond prom lsv';;
+      RET `c'
+  | OKaddrMatch addr lsv aa _ =>
       DO lsv' <~ fsval_list_proj lsv;;
-      RET (OKaddrMatch addr lsv' aa)
-  | OKloadRange chk addr lsv =>
+      DO c'   <~ hOKaddrMatch addr lsv' aa;;
+      RET `c'
+  | OKloadRange chk addr lsv _ =>
       DO lsv' <~ fsval_list_proj lsv;;
-      RET (OKloadRange chk addr lsv')
-  end.
+      DO c'   <~ hOKloadRange chk addr lsv';;
+      RET `c'
+  end
+  else RET c (* already hash-consed *).
 
 Lemma fsval_proj_correct_comb ctx:
   (forall sv,  WHEN fsval_proj sv       ~> sv'  THEN sval_equiv ctx sv sv') /\
@@ -472,8 +550,10 @@ Lemma fsval_proj_correct_comb ctx:
   (forall okc, WHEN fokclause_proj okc  ~> okc' THEN eval_okclauseb ctx okc = eval_okclauseb ctx okc').
 Proof.
   apply sval_mut_comb;
-  intros; wlp_simplify; try tauto;
+  intros; simpl; unfold proj1_sig;
+  wlp_simplify; try tauto;
   repeat (match goal with
+          | x : sig _ |- _ => case x as [? ?]
           | H : _ |- _ => try (erewrite H by reflexivity); first [clear H | revert H]
           end);
   reflexivity.
@@ -637,7 +717,8 @@ Definition hrewrite_load (sm: smem)
       DO load <~ hSload sm trap chunk addr lsv;;
       match aaddr with
       | Some aaddr =>
-          hSmayUndef (OKaddrMatch addr lsv aaddr) load
+          DO okc <~ hOKaddrMatch addr lsv aaddr;;
+          hSmayUndef (`okc) load
       | None =>
           RET load
       end
@@ -649,17 +730,15 @@ Lemma hrewrite_load_correct sm trap chunk addr lsv aaddr:
   alive (eval_smem ctx sm) ->
   sval_equiv ctx rew (root_apply (Rload trap chunk addr aaddr) lsv sm).
 Proof.
-  unfold hrewrite_load.
+  unfold hrewrite_load, proj1_sig.
   case rewrite_load as [rew|] eqn:REW.
   - intros rew1 PROJ; intros.
     apply fsval_proj_correct in PROJ as <-.
     eapply rewrite_load_correct in REW; eauto.
   - wlp_seq; intros load LOAD. eapply hSload_correct in LOAD.
     unfold root_apply; case aaddr as [|]; try wlp_seq.
-    + intros rew MU; intros.
-      apply hSmayUndef_correct in MU.
-      apply MU; try reflexivity.
-      apply LOAD; reflexivity.
+    + intros [okc OKC] _ rew MU; intros.
+      eapply hSmayUndef_correct in MU as ->; try reflexivity; eauto.
     + intros.
       apply LOAD; reflexivity.
 Qed.
@@ -770,11 +849,14 @@ End Rewriting.
 
 Section OKset_IMP.
 
-Program Definition okclause_eq_test (c0 c1 : okclause): ??{c0=c1}+{True} :=
+Program Definition okclause_eq_test (c0 c1 : okclause):
+  ??{ forall ctx, eval_okclause ctx c0 <-> eval_okclause ctx c1 }+{True} :=
   DO b <~ mk_annot (okclause_hash_eq c0 c1);;
   if dec b then RET (left _) else RET (right _).
 Next Obligation.
-  exploit okclause_hash_eq_correct; eauto.
+  rewrite <-!eval_okclauseb_iff.
+  eapply okclause_hash_eq_correct, okclause_set_hid_correct in H0 as ->;
+  reflexivity.
 Qed.
 
 Program Fixpoint exists_forall_imp [A : Type] [P Q : A -> Prop] (t : forall (x : A), ??{P x }+{Q x}) (l : list A)
@@ -796,8 +878,9 @@ Program Definition okclause_in (c : okclause) (cs : OKset.t)
   DO b <~ exists_forall_imp (okclause_eq_test c) cs;;
   RET (if b then left _ else right _).
 Next Obligation.
-  apply Exists_exists in H as (? & ? & ?); subst.
-  eapply Forall_forall in H0; eauto.
+  apply Exists_exists in H as (? & HIN & HEQ); subst.
+  eapply Forall_forall in H0. 2:exact HIN.
+  rewrite HEQ; auto.
 Qed.
 
 Program Definition okset_incl (cs0 cs1 : OKset.t)
@@ -810,6 +893,18 @@ Next Obligation.
   eapply Forall_impl. 2:exact H.
   intros ? H_IN. apply H_IN. auto.
 Qed.
+
+Definition assert_okset_incl (cs0 cs1 : OKset.t) : ?? unit :=
+  Sets.assert_list_incl mk_okclause_hash_params cs0 cs1.
+
+Lemma assert_okset_incl_correct cs0 cs1:
+  WHEN assert_okset_incl cs0 cs1 ~> _ THEN
+  forall ctx, OKset.eval ctx cs1 -> OKset.eval ctx cs0.
+Proof.
+  wlp_simplify.
+  eapply incl_Forall; eauto.
+Qed.
+Global Opaque assert_okset_incl.
 
 End OKset_IMP.
 
@@ -907,11 +1002,13 @@ Definition hrs_rsv_eval_okset (m : se_mode) (rsv : root_op) (args : list_sval) (
   match rsv with
   | Rop op =>
       if is_trapping_op op || negb (Nat.eqb (lsv_length args) (args_of_operation op))
-      then DO sv <~ hSop op args;;
-           RET (OKset.singleton (OKalive sv))
+      then DO sv  <~ hSop op args;;
+           DO okc <~ hOKalive sv;;
+           RET (OKset.singleton (`okc))
       else RET OKset.empty
   | Rload TRAP chk addr _ =>
-      RET (OKset.singleton (OKloadRange chk addr args))
+      DO okc <~ hOKloadRange chk addr args;;
+      RET (OKset.singleton (`okc))
   | Rload NOTRAP _ _ _ =>
       RET OKset.empty
   end.
@@ -930,10 +1027,11 @@ Lemma hrs_rsv_eval_okset_correct ctx m rsv args emem
   alive (eval_sval ctx (root_apply rsv args emem)) <-> OKset.eval ctx cs.
 Proof.
   apply elim_alive in EMEM as [? EMEM], EARGS as [? EARGS].
-  unfold hrs_rsv_eval_okset.
+  unfold hrs_rsv_eval_okset, proj1_sig.
   repeat autodestruct; intros; wlp_seq.
-  - intros sv ROP.
+  - intros sv ROP [okc OKC] _.
     rewrite OKset.eval_singleton.
+    eapply okclause_eqP in OKC as ->.
     cbn - [eval_sval].
     eapply hSop_fSop_correct in ROP as ->.
     reflexivity.
@@ -943,7 +1041,9 @@ Proof.
     simpl; rewrite EARGS.
     apply is_trapping_op_sound; eauto.
     apply eval_list_sval_length in EARGS; congruence.
-  - rewrite OKset.eval_singleton; simpl.
+  - intros [okc OKC] _.
+    rewrite OKset.eval_singleton; simpl.
+    eapply okclause_eqP in OKC as ->.
     rewrite fSmayUndef_opt_alive_iff; simpl.
     rewrite EMEM, EARGS; simpl.
     destruct eval_addressing; simpl. 2:split;[congruence|tauto].

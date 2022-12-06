@@ -232,7 +232,7 @@ Definition hrs_ival_set (hrs hrs_old: ristate) (r: reg) (iv: ival): ?? ristate :
   | Ireg ir =>
       DO sv <~ @hrs_ir_get HCF hrs hrs_old ir;;
       hrs_sv_set r sv hrs
-  | Iop rop args => @hrs_rsv_set HCF RRULES m r args rop None hrs hrs_old
+  | Iop rop args => @hrs_rsv_set HCF HC RRULES m r args rop None hrs hrs_old
   end.
 
 Lemma hrs_ival_set_spec ctx sis0 sis1 hrs hrs_old r iv
