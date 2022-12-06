@@ -1144,6 +1144,7 @@ Proof.
   unfold root_apply; repeat autodestruct.
 Qed.
 
+(* UNUSED *)
 Lemma root_sapply_rop_subst ctx (rop: root_op) args sis si sv
   (RSV: rop args sis si = Some sv):
   sval_equiv ctx sv (sv_subst (sis_smem sis) sis (rop_subst (ext si) rop args)).
@@ -1153,69 +1154,6 @@ Proof.
   erewrite sv_subst_root_apply.
   apply root_apply_morph_equiv; try reflexivity.
   symmetry; apply lmap_sv_lsv_subst; auto.
-Qed.
-
-(* NB: return [false] if the rsv cannot fail. *)
-Definition may_trap (rsv: root_op) (args_len : nat): bool :=
-  match rsv with 
-  (* cf. lemma is_trapping_op_sound *)
-  | Rop op => is_trapping_op op ||| negb (Nat.eqb args_len (args_of_operation op))
-  | Rload TRAP   _ _ _ => true
-  | Rload NOTRAP _ _ _ => false
-  end.
-
-Lemma lazy_orb_negb_false (b1 b2:bool):
-  (b1 ||| negb b2) = false <-> (b1 = false /\ b2 = true).
-Proof.
-  unfold negb. repeat autodestruct; simpl; intuition (try congruence).
-Qed.
-
-Lemma fSmayUndef_opt_alive_iff ctx okc sv:
-  alive (eval_sval ctx (fSmayUndef_opt okc sv)) <-> alive (eval_sval ctx sv).
-Proof.
-  destruct okc; simpl; try autodestruct; try reflexivity.
-  split; congruence.
-Qed.
-
-Lemma may_trap_correct ctx (rsv: root_op) (sm : smem):
-  forall lsv lv,
-  eval_list_sval ctx lsv = Some lv ->
-  may_trap rsv (length lv) = false -> 
-  alive (eval_smem ctx sm) ->
-  alive (eval_sval ctx (root_apply rsv lsv sm)).
-Proof.
-  destruct rsv; simpl; try congruence; intros lsv lv.
-  - rewrite lazy_orb_negb_false. intros OK1 (TRAP1 & LEN)OK2.
-    simpl; autodestruct; intros; injection OK1 as ->.
-    eapply is_trapping_op_sound; eauto.
-    apply Nat.eqb_eq in LEN.
-    eassumption.
-  - intros OK1 X OK2.
-    apply fSmayUndef_opt_alive_iff.
-    simpl; repeat autodestruct.
-Qed.
-
-(* Length of a [list_sval] *)
-
-Fixpoint lsv_length (l : list_sval) : nat :=
-  match l with
-  | Snil  _     => O
-  | Scons _ l _ => S (lsv_length l)
-  end.
-
-Lemma  lsv_length_eq l:
-  lsv_length l = length (list_of_lsv l).
-Proof.
-  induction l; simpl; f_equal; auto.
-Qed.
-
-Lemma eval_list_sval_length ctx lsv lv
-  (EVAL : eval_list_sval ctx lsv = Some lv):
-  lsv_length lsv = Datatypes.length lv.
-Proof.
-  rewrite lsv_length_eq.
-  rewrite eval_list_sval_eq in EVAL.
-  apply map_opt_length in EVAL; auto.
 Qed.
 
 (** ** Relation between the implementation states for common operations *)

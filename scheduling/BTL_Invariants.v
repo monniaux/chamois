@@ -155,6 +155,7 @@ with okclause :=
   | OKpromotableOp   (op   : operation) (prom : op_promotion_ceq)   (sargs : list_sval)
   | OKpromotableCond (cond : condition) (prom : cond_promotion_ceq) (sargs : list_sval)
   | OKaddrMatch (addr : addressing) (lsv : list_sval) (av : aval)
+  | OKloadRange (chunk : memory_chunk) (addr : addressing) (lsv : list_sval)
 .
 
 Definition fst_lsv lsv :=
@@ -214,6 +215,19 @@ Lemma l_lsv_l (l : list sval):
 Proof.
   induction l; simpl; f_equal; auto.
 Qed.
+
+Fixpoint lsv_length (l : list_sval) : nat :=
+  match l with
+  | Snil  _     => O
+  | Scons _ l _ => S (lsv_length l)
+  end.
+
+Lemma  lsv_length_eq l:
+  lsv_length l = length (list_of_lsv l).
+Proof.
+  induction l; simpl; f_equal; auto.
+Qed.
+
 
 (** * Representations and syntax of symbolic invariants *)
 
@@ -635,7 +649,7 @@ with okclausefree (okc : okclause) (r : reg): Prop :=
   match okc with
   | OKalive sv => svfree sv r
   | OKpromotableOp _ _ sargs | OKpromotableCond _ _ sargs => lsvfree sargs r
-  | OKaddrMatch _ sargs _ => lsvfree sargs r
+  | OKaddrMatch _ sargs _ | OKloadRange _ _ sargs => lsvfree sargs r
   end.
 
 (* [svfreem sv] holds when [sv] does not depends on the memory *)
@@ -663,7 +677,7 @@ with okclausefreem (okc : okclause): Prop :=
   match okc with
   | OKalive sv => svfreem sv
   | OKpromotableOp _ _ _ | OKpromotableCond _ _ _ => False
-  | OKaddrMatch _ _ _ => False
+  | OKaddrMatch _ _ _ | OKloadRange _ _ _ => False
   end.
 
 (* NB: in this definition, a constraint in [si] written [r := Sinput r] is considered

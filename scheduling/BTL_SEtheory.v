@@ -105,6 +105,10 @@ with eval_okclauseb ctx (okc : okclause) : bool :=
   | OKaddrMatch addr lsv av =>
       if_Some_dec (eval_list_sval ctx lsv) (fun vargs =>
       adp_addr_match_dec (cge ctx) (ctx_bc ctx) (csp ctx) addr vargs av)
+  | OKloadRange chk addr lsv =>
+      ex_Some_dec (eval_list_sval ctx lsv) (fun args =>
+      ex_Some_dec (eval_addressing (cge ctx) (csp ctx) addr args) (fun a =>
+      alive_dec (Mem.loadv chk (cm0 ctx) a)))
   end.
 
 Lemma eval_list_sval_eq ctx lsv:
@@ -113,6 +117,16 @@ Proof.
   induction lsv. reflexivity.
   simpl. rewrite IHlsv. reflexivity.
 Qed.
+
+Lemma eval_list_sval_length ctx lsv lv
+  (EVAL : eval_list_sval ctx lsv = Some lv):
+  lsv_length lsv = Datatypes.length lv.
+Proof.
+  rewrite lsv_length_eq.
+  rewrite eval_list_sval_eq in EVAL.
+  apply map_opt_length in EVAL; auto.
+Qed.
+
 
 (** Wrapping the evaluation in the option monad *)
 Definition eval_osv ctx (osv: option sval): option val :=
@@ -169,6 +183,10 @@ Definition eval_okclause ctx (c : okclause) : Prop :=
   | OKaddrMatch addr lsv av =>
       if_Some (eval_list_sval ctx lsv) (fun vargs =>
       adp_addr_match (cge ctx) (ctx_bc ctx) (csp ctx) addr vargs av)
+  | OKloadRange chk addr lsv =>
+      ex_Some (eval_list_sval ctx lsv) (fun args =>
+      ex_Some (eval_addressing (cge ctx) (csp ctx) addr args) (fun a =>
+      alive (Mem.loadv chk (cm0 ctx) a)))
   end.
 
 Lemma proj_sumbool_true_iff [P] (p : {P}+{~P}):
@@ -181,9 +199,10 @@ Lemma eval_okclauseb_iff ctx c:
   eval_okclauseb ctx c = true <-> eval_okclause ctx c.
 Proof.
   destruct c; simpl;
-    let intro_dc := intro H; decompose [Logic.ex Logic.and] H in
+    let intro_dc :=
+      intro H; decompose [Logic.ex Logic.and] H in
     repeat (autodestruct; first [split; intro_dc; congruence | intro]);
-    rewrite proj_sumbool_true_iff; split; intro_dc; try_simplify_someHyps.
+    rewrite proj_sumbool_true_iff; split; intro_dc; do 2 try_simplify_someHyps.
 Qed.
 
 Lemma eval_okclauseb_spec ctx c:
@@ -446,15 +465,38 @@ Definition eval_scondition ctx (cond: condition) (lsv: list_sval): option bool :
 
     The correctness of this idea is proved on lemmas [sexec_op_correct] and [eval_scondition_eq].
 *)
-Lemma valid_pointer_preserv ctx sm:
-  forall m b ofs, eval_smem ctx sm = Some m ->
+Lemma mem_perm_preserv ctx sm m b ofs k p
+  (EVAL : eval_smem ctx sm = Some m):
+  Mem.perm (cm0 ctx) b ofs k p <-> Mem.perm m b ofs k p.
+Proof.
+  revert m EVAL; induction sm; simpl; try_simplify_someHyps.
+  - reflexivity.
+  - unfold Mem.storev; repeat autodestruct; intros.
+    erewrite IHsm by reflexivity.
+    split; [eapply Mem.perm_store_1|eapply Mem.perm_store_2]; eassumption.
+Qed.
+
+Lemma valid_pointer_preserv ctx sm m b ofs
+  (EVAL : eval_smem ctx sm = Some m):
   Mem.valid_pointer (cm0 ctx) b ofs = Mem.valid_pointer m b ofs.
 Proof.
-  induction sm; simpl; intros; try_simplify_someHyps; auto.
-  repeat autodestruct; intros; erewrite IHsm by reflexivity.
-  eapply Mem.storev_preserv_valid; eauto.
+  apply rew_proj_sumbool_dec.
+  eapply mem_perm_preserv; exact EVAL.
 Qed.
 Local Hint Resolve valid_pointer_preserv: core.
+
+Lemma loadRange_preserved ctx sm m chk a
+  (EVAL : eval_smem ctx sm = Some m):
+  alive (Mem.loadv chk (cm0 ctx) a) <-> alive (Mem.loadv chk m a).
+Proof.
+  unfold Mem.loadv; autodestruct; try reflexivity.
+  split;
+  intro LOAD; apply elim_alive in LOAD as (m' & LOAD);
+  apply Mem.load_valid_access in LOAD; unfold Mem.valid_access, Mem.range_perm in LOAD;
+  [setoid_rewrite mem_perm_preserv in LOAD | setoid_rewrite <- mem_perm_preserv in LOAD]; eauto;
+  apply Mem.valid_access_load in LOAD as (? & ->);
+  congruence.
+Qed.
 
 (** The semantics of SIs. *)
 
@@ -1228,13 +1270,6 @@ Section SymbValPreserved.
 Hypothesis ctx: simu_proof_context.
 Local Hint Resolve sge_match: core.
 
-Lemma rew_proj_sumbool_dec [P Q : Prop] (p : {P}+{~P}) (q : {Q}+{~Q})
-  (EQ : P <-> Q):
-  proj_sumbool p = proj_sumbool q.
-Proof.
-  destruct p, q; solve [reflexivity | exfalso; tauto].
-Qed.
-
 Lemma eval_sval_preserved_comb:
   (forall sv,  eval_sval (bcctx1 ctx) sv = eval_sval (bcctx2 ctx) sv) /\
   (forall lsv, eval_list_sval (bcctx1 ctx) lsv = eval_list_sval (bcctx2 ctx) lsv) /\
@@ -1242,7 +1277,7 @@ Lemma eval_sval_preserved_comb:
   (forall ok,  eval_okclauseb (bcctx1 ctx) ok = eval_okclauseb (bcctx2 ctx) ok).
 Proof.
   apply sval_mut_comb;
-    simpl in *; auto; unfold if_Some; simpl;
+    simpl in *; auto; unfold if_Some, ex_Some; simpl;
     repeat first [intros ->|intro]; 
     try solve [ repeat (
       try erewrite ?eval_addressing_preserved, ?eval_operation_preserved,
@@ -2602,6 +2637,9 @@ with okclause_subst substm subst ok : okclause :=
   | OKaddrMatch addr lsv av =>
       let lsv' := lsv_subst lsv in
       OKaddrMatch addr lsv' av
+  | OKloadRange chk addr lsv =>
+      let lsv' := lsv_subst lsv in
+      OKloadRange chk addr lsv'
   end.
 
 Lemma sv_subst_correct rs m ctx substm subst sv
@@ -2625,6 +2663,9 @@ Proof.
     apply adp_op_promotable_valid_pointer_eq; eauto.
   - autodestruct; intro; apply rew_proj_sumbool_dec.
     apply adp_cond_promotable_valid_pointer_eq; eauto.
+  - apply rew_proj_sumbool_dec.
+    unfold ex_Some; repeat autodestruct; try reflexivity; intros.
+    eapply loadRange_preserved; eauto.
 Qed.
 
 (* Unused but good to know... *)

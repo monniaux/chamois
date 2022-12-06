@@ -346,12 +346,32 @@ Definition adp_cond (m : mem) (cond : condition) (args : list val) (iinfo : inst
 
 Section Decidability.
 
+Lemma rew_proj_sumbool_dec [P Q : Prop] (p : {P}+{~P}) (q : {Q}+{~Q})
+  (EQ : P <-> Q):
+  proj_sumbool p = proj_sumbool q.
+Proof.
+  destruct p, q; solve [reflexivity | exfalso; tauto].
+Qed.
+
 Definition if_Some_dec [A P] (x : option A) (p : forall x : A, {P x}+{~P x})
   : { if_Some x P }+{~ if_Some x P} :=
   match x with
   | Some x => p x
   | None   => left Logic.I
   end.
+
+Definition ex_Some_dec [A P] (x : option A) (p : forall x : A, {P x}+{~P x})
+  : { ex_Some x P }+{~ ex_Some x P} :=
+  match x with
+  | Some x => p x
+  | None   => right (fun q => q)
+  end.
+
+Definition alive_dec [A] (x : option A)
+  : let P := x <> None in {P}+{~P}.
+Proof.
+  case x as [x|]; [left|right]; congruence.
+Defined.
 
 Program Definition may_undef_val [F] (f : forall bc, {F bc}+{~F bc}) x bc
   : {y | forall y', may_undef_prop F x bc y' <-> y' = y} :=

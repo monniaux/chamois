@@ -53,8 +53,14 @@ Definition okclause_hash_eq (c0 c1 : okclause): ??bool :=
       if b0 && b1
       then struct_eq aa0 aa1
       else RET false
-  | OKalive _, _ | OKpromotableOp _ _ _, _ | OKpromotableCond _ _ _, _ | OKaddrMatch _ _ _, _
-      => RET false
+  | OKloadRange chk0 addr0 args0, OKloadRange chk1 addr1 args1 =>
+      DO b0 <~ struct_eq chk0 chk1;;
+      DO b1 <~ struct_eq addr0 addr1;;
+      if b0 && b1
+      then phys_eq args0 args1
+      else RET false
+  | OKalive _, _ | OKpromotableOp _ _ _, _ | OKpromotableCond _ _ _, _
+  | OKaddrMatch _ _ _, _ | OKloadRange _ _ _, _ => RET false
   end.
 
 Lemma okclause_hash_eq_correct c0 c1:
@@ -454,6 +460,9 @@ with fokclause_proj (c : okclause): ??okclause :=
   | OKaddrMatch addr lsv aa =>
       DO lsv' <~ fsval_list_proj lsv;;
       RET (OKaddrMatch addr lsv' aa)
+  | OKloadRange chk addr lsv =>
+      DO lsv' <~ fsval_list_proj lsv;;
+      RET (OKloadRange chk addr lsv')
   end.
 
 Lemma fsval_proj_correct_comb ctx:
@@ -655,30 +664,6 @@ Proof.
       apply LOAD; reflexivity.
 Qed.
 Global Opaque hrewrite_load.
-
-
-(** Build a symbolic value representing the application of a [root_op].
-    This symbolic value can be used to detect the failure of the expression.
-    Hence the simplifications done here must be correct even if the application of
-    the operator fails. *)
-
-Definition root_happly (rsv: root_op) (lsv: list_sval) (sm: smem): ?? sval :=
-  match rsv with
-  | Rop op => hSop op lsv
-  | Rload trap chunk addr aaddr => hrewrite_load sm trap chunk addr lsv aaddr
-  end.
-
-Definition root_happly_spec rop lsv sm:
-  WHEN root_happly rop lsv sm ~> sv THEN
-  forall ctx
-  (MALIVE: alive (eval_smem ctx sm)),
-  sval_equiv ctx sv (root_apply rop lsv sm).
-Proof.
-  unfold root_happly; case rop as [|].
-  - intros sv Op  ? _. eapply hSop_correct in Op as ->; reflexivity.
-  - intros sv REW ? ?. apply hrewrite_load_correct in REW as ->; auto.
-Qed.
-Global Opaque root_happly.
 
 
 Definition fst_lhsv_imp lhsv :=
@@ -916,41 +901,67 @@ Proof.
 Qed.
 Global Opaque hrs_add_okset.
 
-(* NOTE: We use [root_happly] when we need a simplification that preserves errors and [simplify]
-         when we are only interested in the case where the expression evaluates without errors.
-         With the current rewriting rules, this results in two calls to [hrewrite_load] that could be factorized. *)
-Definition hrs_rsv_eval_okclauses (m : se_mode) (rsv : root_op) (args : list_sval) (emem : smem): ?? list okclause :=
-  if may_trap rsv (lsv_length args)
-  then DO sv <~ root_happly rsv args emem;;
-       RET (OKset.singleton (OKalive sv))
-  else RET OKset.empty.
 
-Lemma hrs_rsv_eval_okclauses_correct ctx m rsv args emem
+Definition hrs_rsv_eval_okset (m : se_mode) (rsv : root_op) (args : list_sval) (emem : smem)
+  : ?? list okclause :=
+  match rsv with
+  | Rop op =>
+      if is_trapping_op op || negb (Nat.eqb (lsv_length args) (args_of_operation op))
+      then DO sv <~ hSop op args;;
+           RET (OKset.singleton (OKalive sv))
+      else RET OKset.empty
+  | Rload TRAP chk addr _ =>
+      RET (OKset.singleton (OKloadRange chk addr args))
+  | Rload NOTRAP _ _ _ =>
+      RET OKset.empty
+  end.
+
+Lemma fSmayUndef_opt_alive_iff ctx okc sv:
+  alive (eval_sval ctx (fSmayUndef_opt okc sv)) <-> alive (eval_sval ctx sv).
+Proof.
+  destruct okc; simpl; try autodestruct; try reflexivity.
+  split; congruence.
+Qed.
+
+Lemma hrs_rsv_eval_okset_correct ctx m rsv args emem
   (EMEM:  alive (eval_smem ctx emem))
   (EARGS: alive (eval_list_sval ctx args)):
-  WHEN hrs_rsv_eval_okclauses m rsv args emem ~> cs THEN
+  WHEN hrs_rsv_eval_okset m rsv args emem ~> cs THEN
   alive (eval_sval ctx (root_apply rsv args emem)) <-> OKset.eval ctx cs.
 Proof.
-  unfold hrs_rsv_eval_okclauses.
-  case may_trap eqn:MT; wlp_seq.
-  - intros sv SV; simpl.
+  apply elim_alive in EMEM as [? EMEM], EARGS as [? EARGS].
+  unfold hrs_rsv_eval_okset.
+  repeat autodestruct; intros; wlp_seq.
+  - intros sv ROP.
     rewrite OKset.eval_singleton.
-    unfold eval_okclause; simpl.
-    eapply root_happly_spec in SV as ->; auto.
-    tauto.
-  - split; intros _. 1:apply OKset.eval_empty.
-    case eval_list_sval eqn:EARGS_eq in EARGS. 2:congruence.
-    eapply may_trap_correct; eauto.
-    apply eval_list_sval_length in EARGS_eq; congruence.
+    cbn - [eval_sval].
+    eapply hSop_fSop_correct in ROP as ->.
+    reflexivity.
+  - apply orb_false_iff in EQ as (NTRAP & LEN).
+    apply negb_false_iff, Nat.eqb_eq in LEN.
+    split; intros _; auto using OKset.eval_empty.
+    simpl; rewrite EARGS.
+    apply is_trapping_op_sound; eauto.
+    apply eval_list_sval_length in EARGS; congruence.
+  - rewrite OKset.eval_singleton; simpl.
+    rewrite fSmayUndef_opt_alive_iff; simpl.
+    rewrite EMEM, EARGS; simpl.
+    destruct eval_addressing; simpl. 2:split;[congruence|tauto].
+    erewrite <- loadRange_preserved; eauto.
+    reflexivity.
+  - split; intros _; auto using OKset.eval_empty.
+    apply fSmayUndef_opt_alive_iff; simpl.
+    rewrite EARGS, EMEM; repeat autodestruct.
 Qed.
-Global Opaque hrs_rsv_eval_okclauses.
+
+Global Opaque hrs_rsv_eval_okset.
 
 
 Definition hrs_rsv_set (m : se_mode) r (lir: list ireg) rsv (iinfo : option BTL.inst_info) (hrs hrs_old: ristate)
   : ?? ristate :=
   DO hlsv <~ hrs_lir_get hrs hrs_old lir;;
   let emem := ris_smem hrs_old in
-  DO ecs  <~ hrs_rsv_eval_okclauses m rsv hlsv emem;;
+  DO ecs  <~ hrs_rsv_eval_okset m rsv hlsv emem;;
   DO ok1  <~ hrs_okset_union m false (ris_pre hrs) ecs;;
   DO simp <~ simplify rsv hlsv iinfo emem;;
   let (simp_sv, simp_hy) := simp in
@@ -999,7 +1010,7 @@ Proof.
              = eval_sval ctx (root_apply rop lsv' (sis_smem sis0)))
     by (apply root_apply_morph_equiv; [exact EQ_lsv|apply RR0]).
   eexists; split. reflexivity.
-  eapply hrs_rsv_eval_okclauses_correct in ECS; eauto; cycle 1.
+  eapply hrs_rsv_eval_okset_correct in ECS; eauto; cycle 1.
     { apply RR0. }
     { rewrite EQ_lsv; eapply sis_get_ireg_lmap_nofail; eauto; eauto using SOK. }
   eapply hrs_okset_union_correct in AOK1; simpl in AOK1; erewrite <- ECS in AOK1.

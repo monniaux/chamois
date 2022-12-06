@@ -284,6 +284,11 @@ and print_okclause pp = function
         (print_addressing reg) (addr, fake_args args)
         print_lsval args
         print_aval aa
+  | OKloadRange (chk, addr, args) ->
+      fprintf pp "OKloadRange (%s, %a, %a)"
+        (name_of_chunk chk)
+        (print_addressing reg) (addr, fake_args args)
+        print_lsval args
 
 
 let rec print_list_sval pp = function
