@@ -494,7 +494,10 @@ Proof.
   split;
   intro LOAD; apply elim_alive in LOAD as (m' & LOAD);
   apply Mem.load_valid_access in LOAD; unfold Mem.valid_access, Mem.range_perm in LOAD;
-  [setoid_rewrite mem_perm_preserv in LOAD | setoid_rewrite <- mem_perm_preserv in LOAD]; eauto;
+  (* FIXME: setoid_rewrite fails in Coq 8.14 *)
+  (eapply and_iff_compat_r in LOAD; [|
+    do 2 (eapply Morphisms_Prop.all_iff_morphism; intro);
+    (idtac + symmetry); solve [eapply mem_perm_preserv; eauto]]);
   apply Mem.valid_access_load in LOAD as (? & ->);
   congruence.
 Qed.
