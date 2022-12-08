@@ -622,13 +622,6 @@ Fixpoint get_routcome ctx (rs : rstate): routcome :=
       end
   end.
 
-Lemma get_routcome_preserved ctx (s : rstate):
-  get_routcome (bcctx1 ctx) s = get_routcome (bcctx2 ctx) s.
-Proof.
-  induction s; simpl; try reflexivity.
-  rewrite eval_scondition_preserved; do 2 autodestruct; auto.
-Qed.
-
 Definition rst_ok_in ctx rs1 rs2 :=
   ris_ok ctx (get_routcome ctx rs2).(_sis) ->
   ris_ok ctx (get_routcome ctx rs1).(_sis).
@@ -639,6 +632,13 @@ Inductive rout_refines (ctx : iblock_common_context) (P : ristate -> sistate -> 
       (RST_RR  : P ris sis)
       (RST_RFV : ris_ok ctx ris -> sfv_simu ctx rfv sfv)
   : rout_refines ctx P (sout ris rfv) (sout sis sfv).
+
+Lemma elim_rout_refines ctx P ris rfv sis sfv:
+  rout_refines ctx P (sout ris rfv) (sout sis sfv) ->
+  P ris sis /\ (ris_ok ctx ris -> sfv_simu ctx rfv sfv).
+Proof.
+  inversion 1; tauto.
+Qed.
 
 Definition rst_refines_ok ctx (rs : rstate) (ss : sstate) :=
   rout_refines ctx (ris_refines_ok ctx) (get_routcome ctx rs) (get_soutcome ctx ss).
@@ -673,31 +673,6 @@ Proof.
   - apply ris_refines_intro_not_ok; simpl; [|split];
     auto using ris_error_not_ok, error_sis_not_ok.
   - intro; ecase ris_error_not_ok; eauto.
-Qed.
-
-Lemma ok_rst_ref m ctx rs ss out
-  (ROUT : get_routcome ctx rs = out)
-  (ROK  : ris_ok ctx out.(_sis))
-  (RST  : rst_refines m ctx rs ss):
-  rst_refines_ok ctx rs ss.
-Proof.
-  unfold rst_refines in RST; unfold rst_refines_ok.
-  subst; inv RST. rewrite <- H0 in ROK.
-  constructor; auto.
-  eapply ok_ref; eauto.
-Qed.
-
-Lemma ok_rst_ref_si m ctx rs ss out
-  (SE_M : m.(se_ok_equiv) = true)
-  (SOUT : get_soutcome ctx ss = out)
-  (SOK  : sis_ok ctx out.(_sis))
-  (RST  : rst_refines m ctx rs ss):
-  rst_refines_ok ctx rs ss.
-Proof.
-  unfold rst_refines_ok; inv RST.
-  rewrite <- H in SOK; simpl in SOK.
-  constructor; auto.
-  eapply ok_ref_si; eauto.
 Qed.
 
 Lemma wrst_ref ctx rs ss:
@@ -782,9 +757,6 @@ Proof.
   3:destruct eval_scondition as [[]|]; auto.
   all:try (do 2 injection 1 as ?; subst); split; auto; try congruence.
 Qed.
-
-Local Hint Resolve eval_sval_preserved list_sval_eval_preserved
-  smem_eval_preserved eval_list_builtin_sval_preserved: core.
 
 Lemma rfv_simu_correct rfv1 rfv2 ctx sfv1 sfv2: 
   rfv_simu rfv1 rfv2 ->

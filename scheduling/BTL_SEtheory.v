@@ -2877,29 +2877,19 @@ Definition symbolic_eq (ctx: iblock_common_context) sis (sv1 sv2: sval): bool :=
   | None, None => true
   end.
 
-Lemma symbolic_eq_preserved ctx sis:
-  symbolic_eq (bcctx1 ctx) sis = symbolic_eq (bcctx2 ctx) sis.
-Proof.
-  unfold symbolic_eq.
-  repeat (apply functional_extensionality; intros).
-  rewrite !eval_sval_preserved; reflexivity.
-Qed.
+Definition most_defined_sv ctx sis (sv1 sv2: sval): option sval :=
+  if symbolic_eq ctx sis sv1 sv2 then Some sv2 else None.
 
-Definition most_defined_sv (seq : sval -> sval -> bool) (sv1 sv2: sval): option sval :=
-  if seq sv1 sv2 then Some sv2 else None.
-
-Program Definition union2_si_gen
-  (seq : sval -> sval -> bool)
-  (si1 si2: fpasv)
+Program Definition union2_si_gen ctx sis (si1 si2: fpasv)
   :  { res: option fpasv | 
-       let cb := PTree.combine_mostdef (most_defined_sv seq) (fpa_reg si1) (fpa_reg si2) in
+       let cb := PTree.combine_mostdef (most_defined_sv ctx sis) (fpa_reg si1) (fpa_reg si2) in
        match res with 
        | Some si => fpa_ok si = List.app (fpa_ok si1) (fpa_ok si2) /\
                     cb = Some (fpa_reg si)
        | None    => cb = None
        end }
   :=
-   SOME pt <- PTree.combine_mostdef (most_defined_sv seq) (fpa_reg si1) (fpa_reg si2) IN
+   SOME pt <- PTree.combine_mostdef (most_defined_sv ctx sis) (fpa_reg si1) (fpa_reg si2) IN
    Some
     {| fpa_ok := List.app (fpa_ok si1) (fpa_ok si2);
        fpa_reg := pt |}.
@@ -2911,15 +2901,7 @@ Next Obligation.
 Qed.
 
 Definition union2_si (ctx: iblock_common_context) sis (si1 si2: fpasv): option fpasv :=
-  ` (union2_si_gen (symbolic_eq ctx sis) si1 si2).
-
-Lemma union2_si_preserved ctx sis si1 si2:
-  union2_si (bcctx1 ctx) sis si1 si2 = union2_si (bcctx2 ctx) sis si1 si2.
-Proof.
-  unfold union2_si.
-  rewrite symbolic_eq_preserved.
-  reflexivity.
-Qed.
+  ` (union2_si_gen ctx sis si1 si2).
 
 Lemma fpa_ok_union2_si ctx sis si1 si2 si:
   union2_si ctx sis si1 si2 = Some si -> 
@@ -2932,7 +2914,7 @@ Qed.
 
 Lemma fpa_reg_union2_si ctx sis si1 si2 si:
   union2_si ctx sis si1 si2 = Some si ->
-  PTree.combine_mostdef (most_defined_sv (symbolic_eq ctx sis)) (fpa_reg si1) (fpa_reg si2)
+  PTree.combine_mostdef (most_defined_sv ctx sis) (fpa_reg si1) (fpa_reg si2)
     = Some (fpa_reg si).
 Proof.
   unfold union2_si.
@@ -2949,16 +2931,6 @@ Fixpoint union_si (ctx: iblock_common_context) sis (lcsi: list csasv): option fp
       SOME si2 <- union_si ctx sis l IN
       union2_si ctx sis (siof csi) si2
   end.
-
-Lemma union_si_preserved ctx sis lcsi:
-  union_si (bcctx1 ctx) sis lcsi = union_si (bcctx2 ctx) sis lcsi.
-Proof.
-  induction lcsi; simpl.
-  - reflexivity.
-  - rewrite IHlcsi; autodestruct.
-    rewrite union2_si_preserved.
-    reflexivity.
-Qed.
 
 Lemma union_si_single ctx sis csi si:
   union_si ctx sis [csi] = Some si ->
@@ -3081,29 +3053,6 @@ Lemma si_sfv_morph ctx sis gm sfv0 sfv1:
   si_sfv ctx sis gm sfv0 = si_sfv ctx sis gm sfv1.
 Proof.
   inversion 1; reflexivity.
-Qed.
-
-Lemma si_sfv_preserved ctx sis gm sfv:
-  si_sfv (bcctx1 ctx) sis gm sfv = si_sfv (bcctx2 ctx) sis gm sfv.
-Proof.
-  destruct sfv; simpl; try reflexivity.
-  apply union_si_preserved.
-Qed.
-
-
-(** Applying the invariant on a symbolic state *)
-
-Program Definition tr_sstate (gm: node -> csasv) ss: sstate :=
-  fun ctx => let (sisf, sfv) := get_soutcome ctx ss in
-             match si_sfv ctx sisf gm sfv with
-             | Some si => sout (tr_sis sisf si false) sfv
-             | None    => abort_soutcome sisf
-             end.
-Next Obligation.
-  rewrite get_soutcome_preserved.
-  autodestruct.
-  rewrite si_sfv_preserved.
-  reflexivity.
 Qed.
 
 (** * High-Level specification of the symbolic simulation test as predicate [match_sexec_si] *)

@@ -355,27 +355,21 @@ Proof.
 
   (* Symbolic execution of the source program *)
   eapply hrexec_spec in H_hst1_E; eauto.
-  fold ss1 in H_hst1_E; unfold rst_refines in H_hst1_E; rewrite OUT_E in H_hst1_E.
-  inversion H_hst1_E as [? ? ? ? RR_E RFV1_0 OUT_E']; symmetry in OUT_E'; subst sis sfv.
+  fold ss1 in H_hst1_E; unfold rst_refines in H_hst1_E.
+    rewrite OUT_E in H_hst1_E.
+    case get_routcome eqn:OUT_E' in H_hst1_E.
+    apply elim_rout_refines in H_hst1_E as (RR_E & RFV1).
   split.
     { apply OK_EQUIV in RR_E; inversion RR_E; auto. }
   intro SOK; apply (ok_ref_si SOK) in RR_E; auto; clear SOK.
-  forward1 RFV1_0. { apply RR_E. }
+  forward1 RFV1. { apply RR_E. }
   assert (RST_S : rst_refines_ok ctx hst1_E ss1)
     by (unfold rst_refines_ok; rewrite OUT_E, OUT_E'; constructor; auto).
 
   (* Check history *)
   split. {
     unfold match_tr_si_sfv.
-    eapply tr_hstate_spec in H_hst1_EH; eauto.
-    inversion H_hst1_EH as [? ? ? ? RR_EH _ OUT_EH' OUT_EH].
-    revert OUT_EH.
-    rewrite OUT_E.
-    case si_sfv.
-      2:{ injection 1 as ?; subst; exfalso.
-          apply SHY, abort_sis_not_hyp in RR_EH as [ ].
-          apply RR_E. }
-    injection 1 as ?; subst.
+    eapply tr_hstate_spec in H_hst1_EH as (si & ? & -> & OUT_EH & RR_EH); eauto.
     do 2 esplit. reflexivity.
     eapply rst_simu_check_correct, rst_simu_routcome in ChkE as (SIMU & _); eauto.
       2:{ intros _; rewrite OUT_E'; apply RR_E. }
@@ -383,24 +377,18 @@ Proof.
   }
 
   (* Symbolic execution of the target program *)
+  case get_soutcome eqn:OUT_IE in |-*.
+  do 3 esplit. reflexivity.
   eapply hrexec_spec in H_hst2_IE.
     2:{ eapply ris_refines_change_mode; eauto. }
-  fold ss2 in H_hst2_IE.
-  inversion H_hst2_IE as [? ? ? ? RR_IE RFV2 OUT_IE' OUT_IE]; symmetry in OUT_IE, OUT_IE'.
-  do 3 esplit. reflexivity.
+  fold ss2 in H_hst2_IE; unfold rst_refines in H_hst2_IE.
+    rewrite OUT_IE in H_hst2_IE.
+    case get_routcome eqn:OUT_IE' in H_hst2_IE.
+    apply elim_rout_refines in H_hst2_IE as (RR_IE & RFV2).
 
   (* Check the final target state against the invariant *)
-  eapply tr_hstate_spec in H_hst1_EI; eauto.
-  inversion H_hst1_EI as [? ? ? ? RR_EI RFV1 OUT_EI' OUT_EI];
-    symmetry in OUT_EI, OUT_EI'.
-  forward1 RFV1. { apply RR_EI. }
-  revert OUT_EI.
-  rewrite OUT_E.
-  case si_sfv eqn:SI_I.
-    2:{ injection 1 as ?; subst; exfalso.
-        apply SHY, abort_sis_not_hyp in RR_EI as [ ].
-        apply RR_E. }
-  injection 1 as ?; subst.
+  unfold match_tr_si_sfv.
+  eapply tr_hstate_spec in H_hst1_EI as (si & ? & -> & OUT_EI & RR_EI); eauto.
   eapply rst_simu_check_correct, rst_simu_routcome in ChkI as (SIMU & RFV_SIMU); eauto.
   forward1 RFV_SIMU. reflexivity.
   apply ok_ref in RR_IE.
@@ -409,7 +397,7 @@ Proof.
 
   repeat apply conj; try apply RR_IE.
   - eapply rfv_simu_correct in RFV_SIMU; eauto.
-  - do 2 esplit. exact SI_I.
+  - do 2 esplit. reflexivity.
     eapply ris_simu_sis in SIMU; eauto.
 Qed.
 Global Opaque simu_check_single.

@@ -543,7 +543,7 @@ Lemma tr_sreg_union_spec ctx sis (freg1 freg2 : PTree.t sval) (sreg1 sreg2 : PTr
   (S2: equiv_subst_PTree ctx sis freg2 sreg2):
   WHEN tr_sreg_union sreg1 sreg2 ~> sreg THEN
   exists freg,
-    PTree.combine_mostdef (most_defined_sv (symbolic_eq ctx sis)) freg1 freg2 = Some freg /\
+    PTree.combine_mostdef (most_defined_sv ctx sis) freg1 freg2 = Some freg /\
     equiv_subst_PTree ctx sis freg sreg.
 Proof.
   unfold tr_sreg_union; intros sreg RCb.
@@ -764,26 +764,27 @@ Fixpoint tr_hstate m (gm_select: node -> csasv) hst: ?? rstate :=
       RET (Scond cond args ifso' ifnot')
   end.
 
-Lemma tr_hstate_spec m rs ss ctx gm
-  (RR: rst_refines_ok ctx rs ss):
+Lemma tr_hstate_spec ctx m gm rs ris0 rfv sis0 sfv
+  (ROUT : get_routcome ctx rs = sout ris0 rfv)
+  (RFV  : sfv_simu ctx rfv sfv)
+  (RR   : ris_refines_ok ctx ris0 sis0):
   WHEN tr_hstate m gm rs ~> rs' THEN
-  rst_refines_ok ctx rs' (tr_sstate gm ss).
+  exists si ris1,
+    si_sfv ctx sis0 gm sfv = Some si /\
+    get_routcome ctx rs' = sout ris1 rfv /\
+    ris_refines_ok ctx ris1 (tr_sis sis0 si false).
 Proof.
-  revert ss RR; unfold rst_refines_ok.
-  induction rs as [ris0 rfv0|]; simpl; intros ss RR; wlp_seq.
-  - intros hrs' TR.
-    simpl; inversion RR.
-    assert (sfv_simu ctx rfv0 sfv)
-      by (apply RST_RFV; apply RST_RR).
-    eapply tr_sfv_spec in TR as (si & SI & RR1); eauto; simpl in *.
-    erewrite <- si_sfv_morph, SI; eauto.
-    simpl; constructor; simpl in *; auto.
-  - intros ifso' TR0 ifnot' TR1; simpl.
-    revert RR; case eval_scondition as [[]|].
-    + intro; apply IHrs1; eauto.
-    + intro; apply IHrs2; eauto.
-    + inversion 1; exfalso.
-      apply ROK, ris_error_not_ok in RST_RR as [ ].
+  revert ROUT; induction rs; intro; simpl in *; wlp_seq; simpl.
+  - intros rs' TR.
+    injection ROUT as -> ->.
+    setoid_rewrite <- si_sfv_morph. 2:eassumption.
+    eapply tr_sfv_spec in TR as (si & -> & RR'); eauto.
+  - intros ifso' TR0 ifnot' TR1.
+    destruct eval_scondition as [[|]|].
+    + apply IHrs1; eauto.
+    + apply IHrs2; eauto.
+    + exfalso; injection ROUT as <- <-.
+      apply ROK, ris_error_not_ok in RR as [ ].
 Qed.
 Global Opaque tr_hstate.
 
