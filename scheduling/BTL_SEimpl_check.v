@@ -269,11 +269,6 @@ Lemma rst_simu_check_correct rst1: forall ctx light_check rst2,
   rst_simu ctx light_check rst1 rst2.
 Proof.
   induction rst1; destruct rst2, light_check; wlp_simplify; constructor; eauto.
-  - apply H.
-    intros OK. ecase H1 as (? & ? & ?).
-    * reflexivity.
-    * exact OK.
-    * injection H2 as ?; subst; assumption.
   - intros CD. apply H; revert H1; unfold rst_ok_in; simpl.
     rewrite CD. tauto.
   - intros CD. apply H0; revert H1; unfold rst_ok_in; simpl.
@@ -339,42 +334,83 @@ Definition simu_check_single (RRULES: rrules_set) (f1 f2: function)
 Lemma simu_check_single_correct (RRULES: rrules_set) (f1 f2: function) (ibf1 ibf2: iblock_info)
   (gm: gluemap) pc:
   WHEN simu_check_single RRULES f1 f2 ibf1 ibf2 gm pc ~> _ THEN
-  instantiate_context match_sexec_si_ref gm ibf1.(entry) ibf2.(entry) pc. 
+  match_sexec_si_all_ctx gm ibf1.(entry) ibf2.(entry) pc.
 Proof.
   unfold simu_check_single; wlp_seq.
   intros [HCF HC] _; wlp_seq.
   intros hst_H H_hst_H    hst_HI H_hst_HI
          hst1_E H_hst1_E  hst2_IE H_hst2_IE  hst1_EH H_hst1_EH  hst1_EI H_hst1_EI
          () ChkE () ChkI.
-  unfold instantiate_context, match_sexec_si_ref, match_sexec_live_ref, symb_exec_ok.
-  set (ssE := sexec (entry ibf1) (sis_source (gm pc))).
+  intros ctx sis1E sfv1E OUT_E.
+  set (ss1 := sexec (entry ibf1) (sis_source (gm pc))) in *.
+  set (ss2 := sexec (entry ibf2) (sis_target (gm pc))).
   set (se_mode := {| se_ok_check := _ |}) in *.
-  intros ctx sis1E sfv1E (SOUT1E & SOK1).
 
-  eapply (sis_history_refines _ (bcctx1 ctx)) in H_hst_H  as (REF_H & RINIT_H); eauto.
-  eapply (sis_target_refines _ (bcctx1 ctx)) in H_hst_HI as (REF_T & RINIT_T & OK_T); eauto.
-  exploit (sis_source_refines se_mode (bcctx1 ctx)); eauto. intros REF_SRC.
+  (* Invariants at the beginning of the block *)
+  eapply (sis_history_refines _ ctx) in H_hst_H  as (RF_H & RINIT_H); eauto.
+  eapply (sis_target_refines  _ ctx) in H_hst_HI as (RR_T & RINIT_T & OK_T); eauto.
+  exploit (sis_source_refines se_mode ctx); eauto. intros RR_S.
+  set (src1 := ris_sreg_set  _ _) in RR_S, H_hst1_E.
+  set (src2 := ris_input_false _) in RR_T, H_hst2_IE.
 
-  assert (RST1E: rst_refines se_mode (bcctx1 ctx) hst1_E ssE)
-    by (eapply (hrexec_correct1 _ (bcctx1 ctx)); eauto; wlp_simplify).
-  eapply tr_hstate_correct with (ctx2:=bcctx1 ctx) in H_hst1_EH as [ss1EH THC_EH];
-    eauto. 2:apply ctx_switch_prop_refl.
-  eapply tr_hstate_correct with (ctx2:=bcctx2 ctx) in H_hst1_EI as [ss1EG THC_EG];
-    eauto. 2:eexists; eauto.
-  inversion THC_EH; destruct SYMB as (sis1EH & SOUT1EH & SOK1EH).
-  inversion THC_EG. destruct SYMB as (sis1EG & SOUT1EG & SOK1EG).
-  eapply rst_simu_check_correct in ChkE, ChkI; eauto; specialize (ChkE OKIN).
-
-  exists ss1EH; do 2 (split; auto).
-  exists ss1EG; do 2 (split; auto).
-  exists sis1EH; exists sfv1E. split; auto.
+  (* Symbolic execution of the source program *)
+  eapply hrexec_spec in H_hst1_E; eauto.
+  fold ss1 in H_hst1_E; unfold rst_refines in H_hst1_E; rewrite OUT_E in H_hst1_E.
+  inversion H_hst1_E as [? ? ? ? RR_E RFV1_0 OUT_E']; symmetry in OUT_E'; subst sis sfv.
   split.
-  - eapply rst_simu_light_correct; unfold symb_exec_ok; intuition eauto. reflexivity.
-  - exists sis1EG; exists sfv1E; split; auto.
-    eapply rst_simu_hard_correct; unfold symb_exec_ok; simplify_ctx; intuition eauto. reflexivity.
-    eapply hrexec_correct2. exact H_hst2_IE. all:eauto.
-    apply ris_refines_preserved. apply ris_refines_set_ok_equiv.
-    apply REF_T. reflexivity.
+    { apply OK_EQUIV in RR_E; inversion RR_E; auto. }
+  intro SOK; apply (ok_ref_si SOK) in RR_E; auto; clear SOK.
+  forward1 RFV1_0. { apply RR_E. }
+  assert (RST_S : rst_refines_ok ctx hst1_E ss1)
+    by (unfold rst_refines_ok; rewrite OUT_E, OUT_E'; constructor; auto).
+
+  (* Check history *)
+  split. {
+    unfold match_tr_si_sfv.
+    eapply tr_hstate_spec in H_hst1_EH; eauto.
+    inversion H_hst1_EH as [? ? ? ? RR_EH _ OUT_EH' OUT_EH].
+    revert OUT_EH.
+    rewrite OUT_E.
+    case si_sfv.
+      2:{ injection 1 as ?; subst; exfalso.
+          apply SHY, abort_sis_not_hyp in RR_EH as [ ].
+          apply RR_E. }
+    injection 1 as ?; subst.
+    do 2 esplit. reflexivity.
+    eapply rst_simu_check_correct, rst_simu_routcome in ChkE as (SIMU & _); eauto.
+      2:{ intros _; rewrite OUT_E'; apply RR_E. }
+    eapply ris_simu_sis in SIMU; eauto.
+  }
+
+  (* Symbolic execution of the target program *)
+  eapply hrexec_spec in H_hst2_IE.
+    2:{ eapply ris_refines_change_mode; eauto. }
+  fold ss2 in H_hst2_IE.
+  inversion H_hst2_IE as [? ? ? ? RR_IE RFV2 OUT_IE' OUT_IE]; symmetry in OUT_IE, OUT_IE'.
+  do 3 esplit. reflexivity.
+
+  (* Check the final target state against the invariant *)
+  eapply tr_hstate_spec in H_hst1_EI; eauto.
+  inversion H_hst1_EI as [? ? ? ? RR_EI RFV1 OUT_EI' OUT_EI];
+    symmetry in OUT_EI, OUT_EI'.
+  forward1 RFV1. { apply RR_EI. }
+  revert OUT_EI.
+  rewrite OUT_E.
+  case si_sfv eqn:SI_I.
+    2:{ injection 1 as ?; subst; exfalso.
+        apply SHY, abort_sis_not_hyp in RR_EI as [ ].
+        apply RR_E. }
+  injection 1 as ?; subst.
+  eapply rst_simu_check_correct, rst_simu_routcome in ChkI as (SIMU & RFV_SIMU); eauto.
+  forward1 RFV_SIMU. reflexivity.
+  apply ok_ref in RR_IE.
+    2:{ apply SIMU, RR_EI. }
+  forward1 RFV2. { apply RR_IE. }
+
+  repeat apply conj; try apply RR_IE.
+  - eapply rfv_simu_correct in RFV_SIMU; eauto.
+  - do 2 esplit. exact SI_I.
+    eapply ris_simu_sis in SIMU; eauto.
 Qed.
 Global Opaque simu_check_single.
 Local Hint Resolve simu_check_single_correct: wlp.
@@ -391,18 +427,16 @@ Program Definition aux_simu_check (RRULES: rrules_set) (f1 f2: function) (ibf1 i
        println ("simu_check_failure:" +; s);;
        RET false
        ENSURE (fun b => b=true ->
-         instantiate_context match_sexec_si gm ibf1.(entry) ibf2.(entry) pc));;
+         match_sexec_si_all_ctx gm ibf1.(entry) ibf2.(entry) pc));;
    RET (`r).
 Next Obligation.
-  split; wlp_simplify.
-  - unfold instantiate_context in *; intros ctx ?. apply match_sexec_si_ref_imp; eauto.
-  - discriminate.
+  split; wlp_simplify; discriminate.
 Qed.
 
 Lemma aux_simu_check_correct (RRULES: rrules_set) (f1 f2: function) (ibf1 ibf2: iblock_info)
   (gm: gluemap) (pc: node):
   WHEN aux_simu_check RRULES f1 f2 ibf1 ibf2 gm pc ~> b THEN
-  b=true -> instantiate_context match_sexec_si gm ibf1.(entry) ibf2.(entry) pc.
+  b=true -> match_sexec_si_all_ctx gm ibf1.(entry) ibf2.(entry) pc.
 Proof.
   unfold aux_simu_check; wlp_simplify.
   destruct exta; simpl; auto.
@@ -423,7 +457,7 @@ Definition simu_check (RRULES: rrules_set) (f1 f2: function) (ibf1 ibf2: iblock_
 
 Axiom simu_check_correct : forall RRULES f1 f2 ibf1 ibf2 gm pc,
   simu_check RRULES f1 f2 ibf1 ibf2 gm pc = OK tt ->
-  instantiate_context match_sexec_si gm ibf1.(entry) ibf2.(entry) pc.
+  match_sexec_si_all_ctx gm ibf1.(entry) ibf2.(entry) pc.
 *)
 
 Definition simu_check (RRULES: rrules_set) (f1 f2: function) (ibf1 ibf2: iblock_info)
@@ -435,7 +469,7 @@ Definition simu_check (RRULES: rrules_set) (f1 f2: function) (ibf1 ibf2: iblock_
 
 Lemma simu_check_correct RRULES f1 f2 ibf1 ibf2 gm pc:
   simu_check RRULES f1 f2 ibf1 ibf2 gm pc = OK tt ->
-  instantiate_context match_sexec_si gm ibf1.(entry) ibf2.(entry) pc.
+  match_sexec_si_all_ctx gm ibf1.(entry) ibf2.(entry) pc.
 Proof.
   unfold simu_check.
   destruct (unsafe_coerce (aux_simu_check RRULES f1 f2 ibf1 ibf2 gm pc)) as [[|]|] eqn:Hres;

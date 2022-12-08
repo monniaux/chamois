@@ -32,7 +32,7 @@ Record match_function (f f': BTL.function) : Prop := {
   trivial_glueinv_entrypoint: only_liveness (glue (f'.(fn_gm) (fn_entrypoint f)));
   match_sexec_ok: forall pc ib, (fn_code f)!pc = Some ib ->
                   exists ib', (fn_code f')!pc = Some ib' /\
-                  forall ctx, match_sexec_si ctx f'.(fn_gm) (entry ib) (entry ib') pc;
+                  match_sexec_si_all_ctx f'.(fn_gm) (entry ib) (entry ib') pc;
 }.
 
 Inductive match_fundef: fundef -> fundef -> Prop :=
@@ -67,38 +67,6 @@ Inductive match_states (ge: genv): state -> state -> Prop :=
       (STACKS: list_forall2 (match_stackframes ge) stk stk')
       : match_states ge (Returnstate stk v m bc) (Returnstate stk' v m bc)
    .
-Local Hint Resolve match_invs_eqlive: core.
-
-Lemma match_stackframes_eqlive ge stf1 stf2:
-  match_stackframes ge stf1 stf2 ->
-  forall stf3, eqlive_stackframes stf2 stf3 ->
-  match_stackframes ge stf1 stf3.
-Proof.
-  destruct 1; intros stf3 EQLIVE; inv EQLIVE; intuition subst.
-  simpl in *; econstructor; eauto.
-Qed.
-
-Local Hint Resolve match_stackframes_eqlive: core.
-
-Lemma match_stacks_eqlive ge stk1 stk2:
-  list_forall2 (match_stackframes ge) stk1 stk2 ->
-  forall stk3, list_forall2 eqlive_stackframes stk2 stk3 ->
-  list_forall2 (match_stackframes ge) stk1 stk3.
-Proof.
-  induction 1; intros stk3 EQLIVE; inv EQLIVE; econstructor; eauto.
-Qed.
-
-Local Hint Resolve match_stacks_eqlive: core.
-
-
-Lemma match_states_eqlive ge s1 s2:
-  match_states ge s1 s2 ->
-  forall s3, eqlive_states s2 s3 ->
-  match_states ge s1 s3.
-Proof.
-  destruct 1; intros s3 EQLIVE; inv EQLIVE; intuition subst;
-  econstructor; eauto.
-Qed.
 
 Local Open Scope error_monad_scope.
 Local Open Scope lazy_bool_scope.
@@ -148,8 +116,8 @@ Qed.
 Lemma check_symbolic_simu_rec_correct lpc: forall f1 f2 x,
   check_symbolic_simu_rec f1 f2 lpc = OK x ->
   forall pc ib1, (fn_code f1)!pc = Some ib1 /\ In pc lpc ->
-    exists ib2, (fn_code f2)!pc = Some ib2
-    /\ forall ctx, match_sexec_si ctx (fn_gm f2) (entry ib1) (entry ib2) pc.
+    exists ib2, (fn_code f2)!pc = Some ib2 /\
+    match_sexec_si_all_ctx (fn_gm f2) (entry ib1) (entry ib2) pc.
 Proof.
   induction lpc; simpl; intros f1 f2 x X pc ib1 (PC & HIN); try contradiction.
   destruct HIN; subst.
@@ -162,8 +130,8 @@ Qed.
 Lemma check_symbolic_simu_correct x f1 f2:
   check_symbolic_simu f1 f2 = OK x ->
   forall pc ib1, (fn_code f1)!pc = Some ib1 ->
-    exists ib2, (fn_code f2)!pc = Some ib2
-    /\ forall ctx, match_sexec_si ctx (fn_gm f2) (entry ib1) (entry ib2) pc.
+    exists ib2, (fn_code f2)!pc = Some ib2 /\
+    match_sexec_si_all_ctx (fn_gm f2) (entry ib1) (entry ib2) pc.
 Proof.
   unfold check_symbolic_simu; intros X pc ib1 PC.
   eapply check_symbolic_simu_rec_correct; intuition eauto.

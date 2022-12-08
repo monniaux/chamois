@@ -118,6 +118,8 @@ Global Hint Resolve smem_hash_eq_correct: wlp.
 
 Definition okclause_hash_eq (c0 c1 : okclause): ??bool :=
   match c0, c1 with
+  | OKfalse _, OKfalse _ =>
+      RET true
   | OKalive sv0 _, OKalive sv1 _ =>
       phys_eq sv0 sv1
   | OKpromotableOp op0 prom0 args0 _, OKpromotableOp op1 prom1 args1 _ =>
@@ -144,7 +146,7 @@ Definition okclause_hash_eq (c0 c1 : okclause): ??bool :=
       if b0 && b1
       then phys_eq args0 args1
       else RET false
-  | OKalive _ _, _ | OKpromotableOp _ _ _ _, _ | OKpromotableCond _ _ _ _, _
+  | OKfalse _, _ | OKalive _ _, _ | OKpromotableOp _ _ _ _, _ | OKpromotableCond _ _ _ _, _
   | OKaddrMatch _ _ _ _, _ | OKloadRange _ _ _ _, _ => RET false
   end.
 
@@ -262,14 +264,18 @@ Definition hSmayUndef_hcodes (okc : okclause) (sv : sval) :=
   DO hc <~ hash mayundef_hcode;;
   RET [hc; okclause_get_hid okc; sval_get_hid sv].
 
-Definition okalive_hcode := 1.
-Definition okpromotableop_hcode := 2.
-Definition okpromotablecond_hcode := 3.
-Definition okaddrmatch_hcode := 4.
-Definition okloadrange_hcode := 5.
+Definition okfalse_hcode := 1.
+Definition okalive_hcode := 2.
+Definition okpromotableop_hcode := 3.
+Definition okpromotablecond_hcode := 4.
+Definition okaddrmatch_hcode := 5.
+Definition okloadrange_hcode := 6.
 
 Definition hOKclause_hcodes (ok : okclause) : ?? list hashcode :=
   match ok with
+  | OKfalse _ =>
+      DO hc <~ hash okfalse_hcode;;
+      RET [hc]
   | OKalive sv _ =>
       DO hc <~ hash okalive_hcode;;
       RET [hc; sval_get_hid sv]
@@ -451,6 +457,8 @@ Next Obligation.
   apply HC in H; apply H.
 Qed.
 
+Definition hOKfalse (_ : unit)
+  := Eval cbv [mk_hOKclause hOKclause_hcodes] in mk_hOKclause OKfalse.
 Definition hOKalive (sv : sval)
   := Eval cbv [mk_hOKclause hOKclause_hcodes] in mk_hOKclause (OKalive sv).
 Definition hOKpromotableOp (op : operation) prom (sargs : list_sval)
@@ -461,7 +469,7 @@ Definition hOKaddrMatch (addr : addressing) (lsv : list_sval) (av : aval)
   := Eval cbv [mk_hOKclause hOKclause_hcodes] in mk_hOKclause (OKaddrMatch addr lsv av).
 Definition hOKloadRange (chunk : memory_chunk) (addr : addressing) (lsv : list_sval)
   := Eval cbv [mk_hOKclause hOKclause_hcodes] in mk_hOKclause (OKloadRange  chunk addr lsv).
-Global Opaque hOKalive hOKpromotableOp hOKpromotableCond hOKaddrMatch hOKloadRange.
+Global Opaque hOKfalse hOKalive hOKpromotableOp hOKpromotableCond hOKaddrMatch hOKloadRange.
 
 (* Convert a "fake" hash-consed term into a "real" hash-consed term *)
 
@@ -520,6 +528,9 @@ with fokclause_proj (c : okclause): ??okclause :=
   DO b <~ phys_eq (okclause_get_hid c) unknown_hid;;
   if b then (* was not yet really hash-consed *)
   match c with
+  | OKfalse _ =>
+      DO c' <~ hOKfalse ();;
+      RET `c'
   | OKalive sv _ =>
       DO sv' <~ fsval_proj sv;;
       DO c'  <~ hOKalive sv';;
@@ -978,7 +989,7 @@ Proof.
   intros cs' CS; apply hrs_okset_union_correct with (ctx:=ctx) in CS.
   destruct RR, ROK. apply ris_refines_intro.
     2:{ constructor; simpl; assumption. }
-  apply ok_equivp_intro_eqv.
+  apply ok_equivp_intro_eqv; auto.
   rewrite ok_add_pre, <-EQV.
   split; [constructor|intros [ ]]; tauto.
 Qed.
@@ -1071,7 +1082,7 @@ Definition hrs_rsv_set (m : se_mode) r (lir: list ireg) rsv (iinfo : option BTL.
 Lemma ris_set_reg_refines m ctx hrs sis r sv0 sv1 rok
   (RR:    ris_refines_ok ctx hrs sis)
   (EQV:   alive (eval_sval ctx sv1) -> Forall (eval_okclause ctx) rok -> sval_equiv ctx sv1 sv0)
-  (OK_EQ: ok_equivp (alive (eval_sval ctx sv1)) (OKset.eval ctx rok) m.(se_ok_equiv)):
+  (OK_EQ: ok_equivp True (alive (eval_sval ctx sv1)) (OKset.eval ctx rok) m.(se_ok_equiv)):
   let hrs1 := ris_sreg_pre_set hrs (red_PTree_set r sv0 hrs) rok in
   let sis1 := set_sreg r sv1 sis in
   ris_refines m ctx hrs1 sis1.
@@ -1079,18 +1090,17 @@ Proof.
   apply ris_refines_intro; [|intros ROK SOK; constructor].
   - destruct RR.
     apply (ok_equivp_morph OK_EQ).
+    + tauto.
     + rewrite ok_set_sreg. tauto.
     + destruct ROK; split; [constructor|intros [?]]; tauto.
   - apply RR.
-  - intro r0; rewrite ris_sreg_set_access, red_PTree_set_refines_none by auto; simpl.
-    case Pos.eq_dec as [|]. 2:apply RR.
-    split; discriminate 1.
-  - intro r0; rewrite ris_sreg_set_access.
-    erewrite eval_osv_morph by apply red_PTree_set_spec; simpl.
-    case Pos.eq_dec as [|]. 2:apply RR. simpl.
-    symmetry; apply EQV.
-    + apply ok_set_sreg in SOK as [_ OK]; exact OK.
-    + apply ROK.
+  - intro r0; rewrite ris_sreg_set_access, red_PTree_set_spec.
+    simpl; unfold fset.
+    case Pos.eq_dec, Reg.eq; subst; try congruence.
+    + constructor; symmetry; apply EQV.
+      * apply ok_set_sreg in SOK as [_ OK]; exact OK.
+      * apply ROK.
+    + apply RR.
 Qed.
 
 Lemma hrs_rsv_set_spec m ctx sis0 sis1 r args rop iinfo hrs hrs_old
@@ -1119,7 +1129,7 @@ Proof.
   apply ris_set_reg_refines; auto.
   - rewrite <- REQ; intros.
     eapply simplify_spec in SMP as <-; eauto. tauto.
-  - case se_ok_equiv eqn:SE_M; constructor.
+  - case se_ok_equiv eqn:SE_M; constructor; auto.
     + apply hrs_okset_union_check with (ctx:=ctx) in AOK2 as ->.
         2:{ rewrite SE_M. apply orb_true_r. }
       rewrite AOK1, REQ.

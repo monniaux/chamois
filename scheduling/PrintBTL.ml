@@ -267,6 +267,9 @@ and print_smem pp = function
         print_store_info sinfo
 
 and print_okclause pp = function
+  | OKfalse hc ->
+      fprintf pp "OKfalse%a"
+        print_sval_hc hc
   | OKalive (sv, hc) ->
       fprintf pp "OKalive%a (%a)"
         print_sval_hc hc

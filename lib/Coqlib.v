@@ -99,6 +99,26 @@ Ltac feapply thm :=
   | _ => generalize H; clear H
   end.
 
+(** Solves a goal [forall x0 x1, H x0 x1 -> P x0 <-> P x1] by generating a goal
+    [forall x0 x1, H x0 x1 -> P x0 -> P x1] and using symmetry on [H] for the reverse direction. *)
+Ltac symmetric_iff :=
+  let H  := fresh "H"  in
+  eassert _ as H; [|
+    let Hs := fresh "Hs" in
+    pose proof (Hs := H);
+    repeat (let x := fresh "x" in intro x;
+            refine (_ (Hs x)); clear Hs; intro Hs);
+    split; [ exact Hs
+           | eapply H; try solve [try symmetry; eassumption] ];
+    clear H Hs
+  ].
+
+(** For [H : forall (x : A), Q x], generate a subgoal [x : A] and change [H] into [Q x] *)
+Ltac forward1 H :=
+  refine (modusponens _ _ (H _) _);
+  [|clear H; intro H].
+
+
 (** * Definitions and theorems over the type [positive] *)
 
 Definition peq: forall (x y: positive), {x = y} + {x <> y} := Pos.eq_dec.

@@ -87,6 +87,14 @@ Module OKset.
     unfold eval, singleton; simpl.
     rewrite Forall_cons_iff, Forall_nil_iff; tauto.
   Qed.
+  
+  Definition sfalse : t := singleton fOKfalse.
+
+  Lemma eval_sfalse ctx:
+    ~eval ctx sfalse.
+  Proof.
+    unfold sfalse; rewrite eval_singleton; intros [].
+  Qed.
 
   Definition of_list (cs : list okclause) : t := cs.
 
@@ -129,7 +137,8 @@ Definition smem_get_hid (sm: smem): hashcode :=
 
 Definition okclause_get_hid (okc : okclause) : hashcode :=
   match okc with
-  | OKalive _ hid | OKpromotableOp _ _ _ hid | OKpromotableCond _ _ _ hid
+  | OKfalse hid | OKalive _ hid
+  | OKpromotableOp _ _ _ hid | OKpromotableCond _ _ _ hid
   | OKaddrMatch _ _ _ hid | OKloadRange _ _ _ hid => hid
   end.
 
@@ -156,6 +165,7 @@ Definition smem_set_hid (sm: smem) (hid: hashcode): smem :=
 
 Definition okclause_set_hid (okc : okclause) (hid : hashcode) : okclause :=
   match okc with
+  | OKfalse _ => OKfalse hid
   | OKalive sv _ => OKalive sv hid
   | OKpromotableOp op prom args _ => OKpromotableOp op prom args hid
   | OKpromotableCond cond prom args _ => OKpromotableCond cond prom args hid
@@ -259,14 +269,6 @@ Record ris_ok ctx (ris: ristate) : Prop := {
 Local Hint Resolve OK_RMEM OK_RPRE: core.
 Local Hint Constructors ris_ok: core.
 
-Lemma ris_ok_preserved ctx ris:
-  ris_ok (bcctx1 ctx) ris <-> ris_ok (bcctx2 ctx) ris.
-Proof.
-  split; intros H; inv H; econstructor; eauto;
-  solve [ rewrite smem_eval_preserved in *; auto
-        | unfold OKset.eval in *; rewrite okpred_preserved in *; auto ].
-Qed.
-
 Lemma ris_ok_set_sreg ctx ris sreg:
   ris_ok ctx ris <-> ris_ok ctx (ris_sreg_set ris sreg).
 Proof.
@@ -286,16 +288,7 @@ Proof.
   split; intros ROK; inv ROK; constructor; auto.
 Qed.
 
-Ltac simplify_ctx :=
-  try erewrite <- !sis_ok_preserved in *;
-  try erewrite <- !ris_ok_preserved in *;
-  try erewrite <- !smem_eval_preserved in *;
-  try erewrite <- !eval_sval_preserved in *;
-  try erewrite <- !eval_scondition_preserved in *;
-  try erewrite <- !sis_pre_preserved in *.
-
-
-(* Reduced setter wiht respect to [ris_sreg_get] *)
+(* Reduced setter with respect to [ris_sreg_get] *)
 
 Definition red_PTree_set (r: reg) (sv: sval) (ris: ristate): PTree.t sval :=
   match (ris_input_init ris), sv with
@@ -324,14 +317,6 @@ Proof.
 Qed.
 Global Opaque red_PTree_set.
 
-Lemma red_PTree_set_refines_none (ctx: iblock_common_context) (r r0:reg) ris sv:
-  ris_sreg_set ris (red_PTree_set r sv ris) r0 = None <->
-  (if Pos.eq_dec r r0 then Some sv else ris r0) = None.
-Proof.
-  specialize (red_PTree_set_spec r sv ris ctx r0); inversion 1; split; congruence.
-Qed.
-
-
 (** * refinement of (symbolic) internal states *)
 
 (** NOTE that this refinement relation *cannot* be decomposed into a abstraction function of type 
@@ -358,59 +343,77 @@ Qed.
 
 *)
 
-Definition ris_empty := {| ris_smem := fSinit;
-                           ris_input_init := true;
-                           ris_pre := nil;
-                           ris_sreg := PTree.empty _ |}.
+Definition ris_empty := {|
+  ris_smem := fSinit;
+  ris_input_init := true;
+  ris_pre := OKset.empty;
+  ris_sreg := PTree.empty _
+|}.
+
+Definition ris_error := {|
+  ris_smem       := fSinit;
+  ris_input_init := true;
+  ris_pre        := OKset.sfalse;
+  ris_sreg       := PTree.empty _
+|}.
+
+Lemma ris_error_not_ok ctx:
+  ~ris_ok ctx ris_error.
+Proof.
+  intros [? PRE]; apply OKset.eval_sfalse in PRE; exact PRE.
+Qed.
+
 
 Record ris_refines_ok ctx (ris: ristate) (sis: sistate): Prop := {
+  SHY: `sis.(sis_hyp) ctx;
   ROK: ris_ok ctx ris;
   SOK: sis_ok ctx sis;
-  MEM_EQ:   eval_smem ctx ris.(ris_smem) = eval_smem ctx sis.(sis_smem);
-  ALIVE_EQ: forall r, ris r = None <-> sis r = None;
-  REG_EQ:   forall r, osval_equiv ctx (ris r) (sis r)
+  MEM_EQ: eval_smem ctx ris.(ris_smem) = eval_smem ctx sis.(sis_smem);
+  REG_EQ: forall r, optsv_simu ctx (ris r) (sis r);
 }.
 
-Inductive ok_equivp (sok : Prop) (rok : Prop) : bool -> Prop :=
-  | OKequivpImp (IMP: rok  -> sok): ok_equivp sok rok false
-  | OKequivpEqv (EQV: rok <-> sok): ok_equivp sok rok true.
+Inductive ok_equivp (shy : Prop) (sok : Prop) (rok : Prop) : bool -> Prop :=
+  | OKequivpImp (IMP: rok  -> shy /\ sok): ok_equivp shy sok rok false
+  | OKequivpEqv (SHY : shy) (EQV: rok <-> sok): ok_equivp shy sok rok true.
 
-Lemma ok_equivp_intro_eqv [sok rok] (EQV: sok <-> rok) b:
-  ok_equivp sok rok b.
+Lemma ok_equivp_intro_eqv [shy sok rok : Prop] (SHY : shy) (EQV: sok <-> rok) b:
+  ok_equivp shy sok rok b.
 Proof.
   case b; constructor; tauto.
 Qed.
 
-Lemma ok_equivp_elim_imp [sok rok b] (EQP: ok_equivp sok rok b):
-  rok -> sok.
+Lemma ok_equivp_elim_imp [shy sok rok b] (EQP: ok_equivp shy sok rok b):
+  rok -> shy /\ sok.
 Proof.
   inversion EQP; tauto.
 Qed.
 
-Lemma ok_equivp_elim_eqv [sok rok b] (EQP : ok_equivp sok rok b):
-  b = true -> (sok <-> rok).
+Lemma ok_equivp_elim_eqv [shy sok rok b] (EQP : ok_equivp shy sok rok b):
+  b = true -> shy /\ (sok <-> rok).
 Proof.
   intro H; rewrite H in EQP; inversion EQP; tauto.
 Qed.
 
-Lemma ok_equivp_morph [sok0 sok1 rok0 rok1 b]
-  (EQP : ok_equivp sok0 rok0 b)
+Lemma ok_equivp_morph [shy0 shy1 sok0 sok1 rok0 rok1 b]
+  (EQP : ok_equivp shy0 sok0 rok0 b)
+  (HEQ : shy0 <-> shy1)
   (SEQ : sok0 <-> sok1)
   (REQ : rok0 <-> rok1):
-  ok_equivp sok1 rok1 b.
+  ok_equivp shy1 sok1 rok1 b.
 Proof.
   inversion EQP; constructor; tauto.
 Qed.
 
-Lemma ok_equivp_and [sok rok b] (P : Prop)
-  (EQP : ok_equivp sok rok b):
-  ok_equivp (sok /\ P) (rok /\ P) b.
+Lemma ok_equivp_and [shy sok rok b] (P : Prop)
+  (EQP : ok_equivp shy sok rok b):
+  ok_equivp shy (sok /\ P) (rok /\ P) b.
 Proof.
   inversion EQP; constructor; tauto.
 Qed.
+
 
 Record ris_refines (m : se_mode) ctx (ris: ristate) (sis: sistate): Prop := {
-  OK_EQUIV: ok_equivp (sis_ok ctx sis) (ris_ok ctx ris) m.(se_ok_equiv);
+  OK_EQUIV: ok_equivp (`sis.(sis_hyp) ctx) (sis_ok ctx sis) (ris_ok ctx ris) m.(se_ok_equiv);
   REF: ris_ok ctx ris -> ris_refines_ok ctx ris sis
 }.
 
@@ -440,24 +443,24 @@ Qed.
 
 Record ris_refines_ok_introT ctx ris sis : Prop := {
   RI_MEM_EQ:   smem_equiv ctx (ris_smem ris) (sis_smem sis);
-  RI_ALIVE_EQ: forall (r : reg), ris r = None <-> sis r = None;
-  RI_REG_EQ:   forall (r : reg), osval_equiv ctx (ris r) (sis r)
+  RI_REG_EQ:   forall (r : reg), optsv_simu ctx (ris r) (sis r)
 }.
 
 Lemma ris_refines_intro m ctx ris sis
-  (OK_EQUIV: ok_equivp (sis_ok ctx sis) (ris_ok ctx ris) m.(se_ok_equiv))
+  (OK_EQUIV: ok_equivp (`sis.(sis_hyp) ctx) (sis_ok ctx sis) (ris_ok ctx ris) m.(se_ok_equiv))
   (REF: ris_ok ctx ris -> sis_ok ctx sis -> ris_refines_ok_introT ctx ris sis):
   ris_refines m ctx ris sis.
 Proof.
   constructor. assumption.
   intros ROK; eapply (ok_equivp_elim_imp OK_EQUIV) in ROK as SOK.
+  case SOK as (? & SOK).
   case (REF ROK SOK) as [?].
   constructor; auto.
 Qed.
 
 Lemma ris_refines_intro_not_ok m ctx ris sis:
   ~ris_ok ctx ris ->
-  (m.(se_ok_equiv) = true -> ~sis_ok ctx sis) ->
+  (m.(se_ok_equiv) = true -> `sis.(sis_hyp) ctx /\ ~sis_ok ctx sis) ->
   ris_refines m ctx ris sis.
 Proof.
   intros; constructor; [destruct se_ok_equiv; constructor|]; tauto.
@@ -465,7 +468,8 @@ Qed.
 
 Lemma ris_refines_case [m ctx ris sis]:
   ris_refines m ctx ris sis ->
-  ris_refines_ok ctx ris sis \/ (~ris_ok ctx ris /\ (m.(se_ok_equiv) = true -> ~sis_ok ctx sis)).
+  ris_refines_ok ctx ris sis \/
+  (~ris_ok ctx ris /\ (m.(se_ok_equiv) = true -> `sis.(sis_hyp) ctx /\ ~sis_ok ctx sis)).
 Proof.
   intros [?]. case (Classical_Prop.classic (ris_ok ctx ris)); [|inversion OK_EQUIV0]; intuition.
 Qed.
@@ -473,18 +477,20 @@ Qed.
 Lemma ris_refines_step [m ctx hrs0 hrs1 sis0 sis1]
   (H : ris_refines m ctx hrs0 sis0)
   (R : ris_ok ctx hrs1 -> ris_ok ctx hrs0)
-  (S : sis_ok ctx sis1 -> sis_ok ctx sis0)
+  (S : sis_rel sis0 sis1)
   (P : forall (RR : ris_refines_ok ctx hrs0 sis0), ris_refines m ctx hrs1 sis1):
   ris_refines m ctx hrs1 sis1.
 Proof.
-  destruct H as [EQ0 RR0].
+  apply ris_refines_case in H as [RR | (RKO & SRCM)]; auto.
   constructor.
-  - destruct se_ok_equiv eqn:OKEQ; inversion EQ0; constructor; [split|];
-    intro H; apply (conj R S) in H as H0.
-    1,3:apply ok_ref in P; eauto using SOK.
-    + apply ok_ref_si in P; eauto using ROK.
-      apply RR0; apply EQV; auto.
-  - intros; apply ok_ref in P; eauto.
+  - destruct se_ok_equiv.
+    + case SRCM as (HYP & SKO); auto.
+      constructor.
+      * apply S; auto.
+      * split. tauto.
+        intro SOK. exfalso. apply S in SOK. tauto.
+    + constructor. tauto.
+  - tauto.
 Qed.
 
 Global Hint Resolve wref: core.
@@ -493,16 +499,13 @@ Lemma ris_refines_ok_morph [ctx ri si0 si1]:
   sistate_eq ctx si0 si1 ->
   ris_refines_ok ctx ri si0 <-> ris_refines_ok ctx ri si1.
 Proof.
-  revert si0 si1; eassert (Sym : _). 2:{
-    intros si0 si1 EQ; split.
-    + apply (Sym si0 si1 EQ).
-    + apply Sym; symmetry; apply EQ.
-  }
+  revert si0 si1; symmetric_iff.
   intros si0 si1 EQ []; inversion EQ; constructor; auto.
+  - apply EQ_SIS_HYP; auto.
   - apply (sis_ok_morph EQ); auto.
   - rewrite <- EQ_SIS_SMEM; assumption.
-  - intros r; rewrite ALIVE_EQ0; specialize (EQ_SIS_SREG r); inversion EQ_SIS_SREG; split; congruence.
-  - intros r; rewrite REG_EQ0, (eval_osv_morph (EQ_SIS_SREG r)). reflexivity.
+  - intros r.
+    rewrite REG_EQ0. apply EQ_SIS_SREG.
 Qed.
 
 Lemma ris_refines_morph [m ctx ri si0 si1]:
@@ -511,17 +514,17 @@ Lemma ris_refines_morph [m ctx ri si0 si1]:
   ris_refines m ctx ri si1.
 Proof.
   intros EQ []; constructor.
-  - eapply ok_equivp_morph; [eassumption | apply (sis_ok_morph EQ) | reflexivity].
+  - eapply ok_equivp_morph; [eassumption | apply EQ | apply (sis_ok_morph EQ) | reflexivity].
   - intros ?. apply (ris_refines_ok_morph EQ). auto.
 Qed.
 
-Lemma ris_refines_set_ok_equiv m ctx ris sis b:
+Lemma ris_refines_change_mode m m' ctx ris sis:
   ris_refines m ctx ris sis ->
-  (implb b (se_ok_equiv m) = true) ->
-  ris_refines (se_mode_set_ok_equiv b m) ctx ris sis.
+  implb m'.(se_ok_equiv) m.(se_ok_equiv) = true ->
+  ris_refines m' ctx ris sis.
 Proof.
   intros [] H; constructor; auto.
-  inversion OK_EQUIV0; destruct b; simpl.
+  inversion OK_EQUIV0; destruct m'.(se_ok_equiv); simpl.
     1:exfalso; rewrite <- H1 in H; discriminate H.
     all:constructor; tauto.
 Qed.
@@ -536,6 +539,7 @@ Lemma ris_refines_ok_empty ctx:
   ris_refines_ok ctx ris_empty sis_empty.
 Proof.
   constructor; auto.
+  - constructor.
   - apply ris_ok_empty.
   - apply sis_ok_empty.
   - reflexivity.
@@ -544,101 +548,19 @@ Global Hint Resolve ris_ok_empty ris_refines_ok_empty: sempty.
 
 Local Hint Resolve ROK SOK MEM_EQ REG_EQ: core.
 Local Hint Constructors ris_refines: core.
-Local Hint Unfold build_frame: core.
-Local Hint Resolve build_frame_intro: core.
 
 Lemma ris_refines_reg_some [ctx ris sis r sv]
   (RR: ris_refines_ok ctx ris sis)
   (RG: ris r = Some sv):
   exists sv', sis r = Some sv' /\ sval_equiv ctx sv sv'.
 Proof.
+  apply REG_EQ with (r:=r) in RR.
+  rewrite RG in RR.
   inversion RR.
-  case (sis r) as [sv'|] eqn:SIS.
-  - eexists; split; eauto.
-    specialize (REG_EQ0 r); rewrite RG, SIS in REG_EQ0; auto.
-  - exfalso. apply ALIVE_EQ0 in SIS; auto; congruence.
+  eauto.
 Qed.
-
-Lemma ris_refines_reg_simu ctx ris sis r
-  (RR: ris_refines_ok ctx ris sis):
-  optsv_simu ctx (ris r) (sis r).
-Proof.
-  apply ALIVE_EQ with (r:=r) in RR as A.
-  apply REG_EQ   with (r:=r) in RR as E.
-  revert A E.
-  case (ris r), (sis r); try solve [constructor; auto].
-  1:intros [_ C]. 2:intros [C _]. all:exfalso; lapply C; congruence.
-Qed.
-
-Lemma ris_refines_ok_preserved ctx ris sis:
-  ris_refines_ok (bcctx1 ctx) ris sis <-> ris_refines_ok (bcctx2 ctx) ris sis.
-Proof.
-  intuition; econstructor; inv H; simplify_ctx; auto.
-  all:
-    intros r; specialize REG_EQ0 with r;
-    unfold eval_osv in *; intros; repeat autodestruct; simplify_ctx; auto.
-Qed.
-
-Lemma ris_refines_preserved m ctx ris sis:
-  ris_refines m (bcctx1 ctx) ris sis <-> ris_refines m (bcctx2 ctx) ris sis.
-Proof.
-  split; intros []; (constructor; [eapply ok_equivp_morph; try eassumption|]);
-    simplify_ctx; try reflexivity.
-  all:intro OK; apply ris_refines_ok_preserved; auto.
-Qed.
-
-Lemma eval_osv_match_sreg ctx si1 si2:
-  (forall r, si1 r = None -> si2 r = None) ->
-  (forall r, osval_equiv ctx (si1 r) (si2 r)) ->
-  forall rs, match_sreg ctx si1 rs -> match_sreg ctx si2 rs.
-Proof.
-  unfold match_sreg; intros ALIVE EVAL rs MATCH r sv H.
-  generalize (EVAL r); intros EVALr; try_simplify_someHyps.
-  intros; rewrite <- EVALr.
-  unfold eval_osv; autodestruct; simpl in *; try_simplify_someHyps.
-  intros; exploit ALIVE; eauto. congruence.
-Qed.
-
-Lemma ris_refines_ok_build_frame ctx ris sis:
-  ris_refines_ok ctx ris sis ->
-  forall r, (build_frame ris r) <-> (build_frame sis r).
-Proof.
-  unfold build_frame; intros REF r. erewrite ALIVE_EQ; eauto; intuition.
-Qed.
-
-Lemma ris_refines_ok_match_sreg ctx ris sis:
-  ris_refines_ok ctx ris sis ->
-  forall rs, match_sreg ctx ris rs <-> match_sreg ctx sis rs.
-Proof.
-  intros REF rs. split; eapply eval_osv_match_sreg.
-  - intros; erewrite <- ALIVE_EQ; eauto.
-  - intros; erewrite REG_EQ; eauto.
-  - intros; erewrite ALIVE_EQ; eauto.
-  - intros; erewrite REG_EQ; eauto.
-Qed.
-
-Lemma ris_refines_sreg_ok ctx ris sis:
-  ris_refines_ok ctx ris sis ->
-  sreg_ok ctx ris.
-Proof.
-  intros REF r sv H1 H2.
-  exploit REG_EQ; eauto. 
-  erewrite H1; simpl.
-  erewrite H2. intros;  destruct (sis r) eqn: SISr; simpl in *; try congruence.
-  + exploit OK_SREG; eauto.
-  + erewrite <- ALIVE_EQ in SISr; eauto. congruence.
-Qed.
-Local Hint Resolve ris_refines_sreg_ok: core.
 
 (** * Properties of the (abstract) operators involved in symbolic execution *)
-
-Lemma ok_set_mem ctx sm sis:
-  sis_ok ctx (set_smem sm sis)
-  <-> (sis_ok ctx sis /\ eval_smem ctx sm <> None).
-Proof.
-  split; destruct 1; econstructor; simpl in *; eauto.
-  intuition eauto.
-Qed.
 
 (* Contrary to [set_smem], [rset_smem] completely forget the previous [ris_smem]. It is equivalent to
    [set_smem] only if the old memory always evaluates when the new one does. *)
@@ -661,7 +583,7 @@ Proof.
   constructor;
     [ eapply (ok_equivp_morph OK_EQUIV1)
     | intros ROK; apply ok_rset_mem in ROK as [ROK ?]; auto; case (REF0 ROK) as []; constructor];
-    eauto; rewrite ?ok_set_mem, ?ok_rset_mem;
+    eauto; rewrite ?ok_set_smem, ?ok_rset_mem;
     intuition (eauto; congruence).
 Qed.
 
@@ -674,174 +596,116 @@ Proof.
   intros; apply rset_mem_correct; auto.
 Qed.
 
-(** * refinement of (symbolic) final values *)
-
-Lemma svident_simu_preserved ctx rvos ros:
-  svident_simu (bcctx1 ctx) rvos ros <-> svident_simu (bcctx2 ctx) rvos ros.
-Proof.
-  split; intros H; inv H; econstructor; simplify_ctx; eauto.
-Qed.
-
-Lemma sfv_simu_preserved ctx sfv1 sfv2:
-  sfv_simu (bcctx1 ctx) sfv1 sfv2 <-> sfv_simu (bcctx2 ctx) sfv1 sfv2.
-Proof.
-  split; intros H; inv H; econstructor; eauto;
-  unfold bargs_simu, bargs_simu in *;
-  try (apply svident_simu_preserved; auto);
-  try (rewrite !list_sval_eval_preserved in *; auto);
-  try (rewrite !eval_list_builtin_sval_preserved in *; auto);
-  try (inv OPT; econstructor);
-  simplify_ctx; auto.
-Qed.
-
-(** * Some preservation properties wrt theory *)
- 
-Lemma refines_opt_sv ctx ris sis r sS sR:
-  ris_refines_ok ctx ris sis ->
-  sis r = Some sS -> ris r = Some sR ->
-  sval_equiv ctx sR sS.
-Proof.
-  intros. destruct H.
-  specialize REG_EQ0 with r. rewrite H0, H1 in REG_EQ0.
-  simpl in REG_EQ0. auto.
-Qed.
-
-Lemma eval_list_sval_refpreserv ctx args ris sis:
-  ris_refines_ok ctx ris sis ->
-  forall lsv lsv',
-  lmap_sv ris args = Some lsv ->
-  lmap_sv (sis_sreg sis) args = Some lsv' ->
-  list_sval_equiv ctx lsv lsv'.
-Proof.
-  intros REF.
-  induction args; simpl; try_simplify_someHyps.
-  repeat autodestruct; intros.
-  try_simplify_someHyps; intros.
-  erewrite refines_opt_sv; eauto.
-  erewrite IHargs; eauto.
-Qed.
-Local Hint Resolve eval_list_sval_refpreserv: core.
-
-Lemma eval_builtin_sval_refpreserv ctx arg ris sis:
-  ris_refines_ok ctx ris sis ->
-  forall ba ba',
-  map_builtin_arg_opt ris arg = Some ba ->
-  map_builtin_arg_opt sis arg = Some ba' ->
-  eval_builtin_sval ctx ba = eval_builtin_sval ctx ba'.
-Proof.
-  unfold eval_builtin_sval.
-  induction arg; simpl; repeat autodestruct; try_simplify_someHyps.
-  - intros; erewrite refines_opt_sv; eauto.
-  - intros; erewrite (IHarg1 _ b b1), (IHarg2 _ b0 b2); eauto.
-  - intros; erewrite (IHarg1 _ b b1), (IHarg2 _ b0 b2); eauto.
-  Unshelve. all: auto.
-Qed.
-
-Lemma bargs_refpreserv ctx args ris sis:
-  ris_refines_ok ctx ris sis ->
-  forall lba lba',
-  bamap_opt (map_builtin_arg_opt ris) args = Some lba ->
-  bamap_opt (map_builtin_arg_opt sis) args = Some lba' ->
-  bargs_simu ctx lba lba'.
-Proof.
-  unfold bargs_simu, bamap_opt, eval_list_builtin_sval. intros REF.
-  induction args; simpl; try_simplify_someHyps.
-  repeat autodestruct; try_simplify_someHyps.
-  intros; erewrite eval_builtin_sval_refpreserv, IHargs; eauto.
-Qed.
-
-Local Hint Resolve bargs_refpreserv refines_opt_sv: core.
-Local Hint Constructors sfv_simu optsv_simu svident_simu: core.
-
-Lemma exec_final_refpreserv ctx i ris sis sfv sfv':
-  ris_refines_ok ctx ris sis ->
-  sexec_final_sfv i ris = Some sfv ->
-  sexec_final_sfv i sis = Some sfv' ->
-  sfv_simu ctx sfv sfv'.
-Proof.
-  destruct i; simpl; unfold sum_left_optmap;
-  repeat autodestruct; try_simplify_someHyps; eauto.
-Qed.
-
 (** * refinement of (symbolic) states *)
 
 (* We lift [ris_refines] to states. The refinement [rst_refines] holds between any error states (that is, states
    where the outcome is [None] or has an internal state that has an [sis_ok]/[ris_ok] predicate that does
    not hold on the context). *)
 
-Definition rstate := pstate ristate.
+Inductive rstate :=
+  | Sfinal (sis: ristate) (sfv: sfval)
+  | Scond  (cond: condition) (args: list_sval) (ifso ifnot: rstate)
+ .
+
+Definition routcome := poutcome ristate.
+
+Definition error_routcome : routcome := sout ris_error (Sreturn None).
+Definition error_rstate : rstate := Sfinal ris_error (Sreturn None).
+
+Fixpoint get_routcome ctx (rs : rstate): routcome :=
+  match rs with
+  | Sfinal sis sfv => sout sis sfv
+  | Scond cond args ifso ifnot =>
+      match eval_scondition ctx cond args with
+      | Some b => get_routcome ctx (if b then ifso else ifnot)
+      | None   => error_routcome
+      end
+  end.
+
+Lemma get_routcome_preserved ctx (s : rstate):
+  get_routcome (bcctx1 ctx) s = get_routcome (bcctx2 ctx) s.
+Proof.
+  induction s; simpl; try reflexivity.
+  rewrite eval_scondition_preserved; do 2 autodestruct; auto.
+Qed.
 
 Definition rst_ok_in ctx rs1 rs2 :=
-  forall ris2, get_soutcome ctx rs2 = Some ris2 -> ris_ok ctx ris2.(_sis) ->
-  exists ris1, get_soutcome ctx rs1 = Some ris1 /\ ris_ok ctx ris1.(_sis).
+  ris_ok ctx (get_routcome ctx rs2).(_sis) ->
+  ris_ok ctx (get_routcome ctx rs1).(_sis).
 
-Inductive rout_refines_ok ctx : option (poutcome ristate) -> option (poutcome sistate) -> Prop :=
-  rst_refines_ok_intro
-    (rt : poutcome ristate)
-    (st : poutcome sistate)
-    (RST_RR  : ris_refines_ok ctx rt.(_sis) st.(_sis))
-    (RST_RFV : sfv_simu ctx rt.(_sfv) st.(_sfv))
-  : rout_refines_ok ctx (Some rt) (Some st).
+Inductive rout_refines (ctx : iblock_common_context) (P : ristate -> sistate -> Prop)
+  : routcome -> soutcome -> Prop :=
+  rout_refines_intro (ris : ristate) (rfv : sfval) (sis : sistate) (sfv : sfval)
+      (RST_RR  : P ris sis)
+      (RST_RFV : ris_ok ctx ris -> sfv_simu ctx rfv sfv)
+  : rout_refines ctx P (sout ris rfv) (sout sis sfv).
 
 Definition rst_refines_ok ctx (rs : rstate) (ss : sstate) :=
-  rout_refines_ok ctx (get_soutcome ctx rs) (get_soutcome ctx ss).
-
-Inductive rout_refines (m : se_mode) ctx (rt : option (poutcome ristate)) (st : option (poutcome sistate)) : Prop :=
-  | ROUT_OK_intro (RR_OUT : rout_refines_ok ctx rt st)
-  | ROUT_KO_intro (ROUT_KO : forall rout, rt = Some rout -> ~ris_ok ctx rout.(_sis))
-                  (SOUT_KO : m.(se_ok_equiv) = true -> forall sout, st = Some sout -> ~sis_ok ctx sout.(_sis)).
+  rout_refines ctx (ris_refines_ok ctx) (get_routcome ctx rs) (get_soutcome ctx ss).
 
 Definition rst_refines (m : se_mode) ctx (rs : rstate) (ss : sstate) :=
-  rout_refines m ctx (get_soutcome ctx rs) (get_soutcome ctx ss).
+  rout_refines ctx (ris_refines m ctx) (get_routcome ctx rs) (get_soutcome ctx ss).
+
+Lemma ris_refines_step_rst [m : se_mode] [ctx : iblock_common_context] 
+          [hrs0 : ristate] [rst1 : rstate] [sis0 : sistate] [ss1 : sstate]
+  (H : ris_refines m ctx hrs0 sis0)
+  (R : ris_ok ctx (get_routcome ctx rst1).(_sis) -> ris_ok ctx hrs0)
+  (S : sis_rel sis0 (get_soutcome ctx ss1).(_sis))
+  (P : ris_refines_ok ctx hrs0 sis0 -> rst_refines m ctx rst1 ss1):
+  rst_refines m ctx rst1 ss1.
+Proof.
+  unfold rst_refines in *.
+  destruct get_routcome, get_soutcome.
+  constructor.
+  - apply (ris_refines_step H); auto.
+    intro H'. specialize (P H'). inversion P. auto.
+  - intro ROK.
+    apply R in ROK as R0.
+    apply (ok_ref R0) in H.
+    specialize (P H). inversion P. auto.
+Qed.
+
+Lemma rout_refines_error m ctx sis
+  (HY : `sis.(sis_hyp) ctx):
+  rout_refines ctx (ris_refines m ctx) error_routcome (error_soutcome sis).
+Proof.
+  constructor.
+  - apply ris_refines_intro_not_ok; simpl; [|split];
+    auto using ris_error_not_ok, error_sis_not_ok.
+  - intro; ecase ris_error_not_ok; eauto.
+Qed.
 
 Lemma ok_rst_ref m ctx rs ss out
-  (ROUT : get_soutcome ctx rs = Some out)
+  (ROUT : get_routcome ctx rs = out)
   (ROK  : ris_ok ctx out.(_sis))
   (RST  : rst_refines m ctx rs ss):
   rst_refines_ok ctx rs ss.
 Proof.
-  inversion RST. 2:exfalso; eapply ROUT_KO; eauto.
-  unfold rst_refines_ok; exact RR_OUT.
+  unfold rst_refines in RST; unfold rst_refines_ok.
+  subst; inv RST. rewrite <- H0 in ROK.
+  constructor; auto.
+  eapply ok_ref; eauto.
 Qed.
 
 Lemma ok_rst_ref_si m ctx rs ss out
   (SE_M : m.(se_ok_equiv) = true)
-  (SOUT : get_soutcome ctx ss = Some out)
+  (SOUT : get_soutcome ctx ss = out)
   (SOK  : sis_ok ctx out.(_sis))
   (RST  : rst_refines m ctx rs ss):
   rst_refines_ok ctx rs ss.
 Proof.
-  inversion RST. 2:exfalso; eapply SOUT_KO; eauto.
-  unfold rst_refines_ok; exact RR_OUT.
+  unfold rst_refines_ok; inv RST.
+  rewrite <- H in SOK; simpl in SOK.
+  constructor; auto.
+  eapply ok_ref_si; eauto.
 Qed.
 
 Lemma wrst_ref ctx rs ss:
   rst_refines_ok ctx rs ss ->
   forall m, rst_refines m ctx rs ss.
 Proof.
-  intros; apply ROUT_OK_intro; auto.
-Qed.
-
-Lemma rout_refines_None m ctx:
-  rout_refines m ctx None None.
-Proof.
-  apply ROUT_KO_intro; discriminate.
-Qed.
-
-Lemma ris_refines_step_rst [m ctx hrs0 hf1 sis0 sf1]
-  (H : ris_refines m ctx hrs0 sis0)
-  (R : forall hrs1 sfv, get_soutcome ctx hf1 = Some (sout hrs1 sfv) ->
-       ris_ok ctx hrs1 -> ris_ok ctx hrs0)
-  (S : forall sis1 sfv, get_soutcome ctx sf1 = Some (sout sis1 sfv) ->
-       sis_ok ctx sis1 -> sis_ok ctx sis0)
-  (P : forall (RR : ris_refines_ok ctx hrs0 sis0), rst_refines m ctx hf1 sf1):
-  rst_refines m ctx hf1 sf1.
-Proof.
-  apply ris_refines_case in H as [RR | (RKO & SKO)].
-  - apply (P RR).
-  - apply ROUT_KO_intro.
-    + intros [ ] ? ROK; eauto.
-    + intros ? [ ] ? SOK. eapply S in SOK; eauto. tauto.
+  unfold rst_refines.
+  inversion 1; constructor; auto.
 Qed.
 
 (** * Simulation between refined (internal) states *)
@@ -858,74 +722,22 @@ Local Hint Resolve SIMU_FAILS SIMU_MEM SIMU_REG: core.
 Local Hint Constructors ris_simu: core.
 Local Hint Resolve sge_match: core.
 
-(* NB: this lemma should only need to work on iblock_common_context, 
-       because now, the simulation is tested only in the target context ! *)
-Lemma ris_simu_ok_preserv ris1 ris2 ctx:
-  ris_simu ctx ris1 ris2 -> ris_ok ctx ris1 -> ris_ok ctx ris2.
+Lemma ris_simu_sis ctx hrs0 hrs1 sis0 sis1
+  (RR0 : ris_refines_ok ctx hrs0 sis0)
+  (RR1 : ris_refines_ok ctx hrs1 sis1)
+  (SIMU : ris_simu ctx hrs0 hrs1):
+  sistate_simu ctx sis0 sis1.
 Proof.
-  intros SIMU OK; eauto.
-Qed.
-
-Lemma ris_simu_match_sreg_preserv ris1 ris2 ctx rs:
-  ris_simu ctx ris1 ris2 ->
-  sreg_ok ctx ris2 ->
-  match_sreg ctx ris1 rs -> 
-  exists rs', match_sreg ctx ris2 rs' /\ eqlive_reg (build_frame ris1) rs rs'.
-Proof.
-  intros [] OK MATCH.
-  exists (eval_map_sreg ctx (fun x => x) ris2.(ris_sreg)).
-  eassert (MATCH2: _). 2:split;[exact MATCH2|].
-  - intros r sv H. specialize (OK r sv H). revert H OK.
-    unfold ris_sreg_get; rewrite eval_map_sreg_correct.
-    repeat autodestruct; try_simplify_someHyps.
-  - intros r.
-    unfold build_frame; case ris_sreg_get as [sv|] eqn:RIS; [intros _ | congruence].
-    apply MATCH in RIS as EQ1. revert EQ1.
-    rewrite (SIMU_REG0 r) in RIS by congruence.
-    apply MATCH2 in RIS as ->. try_simplify_someHyps.
-Qed.
-
-Lemma ris_simu_correct se_m1 se_m2 ris1 ris2 ctx sis1 sis2
-  (SE_M1 : se_ok_equiv se_m1 = true): 
-  ris_simu ctx ris1 ris2 ->
-  ris_refines se_m1 ctx ris1 sis1 ->
-  ris_refines se_m2 ctx ris2 sis2 ->
-  sistate_simu ctx sis1 sis2.
-Proof.
-  intros SIMU REF1 REF2 rs m SEM.
-  exploit sem_sis_ok; eauto.
-    apply OK_EQUIV in REF1 as EQV1. rewrite (ok_equivp_elim_eqv EQV1) by auto.
-    intros ROK1.
-  exploit ris_simu_ok_preserv; eauto.
-    intros ROK2.
-  apply ok_ref in REF1, REF2; auto; inversion REF1. inversion REF2.
-  destruct SEM as (PRE & SMEM & SREG).
-  exploit ris_simu_match_sreg_preserv; eauto.
-  { erewrite ris_refines_ok_match_sreg; eauto. }
-  intros (rs2 & MATCH & EQLIVE).
-  exists rs2; unfold sem_sistate; repeat split.
-  + eapply SOK; eauto.
-  + erewrite <- MEM_EQ, <- SIMU_MEM; eauto.
-    erewrite MEM_EQ; eauto.
-  + erewrite <- ris_refines_ok_match_sreg; eauto.
-  + intros; eapply eqlive_reg_monotonic; eauto.
-    intros; erewrite ris_refines_ok_build_frame; eauto.
-Qed.
-
-Lemma ris_simu_correct_build_frame se_m ris1 ris2 ctx sis1 sis2: 
-  ris_simu ctx ris1 ris2 ->
-  ris_refines_ok ctx ris1 sis1 ->
-  ris_refines se_m ctx ris2 sis2 ->
-  forall r, build_frame sis1 r -> build_frame sis2 r.
-Proof.
-  intros RIS REF1 REF2.
-  exploit ris_simu_ok_preserv; eauto.
-  intros ROK2 r; apply (ok_ref ROK2) in REF2.
-  erewrite <- ris_refines_ok_build_frame; eauto.
-  erewrite <- (ris_refines_ok_build_frame ctx ris2 sis2); eauto.
-  destruct (ris1 r) eqn: X; auto.
-  try_simplify_someHyps; intros.
-  inv RIS; rewrite SIMU_REG0 in X; eauto.
+  case SIMU as [_ MEM REG].
+  intros rs m (_ & MEM1 & REG1); split; [|split].
+  - apply RR0.
+  - apply MEM_EQ in RR0, RR1. congruence.
+  - intros r sv0 R0.
+    apply REG_EQ with (r := r) in RR0, RR1.
+    rewrite R0 in RR0; inv RR0.
+    rewrite <- REG, <- H0 in RR1 by congruence; inv RR1.
+    rewrite <- REG1 by eauto.
+    congruence.
 Qed.
 
 (** * Simulation relation *)
@@ -951,7 +763,6 @@ Inductive rst_simu ctx: bool -> rstate -> rstate -> Prop :=
         rst_simu ctx light_check rifnot1 rifnot2)
       : rst_simu ctx light_check
         (Scond cond rargs rifso1 rifnot1) (Scond cond rargs rifso2 rifnot2)
-  | Rabort_simu light_check: rst_simu ctx light_check Sabort Sabort
 (* TODO: extension à voir dans un second temps !
   | Rcond_skip cond rargs rifso1 rifnot1 rst:
       rst_simu rifso1 rst ->
@@ -960,12 +771,22 @@ Inductive rst_simu ctx: bool -> rstate -> rstate -> Prop :=
 *)
   .
 
-Definition routcome := poutcome ristate.
+Lemma rst_simu_routcome ctx light_check rst1 rst2 ris1 rfv1 ris2 rfv2:
+   rst_simu ctx light_check rst1 rst2 ->
+   get_routcome ctx rst1 = sout ris1 rfv1 ->
+   get_routcome ctx rst2 = sout ris2 rfv2 ->
+   ris_simu ctx ris1 ris2 /\
+   (light_check = false -> rfv_simu rfv1 rfv2).
+Proof.
+  induction 1; simpl.
+  3:destruct eval_scondition as [[]|]; auto.
+  all:try (do 2 injection 1 as ?; subst); split; auto; try congruence.
+Qed.
 
 Local Hint Resolve eval_sval_preserved list_sval_eval_preserved
   smem_eval_preserved eval_list_builtin_sval_preserved: core.
 
-Lemma rvf_simu_correct rfv1 rfv2 ctx sfv1 sfv2: 
+Lemma rfv_simu_correct rfv1 rfv2 ctx sfv1 sfv2: 
   rfv_simu rfv1 rfv2 ->
   sfv_simu ctx rfv1 sfv1 ->
   sfv_simu ctx rfv2 sfv2 ->
@@ -991,192 +812,6 @@ Proof.
   - (* return *)
     inv OPT; inv OPT0; econstructor; eauto.
     rewrite <- SIMU, <- SIMU0; eauto.
-Qed.
-
-Lemma rst_simu_lroutcome_light ctx light_check rst1 rst2:
-   rst_simu ctx light_check rst1 rst2 ->
-   light_check = true ->
-   forall ris1 rfv1,
-   get_soutcome ctx rst1 = Some (sout ris1 rfv1) ->
-   exists ris2 rfv2,
-     get_soutcome ctx rst2 = Some (sout ris2 rfv2) /\ ris_simu ctx ris1 ris2.
-Proof.
-  induction 1; simpl; intros lc lris1 lrfv1 ROUT; try_simplify_someHyps.
-  repeat autodestruct; eauto.
-Qed.
-
-Lemma rst_simu_lroutcome_hard ctx light_check rst1 rst2:
-   rst_simu ctx light_check rst1 rst2 ->
-   light_check = false ->
-   forall ris1 rfv1,
-   get_soutcome ctx rst1 = Some (sout ris1 rfv1) ->
-   exists ris2 rfv2,
-    get_soutcome ctx rst2 = Some (sout ris2 rfv2) /\ ris_simu ctx ris1 ris2 /\ rfv_simu rfv1 rfv2.
-Proof.
-  induction 1; simpl; intros lc lris1 lrfv1 ROUT; simplify_option.
-Qed.
-
-Local Hint Resolve ris_simu_correct rvf_simu_correct: core.
-
-Lemma rst_simu_light_correct se_m1 se_m2 ctx rst1 rst2 st1 st2 sis1 sis2 sfv1 sfv2
-  (SE_M1: se_m1.(se_ok_equiv) = true)
-  (SIMU: rst_simu ctx true rst1 rst2)
-  (REF1: get_soutcome ctx st1 = Some (sout sis1 sfv1) -> sis_ok ctx sis1 ->
-    rst_refines se_m1 ctx rst1 st1)
-  (REF2: get_soutcome ctx st2 = Some (sout sis2 sfv2) -> sis_ok ctx sis2 ->
-    rst_refines se_m2 ctx rst2 st2)
-  (REF1_OK: symb_exec_ok ctx st1 sis1 sfv1)
-  (REF2_OK: symb_exec_ok ctx st2 sis2 sfv2)
-  :sistate_simu ctx sis1 sis2.
-Proof.
-  destruct REF1_OK as (SOUT1 & OK1); destruct REF2_OK as (SOUT2 & OK2).
-  exploit REF1; eauto; exploit REF2; eauto.
-  clear REF2; clear REF1.
-  unfold rst_refines; rewrite SOUT1, SOUT2.
-  intros ROR2 ROR1.
-  inversion ROR1.
-    2:exfalso; eapply SOUT_KO; eauto.
-    inversion RR_OUT as [[ris1 rsfv1] ? RR1 _ ROUT1]; simpl in *.
-  ecase rst_simu_lroutcome_light as (ris2 & rsfv2 & ROUT2 & ISIMU); eauto.
-  rewrite ROUT2 in ROR2.
-  inversion ROR2.
-    2:exfalso; eapply ROUT_KO; [reflexivity | simpl; apply ISIMU; apply RR1].
-    inversion RR_OUT0 as [? ? RR2 _]; subst; simpl in *.
-  eapply ris_simu_correct with (se_m2:=se_m2); eauto.
-Qed.
-
-Lemma rst_simu_hard_correct se_m1 se_m2 ctx rst1 rst2 st1 st2 
-  (SE_M1: se_m1.(se_ok_equiv) = true)
-  (SIMU: rst_simu ctx false rst1 rst2)
-  (REF1: forall sis sfv, get_soutcome ctx st1 = Some (sout sis sfv) -> sis_ok ctx sis ->
-    rst_refines se_m1 ctx rst1 st1)
-  (REF2: forall ris rfv, get_soutcome ctx rst2 = Some (sout ris rfv) -> ris_ok ctx ris ->
-    rst_refines se_m2 ctx rst2 st2)
-  :match_sexec_live ctx st1 st2.
-Proof.
-  unfold match_sexec_live.
-  intros sis1 sfv1 (SOUT & OK1).
-  exploit REF1; eauto. clear REF1.
-  unfold rst_refines; rewrite SOUT.
-  inversion 1. 2:exfalso; eapply SOUT_KO; eauto.
-    inversion RR_OUT as [[ris1 rsfv1] ? RR1 RF1 ROUT1]; simpl in *.
-  exploit rst_simu_lroutcome_hard; eauto.
-  intros (ris2 & rfv2 & ROUT2 & SIMUI & SIMUF); clear ROUT1.
-  exploit ris_simu_ok_preserv; eauto.
-  intros ROK2.
-  exploit REF2; eauto. clear REF2.
-  unfold rst_refines; rewrite ROUT2.
-  inversion 1. 2:exfalso; eapply ROUT_KO; eauto.
-    inversion RR_OUT0 as [? [sis2 sfv2] RR2 RF2 _ROUT2 SOUT2]; simpl in *.
-  exists sis2, sfv2; repeat (split; eauto).
-  intros; eapply ris_simu_correct_build_frame; eauto.
-  Unshelve. all:exact se_m1.
-Qed.
-
-(** si_ok preservation under [sexec] *)
-
-Lemma sis_ok_op_okpreserv ctx op args dest iinfo sis sis':
-  sexec_op op args dest iinfo sis = Some sis' ->
-  sis_ok ctx sis' ->
-  sis_ok ctx sis.
-Proof.
-  unfold sexec_op. autodestruct.
-  intros H1 H2; inv H2.
-  rewrite ok_add_pre, ok_set_sreg. tauto.
-Qed.
-
-Lemma sis_ok_load_okpreserv ctx chunk addr args aaddr dest sis sis' trap:
-  sexec_load trap chunk addr args aaddr dest sis = Some sis' ->
-  sis_ok ctx sis' ->
-  sis_ok ctx sis.
-Proof.
-  unfold sexec_load. autodestruct. 
-  intros H1 H2; inv H2.
-  rewrite ok_set_sreg. intuition.
-Qed.
-
-Lemma sis_ok_store_okpreserv ctx chunk addr args aargs src sis sis':
-  sexec_store chunk addr args aargs src sis = Some sis' ->
-  sis_ok ctx sis' ->
-  sis_ok ctx sis.
-Proof.
-  unfold sexec_store. repeat autodestruct. 
-  intros H1 H2 H3; inv H1; inv H3.
-  rewrite ok_set_mem. intuition.
-Qed.
-
-(* These lemmas are very bad for eauto: we put them into a dedicated basis. *)
-Local Hint Resolve sis_ok_op_okpreserv sis_ok_load_okpreserv sis_ok_store_okpreserv: sis_ok.
-
-(** This lemma is used in BTL_SEimpl.v *)
-Lemma sexec_rec_okpreserv ctx ib: 
-  forall k
-  (CONT: forall sis lsis sfv,
-    get_soutcome ctx (k sis) = Some (sout lsis sfv) ->
-    sis_ok ctx lsis ->
-    sis_ok ctx sis)
-  sis lsis sfv
-  (SOUT: get_soutcome ctx (sexec_rec ib sis k) = Some (sout lsis sfv))
-  (SOK: sis_ok ctx lsis),
-  sis_ok ctx sis.
-Proof.
-  induction ib; simpl.
-  1-5: try_simplify_someHyps; try autodestruct; eauto with sis_ok; try discriminate.
-  - simpl. intros; inv SOUT. eauto.
-  - intros. eapply IHib1. 2-3: eauto.
-    eapply IHib2; eauto.
-  - intros k CONT sis lsis sfv.
-    autodestruct. 2:simpl; congruence.
-    set (sis' := add_pre _ sis).
-    intros; cut (sis_ok ctx sis').
-      { unfold sis'; rewrite ok_add_pre; tauto. }
-    repeat (intros; try_simplify_someHyps; autodestruct).
-Qed.
-
-(** * Refinement definitions used in the implementation and in the intermediate ref proof. *)
-
-(** Substitution property *)
-
-Definition reg_subst (ris: ristate) (sis: sistate) (si: fpasv) ctx :=
-  forall r, eval_osv ctx (ris r) = eval_sval ctx (sv_subst (sis_smem sis) sis (ext si r)).
-
-Lemma substitution_rule_si_empty ctx (ris: ristate) sis
-  (RR: ris_refines_ok ctx ris sis)
-  (RINIT: ris_input_init ris = true)
-  :reg_subst ris sis si_empty ctx.
-Proof.
-  inversion RR; simpl;
-  unfold reg_subst, eval_osv; intros; autodestruct; simpl.
-  - autodestruct; eauto.
-    rewrite <- ALIVE_EQ0; congruence.
-  - unfold ris_sreg_get. rewrite RINIT.
-    autodestruct.
-Qed.
-Global Hint Resolve substitution_rule_si_empty: sempty.
-
-(** [root_op] application *)
-
-Definition root_sapply (rsv: root_op) (lir: list ireg) (sis: sistate) si: option sval :=
-  SOME lsv <- lmap_sv (ir_subst_si sis si) lir IN
-  Some (root_apply rsv lsv (sis_smem sis)).
-Coercion root_sapply: root_op >-> Funclass.
-
-Lemma sv_subst_root_apply sm sb rsv alsv asm:
-  sv_subst sm sb (root_apply rsv alsv asm) = root_apply rsv (lsv_subst sm sb alsv) (sm_subst sm sb asm).
-Proof.
-  unfold root_apply; repeat autodestruct.
-Qed.
-
-(* UNUSED *)
-Lemma root_sapply_rop_subst ctx (rop: root_op) args sis si sv
-  (RSV: rop args sis si = Some sv):
-  sval_equiv ctx sv (sv_subst (sis_smem sis) sis (rop_subst (ext si) rop args)).
-Proof.
-  revert RSV; unfold root_sapply, rop_subst.
-  autodestruct; injection 2 as <-.
-  erewrite sv_subst_root_apply.
-  apply root_apply_morph_equiv; try reflexivity.
-  symmetry; apply lmap_sv_lsv_subst; auto.
 Qed.
 
 (** ** Relation between the implementation states for common operations *)

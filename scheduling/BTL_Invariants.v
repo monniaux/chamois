@@ -150,6 +150,7 @@ with smem :=
       (addr:addressing) (lsv:list_sval) (sinfo: store_info) (srce: sval) (hid: hashcode)
 (** symbolic clauses used to represent boolean conditions *)
 with okclause :=
+  | OKfalse (hid : hashcode)
   | OKalive (sv : sval) (hid : hashcode)
   | OKpromotableOp   (op   : operation) (prom : op_promotion_ceq)   (sargs : list_sval) (hid : hashcode)
   | OKpromotableCond (cond : condition) (prom : cond_promotion_ceq) (sargs : list_sval) (hid : hashcode)
@@ -185,6 +186,8 @@ Definition fSinit := Sinit unknown_hid.
 Definition fSstore (sm: smem) (chunk:memory_chunk) (addr:addressing) (lsv:list_sval) (sinfo:store_info) (srce: sval)
   := Sstore sm chunk addr lsv sinfo srce unknown_hid.
 
+Definition fOKfalse
+  := OKfalse unknown_hid.
 Definition fOKpromotableOp (op : operation) (prom : op_promotion_ceq) (sargs : list_sval)
   := OKpromotableOp op prom sargs unknown_hid.
 Definition fOKpromotableCond (cond : condition) (prom : cond_promotion_ceq) (sargs : list_sval)
@@ -650,6 +653,7 @@ with smfree (sm: smem) (r: reg): Prop :=
   end
 with okclausefree (okc : okclause) (r : reg): Prop :=
   match okc with
+  | OKfalse _ => True
   | OKalive sv _ => svfree sv r
   | OKpromotableOp _ _ sargs _ | OKpromotableCond _ _ sargs _ => lsvfree sargs r
   | OKaddrMatch _ sargs _ _ | OKloadRange _ _ sargs _ => lsvfree sargs r
@@ -678,6 +682,7 @@ with lsvfreem (lsv: list_sval): Prop :=
   end
 with okclausefreem (okc : okclause): Prop :=
   match okc with
+  | OKfalse _ => True
   | OKalive sv _ => svfreem sv
   | OKpromotableOp _ _ _ _ | OKpromotableCond _ _ _ _ => False
   | OKaddrMatch _ _ _ _ | OKloadRange _ _ _ _ => False

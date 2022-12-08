@@ -14,8 +14,6 @@ Local Open Scope lazy_bool_scope.
 Local Open Scope option_monad_scope.
 Local Open Scope impure.
 
-Local Hint Resolve substitution_rule_si_empty: sempty.
-
 Section SymbolicExecution.
 
   Context `{HCF : HashConsingFcts}.
@@ -382,51 +380,50 @@ Fixpoint hrexec_rec (m : se_mode) ib hrs (k: ristate -> ?? rstate): ?? rstate :=
   .
 
 Definition hrexec m ib hrinit :=
-  hrexec_rec m ib hrinit (fun _ => RET Sabort).
+  hrexec_rec m ib hrinit (fun _ => RET error_rstate).
 
 
-Lemma hrexec_rec_okpreserv m ctx ib:
+Lemma hrexec_rec_okpreserv m ctx hrsf rfv ib
+  (ROK: ris_ok ctx hrsf):
   forall k
-  (CONT: forall hrs lhrs rfv,
+  (CONT: forall hrs,
     WHEN k hrs ~> rst THEN
-    get_soutcome ctx rst = Some (sout lhrs rfv) ->
-    ris_ok ctx lhrs ->
+    get_routcome ctx rst = sout hrsf rfv ->
     ris_ok ctx hrs)
-  hrs lhrs rfv,
+  hrs,
   WHEN hrexec_rec m ib hrs k ~> rst THEN forall
-  (ROUT: get_soutcome ctx rst = Some (sout lhrs rfv))
-  (ROK: ris_ok ctx lhrs),
+  (ROUT: get_routcome ctx rst = sout hrsf rfv),
   ris_ok ctx hrs.
 Proof.
-  induction ib; simpl; try (wlp_simplify; try_simplify_someHyps; fail).
+  induction ib; simpl; wlp_simplify.
+  - (* BF*)
+    injection ROUT as ?; subst; auto.
   - (* Bop *)
-    wlp_simplify.
     exploit @hrs_rsv_set_input_okpreserv; eauto.
     exploit hrs_add_okset_rel; eauto.
     intros REL H1; apply REL in H1; eauto.
   - (* Bload *)
-    wlp_simplify. exploit @hrs_rsv_set_input_okpreserv; eauto.
+    exploit @hrs_rsv_set_input_okpreserv; eauto.
   - (* Bstore *)
-    wlp_simplify; exploit hrs_ok_store_okpreserv; eauto.
+    exploit hrs_ok_store_okpreserv; eauto.
   - (* Bcond *)
-    wlp_simplify.
     apply hrs_add_okset_rel in Hexta1, Hexta3.
     destruct eval_scondition as [[|]|] in ROUT;
-      [rename H into HB|rename H0 into HB|discriminate ROUT];
+      [ rename H into HB | rename H0 into HB
+      | injection ROUT as ?; subst; apply ris_error_not_ok in ROK as [ ]];
     apply Hexta3 in HB; eauto; apply Hexta1 in HB; eauto.
 Qed.
 
 Lemma hrexec_rec_spec m ctx ib hrs sis:
   forall rk k
-  (STRICT_R: forall hrs out,
+  (STRICT_R: forall hrs hrsf rfv,
+    ris_ok ctx hrsf ->
     WHEN rk hrs ~> rst THEN
-    get_soutcome ctx rst = Some out ->
-    ris_ok ctx out.(_sis) ->
+    get_routcome ctx rst = sout hrsf rfv ->
     ris_ok ctx hrs)
-  (STRICT_S: forall sis out,
-    get_soutcome ctx (k sis) = Some out ->
-    sis_ok ctx out.(_sis) ->
-    sis_ok ctx sis)
+  (STRICT_S: forall sis sisf sfv,
+    get_soutcome ctx (k sis) = sout sisf sfv ->
+    sis_rel sis sisf)
   (CONT: forall hrs sis,
     ris_refines m ctx hrs sis ->
     WHEN rk hrs ~> rst THEN
@@ -441,9 +438,10 @@ Proof.
        We use the strictness of [hrexec_rec] and [sexec_rec]. *)
     intros ib hrs sis C_OK rk k ? ? ? RR ? EXEC.
     apply (ris_refines_step_rst RR).
-    + intros; eapply hrexec_rec_okpreserv in EXEC; eauto.
-      intros; apply STRICT_R.
-    + intros ? ? SOUT ?. apply sexec_rec_okpreserv in SOUT; eauto.
+    + destruct get_routcome eqn:GET; simpl.
+      intros; eapply hrexec_rec_okpreserv in EXEC; eauto.
+    + destruct get_soutcome eqn:GET; simpl.
+      apply sexec_rec_rel in GET; eauto.
     + intro. eapply C_OK; eauto.
   }
 
@@ -461,7 +459,6 @@ Proof.
       pose proof (LSV_GET0 := LSV_GET).
       rewrite lmap_sv_get_ireg_input in LSV_GET; rewrite LSV_GET.
     eapply CONT; eauto.
-    eapply ris_refines_morph. { symmetry. eapply add_pre_set_sreg_commute. }
     (* add_okpred *)
     set (sis1 := add_pre _ sis).
     assert (RR1 : ris_refines m ctx hrs1 sis1). {
@@ -476,7 +473,7 @@ Proof.
     (* set_sreg *)
     apply (ris_refines_step RR1).
       { apply hrs_rsv_set_input_okpreserv in SET. apply SET. }
-      { rewrite ok_set_sreg; tauto. }
+      { apply set_sreg_rel. }
     clear RR1; intro RR1.
     replace (lmap_sv sis args) with (lmap_sv sis1 args) in LSV_GET
       by (clear; induction args; f_equal).
@@ -493,10 +490,8 @@ Proof.
     eapply CONT; eauto.
   - (* Bseq *)
     eapply IHib1; eauto.
-    + intros hrs1 [?]; apply hrexec_rec_okpreserv; auto.
-      intros; apply STRICT_R.
-    + intros sis1 [?]; apply sexec_rec_okpreserv.
-      intros ? ? ?; apply STRICT_S.
+    + intros. apply hrexec_rec_okpreserv; auto.
+    + intros sis1 ? ?; apply sexec_rec_rel; eauto.
     + intros; apply IHib2; auto.
   - (* Bcond *)
     intros lsv LSV ok OK hrs1 ADD1 ((cond0, vargs), pre) BRANCH; wlp_seq;
@@ -521,18 +516,21 @@ Proof.
     (* add hyp *)
     apply hrs_add_okset_impl with (ctx := ctx) in ADD2 as PRE.
     assert (RR2 : ris_refines m ctx hrs2 sis1). {
-      apply (ris_refines_step RR1); auto.
+      apply (ris_refines_step RR1).
         { apply hrs_add_okset_rel in ADD2; apply ADD2. }
+        { reflexivity. }
       clear RR1; intro RR1.
       eapply hrs_add_okset_rhy_correct in ADD2; eauto.
     }
     (* condition *)
     apply (ris_refines_step_rst RR2).
-      { simpl; case eval_scondition as [[|]|]; intros ? ? ?;
-        [rename RECso into RECb | rename RECnot into RECb | congruence];
-        eapply hrexec_rec_okpreserv in RECb; eauto; intros; apply STRICT_R. }
-      { simpl. case eval_scondition as [[|]|]; intros ? ? E ?. 3:congruence.
-        all:apply sexec_rec_okpreserv in E; eauto. }
+      { simpl. case eval_scondition as [[|]|]; intro ROK;
+        [ rename RECso into RECb | rename RECnot into RECb
+        | apply ris_error_not_ok in ROK as [ ] ];
+        destruct get_routcome eqn:GET in ROK;
+        eapply hrexec_rec_okpreserv in RECb; eauto. }
+      { simpl. case eval_scondition as [[|]|]. 3:apply error_sis_rel.
+        all:destruct get_soutcome eqn:GET; eapply sexec_rec_rel; eauto. }
     clear RR1 RR2; intro RR2.
     replace (lmap_sv sis args) with (lmap_sv sis1 args) in LSV_GET
       by reflexivity.
@@ -544,7 +542,7 @@ Proof.
     case eval_scondition as [[|]|] in |-*.
     * eapply IHib1; eauto.
     * eapply IHib2; eauto.
-    * apply rout_refines_None.
+    * apply rout_refines_error. apply RR2.
 Qed.
 Global Opaque hrexec_rec.
 
@@ -553,30 +551,16 @@ Theorem hrexec_spec m ctx ib hrs sis
   WHEN hrexec m ib hrs ~> rst THEN
   rst_refines m ctx rst (sexec ib sis).
 Proof.
-  apply hrexec_rec_spec;
-  auto; simpl; intros; try wlp_seq; simpl; try congruence.
-  apply rout_refines_None.
+  apply hrexec_rec_spec; auto; simpl; intros; try wlp_seq.
+  - injection 1 as ?; subst.
+    apply ris_error_not_ok in H as [ ].
+  - injection H as ?; subst.
+    apply error_sis_rel.
+  - apply (ris_refines_step_rst H).
+    + intro OK. apply ris_error_not_ok in OK as [ ].
+    + apply error_sis_rel.
+    + intro RR1. apply rout_refines_error. apply RR1.
 Qed.
 Global Opaque hrexec.
-
-Lemma hrexec_correct1 m ctx ib sis sfv sinit hrinit:
-  WHEN hrexec m ib hrinit ~> rst THEN forall
-  (SOUT: get_soutcome ctx (sexec ib sinit) = Some (sout sis sfv))
-  (SOK: sis_ok ctx sis)
-  (RR: ris_refines m ctx hrinit sinit),
-  rst_refines m ctx rst (sexec ib sinit).
-Proof.
-  intros rst H; intros; eapply hrexec_spec in H; eauto.
-Qed.
-
-Lemma hrexec_correct2 m ctx ib hrs rfv sinit hrinit:
-  WHEN hrexec m ib hrinit ~> rst THEN forall
-  (ROUT: get_soutcome ctx rst = Some (sout hrs rfv))
-  (ROK: ris_ok ctx hrs)
-  (RR: ris_refines m ctx hrinit sinit),
-  rst_refines m ctx rst (sexec ib sinit).
-Proof.
-  intros rst H; intros; eapply hrexec_spec in H; eauto.
-Qed.
 
 End SymbolicExecution.
