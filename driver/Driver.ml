@@ -229,6 +229,7 @@ Processing options:
   -flct Run the Lazy Code Transformations oracle [on]
   -flct-trap Support trapping operations in LCT [on]
   -flct-sr Support strength-reduction in LCT for riscv [on]
+  -flct-tun Activate a tunneling pass after LCT [off]
   -flct-tlimit Limit the LCT oracle runtime (in seconds) [0]
   -flct-nlimit Limit the LCT oracle number of candidates [500]
   -flct-promote Promote some instructions into their long variants [off]
