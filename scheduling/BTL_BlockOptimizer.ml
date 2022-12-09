@@ -42,8 +42,8 @@ let simple_schedule n ibf btl typing va =
   | Some (positions, s) ->
       let new_ib = apply_schedule bseq olast positions in
       let new_ibf = mk_ibinfo new_ib ibf.binfo in
-      PTree.set n new_ibf btl
-  | None -> btl
+      Some (PTree.set n new_ibf btl)
+  | None -> None
 
 let turn_all_loads_nontrap n ibf btl =
   if (not !config.has_non_trapping_loads) || not !Clflags.option_fnontrap_loads
@@ -69,7 +69,7 @@ let schedule_blk n ibf btl typing ren_map va =
   then if_lift n ibf btl typing va ren_map
   else if !Clflags.option_fprepass
   then simple_schedule n ibf btl typing va
-  else btl
+  else None
 
 let schedule_tf (va : bool) btl fi n ibf =
   compute_liveins n ibf btl;
@@ -77,7 +77,9 @@ let schedule_tf (va : bool) btl fi n ibf =
   let ibf_nt = get_some @@ PTree.get n code_nt in
   let code_freg, ren_map = get_freg n ibf_nt code_nt in
   let ibf_freg = get_some @@ PTree.get n code_freg in
-  schedule_blk n ibf_freg code_freg fi.typing ren_map va
+  match schedule_blk n ibf_freg code_freg fi.typing ren_map va with
+  | Some tbtl -> tbtl
+  | None -> btl
 
 let rec apply_optims tf btl fi = function
   | [] -> btl
