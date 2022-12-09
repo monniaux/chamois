@@ -1412,6 +1412,13 @@ Proof.
   intros. unfold proj_sumbool. destruct a. auto. contradiction.
 Qed.
 
+Lemma proj_sumbool_is_false [P : Prop] (a : {P} + {~ P}) (H : ~P):
+  proj_sumbool a = false.
+Proof.
+  destruct a; tauto.
+Qed.
+
+
 Ltac InvBooleans :=
   match goal with
   | [ H: _ && _ = true |- _ ] =>

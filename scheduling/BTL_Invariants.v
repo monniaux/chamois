@@ -318,65 +318,46 @@ Proof.
   destruct sv; eauto; right; intro H; inv H.
 Qed.
 
-(** FPASV stands for "Finite Parallel Assignment of Symbolic Values" *)
-Record fpasv :=
-  { fpa_ok: list sval; fpa_reg:> PTree.tree sval;
-    fpa_wf: forall r sv,  fpa_reg!r = Some sv -> ~(is_input sv) -> List.In sv fpa_ok }.
+(** FPASV stands for "Finite Parallel Assignment of Symbolic Values".
+    ([fpa_reg] is no longer finite) *)
+Record fpasv := {
+  fpa_ok  :  list sval;
+  fpa_reg :> reg -> option sval;
+  fpa_wf:    forall r sv, fpa_reg r = Some sv -> is_input sv \/ List.In sv fpa_ok
+}.
 
-Definition fpa_eq (si1 si2: fpasv): Prop :=
-  (forall x, List.In x (fpa_ok si1) <-> List.In x (fpa_ok si2)) /\ (fpa_reg si1) = (fpa_reg si2).
+Program Definition si_empty: fpasv := {|
+  fpa_ok  := nil;
+  fpa_reg := fun _ => None;
+|}.
 
-Lemma fpa_eq_refl: forall si, fpa_eq si si.
+Local Hint Resolve is_input_intro: core.
+
+Definition fset [A B : Type] (e : forall (x y : A), {x=y}+{x<>y}) (x : A) (y : B) (f : A -> B) : A -> B :=
+  fun x' => if e x' x then y else f x'.
+
+Lemma fset_gs [A B] e x y (f : A -> B):
+  fset e x y f x = y.
 Proof.
-  intros; repeat constructor; auto.
+  unfold fset; case e; congruence.
 Qed.
 
-Global Instance fpasv_Equivalence : Equivalence fpa_eq.
+Lemma fset_go [A B] e x y (f : A -> B) x'
+  (O : x' <> x):
+  fset e x y f x' = f x'.
 Proof.
-  constructor.
-  - intros ?; constructor; reflexivity.
-  - intros ? ? []; constructor; symmetry; auto.
-  - intros ? ? ? [] []; constructor; etransitivity; eauto.
+  unfold fset; case e; congruence.
 Qed.
 
-
-Definition si_apply (si: fpasv) r: option sval := (fpa_reg si)!r.
-Coercion si_apply: fpasv >-> Funclass.
-
-Lemma si_wf (si: fpasv): forall r sv, si r = Some sv -> ~(is_input sv) -> List.In sv (fpa_ok si).
-Proof.
-  intros; eapply fpa_wf; eauto.
-Qed.
-
-Program Definition si_empty: fpasv := 
-  {| fpa_ok := nil;
-     fpa_reg := @PTree.empty _
-  |}.
-
-Lemma si_gempty r: si_empty r = None.
-Proof.
-  apply PTree.gempty.
-Qed.
-
-Local Hint Resolve si_wf is_input_intro: core.
-
-Program Definition si_set (r: reg) (sv: sval) (si: fpasv): fpasv :=
- {| fpa_ok := sv::(fpa_ok si);
-    fpa_reg := PTree.set r sv (fpa_reg si) |}.
+Program Definition si_set (r: reg) (sv: sval) (si: fpasv): fpasv := {|
+  fpa_ok  := sv :: si.(fpa_ok);
+  fpa_reg := fset Reg.eq r (Some sv) si.(fpa_reg);
+|}.
 Next Obligation.
-  destruct (Pos.eq_dec r0 r).
-  - subst; rewrite PTree.gss in *. try_simplify_someHyps.
-  - rewrite PTree.gso in *; eauto.
-Qed.
-
-Lemma si_gss r sv si: si_set r sv si r = Some sv.
-Proof.
-  apply PTree.gss.
-Qed.
-
-Lemma si_gso r1 r2 sv si: r1 <> r2 -> si_set r2 sv si r1 = si r1.
-Proof.
-  apply PTree.gso.
+  revert H; unfold fset.
+  case Reg.eq as [->|].
+  - injection 1 as <-; tauto.
+  - intro SI_R. apply fpa_wf in SI_R. tauto.
 Qed.
 
 Local Open Scope option_monad_scope.
@@ -419,142 +400,53 @@ Definition ext (si: reg -> option sval) (r: reg): sval :=
   | None => fSinput r
   end.
 
+Lemma ext_inv si r sv:
+  ext si r = sv -> si r = Some sv \/ sv = fSinput r.
+Proof.
+  unfold ext; autodestruct; intuition.
+Qed.
+
 Fixpoint exec_seq (l: list (reg*ival)) (si: fpasv): fpasv :=
   match l with
   | nil => si
   | (r,iv)::l => exec_seq l (si_set r (iv_subst (ext si) iv) si)
   end.
 
-Fixpoint build_alive (subst: reg -> sval) (l: list reg) :=
-  match l with
-  | nil => @PTree.empty _
-  | r::l => PTree.set r (subst r) (build_alive subst l)
-  end.
+Definition restrict_alive [A B] (p : A -> bool) (f : A -> B) (x : A) : option B :=
+  if p x then Some (f x) else None.
 
-Lemma build_alive_In subst r l: List.In r l -> (build_alive subst l)!r = Some (subst r).
+Lemma restrict_alive_Some [A B] p (f : A -> B) x y:
+  restrict_alive p f x = Some y <-> f x = y /\ p x = true.
 Proof.
-  induction l as [|r1 l]; simpl; try tauto.
-  intros H.
-  destruct (Pos.eq_dec r1 r).
-  - subst; rewrite PTree.gss; auto.
-  - rewrite PTree.gso; auto. intuition.
+  unfold restrict_alive; autodestruct; intuition.
 Qed.
 
-Lemma build_alive_alive subst r l: forall sv, (build_alive subst l)!r = Some sv -> List.In r l.
+Definition regset_in_dec (r : reg) (rs : Regset.t) :
+  { Regset.In r rs } + { ~Regset.In r rs}.
 Proof.
-  induction l; simpl.
-  - rewrite PTree.gempty. congruence.
-  - destruct (Pos.eq_dec a r).
-    + subst; intuition.
-    + rewrite PTree.gso; eauto.
-Qed.
-
-Lemma build_alive_spec subst l r:
-  (build_alive subst l) ! r = (ASSERT (in_dec Reg.eq r l) IN Some (subst r)).
-Proof.
-  case in_dec as [|].
-  - apply build_alive_In; assumption.
-  - case ((build_alive subst l) ! r) eqn:R; [exfalso|reflexivity].
-    apply build_alive_alive in R; tauto.
-Qed.
-
+  case (in_dec Reg.eq r (Regset.elements rs)) as [H|H];
+  rewrite <- RegsetIn_elements_equiv in H;
+  [left|right]; exact H.
+Defined.
 
 (** Semantics of csasv as "abstract" symbolic invariants *)
 Program Definition siof (csi: csasv): fpasv :=
   let si := exec_seq csi.(aseq) si_empty in
-  {| fpa_ok := fpa_ok si;
-     fpa_reg := build_alive (ext si) (Regset.elements csi.(outputs))
+  {|
+    fpa_ok  := fpa_ok si;
+    fpa_reg := restrict_alive (fun r => regset_in_dec r csi.(outputs)) (ext si);
   |}.
 Next Obligation.
-  intros; exploit build_alive_alive; eauto.
-  intro X; rewrite build_alive_In in H; eauto.
-  try_simplify_someHyps.
-  unfold ext in *.
-  autodestruct; simpl; eauto.
-  destruct H0. econstructor.
+  apply restrict_alive_Some in H as (H & _).
+  apply ext_inv in H as [H | ->]; eauto using fpa_wf, is_input_intro.
 Qed.
 Coercion siof: csasv >-> fpasv.
 
-(** * Some basic properties about sequential invariants *)
-Lemma build_alive_nofail l subst1 subst2 r s:
-  (build_alive subst1 l)!r = None ->
-  (build_alive subst2 l)!r = Some s ->
-  False.
-Proof.
-  intros H1 H2; exploit build_alive_alive; eauto.
-  intros; rewrite build_alive_In in H1; eauto.
-  congruence.
-Qed.
-
-Lemma build_alive_notIn_None l s1 s2 r:
-  (build_alive s1 l)!r = None ->
-  (build_alive s2 l)!r = None.
-Proof.
-  intros; destruct ((build_alive s2 l)!r) eqn: X; auto.
-  exploit build_alive_nofail; eauto. intuition.
-Qed.
-
-Lemma build_alive_only_live l r sv:
-  (build_alive (ext si_empty) l)!r = Some sv ->
-  sv = fSinput r.
-Proof.
-  intros; exploit build_alive_alive; eauto.
-  intros; rewrite build_alive_In in H; eauto.
-  try_simplify_someHyps.
-Qed.
-
-Lemma build_alive_only_live_notin l r:
-  ~In r l ->
-  (build_alive (ext si_empty) l)!r = None.
-Proof.
-  intros; destruct ((build_alive (ext si_empty) l)!r) eqn: X; auto.
-  intros; exploit build_alive_alive; eauto.
-  intuition.
-Qed.
-
-Lemma csi_In (csi: csasv) r:
-  Regset.In r csi.(outputs) -> csi r = Some (ext (exec_seq csi.(aseq) si_empty) r).
-Proof.
-  intros; eapply build_alive_In; simpl.
-  rewrite <- RegsetIn_elements_equiv; eauto.
-Qed.
-
-Lemma csi_alive (csi: csasv) r sv:
-  csi r = Some sv -> Regset.In r csi.(outputs).
-Proof.
-  unfold si_apply; simpl; intros.
-  rewrite -> RegsetIn_elements_equiv; eauto.
-  intros; eapply build_alive_alive; eauto.
-Qed.
-
-Lemma csi_alive_get (csi: csasv) r sv:
-  csi r = Some sv -> sv = ext (exec_seq csi.(aseq) si_empty) r.
-Proof.
-  intros; exploit csi_alive; eauto.
-  intros; exploit csi_In; eauto.
-  congruence.
-Qed.
-
-Lemma csi_notIn (csi: csasv) r:
-  ~(Regset.In r csi.(outputs)) -> csi r = None.
-Proof.
-  intros. destruct (csi r) eqn: X; auto.
-  destruct H.
-  exploit csi_alive; eauto.
-Qed.
-
 Definition csi_empty: csasv := {| aseq:= nil; outputs := Regset.empty |}.
-
-Lemma fpa_eq_csi_si_empty:
-  fpa_eq csi_empty si_empty.
-Proof.
-  unfold fpa_eq; simpl. intuition.
-Qed.
 
 Lemma csi_gempty r: csi_empty r = None.
 Proof.
-  eapply csi_notIn; simpl; eauto.
-  eapply Regset.empty_1; eauto.
+  reflexivity.
 Qed.
 
 Definition csi_remove r (csi: csasv) : csasv := 
@@ -562,24 +454,18 @@ Definition csi_remove r (csi: csasv) : csasv :=
 
 Lemma csi_grs csi r: csi_remove r csi r = None.
 Proof.
-  eapply csi_notIn; simpl.
-  intro X; eapply Regset.remove_1; eauto.
+  simpl; unfold restrict_alive.
+  rewrite proj_sumbool_is_false by (apply Regset.remove_1; eauto).
+  reflexivity.
 Qed.
 
-Lemma csi_gro csi r1 r2:
-  r1 <> r2 -> csi_remove r1 csi r2 = csi r2.
+Lemma csi_gro csi r1 r2 (NEQ : r1 <> r2):
+  csi_remove r1 csi r2 = csi r2.
 Proof.
-  intros. destruct (csi_remove r1 csi r2) eqn: H0.
-  - exploit csi_alive_get; eauto.
-    intros; subst.
-    exploit csi_alive; eauto.
-    unfold csi_remove; simpl.
-    intros; exploit Regset.remove_3; eauto.
-    intros; erewrite <- csi_In; eauto.
-  - intros; erewrite csi_notIn; eauto.
-    intros X. exploit Regset.remove_2; eauto.
-    intros; exploit (csi_In (csi_remove r1 csi)); eauto.
-    congruence.
+  simpl; unfold restrict_alive.
+  do 2 destruct regset_in_dec; first [reflexivity | exfalso; apply n; revert i].
+  - apply Regset.remove_3.
+  - apply Regset.remove_2; auto.
 Qed.
 
 Record invariants := {
@@ -693,7 +579,7 @@ with okclausefreem (okc : okclause): Prop :=
 *)
 Definition sifree (si: fpasv) (res: reg): Prop :=
   (forall sv, List.In sv (fpa_ok si) -> svfree sv res)
-  /\ (forall r sv, si r = Some sv -> ~(only_live_input r sv) -> svfree sv res).
+  /\ (forall r sv, si r = Some sv -> only_live_input r sv \/ svfree sv res).
 
 Definition sifreem (si: fpasv): Prop :=
   forall sv, List.In sv (fpa_ok si) -> svfreem sv.
@@ -743,9 +629,9 @@ Qed.
 Lemma ext_preserv_freem si r:
   sifreem si -> svfreem (ext si r).
 Proof.
-  unfold ext, sifreem. destruct (si r) as [sv|] eqn: X; simpl; eauto.
-  intro H; destruct (is_input_dec sv) as [H0|H0]; eauto.
-  inv H0; simpl; auto.
+  unfold ext, sifreem; intro OK_FREE.
+  destruct (si r) as [sv|] eqn:X; simpl; eauto.
+  apply fpa_wf in X as [[]|]; simpl; auto.
 Qed.
 
 Lemma sifreem_si_empty: sifreem si_empty.
@@ -852,9 +738,7 @@ Proof.
   intros DIFF H.
   autodestruct.
   intros EQ.
-  destruct (only_live_input_dec r' s) as [X|X].
-  { inv X. simpl. congruence. }
-  eapply H; eauto.
+  eapply H in EQ as [[]|]; auto.
 Qed.
 
 Local Hint Resolve test_ivfree_correct ext_preserv_free (* si_gempty *): core.
@@ -868,20 +752,18 @@ Proof.
   intros si SVFREE EQNONE1; autorewrite with bools.
   intros ((DIFF & TESTsv) & TESTl).
   eapply IHl; eauto.
-  - generalize SVFREE. intros [SVF1 SVF2]. split; simpl.
+  - generalize SVFREE; intros (SVF1 & SVF2).
+    split; simpl.
     * intros sv0 [H|H]; subst; eauto.
-    * intros r0 sv0; destruct (Pos.eq_dec r' r0).
-      + subst. erewrite si_gss; eauto.
-        intros; try_simplify_someHyps.
-      + rewrite si_gso; eauto.
-  - simpl. rewrite si_gso; eauto.
+    * intros r0 sv0; unfold fset; destruct Reg.eq as [->|];
+      auto; try_simplify_someHyps.
+  - simpl; rewrite fset_go; eauto.
 Qed.
 
 (** NB: test_rclobberable is linear in the size of [csi] *)
 Lemma sifree_si_empty r: sifree si_empty r.
 Proof.
   split; simpl; intuition. 
-  erewrite si_gempty in *. congruence.
 Qed.
 Local Hint Resolve sifree_si_empty: core.
 
@@ -893,9 +775,9 @@ Proof.
   unfold test_rclobberable; intros SEQ EQ.
   eapply (test_seq_rclobberable_correct (aseq csi) r si_empty) in SEQ; eauto.
   destruct SEQ as (_&EQNONE).
-  exploit csi_alive_get; eauto.
-  intros; subst.
-  unfold ext. rewrite EQNONE. auto.
+  simpl in EQ. apply restrict_alive_Some in EQ as (EQ & _).
+  unfold ext in EQ; rewrite EQNONE in EQ.
+  auto.
 Qed.
 
 
@@ -906,10 +788,9 @@ Proof.
   eapply (test_seq_rclobberable_correct (aseq csi) r si_empty) in SEQ; eauto.
   destruct SEQ as ((SIFREE1 & SIFREE2)&EQNONE).
   split; simpl; auto.
-  intros r0 sv H ONLY; exploit csi_alive_get. { eapply H. }
-  unfold ext. autodestruct.
-  - intros; subst; exploit SIFREE2; eauto.
-  - intros X H0; subst. destruct ONLY. constructor.
+  intros r0 sv H.
+  apply restrict_alive_Some in H as (H & _).
+  apply ext_inv in H as [H | ->]; eauto using only_live_input_intro.
 Qed.
 
 Definition test_only_liveness (csi: csasv): bool := 
@@ -923,8 +804,9 @@ Proof.
   unfold test_only_liveness. case csi as [[|] ?]; simpl. 2:congruence. intros _.
   split; simpl.
   - reflexivity.
-  - intros r sv X; exploit csi_alive_get. eapply X.
-    unfold ext. simpl. auto.
+  - intros r sv X.
+    apply restrict_alive_Some in X as (<- & _).
+    reflexivity.
 Qed.
 
 Definition test_clobberable (csi: csasv) (res: reg): bool 

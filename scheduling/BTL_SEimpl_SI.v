@@ -21,9 +21,10 @@ Section CSASV_apply.
      can be implemented by applying sequentially the assignments on a [sistate]. *)
 
 Record sis_is_fpasv_app (sis0 sis1 : sistate) (si : fpasv) : Prop := {
+  SIA_HYP: sis1.(sis_hyp) = sis0.(sis_hyp);
   SIA_OK:  forall ctx, sis_ok ctx sis1 <-> sis_ok ctx sis0 /\ proj1_sig (si_ok_subst sis0 si) ctx;
   SIA_REG: forall r, sis1 r = match si r with
-                              | Some sv => Some (sv_subst sis0.(sis_smem) sis0 sv)
+                              | Some sv => Some (sis_sv_subst sis0 sv)
                               | None    => sis0 r
                               end;
   SIA_MEM: sis1.(sis_smem) = sis0.(sis_smem);
@@ -40,26 +41,26 @@ Qed.
 Lemma sis_get_ireg_ir_subst sis0 sis1 ir si sv
   (SIA : sis_is_fpasv_app sis0 sis1 si)
   (GET: sis_get_ireg sis0 sis1 ir = Some sv):
-  sv = sv_subst sis0.(sis_smem) sis0 (ir_subst (ext si) ir).
+  sv = sis_sv_subst sis0 (ir_subst (ext si) ir).
 Proof.
-  revert GET; unfold sis_get_ireg, ir_subst.
+  revert GET; unfold sis_get_ireg, ir_subst, sis_sv_subst.
   case force_input; simpl.
   + intros ->. reflexivity.
   + intros R1; apply SIA_REG with (r:=regof ir) in SIA; revert SIA; rewrite R1.
     unfold ext; case (si (regof ir)); simpl.
-    * congruence.
+    * unfold sis_sv_subst. congruence.
     * intros <-; reflexivity.
 Qed.
 
 Lemma sis_get_ival_iv_subst sis0 sis1 iv si sv
   (SIA : sis_is_fpasv_app sis0 sis1 si)
   (GET: sis_get_ival sis0 sis1 iv = Some sv):
-  sv = sv_subst sis0.(sis_smem) sis0 (iv_subst (ext si) iv).
+  sv = sis_sv_subst sis0 (iv_subst (ext si) iv).
 Proof.
   revert GET; case iv as [ir|rop rargs]; simpl.
   - apply sis_get_ireg_ir_subst. apply SIA.
   - autodestruct; intros LMAP; injection 1 as <-.
-    unfold rop_subst.
+    unfold rop_subst, sis_sv_subst.
     rewrite sv_subst_root_apply.
     f_equal.
     revert l LMAP. induction rargs; intro l; simpl.
@@ -79,8 +80,8 @@ Proof.
   inversion SIA; constructor; auto.
   - intros ctx; rewrite ok_set_sreg, SIA_OK0; unfold si_ok_subst; simpl.
     intuition (subst; eauto).
-  - intros r0; unfold set_sreg, fset; simpl.
-    case Reg.eq as [<-|]; [rewrite si_gss|rewrite si_gso]; auto.
+  - intros r0; simpl; unfold set_sreg, fset.
+    case Reg.eq as [<-|]; auto.
 Qed.
 
 Lemma sis_exec_seq sis0 sis1 sis2 si (sq : list (reg*ival))
@@ -95,49 +96,47 @@ Proof.
     eapply sia_set_si; eauto.
 Qed.
 
-Program Definition sis_build_alive (out : reg -> bool) (sis : sistate) : sistate :=
+Program Definition sis_restrict_alive (out : reg -> bool) (sis : sistate) : sistate :=
   {|
     sis_hyp  := sis.(sis_hyp);
-    sis_pre  := fun ctx => sis.(sis_pre) ctx /\ sreg_ok ctx sis;
-    sis_sreg := fun r => ASSERT (out r) IN Some (ext sis.(sis_sreg) r);
+    sis_pre  := fun ctx => sis_ok ctx sis;
+    sis_sreg := restrict_alive out (ext sis.(sis_sreg));
     sis_smem := sis.(sis_smem);
   |}.
 Next Obligation.
-  rewrite okpred_preserved.
-  unfold sreg_ok; setoid_rewrite eval_sval_preserved.
-  reflexivity.
+  apply sis_ok_preserved.
+Qed.
+
+Lemma sis_restrict_alive_ok ctx out sis:
+  sis_ok ctx (sis_restrict_alive out sis) <-> sis_ok ctx sis.
+Proof.
+  split; intros OK; try apply OK; constructor; try apply OK.
+  intros r sv R.
+  apply restrict_alive_Some in R as (R & _).
+  apply ext_inv in R as [R | ->]; try discriminate.
+  eapply OK in R; eauto.
 Qed.
 
 Definition alive_list (out : list reg) (r : reg) : bool :=
-  if in_dec Reg.eq r out then true else false.
+  in_dec Reg.eq r out.
 
-Lemma sis_build_alive_ok ctx out sis:
-  sis_ok ctx (sis_build_alive out sis) <-> sis_ok ctx sis.
-Proof.
-  unfold sis_build_alive; split; intros []; constructor; simpl in *; try tauto.
-  intros r sv; autodestruct; injection 2 as <-; unfold ext.
-  autodestruct; intro SISR. 2:simpl;congruence.
-  eapply OK_SREG; eauto.
-Qed.
-
-Lemma tr_sis_siof sis csi sis'
+Lemma tr_sis_siof ctx sis csi sis'
   (SEQ: sis_set_seq csi.(aseq) sis sis = Some sis'):
   let sis1 := tr_sis sis (siof csi) false in
-  let sis2 := sis_build_alive (alive_list (Regset.elements csi.(outputs))) sis' in
-  (forall ctx, sis_ok ctx sis1 <-> sis_ok ctx sis2) /\
-  (forall r, sis1.(sis_sreg) r = sis2.(sis_sreg) r) /\
-  sis1.(sis_smem) = sis2.(sis_smem).
+  let sis2 := sis_restrict_alive (alive_list (Regset.elements csi.(outputs))) sis' in
+  sistate_eq ctx sis1 sis2.
 Proof.
   case (sis_exec_seq sis sis sis' si_empty csi.(aseq)) as [?]; try assumption.
     { apply sis_is_fpasv_app_empty. }
-  simpl; split; [|split]; auto.
-  - intros ctx.
-    rewrite sis_build_alive_ok, SIA_OK0, ok_tr_sis.
+  simpl; constructor.
+  - simpl. rewrite SIA_HYP0. reflexivity.
+  - rewrite sis_restrict_alive_ok, SIA_OK0, ok_tr_sis.
     reflexivity.
-  - intros r; unfold siof, si_apply; simpl.
-    rewrite build_alive_spec; unfold alive_list; case in_dec as [|]. 2:reflexivity.
-    unfold ext; rewrite SIA_REG0; unfold si_apply.
-    autodestruct.
+  - intros r; do 2 (unfold siof, restrict_alive, alive_list, regset_in_dec; simpl).
+    case in_dec as [|]. 2:reflexivity.
+    unfold ext; rewrite SIA_REG0; simpl.
+    constructor; autodestruct.
+  - simpl. rewrite SIA_MEM0. reflexivity.
 Qed.
 
 End CSASV_apply.
@@ -312,16 +311,21 @@ Fixpoint build_alive_imp (loutputs: list reg) (hrs: ristate): ?? (PTree.t sval) 
 Lemma build_alive_imp_spec ctx loutputs hrs sis r
   (RR: ris_refines_ok ctx hrs sis):
   WHEN build_alive_imp loutputs hrs ~> sreg THEN
-  optsv_simu ctx (sreg ! r) ((build_alive (fun r' => ext sis r') loutputs) ! r).
+  optsv_simu ctx (sreg ! r) (restrict_alive (alive_list loutputs) (ext sis) r).
 Proof.
   induction loutputs as [|r0 tl]; simpl; wlp_seq.
   - reflexivity.
   - intros sreg REC hsv GET.
     apply  IHtl in REC.
     eapply hrs_sreg_get_spec in GET as [sv [EQ EV]]; eauto.
-    rewrite !PTree.gsspec; destruct (peq r r0); [subst|].
-    + unfold ext; rewrite EQ. constructor; exact EV.
-    + apply REC.
+    unfold restrict_alive.
+    rewrite !PTree.gsspec; case peq as [->|].
+    + unfold alive_list; rewrite proj_sumbool_is_true by (simpl; tauto).
+      unfold ext; rewrite EQ. constructor; exact EV.
+    + rewrite REC.
+      replace (alive_list (r0 :: tl) r) with (alive_list tl r)
+        by (unfold alive_list, proj_sumbool; simpl; repeat autodestruct).
+      reflexivity.
 Qed.
 
 Global Opaque build_alive_imp.
@@ -354,27 +358,24 @@ Proof.
   unfold tr_hrs_single; wlp_seq.
   intros hrs' SEQ sreg OUT.
   eapply exec_seq_imp_spec in SEQ as [(sis1 & SEQ & RR2)|(RERR & SERR)]; eauto.
-  - apply tr_sis_siof in SEQ as (EQ_OK & EQ_REG & EQ_MEM).
-    inversion RR2; eapply wref; constructor.
-    + apply RR.
+  - eapply ris_refines_morph.
+      { symmetry; eapply tr_sis_siof; eauto. }
+    inversion RR2; eapply wref; constructor; try apply RR2.
     + rewrite <- ris_input_false_ok, <- ris_ok_set_sreg. assumption.
-    + rewrite EQ_OK, sis_build_alive_ok. assumption.
-    + simpl; simpl in EQ_MEM. rewrite MEM_EQ, EQ_MEM; reflexivity.
-    + intro r; rewrite EQ_REG; unfold ris_sreg_get; simpl.
+    + rewrite sis_restrict_alive_ok. assumption.
+    + intro r; unfold ris_sreg_get; simpl.
       eapply build_alive_imp_spec with (r := r) in OUT; eauto.
       replace (SOME sv <- sreg ! r IN Some sv) with (sreg ! r)
         by autodestruct.
-      rewrite OUT.
-      rewrite build_alive_spec; unfold alive_list.
-      autodestruct; reflexivity.
+      apply OUT.
   - apply ris_refines_intro_not_ok.
     + rewrite <- ris_input_false_ok, <- ris_ok_set_sreg. assumption.
     + intro; split. apply RR.
       intro TR_OK.
       ecase (sis_set_seq_total) as (sis2 & SEQ & _); eauto.
       eapply SERR. assumption. exact SEQ.
-      apply tr_sis_siof in SEQ as (EQ_OK & _ & _); specialize (EQ_OK ctx).
-      rewrite sis_build_alive_ok in EQ_OK; apply EQ_OK.
+      apply tr_sis_siof with (ctx:=ctx) in SEQ as [_ EQ_OK _ _].
+      rewrite sis_restrict_alive_ok in EQ_OK; apply EQ_OK.
       apply TR_OK.
 Qed.
 
@@ -510,139 +511,116 @@ Global Opaque most_defined_sv_imp.
 Definition tr_sreg_union (sreg1 sreg2: PTree.t sval): ?? PTree.t sval :=
   PTree.combine_imp_mostdef most_defined_sv_imp sreg1 sreg2.
 
-Lemma PTree_gcombine_mostdef_ok_spec [A] f (m1 m2 m3 : PTree.t A) i:
-  PTree.combine_mostdef f m1 m2 = Some m3 ->
-  PTree.f_mostdef f (m1 ! i) (m2 ! i) = Some (m3 ! i).
-Proof.
-  intro H; case PTree.f_mostdef eqn:F.
-  - symmetry; f_equal. eapply PTree.gcombine_mostdef; eauto.
-  - exfalso.
-    case (m3 ! i) eqn:M3i.
-    + eapply PTree.gcombine_mostdef_ok in H; eauto; congruence.
-    + revert F; eapply PTree.gcombine_mostdef_none_rev in H as [-> ->]; eauto.
-      discriminate 1.
-Qed.
-
-Definition equiv_subst_PTree ctx sis (freg sreg : PTree.t sval) : Prop :=
-  forall r, option_rel (fun svf svr => sval_equiv ctx svr (sv_subst sis.(sis_smem) sis svf))
-                       (freg ! r) (sreg ! r).
-
-Lemma ris_refines_equiv_subst_PTree ctx sis hrs si
-  (RINIT: ris_input_init hrs = false)
-  (RR:    ris_refines_ok ctx hrs (tr_sis sis si false)):
-  equiv_subst_PTree ctx sis si.(fpa_reg) hrs.(ris_sreg).
-Proof.
-  intros r.
-  apply REG_EQ with (r:=r) in RR; revert RR.
-  simpl; unfold ris_sreg_get, si_apply; rewrite RINIT.
-  do 2 autodestruct; inversion 3; constructor; auto.
-Qed.
-
-Lemma tr_sreg_union_spec ctx sis (freg1 freg2 : PTree.t sval) (sreg1 sreg2 : PTree.t sval)
-  (S1: equiv_subst_PTree ctx sis freg1 sreg1)
-  (S2: equiv_subst_PTree ctx sis freg2 sreg2):
+Lemma tr_sreg_union_spec (sreg1 sreg2 : PTree.t sval) (r : reg) sv
+  (GET : sreg1 ! r = Some sv \/ sreg2 ! r = Some sv):
   WHEN tr_sreg_union sreg1 sreg2 ~> sreg THEN
-  exists freg,
-    PTree.combine_mostdef (most_defined_sv ctx sis) freg1 freg2 = Some freg /\
-    equiv_subst_PTree ctx sis freg sreg.
+  sreg ! r = Some sv.
 Proof.
   unfold tr_sreg_union; intros sreg RCb.
-  case PTree.combine_mostdef as [freg|] eqn:SCb.
-  - eexists; split. reflexivity.
-    intro r.
-    specialize (S1 r); specialize (S2 r).
-    apply PTree_gcombine_mostdef_ok_spec with (i := r) in SCb; revert SCb; unfold PTree.f_mostdef.
-    case (sreg ! r) as [y2|] eqn:Y2.
-    + specialize (fun y1 Y1 => @PTree.gcombine_imp_mostdef_or_ok _ _ _ _ y1 y2 r _
-                                              RCb most_defined_sv_imp_eq_and Y1 Y2) as y2_eq.
-      destruct (freg1 ! r) as [x1|]; destruct (freg2 ! r) as [x2|].
-      1:unfold most_defined_sv; autodestruct; intro EQ.
-      all:injection 1 as <-; inversion S1; inversion S2; subst.
-      all:try solve [erewrite <- y2_eq; eauto; constructor; assumption].
-      * exfalso. exploit PTree.gcombine_imp_mostdef_none; eauto. congruence.
-    + exploit PTree.gcombine_imp_mostdef_none_rev; eauto.
-      intros (S1r & S2r); rewrite S1r in S1; rewrite S2r in S2.
-      inversion S1; inversion S2; injection 1 as <-.
-      constructor.
-  - apply PTree.fcombine_mostdef in SCb as [].
-    intros r ? ? F1r F2r; specialize (S1 r); specialize (S2 r); rewrite F1r in S1; rewrite F2r in S2.
-    inversion S1; inversion S2.
-    case (sreg ! r) as [y2|] eqn:Y2.
-    + assert (y_eq: y = y0). {
-        specialize (fun y1 Y1 => @PTree.gcombine_imp_mostdef_or_ok _ _ _ _ y1 y2 r _
-                                              RCb most_defined_sv_imp_eq_and Y1 Y2) as y2_eq.
-        transitivity y2; [|symmetry]; apply y2_eq; eauto.
-      }
-      rewrite <- y_eq in H4; rewrite H4 in H1.
-      fold (sis_sv_subst sis) in H1.
-      unfold most_defined_sv, symbolic_eq; rewrite <- H1.
-      autodestruct; intros _; case (Values.Val.eq); simpl; congruence.
-    + exploit PTree.gcombine_imp_mostdef_none_rev; eauto.
-      intros (S1r & _); exfalso; rewrite S1r in S1; inversion S1.
+  destruct (sreg ! r) eqn:GET'.
+  - f_equal.
+    eapply PTree.gcombine_imp_mostdef_or_ok in RCb.
+    apply RCb in GET; eauto.
+  - exfalso; revert GET.
+    apply PTree.gcombine_imp_mostdef_none_rev with (i:=r) in RCb; eauto.
+    apply RCb in GET' as (-> & ->).
+    intros [|]; congruence.
 Qed.
+
+(* This direction is needed only because of [fpa_wf] *)
+Lemma tr_sreg_union_None (sreg1 sreg2 : PTree.t sval) (r : reg)
+  (NONE1 : sreg1 ! r = None)
+  (NONE2 : sreg2 ! r = None):
+  WHEN tr_sreg_union sreg1 sreg2 ~> sreg THEN
+  sreg ! r = None.
+Proof.
+  unfold tr_sreg_union; intros sreg RCb.
+  eapply PTree.gcombine_imp_mostdef_none; eauto.
+Qed.
+
 Global Opaque tr_sreg_union.
 
 
 Definition tr_ris_union (hrsL hrsR : ristate) : ??ristate :=
   DO sreg <~ tr_sreg_union hrsL.(ris_sreg) hrsR.(ris_sreg);;
-  let ok_rsval_u := hrsL.(ris_pre) ++ hrsR.(ris_pre) in
+  let ok_rsval_u := OKset.union hrsL.(ris_pre) hrsR.(ris_pre) in
   RET (ris_sreg_pre_set hrsR sreg ok_rsval_u).
 
-Lemma combine_tr_sis_ok_preserv ctx sis siL siR si
-  (UNION2SI: union2_si ctx sis siL siR = Some si)
-  (TRSIS_R : proj1_sig (si_ok_subst sis siR) ctx)
-  (TRSIS_L : proj1_sig (si_ok_subst sis siL) ctx)
-  : proj1_sig (si_ok_subst sis si) ctx.
-Proof.
-  simpl in *.
-  apply fpa_ok_union2_si in UNION2SI as ->.
-  setoid_rewrite in_app_iff; intuition eauto.
+Program Definition fpasv_union (siL siR : fpasv) : fpasv := {|
+  fpa_ok  := siL.(fpa_ok) ++ siR.(fpa_ok);
+  fpa_reg := fun r => match siL.(fpa_reg) r with Some sv => Some sv | None => siR.(fpa_reg) r end;
+|}.
+Next Obligation.
+  rewrite in_app_iff.
+  case (siL r) eqn:SI_L in H.
+  - injection H as <-.
+    apply fpa_wf in SI_L; tauto.
+  - apply fpa_wf in H; tauto.
 Qed.
 
-Local Transparent union2_si.
 Lemma tr_ris_union_spec ctx (siL siR : fpasv) (hrsL hrsR: ristate) sis
   (RINIT_R: ris_input_init hrsR = false)
   (RRR: ris_refines_ok ctx           hrsR         (tr_sis sis siR false))
   (RRL: ris_refines_ok ctx (ris_input_false hrsL) (tr_sis sis siL false)):
   WHEN tr_ris_union hrsL hrsR ~> hrs THEN
   exists si,
-    union2_si ctx sis siL siR = Some si /\
+    si_le_on ctx sis siL si /\
+    si_le_on ctx sis siR si /\
     ris_refines_ok ctx hrs (tr_sis sis si false) /\
     ris_input_init hrs = false.
 Proof.
   unfold tr_ris_union; wlp_seq; intros sreg RU.
-  eapply tr_sreg_union_spec in RU as (freg & CB & EQV); cycle 1.
-    { apply ris_refines_equiv_subst_PTree in RRL. exact RRL. reflexivity. }
-    { apply ris_refines_equiv_subst_PTree; eauto. }
-  set (u := union2_si ctx sis siL siR); specialize (eq_refl u); unfold u at 2 3, union2_si.
-  case union2_si_gen as [[si|] Spec]; [|congruence]; simpl in *; subst u; intro U.
-  exists si; split. reflexivity. split. 2:assumption.
-  case Spec as [SI_OK SI_REG]; rewrite CB in SI_REG; injection SI_REG as SI_REG; rewrite SI_REG in EQV.
-  inversion RRR; inversion RRL.
-  constructor.
-  - apply RRR.
+  exists (fpasv_union siL siR).
+  split. 2:split. 3:split.
+  - split. apply incl_appl, incl_refl.
+    intros ? ?; simpl; intros ->; repeat esplit.
+  - split. apply incl_appr, incl_refl.
+    intros r sv_R SI_R; simpl; rewrite SI_R.
+    case (siL r) as [sv_L|] eqn:SI_L; repeat esplit.
+    eapply ris_refines_reg_some_si with (r:=r) in RRL as (sv_L' & HR_L & ?), RRR as (sv_R' & HR_R & ?).
+      2,3:simpl; rewrite ?SI_L, ?SI_R; reflexivity.
+    unfold ris_sreg_get in HR_L, HR_R.
+    rewrite RINIT_R in HR_R; simpl in HR_L.
+    apply elim_SOME_Some in HR_L as [? HR_L E_L], HR_R as [? HR_R E_R].
+    injection E_L as ?; injection E_R as ?; subst.
+    eapply tr_sreg_union_spec in RU as RU_L. 2:left;  eassumption.
+    eapply tr_sreg_union_spec in RU as RU_R. 2:right; eassumption.
+    unfold sval_eq_on; congruence.
   - constructor.
-    + apply ROK.
-    + apply Forall_app; split; [apply ROK0|apply ROK].
-  - rewrite ok_tr_sis in *.
-    split. apply SOK.
-    eapply combine_tr_sis_ok_preserv; eauto; tauto.
-  - apply MEM_EQ.
-  - intro r; simpl; unfold ris_sreg_get, si_apply; simpl; rewrite RINIT_R;
-    specialize (EQV r);
-    inversion EQV; constructor; auto.
+    + apply RRR.
+    + constructor.
+      * apply RRR.
+      * simpl. apply OKset.eval_union; split; apply (conj RRL RRR).
+    + apply SOK, ok_tr_sis in RRL as (OK0 & OKL), RRR as (_ & OKR).
+      apply ok_tr_sis. split. apply OK0.
+      intro; simpl; rewrite in_app_iff.
+      intros [|]; [apply OKL | apply OKR]; auto.
+    + apply RRR.
+    + intro r.
+      apply REG_EQ with (r:=r) in RRL, RRR; revert RRL RRR.
+      unfold ris_sreg_get; simpl.
+      rewrite RINIT_R.
+      case (hrsL.(ris_sreg) ! r) eqn:HR_L, (siL r); inversion 1; [ intros _ |
+      case (hrsR.(ris_sreg) ! r) eqn:HR_R, (siR r); inversion 1 ].
+      * eapply tr_sreg_union_spec in RU as ->. 2:left; eassumption.
+        constructor; auto.
+      * eapply tr_sreg_union_spec in RU as ->. 2:right; eassumption.
+        constructor; auto.
+      * eapply tr_sreg_union_None in RU as ->; eauto.
+  - apply RINIT_R.
 Qed.
 Global Opaque tr_ris_union.
 
-(** ** Updating an hashed refined state by applying the invariant
-       NOTE that unlike in theory ([si_sfv]), here we use the same function for
-       every final value.
-*)
+(** ** Updating an hashed refined state by applying the invariant *)
 
 Fixpoint tr_hrs_rec m (hrs: ristate) (lcsi: list csasv) {struct lcsi}: ?? ristate :=
   match lcsi with
-  | nil => DO hrs' <~ tr_hrs_single m hrs csi_empty;; RET (ris_input_false hrs')
-  | csi :: nil => DO hrs' <~ tr_hrs_single m hrs csi;; RET (ris_input_false hrs')
+  | nil =>
+      DO hrs' <~ tr_hrs_single m hrs csi_empty;;
+      RET (ris_input_false hrs')
+  | csi :: nil =>
+      DO hrs' <~ tr_hrs_single m hrs csi;;
+      RET (ris_input_false hrs')
   | csi :: lcsi' =>
       DO hrsR <~ tr_hrs_rec m hrs lcsi';;
       DO hrsL <~ tr_hrs_single m hrs csi;;
@@ -655,7 +633,7 @@ Lemma tr_hrs_rec_spec m lcsi ctx hrs sis
   (RR:    ris_refines_ok ctx hrs sis):
   WHEN tr_hrs_rec m hrs lcsi ~> hrs' THEN
   exists si,
-    union_si ctx sis lcsi = Some si /\
+    Forall (fun csi : csasv => si_le_on ctx sis csi si) lcsi /\
     ris_refines_ok ctx hrs' (tr_sis sis si false) /\
     ris_input_init hrs' = false.
 Proof.
@@ -664,27 +642,18 @@ Proof.
     all:simpl; wlp_seq.
   - intros hrs' TR.
     eapply tr_hrs_single_correct in TR; eauto.
-    eexists; split. reflexivity. split. 2:reflexivity.
-    eapply ris_refines_ok_morph. 2:exact TR.
-    apply tr_sis_morph. apply fpa_eq_csi_si_empty.
   - intros hrs' TR.
     eapply tr_hrs_single_correct in TR; eauto.
-    fold (union_si ctx sis [csi]).
-    case (union_si ctx sis [csi]) as [si|] eqn:U.
-    + exists si; split. reflexivity. split. 2:reflexivity.
-      eapply ris_refines_ok_morph. 2:exact TR.
-      apply tr_sis_morph. apply union_si_single in U. symmetry. exact U.
-    + exfalso; revert U; unfold union_si, union2_si.
-      destruct union2_si_gen as [[|]]; simpl in *. congruence.
-      exploit PTree.fcombine_mostdef; eauto; intros.
-      rewrite PTree.gEmpty in H0; discriminate.
+    do 3 econstructor; try reflexivity; eauto.
   - intros hrsR TRR hrsL TRL hrs' U.
-    apply IHlcsi' in TRR as (siR & -> & RRR & RINIT1).
+    apply IHlcsi' in TRR as (si' & LE' & RR' & ?).
     eapply tr_hrs_single_correct in TRL as RRL; eauto.
-    eapply tr_ris_union_spec in U as (si & -> & RR' & RINIT2); eauto.
+    eapply tr_ris_union_spec in U as (si & LE_L & LE_R & ? & ?); eauto.
+    exists si; do 2 constructor; eauto.
+    eapply Forall_impl. 2:apply LE'.
+    intros ? ->; auto.
 Qed.
 Global Opaque tr_hrs_rec.
-Local Opaque union2_si.
 
 (** ** Verifying that the input state has [ris_input_init] set to [true] *)
 
@@ -698,10 +667,10 @@ Definition tr_hrs m (hrs: ristate) (lcsi: list csasv): ?? ristate :=
   tr_hrs_rec (se_mode_set_ok_check m) hrs lcsi.
 
 Lemma tr_hrs_spec m lcsi ctx hrs sis
-  (RR:   ris_refines_ok ctx hrs sis):
+  (RR: ris_refines_ok ctx hrs sis):
   WHEN tr_hrs m hrs lcsi ~> hrs' THEN
   exists si,
-    union_si ctx sis lcsi = Some si /\
+    Forall (fun csi : csasv => si_le_on ctx sis csi si) lcsi /\
     ris_refines_ok ctx hrs' (tr_sis sis si false).
 Proof.
   unfold tr_hrs; wlp_simplify.
@@ -738,17 +707,16 @@ Lemma tr_sfv_spec m ctx hrs sis gm sfv
   (RR: ris_refines_ok ctx hrs sis):
   WHEN tr_sfv m hrs gm sfv ~> hrs' THEN
   exists si,
-    si_sfv ctx sis gm sfv = Some si /\
+    si_sfv ctx sis gm sfv si /\
     ris_refines_ok ctx hrs' (tr_sis sis si false).
 Proof.
-  unfold tr_sfv, si_sfv; repeat autodestruct;
+  unfold tr_sfv, si_sfv, si_sfv_set; repeat autodestruct;
   intros; try solve [wlp_simplify];
   intros hrs' TR;
   eapply tr_hrs_spec in TR as (si & U & RR'); eauto;
-  eexists; (split; [reflexivity|]);
-  apply union_si_single in U;
-  (eapply ris_refines_ok_morph; [|exact RR']);
-  apply tr_sis_morph; assumption.
+  exists si; (split; [split; [solve [auto]|]|exact RR']);
+  intros si0 E; decompose [False ex and] E; subst si0;
+  (eapply Forall_forall in U; [apply U | simpl; try apply in_map; tauto]).
 Qed.
 Global Opaque tr_sfv.
 
@@ -770,7 +738,7 @@ Lemma tr_hstate_spec ctx m gm rs ris0 rfv sis0 sfv
   (RR   : ris_refines_ok ctx ris0 sis0):
   WHEN tr_hstate m gm rs ~> rs' THEN
   exists si ris1,
-    si_sfv ctx sis0 gm sfv = Some si /\
+    si_sfv ctx sis0 gm sfv si /\
     get_routcome ctx rs' = sout ris1 rfv /\
     ris_refines_ok ctx ris1 (tr_sis sis0 si false).
 Proof.
@@ -778,7 +746,7 @@ Proof.
   - intros rs' TR.
     injection ROUT as -> ->.
     setoid_rewrite <- si_sfv_morph. 2:eassumption.
-    eapply tr_sfv_spec in TR as (si & -> & RR'); eauto.
+    eapply tr_sfv_spec in TR as (si & ? & ?); eauto.
   - intros ifso' TR0 ifnot' TR1.
     destruct eval_scondition as [[|]|].
     + apply IHrs1; eauto.

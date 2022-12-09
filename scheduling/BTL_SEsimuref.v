@@ -560,6 +560,18 @@ Proof.
   eauto.
 Qed.
 
+Lemma ris_refines_reg_some_si [ctx ris sis r sv]
+  (RR: ris_refines_ok ctx ris sis)
+  (RG: sis r = Some sv):
+  exists sv', ris r = Some sv' /\ sval_equiv ctx sv' sv.
+Proof.
+  apply REG_EQ with (r:=r) in RR.
+  rewrite RG in RR.
+  inversion RR.
+  eauto.
+Qed.
+
+
 (** * Properties of the (abstract) operators involved in symbolic execution *)
 
 (* Contrary to [set_smem], [rset_smem] completely forget the previous [ris_smem]. It is equivalent to

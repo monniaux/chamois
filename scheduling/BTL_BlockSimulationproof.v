@@ -24,7 +24,7 @@
         V             V                        V              V
        cfE +++++++++ sfE -------------------> sfIE ++++++++ cfIE
         |             |                        |              |
-        |    (4)      |        (1 + 3)         |      (4)     |
+        |    (4)      |          (3)           |      (4)     |
         |             |                        |              |
         V             V                        V              V
        csE +++++++++ ssE -------------------> ssIE ++++++++ ssIE
@@ -180,7 +180,7 @@ Lemma match_tr_si_sfv_match_si ctx gm sis0 sfv sis1 rs0 rs1 m
   (TOT   : total_sreg sis0)
   (MATCH : match_tr_si_sfv ctx gm sis0 sfv sis1):
   exists si,
-    si_sfv ctx sis0 gm sfv = Some si /\
+    si_sfv ctx sis0 gm sfv si /\
     match_si (subst_ctx rs0 m ctx) si rs1.
 Proof.
   case MATCH as (si & SI & SIMU).
@@ -233,10 +233,10 @@ Lemma final_step_simulation sis0 stk0 stk1 sfv0 sfv1 rs0 rs1 m t s0 si_H si_G
   (TOT     : total_sreg sis0)
   (MF      : match_function f0 f1)
   (STACK   : list_forall2 (match_stackframes pge) stk0 stk1)
-  (SI_H    : si_sfv (bcctx1 ctx) sis0 (fun pc => history (f1.(fn_gm) pc)) sfv0 = Some si_H)
-  (SI_G    : si_sfv (bcctx1 ctx) sis0 (fun pc => glue    (f1.(fn_gm) pc)) sfv0 = Some si_G)
-  (MATCH   : match_si (subst_ctx rs0 m (bcctx1 ctx)) si_H rs0 /\
-             match_si (subst_ctx rs0 m (bcctx1 ctx)) si_G rs1)
+  (SI_H    : si_sfv (bcctx1 ctx) sis0 (fun pc => history (f1.(fn_gm) pc)) sfv0 si_H)
+  (SI_G    : si_sfv (bcctx1 ctx) sis0 (fun pc => glue    (f1.(fn_gm) pc)) sfv0 si_G)
+  (MATCH_H : match_si (subst_ctx rs0 m (bcctx1 ctx)) si_H rs0)
+  (MATCH_G : match_si (subst_ctx rs0 m (bcctx1 ctx)) si_G rs1)
   (SIMU    : sfv_simu (bcctx1 ctx) sfv0 sfv1)
   (FINAL   : sem_sfval (Bfctx f0 (bcctx1 ctx)) stk0 sfv0 rs0 m t s0):
   exists s1,
@@ -246,10 +246,26 @@ Proof.
   Local Ltac intro_goal :=
     eexists; split; [econstructor; simpl; eauto|constructor; simpl; auto].
   apply preserv_fnstacksize in MF as SZ.
-  inversion FINAL; subst; inversion SIMU; simpl in *.
+  assert (MATCH :
+      let (p_H, s_H) := si_sfv_set (fun pc => history (fn_gm f1 pc)) sfv0 in
+      let (p_G, s_G) := si_sfv_set (fun pc => fn_gm f1 pc) sfv0 in
+      p_H /\ p_G /\
+      forall inv, s_H inv.(history) -> s_G inv.(glue) ->
+      match_invs (subst_ctx rs0 m (bcctx1 ctx)) inv rs1). {
+    unfold si_sfv in SI_H, SI_G.
+    do 2 destruct si_sfv_set.
+    intuition.
+    split; eapply match_si_le_on; eauto.
+  }
+  clear MATCH_H MATCH_G SI_H SI_G.
+  inversion FINAL; subst; inversion SIMU; simpl in *;
+  try (case SI_G as (SI_G_OK & SI_G), SI_H as (SI_H_OK & SI_H);
+       eapply match_si_le_on in SI_H; eauto; try apply MATCH_H;
+       eapply match_si_le_on in SI_G; eauto; try apply MATCH_G;
+       pose proof (MATCH := conj SI_H SI_G);
+       [clear SI_H SI_G MATCH_H MATCH_G]).
   - intro_goal.
-    + injection SI_H as <-; injection SI_G as <-.
-      apply MATCH.
+    apply MATCH; eauto.
   - intro_goal.
     + rewrite <- SZ. eassumption.
     + rewrite <- H1. inversion OPT; auto.
@@ -260,8 +276,8 @@ Proof.
     intro_goal.
     + eapply function_sig_translated; eassumption.
     + rewrite <- list_sval_eval_preserved; congruence.
-    + revert SI_H SI_G. do 2 (autodestruct; intro; injection 1 as <-).
-      do 2 (constructor; auto); intros.
+    + do 2 (constructor; auto); intros.
+      case MATCH as (? & ? & INV).
       eapply clobbered_compat_matchinvs_preserv; eauto using test_clobberable_correct.
   - erewrite sfind_function_simulation in H by eassumption.
     eapply sfind_function_preserved in H as (? & tf & FIND & TF).
@@ -276,23 +292,20 @@ Proof.
       * eauto using eval_list_builtin_sval_correct.
     + eapply external_call_symbols_preserved; eauto.
       apply senv_preserved.
-    + destruct (reg_builtin_res res) eqn:EQBR;
-        revert SI_H SI_G; do 2 (autodestruct; intro; injection 1 as <-).
+    + destruct (reg_builtin_res res) eqn:EQBR.
       * replace res with (BR r)
           by (destruct res eqn:HBR in EQBR; inv EQBR; auto).
+        case MATCH as (? & ? & INV).
         eapply clobbered_compat_matchinvs_preserv; eauto using test_clobberable_correct.
       * assert (NORES: forall rs, regmap_setres res vres rs = rs)
           by (revert EQBR; destruct res; try inversion 1; reflexivity).
         rewrite !NORES.
+        case MATCH as (? & ? & INV).
         eapply matchinvs_update_m; eauto using test_csifreem_correct.
   - intro_goal.
     + erewrite <- eval_sval_preserved, <- VAL; eauto.
     + apply list_nth_z_in in H0 as PC.
-      eapply match_union_si in SI_H, SI_G;
-        eauto; try solve
-        [ apply MATCH
-        | eapply inmap_eq with (f := fun pc => _ (fn_gm f1 pc)); [exact PC | reflexivity] ].
-      split; assumption.
+      apply MATCH; eauto.
 Qed.
 
 End SYMBOLIC_CTX.

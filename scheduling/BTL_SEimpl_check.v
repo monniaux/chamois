@@ -369,8 +369,8 @@ Proof.
   (* Check history *)
   split. {
     unfold match_tr_si_sfv.
-    eapply tr_hstate_spec in H_hst1_EH as (si & ? & -> & OUT_EH & RR_EH); eauto.
-    do 2 esplit. reflexivity.
+    eapply tr_hstate_spec in H_hst1_EH as (si & ? & SI_SFV & OUT_EH & RR_EH); eauto.
+    do 2 esplit. exact SI_SFV.
     eapply rst_simu_check_correct, rst_simu_routcome in ChkE as (SIMU & _); eauto.
       2:{ intros _; rewrite OUT_E'; apply RR_E. }
     eapply ris_simu_sis in SIMU; eauto.
@@ -388,7 +388,7 @@ Proof.
 
   (* Check the final target state against the invariant *)
   unfold match_tr_si_sfv.
-  eapply tr_hstate_spec in H_hst1_EI as (si & ? & -> & OUT_EI & RR_EI); eauto.
+  eapply tr_hstate_spec in H_hst1_EI as (si & ? & SI_SFV & OUT_EI & RR_EI); eauto.
   eapply rst_simu_check_correct, rst_simu_routcome in ChkI as (SIMU & RFV_SIMU); eauto.
   forward1 RFV_SIMU. reflexivity.
   apply ok_ref in RR_IE.
@@ -397,7 +397,7 @@ Proof.
 
   repeat apply conj; try apply RR_IE.
   - eapply rfv_simu_correct in RFV_SIMU; eauto.
-  - do 2 esplit. reflexivity.
+  - do 2 esplit. exact SI_SFV.
     eapply ris_simu_sis in SIMU; eauto.
 Qed.
 Global Opaque simu_check_single.

@@ -542,23 +542,20 @@ Definition total_sreg [A B] (rs : A -> option B) :=
 
 Section SI_Semantics.
 
-Local Hint Resolve si_wf: core.
-
 Definition si_ok ctx (si: fpasv): Prop := 
   forall sv, List.In sv (fpa_ok si) -> eval_sval ctx sv <> None.
 
 Lemma si_ok_eval si r sv ctx:
   si_ok ctx si -> si r=Some sv -> eval_sval ctx sv <> None.
 Proof.
-   intros OK H H0; destruct (is_input_dec sv) as [H1|H1]. { inv H1; simpl in *; congruence. }
-   intros; destruct (OK sv); eauto.
+   intros OK H.
+   apply fpa_wf in H as [[]|]; simpl; auto; congruence.
 Qed.
 
-Lemma si_ok_sreg ctx (si: fpasv): si_ok ctx si -> sreg_ok ctx si.
+Lemma si_ok_sreg ctx (si: fpasv):
+  si_ok ctx si -> sreg_ok ctx si.
 Proof.
-  unfold si_ok, not; intros H r sv H0 H1.
-  destruct (is_input_dec sv) as [X|X]; eauto.
-  inv X; simpl in *; congruence.
+  intros OK r sv. apply si_ok_eval; auto.
 Qed.
 
 Definition match_si ctx (si: fpasv) (rs: regset): Prop :=
@@ -656,26 +653,21 @@ Proof.
   destruct FREE as (FREE_In & FREE).
   unfold match_si, sifree.
   intros v; split.
-  * intros sv H H0.
+  - intros sv H H0.
     exploit match_si_ok; eauto.
     erewrite svfree_preserv; eauto.
     intros; rewrite PMap.gso; eauto.
-  * intros r; destruct (Pos.eq_dec res r) as [EQ|DIFF].
-    + subst.
-      rewrite PMap.gss.
-      intros sv EQ; exploit ONLYLIVEr; simpl; eauto.
+  - intro r; rewrite PMap.gsspec; destruct peq as [<-|DIFF].
+    + intros sv EQ; exploit ONLYLIVEr; simpl; eauto.
       intros X; inv X; simpl in *.
       rewrite PMap.gss; eauto.
-    + rewrite PMap.gso; eauto.
-      intros sv EQ.
-      generalize EQ. erewrite <- csi_gro; eauto.
-      intros EQr.
-      destruct MATCH as (MATCH_In & MATCH).
-      erewrite <- MATCH; eauto.
-      destruct (only_live_input_dec r sv) as [H|H].
-      { inv H; simpl. rewrite PMap.gso; eauto. }
-      intros; erewrite svfree_preserv; eauto.
-      intros; rewrite PMap.gso; eauto.
+    + intros sv EQ.
+      generalize EQ; erewrite <- csi_gro by eauto; intros EQr.
+      case MATCH as (_ & <-); eauto.
+      apply FREE in EQ as [[]|FREE_SV].
+      * simpl. rewrite PMap.gso; eauto.
+      * eapply svfree_preserv; eauto.
+        intro; apply PMap.gso.
 Qed.
 
 Lemma matchsi_update_m ge sp rs1 rs2 m1 m2 (si: fpasv)
@@ -689,8 +681,7 @@ Proof.
     erewrite svfreem_preserv; eauto.
   * intros r sv H.
     erewrite svfreem_preserv; eauto.
-    destruct (is_input_dec sv) as [H1|H1]; eauto.
-    inv H1; simpl; auto.
+    apply fpa_wf in H as [[]|]; simpl; eauto.
 Qed.
 Local Hint Resolve matchsi_update_m: core.
 
@@ -1359,22 +1350,6 @@ Lemma abort_sis_rel sis:
   sis_rel sis (abort_sis sis).
 Proof. apply add_hyp_rel. Qed.
 
-
-Definition fset [A B : Type] (e : forall (x y : A), {x=y}+{x<>y}) (x : A) (y : B) (f : A -> B) : A -> B :=
-  fun x' => if e x' x then y else f x'.
-
-Lemma fset_gs [A B] e x y (f : A -> B):
-  fset e x y f x = y.
-Proof.
-  unfold fset; case e; congruence.
-Qed.
-
-Lemma fset_go [A B] e x y (f : A -> B) x'
-  (O : x' <> x):
-  fset e x y f x' = f x'.
-Proof.
-  unfold fset; case e; congruence.
-Qed.
 
 Program Definition set_sreg (r:reg) (sv:sval) (sis:sistate): sistate :=
   {|
@@ -2620,15 +2595,6 @@ Program Definition tr_sis (sis: sistate) (si: fpasv) (sis_input_init: bool): sis
 Solve All Obligations with
   (cbn beta; intros; rewrite sis_ok_preserved, okpred_preserved; reflexivity).
 
-Lemma tr_sis_morph [ctx sis fp0 fp1 sinit]:
-  fpa_eq fp0 fp1 ->
-  sistate_eq ctx (tr_sis sis fp0 sinit) (tr_sis sis fp1 sinit).
-Proof.
-  intros [FPA_OK_EQ FPA_REG_EQ]; apply intro_sistate_eq_eq_pre; try reflexivity.
-  - simpl; unfold si_ok_subst; setoid_rewrite FPA_OK_EQ; reflexivity.
-  - intro r; simpl. unfold si_apply. rewrite FPA_REG_EQ. reflexivity.
-Qed.
-
 Lemma tr_sis_rel sis si sinit:
   sis_rel sis (tr_sis sis si sinit).
 Proof.
@@ -2653,18 +2619,11 @@ Proof.
     intros r sv; simpl.
     repeat autodestruct; try_simplify_someHyps; try congruence.
     intro SIR.
-    case (is_input_dec s) as [H|H].
-    + inversion H; unfold sis_sv_subst; simpl.
+    apply fpa_wf in SIR as [[]|].
+    + unfold sis_sv_subst; simpl.
       autodestruct; simpl; try congruence.
       apply SOK.
-    + apply fpa_wf in SIR; auto.
-      intro; eapply SI; eauto.
-Qed.
-
-Lemma tr_sis_ok_indep_sinit ctx sis si:
-  sis_ok ctx (tr_sis sis si true) <-> sis_ok ctx (tr_sis sis si false).
-Proof.
-  rewrite !ok_tr_sis. reflexivity.
+    + intro; eapply SI; eauto.
 Qed.
 
 Lemma tr_sis_init_total sis si:
@@ -2869,188 +2828,76 @@ End InvariantApplication.
 (** Union between trees of invariants (for jumptables) *)
 
 (** A notion of symbolic equality over substitution. *)
-Definition symbolic_eq (ctx: iblock_common_context) sis (sv1 sv2: sval): bool :=
-  match eval_sval ctx (sis_sv_subst sis sv1),
-        eval_sval ctx (sis_sv_subst sis sv2) with
-  | Some v1, Some v2 => Val.eq v1 v2
-  | Some _, None | None, Some _ => false
-  | None, None => true
-  end.
 
-Definition most_defined_sv ctx sis (sv1 sv2: sval): option sval :=
-  if symbolic_eq ctx sis sv1 sv2 then Some sv2 else None.
+Definition sval_eq_on (ctx : iblock_common_context) (sis : sistate) (sv1 sv2 : sval) : Prop :=
+  eval_sval ctx (sis_sv_subst sis sv1) = eval_sval ctx (sis_sv_subst sis sv2).
 
-Program Definition union2_si_gen ctx sis (si1 si2: fpasv)
-  :  { res: option fpasv | 
-       let cb := PTree.combine_mostdef (most_defined_sv ctx sis) (fpa_reg si1) (fpa_reg si2) in
-       match res with 
-       | Some si => fpa_ok si = List.app (fpa_ok si1) (fpa_ok si2) /\
-                    cb = Some (fpa_reg si)
-       | None    => cb = None
-       end }
-  :=
-   SOME pt <- PTree.combine_mostdef (most_defined_sv ctx sis) (fpa_reg si1) (fpa_reg si2) IN
-   Some
-    {| fpa_ok := List.app (fpa_ok si1) (fpa_ok si2);
-       fpa_reg := pt |}.
-Next Obligation.
-  apply in_or_app.
-  exploit PTree.gcombine_mostdef_ok; eauto.
-  unfold PTree.f_mostdef, most_defined_sv; repeat autodestruct;
-  intros; inv H1; eauto using fpa_wf.
+Definition sreg_le_on ctx sis (rs1 rs2 : reg -> option sval) : Prop :=
+  forall r sv1, rs1 r = Some sv1 ->
+  exists sv2, rs2 r = Some sv2 /\ sval_eq_on ctx sis sv1 sv2.
+
+Definition si_le_on (ctx : iblock_common_context) (sis : sistate) (si1 si2 : fpasv) : Prop :=
+  incl si1.(fpa_ok) si2.(fpa_ok) /\ sreg_le_on ctx sis si1 si2.
+
+Global Instance si_le_on_PreOrder {ctx} {sis} : PreOrder (si_le_on ctx sis).
+Proof.
+  unfold si_le_on, sreg_le_on, sval_eq_on, incl.
+  split.
+  - intros ?; split; eauto.
+  - intros ? ? ? [? R0] [? R1]; split. eauto.
+    intros ? ? X.
+    apply R0 in X as (? & Y & ?).
+    apply R1 in Y as (? & Z & ?).
+    do 2 esplit. exact Z. congruence.
 Qed.
 
-Definition union2_si (ctx: iblock_common_context) sis (si1 si2: fpasv): option fpasv :=
-  ` (union2_si_gen ctx sis si1 si2).
-
-Lemma fpa_ok_union2_si ctx sis si1 si2 si:
-  union2_si ctx sis si1 si2 = Some si -> 
-  fpa_ok si = List.app (fpa_ok si1) (fpa_ok si2).
+Definition match_si_le_on ctx sis si1 si2 rs0 m0 rs1
+  (SIS : sem_sistate ctx sis rs0 m0)
+  (TOT : total_sreg sis)
+  (LE  : si_le_on ctx sis si1 si2):
+  let ctx0 := subst_ctx rs0 m0 ctx in
+  match_si ctx0 si2 rs1 ->
+  match_si ctx0 si1 rs1.
 Proof.
-  unfold union2_si.
-  destruct union2_si_gen. simpl in *; intros; subst.
-  intuition.
-Qed.
-
-Lemma fpa_reg_union2_si ctx sis si1 si2 si:
-  union2_si ctx sis si1 si2 = Some si ->
-  PTree.combine_mostdef (most_defined_sv ctx sis) (fpa_reg si1) (fpa_reg si2)
-    = Some (fpa_reg si).
-Proof.
-  unfold union2_si.
-  destruct union2_si_gen. simpl in *; intros; subst.
-  intuition.
-Qed.
-
-Global Opaque union2_si.
-
-Fixpoint union_si (ctx: iblock_common_context) sis (lcsi: list csasv): option fpasv :=
-  match lcsi with
-  | nil => Some si_empty
-  | csi :: l =>
-      SOME si2 <- union_si ctx sis l IN
-      union2_si ctx sis (siof csi) si2
-  end.
-
-Lemma union_si_single ctx sis csi si:
-  union_si ctx sis [csi] = Some si ->
-  fpa_eq (siof csi) si.
-Proof.
-  cbn; intro U.
-  constructor.
-  - apply fpa_ok_union2_si in U as ->.
-    setoid_rewrite in_app_iff; simpl; tauto.
-  - apply fpa_reg_union2_si in U.
-    rewrite PTree.gcombine_mostdef_only_l in U.
+  case LE as (LE_OK & LE_REG).
+  simpl; intros (OK & MATCH); split.
+  - intros ? ?; eauto.
+  - intros r sv1 R1.
+    apply LE_REG in R1 as (sv2 & R2 & EQ).
+    unfold sval_eq_on in EQ.
+    erewrite !sem_sis_sv_subst in EQ by eauto.
+    apply MATCH in R2.
     congruence.
 Qed.
 
-Lemma fpa_ok_union_si (lcsi: list csasv): forall ctx sis csi sv si,
-  In csi lcsi -> 
-  In sv (fpa_ok csi) ->
-  union_si ctx sis lcsi = Some si ->
-  In sv (fpa_ok si).
-Proof.
-  induction lcsi; simpl; try contradiction.
-  intros ctx sis csi sv si HIN INCSI. autodestruct; intros HSI UNION2.
-  destruct HIN; subst;
-  apply fpa_ok_union2_si in UNION2; unfold siof in *; simpl in *.
-  - rewrite UNION2. apply in_or_app; auto.
-  - assert (EQFIN: In sv (fpa_ok f)) by eauto.
-    rewrite UNION2. apply in_or_app; auto.
-Qed.
+(** Computes the set of invariants for a final symbolic value *)
 
-Ltac destruct_sir sir :=
-  destruct sir eqn:SIR;
-  [| exploit PTree.gcombine_mostdef_none_rev; eauto; simpl in *; intuition congruence ].
-
-Lemma fpa_reg_union_si (lcsi: list csasv): forall ctx sis csi si r sv1
-  (HIN: In csi lcsi)
-  (UNION: union_si ctx sis lcsi = Some si)
-  (CSIR: csi ! r = Some sv1),
-  exists sv2, si r = Some sv2
-      /\ eval_sval ctx (sis_sv_subst sis sv1) =
-         eval_sval ctx (sis_sv_subst sis sv2).
-Proof.
-  induction lcsi; simpl; try contradiction.
-  intros until sv1; autodestruct; intros.
-  destruct HIN; subst;
-  apply fpa_reg_union2_si in UNION.
-  - destruct_sir (si r).
-    exists s; split; auto.
-    exploit PTree.gcombine_mostdef_ok; eauto.
-    unfold PTree.f_mostdef, most_defined_sv; simpl.
-    rewrite CSIR; autodestruct. unfold symbolic_eq. repeat autodestruct.
-    intros; destruct (Val.eq _ _); subst; inv EQ0; inv H; auto.
-  - exploit IHlcsi; eauto. unfold si_apply; intros (sv2 & FR & SR).
-    destruct_sir (si r).
-    exploit PTree.gcombine_mostdef_ok; eauto.
-    unfold PTree.f_mostdef, most_defined_sv; simpl.
-    rewrite FR; autodestruct.
-    + unfold symbolic_eq. repeat autodestruct.
-      * intros; destruct (Val.eq _ _); subst; inv EQ0; inv H0.
-        exists s; split; auto. rewrite SR, EQ1; reflexivity.
-      * intros; inv H0. exists s; split; auto. rewrite SR, EQ0; reflexivity.
-    + intros; inv H0. exists s; split; auto.
-Qed. 
-
-Lemma match_sreg_union ctx sis csi (lcsi : list csasv) si rs0 m0 rs1
-  (SIS : sem_sistate ctx sis rs0 m0)
-  (TOT : total_sreg sis)
-  (HIN : In csi lcsi)
-  (UNION : union_si ctx sis lcsi = Some si):
-  let ctx0 := subst_ctx rs0 m0 ctx in
-  match_sreg ctx0 si rs1 ->
-  match_sreg ctx0 csi rs1.
-Proof.
-  simpl; intros MATCH r hy R.
-  eapply fpa_reg_union_si in R as (? & R & EQ); eauto.
-  erewrite !sem_sis_sv_subst in EQ by eauto.
-  rewrite EQ.
-  apply MATCH; auto.
-Qed.
-
-Lemma match_union_si ctx sis csi (lcsi : list csasv) si rs0 m0 rs1
-  (SIS : sem_sistate ctx sis rs0 m0)
-  (TOT : total_sreg sis)
-  (HIN : In csi lcsi)
-  (UNION : union_si ctx sis lcsi = Some si):
-  let ctx0 := subst_ctx rs0 m0 ctx in
-  match_si ctx0 si  rs1->
-  match_si ctx0 csi rs1.
-Proof.
-  simpl; intros (OK & MATCH); split.
-  - intros sv H.
-    eapply fpa_ok_union_si in H; eauto.
-  - eapply match_sreg_union; eauto.
-Qed.
-
-(** Computes the tree of invariants on final symbolic values *)
-Definition si_sfv (ctx: iblock_common_context) sis (gm: node -> csasv) sfv: option fpasv :=
+Definition si_sfv_set (gm: node -> csasv) (sfv : sfval) : Prop * (fpasv -> Prop) :=
   match sfv with
-  | Sgoto pc => Some (siof (gm pc))
+  | Sgoto pc =>
+      (True, eq (siof (gm pc)))
   | Scall sig svid args res pc =>
-      if test_clobberable (gm pc) res then
-        Some (siof (csi_remove res (gm pc)))
-      else None
+      (test_clobberable (gm pc) res = true, eq (siof (csi_remove res (gm pc))))
   | Sbuiltin ef args bres pc =>
       match reg_builtin_res bres with
       | Some r =>
-          if test_clobberable (gm pc) r then
-            Some (siof (csi_remove r (gm pc)))
-          else None
+          (test_clobberable (gm pc) r = true, eq (siof (csi_remove r (gm pc))))
       | None =>
-          if test_csifreem (gm pc) then Some (siof (gm pc))
-          else None
+          (test_csifreem (gm pc) = true, eq (siof (gm pc)))
       end
-  | Stailcall sig svid args => Some (si_empty)
-  | Sreturn osv => Some (si_empty)
-  | Sjumptable sv lpc => union_si ctx sis (List.map gm lpc)
+  | Stailcall _ _ _ | Sreturn _ =>
+      (True, fun _ => False)
+  | Sjumptable sv lpc =>
+      (True, fun si => exists pc, In pc lpc /\ siof (gm pc) = si)
   end.
 
-Lemma si_sfv_morph ctx sis gm sfv0 sfv1:
+Definition si_sfv ctx sis gm sfv (si : fpasv) : Prop :=
+  let (p, s) := si_sfv_set gm sfv in
+  p /\ forall si0, s si0 -> si_le_on ctx sis si0 si.
+
+Lemma si_sfv_morph ctx sis gm sfv0 sfv1 si:
   sfv_simu ctx sfv0 sfv1 ->
-  si_sfv ctx sis gm sfv0 = si_sfv ctx sis gm sfv1.
+  si_sfv ctx sis gm sfv0 si <-> si_sfv ctx sis gm sfv1 si.
 Proof.
   inversion 1; reflexivity.
 Qed.
@@ -3070,7 +2917,7 @@ Qed.
 Definition match_tr_si_sfv (ctx : iblock_common_context) (gm : node -> csasv)
                            (sis0 : sistate) (sfv : sfval) (sis1 : sistate) : Prop :=
   exists (si : fpasv),
-  si_sfv ctx sis0 gm sfv = Some si /\
+  si_sfv ctx sis0 gm sfv si /\
   let sisI := tr_sis sis0 si false in
   sistate_simu ctx sisI sis1.
 
