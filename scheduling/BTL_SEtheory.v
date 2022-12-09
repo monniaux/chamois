@@ -1381,7 +1381,7 @@ Lemma ok_set_sreg ctx r sv sis:
 Proof.
   unfold set_sreg; split.
   - intros [OK SMEM SREG]; simpl in *; split; auto.
-    apply SREG with (r:=r). apply fset_gs.
+    eapply SREG, fset_gs.
   - intros (OK & SVAL); pose proof (OK' := OK); case OK' as [PRE SMEM SREG].
     constructor; simpl; auto.
     intros r' sv'; unfold fset; autodestruct; try_simplify_someHyps.

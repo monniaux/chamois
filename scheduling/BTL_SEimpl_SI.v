@@ -745,8 +745,8 @@ Proof.
   revert ROUT; induction rs; intro; simpl in *; wlp_seq; simpl.
   - intros rs' TR.
     injection ROUT as -> ->.
-    setoid_rewrite <- si_sfv_morph. 2:eassumption.
-    eapply tr_sfv_spec in TR as (si & ? & ?); eauto.
+    eapply tr_sfv_spec in TR as (si & SI_SFV & ?); eauto.
+    erewrite si_sfv_morph in SI_SFV; eauto.
   - intros ifso' TR0 ifnot' TR1.
     destruct eval_scondition as [[|]|].
     + apply IHrs1; eauto.
