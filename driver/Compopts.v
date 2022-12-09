@@ -138,6 +138,8 @@ Parameter lct_tun : unit -> bool.
 Parameter inline_fp_div32 : unit -> bool.
 Parameter inline_fp_div64 : unit -> bool.
 
+Parameter final_renumber : unit -> bool.
+
 (* TODO is there a more appropriate place? *)
 Require Import Coqlib.
 Definition time {A B: Type} (name: string) (f: A -> B) : A -> B := f.

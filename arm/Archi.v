@@ -106,3 +106,7 @@ Parameter thumb2_support: bool.
 Parameter mls_support: bool.
 
 Definition has_notrap_loads := false.
+Definition has_mulhu := true.
+Definition has_mulhs := true.
+Definition has_mullhu := true.
+Definition has_mullhs := true.

@@ -100,3 +100,7 @@ Inductive abi_kind: Type :=
   | Apple.  (**r the variant used in macOS and iOS *)
 
 Parameter abi: abi_kind.
+Definition has_mulhu := true.
+Definition has_mulhs := true.
+Definition has_mullhu := true.
+Definition has_mullhs := true.

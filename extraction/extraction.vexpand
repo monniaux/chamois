@@ -194,6 +194,9 @@ Extract Constant Compopts.inline_fp_div32 =>
 Extract Constant Compopts.inline_fp_div64 =>
   "fun () -> !Clflags.option_div_i64 = ""inline-fp""".
 
+Extract Constant Compopts.final_renumber =>
+  "fun () -> !Clflags.option_ffinal_renumber".
+  
 (* Compiler *)
 Extract Constant Compiler.print_Clight => "PrintClight.print_if".
 Extract Constant Compiler.print_Cminor => "PrintCminor.print_if".
