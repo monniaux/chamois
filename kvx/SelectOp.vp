@@ -55,6 +55,8 @@ Require Import Chunks.
 Require Import Builtins.
 Require Compopts.
 
+Require FPDivision32 FPDivision64.
+
 Local Open Scope cminorsel_scope.
 
 Local Open Scope string_scope.
@@ -334,24 +336,18 @@ Nondetfunction mul (e1: expr) (e2: expr) :=
   end.
 
 Definition mulhs (e1: expr) (e2: expr) :=
-  if Archi.ptr64 then
-    Eop Olowlong
+  Eop Olowlong
       (Eop (Oshrlimm (Int.repr 32))
          (Eop Omull (Eop Ocast32signed (e1 ::: Enil) :::
                      Eop Ocast32signed (e2 ::: Enil) ::: Enil) ::: Enil)
-          ::: Enil)
-  else
-    Eop Omulhs (e1 ::: e2 ::: Enil).
+         ::: Enil).
 
 Definition mulhu (e1: expr) (e2: expr) :=
-  if Archi.ptr64 then
-    Eop Olowlong
-      (Eop (Oshrluimm (Int.repr 32))
+  Eop Olowlong
+  (Eop (Oshrluimm (Int.repr 32))
          (Eop Omull (Eop Ocast32unsigned (e1 ::: Enil) :::
-                     Eop Ocast32unsigned (e2 ::: Enil) ::: Enil) ::: Enil)
-          ::: Enil)
-  else
-    Eop Omulhu (e1 ::: e2 ::: Enil).
+                    Eop Ocast32unsigned (e2 ::: Enil) ::: Enil) ::: Enil)
+          ::: Enil).
 
 (** ** Bitwise and, or, xor *)
 
@@ -496,8 +492,6 @@ Nondetfunction notint (e: expr) :=
   end.
 
 (** ** Integer division and modulus *)
-
-Require FPDivision32 FPDivision64.
 
 Definition divs_base (e1: expr) (e2: expr) :=
   if Compopts.inline_fp_div32 tt

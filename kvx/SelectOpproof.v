@@ -39,6 +39,8 @@ Require Import Lia.
 Local Open Scope cminorsel_scope.
 Local Open Scope string_scope.
 
+Require FPDivision32.
+
 
 (** * Useful lemmas and tactics *)
 
@@ -610,8 +612,8 @@ Qed.
 
 Theorem eval_mulhs: binary_constructor_sound mulhs Val.mulhs.
 Proof.
-  red; intros. unfold mulhs; destruct Archi.ptr64 eqn:SF.
-- econstructor; split.
+  red; intros. unfold mulhs.
+  econstructor; split.
   EvalOp. constructor. EvalOp. constructor. EvalOp. constructor. EvalOp. simpl; eauto. 
   constructor. EvalOp. simpl; eauto. constructor. 
   simpl; eauto. constructor. simpl; eauto. constructor. simpl; eauto.
@@ -633,13 +635,12 @@ Proof.
   rewrite Z.shiftr_spec by lia. auto.
   apply Int64.same_bits_eqm. apply Int64.eqm_mult; apply Int64.eqm_unsigned_repr. 
   change Int64.zwordsize with 64; lia.
-- TrivialExists.
 Qed.
 
 Theorem eval_mulhu: binary_constructor_sound mulhu Val.mulhu.
 Proof.
-  red; intros. unfold mulhu; destruct Archi.ptr64 eqn:SF.
-- econstructor; split.
+  red; intros. unfold mulhu.
+  econstructor; split.
   EvalOp. constructor. EvalOp. constructor. EvalOp. constructor. EvalOp. simpl; eauto. 
   constructor. EvalOp. simpl; eauto. constructor. 
   simpl; eauto. constructor. simpl; eauto. constructor. simpl; eauto.
@@ -661,7 +662,6 @@ Proof.
   rewrite Z.shiftr_spec by lia. auto.
   apply Int64.same_bits_eqm. apply Int64.eqm_mult; apply Int64.eqm_unsigned_repr. 
   change Int64.zwordsize with 64; lia.
-- TrivialExists.
 Qed.
 
 Theorem eval_andimm:
@@ -1958,8 +1958,6 @@ Proof.
   rewrite Z.sub_0_r.
   constructor.
 Qed.
-
-Require FPDivision32.
 
 Theorem eval_platform_builtin:
   forall bf al a vl v le,

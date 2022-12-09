@@ -229,6 +229,7 @@ Processing options:
   -flct Run the Lazy Code Transformations oracle [on]
   -flct-trap Support trapping operations in LCT [on]
   -flct-sr Support strength-reduction in LCT for riscv [on]
+  -flct-tun Activate a tunneling pass after LCT [off]
   -flct-tlimit Limit the LCT oracle runtime (in seconds) [0]
   -flct-nlimit Limit the LCT oracle number of candidates [500]
   -flct-promote Promote some instructions into their long variants [off]
@@ -270,6 +271,7 @@ Code generation options: (use -fno-<opt> to turn off -f<opt>)
   -fbranch-delta Take into account branch count difference above this fraction
   -fbranch-target-protection Branch target protection on targets supporting it
   -fretaddr-pac Return address authentification/protection on targets supporting it
+  -ffinal-renumber Renumber before register allocation
 |} ^
  target_help ^
  toolchain_help ^
@@ -514,6 +516,7 @@ let cmdline_actions =
   @ f_opt "branch-target-protection" option_branch_target_protection
   @ f_opt "retaddr-pac" option_retaddr_pac
   @ f_opt "aarch64-has-pac" option_aarch64_has_pac
+  @ f_opt "final-renumber" option_ffinal_renumber
   @ [
 (* Catch options that are not handled *)
   Prefix "-", Self (fun s ->
