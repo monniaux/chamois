@@ -96,6 +96,15 @@ Proof.
   rewrite F, IHl by auto. reflexivity.
 Qed.
 
+Lemma map_opt_map [A B C] (f : A -> B) (g : B -> option C) (l : list A):
+  map_opt g (map f l) = map_opt (fun x => g (f x)) l.
+Proof.
+  induction l; simpl.
+  - reflexivity.
+  - rewrite IHl; autodestruct.
+Qed.
+
+
 (** Simple lemmas *)
 
 Inductive elim_SOME_someT [A B] (a : option A) (f : A -> option B) (y : B) : Prop :=

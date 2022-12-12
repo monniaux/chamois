@@ -351,14 +351,15 @@ Fixpoint hrexec_rec (m : se_mode) ib hrs (k: ristate -> ?? rstate): ?? rstate :=
   (* basic instructions *)
   | Bnop _ => k hrs
   | Bop op args dst iinfo =>
-      DO lsv  <~ @hrs_lir_get HCF hrs hrs (ir_input_of args);; (* ALT: factorize with hrs_rsv_set_input *)
+      DO lsv  <~ @hrs_lr_get HCF hrs args;;
       DO ok   <~ adp_op_okset op lsv iinfo;;
       DO hrs1 <~ hrs_add_okset m false hrs ok;;
-      DO next <~ @hrs_rsv_set_input HCF HC RRULES m dst args (Rop op) (Some iinfo) hrs1;;
+      DO next <~ @hrs_rsv_set HCF HC RRULES m dst (Rop op) lsv (Some iinfo) hrs1.(ris_smem) hrs1;;
       k next
   | Bload trap chunk addr args dst iinfo =>
-      DO next <~ @hrs_rsv_set_input HCF HC RRULES m dst args
-                    (Rload trap chunk addr iinfo.(addr_aval)) (Some iinfo) hrs;;
+      DO lsv  <~ @hrs_lr_get HCF hrs args;;
+      DO next <~ @hrs_rsv_set HCF HC RRULES m dst
+                    (Rload trap chunk addr iinfo.(addr_aval)) lsv (Some iinfo) hrs.(ris_smem) hrs;;
       k next
   | Bstore chunk addr args src iinfo =>
       DO next <~ hrexec_store chunk addr args src iinfo hrs;;
@@ -367,7 +368,7 @@ Fixpoint hrexec_rec (m : se_mode) ib hrs (k: ristate -> ?? rstate): ?? rstate :=
   | Bseq ib1 ib2 =>
       hrexec_rec m ib1 hrs (fun hrs2 => hrexec_rec m ib2 hrs2 k)
   | Bcond cond args ifso ifnot iinfo =>
-      DO lsv  <~ @hrs_lir_get HCF hrs hrs (ir_input_of args);;
+      DO lsv  <~ @hrs_lr_get HCF hrs args;;
       DO ok   <~ adp_cond_okset cond lsv iinfo;;
       DO hrs1 <~ hrs_add_okset m false hrs ok;;
       DO res  <~ cbranch_expanse cond lsv iinfo;;
@@ -376,8 +377,7 @@ Fixpoint hrexec_rec (m : se_mode) ib hrs (k: ristate -> ?? rstate): ?? rstate :=
       DO ifso  <~ hrexec_rec m ifso  hrs2 k;;
       DO ifnot <~ hrexec_rec m ifnot hrs2 k;;
       RET (Scond cond vargs ifso ifnot)
-  end
-  .
+  end.
 
 Definition hrexec m ib hrinit :=
   hrexec_rec m ib hrinit (fun _ => RET error_rstate).
@@ -399,11 +399,11 @@ Proof.
   - (* BF*)
     injection ROUT as ?; subst; auto.
   - (* Bop *)
-    exploit @hrs_rsv_set_input_okpreserv; eauto.
+    exploit @hrs_rsv_set_rel; eauto.
     exploit hrs_add_okset_rel; eauto.
-    intros REL H1; apply REL in H1; eauto.
+    intros <- REL. apply REL; auto.
   - (* Bload *)
-    exploit @hrs_rsv_set_input_okpreserv; eauto.
+    exploit @hrs_rsv_set_rel; eauto using RRL_OK.
   - (* Bstore *)
     exploit hrs_ok_store_okpreserv; eauto.
   - (* Bcond *)
@@ -455,9 +455,10 @@ Proof.
     apply wrst_ref; constructor; simpl; auto.
   - (* Bop *)
     intros lsv LSV ok OK hrs1 ADD next SET rst K; unfold sexec_op.
-    eapply hrs_lir_get_spec in LSV as (lsv' & LSV_GET & LSV_EQ); eauto.
-      pose proof (LSV_GET0 := LSV_GET).
-      rewrite lmap_sv_get_ireg_input in LSV_GET; rewrite LSV_GET.
+    eapply hrs_lr_get_spec in LSV as (lsv' & LSV_GET & LSV_EQ); eauto.
+      rewrite LSV_GET.
+    assert (AARG : alive (eval_list_sval ctx lsv))
+      by (rewrite LSV_EQ; eapply sis_get_reg_lmap_nofail; eauto using SOK).
     eapply CONT; eauto.
     (* add_okpred *)
     set (sis1 := add_pre _ sis).
@@ -466,24 +467,33 @@ Proof.
       refine (ris_refines_morph _ ADD).
       all:eauto; cycle 1.
       - apply adp_op_okset_correct; eauto.
-        rewrite LSV_EQ.
-        eapply sis_get_ireg_lmap_nofail; eauto using SOK.
       - apply add_pre_morph; simpl; rewrite ?LSV_EQ; reflexivity.
     }
     (* set_sreg *)
     apply (ris_refines_step RR1).
-      { apply hrs_rsv_set_input_okpreserv in SET. apply SET. }
+      { apply hrs_rsv_set_rel in SET. apply SET. }
       { apply set_sreg_rel. }
     clear RR1; intro RR1.
     replace (lmap_sv sis args) with (lmap_sv sis1 args) in LSV_GET
       by (clear; induction args; f_equal).
-    eapply hrs_rsv_set_input_spec in SET as (lsv'' & LSV_GET' & RR2); eauto.
-    assert (lsv'' = lsv') by congruence; subst.
-    exact RR2.
+    eapply hrs_rsv_set_spec in SET as RR2; eauto; cycle 1.
+      { apply RR1. }
+    eapply ris_refines_morph. 2:exact RR2.
+    apply set_sreg_morph. reflexivity.
+    simpl; rewrite LSV_EQ; reflexivity.
   - (* Bload *)
-    intros next SET rst K; unfold sexec_load.
-    eapply hrs_rsv_set_input_spec in SET as (sis1 & -> & RR1); eauto.
+    intros lsv LSV next SET rst K; unfold sexec_load.
+    eapply hrs_lr_get_spec in LSV as (lsv' & LSV_GET & LSV_EQ); eauto.
+      rewrite LSV_GET.
     eapply CONT; eauto.
+    eapply hrs_rsv_set_spec in SET as RR1; eauto; cycle 1.
+      { rewrite LSV_EQ; eapply sis_get_reg_lmap_nofail; eauto using SOK. }
+      { apply RR. }
+    eapply ris_refines_morph. 2:exact RR1.
+    apply set_sreg_morph. reflexivity.
+    apply root_apply_morph_equiv.
+    + apply LSV_EQ.
+    + apply RR.
   - (* Bstore *)
     intros next STORE rst K.
     eapply hrexec_store_spec in STORE as (sis1 & -> & RR1); eauto.
@@ -496,13 +506,10 @@ Proof.
   - (* Bcond *)
     intros lsv LSV ok OK hrs1 ADD1 ((cond0, vargs), pre) BRANCH; wlp_seq;
     intros hrs2 ADD2 ifso0 RECso ifnot0 RECnot.
-    eapply hrs_lir_get_spec in LSV as (lsv' & LSV_GET & LSV_EQ); eauto.
-    assert (ALSV : alive (eval_list_sval ctx lsv)). {
-      intro.
-      eapply sis_get_ireg_lmap_nofail in LSV_GET; eauto using SOK.
-      congruence.
-    }
-    rewrite lmap_sv_get_ireg_input in LSV_GET. rewrite LSV_GET.
+    eapply hrs_lr_get_spec in LSV as (lsv' & LSV_GET & LSV_EQ); eauto.
+      rewrite LSV_GET.
+    assert (AARG : alive (eval_list_sval ctx lsv))
+      by (rewrite LSV_EQ; eapply sis_get_reg_lmap_nofail; eauto using SOK).
     set (sis1 := add_pre _ sis).
     (* add pre *)
     assert (RR1: ris_refines m ctx hrs1 sis1). {

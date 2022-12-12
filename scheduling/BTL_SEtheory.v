@@ -2579,6 +2579,19 @@ Next Obligation.
   reflexivity.
 Qed.
 
+Lemma si_ok_subst_eval sis si r sv ctx
+  (SIS_OK : sis_ok ctx sis)
+  (SI_OK  : proj1_sig (si_ok_subst sis si) ctx)
+  (R : si r = Some sv):
+  alive (eval_sval ctx (sis_sv_subst sis sv)).
+Proof.
+   apply fpa_wf in R as [[]|]; simpl.
+   - unfold sis_sv_subst; simpl; autodestruct.
+     + apply SIS_OK.
+     + discriminate 2.
+   - apply SI_OK; auto.
+Qed.
+
 (** Transfer an internal state by applying the invariant and updating the pre-condition. 
     Here, [sis_input_init] indicates the default option sval.
 *)
@@ -2611,19 +2624,11 @@ Qed.
 Lemma ok_tr_sis ctx sis si ini:
   sis_ok ctx (tr_sis sis si ini) <-> sis_ok ctx sis /\ proj1_sig (si_ok_subst sis si) ctx.
 Proof.
-  split.
-  - intros [PRE _ _]. apply PRE.
-  - intro OK.
-    constructor; try apply OK.
-    case OK as (SOK & SI).
-    intros r sv; simpl.
-    repeat autodestruct; try_simplify_someHyps; try congruence.
-    intro SIR.
-    apply fpa_wf in SIR as [[]|].
-    + unfold sis_sv_subst; simpl.
-      autodestruct; simpl; try congruence.
-      apply SOK.
-    + intro; eapply SI; eauto.
+  split; intro OK; try apply OK; constructor; try apply OK.
+  case OK as (SOK & SI).
+  intros r sv; simpl.
+  repeat autodestruct; try_simplify_someHyps; try congruence.
+  do 2 intro; eapply si_ok_subst_eval; eauto. exact SI.
 Qed.
 
 Lemma tr_sis_init_total sis si:
@@ -2687,18 +2692,38 @@ Proof.
   apply OK_SREG0 in GET; exact GET.
 Qed.
 
+Lemma lmap_sv_ir_input_of sis0 sis1 rs:
+  lmap_sv (sis_get_ireg sis0 sis1) (ir_input_of rs) = lmap_sv sis0 rs.
+Proof.
+  unfold ir_input_of.
+  rewrite !lmap_sv_eq, map_opt_map.
+  reflexivity.
+Qed.
+
 Lemma sis_get_ireg_lmap_nofail ctx sis0 sis1 rs lsv
   (SOK0 : sis_ok ctx sis0)
   (SOK1 : sis_ok ctx sis1)
   (GET: lmap_sv (sis_get_ireg sis0 sis1) rs = Some lsv):
   alive (eval_list_sval ctx lsv).
 Proof.
-  revert lsv GET. induction rs as [|r]; simpl.
-  - injection 1 as <-; simpl; congruence.
-  - do 2 autodestruct; injection 3 as <-; simpl; repeat autodestruct; intros C; exfalso.
-    + eapply IHrs; eauto.
-    + eapply sis_get_ireg_nofail in EQ0; eauto.
+  rewrite eval_list_sval_eq.
+  rewrite lmap_sv_eq in GET.
+  case map_opt eqn:LSV in GET; inv GET.
+  rewrite l_lsv_l.
+  apply map_opt_alive, Forall_forall; intros.
+  eapply map_opt_iff_forall2, list_forall2_in_right in LSV as (? & _ & GET); eauto.
+  eapply sis_get_ireg_nofail in GET; eauto.
 Qed.
+
+Lemma sis_get_reg_lmap_nofail ctx sis rs lsv
+  (SOK : sis_ok ctx sis)
+  (GET: lmap_sv sis rs = Some lsv):
+  alive (eval_list_sval ctx lsv).
+Proof.
+  rewrite <- lmap_sv_ir_input_of with (sis1:=sis) in GET.
+  eapply sis_get_ireg_lmap_nofail; eauto.
+Qed.
+
 
 Definition sis_set_rop (r : reg) (rop : root_op) (lir : list ireg) (sis0 sis1 : sistate): option sistate :=
   SOME lsv <- lmap_sv (sis_get_ireg sis0 sis1) lir IN
@@ -2714,25 +2739,6 @@ Definition sis_get_ival (sis0 sis1 : sistate) (iv : ival) : option sval :=
 Definition sis_set_ival (r : reg) (iv : ival) (sis0 sis1 : sistate): option sistate :=
   SOME sv <- sis_get_ival sis0 sis1 iv IN
   Some (set_sreg r sv sis1).
-
-Fixpoint sis_set_seq (l : list (reg*ival)) (sis0 sis1 : sistate): option sistate :=
-  match l with
-  | nil => Some sis1
-  | (r, iv) :: l =>
-      SOME sis2 <- sis_set_ival r iv sis0 sis1 IN
-      sis_set_seq l sis0 sis2
-  end.
-
-Lemma sis_set_seq_rel l sis0 sis1 sis2:
-  sis_set_seq l sis0 sis1 = Some sis2 ->
-  sis_rel sis1 sis2.
-Proof.
-  revert sis1; induction l as [|(r, iv)]; simpl; intro sis1.
-  - injection 1 as ->; reflexivity.
-  - unfold sis_set_ival; autodestruct; intros _ SEQ.
-    apply IHl in SEQ as <-.
-    apply set_sreg_rel.
-Qed.
 
 End TwoStatesOp.
 

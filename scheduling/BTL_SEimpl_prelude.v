@@ -686,6 +686,8 @@ Proof.
   case force_input; intros s GET; intros; eapply hrs_sreg_get_spec in GET; eauto.
 Qed.
 
+Global Opaque hrs_ir_get.
+
 Fixpoint hrs_lir_get hrs hrs_old (lir: list ireg): ?? list_sval :=
   match lir with
   | nil =>
@@ -713,7 +715,25 @@ Proof.
     eapply hrs_ir_get_spec in Hsv as [? [-> ->]]; eauto.
 Qed.
 
-Global Opaque hrs_ir_get hrs_lir_get.
+Global Opaque hrs_lir_get.
+
+Definition hrs_lr_get hrs (lr : list reg): ?? list_sval :=
+  hrs_lir_get hrs hrs (ir_input_of lr).
+
+Lemma hrs_lr_get_spec ctx sis hrs lr
+  (RR : ris_refines_ok ctx hrs sis):
+  WHEN hrs_lr_get hrs lr ~> hlsv THEN
+  exists lsv,
+    lmap_sv sis lr = Some lsv /\
+    list_sval_equiv ctx hlsv lsv.
+Proof.
+  intros hlsv H.
+  apply hrs_lir_get_spec in H as (lsv & LMAP & EQ); eauto.
+  rewrite lmap_sv_ir_input_of in LMAP.
+  eauto.
+Qed.
+
+Global Opaque hrs_lr_get.
 
 (** ** Assignment of registers *)
 
@@ -1007,7 +1027,7 @@ Proof.
 Qed.
 Global Opaque hrs_add_okset.
 
-
+(* Returns an OKset representing the fact that [rsv] evaluates without error. *)
 Definition hrs_rsv_eval_okset (m : se_mode) (rsv : root_op) (args : list_sval) (emem : smem)
   : ?? list okclause :=
   match rsv with
@@ -1068,13 +1088,12 @@ Qed.
 Global Opaque hrs_rsv_eval_okset.
 
 
-Definition hrs_rsv_set (m : se_mode) r (lir: list ireg) rsv (iinfo : option BTL.inst_info) (hrs hrs_old: ristate)
+Definition hrs_rsv_set (m : se_mode) r (rsv : root_op) (lsv : list_sval) (iinfo : option BTL.inst_info)
+                       (emem : smem) (hrs : ristate)
   : ?? ristate :=
-  DO hlsv <~ hrs_lir_get hrs hrs_old lir;;
-  let emem := ris_smem hrs_old in
-  DO ecs  <~ hrs_rsv_eval_okset m rsv hlsv emem;;
+  DO ecs  <~ hrs_rsv_eval_okset m rsv lsv emem;;
   DO ok1  <~ hrs_okset_union m false (ris_pre hrs) ecs;;
-  DO simp <~ simplify rsv hlsv iinfo emem;;
+  DO simp <~ simplify rsv lsv iinfo emem;;
   let (simp_sv, simp_hy) := simp in
   DO ok2  <~ hrs_okset_union m true ok1 simp_hy;;
   RET (ris_sreg_pre_set hrs (red_PTree_set r simp_sv hrs) ok2).
@@ -1103,102 +1122,41 @@ Proof.
     + apply RR.
 Qed.
 
-Lemma hrs_rsv_set_spec m ctx sis0 sis1 r args rop iinfo hrs hrs_old
-  (RR0: ris_refines_ok ctx hrs_old sis0)
-  (RR1: ris_refines_ok ctx hrs     sis1):
-  WHEN hrs_rsv_set m r args rop iinfo hrs hrs_old ~> hrs' THEN
-  exists sis2,
-    sis_set_rop r rop args sis0 sis1 = Some sis2 /\
-    ris_refines m ctx hrs' sis2.
+Lemma hrs_rsv_set_spec m ctx sis r rop args iinfo emem hrs
+  (RR: ris_refines_ok ctx hrs sis)
+  (AARG : alive (eval_list_sval ctx args))
+  (AMEM : alive (eval_smem ctx emem)):
+  WHEN hrs_rsv_set m r rop args iinfo emem hrs ~> hrs' THEN
+  ris_refines m ctx hrs' (set_sreg r (root_apply rop args emem) sis).
 Proof.
-  unfold hrs_rsv_set, sis_set_rop.
-  wlp_seq; intros hlsv GET ecs ECS ok1 AOK1 (simp_sv, simp_hy) SMP.
+  unfold hrs_rsv_set.
+  wlp_seq; intros ecs ECS ok1 AOK1 (simp_sv, simp_hy) SMP.
   wlp_seq; intros ok2 AOK2.
-  apply hrs_lir_get_spec in GET as GET'. ecase GET' as (lsv' & GET_lmap & EQ_lsv);
-    eauto; rewrite GET_lmap; simpl in EQ_lsv; clear GET'.
-  assert (REQ: eval_sval ctx (root_apply rop hlsv (ris_smem hrs_old))
-             = eval_sval ctx (root_apply rop lsv' (sis_smem sis0)))
-    by (apply root_apply_morph_equiv; [exact EQ_lsv|apply RR0]).
-  eexists; split. reflexivity.
-  eapply hrs_rsv_eval_okset_correct in ECS; eauto; cycle 1.
-    { apply RR0. }
-    { rewrite EQ_lsv; eapply sis_get_ireg_lmap_nofail; eauto; eauto using SOK. }
+  eapply hrs_rsv_eval_okset_correct in ECS; eauto.
   eapply hrs_okset_union_correct in AOK1; simpl in AOK1; erewrite <- ECS in AOK1.
   apply hrs_okset_union_correct with (ctx:=ctx) in AOK2 as AOK2_0; simpl in AOK2_0.
-  rewrite AOK1, REQ in AOK2_0.
+  rewrite AOK1 in AOK2_0.
   apply ris_set_reg_refines; auto.
-  - rewrite <- REQ; intros.
+  - intros.
     eapply simplify_spec in SMP as <-; eauto. tauto.
   - case se_ok_equiv eqn:SE_M; constructor; auto.
     + apply hrs_okset_union_check with (ctx:=ctx) in AOK2 as ->.
         2:{ rewrite SE_M. apply orb_true_r. }
-      rewrite AOK1, REQ.
-      apply ROK in RR1 as [ ]; tauto.
+      rewrite AOK1.
+      apply ROK in RR as [ ]; tauto.
     + tauto.
 Qed.
 
-Lemma hrs_rsv_set_rel m dest args rop iinfo hrs hrs_old:
-  WHEN hrs_rsv_set m dest args rop iinfo hrs hrs_old ~> rst THEN
+Lemma hrs_rsv_set_rel m dest rop args iinfo emem hrs:
+  WHEN hrs_rsv_set m dest rop args iinfo emem hrs ~> rst THEN
   ris_rel m hrs rst.
 Proof.
   wlp_simplify; constructor; simpl; try reflexivity; [|intro SI]; intro ctx;
   intros [?]; constructor; simpl in *; try assumption.
-  - eapply hrs_okset_union_correct with (ctx:=ctx) in Hexta1, Hexta3. simpl in *; tauto.
-  - eapply hrs_okset_union_check with (ctx:=ctx) in Hexta1, Hexta3; simpl in *. tauto.
+  - eapply hrs_okset_union_correct with (ctx:=ctx) in Hexta0, Hexta2. simpl in *; tauto.
+  - eapply hrs_okset_union_check   with (ctx:=ctx) in Hexta0, Hexta2; simpl in *. tauto.
     all:rewrite SI; reflexivity.
 Qed.
-
-Lemma hrs_rsv_set_okpreserv m dest args rop iinfo hrs hrs_old:
-  WHEN hrs_rsv_set m dest args rop iinfo hrs hrs_old ~> rst THEN
-  forall ctx,
-  ris_ok ctx rst -> ris_ok ctx hrs.
-Proof.
-  intros rst H. apply hrs_rsv_set_rel in H. apply H.
-Qed.
 Global Opaque hrs_rsv_set.
-
-(* Case when [hrs=hrs_old] *)
-
-Definition hrs_rsv_set_input m r (args: list reg) rsv (iinfo : option BTL.inst_info) hrs :=
-  hrs_rsv_set m r (ir_input_of args) rsv iinfo hrs hrs.
-
-Lemma lmap_sv_get_ireg_input sis lr _sis:
-  lmap_sv (sis_get_ireg sis _sis) (ir_input_of lr) = lmap_sv sis lr.
-Proof.
-  induction lr.
-  - reflexivity.
-  - simpl; rewrite IHlr; reflexivity.
-Qed.
-
-Lemma sis_set_rop_input r rop lr sis:
-  sis_set_rop r rop (ir_input_of lr) sis sis
-  = SOME args <- lmap_sv sis lr IN
-    Some (set_sreg r (root_apply rop args (sis_smem sis)) sis).
-Proof.
-  unfold sis_set_rop; rewrite lmap_sv_get_ireg_input; reflexivity.
-Qed.
-
-Lemma hrs_rsv_set_input_spec m ctx sis r lr rsv iinfo hrs
-  (RR: ris_refines_ok ctx hrs sis):
-  WHEN hrs_rsv_set_input m r lr rsv iinfo hrs ~> hrs' THEN
-  exists args,
-    lmap_sv sis lr = Some args /\
-    ris_refines m ctx hrs' (set_sreg r (root_apply rsv args (sis_smem sis)) sis).
-Proof.
-  intros hrs' SET.
-  eapply hrs_rsv_set_spec in SET as (sv & ROP & RR'); eauto.
-  rewrite sis_set_rop_input in ROP; revert ROP.
-  autodestruct; intros _; injection 1 as <-; eauto.
-Qed.
-
-Lemma hrs_rsv_set_input_okpreserv m dest args rop iinfo hrs:
-  WHEN hrs_rsv_set_input m dest args rop iinfo hrs ~> rst THEN
-  forall ctx,
-  ris_ok ctx rst -> ris_ok ctx hrs.
-Proof.
-  apply hrs_rsv_set_okpreserv.
-Qed.
-
-Global Opaque hrs_rsv_set_input.
 
 End SymbolicCommon.
