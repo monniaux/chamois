@@ -664,10 +664,10 @@ Lemma tr_sfv_spec m ctx hrs sis gm sfv
   (RR: ris_refines_ok ctx hrs sis):
   WHEN tr_sfv m hrs gm sfv ~> hrs' THEN
   exists si,
-    si_sfv ctx sis gm sfv si /\
+    si_sfv ctx sis gm (sfval_of_rsval sfv) si /\
     ris_refines_ok ctx hrs' (tr_sis sis si false).
 Proof.
-  unfold tr_sfv, si_sfv, si_sfv_set; repeat autodestruct;
+  unfold tr_sfv, si_sfv; repeat (autodestruct; simpl);
   intros; try solve [wlp_simplify];
   intros hrs' TR;
   eapply tr_hrs_spec in TR as (si & U & RR'); eauto;
@@ -691,7 +691,7 @@ Fixpoint tr_hstate m (gm_select: node -> csasv) hst: ?? rstate :=
 
 Lemma tr_hstate_spec ctx m gm rs ris0 rfv sis0 sfv
   (ROUT : get_routcome ctx rs = sout ris0 rfv)
-  (RFV  : sfv_simu ctx rfv sfv)
+  (RFV  : rfv_refines ctx rfv sfv)
   (RR   : ris_refines_ok ctx ris0 sis0):
   WHEN tr_hstate m gm rs ~> rs' THEN
   exists si ris1,

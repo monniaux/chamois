@@ -39,7 +39,7 @@
     - *I -> Invariant
     - *EI -> Exec then Invariant
     - *IE -> Invariant then Exec
-    - "++++" is sem_sstates (+ sfv_equiv for final states)
+    - "++++" is sem_sistates (+ sfv_equiv for final states)
     - "--->" is tr_sis
 
   Remark:
@@ -188,14 +188,6 @@ Proof.
   eapply tr_sis_intro_match_si with (sis0 := sis0); eauto.
 Qed.
 
-Lemma sfind_function_simulation ctx ros1 ros2:
-  svident_simu ctx ros1 ros2 ->
-  sfind_function ctx ros1 = sfind_function ctx ros2.
-Proof.
-  unfold sfind_function. intros [sv1 sv2 SIMU|]; simpl in *; subst; auto.
-  rewrite SIMU; auto.
-Qed.
-
 Section SYMBOLIC_CTX.
 
 Variables f0 f1 : function.
@@ -206,49 +198,38 @@ Variable bc     : block_classification.
 
 Let ctx := Sctx pge tpge symbols_preserved_rev sp0 rs_ini (m_ini, bc).
 
-Lemma sfind_function_preserved ros fd:
-  sfind_function (bcctx1 ctx) ros = Some fd ->
-  exists (cu : program) tf,
-    sfind_function (bcctx2 ctx) ros = Some tf /\
+Lemma find_function_v_preserved fp fd:
+  find_function_v pge fp = Some fd ->
+  exists tf,
+    find_function_v tpge fp = Some tf /\
     transf_fundef fd = OK tf.
 Proof.
-  unfold sfind_function. destruct ros; simpl.
-  - rewrite eval_sval_preserved.
-    repeat autodestruct. intros.
-    exploit functions_translated; eauto.
-    intros (tf & cu & TF & TPGE & _). intuition eauto.
+  destruct fp; simpl.
+  - intros; ecase functions_translated as (tf & cu & TF & TPGE & _); eauto.
   - rewrite symbols_preserved. repeat autodestruct. intros.
-    exploit function_ptr_translated; eauto.
-    intros (tf & cu & TF & TPGE & _). intuition eauto.
+    ecase function_ptr_translated as (tf & cu & TF & TPGE & _); eauto.
 Qed.
 
-Lemma inmap_eq (A B : Type) (f : A -> B) (l : list A) (x : A) (y: B):
-       In x l -> y = f x -> In y (map f l).
-Proof.
-  intros; subst; apply in_map; eauto.
-Qed.
-
-Lemma final_step_simulation sis0 stk0 stk1 sfv0 sfv1 rs0 rs1 m t s0 si_H si_G
+Lemma final_step_simulation sis0 stk0 stk1 (fin : finalA val) rs0 rs1 m t s0 si_H si_G
   (SIS0    : sem_sistate (bcctx1 ctx) sis0 rs0 m)
   (TOT     : total_sreg sis0)
   (MF      : match_function f0 f1)
   (STACK   : list_forall2 (match_stackframes pge) stk0 stk1)
-  (SI_H    : si_sfv (bcctx1 ctx) sis0 (fun pc => history (f1.(fn_gm) pc)) sfv0 si_H)
-  (SI_G    : si_sfv (bcctx1 ctx) sis0 (fun pc => glue    (f1.(fn_gm) pc)) sfv0 si_G)
+  (SI_H    : si_sfv (bcctx1 ctx) sis0 (fun pc => history (f1.(fn_gm) pc)) fin si_H)
+  (SI_G    : si_sfv (bcctx1 ctx) sis0 (fun pc => glue    (f1.(fn_gm) pc)) fin si_G)
   (MATCH_H : match_si (subst_ctx rs0 m (bcctx1 ctx)) si_H rs0)
   (MATCH_G : match_si (subst_ctx rs0 m (bcctx1 ctx)) si_G rs1)
-  (SIMU    : sfv_simu (bcctx1 ctx) sfv0 sfv1)
-  (FINAL   : sem_sfval (Bfctx f0 (bcctx1 ctx)) stk0 sfv0 rs0 m t s0):
+  (FINAL   : final_step_v pge stk0 f0 sp0 rs0 m bc fin t s0):
   exists s1,
-    sem_sfval (Bfctx f1 (bcctx2 ctx)) stk1 sfv1 rs1 m t s1 /\
+    final_step_v tpge stk1 f1 sp0 rs1 m bc fin t s1 /\
     match_states pge s0 s1.
 Proof.
   Local Ltac intro_goal :=
     eexists; split; [econstructor; simpl; eauto|constructor; simpl; auto].
   apply preserv_fnstacksize in MF as SZ.
   assert (MATCH :
-      let (p_H, s_H) := si_sfv_set (fun pc => history (fn_gm f1 pc)) sfv0 in
-      let (p_G, s_G) := si_sfv_set (fun pc => fn_gm f1 pc) sfv0 in
+      let (p_H, s_H) := si_sfv_set (fun pc => history (fn_gm f1 pc)) fin in
+      let (p_G, s_G) := si_sfv_set (fun pc => glue    (fn_gm f1 pc)) fin in
       p_H /\ p_G /\
       forall inv, s_H inv.(history) -> s_G inv.(glue) ->
       match_invs (subst_ctx rs0 m (bcctx1 ctx)) inv rs1). {
@@ -258,38 +239,32 @@ Proof.
     split; eapply match_si_le_on; eauto.
   }
   clear MATCH_H MATCH_G SI_H SI_G.
-  inversion FINAL; subst; inversion SIMU; simpl in *;
+  inversion FINAL; subst; simpl in *;
   try (case SI_G as (SI_G_OK & SI_G), SI_H as (SI_H_OK & SI_H);
        eapply match_si_le_on in SI_H; eauto; try apply MATCH_H;
        eapply match_si_le_on in SI_G; eauto; try apply MATCH_G;
        pose proof (MATCH := conj SI_H SI_G);
        [clear SI_H SI_G MATCH_H MATCH_G]).
   - intro_goal.
-    apply MATCH; eauto.
+    + apply MATCH; eauto.
   - intro_goal.
     + rewrite <- SZ. eassumption.
-    + rewrite <- H1. inversion OPT; auto.
-      rewrite <- eval_sval_preserved. auto.
-  - erewrite sfind_function_simulation in H by eassumption.
-    eapply sfind_function_preserved in H as (? & tf & FIND & TF).
+  - eapply find_function_v_preserved in H as (tf & FIND & TF).
     apply transf_fundef_correct in TF as TMF.
     intro_goal.
     + eapply function_sig_translated; eassumption.
-    + rewrite <- list_sval_eval_preserved; congruence.
     + do 2 (constructor; auto); intros.
       case MATCH as (? & ? & INV).
       eapply clobbered_compat_matchinvs_preserv; eauto using test_clobberable_correct.
-  - erewrite sfind_function_simulation in H by eassumption.
-    eapply sfind_function_preserved in H as (? & tf & FIND & TF).
+  - eapply find_function_v_preserved in H as (tf & FIND & TF).
     apply transf_fundef_correct in TF as TMF.
     intro_goal.
     + eapply function_sig_translated; eassumption.
     + rewrite <- SZ. eassumption.
-    + rewrite <- list_sval_eval_preserved; congruence.
   - intro_goal.
-    + apply eval_builtin_sargs_preserved.
+    + eapply eval_builtin_args_preserved.
       * apply senv_preserved.
-      * eauto using eval_list_builtin_sval_correct.
+      * eassumption.
     + eapply external_call_symbols_preserved; eauto.
       apply senv_preserved.
     + destruct (reg_builtin_res res) eqn:EQBR.
@@ -303,7 +278,6 @@ Proof.
         case MATCH as (? & ? & INV).
         eapply matchinvs_update_m; eauto using test_csifreem_correct.
   - intro_goal.
-    + erewrite <- eval_sval_preserved, <- VAL; eauto.
     + apply list_nth_z_in in H0 as PC.
       apply MATCH; eauto.
 Qed.
@@ -367,7 +341,12 @@ Proof.
   eapply match_tr_si_sfv_match_si in MATCH_G as (si_G & SI_G & MATCH_G); eauto.
     2:{ apply sem_sistate_preserved; eassumption. }
   (* final step *)
-  apply SFV1 in FIN1.
+  unfold sfv_equiv in SFV1, SFV2; simpl in SFV1, SFV2.
+  case SFV1 as (fin_v & FIN_V & FIN1_IFF); apply FIN1_IFF in FIN1.
+  apply ex_Some_iff in SFV2.
+    apply sfv_simu_eval in SFV_SIMU.
+    rewrite <- eval_final_sval_preserved, <- SFV_SIMU, FIN_V in SFV2; simpl in SFV2.
+  rewrite -> si_sfv_map_final in SI_H, SI_G by exact FIN_V.
   eapply final_step_simulation in FIN1 as (s1 & FIN2 & MATCH); eauto.
   apply SFV2 in FIN2; simpl in *.
   exists s1; split; [|split]; auto.

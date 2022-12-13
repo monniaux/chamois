@@ -260,10 +260,10 @@ Lemma hbuiltin_args_spec hrs args:
   forall ctx sis
   (RR: ris_refines_ok ctx hrs sis),
   exists sargs,
-    bamap_opt (map_builtin_arg_opt sis) args = Some sargs /\
+    map_opt (map_builtin_arg_opt sis) args = Some sargs /\
     bargs_simu ctx hargs sargs.
 Proof.
-  unfold bamap_opt, bargs_simu, eval_list_builtin_sval; induction args; simpl; wlp_seq; eauto.
+  unfold bargs_simu, eval_list_builtin_sval; induction args; simpl; wlp_seq; eauto.
   intros ha HA hl HL; intros; simpl.
   eapply hbuiltin_arg_spec in HA as (? & -> & ->); eauto.
   eapply IHargs in HL as (? & -> & ->); eauto.
@@ -283,19 +283,19 @@ Lemma hsum_left_optmap_spec hrs (ros: reg + ident):
   WHEN hsum_left_optmap (@hrs_sreg_get HCF hrs) ros ~> hsi THEN forall ctx (sis: sistate)
   (RR: ris_refines_ok ctx hrs sis),
   exists svi,
-    sum_left_optmap sis ros = Some svi /\
+    map_sum_left_opt sis ros = Some svi /\
     svident_simu ctx hsi svi.
 Proof.
+  unfold svident_simu.
   case ros as [r|]; simpl; wlp_seq.
-  - intros hr HR; intros.
-    eapply hrs_sreg_get_spec in HR as (? & -> & ?); eauto.
-    repeat econstructor; auto.
+  - intros hr HR; intros; simpl.
+    eapply hrs_sreg_get_spec in HR as (? & -> & ->); eauto.
   - repeat econstructor.
 Qed.
 Global Opaque hsum_left_optmap.
 
 
-Definition hrexec_final_sfv (i: final) hrs: ?? sfval := 
+Definition hrexec_final_sfv (i: final) hrs: ?? rfval := 
   match i with
   | Bgoto pc => RET (Sgoto pc)
   | Bcall sig ros args res pc => 
@@ -319,23 +319,25 @@ Definition hrexec_final_sfv (i: final) hrs: ?? sfval :=
       RET (Sjumptable sv tbl)
   end.
 
-Lemma hrexec_final_sfv_spec fi hrs:
-  WHEN hrexec_final_sfv fi hrs ~> sfv THEN
-  forall ctx sis
-  (RR: ris_refines_ok ctx hrs sis),
-  exists sfv',
-    sexec_final_sfv fi sis = Some sfv' /\
-    sfv_simu ctx sfv sfv'.
+Lemma hrexec_final_sfv_spec ctx sis fi hrs
+  (RR: ris_refines_ok ctx hrs sis):
+  WHEN hrexec_final_sfv fi hrs ~> rfv THEN
+  exists sfv,
+    sexec_final_sfv fi sis = Some sfv /\
+    rfv_refines ctx rfv sfv.
 Proof.
-  destruct fi; simpl. 2:destruct res. all:wlp_seq.
-  1,3:intros.
-  3,7:intros sv SV; intros;
-        eapply hrs_sreg_get_spec in SV as [? [->]]; eauto.
+  unfold rfv_refines.
+  destruct fi; simpl. 2:destruct res. all:wlp_seq; simpl.
+  2,7:intros sv SV; intros;
+        eapply hrs_sreg_get_spec in SV as (? & -> & ?); eauto.
   5,6:intros svos SVOS sargs SARGS; intros;
-        eapply hsum_left_optmap_spec in SVOS as [? [->]]; eauto;
-        eapply hlist_sreg_get_spec in SARGS as [? [->]]; eauto.
+        eapply hsum_left_optmap_spec in SVOS as (? & -> & ?); eauto;
+        eapply hlist_sreg_get_spec in SARGS as (? & SARGS & SARGS_EQ); eauto;
+        rewrite !eval_list_sval_eq in SARGS_EQ;
+        revert SARGS; rewrite lmap_sv_eq; autodestruct; try_simplify_someHyps;
+        intros; rewrite l_lsv_l in SARGS_EQ.
   7:  intros sargs SARGS; intros;
-        eapply hbuiltin_args_spec in SARGS as [? [->]]; eauto.
+        eapply hbuiltin_args_spec in SARGS as (? & -> & ?); eauto.
   all:repeat econstructor; auto.
 Qed.
 Global Opaque hrexec_final_sfv.

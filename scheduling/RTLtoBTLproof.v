@@ -634,7 +634,7 @@ Qed.
 Lemma opt_simu_indirect
   dupmap indirect st' f' sp rs0 m0 bc0 pcX pcB ibf (fin: final) inst iinfo0
   (PC: (fn_code f') ! pcX = Some ibf)
-  (BLK: entry ibf = Bgoto pcB iinfo0)
+  (BLK: entry ibf = BF (Bgoto pcB) iinfo0)
   (MFI: match_final_inst dupmap (fn_code f') indirect fin inst)
   :step false tge (State st' f' sp pcX rs0 m0 bc0) E0 (State st' f' sp pcB rs0 m0 bc0).
 Proof.

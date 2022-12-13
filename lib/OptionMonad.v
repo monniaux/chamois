@@ -57,6 +57,102 @@ Ltac simplify_option := repeat (try_simplify_someHyps; autodestruct); try_simpli
 
 (** Related operations *)
 
+Section MapOpt.
+Local Set Implicit Arguments.
+
+Record map_opt_inst (T : Type -> Type) (m : forall [A B : Type] (f : A -> option B), T A -> option (T B))
+  : Prop := {
+    map_opt_inst_id:
+      forall A (a : T A), m Some a = Some a;
+    map_opt_inst_bind:
+      forall A B C (f : A -> option B) (g : B -> option C) (a : T A),
+        m (fun x => SOME y <- f x IN g y) a = (SOME b <- m f a IN m g b);
+    map_opt_inst_ext1:
+      forall A B (f0 f1 : A -> option B)
+        (E : forall x y (F0 : f0 x = Some y), f1 x = Some y)
+        (a : T A) (b : T B)
+        (M0 : m f0 a = Some b),
+        m f1 a = Some b
+  }.
+Global Arguments map_opt_inst_id   [_ _] _ [_].
+Global Arguments map_opt_inst_bind [_ _] _ [_ _ _].
+Global Arguments map_opt_inst_ext1 [_ _] _ [_ _].
+
+Section Properties.
+  Variables (T : Type -> Type) (m : forall [A B : Type] (f : A -> option B), T A -> option (T B))
+            (inst : map_opt_inst T m).
+  
+Lemma map_opt_inst_bind1 [A B C] [f : A -> option B] [g : B -> option C] [a : T A] [b : T B]
+  (F : m f a = Some b):
+  m g b = m (fun x => SOME y <- f x IN g y) a.
+Proof.
+  rewrite (map_opt_inst_bind inst), F. reflexivity.
+Qed.
+
+Lemma map_opt_inst_ext [A B] (f0 f1 : A -> option B)
+  (E : forall x, f0 x = f1 x) (a : T A):
+  m f0 a = m f1 a.
+Proof.
+  destruct (m f0 a) eqn:M0.
+  - eapply (map_opt_inst_ext1 inst) in M0 as ->. reflexivity.
+    intros; rewrite <- E; congruence.
+  - destruct (m f1 a) eqn:M1; [exfalso; revert M0|reflexivity].
+    eapply (map_opt_inst_ext1 inst) in M1 as ->. congruence.
+    intros; rewrite E; congruence.
+Qed.
+
+Lemma map_opt_inst_alive_annot [A B] (f : A -> option B) (a : T A) (b : T B)
+  (ALIVE : m f a = Some b):
+  {a' : T {x : A | f x <> None}
+      | m (fun x => Some (proj1_sig x)) a' = Some a}.
+Proof.
+  eassert (f0 : forall (x : A), {x0 : A | x0 = x /\ f x0 <> None}+{f x = None}). {
+    intro; case (f x) eqn:F.
+    - left; exists x; split; congruence.
+    - right; reflexivity.
+  }
+  unshelve epose (f1 (x : A) := _ : option {x : A | f x <> None}). {
+    case (f0 x) as [(x0 & _ & p)|].
+    - left. exists x0. exact p.
+    - right.
+  }
+  apply (map_opt_inst_ext1 inst) with (f1 := fun x => SOME y <- f1 x IN f (proj1_sig y)) in ALIVE.
+    2:{ intros; unfold f1. case f0 as [(? & X & ?)|D]; simpl; congruence. }
+  rewrite (map_opt_inst_bind inst) in ALIVE.
+  destruct (m f1 a) as [a'|] eqn:M0 in ALIVE; [|discriminate ALIVE].
+  exists a'.
+  rewrite (map_opt_inst_bind inst) with (f := fun x => Some (proj1_sig x)) in ALIVE.
+  destruct m eqn:M1 in ALIVE; [rewrite M1|discriminate ALIVE].
+  rewrite (map_opt_inst_bind1 M0) in M1.
+  eapply (map_opt_inst_ext1 inst) in M1.
+    erewrite (map_opt_inst_id inst) in M1; congruence.
+  unfold f1; do 2 intro.
+  case f0 as [(? & X & ?)|]; simpl; inversion 1; congruence.
+Qed.
+
+End Properties.
+
+(** Instances *)
+
+(* Composition *)
+
+Lemma map_opt_inst_comp [T U : Type -> Type] (mT mU : forall [A B], _)
+  (iT : map_opt_inst T mT)
+  (iU : map_opt_inst U mU):
+  map_opt_inst (fun X => T (U X)) (fun A B f => mT (mU f)).
+Proof.
+  split; intros.
+  - eapply (map_opt_inst_ext1 iT) with (f0 := Some).
+    + injection 1 as <-. apply iU.
+    + apply iT.
+  - erewrite (map_opt_inst_ext iT) by apply (map_opt_inst_bind iU).
+    apply (map_opt_inst_bind iT).
+  - eapply iT in M0. exact M0.
+    apply iU, E.
+Qed.
+
+(* list *)
+
 Fixpoint map_opt {A B} (f : A -> option B) (l : list A) : option (list B) :=
   match l with
   | nil       => Some nil
@@ -104,6 +200,18 @@ Proof.
   - rewrite IHl; autodestruct.
 Qed.
 
+Lemma map_list_opt_inst: map_opt_inst list (@map_opt).
+Proof.
+  split.
+  - induction a; simpl; rewrite ?IHa; reflexivity.
+  - induction a; simpl; rewrite ?IHa; repeat (simpl; autodestruct); reflexivity.
+  - induction a; intros b M0; simpl in M0; revert M0; repeat autodestruct;
+    simpl; intros;
+    erewrite ?E, ?IHa by first [eassumption|reflexivity];
+    exact M0.
+Qed.
+
+End MapOpt.
 
 (** Simple lemmas *)
 

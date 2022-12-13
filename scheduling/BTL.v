@@ -87,26 +87,34 @@ Parameter function_info: Set.
 Extract Constant function_info => "BTLtypes.function_info".
 
 (** final instructions (that stops block execution) *)
-Inductive final: Type :=
+Inductive finalA (A : Type): Type :=
   | Bgoto (succ:exit) (** No operation -- just branch to [succ]. *)
-  | Breturn (res: option reg)
+  | Breturn (res: option A)
       (** terminates the execution of the current function.  It returns the value of the given
           register, or [Vundef] if none is given. *)
-  | Bcall (sig: signature) (fn: reg + ident) (args:list reg) (dest:reg) (succ:exit)
+  | Bcall (sig: signature) (fn: A + ident) (args:list A) (dest:reg) (succ:exit)
       (** invokes the function determined by [fn] (either a function pointer found in a register or a
           function name), giving it the values of registers [args] as arguments.
           It stores the return value in [dest] and branches to [succ]. *)
-  | Btailcall (sig:signature) (fn: reg + ident) (args: list reg)
+  | Btailcall (sig:signature) (fn: A + ident) (args: list A)
       (**  performs a function invocation in tail-call position 
           (the current function terminates after the call, returning the result of the callee)  
       *)
-  | Bbuiltin (ef:external_function) (args:list (builtin_arg reg)) (dest:builtin_res reg) (succ:exit)
+  | Bbuiltin (ef:external_function) (args:list (builtin_arg A)) (dest:builtin_res reg) (succ:exit)
       (** calls the built-in function identified by [ef], giving it the values of [args] as arguments.
           It stores the return value in [dest] and branches to [succ]. *)
-  | Bjumptable (arg:reg) (tbl:list exit)
+  | Bjumptable (arg:A) (tbl:list exit)
       (** [Bjumptable arg tbl] transitions to the node that is the [n]-th
           element of the list [tbl], where [n] is the unsigned integer value of register [arg]. *)
 .
+Global Arguments Bgoto [_].
+Global Arguments Breturn [_].
+Global Arguments Bcall [_].
+Global Arguments Btailcall [_].
+Global Arguments Bbuiltin [_].
+Global Arguments Bjumptable [_].
+
+Definition final := finalA reg.
 
 (* instruction block *)
 Inductive iblock: Type :=

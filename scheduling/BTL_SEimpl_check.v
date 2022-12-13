@@ -214,7 +214,7 @@ Qed.
 Global Opaque list_builtin_arg_simu_check.
 Local Hint Resolve list_builtin_arg_simu_check_correct: wlp.
 
-Definition sfval_simu_check (sfv1 sfv2: sfval): ?? unit :=
+Definition sfval_simu_check (sfv1 sfv2: rfval): ?? unit :=
   match sfv1, sfv2 with
   | Sgoto e1, Sgoto e2 =>
       phys_check e1 e2 "sfval_simu_check: Sgoto successors do not match"

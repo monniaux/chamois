@@ -610,16 +610,33 @@ Qed.
 
 (** * refinement of (symbolic) states *)
 
-(* We lift [ris_refines] to states. The refinement [rst_refines] holds between any error states (that is, states
-   where the outcome is [None] or has an internal state that has an [sis_ok]/[ris_ok] predicate that does
-   not hold on the context). *)
+Inductive rfval :=
+  | Sgoto      (pc: exit)
+  | Sreturn    (or : option sval)
+  | Scall      (sig:signature) (svos: sval + ident) (lsv:list_sval) (res:reg) (pc:exit)
+  | Stailcall  (sig : signature) (svos : sval + ident) (lsv : list_sval)
+  | Sbuiltin   (ef:external_function) (sargs: list (builtin_arg sval)) (res: builtin_res reg) (pc:exit)
+  | Sjumptable (sv: sval) (tbl: list exit).
+
+Definition sfval_of_rsval (rfv : rfval) : sfval :=
+  match rfv with
+  | Sgoto pc                  => Bgoto pc
+  | Sreturn or                => Breturn or
+  | Scall sig svos lsv res pc => Bcall sig svos (list_of_lsv lsv) res pc
+  | Stailcall sig svos lsv    => Btailcall sig svos (list_of_lsv lsv)
+  | Sbuiltin ef sargs res pc  => Bbuiltin ef sargs res pc
+  | Sjumptable sv tbl         => Bjumptable sv tbl
+  end.
+
+Definition rfv_refines (ctx : iblock_common_context) (rfv : rfval) (sfv : sfval) : Prop :=
+  sfv_simu ctx (sfval_of_rsval rfv) sfv.
 
 Inductive rstate :=
-  | Sfinal (sis: ristate) (sfv: sfval)
+  | Sfinal (sis: ristate) (rfv: rfval)
   | Scond  (cond: condition) (args: list_sval) (ifso ifnot: rstate)
  .
 
-Definition routcome := poutcome ristate.
+Definition routcome := poutcome ristate rfval.
 
 Definition error_routcome : routcome := sout ris_error (Sreturn None).
 Definition error_rstate : rstate := Sfinal ris_error (Sreturn None).
@@ -640,14 +657,14 @@ Definition rst_ok_in ctx rs1 rs2 :=
 
 Inductive rout_refines (ctx : iblock_common_context) (P : ristate -> sistate -> Prop)
   : routcome -> soutcome -> Prop :=
-  rout_refines_intro (ris : ristate) (rfv : sfval) (sis : sistate) (sfv : sfval)
+  rout_refines_intro (ris : ristate) (rfv : rfval) (sis : sistate) (sfv : sfval)
       (RST_RR  : P ris sis)
-      (RST_RFV : ris_ok ctx ris -> sfv_simu ctx rfv sfv)
+      (RST_RFV : ris_ok ctx ris -> sfv_simu ctx (sfval_of_rsval rfv) sfv)
   : rout_refines ctx P (sout ris rfv) (sout sis sfv).
 
 Lemma elim_rout_refines ctx P ris rfv sis sfv:
   rout_refines ctx P (sout ris rfv) (sout sis sfv) ->
-  P ris sis /\ (ris_ok ctx ris -> sfv_simu ctx rfv sfv).
+  P ris sis /\ (ris_ok ctx ris -> sfv_simu ctx (sfval_of_rsval rfv) sfv).
 Proof.
   inversion 1; tauto.
 Qed.
@@ -729,7 +746,7 @@ Qed.
 
 (** * Simulation relation *)
 
-Definition rfv_simu (rfv1 rfv2: sfval): Prop := rfv1 = rfv2.
+Definition rfv_simu (rfv1 rfv2: rfval): Prop := rfv1 = rfv2.
 
 (** The simulation can either be "light" (i.e. only on the final internal state),
     or "hard", with an additional check on final values.
@@ -772,30 +789,14 @@ Qed.
 
 Lemma rfv_simu_correct rfv1 rfv2 ctx sfv1 sfv2: 
   rfv_simu rfv1 rfv2 ->
-  sfv_simu ctx rfv1 sfv1 ->
-  sfv_simu ctx rfv2 sfv2 ->
+  rfv_refines ctx rfv1 sfv1 ->
+  rfv_refines ctx rfv2 sfv2 ->
   sfv_simu ctx sfv1 sfv2.
 Proof.
-  unfold rfv_simu; intros X REF1 REF2. subst.
-  destruct REF1; inv REF2; simpl; econstructor; eauto.
-  - (* call svid *)
-    inv SVID; inv SVID0; econstructor; eauto.
-    rewrite <- SIMU, <- SIMU0; eauto.
-  - (* call args *)
-    rewrite <- ARGS, <- ARGS0; eauto.
-  - (* taillcall svid *)
-    inv SVID; inv SVID0; econstructor; eauto.
-    rewrite <- SIMU, <- SIMU0; eauto.
-  - (* tailcall args *)
-    rewrite <- ARGS, <- ARGS0; eauto.
-  - (* builtin args *)
-    unfold bargs_simu in *.
-    rewrite <- BARGS, <- BARGS0; eauto.
-  - (* jumptable arg *)
-    rewrite <- VAL, <- VAL0; eauto.
-  - (* return *)
-    inv OPT; inv OPT0; econstructor; eauto.
-    rewrite <- SIMU, <- SIMU0; eauto.
+  unfold rfv_simu, rfv_refines; intros -> REF1 REF2.
+  set (sfv := sfval_of_rsval _) in REF1, REF2; clearbody sfv.
+  destruct REF1; inv REF2; simpl; econstructor; eauto;
+  (etransitivity; [symmetry|]; eassumption).
 Qed.
 
 (** ** Relation between the implementation states for common operations *)

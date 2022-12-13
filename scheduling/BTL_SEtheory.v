@@ -154,7 +154,7 @@ End SvalNotations.
 Import SvalNotations.
 
 Lemma elim_alive [A] [x : option A] (H : alive x):
-  exists y, x = Some y.
+  {y : A | x = Some y}.
 Proof.
   destruct x. eauto. congruence.
 Qed.
@@ -729,105 +729,177 @@ Qed.
 
 End SI_Semantics.
 
-(** * Auxiliary definitions on Builtins *)
+(** * Symbolic (final) value of a block *)
 
-Section Builtins.
+Definition sfval := finalA sval.
 
-Section EVAL_BUILTIN_SARG. (* adapted from Events.v *)
+Section MAP_FINAL.
+(* This section defines [map_final_opt] *)
 
-Variable ctx: iblock_common_context.
-Variable m: mem.
+Lemma map_builtin_arg_opt_inst: map_opt_inst builtin_arg (@map_builtin_arg_opt).
+Proof.
+  split.
+  - induction a; simpl; rewrite ?IHa1, ?IHa2; reflexivity.
+  - induction a; simpl; rewrite ?IHa1, ?IHa2; repeat (simpl; autodestruct); reflexivity.
+  - induction a; intros b M0; simpl in M0; revert M0; repeat autodestruct;
+    simpl; intros;
+    erewrite ?E, ?IHa1, ?IHa2 by first [eassumption|reflexivity];
+    exact M0.
+Qed.
 
-Inductive eval_builtin_sarg: builtin_arg sval -> val -> Prop :=
-  | seval_BA: forall x v,
-      eval_sval ctx x = Some v ->
-      eval_builtin_sarg (BA x) v
-  | seval_BA_int: forall n,
-      eval_builtin_sarg (BA_int n) (Vint n)
-  | seval_BA_long: forall n,
-      eval_builtin_sarg (BA_long n) (Vlong n)
-  | seval_BA_float: forall n,
-      eval_builtin_sarg (BA_float n) (Vfloat n)
-  | seval_BA_single: forall n,
-      eval_builtin_sarg (BA_single n) (Vsingle n)
-  | seval_BA_loadstack: forall chunk ofs v,
-      Mem.loadv chunk m (Val.offset_ptr (csp ctx) ofs) = Some v ->
-      eval_builtin_sarg (BA_loadstack chunk ofs) v
-  | seval_BA_addrstack: forall ofs,
-      eval_builtin_sarg (BA_addrstack ofs) (Val.offset_ptr (csp ctx) ofs)
-  | seval_BA_loadglobal: forall chunk id ofs v,
-      Mem.loadv chunk m (Senv.symbol_address (cge ctx) id ofs) = Some v ->
-      eval_builtin_sarg (BA_loadglobal chunk id ofs) v
-  | seval_BA_addrglobal: forall id ofs,
-      eval_builtin_sarg (BA_addrglobal id ofs) (Senv.symbol_address (cge ctx) id ofs)
-  | seval_BA_splitlong: forall hi lo vhi vlo,
-      eval_builtin_sarg hi vhi -> eval_builtin_sarg lo vlo ->
-      eval_builtin_sarg (BA_splitlong hi lo) (Val.longofwords vhi vlo)
-  | seval_BA_addptr: forall a1 a2 v1 v2,
-      eval_builtin_sarg a1 v1 -> eval_builtin_sarg a2 v2 ->
-      eval_builtin_sarg (BA_addptr a1 a2)
-                       (if Archi.ptr64 then Val.addl v1 v2 else Val.add v1 v2)
+Lemma map_builtin_arg_opt_tot [A B] (f : A -> B) (ba : builtin_arg A):
+  map_builtin_arg_opt (fun x => Some (f x)) ba = Some (map_builtin_arg f ba).
+Proof.
+  induction ba; simpl; rewrite ?IHba1, ?IHba2; reflexivity.
+Qed.
+
+Definition map_sum_left_opt {A B C} (f : A -> option B) (x : A + C): option (B + C) :=
+  match x with
+  | inl y => SOME r <- f y IN Some (inl r)
+  | inr z => Some (inr z)
+  end.
+
+Definition map_option_opt [A B] (f : A -> option B) (x : option A) : option (option B) :=
+  match x with
+  | Some x => SOME y <- f x IN Some (Some y)
+  | None   => Some None
+  end.
+
+Definition map_final_opt [A B] (f : A -> option B) (fin : finalA A) : option (finalA B) :=
+  match fin with
+  | Bgoto pc => Some (Bgoto pc)
+  | Breturn o => SOME o' <- map_option_opt f o IN Some (Breturn o')
+  | Bcall sig fd args res pc =>
+      SOME fd'   <- map_sum_left_opt f fd IN
+      SOME args' <- map_opt f args IN
+      Some (Bcall sig fd' args' res pc)
+  | Btailcall sig fd args =>
+      SOME fd'   <- map_sum_left_opt f fd IN
+      SOME args' <- map_opt f args IN
+      Some (Btailcall sig fd' args')
+  | Bbuiltin bf args res pc =>
+      SOME args' <- map_opt (map_builtin_arg_opt f) args IN
+      Some (Bbuiltin bf args' res pc)
+  | Bjumptable arg tbl =>
+      SOME arg'  <- f arg IN
+      Some (Bjumptable arg' tbl)
+  end.
+
+Lemma map_final_opt_inst: map_opt_inst finalA (@map_final_opt).
+Proof.
+  pose proof (map_lbargs_inst := map_opt_inst_comp map_list_opt_inst map_builtin_arg_opt_inst).
+  split.
+  - destruct a; try destruct res; try destruct fn; simpl;
+    rewrite ?(map_opt_inst_id map_list_opt_inst), ?(map_opt_inst_id map_lbargs_inst);
+    reflexivity.
+  - destruct a; try destruct res; try destruct fn; simpl;
+    rewrite ?(map_opt_inst_bind map_list_opt_inst), ?(map_opt_inst_bind map_lbargs_inst);
+    repeat (simpl; autodestruct); reflexivity.
+  - destruct a; try destruct res; try destruct fn; intros; simpl in M0;
+    revert M0; repeat autodestruct; intros; simpl;
+    erewrite ?E, ?(map_opt_inst_ext1 map_list_opt_inst), ?(map_opt_inst_ext1 map_lbargs_inst) by eassumption;
+    exact M0.
+Qed.
+
+End MAP_FINAL.
+
+(* The semantics [final_step] of the concrete final values can be decomposed into a
+   [map_final_opt] from [finalA reg] to [finalA val] and an execution [final_step_v] *)
+
+Lemma eval_builtin_arg_v [A] ge (f : A -> val) sp m ba v:
+  eval_builtin_arg ge f sp m ba v <-> eval_builtin_arg ge (fun v => v) sp m (map_builtin_arg f ba) v.
+Proof.
+  split.
+  - induction 1; simpl; constructor; auto.
+  - remember (map_builtin_arg f ba) as mba eqn:ba_eq.
+    intro EVAL; revert ba ba_eq.
+    induction EVAL; simpl;
+    intros [ ]; inversion 1; subst; constructor; eauto.
+Qed.
+
+Lemma eval_builtin_args_v [A] ge (f : A -> val) sp m args vs:
+  eval_builtin_args ge f sp m args vs <->
+  eval_builtin_args ge (fun v => v) sp m (map (map_builtin_arg f) args) vs.
+Proof.
+  unfold eval_builtin_args.
+  rewrite list_forall2_map1.
+  split; (intro H; eapply list_forall2_imply; [exact H|do 4 intro; rewrite eval_builtin_arg_v; auto]).
+Qed.
+
+Section ValuesSemantic.
+  Variable (ge : genv).
+
+Definition find_function_v (fp: val + ident) : option fundef :=
+  match fp with
+  | inl v => Genv.find_funct ge v
+  | inr symb =>
+      match Genv.find_symbol ge symb with
+      | None => None
+      | Some b => Genv.find_funct_ptr ge b
+      end
+  end.
+
+  Variables (stack : list stackframe) (f : function) (sp : val)
+            (rs : regset) (m : mem) (bc : block_classification).
+
+Inductive final_step_v : finalA val -> trace -> state -> Prop :=
+  | vexec_Bgoto pc:
+      final_step_v (Bgoto pc) E0 (State stack f sp pc rs m bc)
+  | vexec_Breturn ov stk m' bc':
+      sp = (Vptr stk Ptrofs.zero) ->
+      Mem.free m stk 0 f.(fn_stacksize) = Some m' ->
+      final_step_v (Breturn ov) E0 (Returnstate stack (match ov with Some v => v | None => Vundef end) m' bc')
+  | vexec_Bcall sig fp args res pc' fd bc':
+      find_function_v fp = Some fd ->
+      funsig fd = sig ->
+      final_step_v (Bcall sig fp args res pc') E0 (Callstate (Stackframe res f sp pc' rs :: stack) fd args m bc')
+  | vexec_Btailcall sig fp args stk m' bc' fd:
+      find_function_v fp = Some fd ->
+      funsig fd = sig ->
+      sp = (Vptr stk Ptrofs.zero) ->
+      Mem.free m stk 0 f.(fn_stacksize) = Some m' ->
+      final_step_v (Btailcall sig fp args) E0 (Callstate stack fd args m' bc')
+  | vexec_Bbuiltin ef args res pc' vargs t vres m' bc':
+      eval_builtin_args ge (fun v => v) sp m args vargs ->
+      external_call ef ge vargs m t vres m' ->
+      final_step_v (Bbuiltin ef args res pc') t (State stack f sp pc' (regmap_setres res vres rs) m' bc')
+  | vexec_Bjumptable arg tbl n pc':
+      arg = Vint n ->
+      list_nth_z tbl (Int.unsigned n) = Some pc' ->
+      final_step_v (Bjumptable arg tbl) E0 (State stack f sp pc' rs m bc)
 .
 
-Definition eval_builtin_sargs (al: list (builtin_arg sval)) (vl: list val) : Prop :=
-  list_forall2 eval_builtin_sarg al vl.
+End ValuesSemantic.
 
-End EVAL_BUILTIN_SARG.
-
-(* Relation between [eval_builtin_sarg] and [eval_builtin_arg]:*)
-
-Lemma eval_builtin_sarg_iff [A B : Type] ctx (fs : A -> option sval) (fb : A -> option B) (fv : B -> val)
-  (arg : builtin_arg A) (sarg : builtin_arg sval) (barg : builtin_arg B) (m : mem) (v : val)
-  (MATCH: forall (x : A) (y : B) (sv : sval),
-            fs x = Some sv -> fb x = Some y ->
-            eval_sval ctx sv = Some (fv y))
-  (MAP0: map_builtin_arg_opt fs arg = Some sarg)
-  (MAP1: map_builtin_arg_opt fb arg = Some barg):
-  eval_builtin_sarg ctx m sarg v <-> eval_builtin_arg (cge ctx) fv (csp ctx) m barg v.
+Lemma find_function_iff_v (fp : reg + ident) (rs : regset):
+  exists fp_v,
+    map_sum_left_opt (fun r => Some rs#r) fp = Some fp_v /\
+  forall ge,
+    find_function ge fp rs = find_function_v ge fp_v.
 Proof.
-  split; intro EVAL.
-  - revert arg barg MAP0 MAP1. induction EVAL; intros arg barg;
-      set (g := eval_builtin_arg _ _ _ _ _ _); (* avoid the destruction of the if-then-else in [eval_BA_addptr] *)
-      case arg as []; simpl; repeat autodestruct; intros; simplify_someHyps;
-      subst g.
-    all:try solve [econstructor; eauto].
-    intros EVAL FB FS. rewrite (MATCH _ _ _ FS FB) in EVAL. injection EVAL as <-.
-    apply eval_BA.
-  - revert arg sarg MAP0 MAP1. induction EVAL; intros arg sarg; simpl;
-      set (g := eval_builtin_sarg _ _ _ _);
-      case arg as []; simpl; repeat autodestruct; intros; simplify_someHyps;
-      subst g.
-    all:solve [econstructor; eauto].
+  destruct fp; repeat esplit.
 Qed.
 
-(* Under a [match_sreg ctx sreg rs] assumption, the following diagram commutes:
-
-   arg : builtin_arg reg   -------------------------
-         |                                         |
-         | map_builtin_arg(_opt) sreg              | eval_builtin_arg rs
-         V                                         V
-   b : builtin_arg sval  ------------------->  varg : val
-                          eval_builtin_sarg
- *)
-
-Lemma map_builtin_arg_opt_id A (f : A -> option A) b
-  (FID: forall x, f x = Some x):
-  map_builtin_arg_opt f b = Some b.
+Lemma final_step_iff_v f sp rs m bc (fin : final):
+  exists fin_v,
+    map_final_opt (fun r => Some rs#r) fin = Some fin_v /\
+  forall ge (stk : list stackframe) (t : trace) (s : state),
+    final_step ge stk f sp rs m bc fin t s <-> final_step_v ge stk f sp rs m bc fin_v t s.
 Proof.
-  induction b; simpl; rewrite ?FID, ?IHb1, ?IHb2; reflexivity.
+  Local Ltac slv :=
+    do 2 esplit; [reflexivity|split; inversion 1; econstructor; eauto].
+  destruct fin; simpl.
+  3,4: ecase find_function_iff_v as (? & -> & ?);
+       erewrite map_opt_tot by reflexivity.
+  all: try solve [slv; congruence].
+  - (* Breturn *)
+    destruct res; slv.
+  - (* Bbuiltin *)
+    erewrite map_opt_tot by (intros ? _; erewrite map_builtin_arg_opt_tot; reflexivity).
+    slv; rewrite <- eval_builtin_args_v in *; auto.
 Qed.
 
-Lemma builtin_arg_opt_map_eval_iff ctx rs m arg varg
-  (sreg : reg -> option sval) (b: builtin_arg sval)
-  (MAP : map_builtin_arg_opt sreg arg = Some b)
-  (MATCH : match_sreg ctx sreg rs):
-  eval_builtin_sarg ctx m b varg <->
-  eval_builtin_arg (cge ctx) (fun r => rs # r) (csp ctx) m arg varg.
-Proof.
-  eapply eval_builtin_sarg_iff with (fb := fun r => Some r); try eassumption.
-  - injection 2 as ->. eauto.
-  - apply map_builtin_arg_opt_id. reflexivity.
-Qed.
+(* Evaluation of symbolic final values *)
 
 Definition eval_builtin_sval ctx : builtin_arg sval -> option (builtin_arg val) :=
   map_builtin_arg_opt (eval_sval ctx).
@@ -835,118 +907,8 @@ Definition eval_builtin_sval ctx : builtin_arg sval -> option (builtin_arg val) 
 Definition eval_list_builtin_sval ctx : list (builtin_arg sval) -> option (list (builtin_arg val)) :=
   map_opt (eval_builtin_sval ctx).
 
-(*
-   bs : builtin_arg sval   -------------------------
-         |                                         |
-         | eval_builtin_sval                       | eval_builtin_sarg
-         V                                         V
-   b : builtin_arg val   ------------------->  varg : val
-                          eval_builtin_arg
- *)
-
-Lemma eval_builtin_sval_arg ctx bs:
-  forall ba m v, 
-  eval_builtin_sval ctx bs = Some ba ->
-  eval_builtin_arg (cge ctx) (fun id => id) (csp ctx) m ba v ->
-  eval_builtin_sarg ctx m bs v.
-Proof.
-  unfold eval_builtin_sval;
-  intros ba m v MAP EVAL.
-  eapply eval_builtin_sarg_iff with (fs := fun id => Some id) (fb := eval_sval ctx) in EVAL. exact EVAL.
-  - injection 1 as ->. auto.
-  - apply map_builtin_arg_opt_id. reflexivity.
-  - assumption.
-Qed.
-
-Lemma eval_builtin_sarg_sval ctx m v: forall bs,
-  eval_builtin_sarg ctx m bs v ->
-  exists ba,
-    eval_builtin_sval ctx bs = Some ba
-    /\ eval_builtin_arg (cge ctx) (fun id => id) (csp ctx) m ba v.
-Proof.
-  intros bs EVAL.
-  assert (E: eval_builtin_sval ctx bs <> None). {
-    unfold eval_builtin_sval; induction EVAL; simpl; repeat autodestruct; congruence.
-  }
-  case (eval_builtin_sval ctx bs) as [ba|] eqn:BA. 2:congruence.
-  exists ba. split. reflexivity.
-  eapply eval_builtin_sarg_iff with (fs := fun id => Some id) (fb := eval_sval ctx) in EVAL. exact EVAL.
-  - injection 1 as ->. auto.
-  - apply map_builtin_arg_opt_id. reflexivity.
-  - assumption.
-Qed.
-
-Lemma eval_builtin_sval_args ctx lbs:
-  forall lba m v, 
-  eval_list_builtin_sval ctx lbs = Some lba ->
-  list_forall2 (eval_builtin_arg (cge ctx) (fun id => id) (csp ctx) m) lba v ->
-  eval_builtin_sargs ctx m lbs v.
-Proof.
-  unfold eval_builtin_sargs, eval_list_builtin_sval; induction lbs; simpl; intros lba m v.
-  - injection 1 as <-. inversion 1. econstructor.
-  - repeat autodestruct. injection 3 as <-. inversion 1.
-    econstructor.
-    + eapply eval_builtin_sval_arg; eauto.
-    + eapply IHlbs; eauto.
-Qed.
-
-Lemma eval_builtin_sargs_sval ctx m lv: forall lbs,
-  eval_builtin_sargs ctx m lbs lv ->
-  exists lba,
-    eval_list_builtin_sval ctx lbs = Some lba
-    /\ list_forall2 (eval_builtin_arg (cge ctx) (fun id => id) (csp ctx) m) lba lv.
-Proof.
-  unfold eval_list_builtin_sval. induction 1.
-  - eexists. constructor.
-    + simpl. reflexivity.
-    + constructor.
-  - destruct IHlist_forall2 as (lba & A & B).
-    apply eval_builtin_sarg_sval in H. destruct H as (ba & A' & B').
-    eexists. constructor.
-    + simpl. rewrite A'. rewrite A. reflexivity.
-    + constructor; assumption.
-Qed.
-
-Lemma eval_builtin_sval_correct ctx m: forall bs1 v bs2,
-  eval_builtin_sarg ctx m bs1 v ->
-  (eval_builtin_sval ctx bs1) = (eval_builtin_sval ctx bs2) ->
-  eval_builtin_sarg ctx m bs2 v.
-Proof.
-  intros. exploit eval_builtin_sarg_sval; eauto.
-  intros (ba & X1 & X2).
-  eapply eval_builtin_sval_arg; eauto.
-  congruence.
-Qed.
-
-Lemma eval_list_builtin_sval_correct ctx m vargs: forall lbs1,
-  eval_builtin_sargs ctx m lbs1 vargs ->
-  forall lbs2, (eval_list_builtin_sval ctx lbs1) = (eval_list_builtin_sval ctx lbs2) ->
-  eval_builtin_sargs ctx m lbs2 vargs.
-Proof.
-  intros. exploit eval_builtin_sargs_sval; eauto.
-  intros (ba & X1 & X2).
-  eapply eval_builtin_sval_args; eauto.
-  congruence.
-Qed.
-
-End Builtins.
-
-(** * Symbolic (final) value of a block *)
-
-Inductive sfval :=
-  | Sgoto (pc: exit)
-  | Scall (sig:signature) (svos: sval + ident) (lsv:list_sval) (res:reg) (pc:exit)
-  | Stailcall: signature -> sval + ident -> list_sval -> sfval
-  | Sbuiltin (ef:external_function) (sargs: list (builtin_arg sval)) (res: builtin_res reg) (pc:exit)
-  | Sjumptable (sv: sval) (tbl: list exit)
-  | Sreturn: option sval -> sfval
-.
-
-Definition sfind_function ctx (svos : sval + ident): option fundef :=
-  match svos with
-  | inl sv => SOME v <- eval_sval ctx sv IN Genv.find_funct (cge ctx) v
-  | inr symb => SOME b <- Genv.find_symbol (cge ctx) symb IN Genv.find_funct_ptr (cge ctx) b
-  end.
+Definition eval_final_sval ctx : sfval -> option (finalA val) :=
+  map_final_opt (eval_sval ctx).
 
 (** We encapsulate the context of execution of a block in order
    to specify it with the associated function *)
@@ -954,44 +916,6 @@ Record iblock_function_context := Bfctx {
   cf: function;
   cc:> iblock_common_context
 }.
-
-Import ListNotations.
-Local Open Scope list_scope.
-
-Inductive sem_sfval ctx stk : sfval -> regset -> mem -> trace -> state -> Prop :=
-  | exec_Sgoto pc rs m:
-      sem_sfval ctx stk (Sgoto pc) rs m E0 (State stk (cf ctx) (csp ctx) pc rs m (ctx_bc ctx))
-  | exec_Sreturn pstk osv rs m m' bc' v:
-      (csp ctx) = (Vptr pstk Ptrofs.zero) ->
-      Mem.free m pstk 0 (cf ctx).(fn_stacksize) = Some m' ->
-      match osv with Some sv => eval_sval ctx sv | None => Some Vundef end = Some v ->
-      sem_sfval ctx stk (Sreturn osv) rs m
-         E0 (Returnstate stk v m' bc')
-  | exec_Scall rs m sig svos lsv args res pc fd bc':
-      sfind_function ctx svos = Some fd ->
-      funsig fd = sig ->
-      eval_list_sval ctx lsv = Some args ->
-      sem_sfval ctx stk (Scall sig svos lsv res pc) rs m
-        E0 (Callstate (Stackframe res (cf ctx) (csp ctx) pc rs::stk) fd args m bc')
-  | exec_Stailcall pstk rs m sig svos args fd m' bc' lsv:
-      sfind_function ctx svos = Some fd ->
-      funsig fd = sig ->
-      (csp ctx) = Vptr pstk Ptrofs.zero ->
-      Mem.free m pstk 0 (cf ctx).(fn_stacksize) = Some m' ->
-      eval_list_sval ctx lsv = Some args ->
-      sem_sfval ctx stk (Stailcall sig svos lsv) rs m
-        E0 (Callstate stk fd args m' bc')
-  | exec_Sbuiltin m' bc' rs m vres res pc t sargs ef vargs:
-      eval_builtin_sargs ctx m sargs vargs ->
-      external_call ef (cge ctx) vargs m t vres m' ->
-      sem_sfval ctx stk (Sbuiltin ef sargs res pc) rs m
-        t (State stk (cf ctx) (csp ctx) pc (regmap_setres res vres rs) m' bc')
-  | exec_Sjumptable sv tbl pc' n rs m:
-      eval_sval ctx sv = Some (Vint n) ->
-      list_nth_z tbl (Int.unsigned n) = Some pc' ->
-      sem_sfval ctx stk (Sjumptable sv tbl) rs m
-        E0 (State stk (cf ctx) (csp ctx) pc' rs m (ctx_bc ctx))
-.
 
 (** * Preservation properties under a [simu_proof_context] *)
 
@@ -1073,20 +997,10 @@ Proof.
   rewrite !eval_sval_preserved; auto.
 Qed.
 
-Lemma eval_builtin_sval_preserved sv:
-  eval_builtin_sval (bcctx1 ctx) sv = eval_builtin_sval (bcctx2 ctx) sv.
+Lemma eval_final_sval_preserved (sfv : sfval):
+  eval_final_sval (bcctx1 ctx) sfv = eval_final_sval (bcctx2 ctx) sfv.
 Proof.
-  unfold eval_builtin_sval; induction sv; simpl in *; auto.
-  all: try (erewrite eval_sval_preserved by eauto); trivial.
-  all: erewrite IHsv1, IHsv2 by eauto; reflexivity.
-Qed.
-
-Lemma eval_list_builtin_sval_preserved lsv:
-  eval_list_builtin_sval (bcctx1 ctx) lsv = eval_list_builtin_sval (bcctx2 ctx) lsv.
-Proof.
-  unfold eval_list_builtin_sval; induction lsv; simpl in *; auto.
-  erewrite eval_builtin_sval_preserved, IHlsv.
-  reflexivity.
+  apply (map_opt_inst_ext map_final_opt_inst), eval_sval_preserved.
 Qed.
 
 Lemma eval_scondition_preserved cond lsv:
@@ -1135,25 +1049,6 @@ Lemma senv_symbol_address_preserved id ofs:
 Proof.
   unfold Senv.symbol_address. rewrite senv_find_symbol_preserved.
   reflexivity.
-Qed.
-
-Lemma eval_builtin_sarg_preserved m: forall bs varg,
-  eval_builtin_sarg (bcctx1 ctx) m bs varg ->
-  eval_builtin_sarg (bcctx2 ctx) m bs varg.
-Proof.
-  induction 1; simpl.
-  all: try (constructor; auto).
-  - rewrite <- eval_sval_preserved. assumption.
-  - rewrite <- senv_symbol_address_preserved. assumption.
-  - rewrite senv_symbol_address_preserved. eapply seval_BA_addrglobal.
-Qed.
-
-Lemma eval_builtin_sargs_preserved m lbs vargs:
-  eval_builtin_sargs (bcctx1 ctx) m lbs vargs ->
-  eval_builtin_sargs (bcctx2 ctx) m lbs vargs.
-Proof.
-  induction 1; constructor; eauto.
-  eapply eval_builtin_sarg_preserved; auto.
 Qed.
 
 End SymbValPreserved.
@@ -1510,15 +1405,15 @@ End SIS_OPERATIONS.
 
 (** outcome of a symbolic execution path *)
 
-Record poutcome (istate : Type) := sout {
+Record poutcome (istate fin : Type) := sout {
    _sis: istate;
-   _sfv: sfval;
+   _sfv: fin;
 }.
-Arguments sout {_}.
-Arguments _sis [_].
-Arguments _sfv [_].
+Arguments sout {_ _}.
+Arguments _sis [_ _].
+Arguments _sfv [_ _].
 
-Definition soutcome := poutcome sistate.
+Definition soutcome := poutcome sistate sfval.
 
 (** symbolic state *)
 
@@ -1535,28 +1430,10 @@ Proof.
   case s as [? P]. apply P.
 Qed.
 
-Definition abort_soutcome (sis : sistate) : soutcome := sout (abort_sis sis) (Sreturn None).
+Definition abort_soutcome (sis : sistate) : soutcome := sout (abort_sis sis) (Breturn None).
 Program Definition abort_sstate (sis : sistate) : sstate := fun _ => abort_soutcome sis.
-Definition error_soutcome (sis : sistate) : soutcome := sout (error_sis sis) (Sreturn None).
+Definition error_soutcome (sis : sistate) : soutcome := sout (error_sis sis) (Breturn None).
 Program Definition error_sstate (sis : sistate) : sstate := fun _ => error_soutcome sis.
-
-(** transition (t,cs) produced by a sstate in initial context ctx *)
-Definition sem_sstate (ctx: iblock_function_context) stk t cs (ss : sstate) : Prop :=
-  let (sis, sfv) := get_soutcome ctx ss in
-  exists rs m,
-    sem_sistate ctx sis rs m /\
-    sem_sfval ctx stk sfv rs m t cs.
-
-Lemma run_sem_sstate (ctx: iblock_function_context) (ss : sstate) sis sfv:
-  get_soutcome ctx ss = sout sis sfv ->
-  forall rs m stk cs t, 
-  sem_sistate ctx sis rs m ->
-  sem_sfval ctx stk sfv rs m t cs ->
-  sem_sstate ctx stk t cs ss.
-Proof.
-  unfold sem_sstate; intros ->; eauto.
-Qed.
-
 
 (** Function to transform a list of reg into a list of symbolic values
    (i.e. the [list_sval] type). It may fail if the register does not evaluate correctly. *)
@@ -1575,12 +1452,6 @@ Proof.
   induction l; simpl. reflexivity.
   rewrite IHl. repeat autodestruct.
 Qed.
-(** Function to transform a list of builtin args
-    reg in a list of symbolic values builtin args, it may fail.
-    We use it to traduce the BTL [list (builtin_arg reg)] into a [list (builtin_arg sval)] *)
-Definition bamap_opt {A B}:
-  (builtin_arg A -> option (builtin_arg B)) -> list (builtin_arg A) -> option (list (builtin_arg B)) :=
-  map_opt.
 
 Lemma eval_lmap_sv ctx sreg l rs lsv
   (MATCH : match_sreg ctx sreg rs)
@@ -1594,124 +1465,38 @@ Proof.
     intros; erewrite MATCH, IHl; eauto.
 Qed.
 
-Lemma eval_bamap_opt_iff [ctx sreg args rs m sargs]
-  (MATCH : match_sreg ctx sreg rs)
-  (BAMAP : bamap_opt (map_builtin_arg_opt sreg) args = Some sargs)
-  vargs:
-  eval_builtin_sargs ctx m sargs vargs <->
-  eval_builtin_args (cge ctx) (fun r : reg => rs # r) (csp ctx) m args vargs.
-Proof.
-  revert sargs vargs BAMAP; unfold bamap_opt.
-  induction args as [|a l]; simpl; do 2 intro.
-  - try_simplify_someHyps; split; inversion 1; constructor.
-  - repeat autodestruct; try_simplify_someHyps; intros.
-    case vargs as [|v0 vs]. { split; inversion 1. }
-    unfold eval_builtin_sargs, eval_builtin_args in *; rewrite !list_forall2_cons_iff.
-    erewrite builtin_arg_opt_map_eval_iff; eauto.
-    erewrite IHl by eauto.
-    reflexivity.
-Qed.
-
 (** Symbolic execution of BTL blocks *)
 
 Section SEXEC.
 
 (** * Symbolic execution of final step *)
 
-Definition sum_left_optmap {A B C} (f : A -> option B) (x : A + C): option (B + C) :=
-  match x with
-  | inl y => SOME r <- f y IN Some (inl r)
-  | inr z => Some (inr z)
-  end.
+Definition sexec_final_sfv (i: final) (sreg: reg -> option sval): option sfval :=
+  map_final_opt sreg i.
 
-Definition sexec_final_sfv (i: final) (sreg: reg -> option  sval): option sfval := 
-  match i with
-  | Bgoto pc => Some (Sgoto pc)
-  | Bcall sig ros args res pc => 
-    SOME svos <- sum_left_optmap sreg ros IN
-    SOME sargs <- lmap_sv sreg args IN
-    Some (Scall sig svos sargs res pc)
-  | Btailcall sig ros args =>
-    SOME svos <- sum_left_optmap sreg ros IN
-    SOME sargs <- lmap_sv sreg args IN
-    Some (Stailcall sig svos sargs)
-  | Bbuiltin ef args res pc =>
-    SOME sargs <- bamap_opt (map_builtin_arg_opt sreg) args IN
-    Some (Sbuiltin ef sargs res pc)
-  | Breturn None => Some (Sreturn None)
-  | Breturn (Some r) =>
-    SOME sv <- sreg r IN
-    Some (Sreturn (Some sv))
-  | Bjumptable reg tbl =>
-    SOME sv <- sreg reg IN
-    Some (Sjumptable sv tbl)
-  end.
+Definition sfv_equiv (ctx : iblock_function_context) sfv rs m fin : Prop :=
+  exists fin_v,
+    eval_final_sval ctx sfv = Some fin_v /\
+  forall stk t sf,
+    final_step_v (cge ctx) stk (cf ctx) (csp ctx) rs m (ctx_bc ctx) fin_v t sf <->
+    final_step   (cge ctx) stk (cf ctx) (csp ctx) rs m (ctx_bc ctx) fin   t sf.
 
-Local Hint Constructors sem_sfval: core.
-
-Lemma sexec_final_sfv_correct (ctx: iblock_function_context) stk i sis t rs m s sfv:
-  sem_sistate ctx sis rs m ->
-  final_step (cge ctx) stk (cf ctx) (csp ctx) rs m (ctx_bc ctx) i t s ->
-  sexec_final_sfv i sis = Some sfv ->
-  sem_sfval ctx stk sfv rs m t s.
+Lemma sexec_final_sfv_correct (ctx: iblock_function_context) i sis rs m sfv
+  (SEM : sem_sistate ctx sis rs m)
+  (SE : sexec_final_sfv i sis = Some sfv):
+  sfv_equiv ctx sfv rs m i.
 Proof.
-  intros (PRE&MEM&REG).
-  destruct 1; subst; simpl; intros; intuition eauto;
-  try_simplify_someHyps; repeat autodestruct; try_simplify_someHyps.
-  + (* Bcall *) 
-     intros; eapply exec_Scall; auto.
-    - unfold sum_left_optmap in *; try_simplify_someHyps; repeat autodestruct; try_simplify_someHyps.
-      intros; erewrite REG; eauto.
-    - erewrite eval_lmap_sv; simpl; intuition eauto.
-  + (* Btailcall *) intros. eapply exec_Stailcall; eauto.
-    - unfold sum_left_optmap in *; try_simplify_someHyps; repeat autodestruct; try_simplify_someHyps.
-      intros; erewrite REG; eauto.
-    - erewrite eval_lmap_sv; simpl; intuition eauto.
-  + (* Bbuiltin *) intros. eapply exec_Sbuiltin; eauto.
-    eapply eval_bamap_opt_iff; eauto.
-  + (* Bjumptable *) intros. eapply exec_Sjumptable; eauto.
-    erewrite REG; eauto. congruence.
-Qed.
-
-Local Hint Constructors final_step: core.
-
-Lemma sexec_final_sfv_exact (ctx: iblock_function_context) stk i sis t rs m s sfv:
-  sem_sistate ctx sis rs m ->
-  sexec_final_sfv i sis = Some sfv ->
-  sem_sfval ctx stk sfv rs m t s
-  -> final_step (cge ctx) stk (cf ctx) (csp ctx) rs m (ctx_bc ctx) i t s.
-Proof.
-  intros (PRE&MEM&REG) SEXEC LAST.
-  destruct i; simpl in *; try_simplify_someHyps;
-  repeat autodestruct; try_simplify_someHyps; intros; inv LAST; eauto.
-  + (* Breturn Some *)
-     erewrite REG in *; eauto. try_simplify_someHyps.
-     intros; fold (regmap_optget (Some r) Vundef rs).
-     eapply exec_Breturn; eauto.
-  + (* Breturn None *)
-    try_simplify_someHyps.
-    intros; fold (regmap_optget None Vundef rs).
-    eapply exec_Breturn; eauto.
-  + (* Bcall *)
-    erewrite eval_lmap_sv in *; simpl; eauto.
-    try_simplify_someHyps.
-    intros; eapply exec_Bcall; eauto.
-    destruct fn; simpl in * |- *; try_simplify_someHyps.
-    autodestruct. try_simplify_someHyps.
-    intros; erewrite REG in *; eauto.
-  + (* Btailcall *)
-    erewrite eval_lmap_sv in *; simpl; eauto.
-    try_simplify_someHyps.
-    intros; eapply exec_Btailcall; eauto.
-    destruct fn; simpl in * |- *; try_simplify_someHyps.
-    autodestruct. try_simplify_someHyps.
-    intros; erewrite REG in *; eauto.
-  + (* Bbuiltin *)
-    eapply exec_Bbuiltin; eauto.
-    eapply eval_bamap_opt_iff; eauto.
-  + (* Bjumptable *)
-    eapply exec_Bjumptable; eauto.
-    erewrite REG in *; try_simplify_someHyps.
+  ecase final_step_iff_v as (fin_v & MAP0 & FIN_IFF).
+  exists fin_v. split. 2:symmetry; apply FIN_IFF.
+  unfold eval_final_sval.
+  rewrite <- MAP0; clear MAP0.
+  pose proof (REW := SE); eapply (map_opt_inst_bind1 map_final_opt_inst) in REW as ->.
+  apply (map_opt_inst_alive_annot map_final_opt_inst) in SE as [i_a AN].
+  do 2 (pose proof (REW := AN); eapply (map_opt_inst_bind1 map_final_opt_inst) in REW as ->).
+  apply (map_opt_inst_ext map_final_opt_inst).
+  intros [? SIS]; simpl.
+  apply elim_alive in SIS as (sv & SIS); rewrite SIS.
+  apply SEM in SIS; auto.
 Qed.
 
 (** * symbolic execution of basic instructions *)
@@ -2098,11 +1883,6 @@ Section SEXEC_CORRECT.
 
   Hypothesis HYPF : `sisf.(sis_hyp) ctx.
 
-  Definition sfv_equiv rsf mf fin : Prop :=
-    forall stk t sf,
-      sem_sfval ctx stk sfv rsf mf t sf <->
-      final_step (cge ctx) stk (cf ctx) (csp ctx) rsf mf (ctx_bc ctx) fin t sf.
-
   Lemma sisf_not_abort sis
     (SOK : sis_ok ctx sis):
     ~get_soutcome ctx (abort_sstate sis) = sout sisf sfv.
@@ -2117,7 +1897,7 @@ Section SEXEC_CORRECT.
     autodestruct; try abort_absurd.
 
   Definition step_correct (sem : regset -> mem -> final -> Prop) : Prop :=
-    (forall rsf mf fin, sem rsf mf fin -> sem_sistate ctx sisf rsf mf /\ sfv_equiv rsf mf fin) /\
+    (forall rsf mf fin, sem rsf mf fin -> sem_sistate ctx sisf rsf mf /\ sfv_equiv ctx sfv rsf mf fin) /\
     (sis_ok ctx sisf -> exists rsf mf fin, sem rsf mf fin).
 
   Lemma step_correct_intro_under (H : Prop) (sem : regset -> mem -> final -> Prop)
@@ -2228,10 +2008,7 @@ Section SEXEC_CORRECT.
       split.
       + intros ? ? ? (? & ? & ?); subst.
         split; auto.
-        intros stk t sf.
-        split; intro.
-        * eapply sexec_final_sfv_exact; eauto.
-        * eapply sexec_final_sfv_correct; eauto.
+        eapply sexec_final_sfv_correct; eauto.
       + repeat esplit.
 
     - (* Bnop *)
@@ -2367,38 +2144,44 @@ End SEXEC.
 
 (** * Simulation properties on internal states *)
 
-Inductive svident_simu ctx: (sval + ident) -> (sval + ident) -> Prop :=
-  | Sleft_simu sv1 sv2
-      (SIMU: sval_equiv ctx sv1 sv2)
-      :svident_simu ctx (inl sv1) (inl sv2)
-  | Sright_simu id1 id2
-      (IDSIMU: id1 = id2)
-      :svident_simu ctx (inr id1) (inr id2)
-  .
+Definition svident_simu ctx (fp0 fp1 : sval + ident) : Prop :=
+  map_sum_left_opt (eval_sval ctx) fp0 = map_sum_left_opt (eval_sval ctx) fp1.
 
 Definition bargs_simu ctx (args1 args2: list (builtin_arg sval)): Prop :=
   eval_list_builtin_sval ctx args1 = eval_list_builtin_sval ctx args2.
 
+(* NOTE this definition is stronger than [eval_final_sval ctx sfv0 = eval_final_sval ctx sf1]
+   because it also ensures [si_sfv_morph]. *)
 Inductive sfv_simu ctx: sfval -> sfval -> Prop :=
-  | Sgoto_simu pc: sfv_simu ctx (Sgoto pc) (Sgoto pc)
-  | Scall_simu sig ros1 ros2 args1 args2 r pc
+  | Bgoto_simu pc: sfv_simu ctx (Bgoto pc) (Bgoto pc)
+  | Bcall_simu sig ros1 ros2 args1 args2 r pc
       (SVID: svident_simu ctx ros1 ros2)
-      (ARGS: eval_list_sval ctx args1 = eval_list_sval ctx args2)
-      :sfv_simu ctx (Scall sig ros1 args1 r pc) (Scall sig ros2 args2 r pc)
-  | Stailcall_simu sig ros1 ros2 args1 args2
+      (ARGS: map_opt (eval_sval ctx) args1 = map_opt (eval_sval ctx) args2)
+      :sfv_simu ctx (Bcall sig ros1 args1 r pc) (Bcall sig ros2 args2 r pc)
+  | Btailcall_simu sig ros1 ros2 args1 args2
       (SVID: svident_simu ctx ros1 ros2)
-      (ARGS: eval_list_sval ctx args1 = eval_list_sval ctx args2)
-      :sfv_simu ctx (Stailcall sig ros1 args1) (Stailcall sig ros2 args2)
-  | Sbuiltin_simu ef lba1 lba2 br pc
+      (ARGS: map_opt (eval_sval ctx) args1 = map_opt (eval_sval ctx) args2)
+      :sfv_simu ctx (Btailcall sig ros1 args1) (Btailcall sig ros2 args2)
+  | Bbuiltin_simu ef lba1 lba2 br pc
       (BARGS: bargs_simu ctx lba1 lba2)
-      :sfv_simu ctx (Sbuiltin ef lba1 br pc) (Sbuiltin ef lba2 br pc)
-  | Sjumptable_simu sv1 sv2 lpc
+      :sfv_simu ctx (Bbuiltin ef lba1 br pc) (Bbuiltin ef lba2 br pc)
+  | Bjumptable_simu sv1 sv2 lpc
       (VAL: eval_sval ctx sv1 = eval_sval ctx sv2)
-      :sfv_simu ctx (Sjumptable sv1 lpc) (Sjumptable sv2 lpc)
-  | simu_Sreturn osv1 osv2
+      :sfv_simu ctx (Bjumptable sv1 lpc) (Bjumptable sv2 lpc)
+  | Breturn_simu osv1 osv2
       (OPT:optsv_simu ctx osv1 osv2)
-      :sfv_simu ctx (Sreturn osv1) (Sreturn osv2)
+      :sfv_simu ctx (Breturn osv1) (Breturn osv2)
 .
+
+Lemma sfv_simu_eval ctx sfv0 sfv1
+  (SIMU : sfv_simu ctx sfv0 sfv1):
+  eval_final_sval ctx sfv0 = eval_final_sval ctx sfv1.
+Proof.
+  inversion SIMU; try inversion OPT; simpl;
+  unfold svident_simu, bargs_simu, eval_list_builtin_sval, eval_builtin_sval in *;
+  rewrite ?SVID, ?ARGS, ?BARGS, ?VAL, ?SIMU0;
+  try reflexivity.
+Qed.
 
 (* sis2 simulates sis1 *)
 Definition sistate_simu ctx (sis1 sis2:sistate): Prop :=
@@ -2878,26 +2661,26 @@ Qed.
 
 (** Computes the set of invariants for a final symbolic value *)
 
-Definition si_sfv_set (gm: node -> csasv) (sfv : sfval) : Prop * (fpasv -> Prop) :=
-  match sfv with
-  | Sgoto pc =>
+Definition si_sfv_set [A] (gm: node -> csasv) (fin : finalA A) : Prop * (fpasv -> Prop) :=
+  match fin with
+  | Bgoto pc =>
       (True, eq (siof (gm pc)))
-  | Scall sig svid args res pc =>
+  | Bcall sig svid args res pc =>
       (test_clobberable (gm pc) res = true, eq (siof (csi_remove res (gm pc))))
-  | Sbuiltin ef args bres pc =>
+  | Bbuiltin ef args bres pc =>
       match reg_builtin_res bres with
       | Some r =>
           (test_clobberable (gm pc) r = true, eq (siof (csi_remove r (gm pc))))
       | None =>
           (test_csifreem (gm pc) = true, eq (siof (gm pc)))
       end
-  | Stailcall _ _ _ | Sreturn _ =>
+  | Btailcall _ _ _ | Breturn _ =>
       (True, fun _ => False)
-  | Sjumptable sv lpc =>
+  | Bjumptable sv lpc =>
       (True, fun si => exists pc, In pc lpc /\ siof (gm pc) = si)
   end.
 
-Definition si_sfv ctx sis gm sfv (si : fpasv) : Prop :=
+Definition si_sfv [A] ctx sis gm (sfv : finalA A) (si : fpasv) : Prop :=
   let (p, s) := si_sfv_set gm sfv in
   p /\ forall si0, s si0 -> si_le_on ctx sis si0 si.
 
@@ -2906,6 +2689,14 @@ Lemma si_sfv_morph ctx sis gm sfv0 sfv1 si:
   si_sfv ctx sis gm sfv0 si <-> si_sfv ctx sis gm sfv1 si.
 Proof.
   inversion 1; reflexivity.
+Qed.
+
+Lemma si_sfv_map_final [A B] (f : A -> option B) ctx sis gm sfv0 sfv1 si:
+  map_final_opt f sfv0 = Some sfv1 ->
+  si_sfv ctx sis gm sfv0 si <-> si_sfv ctx sis gm sfv1 si.
+Proof.
+  unfold map_final_opt, si_sfv, si_sfv_set.
+  repeat autodestruct; try_simplify_someHyps; reflexivity.
 Qed.
 
 (** * High-Level specification of the symbolic simulation test as predicate [match_sexec_si] *)
