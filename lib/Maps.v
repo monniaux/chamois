@@ -47,6 +47,14 @@ Set Implicit Arguments.
 Local Open Scope option_monad_scope.
 Local Open Scope impure.
 
+(* Auxiliary definition for [Tree.combine_mostdef] *)
+
+Inductive p_mostdef [A : Type] (p : A -> A -> A -> Prop): option A -> option A -> option A -> Prop :=
+ | PMostDef2  (x0 x1 x : A) (P : p x0 x1 x) : p_mostdef p (Some x0) (Some x1) (Some x)
+ | PMostDef1L (x : A) : p_mostdef p (Some x) None (Some x)
+ | PMostDef1R (x : A) : p_mostdef p None (Some x) (Some x)
+ | PMostDef0  : p_mostdef p None None None.
+
 (** * The abstract signatures of trees *)
 
 Module Type TREE.
@@ -158,6 +166,11 @@ Module Type TREE.
     forall (A: Type), (A -> A -> ?? A) -> t A -> t A -> ?? (t A).
   Parameter f_imp_mostdef:
     forall (A: Type), (A -> A -> ?? A) -> option A -> option A -> ?? (option A).
+  Axiom gcombine_imp_mostdef_spec:
+    forall (A: Type) (imp_mostdef : A -> A -> ?? A) (m1 m2 : t A),
+    WHEN combine_imp_mostdef imp_mostdef m1 m2 ~> m3 THEN
+    forall (i : elt),
+    p_mostdef (fun a1 a2 a3 => imp_mostdef a1 a2 ~~> a3) (get i m1) (get i m2) (get i m3).
   (* When one of the source trees and the combined tree are defined for an index [i],
      then the defined value of the source must be equal to the combined one. *)
   Axiom gcombine_imp_mostdef_or_ok:
@@ -187,8 +200,6 @@ Module Type TREE.
      undefined, then both source trees are undefined on [i]. *)
   Axiom gcombine_imp_mostdef_none_rev:
     forall (A: Type) (imp_mostdef: A -> A -> ?? A),
-    (forall a1 a2, WHEN imp_mostdef a1 a2 ~> exta1 THEN
-      WHEN imp_mostdef a1 a2 ~> exta2 THEN exta1 = exta2) ->
     forall (m1 m2: t A) (i: elt),
     WHEN combine_imp_mostdef imp_mostdef m1 m2 ~> m3 THEN
     get i m3 = None ->
@@ -1302,10 +1313,6 @@ Module PTree <: TREE.
 
   Variables A: Type.
   Variable imp_mostdef: A -> A -> ?? A.
-  Hypothesis imp_mostdef_determ: forall a1 a2,
-    WHEN imp_mostdef a1 a2 ~> exta1 THEN
-    WHEN imp_mostdef a1 a2 ~> exta2 THEN
-    exta1 = exta2.
 
   Definition f_imp_mostdef (o1 o2: option A): ?? (option A) :=
     match o1, o2 with
@@ -1336,23 +1343,6 @@ Module PTree <: TREE.
   Qed.
   Local Hint Resolve f_imp_mostdef_r: wlp.
 
-  Lemma f_imp_mostdef_lr: forall a1 a2,
-    WHEN f_imp_mostdef (Some a1) (Some a2) ~> oa3 THEN
-    oa3 <> None.
-  Proof.
-    wlp_simplify; inv H0; auto.
-  Qed.
-  Local Hint Resolve f_imp_mostdef_lr: wlp.
-
-  Lemma f_imp_mostdef_determ: forall oa1 oa2,
-    WHEN f_imp_mostdef oa1 oa2 ~> exta1 THEN
-    WHEN f_imp_mostdef oa1 oa2 ~> exta2 THEN
-    exta1 = exta2.
-  Proof.
-    wlp_simplify.
-  Qed.
-  Opaque f_imp_mostdef.
-
   Let combine_imp_mostdef_l := imp_map_filter1 (fun a => f_imp_mostdef (Some a) None).
   Let combine_imp_mostdef_r := imp_map_filter1 (fun a => f_imp_mostdef None (Some a)).
 
@@ -1377,14 +1367,30 @@ Module PTree <: TREE.
   Definition combine_imp_mostdef :=
     Eval cbv [combine_imp_mostdef_nonopt tree_rec2 tree_rec2'] in combine_imp_mostdef_nonopt.
 
+  Lemma gcombine_imp_mostdef_l_eq: forall m i,
+    WHEN combine_imp_mostdef_l m ~> fm THEN
+    get i fm = get i m.
+  Proof.
+    unfold combine_imp_mostdef_l; intros; wlp_simplify.
+    eapply gimp_map_filter1 in Hexta as ->. reflexivity.
+    autodestruct; eauto with wlp.
+  Qed.
+
+  Lemma gcombine_imp_mostdef_r_eq: forall m i,
+    WHEN combine_imp_mostdef_r m ~> fm THEN
+    get i fm = get i m.
+  Proof.
+    unfold combine_imp_mostdef_r; intros; wlp_simplify.
+    eapply gimp_map_filter1 in Hexta as ->. reflexivity.
+    autodestruct; eauto with wlp.
+  Qed.
+
   Lemma gcombine_imp_mostdef_l: forall m oa i,
     WHEN combine_imp_mostdef_l m ~> fm THEN
     get i m = oa ->
     get i fm = oa.
   Proof.
-    unfold combine_imp_mostdef_l; intros; wlp_simplify.
-    erewrite gimp_map_filter1; eauto. rewrite H.
-    autodestruct; eauto with wlp.
+    repeat intro; erewrite gcombine_imp_mostdef_l_eq; eassumption.
   Qed.
 
   Lemma gcombine_imp_mostdef_r: forall m oa i,
@@ -1392,9 +1398,7 @@ Module PTree <: TREE.
     get i m = oa ->
     get i fm = oa.
   Proof.
-    unfold combine_imp_mostdef_r; intros; wlp_simplify.
-    erewrite gimp_map_filter1; eauto. rewrite H.
-    autodestruct; eauto with wlp.
+    repeat intro; erewrite gcombine_imp_mostdef_r_eq; eassumption.
   Qed.
 
   Lemma gcombine_imp_mostdef_l_rev: forall m oa i,
@@ -1402,9 +1406,7 @@ Module PTree <: TREE.
     get i fm = oa ->
     get i m = oa.
   Proof.
-    unfold combine_imp_mostdef_l; intros; wlp_simplify.
-    erewrite gimp_map_filter1 in H; eauto.
-    autodestruct; eauto with wlp.
+    repeat intro; erewrite <- gcombine_imp_mostdef_l_eq; eassumption.
   Qed.
 
   Lemma gcombine_imp_mostdef_r_rev: forall m oa i,
@@ -1412,10 +1414,53 @@ Module PTree <: TREE.
     get i fm = oa ->
     get i m = oa.
   Proof.
-    unfold combine_imp_mostdef_r; intros; wlp_simplify.
-    erewrite gimp_map_filter1 in H; eauto.
-    autodestruct; eauto with wlp.
+    repeat intro; erewrite <- gcombine_imp_mostdef_r_eq; eassumption.
   Qed.
+  
+  Theorem gcombine_imp_mostdef_spec:
+    forall (m1 m2 : t A),
+    WHEN combine_imp_mostdef m1 m2 ~> m3 THEN
+    forall (i : elt),
+    p_mostdef (fun a1 a2 a3 => imp_mostdef a1 a2 ~~> a3) (get i m1) (get i m2) (get i m3).
+  Proof.
+    change combine_imp_mostdef with combine_imp_mostdef_nonopt.
+    induction m1 using tree_ind; induction m2 using tree_ind; intros.
+    - wlp_simplify; constructor.
+    - unfold combine_imp_mostdef_nonopt; rewrite unroll_tree_rec2_EN by auto.
+      wlp_simplify.
+      eapply gcombine_imp_mostdef_r_eq in Hexta as ->.
+      case get; constructor.
+    - unfold combine_imp_mostdef_nonopt; rewrite unroll_tree_rec2_NE by auto.
+      wlp_simplify.
+      eapply gcombine_imp_mostdef_l_eq in Hexta as ->.
+      case get; constructor.
+    - unfold combine_imp_mostdef_nonopt; rewrite unroll_tree_rec2_NN by auto.
+      wlp_simplify.
+      all: rewrite !gNode; destruct i;
+           [ eapply IHm0 | eapply IHm1 | constructor]; eauto.
+  Qed.
+
+  Hypothesis imp_mostdef_determ: forall a1 a2,
+    WHEN imp_mostdef a1 a2 ~> exta1 THEN
+    WHEN imp_mostdef a1 a2 ~> exta2 THEN
+    exta1 = exta2.
+
+  Lemma f_imp_mostdef_lr: forall a1 a2,
+    WHEN f_imp_mostdef (Some a1) (Some a2) ~> oa3 THEN
+    oa3 <> None.
+  Proof.
+    wlp_simplify; inv H0; auto.
+  Qed.
+  Local Hint Resolve f_imp_mostdef_lr: wlp.
+
+  Lemma f_imp_mostdef_determ: forall oa1 oa2,
+    WHEN f_imp_mostdef oa1 oa2 ~> exta1 THEN
+    WHEN f_imp_mostdef oa1 oa2 ~> exta2 THEN
+    exta1 = exta2.
+  Proof.
+    wlp_simplify.
+  Qed.
+  Opaque f_imp_mostdef.
 
   Theorem gcombine_imp_mostdef_or_ok:
       forall (m1 m2: t A) (a1 a2: A) (i: positive),
@@ -1478,19 +1523,10 @@ Module PTree <: TREE.
       get i m1 = None /\ get i m2 = None ->
       get i m3 = None.
   Proof.
-    change combine_imp_mostdef with combine_imp_mostdef_nonopt.
-    induction m1 using tree_ind; induction m2 using tree_ind; intros.
-    - wlp_simplify.
-    - unfold combine_imp_mostdef_nonopt; rewrite unroll_tree_rec2_EN by auto.
-      wlp_simplify. eapply gcombine_imp_mostdef_r; eauto.
-    - unfold combine_imp_mostdef_nonopt; rewrite unroll_tree_rec2_NE by auto.
-      wlp_simplify; eapply gcombine_imp_mostdef_l; eauto.
-    - unfold combine_imp_mostdef_nonopt; rewrite unroll_tree_rec2_NN by auto.
-      wlp_simplify.
-      all:
-      rewrite !gNode in *; destruct i; intros;
-      [ eapply IHm0; eauto | eapply IHm1; eauto | congruence ].
-    Unshelve. all: eauto.
+    intros; intros m3 CMB (GET1 & GET2).
+    apply gcombine_imp_mostdef_spec in CMB.
+    specialize (CMB i); rewrite GET1, GET2 in CMB.
+    inv CMB; reflexivity.
   Qed.
 
   Theorem gcombine_imp_mostdef_none_rev:
@@ -1499,23 +1535,10 @@ Module PTree <: TREE.
       get i m3 = None ->
       get i m1 = None /\ get i m2 = None.
   Proof.
-    change combine_imp_mostdef with combine_imp_mostdef_nonopt.
-    induction m1 using tree_ind; induction m2 using tree_ind; intros.
-    - wlp_simplify.
-    - unfold combine_imp_mostdef_nonopt; rewrite unroll_tree_rec2_EN by auto.
-      wlp_simplify. eapply gcombine_imp_mostdef_r_rev; eauto.
-    - unfold combine_imp_mostdef_nonopt; rewrite unroll_tree_rec2_NE by auto.
-      wlp_simplify; eapply gcombine_imp_mostdef_l_rev; eauto.
-    - unfold combine_imp_mostdef_nonopt; rewrite unroll_tree_rec2_NN by auto.
-      wlp_xsimplify ltac:(eauto with wlp).
-      all:
-        rewrite !gNode; destruct i; intros;
-        [ eapply IHm0; eauto | eapply IHm1; eauto
-        | try (inv H3; fail); auto ].
-      destruct o0.
-      + exploit f_imp_mostdef_lr; eauto; contradiction.
-      + exploit f_imp_mostdef_l; eauto; congruence.
-    Unshelve. all: eauto.
+    intros; intros m3 CMB GET.
+    apply gcombine_imp_mostdef_spec in CMB.
+    specialize (CMB i); rewrite GET in CMB.
+    inv CMB; auto.
   Qed.
 
   End IMPURE_MOSTDEF_COMBINE.

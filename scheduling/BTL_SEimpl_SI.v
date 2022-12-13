@@ -453,24 +453,13 @@ Definition most_defined_sv_imp (sv1 sv2: sval): ?? sval :=
   if b then RET sv1
   else FAILWITH "most_defined_sv_imp: no most defined symbolic value".
 
-Lemma most_defined_sv_imp_determ: forall sv1 sv2,
-  WHEN most_defined_sv_imp sv1 sv2 ~> sv3 THEN
-  WHEN most_defined_sv_imp sv1 sv2 ~> sv3' THEN
-  sv3 = sv3'.
-Proof.
-  unfold most_defined_sv_imp; wlp_simplify.
-Qed.
-Hint Resolve most_defined_sv_imp_determ: core.
-
-Lemma most_defined_sv_imp_eq_and: forall a1 a2 : sval,
-  WHEN PTree.f_imp_mostdef most_defined_sv_imp (Some a1) (Some a2) ~> oa
-  THEN Some a1 = oa /\ Some a2 = oa.
+Lemma most_defined_sv_imp_spec a1 a2:
+  WHEN most_defined_sv_imp a1 a2 ~> a3
+  THEN a1 = a2 /\ a2 = a3.
 Proof.
   wlp_simplify.
 Qed.
-Hint Resolve most_defined_sv_imp_eq_and: core.
 Global Opaque most_defined_sv_imp.
-
 
 Definition tr_sreg_union (sreg1 sreg2: PTree.t sval): ?? PTree.t sval :=
   PTree.combine_imp_mostdef most_defined_sv_imp sreg1 sreg2.
@@ -481,14 +470,10 @@ Lemma tr_sreg_union_spec (sreg1 sreg2 : PTree.t sval) (r : reg) sv
   sreg ! r = Some sv.
 Proof.
   unfold tr_sreg_union; intros sreg RCb.
-  destruct (sreg ! r) eqn:GET'.
-  - f_equal.
-    eapply PTree.gcombine_imp_mostdef_or_ok in RCb.
-    apply RCb in GET; eauto.
-  - exfalso; revert GET.
-    apply PTree.gcombine_imp_mostdef_none_rev with (i:=r) in RCb; eauto.
-    apply RCb in GET' as (-> & ->).
-    intros [|]; congruence.
+  eapply PTree.gcombine_imp_mostdef_spec in RCb.
+  generalize (RCb r).
+  case GET as [-> | ->]; inversion 1; try reflexivity;
+  eapply most_defined_sv_imp_spec in P as (? & ?); congruence.
 Qed.
 
 (* This direction is needed only because of [fpa_wf] *)
@@ -499,7 +484,9 @@ Lemma tr_sreg_union_None (sreg1 sreg2 : PTree.t sval) (r : reg)
   sreg ! r = None.
 Proof.
   unfold tr_sreg_union; intros sreg RCb.
-  eapply PTree.gcombine_imp_mostdef_none; eauto.
+  eapply PTree.gcombine_imp_mostdef_spec in RCb.
+  generalize (RCb r); rewrite NONE1, NONE2; inversion 1.
+  reflexivity.
 Qed.
 
 Global Opaque tr_sreg_union.
