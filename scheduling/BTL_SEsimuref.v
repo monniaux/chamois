@@ -219,7 +219,7 @@ Record ristate :=
         See [ris_sreg_get] below.
      *)
     ris_input_init: bool;
-    (** [ris_pre] is a list of clauses whose conjunction is used to define [ris_ok]. *)
+    (** [ris_pre] is used to define [ris_ok]. *)
     ris_pre: OKset.t;
     ris_sreg: PTree.t sval
   }.

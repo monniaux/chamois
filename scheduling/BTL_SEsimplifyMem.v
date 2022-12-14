@@ -12,13 +12,6 @@ Local Open Scope option_monad_scope.
 Local Open Scope lazy_bool_scope.
 
 
-Ltac replace_by x y tc :=
-  match goal with |- context G[x] =>
-      let Gx := context G[x] in
-      let Gy := context G[y] in
-      replace Gx with Gy; [|tc]
-  end.
-
 Section IsIndexedAddr.
 
   Definition is_indexed_addr (addr : addressing) (ofs : ptrofs) : Prop :=
@@ -266,7 +259,7 @@ Section DisjointnessCriteria.
 
 
   (* The syntactic criteria for the disjointness of two chunk relative to a same base.
-     This should be the one used by -fprepass-alias-rel *)
+     For -fprepass-alias-rel *)
 
   Let u := Ptrofs.unsigned.
 
@@ -326,8 +319,7 @@ Section DisjointnessCriteria.
     apply offset_disjoint_computed_addr; assumption.
   Qed.
 
-  (* Static criteria using the result of the abstract analysis, -fprepass-alive-abs.
-     Valid only for the strict semantics. *)
+  (* Static criteria using the result of the abstract analysis, for -fprepass-alive-abs. *)
 
   Lemma abs_disjoint_sound ctx a0 a1 aa0 aa1
     (AA0 : a_aval a0 = Some aa0)
