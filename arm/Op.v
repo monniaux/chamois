@@ -147,8 +147,12 @@ Inductive operation : Type :=
   | Ohighlong: operation                (**r [rd = high-word(r1)] *)
 (*c Boolean tests: *)
   | Ocmp: condition -> operation        (**r [rd = 1] if condition holds, [rd = 0] otherwise. *)
-  | Osel: condition -> typ -> operation.
+  | Osel: condition -> typ -> operation
                                         (**r [rd = rs1] if condition holds, [rd = rs2] otherwise. *)
+  | Obits_of_single
+  (* | Obits_of_float TODO *)
+  | Osingle_of_bits
+  (* | Ofloat_of_bits TODO *).
 
 (** Addressing modes.  [r1], [r2], etc, are the arguments to the
   addressing. *)
@@ -309,6 +313,8 @@ Definition eval_operation
   | Ohighlong, v1::nil => Some(Val.hiword v1)
   | Ocmp c, _ => Some(Val.of_optbool (eval_condition c vl m))
   | Osel c ty, v1::v2::vl => Some(Val.select (eval_condition c vl m) v1 v2 ty)
+  | Obits_of_single, v1::nil => Some (Val.bits_of_single v1)
+  | Osingle_of_bits, v1::nil => Some (Val.single_of_bits v1)
   | _, _ => None
   end.
 
@@ -441,6 +447,9 @@ Definition type_of_operation (op: operation) : list typ * typ :=
   | Ohighlong => (Tlong :: nil, Tint)
   | Ocmp c => (type_of_condition c, Tint)
   | Osel c ty => (ty :: ty :: type_of_condition c, ty)
+
+  | Obits_of_single => (Tsingle :: nil, Tint)
+  | Osingle_of_bits => (Tint :: nil, Tsingle)
   end.
 
 Definition type_of_addressing (addr: addressing) : list typ :=
@@ -546,6 +555,8 @@ Proof with (try exact I; try reflexivity).
   - destruct v0...
   - destruct (eval_condition c vl m)... destruct b...
   - unfold Val.select. destruct (eval_condition c vl m). apply Val.normalize_type. exact I.
+  - destruct v0; cbn; trivial.
+  - destruct v0; cbn; trivial.
 Qed.
 
 
@@ -1043,6 +1054,8 @@ Proof.
   - apply Val.select_inject; auto.  
   destruct (eval_condition c vl1 m1) eqn:?; auto.
   right; symmetry; eapply eval_condition_inj; eauto.
+  - inv H4; simpl; auto.
+  - inv H4; simpl; auto.
 Qed.
 
 Lemma eval_addressing_inj:
