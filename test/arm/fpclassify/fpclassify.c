@@ -1,5 +1,6 @@
 #include <math.h>
 #include <stdint.h>
+#include <inttypes.h>
 #include <stdio.h>
 
 int isfinite_float(float x) {
@@ -29,11 +30,17 @@ int isnan_float2(float x) {
   return x!=x;
 }
 
-#if 0
+#if 1
 int main() {
   static float vals[] = {0, -0., 1, -1, 55, -67, 1./0., -1./0., 0./0. };
   for(int i=0; i<sizeof(vals)/sizeof(vals[0]); i++) {
     float x = vals[i];
+    uint32_t u = float2uint32(x);
+    /* printf("%f %08" PRIx32 " %08" PRIx32 "\n", x,
+       float2uint32(x), __builtin_bits_of_float(x)); */
+    if (__builtin_bits_of_float(__builtin_float_of_bits(__builtin_bits_of_float(x))) != u) {
+      printf("error bits %f %08" PRIx32 "\n", x, u);
+    }
     if (isfinite_float(x) != isfinite_float2(x)) {
       printf("error isfinite_float %f\n", x);
     }
