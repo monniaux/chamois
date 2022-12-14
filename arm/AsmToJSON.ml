@@ -39,7 +39,7 @@ let mnemonic_names = StringSet.of_list
       "Pmul"; "Pmvn";  "Ploadsymbol_imm"; "Pnop"; "Porr"; "Ppush"; "Prev";
       "Prev16"; "Prsb"; "Prsbs"; "Prsc"; "Psbc"; "Psbfx"; "Psdiv"; "Psmull";
       "Pstr"; "Pstr_p"; "Pstrb"; "Pstrb_p"; "Pstrh"; "Pstrh_p"; "Psub"; "Psubs";
-      "Pudiv";"Pumull" ]
+      "Pudiv";"Pumull"; "Psingle_of_bits"; "Pbits_of_single" ]
 
 type instruction_arg =
   | ALabel of positive
@@ -270,6 +270,8 @@ let pp_instructions pp ic =
     | Pmla(r1, r2, r3, r4) -> instruction pp "Pmla" [Ireg r1; Ireg r2; Ireg r3; Ireg r4]
     | Pmls(r1, r2, r3, r4) -> instruction pp "Pmls" [Ireg r1; Ireg r2; Ireg r3; Ireg r4]
     | Pmov(r1, so) -> instruction pp "Pmov" [Ireg r1; Shift so]
+    | Pbits_of_single(r1, r2) -> instruction pp "Pbits_of_single" [Ireg r1; SFreg r2]
+    | Psingle_of_bits(r1, r2) -> instruction pp "Pbits_of_single" [SFreg r1; Ireg r2]
     | Pmovite(cond, r1, so1, so2) -> instruction pp "Pmovite" [Ireg r1; Condition (TargetPrinter.condition_name cond); Shift so1; Condition (TargetPrinter.neg_condition_name cond); Shift so2]
     | Pfmovite(cond, r1, r2, r3) -> instruction pp "Pfmovite" [DFreg r1; Condition (TargetPrinter.condition_name cond); DFreg r2; Condition (TargetPrinter.neg_condition_name cond); DFreg r3] 
    | Pmovt(r1, n) -> instruction pp "Pmovt" [Ireg r1; Long n]

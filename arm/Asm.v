@@ -269,7 +269,9 @@ Inductive instruction : Type :=
   | Pflis_lbl: freg -> label -> float32 -> instruction (**r load float32 from label *)
   | Pflid_imm: freg -> float -> instruction          (**r move float64 into register *)
   | Pflis_imm: freg -> float32 -> instruction        (**r move float32 into register *)
-  | Ploadsymbol_lbl: ireg -> label -> ident -> ptrofs -> instruction. (**r load symbol address from label *)
+  | Ploadsymbol_lbl: ireg -> label -> ident -> ptrofs -> instruction (**r load symbol address from label *)
+  | Pbits_of_single : ireg -> freg -> instruction
+  | Psingle_of_bits : freg -> ireg -> instruction.
 
 (** The pseudo-instructions are the following:
 
@@ -767,6 +769,11 @@ Definition exec_instr (f: function) (i: instruction) (rs: regset) (m: mem) : out
       exec_store Many64 (Val.add rs#r2 (Vint n)) r1 rs m
   | Pfsts r1 r2 n =>
       exec_store Mfloat32 (Val.add rs#r2 (Vint n)) r1 rs m
+  | Pbits_of_single r1 r2 =>
+      Next (nextinstr (rs#r1 <- (Val.bits_of_single rs#r2))) m
+  | Psingle_of_bits r1 r2 =>
+      Next (nextinstr (rs#r1 <- (Val.single_of_bits rs#r2))) m
+                 
   (* Pseudo-instructions *)
   | Pallocframe sz pos =>
       let (m1, stk) := Mem.alloc m 0 sz in
