@@ -597,6 +597,14 @@ Definition transl_op
       | _ =>
           Error(msg "Asmgen.Osel")
       end
+  | (Osbfx lsb sz), a1 :: nil =>
+      do r  <- ireg_of res; 
+      do r1 <- ireg_of a1;
+      OK (Psbfx r r1 lsb sz :: k)
+  | (Oubfx lsb sz), a1 :: nil =>
+      do r  <- ireg_of res; 
+      do r1 <- ireg_of a1;
+      OK (Pubfx r r1 lsb sz :: k)
   | _, _ =>
       Error(msg "Asmgen.transl_op")
   end.

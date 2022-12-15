@@ -144,6 +144,10 @@ Definition eval_static_operation (op: operation) (vl: list aval): aval :=
   | Ohighlong, v1::nil => hiword v1
   | Ocmp c, _ => of_optbool (eval_static_condition c vl)
   | Osel c ty, v1::v2::vl => select (eval_static_condition c vl) v1 v2
+  | (Osbfx lsb sz), v1::nil =>
+       sign_ext (Int.unsigned sz) (shru v1 (I lsb))
+  | (Oubfx lsb sz), v1::nil =>
+       zero_ext (Int.unsigned sz) (shru v1 (I lsb))
   | _, _ => Vbot
   end.
 

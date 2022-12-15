@@ -21,6 +21,7 @@ module Cortex_R5=
       | Oaddrstack _
       | Ocast8signed
       | Ocast16signed
+      | Oubfx(_, _) | Osbfx(_, _)
       | Oadd
       | Oaddshift _ 
       | Oaddimm _
@@ -116,6 +117,7 @@ module Cortex_R5=
       | Oaddrstack _
       | Ocast8signed
       | Ocast16signed
+      | Oubfx(_, _) | Osbfx(_, _)
       | Oadd
       | Oaddshift _
       | Oaddimm _

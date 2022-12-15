@@ -89,6 +89,7 @@ Definition needs_of_operation (op: operation) (nv: nval): list nval :=
   | Olowlong | Ohighlong => op1 (default nv)
   | Ocmp c => needs_of_condition c
   | Osel c ty => nv :: nv :: needs_of_condition c
+  | Osbfx _ _ | Oubfx _ _ => op1 (default nv) (* todo ? *)
   end.
 
 Definition operation_is_redundant (op: operation) (nv: nval): bool :=

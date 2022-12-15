@@ -147,7 +147,9 @@ Inductive operation : Type :=
   | Ohighlong: operation                (**r [rd = high-word(r1)] *)
 (*c Boolean tests: *)
   | Ocmp: condition -> operation        (**r [rd = 1] if condition holds, [rd = 0] otherwise. *)
-  | Osel: condition -> typ -> operation.
+  | Osel: condition -> typ -> operation
+  | Oubfx: int -> int -> operation
+  | Osbfx: int -> int -> operation.
                                         (**r [rd = rs1] if condition holds, [rd = rs2] otherwise. *)
 
 (** Addressing modes.  [r1], [r2], etc, are the arguments to the
@@ -309,6 +311,10 @@ Definition eval_operation
   | Ohighlong, v1::nil => Some(Val.hiword v1)
   | Ocmp c, _ => Some(Val.of_optbool (eval_condition c vl m))
   | Osel c ty, v1::v2::vl => Some(Val.select (eval_condition c vl m) v1 v2 ty)
+  | (Osbfx lsb sz), v1::nil =>
+       Some(Val.sign_ext (Int.unsigned sz) (Val.shru v1 (Vint lsb)))
+  | (Oubfx lsb sz), v1::nil =>
+       Some(Val.zero_ext (Int.unsigned sz) (Val.shru v1 (Vint lsb)))
   | _, _ => None
   end.
 
@@ -441,6 +447,7 @@ Definition type_of_operation (op: operation) : list typ * typ :=
   | Ohighlong => (Tlong :: nil, Tint)
   | Ocmp c => (type_of_condition c, Tint)
   | Osel c ty => (ty :: ty :: type_of_condition c, ty)
+  | (Oubfx _ _) | (Osbfx _ _) => (Tint :: nil, Tint)
   end.
 
 Definition type_of_addressing (addr: addressing) : list typ :=
@@ -546,6 +553,10 @@ Proof with (try exact I; try reflexivity).
   - destruct v0...
   - destruct (eval_condition c vl m)... destruct b...
   - unfold Val.select. destruct (eval_condition c vl m). apply Val.normalize_type. exact I.
+  - destruct v0; simpl; trivial.
+    destruct Int.ltu; simpl; trivial.
+  - destruct v0; simpl; trivial.
+    destruct Int.ltu; simpl; trivial.
 Qed.
 
 
@@ -1042,7 +1053,12 @@ Proof.
 
   - apply Val.select_inject; auto.  
   destruct (eval_condition c vl1 m1) eqn:?; auto.
-  right; symmetry; eapply eval_condition_inj; eauto.
+    right; symmetry; eapply eval_condition_inj; eauto.
+
+  - inv H4; simpl; try constructor.
+    destruct Int.ltu; simpl; constructor.
+  - inv H4; simpl; try constructor.
+    destruct Int.ltu; simpl; constructor.
 Qed.
 
 Lemma eval_addressing_inj:
