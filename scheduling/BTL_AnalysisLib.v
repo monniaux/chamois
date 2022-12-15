@@ -220,6 +220,10 @@ Definition analyze (pi : prog_info) (f : function) : PMap.t D.VA.t :=
 
 Section SOUNDNESS.
 
+(* The analysis is only sound for the [AnnotNone] and [AnnotTrap] semantics since
+   the [AnnotUndef] semantics can insert additional behaviours by changing values into [Vundef].
+   We only prove its correctness for [AnnotTrap] since it is the one we use. *)
+
 Lemma filter_Astate [s s']:
   filter_astate s = Some s' ->
   s = Astate s'.
@@ -380,8 +384,8 @@ Proof.
     + right. apply IHoc1_2; auto.
 Qed.
 
-Lemma transfer_iblock_correct ib e m e' m' ofi
-  (STEP : iblock_istep ge (Vptr sp Ptrofs.zero) None e m ib e' m' ofi):
+Lemma transfer_iblock_correct gh0 ib e m e' m' ofi
+  (STEP : iblock_istep AnnotTrap ge (Vptr sp Ptrofs.zero) gh0 e m ib e' m' ofi):
   forall s (MATCH : amatch e m s),
     match_outcomes e' m' ofi (transfer_iblock pi ib s) /\
     succ_state pi ge sp gh m gh m'.
@@ -391,7 +395,7 @@ Proof.
   - slv.
   - slv.
   - eapply transfer_op_correct    in EVAL  as (s1 & -> & ?); eauto. slv.
-  - apply may_undef_prop_lax in UDP as ->.
+  - inv UDP.
     eapply transfer_load_correct  in LOAD  as (s1 & -> & ?); eauto. slv.
   - eapply transfer_store_correct in STORE as (s1 & -> & ?); eauto. slv.
   - case (IHSTEP _ MATCH) as (IH & SUCC). split. 2:exact SUCC.
@@ -503,10 +507,10 @@ Definition final_preserv_gh (f : final) : bool :=
   | _ => false
   end.
 
-Lemma sound_step_base_exec_iblock stack f sp pc rs m _bc0 _bc2 trace gh ib rs' m' fin st'
+Lemma sound_step_base_exec_iblock gh0 stack f sp pc rs m _bc0 _bc2 trace gh ib rs' m' fin st'
   (SOUND: sound_state_base gh (State stack f sp pc rs m _bc0))
   (PC: (fn_code f) ! pc = Some ib)
-  (ISTEP: iblock_istep ge sp None rs m (entry ib) rs' m' (Some fin))
+  (ISTEP: iblock_istep AnnotTrap ge sp gh0 rs m (entry ib) rs' m' (Some fin))
   (FINAL: final_step ge stack f sp rs' m' _bc2 fin trace st'):
   if final_preserv_gh fin
   then sound_state_base gh st'
@@ -572,7 +576,7 @@ Proof.
 Qed.
 
 Theorem sound_step_base st t st' gh
-  (STEP:  BTL.step false ge st t st')
+  (STEP:  BTL.step AnnotTrap ge st t st')
   (SOUND: sound_state_base gh st):
   exists gh', sound_state_base gh' st'.
 Proof.
@@ -627,7 +631,7 @@ Proof.
 Qed.
 
 Theorem sound_step st t st'
-  (STEP  : BTL.step false ge st t st')
+  (STEP  : BTL.step AnnotTrap ge st t st')
   (SOUND : sound_state st):
   sound_state st'.
 Proof.
@@ -645,6 +649,18 @@ End BTL_AbstractAnalysis.
 
 
 (** Annotation of the results of the analysis *)
+
+Module Type BTL_AnalysisPass.
+  Parameter transf_program : BTL.program -> BTL.program.
+  Parameter pass : Pass (Language_gen (Linker_prog fundef unit)) (Language_gen (Linker_prog fundef unit)).
+
+  Axiom transf_program_match:
+    forall p, pass_match pass p (transf_program p).
+  Axiom transf_program_correct:
+    forall prog tprog : program,
+      pass_match pass prog tprog ->
+      Smallstep.forward_simulation (sem AnnotTrap prog) (sem AnnotTrap tprog).
+End BTL_AnalysisPass.
 
 Module Type BTL_AADomain_Annotate.
   Include AADomain BTL_IRspec.
@@ -679,12 +695,34 @@ Module Type BTL_AADomain_Annotate.
 
 End BTL_AADomain_Annotate.
 
-Module BTL_AnnotateAnalysis (D : BTL_AADomain_Annotate).
+Module BTL_AnnotateAnalysis (D : BTL_AADomain_Annotate) <: BTL_AnalysisPass.
   Include D.
   Module AA := BTL_AbstractAnalysis D.
+  Import IntPromotionCommon.
+
+(* We can keep the existing annotations as long as their semantics does not depend on the ghost state
+   [bc : block_classification]. *)
+Definition combine_inst_promotion_info (iprom0 iprom1 : inst_promotion_info) : inst_promotion_info :=
+  if match iprom1 with
+     | IPromotableOp   (mk_op_prom_ceq   (mk_op_prom None None _ _) _ _)
+     | IPromotableCond (mk_cond_prom_ceq (mk_cond_prom None None) _)
+     | IPromNone
+          => false
+     | _ => true
+     end
+  then iprom1 else iprom0.
+
+Lemma combine_inst_promotion_info_either iprom0 iprom1:
+  let iprom := combine_inst_promotion_info iprom0 iprom1 in
+  iprom = iprom0 \/ iprom = iprom1.
+Proof.
+  unfold combine_inst_promotion_info.
+  destruct (_ : bool); auto.
+Qed.
+Global Opaque combine_inst_promotion_info.
 
 Definition set_inst_promotion (iprom : inst_promotion_info) (ii : inst_info) : inst_info :=
-  BTL.set_inst_promotion (proj_inst_promotion_info iprom) ii.
+  BTL.set_inst_promotion (combine_inst_promotion_info iprom ii.(inst_promotion)) ii.
 
 Fixpoint transf_iblock_bot (ib : iblock) :=
   match ib with
@@ -752,6 +790,8 @@ Definition transf_program (p : program) : BTL.program :=
 Definition match_prog (p tp: program) :=
   match_program (fun cu f tf => tf = transf_fundef (get_prog_info cu) f) eq p tp.
 
+Definition pass := mkpass match_prog.
+
 Lemma transf_program_match p:
   match_prog p (transf_program p).
 Proof.
@@ -769,12 +809,12 @@ Hypothesis PRESERVED: forall s : ident, Genv.find_symbol ge1 s = Genv.find_symbo
 
 Local Notation amatch := (asmatch pi ge0 gh sp).
 
-Lemma transf_iblock_correct ib aa e m e' m' ofi
+Lemma transf_iblock_correct gh0 ib aa e m e' m' ofi
   (MATCH : amatch e m aa)
-  (STEP : iblock_istep ge0 (Vptr sp Ptrofs.zero) None e m ib e' m' ofi):
+  (STEP : iblock_istep AnnotTrap ge0 (Vptr sp Ptrofs.zero) gh0 e m ib e' m' ofi):
   let (ib', aa1) := transf_iblock pi ib (Astate aa) in
   (ofi = None -> exists aa1', aa1 = Astate aa1' /\ amatch e' m' aa1') /\
-  iblock_istep ge1 (Vptr sp Ptrofs.zero) (Some gh) e m ib' e' m' ofi.
+  iblock_istep AnnotTrap ge1 (Vptr sp Ptrofs.zero) gh e m ib' e' m' ofi.
 Proof.
   revert aa MATCH; induction STEP; simpl; do 2 intro; simpl; rewrite ?AA.Astate_filter.
   - (* exec_final *)
@@ -786,14 +826,17 @@ Proof.
    + ecase transfer_op_correct; eauto.
    + constructor.
      * erewrite eval_operation_preserved; eauto.
-     * unfold adp_op; simpl.
-       case proj_inst_promotion_info eqn:PROM; trivial.
-       apply inv_proj_inst_promotion_info in PROM as [PROM|PROM]. discriminate PROM.
-       eapply adp_op_promotable_preserved with (ge1 := ge0); eauto.
+     * apply AssertTrue; inv ADP.
+       unfold adp_op in *; simpl; rewrite if_Some_iff in *; intro.
+       rewrite adp_op_promotable_preserved with (ge1 := ge0); eauto.
+       ecase combine_inst_promotion_info_either as [-> | ->].
+         2:{ apply A_TRUE. }
+       intro H.
        eapply op_inst_promotable_correct; eauto.
-         unfold BTL.fundef in EVAL; unfold BTL_IRspec.function; rewrite EVAL; congruence.
+       -- destruct op_inst_promotable; inv H; reflexivity.
+       -- unfold BTL.fundef in EVAL; unfold BTL_IRspec.function; rewrite EVAL; congruence.
  - (* exec_load *)
-   apply may_undef_prop_lax in UDP as ->.
+   inv UDP.
    split.
    + ecase transfer_load_correct; eauto.
    + econstructor.
@@ -809,6 +852,7 @@ Proof.
    split.
    + ecase transfer_store_correct as (aa1 & ? & ? & _); eauto.
    + econstructor; simpl; eauto.
+     apply AssertTrue.
      unfold adp_store, adp_addr_match; rewrite EVAL1; simpl.
      apply if_Some_iff; intros ? ?.
      eapply get_addr_aval_correct; eauto.
@@ -828,9 +872,11 @@ Proof.
    econstructor; eauto.
  - (* exec_cond *)
    assert (adp_cond m cond rs##args (set_inst_promotion (cond_inst_promotable pi aa cond args) iinfo)). {
-     unfold adp_cond. simpl.
-     case proj_inst_promotion_info eqn:PROM; trivial.
-     apply inv_proj_inst_promotion_info in PROM as [PROM|PROM]. discriminate PROM.
+     inv ADP.
+     unfold adp_cond; simpl.
+     ecase combine_inst_promotion_info_either as [-> | ->].
+       2:{ apply A_TRUE. }
+     case cond_inst_promotable eqn:PROM; simpl; trivial.
      eapply cond_inst_promotable_correct; eauto. congruence.
    }
    ecase transfer_condition_correct as (aa1 & ? & MATCH1); eauto.
@@ -853,7 +899,7 @@ Proof.
    epose proof (IH := IHSTEP aa1 MATCH1); rewrite ?eq_so, ?eq_not in IH; case IH as (MATCH2 & STEP');
     (split;
      [intro; case MATCH2 as (aa2 & ? & ?); auto; eapply GOAL1; eauto
-     |econstructor; eauto]).
+     |econstructor; eauto using AssertTrue]).
 Qed.
 
 End ISTEP.
@@ -923,11 +969,11 @@ Inductive match_states (st st' : state) : Prop :=
     (MATCH: match_states0 (get_prog_info cu) st st').
 
 Lemma transfer_step st0 t st1 st0'
-  (STEP  : step false ge0 st0 t st1)
+  (STEP  : step AnnotTrap ge0 st0 t st1)
   (MATCH : match_states st0 st0')
   (OSOUND: AA.sound_state prog st0):
   exists st1',
-    step true ge1 st0' t st1' /\ match_states st1 st1'.
+    step AnnotTrap ge1 st0' t st1' /\ match_states st1 st1'.
 Proof.
   eapply AA.sound_step in OSOUND; eauto.
   inversion STEP; try rename bc into _bc; try rename bc' into _bc'; subst; inv MATCH; inv MATCH0; simpl in *.
@@ -1007,7 +1053,7 @@ Qed.
 
 
 Theorem transf_program_correct:
-  forward_simulation (sem false prog) (sem true tprog).
+  forward_simulation (sem AnnotTrap prog) (sem AnnotTrap tprog).
 Proof.
   eapply forward_simulation_step
     with (fun s s' => AA.sound_state prog s /\ match_states s s');

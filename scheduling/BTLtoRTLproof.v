@@ -208,8 +208,8 @@ Qed.
 Local Hint Constructors RTL.step match_states: core.
 Local Hint Resolve css_refl plus_one transf_fundef_correct: core.
 
-Lemma iblock_istep_simulation sp dupmap stack' f' rs0 m0 ib rs1 m1 ofin btlcode
-  (IBIS: iblock_istep ge sp None rs0 m0 ib rs1 m1 ofin):
+Lemma iblock_istep_simulation sp bc dupmap stack' f' rs0 m0 ib rs1 m1 ofin btlcode
+  (IBIS: iblock_istep AnnotNone ge sp bc rs0 m0 ib rs1 m1 ofin):
   forall pc0 opc isfst
   (MIB: match_iblock dupmap btlcode (RTL.fn_code f') false isfst pc0 ib opc),
    match ofin with 
@@ -334,7 +334,7 @@ Qed.
 Lemma iblock_step_simulation sp dupmap stack stack' f f' ib rs0 m0 rs1 m1 bc pc0 fin t s btlcode
   (STACKS: list_forall2 match_stackframes stack stack')
   (TRANSF: match_function dupmap f f' false)
-  (IBIS: iblock_istep ge sp None rs0 m0 ib rs1 m1 (Some fin))
+  (IBIS: iblock_istep AnnotNone ge sp bc rs0 m0 ib rs1 m1 (Some fin))
   (MIB : match_iblock dupmap btlcode (RTL.fn_code f') false true pc0 ib None)
   (FS : final_step ge stack f sp rs1 m1 bc fin t s)
   : exists s', plus RTL.step tge (RTL.State stack' f' sp pc0 rs0 m0) t s' /\ match_states s s'.
@@ -358,7 +358,7 @@ Proof.
 Qed.
 
 Theorem plus_simulation s1 t s1':
-  step false ge s1 t s1' ->
+  step AnnotNone ge s1 t s1' ->
   forall s2 (MS: match_states s1 s2),
   exists s2',
      plus RTL.step tge s2 t s2'
@@ -391,7 +391,7 @@ Proof.
 Qed.
 
 Theorem transf_program_correct:
-  forward_simulation (BTL.sem false prog) (RTL.semantics tprog).
+  forward_simulation (BTL.sem AnnotNone prog) (RTL.semantics tprog).
 Proof.
   eapply forward_simulation_plus with match_states.
   - eapply senv_preserved.

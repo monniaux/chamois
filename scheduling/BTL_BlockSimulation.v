@@ -1,8 +1,8 @@
 Require Import Coqlib Maps.
-Require Import AST.
+Require Import AST Errors Linking Smallstep.
 Require Import RTL Registers OptionMonad BTL.
 
-Require Import Errors Linking BTL_SEtheory BTL_SEsimuref BTL_SEimpl_check.
+Require Import BTL_SEtheory BTL_SEsimuref BTL_SEimpl_check.
 Require BTL_LoadNumbering BTL_AnalysisLib.
 
 Require ValueDomain ValueAnalysis.
@@ -13,8 +13,6 @@ Module Type BTL_BlockSimulationConfig.
   Parameter btl_optim_oracle: BTL.function -> BTL.code * function_info * gluemap.
   (** Set of rewriting rules to use in SE *)
   Parameter btl_rrules: unit -> rrules_set.
-  (** Analysis annotation for BTL_BlockSimulationComp *)
-  Parameter btl_annotate_analysis: unit -> bool.
 
 End BTL_BlockSimulationConfig.
 
@@ -148,28 +146,14 @@ End BTL_BlockSimulation.
 
 (* Composition of annotations pass and a pass validated by symbolic execution *)
 
-Module BTL_BlockSimulationComp (B: BTL_BlockSimulationConfig) (AN : BTL_AnalysisLib.BTL_AADomain_Annotate).
+Module BTL_BlockSimulationComp (B: BTL_BlockSimulationConfig) (AN : BTL_AnalysisLib.BTL_AnalysisPass).
   Export B.
-  Module VAannot := BTL_AnalysisLib.BTL_AnnotateAnalysis AN.
-  Module Simu    := BTL_BlockSimulation B.
-
-  Definition need_number_load u : bool :=
-    match btl_rrules u with
-    | RRschedule _ _ => true
-    | _ => false
-    end.
-
-  (* BTL_LoadNumbering is alse used to reset the annotations on the BTL code *)
-  Definition do_number_load u : bool :=
-    need_number_load u || negb (btl_annotate_analysis u).
+  Module Simu := BTL_BlockSimulation B.
 
   Definition transf_program (p : program) : res program :=
-    let p := if do_number_load tt
-             then BTL_LoadNumbering.transf_program p
-             else p in
-    let p := if btl_annotate_analysis tt
-             then VAannot.transf_program p
-             else p in
+    (* BTL_LoadNumbering is always called, in order to reset the annotations on the BTL code *)
+    let p := BTL_LoadNumbering.transf_program p in
+    let p := AN.transf_program p in
     Simu.transf_program p.
 
 End BTL_BlockSimulationComp.

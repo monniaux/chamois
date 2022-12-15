@@ -3,7 +3,7 @@ Require Import Coqlib RTL Maps Compopts.
 Require Import RTLtoBTL RTLtoBTLproof.
 Require Import BTLtoRTL BTLtoRTLproof.
 Require Import BTL_Invariants BTL_SEsimuref.
-Require Import BTL_BlockSimulation BTL_BlockSimulationproof.
+Require Import BTL_BlockSimulation BTL_BlockSimulationproof BTL_AnalysisLib.
 Require BTL_ValueAnalysis BTL_ZIntervalAnalysis.
 
 (** * RTL to BTL passes *)
@@ -52,7 +52,59 @@ Module BTLtoRTL_Classic := BTLtoRTL_Classicproof.
 
 (** * BTL Block Simulation passes *)
 
-Module Dummy_Analysis := BTL_ZIntervalAnalysis.BTL_ZIntervalAADomain_Annotate.
+(* TODO? MOVE *)
+Lemma forward_simulation_refl l : forward_simulation l l.
+Proof.
+  apply forward_simulation_step with eq; intuition (subst; eauto).
+Qed.
+
+Definition pass_if {L : Language} (flag : unit -> bool) (p : Pass L L) : Pass L L :=
+  if flag tt then p else pass_identity L.
+
+Module BTL_NoAnalysis <: BTL_AnalysisPass.
+   Definition transf_program (p : program) := p.
+   Definition pass := pass_identity (Language_gen (Linker_prog fundef ())).
+   
+   Lemma transf_program_match p:
+     pass p (transf_program p).
+   Proof. reflexivity. Qed.
+
+   Lemma transf_program_correct prog tprog:
+     pass prog tprog ->
+     forward_simulation (sem AnnotTrap prog) (sem AnnotTrap tprog).
+   Proof. intros <-. apply forward_simulation_refl. Qed.
+End BTL_NoAnalysis.
+
+Module Type BTL_CondAnalysisConfig.
+  Parameter btl_annotate_analysis : unit -> bool.
+End BTL_CondAnalysisConfig.
+
+Module BTL_CondAnalysis (C : BTL_CondAnalysisConfig) (A : BTL_AnalysisPass) <: BTL_AnalysisPass.
+   Definition transf_program (p : program) :=
+     if C.btl_annotate_analysis ()
+     then A.transf_program p
+     else p.
+   Definition pass := pass_if C.btl_annotate_analysis A.pass.
+
+   Lemma transf_program_match p:
+     pass p (transf_program p).
+   Proof.
+     unfold pass, pass_if, transf_program.
+     case C.btl_annotate_analysis.
+     - apply A.transf_program_match.
+     - reflexivity.
+   Qed.
+
+   Lemma transf_program_correct prog tprog:
+     pass prog tprog ->
+     forward_simulation (sem AnnotTrap prog) (sem AnnotTrap tprog).
+   Proof.
+     unfold pass, pass_if.
+     case C.btl_annotate_analysis.
+     - apply A.transf_program_correct.
+     - intros <-. apply forward_simulation_refl.
+   Qed.
+End BTL_CondAnalysis.
 
 (** Expansions (unfolding RTL pseudo-instructions) pass
     (can operates on any kind of btl block) *)
@@ -61,10 +113,9 @@ Module BTL_ExpansionsOracle <: BTL_BlockSimulationConfig.
   Extract Constant btl_optim_oracle => "BTL_BlockOptimizer.btl_expansions_oracle".
   Axiom btl_rrules: unit -> rrules_set.
   Extract Constant btl_rrules => "BTL_BlockOptimizer.btl_expansions_rrules".
-  Definition btl_annotate_analysis (_ : unit) := false.
 End BTL_ExpansionsOracle. 
 
-Module BTL_Expansionsproof := BTL_BlockSimulationCompproof BTL_ExpansionsOracle Dummy_Analysis.
+Module BTL_Expansionsproof := BTL_BlockSimulationCompproof BTL_ExpansionsOracle BTL_NoAnalysis.
 
 Module BTL_Expansions := BTL_Expansionsproof.
 
@@ -74,18 +125,21 @@ Module BTL_IntPromotionOracle <: BTL_BlockSimulationConfig.
   Axiom btl_optim_oracle: BTL.function -> BTL.code * function_info * gluemap.
   Extract Constant btl_optim_oracle => "BTL_BlockOptimizer.btl_int_promotion_oracle".
   Definition btl_rrules (_ : unit) := RRpromotion.
-  Definition btl_annotate_analysis (_ : unit) := true.
 End BTL_IntPromotionOracle.
 
+Module BTL_IntPromotionAnalysis :=
+  BTL_AnnotateAnalysis BTL_ZIntervalAnalysis.BTL_ZIntervalAADomain_Annotate.
+
 Module BTL_IntPromotionproof :=
-  BTL_BlockSimulationCompproof BTL_IntPromotionOracle BTL_ZIntervalAnalysis.BTL_ZIntervalAADomain_Annotate.
+  BTL_BlockSimulationCompproof BTL_IntPromotionOracle BTL_IntPromotionAnalysis.
 
 Module BTL_IntPromotion := BTL_IntPromotionproof.
 
 Module ValueAnalysis_AnnotConfig <: BTL_ValueAnalysis.AnnotConfig.
   Definition conservative_bot : bool := true.
 End ValueAnalysis_AnnotConfig.
-Module ValueAnalysis_Annot := BTL_ValueAnalysis.BTL_ValueAADomain_Annotate ValueAnalysis_AnnotConfig.
+Module ValueAnalysis_AnnotD := BTL_ValueAnalysis.BTL_ValueAADomain_Annotate ValueAnalysis_AnnotConfig.
+Module ValueAnalysis_Annot := BTL_AnnotateAnalysis ValueAnalysis_AnnotD.
 
 (** Lazy Code Transformations pass
     (operates over basic-blocks + synthetic nodes) *)
@@ -98,7 +152,9 @@ Module BTL_LazyCodeOracle <: BTL_BlockSimulationConfig.
   Extract Constant btl_annotate_analysis => "BTL_BlockOptimizer.btl_lazy_code_annotate_analysis".
 End BTL_LazyCodeOracle.
 
-Module BTL_LazyCodeproof := BTL_BlockSimulationCompproof BTL_LazyCodeOracle ValueAnalysis_Annot.
+Module BTL_LazyCodeAnalysis := BTL_CondAnalysis BTL_LazyCodeOracle ValueAnalysis_Annot.
+
+Module BTL_LazyCodeproof := BTL_BlockSimulationCompproof BTL_LazyCodeOracle BTL_LazyCodeAnalysis.
 
 Module BTL_LazyCode := BTL_LazyCodeproof.
 
@@ -112,7 +168,9 @@ Module BTL_SchedulingOracle <: BTL_BlockSimulationConfig.
   Extract Constant btl_annotate_analysis => "BTL_BlockOptimizer.btl_scheduling_annotate_analysis".
 End BTL_SchedulingOracle.
 
-Module BTL_Schedulingproof := BTL_BlockSimulationCompproof BTL_SchedulingOracle ValueAnalysis_Annot.
+Module BTL_SchedulingAnalysis := BTL_CondAnalysis BTL_SchedulingOracle ValueAnalysis_Annot.
+
+Module BTL_Schedulingproof := BTL_BlockSimulationCompproof BTL_SchedulingOracle BTL_SchedulingAnalysis.
 
 Module BTL_Scheduling := BTL_Schedulingproof.
 
@@ -120,9 +178,6 @@ Module BTL_Scheduling := BTL_Schedulingproof.
 
 Local Open Scope linking_scope.
 Local Open Scope error_monad_scope.
-
-Definition pass_if {L : Language} (flag : unit -> bool) (p : Pass L L) : Pass L L :=
-  if flag tt then p else pass_identity L.
 
 (** Int Promotion pass:
     This pass aims to replace some int instruction by instructions on long, that are supported by the SR of
@@ -177,8 +232,8 @@ Module BTL_IntPromotionpassesproof.
   Proof.
     revert TRANSF; unfold match_prog, prom_passes; simpl.
     intros (p0 & P0 & p1 & P1 & ? & P2 & ?); subst.
-    apply compose_forward_simulations with (L2 := sem false p0); [|
-    apply compose_forward_simulations with (L2 := sem false p1)  ].
+    apply compose_forward_simulations with (L2 := sem AnnotNone p0); [|
+    apply compose_forward_simulations with (L2 := sem AnnotNone p1)  ].
     - revert P0; apply RTLtoBTL_BBlocks.transf_program_correct.
     - revert P1; apply BTL_IntPromotion.transf_program_correct.
     - revert P2; apply BTLtoRTL_Classic.transf_program_correct.
@@ -266,9 +321,9 @@ Module BTL_BBpassesproof.
   Proof.
     revert TRANSF; unfold match_prog, bb_passes, pass_if; simpl.
     intros (p1 & P1 & p2 & P2 & p3 & P3 & ? & P4 & ?); subst.
-    apply compose_forward_simulations with (L2 := sem false p1); [|
-    apply compose_forward_simulations with (L2 := sem false p2); [|
-    apply compose_forward_simulations with (L2 := sem false p3)  ]].
+    apply compose_forward_simulations with (L2 := sem AnnotNone p1); [|
+    apply compose_forward_simulations with (L2 := sem AnnotNone p2); [|
+    apply compose_forward_simulations with (L2 := sem AnnotNone p3)  ]].
     - revert P1; case optim_lct; simpl.
       + apply RTLtoBTL_BBlocksSNodes.transf_program_correct.
       + apply RTLtoBTL_BBlocks.transf_program_correct.

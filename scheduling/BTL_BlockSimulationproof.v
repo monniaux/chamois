@@ -188,7 +188,7 @@ Proof.
   eapply tr_sis_intro_match_si with (sis0 := sis0); eauto.
 Qed.
 
-Section SYMBOLIC_CTX.
+Section FINAL_STEP.
 
 Variables f0 f1 : function.
 Variable sp0    : val.
@@ -282,17 +282,17 @@ Proof.
       apply MATCH; eauto.
 Qed.
 
-End SYMBOLIC_CTX.
+End FINAL_STEP.
 
 Theorem iblock_step_simulation stk1 stk2 f1 f2 sp rsS rsI m bc ibf1 t csE pc
-  (ISTEP: iblock_step true pge stk1 f1 sp rsS m bc ibf1.(entry) t csE)
+  (ISTEP: iblock_step AnnotUndef pge stk1 f1 sp rsS m bc ibf1.(entry) t csE)
   (PC: (fn_code f1) ! pc = Some ibf1)
   (MF: match_function f1 f2)
   (MATCHI: match_invs (Bcctx pge sp rsS (m, bc)) (f2.(fn_gm) pc) rsI)
   (STACKS: list_forall2 (match_stackframes pge) stk1 stk2)
   :exists ibf2 ssIE',
     (fn_code f2) ! pc = Some ibf2
-    /\ iblock_step true tpge stk2 f2 sp rsI m bc ibf2.(entry) t ssIE'
+    /\ iblock_step AnnotUndef tpge stk2 f2 sp rsI m bc ibf2.(entry) t ssIE'
     /\ match_states pge csE ssIE'.
 Proof.
   pose (ctx:=Sctx pge tpge symbols_preserved_rev sp rsS (m, bc)).
@@ -356,10 +356,10 @@ Qed.
 Local Hint Constructors step: core.
 
 Theorem step_simulation s1 s1' t s2
-  (STEP: step true pge s1 t s1')
+  (STEP: step AnnotUndef pge s1 t s1')
   (MS: match_states pge s1 s2)
   :exists s2',
-    step true tpge s2 t s2'
+    step AnnotUndef tpge s2 t s2'
   /\ match_states pge s1' s2'.
 Proof.
   destruct STEP as [stack ibf f sp n rs m bc t s PC STEP | | | ]; inv MS.
@@ -390,7 +390,7 @@ Proof.
 Qed.
 
 Theorem transf_program_correct:
-  forward_simulation (sem true prog) (sem true tprog).
+  forward_simulation (sem AnnotUndef prog) (sem AnnotUndef tprog).
 Proof.
   eapply forward_simulation_step with (match_states pge); simpl; eauto. (* lock-step with respect to match_states *)
   - eapply senv_preserved.
@@ -403,14 +403,7 @@ End PRESERVATION.
 
 End BTL_BlockSimulationproof.
 
-(* TODO? MOVE *)
-Lemma forward_simulation_refl l : forward_simulation l l.
-Proof.
-  apply forward_simulation_step with eq; intuition (subst; eauto).
-Qed.
-
-
-Module BTL_BlockSimulationCompproof (B: BTL_BlockSimulationConfig) (AN : BTL_AnalysisLib.BTL_AADomain_Annotate).
+Module BTL_BlockSimulationCompproof (B: BTL_BlockSimulationConfig) (AN : BTL_AnalysisLib.BTL_AnalysisPass).
 
 Include BTL_BlockSimulationComp B AN.
 Module SimuProof := BTL_BlockSimulationproof B.
@@ -418,8 +411,8 @@ Module SimuProof := BTL_BlockSimulationproof B.
 Local Open Scope linking_scope.
 
 Definition passes :=
-  (if do_number_load tt        then mkpass BTL_LoadNumbering.match_prog else pass_identity _) :::
-  (if btl_annotate_analysis tt then mkpass VAannot.match_prog           else pass_identity _) :::
+  mkpass BTL_LoadNumbering.match_prog :::
+  AN.pass :::
   SimuProof.pass :::
   pass_nil _.
 
@@ -429,15 +422,13 @@ Lemma transf_program_match prog tprog:
   transf_program prog = OK tprog -> pass_match pass prog tprog.
 Proof.
   unfold transf_program.
-  set (p1 := if do_number_load () then _ else _).
-  set (p2 := if btl_annotate_analysis () then _ else _).
+  set (p1 := BTL_LoadNumbering.transf_program _).
+  set (p2 := AN.transf_program _).
   intro TR.
   unfold pass, passes; simpl.
   exists p1; split; [|exists p2; split; [|eexists; split; [|reflexivity]]].
-  - unfold p1; case do_number_load. 2:reflexivity.
-    apply BTL_LoadNumbering.transf_program_match.
-  - unfold p2; case btl_annotate_analysis. 2:reflexivity.
-    apply VAannot.transf_program_match.
+  - apply BTL_LoadNumbering.transf_program_match.
+  - apply AN.transf_program_match.
   - apply SimuProof.transf_program_match; assumption.
 Qed.
 
@@ -449,24 +440,20 @@ Variable tprog: program.
 Hypothesis TRANSL: pass_match pass prog tprog.
 
 Theorem transf_program_correct:
-  forward_simulation (sem false prog) (sem false tprog).
+  forward_simulation (sem AnnotNone prog) (sem AnnotNone tprog).
 Proof.
   revert TRANSL.
   unfold pass, passes; simpl.
   intros (p1 & P1 & p2 & P2 & p3 & P3 & ?); subst p3.
-  apply compose_forward_simulations with (L2 := sem (negb (btl_annotate_analysis ())) p1); [|
-  apply compose_forward_simulations with (L2 := sem true p2); [|
-  apply compose_forward_simulations with (L2 := sem true tprog) ]].
-  - revert P1; case do_number_load eqn:NB.
-    + simpl. apply BTL_LoadNumbering.transf_program_correct.
-    + intros ->.
-      apply orb_false_elim in NB as (_ & ->).
-      apply forward_simulation_refl.
-  - revert P2; case btl_annotate_analysis.
-    + simpl. apply VAannot.transf_program_correct.
-    + intros ->. apply forward_simulation_refl.
+  apply compose_forward_simulations with (L2 := sem AnnotTrap  p1);   [|
+  apply compose_forward_simulations with (L2 := sem AnnotTrap  p2);   [|
+  apply compose_forward_simulations with (L2 := sem AnnotUndef p2);   [|
+  apply compose_forward_simulations with (L2 := sem AnnotUndef tprog) ]]].
+  - revert P1. apply BTL_LoadNumbering.transf_program_correct.
+  - revert P2. apply AN.transf_program_correct.
+  - apply Trap_to_Undef.transf_program.
   - revert P3. apply SimuProof.transf_program_correct.
-  - apply Strict_to_Lax.transf_program.
+  - apply Undef_to_Lax.transf_program.
 Qed.
 
 End PRESERVATION.

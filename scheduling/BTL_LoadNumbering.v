@@ -4,7 +4,7 @@ Require Import BTL_Invariants BTL.
 Require Import OptionMonad.
 
 (* We also use this pass to reset any semantic information annotated on the BTL code.
-   The semantics at the end of this pass can be considered strict. *)
+   The semantics at the end of this pass can be considered strict (AnnotUndef or AnnotTrap). *)
 
 Definition reset_iinfo (num : positive) (ii : inst_info) : inst_info := {|
   addr_aval      := None;
@@ -57,9 +57,9 @@ Qed.
 
 Section Correctness.
 
-Variable prog:   program.
-Variable tprog:  program.
-Variable strict: bool.
+Variable prog : program.
+Variable tprog: program.
+Variable annot: annot_sem.
 
 Hypothesis TRANSL: match_prog prog tprog.
 
@@ -96,37 +96,23 @@ Definition transf_state (s : state) : state :=
       Returnstate (map transf_stackframe stk) v m bc
   end.
 
-Lemma intro_trivial_if_Some [A] x (P : A -> Prop)
-  (H : forall x, P x):
-  if_Some x P.
-Proof.
-  case x; simpl; trivial; apply H.
-Qed.
-
-Lemma intro_trivial_may_undef (P : _ -> Prop) v bc
-  (H : forall bc, P bc):
-  may_undef_prop P v bc v.
-Proof.
-  case bc as [|]; constructor; apply H.
-Qed.
-
 Lemma transf_istep sp bc rs m ib rs' m' fin
-  (ISTEP: iblock_istep ge0 sp None rs m ib rs' m' fin):
+  (ISTEP: iblock_istep AnnotNone ge0 sp bc rs m ib rs' m' fin):
   forall n,
-  iblock_istep ge1 sp bc rs m (fst (transf_iblock ib n)) rs' m' fin.
+  iblock_istep annot ge1 sp bc rs m (fst (transf_iblock ib n)) rs' m' fin.
 Proof.
   induction ISTEP; intro n; simpl.
   1,2:solve [econstructor; eauto].
   - constructor.
     + erewrite Op.eval_operation_preserved; eauto.
-    + apply intro_trivial_if_Some; constructor.
+    + apply AssertTrue; constructor.
   - econstructor.
     + eapply has_loaded_preserved; eauto.
     + eapply may_undef_prop_lax in UDP as <-.
-      eapply intro_trivial_may_undef; constructor.
+      eapply MayUndefTrue; constructor.
   - econstructor. 3:eauto.
     + erewrite Op.eval_addressing_preserved; eauto.
-    + eapply intro_trivial_if_Some; constructor.
+    + eapply AssertTrue; constructor.
   - specialize (IHISTEP n).
     do 2 autodestruct; simpl in *; intros.
     apply exec_seq_stop; assumption.
@@ -137,15 +123,15 @@ Proof.
     eapply exec_seq_continue; eauto.
   - do 2 autodestruct; intros E2 E1; simpl.
     econstructor; eauto.
-      { eapply intro_trivial_if_Some; constructor. }
+      { eapply AssertTrue; constructor. }
     destruct b; epose proof (IH := IHISTEP _).
     + rewrite E1 in IH; exact IH.
     + rewrite E2 in IH; exact IH.
 Qed.
 
 Lemma transf_step st0 t st1
-  (STEP  : step false ge0 st0 t st1):
-  step strict ge1 (transf_state st0) t (transf_state st1).
+  (STEP  : step AnnotNone ge0 st0 t st1):
+  step annot ge1 (transf_state st0) t (transf_state st1).
 Proof.
   inv STEP; simpl.
   - econstructor.
@@ -167,7 +153,7 @@ Proof.
 Qed.
 
 Theorem transf_program_correct:
-  forward_simulation (sem false prog) (sem strict tprog).
+  forward_simulation (sem AnnotNone prog) (sem annot tprog).
 Proof.
   apply forward_simulation_step with (fun s s' => s' = transf_state s); simpl.
   - apply (Genv.senv_match TRANSL).

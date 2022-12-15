@@ -38,23 +38,8 @@ Inductive inst_promotion_info :=
   | IPromotableCond (prom : cond_promotion_ceq)
   | IPromotedOp     (op0   : operation) (prom : op_promotion_ceq)   (sgn ret_sgn : bool)
   | IPromotedCond   (cond0 : condition) (prom : cond_promotion_ceq) (sgn : bool).
-
-Definition proj_inst_promotion_info (iprom : inst_promotion_info) : inst_promotion_info :=
-  match iprom with
-  | IPromotableOp   (mk_op_prom_ceq   (mk_op_prom None None _ _) _ _)
-  | IPromotableCond (mk_cond_prom_ceq (mk_cond_prom None None) _)
-      => IPromNone
-  | _ => iprom
-  end.
   (* We maintain the invariant that we use [IPromNone] instead of [IPromotableOp]/[IPromotableCond]
      with both unsigned and signed promotion set to None. *)
-
-Lemma inv_proj_inst_promotion_info iprom iprom'
-  (H : proj_inst_promotion_info iprom = iprom'):
-  iprom' = IPromNone \/ iprom = iprom'.
-Proof.
-  subst; unfold proj_inst_promotion_info; repeat autodestruct; tauto.
-Qed.
 
 Record inst_info := mk_iinfo {
   addr_aval : option aval;
@@ -246,9 +231,20 @@ Definition reg_builtin_res (res: builtin_res reg): option reg :=
   | _ => None
   end.
 
+(* The semantics of BTL is parametrized by an interpretation of the annotations.
+   The annotations define two kind of additional properties: adp and udp (see AdditionnalProperties) below.
+   Trap_to_Undef and Undef_to_Lax prove the simulations AnnotTrap -> AnnotUndef -> AnnotNone. *)
+Inductive annot_sem :=
+  | AnnotNone
+      (* Lax semantics: the annotation have no semantics meaning. Matches the semantics of RTL *)
+  | AnnotUndef
+      (* The udp return [Vundef] when failing, the adp trap. Used in the symbolic execution. *)
+  | AnnotTrap.
+      (* The udp and the adp trap when failing. Used in the analyses. *)
+
 Section RELSEM.
 
-Variable strict : bool.
+Variable annot : annot_sem.
 Variable ge: genv.
 
 Definition find_function (ros: reg + ident) (rs: regset) : option fundef :=
@@ -261,40 +257,39 @@ Definition find_function (ros: reg + ident) (rs: regset) : option fundef :=
       end
   end.
 
-Local Open Scope option_monad_scope.
-
 Local Hint Constructors has_loaded: core.
 
 Section AdditionnalProperties.
 
-(* Additional properties that are not part of the standard semantics (that is the one equivalent of RTL)
-   but that are enforced to be propagated.
-   Those assertions are enabled only in the strict version of the semantics.
+(* Additional properties that are not part of the standard semantics [AnnotNone] but that are enforced to
+   be propagated, depends on the [annot] parameter.
    There are two kind of additions:
    - the adp_* are assertions: the semantics raises an error if they are not satisfied
-   - the udp_* are may_undef operations: if they are not satisfied, the result of the operation
-     is replaced by [Vundef]. *)
+   - the udp_* are may_undef operations in the [AnnotUndef] semantics: if they are not satisfied,
+     the result of the operation is replaced by [Vundef]. *)
 
-Inductive may_undef_prop (f : block_classification -> Prop) (x : val)
-  : option block_classification -> val -> Prop :=
-  | MayUndefLax : may_undef_prop f x None x
-  | MayUndefTrue  bc (U_TRUE  :  f bc): may_undef_prop f x (Some bc) x
-  | MayUndefFalse bc (U_FALSE : ~f bc): may_undef_prop f x (Some bc) Vundef.
+Inductive assert_prop (p : Prop) : annot_sem -> Prop :=
+  | AssertLax : assert_prop p AnnotNone
+  | AssertTrue an (A_TRUE : p) : assert_prop p an.
 
-Lemma may_undef_prop_lax f x x':
-  may_undef_prop f x None x' <-> x' = x.
+Inductive may_undef_prop (p : Prop) (x : val) : annot_sem -> val -> Prop :=
+  | MayUndefLax : may_undef_prop p x AnnotNone x
+  | MayUndefTrue an (U_TRUE : p): may_undef_prop p x an x
+  | MayUndefUndef (U_FALSE : ~p): may_undef_prop p x AnnotUndef Vundef.
+
+Lemma may_undef_prop_lax p x x':
+  may_undef_prop p x AnnotNone x' <-> x' = x.
 Proof.
   split.
   - inversion 1; reflexivity.
   - intros ->; constructor.
 Qed.
 
-Lemma may_undef_morph f0 f1 x bc y
-  (F_EQ : forall bc, f0 bc <-> f1 bc):
-  may_undef_prop f0 x bc y <-> may_undef_prop f1 x bc y.
+Lemma may_undef_morph p0 p1 x an y
+  (F_EQ : p0 <-> p1):
+  may_undef_prop p0 x an y <-> may_undef_prop p1 x an y.
 Proof.
-  split; (inversion 1; [constructor 1|constructor 2|constructor 3]);
-  first [rewrite F_EQ | rewrite <- F_EQ]; assumption.
+  split; inversion 1; solve [constructor; rewrite F_EQ in *; assumption].
 Qed.
 
 (* Bop*)
@@ -380,14 +375,6 @@ Definition alive_dec [A] (x : option A)
 Proof.
   case x as [x|]; [left|right]; congruence.
 Defined.
-
-Program Definition may_undef_val [F] (f : forall bc, {F bc}+{~F bc}) x bc
-  : {y | forall y', may_undef_prop F x bc y' <-> y' = y} :=
-  match bc with
-  | None    => x
-  | Some bc => if f bc then x else Vundef
-  end.
-Solve All Obligations with (cbn; intros; split; [inversion 1 | intros ->; constructor]; tauto).
 
 Lemma forall_bool_decidable [P : bool -> Prop] (p : forall b, {P b}+{~P b}):
   {forall b, P b}+{~forall b, P b}.
@@ -618,21 +605,21 @@ End ValidPointerPreservation.
 End AdditionnalProperties.
 
 (** internal big-step execution of one iblock *)
-Inductive iblock_istep sp (bc : option block_classification):
+Inductive iblock_istep sp (bc : block_classification):
       regset -> mem -> iblock -> regset -> mem -> option final -> Prop :=
   | exec_final rs m fin iinfo: iblock_istep sp bc rs m (BF fin iinfo) rs m (Some fin)
   | exec_nop rs m oiinfo: iblock_istep sp bc rs m (Bnop oiinfo) rs m None
   | exec_op rs m op args res v iinfo
      (EVAL: eval_operation ge sp op rs##args m = Some v)
-     (ADP : if_Some bc (fun _ => adp_op sp m op rs##args iinfo))
+     (ADP : assert_prop (adp_op sp m op rs##args iinfo) annot)
      : iblock_istep sp bc rs m (Bop op args res iinfo) (rs#res <- v) m None
   | exec_load rs m trap chunk addr args dst v v' (iinfo : inst_info)
      (LOAD: has_loaded ge sp rs m chunk addr args v trap)
-     (UDP : may_undef_prop (fun bc => udp_load bc sp addr rs##args iinfo) v bc v')
+     (UDP : may_undef_prop (udp_load bc sp addr rs##args iinfo) v annot v')
      : iblock_istep sp bc rs m (Bload trap chunk addr args dst iinfo) (rs#dst <- v') m None
   | exec_store rs m chunk addr args src a m' (iinfo : inst_info)
      (EVAL: eval_addressing ge sp addr rs##args = Some a)
-     (ADP : if_Some bc (fun bc => adp_store bc sp addr rs##args iinfo))
+     (ADP : assert_prop (adp_store bc sp addr rs##args iinfo) annot)
      (STORE: Mem.storev chunk m a rs#src = Some m')
      : iblock_istep sp bc rs m (Bstore chunk addr args src iinfo) rs m' None
   | exec_seq_stop rs m b1 b2 rs' m' fin
@@ -644,101 +631,10 @@ Inductive iblock_istep sp (bc : option block_classification):
      : iblock_istep sp bc rs m (Bseq b1 b2) rs' m' ofin
   | exec_cond rs m cond args ifso ifnot b rs' m' ofin iinfo
      (EVAL: eval_condition cond rs##args m = Some b)
-     (ADP: if_Some bc (fun _ => adp_cond m cond rs##args iinfo))
+     (ADP : assert_prop (adp_cond m cond rs##args iinfo) annot)
      (EXEC: iblock_istep sp bc rs m (if b then ifso else ifnot) rs' m' ofin)
      : iblock_istep sp bc rs m (Bcond cond args ifso ifnot iinfo) rs' m' ofin
   .
-Local Hint Constructors iblock_istep: core.
-
-(** A functional variant [iblock_istep_run] of [iblock_istep].
-Lemma [iblock_istep_run_equiv] below provides a proof that "relation" [iblock_istep] is a "partial function".
-*)
-
-Fixpoint iblock_istep_run sp (bc : option block_classification) ib rs m: option outcome := 
-  match ib with
-  | BF fin _ =>
-      Some {| _rs := rs; _m := m; _fin := Some fin |}
-  (* basic instructions *)
-  | Bnop _ =>
-      Some {| _rs := rs; _m:= m; _fin := None |}
-  | Bop op args res iinfo =>
-      ASSERT (if_Some_dec bc (fun _ => adp_op_dec sp m op rs##args iinfo)) IN
-      SOME v <- eval_operation ge sp op rs##args m IN
-      Some {| _rs := rs#res <- v; _m:= m; _fin := None |}
-  | Bload TRAP chunk addr args dst iinfo =>
-      SOME a <- eval_addressing ge sp addr rs##args  IN
-      SOME v <- Mem.loadv chunk m a IN
-      let v' := may_undef_val (fun bc => udp_load_dec bc sp addr rs##args iinfo) v bc in
-      Some {| _rs := rs#dst <- (`v'); _m:= m; _fin := None |}
-  | Bload NOTRAP chunk addr args dst iinfo =>
-      let v := match eval_addressing ge sp addr rs##args with
-               | Some a =>
-                   match Mem.loadv chunk m a with
-                   | Some v => v
-                   | None   => Vundef
-                   end
-               | None => Vundef
-               end in
-      let v' := may_undef_val (fun bc => udp_load_dec bc sp addr rs##args iinfo) v bc in
-      Some {| _rs := rs#dst <- (`v'); _m:= m; _fin := None |}
-  | Bstore chunk addr args src iinfo =>
-      SOME a <- eval_addressing ge sp addr rs##args  IN
-      ASSERT (if_Some_dec bc (fun bc => adp_store_dec bc sp addr rs##args iinfo)) IN
-      SOME m' <- Mem.storev chunk m a rs#src IN
-      Some {| _rs := rs; _m:= m'; _fin := None |}
- (* composed instructions *)
-  | Bseq b1 b2 =>
-      SOME out1 <- iblock_istep_run sp bc b1 rs m IN
-      match out1.(_fin) with
-      | None => iblock_istep_run sp bc b2 out1.(_rs) out1.(_m)
-      | _ => Some out1 (* stop execution on the 1st final instruction *)
-      end
-  | Bcond cond args ifso ifnot iinfo =>
-      ASSERT (if_Some_dec bc (fun _ => adp_cond_dec m cond rs##args iinfo)) IN
-      SOME b <- eval_condition cond rs##args m IN
-      iblock_istep_run sp bc (if b then ifso else ifnot) rs m
-  end.
-
-Lemma iblock_istep_run_equiv_load sp bc ib v v' rs rs' m trap chunk addr args dst iinfo ofin
-  (IB: ib = Bload trap chunk addr args dst iinfo)
-  (RS': rs' = rs # dst <- v')
-  (LOAD: has_loaded ge sp rs m chunk addr args v trap)
-  (UDP : may_undef_prop (fun bc => udp_load bc sp addr rs##args iinfo) v bc v'):
-  iblock_istep sp bc rs m ib rs' m ofin <->
-  iblock_istep_run sp bc ib rs m = Some {| _rs := rs'; _m := m; _fin := ofin |}.
-Proof.
-  subst; split; intro H.
-  - inv H; clear LOAD0.
-    simpl; inv LOAD.
-    + rewrite EVAL, LOAD0; repeat autodestruct;
-      destruct may_undef_val as [? MU]; simpl; intros; repeat f_equal;
-      symmetry; apply MU; assumption.
-    + repeat autodestruct;
-      try solve [destruct may_undef_val as [? MU]; simpl; ecase MU as (<- & _); eauto].
-      intro LOAD; exfalso.
-      rewrite (LOAD0 _ eq_refl) in LOAD; congruence.
-  - replace ofin with (@None final) by (revert H; simpl; repeat autodestruct).
-    eauto.
-Qed.
-Local Hint Resolve iblock_istep_run_equiv_load: core.
-
-Lemma iblock_istep_run_equiv sp bc rs m ib rs' m' ofin:
-  iblock_istep sp bc rs m ib rs' m' ofin <->
-  iblock_istep_run sp bc ib rs m = Some {| _rs := rs'; _m:= m'; _fin := ofin |}.
-Proof.
-  split.
-  - induction 1; try solve [eapply iblock_istep_run_equiv_load; eauto];
-    simpl; repeat autodestruct; try_simplify_someHyps.
-  - revert rs m rs' m' ofin.
-    induction ib; intros until ofin; intro R; generalize R;
-    simpl; repeat autodestruct; try solve [try_simplify_someHyps]; intros;
-    try (injection R0 as ?; subst);
-    try (destruct may_undef_val as [? MU]; simpl;
-         pose proof (MU' := proj2 (MU _) eq_refl)).
-    all:try solve [eapply exec_load; [eapply has_loaded_normal|]; eauto
-                  |eapply iblock_istep_run_equiv_load; eauto; apply has_loaded_default; congruence].
-    + (* Bseq *) destruct o; try_simplify_someHyps; subst; eauto.
-Qed.
 
 Local Open Scope list_scope.
 
@@ -778,7 +674,7 @@ Inductive final_step stack f sp rs m bc: final -> trace -> state -> Prop :=
 (** big-step execution of one iblock *)
 Definition iblock_step stack f sp rs m bc ib t s: Prop :=
   exists rs' m' fin,
-    iblock_istep sp (ASSERT strict IN Some bc) rs m ib rs' m' (Some fin) /\
+    iblock_istep sp bc rs m ib rs' m' (Some fin) /\
     final_step stack f sp rs' m' bc fin t s.
 
 (** The transitions are presented as an inductive predicate
@@ -811,6 +707,96 @@ Inductive step: state -> trace -> state -> Prop :=
 
 End RELSEM.
 
+Section RUNSEM.
+(** A functional variant [iblock_istep_run] of [iblock_istep AnnotNone].
+Lemma [iblock_istep_run_equiv] below provides a proof that "relation" [iblock_istep] is a "partial function".
+*)
+
+Local Open Scope option_monad_scope.
+Local Hint Constructors iblock_istep: core.
+Local Hint Resolve AssertLax MayUndefLax: core.
+
+Fixpoint iblock_istep_run (ge : genv) sp ib rs m: option outcome := 
+  match ib with
+  | BF fin _ =>
+      Some {| _rs := rs; _m := m; _fin := Some fin |}
+  (* basic instructions *)
+  | Bnop _ =>
+      Some {| _rs := rs; _m:= m; _fin := None |}
+  | Bop op args res iinfo =>
+      SOME v <- eval_operation ge sp op rs##args m IN
+      Some {| _rs := rs#res <- v; _m:= m; _fin := None |}
+  | Bload TRAP chunk addr args dst iinfo =>
+      SOME a <- eval_addressing ge sp addr rs##args  IN
+      SOME v <- Mem.loadv chunk m a IN
+      Some {| _rs := rs#dst <- v; _m:= m; _fin := None |}
+  | Bload NOTRAP chunk addr args dst iinfo =>
+      let v := match eval_addressing ge sp addr rs##args with
+               | Some a =>
+                   match Mem.loadv chunk m a with
+                   | Some v => v
+                   | None   => Vundef
+                   end
+               | None => Vundef
+               end in
+      Some {| _rs := rs#dst <- v; _m:= m; _fin := None |}
+  | Bstore chunk addr args src iinfo =>
+      SOME a <- eval_addressing ge sp addr rs##args IN
+      SOME m' <- Mem.storev chunk m a rs#src IN
+      Some {| _rs := rs; _m:= m'; _fin := None |}
+ (* composed instructions *)
+  | Bseq b1 b2 =>
+      SOME out1 <- iblock_istep_run ge sp b1 rs m IN
+      match out1.(_fin) with
+      | None => iblock_istep_run ge sp b2 out1.(_rs) out1.(_m)
+      | _ => Some out1 (* stop execution on the 1st final instruction *)
+      end
+  | Bcond cond args ifso ifnot iinfo =>
+      SOME b <- eval_condition cond rs##args m IN
+      iblock_istep_run ge sp (if b then ifso else ifnot) rs m
+  end.
+
+Lemma iblock_istep_run_equiv_load ge sp bc ib v v' rs rs' m trap chunk addr args dst iinfo ofin
+  (IB: ib = Bload trap chunk addr args dst iinfo)
+  (RS': rs' = rs # dst <- v')
+  (LOAD: has_loaded ge sp rs m chunk addr args v trap)
+  (UDP : may_undef_prop (udp_load ge bc sp addr rs##args iinfo) v AnnotNone v'):
+  iblock_istep AnnotNone ge sp bc rs m ib rs' m ofin <->
+  iblock_istep_run ge sp ib rs m = Some {| _rs := rs'; _m := m; _fin := ofin |}.
+Proof.
+  rewrite may_undef_prop_lax in UDP; subst v'.
+  subst; split; intro H.
+  - inv H; clear LOAD0.
+    simpl; inv LOAD.
+    + rewrite EVAL, LOAD0; repeat autodestruct.
+    + repeat autodestruct.
+      intro LOAD; exfalso.
+      rewrite (LOAD0 _ eq_refl) in LOAD; congruence.
+  - replace ofin with (@None final) by (revert H; simpl; repeat autodestruct).
+    eauto.
+Qed.
+Local Hint Resolve iblock_istep_run_equiv_load: core.
+
+Lemma iblock_istep_run_equiv ge sp bc rs m ib rs' m' ofin:
+  iblock_istep AnnotNone ge sp bc rs m ib rs' m' ofin <->
+  iblock_istep_run ge sp ib rs m = Some {| _rs := rs'; _m:= m'; _fin := ofin |}.
+Proof.
+  split.
+  - induction 1; try solve [eapply iblock_istep_run_equiv_load; eauto];
+    simpl; repeat autodestruct; try_simplify_someHyps.
+  - revert rs m rs' m' ofin.
+    induction ib; intros until ofin; intro R; generalize R;
+    simpl; repeat autodestruct; try solve [try_simplify_someHyps]; intros;
+    try (injection R0 as ?; subst);
+    try (destruct may_undef_val as [? MU]; simpl;
+         pose proof (MU' := proj2 (MU _) eq_refl)).
+    all:try solve [eapply exec_load; [eapply has_loaded_normal|]; eauto
+                  |eapply iblock_istep_run_equiv_load; eauto; apply has_loaded_default; congruence].
+    + (* Bseq *) destruct o; try_simplify_someHyps; subst; eauto.
+Qed.
+
+End RUNSEM.
+
 (** Execution of whole programs are described as sequences of transitions
   from an initial state to a final state.  An initial state is a [Callstate]
   corresponding to the invocation of the ``main'' function of the program
@@ -831,8 +817,8 @@ Inductive final_state: state -> int -> Prop :=
   | final_state_intro: forall r m bc,
       final_state (Returnstate nil (Vint r) m bc) r.
 
-Definition sem (strict : bool) (p: program) :=
-  Semantics (step strict) (initial_state p) final_state (Genv.globalenv p).
+Definition sem (annot : annot_sem) (p: program) :=
+  Semantics (step annot) (initial_state p) final_state (Genv.globalenv p).
 
 (** * Auxiliary general purpose functions on BTL *)
 
@@ -842,7 +828,49 @@ Definition is_goto (ib: iblock): bool :=
   | _ => false
   end.
 
-(** * Simulation of the strict semantics by the lax one *)
+(** * Simulation of the [AnnotTrap] semantics by the [AnnotUndef] one *)
+
+Module Trap_to_Undef.
+
+  Lemma transf_assert_prop P:
+    assert_prop P AnnotTrap -> assert_prop P AnnotUndef.
+  Proof.
+    inversion 1; constructor; auto.
+  Qed.
+
+  Lemma transf_may_undef_prop P v v':
+    may_undef_prop P v AnnotTrap v' -> may_undef_prop P v AnnotUndef v'.
+  Proof.
+    inversion 1; constructor; auto.
+  Qed.
+
+  Lemma transf_iblock_istep ge sp bc rs0 m0 ib rs1 m1 fin:
+    iblock_istep AnnotTrap  ge sp bc rs0 m0 ib rs1 m1 fin ->
+    iblock_istep AnnotUndef ge sp bc rs0 m0 ib rs1 m1 fin.
+  Proof.
+    induction 1; econstructor; eauto using transf_assert_prop, transf_may_undef_prop.
+  Qed.
+
+  Lemma transf_step ge s0 t s1:
+    step AnnotTrap  ge s0 t s1 ->
+    step AnnotUndef ge s0 t s1.
+  Proof.
+    inversion 1; econstructor; eauto.
+    case STEP as (rs1 & m1 & fin & ISTEP & FIN).
+    eapply transf_iblock_istep in ISTEP.
+    repeat (esplit; try eassumption).
+  Qed.
+
+  Lemma transf_program p:
+    forward_simulation (sem AnnotTrap p) (sem AnnotUndef p).
+  Proof.
+    apply forward_simulation_step with (match_states := @eq state);
+      simpl; intros; subst; eauto using transf_step.
+  Qed.
+
+End Trap_to_Undef.
+
+(** * Simulation of the [AnnotUndef] semantics by the [AnnotNone] one *)
 
 (** Additionnal lessdef lemmas *)
 
@@ -912,18 +940,20 @@ Proof.
   inversion 1; constructor.
 Qed.
 
-Module Strict_to_Lax.
+Module Undef_to_Lax.
   
+  Local Hint Resolve AssertLax MayUndefLax : core.
+
   Lemma transf_iblock_istep ge sp bc rs0 rs0' m0 m0' ib rs1 m1 fin
-    (STEP : iblock_istep ge sp bc rs0 m0 ib rs1 m1 fin)
+    (STEP : iblock_istep AnnotUndef ge sp bc rs0 m0 ib rs1 m1 fin)
     (M_RS : regs_lessdef rs0 rs0')
     (M_M  : Mem.extends  m0  m0'):
     exists rs1' m1',
-      iblock_istep ge sp None rs0' m0' ib rs1' m1' fin /\
+      iblock_istep AnnotNone ge sp bc rs0' m0' ib rs1' m1' fin /\
       regs_lessdef rs1 rs1' /\ Mem.extends m1 m1'.
   Proof.
     Local Ltac slv := 
-      solve [eexists _, _; split; [econstructor|split]; simpl; eauto using set_reg_lessdef, MayUndefLax].
+      solve [eexists _, _; split; [econstructor|split]; simpl; eauto using set_reg_lessdef].
     revert rs0' m0' M_RS M_M; induction STEP; intros ? ? ? ?.
     1,2:slv.
     - eapply eval_operation_lessdef in EVAL as (v' & ? & ?); eauto using regs_lessdef_regs. slv.
@@ -996,10 +1026,10 @@ Module Strict_to_Lax.
       slv.
   Qed.
 
-  Lemma transf_step strict ge s0 s0' t s1
-    (STEP  : step strict ge s0 t s1)
+  Lemma transf_step ge s0 s0' t s1
+    (STEP  : step AnnotUndef ge s0 t s1)
     (MATCH : match_states s0 s0'):
-    exists s1', step false ge s0' t s1' /\ match_states s1 s1'.
+    exists s1', step AnnotNone ge s0' t s1' /\ match_states s1 s1'.
   Proof.
     inv STEP; inv MATCH.
     - case STEP0 as (rs1 & m1 & fin & ISTEP & FIN).
@@ -1016,8 +1046,8 @@ Module Strict_to_Lax.
       eexists _; split; econstructor; eauto using set_reg_lessdef.
   Qed.
 
-  Lemma transf_program strict p:
-    forward_simulation (sem strict p) (sem false p).
+  Lemma transf_program p:
+    forward_simulation (sem AnnotUndef p) (sem AnnotNone p).
   Proof.
     apply forward_simulation_step with match_states; simpl; eauto using transf_step.
     - (* initial_state *)
@@ -1028,7 +1058,7 @@ Module Strict_to_Lax.
       constructor.
   Qed.
 
-End Strict_to_Lax.
+End Undef_to_Lax.
 
 
 (** * Other lemmas *)

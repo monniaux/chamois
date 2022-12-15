@@ -1508,6 +1508,11 @@ Definition istep_correct ctx (sem0 : regset -> mem -> Prop) (sis1 : sistate) : P
   (forall rs1 m1, sem0 rs1 m1 -> sem_sistate ctx sis1 rs1 m1) /\
   (sis_ok ctx sis1 -> exists rs1 m1, sem0 rs1 m1).
 
+Let btl_istep (ctx : iblock_common_context) :=
+  iblock_istep AnnotUndef (cge ctx) (csp ctx) (ctx_bc ctx).
+
+Local Hint Resolve AssertTrue : core.
+
 (* Op *)
 
 Program Definition adp_op_okpred (op : operation) (sargs : list_sval) (iinfo : inst_info) : okpred :=
@@ -1540,8 +1545,7 @@ Lemma sexec_op_correct ctx op args dst iinfo sis rs m sis1
   (SIS : sem_sistate ctx sis rs m):
   sexec_op op args dst iinfo sis = Some sis1 ->
   istep_correct ctx
-    (fun rs1 m1 => iblock_istep (cge ctx) (csp ctx) (Some (ctx_bc ctx)) rs m
-                          (Bop op args dst iinfo) rs1 m1 None)
+    (fun rs1 m1 => btl_istep ctx rs m (Bop op args dst iinfo) rs1 m1 None)
     sis1.
 Proof.
   pose proof (SIS' := SIS); case SIS' as (_ & EMEM & EREG).
@@ -1555,7 +1559,7 @@ Proof.
     apply op_valid_pointer_eq; eauto.
   }
   split.
-  - inversion 1; subst.
+  - inversion 1; inv ADP.
     assert (sem_sistate ctx sis1 rs m1). {
       apply sem_sistate_add_pre.
       rewrite adp_op_okpred_correct; eauto.
@@ -1586,9 +1590,9 @@ Definition sexec_load trap chunk addr args dst iinfo (sis: sistate): option sist
    Some (set_sreg dst (root_apply (Rload trap chunk addr iinfo.(addr_aval)) args sis.(sis_smem)) sis).
 
 Lemma eval_mayundef_opt_iff ctx okc U sv v
-  (OK : if_Some okc (eval_okclause ctx) <-> U (ctx_bc ctx)):
+  (OK : if_Some okc (eval_okclause ctx) <-> U):
   eval_sval ctx (fSmayUndef_opt okc sv) = Some v <->
-  ex_Some (eval_sval ctx sv) (fun v0 => may_undef_prop U v0 (Some (ctx_bc ctx)) v).
+  ex_Some (eval_sval ctx sv) (fun v0 => may_undef_prop U v0 AnnotUndef v).
 Proof.
   destruct okc as [okc|]; simpl in *;
     (destruct eval_sval; simpl;
@@ -1606,11 +1610,11 @@ Qed.
 Lemma root_apply_load_correct ctx rs m trap chunk addr args iinfo sargs sm v
   (ARGS : eval_list_sval ctx sargs = Some rs##args)
   (MEM : eval_smem ctx sm = Some m):
-  let U := fun bc => udp_load (cge ctx) bc (csp ctx) addr rs##args iinfo in
+  let U := udp_load (cge ctx) (ctx_bc ctx) (csp ctx) addr rs##args iinfo in
   eval_sval ctx (root_apply (Rload trap chunk addr iinfo.(addr_aval)) sargs sm) = Some v <->
   exists v0,
     has_loaded (cge ctx) (csp ctx) rs m chunk addr args v0 trap /\
-    may_undef_prop U v0 (Some (ctx_bc ctx)) v.
+    may_undef_prop U v0 AnnotUndef v.
 Proof.
   intro; simpl.
   rewrite eval_mayundef_opt_iff with (U := U); unfold U;
@@ -1637,8 +1641,7 @@ Lemma sexec_load_correct ctx trap chk addr args dst iinfo sis rs m sis1
   (SIS : sem_sistate ctx sis rs m):
   sexec_load trap chk addr args dst iinfo sis = Some sis1 ->
   istep_correct ctx
-    (fun rs1 m1 => iblock_istep (cge ctx) (csp ctx) (Some (ctx_bc ctx)) rs m
-                          (Bload trap chk addr args dst iinfo) rs1 m1 None)
+    (fun rs1 m1 => btl_istep ctx rs m (Bload trap chk addr args dst iinfo) rs1 m1 None)
     sis1.
 Proof.
   pose proof (SIS' := SIS); case SIS' as (_ & EMEM & EREG).
@@ -1679,8 +1682,7 @@ Lemma sexec_store_correct ctx chk addr args src iinfo sis rs m sis1
   (SIS : sem_sistate ctx sis rs m):
   sexec_store chk addr args src iinfo sis = Some sis1 ->
   istep_correct ctx
-    (fun rs1 m1 => iblock_istep (cge ctx) (csp ctx) (Some (ctx_bc ctx)) rs m
-                          (Bstore chk addr args src iinfo) rs1 m1 None)
+    (fun rs1 m1 => btl_istep ctx rs m (Bstore chk addr args src iinfo) rs1 m1 None)
     sis1.
 Proof.
   pose proof (SIS' := SIS); case SIS' as (_ & EMEM & EREG).
@@ -1701,7 +1703,7 @@ Proof.
   }
   setoid_rewrite ex_Some_iff in ESV.
   split.
-  - inversion 1; subst; simpl in *.
+  - inversion 1; inv ADP.
     eapply set_smem_correct; eauto.
     apply ESV; eauto.
   - rewrite ok_set_smem.
@@ -1972,8 +1974,8 @@ Section SEXEC_CORRECT.
     unfold sem_cont; setoid_rewrite H; reflexivity.
   Qed.
 
-  Lemma sem_cont_seq ge sp bc rs m ib1 ib2 k_sem rsf mf fin:
-    let istep := iblock_istep ge sp bc in
+  Lemma sem_cont_seq an ge sp bc rs m ib1 ib2 k_sem rsf mf fin:
+    let istep := iblock_istep an ge sp bc in
     sem_cont (istep rs m (Bseq ib1 ib2)) k_sem rsf mf fin <->
     sem_cont (istep rs m ib1) (fun rs1 m1 => sem_cont (istep rs1 m1 ib2) k_sem) rsf mf fin.
   Proof.
@@ -1991,7 +1993,7 @@ Section SEXEC_CORRECT.
                 sexec_specP (k_sem rs1 m1) sis1 rs1 m1)
     (K_REL: forall sis1, get_soutcome ctx (k sis1) = sout sisf sfv -> sis_rel sis1 sisf)
     (GET : get_soutcome ctx (sexec_rec ib sis k) = sout sisf sfv),
-    let m_sem := sem_cont (iblock_istep (cge ctx) (csp ctx) (Some (ctx_bc ctx)) rs m ib) k_sem in
+    let m_sem := sem_cont (btl_istep ctx rs m ib) k_sem in
     sexec_specP m_sem sis rs m.
   Proof.
     induction ib; intros; unfold sexec_specP; intro SIS; revert GET; simpl.
@@ -2059,7 +2061,7 @@ Section SEXEC_CORRECT.
       apply (step_correct_intro_under
               (exists b, eval_condition cond rs##args m = Some b /\
                          adp_cond m cond rs##args iinfo)).
-      { intros ? ? ? [IB|(? & ? & IB & ?)]; inversion IB; subst; eauto. }
+      { intros ? ? ? [IB|(? & ? & IB & ?)]; inversion IB; inv ADP; eauto. }
       { intro SOKF. destruct eval_condition as [b|].
         - eexists; split. reflexivity.
           eapply SRL_OK in RL as SOK2. 2:eauto.
@@ -2077,8 +2079,7 @@ Section SEXEC_CORRECT.
       eapply (step_correct_rew_sem _). {
         intros.
         eapply sem_cont_morph
-          with (sem1 := iblock_istep (cge ctx) (csp ctx) (Some (ctx_bc ctx)) rs m
-                                     (if b then ib1 else ib2)).
+          with (sem1 := btl_istep ctx rs m (if b then ib1 else ib2)).
         intros; split.
         - inversion 1; subst.
           assert (b0 = b) by congruence; subst.
@@ -2091,7 +2092,7 @@ Section SEXEC_CORRECT.
   Corollary sexec_correct0 ib sis rs m
     (GET : get_soutcome ctx (sexec ib sis) = sout sisf sfv):
     let m_sem := fun rs1 m1 fin =>
-      iblock_istep (cge ctx) (csp ctx) (Some (ctx_bc ctx)) rs m ib rs1 m1 (Some fin) in
+      btl_istep ctx rs m ib rs1 m1 (Some fin) in
     sexec_specP m_sem sis rs m.
   Proof.
     eapply sexec_rec_correct with (k_sem := fun _ _ _ _ _ => False) in GET.
@@ -2114,7 +2115,7 @@ End SEXEC_CORRECT.
 Theorem sexec_correct (ctx: iblock_function_context) sinit ri mi ib rf mf fin sisf sfv
   (SE    : get_soutcome ctx (sexec ib sinit) = sout sisf sfv)
   (HYP   : `sisf.(sis_hyp) ctx)
-  (ISTEP : iblock_istep (cge ctx) (csp ctx) (Some (ctx_bc ctx)) ri mi ib rf mf (Some fin))
+  (ISTEP : btl_istep ctx ri mi ib rf mf (Some fin))
   (SIS   : sem_sistate ctx sinit ri mi):
   sem_sistate ctx sisf rf mf /\
   sfv_equiv ctx sfv rf mf fin.
@@ -2131,7 +2132,7 @@ Theorem sexec_exact (ctx:iblock_function_context) ri mi ib sinit sisf sfv
   (SIS : sem_sistate ctx sinit ri mi)
   (OKF : sis_ok ctx sisf):
   exists rf mf fin,
-    iblock_istep (cge ctx) (csp ctx) (Some (ctx_bc ctx)) ri mi ib rf mf (Some fin) /\
+    btl_istep ctx ri mi ib rf mf (Some fin) /\
     sem_sistate ctx sisf rf mf /\
     sfv_equiv ctx sfv rf mf fin.
 Proof.
