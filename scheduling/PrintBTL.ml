@@ -54,8 +54,8 @@ let print_sgn pp sgn =
   if sgn then fprintf pp "s" else fprintf pp "u"
 
 let print_prom_sgns pp (usg,sgn) =
-  if usg <> None then fprintf pp "u";
-  if sgn <> None then fprintf pp "s"
+  (if usg <> None then fprintf pp "u");
+  (if sgn <> None then fprintf pp "s")
 
 let print_inst_info pp (iinfo, args) =
   match iinfo.inst_promotion with

@@ -722,7 +722,7 @@ Qed.
 Global Opaque combine_inst_promotion_info.
 
 Definition set_inst_promotion (iprom : inst_promotion_info) (ii : inst_info) : inst_info :=
-  BTL.set_inst_promotion (combine_inst_promotion_info iprom ii.(inst_promotion)) ii.
+  BTL.set_inst_promotion (combine_inst_promotion_info ii.(inst_promotion) iprom) ii.
 
 Fixpoint transf_iblock_bot (ib : iblock) :=
   match ib with
@@ -830,7 +830,7 @@ Proof.
        unfold adp_op in *; simpl; rewrite if_Some_iff in *; intro.
        rewrite adp_op_promotable_preserved with (ge1 := ge0); eauto.
        ecase combine_inst_promotion_info_either as [-> | ->].
-         2:{ apply A_TRUE. }
+         { apply A_TRUE. }
        intro H.
        eapply op_inst_promotable_correct; eauto.
        -- destruct op_inst_promotable; inv H; reflexivity.
@@ -875,7 +875,7 @@ Proof.
      inv ADP.
      unfold adp_cond; simpl.
      ecase combine_inst_promotion_info_either as [-> | ->].
-       2:{ apply A_TRUE. }
+       { apply A_TRUE. }
      case cond_inst_promotable eqn:PROM; simpl; trivial.
      eapply cond_inst_promotable_correct; eauto. congruence.
    }
