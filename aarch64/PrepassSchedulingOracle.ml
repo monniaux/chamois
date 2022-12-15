@@ -59,13 +59,24 @@ let relvalue_add_imm rv ofs =
   | RAdd(rs, ro) -> RAdd(rs, Z.add ro ofs)
   | RConst(ro) -> RConst(Z.add ro ofs);;
 
+(* The relative analysis can use an abstract interpretation of some operators to
+   relate different pointers computed using pointer arithmetic.
+   This is not supported by the verifier but can be enabled using the following flag. *)
+let rel_abstract_analysis = false
+
 let rel_eval_op (op : Op.operation) (params : relvalue list) : relvalue option =
-  match op, params with
-  | Op.Oadd, [v1 ; v2] -> relvalue_add v1 v2
-  | Op.Osub, [v1 ; v2] -> relvalue_sub v1 v2
-  | (Op.Oaddimm(z)), [v1] -> Some (relvalue_add_imm v1 z)
-  | Op.Omove, [v] -> Some v
-  | _ -> None
+  if rel_abstract_analysis
+  then
+    match op, params with
+    | Op.Oadd, [v1 ; v2] -> relvalue_add v1 v2
+    | Op.Osub, [v1 ; v2] -> relvalue_sub v1 v2
+    | (Op.Oaddimm(z)), [v1] -> Some (relvalue_add_imm v1 z)
+    | Op.Omove, [v] -> Some v
+    | _ -> None
+  else
+    match op, params with
+    | Op.Omove, [v] -> Some v
+    | _ -> None
 
 let eval_reladdr (addr : Op.addressing) (params : relvalue list) : relvalue option =
   match addr, params with
