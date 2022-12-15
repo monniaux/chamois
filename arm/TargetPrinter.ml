@@ -312,7 +312,7 @@ struct
     | Pmla(r1, r2, r3, r4) ->
       fprintf oc "	mla	%a, %a, %a, %a\n" ireg r1 ireg r2 ireg r3 ireg r4
     | Pmls(r1, r2, r3, r4) ->
-      if Archi.mls_support
+      if Archi.thumb2_support
       then fprintf oc "	mls	%a, %a, %a, %a\n" ireg r1 ireg r2 ireg r3 ireg r4
       else failwith "mls not supported on this processor?!"
     | Pmov(r1, (SOimm _ | SOreg _ as so)) ->

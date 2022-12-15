@@ -113,7 +113,7 @@ Nondetfunction sub (e1: expr) (e2: expr) :=
   | Eop (Oshift s) (t1:::Enil), t2 => Eop (Orsubshift s) (t2:::t1:::Enil)
   | t1, Eop (Oshift s) (t2:::Enil) => Eop (Osubshift s) (t1:::t2:::Enil)
   | t1, Eop Omul (t2:::t3:::Enil) =>
-      if Archi.mls_support
+      if Archi.thumb2_support
       then Eop Omls (t2:::t3:::t1:::Enil)
       else Eop Osub (e1:::e2:::Enil)
   | _, _ => Eop Osub (e1:::e2:::Enil)

@@ -203,7 +203,7 @@ Proof.
   - apply eval_rsubimm; auto.
   - subst. TrivialExists.
   - subst. TrivialExists.
-  - subst. destruct Archi.mls_support.
+  - subst. destruct Archi.thumb2_support.
     + TrivialExists.
     + repeat econstructor; eassumption.
   - TrivialExists.
