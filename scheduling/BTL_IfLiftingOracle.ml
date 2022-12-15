@@ -51,7 +51,7 @@ let compute_compense_makespan bseq =
       | _ -> 0)) 0 bseq
 
 let if_lift n ibf btl typing va ren_map =
-  if not !Clflags.option_if_lift || not !Clflags.option_fprepass then btl else
+  if not !Clflags.option_if_lift || not !Clflags.option_fprepass then None else
   (* scheduling for two policies:
    * - one reference schedule (Compare), the schedule is constrained with register
    *   liveness for outer blocks
@@ -106,7 +106,7 @@ let if_lift n ibf btl typing va ren_map =
   let sched_iflifted = schedule_get_positions seqa_nc btl ibf_nc live_regs_entry_nc typing va move_pol in
   let sched_ref = schedule_get_positions seqa btl ibf live_regs_entry typing va Default in
 
-  let btl' = match sched_ref, sched_iflifted with
+  match sched_ref, sched_iflifted with
   | Some (pr, sr), Some (pi, si) ->
       (*debug_flag := true;*)
       debug "pr:\n";
@@ -118,7 +118,7 @@ let if_lift n ibf btl typing va ren_map =
       let ibf_ref = { entry = apply_schedule bseq olast pr; binfo = ibf.binfo } in
       (* If schedule gives same score, give the non-if-lifted one *)
       if (sr - si = 0) then
-        (PTree.set n ibf_ref btl)
+        Some (PTree.set n ibf_ref btl)
       else
       let ibf_iflifted = { entry = apply_schedule bseq olast pi; binfo = ibf.binfo } in
      
@@ -171,8 +171,8 @@ let if_lift n ibf btl typing va ren_map =
             gain duplicated_code_length;
           (*debug_flag := false;*)
           true)
-        else false) then
-          btl
+        else false)
+      then None
       else
 
       let get_dest inst =
@@ -292,14 +292,11 @@ let if_lift n ibf btl typing va ren_map =
       print_btl_block stderr ibf_iflifted n;
       (*debug_flag := false;*)
 
-      (PTree.set n ibf_iflifted btl)
+      Some (PTree.set n ibf_iflifted btl)
   | Some (pr, sr), None ->
       debug "if_lift: schedule for if lifting is not possible, keeping default schedule\n";
       let ibf_ref = { entry = apply_schedule bseq olast pr; binfo = ibf.binfo } in
-      (PTree.set n ibf_ref btl)
+      Some (PTree.set n ibf_ref btl)
   | _ ->
       debug "if_lift: no schedule applied\n";
-      btl in
-  
-  (* turn all loads nontrap again because apply schedule reverted them *)
-  btl'
+      None

@@ -52,6 +52,8 @@ let apply_schedule bseq olast positions =
        let n' = fseq.(n) in
        match ib with
        | Bload (t, a, b, c, d, e) ->
+           (* If the load was trapping and has not be moved above a condition,
+              we change it back into a trapping load. *)
            let set_old = Hashtbl.find cbs_above_old n' in
            let set_new = Hashtbl.find cbs_above_new n' in
            if SI.subset set_old set_new then
