@@ -366,6 +366,8 @@ struct
         fprintf oc "	sdiv	r0, r0, r1\n"
       else
         fprintf oc "	bl	__aeabi_idiv\n"
+    | Pubfx(r1, r2, lsb, sz) ->
+      fprintf oc "	ubfx	%a, %a, #%a, #%a\n" ireg r1 ireg r2 coqint lsb coqint sz
     | Psbfx(r1, r2, lsb, sz) ->
       fprintf oc "	sbfx	%a, %a, #%a, #%a\n" ireg r1 ireg r2 coqint lsb coqint sz
     | Psmull(r1, r2, r3, r4) ->

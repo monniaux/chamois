@@ -169,6 +169,7 @@ Inductive instruction : Type :=
   | Porr: ireg -> ireg -> shift_op -> instruction  (**r bitwise or *)
   | Ppush: list ireg -> instruction (** push registers on the stack instruction *)
   | Prsb: ireg -> ireg -> shift_op -> instruction  (**r integer reverse subtraction *)
+  | Pubfx: ireg -> ireg -> int -> int -> instruction (**r unsigned bitfield extract *)
   | Psbfx: ireg -> ireg -> int -> int -> instruction (**r signed bitfield extract *)
   | Pstr: ireg -> ireg -> shift_op -> instruction (**r int32 store *)
   | Pstr_a: ireg -> ireg -> shift_op -> instruction (**r any32 store from int register *)
@@ -671,6 +672,8 @@ Definition exec_instr (f: function) (i: instruction) (rs: regset) (m: mem) : out
                                      #IR3 <- Vundef #IR12 <- Vundef)) m
       | None => Stuck
       end
+  | Pubfx r1 r2 lsb sz =>
+      Next (nextinstr (rs#r1 <- (Val.zero_ext (Int.unsigned sz) (Val.shru rs#r2 (Vint lsb))))) m
   | Psbfx r1 r2 lsb sz =>
       Next (nextinstr (rs#r1 <- (Val.sign_ext (Int.unsigned sz) (Val.shru rs#r2 (Vint lsb))))) m
   | Psmull rdl rdh r1 r2 =>
