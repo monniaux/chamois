@@ -597,6 +597,14 @@ Definition transl_op
       | _ =>
           Error(msg "Asmgen.Osel")
       end
+  | Obits_of_single, a1 :: nil =>
+      do r <- ireg_of res;
+      do r1 <- freg_of a1;
+      OK (Pbits_of_single r r1 :: k)
+  | Osingle_of_bits, a1 :: nil =>
+      do r <- freg_of res;
+      do r1 <- ireg_of a1;
+      OK (Psingle_of_bits r r1 :: k)
   | _, _ =>
       Error(msg "Asmgen.transl_op")
   end.

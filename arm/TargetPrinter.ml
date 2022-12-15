@@ -477,7 +477,11 @@ struct
     | Pfstd(r1, r2, n) | Pfstd_a(r1, r2, n) ->
       fprintf oc "	vstr	%a, [%a, #%a]\n" freg r1 ireg r2 coqint n
     | Pfsts(r1, r2, n) ->
-      fprintf oc "	vstr	%a, [%a, #%a]\n" freg_single r1 ireg r2 coqint n
+       fprintf oc "	vstr	%a, [%a, #%a]\n" freg_single r1 ireg r2 coqint n
+    | Pbits_of_single(r1, r2) ->
+       fprintf oc "	vmov	%a, %a\n" ireg r1 freg_single r2
+    | Psingle_of_bits(r1, r2) ->
+       fprintf oc "	vmov	%a, %a\n" freg_single r1 ireg r2
     (* Pseudo-instructions *)
     | Pallocframe(sz, ofs) ->
       assert false
