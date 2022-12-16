@@ -3,6 +3,7 @@ Require Import Coqlib OptionMonad Lia.
 Require Import Asmgen Asmgenproof1.
 Require Import BTL BTL_SEtheory BTL_SEsimuref BTL_SEsimplify ImpHCons.
 Require Import IntPromotionCommon.
+Require Import FunInd.
 
 Import SvalNotations.
 Import PureComparisons.
@@ -47,24 +48,22 @@ Import ListNotations.
 Remark select_op_aff64_rv_correct op:
   select_op_aff64_rv op = true -> op = Oaddl.
 Proof.
-  unfold select_op_aff64_rv; autodestruct.
+  functional inversion 1. reflexivity.
 Qed.
 
 Remark is_aff64_rv_correct sv op lsv sv0:
   is_aff64_rv sv = Some (op, lsv, sv0) ->
   exists hid, sv = Sfoldr op lsv sv0 hid /\ select_op_aff64_rv op = true.
 Proof.
-  unfold is_aff64_rv; do 2 autodestruct.
-  intros SEL; apply select_op_aff64_rv_correct in SEL.
-  try_simplify_someHyps.
+  functional inversion 1.
+  ecase select_op_aff64_rv_correct; eauto.
 Qed.
 
 Remark find_subterm_aff64_rv_inl sv l:
   find_subterm_aff64_rv sv = Some (inl l) ->
   exists h1 h2, sv = Sop (Olongconst l) [ \ h1 ] h2.
 Proof.
-  unfold find_subterm_aff64_rv; autodestruct.
-  try_simplify_someHyps.
+  functional inversion 1. eauto.
 Qed.
 
 Remark find_term_const_aff64_rv_correct sv1 sv2: forall l sv3,
@@ -123,10 +122,11 @@ Remark accv_mul_increment ctx sv1 sv2 sv3 sv4 i:
   (SOME v1 <- eval_sval ctx sv3
     IN SOME v2 <- eval_sval ctx sv4 IN Some (accv_aff64_rv v1 v2)).
 Proof.
-  unfold find_mul_aff64_rv; autodestruct; intros X FIND; inv X.
-  apply find_term_const_aff64_rv_correct in FIND as (h5 & h6 & [C|C]);
-  decompose [and] C; subst; clear C; intros [[C1 C2]|[C1 C2]]; subst;
-  simpl; repeat (autodestruct; simpl).
+  functional inversion 1.
+  ecase find_term_const_aff64_rv_correct as (h5 & h6 & [C|C]). eassumption.
+  all:
+    decompose [and] C; subst; clear C; intros [[C1 C2]|[C1 C2]]; subst;
+    simpl; repeat (autodestruct; simpl).
   all:
     intros _ _; do 2 f_equal;
     rewrite Int64.mul_add_distr_l, Int64.mul_commut, Int64.mul_one; auto;
@@ -161,10 +161,9 @@ Proof.
   destruct (find_mul_aff64_rv _) eqn:FIND1;
   [ destruct p | destruct (find_subterm_aff64_rv _) as [[|]|] eqn:FIND2 ].
   - (* sv2 = mul *)
-    revert FIND1; unfold find_mul_aff64_rv; autodestruct.
-    intros X FIND1; inv X.
-    apply find_term_const_aff64_rv_correct in FIND1 as (h6 & h7 & [C|C]);
-    decompose [and] C; clear C; subst; simpl; autodestruct.
+    functional inversion FIND1.
+    ecase find_term_const_aff64_rv_correct as (h6 & h7 & [C|C]). eassumption.
+    all: decompose [and] C; clear C; subst; simpl; autodestruct.
     all: intros _; f_equal; fold (Val.mull (Vlong l) (Vlong i)).
     all: rewrite Val.mull_assoc; auto.
     rewrite (Val.mull_commut v _); auto.
@@ -172,7 +171,7 @@ Proof.
     apply find_subterm_aff64_rv_inl in FIND2 as (h3 & h4 & SV); subst.
     simpl; f_equal.
   - (* sv2 = input *)
-    revert FIND2; unfold find_subterm_aff64_rv; autodestruct.
+    functional inversion FIND2; subst; reflexivity.
   - (* sv2 = unknown *)
     simpl; autodestruct. 
 Qed.
@@ -182,27 +181,26 @@ Local Hint Resolve scale_aff64_rv_correct: core.
 
 (** Compare, merge, and "acc0" (addition over the constant term of Sfoldr) *)
 
-Lemma compare_aff64_rv_correct: forall ctx sv1 sv2 sv3,
+Lemma compare_aff64_rv_correct ctx sv1 sv2 sv3:
   compare_aff64_rv sv1 sv2 = Eq ->
   merge_aff64_rv sv1 sv2 = Some sv3 ->
   eval_sval ctx (sv3) =
   (SOME v1 <- eval_sval ctx sv1
      IN SOME v2 <- eval_sval ctx sv2 IN Some (accv_aff64_rv v1 v2)).
 Proof.
-  unfold compare_aff64_rv, merge_aff64_rv; intros ctx sv1 sv2.
+  unfold compare_aff64_rv, merge_aff64_rv.
   destruct (find_mul_aff64_rv sv1) eqn:FIND1;
   destruct (find_mul_aff64_rv sv2) eqn:FIND2;
   try destruct p; try destruct p0;
-  intros sv3 FCMP HI; inv HI;
+  intros FCMP HI; inv HI;
   apply fast_cmp_Eq_correct in FCMP; subst.
   2,3: eapply accv_mul_increment; eauto.
   - (* mul * mul *)
-    revert FIND1 FIND2; unfold find_mul_aff64_rv; do 2 autodestruct.
-    intros X1 X2 FIND1 FIND2; inv X1; inv X2.
-    apply find_term_const_aff64_rv_correct in FIND1.
-    destruct FIND1 as (h8 & h9 & SV1).
-    apply find_term_const_aff64_rv_correct in FIND2.
-    destruct FIND2 as (h10 & h11 & SV2).
+    functional inversion FIND1.
+    functional inversion FIND2.
+    subst.
+    eapply find_term_const_aff64_rv_correct in H  as (h8  & h9  & SV1).
+    eapply find_term_const_aff64_rv_correct in H2 as (h10 & h11 & SV2).
     decompose [or and] SV1; decompose [or and] SV2; clear SV1 SV2; subst; simpl.
     all:
       repeat autodestruct; intros; unfold accv_aff64_rv; f_equal;
@@ -1519,14 +1517,15 @@ Lemma target_op_expanse_correct ctx op lsv l hlsv fsv args: forall
    (OK: eval_list_sval ctx hlsv = Some args),
    eval_sval ctx fsv = eval_operation (cge ctx) (csp ctx) op args (cm0 ctx).
 Proof.
-  unfold target_op_expanse; simpl.
-  destruct target_op_expanse_match; try congruence.
+  functional inversion 1.
   1-12:
     try_simplify_someHyps;
     try (destruct (eval_sval ctx sv1) eqn:OKv1; try congruence);
     try (destruct (eval_sval ctx sv2) eqn:OKv2; try congruence);
     intros; inv ELSVEQ.
-  13-29: intros H; inv H.
+  13-27: inversion 1.
+  28-30: solve [eapply simplify_shrximm_correct;  subst; eauto].
+  28-30: solve [eapply simplify_shrxlimm_correct; subst; eauto].
   (* Ocmp expansions *)
   - eapply simplify_ccomp_correct; eauto.
   - eapply simplify_ccompu_correct; eauto.
@@ -1556,8 +1555,6 @@ Proof.
   - eapply simplify_cast8signed_correct; eauto.
   - eapply simplify_cast16signed_correct; eauto.
   - eapply simplify_cast32unsigned_correct; eauto.
-  - eapply simplify_shrximm_correct; eauto.
-  - eapply simplify_shrxlimm_correct; eauto.
   Qed.
 Global Opaque target_op_expanse.
 Local Hint Resolve target_op_expanse_correct: core.
@@ -1687,71 +1684,71 @@ Proof.
   try_simplify_someHyps.
 Qed.
 
+
+Lemma loadimm32_correct ctx n:
+  eval_sval ctx (loadimm32 n) = Some (Vint n).
+Proof.
+  unfold loadimm32.
+  specialize (make_immed32_sound n); destruct make_immed32; intros ->;
+  simpl.
+  - rewrite Int.add_commut, Int.add_zero_l. reflexivity.
+  - unfold load_hilo32.
+    destruct Int.eq eqn:EQLO; simpl; rewrite ltu_12_wordsize.
+    + apply Int.same_if_eq in EQLO as ->.
+      rewrite Int.add_commut, Int.add_zero_l. reflexivity.
+    + reflexivity.
+Qed.
+
+Lemma loadimm64_correct ctx n:
+  eval_sval ctx (loadimm64 n) = Some (Vlong n).
+Proof.
+  unfold loadimm64.
+  specialize (make_immed64_sound n); destruct make_immed64; intros ->;
+  simpl.
+  - rewrite Int64.add_commut, Int64.add_zero_l. reflexivity.
+  - unfold load_hilo64.
+    destruct Int64.eq eqn:EQLO; simpl.
+    + apply Int64.same_if_eq in EQLO as ->.
+      rewrite Int64.add_commut, Int64.add_zero_l. reflexivity.
+    + reflexivity.
+  - reflexivity.
+Qed.
+
 Lemma target_cbranch_expanse_correct ctx c1 l1 c2 l2: forall
   (TARGET: target_cbranch_expanse c1 l1 = Some (c2, l2)),
   eval_scondition ctx c2 l2 = eval_scondition ctx c1 (lsv_of_list l1).
 Proof.
-  unfold target_cbranch_expanse, eval_scondition; simpl.
-  destruct (target_cbranch_expanse_match _ _); simpl; intros.
-  1,2,5,6:
-    destruct c; inv TARGET; simpl;
-    destruct (eval_sval ctx a1); try reflexivity;
-    destruct (eval_sval ctx a2); try reflexivity;
-    try replace Cle with (swap_comparison Cge) by reflexivity;
-    try replace Clt with (swap_comparison Cgt) by reflexivity;
+  functional inversion 1; unfold eval_scondition; subst; simpl.
+  all:
+    try match goal with
+    | H : Int.eq   _ _ = true |- _ => apply Int.same_if_eq   in H as ->
+    | H : Int64.eq _ _ = true |- _ => apply Int64.same_if_eq in H as ->
+    end.
+  1,2,7,8:
+    destruct c; simpl;
+    do 2 (destruct eval_sval; try reflexivity);
+    try change Cle with (swap_comparison Cge);
+    try change Clt with (swap_comparison Cgt);
     rewrite ?Val.swap_cmp_bool,  ?Val.swap_cmpu_bool,
             ?Val.swap_cmpl_bool, ?Val.swap_cmplu_bool;
     reflexivity.
-  1,2,3,4:
-    try destruct (Int.eq n Int.zero) eqn: EQIMM;
-    try apply Int.same_if_eq in EQIMM;
-    try destruct (Int64.eq n Int64.zero) eqn: EQIMM;
-    try apply Int64.same_if_eq in EQIMM;
-    destruct c; inv TARGET; simpl;
-    unfold loadimm32, load_hilo32, Val.cmp, Val.cmpu, zero32;
-    unfold loadimm64, load_hilo64, Val.cmpl, Val.cmplu, zero64;
-    destruct (eval_sval ctx a1); try reflexivity;
-    intros; try (specialize make_immed32_sound with (n);
-    destruct (make_immed32 n) eqn:EQMKI); intros; simpl;
-    intros; try (specialize make_immed64_sound with (n);
-    destruct (make_immed64 n) eqn:EQMKI); intros; simpl;
-    try rewrite EQLO; simpl;
-    try destruct (Int.eq lo Int.zero) eqn:EQLO;
-    try destruct (Int64.eq lo Int64.zero) eqn:EQLO;
-    try apply Int.same_if_eq in EQLO; simpl; trivial;
-    try apply Int64.same_if_eq in EQLO; simpl; trivial;
-    unfold eval_may_undef; 
-    try erewrite !fsi_sreg_get_correct; eauto;
-    try rewrite OKv1; simpl; trivial;
-    try destruct v; try rewrite H;
-    try rewrite ltu_12_wordsize; try rewrite EQLO;
-    try rewrite Int.add_commut, Int.add_zero_l;
-    try rewrite Int64.add_commut, Int64.add_zero_l;
-    try rewrite Int64.add_commut;
-    try rewrite Int.add_zero_l; try rewrite Int64.add_zero_l;
-    auto; simpl;
-    try rewrite H in EQIMM;
-    try rewrite EQLO in EQIMM;
-    try rewrite Int.add_commut, Int.add_zero_l in EQIMM;
-    try rewrite Int64.add_commut, Int64.add_zero_l in EQIMM;
-    try rewrite EQIMM; simpl;
-    try destruct (Archi.ptr64); trivial.
-  1,2,3,4:
-    destruct c; inv TARGET; simpl;
-    destruct (eval_sval ctx a1); try reflexivity;
-    destruct (eval_sval ctx a2); try reflexivity;
+  1-8:
+    destruct c; simpl;
+    try (unfold fsv; rewrite ?loadimm32_correct, ?loadimm64_correct; simpl);
+    solve [destruct eval_sval; reflexivity].
+  1-4:
+    destruct c;
+    match goal with H : expanse_cbranch_fp _ _ _ _ = (_, _) |- _ => inv H end;
+    simpl;
+    do 2 (destruct eval_sval; try reflexivity);
+    simpl; 
     unfold zero32, zero64, Val.cmpf, Val.cmpfs;
-    destruct v, v0; simpl; trivial;
-    try rewrite Float.cmp_ne_eq;
-    try rewrite Float32.cmp_ne_eq;
-    try rewrite <- Float.cmp_swap; simpl;
-    try rewrite <- Float32.cmp_swap; simpl;
-    try destruct (Float.cmp _ _); simpl;
-    try destruct (Float32.cmp _ _); simpl;
-    try rewrite Int.eq_true; simpl;
-    try rewrite Int.eq_false; try apply Int.one_not_zero;
-    simpl; trivial.
-  congruence.
+    destruct v, v0; simpl; try reflexivity;
+    rewrite ?Float.cmp_ne_eq, ?Float32.cmp_ne_eq; simpl;
+    rewrite <-1? Float.cmp_swap, <-1? Float32.cmp_swap; simpl;
+    first [destruct (Float.cmp _ _) | destruct (Float32.cmp _ _)]; simpl;
+    rewrite ?Int.eq_true, ?Int.eq_false by apply Int.one_not_zero;
+    try reflexivity.
 Qed.
 Global Opaque target_cbranch_expanse.
 Local Hint Resolve target_cbranch_expanse_correct: core.

@@ -7,6 +7,7 @@ Require Import BTL_SEsimuref.
 Require Import Asmgen Asmgenproof1.
 Require Import OptionMonad ImpHCons.
 Require Import IntPromotionCommon.
+Require Import FunInd.
 
 Import SvalNotations.
 Import PureComparisons.
@@ -316,7 +317,7 @@ Definition expanse_cbranch_fp (cnot: bool) fn_cond cmp (lfsv: list_sval) : (cond
 
 (** Target op expansions using "fake" values *)
 
-Nondetfunction target_op_expanse (op: operation) (lsv: list sval) :=
+Function target_op_expanse (op: operation) (lsv: list sval) :=
   match op, lsv with
   | Ocmp (Ccomp c), sv1 :: sv2 :: nil =>
       let is_inv := is_inv_cmp_int c in
@@ -475,13 +476,13 @@ Local Open Scope hashlist_full.
 
 Definition op_aff64_rv := Oaddl.
 
-Nondetfunction select_op_aff64_rv op :=
+Function select_op_aff64_rv op :=
   match op with
   | Oaddl => true
   | _ => false
   end.
 
-Nondetfunction find_subterm_aff64_rv sv :=
+Function find_subterm_aff64_rv sv :=
   match sv with
   | Sinput r h => Some (inr r)
   | Sop (Olongconst l) [ \ h1 ] h2 => Some (inl l)
@@ -495,7 +496,7 @@ Definition find_term_const_aff64_rv sv1 sv2 :=
   | _, _ => None
   end.
 
-Nondetfunction find_mul_aff64_rv sv :=
+Function find_mul_aff64_rv sv :=
   match sv with
   | Sop Omull [ sv1 \ h1 ; sv2 \ h2; \ h3 ] h4 =>
       find_term_const_aff64_rv sv1 sv2
@@ -521,10 +522,10 @@ Definition scale_aff64_rv l1 sv :=
       end
   end.
 
-Nondetfunction is_aff64_rv sv :=
+Function is_aff64_rv sv :=
   match sv with
   | Sfoldr op l sv0 h =>
-      if select_op_aff64_rv op then Some (Oaddl, l, sv0)
+      if select_op_aff64_rv op then Some ((Oaddl, l), sv0)
       else None
   | _ => None
   end.
@@ -596,7 +597,7 @@ Definition add_foldr_aff64_rv sv1 sv2 :=
 
 (** Some examples for computing affine forms *)
 
-(*
+(* TODO: update
 Definition wrapper_add sv1 sv2 :=
   match add_foldr_aff64_rv sv1 sv2 with
   | Some sv => sv
@@ -717,7 +718,7 @@ Definition rewrite_ops (RRULES: rrules_set) (op: operation) (lsv: list sval) (ii
 
 (** Target branches expansions using "fake" values *)
 
-Nondetfunction target_cbranch_expanse (cond: condition) (args: list sval) :=
+Function target_cbranch_expanse (cond: condition) (args: list sval) :=
   match cond, args with
   | (Ccomp c), (a1 :: a2 :: nil) =>
       let is_inv := is_inv_cmp_int c in
