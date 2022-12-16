@@ -148,6 +148,14 @@ Nondetfunction shruimm (e1: expr) (n: int) :=
         if Int.ltu (Int.add n n1) Int.iwordsize
         then Eop (Oshift (Slsr (mk_shift_amount (Int.add n n1)))) (t1:::Enil)
         else Eop (Oshift (Slsr (mk_shift_amount n))) (e1:::Enil)
+    | Eop (Oshift (Slsl n1)) (t1:::Enil) =>
+        if Archi.thumb2_support &&
+             (Int.ltu n1 Int.iwordsize) &&
+             (negb (Int.ltu n n1)) 
+        then Eop (Oubfx (Int.sub n n1) (Int.sub Int.iwordsize n))
+                 (t1 ::: Enil)
+        else
+           Eop (Oshift (Slsr (mk_shift_amount n))) (e1:::Enil)
     | _ => Eop (Oshift (Slsr (mk_shift_amount n))) (e1:::Enil)
     end.
 
