@@ -244,15 +244,46 @@ Proof.
   intros; subst. exists x; split; auto. destruct x; simpl; auto. rewrite Int.shr_zero; auto.
   destruct (Int.ltu n Int.iwordsize) eqn:?; simpl.
   destruct (shrimm_match a); intros.
-  InvEval. simpl; rewrite Heqb. TrivialExists.
-  destruct (Int.ltu (Int.add n n1) Int.iwordsize) eqn:?.
-  InvEval. subst x. exists (Val.shr v1 (Vint (Int.add n n1))); split. EvalOp.
-  simpl. rewrite mk_shift_amount_eq; auto.
-  destruct v1; simpl; auto. rewrite s_range. simpl. rewrite Heqb. rewrite Heqb0.
-  rewrite Int.add_commut. rewrite Int.shr_shr; auto. apply s_range. rewrite Int.add_commut; auto.
-  TrivialExists. simpl. rewrite mk_shift_amount_eq; auto.
-  TrivialExists. simpl. rewrite mk_shift_amount_eq; auto.
-  intros; TrivialExists. simpl. constructor. eauto. constructor. EvalOp. simpl; eauto. constructor. auto.
+  - InvEval. simpl; rewrite Heqb. TrivialExists.
+  - destruct (Int.ltu (Int.add n n1) Int.iwordsize) eqn:?.
+    InvEval. subst x. exists (Val.shr v1 (Vint (Int.add n n1))); split. EvalOp.
+    simpl. rewrite mk_shift_amount_eq; auto.
+    destruct v1; simpl; auto. rewrite s_range. simpl. rewrite Heqb. rewrite Heqb0.
+    rewrite Int.add_commut. rewrite Int.shr_shr; auto. apply s_range. rewrite Int.add_commut; auto.
+    TrivialExists. simpl. rewrite mk_shift_amount_eq; auto.
+  - destruct (_ && _) eqn:SPECIAL; cycle 1.
+    { TrivialExists. simpl. rewrite mk_shift_amount_eq; auto. }
+    repeat rewrite andb_true_iff in SPECIAL.
+    rewrite negb_true_iff in SPECIAL.
+    destruct SPECIAL as [[THUMB LTU_n1] LTU_n_n1].
+    InvEval. TrivialExists. simpl. f_equal. subst x.
+    destruct v1; cbn; try reflexivity.
+    rewrite LTU_n1. cbn.
+    rewrite Heqb.
+    rewrite Int.shr_shl2 by assumption. rewrite LTU_n_n1.
+    unfold Int.ltu in *.
+    destruct (zlt (Int.unsigned n) (Int.unsigned Int.iwordsize)) as [less1 | ]; [clear Heqb | discriminate].
+    destruct (zlt (Int.unsigned n1) (Int.unsigned Int.iwordsize)) as [less2 | ]; [clear LTU_n1 | discriminate].
+    destruct (zlt (Int.unsigned n) (Int.unsigned n1)) as [| less3]; [discriminate | clear LTU_n_n1].
+    pose proof (Int.unsigned_range n) as n_RANGE.
+    pose proof (Int.unsigned_range n1) as n1_RANGE.
+    change Int.modulus with 4294967296 in *.
+    change (Int.unsigned Int.iwordsize) with 32 in *.
+    destruct zlt; cycle 1.
+    {  unfold Int.sub in g.
+       rewrite Int.unsigned_repr in g by (change Int.max_unsigned with 4294967295 in * ; lia).
+       lia.
+    }
+    unfold Int.sub in l.
+    rewrite Int.unsigned_repr in l by (change Int.max_unsigned with 4294967295 in * ; lia).
+    Opaque Z.sub. cbn. f_equal. f_equal.
+    unfold Int.sub.
+    rewrite Int.unsigned_repr.
+    all: change (Int.unsigned Int.iwordsize) with 32 in *.
+    all: change Int.max_unsigned with 4294967295 in *.
+    all: lia.
+  - TrivialExists. simpl. rewrite mk_shift_amount_eq; auto.
+  - intros; TrivialExists. simpl. constructor. eauto. constructor. EvalOp. simpl; eauto. constructor. auto.
 Qed.
 
 Theorem eval_shruimm:
@@ -264,15 +295,46 @@ Proof.
   intros; subst. exists x; split; auto. destruct x; simpl; auto. rewrite Int.shru_zero; auto.
   destruct (Int.ltu n Int.iwordsize) eqn:?; simpl.
   destruct (shruimm_match a); intros.
-  InvEval. simpl; rewrite Heqb. TrivialExists.
-  destruct (Int.ltu (Int.add n n1) Int.iwordsize) eqn:?.
+  - InvEval. simpl; rewrite Heqb. TrivialExists.
+  - destruct (Int.ltu (Int.add n n1) Int.iwordsize) eqn:?.
   InvEval. subst x. exists (Val.shru v1 (Vint (Int.add n n1))); split. EvalOp.
   simpl. rewrite mk_shift_amount_eq; auto.
   destruct v1; simpl; auto. destruct (Int.ltu n1 Int.iwordsize) eqn:?; simpl; auto.
   rewrite Heqb; rewrite Heqb0. rewrite Int.add_commut. rewrite Int.shru_shru; auto. rewrite Int.add_commut; auto.
   TrivialExists. simpl. rewrite mk_shift_amount_eq; auto.
-  TrivialExists. simpl. rewrite mk_shift_amount_eq; auto.
-  intros; TrivialExists. simpl. constructor. eauto. constructor. EvalOp. simpl; eauto. constructor. auto.
+  - destruct (_ && _) eqn:SPECIAL; cycle 1.
+    { TrivialExists. simpl. rewrite mk_shift_amount_eq; auto. }
+    repeat rewrite andb_true_iff in SPECIAL.
+    rewrite negb_true_iff in SPECIAL.
+    destruct SPECIAL as [[THUMB LTU_n1] LTU_n_n1].
+    InvEval. TrivialExists. simpl. f_equal. subst x.
+    destruct v1; cbn; try reflexivity.
+    rewrite LTU_n1. cbn.
+    rewrite Heqb.
+    rewrite Int.shru_shl by assumption. rewrite LTU_n_n1.
+    unfold Int.ltu in *.
+    destruct (zlt (Int.unsigned n) (Int.unsigned Int.iwordsize)) as [less1 | ]; [clear Heqb | discriminate].
+    destruct (zlt (Int.unsigned n1) (Int.unsigned Int.iwordsize)) as [less2 | ]; [clear LTU_n1 | discriminate].
+    destruct (zlt (Int.unsigned n) (Int.unsigned n1)) as [| less3]; [discriminate | clear LTU_n_n1].
+    pose proof (Int.unsigned_range n) as n_RANGE.
+    pose proof (Int.unsigned_range n1) as n1_RANGE.
+    change Int.modulus with 4294967296 in *.
+    change (Int.unsigned Int.iwordsize) with 32 in *.
+    destruct zlt; cycle 1.
+    {  unfold Int.sub in g.
+       rewrite Int.unsigned_repr in g by (change Int.max_unsigned with 4294967295 in * ; lia).
+       lia.
+    }
+    unfold Int.sub in l.
+    rewrite Int.unsigned_repr in l by (change Int.max_unsigned with 4294967295 in * ; lia).
+    Opaque Z.sub. cbn. f_equal. f_equal.
+    unfold Int.sub.
+    rewrite Int.unsigned_repr.
+    all: change (Int.unsigned Int.iwordsize) with 32 in *.
+    all: change Int.max_unsigned with 4294967295 in *.
+    all: lia.
+  - TrivialExists. simpl. rewrite mk_shift_amount_eq; auto.
+  - intros; TrivialExists. simpl. constructor. eauto. constructor. EvalOp. simpl; eauto. constructor. auto.
 Qed.
 
 Lemma eval_mulimm_base:
