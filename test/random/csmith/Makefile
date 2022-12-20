@@ -13,6 +13,10 @@ ifndef EXECUTE
 EXECUTE=timeout 10s 
 endif
 
+ifndef EXECUTE_GCC
+EXECUTE_GCC=$(EXECUTE)
+endif
+
 CFLAGS += -Wno-incompatible-pointer-types
 
 ifndef CSMITH
@@ -73,6 +77,9 @@ tests_O3: $(TESTS_CMP_O3)
 
 %.target.out : %.target
 	$(EXECUTE) $< | tee $@
+
+%.gcc.target.out : %.gcc.target
+	$(EXECUTE_GCC) $< | tee $@
 
 %.host.out : %.host
 	./$< | tee $@
