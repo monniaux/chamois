@@ -207,9 +207,6 @@ Class HashConsingHyps HCF :=
 
 Global Hint Resolve hC_sval_correct hC_list_sval_correct hC_smem_correct hC_okclause_correct: wlp.
 
-(* Useful Ltac when an impure lemma conclude to a contradiction. *)
-Ltac wlp_exploit hint := try intros; exploit hint; eauto; try contradiction.
-
 Section SymbolicCommon.
 
   Context `{HCF : HashConsingFcts}.
@@ -658,17 +655,15 @@ Lemma hrs_sreg_get_spec hrs r:
   (RR: ris_refines_ok ctx hrs sis),
   exists sv, sis r = Some sv /\ sval_equiv ctx hsv sv.
 Proof.
-  intros hsv H; intros. apply hrs_sreg_get_spec_ris in H as [? [H ->]].
-  eapply ris_refines_reg_some in H as [? [? ->]]; eauto.
+  intros hsv H; intros. apply hrs_sreg_get_spec_ris in H as (? & H & ->).
+  eapply ris_refines_reg_some in H as (? & ? & ->); eauto.
 Qed.
 
 (** ** Hash-consed operations on [ireg] *)
 
-(* [hrs_ir_get hrs hrs_old ir] implements [ir_subst_si sis si ir] when:
-   - [hrs_old] refines [sis]
-   - [hrs] is the state obtained by applying the substitution [si] to [sis].
-     This second condition is not necessary if [force_input ir]
-     (since [hrs_ir_get] will only depend on [hrs_old]). *)
+(* [ireg] are used when applying invariants. Depending on [force_input], they refer to the state
+   [hrs_old] on which the invariant is applied or to the state [hrs] where the invariant has been
+   partially applied. *)
 
 Definition hrs_ir_get hrs hrs_old ir: ?? sval :=
   if force_input ir
@@ -711,8 +706,8 @@ Proof.
   - wlp_simplify.
   - wlp_seq; intros hlsv0 REC sv Hsv hlsv Hhlsv; intros; simpl.
     eapply hScons_correct in Hhlsv as ->; try reflexivity; simpl.
-    eapply IHlir in REC as [? [-> ->]]; eauto.
-    eapply hrs_ir_get_spec in Hsv as [? [-> ->]]; eauto.
+    eapply IHlir in REC as (? & -> & ->); eauto.
+    eapply hrs_ir_get_spec in Hsv as (? & -> & ->); eauto.
 Qed.
 
 Global Opaque hrs_lir_get.
@@ -794,6 +789,7 @@ Global Opaque fst_lhsv_imp.
 
 (** Simplify a symbolic value before assignment to a register *)
 
+(* When true, the move operations are directly removed by [simplify] before [rewrite_ops]. *)
 Definition try_simplify_move (iinfo : option BTL.inst_info) : bool :=
   match RRULES with
   | RRpromotion => false (* RRromotion needs to rewrite some moves into casts. *)
@@ -821,6 +817,7 @@ Definition simplify (rsv: root_op) (lhsv: list_sval) (iinfo : option BTL.inst_in
         end
       end
   | Rload _ chunk addr aaddr =>
+      (* We represent all loads using non-trapping loads. *)
       DO sv <~ hrewrite_load sm NOTRAP chunk addr lhsv aaddr;;
       RET (sv, OKset.empty)
   end.
@@ -940,6 +937,10 @@ Global Opaque assert_okset_incl.
 End OKset_IMP.
 
 
+(* Add a predicate [cs] to a precondition [pre].
+   If [hy] can be false if this operation is used to implement a [add_pre] on the sistate
+   ([hrs_add_okset_pre_correct]), otherwise it must be set ([hrs_add_okset_rhy_correct]).
+   This second case is used to add the hypotheses assumed by the rewriting rules. *)
 Definition hrs_okset_union (m : se_mode) (hy : bool) (pre cs : OKset.t) : ?? OKset.t :=
   if se_ok_check m || (hy && se_ok_equiv m) then (
     DO bin <~ okset_incl cs pre;;
@@ -1087,7 +1088,7 @@ Qed.
 
 Global Opaque hrs_rsv_eval_okset.
 
-
+(* Assign the result of [root_apply rsv lsv emem] to [r]. *)
 Definition hrs_rsv_set (m : se_mode) r (rsv : root_op) (lsv : list_sval) (iinfo : option BTL.inst_info)
                        (emem : smem) (hrs : ristate)
   : ?? ristate :=

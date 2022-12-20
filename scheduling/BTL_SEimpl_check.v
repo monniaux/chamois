@@ -75,7 +75,7 @@ Lemma PTree_incl_check_correct A: forall (m1 m2: PTree.t A),
 Proof.
   unfold PTree_incl_check.
   induction m1 using PTree.tree_ind; induction m2 using PTree.tree_ind; intros;
-  try (wlp_simplify; fail).
+  try solve [wlp_simplify].
   - rewrite unroll_tree_rec2_NE by auto; wlp_simplify.
   - rewrite unroll_tree_rec2_NN by auto; wlp_simplify.
     all:
@@ -99,24 +99,6 @@ Definition hrs_simu_check (light_check: bool) (hrs1 hrs2: ristate) : ?? unit :=
   ));;
   PTree_incl_check (ris_sreg hrs1) (ris_sreg hrs2);;
   DEBUG("hrs_simu_check=>OK").
-
-Lemma setoid_in {A: Type} (a: A): forall l,
-  SetoidList.InA (fun x y => x = y) a l ->
-  In a l.
-Proof.
-  induction l; intros; inv H.
-  - constructor. reflexivity.
-  - right. auto.
-Qed.
-
-Lemma regset_elements_in r rs:
-  Regset.In r rs ->
-  In r (Regset.elements rs).
-Proof.
-  intros. exploit Regset.elements_1; eauto. intro SIN.
-  apply setoid_in. assumption.
-Qed.
-Local Hint Resolve regset_elements_in: core.
 
 Lemma hrs_simu_check_light_correct hrs1 hrs2:
   WHEN hrs_simu_check true hrs1 hrs2 ~> _ THEN
@@ -245,7 +227,7 @@ Lemma sfval_simu_check_correct sfv1 sfv2:
   WHEN sfval_simu_check sfv1 sfv2 ~> _ THEN
   rfv_simu sfv1 sfv2.
 Proof.
-  destruct sfv1; destruct sfv2; simpl; wlp_simplify; try congruence.
+  destruct sfv1; destruct sfv2; simpl; wlp_simplify; congruence.
 Qed.
 Local Hint Resolve sfval_simu_check_correct: wlp.
 Global Opaque sfval_simu_check.
@@ -301,6 +283,8 @@ Next Obligation.
 Qed.
 Global Opaque HashConsing.
 
+(* Performs the symbolic execution of the BTL blocks and the invariants and checks that
+   [match_sexec_si] holds. *)
 Definition simu_check_single (RRULES: rrules_set) (f1 f2: function)
   (ibf1 ibf2: iblock_info) (gm: gluemap) pc: ?? unit :=
   (** creating the hash-consing tables *)

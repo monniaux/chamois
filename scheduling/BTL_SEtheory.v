@@ -139,9 +139,6 @@ Module SvalNotations.
 Notation "'sval_equiv' ctx sv1 sv2" := (eval_sval ctx sv1 = eval_sval ctx sv2)
   (only parsing, at level 0, ctx at next level, sv1 at next level, sv2 at next level).
 
-Notation "'osval_equiv' ctx osv1 osv2" := (eval_osv ctx osv1 = eval_osv ctx osv2)
-  (only parsing, at level 0, ctx at next level, osv1 at next level, osv2 at next level).
-
 Notation "'list_sval_equiv' ctx lsv1 lsv2" := (eval_list_sval ctx lsv1 = eval_list_sval ctx lsv2)
   (only parsing, at level 0, ctx at next level, lsv1 at next level, lsv2 at next level).
 
@@ -453,22 +450,16 @@ Proof.
     rewrite SIMU. apply SIMU0.
 Qed.
 
-Lemma eval_osv_morph [ctx osv0 osv1]
-  (EQ : optsv_simu ctx osv0 osv1):
-  eval_osv ctx osv0 = eval_osv ctx osv1.
-Proof.
-  case EQ; simpl; auto.
-Qed.
-
 Definition eval_scondition ctx (cond: condition) (lsv: list_sval): option bool :=
   SOME args <- eval_list_sval ctx lsv IN
   eval_condition cond args (cm0 ctx).
 
-(** The symbolic memory preserves predicate [Mem.valid_pointer] with respect to initial memory. 
-    Hence, arithmetic operations and Boolean conditions do not depend on the current memory
-   of the block (their semantics only depends on the initial memory of the block).
+(** The symbolic memory preserves [Mem.perm] with respect to initial memory. 
+    Hence, arithmetic operations, boolean conditions and success of the loads do not depend on the
+    current memory of the block (their semantics only depends on the initial memory of the block).
 
-    The correctness of this idea is proved on lemmas [sexec_op_correct] and [eval_scondition_eq].
+    The correctness of this idea is proved on lemmas [sexec_op_correct], [eval_scondition_eq]
+    and [loadRange_preserved].
 *)
 Lemma mem_perm_preserv ctx sm m b ofs k p
   (EVAL : eval_smem ctx sm = Some m):
@@ -590,7 +581,7 @@ Proof.
   unfold match_invs; intuition eauto.
 Qed.
 
-(* The evaluation of a symbolic value [sv] only depends on the registers that appear in its expression *)
+(* Correctness of [svfree]. *)
 Lemma svfree_preserv ge sp rs1 rs2 m r sv
   (EQREGS: forall r0, r0 <> r -> rs1#r0 = rs2#r0):
   svfree sv r -> 
@@ -804,7 +795,7 @@ Qed.
 End MAP_FINAL.
 
 (* The semantics [final_step] of the concrete final values can be decomposed into a
-   [map_final_opt] from [finalA reg] to [finalA val] and an execution [final_step_v] *)
+   [map_final_opt] from [finalA reg] to [finalA val] and an execution [final_step_v]. *)
 
 Lemma eval_builtin_arg_v [A] ge (f : A -> val) sp m ba v:
   eval_builtin_arg ge f sp m ba v <-> eval_builtin_arg ge (fun v => v) sp m (map_builtin_arg f ba) v.
@@ -1055,10 +1046,10 @@ End SymbValPreserved.
 
 (** * Syntax and Semantics of symbolic internal states *)
 
-(** [sis_hyp] and [sis_pre] are precondition on the initial context with the following meaning:
+(** [sis_hyp] and [sis_pre] are preconditions on the initial context with the following meaning:
     - [sis_hyp] is a condition on the validity of the symbolic execution.
       There is no relation between the SE and the BTL semantics if this predicate is false.
-    - [sis_pre] is used to defines [sis_ok] with is true if and only if there is an execution of the BTL iblock
+    - [sis_pre] is used to defines [sis_ok] which is true if and only if there is an execution of the BTL iblock
       (that is, if the execution of the iblock does not fail). *)
 Record sistate := {
   sis_hyp  :  okpred;
@@ -1073,6 +1064,8 @@ Record sis_ok ctx (sis: sistate): Prop := {
   OK_SMEM : eval_smem ctx sis.(sis_smem) <> None;
   OK_SREG : sreg_ok ctx sis
 }.
+
+(* Equivalence relation on [sistate] *)
 
 Record sistate_eq ctx (si0 si1 : sistate) : Prop := {
   EQ_SIS_HYP : `si0.(sis_hyp) ctx <-> `si1.(sis_hyp) ctx;
@@ -1101,11 +1094,11 @@ Proof.
   eapply sreg_ok_morph; eauto; symmetry; auto.
 Qed.
 
-Lemma sis_ok_morph [ctx si0 si1]:
-  sistate_eq ctx si0 si1 ->
+Lemma sis_ok_morph [ctx si0 si1]
+  (E : sistate_eq ctx si0 si1):
   sis_ok ctx si0 <-> sis_ok ctx si1.
 Proof.
-  intro E. apply E.
+  apply E.
 Qed.
 
 Lemma sis_ok_preserved ctx sis:
@@ -1152,11 +1145,13 @@ Proof.
 Qed.
 
 
-(* relation between the initial and resulting symbolic states of the operations *)
+(* Relation between the initial and resulting symbolic states of the operations. *)
 Record sis_rel (sis0 sis1 : sistate) : Prop := {
   SRL_HY: forall ctx, `sis1.(sis_hyp) ctx -> `sis0.(sis_hyp) ctx;
   SRL_OK: forall ctx, sis_ok ctx sis1 -> sis_ok ctx sis0;
   SRL_HY_SIS: forall ctx, `sis0.(sis_hyp) ctx -> ~sis_ok ctx sis0 -> `sis1.(sis_hyp) ctx;
+    (* [SRL_HY_SIS] is needed for [ris_refines_step]. Intuitively, it means that the symbolic execution
+       can conclude as soon as it found an error in the BTL semantics ([~sis_ok ctx sis0]). *)
 }.
 
 Global Instance sis_rel_PreOrder: PreOrder sis_rel.
@@ -1250,7 +1245,6 @@ Program Definition set_sreg (r:reg) (sv:sval) (sis:sistate): sistate :=
   {|
     sis_hyp  := sis.(sis_hyp);
     sis_pre  := fun ctx => sis_ok ctx sis;
-      (* Compensate the fact that we remove the old value of [r] from [sis_sreg]. *)
     sis_sreg := fset Reg.eq r (Some sv) sis.(sis_sreg);
     sis_smem := sis.(sis_smem)
   |}.
@@ -1401,6 +1395,7 @@ Proof. sis_rel_tac. Qed.
 
 End SIS_OPERATIONS.
 
+
 (** * Symbolic final states *)
 
 (** outcome of a symbolic execution path *)
@@ -1435,6 +1430,7 @@ Program Definition abort_sstate (sis : sistate) : sstate := fun _ => abort_soutc
 Definition error_soutcome (sis : sistate) : soutcome := sout (error_sis sis) (Breturn None).
 Program Definition error_sstate (sis : sistate) : sstate := fun _ => error_soutcome sis.
 
+
 (** Function to transform a list of reg into a list of symbolic values
    (i.e. the [list_sval] type). It may fail if the register does not evaluate correctly. *)
 Fixpoint lmap_sv {A} (sreg: A -> option sval) (l: list A): option list_sval :=
@@ -1464,6 +1460,7 @@ Proof.
     try_simplify_someHyps; simpl; auto.
     intros; erewrite MATCH, IHl; eauto.
 Qed.
+
 
 (** Symbolic execution of BTL blocks *)
 
@@ -1499,7 +1496,7 @@ Proof.
   apply SEM in SIS; auto.
 Qed.
 
-(** * symbolic execution of basic instructions *)
+(** * Symbolic execution of basic instructions *)
 
 (* The property the symbolic execution of basic instructions must satisfy:
    correctness + exactness *)
@@ -1510,6 +1507,7 @@ Definition istep_correct ctx (sem0 : regset -> mem -> Prop) (sis1 : sistate) : P
 
 Let btl_istep (ctx : iblock_common_context) :=
   iblock_istep AnnotUndef (cge ctx) (csp ctx) (ctx_bc ctx).
+  (* The symbolic execution is done for the AnnotUndef semantics of BTL. *)
 
 Local Hint Resolve AssertTrue : core.
 
@@ -1603,7 +1601,7 @@ Proof.
     + split.
       * intros <-; constructor; auto.
       * inversion 1; tauto.
-  - pose proof (E := proj1 OK Logic.I).
+  - assert U by tauto.
     split; [intros ->; constructor; auto | inversion 1; tauto].
 Qed.
 
@@ -1752,17 +1750,14 @@ Proof.
   eapply cond_valid_pointer_eq; eauto.
 Qed.
 
-(** Model of Symbolic Execution with Continuation Passing Style 
+(* Combinators of sstate *)
 
-Parameter [k] is the continuation, i.e. the [sstate] construction that will be applied in
-each execution branch.
-Its input parameter is the symbolic internal state of the branch.
-
-*)
 Notation "'STBIND' X 'IN' S <- A 'IN' B" :=
   (match A with Some X => B | None => abort_sstate S end)
   (at level 200, X name, S at level 100, A at level 100, B at level 200)
   : option_monad_scope.
+  (* Since [abort_sstate] depends on the symbolic state where the SE error occurred,
+     we pass this state with the [S] parameter. *)
 
 Program Definition sstate_final (sis : sistate) (sfv : sfval) : sstate :=
   fun _ => sout sis sfv.
@@ -1781,6 +1776,13 @@ Next Obligation.
   rewrite !get_soutcome_preserved, eval_scondition_preserved.
   reflexivity.
 Qed.
+
+(** Model of Symbolic Execution with Continuation Passing Style 
+
+Parameter [k] is the continuation, i.e. the [sstate] construction that will be applied in
+each execution branch.
+Its input parameter is the symbolic internal state of the branch.
+*)
 
 Fixpoint sexec_rec ib (sis:sistate) (k: sistate -> sstate): sstate := 
   match ib with
@@ -1898,6 +1900,7 @@ Section SEXEC_CORRECT.
   Local Ltac autodestruct_STBIND :=
     autodestruct; try abort_absurd.
 
+  (* Properties of sexec: correctness + exactness with respect to the BTL semantics. *)
   Definition step_correct (sem : regset -> mem -> final -> Prop) : Prop :=
     (forall rsf mf fin, sem rsf mf fin -> sem_sistate ctx sisf rsf mf /\ sfv_equiv ctx sfv rsf mf fin) /\
     (sis_ok ctx sisf -> exists rsf mf fin, sem rsf mf fin).
@@ -2200,7 +2203,7 @@ Definition sistate_simu ctx (sis1 sis2:sistate): Prop :=
 - Parameter [substm] is the new symbolic memory.
 - Parameter [subst] represent the new symbolic registers.
 
-We apply it only on a source sistate: [subst] should never return [None].
+We apply it only on a source sistate: [subst] should never return [None] ([total_sreg] property).
 
 Below, we enforce here a [sval] result (instead of an [option sval]) to simplify proofs.
 
@@ -2302,7 +2305,7 @@ Proof.
     (P0 := fun lsv => eval_list_sval ctx (lsv_subst substm subst lsv)     = eval_list_sval ctx1 lsv)
     (P1 := fun sm  => eval_smem      ctx (sm_subst substm subst sm)       = eval_smem ctx1 sm)
     (P2 := fun ok  => eval_okclauseb ctx (okclause_subst substm subst ok) = eval_okclauseb ctx1 ok);
-    simpl; try rewrite IHsv; try rewrite IHsv0; try rewrite IHsv1; try reflexivity.
+    simpl; rewrite ?IHsv, ?IHsv0, ?IHsv1; try reflexivity.
   - generalize (EVAL_REG r); autodestruct; simpl; try_simplify_someHyps.
   - autodestruct. intros; eapply op_valid_pointer_eq; eauto.
   - do 2 autodestruct. intros; eapply fold_right_ext.
@@ -2342,6 +2345,7 @@ Qed.
 Definition sis_sv_subst (sis : sistate) : sval -> sval :=
   sv_subst (sis_smem sis) (sis_sreg sis).
 
+(* This is the key property needed to prove [tr_sis_elim_match_si] and [tr_sis_intro_match_si]. *)
 Lemma sem_sis_sv_subst ctx sis rs m sv
   (SIS : sem_sistate ctx sis rs m)
   (TOT : total_sreg sis):
@@ -2461,7 +2465,13 @@ Proof.
 Qed.
 
 (** * Operations on two [sistate] *)
+
 Section TwoStatesOp.
+
+(* Those operations are used to model the implementation of [tr_sis] in BTL_SEimpl_SI.
+   They use the [sistate] [sis0] on which the invariant is applied and the [sistate] [sis1]
+   obtained by partially applying the invariant (that is executing only the first assignments of
+   the sequence). *)
 
 Definition sis_get_ireg (sis0 sis1 : sistate) (r : ireg) : option sval :=
   if r.(force_input) then sis0 r else sis1 r.
@@ -2533,7 +2543,7 @@ Section InvariantApplication.
   Variable csix : invariants.
   Variable ctx  : iblock_common_context.
 
-(** [sis_history] is obtained by applying the history invariants to the inital state *)
+(** [sis_history] is obtained by applying the history invariants to the initial state *)
 
 Definition sis_history := tr_sis sis_empty (history csix) true.
 

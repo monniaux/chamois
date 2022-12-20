@@ -27,7 +27,7 @@ Inductive rrules_set: Type :=
 
 Record se_mode := {
   (** When [se_ok_check] is set, the check will imediatly fail
-      instead of adding new values to [ok_rsval]. *)
+      instead of increasing the [ris_pre] set. *)
   se_ok_check: bool;
   (** When [se_ok_equiv] is set, the refinement relation between states will require their
       ok predicates to be equivalents. If it is not set, [ris_refines] only require [ris_ok]
@@ -212,16 +212,13 @@ Record ristate :=
     (** [ris_smem] represents the current smem symbolic evaluations.
         (we also recover the history of smem in ris_smem)  *)
     ris_smem:> smem;
-    (** For the values in registers:
-        1) we store a list [ok_rsval] of sval evaluations
-        2) we encode the symbolic regset by a PTree [ris_sreg_get]
-           + a boolean [ris_input_init] indicating the default option sval
-        See [ris_sreg_get] below.
-     *)
+    (** We encode the symbolic regset by a PTree [ris_sreg_get] + a boolean [ris_input_init]
+        indicating the default option sval. See [ris_sreg_get] below. *)
     ris_input_init: bool;
-    (** [ris_pre] is used to define [ris_ok]. *)
+    ris_sreg: PTree.t sval;
+    (** [ris_pre] is used to define [ris_ok]. Contrary to [sistate], the correct evaluation of the
+        register values is explicilty asserted by clauses in [ris_pre]. *)
     ris_pre: OKset.t;
-    ris_sreg: PTree.t sval
   }.
 
 Definition ris_sreg_get (ris: ristate) r: option sval :=
@@ -288,6 +285,26 @@ Proof.
   split; intros ROK; inv ROK; constructor; auto.
 Qed.
 
+Definition ris_empty := {|
+  ris_smem := fSinit;
+  ris_input_init := true;
+  ris_pre := OKset.empty;
+  ris_sreg := PTree.empty _
+|}.
+
+Definition ris_error := {|
+  ris_smem       := fSinit;
+  ris_input_init := true;
+  ris_pre        := OKset.sfalse;
+  ris_sreg       := PTree.empty _
+|}.
+
+Lemma ris_error_not_ok ctx:
+  ~ris_ok ctx ris_error.
+Proof.
+  intros [? PRE]; apply OKset.eval_sfalse in PRE; exact PRE.
+Qed.
+
 (* Reduced setter with respect to [ris_sreg_get] *)
 
 Definition red_PTree_set (r: reg) (sv: sval) (ris: ristate): PTree.t sval :=
@@ -322,48 +339,21 @@ Global Opaque red_PTree_set.
 (** NOTE that this refinement relation *cannot* be decomposed into a abstraction function of type 
     ristate -> sistate & an equivalence relation on istate.
 
-    Indeed, any [sis] satisfies [forall ctx r, sis_ok ctx sis -> eval_sval ctx (sis r) <> None].
-    whereas this is generally not true for [ris] that
-    [forall ctx r, ris_ok ctx ris -> eval_sval ctx (ris r) <> None], 
-    except when, precisely, [ris_refines ris sis].
+    Indeed, any [sis] satisfies
+    [forall ctx r sv, sis_ok ctx sis -> sis r = Some sv -> alive (eval_sval ctx sv)].
+    Whereas this is generally not true for [ris] that
+    [forall ctx r sv, ris_ok ctx ris -> ris r = Some sv -> alive (eval_sval ctx sv)], 
+    except when, precisely, when it refines a [sistate].
 
     An alternative design enabling to define ris_refines as the composition of an equivalence on
-    sistate and a abstraction function would consist in constraining sistate
-    with an additional [wf] field:
-
-    Record sistate := 
-     { sis_pre: iblock_exec_context -> Prop; 
-       sis_sreg:> reg -> sval;
-       sis_smem: smem;
-       si_wf: forall ctx, sis_pre ctx -> sis_smem <> None /\ forall r, sis_sreg r <> None 
-    }.
-
-    Such a constraint should also appear in [ristate].
+    [sistate] and a abstraction function would consist in constraining [ristate]
+    with an additional [wf] field to assert this property.
     This is not clear whether this alternative design would be really simpler.
 
 *)
 
-Definition ris_empty := {|
-  ris_smem := fSinit;
-  ris_input_init := true;
-  ris_pre := OKset.empty;
-  ris_sreg := PTree.empty _
-|}.
-
-Definition ris_error := {|
-  ris_smem       := fSinit;
-  ris_input_init := true;
-  ris_pre        := OKset.sfalse;
-  ris_sreg       := PTree.empty _
-|}.
-
-Lemma ris_error_not_ok ctx:
-  ~ris_ok ctx ris_error.
-Proof.
-  intros [? PRE]; apply OKset.eval_sfalse in PRE; exact PRE.
-Qed.
-
-
+(* [ris_refines_ok] asserts that [ris] refines [sis] and that [sis_hyp], [ris_ok] and [sis_ok] are
+   satisfied. *)
 Record ris_refines_ok ctx (ris: ristate) (sis: sistate): Prop := {
   SHY: `sis.(sis_hyp) ctx;
   ROK: ris_ok ctx ris;
@@ -372,6 +362,7 @@ Record ris_refines_ok ctx (ris: ristate) (sis: sistate): Prop := {
   REG_EQ: forall r, optsv_simu ctx (ris r) (sis r);
 }.
 
+(* The relation between [sis_hyp], [ris_ok] and [sis_ok], which depends on [se_ok_equiv]. *)
 Inductive ok_equivp (shy : Prop) (sok : Prop) (rok : Prop) : bool -> Prop :=
   | OKequivpImp (IMP: rok  -> shy /\ sok): ok_equivp shy sok rok false
   | OKequivpEqv (SHY : shy) (EQV: rok <-> sok): ok_equivp shy sok rok true.
@@ -412,6 +403,7 @@ Proof.
 Qed.
 
 
+(* Main refinement property *)
 Record ris_refines (m : se_mode) ctx (ris: ristate) (sis: sistate): Prop := {
   OK_EQUIV: ok_equivp (`sis.(sis_hyp) ctx) (sis_ok ctx sis) (ris_ok ctx ris) m.(se_ok_equiv);
   REF: ris_ok ctx ris -> ris_refines_ok ctx ris sis
@@ -474,6 +466,26 @@ Proof.
   intros [?]. case (Classical_Prop.classic (ris_ok ctx ris)); [|inversion OK_EQUIV0]; intuition.
 Qed.
 
+(**
+   This is a crucial lemma that allows to prove a simulation step assuming the stronger
+   [ris_refines_ok] relation in the initial state.
+   More precisely, it allows to deduce:
+         sis0 -----step-----> sis1
+          |                     .
+          |                     .
+     ris_refines           ris_refines
+          |                     .
+          |                     .
+         hrs0 -----step-----> hrs1
+   which can be composed, from:
+         sis0 -----step-----> sis1
+          |                     .
+          |                     .
+     ris_refines_ok        ris_refines
+          |                     .
+          |                     .
+         hrs0 -----step-----> hrs1
+*)
 Lemma ris_refines_step [m ctx hrs0 hrs1 sis0 sis1]
   (H : ris_refines m ctx hrs0 sis0)
   (R : ris_ok ctx hrs1 -> ris_ok ctx hrs0)
@@ -608,7 +620,7 @@ Proof.
   intros; apply rset_mem_correct; auto.
 Qed.
 
-(** * refinement of (symbolic) states *)
+(** * refinement of (symbolic) final states *)
 
 Inductive rfval :=
   | Sgoto      (pc: exit)
@@ -631,6 +643,7 @@ Definition sfval_of_rsval (rfv : rfval) : sfval :=
 Definition rfv_refines (ctx : iblock_common_context) (rfv : rfval) (sfv : sfval) : Prop :=
   sfv_simu ctx (sfval_of_rsval rfv) sfv.
 
+(* The symbolic final states are implemented as tree, whose internal nodes are conditions. *)
 Inductive rstate :=
   | Sfinal (sis: ristate) (rfv: rfval)
   | Scond  (cond: condition) (args: list_sval) (ifso ifnot: rstate)
@@ -651,9 +664,7 @@ Fixpoint get_routcome ctx (rs : rstate): routcome :=
       end
   end.
 
-Definition rst_ok_in ctx rs1 rs2 :=
-  ris_ok ctx (get_routcome ctx rs2).(_sis) ->
-  ris_ok ctx (get_routcome ctx rs1).(_sis).
+(** Lifting the refinement to final states *)
 
 Inductive rout_refines (ctx : iblock_common_context) (P : ristate -> sistate -> Prop)
   : routcome -> soutcome -> Prop :=
@@ -748,9 +759,14 @@ Qed.
 
 Definition rfv_simu (rfv1 rfv2: rfval): Prop := rfv1 = rfv2.
 
+Definition rst_ok_in ctx rs1 rs2 :=
+  ris_ok ctx (get_routcome ctx rs2).(_sis) ->
+  ris_ok ctx (get_routcome ctx rs1).(_sis).
+
 (** The simulation can either be "light" (i.e. only on the final internal state),
     or "hard", with an additional check on final values.
-    The "light" simulation is used to verify application of history invariants.
+    The "light" simulation is used to verify application of history invariants,
+    where we already know [rst_ok_in].
 *)
 Inductive rst_simu ctx: bool -> rstate -> rstate -> Prop :=
   | Rfinal_simu_light ris1 ris2 rfv1 rfv2

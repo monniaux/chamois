@@ -648,6 +648,13 @@ Proof.
   case o as [x|]; simpl; split; intuition solve [auto | congruence].
 Qed.
 
+Lemma if_Some_morph [A] (o : option A) P0 P1
+  (P_EQ : forall x, P0 x <-> P1 x):
+  if_Some o P0 <-> if_Some o P1.
+Proof.
+  case o; simpl; tauto.
+Qed.
+
 Definition ex_Some [A : Type] (o : option A) (P : A -> Prop) : Prop :=
   match o with
   | Some x => P x

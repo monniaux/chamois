@@ -1,3 +1,5 @@
+(* This module implements the symbolic execution of invariants ([tr_sis]) and
+   the generation of the invariants at the end of the blocks ([si_sfv]). *)
 Require Import Coqlib Maps.
 Require Import Classes.Equivalence.
 Require Import Registers.
@@ -22,6 +24,7 @@ Section CSASV_apply.
 
 Variable sis0 : sistate.
 
+(* The [sistate] representing a partial invariant application, that is [exec_seq] without [si_restrict_alive]. *)
 Program Definition tr_sis_ext (si : fpasv) : sistate := {|
   sis_hyp  := sis0.(sis_hyp);
   sis_pre  := fun ctx => sis_ok ctx sis0 /\ proj1_sig (si_ok_subst sis0 si) ctx;
@@ -118,6 +121,7 @@ Proof.
   - intro; simpl; unfold fset; case Reg.eq as [<-|]; reflexivity.
 Qed.
 
+(* Effect of [si_restrict_alive] on [sistate]. *)
 Program Definition sis_restrict_alive (out : reg -> bool) (sis : sistate) : sistate :=
   {|
     sis_hyp  := sis.(sis_hyp);
@@ -139,16 +143,14 @@ Proof.
   eapply OK in R; eauto.
 Qed.
 
-Lemma tr_sis_ext_restrict_alive ctx si si' out
-  (SI_OK_EQ  : si'.(fpa_ok)  = si.(fpa_ok))
-  (SI_REG_EQ : si'.(fpa_reg) = restrict_alive out (ext si)):
-  sistate_eq ctx (sis_restrict_alive out (tr_sis_ext si)) (tr_sis sis0 si' false).
+Lemma tr_sis_ext_restrict_alive ctx si out:
+  sistate_eq ctx (sis_restrict_alive out (tr_sis_ext si))
+                 (tr_sis sis0 (si_restrict_alive out si) false).
 Proof.
   split; try reflexivity.
   - rewrite ok_sis_restrict_alive, ok_tr_sis_ext, ok_tr_sis.
-    simpl; rewrite SI_OK_EQ.
     reflexivity.
-  - intro; simpl; rewrite SI_REG_EQ; unfold restrict_alive, ext.
+  - intro; simpl; unfold restrict_alive, ext.
     repeat (autodestruct; try reflexivity).
 Qed.
 
@@ -162,6 +164,8 @@ Section SymbolicInvariants.
   Context `{HCF : HashConsingFcts}.
   Context `{HC : HashConsingHyps HCF}.
   Context `{RRULES: rrules_set}.
+
+(** Implementation of [tr_sis] *)
 
 Section TrSingle.
   Variable (m : se_mode).
@@ -262,7 +266,7 @@ Proof.
 Qed.
 Global Opaque exec_seq_imp.
 
-(** ** Building a tree from the compact invariants representation, only on live variables *)
+(** ** Building a PTree from the compact invariants representation, only on live variables *)
 
 Fixpoint build_alive_imp (loutputs: list reg) (hrs: ristate): ?? (PTree.t sval) :=
   match loutputs with
@@ -314,7 +318,7 @@ Qed.
 Section TrSingleSpec.
   Variable (ctx : iblock_common_context).
 
-Lemma tr_hrs_single_spec hrs sis csi
+Theorem tr_hrs_single_spec hrs sis csi
   (RR: ris_refines_ok ctx hrs sis):
   WHEN tr_hrs_single hrs csi ~> hrs' THEN
   ris_refines m ctx (ris_input_false hrs') (tr_sis sis (siof csi) false).
@@ -331,9 +335,7 @@ Proof.
   clear SEQ; intro RR1.
   eapply wref.
   eapply ris_refines_ok_morph.
-    { symmetry.
-      apply tr_sis_ext_restrict_alive with (si := exec_seq (aseq csi) si_empty);
-      reflexivity. }
+    { symmetry. apply tr_sis_ext_restrict_alive. }
   set (sis1 := tr_sis_ext _ _) in RR1; fold sis1; clearbody sis1.
   constructor; try apply RR1.
   - rewrite <- ris_input_false_ok, <- ris_ok_set_sreg; apply RR1.
@@ -349,7 +351,7 @@ Qed.
 Global Opaque tr_hrs_single.
 
 (* The implementation of [tr_sis] with [input_init=true] can be deduced from the above properties. *)
-Lemma tr_hrs_single_spec_input hrs sis csi
+Corollary tr_hrs_single_spec_input hrs sis csi
   (RR: ris_refines_ok ctx hrs sis)
   (INPUT: hrs.(ris_input_init) = true):
   WHEN tr_hrs_single hrs csi ~> hrs' THEN
@@ -376,7 +378,7 @@ Proof.
 Qed.
 
 (* When [se_ok_check] is set, we obtain a [ris_refines_ok] refinement. *)
-Theorem tr_hrs_single_correct hrs sis csi
+Corollary tr_hrs_single_correct hrs sis csi
   (SIM:   se_ok_check m = true)
   (RR:    ris_refines_ok ctx hrs sis):
   WHEN tr_hrs_single hrs csi ~> hrs' THEN
@@ -445,6 +447,8 @@ Qed.
 
 End TrSingleSpec.
 End TrSingle.
+
+(** Application of the invariants at the end of the blocks *)
 
 (** ** Combining trees of invariant (union) for jumptables *)
 
@@ -562,7 +566,6 @@ Proof.
 Qed.
 Global Opaque tr_ris_union.
 
-(** ** Updating an hashed refined state by applying the invariant *)
 
 Fixpoint tr_hrs_rec m (hrs: ristate) (lcsi: list csasv) {struct lcsi}: ?? ristate :=
   match lcsi with
@@ -605,7 +608,7 @@ Proof.
 Qed.
 Global Opaque tr_hrs_rec.
 
-(** * Appying an union of invariants *)
+(** * Applying an union of invariants *)
 
 Definition tr_hrs m (hrs: ristate) (lcsi: list csasv): ?? ristate :=
   tr_hrs_rec (se_mode_set_ok_check m) hrs lcsi.
@@ -623,7 +626,7 @@ Qed.
 Global Opaque tr_hrs.
 
 
-(** ** Applying invariant for a hashed refined state *)
+(** ** Applying the invariant corresponding to final value *)
 
 Definition tr_sfv m hrs (gm_select: node -> csasv) sfv: ?? ristate :=
   match sfv with
@@ -664,6 +667,7 @@ Proof.
 Qed.
 Global Opaque tr_sfv.
 
+(** ** Applying the exit invariants on the final states of a block *)
 
 Fixpoint tr_hstate m (gm_select: node -> csasv) hst: ?? rstate :=
   match hst with

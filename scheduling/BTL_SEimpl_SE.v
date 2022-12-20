@@ -1,3 +1,4 @@
+(* This module implements the symbolic execution of BTL blocks: [sexec]. *)
 Require Import Coqlib AST.
 Require Import Op Registers.
 Require Import BTL.
@@ -20,37 +21,9 @@ Section SymbolicExecution.
   Context `{HC : HashConsingHyps HCF}.
   Context `{RRULES: rrules_set}.
 
-  Hint Resolve hSnil_correct: wlp.
-  Hint Resolve hScons_correct: wlp.
-  Hint Resolve hSstore_correct: wlp.
-  Hint Resolve fsval_list_proj_correct: wlp.
-
-(** ** Hash-consed operations on [list_sval] *)
-
-Fixpoint hlist_sreg_get (hrs: ristate) (l: list reg): ?? list_sval :=
-  match l with
-  | nil => @hSnil HCF ()
-  | r::l =>
-    DO v   <~ @hrs_sreg_get HCF hrs r;;
-    DO lsv <~ hlist_sreg_get hrs l;;
-    @hScons HCF v lsv
-  end.
-
-Lemma hlist_sreg_get_spec hrs l:
-  WHEN hlist_sreg_get hrs l ~> lsv THEN
-  forall ctx sis
-  (RR: ris_refines_ok ctx hrs sis),
-  exists lsv', lmap_sv sis l = Some lsv' /\ list_sval_equiv ctx lsv lsv'.
-Proof.
-  induction l; simpl; [wlp_simplify|wlp_seq].
-  intros v GET lsv' GETL lsv CONS; intros.
-  eapply hScons_correct in CONS as ->; try reflexivity; simpl.
-  eapply hrs_sreg_get_spec in GET as [? [-> ->]]; eauto.
-  eapply IHl in GETL as [? [-> ->]]; eauto.
-Qed.
-Global Opaque hlist_sreg_get. 
-
 (** ** Additional okclauses *)
+
+(* Representation of [adp_op_okpred] and [adp_cond_okpred] using [okclause]. *)
 
 Definition adp_op_okset (op : operation) (sargs : list_sval) (iinfo : inst_info)
   : ?? OKset.t :=
@@ -168,7 +141,7 @@ Global Opaque hrewrite_store.
 
 
 Definition hrexec_store chunk addr args src iinfo hrs: ?? ristate :=
-  DO hargs <~ hlist_sreg_get hrs args;;
+  DO hargs <~ @hrs_lr_get HCF hrs args;;
   DO hsrc <~ @hrs_sreg_get HCF hrs src;;
   DO hm <~ hrewrite_store hrs chunk addr hargs (store_info_of_iinfo iinfo) hsrc;;
   RET (rset_smem hm hrs).
@@ -183,8 +156,8 @@ Lemma hrexec_store_spec m chunk addr args src iinfo hrs:
 Proof.
   unfold hrexec_store, sexec_store.
   wlp_seq; intros hargs GARGS hsrc GSRC hm REW; intros.
-    eapply hlist_sreg_get_spec    in GARGS as [sargs [-> EQA]]; eauto.
-    eapply hrs_sreg_get_spec      in GSRC  as [ssrc  [-> EQS]]; eauto.
+    eapply hrs_lr_get_spec   in GARGS as (sargs & -> & EQA); eauto.
+    eapply hrs_sreg_get_spec in GSRC  as (ssrc  & -> & EQS); eauto.
     eapply hrewrite_store_correct in REW.
   eexists; split. reflexivity.
   apply rset_mem_correct1; auto.
@@ -203,7 +176,7 @@ Proof.
 Qed.
 Global Opaque hrexec_store.
 
-(** ** Execution of builtins *)
+(** ** Evaluation of builtins *)
 
 Fixpoint hbuiltin_arg (hrs: ristate) (arg : builtin_arg reg): ?? builtin_arg sval := 
   match arg with
@@ -246,14 +219,8 @@ Qed.
 Global Opaque hbuiltin_arg.
 
 
-Fixpoint hbuiltin_args hrs (args: list (builtin_arg reg)): ?? list (builtin_arg sval) :=
-  match args with
-  | nil => RET nil
-  | a::l =>
-    DO ha <~ hbuiltin_arg hrs a;;
-    DO hl <~ hbuiltin_args hrs l;;
-    RET (ha::hl)
-    end.
+Definition hbuiltin_args hrs : list (builtin_arg reg) -> ?? list (builtin_arg sval) :=
+  imp_map (hbuiltin_arg hrs).
 
 Lemma hbuiltin_args_spec hrs args:
   WHEN hbuiltin_args hrs args ~> hargs THEN
@@ -263,7 +230,8 @@ Lemma hbuiltin_args_spec hrs args:
     map_opt (map_builtin_arg_opt sis) args = Some sargs /\
     bargs_simu ctx hargs sargs.
 Proof.
-  unfold bargs_simu, eval_list_builtin_sval; induction args; simpl; wlp_seq; eauto.
+  unfold hbuiltin_args, bargs_simu, eval_list_builtin_sval.
+  induction args; simpl; wlp_seq; eauto.
   intros ha HA hl HL; intros; simpl.
   eapply hbuiltin_arg_spec in HA as (? & -> & ->); eauto.
   eapply IHargs in HL as (? & -> & ->); eauto.
@@ -271,7 +239,7 @@ Qed.
 Global Opaque hbuiltin_args.
 
 
-(** ** Execution of final instructions *)
+(** ** Evaluation of final instructions *)
 
 Definition hsum_left_optmap {A B C} (f: A -> ?? B) (x: A + C): ?? (B + C) :=
   match x with
@@ -299,12 +267,12 @@ Definition hrexec_final_sfv (i: final) hrs: ?? rfval :=
   match i with
   | Bgoto pc => RET (Sgoto pc)
   | Bcall sig ros args res pc => 
-      DO svos <~ hsum_left_optmap (@hrs_sreg_get HCF hrs) ros;;
-      DO sargs <~ hlist_sreg_get hrs args;;
+      DO svos  <~ hsum_left_optmap (@hrs_sreg_get HCF hrs) ros;;
+      DO sargs <~ @hrs_lr_get HCF hrs args;;
       RET (Scall sig svos sargs res pc)
   | Btailcall sig ros args =>
-      DO svos <~ hsum_left_optmap (@hrs_sreg_get HCF hrs) ros;;
-      DO sargs <~ hlist_sreg_get hrs args;;
+      DO svos  <~ hsum_left_optmap (@hrs_sreg_get HCF hrs) ros;;
+      DO sargs <~ @hrs_lr_get HCF hrs args;;
       RET (Stailcall sig svos sargs)
   | Bbuiltin ef args res pc =>
       DO sargs <~ hbuiltin_args hrs args;;
@@ -312,7 +280,7 @@ Definition hrexec_final_sfv (i: final) hrs: ?? rfval :=
   | Breturn or => 
       match or with
       | Some r => DO hr <~ @hrs_sreg_get HCF hrs r;; RET (Sreturn (Some hr))
-      | None => RET (Sreturn None)
+      | None   => RET (Sreturn None)
       end
   | Bjumptable reg tbl =>
       DO sv <~ @hrs_sreg_get HCF hrs reg;;
@@ -332,7 +300,7 @@ Proof.
         eapply hrs_sreg_get_spec in SV as (? & -> & ?); eauto.
   5,6:intros svos SVOS sargs SARGS; intros;
         eapply hsum_left_optmap_spec in SVOS as (? & -> & ?); eauto;
-        eapply hlist_sreg_get_spec in SARGS as (? & SARGS & SARGS_EQ); eauto;
+        eapply hrs_lr_get_spec in SARGS as (? & SARGS & SARGS_EQ); eauto;
         rewrite !eval_list_sval_eq in SARGS_EQ;
         revert SARGS; rewrite lmap_sv_eq; autodestruct; try_simplify_someHyps;
         intros; rewrite l_lsv_l in SARGS_EQ.
@@ -436,8 +404,7 @@ Lemma hrexec_rec_spec m ctx ib hrs sis:
 Proof.
   pattern ib, hrs, sis; match goal with |- ?G ib hrs sis => set (Goal := G) end; revert ib hrs sis.
   assert (INTRO: forall ib hrs sis, (ris_refines_ok ctx hrs sis -> Goal ib hrs sis) -> Goal ib hrs sis). {
-    (* We handle here the case when [ris_ok ctx hrs] does not hold.
-       We use the strictness of [hrexec_rec] and [sexec_rec]. *)
+    (* We handle here the case when [ris_ok ctx hrs] does not hold using [ris_refines_step]. *)
     intros ib hrs sis C_OK rk k ? ? ? RR ? EXEC.
     apply (ris_refines_step_rst RR).
     + destruct get_routcome eqn:GET; simpl.

@@ -62,8 +62,8 @@
      y := load [x];    versus z := load[x]
             { z := y }
 
-     SJ res: { ok(load[x]); z := x }
-     IT res: { ok(load[x]); z := x }
+     SJ res: { OKloadRange(x); z := x }
+     IT res: { OKloadRange(x); z := x }
 
   Example of invalid transformation (with bad liveness info):
 
@@ -71,8 +71,8 @@
      y := load [z1];    versus   y := load [z2];
      y := x        ;    versus   y := x
             { y := y }
-     SJ res: { ok(load[z1]);  y := x }
-     IT res: { ok(load[dead]); y := x } REJECTED
+     SJ res: { OKloadRange(z1);   y := x }
+     IT res: { OKloadRange(dead); y := x } REJECTED
 
   Example of valid transformation (dead code elimination):
 
@@ -81,7 +81,7 @@
      y := x        ;    versus   y := x
             { y := y }
 
-     SJ res: { ok(load[z1]);  y := x }
+     SJ res: { OKloadRange(z1);  y := x }
      IT res: { y := x }
 
 
@@ -260,6 +260,8 @@ Definition fSmayUndef_opt (okc : option okclause) (sv : sval) : sval :=
   | None     => sv
   end.
 
+(** [root_apply] builds the symbolic value corresponding to the application of a [root_op]
+    operator. *)
 Definition root_apply (o : root_op) (args : list_sval) (sm : smem): sval :=
   match o with
   | Rop op => fSop op args
@@ -298,11 +300,11 @@ Definition iv_subst subst (iv: ival): sval :=
 Definition svof iv := iv_subst fSinput iv.
 Coercion svof: ival >-> sval.
 
-(** This is an "abstract" representation of symbolic invariants as finite "parallel assignments"
+(** FPASV is an "abstract" representation of symbolic invariants as "parallel assignments"
     of invariant values (into registers).
 
-    In other words, such an invariants relates (a finite set) of "output" variables in function
-    of "input" variables and an "input" memory.
+    In other words, such an invariants relates "output" variables in function of "input" variables
+    and an "input" memory.
     Such invariant also express an implicit precondition on the "inputs" that the symbolic values
     do not trap. 
 
@@ -313,25 +315,18 @@ Inductive is_input: sval -> Prop :=
 
 Local Hint Resolve is_input_intro: core.
 
-Lemma is_input_dec sv: { is_input sv } + { ~is_input sv }.
-Proof.
-  destruct sv; eauto; right; intro H; inv H.
-Qed.
-
 (** FPASV stands for "Finite Parallel Assignment of Symbolic Values".
-    ([fpa_reg] is no longer finite) *)
+    (the finiteness of [fpa_reg] is no longer ensured by its type, but it is finite in practice) *)
 Record fpasv := {
   fpa_ok  :  list sval;
   fpa_reg :> reg -> option sval;
-  fpa_wf:    forall r sv, fpa_reg r = Some sv -> is_input sv \/ List.In sv fpa_ok
+  fpa_wf  :  forall r sv, fpa_reg r = Some sv -> is_input sv \/ List.In sv fpa_ok
 }.
 
 Program Definition si_empty: fpasv := {|
   fpa_ok  := nil;
   fpa_reg := fun _ => None;
 |}.
-
-Local Hint Resolve is_input_intro: core.
 
 Definition fset [A B : Type] (e : forall (x y : A), {x=y}+{x<>y}) (x : A) (y : B) (f : A -> B) : A -> B :=
   fun x' => if e x' x then y else f x'.
@@ -421,6 +416,16 @@ Proof.
   unfold restrict_alive; autodestruct; intuition.
 Qed.
 
+Program Definition si_restrict_alive (p : reg -> bool) (si : fpasv) : fpasv :=
+  {|
+    fpa_ok  := fpa_ok si;
+    fpa_reg := restrict_alive p (ext si);
+  |}.
+Next Obligation.
+  apply restrict_alive_Some in H as (H & _).
+  apply ext_inv in H as [H | ->]; eauto using fpa_wf, is_input_intro.
+Qed.
+
 Definition regset_in_dec (r : reg) (rs : Regset.t) :
   { Regset.In r rs } + { ~Regset.In r rs}.
 Proof.
@@ -430,16 +435,9 @@ Proof.
 Defined.
 
 (** Semantics of csasv as "abstract" symbolic invariants *)
-Program Definition siof (csi: csasv): fpasv :=
+Definition siof (csi: csasv): fpasv :=
   let si := exec_seq csi.(aseq) si_empty in
-  {|
-    fpa_ok  := fpa_ok si;
-    fpa_reg := restrict_alive (fun r => regset_in_dec r csi.(outputs)) (ext si);
-  |}.
-Next Obligation.
-  apply restrict_alive_Some in H as (H & _).
-  apply ext_inv in H as [H | ->]; eauto using fpa_wf, is_input_intro.
-Qed.
+  si_restrict_alive (fun r => regset_in_dec r csi.(outputs)) si.
 Coercion siof: csasv >-> fpasv.
 
 Definition csi_empty: csasv := {| aseq:= nil; outputs := Regset.empty |}.
@@ -496,6 +494,8 @@ Definition csix_remove r (csix: invariants) : invariants :=
 (** * A few syntactic properties on invariants that we need to check during the symbolic test 
 
 NOTE: some notions below are defined on abstract invariants (this may help for future generalizations ?)
+
+  The correctness of those definitions is proven in BTL_SEtheory: [svfree_preserv], [matchsi_update_r]...
 *)
 
 Definition only_liveness (si: fpasv): Prop :=
@@ -504,13 +504,6 @@ Definition only_liveness (si: fpasv): Prop :=
 
 Inductive only_live_input (r: reg): sval -> Prop :=
   | only_live_input_intro hid: only_live_input r (Sinput r hid).
-
-Lemma only_live_input_dec r sv: { only_live_input r sv } + { ~(only_live_input r sv) }.
-Proof.
-  destruct sv; try (right; intro H; inv H; fail).
-  destruct (Pos.eq_dec r r0); try (right; intro H; inv H; congruence).
-  subst. left; constructor.
-Qed.
 
 (* [svfree sv r] holds when [sv] does not depend on [r] *)
 Fixpoint svfree (sv: sval) (r:reg): Prop :=
@@ -581,6 +574,7 @@ Definition sifree (si: fpasv) (res: reg): Prop :=
   (forall sv, List.In sv (fpa_ok si) -> svfree sv res)
   /\ (forall r sv, si r = Some sv -> only_live_input r sv \/ svfree sv res).
 
+(* By [fpa_wf], this property also ensures that all [fpa_reg] are memory independents. *)
 Definition sifreem (si: fpasv): Prop :=
   forall sv, List.In sv (fpa_ok si) -> svfreem sv.
 

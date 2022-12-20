@@ -6,7 +6,7 @@
   hence, such that transformation preserving locally the semantics of each block,
   preserve also globally the semantics of the function.
 
-  a BTL function is a CFG where each node is such a block, represented by structured code.
+  A BTL function is a CFG where each node is such a block, represented by structured code.
 
   BTL gives a structured view of RTL code.
   It is dedicated to optimizations validated by "symbolic simulation" over blocks.
@@ -39,12 +39,15 @@ Inductive inst_promotion_info :=
   | IPromotedOp     (op0   : operation) (prom : op_promotion_ceq)   (sgn ret_sgn : bool)
   | IPromotedCond   (cond0 : condition) (prom : cond_promotion_ceq) (sgn : bool).
   (* We maintain the invariant that we use [IPromNone] instead of [IPromotableOp]/[IPromotableCond]
-     with both unsigned and signed promotion set to None. *)
+     with both unsigned and signed promotion set to [None]. *)
 
 Record inst_info := mk_iinfo {
   addr_aval : option aval;
+    (* For the loads and stores: abstract value associated to the address. *)
   istore_num : positive;
+    (* Numbering of the stores. *)
   inst_promotion : inst_promotion_info;
+    (* Asserts the promotability of some instructions and marks the promoted instructions. *)
   iinfo_ghost : inst_info_ghost;
 }.
 
@@ -177,6 +180,8 @@ Definition genv := Genv.t fundef unit.
 
 (** The dynamic semantics of BTL is similar to RTL,
     except that the step of one instruction is generalized into the run of one [iblock].
+    Moreover, we maintain a ghost [block_classification] used to define the semantics of
+    the abstract values annotated on the addresses.
 *)
 
 Inductive stackframe : Type :=
@@ -217,13 +222,6 @@ Proof.
   exists (fun _ => BCother); discriminate 1.
 Qed.
 
-(** outcome of a block execution *)
-Record outcome := out {
-   _rs: regset;
-   _m: mem;
-   _fin: option final 
-}.
-
 (* follows RTL semantics to set the result of builtin *)
 Definition reg_builtin_res (res: builtin_res reg): option reg :=
   match res with
@@ -257,12 +255,10 @@ Definition find_function (ros: reg + ident) (rs: regset) : option fundef :=
       end
   end.
 
-Local Hint Constructors has_loaded: core.
-
 Section AdditionnalProperties.
 
 (* Additional properties that are not part of the standard semantics [AnnotNone] but that are enforced to
-   be propagated, depends on the [annot] parameter.
+   be propagated. Their semantics depends on the [annot] parameter.
    There are two kind of additions:
    - the adp_* are assertions: the semantics raises an error if they are not satisfied
    - the udp_* are may_undef operations in the [AnnotUndef] semantics: if they are not satisfied,
@@ -345,9 +341,11 @@ Definition adp_cond (m : mem) (cond : condition) (args : list val) (iinfo : inst
     adp_cond_promotable m cond prom args).
 
 
-(* Decidability of the additionnal properties *)
+(* Decidability of the additional properties *)
 
 Section Decidability.
+
+(* A few generic lemmas about decidability *)
 
 Lemma rew_proj_sumbool_dec [P Q : Prop] (p : {P}+{~P}) (q : {Q}+{~Q})
   (EQ : P <-> Q):
@@ -399,6 +397,71 @@ Proof.
     case (REC ys). 2:right; inversion 1; tauto.
     left; constructor; assumption.
 Qed.
+
+(* [vmatch] is decidable *)
+
+Lemma Z_bounded_dec (lb : Z) (ub : Z) (P : Z -> Prop) (dec : forall m, {P m}+{~P m}):
+  let PI := forall m, lb <= m < ub -> P m in
+  {PI}+{~PI}.
+Proof.
+  intro PI.
+  pose (l := Intv.elements_rec lb ub).
+  assert (PI <-> Forall P l). {
+    unfold PI, l; rewrite Forall_forall.
+    setoid_rewrite Intv.In_elements_rec.
+    reflexivity.
+  }
+  case (Forall_dec P dec l) as [|]; [left|right]; rewrite H; assumption.
+Qed.
+
+Lemma is_uns_dec (n : Z) (i : int):
+  {is_uns n i}+{~is_uns n i}.
+Proof.
+  apply Z_bounded_dec; intro m.
+  case (Z_ge_dec m n) as [|]. case (Int.testbit i m) as [|].
+  1:right; discriminate 1; auto.
+  all:left; intros; try reflexivity; exfalso; auto.
+Qed.
+
+Lemma is_sgn_dec (n : Z) (i : int):
+  {is_sgn n i}+{~is_sgn n i}.
+Proof.
+  apply Z_bounded_dec; intro m.
+  case (Z_ge_dec m (n - 1)) as [|].
+  case (bool_dec (Int.testbit i m) (Int.testbit i (Int.zwordsize - 1))) as [|NEQ].
+  2:right; intro; apply NEQ; auto.
+  all:left; intros; auto; exfalso; auto.
+Qed.
+
+Lemma pmatch_dec bc b ofs a:
+  {pmatch bc b ofs a}+{~pmatch bc b ofs a}.
+Proof.
+  case (bc b) eqn:BC, a;
+    try solve [right; inversion 1; congruence | left; constructor; auto];
+    try (case (Ptrofs.eq_dec ofs ofs0) as [|]; [subst ofs0|]);
+    try (case (Pos.eq_dec id id0) as [|]; [subst id0|]);
+    solve [right; inversion 1; congruence | left; econstructor; eauto; congruence].
+Qed.
+
+Lemma vmatch_dec bc v a:
+  {vmatch bc v a}+{~vmatch bc v a}.
+Proof.
+  case v, a; try solve [right; inversion 1 | left; constructor].
+  - case (Int.eq_dec i n) as [<-|]; [left; constructor | right; inversion 1; congruence].
+  - case (Z_le_dec 0 n) as [|].
+    case (is_uns_dec n i) as [|].
+    1:left; constructor; auto. all:right; inversion 1; auto.
+  - case (Z_lt_dec 0 n) as [|].
+    case (is_sgn_dec n i) as [|].
+    1:left; constructor; auto. all:right; inversion 1; auto.
+  - case (Int64.eq_dec i n) as [<-|]; [left; constructor | right; inversion 1; congruence].
+  - case (Floats.Float.eq_dec f f0) as [<-|]; [left; constructor | right; inversion 1; congruence].
+  - case (Floats.Float32.eq_dec f f0) as [<-|]; [left; constructor | right; inversion 1; congruence].
+  - case (pmatch_dec bc b i p) as [|]; [left; constructor | right; inversion 1]; auto.
+  - case (pmatch_dec bc b i p) as [|]; [left; constructor | right; inversion 1]; auto.
+Qed.
+
+(* Decidability of the additional properties *)
 
 Lemma promotable_op_strong_dec sp m sgn op op' pargs pres args:
   let P := promotable_op_strong ge sp m sgn op op' pargs pres args in
@@ -468,67 +531,6 @@ Proof.
   apply if_Some_dec; intro.
   apply adp_cond_promotable_dec.
 Defined.
-
-Lemma Z_bounded_dec (lb : Z) (ub : Z) (P : Z -> Prop) (dec : forall m, {P m}+{~P m}):
-  let PI := forall m, lb <= m < ub -> P m in
-  {PI}+{~PI}.
-Proof.
-  intro PI.
-  pose (l := Intv.elements_rec lb ub).
-  assert (PI <-> Forall P l). {
-    unfold PI, l; rewrite Forall_forall.
-    setoid_rewrite Intv.In_elements_rec.
-    reflexivity.
-  }
-  case (Forall_dec P dec l) as [|]; [left|right]; rewrite H; assumption.
-Qed.
-
-Lemma is_uns_dec (n : Z) (i : int):
-  {is_uns n i}+{~is_uns n i}.
-Proof.
-  apply Z_bounded_dec; intro m.
-  case (Z_ge_dec m n) as [|]. case (Int.testbit i m) as [|].
-  1:right; discriminate 1; auto.
-  all:left; intros; try reflexivity; exfalso; auto.
-Qed.
-
-Lemma is_sgn_dec (n : Z) (i : int):
-  {is_sgn n i}+{~is_sgn n i}.
-Proof.
-  apply Z_bounded_dec; intro m.
-  case (Z_ge_dec m (n - 1)) as [|].
-  case (bool_dec (Int.testbit i m) (Int.testbit i (Int.zwordsize - 1))) as [|NEQ].
-  2:right; intro; apply NEQ; auto.
-  all:left; intros; auto; exfalso; auto.
-Qed.
-
-Lemma pmatch_dec bc b ofs a:
-  {pmatch bc b ofs a}+{~pmatch bc b ofs a}.
-Proof.
-  case (bc b) eqn:BC, a;
-    try solve [right; inversion 1; congruence | left; constructor; auto];
-    try (case (Ptrofs.eq_dec ofs ofs0) as [|]; [subst ofs0|]);
-    try (case (Pos.eq_dec id id0) as [|]; [subst id0|]);
-    solve [right; inversion 1; congruence | left; econstructor; eauto; congruence].
-Qed.
-
-Lemma vmatch_dec bc v a:
-  {vmatch bc v a}+{~vmatch bc v a}.
-Proof.
-  case v, a; try solve [right; inversion 1 | left; constructor].
-  - case (Int.eq_dec i n) as [<-|]; [left; constructor | right; inversion 1; congruence].
-  - case (Z_le_dec 0 n) as [|].
-    case (is_uns_dec n i) as [|].
-    1:left; constructor; auto. all:right; inversion 1; auto.
-  - case (Z_lt_dec 0 n) as [|].
-    case (is_sgn_dec n i) as [|].
-    1:left; constructor; auto. all:right; inversion 1; auto.
-  - case (Int64.eq_dec i n) as [<-|]; [left; constructor | right; inversion 1; congruence].
-  - case (Floats.Float.eq_dec f f0) as [<-|]; [left; constructor | right; inversion 1; congruence].
-  - case (Floats.Float32.eq_dec f f0) as [<-|]; [left; constructor | right; inversion 1; congruence].
-  - case (pmatch_dec bc b i p) as [|]; [left; constructor | right; inversion 1]; auto.
-  - case (pmatch_dec bc b i p) as [|]; [left; constructor | right; inversion 1]; auto.
-Qed.
 
 Definition adp_addr_match_dec bc sp addr args aa:
   let P := adp_addr_match bc sp addr args aa in {P}+{~P}.
@@ -716,6 +718,13 @@ Local Open Scope option_monad_scope.
 Local Hint Constructors iblock_istep: core.
 Local Hint Resolve AssertLax MayUndefLax: core.
 
+(** outcome of a block execution *)
+Record outcome := out {
+   _rs: regset;
+   _m: mem;
+   _fin: option final 
+}.
+
 Fixpoint iblock_istep_run (ge : genv) sp ib rs m: option outcome := 
   match ib with
   | BF fin _ =>
@@ -787,9 +796,7 @@ Proof.
   - revert rs m rs' m' ofin.
     induction ib; intros until ofin; intro R; generalize R;
     simpl; repeat autodestruct; try solve [try_simplify_someHyps]; intros;
-    try (injection R0 as ?; subst);
-    try (destruct may_undef_val as [? MU]; simpl;
-         pose proof (MU' := proj2 (MU _) eq_refl)).
+    try (injection R0 as ?; subst).
     all:try solve [eapply exec_load; [eapply has_loaded_normal|]; eauto
                   |eapply iblock_istep_run_equiv_load; eauto; apply has_loaded_default; congruence].
     + (* Bseq *) destruct o; try_simplify_someHyps; subst; eauto.
@@ -872,11 +879,7 @@ End Trap_to_Undef.
 
 (** * Simulation of the [AnnotUndef] semantics by the [AnnotNone] one *)
 
-(** Additionnal lessdef lemmas *)
-
-Inductive opt_lessdef [A] : option A -> option A -> Prop :=
-  | opt_lessdef_refl x: opt_lessdef x x
-  | opt_lessdef_None x: opt_lessdef None x.
+(** Additional lessdef lemmas *)
 
 Lemma has_loaded_lessdef (ge : genv) sp rs rs' m m' chk addr args v trap
   (LD_RS: regs_lessdef rs rs')
@@ -957,7 +960,7 @@ Module Undef_to_Lax.
     revert rs0' m0' M_RS M_M; induction STEP; intros ? ? ? ?.
     1,2:slv.
     - eapply eval_operation_lessdef in EVAL as (v' & ? & ?); eauto using regs_lessdef_regs. slv.
-    - eapply has_loaded_lessdef in LOAD as (v0 & ? & LD0); eauto using opt_lessdef_None.
+    - eapply has_loaded_lessdef in LOAD as (v0 & ? & LD0); eauto.
       apply may_undef_prop_lessdef in UDP.
       eapply Val.lessdef_trans in LD0. 2:eassumption.
       slv.
@@ -1124,13 +1127,6 @@ Proof.
   unfold adp_addr_match.
   erewrite eval_addressing_preserved by eassumption.
   reflexivity.
-Qed.
-
-Lemma if_Some_morph [A] (o : option A) P0 P1
-  (P_EQ : forall x, P0 x <-> P1 x):
-  if_Some o P0 <-> if_Some o P1.
-Proof.
-  case o; simpl; tauto.
 Qed.
 
 Lemma udp_load_preserved bc sp addr args iinfo:
