@@ -37,7 +37,7 @@ let mnemonic_names = StringSet.of_list
       "Pldr_p"; "Pldrb"; "Pldrb_p"; "Pldrh"; "Pldrh_p"; "Pldrsb"; "Pldrsh";
       "Plsl"; "Plsr"; "Pmla"; "Pmls"; "Pmov"; "Pmovite"; "Pfmovite"; "Pmovt"; "Pmovw";
       "Pmul"; "Pmvn";  "Ploadsymbol_imm"; "Pnop"; "Porr"; "Ppush"; "Prev";
-      "Prev16"; "Prsb"; "Prsbs"; "Prsc"; "Psbc"; "Psbfx"; "Psdiv"; "Psmull";
+      "Prev16"; "Prsb"; "Prsbs"; "Prsc"; "Psbc"; "Pubfx"; "Psbfx"; "Psdiv"; "Psmull";
       "Pstr"; "Pstr_p"; "Pstrb"; "Pstrb_p"; "Pstrh"; "Pstrh_p"; "Psub"; "Psubs";
       "Pudiv";"Pumull"; "Psingle_of_bits"; "Pbits_of_single" ]
 
@@ -287,6 +287,7 @@ let pp_instructions pp ic =
     | Prsbs(r1, r2, so) -> instruction pp "Prsbs" [Ireg r1; Ireg r2; Shift so]
     | Prsc(r1, r2, so) -> instruction pp "Prsc" [Ireg r1; Ireg r2; Shift so]
     | Psbc(r1, r2, so) -> instruction pp "Psbc" [Ireg r1; Ireg r2; Shift so]
+    | Pubfx(r1, r2, lsb, sz) -> instruction pp "Pubfx" [Ireg r1; Ireg r2; Long lsb; Long sz]
     | Psbfx(r1, r2, lsb, sz) -> instruction pp "Psbfx" [Ireg r1; Ireg r2; Long lsb; Long sz]
     | Psdiv -> instruction pp "Psdiv" [Ireg IR0; Ireg IR0; Ireg IR1]
     | Psmull(r1, r2, r3, r4) -> instruction pp "Psmull" [Ireg r1; Ireg r2; Ireg r3; Ireg r4]

@@ -113,7 +113,7 @@ Nondetfunction sub (e1: expr) (e2: expr) :=
   | Eop (Oshift s) (t1:::Enil), t2 => Eop (Orsubshift s) (t2:::t1:::Enil)
   | t1, Eop (Oshift s) (t2:::Enil) => Eop (Osubshift s) (t1:::t2:::Enil)
   | t1, Eop Omul (t2:::t3:::Enil) =>
-      if Archi.mls_support
+      if Archi.thumb2_support
       then Eop Omls (t2:::t3:::t1:::Enil)
       else Eop Osub (e1:::e2:::Enil)
   | _, _ => Eop Osub (e1:::e2:::Enil)
@@ -148,6 +148,14 @@ Nondetfunction shruimm (e1: expr) (n: int) :=
         if Int.ltu (Int.add n n1) Int.iwordsize
         then Eop (Oshift (Slsr (mk_shift_amount (Int.add n n1)))) (t1:::Enil)
         else Eop (Oshift (Slsr (mk_shift_amount n))) (e1:::Enil)
+    | Eop (Oshift (Slsl n1)) (t1:::Enil) =>
+        if Archi.thumb2_support &&
+             (Int.ltu n1 Int.iwordsize) &&
+             (negb (Int.ltu n n1)) 
+        then Eop (Oubfx (Int.sub n n1) (Int.sub Int.iwordsize n))
+                 (t1 ::: Enil)
+        else
+           Eop (Oshift (Slsr (mk_shift_amount n))) (e1:::Enil)
     | _ => Eop (Oshift (Slsr (mk_shift_amount n))) (e1:::Enil)
     end.
 
@@ -163,6 +171,14 @@ Nondetfunction shrimm (e1: expr) (n: int) :=
         if Int.ltu (Int.add n n1) Int.iwordsize
         then Eop (Oshift (Sasr (mk_shift_amount (Int.add n n1)))) (t1:::Enil)
         else Eop (Oshift (Sasr (mk_shift_amount n))) (e1:::Enil)
+    | Eop (Oshift (Slsl n1)) (t1:::Enil) =>
+        if Archi.thumb2_support &&
+             (Int.ltu n1 Int.iwordsize) &&
+             (negb (Int.ltu n n1)) 
+        then Eop (Osbfx (Int.sub n n1) (Int.sub Int.iwordsize n))
+                 (t1 ::: Enil)
+        else
+           Eop (Oshift (Sasr (mk_shift_amount n))) (e1:::Enil)
     | _ => Eop (Oshift (Sasr (mk_shift_amount n))) (e1:::Enil)
     end.
 

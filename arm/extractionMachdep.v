@@ -33,10 +33,6 @@ Extract Constant Archi.abi =>
 Extract Constant Archi.big_endian =>
   "Configuration.is_big_endian".
 
-(* Whether the model is ARMv6T2 or above and hence supports Thumb2. *)
+(* Whether the model is ARMv6T2 or above and hence supports Thumb2 and other instructions added alongside it. *)
 Extract Constant Archi.thumb2_support =>
-  "(Configuration.model = ""armv6t2"" || Configuration.model >= ""armv7"")".
-
-(* Whether the model is ARMv6T2 or above and hence supports mls. *)
-Extract Constant Archi.mls_support =>
   "(Configuration.model = ""armv6t2"" || Configuration.model >= ""armv7"")".
