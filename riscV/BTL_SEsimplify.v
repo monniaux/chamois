@@ -484,7 +484,7 @@ Function select_op_aff64_rv op :=
 
 Function find_subterm_aff64_rv sv :=
   match sv with
-  | Sinput r h => Some (inr r)
+  | Sinput true r h => Some (inr r)
   | Sop (Olongconst l) [ \ h1 ] h2 => Some (inl l)
   | _ => None
   end.

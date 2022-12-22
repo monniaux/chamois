@@ -227,8 +227,11 @@ let print_sval_hc pp hc =
     else ()
 
 let rec print_sval pp = function
-  | Sinput (r, hc) ->
+  | Sinput (false, r, hc) ->
       fprintf pp "Sinput%a (%d)"
+        print_sval_hc hc (P.to_int r)
+  | Sinput (true, r, hc) ->
+      fprintf pp "Sinput%a (true, %d)"
         print_sval_hc hc (P.to_int r)
   | Sop (op, lsv, hc) ->
       fprintf pp "Sop%a (%a, %a)"
@@ -316,9 +319,13 @@ let print_sreg sreg =
     (fun (n, sv) -> debug "%d |-> %a\n" (P.to_int n) print_sval sv)
     (PTree.elements sreg)
 
+let print_option f pp = function
+  | Some x -> fprintf pp "Some %a" f x
+  | None   -> fprintf pp "None"
+
 let print_sstate (sst: BTL_SEsimuref.ristate) =
   debug "ris_smem=%a;\n" print_smem sst.ris_smem;
-  debug "ris_input_init=%b;\n" sst.ris_input_init;
+  debug "ris_input_init=%a;\n" (print_option (fun pp -> fprintf pp "%b")) sst.ris_input_init;
   debug "ris_pre=%a;\n" (print_list print_okclause) sst.ris_pre;
   debug "{\nris_sreg =\n";
   print_sreg sst.ris_sreg;

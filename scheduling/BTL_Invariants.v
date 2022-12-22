@@ -133,7 +133,7 @@ Record store_info : Type := mk_store_info {
 
 (** symbolic value *)
 Inductive sval :=
-  | Sinput (r: reg) (hid: hashcode)
+  | Sinput (trg: bool) (r: reg) (hid: hashcode)
   | Sop (op:operation) (lsv: list_sval) (hid: hashcode)
   | Sfoldr (op:operation) (lsv: list_sval) (sv0: sval) (hid: hashcode)
   | Sload (sm: smem) (trap: trapping_mode) (chunk:memory_chunk)
@@ -171,7 +171,7 @@ Definition fst_lsv lsv :=
     and in the invariants provided by oracles.
 *)
 
-Definition fSinput (r: reg) := Sinput r unknown_hid.
+Definition fSinput (trg: bool) (r: reg) := Sinput trg r unknown_hid.
 Definition fSop (op:operation) (lsv: list_sval) := Sop op lsv unknown_hid.
 Definition fSfoldr (op:operation) (lsv: list_sval) (sv0: sval) := Sfoldr op lsv sv0 unknown_hid.
 Definition fSload (sm: smem) (trap: trapping_mode)
@@ -246,7 +246,7 @@ Definition input (r:reg) := {| force_input := true; regof := r |}.
 Definition last (r:reg) := {| force_input := false; regof := r |}.
 
 Definition ir_subst (subst: reg -> sval) (ir: ireg): sval :=
-  if ir.(force_input) then fSinput ir else subst ir.
+  if ir.(force_input) then fSinput false ir else subst ir.
 
 (** operations in invariant *)
 Inductive root_op: Type :=
@@ -297,7 +297,7 @@ Definition iv_subst subst (iv: ival): sval :=
   | Iop rop args => rop_subst subst rop args
   end.
 
-Definition svof iv := iv_subst fSinput iv.
+Definition svof iv := iv_subst (fSinput false) iv.
 Coercion svof: ival >-> sval.
 
 (** FPASV is an "abstract" representation of symbolic invariants as "parallel assignments"
@@ -311,7 +311,7 @@ Coercion svof: ival >-> sval.
 *)
 
 Inductive is_input: sval -> Prop :=
-  | is_input_intro r hid: is_input (Sinput r hid).
+  | is_input_intro r hid: is_input (Sinput false r hid).
 
 Local Hint Resolve is_input_intro: core.
 
@@ -392,11 +392,11 @@ Record csasv := {
 Definition ext (si: reg -> option sval) (r: reg): sval :=
   match si r with
   | Some iv => iv
-  | None => fSinput r
+  | None => fSinput false r
   end.
 
 Lemma ext_inv si r sv:
-  ext si r = sv -> si r = Some sv \/ sv = fSinput r.
+  ext si r = sv -> si r = Some sv \/ sv = fSinput false r.
 Proof.
   unfold ext; autodestruct; intuition.
 Qed.
@@ -495,53 +495,60 @@ Definition csix_remove r (csix: invariants) : invariants :=
 
 NOTE: some notions below are defined on abstract invariants (this may help for future generalizations ?)
 
-  The correctness of those definitions is proven in BTL_SEtheory: [svfree_preserv], [matchsi_update_r]...
+  The correctness of those definitions is proven in BTL_SEtheory: [svdep_preserv], [matchsi_update_r]...
 *)
 
 Definition only_liveness (si: fpasv): Prop :=
      (fpa_ok si) = nil
-  /\ (forall r sv, si r = Some sv -> sv=fSinput r).
+  /\ (forall r sv, si r = Some sv -> sv=fSinput false r).
 
 Inductive only_live_input (r: reg): sval -> Prop :=
-  | only_live_input_intro hid: only_live_input r (Sinput r hid).
+  | only_live_input_intro hid: only_live_input r (Sinput false r hid).
+
+(* [svdep sv trg r] is true iff [sv] contains a [Sinput trg r _] *)
+Fixpoint svdep (sv: sval) (trg: bool) (r: reg): Prop :=
+  match sv with
+  | Sinput trg' r' _ => trg = trg' /\ r = r'
+  | Sop _ l _ =>
+     lsvdep l trg r
+  | Sfoldr _ lsv sv0 _ =>
+     lsvdep lsv trg r \/ svdep sv0 trg r
+  | Sload sm _ _ _ lsv _ =>
+     smdep sm trg r \/ lsvdep lsv trg r
+  | SmayUndef cond sv _ =>
+      okclausedep cond trg r \/ svdep sv trg r
+  end
+with lsvdep (lsv: list_sval) trg r: Prop :=
+  match lsv with
+  | Snil _ => False
+  | Scons sv lsv' _ =>
+    svdep sv trg r \/ lsvdep lsv' trg r
+  end
+with smdep (sm: smem) trg r: Prop :=
+  match sm with
+  | Sinit _ => False
+  | Sstore sm _ _ lsv _ srce _ =>
+     smdep sm trg r \/ lsvdep lsv trg r \/ svdep srce trg r
+  end
+with okclausedep (okc : okclause) trg r: Prop :=
+  match okc with
+  | OKfalse _ => False
+  | OKalive sv _ => svdep sv trg r
+  | OKpromotableOp _ _ sargs _ | OKpromotableCond _ _ sargs _ => lsvdep sargs trg r
+  | OKaddrMatch _ sargs _ _ | OKloadRange _ _ sargs _ => lsvdep sargs trg r
+  end.
 
 (* [svfree sv r] holds when [sv] does not depend on [r] *)
-Fixpoint svfree (sv: sval) (r:reg): Prop :=
-  match sv with
-  | Sinput r' _ => r <> r'
-  | Sop _ l _ =>
-     lsvfree l r
-  | Sfoldr _ lsv sv0 _ =>
-     lsvfree lsv r /\ svfree sv0 r
-  | Sload sm _ _ _ lsv _ =>
-     smfree sm r /\ lsvfree lsv r
-  | SmayUndef cond sv _ =>
-      okclausefree cond r /\ svfree sv r
-  end
-with lsvfree (lsv: list_sval) (r: reg): Prop :=
-  match lsv with
-  | Snil _ => True
-  | Scons sv lsv' _ =>
-    svfree sv r /\ lsvfree lsv' r
-  end
-with smfree (sm: smem) (r: reg): Prop :=
-  match sm with
-  | Sinit _ => True
-  | Sstore sm _ _ lsv _ srce _ =>
-     smfree sm r /\ lsvfree lsv r /\ svfree srce r
-  end
-with okclausefree (okc : okclause) (r : reg): Prop :=
-  match okc with
-  | OKfalse _ => True
-  | OKalive sv _ => svfree sv r
-  | OKpromotableOp _ _ sargs _ | OKpromotableCond _ _ sargs _ => lsvfree sargs r
-  | OKaddrMatch _ sargs _ _ | OKloadRange _ _ sargs _ => lsvfree sargs r
-  end.
+Definition svfree (sv: sval) (r:reg) :=
+  forall trg, ~svdep sv trg r.
+
+Definition lsvfree (lsv: list_sval) (r:reg) :=
+  forall trg, ~lsvdep lsv trg r.
 
 (* [svfreem sv] holds when [sv] does not depends on the memory *)
 Fixpoint svfreem (sv: sval): Prop :=
   match sv with
-  | Sinput _ _ => True
+  | Sinput _ _ _ => True
   | Sop op l _ =>
      op_depends_on_memory op = false
      /\ lsvfreem l
@@ -567,6 +574,14 @@ with okclausefreem (okc : okclause): Prop :=
   | OKaddrMatch _ _ _ _ | OKloadRange _ _ _ _ => False
   end.
 
+(* [sv_trg_free] holds when [sv] does not depend on the regset of the target *)
+Definition sv_trg_free (sv : sval): Prop :=
+  forall r, ~svdep sv true r.
+
+Definition si_trg_free (si: fpasv): Prop :=
+  Forall (sv_trg_free) (fpa_ok si) /\
+  forall r, if_Some (si r) sv_trg_free.
+
 (* NB: in this definition, a constraint in [si] written [r := Sinput r] is considered
        as not constraining [r] (in input), because it is considered as a trivial equation "r = r".
 *)
@@ -581,8 +596,65 @@ Definition sifreem (si: fpasv): Prop :=
 Record clobbered_compat (csi: csasv) (res: reg): Prop := { 
   res_is_free: sifree csi res;
   mem_is_free: sifreem csi;
-  res_only_live: forall sv, csi res = Some sv -> sv = fSinput res
+  res_only_live: forall sv, csi res = Some sv -> sv = fSinput false res
 }.
+
+(* [siof] only produces invariants satisfying [si_trg_free] *)
+
+Lemma si_trg_free_ext si r
+  (FREE : si_trg_free si):
+  sv_trg_free (ext si r).
+Proof.
+  case FREE as (_ & FREE); specialize (FREE r).
+  unfold ext; autodestruct.
+  intros _ ? [C]; discriminate C.
+Qed.
+
+Lemma si_trg_free_lsv_ext si args r0
+  (FREE : si_trg_free si):
+  ~lsvdep (lsvof (ext si) args) true r0.
+Proof.
+  induction args; simpl; intuition.
+  revert H0; unfold ir_subst; case force_input; simpl; intuition.
+  eapply si_trg_free_ext; eauto.
+Qed.
+
+Lemma si_exec_seq_trg_free sq:
+  forall si (FREE: si_trg_free si),
+  si_trg_free (exec_seq sq si).
+Proof.
+  induction sq as [|(r,iv)]; simpl; do 2 intro; auto.
+  apply IHsq.
+  assert (SVF: sv_trg_free (iv_subst (ext si) iv)). {
+    destruct iv; simpl; unfold ir_subst, rop_subst, root_apply;
+    repeat autodestruct; simpl; intros;
+    intros r0 DEP; simpl in DEP; decompose [Logic.and Logic.or] DEP;
+    solve [ congruence
+          | eapply si_trg_free_ext; eauto
+          | eapply si_trg_free_lsv_ext; eauto ].
+  }
+  split.
+  - constructor; apply (conj FREE SVF).
+  - intro; simpl; unfold fset.
+    destruct Reg.eq; apply (conj FREE SVF).
+Qed.
+
+Lemma si_restrict_alive_trg_free b si
+  (FREE : si_trg_free si):
+  si_trg_free (si_restrict_alive b si).
+Proof.
+  split. apply FREE.
+  intro; simpl; unfold restrict_alive; autodestruct; simpl; trivial; intros.
+  apply si_trg_free_ext; auto.
+Qed.
+
+Lemma siof_trg_free csi:
+  si_trg_free (siof csi).
+Proof.
+  apply si_restrict_alive_trg_free, si_exec_seq_trg_free.
+  do 2 constructor.
+Qed.
+
 
 Local Open Scope lazy_bool_scope.
 
@@ -642,7 +714,7 @@ Definition test_ivfreem (iv: ival): bool :=
   | _ => true
   end.
 
-Lemma lsvfreem_fSinput lr: lsvfreem (lsvof fSinput lr).
+Lemma lsvfreem_fSinput lr: lsvfreem (lsvof (fSinput false) lr).
 Proof.
   induction lr; simplify_ir_subst.
 Qed.
@@ -691,12 +763,12 @@ Fixpoint test_lirfree (lir: list ireg) r: bool :=
       &&& test_lirfree lir r
   end.
 
-Lemma test_lirfree_correct lir r:
-  forall subst,
-  (forall r', r <> r' -> svfree (subst r') r) ->
+Lemma test_lirfree_correct lir r subst
+  (SFREE: forall r', r <> r' -> svfree (subst r') r):
   test_lirfree lir r = true -> lsvfree (lsvof subst lir) r.
 Proof.
-  induction lir; simplify_ir_subst.
+  induction lir; simplify_ir_subst; intros ? []; simpl in *;
+  solve [intuition | eapply SFREE; eauto | eapply H0; eauto].
 Qed.
 Local Hint Resolve test_lirfree_correct: core.
 
@@ -706,12 +778,13 @@ Definition test_ivfree iv (r:reg): bool :=
   | Iop _ lir => test_lirfree lir r
   end.
 
-Lemma test_ivfree_correct iv r:
-  forall subst,
-  (forall r', r <> r' -> svfree (subst r') r) ->
+Lemma test_ivfree_correct iv r subst
+  (SFREE: forall r', r <> r' -> svfree (subst r') r):
   test_ivfree iv r = true -> svfree (iv_subst subst iv) r.
 Proof.
-  destruct iv; simplify_ir_subst.
+  destruct iv; simplify_ir_subst;
+  intro; simpl; intro DEP; decompose [Logic.or] DEP; subst;
+  solve [intuition | eapply test_lirfree_correct; eauto].
 Qed.
 
 Fixpoint test_seq_rclobberable (l: list (reg*ival)) r: bool :=
@@ -733,6 +806,7 @@ Proof.
   autodestruct.
   intros EQ.
   eapply H in EQ as [[]|]; auto.
+  all:intros; intros ? []; auto.
 Qed.
 
 Local Hint Resolve test_ivfree_correct ext_preserv_free (* si_gempty *): core.
@@ -764,7 +838,8 @@ Local Hint Resolve sifree_si_empty: core.
 
 Definition test_rclobberable (csi: csasv) r: bool := test_seq_rclobberable csi.(aseq) r.
 
-Theorem test_rclobberable_only_liveness csi r sv: test_rclobberable csi r = true -> csi r = Some sv -> sv = fSinput r.
+Theorem test_rclobberable_only_liveness csi r sv:
+  test_rclobberable csi r = true -> csi r = Some sv -> sv = fSinput false r.
 Proof.
   unfold test_rclobberable; intros SEQ EQ.
   eapply (test_seq_rclobberable_correct (aseq csi) r si_empty) in SEQ; eauto.
@@ -775,7 +850,8 @@ Proof.
 Qed.
 
 
-Theorem test_rclobberable_sifree csi r: test_rclobberable csi r = true -> sifree csi r.
+Theorem test_rclobberable_sifree csi r:
+  test_rclobberable csi r = true -> sifree csi r.
 Proof.
   unfold test_rclobberable.
   intros SEQ.

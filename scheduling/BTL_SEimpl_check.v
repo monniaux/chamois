@@ -88,13 +88,11 @@ Definition hrs_simu_check (light_check: bool) (hrs1 hrs2: ristate) : ?? unit :=
   XDEBUG light_check (fun lc => DO slc <~ string_of_bool lc;; RET ("hrs_simu_check?:[light_check=" +; slc +; "]")%string);;
   phys_check (ris_smem hrs1) (ris_smem hrs2) "hrs_simu_check: ris_smem sets aren't equiv";;
   (if light_check then (
-    phys_check (ris_input_init hrs1) false
-      "hrs_simu_check (light): hrs1.(ris_input_init) bool isn't false")
-  else (
-    phys_check (ris_input_init hrs1) (ris_input_init hrs2)
-      "hrs_simu_check (hard): ris_input_init bools aren't equiv";;
-    phys_check (ris_input_init hrs2) false
-      "hrs_simu_check (hard): ris_input_init bools aren't false";;
+    struct_check (ris_input_init hrs1) None
+      "hrs_simu_check (light): hrs1.(ris_input_init) bool isn't None"
+  ) else (
+    struct_check (ris_input_init hrs1) None
+      "hrs_simu_check (hard): hrs1.(ris_input_init) bool isn't None";;
     assert_okset_incl (ris_pre hrs2) (ris_pre hrs1)
   ));;
   PTree_incl_check (ris_sreg hrs1) (ris_sreg hrs2);;
@@ -108,8 +106,7 @@ Proof.
   wlp_simplify; constructor; auto.
   intros r ALIVE; unfold ris_sreg_get in *.
   repeat autodestruct;
-  specialize H with r; destruct H;
-  try congruence.
+  case (H1 r); congruence.
 Qed.
 
 Lemma hrs_simu_check_hard_correct hrs1 hrs2:
@@ -118,11 +115,11 @@ Lemma hrs_simu_check_hard_correct hrs1 hrs2:
   ris_simu ctx hrs1 hrs2.
 Proof.
   wlp_simplify; constructor; auto.
-  - intros [?]; constructor; eauto. congruence.
+  - intros [ ]; constructor; eauto. congruence.
     eapply assert_okset_incl_correct; eauto.
   - intros r ALIVE; unfold ris_sreg_get in *.
     repeat autodestruct;
-    case (H r); congruence.
+    case (H1 r); congruence.
 Qed.
 Local Hint Resolve hrs_simu_check_light_correct hrs_simu_check_hard_correct: wlp.
 Global Opaque hrs_simu_check.
@@ -300,7 +297,7 @@ Definition simu_check_single (RRULES: rrules_set) (f1 f2: function)
   DO hst_H  <~ tr_hrs_single ris_empty (history (gm pc));;
   DO hst_HI <~ tr_hrs_single hst_H (glue (gm pc));;
   let src1 := ris_sreg_set hst_HI hst_H.(ris_sreg) in
-  let src2 := ris_input_false hst_HI in
+  let src2 := ris_input_init_set hst_HI (Some true) in
   (* The initial state for the source block is the empty state with the failure list
      of the target block initial state. *)
   DO hst1_E <~ hrexec se_mode ibf1.(entry) src1;;
@@ -334,8 +331,8 @@ Proof.
   eapply (sis_history_refines _ ctx) in H_hst_H  as (RF_H & RINIT_H); eauto.
   eapply (sis_target_refines  _ ctx) in H_hst_HI as (RR_T & RINIT_T & OK_T); eauto.
   exploit (sis_source_refines se_mode ctx); eauto. intros RR_S.
-  set (src1 := ris_sreg_set  _ _) in RR_S, H_hst1_E.
-  set (src2 := ris_input_false _) in RR_T, H_hst2_IE.
+  set (src1 := ris_sreg_set       _ _) in RR_S, H_hst1_E.
+  set (src2 := ris_input_init_set _ _) in RR_T, H_hst2_IE.
 
   (* Symbolic execution of the source program *)
   eapply hrexec_spec in H_hst1_E; eauto.

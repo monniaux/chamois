@@ -181,7 +181,7 @@ Lemma match_tr_si_sfv_match_si ctx gm sis0 sfv sis1 rs0 rs1 m
   (MATCH : match_tr_si_sfv ctx gm sis0 sfv sis1):
   exists si,
     si_sfv ctx sis0 gm sfv si /\
-    match_si (subst_ctx rs0 m ctx) si rs1.
+    match_si (subst_ctx_src rs0 m ctx) si rs1.
 Proof.
   case MATCH as (si & SI & SIMU).
   exists si; split; auto.
@@ -190,13 +190,10 @@ Qed.
 
 Section FINAL_STEP.
 
-Variables f0 f1 : function.
-Variable sp0    : val.
-Variable rs_ini : regset.
-Variable m_ini  : Memory.Mem.mem.
-Variable bc     : block_classification.
+Variables (f0 f1 : function) (sp0 : val) (rs0_ini rs1_ini : regset)
+          (m_ini : Memory.Mem.mem) (bc : block_classification).
 
-Let ctx := Sctx pge tpge symbols_preserved_rev sp0 rs_ini (m_ini, bc).
+Let ctx := Sctx pge tpge symbols_preserved_rev sp0 rs0_ini rs1_ini (m_ini, bc).
 
 Lemma find_function_v_preserved fp fd:
   find_function_v pge fp = Some fd ->
@@ -217,8 +214,8 @@ Lemma final_step_simulation sis0 stk0 stk1 (fin : finalA val) rs0 rs1 m t s0 si_
   (STACK   : list_forall2 (match_stackframes pge) stk0 stk1)
   (SI_H    : si_sfv (bcctx1 ctx) sis0 (fun pc => history (f1.(fn_gm) pc)) fin si_H)
   (SI_G    : si_sfv (bcctx1 ctx) sis0 (fun pc => glue    (f1.(fn_gm) pc)) fin si_G)
-  (MATCH_H : match_si (subst_ctx rs0 m (bcctx1 ctx)) si_H rs0)
-  (MATCH_G : match_si (subst_ctx rs0 m (bcctx1 ctx)) si_G rs1)
+  (MATCH_H : match_si (subst_ctx_src rs0 m (bcctx1 ctx)) si_H rs0)
+  (MATCH_G : match_si (subst_ctx_src rs0 m (bcctx1 ctx)) si_G rs1)
   (FINAL   : final_step_v pge stk0 f0 sp0 rs0 m bc fin t s0):
   exists s1,
     final_step_v tpge stk1 f1 sp0 rs1 m bc fin t s1 /\
@@ -232,10 +229,12 @@ Proof.
       let (p_G, s_G) := si_sfv_set (fun pc => glue    (fn_gm f1 pc)) fin in
       p_H /\ p_G /\
       forall inv, s_H inv.(history) -> s_G inv.(glue) ->
-      match_invs (subst_ctx rs0 m (bcctx1 ctx)) inv rs1). {
+      match_invs (subst_ctx rs0 rs1 m (bcctx1 ctx)) inv rs1). {
     unfold si_sfv in SI_H, SI_G.
     do 2 destruct si_sfv_set.
     intuition.
+    eapply matchinvs_rstrg_preserv.
+    replace {|cge:=_|} with (subst_ctx_src rs0 m (bcctx1 ctx)) by reflexivity.
     split; eapply match_si_le_on; eauto.
   }
   clear MATCH_H MATCH_G SI_H SI_G.
@@ -288,14 +287,14 @@ Theorem iblock_step_simulation stk1 stk2 f1 f2 sp rsS rsI m bc ibf1 t csE pc
   (ISTEP: iblock_step AnnotUndef pge stk1 f1 sp rsS m bc ibf1.(entry) t csE)
   (PC: (fn_code f1) ! pc = Some ibf1)
   (MF: match_function f1 f2)
-  (MATCHI: match_invs (Bcctx pge sp rsS (m, bc)) (f2.(fn_gm) pc) rsI)
+  (MATCHI: match_invs (Bcctx pge sp rsS rsI (m, bc)) (f2.(fn_gm) pc) rsI)
   (STACKS: list_forall2 (match_stackframes pge) stk1 stk2)
   :exists ibf2 ssIE',
     (fn_code f2) ! pc = Some ibf2
     /\ iblock_step AnnotUndef tpge stk2 f2 sp rsI m bc ibf2.(entry) t ssIE'
     /\ match_states pge csE ssIE'.
 Proof.
-  pose (ctx:=Sctx pge tpge symbols_preserved_rev sp rsS (m, bc)).
+  pose (ctx:=Sctx pge tpge symbols_preserved_rev sp rsS rsI (m, bc)).
   replace ({| cge := pge |}) with (bcctx1 ctx) in MATCHI
     by reflexivity.
   eapply match_sexec_ok in MF as IB_MATCH; eauto. case IB_MATCH as (ibf2 & -> & IB_MATCH).

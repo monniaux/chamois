@@ -32,7 +32,11 @@ Definition DEBUG (s: pstring): ?? unit := XDEBUG tt (fun _ => RET s).
 
 Definition sval_hash_eq (sv1 sv2: sval): ?? bool :=
   match sv1, sv2 with
-  | Sinput r1 _, Sinput r2 _ => struct_eq r1 r2 (* NB: really need a struct_eq here ? *)
+  | Sinput trg1 r1 _, Sinput trg2 r2 _ =>
+      DO b1 <~ struct_eq trg1 trg2;;
+      if b1
+      then struct_eq r1 r2 (* NB: really need a struct_eq here ? *)
+      else RET false
   | Sop op1 lsv1 _, Sop op2 lsv2 _  =>
      DO b1 <~ phys_eq lsv1 lsv2;;
      if b1
@@ -59,7 +63,7 @@ Definition sval_hash_eq (sv1 sv2: sval): ?? bool :=
       if b1
       then phys_eq sv0 sv1
       else RET false
-  | Sinput _ _,_ | Sop _ _ _,_ | Sload _ _ _ _ _ _,_
+  | Sinput _ _ _,_ | Sop _ _ _,_ | Sload _ _ _ _ _ _,_
   | Sfoldr _ _ _ _,_ | SmayUndef _ _ _, _ => RET false
   end.
 
@@ -222,10 +226,11 @@ Definition load_hcode := 4.
 Definition mayundef_hcode := 5.
 Definition undef_code := 6.
 
-Definition hSinput_hcodes (r: reg) :=
-  DO hc <~ hash reg_hcode;;
-  DO sv <~ hash r;;
-  RET [hc;sv].
+Definition hSinput_hcodes (trg: bool) (r: reg) :=
+  DO hc  <~ hash reg_hcode;;
+  DO sv1 <~ hash trg;;
+  DO sv2 <~ hash r;;
+  RET [hc;sv1;sv2].
 Extraction Inline hSinput_hcodes.
 
 Definition hSop_hcodes (op:operation) (lsv: list_sval) :=
@@ -327,13 +332,13 @@ Qed.
 Global Opaque hScons.
 Hint Resolve hScons_correct: wlp.
 
-Definition hSinput (r:reg): ?? sval :=
-  DO sv <~ hSinput_hcodes r;;
-  hC_sval HCF {| hdata:=Sinput r unknown_hid; hcodes :=sv; |}.
+Definition hSinput (trg:bool) (r:reg): ?? sval :=
+  DO sv <~ hSinput_hcodes trg r;;
+  hC_sval HCF {| hdata:=Sinput trg r unknown_hid; hcodes :=sv; |}.
 
-Lemma hSinput_correct r:
-  WHEN hSinput r ~> sv THEN forall ctx,
-  sval_equiv ctx sv (Sinput r unknown_hid).
+Lemma hSinput_correct trg r:
+  WHEN hSinput trg r ~> sv THEN forall ctx,
+  sval_equiv ctx sv (Sinput trg r unknown_hid).
 Proof.
   wlp_simplify.
 Qed.
@@ -474,8 +479,8 @@ Fixpoint fsval_proj sv: ?? sval :=
   DO b <~ phys_eq (sval_get_hid sv) unknown_hid;;
   if b then (* was not yet really hash-consed *)
     match sv with
-    | Sinput r _ => 
-        hSinput r
+    | Sinput trg r _ => 
+        hSinput trg r
     | Sop op hl _ => 
         DO hl' <~ fsval_list_proj hl;;
         hSop op hl'
@@ -633,8 +638,11 @@ Definition is_hash_consed sv: ?? bool :=
 
 Definition hrs_sreg_get (hrs: ristate) r: ?? sval :=
    match hrs.(ris_sreg)!r with
-   | None => if ris_input_init hrs then hSinput r
-             else FAILWITH "hrs_sreg_get: dead variable"
+   | None =>
+       match ris_input_init hrs with
+       | Some trg => hSinput trg r
+       | None     => FAILWITH "hrs_sreg_get: dead variable"
+       end
    | Some sv =>
        (* DO is_hc <~ is_hash_consed sv;;*) RET sv
    end.

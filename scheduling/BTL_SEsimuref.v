@@ -120,7 +120,7 @@ End OKset.
 
 Definition sval_get_hid (sv: sval): hashcode :=
   match sv with
-  | Sinput _ hid | Sop _ _ hid | Sfoldr _ _ _ hid
+  | Sinput _ _ hid | Sop _ _ hid | Sfoldr _ _ _ hid
   | Sload _ _ _ _ _ hid | SmayUndef _ _ hid
       => hid
   end.
@@ -144,7 +144,7 @@ Definition okclause_get_hid (okc : okclause) : hashcode :=
 
 Definition sval_set_hid (sv: sval) (hid: hashcode): sval :=
   match sv with
-  | Sinput r _ => Sinput r hid
+  | Sinput trg r _ => Sinput trg r hid
   | Sop o lsv _ => Sop o lsv hid
   | Sfoldr op lsv sv0 _ => Sfoldr op lsv sv0 hid
   | Sload sm trap chunk addr lsv _ => Sload sm trap chunk addr lsv hid
@@ -212,9 +212,9 @@ Record ristate :=
     (** [ris_smem] represents the current smem symbolic evaluations.
         (we also recover the history of smem in ris_smem)  *)
     ris_smem:> smem;
-    (** We encode the symbolic regset by a PTree [ris_sreg_get] + a boolean [ris_input_init]
-        indicating the default option sval. See [ris_sreg_get] below. *)
-    ris_input_init: bool;
+    (** We encode the symbolic regset by a PTree [ris_sreg_get] + an optional [ris_input_init]
+        default [Sinput] sval. See [ris_sreg_get] below. *)
+    ris_input_init: option bool;
     ris_sreg: PTree.t sval;
     (** [ris_pre] is used to define [ris_ok]. Contrary to [sistate], the correct evaluation of the
         register values is explicilty asserted by clauses in [ris_pre]. *)
@@ -223,7 +223,7 @@ Record ristate :=
 
 Definition ris_sreg_get (ris: ristate) r: option sval :=
    match ris.(ris_sreg)!r with
-   | None => ASSERT ris_input_init ris IN Some (fSinput r)
+   | None    => SOME trg <- ris_input_init ris IN Some (fSinput trg r)
    | Some sv => Some sv
    end.
 
@@ -235,9 +235,9 @@ Definition ris_sreg_set (ris: ristate) (sreg: PTree.t sval): ristate :=
      ris_pre := ris.(ris_pre);
      ris_sreg := sreg |}.
 
-Definition ris_input_false (ris: ristate): ristate :=
+Definition ris_input_init_set (ris: ristate) (ini : option bool): ristate :=
   {| ris_smem := ris.(ris_smem);
-     ris_input_init := false;
+     ris_input_init := ini;
      ris_pre := ris.(ris_pre);
      ris_sreg := ris.(ris_sreg) |}.
 
@@ -279,22 +279,22 @@ Proof.
   reflexivity.
 Qed.
 
-Lemma ris_input_false_ok ctx ris:
-  ris_ok ctx ris <-> ris_ok ctx (ris_input_false ris).
+Lemma ris_ok_set_input_init ctx ris ini:
+  ris_ok ctx ris <-> ris_ok ctx (ris_input_init_set ris ini).
 Proof.
   split; intros ROK; inv ROK; constructor; auto.
 Qed.
 
 Definition ris_empty := {|
   ris_smem := fSinit;
-  ris_input_init := true;
+  ris_input_init := Some false;
   ris_pre := OKset.empty;
   ris_sreg := PTree.empty _
 |}.
 
 Definition ris_error := {|
   ris_smem       := fSinit;
-  ris_input_init := true;
+  ris_input_init := Some true;
   ris_pre        := OKset.sfalse;
   ris_sreg       := PTree.empty _
 |}.
@@ -308,10 +308,10 @@ Qed.
 (* Reduced setter with respect to [ris_sreg_get] *)
 
 Definition red_PTree_set (r: reg) (sv: sval) (ris: ristate): PTree.t sval :=
-  match (ris_input_init ris), sv with
-  | true, Sinput r' _ =>
-      if Pos.eq_dec r r' 
-      then PTree.remove r' ris.(ris_sreg)
+  match ris_input_init ris, sv with
+  | Some ini, Sinput trg r' _ =>
+      if bool_dec ini trg && Pos.eq_dec r r' 
+      then PTree.remove r ris.(ris_sreg)
            (* with [ris_input_init], [ris_sreg_get] returns [Sinput r] for a register [r] without binding *)
       else PTree.set r sv ris.(ris_sreg)
   | _, _ => PTree.set r sv ris.(ris_sreg)
@@ -321,16 +321,15 @@ Lemma red_PTree_set_spec r sv ris ctx r0:
   optsv_simu ctx (ris_sreg_set ris (red_PTree_set r sv ris) r0)
                  (if Pos.eq_dec r r0 then Some sv else ris r0).
 Proof.
-  unfold red_PTree_set, ris_sreg_set, ris_sreg_get; simpl.
-  case (Pos.eq_dec r r0) as [<- | R0].
-  - case ris_input_init.
-    + case sv; simpl; intros; try (rewrite PTree.gss; reflexivity).
-      case Pos.eq_dec as [<-|].
-      * rewrite PTree.grs. constructor; reflexivity.
-      * rewrite PTree.gss. reflexivity.
-    + rewrite PTree.gss. reflexivity.
-  - case ris_input_init. case sv; intros. case Pos.eq_dec as [<-|].
-    all:rewrite ?PTree.gso, ?PTree.gro by auto; reflexivity.
+  case (Pos.eq_dec r r0) as [<- | R0];
+    unfold ris_sreg_get; simpl.
+    2:eenough (_ ! r0 = _) as ->; [reflexivity|].
+    all:unfold red_PTree_set, ris_sreg_set.
+  - unfold proj_sumbool.
+    do 4 (autodestruct; simpl; try (rewrite PTree.gss; reflexivity)).
+    intros; subst.
+    rewrite PTree.grs. constructor; reflexivity.
+  - repeat autodestruct; rewrite ?PTree.gso, ?PTree.gro by auto; reflexivity.
 Qed.
 Global Opaque red_PTree_set.
 

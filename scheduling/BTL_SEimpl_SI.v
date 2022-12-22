@@ -145,7 +145,7 @@ Qed.
 
 Lemma tr_sis_ext_restrict_alive ctx si out:
   sistate_eq ctx (sis_restrict_alive out (tr_sis_ext si))
-                 (tr_sis sis0 (si_restrict_alive out si) false).
+                 (tr_sis sis0 (si_restrict_alive out si) None).
 Proof.
   split; try reflexivity.
   - rewrite ok_sis_restrict_alive, ok_tr_sis_ext, ok_tr_sis.
@@ -321,7 +321,7 @@ Section TrSingleSpec.
 Theorem tr_hrs_single_spec hrs sis csi
   (RR: ris_refines_ok ctx hrs sis):
   WHEN tr_hrs_single hrs csi ~> hrs' THEN
-  ris_refines m ctx (ris_input_false hrs') (tr_sis sis (siof csi) false).
+  ris_refines m ctx (ris_input_init_set hrs' None) (tr_sis sis (siof csi) None).
 Proof.
   unfold tr_hrs_single; wlp_seq.
   intros hrs' SEQ sreg OUT.
@@ -329,7 +329,7 @@ Proof.
     2:symmetry; apply tr_sis_ext_empty.
   eapply exec_seq_imp_spec with (sis0:=sis) in SEQ; eauto.
   apply (ris_refines_step SEQ).
-    { rewrite <- ris_input_false_ok, <- ris_ok_set_sreg; auto. }
+    { rewrite <- ris_ok_set_input_init, <- ris_ok_set_sreg; auto. }
     { constructor; simpl; auto.
       intro; rewrite ok_tr_sis, ok_tr_sis_ext; auto. }
   clear SEQ; intro RR1.
@@ -338,7 +338,7 @@ Proof.
     { symmetry. apply tr_sis_ext_restrict_alive. }
   set (sis1 := tr_sis_ext _ _) in RR1; fold sis1; clearbody sis1.
   constructor; try apply RR1.
-  - rewrite <- ris_input_false_ok, <- ris_ok_set_sreg; apply RR1.
+  - rewrite <- ris_ok_set_input_init, <- ris_ok_set_sreg; apply RR1.
   - rewrite ok_sis_restrict_alive; apply RR1.
   - intro. unfold ris_sreg_get; simpl.
     replace (SOME sv <- sreg ! r IN Some sv) with (sreg ! r)
@@ -350,22 +350,20 @@ Qed.
 
 Global Opaque tr_hrs_single.
 
-(* The implementation of [tr_sis] with [input_init=true] can be deduced from the above properties. *)
-Corollary tr_hrs_single_spec_input hrs sis csi
-  (RR: ris_refines_ok ctx hrs sis)
-  (INPUT: hrs.(ris_input_init) = true):
+(* The implementation of [tr_sis] with [input_init=Some trg] can be deduced from the above properties. *)
+Corollary tr_hrs_single_spec_input_init hrs sis csi ini
+  (RR: ris_refines_ok ctx hrs sis):
   WHEN tr_hrs_single hrs csi ~> hrs' THEN
-  ris_refines m ctx hrs' (tr_sis sis (siof csi) true).
+  ris_refines m ctx (ris_input_init_set hrs' (Some ini)) (tr_sis sis (siof csi) (Some ini)).
 Proof.
   intros hrs' TR.
-  apply tr_hrs_single_rel in TR as REL; apply RRL_INPUT in REL; rewrite INPUT in REL.
   eapply tr_hrs_single_spec in TR; eauto.
   inversion TR; apply ris_refines_intro;
-    [|intros ROK _; apply ok_ref in TR; [|apply -> ris_input_false_ok; exact ROK];
+    [|intros ROK _; apply ok_ref in TR; [|rewrite <-!ris_ok_set_input_init in *; exact ROK];
       inversion TR; constructor].
   - apply (ok_equivp_morph OK_EQUIV); symmetry.
       reflexivity.
-      2:apply ris_input_false_ok.
+      2:rewrite <-!ris_ok_set_input_init; reflexivity.
     split; intros []; constructor; simpl in *; auto.
     + intros r sv; specialize (OK_SREG r sv); revert OK_SREG; simpl; autodestruct.
     + intros r sv; autodestruct; intro csi_eq.
@@ -373,7 +371,8 @@ Proof.
       * injection 1 as <-; simpl. congruence.
   - apply MEM_EQ.
   - intros r; generalize (REG_EQ r).
-    unfold ris_sreg_get; simpl; repeat (autodestruct; intro); simpl;
+    unfold ris_sreg_get.
+    simpl; repeat (autodestruct; intro); simpl;
     solve [ inversion 1 | reflexivity ].
 Qed.
 
@@ -382,13 +381,13 @@ Corollary tr_hrs_single_correct hrs sis csi
   (SIM:   se_ok_check m = true)
   (RR:    ris_refines_ok ctx hrs sis):
   WHEN tr_hrs_single hrs csi ~> hrs' THEN
-  ris_refines_ok ctx (ris_input_false hrs') (tr_sis sis (siof csi) false).
+  ris_refines_ok ctx (ris_input_init_set hrs' None) (tr_sis sis (siof csi) None).
 Proof.
   intros hrs' TR; intros.
   eapply tr_hrs_single_spec in TR as RR1; eauto.
   apply tr_hrs_single_rel in TR as [?]; rewrite SIM in RRL_OK_SI.
   eapply ok_ref; eauto.
-  rewrite <- ris_input_false_ok; apply RRL_OK_SI; eauto using ROK.
+  rewrite <- ris_ok_set_input_init; apply RRL_OK_SI; eauto using ROK.
 Qed.
 
 
@@ -397,28 +396,31 @@ Qed.
 Lemma sis_history_refines (csix: invariants):
   WHEN tr_hrs_single ris_empty (history csix) ~> hrsH THEN
   ris_refines m ctx hrsH (sis_history csix) /\
-  ris_input_init hrsH = true.
+  ris_input_init hrsH = Some false.
 Proof.
   intros hrsH TR.
-  apply tr_hrs_single_rel in TR as REL; apply RRL_INPUT in REL as <-.
-  eapply tr_hrs_single_spec_input in TR; eauto using ris_refines_ok_empty.
+  apply tr_hrs_single_rel in TR as REL; apply RRL_INPUT in REL; simpl in REL.
+  split. 2:rewrite <- REL; reflexivity.
+  eapply tr_hrs_single_spec_input_init in TR; eauto using ris_refines_ok_empty.
+  replace (ris_input_init_set hrsH (Some false)) with hrsH in TR. exact TR.
+  rewrite REL; destruct hrsH; reflexivity.
 Qed.
 
 Lemma sis_target_refines csix hrsH
   (RR: ris_refines m ctx hrsH (sis_history csix)):
   WHEN tr_hrs_single hrsH (glue csix) ~> hrsHG THEN
-  ris_refines m ctx (ris_input_false hrsHG) (sis_target csix) /\
+  ris_refines m ctx (ris_input_init_set hrsHG (Some true)) (sis_target csix) /\
   ris_input_init hrsH = ris_input_init hrsHG /\
   (ris_ok ctx hrsHG -> ris_ok ctx hrsH).
 Proof.
   intros hrsHG TR.
   split. 2:apply tr_hrs_single_rel in TR; split; apply TR.
   apply ris_refines_case in RR as [RR|(RKO & SKO)].
-  - eapply tr_hrs_single_spec in TR; eauto using tr_sis_total.
+  - eapply tr_hrs_single_spec_input_init in TR; eauto.
   - apply ris_refines_intro_not_ok.
     + intros ROK1; apply RKO.
       apply tr_hrs_single_rel in TR; apply TR.
-      apply ris_input_false_ok; exact ROK1.
+      eapply ris_ok_set_input_init; exact ROK1.
     + intro; split. apply SKO; auto.
       intro SOK1; apply SKO; auto.
       eapply sis_target_ok_sis_history; eauto.
@@ -426,8 +428,8 @@ Qed.
 
 Lemma sis_source_refines csix hrsH hrsHG
   (SE_M: se_ok_equiv m = true)
-  (RR1: ris_refines m ctx          hrsH           (sis_history csix))
-  (RR2: ris_refines m ctx (ris_input_false hrsHG) (sis_target  csix))
+  (RR1: ris_refines m ctx                     hrsH               (sis_history csix))
+  (RR2: ris_refines m ctx (ris_input_init_set hrsHG (Some true)) (sis_target  csix))
   (RINIT_EQ: ris_input_init hrsH = ris_input_init hrsHG)
   (OK_IMP: ris_ok ctx hrsHG -> ris_ok ctx hrsH):
   ris_refines m ctx (ris_sreg_set hrsHG (ris_sreg hrsH)) (sis_source csix).
@@ -436,7 +438,7 @@ Proof.
   - eapply ok_equivp_morph. eapply RR2.
     + reflexivity.
     + symmetry. apply sis_source_ok_sis_target.
-    + rewrite <- ris_ok_set_sreg, <- ris_input_false_ok. reflexivity.
+    + rewrite <- ris_ok_set_sreg, <- ris_ok_set_input_init. reflexivity.
   - intros ROK SOK.
     apply ok_ref_si in RR1; auto. 2:apply sis_source_ok_sis_history; exact SOK.
     apply ok_ref_si in RR2; auto. 2:apply -> sis_source_ok_sis_target; exact SOK.
@@ -514,15 +516,15 @@ Next Obligation.
 Qed.
 
 Lemma tr_ris_union_spec ctx (siL siR : fpasv) (hrsL hrsR: ristate) sis
-  (RINIT_R: ris_input_init hrsR = false)
-  (RRR: ris_refines_ok ctx           hrsR         (tr_sis sis siR false))
-  (RRL: ris_refines_ok ctx (ris_input_false hrsL) (tr_sis sis siL false)):
+  (RINIT_R: ris_input_init hrsR = None)
+  (RRR: ris_refines_ok ctx           hrsR                 (tr_sis sis siR None))
+  (RRL: ris_refines_ok ctx (ris_input_init_set hrsL None) (tr_sis sis siL None)):
   WHEN tr_ris_union hrsL hrsR ~> hrs THEN
   exists si,
     si_le_on ctx sis siL si /\
     si_le_on ctx sis siR si /\
-    ris_refines_ok ctx hrs (tr_sis sis si false) /\
-    ris_input_init hrs = false.
+    ris_refines_ok ctx hrs (tr_sis sis si None) /\
+    ris_input_init hrs = None.
 Proof.
   unfold tr_ris_union; wlp_seq; intros sreg RU.
   exists (fpasv_union siL siR).
@@ -571,10 +573,10 @@ Fixpoint tr_hrs_rec m (hrs: ristate) (lcsi: list csasv) {struct lcsi}: ?? ristat
   match lcsi with
   | nil =>
       DO hrs' <~ tr_hrs_single m hrs csi_empty;;
-      RET (ris_input_false hrs')
+      RET (ris_input_init_set hrs' None)
   | csi :: nil =>
       DO hrs' <~ tr_hrs_single m hrs csi;;
-      RET (ris_input_false hrs')
+      RET (ris_input_init_set hrs' None)
   | csi :: lcsi' =>
       DO hrsR <~ tr_hrs_rec m hrs lcsi';;
       DO hrsL <~ tr_hrs_single m hrs csi;;
@@ -587,8 +589,8 @@ Lemma tr_hrs_rec_spec m lcsi ctx hrs sis
   WHEN tr_hrs_rec m hrs lcsi ~> hrs' THEN
   exists si,
     Forall (fun csi : csasv => si_le_on ctx sis csi si) lcsi /\
-    ris_refines_ok ctx hrs' (tr_sis sis si false) /\
-    ris_input_init hrs' = false.
+    ris_refines_ok ctx hrs' (tr_sis sis si None) /\
+    ris_input_init hrs' = None.
 Proof.
   induction lcsi as [|csi lcsi']; simpl tr_hrs_rec.
     2:destruct lcsi' as [|hd1 tl1]; [|set (lcsi' := hd1 :: tl1) in *; clearbody lcsi'; clear hd1 tl1].
@@ -618,7 +620,7 @@ Lemma tr_hrs_spec m lcsi ctx hrs sis
   WHEN tr_hrs m hrs lcsi ~> hrs' THEN
   exists si,
     Forall (fun csi : csasv => si_le_on ctx sis csi si) lcsi /\
-    ris_refines_ok ctx hrs' (tr_sis sis si false).
+    ris_refines_ok ctx hrs' (tr_sis sis si None).
 Proof.
   intros hrs' TR.
   eapply tr_hrs_rec_spec in TR as (si & U & RR1 & _); eauto.
@@ -655,7 +657,7 @@ Lemma tr_sfv_spec m ctx hrs sis gm sfv
   WHEN tr_sfv m hrs gm sfv ~> hrs' THEN
   exists si,
     si_sfv ctx sis gm (sfval_of_rsval sfv) si /\
-    ris_refines_ok ctx hrs' (tr_sis sis si false).
+    ris_refines_ok ctx hrs' (tr_sis sis si None).
 Proof.
   unfold tr_sfv, si_sfv; repeat (autodestruct; simpl);
   intros; try solve [wlp_simplify];
@@ -688,7 +690,7 @@ Lemma tr_hstate_spec ctx m gm rs ris0 rfv sis0 sfv
   exists si ris1,
     si_sfv ctx sis0 gm sfv si /\
     get_routcome ctx rs' = sout ris1 rfv /\
-    ris_refines_ok ctx ris1 (tr_sis sis0 si false).
+    ris_refines_ok ctx ris1 (tr_sis sis0 si None).
 Proof.
   revert ROUT; induction rs; intro; simpl in *; wlp_seq; simpl.
   - intros rs' TR.
