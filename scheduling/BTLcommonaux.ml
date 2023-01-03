@@ -202,24 +202,22 @@ let empty_csasv () = { aseq = []; outputs = Regset.empty }
 let get_inv_in_gm_or_def n gm =
   match PTree.get n gm with
   | Some inv -> inv
-  | None -> { history = empty_csasv (); glue = empty_csasv () }
+  | None -> { history = empty_csasv (); glue = empty_csasv (); meminv = [] }
 
 let add_outputs_in_gm n gm outputs inv_type =
   let inv = get_inv_in_gm_or_def n gm in
   let inv =
     match inv_type with
     | Gluing ->
-        {
-          history = inv.history;
+        { inv with
           glue =
             {
               aseq = inv.glue.aseq;
               outputs = Regset.union inv.glue.outputs outputs;
-            };
+            }
         }
     | History ->
-        {
-          glue = inv.glue;
+        { inv with
           history =
             {
               aseq = inv.history.aseq;
@@ -234,14 +232,12 @@ let add_aseq_in_gm n gm dst iv inv_type =
   let inv =
     match inv_type with
     | Gluing ->
-        {
-          history = inv.history;
+        { inv with
           glue =
             { aseq = (dst, iv) :: inv.glue.aseq; outputs = inv.glue.outputs };
         }
     | History ->
-        {
-          glue = inv.glue;
+        { inv with
           history =
             {
               aseq = (dst, iv) :: inv.history.aseq;

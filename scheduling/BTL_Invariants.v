@@ -300,6 +300,23 @@ Definition iv_subst subst (iv: ival): sval :=
 Definition svof iv := iv_subst (fSinput false) iv.
 Coercion svof: ival >-> sval.
 
+(* Store in memory invariant *)
+
+Inductive istore :=
+  mk_istore (chunk:memory_chunk) (addr:addressing) (args:list reg) (sinfo: store_info) (src: reg).
+
+Definition istore_subst (sm0 : smem) (st : istore) : smem :=
+  let subst := fSinput true in
+  match st with
+  | mk_istore chk addr args sinfo src =>
+      fSstore sm0 chk addr (lsv_of_list (map subst args)) sinfo (subst src)
+  end.
+
+Definition imem := list istore.
+
+Definition imem_subst (im : imem) : smem :=
+  fold_left istore_subst im fSinit.
+
 (** FPASV is an "abstract" representation of symbolic invariants as "parallel assignments"
     of invariant values (into registers).
 
@@ -467,12 +484,13 @@ Proof.
 Qed.
 
 Record invariants := {
-  history: csasv; (* history invariant (on the source) *)
-  glue:> csasv    (* **By default** glue invariant (relating the source and the target) *)
+  history :  csasv; (* history invariant (on the source) *)
+  glue    :> csasv; (* **By default** glue invariant (relating the source and the target) *)
+  meminv  :  imem;  (* memory invariant *)
 }.
 
 
-Definition csix_empty : invariants := {| history := csi_empty; glue := csi_empty |}.
+Definition csix_empty : invariants := {| history := csi_empty; glue := csi_empty; meminv := nil |}.
 
 Definition gluemap := PTree.t invariants.  (* symbolic invariant map *)
 
@@ -486,8 +504,10 @@ Definition gm_apply (gm: gluemap) (pc: positive) :=
 Coercion gm_apply: gluemap >-> Funclass.
 
 Definition csix_remove r (csix: invariants) : invariants := 
-  {| history := csi_remove r (history csix);
-     glue := csi_remove r (glue csix)
+  {|
+    history := csi_remove r (history csix);
+    glue := csi_remove r (glue csix);
+    meminv := meminv csix;
   |}. 
 
 
@@ -655,6 +675,21 @@ Proof.
   do 2 constructor.
 Qed.
 
+(* memory invariants do not depend on the source registers *)
+
+Lemma imem_subst_src_free im r:
+  ~smdep (imem_subst im) false r.
+Proof.
+  unfold imem_subst.
+  assert (H : ~smdep fSinit false r) by intros []; revert H.
+  generalize fSinit.
+  induction im as [|[]]; simpl; auto.
+  intros ? ?; apply IHim.
+  intros [|[L|[]]]; auto; try congruence.
+  revert L; clear; induction args; simpl; auto.
+  intros [[]|]; congruence.
+Qed.
+
 
 Local Open Scope lazy_bool_scope.
 
@@ -706,6 +741,11 @@ Proof.
 Qed.
 
 (** * Functional checkers corresponding to the above properties. *)
+
+Definition is_nil [A] (l : list A) : {l = nil}+{l <> nil}.
+Proof.
+  case l as [|]; [left|right]; congruence.
+Defined.
 
 Definition test_ivfreem (iv: ival): bool :=
   match iv with

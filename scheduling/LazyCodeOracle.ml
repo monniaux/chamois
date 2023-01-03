@@ -1342,7 +1342,7 @@ let build_invariants btl gm entry blk_tools lcandidates =
   PTree.fold
     (fun ngm n inv ->
       let inv' =
-        {
+        { inv with
           history =
             { aseq = List.rev inv.history.aseq; outputs = inv.history.outputs };
           glue = { aseq = List.rev inv.glue.aseq; outputs = inv.glue.outputs };

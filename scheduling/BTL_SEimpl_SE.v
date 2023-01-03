@@ -161,8 +161,7 @@ Proof.
     eapply hrewrite_store_correct in REW.
   eexists; split. reflexivity.
   apply rset_mem_correct1; auto.
-  - rewrite REW; auto. simpl; intros ->. repeat autodestruct.
-  - rewrite REW; auto. simpl. erewrite MEM_EQ, EQA, EQS; eauto.
+  rewrite REW; auto. simpl. erewrite MEM_EQ, EQA, EQS; eauto.
 Qed.
 
 Lemma hrs_ok_store_okpreserv ctx chunk addr args aaddr src hrs:

@@ -610,13 +610,14 @@ Proof.
     intuition (eauto; congruence).
 Qed.
 
-Lemma rset_mem_correct1 m ctx rm sm ris sis:
-  (eval_smem ctx ris.(ris_smem) = None -> eval_smem ctx rm = None) ->
-  ris_refines_ok ctx ris sis ->
-  smem_equiv ctx rm sm ->
+Lemma rset_mem_correct1 m ctx rm sm ris sis
+  (RR : ris_refines_ok ctx ris sis)
+  (EQ : smem_equiv ctx rm sm):
   ris_refines m ctx (rset_smem rm ris) (set_smem sm sis).
 Proof.
   intros; apply rset_mem_correct; auto.
+  intro; exfalso.
+  apply ROK, OK_RMEM in RR; auto.
 Qed.
 
 (** * refinement of (symbolic) final states *)
@@ -669,7 +670,7 @@ Inductive rout_refines (ctx : iblock_common_context) (P : ristate -> sistate -> 
   : routcome -> soutcome -> Prop :=
   rout_refines_intro (ris : ristate) (rfv : rfval) (sis : sistate) (sfv : sfval)
       (RST_RR  : P ris sis)
-      (RST_RFV : ris_ok ctx ris -> sfv_simu ctx (sfval_of_rsval rfv) sfv)
+      (RST_RFV : ris_ok ctx ris -> rfv_refines ctx rfv sfv)
   : rout_refines ctx P (sout ris rfv) (sout sis sfv).
 
 Lemma elim_rout_refines ctx P ris rfv sis sfv:
@@ -722,85 +723,9 @@ Proof.
   inversion 1; constructor; auto.
 Qed.
 
-(** * Simulation between refined (internal) states *)
-
-(** * Simulation properties on internal states *)
-
-Record ris_simu ctx (ris1 ris2 : ristate) : Prop := {
-  SIMU_FAILS: ris_ok ctx ris1 -> ris_ok ctx ris2;
-  SIMU_MEM: ris1.(ris_smem) = ris2.(ris_smem);
-  (* rem: simulation only on live variables *)
-  SIMU_REG: forall r, alive (ris1 r) -> ris1 r = ris2 r
-}.
-Local Hint Resolve SIMU_FAILS SIMU_MEM SIMU_REG: core.
-Local Hint Constructors ris_simu: core.
-Local Hint Resolve sge_match: core.
-
-Lemma ris_simu_sis ctx hrs0 hrs1 sis0 sis1
-  (RR0 : ris_refines_ok ctx hrs0 sis0)
-  (RR1 : ris_refines_ok ctx hrs1 sis1)
-  (SIMU : ris_simu ctx hrs0 hrs1):
-  sistate_simu ctx sis0 sis1.
-Proof.
-  case SIMU as [_ MEM REG].
-  intros rs m (_ & MEM1 & REG1); split; [|split].
-  - apply RR0.
-  - apply MEM_EQ in RR0, RR1. congruence.
-  - intros r sv0 R0.
-    apply REG_EQ with (r := r) in RR0, RR1.
-    rewrite R0 in RR0; inv RR0.
-    rewrite <- REG, <- H0 in RR1 by congruence; inv RR1.
-    rewrite <- REG1 by eauto.
-    congruence.
-Qed.
-
-(** * Simulation relation *)
+(** * Simulation relation on symbolic final values *)
 
 Definition rfv_simu (rfv1 rfv2: rfval): Prop := rfv1 = rfv2.
-
-Definition rst_ok_in ctx rs1 rs2 :=
-  ris_ok ctx (get_routcome ctx rs2).(_sis) ->
-  ris_ok ctx (get_routcome ctx rs1).(_sis).
-
-(** The simulation can either be "light" (i.e. only on the final internal state),
-    or "hard", with an additional check on final values.
-    The "light" simulation is used to verify application of history invariants,
-    where we already know [rst_ok_in].
-*)
-Inductive rst_simu ctx: bool -> rstate -> rstate -> Prop :=
-  | Rfinal_simu_light ris1 ris2 rfv1 rfv2
-      (RIS: ris_simu ctx ris1 ris2)
-      : rst_simu ctx true (Sfinal ris1 rfv1) (Sfinal ris2 rfv2)
-  | Rfinal_simu_hard ris1 ris2 rfv1 rfv2
-      (RIS: ris_simu ctx ris1 ris2)
-      (RFV: rfv_simu rfv1 rfv2)
-      : rst_simu ctx false (Sfinal ris1 rfv1) (Sfinal ris2 rfv2)
-  | Rcond_simu cond rargs rifso1 rifnot1 rifso2 rifnot2 light_check
-      (IFSO: eval_scondition ctx cond rargs = Some true ->
-        rst_simu ctx light_check rifso1 rifso2)
-      (IFNOT: eval_scondition ctx cond rargs = Some false ->
-        rst_simu ctx light_check rifnot1 rifnot2)
-      : rst_simu ctx light_check
-        (Scond cond rargs rifso1 rifnot1) (Scond cond rargs rifso2 rifnot2)
-(* TODO: extension à voir dans un second temps !
-  | Rcond_skip cond rargs rifso1 rifnot1 rst:
-      rst_simu rifso1 rst ->
-      rst_simu rifnot1 rst ->
-      rst_simu (Scond cond rargs rifso1 rifnot1) rst
-*)
-  .
-
-Lemma rst_simu_routcome ctx light_check rst1 rst2 ris1 rfv1 ris2 rfv2:
-   rst_simu ctx light_check rst1 rst2 ->
-   get_routcome ctx rst1 = sout ris1 rfv1 ->
-   get_routcome ctx rst2 = sout ris2 rfv2 ->
-   ris_simu ctx ris1 ris2 /\
-   (light_check = false -> rfv_simu rfv1 rfv2).
-Proof.
-  induction 1; simpl.
-  3:destruct eval_scondition as [[]|]; auto.
-  all:try (do 2 injection 1 as ?; subst); split; auto; try congruence.
-Qed.
 
 Lemma rfv_simu_correct rfv1 rfv2 ctx sfv1 sfv2: 
   rfv_simu rfv1 rfv2 ->

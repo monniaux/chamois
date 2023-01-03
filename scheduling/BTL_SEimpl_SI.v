@@ -1,5 +1,5 @@
-(* This module implements the symbolic execution of invariants ([tr_sis]) and
-   the generation of the invariants at the end of the blocks ([si_sfv]). *)
+(* This module implements the symbolic execution of invariants ([tr_sis] and lemory invariants) and
+the generation of the invariants at the end of the blocks ([si_sfv], [meminv_sfv]). *)
 Require Import Coqlib Maps.
 Require Import Classes.Equivalence.
 Require Import Registers.
@@ -51,7 +51,7 @@ Lemma tr_sis_ext_rel_si si0 si1
   (SI_LE : incl si0.(fpa_ok) si1.(fpa_ok)):
   sis_rel (tr_sis_ext si0) (tr_sis_ext si1).
 Proof.
-  split; auto.
+split; auto.
   intro; rewrite !ok_tr_sis_ext; simpl; unfold incl in SI_LE.
   intuition eauto.
 Qed.
@@ -164,6 +164,71 @@ Section SymbolicInvariants.
   Context `{HCF : HashConsingFcts}.
   Context `{HC : HashConsingHyps HCF}.
   Context `{RRULES: rrules_set}.
+
+(** Evaluation of memory invariant *)
+
+Section IMemSubst.
+
+  Variable hrs : ristate.
+
+Fixpoint hrs_imem_subst_aux (im : imem) (m0 : smem) {struct im}: ?? smem :=
+  match im with
+  | nil =>
+      RET m0
+  | mk_istore chk addr iargs sinfo isrc :: im =>
+      DO args <~ @hrs_lr_get HCF hrs iargs;;
+      DO src  <~ @hrs_sreg_get HCF hrs isrc;;
+      DO m1   <~ @hSstore HCF m0 chk addr args sinfo src;;
+      hrs_imem_subst_aux im m1
+  end.
+
+Definition hrs_imem_subst (im : imem) := hrs_imem_subst_aux im (ris_smem hrs).
+
+  Variables (ctx : iblock_common_context) (sis : sistate).
+  Hypothesis RR : ris_refines_ok ctx hrs sis.
+
+Lemma hrs_imem_subst_aux_spec im m0 m0'
+  (M0 : smem_equiv ctx m0 (sis_sm_subst_trg sis m0')):
+  WHEN hrs_imem_subst_aux im m0 ~> m THEN
+  smem_equiv ctx m (sis_sm_subst_trg sis (fold_left istore_subst im m0')).
+Proof.
+  revert m0 m0' M0; unfold sis_sm_subst_trg.
+  induction im as [|[chk addr iargs sinfo isrc] im]; simpl; intros; wlp_seq.
+  - apply M0.
+  - intros args ARGS src SRC m1 STR.
+    apply IHim.
+    eapply hSstore_correct; eauto; simpl; fold lsv_subst.
+    + eapply hrs_lr_get_spec in ARGS as (lsv & LMAP & ->); eauto.
+      rewrite !eval_list_sval_eq, lsv_subst_eq, l_lsv_l, map_map, map_opt_map; simpl.
+      revert LMAP; rewrite lmap_sv_eq; autodestruct.
+      intro MAP; injection 1 as <-; rewrite l_lsv_l.
+      revert l MAP; clear; induction iargs; simpl; intro;
+        try do 2 autodestruct; try_simplify_someHyps.
+      rewrite IHiargs; reflexivity.
+    + eapply hrs_sreg_get_spec in SRC as (? & -> & ->); auto.
+Qed.
+
+Lemma hrs_imem_subst_spec im:
+  WHEN hrs_imem_subst im ~> m THEN
+  smem_equiv ctx m (sis_sm_subst_trg sis (imem_subst im)).
+Proof.
+  apply hrs_imem_subst_aux_spec, RR.
+Qed.
+
+Lemma hrs_imem_subst_strict im m0
+  (M0 : eval_smem ctx m0 = None):
+  WHEN hrs_imem_subst_aux im m0 ~> m1 THEN
+  eval_smem ctx m1 = None.
+Proof.
+  revert m0 M0; induction im as [|[]]; simpl; intros; wlp_seq; auto.
+  intros ? _ ? _ m1 STR; apply IHim.
+  eapply hSstore_correct in STR as ->; try reflexivity.
+  simpl; rewrite M0; repeat autodestruct.
+Qed.
+
+Global Opaque hrs_imem_subst_aux.
+
+End IMemSubst.
 
 (** Implementation of [tr_sis] *)
 
@@ -393,64 +458,170 @@ Qed.
 
 (* Compositions of [tr_hrs_single] used to implements [sis_history], [sis_target] and [sis_source] *)
 
-Lemma sis_history_refines (csix: invariants):
-  WHEN tr_hrs_single ris_empty (history csix) ~> hrsH THEN
-  ris_refines m ctx hrsH (sis_history csix) /\
-  ris_input_init hrsH = Some false.
-Proof.
-  intros hrsH TR.
-  apply tr_hrs_single_rel in TR as REL; apply RRL_INPUT in REL; simpl in REL.
-  split. 2:rewrite <- REL; reflexivity.
-  eapply tr_hrs_single_spec_input_init in TR; eauto using ris_refines_ok_empty.
-  replace (ris_input_init_set hrsH (Some false)) with hrsH in TR. exact TR.
-  rewrite REL; destruct hrsH; reflexivity.
-Qed.
+Definition hrs_ini_states (csix : invariants) : ?? ristate * ristate :=
+  DO hrsH  <~ tr_hrs_single ris_empty (history csix);;
+  DO hrsHG <~ tr_hrs_single hrsH (glue csix);;
+  let hrsT := ris_input_init_set hrsHG (Some true) in
+  DO memS  <~ hrs_imem_subst hrsT (meminv csix);;
+  let hrsS := rset_smem memS (ris_sreg_set hrsHG (ris_sreg hrsH)) in
+  RET (hrsS, hrsT).
 
-Lemma sis_target_refines csix hrsH
-  (RR: ris_refines m ctx hrsH (sis_history csix)):
-  WHEN tr_hrs_single hrsH (glue csix) ~> hrsHG THEN
-  ris_refines m ctx (ris_input_init_set hrsHG (Some true)) (sis_target csix) /\
-  ris_input_init hrsH = ris_input_init hrsHG /\
-  (ris_ok ctx hrsHG -> ris_ok ctx hrsH).
+Lemma hrs_ini_states_spec csix:
+  WHEN hrs_ini_states csix ~> r THEN
+  let (hrsS, hrsT) := r in
+  ris_refines m ctx hrsS (sis_source csix) /\
+  ris_refines m ctx hrsT (sis_target csix).
 Proof.
-  intros hrsHG TR.
-  split. 2:apply tr_hrs_single_rel in TR; split; apply TR.
-  apply ris_refines_case in RR as [RR|(RKO & SKO)].
-  - eapply tr_hrs_single_spec_input_init in TR; eauto.
-  - apply ris_refines_intro_not_ok.
-    + intros ROK1; apply RKO.
-      apply tr_hrs_single_rel in TR; apply TR.
-      eapply ris_ok_set_input_init; exact ROK1.
-    + intro; split. apply SKO; auto.
-      intro SOK1; apply SKO; auto.
-      eapply sis_target_ok_sis_history; eauto.
-Qed.
-
-Lemma sis_source_refines csix hrsH hrsHG
-  (SE_M: se_ok_equiv m = true)
-  (RR1: ris_refines m ctx                     hrsH               (sis_history csix))
-  (RR2: ris_refines m ctx (ris_input_init_set hrsHG (Some true)) (sis_target  csix))
-  (RINIT_EQ: ris_input_init hrsH = ris_input_init hrsHG)
-  (OK_IMP: ris_ok ctx hrsHG -> ris_ok ctx hrsH):
-  ris_refines m ctx (ris_sreg_set hrsHG (ris_sreg hrsH)) (sis_source csix).
-Proof.
+  unfold hrs_ini_states; wlp_seq.
+  intros hrsH TR_H hrsHG TR_G memS IMEM.
+  apply tr_hrs_single_rel in TR_H as INI_H; apply RRL_INPUT in INI_H; simpl in INI_H.
+  assert (RR_H: ris_refines m ctx hrsH (sis_history csix)). {
+    eapply tr_hrs_single_spec_input_init in TR_H; eauto using ris_refines_ok_empty.
+    replace (ris_input_init_set hrsH (Some false)) with hrsH in TR_H. exact TR_H.
+    rewrite INI_H; destruct hrsH; reflexivity.
+  }
+  set (hrsT := ris_input_init_set hrsHG (Some true)) in *.
+  apply tr_hrs_single_rel in TR_G as REL_G.
+  assert (RR_T: ris_refines m ctx hrsT (sis_target csix)). {
+    unfold hrsT.
+    apply (ris_refines_step RR_H).
+      { rewrite <- ris_ok_set_input_init. apply REL_G. }
+      { apply tr_sis_rel. }
+    clear RR_H; intro RR_H.
+    eapply tr_hrs_single_spec_input_init in TR_G; eauto.
+  }
+  set (hrsS := rset_smem _ _).
+  split. 2:apply RR_T.
+  assert (REL_S : ris_ok ctx hrsS -> ris_ok ctx hrsHG). {
+    unfold hrsS. rewrite ok_rset_mem, <- ris_ok_set_sreg. tauto.
+    simpl. intro; eapply hrs_imem_subst_strict in IMEM; eauto.
+  }
+  apply (ris_refines_step RR_H).
+    { intro. apply REL_G, REL_S; auto. }
+    { rewrite <- sis_source_rel. apply tr_sis_rel. }
+  clear RR_H; intro RR_H.
+  apply (ris_refines_step RR_T).
+    { unfold hrsT; rewrite <- ris_ok_set_input_init; apply REL_S. }
+    { apply sis_source_rel. }
+  clear RR_T; intro RR_T.
+  eapply hrs_imem_subst_spec in IMEM; eauto.
   apply ris_refines_intro.
-  - eapply ok_equivp_morph. eapply RR2.
-    + reflexivity.
-    + symmetry. apply sis_source_ok_sis_target.
-    + rewrite <- ris_ok_set_sreg, <- ris_ok_set_input_init. reflexivity.
-  - intros ROK SOK.
-    apply ok_ref_si in RR1; auto. 2:apply sis_source_ok_sis_history; exact SOK.
-    apply ok_ref_si in RR2; auto. 2:apply -> sis_source_ok_sis_target; exact SOK.
-    constructor.
-    1:apply RR2.
-    all:intro r; unfold ris_sreg_get; simpl; rewrite <- RINIT_EQ; apply RR1.
+  - eapply ok_equivp_intro_eqv.
+    + apply RR_H.
+    + unfold hrsS.
+      rewrite sis_source_ok_sis_target, ok_rset_mem, <- ris_ok_set_sreg, <- IMEM.
+      intuition ((idtac + erewrite ris_ok_set_input_init); apply RR_T).
+      simpl; intro; exfalso.
+      apply ROK, OK_RMEM in RR_T; auto.
+  - constructor.
+    + apply IMEM.
+    + intro; etransitivity. 2:eapply REG_EQ in RR_H; apply RR_H.
+      unfold ris_sreg_get.
+      replace (ris_input_init hrsS) with (ris_input_init hrsH). reflexivity.
+      apply RRL_INPUT in REL_G; apply REL_G.
 Qed.
 
 End TrSingleSpec.
-End TrSingle.
+End TrSingle. 
 
 (** Application of the invariants at the end of the blocks *)
+
+(** * Memory invariant [meminv_sfv] *)
+
+Fixpoint meminv_union (hrs : ristate) (ims : list imem): ?? smem :=
+  match ims with
+  | nil =>
+      RET (ris_smem hrs) (* placeholder *)
+  | im :: nil =>
+      hrs_imem_subst hrs im
+  | im :: ims =>
+      DO m0 <~ hrs_imem_subst hrs im;;
+      DO m1 <~ meminv_union hrs ims;;
+      DO b  <~ phys_eq m0 m1;;
+      if b then RET m0
+      else FAILWITH "meminv_union: different symbolic memories"
+  end.
+
+Lemma meminv_union_spec ctx hrs sis ims
+  (RR : ris_refines_ok ctx hrs sis):
+  WHEN meminv_union hrs ims ~> sm THEN
+  exists (sm0 : smem),
+    Forall (fun im => smem_eq_on ctx sis sm0 (imem_subst im)) ims /\
+    smem_equiv ctx sm (sis_sm_subst_trg sis sm0).
+Proof.
+  induction ims as [|im ims1]; simpl.
+  2:destruct ims1 as [|im1 ims1].
+  3:set (ims := im1 :: ims1) in *; clearbody ims; clear im1 ims1.
+  all:try wlp_seq.
+  - exists fSinit; split. constructor.
+    apply RR.
+  - intros m0 M0.
+    eapply hrs_imem_subst_spec in M0 as ->; eauto.
+    repeat econstructor.
+  - intros m0 M0 m1 M1 [|] EQ; [wlp_seq | wlp_simplify].
+    eapply hrs_imem_subst_spec in M0; eauto. rewrite M0.
+    repeat econstructor.
+    apply IHims1 in M1 as (? & IH & EQ1).
+    apply phys_eq_correct in EQ.
+    unfold smem_eq_on.
+    rewrite <- M0, EQ, EQ1; auto.
+Qed.
+
+Lemma meminv_union_strict ctx hrs ims
+  (ERR : eval_smem ctx (ris_smem hrs) = None):
+  WHEN meminv_union hrs ims ~> m THEN
+  eval_smem ctx m = None.
+Proof.
+  induction ims as [|im ims1]; simpl.
+  2:destruct ims1 as [|im1 ims1].
+  3:set (ims := im1 :: ims1) in *; clearbody ims; clear im1 ims1.
+  all:try wlp_seq; auto; wlp_simplify; eapply hrs_imem_subst_strict; eauto.
+Qed.
+
+Global Opaque meminv_union.
+
+Definition meminv_rfv (hrs : ristate) (im : node -> imem) (fin : rfval) : ?? smem :=
+  let invl := meminv_union hrs in
+  match fin with
+  | Sgoto pc => invl [im pc]
+  | Scall _ _ _ _ pc | Sbuiltin _ _ _ pc =>
+      if is_nil (im pc)
+      then invl [nil]
+      else FAILWITH "meminv_rfv: memory invariant at Call / Builtin"
+  | Stailcall _ _ _ | Sreturn _ => invl [nil]
+  | Sjumptable _ lpc => invl (map im lpc)
+  end.
+
+Lemma meminv_rfv_spec ctx hrs sis im fin
+  (RR : ris_refines_ok ctx hrs sis):
+  WHEN meminv_rfv hrs im fin ~> sm THEN
+  exists (sm0 : smem),
+    meminv_sfv ctx sis im (sfval_of_rsval fin) sm0 /\
+    smem_equiv ctx sm (sis_sm_subst_trg sis sm0).
+Proof.
+  unfold meminv_sfv, meminv_rfv.
+  repeat (autodestruct; simpl); intros;
+  try solve [wlp_simplify]; (
+  intros sm INVL;
+  eapply meminv_union_spec in INVL as (sm0 & U & ->); [|eauto];
+  exists sm0; split; [|reflexivity];
+  split; [tauto|];
+  intros mi0 E; decompose [ex and] E; subst mi0;
+  eapply Forall_forall in U; [apply U | simpl; try apply in_map; tauto]).
+Qed.
+
+Lemma meminv_rfv_strict ctx hrs mi rfv
+  (ERR : eval_smem ctx (ris_smem hrs) = None):
+  WHEN meminv_rfv hrs mi rfv ~> m THEN
+  eval_smem ctx m = None.
+Proof.
+  destruct rfv; simpl; wlp_simplify;
+  eapply meminv_union_strict; eauto.
+Qed.
+
+Global Opaque meminv_rfv.
+
+(** * Register invariants [si_sfv] *)
 
 (** ** Combining trees of invariant (union) for jumptables *)
 
@@ -668,42 +839,5 @@ Proof.
   (eapply Forall_forall in U; [apply U | simpl; try apply in_map; tauto]).
 Qed.
 Global Opaque tr_sfv.
-
-(** ** Applying the exit invariants on the final states of a block *)
-
-Fixpoint tr_hstate m (gm_select: node -> csasv) hst: ?? rstate :=
-  match hst with
-  | Sfinal hrs sfv =>
-      DO hrs' <~ tr_sfv m hrs gm_select sfv;;
-      RET (Sfinal hrs' sfv)
-  | Scond cond args ifso ifnot =>
-      DO ifso'  <~ tr_hstate m gm_select ifso;;
-      DO ifnot' <~ tr_hstate m gm_select ifnot;;
-      RET (Scond cond args ifso' ifnot')
-  end.
-
-Lemma tr_hstate_spec ctx m gm rs ris0 rfv sis0 sfv
-  (ROUT : get_routcome ctx rs = sout ris0 rfv)
-  (RFV  : rfv_refines ctx rfv sfv)
-  (RR   : ris_refines_ok ctx ris0 sis0):
-  WHEN tr_hstate m gm rs ~> rs' THEN
-  exists si ris1,
-    si_sfv ctx sis0 gm sfv si /\
-    get_routcome ctx rs' = sout ris1 rfv /\
-    ris_refines_ok ctx ris1 (tr_sis sis0 si None).
-Proof.
-  revert ROUT; induction rs; intro; simpl in *; wlp_seq; simpl.
-  - intros rs' TR.
-    injection ROUT as -> ->.
-    eapply tr_sfv_spec in TR as (si & SI_SFV & ?); eauto.
-    erewrite si_sfv_morph in SI_SFV; eauto.
-  - intros ifso' TR0 ifnot' TR1.
-    destruct eval_scondition as [[|]|].
-    + apply IHrs1; eauto.
-    + apply IHrs2; eauto.
-    + exfalso; injection ROUT as <- <-.
-      apply ROK, ris_error_not_ok in RR as [ ].
-Qed.
-Global Opaque tr_hstate.
 
 End SymbolicInvariants.

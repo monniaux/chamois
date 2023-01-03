@@ -28,6 +28,7 @@ Record match_function (f f': BTL.function) : Prop := {
   preserv_entrypoint: fn_entrypoint f = fn_entrypoint f';
   trivial_histinv_entrypoint: only_liveness (history (f'.(fn_gm) (fn_entrypoint f)));
   trivial_glueinv_entrypoint: only_liveness (glue (f'.(fn_gm) (fn_entrypoint f)));
+  trivial_meminv_entrypoint : meminv (f'.(fn_gm) (fn_entrypoint f)) = nil;
   match_sexec_ok: forall pc ib, (fn_code f)!pc = Some ib ->
                   exists ib', (fn_code f')!pc = Some ib' /\
                   match_sexec_si_all_ctx f'.(fn_gm) (entry ib) (entry ib') pc;
@@ -44,17 +45,17 @@ Inductive match_stackframes (ge: genv): stackframe -> stackframe -> Prop :=
       sp res f pc rs rs' f'
       (TRANSF: match_function f f')
       (MATCHI: forall v mbc,
-      match_invs (Bcctx ge sp (rs#res <- v) (rs'#res <- v) mbc) (f'.(fn_gm) pc) (rs'#res <- v))
+      match_invs (Bcctx ge sp (rs#res <- v) (rs'#res <- v) mbc) (f'.(fn_gm) pc) (fst mbc))
           (* The invariants in the stackframe must hold independently  of the memory. *)
       : match_stackframes ge (BTL.Stackframe res f sp pc rs) (BTL.Stackframe res f' sp pc rs').
 
 Inductive match_states (ge: genv): state -> state -> Prop :=
   | match_states_intro 
-      stk f pc sp rs rs' m bc stk' f'
+      stk f pc sp rs rs' m m' bc stk' f'
       (TRANSF: match_function f f')
-      (MATCHI: match_invs (Bcctx ge sp rs rs' (m, bc)) (f'.(fn_gm) pc) rs')
+      (MATCHI: match_invs (Bcctx ge sp rs rs' (m', bc)) (f'.(fn_gm) pc) m)
       (STACKS: list_forall2 (match_stackframes ge) stk stk')
-      : match_states ge (State stk f sp pc rs m bc) (State stk' f' sp pc rs' m bc)
+      : match_states ge (State stk f sp pc rs m bc) (State stk' f' sp pc rs' m' bc)
   | match_states_call
       stk stk' f f' args m bc
       (STACKS: list_forall2 (match_stackframes ge) stk stk')
@@ -70,7 +71,10 @@ Local Open Scope error_monad_scope.
 Local Open Scope lazy_bool_scope.
 
 Definition check_only_liveness f: res unit :=
-  if test_only_liveness (history (fn_gm f (fn_entrypoint f))) &&& test_only_liveness (glue (fn_gm f (fn_entrypoint f)))
+  let gm_entry := fn_gm f (fn_entrypoint f) in
+  if test_only_liveness (history gm_entry) &&
+     test_only_liveness (glue    gm_entry) &&
+     is_nil (meminv gm_entry)
   then OK tt
   else Error (msg "check_only_liveness: some non-liveness-only invariant at entrypoint").
 
@@ -101,13 +105,15 @@ Local Hint Resolve test_only_liveness_correct: core.
 
 Lemma transf_function_only_liveness f tf:
   transf_function f = OK tf ->
-  only_liveness (history (tf.(fn_gm) (fn_entrypoint f))) 
-  /\ only_liveness (glue (tf.(fn_gm) (fn_entrypoint f))).
+  only_liveness (history (tf.(fn_gm) (fn_entrypoint f))) /\
+  only_liveness (glue    (tf.(fn_gm) (fn_entrypoint f))) /\
+  meminv (tf.(fn_gm) (fn_entrypoint f)) = nil.
 Proof.
   unfold transf_function.
   destruct (btl_optim_oracle f).
-  unfold Errors.bind in *; unfold check_only_liveness; repeat autodestruct; simpl.
-  intros _ EQ1 EQ2 _ TF; monadInv TF; simpl.
+  unfold Errors.bind, check_only_liveness, andb, proj_sumbool.
+  repeat autodestruct; simpl.
+  intros _ OL_M OL_G OL_H _ TF; monadInv TF; simpl.
   intuition eauto.
 Qed.
 

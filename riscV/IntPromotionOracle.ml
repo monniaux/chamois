@@ -370,7 +370,7 @@ let init_iblock_regs (ibnum : RTL.node) (ib : BTL.iblock_info) : bool PTree.t * 
         | None     -> { aseq    = inv.aseq;
                         outputs =  Regset.add r inv.outputs }))
     ib.binfo.input_regs (PTree.empty, {aseq = []; outputs = Regset.empty})
-  in (regs, {history = csi_empty; glue = inv})
+  in (regs, {history = csi_empty; glue = inv; meminv = [] })
 in
 let rec promote_iblock (regs : bool PTree.t) (ib : BTL.iblock) : (bool PTree.t option * BTL.iblock) =
   match ib with

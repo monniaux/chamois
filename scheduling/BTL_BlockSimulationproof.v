@@ -207,18 +207,22 @@ Proof.
     ecase function_ptr_translated as (tf & cu & TF & TPGE & _); eauto.
 Qed.
 
-Lemma final_step_simulation sis0 stk0 stk1 (fin : finalA val) rs0 rs1 m t s0 si_H si_G
-  (SIS0    : sem_sistate (bcctx1 ctx) sis0 rs0 m)
-  (TOT     : total_sreg sis0)
+Lemma final_step_simulation sis0 sis1 stk0 stk1 (fin : finalA val) rs0 rs1 m0 m1 t s0 si_H si_G im
+  (SIS0    : sem_sistate (bcctx1 ctx) sis0 rs0 m1)
+  (SIS1    : sem_sistate (bcctx1 ctx) sis1 rs1 m1)
+  (TOT0    : total_sreg sis0)
+  (TOT1    : total_sreg sis1)
   (MF      : match_function f0 f1)
   (STACK   : list_forall2 (match_stackframes pge) stk0 stk1)
   (SI_H    : si_sfv (bcctx1 ctx) sis0 (fun pc => history (f1.(fn_gm) pc)) fin si_H)
   (SI_G    : si_sfv (bcctx1 ctx) sis0 (fun pc => glue    (f1.(fn_gm) pc)) fin si_G)
-  (MATCH_H : match_si (subst_ctx_src rs0 m (bcctx1 ctx)) si_H rs0)
-  (MATCH_G : match_si (subst_ctx_src rs0 m (bcctx1 ctx)) si_G rs1)
-  (FINAL   : final_step_v pge stk0 f0 sp0 rs0 m bc fin t s0):
+  (IM      : meminv_sfv (bcctx1 ctx) sis1 (fun pc => meminv (f1.(fn_gm) pc)) fin im)
+  (MATCH_H : match_si (subst_ctx_src rs0 m1 (bcctx1 ctx)) si_H rs0)
+  (MATCH_G : match_si (subst_ctx_src rs0 m1 (bcctx1 ctx)) si_G rs1)
+  (MATCH_M : eval_smem (subst_ctx_trg rs1 m1 (bcctx1 ctx)) im = Some m0)
+  (FINAL   : final_step_v pge stk0 f0 sp0 rs0 m0 bc fin t s0):
   exists s1,
-    final_step_v tpge stk1 f1 sp0 rs1 m bc fin t s1 /\
+    final_step_v tpge stk1 f1 sp0 rs1 m1 bc fin t s1 /\
     match_states pge s0 s1.
 Proof.
   Local Ltac intro_goal :=
@@ -227,23 +231,39 @@ Proof.
   assert (MATCH :
       let (p_H, s_H) := si_sfv_set (fun pc => history (fn_gm f1 pc)) fin in
       let (p_G, s_G) := si_sfv_set (fun pc => glue    (fn_gm f1 pc)) fin in
-      p_H /\ p_G /\
-      forall inv, s_H inv.(history) -> s_G inv.(glue) ->
-      match_invs (subst_ctx rs0 rs1 m (bcctx1 ctx)) inv rs1). {
-    unfold si_sfv in SI_H, SI_G.
-    do 2 destruct si_sfv_set.
-    intuition.
-    eapply matchinvs_rstrg_preserv.
-    replace {|cge:=_|} with (subst_ctx_src rs0 m (bcctx1 ctx)) by reflexivity.
-    split; eapply match_si_le_on; eauto.
+      let (p_M, s_M) := meminv_sfv_set (fun pc => meminv (fn_gm f1 pc)) fin in
+      p_H /\ p_G /\ p_M /\
+      forall inv, s_H inv.(history) -> s_G inv.(glue) -> s_M inv.(meminv) ->
+      match_invs (subst_ctx rs0 rs1 m1 (bcctx1 ctx)) inv m0). {
+    unfold si_sfv, meminv_sfv in SI_H, SI_G, IM.
+    do 2 destruct si_sfv_set; destruct meminv_sfv_set.
+    intuition. split; [|split].
+    1,2:eapply match_si_rstrg_preserv;
+        [ apply siof_trg_free
+        | replace {|cge:=_|} with (subst_ctx_src rs0 m1 (bcctx1 ctx)) by reflexivity;
+          eapply match_si_le_on; eauto ].
+    apply H4 in H7 as MEM_EQ; unfold smem_eq_on in MEM_EQ.
+    erewrite !sem_sis_sm_subst_trg in MEM_EQ by eauto.
+    unfold match_meminv; erewrite <- MATCH_M, MEM_EQ by eassumption.
+    eapply smdep_preserv.
+    intros [|] ? DEP. reflexivity. exfalso.
+    eapply imem_subst_src_free; eauto.
   }
-  clear MATCH_H MATCH_G SI_H SI_G.
+  (* This lemma prove the equality of the memories where it is needed (for instance before a call). *)
+  assert (MEM_EQ:
+      let (_, s) := meminv_sfv_set (fun pc => meminv (fn_gm f1 pc)) fin in
+      s nil -> m0 = m1). {
+    revert IM; unfold meminv_sfv; destruct meminv_sfv_set.
+    intros (_ & MEM_EQ) NIL.
+    apply MEM_EQ in NIL; unfold smem_eq_on in NIL.
+    erewrite !sem_sis_sm_subst_trg in NIL by eauto.
+    simpl in NIL; rewrite MATCH_M in NIL.
+    injection NIL as ->; reflexivity.
+  }
+  clear sis0 sis1 SIS0 SIS1 TOT0 TOT1 MATCH_H MATCH_G SI_H SI_G IM.
+
   inversion FINAL; subst; simpl in *;
-  try (case SI_G as (SI_G_OK & SI_G), SI_H as (SI_H_OK & SI_H);
-       eapply match_si_le_on in SI_H; eauto; try apply MATCH_H;
-       eapply match_si_le_on in SI_G; eauto; try apply MATCH_G;
-       pose proof (MATCH := conj SI_H SI_G);
-       [clear SI_H SI_G MATCH_H MATCH_G]).
+    try (case MEM_EQ; [reflexivity|]).
   - intro_goal.
     + apply MATCH; eauto.
   - intro_goal.
@@ -253,7 +273,7 @@ Proof.
     intro_goal.
     + eapply function_sig_translated; eassumption.
     + do 2 (constructor; auto); intros.
-      case MATCH as (? & ? & INV).
+      case MATCH as (? & ? & ? & INV).
       eapply clobbered_compat_matchinvs_preserv; eauto using test_clobberable_correct.
   - eapply find_function_v_preserved in H as (tf & FIND & TF).
     apply transf_fundef_correct in TF as TMF.
@@ -269,12 +289,12 @@ Proof.
     + destruct (reg_builtin_res res) eqn:EQBR.
       * replace res with (BR r)
           by (destruct res eqn:HBR in EQBR; inv EQBR; auto).
-        case MATCH as (? & ? & INV).
+        case MATCH as (? & ? & ? & INV).
         eapply clobbered_compat_matchinvs_preserv; eauto using test_clobberable_correct.
       * assert (NORES: forall rs, regmap_setres res vres rs = rs)
           by (revert EQBR; destruct res; try inversion 1; reflexivity).
         rewrite !NORES.
-        case MATCH as (? & ? & INV).
+        case MATCH as (? & ? & ? & INV).
         eapply matchinvs_update_m; eauto using test_csifreem_correct.
   - intro_goal.
     + apply list_nth_z_in in H0 as PC.
@@ -283,20 +303,19 @@ Qed.
 
 End FINAL_STEP.
 
-Theorem iblock_step_simulation stk1 stk2 f1 f2 sp rsS rsI m bc ibf1 t csE pc
-  (ISTEP: iblock_step AnnotUndef pge stk1 f1 sp rsS m bc ibf1.(entry) t csE)
+Theorem iblock_step_simulation stk1 stk2 f1 f2 sp rs rs' m m' bc ibf1 t csE pc
+  (ISTEP: iblock_step AnnotUndef pge stk1 f1 sp rs m bc ibf1.(entry) t csE)
   (PC: (fn_code f1) ! pc = Some ibf1)
   (MF: match_function f1 f2)
-  (MATCHI: match_invs (Bcctx pge sp rsS rsI (m, bc)) (f2.(fn_gm) pc) rsI)
+  (MATCHI: match_invs (Bcctx pge sp rs rs' (m', bc)) (f2.(fn_gm) pc) m)
   (STACKS: list_forall2 (match_stackframes pge) stk1 stk2)
   :exists ibf2 ssIE',
     (fn_code f2) ! pc = Some ibf2
-    /\ iblock_step AnnotUndef tpge stk2 f2 sp rsI m bc ibf2.(entry) t ssIE'
+    /\ iblock_step AnnotUndef tpge stk2 f2 sp rs' m' bc ibf2.(entry) t ssIE'
     /\ match_states pge csE ssIE'.
 Proof.
-  pose (ctx:=Sctx pge tpge symbols_preserved_rev sp rsS rsI (m, bc)).
-  replace ({| cge := pge |}) with (bcctx1 ctx) in MATCHI
-    by reflexivity.
+  pose (ctx:=Sctx pge tpge symbols_preserved_rev sp rs rs' (m', bc)).
+  change ({| cge := pge |}) with (bcctx1 ctx) in MATCHI.
   eapply match_sexec_ok in MF as IB_MATCH; eauto. case IB_MATCH as (ibf2 & -> & IB_MATCH).
   exists ibf2.
   destruct ibf1 as [ib1 ?], ibf2 as [ib2 ?]; simpl in *.
@@ -304,41 +323,47 @@ Proof.
   apply sis_target_correct in MATCHI as SIS_I.
     rewrite sem_sistate_preserved in SIS_I.
   specialize (IB_MATCH (bcctx1 ctx)); unfold match_sexec_si in IB_MATCH.
-  destruct get_soutcome as [sis_E sfv1] eqn:OUT1 in IB_MATCH.
-  assert (total_sreg sis_E). {
-    apply sexec_total_sreg in OUT1; auto.
-    apply tr_sis_total.
-  }
-  ecase IB_MATCH as (HYP1 & MATCH).
-    { reflexivity. }
-    clear IB_MATCH.
+  case get_soutcome as [sis1E sfv1] eqn:OUT1 in IB_MATCH.
+  case IB_MATCH as (HYP1 & MATCH).
   case ISTEP as (rsE & mE & fin1 & ISTEP1 & FIN1).
   (* symbolic execution of the source iblock *)
-  eapply sexec_correct with (ctx := Bfctx f1 (bcctx1 ctx)) in SIS_0 as (SIS_E & SFV1); simpl;
+  eapply sexec_correct with (ctx := Bfctx f1 (bcctx1 ctx)) in SIS_0 as (SIS_1E & SFV1); simpl in *;
     try solve [reflexivity | eassumption].
-  case MATCH as (MATCH_H & (sis_IE & sfv2 & OUT2 & HYP2 & OK2 & SFV_SIMU & MATCH_G)).
-    { apply sem_sis_ok in SIS_E. exact SIS_E. }
+  case get_soutcome as (sis2IE & sfv2) eqn:OUT2 in MATCH.
+  set (sisE    := set_smem _  sis1E) in MATCH.
+  case MATCH as (HYP2 & OK2 & SFV_SIMU & MATCH_H & MATCH_G & im & IM & MATCH_M0).
+    { eapply sem_sis_ok, SIS_1E. }
     rewrite get_soutcome_preserved in OUT2.
     rewrite okpred_preserved in HYP2.
     rewrite sis_ok_preserved in OK2.
   (* symbolic execution of the target iblock *)
   eapply sexec_exact with (ctx := Bfctx f2 (bcctx2 ctx)) in SIS_I as SIS_IE; eauto.
-  case SIS_IE as (rsIE & mIE & fin2 & ISTEP2 & SIS_IE & SFV2).
-  assert (mIE = mE). {
-    simpl in SIS_IE. rewrite <- sem_sistate_preserved in SIS_IE.
-    case MATCH_G as (si & _ & SIMU).
-    eapply SIMU in SIS_IE.
-    case SIS_E as (_ & MEM_E & _), SIS_IE as (_ & MEM_IE & _).
-    simpl in MEM_E, MEM_IE.
-    rewrite MEM_E in MEM_IE.
-    injection MEM_IE; eauto.
+  case SIS_IE as (rsIE & mIE & fin2 & ISTEP2 & SIS_2IE & SFV2); simpl in *.
+    eapply sem_sistate_preserved in SIS_2IE.
+  assert (total_sreg sis2IE). {
+    apply sexec_total_sreg in OUT2; auto.
+    apply tr_sis_total.
   }
-  subst mIE.
+  assert (MATCH_M : eval_smem (subst_ctx_trg rsIE mIE (bcctx1 ctx)) im = Some mE). {
+    case SIS_1E as (_ & <- & _).
+    erewrite MATCH_M0, sem_sis_sm_subst_trg; eauto.
+  }
+  clear MATCH_M0.
+  (* state with the final regset of the source and the final memory of the target *)
+  assert (SIS_E : sem_sistate (bcctx1 ctx) sisE rsE mIE). {
+    split; [|split]; simpl.
+    - eapply sem_sis_ok, SIS_1E.
+    - apply SIS_2IE.
+    - apply SIS_1E.
+  }
+  assert (total_sreg sisE). {
+    apply sexec_total_sreg in OUT1; auto.
+    apply tr_sis_total.
+  }
   (* history invariant *)
   eapply match_tr_si_sfv_match_si in MATCH_H as (si_H & SI_H & MATCH_H); eauto.
   (* glue invariant *)
   eapply match_tr_si_sfv_match_si in MATCH_G as (si_G & SI_G & MATCH_G); eauto.
-    2:{ apply sem_sistate_preserved; eassumption. }
   (* final step *)
   unfold sfv_equiv in SFV1, SFV2; simpl in SFV1, SFV2.
   case SFV1 as (fin_v & FIN_V & FIN1_IFF); apply FIN1_IFF in FIN1.
@@ -346,10 +371,12 @@ Proof.
     apply sfv_simu_eval in SFV_SIMU.
     rewrite <- eval_final_sval_preserved, <- SFV_SIMU, FIN_V in SFV2; simpl in SFV2.
   rewrite -> si_sfv_map_final in SI_H, SI_G by exact FIN_V.
-  eapply final_step_simulation in FIN1 as (s1 & FIN2 & MATCH); eauto.
+  rewrite -> meminv_sfv_map_final in IM by exact FIN_V.
+  eapply final_step_simulation with (sis0 := sisE) (sis1 := sis2IE) in FIN1 as (s1 & FIN2 & MATCH); eauto.
+
   apply SFV2 in FIN2; simpl in *.
   exists s1; split; [|split]; auto.
-  exists rsIE, mE, fin2; split; auto.
+  exists rsIE, mIE, fin2; split; auto.
 Qed.
 
 Local Hint Constructors step: core.
@@ -371,11 +398,12 @@ Proof.
     inversion TRANSF as [xf tf MF |]; subst.
     eexists; split.
     + econstructor. erewrite <- preserv_fnstacksize; eauto.
-    + generalize (trivial_glueinv_entrypoint _ _ MF); eauto.
-      generalize (trivial_histinv_entrypoint _ _ MF); eauto.
+    + generalize (trivial_glueinv_entrypoint _ _ MF)
+                 (trivial_histinv_entrypoint _ _ MF)
+                 (trivial_meminv_entrypoint  _ _ MF).
       erewrite preserv_fnparams; eauto.
       erewrite preserv_entrypoint; eauto.
-      intros ONLYh ONLYg.
+      intros ONLYh ONLYg ONLYm.
       econstructor; eauto.
       eapply only_liveness_match_invs; eauto.
   - (* function external *)
@@ -385,7 +413,7 @@ Proof.
     inv STACKS. destruct b1 as [res' f' sp' pc' rs'].
     eexists; split.
     + econstructor.
-    + inv H1. econstructor; eauto.
+    + inv H1. econstructor; eauto. eapply MATCHI.
 Qed.
 
 Theorem transf_program_correct:

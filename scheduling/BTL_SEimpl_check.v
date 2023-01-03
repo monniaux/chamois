@@ -3,7 +3,7 @@ Require Import Maps Registers OptionMonad.
 Require Import BTL_Invariants BTL_SEtheory.
 Require Import BTL_SEsimuref BTL_SEsimplify BTL_SEimpl_prelude.
 Require Import BTL_SEimpl_SE BTL_SEimpl_SI.
-Import Notations.
+Import Notations SvalNotations.
 Import HConsing.
 Local Open Scope impure.
 
@@ -13,6 +13,11 @@ Definition phys_check {A} (x y:A) (msg: pstring): ?? unit :=
   DO b <~ phys_eq x y;;
   assert_b b msg;;
   RET tt.
+
+Lemma phys_check_correct {A} (a b: A) msg:
+  WHEN phys_check a b msg ~> _ THEN
+  a = b.
+Proof. wlp_simplify. Qed.
 
 Definition struct_check {A} (x y: A) (msg: pstring): ?? unit :=
   DO b <~ struct_eq x y;;
@@ -55,6 +60,8 @@ Qed.
 Global Opaque option_incl_check.
 Local Hint Resolve option_incl_check_correct:wlp.
 
+(* Checking [match_tr_si_sfv] *)
+
 Import PTree.                           
 
 Definition PTree_incl_check {A} (m1 m2: PTree.t A): ?? unit :=
@@ -84,45 +91,58 @@ Proof.
 Qed.
 Local Hint Resolve PTree_incl_check_correct: wlp.
 
-Definition hrs_simu_check (light_check: bool) (hrs1 hrs2: ristate) : ?? unit :=
-  XDEBUG light_check (fun lc => DO slc <~ string_of_bool lc;; RET ("hrs_simu_check?:[light_check=" +; slc +; "]")%string);;
-  phys_check (ris_smem hrs1) (ris_smem hrs2) "hrs_simu_check: ris_smem sets aren't equiv";;
-  (if light_check then (
-    struct_check (ris_input_init hrs1) None
-      "hrs_simu_check (light): hrs1.(ris_input_init) bool isn't None"
-  ) else (
-    struct_check (ris_input_init hrs1) None
-      "hrs_simu_check (hard): hrs1.(ris_input_init) bool isn't None";;
-    assert_okset_incl (ris_pre hrs2) (ris_pre hrs1)
-  ));;
+Definition hrs_simu_check (hrs1 hrs2: ristate) : ?? unit :=
+  struct_check (ris_input_init hrs1) None
+    "hrs_simu_check : hrs1.(ris_input_init) isn't None";;
   PTree_incl_check (ris_sreg hrs1) (ris_sreg hrs2);;
   DEBUG("hrs_simu_check=>OK").
 
-Lemma hrs_simu_check_light_correct hrs1 hrs2:
-  WHEN hrs_simu_check true hrs1 hrs2 ~> _ THEN
-  forall ctx, (ris_ok ctx hrs1 -> ris_ok ctx hrs2) ->
-  ris_simu ctx hrs1 hrs2.
+Lemma hrs_simu_check_spec ctx hrs1 hrs2 sis1 sis2
+  (RR1 : ris_refines_ok ctx hrs1 sis1)
+  (RR2 : ris_refines_ok ctx hrs2 sis2)
+  (MEM : smem_equiv ctx (sis_smem sis1) (sis_smem sis2)):
+  WHEN hrs_simu_check hrs1 hrs2 ~> _ THEN
+  sistate_simu ctx sis1 sis2.
 Proof.
-  wlp_simplify; constructor; auto.
-  intros r ALIVE; unfold ris_sreg_get in *.
-  repeat autodestruct;
-  case (H1 r); congruence.
+  wlp_simplify.
+  intros rs m (_ & MEM2 & REG2).
+  split; [|split].
+  - apply RR1.
+  - rewrite MEM. apply MEM2.
+  - intros r sv R1.
+    apply REG_EQ with (r := r) in RR1, RR2.
+    unfold ris_sreg_get in RR1, RR2.
+    rewrite R1, H in RR1; inv RR1.
+    generalize H2, (H0 r); autodestruct; try_simplify_someHyps; intros.
+    case H3 as [R2|C]. 2:discriminate C.
+    rewrite <- R2 in RR2; inv RR2.
+    erewrite <- REG2 by eauto.
+    congruence.
 Qed.
-
-Lemma hrs_simu_check_hard_correct hrs1 hrs2:
-  WHEN hrs_simu_check false hrs1 hrs2 ~> _ THEN
-  forall ctx,
-  ris_simu ctx hrs1 hrs2.
-Proof.
-  wlp_simplify; constructor; auto.
-  - intros [ ]; constructor; eauto. congruence.
-    eapply assert_okset_incl_correct; eauto.
-  - intros r ALIVE; unfold ris_sreg_get in *.
-    repeat autodestruct;
-    case (H1 r); congruence.
-Qed.
-Local Hint Resolve hrs_simu_check_light_correct hrs_simu_check_hard_correct: wlp.
 Global Opaque hrs_simu_check.
+
+Definition hrs_check_match_si HCF HC RRULES (m : se_mode) (gm : node -> csasv)
+    (hrs0 : ristate) (rfv : rfval) (hrs1 : ristate) : ?? unit :=
+  DO hrsI <~ @tr_sfv HCF HC RRULES m hrs0 gm rfv;;
+  hrs_simu_check hrsI hrs1.
+
+Lemma hrs_check_match_si_spec HCF HC RRULES m ctx gm hrs0 sis0 rfv sfv hrs1 sis1
+  (RR0 : ris_refines_ok ctx hrs0 sis0)
+  (RR1 : ris_refines_ok ctx hrs1 sis1)
+  (RFV : rfv_refines ctx rfv sfv)
+  (MEM : smem_equiv ctx (sis_smem sis0) (sis_smem sis1)):
+  WHEN hrs_check_match_si HCF HC RRULES m gm hrs0 rfv hrs1 ~> _ THEN
+  match_tr_si_sfv ctx gm sis0 sfv sis1.
+Proof.
+  unfold hrs_check_match_si; wlp_seq.
+  intros hrsI TR () CHK.
+  eapply tr_sfv_spec in TR as (si & SI & RR_I); eauto.
+  do 2 esplit. erewrite <- si_sfv_morph; eauto.
+  eapply hrs_simu_check_spec; eauto.
+Qed.
+Global Opaque hrs_check_match_si.
+
+(* Checking [rfv_simu] *)
 
 Definition svos_simu_check (svos1 svos2: sval + ident) :=
   match svos1, svos2 with
@@ -229,30 +249,38 @@ Qed.
 Local Hint Resolve sfval_simu_check_correct: wlp.
 Global Opaque sfval_simu_check.
 
-Fixpoint rst_simu_check (light_check: bool) (rst1 rst2: rstate) {struct rst1} :=
+(* Checking the simulation relation on every pairs of outcomes *)
+
+Fixpoint rst_simu_check (check : ristate -> rfval -> ristate -> rfval -> ?? unit)
+  (rst1 rst2: rstate) {struct rst1} : ?? unit :=
   match rst1, rst2 with
   | Sfinal hrs1 sfv1, Sfinal hrs2 sfv2 =>
-      hrs_simu_check light_check hrs1 hrs2;;
-      sfval_simu_check sfv1 sfv2
+      check hrs1 sfv1 hrs2 sfv2
   | Scond cond1 lsv1 rsL1 rsR1, Scond cond2 lsv2 rsL2 rsR2 =>
       struct_check cond1 cond2 "rst_simu_check: conditions do not match";;
       phys_check lsv1 lsv2 "rst_simu_check: args do not match";;
-      rst_simu_check light_check rsL1 rsL2;;
-      rst_simu_check light_check rsR1 rsR2
+      rst_simu_check check rsL1 rsL2;;
+      rst_simu_check check rsR1 rsR2
   | _, _ => FAILWITH "rst_simu_check: simu_check failed"
   end.
 
-Lemma rst_simu_check_correct rst1: forall ctx light_check rst2,
-  WHEN rst_simu_check light_check rst1 rst2 ~> _ THEN
-  (if light_check then rst_ok_in ctx rst2 rst1 else True) ->
-  rst_simu ctx light_check rst1 rst2.
+Lemma rst_simu_check_spec ctx check rst1 rst2 ris1 rfv1
+  (GET : get_routcome ctx rst1 = sout ris1 rfv1)
+  (ROK : ris_ok ctx ris1):
+  WHEN rst_simu_check check rst1 rst2 ~> _ THEN
+  let (ris2, rfv2) := get_routcome ctx rst2 in
+  check ris1 rfv1 ris2 rfv2 ~~> ().
 Proof.
-  induction rst1; destruct rst2, light_check; wlp_simplify; constructor; eauto.
-  - intros CD. apply H; revert H1; unfold rst_ok_in; simpl.
-    rewrite CD. tauto.
-  - intros CD. apply H0; revert H1; unfold rst_ok_in; simpl.
-    rewrite CD. tauto.
+  revert rst2 GET; induction rst1; intros [ ] ?; simpl; wlp_simplify.
+  - injection GET as -> ->.
+    destruct exta; auto.
+  - revert GET; simpl.
+    destruct eval_scondition as [b|].
+    + case b; simpl; intro; [eapply IHrst1_1|eapply IHrst1_2]; eauto.
+    + injection 1 as <- <-; exfalso.
+      eapply ris_error_not_ok, ROK.
 Qed.
+
 Global Opaque rst_simu_check.
 
 (* The unit argument is used to create a new set of hash-tables for each block. *)
@@ -290,27 +318,27 @@ Definition simu_check_single (RRULES: rrules_set) (f1 f2: function)
   let se_mode := {| se_ok_check := false;
                     se_ok_equiv := true |} in
   let se_mode_trg := se_mode_set_ok_equiv false se_mode in
-  let hrexec := @hrexec HCF HC RRULES in
-  let tr_hrs_single := @tr_hrs_single HCF HC RRULES se_mode in
-  let tr_hstate := @tr_hstate HCF HC RRULES se_mode in
+  let hrs_ini_states     := @hrs_ini_states HCF HC RRULES            in
+  let hrexec             := @hrexec HCF HC RRULES                    in
+  let meminv_rfv         := @meminv_rfv HCF                          in
+  let hrs_check_match_si := hrs_check_match_si HCF HC RRULES se_mode in
   (** performing the hash-consed executions *)
-  DO hst_H  <~ tr_hrs_single ris_empty (history (gm pc));;
-  DO hst_HI <~ tr_hrs_single hst_H (glue (gm pc));;
-  let src1 := ris_sreg_set hst_HI hst_H.(ris_sreg) in
-  let src2 := ris_input_init_set hst_HI (Some true) in
-  (* The initial state for the source block is the empty state with the failure list
-     of the target block initial state. *)
-  DO hst1_E <~ hrexec se_mode ibf1.(entry) src1;;
+  DO ini12 <~ hrs_ini_states se_mode (gm pc);;
+  let (ini1, ini2) := ini12 in
+  DO ends1 <~ hrexec se_mode     ibf1.(entry) ini1;;
   (*DEBUG("hrexec ibf1=>OK");;*)
-  DO hst2_IE <~ hrexec se_mode_trg ibf2.(entry) src2;;
+  DO ends2 <~ hrexec se_mode_trg ibf2.(entry) ini2;;
   (*DEBUG("hrexec ibf2=>OK");;*)
-  DO hst1_EH <~ tr_hstate (fun pc => history (gm pc)) hst1_E;;
-  (*DEBUG("tr_hstate history hst1E=>OK");;*)
-  DO hst1_EI <~ tr_hstate (fun pc => glue (gm pc)) hst1_E;;
-  (*DEBUG("tr_hstate gluing hst1E=>OK");;*)
-  (** comparing the executions *)
-  DO _ <~ rst_simu_check true hst1_EH hst1_E;;
-  rst_simu_check false hst1_EI hst2_IE.
+  (** simulation test *)
+  rst_simu_check (fun end1 fin1 end2 fin2 =>
+    assert_okset_incl (ris_pre end2) (ris_pre end1);;
+    sfval_simu_check fin1 fin2;;
+    DO mI <~ meminv_rfv end2 (fun pc => meminv (gm pc)) fin1;;
+    phys_check (ris_smem end1) mI "simu_check_single: memory invariant";;
+    let endE := rset_smem (ris_smem end2) end1 in
+    hrs_check_match_si (fun pc => history (gm pc)) endE fin1 endE;;
+    hrs_check_match_si (fun pc => glue    (gm pc)) endE fin1 end2
+  ) ends1 ends2.
 
 Lemma simu_check_single_correct (RRULES: rrules_set) (f1 f2: function) (ibf1 ibf2: iblock_info)
   (gm: gluemap) pc:
@@ -319,67 +347,78 @@ Lemma simu_check_single_correct (RRULES: rrules_set) (f1 f2: function) (ibf1 ibf
 Proof.
   unfold simu_check_single; wlp_seq.
   intros [HCF HC] _; wlp_seq.
-  intros hst_H H_hst_H    hst_HI H_hst_HI
-         hst1_E H_hst1_E  hst2_IE H_hst2_IE  hst1_EH H_hst1_EH  hst1_EI H_hst1_EI
-         () ChkE () ChkI.
-  intros ctx sis1E sfv1E OUT_E.
-  set (ss1 := sexec (entry ibf1) (sis_source (gm pc))) in *.
-  set (ss2 := sexec (entry ibf2) (sis_target (gm pc))).
+  intros (ini1, ini2) INI; wlp_seq.
+  intros ends1 EXEC1 ends2 EXEC2 () CHK.
   set (se_mode := {| se_ok_check := _ |}) in *.
+  intro ctx; unfold match_sexec_si.
 
-  (* Invariants at the beginning of the block *)
-  eapply (sis_history_refines _ ctx) in H_hst_H  as (RF_H & RINIT_H); eauto.
-  eapply (sis_target_refines  _ ctx) in H_hst_HI as (RR_T & RINIT_T & OK_T); eauto.
-  exploit (sis_source_refines se_mode ctx); eauto. intros RR_S.
-  set (src1 := ris_sreg_set       _ _) in RR_S, H_hst1_E.
-  set (src2 := ris_input_init_set _ _) in RR_T, H_hst2_IE.
-
+  (* Initial states *)
+  apply hrs_ini_states_spec with (ctx := ctx) in INI as (RR_ini1 & RR_ini2).
+  
   (* Symbolic execution of the source program *)
-  eapply hrexec_spec in H_hst1_E; eauto.
-  fold ss1 in H_hst1_E; unfold rst_refines in H_hst1_E.
-    rewrite OUT_E in H_hst1_E.
-    case get_routcome eqn:OUT_E' in H_hst1_E.
-    apply elim_rout_refines in H_hst1_E as (RR_E & RFV1).
-  split.
-    { apply OK_EQUIV in RR_E; inversion RR_E; auto. }
-  intro SOK; apply (ok_ref_si SOK) in RR_E; auto; clear SOK.
-  forward1 RFV1. { apply RR_E. }
-  assert (RST_S : rst_refines_ok ctx hst1_E ss1)
-    by (unfold rst_refines_ok; rewrite OUT_E, OUT_E'; constructor; auto).
-
-  (* Check history *)
+  eapply hrexec_spec in EXEC1; eauto.
+  set (ss1 := sexec (entry ibf1) (sis_source (gm pc))) in *.
+  inversion EXEC1 as [end1 fin1 sis1 sfv1 RR_end1 RFV1 RGET1 SGET1].
   split. {
-    unfold match_tr_si_sfv.
-    eapply tr_hstate_spec in H_hst1_EH as (si & ? & SI_SFV & OUT_EH & RR_EH); eauto.
-    do 2 esplit. exact SI_SFV.
-    eapply rst_simu_check_correct, rst_simu_routcome in ChkE as (SIMU & _); eauto.
-      2:{ intros _; rewrite OUT_E'; apply RR_E. }
-    eapply ris_simu_sis in SIMU; eauto.
+    (* hypotheses of the source *)
+    apply OK_EQUIV in RR_end1; inversion RR_end1.
+    exact SHY.
   }
+  intro SOK; apply (ok_ref_si SOK) in RR_end1; auto; clear SOK.
+  forward1 RFV1. { apply RR_end1. }
+  clear SGET1; symmetry in RGET1.
 
   (* Symbolic execution of the target program *)
-  case get_soutcome eqn:OUT_IE in |-*.
-  do 3 esplit. reflexivity.
-  eapply hrexec_spec in H_hst2_IE.
+  eapply hrexec_spec in EXEC2; eauto.
     2:{ eapply ris_refines_change_mode; eauto. }
-  fold ss2 in H_hst2_IE; unfold rst_refines in H_hst2_IE.
-    rewrite OUT_IE in H_hst2_IE.
-    case get_routcome eqn:OUT_IE' in H_hst2_IE.
-    apply elim_rout_refines in H_hst2_IE as (RR_IE & RFV2).
+  set (ss2 := sexec (entry ibf2) (sis_target (gm pc))) in *.
+  inversion EXEC2 as [end2 fin2 sis2 sfv2 RR_end2 RFV2 RGET2 SGET2].
+  clear SGET2; symmetry in RGET2.
 
-  (* Check the final target state against the invariant *)
-  unfold match_tr_si_sfv.
-  eapply tr_hstate_spec in H_hst1_EI as (si & ? & SI_SFV & OUT_EI & RR_EI); eauto.
-  eapply rst_simu_check_correct, rst_simu_routcome in ChkI as (SIMU & RFV_SIMU); eauto.
-  forward1 RFV_SIMU. reflexivity.
-  apply ok_ref in RR_IE.
-    2:{ apply SIMU, RR_EI. }
-  forward1 RFV2. { apply RR_IE. }
+  (* Pointwise comparison of the final states *)
+  eapply rst_simu_check_spec in CHK; eauto using ROK.
+  rewrite RGET2 in CHK.
+  revert CHK; generalize (); refine (revert_wlp _); wlp_seq.
+  intros () CHK_ok () CHK_sfv mI MEMI () CHK_mem.
+  set (endE := rset_smem (ris_smem end2) end1).
+  intros () CHK_H () CHK_G.
+  apply phys_check_correct in CHK_mem; subst mI.
 
-  repeat apply conj; try apply RR_IE.
-  - eapply rfv_simu_correct in RFV_SIMU; eauto.
-  - do 2 esplit. exact SI_SFV.
-    eapply ris_simu_sis in SIMU; eauto.
+  (* The target state is ok *)
+  apply ok_ref in RR_end2. 2:{
+    constructor.
+    - intro; eapply meminv_rfv_strict in MEMI; eauto.
+      eapply RR_end1 in MEMI; auto.
+    - apply assert_okset_incl_correct in CHK_ok.
+      apply CHK_ok, RR_end1.
+  }
+  forward1 RFV2. { apply RR_end2. }
+  do 2 (split; [apply RR_end2|]).
+
+  (* State with the memory of the target and the registers of the source *)
+  set (sisE := set_smem (sis_smem sis2) sis1).
+  assert (RR_E : ris_refines_ok ctx endE sisE). {
+    apply ok_ref with (m := se_mode).
+    - constructor. apply RR_end2. apply RR_end1.
+    - apply rset_mem_correct1.
+      + apply RR_end1.
+      + apply RR_end2.
+  }
+
+  (* Check the final value *)
+  split. {
+    eapply sfval_simu_check_correct in CHK_sfv.
+    eapply rfv_simu_correct; eauto.
+  }
+
+  (* Check the history and glue *)
+  do 2 (split; [solve [eapply hrs_check_match_si_spec; eauto]|]).
+
+  (* Check the memory invariant *)
+  eapply meminv_rfv_spec in MEMI as (im & MEMI & EMEM); eauto.
+  exists im; split.
+  - erewrite <- meminv_sfv_morph; eauto.
+  - rewrite <- EMEM. symmetry; apply RR_end1.
 Qed.
 Global Opaque simu_check_single.
 Local Hint Resolve simu_check_single_correct: wlp.
