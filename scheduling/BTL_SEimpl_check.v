@@ -353,7 +353,7 @@ Proof.
   intro ctx; unfold match_sexec_si.
 
   (* Initial states *)
-  apply hrs_ini_states_spec with (ctx := ctx) in INI as (RR_ini1 & RR_ini2).
+  apply (hrs_ini_states_spec _ ctx) in INI as (RR_ini1 & RR_ini2).
   
   (* Symbolic execution of the source program *)
   eapply hrexec_spec in EXEC1; eauto.
