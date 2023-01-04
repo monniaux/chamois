@@ -26,6 +26,7 @@ Require Import Smallstep.
 Require Import Locations.
 Require Stacklayout.
 Require Import Conventions.
+Require ExtValues.
 
 (** * Abstract syntax *)
 
@@ -169,8 +170,12 @@ Inductive instruction : Type :=
   | Porr: ireg -> ireg -> shift_op -> instruction  (**r bitwise or *)
   | Ppush: list ireg -> instruction (** push registers on the stack instruction *)
   | Prsb: ireg -> ireg -> shift_op -> instruction  (**r integer reverse subtraction *)
+                                      
   | Pubfx: ireg -> ireg -> int -> int -> instruction (**r unsigned bitfield extract *)
   | Psbfx: ireg -> ireg -> int -> int -> instruction (**r signed bitfield extract *)
+  | Pbfc: ireg -> int -> int -> instruction (**bitfield clear *)
+  | Pbfi: ireg -> ireg -> int -> int -> instruction (**bitfield clear *)
+                                         
   | Pstr: ireg -> ireg -> shift_op -> instruction (**r int32 store *)
   | Pstr_a: ireg -> ireg -> shift_op -> instruction (**r any32 store from int register *)
   | Pstrb: ireg -> ireg -> shift_op -> instruction (**r int8 store *)
@@ -678,6 +683,11 @@ Definition exec_instr (f: function) (i: instruction) (rs: regset) (m: mem) : out
       Next (nextinstr (rs#r1 <- (Val.zero_ext (Int.unsigned sz) (Val.shru rs#r2 (Vint lsb))))) m
   | Psbfx r1 r2 lsb sz =>
       Next (nextinstr (rs#r1 <- (Val.sign_ext (Int.unsigned sz) (Val.shru rs#r2 (Vint lsb))))) m
+  | Pbfc r1 lsb sz =>
+      Next (nextinstr (rs#r1 <- (ExtValues.clearf lsb sz (rs#r1)))) m
+  | Pbfi r1 r2 lsb sz =>
+      Next (nextinstr (rs#r1 <- (ExtValues.insf lsb sz (rs#r1) (rs#r2)))) m
+           
   | Psmull rdl rdh r1 r2 =>
       Next (nextinstr (rs#rdl <- (Val.mul rs#r1 rs#r2)
                          #rdh <- (Val.mulhs rs#r1 rs#r2))) m

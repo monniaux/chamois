@@ -190,7 +190,7 @@ Global Opaque
 
 Definition two_address_op (op: operation) : bool :=
   match op with
-  | Omlaf | Omlsf | Omlafs | Omlsfs => true
+  | Omlaf | Omlsf | Omlafs | Omlsfs | Obfc _ _ | Obfi _ _ => true
   | _ => false
   end.
 

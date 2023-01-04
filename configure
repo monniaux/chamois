@@ -867,6 +867,12 @@ BACKENDLIB=Asmgenproof0.v Asmgenproof1.v ExtValues.v
 EOF
 fi
 
+if [ "$arch" = "arm" ] ; then
+cat >> Makefile.config <<EOF
+BACKENDLIB=Asmgenproof0.v Asmgenproof1.v ExtValues.v
+EOF
+fi
+
 #
 # Generate Merlin and CoqProject files to simplify development
 #

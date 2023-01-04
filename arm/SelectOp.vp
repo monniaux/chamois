@@ -40,6 +40,7 @@ Require Import Coqlib.
 Require Import Compopts.
 Require Import AST Integers Floats Builtins.
 Require Import Op OpHelpers CminorSel.
+Require Import DecBoolOps ExtValues.
 
 Local Open Scope cminorsel_scope.
 
@@ -216,9 +217,17 @@ Definition mulhu (e1: expr) (e2: expr) := Eop Omulhu (e1 ::: e2 ::: Enil).
 
 (** ** Bitwise and, or, xor *)
 
+Definition bfc n e :=
+  let zstart := int_lowest_bit (Int.not n) in
+  let zstop := int_highest_bit (Int.not n) in
+  Eop (Obfc (Int.repr zstart) (Int.repr (Z.succ (zstop - zstart)))) (e:::Enil).
+  
 Nondetfunction andimm (n1: int) (e2: expr) :=
   if Int.eq n1 Int.zero then Eop (Ointconst Int.zero) Enil else
   if Int.eq n1 Int.mone then e2 else
+  if Archi.thumb2_support && (Int.eq n1 (Int.not (Int.repr (zbitfield_mask (int_highest_bit (Int.not n1)) (int_lowest_bit (Int.not n1))))))
+  then bfc n1 e2
+  else
   match e2 with
   | Eop (Ointconst n2) Enil =>
       Eop (Ointconst (Int.and n1 n2)) Enil
@@ -272,8 +281,57 @@ Nondetfunction or (e1: expr) (e2: expr) :=
       else Eop (Oorshift (Slsl n2)) (e1:::t2:::Enil)
   | Eop (Oshift s) (t1:::Enil), t2 => Eop (Oorshift s) (t2:::t1:::Enil)
   | t1, Eop (Oshift s) (t2:::Enil) => Eop (Oorshift s) (t1:::t2:::Enil)
+  | (Eop (Oandimm mask)
+      ((Eop (Oshift (Slsl lsb2)) (fld:::Enil)):::Enil)),
+    (Eop (Obfc lsb sz) (prev:::Enil)) =>
+      let mask' := Int.shl (Int.repr (Z.ones (Int.unsigned sz))) lsb in
+      if and_dec (Int.eq_dec lsb lsb2) (Int.eq_dec mask' mask)
+      then Eop (Obfi lsb sz) (prev:::fld:::Enil)
+      else Eop Oor (e1:::e2:::Enil)
+  | (Eop (Obfc rest_lsb rest_sz) (fld:::Enil)),
+    (Eop (Obfc lsb sz) (prev:::Enil)) =>
+      if and_dec
+      	 (and_dec (Int.eq_dec lsb Int.zero)
+                  (Int.eq_dec rest_lsb sz))
+	 (Int.eq_dec (Int.add rest_lsb rest_sz) (Int.repr 32))
+      then Eop (Obfi Int.zero sz) (prev:::fld:::Enil)
+      else Eop Oor (e1:::e2:::Enil)
   | _, _ => Eop Oor (e1:::e2:::Enil)
   end.
+
+(* These cases are no longer in use
+  | (Eop (Oandimm nmask) (prev:::Enil)),
+    (Eop (Oandimm mask)
+      ((Eop (Oshift (Slsl lsb)) (fld:::Enil)):::Enil)) =>
+      let zstart := Int.unsigned lsb in
+      let zstop := int_highest_bit mask in
+      if Archi.thumb2_support && (zstart <=? zstop)
+      then
+        let mask' := Int.repr (zbitfield_mask zstop zstart) in
+          if and_dec (Int.eq_dec mask mask')
+                     (Int.eq_dec nmask (Int.not mask'))
+          then Eop (Obfi (Int.repr zstart)
+	                 (Int.repr (Z.succ (zstop - zstart))))
+	           (prev:::fld:::Enil)
+          else Eop Oor (e1:::e2:::Enil)
+      else Eop Oor (e1:::e2:::Enil)
+
+  | (Eop (Oandimm mask)
+      ((Eop (Oshift (Slsl lsb)) (fld:::Enil)):::Enil)),
+    (Eop (Oandimm nmask) (prev:::Enil)) =>
+      let zstart := Int.unsigned lsb in
+      let zstop := int_highest_bit mask in
+      if Archi.thumb2_support && (zstart <=? zstop)
+      then
+        let mask' := Int.repr (zbitfield_mask zstop zstart) in
+          if and_dec (Int.eq_dec mask mask')
+                     (Int.eq_dec nmask (Int.not mask'))
+          then Eop (Obfi (Int.repr zstart)
+	                 (Int.repr (Z.succ (zstop - zstart))))
+	           (prev:::fld:::Enil)
+          else Eop Oor (e1:::e2:::Enil)
+      else Eop Oor (e1:::e2:::Enil)
+*)
 
 Nondetfunction xorimm (n1: int) (e2: expr) :=
   if Int.eq n1 Int.zero then e2 else

@@ -28,6 +28,14 @@ void set_f1(struct fields *x, unsigned v) {
   x->f1 = v;
 }
 
+void set_f0(struct fields *x, unsigned v) {
+  x->f0 = v;
+}
+
+void clear_f1(struct fields *x) {
+  x->f0 = 0;
+}
+
 int main() {
   struct fields x = {1, 2, -1};
   printf("%d %d\n", get_f1(x), get_f2(x));

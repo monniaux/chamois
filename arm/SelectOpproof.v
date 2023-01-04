@@ -407,21 +407,74 @@ Theorem eval_mulhu: binary_constructor_sound mulhu Val.mulhu.
 Proof.
   unfold mulhu; red; intros; TrivialExists.
 Qed.
+
+Lemma ones_max_range:
+  forall h ma (RANGE : 0 <= h <= ma), 
+    0 <= Z.ones h < 2^ma.
+Proof.
+  intros. rewrite Z.ones_equiv.
+  assert (0 < 2^h).
+  { apply Z.pow_pos_nonneg; lia. }
+  assert (2^h <= 2^ma).
+  { apply Z.pow_le_mono_r; lia. }
+  lia.
+Qed.
+
+Lemma ones_max_range32:
+  forall h (RANGE : 0 <= h <= 32), 
+    0 <= Z.ones h <= Int.max_unsigned.
+Proof.
+  intros.
+  pose proof (ones_max_range h 32 RANGE).
+  change (Int.max_unsigned) with (2^32-1).
+  lia.
+Qed.
   
 Theorem eval_andimm:
   forall n, unary_constructor_sound (andimm n) (fun x => Val.and x (Vint n)).
 Proof.
   intros; red; intros until x. unfold andimm.
   predSpec Int.eq Int.eq_spec n Int.zero.
-  intros. exists (Vint Int.zero); split. EvalOp.
-  destruct x; simpl; auto. subst n. rewrite Int.and_zero. auto.
+  { intros. exists (Vint Int.zero); split. EvalOp.
+  destruct x; simpl; auto. subst n. rewrite Int.and_zero. auto. }
   predSpec Int.eq Int.eq_spec n Int.mone.
-  intros. exists x; split; auto.
-  subst. destruct x; simpl; auto. rewrite Int.and_mone; auto.
+  { intros. exists x; split; auto.
+    subst. destruct x; simpl; auto. rewrite Int.and_mone; auto. }
+  destruct (_ && _) eqn:CHOICE.
+  { rewrite andb_true_iff in CHOICE.
+    destruct CHOICE as [_ CHOICE].
+    pose proof (Int.same_if_eq _ _ CHOICE).
+    intros. TrivialExists. simpl. f_equal.
+    unfold ExtValues.clearf, ExtValues.is_bitfield.
+    pose proof (ExtValues.int_highest_bit_range (Int.not n)) as HIGH.
+    pose proof (ExtValues.int_lowest_bit_range (Int.not n)) as LOW.
+    pose proof (ExtValues.int_lowest_highest_bit (Int.not n)) as LEQ.
+    replace (_ <=? _) with true; cycle 1.
+    { repeat rewrite Int.unsigned_repr by
+        (change Int.max_unsigned with 4294967295; lia).
+      symmetry.
+      apply Zle_imp_le_bool.
+      lia.
+    }
+    rewrite H1 at 4. f_equal. simpl. f_equal. f_equal.
+    unfold ExtValues.zbitfield_mask. unfold Int.shl.
+    f_equal. f_equal.
+    rewrite Int.unsigned_repr; cycle 1.
+    { apply ones_max_range32.
+      rewrite Int.unsigned_repr by
+        (change Int.max_unsigned with 4294967295; lia).
+      lia.
+    }
+    rewrite Int.unsigned_repr by
+      (change Int.max_unsigned with 4294967295; lia).
+    reflexivity.
+    apply Int.unsigned_repr.
+    change Int.max_unsigned with 4294967295; lia.
+  }
   case (andimm_match a); intros.
-  InvEval. TrivialExists. simpl. rewrite Int.and_commut; auto.
-  InvEval. subst. rewrite Val.and_assoc. simpl. rewrite Int.and_commut. TrivialExists.
-  TrivialExists.
+  - InvEval. TrivialExists. simpl. rewrite Int.and_commut; auto.
+  - InvEval. subst. rewrite Val.and_assoc. simpl. rewrite Int.and_commut. TrivialExists.
+  - TrivialExists.
 Qed.
 
 Theorem eval_and: binary_constructor_sound and Val.and.
@@ -437,6 +490,7 @@ Proof.
   subst. TrivialExists.
   TrivialExists.
 Qed.
+
 
 Theorem eval_orimm:
   forall n, unary_constructor_sound (orimm n) (fun x => Val.or x (Vint n)).
@@ -469,43 +523,228 @@ Proof.
   discriminate.
 Qed.
 
+Lemma shifted_masks:
+  forall sz, 0 <= sz <= 32 ->
+  Int.shl (Int.repr (Z.ones sz)) Int.zero =
+    Int.not (Int.shl (Int.repr (Z.ones (32 - sz))) (Int.repr sz)).
+Proof.
+  intros. apply Int.same_bits_eq. intros.
+  rewrite Int.bits_shl by assumption.
+  change (Int.unsigned Int.zero) with 0.
+  rewrite zlt_false by lia.
+  rewrite Z.sub_0_r.
+  rewrite Int.bits_not by assumption.
+  rewrite Int.bits_shl by assumption.
+  unfold Int.testbit.
+  rewrite Int.unsigned_repr by
+    (apply ones_max_range32; assumption).
+  rewrite Int.unsigned_repr by
+    (change Int.max_unsigned with 4294967295; lia).
+  rewrite Z.testbit_ones_nonneg by lia.
+  unfold zlt.
+  rewrite Int.unsigned_repr by
+    (apply ones_max_range32; lia).
+  change Int.zwordsize with 32 in *.
+  destruct Z_lt_dec; cbn. lia.
+  rewrite Z.testbit_ones_nonneg by lia.
+  lia.
+Qed.
+
 Theorem eval_or: binary_constructor_sound or Val.or.
 Proof.
   red; intros until y; unfold or; case (or_match a b); intros; InvEval.
-  rewrite Val.or_commut. apply eval_orimm; auto.
-  apply eval_orimm; auto.
+  - rewrite Val.or_commut. apply eval_orimm; auto.
+  - apply eval_orimm; auto.
 (* shl - shru *)
-  destruct (Int.eq (Int.add n1 n2) Int.iwordsize && same_expr_pure t1 t2) eqn:?.
-  destruct (andb_prop _ _ Heqb0).
-  generalize (Int.eq_spec (Int.add n1 n2) Int.iwordsize); rewrite H1; intros.
-  exploit eval_same_expr; eauto. intros [EQ1 EQ2]. subst.
-  exists (Val.ror v0 (Vint n2)); split. EvalOp.
-  destruct v0; simpl; auto.
-  destruct (Int.ltu n1 Int.iwordsize) eqn:?; auto.
-  destruct (Int.ltu n2 Int.iwordsize) eqn:?; auto.
-  simpl. rewrite <- Int.or_ror; auto.
-  subst. TrivialExists.
-  econstructor. EvalOp. simpl; eauto. econstructor; eauto. constructor.
-  simpl. auto.
+  - destruct (Int.eq (Int.add n1 n2) Int.iwordsize && same_expr_pure t1 t2) eqn:?.
+    destruct (andb_prop _ _ Heqb0).
+    generalize (Int.eq_spec (Int.add n1 n2) Int.iwordsize); rewrite H1; intros.
+    exploit eval_same_expr; eauto. intros [EQ1 EQ2]. subst.
+    exists (Val.ror v0 (Vint n2)); split. EvalOp.
+    destruct v0; simpl; auto.
+    destruct (Int.ltu n1 Int.iwordsize) eqn:?; auto.
+    destruct (Int.ltu n2 Int.iwordsize) eqn:?; auto.
+    simpl. rewrite <- Int.or_ror; auto.
+    subst. TrivialExists.
+    econstructor. EvalOp. simpl; eauto. econstructor; eauto. constructor.
+    simpl. auto.
 (* shru - shr *)
-  destruct (Int.eq (Int.add n2 n1) Int.iwordsize && same_expr_pure t1 t2) eqn:?.
-  destruct (andb_prop _ _ Heqb0).
-  generalize (Int.eq_spec (Int.add n2 n1) Int.iwordsize); rewrite H1; intros.
-  exploit eval_same_expr; eauto. intros [EQ1 EQ2]. subst.
-  exists (Val.ror v0 (Vint n1)); split. EvalOp.
-  destruct v0; simpl; auto.
-  destruct (Int.ltu n1 Int.iwordsize) eqn:?; auto.
-  destruct (Int.ltu n2 Int.iwordsize) eqn:?; auto.
-  simpl. rewrite Int.or_commut. rewrite <- Int.or_ror; auto.
-  subst. TrivialExists.
-  econstructor. EvalOp. simpl; eauto. econstructor; eauto. constructor.
-  simpl. auto.
+  - destruct (Int.eq (Int.add n2 n1) Int.iwordsize && same_expr_pure t1 t2) eqn:?.
+    destruct (andb_prop _ _ Heqb0).
+    generalize (Int.eq_spec (Int.add n2 n1) Int.iwordsize); rewrite H1; intros.
+    exploit eval_same_expr; eauto. intros [EQ1 EQ2]. subst.
+    exists (Val.ror v0 (Vint n1)); split. EvalOp.
+    destruct v0; simpl; auto.
+    destruct (Int.ltu n1 Int.iwordsize) eqn:?; auto.
+    destruct (Int.ltu n2 Int.iwordsize) eqn:?; auto.
+    simpl. rewrite Int.or_commut. rewrite <- Int.or_ror; auto.
+    subst. TrivialExists.
+    econstructor. EvalOp. simpl; eauto. econstructor; eauto. constructor.
+    simpl. auto.
 (* orshift *)
-  subst. rewrite Val.or_commut. TrivialExists.
-  subst. TrivialExists.
+  - subst. rewrite Val.or_commut. TrivialExists.
+  - subst. TrivialExists.
+  - destruct DecBoolOps.and_dec as [[LSB VAL]| ]; cycle 1.
+    { TrivialExists. repeat (try eassumption; econstructor).
+      cbn. congruence. }
+    TrivialExists. cbn. f_equal. cbn in H6.
+    unfold ExtValues.insf, ExtValues.clearf in *.
+    destruct (ExtValues.is_bitfield lsb sz); inv H6; cycle 1.
+    { rewrite Val.or_commut. reflexivity. }
+    rewrite Val.or_commut. reflexivity.
+  - destruct DecBoolOps.and_dec as [[[EQ1 EQ2] EQ3]| ]; cycle 1.
+    { TrivialExists. repeat (try eassumption; econstructor).
+      cbn. congruence. }
+    unfold ExtValues.insf, ExtValues.clearf, ExtValues.is_bitfield in *.
+    destruct (Int.unsigned rest_lsb + Int.unsigned rest_sz <=? 32) eqn:LEQ1; cycle 1.
+    { subst x. cbn. eexists. split.
+      repeat (try eassumption; econstructor). constructor. }
+    destruct (Int.unsigned lsb + Int.unsigned sz <=? 32) eqn:LEQ2; cycle 1.
+    { subst y. rewrite Val.or_commut. cbn. eexists. split.
+      repeat (try eassumption; econstructor). constructor. }
+    TrivialExists. cbn. unfold ExtValues.insf, ExtValues.is_bitfield.
+    subst lsb. subst rest_lsb.
+    rewrite LEQ2.
+    rewrite Val.or_commut. f_equal.
+    f_equal.
+    { subst x. destruct v1; cbn; try reflexivity.
+      unfold Int.ltu.
+      rewrite zlt_true; cycle 1.
+      { change (Int.unsigned Int.zero) with 0.
+        change (Int.unsigned Int.iwordsize) with 32.
+        lia.
+      }
+      change (Int.unsigned Int.zero) with 0 in LEQ2.
+      rewrite Z.add_0_l in LEQ2.
+      rewrite Int.shl_zero. cbn. f_equal. f_equal.
+      rewrite shifted_masks; cycle 1.
+      { pose proof (Int.unsigned_range sz). lia. }
+      rewrite Int.repr_unsigned.
+      f_equal. f_equal. f_equal. f_equal.
+      replace sz with (Int.sub (Int.add sz rest_sz) rest_sz); cycle 1.
+      { rewrite Int.sub_add_opp.
+        rewrite Int.add_assoc.
+        rewrite <- Int.sub_add_opp.
+        rewrite Int.sub_idem.
+        apply Int.add_zero.
+      }
+      rewrite EQ3. unfold Int.sub.
+      change (Int.unsigned (Int.repr 32)) with 32.
+      rewrite Int.unsigned_repr.
+      ring.
+      replace rest_sz with (Int.sub (Int.add sz rest_sz) sz); cycle 1.
+      { rewrite Int.sub_add_opp.
+        rewrite (Int.add_commut sz rest_sz).
+        rewrite Int.add_assoc.
+        rewrite <- Int.sub_add_opp.
+        rewrite Int.sub_idem.
+        apply Int.add_zero.
+      }
+      rewrite EQ3.
+      unfold Int.sub.
+      change (Int.unsigned (Int.repr 32)) with 32.
+      pose proof (Int.unsigned_range sz).
+      rewrite Int.unsigned_repr; cycle 1.
+      { change Int.modulus with 4294967296 in *.
+        change Int.max_unsigned with 4294967295 in *.
+        lia.
+      }
+      change Int.modulus with 4294967296 in *.
+      change Int.max_unsigned with 4294967295 in *.
+      lia.
+    }
+    assumption.
 (* default *)
-  TrivialExists.
+  - TrivialExists.
 Qed.
+ (* these cases are no longer in use
+  - destruct (_ && _) eqn:COND; cycle 1.
+    { TrivialExists. repeat (try eassumption; econstructor). cbn. cbn in H6.
+      inv H6. reflexivity. }
+    destruct DecBoolOps.and_dec as [[MASK NMASK]| ]; cycle 1.
+    { TrivialExists. repeat (try eassumption; econstructor).
+      cbn. cbn in H6. inv H6. reflexivity. }
+    TrivialExists. simpl. f_equal.
+    unfold ExtValues.insf, ExtValues.is_bitfield.
+    rewrite Int.repr_unsigned.
+    pose proof (ExtValues.int_highest_bit_range mask) as zstop_range.
+    set (zstop := ExtValues.int_highest_bit mask) in *.
+    assert (0 <= Int.unsigned lsb < 32) as zstart_range.
+    { destruct lsb. cbn.
+      pose proof(Int.unsigned_range s_amount).
+      pose proof (Int.ltu_inv _ _ s_range).
+      change (Int.unsigned Int.iwordsize) with 32 in *.
+      lia.
+    }
+    set (zstart := Int.unsigned lsb) in *.
+    rewrite (Int.unsigned_repr  (Z.succ (zstop - zstart))) by (change Int.max_unsigned with 4294967295; lia).
+    replace (zstart + Z.succ (zstop - zstart)) with (Z.succ zstop) by ring.
+    replace (Z.succ zstop <=? 32) with true; cycle 1.
+    { symmetry. apply Zle_imp_le_bool. lia. }
+    f_equal.
+    { subst x. f_equal. rewrite NMASK. unfold Int.shl.
+      rewrite Int.unsigned_repr ; cycle 1.
+      { change Int.max_unsigned with (2^32-1).
+        assert (0 <= Z.succ (zstop - zstart) <= 32) as RR by lia.
+        pose proof (ones_max_range  (Z.succ (zstop - zstart)) 32 RR).
+        lia.
+      }
+      reflexivity.
+    }
+    cbn in H6. replace y with (Val.and v0 (Vint mask)) by congruence.
+    subst v0. f_equal. rewrite MASK. f_equal. unfold Int.shl. fold zstart.
+    rewrite Int.unsigned_repr ; cycle 1.
+    { change Int.max_unsigned with (2^32-1).
+      assert (0 <= Z.succ (zstop - zstart) <= 32) as RR by lia.
+      pose proof (ones_max_range  (Z.succ (zstop - zstart)) 32 RR).
+      lia.
+    }
+    reflexivity.
+
+  - destruct (_ && _) eqn:COND; cycle 1.
+    { TrivialExists. repeat (try eassumption; econstructor). cbn. cbn in H6.
+      inv H6. reflexivity. }
+    destruct DecBoolOps.and_dec as [[MASK NMASK]| ]; cycle 1.
+    { TrivialExists. repeat (try eassumption; econstructor).
+      cbn. cbn in H6. inv H6. reflexivity. }
+    TrivialExists. simpl. f_equal.
+    unfold ExtValues.insf, ExtValues.is_bitfield.
+    rewrite Int.repr_unsigned.
+    pose proof (ExtValues.int_highest_bit_range mask) as zstop_range.
+    set (zstop := ExtValues.int_highest_bit mask) in *.
+    assert (0 <= Int.unsigned lsb < 32) as zstart_range.
+    { destruct lsb. cbn.
+      pose proof(Int.unsigned_range s_amount).
+      pose proof (Int.ltu_inv _ _ s_range).
+      change (Int.unsigned Int.iwordsize) with 32 in *.
+      lia.
+    }
+    set (zstart := Int.unsigned lsb) in *.
+    rewrite (Int.unsigned_repr  (Z.succ (zstop - zstart))) by (change Int.max_unsigned with 4294967295; lia).
+    replace (zstart + Z.succ (zstop - zstart)) with (Z.succ zstop) by ring.
+    replace (Z.succ zstop <=? 32) with true; cycle 1.
+    { symmetry. apply Zle_imp_le_bool. lia. }
+    rewrite Val.or_commut. f_equal.
+    { subst x. f_equal. assumption.
+      rewrite MASK. f_equal.
+      unfold Int.shl. fold zstart.
+      rewrite Int.unsigned_repr ; cycle 1.
+      { change Int.max_unsigned with (2^32-1).
+        assert (0 <= Z.succ (zstop - zstart) <= 32) as RR by lia.
+        pose proof (ones_max_range  (Z.succ (zstop - zstart)) 32 RR).
+        lia.
+      }
+      reflexivity.
+    }
+    cbn in H6. replace y with (Val.and v2 (Vint nmask)) by congruence.
+    rewrite NMASK. unfold Int.shl.
+    rewrite Int.unsigned_repr ; cycle 1.
+    { change Int.max_unsigned with (2^32-1).
+      assert (0 <= Z.succ (zstop - zstart) <= 32) as RR by lia.
+      pose proof (ones_max_range  (Z.succ (zstop - zstart)) 32 RR).
+      lia.
+    }
+    reflexivity. *)
 
 Theorem eval_xorimm:
   forall n, unary_constructor_sound (xorimm n) (fun x => Val.xor x (Vint n)).

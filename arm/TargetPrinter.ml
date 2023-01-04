@@ -374,6 +374,15 @@ struct
        if Archi.thumb2_support
        then fprintf oc "	sbfx	%a, %a, #%a, #%a\n" ireg r1 ireg r2 coqint lsb coqint sz
        else failwith "sbfx on machine not supporting sbfx"
+    | Pbfc(r1, lsb, sz) ->
+       if Archi.thumb2_support
+       then fprintf oc "	bfc	%a, #%a, #%a\n" ireg r1 coqint lsb coqint sz
+       else failwith "bfc on machine not supporting bfc"
+    | Pbfi(r1, r2, lsb, sz) ->
+       if Archi.thumb2_support
+       then fprintf oc "	bfi	%a, %a, #%a, #%a\n" ireg r1 ireg r2 coqint lsb coqint sz
+       else failwith "bfi on machine not supporting bfi"
+       
     | Psmull(r1, r2, r3, r4) ->
       fprintf oc "	smull	%a, %a, %a, %a\n" ireg r1 ireg r2 ireg r3 ireg r4
     | Psub(r1, r2, so) ->
