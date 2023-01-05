@@ -21,7 +21,7 @@ Local Hint Constructors sis_ok: core.
 
 (* enumeration to control the set of rewriting rules used *)
 Inductive rrules_set: Type :=
-  RRexpansions | RRlct (sr abs: bool) | RRschedule (rel abs : bool) | RRpromotion | RRnone.
+  RRexpansions | RRlct (sr abs: bool) | RRschedule (rel abs : bool) | RRpromotion | RRstoreMotion | RRnone.
 
 (** parameters to control the symbolic execution *)
 
