@@ -139,7 +139,7 @@ Definition okclause_get_hid (okc : okclause) : hashcode :=
   match okc with
   | OKfalse hid | OKalive _ hid
   | OKpromotableOp _ _ _ hid | OKpromotableCond _ _ _ hid
-  | OKaddrMatch _ _ _ hid | OKloadRange _ _ _ hid => hid
+  | OKaddrMatch _ _ _ hid | OKvalidAccess _ _ _ _ hid => hid
   end.
 
 Definition sval_set_hid (sv: sval) (hid: hashcode): sval :=
@@ -170,7 +170,7 @@ Definition okclause_set_hid (okc : okclause) (hid : hashcode) : okclause :=
   | OKpromotableOp op prom args _ => OKpromotableOp op prom args hid
   | OKpromotableCond cond prom args _ => OKpromotableCond cond prom args hid
   | OKaddrMatch addr args aa _ => OKaddrMatch addr args aa hid
-  | OKloadRange chk addr args _ => OKloadRange chk addr args hid
+  | OKvalidAccess perm chk addr args _ => OKvalidAccess perm chk addr args hid
   end.
 
 Lemma sval_set_hid_correct ctx x y:
@@ -216,8 +216,8 @@ Record ristate :=
         default [Sinput] sval. See [ris_sreg_get] below. *)
     ris_input_init: option bool;
     ris_sreg: PTree.t sval;
-    (** [ris_pre] is used to define [ris_ok]. Contrary to [sistate], the correct evaluation of the
-        register values is explicilty asserted by clauses in [ris_pre]. *)
+    (** [ris_pre] defines [ris_ok]. Contrary to [sistate], the correct evaluation of the
+        register values and of the memory is explicilty asserted by clauses in [ris_pre]. *)
     ris_pre: OKset.t;
   }.
 
@@ -259,31 +259,19 @@ Definition rset_smem rm (ris:ristate): ristate :=
      ris_pre := ris.(ris_pre);
      ris_sreg := ris.(ris_sreg) |}.
 
-Record ris_ok ctx (ris: ristate) : Prop := {
-  OK_RMEM: alive (eval_smem ctx (ris_smem ris));
-  OK_RPRE: OKset.eval ctx (ris_pre ris)
-}.
-Local Hint Resolve OK_RMEM OK_RPRE: core.
-Local Hint Constructors ris_ok: core.
+Definition ris_ok ctx (ris: ristate) := OKset.eval ctx (ris_pre ris).
 
 Lemma ris_ok_set_sreg ctx ris sreg:
   ris_ok ctx ris <-> ris_ok ctx (ris_sreg_set ris sreg).
-Proof.
-  split; intro OK; inv OK; econstructor; auto.
-Qed.
+Proof. reflexivity. Qed.
 
 Lemma ris_sreg_set_access (ris: ristate) (sreg: PTree.t sval) r rsval:
   ris_sreg_pre_set ris sreg rsval r = ris_sreg_set ris sreg r.
-Proof.
-  unfold ris_sreg_set, ris_sreg_get; simpl.
-  reflexivity.
-Qed.
+Proof. reflexivity. Qed.
 
 Lemma ris_ok_set_input_init ctx ris ini:
   ris_ok ctx ris <-> ris_ok ctx (ris_input_init_set ris ini).
-Proof.
-  split; intros ROK; inv ROK; constructor; auto.
-Qed.
+Proof. reflexivity. Qed.
 
 Definition ris_empty := {|
   ris_smem := fSinit;
@@ -302,7 +290,7 @@ Definition ris_error := {|
 Lemma ris_error_not_ok ctx:
   ~ris_ok ctx ris_error.
 Proof.
-  intros [? PRE]; apply OKset.eval_sfalse in PRE; exact PRE.
+  apply OKset.eval_sfalse.
 Qed.
 
 (* Reduced setter with respect to [ris_sreg_get] *)
@@ -582,42 +570,13 @@ Proof.
   eauto.
 Qed.
 
-
-(** * Properties of the (abstract) operators involved in symbolic execution *)
-
-(* Contrary to [set_smem], [rset_smem] completely forget the previous [ris_smem]. It is equivalent to
-   [set_smem] only if the old memory always evaluates when the new one does. *)
-Lemma ok_rset_mem ctx rm (ris: ristate):
-  (eval_smem ctx ris.(ris_smem) = None -> eval_smem ctx rm = None) ->
-  ris_ok ctx (rset_smem rm ris)
-  <-> (ris_ok ctx ris /\ eval_smem ctx rm <> None).
+Lemma ris_refines_ok_rmem [ctx ris sis]
+  (RR : ris_refines_ok ctx ris sis):
+  alive (eval_smem ctx (ris_smem ris)).
 Proof.
-   split; destruct 1; econstructor; simpl in *; eauto.
-Qed.
-
-Lemma rset_mem_correct m ctx rm sm ris sis:
-  (eval_smem ctx ris.(ris_smem) = None -> eval_smem ctx rm = None) ->
-  ris_refines m ctx ris sis ->
-  (ris_ok ctx ris -> smem_equiv ctx rm sm) ->
-  ris_refines m ctx (rset_smem rm ris) (set_smem sm sis).
-Proof.
-  destruct 2; intros.
-  apply ok_equivp_and with (P:=alive (eval_smem ctx sm)) in OK_EQUIV0 as OK_EQUIV1.
-  constructor;
-    [ eapply (ok_equivp_morph OK_EQUIV1)
-    | intros ROK; apply ok_rset_mem in ROK as [ROK ?]; auto; case (REF0 ROK) as []; constructor];
-    eauto; rewrite ?ok_set_smem, ?ok_rset_mem;
-    intuition (eauto; congruence).
-Qed.
-
-Lemma rset_mem_correct1 m ctx rm sm ris sis
-  (RR : ris_refines_ok ctx ris sis)
-  (EQ : smem_equiv ctx rm sm):
-  ris_refines m ctx (rset_smem rm ris) (set_smem sm sis).
-Proof.
-  intros; apply rset_mem_correct; auto.
-  intro; exfalso.
-  apply ROK, OK_RMEM in RR; auto.
+  destruct RR.
+  rewrite MEM_EQ0.
+  apply SOK0.
 Qed.
 
 (** * refinement of (symbolic) final states *)

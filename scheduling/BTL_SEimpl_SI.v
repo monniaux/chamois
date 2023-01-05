@@ -168,65 +168,148 @@ Section SymbolicInvariants.
 (** Evaluation of memory invariant *)
 
 Section IMemSubst.
+  Variable (se_mode : se_mode) (hrs0 : ristate).
 
-  Variable hrs : ristate.
-
-Fixpoint hrs_imem_subst_aux (im : imem) (m0 : smem) {struct im}: ?? smem :=
+Fixpoint hrs_imem_subst_aux (im : imem) (hrs : ristate) {struct im} : ?? ristate :=
   match im with
   | nil =>
-      RET m0
+      RET hrs
   | mk_istore chk addr iargs sinfo isrc :: im =>
-      DO args <~ @hrs_lr_get HCF hrs iargs;;
-      DO src  <~ @hrs_sreg_get HCF hrs isrc;;
-      DO m1   <~ @hSstore HCF m0 chk addr args sinfo src;;
-      hrs_imem_subst_aux im m1
+      DO args <~ @hrs_lr_get HCF hrs0 iargs;;
+      DO src  <~ @hrs_sreg_get HCF hrs0 isrc;;
+      DO hrs1 <~ @hrs_set_store HCF HC RRULES se_mode (ris_smem hrs) chk addr args src sinfo hrs;;
+      hrs_imem_subst_aux im hrs1
   end.
 
-Definition hrs_imem_subst (im : imem) := hrs_imem_subst_aux im (ris_smem hrs).
-
-  Variables (ctx : iblock_common_context) (sis : sistate).
-  Hypothesis RR : ris_refines_ok ctx hrs sis.
-
-Lemma hrs_imem_subst_aux_spec im m0 m0'
-  (M0 : smem_equiv ctx m0 (sis_sm_subst_trg sis m0')):
-  WHEN hrs_imem_subst_aux im m0 ~> m THEN
-  smem_equiv ctx m (sis_sm_subst_trg sis (fold_left istore_subst im m0')).
+Lemma hrs_imem_subst_aux_rel im hrs:
+  WHEN hrs_imem_subst_aux im hrs ~> hrs' THEN
+  ris_rel se_mode hrs hrs'.
 Proof.
-  revert m0 m0' M0; unfold sis_sm_subst_trg.
+  revert hrs; induction im as [|[]]; simpl; intros; wlp_seq; repeat intro.
+  - reflexivity.
+  - erewrite hrs_set_store_rel, IHim by eauto.
+    reflexivity.
+Qed.
+
+Lemma hrs_imem_subst_aux_spec ctx im sis0 hrs sis m0
+  (RR0 : ris_refines_ok ctx hrs0 sis0)
+  (RR  : ris_refines se_mode ctx hrs (set_smem (sis_sm_subst_trg sis0 m0) sis)):
+  WHEN hrs_imem_subst_aux im hrs ~> hrs1 THEN
+  let m1 := sis_sm_subst_trg sis0 (fold_left istore_subst im m0) in
+  ris_refines se_mode ctx hrs1 (set_smem m1 sis).
+Proof.
+  revert hrs m0 RR.
   induction im as [|[chk addr iargs sinfo isrc] im]; simpl; intros; wlp_seq.
-  - apply M0.
-  - intros args ARGS src SRC m1 STR.
-    apply IHim.
-    eapply hSstore_correct; eauto; simpl; fold lsv_subst.
-    + eapply hrs_lr_get_spec in ARGS as (lsv & LMAP & ->); eauto.
+  - apply RR.
+  - intros args ARGS src SRC hrs1 STORE hrs2 REC.
+    eapply IHim, REC.
+    set (m1   := fSstore m0 _ _ _ _ _).
+    set (sis1 := set_smem (sis_sm_subst_trg sis0 m1) sis).
+    apply (ris_refines_step RR).
+      { eapply hrs_set_store_rel, STORE. }
+      { unfold sis1; constructor; simpl; try tauto.
+        intro; rewrite !ok_set_smem; intuition; apply H1; revert H.
+        unfold m1, sis_sm_subst_trg; simpl; intros ->; repeat autodestruct. }
+    clear RR; intro RR.
+    eapply hrs_lr_get_spec_alive   in ARGS as (sargs & GARGS & EQA & AARGS); eauto.
+    eapply hrs_sreg_get_spec_alive in SRC  as (ssrc  & GSRC  & EQS & ASRC ); eauto.
+    eapply hrs_set_store_spec in STORE as RR1_0; eauto using ris_refines_ok_rmem.
+    set (hm1  := fSstore hrs chk addr args sinfo src) in RR1_0.
+    refine (ris_refines_morph _ RR1_0).
+    transitivity (set_smem hm1 sis); cycle 1.
+    + eapply set_smem_morph. reflexivity.
+      simpl; rewrite EQA, EQS, GSRC.
+      apply MEM_EQ in RR as ->; simpl.
+      eenough (list_sval_equiv ctx sargs _) as ->. reflexivity.
       rewrite !eval_list_sval_eq, lsv_subst_eq, l_lsv_l, map_map, map_opt_map; simpl.
-      revert LMAP; rewrite lmap_sv_eq; autodestruct.
+      revert GARGS; rewrite lmap_sv_eq; autodestruct.
       intro MAP; injection 1 as <-; rewrite l_lsv_l.
-      revert l MAP; clear; induction iargs; simpl; intro;
+      revert MAP; clear; revert l; induction iargs; simpl; intro;
         try do 2 autodestruct; try_simplify_someHyps.
       rewrite IHiargs; reflexivity.
-    + eapply hrs_sreg_get_spec in SRC as (? & -> & ->); auto.
+    + constructor; try reflexivity.
+      rewrite !ok_set_smem.
+      apply MEM_EQ in RR; simpl in RR; rewrite <- RR.
+      enough (alive (eval_smem ctx hm1) -> alive (eval_smem ctx hrs)). tauto.
+      simpl; repeat autodestruct.
 Qed.
-
-Lemma hrs_imem_subst_spec im:
-  WHEN hrs_imem_subst im ~> m THEN
-  smem_equiv ctx m (sis_sm_subst_trg sis (imem_subst im)).
-Proof.
-  apply hrs_imem_subst_aux_spec, RR.
-Qed.
-
-Lemma hrs_imem_subst_strict im m0
-  (M0 : eval_smem ctx m0 = None):
-  WHEN hrs_imem_subst_aux im m0 ~> m1 THEN
-  eval_smem ctx m1 = None.
-Proof.
-  revert m0 M0; induction im as [|[]]; simpl; intros; wlp_seq; auto.
-  intros ? _ ? _ m1 STR; apply IHim.
-  eapply hSstore_correct in STR as ->; try reflexivity.
-  simpl; rewrite M0; repeat autodestruct.
-Qed.
-
 Global Opaque hrs_imem_subst_aux.
+
+Definition hrs_imem_subst (im : imem) : ?? (smem * OKset.t) :=
+  DO hrs <~ hrs_imem_subst_aux im hrs0;;
+  RET (ris_smem hrs, ris_pre hrs).
+
+Lemma hrs_imem_subst_strict ctx im:
+  WHEN hrs_imem_subst im ~> res THEN
+  let (_, ok) := res in
+  OKset.eval ctx ok -> ris_ok ctx hrs0.
+Proof.
+  unfold hrs_imem_subst; wlp_seq; intros hrs AUX.
+  eapply hrs_imem_subst_aux_rel, AUX.
+Qed.
+
+Lemma hrs_imem_subst_spec ctx sis0 im
+  (RR : ris_refines se_mode ctx hrs0 sis0):
+  let sm := sis_sm_subst_trg sis0 (imem_subst im) in
+  WHEN hrs_imem_subst im ~> res THEN
+  let (m, ok) := res in
+  ok_equivp True (sis_ok ctx sis0 /\ alive (eval_smem ctx sm)) (OKset.eval ctx ok) (se_ok_equiv se_mode) /\
+  (OKset.eval ctx ok -> smem_equiv ctx m sm).
+Proof.
+  intro sm; unfold hrs_imem_subst; wlp_seq.
+  intros hrs AUX.
+  assert (RR1 : ris_refines se_mode ctx hrs (set_smem sm sis0)). {
+    apply (ris_refines_step RR).
+      { eapply hrs_imem_subst_aux_rel, AUX. }
+      { apply set_smem_rel. }
+    clear RR; intro RR.
+    eapply hrs_imem_subst_aux_spec; eauto.
+    apply wref. eapply ris_refines_ok_morph, RR.
+    unfold sis_sm_subst_trg; simpl.
+    constructor; try reflexivity.
+    rewrite ok_set_smem; intuition eapply OK_SMEM; eauto.
+  }
+  split.
+  - apply OK_EQUIV in RR1.
+    eapply ok_equivp_morph in RR1; rewrite ?ok_set_smem; try reflexivity.
+    inversion RR1; constructor; tauto.
+  - intros ROK. apply (ok_ref ROK RR1).
+Qed.
+Global Opaque hrs_imem_subst.
+
+Definition hrs_imem_subst_isol (im : imem) : ?? (smem * OKset.t) :=
+  let hrs_mem := {|
+    ris_smem := ris_smem hrs0;
+    ris_input_init := Some false; ris_sreg := PTree.empty _;
+    ris_pre  := OKset.empty;
+  |} in
+  DO hrs <~ hrs_imem_subst_aux im hrs_mem;;
+  RET (ris_smem hrs, ris_pre hrs).
+
+Lemma hrs_imem_subst_isol_spec ctx sis0 im
+  (RR : ris_refines_ok ctx hrs0 sis0):
+  let sm := sis_sm_subst_trg sis0 (imem_subst im) in
+  WHEN hrs_imem_subst_isol im ~> res THEN
+  let (m, ok) := res in
+  OKset.eval ctx ok ->
+  alive (eval_smem ctx sm) /\ smem_equiv ctx m sm.
+Proof.
+  intro sm; unfold hrs_imem_subst_isol; wlp_seq.
+  set (hrs_mem := {|ris_smem:=_|}).
+  intros hrs AUX.
+  assert (ris_refines_ok ctx hrs_mem (set_smem (sis_sm_subst_trg sis0 fSinit) sis_empty)). {
+    constructor; try reflexivity.
+    - apply OKset.eval_empty.
+    - apply ok_set_smem; split.
+      + apply sis_ok_empty.
+      + apply RR.
+    - apply RR.
+  }
+  eapply hrs_imem_subst_aux_spec in AUX as RR1; eauto.
+  intros ROK; apply (ok_ref ROK) in RR1.
+  split; apply RR1.
+Qed.
+Global Opaque hrs_imem_subst_isol.
 
 End IMemSubst.
 
@@ -270,7 +353,7 @@ Proof.
     do 2 esplit. reflexivity.
     eapply hrs_rsv_set_spec in H as RR2; eauto; cycle 1.
       { rewrite LSV_EQ; intro; eapply sis_get_ireg_lmap_nofail in LSV_GET; eauto using SOK. }
-      { apply RR0. }
+      { eapply ris_refines_ok_rmem, RR0. }
     eapply ris_refines_morph. 2:exact RR2.
     apply set_sreg_morph. reflexivity.
     apply root_apply_morph_equiv.
@@ -403,7 +486,6 @@ Proof.
     { symmetry. apply tr_sis_ext_restrict_alive. }
   set (sis1 := tr_sis_ext _ _) in RR1; fold sis1; clearbody sis1.
   constructor; try apply RR1.
-  - rewrite <- ris_ok_set_input_init, <- ris_ok_set_sreg; apply RR1.
   - rewrite ok_sis_restrict_alive; apply RR1.
   - intro. unfold ris_sreg_get; simpl.
     replace (SOME sv <- sreg ! r IN Some sv) with (sreg ! r)
@@ -462,8 +544,14 @@ Definition hrs_ini_states (csix : invariants) : ?? ristate * ristate :=
   DO hrsH  <~ tr_hrs_single ris_empty (history csix);;
   DO hrsHG <~ tr_hrs_single hrsH (glue csix);;
   let hrsT := ris_input_init_set hrsHG (Some true) in
-  DO memS  <~ hrs_imem_subst hrsT (meminv csix);;
-  let hrsS := rset_smem memS (ris_sreg_set hrsHG (ris_sreg hrsH)) in
+  DO memS  <~ hrs_imem_subst m hrsT (meminv csix);;
+  let (memS, okS) := memS in
+  let hrsS := {|
+    ris_smem       := memS;
+    ris_input_init := Some false;
+    ris_sreg       := ris_sreg hrsH;
+    ris_pre        := okS;
+  |} in
   RET (hrsS, hrsT).
 
 Lemma hrs_ini_states_spec csix:
@@ -473,7 +561,7 @@ Lemma hrs_ini_states_spec csix:
   ris_refines m ctx hrsT (sis_target csix).
 Proof.
   unfold hrs_ini_states; wlp_seq.
-  intros hrsH TR_H hrsHG TR_G memS IMEM.
+  intros hrsH TR_H hrsHG TR_G (memS, okS) IMEM; wlp_seq.
   apply tr_hrs_single_rel in TR_H as INI_H; apply RRL_INPUT in INI_H; simpl in INI_H.
   assert (RR_H: ris_refines m ctx hrsH (sis_history csix)). {
     eapply tr_hrs_single_spec_input_init in TR_H; eauto using ris_refines_ok_empty.
@@ -490,12 +578,10 @@ Proof.
     clear RR_H; intro RR_H.
     eapply tr_hrs_single_spec_input_init in TR_G; eauto.
   }
-  set (hrsS := rset_smem _ _).
+  set (hrsS := {|ris_smem := memS;|}).
   split. 2:apply RR_T.
-  assert (REL_S : ris_ok ctx hrsS -> ris_ok ctx hrsHG). {
-    unfold hrsS. rewrite ok_rset_mem, <- ris_ok_set_sreg. tauto.
-    simpl. intro; eapply hrs_imem_subst_strict in IMEM; eauto.
-  }
+  assert (REL_S : ris_ok ctx hrsS -> ris_ok ctx hrsHG)
+    by (eapply hrs_imem_subst_strict in IMEM; exact IMEM).
   apply (ris_refines_step RR_H).
     { intro. apply REL_G, REL_S; auto. }
     { rewrite <- sis_source_rel. apply tr_sis_rel. }
@@ -504,21 +590,17 @@ Proof.
     { unfold hrsT; rewrite <- ris_ok_set_input_init; apply REL_S. }
     { apply sis_source_rel. }
   clear RR_T; intro RR_T.
-  eapply hrs_imem_subst_spec in IMEM; eauto.
+  eapply hrs_imem_subst_spec in IMEM as (IMEM_OK & IMEM_EQ); eauto.
   apply ris_refines_intro.
-  - eapply ok_equivp_intro_eqv.
-    + apply RR_H.
-    + unfold hrsS.
-      rewrite sis_source_ok_sis_target, ok_rset_mem, <- ris_ok_set_sreg, <- IMEM.
-      intuition ((idtac + erewrite ris_ok_set_input_init); apply RR_T).
-      simpl; intro; exfalso.
-      apply ROK, OK_RMEM in RR_T; auto.
-  - constructor.
-    + apply IMEM.
+  - apply (ok_equivp_morph IMEM_OK).
+    + intuition apply RR_H.
+    + rewrite sis_source_ok_sis_target; reflexivity.
+    + reflexivity.
+  - intros ROK _; constructor.
+    + apply IMEM_EQ, ROK.
     + intro; etransitivity. 2:eapply REG_EQ in RR_H; apply RR_H.
       unfold ris_sreg_get.
       replace (ris_input_init hrsS) with (ris_input_init hrsH). reflexivity.
-      apply RRL_INPUT in REL_G; apply REL_G.
 Qed.
 
 End TrSingleSpec.
@@ -528,59 +610,59 @@ End TrSingle.
 
 (** * Memory invariant [meminv_sfv] *)
 
-Fixpoint meminv_union (hrs : ristate) (ims : list imem): ?? smem :=
+Section MemoryInvariant.
+  Variable se_mode : se_mode.
+
+(* We use [hrs_imem_subst_isol] which does not return the [ris_pre] of [hrs] to avoid duplicating it. *)
+Fixpoint meminv_union (hrs : ristate) (ims : list imem): ?? (smem * OKset.t) :=
   match ims with
   | nil =>
-      RET (ris_smem hrs) (* placeholder *)
+      RET (ris_smem hrs, OKset.empty) (* placeholder *)
   | im :: nil =>
-      hrs_imem_subst hrs im
+      hrs_imem_subst_isol se_mode hrs im
   | im :: ims =>
-      DO m0 <~ hrs_imem_subst hrs im;;
-      DO m1 <~ meminv_union hrs ims;;
+      DO res0 <~ hrs_imem_subst_isol se_mode hrs im;;
+      let (m0, ok0) := res0 in
+      DO res1 <~ meminv_union hrs ims;;
+      let (m1, ok1) := res1 in
       DO b  <~ phys_eq m0 m1;;
-      if b then RET m0
+      if b then RET (m0, OKset.union ok0 ok1)
       else FAILWITH "meminv_union: different symbolic memories"
   end.
 
 Lemma meminv_union_spec ctx hrs sis ims
   (RR : ris_refines_ok ctx hrs sis):
-  WHEN meminv_union hrs ims ~> sm THEN
+  WHEN meminv_union hrs ims ~> res THEN
+  let (hm, ok) := res in
+  OKset.eval ctx ok ->
   exists (sm0 : smem),
     Forall (fun im => smem_eq_on ctx sis sm0 (imem_subst im)) ims /\
-    smem_equiv ctx sm (sis_sm_subst_trg sis sm0).
+    let sm := sis_sm_subst_trg sis sm0 in
+    smem_equiv ctx hm sm /\
+    alive (eval_smem ctx sm).
 Proof.
   induction ims as [|im ims1]; simpl.
   2:destruct ims1 as [|im1 ims1].
   3:set (ims := im1 :: ims1) in *; clearbody ims; clear im1 ims1.
   all:try wlp_seq.
-  - exists fSinit; split. constructor.
-    apply RR.
-  - intros m0 M0.
-    eapply hrs_imem_subst_spec in M0 as ->; eauto.
-    repeat econstructor.
-  - intros m0 M0 m1 M1 [|] EQ; [wlp_seq | wlp_simplify].
-    eapply hrs_imem_subst_spec in M0; eauto. rewrite M0.
-    repeat econstructor.
-    apply IHims1 in M1 as (? & IH & EQ1).
+  - exists fSinit; do 2 constructor; apply RR.
+  - intros (m0, ok0) M0 OK.
+    eapply hrs_imem_subst_isol_spec in M0 as (? & ->); eauto.
+    repeat econstructor; auto.
+  - intros (m0, ok0) M0; wlp_seq;
+    intros (m1, ok1) M1; wlp_seq;
+    intros [|] EQ; [wlp_seq | wlp_simplify].
+    intros OK; apply OKset.eval_union in OK as (OK0 & OK1).
+    eapply hrs_imem_subst_isol_spec in M0 as (A0 & E0); eauto; rewrite E0.
+    repeat econstructor; auto.
+    apply IHims1 in M1 as (? & IH & E1 & _); eauto.
     apply phys_eq_correct in EQ.
     unfold smem_eq_on.
-    rewrite <- M0, EQ, EQ1; auto.
+    rewrite <- E0, EQ, E1; auto.
 Qed.
-
-Lemma meminv_union_strict ctx hrs ims
-  (ERR : eval_smem ctx (ris_smem hrs) = None):
-  WHEN meminv_union hrs ims ~> m THEN
-  eval_smem ctx m = None.
-Proof.
-  induction ims as [|im ims1]; simpl.
-  2:destruct ims1 as [|im1 ims1].
-  3:set (ims := im1 :: ims1) in *; clearbody ims; clear im1 ims1.
-  all:try wlp_seq; auto; wlp_simplify; eapply hrs_imem_subst_strict; eauto.
-Qed.
-
 Global Opaque meminv_union.
 
-Definition meminv_rfv (hrs : ristate) (im : node -> imem) (fin : rfval) : ?? smem :=
+Definition meminv_rfv (hrs : ristate) (im : node -> imem) (fin : rfval) : ?? (smem * OKset.t) :=
   let invl := meminv_union hrs in
   match fin with
   | Sgoto pc => invl [im pc]
@@ -594,32 +676,28 @@ Definition meminv_rfv (hrs : ristate) (im : node -> imem) (fin : rfval) : ?? sme
 
 Lemma meminv_rfv_spec ctx hrs sis im fin
   (RR : ris_refines_ok ctx hrs sis):
-  WHEN meminv_rfv hrs im fin ~> sm THEN
+  WHEN meminv_rfv hrs im fin ~> res THEN
+  let (hm, ok) := res in
+  OKset.eval ctx ok ->
   exists (sm0 : smem),
     meminv_sfv ctx sis im (sfval_of_rsval fin) sm0 /\
-    smem_equiv ctx sm (sis_sm_subst_trg sis sm0).
+    let sm := sis_sm_subst_trg sis sm0 in
+    smem_equiv ctx hm sm /\
+    alive (eval_smem ctx sm) (* UNUSED in simu_check_single_correct *).
 Proof.
   unfold meminv_sfv, meminv_rfv.
   repeat (autodestruct; simpl); intros;
   try solve [wlp_simplify]; (
-  intros sm INVL;
-  eapply meminv_union_spec in INVL as (sm0 & U & ->); [|eauto];
-  exists sm0; split; [|reflexivity];
+  intros (hm, ok) INVL OK;
+  eapply meminv_union_spec in INVL as (sm0 & U & H); [eauto | | eauto];
+  exists sm0; split; [|exact H];
   split; [tauto|];
   intros mi0 E; decompose [ex and] E; subst mi0;
   eapply Forall_forall in U; [apply U | simpl; try apply in_map; tauto]).
 Qed.
-
-Lemma meminv_rfv_strict ctx hrs mi rfv
-  (ERR : eval_smem ctx (ris_smem hrs) = None):
-  WHEN meminv_rfv hrs mi rfv ~> m THEN
-  eval_smem ctx m = None.
-Proof.
-  destruct rfv; simpl; wlp_simplify;
-  eapply meminv_union_strict; eauto.
-Qed.
-
 Global Opaque meminv_rfv.
+
+End MemoryInvariant.
 
 (** * Register invariants [si_sfv] *)
 
@@ -671,6 +749,8 @@ Global Opaque tr_sreg_union.
 
 Definition tr_ris_union (hrsL hrsR : ristate) : ??ristate :=
   DO sreg <~ tr_sreg_union hrsL.(ris_sreg) hrsR.(ris_sreg);;
+  (* TODO? this union could be avoided since we only use this function in cases where
+     those sets are equals, because of [se_ok_check] *)
   let ok_rsval_u := OKset.union hrsL.(ris_pre) hrsR.(ris_pre) in
   RET (ris_sreg_pre_set hrsR sreg ok_rsval_u).
 
@@ -716,9 +796,7 @@ Proof.
     unfold sval_eq_on; congruence.
   - constructor.
     + apply RRR.
-    + constructor.
-      * apply RRR.
-      * simpl. apply OKset.eval_union; split; apply (conj RRL RRR).
+    + apply OKset.eval_union; split; apply (conj RRL RRR).
     + apply SOK, ok_tr_sis in RRL as (OK0 & OKL), RRR as (_ & OKR).
       apply ok_tr_sis. split. apply OK0.
       intro; simpl; rewrite in_app_iff.

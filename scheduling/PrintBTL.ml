@@ -226,6 +226,12 @@ let print_sval_hc pp hc =
     then fprintf pp "#%d" hc
     else ()
 
+let name_of_permission = Memtype.(function
+  | Freeable -> "Freeable"
+  | Writable -> "Readable"
+  | Readable -> "Readable"
+  | Nonempty -> "Nonempty")
+
 let rec print_sval pp = function
   | Sinput (false, r, hc) ->
       fprintf pp "Sinput%a (%d)"
@@ -295,9 +301,10 @@ and print_okclause pp = function
         (print_addressing reg) (addr, fake_args args)
         print_lsval args
         print_aval aa
-  | OKloadRange (chk, addr, args, hc) ->
-      fprintf pp "OKloadRange%a (%s, %a, %a)"
+  | OKvalidAccess (perm, chk, addr, args, hc) ->
+      fprintf pp "OKloadRange%a (%s, %s, %a, %a)"
         print_sval_hc hc
+        (name_of_permission perm)
         (name_of_chunk chk)
         (print_addressing reg) (addr, fake_args args)
         print_lsval args

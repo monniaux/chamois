@@ -38,6 +38,12 @@ Import ListNotations.
 
 (** Semantics *)
 
+Definition mem_valid_accessv (m : mem) (chk : memory_chunk) (a : val) (p : permission) : Prop :=
+  match a with
+  | Vptr b ofs => Mem.valid_access m chk b (Ptrofs.unsigned ofs) p
+  | _ => False
+  end.
+
 Fixpoint eval_sval ctx (sv: sval): option val :=
   match sv with
   | Sinput trg r _ => Some (crsb ctx trg r)
@@ -112,10 +118,13 @@ with eval_okclauseb ctx (okc : okclause) : bool :=
   | OKaddrMatch addr lsv av _ =>
       if_Some_dec (eval_list_sval ctx lsv) (fun vargs =>
       adp_addr_match_dec (cge ctx) (ctx_bc ctx) (csp ctx) addr vargs av)
-  | OKloadRange chk addr lsv _ =>
+  | OKvalidAccess perm chk addr lsv _ =>
       ex_Some_dec (eval_list_sval ctx lsv) (fun args =>
       ex_Some_dec (eval_addressing (cge ctx) (csp ctx) addr args) (fun a =>
-      alive_dec (Mem.loadv chk (cm0 ctx) a)))
+      match a return let P := mem_valid_accessv (cm0 ctx) chk a perm in {P}+{~P} with
+      | Vptr b ofs => Mem.valid_access_dec (cm0 ctx) chk b (Ptrofs.unsigned ofs) perm
+      | _ => right (fun f => f)
+      end))
   end.
 
 Lemma eval_list_sval_eq ctx lsv:
@@ -189,10 +198,10 @@ Definition eval_okclause ctx (c : okclause) : Prop :=
   | OKaddrMatch addr lsv av _ =>
       if_Some (eval_list_sval ctx lsv) (fun vargs =>
       adp_addr_match (cge ctx) (ctx_bc ctx) (csp ctx) addr vargs av)
-  | OKloadRange chk addr lsv _ =>
+  | OKvalidAccess perm chk addr lsv _ =>
       ex_Some (eval_list_sval ctx lsv) (fun args =>
       ex_Some (eval_addressing (cge ctx) (csp ctx) addr args) (fun a =>
-      alive (Mem.loadv chk (cm0 ctx) a)))
+      mem_valid_accessv (cm0 ctx) chk a perm))
   end.
 
 Lemma proj_sumbool_true_iff [P] (p : {P}+{~P}):
@@ -486,20 +495,22 @@ Proof.
 Qed.
 Local Hint Resolve valid_pointer_preserv: core.
 
-Lemma loadRange_preserved ctx sm m chk a
+Lemma mem_valid_access_preserv ctx sm m chk b p perm
   (EVAL : eval_smem ctx sm = Some m):
-  alive (Mem.loadv chk (cm0 ctx) a) <-> alive (Mem.loadv chk m a).
+  Mem.valid_access (cm0 ctx) chk b p perm <-> Mem.valid_access m chk b p perm.
 Proof.
-  unfold Mem.loadv; autodestruct; try reflexivity.
-  split;
-  intro LOAD; apply elim_alive in LOAD as (m' & LOAD);
-  apply Mem.load_valid_access in LOAD; unfold Mem.valid_access, Mem.range_perm in LOAD;
-  (* FIXME: setoid_rewrite fails in Coq 8.14 *)
-  (eapply and_iff_compat_r in LOAD; [|
-    do 2 (eapply Morphisms_Prop.all_iff_morphism; intro);
-    (idtac + symmetry); solve [eapply mem_perm_preserv; eauto]]);
-  apply Mem.valid_access_load in LOAD as (? & ->);
-  congruence.
+  unfold Mem.valid_access, Mem.range_perm.
+  apply and_iff_compat_r.
+  do 2 (apply Morphisms_Prop.all_iff_morphism; intro).
+  eapply mem_perm_preserv, EVAL.
+Qed.
+
+Lemma mem_valid_accessv_preserv ctx sm m chk a perm
+  (EVAL : eval_smem ctx sm = Some m):
+  mem_valid_accessv (cm0 ctx) chk a perm <-> mem_valid_accessv m chk a perm.
+Proof.
+  unfold mem_valid_accessv; destruct a; try reflexivity.
+  eapply mem_valid_access_preserv, EVAL.
 Qed.
 
 (** Map [reg -> option sval] *)
@@ -1395,6 +1406,18 @@ Qed.
 Lemma set_smem_rel sis sm:
   sis_rel sis (set_smem sm sis).
 Proof. sis_rel_tac. Qed.
+
+Lemma set_smem_morph ctx sm0 sm1 sis0 sis1
+  (SIS_EQ : sistate_eq ctx sis0 sis1)
+  (SM_EQ  : smem_equiv ctx sm0 sm1):
+  sistate_eq ctx (set_smem sm0 sis0) (set_smem sm1 sis1).
+Proof.
+  constructor; try apply SIS_EQ.
+  - rewrite !ok_set_smem, SM_EQ.
+    apply sis_ok_morph in SIS_EQ as ->.
+    reflexivity.
+  - apply SM_EQ.
+Qed.
 
 
 Program Definition add_pre (p : okpred) (sis : sistate): sistate :=
@@ -2333,9 +2356,9 @@ with okclause_subst substm subst ok : okclause :=
   | OKaddrMatch addr lsv av hid =>
       let lsv' := lsv_subst lsv in
       OKaddrMatch addr lsv' av hid
-  | OKloadRange chk addr lsv hid =>
+  | OKvalidAccess perm chk addr lsv hid =>
       let lsv' := lsv_subst lsv in
-      OKloadRange chk addr lsv' hid
+      OKvalidAccess perm chk addr lsv' hid
   end.
 
 Lemma lsv_subst_eq sm sv lsv:
@@ -2381,7 +2404,7 @@ Proof.
     apply adp_cond_promotable_valid_pointer_eq; eauto.
   - apply rew_proj_sumbool_dec.
     unfold ex_Some; repeat autodestruct; try reflexivity; intros.
-    eapply loadRange_preserved; eauto.
+    eapply mem_valid_accessv_preserv; eauto.
 Qed.
 
 Lemma sv_subst_correct sv:

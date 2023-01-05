@@ -117,61 +117,35 @@ Global Opaque cbranch_expanse.
 
 (** ** Assignment of memory *)
 
-Definition hrewrite_store (sm: smem)
-  (chunk: memory_chunk) (addr: addressing) (lsv: list_sval) sinfo (sv : sval)
-  : ?? smem :=
-  match rewrite_store RRULES sm chunk addr lsv sinfo sv with
-  | Some fsv => @fsmem_proj HCF HC fsv
-  | None => @hSstore HCF sm chunk addr lsv sinfo sv
-  end.
-
-(* In order to obtain [hrs_ok_store_okpreserv], we cannot assume here that [sm] evaluates without error. *)
-Lemma hrewrite_store_correct sm chunk addr lsv aaddr sv:
-  WHEN hrewrite_store sm chunk addr lsv aaddr sv ~> rew THEN
-  forall ctx,
-  smem_equiv ctx rew (fSstore sm chunk addr lsv aaddr sv).
-Proof.
-  unfold hrewrite_store.
-  case rewrite_store as [rew|] eqn:REW0; intros rew' REW ctx.
-  + apply fsmem_proj_correct in REW. rewrite <- REW.
-    eapply rewrite_store_correct in REW0; eauto.
-  + apply hSstore_correct in REW; eauto.
-Qed.
-Global Opaque hrewrite_store.
-
-
-Definition hrexec_store chunk addr args src iinfo hrs: ?? ristate :=
+Definition hrexec_store m chk addr args src iinfo hrs: ?? ristate :=
   DO hargs <~ @hrs_lr_get HCF hrs args;;
-  DO hsrc <~ @hrs_sreg_get HCF hrs src;;
-  DO hm <~ hrewrite_store hrs chunk addr hargs (store_info_of_iinfo iinfo) hsrc;;
-  RET (rset_smem hm hrs).
+  DO hsrc  <~ @hrs_sreg_get HCF hrs src;;
+  @hrs_set_store HCF HC RRULES m (ris_smem hrs) chk addr hargs hsrc (BTL.store_info_of_iinfo iinfo) hrs.
 
-Lemma hrexec_store_spec m chunk addr args src iinfo hrs:
-  WHEN hrexec_store chunk addr args src iinfo hrs ~> hrs' THEN
-  forall ctx sis
-  (RR: ris_refines_ok ctx hrs sis),
+Lemma hrexec_store_spec ctx sis m chunk addr args src iinfo hrs
+  (RR: ris_refines_ok ctx hrs sis):
+  WHEN hrexec_store m chunk addr args src iinfo hrs ~> hrs' THEN
   exists sis',
     sexec_store chunk addr args src iinfo sis = Some sis' /\
     ris_refines m ctx hrs' sis'.
 Proof.
-  unfold hrexec_store, sexec_store.
-  wlp_seq; intros hargs GARGS hsrc GSRC hm REW; intros.
-    eapply hrs_lr_get_spec   in GARGS as (sargs & -> & EQA); eauto.
-    eapply hrs_sreg_get_spec in GSRC  as (ssrc  & -> & EQS); eauto.
-    eapply hrewrite_store_correct in REW.
+  unfold hrexec_store, sexec_store; wlp_seq.
+  intros hargs GARGS hsrc GSRC hrs' STORE.
+  eapply hrs_lr_get_spec_alive   in GARGS as (sargs & -> & EQA & AARGS); eauto.
+  eapply hrs_sreg_get_spec_alive in GSRC  as (ssrc  & -> & EQS & ASRC ); eauto.
   eexists; split. reflexivity.
-  apply rset_mem_correct1; auto.
-  rewrite REW; auto. simpl. erewrite MEM_EQ, EQA, EQS; eauto.
+  eapply hrs_set_store_spec in STORE; eauto using ris_refines_ok_rmem.
+  refine (ris_refines_morph _ STORE).
+  apply set_smem_morph. reflexivity.
+  simpl; rewrite EQA, EQS; apply MEM_EQ in RR as ->; reflexivity.
 Qed.
 
-Lemma hrs_ok_store_okpreserv ctx chunk addr args aaddr src hrs:
-  WHEN hrexec_store chunk addr args aaddr src hrs ~> rst THEN
-  ris_ok ctx rst -> ris_ok ctx hrs.
+Lemma hrexec_store_rel m chunk addr args aaddr src hrs:
+  WHEN hrexec_store m chunk addr args aaddr src hrs ~> rst THEN
+  ris_rel m hrs rst.
 Proof.
   unfold hrexec_store; wlp_seq; intros.
-  exploit hrewrite_store_correct; eauto. intros MEM_EQ.
-  rewrite ok_rset_mem in H2 by (rewrite MEM_EQ; simpl; intros ->; repeat autodestruct).
-  apply H2.
+  apply hrs_set_store_rel.
 Qed.
 Global Opaque hrexec_store.
 
@@ -331,7 +305,7 @@ Fixpoint hrexec_rec (m : se_mode) ib hrs (k: ristate -> ?? rstate): ?? rstate :=
                     (Rload trap chunk addr iinfo.(addr_aval)) lsv (Some iinfo) hrs.(ris_smem) hrs;;
       k next
   | Bstore chunk addr args src iinfo =>
-      DO next <~ hrexec_store chunk addr args src iinfo hrs;;
+      DO next <~ hrexec_store m chunk addr args src iinfo hrs;;
       k next
  (* composed instructions *)
   | Bseq ib1 ib2 =>
@@ -374,7 +348,7 @@ Proof.
   - (* Bload *)
     exploit @hrs_rsv_set_rel; eauto using RRL_OK.
   - (* Bstore *)
-    exploit hrs_ok_store_okpreserv; eauto.
+    exploit hrexec_store_rel; eauto using RRL_OK.
   - (* Bcond *)
     apply hrs_add_okset_rel in Hexta1, Hexta3.
     destruct eval_scondition as [[|]|] in ROUT;
@@ -423,10 +397,7 @@ Proof.
     apply wrst_ref; constructor; simpl; auto.
   - (* Bop *)
     intros lsv LSV ok OK hrs1 ADD next SET rst K; unfold sexec_op.
-    eapply hrs_lr_get_spec in LSV as (lsv' & LSV_GET & LSV_EQ); eauto.
-      rewrite LSV_GET.
-    assert (AARG : alive (eval_list_sval ctx lsv))
-      by (rewrite LSV_EQ; eapply sis_get_reg_lmap_nofail; eauto using SOK).
+    eapply hrs_lr_get_spec_alive in LSV as (lsv' & -> & LSV_EQ & AARG); eauto.
     eapply CONT; eauto.
     (* add_okpred *)
     set (sis1 := add_pre _ sis).
@@ -442,21 +413,17 @@ Proof.
       { apply hrs_rsv_set_rel in SET. apply SET. }
       { apply set_sreg_rel. }
     clear RR1; intro RR1.
-    replace (lmap_sv sis args) with (lmap_sv sis1 args) in LSV_GET
-      by (clear; induction args; f_equal).
-    eapply hrs_rsv_set_spec in SET as RR2; eauto; cycle 1.
-      { apply RR1. }
+    eapply hrs_rsv_set_spec in SET as RR2; eauto.
+      2:{ eapply ris_refines_ok_rmem, RR1. }
     eapply ris_refines_morph. 2:exact RR2.
     apply set_sreg_morph. reflexivity.
     simpl; rewrite LSV_EQ; reflexivity.
   - (* Bload *)
     intros lsv LSV next SET rst K; unfold sexec_load.
-    eapply hrs_lr_get_spec in LSV as (lsv' & LSV_GET & LSV_EQ); eauto.
-      rewrite LSV_GET.
+    eapply hrs_lr_get_spec_alive in LSV as (lsv' & -> & LSV_EQ & AARG); eauto.
     eapply CONT; eauto.
-    eapply hrs_rsv_set_spec in SET as RR1; eauto; cycle 1.
-      { rewrite LSV_EQ; eapply sis_get_reg_lmap_nofail; eauto using SOK. }
-      { apply RR. }
+    eapply hrs_rsv_set_spec in SET as RR1; cycle 1; eauto.
+      { eapply ris_refines_ok_rmem, RR. }
     eapply ris_refines_morph. 2:exact RR1.
     apply set_sreg_morph. reflexivity.
     apply root_apply_morph_equiv.
@@ -474,10 +441,7 @@ Proof.
   - (* Bcond *)
     intros lsv LSV ok OK hrs1 ADD1 ((cond0, vargs), pre) BRANCH; wlp_seq;
     intros hrs2 ADD2 ifso0 RECso ifnot0 RECnot.
-    eapply hrs_lr_get_spec in LSV as (lsv' & LSV_GET & LSV_EQ); eauto.
-      rewrite LSV_GET.
-    assert (AARG : alive (eval_list_sval ctx lsv))
-      by (rewrite LSV_EQ; eapply sis_get_reg_lmap_nofail; eauto using SOK).
+    eapply hrs_lr_get_spec_alive in LSV as (lsv' & -> & LSV_EQ & AARG); eauto.
     set (sis1 := add_pre _ sis).
     (* add pre *)
     assert (RR1: ris_refines m ctx hrs1 sis1). {
@@ -507,8 +471,6 @@ Proof.
       { simpl. case eval_scondition as [[|]|]. 3:apply error_sis_rel.
         all:destruct get_soutcome eqn:GET; eapply sexec_rec_rel; eauto. }
     clear RR1 RR2; intro RR2.
-    replace (lmap_sv sis args) with (lmap_sv sis1 args) in LSV_GET
-      by reflexivity.
     eapply cbranch_expanse_spec in BRANCH; eauto.
     unfold rst_refines; simpl; rewrite BRANCH; auto.
       2:{ apply PRE; apply RR2. }

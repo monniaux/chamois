@@ -62,8 +62,8 @@
      y := load [x];    versus z := load[x]
             { z := y }
 
-     SJ res: { OKloadRange(x); z := x }
-     IT res: { OKloadRange(x); z := x }
+     SJ res: { OKvalidAccess(Readable, x); z := x }
+     IT res: { OKvalidAccess(Readable, x); z := x }
 
   Example of invalid transformation (with bad liveness info):
 
@@ -71,8 +71,8 @@
      y := load [z1];    versus   y := load [z2];
      y := x        ;    versus   y := x
             { y := y }
-     SJ res: { OKloadRange(z1);   y := x }
-     IT res: { OKloadRange(dead); y := x } REJECTED
+     SJ res: { OKvalidAccess(Readable, z1);   y := x }
+     IT res: { OKvalidAccess(Readable, dead); y := x } REJECTED
 
   Example of valid transformation (dead code elimination):
 
@@ -81,7 +81,7 @@
      y := x        ;    versus   y := x
             { y := y }
 
-     SJ res: { OKloadRange(z1);  y := x }
+     SJ res: { OKvalidAccess(Readable, z1);  y := x }
      IT res: { y := x }
 
 
@@ -118,6 +118,7 @@ Require Import OptionMonad.
 Require Export Impure.ImpHCons.
 Require Import ValueDomain.
 Require Import IntPromotionCommon.
+Require Memtype.
 Import HConsing.
 
 Local Open Scope option_monad_scope.
@@ -155,7 +156,8 @@ with okclause :=
   | OKpromotableOp   (op   : operation) (prom : op_promotion_ceq)   (sargs : list_sval) (hid : hashcode)
   | OKpromotableCond (cond : condition) (prom : cond_promotion_ceq) (sargs : list_sval) (hid : hashcode)
   | OKaddrMatch (addr : addressing) (lsv : list_sval) (av : aval) (hid : hashcode)
-  | OKloadRange (chunk : memory_chunk) (addr : addressing) (lsv : list_sval) (hid : hashcode)
+  | OKvalidAccess (perm : Memtype.permission) (chunk : memory_chunk)
+      (addr : addressing) (lsv : list_sval) (hid : hashcode)
 .
 
 Definition fst_lsv lsv :=
@@ -555,7 +557,7 @@ with okclausedep (okc : okclause) trg r: Prop :=
   | OKfalse _ => False
   | OKalive sv _ => svdep sv trg r
   | OKpromotableOp _ _ sargs _ | OKpromotableCond _ _ sargs _ => lsvdep sargs trg r
-  | OKaddrMatch _ sargs _ _ | OKloadRange _ _ sargs _ => lsvdep sargs trg r
+  | OKaddrMatch _ sargs _ _ | OKvalidAccess _ _ _ sargs _ => lsvdep sargs trg r
   end.
 
 (* [svfree sv r] holds when [sv] does not depend on [r] *)
@@ -591,7 +593,7 @@ with okclausefreem (okc : okclause): Prop :=
   | OKfalse _ => True
   | OKalive sv _ => svfreem sv
   | OKpromotableOp _ _ _ _ | OKpromotableCond _ _ _ _ => False
-  | OKaddrMatch _ _ _ _ | OKloadRange _ _ _ _ => False
+  | OKaddrMatch _ _ _ _ | OKvalidAccess _ _ _ _ _ => False
   end.
 
 (* [sv_trg_free] holds when [sv] does not depend on the regset of the target *)

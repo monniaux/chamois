@@ -320,7 +320,7 @@ Definition simu_check_single (RRULES: rrules_set) (f1 f2: function)
   let se_mode_trg := se_mode_set_ok_equiv false se_mode in
   let hrs_ini_states     := @hrs_ini_states HCF HC RRULES            in
   let hrexec             := @hrexec HCF HC RRULES                    in
-  let meminv_rfv         := @meminv_rfv HCF                          in
+  let meminv_rfv         := @meminv_rfv HCF HC RRULES                in
   let hrs_check_match_si := hrs_check_match_si HCF HC RRULES se_mode in
   (** performing the hash-consed executions *)
   DO ini12 <~ hrs_ini_states se_mode (gm pc);;
@@ -331,9 +331,10 @@ Definition simu_check_single (RRULES: rrules_set) (f1 f2: function)
   (*DEBUG("hrexec ibf2=>OK");;*)
   (** simulation test *)
   rst_simu_check (fun end1 fin1 end2 fin2 =>
-    assert_okset_incl (ris_pre end2) (ris_pre end1);;
     sfval_simu_check fin1 fin2;;
-    DO mI <~ meminv_rfv end2 (fun pc => meminv (gm pc)) fin1;;
+    DO mI <~ meminv_rfv se_mode_trg end2 (fun pc => meminv (gm pc)) fin1;;
+    let (mI, mIok) := mI in
+    assert_okset_incl (OKset.union (ris_pre end2) mIok) (ris_pre end1);;
     phys_check (ris_smem end1) mI "simu_check_single: memory invariant";;
     let endE := rset_smem (ris_smem end2) end1 in
     hrs_check_match_si (fun pc => history (gm pc)) endE fin1 endE;;
@@ -379,30 +380,26 @@ Proof.
   eapply rst_simu_check_spec in CHK; eauto using ROK.
   rewrite RGET2 in CHK.
   revert CHK; generalize (); refine (revert_wlp _); wlp_seq.
-  intros () CHK_ok () CHK_sfv mI MEMI () CHK_mem.
+  intros () CHK_sfv (mI, mIok) MEMI; wlp_seq.
+  intros () CHK_ok () CHK_mem.
   set (endE := rset_smem (ris_smem end2) end1).
   intros () CHK_H () CHK_G.
   apply phys_check_correct in CHK_mem; subst mI.
+  apply assert_okset_incl_correct in CHK_ok.
+  setoid_rewrite OKset.eval_union in CHK_ok.
+  ecase CHK_ok as (OK_end2 & OK_mI). apply RR_end1.
 
   (* The target state is ok *)
-  apply ok_ref in RR_end2. 2:{
-    constructor.
-    - intro; eapply meminv_rfv_strict in MEMI; eauto.
-      eapply RR_end1 in MEMI; auto.
-    - apply assert_okset_incl_correct in CHK_ok.
-      apply CHK_ok, RR_end1.
-  }
+  apply (ok_ref OK_end2) in RR_end2.
   forward1 RFV2. { apply RR_end2. }
   do 2 (split; [apply RR_end2|]).
 
   (* State with the memory of the target and the registers of the source *)
   set (sisE := set_smem (sis_smem sis2) sis1).
   assert (RR_E : ris_refines_ok ctx endE sisE). {
-    apply ok_ref with (m := se_mode).
-    - constructor. apply RR_end2. apply RR_end1.
-    - apply rset_mem_correct1.
-      + apply RR_end1.
-      + apply RR_end2.
+    constructor; try apply RR_end1.
+    - apply ok_set_smem; split. apply RR_end1. apply RR_end2.
+    - apply RR_end2.
   }
 
   (* Check the final value *)
@@ -415,7 +412,7 @@ Proof.
   do 2 (split; [solve [eapply hrs_check_match_si_spec; eauto]|]).
 
   (* Check the memory invariant *)
-  eapply meminv_rfv_spec in MEMI as (im & MEMI & EMEM); eauto.
+  eapply meminv_rfv_spec in MEMI as (im & MEMI & EMEM & _); eauto.
   exists im; split.
   - erewrite <- meminv_sfv_morph; eauto.
   - rewrite <- EMEM. symmetry; apply RR_end1.
