@@ -158,6 +158,19 @@ Module BTL_LazyCodeproof := BTL_BlockSimulationCompproof BTL_LazyCodeOracle BTL_
 
 Module BTL_LazyCode := BTL_LazyCodeproof.
 
+(** Store motion *)
+
+Module BTL_StoreMotionOracle <: BTL_BlockSimulationConfig.
+  Axiom btl_optim_oracle: BTL.function -> BTL.code * function_info * gluemap.
+  Extract Constant btl_optim_oracle => "BTL_BlockOptimizer.btl_store_motion_oracle".
+  Definition btl_rrules (_ : unit) : rrules_set
+    := RRstoreMotion.
+End BTL_StoreMotionOracle.
+
+Module BTL_StoreMotionproof := BTL_BlockSimulationCompproof BTL_StoreMotionOracle BTL_NoAnalysis.
+
+Module BTL_StoreMotion := BTL_StoreMotionproof.
+
 (** Superblocks scheduling pass *)
 Module BTL_SchedulingOracle <: BTL_BlockSimulationConfig.
   Axiom btl_optim_oracle: BTL.function -> BTL.code * function_info * gluemap.
@@ -262,6 +275,7 @@ Module BTL_BBpasses.
       mkpass RTLtoBTL_BBlocks.match_prog
     else mkpass RTLtoBTL_BBlocksSNodes.match_prog)
     ::: pass_if Compopts.optim_lct BTL_LazyCode.pass
+    ::: pass_if Compopts.optim_store_motion BTL_StoreMotion.pass
     ::: pass_if Compopts.optims_expanse BTL_Expansions.pass
     ::: mkpass BTLtoRTL_Classic.match_prog
     ::: pass_nil _.
@@ -273,9 +287,11 @@ Module BTL_BBpasses.
     else RTLtoBTL_BBlocksSNodes.transf_program p;
     do p1 <- if Compopts.optim_lct tt then
       BTL_LazyCode.transf_program btlp else OK btlp;
-    do p2 <- if Compopts.optims_expanse tt then
-      BTL_Expansions.transf_program p1 else OK p1;
-    BTLtoRTL_Classic.transf_program p2.
+    do p2 <- if Compopts.optim_store_motion tt then
+      BTL_StoreMotion.transf_program p1 else OK p1;
+    do p3 <- if Compopts.optims_expanse tt then
+      BTL_Expansions.transf_program p2 else OK p2;
+    BTLtoRTL_Classic.transf_program p3.
 
 End BTL_BBpasses.
 
@@ -292,7 +308,8 @@ Module BTL_BBpassesproof.
     destruct btl_bb; simpl; [| discriminate H].
     apply bind_inversion in H as (btlp & P0 & H).
     apply bind_inversion in H as (p1   & P1 & H).
-    apply bind_inversion in H as (p2   & P2 & TP).
+    apply bind_inversion in H as (p2   & P2 & H).
+    apply bind_inversion in H as (p3   & P3 & TP).
     exists btlp; split. {
       destruct optim_lct.
       - apply RTLtoBTL_BBlocksSNodes.transf_program_match; auto.
@@ -301,6 +318,9 @@ Module BTL_BBpassesproof.
       destruct optim_lct; [|congruence].
       apply BTL_LazyCode.transf_program_match; auto. }
     exists p2; split. {
+      destruct optim_store_motion; [|congruence].
+      apply BTL_StoreMotion.transf_program_match; auto. }
+    exists p3; split. {
       destruct optims_expanse; [|congruence].
       apply BTL_Expansions.transf_program_match; auto. }
     exists tp; split. {
@@ -320,20 +340,24 @@ Module BTL_BBpassesproof.
     forward_simulation (RTL.semantics prog) (RTL.semantics tprog).
   Proof.
     revert TRANSF; unfold match_prog, bb_passes, pass_if; simpl.
-    intros (p1 & P1 & p2 & P2 & p3 & P3 & ? & P4 & ?); subst.
+    intros (p1 & P1 & p2 & P2 & p3 & P3 & p4 & P4 & ? & P5 & ?); subst.
     apply compose_forward_simulations with (L2 := sem AnnotNone p1); [|
     apply compose_forward_simulations with (L2 := sem AnnotNone p2); [|
-    apply compose_forward_simulations with (L2 := sem AnnotNone p3)  ]].
+    apply compose_forward_simulations with (L2 := sem AnnotNone p3); [|
+    apply compose_forward_simulations with (L2 := sem AnnotNone p4) ]]].
     - revert P1; case optim_lct; simpl.
       + apply RTLtoBTL_BBlocksSNodes.transf_program_correct.
       + apply RTLtoBTL_BBlocks.transf_program_correct.
     - revert P2; case optim_lct; simpl.
       + apply BTL_LazyCode.transf_program_correct.
       + intros ->. apply forward_simulation_refl.
-    - revert P3; case optims_expanse.
+    - revert P3; case optim_store_motion.
+      + apply BTL_StoreMotion.transf_program_correct.
+      + intros ->. apply forward_simulation_refl.
+    - revert P4; case optims_expanse.
       + apply BTL_Expansions.transf_program_correct.
       + intros ->. apply forward_simulation_refl.
-    - revert P4. apply BTLtoRTL_Classic.transf_program_correct.
+    - revert P5. apply BTLtoRTL_Classic.transf_program_correct.
   Qed.
 
   End PRESERVATION.

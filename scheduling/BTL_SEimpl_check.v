@@ -213,6 +213,8 @@ Qed.
 Global Opaque list_builtin_arg_simu_check.
 Local Hint Resolve list_builtin_arg_simu_check_correct: wlp.
 
+(* NOTE: for handwritten examples, it is necessary to change the [phys_check] on [node] into
+         [struct_check] *)
 Definition sfval_simu_check (sfv1 sfv2: rfval): ?? unit :=
   match sfv1, sfv2 with
   | Sgoto e1, Sgoto e2 =>

@@ -74,6 +74,8 @@ let get_flct_promote () : bool =
     if Configuration.arch = "riscV" then !option_flct_promote
     else false (* not implemented *)
 let option_flct_alias_abs = ref true
+
+let option_fstore_motion = ref false
                 
 let option_fifconversion = ref true
 let option_Obranchless = ref false
@@ -151,6 +153,6 @@ let option_retaddr_pac = ref true
 let option_aarch64_has_pac = ref false
 let option_ffinal_renumber = ref true
 let get_optims_expanse () = !option_fexpanse_rtlcond || !option_fexpanse_others
-let get_btl_bb () = get_optims_expanse() || !option_flct
+let get_btl_bb () = get_optims_expanse() || !option_flct || !option_fstore_motion
 let get_btl_sb () = !option_reg_renaming || !option_if_lift || !option_fprepass
 let main_function_name = ref "main"

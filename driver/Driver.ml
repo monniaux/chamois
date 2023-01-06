@@ -466,6 +466,7 @@ let cmdline_actions =
   @ [ Exact "-flct-tlimit", Integer (fun n -> option_flct_tlimit := n) ]
   @ [ Exact "-flct-nlimit", Integer (fun n -> option_flct_nlimit := n) ]
   @ f_opt "lct-alias-abs" option_flct_alias_abs
+  @ f_opt "store-motion" option_fstore_motion
   @ f_opt "prepass" option_fprepass
   @ f_opt "prepass-alias-rel" option_fprepass_alias_rel
   @ f_opt "prepass-alias-abs" option_fprepass_alias_abs

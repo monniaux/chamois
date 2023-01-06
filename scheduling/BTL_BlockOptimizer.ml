@@ -128,6 +128,21 @@ let btl_scheduling_oracle f =
   if BTL_IfLiftingOracle.save_stats then BTL_IfLiftingOracle.write_stats ();
   ((btl_optim, f.fn_info), gm)
 
+let btl_store_motion_oracle (f : BTL.coq_function) : (BTL.code * BTL.function_info) * BTL_Invariants.gluemap =
+  (* Handwritten output. For the verifier to accept it, it is necessary to replace the [phys_check] of [Sgoto]
+     with a [struct_check] in [sfval_simu_check] in BTL_SEimpl_check *)
+  StoreMotionExamples.(
+  debug_flag := true;
+  Printf.fprintf stderr "=================== source program ===================\n%a\n"
+    print_btl_code f.fn_code;
+  let btl_optim = generate_code f.fn_code test3_trg in
+  Printf.fprintf stderr "=================== target program ===================\n%a\n"
+    print_btl_code btl_optim;
+  flush stderr;
+  debug_flag := false;
+  ((btl_optim, f.fn_info), generate_gm test3_gm))
+
+
 let btl_expansions_rrules () = BTL_SEsimuref.RRexpansions
 
 let btl_lazy_code_rrules  () = BTL_SEsimuref.RRlct (!Clflags.option_flct_sr, !Clflags.option_flct_alias_abs)

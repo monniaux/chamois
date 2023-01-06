@@ -126,7 +126,10 @@ Parameter optim_lct : unit -> bool.
 (* flct-promote *)
 Parameter optim_lct_promote : unit -> bool.
 
-(* btl_bb = optims_expanse \/ optim_lct *)
+(* fstore-motion *)
+Parameter optim_store_motion : unit -> bool.
+
+(* btl_bb = optims_expanse \/ optim_lct \/ option_store_motion *)
 Parameter btl_bb : unit -> bool.
 
 (* btl_sb = freg-renaming \/ fif-lift \/ fprepass *)
