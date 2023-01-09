@@ -4,6 +4,7 @@ open Registers
 open BTLtypes
 open RTLcommonaux
 open Datatypes
+open Camlcoq
 open BTL_Invariants
 
 (** Ghostfields related functions *)
@@ -253,3 +254,42 @@ let build_liveness_invariants elts gm =
     (fun (n, ibf) -> gm := add_outputs_in_gm n !gm ibf.binfo.input_regs Gluing)
     elts;
   !gm
+
+(* Dependencies of BTL instructions *)
+
+(* returns the lists of registers read and written by the top level BTL instruction *)
+let instr_all_deps : BTL.iblock -> reg list * reg list =
+  function
+  | Bop (_, args, dst, _) | Bload (_, _, _, args, dst, _) -> (args, [dst])
+  | Bstore (_, _, args, src, _) -> (src :: args, [])
+  | Bnop _ | Bseq _ -> ([], [])
+  | Bcond (_, args, _, _, _) -> (args, [])
+  | BF (fin, _) ->
+      match fin with
+      | Bgoto _ -> ([], [])
+      | Breturn res ->
+           ((match res with None -> [] | Some res -> [res]), [])
+      | Bcall (_, fn, args, dst, _) ->
+           ((match fn with Coq_inl r -> r :: args | Coq_inr _ -> args), [dst])
+      | Btailcall (_, fn, args) ->
+           ((match fn with Coq_inl r -> r :: args | Coq_inr _ -> args), [])
+      | Bbuiltin (_, args, dst, _) ->
+           (AST.params_of_builtin_args args, AST.params_of_builtin_res dst)
+      | Bjumptable (arg, _) -> ([arg], [])
+
+(* return [n] such that all register strictly greater than [n] are unused *)
+let btl_max_reg (btl : BTL.code) (params : reg list) : int =
+  let ret = ref 0 in
+  let acc (r : reg) = ret := max !ret (P.to_int r) in
+  let rec iter_iblock (ib : iblock) =
+    let src, dst = instr_all_deps ib in
+    List.iter acc src; List.iter acc dst;
+    match ib with 
+    | Bseq (ib0, ib1) | Bcond (_, _, ib0, ib1, _) ->
+        iter_iblock ib0; iter_iblock ib1
+    | _ -> ()
+  in
+  List.iter acc params;
+  PTree.fold (fun () _ ib -> iter_iblock ib.entry) btl ();
+  !ret
+

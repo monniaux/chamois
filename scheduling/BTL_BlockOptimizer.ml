@@ -129,19 +129,15 @@ let btl_scheduling_oracle f =
   ((btl_optim, f.fn_info), gm)
 
 let btl_store_motion_oracle (f : BTL.coq_function) : (BTL.code * BTL.function_info) * BTL_Invariants.gluemap =
-  (* Handwritten output. For the verifier to accept it, it is necessary to replace the [phys_check] of [Sgoto]
-     with a [struct_check] in [sfval_simu_check] in BTL_SEimpl_check *)
-  StoreMotionExamples.(
-  debug_flag := true;
-  Printf.fprintf stderr "=================== source program ===================\n%a\n"
-    print_btl_code f.fn_code;
-  let btl_optim = generate_code f.fn_code test3_trg in
-  Printf.fprintf stderr "=================== target program ===================\n%a\n"
-    print_btl_code btl_optim;
-  flush stderr;
-  debug_flag := false;
-  ((btl_optim, f.fn_info), generate_gm test3_gm))
-
+  let need_dce = update_liveness_btl f.fn_code in
+  let f =
+    if need_dce then {f with fn_code = btl_simple_dead_code_elimination f.fn_code}
+    else f
+  in
+  let btl_optim, gm, an = StoreMotionOracle.transfer f in
+(*  PrintGV.to_file "BTL_store_motion.GV" StoreMotionOracle.print_analysis (btl_optim, an); *)
+(*  PrintGV.to_file "BTL_store_motion.GV" PrintBTL_GV.btl_gm (btl_optim, gm); *)
+  ((btl_optim, f.fn_info), gm)
 
 let btl_expansions_rrules () = BTL_SEsimuref.RRexpansions
 

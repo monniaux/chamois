@@ -19,6 +19,13 @@ open RTLcommonaux
 let print_aaddr_annot_opt = ref false
 let print_sval_hashcode_opt = ref true
 
+let rec print_list ?(sep=fun pp -> fprintf pp ", ") f pp = function
+  | []      -> ()
+  | [x]     -> f pp x
+  | x :: xs -> f pp x;
+               sep pp;
+               print_list ~sep f pp xs
+
 let reg pp r = fprintf pp "x%d" (P.to_int r)
 
 let rec regs pp = function
@@ -215,6 +222,17 @@ let print_ival pp = function
       fprintf pp "Iop [%a, %a]" print_ireg_list args print_rop
         (rop, lir_to_lr args)
 
+let print_istore pp = function
+  | Coq_mk_istore (chk, addr, args, sinfo, src) ->
+      fprintf pp "%s[%a%a] <- %a"
+        (name_of_chunk chk)
+        (print_addressing reg) (addr, args)
+        print_aaddr sinfo.store_aaddr
+        reg src
+
+let print_imem =
+  print_list ~sep:(fun pp -> fprintf pp "; ") print_istore
+
 let rec lsval_length = function
   | Snil _ -> 0
   | Scons (_, lsv, _) -> 1 + lsval_length lsv
@@ -314,13 +332,6 @@ let rec print_list_sval pp = function
   | [] -> ()
   | sv :: l -> fprintf pp "%a, " print_sval sv; print_list_sval pp l
 
-let rec print_list ?(sep=fun pp -> fprintf pp ", ") f pp = function
-  | []      -> ()
-  | [x]     -> f pp x
-  | x :: xs -> f pp x;
-               sep pp;
-               print_list ~sep f pp xs
-
 let print_sreg sreg =
   List.iter
     (fun (n, sv) -> debug "%d |-> %a\n" (P.to_int n) print_sval sv)
@@ -344,23 +355,86 @@ let print_sstates sst1 sst2 =
   debug "Symbolic state 2:\n";
   print_sstate sst2
 
+let print_csasv pp name csasv =
+  if csasv.aseq <> []
+  then fprintf pp "%s.aseq := [%a]\n"
+          name
+          (print_list ~sep:(fun pp -> fprintf pp "; ")
+            (fun pp (r, iv) -> fprintf pp "%d <- %a" (P.to_int r) print_ival iv)) csasv.aseq;
+  if Registers.Regset.cardinal csasv.outputs > Camlcoq.Nat.of_int 0
+  then fprintf pp "%s.outputs := [%a]\n"
+          name
+          (print_list ~sep:(fun pp -> fprintf pp " ")
+            (fun pp n -> fprintf pp "%d" (P.to_int n))) (Registers.Regset.elements csasv.outputs)
+
+let print_invariant pp inv =
+  print_csasv pp "glue" inv.glue;
+  print_csasv pp "hist" inv.history;
+  if inv.meminv <> []
+  then fprintf pp "meminv := [%a]\n" print_imem inv.meminv
+
 let print_gluemap gm =
   if !debug_flag then
-    let print_invmap invmap s =
-      if List.length invmap.aseq > 0 then (
-        debug "%s.aseq := [" s;
-        List.iter
-          (fun (r, iv) -> debug "(%d, %a)" (P.to_int r) print_ival iv)
-          invmap.aseq;
-        debug " ]\n");
-      if Registers.Regset.cardinal invmap.outputs > Camlcoq.Nat.of_int 0 then (
-        debug "%s.outputs := " s;
-        print_regset invmap.outputs;
-        debug "\n")
-    in
     List.iter
-      (fun (n, inv) ->
-        debug "Invariants for block %d\n" (P.to_int n);
-        print_invmap inv.glue "glue";
-        print_invmap inv.history "hist")
+      (fun (n, inv) -> debug "Invariants for block %d\n%a" (P.to_int n) print_invariant inv)
       (sort_elts gm)
+
+module PrintGV = struct
+  (* Printing in Graphviz dot format *)
+  (* Because we need to escape HTML special characters, the output .GV file need to be preprocessed
+     with tools/preprocess_graphviz.gv before being displayed. *)
+
+  let node_code pp co =
+    fprintf pp "<VERBATIM>\n";
+    print_iblock pp true "" co;
+    fprintf pp "</VERBATIM>\n"
+
+  let node_text pp other (ibnum, ib) =
+    fprintf pp "<table border=\"1\" cellborder=\"0\" cellspacing=\"0\">\n";
+    fprintf pp "<tr><td>Block %d</td></tr>\n" (P.to_int ibnum);
+    fprintf pp "<hr/>\n";
+    other pp;
+    fprintf pp "<tr><td balign=\"left\">\n%a</td></tr>\n" node_code ib.entry;
+    fprintf pp "</table>\n"
+
+  let node_id pp ibnum =
+    fprintf pp "iblock%d" (P.to_int ibnum)
+
+  let node pp ibnum text =
+    fprintf pp "%a [ label=<\n%a> ]\n" node_id ibnum text ()
+
+  let node_exits pp (ibnum, ib) =
+    fprintf pp "%a -> {%a}\n"
+      node_id ibnum
+      (print_list ~sep:(fun pp -> fprintf pp " ") node_id)
+        (BTLcommonaux.successors_instr_btl ib.entry)
+
+  let graph pp p_node other (btl : BTL.code) =
+    fprintf pp "digraph BTL {\n";
+    fprintf pp "graph [layout=dot rankdir=TB]\n";
+    fprintf pp "node [shape=plain]\n";
+    let es = PTree.elements btl in
+    List.iter (p_node pp) es;
+    List.iter (node_exits pp) es;
+    other pp;
+    fprintf pp "}\n"
+
+  let btl pp (btl : BTL.code) =
+    graph pp (fun pp (ibnum, ib) -> node pp ibnum (fun pp () -> node_text pp (fun pp -> ()) (ibnum, ib)))
+             (fun pp -> ()) btl
+
+  let btl_gm pp ((btl, gm) : BTL.code * BTL_Invariants.gluemap) =
+    graph pp (fun pp (ibnum, ib) -> node pp ibnum (fun pp () -> node_text pp (fun pp ->
+        Option.iter
+          (fprintf pp "<tr><td balign=\"left\">\n<VERBATIM>\n%a</VERBATIM>\n</td></tr>" print_invariant)
+          (PTree.get ibnum gm);
+        fprintf pp "<hr/>"
+      ) (ibnum, ib)))
+      (fun pp -> ()) btl
+
+  let to_file (file : string) p btl =
+    let f = open_out file in
+    p f btl;
+    close_out f
+
+end
