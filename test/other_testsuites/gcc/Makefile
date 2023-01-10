@@ -1,4 +1,5 @@
 CCOMP=../../../ccomp -fall
+EXECUTE=
 
 CURL=curl
 
@@ -22,7 +23,12 @@ COMPILE_CFILES=$(filter-out $(COMPILE_BAD), $(COMPILE_ALL_CFILES))
 
 COMPILE_SFILES=$(COMPILE_CFILES:.c=.s)
 
-EXECUTE_BAD= $(addprefix execute/, $(file < execute_bad.lst) $(file < execute_syntax.lst))
+# The programs that currently don't work with CompCert
+EXECUTE_WRONG= 20050929-1.c # compile bug
+
+EXECUTE_CRASH= va-arg-21.out simd-1.out simd-2.out simd-4.out simd-6.out 20021127-1.out 20030714-1.out 20050316-1.out 20050316-2.out 20050316-3.out 20031003-1.out 20050604-1.out pr23135.out pr34099-2.out eeprof-1.out # core dump
+
+EXECUTE_BAD= $(addprefix execute/, $(EXECUTE_WRONG) $(file < execute_bad.lst) $(file < execute_syntax.lst))
 
 EXECUTE_ALL_CFILES= $(wildcard execute/*.c)
 
@@ -31,6 +37,8 @@ EXECUTE_CFILES=$(filter-out $(EXECUTE_BAD), $(EXECUTE_ALL_CFILES))
 EXECUTE_SFILES=$(EXECUTE_CFILES:.c=.s)
 
 EXECUTE_EXEFILES=$(EXECUTE_CFILES:.c=.exe)
+
+EXECUTE_OUTFILES=$(filter-out $(addprefix execute/, $(EXECUTE_CRASH)), $(EXECUTE_CFILES:.c=.out))
 
 bad :
 	@echo $(EXECUTE_BAD)
@@ -47,17 +55,29 @@ sfiles:
 compile_asm : $(COMPILE_SFILES)
 .PHONY: compile_asm
 
+compile_test : compile_asm
+.PHONY: compile_test
+
 execute_asm : $(EXECUTE_SFILES)
 .PHONY: execute_asm
 
 execute_exe: $(EXECUTE_EXEFILES)
 .PHONY: execute_ext
 
+execute_out: $(EXECUTE_OUTFILES)
+.PHONY: execute_out
+
+execute_test: $(EXECUTE_OUTFILES)
+.PHONY: execute_test
+
 %.s : %.c
 	$(CCOMP) -S $< -o $@
 
 %.exe : %.s
 	$(CCOMP) $< -o $@ -lm
+
+%.out %.err : %.exe
+	$(EXECUTE) ./$< >$*.out 2>$*.err
 
 compile/20151204.s : compile/20151204.c
 	$(CCOMP) -fall -fno-cse -fno-cse2 -fno-cse3 -dall -S $< -o $@ 
