@@ -73,6 +73,10 @@ execute_test: $(EXECUTE_OUTFILES)
 test: compile_test execute_test
 .PHONY: test
 
+clean:
+	-rm -rf compile execute
+.PHONY: clean
+
 %.s : %.c
 	$(CCOMP) -S $< -o $@
 
