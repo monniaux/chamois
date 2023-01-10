@@ -39,6 +39,7 @@ build_x86_64:
     - ulimit -s65536 && make -C test/random/yarpgen
     - ulimit -s65536 && make -C test/random/csmith
     - make -C test/random/ccg
+    - make -C test/other_testsuites/gcc download && make -C test/other_testsuites/gcc test
   rules:
     - if: '$CI_COMMIT_BRANCH == "chamois"'
       when: always
