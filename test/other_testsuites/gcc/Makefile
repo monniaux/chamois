@@ -70,6 +70,9 @@ execute_out: $(EXECUTE_OUTFILES)
 execute_test: $(EXECUTE_OUTFILES)
 .PHONY: execute_test
 
+test: compile_test execute_test
+.PHONY: test
+
 %.s : %.c
 	$(CCOMP) -S $< -o $@
 
