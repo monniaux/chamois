@@ -87,4 +87,4 @@ clean:
 	$(EXECUTE) ./$< >$*.out 2>$*.err
 
 compile/20151204.s : compile/20151204.c
-	$(CCOMP) -fall -fno-cse -fno-cse2 -fno-cse3 -dall -S $< -o $@ 
+	$(CCOMP) -fall -fno-cse -fno-cse2 -fno-cse3 -S $< -o $@ 
