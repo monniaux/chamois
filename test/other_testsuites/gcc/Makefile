@@ -26,9 +26,9 @@ COMPILE_SFILES=$(COMPILE_CFILES:.c=.s)
 # The programs that currently don't work with CompCert
 EXECUTE_WRONG= 20050929-1.c # compile bug
 
-EXECUTE_CRASH= va-arg-21.out simd-1.out simd-2.out simd-4.out simd-6.out 20021127-1.out 20030714-1.out 20050316-1.out 20050316-2.out 20050316-3.out 20031003-1.out 20050604-1.out pr23135.out pr34099-2.out eeprof-1.out # core dump
+EXECUTE_CRASH= va-arg-21.out 20030714-1.out 20031003-1.out # core dump
 
-EXECUTE_BAD= $(addprefix execute/, $(EXECUTE_WRONG) $(file < execute_bad.lst) $(file < execute_syntax.lst))
+EXECUTE_BAD= $(addprefix execute/, $(EXECUTE_WRONG) $(file < execute_bad.lst) $(file < execute_bad_manual.lst) $(file < execute_syntax.lst))
 
 EXECUTE_ALL_CFILES= $(wildcard execute/*.c)
 
