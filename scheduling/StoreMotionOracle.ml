@@ -42,43 +42,54 @@ let store_cand c =
 let store_list_before : cand list -> iblock -> iblock =
   List.fold_right (fun c ib -> Bseq (store_cand c, ib))
 
+type ('a, 'b) join_res =
+  | Jdiff  of 'a
+  | Jmerge of 'b
+
 module St : sig
+  (* [t] represents an ordered set of delayed stores *)
   type t
+  (* [s] represents an upward-closed subset of a [t]
+     (i.e. such that any if a candidate [a] is in [s], any candidate [b] ordered after [a] is also in [s]) *)
+  type s
   type stores = cand list
   
   val empty : t
+  val empty_subset : s
+
+  val subset : t(*0*) -> s(*of 0*) -> t
+
+  (* Add a candidate after all the elements already present in the set. *)
+  val push : cand -> t(*0*) -> t(*1*) * (s(*of 1*) -> s(*of 0*) * bool)
   
-  val push : cand -> t -> stores * t
-  
-  (* Invalidate the candidates satisfying [sp], returns a list
-     of store to be executed and the new state. *)
-  val smash : (cand -> bool) -> t -> stores * t
-  val smash_reg : reg -> t -> stores * t
-  val smash_all : t -> stores * t
-  
-  type join_res =
-    | Jdiff  of t
-    | Jmerge of cand list
-  val join : t -> t -> join_res
+  (* Invalidate the candidates satisfying [sp]. *)
+  type smash_t = t(*0*) -> t(*1*) * (s(*of 1*) -> s(*of 0*))
+  val smash : (cand -> bool) -> smash_t
+  val smash_reg : reg -> smash_t
+  val smash_all : smash_t
+
+  (* [t_join s0 s1] computes the intersection of [s0] and [s1]. Returns [Jmerge] if the result is [s1]. *)
+  val t_join : t(*0*) -> t(*1*) -> (t(*1*), (s(*of 1*) -> s(*of 0*))) join_res
+
+  (* [s_join s sb0 sb1] computes the union of [sb0] and [sb1]. Returns [Jmerge] if the result is [sb1]. *)
+  val s_join : t(*0*) -> s(*of 0*) -> s(*of 0*) -> (s(*of 0*), stores) join_res
 
   val meminv : t -> BTL_Invariants.imem
 
   val print : out_channel -> t -> unit
+  val print_subset : out_channel -> s -> unit
 
 end = struct
   (* list of delayed stores, from the latest to the oldest *)
   type t = cand list
+  (* An upward closed subset is a prefix of the list. We represent it by its length. *)
+  type s = int
   
   type stores = cand list
 
   let empty : t = []
-
-  let rec remove_addr (a : address) = function
-    | [] -> []
-    | {c_addr; _} :: cs when c_addr = a -> cs
-    | c :: cs -> c :: remove_addr a cs
-
-
+  let empty_subset : s = 0
+  
   let rec split_at n (l : 'a list) : 'a list * 'a list =
     if n <= 0
     then ([], l)
@@ -86,39 +97,62 @@ end = struct
          | [] -> [], []
          | x :: xs -> let xs0, xs1 = split_at (n-1) xs in
                       x :: xs0, xs1
+  
+  let subset (l : t) (n : s) = fst (split_at n l)
 
-  let limit_size (cs : t) : cand list * t =
+  let remove_addr (a : address) (cs0 : t(*0*)) : t(*1*) * (s(*of 1*) -> s(*of 0*)) =
+    let rec aux (cs : t) : t * int =
+      match cs with
+      | [] -> [], 0
+      | {c_addr; _} :: cs when c_addr = a -> cs, 1
+      | c :: cs -> let cs', n = aux cs in
+                   c :: cs', if n > 0 then n + 1 else 0
+    in
+    let cs1, n = aux cs0 in
+    cs1, fun n1 -> if n = 0 then n1
+                   else if n1 < n then n else n1 + 1
+
+  let limit_size (cs : t(*0*)) : t(*1*) * (s(*of 1*) -> s(*of 0*)) =
     let cs0, cs1 = split_at max_simult_cand cs in
-    List.rev cs1, cs0
+    cs0, fun n1 -> n1
 
-  let push (c : cand) (cs : t) : cand list * t =
-    limit_size (c :: remove_addr c.c_addr cs)
+  let push0 (c : cand) (cs0 : t(*0*)) : t(*1*) * (s(*of 1*) -> s(*of 0*) * bool) =
+    c :: cs0, fun n1 -> if n1 = 0 then (0, false) else (n1 - 1, true)
 
-  let rec smash (sp : cand -> bool) : t -> cand list * t =
-    function
-    | [] -> [], []
-    | (c :: _) as cs when sp c -> List.rev cs, []
-    | c :: cs -> let (es, cs') = smash sp cs in
-                 es, c :: cs'
+  let push (c : cand) (cs0 : t) : t * (s -> s * bool) =
+    let cs1, f0 = remove_addr c.c_addr cs0 in
+    let cs2, f1 = push0 c cs1              in
+    let cs3, f2 = limit_size cs2           in
+    cs3, fun n3 -> let n1, usd = f1 (f2 n3) in (f0 n1, usd)
 
-  let smash_reg (r : reg) =
+  type smash_t = t(*0*) -> t(*1*) * (s(*of 1*) -> s(*of 0*))
+
+  let smash (sp : cand -> bool) (cs0 : t) : t * (s -> s) =
+    let rec aux (cs : t) : t =
+      match cs with
+      | []      -> []
+      | c :: _  when sp c -> []
+      | c :: cs -> let cs' = aux cs in c :: cs'
+    in aux cs0, fun n1 -> n1
+
+  let smash_reg (r : reg) : smash_t =
     smash (fun c -> List.exists (P.(=) r) c.c_addr.a_args)
 
-  let smash_all (cs : t) : cand list * t =
-    List.rev cs, []
+  let smash_all : smash_t = fun _ ->
+    [], (fun n1 -> assert (n1 = 0); 0)
 
-  type join_res =
-    | Jdiff  of t
-    | Jmerge of cand list
-
-  let join : t -> t -> join_res =
-    let rec aux (pre : cand list) cs0 cs1 =
+  let t_join : t(*0*) -> t(*1*) -> (t, (s -> s)) join_res =
+    let rec aux (pre : cand list) (cs0 : t) (cs1 : t) =
       match cs0, cs1 with
-      | cs0, [] -> Jmerge (List.rev cs0)
+      | cs0, [] -> Jmerge (fun n1 -> n1)
       | c0 :: cs0, c1 :: cs1 when cand_eq c0 c1 ->
           aux (c1 :: pre) cs0 cs1
       | _, _ -> Jdiff (List.rev pre)
     in aux []
+
+  let s_join (cs : t) (n0 : s) (n1 : s) : (s, stores) join_res =
+    if n0 > n1 then Jdiff n0
+    else Jmerge (List.rev (fst (split_at (n1 - n0) (snd (split_at n0 cs))))) (* cs[n0, n1[ *)
 
   let meminv : t -> BTL_Invariants.imem =
     List.rev_map (fun c ->
@@ -130,6 +164,8 @@ end = struct
   let print pp cs =
     print_list ~sep:(fun pp -> fprintf pp " ") (fun pp c -> fprintf pp "%d" (P.to_int c.c_aux))
       pp (List.rev cs)
+  let print_subset pp n =
+    fprintf pp "%d" n
 end
 
 let final_succ : BTL.final -> exit list = function
@@ -141,12 +177,23 @@ let final_smash : BTL.final -> bool = function
   | Bgoto _ | Bjumptable _ -> false
   | Bcall _ | Btailcall  _ | Bbuiltin _ | Breturn _ -> true
 
-type ibtr1 = unit -> iblock
-type ibtr0 = St.t option * ibtr1
+type  btr3 = unit -> St.t * iblock
+type  btr2 = St.s -> btr3
+type  btr1 = unit -> btr2
+type  btr0 = St.t -> btr1
+type ibtr3 = unit -> iblock
+type ibtr2 = St.s -> St.s * ibtr3
+type ibtr1 = unit -> ibtr2
+type ibtr0 = St.t -> St.t option * ibtr1
 
 type analyse_node = {
+  (* forward analysis: 'delayable' at the entry of the iblocks *)
   mutable an_fwd : St.t  option;
-  mutable an_tr1 : ibtr1 option;
+  mutable an_tr1 : btr1 option;
+  (* backward analysis: 'used' at the end of the iblocks *)
+  mutable an_tr2 : btr2;
+  mutable an_bwd : St.s;
+  mutable an_tr3 : btr3 option;
 }
 
 type analyze_result = {
@@ -154,18 +201,17 @@ type analyze_result = {
   an_nds  : analyse_node PTree.t;
 }
 
-(* Assumptions on the structure of the BTL code:
-   - The successor blocks of a Bjumptable only have one predecessor
-   - At least a branch of Bcond always leave the iblock
-   - If the BTL code is composed of basic blocks with synthetic nodes
-     (in which case the above conditions are satisfied), the target program will
-     also satisfy this property.
- *)
-
+(* The BTL code must be composed of basic blocks with synthetic nodes. *)
 let transfer (btl : BTL.coq_function) : BTL.code * BTL_Invariants.gluemap * analyze_result =
   let res = {
     aux_tbl = Hashtbl.create 32;
-    an_nds  = PTree.map (fun _ _ -> {an_fwd = None; an_tr1 = None}) btl.fn_code;
+    an_nds  = PTree.map (fun _ _ -> {
+                an_fwd = None;
+                an_tr1 = None;
+                an_tr2 = (fun _ -> failwith "placeholder");
+                an_bwd = St.empty_subset;
+                an_tr3 = None;
+              }) btl.fn_code;
   }
   in let get_an (n : node) = Option.get (PTree.get n res.an_nds)
   in let cand_of =
@@ -180,128 +226,175 @@ let transfer (btl : BTL.coq_function) : BTL.code * BTL_Invariants.gluemap * anal
               {c_addr = a; c_aux = aux}
   in
   let wl : node list ref = ref [] in
-  let add_state (nid : node) (s : St.t) : unit =
-    let n = get_an nid in
-    let set_state s' =
-      n.an_fwd <- Some s';
-      n.an_tr1 <- None;
-      wl := nid :: !wl
-    in
-    match n.an_fwd with
-    | None -> set_state s
-    | Some s1 ->
-        match St.join s s1 with
-        | St.Jmerge str -> ()
-        | St.Jdiff s' -> set_state s'
-  in let state_merge (n : node) (s : St.t) =
-    let n  = get_an n in
-    let s1 = Option.get n.an_fwd in
-    match St.join s s1 with
-    | St.Jmerge str -> str
-    | _ -> failwith "Jdiff"
-  in
-  let rec transfer_iblock (ib : iblock) (s : St.t) : ibtr0 =
-    match ib with
-    | BF (fin, _) ->
-        let str, s' = if final_smash fin then St.smash_all s else ([], s) in
-        let succ = final_succ fin in
-        List.iter (fun n -> add_state n s') (final_succ fin);
-        None,
-        fun () ->
-        let str' = match succ with
-          | []   -> []
-          | [n]  -> state_merge n s'
-          | succ -> List.iter (fun n -> assert (state_merge n s' = [])) succ; []
-        in
-        store_list_before (str @ str') ib
-    | Bnop _ ->
-        Some s, fun () -> ib
-    | Bop (_, _, dst, _) ->
-        let str, s' = St.smash_reg dst s in
-        Some s', fun () ->
-        store_list_before str ib
-    | Bload _ ->
-        let (str, s') = St.smash_all s in
-        Some s', fun () ->
-        store_list_before str ib
-    | Bstore (chk, addr, args, src, iinfo) ->
-        let c = cand_of {
-          a_chunk = chk;
-          a_addr  = addr;
-          a_args  = args;
-          a_aval  = iinfo.addr_aval;
-        } in
-        let str, s' = St.push c s in
-        Some s', fun () ->
-        store_list_before str (Bop (Omove, [src], c.c_aux, def_iinfo ()))
-  | Bseq (ib1, ib2) ->
-      let s1, k1 = transfer_iblock ib1 s in
-      begin match s1 with
-      | None    -> None, fun () -> Bseq (k1 (), ib2)
-      | Some s1 -> let s2, k2 = transfer_iblock ib2 s1 in
-                   s2, fun () -> Bseq (k1 (), k2 ())
-      end
-  | Bcond (cond, args, ib1, ib2, iinfo) ->
-      let s1, k1 = transfer_iblock ib1 s in
-      let s2, k2 = transfer_iblock ib2 s in
-      let s' = match s1, s2 with
-        | None, s' | s', None -> s'
-        | Some _, Some _ -> failwith "BTL Bcond shape"
-      in s', fun () -> Bcond (cond, args, k1 (), k2 (), iinfo)
-  in
-  (* forward analysis *)
-  add_state btl.fn_entrypoint St.empty;
-  begin let rec iter () =
+  let rec iter (f : node -> unit) : unit =
     match !wl with
     | [] -> ()
-    | n :: wl' ->
-        wl := wl';
-        let an = get_an n in
-        match an.an_tr1 with
-        | Some _ -> iter () (* already updated *)
-        | None ->
-            an.an_tr1 <- Some (fun _ -> failwith "TMP");
-            let s, k =
-              transfer_iblock
-                 (Option.get (PTree.get n btl.fn_code)).entry
-                 (Option.get an.an_fwd)
-            in assert (s = None);
-            if an.an_tr1 <> None then an.an_tr1 <- Some k;
-            iter ()
-  in iter () end;
-  (* apply the code transformation *)
-  let trg = PTree.map (fun n ib ->
-      let an = get_an n in
-      let tr = Option.get an.an_tr1 in (* TODO: handle unreachable blocks *)
-      { ib with entry = tr () }
-    ) btl.fn_code
+    | n :: wl' -> wl := wl'; f n; iter f
   in
-  (* compute the liveness gluemap and the memory invariants *)
-  let gm = PTree.map (fun n ib ->
+  let set_an_fwd (nid : node) (s : St.t) : unit =
+    let n = get_an nid in
+    n.an_fwd <- Some s;
+    n.an_tr1 <- None;
+    wl := nid :: !wl
+  in let join_an_fwd (nid : node) (s : St.t) : (St.s -> St.s) option =
+    match (get_an nid).an_fwd with
+    | None    -> set_an_fwd nid s; None
+    | Some s1 ->
+        match St.t_join s s1 with
+        | Jmerge f  -> Some f
+        | Jdiff s1' -> set_an_fwd nid s1'; None
+  in
+  let set_an_bwd (nid : node) (sb : St.s) : unit =
+    let n = get_an nid in
+    n.an_bwd <- sb;
+    n.an_tr3 <- None;
+    wl := nid :: !wl
+  in let join_an_bwd (nid : node) (s : St.t) (sb : St.s) : (St.t * St.stores) option =
+    let sb1 = (get_an nid).an_bwd in
+    match St.s_join s sb sb1 with
+    | Jmerge str  -> Some (St.subset s sb1, str)
+    | Jdiff  sb1' -> set_an_bwd nid sb1'; None
+  in
+  let transfer_block : iblock_info -> btr0 =
+  begin
+    let transfer_join_out (out : node list) (s : St.t) : unit -> St.s -> St.s =
+      match out with
+      | []  -> fun () sb -> sb
+      | [n] -> let f () = join_an_fwd n s in
+               let _ = f () in
+               fun () -> Option.get (f ())
+      | out -> List.iter (fun n -> set_an_fwd n s) out;
+               fun () sb -> sb
+    in
+    let transfer_join_in (inp : node list) (s : St.t) (sb : St.s) : unit -> St.t * St.stores =
+      match inp with
+      | []  -> assert (s = St.empty);
+               fun () -> St.empty, []
+      | [n] -> let f () = join_an_bwd n s sb in
+               let _ = f () in
+               fun () -> Option.get (f ())
+      | inp -> List.iter (fun n -> set_an_bwd n sb) inp;
+               fun () -> St.subset s sb, []
+    in
+    let transfer_final (ib : iblock) (sb_f : St.s -> St.s) (out : node list) : ibtr0 =
+      fun s ->
+      let tr = transfer_join_out out s in
+      None, fun ()  -> let tr  = tr ()  in
+            fun sb2 -> let sb1 = tr sb2 in
+            (sb_f sb1, fun () -> ib)
+    in
+    let rec transfer_iblock (ib : iblock) : ibtr0 =
+      fun s ->
+      match ib with
+      | BF (fin, _) when final_smash fin ->
+          let s1, sb_f = St.smash_all s in
+          transfer_final ib sb_f (final_succ fin) s1
+      | BF (fin, _) ->
+          transfer_final ib (fun sb -> sb) (final_succ fin) s
+      | Bseq (Bcond (_, _, Bnop _, BF (Bgoto out0, _), _), BF (Bgoto out1, _))
+      | Bseq (Bcond (_, _, BF (Bgoto out0, _), Bnop _, _), BF (Bgoto out1, _)) ->
+          transfer_final ib (fun sb -> sb) [out0; out1] s
+      | Bnop _ ->
+          Some s, fun () sb -> (sb, fun () -> ib)
+      | Bop (_, _, dst, _) ->
+          let s1, sb_f = St.smash_reg dst s in
+          Some s1, fun () sb1 -> (sb_f sb1, fun () -> ib)
+      | Bload _ ->
+          let s1, sb_f = St.smash_all s in
+          Some s1, fun () sb1 -> (sb_f sb1, fun () -> ib)
+      | Bstore (chk, addr, args, src, iinfo) ->
+          let c = cand_of {
+            a_chunk = chk;
+            a_addr  = addr;
+            a_args  = args;
+            a_aval  = iinfo.addr_aval;
+          } in
+          let s1, sb_f = St.push c s in
+          Some s1, fun () sb1 ->
+          let (sb0, usd) = sb_f sb1 in
+          (sb0, fun () -> if usd then Bop (Omove, [src], c.c_aux, def_iinfo ()) else ib)
+      | Bseq (ib1, ib2) ->
+          let s1, k1 = transfer_iblock ib1 s in
+          let s1 = Option.get s1 in (* cannot be None in a basic block *)
+          let s2, k2 = transfer_iblock ib2 s1 in
+          s2, fun () ->
+          let k1 = k1 () in let k2 = k2 () in
+          fun sb2 ->
+          let sb1, k2 = k2 sb2 in
+          let sb0, k1 = k1 sb1 in
+          (sb0, fun () -> Bseq (k1 (), k2 ()))
+      | _ -> failwith "BTL basic block shape"
+    in
+    fun ib s0 ->
+    let s1, k = transfer_iblock ib.entry s0 in
+    assert (s1 = None);
+    fun () -> let k = k () in
+    fun sb1 ->
+    let sb0, k = k sb1 in
+    let k0 = transfer_join_in ib.binfo.predecessors s0 sb0 in
+    fun () ->
+    let s0, str0 = k0 () in
+    s0, store_list_before str0 (k ())
+  end (* transfer_block *)
+  in
+  (* Forward analysis *)
+  set_an_fwd btl.fn_entrypoint St.empty;
+  iter begin fun n ->
+    let an = get_an n in
+    match an.an_tr1 with
+    | Some _ -> () (* already updated *)
+    | None ->
+        an.an_tr1 <- Some (fun _ -> failwith "placeholder");
+        let k = transfer_block (Option.get (PTree.get n btl.fn_code))
+                               (Option.get an.an_fwd)
+        in if an.an_tr1 <> None then an.an_tr1 <- Some k
+  end;
+  (* Computation of the transfer functions for the backward analysis *)
+  wl := List.map (fun (nid, an) ->
+        (* An unreachable block would trigger an error here. *)
+        an.an_tr2 <- Option.get an.an_tr1 ();
+        nid)
+      (PTree.elements res.an_nds);
+  (* Backward analysis *)
+  iter begin fun n ->
+    let an = get_an n in
+    match an.an_tr3 with
+    | Some _ -> () (* already updated *)
+    | None ->
+        an.an_tr3 <- Some (fun _ -> failwith "placeholder");
+        let k = an.an_tr2 an.an_bwd
+        in if an.an_tr3 <> None then an.an_tr3 <- Some k
+  end;
+  (* Computation of the target code, liveness gluemap and memory invariants *)
+  let trg_gm = PTree.map (fun n ib ->
       let an = get_an n in
+      let s, trg = Option.get an.an_tr3 () in
+      { ib with entry = trg },
       {
         history = csi_empty;
         glue    = {
           aseq    = [];
           outputs = ib.binfo.input_regs;
         };
-        meminv  = St.meminv (Option.get an.an_fwd);
+        meminv  = St.meminv s;
       }
     ) btl.fn_code
   in
-  trg, gm, res
+  PTree.map (fun _ -> fst) trg_gm, PTree.map (fun _ -> snd) trg_gm, res
 
-let print_analysis pp ((btl, an) : BTL.code * analyze_result) =
+let print_analysis pp ((btl, an) : BTL.coq_function * analyze_result) =
   PrintGV.(
     graph pp
       (fun pp (ibnum, ib) -> node pp ibnum (fun pp () ->
+        let an = Option.get (PTree.get ibnum an.an_nds) in
         node_text pp (fun pp ->
-          let an = Option.get (PTree.get ibnum an.an_nds) in
           begin match an.an_fwd with
           | Some s -> fprintf pp "<tr><td>[%a]</td></tr>\n" St.print s
           | None   -> fprintf pp "<tr><td>NONE</td></tr>\n"
           end;
           fprintf pp "<hr/>\n"
+        ) (fun pp ->
+          fprintf pp "<hr/>\n<tr><td>%a</td></tr>\n" St.print_subset an.an_bwd
         ) (ibnum, ib)))
       (fun pp ->
         fprintf pp "key [ label=<\n";

@@ -389,12 +389,13 @@ module PrintGV = struct
     print_iblock pp true "" co;
     fprintf pp "</VERBATIM>\n"
 
-  let node_text pp other (ibnum, ib) =
+  let node_text pp other_pre other_post (ibnum, ib) =
     fprintf pp "<table border=\"1\" cellborder=\"0\" cellspacing=\"0\">\n";
     fprintf pp "<tr><td>Block %d</td></tr>\n" (P.to_int ibnum);
     fprintf pp "<hr/>\n";
-    other pp;
+    other_pre pp;
     fprintf pp "<tr><td balign=\"left\">\n%a</td></tr>\n" node_code ib.entry;
+    other_post pp;
     fprintf pp "</table>\n"
 
   let node_id pp ibnum =
@@ -409,27 +410,31 @@ module PrintGV = struct
       (print_list ~sep:(fun pp -> fprintf pp " ") node_id)
         (BTLcommonaux.successors_instr_btl ib.entry)
 
-  let graph pp p_node other (btl : BTL.code) =
+  let graph pp p_node other (btl : BTL.coq_function) =
     fprintf pp "digraph BTL {\n";
     fprintf pp "graph [layout=dot rankdir=TB]\n";
     fprintf pp "node [shape=plain]\n";
-    let es = PTree.elements btl in
+    let es = PTree.elements btl.fn_code in
     List.iter (p_node pp) es;
     List.iter (node_exits pp) es;
+    fprintf pp "{ rank=source; entry }\n";
+    fprintf pp "entry -> %a\n" node_id btl.fn_entrypoint;
     other pp;
     fprintf pp "}\n"
 
-  let btl pp (btl : BTL.code) =
-    graph pp (fun pp (ibnum, ib) -> node pp ibnum (fun pp () -> node_text pp (fun pp -> ()) (ibnum, ib)))
+  let btl pp (btl : BTL.coq_function) =
+    graph pp (fun pp (ibnum, ib) -> node pp ibnum (fun pp () ->
+                node_text pp (fun pp -> ()) (fun pp -> ()) (ibnum, ib)))
              (fun pp -> ()) btl
 
-  let btl_gm pp ((btl, gm) : BTL.code * BTL_Invariants.gluemap) =
-    graph pp (fun pp (ibnum, ib) -> node pp ibnum (fun pp () -> node_text pp (fun pp ->
+  let btl_gm pp ((btl, gm) : BTL.coq_function * BTL_Invariants.gluemap) =
+    graph pp (fun pp (ibnum, ib) -> node pp ibnum (fun pp () ->
+      node_text pp (fun pp ->
         Option.iter
-          (fprintf pp "<tr><td balign=\"left\">\n<VERBATIM>\n%a</VERBATIM>\n</td></tr>" print_invariant)
+          (fprintf pp "<tr><td balign=\"left\">\n<VERBATIM>\n%a</VERBATIM>\n</td></tr>\n" print_invariant)
           (PTree.get ibnum gm);
-        fprintf pp "<hr/>"
-      ) (ibnum, ib)))
+        fprintf pp "<hr/>\n"
+      ) (fun pp -> ()) (ibnum, ib)))
       (fun pp -> ()) btl
 
   let to_file (file : string) p btl =

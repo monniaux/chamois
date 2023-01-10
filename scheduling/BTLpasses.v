@@ -260,18 +260,21 @@ End BTL_IntPromotionpassesproof.
 
 (** Basic-blocks transformations composed passes:
     If Compopts.btl_bb is false, the pass is not called;
-    Activated if either expansions or lct are on;
+    Activated if either expansions, lct or store motion are on;
     Convert into BTL with basic-blocks, and with synthetic nodes
-    only in the lct case;
-    Expansions are applied after lct, and verified separately
-    (not using the same set of rewriting rules);
+    only in the lct and store motion cases;
+    LCT, store motion and expansion are applied sequentially and
+    verified separately (not using the same set of rewriting rules);
     Code is translated back to RTL using the classical way.
-   RTL -> BTL (BB \/ BBSN) -> BTL (Lazy code optim) + BTL (Expansed) -> RTL
+   RTL -> BTL (BB \/ BBSN) -> BTL (Lazy code optim) -> BTL (Store motion) -> BTL (Expansed) -> RTL
  *)
 Module BTL_BBpasses.
 
+  Definition need_snodes (_ : unit) :=
+    Compopts.optim_lct tt || Compopts.optim_store_motion tt.
+
   Definition bb_passes :=
-    (if negb (Compopts.optim_lct tt) then
+    (if negb (need_snodes tt) then
       mkpass RTLtoBTL_BBlocks.match_prog
     else mkpass RTLtoBTL_BBlocksSNodes.match_prog)
     ::: pass_if Compopts.optim_lct BTL_LazyCode.pass
@@ -282,7 +285,7 @@ Module BTL_BBpasses.
 
   Definition transf_program (p: RTL.program) : res RTL.program :=
     assertion (Compopts.btl_bb tt);
-    do btlp <- if negb (Compopts.optim_lct tt) then
+    do btlp <- if negb (need_snodes tt) then
       RTLtoBTL_BBlocks.transf_program p
     else RTLtoBTL_BBlocksSNodes.transf_program p;
     do p1 <- if Compopts.optim_lct tt then
@@ -311,7 +314,7 @@ Module BTL_BBpassesproof.
     apply bind_inversion in H as (p2   & P2 & H).
     apply bind_inversion in H as (p3   & P3 & TP).
     exists btlp; split. {
-      destruct optim_lct.
+      destruct need_snodes.
       - apply RTLtoBTL_BBlocksSNodes.transf_program_match; auto.
       - apply RTLtoBTL_BBlocks.transf_program_match; auto. }
     exists p1; split. {
@@ -345,7 +348,7 @@ Module BTL_BBpassesproof.
     apply compose_forward_simulations with (L2 := sem AnnotNone p2); [|
     apply compose_forward_simulations with (L2 := sem AnnotNone p3); [|
     apply compose_forward_simulations with (L2 := sem AnnotNone p4) ]]].
-    - revert P1; case optim_lct; simpl.
+    - revert P1; case need_snodes; simpl.
       + apply RTLtoBTL_BBlocksSNodes.transf_program_correct.
       + apply RTLtoBTL_BBlocks.transf_program_correct.
     - revert P2; case optim_lct; simpl.

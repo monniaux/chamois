@@ -135,8 +135,8 @@ let btl_store_motion_oracle (f : BTL.coq_function) : (BTL.code * BTL.function_in
     else f
   in
   let btl_optim, gm, an = StoreMotionOracle.transfer f in
-(*  PrintGV.to_file "BTL_store_motion.GV" StoreMotionOracle.print_analysis (btl_optim, an); *)
-(*  PrintGV.to_file "BTL_store_motion.GV" PrintBTL_GV.btl_gm (btl_optim, gm); *)
+(*   PrintGV.to_file "BTL_store_motion.GV" StoreMotionOracle.print_analysis ({f with fn_code = btl_optim}, an); *)
+(*   PrintGV.to_file "BTL_store_motion.GV" PrintGV.btl_gm ({f with fn_code = btl_optim}, gm); *)
   ((btl_optim, f.fn_info), gm)
 
 let btl_expansions_rrules () = BTL_SEsimuref.RRexpansions
