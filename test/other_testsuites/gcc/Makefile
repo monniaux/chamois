@@ -67,7 +67,7 @@ execute_exe: $(EXECUTE_EXEFILES)
 execute_out: $(EXECUTE_OUTFILES)
 .PHONY: execute_out
 
-execute_test: $(EXECUTE_OUTFILES)
+execute_test: execute_asm execute_out
 .PHONY: execute_test
 
 test: compile_test execute_test
