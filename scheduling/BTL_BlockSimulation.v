@@ -149,17 +149,3 @@ Definition transf_program (p: program) : res program :=
   transform_partial_program transf_fundef p.
 
 End BTL_BlockSimulation.
-
-(* Composition of annotations pass and a pass validated by symbolic execution *)
-
-Module BTL_BlockSimulationComp (B: BTL_BlockSimulationConfig) (AN : BTL_AnalysisLib.BTL_AnalysisPass).
-  Export B.
-  Module Simu := BTL_BlockSimulation B.
-
-  Definition transf_program (p : program) : res program :=
-    (* BTL_LoadNumbering is always called, in order to reset the annotations on the BTL code *)
-    let p := BTL_LoadNumbering.transf_program p in
-    let p := AN.transf_program p in
-    Simu.transf_program p.
-
-End BTL_BlockSimulationComp.

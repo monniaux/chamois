@@ -1,6 +1,6 @@
 Require Import ZArith List Maps Coqlib Lattice Smallstep.
 Require Import AST BTL Registers Op.
-Require Import Linking Values Integers Memory Events Globalenvs.
+Require Import Linking IPass Values Integers Memory Events Globalenvs.
 Require Import AnalysisDomain.
 Require RTL ValueDomain.
 Require Kildall MultiFixpoint.
@@ -650,18 +650,6 @@ End BTL_AbstractAnalysis.
 
 (** Annotation of the results of the analysis *)
 
-Module Type BTL_AnalysisPass.
-  Parameter transf_program : BTL.program -> BTL.program.
-  Parameter pass : Pass (Language_gen (Linker_prog fundef unit)) (Language_gen (Linker_prog fundef unit)).
-
-  Axiom transf_program_match:
-    forall p, pass_match pass p (transf_program p).
-  Axiom transf_program_correct:
-    forall prog tprog : program,
-      pass_match pass prog tprog ->
-      Smallstep.forward_simulation (sem AnnotTrap prog) (sem AnnotTrap tprog).
-End BTL_AnalysisPass.
-
 Module Type BTL_AADomain_Annotate.
   Include AADomain BTL_IRspec.
 
@@ -695,7 +683,7 @@ Module Type BTL_AADomain_Annotate.
 
 End BTL_AADomain_Annotate.
 
-Module BTL_AnnotateAnalysis (D : BTL_AADomain_Annotate) <: BTL_AnalysisPass.
+Module BTL_AnnotateAnalysis (D : BTL_AADomain_Annotate).
   Include D.
   Module AA := BTL_AbstractAnalysis D.
   Import IntPromotionCommon.
@@ -1084,5 +1072,13 @@ Qed.
 End PROGRAM.
 
 End SOUNDNESS.
+
+Program Definition ipass : IPass (BTL.sem AnnotTrap) (BTL.sem AnnotTrap) :=
+  {|
+    ipass_spec := pass;
+    ipass_impl := fun p => Errors.OK (transf_program p);
+  |}.
+Next Obligation. apply transf_program_match;   assumption. Qed.
+Next Obligation. apply transf_program_correct; assumption. Qed.
 
 End BTL_AnnotateAnalysis.

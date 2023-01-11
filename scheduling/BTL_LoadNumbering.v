@@ -1,5 +1,5 @@
 Require Import Coqlib Maps.
-Require Import AST Smallstep Linking Globalenvs.
+Require Import AST Smallstep Linking IPass Globalenvs.
 Require Import BTL_Invariants BTL.
 Require Import OptionMonad.
 
@@ -55,7 +55,7 @@ Proof.
   apply match_transform_program; reflexivity.
 Qed.
 
-Section Correctness.
+Section Correctness. 
 
 Variable prog : program.
 Variable tprog: program.
@@ -170,3 +170,12 @@ Proof.
 Qed.
 
 End Correctness.
+
+Program Definition ipass (annot : annot_sem) : IPass (sem AnnotNone) (sem annot) :=
+  {|
+    ipass_spec := mkpass match_prog;
+    ipass_impl := fun p => Errors.OK (transf_program p);
+  |}.
+Next Obligation. apply transf_program_match;   assumption. Qed.
+Next Obligation. apply transf_program_correct; assumption. Qed.
+

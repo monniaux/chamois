@@ -2,7 +2,7 @@ Require Import Coqlib Maps.
 Require Import AST Values Events Globalenvs Smallstep.
 Require Import RTL Op OptionMonad.
 
-Require Import Errors Linking RTLtoBTL.
+Require Import Errors Linking IPass RTLtoBTL.
 
 
 Module RTLtoBTL_Translationproof (B: RTLtoBTL_TranslationOracle).
@@ -866,5 +866,13 @@ Proof.
 Qed.
 
 End BTL_SIMULATES_RTL.
+
+Program Definition ipass : IPass RTL.semantics (BTL.sem AnnotNone) :=
+  {|
+    ipass_spec := mkpass match_prog;
+    ipass_impl := transf_program;
+  |}.
+Next Obligation. apply transf_program_match;   assumption. Qed.
+Next Obligation. apply transf_program_correct; assumption. Qed.
 
 End RTLtoBTL_Translationproof.

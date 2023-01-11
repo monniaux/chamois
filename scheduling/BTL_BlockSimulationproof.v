@@ -51,7 +51,7 @@
 
 *)
 
-Require Import AST Linking Values Maps Globalenvs Smallstep Registers.
+Require Import AST Linking IPass Values Maps Globalenvs Smallstep Registers.
 Require Import Coqlib Events Errors OptionMonad.
 Require Import RTL BTL BTL_SEtheory.
 Require Import BTLmatchRTL BTL_BlockSimulation.
@@ -428,63 +428,35 @@ Qed.
 
 End PRESERVATION.
 
+Program Definition ipass : IPass (BTL.sem AnnotUndef) (BTL.sem AnnotUndef) :=
+  {|
+    ipass_spec := pass;
+    ipass_impl := transf_program;
+  |}.
+Next Obligation. apply transf_program_match;   assumption. Qed.
+Next Obligation. apply transf_program_correct; assumption. Qed.
+
 End BTL_BlockSimulationproof.
 
-Module BTL_BlockSimulationCompproof (B: BTL_BlockSimulationConfig) (AN : BTL_AnalysisLib.BTL_AnalysisPass).
+(* Composition of annotations pass and a pass validated by symbolic execution *)
 
-Include BTL_BlockSimulationComp B AN.
-Module SimuProof := BTL_BlockSimulationproof B.
+Module Type BTL_BlockSimulationCompConfig.
+  Include BTL_BlockSimulationConfig.
+  Parameter analyse : IPass (BTL.sem AnnotTrap) (BTL.sem AnnotTrap).
+End BTL_BlockSimulationCompConfig.
 
-Local Open Scope linking_scope.
+Module BTL_BlockSimulationComp (B: BTL_BlockSimulationCompConfig).
+  Export B.
+  Module Simu := BTL_BlockSimulationproof B.
 
-Definition passes :=
-  mkpass BTL_LoadNumbering.match_prog :::
-  AN.pass :::
-  SimuProof.pass :::
-  pass_nil _.
+  Local Open Scope ipass_scope.
 
-Definition pass := compose_passes passes.
+  Definition ipass : IPass (BTL.sem AnnotNone) (BTL.sem AnnotNone) :=
+    (* BTL_LoadNumbering is always called, in order to reset the annotations on the BTL code *)
+    BTL_LoadNumbering.ipass _ :::
+    analyse :::
+    ipass_simu (Trap_to_Undef.transf_program) :::
+    Simu.ipass :::
+    ipass_simu (Undef_to_Lax.transf_program).
 
-Lemma transf_program_match prog tprog:
-  transf_program prog = OK tprog -> pass_match pass prog tprog.
-Proof.
-  unfold transf_program.
-  set (p1 := BTL_LoadNumbering.transf_program _).
-  set (p2 := AN.transf_program _).
-  intro TR.
-  unfold pass, passes; simpl.
-  exists p1; split; [|exists p2; split; [|eexists; split; [|reflexivity]]].
-  - apply BTL_LoadNumbering.transf_program_match.
-  - apply AN.transf_program_match.
-  - apply SimuProof.transf_program_match; assumption.
-Qed.
-
-Section PRESERVATION.
-
-Variable prog: program.
-Variable tprog: program.
-
-Hypothesis TRANSL: pass_match pass prog tprog.
-
-Theorem transf_program_correct:
-  forward_simulation (sem AnnotNone prog) (sem AnnotNone tprog).
-Proof.
-  revert TRANSL.
-  unfold pass, passes; simpl.
-  intros (p1 & P1 & p2 & P2 & p3 & P3 & ?); subst p3.
-  apply compose_forward_simulations with (L2 := sem AnnotTrap  p1);   [|
-  apply compose_forward_simulations with (L2 := sem AnnotTrap  p2);   [|
-  apply compose_forward_simulations with (L2 := sem AnnotUndef p2);   [|
-  apply compose_forward_simulations with (L2 := sem AnnotUndef tprog) ]]].
-  - revert P1. apply BTL_LoadNumbering.transf_program_correct.
-  - revert P2. apply AN.transf_program_correct.
-  - apply Trap_to_Undef.transf_program.
-  - revert P3. apply SimuProof.transf_program_correct.
-  - apply Undef_to_Lax.transf_program.
-Qed.
-
-End PRESERVATION.
-
-Global Opaque pass.
-
-End BTL_BlockSimulationCompproof.
+End BTL_BlockSimulationComp.
