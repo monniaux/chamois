@@ -59,8 +59,16 @@ module St : sig
 
   val subset : t(*0*) -> s(*of 0*) -> t
 
-  (* Add a candidate after all the elements already present in the set. *)
-  val push : cand -> t(*0*) -> t(*1*) * (s(*of 1*) -> s(*of 0*) * bool)
+  (* Transfer functions *)
+  (* Their signatures are of the form:
+        (s0 : t) -> {s1 : t & (s s1 -> s s0 * trg_info)}
+     where the first arrow is the transfer function for the forward analysis and the second arrow
+     is the transfer function for the backward analysis. *)
+
+  (* Transfer function for a store: add a candidate after all the elements already present in the set.
+     The [stores] need to be added before the instruction.
+     The [bool] result is true if the store must be changed into a move. *)
+  val push : cand -> t(*0*) -> t(*1*) * (s(*of 1*) -> s(*of 0*) * stores * bool)
   
   (* Invalidate the candidates satisfying [sp]. *)
   type smash_t = t(*0*) -> t(*1*) * (s(*of 1*) -> s(*of 0*))
@@ -97,10 +105,14 @@ end = struct
          | [] -> [], []
          | x :: xs -> let xs0, xs1 = split_at (n-1) xs in
                       x :: xs0, xs1
+
+  (* l[n0, n1[ *)
+  let slice n0 n1 (l : 'a list) : 'a list =
+    fst (split_at (n1 - n0) (snd (split_at n0 l)))
   
   let subset (l : t) (n : s) = fst (split_at n l)
 
-  let remove_addr (a : address) (cs0 : t(*0*)) : t(*1*) * (s(*of 1*) -> s(*of 0*)) =
+  let remove_addr (a : address) (cs0 : t(*0*)) : t(*1*) * (s(*of 1*) -> s(*of 0*) * stores) =
     let rec aux (cs : t) : t * int =
       match cs with
       | [] -> [], 0
@@ -109,8 +121,9 @@ end = struct
                    c :: cs', if n > 0 then n + 1 else 0
     in
     let cs1, n = aux cs0 in
-    cs1, fun n1 -> if n = 0 then n1
-                   else if n1 < n then n else n1 + 1
+    cs1, fun n1 -> if n = 0 then n1, []
+                   else if n1 < n then n, List.rev (slice n1 (n-1) cs0)
+                   else n1 + 1, []
 
   let limit_size (cs : t(*0*)) : t(*1*) * (s(*of 1*) -> s(*of 0*)) =
     let cs0, cs1 = split_at max_simult_cand cs in
@@ -119,11 +132,13 @@ end = struct
   let push0 (c : cand) (cs0 : t(*0*)) : t(*1*) * (s(*of 1*) -> s(*of 0*) * bool) =
     c :: cs0, fun n1 -> if n1 = 0 then (0, false) else (n1 - 1, true)
 
-  let push (c : cand) (cs0 : t) : t * (s -> s * bool) =
+  let push (c : cand) (cs0 : t) : t * (s -> s * stores * bool) =
     let cs1, f0 = remove_addr c.c_addr cs0 in
     let cs2, f1 = push0 c cs1              in
     let cs3, f2 = limit_size cs2           in
-    cs3, fun n3 -> let n1, usd = f1 (f2 n3) in (f0 n1, usd)
+    cs3, fun n3 -> let n1, usd = f1 (f2 n3) in
+                   let n0, str = f0 n1      in
+                   (n0, str, usd)
 
   type smash_t = t(*0*) -> t(*1*) * (s(*of 1*) -> s(*of 0*))
 
@@ -152,7 +167,7 @@ end = struct
 
   let s_join (cs : t) (n0 : s) (n1 : s) : (s, stores) join_res =
     if n0 > n1 then Jdiff n0
-    else Jmerge (List.rev (fst (split_at (n1 - n0) (snd (split_at n0 cs))))) (* cs[n0, n1[ *)
+    else Jmerge (List.rev (slice n0 n1 cs))
 
   let meminv : t -> BTL_Invariants.imem =
     List.rev_map (fun c ->
@@ -311,8 +326,9 @@ let transfer (btl : BTL.coq_function) : BTL.code * BTL_Invariants.gluemap * anal
           } in
           let s1, sb_f = St.push c s in
           Some s1, fun () sb1 ->
-          let (sb0, usd) = sb_f sb1 in
-          (sb0, fun () -> if usd then Bop (Omove, [src], c.c_aux, def_iinfo ()) else ib)
+          let (sb0, str, usd) = sb_f sb1 in
+          (sb0, fun () ->
+           store_list_before str (if usd then Bop (Omove, [src], c.c_aux, def_iinfo ()) else ib))
       | Bseq (ib1, ib2) ->
           let s1, k1 = transfer_iblock ib1 s in
           let s1 = Option.get s1 in (* cannot be None in a basic block *)
