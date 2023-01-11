@@ -1118,9 +1118,9 @@ let strength_reduce_update blk_tools replace_pts pc ckey cand ib =
               else (
                 llog 2 "strength_reduce_update_rec: [add] add_may_sr iarg=%d\n"
                   (p2i iarg);
-                let iarg = retrieve_original_srv blk_tools iarg in
+                let oiarg = retrieve_original_srv blk_tools iarg in
                 let vinj =
-                  match iarg with
+                  match oiarg with
                   | Some iarg ->
                       let old_vinj = aff_inj_const_int64 (pc, iarg) in
                       llog 2
@@ -1136,7 +1136,25 @@ let strength_reduce_update blk_tools replace_pts pc ckey cand ib =
                         PTree.set vaux iarg blk_tools.sr_vauxs;
                       Integers.Int64.mul old_vinj
                         (aff_inj_factor_int64 replace_pts vaux iarg)
-                  | None -> Integers.Int64.one
+                  | None -> (
+                    (* If the injuring operation matched was not inserted by a previous sr update,
+                       we check if the candidates arguments contain another sr variable.
+                       If so, then we add both injuring values;
+                       else, we take the injuring value encountered only. *)
+                      let ovaux =
+                        List.find_opt
+                          (fun arg ->
+                            match PTree.get arg blk_tools.sr_vauxs with
+                            | Some vaux -> true
+                            | _ -> false)
+                          cargs
+                      in
+                      match ovaux with
+                      | Some vaux ->
+                          Integers.Int64.add
+                            (aff_inj_const_int64 (pc, vaux))
+                            (aff_inj_const_int64 (pc, iarg))
+                      | None -> aff_inj_const_int64 (pc, iarg))
                 in
                 was_reduced := true;
                 let op =
@@ -1242,24 +1260,24 @@ let build_ival_from_ckey input ckey =
       Iop (Rload (trap, chk, addr, aaddr), List.map (mk_ir input) args)
 
 (* TODO unused we do not need this?
-   Build a liveness bitvector for an auxiliary variable [vaux]
-let liveness_pred_for_vaux btl card vaux blk2id =
-  let live_bv = Bitv.create card false in
-  apply_over_function btl (fun n ibf ->
-      let bitvi = pget n blk2id in
-      let is_live = Regset.mem vaux ibf.binfo.input_regs in
-      Bitv.set live_bv bitvi is_live);
-  live_bv
+      Build a liveness bitvector for an auxiliary variable [vaux]
+   let liveness_pred_for_vaux btl card vaux blk2id =
+     let live_bv = Bitv.create card false in
+     apply_over_function btl (fun n ibf ->
+         let bitvi = pget n blk2id in
+         let is_live = Regset.mem vaux ibf.binfo.input_regs in
+         Bitv.set live_bv bitvi is_live);
+     live_bv
 
-let find_max_insert_pt blk_tools nins xins =
-  let nmax = ref 0 in
-  Bitv.iteri
-    (fun i bnins ->
-      let bxins = Bitv.get xins i
-      and blkid = p2i (IM.find i blk_tools.id2blk) in
-      if (bnins || bxins) && blkid > !nmax then nmax := blkid)
-    nins;
-  !nmax
+   let find_max_insert_pt blk_tools nins xins =
+     let nmax = ref 0 in
+     Bitv.iteri
+       (fun i bnins ->
+         let bxins = Bitv.get xins i
+         and blkid = p2i (IM.find i blk_tools.id2blk) in
+         if (bnins || bxins) && blkid > !nmax then nmax := blkid)
+       nins;
+     !nmax
 *)
 
 (** Build all the needed invariants for LCT:
