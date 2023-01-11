@@ -29,6 +29,8 @@ COMPILE_SFILES=$(COMPILE_CFILES:.c=.s)
 EXECUTE_WRONG= 20050929-1.c # compile bug, official CompCert bug #471
 EXECUTE_WRONG+= wchar_t-1.c # aarch64?
 EXECUTE_CRASH= 20030714-1.out # official CompCert bug #472
+EXECUTE_CRASH+= stdarg-2.out # official CompCert bug #473
+EXECUTE_CRASH+= va-arg-21.out # not yet reported
 
 EXECUTE_BAD= $(addprefix execute/, $(EXECUTE_WRONG) $(file < execute_bad.lst) $(file < execute_bad_manual.lst) $(file < execute_syntax.lst) $(file < execute_toobig.lst))
 
