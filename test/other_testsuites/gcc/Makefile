@@ -24,9 +24,8 @@ COMPILE_CFILES=$(filter-out $(COMPILE_BAD), $(COMPILE_ALL_CFILES))
 COMPILE_SFILES=$(COMPILE_CFILES:.c=.s)
 
 # The programs that currently don't work with CompCert
-EXECUTE_WRONG= 20050929-1.c # compile bug
-
-EXECUTE_CRASH= va-arg-21.out 20030714-1.out 20031003-1.out # core dump
+EXECUTE_WRONG= 20050929-1.c # compile bug, official CompCert bug #471
+EXECUTE_CRASH= 20030714-1.out # official CompCert bug #472
 
 EXECUTE_BAD= $(addprefix execute/, $(EXECUTE_WRONG) $(file < execute_bad.lst) $(file < execute_bad_manual.lst) $(file < execute_syntax.lst))
 
