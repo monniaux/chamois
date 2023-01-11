@@ -11,7 +11,7 @@ all: download
 .PHONY: all
 
 download: gcc.tar.xz
-	tar --strip-components=4 --xz -xvf $< gcc-12.2.0/gcc/testsuite/gcc.c-torture/compile gcc-12.2.0/gcc/testsuite/gcc.c-torture/execute
+	tar --strip-components=4 --xz -xf $< gcc-12.2.0/gcc/testsuite/gcc.c-torture/compile gcc-12.2.0/gcc/testsuite/gcc.c-torture/execute
 .PHONY: download
 
 gcc.tar.xz.sig:
