@@ -29,6 +29,8 @@ COMPILE_SFILES=$(COMPILE_CFILES:.c=.s)
 EXECUTE_WRONG= 20050929-1.c # compile bug, official CompCert bug #471
 EXECUTE_WRONG+= wchar_t-1.c # aarch64?
 EXECUTE_CRASH= 20030714-1.out # official CompCert bug #472
+EXECUTE_CRASH+= stdarg-2.out # official CompCert bug #473
+EXECUTE_CRASH+= va-arg-21.out # official CompCert bug #474
 
 EXECUTE_BAD= $(addprefix execute/, $(EXECUTE_WRONG) $(file < execute_bad.lst) $(file < execute_bad_manual.lst) $(file < execute_syntax.lst) $(file < execute_toobig.lst))
 
@@ -85,8 +87,8 @@ clean:
 %.exe : %.s
 	$(CCOMP) $< -o $@ -lm
 
-%.out %.err : %.exe
-	$(EXECUTE) ./$< >$*.out 2>$*.err
+%.out %.err %.ret : %.exe
+	$(EXECUTE) ./$< >$*.out 2>$*.err ; echo $$? > $*.ret
 
 compile/20151204.s : compile/20151204.c
 	$(CCOMP) -fall -fno-cse -fno-cse2 -fno-cse3 -fno-prepass -fno-postpass -S $< -o $@ 
