@@ -36,10 +36,10 @@ build_x86_64:
     - make -j "$NJOBS"
     - make -j "$NJOBS" clightgen
     - make -C test all test
+    - make -C test/other_testsuites/gcc download && make -C test/other_testsuites/gcc test
     - ulimit -s65536 && make -C test/random/yarpgen
     - ulimit -s65536 && make -C test/random/csmith
     - make -C test/random/ccg
-    - make -C test/other_testsuites/gcc download && make -C test/other_testsuites/gcc test
   rules:
     - if: '$CI_COMMIT_BRANCH == "chamois"'
       when: always
@@ -97,6 +97,7 @@ build_aarch64:
     - make -j "$NJOBS"
     - make -j "$NJOBS" clightgen
     - make -C test SIMU='qemu-aarch64 -L /usr/aarch64-linux-gnu' EXECUTE='qemu-aarch64 -L /usr/aarch64-linux-gnu' all test
+    - make -C test/other_testsuites/gcc download && make -C test/other_testsuites/gcc EXECUTE='qemu-aarch64 -L /usr/aarch64-linux-gnu' test
     - ulimit -s65536 && make -C test/random/yarpgen TARGET_CC='aarch64-linux-gnu-gcc' EXECUTE='qemu-aarch64 -L /usr/aarch64-linux-gnu'
     - ulimit -s65536 && make -C test/random/csmith TARGET_CC='aarch64-linux-gnu-gcc' EXECUTE='timeout 10s qemu-aarch64 -L /usr/aarch64-linux-gnu' CCOMPOPTS='-static' TARGET_CFLAGS='-static'
     - make -C test/random/ccg
@@ -159,6 +160,7 @@ build_armhf:
     - make -j "$NJOBS"
     - make -j "$NJOBS" clightgen
     - make -C test SIMU='qemu-arm -L /usr/arm-linux-gnueabihf' EXECUTE='qemu-arm -L /usr/arm-linux-gnueabihf' all test
+    - make -C test/other_testsuites/gcc download && make -C test/other_testsuites/gcc EXECUTE='qemu-arm -L /usr/arm-linux-gnueabihf' test
     - make -C test SIMU='qemu-arm -L /usr/arm-linux-gnueabihf' EXECUTE='qemu-arm -L /usr/arm-linux-gnueabihf' CCOMPOPTS="-mthumb" clean all test
     - ulimit -s65536 && make -C test/random/yarpgen TARGET_CC='arm-linux-gnueabihf-gcc' EXECUTE='qemu-arm -L /usr/arm-linux-gnueabihf' BITS=32
     - ulimit -s65536 && make -C test/random/csmith TARGET_CC='arm-linux-gnueabihf-gcc' EXECUTE='timeout 10s qemu-arm -L /usr/arm-linux-gnueabihf' CCOMPOPTS='-static' TARGET_CFLAGS='-static' BITS=32

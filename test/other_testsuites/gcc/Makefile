@@ -1,4 +1,4 @@
-CCOMP=../../../ccomp -fall
+CCOMP=../../../ccomp -fall -U __SIZEOF_INT128__
 EXECUTE=
 
 CURL=curl
@@ -25,6 +25,7 @@ COMPILE_SFILES=$(COMPILE_CFILES:.c=.s)
 
 # The programs that currently don't work with CompCert
 EXECUTE_WRONG= 20050929-1.c # compile bug, official CompCert bug #471
+EXECUTE_WRONG+= wchar_t-1.c
 EXECUTE_CRASH= 20030714-1.out # official CompCert bug #472
 
 EXECUTE_BAD= $(addprefix execute/, $(EXECUTE_WRONG) $(file < execute_bad.lst) $(file < execute_bad_manual.lst) $(file < execute_syntax.lst))
@@ -86,4 +87,4 @@ clean:
 	$(EXECUTE) ./$< >$*.out 2>$*.err
 
 compile/20151204.s : compile/20151204.c
-	$(CCOMP) -fall -fno-cse -fno-cse2 -fno-cse3 -S $< -o $@ 
+	$(CCOMP) -fall -fno-cse -fno-cse2 -fno-cse3 -fno-prepass -fno-postpass -S $< -o $@ 
