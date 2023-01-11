@@ -1,4 +1,4 @@
-CCOMP=../../../ccomp -fall -U __SIZEOF_INT128__
+CCOMP=../../../ccomp -stdlib ../../../runtime -fall -U __SIZEOF_INT128__
 EXECUTE=
 
 CURL=curl
