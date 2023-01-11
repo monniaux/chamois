@@ -163,7 +163,6 @@ build_armhf:
     - make -j "$NJOBS" clightgen
     - make -C test SIMU='qemu-arm -L /usr/arm-linux-gnueabihf' EXECUTE='qemu-arm -L /usr/arm-linux-gnueabihf' all test
     - make -C test/other_testsuites/gcc download && make -C test/other_testsuites/gcc EXECUTE='qemu-arm -L /usr/arm-linux-gnueabihf' test
-    - make -C test/other_testsuites/gcc download && make -C test/other_testsuites/gcc EXECUTE='qemu-arm -L /usr/arm-linux-gnueabihf' test
     - make -C test SIMU='qemu-arm -L /usr/arm-linux-gnueabihf' EXECUTE='qemu-arm -L /usr/arm-linux-gnueabihf' CCOMPOPTS="-mthumb" clean all test
     - ulimit -s65536 && make -C test/random/yarpgen TARGET_CC='arm-linux-gnueabihf-gcc' EXECUTE='qemu-arm -L /usr/arm-linux-gnueabihf' BITS=32
     - ulimit -s65536 && make -C test/random/csmith TARGET_CC='arm-linux-gnueabihf-gcc' EXECUTE='timeout 10s qemu-arm -L /usr/arm-linux-gnueabihf' CCOMPOPTS='-static' TARGET_CFLAGS='-static' BITS=32
@@ -199,6 +198,7 @@ build_ppc:
     - make -j "$NJOBS" clightgen
     - qemu-ppc --version
     - make -C test SIMU='qemu-ppc -L /usr/powerpc-linux-gnu -cpu 7400' EXECUTE='qemu-ppc -L /usr/powerpc-linux-gnu -cpu 7400' all test
+    - make -C test/other_testsuites/gcc download && make -C test/other_testsuites/gcc EXECUTE='qemu-ppc -L /usr/powerpc-linux-gnu' test
     - ulimit -s65536 && make -C test/random/yarpgen TARGET_CC='powerpc-linux-gnu-gcc' EXECUTE='qemu-ppc -L /usr/powerpc-linux-gnu -cpu 7400' BITS=32
     - ulimit -s65536 && make -C test/random/csmith TARGET_CC='powerpc-linux-gnu-gcc' EXECUTE='timeout 10s qemu-ppc -L /usr/powerpc-linux-gnu -cpu 7400'
     - make -C test/random/ccg
