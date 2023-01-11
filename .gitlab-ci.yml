@@ -366,7 +366,7 @@ pages: # TODO: change to "deploy" when "build" succeeds (or integrate with "buil
 
 build_kvx_coq15:
   stage: build
-  image: coqorg/coq:8.15.2-ocaml-4.14.0-flambda
+  image: coqorg/coq:8.15.2-ocaml-4.14-flambda
   before_script:
     - sudo apt-get -o Acquire::Check-Valid-Until=false -o Acquire::Check-Date=false update
     - sudo apt-get -y install sshpass openssh-client libzip4 lttng-tools liblttng-ctl-dev liblttng-ust-dev babeltrace libzip4 bison flex libmpfr-dev libboost-dev
