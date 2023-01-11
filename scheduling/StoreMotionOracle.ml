@@ -218,6 +218,7 @@ type analyze_result = {
 
 (* The BTL code must be composed of basic blocks with synthetic nodes. *)
 let transfer (btl : BTL.coq_function) : BTL.code * BTL_Invariants.gluemap * analyze_result =
+  BTL_SyntheticNodes.compute_surrounding_blocks btl.fn_code btl.fn_entrypoint;
   let res = {
     aux_tbl = Hashtbl.create 32;
     an_nds  = PTree.map (fun _ _ -> {
@@ -396,7 +397,8 @@ let transfer (btl : BTL.coq_function) : BTL.code * BTL_Invariants.gluemap * anal
       }
     ) btl.fn_code
   in
-  PTree.map (fun _ -> fst) trg_gm, PTree.map (fun _ -> snd) trg_gm, res
+  BTL_SyntheticNodes.eliminate_synthetic_nodes (PTree.map (fun _ -> fst) trg_gm),
+  PTree.map (fun _ -> snd) trg_gm, res
 
 let print_analysis pp ((btl, an) : BTL.coq_function * analyze_result) =
   PrintGV.(
