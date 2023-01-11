@@ -1,9 +1,11 @@
+
 CCOMP=../../../ccomp -stdlib ../../../runtime -fall -U __SIZEOF_INT128__
 EXECUTE=
 
 CURL=curl
 
-TARXZ=https://ftp.gnu.org/gnu/gcc/gcc-12.2.0/gcc-12.2.0.tar.xz
+#TARXZ=https://ftp.gnu.org/gnu/gcc/gcc-12.2.0/gcc-12.2.0.tar.xz
+TARXZ=ftp://ftp.lip6.fr/pub/gcc/releases/gcc-12.2.0/gcc-12.2.0.tar.xz
 
 all: download
 .PHONY: all
@@ -12,8 +14,12 @@ download: gcc.tar.xz
 	tar --strip-components=4 --xz -xvf $< gcc-12.2.0/gcc/testsuite/gcc.c-torture/compile gcc-12.2.0/gcc/testsuite/gcc.c-torture/execute
 .PHONY: download
 
-gcc.tar.xz:
+gcc.tar.xz.sig:
+	$(CURL) -o $@ $(TARXZ).sig
+
+gcc.tar.xz: gcc.tar.xz.sig
 	$(CURL) -o $@ $(TARXZ)
+#	gpg --verify-files $@.sig
 
 COMPILE_WRONG+= 20050622-1.c # arm
 
