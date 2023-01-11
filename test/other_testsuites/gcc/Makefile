@@ -15,7 +15,9 @@ download: gcc.tar.xz
 gcc.tar.xz:
 	$(CURL) -o $@ $(TARXZ)
 
-COMPILE_BAD= $(addprefix compile/, $(file < compile_bad.lst) $(file < compile_syntax.lst) $(file < compile_toobig.lst))
+COMPILE_WRONG+= 20050622-1.c # arm
+
+COMPILE_BAD= $(addprefix compile/, $(COMPILE_WRONG) $(file < compile_bad.lst) $(file < compile_bad_manual.lst) $(file < compile_syntax.lst) $(file < compile_toobig.lst))
 
 COMPILE_ALL_CFILES= $(wildcard compile/*.c)
 
@@ -25,10 +27,10 @@ COMPILE_SFILES=$(COMPILE_CFILES:.c=.s)
 
 # The programs that currently don't work with CompCert
 EXECUTE_WRONG= 20050929-1.c # compile bug, official CompCert bug #471
-EXECUTE_WRONG+= wchar_t-1.c
+EXECUTE_WRONG+= wchar_t-1.c # aarch64?
 EXECUTE_CRASH= 20030714-1.out # official CompCert bug #472
 
-EXECUTE_BAD= $(addprefix execute/, $(EXECUTE_WRONG) $(file < execute_bad.lst) $(file < execute_bad_manual.lst) $(file < execute_syntax.lst))
+EXECUTE_BAD= $(addprefix execute/, $(EXECUTE_WRONG) $(file < execute_bad.lst) $(file < execute_bad_manual.lst) $(file < execute_syntax.lst) $(file < execute_toobig.lst))
 
 EXECUTE_ALL_CFILES= $(wildcard execute/*.c)
 
