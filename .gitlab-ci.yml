@@ -36,6 +36,7 @@ build_x86_64:
     - make -j "$NJOBS"
     - make -j "$NJOBS" clightgen
     - make -C test all test
+    - make -C test/other_testsuites/paranoia test
     - make -C test/other_testsuites/gcc download && make -C test/other_testsuites/gcc test
     - ulimit -s65536 && make -C test/random/yarpgen
     - ulimit -s65536 && make -C test/random/csmith
@@ -67,6 +68,7 @@ build_ia32:
     - make -j "$NJOBS"
     - make -j "$NJOBS" clightgen
     - make -C test all test
+    - make -C test/other_testsuites/paranoia test
     - make -C test/other_testsuites/gcc download && make -C test/other_testsuites/gcc test
     - ulimit -s65536 && make -C test/random/yarpgen BITS=32 TARGET_CC='gcc -m32'
     - ulimit -s65536 && make -C test/random/csmith TARGET_CC='gcc -m32'
@@ -98,6 +100,7 @@ build_aarch64:
     - make -j "$NJOBS"
     - make -j "$NJOBS" clightgen
     - make -C test SIMU='qemu-aarch64 -L /usr/aarch64-linux-gnu' EXECUTE='qemu-aarch64 -L /usr/aarch64-linux-gnu' all test
+    - make -C test/other_testsuites/paranoia test EXECUTE='qemu-aarch64 -L /usr/aarch64-linux-gnu'
     - make -C test/other_testsuites/gcc download && make -C test/other_testsuites/gcc EXECUTE='qemu-aarch64 -L /usr/aarch64-linux-gnu' test
     - ulimit -s65536 && make -C test/random/yarpgen TARGET_CC='aarch64-linux-gnu-gcc' EXECUTE='qemu-aarch64 -L /usr/aarch64-linux-gnu'
     - ulimit -s65536 && make -C test/random/csmith TARGET_CC='aarch64-linux-gnu-gcc' EXECUTE='timeout 10s qemu-aarch64 -L /usr/aarch64-linux-gnu' CCOMPOPTS='-static' TARGET_CFLAGS='-static'
@@ -129,6 +132,7 @@ build_arm:
     - make -j "$NJOBS"
     - make -j "$NJOBS" clightgen
     - make -C test SIMU='qemu-arm -L /usr/arm-linux-gnueabi' EXECUTE='qemu-arm -L /usr/arm-linux-gnueabi' all test
+    - make -C test/other_testsuites/paranoia test EXECUTE='qemu-arm -L /usr/arm-linux-gnueabi'
     - make -C test/other_testsuites/gcc download && make -C test/other_testsuites/gcc EXECUTE='qemu-arm -L /usr/arm-linux-gnueabi' test
     - make -C test SIMU='qemu-arm -L /usr/arm-linux-gnueabi' EXECUTE='qemu-arm -L /usr/arm-linux-gnueabi' CCOMPOPTS="-mthumb" clean all test
     - ulimit -s65536 && make -C test/random/yarpgen TARGET_CC='arm-linux-gnueabi-gcc' EXECUTE='qemu-arm -L /usr/arm-linux-gnueabi' BITS=32
@@ -162,6 +166,7 @@ build_armhf:
     - make -j "$NJOBS"
     - make -j "$NJOBS" clightgen
     - make -C test SIMU='qemu-arm -L /usr/arm-linux-gnueabihf' EXECUTE='qemu-arm -L /usr/arm-linux-gnueabihf' all test
+    - make -C test/other_testsuites/paranoia test EXECUTE='qemu-arm -L /usr/arm-linux-gnueabihf'
     - make -C test/other_testsuites/gcc download && make -C test/other_testsuites/gcc EXECUTE='qemu-arm -L /usr/arm-linux-gnueabihf' test
     - make -C test SIMU='qemu-arm -L /usr/arm-linux-gnueabihf' EXECUTE='qemu-arm -L /usr/arm-linux-gnueabihf' CCOMPOPTS="-mthumb" clean all test
     - ulimit -s65536 && make -C test/random/yarpgen TARGET_CC='arm-linux-gnueabihf-gcc' EXECUTE='qemu-arm -L /usr/arm-linux-gnueabihf' BITS=32
@@ -198,6 +203,7 @@ build_ppc:
     - make -j "$NJOBS" clightgen
     - qemu-ppc --version
     - make -C test SIMU='qemu-ppc -L /usr/powerpc-linux-gnu -cpu 7400' EXECUTE='qemu-ppc -L /usr/powerpc-linux-gnu -cpu 7400' all test
+    - make -C test/other_testsuites/paranoia test EXECUTE='qemu-ppc -L /usr/powerpc-linux-gnu'
     - make -C test/other_testsuites/gcc download && make -C test/other_testsuites/gcc EXECUTE='qemu-ppc -L /usr/powerpc-linux-gnu' test
     - ulimit -s65536 && make -C test/random/yarpgen TARGET_CC='powerpc-linux-gnu-gcc' EXECUTE='qemu-ppc -L /usr/powerpc-linux-gnu -cpu 7400' BITS=32
     - ulimit -s65536 && make -C test/random/csmith TARGET_CC='powerpc-linux-gnu-gcc' EXECUTE='timeout 10s qemu-ppc -L /usr/powerpc-linux-gnu -cpu 7400'
@@ -258,6 +264,7 @@ build_rv64:
     - make -j "$NJOBS"
     - make -j "$NJOBS" clightgen
     - make -C test SIMU='qemu-riscv64 -L /usr/riscv64-linux-gnu' EXECUTE='qemu-riscv64 -L /usr/riscv64-linux-gnu' all test
+    - make -C test/other_testsuites/paranoia test EXECUTE='qemu-riscv64 -L /usr/riscv64-linux-gnu'
     - make -C test/other_testsuites/gcc download && make -C test/other_testsuites/gcc EXECUTE='qemu-riscv64 -L /usr/riscv64-linux-gnu' test
     - ulimit -s65536 && make -C test/random/yarpgen TARGET_CC='riscv64-linux-gnu-gcc' EXECUTE='qemu-riscv64 -L /usr/riscv64-linux-gnu'
     - ulimit -s65536 && make -C test/random/csmith TARGET_CC='riscv64-linux-gnu-gcc' EXECUTE='timeout 10s qemu-riscv64 -L /usr/riscv64-linux-gnu' CCOMPOPTS='-static' TARGET_CFLAGS='-static'
@@ -321,6 +328,7 @@ build_kvx:
     - source /opt/kalray/accesscore/kalray.sh && make -j "$NJOBS"
     - make -j "$NJOBS" clightgen
     - source /opt/kalray/accesscore/kalray.sh && make -C test CCOMPOPTS=-static SIMU='kvx-cluster -- ' EXECUTE='kvx-cluster -- ' all test
+    - source /opt/kalray/accesscore/kalray.sh && make -C test/other_testsuites/paranoia test EXECUTE='kvx-cluster -- '
     - source /opt/kalray/accesscore/kalray.sh && ulimit -s65536 && make -C test/random/csmith TARGET_CC='kvx-cos-gcc' CCOMPOPTS="-Wl,--defsym=USER_STACK_SIZE=0x80000" EXECUTE="timeout 15s kvx-cluster -- " EXECUTE_GCC="timeout 25s kvx-cluster -- "
     - source /opt/kalray/accesscore/kalray.sh && ulimit -s65536 && make -C test/random/yarpgen TARGET_CC='kvx-cos-gcc' EXECUTE='kvx-cluster -- ' CCOMPOPTS='-static' TARGET_CFLAGS='-static'
     - make -C test/random/ccg
