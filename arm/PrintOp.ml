@@ -139,6 +139,14 @@ let print_operation reg pp = function
       fprintf pp "%a ?%s %a : %a"
          (print_condition reg) (c, args)
          (PrintAST.name_of_type ty) reg r1 reg r2
+  | Oubfx (lsb, sz), [r1] ->
+     fprintf pp "%a u[%ld(%ld)]" reg r1 (camlint_of_coqint lsb) (camlint_of_coqint sz)
+  | Osbfx (lsb, sz), [r1] ->
+     fprintf pp "%a s[%ld(%ld)]" reg r1 (camlint_of_coqint lsb) (camlint_of_coqint sz) 
+  | Obfc (lsb, sz), [r1] ->
+     fprintf pp "%a [%ld(%ld)]->0" reg r1 (camlint_of_coqint lsb) (camlint_of_coqint sz) 
+  | Obfi (lsb, sz), [r1; r2] ->
+     fprintf pp "%a [%ld(%ld)]->%a" reg r1 (camlint_of_coqint lsb) (camlint_of_coqint sz) reg r2
   | _ -> fprintf pp "<bad operator>"
 
 let print_addressing reg pp = function

@@ -605,6 +605,23 @@ Definition transl_op
       do r <- freg_of res;
       do r1 <- ireg_of a1;
       OK (Psingle_of_bits r r1 :: k)
+  | (Osbfx lsb sz), a1 :: nil =>
+      do r  <- ireg_of res; 
+      do r1 <- ireg_of a1;
+      OK (Psbfx r r1 lsb sz :: k)
+  | (Oubfx lsb sz), a1 :: nil =>
+      do r  <- ireg_of res; 
+      do r1 <- ireg_of a1;
+      OK (Pubfx r r1 lsb sz :: k)
+  | (Obfc lsb sz), a1 :: nil =>
+      assertion (mreg_eq a1 res);
+      do r1 <- ireg_of a1;
+      OK (Pbfc r1 lsb sz :: k) 
+  | (Obfi lsb sz), a1 :: a2 :: nil =>
+      assertion (mreg_eq a1 res);
+      do r1 <- ireg_of a1;
+      do r2 <- ireg_of a2;
+      OK (Pbfi r1 r2 lsb sz :: k) 
   | _, _ =>
       Error(msg "Asmgen.transl_op")
   end.

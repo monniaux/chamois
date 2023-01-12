@@ -21,6 +21,7 @@ Require Import Globalenvs.
 Require Import Op.
 Require Import ValueDomain.
 Require Import RTL.
+Require Import ExtValues.
 
 (** Value analysis for ARM operators *)
 
@@ -69,6 +70,20 @@ Definition eval_static_addressing (addr: addressing) (vl: list aval): aval :=
   | Ainstack ofs, nil => Ptr(Stk ofs)
   | _, _ => Vbot
   end.
+
+Definition eval_static_insf lsb sz prev fld :=
+  let mask := I (Int.shl (Int.repr (Z.ones (Int.unsigned sz))) lsb) in
+  if is_bitfield lsb sz
+  then
+    or (and prev (notint mask))
+       (and (shl fld (I lsb)) mask)
+  else Vtop.
+
+Definition eval_static_clearf lsb sz prev :=
+  let mask := I (Int.shl (Int.repr (Z.ones (Int.unsigned sz))) lsb) in
+  if is_bitfield lsb sz
+  then and prev (notint mask)
+  else Vtop.
 
 Definition eval_static_operation (op: operation) (vl: list aval): aval :=
   match op, vl with
@@ -144,9 +159,16 @@ Definition eval_static_operation (op: operation) (vl: list aval): aval :=
   | Ohighlong, v1::nil => hiword v1
   | Ocmp c, _ => of_optbool (eval_static_condition c vl)
   | Osel c ty, v1::v2::vl => select (eval_static_condition c vl) v1 v2
-
   | Obits_of_single, v1::nil => bits_of_single v1
   | Osingle_of_bits, v1::nil => single_of_bits v1
+  | (Osbfx lsb sz), v1::nil =>
+       sign_ext (Int.unsigned sz) (shru v1 (I lsb))
+  | (Oubfx lsb sz), v1::nil =>
+      zero_ext (Int.unsigned sz) (shru v1 (I lsb))
+  | (Obfi lsb sz), v1::v2::nil =>
+      eval_static_insf lsb sz v1 v2
+  | (Obfc lsb sz), v1::nil =>
+      eval_static_clearf lsb sz v1
   | _, _ => Vbot
   end.
 
@@ -251,6 +273,31 @@ Proof.
   destruct addr; InvHyps; eauto with va.
   rewrite Ptrofs.add_zero_l; auto with va.
 Qed.
+
+Theorem eval_static_insf_sound:
+  forall lsb sz vprev aprev vfld afld
+         (pMATCH : vmatch bc vprev aprev)
+         (fMATCH : vmatch bc vfld afld),
+    (vmatch bc (ExtValues.insf lsb sz vprev vfld)
+            (eval_static_insf lsb sz aprev afld)).
+Proof.
+  intros. unfold insf; unfold eval_static_insf.
+  destruct is_bitfield. 2: constructor.
+  auto with va.
+Qed.
+
+Definition eval_static_clearf_sound:
+  forall lsb sz vprev aprev
+         (pMATCH : vmatch bc vprev aprev),
+    (vmatch bc (ExtValues.clearf lsb sz vprev)
+            (eval_static_clearf lsb sz aprev)).
+Proof.
+  intros. unfold clearf; unfold eval_static_clearf.
+  destruct is_bitfield. 2: constructor.
+  auto with va.
+Qed.
+
+Hint Resolve eval_static_insf_sound eval_static_clearf_sound : va.
 
 Theorem eval_static_operation_sound:
   forall op vargs m vres aargs,

@@ -2872,6 +2872,37 @@ Proof.
   rewrite sub_idem, shr_zero. f_equal. rewrite A; lia.
 Qed.
 
+Theorem shr_shl2:
+  forall x y z, ltu y iwordsize = true -> ltu z iwordsize = true ->
+  shr (shl x y) z =
+  if ltu z y then shl (sign_ext (zwordsize - unsigned y) x) (sub y z)
+             else sign_ext (zwordsize - unsigned z) (shru x (sub z y)).
+Proof.
+  intros. apply ltu_iwordsize_inv in H; apply ltu_iwordsize_inv in H0.
+  unfold ltu. set (Y := unsigned y) in *; set (Z := unsigned z) in *.
+  apply same_bits_eq; intros. rewrite bits_shr by auto. fold Z.
+  rewrite bits_shl by (destruct (zlt (i + Z) zwordsize); lia). fold Y.
+  destruct (zlt Z Y).
+- assert (A: unsigned (sub y z) = Y - Z).
+  { apply unsigned_repr. generalize wordsize_max_unsigned; lia. }
+  rewrite bits_shl, A by lia.
+  destruct (zlt i (Y - Z)).
++ apply zlt_true. destruct (zlt (i + Z) zwordsize); lia.
++ rewrite zlt_false by (destruct (zlt (i + Z) zwordsize); lia).
+  rewrite bits_sign_ext by lia. f_equal. 
+  destruct (zlt (i + Z) zwordsize).
+  rewrite zlt_true by lia. lia.
+  rewrite zlt_false by lia. lia.
+- assert (A: unsigned (sub z y) = Z - Y).
+  { apply unsigned_repr. generalize wordsize_max_unsigned; lia. }
+  rewrite bits_sign_ext by lia.
+  rewrite bits_shru by (destruct (zlt i (zwordsize - Z)); lia).
+  rewrite A. rewrite zlt_false by (destruct (zlt (i + Z) zwordsize); lia).
+  f_equal. destruct (zlt i (zwordsize - Z)).
++ rewrite ! zlt_true by lia. f_equal. lia.
++ rewrite ! zlt_false by lia. rewrite zlt_true by lia. f_equal. lia.
+Qed.
+
 (** [zero_ext n x] is the unique integer congruent to [x] modulo [2^n]
     in the range [0...2^n-1]. *)
 

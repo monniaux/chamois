@@ -91,6 +91,8 @@ Definition needs_of_operation (op: operation) (nv: nval): list nval :=
   | Osel c ty => nv :: nv :: needs_of_condition c
   | Obits_of_single => op1 (default nv)
   | Osingle_of_bits => op1 (default nv)
+  | Osbfx _ _ | Oubfx _ _ | Obfc _ _ => op1 (default nv) (* todo ? *)
+  | Obfi _ _ => op2 (default nv)
   end.
 
 Definition operation_is_redundant (op: operation) (nv: nval): bool :=
