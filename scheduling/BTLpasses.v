@@ -117,28 +117,26 @@ Module BTL_Scheduling := BTL_BlockSimulationComp BTL_SchedulingOracle.
 
 (** * BTL composed passes (to have a single RTL to RTL pass in the end) *)
 
-Module Type IPassParam.
+Module Type IPassModule.
   Parameter ipass : IPass RTL.semantics RTL.semantics.
-End IPassParam.
+  Parameter transf_program : RTL.program -> res RTL.program.
+  Axiom transf_program_eq : transf_program = ipass_impl ipass.
+End IPassModule.
 
-Module IPassModule (P : IPassParam).
-  Definition transf_program : RTL.program -> res RTL.program := P.ipass.(ipass_impl).
+Module IPassProofModule (P : IPassModule).
+  Include P.
   Definition match_prog := pass_match P.ipass.(ipass_spec).
   
   Lemma transf_program_match p tp:
     transf_program p = OK tp -> match_prog p tp.
-  Proof. apply P.ipass.(ipass_match). Qed.
-
-  Global Opaque transf_program.
-End IPassModule.
-
-Module IPassProofModule (P : IPassParam).
-  Include IPassModule P.
+  Proof. rewrite P.transf_program_eq. apply P.ipass.(ipass_match). Qed.
+  
   Lemma transf_program_correct p tp:
     match_prog p tp -> Smallstep.forward_simulation (RTL.semantics p) (RTL.semantics tp).
   Proof. apply P.ipass.(ipass_correct). Qed.
   
   Global Instance TransfIPassProof : TransfLink match_prog := pass_match_link P.ipass.(ipass_spec).
+
 End IPassProofModule.
 
 Local Open Scope ipass_scope.
@@ -147,15 +145,19 @@ Local Open Scope ipass_scope.
     This pass aims to replace some int instruction by instructions on long, that are supported by the SR of
     the LCT pass. It is called before the move forwarding pass. *)
 
-Module BTL_IntPromotionipass <: IPassParam.
+Module BTL_IntPromotionpasses <: IPassModule.
   Definition ipass :=
     RTLtoBTL_BBlocks.ipass :::
     BTL_IntPromotion.ipass :::
     BTLtoRTL_Classic.ipass.
-End BTL_IntPromotionipass.
 
-Module BTL_IntPromotionpasses      := IPassModule      BTL_IntPromotionipass.
-Module BTL_IntPromotionpassesproof := IPassProofModule BTL_IntPromotionipass.
+  Definition transf_program (p : RTL.program) : res RTL.program
+    := Eval cbn in ipass_impl ipass p.
+  Definition transf_program_eq : transf_program = ipass_impl ipass := eq_refl.
+  Global Opaque transf_program.
+End BTL_IntPromotionpasses.
+
+Module BTL_IntPromotionpassesproof := IPassProofModule BTL_IntPromotionpasses.
 
 
 (** Basic-blocks transformations composed passes:
@@ -168,7 +170,7 @@ Module BTL_IntPromotionpassesproof := IPassProofModule BTL_IntPromotionipass.
     Code is translated back to RTL using the classical way.
    RTL -> BTL (BB \/ BBSN) -> BTL (Lazy code optim) -> BTL (Store motion) -> BTL (Expansed) -> RTL
  *)
-Module BTL_BBipass <: IPassParam.
+Module BTL_BBpasses <: IPassModule.
   Definition need_snodes (_ : unit) :=
     Compopts.optim_lct tt || Compopts.optim_store_motion tt.
 
@@ -180,21 +182,29 @@ Module BTL_BBipass <: IPassParam.
     ipass_opt Compopts.optim_store_motion BTL_StoreMotion.ipass :::
     ipass_opt Compopts.optims_expanse BTL_Expansions.ipass :::
     BTLtoRTL_Classic.ipass.
-End BTL_BBipass.
 
-Module BTL_BBpasses      := IPassModule      BTL_BBipass.
-Module BTL_BBpassesproof := IPassProofModule BTL_BBipass.
+  Definition transf_program (p : RTL.program) : res RTL.program
+    := Eval cbn in ipass_impl ipass p.
+  Definition transf_program_eq : transf_program = ipass_impl ipass := eq_refl.
+  Global Opaque transf_program.
+End BTL_BBpasses.
+
+Module BTL_BBpassesproof := IPassProofModule BTL_BBpasses.
 
 
 (** Superblocks scheduling composed passes:
     RTL -> BTL (superblocks) -> BTL (scheduled) -> RTL
  *)
-Module BTL_SBipass <: IPassParam.
+Module BTL_SBpasses <: IPassModule.
   Definition ipass :=
     RTLtoBTL_SuperBlocks.ipass :::
     BTL_Scheduling.ipass :::
     BTLtoRTL_Classic.ipass.
-End BTL_SBipass.
 
-Module BTL_SBpasses      := IPassModule      BTL_SBipass.
-Module BTL_SBpassesproof := IPassProofModule BTL_SBipass.
+  Definition transf_program (p : RTL.program) : res RTL.program
+    := Eval cbn in ipass_impl ipass p.
+  Definition transf_program_eq : transf_program = ipass_impl ipass := eq_refl.
+  Global Opaque transf_program.
+End BTL_SBpasses.
+
+Module BTL_SBpassesproof := IPassProofModule BTL_SBpasses.
