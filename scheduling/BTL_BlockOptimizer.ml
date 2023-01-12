@@ -146,6 +146,9 @@ let btl_expansions_rrules () = BTL_SEsimuref.RRexpansions
 let btl_lazy_code_rrules  () = BTL_SEsimuref.RRlct (!Clflags.option_flct_sr, !Clflags.option_flct_alias_abs)
 let btl_lazy_code_annotate_analysis () = !Clflags.option_flct_alias_abs
 
+let btl_store_motion_rrules () = BTL_SEsimuref.RRstoreMotion !Clflags.option_fstore_motion_alias_abs
+let btl_store_motion_annotate_analysis () = !Clflags.option_fstore_motion_alias_abs
+
 let btl_scheduling_rrules () =
     if !Clflags.option_fprepass_alias_rel || !Clflags.option_fprepass_alias_abs
     then BTL_SEsimuref.RRschedule (!Clflags.option_fprepass_alias_rel, !Clflags.option_fprepass_alias_abs)

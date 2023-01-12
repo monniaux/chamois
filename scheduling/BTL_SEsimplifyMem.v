@@ -1044,6 +1044,7 @@ Definition rrules_filter (RRULES: rrules_set) :=
   match RRULES with
   | RRschedule rel abs => Some (rel, abs)
   | RRlct _ true       => Some (false, true)
+  | RRstoreMotion true => Some (false, true)
   | _ => None
   end.
 
@@ -1077,7 +1078,7 @@ Definition rewrite_store (RRULES: rrules_set) (sm: smem)
       | Some rw => Some (proj1_sig rw)
       | None    => None
       end
-  | RRstoreMotion =>
+  | RRstoreMotion _ =>
       Some (proj1_sig (remove_overriden_store sm chk addr sargs sinfo sv))
   | _ => None
   end.

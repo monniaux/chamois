@@ -26,6 +26,15 @@ type address = {
   a_aval:  ValueDomain.aval option;
 }
 
+let mk_address a_chunk a_addr a_args a_aval = { a_chunk; a_addr; a_args; a_aval }
+
+let address_disjoint a0 a1 =
+  match a0.a_aval, a1.a_aval with
+  | Some av0, Some av1 ->
+      ValueDomain.vdisjoint av0 (Memdata.size_chunk a0.a_chunk)
+                            av1 (Memdata.size_chunk a1.a_chunk)
+  | _ -> false
+
 let print_address pp a =
   fprintf pp "%s[%a%a]"
     (name_of_chunk a.a_chunk) (print_addressing reg) (a.a_addr, a.a_args)
@@ -37,6 +46,9 @@ type cand = {
 }
 
 let cand_eq c0 c1 = c0.c_addr = c1.c_addr
+
+let cand_dep_reg (r : reg) (c : cand) =
+  List.exists (P.(=) r) c.c_addr.a_args
 
 let store_cand c =
   let a = c.c_addr in
@@ -156,7 +168,7 @@ end = struct
     in aux cs0, fun n1 -> n1
 
   let smash_reg (r : reg) : smash_t =
-    smash (fun c -> List.exists (P.(=) r) c.c_addr.a_args)
+    smash (cand_dep_reg r)
 
   let smash_all : smash_t = fun _ ->
     [], (fun n1 -> assert (n1 = 0); 0)
@@ -332,16 +344,12 @@ let transfer (btl : BTL.coq_function) : BTL.code * BTL_Invariants.gluemap * anal
       | Bop (_, _, dst, _) ->
           let s1, sb_f = St.smash_reg dst s in
           Some s1, fun () sb1 -> (sb_f sb1, fun () -> ib)
-      | Bload _ ->
-          let s1, sb_f = St.smash_all s in
+      | Bload (_, chk, addr, args, dst, iinfo) ->
+          let a = mk_address chk addr args iinfo.addr_aval in
+          let s1, sb_f = St.smash (fun c -> cand_dep_reg dst c || not (address_disjoint a c.c_addr)) s in
           Some s1, fun () sb1 -> (sb_f sb1, fun () -> ib)
       | Bstore (chk, addr, args, src, iinfo) ->
-          let c = cand_of {
-            a_chunk = chk;
-            a_addr  = addr;
-            a_args  = args;
-            a_aval  = iinfo.addr_aval;
-          } in
+          let c = cand_of (mk_address chk addr args iinfo.addr_aval) in
           let s1, ov, sb_f = St.push c s in
           Some s1,
           fun () ->
@@ -447,12 +455,9 @@ let print_analysis pp ((btl, an) : BTL.coq_function * analyze_result) =
           fprintf pp "<hr/>\n<tr><td>%a</td></tr>\n" St.print_subset an.an_bwd
         ) (ibnum, ib)))
       (fun pp ->
-        fprintf pp "key [ label=<\n";
+        fprintf pp "key [ label=<\n<VERBATIM>\n";
         let ks = List.map (fun (a, r) -> a, P.to_int r) (List.of_seq (Hashtbl.to_seq an.aux_tbl)) in
         let ks = List.sort (fun (_, r0) (_, r1) -> Int.compare r0 r1) ks in
-        List.iter (fun (a, r) ->
-          fprintf pp "%d: %a<br align=\"left\"/>\n"
-            r print_address a)
-          ks;
-        fprintf pp "> ]\n")
+        List.iter (fun (a, r) -> fprintf pp "%d: %a\n" r print_address a) ks;
+        fprintf pp "</VERBATIM>\n> ]\n")
   ) btl

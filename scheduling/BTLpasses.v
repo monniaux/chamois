@@ -83,8 +83,7 @@ Module BTL_LazyCodeOracle <: BTL_BlockSimulationCompConfig.
   Extract Constant btl_rrules => "BTL_BlockOptimizer.btl_lazy_code_rrules".
   Axiom btl_annotate_analysis: unit -> bool.
   Extract Constant btl_annotate_analysis => "BTL_BlockOptimizer.btl_lazy_code_annotate_analysis".
-  Definition analyse
-    := ipass_if btl_annotate_analysis ValueAnalysis_Annot.ipass (ipass_refl _).
+  Definition analyse := ipass_opt btl_annotate_analysis ValueAnalysis_Annot.ipass.
 End BTL_LazyCodeOracle.
 
 Module BTL_LazyCode := BTL_BlockSimulationComp BTL_LazyCodeOracle.
@@ -94,9 +93,11 @@ Module BTL_LazyCode := BTL_BlockSimulationComp BTL_LazyCodeOracle.
 Module BTL_StoreMotionOracle <: BTL_BlockSimulationCompConfig.
   Axiom btl_optim_oracle: BTL.function -> BTL.code * function_info * gluemap.
   Extract Constant btl_optim_oracle => "BTL_BlockOptimizer.btl_store_motion_oracle".
-  Definition btl_rrules (_ : unit) : rrules_set
-    := RRstoreMotion.
-  Definition analyse := ipass_refl (sem AnnotTrap).
+  Axiom btl_rrules: unit -> rrules_set.
+  Extract Constant btl_rrules => "BTL_BlockOptimizer.btl_store_motion_rrules".
+  Axiom btl_annotate_analysis: unit -> bool.
+  Extract Constant btl_annotate_analysis => "BTL_BlockOptimizer.btl_store_motion_annotate_analysis".
+  Definition analyse := ipass_opt btl_annotate_analysis ValueAnalysis_Annot.ipass.
 End BTL_StoreMotionOracle.
 
 Module BTL_StoreMotion := BTL_BlockSimulationComp BTL_StoreMotionOracle.
@@ -174,6 +175,8 @@ Module BTL_BBpasses <: IPassModule.
   Definition need_snodes (_ : unit) :=
     Compopts.optim_lct tt || Compopts.optim_store_motion tt.
 
+  (* TODO: we do not need to replay the value analysis for store motion if
+           it has already been done for the LCT. *)
   Definition ipass :=
     (ipass_if (fun _ => negb (need_snodes tt))
       RTLtoBTL_BBlocks.ipass
