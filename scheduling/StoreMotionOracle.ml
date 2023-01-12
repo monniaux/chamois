@@ -16,6 +16,9 @@ open Printf
 (* maximum number of simultaneous candidates (i.e. size of the memory invariant) *)
 let max_simult_cand = 16
 
+let print_stats_opt = false
+let write_stats_opt = false
+
 type address = {
   a_chunk: memory_chunk;
   a_addr:  addressing;
@@ -66,9 +69,10 @@ module St : sig
      is the transfer function for the backward analysis. *)
 
   (* Transfer function for a store: add a candidate after all the elements already present in the set.
+     The first boolean indicates if it overrides a previous store (for statistics).
      The [stores] need to be added before the instruction.
-     The [bool] result is true if the store must be changed into a move. *)
-  val push : cand -> t(*0*) -> t(*1*) * (s(*of 1*) -> s(*of 0*) * stores * bool)
+     The second boolean is true if the store must be changed into a move. *)
+  val push : cand -> t(*0*) -> t(*1*) * bool * (s(*of 1*) -> s(*of 0*) * stores * bool)
   
   (* Invalidate the candidates satisfying [sp]. *)
   type smash_t = t(*0*) -> t(*1*) * (s(*of 1*) -> s(*of 0*))
@@ -112,7 +116,7 @@ end = struct
   
   let subset (l : t) (n : s) = fst (split_at n l)
 
-  let remove_addr (a : address) (cs0 : t(*0*)) : t(*1*) * (s(*of 1*) -> s(*of 0*) * stores) =
+  let remove_addr (a : address) (cs0 : t(*0*)) : t(*1*) * bool * (s(*of 1*) -> s(*of 0*) * stores) =
     let rec aux (cs : t) : t * int =
       match cs with
       | [] -> [], 0
@@ -121,9 +125,10 @@ end = struct
                    c :: cs', if n > 0 then n + 1 else 0
     in
     let cs1, n = aux cs0 in
-    cs1, fun n1 -> if n = 0 then n1, []
-                   else if n1 < n then n, List.rev (slice n1 (n-1) cs0)
-                   else n1 + 1, []
+    cs1, (n > 0),
+    fun n1 -> if n = 0 then n1, []
+              else if n1 < n then n, List.rev (slice n1 (n-1) cs0)
+              else n1 + 1, []
 
   let limit_size (cs : t(*0*)) : t(*1*) * (s(*of 1*) -> s(*of 0*)) =
     let cs0, cs1 = split_at max_simult_cand cs in
@@ -132,13 +137,13 @@ end = struct
   let push0 (c : cand) (cs0 : t(*0*)) : t(*1*) * (s(*of 1*) -> s(*of 0*) * bool) =
     c :: cs0, fun n1 -> if n1 = 0 then (0, false) else (n1 - 1, true)
 
-  let push (c : cand) (cs0 : t) : t * (s -> s * stores * bool) =
-    let cs1, f0 = remove_addr c.c_addr cs0 in
-    let cs2, f1 = push0 c cs1              in
-    let cs3, f2 = limit_size cs2           in
-    cs3, fun n3 -> let n1, usd = f1 (f2 n3) in
-                   let n0, str = f0 n1      in
-                   (n0, str, usd)
+  let push (c : cand) (cs0 : t) : t * bool * (s -> s * stores * bool) =
+    let cs1, ov, f0 = remove_addr c.c_addr cs0  in
+    let cs2, f1 = push0 c cs1                   in
+    let cs3, f2 = limit_size cs2                in
+    cs3, ov, fun n3 -> let n1, usd = f1 (f2 n3) in
+                       let n0, str = f0 n1      in
+                       (n0, str, usd)
 
   type smash_t = t(*0*) -> t(*1*) * (s(*of 1*) -> s(*of 0*))
 
@@ -192,6 +197,16 @@ let final_smash : BTL.final -> bool = function
   | Bgoto _ | Bjumptable _ -> false
   | Bcall _ | Btailcall  _ | Bbuiltin _ | Breturn _ -> true
 
+type analyze_stats = {
+  mutable nb_stores   : int;
+  mutable nb_override : int;
+  mutable nb_moved    : int;
+}
+
+let init_stats () = { nb_stores = 0; nb_override = 0; nb_moved = 0 }
+let print_stats pp st = fprintf pp "S:%d O:%d M:%d" st.nb_stores st.nb_override st.nb_moved
+let write_stats pp st = fprintf pp "%d;%d;%d\n" st.nb_stores st.nb_override st.nb_moved
+
 type  btr3 = unit -> St.t * iblock
 type  btr2 = St.s -> btr3
 type  btr1 = unit -> btr2
@@ -214,6 +229,7 @@ type analyse_node = {
 type analyze_result = {
   aux_tbl : (address, reg) Hashtbl.t;
   an_nds  : analyse_node PTree.t;
+  stats   : analyze_stats;
 }
 
 (* The BTL code must be composed of basic blocks with synthetic nodes. *)
@@ -228,6 +244,7 @@ let transfer (btl : BTL.coq_function) : BTL.code * BTL_Invariants.gluemap * anal
                 an_bwd = St.empty_subset;
                 an_tr3 = None;
               }) btl.fn_code;
+    stats   = init_stats ();
   }
   in let get_an (n : node) = Option.get (PTree.get n res.an_nds)
   in let cand_of =
@@ -325,11 +342,19 @@ let transfer (btl : BTL.coq_function) : BTL.code * BTL_Invariants.gluemap * anal
             a_args  = args;
             a_aval  = iinfo.addr_aval;
           } in
-          let s1, sb_f = St.push c s in
-          Some s1, fun () sb1 ->
+          let s1, ov, sb_f = St.push c s in
+          Some s1,
+          fun () ->
+          res.stats.nb_stores <- res.stats.nb_stores + 1;
+          if ov then res.stats.nb_override <- res.stats.nb_override + 1;
+          fun sb1 ->
           let (sb0, str, usd) = sb_f sb1 in
           (sb0, fun () ->
-           store_list_before str (if usd then Bop (Omove, [src], c.c_aux, def_iinfo ()) else ib))
+           store_list_before str (
+             if usd
+             then (res.stats.nb_moved <- res.stats.nb_moved + 1;
+                   Bop (Omove, [src], c.c_aux, def_iinfo ()))
+             else ib))
       | Bseq (ib1, ib2) ->
           let s1, k1 = transfer_iblock ib1 s in
           let s1 = Option.get s1 in (* cannot be None in a basic block *)
@@ -397,6 +422,13 @@ let transfer (btl : BTL.coq_function) : BTL.code * BTL_Invariants.gluemap * anal
       }
     ) btl.fn_code
   in
+  if print_stats_opt then Printf.eprintf "Stats: %a\n" print_stats res.stats;
+  if write_stats_opt
+  then begin
+    let out = open_out_gen [ Open_append; Open_creat; Open_text ] 0o666 "./store_motion_stats.csv" in
+    write_stats out res.stats;
+    close_out out
+  end;
   BTL_SyntheticNodes.eliminate_synthetic_nodes (PTree.map (fun _ -> fst) trg_gm),
   PTree.map (fun _ -> snd) trg_gm, res
 
