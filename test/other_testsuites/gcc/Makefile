@@ -93,8 +93,8 @@ clean:
 %.exe : %.s
 	$(CCOMP) $< -o $@ -lm
 
-%.out %.err %.ret : %.exe
-	$(EXECUTE) ./$< >$*.out 2>$*.err ; echo $$? > $*.ret
+%.out %.err : %.exe
+	if ! $(EXECUTE) ./$< >$*.out 2>$*.err ; then rm $*.out $*.err ; fi 
 
 compile/20151204.s : compile/20151204.c
 	$(CCOMP) -fall -fno-cse -fno-cse2 -fno-cse3 -fno-prepass -fno-postpass -S $< -o $@ 
