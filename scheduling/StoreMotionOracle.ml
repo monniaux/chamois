@@ -70,7 +70,7 @@ module St : sig
   type stores = cand list
   
   val empty : t
-  val empty_subset : s
+  val empty_subset : t(*0*) -> s(*of 0*)
 
   val subset : t(*0*) -> s(*of 0*) -> t
 
@@ -112,7 +112,7 @@ end = struct
   type stores = cand list
 
   let empty : t = []
-  let empty_subset : s = 0
+  let empty_subset (_ : t) : s = 0
   
   let rec split_at n (l : 'a list) : 'a list * 'a list =
     if n <= 0
@@ -219,22 +219,28 @@ let init_stats () = { nb_stores = 0; nb_override = 0; nb_moved = 0 }
 let print_stats pp st = fprintf pp "S:%d O:%d M:%d" st.nb_stores st.nb_override st.nb_moved
 let write_stats pp st = fprintf pp "%d;%d;%d\n" st.nb_stores st.nb_override st.nb_moved
 
+type ('a, 'b) bblock_exit =
+  | BBcont of 'a
+  | BBfin  of 'b
+
 type  btr3 = unit -> St.t * iblock
 type  btr2 = St.s -> btr3
-type  btr1 = unit -> btr2
+type  btr1 = unit -> St.t * btr2
 type  btr0 = St.t -> btr1
 type ibtr3 = unit -> iblock
 type ibtr2 = St.s -> St.s * ibtr3
 type ibtr1 = unit -> ibtr2
-type ibtr0 = St.t -> St.t option * ibtr1
+type ibtr0 = St.t -> (St.t, St.t) bblock_exit * ibtr1
 
 type analyse_node = {
-  (* forward analysis: 'delayable' at the entry of the iblocks *)
-  mutable an_fwd : St.t  option;
+  (* forward analysis: 'delayable' *)
+  mutable an_fwd : St.t option; (* at the entry of the iblocks *)
   mutable an_tr1 : btr1 option;
+  mutable an_fwd_exit : St.t option; (* at the exit  of the iblocks *)
   (* backward analysis: 'used' at the end of the iblocks *)
   mutable an_tr2 : btr2;
-  mutable an_bwd : St.s;
+  mutable an_bwd : St.s option;
+  (* generation of the target program and invariants *)
   mutable an_tr3 : btr3 option;
 }
 
@@ -252,8 +258,9 @@ let transfer (btl : BTL.coq_function) : BTL.code * BTL_Invariants.gluemap * anal
     an_nds  = PTree.map (fun _ _ -> {
                 an_fwd = None;
                 an_tr1 = None;
+                an_fwd_exit = None;
                 an_tr2 = (fun _ -> failwith "placeholder");
-                an_bwd = St.empty_subset;
+                an_bwd = None;
                 an_tr3 = None;
               }) btl.fn_code;
     stats   = init_stats ();
@@ -281,35 +288,35 @@ let transfer (btl : BTL.coq_function) : BTL.code * BTL_Invariants.gluemap * anal
     n.an_fwd <- Some s;
     n.an_tr1 <- None;
     wl := nid :: !wl
-  in let join_an_fwd (nid : node) (s : St.t) : (St.s -> St.s) option =
+  in let join_an_fwd (nid : node) (s : St.t) : (St.t * (St.s -> St.s)) option =
     match (get_an nid).an_fwd with
     | None    -> set_an_fwd nid s; None
     | Some s1 ->
         match St.t_join s s1 with
-        | Jmerge f  -> Some f
+        | Jmerge f  -> Some (s1, f)
         | Jdiff s1' -> set_an_fwd nid s1'; None
   in
   let set_an_bwd (nid : node) (sb : St.s) : unit =
     let n = get_an nid in
-    n.an_bwd <- sb;
+    n.an_bwd <- Some sb;
     n.an_tr3 <- None;
     wl := nid :: !wl
   in let join_an_bwd (nid : node) (s : St.t) (sb : St.s) : (St.t * St.stores) option =
-    let sb1 = (get_an nid).an_bwd in
+    let sb1 = Option.get (get_an nid).an_bwd in
     match St.s_join s sb sb1 with
     | Jmerge str  -> Some (St.subset s sb1, str)
     | Jdiff  sb1' -> set_an_bwd nid sb1'; None
   in
   let transfer_block : iblock_info -> btr0 =
   begin
-    let transfer_join_out (out : node list) (s : St.t) : unit -> St.s -> St.s =
+    let transfer_join_out (out : node list) (s : St.t) : unit -> St.t * (St.s -> St.s) =
       match out with
-      | []  -> fun () sb -> sb
+      | []  -> fun () -> (s, fun sb -> sb)
       | [n] -> let f () = join_an_fwd n s in
                let _ = f () in
                fun () -> Option.get (f ())
       | out -> List.iter (fun n -> set_an_fwd n s) out;
-               fun () sb -> sb
+               fun () -> (s, fun sb -> sb)
     in
     let transfer_join_in (inp : node list) (s : St.t) (sb : St.s) : unit -> St.t * St.stores =
       match inp with
@@ -321,37 +328,33 @@ let transfer (btl : BTL.coq_function) : BTL.code * BTL_Invariants.gluemap * anal
       | inp -> List.iter (fun n -> set_an_bwd n sb) inp;
                fun () -> St.subset s sb, []
     in
-    let transfer_final (ib : iblock) (sb_f : St.s -> St.s) (out : node list) : ibtr0 =
-      fun s ->
-      let tr = transfer_join_out out s in
-      None, fun ()  -> let tr  = tr ()  in
-            fun sb2 -> let sb1 = tr sb2 in
-            (sb_f sb1, fun () -> ib)
-    in
     let rec transfer_iblock (ib : iblock) : ibtr0 =
+      let transfer_final (sb_f : St.s -> St.s) : ibtr0 =
+        fun s -> BBfin s, fun () sb1 -> (sb_f sb1, fun () -> ib)
+      in
       fun s ->
       match ib with
       | BF (fin, _) when final_smash fin ->
           let s1, sb_f = St.smash_all s in
-          transfer_final ib sb_f (final_succ fin) s1
+          transfer_final sb_f s1
       | BF (fin, _) ->
-          transfer_final ib (fun sb -> sb) (final_succ fin) s
+          transfer_final (fun sb -> sb) s
       | Bseq (Bcond (_, _, Bnop _, BF (Bgoto out0, _), _), BF (Bgoto out1, _))
       | Bseq (Bcond (_, _, BF (Bgoto out0, _), Bnop _, _), BF (Bgoto out1, _)) ->
-          transfer_final ib (fun sb -> sb) [out0; out1] s
+          transfer_final (fun sb -> sb) s
       | Bnop _ ->
-          Some s, fun () sb -> (sb, fun () -> ib)
+          BBcont s, fun () sb -> (sb, fun () -> ib)
       | Bop (_, _, dst, _) ->
           let s1, sb_f = St.smash_reg dst s in
-          Some s1, fun () sb1 -> (sb_f sb1, fun () -> ib)
+          BBcont s1, fun () sb1 -> (sb_f sb1, fun () -> ib)
       | Bload (_, chk, addr, args, dst, iinfo) ->
           let a = mk_address chk addr args iinfo.addr_aval in
           let s1, sb_f = St.smash (fun c -> cand_dep_reg dst c || not (address_disjoint a c.c_addr)) s in
-          Some s1, fun () sb1 -> (sb_f sb1, fun () -> ib)
+          BBcont s1, fun () sb1 -> (sb_f sb1, fun () -> ib)
       | Bstore (chk, addr, args, src, iinfo) ->
           let c = cand_of (mk_address chk addr args iinfo.addr_aval) in
           let s1, ov, sb_f = St.push c s in
-          Some s1,
+          BBcont s1,
           fun () ->
           res.stats.nb_stores <- res.stats.nb_stores + 1;
           if ov then res.stats.nb_override <- res.stats.nb_override + 1;
@@ -365,7 +368,9 @@ let transfer (btl : BTL.coq_function) : BTL.code * BTL_Invariants.gluemap * anal
              else ib))
       | Bseq (ib1, ib2) ->
           let s1, k1 = transfer_iblock ib1 s in
-          let s1 = Option.get s1 in (* cannot be None in a basic block *)
+          let s1 = match s1 with
+                   | BBcont s1 -> s1
+                   | BBfin  _  -> failwith "BTL basic block shape" in
           let s2, k2 = transfer_iblock ib2 s1 in
           s2, fun () ->
           let k1 = k1 () in let k2 = k2 () in
@@ -376,15 +381,22 @@ let transfer (btl : BTL.coq_function) : BTL.code * BTL_Invariants.gluemap * anal
       | _ -> failwith "BTL basic block shape"
     in
     fun ib s0 ->
-    let s1, k = transfer_iblock ib.entry s0 in
-    assert (s1 = None);
-    fun () -> let k = k () in
-    fun sb1 ->
-    let sb0, k = k sb1 in
-    let k0 = transfer_join_in ib.binfo.predecessors s0 sb0 in
+      let s1, k = transfer_iblock ib.entry s0 in
+      let s1 = match s1 with
+               | BBfin s1 -> s1
+               | BBcont _ -> failwith "BTL basic clock shape" in
+      let tr_out = transfer_join_out ib.binfo.successors s1 in
     fun () ->
-    let s0, str0 = k0 () in
-    s0, store_list_before str0 (k ())
+      let k = k () in
+      let s2, tr_out = tr_out () in
+      (s2,
+    fun sb2 ->
+      let sb1 = tr_out sb2 in
+      let sb0, k = k sb1 in
+      let k0 = transfer_join_in ib.binfo.predecessors s0 sb0 in
+    fun () ->
+      let s0, str0 = k0 () in
+      s0, store_list_before str0 (k ()))
   end (* transfer_block *)
   in
   (* Forward analysis *)
@@ -402,7 +414,10 @@ let transfer (btl : BTL.coq_function) : BTL.code * BTL_Invariants.gluemap * anal
   (* Computation of the transfer functions for the backward analysis *)
   wl := List.map (fun (nid, an) ->
         (* An unreachable block would trigger an error here. *)
-        an.an_tr2 <- Option.get an.an_tr1 ();
+        let (s_exit, tr2) = Option.get an.an_tr1 () in
+        an.an_fwd_exit <- Some s_exit;
+        an.an_tr2      <- tr2;
+        an.an_bwd      <- Some (St.empty_subset s_exit);
         nid)
       (PTree.elements res.an_nds);
   (* Backward analysis *)
@@ -412,7 +427,7 @@ let transfer (btl : BTL.coq_function) : BTL.code * BTL_Invariants.gluemap * anal
     | Some _ -> () (* already updated *)
     | None ->
         an.an_tr3 <- Some (fun _ -> failwith "placeholder");
-        let k = an.an_tr2 an.an_bwd
+        let k = an.an_tr2 (Option.get an.an_bwd)
         in if an.an_tr3 <> None then an.an_tr3 <- Some k
   end;
   (* Computation of the target code, liveness gluemap and memory invariants *)
@@ -452,7 +467,10 @@ let print_analysis pp ((btl, an) : BTL.coq_function * analyze_result) =
           end;
           fprintf pp "<hr/>\n"
         ) (fun pp ->
-          fprintf pp "<hr/>\n<tr><td>%a</td></tr>\n" St.print_subset an.an_bwd
+          fprintf pp "<hr/>\n";
+          match an.an_fwd_exit, an.an_bwd with
+          | Some s, Some sb -> fprintf pp "<tr><td>[%a]</td></tr>\n" St.print (St.subset s sb)
+          | _ -> fprintf pp "<tr><td>NONE</td></tr>\n"
         ) (ibnum, ib)))
       (fun pp ->
         fprintf pp "key [ label=<\n<VERBATIM>\n";
