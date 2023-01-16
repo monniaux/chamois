@@ -128,26 +128,28 @@ let btl_scheduling_oracle f =
   if BTL_IfLiftingOracle.save_stats then BTL_IfLiftingOracle.write_stats ();
   ((btl_optim, f.fn_info), gm)
 
+module StoreMotionOracle1 = StoreMotionOracle.Make(StoreMotionOracle.StTotal)
+module StoreMotionOracle2 = StoreMotionOracle.Make(StoreMotionOracle.StPartial)
+
 let btl_store_motion_oracle (f : BTL.coq_function) : (BTL.code * BTL.function_info) * BTL_Invariants.gluemap =
   let need_dce = update_liveness_btl f.fn_code in
   let f =
     if need_dce then {f with fn_code = btl_simple_dead_code_elimination f.fn_code}
     else f
   in
-  let btl_optim, gm, an = StoreMotionOracle.transfer f in
-(*
-  PrintGV.to_file "BTL_store_motion.src.GV" StoreMotionOracle.print_analysis (f, an);
-  PrintGV.to_file "BTL_store_motion.trg.GV" PrintGV.btl_gm ({f with fn_code = btl_optim}, gm);
-*)
-  ((btl_optim, f.fn_info), gm)
+  let btl_optim, gm =
+    if !Clflags.option_fstore_motion_alias_abs >= 2
+    then StoreMotionOracle2.transfer f
+    else StoreMotionOracle1.transfer f
+  in ((btl_optim, f.fn_info), gm)
 
 let btl_expansions_rrules () = BTL_SEsimuref.RRexpansions
 
 let btl_lazy_code_rrules  () = BTL_SEsimuref.RRlct (!Clflags.option_flct_sr, !Clflags.option_flct_alias_abs)
 let btl_lazy_code_annotate_analysis () = !Clflags.option_flct_alias_abs
 
-let btl_store_motion_rrules () = BTL_SEsimuref.RRstoreMotion !Clflags.option_fstore_motion_alias_abs
-let btl_store_motion_annotate_analysis () = !Clflags.option_fstore_motion_alias_abs
+let btl_store_motion_rrules () = BTL_SEsimuref.RRstoreMotion (!Clflags.option_fstore_motion_alias_abs >= 1)
+let btl_store_motion_annotate_analysis () = !Clflags.option_fstore_motion_alias_abs >= 1
 
 let btl_scheduling_rrules () =
     if !Clflags.option_fprepass_alias_rel || !Clflags.option_fprepass_alias_abs

@@ -13,6 +13,20 @@ open PrintOp
 open PrintBTL
 open Printf
 
+(* Store motion oracle
+   The goal of the transformation is to remove redundant stores and to move out of loops
+   stores on invariant addresses.
+   Each syntactic store address that appears in the program is associated to an auxiliary register
+   ([h]). If useful, stores are replaced by assignment to [h]. We may need to insert latter a store
+   using [h] as source.
+   The transformation is computed by moving store latter in the program and is done in two steps:
+   - During the first step, we use a forward, greatest fixpoint analysis to compute the set of stores
+     that can be delayed up to each program point.
+   - In order to avoid needlessly moving stores (which increases the liverange of the auxiliary variables),
+     we use a backward, smallest fixpoint analysis to compute the subsets that are useful to move.
+   The memory invariants are deduced from the set of stores that are delayed at each points.
+ *)
+
 (* maximum number of simultaneous candidates (i.e. size of the memory invariant) *)
 let max_simult_cand = 16
 
@@ -61,11 +75,26 @@ type ('a, 'b) join_res =
   | Jdiff  of 'a
   | Jmerge of 'b
 
-module St : sig
-  (* [t] represents an ordered set of delayed stores *)
+let rec split_at n (l : 'a list) : 'a list * 'a list =
+  if n <= 0
+  then ([], l)
+  else match l with
+       | [] -> [], []
+       | x :: xs -> let xs0, xs1 = split_at (n-1) xs in
+                    x :: xs0, xs1
+
+(* l[n0, n1[ *)
+let slice n0 n1 (l : 'a list) : 'a list =
+  fst (split_at (n1 - n0) (snd (split_at n0 l)))
+  
+
+module type St_type = sig
+  (* [t] represents an ordered set of delayed stores: a store [a] is after a store [b] ([a > b])
+     if [b] must be executed before [a]. *)
   type t
   (* [s] represents an upward-closed subset of a [t]
-     (i.e. such that any if a candidate [a] is in [s], any candidate [b] ordered after [a] is also in [s]) *)
+     (i.e. such that any if a candidate [a] is in [s], any candidate [b] ordered after [a]
+     ([b > a]) is also in [s]). *)
   type s
   type stores = cand list
   
@@ -80,7 +109,9 @@ module St : sig
      where the first arrow is the transfer function for the forward analysis and the second arrow
      is the transfer function for the backward analysis. *)
 
-  (* Transfer function for a store: add a candidate after all the elements already present in the set.
+  (* Transfer function for a store:
+     remove the candidate from the set if it was present (use it) and add it after
+     all the aliasing elements already present in the set.
      The first boolean indicates if it overrides a previous store (for statistics).
      The [stores] need to be added before the instruction.
      The second boolean is true if the store must be changed into a move. *)
@@ -92,10 +123,13 @@ module St : sig
   val smash_reg : reg -> smash_t
   val smash_all : smash_t
 
-  (* [t_join s0 s1] computes the intersection of [s0] and [s1]. Returns [Jmerge] if the result is [s1]. *)
+  (* [t_join s0 s1] computes the intersection of [s0] and [s1].
+     The result of this intersection is a subset of [s0] and [s1] which is upward closed in [s0] and [s1]
+     (with their respective orders) and on which the orders of [s0] and [s1] agree.
+     Returns [Jmerge] if the result is [s1]. *)
   val t_join : t(*0*) -> t(*1*) -> (t(*1*), (s(*of 1*) -> s(*of 0*))) join_res
 
-  (* [s_join s sb0 sb1] computes the union of [sb0] and [sb1]. Returns [Jmerge] if the result is [sb1]. *)
+  (* [s_join s sb1 sb0] computes the union of [sb1] and [sb0]. Returns [Jmerge] if the result is [sb0]. *)
   val s_join : t(*0*) -> s(*of 0*) -> s(*of 0*) -> (s(*of 0*), stores) join_res
 
   val meminv : t -> BTL_Invariants.imem
@@ -103,8 +137,13 @@ module St : sig
   val print : out_channel -> t -> unit
   val print_subset : out_channel -> s -> unit
 
-end = struct
-  (* list of delayed stores, from the latest to the oldest *)
+end
+
+(* Implementation without alias analysis between the stores:
+   we assume that all stores alias, each set is totally ordered.
+   The operation are typically linear in the size of the sets. *)
+module StTotal : St_type = struct
+  (* Decreasing list of delayed stores, i.e. from the latest to the oldest. *)
   type t = cand list
   (* An upward closed subset is a prefix of the list. We represent it by its length. *)
   type s = int
@@ -113,18 +152,6 @@ end = struct
 
   let empty : t = []
   let empty_subset (_ : t) : s = 0
-  
-  let rec split_at n (l : 'a list) : 'a list * 'a list =
-    if n <= 0
-    then ([], l)
-    else match l with
-         | [] -> [], []
-         | x :: xs -> let xs0, xs1 = split_at (n-1) xs in
-                      x :: xs0, xs1
-
-  (* l[n0, n1[ *)
-  let slice n0 n1 (l : 'a list) : 'a list =
-    fst (split_at (n1 - n0) (snd (split_at n0 l)))
   
   let subset (l : t) (n : s) = fst (split_at n l)
 
@@ -198,7 +225,179 @@ end = struct
       pp (List.rev cs)
   let print_subset pp n =
     fprintf pp "%d" n
-end
+
+end (* StTotal *)
+
+(* Implementation with an alias analysis between the stores:
+   the sets are only partially ordered.
+   This implementation is less efficient than the one for the total case. The operations
+   are typically quadratic in the size of the sets. *)
+module StPartial : St_type = struct
+  (* List of delayed stores. The order is the transitive closure of the order of the list between
+     aliasing candidates. That is, [a > b] if and only if there is a subsequence:
+       a = a_0 ... a_i a_{i+1} ... a_n = b
+     such that each pair (a_i, a_{i+1}) aliases. *)
+  type t = cand list
+  (* The elements of an upward closed subset are represented using a list of booleans. *)
+  type s = bool list
+  
+  type stores = cand list
+
+  let empty : t = []
+  let empty_subset (cs : t) : s = List.map (fun _ -> false) cs
+ 
+  (* returns the union of [bs0] and the upward closure of [bs] *)
+  let close_subset (cs : t) (bs0 : s) (bs : bool list) : s =
+    let rec closure bs rs =
+      match rs with
+      | [] -> bs
+      | (c, (b0, b)) :: rs ->
+          closure (b :: bs) (
+            if (not b0) && b
+            then List.map (fun (c', (b0', b')) ->
+                    (c', (b0', b' || not (address_disjoint c.c_addr c'.c_addr)))) rs
+            else rs)
+    in
+    closure [] List.(rev (combine cs (combine bs0 bs)))
+
+  let compensate : t -> s -> s -> stores =
+    let rec aux (str : stores) cs bs0 bs1 =
+      match cs, bs0, bs1 with
+      | [], [], [] -> str
+      | c :: cs, b0 :: bs0, b1 :: bs1 ->
+          aux (if b0 = b1 then str else (assert (b0 = true); c :: str)) cs bs0 bs1
+      | _ -> failwith "compensate: list lengths"
+    in aux []
+
+  let subset (cs : t) (bs : s) =
+    List.(filter_map (fun (b,c) -> if b then Some c else None) (combine bs cs))
+
+  let remove_addr (a : address) (cs0 : t(*0*)) : t(*1*) * bool * (s(*of 1*) -> s(*of 0*) * stores) =
+    let rec aux (cs : t) : t * int =
+      match cs with
+      | [] -> [], 0
+      | {c_addr; _} :: cs when c_addr = a -> cs, 1
+      | c :: cs -> let cs', n = aux cs in
+                   c :: cs', if n > 0 then n + 1 else 0
+    in
+    let cs1, n = aux cs0 in
+    cs1, (n > 0),
+    fun bs1 ->
+      if n = 0 then bs1, []
+      else let bs1_0, bs_1 = split_at (n-1) bs1 in
+           let bs0_0  = bs1_0 @ [true] in
+           let cs_0   = fst (split_at n cs0) in
+           let bs0_0' = close_subset cs_0 (bs1_0 @ [false]) bs0_0 in
+           bs0_0' @ bs_1, compensate cs_0 bs0_0' bs0_0
+
+  let limit_size (cs : t(*0*)) : t(*1*) * (s(*of 1*) -> s(*of 0*)) =
+    let cs0, cs1 = split_at max_simult_cand cs in
+    cs0, fun bs1 -> bs1 @ List.map (fun _ -> false) cs1
+
+  let push0 (c : cand) (cs0 : t(*0*)) : t(*1*) * (s(*of 1*) -> s(*of 0*) * bool) =
+    c :: cs0, function
+              | b0 :: bs0 -> bs0, b0
+              | [] -> failwith "Sp.s shape"
+
+  let push (c : cand) (cs0 : t) : t * bool * (s -> s * stores * bool) =
+    let cs1, ov, f0 = remove_addr c.c_addr cs0  in
+    let cs2, f1 = push0 c cs1                   in
+    let cs3, f2 = limit_size cs2                in
+    cs3, ov, fun n3 -> let n1, usd = f1 (f2 n3) in
+                       let n0, str = f0 n1      in
+                       (n0, str, usd)
+
+  type smash_t = t(*0*) -> t(*1*) * (s(*of 1*) -> s(*of 0*))
+
+  let smash (sp : cand -> bool) (cs0 : t) : t * (s -> s) =
+    let rec remove (cs : (cand * bool(*rej*)) list) : t * bool list(*rejected subset*) =
+      match cs with
+      | [] -> [], []
+      | (c, true) :: cs ->
+          let cs', rej' = remove (List.map (fun (c', r) ->
+              c', r || not (address_disjoint c.c_addr c'.c_addr)) cs) in
+          cs', true :: rej'
+      | (c, false) :: cs ->
+          let cs', rej' = remove cs in
+          c :: cs', false :: rej'
+    in let rec complete (rej : bool list) (bs1 : bool list) : bool list =
+      match rej, bs1 with
+      | [], [] -> []
+      | true  :: rej, bs1      -> false :: complete rej bs1
+      | false :: rej, b :: bs1 -> b :: complete rej bs1
+      | _ -> failwith "smash::complete"
+    in
+    let cs1, rej = remove (List.map (fun c -> c, sp c) cs0) in
+    cs1, complete rej
+
+  let smash_reg (r : reg) : smash_t =
+    smash (cand_dep_reg r)
+
+  let smash_all : smash_t = fun cs ->
+    [], fun bs1 -> assert (bs1 = []); List.map (fun _ -> false) cs
+
+  type icand = int * cand
+  (* candidate, (source_index, target_index) *)
+  type mt_list = (cand * (int * int)) list
+
+  let t_join : t(*0*) -> t(*1*) -> (t, (s -> s)) join_res =
+    let rec remove_downward_closure (c : cand) : icand list -> icand list = function
+      | [] -> []
+      | ic1 :: cs when address_disjoint c.c_addr (snd ic1).c_addr ->
+          ic1 :: remove_downward_closure c cs
+      | (_, c1) :: cs ->
+          remove_downward_closure c (remove_downward_closure c1 cs)
+    in let rec find_matching (c : cand) (pre : icand list) : icand list -> (int * icand list) option = function
+      | [] -> None
+      | (i1, c1) :: cs when cand_eq c c1 ->
+          Some (i1, List.rev_append pre cs)
+      | c1 :: cs when address_disjoint c.c_addr (snd c1).c_addr ->
+          find_matching c (c1 :: pre) cs
+      | _ :: _ -> None
+    in let rec match_cs (mts : mt_list) (cs0 : icand list) (cs1 : icand list) : (mt_list, mt_list) join_res =
+      match cs0, cs1 with
+      | [],   []   -> Jmerge mts
+      | [], _ :: _ -> Jdiff  mts
+      | (i0, c0) :: cs0, cs1 ->
+          match find_matching c0 [] cs1 with
+          | Some (i1, cs1') -> match_cs ((c0, (i0, i1)) :: mts) cs0 cs1'
+          | None            -> match_cs mts (remove_downward_closure c0 cs0) cs1
+    in let index_list : t -> icand list = List.mapi (fun i c -> (i, c))
+    in
+    fun cs0 cs1 -> match match_cs [] (index_list cs0) (index_list cs1) with
+    | Jdiff  mts -> Jdiff  (List.rev_map fst mts)
+    | Jmerge mts -> Jmerge
+      begin
+        let idxs = List.rev_map snd mts in
+        fun bs1 ->
+          let abs1 = Array.of_list bs1 in
+          let abs0 = Array.make (List.length cs0) false in
+          List.iter (fun (i0, i1) -> abs0.(i0) <- abs1.(i1)) idxs;
+          Array.to_list abs0
+      end
+
+  let s_join (cs : t) (bs1 : s) (bs0 : s) : (s, stores) join_res =
+    if List.exists2 (fun b0 b1 -> b1 && not b0) bs0 bs1
+    then Jdiff  (List.map2 (||) bs0 bs1)
+    else Jmerge (compensate cs bs0 bs1)
+
+  (* TODO *)
+  let meminv : t -> BTL_Invariants.imem =
+    List.rev_map (fun c ->
+      let a = c.c_addr in
+      Coq_mk_istore (a.a_chunk, a.a_addr, a.a_args,
+        { store_num   = P.of_int 1 (* placeholder *);
+          store_aaddr = a.a_aval }, c.c_aux))
+
+  let print pp cs =
+    print_list ~sep:(fun pp -> fprintf pp " ") (fun pp c -> fprintf pp "%d" (P.to_int c.c_aux))
+      pp (List.rev cs)
+  let print_subset pp bs =
+    print_list ~sep:(fun pp -> fprintf pp " ") (fun pp -> function true -> fprintf pp "t" | false -> fprintf pp "f")
+      pp (List.rev bs)
+
+end (* StPartial *)
+
 
 let final_succ : BTL.final -> exit list = function
   | Bgoto s | Bcall (_, _, _, _, s) | Bbuiltin (_, _, _, s) -> [s]
@@ -222,6 +421,8 @@ let write_stats pp st = fprintf pp "%d;%d;%d\n" st.nb_stores st.nb_override st.n
 type ('a, 'b) bblock_exit =
   | BBcont of 'a
   | BBfin  of 'b
+
+module Make (St : St_type) = struct
 
 type  btr3 = unit -> St.t * iblock
 type  btr2 = St.s -> btr3
@@ -251,7 +452,7 @@ type analyze_result = {
 }
 
 (* The BTL code must be composed of basic blocks with synthetic nodes. *)
-let transfer (btl : BTL.coq_function) : BTL.code * BTL_Invariants.gluemap * analyze_result =
+let transfer_core (btl : BTL.coq_function) : BTL.code * BTL_Invariants.gluemap * analyze_result =
   BTL_SyntheticNodes.compute_surrounding_blocks btl.fn_code btl.fn_entrypoint;
   let res = {
     aux_tbl = Hashtbl.create 32;
@@ -479,3 +680,14 @@ let print_analysis pp ((btl, an) : BTL.coq_function * analyze_result) =
         List.iter (fun (a, r) -> fprintf pp "%d: %a\n" r print_address a) ks;
         fprintf pp "</VERBATIM>\n> ]\n")
   ) btl
+
+let transfer (f : BTL.coq_function) : BTL.code * BTL_Invariants.gluemap =
+  let btl_optim, gm, an = transfer_core f in
+(*
+  PrintGV.to_file "BTL_store_motion.src.GV" print_analysis (f, an);
+  PrintGV.to_file "BTL_store_motion.trg.GV" PrintGV.btl_gm ({f with fn_code = btl_optim}, gm);
+*)
+  btl_optim, gm
+
+
+end (* Make *)
