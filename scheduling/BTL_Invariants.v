@@ -127,10 +127,18 @@ Local Open Scope option_monad_scope.
 
 (** Additional informations attached to the stores.
     Used by the semantics (if strict) and the rewriting rules. *)
+Inductive store_num_t :=
+  | SNumNone
+  | SNumInv (i : positive)
+  | SNumSrc (i : positive).
+
 Record store_info : Type := mk_store_info {
-  store_num:   positive;
+  store_num:   store_num_t;
   store_aaddr: option aval;
 }.
+
+Definition set_store_num (n : store_num_t) (si : store_info) : store_info :=
+  mk_store_info n si.(store_aaddr).
 
 (** symbolic value *)
 Inductive sval :=

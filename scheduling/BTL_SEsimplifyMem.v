@@ -938,8 +938,15 @@ Global Opaque rewrite_load_impl.
    We use this property to normalize the representation of the memory by reordering (when they commute)
    consecutive [store] according to their order in the source program.
  *)
+Definition store_num_lt (i0 i1 : store_num_t) : bool :=
+  match i0, i1 with
+  | SNumNone, _ | _, SNumNone => false
+  | SNumInv i0, SNumInv i1 | SNumSrc i0, SNumSrc i1 => Pos.ltb i0 i1
+  | SNumInv _, SNumSrc _ => true
+  | SNumSrc _, SNumInv _ => false
+  end.
 
-Program Fixpoint rewrite_store_impl (sm: smem)
+Program Fixpoint reorder_stores (sm: smem)
   (chk: memory_chunk) (addr: addressing) (sargs : list_sval) (sinfo : store_info) (sv : sval) {struct sm}
   : option {sm' : smem | forall ctx, smem_equiv ctx sm' (fSstore sm chk addr sargs sinfo sv)}
   := match sm with
@@ -947,10 +954,10 @@ Program Fixpoint rewrite_store_impl (sm: smem)
       let a0 := mk_addr chk  addr  sargs  (store_aaddr sinfo ) in
       let a1 := mk_addr chk1 addr1 sargs1 (store_aaddr sinfo1) in
       if p_test_disjoint a0 a1
-      then if Pos.ltb (store_num sinfo) (store_num sinfo1)
+      then if store_num_lt (store_num sinfo) (store_num sinfo1)
         (* We rewrite [store (store m a1 v1) a0 v0] into [store (store m a0 v0) a1 v1]
            only if the store on [a0] appears before the store on [a1] in the source program. *)
-      then let sm2 := match rewrite_store_impl sm1 chk addr sargs sinfo sv with
+      then let sm2 := match reorder_stores sm1 chk addr sargs sinfo sv with
                       | Some sm2 => `sm2
                       | None     => fSstore sm1 chk addr sargs sinfo sv
                       end
@@ -960,7 +967,7 @@ Program Fixpoint rewrite_store_impl (sm: smem)
   end.
 Next Obligation.
   assert (SM2: smem_equiv ctx sm2 (fSstore sm1 chk addr sargs sinfo sv)). {
-    case rewrite_store_impl as [[? IH]|] in sm2; simpl in sm2.
+    case reorder_stores as [[? IH]|] in sm2; simpl in sm2.
     - apply IH; auto.
     - reflexivity.
   }
@@ -968,7 +975,7 @@ Next Obligation.
   - apply rewrite_store_store; auto.
   - simpl; rewrite SM2; reflexivity.
 Defined.
-Global Opaque rewrite_store_impl.
+Global Opaque reorder_stores.
 
 End RRImplAlias.
 
@@ -1004,7 +1011,7 @@ Program Fixpoint rewrite_stores_under_store (sm: smem) (a0 : address) {struct sm
       else
         let sm1' := rewrite_stores_under_store sm1 a0 in
         fSstore sm1' chk1 addr1 sargs1 sinfo1 sv1
-  | _ => sm
+  | Sinit _ => sm
   end.
 Next Obligation.
   apply remove_store_smem_equiv_on; auto.
@@ -1021,20 +1028,44 @@ Global Opaque rewrite_stores_under_store.
 
 Program Definition remove_overriden_store
   (sm : smem) (chk : memory_chunk) (addr : addressing) (sargs : list_sval) (sinfo : store_info)
+  : {sm1 : smem |
+     forall ctx (MALIVE : alive (eval_smem ctx sm)) sv,
+     smem_equiv ctx (fSstore sm1 chk addr sargs sinfo sv) (fSstore sm chk addr sargs sinfo sv)}
+  :=
+    let a0  := mk_addr chk addr sargs (store_aaddr sinfo) in
+    let sm' := rewrite_stores_under_store sm a0 in
+    sm'.
+Next Obligation.
+  apply rewrite_store_equiv_on, (proj2_sig sm'), MALIVE.
+Qed.
+
+(* remove overriden store + reorder stores *)
+Program Definition rewrite_store_motion (reorder : bool)
+  (sm : smem) (chk : memory_chunk) (addr : addressing) (sargs : list_sval) (sinfo : store_info)
   (sv : sval)
   : {sm1 : smem |
      forall ctx (MALIVE : alive (eval_smem ctx sm)),
      smem_equiv ctx sm1 (fSstore sm chk addr sargs sinfo sv)}
   :=
-    let a0  := mk_addr chk addr sargs (store_aaddr sinfo) in
-    let sm' := rewrite_stores_under_store sm a0 in
-    (* We also remove the store_num annotation *)
-    fSstore sm' chk addr sargs (mk_store_info 1 (store_aaddr sinfo)) sv.
+    let sm' := remove_overriden_store sm chk addr sargs sinfo in
+    if reorder
+    then match reorder_stores test_disjoint_abs sm' chk addr sargs sinfo sv with
+         | Some sm1 => `sm1
+         | None     => fSstore sm' chk addr sargs sinfo sv
+         end
+    else
+      (* We remove the store_num annotation *)
+      fSstore sm' chk addr sargs (set_store_num SNumNone sinfo) sv.
 Next Obligation.
-  transitivity (eval_smem ctx (fSstore (`sm') chk addr sargs sinfo sv)). reflexivity.
-  apply rewrite_store_equiv_on, (proj2_sig sm'), MALIVE.
+  rewrite (proj2_sig sm1), (proj2_sig sm'); auto.
 Qed.
-Global Opaque remove_overriden_store.
+Next Obligation.
+  rewrite (proj2_sig sm'); auto.
+Qed.
+Next Obligation.
+  rewrite <- (proj2_sig sm'); auto.
+Qed.
+Global Opaque rewrite_store_motion.
 
 End RRImplStoreMotion.
 
@@ -1042,9 +1073,9 @@ End RRImplStoreMotion.
 
 Definition rrules_filter (RRULES: rrules_set) :=
   match RRULES with
-  | RRschedule rel abs => Some (rel, abs)
-  | RRlct _ true       => Some (false, true)
-  | RRstoreMotion true => Some (false, true)
+  | RRschedule rel abs   => Some (rel, abs)
+  | RRlct _ true         => Some (false, true)
+  | RRstoreMotion true _ => Some (false, true)
   | _ => None
   end.
 
@@ -1074,12 +1105,12 @@ Definition rewrite_store (RRULES: rrules_set) (sm: smem)
   : option smem
   := match RRULES with
   | RRschedule rel abs =>
-      match rewrite_store_impl (test_disjoint rel abs) sm chk addr sargs sinfo sv with
+      match reorder_stores (test_disjoint rel abs) sm chk addr sargs sinfo sv with
       | Some rw => Some (proj1_sig rw)
       | None    => None
       end
-  | RRstoreMotion _ =>
-      Some (proj1_sig (remove_overriden_store sm chk addr sargs sinfo sv))
+  | RRstoreMotion _ alias_store =>
+      Some (proj1_sig (rewrite_store_motion alias_store sm chk addr sargs sinfo sv))
   | _ => None
   end.
 
@@ -1093,11 +1124,10 @@ Proof.
   intros.
   destruct RRULES; simpl in RW; try congruence.
   - (*Case RRschedule*)
-    case rewrite_store_impl as [[rw H]|] in RW; [injection RW as <-|discriminate RW].
+    case reorder_stores as [[rw H]|] in RW; [injection RW as <-|discriminate RW].
     apply H.
   - (*Case RRstoreMotion*)
-    injection RW as <-.
-    case remove_overriden_store as [rw H]; apply H.
+    injection RW as <-; case rewrite_store_motion as [rw H]; apply H.
     intro DEAD; apply MALIVE; simpl; rewrite DEAD; repeat autodestruct.
 Qed.
 Global Opaque rewrite_store.

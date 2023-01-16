@@ -46,10 +46,15 @@ let print_aaddr pp (aaddr : ValueDomain.aval option) =
   | None -> ()
   | Some aaddr -> fprintf pp " (< %a)" print_aval aaddr
 
+let print_store_num pp = function
+  | SNumNone  -> ()
+  | SNumInv i -> fprintf pp "#i%d" (P.to_int i)
+  | SNumSrc i -> fprintf pp "#%d"  (P.to_int i)
+
 let print_store_info pp sinfo =
   if !print_aaddr_annot_opt
   then begin
-    fprintf pp " (#%d" (P.to_int sinfo.store_num);
+    fprintf pp " (%a" print_store_num sinfo.store_num;
     begin match sinfo.store_aaddr with
     | None -> ()
     | Some aaddr -> fprintf pp " < %a" print_aval aaddr

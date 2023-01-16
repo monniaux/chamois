@@ -57,6 +57,8 @@ let print_address pp a =
 type cand = {
   c_addr : address;
   c_aux  : reg;
+  (* In StPartial, we also propagate the source of each candidate relative to the current iblock *)
+  c_src  : store_num_t;
 }
 
 let cand_eq c0 c1 = c0.c_addr = c1.c_addr
@@ -66,9 +68,12 @@ let cand_dep_reg (r : reg) (c : cand) =
 
 let store_cand c =
   let a = c.c_addr in
-  Bstore (a.a_chunk, a.a_addr, a.a_args, c.c_aux, { (def_iinfo ()) with addr_aval = a.a_aval })
+  Bstore (a.a_chunk, a.a_addr, a.a_args, c.c_aux,
+    { (def_iinfo ()) with addr_aval = a.a_aval; istore_num = c.c_src })
 
-let store_list_before : cand list -> iblock -> iblock =
+type stores = cand list
+
+let store_list_before : stores -> iblock -> iblock =
   List.fold_right (fun c ib -> Bseq (store_cand c, ib))
 
 type ('a, 'b) join_res =
@@ -96,12 +101,15 @@ module type St_type = sig
      (i.e. such that any if a candidate [a] is in [s], any candidate [b] ordered after [a]
      ([b > a]) is also in [s]). *)
   type s
-  type stores = cand list
   
   val empty : t
+  val block_entry : t -> t
   val empty_subset : t(*0*) -> s(*of 0*)
 
   val subset : t(*0*) -> s(*of 0*) -> t
+  
+  val meminv : t -> BTL_Invariants.imem
+  val self_inv_annot : t -> meminv_annot_t
 
   (* Transfer functions *)
   (* Their signatures are of the form:
@@ -127,12 +135,10 @@ module type St_type = sig
      The result of this intersection is a subset of [s0] and [s1] which is upward closed in [s0] and [s1]
      (with their respective orders) and on which the orders of [s0] and [s1] agree.
      Returns [Jmerge] if the result is [s1]. *)
-  val t_join : t(*0*) -> t(*1*) -> (t(*1*), (s(*of 1*) -> s(*of 0*))) join_res
+  val t_join : t(*0*) -> t(*1*) -> (t(*1*), (s(*of 1*) -> s(*of 0*) * meminv_annot_t(*of 1*))) join_res
 
   (* [s_join s sb1 sb0] computes the union of [sb1] and [sb0]. Returns [Jmerge] if the result is [sb0]. *)
   val s_join : t(*0*) -> s(*of 0*) -> s(*of 0*) -> (s(*of 0*), stores) join_res
-
-  val meminv : t -> BTL_Invariants.imem
 
   val print : out_channel -> t -> unit
   val print_subset : out_channel -> s -> unit
@@ -147,13 +153,22 @@ module StTotal : St_type = struct
   type t = cand list
   (* An upward closed subset is a prefix of the list. We represent it by its length. *)
   type s = int
-  
-  type stores = cand list
 
   let empty : t = []
+  let block_entry (cs : t) = cs
   let empty_subset (_ : t) : s = 0
   
   let subset (l : t) (n : s) = fst (split_at n l)
+  
+  let meminv : t -> BTL_Invariants.imem =
+    List.rev_map (fun c ->
+      let a = c.c_addr in
+      Coq_mk_istore (a.a_chunk, a.a_addr, a.a_args,
+        { store_num   = SNumNone;
+          store_aaddr = a.a_aval }, c.c_aux))
+
+  let self_inv_annot (_ : t) = None
+
 
   let remove_addr (a : address) (cs0 : t(*0*)) : t(*1*) * bool * (s(*of 1*) -> s(*of 0*) * stores) =
     let rec aux (cs : t) : t * int =
@@ -177,6 +192,7 @@ module StTotal : St_type = struct
     c :: cs0, fun n1 -> if n1 = 0 then (0, false) else (n1 - 1, true)
 
   let push (c : cand) (cs0 : t) : t * bool * (s -> s * stores * bool) =
+    let c = {c with c_src = SNumNone }          in
     let cs1, ov, f0 = remove_addr c.c_addr cs0  in
     let cs2, f1 = push0 c cs1                   in
     let cs3, f2 = limit_size cs2                in
@@ -200,10 +216,10 @@ module StTotal : St_type = struct
   let smash_all : smash_t = fun _ ->
     [], (fun n1 -> assert (n1 = 0); 0)
 
-  let t_join : t(*0*) -> t(*1*) -> (t, (s -> s)) join_res =
+  let t_join : t(*0*) -> t(*1*) -> (t, (s -> s * meminv_annot_t)) join_res =
     let rec aux (pre : cand list) (cs0 : t) (cs1 : t) =
       match cs0, cs1 with
-      | cs0, [] -> Jmerge (fun n1 -> n1)
+      | cs0, [] -> Jmerge (fun n1 -> n1, None)
       | c0 :: cs0, c1 :: cs1 when cand_eq c0 c1 ->
           aux (c1 :: pre) cs0 cs1
       | _, _ -> Jdiff (List.rev pre)
@@ -212,13 +228,6 @@ module StTotal : St_type = struct
   let s_join (cs : t) (n0 : s) (n1 : s) : (s, stores) join_res =
     if n0 > n1 then Jdiff n0
     else Jmerge (List.rev (slice n0 n1 cs))
-
-  let meminv : t -> BTL_Invariants.imem =
-    List.rev_map (fun c ->
-      let a = c.c_addr in
-      Coq_mk_istore (a.a_chunk, a.a_addr, a.a_args,
-        { store_num   = P.of_int 1 (* placeholder *);
-          store_aaddr = a.a_aval }, c.c_aux))
 
   let print pp cs =
     print_list ~sep:(fun pp -> fprintf pp " ") (fun pp c -> fprintf pp "%d" (P.to_int c.c_aux))
@@ -240,12 +249,26 @@ module StPartial : St_type = struct
   type t = cand list
   (* The elements of an upward closed subset are represented using a list of booleans. *)
   type s = bool list
-  
-  type stores = cand list
 
   let empty : t = []
+  let block_entry (cs : t) =
+    let n = List.length cs in
+    List.mapi (fun i c -> {c with c_src = SNumInv (P.of_int (n - i))}) cs
   let empty_subset (cs : t) : s = List.map (fun _ -> false) cs
  
+  let subset (cs : t) (bs : s) =
+    List.(filter_map (fun (b,c) -> if b then Some c else None) (combine bs cs))
+
+  let meminv : t -> BTL_Invariants.imem =
+    List.rev_map (fun c ->
+      let a = c.c_addr in
+      Coq_mk_istore (a.a_chunk, a.a_addr, a.a_args,
+        { store_num   = c.c_src;
+          store_aaddr = a.a_aval }, c.c_aux))
+
+  let self_inv_annot (cs : t) =
+    Some (List.rev_map (fun c -> c.c_src) cs)
+
   (* returns the union of [bs0] and the upward closure of [bs] *)
   let close_subset (cs : t) (bs0 : s) (bs : bool list) : s =
     let rec closure bs rs =
@@ -268,9 +291,6 @@ module StPartial : St_type = struct
           aux (if b0 = b1 then str else (assert (b0 = true); c :: str)) cs bs0 bs1
       | _ -> failwith "compensate: list lengths"
     in aux []
-
-  let subset (cs : t) (bs : s) =
-    List.(filter_map (fun (b,c) -> if b then Some c else None) (combine bs cs))
 
   let remove_addr (a : address) (cs0 : t(*0*)) : t(*1*) * bool * (s(*of 1*) -> s(*of 0*) * stores) =
     let rec aux (cs : t) : t * int =
@@ -340,7 +360,7 @@ module StPartial : St_type = struct
   (* candidate, (source_index, target_index) *)
   type mt_list = (cand * (int * int)) list
 
-  let t_join : t(*0*) -> t(*1*) -> (t, (s -> s)) join_res =
+  let t_join : t(*0*) -> t(*1*) -> (t, (s -> s * meminv_annot_t)) join_res =
     let rec remove_downward_closure (c : cand) : icand list -> icand list = function
       | [] -> []
       | ic1 :: cs when address_disjoint c.c_addr (snd ic1).c_addr ->
@@ -370,24 +390,22 @@ module StPartial : St_type = struct
       begin
         let idxs = List.rev_map snd mts in
         fun bs1 ->
-          let abs1 = Array.of_list bs1 in
+          let acs0 = Array.of_list cs0                  in
+          let acs1 = Array.of_list cs1                  in
+          let abs1 = Array.of_list bs1                  in
           let abs0 = Array.make (List.length cs0) false in
-          List.iter (fun (i0, i1) -> abs0.(i0) <- abs1.(i1)) idxs;
-          Array.to_list abs0
+          List.iter (fun (i0, i1) ->
+              assert (cand_eq acs0.(i0) acs1.(i1));
+              abs0.(i0) <- abs1.(i1);
+              acs1.(i1) <- acs0.(i0) (* set [c_src] *)
+            ) idxs;
+          Array.to_list abs0, self_inv_annot (subset (Array.to_list acs1) bs1)
       end
 
   let s_join (cs : t) (bs1 : s) (bs0 : s) : (s, stores) join_res =
     if List.exists2 (fun b0 b1 -> b1 && not b0) bs0 bs1
     then Jdiff  (List.map2 (||) bs0 bs1)
     else Jmerge (compensate cs bs0 bs1)
-
-  (* TODO *)
-  let meminv : t -> BTL_Invariants.imem =
-    List.rev_map (fun c ->
-      let a = c.c_addr in
-      Coq_mk_istore (a.a_chunk, a.a_addr, a.a_args,
-        { store_num   = P.of_int 1 (* placeholder *);
-          store_aaddr = a.a_aval }, c.c_aux))
 
   let print pp cs =
     print_list ~sep:(fun pp -> fprintf pp " ") (fun pp c -> fprintf pp "%d" (P.to_int c.c_aux))
@@ -407,6 +425,14 @@ let final_succ : BTL.final -> exit list = function
 let final_smash : BTL.final -> bool = function
   | Bgoto _ | Bjumptable _ -> false
   | Bcall _ | Btailcall  _ | Bbuiltin _ | Breturn _ -> true
+
+let rec traverse_iblock (f : iblock -> iblock) : iblock -> iblock =
+  function
+  | Bseq (ib1, ib2) ->
+      f (Bseq (traverse_iblock f ib1, traverse_iblock f ib2))
+  | Bcond (op, args, ib1, ib2, iinfo) ->
+      f (Bcond (op, args, traverse_iblock f ib1, traverse_iblock f ib2, iinfo))
+  | ib -> f ib
 
 type analyze_stats = {
   mutable nb_stores   : int;
@@ -469,14 +495,14 @@ let transfer_core (btl : BTL.coq_function) : BTL.code * BTL_Invariants.gluemap *
   in let get_an (n : node) = Option.get (PTree.get n res.an_nds)
   in let cand_of =
     let next_aux = ref (btl_max_reg btl.fn_code btl.fn_params + 1) in
-    fun (a : address) : cand ->
+    fun (a : address) (src : store_num_t) : cand ->
     match Hashtbl.find_opt res.aux_tbl a with
-    | Some aux -> {c_addr = a; c_aux = aux}
+    | Some aux -> {c_addr = a; c_aux = aux; c_src = src}
     | None -> let naux = !next_aux in
               next_aux := naux + 1;
               let aux  = P.of_int naux in
               Hashtbl.add res.aux_tbl a aux;
-              {c_addr = a; c_aux = aux}
+              {c_addr = a; c_aux = aux; c_src = src}
   in
   let wl : node list ref = ref [] in
   let rec iter (f : node -> unit) : unit =
@@ -489,7 +515,7 @@ let transfer_core (btl : BTL.coq_function) : BTL.code * BTL_Invariants.gluemap *
     n.an_fwd <- Some s;
     n.an_tr1 <- None;
     wl := nid :: !wl
-  in let join_an_fwd (nid : node) (s : St.t) : (St.t * (St.s -> St.s)) option =
+  in let join_an_fwd (nid : node) (s : St.t) : (St.t * (St.s -> St.s * meminv_annot_t)) option =
     match (get_an nid).an_fwd with
     | None    -> set_an_fwd nid s; None
     | Some s1 ->
@@ -502,7 +528,7 @@ let transfer_core (btl : BTL.coq_function) : BTL.code * BTL_Invariants.gluemap *
     n.an_bwd <- Some sb;
     n.an_tr3 <- None;
     wl := nid :: !wl
-  in let join_an_bwd (nid : node) (s : St.t) (sb : St.s) : (St.t * St.stores) option =
+  in let join_an_bwd (nid : node) (s : St.t) (sb : St.s) : (St.t * stores) option =
     let sb1 = Option.get (get_an nid).an_bwd in
     match St.s_join s sb sb1 with
     | Jmerge str  -> Some (St.subset s sb1, str)
@@ -510,16 +536,17 @@ let transfer_core (btl : BTL.coq_function) : BTL.code * BTL_Invariants.gluemap *
   in
   let transfer_block : iblock_info -> btr0 =
   begin
-    let transfer_join_out (out : node list) (s : St.t) : unit -> St.t * (St.s -> St.s) =
+    let transfer_join_out (out : node list) (s : St.t) : unit -> St.t * (St.s -> St.s * meminv_annot_t) =
+      let self_st () = (s, fun sb -> (sb, St.self_inv_annot (St.subset s sb))) in
       match out with
-      | []  -> fun () -> (s, fun sb -> sb)
+      | []  -> self_st
       | [n] -> let f () = join_an_fwd n s in
                let _ = f () in
                fun () -> Option.get (f ())
       | out -> List.iter (fun n -> set_an_fwd n s) out;
-               fun () -> (s, fun sb -> sb)
+               self_st
     in
-    let transfer_join_in (inp : node list) (s : St.t) (sb : St.s) : unit -> St.t * St.stores =
+    let transfer_join_in (inp : node list) (s : St.t) (sb : St.s) : unit -> St.t * stores =
       match inp with
       | []  -> assert (s = St.empty);
                fun () -> St.empty, []
@@ -553,7 +580,7 @@ let transfer_core (btl : BTL.coq_function) : BTL.code * BTL_Invariants.gluemap *
           let s1, sb_f = St.smash (fun c -> cand_dep_reg dst c || not (address_disjoint a c.c_addr)) s in
           BBcont s1, fun () sb1 -> (sb_f sb1, fun () -> ib)
       | Bstore (chk, addr, args, src, iinfo) ->
-          let c = cand_of (mk_address chk addr args iinfo.addr_aval) in
+          let c = cand_of (mk_address chk addr args iinfo.addr_aval) iinfo.istore_num in
           let s1, ov, sb_f = St.push c s in
           BBcont s1,
           fun () ->
@@ -582,6 +609,7 @@ let transfer_core (btl : BTL.coq_function) : BTL.code * BTL_Invariants.gluemap *
       | _ -> failwith "BTL basic block shape"
     in
     fun ib s0 ->
+      let s0 = St.block_entry s0 in
       let s1, k = transfer_iblock ib.entry s0 in
       let s1 = match s1 with
                | BBfin s1 -> s1
@@ -592,12 +620,16 @@ let transfer_core (btl : BTL.coq_function) : BTL.code * BTL_Invariants.gluemap *
       let s2, tr_out = tr_out () in
       (s2,
     fun sb2 ->
-      let sb1 = tr_out sb2 in
+      let sb1, out_annot = tr_out sb2 in
       let sb0, k = k sb1 in
       let k0 = transfer_join_in ib.binfo.predecessors s0 sb0 in
     fun () ->
       let s0, str0 = k0 () in
-      s0, store_list_before str0 (k ()))
+      let ib = store_list_before str0 (k ()) in
+      let ib = traverse_iblock (function
+        | BF (fin, iinfo) -> BF (fin, {iinfo with meminv_annot = out_annot})
+        | ib -> ib) ib in
+      s0, ib)
   end (* transfer_block *)
   in
   (* Forward analysis *)

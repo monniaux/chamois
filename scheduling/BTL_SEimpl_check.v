@@ -253,11 +253,11 @@ Global Opaque sfval_simu_check.
 
 (* Checking the simulation relation on every pairs of outcomes *)
 
-Fixpoint rst_simu_check (check : ristate -> rfval -> ristate -> rfval -> ?? unit)
+Fixpoint rst_simu_check (check : ristate -> rfval -> ristate -> rfval -> meminv_annot_t -> ?? unit)
   (rst1 rst2: rstate) {struct rst1} : ?? unit :=
   match rst1, rst2 with
-  | Sfinal hrs1 sfv1, Sfinal hrs2 sfv2 =>
-      check hrs1 sfv1 hrs2 sfv2
+  | Sfinal hrs1 sfv1 _, Sfinal hrs2 sfv2 meminv_annot =>
+      check hrs1 sfv1 hrs2 sfv2 meminv_annot
   | Scond cond1 lsv1 rsL1 rsR1, Scond cond2 lsv2 rsL2 rsR2 =>
       struct_check cond1 cond2 "rst_simu_check: conditions do not match";;
       phys_check lsv1 lsv2 "rst_simu_check: args do not match";;
@@ -271,11 +271,12 @@ Lemma rst_simu_check_spec ctx check rst1 rst2 ris1 rfv1
   (ROK : ris_ok ctx ris1):
   WHEN rst_simu_check check rst1 rst2 ~> _ THEN
   let (ris2, rfv2) := get_routcome ctx rst2 in
-  check ris1 rfv1 ris2 rfv2 ~~> ().
+  exists an,
+  check ris1 rfv1 ris2 rfv2 an ~~> ().
 Proof.
   revert rst2 GET; induction rst1; intros [ ] ?; simpl; wlp_simplify.
   - injection GET as -> ->.
-    destruct exta; auto.
+    destruct exta; eauto.
   - revert GET; simpl.
     destruct eval_scondition as [b|].
     + case b; simpl; intro; [eapply IHrst1_1|eapply IHrst1_2]; eauto.
@@ -332,9 +333,9 @@ Definition simu_check_single (RRULES: rrules_set) (f1 f2: function)
   DO ends2 <~ hrexec se_mode_trg ibf2.(entry) ini2;;
   (*DEBUG("hrexec ibf2=>OK");;*)
   (** simulation test *)
-  rst_simu_check (fun end1 fin1 end2 fin2 =>
+  rst_simu_check (fun end1 fin1 end2 fin2 mannot =>
     sfval_simu_check fin1 fin2;;
-    DO mI <~ meminv_rfv se_mode_trg end2 (fun pc => meminv (gm pc)) fin1;;
+    DO mI <~ meminv_rfv se_mode_trg end2 mannot (fun pc => meminv (gm pc)) fin1;;
     let (mI, mIok) := mI in
     assert_okset_incl (OKset.union (ris_pre end2) mIok) (ris_pre end1);;
     phys_check (ris_smem end1) mI "simu_check_single: memory invariant";;
@@ -380,7 +381,7 @@ Proof.
 
   (* Pointwise comparison of the final states *)
   eapply rst_simu_check_spec in CHK; eauto using ROK.
-  rewrite RGET2 in CHK.
+  rewrite RGET2 in CHK; case CHK as (mannot & CHK).
   revert CHK; generalize (); refine (revert_wlp _); wlp_seq.
   intros () CHK_sfv (mI, mIok) MEMI; wlp_seq.
   intros () CHK_ok () CHK_mem.

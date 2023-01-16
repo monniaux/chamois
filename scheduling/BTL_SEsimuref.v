@@ -22,7 +22,7 @@ Local Hint Constructors sis_ok: core.
 (* enumeration to control the set of rewriting rules used *)
 Inductive rrules_set: Type :=
   RRexpansions | RRlct (sr abs: bool) | RRschedule (rel abs : bool) | RRpromotion |
-  RRstoreMotion (abs : bool) | RRnone.
+  RRstoreMotion (alias_load alias_store : bool) | RRnone.
 
 (** parameters to control the symbolic execution *)
 
@@ -605,18 +605,18 @@ Definition rfv_refines (ctx : iblock_common_context) (rfv : rfval) (sfv : sfval)
 
 (* The symbolic final states are implemented as tree, whose internal nodes are conditions. *)
 Inductive rstate :=
-  | Sfinal (sis: ristate) (rfv: rfval)
+  | Sfinal (sis: ristate) (rfv: rfval) (annot : meminv_annot_t)
   | Scond  (cond: condition) (args: list_sval) (ifso ifnot: rstate)
  .
 
 Definition routcome := poutcome ristate rfval.
 
 Definition error_routcome : routcome := sout ris_error (Sreturn None).
-Definition error_rstate : rstate := Sfinal ris_error (Sreturn None).
+Definition error_rstate : rstate := Sfinal ris_error (Sreturn None) None.
 
 Fixpoint get_routcome ctx (rs : rstate): routcome :=
   match rs with
-  | Sfinal sis sfv => sout sis sfv
+  | Sfinal sis sfv _ => sout sis sfv
   | Scond cond args ifso ifnot =>
       match eval_scondition ctx cond args with
       | Some b => get_routcome ctx (if b then ifso else ifnot)

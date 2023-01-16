@@ -288,9 +288,9 @@ Global Opaque hrexec_final_sfv.
 
 Fixpoint hrexec_rec (m : se_mode) ib hrs (k: ristate -> ?? rstate): ?? rstate := 
   match ib with
-  | BF fin _ =>
+  | BF fin iinfo =>
       DO sfv <~ hrexec_final_sfv fin hrs;;
-      RET (Sfinal hrs sfv)
+      RET (Sfinal hrs sfv iinfo.(meminv_annot))
   (* basic instructions *)
   | Bnop _ => k hrs
   | Bop op args dst iinfo =>

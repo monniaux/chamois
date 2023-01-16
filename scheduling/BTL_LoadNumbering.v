@@ -8,8 +8,9 @@ Require Import OptionMonad.
 
 Definition reset_iinfo (num : positive) (ii : inst_info) : inst_info := {|
   addr_aval      := None;
-  istore_num     := num;
+  istore_num     := SNumSrc num;
   inst_promotion := IPromNone;
+  meminv_annot   := None;
   iinfo_ghost    := ii.(iinfo_ghost);
 |}.
 

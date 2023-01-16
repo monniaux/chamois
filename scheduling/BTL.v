@@ -41,27 +41,31 @@ Inductive inst_promotion_info :=
   (* We maintain the invariant that we use [IPromNone] instead of [IPromotableOp]/[IPromotableCond]
      with both unsigned and signed promotion set to [None]. *)
 
+Definition meminv_annot_t := option (list store_num_t).
+
 Record inst_info := mk_iinfo {
   addr_aval : option aval;
     (* For the loads and stores: abstract value associated to the address. *)
-  istore_num : positive;
+  istore_num : store_num_t;
     (* Numbering of the stores. *)
   inst_promotion : inst_promotion_info;
     (* Asserts the promotability of some instructions and marks the promoted instructions. *)
+  meminv_annot : meminv_annot_t;
+    (* For final instructions: annotation about the memory invariant. *)
   iinfo_ghost : inst_info_ghost;
 }.
 
 Definition make_def_inst_info (gh : inst_info_ghost) : inst_info :=
-  mk_iinfo None 1 IPromNone gh.
+  mk_iinfo None SNumNone IPromNone None gh.
 
 Definition set_addr_aval (a : option aval) (ii : inst_info) :=
-  mk_iinfo a ii.(istore_num) ii.(inst_promotion) ii.(iinfo_ghost).
+  mk_iinfo a ii.(istore_num) ii.(inst_promotion) ii.(meminv_annot) ii.(iinfo_ghost).
 
 Definition set_inst_promotion (prom : inst_promotion_info) (ii : inst_info) :=
-  mk_iinfo ii.(addr_aval) ii.(istore_num) prom ii.(iinfo_ghost).
+  mk_iinfo ii.(addr_aval) ii.(istore_num) prom ii.(meminv_annot) ii.(iinfo_ghost).
 
 Definition copy_inst_info (ii : inst_info) (gh : inst_info_ghost) : inst_info :=
-  mk_iinfo ii.(addr_aval) ii.(istore_num) ii.(inst_promotion) gh.
+  mk_iinfo ii.(addr_aval) ii.(istore_num) ii.(inst_promotion) ii.(meminv_annot) gh.
 
 Definition store_info_of_iinfo (ii : inst_info) : store_info :=
   {| store_num := ii.(istore_num); store_aaddr := ii.(addr_aval) |}.
