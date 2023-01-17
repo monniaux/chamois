@@ -121,10 +121,31 @@ Proof.
 Qed.
 Global Opaque hrs_simu_check.
 
+
+Fixpoint check_list [A] (check : A -> ?? unit) (l : list A) : ?? unit :=
+  match l with
+  | nil     => RET ()
+  | x :: xs => check x;; check_list check xs
+  end.
+
+Lemma check_list_spec A check l:
+  WHEN @check_list A check l ~> _ THEN
+  Forall (fun x => check x ~~> ()) l.
+Proof.
+  induction l; wlp_simplify; destruct exta; constructor; auto.
+Qed.
+Global Opaque check_list.
+
+
 Definition hrs_check_match_si HCF HC RRULES (m : se_mode) (gm : node -> csasv)
     (hrs0 : ristate) (rfv : rfval) (hrs1 : ristate) : ?? unit :=
-  DO hrsI <~ @tr_sfv HCF HC RRULES m hrs0 gm rfv;;
-  hrs_simu_check hrsI hrs1.
+  DO csis <~ si_rfv gm rfv;;
+  let m' := se_mode_set_ok_check m in
+  check_list (fun csi =>
+    DO hrsI <~ @tr_hrs_single HCF HC RRULES m' hrs0 csi;;
+    let hrsI := ris_input_init_set hrsI None in
+    hrs_simu_check hrsI hrs1
+  ) csis.
 
 Lemma hrs_check_match_si_spec HCF HC RRULES m ctx gm hrs0 sis0 rfv sfv hrs1 sis1
   (RR0 : ris_refines_ok ctx hrs0 sis0)
@@ -134,10 +155,16 @@ Lemma hrs_check_match_si_spec HCF HC RRULES m ctx gm hrs0 sis0 rfv sfv hrs1 sis1
   WHEN hrs_check_match_si HCF HC RRULES m gm hrs0 rfv hrs1 ~> _ THEN
   match_tr_si_sfv ctx gm sis0 sfv sis1.
 Proof.
-  unfold hrs_check_match_si; wlp_seq.
-  intros hrsI TR () CHK.
-  eapply tr_sfv_spec in TR as (si & SI & RR_I); eauto.
-  do 2 esplit. erewrite <- si_sfv_morph; eauto.
+  unfold hrs_check_match_si, match_tr_si_sfv; wlp_seq; intros csis CSIS () CHK.
+  apply si_rfv_spec in CSIS.
+  erewrite <- si_sfv_set_morph by apply RFV.
+  destruct si_sfv_set as (siP, siS).
+  split. apply CSIS.
+  intros si SI; apply CSIS in SI.
+  eapply check_list_spec, Forall_forall in CHK; eauto.
+  revert_wlp CHK; wlp_seq.
+  intros hrsI TR () CHK _.
+  eapply tr_hrs_single_correct in TR; eauto.
   eapply hrs_simu_check_spec; eauto.
 Qed.
 Global Opaque hrs_check_match_si.
@@ -321,10 +348,10 @@ Definition simu_check_single (RRULES: rrules_set) (f1 f2: function)
   let se_mode := {| se_ok_check := false;
                     se_ok_equiv := true |} in
   let se_mode_trg := se_mode_set_ok_equiv false se_mode in
-  let hrs_ini_states     := @hrs_ini_states HCF HC RRULES            in
-  let hrexec             := @hrexec HCF HC RRULES                    in
-  let meminv_rfv         := @meminv_rfv HCF HC RRULES                in
-  let hrs_check_match_si := hrs_check_match_si HCF HC RRULES se_mode in
+  let hrs_ini_states      := @hrs_ini_states HCF HC RRULES            in
+  let hrexec              := @hrexec HCF HC RRULES                    in
+  let hrs_check_match_si  := hrs_check_match_si HCF HC RRULES se_mode in
+  let hrs_imem_subst_isol := @hrs_imem_subst_isol HCF HC RRULES       in
   (** performing the hash-consed executions *)
   DO ini12 <~ hrs_ini_states se_mode (gm pc);;
   let (ini1, ini2) := ini12 in
@@ -335,13 +362,17 @@ Definition simu_check_single (RRULES: rrules_set) (f1 f2: function)
   (** simulation test *)
   rst_simu_check (fun end1 fin1 end2 fin2 mannot =>
     sfval_simu_check fin1 fin2;;
-    DO mI <~ meminv_rfv se_mode_trg end2 mannot (fun pc => meminv (gm pc)) fin1;;
-    let (mI, mIok) := mI in
-    assert_okset_incl (OKset.union (ris_pre end2) mIok) (ris_pre end1);;
-    phys_check (ris_smem end1) mI "simu_check_single: memory invariant";;
+    assert_okset_incl (ris_pre end2) (ris_pre end1);;
     let endE := rset_smem (ris_smem end2) end1 in
-    hrs_check_match_si (fun pc => history (gm pc)) endE fin1 endE;;
-    hrs_check_match_si (fun pc => glue    (gm pc)) endE fin1 end2
+    hrs_check_match_si   (fun pc => history (gm pc)) endE fin1 endE;;
+    hrs_check_match_si   (fun pc => glue    (gm pc)) endE fin1 end2;;
+    DO ims <~ meminv_rfv (fun pc => meminv  (gm pc)) fin1;;
+    check_list (fun im =>
+      DO mI <~ hrs_imem_subst_isol se_mode_trg end2 mannot im;;
+      let (mI, mIok) := mI in
+      assert_okset_incl mIok (ris_pre end1);;
+      phys_check (ris_smem end1) mI "simu_check_single: memory invariant"
+    ) ims
   ) ends1 ends2.
 
 Lemma simu_check_single_correct (RRULES: rrules_set) (f1 f2: function) (ibf1 ibf2: iblock_info)
@@ -382,18 +413,14 @@ Proof.
   (* Pointwise comparison of the final states *)
   eapply rst_simu_check_spec in CHK; eauto using ROK.
   rewrite RGET2 in CHK; case CHK as (mannot & CHK).
-  revert CHK; generalize (); refine (revert_wlp _); wlp_seq.
-  intros () CHK_sfv (mI, mIok) MEMI; wlp_seq.
-  intros () CHK_ok () CHK_mem.
+  revert_wlp CHK; wlp_seq.
+  intros () CHK_sfv () CHK_ok.
   set (endE := rset_smem (ris_smem end2) end1).
-  intros () CHK_H () CHK_G.
-  apply phys_check_correct in CHK_mem; subst mI.
-  apply assert_okset_incl_correct in CHK_ok.
-  setoid_rewrite OKset.eval_union in CHK_ok.
-  ecase CHK_ok as (OK_end2 & OK_mI). apply RR_end1.
-
+  intros () CHK_H () CHK_G ims IMS () CHK_M _.
+  
   (* The target state is ok *)
-  apply (ok_ref OK_end2) in RR_end2.
+  apply ok_ref in RR_end2.
+    2:{ apply assert_okset_incl_correct in CHK_ok; apply CHK_ok, RR_end1. }
   forward1 RFV2. { apply RR_end2. }
   do 2 (split; [apply RR_end2|]).
 
@@ -415,10 +442,19 @@ Proof.
   do 2 (split; [solve [eapply hrs_check_match_si_spec; eauto]|]).
 
   (* Check the memory invariant *)
-  eapply meminv_rfv_spec in MEMI as (im & MEMI & EMEM & _); eauto.
-  exists im; split.
-  - erewrite <- meminv_sfv_morph; eauto.
-  - rewrite <- EMEM. symmetry; apply RR_end1.
+  apply meminv_rfv_spec in IMS.
+  erewrite <- meminv_sfv_set_morph by apply RFV1.
+  destruct meminv_sfv_set as (miP, miS).
+  split. apply IMS.
+  intros im IM; apply IMS in IM.
+  eapply check_list_spec, Forall_forall in CHK_M; eauto.
+  revert_wlp CHK_M; wlp_seq.
+  intros (mI, mIok) MI; wlp_seq.
+  intros () CHK_okM () CHK_M _.
+  eapply hrs_imem_subst_isol_spec in MI as (_ & <-); eauto.
+    { apply assert_okset_incl_correct in CHK_okM; apply CHK_okM, RR_end1. }
+  apply phys_check_correct in CHK_M as <-.
+  symmetry; apply RR_end1.
 Qed.
 Global Opaque simu_check_single.
 Local Hint Resolve simu_check_single_correct: wlp.

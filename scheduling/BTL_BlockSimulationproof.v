@@ -174,26 +174,7 @@ Proof.
   symmetry; apply symbols_preserved.
 Qed.
 
-Lemma match_tr_si_sfv_match_si ctx gm sis0 sfv sis1 rs0 rs1 m
-  (SIS0  : sem_sistate ctx sis0 rs0 m)
-  (SIS1  : sem_sistate ctx sis1 rs1 m)
-  (TOT   : total_sreg sis0)
-  (MATCH : match_tr_si_sfv ctx gm sis0 sfv sis1):
-  exists si,
-    si_sfv ctx sis0 gm sfv si /\
-    match_si (subst_ctx_src rs0 m ctx) si rs1.
-Proof.
-  case MATCH as (si & SI & SIMU).
-  exists si; split; auto.
-  eapply tr_sis_intro_match_si with (sis0 := sis0); eauto.
-Qed.
-
 Section FINAL_STEP.
-
-Variables (f0 f1 : function) (sp0 : val) (rs0_ini rs1_ini : regset)
-          (m_ini : Memory.Mem.mem) (bc : block_classification).
-
-Let ctx := Sctx pge tpge symbols_preserved_rev sp0 rs0_ini rs1_ini (m_ini, bc).
 
 Lemma find_function_v_preserved fp fd:
   find_function_v pge fp = Some fd ->
@@ -207,19 +188,20 @@ Proof.
     ecase function_ptr_translated as (tf & cu & TF & TPGE & _); eauto.
 Qed.
 
-Lemma final_step_simulation sis0 sis1 stk0 stk1 (fin : finalA val) rs0 rs1 m0 m1 t s0 si_H si_G im
-  (SIS0    : sem_sistate (bcctx1 ctx) sis0 rs0 m1)
-  (SIS1    : sem_sistate (bcctx1 ctx) sis1 rs1 m1)
-  (TOT0    : total_sreg sis0)
-  (TOT1    : total_sreg sis1)
+Variables (f0 f1 : function) (sp0 : val) (rs0 rs1 : regset)
+          (m0 m1 : Memory.Mem.mem) (bc : block_classification).
+
+Let ctx := Bcctx pge sp0 rs0 rs1 (m1, bc).
+
+Lemma final_step_simulation stk0 stk1 (fin : finalA val) t s0
   (MF      : match_function f0 f1)
   (STACK   : list_forall2 (match_stackframes pge) stk0 stk1)
-  (SI_H    : si_sfv (bcctx1 ctx) sis0 (fun pc => history (f1.(fn_gm) pc)) fin si_H)
-  (SI_G    : si_sfv (bcctx1 ctx) sis0 (fun pc => glue    (f1.(fn_gm) pc)) fin si_G)
-  (IM      : meminv_sfv (bcctx1 ctx) sis1 (fun pc => meminv (f1.(fn_gm) pc)) fin im)
-  (MATCH_H : match_si (subst_ctx_src rs0 m1 (bcctx1 ctx)) si_H rs0)
-  (MATCH_G : match_si (subst_ctx_src rs0 m1 (bcctx1 ctx)) si_G rs1)
-  (MATCH_M : eval_smem (subst_ctx_trg rs1 m1 (bcctx1 ctx)) im = Some m0)
+  (MATCH_H : let (P, S) := si_sfv_set     (fun pc => history (fn_gm f1 pc)) fin in
+             P /\ forall si, S si -> match_si ctx si rs0)
+  (MATCH_G : let (P, S) := si_sfv_set     (fun pc => glue    (fn_gm f1 pc)) fin in
+             P /\ forall si, S si -> match_si ctx si rs1)
+  (MATCH_M : let (P, S) := meminv_sfv_set (fun pc => meminv  (fn_gm f1 pc)) fin in
+             P /\ forall im, S im -> match_meminv ctx im m0)
   (FINAL   : final_step_v pge stk0 f0 sp0 rs0 m0 bc fin t s0):
   exists s1,
     final_step_v tpge stk1 f1 sp0 rs1 m1 bc fin t s1 /\
@@ -234,33 +216,17 @@ Proof.
       let (p_M, s_M) := meminv_sfv_set (fun pc => meminv (fn_gm f1 pc)) fin in
       p_H /\ p_G /\ p_M /\
       forall inv, s_H inv.(history) -> s_G inv.(glue) -> s_M inv.(meminv) ->
-      match_invs (subst_ctx rs0 rs1 m1 (bcctx1 ctx)) inv m0). {
-    unfold si_sfv, meminv_sfv in SI_H, SI_G, IM.
-    do 2 destruct si_sfv_set; destruct meminv_sfv_set.
-    intuition. split; [|split].
-    1,2:eapply match_si_rstrg_preserv;
-        [ apply siof_trg_free
-        | replace {|cge:=_|} with (subst_ctx_src rs0 m1 (bcctx1 ctx)) by reflexivity;
-          eapply match_si_le_on; eauto ].
-    apply H4 in H7 as MEM_EQ; unfold smem_eq_on in MEM_EQ.
-    erewrite !sem_sis_sm_subst_trg in MEM_EQ by eauto.
-    unfold match_meminv; erewrite <- MATCH_M, MEM_EQ by eassumption.
-    eapply smdep_preserv.
-    intros [|] ? DEP. reflexivity. exfalso.
-    eapply imem_subst_src_free; eauto.
+      match_invs ctx inv m0). {
+    do 3 autodestruct; intros; unfold match_invs; intuition.
   }
   (* This lemma prove the equality of the memories where it is needed (for instance before a call). *)
   assert (MEM_EQ:
       let (_, s) := meminv_sfv_set (fun pc => meminv (fn_gm f1 pc)) fin in
-      s nil -> m0 = m1). {
-    revert IM; unfold meminv_sfv; destruct meminv_sfv_set.
-    intros (_ & MEM_EQ) NIL.
-    apply MEM_EQ in NIL; unfold smem_eq_on in NIL.
-    erewrite !sem_sis_sm_subst_trg in NIL by eauto.
-    simpl in NIL; rewrite MATCH_M in NIL.
-    injection NIL as ->; reflexivity.
+      s nil -> m0 = cm0 ctx). {
+    autodestruct; intros _ NIL.
+    apply MATCH_M in NIL; injection NIL as ->; reflexivity.
   }
-  clear sis0 sis1 SIS0 SIS1 TOT0 TOT1 MATCH_H MATCH_G SI_H SI_G IM.
+  clear MATCH_H MATCH_G MATCH_M.
 
   inversion FINAL; subst; simpl in *;
     try (case MEM_EQ; [reflexivity|]).
@@ -331,7 +297,7 @@ Proof.
     try solve [reflexivity | eassumption].
   case get_soutcome as (sis2IE & sfv2) eqn:OUT2 in MATCH.
   set (sisE    := set_smem _  sis1E) in MATCH.
-  case MATCH as (HYP2 & OK2 & SFV_SIMU & MATCH_H & MATCH_G & im & IM & MATCH_M0).
+  case MATCH as (HYP2 & OK2 & SFV_SIMU & MATCH_H & MATCH_G & MATCH_M).
     { eapply sem_sis_ok, SIS_1E. }
     rewrite get_soutcome_preserved in OUT2.
     rewrite okpred_preserved in HYP2.
@@ -344,11 +310,6 @@ Proof.
     apply sexec_total_sreg in OUT2; auto.
     apply tr_sis_total.
   }
-  assert (MATCH_M : eval_smem (subst_ctx_trg rsIE mIE (bcctx1 ctx)) im = Some mE). {
-    case SIS_1E as (_ & <- & _).
-    erewrite MATCH_M0, sem_sis_sm_subst_trg; eauto.
-  }
-  clear MATCH_M0.
   (* state with the final regset of the source and the final memory of the target *)
   assert (SIS_E : sem_sistate (bcctx1 ctx) sisE rsE mIE). {
     split; [|split]; simpl.
@@ -360,23 +321,37 @@ Proof.
     apply sexec_total_sreg in OUT1; auto.
     apply tr_sis_total.
   }
-  (* history invariant *)
-  eapply match_tr_si_sfv_match_si in MATCH_H as (si_H & SI_H & MATCH_H); eauto.
-  (* glue invariant *)
-  eapply match_tr_si_sfv_match_si in MATCH_G as (si_G & SI_G & MATCH_G); eauto.
   (* final step *)
   unfold sfv_equiv in SFV1, SFV2; simpl in SFV1, SFV2.
   case SFV1 as (fin_v & FIN_V & FIN1_IFF); apply FIN1_IFF in FIN1.
   apply ex_Some_iff in SFV2.
     apply sfv_simu_eval in SFV_SIMU.
     rewrite <- eval_final_sval_preserved, <- SFV_SIMU, FIN_V in SFV2; simpl in SFV2.
-  rewrite -> si_sfv_map_final in SI_H, SI_G by exact FIN_V.
-  rewrite -> meminv_sfv_map_final in IM by exact FIN_V.
-  eapply final_step_simulation with (sis0 := sisE) (sis1 := sis2IE) in FIN1 as (s1 & FIN2 & MATCH); eauto.
+  unfold match_tr_si_sfv in MATCH_H, MATCH_G.
+  erewrite -> si_sfv_set_map_final in MATCH_H, MATCH_G by exact FIN_V.
+  erewrite -> meminv_sfv_set_map_final in MATCH_M by exact FIN_V.
 
-  apply SFV2 in FIN2; simpl in *.
-  exists s1; split; [|split]; auto.
-  exists rsIE, mIE, fin2; split; auto.
+  eapply final_step_simulation with (rs0 := rsE) (rs1 := rsIE) (m0 := mE) (m1 := mIE)
+    in FIN1 as (s1 & FIN2 & MATCH); eauto;
+  cycle 1. 1-3:autodestruct; intros _; split; [tauto|intros ? HP].
+  - apply MATCH_H in HP.
+    apply HP in SIS_E as SIS_H.
+    eapply match_si_rstrg_preserv. apply siof_trg_free.
+    eapply tr_sis_intro_match_si in SIS_H; eauto.
+  - apply MATCH_G in HP.
+    apply HP in SIS_2IE as SIS_G.
+    eapply match_si_rstrg_preserv. apply siof_trg_free.
+    eapply tr_sis_intro_match_si in SIS_G; eauto.
+  - apply MATCH_M in HP; unfold match_meminv.
+    case SIS_1E as (_ & <- & _).
+    rewrite HP.
+    erewrite sem_sis_sm_subst_trg by eauto.
+    eapply smdep_preserv.
+    intros [|] ? DEP. reflexivity. exfalso.
+    eapply imem_subst_src_free; eauto.
+  - apply SFV2 in FIN2; simpl in *.
+    exists s1; split; [|split]; auto.
+    exists rsIE, mIE, fin2; split; auto.
 Qed.
 
 Local Hint Constructors step: core.

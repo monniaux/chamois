@@ -140,10 +140,16 @@ Proof.
   destruct x; simpl; auto.
 Qed.
 
-Lemma revert_wlp [A : Type] [k : ?? A] [P : A -> Prop]:
+Lemma revert_wlp_0 [A : Type] [k : ?? A] [P : A -> Prop]:
   wlp k P -> forall (a : A), (k ~~> a) -> P a.
 Proof.
   auto.
+Qed.
+
+Lemma revert_wlp_1 [A : Type] [k : ?? A] [a : A] [P : Prop]
+  (H0 : wlp k (fun b => b = a -> P)) (H1 : k ~~> a): P.
+Proof.
+  apply H0 in H1; auto.
 Qed.
 
 
@@ -202,6 +208,11 @@ Ltac wlp_seq :=
       try wlp_seq;
       revert x H
   end.
+
+(* Produce a goal [WHEN f ~> b THEN b = a -> GOAL] using an hypothesis [f ~~> a] *)
+Ltac revert_wlp H :=
+  revert H; refine (revert_wlp_1 _).
+
 
 (* main general tactic 
 WARNING: for the good behavior of "wlp_xsimplify", "hint" must at least perform a "eauto".

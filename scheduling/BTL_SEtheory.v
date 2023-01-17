@@ -25,6 +25,7 @@ Record iblock_common_context := Bcctx {
 
 Definition crsb ctx (trg : bool) (r : reg) : val :=
   (if trg then crs1 ctx else crs0 ctx)#r.
+(* TODO: RENAME into cm1 *)
 Definition cm0 ctx : mem := fst (cmbc ctx).
 Definition ctx_bc ctx : block_classification := snd (cmbc ctx).
 Arguments crsb !_ _ _/.
@@ -2730,88 +2731,41 @@ Proof.
 Qed.
 
 
-(** Union between trees of invariants (for jumptables) *)
-
-(** A notion of symbolic equality over substitution. *)
-
-Definition sval_eq_on (ctx : iblock_common_context) (sis : sistate) (sv1 sv2 : sval) : Prop :=
-  sval_equiv ctx (sis_sv_subst sis sv1) (sis_sv_subst sis sv2).
-
-Definition sreg_le_on ctx sis (rs1 rs2 : reg -> option sval) : Prop :=
-  forall r sv1, rs1 r = Some sv1 ->
-  exists sv2, rs2 r = Some sv2 /\ sval_eq_on ctx sis sv1 sv2.
-
-Definition si_le_on (ctx : iblock_common_context) (sis : sistate) (si1 si2 : fpasv) : Prop :=
-  incl si1.(fpa_ok) si2.(fpa_ok) /\ sreg_le_on ctx sis si1 si2.
-
-Global Instance si_le_on_PreOrder {ctx} {sis} : PreOrder (si_le_on ctx sis).
-Proof.
-  unfold si_le_on, sreg_le_on, sval_eq_on, incl.
-  split.
-  - intros ?; split; eauto.
-  - intros ? ? ? [? R0] [? R1]; split. eauto.
-    intros ? ? X.
-    apply R0 in X as (? & Y & ?).
-    apply R1 in Y as (? & Z & ?).
-    do 2 esplit. exact Z. congruence.
-Qed.
-
-Definition match_si_le_on ctx sis si1 si2 rs0 m0 rs1
-  (SIS : sem_sistate ctx sis rs0 m0)
-  (TOT : total_sreg sis)
-  (LE  : si_le_on ctx sis si1 si2):
-  let ctx0 := subst_ctx_src rs0 m0 ctx in
-  match_si ctx0 si2 rs1 ->
-  match_si ctx0 si1 rs1.
-Proof.
-  case LE as (LE_OK & LE_REG).
-  simpl; intros (OK & MATCH); split.
-  - intros ? ?; eauto.
-  - intros r sv1 R1.
-    apply LE_REG in R1 as (sv2 & R2 & EQ).
-    unfold sval_eq_on in EQ.
-    erewrite !sem_sis_sv_subst in EQ by eauto.
-    apply MATCH in R2.
-    congruence.
-Qed.
-
 (** Computes the set of invariants for a final symbolic value *)
 
-Definition si_sfv_set [A] (gm: node -> csasv) (fin : finalA A) : Prop * (fpasv -> Prop) :=
+(* The correctness of those definitions is given by [BTL_BlockSimulationproof.final_step_simulation]. *)
+
+Definition si_sfv_set [A] (gm: node -> csasv) (fin : finalA A) : Prop * (csasv -> Prop) :=
   match fin with
   | Bgoto pc =>
-      (True, eq (siof (gm pc)))
+      (True, eq (gm pc))
   | Bcall sig svid args res pc =>
-      (test_clobberable (gm pc) res = true, eq (siof (csi_remove res (gm pc))))
+      (test_clobberable (gm pc) res = true, eq (csi_remove res (gm pc)))
   | Bbuiltin ef args bres pc =>
       match reg_builtin_res bres with
       | Some r =>
-          (test_clobberable (gm pc) r = true, eq (siof (csi_remove r (gm pc))))
+          (test_clobberable (gm pc) r = true, eq (csi_remove r (gm pc)))
       | None =>
-          (test_csifreem (gm pc) = true, eq (siof (gm pc)))
+          (test_csifreem (gm pc) = true, eq (gm pc))
       end
   | Btailcall _ _ _ | Breturn _ =>
       (True, fun _ => False)
   | Bjumptable sv lpc =>
-      (True, fun si => exists pc, In pc lpc /\ siof (gm pc) = si)
+      (True, fun si => exists pc, In pc lpc /\ gm pc = si)
   end.
 
-Definition si_sfv [A] ctx sis gm (sfv : finalA A) (si : fpasv) : Prop :=
-  let (p, s) := si_sfv_set gm sfv in
-  p /\ forall si0, s si0 -> si_le_on ctx sis si0 si.
-
-Lemma si_sfv_morph ctx sis gm sfv0 sfv1 si:
+Lemma si_sfv_set_morph ctx gm sfv0 sfv1:
   sfv_simu ctx sfv0 sfv1 ->
-  si_sfv ctx sis gm sfv0 si <-> si_sfv ctx sis gm sfv1 si.
+  si_sfv_set gm sfv0 = si_sfv_set gm sfv1.
 Proof.
   inversion 1; reflexivity.
 Qed.
 
-Lemma si_sfv_map_final [A B] (f : A -> option B) ctx sis gm sfv0 sfv1 si:
+Lemma si_sfv_set_map_final [A B] (f : A -> option B) gm sfv0 sfv1:
   map_final_opt f sfv0 = Some sfv1 ->
-  si_sfv ctx sis gm sfv0 si <-> si_sfv ctx sis gm sfv1 si.
+  si_sfv_set gm sfv0 = si_sfv_set gm sfv1.
 Proof.
-  unfold map_final_opt, si_sfv, si_sfv_set.
+  unfold map_final_opt, si_sfv_set.
   repeat autodestruct; try_simplify_someHyps; reflexivity.
 Qed.
 
@@ -2828,25 +2782,18 @@ Definition meminv_sfv_set [A] (im : node -> imem) (fin : finalA A): Prop * (imem
       (True, fun si => exists pc, In pc lpc /\ im pc = si)
   end.
 
-Definition smem_eq_on (ctx : iblock_common_context) (sis : sistate) (sm0 sm1 : smem) : Prop :=
-  smem_equiv ctx (sis_sm_subst_trg sis sm0) (sis_sm_subst_trg sis sm1).
-
-Definition meminv_sfv [A] ctx sis ims (sfv : finalA A) (im : smem) : Prop :=
-  let (p, s) := meminv_sfv_set ims sfv in
-  p /\ forall mi0, s mi0 -> smem_eq_on ctx sis im (imem_subst mi0).
-
-Lemma meminv_sfv_morph ctx sis gm sfv0 sfv1 m:
+Lemma meminv_sfv_set_morph ctx gm sfv0 sfv1:
   sfv_simu ctx sfv0 sfv1 ->
-  meminv_sfv ctx sis gm sfv0 m <-> meminv_sfv ctx sis gm sfv1 m.
+  meminv_sfv_set gm sfv0 = meminv_sfv_set gm sfv1.
 Proof.
   inversion 1; reflexivity.
 Qed.
 
-Lemma meminv_sfv_map_final [A B : Type] (f : A -> option B) ctx sis ims sfv0 sfv1 im:
+Lemma meminv_sfv_set_map_final [A B : Type] (f : A -> option B) ims sfv0 sfv1:
   map_final_opt f sfv0 = Some sfv1 ->
-  meminv_sfv ctx sis ims sfv0 im <-> meminv_sfv ctx sis ims sfv1 im.
+  meminv_sfv_set ims sfv0 = meminv_sfv_set ims sfv1.
 Proof.
-  unfold map_final_opt, meminv_sfv, meminv_sfv_set.
+  unfold map_final_opt, meminv_sfv_set.
   repeat autodestruct; try_simplify_someHyps; reflexivity.
 Qed.
 
@@ -2865,9 +2812,9 @@ Qed.
 
 Definition match_tr_si_sfv (ctx : iblock_common_context) (gm : node -> csasv)
                            (sis0 : sistate) (sfv : sfval) (sis1 : sistate) : Prop :=
-  exists (si : fpasv),
-  si_sfv ctx sis0 gm sfv si /\
-  let sisI := tr_sis sis0 si None in
+  let (siP, siS) := si_sfv_set gm sfv in
+  siP /\ forall (si : csasv), siS si ->
+  let sisI := tr_sis sis0 (siof si) None in
   sistate_simu ctx sisI sis1.
 
 Definition match_sexec_si (ctx : iblock_common_context) (gm : gluemap) ib1 ib2 pc : Prop :=
@@ -2888,9 +2835,9 @@ Definition match_sexec_si (ctx : iblock_common_context) (gm : gluemap) ib1 ib2 p
     (* glue *)
     match_tr_si_sfv ctx (fun pc => glue (gm pc)) sisE sfv1E sis2IE /\
     (* memory invariant *)
-    exists im,
-    meminv_sfv ctx sis2IE (fun pc => meminv (gm pc)) sfv1E im /\
-    smem_equiv ctx (sis_smem sis1E) (sis_sm_subst_trg sis2IE im)
+    let (miP, miS) := meminv_sfv_set (fun pc => meminv (gm pc)) sfv1E in
+    miP /\ forall (im : imem), miS im ->
+    smem_equiv ctx (sis_smem sis1E) (sis_sm_subst_trg sis2IE (imem_subst im))
   ).
 
 (** Instantiate and fix a context for symbolic execution *)

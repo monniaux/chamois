@@ -953,7 +953,7 @@ Proof.
   destruct eval_list_sval           eqn:EARGS; simpl. 2:split; solve [congruence|tauto].
   destruct eval_addressing as [va|] eqn:EADDR; simpl. 2:split; solve [congruence|tauto].
   assert (OKset.eval ctx ok1 <-> if_Some (store_aaddr sinfo) (ValueDomain.vmatch (ctx_bc ctx) va)) as ->. {
-    revert ok1 OK1; refine (revert_wlp _).
+    revert ok1 OK1; refine (revert_wlp_0 _).
     autodestruct; intro; wlp_seq; simpl.
     - intros [ok1 OK1] _; simpl.
       rewrite OKset.eval_singleton, (okclause_eqP OK1); simpl.
