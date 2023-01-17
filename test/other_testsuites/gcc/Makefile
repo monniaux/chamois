@@ -11,7 +11,7 @@ all: download
 .PHONY: all
 
 download: gcc.tar.xz
-	tar --strip-components=4 --xz -xvf $< gcc-12.2.0/gcc/testsuite/gcc.c-torture/compile gcc-12.2.0/gcc/testsuite/gcc.c-torture/execute
+	tar --strip-components=4 --xz -xf $< gcc-12.2.0/gcc/testsuite/gcc.c-torture/compile gcc-12.2.0/gcc/testsuite/gcc.c-torture/execute
 .PHONY: download
 
 gcc.tar.xz.sig:
@@ -93,8 +93,8 @@ clean:
 %.exe : %.s
 	$(CCOMP) $< -o $@ -lm
 
-%.out %.err %.ret : %.exe
-	$(EXECUTE) ./$< >$*.out 2>$*.err ; echo $$? > $*.ret
+%.out %.err : %.exe
+	if ! $(EXECUTE) ./$< >$*.out 2>$*.err ; then rm $*.out $*.err ; fi 
 
 compile/20151204.s : compile/20151204.c
 	$(CCOMP) -fall -fno-cse -fno-cse2 -fno-cse3 -fno-prepass -fno-postpass -S $< -o $@ 
