@@ -120,10 +120,11 @@ module type St_type = sig
   (* Transfer function for a store:
      remove the candidate from the set if it was present (use it) and add it after
      all the aliasing elements already present in the set.
-     The first boolean indicates if it overrides a previous store (for statistics).
+     The two first booleans are for statistics: they indicates if the size of the set has been limited and
+     if the store overrides a previous store.
      The [stores] need to be added before the instruction.
      The second boolean is true if the store must be changed into a move. *)
-  val push : cand -> t(*0*) -> t(*1*) * bool * (s(*of 1*) -> s(*of 0*) * stores * bool)
+  val push : cand -> t(*0*) -> t(*1*) * (bool * bool) * (s(*of 1*) -> s(*of 0*) * stores * bool)
   
   (* Invalidate the candidates satisfying [sp]. *)
   type smash_t = t(*0*) -> t(*1*) * (s(*of 1*) -> s(*of 0*))
@@ -184,21 +185,22 @@ module StTotal : St_type = struct
               else if n1 < n then n, List.rev (slice n1 (n-1) cs0)
               else n1 + 1, []
 
-  let limit_size (cs : t(*0*)) : t(*1*) * (s(*of 1*) -> s(*of 0*)) =
+  let limit_size (cs : t(*0*)) : t(*1*) * bool * (s(*of 1*) -> s(*of 0*)) =
     let cs0, cs1 = split_at max_simult_cand cs in
-    cs0, fun n1 -> n1
+    cs0, cs1 <> [], fun n1 -> n1
 
   let push0 (c : cand) (cs0 : t(*0*)) : t(*1*) * (s(*of 1*) -> s(*of 0*) * bool) =
     c :: cs0, fun n1 -> if n1 = 0 then (0, false) else (n1 - 1, true)
 
-  let push (c : cand) (cs0 : t) : t * bool * (s -> s * stores * bool) =
+  let push (c : cand) (cs0 : t) : t * (bool * bool) * (s -> s * stores * bool) =
     let c = {c with c_src = SNumNone }          in
     let cs1, ov, f0 = remove_addr c.c_addr cs0  in
-    let cs2, f1 = push0 c cs1                   in
-    let cs3, f2 = limit_size cs2                in
-    cs3, ov, fun n3 -> let n1, usd = f1 (f2 n3) in
-                       let n0, str = f0 n1      in
-                       (n0, str, usd)
+    let cs2, f1     = push0 c cs1               in
+    let cs3, lm, f2 = limit_size cs2            in
+    cs3, (lm, ov),
+    fun n3 -> let n1, usd = f1 (f2 n3) in
+              let n0, str = f0 n1      in
+              (n0, str, usd)
 
   type smash_t = t(*0*) -> t(*1*) * (s(*of 1*) -> s(*of 0*))
 
@@ -310,22 +312,23 @@ module StPartial : St_type = struct
            let bs0_0' = close_subset cs_0 (bs1_0 @ [false]) bs0_0 in
            bs0_0' @ bs_1, compensate cs_0 bs0_0' bs0_0
 
-  let limit_size (cs : t(*0*)) : t(*1*) * (s(*of 1*) -> s(*of 0*)) =
+  let limit_size (cs : t(*0*)) : t(*1*) * bool * (s(*of 1*) -> s(*of 0*)) =
     let cs0, cs1 = split_at max_simult_cand cs in
-    cs0, fun bs1 -> bs1 @ List.map (fun _ -> false) cs1
+    cs0, cs1 <> [], fun bs1 -> bs1 @ List.map (fun _ -> false) cs1
 
   let push0 (c : cand) (cs0 : t(*0*)) : t(*1*) * (s(*of 1*) -> s(*of 0*) * bool) =
     c :: cs0, function
               | b0 :: bs0 -> bs0, b0
               | [] -> failwith "Sp.s shape"
 
-  let push (c : cand) (cs0 : t) : t * bool * (s -> s * stores * bool) =
+  let push (c : cand) (cs0 : t) : t * (bool * bool) * (s -> s * stores * bool) =
     let cs1, ov, f0 = remove_addr c.c_addr cs0  in
-    let cs2, f1 = push0 c cs1                   in
-    let cs3, f2 = limit_size cs2                in
-    cs3, ov, fun n3 -> let n1, usd = f1 (f2 n3) in
-                       let n0, str = f0 n1      in
-                       (n0, str, usd)
+    let cs2, f1     = push0 c cs1               in
+    let cs3, lm, f2 = limit_size cs2            in
+    cs3, (lm, ov),
+    fun n3 -> let n1, usd = f1 (f2 n3) in
+              let n0, str = f0 n1      in
+              (n0, str, usd)
 
   type smash_t = t(*0*) -> t(*1*) * (s(*of 1*) -> s(*of 0*))
 
@@ -438,11 +441,21 @@ type analyze_stats = {
   mutable nb_stores   : int;
   mutable nb_override : int;
   mutable nb_moved    : int;
+  mutable nb_nodes    : int;
+  mutable nb_iter_fwd : int;
+  mutable nb_iter_bwd : int;
+  mutable nb_limit    : int;
 }
 
-let init_stats () = { nb_stores = 0; nb_override = 0; nb_moved = 0 }
-let print_stats pp st = fprintf pp "S:%d O:%d M:%d" st.nb_stores st.nb_override st.nb_moved
-let write_stats pp st = fprintf pp "%d;%d;%d\n" st.nb_stores st.nb_override st.nb_moved
+let init_stats nb_nodes =
+  { nb_stores = 0; nb_override = 0; nb_moved = 0; nb_nodes;
+    nb_iter_fwd = 0; nb_iter_bwd = 0; nb_limit = 0 }
+let print_stats pp st =
+  fprintf pp "S:%d O:%d M:%d N:%d F:%d B:%d L:%d"
+    st.nb_stores st.nb_override st.nb_moved st.nb_nodes st.nb_iter_fwd st.nb_iter_bwd st.nb_limit
+let write_stats pp st =
+  fprintf pp "%d;%d;%d;%d;%d;%d;%d\n"
+    st.nb_stores st.nb_override st.nb_moved st.nb_nodes st.nb_iter_fwd st.nb_iter_bwd st.nb_limit
 
 type ('a, 'b) bblock_exit =
   | BBcont of 'a
@@ -490,7 +503,7 @@ let transfer_core (btl : BTL.coq_function) : BTL.code * BTL_Invariants.gluemap *
                 an_bwd = None;
                 an_tr3 = None;
               }) btl.fn_code;
-    stats   = init_stats ();
+    stats   = init_stats (List.length (PTree.elements btl.fn_code));
   }
   in let get_an (n : node) = Option.get (PTree.get n res.an_nds)
   in let cand_of =
@@ -581,7 +594,8 @@ let transfer_core (btl : BTL.coq_function) : BTL.code * BTL_Invariants.gluemap *
           BBcont s1, fun () sb1 -> (sb_f sb1, fun () -> ib)
       | Bstore (chk, addr, args, src, iinfo) ->
           let c = cand_of (mk_address chk addr args iinfo.addr_aval) iinfo.istore_num in
-          let s1, ov, sb_f = St.push c s in
+          let s1, (lm, ov), sb_f = St.push c s in
+          if lm then res.stats.nb_limit <- res.stats.nb_limit + 1;
           BBcont s1,
           fun () ->
           res.stats.nb_stores <- res.stats.nb_stores + 1;
@@ -635,6 +649,7 @@ let transfer_core (btl : BTL.coq_function) : BTL.code * BTL_Invariants.gluemap *
   (* Forward analysis *)
   set_an_fwd btl.fn_entrypoint St.empty;
   iter begin fun n ->
+    res.stats.nb_iter_fwd <- res.stats.nb_iter_fwd + 1;
     let an = get_an n in
     match an.an_tr1 with
     | Some _ -> () (* already updated *)
@@ -646,8 +661,12 @@ let transfer_core (btl : BTL.coq_function) : BTL.code * BTL_Invariants.gluemap *
   end;
   (* Computation of the transfer functions for the backward analysis *)
   wl := List.map (fun (nid, an) ->
-        (* An unreachable block would trigger an error here. *)
-        let (s_exit, tr2) = Option.get an.an_tr1 () in
+        let (s_exit, tr2) =
+          match an.an_tr1 with
+          | Some tr1 -> tr1 ()
+          | None -> failwith (Printf.sprintf
+            "Store motion oracle, tr1 is None at node %d. Unreachable node ?" (P.to_int nid))
+        in
         an.an_fwd_exit <- Some s_exit;
         an.an_tr2      <- tr2;
         an.an_bwd      <- Some (St.empty_subset s_exit);
@@ -655,6 +674,7 @@ let transfer_core (btl : BTL.coq_function) : BTL.code * BTL_Invariants.gluemap *
       (PTree.elements res.an_nds);
   (* Backward analysis *)
   iter begin fun n ->
+    res.stats.nb_iter_bwd <- res.stats.nb_iter_bwd + 1;
     let an = get_an n in
     match an.an_tr3 with
     | Some _ -> () (* already updated *)
