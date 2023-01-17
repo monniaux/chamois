@@ -191,7 +191,7 @@ Qed.
 Variables (f0 f1 : function) (sp0 : val) (rs0 rs1 : regset)
           (m0 m1 : Memory.Mem.mem) (bc : block_classification).
 
-Let ctx := Bcctx pge sp0 rs0 rs1 (m1, bc).
+Let ctx := Bcctx pge sp0 rs0 rs1 m1 bc.
 
 Lemma final_step_simulation stk0 stk1 (fin : finalA val) t s0
   (MF      : match_function f0 f1)
@@ -222,7 +222,7 @@ Proof.
   (* This lemma prove the equality of the memories where it is needed (for instance before a call). *)
   assert (MEM_EQ:
       let (_, s) := meminv_sfv_set (fun pc => meminv (fn_gm f1 pc)) fin in
-      s nil -> m0 = cm0 ctx). {
+      s nil -> m0 = cm1 ctx). {
     autodestruct; intros _ NIL.
     apply MATCH_M in NIL; injection NIL as ->; reflexivity.
   }
@@ -273,14 +273,14 @@ Theorem iblock_step_simulation stk1 stk2 f1 f2 sp rs rs' m m' bc ibf1 t csE pc
   (ISTEP: iblock_step AnnotUndef pge stk1 f1 sp rs m bc ibf1.(entry) t csE)
   (PC: (fn_code f1) ! pc = Some ibf1)
   (MF: match_function f1 f2)
-  (MATCHI: match_invs (Bcctx pge sp rs rs' (m', bc)) (f2.(fn_gm) pc) m)
+  (MATCHI: match_invs (Bcctx pge sp rs rs' m' bc) (f2.(fn_gm) pc) m)
   (STACKS: list_forall2 (match_stackframes pge) stk1 stk2)
   :exists ibf2 ssIE',
     (fn_code f2) ! pc = Some ibf2
     /\ iblock_step AnnotUndef tpge stk2 f2 sp rs' m' bc ibf2.(entry) t ssIE'
     /\ match_states pge csE ssIE'.
 Proof.
-  pose (ctx:=Sctx pge tpge symbols_preserved_rev sp rs rs' (m', bc)).
+  pose (ctx:=Sctx pge tpge symbols_preserved_rev sp rs rs' m' bc).
   change ({| cge := pge |}) with (bcctx1 ctx) in MATCHI.
   eapply match_sexec_ok in MF as IB_MATCH; eauto. case IB_MATCH as (ibf2 & -> & IB_MATCH).
   exists ibf2.
@@ -388,7 +388,7 @@ Proof.
     inv STACKS. destruct b1 as [res' f' sp' pc' rs'].
     eexists; split.
     + econstructor.
-    + inv H1. econstructor; eauto. eapply MATCHI.
+    + inv H1. econstructor; eauto.
 Qed.
 
 Theorem transf_program_correct:

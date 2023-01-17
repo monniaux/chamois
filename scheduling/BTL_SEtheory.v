@@ -18,19 +18,14 @@ Record iblock_common_context := Bcctx {
   csp: val;        (** stack pointer *)
   crs0: regset;    (** initial state of source registers (at the block entry) *)
   crs1: regset;    (** initial state of target registers *)
-  cmbc: mem * block_classification;
-  (** initial memory state of the target and block classification (constant on the block). *)
-  (* TODO? split *)
+  cm1: mem;        (** initial memory state of the target *)
+  cbc: block_classification;
+                   (** block classification (constant on the block). *)
 }.
 
 Definition crsb ctx (trg : bool) (r : reg) : val :=
   (if trg then crs1 ctx else crs0 ctx)#r.
-(* TODO: RENAME into cm1 *)
-Definition cm0 ctx : mem := fst (cmbc ctx).
-Definition ctx_bc ctx : block_classification := snd (cmbc ctx).
 Arguments crsb !_ _ _/.
-Arguments cm0 !_/.
-Arguments ctx_bc !_/.
 
 
 Local Open Scope option_monad_scope.
@@ -50,12 +45,12 @@ Fixpoint eval_sval ctx (sv: sval): option val :=
   | Sinput trg r _ => Some (crsb ctx trg r)
   | Sop op l _ =>
      SOME args <- eval_list_sval ctx l IN
-     eval_operation (cge ctx) (csp ctx) op args (cm0 ctx)
+     eval_operation (cge ctx) (csp ctx) op args (cm1 ctx)
   | Sfoldr op l sv0 _ =>
      SOME args <- eval_list_sval ctx l IN
      SOME v0 <- eval_sval ctx sv0 IN
      fold_right (fun a ob => SOME b <- ob IN
-       eval_operation (cge ctx) (csp ctx) op [a;b] (cm0 ctx)) (Some v0) args
+       eval_operation (cge ctx) (csp ctx) op [a;b] (cm1 ctx)) (Some v0) args
   | Sload sm trap chunk addr lsv _ =>
       SOME args <- eval_list_sval ctx lsv IN
       SOME m <- eval_smem ctx sm IN
@@ -87,11 +82,11 @@ with eval_list_sval ctx (lsv: list_sval): option (list val) :=
   end
 with eval_smem ctx (sm: smem): option mem :=
   match sm with
-  | Sinit _ => Some (cm0 ctx)
+  | Sinit _ => Some (cm1 ctx)
   | Sstore sm chunk addr lsv sinfo srce _ =>
      SOME args <- eval_list_sval ctx lsv IN
      SOME a <- eval_addressing (cge ctx) (csp ctx) addr args IN
-     ASSERT (if_Some_dec (store_aaddr sinfo) (vmatch_dec (ctx_bc ctx) a)) IN
+     ASSERT (if_Some_dec (store_aaddr sinfo) (vmatch_dec (cbc ctx) a)) IN
      SOME m <- eval_smem ctx sm IN
      SOME sv <- eval_sval ctx srce IN
      Mem.storev chunk m a sv
@@ -107,23 +102,23 @@ with eval_okclauseb ctx (okc : okclause) : bool :=
   | OKpromotableOp op prom sargs _ =>
       match eval_list_sval ctx sargs with
       | Some vargs =>
-          adp_op_promotable_dec (cge ctx) (csp ctx) (cm0 ctx) op prom vargs
+          adp_op_promotable_dec (cge ctx) (csp ctx) (cm1 ctx) op prom vargs
       | None => false
       end
   | OKpromotableCond cond prom sargs _ =>
       match eval_list_sval ctx sargs with
       | Some vargs =>
-          adp_cond_promotable_dec (cm0 ctx) cond prom vargs
+          adp_cond_promotable_dec (cm1 ctx) cond prom vargs
       | None => false
       end
   | OKaddrMatch addr lsv av _ =>
       if_Some_dec (eval_list_sval ctx lsv) (fun vargs =>
-      adp_addr_match_dec (cge ctx) (ctx_bc ctx) (csp ctx) addr vargs av)
+      adp_addr_match_dec (cge ctx) (cbc ctx) (csp ctx) addr vargs av)
   | OKvalidAccess perm chk addr lsv _ =>
       ex_Some_dec (eval_list_sval ctx lsv) (fun args =>
       ex_Some_dec (eval_addressing (cge ctx) (csp ctx) addr args) (fun a =>
-      match a return let P := mem_valid_accessv (cm0 ctx) chk a perm in {P}+{~P} with
-      | Vptr b ofs => Mem.valid_access_dec (cm0 ctx) chk b (Ptrofs.unsigned ofs) perm
+      match a return let P := mem_valid_accessv (cm1 ctx) chk a perm in {P}+{~P} with
+      | Vptr b ofs => Mem.valid_access_dec (cm1 ctx) chk b (Ptrofs.unsigned ofs) perm
       | _ => right (fun f => f)
       end))
   end.
@@ -191,18 +186,18 @@ Definition eval_okclause ctx (c : okclause) : Prop :=
   | OKpromotableOp op prom sargs _ =>
       exists args : list val,
         eval_list_sval ctx sargs = Some args /\
-        adp_op_promotable (cge ctx) (csp ctx) (cm0 ctx) op prom args
+        adp_op_promotable (cge ctx) (csp ctx) (cm1 ctx) op prom args
   | OKpromotableCond cond prom sargs _ =>
       exists args : list val,
         eval_list_sval ctx sargs = Some args /\
-        adp_cond_promotable (cm0 ctx) cond prom args
+        adp_cond_promotable (cm1 ctx) cond prom args
   | OKaddrMatch addr lsv av _ =>
       if_Some (eval_list_sval ctx lsv) (fun vargs =>
-      adp_addr_match (cge ctx) (ctx_bc ctx) (csp ctx) addr vargs av)
+      adp_addr_match (cge ctx) (cbc ctx) (csp ctx) addr vargs av)
   | OKvalidAccess perm chk addr lsv _ =>
       ex_Some (eval_list_sval ctx lsv) (fun args =>
       ex_Some (eval_addressing (cge ctx) (csp ctx) addr args) (fun a =>
-      mem_valid_accessv (cm0 ctx) chk a perm))
+      mem_valid_accessv (cm1 ctx) chk a perm))
   end.
 
 Lemma proj_sumbool_true_iff [P] (p : {P}+{~P}):
@@ -243,8 +238,8 @@ Variable select_op: operation -> bool.
 Hypothesis scalev_distr: forall ctx op v1 scv1 v2,
   select_op op = true ->
   scalev v1 = scv1 ->
-  eval_operation (cge ctx) (csp ctx) op [scv1; scalev v2] (cm0 ctx) =
-  SOME r <- eval_operation (cge ctx) (csp ctx) op [v1; v2] (cm0 ctx) IN Some (scalev r).
+  eval_operation (cge ctx) (csp ctx) op [scv1; scalev v2] (cm1 ctx) =
+  SOME r <- eval_operation (cge ctx) (csp ctx) op [v1; v2] (cm1 ctx) IN Some (scalev r).
 
 Lemma scalev_distr_list ctx op v0 scv0
   (SCALE_v0: scalev v0 = scv0)
@@ -252,9 +247,9 @@ Lemma scalev_distr_list ctx op v0 scv0
   :forall l scl
   (SCALE_l: fold_right (fun a l0 => scalev a::l0) nil l = scl),
   fold_right (fun a ob => SOME b <- ob IN
-    eval_operation (cge ctx) (csp ctx) op [a;b] (cm0 ctx)) (Some scv0) scl = 
+    eval_operation (cge ctx) (csp ctx) op [a;b] (cm1 ctx)) (Some scv0) scl = 
   SOME r <- fold_right (fun a ob => SOME b <- ob IN
-      eval_operation (cge ctx) (csp ctx) op [a;b] (cm0 ctx)) (Some v0) l IN 
+      eval_operation (cge ctx) (csp ctx) op [a;b] (cm1 ctx)) (Some v0) l IN 
   Some (scalev r).
 Proof.
   induction l; simpl.
@@ -320,7 +315,7 @@ Variable select_op: operation -> bool.
 
 Hypothesis accv_eval: forall ctx v1 v2 op,
     select_op op = true ->
-    eval_operation (cge ctx) (csp ctx) op [v1; v2] (cm0 ctx) = Some (accv v1 v2).
+    eval_operation (cge ctx) (csp ctx) op [v1; v2] (cm1 ctx) = Some (accv v1 v2).
 
 Hypothesis accv_commut: forall v1 v2, accv v1 v2 = accv v2 v1.
 
@@ -331,9 +326,9 @@ Lemma accv_assoc_list ctx op vl v0 accv0
   (OK_op: select_op op = true)
   :forall l vr
   (ACC_l: fold_right (fun a ob => SOME b <- ob IN
-    eval_operation (cge ctx) (csp ctx) op [a;b] (cm0 ctx)) (Some v0) l = Some vr),
+    eval_operation (cge ctx) (csp ctx) op [a;b] (cm1 ctx)) (Some v0) l = Some vr),
   fold_right (fun a ob => SOME b <- ob IN
-    eval_operation (cge ctx) (csp ctx) op [a;b] (cm0 ctx)) (Some accv0) l =
+    eval_operation (cge ctx) (csp ctx) op [a;b] (cm1 ctx)) (Some accv0) l =
   Some (accv vl vr).
 Proof.
   induction l; simpl.
@@ -467,7 +462,7 @@ Qed.
 
 Definition eval_scondition ctx (cond: condition) (lsv: list_sval): option bool :=
   SOME args <- eval_list_sval ctx lsv IN
-  eval_condition cond args (cm0 ctx).
+  eval_condition cond args (cm1 ctx).
 
 (** The symbolic memory preserves [Mem.perm] with respect to initial memory. 
     Hence, arithmetic operations, boolean conditions and success of the loads do not depend on the
@@ -478,7 +473,7 @@ Definition eval_scondition ctx (cond: condition) (lsv: list_sval): option bool :
 *)
 Lemma mem_perm_preserv ctx sm m b ofs k p
   (EVAL : eval_smem ctx sm = Some m):
-  Mem.perm (cm0 ctx) b ofs k p <-> Mem.perm m b ofs k p.
+  Mem.perm (cm1 ctx) b ofs k p <-> Mem.perm m b ofs k p.
 Proof.
   revert m EVAL; induction sm; simpl; try_simplify_someHyps.
   - reflexivity.
@@ -489,7 +484,7 @@ Qed.
 
 Lemma valid_pointer_preserv ctx sm m b ofs
   (EVAL : eval_smem ctx sm = Some m):
-  Mem.valid_pointer (cm0 ctx) b ofs = Mem.valid_pointer m b ofs.
+  Mem.valid_pointer (cm1 ctx) b ofs = Mem.valid_pointer m b ofs.
 Proof.
   apply rew_proj_sumbool_dec.
   eapply mem_perm_preserv; exact EVAL.
@@ -498,7 +493,7 @@ Local Hint Resolve valid_pointer_preserv: core.
 
 Lemma mem_valid_access_preserv ctx sm m chk b p perm
   (EVAL : eval_smem ctx sm = Some m):
-  Mem.valid_access (cm0 ctx) chk b p perm <-> Mem.valid_access m chk b p perm.
+  Mem.valid_access (cm1 ctx) chk b p perm <-> Mem.valid_access m chk b p perm.
 Proof.
   unfold Mem.valid_access, Mem.range_perm.
   apply and_iff_compat_r.
@@ -508,7 +503,7 @@ Qed.
 
 Lemma mem_valid_accessv_preserv ctx sm m chk a perm
   (EVAL : eval_smem ctx sm = Some m):
-  mem_valid_accessv (cm0 ctx) chk a perm <-> mem_valid_accessv m chk a perm.
+  mem_valid_accessv (cm1 ctx) chk a perm <-> mem_valid_accessv m chk a perm.
 Proof.
   unfold mem_valid_accessv; destruct a; try reflexivity.
   eapply mem_valid_access_preserv, EVAL.
@@ -599,7 +594,7 @@ Lemma only_liveness_match_invs ctx csix:
   only_liveness (glue csix) ->
   meminv csix = nil ->
   crs1 ctx = crs0 ctx ->
-  match_invs ctx csix (cm0 ctx).
+  match_invs ctx csix (cm1 ctx).
 Proof.
   unfold match_invs; intros ? ? -> ->; intuition eauto.
   reflexivity.
@@ -608,9 +603,9 @@ Qed.
 (* Correctness of [svdep]. *)
 
 Section SVDEP_CORRECT.
-  Variables (ge : genv) (sp : val) (rs0 rs0' rs1 rs1' : regset) (m : mem * block_classification).
-  Let ctx1 := Bcctx ge sp rs0  rs1  m.
-  Let ctx2 := Bcctx ge sp rs0' rs1' m.
+  Variables (ge : genv) (sp : val) (rs0 rs0' rs1 rs1' : regset) (m : mem) (bc : block_classification).
+  Let ctx1 := Bcctx ge sp rs0  rs1  m bc.
+  Let ctx2 := Bcctx ge sp rs0' rs1' m bc.
 
 Lemma svdep_preserv_comb:
   let GOAL [S V] (d : S -> bool -> reg -> Prop) (e : _ -> S -> V) :=
@@ -659,9 +654,9 @@ Proof.
   rewrite IHl, EQ; reflexivity.
 Qed.
 
-Lemma svfreem_preserv ge sp rs0 rs1 m1 m2 sv:
-  let ctx1 := Bcctx ge sp rs0 rs1 m1 in
-  let ctx2 := Bcctx ge sp rs0 rs1 m2 in
+Lemma svfreem_preserv ge sp rs0 rs1 m1 bc1 m2 bc2 sv:
+  let ctx1 := Bcctx ge sp rs0 rs1 m1 bc1 in
+  let ctx2 := Bcctx ge sp rs0 rs1 m2 bc2 in
   svfreem sv -> 
   eval_sval ctx1 sv = eval_sval ctx2 sv.
 Proof.
@@ -685,11 +680,11 @@ Proof.
     eapply op_depends_on_memory_correct; eauto.
 Qed.
 
-Lemma matchsi_update_r ge sp rs0 rs1 rs2 m res (csi: csasv)
+Lemma matchsi_update_r ge sp rs0 rs1 rs2 m bc res (csi: csasv)
   (FREE: sifree csi res)
   (ONLYLIVEr: forall sv, csi res = Some sv -> sv = fSinput false res)
-  (MATCH: match_si (Bcctx ge sp rs0 rs1 m) (csi_remove res csi) rs2)
-  :forall v, match_si (Bcctx ge sp (rs0#res <- v) (rs1#res <- v) m) csi (rs2#res <- v).
+  (MATCH: match_si (Bcctx ge sp rs0 rs1 m bc) (csi_remove res csi) rs2)
+  :forall v, match_si (Bcctx ge sp (rs0#res <- v) (rs1#res <- v) m bc) csi (rs2#res <- v).
 Proof.
   destruct FREE as (FREE_In & FREE).
   unfold match_si, sifree.
@@ -711,10 +706,10 @@ Proof.
         intros; rewrite !PMap.gso; eauto.
 Qed.
 
-Lemma matchsi_update_m ge sp rs0 rs1 rs2 m1 m2 (si: fpasv)
+Lemma matchsi_update_m ge sp rs0 rs1 rs2 m1 bc1 m2 bc2 (si: fpasv)
   (FREEm: sifreem si)
-  (MATCH: match_si (Bcctx ge sp rs0 rs1 m1) si rs2)
-  :match_si (Bcctx ge sp rs0 rs1 m2) si rs2.
+  (MATCH: match_si (Bcctx ge sp rs0 rs1 m1 bc1) si rs2)
+  :match_si (Bcctx ge sp rs0 rs1 m2 bc2) si rs2.
 Proof.
   unfold sifreem in *.
   destruct MATCH as (MATCH_In & MATCH); split.
@@ -726,12 +721,12 @@ Proof.
 Qed.
 Local Hint Resolve matchsi_update_m: core.
 
-Lemma matchinvs_update_m ge sp rs0 rs1 m1 m1' m2 csix:
+Lemma matchinvs_update_m ge sp rs0 rs1 m1 bc1 m1' m2 bc2 csix:
   sifreem (history csix) ->
   sifreem (glue csix) ->
   meminv csix = nil ->
-  match_invs (Bcctx ge sp rs0 rs1 m1) csix m1' ->
-  match_invs (Bcctx ge sp rs0 rs1 m2) csix (fst m2).
+  match_invs (Bcctx ge sp rs0 rs1 m1 bc1) csix m1' ->
+  match_invs (Bcctx ge sp rs0 rs1 m2 bc2) csix m2.
 Proof.
   unfold match_invs; simpl; intuition eauto.
   rewrite H1; reflexivity.
@@ -750,32 +745,32 @@ Qed.
 
 Local Hint Resolve clobbered_compat_sifreem clobbered_compat_sifreem_remove: core.
 
-Lemma clobbered_compat_matchsi_preserv ge sp rs0 rs1 rs2 m1 csi res:
+Lemma clobbered_compat_matchsi_preserv ge sp rs0 rs1 rs2 m1 bc1 csi res:
   clobbered_compat csi res ->
-  match_si (Bcctx ge sp rs0 rs1 m1) (csi_remove res csi) rs2 ->
-  forall v m2, match_si (Bcctx ge sp (rs0#res <- v) (rs1#res <- v) m2) csi (rs2#res <- v).
+  match_si (Bcctx ge sp rs0 rs1 m1 bc1) (csi_remove res csi) rs2 ->
+  forall v m2 bc2, match_si (Bcctx ge sp (rs0#res <- v) (rs1#res <- v) m2 bc2) csi (rs2#res <- v).
 Proof.
-  intros COMPAT MATCHSI v m2; eapply matchsi_update_m; eauto.
+  intros COMPAT MATCHSI v m2 bc2; eapply matchsi_update_m; eauto.
   destruct COMPAT. eapply matchsi_update_r; eauto.
 Qed.
 
 Local Hint Resolve clobbered_compat_matchsi_preserv: core.
 
-Lemma clobbered_compat_matchinvs_preserv ge sp rs0 rs1 m1 m0 (csix: invariants) res:
+Lemma clobbered_compat_matchinvs_preserv ge sp rs0 rs1 m1 bc1 m0 (csix: invariants) res:
   clobbered_compat (history csix) res ->
   clobbered_compat (glue csix) res ->
   meminv csix = nil ->
-  match_invs (Bcctx ge sp rs0 rs1 m1) (csix_remove res csix) m0 ->
-  forall v m2, match_invs (Bcctx ge sp (rs0#res <- v) (rs1#res <- v) m2) csix (fst m2).
+  match_invs (Bcctx ge sp rs0 rs1 m1 bc1) (csix_remove res csix) m0 ->
+  forall v m2 bc2, match_invs (Bcctx ge sp (rs0#res <- v) (rs1#res <- v) m2 bc2) csix m2.
 Proof.
   unfold csix_remove, match_invs; simpl; intuition eauto.
   rewrite H1; reflexivity.
 Qed.
 
-Lemma match_si_rstrg_preserv ge sp rs0 rs1 rs1' rs2 m si:
+Lemma match_si_rstrg_preserv ge sp rs0 rs1 rs1' rs2 m bc si:
   si_trg_free si ->
-  match_si (Bcctx ge sp rs0 rs1  m) si rs2 ->
-  match_si (Bcctx ge sp rs0 rs1' m) si rs2.
+  match_si (Bcctx ge sp rs0 rs1  m bc) si rs2 ->
+  match_si (Bcctx ge sp rs0 rs1' m bc) si rs2.
 Proof.
   intros (FOK & FRG) (SOK & SRG).
   split.
@@ -990,13 +985,12 @@ Record simu_proof_context := Sctx {
   ssp: val;
   srs0: regset;
   srs1: regset;
-  smbc: mem * block_classification
+  sm1: mem;
+  sbc: block_classification;
 }.
 
-Definition sm0 ctx : mem := fst (smbc ctx).
-
-Definition bcctx1 (ctx: simu_proof_context) := Bcctx ctx.(sge1) ctx.(ssp) ctx.(srs0) ctx.(srs1) ctx.(smbc).
-Definition bcctx2 (ctx: simu_proof_context) := Bcctx ctx.(sge2) ctx.(ssp) ctx.(srs0) ctx.(srs1) ctx.(smbc).
+Definition bcctx1 (ctx: simu_proof_context) := Bcctx ctx.(sge1) ctx.(ssp) ctx.(srs0) ctx.(srs1) ctx.(sm1) ctx.(sbc).
+Definition bcctx2 (ctx: simu_proof_context) := Bcctx ctx.(sge2) ctx.(ssp) ctx.(srs0) ctx.(srs1) ctx.(sm1) ctx.(sbc).
 
 Definition okpred := 
   {p : iblock_common_context -> Prop | forall pctx : simu_proof_context, p (bcctx1 pctx) <-> p (bcctx2 pctx)}.
@@ -1186,7 +1180,7 @@ Proof.
 Qed.
 
 (** Predicate on which (rs, m) is a possible final state after evaluating [ss]
-    on ((crs0 ctx), (cm0 ctx)) *)
+    on ((crs0 ctx), (cm1 ctx)) *)
 Definition sem_sistate ctx (sis: sistate) (rs: regset) (m: mem): Prop :=
   `sis.(sis_pre) ctx
   /\ eval_smem ctx sis.(sis_smem) = Some m
@@ -1259,7 +1253,7 @@ Proof.
 Qed.
 
 Lemma sem_sistate_empty ctx:
-  sem_sistate ctx sis_empty (crs0 ctx) (cm0 ctx).
+  sem_sistate ctx sis_empty (crs0 ctx) (cm1 ctx).
 Proof.
   repeat split.
   inversion 1; reflexivity.
@@ -1561,8 +1555,8 @@ Definition sfv_equiv (ctx : iblock_function_context) sfv rs m fin : Prop :=
   exists fin_v,
     eval_final_sval ctx sfv = Some fin_v /\
   forall stk t sf,
-    final_step_v (cge ctx) stk (cf ctx) (csp ctx) rs m (ctx_bc ctx) fin_v t sf <->
-    final_step   (cge ctx) stk (cf ctx) (csp ctx) rs m (ctx_bc ctx) fin   t sf.
+    final_step_v (cge ctx) stk (cf ctx) (csp ctx) rs m (cbc ctx) fin_v t sf <->
+    final_step   (cge ctx) stk (cf ctx) (csp ctx) rs m (cbc ctx) fin   t sf.
 
 Lemma sexec_final_sfv_correct (ctx: iblock_function_context) i sis rs m sfv
   (SEM : sem_sistate ctx sis rs m)
@@ -1592,7 +1586,7 @@ Definition istep_correct ctx (sem0 : regset -> mem -> Prop) (sis1 : sistate) : P
   (sis_ok ctx sis1 -> exists rs1 m1, sem0 rs1 m1).
 
 Let btl_istep (ctx : iblock_common_context) :=
-  iblock_istep AnnotUndef (cge ctx) (csp ctx) (ctx_bc ctx).
+  iblock_istep AnnotUndef (cge ctx) (csp ctx) (cbc ctx).
   (* The symbolic execution is done for the AnnotUndef semantics of BTL. *)
 
 Local Hint Resolve AssertTrue : core.
@@ -1602,7 +1596,7 @@ Local Hint Resolve AssertTrue : core.
 Program Definition adp_op_okpred (op : operation) (sargs : list_sval) (iinfo : inst_info) : okpred :=
   fun ctx =>
     ex_Some (eval_list_sval ctx sargs) (fun args =>
-    adp_op (cge ctx) (csp ctx) (cm0 ctx) op args iinfo).
+    adp_op (cge ctx) (csp ctx) (cm1 ctx) op args iinfo).
 Next Obligation.
   rewrite list_sval_eval_preserved.
   setoid_rewrite ex_Some_iff.
@@ -1694,7 +1688,7 @@ Qed.
 Lemma root_apply_load_correct ctx rs m trap chunk addr args iinfo sargs sm v
   (ARGS : eval_list_sval ctx sargs = Some rs##args)
   (MEM : eval_smem ctx sm = Some m):
-  let U := udp_load (cge ctx) (ctx_bc ctx) (csp ctx) addr rs##args iinfo in
+  let U := udp_load (cge ctx) (cbc ctx) (csp ctx) addr rs##args iinfo in
   eval_sval ctx (root_apply (Rload trap chunk addr iinfo.(addr_aval)) sargs sm) = Some v <->
   exists v0,
     has_loaded (cge ctx) (csp ctx) rs m chunk addr args v0 trap /\
@@ -1779,7 +1773,7 @@ Proof.
   assert (ESV : forall m1,
       eval_smem ctx sm = Some m1 <->
       ex_Some (eval_addressing (cge ctx) (csp ctx) addr rs##args) (fun a =>
-        adp_store (cge ctx) (ctx_bc ctx) (csp ctx) addr rs##args iinfo /\
+        adp_store (cge ctx) (cbc ctx) (csp ctx) addr rs##args iinfo /\
         Mem.storev chk m a rs#src = Some m1)). {
     intro; unfold sm, adp_store, adp_addr_match; simpl.
     rewrite ARGS, EMEM, SRC; autodestruct; simpl. 2:solve [intuition].
@@ -1810,7 +1804,7 @@ Qed.
 Program Definition adp_cond_okpred (cond : condition) (sargs : list_sval) (iinfo : inst_info) : okpred :=
   fun ctx =>
     ex_Some (eval_list_sval ctx sargs) (fun args =>
-    adp_cond (cm0 ctx) cond args iinfo).
+    adp_cond (cm1 ctx) cond args iinfo).
 Next Obligation.
   rewrite list_sval_eval_preserved. reflexivity.
 Qed.
@@ -2369,12 +2363,12 @@ Proof.
 Qed.
 
 Definition subst_ctx (rs0 rs1 : regset) (m : mem) (ctx : iblock_common_context) : iblock_common_context :=
-  Bcctx (cge ctx) (csp ctx) rs0 rs1 (m, ctx_bc ctx).
+  Bcctx (cge ctx) (csp ctx) rs0 rs1 m (cbc ctx).
 
 Lemma subst_ctx_self ctx:
-  subst_ctx (crs0 ctx) (crs1 ctx) (cm0 ctx) ctx = ctx.
+  subst_ctx (crs0 ctx) (crs1 ctx) (cm1 ctx) ctx = ctx.
 Proof.
-  destruct ctx, cmbc0; reflexivity.
+  destruct ctx; reflexivity.
 Qed.
 
 Section SV_SUBST_CORRECT.
@@ -2646,7 +2640,7 @@ Definition sis_history := tr_sis sis_empty (history csix) (Some false).
 
 Lemma sis_history_correct
   (MATCH_H : match_si ctx (history csix) (crs0 ctx)):
-  sem_sistate ctx sis_history (crs0 ctx) (cm0 ctx).
+  sem_sistate ctx sis_history (crs0 ctx) (cm1 ctx).
 Proof.
   apply tr_sis_elim_match_si with (rs0 := crs0 ctx);
     simpl; auto using sem_sistate_empty, empty_total_sreg.
@@ -2667,7 +2661,7 @@ Qed.
 
 Lemma sis_target_correct m0:
   match_invs ctx csix m0 ->
-  sem_sistate ctx sis_target (crs1 ctx) (cm0 ctx).
+  sem_sistate ctx sis_target (crs1 ctx) (cm1 ctx).
 Proof.
   intros (MATCH_H & MATCH_G & _).
   apply tr_sis_elim_match_si with (rs0 := crs0 ctx).

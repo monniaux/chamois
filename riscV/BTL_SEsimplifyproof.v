@@ -91,7 +91,7 @@ Definition accv_aff64_rv v1 v2 := Val.addl v1 v2.
 
 Remark accv_aff64_rv_eval: forall ctx v1 v2 op,
   select_op_aff64_rv op = true ->
-  eval_operation (cge ctx) (csp ctx) op [v1; v2] (cm0 ctx) =
+  eval_operation (cge ctx) (csp ctx) op [v1; v2] (cm1 ctx) =
   Some (accv_aff64_rv v1 v2).
 Proof.
   intros until op; intros SEL; apply select_op_aff64_rv_correct in SEL; subst.
@@ -142,8 +142,8 @@ Remark scalev_aff64_rv_distr: forall ctx op vl v1 scv1 v2,
   select_op_aff64_rv op = true ->
   scalev_aff64_rv vl v1 = scv1 ->
   eval_operation (cge ctx) (csp ctx) op [scv1; scalev_aff64_rv vl v2]
-    (cm0 ctx) =
-  (SOME vr <- eval_operation (cge ctx) (csp ctx) op [v1; v2] (cm0 ctx)
+    (cm1 ctx) =
+  (SOME vr <- eval_operation (cge ctx) (csp ctx) op [v1; v2] (cm1 ctx)
      IN Some (scalev_aff64_rv vl vr)).
 Proof.
   intros until v2; intros SEL.
@@ -346,7 +346,7 @@ Lemma sr_addl_correct (ctx: iblock_common_context) args fsv lsv l hlsv: forall
   (LMAP: lmap_sv (fun sv : sval => Some sv) lsv = Some l)
   (ELSVEQ: eval_list_sval ctx l = eval_list_sval ctx hlsv)
   (OK: eval_list_sval ctx hlsv = Some args),
-  eval_sval ctx fsv = eval_operation (cge ctx) (csp ctx) Oaddl args (cm0 ctx).
+  eval_sval ctx fsv = eval_operation (cge ctx) (csp ctx) Oaddl args (cm1 ctx).
 Proof.
   repeat (destruct lsv; try congruence); simpl.
   intros AFF X1 ELSVEQ OK; inv X1.
@@ -364,7 +364,7 @@ Lemma sr_addlimm_correct (ctx: iblock_common_context) args fsv lsv l hlsv n: for
   (LMAP: lmap_sv (fun sv : sval => Some sv) lsv = Some l)
   (ELSVEQ: eval_list_sval ctx l = eval_list_sval ctx hlsv)
   (OK: eval_list_sval ctx hlsv = Some args),
-  eval_sval ctx fsv = eval_operation (cge ctx) (csp ctx) (Oaddlimm n) args (cm0 ctx).
+  eval_sval ctx fsv = eval_operation (cge ctx) (csp ctx) (Oaddlimm n) args (cm1 ctx).
 Proof.
   repeat (destruct lsv; try congruence); simpl.
   intros AFF X1 ELSVEQ OK; inv X1.
@@ -406,7 +406,7 @@ Lemma sr_mull_correct (ctx: iblock_common_context) args fsv lsv l hlsv: forall
   (LMAP: lmap_sv (fun sv : sval => Some sv) lsv = Some l)
   (ELSVEQ: eval_list_sval ctx l = eval_list_sval ctx hlsv)
   (OK: eval_list_sval ctx hlsv = Some args),
-  eval_sval ctx fsv = eval_operation (cge ctx) (csp ctx) Omull args (cm0 ctx).
+  eval_sval ctx fsv = eval_operation (cge ctx) (csp ctx) Omull args (cm1 ctx).
 Proof.
   repeat (destruct lsv; try congruence); simpl.
   do 2 autodestruct; intros p1 FIND X1 X2 ELSVEQ OK; subst; inv X1; inv X2.
@@ -429,7 +429,7 @@ Lemma sr_shllimm_correct (ctx: iblock_common_context) args fsv lsv l n hlsv: for
   (LMAP: lmap_sv (fun sv : sval => Some sv) lsv = Some l)
   (ELSVEQ: eval_list_sval ctx l = eval_list_sval ctx hlsv)
   (OK: eval_list_sval ctx hlsv = Some args),
-  eval_sval ctx fsv = eval_operation (cge ctx) (csp ctx) (Oshllimm n) args (cm0 ctx).
+  eval_sval ctx fsv = eval_operation (cge ctx) (csp ctx) (Oshllimm n) args (cm1 ctx).
 Proof.
   repeat (destruct lsv; try congruence); simpl.
   autodestruct; intros p1 X1 X2 ELSVEQ OK; subst; inv X1; inv X2.
@@ -731,7 +731,7 @@ Lemma simplify_ccompu_correct (ctx: iblock_common_context) c s s0 v v0: forall
   (OKv2 : eval_sval ctx s0 = Some v0),
   eval_sval ctx
     (cond_int32u c (make_lfsv_cmp (is_inv_cmp_int c) s s0) None) =
-  Some (Val.of_optbool (Val.cmpu_bool (Mem.valid_pointer (cm0 ctx)) c v v0)).
+  Some (Val.of_optbool (Val.cmpu_bool (Mem.valid_pointer (cm1 ctx)) c v v0)).
 Proof.
   intros.
   unfold cond_int32u in *; destruct c; simpl;
@@ -793,7 +793,7 @@ Qed.
 Lemma simplify_ccompuimm_correct (ctx: iblock_common_context) c s v n: forall
   (OKv1 : eval_sval ctx s = Some v),
   eval_sval ctx (expanse_condimm_int32u c s n) =
-  Some (Val.of_optbool (Val.cmpu_bool (Mem.valid_pointer (cm0 ctx)) c v (Vint n))).
+  Some (Val.of_optbool (Val.cmpu_bool (Mem.valid_pointer (cm1 ctx)) c v (Vint n))).
 Proof.
   intros.
   unfold expanse_condimm_int32u, cond_int32u in *; destruct c;
@@ -842,7 +842,7 @@ Lemma simplify_ccomplu_correct (ctx: iblock_common_context) c s s0 v v0: forall
   (OKv2 : eval_sval ctx s0 = Some v0),
   eval_sval ctx
     (cond_int64u c (make_lfsv_cmp (is_inv_cmp_int c) s s0) None) =
-  Some (Val.of_optbool (Val.cmplu_bool (Mem.valid_pointer (cm0 ctx)) c v v0)).
+  Some (Val.of_optbool (Val.cmplu_bool (Mem.valid_pointer (cm1 ctx)) c v v0)).
 Proof.
   intros.
   unfold cond_int64u in *; destruct c; simpl;
@@ -911,7 +911,7 @@ Lemma simplify_ccompluimm_correct (ctx: iblock_common_context) c s v n: forall
   (OKv1 : eval_sval ctx s = Some v),
   eval_sval ctx (expanse_condimm_int64u c s n) =
   Some (Val.of_optbool
-     (Val.cmplu_bool (Mem.valid_pointer (cm0 ctx)) c v (Vlong n))).
+     (Val.cmplu_bool (Mem.valid_pointer (cm1 ctx)) c v (Vlong n))).
 Proof.
   intros.
   unfold expanse_condimm_int64u, cond_int64u in *; destruct c;
@@ -1029,7 +1029,7 @@ Lemma simplify_intconst_correct (ctx: iblock_common_context) args l hlsv n: fora
   (ELSVEQ: list_sval_equiv ctx l hlsv)
   (OK: eval_list_sval ctx hlsv = Some args),
   eval_sval ctx (loadimm32 n) =
-  eval_operation (cge ctx) (csp ctx) (Ointconst n) args (cm0 ctx).
+  eval_operation (cge ctx) (csp ctx) (Ointconst n) args (cm1 ctx).
 Proof.
   intros.
   try_simplify_someHyps; intros.
@@ -1047,7 +1047,7 @@ Lemma simplify_longconst_correct (ctx: iblock_common_context) args l hlsv n: for
   (ELSVEQ: list_sval_equiv ctx l hlsv)
   (OK: eval_list_sval ctx hlsv = Some args),
   eval_sval ctx (loadimm64 n) =
-  eval_operation (cge ctx) (csp ctx) (Olongconst n) args (cm0 ctx).
+  eval_operation (cge ctx) (csp ctx) (Olongconst n) args (cm1 ctx).
 Proof.
   intros.
   try_simplify_someHyps; intros.
@@ -1067,7 +1067,7 @@ Lemma simplify_floatconst_correct (ctx: iblock_common_context) args l hlsv n: fo
   (OK: eval_list_sval ctx hlsv = Some args),
   eval_sval ctx (fSop Ofloat_of_bits
                 (make_lfsv_single (loadimm64 (Float.to_bits n)))) =
-  eval_operation (cge ctx) (csp ctx) (Ofloatconst n) args (cm0 ctx).
+  eval_operation (cge ctx) (csp ctx) (Ofloatconst n) args (cm1 ctx).
 Proof.
   intros.
   try_simplify_someHyps; intros.
@@ -1091,7 +1091,7 @@ Lemma simplify_singleconst_correct (ctx: iblock_common_context) args l hlsv n: f
   (OK: eval_list_sval ctx hlsv = Some args),
   eval_sval ctx (fSop Osingle_of_bits
                 (make_lfsv_single (loadimm32 (Float32.to_bits n)))) =
-  eval_operation (cge ctx) (csp ctx) (Osingleconst n) args (cm0 ctx).
+  eval_operation (cge ctx) (csp ctx) (Osingleconst n) args (cm1 ctx).
 Proof.
   intros.
   try_simplify_someHyps; intros.
@@ -1116,7 +1116,7 @@ Lemma simplify_cast8signed_correct (ctx: iblock_common_context) args sv1 l hlsv:
   eval_sval ctx (fSop (Oshrimm (Int.repr 24))
                 (make_lfsv_single
                    (fSop (Oshlimm (Int.repr 24)) (make_lfsv_single sv1)))) =
-  eval_operation (cge ctx) (csp ctx) Ocast8signed args (cm0 ctx).
+  eval_operation (cge ctx) (csp ctx) Ocast8signed args (cm1 ctx).
 Proof.
   intros.
   try_simplify_someHyps; intros.
@@ -1134,7 +1134,7 @@ Lemma simplify_cast16signed_correct (ctx: iblock_common_context) args sv1 l hlsv
   eval_sval ctx (fSop (Oshrimm (Int.repr 16))
                 (make_lfsv_single
                    (fSop (Oshlimm (Int.repr 16)) (make_lfsv_single sv1)))) =
-  eval_operation (cge ctx) (csp ctx) Ocast16signed args (cm0 ctx).
+  eval_operation (cge ctx) (csp ctx) Ocast16signed args (cm1 ctx).
 Proof.
   intros.
   try_simplify_someHyps; intros.
@@ -1150,7 +1150,7 @@ Lemma simplify_addimm_correct (ctx: iblock_common_context) args sv1 l hlsv n: fo
   (ELSVEQ: list_sval_equiv ctx l hlsv)
   (OK: eval_list_sval ctx hlsv = Some args),
   eval_sval ctx (addimm32 sv1 n None) =
-  eval_operation (cge ctx) (csp ctx) (Oaddimm n) args (cm0 ctx).
+  eval_operation (cge ctx) (csp ctx) (Oaddimm n) args (cm1 ctx).
 Proof.
   intros.
   try_simplify_someHyps; intros.
@@ -1169,7 +1169,7 @@ Lemma simplify_andimm_correct (ctx: iblock_common_context) args sv1 l hlsv n: fo
   (ELSVEQ: list_sval_equiv ctx l hlsv)
   (OK: eval_list_sval ctx hlsv = Some args),
   eval_sval ctx (andimm32 sv1 n) =
-  eval_operation (cge ctx) (csp ctx) (Oandimm n) args (cm0 ctx).
+  eval_operation (cge ctx) (csp ctx) (Oandimm n) args (cm1 ctx).
 Proof.
   intros.
   try_simplify_someHyps; intros.
@@ -1189,7 +1189,7 @@ Lemma simplify_orimm_correct (ctx: iblock_common_context) args sv1 l hlsv n: for
   (ELSVEQ: list_sval_equiv ctx l hlsv)
   (OK: eval_list_sval ctx hlsv = Some args),
   eval_sval ctx (orimm32 sv1 n) =
-  eval_operation (cge ctx) (csp ctx) (Oorimm n) args (cm0 ctx).
+  eval_operation (cge ctx) (csp ctx) (Oorimm n) args (cm1 ctx).
 Proof.
   intros.
   try_simplify_someHyps; intros.
@@ -1209,7 +1209,7 @@ Lemma simplify_xorimm_correct (ctx: iblock_common_context) args sv1 l hlsv n: fo
   (ELSVEQ: list_sval_equiv ctx l hlsv)
   (OK: eval_list_sval ctx hlsv = Some args),
   eval_sval ctx (xorimm32 sv1 n) =
-  eval_operation (cge ctx) (csp ctx) (Oxorimm n) args (cm0 ctx).
+  eval_operation (cge ctx) (csp ctx) (Oxorimm n) args (cm1 ctx).
 Proof.
   intros.
   try_simplify_someHyps; intros.
@@ -1272,7 +1272,7 @@ Lemma simplify_shrximm_correct (ctx: iblock_common_context) args fsv sv1 l hlsv 
   (ELSVEQ: list_sval_equiv ctx l hlsv)
   (OK: eval_list_sval ctx hlsv = Some args),
   eval_sval ctx fsv =
-  eval_operation (cge ctx) (csp ctx) (Oshrximm n) args (cm0 ctx).
+  eval_operation (cge ctx) (csp ctx) (Oshrximm n) args (cm1 ctx).
 Proof.
   intros.
   assert (A: Int.ltu Int.zero (Int.repr 31) = true) by auto.
@@ -1324,7 +1324,7 @@ Lemma simplify_cast32unsigned_correct (ctx: iblock_common_context) args sv1 l hl
                    (fSop (Oshllimm (Int.repr 32))
                       (make_lfsv_single
                          (fSop Ocast32signed (make_lfsv_single sv1)))))) =
-  eval_operation (cge ctx) (csp ctx) Ocast32unsigned args (cm0 ctx).
+  eval_operation (cge ctx) (csp ctx) Ocast32unsigned args (cm1 ctx).
 Proof.
   intros.
   try_simplify_someHyps; intros.
@@ -1346,7 +1346,7 @@ Lemma simplify_addlimm_correct (ctx: iblock_common_context) args sv1 l hlsv n: f
   (ELSVEQ: list_sval_equiv ctx l hlsv)
   (OK: eval_list_sval ctx hlsv = Some args),
   eval_sval ctx (addimm64 sv1 n None) =
-  eval_operation (cge ctx) (csp ctx) (Oaddlimm n) args (cm0 ctx).
+  eval_operation (cge ctx) (csp ctx) (Oaddlimm n) args (cm1 ctx).
 Proof.
   intros.
   try_simplify_someHyps; intros.
@@ -1364,7 +1364,7 @@ Lemma simplify_andlimm_correct (ctx: iblock_common_context) args sv1 l hlsv n: f
   (ELSVEQ: list_sval_equiv ctx l hlsv)
   (OK: eval_list_sval ctx hlsv = Some args),
   eval_sval ctx (andimm64 sv1 n) =
-  eval_operation (cge ctx) (csp ctx) (Oandlimm n) args (cm0 ctx).
+  eval_operation (cge ctx) (csp ctx) (Oandlimm n) args (cm1 ctx).
 Proof.
   intros.
   try_simplify_someHyps; intros.
@@ -1383,7 +1383,7 @@ Lemma simplify_orlimm_correct (ctx: iblock_common_context) args sv1 l hlsv n: fo
   (ELSVEQ: list_sval_equiv ctx l hlsv)
   (OK: eval_list_sval ctx hlsv = Some args),
   eval_sval ctx (orimm64 sv1 n) =
-  eval_operation (cge ctx) (csp ctx) (Oorlimm n) args (cm0 ctx).
+  eval_operation (cge ctx) (csp ctx) (Oorlimm n) args (cm1 ctx).
 Proof.
   intros.
   try_simplify_someHyps; intros.
@@ -1402,7 +1402,7 @@ Lemma simplify_xorlimm_correct (ctx: iblock_common_context) args sv1 l hlsv n: f
   (ELSVEQ: list_sval_equiv ctx l hlsv)
   (OK: eval_list_sval ctx hlsv = Some args),
   eval_sval ctx (xorimm64 sv1 n) =
-  eval_operation (cge ctx) (csp ctx) (Oxorlimm n) args (cm0 ctx).
+  eval_operation (cge ctx) (csp ctx) (Oxorlimm n) args (cm1 ctx).
 Proof.
   intros.
   try_simplify_someHyps; intros.
@@ -1464,7 +1464,7 @@ Lemma simplify_shrxlimm_correct (ctx: iblock_common_context) args fsv sv1 l hlsv
   (ELSVEQ: list_sval_equiv ctx l hlsv)
   (OK: eval_list_sval ctx hlsv = Some args),
   eval_sval ctx fsv =
-  eval_operation (cge ctx) (csp ctx) (Oshrxlimm n) args (cm0 ctx).
+  eval_operation (cge ctx) (csp ctx) (Oshrxlimm n) args (cm1 ctx).
 Proof.
   intros.
   assert (A: Int.ltu Int.zero (Int.repr 63) = true) by auto.
@@ -1515,7 +1515,7 @@ Lemma target_op_expanse_correct ctx op lsv l hlsv fsv args: forall
    (LMAP: lmap_sv (fun sv => Some sv) lsv = Some l)
    (ELSVEQ: list_sval_equiv ctx l hlsv)
    (OK: eval_list_sval ctx hlsv = Some args),
-   eval_sval ctx fsv = eval_operation (cge ctx) (csp ctx) op args (cm0 ctx).
+   eval_sval ctx fsv = eval_operation (cge ctx) (csp ctx) op args (cm1 ctx).
 Proof.
   functional inversion 1.
   1-12:
@@ -1564,7 +1564,7 @@ Lemma op_strength_reduction_correct ctx op lsv l hlsv fsv args: forall
    (LMAP: lmap_sv (fun sv => Some sv) lsv = Some l)
    (ELSVEQ: list_sval_equiv ctx l hlsv)
    (OK: eval_list_sval ctx hlsv = Some args),
-   eval_sval ctx fsv = eval_operation (cge ctx) (csp ctx) op args (cm0 ctx).
+   eval_sval ctx fsv = eval_operation (cge ctx) (csp ctx) op args (cm1 ctx).
 Proof.
   unfold op_strength_reduction; simpl.
   destruct op; try congruence.
@@ -1649,7 +1649,7 @@ Lemma unpromote_op_correct ctx op lsv iinfo l fsv pre args
    (LMAP: lmap_sv (fun sv => Some sv) lsv = Some l)
    (EARGS: eval_list_sval ctx l = Some args)
    (PRE: Forall (eval_okclause ctx) pre):
-   eval_sval ctx fsv = eval_operation (cge ctx) (csp ctx) op args (cm0 ctx).
+   eval_sval ctx fsv = eval_operation (cge ctx) (csp ctx) op args (cm1 ctx).
 Proof.
   revert H; unfold unpromote_op.
   repeat (autodestruct; intro); injection 1 as ?; subst.
@@ -1677,7 +1677,7 @@ Theorem rewrite_ops_correct RRULES ctx op lsv iinfo l hlsv fsv pre args
    (ELSVEQ: list_sval_equiv ctx l hlsv)
    (OK: eval_list_sval ctx hlsv = Some args)
    (PRE: Forall (eval_okclause ctx) pre):
-   eval_sval ctx fsv = eval_operation (cge ctx) (csp ctx) op args (cm0 ctx).
+   eval_sval ctx fsv = eval_operation (cge ctx) (csp ctx) op args (cm1 ctx).
 Proof.
   assert (eval_list_sval ctx l = Some args) by congruence.
   revert H; unfold rewrite_ops; repeat (autodestruct; eauto);

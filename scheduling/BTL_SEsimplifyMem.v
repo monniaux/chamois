@@ -447,7 +447,7 @@ Record address := mk_addr {
 Definition eval_address (ctx : iblock_common_context) (a : address): option (Values.block * ptrofs) :=
   SOME args <- eval_list_sval ctx (a_args a) IN
   SOME v    <- eval_addressing (cge ctx) (csp ctx) (a_addr a) args IN
-  ASSERT (if_Some_dec (a_aval a) (vmatch_dec (ctx_bc ctx) v)) IN
+  ASSERT (if_Some_dec (a_aval a) (vmatch_dec (cbc ctx) v)) IN
   match v with
   | Vptr b o => Some (b, o)
   | _ => None

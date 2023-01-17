@@ -44,8 +44,8 @@ Inductive match_stackframes (ge: genv): stackframe -> stackframe -> Prop :=
   | match_stackframe_intro 
       sp res f pc rs rs' f'
       (TRANSF: match_function f f')
-      (MATCHI: forall v mbc,
-      match_invs (Bcctx ge sp (rs#res <- v) (rs'#res <- v) mbc) (f'.(fn_gm) pc) (fst mbc))
+      (MATCHI: forall v m bc,
+      match_invs (Bcctx ge sp (rs#res <- v) (rs'#res <- v) m bc) (f'.(fn_gm) pc) m)
           (* The invariants in the stackframe must hold independently  of the memory. *)
       : match_stackframes ge (BTL.Stackframe res f sp pc rs) (BTL.Stackframe res f' sp pc rs').
 
@@ -53,7 +53,7 @@ Inductive match_states (ge: genv): state -> state -> Prop :=
   | match_states_intro 
       stk f pc sp rs rs' m m' bc stk' f'
       (TRANSF: match_function f f')
-      (MATCHI: match_invs (Bcctx ge sp rs rs' (m', bc)) (f'.(fn_gm) pc) m)
+      (MATCHI: match_invs (Bcctx ge sp rs rs' m' bc) (f'.(fn_gm) pc) m)
       (STACKS: list_forall2 (match_stackframes ge) stk stk')
       : match_states ge (State stk f sp pc rs m bc) (State stk' f' sp pc rs' m' bc)
   | match_states_call
