@@ -11,7 +11,7 @@ Lemma rewrite_ops_correct RRULES ctx op lsv iinfo l hlsv fsv pre args: forall
    (ELSVEQ: list_sval_equiv ctx l hlsv)
    (OK: eval_list_sval ctx hlsv = Some args)
    (PRE: Forall (eval_okclause ctx) pre),
-   eval_sval ctx fsv = eval_operation (cge ctx) (csp ctx) op args (cm0 ctx).
+   eval_sval ctx fsv = eval_operation (cge ctx) (csp ctx) op args (cm1 ctx).
 Proof.
   unfold rewrite_ops; simpl.
   intros H ? ? ?.
