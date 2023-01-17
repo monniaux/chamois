@@ -232,8 +232,11 @@ Processing options:
   -flct-tun Activate a tunneling pass after LCT [off]
   -flct-tlimit Limit the LCT oracle runtime (in seconds) [0]
   -flct-nlimit Limit the LCT oracle number of candidates [500]
-  -flct-promote Promote some instructions into their long variants [off]
+  -flct-promote Promote some instructions into their long variants [on]
   -flct-alias-abs   Use alias analysis for abstract absolute classes of addresses during LCT [on]
+  -fstore-motion   Run the store motion pass [off]
+  -fstore-motion-alias-abs n   Use the alias analysis during the store motion pass [1]
+                 (n=0:no analysis; n=1:load-store reordering; n=2:load-store and store-store reordering)
   -fpredict      Insert static branch prediction information [on]
                  Also swaps ifso/ifnot branches accordingly at RTL level
   -ftailduplicate n Perform tail duplication for RTL code blocks of size n (not counting Inops) [0]
