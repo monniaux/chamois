@@ -484,6 +484,11 @@ module Target(System: SYSTEM):TARGET =
    dst <- op(dst, src2, src3) op src3, src2, dst  op dst, src2, src3
 *)
 
+    let notrack () =
+      if !Clflags.option_branch_target_protection
+      then "notrack "
+      else ""
+    
     let print_instruction oc = function
         (* Moves *)
       | Pmov_rr(rd, r1) ->
@@ -789,9 +794,9 @@ module Target(System: SYSTEM):TARGET =
             fprintf oc "	leaq	%a(%%rip), %a\n" label l ireg tmp1;
             fprintf oc "	movslq	(%a, %a, 4), %a\n" ireg tmp1 ireg r ireg tmp2;
             fprintf oc "	addq	%a, %a\n" ireg tmp2 ireg tmp1;
-            fprintf oc "	jmp	*%a\n" ireg tmp1
+            fprintf oc "	%sjmp	*%a\n" (notrack ()) ireg tmp1
           end else begin
-            fprintf oc "	jmp	*%a(, %a, 4)\n" label l ireg r
+            fprintf oc "	%sjmp	*%a(, %a, 4)\n" (notrack()) label l ireg r
           end
       | Pcall_s(f, sg) ->
           fprintf oc "	call	%a\n" symbol f;
@@ -951,6 +956,10 @@ module Target(System: SYSTEM):TARGET =
 
     let print_instructions oc fn =
       current_function_sig := fn.fn_sig;
+      (if !Clflags.option_branch_target_protection
+       then output_string oc (if Archi.ptr64
+                              then "\tendbr64\n"
+                              else "\tendbr32\n"));
       List.iter (print_instruction oc) fn.fn_code
 
     let print_optional_fun_info _ = ()
@@ -983,6 +992,27 @@ module Target(System: SYSTEM):TARGET =
       if !Clflags.option_g then begin
         Debug.compute_gnu_file_enum (fun f -> ignore (print_file oc f));
         section oc Section_text;
+        end;
+      if !Clflags.option_branch_target_protection then begin
+          let align = if Archi.ptr64 then 8 else 4 in
+          fprintf oc
+      "%s indirect branch tracking (IBT), part of Intel CET\n\
+	\t.section	.note.gnu.property,\"a\"\n\
+	\t.align %d\n\
+	\t.long	 1f - 0f\n\
+	\t.long	 4f - 1f\n\
+	\t.long	 5\n\
+       0:\n\
+	\t.string	 \"GNU\"\n\
+       1:\n\
+	\t.align %d\n\
+	\t.long	 0xc0000002\n\
+	\t.long	 3f - 2f\n\
+       2:\n\
+	\t.long	 0x1\n\
+       3:\n\
+	\t.align %d\n\
+       4:\n" comment align align align
       end
 
     let comment = comment

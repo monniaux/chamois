@@ -28,14 +28,19 @@ build_x86_64:
   stage: build
   image: coqorg/coq:8.14-ocaml-4.14-flambda
   before_script:
+    - sudo apt-get -o Acquire::Check-Valid-Until=false -o Acquire::Check-Date=false update
+    - sudo apt-get -y install wget
     - eval `opam config env`
     - opam update
     - opam install -y menhir
+    - ( mkdir sde && cd sde && wget --no-verbose https://downloadmirror.intel.com/751535/sde-external-9.14.0-2022-10-25-lin.tar.xz && tar --strip-components=1 --xz -xf sde-external-9.14.0-2022-10-25-lin.tar.xz )
+    - sudo ln -s `pwd`/sde/sde64 /usr/local/bin/sde64
   script:
     - ./config_x86_64.sh
     - make -j "$NJOBS"
     - make -j "$NJOBS" clightgen
     - make -C test all test
+    - make -C test test EXECUTE="sde64 -cet -- "
     - make -C test/other_testsuites/paranoia test
     - make -C test/other_testsuites/gcc download && make -C test/other_testsuites/gcc test
     - ulimit -s65536 && make -C test/random/yarpgen
@@ -59,15 +64,18 @@ build_ia32:
   image: coqorg/coq:8.14-ocaml-4.14-flambda
   before_script:
     - sudo apt-get -o Acquire::Check-Valid-Until=false -o Acquire::Check-Date=false update
-    - sudo apt-get -y install gcc-multilib
+    - sudo apt-get -y install gcc-multilib wget
     - eval `opam config env`
     - opam update
     - opam install -y menhir
+    - ( mkdir sde && cd sde && wget --no-verbose https://downloadmirror.intel.com/751535/sde-external-9.14.0-2022-10-25-lin.tar.xz && tar --strip-components=1 --xz -xf sde-external-9.14.0-2022-10-25-lin.tar.xz )
+    - sudo ln -s `pwd`/sde/sde /usr/local/bin/sde
   script:
     - ./config_ia32.sh
     - make -j "$NJOBS"
     - make -j "$NJOBS" clightgen
     - make -C test all test
+    - make -C test test EXECUTE="sde -cet -- "
     - make -C test/other_testsuites/paranoia test
     - make -C test/other_testsuites/gcc download && make -C test/other_testsuites/gcc test
     - ulimit -s65536 && make -C test/random/yarpgen BITS=32 TARGET_CC='gcc -m32'
