@@ -15,7 +15,8 @@ open Printf
 
 (* Store motion oracle
    The goal of the transformation is to remove redundant stores and to move out of loops
-   stores on invariant addresses.
+   stores on invariant addresses. The first iteration of the loops need to be unrolled using
+   `-funrollsingle`. See test/bonneaub/store_motion for examples.
    Each syntactic store address that appears in the program is associated to an auxiliary register
    ([h]). If useful, stores are replaced by assignment to [h]. We may need to insert latter a store
    using [h] as source.

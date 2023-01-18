@@ -41,6 +41,9 @@ Inductive inst_promotion_info :=
   (* We maintain the invariant that we use [IPromNone] instead of [IPromotableOp]/[IPromotableCond]
      with both unsigned and signed promotion set to [None]. *)
 
+(* To reorder the stores, we need to annotate the memory invariants at the exit of the block
+   (which are determined b the entry invariants of the successors) with a numbering specific to
+   the current block. *)
 Definition meminv_annot_t := option (list store_num_t).
 
 Record inst_info := mk_iinfo {
