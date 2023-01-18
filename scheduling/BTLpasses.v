@@ -175,14 +175,29 @@ Module BTL_BBpasses <: IPassModule.
   Definition need_snodes (_ : unit) :=
     Compopts.optim_lct tt || Compopts.optim_store_motion tt.
 
-  (* TODO: we do not need to replay the value analysis for store motion if
-           it has already been done for the LCT. *)
+  (* We inline the BTL_LazyCode and BTL_StoreMotion passes in order to avoid replaying
+     the value analysis for store motion if it has already been done for the LCT. *)
   Definition ipass :=
-    (ipass_if (fun _ => negb (need_snodes tt))
+    ipass_if (fun _ => negb (need_snodes tt))
       RTLtoBTL_BBlocks.ipass
-      RTLtoBTL_BBlocksSNodes.ipass) :::
-    ipass_opt Compopts.optim_lct BTL_LazyCode.ipass :::
-    ipass_opt Compopts.optim_store_motion BTL_StoreMotion.ipass :::
+      RTLtoBTL_BBlocksSNodes.ipass :::
+    BTL_LoadNumbering.ipass _ :::
+    ipass_if Compopts.optim_lct
+      (BTL_LazyCodeOracle.analyse :::
+       ipass_simu Trap_to_Undef.transf_program :::
+       BTL_LazyCode.Simu.ipass)
+      (ipass_simu Trap_to_Undef.transf_program) :::
+    ipass_opt Compopts.optim_store_motion
+      (ipass_opt
+         (fun _ => negb (Compopts.optim_lct tt &&
+                     bool_eq (BTL_LazyCodeOracle.btl_annotate_analysis tt)
+                             (BTL_StoreMotionOracle.btl_annotate_analysis tt)))
+         (ipass_simu Undef_to_Lax.transf_program :::
+          BTL_LoadNumbering.ipass _ :::
+          BTL_StoreMotionOracle.analyse   :::
+          ipass_simu Trap_to_Undef.transf_program) :::
+       BTL_StoreMotion.Simu.ipass) :::
+    ipass_simu Undef_to_Lax.transf_program :::
     ipass_opt Compopts.optims_expanse BTL_Expansions.ipass :::
     BTLtoRTL_Classic.ipass.
 

@@ -430,8 +430,8 @@ Module BTL_BlockSimulationComp (B: BTL_BlockSimulationCompConfig).
     (* BTL_LoadNumbering is always called, in order to reset the annotations on the BTL code *)
     BTL_LoadNumbering.ipass _ :::
     analyse :::
-    ipass_simu (Trap_to_Undef.transf_program) :::
+    ipass_simu Trap_to_Undef.transf_program :::
     Simu.ipass :::
-    ipass_simu (Undef_to_Lax.transf_program).
+    ipass_simu Undef_to_Lax.transf_program.
 
 End BTL_BlockSimulationComp.
