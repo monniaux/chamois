@@ -85,6 +85,20 @@ Definition find_cond_in_fmap fmap pc cond args :=
     end
   else None.
 
+Definition eval_obvious_condition cond args :=
+  match args with
+  | v1 :: v2 :: nil =>
+      if peq v1 v2
+      then
+        if is_condition_reflexive cond
+        then Some true
+        else if is_condition_reflexive (negate_condition cond)
+             then Some false
+             else None
+      else None
+  | _ => None
+  end.
+       
 Definition param_transf_instr (fmap : PMap.t RB.t)
            (pc: node) (instr: instruction) :=
   match instr with
@@ -108,11 +122,15 @@ Definition param_transf_instr (fmap : PMap.t RB.t)
   | Itailcall sig ros args =>
     Itailcall sig ros (subst_args fmap pc args)
   | Icond cond args s1 s2 expected =>
-    let args' := subst_args fmap pc args in
-    match find_cond_in_fmap fmap pc cond args with
-    | None => Icond cond args' s1 s2 expected
-    | Some b => Inop (if b then s1 else s2)
-    end
+      let args' := subst_args fmap pc args in
+      match eval_obvious_condition cond args' with
+      | Some b => Inop (if b then s1 else s2)
+      | None =>
+          match find_cond_in_fmap fmap pc cond args with
+          | None => Icond cond args' s1 s2 expected
+          | Some b => Inop (if b then s1 else s2)
+          end
+      end
   | Ijumptable arg tbl =>
     Ijumptable (subst_arg fmap pc arg) tbl
   | Ireturn (Some arg) =>

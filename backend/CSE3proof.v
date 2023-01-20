@@ -466,6 +466,34 @@ Ltac IND_STEP :=
 
 Set Apply With Renaming.
 
+Lemma eval_obvious_condition_sound:
+  forall cond args rs m b b0
+         (EVAL : eval_condition cond (rs ## args) m = Some b0)
+         (OBVIOUS : eval_obvious_condition cond args = Some b),
+    b = b0.
+Proof.
+  unfold eval_obvious_condition.
+  intros.
+  destruct args. discriminate.
+  destruct args. discriminate.
+  destruct args. 2: discriminate.
+  destruct (peq p p0). 2: discriminate.
+  subst p0. cbn in *.
+  destruct (CSE2deps.is_condition_reflexive cond) eqn:TRUE.
+  { inv OBVIOUS.
+    pose proof (CSE2deps.is_condition_reflexive_sound cond TRUE (rs # p) m) as ZZ.
+    destruct eval_condition. destruct b; congruence. congruence.
+  }
+  destruct (CSE2deps.is_condition_reflexive (negate_condition cond)) eqn:FALSE.
+  { inv OBVIOUS.
+    pose proof (CSE2deps.is_condition_reflexive_sound (negate_condition cond) FALSE (rs # p) m) as ZZ.
+    rewrite eval_negate_condition in ZZ.
+    destruct eval_condition. destruct b; cbn in ZZ; congruence.
+    cbn in ZZ. congruence.
+  }
+  congruence.
+Qed.
+
 Lemma step_simulation:
   forall S1 t S2, RTL.step ge S1 t S2 -> 
   forall S1', match_states S1 S1' ->
@@ -952,10 +980,41 @@ Proof.
         eapply external_call_sound; unfold ctx; eauto with cse3.
         
   - (* Icond *)
-    destruct (find_cond_in_fmap (ctx := ctx) params invs pc cond args) as [bfound | ] eqn:FIND_COND.                                                                    
+    destruct (eval_obvious_condition cond (subst_args(ctx := ctx) invs pc args)) eqn:OBVIOUS.
+    { pose proof H0 as H0Z.
+      rewrite <- subst_args_ok with (ctx := ctx) (sp := sp) (invariants := invs) (pc := pc) (m := m) in H0Z; eauto.
+      econstructor; split.
+      * eapply exec_Inop. TR_AT.
+        unfold param_transf_instr. fold invs. fold ctx.
+        rewrite OBVIOUS. f_equal.
+      * pose proof (eval_obvious_condition_sound _ _ _ _ _ _ H0Z OBVIOUS) as SAME.
+         rewrite SAME. rewrite SAME in OBVIOUS.
+         econstructor; eauto.
+         assert ((check_inductiveness f tenv invs)=true) as IND by (eapply transf_function_invariants_inductive; eauto).
+         unfold check_inductiveness in IND.
+         rewrite andb_true_iff in IND.
+         destruct IND as [IND_entry IND_step].
+         rewrite PTree_Properties.for_all_correct in IND_step.
+         pose proof (IND_step pc _ H) as IND_step_me.
+         clear IND_entry IND_step.
+         destruct (invs # pc) as [inv_pc | ] eqn:INV_pc; cbn in REL.
+         2: contradiction.
+         cbn in IND_step_me.
+         rewrite andb_true_iff in IND_step_me.
+         rewrite andb_true_iff in IND_step_me.
+         destruct IND_step_me as [IND_so [IND_not ZOT]].
+         clear ZOT.
+         rewrite relb_leb_correct in IND_so.
+         rewrite relb_leb_correct in IND_not.
+         destruct b.
+        { eapply relb_ge. eassumption. apply apply_cond_sound; eauto. }
+        eapply relb_ge. eassumption. apply apply_cond_sound; eauto.
+        rewrite eval_negate_condition. rewrite H0. reflexivity.
+    }
+    destruct (find_cond_in_fmap (ctx := ctx) params invs pc cond args) as [bfound | ] eqn:FIND_COND.    
     + econstructor; split.
       * eapply exec_Inop; try eassumption.
-        TR_AT. unfold param_transf_instr. fold invs. fold ctx. rewrite FIND_COND. reflexivity.
+        TR_AT. unfold param_transf_instr. fold invs. fold ctx. rewrite FIND_COND. rewrite OBVIOUS. reflexivity.
       * replace bfound with b.
         { econstructor; eauto.
           (* BEGIN INVARIANT *)
@@ -1047,7 +1106,7 @@ Proof.
    + econstructor; split.        
       * eapply exec_Icond with (args := (subst_args (ctx:=(context_from_hints (snd (preanalysis tenv f)))) (fst (preanalysis tenv f)) pc args)); try eassumption.
         ** TR_AT. unfold param_transf_instr. fold invs. fold ctx.
-           rewrite FIND_COND.
+           rewrite FIND_COND. rewrite OBVIOUS.
            reflexivity.
         ** rewrite subst_args_ok with (sp:=sp) (m:=m) by trivial.
            eassumption.
