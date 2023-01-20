@@ -1454,15 +1454,13 @@ Local Opaque Int.eq Int64.eq Val.add Val.addl Int.zwordsize Int64.zwordsize.
   - (* move *)
     destruct (preg_of res), (preg_of m0); try destruct d; try destruct d0; inv TR; TranslOpSimpl.
   - (* copy *)
-    destruct (preg_of res), (preg_of m0); try destruct d; try destruct d0; inv TR.
-    + eexists. split. constructor. constructor.
-      split.
-      { cbn. rewrite Pregmap.gss. apply Val.lessdef_normalize. }
-      intros. cbn. apply Pregmap.gso. assumption.
-    + eexists. split. constructor. constructor.
-      split.
-      { cbn. rewrite Pregmap.gss. apply Val.lessdef_normalize. }
-      intros. cbn. apply Pregmap.gso. assumption.
+    eexists. split. constructor. reflexivity. split.
+    { apply Val.lessdef_normalize. }
+    auto.
+  - (* copyimm *)
+    eexists. split. constructor. reflexivity. split.
+    { apply Val.lessdef_normalize. }
+    auto.
   - (* intconst *)
     exploit exec_loadimm32. intros (rs' & A & B & C).
     exists rs'; split. eexact A. split. rewrite B; auto. intros; auto with asmgen.

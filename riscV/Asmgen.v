@@ -483,12 +483,12 @@ Definition transl_op
       | FR r, FR a => OK (Pfmv r a :: k)
       |  _  ,  _   => Error(msg "Asmgen.Omove")
       end
-  | Ocopy _, a1 :: a2 :: nil =>
-      match preg_of res, preg_of a1 with
-      | IR r, IR a => OK (Pmv r a :: k)
-      | FR r, FR a => OK (Pfmv r a :: k)
-      |  _  ,  _   => Error(msg "Asmgen.Ocopy")
-      end
+  | Ocopy _, a1 :: a2 :: nil =>      
+      assertion (mreg_eq res a1);
+      OK (Pnop :: k)
+  | Ocopyimm _ _, a1 :: nil =>
+      assertion (mreg_eq res a1);
+      OK (Pnop :: k)
   | Ointconst n, nil =>
       do rd <- ireg_of res;
       OK (loadimm32 rd n k)

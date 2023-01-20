@@ -827,7 +827,9 @@ module Target (System : SYSTEM):TARGET =
       | Psync ->
           fprintf oc "	sync\n"
       | Ptrap ->
-          fprintf oc "	trap\n"
+         fprintf oc "	trap\n"
+      | Pnop real ->
+         if real then output_string oc "	nop\n"
       | Pxor(r1, r2, r3) | Pxor64(r1, r2, r3) ->
           fprintf oc "	xor	%a, %a, %a\n" ireg r1 ireg r2 ireg r3
       | Pxori(r1, r2, c) ->

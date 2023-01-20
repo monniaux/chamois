@@ -839,6 +839,7 @@ Definition exec_instr (f: function) (i: instruction) (rs: regset) (m: mem) : out
       end
   | Pcfi_rel_offset ofs =>
       Next (nextinstr rs) m
+  | Pnop => Next (nextinstr rs) m
   | Pbuiltin ef args res => Stuck    (**r treated specially below *)
   (** The following instructions and directives are not generated directly by Asmgen,
       so we do not model them. *)
@@ -851,7 +852,6 @@ Definition exec_instr (f: function) (i: instruction) (rs: regset) (m: mem) : out
   | Pfsqrt _ _
   | Prsc _ _ _
   | Psbc _ _ _
-  | Pnop
   | Padds _ _ _
   | Psubs _ _ _
   | Prsbs _ _ _

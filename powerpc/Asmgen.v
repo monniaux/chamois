@@ -442,12 +442,12 @@ Definition transl_op
       | FR r, FR a => OK (Pfmr r a :: k)
       |  _   ,  _    => Error(msg "Asmgen.Omove")
       end
-  | Ocopy _, a1 :: a2 :: nil =>
-      match preg_of res, preg_of a1 with
-      | IR r, IR a => OK (Pmr r a :: k)
-      | FR r, FR a => OK (Pfmr r a :: k)
-      |  _   ,  _    => Error(msg "Asmgen.Ocopy")
-      end
+  | Ocopy _, a1 :: a2 :: nil =>      
+      assertion (mreg_eq res a1);
+      OK (Pnop false :: k)
+  | Ocopyimm _ _, a1 :: nil =>
+      assertion (mreg_eq res a1);
+      OK (Pnop false :: k)
   | Ointconst n, nil =>
       do r <- ireg_of res; OK (loadimm r n k)
   | Ofloatconst f, nil =>

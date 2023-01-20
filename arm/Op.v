@@ -74,6 +74,7 @@ Inductive condition : Type :=
 Inductive operation : Type :=
   | Omove: operation                    (**r [rd = r1] *)
   | Ocopy (ty : typ)                    (**r [rd = r1] but unknown to the optimizations *)
+  | Ocopyimm (ty : typ) (uid : int)      
   | Ointconst: int -> operation         (**r [rd] is set to the given integer constant *)
   | Ofloatconst: float -> operation     (**r [rd] is set to the given 64-bit float constant *)
   | Osingleconst: float32 -> operation  (**r [rd] is set to the given 32-bit float constant *)
@@ -246,7 +247,8 @@ Definition eval_operation
     (op: operation) (vl: list val) (m: mem): option val :=
   match op, vl with
   | Omove, v1::nil => Some v1
-  | Ocopy ty, v1::v2::nil => Some (Val.normalize v1 ty)
+  | (Ocopy ty), v1::v2::nil => Some (Val.normalize v1 ty)
+  | (Ocopyimm ty _), v1::nil => Some (Val.normalize v1 ty)
   | Ointconst n, nil => Some (Vint n)
   | Ofloatconst n, nil => Some (Vfloat n)
   | Osingleconst n, nil => Some (Vsingle n)
@@ -387,6 +389,7 @@ Definition type_of_operation (op: operation) : list typ * typ :=
   match op with
   | Omove => (nil, Tint)   (* treated specially *)
   | Ocopy ty => (ty :: Tint :: nil, ty)
+  | Ocopyimm ty uid => (ty :: nil, ty)
   | Ointconst _ => (nil, Tint)
   | Ofloatconst f => (nil, Tfloat)
   | Osingleconst f => (nil, Tsingle)
@@ -492,6 +495,7 @@ Proof with (try exact I; try reflexivity).
   intros.
   destruct op; simpl; simpl in H0; FuncInv; try subst v...
   - congruence.
+  - apply Val.normalize_type.
   - apply Val.normalize_type.
   - unfold Genv.symbol_address.
     destruct (Genv.find_symbol genv i)...
@@ -984,6 +988,7 @@ Lemma eval_operation_inj:
   exists v2, eval_operation ge2 sp2 op vl2 m2 = Some v2 /\ Val.inject f v1 v2.
 Proof.
   intros until v1; intros GL; intros. destruct op; simpl in H1; simpl; FuncInv; InvInject; TrivialExists.
+  - apply Val.normalize_inject; assumption.
   - apply Val.normalize_inject; assumption.
   - apply GL; simpl; auto.
   - apply Val.offset_ptr_inject; auto.

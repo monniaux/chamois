@@ -14,7 +14,7 @@ module Cortex_R5=
       | Ointconst n ->
          List.length (Asmgen.loadimm Asm.IR3 n []) 
       | Omove
-      | Ocopy _ -> 1
+      | Ocopy _ | Ocopyimm _ -> 1
       | Ofloatconst _ -> 4 (* TODO *)
       | Osingleconst _ -> 4 (* TODO *)
       | Oaddrsymbol(_, _) -> 4 (* TODO *)
@@ -112,7 +112,7 @@ module Cortex_R5=
     let resources_of_op (op : operation) (nargs : int) =
       match op with
       | Omove
-      | Ocopy _
+      | Ocopy _ | Ocopyimm _
       | Ointconst _ -> res_no_alu
       | Ofloatconst _
       | Osingleconst _

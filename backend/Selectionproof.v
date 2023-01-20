@@ -389,7 +389,10 @@ Proof.
       inv H0. discriminate.
       inv H2. 2: discriminate.
       inv SEL. inv SEM.
-      eexists. split. econstructor. constructor. eassumption. constructor.
+      destruct (build_case_intconst a0); inv H2.
+      * eexists. split. econstructor. constructor. eassumption. constructor.
+        reflexivity. constructor.
+      * eexists. split. econstructor. constructor. eassumption. constructor.
       eassumption. constructor. reflexivity. constructor.
 + (* select *)
   inv ARGS; try discriminate. inv H0; try discriminate. inv H2; try discriminate. inv H3; try discriminate.

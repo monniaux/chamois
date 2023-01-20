@@ -1500,11 +1500,13 @@ Opaque Int.eq.
 - (* Omove *)
   destruct (preg_of res), (preg_of m0); inv TR; TranslOpSimpl.
 - (* Ocopy *)
-  destruct (preg_of res), (preg_of m0); inv TR.
-   eexists. split. constructor. constructor.
-  split.
-  { cbn. rewrite Pregmap.gss. apply Val.lessdef_normalize. }
-  intros. cbn. apply Pregmap.gso. assumption.
+  eexists. split. constructor. reflexivity. split.
+  { apply Val.lessdef_normalize. }
+  auto.
+- (* Ocopyimm *)
+  eexists. split. constructor. reflexivity. split.
+  { apply Val.lessdef_normalize. }
+  auto.
 - (* Oaddrsymbol *)
   destruct (Archi.pic_code tt && negb (Ptrofs.eq ofs Ptrofs.zero)).
 + set (rs1 := (rs#x <- (Genv.symbol_address ge id Ptrofs.zero))).

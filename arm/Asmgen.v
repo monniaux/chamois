@@ -354,11 +354,11 @@ Definition transl_op
       |  _  ,  _   => Error(msg "Asmgen.Omove")
       end
   | Ocopy _, a1 :: a2 :: nil =>
-      match preg_of res, preg_of a1 with
-      | IR r, IR a => OK (Pmov r (SOreg a) :: k)
-      | FR r, FR a => OK (Pfcpyd r a :: k)
-      |  _  ,  _   => Error(msg "Asmgen.Ocopy")
-      end
+      assertion (mreg_eq res a1);
+      OK (Pnop :: k)
+  | Ocopyimm _ _, a1 :: nil =>
+      assertion (mreg_eq res a1);
+      OK (Pnop :: k)
   | Ointconst n, nil =>
       do r <- ireg_of res;
       OK (loadimm r n k)

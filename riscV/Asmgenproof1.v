@@ -1141,31 +1141,29 @@ Opaque Int.eq.
   (* move *)
   { destruct (preg_of res) eqn:RES, (preg_of m0) eqn: REG; inv TR; TranslOpSimpl. }
   (* Ocopy *)
-  { clear SAME; simpl in *; ArgsInv.
-    destruct (preg_of res) eqn:RES; try discriminate;
-    destruct (preg_of m0) eqn:ARG; inv TR.
-    { eexists. split.
-      apply exec_straight_one. cbn. reflexivity. reflexivity.
-      split. { cbn. rewrite Pregmap.gss.
-               apply Val.lessdef_normalize. }
-      split. { intros. rewrite nextinstr_inv1 by auto.
-               apply Pregmap.gso. assumption. }
-      rewrite nextinstr_inv by congruence.
-      apply Pregmap.gso.
-      rewrite <- RES.
-      apply preg_of_not_X1.
+  { eexists. split.
+    { apply exec_straight_one. reflexivity. reflexivity. }
+    split.
+    { cbn. rewrite nextinstr_inv1 by apply preg_of_data.
+      apply Val.lessdef_normalize.
     }
-    { eexists. split.
-      apply exec_straight_one. cbn. reflexivity. reflexivity.
-      split. { cbn. rewrite Pregmap.gss.
-               apply Val.lessdef_normalize. }
-      split. { intros. rewrite nextinstr_inv1 by auto.
-               apply Pregmap.gso. assumption. }
-      rewrite nextinstr_inv by congruence.
-      apply Pregmap.gso.
-      rewrite <- RES.
-      apply preg_of_not_X1.
+    split.
+    { intros.
+      apply nextinstr_inv1. assumption.
     }
+    apply nextinstr_inv. congruence.
+  }
+  { eexists. split.
+    { apply exec_straight_one. reflexivity. reflexivity. }
+    split.
+    { cbn. rewrite nextinstr_inv1 by apply preg_of_data.
+      apply Val.lessdef_normalize.
+    }
+    split.
+    { intros.
+      apply nextinstr_inv1. assumption.
+    }
+    apply nextinstr_inv. congruence.
   }
   (* intconst *)
   { exploit loadimm32_correct; eauto.

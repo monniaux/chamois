@@ -89,6 +89,7 @@ Inductive mayundef: Type :=
 Inductive operation : Type :=
   | Omove                    (**r [rd = r1] *)
   | Ocopy (ty : typ)
+  | Ocopyimm (ty : typ) (uid : int)      
   | Ointconst (n: int)       (**r [rd] is set to the given integer constant *)
   | Olongconst (n: int64)    (**r [rd] is set to the given integer constant *)
   | Ofloatconst (n: float)   (**r [rd] is set to the given float constant *)
@@ -367,7 +368,8 @@ Definition eval_operation
     (op: operation) (vl: list val) (m: mem): option val :=
   match op, vl with
   | Omove, v1::nil => Some v1
-  | Ocopy ty, v1::v2::nil => Some (Val.normalize v1 ty)
+  | (Ocopy ty), v1::v2::nil => Some (Val.normalize v1 ty)
+  | (Ocopyimm ty _), v1::nil => Some (Val.normalize v1 ty)
   | Ointconst n, nil => Some (Vint n)
   | Olongconst n, nil => Some (Vlong n)
   | Ofloatconst n, nil => Some (Vfloat n)
@@ -592,6 +594,7 @@ Definition type_of_operation (op: operation) : list typ * typ :=
   match op with
   | Omove => (nil, Tint)   (* treated specially *)
   | Ocopy ty => (ty :: Tint :: nil, ty)
+  | Ocopyimm ty uid => (ty :: nil, ty)
   | Ointconst _ => (nil, Tint)
   | Olongconst _ => (nil, Tlong)
   | Ofloatconst f => (nil, Tfloat)
@@ -774,6 +777,7 @@ Proof with (try exact I; try reflexivity; auto using Val.Vptr_has_type).
   (* move *)
   - simpl in H; congruence.
   (* copy *)
+  - apply Val.normalize_type.
   - apply Val.normalize_type.
   (* intconst, longconst, floatconst, singleconst *)
   - exact I.
@@ -1622,6 +1626,7 @@ Lemma eval_operation_inj:
 Proof.
   intros until v1; intros GL; intros. destruct op; simpl in H1; simpl; FuncInv; InvInject; TrivialExists.
   (* copy *)
+  - apply Val.normalize_inject; assumption.
   - apply Val.normalize_inject; assumption.
   (* addrsymbol *)
   - apply GL; simpl; auto.

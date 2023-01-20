@@ -18,6 +18,7 @@ TESTS?=int32 int64 floats floats-basics floats-lit \
   funct3 expr5 struct7 struct8 struct11 struct12 casts1 casts2 char1 \
   sizeof1 sizeof2 binops bool for1 for2 switch switch2 compound \
   decl1 bitfields9 ptrs3 telescopes \
+  builtin_copy \
   parsing krfun ifconv generic many_parameters union_passing
 
 # stringlit charlit # temporarily removed

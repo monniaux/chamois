@@ -241,6 +241,17 @@ Definition sel_builtin_res (optid: option ident) : builtin_res ident :=
   end.
 
 (** Known builtin functions *)
+Inductive case_intconst : expr -> Type :=
+  | case_intconst_int:
+    forall n, case_intconst (Eop (Ointconst n) Enil)
+  | case_intconst_other:
+    forall e, case_intconst e.
+
+Definition build_case_intconst (e: expr) : case_intconst e :=
+  match e return case_intconst e with
+  | Eop (Ointconst n) Enil => case_intconst_int n
+  | e => case_intconst_other e
+  end.
 
 Function sel_known_builtin (bf: builtin_function) (args: exprlist) :=
   match bf, args with
@@ -250,7 +261,12 @@ Function sel_known_builtin (bf: builtin_function) (args: exprlist) :=
   | BI_standard (BI_select ty), a1 ::: a2 ::: a3 ::: Enil =>
       Some (sel_select ty a1 a2 a3)
   | BI_standard (BI_copy ty), e1 ::: e2 ::: Enil =>
-      Some (Eop (Ocopy ty) (e1 ::: e2 ::: Enil))
+      match build_case_intconst e2 with
+      | case_intconst_other _ =>
+          Some (Eop (Ocopy ty) (e1 ::: e2 ::: Enil))
+      | case_intconst_int n =>
+          Some (Eop (Ocopyimm ty n) (e1 ::: Enil))
+      end
   | BI_standard BI_fabs, a1 ::: Enil =>
       Some (SelectOp.absf a1)
   | BI_standard BI_fabsf, a1 ::: Enil =>

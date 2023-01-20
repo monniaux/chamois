@@ -1346,20 +1346,22 @@ Opaque Int.eq.
   destruct (preg_of res) eqn:RES; destruct (preg_of m0) eqn:ARG; inv H.
   TranslOpSimpl.
   TranslOpSimpl.
-- (* Omove *)
-  destruct (preg_of res) eqn:RES; destruct (preg_of m0) eqn:ARG; inv H.
-    + eexists. split. constructor. constructor.
-      split. split.
-      { cbn. rewrite Pregmap.gss. apply Val.lessdef_normalize. }
-      { intros. cbn.
-        rewrite nextinstr_inv2 by assumption.
-        apply Pregmap.gso. assumption. }
-    + eexists. split. constructor. constructor.
-      split. split.
-      { cbn. rewrite Pregmap.gss. apply Val.lessdef_normalize. }
-      { intros. cbn.
-        rewrite nextinstr_inv2 by assumption.
-        apply Pregmap.gso. assumption. }
+- (* Ocopy *)
+   eexists. split.
+   { apply exec_straight_one. reflexivity. reflexivity. }
+   split.
+   { cbn. rewrite nextinstr_inv1 by apply preg_of_data.
+     apply Val.lessdef_normalize.
+   }
+   intros. apply nextinstr_inv2. assumption.
+- (* Ocopyimm *)
+   eexists. split.
+   { apply exec_straight_one. reflexivity. reflexivity. }
+   split.
+   { cbn. rewrite nextinstr_inv1 by apply preg_of_data.
+     apply Val.lessdef_normalize.
+   }
+   intros. apply nextinstr_inv2. assumption.
 - (* Ointconst *)
   destruct (loadimm_correct x i k rs m) as [rs' [A [B C]]].
   exists rs'. rewrite B. auto with asmgen.

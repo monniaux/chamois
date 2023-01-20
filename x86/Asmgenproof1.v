@@ -1328,14 +1328,23 @@ Transparent destroyed_by_op.
   { exploit mk_mov_correct; eauto. intros [rs2 [A [B C]]].
   apply SAME. exists rs2. eauto. }
 (* copy *)
-  { exploit mk_mov_normalize_correct; eauto. intros [rs2 [A [B C]]].
-    exists rs2.
-    split. exact A. split.
-    eapply Val.lessdef_trans.
-    apply Val.lessdef_normalize.
-    eassumption.
-    eauto.
+  { eexists. split.
+    { apply exec_straight_one. reflexivity. reflexivity. }
+    split.
+    { cbn. rewrite nextinstr_inv1 by apply preg_of_data.
+      apply Val.lessdef_normalize.
+    }
+    intros. apply nextinstr_inv1. assumption.
   }
+  { eexists. split.
+    { apply exec_straight_one. reflexivity. reflexivity. }
+    split.
+    { cbn. rewrite nextinstr_inv1 by apply preg_of_data.
+      apply Val.lessdef_normalize.
+    }
+    intros. apply nextinstr_inv1. assumption.
+  }
+
 (* intconst *)
   apply SAME. destruct (Int.eq_dec n Int.zero). subst n. TranslOp. TranslOp.
 (* longconst *)

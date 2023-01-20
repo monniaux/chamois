@@ -945,6 +945,7 @@ Definition exec_instr (f: function) (i: instruction) (rs: regset) (m: mem) : out
   (** Pseudo-instructions *)
   | Plabel lbl =>
       Next (nextinstr rs) m
+  | Pnop => Next (nextinstr rs) m
   | Pallocframe sz ofs_ra ofs_link =>
       let (m1, stk) := Mem.alloc m 0 sz in
       let sp := Vptr stk Ptrofs.zero in
@@ -1008,7 +1009,6 @@ Definition exec_instr (f: function) (i: instruction) (rs: regset) (m: mem) : out
   | Pmovsb
   | Pmovsw
   | Pmovw_rm _ _
-  | Pnop
   | Prep_movsl
   | Psbbl_rr _ _
   | Psqrtsd _ _

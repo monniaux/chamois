@@ -108,7 +108,7 @@ let mnemonic_names = StringSet.of_list
      "Psrw"; "Pstb"; "Pstbx"; "Pstd"; "Pstdbrx"; "Pstdu"; "Pstdx"; "Pstfd";
      "Pstfdu"; "Pstfdx"; "Pstfs"; "Pstfsx"; "Psth"; "Psthbrx"; "Psthx"; "Pstw";
      "Pstwbrx"; "Pstwcx_"; "Pstwu"; "Pstwux"; "Pstwx"; "Psubfc"; "Psubfe";
-     "Psubfic"; "Psubfze"; "Psync"; "Ptrap"; "Pxor"; "Pxori"; "Pxoris"]
+     "Psubfic"; "Psubfze"; "Psync"; "Ptrap"; "Pxor"; "Pxori"; "Pxoris"; "Pnop"]
 
 let pp_instructions pp ic =
   let ic = List.filter (fun s -> match s with
@@ -342,6 +342,7 @@ let pp_instructions pp ic =
   | Pxoris (ir1,ir2,c) -> instruction pp "Pxoris" [Ireg ir1; Ireg ir2; Constant c]
   | Pxoris64 (ir1,ir2,n) -> instruction pp "Pxoris" [Ireg ir1; Ireg ir2; Constant (Cint n)]
   | Plabel l -> instruction pp "Plabel" [ALabel l]
+  | Pnop _ -> instruction pp "Pnop" []
   | Pbuiltin (ef,args,_) ->
     begin match ef with
       | EF_inline_asm _ ->

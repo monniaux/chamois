@@ -639,11 +639,11 @@ Definition transl_op
       |  _  ,  _   => Error(msg "Asmgenblock.Omove")
       end
   | Ocopy _, a1 :: a2 :: nil =>
-      match preg_of res, preg_of a1 with
-      | IR r, IR a => OK (Pmov r a ::bi k)
-      | FR r, FR a => OK (Pfmov r a ::bi k)
-      |  _  ,  _   => Error(msg "Asmgenblock.Ocopy")
-      end
+      assertion (mreg_eq res a1);
+      OK (Pnop ::bi k)
+  | Ocopyimm _ _, a1 :: nil =>
+      assertion (mreg_eq res a1);
+      OK (Pnop ::bi k)
   | Ointconst n, nil =>
       do rd <- ireg_of res;
       OK (loadimm32 rd n k)

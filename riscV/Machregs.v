@@ -261,6 +261,7 @@ Global Opaque
 
 Definition two_address_op (op: operation) : bool :=
   match op with
+  | Ocopy _ | Ocopyimm _ _
   | Ocast32signed | Ocast32unsigned => true
   | _ => false
   end.
