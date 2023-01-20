@@ -678,6 +678,18 @@ Proof.
   intros. generalize (eq_spec x y); case (eq x y); intros; congruence.
 Qed.
 
+Theorem lt_false: forall x, lt x x = false.
+Proof.
+  intros. unfold lt.
+  destruct zlt. lia. reflexivity.
+Qed.
+
+Theorem ltu_false: forall x, ltu x x = false.
+Proof.
+  intros. unfold ltu.
+  destruct zlt. lia. reflexivity.
+Qed.
+
 Theorem same_if_eq: forall x y, eq x y = true -> x = y.
 Proof.
   intros. generalize (eq_spec x y); rewrite H; auto.
