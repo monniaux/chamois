@@ -409,7 +409,7 @@ let expand_builtin_inline name args res =
      expand_builtin_va_start a
   (* No operation *)
   | "__builtin_nop", [], _ ->
-     emit Pnop
+     emit (Pnop true)
   (* Optimization hint *)
   | "__builtin_unreachable", [], _ ->
      ()

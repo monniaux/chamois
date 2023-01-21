@@ -42,6 +42,8 @@ let builtins = {
     "__builtin_dsb",
       (TVoid [], [], false);
     "__builtin_isb",
+      (TVoid [], [], false);
+    "__builtin_nop",
       (TVoid [], [], false)
   ]
 }

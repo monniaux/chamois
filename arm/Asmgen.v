@@ -355,10 +355,10 @@ Definition transl_op
       end
   | Ocopy _, a1 :: a2 :: nil =>
       assertion (mreg_eq res a1);
-      OK (Pnop :: k)
+      OK (Pnop false :: k)
   | Ocopyimm _ _, a1 :: nil =>
       assertion (mreg_eq res a1);
-      OK (Pnop :: k)
+      OK (Pnop false :: k)
   | Ointconst n, nil =>
       do r <- ireg_of res;
       OK (loadimm r n k)
