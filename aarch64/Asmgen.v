@@ -370,7 +370,7 @@ Definition basic_to_instruction (b: basic) : res Asm.instruction :=
   | Pcvtuw2x rd r1         => OK (Asm.Pcvtuw2x rd r1)
 
   | Pcvtx2w  rd            => OK (Asm.Pcvtx2w rd)
-  | Pnop                   => OK (Asm.Pnop)
+  | Pnop real              => OK (Asm.Pnop real)
   | PArith (PPAC Ppaciasp) => OK Asm.Ppaciasp
   | PArith (PPAC Pautiasp) => OK Asm.Pautiasp
   | PArith (PArithPP Pbits_of_float rd r1) =>

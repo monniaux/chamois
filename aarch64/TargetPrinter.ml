@@ -607,8 +607,7 @@ module Target(System: SYSTEM): TARGET =
     | Pfsel(rd, r1, r2, c) ->
         fprintf oc "	fcsel	%a, %a, %a, %s\n" dreg rd dreg r1 dreg r2 (condition_name c)
     (* No-op *)
-    | Pnop -> ()
-      (*fprintf oc "	nop\n"*)
+    | Pnop real -> if real then  output_string oc "	nop\n"
     (* Pointer authentication *)
     | Ppaciasp ->
        output_string oc "	hint	25 // paciasp\n"

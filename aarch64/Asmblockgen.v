@@ -303,7 +303,7 @@ Definition storeptr_bc (src: ireg) (base: iregsp) (ofs: ptrofs) (k: bcode): bcod
 Definition make_epilogue (f: Machblock.function) : bcode :=
   let pac :=
     match f.(fn_retaddr_pac) with
-    | PAC.PAC_NONE => Pnop
+    | PAC.PAC_NONE => Pnop false
     | PAC.PAC_KEYA => PPAC Pautiasp
     end in
   loadptr_bc XSP f.(fn_retaddr_ofs) RA
@@ -640,10 +640,10 @@ Definition transl_op
       end
   | Ocopy _, a1 :: a2 :: nil =>
       assertion (mreg_eq res a1);
-      OK (Pnop ::bi k)
+      OK (Pnop false ::bi k)
   | Ocopyimm _ _, a1 :: nil =>
       assertion (mreg_eq res a1);
-      OK (Pnop ::bi k)
+      OK (Pnop false ::bi k)
   | Ointconst n, nil =>
       do rd <- ireg_of res;
       OK (loadimm32 rd n k)
@@ -1192,7 +1192,7 @@ Program Definition cons_bblocks (ll: list label) (bdy: list basic) (ex: option c
   match ex with
   | None =>
     match bdy with
-    | nil => {| header := ll; body:= Pnop::nil; exit := None |} :: nil
+    | nil => {| header := ll; body:= Pnop false ::nil; exit := None |} :: nil
     | _ => {| header := ll; body:= bdy; exit := None |} :: nil
     end
   | _ =>
@@ -1258,7 +1258,7 @@ Fixpoint transl_blocks (f: Machblock.function) (lmb: list Machblock.bblock) (ep:
 Program Definition make_prologue (f:  Machblock.function) (k:bblocks) :=
   let pac :=
     match f.(fn_retaddr_pac) with
-    | PAC.PAC_NONE => Pnop
+    | PAC.PAC_NONE => Pnop false
     | PAC.PAC_KEYA => PPAC Ppaciasp
     end in
   {| header := nil; body :=

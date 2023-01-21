@@ -288,7 +288,7 @@ let basic_rec i =
   | Pcvtuw2x (rd, r1) ->
       cvtuw2x_rec (PBasic i) (reg_of_ireg rd) (reg_of_ireg r1)
   | Pcvtx2w rd -> cvtx2w_rec (PBasic i) (reg_of_ireg rd)
-  | Pnop -> nop_rec (PBasic i)
+  | Pnop _ -> nop_rec (PBasic i)
 
 let builtin_rec i ef args res =
   { inst = i; write_locs = [ Mem ]; read_locs = [ Mem ]; is_control = true }

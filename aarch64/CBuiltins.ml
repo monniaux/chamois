@@ -44,6 +44,8 @@ let builtins = {
     (* Synchronization *)
     "__builtin_fence",
       (TVoid [], [], false);
+    "__builtin_nop",
+      (TVoid [], [], false);
     (* Integer arithmetic *)
     "__builtin_cls",
       (TInt(IInt, []), [TInt(IInt, [])], false);

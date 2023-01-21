@@ -341,7 +341,7 @@ Inductive basic : Type :=
   | Pcvtsw2x (rd: ireg) (r1: ireg)                                    (**r sign-extend 32-bit int to 64-bit *)
   | Pcvtuw2x (rd: ireg) (r1: ireg)                                    (**r zero-extend 32-bit int to 64-bit *)
   | Pcvtx2w (rd: ireg)                                                (**r retype a 64-bit int as a 32-bit int *)
-  | Pnop                                                              (**r no operation *)
+  | Pnop (real: bool)                                                 (**r no operation *)
 (* NOT USED IN THE SEMANTICS !
   | Pcfi_adjust (ofs: int)                                            (**r .cfi_adjust debug directive *)
   | Pcfi_rel_offset (ofs: int)                                        (**r .cfi_rel_offset debug directive *)
@@ -962,7 +962,7 @@ Definition exec_basic (b: basic) (rs: regset) (m: mem): outcome :=
       Next (rs#rd <- (Val.longofintu rs#r1)) m
   | Pcvtx2w rd =>
       Next (rs#rd <- (Val.loword rs#rd)) m
-  | Pnop => Next rs m
+  | Pnop _ => Next rs m
   end.
 
 (**  execution of the body of a bblock *)

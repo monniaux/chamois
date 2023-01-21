@@ -326,7 +326,7 @@ Inductive instruction: Type :=
   | Pbtbl (r1: ireg) (tbl: list label)                                (**r N-way branch through a jump table *)
   | Pbuiltin (ef: external_function)
              (args: list (builtin_arg preg)) (res: builtin_res preg)  (**r built-in function (pseudo) *)
-  | Pnop                                                              (**r no operation *)
+  | Pnop (real : bool)                                                (**r no operation : either no instruction (false) or nop (true) *)
   | Pcfi_adjust (ofs: int)                                            (**r .cfi_adjust debug directive *)
   | Pcfi_rel_offset (ofs: int)                                        (**r .cfi_rel_offset debug directive *)
   | Ppaciasp
@@ -1291,7 +1291,7 @@ Definition exec_instr (f: function) (i: instruction) (rs: regset) (m: mem) : out
       exec_store_double chk1 chk2 a rs#rs1 rs#rs2 rs m
   | Pstpd rs1 rs2 chk1 chk2 a =>
       exec_store_double chk1 chk2 a rs#rs1 rs#rs2 rs m
-  | Pnop => Next (nextinstr rs) m
+  | Pnop _ => Next (nextinstr rs) m
   | Ppaciasp => Next (nextinstr
               (rs#RA <- (PAC.pointer_auth_encode_keyA (rs#RA) (rs#SP)))) m
   | Pautiasp => Next (nextinstr

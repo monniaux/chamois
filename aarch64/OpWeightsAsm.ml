@@ -82,7 +82,8 @@ module Cortex_A53 = struct
     | PBasic (Pcvtsw2x (_, _)) -> 2
     | PBasic (Pcvtuw2x (_, _)) -> 2
     | PBasic (Pcvtx2w _) -> 1
-    | PBasic (Pnop) -> 0
+    | PBasic (Pnop true) -> 1 
+    | PBasic (Pnop false) -> 0 
     | PControl _ -> 6
 
   let resources_of_op (i : instruction) (nargs : int) =
@@ -126,7 +127,8 @@ module Cortex_A53 = struct
     | PBasic (Pcvtsw2x (_, _)) -> [| 1; 1; 0; 0 |]
     | PBasic (Pcvtuw2x (_, _)) -> [| 1; 1; 0; 0 |]
     | PBasic (Pcvtx2w _) -> [| 1; 1; 0; 0 |]
-    | PBasic (Pnop) -> [| 0; 0; 0; 0 |]
+    | PBasic (Pnop false) -> [| 0; 0; 0; 0 |]
+    | PBasic (Pnop true) -> [| 1; 1; 0; 0 |]
     | PControl _ -> resource_bounds
 
   (*let non_pipelined_resources_of_op (op : operation) (nargs : int) =

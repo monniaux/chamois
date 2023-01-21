@@ -262,7 +262,7 @@ let update_pot_rep_basic inst insta stype =
   | Pcvtx2w rd ->
       pot_rep := affect_symb_mem (dreg_of_ireg rd) insta !pot_rep stype;
       pot_rep := read_symb_mem (dreg_of_ireg rd) insta !pot_rep stype
-  | Pnop -> ());
+  | Pnop _ -> ());
   Hashtbl.replace symb_mem stype pot_rep
 
 (* This is useful to manage the case were the immofs
@@ -431,7 +431,7 @@ let pair_rep_inv insta =
               (* The two lines below are used to filter the elected candidate *)
               let filt x = x != rep in
               pot_rep := List.filter filt !pot_rep;
-              insta.(rep) <- Pnop;
+              insta.(rep) <- Pnop false;
               if min_is_rev n n1 then (
                 if debug then
                   eprintf "LDP_BACK_SPACED_PEEP_IMM_INC_%a\n" print_ph_ty ld_t;
@@ -463,7 +463,7 @@ let pair_rep_inv insta =
               (* The two lines below are used to filter the elected candidate *)
               let filt x = x != rep in
               pot_rep := List.filter filt !pot_rep;
-              insta.(rep) <- Pnop;
+              insta.(rep) <- Pnop false;
               if debug then
                 eprintf "STP_BACK_SPACED_PEEP_IMM_INC_%a\n" print_ph_ty st_t;
               insta.(i) <-
@@ -520,7 +520,7 @@ let pair_rep insta =
                        chunk_load ldi2,
                        chunk_load ldi1,
                        ADimm (b1, n2) )));
-            insta.(i + 1) <- Pnop)
+            insta.(i + 1) <- Pnop false)
     (* Non-consecutive ldr *)
     | PLoad (PLd_rd_a (ldi, rd1, ADimm (b1, n1))), _ ->
         if is_compat_load ldi then (
@@ -535,7 +535,7 @@ let pair_rep insta =
               (* The two lines below are used to filter the elected candidate *)
               let filt x = x != rep in
               pot_rep := List.filter filt !pot_rep;
-              insta.(rep) <- Pnop;
+              insta.(rep) <- Pnop false;
               if min_is_rev n n1 then (
                 if debug then
                   eprintf "LDP_FORW_SPACED_PEEP_IMM_INC_%a\n" print_ph_ty ld_t;
@@ -572,7 +572,7 @@ let pair_rep insta =
                      chunk_store sti1,
                      chunk_store sti2,
                      ADimm (b1, n1) ));
-            insta.(i + 1) <- Pnop)
+            insta.(i + 1) <- Pnop false)
     (* Non-consecutive str *)
     | PStore (PSt_rs_a (sti, rd1, ADimm (b1, n1))), _ ->
         if is_compat_store sti then (
@@ -589,7 +589,7 @@ let pair_rep insta =
               (* The two lines below are used to filter the elected candidate *)
               let filt x = x != rep in
               pot_rep := List.filter filt !pot_rep;
-              insta.(rep) <- Pnop;
+              insta.(rep) <- Pnop false;
               if debug then
                 eprintf "STP_FORW_SPACED_PEEP_IMM_INC_%a\n" print_ph_ty st_t;
               insta.(i) <-

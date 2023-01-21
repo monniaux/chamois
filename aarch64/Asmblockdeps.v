@@ -1241,7 +1241,7 @@ Definition trans_basic (b: basic) : inst :=
   | Pcvtsw2x rd r1 => [(#rd, Op (Cvtsw2x) (PReg (#r1) @ Enil))]
   | Pcvtuw2x rd r1 => [(#rd, Op (Cvtuw2x) (PReg (#r1) @ Enil))]
   | Pcvtx2w rd => [(#rd, Op (Cvtx2w) (PReg (#rd) @ Enil))]
-  | Pnop => []
+  | Pnop _ => []
   end.
 
 Fixpoint trans_body (b: list basic) : list L.inst :=

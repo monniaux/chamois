@@ -358,7 +358,7 @@ let expand_builtin_inline name args res =
      ()
   (* No operation *)
   | "__builtin_nop", [], _ ->
-     emit Pnop
+     emit (Pnop true)
   (* Optimization hint *)
   | "__builtin_unreachable", [], _ ->
      ()

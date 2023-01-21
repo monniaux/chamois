@@ -92,7 +92,7 @@ Program Definition coalesce_pac (bb : bblock) :=
   match (List.rev bb.(body)), (bb.(exit)) with
   | ((PArith (PPAC Pautiasp))::rest), Some (PCtlFlow (Pret X30)) =>
       {| header := bb.(header);
-          body  := List.rev (Pnop :: rest);
+          body  := List.rev (Pnop false :: rest);
           exit  := Some (PCtlFlow Pretaa) |}
   | _, _ => bb
   end.
