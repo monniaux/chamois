@@ -35,6 +35,8 @@ let builtins = {
     "__builtin_va_list", va_list_type;
   ];
   builtin_functions = [
+    "__builtin_nop",
+      (TVoid [], [], false);
     (* Float arithmetic *)
     "__builtin_fmax",
       (TFloat(FDouble, []), [TFloat(FDouble, []); TFloat(FDouble, [])], false);

@@ -344,10 +344,10 @@ Definition transl_op
       mk_mov (preg_of res) (preg_of a1) k
   | Ocopy _, a1 :: a2 :: nil =>      
       assertion (mreg_eq res a1);
-      OK (Pnop :: k)
+      OK (Pnop false :: k)
   | Ocopyimm _ _, a1 :: nil =>
       assertion (mreg_eq res a1);
-      OK (Pnop :: k)
+      OK (Pnop false :: k)
   | Ointconst n, nil =>
       do r <- ireg_of res;
       OK ((if Int.eq_dec n Int.zero then Pxorl_r r else Pmovl_ri r n) :: k)
