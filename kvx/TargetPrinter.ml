@@ -393,7 +393,7 @@ module Target (*: TARGET*) =
           | _ ->
               assert false
          end
-      | Pnop -> (* FIXME fprintf oc "	nop\n" *) ()
+      | Pnop real -> if real then output_string oc "	nop\n"
       | Psemi -> fprintf oc ";;\n"
 
       | Pclzll (rd, rs) -> fprintf oc "	clzd %a = %a\n" ireg rd ireg rs

@@ -396,6 +396,7 @@ let expand_builtin_inline name args res = let open Asmvliw in
   (* Synchronization *)
   | "__builtin_membar", [], _ ->
      ()
+  | "__builtin_nop", [], _ -> emit (Pnop true)
   (* Vararg stuff *)
   | "__builtin_va_start", [BA(IR a)], _ ->
      expand_builtin_va_start a

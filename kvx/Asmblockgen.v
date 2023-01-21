@@ -319,7 +319,7 @@ Definition btest_for_cmpudz (c: comparison) :=
 Definition conditional_move (cond0 : condition0) (rc rd rs : ireg) :
   res basic :=
   if ireg_eq rd rs
-  then OK Pnop
+  then OK (Pnop false)
   else
     (match cond0 with
      | Ccomp0 cmp =>
@@ -418,10 +418,10 @@ Definition transl_op
       end
   | Ocopy _, a1 :: a2 :: nil =>
       assertion (mreg_eq res a1);
-      OK (Pnop ::i k)
+      OK (Pnop false ::i k)
   | Ocopyimm _ _, a1 :: nil =>
       assertion (mreg_eq res a1);
-      OK (Pnop ::i k)
+      OK (Pnop false ::i k)
   | Ointconst n, nil =>
       do rd <- ireg_of res;
       OK (loadimm32 rd n ::i k)
@@ -1177,7 +1177,7 @@ Program Definition gen_bblocks (hd: list label) (c: list basic) (ctl: list instr
   match (extract_ctl ctl) with
   | None => 
       match c with
-      | nil => {| header := hd; body := Pnop::nil; exit := None |} :: nil
+      | nil => {| header := hd; body := Pnop false ::nil; exit := None |} :: nil
       | i::c => {| header := hd; body := ((i::c) ++ extract_basic ctl); exit := None |} :: nil
       end
   | Some (PExpand (Pbuiltin ef args res)) =>

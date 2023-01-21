@@ -600,7 +600,7 @@ Inductive basic : Type :=
   | Pfreeframe  (sz: Z) (pos: ptrofs)               (**r deallocate stack frame and restore previous frame *)
   | Pget    (rd: ireg) (rs: preg)                   (**r get system register *)
   | Pset    (rd: preg) (rs: ireg)                   (**r set system register *)
-  | Pnop                                            (**r virtual instruction that does nothing *)
+  | Pnop (real : bool)                                            (**r virtual instruction that does nothing *)
 .
 
 Coercion PLoad:         ld_instruction >-> basic.
@@ -1390,7 +1390,7 @@ Definition bstep (bi: basic) (rsr rsw: regset) (mr mw: mem) :=
     | RA => Next (rsw#ra <- (rsr#rd)) mw
     | _  => Stuck
     end
-  | Pnop => Next rsw mw
+  | Pnop _ => Next rsw mw
 end.
 
 (** *** parexec with writes-in-order *)

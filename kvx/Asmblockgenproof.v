@@ -613,8 +613,8 @@ Definition mb_remove_body (bb: MB.bblock) :=
   {| MB.header := MB.header bb; MB.body := nil; MB.exit := MB.exit bb |}.
 
 Lemma exec_straight_pnil:
-  forall c rs1 m1 rs2 m2,
-  exec_straight tge c rs1 m1 (Pnop ::g nil) rs2 m2 ->
+  forall c rs1 m1 rs2 m2 real,
+  exec_straight tge c rs1 m1 (Pnop real ::g nil) rs2 m2 ->
   exec_straight tge c rs1 m1 nil rs2 m2.
 Proof.
   intros. eapply exec_straight_trans. eapply H. econstructor; eauto.

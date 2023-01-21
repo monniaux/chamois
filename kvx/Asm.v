@@ -61,7 +61,7 @@ Inductive instruction : Type :=
   | Pbuiltin: external_function -> list (builtin_arg preg)
               -> builtin_res preg -> instruction   (**r built-in function (pseudo) *)
   | Psemi                                           (**r semi colon separating bundles *)
-  | Pnop                                            (**r instruction that does nothing *)
+  | Pnop (real : bool)                             (**r instruction that does nothing *)
 
   (** Control flow instructions *)
   | Pget    (rd: ireg) (rs: preg)                   (**r get system register *)
@@ -329,7 +329,7 @@ Definition basic_to_instruction (b: basic) :=
   (** Special basics *)
   | Asmvliw.Pget rd rs         => Pget rd rs
   | Asmvliw.Pset rd rs         => Pset rd rs
-  | Asmvliw.Pnop               => Pnop
+  | Asmvliw.Pnop real          => Pnop real
   | Asmvliw.Pallocframe sz pos => Pallocframe sz pos
   | Asmvliw.Pfreeframe sz pos  => Pfreeframe sz pos
 

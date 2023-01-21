@@ -93,13 +93,13 @@ Fixpoint coalesce_mem (insns : list basic) : list basic :=
                     let zofs3 := Ptrofs.signed ofs3 in
                     if (zofs2 =? zofs0 + 16) && (ireg_eq ra0 ra2) &&
                                              (zofs3 =? zofs0 + 24) && (ireg_eq ra0 ra3)
-                    then (PStore (PStoreORRO octuple ra0 ofs0)) :: Pnop :: Pnop :: Pnop :: (coalesce_mem t3)
-                    else (PStore (PStoreQRRO rs0rs1 ra0 ofs0)) :: Pnop :: (coalesce_mem t1)
-                  | None => (PStore (PStoreQRRO rs0rs1 ra0 ofs0)) :: Pnop :: (coalesce_mem t1)
+                    then (PStore (PStoreORRO octuple ra0 ofs0)) :: Pnop false :: Pnop false :: Pnop false :: (coalesce_mem t3)
+                    else (PStore (PStoreQRRO rs0rs1 ra0 ofs0)) :: Pnop false :: (coalesce_mem t1)
+                  | None => (PStore (PStoreQRRO rs0rs1 ra0 ofs0)) :: Pnop false :: (coalesce_mem t1)
                   end
-                | _ => (PStore (PStoreQRRO rs0rs1 ra0 ofs0)) :: Pnop :: (coalesce_mem t1)
+                | _ => (PStore (PStoreQRRO rs0rs1 ra0 ofs0)) :: Pnop false :: (coalesce_mem t1)
                 end
-              else (PStore (PStoreQRRO rs0rs1 ra0 ofs0)) :: Pnop :: (coalesce_mem t1)
+              else (PStore (PStoreQRRO rs0rs1 ra0 ofs0)) :: Pnop false :: (coalesce_mem t1)
             else h0 :: (coalesce_mem t0)
           | None => h0 :: (coalesce_mem t0)
           end
@@ -124,13 +124,13 @@ Fixpoint coalesce_mem (insns : list basic) : list basic :=
                     if (zofs2 =? zofs0 + 16) && (ireg_eq ra0 ra2) &&
                        (zofs3 =? zofs0 + 24) && (ireg_eq ra0 ra3) &&
                        negb (ireg_eq ra0 rd1) && negb (ireg_eq ra0 rd2)
-                    then (PLoad (PLoadORRO octuple ra0 ofs0)) :: Pnop :: Pnop :: Pnop :: (coalesce_mem t3)
-                    else (PLoad (PLoadQRRO rd0rd1 ra0 ofs0)) :: Pnop :: (coalesce_mem t1)
-                  | None  => (PLoad (PLoadQRRO rd0rd1 ra0 ofs0)) :: Pnop :: (coalesce_mem t1)
+                    then (PLoad (PLoadORRO octuple ra0 ofs0)) :: Pnop false :: Pnop false :: Pnop false :: (coalesce_mem t3)
+                    else (PLoad (PLoadQRRO rd0rd1 ra0 ofs0)) :: Pnop false :: (coalesce_mem t1)
+                  | None  => (PLoad (PLoadQRRO rd0rd1 ra0 ofs0)) :: Pnop false :: (coalesce_mem t1)
                   end
-                | _ =>  (PLoad (PLoadQRRO rd0rd1 ra0 ofs0)) :: Pnop :: (coalesce_mem t1)
+                | _ =>  (PLoad (PLoadQRRO rd0rd1 ra0 ofs0)) :: Pnop false :: (coalesce_mem t1)
                 end
-              else (PLoad (PLoadQRRO rd0rd1 ra0 ofs0)) :: Pnop :: (coalesce_mem t1)
+              else (PLoad (PLoadQRRO rd0rd1 ra0 ofs0)) :: Pnop false :: (coalesce_mem t1)
             else h0 :: (coalesce_mem t0)
           | None => h0 :: (coalesce_mem t0)
           end

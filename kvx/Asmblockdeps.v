@@ -844,7 +844,7 @@ Definition trans_basic (b: basic) : inst :=
                   | RA => [(#ra, PReg(#rd))]
                   | _ => [(#rd, Op Fail Enil)]
                   end
-  | Pnop => []
+  | Pnop _ => []
   end.
 
 Fixpoint trans_body (b: list basic) : list L.inst :=
