@@ -55,8 +55,6 @@ let builtins = {
       (TFloat(FDouble, []), [TInt(IULong, [])], false);
     "__builtin_float_of_bits",
       (TFloat(FFloat, []), [TInt(IUInt, [])], false);
-    "__builtin_nop",
-      (TVoid [], [], false);
   ]
 }
 

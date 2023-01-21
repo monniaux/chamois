@@ -23,8 +23,6 @@ let builtins = {
   ];
   (* The builtin list is inspired from the GCC file builtin_kvx.h *)
   builtin_functions = [ (* Some builtins are commented out because their opcode is not present (yet?) *)
-    "__builtin_nop",
-      (TVoid [], [], false);
       (* BCU Instructions *)
       "__builtin_kvx_await", (TVoid [], [], false); (* DONE *)
       "__builtin_kvx_barrier", (TVoid [], [], false); (* DONE *)

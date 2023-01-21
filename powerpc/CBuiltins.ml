@@ -140,9 +140,6 @@ let builtins = {
     (* bsel *)
     "__builtin_bsel",
       (TInt (IBool, []),[TInt(IBool, []);TInt(IBool, []);TInt(IBool, [])],false);
-    (* no operation *)
-    "__builtin_nop",
-      (TVoid [], [], false);
     (* Atomic operations *)
     "__builtin_atomic_exchange",
       (TVoid [], [TPtr (TInt(IInt, []),[]);TPtr (TInt(IInt, []),[]);TPtr (TInt(IInt, []),[])],false);

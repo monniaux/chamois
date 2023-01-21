@@ -184,6 +184,8 @@ let builtins_generic = {
   builtin_functions =
     ais_annot_functions @
     [
+    "__builtin_nop",
+      (TVoid [], [], false);
     (* Integer arithmetic *)
     "__builtin_bswap64",
     (TInt(IULongLong, []), [TInt(IULongLong, [])], false);
