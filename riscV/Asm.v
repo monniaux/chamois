@@ -350,7 +350,7 @@ Inductive instruction : Type :=
   | Pbuiltin: external_function -> list (builtin_arg preg)
               -> builtin_res preg -> instruction    (**r built-in function (pseudo) *)
   | Pselectl (rd: ireg) (rb: ireg0) (rt: ireg0) (rf: ireg0)
-  | Pnop : instruction.                             (**r nop instruction *)
+  | Pnop (real: bool).                             (**r nop instruction *)
 
 
 (** The pseudo-instructions are the following:
@@ -983,7 +983,7 @@ Definition exec_instr (f: function) (i: instruction) (rs: regset) (m: mem) : out
       end
   | Pbuiltin ef args res =>
       Stuck (**r treated specially below *)
-  | Pnop => Next (nextinstr rs) m (**r Pnop is used by an oracle during expansion *)
+  | Pnop _ => Next (nextinstr rs) m (**r Pnop is used by an oracle during expansion *)
 
   (** The following instructions and directives are not generated directly by Asmgen,
       so we do not model them. *)

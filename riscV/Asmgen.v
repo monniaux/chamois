@@ -485,10 +485,10 @@ Definition transl_op
       end
   | Ocopy _, a1 :: a2 :: nil =>      
       assertion (mreg_eq res a1);
-      OK (Pnop :: k)
+      OK (Pnop false :: k)
   | Ocopyimm _ _, a1 :: nil =>
       assertion (mreg_eq res a1);
-      OK (Pnop :: k)
+      OK (Pnop false :: k)
   | Ointconst n, nil =>
       do rd <- ireg_of res;
       OK (loadimm32 rd n k)
@@ -968,7 +968,7 @@ Definition transl_op
       do rd <- ireg_of res;
       do r2 <- ireg_of a2;
       if ireg_eq rd r2 then
-        OK (Pnop :: k)
+        OK (Pnop false :: k)
       else
         OK (Pmv rd r2 :: k)
 

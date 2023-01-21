@@ -648,7 +648,7 @@ let expand_builtin_inline name args res =
                           emit (Pmulhuw (rh, X a, X b)))
   (* No operation *)
   | "__builtin_nop", [], _ ->
-     emit Pnop
+     emit (Pnop true)
   (* Optimization hint *)
   | "__builtin_unreachable", [], _ ->
      ()
