@@ -32,11 +32,11 @@ COMPILE_CFILES=$(filter-out $(COMPILE_BAD), $(COMPILE_ALL_CFILES))
 COMPILE_SFILES=$(COMPILE_CFILES:.c=.s)
 
 # The programs that currently don't work with CompCert
-EXECUTE_WRONG= 20050929-1.c # compile bug, official CompCert bug #471
-EXECUTE_WRONG+= wchar_t-1.c # aarch64?
+#EXECUTE_WRONG= 20050929-1.c # compile bug, official CompCert bug #471 (fixed 800017c36c15774bdcc7dc5b318fa9606caa4170)
+#EXECUTE_WRONG+= wchar_t-1.c # aarch64?
 #EXECUTE_CRASH= 20030714-1.out # official CompCert bug #472 (fixed 3845996aa69a8386d438265add80b5b66116eeaa)
-EXECUTE_CRASH+= stdarg-2.out # official CompCert bug #473
-EXECUTE_CRASH+= va-arg-21.out # official CompCert bug #474
+#EXECUTE_CRASH+= stdarg-2.out # official CompCert bug #473 (fixed 3ebc2e9bd947aa213f2bc5eaf19fe9ffc8f9b5ca)
+#EXECUTE_CRASH+= va-arg-21.out # official CompCert bug #474 (fixed 800017c36c15774bdcc7dc5b318fa9606caa4170)
 
 EXECUTE_BAD= $(addprefix execute/, $(EXECUTE_WRONG) $(file < execute_bad.lst) $(file < execute_bad_manual.lst) $(file < execute_syntax.lst) $(file < execute_toobig.lst))
 
