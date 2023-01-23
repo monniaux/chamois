@@ -5,7 +5,7 @@ EXECUTE=
 CURL=curl
 
 #TARXZ=https://ftp.gnu.org/gnu/gcc/gcc-12.2.0/gcc-12.2.0.tar.xz
-TARXZ=ftp://ftp.lip6.fr/pub/gcc/releases/gcc-12.2.0/gcc-12.2.0.tar.xz
+TARXZ=https://ftp.lip6.fr/pub/gcc/releases/gcc-12.2.0/gcc-12.2.0.tar.xz
 
 all: download
 .PHONY: all
