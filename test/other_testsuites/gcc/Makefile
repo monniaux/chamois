@@ -34,7 +34,7 @@ COMPILE_SFILES=$(COMPILE_CFILES:.c=.s)
 # The programs that currently don't work with CompCert
 EXECUTE_WRONG= 20050929-1.c # compile bug, official CompCert bug #471
 EXECUTE_WRONG+= wchar_t-1.c # aarch64?
-EXECUTE_CRASH= 20030714-1.out # official CompCert bug #472
+#EXECUTE_CRASH= 20030714-1.out # official CompCert bug #472 (fixed 3845996aa69a8386d438265add80b5b66116eeaa)
 EXECUTE_CRASH+= stdarg-2.out # official CompCert bug #473
 EXECUTE_CRASH+= va-arg-21.out # official CompCert bug #474
 
