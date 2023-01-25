@@ -224,8 +224,8 @@ Processing options:
   -fpostpass= <optim> Perform postpass scheduling with the specified optimization [list]
                    (<optim>=list: list scheduling, <optim>=ilp: ILP, <optim>=greedy: just packing bundles)
   -fcoalesce-mem Perform load pairing by peephole on aarch64 and kvx [on]
-  -fexpanse-rtlcond Expanse branches on riscv [off]
-  -fexpanse-others Expanse operations on riscv [off]
+  -fexpanse-rtlcond Expanse branches on riscv [on
+  -fexpanse-others Expanse operations on riscv [on]
   -flct Run the Lazy Code Transformations oracle [on]
   -flct-trap Support trapping operations in LCT [on]
   -flct-sr Support strength-reduction in LCT for riscv [on]
@@ -245,7 +245,7 @@ Processing options:
   -funrollbody n  Unrolls once the body of innermost loops of size n (not counting Inops) [0]
   -flooprotate n  Duplicates the header (condition computation part) of innermost loops to perform a loop rotate [0]
                   Doesn't duplicate if the size of that header is strictly greater than n
-  -fforward-moves   Forward moves after CSE
+  -fforward-moves   Forward moves after CSE [on]
   -freg-renaming Register renaming [off]
   -freg-renaming= <policy>  Register renaming [backward] (<policy>=forward: forward renaming, <policy>=backward: backward renaming)
   -fif-lift If-lifting scheduling [off]
