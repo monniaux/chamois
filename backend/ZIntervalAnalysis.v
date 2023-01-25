@@ -105,9 +105,20 @@ Module ZIntervalAADomain(IR : IRspec) <: AADomain IR.
     let a := eval_static_operation op (aregs ae args) in
     Some (AE.set res a ae).
 
+  Program Definition uint32_full_range := Int_Modulus_Interval.mkmod_interval (Interval.mkinterval 0 4294967295 _) _ _.
+  Program Definition uint16_full_range := Int_Modulus_Interval.mkmod_interval (Interval.mkinterval 0 65535 _) _ _.
+  Program Definition uint8_full_range := Int_Modulus_Interval.mkmod_interval (Interval.mkinterval 0 255 _) _ _.
+
   Definition transfer_load (_ : prog_info) (trap : trapping_mode) (chk : memory_chunk) (addr : addressing)
-                           (args : list reg) (res : reg) (ae : astate): VA.t :=
-    Some (AE.set res Itop ae).
+             (args : list reg) (res : reg) (ae : astate): VA.t :=
+    let itv :=
+      match chk with
+      | Mint32 => if Archi.ptr64 then Iint true uint32_full_range else Itop
+      | Mint16unsigned => Iint true uint16_full_range
+      | Mint8unsigned => Iint true uint8_full_range
+      | _ => Itop
+      end in
+    Some (AE.set res itv ae).
 
   Definition transfer_store (_ : prog_info) (chk : memory_chunk) (addr : addressing) (args : list reg)
                             (src : reg) (ae : astate): VA.t :=
@@ -368,7 +379,40 @@ Module ZIntervalAADomain(IR : IRspec) <: AADomain IR.
       asmatch pi ge gh sp (rs#res <- v) m s1.
   Proof.
     eexists; split. reflexivity.
-    apply ematch_update; eauto with ival.
+    apply ematch_update. { eauto with ival. }
+    inv LOAD; cycle 1.
+    { destruct chunk; try constructor;
+      destruct Archi.ptr64; constructor. }
+    unfold Mem.loadv in *; destruct a; try discriminate.
+    pose proof (Mem.load_rettype _ _ _ _ _ LOAD0) as RETTYPE.
+    destruct chunk; cbn in RETTYPE; destruct v.
+    all: try contradiction.
+    all: try (constructor ; fail).
+    all: try (destruct Archi.ptr64; constructor; fail).
+    all: try (cbn in RETTYPE; rewrite RETTYPE; constructor; fail).
+    { constructor.
+      assert (0 <= 8 < Int.zwordsize) as WSIZE.
+      { change Int.zwordsize with 32. lia. }
+      pose proof (Int.zero_ext_range 8 i0 WSIZE) as RANGE.
+      rewrite RETTYPE.
+      change (two_p 8) with 256 in *.
+      unfold uint8_full_range. constructor; cbn; lia.
+    }
+    { constructor.
+      assert (0 <= 16 < Int.zwordsize) as WSIZE.
+      { change Int.zwordsize with 32. lia. }
+      pose proof (Int.zero_ext_range 16 i0 WSIZE) as RANGE.
+      rewrite RETTYPE.
+      change (two_p 16) with 65536 in *.
+      unfold uint16_full_range. constructor; cbn; lia.
+    }
+    all: 
+      destruct Archi.ptr64; try (constructor; fail);
+      constructor;
+      pose proof (Int.unsigned_range i0);
+      change  Int_Modulus_Interval.modulus with 4294967296 in *;
+      unfold uint32_full_range; constructor; cbn; lia.
+    
   Qed.
 
   Lemma transfer_store_correct chunk addr args a src m'

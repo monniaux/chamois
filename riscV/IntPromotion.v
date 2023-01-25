@@ -16,14 +16,15 @@ Qed.
 
 Definition is_Iint (v : ival): bool :=
   match v with
-  | Iint _ => true
+  | Iint false _ => true
   | _ => false
   end.
 
 Lemma inv_is_Iint v:
-  is_Iint v = true -> exists i, v = Iint i.
+  is_Iint v = true -> exists i, v = Iint false i.
 Proof.
-  case v; try discriminate 1; eauto.
+  unfold is_Iint; destruct v; try discriminate.
+  destruct b. discriminate. eauto.
 Qed.
 
 Definition mk_op_prom1 (op' : operation) (usg sgn : bool) (args : list bool) (res : bool) : op_promotion :=
@@ -35,12 +36,12 @@ Definition promote_operation (op : operation) (args : list ival) : op_promotion 
       mk_op_prom (Some Omove) (Some Omove) [true] true
   | Ointconst n,     []                 =>
       mk_op_prom (Some (Olongconst (promote false n))) (Some (Olongconst (promote true n))) [] true
-  | Oadd,            [Iint i1; Iint i2] =>
+  | Oadd,            [Iint b1 i1; Iint b2 i2] =>
       mk_op_prom1 Oaddl
         (is_in_unsigned_range (Itv.add (Itv32.mod_itv        i1) (Itv32.mod_itv        i2)))
         (is_in_signed_range   (Itv.add (zinterval_sgn_of_usg i1) (zinterval_sgn_of_usg i2)))
         [true; true] true
-  | Oaddimm n,       [Iint i1]          =>
+  | Oaddimm n,       [Iint b1 i1]          =>
       mk_op_prom
         (if is_in_unsigned_range (Itv.add (Itv32.mod_itv i1) (Itv.intconst (Int.unsigned n)))
          then Some (Oaddlimm (promote false n))
@@ -52,12 +53,12 @@ Definition promote_operation (op : operation) (args : list ival) : op_promotion 
         (ASSERT (is_in_signed_range (Itv.add (zinterval_sgn_of_usg i1) (Itv.intconst (Int.signed n)))) IN
          Some (Oaddlimm (promote true n)))
         [true] true
-  | Osub,            [Iint i1; Iint i2] =>
+  | Osub,            [Iint b1 i1; Iint b2 i2] =>
       mk_op_prom1 Osubl
         (is_in_unsigned_range (Itv.sub (Itv32.mod_itv        i1) (Itv32.mod_itv        i2)))
         (is_in_signed_range   (Itv.sub (zinterval_sgn_of_usg i1) (zinterval_sgn_of_usg i2)))
         [true; true] true
-  | Oshl,            [Iint i1; Iint i2] =>
+  | Oshl,            [Iint b1 i1; Iint b2 i2] =>
       mk_op_prom
         (ASSERT (zlt (Itv.itv_hi (Itv32.mod_itv i2)) Int.zwordsize &&
                  is_in_unsigned_range (Itv.shl (Itv32.mod_itv i1) (Itv32.mod_itv i2)
@@ -65,7 +66,7 @@ Definition promote_operation (op : operation) (args : list ival) : op_promotion 
          Some Oshll)
         None
         [true; false] true
-  | Oshlimm n,       [Iint i1]          =>
+  | Oshlimm n,       [Iint b1 i1]          =>
       mk_op_prom
         (ASSERT (zlt (Int.unsigned n) Int.zwordsize &&
                  is_in_unsigned_range (Itv.shl (Itv32.mod_itv i1) (Itv.intconst (Int.unsigned n))
@@ -73,9 +74,9 @@ Definition promote_operation (op : operation) (args : list ival) : op_promotion 
          Some (Oshllimm n))
         None
         [true] true
-  | Ocast32signed,   [Iint i1]          =>
+  | Ocast32signed,   [Iint b1 i1]          =>
       mk_op_prom None (Some Omove) [true] false
-  | Ocast32unsigned, [Iint i1]          =>
+  | Ocast32unsigned, [Iint b1 i1]          =>
       mk_op_prom (Some Omove) None [true] false
   | _, _ =>
       op_prom_None
@@ -108,7 +109,7 @@ Local Ltac inv_hypothesis :=
   | H : list_forall2 _ _ (_ :: _) |- _ => inv H
   | H : list_forall2 _ _ nil |- _ => inv H
   | H : is_Iint _ = true |- _ => apply inv_is_Iint in H as (? & ->)
-  | H : vmatch _ (Iint _) |- _ => inv H
+  | H : vmatch _ (Iint _ _) |- _ => inv H
   | H : _ && _ = true |- _ => apply andb_prop in H as [? ?]
   | H : _ || _ = true |- _ => apply orb_prop  in H as [?|?]
   | H : proj_sumbool _ = true |- _ => apply proj_sumbool_true in H
@@ -157,7 +158,7 @@ Proof.
   intros; subst;
   repeat inv_hypothesis;
   unfold promotable_op; simpl;
-  try reflexivity;
+    try reflexivity;
   unfold promote, Int.add, Int64.add, Int.sub, Int64.sub, Int.shl, Int64.shl',
          Int.ltu, Int64.iwordsize', Int.iwordsize;
   try solve [repeat inv_hypothesis_unsafe; (idtac + unsigned_to_signed); slv_casts].

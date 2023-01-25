@@ -34,7 +34,7 @@ Module BTL_ZIntervalAADomain_Annotate <: BTL_AnalysisLib.BTL_AADomain_Annotate.
 
   Definition is_int_pos_ival (x : ival) : bool :=
     match x with
-    | Iint x => is_int_pos x
+    | Iint _ x => is_int_pos x
     | _ => false
     end.
 
@@ -65,6 +65,7 @@ Module BTL_ZIntervalAADomain_Annotate <: BTL_AnalysisLib.BTL_AADomain_Annotate.
   Proof.
     destruct a; simpl; try discriminate 1; intro.
     inversion MATCH; unfold val_promotes_eq; simpl; f_equal.
+    2: reflexivity.
     apply promote_pos_eq; eapply is_int_pos_sound; eauto.
   Qed.
 

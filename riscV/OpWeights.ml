@@ -13,13 +13,14 @@ module FU74 = struct
 
   let latency_of_op (op : operation) (nargs : int) =
     match op with
-    | OEmayundef _ -> 0
+    | OEmayundef _ | Ocast32signed -> 0
+    | Ocast8signed | Ocast16signed | Ocast32unsigned -> 2
     | Omove | Ointconst _ | Olongconst _
     | Oaddrsymbol (_, _)
-    | Oaddrstack _ | Ocast8signed | Ocast16signed | Oadd | Oaddimm _ | Oneg
+    | Oaddrstack _  | Oadd | Oaddimm _ | Oneg
     | Osub | Oand | Oandimm _ | Oor | Oorimm _ | Oxor | Oxorimm _ | Oshl
     | Oshlimm _ | Oshr | Oshrimm _ | Oshru | Oshruimm _ | Oshrximm _ | Olowlong
-    | Ocast32signed | Ocast32unsigned | Oaddl | Oaddlimm _ | Onegl | Osubl
+    | Oaddl | Oaddlimm _ | Onegl | Osubl
     | Oandl | Oandlimm _ | Oorl | Oorlimm _ | Oxorl | Oxorlimm _ | Oshll
     | Oshllimm _ | Oshrl | Oshrlimm _ | Oshrlu | Oshrluimm _ | Oshrxlimm _
     | Oselectl | Obits_of_single | Obits_of_float | OEseqw _ | OEsnew _
@@ -59,13 +60,14 @@ module FU74 = struct
 
   let resources_of_op (op : operation) (nargs : int) =
     match op with
-    | OEmayundef _ -> [| 0; 0; 0; 0; 0 |]
+    | OEmayundef _ | Ocast32signed -> [| 0; 0; 0; 0; 0 |]
+    | Ocast8signed | Ocast16signed | Ocast32unsigned
     | Omove | Ointconst _ | Olongconst _
     | Oaddrsymbol (_, _)
-    | Oaddrstack _ | Ocast8signed | Ocast16signed | Oadd | Oaddimm _ | Oneg
+    | Oaddrstack _ | Oadd | Oaddimm _ | Oneg
     | Osub | Oand | Oandimm _ | Oor | Oorimm _ | Oxor | Oxorimm _ | Oshl
     | Oshlimm _ | Oshr | Oshrimm _ | Oshru | Oshruimm _ | Oshrximm _ | Olowlong
-    | Ocast32signed | Ocast32unsigned | Oaddl | Oaddlimm _ | Onegl | Osubl
+    | Oaddl | Oaddlimm _ | Onegl | Osubl
     | Oandl | Oandlimm _ | Oorl | Oorlimm _ | Oxorl | Oxorlimm _ | Oshll
     | Oshllimm _ | Oshrl | Oshrlimm _ | Oshrlu | Oshrluimm _ | Oshrxlimm _
     | Oselectl | Obits_of_single | Obits_of_float | OEseqw _ | OEsnew _
@@ -185,11 +187,12 @@ module Rocket = struct
             1
         | Ccompf _ | Cnotcompf _ -> 2
         | Ccompfs _ | Cnotcompfs _ -> 2)
-    | OEmayundef _ -> 0
+    | OEmayundef _ | Ocast32signed -> 0
+    | Ocast8signed | Ocast16signed | Ocast32unsigned -> 2
     | _ -> 1
 
   let resources_of_op (op : operation) (nargs : int) =
-    match op with OEmayundef _ -> [| 0 |] | _ -> resource_bounds
+    match op with OEmayundef _ | Ocast32signed -> [| 0 |] | _ -> resource_bounds
 
   let non_pipelined_resources_of_op (op : operation) (nargs : int) =
     match op with

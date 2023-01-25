@@ -1137,23 +1137,29 @@ Module Int64_Modulus_Interval := Int64_Modulus_Interval_Bot.ModInt.
 
 Inductive ival :=
   | Itop : ival
-  | Iint : Int_Modulus_Interval.t -> ival
-  | Ilong : Int64_Modulus_Interval.t -> ival
+  | Iint : bool -> Int_Modulus_Interval.t -> ival
+  | Ilong : bool -> Int64_Modulus_Interval.t -> ival
+  | Iundef : ival                                              
   | Ibot : ival.
-
+ 
 Inductive vmatch : val -> ival -> Prop :=
-| vmatch_iitv : forall i itv,
+| vmatch_iitv : forall i b itv,
     Int_Modulus_Interval.zmatch (Int.unsigned i) itv ->
-    vmatch (Vint i) (Iint itv)
-| vmatch_litv : forall l itv,
+    vmatch (Vint i) (Iint b itv)
+| vmatch_undef_iitv : forall itv,
+    vmatch Vundef (Iint true itv)
+| vmatch_litv : forall l b itv,
     Int64_Modulus_Interval.zmatch (Int64.unsigned l) itv ->
-    vmatch (Vlong l) (Ilong itv)
+    vmatch (Vlong l) (Ilong b itv)
+| vmatch_undef_litv : forall itv,
+    vmatch Vundef (Ilong true itv)
+| vmatch_undef: vmatch Vundef Iundef
 | vmatch_top : forall v, vmatch v Itop.
 
 Global Hint Constructors vmatch : ival.
 
 Definition intconst i : ival :=
-  Iint ( Int_Modulus_Interval.intconst (Int.unsigned i)).
+  Iint false ( Int_Modulus_Interval.intconst (Int.unsigned i)).
 
 Lemma intconst_sound : forall i,
     vmatch (Vint i) (intconst i).
@@ -1166,7 +1172,7 @@ Proof.
 Qed.
 
 Definition longconst i : ival :=
-  Ilong ( Int64_Modulus_Interval.intconst (Int64.unsigned i)).
+  Ilong false ( Int64_Modulus_Interval.intconst (Int64.unsigned i)).
 
 Lemma longconst_sound : forall i,
     vmatch (Vlong i) (longconst i).
@@ -1180,7 +1186,7 @@ Qed.
   
 Definition add a1 a2 :=
   match a1, a2 with
-  | Iint i1, Iint i2 => Iint (Int_Modulus_Interval.add i1 i2)
+  | Iint b1 i1, Iint b2 i2 => Iint (orb b1 b2) (Int_Modulus_Interval.add i1 i2)
   | _, _ => Itop
   end.
 
@@ -1192,13 +1198,17 @@ Proof.
   intros.
   inv MATCHx; cbn; try constructor.
   inv MATCHy; cbn; try constructor.
-  unfold Int.add. rewrite Int.unsigned_repr_eq.
-  apply Int_Modulus_Interval.zmatch_add; assumption.
+  {
+    unfold Int.add. rewrite Int.unsigned_repr_eq.
+    apply Int_Modulus_Interval.zmatch_add; assumption.
+  }
+  { rewrite orb_true_r. constructor. }
+  destruct y; constructor.
 Qed.
   
 Definition sub a1 a2 :=
   match a1, a2 with
-  | Iint i1, Iint i2 => Iint (Int_Modulus_Interval.sub i1 i2)
+  | Iint b1 i1, Iint b2 i2 => Iint (orb b1 b2) (Int_Modulus_Interval.sub i1 i2)
   | _, _ => Itop
   end.
 
@@ -1210,13 +1220,17 @@ Proof.
   intros.
   inv MATCHx; cbn; try constructor.
   inv MATCHy; cbn; try constructor.
-  unfold Int.sub. rewrite Int.unsigned_repr_eq.
-  apply Int_Modulus_Interval.zmatch_sub; assumption.
+  {
+    unfold Int.sub. rewrite Int.unsigned_repr_eq.
+    apply Int_Modulus_Interval.zmatch_sub; assumption.
+  }
+  { rewrite orb_true_r. constructor. }
+  destruct y; constructor.
 Qed.
   
 Definition mul a1 a2 :=
   match a1, a2 with
-  | Iint i1, Iint i2 => Iint (Int_Modulus_Interval.mul i1 i2)
+  | Iint b1 i1, Iint b2 i2 => Iint (orb b1 b2) (Int_Modulus_Interval.mul i1 i2)
   | _, _ => Itop
   end.
 
@@ -1228,13 +1242,17 @@ Proof.
   intros.
   inv MATCHx; cbn; try constructor.
   inv MATCHy; cbn; try constructor.
-  unfold Int.mul. rewrite Int.unsigned_repr_eq.
-  apply Int_Modulus_Interval.zmatch_mul; assumption.
+  {
+    unfold Int.mul. rewrite Int.unsigned_repr_eq.
+    apply Int_Modulus_Interval.zmatch_mul; assumption.
+  }
+  { rewrite orb_true_r. constructor. }
+  destruct y; constructor.
 Qed.
   
 Definition addl a1 a2 :=
   match a1, a2 with
-  | Ilong i1, Ilong i2 => Ilong (Int64_Modulus_Interval.add i1 i2)
+  | Ilong b1 i1, Ilong b2 i2 => Ilong (orb b1 b2) (Int64_Modulus_Interval.add i1 i2)
   | _, _ => Itop
   end.
 
@@ -1246,13 +1264,17 @@ Proof.
   intros.
   inv MATCHx; cbn; try constructor.
   inv MATCHy; cbn; try constructor.
-  unfold Int64.add. rewrite Int64.unsigned_repr_eq.
-  apply Int64_Modulus_Interval.zmatch_add; assumption.
+  {
+    unfold Int64.add. rewrite Int64.unsigned_repr_eq.
+    apply Int64_Modulus_Interval.zmatch_add; assumption.
+  }
+  { rewrite orb_true_r. constructor. }
+  destruct y; constructor.
 Qed.
   
 Definition subl a1 a2 :=
   match a1, a2 with
-  | Ilong i1, Ilong i2 => Ilong (Int64_Modulus_Interval.sub i1 i2)
+  | Ilong b1 i1, Ilong b2 i2 => Ilong (orb b1 b2) (Int64_Modulus_Interval.sub i1 i2)
   | _, _ => Itop
   end.
 
@@ -1264,13 +1286,17 @@ Proof.
   intros.
   inv MATCHx; cbn; try constructor.
   inv MATCHy; cbn; try constructor.
-  unfold Int64.sub. rewrite Int64.unsigned_repr_eq.
-  apply Int64_Modulus_Interval.zmatch_sub; assumption.
+  {
+    unfold Int64.sub. rewrite Int64.unsigned_repr_eq.
+    apply Int64_Modulus_Interval.zmatch_sub; assumption.
+  }
+  { rewrite orb_true_r. constructor. }
+  destruct y; constructor.
 Qed.
   
 Definition mull a1 a2 :=
   match a1, a2 with
-  | Ilong i1, Ilong i2 => Ilong (Int64_Modulus_Interval.mul i1 i2)
+  | Ilong b1 i1, Ilong b2 i2 => Ilong (orb b1 b2) (Int64_Modulus_Interval.mul i1 i2)
   | _, _ => Itop
   end.
 
@@ -1282,49 +1308,104 @@ Proof.
   intros.
   inv MATCHx; cbn; try constructor.
   inv MATCHy; cbn; try constructor.
-  unfold Int64.mul. rewrite Int64.unsigned_repr_eq.
-  apply Int64_Modulus_Interval.zmatch_mul; assumption.
+  {
+    unfold Int64.mul. rewrite Int64.unsigned_repr_eq.
+    apply Int64_Modulus_Interval.zmatch_mul; assumption.
+  }
+  { rewrite orb_true_r. constructor. }
+  destruct y; constructor.
 Qed.
-                                         
+
 Inductive ige : ival -> ival -> Prop :=
-| Ige_int : forall i1 i2,
-    Int_Modulus_Interval.ge i1 i2 -> ige (Iint i1) (Iint i2)
-| Ige_long : forall i1 i2,
-    Int64_Modulus_Interval.ge i1 i2 -> ige (Ilong i1) (Ilong i2)
+| Ige_int : forall b1 i1 b2 i2,
+    Bool.le b2 b1 -> Int_Modulus_Interval.ge i1 i2 ->
+    ige (Iint b1 i1) (Iint b2 i2)
+| Ige_long : forall b1 i1 b2 i2,
+    Bool.le b2 b1 -> Int64_Modulus_Interval.ge i1 i2 ->
+    ige (Ilong b1 i1) (Ilong b2 i2)
 | Ige_top : forall x, ige Itop x
+| Ige_undef_int : forall i1, ige (Iint true i1) Iundef
+| Ige_undef_long : forall i1, ige (Ilong true i1) Iundef
+| Ige_undef : ige Iundef Iundef
 | Ige_bot : forall x, ige x Ibot.
+
+Lemma bool_le_refl: forall b, Bool.le b b.
+Proof.
+  destruct b; constructor.
+Qed.
 
 Lemma ige_refl: forall x, ige x x.
 Proof.
-  destruct x.
-  - constructor.
-  - constructor. apply Int_Modulus_Interval.ge_refl. constructor.
-  - constructor. apply Int64_Modulus_Interval.ge_refl. constructor.
-  - constructor.
+  destruct x; constructor.
+  - apply bool_le_refl.
+  - apply Int_Modulus_Interval.ge_refl. constructor.
+  - apply bool_le_refl.
+  - apply Int64_Modulus_Interval.ge_refl. constructor.
+Qed.
+
+Lemma bool_le_trans: forall b1 b2 b3,
+    Bool.le b1 b2 -> Bool.le b2 b3 -> Bool.le b1 b3.
+Proof.
+  unfold Bool.le.
+  intros.
+  destruct b1, b2, b3; trivial.
 Qed.
 
 Lemma ige_trans: forall x y z, ige x y -> ige y z -> ige x z.
 Proof.
-  intros. inv H; inv H0; constructor.
+  intros. inv H; inv H0; try constructor.
+  - eapply bool_le_trans; eassumption.
   - eapply Int_Modulus_Interval.ge_trans; eassumption.
+  - destruct b1. constructor. discriminate.
+  - eapply bool_le_trans; eassumption.
   - eapply Int64_Modulus_Interval.ge_trans; eassumption.
+  - destruct b1. constructor. discriminate.
 Qed.
 
 Definition ilub x y :=
   match x, y with
   | Ibot, x | x, Ibot => x
-  | (Iint i1), (Iint i2) => Iint (Int_Modulus_Interval.lub i1 i2)
-  | (Ilong i1), (Ilong i2) => Ilong (Int64_Modulus_Interval.lub i1 i2)
+  | Iundef, (Iint b1 i1)  | (Iint b1 i1), Iundef => Iint true i1
+  | Iundef, Iundef => Iundef
+  | Iundef, (Ilong b1 i1) => Ilong true i1
+  | (Ilong b1 i1), Iundef => Ilong true i1
+  | (Iint b1 i1), (Iint b2 i2) =>
+      Iint (orb b1 b2) (Int_Modulus_Interval.lub i1 i2)
+  | (Ilong b1 i1), (Ilong b2 i2) =>
+      Ilong (orb b1 b2) (Int64_Modulus_Interval.lub i1 i2)
   | _, _ => Itop
   end.
+
+Lemma orb_le1: forall b b0, Bool.le b (b || b0).
+Proof.
+  destruct b, b0; cbn; trivial.
+Qed.
+
+Lemma orb_le2: forall b b0, Bool.le b (b0 || b).
+Proof.
+  destruct b, b0; cbn; trivial.
+Qed.
+
+Lemma bool_le_true: forall b, Bool.le b true.
+Proof.
+  destruct b; cbn; trivial.
+Qed.
 
 Lemma ige_lub_left : forall x y,
     ige (ilub x y) x.
 Proof.
   destruct x; destruct y; cbn; constructor.
+  - apply orb_le1.
   - apply Int_Modulus_Interval.ge_lub_left.
+  - apply bool_le_true.
   - apply Int_Modulus_Interval.ge_refl. constructor.
+  - apply bool_le_refl.
+  - apply Int_Modulus_Interval.ge_refl. constructor.
+  - apply orb_le1.
   - apply Int64_Modulus_Interval.ge_lub_left.
+  - apply bool_le_true.
+  - apply Int64_Modulus_Interval.ge_refl. constructor.
+  - apply bool_le_refl.
   - apply Int64_Modulus_Interval.ge_refl. constructor.
 Qed.
 
@@ -1332,24 +1413,41 @@ Lemma ige_lub_right : forall x y,
     ige (ilub x y) y.
 Proof.
   destruct x; destruct y; cbn; constructor.
+  - apply orb_le2.
   - apply Int_Modulus_Interval.ge_lub_right.
+  - apply orb_le2.
   - apply Int64_Modulus_Interval.ge_lub_right.
+  - apply bool_le_true.
   - apply Int_Modulus_Interval.ge_refl. constructor.
+  - apply bool_le_true.
   - apply Int64_Modulus_Interval.ge_refl. constructor.
+  - apply bool_le_refl.
+  - apply Int_Modulus_Interval.ge_refl. constructor.
+  - apply bool_le_refl.
+  - apply Int64_Modulus_Interval.ge_refl. constructor.
+Qed.
+
+Lemma bool_le_least:
+  forall b1 b2 b3,
+    Bool.le b2 b1 -> Bool.le b3 b1 -> Bool.le (b2 || b3) b1.
+Proof.
+  unfold Bool.le.
+  destruct b1, b2, b3; cbn; trivial.
 Qed.
 
 Lemma ilub_least:
   forall r p q, ige r p -> ige r q -> ige r (ilub p q).
 Proof.
-  intros. inv H; inv H0; constructor;
+  intros. inv H; inv H0; try constructor; cbn;
             auto using Int_Modulus_Interval.lub_least,
-            Int64_Modulus_Interval.lub_least.
+            Int64_Modulus_Interval.lub_least, bool_le_least.
 Qed.
 
 Definition ieq_dec (x y : ival) : {x=y} + {x<>y}.
 Proof.
   generalize Int_Modulus_Interval.eq_dec.
   generalize Int64_Modulus_Interval.eq_dec.
+  generalize bool_dec.
   decide equality.
 Qed.
 
@@ -1557,8 +1655,8 @@ Qed.
 Definition iwiden x y :=
   match x, y with
   | Ibot, x | x, Ibot => x
-  | (Iint i1), (Iint i2) => Iint (int_widen i1 i2)
-  | (Ilong i1), (Ilong i2) => Ilong (long_widen i1 i2)
+  | (Iint b1 i1), (Iint b2 i2) => Iint (orb b1 b2) (int_widen i1 i2)
+  | (Ilong b1 i1), (Ilong b2 i2) => Ilong (orb b1 b2) (long_widen i1 i2)
   | _, _ => Itop
   end.
        
@@ -1566,9 +1664,13 @@ Lemma ige_widen_left :
   forall x y, ige (iwiden x y) x.
 Proof.
   destruct x, y; try constructor.
+  - apply orb_le1.
   - apply ge_int_widen_left.
+  - apply bool_le_refl.
   - apply Int_Modulus_Interval.ge_refl. constructor.
+  - apply orb_le1.
   - apply ge_long_widen_left.
+  - apply bool_le_refl.
   - apply Int64_Modulus_Interval.ge_refl. constructor.
 Qed.
   
@@ -1576,90 +1678,134 @@ Lemma ige_widen_right :
   forall x y, ige (iwiden x y) y.
 Proof.
   destruct x, y; try constructor.
+  - apply orb_le2.
   - apply ge_int_widen_right.
+  - apply orb_le2.
   - apply ge_long_widen_right.
+  - apply bool_le_refl.
   - apply Int_Modulus_Interval.ge_refl. constructor.
+  - apply bool_le_refl.
   - apply Int64_Modulus_Interval.ge_refl. constructor.
 Qed.
 
 Definition iglb x y :=
   match x, y with
   | Itop, x | x, Itop => x
-  | (Iint i1), (Iint i2) =>
+  | (Iint b1 i1), (Iint b2 i2) =>
       match Int_Modulus_Interval.glb_nb i1 i2 with
-      | Some z => Iint z
-      | None => Ibot
+      | Some z => Iint (andb b1 b2) z
+      | None => if andb b1 b2 then Iundef else Ibot
       end
-  | (Ilong i1), (Ilong i2) =>
+  | (Ilong b1 i1), (Ilong b2 i2) =>
       match Int64_Modulus_Interval.glb_nb i1 i2 with
-      | Some z => Ilong z
-      | None => Ibot
+      | Some z => Ilong (andb b1 b2) z
+      | None => if andb b1 b2 then Iundef else Ibot
       end
+  | ((Iint true _) | (Ilong true _)), Iundef
+  | Iundef, ((Iint true _) | (Ilong true _))
+  | (Iint true _), (Ilong true _)
+  | (Ilong true _), (Iint true _)
+  | Iundef, Iundef => Iundef
   | _, _ => Ibot
   end.
 
+(* no longer applicable due to no element in the abstract domain for {Vundef} *)
 Lemma ige_glb_left : forall x y,
     ige x (iglb x y).
 Proof.
-  destruct x, y; cbn; try constructor.
+  destruct x, y; cbn; try rewrite if_same; try constructor.
+  - apply bool_le_refl.
   - apply Int_Modulus_Interval.ge_refl. constructor.
   - pose proof (Int_Modulus_Interval_Bot.ge_glb_nb_left t t0).
     change Int_Modulus_Interval_Bot.ModInt.glb_nb with
       Int_Modulus_Interval.glb_nb in *.
-    destruct Int_Modulus_Interval.glb_nb; constructor.
-    assumption.
+    destruct Int_Modulus_Interval.glb_nb; try constructor; try
+                                                             assumption; destruct b, b0; try constructor.
+  - destruct b, b0; constructor.
+  - destruct b; constructor.
+  - apply bool_le_refl.
   - apply Int64_Modulus_Interval.ge_refl. constructor.
+  - destruct b, b0; constructor.
   - pose proof (Int64_Modulus_Interval_Bot.ge_glb_nb_left t t0).
     change Int64_Modulus_Interval_Bot.ModInt.glb_nb with
       Int64_Modulus_Interval.glb_nb in *.
-    destruct Int64_Modulus_Interval.glb_nb; constructor.
-    assumption.
+    destruct Int64_Modulus_Interval.glb_nb; try constructor; try
+                                                               assumption; destruct b, b0; constructor.
+  - destruct b; constructor.
+  - destruct b; constructor.
+  - destruct b; constructor.
 Qed.
 
 Lemma ige_glb_right : forall x y,
     ige y (iglb x y).
 Proof.
-  destruct x, y; cbn; try constructor.
+  destruct x, y; cbn; try rewrite if_same; try constructor.
+  - apply bool_le_refl.
   - apply Int_Modulus_Interval.ge_refl. constructor.
+  - apply bool_le_refl.
   - apply Int64_Modulus_Interval.ge_refl. constructor.
   - pose proof (Int_Modulus_Interval_Bot.ge_glb_nb_right t t0).
     change Int_Modulus_Interval_Bot.ModInt.glb_nb with
       Int_Modulus_Interval.glb_nb in *.
-    destruct Int_Modulus_Interval.glb_nb; constructor.
-    assumption.
+    destruct Int_Modulus_Interval.glb_nb; try constructor; try
+                                                             assumption; destruct b, b0; constructor.
+  - destruct b, b0; constructor.
+  - destruct b; constructor.
+  - destruct b, b0; constructor.
   - pose proof (Int64_Modulus_Interval_Bot.ge_glb_nb_right t t0).
     change Int64_Modulus_Interval_Bot.ModInt.glb_nb with
       Int64_Modulus_Interval.glb_nb in *.
-    destruct Int64_Modulus_Interval.glb_nb; constructor.
-    assumption.
+    destruct Int64_Modulus_Interval.glb_nb; try constructor; try
+                                                               assumption; destruct b, b0; constructor.
+  - destruct b; constructor.
+  - destruct b; constructor.
+  - destruct b; constructor.
+Qed.
+
+Lemma andb_le1:
+  forall b0 b1 b2,
+    Bool.le b2 b1 -> Bool.le b2 b0 -> Bool.le b2 (b1 && b0).
+Proof.
+  destruct b0, b1, b2; cbn; trivial.
+Qed.
+
+Lemma andb_le2:
+  forall b0 b1 b2,
+    Bool.le b2 b1 -> Bool.le b2 b0 -> Bool.le b2 (b0 && b1).
+Proof.
+  destruct b0, b1, b2; cbn; trivial.
 Qed.
 
 Lemma iglb_greatest:
   forall r p q, ige p r -> ige q r -> ige (iglb p q) r.
 Proof.
-  intros. inv H; inv H0; cbn; try constructor; trivial.
-  - pose proof (Int_Modulus_Interval_Bot.glb_greatest (Some i2) (Some i1) (Some i0) H1 H3).
+  intros. inv H; inv H0; cbn; try rewrite if_same; try constructor; trivial.
+  - pose proof (Int_Modulus_Interval_Bot.glb_greatest (Some i2) (Some i1) (Some i0) H2 H6).
     unfold Int_Modulus_Interval_Bot.glb in *.
     change Int_Modulus_Interval_Bot.ModInt.glb_nb
       with Int_Modulus_Interval.glb_nb in H.
     destruct Int_Modulus_Interval.glb_nb.
-    + constructor. assumption.
+    + constructor. apply andb_le1; assumption. assumption.
     + inv H.
- - pose proof (Int64_Modulus_Interval_Bot.glb_greatest (Some i2) (Some i1) (Some i0) H1 H3).
+ - pose proof (Int64_Modulus_Interval_Bot.glb_greatest (Some i2) (Some i1) (Some i0) H2 H6).
     unfold Int64_Modulus_Interval_Bot.glb in *.
     change Int64_Modulus_Interval_Bot.ModInt.glb_nb
       with Int64_Modulus_Interval.glb_nb in H.
     destruct Int64_Modulus_Interval.glb_nb.
-    + constructor. assumption.
+    + constructor. apply andb_le2; assumption. assumption.
     + inv H.
+ - destruct Int_Modulus_Interval.glb_nb; constructor.
+ - destruct Int64_Modulus_Interval.glb_nb; constructor.
 Qed.
-
+  
 Lemma vmatch_ge:
   forall v x y, ige x y -> vmatch v y -> vmatch v x.
 Proof.
   intros. inv H; inv H0; try constructor.
   - eapply Int_Modulus_Interval.zmatch_ge; eassumption.
-  - eapply Int64_Modulus_Interval.zmatch_ge; eassumption.  
+  - destruct b1. constructor. discriminate.
+  - eapply Int64_Modulus_Interval.zmatch_ge; eassumption.
+  - destruct b1. constructor. discriminate.
 Qed.
 
 Lemma vmatch_glb:
@@ -1668,11 +1814,13 @@ Lemma vmatch_glb:
     (MATCH2 : vmatch v a2),
     vmatch v (iglb a1 a2).
 Proof.
-  intros. inv MATCH1; inv MATCH2; cbn; try constructor; trivial.
+  intros. inv MATCH1; inv MATCH2; cbn; try rewrite if_same; try constructor; trivial.
   - destruct (Int_Modulus_Interval.zmatch_glb_nb (Int.unsigned i) itv itv0 H H1) as [c [RE MATCH]].
     rewrite RE. constructor. assumption.
+  - destruct Int_Modulus_Interval.glb_nb ; constructor.
   - destruct (Int64_Modulus_Interval.zmatch_glb_nb (Int64.unsigned l) itv itv0 H H1) as [c [RE MATCH]].
     rewrite RE. constructor. assumption.
+  - destruct Int64_Modulus_Interval.glb_nb ; constructor.
 Qed.
 
 Module AVal <: SEMILATTICE_WITH_TOP.
@@ -1750,7 +1898,7 @@ Qed.
 Definition filter_Vint (a : ival) : option Int_Modulus_Interval.t :=
   match a with
   | Ibot   => None
-  | Iint i => Some i
+  | Iint false i => Some i
   | _      => Some Int_Modulus_Interval.full_range
   end.
 
@@ -1766,45 +1914,57 @@ Proof.
   apply Int64_Modulus_Interval.zmatch_full_range. apply Int64.unsigned_range.
 Qed.
 
+Lemma if_both_Some:
+  forall {A : Type} (b : bool) (x y : A),
+    (if b then Some x else Some y) = Some (if b then x else y).
+Proof.
+  destruct b; reflexivity.
+Qed.
+
 Lemma filter_Vint_sound (i : int) (a : ival):
   vmatch (Vint i) a ->
   exists ai,
-    filter_Vint a = Some ai /\ vmatch (Vint i) (Iint ai).
+    filter_Vint a = Some ai /\ vmatch (Vint i) (Iint false ai).
 Proof.
-  inversion 1; simpl; subst; eexists; split; eauto.
-  constructor. apply zmatch_int_full_range.
+  inversion 1; simpl; subst.
+  { rewrite if_both_Some.
+    eexists; split. reflexivity.
+    constructor. destruct b. { apply zmatch_int_full_range. }
+    assumption.
+  }
+  eexists; split. reflexivity. constructor. apply zmatch_int_full_range.
 Qed.
 
 Definition filter_cmpu_Iint (cmp : comparison) (i0 i1 : Int_Modulus_Interval.t) : ival * ival :=
   match cmp with
   | Cle =>
       match Int_Modulus_Interval.filter_less_equal i0 i1 with
-      | Some(i0', i1') => ((Iint i0'), (Iint i1'))
+      | Some(i0', i1') => ((Iint false i0'), (Iint false i1'))
       | None => (Ibot, Ibot)
       end
   | Cge =>
       match Int_Modulus_Interval.filter_greater_equal i0 i1 with
-      | Some(i0', i1') => ((Iint i0'), (Iint i1'))
+      | Some(i0', i1') => ((Iint false i0'), (Iint false i1'))
       | None => (Ibot, Ibot)
       end
   | Clt =>
       match Int_Modulus_Interval.filter_less i0 i1 with
-      | Some(i0', i1') => ((Iint i0'), (Iint i1'))
+      | Some(i0', i1') => ((Iint false i0'), (Iint false i1'))
       | None => (Ibot, Ibot)
       end
   | Cgt =>
       match Int_Modulus_Interval.filter_greater i0 i1 with
-      | Some(i0', i1') => ((Iint i0'), (Iint i1'))
+      | Some(i0', i1') => ((Iint false i0'), (Iint false i1'))
       | None => (Ibot, Ibot)
       end
   | Ceq =>
       match Int_Modulus_Interval.glb_nb i0 i1 with
-      | Some i' => ((Iint i'), (Iint i'))
+      | Some i' => ((Iint false i'), (Iint false i'))
       | None => (Ibot, Ibot)
       end
   | Cne =>
       match Int_Modulus_Interval.filter_not_equal i0 i1 with
-      | Some(i0', i1') => ((Iint i0'), (Iint i1'))
+      | Some(i0', i1') => ((Iint false i0'), (Iint false i1'))
       | None => (Ibot, Ibot)
       end
   end.
@@ -1854,52 +2014,52 @@ Definition filter_cmpu (cmp : comparison) (a0 a1 : ival) : ival*ival :=
     end
   else
   match a0, a1 with
-  | (Iint i0), (Iint i1) => filter_cmpu_Iint cmp i0 i1
-  | (Iint i0), _ =>
+  | (Iint b0 i0), (Iint b1 i1) => filter_cmpu_Iint cmp i0 i1
+  | (Iint b0 i0), _ =>
       match cmp with
       | Cle =>
           match Int_Modulus_Interval.filter_less_equal i0 Int_Modulus_Interval.full_range with
-          | Some(i0', _) => ((Iint i0'), a1)
+          | Some(i0', _) => ((Iint false i0'), a1)
           | None => (Ibot, Ibot)
           end
       | Cge =>
           match Int_Modulus_Interval.filter_greater_equal i0 Int_Modulus_Interval.full_range with
-          | Some(i0', _) => ((Iint i0'), a1)
+          | Some(i0', _) => ((Iint false i0'), a1)
           | None => (Ibot, Ibot)
           end
       | Clt =>
           match Int_Modulus_Interval.filter_less i0 Int_Modulus_Interval.full_range with
-          | Some(i0', _) => ((Iint i0'), a1)
+          | Some(i0', _) => ((Iint false i0'), a1)
           | None => (Ibot, Ibot)
           end
       | Cgt =>
           match Int_Modulus_Interval.filter_greater i0 Int_Modulus_Interval.full_range with
-          | Some(i0', _) => ((Iint i0'), a1)
+          | Some(i0', _) => ((Iint false i0'), a1)
           | None => (Ibot, Ibot)
           end
       | Ceq => (a0, a0)
       | Cne => (a0, a1)
       end
-  | _, (Iint i1) =>
+  | _, (Iint b1 i1) =>
       match cmp with
       | Cle =>
           match Int_Modulus_Interval.filter_less_equal Int_Modulus_Interval.full_range i1 with
-          | Some(_, i1') => (a0, (Iint i1'))
+          | Some(_, i1') => (a0, (Iint false i1'))
           | None => (Ibot, Ibot)
           end
       | Cge =>
           match Int_Modulus_Interval.filter_greater_equal Int_Modulus_Interval.full_range i1 with
-          | Some(_, i1') => (a0, (Iint i1'))
+          | Some(_, i1') => (a0, (Iint false i1'))
           | None => (Ibot, Ibot)
           end
       | Clt =>
           match Int_Modulus_Interval.filter_less Int_Modulus_Interval.full_range i1 with
-          | Some(_, i1') => (a0, (Iint i1'))
+          | Some(_, i1') => (a0, (Iint false i1'))
           | None => (Ibot, Ibot)
           end
       | Cgt =>
           match Int_Modulus_Interval.filter_greater Int_Modulus_Interval.full_range i1 with
-          | Some(_, i1') => (a0, (Iint i1'))
+          | Some(_, i1') => (a0, (Iint false i1'))
           | None => (Ibot, Ibot)
           end
       | Ceq => (a1, a1)
@@ -2019,12 +2179,13 @@ Proof.
       as (i0' & i1' & RE & MATCH0' & MATCH1').
     rewrite RE. split; constructor; assumption.
   }
+  { unfold Val.cmpu_bool in CMP. destruct x0; discriminate. }
 Qed.
 
 Definition cmpu_bool (cmp : comparison)
            (a0 a1 : ival) : ibool :=
   match a0, a1 with
-  | (Iint i0), (Iint i1) =>
+  | (Iint false i0), (Iint false i1) =>
       match cmp with
       | Cle =>
           Int_Modulus_Interval.filter_to_eval
@@ -2060,8 +2221,8 @@ Lemma cmpu_bool_sound:
     cmatch (Val.cmpu_bool valid c v w) (cmpu_bool c x y).
 Proof.
   intros. unfold Val.cmpu_bool, cmpu_bool.
-  inv H; try constructor; inv H0; try constructor.
-  destruct c; cbn.
+  inv H; try constructor; inv H0; try rewrite if_same; try constructor.
+  destruct c; cbn; destruct b; try constructor; destruct b0; try constructor.
   - change (Int.eq i i0) with ((fun x y => if zeq x y then true else false) (Int.unsigned i) (Int.unsigned i0)).
     apply Int_Modulus_Interval.filter_to_eval_sound; trivial.
     + intros. apply Int_Modulus_Interval.zmatch_filter_equal; auto.
@@ -2104,84 +2265,84 @@ Qed.
 Definition filter_cmplu (cmp : comparison)
            (a0 a1 : ival) : ival*ival :=
   match a0, a1 with
-  | (Ilong i0), (Ilong i1) =>
+  | (Ilong b0 i0), (Ilong b1 i1) =>
       match cmp with
       | Cle =>
           match Int64_Modulus_Interval.filter_less_equal i0 i1 with
-          | Some(i0', i1') => ((Ilong i0'), (Ilong i1'))
+          | Some(i0', i1') => ((Ilong false i0'), (Ilong false i1'))
           | None => (Ibot, Ibot)
           end
       | Cge =>
           match Int64_Modulus_Interval.filter_greater_equal i0 i1 with
-          | Some(i0', i1') => ((Ilong i0'), (Ilong i1'))
+          | Some(i0', i1') => ((Ilong false i0'), (Ilong false i1'))
           | None => (Ibot, Ibot)
           end
       | Clt =>
           match Int64_Modulus_Interval.filter_less i0 i1 with
-          | Some(i0', i1') => ((Ilong i0'), (Ilong i1'))
+          | Some(i0', i1') => ((Ilong false i0'), (Ilong false i1'))
           | None => (Ibot, Ibot)
           end
       | Cgt =>
           match Int64_Modulus_Interval.filter_greater i0 i1 with
-          | Some(i0', i1') => ((Ilong i0'), (Ilong i1'))
+          | Some(i0', i1') => ((Ilong false i0'), (Ilong false i1'))
           | None => (Ibot, Ibot)
           end
       | Ceq =>
           match Int64_Modulus_Interval.glb_nb i0 i1 with
-          | Some i' => ((Ilong i'), (Ilong i'))
+          | Some i' => ((Ilong false i'), (Ilong false i'))
           | None => (Ibot, Ibot)
           end
       | Cne =>
           match Int64_Modulus_Interval.filter_not_equal i0 i1 with
-          | Some(i0', i1') => ((Ilong i0'), (Ilong i1'))
+          | Some(i0', i1') => ((Ilong false i0'), (Ilong false i1'))
           | None => (Ibot, Ibot)
           end
       end
-  | (Ilong i0), _ =>
+  | (Ilong b0 i0), _ =>
       match cmp with
       | Cle =>
           match Int64_Modulus_Interval.filter_less_equal i0 Int64_Modulus_Interval.full_range with
-          | Some(i0', _) => ((Ilong i0'), a1)
+          | Some(i0', _) => ((Ilong false i0'), a1)
           | None => (Ibot, Ibot)
           end
       | Cge =>
           match Int64_Modulus_Interval.filter_greater_equal i0 Int64_Modulus_Interval.full_range with
-          | Some(i0', _) => ((Ilong i0'), a1)
+          | Some(i0', _) => ((Ilong false i0'), a1)
           | None => (Ibot, Ibot)
           end
       | Clt =>
           match Int64_Modulus_Interval.filter_less i0 Int64_Modulus_Interval.full_range with
-          | Some(i0', _) => ((Ilong i0'), a1)
+          | Some(i0', _) => ((Ilong false i0'), a1)
           | None => (Ibot, Ibot)
           end
       | Cgt =>
           match Int64_Modulus_Interval.filter_greater i0 Int64_Modulus_Interval.full_range with
-          | Some(i0', _) => ((Ilong i0'), a1)
+          | Some(i0', _) => ((Ilong false i0'), a1)
           | None => (Ibot, Ibot)
           end
       | Ceq => (a0, a0)
       | Cne => (a0, a1)
       end
-  | _, (Ilong i1) =>
+  | _, (Ilong b1 i1) =>
       match cmp with
       | Cle =>
           match Int64_Modulus_Interval.filter_less_equal Int64_Modulus_Interval.full_range i1 with
-          | Some(_, i1') => (a0, (Ilong i1'))
+          | Some(_, i1') => (a0, (Ilong false i1'))
           | None => (Ibot, Ibot)
           end
       | Cge =>
           match Int64_Modulus_Interval.filter_greater_equal Int64_Modulus_Interval.full_range i1 with
-          | Some(_, i1') => (a0, (Ilong i1'))
+          | Some(_, i1') => (a0, (Ilong false i1'))
           | None => (Ibot, Ibot)
           end
       | Clt =>
           match Int64_Modulus_Interval.filter_less Int64_Modulus_Interval.full_range i1 with
-          | Some(_, i1') => (a0, (Ilong i1'))
+          | Some(_, i1') => (a0, (Ilong false i1'))
           | None => (Ibot, Ibot)
           end
       | Cgt =>
           match Int64_Modulus_Interval.filter_greater Int64_Modulus_Interval.full_range i1 with
-          | Some(_, i1') => (a0, (Ilong i1'))
+          | Some(_, i1') => (a0, (Ilong false i1'))
           | None => (Ibot, Ibot)
           end
       | Ceq => (a1, a1)
@@ -2291,12 +2452,13 @@ Proof.
       as (i0' & i1' & RE & MATCH0' & MATCH1').
     rewrite RE. split; constructor; assumption.
   }
+  unfold Val.cmplu_bool in CMP. destruct x0; discriminate.
 Qed.
 
 Definition cmplu_bool (cmp : comparison)
            (a0 a1 : ival) : ibool :=
   match a0, a1 with
-  | (Ilong i0), (Ilong i1) =>
+  | (Ilong false i0), (Ilong false i1) =>
       match cmp with
       | Cle =>
           Int64_Modulus_Interval.filter_to_eval
@@ -2332,8 +2494,8 @@ Lemma cmplu_bool_sound:
     cmatch (Val.cmplu_bool valid c v w) (cmplu_bool c x y).
 Proof.
   intros. unfold Val.cmplu_bool, cmplu_bool.
-  inv H; try constructor; inv H0; try constructor.
-  destruct c; cbn.
+  inv H; try constructor; inv H0; try rewrite if_same; try constructor.
+  destruct c; cbn; destruct b, b0; try constructor.
   - change (Int64.eq l l0) with ((fun x y => if zeq x y then true else false) (Int64.unsigned l) (Int64.unsigned l0)).
     apply Int64_Modulus_Interval.filter_to_eval_sound; trivial.
     + intros. apply Int64_Modulus_Interval.zmatch_filter_equal; auto.
@@ -2652,14 +2814,14 @@ Proof.
   destruct b; cbn; congruence.
 Qed.
 
-Definition any_int := Iint Int_Modulus_Interval.full_range.
+Definition any_int := Iint false Int_Modulus_Interval.full_range.
 
 Lemma any_int_sound : forall z, vmatch (Vint z) any_int.
 Proof.
   intro. constructor. apply zmatch_int_full_range.
 Qed.
 
-Definition any_long := Ilong Int64_Modulus_Interval.full_range.
+Definition any_long := Ilong false Int64_Modulus_Interval.full_range.
 
 Lemma any_long_sound : forall z, vmatch (Vlong z) any_long.
 Proof.
@@ -2670,32 +2832,32 @@ Definition filter_cmp_Iint (cmp : comparison) (i0 i1 : Int_Modulus_Interval.t) :
   match cmp with
   | Cle =>
       match signed_int_filter_less_equal i0 i1 with
-      | Some(i0', i1') => ((Iint i0'), (Iint i1'))
+      | Some(i0', i1') => ((Iint false i0'), (Iint false i1'))
       | None => (Ibot, Ibot)
       end
   | Cge =>
       match signed_int_filter_greater_equal i0 i1 with
-      | Some(i0', i1') => ((Iint i0'), (Iint i1'))
+      | Some(i0', i1') => ((Iint false i0'), (Iint false i1'))
       | None => (Ibot, Ibot)
       end
   | Clt =>
       match signed_int_filter_less i0 i1 with
-      | Some(i0', i1') => ((Iint i0'), (Iint i1'))
+      | Some(i0', i1') => ((Iint false i0'), (Iint false i1'))
       | None => (Ibot, Ibot)
       end
   | Cgt =>
       match signed_int_filter_greater i0 i1 with
-      | Some(i0', i1') => ((Iint i0'), (Iint i1'))
+      | Some(i0', i1') => ((Iint false i0'), (Iint false i1'))
       | None => (Ibot, Ibot)
       end
   | Ceq =>
       match Int_Modulus_Interval.glb_nb i0 i1 with
-      | Some i' => ((Iint i'), (Iint i'))
+      | Some i' => ((Iint false i'), (Iint false i'))
       | None => (Ibot, Ibot)
       end
   | Cne =>
       match Int_Modulus_Interval.filter_not_equal i0 i1 with
-      | Some(i0', i1') => ((Iint i0'), (Iint i1'))
+      | Some(i0', i1') => ((Iint false i0'), (Iint false i1'))
       | None => (Ibot, Ibot)
       end
   end.
@@ -2762,7 +2924,7 @@ Qed.
 Definition cmp_bool (cmp : comparison)
            (a0 a1 : ival) : ibool :=
   match a0, a1 with
-  | (Iint i0), (Iint i1) =>
+  | (Iint false i0), (Iint false i1) =>
       match cmp with
       | Cle =>
           Int_Modulus_Interval.filter_to_eval
@@ -2839,8 +3001,8 @@ Lemma cmp_bool_sound:
     cmatch (Val.cmp_bool c v w) (cmp_bool c x y).
 Proof.
   intros. unfold Val.cmp_bool, cmp_bool.
-  inv H; try constructor; inv H0; try constructor.
-  destruct c; cbn.
+  inv H; try constructor; inv H0; try rewrite if_same; try constructor.
+  destruct c; cbn; destruct b, b0; try constructor.
   - change (Int.eq i i0) with ((fun x y => if zeq x y then true else false) (Int.unsigned i) (Int.unsigned i0)).
     apply Int_Modulus_Interval.filter_to_eval_sound; trivial.
     + intros. apply Int_Modulus_Interval.zmatch_filter_equal; auto.
@@ -3167,94 +3329,94 @@ Qed.
 Definition filter_cmpl (cmp : comparison)
            (a0 a1 : ival) : ival*ival :=
   match a0, a1 with
-  | (Ilong i0), (Ilong i1) =>
+  | (Ilong b0 i0), (Ilong b1 i1) =>
       match cmp with
       | Cle =>
           match signed_int64_filter_less_equal i0 i1 with
-          | Some(i0', i1') => ((Ilong i0'), (Ilong i1'))
+          | Some(i0', i1') => ((Ilong false i0'), (Ilong false i1'))
           | None => (Ibot, Ibot)
           end
       | Cge =>
           match signed_int64_filter_greater_equal i0 i1 with
-          | Some(i0', i1') => ((Ilong i0'), (Ilong i1'))
+          | Some(i0', i1') => ((Ilong false i0'), (Ilong false i1'))
           | None => (Ibot, Ibot)
           end
       | Clt =>
           match signed_int64_filter_less i0 i1 with
-          | Some(i0', i1') => ((Ilong i0'), (Ilong i1'))
+          | Some(i0', i1') => ((Ilong false i0'), (Ilong false i1'))
           | None => (Ibot, Ibot)
           end
       | Cgt =>
           match signed_int64_filter_greater i0 i1 with
-          | Some(i0', i1') => ((Ilong i0'), (Ilong i1'))
+          | Some(i0', i1') => ((Ilong false i0'), (Ilong false i1'))
           | None => (Ibot, Ibot)
           end
       | Ceq =>
           match Int64_Modulus_Interval.glb_nb i0 i1 with
-          | Some i' => ((Ilong i'), (Ilong i'))
+          | Some i' => ((Ilong false i'), (Ilong false i'))
           | None => (Ibot, Ibot)
           end
       | Cne =>
           match Int64_Modulus_Interval.filter_not_equal i0 i1 with
-          | Some(i0', i1') => ((Ilong i0'), (Ilong i1'))
+          | Some(i0', i1') => ((Ilong false i0'), (Ilong false i1'))
           | None => (Ibot, Ibot)
           end
       end
-  | (Ilong i0), _ =>
+  | (Ilong b0 i0), _ =>
       match cmp with
       | Cle =>
           match signed_int64_filter_less_equal i0 Int64_Modulus_Interval.full_range with
-          | Some(i0', _) => ((Ilong i0'), a1)
+          | Some(i0', _) => ((Ilong false i0'), a1)
           | None => (Ibot, Ibot)
           end
       | Cge =>
           match signed_int64_filter_greater_equal i0 Int64_Modulus_Interval.full_range with
-          | Some(i0', _) => ((Ilong i0'), a1)
+          | Some(i0', _) => ((Ilong false i0'), a1)
           | None => (Ibot, Ibot)
           end
       | Clt =>
           match signed_int64_filter_less i0 Int64_Modulus_Interval.full_range with
-          | Some(i0', _) => ((Ilong i0'), a1)
+          | Some(i0', _) => ((Ilong false i0'), a1)
           | None => (Ibot, Ibot)
           end
       | Cgt =>
           match signed_int64_filter_greater i0 Int64_Modulus_Interval.full_range with
-          | Some(i0', _) => ((Ilong i0'), a1)
+          | Some(i0', _) => ((Ilong false i0'), a1)
           | None => (Ibot, Ibot)
           end
       | Ceq => (a0, a0)
       | Cne =>
           match Int64_Modulus_Interval.filter_not_equal i0 Int64_Modulus_Interval.full_range with
-          | Some(i0', _) => ((Ilong i0'), a1)
+          | Some(i0', _) => ((Ilong false i0'), a1)
           | None => (Ibot, Ibot)
           end
       end
-  | _, (Ilong i1) =>
+  | _, (Ilong b1 i1) =>
       match cmp with
       | Cle =>
           match signed_int64_filter_less_equal Int64_Modulus_Interval.full_range i1 with
-          | Some(_, i1') => (a0, (Ilong i1'))
+          | Some(_, i1') => (a0, (Ilong false i1'))
           | None => (Ibot, Ibot)
           end
       | Cge =>
           match signed_int64_filter_greater_equal Int64_Modulus_Interval.full_range i1 with
-          | Some(_, i1') => (a0, (Ilong i1'))
+          | Some(_, i1') => (a0, (Ilong false i1'))
           | None => (Ibot, Ibot)
           end
       | Clt =>
           match signed_int64_filter_less Int64_Modulus_Interval.full_range i1 with
-          | Some(_, i1') => (a0, (Ilong i1'))
+          | Some(_, i1') => (a0, (Ilong false i1'))
           | None => (Ibot, Ibot)
           end
       | Cgt =>
           match signed_int64_filter_greater Int64_Modulus_Interval.full_range i1 with
-          | Some(_, i1') => (a0, (Ilong i1'))
+          | Some(_, i1') => (a0, (Ilong false i1'))
           | None => (Ibot, Ibot)
           end
       | Ceq => (a1, a1)
       | Cne =>
           match Int64_Modulus_Interval.filter_not_equal Int64_Modulus_Interval.full_range i1 with
-          | Some(_, i1') => (a0, (Ilong i1'))
+          | Some(_, i1') => (a0, (Ilong false i1'))
           | None => (Ibot, Ibot)
           end
       end
@@ -3389,12 +3551,13 @@ Proof.
       as (i0' & i1' & RE & MATCH0' & MATCH1').
     rewrite RE. split; constructor; assumption.
   }
+  unfold  Val.cmpl_bool in CMP; destruct x0; discriminate.
 Qed.
 
 Definition cmpl_bool (cmp : comparison)
            (a0 a1 : ival) : ibool :=
   match a0, a1 with
-  | (Ilong i0), (Ilong i1) =>
+  | (Ilong false i0), (Ilong false i1) =>
       match cmp with
       | Cle =>
           Int64_Modulus_Interval.filter_to_eval
@@ -3471,8 +3634,8 @@ Lemma cmpl_bool_sound:
     cmatch (Val.cmpl_bool c v w) (cmpl_bool c x y).
 Proof.
   intros. unfold Val.cmpl_bool, cmpl_bool.
-  inv H; try constructor; inv H0; try constructor.
-  destruct c; cbn.
+  inv H; try constructor; inv H0; try rewrite if_same; try constructor.
+  destruct c; cbn; destruct b, b0; try constructor.
   - change (Int64.eq l l0) with ((fun x y => if zeq x y then true else false) (Int64.unsigned l) (Int64.unsigned l0)).
     apply Int64_Modulus_Interval.filter_to_eval_sound; trivial.
     + intros. apply Int64_Modulus_Interval.zmatch_filter_equal; auto.
@@ -3588,7 +3751,7 @@ Qed.
 
 Program Definition longofintu (v: ival) :=
   match v with
-  | Iint i => Ilong (Int64_Modulus_Interval.mkmod_interval i.(Int_Modulus_Interval.mod_itv) _ _)
+  | Iint b i => Ilong b (Int64_Modulus_Interval.mkmod_interval i.(Int_Modulus_Interval.mod_itv) _ _)
   | _ => Itop
   end.
 Next Obligation.
@@ -3617,7 +3780,7 @@ Qed.
 
 Definition loword (x: ival) :=
   match x with
-  | Ilong i => Iint (Int_Modulus_Interval.force i.(Int64_Modulus_Interval.mod_itv))
+  | Ilong b i => Iint b (Int_Modulus_Interval.force i.(Int64_Modulus_Interval.mod_itv))
   | _   => Itop
   end.
 
@@ -3633,7 +3796,7 @@ Qed.
 
 Definition longofwords (hi lo : ival) :=
   match hi, lo with
-  | (Iint ihi), (Iint ilo) => Ilong Int64_Modulus_Interval.full_range
+  | (Iint b1 ihi), (Iint b2 ilo) => Ilong (orb b1 b2) Int64_Modulus_Interval.full_range
   | _, _ => Itop
   end.
 
@@ -3674,16 +3837,17 @@ Lemma longofwords_sound:
 Proof.
   unfold longofwords. intros.
   inv MATCHx; inv MATCHy; try constructor.
-  apply Int64_Modulus_Interval.zmatch_full_range.
-  unfold Int64.ofwords.
-  apply Int64.unsigned_range.
+  { apply Int64_Modulus_Interval.zmatch_full_range.
+    unfold Int64.ofwords.
+    apply Int64.unsigned_range. }
+  rewrite orb_true_r. constructor.
 Qed.
  
 Definition shl v1 v2 :=
   match v1, v2 with
-  | (Iint i1), (Iint i2) =>
+  | (Iint false i1), (Iint false i2) =>
       if zlt i2.(Int_Modulus_Interval.mod_itv).(Interval.itv_hi) Int.zwordsize
-      then Iint (Int_Modulus_Interval.force
+      then Iint false (Int_Modulus_Interval.force
              (Interval.shl i1.(Int_Modulus_Interval.mod_itv) i2.(Int_Modulus_Interval.mod_itv)
                            i1.(Int_Modulus_Interval.mod_lo)  i2.(Int_Modulus_Interval.mod_lo)))
       else Itop
@@ -3697,22 +3861,25 @@ Lemma shl_sound:
 Proof.
   intros. inv MATCHx; cbn; try constructor.
   inv MATCHy; cbn; try constructor.
+  all: try (rewrite if_same; constructor).
+  destruct b; destruct b0; try constructor.
   destruct itv, itv0, mod_itv, mod_itv0; cbn in *.
-  inv H; inv H0; cbn in *. unfold Int.ltu.
+  inv H; inv H0; cbn in *; unfold Int.ltu.
   change (Int.unsigned Int.iwordsize) with 32.
   destruct zlt; cycle 1.
   { destruct zlt. lia. constructor. }
-  destruct zlt; constructor.
+  destruct zlt. constructor.
   unfold Int.shl. rewrite Int.unsigned_repr_eq.
   apply Int_Modulus_Interval.zmatch_force.
   apply Interval.zmatch_shl; constructor; simpl; assumption.
+  constructor.
 Qed.
 
 Program Definition shru v1 v2 :=
   match v1, v2 with
-  | (Iint i1), (Iint i2) =>
+  | (Iint false i1), (Iint false i2) =>
       if zlt i2.(Int_Modulus_Interval.mod_itv).(Interval.itv_hi) Int.zwordsize
-      then Iint (Int_Modulus_Interval.force (Interval.mkinterval
+      then Iint false (Int_Modulus_Interval.force (Interval.mkinterval
              (Z.shiftr i1.(Int_Modulus_Interval.mod_itv).(Interval.itv_lo)
                        i2.(Int_Modulus_Interval.mod_itv).(Interval.itv_hi))
              (Z.shiftr i1.(Int_Modulus_Interval.mod_itv).(Interval.itv_hi)
@@ -3738,6 +3905,8 @@ Lemma shru_sound:
 Proof.
   intros. inv MATCHx; cbn; try constructor.
   inv MATCHy; cbn; try constructor.
+  all: try (destruct b; constructor).
+  destruct b, b0; try constructor.
   destruct itv, itv0, mod_itv, mod_itv0; cbn in *.
   inv H; inv H0; cbn in *. unfold Int.ltu.
   change (Int.unsigned Int.iwordsize) with 32.
@@ -3761,9 +3930,9 @@ Qed.
 
 Program Definition shll v1 v2 :=
   match v1, v2 with
-  | (Ilong i1), (Iint i2) =>
+  | (Ilong false i1), (Iint false i2) =>
       if zlt i2.(Int_Modulus_Interval.mod_itv).(Interval.itv_hi) Int.zwordsize
-      then Ilong (Int64_Modulus_Interval.force (Interval.mkinterval
+      then Ilong false (Int64_Modulus_Interval.force (Interval.mkinterval
              (i1.(Int64_Modulus_Interval.mod_itv).(Interval.itv_lo)
                 * 2^(i2.(Int_Modulus_Interval.mod_itv).(Interval.itv_lo)))
              (i1.(Int64_Modulus_Interval.mod_itv).(Interval.itv_hi)
@@ -3785,6 +3954,8 @@ Lemma shll_sound:
 Proof.
   intros. inv MATCHx; cbn; try constructor.
   inv MATCHy; cbn; try constructor.
+  all: try (destruct b; constructor).
+  destruct b, b0; try constructor.
   destruct itv, itv0, mod_itv, mod_itv0; cbn in *.
   inv H; inv H0; cbn in *. unfold Int.ltu.
   change (Int.unsigned Int64.iwordsize') with 64.
@@ -3802,9 +3973,9 @@ Qed.
 
 Program Definition shrlu v1 v2 :=
   match v1, v2 with
-  | (Ilong i1), (Iint i2) =>
+  | (Ilong false i1), (Iint false i2) =>
       if zlt i2.(Int_Modulus_Interval.mod_itv).(Interval.itv_hi) Int.zwordsize
-      then Ilong (Int64_Modulus_Interval.force (Interval.mkinterval
+      then Ilong false (Int64_Modulus_Interval.force (Interval.mkinterval
              (Z.shiftr i1.(Int64_Modulus_Interval.mod_itv).(Interval.itv_lo)
                        i2.(Int_Modulus_Interval.mod_itv).(Interval.itv_hi))
              (Z.shiftr i1.(Int64_Modulus_Interval.mod_itv).(Interval.itv_hi)
@@ -3830,6 +4001,8 @@ Lemma shrlu_sound:
 Proof.
   intros. inv MATCHx; cbn; try constructor.
   inv MATCHy; cbn; try constructor.
+  all: try (destruct b; constructor).
+  destruct b, b0; try constructor.
   destruct itv, itv0, mod_itv, mod_itv0; cbn in *.
   inv H; inv H0; cbn in *. unfold Int.ltu.
   change (Int.unsigned Int64.iwordsize') with 64.
@@ -3853,12 +4026,12 @@ Qed.
 
 Definition val_of_ival (a: ival) : val :=
   match a with
-  | Iint itv =>
+  | Iint false itv =>
       if Z.eq_dec itv.(Int_Modulus_Interval.mod_itv).(Interval.itv_lo)
                   itv.(Int_Modulus_Interval.mod_itv).(Interval.itv_hi) 
       then Vint (Int.repr itv.(Int_Modulus_Interval.mod_itv).(Interval.itv_lo))
       else Vundef
-  | Ilong itv =>
+  | Ilong false itv =>
       if Z.eq_dec itv.(Int64_Modulus_Interval.mod_itv).(Interval.itv_lo)
                   itv.(Int64_Modulus_Interval.mod_itv).(Interval.itv_hi) 
       then Vlong (Int64.repr itv.(Int64_Modulus_Interval.mod_itv).(Interval.itv_lo))
@@ -3879,12 +4052,14 @@ Lemma val_of_ival_sound:
   forall v a (MATCH : vmatch v a), Val.lessdef (val_of_ival a) v.
 Proof.
   intros. unfold val_of_ival. inv MATCH; try constructor.
-  - destruct Z.eq_dec.
+  - destruct b. constructor.
+    destruct Z.eq_dec.
     + inv H. destruct itv ; destruct mod_itv; cbn in *.
       replace itv_lo with (Int.unsigned i) by lia.
       rewrite Int.repr_unsigned. constructor.
     + constructor.
-  - destruct Z.eq_dec.
+  - destruct b. constructor.
+    destruct Z.eq_dec.
     + inv H. destruct itv ; destruct mod_itv; cbn in *.
       replace itv_lo with (Int64.unsigned l) by lia.
       rewrite Int64.repr_unsigned. constructor.
@@ -3907,8 +4082,8 @@ Qed.
 
 Definition normalize (v: ival) (ty: AST.typ) : ival :=
   match v, ty with
-  | (Iint _), AST.Tint
-  | (Ilong _), AST.Tlong
+  | (Iint _ _), AST.Tint
+  | (Ilong _ _), AST.Tlong
   | Ibot, _ => v
   | _, _ => Itop
   end.
@@ -3916,7 +4091,7 @@ Definition normalize (v: ival) (ty: AST.typ) : ival :=
 Lemma normalize_sound : forall x v (MATCH : vmatch x v) (ty: AST.typ),
     vmatch (Val.normalize x ty) (normalize v ty).
 Proof.
-  intros. inv MATCH; cbn. 3: constructor.
+  intros. inv MATCH; cbn.
   all: destruct ty; constructor; trivial.
 Qed.
 
