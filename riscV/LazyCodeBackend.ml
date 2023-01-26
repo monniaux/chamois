@@ -5,6 +5,7 @@ open LazyCodeCore
 (** Functions of the LCT oracle that are specific to the underlying
 architecture. We only define SR-related functions here. *)
 
+(** Constant operation that the oracle should consider. *)
 let is_constant_op op =
   match op with
   | Ointconst _ -> false (* TODO future work for now we only focus on long *)
@@ -16,6 +17,11 @@ let get_const_from_reg r =
   | Olongconst l, _ -> l
   | _ -> failwith "get_const_from_reg: unsupported constant"
 
+(** Matching "injuring" operations, which slightly modify the value of a
+    variable with a constant argument: for now, we only target immediate
+    additions and additions whose at least one argument was detected as
+    a constant by the [is_constant_op] function above.
+    Only on long (not int). *)
 let match_injuring_op op args dst cargs =
   let check_arg_dst arg =
     match List.find_opt (P.( = ) arg) cargs with
@@ -39,9 +45,12 @@ let match_injuring_op op args dst cargs =
 
 (** Auxiliary function for candidate detection.
     The [o_pc_dst] parameter must be defined when calling from the
-    detection procedure, at we use the destination register to initialize
+    detection procedure, as we use the destination register to initialize
     affine forms. Otherwise, it may be None when the call comes from
-    the forward replace function. *)
+    the forward replace function.
+    Currently, we target immediate left shifts, multiplications, and
+    additions (immediate or not).
+    Only on long (not int). *)
 let is_sr_candidate_op op args o_pc_dst =
   (*print_affine_map affine_int64 Camlcoq.camlint64_of_coqint;*)
   if flags.ok_sr then
@@ -76,8 +85,8 @@ let is_sr_candidate_op op args o_pc_dst =
     | _ -> None
   else None
 
-(* TODO unused the idea is to simplify some computation during the LCT
-      preprocessing phase: in candidates' detection.
+(* TODO unused. The idea was to simplify some computation during the LCT
+      preprocessing phase: in candidates' detection. Not yet supported.
    let simplify_trivial_ops btl id2blk =
      let gm = ref PTree.empty in
      let rec simplify_trivial_ops_rec pc ib =
@@ -106,6 +115,7 @@ let is_sr_candidate_op op args o_pc_dst =
      (!btl', !gm)
 *)
 
+(** Returns true for multiplicative SR operations working with immediates. *)
 let is_immediate_sr_op = function Oshllimm _ -> true | _ -> false
 
 (* Extracting the constant value from a SR key. *)
@@ -116,7 +126,7 @@ let extract_ckey_const = function
       get_const_from_reg r
   | _ -> failwith "extract_ckey_const: unsupported ckey"
 
-(* This is the operation that we will use to insert an update in SR *)
+(* This is the operation that we will use to insert an update in SR. *)
 let mk_sr_update_op l = Oaddlimm l
 let is_sr_update_op = function Oaddlimm _ -> true | _ -> false
 
