@@ -1155,7 +1155,11 @@ let strength_reduce_update blk_tools replace_pts pc ckey cand ib =
                           (* Check if the [old_iarg] actually corresponds to an older sr variable in the chain. *)
                           let old_vinj =
                             match o_orig_srv with
-                            | Some _ -> Integers.Int64.zero
+                            | Some orig_srv ->
+                                (* If the original sr variable was injured in this block, we take it into account, otherwise, we don't (i.e. we add up with zero). *)
+                                if Hashtbl.find_opt affine_int64 (pc, orig_srv) |> Option.is_some then
+                                aff_inj_factor_int64 replace_pts old_vaux orig_srv
+                                else Integers.Int64.zero
                             | None -> aff_inj_const_int64 (pc, old_vaux) in
                           Integers.Int64.add
                             old_vinj
