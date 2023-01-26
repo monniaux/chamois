@@ -1118,41 +1118,47 @@ let strength_reduce_update blk_tools replace_pts pc ckey cand ib =
               else (
                 llog 2 "strength_reduce_update_rec: [add] add_may_sr iarg=%d\n"
                   (p2i iarg);
-                let oiarg = retrieve_original_srv blk_tools iarg in
+                let o_orig_srv = retrieve_original_srv blk_tools iarg in
                 let vinj =
-                  match oiarg with
-                  | Some iarg ->
-                      let old_vinj = aff_inj_const_int64 (pc, iarg) in
+                  match o_orig_srv with
+                  | Some orig_srv ->
+                      let old_vinj = aff_inj_const_int64 (pc, orig_srv) in
                       llog 2
-                        "strength_reduce_update_rec: [add] add_sr iarg=%d \
+                        "strength_reduce_update_rec: [add] add_sr orig_srv=%d \
                          old_vinj=%Ld\n"
-                        (p2i iarg)
+                        (p2i orig_srv)
                         (Camlcoq.camlint64_of_coqint old_vinj);
                       llog 2
                         "strength_reduce_update_rec: [add] add an sr_vauxs \
-                         mapping vaux=%d |-> iarg=%d\n"
-                        (p2i vaux) (p2i iarg);
+                         mapping vaux=%d |-> orig_srv=%d\n"
+                        (p2i vaux) (p2i orig_srv);
                       blk_tools.sr_vauxs <-
-                        PTree.set vaux iarg blk_tools.sr_vauxs;
+                        PTree.set vaux orig_srv blk_tools.sr_vauxs;
                       Integers.Int64.mul old_vinj
-                        (aff_inj_factor_int64 replace_pts vaux iarg)
+                        (aff_inj_factor_int64 replace_pts vaux orig_srv)
                   | None -> (
                     (* If the injuring operation matched was not inserted by a previous sr update,
                        we check if the candidates arguments contain another sr variable.
                        If so, then we add both injuring values;
                        else, we take the injuring value encountered only. *)
-                      let ovaux =
+                      let o_old_vaux =
                         List.find_opt
                           (fun arg ->
                             match PTree.get arg blk_tools.sr_vauxs with
-                            | Some vaux -> true
+                            | Some _ -> true
                             | _ -> false)
                           cargs
                       in
-                      match ovaux with
-                      | Some vaux ->
+                      match o_old_vaux with
+                      | Some old_vaux ->
+                          let o_orig_srv = retrieve_original_srv blk_tools old_vaux in
+                          (* Check if the [old_iarg] actually corresponds to an older sr variable in the chain. *)
+                          let old_vinj =
+                            match o_orig_srv with
+                            | Some _ -> Integers.Int64.zero
+                            | None -> aff_inj_const_int64 (pc, old_vaux) in
                           Integers.Int64.add
-                            (aff_inj_const_int64 (pc, vaux))
+                            old_vinj
                             (aff_inj_const_int64 (pc, iarg))
                       | None -> aff_inj_const_int64 (pc, iarg))
                 in
