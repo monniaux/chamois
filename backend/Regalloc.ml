@@ -1162,7 +1162,7 @@ let rec first_round f liveness =
   if VSet.is_empty ts then success f alloc else more_rounds f ts 1
 
 and more_rounds f ts count =
-  if count >= 40 then raise Timeout;
+  if count >= !Clflags.option_fmax_alloc_rounds then raise Timeout;
   let f' = spill_function f ts count in
   let liveness = liveness_analysis f' in
   let alloc = find_coloring f' liveness in
@@ -1210,7 +1210,7 @@ let regalloc f =
         Errors.OK(first_round f3 liveness)
       with
       | Timeout ->
-          Errors.Error(Errors.msg (coqstring_of_camlstring "spilling fails to converge"))
+          Errors.Error(Errors.msg (coqstring_of_camlstring (Printf.sprintf "spilling fails to converge after %d iterations, suggest a higher value in -fmax-alloc-rounds" !Clflags.option_fmax_alloc_rounds)))
       | Type_error_at pc ->
           Errors.Error [Errors.MSG(coqstring_of_camlstring "ill-typed XTL code at PC ");
                  Errors.POS pc]

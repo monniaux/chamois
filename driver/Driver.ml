@@ -275,6 +275,7 @@ Code generation options: (use -fno-<opt> to turn off -f<opt>)
   -fbranch-target-protection Branch target protection on targets supporting it
   -fretaddr-pac Return address authentification/protection on targets supporting it
   -ffinal-renumber Renumber before register allocation
+  -fmax-alloc-rounds <n> Set maximal number of spilling iterations in register allocation (default 40)
 |} ^
  target_help ^
  toolchain_help ^
@@ -522,6 +523,7 @@ let cmdline_actions =
   @ f_opt "retaddr-pac" option_retaddr_pac
   @ f_opt "aarch64-has-pac" option_aarch64_has_pac
   @ f_opt "final-renumber" option_ffinal_renumber
+  @ [Exact "-fmax-alloc-rounds", Integer(fun n -> option_fmax_alloc_rounds := n)]
   @ [
 (* Catch options that are not handled *)
   Prefix "-", Self (fun s ->
