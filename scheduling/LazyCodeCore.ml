@@ -9,7 +9,7 @@ open Camlcoq
 open PrintOp
 open PrepassSchedulingOracleDeps
 
-(** * Types *)
+(** Types *)
 
 module IM = Map.Make (Int)
 
@@ -154,7 +154,7 @@ type 'a affine_form = Aff_term of 'a * P.t * 'a affine_form | Aff_const of 'a
 (** The above is a simple inductive polymorphic affine form, with ['a] the
     type of constants, and Coq positive for registers. *)
 
-(** * Tools for managing variables and predicates *)
+(** Tools for managing variables and predicates *)
 
 (** Maps registers to immediate constant operation (if they are unchanged over
     the whole function). *)
@@ -283,7 +283,7 @@ let aff_add2_int64_uset pc dst a1 a2 force =
   in
   aff_may_replace_int64 (pc, dst) aff force
 
-(** * Utility functions for candidates *)
+(** Utility functions for candidates *)
 
 let candidate_op_filter = function Omove -> false | _ -> true
 let is_sr_ckey = function CSR _ -> true | _ -> false
@@ -442,7 +442,7 @@ let is_really_sr_cand cand =
 let is_real_sr_mul_cand ckey cand =
   is_sr_mul_ckey ckey && is_really_sr_cand cand
 
-(** * Flags default values *)
+(** Flags default values *)
 
 type t_flags = {
   mutable ok_sr : bool;
@@ -453,7 +453,7 @@ type t_flags = {
 
 let flags = { ok_sr = false; ok_trap = false; tlimit = 0; nlimit = 0 }
 
-(** * Logs and Statistics *)
+(** Logs and Statistics *)
 
 let log_lvl = 0
 

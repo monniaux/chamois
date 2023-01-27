@@ -75,7 +75,7 @@ let merge_cand ckey cand =
       let lhs = IM.merge merge_lhs old_cand.lhs cand.lhs in
       erase_latest_cand ckey cand old_cand lhs
 
-(** Build a candidate from a btl operation *)
+(** Build a candidate from a btl operation. *)
 let make_op_ckey offset pc trap op args dst =
   match is_sr_candidate_op op args (Some (pc, dst)) with
   | Some csr ->
@@ -89,7 +89,7 @@ let make_op_ckey offset pc trap op args dst =
         (CCM (CMop (trap, op, args)))
         offset pc (op_depends_on_memory op) args
 
-(* Build a candidate from a btl load *)
+(* Build a candidate from a btl load. *)
 let make_load_ckey offset pc trap chk addr args aaddr =
   stats.nb_trap <- stats.nb_trap + 1;
   insert_cand (CCM (CMload (trap, chk, addr, args, aaddr))) offset pc true args
@@ -125,7 +125,7 @@ let detect_constants elts =
   List.sort (fun a b -> P.compare (fst b) (fst a)) elts
   |> List.iter (fun (n, ibf) -> tf_ibf_ib detect_constants_rec n ibf)
 
-(** Detect candidates (transfer function to be used with apply_over_function) *)
+(** Detect candidates (transfer function to be used with apply_over_function). *)
 let detect_candidates pc ibf =
   let offset = ref 0 in
   let rec detect_candidates_rec offset pc ib =
@@ -174,7 +174,7 @@ let extract_ckey_chk_aaddr = function
 
 (** Local analysis part *)
 
-(** Initialize local and non-recursive predicates *)
+(** Initialize local and non-recursive predicates. *)
 let initialize_nonrec_predicates card ckey cand =
   let transp = Bitv.create card (default_predicate_value P_transp)
   and ncomp = Bitv.create card (default_predicate_value P_ncomp)
@@ -198,24 +198,24 @@ type bb_tf_event_t = E_matchN | E_matchX | E_smash | E_injure | E_end
 
 (** This function performs an analysis over a single basic-block [ib].
     It has currently two main purposes:
-  - Computing the transp, injure, ncomp, and xcomp predicates (which are local)
-  - Computing insertion points
+  - Computing the transp, injure, ncomp, and xcomp predicates (which are local);
+  - Computing insertion points.
     A transfer function [tf] must be given as an argument, with the
     following expected signature:
     tf : (offset: int) -> (border: int) -> (first_smash: int) -> bb_tf_event_t -> unit
     where:
   - [offset]: current position in the block;
-    it is equal to the number of BTL instruction at the end
-  - [border]: indicates the point separating the entry part from the exit part
+    it is equal to the number of BTL instruction at the end;
+  - [border]: indicates the point separating the entry part from the exit part;
   - [first_smash]: contains the offset of the first instruction smashing the
-    given candidate dependencies
+    given candidate dependencies;
   - [bb_tf_event_t]: sum type given to [tf] to indicate one of five cases:
     {ul
-    {- E_matchN: we matched the candidate in the entry part}
-    {- E_matchX: we matched the candidate in the exit part}
-    {- E_smash: one of the candidate dependencies was smashed}
-    {- E_injure: one of the candidate dependencies was injured}
-    {- E_end: we reached the end of the basic-block}} *)
+    {- E_matchN: we matched the candidate in the entry part;}
+    {- E_matchX: we matched the candidate in the exit part;}
+    {- E_smash: one of the candidate dependencies was smashed;}
+    {- E_injure: one of the candidate dependencies was injured;}
+    {- E_end: we reached the end of the basic-block.}} *)
 let bb_analysis ckey cand tf ib =
   let offset = ref 0 and border = ref 0 and first_smash = ref 0 in
   let inc_offset () = offset := !offset + 1
@@ -278,7 +278,7 @@ let bb_analysis ckey cand tf ib =
   find_exit_part_border ib;
   tf !offset !border !first_smash E_end
 
-(** Computes transp, injure, ncomp and xcomp predicates *)
+(** Computes transp, injure, ncomp and xcomp predicates. *)
 let local_predicates_for_cand blk2id ckey cand pc ib =
   let blkid = pget pc blk2id
   and transp_bv = get_predicate_cand cand P_transp
@@ -298,7 +298,7 @@ let local_predicates_for_cand blk2id ckey cand pc ib =
   in
   bb_analysis ckey cand tf ib
 
-(** Init non-recursive predicates and computes local ones for a whole function *)
+(** Init non-recursive predicates and computes local ones for a whole function. *)
 let init_and_local_analysis btl blk_tools ckey cand =
   check_time ();
   initialize_nonrec_predicates blk_tools.card ckey cand;
@@ -308,7 +308,7 @@ let init_and_local_analysis btl blk_tools ckey cand =
 (** Predicates transfer functions (to be used with round-robin algorithm) *)
 
 (** D_Safe transfer function
-    sols.(0) should be xdsafe and sols.(1) should be ndsafe *)
+    sols.(0) should be xdsafe and sols.(1) should be ndsafe. *)
 let d_safe_tf blk2id succs_list cand pc bitvi sols =
   llog 3 "D_Safe analyzing %d\n" (p2i pc);
   let xdsafe =
@@ -335,7 +335,7 @@ let d_safe_tf blk2id succs_list cand pc bitvi sols =
   [| xdsafe; ndsafe |]
 
 (** U_Safe transfer function
-    sols.(0) should be nusafe and sols.(1) should be xusafe *)
+    sols.(0) should be nusafe and sols.(1) should be xusafe. *)
 let u_safe_tf blk2id preds_list cand pc bitvi sols =
   llog 3 "U_Safe analyzing %d\n" (p2i pc);
   let nusafe =
@@ -359,7 +359,7 @@ let u_safe_tf blk2id preds_list cand pc bitvi sols =
   [| nusafe; xusafe |]
 
 (** Delayed transfer function
-    sols.(0) should be ndelayed and sols.(1) should be xdelayed *)
+    sols.(0) should be ndelayed and sols.(1) should be xdelayed. *)
 let delayed_tf blk2id preds_list cand pc bitvi sols =
   llog 3 "Delayed analyzing %d\n" (p2i pc);
   let ndelayed =
@@ -389,7 +389,7 @@ let delayed_tf blk2id preds_list cand pc bitvi sols =
   [| ndelayed; xdelayed |]
 
 (** Isolated transfer function
-    sols.(0) should be xisolated and sols.(1) should be nisolated *)
+    sols.(0) should be xisolated and sols.(1) should be nisolated. *)
 let isolated_tf blk2id succs_list cand pc bitvi sols =
   llog 3 "Isolated analyzing %d\n" (p2i pc);
   let xisolated =
@@ -413,7 +413,7 @@ let isolated_tf blk2id succs_list cand pc bitvi sols =
   [| xisolated; nisolated |]
 
 (** Critical transfer function
-    sols.(0) should be xcritical and sols.(1) should be ncritical *)
+    sols.(0) should be xcritical and sols.(1) should be ncritical. *)
 let critical_tf blk2id succs_list cand pc bitvi sols =
   llog 3 "Critical analyzing %d\n" (p2i pc);
   let xcritical =
@@ -436,7 +436,7 @@ let critical_tf blk2id succs_list cand pc bitvi sols =
   [| xcritical; ncritical |]
 
 (** Subst-Crit transfer function
-    sols.(0) should be nsubstcrit and sols.(1) should be xsubstcrit *)
+    sols.(0) should be nsubstcrit and sols.(1) should be xsubstcrit. *)
 let substcrit_tf blk2id preds_list cand pc bitvi sols =
   llog 3 "Subst-crit analyzing %d\n" (p2i pc);
   let nsubstcrit =
@@ -494,7 +494,7 @@ let update_tf blk2id succs_list cand pc bitvi sols =
     *)
 
 (** Update transfer function
-    sols contains the single equation *)
+    sols contains the single equation. *)
 let update_tf blk2id succs_list cand pc bitvi sols =
   let ncomp = get_predicate_value cand bitvi P_ncomp
   and xcomp = get_predicate_value cand bitvi P_xcomp in
@@ -651,7 +651,7 @@ let compute_critical_insertion cand =
   set_predicate_cand cand ncritinsert_bv P_ncritinsert;
   set_predicate_cand cand xcritinsert_bv P_xcritinsert
 
-(** Set insertion and replacement points in the candidate record *)
+(** Set insertion and replacement points in the candidate record. *)
 let set_lct_targets cand ninsert_bv xinsert_bv nreplace_bv xreplace_bv =
   set_predicate_cand cand ninsert_bv P_ninsert;
   set_predicate_cand cand xinsert_bv P_xinsert;
@@ -825,7 +825,7 @@ let compute_lcm_targets_trap btl entry blk_tools cand =
     !pot_replace;
   set_lct_targets cand ninsert_bv xinsert_bv nreplace_bv xreplace_bv
 
-(** Main dataflow analysis *)
+(** Main dataflow analysis. *)
 let dataflow_analysis btl entry blk_tools ckey cand =
   let sr_ckey = is_sr_ckey ckey in
   let sr_mul_ckey = is_sr_mul_ckey ckey in
@@ -878,7 +878,7 @@ let dataflow_analysis btl entry blk_tools ckey cand =
 
 (** Rewriting part (modifying the CFG once analysis is done) *)
 
-(** Insert [inst] in [ib] at [offset_target], using [offset] as iterator *)
+(** Insert [inst] in [ib] at [offset_target], using [offset] as iterator. *)
 let insert_node inst offset_target ib =
   let offset = ref 0 in
   let rec insert_node_rec ib =
@@ -1043,7 +1043,7 @@ let forward_replace pc offset_target ckey vaux ib =
   in
   forward_replace_rec ib
 
-(** Compute the insertion point for a given basic-block and candidate *)
+(** Compute the insertion point for a given basic-block and candidate. *)
 let compute_insertion_point ckey cand ib is_entry =
   let insertion_point_N = ref 0 and insertion_point_X = ref 0 in
   let tf offset border first_smash = function
@@ -1061,7 +1061,7 @@ let compute_insertion_point ckey cand ib is_entry =
   bb_analysis ckey cand tf ib;
   if is_entry then !insertion_point_N else !insertion_point_X
 
-(** Translate a virtual candidate to a concrete BTL instruction *)
+(** Translate a virtual candidate to a concrete BTL instruction. *)
 let build_inst_from_ckey vaux ckey =
   match ckey with
   | CCM (CMop (_, op, args)) | CSR (_, op, args) ->
@@ -1187,7 +1187,7 @@ let strength_reduce_update blk_tools replace_pts pc ckey cand ib =
   ib
 
 (** Applies code motion using the information in [insert_pred] and
-    [replace_pred] *)
+    [replace_pred]. *)
 let code_motion btl id2blk ckey cand insert_pred replace_pred is_entry =
   Bitv.iteri
     (fun i insert ->
@@ -1382,7 +1382,7 @@ let build_invariants btl gm entry blk_tools lcandidates =
 (** Main part *)
 
 (** This function builds two mappings from block ids to bitvector ids
-    and its reverse, to facilitate bitvector manipulation *)
+    and its reverse, to facilitate bitvector manipulation. *)
 let identify_blocks btl =
   let last_id = ref 0 in
   let blk2id =
@@ -1623,7 +1623,7 @@ let liveness_and_dce btl =
   let need_dce = update_liveness_btl btl in
   if need_dce then btl_simple_dead_code_elimination btl else btl
 
-(** Launch according to cli args *)
+(** Launch according to cli args. *)
 let lazy_code_oracle btl entry =
   (*let open LazyCodeExamples in*)
   (*let btl, entry = example_sr in*)
