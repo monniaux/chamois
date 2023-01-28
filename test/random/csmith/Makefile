@@ -28,7 +28,7 @@ MAX=500
 PREFIX=ran%06.f
 
 # CCOMPOPTS=-Wl,--defsym=USER_STACK_SIZE=0x80000
-CCOMPFLAGS+= -fstruct-passing -fbitfields -fno-cse2 -fno-cse -fno-cse3 -stdlib ../../../runtime
+CCOMPFLAGS+= -fstruct-passing -fbitfields -fno-cse2 -fcse -fno-cse3 -stdlib ../../../runtime
 
 TESTS_C=$(shell seq --format $(PREFIX)/source.c 1 $(MAX))
 
