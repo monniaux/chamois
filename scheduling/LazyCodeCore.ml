@@ -13,6 +13,9 @@ open PrepassSchedulingOracleDeps
 
 module IM = Map.Make (Int)
 
+type ci64 = Integers.Int64.int
+(** Coq Int64 type *)
+
 type lct_predicates = {
   mutable transp : Bitv.t option;
   mutable ncomp : Bitv.t option;
@@ -76,12 +79,7 @@ type lct_predicate_t =
 
 type cm_ckey_t =
   | CMop of trapping_mode * operation * P.t list
-  | CMload of
-      trapping_mode
-      * memory_chunk
-      * addressing
-      * P.t list
-      * ValueDomain.aval option
+  | CMload of trapping_mode * memory_chunk * addressing * P.t list * ValueDomain.aval option
 
 type sr_t = SRmul | SRadd
 type ckey_t = CCM of cm_ckey_t | CSR of sr_t * operation * P.t list
@@ -89,16 +87,14 @@ type ckey_t = CCM of cm_ckey_t | CSR of sr_t * operation * P.t list
 (** Kind of candidates for CM/SR (splitted with the CCM|CSR type):
   - CMop: Code Motion candidate representing a BTL Op;
   - CMload: Code Motion candidate representing a BTL Load;
-  - CSR: Strength-Reduction candidate, as for CMop but
-    with one one less information as trapping_mode is not considered for SR
-    (always non-trap).
+  - CSR: Strength-Reduction candidate, as for CMop but with one one less information as
+    trapping_mode is not considered for SR (always non-trap).
     SR candidates also have two possible types :
     {ul
     {- SRmul where we expect to insert an update operation;}
-    {- SRadd to represent potentially addition SR (SRadd candidates
-       might be downgraded to CM ones if they do not contain an
-       auxiliary variable in their argument when starting the LCT process.
-       See the downgrade function in LazyCodeOracle module).
+    {- SRadd to represent potentially addition SR (SRadd candidates might be downgraded to CM
+       ones if they do not contain an auxiliary variable in their argument when starting the
+       LCT process. See the downgrade function in LazyCodeOracle module).
        SRadd candidates have an update operation computed using affine values
        Their injuring operation corresponds to the update operation of SRmul.}} *)
 
@@ -111,17 +107,15 @@ type cand_t = {
   mutable updated_args : P.t list option;
   orig_args : P.t list;
 }
-
 (** A candidate is a struct with:
   - A map (block |-> offset set) of where the operation occurs in [lhs];
   - The bitvector predicates in [state];
   - A dedicated auxialiary variable to insert and replace the instruction;
   - A boolean indicating if the candidate depends on memory;
   - A boolean indicating if the candidate was strength-reduced;
-  - A mutable list of arguments that is modified to permit substitution
-    during the algorithm (a previous candidate can replace arguments of a future
-    one). This list can also be emptied when the candidate was merged with
-    another, so that it will be skipped by the algorithm;
+  - A mutable list of arguments that is modified to permit substitution during the algorithm
+    (a previous candidate can replace arguments of a future one). This list can also be emptied
+    when the candidate was merged with another, so that it will be skipped by the algorithm;
   - The list of initial arguments before any substitution. *)
 
 type blk_tools_t = {
@@ -132,27 +126,23 @@ type blk_tools_t = {
   last_reg : P.t;
   mutable sr_vauxs : P.t PTree.t;
 }
-
 (** We define a struct containing useful information for the algorithm:
   - [blk2id] and [id2blk] are two maps from block ids to bitvector ids and the
     reverse, respectively;
   - A worklist in [wl] to be used with the round-robin fixpoint;
   - The corresponding cardinality in [card];
-  - In [last_reg], the Coq positive corresponding to the last register id before
-    executing the oracle (thus, for all [n] > [last_reg], we know that n is
-    a fresh variable);
-  - A map (r |-> r') in [sr_vauxs] that represents the mapping between fresh
-    SR-variables from the oracle to their injured variable. *)
+  - In [last_reg], the Coq positive corresponding to the last register id before executing the
+    oracle (thus, for all [n] > [last_reg], we know that n is a fresh variable);
+  - A map (r |-> r') in [sr_vauxs] that represents the mapping between fresh SR-variables from
+    the oracle to their injured variable. *)
 
 type const_t = operation * P.t
-
-(** Type for constants, were the Coq positive corresponds to the block in which
-    the constant is. *)
+(** Type for constants, were the Coq positive corresponds to the block in which the constant is. *)
 
 type 'a affine_form = Aff_term of 'a * P.t * 'a affine_form | Aff_const of 'a
 
-(** The above is a simple inductive polymorphic affine form, with ['a] the
-    type of constants, and Coq positive for registers. *)
+(** The above is a simple inductive polymorphic affine form, with ['a] the type of constants,
+    and Coq positive for registers. *)
 
 (** Tools for managing variables and predicates *)
 
@@ -163,22 +153,21 @@ let constants : (P.t, const_t) Hashtbl.t = Hashtbl.create 100
 (** Maps candidates keys to candidate type [cand_t]. *)
 let candidates : (ckey_t, cand_t) Hashtbl.t = Hashtbl.create 100
 
-(** Maps a tuple (block pc, register) to its [int64] affine value,
-    if applicable. *)
-let affine_int64 : (P.t * P.t, Integers.Int64.int affine_form) Hashtbl.t =
-  Hashtbl.create 30
+(** Maps a tuple (block pc, register) to its [int64] affine value, if applicable. *)
+let affine_int64 : (P.t * P.t, ci64 affine_form) Hashtbl.t = Hashtbl.create 30
 
-(** Affine operations: multiplication, addition, and accumulation of
-    injuring amounts for a given set of variables. *)
+(** Affine operations: multiplication, addition, and accumulation of injuring amounts for a
+    given set of variables. *)
 
 (** Affine value times a constant of type ['a]. *)
-let rec affine_mul (mul : 'a -> 'a -> 'a) (a : 'a) = function
+let rec affine_mul (mul : 'a -> 'a -> 'a) (a : 'a) : 'a affine_form -> 'a affine_form = function
   | Aff_term (a', r, aff) -> Aff_term (mul a a', r, affine_mul mul a aff)
   | Aff_const a' -> Aff_const (mul a a')
 
 (** Addition over affine values with type ['a].
     We sort them by increasing order of registers in terms. *)
-let rec affine_add (add : 'a -> 'a -> 'a) aff1 aff2 =
+let rec affine_add (add : 'a -> 'a -> 'a) (aff1 : 'a affine_form) (aff2 : 'a affine_form) :
+    'a affine_form =
   match (aff1, aff2) with
   | Aff_term (a1, r1, aff1'), Aff_term (a2, r2, aff2') ->
       if r1 = r2 then Aff_term (add a1 a2, r1, affine_add add aff1' aff2')
@@ -188,28 +177,24 @@ let rec affine_add (add : 'a -> 'a -> 'a) aff1 aff2 =
       Aff_term (a, r, affine_add add (Aff_const a') aff)
   | Aff_const a, Aff_const a' -> Aff_const (add a a')
 
-(** Retrieves the affine factor of an injured value: we take a (block*register)
-    tuple [tup] and a source variable [srv] updated by
-    strength-reduction, and we seek for the factor of the register
-    defined in the affine form that correspond to [srv].
-    The function is taking into account any eventual update applied over
-    the target register by fetching the affine table. *)
-let affine_inj_factor (mul : 'a -> 'a -> 'a) tup srv =
+(** Retrieves the affine factor of an injured value: we take a (block*register) tuple [tup] and
+    a source variable [srv] updated by strength-reduction, and we seek for the factor of
+    the register defined in the affine form that correspond to [srv].
+    The function is taking into account any eventual update applied over the target register by
+    fetching the affine table. *)
+let affine_inj_factor (mul : 'a -> 'a -> 'a) (tup : P.t * P.t) (srv : P.t) : 'a option =
   let aff = Hashtbl.find affine_int64 tup in
   let rec affine_inj_factor_rec = function
     | Aff_term (a, r, aff) ->
         if r = srv then
           let xa =
             match Hashtbl.find_opt affine_int64 (fst tup, r) with
-            | Some (Aff_term (a', r', Aff_const z)) ->
-                if r = r' then mul a a' else a
+            | Some (Aff_term (a', r', Aff_const z)) -> if r = r' then mul a a' else a
             | None -> a
             | Some _ ->
                 (* An sr-variable must not be tied to a full affine form,
                    but only to a single affine term. *)
-                failwith
-                  "affine_inj_factor_rec: recursive affine form over an sr \
-                   variable"
+                failwith "affine_inj_factor_rec: recursive affine form over an sr variable"
           in
           Some xa
         else affine_inj_factor_rec aff
@@ -217,36 +202,39 @@ let affine_inj_factor (mul : 'a -> 'a -> 'a) tup srv =
   in
   affine_inj_factor_rec aff
 
-(** Wrappers to mul add, and acc_inj over affine_int64. *)
+(** Wrappers to mul add, and inj_factor over affine_int64. *)
 
-let aff_mul_int64 l aff = affine_mul Integers.Int64.mul l aff
-let aff_add_int64 aff1 aff2 = affine_add Integers.Int64.add aff1 aff2
+let aff_mul_int64 : ci64 -> 'a affine_form -> 'a affine_form = affine_mul Integers.Int64.mul
 
-let rec aff_inj_factor_int64 replace_pts a1 s =
+let aff_add_int64 : 'a affine_form -> 'a affine_form -> 'a affine_form =
+  affine_add Integers.Int64.add
+
+(** The aff_inj_fact_list function seeks the factor by recursing over a list of blocks
+    (in practice, the replacement points). *)
+let rec aff_inj_fact_list (replace_pts : P.t list) (a1 : P.t) (s : P.t) : 'a =
   match replace_pts with
-  | [] -> failwith "aff_inj_factor_int64: end of replace_pts list"
+  | [] -> failwith "aff_inj_fact_list: end of replace_pts list"
   | pt :: replace_pts -> (
       match affine_inj_factor Integers.Int64.mul (pt, a1) s with
       | Some factor -> factor
-      | None -> aff_inj_factor_int64 replace_pts a1 s)
+      | None -> aff_inj_fact_list replace_pts a1 s)
 
 (** Grab the constant of affine form with key [tup];
     Used for injuring operations. *)
-let aff_inj_const_int64 tup =
+let aff_inj_const_int64 (tup : P.t * P.t) : ci64 =
   match Hashtbl.find affine_int64 tup with
   | Aff_term (f, r, Aff_const c) -> c
   | _ -> failwith "affine_inj_const: invalid affine form"
 
 (** If [force], replace the value at [tup] by [aff],
     else, add it only if [tup] is not already defined. *)
-let aff_may_replace_int64 tup aff force =
+let aff_may_replace_int64 (tup : P.t * P.t) (aff : 'a affine_form) (force : bool) : unit =
   if force then Hashtbl.replace affine_int64 tup aff
-  else if Hashtbl.find_opt affine_int64 tup |> Option.is_none then
-    Hashtbl.add affine_int64 tup aff
+  else if Hashtbl.find_opt affine_int64 tup |> Option.is_none then Hashtbl.add affine_int64 tup aff
 
 (** Set [a1 * l] in [(pc, dst)] after eventually updating with the
     old value at [(pc, a1)]. *)
-let aff_mul_int64_uset pc dst a1 l force =
+let aff_mul_int64_uset (pc : P.t) (dst : P.t) (a1 : P.t) (l : ci64) (force : bool) : unit =
   let aff =
     match Hashtbl.find_opt affine_int64 (pc, a1) with
     | Some aff -> aff_mul_int64 l aff
@@ -256,7 +244,7 @@ let aff_mul_int64_uset pc dst a1 l force =
 
 (** Set [a1 + l] in [(pc, dst)] after eventually updating with the
     old value at [(pc, a1)]. *)
-let aff_add1_int64_uset pc dst a1 l force =
+let aff_add1_int64_uset (pc : P.t) (dst : P.t) (a1 : P.t) (l : ci64) (force : bool) : unit =
   let aff =
     match Hashtbl.find_opt affine_int64 (pc, a1) with
     | Some aff -> aff_add_int64 aff (Aff_const l)
@@ -266,56 +254,49 @@ let aff_add1_int64_uset pc dst a1 l force =
 
 (** Set [a1 + a2] in [(pc, dst)] after eventually updating with the
     old values of [{(pc, a1), (pc, a2)}]. *)
-let aff_add2_int64_uset pc dst a1 a2 force =
+let aff_add2_int64_uset (pc : P.t) (dst : P.t) (a1 : P.t) (a2 : P.t) (force : bool) : unit =
   let aff =
-    match
-      ( Hashtbl.find_opt affine_int64 (pc, a1),
-        Hashtbl.find_opt affine_int64 (pc, a2) )
-    with
+    match (Hashtbl.find_opt affine_int64 (pc, a1), Hashtbl.find_opt affine_int64 (pc, a2)) with
     | Some aff1, Some aff2 -> aff_add_int64 aff1 aff2
     | Some aff, None ->
-        aff_add_int64 aff
-          (Aff_term (Integers.Int64.one, a2, Aff_const Integers.Int64.zero))
+        aff_add_int64 aff (Aff_term (Integers.Int64.one, a2, Aff_const Integers.Int64.zero))
     | None, Some aff ->
-        aff_add_int64 aff
-          (Aff_term (Integers.Int64.one, a1, Aff_const Integers.Int64.zero))
+        aff_add_int64 aff (Aff_term (Integers.Int64.one, a1, Aff_const Integers.Int64.zero))
     | None, None -> Aff_const Integers.Int64.zero
   in
   aff_may_replace_int64 (pc, dst) aff force
 
 (** Utility functions for candidates *)
 
-let candidate_op_filter = function Omove -> false | _ -> true
-let is_sr_ckey = function CSR _ -> true | _ -> false
-let is_ld_ckey = function CCM (CMload (_, _, _, _, _)) -> true | _ -> false
+let candidate_op_filter : operation -> bool = function Omove -> false | _ -> true
+let is_sr_ckey : ckey_t -> bool = function CSR _ -> true | _ -> false
+let is_ld_ckey : ckey_t -> bool = function CCM (CMload (_, _, _, _, _)) -> true | _ -> false
 
-let is_sr_mul_ckey = function
+let is_sr_mul_ckey : ckey_t -> bool = function
   | CSR (SRmul, _, _) -> true
   | CSR (SRadd, _, _) -> false
   | _ -> false
 
-let is_constant_reg r = Option.is_some (Hashtbl.find_opt constants r)
+let is_constant_reg (r : P.t) : bool = Option.is_some (Hashtbl.find_opt constants r)
 
-let is_trapping_ckey = function
+let is_trapping_ckey : ckey_t -> bool = function
   | CCM (CMload (_, _, _, _, _)) | CCM (CMop (TRAP, _, _)) -> true
   | _ -> false
 
 (** Default predicate value, this setting is very important and quite touchy... *)
-let default_predicate_value = function
-  | P_ncomp | P_xcomp | P_injured | P_nearliest | P_xearliest | P_nlatest
-  | P_xlatest | P_ninsert | P_xinsert | P_nreplace | P_xreplace | P_update ->
+let default_predicate_value : lct_predicate_t -> bool = function
+  | P_ncomp | P_xcomp | P_injured | P_nearliest | P_xearliest | P_nlatest | P_xlatest | P_ninsert
+  | P_xinsert | P_nreplace | P_xreplace | P_update ->
       false
   | _ -> true
 
 (** Is the predicate requiring a forward analysis? *)
-let is_fwd_predicate = function
-  | P_ndsafe | P_xdsafe | P_nisolated | P_xisolated | P_ncritical | P_xcritical
-  | P_update ->
-      false
+let is_fwd_predicate : lct_predicate_t -> bool = function
+  | P_ndsafe | P_xdsafe | P_nisolated | P_xisolated | P_ncritical | P_xcritical | P_update -> false
   | _ -> true
 
 (** At the beginning, every predicate option is set to None. *)
-let mk_def_df_predicates () =
+let mk_def_df_predicates () : lct_predicates =
   {
     transp = None;
     ncomp = None;
@@ -348,7 +329,7 @@ let mk_def_df_predicates () =
 
 (** Initialize a new candidate appearing at [pc, offset] with [_memdep, args] 
     and default values. *)
-let mk_cand pc offset _memdep args =
+let mk_cand (pc : int) (offset : OrdIS.elt) (_memdep : bool) (args : P.t list) : cand_t =
   let im = IM.empty in
   {
     lhs = IM.add pc ~$offset im;
@@ -362,7 +343,7 @@ let mk_cand pc offset _memdep args =
 
 (** Read and write a predicate, or its values in [cand]. *)
 
-let get_predicate_cand cand pred =
+let get_predicate_cand (cand : cand_t) (pred : lct_predicate_t) : Bitv.t =
   get_some
   @@
   match pred with
@@ -394,11 +375,11 @@ let get_predicate_cand cand pred =
   | P_nsubstcrit -> cand.state.nsubstcrit
   | P_xsubstcrit -> cand.state.xsubstcrit
 
-let get_predicate_value cand bitvi pred =
+let get_predicate_value (cand : cand_t) (bitvi : int) (pred : lct_predicate_t) : bool =
   let bv_pred = get_predicate_cand cand pred in
   Bitv.get bv_pred bitvi
 
-let set_predicate_cand cand bv = function
+let set_predicate_cand (cand : cand_t) (bv : Bitv.t) : lct_predicate_t -> unit = function
   | P_transp -> cand.state.transp <- Some bv
   | P_ncomp -> cand.state.ncomp <- Some bv
   | P_xcomp -> cand.state.xcomp <- Some bv
@@ -427,19 +408,20 @@ let set_predicate_cand cand bv = function
   | P_nsubstcrit -> cand.state.nsubstcrit <- Some bv
   | P_xsubstcrit -> cand.state.xsubstcrit <- Some bv
 
-let set_predicate_value cand bitvi pred b =
+let set_predicate_value (cand : cand_t) (bitvi : int) (pred : lct_predicate_t) (b : bool) : unit =
   Bitv.set (get_predicate_cand cand pred) bitvi b
 
 (** Write an array of predicates [preds] with an array of solutions [sols]. *)
-let set_predicates_array cand preds sols =
+let set_predicates_array (cand : cand_t) (preds : lct_predicate_t array) (sols : Bitv.t array) :
+    unit =
   Array.iteri (fun i p -> set_predicate_cand cand sols.(i) p) preds
 
 (** If a candidate for strength-reduction is never injured, then we can
     perform the code-motion dataflow analysis only. *)
-let is_really_sr_cand cand =
+let is_really_sr_cand (cand : cand_t) : bool =
   not (Bitv.all_zeros (get_predicate_cand cand P_injured))
 
-let is_real_sr_mul_cand ckey cand =
+let is_real_sr_mul_cand (ckey : ckey_t) (cand : cand_t) : bool =
   is_sr_mul_ckey ckey && is_really_sr_cand cand
 
 (** Flags default values *)
@@ -457,7 +439,7 @@ let flags = { ok_sr = false; ok_trap = false; tlimit = 0; nlimit = 0 }
 
 let log_lvl = 0
 
-let llog (lvl : int) (fmt : ('a, out_channel, unit) format) =
+let llog (lvl : int) (fmt : ('a, out_channel, unit) format) : 'a =
   if lvl <= log_lvl then (
     fprintf stderr "[LCT lvl=%d] " lvl;
     fprintf stderr fmt)
@@ -510,7 +492,7 @@ let stats =
     lct_exec_time = 0.;
   }
 
-let reset_stats () =
+let reset_stats () : unit =
   stats.tstart <- 0.;
   stats.tcounter <- 0;
   stats.nb_notrap <- 0;
@@ -535,18 +517,17 @@ let reset_stats () =
 
 exception TimeLimitReached
 
-let has_timeout () =
+let has_timeout () : bool =
   stats.tcounter <- stats.tcounter + 1;
   if stats.tcounter mod 1000 = 0 then
     let tcur = int_of_float (Unix.gettimeofday () -. stats.tstart) in
     tcur > flags.tlimit
   else false
 
-let check_time () =
-  if flags.tlimit <> 0 && has_timeout () then raise TimeLimitReached
+let check_time () : unit = if flags.tlimit <> 0 && has_timeout () then raise TimeLimitReached
 
 (** Limit the number of candidates according to the user flag. *)
-let filter_candidates () =
+let filter_candidates () : unit =
   let clen = Hashtbl.length candidates in
   if flags.nlimit <> 0 && clen > flags.nlimit then (
     let counter = ref 0 and opweights = OpWeights.get_opweights () in
@@ -555,11 +536,9 @@ let filter_candidates () =
         (fun k v a ->
           a.(!counter) <-
             (match k with
-            | CCM (CMop (_, op, args)) ->
-                (opweights.latency_of_op op (List.length args), Some k)
+            | CCM (CMop (_, op, args)) -> (opweights.latency_of_op op (List.length args), Some k)
             | CCM (CMload (trap, chk, addr, args, _)) ->
-                ( opweights.latency_of_load trap chk addr (List.length args),
-                  Some k )
+                (opweights.latency_of_load trap chk addr (List.length args), Some k)
             | _ -> (Int.max_int, Some k));
           counter := !counter + 1;
           a)
@@ -570,9 +549,7 @@ let filter_candidates () =
     for i = 0 to clen - flags.nlimit - 1 do
       Hashtbl.remove candidates (get_some @@ snd @@ larray.(i))
     done;
-    llog 1
-      "Too many candidates! Filtered map: (clen=%d, nlimit=%d, newlen=%d)\n"
-      clen flags.nlimit
+    llog 1 "Too many candidates! Filtered map: (clen=%d, nlimit=%d, newlen=%d)\n" clen flags.nlimit
       (Hashtbl.length candidates))
 
 (* TODO unused.
@@ -597,7 +574,7 @@ let filter_candidates () =
 
 (** Debugging functions, and statistics. *)
 
-let stat_code_motion is_entry ckey is_insert =
+let stat_code_motion (is_entry : bool) (ckey : ckey_t) (is_insert : bool) : unit =
   let is_trap = is_trapping_ckey ckey and is_sr = is_sr_ckey ckey in
   if is_entry then
     if is_trap then
@@ -617,66 +594,55 @@ let stat_code_motion is_entry ckey is_insert =
   else if is_insert then stats.nb_xins_notrap <- stats.nb_xins_notrap + 1
   else stats.nb_xrep_notrap <- stats.nb_xrep_notrap + 1
 
-let fprint_stats_header oc () =
+let fprint_stats_header (oc : out_channel) () : 'a =
   fprintf oc
-    "notrap, ni_notrap, xi_notrap, nr_notrap, xr_notrap, trap, ni_trap, \
-     xi_trap, nr_trap, xr_trap, sr, ni_sr, xi_sr, nr_sr, xr_sr, u_sr, etime\n"
+    "notrap, ni_notrap, xi_notrap, nr_notrap, xr_notrap, trap, ni_trap, xi_trap, nr_trap, xr_trap, \
+     sr, ni_sr, xi_sr, nr_sr, xr_sr, u_sr, etime\n"
 
-let fprint_stats oc () =
-  fprintf oc
-    "%d, %d, %d, %d, %d, %d, %d, %d, %d, %d, %d, %d, %d, %d, %d, %d, %f\n"
-    stats.nb_notrap stats.nb_nins_notrap stats.nb_xins_notrap
-    stats.nb_nrep_notrap stats.nb_xrep_notrap stats.nb_trap stats.nb_nins_trap
-    stats.nb_xins_trap stats.nb_nrep_trap stats.nb_xrep_trap stats.nb_sr
-    stats.nb_nins_sr stats.nb_xins_sr stats.nb_nrep_sr stats.nb_xrep_sr
-    stats.nb_upd_sr stats.lct_exec_time
+let fprint_stats (oc : out_channel) () : 'a =
+  fprintf oc "%d, %d, %d, %d, %d, %d, %d, %d, %d, %d, %d, %d, %d, %d, %d, %d, %f\n" stats.nb_notrap
+    stats.nb_nins_notrap stats.nb_xins_notrap stats.nb_nrep_notrap stats.nb_xrep_notrap
+    stats.nb_trap stats.nb_nins_trap stats.nb_xins_trap stats.nb_nrep_trap stats.nb_xrep_trap
+    stats.nb_sr stats.nb_nins_sr stats.nb_xins_sr stats.nb_nrep_sr stats.nb_xrep_sr stats.nb_upd_sr
+    stats.lct_exec_time
 
-let write_stats () =
-  let oc =
-    open_out_gen
-      [ Open_append; Open_creat; Open_text ]
-      0o666 "/tmp/lct_stats.csv"
-  in
+let write_stats () : unit =
+  let oc = open_out_gen [ Open_append; Open_creat; Open_text ] 0o666 "/tmp/lct_stats.csv" in
   fprint_stats oc ();
   close_out oc
 
-let print_ordis pp is = OrdIS.iter (fun i -> fprintf pp "%d " i) is
+let print_ordis (pp : out_channel) (is : OrdIS.t) : unit =
+  OrdIS.iter (fun i -> fprintf pp "%d " i) is
 
-let print_imap pp im =
+let print_imap (pp : out_channel) (im : OrdIS.t IM.t) : unit =
   IM.iter (fun k v -> fprintf pp "(%d |-> [%a]) " k print_ordis v) im
 
-let print_sr_type pp = function
+let print_sr_type (pp : out_channel) : sr_t -> 'a = function
   | SRmul -> fprintf pp "SRmul"
   | SRadd -> fprintf pp "SRadd"
 
-let print_cand pp (ckey, cand) =
+let print_cand pp (ckey, cand) : 'a =
   if log_lvl >= 2 then
     match ckey with
     | CCM (CMop (trap, op, args)) ->
-        fprintf pp "[CMop of (%a, %a)] (n=[%a], memdep=%b) / "
-          PrintAST.print_trapping_mode trap
-          (print_operation PrintRTL.reg)
-          (op, args) print_imap cand.lhs cand.memdep
+        fprintf pp "[CMop of (%a, %a)] (n=[%a], memdep=%b) / " PrintAST.print_trapping_mode trap
+          (print_operation PrintRTL.reg) (op, args) print_imap cand.lhs cand.memdep
     | CCM (CMload (trap, chk, addr, args, aaddr)) ->
-        fprintf pp "[CMload of (%a, %s, %a)] (n=[%a], memdep=%b) / "
-          PrintAST.print_trapping_mode trap
-          (PrintAST.name_of_chunk chk)
+        fprintf pp "[CMload of (%a, %s, %a)] (n=[%a], memdep=%b) / " PrintAST.print_trapping_mode
+          trap (PrintAST.name_of_chunk chk)
           (PrintOp.print_addressing PrintRTL.reg)
           (addr, args) print_imap cand.lhs cand.memdep
     | CSR (sr_type, op, args) ->
-        fprintf pp "[CSR of (%a, %a)], (n=[%a], memdep=false) / " print_sr_type
-          sr_type
-          (print_operation PrintRTL.reg)
-          (op, args) print_imap cand.lhs
+        fprintf pp "[CSR of (%a, %a)], (n=[%a], memdep=false) / " print_sr_type sr_type
+          (print_operation PrintRTL.reg) (op, args) print_imap cand.lhs
 
 (** Print every predicates of every candidates in a CSV-like format
     separated with semicolumns. *)
-let print_predicates wl blk2id =
+let print_predicates (wl : OrdIS.t) (blk2id : int PTree.t) : unit =
   if log_lvl >= 2 then
     Hashtbl.iter
       (fun ckey cand ->
-        let sr_ckey = is_sr_ckey ckey
-        and real_sr_mul_cand = is_real_sr_mul_cand ckey cand in
+        let sr_ckey = is_sr_ckey ckey and real_sr_mul_cand = is_real_sr_mul_cand ckey cand in
         eprintf "%a\n" print_cand (ckey, cand);
         eprintf
           "\n\
@@ -685,11 +651,8 @@ let print_predicates wl blk2id =
           (fun n ->
             let index = pget (i2p n) blk2id in
             let transp = get_predicate_value cand index P_transp
-            and injured =
-              if sr_ckey then get_predicate_value cand index P_injured
-              else false
-            and update =
-              if sr_ckey then get_predicate_value cand index P_update else false
+            and injured = if sr_ckey then get_predicate_value cand index P_injured else false
+            and update = if sr_ckey then get_predicate_value cand index P_update else false
             and ncomp = get_predicate_value cand index P_ncomp
             and xcomp = get_predicate_value cand index P_xcomp
             and ndsafe = get_predicate_value cand index P_ndsafe
@@ -709,61 +672,42 @@ let print_predicates wl blk2id =
             and nreplace = get_predicate_value cand index P_nreplace
             and xreplace = get_predicate_value cand index P_xreplace
             and ncritical =
-              if real_sr_mul_cand then
-                get_predicate_value cand index P_ncritical
-              else false
+              if real_sr_mul_cand then get_predicate_value cand index P_ncritical else false
             and xcritical =
-              if real_sr_mul_cand then
-                get_predicate_value cand index P_xcritical
-              else false
+              if real_sr_mul_cand then get_predicate_value cand index P_xcritical else false
             and ncritinsert =
-              if real_sr_mul_cand then
-                get_predicate_value cand index P_ncritinsert
-              else false
+              if real_sr_mul_cand then get_predicate_value cand index P_ncritinsert else false
             and xcritinsert =
-              if real_sr_mul_cand then
-                get_predicate_value cand index P_xcritinsert
-              else false
+              if real_sr_mul_cand then get_predicate_value cand index P_xcritinsert else false
             and nsubstcrit =
-              if real_sr_mul_cand then
-                get_predicate_value cand index P_nsubstcrit
-              else false
+              if real_sr_mul_cand then get_predicate_value cand index P_nsubstcrit else false
             and xsubstcrit =
-              if real_sr_mul_cand then
-                get_predicate_value cand index P_xsubstcrit
-              else false
+              if real_sr_mul_cand then get_predicate_value cand index P_xsubstcrit else false
             in
             eprintf
               "%d;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b;\t%b\n"
-              n transp injured update ncomp xcomp ndsafe xdsafe nusafe xusafe
-              nearliest xearliest ndelayed xdelayed nlatest xlatest nisolated
-              xisolated ninsert xinsert nreplace xreplace ncritical xcritical
-              ncritinsert xcritinsert nsubstcrit xsubstcrit)
+              n transp injured update ncomp xcomp ndsafe xdsafe nusafe xusafe nearliest xearliest
+              ndelayed xdelayed nlatest xlatest nisolated xisolated ninsert xinsert nreplace
+              xreplace ncritical xcritical ncritinsert xcritinsert nsubstcrit xsubstcrit)
           wl)
       candidates
 
-let print_constants () =
-  if log_lvl >= 2 then
-    Hashtbl.iter (fun dst _ -> eprintf "Constant dst=%d\n" (p2i dst)) constants
+let print_constants () : unit =
+  if log_lvl >= 2 then Hashtbl.iter (fun dst _ -> eprintf "Constant dst=%d\n" (p2i dst)) constants
 
-let print_candidates () =
+let print_candidates () : unit =
   if log_lvl >= 2 then
-    Hashtbl.iter
-      (fun ckey cand -> eprintf "%a\n" print_cand (ckey, cand))
-      candidates
+    Hashtbl.iter (fun ckey cand -> eprintf "%a\n" print_cand (ckey, cand)) candidates
 
-let rec print_affine_form pp (tol, aff) =
+let rec print_affine_form (pp : out_channel) (tol, aff) : 'a =
   if log_lvl >= 2 then
     match aff with
     | Aff_term (a, r, aff) ->
-        fprintf pp "AT[%Ld * x%d] + %a" (tol a) (p2i r) print_affine_form
-          (tol, aff)
+        fprintf pp "AT[%Ld * x%d] + %a" (tol a) (p2i r) print_affine_form (tol, aff)
     | Aff_const a -> fprintf pp "AC [%Ld]\n" (tol a)
 
-let print_affine_map (m : (P.t * P.t, 'a affine_form) Hashtbl.t)
-    (tol : 'a -> int64) =
+let print_affine_map (m : (P.t * P.t, 'a affine_form) Hashtbl.t) (tol : 'a -> int64) : unit =
   if log_lvl >= 2 then
     Hashtbl.iter
-      (fun (blk, r) a ->
-        eprintf "(%d, %d) |-> %a\n" (p2i blk) (p2i r) print_affine_form (tol, a))
+      (fun (blk, r) a -> eprintf "(%d, %d) |-> %a\n" (p2i blk) (p2i r) print_affine_form (tol, a))
       m
