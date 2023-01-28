@@ -21,6 +21,7 @@ the [user's manual](https://compcert.org/man/).
 Chamois CompCert is a version of CompCert with additions from Verimag and previously from Kalray (a chamois is an agile and fast alpine caprine). 
 Main features:
 
+* A companion benchmarking toolkit provided on [the Chamois-Benchs repository](https://gricad-gitlab.univ-grenoble-alpes.fr/certicompil/chamois-benchs).
 * A backend for the Coolidge VLIW KVX processor.
 * Postpass scheduling passes for KVX, ARMv8 (aarch64) and RISC-V along with a
   preprocessing peephole optimizer.
@@ -43,7 +44,7 @@ The people responsible for this version are
 * Sylvain Boulmé (Grenoble-INP, Verimag)
 * David Monniaux (CNRS, Verimag)
 * Léo Gourdin (UGA, Verimag)
-* Benjamin Bonneau (ENS-Lyon, Verimag)
+* Benjamin Bonneau (ENS-PSL, Verimag)
 
 and formerly
 
@@ -61,6 +62,7 @@ Please follow the instructions in [`INSTALL.md`](INSTALL.md)
 
 ## Papers, docs, etc on this CompCert version
 
+* [The Trusted Computing Base of the CompCert Verified Compiler](https://hal.science/hal-03541595/), an ESOP'22 paper, by D. Monniaux and S. Boulmé.
 * [The documentation of the Chamois CompCert Coq sources for the KVX backend](https://certicompil.gricad-pages.univ-grenoble-alpes.fr/Chamois-CompCert).
 * [A 5-minutes video](http://www-verimag.imag.fr/~boulme/videos/poster-oopsla20.mp4) by C. Six, presenting the postpass scheduling and the KVX backend
 (also on [YouTube if you need subtitles](https://www.youtube.com/watch?v=RAzMDS9OVSw)).

@@ -337,7 +337,7 @@ build_kvx:
     - make -j "$NJOBS" clightgen
     - source /opt/kalray/accesscore/kalray.sh && make -C test CCOMPOPTS=-static SIMU='kvx-cluster -- ' EXECUTE='kvx-cluster -- ' all test
     - source /opt/kalray/accesscore/kalray.sh && make -C test/other_testsuites/paranoia test EXECUTE='kvx-cluster -- '
-    - source /opt/kalray/accesscore/kalray.sh && ulimit -s65536 && make -C test/random/csmith TARGET_CC='kvx-cos-gcc' CCOMPOPTS="-Wl,--defsym=USER_STACK_SIZE=0x80000" EXECUTE="timeout 15s kvx-cluster -- " EXECUTE_GCC="timeout 25s kvx-cluster -- "
+    - source /opt/kalray/accesscore/kalray.sh && ulimit -s65536 && make -C test/random/csmith TARGET_CC='kvx-cos-gcc' CCOMPOPTS="-Wl,--defsym=USER_STACK_SIZE=0x80000" EXECUTE="timeout 25s kvx-cluster -- " EXECUTE_GCC="timeout 25s kvx-cluster -- "
     - source /opt/kalray/accesscore/kalray.sh && ulimit -s65536 && make -C test/random/yarpgen TARGET_CC='kvx-cos-gcc' EXECUTE='kvx-cluster -- ' CCOMPOPTS='-static' TARGET_CFLAGS='-static'
     - make -C test/random/ccg
   rules:

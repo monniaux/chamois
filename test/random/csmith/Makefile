@@ -28,15 +28,18 @@ MAX=500
 PREFIX=ran%06.f
 
 # CCOMPOPTS=-Wl,--defsym=USER_STACK_SIZE=0x80000
-CCOMPFLAGS+= -fstruct-passing -fbitfields -fno-cse2 -fcse -fno-cse3 -stdlib ../../../runtime
+CCOMPFLAGS+=-stdlib ../../../runtime -static
+CCOMPFLAGS+=-fstruct-passing -fbitfields
+# CCOMPFLAGS+=  -fno-cse2 -fno-cse -fno-cse3
+# CCOMPFLAGS+= -flct -fforward-moves -fno-lct-trap -flct-nlimit 300
 
 TESTS_C=$(shell seq --format $(PREFIX)/source.c 1 $(MAX))
 
-TESTS_CCOMP_TARGET_S=$(TEST_C:.c=.ccomp.target.s)
-TESTS_GCC_TARGET_S=$(TEST_C:.c=.gcc.target.s)
-TESTS_GCC_HOST_S=$(TEST_C:.c=.gcc.host.s)
-TESTS_GCC_O3_TARGET_S=$(TEST_C:.c=.gcc_O3.target.s)
-TESTS_GCC_O3_HOST_S=$(TEST_C:.c=.gcc_O3.host.s)
+TESTS_CCOMP_TARGET_S=$(TESTS_C:.c=.ccomp.target.s)
+TESTS_GCC_TARGET_S=$(TESTS_C:.c=.gcc.target.s)
+TESTS_GCC_HOST_S=$(TESTS_C:.c=.gcc.host.s)
+TESTS_GCC_O3_TARGET_S=$(TESTS_C:.c=.gcc_O3.target.s)
+TESTS_GCC_O3_HOST_S=$(TESTS_C:.c=.gcc_O3.host.s)
 TESTS_CCOMP_TARGET_OUT=$(shell seq --format $(PREFIX)/example.ccomp.target.out 1 $(MAX))
 TESTS_GCC_TARGET_OUT=$(shell seq --format $(PREFIX)/example.gcc.target.out 1 $(MAX))
 TESTS_GCC_O3_TARGET_OUT=$(shell seq --format $(PREFIX)/example.gcc_O3.target.out 1 $(MAX))
@@ -52,8 +55,10 @@ all:	$(TESTS_CCOMP_TARGET_OUT) $(TESTS_GCC_TARGET_OUT) $(TESTS_CCOMP_TARGET_S) $
 $(TESTS_C): $(CSMITH)
 
 tests_c: $(TESTS_C)
+.PHONY: tests_c
 
 tests_s: $(TESTS_CCOMP_TARGET_S)
+.PHONY: tests_s
 
 tests_O3: $(TESTS_CMP_O3)
 
