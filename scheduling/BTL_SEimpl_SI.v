@@ -1,3 +1,17 @@
+(* *************************************************************)
+(*                                                             *)
+(*             The Compcert verified compiler                  *)
+(*                                                             *)
+(*           Léo Gourdin        VERIMAG, UGA                   *)
+(*           Benjamin Bonneau   ENS, PSL                       *)
+(*           Sylvain Boulmé     Grenoble-INP, VERIMAG          *)
+(*                                                             *)
+(*  Copyright VERIMAG. All rights reserved.                    *)
+(*  This file is distributed under the terms of the INRIA      *)
+(*  Non-Commercial License Agreement.                          *)
+(*                                                             *)
+(* *************************************************************)
+
 (* This module implements the symbolic execution of invariants ([tr_sis] and lemory invariants) and
 the generation of the invariants at the end of the blocks ([si_sfv], [meminv_sfv]). *)
 Require Import Coqlib Maps.
