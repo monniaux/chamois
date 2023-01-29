@@ -1037,6 +1037,88 @@ let retrieve_original_srv (blk_tools : blk_tools_t) (iarg : P.t) : P.t option =
   in
   retrieve_original_srv_rec iarg
 
+let sr_update_mul (blk_tools : blk_tools_t) (was_reduced : bool ref) (pc : P.t) (iarg : P.t)
+    (vaux : P.t) (ckey : ckey_t) (ib : iblock) : iblock =
+  (* Retrieve the injuring constant and the multiplication constant. *)
+  let vinj = aff_inj_const_int64 (pc, iarg) and const = extract_ckey_const ckey in
+  llog 2 "strength_reduce_update_rec: [mul] update iarg=%d vinj=%Ld const %Ld\n" (p2i iarg)
+    (Camlcoq.camlint64_of_coqint vinj)
+    (Camlcoq.camlint64_of_coqint const);
+  was_reduced := true;
+  llog 2 "strength_reduce_update_rec: [mul] add an sr_vauxs mapping vaux=%d |-> iarg=%d\n"
+    (p2i vaux) (p2i iarg);
+  (* Add a mapping vaux |-> iarg to remember the original sr variable. *)
+  blk_tools.sr_vauxs <- PTree.set vaux iarg blk_tools.sr_vauxs;
+  (* The update is set to [vaux := vaux + (const * vinj)]. *)
+  let vinj = Integers.Int64.mul const vinj in
+  (* Update the affine table, by setting [(pc, vaux) := vaux + vinj].
+     The eventual existing value of [(pc, vaux)] is took into account.
+     If the [(pc, dst)] key already exists, we overwrite it ([force = true]). *)
+  aff_add1_int64_uset pc vaux vaux vinj true;
+  Bseq (Bop (mk_sr_update_op vinj, [ vaux ], vaux, def_iinfo ()), ib)
+
+let sr_update_add (blk_tools : blk_tools_t) (replace_pts : P.t list) (was_reduced : bool ref)
+    (cargs : P.t list) (pc : P.t) (iarg : P.t) (vaux : P.t) (ib : iblock) : iblock =
+  llog 2 "strength_reduce_update_rec: [add] add_may_sr iarg=%d\n" (p2i iarg);
+  (* Retrieve the eventual sr variable linked to iarg. *)
+  let o_orig_srv = retrieve_original_srv blk_tools iarg in
+  let vinj =
+    match o_orig_srv with
+    | Some orig_srv ->
+        (* If there was already an sr variable in arguments,
+           then retrieve the old injuring value. *)
+        let old_vinj = aff_inj_const_int64 (pc, orig_srv) in
+        llog 2 "strength_reduce_update_rec: [add] add_sr orig_srv=%d old_vinj=%Ld\n" (p2i orig_srv)
+          (Camlcoq.camlint64_of_coqint old_vinj);
+        llog 2 "strength_reduce_update_rec: [add] add an sr_vauxs mapping vaux=%d |-> orig_srv=%d\n"
+          (p2i vaux) (p2i orig_srv);
+        (* Update the chain mapping. *)
+        blk_tools.sr_vauxs <- PTree.set vaux orig_srv blk_tools.sr_vauxs;
+        (* The update is set to [vaux := vaux + (old_vinj * factor)]. *)
+        Integers.Int64.mul old_vinj (aff_inj_fact_list replace_pts vaux orig_srv)
+    | None -> (
+        (* If the injuring operation matched was not inserted by a previous sr update,
+           we check if the candidates arguments contain another sr variable.
+           else, we take the injuring value encountered only. *)
+        let o_old_vaux =
+          List.find_opt
+            (fun arg -> match PTree.get arg blk_tools.sr_vauxs with Some _ -> true | _ -> false)
+            cargs
+        in
+        match o_old_vaux with
+        | Some old_vaux ->
+            (* If so, we try to trace it through the chain mapping... *)
+            let o_orig_srv = retrieve_original_srv blk_tools old_vaux in
+            let old_vinj =
+              match o_orig_srv with
+              | Some orig_srv ->
+                  (* If there was indeed an original sr variable in the mapping... *)
+                  (* and if it was injured in this block, then we seek for the multiplication
+                     factor in the replacement points list;
+                     otherwise, it has already been updated in the other block
+                     so we add up with zero. *)
+                  if Hashtbl.find_opt affine_int64 (pc, orig_srv) |> Option.is_some then
+                    aff_inj_fact_list replace_pts old_vaux orig_srv
+                  else Integers.Int64.zero
+              | None ->
+                  (* If [old_vaux] was not in the mapping,
+                     we only take its attached constant value. *)
+                  aff_inj_const_int64 (pc, old_vaux)
+            in
+            (* In the end, the update is set to [vaux := vaux + old_vinj + vinj]. *)
+            Integers.Int64.add old_vinj (aff_inj_const_int64 (pc, iarg))
+        | None ->
+            (* If there was no previous sr update, we take the injuring constant and
+               set the update to [vaux := vaux + vinj]. *)
+            aff_inj_const_int64 (pc, iarg))
+  in
+  was_reduced := true;
+  let op =
+    llog 2 "strength_reduce_update_rec: [add] new vinj=%Ld\n" (Camlcoq.camlint64_of_coqint vinj);
+    mk_sr_update_op vinj
+  in
+  Bseq (ib, Bop (op, [ vaux ], vaux, def_iinfo ()))
+
 (** Insert update assignments for strength reduction candidates *)
 let strength_reduce_update (blk_tools : blk_tools_t) (replace_pts : P.t list) (pc : P.t)
     (ckey : ckey_t) (cand : cand_t) (ib : iblock) : iblock =
@@ -1057,74 +1139,11 @@ let strength_reduce_update (blk_tools : blk_tools_t) (replace_pts : P.t list) (p
               assert (iarg = dst);
               print_affine_map affine_int64 Camlcoq.camlint64_of_coqint;
               stats.nb_upd_sr <- stats.nb_upd_sr + 1;
-              if is_sr_mul_ckey ckey then (
-                let vinj = aff_inj_const_int64 (pc, iarg) in
-                let const = extract_ckey_const ckey in
-                llog 2 "strength_reduce_update_rec: [mul] update iarg=%d vinj=%Ld const %Ld\n"
-                  (p2i iarg)
-                  (Camlcoq.camlint64_of_coqint vinj)
-                  (Camlcoq.camlint64_of_coqint const);
-                was_reduced := true;
-                llog 2
-                  "strength_reduce_update_rec: [mul] add an sr_vauxs mapping vaux=%d |-> iarg=%d\n"
-                  (p2i vaux) (p2i iarg);
-                blk_tools.sr_vauxs <- PTree.set vaux iarg blk_tools.sr_vauxs;
-                let vinj = Integers.Int64.mul const vinj in
-                aff_add1_int64_uset pc vaux vaux vinj true;
-                Bseq (Bop (mk_sr_update_op vinj, [ vaux ], vaux, def_iinfo ()), ib))
-              else if not (is_sr_update_op op) then ib
-              else (
-                llog 2 "strength_reduce_update_rec: [add] add_may_sr iarg=%d\n" (p2i iarg);
-                let o_orig_srv = retrieve_original_srv blk_tools iarg in
-                let vinj =
-                  match o_orig_srv with
-                  | Some orig_srv ->
-                      let old_vinj = aff_inj_const_int64 (pc, orig_srv) in
-                      llog 2 "strength_reduce_update_rec: [add] add_sr orig_srv=%d old_vinj=%Ld\n"
-                        (p2i orig_srv)
-                        (Camlcoq.camlint64_of_coqint old_vinj);
-                      llog 2
-                        "strength_reduce_update_rec: [add] add an sr_vauxs mapping vaux=%d |-> \
-                         orig_srv=%d\n"
-                        (p2i vaux) (p2i orig_srv);
-                      blk_tools.sr_vauxs <- PTree.set vaux orig_srv blk_tools.sr_vauxs;
-                      Integers.Int64.mul old_vinj (aff_inj_fact_list replace_pts vaux orig_srv)
-                  | None -> (
-                      (* If the injuring operation matched was not inserted by a previous sr update,
-                         we check if the candidates arguments contain another sr variable.
-                         If so, then we add both injuring values;
-                         else, we take the injuring value encountered only. *)
-                      let o_old_vaux =
-                        List.find_opt
-                          (fun arg ->
-                            match PTree.get arg blk_tools.sr_vauxs with
-                            | Some _ -> true
-                            | _ -> false)
-                          cargs
-                      in
-                      match o_old_vaux with
-                      | Some old_vaux ->
-                          let o_orig_srv = retrieve_original_srv blk_tools old_vaux in
-                          (* Check if the [old_iarg] actually corresponds to an older sr variable in the chain. *)
-                          let old_vinj =
-                            match o_orig_srv with
-                            | Some orig_srv ->
-                                (* If the original sr variable was injured in this block, we take it into account, otherwise, we don't (i.e. we add up with zero). *)
-                                if Hashtbl.find_opt affine_int64 (pc, orig_srv) |> Option.is_some
-                                then aff_inj_fact_list replace_pts old_vaux orig_srv
-                                else Integers.Int64.zero
-                            | None -> aff_inj_const_int64 (pc, old_vaux)
-                          in
-                          Integers.Int64.add old_vinj (aff_inj_const_int64 (pc, iarg))
-                      | None -> aff_inj_const_int64 (pc, iarg))
-                in
-                was_reduced := true;
-                let op =
-                  llog 2 "strength_reduce_update_rec: [add] new vinj=%Ld\n"
-                    (Camlcoq.camlint64_of_coqint vinj);
-                  mk_sr_update_op vinj
-                in
-                Bseq (ib, Bop (op, [ vaux ], vaux, def_iinfo ())))
+              (* Either the candidate is a multiplication, or an immediate addition: *)
+              if is_sr_mul_ckey ckey then sr_update_mul blk_tools was_reduced pc iarg vaux ckey ib
+              else if is_sr_update_op op then
+                sr_update_add blk_tools replace_pts was_reduced cargs pc iarg vaux ib
+              else ib (* default case *)
           | None -> ib
         else ib
     | Bseq (ib1, ib2) ->
