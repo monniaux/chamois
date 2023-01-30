@@ -343,34 +343,45 @@ let rec promote_iblock (regs : bool PTree.t) (ib : BTL.iblock) : (bool PTree.t o
   | Bnop _ -> (Some regs, ib)
   | Bop (op, args, dst, iinfo) ->
       let inb = iinfo.iinfo_ghost.inumb in
-      begin match extract_promotion g (Ninstr inb) (op_promotion_sgn iinfo.inst_promotion) with
-      | Some (sgn, prom) ->
-          let op' = match op_prom_sgb sgn prom.op_prom0 with
-                    | Some op' -> op'
-                    | None -> failwith "bad promotion" in
-          let argsb = List.combine (List.combine args prom.op_prom_args_eq) prom.op_prom0.op_prom_args in
-          let pres  = prom.op_prom0.op_prom_res in
-          let (args', casts) = List.fold_right (fun ((r, ceq), b) (args', casts) ->
-                   if not b
-                   then (r :: args', casts)
-                   else if Option.get (PTree.get r regs)
-                   then (prom_reg r :: args', casts)
-                   else (prom_reg r :: args', (r, ceq) :: casts))
-                 argsb ([], []) in
-          let ret_sgn = if pres
-                        then match PromotionGraph.get_state g (Nresult inb) with
-                             | PRable (PSany, _) -> sgn
-                             | PRable (PSsgn ret_sgn, _) -> ret_sgn 
-                             | _ -> failwith "result not promoted"
-                        else sgn in
-          (Some (PTree.set dst pres regs),
-           List.fold_right (fun (r, ceq) rhs -> Bseq (bopcast sgn ceq r, rhs)) casts
-             (Bop (op', args', (if pres then prom_reg dst else dst),
-                   set_inst_promotion (IPromotedOp (op, prom, sgn, ret_sgn)) iinfo)))
-      | None ->
-          (Some (PTree.set dst false regs),
-           Bop (op, args, dst, set_inst_promotion IPromNone iinfo))
-      end
+      let pres, instr = 
+        match extract_promotion g (Ninstr inb) (op_promotion_sgn iinfo.inst_promotion) with
+        | Some (sgn, prom) ->
+            let op' = match op_prom_sgb sgn prom.op_prom0 with
+                      | Some op' -> op'
+                      | None -> failwith "bad promotion" in
+            let argsb = List.combine (List.combine args prom.op_prom_args_eq) prom.op_prom0.op_prom_args in
+            let pres  = prom.op_prom0.op_prom_res in
+            let (args', casts) = List.fold_right (fun ((r, ceq), b) (args', casts) ->
+                     if not b
+                     then (r :: args', casts)
+                     else if Option.get (PTree.get r regs)
+                     then (prom_reg r :: args', casts)
+                     else (prom_reg r :: args', (r, ceq) :: casts))
+                   argsb ([], []) in
+            let ret_sgn = if pres
+                          then match is_promoted (PromotionGraph.get_state g (Nresult inb)) with
+                               | Some sgn -> sgn
+                               | None     -> failwith "result not promoted"
+                          else sgn in
+            (pres,
+             List.fold_right (fun (r, ceq) rhs -> Bseq (bopcast sgn ceq r, rhs)) casts
+               (Bop (op', args', (if pres then prom_reg dst else dst),
+                     set_inst_promotion (IPromotedOp (op, prom, sgn, ret_sgn)) iinfo)))
+        | None ->
+            (false, Bop (op, args, dst, set_inst_promotion IPromNone iinfo))
+      in
+      let pres, instr =
+        if pres then true, instr
+        else match op_promotion_sgn iinfo.inst_promotion with
+             | Some (_, prom) when prom.op_prom0.op_prom_res ->
+                 begin match is_promoted (PromotionGraph.get_state g (Nresult inb)) with
+                 | Some sgn ->
+                     (* Case where the instruction is not promoted but its result is (free signed promotion) *)
+                     true, Bseq (instr, bopcast sgn false dst)
+                 | None -> false, instr
+                 end
+             | _ -> false, instr
+      in (Some (PTree.set dst pres regs), instr)
   | Bload (_, _, _, _, dst, _) | Bstore (_, _, _, dst, _) ->
       (Some (PTree.set dst false regs), ib)
   | Bseq (ib0, ib1) ->
