@@ -1,420 +1,201 @@
+# TODO
+# pages
+
 stages:
   - build
+  - test
 
-check-admitted:
+variables:
+  # Number of parallel execution **in each docker**
+  NJOBS: 10
+  # Docker-in-docker stuff
+  DOCKER_TLS_CERTDIR: "/certs"
+  REGISTRY: "gricad-registry.univ-grenoble-alpes.fr/sixcy/CompCert"
+  WD: "/wd"
+  # Kalray tools specific variables
+  KALRAY_SFTP_PASSWORD: $KALRAY_SFTP_PASSWORD
+  KALRAY_SFTP_PW_FILE: "kalray_pw.secret"
+  KALRAY_VERSION: "ACE4.8.0"
+  # Csmith binary and libs
+  CSMITH_BIN: "$WD/csmith/bin/csmith"
+  CSMITH_INC: "-I $WD/csmith/include/csmith-2.3.0/"
+  # Yarpgen binary
+  YARPGEN_BIN: "$WD/yarpgen-1.1/yarpgen"
+  # CCG binary
+  CCG_BIN: "$WD/ccg/ccg"
+  # Default execution timeout, can be overwritten by jobs
+  TIMEOUT: "10s"
+  # Binaries for Intel SDE
+  SDE32: "$WD/sde/sde"
+  SDE64: "$WD/sde/sde64"
+  # OPTS1 more ccomp options for the official CompCert tests
+  # Currently it is used for the ARM mthumb option
+  OPTS1: ""
+  # OPTS2 more ccomp options for Csmith, currently for KVX only (stack size)
+  OPTS2: ""
+
+.build_script: &build_script
+  - make -j "$NJOBS"
+  - make -j "$NJOBS" clightgen
+
+.common_test_simu: &common_test_simu
+  - make -j 1 -C test SIMU="$SIMU" EXECUTE="$SIMU" CCOMPOPTS="$OPTS1" all test 
+  - make -j "$NJOBS" -C test/other_testsuites/paranoia test EXECUTE="$SIMU"
+  - mv $WD/compile test/other_testsuites/gcc/
+  - mv $WD/execute test/other_testsuites/gcc/
+  - make -j "$NJOBS" -C test/other_testsuites/gcc EXECUTE="$SIMU" test
+  - ulimit -s65536 && make -j "$NJOBS" -C test/random/csmith TARGET_CC="$TCC" EXECUTE="timeout $TIMEOUT $SIMU" CCOMPOPTS="-static $OPTS2" TARGET_CFLAGS="-static" CSMITH_INCLUDES="$CSMITH_INC" CSMITH="$CSMITH_BIN" $BITS
+  - mv $YARPGEN_BIN test/random/yarpgen/
+  - ulimit -s65536 && make -j "$NJOBS" -C test/random/yarpgen TARGET_CC="$TCC" EXECUTE="timeout $TIMEOUT $SIMU" $BITS
+  - mkdir -p test/ccg/ccg && mv $CCG_BIN test/ccg/ccg/
+  - make -j "$NJOBS" -C test/random/ccg
+
+.intel_sde_test: &intel_sde_test
+  - echo "$SDE"
+  - make --debug=verbose -C test test EXECUTE="$SDE"
+
+.common_64:
+  image: $REGISTRY/ccomp_verimag_dimg_64
+  stage: test
+
+.common_32:
+  image: $REGISTRY/ccomp_verimag_dimg_32
+  stage: test
+
+.common_kvx:
+  image: $REGISTRY/ccomp_verimag_dimg_kvx
+  stage: test
+
+docker_build:
+  image: docker:latest
   stage: build
-  image: coqorg/coq:8.14-ocaml-4.14-flambda
-  before_script:
-    - eval `opam config env`
-    - opam update
-    - opam install -y menhir
+  services:
+    - docker:dind
+  script:
+    - docker login -u $CI_REGISTRY_USER -p $CI_REGISTRY_PASSWORD $CI_REGISTRY
+    - cd docker
+    - docker build -t ccomp_verimag_dimg_base ./ccomp_verimag_docker_base/
+    - docker build -t ccomp_verimag_dimg_64 ./ccomp_verimag_docker_64/
+    - docker build -t ccomp_verimag_dimg_32 ./ccomp_verimag_docker_32/
+    - echo $KALRAY_SFTP_PASSWORD > ccomp_verimag_docker_kvx/$KALRAY_SFTP_PW_FILE
+    - docker build --build-arg KALRAY_SFTP_PW_FILE=$KALRAY_SFTP_PW_FILE --build-arg KALRAY_VERSION=$KALRAY_VERSION -t ccomp_verimag_dimg_kvx ./ccomp_verimag_docker_kvx/
+    - docker tag ccomp_verimag_dimg_64 $REGISTRY/ccomp_verimag_dimg_64
+    - docker tag ccomp_verimag_dimg_32 $REGISTRY/ccomp_verimag_dimg_32
+    - docker tag ccomp_verimag_dimg_kvx $REGISTRY/ccomp_verimag_dimg_kvx
+    - docker push $REGISTRY/ccomp_verimag_dimg_64
+    - docker push $REGISTRY/ccomp_verimag_dimg_32
+    - docker push $REGISTRY/ccomp_verimag_dimg_kvx
+
+check_admitted:
+  extends: .common_64
   script:
     - ./config_x86_64.sh
     - make check-admitted-full
-  rules:
-    - if: '$CI_COMMIT_BRANCH == "chamois"'
-      when: always
-    - if: '$CI_COMMIT_BRANCH == "kvx-work"'
-      when: always
-    - if: '$CI_COMMIT_BRANCH == "kvx-work-ssa"'
-      when: always
-    - if: '$CI_COMMIT_BRANCH == "kvx-work-velus"'
-      when: always
-    - if: '$CI_COMMIT_BRANCH == "master"'
-      when: always
-    - when: manual
 
-build_x86_64:
-  stage: build
-  image: coqorg/coq:8.14-ocaml-4.14-flambda
-  before_script:
-    - sudo apt-get -o Acquire::Check-Valid-Until=false -o Acquire::Check-Date=false update
-    - sudo apt-get -y install wget
-    - eval `opam config env`
-    - opam update
-    - opam install -y menhir
-    - ( mkdir sde && cd sde && wget --no-verbose https://downloadmirror.intel.com/751535/sde-external-9.14.0-2022-10-25-lin.tar.xz && tar --strip-components=1 --xz -xf sde-external-9.14.0-2022-10-25-lin.tar.xz )
-    - sudo ln -s `pwd`/sde/sde64 /usr/local/bin/sde64
+test_x86_64:
+  extends: .common_64
+  variables:
+    TCC: 'gcc'
+    SDE: '$SDE64 -cet -- '
   script:
     - ./config_x86_64.sh
-    - make -j "$NJOBS"
-    - make -j "$NJOBS" clightgen
-    - make -C test all test
-    - make -C test test EXECUTE="sde64 -cet -- "
-    - make -C test/other_testsuites/paranoia test
-    - make -C test/other_testsuites/gcc download && make -C test/other_testsuites/gcc test
-    - ulimit -s65536 && make -C test/random/yarpgen
-    - ulimit -s65536 && make -C test/random/csmith
-    - make -C test/random/ccg
-  rules:
-    - if: '$CI_COMMIT_BRANCH == "chamois"'
-      when: always
-    - if: '$CI_COMMIT_BRANCH == "kvx-work"'
-      when: always
-    - if: '$CI_COMMIT_BRANCH == "kvx-work-ssa"'
-      when: always
-    - if: '$CI_COMMIT_BRANCH == "kvx-work-velus"'
-      when: always
-    - if: '$CI_COMMIT_BRANCH == "master"'
-      when: always
-    - when: manual
+    - *build_script
+    - *common_test_simu
+    - *intel_sde_test
 
-build_ia32:
-  stage: build
-  image: coqorg/coq:8.14-ocaml-4.14-flambda
-  before_script:
-    - sudo apt-get -o Acquire::Check-Valid-Until=false -o Acquire::Check-Date=false update
-    - sudo apt-get -y install gcc-multilib wget
-    - eval `opam config env`
-    - opam update
-    - opam install -y menhir
-    - ( mkdir sde && cd sde && wget --no-verbose https://downloadmirror.intel.com/751535/sde-external-9.14.0-2022-10-25-lin.tar.xz && tar --strip-components=1 --xz -xf sde-external-9.14.0-2022-10-25-lin.tar.xz )
-    - sudo ln -s `pwd`/sde/sde /usr/local/bin/sde
+test_ia32:
+  extends: .common_32
+  variables:
+    TCC: 'gcc -m32'
+    BITS: 'BITS=32'
+    SDE: '$SDE32 -cet -- '
   script:
     - ./config_ia32.sh
-    - make -j "$NJOBS"
-    - make -j "$NJOBS" clightgen
-    - make -C test all test
-    - make -C test test EXECUTE="sde -cet -- "
-    - make -C test/other_testsuites/paranoia test
-    - make -C test/other_testsuites/gcc download && make -C test/other_testsuites/gcc test
-    - ulimit -s65536 && make -C test/random/yarpgen BITS=32 TARGET_CC='gcc -m32'
-    - ulimit -s65536 && make -C test/random/csmith TARGET_CC='gcc -m32'
-    - make -C test/random/ccg
-  rules:
-    - if: '$CI_COMMIT_BRANCH == "chamois"'
-      when: always
-    - if: '$CI_COMMIT_BRANCH == "kvx-work"'
-      when: always
-    - if: '$CI_COMMIT_BRANCH == "kvx-work-ssa"'
-      when: always
-    - if: '$CI_COMMIT_BRANCH == "kvx-work-velus"'
-      when: always
-    - if: '$CI_COMMIT_BRANCH == "master"'
-      when: always
-    - when: manual
+    - *build_script
+    - *common_test_simu
+    - *intel_sde_test
 
-build_aarch64:
-  stage: build
-  image: coqorg/coq:8.14-ocaml-4.14-flambda
-  before_script:
-    - sudo apt-get -o Acquire::Check-Valid-Until=false -o Acquire::Check-Date=false update
-    - sudo apt-get -y install gcc-aarch64-linux-gnu qemu-user
-    - eval `opam config env`
-    - opam update
-    - opam install -y menhir
+test_aarch64:
+  extends: .common_64
+  variables:
+    SIMU: 'qemu-aarch64 -L /usr/aarch64-linux-gnu'
+    TCC: 'aarch64-linux-gnu-gcc'
   script:
     - ./config_aarch64.sh
-    - make -j "$NJOBS"
-    - make -j "$NJOBS" clightgen
-    - make -C test SIMU='qemu-aarch64 -L /usr/aarch64-linux-gnu' EXECUTE='qemu-aarch64 -L /usr/aarch64-linux-gnu' all test
-    - make -C test/other_testsuites/paranoia test EXECUTE='qemu-aarch64 -L /usr/aarch64-linux-gnu'
-    - make -C test/other_testsuites/gcc download && make -C test/other_testsuites/gcc EXECUTE='qemu-aarch64 -L /usr/aarch64-linux-gnu' test
-    - ulimit -s65536 && make -C test/random/yarpgen TARGET_CC='aarch64-linux-gnu-gcc' EXECUTE='qemu-aarch64 -L /usr/aarch64-linux-gnu'
-    - ulimit -s65536 && make -C test/random/csmith TARGET_CC='aarch64-linux-gnu-gcc' EXECUTE='timeout 10s qemu-aarch64 -L /usr/aarch64-linux-gnu' CCOMPOPTS='-static' TARGET_CFLAGS='-static'
-    - make -C test/random/ccg
-  rules:
-    - if: '$CI_COMMIT_BRANCH == "chamois"'
-      when: always
-    - if: '$CI_COMMIT_BRANCH == "kvx-work"'
-      when: always
-    - if: '$CI_COMMIT_BRANCH == "kvx-work-ssa"'
-      when: always
-    - if: '$CI_COMMIT_BRANCH == "kvx-work-velus"'
-      when: always
-    - if: '$CI_COMMIT_BRANCH == "master"'
-      when: always
-    - when: manual
+    - *build_script
+    - *common_test_simu
 
-build_arm:
-  stage: build
-  image: coqorg/coq:8.14-ocaml-4.14-flambda
-  before_script:
-    - sudo apt-get -o Acquire::Check-Valid-Until=false -o Acquire::Check-Date=false update
-    - sudo apt-get -y install gcc-arm-linux-gnueabi libc6-dev-armel-cross qemu-user
-    - eval `opam config env`
-    - opam update
-    - opam install -y menhir
+test_arm:
+  extends: .common_64
+  variables:
+    SIMU: 'qemu-arm -L /usr/arm-linux-gnueabi'
+    TCC: 'arm-linux-gnueabi-gcc'
+    BITS: 'BITS=32'
+    OPTS1: '-mthumb'
   script:
     - ./config_arm.sh
-    - make -j "$NJOBS"
-    - make -j "$NJOBS" clightgen
-    - make -C test SIMU='qemu-arm -L /usr/arm-linux-gnueabi' EXECUTE='qemu-arm -L /usr/arm-linux-gnueabi' all test
-    - make -C test/other_testsuites/paranoia test EXECUTE='qemu-arm -L /usr/arm-linux-gnueabi'
-    - make -C test/other_testsuites/gcc download && make -C test/other_testsuites/gcc EXECUTE='qemu-arm -L /usr/arm-linux-gnueabi' test
-    - make -C test SIMU='qemu-arm -L /usr/arm-linux-gnueabi' EXECUTE='qemu-arm -L /usr/arm-linux-gnueabi' CCOMPOPTS="-mthumb" clean all test
-    - ulimit -s65536 && make -C test/random/yarpgen TARGET_CC='arm-linux-gnueabi-gcc' EXECUTE='qemu-arm -L /usr/arm-linux-gnueabi' BITS=32
-    - ulimit -s65536 && make -C test/random/csmith TARGET_CC='arm-linux-gnueabi-gcc' EXECUTE='timeout 10s qemu-arm -L /usr/arm-linux-gnueabi' CCOMPOPTS='-static' TARGET_CFLAGS='-static' BITS=32
-    - make -C test/random/ccg
-  rules:
-    - if: '$CI_COMMIT_BRANCH == "chamois"'
-      when: always
-    - if: '$CI_COMMIT_BRANCH == "kvx-work"'
-      when: always
-    - if: '$CI_COMMIT_BRANCH == "kvx-work-ssa"'
-      when: always
-    - if: '$CI_COMMIT_BRANCH == "kvx-work-velus"'
-      when: always
-    - if: '$CI_COMMIT_BRANCH == "master"'
-      when: always
-    - when: manual
+    - *build_script
+    - *common_test_simu
 
-
-build_armhf:
-  stage: build
-  image: coqorg/coq:8.14-ocaml-4.14-flambda
-  before_script:
-    - sudo apt-get -o Acquire::Check-Valid-Until=false -o Acquire::Check-Date=false update
-    - sudo apt-get -y install gcc-arm-linux-gnueabihf libc6-dev-armhf-cross qemu-user
-    - eval `opam config env`
-    - opam update
-    - opam install -y menhir
+test_armhf:
+  extends: .common_64
+  variables:
+    SIMU: 'qemu-arm -L /usr/arm-linux-gnueabihf'
+    TCC: 'arm-linux-gnueabihf-gcc'
+    BITS: 'BITS=32'
+    OPTS1: '-mthumb'
   script:
     - ./config_armhf.sh
-    - make -j "$NJOBS"
-    - make -j "$NJOBS" clightgen
-    - make -C test SIMU='qemu-arm -L /usr/arm-linux-gnueabihf' EXECUTE='qemu-arm -L /usr/arm-linux-gnueabihf' all test
-    - make -C test/other_testsuites/paranoia test EXECUTE='qemu-arm -L /usr/arm-linux-gnueabihf'
-    - make -C test/other_testsuites/gcc download && make -C test/other_testsuites/gcc EXECUTE='qemu-arm -L /usr/arm-linux-gnueabihf' test
-    - make -C test SIMU='qemu-arm -L /usr/arm-linux-gnueabihf' EXECUTE='qemu-arm -L /usr/arm-linux-gnueabihf' CCOMPOPTS="-mthumb" clean all test
-    - ulimit -s65536 && make -C test/random/yarpgen TARGET_CC='arm-linux-gnueabihf-gcc' EXECUTE='qemu-arm -L /usr/arm-linux-gnueabihf' BITS=32
-    - ulimit -s65536 && make -C test/random/csmith TARGET_CC='arm-linux-gnueabihf-gcc' EXECUTE='timeout 10s qemu-arm -L /usr/arm-linux-gnueabihf' CCOMPOPTS='-static' TARGET_CFLAGS='-static' BITS=32
-    - make -C test/random/ccg
-  rules:
-    - if: '$CI_COMMIT_BRANCH == "chamois"'
-      when: always
-    - if: '$CI_COMMIT_BRANCH == "kvx-work"'
-      when: always
-    - if: '$CI_COMMIT_BRANCH == "kvx-work-ssa"'
-      when: always
-    - if: '$CI_COMMIT_BRANCH == "kvx-work-velus"'
-      when: always
-    - if: '$CI_COMMIT_BRANCH == "master"'
-      when: always
-    - when: manual
+    - *build_script
+    - *common_test_simu
 
-build_ppc:
-  stage: build
-  image: coqorg/coq:8.14-ocaml-4.14-flambda
-  before_script:
-    - sudo apt-get -o Acquire::Check-Valid-Until=false -o Acquire::Check-Date=false update
-    - sudo apt-get -y install gcc-powerpc-linux-gnu wget ninja-build libglib2.0-dev libpixman-1-dev
-    - wget --no-verbose https://download.qemu.org/qemu-6.0.0.tar.xz
-    - tar xJf qemu-6.0.0.tar.xz
-    - (cd qemu-6.0.0 && ./configure --target-list=ppc-linux-user && make && sudo make install)
-    - eval `opam config env`
-    - opam update
-    - opam install -y menhir
+test_ppc:
+  extends: .common_64
+  variables:
+    SIMU: 'qemu-ppc -L /usr/powerpc-linux-gnu -cpu 7400'
+    TCC: 'powerpc-linux-gnu-gcc'
+    BITS: 'BITS=32'
   script:
     - ./config_ppc.sh
-    - make -j "$NJOBS"
-    - make -j "$NJOBS" clightgen
-    - qemu-ppc --version
-    - make -C test SIMU='qemu-ppc -L /usr/powerpc-linux-gnu -cpu 7400' EXECUTE='qemu-ppc -L /usr/powerpc-linux-gnu -cpu 7400' all test
-    - make -C test/other_testsuites/paranoia test EXECUTE='qemu-ppc -L /usr/powerpc-linux-gnu'
-    - make -C test/other_testsuites/gcc download && make -C test/other_testsuites/gcc EXECUTE='qemu-ppc -L /usr/powerpc-linux-gnu' test
-    - ulimit -s65536 && make -C test/random/yarpgen TARGET_CC='powerpc-linux-gnu-gcc' EXECUTE='qemu-ppc -L /usr/powerpc-linux-gnu -cpu 7400' BITS=32
-    - ulimit -s65536 && make -C test/random/csmith TARGET_CC='powerpc-linux-gnu-gcc' EXECUTE='timeout 10s qemu-ppc -L /usr/powerpc-linux-gnu -cpu 7400'
-    - make -C test/random/ccg
-  rules:
-    - if: '$CI_COMMIT_BRANCH == "chamois"'
-      when: always
-    - if: '$CI_COMMIT_BRANCH == "kvx-work"'
-      when: always
-    - if: '$CI_COMMIT_BRANCH == "kvx-work-ssa"'
-      when: always
-    - if: '$CI_COMMIT_BRANCH == "kvx-work-velus"'
-      when: always
-    - if: '$CI_COMMIT_BRANCH == "master"'
-      when: always
-    - when: manual
+    - *build_script
+    - *common_test_simu
 
-build_ppc64:
-  stage: build
-  image: coqorg/coq:8.14-ocaml-4.14-flambda
-  before_script:
-    - sudo apt-get -o Acquire::Check-Valid-Until=false -o Acquire::Check-Date=false update
-    - sudo apt-get -y install gcc-powerpc64-linux-gnu
-    - eval `opam config env`
-    - opam update
-    - opam install -y menhir
+test_ppc64:
+  extends: .common_64
+  variables:
+    SIMU: 'qemu-ppc -L /usr/powerpc-linux-gnu -cpu 7400'
   script:
     - ./config_ppc64.sh
-    - make -j "$NJOBS"
-    - make -j "$NJOBS" clightgen
-    # - make -C test SIMU='qemu-ppc64 -L /usr/powerpc64-linux-gnu -cpu 7400' EXECUTE='qemu-ppc64 -L /usr/powerpc64-linux-gnu -cpu 7400' all test
-    # - ulimit -s65536 && make -C test/random/yarpgen TARGET_CC='powerpc64-linux-gnu-gcc' EXECUTE='qemu-ppc64 -L /usr/powerpc64-linux-gnu -cpu 7400' BITS=32
-    - make -C test/random/ccg
-  rules:
-    - if: '$CI_COMMIT_BRANCH == "chamois"'
-      when: always
-    - if: '$CI_COMMIT_BRANCH == "kvx-work"'
-      when: always
-    - if: '$CI_COMMIT_BRANCH == "kvx-work-ssa"'
-      when: always
-    - if: '$CI_COMMIT_BRANCH == "kvx-work-velus"'
-      when: always
-    - if: '$CI_COMMIT_BRANCH == "master"'
-      when: always
-    - when: manual
+    - *build_script
 
-build_rv64:
-  stage: build
-  image: coqorg/coq:8.14-ocaml-4.14-flambda
-  before_script:
-    - sudo apt-get -o Acquire::Check-Valid-Until=false -o Acquire::Check-Date=false update
-    - sudo apt-get -y install gcc-riscv64-linux-gnu qemu-user
-    - eval `opam config env`
-    - opam update
-    - opam install -y menhir
+test_rv64:
+  extends: .common_64
+  variables:
+    SIMU: 'qemu-riscv64 -L /usr/riscv64-linux-gnu'
+    TCC: 'riscv64-linux-gnu-gcc'
   script:
     - ./config_rv64.sh
-    - make -j "$NJOBS"
-    - make -j "$NJOBS" clightgen
-    - make -C test SIMU='qemu-riscv64 -L /usr/riscv64-linux-gnu' EXECUTE='qemu-riscv64 -L /usr/riscv64-linux-gnu' all test
-    - make -C test/other_testsuites/paranoia test EXECUTE='qemu-riscv64 -L /usr/riscv64-linux-gnu'
-    - make -C test/other_testsuites/gcc download && make -C test/other_testsuites/gcc EXECUTE='qemu-riscv64 -L /usr/riscv64-linux-gnu' test
-    - ulimit -s65536 && make -C test/random/yarpgen TARGET_CC='riscv64-linux-gnu-gcc' EXECUTE='qemu-riscv64 -L /usr/riscv64-linux-gnu'
-    - ulimit -s65536 && make -C test/random/csmith TARGET_CC='riscv64-linux-gnu-gcc' EXECUTE='timeout 10s qemu-riscv64 -L /usr/riscv64-linux-gnu' CCOMPOPTS='-static' TARGET_CFLAGS='-static'
-    - make -C test/random/ccg
-  rules:
-    - if: '$CI_COMMIT_BRANCH == "chamois"'
-      when: always
-    - if: '$CI_COMMIT_BRANCH == "kvx-work"'
-      when: always
-    - if: '$CI_COMMIT_BRANCH == "kvx-work-ssa"'
-      when: always
-    - if: '$CI_COMMIT_BRANCH == "kvx-work-velus"'
-      when: always
-    - if: '$CI_COMMIT_BRANCH == "master"'
-      when: always
-    - when: manual
+    - *build_script
+    - *common_test_simu
 
-build_rv32:
-  stage: build
-  image: coqorg/coq:8.14-ocaml-4.14-flambda
-  before_script:
-    - sudo apt-get -o Acquire::Check-Valid-Until=false -o Acquire::Check-Date=false update
-    - sudo apt-get -y install gcc-riscv64-linux-gnu qemu-user
-    - eval `opam config env`
-    - opam update
-    - opam install -y menhir
+test_rv32:
+  extends: .common_64
   script:
     - ./config_rv32.sh -no-runtime-lib
-    - make -j "$NJOBS"
-    - make -j "$NJOBS" clightgen
-  rules:
-    - if: '$CI_COMMIT_BRANCH == "chamois"'
-      when: always
-    - if: '$CI_COMMIT_BRANCH == "kvx-work"'
-      when: always
-    - if: '$CI_COMMIT_BRANCH == "kvx-work-ssa"'
-      when: always
-    - if: '$CI_COMMIT_BRANCH == "kvx-work-velus"'
-      when: always
-    - if: '$CI_COMMIT_BRANCH == "master"'
-      when: always
-    - when: manual
+    - *build_script
 
-build_kvx:
-  stage: build
-  image: coqorg/coq:8.14-ocaml-4.14-flambda
+test_kvx:
+  extends: .common_kvx
+  variables:
+    SIMU: 'kvx-cluster -- '
+    TCC: 'kvx-cos-gcc'
+    BINRC: '/opt/kalray/accesscore/kalray.sh'
+    TIMEOUT: '30s'
+    OPTS2: '-Wl,--defsym=USER_STACK_SIZE=0x80000'
   before_script:
-    - sudo apt-get -o Acquire::Check-Valid-Until=false -o Acquire::Check-Date=false update
-    - sudo apt-get -y install sshpass openssh-client libzip4 lttng-tools liblttng-ctl-dev liblttng-ust-dev babeltrace libzip4 bison flex libmpfr-dev libboost-dev
-    # bison, flex, libmpfr-dev, libboost-dev for gappa
-    - ./.download_from_Kalray.sh
-    - (cd download ; rm -f *dkms*.deb *eclipse*.deb *llvm*.deb *board-mgmt* *oce-host* *pocl* *flash-util* *barebox* *-kann-* *-kaf-* *-stb-* *-opencv* *-eigen* *-task* *-blis* *-lz4*)
-    - sudo dpkg -i download/*.deb
-    - rm -rf download
-    - eval `opam config env`
-    - opam update && opam pin add coq-flocq 4.1.0 --no-action
-    - opam install -y menhir gappa coq-gappa coq-flocq
-  script:
     - rm -rf flocq
-    - source /opt/kalray/accesscore/kalray.sh && ./config_kvx.sh --use-external-Flocq
-    - source /opt/kalray/accesscore/kalray.sh && make -j "$NJOBS"
-    - make -j "$NJOBS" clightgen
-    - source /opt/kalray/accesscore/kalray.sh && make -C test CCOMPOPTS=-static SIMU='kvx-cluster -- ' EXECUTE='kvx-cluster -- ' all test
-    - source /opt/kalray/accesscore/kalray.sh && make -C test/other_testsuites/paranoia test EXECUTE='kvx-cluster -- '
-    - source /opt/kalray/accesscore/kalray.sh && ulimit -s65536 && make -C test/random/csmith TARGET_CC='kvx-cos-gcc' CCOMPOPTS="-Wl,--defsym=USER_STACK_SIZE=0x80000" EXECUTE="timeout 25s kvx-cluster -- " EXECUTE_GCC="timeout 25s kvx-cluster -- "
-    - source /opt/kalray/accesscore/kalray.sh && ulimit -s65536 && make -C test/random/yarpgen TARGET_CC='kvx-cos-gcc' EXECUTE='kvx-cluster -- ' CCOMPOPTS='-static' TARGET_CFLAGS='-static'
-    - make -C test/random/ccg
-  rules:
-    - if: '$CI_COMMIT_BRANCH == "chamois"'
-      when: always
-    - if: '$CI_COMMIT_BRANCH == "kvx-work"'
-      when: always
-    - if: '$CI_COMMIT_BRANCH == "kvx-work-ssa"'
-      when: always
-    - if: '$CI_COMMIT_BRANCH == "kvx-work-velus"'
-      when: always
-    - if: '$CI_COMMIT_BRANCH == "master"'
-      when: always
-    - when: manual
-
-pages: # TODO: change to "deploy" when "build" succeeds (or integrate with "build_kvx" above ?)
-  stage: build
-  image: coqorg/coq:8.14-ocaml-4.14-flambda
-  before_script:
-    - sudo apt-get -o Acquire::Check-Valid-Until=false -o Acquire::Check-Date=false update
-    - sudo apt-get -y install sshpass openssh-client libzip4 lttng-tools liblttng-ctl-dev liblttng-ust-dev babeltrace libzip4 bison flex libmpfr-dev libboost-dev
-    - ./.download_from_Kalray.sh
-    - (cd download ; rm -f *dkms*.deb *eclipse*.deb *llvm*.deb *board-mgmt* *oce-host* *pocl* *flash-util* *barebox* *-kann-* *-kaf-* *-stb-* *-opencv* *-eigen* *-task* *-blis* *-lz4*)
-    - sudo dpkg -i download/*.deb
-    - rm -rf download
-    - eval `opam config env`
-    - opam update && opam pin add coq-flocq 4.1.0 --no-action
-    - opam install -y menhir gappa coq-gappa coq-flocq
-    - opam repo add coq-released https://coq.inria.fr/opam/released
-    - opam install coq-coq2html
   script:
-    - mkdir public
-    - rm -rf flocq
-    - source /opt/kalray/accesscore/kalray.sh && ./config_kvx.sh --use-external-Flocq
-    - source /opt/kalray/accesscore/kalray.sh && make -j "$NJOBS"
-    - make -j "$NJOBS" clightgen
-    - source /opt/kalray/accesscore/kalray.sh && make documentation
-    - cp -rf doc/* public/
-    - mv doc/index-chamois-kvx.html public/index.html
-  artifacts:
-    paths:
-    - public
-  rules:
-    - if: '$CI_COMMIT_BRANCH == "master"'
-      when: always
-
-build_kvx_coq15:
-  stage: build
-  image: coqorg/coq:8.15.2-ocaml-4.14.1-flambda
-  before_script:
-    - sudo apt-get -o Acquire::Check-Valid-Until=false -o Acquire::Check-Date=false update
-    - sudo apt-get -y install sshpass openssh-client libzip4 lttng-tools liblttng-ctl-dev liblttng-ust-dev babeltrace libzip4 bison flex libmpfr-dev libboost-dev
-    # bison, flex, libmpfr-dev, libboost-dev for gappa
-    - ./.download_from_Kalray.sh
-    - (cd download ; rm -f *dkms*.deb *eclipse*.deb *llvm*.deb *board-mgmt* *oce-host* *pocl* *flash-util* *barebox* *-kann-* *-kaf-* *-stb-* *-opencv* *-eigen* *-task* *-blis* *-lz4*)
-    - sudo dpkg -i download/*.deb
-    - rm -rf download
-    - eval `opam config env`
-    - opam update && opam pin add coq-flocq 4.1.0 --no-action
-    - opam install -y menhir gappa coq-gappa coq-flocq
-  script:
-    - rm -rf flocq
-    - source /opt/kalray/accesscore/kalray.sh && ./config_kvx.sh --use-external-Flocq
-    - source /opt/kalray/accesscore/kalray.sh && make -j "$NJOBS"
-    - make -j "$NJOBS" clightgen
-    - source /opt/kalray/accesscore/kalray.sh && make -C test CCOMPOPTS=-static SIMU='kvx-cluster -- ' EXECUTE='kvx-cluster -- ' all test
-    - source /opt/kalray/accesscore/kalray.sh && ulimit -s65536 && make -C test/random/csmith TARGET_CC='kvx-cos-gcc' CCOMPOPTS="-Wl,--defsym=USER_STACK_SIZE=0x80000" EXECUTE="timeout 15s kvx-cluster -- " EXECUTE_GCC="timeout 25s kvx-cluster -- "
-    - source /opt/kalray/accesscore/kalray.sh && ulimit -s65536 && make -C test/random/yarpgen TARGET_CC='kvx-cos-gcc' EXECUTE='kvx-cluster -- ' CCOMPOPTS='-static' TARGET_CFLAGS='-static'
-  rules:
-    - if: '$CI_COMMIT_BRANCH == "chamois"'
-      when: always
-    - if: '$CI_COMMIT_BRANCH == "kvx-work"'
-      when: always
-    - if: '$CI_COMMIT_BRANCH == "kvx-work-ssa"'
-      when: always
-    - if: '$CI_COMMIT_BRANCH == "kvx-work-velus"'
-      when: always
-    - if: '$CI_COMMIT_BRANCH == "master"'
-      when: always
-    - when: manual
+    - source $BINRC
+    - ./config_kvx.sh --use-external-Flocq
+    - *build_script
+    - *common_test_simu

@@ -2,7 +2,10 @@ all:
 
 .SECONDARY:
 
-INCLUDES=-I csmith/include/csmith-2.3.0/
+ifndef CSMITH_INCLUDES
+CSMITH_INCLUDES=-I csmith/include/csmith-2.3.0/
+endif
+
 TARGET_CCOMP=../../../ccomp
 
 ifndef TARGET_CC
@@ -63,16 +66,16 @@ tests_s: $(TESTS_CCOMP_TARGET_S)
 tests_O3: $(TESTS_CMP_O3)
 
 %.ccomp.target.s : %.c
-	$(TARGET_CCOMP) $(INCLUDES) $(CCOMPFLAGS) $(CCOMPOPTS) -S -o $@ $< 2> $*.ccomp.target.log
+	$(TARGET_CCOMP) $(CSMITH_INCLUDES) $(CCOMPFLAGS) $(CCOMPOPTS) -S -o $@ $< 2> $*.ccomp.target.log
 
 %.gcc.target.s : %.c
-	$(TARGET_CC) $(INCLUDES) $(CFLAGS) -S -o $@ $< 2> $*.gcc.target.log
+	$(TARGET_CC) $(CSMITH_INCLUDES) $(CFLAGS) -S -o $@ $< 2> $*.gcc.target.log
 
 %.gcc_O3.target.s : %.c
-	$(TARGET_CC) $(INCLUDES) $(CFLAGS) -O3 -S -o $@ $<
+	$(TARGET_CC) $(CSMITH_INCLUDES) $(CFLAGS) -O3 -S -o $@ $<
 
 %.gcc.host.s : %.c
-	$(CC) $(INCLUDES) $(CFLAGS) -S -o $@ $<
+	$(CC) $(CSMITH_INCLUDES) $(CFLAGS) -S -o $@ $<
 
 %.target.o : %.target.s
 	$(TARGET_CC) -c -o $@ $<
