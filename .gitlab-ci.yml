@@ -10,7 +10,7 @@ variables:
   NJOBS: 10
   # Docker-in-docker stuff
   DOCKER_TLS_CERTDIR: "/certs"
-  REGISTRY: "gricad-registry.univ-grenoble-alpes.fr/sixcy/CompCert"
+  REGISTRY: "gricad-registry.univ-grenoble-alpes.fr/sixcy/compcert"
   WD: "/wd"
   # Kalray tools specific variables
   KALRAY_SFTP_PASSWORD: $KALRAY_SFTP_PASSWORD
@@ -54,17 +54,32 @@ variables:
   - echo "$SDE"
   - make --debug=verbose -C test test EXECUTE="$SDE"
 
-.common_64:
-  image: $REGISTRY/ccomp_verimag_dimg_64
+.common_launch:
   stage: test
+  rules:
+    - if: '$CI_COMMIT_BRANCH == "chamois"'
+      when: always
+    - if: '$CI_COMMIT_BRANCH == "kvx-work"'
+      when: always
+    - if: '$CI_COMMIT_BRANCH == "kvx-work-ssa"'
+      when: always
+    - if: '$CI_COMMIT_BRANCH == "kvx-work-velus"'
+      when: always
+    - if: '$CI_COMMIT_BRANCH == "master"'
+      when: always
+    - when: manual
+
+.common_64:
+  extends: .common_launch
+  image: $REGISTRY/ccomp_verimag_dimg_64
 
 .common_32:
+  extends: .common_launch
   image: $REGISTRY/ccomp_verimag_dimg_32
-  stage: test
 
 .common_kvx:
+  extends: .common_launch
   image: $REGISTRY/ccomp_verimag_dimg_kvx
-  stage: test
 
 docker_build:
   image: docker:latest
