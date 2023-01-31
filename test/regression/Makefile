@@ -28,7 +28,7 @@ TESTS?=int32 int64 floats floats-basics floats-lit \
 TESTS_COMP?=attribs1 bitfields1 bitfields2 bitfields3 bitfields4 \
   bitfields5 bitfields6 bitfields7 bitfields8 bitfields_uint_t bitfields10 \
   builtins-common builtins-$(ARCH) packedstruct1 packedstruct2 alignas \
-  varargs1 varargs2 varargs3 sections alias aligned switch3
+  varargs1 varargs2 varargs3 sections alias aligned switch3 
 
 # Can run, both in compiled mode and in interpreter mode,
 # but produce processor-dependent results, so no reference output in Results
@@ -43,7 +43,8 @@ TESTS_DIFF=NaNs
 EXTRAS=annot1 commaprec expr2 expr3 expr4 extern1 funct2 funptr1 \
   pragmas ptrs1 ptrs2 struct1 struct2 struct3 \
   struct4 struct5 struct6 struct9 struct10 types1 seqops \
-  singlefloats emptydecl extasm
+  singlefloats emptydecl extasm \
+  strengthred01
 
 # Test known to fail
 FAILURES=funct1
