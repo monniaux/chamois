@@ -55,7 +55,6 @@ variables:
   - make --debug=verbose -C test test EXECUTE="$SDE"
 
 .common_launch:
-  stage: test
   rules:
     - if: '$CI_COMMIT_BRANCH == "chamois"'
       when: always
@@ -72,16 +71,20 @@ variables:
 .common_64:
   extends: .common_launch
   image: $REGISTRY/ccomp_verimag_dimg_64
+  stage: test
 
 .common_32:
   extends: .common_launch
   image: $REGISTRY/ccomp_verimag_dimg_32
+  stage: test
 
 .common_kvx:
   extends: .common_launch
   image: $REGISTRY/ccomp_verimag_dimg_kvx
+  stage: test
 
 docker_build:
+  extends: .common_launch
   image: docker:latest
   stage: build
   services:
