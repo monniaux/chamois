@@ -217,3 +217,23 @@ test_kvx:
     - ./config_kvx.sh --use-external-Flocq
     - *build_script
     - *common_test_simu
+
+pages:
+  extends: .common_kvx
+  variables:
+    BINRC: '/opt/kalray/accesscore/kalray.sh'
+  before_script:
+    - rm -rf flocq
+  script:
+    - source $BINRC
+    - ./config_kvx.sh --use-external-Flocq
+    - *build_script
+    - make documentation
+    - cp -rf doc/* public/
+    - mv doc/index-chamois-kvx.html public/index.html
+  artifacts:
+    paths:
+    - public
+  rules:
+    - if: '$CI_COMMIT_BRANCH == "master"'
+      when: always
