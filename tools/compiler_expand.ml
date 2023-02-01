@@ -31,6 +31,8 @@ TOTAL, Always, NoRequire, (Some "Renumbering pre tail duplication"), "Renumber";
 PARTIAL, Always, NoRequire, (Some "Performing tail duplication"), "Tailduplicate";
 TOTAL, Always, NoRequire, (Some "Renumbering pre unrolling"), "Renumber";
 PARTIAL, Always, NoRequire, (Some "Unrolling the body of innermost loops"), "Unrollbody";
+TOTAL, Always, NoRequire, (Some "Renumbering pre rotate"), "Renumber";
+PARTIAL, Always, NoRequire, (Some "Loop Rotate"), "Looprotate";
 TOTAL, Always, NoRequire, (Some "Renumbering pre constprop"), "Renumber";
 TOTAL, (Option "optim_constprop"), Require, (Some "Constant propagation"), "Constprop";
 PARTIAL, (Option "optim_lct_promote"), NoRequire, (Some "Int promotion"), "BTL_IntPromotionpasses";
@@ -42,8 +44,6 @@ TOTAL, (Option "optim_CSE3"), Require, (Some "Kill useless moves after CSE3"), "
 TOTAL, (Option "optim_forward_moves"), Require, (Some "Forwarding moves"), "ForwardMoves";
 PARTIAL, (Option "optim_redundancy"), Require, (Some "Redundancy elimination"), "Deadcode";
 rtl_tunneling;
-TOTAL, Always, NoRequire, (Some "Renumbering pre rotate"), "Renumber";
-PARTIAL, Always, NoRequire, (Some "Loop Rotate"), "Looprotate";
 TOTAL, (Option "optim_move_loop_invariants"), NoRequire, (Some "Renumbering for LICM"), "Renumber";
 PARTIAL, (Option "optim_move_loop_invariants"), Require, (Some "LICM"), "LICM";
 TOTAL, (Option "optim_move_loop_invariants"), NoRequire, (Some "Renumbering for LICM"), "Renumber";

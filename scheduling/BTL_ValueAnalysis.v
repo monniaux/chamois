@@ -19,55 +19,9 @@ Require Axioms.
 
 Notation areg := ValueAnalysis.areg.
 Notation aregs := ValueAnalysis.aregs.
-
-Fixpoint ae_set_multiple (regs : list reg) (avals : list aval) (ae : aenv): aenv :=
-  match regs, avals with
-  | (r::regs0), (av::avals0) =>
-      ae_set_multiple regs0 avals0 (AE.set r av ae)
-  | nil, _ | _, nil => ae
-  end.
-
-Lemma ematch_restrict:
-  forall bc e ae (av : aval) r
-         (VMATCH : vmatch bc (e # r) av)
-         (EMATCH : ematch bc e ae),
-    ematch bc e (AE.set r av ae).
-Proof.
-  unfold ematch.
-  intros.
-  assert (ae <> AE.bot) as NOT_BOT.
-  { intro BOT.
-    pose proof (EMATCH r) as EMATCH_r.
-    rewrite BOT in EMATCH_r.
-    rewrite AE.get_bot in EMATCH_r.
-    inv EMATCH_r.
-  }
-  assert ( ~ AVal.eq av AVal.bot) as NOT_BOT2.
-  { intro BOT.
-    rewrite BOT in VMATCH.
-    inv VMATCH.
-  }
-  rewrite (AE.gsspec r r0 NOT_BOT NOT_BOT2).
-  destruct (peq r0 r).
-  { subst r0.
-    assumption.
-  }
-  apply EMATCH.
-Qed.
-
-Lemma ematch_restrict_multiple bc:
-  forall regs avals e ae 
-  (ARG_MATCH : list_forall2 (vmatch bc) (e ## regs) avals)
-  (EMATCH : ematch bc e ae),
-  ematch bc e (ae_set_multiple regs avals ae).
-Proof.
-  induction regs; cbn; intros.
-  assumption.
-  inv ARG_MATCH.
-  apply IHregs.
-  assumption.
-  apply ematch_restrict; assumption.
-Qed.
+Notation ae_set_multiple := ValueAnalysis.ae_set_multiple.
+Notation ematch_restrict := ValueAnalysis.ematch_restrict.
+Notation ematch_restrict_multiple := ValueAnalysis.ematch_restrict_multiple.
 
 Lemma match_not_invalid bc b ofs x
   (MATCH : vmatch bc (Vptr b ofs) x):
@@ -164,9 +118,7 @@ Module ValueAADomain (IR : IRspec) <: AADomain IR.
                   (areg ae src) in
     VA.State ae am'.
 
-  Definition filter_condition (cond: condition) (regs: list reg) (ae : aenv) : aenv :=
-    ae_set_multiple regs (filter_static_condition cond (aregs ae regs)) ae.
-
+  Notation filter_condition := ValueAnalysis.filter_condition.
   Definition transfer_condition (_ : prog_info) (cond : condition) (args : list reg) (aa : astate) : VA.t * VA.t :=
     let (ae, am) := aa in
     match eval_static_condition cond (aregs ae args) with
@@ -179,7 +131,7 @@ Module ValueAADomain (IR : IRspec) <: AADomain IR.
         (VA.State (filter_condition cond args ae) am,
          VA.State (filter_condition (negate_condition cond) args ae) am)
     end.
-
+  
   Definition transfer_call (_ : prog_info) (args : list reg) (res : reg) (aa : astate) : VA.t :=
     let (ae, am) := aa in
     ValueAnalysis.transfer_call ae am args res.

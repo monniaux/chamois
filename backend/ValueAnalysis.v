@@ -11,18 +11,68 @@
 (* *********************************************************************)
 
 Require Import FunInd.
-Require Import Coqlib Maps Integers Floats Lattice Kildall.
+Require Import Coqlib Maps Integers Floats Lattice.
 Require Import Compopts AST Linking.
 Require Import Values Memory Globalenvs Builtins Events.
 Require Import Registers Op RTL.
 Require Import ValueDomain ValueAOp Liveness.
 Require Import Axioms.
+Require Kildall MultiFixpoint.
 
 (** * The dataflow analysis *)
 
 Definition areg (ae: aenv) (r: reg) : aval := AE.get r ae.
-
 Definition aregs (ae: aenv) (rl: list reg) : list aval := List.map (areg ae) rl.
+
+
+Fixpoint ae_set_multiple (regs : list reg) (avals : list aval) (ae : aenv): aenv :=
+  match regs, avals with
+  | (r::regs0), (av::avals0) =>
+      ae_set_multiple regs0 avals0 (AE.set r av ae)
+  | nil, _ | _, nil => ae
+  end.
+
+Lemma ematch_restrict:
+  forall bc e ae (av : aval) r
+         (VMATCH : vmatch bc (e # r) av)
+         (EMATCH : ematch bc e ae),
+    ematch bc e (AE.set r av ae).
+Proof.
+  unfold ematch.
+  intros.
+  assert (ae <> AE.bot) as NOT_BOT.
+  { intro BOT.
+    pose proof (EMATCH r) as EMATCH_r.
+    rewrite BOT in EMATCH_r.
+    rewrite AE.get_bot in EMATCH_r.
+    inv EMATCH_r.
+  }
+  assert ( ~ AVal.eq av AVal.bot) as NOT_BOT2.
+  { intro BOT.
+    rewrite BOT in VMATCH.
+    inv VMATCH.
+  }
+  rewrite (AE.gsspec r r0 NOT_BOT NOT_BOT2).
+  destruct (peq r0 r).
+  { subst r0.
+    assumption.
+  }
+  apply EMATCH.
+Qed.
+
+Lemma ematch_restrict_multiple bc:
+  forall regs avals e ae 
+  (ARG_MATCH : list_forall2 (vmatch bc) (e ## regs) avals)
+  (EMATCH : ematch bc e ae),
+  ematch bc e (ae_set_multiple regs avals ae).
+Proof.
+  induction regs; cbn; intros.
+  assumption.
+  inv ARG_MATCH.
+  apply IHregs.
+  assumption.
+  apply ematch_restrict; assumption.
+Qed.
 
 (** Analysis of function calls.  We treat specially the case where
   neither the arguments nor the global variables point within the
@@ -42,6 +92,21 @@ Definition analyze_call (am: amem) (aargs: list aval) :=
   && forallb (fun av => vpincl av Nonstack) aargs
   then (Ifptr Nonstack, mafter_private_call am)
   else (Vtop, mafter_public_call).
+
+Definition filter_condition (cond: condition) (regs: list reg) (ae : aenv) : aenv :=
+  ae_set_multiple regs (filter_static_condition cond (aregs ae regs)) ae.
+
+Definition transfer_condition (cond : condition) (args : list reg) ae am : VA.t * VA.t :=
+  match eval_static_condition cond (aregs ae args) with
+  | Bnone => (VA.Bot, VA.Bot)
+  | (Just true | Maybe true) =>
+      (VA.State ae am, VA.Bot)
+  | (Just false | Maybe false) =>
+      (VA.Bot, VA.State ae am)
+  | Btop =>
+      (VA.State (filter_condition cond args ae) am,
+        VA.State (filter_condition (negate_condition cond) args ae) am)
+  end.
 
 Definition transfer_call (ae: aenv) (am: amem) (args: list reg) (res: reg) :=
   let (av, am') := analyze_call am (aregs ae args) in
@@ -131,63 +196,85 @@ Definition transfer_builtin
 (** The transfer function for one instruction.  Given the abstract state
   "before" the instruction, computes the abstract state "after". *)
 
-Definition transfer (f: function) (rm: romem) (pc: node) (ae: aenv) (am: amem) : VA.t :=
+Definition transfer (f: function) (rm: romem) (pc: node) (ae: aenv) (am: amem) : list (node * VA.t) :=
   match f.(fn_code)!pc with
-  | None =>
-      VA.Bot
-  | Some(Inop s) =>
-      VA.State ae am
+  | None => nil
+  | Some(Inop s) => (s, (VA.State ae am)) :: nil
   | Some(Iop op args res s) =>
       let a := eval_static_operation op (aregs ae args) in
-      VA.State (AE.set res a ae) am
+      (s, VA.State (AE.set res a ae) am) :: nil
   | Some(Iload TRAP chunk addr args dst s) =>
-      let a := loadv chunk rm am (eval_static_addressing addr (aregs ae args)) in
-      VA.State (AE.set dst a ae) am
+      let a := loadv chunk rm am
+                     (eval_static_addressing addr (aregs ae args)) in
+      (s, (VA.State (AE.set dst a ae) am)) :: nil
 
   (* TODO: maybe a case analysis on the results of loadv? *)
                
   | Some(Iload NOTRAP chunk addr args dst s) =>
-      VA.State (AE.set dst Vtop ae) am
+      (s, (VA.State (AE.set dst Vtop ae) am)) :: nil
   | Some(Istore chunk addr args src s) =>
       let am' := storev chunk am (eval_static_addressing addr (aregs ae args)) (areg ae src) in
-      VA.State ae am'
+      (s, (VA.State ae am')) :: nil
   | Some(Icall sig ros args res s) =>
-      transfer_call ae am args res
-  | Some(Itailcall sig ros args) =>
-      VA.Bot
+      (s, (transfer_call ae am args res)) :: nil                                          
+  | Some(Itailcall sig ros args) => nil
   | Some(Ibuiltin ef args res s) =>
-      transfer_builtin ae am rm ef args res
+      (s, (transfer_builtin ae am rm ef args res)) :: nil
   | Some(Icond cond args s1 s2 _) =>
-      VA.State ae am
+      match transfer_condition cond args ae am with
+      | (va1, va2) => (s1, va1) :: (s2, va2) :: nil
+      end
   | Some(Ijumptable arg tbl) =>
-      VA.State ae am
-  | Some(Ireturn arg) =>
-      VA.Bot
+      mapi (fun i s => (s, (VA.State (AE.set arg (I (Int.repr i)) ae) am))) tbl
+  | Some(Ireturn arg) => nil
   end.
 
-(** A wrapper on [transfer] that removes information associated with
-  dead registers, so as to reduce the sizes of abstract states. *)
+Definition relax_ae kills ae :=
+  match kills with
+  | None => ae
+  | Some regs => eforget regs ae
+  end.
+
+Lemma relax_ae_ge :
+  forall kills ae am va
+         (GE : VA.ge va (VA.State (relax_ae kills ae) am)),
+    VA.ge va (VA.State ae am).
+Proof.
+  unfold relax_ae. intros.
+  destruct kills. 2: assumption.
+  eapply VA.ge_trans. exact GE.
+  constructor.
+  { apply eforget_ge. }
+  unfold VA.ge in GE.
+  destruct va. contradiction. auto.
+Qed.
+
+Definition relax_next kills (va : node * VA.t) :=
+  ((fst va),
+           match snd va with
+           | VA.Bot => VA.Bot
+           | VA.State ae' am' =>
+               VA.State (relax_ae kills ae') am'
+           end).
 
 Definition transfer' (f: function) (lastuses: PTree.t (list reg)) (rm: romem)
-                     (pc: node) (before: VA.t) : VA.t :=
+                     (pc: node) (before: VA.t) : list (node * VA.t) :=
   match before with
-  | VA.Bot => VA.Bot
+  | VA.Bot => nil
   | VA.State ae am =>
-      match transfer f rm pc ae am with
-      | VA.Bot => VA.Bot
-      | VA.State ae' am' =>
-          let ae'' :=
-            match lastuses!pc with
-            | None => ae'
-            | Some regs => eforget regs ae'
-            end in
-          VA.State ae'' am'
-     end
+      List.map (relax_next (lastuses!pc)) (transfer f rm pc ae am)
   end.
 
 (** The forward dataflow analysis. *)
 
-Module DS := Dataflow_Solver(VA)(NodeSetForward).
+Module VAW <: SEMILATTICE_WITH_WIDENING.
+  Include ValueDomain.VA.
+  Definition widen := lub.
+  Definition ge_widen_left := ge_lub_left. 
+  Definition ge_widen_right := ge_lub_right. 
+End VAW.
+
+Module MDS := MultiFixpoint.Solver(Kildall.NodeSetForward)(VAW).
 
 Definition mfunction_entry :=
   {| am_stack := ablock_init Pbot;
@@ -197,9 +284,10 @@ Definition mfunction_entry :=
 
 Definition analyze (rm: romem) (f: function): PMap.t VA.t :=
   let lu := Liveness.last_uses f in
-  let entry := VA.State (einit_regs f.(fn_params)) mfunction_entry in
-  match DS.fixpoint f.(fn_code) successors_instr (transfer' f lu rm)
-                    f.(fn_entrypoint) entry with
+  let entry := (f.(fn_entrypoint),
+                 VA.State (einit_regs f.(fn_params)) mfunction_entry) :: nil in
+  match MDS.solution_opt (fun (_ : node) => true) (transfer' f lu rm) entry
+                    with
   | None => PMap.init (VA.State AE.top mtop)
   | Some res => res
   end.
@@ -275,51 +363,52 @@ Proof.
   unfold analyze.
   set (lu := Liveness.last_uses f).
   set (entry := VA.State (einit_regs f.(fn_params)) mfunction_entry).
-  destruct (DS.fixpoint (fn_code f) successors_instr (transfer' f lu rm)
-                        (fn_entrypoint f) entry) as [res|] eqn:FIX.
-- assert (A: VA.ge res!!(fn_entrypoint f) entry) by (eapply DS.fixpoint_entry; eauto).
-  destruct (res!!(fn_entrypoint f)) as [ | ae am ]; simpl in A. contradiction.
-  destruct A as [A1 A2].
-  exists ae, am.
-  split. auto.
-  split. eapply ematch_ge; eauto. apply ematch_init; auto.
-  auto.
-- exists AE.top, mtop.
-  split. apply PMap.gi.
-  split. apply ematch_ge with (einit_regs (fn_params f)).
-  apply ematch_init; auto. apply AE.ge_top.
-  eapply mmatch_top'; eauto.
+  destruct MDS.solution_opt as [res | ] eqn: SOLUTION.
+  - assert (A: VA.ge res!!(fn_entrypoint f) entry).
+    { apply (MDS.solution_includes_initial _ _ _ _ _ _ SOLUTION).
+      constructor. reflexivity.
+    }
+    destruct (res!!(fn_entrypoint f)) as [ | ae am ]; simpl in A. contradiction.
+    destruct A as [A1 A2].
+    exists ae, am.
+    split. auto.
+    split. eapply ematch_ge; eauto. apply ematch_init; auto.
+    auto.
+  - exists AE.top, mtop.
+    split. apply PMap.gi.
+    split. apply ematch_ge with (einit_regs (fn_params f)).
+    apply ematch_init; auto. apply AE.ge_top.
+    eapply mmatch_top'; eauto.
 Qed.
 
 Lemma analyze_successor:
-  forall f n ae am instr s rm ae' am',
-  (analyze rm f)!!n = VA.State ae am ->
-  f.(fn_code)!n = Some instr ->
-  In s (successors_instr instr) ->
-  transfer f rm n ae am = VA.State ae' am' ->
-  VA.ge (analyze rm f)!!s (transfer f rm n ae am).
+  forall f n ae am s rm ae' am'
+  (CURRENT : (analyze rm f)!!n = VA.State ae am),
+  In (s, VA.State ae' am') (transfer f rm n ae am) ->
+  VA.ge (analyze rm f)!!s (VA.State ae' am').
 Proof.
   unfold analyze; intros.
-  set (lu := Liveness.last_uses f) in *.
   set (entry := VA.State (einit_regs f.(fn_params)) mfunction_entry) in *.
-  destruct (DS.fixpoint (fn_code f) successors_instr (transfer' f lu rm)
-                        (fn_entrypoint f) entry) as [res|] eqn:FIX.
-- assert (A: VA.ge res!!s (transfer' f lu rm n res#n)).
-  { eapply DS.fixpoint_solution; eauto with coqlib.
-    intros. unfold transfer'. simpl. auto. }
-  rewrite H in A. unfold transfer' in A. rewrite H2 in A. rewrite H2.
-  destruct lu!n.
-  eapply VA.ge_trans. eauto. split; auto. apply eforget_ge.
-  auto.
-- rewrite H2. rewrite PMap.gi. split; intros. apply AE.ge_top. eapply mmatch_top'; eauto.
+  destruct MDS.solution_opt as [res | ] eqn:SOLUTION.
+  - assert (MDS.is_stable (transfer' f (last_uses f) rm) res) as STABLE.
+    { eapply (MDS.solution_stable _ _ _ _ _ SOLUTION).
+      Unshelve. reflexivity. }
+    unfold MDS.is_stable in STABLE.
+    apply relax_ae_ge with (kills := (last_uses f) ! n). 
+    apply STABLE with (n := n).
+    rewrite CURRENT.
+    unfold transfer'.
+    change (s, (VA.State (relax_ae (last_uses f) ! n ae') am')) with
+      (relax_next ((last_uses f) ! n) (s, (VA.State ae' am'))).
+    apply in_map. assumption.
+  - rewrite PMap.gi. constructor. apply AE.ge_top.
+    intros. eapply mmatch_top'; eauto.
 Qed.
 
 Lemma analyze_succ:
-  forall e m rm f n ae am instr s ae' am' bc,
-  (analyze rm f)!!n = VA.State ae am ->
-  f.(fn_code)!n = Some instr ->
-  In s (successors_instr instr) ->
-  transfer f rm n ae am = VA.State ae' am' ->
+  forall e m rm f n ae am s ae' am' bc
+  (ANALYZE : (analyze rm f)!!n = VA.State ae am)
+  (IN : In (s, (VA.State ae' am')) (transfer f rm n ae am)),
   ematch bc e ae' ->
   mmatch bc m am' ->
   exists ae'' am'',
@@ -327,11 +416,14 @@ Lemma analyze_succ:
   /\ ematch bc e ae''
   /\ mmatch bc m am''.
 Proof.
-  intros. exploit analyze_successor; eauto. rewrite H2.
-  destruct (analyze rm f)#s as [ | ae'' am'']; simpl; try tauto. intros [A B].
-  exists ae'', am''.
-  split. auto.
-  split. eapply ematch_ge; eauto. eauto.
+  intros.
+  pose proof (analyze_successor _ _ _ _ _ _ _ _ ANALYZE IN) as GE.
+  destruct ((analyze rm f) # s) as [ | ae'' am''].
+  { destruct GE. }
+  destruct GE as [AE_GE MMATCH].
+  exists ae''. exists am''. split. reflexivity. split.
+  { eapply ematch_ge; eauto. }
+  eauto.
 Qed.
 
 (** ** Analysis of registers and builtin arguments *)
@@ -1431,21 +1523,71 @@ Qed.
 (** ** Preservation of the semantic invariant by one step of execution *)
 
 Lemma sound_succ_state:
-  forall bc pc ae am instr ae' am'  s f sp pc' e' m',
-  (analyze rm f)!!pc = VA.State ae am ->
-  f.(fn_code)!pc = Some instr ->
-  In pc' (successors_instr instr) ->
-  transfer f rm pc ae am = VA.State ae' am' ->
-  ematch bc e' ae' ->
-  mmatch bc m' am' ->
-  romatch bc m' rm ->
-  genv_match bc ge ->
-  bc sp = BCstack ->
-  sound_stack bc s m' sp ->
+  forall bc pc ae am instr ae' am'  s f sp pc' e' m'
+  (ANALYZE : (analyze rm f)!!pc = VA.State ae am)
+  (INSTR : f.(fn_code)!pc = Some instr)
+  (TRANSFER : In (pc', (VA.State ae' am')) (transfer f rm pc ae am))
+  (EM : ematch bc e' ae')
+  (MM : mmatch bc m' am')
+  (RO : romatch bc m' rm)
+  (GENV : genv_match bc ge)
+  (BC : bc sp = BCstack)
+  (STACK : sound_stack bc s m' sp),
   sound_state_base (State s f (Vptr sp Ptrofs.zero) pc' e' m').
 Proof.
-  intros. exploit analyze_succ; eauto. intros (ae'' & am'' & AN & EM & MM).
+  intros. exploit analyze_succ; eauto. intros (ae'' & am'' & AN'' & EM'' & MM'').
   econstructor; eauto.
+Qed.
+
+Lemma filter_condition_sound bc rs cond args ae m
+    (EMATCH : ematch bc rs ae)
+    (COND : eval_condition cond (rs ## args) m = Some true):
+  ematch bc rs (filter_condition cond args ae).
+Proof.
+  unfold filter_condition.
+  apply ematch_restrict_multiple. 2: assumption.
+  apply filter_static_condition_sound with (m := m). 2: assumption.
+  apply ValueAnalysis.aregs_sound.
+  assumption.
+Qed.
+
+Lemma transfer_condition_sound_true:
+  forall bc (cond : condition) (args : list reg) rs ae m am
+         (EVAL : eval_condition cond (rs ## args) m = Some true)
+         (EMATCH : ematch bc rs ae)
+         (MMATCH : mmatch bc m am),
+  exists ae', (fst (transfer_condition cond args ae am)) =
+                (VA.State ae' am) /\
+                (ematch bc rs ae').
+Proof.
+  intros. unfold transfer_condition.
+  assert (list_forall2 (vmatch bc) (rs ## args) (aregs ae args)) as AMATCH by auto with va.
+  pose proof (eval_static_condition_sound bc cond (rs ## args) m (aregs ae args) AMATCH) as SOUND.
+  rewrite EVAL in SOUND. inv SOUND; cbn.
+  - eexists; eauto.
+  - eexists; eauto.
+  - eexists. split. reflexivity.
+    apply filter_condition_sound with (m := m); assumption.
+Qed.
+
+Lemma transfer_condition_sound_false:
+  forall bc (cond : condition) (args : list reg) rs ae m am
+         (EVAL : eval_condition cond (rs ## args) m = Some false)
+         (EMATCH : ematch bc rs ae)
+         (MMATCH : mmatch bc m am),
+  exists ae', (snd (transfer_condition cond args ae am)) =
+                (VA.State ae' am) /\
+                (ematch bc rs ae').
+Proof.
+  intros. unfold transfer_condition.
+  assert (list_forall2 (vmatch bc) (rs ## args) (aregs ae args)) as AMATCH by auto with va.
+  pose proof (eval_static_condition_sound bc cond (rs ## args) m (aregs ae args) AMATCH) as SOUND.
+  rewrite EVAL in SOUND. inv SOUND; cbn.
+  - eexists; eauto.
+  - eexists; eauto.
+  - eexists. split. reflexivity.
+    apply filter_condition_sound with (m := m). assumption.
+    rewrite eval_negate_condition. rewrite EVAL. reflexivity.
 Qed.
 
 Theorem sound_step_base:
@@ -1455,47 +1597,48 @@ Proof.
 
 - (* nop *)
   eapply sound_succ_state; eauto. simpl; auto.
-  unfold transfer; rewrite H. auto.
+  unfold transfer; rewrite H. constructor; auto.
 
 - (* op *)
   eapply sound_succ_state; eauto. simpl; auto.
-  unfold transfer; rewrite H. eauto.
+  { unfold transfer; rewrite H. constructor; eauto. }
   apply ematch_update; auto. eapply eval_static_operation_sound; eauto with va.
 
 - (* load *)
   destruct trap; inv H0.
   + eapply sound_succ_state; eauto. simpl; auto.
-    unfold transfer; rewrite H. eauto.
+    { unfold transfer; rewrite H. constructor; eauto. }
     apply ematch_update; auto. eapply loadv_sound; eauto with va.
     eapply eval_static_addressing_sound; eauto with va.
   + eapply sound_succ_state; eauto. simpl; auto.
-    unfold transfer; rewrite H. eauto.
+    { unfold transfer; rewrite H. constructor; eauto. }
     apply ematch_update; auto.
     eapply vmatch_top.
     eapply loadv_sound; try eassumption.
     eapply eval_static_addressing_sound; eauto with va.
   + eapply sound_succ_state; eauto. simpl; auto.
-    unfold transfer; rewrite H. eauto.
+    { unfold transfer; rewrite H. constructor; eauto. }
     apply ematch_update; auto. econstructor.
 - (* store *)
   exploit eval_static_addressing_sound; eauto with va. intros VMADDR.
   eapply sound_succ_state; eauto. simpl; auto.
-  unfold transfer; rewrite H. eauto.
+  { unfold transfer; rewrite H. constructor; eauto. }
   eapply storev_sound; eauto.
   destruct a; simpl in H1; try discriminate. eapply romatch_store; eauto.
   eapply sound_stack_storev; eauto.
 
 - (* call *)
-  assert (TR: transfer f rm pc ae am = transfer_call ae am args res).
-  { unfold transfer; rewrite H; auto. }
+  assert (TR: transfer f rm pc ae am = (pc', (transfer_call ae am args res)) :: nil).
+  { unfold transfer; rewrite H; constructor; eauto. }
   unfold transfer_call, analyze_call in TR.
   destruct (pincl (am_nonstack am) Nonstack &&
             forallb (fun av => vpincl av Nonstack) (aregs ae args)) eqn:NOLEAK.
 + (* private call *)
   InvBooleans.
-  exploit analyze_successor; eauto. simpl; eauto. rewrite TR. intros SUCC.
-  exploit (hide_stack ge); eauto. apply pincl_ge; auto.
-  intros (bc' & A & B & C & D & E & F & G).
+  exploit analyze_successor; eauto.
+  { rewrite TR. constructor. reflexivity. }
+  exploit (hide_stack ge); eauto. { apply pincl_ge; auto. }
+  intros (bc' & A & B & C & D & E & F & G) GE'.
   apply sound_call_state with bc'; auto.
   * eapply sound_stack_private_call with (bound' := Mem.nextblock m) (bc' := bc); eauto.
     apply Ple_refl.
@@ -1507,8 +1650,10 @@ Proof.
     apply H2. apply in_map; auto.
     auto with va.
 + (* public call *)
-  exploit analyze_successor; eauto. simpl; eauto. rewrite TR. intros SUCC.
-  exploit (anonymize_stack ge); eauto. intros (bc' & A & B & C & D & E & F & G).
+  exploit analyze_successor; eauto.
+  { rewrite TR. constructor. reflexivity. }
+  exploit (anonymize_stack ge); eauto.
+  intros (bc' & A & B & C & D & E & F & G) GE'.
   apply sound_call_state with bc'; auto.
   * eapply sound_stack_public_call with (bound' := Mem.nextblock m) (bc' := bc); eauto.
     apply Ple_refl.
@@ -1517,7 +1662,8 @@ Proof.
     apply D with (areg ae r). auto with va.
 
 - (* tailcall *)
-  exploit (anonymize_stack ge); eauto. intros (bc' & A & B & C & D & E & F & G).
+  exploit (anonymize_stack ge); eauto.
+  intros (bc' & A & B & C & D & E & F & G).
   apply sound_call_state with bc'; auto.
   erewrite Mem.nextblock_free by eauto.
   apply sound_stack_new_bound with stk.
@@ -1533,24 +1679,41 @@ Proof.
 - (* builtin *)
   exploit sound_exec_builtin; eauto.
   intros (bc' & ae' & am' & TR & ? & ? & ? & ? & ? & ?).
-  replace (transfer_builtin ae am rm ef args res) with (transfer f rm pc ae am) in TR
-    by (unfold transfer; rewrite H; auto).
   eapply sound_succ_state; eauto.
-  + left; reflexivity.
+  + unfold transfer. rewrite H. constructor. congruence.
   + eapply sound_stack_preserved; eauto.
 
 - (* cond *)
-  eapply sound_succ_state; eauto.
-  simpl. destruct b; auto.
-  unfold transfer; rewrite H; auto.
-
+  destruct b.
+  + destruct (transfer_condition_sound_true bc cond args rs ae m am H0 EM MM) as
+      (ae' & TFR & EM').
+    clear EM.
+    eapply sound_succ_state; eauto.
+    unfold transfer. rewrite H. destruct transfer_condition.
+    cbn in TFR. subst t. left. reflexivity.
+  + destruct (transfer_condition_sound_false bc cond args rs ae m am H0 EM MM) as
+      (ae' & TFR & EM').
+    clear EM.
+    eapply sound_succ_state; eauto.
+    unfold transfer. rewrite H. destruct transfer_condition.
+    cbn in TFR. subst t0. right. left. reflexivity.
+    
 - (* jumptable *)
-  eapply sound_succ_state; eauto.
-  simpl. eapply list_nth_z_in; eauto.
-  unfold transfer; rewrite H; auto.
+  eapply sound_succ_state; try (clear EM; eauto; fail).
+  {
+    unfold transfer. rewrite H.
+    apply list_nth_z_in with (n := (Int.unsigned n)).
+    rewrite list_nth_z_mapi with (x := pc').
+    2: assumption.
+    rewrite Int.repr_unsigned.
+    reflexivity.
+  }
+  apply ematch_restrict. 2: assumption.
+  rewrite H0. constructor.
 
 - (* return *)
-  exploit (anonymize_stack ge); eauto. intros (bc' & A & B & C & D & E & F & G).
+  exploit (anonymize_stack ge); eauto.
+  intros (bc' & A & B & C & D & E & F & G).
   apply sound_return_state with bc'; auto.
   erewrite Mem.nextblock_free by eauto.
   apply sound_stack_new_bound with stk.
