@@ -258,8 +258,12 @@ let rtl_successors_pref = function
 | Ijumptable (_,ln) -> ln
 
 (* Find the last node of a trace (starting at "node"), until a loop is encountered.
- * If a non-predicted branch is encountered, returns None *)
+   Returns None if either:
+   - a non-predicted branch is encountered;
+   - the last node before loop is a conditional with both branches
+     having the same successor (dummy infinite loop). *)
 let rec find_last_node_before_loop code node trace is_loop_header =
+  let fail1() = failwith "Multiple branches leading to a loop" in
   let rtl_succ = rtl_successors @@ get_some @@ PTree.get node code in
   let headers = List.filter (fun n -> 
     get_some @@ PTree.get n is_loop_header && OrdPS.mem n trace) rtl_succ in 
@@ -276,7 +280,8 @@ let rec find_last_node_before_loop code node trace is_loop_header =
       | _ -> None (* May happen when we predict that a loop is not taken *)
     )
   | [h] -> Some node
-  | _ -> failwith "Multiple branches leading to a loop"
+  | [h1; h2] -> if h1 = h2 then None else fail1()
+  | _ -> fail1()
 
 (* The computation of sb_final requires to already have branch prediction *)
 let get_inner_loops f code is_loop_header =
@@ -952,7 +957,7 @@ let unroll_inner_loops_single f code revmap =
 let is_some o = match o with Some _ -> true | None -> false
 
 let rec go_through_predicted code start final =
-  if start == final then
+  if start = final then
     Some [start]
   else
     match rtl_successors_pref @@ get_some @@ PTree.get start code with
