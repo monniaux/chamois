@@ -7,7 +7,7 @@ stages:
 
 variables:
   # Number of parallel execution **in each docker**
-  NJOBS: 10
+  NJOBS: 2
   # Docker-in-docker stuff
   DOCKER_TLS_CERTDIR: "/certs"
   REGISTRY: "gricad-registry.univ-grenoble-alpes.fr/sixcy/compcert"
