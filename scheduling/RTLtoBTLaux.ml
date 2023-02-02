@@ -168,7 +168,7 @@ let translate_function code entry join_points mk_basicblocks
 let rtl2btl (f : RTL.coq_function) btl_bb btl_sn =
   let rtl = f.RTL.fn_code and entry_rtl = f.fn_entrypoint in
   let join_points = get_join_points rtl entry_rtl
-  and typing = get_ok @@ RTLtyping.type_function f in
+  and typing = get_ok "RTLtoBTLaux.rtl2btl" (RTLtyping.type_function f) in
   find_last_node (PTree.elements rtl);
   let btl_trans, entry_trans, dm_trans =
     translate_function rtl entry_rtl join_points btl_bb btl_sn

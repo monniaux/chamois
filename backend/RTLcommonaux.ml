@@ -42,7 +42,15 @@ let get_some = function
   | None -> failwith "Got None instead of Some _"
   | Some thing -> thing
 
-let get_ok r = match r with Errors.OK x -> x | _ -> failwith "Did not get OK"
+let get_ok (caller : string) : 'a Errors.res -> 'a = function
+  | Errors.OK x -> x
+  | Errors.Error err ->
+      let str = Printf.sprintf "Did not get OK in %s: " caller in
+      let buf = Buffer.create 128 in
+      let ppf = Format.formatter_of_buffer buf in
+      Driveraux.print_error ppf err;
+      Format.pp_print_flush ppf ();
+      failwith (str ^ (Buffer.contents buf))
 
 let predicted_successor = function
   | Inop n | Iop (_, _, _, n) | Iload (_, _, _, _, _, n) | Istore (_, _, _, _, n)
