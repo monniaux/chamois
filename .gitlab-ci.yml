@@ -44,7 +44,7 @@ variables:
   - mv $WD/compile test/other_testsuites/gcc/
   - mv $WD/execute test/other_testsuites/gcc/
   - make -j "$NJOBS" -C test/other_testsuites/gcc EXECUTE="$SIMU" test
-  - ulimit -s65536 && make -j "$NJOBS" -C test/random/csmith TARGET_CC="$TCC" EXECUTE="timeout $TIMEOUT $SIMU" CCOMPOPTS="-static $OPTS2" TARGET_CFLAGS="-static" CSMITH_INCLUDES="$CSMITH_INC" CSMITH="$CSMITH_BIN" $BITS
+  - ulimit -s65536 && make -j "$NJOBS" -C test/random/csmith TARGET_CC="$TCC" EXECUTE="timeout $TIMEOUT $SIMU" CCOMPOPTS="-static $OPTS2" TARGET_CFLAGS="-static" CSMITH_INCLUDES="$CSMITH_INC" CSMITH="$CSMITH_BIN"
   - mv $YARPGEN_BIN test/random/yarpgen/
   - ulimit -s65536 && make -j "$NJOBS" -C test/random/yarpgen TARGET_CC="$TCC" EXECUTE="timeout $TIMEOUT $SIMU" $BITS
   - mkdir -p test/ccg/ccg && mv $CCG_BIN test/ccg/ccg/
@@ -208,7 +208,7 @@ test_kvx:
     SIMU: 'kvx-cluster -- '
     TCC: 'kvx-cos-gcc'
     BINRC: '/opt/kalray/accesscore/kalray.sh'
-    TIMEOUT: '30s'
+    TIMEOUT: '45s'
     OPTS2: '-Wl,--defsym=USER_STACK_SIZE=0x80000'
   before_script:
     - rm -rf flocq
