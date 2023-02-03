@@ -4,7 +4,7 @@ CCOMP=../../ccomp
 # TODO - temporary
 # CCOMPOPTS:=$(CCOMPOPTS) -fall-loads-nontrap -fduplicate 2 -fprepass
 CCOMPFLAGS=$(CCOMPOPTS) -stdlib ../../runtime \
- -dparse -dc -dclight -dasm -fall \
+ -dparse -dc -dclight -dasm -fall -funrollbody 10 \
  -DARCH_$(ARCH) -DMODEL_$(MODEL)
 INTERPFLAGS=-stdlib ../../runtime -interp -quiet -fall
 LIBS=$(LIBMATH)
@@ -44,7 +44,7 @@ EXTRAS=annot1 commaprec expr2 expr3 expr4 extern1 funct2 funptr1 \
   pragmas ptrs1 ptrs2 struct1 struct2 struct3 \
   struct4 struct5 struct6 struct9 struct10 types1 seqops \
   singlefloats emptydecl extasm \
-  strengthred01
+  strengthred01 unrolledges
 
 # Test known to fail
 FAILURES=funct1
