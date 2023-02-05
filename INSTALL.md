@@ -1,6 +1,6 @@
 # CompCert Install Instructions
 
-## Dependencies
+## Linux Dependencies
 
 ### Additional dependencies
 
@@ -14,6 +14,14 @@ sudo <pkg-manager> install -y mercurial darcs ocaml bubblewrap
 ```
 sh <(curl -sL https://raw.githubusercontent.com/ocaml/opam/master/shell/install.sh)
 ```
+
+## OpenBSD or other BSD systems
+
+Use `gmake` instead of `make`.
+
+If your system does not have `gcc`, replace `gcc` with `cc` or `clang` in `compcert.ini` and `Makefile.config`.
+
+Note: Coq itself needs `bash` to be installed, otherwise compilation fails.
 
 ## Post-install
 
