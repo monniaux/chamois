@@ -24,9 +24,9 @@ a:active {color : Red; text-decoration : underline; }
   <font color=gray>
 <H1 align="center">The CompCert verified compiler</H1>
 <H2 align="center">Commented Coq development</H2>
-<H3 align="center">Version 3.11, 2022-06-27</H3>
+<H3 align="center">Version 3.12, 2022-11-25</H3>
 </font>
-<H3 align="center">Chamois fork for the KVX backend: version 2022-11-16</H3>
+<H3 align="center">Chamois fork for the KVX backend: version 2023-02-05</H3>
 
 <H2>The Chamois CompCert fork for the KVX backend</H2>
 <p>This web page is a patched version of the table of contents of the official CompCert sources documentation, as given on <A HREF="http://compcert.org/doc/index.html">the CompCert Web site</A>.
@@ -70,7 +70,7 @@ a:active {color : Red; text-decoration : underline; }
 <H2>Introduction</H2>
 
 <font color="gray">
-<P>CompCert is a compiler that generates PowerPC, ARM, RISC-V and x86 assembly
+<P>CompCert is a compiler that generates ARM, PowerPC, RISC-V and x86 assembly
 code from CompCert C, a large subset of the C programming language.
 The particularity of this compiler is that it is written mostly within
 the specification language of the Coq proof assistant, and its
@@ -383,7 +383,7 @@ Specific to KVX:
 </TR>
 
 <TR valign="top" style="color:#000000">
-  <TD colspan="4"><b>[Duplicate pass] Unroll body</b></TD>
+  <TD colspan="4"><b>[Duplicate pass] Unroll Body</b></TD>
 <TR valign="top" style="color:#000000">
   <TD>Unrolling the body of innermost loops
   </TD>
@@ -393,8 +393,28 @@ Specific to KVX:
     <a href="html/compcert.backend.Duplicatepasses.html">Duplicatepasses</a> (several passes from several oracles)</TD>
 </TR>
 
+<TR
 <TR valign="top">
   <TD>Postorder renumbering of the CFG (4)</TD>
+  <TD>RTL to RTL</TD>
+  <TD><A HREF="html/compcert.backend.Renumber.html">Renumber</A></TD>
+  <TD><A HREF="html/compcert.backend.Renumberproof.html">Renumberproof</A></TD>
+</TR>
+
+<TR valign="top" style="color:#000000">
+  <TD colspan="4"><b>[Duplicate pass] Loop Rotate</b></TD>
+<TR valign="top" style="color:#000000">
+  <TD>Loop rotation
+  </TD>
+  <TD>RTL to RTL</TD>
+  <TD><A HREF="html/compcert.backend.Duplicate.html">Duplicate</A> (generic checker)</TD>
+  <TD><A HREF="html/compcert.backend.Duplicateproof.html">Duplicateproof</A> (generic proof)<BR>
+    <a href="html/compcert.backend.Duplicatepasses.html">Duplicatepasses</a> (several passes from several oracles)</TD>
+</TR>
+
+<TR
+<TR valign="top">
+  <TD>Postorder renumbering of the CFG (5)</TD>
   <TD>RTL to RTL</TD>
   <TD><A HREF="html/compcert.backend.Renumber.html">Renumber</A></TD>
   <TD><A HREF="html/compcert.backend.Renumberproof.html">Renumberproof</A></TD>
@@ -410,14 +430,20 @@ Specific to KVX:
 </TR>
 
 <TR valign="top">
-  <TD>Postorder renumbering of the CFG (5)</TD>
+  <TD>Integer Promotion Pass (RISC-V only)</TD>
+  <TD>RTL to RTL</TD>
+  <TD><A HREF="html/compcert.backend.IntPromotionCommon.html">IntPromotionCommon</A></TD>
+  <TD><A HREF="html/compcert.kvx.IntPromotion.html"><I>IntPromotion</I></A></TD>
+
+<TR valign="top">
+  <TD>Postorder renumbering of the CFG (6)</TD>
   <TD>RTL to RTL</TD>
   <TD><A HREF="html/compcert.backend.Renumber.html">Renumber</A></TD>
   <TD><A HREF="html/compcert.backend.Renumberproof.html">Renumberproof</A></TD>
 </TR>
 
 <TR valign="top">
-  <TD>[CSE1] Common subexpression elimination (1)</TD>
+  <TD>[CSE1] Common subexpression elimination (2)</TD>
   <TD>RTL to RTL</TD>
   <TD><A HREF="html/compcert.backend.CSE.html">CSE</A><BR>
       <A HREF="html/compcert.kvx.CombineOp.html"><I>CombineOp</I></A></TD>
@@ -475,24 +501,6 @@ Specific to KVX:
   </TD>
   <TD><A HREF="html/compcert.backend.RTLTunnelingproof.html">RTLTunnelingproof</A><BR>
   </TD>
-</TR>
-
-<TR valign="top">
-  <TD>Postorder renumbering of the CFG (6)</TD>
-  <TD>RTL to RTL</TD>
-  <TD><A HREF="html/compcert.backend.Renumber.html">Renumber</A></TD>
-  <TD><A HREF="html/compcert.backend.Renumberproof.html">Renumberproof</A></TD>
-</TR>
-
-<TR valign="top" style="color:#000000">
-  <TD colspan="4"><b>[Duplicate pass] Loop Rotate</b></TD>
-<TR valign="top" style="color:#000000">
-  <TD>Loop rotation
-  </TD>
-  <TD>RTL to RTL</TD>
-  <TD><A HREF="html/compcert.backend.Duplicate.html">Duplicate</A> (generic checker)</TD>
-  <TD><A HREF="html/compcert.backend.Duplicateproof.html">Duplicateproof</A> (generic proof)<BR>
-    <a href="html/compcert.backend.Duplicatepasses.html">Duplicatepasses</a> (several passes from several oracles)</TD>
 </TR>
 
 <TR valign="top">
@@ -558,18 +566,21 @@ Specific to KVX:
   <TD>RTL to BTL</TD>
   <TD><A HREF="html/compcert.scheduling.RTLtoBTL.html">RTLtoBTL</A></TD>
   <TD><A HREF="html/compcert.scheduling.RTLtoBTLproof.html">RTLtoBTLproof</A><BR>
-  <A HREF="html/compcert.scheduling.BTLmatchRTL.html">BTLmatchRTL</A><BR>
-  <A HREF="html/compcert.scheduling.BTL_Livecheck.html">BTL_Livecheck</A>
+  <A HREF="html/compcert.scheduling.BTLmatchRTL.html">BTLmatchRTL</A>
   </TD>
 </TR>
 <TR valign="top" style="color:#000000">
-  <TD>Superblock prepass scheduling</TD>
+  <TD>Block Optimizations</TD>
   <TD>BTL to BTL</TD>
-  <TD><A HREF="html/compcert.scheduling.BTL_Scheduler.html">BTL_Scheduler</A></TD>
-  <TD><A HREF="html/compcert.scheduling.BTL_Schedulerproof.html">BTL_Schedulerproof</A><BR>
-    with <A HREF="html/compcert.scheduling.BTL_SEtheory.html">BTL_SEtheory</A> (the theory of symbolic execution on BTL_)<BR>
-    and <A HREF="html/compcert.scheduling.BTL_SEsimuref.html">BTL_SEsimuref</A> (the low-level specifications of the simulation checker)<BR>
-    and <A HREF="html/compcert.scheduling.BTL_SEimpl.html">BTL_SEimpl</A> (the simulation checker with hash-consing)</TD>
+  <TD><A HREF="html/compcert.scheduling.BTL_BlockSimulation.html">BTL_BlockSimulation</A></TD>
+  <TD><A HREF="html/compcert.scheduling.BTL_BlockSimulationproof.html">BTL_BlockSimulationproof</A><BR>
+    with <A HREF="html/compcert.scheduling.BTL_SEtheory.html">BTL_SEtheory</A> (the theory of symbolic execution on BTL_);<BR>
+    <A HREF="html/compcert.scheduling.BTL_SEsimuref.html">BTL_SEsimuref</A> (the low-level specifications of the simulation checker);<BR>
+    <A HREF="html/compcert.scheduling.BTL_SEimpl_prelude.html">BTL_SEimpl_prelude</A> (the implementation's common definitions);<BR>
+    <A HREF="html/compcert.scheduling.BTL_SEimpl_SE.html">BTL_SEimpl_SE</A> (the Symbolic Execution implementation);<BR>
+    <A HREF="html/compcert.scheduling.BTL_SEimpl_SI.html">BTL_SEimpl_SI</A> (the Symbolic Invariants implementation);<BR>
+    and <A HREF="html/compcert.scheduling.BTL_SEimpl_check.html">BTL_SEimpl_check</A> (the simulation checker with hash-consing).
+  </TD>
 </TR>
 <TR valign="top" style="color:#000000">
   <TD>Forgeting blocks</TD>
