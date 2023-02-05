@@ -44,6 +44,8 @@ variables:
   - mv $WD/compile test/other_testsuites/gcc/
   - mv $WD/execute test/other_testsuites/gcc/
   - make -j "$NJOBS" -C test/other_testsuites/gcc EXECUTE="$SIMU" test
+  # The below might helps to generate the platform.info file
+  - $CSMITH_BIN -v
   - ulimit -s65536 && make -j "$NJOBS" -C test/random/csmith TARGET_CC="$TCC" EXECUTE="timeout $TIMEOUT $SIMU" CCOMPOPTS="-static $OPTS2" TARGET_CFLAGS="-static" CSMITH_INCLUDES="$CSMITH_INC" CSMITH="$CSMITH_BIN"
   - mv $YARPGEN_BIN test/random/yarpgen/
   - ulimit -s65536 && make -j "$NJOBS" -C test/random/yarpgen TARGET_CC="$TCC" EXECUTE="timeout $TIMEOUT $SIMU" $BITS
