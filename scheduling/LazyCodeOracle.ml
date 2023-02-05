@@ -10,6 +10,8 @@
 (*                                                             *)
 (* *************************************************************)
 
+(** LCT Oracle implementation *)
+
 open RTLcommonaux
 open BTLcommonaux
 open Maps
@@ -717,7 +719,7 @@ let compute_lcm_targets_notrap (cand : cand_t) : unit =
 
 (** Trapping insertion points:
   - First computes a set P = {pc_p | N-Comp(n) /\ N-Up-Safe(n) }
-  - For each pc_p, build the set I = {pc_i | pc_i != pc_p /\
+  - For each pc_p, build the set I = {pc_i | pc_i != pc_p} /\
     (N-Comp(pc_i) \/ X-Comp(pc_i)) /\ exists (p : path),
     p = (pc_i, pc_p) /\ forall n, n in p /\ n > pc_i /\ n < pc_p -> Transp(n)
     Then, it applies the below rules:
@@ -1465,7 +1467,7 @@ let prepare_data (btl : code) (entry : P.t) : code * gluemap * blk_tools_t * (ck
          match ib with
          | Bop (Omove, [ arg ], dst, iinfo) ->
              (* This condition recognize a sr-move *)
-             if p2i arg $? ps_sr && iinfo.iinfo_ghost.inumb = -1 then (
+             if p2i arg $? ps_sr && iinfo.iinfo_shadow.inumb = -1 then (
                ps_dsts := p2i dst $+ !ps_dsts;
                false)
              else sr_var_read [ arg ]

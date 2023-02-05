@@ -10,6 +10,8 @@
 (*                                                             *)
 (* *************************************************************)
 
+(** BTL CFG renumbering oracle *)
+
 open Maps
 open BTL
 open RTLcommonaux
@@ -44,7 +46,7 @@ let recompute_inumbs btl entry =
       | Bload (_, _, _, _, _, iinfo)
       | Bstore (_, _, _, _, iinfo) ->
           continue ();
-          iinfo.iinfo_ghost.inumb <- ipos ()
+          iinfo.iinfo_shadow.inumb <- ipos ()
       | Bcond (_, _, ib1, Bnop None, iinfo) ->
           let s1 = get_inumb false ib1 and ib2 = get_some @@ k in
           let s2 = get_inumb false ib2 in
@@ -54,18 +56,18 @@ let recompute_inumbs btl entry =
           else (
             walk ib2 None;
             walk ib1 None);
-          iinfo.iinfo_ghost.inumb <- ipos ()
+          iinfo.iinfo_shadow.inumb <- ipos ()
       | Bcond (_, _, _, _, _) -> failwith "recompute_inumbs: unsupported Bcond"
       | BF (Bcall (_, _, _, _, s), iinfo)
       | BF (Bbuiltin (_, _, _, s), iinfo)
       | BF (Bgoto s, iinfo) ->
           final_case s;
-          iinfo.iinfo_ghost.inumb <- ipos ()
+          iinfo.iinfo_shadow.inumb <- ipos ()
       | BF (Bjumptable (_, tbl), iinfo) ->
           List.iter final_case tbl;
-          iinfo.iinfo_ghost.inumb <- ipos ()
+          iinfo.iinfo_shadow.inumb <- ipos ()
       | BF (Btailcall (_, _, _), iinfo) | BF (Breturn _, iinfo) ->
-          iinfo.iinfo_ghost.inumb <- ipos ()
+          iinfo.iinfo_shadow.inumb <- ipos ()
   in
   walk ibf.entry None
 

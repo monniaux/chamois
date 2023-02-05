@@ -273,11 +273,31 @@ FORCE:
 
 .PHONY: proof extraction runtime FORCE
 
+OCAML_FILES_DOC=scheduling/LazyCodeCore.ml scheduling/LazyCodeOracle.ml \
+	scheduling/LazyCodeExamples.ml scheduling/BTL_BlockOptimizer.ml \
+	scheduling/BTL_BlockOptimizeraux.ml scheduling/InstructionScheduler.mli \
+	scheduling/BTLcommonaux.ml scheduling/BTL_IfLiftingOracle.ml \
+	scheduling/BTL_Liveness.ml scheduling/BTL_RegisterRenaming.ml \
+	scheduling/BTL_Renumber.ml scheduling/BTL_SyntheticNodes.ml \
+	scheduling/BTLtoRTLaux.ml scheduling/RTLtoBTLaux.ml \
+	scheduling/BTLtypes.ml scheduling/PrepassSchedulingOracleDeps.ml \
+	scheduling/PrintBTL.ml scheduling/StoreMotionOracle.ml \
+	lib/bitv.mli \
+	backend/CSE3analysisaux.ml backend/Duplicateaux.ml \
+	$(ARCH)/LazyCodeBackend.ml $(ARCH)/OpWeights.ml \
+	$(ARCH)/ExpansionOracle.ml $(ARCH)/IntPromotionOracle.ml \
+	$(ARCH)/PrepassSchedulingOracle.ml
+
+DIRS_INCLUDES=$(foreach DIR,$(DIRS),-I $(DIR))
+
 documentation: $(FILES)
 	mkdir -p doc/html
+	mkdir -p doc/html/ocaml
 	rm -f doc/html/*.html
+	rm -f doc/html/ocaml/*
 	coq2html -d doc/html/ -base compcert -short-names doc/*.glob \
           $(filter-out doc/coq2html cparser/Parser.v, $^)
+	ocamldoc -html $(OCAML_FILES_DOC) -d doc/html/ocaml -I extraction $(DIRS_INCLUDES)
 
 tools/ndfun: tools/ndfun.ml
 ifeq ($(OCAML_NATIVE_COMP),true)

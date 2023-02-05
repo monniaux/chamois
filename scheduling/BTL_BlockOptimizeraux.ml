@@ -13,6 +13,8 @@
 (*                                                             *)
 (* *************************************************************)
 
+(** Auxiliary function of the BTL prepass scheduler oracle *)
+
 open PrintBTL
 open BTL
 open Machine
@@ -72,7 +74,7 @@ let apply_schedule bseq olast positions =
            let set_old = Hashtbl.find cbs_above_old n' in
            let set_new = Hashtbl.find cbs_above_new n' in
            if SI.subset set_old set_new then
-             if get_some @@ e.iinfo_ghost.opt_info then
+             if get_some @@ e.iinfo_shadow.opt_info then
                bseq_new.(n') <- Bload (AST.TRAP, a, b, c, d, e)
              else assert !config.has_non_trapping_loads
        | _ -> ())
@@ -191,7 +193,7 @@ let flatten_blk_basics ibf =
         last := Some ib;
         []
     | Bseq ((Bcond (_, _, _, _, iinfo) as ib1), ib2) -> (
-        match iinfo.iinfo_ghost.opt_info with
+        match iinfo.iinfo_shadow.opt_info with
         | Some _ -> [ ib1 ] @ traverse_blk ib2
         | None ->
             last := Some ib;

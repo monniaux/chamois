@@ -10,6 +10,8 @@
 (*                                                             *)
 (* *************************************************************)
 
+(** Backend specific functions for the LCT algorithm *)
+
 open Op
 open Camlcoq
 open LazyCodeCore

@@ -42,9 +42,9 @@ Definition exit := node.  (* we may generalize this with register renamings at e
                              like in "phi" nodes of SSA-form *)
 
 (* [inst_info] is composed of a pure part, used in the semantics, as informations for the
-   oracle and as hint for the verifier and a ghost part [inst_info_ghost] used by the oracles. *)
-Parameter inst_info_ghost : Set.
-Extract Constant inst_info_ghost => "BTLtypes.inst_info_ghost".
+   oracle and as hint for the verifier and a shadow part [inst_info_shadow] used by the oracles. *)
+Parameter inst_info_shadow : Set.
+Extract Constant inst_info_shadow => "BTLtypes.inst_info_shadow".
 
 Inductive inst_promotion_info :=
   | IPromNone
@@ -69,29 +69,29 @@ Record inst_info := mk_iinfo {
     (* Asserts the promotability of some instructions and marks the promoted instructions. *)
   meminv_annot : meminv_annot_t;
     (* For final instructions: annotation about the memory invariant. *)
-  iinfo_ghost : inst_info_ghost;
+  iinfo_shadow : inst_info_shadow;
 }.
 
-Definition make_def_inst_info (gh : inst_info_ghost) : inst_info :=
+Definition make_def_inst_info (gh : inst_info_shadow) : inst_info :=
   mk_iinfo None SNumNone IPromNone None gh.
 
 Definition set_addr_aval (a : option aval) (ii : inst_info) :=
-  mk_iinfo a ii.(istore_num) ii.(inst_promotion) ii.(meminv_annot) ii.(iinfo_ghost).
+  mk_iinfo a ii.(istore_num) ii.(inst_promotion) ii.(meminv_annot) ii.(iinfo_shadow).
 
 Definition set_inst_promotion (prom : inst_promotion_info) (ii : inst_info) :=
-  mk_iinfo ii.(addr_aval) ii.(istore_num) prom ii.(meminv_annot) ii.(iinfo_ghost).
+  mk_iinfo ii.(addr_aval) ii.(istore_num) prom ii.(meminv_annot) ii.(iinfo_shadow).
 
-Definition copy_inst_info (ii : inst_info) (gh : inst_info_ghost) : inst_info :=
+Definition copy_inst_info (ii : inst_info) (gh : inst_info_shadow) : inst_info :=
   mk_iinfo ii.(addr_aval) ii.(istore_num) ii.(inst_promotion) ii.(meminv_annot) gh.
 
 Definition store_info_of_iinfo (ii : inst_info) : store_info :=
   {| store_num := ii.(istore_num); store_aaddr := ii.(addr_aval) |}.
 
-(* block_info is a ghost record to provide block information through oracles *)
+(* block_info is a shadow record to provide block information through oracles *)
 Parameter block_info: Set.
 Extract Constant block_info => "BTLtypes.block_info".
 
-(* function_info is a ghost record to provide function information through oracles *)
+(* function_info is a shadow record to provide function information through oracles *)
 Parameter function_info: Set.
 Extract Constant function_info => "BTLtypes.function_info".
 
@@ -150,7 +150,7 @@ Inductive iblock: Type :=
       (** evaluates the boolean condition [cond] over the values of registers [args].  
           If the condition is true, it continues on [ifso].
           If the condition is false, it continues on [ifnot].
-          [info] is a ghost field there to provide information relative to branch prediction. *)
+          [info] is a shadow field there to provide information relative to branch prediction. *)
   .
 Coercion BF: final >-> Funclass.
 
@@ -162,7 +162,7 @@ Coercion BF: final >-> Funclass.
 
 Record iblock_info := mk_ibinfo { 
   entry: iblock;
-  binfo: block_info (* Ghost field used in oracles *)
+  binfo: block_info (* Shadow field used in oracles *)
 }.
 
 Definition code: Type := PTree.t iblock_info.
@@ -174,7 +174,7 @@ Record function: Type := mkfunction {
   fn_code: code;
   fn_entrypoint: node;
   fn_gm: gluemap; (* map of Gluing invariants for the simulation test. Optional: may be empty *)
-  fn_info: function_info (* Ghost field used in oracles *)
+  fn_info: function_info (* Shadow field used in oracles *)
 }.
 
 (** A function description comprises a control-flow graph (CFG) [fn_code]
@@ -201,7 +201,7 @@ Definition genv := Genv.t fundef unit.
 
 (** The dynamic semantics of BTL is similar to RTL,
     except that the step of one instruction is generalized into the run of one [iblock].
-    Moreover, we maintain a ghost [block_classification] used to define the semantics of
+    Moreover, we maintain a shadow [block_classification] used to define the semantics of
     the abstract values annotated on the addresses.
 *)
 

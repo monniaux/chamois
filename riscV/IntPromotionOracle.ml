@@ -1,3 +1,5 @@
+(** Oracle to promote integers into long (RISC-V only) *)
+
 open Maps
 open BTL_Invariants
 open Registers
@@ -255,12 +257,12 @@ let rec build_iblock_graph (regs : pnode PTree.t) (ib : BTL.iblock) : pnode PTre
   match ib with
   | BF (_, iinfo) ->
       let (src, dst) = instr_all_deps ib in
-      let regs = make_noprom_node regs iinfo.iinfo_ghost.inumb src dst in
+      let regs = make_noprom_node regs iinfo.iinfo_shadow.inumb src dst in
       List.iter (fun ibnum -> join_iblock_entry ibnum regs) (successors_instr_btl ib);
       None
   | Bnop _ -> Some regs
   | Bop (op, args, dst, iinfo) ->
-      let instr = iinfo.iinfo_ghost.inumb in
+      let instr = iinfo.iinfo_shadow.inumb in
       begin match op_promotion_sgn iinfo.inst_promotion with
       | Some (sgn, prom) ->
            let argsb = List.combine (List.combine args prom.op_prom_args_eq) prom.op_prom0.op_prom_args in
@@ -275,7 +277,7 @@ let rec build_iblock_graph (regs : pnode PTree.t) (ib : BTL.iblock) : pnode PTre
       end
   | Bload (_, _, _, _, _, iinfo) | Bstore (_, _, _, _, iinfo) ->
       let (src, dst) = instr_all_deps ib in
-      Some (make_noprom_node regs iinfo.iinfo_ghost.inumb src dst)
+      Some (make_noprom_node regs iinfo.iinfo_shadow.inumb src dst)
   | Bseq (ib0, ib1) ->
       begin match build_iblock_graph regs ib0 with
       | Some regs1 -> build_iblock_graph regs1 ib1
@@ -285,10 +287,10 @@ let rec build_iblock_graph (regs : pnode PTree.t) (ib : BTL.iblock) : pnode PTre
       let _(*=regs*) =
         match cond_promotion_sgn iinfo.inst_promotion with
         | Some (sgn, prom) ->
-            make_instr_node regs regs (Ninstr iinfo.iinfo_ghost.inumb) (PRable (sgn, false))
+            make_instr_node regs regs (Ninstr iinfo.iinfo_shadow.inumb) (PRable (sgn, false))
               (List.combine args prom.cond_prom_args_eq) []
         | None ->
-            make_noprom_node regs iinfo.iinfo_ghost.inumb args []
+            make_noprom_node regs iinfo.iinfo_shadow.inumb args []
       in
       match build_iblock_graph regs ib0, build_iblock_graph regs ib1 with
       | None, regs | regs, None -> regs
@@ -342,7 +344,7 @@ let rec promote_iblock (regs : bool PTree.t) (ib : BTL.iblock) : (bool PTree.t o
   | BF _ -> (None, ib)
   | Bnop _ -> (Some regs, ib)
   | Bop (op, args, dst, iinfo) ->
-      let inb = iinfo.iinfo_ghost.inumb in
+      let inb = iinfo.iinfo_shadow.inumb in
       let pres, instr = 
         match extract_promotion g (Ninstr inb) (op_promotion_sgn iinfo.inst_promotion) with
         | Some (sgn, prom) ->
@@ -398,7 +400,7 @@ let rec promote_iblock (regs : bool PTree.t) (ib : BTL.iblock) : (bool PTree.t o
                   | Some _, Some _ -> failwith "BTL Bcond shape"
       in
       (regs',
-      begin match extract_promotion g (Ninstr iinfo.iinfo_ghost.inumb)
+      begin match extract_promotion g (Ninstr iinfo.iinfo_shadow.inumb)
                                       (cond_promotion_sgn iinfo.inst_promotion) with
       | Some (sgn, prom) ->
           let cond' = match cond_prom_sgb sgn prom.cond_prom0 with

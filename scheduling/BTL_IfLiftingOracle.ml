@@ -10,6 +10,8 @@
 (*                                                             *)
 (* *************************************************************)
 
+(** Prepass oracle extension to lift conditional branches *)
+
 open PrepassSchedulingOracleDeps
 open PrepassSchedulingOracle
 open PrintBTL
@@ -87,7 +89,7 @@ let if_lift n ibf btl typing va ren_map =
       match ib with
       | Bseq (ib1, ib2) ->
         (match ib1 with Bcond (_, _, _, _, iinfo) ->
-          (match ib2 with BF _ -> iinfo.iinfo_ghost.visited <- true
+          (match ib2 with BF _ -> iinfo.iinfo_shadow.visited <- true
                           | _ -> ())
         | _ -> ());
         let ib1' = traverse ib1 in
@@ -210,7 +212,7 @@ let if_lift n ibf btl typing va ren_map =
         | Bop (op, args, dest, iinfo) ->
             Bop (op, args, dest, new_iinfo iinfo undef_node None)
         | Bload (trap, chunk, addr, args, dest, iinfo) ->
-            Bload (trap, chunk, addr, args, dest, new_iinfo iinfo undef_node iinfo.iinfo_ghost.opt_info)
+            Bload (trap, chunk, addr, args, dest, new_iinfo iinfo undef_node iinfo.iinfo_shadow.opt_info)
         | Bstore (chunk, addr, args, src, iinfo) ->
             Bstore (chunk, addr, args, src, new_iinfo iinfo undef_node None)
         | _ -> failwith "if_lift: illegal move instruction type" in
@@ -285,7 +287,7 @@ let if_lift n ibf btl typing va ren_map =
       let rec rebuild_iflifted ib =
         match ib with
         | Bcond (cond, args, ifso, ifnot, iinfo) ->
-            (match IM.find_opt iinfo.iinfo_ghost.inumb compense_blocks with
+            (match IM.find_opt iinfo.iinfo_shadow.inumb compense_blocks with
             | Some block -> 
                 Bcond (cond, args, insert_last ifso block, ifnot, iinfo)
             | None -> ib)

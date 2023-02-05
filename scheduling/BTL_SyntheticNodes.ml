@@ -10,6 +10,8 @@
 (*                                                             *)
 (* *************************************************************)
 
+(** BTL auxiliary functions for successorship calculus and synthetic nodes *)
+
 open Maps
 open BTL
 open BTLtypes

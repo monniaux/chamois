@@ -10,4 +10,7 @@
 (*                                                             *)
 (* *************************************************************)
 
+(** Rewriting oracle to lift up macro-instructions expansion from
+    Asmgen to BTL (RISC-V only) *)
+
 let expanse btl fi n ibf = btl

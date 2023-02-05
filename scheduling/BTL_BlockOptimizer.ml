@@ -13,6 +13,8 @@
 (*                                                             *)
 (* *************************************************************)
 
+(** Main interface to communicate with BTL oracles *)
+
 open Maps
 open RTLcommonaux
 open BTL
@@ -71,7 +73,7 @@ let turn_all_loads_nontrap n ibf btl =
           let _opt_info =
             match t with AST.TRAP -> Some true | AST.NOTRAP -> Some false
           in
-          e.iinfo_ghost.opt_info <- _opt_info;
+          e.iinfo_shadow.opt_info <- _opt_info;
           Bload (AST.NOTRAP, a, b, c, d, e)
       | _ -> ib
     in

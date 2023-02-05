@@ -71,7 +71,7 @@ Inductive instruction: Type :=
       (** [Icond cond args ifso ifnot info] evaluates the boolean condition
           [cond] over the values of registers [args].  If the condition
           is true, it transitions to [ifso].  If the condition is false,
-          it transitions to [ifnot]. [info] is a ghost field there to provide
+          it transitions to [ifnot]. [info] is a shadow field there to provide
           information relative to branch prediction. *)
   | Ijumptable: reg -> list node -> instruction
       (** [Ijumptable arg tbl] transitions to the node that is the [n]-th

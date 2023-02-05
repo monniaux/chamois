@@ -11,6 +11,8 @@
 (*                                                             *)
 (* *************************************************************)
 
+(** Translation from BTL to RTL and CFG factorization *)
+
 open Maps
 open BTL
 open RTL
@@ -24,7 +26,7 @@ open BTL_Renumber
 
 let translate_function btl entry =
   let rtl_code = ref PTree.empty
-  and inumb2p iinfo = P.of_int iinfo.iinfo_ghost.inumb
+  and inumb2p iinfo = P.of_int iinfo.iinfo_shadow.inumb
   and get_inumb2p ib = P.of_int (get_inumb true ib)
   and get_inumb2p_succ s = P.of_int (get_inumb_succ btl true s) in
   let add_rtl inst inumb =
@@ -42,7 +44,7 @@ let translate_function btl entry =
                lr,
                get_inumb2p ib1,
                get_inumb2p (get_some k),
-               iinfo.iinfo_ghost.opt_info ))
+               iinfo.iinfo_shadow.opt_info ))
           (inumb2p iinfo)
     | Bcond (_, _, _, _, _) -> failwith "translate_function: unsupported Bcond"
     | Bseq (ib1, ib2) ->

@@ -23,7 +23,7 @@ Definition reset_iinfo (num : positive) (ii : inst_info) : inst_info := {|
   istore_num     := SNumSrc num;
   inst_promotion := IPromNone;
   meminv_annot   := None;
-  iinfo_ghost    := ii.(iinfo_ghost);
+  iinfo_shadow    := ii.(iinfo_shadow);
 |}.
 
 Fixpoint transf_iblock (ib : iblock) (n : positive) {struct ib}: iblock * positive :=
