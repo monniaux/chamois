@@ -10,6 +10,8 @@
 (*                                                             *)
 (* *************************************************************)
 
+(** Store motion oracle that tries to delay store instructions *)
+
 open AST
 open Op
 open RTL

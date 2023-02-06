@@ -11,6 +11,8 @@
 (*                                                             *)
 (* *************************************************************)
 
+(** Common tools for BTL oracles *)
+
 open Maps
 open BTL
 open Registers
@@ -20,11 +22,11 @@ open Datatypes
 open Camlcoq
 open BTL_Invariants
 
-(** Ghostfields related functions *)
+(** Shadowfields related functions *)
 
 let undef_node = -1
 
-let mk_iinfo_ghost _inumb _opt_info =
+let mk_iinfo_shadow _inumb _opt_info =
   {
     inumb = _inumb;
     opt_info = _opt_info;
@@ -33,9 +35,9 @@ let mk_iinfo_ghost _inumb _opt_info =
   }
 
 let new_iinfo (ii : inst_info) _inumb _opt_info : inst_info =
-  BTL.copy_inst_info ii (mk_iinfo_ghost _inumb _opt_info)
+  BTL.copy_inst_info ii (mk_iinfo_shadow _inumb _opt_info)
 
-let def_iinfo_ghost () =
+let def_iinfo_shadow () =
   {
     inumb = undef_node;
     opt_info = None;
@@ -44,7 +46,7 @@ let def_iinfo_ghost () =
   }
 
 let def_iinfo () : inst_info =
-  BTL.make_def_inst_info (def_iinfo_ghost ())
+  BTL.make_def_inst_info (def_iinfo_shadow ())
 
 let mk_binfo _bnumb _input_regs _s_output_regs _successors _predecessors =
   {
@@ -100,13 +102,13 @@ let rec reset_visited_ib_rec pc = function
   | Bcond (_, _, ib1, ib2, iinfo) ->
       reset_visited_ib_rec pc ib1;
       reset_visited_ib_rec pc ib2;
-      iinfo.iinfo_ghost.visited <- false
+      iinfo.iinfo_shadow.visited <- false
   | Bnop (Some iinfo)
   | Bop (_, _, _, iinfo)
   | Bload (_, _, _, _, _, iinfo)
   | Bstore (_, _, _, _, iinfo)
   | BF (_, iinfo) ->
-      iinfo.iinfo_ghost.visited <- false
+      iinfo.iinfo_shadow.visited <- false
   | _ -> ()
 
 let get_visited = function
@@ -116,7 +118,7 @@ let get_visited = function
   | Bload (_, _, _, _, _, iinfo)
   | Bstore (_, _, _, _, iinfo)
   | BF (_, iinfo) ->
-      iinfo.iinfo_ghost.visited
+      iinfo.iinfo_shadow.visited
   | _ -> failwith "get_visited: invalid iblock"
 
 let jump_visit = function
@@ -126,22 +128,22 @@ let jump_visit = function
   | Bload (_, _, _, _, _, iinfo)
   | Bstore (_, _, _, _, iinfo)
   | BF (_, iinfo) ->
-      if iinfo.iinfo_ghost.visited then true
+      if iinfo.iinfo_shadow.visited then true
       else (
-        iinfo.iinfo_ghost.visited <- true;
+        iinfo.iinfo_shadow.visited <- true;
         false)
   | Bseq (_, _) -> false
   | Bnop None -> true
 
 let rec get_inumb skip_goto = function
-  | BF (Bgoto s, iinfo) -> if skip_goto then p2i s else iinfo.iinfo_ghost.inumb
+  | BF (Bgoto s, iinfo) -> if skip_goto then p2i s else iinfo.iinfo_shadow.inumb
   | BF (_, iinfo)
   | Bnop (Some iinfo)
   | Bop (_, _, _, iinfo)
   | Bload (_, _, _, _, _, iinfo)
   | Bstore (_, _, _, _, iinfo)
   | Bcond (_, _, _, _, iinfo) ->
-      iinfo.iinfo_ghost.inumb
+      iinfo.iinfo_shadow.inumb
   | Bseq (ib1, _) -> get_inumb skip_goto ib1
   | _ -> failwith "get_inumb: Bnop None, invalid iblock"
 

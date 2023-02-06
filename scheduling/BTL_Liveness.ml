@@ -10,6 +10,8 @@
 (*                                                             *)
 (* *************************************************************)
 
+(** BTL additional tools to compute liveness information *)
+
 open BTL
 open Maps
 open Registers
@@ -28,11 +30,11 @@ let transfer btl need_dce pc after =
     | Bnop _ | BF (Bgoto _, _) -> after
     | Bop (_, args, res, iinfo) | Bload (_, _, _, args, res, iinfo) ->
         if Regset.mem res after then (
-          iinfo.iinfo_ghost.visited <- false;
+          iinfo.iinfo_shadow.visited <- false;
           reg_list_live args (Regset.remove res after))
         else (
           need_dce := true;
-          iinfo.iinfo_ghost.visited <- true;
+          iinfo.iinfo_shadow.visited <- true;
           after)
     | Bstore (_, _, args, src, _) -> reg_list_live args (Regset.add src after)
     | Bseq (Bcond (_, args, ib1, Bnop None, _), ib2) ->
@@ -101,19 +103,19 @@ let compute_liveins n ibf btl =
     | BF (Bcall (_, _, _, _, succ), iinfo)
     | BF (Bbuiltin (_, _, _, succ), iinfo) ->
         let lives = (get_some @@ PTree.get succ btl).binfo.input_regs in
-        iinfo.iinfo_ghost.liveins <- lives
+        iinfo.iinfo_shadow.liveins <- lives
     | BF (Bjumptable (_, tbl), iinfo) ->
         List.iter
           (fun ex ->
             let lives = (get_some @@ PTree.get ex btl).binfo.input_regs in
-            iinfo.iinfo_ghost.liveins <- Regset.union iinfo.iinfo_ghost.liveins lives)
+            iinfo.iinfo_shadow.liveins <- Regset.union iinfo.iinfo_shadow.liveins lives)
           tbl
     | Bcond (_, _, BF (Bgoto succ, _), Bnop None, iinfo) -> (
-        match iinfo.iinfo_ghost.opt_info with
+        match iinfo.iinfo_shadow.opt_info with
         | Some predb ->
             assert (predb = false);
             let lives = (get_some @@ PTree.get succ btl).binfo.input_regs in
-            iinfo.iinfo_ghost.liveins <- lives
+            iinfo.iinfo_shadow.liveins <- lives
         | None -> ())
     | _ -> ()
   in
@@ -126,7 +128,7 @@ let get_liveins = function
   | Bload (_, _, _, _, _, iinfo)
   | Bstore (_, _, _, _, iinfo)
   | Bcond (_, _, _, _, iinfo) ->
-      iinfo.iinfo_ghost.liveins
+      iinfo.iinfo_shadow.liveins
   | _ -> failwith "get_liveins: Bnop None, invalid iblock"
 
 let btl_simple_dead_code_elimination btl =
@@ -138,7 +140,7 @@ let btl_simple_dead_code_elimination btl =
     | Bcond (cond, args, ib1, ib2, iinfo) ->
         Bcond (cond, args, block_simple_dce ib1, block_simple_dce ib2, iinfo)
     | Bop (_, _, _, iinfo) | Bload (_, _, _, _, _, iinfo) ->
-        if iinfo.iinfo_ghost.visited then (
+        if iinfo.iinfo_shadow.visited then (
           count_dce := !count_dce + 1;
           Bnop (Some (def_iinfo ())))
         else ib

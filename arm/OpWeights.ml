@@ -1,3 +1,5 @@
+(** Latencies & resources information for prepass scheduling *)
+
 open Op;;
 open PrepassSchedulingOracleDeps;;
 

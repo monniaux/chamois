@@ -10,16 +10,18 @@
 (*                                                             *)
 (* *************************************************************)
 
+(** Common type definitions for BTL: oracles' types and shadow fields *)
+
 open Registers
 
-type inst_info_ghost = {
+type inst_info_shadow = {
   mutable inumb : int;
   mutable opt_info : bool option;
   mutable visited : bool;
   mutable liveins : Regset.t;
 }
 
-(** This struct is a ghost field attached to each BTL instruction
+(** This struct is a shadow field attached to each BTL instruction
  * inumb: int field used for remembering the original numbering of CFG
  * opt_info: option bool used for various tests:
  *  - On Bcond, stores the prediction information

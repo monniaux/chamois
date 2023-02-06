@@ -9,6 +9,8 @@
 (*                                                             *)
 (* *************************************************************)
 
+(** Prepass scheduler backend specific implementation *)
+
 open AST
 open BTL
 open Maps
@@ -394,7 +396,7 @@ let build_constraints (opweights : opweights) seqa btl ifliftopt (va : bool) =
         set_branch i; 
         let in_r = ibso_input_regs ibso i in
         let out_r = ibso_output_regs ibso i in
-        (match ifliftopt, iinfo.iinfo_ghost.visited with
+        (match ifliftopt, iinfo.iinfo_shadow.visited with
         | Ignore_Liveness, false -> add_input_mem_formality i
         | Move_Stores, false -> ()
         | _ -> add_input_mem i default_loc);
@@ -467,7 +469,7 @@ let get_inum seqa_elem =
   | Bstore (_, _, _, _, iinfo)
   | Bcond (_, _, _, _, iinfo)
   | BF (_, iinfo) ->
-    iinfo.iinfo_ghost.inumb
+    iinfo.iinfo_shadow.inumb
   | _ -> -2
 
 let print_deps deps seqa =

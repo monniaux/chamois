@@ -10,6 +10,8 @@
 (*                                                             *)
 (* *************************************************************)
 
+(** BTL register renaming oracle, to be used with if-lifting *)
+
 open Maps
 open RTLcommonaux
 open BTL
@@ -40,10 +42,10 @@ let get_freg_back n ibf btl =
         let ib1', m, p = ren_dest ib1 m p in
         Bseq (ib1', ib2'), m, p
     | Bop (op, args, dest, iinfo) ->
-        let dest', m, p = new_dest dest m p iinfo.iinfo_ghost.inumb in
+        let dest', m, p = new_dest dest m p iinfo.iinfo_shadow.inumb in
         Bop (op, args, dest', iinfo), m, p
     | Bload (trap, chunk, addr, args, dest, iinfo) ->
-        let dest', m, p = new_dest dest m p iinfo.iinfo_ghost.inumb in
+        let dest', m, p = new_dest dest m p iinfo.iinfo_shadow.inumb in
         Bload (trap, chunk, addr, args, dest', iinfo), m, p
     | _ -> ib, m, p in
   let get_reg r m =
@@ -75,11 +77,11 @@ let get_freg_back n ibf btl =
         Bseq (ib1', ib2'), m, p
     | Bop (op, args, dest, iinfo) ->
         let args' = change_args args m in
-        let m = change_ren iinfo.iinfo_ghost.inumb m p in
+        let m = change_ren iinfo.iinfo_shadow.inumb m p in
         Bop (op, args', dest, iinfo), m, p
     | Bload (trap, chunk, addr, args, dest, iinfo) ->
         let args' = change_args args m in
-        let m = change_ren iinfo.iinfo_ghost.inumb m p in
+        let m = change_ren iinfo.iinfo_shadow.inumb m p in
         Bload (trap, chunk, addr, args', dest, iinfo), m, p
     | Bstore (chunk, addr, args, src, iinfo) ->
         let args' = change_args args m in
@@ -184,11 +186,11 @@ let get_freg_forw n ibf btl =
         Bseq(ib1', ib2')
     | Bop (op, args, dest, iinfo) ->
         let args' = change_args args in
-        let dest' = i2p (add_reg (p2i dest) iinfo.iinfo_ghost.inumb) in
+        let dest' = i2p (add_reg (p2i dest) iinfo.iinfo_shadow.inumb) in
         Bop (op, args', dest', iinfo)
     | Bload (trap, chunk, addr, args, dest, iinfo) ->
         let args' = change_args args in
-        let dest' = i2p (add_reg (p2i dest) iinfo.iinfo_ghost.inumb) in
+        let dest' = i2p (add_reg (p2i dest) iinfo.iinfo_shadow.inumb) in
         Bload (trap, chunk, addr, args', dest', iinfo)
     | Bstore (chunk, addr, args, src, iinfo) ->
         let args' = change_args args in

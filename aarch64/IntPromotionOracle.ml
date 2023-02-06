@@ -1,3 +1,5 @@
+(** Oracle to promote integers into long (RISC-V only) *)
+
 open BTL_Invariants
 open Registers
 

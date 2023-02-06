@@ -10,6 +10,8 @@
 (*                                                             *)
 (* *************************************************************)
 
+(** LCT Oracle manually written examples *)
+
 open Op
 open BTL
 open RTLcommonaux

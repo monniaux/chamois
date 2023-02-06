@@ -12,7 +12,9 @@
 (*                                                             *)
 (* *************************************************************)
 
-(* Oracle for Duplicate pass.
+(** Oracle for the Duplicate passes *)
+
+(**
  * - Add static prediction information to Icond nodes
  * - Performs tail duplication on interesting traces to form superblocks
  * - Unrolls a single iteration of innermost loops

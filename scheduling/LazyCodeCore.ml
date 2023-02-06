@@ -10,6 +10,8 @@
 (*                                                             *)
 (* *************************************************************)
 
+(** Core definitions for the LCT oracle *)
+
 open Op
 open AST
 open Maps
