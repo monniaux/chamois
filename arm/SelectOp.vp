@@ -412,9 +412,12 @@ Nondetfunction subf (e1: expr) (e2: expr) :=
   
 Definition mulf (e1 e2: expr) :=  Eop Omulf (e1 ::: e2 ::: Enil).
 
+Definition sqrtf (e : expr) : option expr := None. (* TODO *)
+
 Definition negfs (e: expr) :=  Eop Onegfs (e ::: Enil).
 Definition absfs (e: expr) :=  Eop Oabsfs (e ::: Enil).
 
+Definition sqrtfs (e : expr) : option expr := None. (* TODO *)
 
 Nondetfunction addfs (e1: expr) (e2: expr) :=
   match e1, e2 with

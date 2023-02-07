@@ -549,6 +549,12 @@ Definition divf (v1 v2: val): val :=
   | _, _ => Vundef
   end.
 
+Definition sqrtf (v1: val) : val :=
+  match v1 with
+  | Vfloat f1 => Vfloat(Float.sqrt f1)
+  | _ => Vundef
+  end.
+
 Definition floatofwords (v1 v2: val) : val :=
   match v1, v2 with
   | Vint n1, Vint n2 => Vfloat (Float.from_words n1 n2)
@@ -577,6 +583,12 @@ Definition divfs (v1 v2: val): val :=
   match v1, v2 with
   | Vsingle f1, Vsingle f2 => Vsingle(Float32.div f1 f2)
   | _, _ => Vundef
+  end.
+
+Definition sqrtfs (v1: val) : val :=
+  match v1 with
+  | Vsingle f1 => Vsingle(Float32.sqrt f1)
+  | _ => Vundef
   end.
 
 (** Operations on 64-bit integers *)

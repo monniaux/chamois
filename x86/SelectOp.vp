@@ -351,12 +351,14 @@ Definition absf (e: expr) :=  Eop Oabsf (e ::: Enil).
 Definition addf (e1 e2: expr) :=  Eop Oaddf (e1 ::: e2 ::: Enil).
 Definition subf (e1 e2: expr) :=  Eop Osubf (e1 ::: e2 ::: Enil).
 Definition mulf (e1 e2: expr) :=  Eop Omulf (e1 ::: e2 ::: Enil).
+Definition sqrtf (e : expr) : option expr := None. (* TODO *)
 
 Definition negfs (e: expr) :=  Eop Onegfs (e ::: Enil).
 Definition absfs (e: expr) :=  Eop Oabsfs (e ::: Enil).
 Definition addfs (e1 e2: expr) :=  Eop Oaddfs (e1 ::: e2 ::: Enil).
 Definition subfs (e1 e2: expr) :=  Eop Osubfs (e1 ::: e2 ::: Enil).
 Definition mulfs (e1 e2: expr) :=  Eop Omulfs (e1 ::: e2 ::: Enil).
+Definition sqrtfs (e : expr) : option expr := None. (* TODO *)
 
 (** ** Comparisons *)
 

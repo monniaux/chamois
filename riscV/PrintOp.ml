@@ -175,12 +175,14 @@ let print_operation reg pp = function
 
   | Onegf, [r1] -> fprintf pp "negf(%a)" reg r1
   | Oabsf, [r1] -> fprintf pp "absf(%a)" reg r1
+  | Osqrtf, [r1] -> fprintf pp "sqrtf(%a)" reg r1
   | Oaddf, [r1;r2] -> fprintf pp "%a +f %a" reg r1 reg r2
   | Osubf, [r1;r2] -> fprintf pp "%a -f %a" reg r1 reg r2
   | Omulf, [r1;r2] -> fprintf pp "%a *f %a" reg r1 reg r2
   | Odivf, [r1;r2] -> fprintf pp "%a /f %a" reg r1 reg r2
   | Onegfs, [r1] -> fprintf pp "negfs(%a)" reg r1
   | Oabsfs, [r1] -> fprintf pp "absfs(%a)" reg r1
+  | Osqrtfs, [r1] -> fprintf pp "sqrtfs(%a)" reg r1
   | Oaddfs, [r1;r2] -> fprintf pp "%a +fs %a" reg r1 reg r2
   | Osubfs, [r1;r2] -> fprintf pp "%a -fs %a" reg r1 reg r2
   | Omulfs, [r1;r2] -> fprintf pp "%a *fs %a" reg r1 reg r2

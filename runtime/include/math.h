@@ -32,9 +32,20 @@
 #define fmaf(x, y, z) __builtin_fmaf((x),(y),(z))
 #endif
 
-#else
+#elif defined(__riscv)
 
 #include_next <math.h>
 
+#ifndef COMPCERT_NO_FP_MACROS
+#define fabs(x) __builtin_fabs((x))
+#define fabsf(x) __builtin_fabsf((x))
+#define sqrt(x) __builtin_sqrt((x))
+#define sqrtf(x) __builtin_sqrtf((x))
+#endif
+
+#else
+
+#include_next <math.h>
+  
 #endif
 #endif

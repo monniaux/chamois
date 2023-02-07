@@ -271,6 +271,10 @@ Function sel_known_builtin (bf: builtin_function) (args: exprlist) :=
       Some (SelectOp.absf a1)
   | BI_standard BI_fabsf, a1 ::: Enil =>
       Some (SelectOp.absfs a1)
+  | BI_standard BI_fsqrt, a1 ::: Enil =>
+      SelectOp.sqrtf a1
+  | BI_standard BI_fsqrtf, a1 ::: Enil =>
+      SelectOp.sqrtfs a1
   | _, _ =>
       None
   end.

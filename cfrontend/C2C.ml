@@ -217,6 +217,8 @@ let builtins_generic = {
     (TFloat(FDouble, []), [TFloat(FDouble, [])], false);
     "__builtin_sqrt",
     (TFloat(FDouble, []), [TFloat(FDouble, [])], false);
+    "__builtin_sqrtf",
+    (TFloat(FFloat, []), [TFloat(FFloat, [])], false);
     (* Block copy *)
     "__builtin_memcpy_aligned",
          (TVoid [],

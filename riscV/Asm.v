@@ -987,11 +987,15 @@ Definition exec_instr (f: function) (i: instruction) (rs: regset) (m: mem) : out
 
   (** The following instructions and directives are not generated directly by Asmgen,
       so we do not model them. *)
+  | Pfsqrts d s =>
+      Next (nextinstr (rs#d <- (Val.sqrtfs rs#s))) m
+  | Pfsqrtd d s =>
+      Next (nextinstr (rs#d <- (Val.sqrtf rs#s))) m
+
   | Pfence
 
   | Pfmins _ _ _
   | Pfmaxs _ _ _
-  | Pfsqrts _ _
   | Pfmadds _ _ _ _
   | Pfmsubs _ _ _ _
   | Pfnmadds _ _ _ _
@@ -999,7 +1003,6 @@ Definition exec_instr (f: function) (i: instruction) (rs: regset) (m: mem) : out
 
   | Pfmind _ _ _
   | Pfmaxd _ _ _
-  | Pfsqrtd _ _
   | Pfmaddd _ _ _ _
   | Pfmsubd _ _ _ _
   | Pfnmaddd _ _ _ _

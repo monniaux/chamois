@@ -613,6 +613,16 @@ Proof.
   red; intros. TrivialExists.
 Qed.
 
+Theorem eval_sqrtf:
+  forall expr expr' le x
+  (EVAL : sqrtf expr = Some expr')
+  (EXPR : eval_expr ge sp e m le expr x),
+  exists v, eval_expr ge sp e m le expr' v /\ Val.lessdef (Val.sqrtf x) v.
+Proof.
+  unfold sqrtf in *. intros. inv EVAL. eexists. split.
+  repeat econstructor. exact EXPR. constructor.
+Qed.
+
 Theorem eval_addf: binary_constructor_sound addf Val.addf.
 Proof.
   red; intros; TrivialExists.
@@ -636,6 +646,16 @@ Qed.
 Theorem eval_absfs: unary_constructor_sound absfs Val.absfs.
 Proof.
   red; intros. TrivialExists.
+Qed.
+
+Theorem eval_sqrtfs:
+  forall expr expr' le x
+  (EVAL : sqrtfs expr = Some expr')
+  (EXPR : eval_expr ge sp e m le expr x),
+  exists v, eval_expr ge sp e m le expr' v /\ Val.lessdef (Val.sqrtfs x) v.
+Proof.
+  unfold sqrtfs in *. intros. inv EVAL. eexists. split.
+  repeat econstructor. exact EXPR. constructor.
 Qed.
 
 Theorem eval_addfs: binary_constructor_sound addfs Val.addfs.

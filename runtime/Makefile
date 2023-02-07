@@ -52,6 +52,9 @@ INCLUDES=include/float.h include/stdarg.h include/stdbool.h \
 ifeq ($(ARCH),kvx)
 INCLUDES += include/ccomp_kvx_fixes.h include/math.h
 endif
+ifeq ($(ARCH),riscV)
+INCLUDES += include/math.h
+endif
 
 VPATH=$(ARCH)
 

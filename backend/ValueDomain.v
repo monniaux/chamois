@@ -2333,6 +2333,12 @@ Lemma divf_sound:
   forall v x w y, vmatch v x -> vmatch w y -> vmatch (Val.divf v w) (divf x y).
 Proof (binop_float_sound Float.div).
 
+Definition sqrtf := unop_float Float.sqrt.
+
+Lemma sqrtf_sound:
+  forall v x, vmatch v x -> vmatch (Val.sqrtf v) (sqrtf x).
+Proof (unop_float_sound Float.sqrt).
+
 Definition negfs := unop_single Float32.neg.
 
 Lemma negfs_sound:
@@ -2368,6 +2374,13 @@ Definition divfs := binop_single Float32.div.
 Lemma divfs_sound:
   forall v x w y, vmatch v x -> vmatch w y -> vmatch (Val.divfs v w) (divfs x y).
 Proof (binop_single_sound Float32.div).
+
+Definition sqrtfs := unop_single Float32.sqrt.
+
+Lemma sqrtfs_sound:
+  forall v x, vmatch v x -> vmatch (Val.sqrtfs v) (sqrtfs x).
+Proof (unop_single_sound Float32.sqrt).
+
 (** Conversions *)
 
 Definition zero_ext (nbits: Z) (v: aval) :=
@@ -5757,9 +5770,9 @@ Global Hint Resolve cnot_sound symbol_address_sound
        divls_sound divlu_sound modls_sound modlu_sound shrxl_sound
        offset_ptr_sound
        negf_sound absf_sound
-       addf_sound subf_sound mulf_sound divf_sound
+       addf_sound subf_sound mulf_sound divf_sound sqrtf_sound
        negfs_sound absfs_sound
-       addfs_sound subfs_sound mulfs_sound divfs_sound
+       addfs_sound subfs_sound mulfs_sound divfs_sound sqrtfs_sound
        zero_ext_sound sign_ext_sound longofint_sound longofintu_sound
        zero_ext_l_sound sign_ext_l_sound
        singleoffloat_sound floatofsingle_sound

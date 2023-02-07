@@ -410,6 +410,16 @@ Proof.
   inv ARGS; try discriminate. inv H0; try discriminate.
   inv SEL.  
   simpl in SEM; inv SEM. apply eval_absfs; auto.
++ (* fsqrt *)
+  inv ARGS; try discriminate. inv H0; try discriminate.
+  all: destruct (eval_sqrtf tprog sp e m _ _ le v1 SEL H) as (v' & EVAL & LESSDEF);
+  exists v'; split; [exact EVAL | 
+  inv SEM ; destruct v1; cbn in *; auto].
++ (* fsqrtf *)
+  inv ARGS; try discriminate. inv H0; try discriminate.
+  all: destruct (eval_sqrtfs tprog sp e m _ _ le v1 SEL H) as (v' & EVAL & LESSDEF);
+  exists v'; split; [exact EVAL | 
+  inv SEM ; destruct v1; cbn in *; auto].
 - eapply eval_platform_builtin; eauto.
 Qed.
 

@@ -714,6 +714,9 @@ Definition transl_op
   | Odivf, a1 :: a2 :: nil =>
       do rd <- freg_of res; do rs1 <- freg_of a1; do rs2 <- freg_of a2;
       OK (Pfdivd rd rs1 rs2 :: k)
+  | Osqrtf, a1 :: nil =>
+      do rd <- freg_of res; do rs <- freg_of a1;
+      OK (Pfsqrtd rd rs :: k)
 
   | Onegfs, a1 :: nil =>
       do rd <- freg_of res; do rs <- freg_of a1;
@@ -733,6 +736,9 @@ Definition transl_op
   | Odivfs, a1 :: a2 :: nil =>
       do rd <- freg_of res; do rs1 <- freg_of a1; do rs2 <- freg_of a2;
       OK (Pfdivs rd rs1 rs2 :: k)
+  | Osqrtfs, a1 :: nil =>
+      do rd <- freg_of res; do rs <- freg_of a1;
+      OK (Pfsqrts rd rs :: k)
 
   | Osingleoffloat, a1 :: nil =>
       do rd <- freg_of res; do rs <- freg_of a1;
