@@ -55,9 +55,12 @@ module FU74 = struct
         | CEbgeul _ ->
             1
         | Ccompf _ | Cnotcompf _ | Ccompfs _ | Cnotcompfs _ -> 4)
-    | Odiv | Odivu | Omod | Omodu | Odivl | Odivlu | Omodl | Omodlu | Odivf
-    | Odivfs ->
-        68
+    | Osqrtf -> 25
+    | Osqrtfs -> 20
+    | Odiv | Omod | Omodu | Odivu -> 16
+    | Odivl | Omodl | Odivlu | Omodlu -> 16
+    | Odivf
+    | Odivfs -> 20
     | _ -> 1
 
   let resources_of_op (op : operation) (nargs : int) =
@@ -106,7 +109,11 @@ module FU74 = struct
 
   let non_pipelined_resources_of_op (op : operation) (nargs : int) =
     match op with
-    | Odiv | Odivu | Odivl | Odivlu | Odivf | Odivfs -> [| 68 |]
+    | Odiv | Omod | Omodu | Odivu -> [| 16 |]
+    | Odivl | Omodl | Odivlu | Omodlu -> [| 16 |]
+    | Odivf | Odivfs -> [| 20 |]
+    | Osqrtf -> [| 25 |]
+    | Osqrtfs -> [| 20 |]
     | _ -> [| -1 |]
 
   let resources_of_cond (cond : condition) (nargs : int) =
@@ -176,9 +183,10 @@ module Rocket = struct
     | Obits_of_float | Osingle_of_bits | Ofloat_of_bits ->
         2
     | OEloadli _ -> 2
-    | Odiv | Odivu | Odivl | Odivlu -> 16
-    | Odivfs -> 35
-    | Odivf -> 50
+    | Odiv | Omod | Odivu | Omodu -> 16
+    | Odivl | Omodl | Odivlu | Omodlu -> 16 
+    | Odivfs | Osqrtfs -> 27
+    | Odivf | Osqrtf -> 55
     | Ocmp cond -> (
         match cond with
         | Ccomp _ | Ccompu _ | Ccompimm _ | Ccompuimm _ | Ccompl _ | Ccomplu _
@@ -198,9 +206,10 @@ module Rocket = struct
 
   let non_pipelined_resources_of_op (op : operation) (nargs : int) =
     match op with
-    | Odiv | Odivu -> [| 29 |]
-    | Odivfs -> [| 20 |]
-    | Odivl | Odivlu | Odivf -> [| 50 |]
+    | Odiv | Omod | Odivu | Omodu -> [| 16 |]
+    | Odivl | Omodl | Odivlu | Omodlu -> [| 16 |] 
+    | Odivfs | Osqrtfs -> [| 27 |]
+    | Odivf | Osqrtf -> [| 55 |]
     | _ -> [| -1 |]
 
   let resources_of_cond (cond : condition) (nargs : int) = resource_bounds
