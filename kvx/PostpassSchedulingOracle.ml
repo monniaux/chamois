@@ -595,7 +595,7 @@ let rec_to_usage r =
       (match encoding with None | Some U6 | Some S10 -> alu_tiny 
                           | Some U27L5 | Some U27L10 -> alu_tiny_x
                           | _ -> raise InvalidEncoding)
-  | Sbfxw | Sbfxd ->
+  | Sbfxw ->
       (match encoding with None -> alu_lite
                           | Some U6 | Some S10 | Some U27L5 -> alu_lite_x
                           | _ -> raise InvalidEncoding)
@@ -612,7 +612,11 @@ let rec_to_usage r =
       (match encoding with None | Some U6 | Some S10 -> alu_lite 
                           | Some U27L5 | Some U27L10 -> alu_lite_x
                           | _ -> raise InvalidEncoding)
-  | Addxd | Abdd -> 
+  | Addxd | Sbfxd ->
+      (match encoding with None -> alu_lite
+                          | Some U6 | Some S10 | Some U27L5 -> alu_lite_x
+                          | Some U27L10 | Some E27U27L10 -> raise InvalidEncoding )
+  | Abdd -> 
       (match encoding with None | Some U6 | Some S10 -> alu_lite 
                           | Some U27L5 | Some U27L10 -> alu_lite_x
                           | Some E27U27L10 -> alu_lite_y)
