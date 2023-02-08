@@ -39,8 +39,10 @@
 #ifndef COMPCERT_NO_FP_MACROS
 #define fabs(x) __builtin_fabs((x))
 #define fabsf(x) __builtin_fabsf((x))
+#ifndef MATH_SETS_ERRNO
 #define sqrt(x) __builtin_sqrt((x))
 #define sqrtf(x) __builtin_sqrtf((x))
+#endif
 #endif
 
 #else
