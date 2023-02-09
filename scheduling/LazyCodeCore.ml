@@ -216,6 +216,10 @@ let affine_inj_factor (mul : 'a -> 'a -> 'a) (tup : P.t * P.t) (srv : P.t) : 'a 
   in
   affine_inj_factor_rec aff
 
+let rec affine_inj_const : 'a affine_form -> 'a = function
+  | Aff_term (_, _, aff) -> affine_inj_const aff
+  | Aff_const c -> c
+
 (** Wrappers to mul add, and inj_factor over affine_int64. *)
 
 let aff_mul_int64 : ci64 -> 'a affine_form -> 'a affine_form = affine_mul Integers.Int64.mul
@@ -236,9 +240,8 @@ let rec aff_inj_fact_list (replace_pts : P.t list) (a1 : P.t) (s : P.t) : 'a =
 (** Grab the constant of affine form with key [tup];
     Used for injuring operations. *)
 let aff_inj_const_int64 (tup : P.t * P.t) : ci64 =
-  match Hashtbl.find affine_int64 tup with
-  | Aff_term (f, r, Aff_const c) -> c
-  | _ -> failwith "affine_inj_const: invalid affine form"
+  let aff = Hashtbl.find affine_int64 tup in
+  affine_inj_const aff
 
 (** If [force], replace the value at [tup] by [aff],
     else, add it only if [tup] is not already defined. *)

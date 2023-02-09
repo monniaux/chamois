@@ -1055,11 +1055,11 @@ let sr_update_mul (blk_tools : blk_tools_t) (was_reduced : bool ref) (pc : P.t) 
     (vaux : P.t) (ckey : ckey_t) (ib : iblock) : iblock =
   (* Retrieve the injuring constant and the multiplication constant. *)
   let vinj = aff_inj_const_int64 (pc, iarg) and const = extract_ckey_const ckey in
-  llog 2 "strength_reduce_update_rec: [mul] update iarg=%d vinj=%Ld const %Ld\n" (p2i iarg)
+  llog 2 "sr_update_mul: update iarg=%d vinj=%Ld const %Ld\n" (p2i iarg)
     (Camlcoq.camlint64_of_coqint vinj)
     (Camlcoq.camlint64_of_coqint const);
   was_reduced := true;
-  llog 2 "strength_reduce_update_rec: [mul] add an sr_vauxs mapping vaux=%d |-> iarg=%d\n"
+  llog 2 "sr_update_mul: add an sr_vauxs mapping vaux=%d |-> iarg=%d\n"
     (p2i vaux) (p2i iarg);
   (* Add a mapping vaux |-> iarg to remember the original sr variable. *)
   blk_tools.sr_vauxs <- PTree.set vaux iarg blk_tools.sr_vauxs;
@@ -1073,7 +1073,7 @@ let sr_update_mul (blk_tools : blk_tools_t) (was_reduced : bool ref) (pc : P.t) 
 
 let sr_update_add (blk_tools : blk_tools_t) (replace_pts : P.t list) (was_reduced : bool ref)
     (cargs : P.t list) (pc : P.t) (iarg : P.t) (vaux : P.t) (ib : iblock) : iblock =
-  llog 2 "strength_reduce_update_rec: [add] add_may_sr iarg=%d\n" (p2i iarg);
+  llog 2 "sr_update_add: add_may_sr iarg=%d\n" (p2i iarg);
   (* Retrieve the eventual sr variable linked to iarg. *)
   let o_orig_srv = retrieve_original_srv blk_tools iarg in
   let vinj =
@@ -1082,9 +1082,9 @@ let sr_update_add (blk_tools : blk_tools_t) (replace_pts : P.t list) (was_reduce
         (* If there was already an sr variable in arguments,
            then retrieve the old injuring value. *)
         let old_vinj = aff_inj_const_int64 (pc, orig_srv) in
-        llog 2 "strength_reduce_update_rec: [add] add_sr orig_srv=%d old_vinj=%Ld\n" (p2i orig_srv)
+        llog 2 "sr_update_add: add_sr orig_srv=%d old_vinj=%Ld\n" (p2i orig_srv)
           (Camlcoq.camlint64_of_coqint old_vinj);
-        llog 2 "strength_reduce_update_rec: [add] add an sr_vauxs mapping vaux=%d |-> orig_srv=%d\n"
+        llog 2 "sr_update_add: add an sr_vauxs mapping vaux=%d |-> orig_srv=%d\n"
           (p2i vaux) (p2i orig_srv);
         (* Update the chain mapping. *)
         blk_tools.sr_vauxs <- PTree.set vaux orig_srv blk_tools.sr_vauxs;
@@ -1101,11 +1101,13 @@ let sr_update_add (blk_tools : blk_tools_t) (replace_pts : P.t list) (was_reduce
         in
         match o_old_vaux with
         | Some old_vaux ->
+            llog 2 "sr_update_add: old_vaux=%d\n" (p2i old_vaux);
             (* If so, we try to trace it through the chain mapping... *)
             let o_orig_srv = retrieve_original_srv blk_tools old_vaux in
             let old_vinj =
               match o_orig_srv with
               | Some orig_srv ->
+                  llog 2 "sr_update_add: orig_srv=%d\n" (p2i orig_srv);
                   (* If there was indeed an original sr variable in the mapping... *)
                   (* and if it was injured in this block, then we seek for the multiplication
                      factor in the replacement points list;
