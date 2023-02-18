@@ -29,6 +29,8 @@ has_standard_headers=true
 clightgen=false
 install_coqdev=false
 ignore_coq_version=false
+ppx_landmarks=false
+ppx_bisect=false
 library_Flocq=local
 library_MenhirLib=local
 
@@ -95,6 +97,8 @@ Options:
   -mandir <dir>        Install man pages in <dir>
   -coqdevdir <dir>     Install Coq development (.vo files) in <dir>
   -toolprefix <pref>   Prefix names of tools ("gcc", etc) with <pref>
+  -ppx-landmarks       Instrument the whole code using ocaml-landmarks
+  -ppx-bisect          Instrument the ocaml code (but not the extracted coq) using ocaml-bisect
   -use-external-Flocq  Use an already-installed Flocq library
   -use-external-MenhirLib  Use an already-installed MenhirLib library
   -no-runtime-lib      Do not compile nor install the runtime support library
@@ -141,6 +145,10 @@ while : ; do
         ignore_coq_version=true;;
     -install-coqdev|--install-coqdev|-install-coq-dev|--install-coq-dev)
         install_coqdev=true;;
+    -ppx-landmarks)
+        ppx_landmarks=true;;
+    -ppx-bisect)
+        ppx_bisect=true;;
     -use-external-Flocq|--use-external-Flocq)
         library_Flocq=external;;
     -use-external-MenhirLib|--use-external-MenhirLib)
@@ -683,7 +691,9 @@ SHAREDIR=$sharedir
 COQDEVDIR=$coqdevdir
 OCAML_NATIVE_COMP=$ocaml_native_comp
 OCAML_OPT_COMP=$ocaml_opt_comp
-OCAML_LM_PROF=false
+OCAML_LM_PROF=$ppx_landmarks
+OCAML_BS_PROF=$ppx_bisect
+OCAML_INSTRUMENT=$( ([[ "$ppx_landmarks" == "true" ]] || [[ "$ppx_bisect" == "true" ]]) && echo "true" || echo "false" )
 MENHIR_DIR=$menhir_dir
 COMPFLAGS=-bin-annot
 EOF

@@ -24,6 +24,8 @@ include Makefile.config
 # -OCAML_OPT_COMP: can we use the natively-compiled compilers
 # -COMPFLAGS: compile options
 # -LINK_OPT: additional linker flags for the native binary
+# -OCAML_LM_PROF, OCAML_BS_PROF, and OCAML_INSTRUMENT: booleans for
+#  landmarks, bisect, and the disjunction between both
 #
 
 # Menhir configuration.
@@ -78,8 +80,20 @@ OCAMLC=ocamlc$(DOTOPT) $(COMPFLAGS)
 OCAMLOPT=ocamlopt$(DOTOPT) $(COMPFLAGS)
 OCAMLDEP=ocamldep$(DOTOPT) -slash $(INCLUDES)
 OCAMLFIND=ocamlfind
+
 LMFLAGS_LINK=-package landmarks -linkpkg
 LMFLAGS_COMP=-package landmarks -package landmarks-ppx -ppxopt landmarks-ppx,--auto
+BSFLAGS_LINK=-package bisect_ppx -linkpkg
+BSFLAGS_COMP=-package bisect_ppx -ppxopt bisect_ppx,"--exclusions ccomp_profiling/bisect/bisect.exclude"
+ifeq ($(OCAML_LM_PROF),true)
+PPXFLAGS_LINK+=$(LMFLAGS_LINK)
+PPXFLAGS_COMP+=$(LMFLAGS_COMP)
+endif
+ifeq ($(OCAML_BS_PROF),true)
+PPXFLAGS_LINK+=$(BSFLAGS_LINK)
+PPXFLAGS_COMP+=$(BSFLAGS_COMP)
+endif
+
 
 OCAMLLEX=ocamllex -q
 MODORDER=tools/modorder .depend.extr
@@ -89,7 +103,11 @@ PARSERS=cparser/pre_parser.mly
 LEXERS=cparser/Lexer.mll lib/Tokenize.mll \
 	     lib/Readconfig.mll lib/Responsefile.mll
 
+ifeq ($(OCAML_INSTRUMENT), true)
+LIBS=str.cmxa $(MENHIR_LIBS)
+else
 LIBS=str.cmxa unix.cmxa $(MENHIR_LIBS)
+endif
 LIBS_BYTE=$(patsubst %.cmxa,%.cma,$(patsubst %.cmx,%.cmo,$(LIBS)))
 
 EXECUTABLES=ccomp ccomp.byte cchecklink cchecklink.byte clightgen clightgen.byte
@@ -102,10 +120,10 @@ ifeq ($(wildcard .depend.extr),.depend.extr)
 CCOMP_OBJS:=$(shell $(MODORDER) driver/Driver.cmx)
 
 ifeq ($(OCAML_NATIVE_COMP),true)
-ifeq ($(OCAML_LM_PROF), true)
+ifeq ($(OCAML_INSTRUMENT), true)
 ccomp: $(CCOMP_OBJS)
-	@echo "Linking $@ with landmarks profiling"
-	@$(OCAMLFIND) opt $(COMPFLAGS) -o $@ $(LMFLAGS_LINK) $(LIBS) $(LINK_OPT) $+
+	@echo "Linking $@ with instrumentation"
+	$(OCAMLFIND) opt $(COMPFLAGS) -o $@ $(PPXFLAGS_LINK) $(LIBS) $(LINK_OPT) $+
 else
 ccomp: $(CCOMP_OBJS)
 	@echo "Linking $@"
@@ -121,10 +139,10 @@ endif
 ccomp.force:
 	$(OCAMLOPT) -o $@ $(LIBS) $(LINK_OPT) $(CCOMP_OBJS)
 	
-ifeq ($(OCAML_LM_PROF), true)
+ifeq ($(OCAML_INSTRUMENT),true)
 ccomp.byte: $(CCOMP_OBJS:.cmx=.cmo)
-	@echo "Linking $@ with landmarks profiling"
-	@$(OCAMLFIND) ocamlc $(COMPFLAGS) -o $@ $(LMFLAGS_LINK) $(LIBS_BYTE) $+
+	@echo "Linking $@ with instrumentation"
+	@$(OCAMLFIND) ocamlc $(COMPFLAGS) -o $@ $(PPXFLAGS_LINK) $(LIBS_BYTE) $+
 else
 ccomp.byte: $(CCOMP_OBJS:.cmx=.cmo)
 	@echo "Linking $@"
@@ -134,10 +152,10 @@ endif
 CLIGHTGEN_OBJS:=$(shell $(MODORDER) export/ExportDriver.cmx)
 
 ifeq ($(OCAML_NATIVE_COMP),true)
-ifeq ($(OCAML_LM_PROF), true)
+ifeq ($(OCAML_INSTRUMENT),true)
 clightgen: $(CLIGHTGEN_OBJS)
-	@echo "Linking $@ with landmarks profiling"
-	@$(OCAMLFIND) opt $(COMPFLAGS) -o $@ $(LMFLAGS_LINK) $(LIBS) $(LINK_OPT) $+
+	@echo "Linking $@ with instrumentation"
+	@$(OCAMLFIND) opt $(COMPFLAGS) -o $@ $(PPXFLAGS_LINK) $(LIBS) $(LINK_OPT) $+
 else
 clightgen: $(CLIGHTGEN_OBJS)
 	@echo "Linking $@"
@@ -159,28 +177,28 @@ endif
 
 # End of part that assumes .depend.extr already exists
 
-ifeq ($(OCAML_LM_PROF), true)
+ifeq ($(OCAML_INSTRUMENT), true)
 %.cmi: %.mli
-	@echo "OCAMLC $< with landmarks profiling"
-	@$(OCAMLFIND) ocamlc $(COMPFLAGS) -c $(LMFLAGS_COMP) $<
+	@echo "OCAMLC $< with instrumentation"
+	@$(OCAMLFIND) ocamlc $(COMPFLAGS) -c $(PPXFLAGS_COMP) $<
 else
 %.cmi: %.mli
 	@echo "OCAMLC $<"
 	@$(OCAMLC) -c $<
 endif
-ifeq ($(OCAML_LM_PROF), true)
+ifeq ($(OCAML_INSTRUMENT), true)
 %.cmo: %.ml
-	@echo "OCAMLC $< with landmarks profiling"
-	@$(OCAMLFIND) ocamlc $(COMPFLAGS) -c $(LMFLAGS_COMP) $<
+	@echo "OCAMLC $< with instrumentation"
+	@$(OCAMLFIND) ocamlc $(COMPFLAGS) -c $(PPXFLAGS_COMP) $<
 else
 %.cmo: %.ml
 	@echo "OCAMLC $<"
 	@$(OCAMLC) -c $<
 endif
-ifeq ($(OCAML_LM_PROF), true)
+ifeq ($(OCAML_INSTRUMENT), true)
 %.cmx: %.ml
-	@echo "OCAMLOPT $< with landmarks profiling"
-	@$(OCAMLFIND) opt $(COMPFLAGS) -c $(LMFLAGS_COMP) $<
+	@echo "OCAMLOPT $< with instrumentation"
+	@$(OCAMLFIND) opt $(COMPFLAGS) -c $(PPXFLAGS_COMP) $<
 else
 %.cmx: %.ml
 	@echo "OCAMLOPT $<"
