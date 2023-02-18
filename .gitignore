@@ -18,10 +18,12 @@
 .*.aux
 *.cmti
 *.cmt
+*.coverage
 .coq-native
 # Emacs saves
 *~
 # Executables and configuration
+/_coverage/
 /tools/compiler_expand
 /ccomp
 /ccomp.byte
