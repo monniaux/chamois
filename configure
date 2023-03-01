@@ -31,6 +31,7 @@ install_coqdev=false
 ignore_coq_version=false
 ppx_landmarks=false
 ppx_bisect=false
+ocaml_instrument=false
 library_Flocq=local
 library_MenhirLib=local
 
@@ -146,9 +147,11 @@ while : ; do
     -install-coqdev|--install-coqdev|-install-coq-dev|--install-coq-dev)
         install_coqdev=true;;
     -ppx-landmarks)
-        ppx_landmarks=true;;
+        ppx_landmarks=true;
+        ocaml_instrument=true;;
     -ppx-bisect)
-        ppx_bisect=true;;
+        ppx_bisect=true;
+        ocaml_instrument=true;;
     -use-external-Flocq|--use-external-Flocq)
         library_Flocq=external;;
     -use-external-MenhirLib|--use-external-MenhirLib)
@@ -165,7 +168,6 @@ while : ; do
   esac
   shift
 done
-
 
 #
 # Extract Architecture, Model and Default Endianness
@@ -693,7 +695,7 @@ OCAML_NATIVE_COMP=$ocaml_native_comp
 OCAML_OPT_COMP=$ocaml_opt_comp
 OCAML_LM_PROF=$ppx_landmarks
 OCAML_BS_PROF=$ppx_bisect
-OCAML_INSTRUMENT=$( ([[ "$ppx_landmarks" == "true" ]] || [[ "$ppx_bisect" == "true" ]]) && echo "true" || echo "false" )
+OCAML_INSTRUMENT=$ocaml_instrument
 MENHIR_DIR=$menhir_dir
 COMPFLAGS=-bin-annot
 EOF

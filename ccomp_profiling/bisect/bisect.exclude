@@ -1,1 +1,1 @@
-file regexp "../../extraction/.*"
+file regexp "extraction/.*"
