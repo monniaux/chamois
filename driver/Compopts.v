@@ -30,6 +30,9 @@ Parameter va_strict: unit -> bool.
 (** Flag -ftailcalls.  For tail call optimization. *)
 Parameter optim_tailcalls: unit -> bool.
 
+(** Flag -ftailrec.  For tail recursion optimization. *)
+Parameter optim_tailrec: unit -> bool.
+
 (** Flag -fconstprop.  For constant propagation. *)
 Parameter optim_constprop: unit -> bool.
 

@@ -121,6 +121,7 @@ BACKEND=\
   Registers.v RTL.v \
   RTLgen.v RTLgenspec.v RTLgenproof.v \
   Tailcall.v Tailcallproof.v \
+  Tailrec.v Tailrecproof.v \
   Inlining.v Inliningspec.v Inliningproof.v \
   Profiling.v Profilingproof.v \
   ProfilingExploit.v ProfilingExploitproof.v \

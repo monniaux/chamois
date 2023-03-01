@@ -82,8 +82,87 @@ Inductive instruction: Type :=
           (it has no successor).  It returns the value of the given
           register, or [Vundef] if none is given. *)
 
+Definition eq_ros : forall ros1 ros2 : reg+ident,
+    { ros1 = ros2 } + { ros1 <> ros2 }.
+Proof.
+  generalize ident_eq.
+  generalize peq.
+  decide equality.
+Defined.
+
+Definition eq_builtin_res : forall br1 br2 : (builtin_res reg),
+    { br1 = br2 } + { br1 <> br2 }.
+Proof.
+  generalize peq.
+  induction br1; decide equality.
+Defined.
+
+Definition eq_builtin_arg : forall ba1 ba2 : (builtin_arg reg),
+    { ba1 = ba2 } + { ba1 <> ba2 }.
+Proof.
+  generalize peq.
+  generalize ptrofs_eq.
+  generalize int_eq.
+  generalize int64_eq.
+  generalize Floats.float_eq.
+  generalize Floats.float32_eq.
+  generalize chunk_eq.
+  induction ba1; decide equality.
+Defined.
+
+Definition bool_eq_dec: forall a b: bool, {a=b}+{a<>b}.
+Proof.
+  decide equality.
+Defined.
+  
+Definition option_eq_dec: forall {T : Type}
+  (T_eq_dec : forall a b : T, {a=b}+{a<>b}),
+  forall x y : option T, {x=y}+{x<>y}.
+Proof.
+  decide equality.
+Defined.
+
+Definition eq_instruction : forall i1 i2 : instruction,
+    { i1 = i2 } + { i1 <> i2 }.
+Proof.
+  generalize signature_eq.
+  generalize chunk_eq.
+  generalize trapping_mode_eq.
+  generalize eq_operation.
+  generalize eq_condition.
+  generalize eq_addressing.
+  generalize peq.
+  generalize eq_ros.
+  generalize (list_eq_dec peq).
+  generalize eq_builtin_res.
+  generalize (list_eq_dec eq_builtin_arg).
+  generalize external_function_eq.
+  generalize (option_eq_dec bool_eq_dec).
+  generalize (option_eq_dec peq).
+  decide equality.
+Qed.
+  
 Definition code: Type := PTree.t instruction.
 
+Definition eq_code: forall (c1 c2 : code) , {c1 = c2} + {c1 <> c2}.
+Proof.
+  intros.
+  destruct (PTree.beq_correct eq_instruction c1 c2) as (CORRECT1 & CORRECT2).
+  destruct (PTree.beq eq_instruction c1 c2).
+  - left. apply PTree.extensionality. intro.
+    clear CORRECT2. pose proof (CORRECT1 eq_refl i) as CORRECT. clear CORRECT1.
+    destruct (c1 ! i) as [c1o | ]; destruct (c2 ! i) as [c2o | ].
+    + destruct (eq_instruction c1o c2o); cbn in CORRECT; congruence.
+    + contradiction.
+    + contradiction.
+    + reflexivity.
+  - right. intro EQ. clear CORRECT1. subst c2.
+    assert (false = true) as ZZ. 2: congruence.
+    apply CORRECT2.
+    intro. destruct (c1 ! x). 2: (trivial; fail).
+    destruct (eq_instruction i i); cbn; congruence.
+Defined.
+ 
 Record function: Type := mkfunction {
   fn_sig: signature;
   fn_params: list reg;
@@ -91,6 +170,16 @@ Record function: Type := mkfunction {
   fn_code: code;
   fn_entrypoint: node
 }.
+
+Definition eq_function: forall f1 f2 : function, {f1=f2} + {f1<>f2}.
+Proof.
+  generalize signature_eq.
+  generalize (list_eq_dec peq).
+  generalize Z.eq_dec.
+  generalize eq_code.
+  generalize peq.
+  decide equality.
+Defined.
 
 (** A function description comprises a control-flow graph (CFG) [fn_code]
     (a partial finite mapping from nodes to instructions).  As in Cminor,
@@ -101,6 +190,13 @@ Record function: Type := mkfunction {
     in the CFG. *)
 
 Definition fundef := AST.fundef function.
+
+Definition eq_fundef (fd1 fd2 : fundef) : {fd1=fd2} + {fd1<>fd2}.
+Proof.
+  generalize eq_function.
+  generalize external_function_eq.
+  decide equality.
+Defined.
 
 Definition program := AST.program fundef unit.
 

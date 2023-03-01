@@ -19,6 +19,7 @@ let rtl_tunneling = PARTIAL, Always, Require, (Some "RTL Branch Tunneling"), "RT
 let rtl_passes =
 [|
 TOTAL, (Option "optim_tailcalls"), Require, (Some "Tail calls"), "Tailcall";
+PARTIAL, (Option "optim_tailrec"), Require, (Some "Tail recursion"), "Tailrec";
 PARTIAL, Always, Require, (Some "Inlining"), "Inlining";
 TOTAL, (Option "profile_arcs"), Require, (Some "Profiling insertion"), "Profiling";
 TOTAL, (Option "branch_probabilities"), Require, (Some "Profiling use"), "ProfilingExploit";
