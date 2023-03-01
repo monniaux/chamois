@@ -955,7 +955,7 @@ Proof.
   reflexivity.
 Qed.
 
-(* The matching predicates. I admit I don't quite understand the linkorder business, but it works. *)
+(* The matching predicates. I don't quite understand the linkorder business, but it works. *)
 Definition match_fundef (prog : program) (f tf : fundef) :=
   exists cu id, linkorder cu prog /\
     (transf_fundef (Genv.globalenv cu) id f = OK tf).
