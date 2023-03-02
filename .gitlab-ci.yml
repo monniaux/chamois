@@ -92,7 +92,7 @@ docker_build:
   services:
     - docker:dind
   script:
-    - docker login -u $CI_REGISTRY_USER -p $CI_REGISTRY_PASSWORD $CI_REGISTRY
+    - docker login -u $DEPLOY_TOKEN_USER -p $DEPLOY_TOKEN_PASSWORD $CI_REGISTRY
     - cd docker
     - docker build -t ccomp_verimag_dimg_base ./ccomp_verimag_docker_base/
     - docker build -t ccomp_verimag_dimg_64 ./ccomp_verimag_docker_64/
