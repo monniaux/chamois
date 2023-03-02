@@ -58,4 +58,6 @@ RUN set -x \
 USER coq
 
 RUN set -x \
-  && opam install -y menhir
+  && opam install -y menhir \
+  && opam repo add coq-released https://coq.inria.fr/opam/released \
+  && opam install -y coq-coq2html
