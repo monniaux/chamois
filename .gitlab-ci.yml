@@ -231,6 +231,7 @@ pages:
     - ./config_kvx.sh --use-external-Flocq
     - *build_script
     - make documentation
+    - mkdir public
     - cp -rf doc/* public/
     - mv doc/index-chamois-kvx.html public/index.html
   artifacts:
