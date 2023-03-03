@@ -229,6 +229,7 @@ type bb_tf_event_t = E_matchN | E_matchX | E_smash | E_injure | E_end
     {- E_end: we reached the end of the basic-block.}} *)
 let bb_analysis (ckey : ckey_t) (cand : cand_t) (tf : int -> int -> int -> bb_tf_event_t -> unit)
     (ib : iblock) : unit =
+  print_cand stderr (ckey, cand);
   let offset = ref 0 and border = ref 0 and first_smash = ref 0 in
   let inc_offset () = offset := !offset + 1 and cargs = extract_ckey_args ckey in
   let is_smashing dst w_mem = (cand.memdep && w_mem) || List.exists (P.( = ) dst) cargs
@@ -245,10 +246,10 @@ let bb_analysis (ckey : ckey_t) (cand : cand_t) (tf : int -> int -> int -> bb_tf
     inc_offset ();
     match ib with
     | Bop (op, args, dst, _) ->
-        if is_smashing dst false then
+        if is_smashing dst false then (
           if is_sr_ckey ckey && match_injuring_op op args dst cargs |> Option.is_some then
             update_smashing E_injure
-          else update_smashing E_smash;
+          else update_smashing E_smash);
         if match_op_ckey op args ckey then apply_tf ()
     | Bload (trap, chk, addr, args, dst, iinfo) ->
         if is_smashing dst false then update_smashing E_smash;
@@ -1045,11 +1046,35 @@ let build_inst_from_ckey (vaux : P.t) (ckey : ckey_t) : iblock =
       let iinfo = def_iinfo () in
       Bload (trap, chk, addr, args, vaux, { iinfo with addr_aval = aaddr })
 
-let sr_update_mul (replace_pts : P.t list) (pc : P.t) (vaux : P.t) (ib : iblock) : iblock =
-  llog 2 "sr_update_mul: pc=%d vaux=%d\n" (p2i pc) (p2i vaux);
-  let oaff = aff_find_update_int64 (pc :: replace_pts) vaux in
-  let upd = aff_inj_update_int64 pc vaux (get_some oaff) true in
-  llog 2 "sr_update_mul: upd=%Ld\n" (Camlcoq.camlint64_of_coqint upd);
+(* XXX to delete?
+   let retrieve_original_srv (blk_tools : blk_tools_t) (iarg : P.t) : P.t option =
+     let rec retrieve_original_srv_rec cur_iarg =
+       match PTree.get cur_iarg blk_tools.sr_vauxs with
+       | Some cur_iarg -> if iarg <> cur_iarg then retrieve_original_srv_rec cur_iarg else None
+       | None -> if iarg <> cur_iarg then Some cur_iarg else None
+     in
+     retrieve_original_srv_rec iarg*)
+
+let sr_update_mul (replace_pts : P.t list) (pc : P.t) (vaux : P.t) (ib : iblock) :
+    iblock =
+  (* Retrieve the injuring constant and the multiplication constant.
+     let vinj = aff_inj_const_int64 (pc, iarg) and const = extract_ckey_const ckey in
+     llog 2 "sr_update_mul: update iarg=%d vinj=%Ld const %Ld\n" (p2i iarg)
+       (Camlcoq.camlint64_of_coqint vinj)
+       (Camlcoq.camlint64_of_coqint const);*)
+  (* Add a mapping vaux |-> iarg to remember the original sr variable. *)
+  (* XXX to delete? blk_tools.sr_vauxs <- PTree.set vaux iarg blk_tools.sr_vauxs;*)
+  (* The update is set to [vaux := vaux + (const * vinj)]. *)
+  (*let upd = Integers.Int64.mul const vinj in*)
+  (*llog 2 "sr_update_mul: update val=%Ld\n" (Camlcoq.camlint64_of_coqint upd);*)
+  (* Update the affine table, by setting [(pc, vaux) := vaux + vinj].
+     The eventual existing value of [(pc, vaux)] is took into account.
+     If the [(pc, dst)] key already exists, we overwrite it ([force = true]). *)
+  (*aff_add1_int64_uset pc vaux vaux vinj true;*)
+  let aff = Hashtbl.find affine_int64 (pc, vaux) in
+  let upd = aff_inj_update_int64 pc vaux aff true in
+  llog 2 "sr_update_mul: pc=%d vaux=%d upd=%Ld\n" (p2i pc) (p2i vaux)
+    (Camlcoq.camlint64_of_coqint upd);
   Bseq (Bop (mk_sr_update_op upd, [ vaux ], vaux, def_iinfo ()), ib)
 
 let sr_update_add (replace_pts : P.t list) (cargs : P.t list) (pc : P.t) (vaux : P.t) (ib : iblock)
@@ -1245,7 +1270,8 @@ let build_invariants (btl : code) (gm : gluemap) (entry : P.t) (blk_tools : blk_
                 (match ckey with
                 | CSR (SRmul, op, args) ->
                     if (not (is_immediate_sr_op op)) && cand.was_reduced then (
-                      let r = List.find is_constant_reg args in
+                      let rl = List.find_all is_constant_reg args in
+                      List.iter (fun r -> 
                       let constop, cpc = Hashtbl.find constants r in
                       llog 3 "want to add a constant in blk_target %d and cpc %d\n" (p2i blk_target)
                         (p2i cpc);
@@ -1255,7 +1281,7 @@ let build_invariants (btl : code) (gm : gluemap) (entry : P.t) (blk_tools : blk_
                       then (
                         let hiv = Iop (Rop constop, []) in
                         gm := add_aseq_in_gm blk_target !gm r hiv History;
-                        gm := add_outputs_in_gm blk_target !gm (Regset.singleton r) History))
+                        gm := add_outputs_in_gm blk_target !gm (Regset.singleton r) History)) rl)
                 | _ -> ());
                 if b then
                   let input = false in
@@ -1305,9 +1331,9 @@ let initialize () : unit =
   Hashtbl.clear candidates;
   Hashtbl.clear affine_int64;
   stats.tcounter <- 0;
-  let open Machine in
+  (*let open Machine in*)
   flags.ok_trap <- !Clflags.option_flct_trap;
-  flags.ok_sr <- !Clflags.option_flct_sr && !config.name = "rv64";
+  flags.ok_sr <- !Clflags.option_flct_sr; (*&& !config.name = "rv64";*)
   flags.tlimit <- !Clflags.option_flct_tlimit;
   flags.nlimit <- !Clflags.option_flct_nlimit;
   stats.tstart <- (if flags.tlimit > 0 then Unix.gettimeofday () else 0.);
@@ -1327,8 +1353,8 @@ let prepare_data (btl : code) (entry : P.t) : code * gluemap * blk_tools_t * (ck
       llog 1 "detect_constants...\n";
       detect_constants elts;
       if log_lvl >= 2 then print_constants ();
-      (*simplify_trivial_ops btl _id2blk*)
-      (btl, PTree.empty))
+      simplify_trivial_ops btl _id2blk)
+     (* (btl, PTree.empty))*)
     else (btl, PTree.empty)
   in
   llog 1 "detect_candidates...\n";
@@ -1419,6 +1445,9 @@ let liveness_and_dce (btl : code) : code =
 
 (** Launch according to cli args. *)
 let lazy_code_oracle (btl : code) (entry : P.t) : code * gluemap =
+  let open DebugPrint in
+  debug_flag := false;
+  print_btl_code stderr btl;
   (*let open LazyCodeExamples in*)
   (*let btl, entry = example_sr in*)
   initialize ();
@@ -1440,18 +1469,16 @@ let lazy_code_oracle (btl : code) (entry : P.t) : code * gluemap =
   in
   let gm_full = build_liveness_invariants (PTree.elements btl_dce) gm_seq in
 
-  (*let open DebugPrint in*)
-  (*debug_flag := true;*)
-  if btl != btl_dce then (
+  if true then ( (*tl != btl_dce*)
     print_predicates blk_tools.wl blk_tools.blk2id;
     llog 2 "entry is %d\n" (p2i entry);
     llog 2 "btl orig code\n";
-    print_btl_code stderr btl;
+   (* print_btl_code stderr btl; *)
     llog 2 "trans code (lazy_optim + simple dce)\n";
     print_btl_code stderr btl_dce;
     print_gluemap gm_full);
 
-  (*debug_flag := false;*)
+  debug_flag := false;
   if flags.tlimit > 0 then stats.lct_exec_time <- Unix.gettimeofday () -. stats.tstart;
   if save_stats then write_stats ();
   if log_lvl >= 1 then eprintf "Stats: %a%a" fprint_stats_header () fprint_stats ();

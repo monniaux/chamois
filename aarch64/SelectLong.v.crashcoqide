@@ -1,0 +1,1396 @@
+(* *********************************************************************)
+(*                                                                     *)
+(*              The Compcert verified compiler                         *)
+(*                                                                     *)
+(*         Xavier Leroy, Collège de France and INRIA Paris             *)
+(*                                                                     *)
+(*  Copyright Institut National de Recherche en Informatique et en     *)
+(*  Automatique.  All rights reserved.  This file is distributed       *)
+(*  under the terms of the INRIA Non-Commercial License Agreement.     *)
+(*                                                                     *)
+(* *********************************************************************)
+
+(** Instruction selection for 64-bit integer operations *)
+
+Require Import Coqlib Zbits.
+Require Import Compopts AST Integers Floats.
+Require Import Op CminorSel SelectOp.
+
+Local Open Scope cminorsel_scope.
+
+(** ** Constants **)
+
+Definition longconst (n: int64) : expr :=
+  Eop (Olongconst n) Enil.
+
+(** ** Conversions *)
+
+(** Original definition:
+<<
+Nondetfunction intoflong (e: expr) :=
+  match e with
+  | Eop (Olongconst n) Enil => Eop (Ointconst (Int.repr (Int64.unsigned n))) Enil
+  | _ =>  Eop Olowlong (e ::: Enil)
+  end.
+>>
+*)
+
+Inductive intoflong_cases: forall (e: expr), Type :=
+  | intoflong_case1: forall n, intoflong_cases (Eop (Olongconst n) Enil)
+  | intoflong_default: forall (e: expr), intoflong_cases e.
+
+Definition intoflong_match (e: expr) :=
+  match e as zz1 return intoflong_cases zz1 with
+  | Eop (Olongconst n) Enil => intoflong_case1 n
+  | e => intoflong_default e
+  end.
+
+Definition intoflong (e: expr) :=
+  match intoflong_match e with
+  | intoflong_case1 n => (* Eop (Olongconst n) Enil *) 
+      Eop (Ointconst (Int.repr (Int64.unsigned n))) Enil
+  | intoflong_default e =>
+      Eop Olowlong (e ::: Enil)
+  end.
+
+
+(** Original definition:
+<<
+Nondetfunction longofint (e: expr) :=
+  match e with
+  | Eop (Ointconst n) Enil => longconst (Int64.repr (Int.signed n))
+  | _ =>  Eop (Oextend Xsgn32 (mk_amount64 Int.zero)) (e ::: Enil)
+  end.
+>>
+*)
+
+Inductive longofint_cases: forall (e: expr), Type :=
+  | longofint_case1: forall n, longofint_cases (Eop (Ointconst n) Enil)
+  | longofint_default: forall (e: expr), longofint_cases e.
+
+Definition longofint_match (e: expr) :=
+  match e as zz1 return longofint_cases zz1 with
+  | Eop (Ointconst n) Enil => longofint_case1 n
+  | e => longofint_default e
+  end.
+
+Definition longofint (e: expr) :=
+  match longofint_match e with
+  | longofint_case1 n => (* Eop (Ointconst n) Enil *) 
+      longconst (Int64.repr (Int.signed n))
+  | longofint_default e =>
+      Eop (Oextend Xsgn32 (mk_amount64 Int.zero)) (e ::: Enil)
+  end.
+
+
+(** Original definition:
+<<
+Nondetfunction longofintu (e: expr) :=
+  match e with
+  | Eop (Ointconst n) Enil => longconst (Int64.repr (Int.unsigned n))
+  | _ =>  Eop (Oextend Xuns32 (mk_amount64 Int.zero)) (e ::: Enil)
+  end.
+>>
+*)
+
+Inductive longofintu_cases: forall (e: expr), Type :=
+  | longofintu_case1: forall n, longofintu_cases (Eop (Ointconst n) Enil)
+  | longofintu_default: forall (e: expr), longofintu_cases e.
+
+Definition longofintu_match (e: expr) :=
+  match e as zz1 return longofintu_cases zz1 with
+  | Eop (Ointconst n) Enil => longofintu_case1 n
+  | e => longofintu_default e
+  end.
+
+Definition longofintu (e: expr) :=
+  match longofintu_match e with
+  | longofintu_case1 n => (* Eop (Ointconst n) Enil *) 
+      longconst (Int64.repr (Int.unsigned n))
+  | longofintu_default e =>
+      Eop (Oextend Xuns32 (mk_amount64 Int.zero)) (e ::: Enil)
+  end.
+
+
+(** ** Integer addition and pointer addition *)
+
+(** Original definition:
+<<
+Nondetfunction addlimm (n: int64) (e: expr) :=
+  if Int64.eq n Int64.zero then e else
+  match e with
+  | Eop (Olongconst m) Enil => longconst (Int64.add n m)
+  | Eop (Oaddrsymbol s m) Enil => Eop (Oaddrsymbol s (Ptrofs.add (Ptrofs.of_int64 n) m)) Enil
+  | Eop (Oaddrstack m) Enil => Eop (Oaddrstack (Ptrofs.add (Ptrofs.of_int64 n) m)) Enil
+  | Eop (Oaddlimm m) (t ::: Enil) => Eop (Oaddlimm(Int64.add n m)) (t ::: Enil)
+  | _ => Eop (Oaddlimm n) (e ::: Enil)
+  end.
+>>
+*)
+
+Inductive addlimm_cases: forall (e: expr), Type :=
+  | addlimm_case1: forall m, addlimm_cases (Eop (Olongconst m) Enil)
+  | addlimm_case2: forall s m, addlimm_cases (Eop (Oaddrsymbol s m) Enil)
+  | addlimm_case3: forall m, addlimm_cases (Eop (Oaddrstack m) Enil)
+  | addlimm_case4: forall m t, addlimm_cases (Eop (Oaddlimm m) (t ::: Enil))
+  | addlimm_default: forall (e: expr), addlimm_cases e.
+
+Definition addlimm_match (e: expr) :=
+  match e as zz1 return addlimm_cases zz1 with
+  | Eop (Olongconst m) Enil => addlimm_case1 m
+  | Eop (Oaddrsymbol s m) Enil => addlimm_case2 s m
+  | Eop (Oaddrstack m) Enil => addlimm_case3 m
+  | Eop (Oaddlimm m) (t ::: Enil) => addlimm_case4 m t
+  | e => addlimm_default e
+  end.
+
+Definition addlimm (n: int64) (e: expr) :=
+ if Int64.eq n Int64.zero then e else match addlimm_match e with
+  | addlimm_case1 m => (* Eop (Olongconst m) Enil *) 
+      longconst (Int64.add n m)
+  | addlimm_case2 s m => (* Eop (Oaddrsymbol s m) Enil *) 
+      Eop (Oaddrsymbol s (Ptrofs.add (Ptrofs.of_int64 n) m)) Enil
+  | addlimm_case3 m => (* Eop (Oaddrstack m) Enil *) 
+      Eop (Oaddrstack (Ptrofs.add (Ptrofs.of_int64 n) m)) Enil
+  | addlimm_case4 m t => (* Eop (Oaddlimm m) (t ::: Enil) *) 
+      Eop (Oaddlimm(Int64.add n m)) (t ::: Enil)
+  | addlimm_default e =>
+      Eop (Oaddlimm n) (e ::: Enil)
+  end.
+
+
+(** Original definition:
+<<
+Nondetfunction addl (e1: expr) (e2: expr) :=
+  match e1, e2 with
+  | Eop (Olongconst n1) Enil, t2 => addlimm n1 t2
+  | t1, Eop (Olongconst n2) Enil => addlimm n2 t1
+  | Eop (Oaddlimm n1) (t1:::Enil), Eop (Oaddlimm n2) (t2:::Enil) =>
+      addlimm (Int64.add n1 n2) (Eop Oaddl (t1:::t2:::Enil))
+  | Eop (Oaddlimm n1) (t1:::Enil), Eop (Oaddrstack n2) Enil =>
+      Eop Oaddl (Eop (Oaddrstack (Ptrofs.add (Ptrofs.of_int64 n1) n2)) Enil ::: t1 ::: Enil)
+  | Eop (Oaddrstack n1) Enil, Eop (Oaddlimm n2) (t2:::Enil) =>
+      Eop Oaddl (Eop (Oaddrstack (Ptrofs.add n1 (Ptrofs.of_int64 n2))) Enil ::: t2 ::: Enil)
+  | Eop (Oaddlimm n1) (t1:::Enil), t2 =>
+      addlimm n1 (Eop Oaddl (t1:::t2:::Enil))
+  | t1, Eop (Oaddlimm n2) (t2:::Enil) =>
+      addlimm n2 (Eop Oaddl (t1:::t2:::Enil))
+  | Eop (Oshiftl s a) (t1:::Enil), t2 ?? arith_shift s =>
+      Eop (Oaddlshift s a) (t2 ::: t1 ::: Enil)
+  | t1, Eop (Oshiftl s a) (t2:::Enil) ?? arith_shift s =>
+      Eop (Oaddlshift s a) (t1 ::: t2 ::: Enil)
+  | Eop (Oextend x a) (t1:::Enil), t2 =>
+      Eop (Oaddlext x a) (t2 ::: t1 ::: Enil)
+  | t1, Eop (Oextend x a) (t2:::Enil) =>
+      Eop (Oaddlext x a) (t1 ::: t2 ::: Enil)
+  | Eop Omull (t1:::t2:::Enil), t3 =>
+      Eop Omulladd (t3:::t1:::t2:::Enil)
+  | t1, Eop Omull (t2:::t3:::Enil) =>
+      Eop Omulladd (t1:::t2:::t3:::Enil)
+  | _, _ => Eop Oaddl (e1:::e2:::Enil)
+  end.
+>>
+*)
+
+Inductive addl_cases: forall (e1: expr) (e2: expr), Type :=
+  | addl_case1: forall n1 t2, addl_cases (Eop (Olongconst n1) Enil) (t2)
+  | addl_case2: forall t1 n2, addl_cases (t1) (Eop (Olongconst n2) Enil)
+  | addl_case3: forall n1 t1 n2 t2, addl_cases (Eop (Oaddlimm n1) (t1:::Enil)) (Eop (Oaddlimm n2) (t2:::Enil))
+  | addl_case4: forall n1 t1 n2, addl_cases (Eop (Oaddlimm n1) (t1:::Enil)) (Eop (Oaddrstack n2) Enil)
+  | addl_case5: forall n1 n2 t2, addl_cases (Eop (Oaddrstack n1) Enil) (Eop (Oaddlimm n2) (t2:::Enil))
+  | addl_case6: forall n1 t1 t2, addl_cases (Eop (Oaddlimm n1) (t1:::Enil)) (t2)
+  | addl_case7: forall t1 n2 t2, addl_cases (t1) (Eop (Oaddlimm n2) (t2:::Enil))
+  | addl_case8: forall s a t1 t2, addl_cases (Eop (Oshiftl s a) (t1:::Enil)) (t2)
+  | addl_case9: forall t1 s a t2, addl_cases (t1) (Eop (Oshiftl s a) (t2:::Enil))
+  | addl_case10: forall x a t1 t2, addl_cases (Eop (Oextend x a) (t1:::Enil)) (t2)
+  | addl_case11: forall t1 x a t2, addl_cases (t1) (Eop (Oextend x a) (t2:::Enil))
+  | addl_case12: forall t1 t2 t3, addl_cases (Eop Omull (t1:::t2:::Enil)) (t3)
+  | addl_case13: forall t1 t2 t3, addl_cases (t1) (Eop Omull (t2:::t3:::Enil))
+  | addl_default: forall (e1: expr) (e2: expr), addl_cases e1 e2.
+
+Definition addl_match (e1: expr) (e2: expr) :=
+  match e1 as zz1, e2 as zz2 return addl_cases zz1 zz2 with
+  | Eop (Olongconst n1) Enil, t2 => addl_case1 n1 t2
+  | t1, Eop (Olongconst n2) Enil => addl_case2 t1 n2
+  | Eop (Oaddlimm n1) (t1:::Enil), Eop (Oaddlimm n2) (t2:::Enil) => addl_case3 n1 t1 n2 t2
+  | Eop (Oaddlimm n1) (t1:::Enil), Eop (Oaddrstack n2) Enil => addl_case4 n1 t1 n2
+  | Eop (Oaddrstack n1) Enil, Eop (Oaddlimm n2) (t2:::Enil) => addl_case5 n1 n2 t2
+  | Eop (Oaddlimm n1) (t1:::Enil), t2 => addl_case6 n1 t1 t2
+  | t1, Eop (Oaddlimm n2) (t2:::Enil) => addl_case7 t1 n2 t2
+  | Eop (Oshiftl s a) (t1:::Enil), t2 => if arith_shift s then addl_case8 s a t1 t2 else addl_default _ _
+  | t1, Eop (Oshiftl s a) (t2:::Enil) => if arith_shift s then addl_case9 t1 s a t2 else addl_default _ _
+  | Eop (Oextend x a) (t1:::Enil), t2 => addl_case10 x a t1 t2
+  | t1, Eop (Oextend x a) (t2:::Enil) => addl_case11 t1 x a t2
+  | Eop Omull (t1:::t2:::Enil), t3 => addl_case12 t1 t2 t3
+  | t1, Eop Omull (t2:::t3:::Enil) => addl_case13 t1 t2 t3
+  | e1, e2 => addl_default e1 e2
+  end.
+
+Definition addl (e1: expr) (e2: expr) :=
+  match addl_match e1 e2 with
+  | addl_case1 n1 t2 => (* Eop (Olongconst n1) Enil, t2 *) 
+      addlimm n1 t2
+  | addl_case2 t1 n2 => (* t1, Eop (Olongconst n2) Enil *) 
+      addlimm n2 t1
+  | addl_case3 n1 t1 n2 t2 => (* Eop (Oaddlimm n1) (t1:::Enil), Eop (Oaddlimm n2) (t2:::Enil) *) 
+      addlimm (Int64.add n1 n2) (Eop Oaddl (t1:::t2:::Enil))
+  | addl_case4 n1 t1 n2 => (* Eop (Oaddlimm n1) (t1:::Enil), Eop (Oaddrstack n2) Enil *) 
+      Eop Oaddl (Eop (Oaddrstack (Ptrofs.add (Ptrofs.of_int64 n1) n2)) Enil ::: t1 ::: Enil)
+  | addl_case5 n1 n2 t2 => (* Eop (Oaddrstack n1) Enil, Eop (Oaddlimm n2) (t2:::Enil) *) 
+      Eop Oaddl (Eop (Oaddrstack (Ptrofs.add n1 (Ptrofs.of_int64 n2))) Enil ::: t2 ::: Enil)
+  | addl_case6 n1 t1 t2 => (* Eop (Oaddlimm n1) (t1:::Enil), t2 *) 
+      addlimm n1 (Eop Oaddl (t1:::t2:::Enil))
+  | addl_case7 t1 n2 t2 => (* t1, Eop (Oaddlimm n2) (t2:::Enil) *) 
+      addlimm n2 (Eop Oaddl (t1:::t2:::Enil))
+  | addl_case8 s a t1 t2 => (* Eop (Oshiftl s a) (t1:::Enil), t2 *) 
+      Eop (Oaddlshift s a) (t2 ::: t1 ::: Enil)
+  | addl_case9 t1 s a t2 => (* t1, Eop (Oshiftl s a) (t2:::Enil) *) 
+      Eop (Oaddlshift s a) (t1 ::: t2 ::: Enil)
+  | addl_case10 x a t1 t2 => (* Eop (Oextend x a) (t1:::Enil), t2 *) 
+      Eop (Oaddlext x a) (t2 ::: t1 ::: Enil)
+  | addl_case11 t1 x a t2 => (* t1, Eop (Oextend x a) (t2:::Enil) *) 
+      Eop (Oaddlext x a) (t1 ::: t2 ::: Enil)
+  | addl_case12 t1 t2 t3 => (* Eop Omull (t1:::t2:::Enil), t3 *) 
+      Eop Omulladd (t3:::t1:::t2:::Enil)
+  | addl_case13 t1 t2 t3 => (* t1, Eop Omull (t2:::t3:::Enil) *) 
+      Eop Omulladd (t1:::t2:::t3:::Enil)
+  | addl_default e1 e2 =>
+      Eop Oaddl (e1:::e2:::Enil)
+  end.
+
+
+(** ** Opposite *)
+
+(** Original definition:
+<<
+Nondetfunction negl (e: expr) :=
+  match e with
+  | Eop (Olongconst n) Enil => Eop (Olongconst (Int64.neg n)) Enil
+  | Eop (Oshiftl s a) (t1:::Enil) ?? arith_shift s => Eop (Oneglshift s a) (t1:::Enil)
+  | _ =>  Eop Onegl (e ::: Enil)
+  end.
+>>
+*)
+
+Inductive negl_cases: forall (e: expr), Type :=
+  | negl_case1: forall n, negl_cases (Eop (Olongconst n) Enil)
+  | negl_case2: forall s a t1, negl_cases (Eop (Oshiftl s a) (t1:::Enil))
+  | negl_default: forall (e: expr), negl_cases e.
+
+Definition negl_match (e: expr) :=
+  match e as zz1 return negl_cases zz1 with
+  | Eop (Olongconst n) Enil => negl_case1 n
+  | Eop (Oshiftl s a) (t1:::Enil) => if arith_shift s then negl_case2 s a t1 else negl_default _
+  | e => negl_default e
+  end.
+
+Definition negl (e: expr) :=
+  match negl_match e with
+  | negl_case1 n => (* Eop (Olongconst n) Enil *) 
+      Eop (Olongconst (Int64.neg n)) Enil
+  | negl_case2 s a t1 => (* Eop (Oshiftl s a) (t1:::Enil) *) 
+      Eop (Oneglshift s a) (t1:::Enil)
+  | negl_default e =>
+      Eop Onegl (e ::: Enil)
+  end.
+
+
+(** ** Integer and pointer subtraction *)
+
+(** Original definition:
+<<
+Nondetfunction subl (e1: expr) (e2: expr) :=
+  match e1, e2 with
+  | t1, Eop (Olongconst n2) Enil =>
+      addlimm (Int64.neg n2) t1
+  | Eop (Oaddlimm n1) (t1:::Enil), Eop (Oaddlimm n2) (t2:::Enil) =>
+      addlimm (Int64.sub n1 n2) (Eop Osubl (t1:::t2:::Enil))
+  | Eop (Oaddlimm n1) (t1:::Enil), t2 =>
+      addlimm n1 (Eop Osubl (t1:::t2:::Enil))
+  | t1, Eop (Oaddlimm n2) (t2:::Enil) =>
+      addlimm (Int64.neg n2) (Eop Osubl (t1:::t2:::Enil))
+  | t1, Eop (Oshiftl s a) (t2:::Enil) ?? arith_shift s =>
+      Eop (Osublshift s a) (t1:::t2::: Enil)
+  | t1, Eop (Oextend x a) (t2:::Enil) =>
+      Eop (Osublext x a) (t1 ::: t2 ::: Enil)
+  | t1, Eop Omull (t2:::t3:::Enil) =>
+      Eop Omullsub (t1:::t2:::t3:::Enil)
+  | _, _ => Eop Osubl (e1:::e2:::Enil)
+  end.
+>>
+*)
+
+Inductive subl_cases: forall (e1: expr) (e2: expr), Type :=
+  | subl_case1: forall t1 n2, subl_cases (t1) (Eop (Olongconst n2) Enil)
+  | subl_case2: forall n1 t1 n2 t2, subl_cases (Eop (Oaddlimm n1) (t1:::Enil)) (Eop (Oaddlimm n2) (t2:::Enil))
+  | subl_case3: forall n1 t1 t2, subl_cases (Eop (Oaddlimm n1) (t1:::Enil)) (t2)
+  | subl_case4: forall t1 n2 t2, subl_cases (t1) (Eop (Oaddlimm n2) (t2:::Enil))
+  | subl_case5: forall t1 s a t2, subl_cases (t1) (Eop (Oshiftl s a) (t2:::Enil))
+  | subl_case6: forall t1 x a t2, subl_cases (t1) (Eop (Oextend x a) (t2:::Enil))
+  | subl_case7: forall t1 t2 t3, subl_cases (t1) (Eop Omull (t2:::t3:::Enil))
+  | subl_default: forall (e1: expr) (e2: expr), subl_cases e1 e2.
+
+Definition subl_match (e1: expr) (e2: expr) :=
+  match e1 as zz1, e2 as zz2 return subl_cases zz1 zz2 with
+  | t1, Eop (Olongconst n2) Enil => subl_case1 t1 n2
+  | Eop (Oaddlimm n1) (t1:::Enil), Eop (Oaddlimm n2) (t2:::Enil) => subl_case2 n1 t1 n2 t2
+  | Eop (Oaddlimm n1) (t1:::Enil), t2 => subl_case3 n1 t1 t2
+  | t1, Eop (Oaddlimm n2) (t2:::Enil) => subl_case4 t1 n2 t2
+  | t1, Eop (Oshiftl s a) (t2:::Enil) => if arith_shift s then subl_case5 t1 s a t2 else subl_default _ _
+  | t1, Eop (Oextend x a) (t2:::Enil) => subl_case6 t1 x a t2
+  | t1, Eop Omull (t2:::t3:::Enil) => subl_case7 t1 t2 t3
+  | e1, e2 => subl_default e1 e2
+  end.
+
+Definition subl (e1: expr) (e2: expr) :=
+  match subl_match e1 e2 with
+  | subl_case1 t1 n2 => (* t1, Eop (Olongconst n2) Enil *) 
+      addlimm (Int64.neg n2) t1
+  | subl_case2 n1 t1 n2 t2 => (* Eop (Oaddlimm n1) (t1:::Enil), Eop (Oaddlimm n2) (t2:::Enil) *) 
+      addlimm (Int64.sub n1 n2) (Eop Osubl (t1:::t2:::Enil))
+  | subl_case3 n1 t1 t2 => (* Eop (Oaddlimm n1) (t1:::Enil), t2 *) 
+      addlimm n1 (Eop Osubl (t1:::t2:::Enil))
+  | subl_case4 t1 n2 t2 => (* t1, Eop (Oaddlimm n2) (t2:::Enil) *) 
+      addlimm (Int64.neg n2) (Eop Osubl (t1:::t2:::Enil))
+  | subl_case5 t1 s a t2 => (* t1, Eop (Oshiftl s a) (t2:::Enil) *) 
+      Eop (Osublshift s a) (t1:::t2::: Enil)
+  | subl_case6 t1 x a t2 => (* t1, Eop (Oextend x a) (t2:::Enil) *) 
+      Eop (Osublext x a) (t1 ::: t2 ::: Enil)
+  | subl_case7 t1 t2 t3 => (* t1, Eop Omull (t2:::t3:::Enil) *) 
+      Eop Omullsub (t1:::t2:::t3:::Enil)
+  | subl_default e1 e2 =>
+      Eop Osubl (e1:::e2:::Enil)
+  end.
+
+
+(** ** Immediate shift left *)
+
+Definition shllimm_base (e1: expr) (n: int) :=
+  Eop (Oshiftl Slsl (mk_amount64 n)) (e1 ::: Enil).
+
+(** Original definition:
+<<
+Nondetfunction shllimm (e1: expr) (n: int) :=
+  if Int.eq n Int.zero then
+    e1
+  else if negb (Int.ltu n Int64.iwordsize') then
+    Eop Oshll (e1 ::: Eop (Ointconst n) Enil ::: Enil)
+  else match e1 with
+    | Eop (Olongconst n1) Enil =>
+        Eop (Olongconst (Int64.shl' n1 n)) Enil
+    | Eop (Oshiftl Slsl a) (t1:::Enil) =>
+        if Int.ltu (Int.add a n) Int64.iwordsize'
+        then shllimm_base t1 (Int.add a n)
+        else shllimm_base e1 n
+    | Eop (Ozextl s) (t1:::Enil) =>
+        Eop (Oshllzext s (mk_amount64 n)) (t1:::Enil)
+    | Eop (Osextl s) (t1:::Enil) =>
+        Eop (Oshllsext s (mk_amount64 n)) (t1:::Enil)
+    | Eop (Oshllzext s a) (t1:::Enil) =>
+        if Int.ltu (Int.add a n) Int64.iwordsize'
+        then Eop (Oshllzext s (mk_amount64 (Int.add a n))) (t1:::Enil)
+        else shllimm_base e1 n
+    | Eop (Oshllsext s a) (t1:::Enil) =>
+        if Int.ltu (Int.add a n) Int64.iwordsize'
+        then Eop (Oshllsext s (mk_amount64 (Int.add a n))) (t1:::Enil)
+        else shllimm_base e1 n
+    | Eop (Oextend x a) (t1:::Enil) =>
+        if Int.ltu (Int.add a n) Int64.iwordsize'
+        then Eop (Oextend x (mk_amount64 (Int.add a n))) (t1:::Enil)
+        else shllimm_base e1 n
+    | _ =>
+        shllimm_base e1 n
+  end.
+>>
+*)
+
+Inductive shllimm_cases: forall (e1: expr) , Type :=
+  | shllimm_case1: forall n1, shllimm_cases (Eop (Olongconst n1) Enil)
+  | shllimm_case2: forall a t1, shllimm_cases (Eop (Oshiftl Slsl a) (t1:::Enil))
+  | shllimm_case3: forall s t1, shllimm_cases (Eop (Ozextl s) (t1:::Enil))
+  | shllimm_case4: forall s t1, shllimm_cases (Eop (Osextl s) (t1:::Enil))
+  | shllimm_case5: forall s a t1, shllimm_cases (Eop (Oshllzext s a) (t1:::Enil))
+  | shllimm_case6: forall s a t1, shllimm_cases (Eop (Oshllsext s a) (t1:::Enil))
+  | shllimm_case7: forall x a t1, shllimm_cases (Eop (Oextend x a) (t1:::Enil))
+  | shllimm_default: forall (e1: expr) , shllimm_cases e1.
+
+Definition shllimm_match (e1: expr)  :=
+  match e1 as zz1 return shllimm_cases zz1 with
+  | Eop (Olongconst n1) Enil => shllimm_case1 n1
+  | Eop (Oshiftl Slsl a) (t1:::Enil) => shllimm_case2 a t1
+  | Eop (Ozextl s) (t1:::Enil) => shllimm_case3 s t1
+  | Eop (Osextl s) (t1:::Enil) => shllimm_case4 s t1
+  | Eop (Oshllzext s a) (t1:::Enil) => shllimm_case5 s a t1
+  | Eop (Oshllsext s a) (t1:::Enil) => shllimm_case6 s a t1
+  | Eop (Oextend x a) (t1:::Enil) => shllimm_case7 x a t1
+  | e1 => shllimm_default e1
+  end.
+
+Definition shllimm (e1: expr) (n: int) :=
+ if Int.eq n Int.zero then e1 else if negb (Int.ltu n Int64.iwordsize') then Eop Oshll (e1 ::: Eop (Ointconst n) Enil ::: Enil) else match shllimm_match e1 with
+  | shllimm_case1 n1 => (* Eop (Olongconst n1) Enil *) 
+      Eop (Olongconst (Int64.shl' n1 n)) Enil
+  | shllimm_case2 a t1 => (* Eop (Oshiftl Slsl a) (t1:::Enil) *) 
+      if Int.ltu (Int.add a n) Int64.iwordsize' then shllimm_base t1 (Int.add a n) else shllimm_base e1 n
+  | shllimm_case3 s t1 => (* Eop (Ozextl s) (t1:::Enil) *) 
+      Eop (Oshllzext s (mk_amount64 n)) (t1:::Enil)
+  | shllimm_case4 s t1 => (* Eop (Osextl s) (t1:::Enil) *) 
+      Eop (Oshllsext s (mk_amount64 n)) (t1:::Enil)
+  | shllimm_case5 s a t1 => (* Eop (Oshllzext s a) (t1:::Enil) *) 
+      if Int.ltu (Int.add a n) Int64.iwordsize' then Eop (Oshllzext s (mk_amount64 (Int.add a n))) (t1:::Enil) else shllimm_base e1 n
+  | shllimm_case6 s a t1 => (* Eop (Oshllsext s a) (t1:::Enil) *) 
+      if Int.ltu (Int.add a n) Int64.iwordsize' then Eop (Oshllsext s (mk_amount64 (Int.add a n))) (t1:::Enil) else shllimm_base e1 n
+  | shllimm_case7 x a t1 => (* Eop (Oextend x a) (t1:::Enil) *) 
+      if Int.ltu (Int.add a n) Int64.iwordsize' then Eop (Oextend x (mk_amount64 (Int.add a n))) (t1:::Enil) else shllimm_base e1 n
+  | shllimm_default e1 =>
+      shllimm_base e1 n
+  end.
+
+
+(** ** Immediate shift right (logical) *)
+
+Definition shrluimm_base (e1: expr) (n: int) :=
+  Eop (Oshiftl Slsr (mk_amount64 n)) (e1 ::: Enil).
+
+(** Original definition:
+<<
+Nondetfunction shrluimm (e1: expr) (n: int) :=
+  if Int.eq n Int.zero then
+    e1
+  else if negb (Int.ltu n Int64.iwordsize') then
+    Eop Oshrlu (e1 ::: Eop (Ointconst n) Enil ::: Enil)
+  else match e1 with
+    | Eop (Olongconst n1) Enil =>
+        Eop (Olongconst (Int64.shru' n1 n)) Enil
+    | Eop (Oshiftl Slsl a) (t1:::Enil) =>
+        if Int.ltu n a
+        then Eop (Oshllzext (Int64.zwordsize - Int.unsigned a) (mk_amount64 (Int.sub a n))) (t1:::Enil)
+        else Eop (Ozextshrl (mk_amount64 (Int.sub n a)) (Int64.zwordsize - Int.unsigned n)) (t1:::Enil)
+    | Eop (Oshiftl Slsr a) (t1:::Enil) =>
+        if Int.ltu (Int.add a n) Int64.iwordsize'
+        then shrluimm_base t1 (Int.add a n)
+        else shrluimm_base e1 n
+    | Eop (Ozextl s) (t1:::Enil) =>
+        if zlt (Int.unsigned n) s
+        then Eop (Ozextshrl (mk_amount64 n) (s - Int.unsigned n)) (t1:::Enil)
+        else Eop (Olongconst Int64.zero) Enil
+    | _ =>
+        shrluimm_base e1 n
+    end.
+>>
+*)
+
+Inductive shrluimm_cases: forall (e1: expr) , Type :=
+  | shrluimm_case1: forall n1, shrluimm_cases (Eop (Olongconst n1) Enil)
+  | shrluimm_case2: forall a t1, shrluimm_cases (Eop (Oshiftl Slsl a) (t1:::Enil))
+  | shrluimm_case3: forall a t1, shrluimm_cases (Eop (Oshiftl Slsr a) (t1:::Enil))
+  | shrluimm_case4: forall s t1, shrluimm_cases (Eop (Ozextl s) (t1:::Enil))
+  | shrluimm_default: forall (e1: expr) , shrluimm_cases e1.
+
+Definition shrluimm_match (e1: expr)  :=
+  match e1 as zz1 return shrluimm_cases zz1 with
+  | Eop (Olongconst n1) Enil => shrluimm_case1 n1
+  | Eop (Oshiftl Slsl a) (t1:::Enil) => shrluimm_case2 a t1
+  | Eop (Oshiftl Slsr a) (t1:::Enil) => shrluimm_case3 a t1
+  | Eop (Ozextl s) (t1:::Enil) => shrluimm_case4 s t1
+  | e1 => shrluimm_default e1
+  end.
+
+Definition shrluimm (e1: expr) (n: int) :=
+ if Int.eq n Int.zero then e1 else if negb (Int.ltu n Int64.iwordsize') then Eop Oshrlu (e1 ::: Eop (Ointconst n) Enil ::: Enil) else match shrluimm_match e1 with
+  | shrluimm_case1 n1 => (* Eop (Olongconst n1) Enil *) 
+      Eop (Olongconst (Int64.shru' n1 n)) Enil
+  | shrluimm_case2 a t1 => (* Eop (Oshiftl Slsl a) (t1:::Enil) *) 
+      if Int.ltu n a then Eop (Oshllzext (Int64.zwordsize - Int.unsigned a) (mk_amount64 (Int.sub a n))) (t1:::Enil) else Eop (Ozextshrl (mk_amount64 (Int.sub n a)) (Int64.zwordsize - Int.unsigned n)) (t1:::Enil)
+  | shrluimm_case3 a t1 => (* Eop (Oshiftl Slsr a) (t1:::Enil) *) 
+      if Int.ltu (Int.add a n) Int64.iwordsize' then shrluimm_base t1 (Int.add a n) else shrluimm_base e1 n
+  | shrluimm_case4 s t1 => (* Eop (Ozextl s) (t1:::Enil) *) 
+      if zlt (Int.unsigned n) s then Eop (Ozextshrl (mk_amount64 n) (s - Int.unsigned n)) (t1:::Enil) else Eop (Olongconst Int64.zero) Enil
+  | shrluimm_default e1 =>
+      shrluimm_base e1 n
+  end.
+
+
+(** ** Immediate shift right (arithmetic) *)
+
+Definition shrlimm_base (e1: expr) (n: int) :=
+  Eop (Oshiftl Sasr (mk_amount64 n)) (e1 ::: Enil).
+
+(** Original definition:
+<<
+Nondetfunction shrlimm (e1: expr) (n: int) :=
+  if Int.eq n Int.zero then
+    e1
+  else if negb (Int.ltu n Int64.iwordsize') then
+    Eop Oshrl (e1 ::: Eop (Ointconst n) Enil ::: Enil)
+  else match e1 with
+    | Eop (Olongconst n1) Enil =>
+        Eop (Olongconst (Int64.shr' n1 n)) Enil
+    | Eop (Oshiftl Slsl a) (t1:::Enil) =>
+        if Int.ltu n a
+        then Eop (Oshllsext (Int64.zwordsize - Int.unsigned a) (mk_amount64 (Int.sub a n))) (t1:::Enil)
+        else Eop (Osextshrl (mk_amount64 (Int.sub n a)) (Int64.zwordsize - Int.unsigned n)) (t1:::Enil)
+    | Eop (Oshiftl Sasr a) (t1:::Enil) =>
+        if Int.ltu (Int.add a n) Int64.iwordsize'
+        then shrlimm_base t1 (Int.add a n)
+        else shrlimm_base e1 n
+    | Eop (Osextl s) (t1:::Enil) =>
+        if zlt (Int.unsigned n) s && zlt s Int64.zwordsize
+        then Eop (Osextshrl (mk_amount64 n) (s - Int.unsigned n)) (t1:::Enil)
+        else shrlimm_base e1 n
+    | _ =>
+        shrlimm_base e1 n
+    end.
+>>
+*)
+
+Inductive shrlimm_cases: forall (e1: expr) , Type :=
+  | shrlimm_case1: forall n1, shrlimm_cases (Eop (Olongconst n1) Enil)
+  | shrlimm_case2: forall a t1, shrlimm_cases (Eop (Oshiftl Slsl a) (t1:::Enil))
+  | shrlimm_case3: forall a t1, shrlimm_cases (Eop (Oshiftl Sasr a) (t1:::Enil))
+  | shrlimm_case4: forall s t1, shrlimm_cases (Eop (Osextl s) (t1:::Enil))
+  | shrlimm_default: forall (e1: expr) , shrlimm_cases e1.
+
+Definition shrlimm_match (e1: expr)  :=
+  match e1 as zz1 return shrlimm_cases zz1 with
+  | Eop (Olongconst n1) Enil => shrlimm_case1 n1
+  | Eop (Oshiftl Slsl a) (t1:::Enil) => shrlimm_case2 a t1
+  | Eop (Oshiftl Sasr a) (t1:::Enil) => shrlimm_case3 a t1
+  | Eop (Osextl s) (t1:::Enil) => shrlimm_case4 s t1
+  | e1 => shrlimm_default e1
+  end.
+
+Definition shrlimm (e1: expr) (n: int) :=
+ if Int.eq n Int.zero then e1 else if negb (Int.ltu n Int64.iwordsize') then Eop Oshrl (e1 ::: Eop (Ointconst n) Enil ::: Enil) else match shrlimm_match e1 with
+  | shrlimm_case1 n1 => (* Eop (Olongconst n1) Enil *) 
+      Eop (Olongconst (Int64.shr' n1 n)) Enil
+  | shrlimm_case2 a t1 => (* Eop (Oshiftl Slsl a) (t1:::Enil) *) 
+      if Int.ltu n a then Eop (Oshllsext (Int64.zwordsize - Int.unsigned a) (mk_amount64 (Int.sub a n))) (t1:::Enil) else Eop (Osextshrl (mk_amount64 (Int.sub n a)) (Int64.zwordsize - Int.unsigned n)) (t1:::Enil)
+  | shrlimm_case3 a t1 => (* Eop (Oshiftl Sasr a) (t1:::Enil) *) 
+      if Int.ltu (Int.add a n) Int64.iwordsize' then shrlimm_base t1 (Int.add a n) else shrlimm_base e1 n
+  | shrlimm_case4 s t1 => (* Eop (Osextl s) (t1:::Enil) *) 
+      if zlt (Int.unsigned n) s && zlt s Int64.zwordsize then Eop (Osextshrl (mk_amount64 n) (s - Int.unsigned n)) (t1:::Enil) else shrlimm_base e1 n
+  | shrlimm_default e1 =>
+      shrlimm_base e1 n
+  end.
+
+
+(** ** Integer multiply *)
+
+Definition mullimm_base (n1: int64) (e2: expr) :=
+  match Int64.one_bits' n1 with
+  | i :: nil =>
+      shllimm e2 i
+  | i :: j :: nil =>
+      Elet e2 (addl (shllimm (Eletvar 0) i) (shllimm (Eletvar 0) j))
+  | _ =>
+      Eop Omull (Eop (Olongconst n1) Enil ::: e2 ::: Enil)
+  end.
+
+(** Original definition:
+<<
+Nondetfunction mullimm (n1: int64) (e2: expr) :=
+  if Int64.eq n1 Int64.zero then Eop (Olongconst Int64.zero) Enil
+  else if Int64.eq n1 Int64.one then e2
+  else match e2 with
+  | Eop (Olongconst n2) Enil => Eop (Olongconst (Int64.mul n1 n2)) Enil
+  | Eop (Oaddlimm n2) (t2:::Enil) => addlimm (Int64.mul n1 n2) (mullimm_base n1 t2)
+  | _ => mullimm_base n1 e2
+  end.
+>>
+*)
+
+Inductive mullimm_cases: forall (e2: expr), Type :=
+  | mullimm_case1: forall n2, mullimm_cases (Eop (Olongconst n2) Enil)
+  | mullimm_case2: forall n2 t2, mullimm_cases (Eop (Oaddlimm n2) (t2:::Enil))
+  | mullimm_default: forall (e2: expr), mullimm_cases e2.
+
+Definition mullimm_match (e2: expr) :=
+  match e2 as zz1 return mullimm_cases zz1 with
+  | Eop (Olongconst n2) Enil => mullimm_case1 n2
+  | Eop (Oaddlimm n2) (t2:::Enil) => mullimm_case2 n2 t2
+  | e2 => mullimm_default e2
+  end.
+
+Definition mullimm (n1: int64) (e2: expr) :=
+ if Int64.eq n1 Int64.zero then Eop (Olongconst Int64.zero) Enil else if Int64.eq n1 Int64.one then e2 else match mullimm_match e2 with
+  | mullimm_case1 n2 => (* Eop (Olongconst n2) Enil *) 
+      Eop (Olongconst (Int64.mul n1 n2)) Enil
+  | mullimm_case2 n2 t2 => (* Eop (Oaddlimm n2) (t2:::Enil) *) 
+      addlimm (Int64.mul n1 n2) (mullimm_base n1 t2)
+  | mullimm_default e2 =>
+      mullimm_base n1 e2
+  end.
+
+
+(** Original definition:
+<<
+Nondetfunction mull (e1: expr) (e2: expr) :=
+  match e1, e2 with
+  | Eop (Olongconst n1) Enil, t2 => mullimm n1 t2
+  | t1, Eop (Olongconst n2) Enil => mullimm n2 t1
+  | _, _ => Eop Omull (e1:::e2:::Enil)
+  end.
+>>
+*)
+
+Inductive mull_cases: forall (e1: expr) (e2: expr), Type :=
+  | mull_case1: forall n1 t2, mull_cases (Eop (Olongconst n1) Enil) (t2)
+  | mull_case2: forall t1 n2, mull_cases (t1) (Eop (Olongconst n2) Enil)
+  | mull_default: forall (e1: expr) (e2: expr), mull_cases e1 e2.
+
+Definition mull_match (e1: expr) (e2: expr) :=
+  match e1 as zz1, e2 as zz2 return mull_cases zz1 zz2 with
+  | Eop (Olongconst n1) Enil, t2 => mull_case1 n1 t2
+  | t1, Eop (Olongconst n2) Enil => mull_case2 t1 n2
+  | e1, e2 => mull_default e1 e2
+  end.
+
+Definition mull (e1: expr) (e2: expr) :=
+  match mull_match e1 e2 with
+  | mull_case1 n1 t2 => (* Eop (Olongconst n1) Enil, t2 *) 
+      mullimm n1 t2
+  | mull_case2 t1 n2 => (* t1, Eop (Olongconst n2) Enil *) 
+      mullimm n2 t1
+  | mull_default e1 e2 =>
+      Eop Omull (e1:::e2:::Enil)
+  end.
+
+
+Definition mullhs (e1: expr) (n2: int64) :=
+  Eop Omullhs (e1 ::: longconst n2 ::: Enil).
+
+Definition mullhu (e1: expr) (n2: int64) :=
+  Eop Omullhu (e1 ::: longconst n2 ::: Enil).
+
+(** ** Integer conversions *)
+
+(** Original definition:
+<<
+Nondetfunction zero_ext_l (sz: Z) (e: expr) :=
+  match e with
+  | Eop (Olongconst n) Enil => Eop (Olongconst (Int64.zero_ext sz n)) Enil
+  | Eop (Oshiftl Slsr a) (t1:::Enil) => Eop (Ozextshrl a sz) (t1:::Enil)
+  | Eop (Oshiftl Slsl a) (t1:::Enil) =>
+      if zlt (Int.unsigned a) sz
+      then Eop (Oshllzext (sz - Int.unsigned a) a) (t1:::Enil)
+      else Eop (Ozextl sz) (e:::Enil)
+  | _ => Eop (Ozextl sz) (e:::Enil)
+  end.
+>>
+*)
+
+Inductive zero_ext_l_cases: forall (e: expr), Type :=
+  | zero_ext_l_case1: forall n, zero_ext_l_cases (Eop (Olongconst n) Enil)
+  | zero_ext_l_case2: forall a t1, zero_ext_l_cases (Eop (Oshiftl Slsr a) (t1:::Enil))
+  | zero_ext_l_case3: forall a t1, zero_ext_l_cases (Eop (Oshiftl Slsl a) (t1:::Enil))
+  | zero_ext_l_default: forall (e: expr), zero_ext_l_cases e.
+
+Definition zero_ext_l_match (e: expr) :=
+  match e as zz1 return zero_ext_l_cases zz1 with
+  | Eop (Olongconst n) Enil => zero_ext_l_case1 n
+  | Eop (Oshiftl Slsr a) (t1:::Enil) => zero_ext_l_case2 a t1
+  | Eop (Oshiftl Slsl a) (t1:::Enil) => zero_ext_l_case3 a t1
+  | e => zero_ext_l_default e
+  end.
+
+Definition zero_ext_l (sz: Z) (e: expr) :=
+  match zero_ext_l_match e with
+  | zero_ext_l_case1 n => (* Eop (Olongconst n) Enil *) 
+      Eop (Olongconst (Int64.zero_ext sz n)) Enil
+  | zero_ext_l_case2 a t1 => (* Eop (Oshiftl Slsr a) (t1:::Enil) *) 
+      Eop (Ozextshrl a sz) (t1:::Enil)
+  | zero_ext_l_case3 a t1 => (* Eop (Oshiftl Slsl a) (t1:::Enil) *) 
+      if zlt (Int.unsigned a) sz then Eop (Oshllzext (sz - Int.unsigned a) a) (t1:::Enil) else Eop (Ozextl sz) (e:::Enil)
+  | zero_ext_l_default e =>
+      Eop (Ozextl sz) (e:::Enil)
+  end.
+
+
+(** ** Bitwise not *)
+
+(** Original definition:
+<<
+Nondetfunction notl (e: expr) :=
+  match e with
+  | Eop (Olongconst n) Enil => Eop (Olongconst (Int64.not n)) Enil
+  | Eop (Oshiftl s a) (t1:::Enil) => Eop (Onotlshift s a) (t1:::Enil)
+  | Eop Onotl (t1:::Enil) => t1
+  | Eop (Onotlshift s a) (t1:::Enil) => Eop (Oshiftl s a) (t1:::Enil)
+  | Eop Obicl (t1:::t2:::Enil) => Eop Oornl (t2:::t1:::Enil)
+  | Eop Oornl (t1:::t2:::Enil) => Eop Obicl (t2:::t1:::Enil)
+  | Eop Oxorl (t1:::t2:::Enil) => Eop Oeqvl (t1:::t2:::Enil)
+  | Eop Oeqvl (t1:::t2:::Enil) => Eop Oxorl (t1:::t2:::Enil)
+  | _ => Eop Onotl (e:::Enil)
+  end.
+>>
+*)
+
+Inductive notl_cases: forall (e: expr), Type :=
+  | notl_case1: forall n, notl_cases (Eop (Olongconst n) Enil)
+  | notl_case2: forall s a t1, notl_cases (Eop (Oshiftl s a) (t1:::Enil))
+  | notl_case3: forall t1, notl_cases (Eop Onotl (t1:::Enil))
+  | notl_case4: forall s a t1, notl_cases (Eop (Onotlshift s a) (t1:::Enil))
+  | notl_case5: forall t1 t2, notl_cases (Eop Obicl (t1:::t2:::Enil))
+  | notl_case6: forall t1 t2, notl_cases (Eop Oornl (t1:::t2:::Enil))
+  | notl_case7: forall t1 t2, notl_cases (Eop Oxorl (t1:::t2:::Enil))
+  | notl_case8: forall t1 t2, notl_cases (Eop Oeqvl (t1:::t2:::Enil))
+  | notl_default: forall (e: expr), notl_cases e.
+
+Definition notl_match (e: expr) :=
+  match e as zz1 return notl_cases zz1 with
+  | Eop (Olongconst n) Enil => notl_case1 n
+  | Eop (Oshiftl s a) (t1:::Enil) => notl_case2 s a t1
+  | Eop Onotl (t1:::Enil) => notl_case3 t1
+  | Eop (Onotlshift s a) (t1:::Enil) => notl_case4 s a t1
+  | Eop Obicl (t1:::t2:::Enil) => notl_case5 t1 t2
+  | Eop Oornl (t1:::t2:::Enil) => notl_case6 t1 t2
+  | Eop Oxorl (t1:::t2:::Enil) => notl_case7 t1 t2
+  | Eop Oeqvl (t1:::t2:::Enil) => notl_case8 t1 t2
+  | e => notl_default e
+  end.
+
+Definition notl (e: expr) :=
+  match notl_match e with
+  | notl_case1 n => (* Eop (Olongconst n) Enil *) 
+      Eop (Olongconst (Int64.not n)) Enil
+  | notl_case2 s a t1 => (* Eop (Oshiftl s a) (t1:::Enil) *) 
+      Eop (Onotlshift s a) (t1:::Enil)
+  | notl_case3 t1 => (* Eop Onotl (t1:::Enil) *) 
+      t1
+  | notl_case4 s a t1 => (* Eop (Onotlshift s a) (t1:::Enil) *) 
+      Eop (Oshiftl s a) (t1:::Enil)
+  | notl_case5 t1 t2 => (* Eop Obicl (t1:::t2:::Enil) *) 
+      Eop Oornl (t2:::t1:::Enil)
+  | notl_case6 t1 t2 => (* Eop Oornl (t1:::t2:::Enil) *) 
+      Eop Obicl (t2:::t1:::Enil)
+  | notl_case7 t1 t2 => (* Eop Oxorl (t1:::t2:::Enil) *) 
+      Eop Oeqvl (t1:::t2:::Enil)
+  | notl_case8 t1 t2 => (* Eop Oeqvl (t1:::t2:::Enil) *) 
+      Eop Oxorl (t1:::t2:::Enil)
+  | notl_default e =>
+      Eop Onotl (e:::Enil)
+  end.
+
+
+(** ** Bitwise and *)
+
+Definition andlimm_base (n1: int64) (e2: expr) :=
+  if Int64.eq n1 Int64.zero then Eop (Olongconst Int64.zero) Enil else
+  if Int64.eq n1 Int64.mone then e2 else
+  match Z_is_power2m1 (Int64.unsigned n1) with
+  | Some s => zero_ext_l s e2
+  | None => Eop (Oandlimm n1) (e2 ::: Enil)
+  end.
+
+(** Original definition:
+<<
+Nondetfunction andlimm (n1: int64) (e2: expr) :=
+  match e2 with
+  | Eop (Olongconst n2) Enil => Eop (Olongconst (Int64.and n1 n2)) Enil
+  | Eop (Oandlimm n2) (t2:::Enil) => andlimm_base (Int64.and n1 n2) t2
+  | Eop (Ozextl s) (t2:::Enil) =>
+      if zle 0 s
+      then andlimm_base (Int64.and n1 (Int64.repr (two_p s - 1))) t2
+      else andlimm_base n1 e2
+  | _ => andlimm_base n1 e2
+  end.
+>>
+*)
+
+Inductive andlimm_cases: forall (e2: expr), Type :=
+  | andlimm_case1: forall n2, andlimm_cases (Eop (Olongconst n2) Enil)
+  | andlimm_case2: forall n2 t2, andlimm_cases (Eop (Oandlimm n2) (t2:::Enil))
+  | andlimm_case3: forall s t2, andlimm_cases (Eop (Ozextl s) (t2:::Enil))
+  | andlimm_default: forall (e2: expr), andlimm_cases e2.
+
+Definition andlimm_match (e2: expr) :=
+  match e2 as zz1 return andlimm_cases zz1 with
+  | Eop (Olongconst n2) Enil => andlimm_case1 n2
+  | Eop (Oandlimm n2) (t2:::Enil) => andlimm_case2 n2 t2
+  | Eop (Ozextl s) (t2:::Enil) => andlimm_case3 s t2
+  | e2 => andlimm_default e2
+  end.
+
+Definition andlimm (n1: int64) (e2: expr) :=
+  match andlimm_match e2 with
+  | andlimm_case1 n2 => (* Eop (Olongconst n2) Enil *) 
+      Eop (Olongconst (Int64.and n1 n2)) Enil
+  | andlimm_case2 n2 t2 => (* Eop (Oandlimm n2) (t2:::Enil) *) 
+      andlimm_base (Int64.and n1 n2) t2
+  | andlimm_case3 s t2 => (* Eop (Ozextl s) (t2:::Enil) *) 
+      if zle 0 s then andlimm_base (Int64.and n1 (Int64.repr (two_p s - 1))) t2 else andlimm_base n1 e2
+  | andlimm_default e2 =>
+      andlimm_base n1 e2
+  end.
+
+
+(** Original definition:
+<<
+Nondetfunction andl (e1: expr) (e2: expr) :=
+  match e1, e2 with
+  | Eop (Olongconst n1) Enil, t2 => andlimm n1 t2
+  | t1, Eop (Olongconst n2) Enil => andlimm n2 t1
+  | Eop Onotl (t1:::Enil), t2 => Eop Obicl (t2:::t1:::Enil)
+  | t1, Eop Onotl (t2:::Enil) => Eop Obicl (t1:::t2:::Enil)
+  | Eop (Onotlshift s a) (t1:::Enil), t2 => Eop (Obiclshift s a) (t2:::t1:::Enil)
+  | t1, Eop (Onotlshift s a) (t2:::Enil) => Eop (Obiclshift s a) (t1:::t2:::Enil)
+  | Eop (Oshiftl s a) (t1:::Enil), t2 => Eop (Oandlshift s a) (t2:::t1:::Enil)
+  | t1, Eop (Oshiftl s a) (t2:::Enil) => Eop (Oandlshift s a) (t1:::t2:::Enil)
+  | _, _ => Eop Oandl (e1:::e2:::Enil)
+  end.
+>>
+*)
+
+Inductive andl_cases: forall (e1: expr) (e2: expr), Type :=
+  | andl_case1: forall n1 t2, andl_cases (Eop (Olongconst n1) Enil) (t2)
+  | andl_case2: forall t1 n2, andl_cases (t1) (Eop (Olongconst n2) Enil)
+  | andl_case3: forall t1 t2, andl_cases (Eop Onotl (t1:::Enil)) (t2)
+  | andl_case4: forall t1 t2, andl_cases (t1) (Eop Onotl (t2:::Enil))
+  | andl_case5: forall s a t1 t2, andl_cases (Eop (Onotlshift s a) (t1:::Enil)) (t2)
+  | andl_case6: forall t1 s a t2, andl_cases (t1) (Eop (Onotlshift s a) (t2:::Enil))
+  | andl_case7: forall s a t1 t2, andl_cases (Eop (Oshiftl s a) (t1:::Enil)) (t2)
+  | andl_case8: forall t1 s a t2, andl_cases (t1) (Eop (Oshiftl s a) (t2:::Enil))
+  | andl_default: forall (e1: expr) (e2: expr), andl_cases e1 e2.
+
+Definition andl_match (e1: expr) (e2: expr) :=
+  match e1 as zz1, e2 as zz2 return andl_cases zz1 zz2 with
+  | Eop (Olongconst n1) Enil, t2 => andl_case1 n1 t2
+  | t1, Eop (Olongconst n2) Enil => andl_case2 t1 n2
+  | Eop Onotl (t1:::Enil), t2 => andl_case3 t1 t2
+  | t1, Eop Onotl (t2:::Enil) => andl_case4 t1 t2
+  | Eop (Onotlshift s a) (t1:::Enil), t2 => andl_case5 s a t1 t2
+  | t1, Eop (Onotlshift s a) (t2:::Enil) => andl_case6 t1 s a t2
+  | Eop (Oshiftl s a) (t1:::Enil), t2 => andl_case7 s a t1 t2
+  | t1, Eop (Oshiftl s a) (t2:::Enil) => andl_case8 t1 s a t2
+  | e1, e2 => andl_default e1 e2
+  end.
+
+Definition andl (e1: expr) (e2: expr) :=
+  match andl_match e1 e2 with
+  | andl_case1 n1 t2 => (* Eop (Olongconst n1) Enil, t2 *) 
+      andlimm n1 t2
+  | andl_case2 t1 n2 => (* t1, Eop (Olongconst n2) Enil *) 
+      andlimm n2 t1
+  | andl_case3 t1 t2 => (* Eop Onotl (t1:::Enil), t2 *) 
+      Eop Obicl (t2:::t1:::Enil)
+  | andl_case4 t1 t2 => (* t1, Eop Onotl (t2:::Enil) *) 
+      Eop Obicl (t1:::t2:::Enil)
+  | andl_case5 s a t1 t2 => (* Eop (Onotlshift s a) (t1:::Enil), t2 *) 
+      Eop (Obiclshift s a) (t2:::t1:::Enil)
+  | andl_case6 t1 s a t2 => (* t1, Eop (Onotlshift s a) (t2:::Enil) *) 
+      Eop (Obiclshift s a) (t1:::t2:::Enil)
+  | andl_case7 s a t1 t2 => (* Eop (Oshiftl s a) (t1:::Enil), t2 *) 
+      Eop (Oandlshift s a) (t2:::t1:::Enil)
+  | andl_case8 t1 s a t2 => (* t1, Eop (Oshiftl s a) (t2:::Enil) *) 
+      Eop (Oandlshift s a) (t1:::t2:::Enil)
+  | andl_default e1 e2 =>
+      Eop Oandl (e1:::e2:::Enil)
+  end.
+
+
+(** ** Bitwise or *)
+
+(** Original definition:
+<<
+Nondetfunction orlimm (n1: int64) (e2: expr) :=
+  if Int64.eq n1 Int64.zero then e2
+  else if Int64.eq n1 Int64.mone then Eop (Olongconst Int64.mone) Enil
+  else match e2 with
+  | Eop (Olongconst n2) Enil => Eop (Olongconst (Int64.or n1 n2)) Enil
+  | Eop (Oorlimm n2) (t2:::Enil) => Eop (Oorlimm (Int64.or n1 n2)) (t2:::Enil)
+  | _ => Eop (Oorlimm n1) (e2:::Enil)
+  end.
+>>
+*)
+
+Inductive orlimm_cases: forall (e2: expr), Type :=
+  | orlimm_case1: forall n2, orlimm_cases (Eop (Olongconst n2) Enil)
+  | orlimm_case2: forall n2 t2, orlimm_cases (Eop (Oorlimm n2) (t2:::Enil))
+  | orlimm_default: forall (e2: expr), orlimm_cases e2.
+
+Definition orlimm_match (e2: expr) :=
+  match e2 as zz1 return orlimm_cases zz1 with
+  | Eop (Olongconst n2) Enil => orlimm_case1 n2
+  | Eop (Oorlimm n2) (t2:::Enil) => orlimm_case2 n2 t2
+  | e2 => orlimm_default e2
+  end.
+
+Definition orlimm (n1: int64) (e2: expr) :=
+ if Int64.eq n1 Int64.zero then e2 else if Int64.eq n1 Int64.mone then Eop (Olongconst Int64.mone) Enil else match orlimm_match e2 with
+  | orlimm_case1 n2 => (* Eop (Olongconst n2) Enil *) 
+      Eop (Olongconst (Int64.or n1 n2)) Enil
+  | orlimm_case2 n2 t2 => (* Eop (Oorlimm n2) (t2:::Enil) *) 
+      Eop (Oorlimm (Int64.or n1 n2)) (t2:::Enil)
+  | orlimm_default e2 =>
+      Eop (Oorlimm n1) (e2:::Enil)
+  end.
+
+
+(** Original definition:
+<<
+Nondetfunction orl (e1: expr) (e2: expr) :=
+  match e1, e2 with
+  | Eop (Olongconst n1) Enil, t2 => orlimm n1 t2
+  | t1, Eop (Olongconst n2) Enil => orlimm n2 t1
+  | Eop Onotl (t1:::Enil), t2 => Eop Oornl (t2:::t1:::Enil)
+  | t1, Eop Onotl (t2:::Enil) => Eop Oornl (t1:::t2:::Enil)
+  | Eop (Onotlshift s a) (t1:::Enil), t2 => Eop (Oornlshift s a) (t2:::t1:::Enil)
+  | t1, Eop (Onotlshift s a) (t2:::Enil) => Eop (Oornlshift s a) (t1:::t2:::Enil)
+  | Eop (Oshiftl Slsl a1) (t1:::Enil), Eop (Oshiftl Slsr a2) (t2:::Enil) =>
+      if Int.eq (Int.add a1 a2) Int64.iwordsize' && same_expr_pure t1 t2
+      then Eop (Oshiftl Sror a2) (t2:::Enil)
+      else Eop (Oorlshift Slsr a2) (Eop (Oshiftl Slsl a1) (t1:::Enil):::t2:::Enil)
+  | Eop (Oshiftl Slsr a1) (t1:::Enil), Eop (Oshiftl Slsl a2) (t2:::Enil) =>
+      if Int.eq (Int.add a2 a1) Int64.iwordsize' && same_expr_pure t1 t2
+      then Eop (Oshiftl Sror a1) (t1:::Enil)
+      else Eop (Oorlshift Slsl a2) (Eop (Oshiftl Slsr a1) (t1:::Enil):::t2:::Enil)
+  | Eop (Oshiftl s a) (t1:::Enil), t2 => Eop (Oorlshift s a) (t2:::t1:::Enil)
+  | t1, Eop (Oshiftl s a) (t2:::Enil) => Eop (Oorlshift s a) (t1:::t2:::Enil)
+  | _, _ => Eop Oorl (e1:::e2:::Enil)
+  end.
+>>
+*)
+
+Inductive orl_cases: forall (e1: expr) (e2: expr), Type :=
+  | orl_case1: forall n1 t2, orl_cases (Eop (Olongconst n1) Enil) (t2)
+  | orl_case2: forall t1 n2, orl_cases (t1) (Eop (Olongconst n2) Enil)
+  | orl_case3: forall t1 t2, orl_cases (Eop Onotl (t1:::Enil)) (t2)
+  | orl_case4: forall t1 t2, orl_cases (t1) (Eop Onotl (t2:::Enil))
+  | orl_case5: forall s a t1 t2, orl_cases (Eop (Onotlshift s a) (t1:::Enil)) (t2)
+  | orl_case6: forall t1 s a t2, orl_cases (t1) (Eop (Onotlshift s a) (t2:::Enil))
+  | orl_case7: forall a1 t1 a2 t2, orl_cases (Eop (Oshiftl Slsl a1) (t1:::Enil)) (Eop (Oshiftl Slsr a2) (t2:::Enil))
+  | orl_case8: forall a1 t1 a2 t2, orl_cases (Eop (Oshiftl Slsr a1) (t1:::Enil)) (Eop (Oshiftl Slsl a2) (t2:::Enil))
+  | orl_case9: forall s a t1 t2, orl_cases (Eop (Oshiftl s a) (t1:::Enil)) (t2)
+  | orl_case10: forall t1 s a t2, orl_cases (t1) (Eop (Oshiftl s a) (t2:::Enil))
+  | orl_default: forall (e1: expr) (e2: expr), orl_cases e1 e2.
+
+Definition orl_match (e1: expr) (e2: expr) :=
+  match e1 as zz1, e2 as zz2 return orl_cases zz1 zz2 with
+  | Eop (Olongconst n1) Enil, t2 => orl_case1 n1 t2
+  | t1, Eop (Olongconst n2) Enil => orl_case2 t1 n2
+  | Eop Onotl (t1:::Enil), t2 => orl_case3 t1 t2
+  | t1, Eop Onotl (t2:::Enil) => orl_case4 t1 t2
+  | Eop (Onotlshift s a) (t1:::Enil), t2 => orl_case5 s a t1 t2
+  | t1, Eop (Onotlshift s a) (t2:::Enil) => orl_case6 t1 s a t2
+  | Eop (Oshiftl Slsl a1) (t1:::Enil), Eop (Oshiftl Slsr a2) (t2:::Enil) => orl_case7 a1 t1 a2 t2
+  | Eop (Oshiftl Slsr a1) (t1:::Enil), Eop (Oshiftl Slsl a2) (t2:::Enil) => orl_case8 a1 t1 a2 t2
+  | Eop (Oshiftl s a) (t1:::Enil), t2 => orl_case9 s a t1 t2
+  | t1, Eop (Oshiftl s a) (t2:::Enil) => orl_case10 t1 s a t2
+  | e1, e2 => orl_default e1 e2
+  end.
+
+Definition orl (e1: expr) (e2: expr) :=
+  match orl_match e1 e2 with
+  | orl_case1 n1 t2 => (* Eop (Olongconst n1) Enil, t2 *) 
+      orlimm n1 t2
+  | orl_case2 t1 n2 => (* t1, Eop (Olongconst n2) Enil *) 
+      orlimm n2 t1
+  | orl_case3 t1 t2 => (* Eop Onotl (t1:::Enil), t2 *) 
+      Eop Oornl (t2:::t1:::Enil)
+  | orl_case4 t1 t2 => (* t1, Eop Onotl (t2:::Enil) *) 
+      Eop Oornl (t1:::t2:::Enil)
+  | orl_case5 s a t1 t2 => (* Eop (Onotlshift s a) (t1:::Enil), t2 *) 
+      Eop (Oornlshift s a) (t2:::t1:::Enil)
+  | orl_case6 t1 s a t2 => (* t1, Eop (Onotlshift s a) (t2:::Enil) *) 
+      Eop (Oornlshift s a) (t1:::t2:::Enil)
+  | orl_case7 a1 t1 a2 t2 => (* Eop (Oshiftl Slsl a1) (t1:::Enil), Eop (Oshiftl Slsr a2) (t2:::Enil) *) 
+      if Int.eq (Int.add a1 a2) Int64.iwordsize' && same_expr_pure t1 t2 then Eop (Oshiftl Sror a2) (t2:::Enil) else Eop (Oorlshift Slsr a2) (Eop (Oshiftl Slsl a1) (t1:::Enil):::t2:::Enil)
+  | orl_case8 a1 t1 a2 t2 => (* Eop (Oshiftl Slsr a1) (t1:::Enil), Eop (Oshiftl Slsl a2) (t2:::Enil) *) 
+      if Int.eq (Int.add a2 a1) Int64.iwordsize' && same_expr_pure t1 t2 then Eop (Oshiftl Sror a1) (t1:::Enil) else Eop (Oorlshift Slsl a2) (Eop (Oshiftl Slsr a1) (t1:::Enil):::t2:::Enil)
+  | orl_case9 s a t1 t2 => (* Eop (Oshiftl s a) (t1:::Enil), t2 *) 
+      Eop (Oorlshift s a) (t2:::t1:::Enil)
+  | orl_case10 t1 s a t2 => (* t1, Eop (Oshiftl s a) (t2:::Enil) *) 
+      Eop (Oorlshift s a) (t1:::t2:::Enil)
+  | orl_default e1 e2 =>
+      Eop Oorl (e1:::e2:::Enil)
+  end.
+
+
+(** ** Bitwise xor *)
+
+Definition xorlimm_base (n1: int64) (e2: expr) :=
+  if Int64.eq n1 Int64.zero then e2 else
+  if Int64.eq n1 Int64.mone then notl e2 else
+  Eop (Oxorlimm n1) (e2:::Enil).  
+
+(** Original definition:
+<<
+Nondetfunction xorlimm (n1: int64) (e2: expr) :=
+  match e2 with
+  | Eop (Olongconst n2) Enil => Eop (Olongconst (Int64.xor n1 n2)) Enil
+  | Eop (Oxorlimm n2) (t2:::Enil) => xorlimm_base (Int64.xor n1 n2) t2
+  | _ => xorlimm_base n1 e2
+  end.
+>>
+*)
+
+Inductive xorlimm_cases: forall (e2: expr), Type :=
+  | xorlimm_case1: forall n2, xorlimm_cases (Eop (Olongconst n2) Enil)
+  | xorlimm_case2: forall n2 t2, xorlimm_cases (Eop (Oxorlimm n2) (t2:::Enil))
+  | xorlimm_default: forall (e2: expr), xorlimm_cases e2.
+
+Definition xorlimm_match (e2: expr) :=
+  match e2 as zz1 return xorlimm_cases zz1 with
+  | Eop (Olongconst n2) Enil => xorlimm_case1 n2
+  | Eop (Oxorlimm n2) (t2:::Enil) => xorlimm_case2 n2 t2
+  | e2 => xorlimm_default e2
+  end.
+
+Definition xorlimm (n1: int64) (e2: expr) :=
+  match xorlimm_match e2 with
+  | xorlimm_case1 n2 => (* Eop (Olongconst n2) Enil *) 
+      Eop (Olongconst (Int64.xor n1 n2)) Enil
+  | xorlimm_case2 n2 t2 => (* Eop (Oxorlimm n2) (t2:::Enil) *) 
+      xorlimm_base (Int64.xor n1 n2) t2
+  | xorlimm_default e2 =>
+      xorlimm_base n1 e2
+  end.
+
+
+(** Original definition:
+<<
+Nondetfunction xorl (e1: expr) (e2: expr) :=
+  match e1, e2 with
+  | Eop (Olongconst n1) Enil, t2 => xorlimm n1 t2
+  | t1, Eop (Olongconst n2) Enil => xorlimm n2 t1
+  | Eop Onotl (t1:::Enil), t2 => Eop Oeqvl (t2:::t1:::Enil)
+  | t1, Eop Onotl (t2:::Enil) => Eop Oeqvl (t1:::t2:::Enil)
+  | Eop (Onotlshift s a) (t1:::Enil), t2 => Eop (Oeqvlshift s a) (t2:::t1:::Enil)
+  | t1, Eop (Onotlshift s a) (t2:::Enil) => Eop (Oeqvlshift s a) (t1:::t2:::Enil)
+  | Eop (Oshiftl s a) (t1:::Enil), t2 => Eop (Oxorlshift s a) (t2:::t1:::Enil)
+  | t1, Eop (Oshiftl s a) (t2:::Enil) => Eop (Oxorlshift s a) (t1:::t2:::Enil)
+  | _, _ => Eop Oxorl (e1:::e2:::Enil)
+  end.
+>>
+*)
+
+Inductive xorl_cases: forall (e1: expr) (e2: expr), Type :=
+  | xorl_case1: forall n1 t2, xorl_cases (Eop (Olongconst n1) Enil) (t2)
+  | xorl_case2: forall t1 n2, xorl_cases (t1) (Eop (Olongconst n2) Enil)
+  | xorl_case3: forall t1 t2, xorl_cases (Eop Onotl (t1:::Enil)) (t2)
+  | xorl_case4: forall t1 t2, xorl_cases (t1) (Eop Onotl (t2:::Enil))
+  | xorl_case5: forall s a t1 t2, xorl_cases (Eop (Onotlshift s a) (t1:::Enil)) (t2)
+  | xorl_case6: forall t1 s a t2, xorl_cases (t1) (Eop (Onotlshift s a) (t2:::Enil))
+  | xorl_case7: forall s a t1 t2, xorl_cases (Eop (Oshiftl s a) (t1:::Enil)) (t2)
+  | xorl_case8: forall t1 s a t2, xorl_cases (t1) (Eop (Oshiftl s a) (t2:::Enil))
+  | xorl_default: forall (e1: expr) (e2: expr), xorl_cases e1 e2.
+
+Definition xorl_match (e1: expr) (e2: expr) :=
+  match e1 as zz1, e2 as zz2 return xorl_cases zz1 zz2 with
+  | Eop (Olongconst n1) Enil, t2 => xorl_case1 n1 t2
+  | t1, Eop (Olongconst n2) Enil => xorl_case2 t1 n2
+  | Eop Onotl (t1:::Enil), t2 => xorl_case3 t1 t2
+  | t1, Eop Onotl (t2:::Enil) => xorl_case4 t1 t2
+  | Eop (Onotlshift s a) (t1:::Enil), t2 => xorl_case5 s a t1 t2
+  | t1, Eop (Onotlshift s a) (t2:::Enil) => xorl_case6 t1 s a t2
+  | Eop (Oshiftl s a) (t1:::Enil), t2 => xorl_case7 s a t1 t2
+  | t1, Eop (Oshiftl s a) (t2:::Enil) => xorl_case8 t1 s a t2
+  | e1, e2 => xorl_default e1 e2
+  end.
+
+Definition xorl (e1: expr) (e2: expr) :=
+  match xorl_match e1 e2 with
+  | xorl_case1 n1 t2 => (* Eop (Olongconst n1) Enil, t2 *) 
+      xorlimm n1 t2
+  | xorl_case2 t1 n2 => (* t1, Eop (Olongconst n2) Enil *) 
+      xorlimm n2 t1
+  | xorl_case3 t1 t2 => (* Eop Onotl (t1:::Enil), t2 *) 
+      Eop Oeqvl (t2:::t1:::Enil)
+  | xorl_case4 t1 t2 => (* t1, Eop Onotl (t2:::Enil) *) 
+      Eop Oeqvl (t1:::t2:::Enil)
+  | xorl_case5 s a t1 t2 => (* Eop (Onotlshift s a) (t1:::Enil), t2 *) 
+      Eop (Oeqvlshift s a) (t2:::t1:::Enil)
+  | xorl_case6 t1 s a t2 => (* t1, Eop (Onotlshift s a) (t2:::Enil) *) 
+      Eop (Oeqvlshift s a) (t1:::t2:::Enil)
+  | xorl_case7 s a t1 t2 => (* Eop (Oshiftl s a) (t1:::Enil), t2 *) 
+      Eop (Oxorlshift s a) (t2:::t1:::Enil)
+  | xorl_case8 t1 s a t2 => (* t1, Eop (Oshiftl s a) (t2:::Enil) *) 
+      Eop (Oxorlshift s a) (t1:::t2:::Enil)
+  | xorl_default e1 e2 =>
+      Eop Oxorl (e1:::e2:::Enil)
+  end.
+
+
+(** ** Integer division and modulus *)
+
+Definition modl_aux (divop: operation) (e1 e2: expr) :=
+  Elet e1
+    (Elet (lift e2)
+      (Eop Omullsub (Eletvar 1 :::
+                     Eop divop (Eletvar 1 ::: Eletvar 0 ::: Enil) :::
+                     Eletvar 0 :::
+                     Enil))).
+
+Definition divls_base (e1: expr) (e2: expr) := Eop Odivl (e1:::e2:::Enil).
+Definition modls_base := modl_aux Odivl.
+Definition divlu_base (e1: expr) (e2: expr) := Eop Odivlu (e1:::e2:::Enil).
+Definition modlu_base := modl_aux Odivlu.
+
+Definition shrxlimm (e1: expr) (n2: int) :=
+  if Int.eq n2 Int.zero then e1 else Eop (Oshrlximm n2) (e1:::Enil).
+
+(** ** General shifts *)
+
+(** Original definition:
+<<
+Nondetfunction shll (e1: expr) (e2: expr) :=
+  match e2 with
+  | Eop (Ointconst n2) Enil => shllimm e1 n2
+  | _ => Eop Oshll (e1:::e2:::Enil)
+  end.
+>>
+*)
+
+Inductive shll_cases: forall (e2: expr), Type :=
+  | shll_case1: forall n2, shll_cases (Eop (Ointconst n2) Enil)
+  | shll_default: forall (e2: expr), shll_cases e2.
+
+Definition shll_match (e2: expr) :=
+  match e2 as zz1 return shll_cases zz1 with
+  | Eop (Ointconst n2) Enil => shll_case1 n2
+  | e2 => shll_default e2
+  end.
+
+Definition shll (e1: expr) (e2: expr) :=
+  match shll_match e2 with
+  | shll_case1 n2 => (* Eop (Ointconst n2) Enil *) 
+      shllimm e1 n2
+  | shll_default e2 =>
+      Eop Oshll (e1:::e2:::Enil)
+  end.
+
+
+(** Original definition:
+<<
+Nondetfunction shrl (e1: expr) (e2: expr) :=
+  match e2 with
+  | Eop (Ointconst n2) Enil => shrlimm e1 n2
+  | _ => Eop Oshrl (e1:::e2:::Enil)
+  end.
+>>
+*)
+
+Inductive shrl_cases: forall (e2: expr), Type :=
+  | shrl_case1: forall n2, shrl_cases (Eop (Ointconst n2) Enil)
+  | shrl_default: forall (e2: expr), shrl_cases e2.
+
+Definition shrl_match (e2: expr) :=
+  match e2 as zz1 return shrl_cases zz1 with
+  | Eop (Ointconst n2) Enil => shrl_case1 n2
+  | e2 => shrl_default e2
+  end.
+
+Definition shrl (e1: expr) (e2: expr) :=
+  match shrl_match e2 with
+  | shrl_case1 n2 => (* Eop (Ointconst n2) Enil *) 
+      shrlimm e1 n2
+  | shrl_default e2 =>
+      Eop Oshrl (e1:::e2:::Enil)
+  end.
+
+
+(** Original definition:
+<<
+Nondetfunction shrlu (e1: expr) (e2: expr) :=
+  match e2 with
+  | Eop (Ointconst n2) Enil => shrluimm e1 n2
+  | _ => Eop Oshrlu (e1:::e2:::Enil)
+  end.
+>>
+*)
+
+Inductive shrlu_cases: forall (e2: expr), Type :=
+  | shrlu_case1: forall n2, shrlu_cases (Eop (Ointconst n2) Enil)
+  | shrlu_default: forall (e2: expr), shrlu_cases e2.
+
+Definition shrlu_match (e2: expr) :=
+  match e2 as zz1 return shrlu_cases zz1 with
+  | Eop (Ointconst n2) Enil => shrlu_case1 n2
+  | e2 => shrlu_default e2
+  end.
+
+Definition shrlu (e1: expr) (e2: expr) :=
+  match shrlu_match e2 with
+  | shrlu_case1 n2 => (* Eop (Ointconst n2) Enil *) 
+      shrluimm e1 n2
+  | shrlu_default e2 =>
+      Eop Oshrlu (e1:::e2:::Enil)
+  end.
+
+
+(** ** Comparisons *)
+
+(** Original definition:
+<<
+Nondetfunction complimm (default: comparison -> int64 -> condition)
+                        (sem: comparison -> int64 -> int64 -> bool)
+                        (c: comparison) (e1: expr) (n2: int64) :=
+  match c, e1 with
+  | c, Eop (Olongconst n1) Enil =>
+      Eop (Ointconst (if sem c n1 n2 then Int.one else Int.zero)) Enil
+  | Ceq, Eop (Oandlimm m) (t1:::Enil) =>
+      if Int64.eq n2 Int64.zero
+      then Eop (Ocmp (Cmasklzero m)) (t1:::Enil)
+      else Eop (Ocmp (default c n2)) (e1:::Enil)
+  | Cne, Eop (Oandlimm m) (t1:::Enil) =>
+      if Int64.eq n2 Int64.zero
+      then Eop (Ocmp (Cmasklnotzero m)) (t1:::Enil)
+      else Eop (Ocmp (default c n2)) (e1:::Enil)
+  | _, _ =>
+      Eop (Ocmp (default c n2)) (e1:::Enil)
+  end.
+>>
+*)
+
+Inductive complimm_cases: forall (c: comparison) (e1: expr) , Type :=
+  | complimm_case1: forall c n1, complimm_cases (c) (Eop (Olongconst n1) Enil)
+  | complimm_case2: forall m t1, complimm_cases (Ceq) (Eop (Oandlimm m) (t1:::Enil))
+  | complimm_case3: forall m t1, complimm_cases (Cne) (Eop (Oandlimm m) (t1:::Enil))
+  | complimm_default: forall (c: comparison) (e1: expr) , complimm_cases c e1.
+
+Definition complimm_match (c: comparison) (e1: expr)  :=
+  match c as zz1, e1 as zz2 return complimm_cases zz1 zz2 with
+  | c, Eop (Olongconst n1) Enil => complimm_case1 c n1
+  | Ceq, Eop (Oandlimm m) (t1:::Enil) => complimm_case2 m t1
+  | Cne, Eop (Oandlimm m) (t1:::Enil) => complimm_case3 m t1
+  | c, e1 => complimm_default c e1
+  end.
+
+Definition complimm (default: comparison -> int64 -> condition) (sem: comparison -> int64 -> int64 -> bool) (c: comparison) (e1: expr) (n2: int64) :=
+  match complimm_match c e1 with
+  | complimm_case1 c n1 => (* c, Eop (Olongconst n1) Enil *) 
+      Eop (Ointconst (if sem c n1 n2 then Int.one else Int.zero)) Enil
+  | complimm_case2 m t1 => (* Ceq, Eop (Oandlimm m) (t1:::Enil) *) 
+      if Int64.eq n2 Int64.zero then Eop (Ocmp (Cmasklzero m)) (t1:::Enil) else Eop (Ocmp (default c n2)) (e1:::Enil)
+  | complimm_case3 m t1 => (* Cne, Eop (Oandlimm m) (t1:::Enil) *) 
+      if Int64.eq n2 Int64.zero then Eop (Ocmp (Cmasklnotzero m)) (t1:::Enil) else Eop (Ocmp (default c n2)) (e1:::Enil)
+  | complimm_default c e1 =>
+      Eop (Ocmp (default c n2)) (e1:::Enil)
+  end.
+
+
+(** Original definition:
+<<
+Nondetfunction cmpl (c: comparison) (e1: expr) (e2: expr) :=
+  match e1, e2 with
+  | Eop (Olongconst n1) Enil, t2 =>
+      complimm Ccomplimm Int64.cmp (swap_comparison c) t2 n1
+  | t1, Eop (Olongconst n2) Enil =>
+      complimm Ccomplimm Int64.cmp c t1 n2
+  | Eop (Oshiftl s a) (t1:::Enil), t2 ?? arith_shift s =>
+      Eop (Ocmp (Ccomplshift (swap_comparison c) s a)) (t2:::t1:::Enil)
+  | t1, Eop (Oshiftl s a) (t2:::Enil) ?? arith_shift s =>
+      Eop (Ocmp (Ccomplshift c s a)) (t1:::t2:::Enil)
+  | _, _ =>
+      Eop (Ocmp (Ccompl c)) (e1:::e2:::Enil)
+  end.
+>>
+*)
+
+Inductive cmpl_cases: forall (e1: expr) (e2: expr), Type :=
+  | cmpl_case1: forall n1 t2, cmpl_cases (Eop (Olongconst n1) Enil) (t2)
+  | cmpl_case2: forall t1 n2, cmpl_cases (t1) (Eop (Olongconst n2) Enil)
+  | cmpl_case3: forall s a t1 t2, cmpl_cases (Eop (Oshiftl s a) (t1:::Enil)) (t2)
+  | cmpl_case4: forall t1 s a t2, cmpl_cases (t1) (Eop (Oshiftl s a) (t2:::Enil))
+  | cmpl_default: forall (e1: expr) (e2: expr), cmpl_cases e1 e2.
+
+Definition cmpl_match (e1: expr) (e2: expr) :=
+  match e1 as zz1, e2 as zz2 return cmpl_cases zz1 zz2 with
+  | Eop (Olongconst n1) Enil, t2 => cmpl_case1 n1 t2
+  | t1, Eop (Olongconst n2) Enil => cmpl_case2 t1 n2
+  | Eop (Oshiftl s a) (t1:::Enil), t2 => if arith_shift s then cmpl_case3 s a t1 t2 else cmpl_default _ _
+  | t1, Eop (Oshiftl s a) (t2:::Enil) => if arith_shift s then cmpl_case4 t1 s a t2 else cmpl_default _ _
+  | e1, e2 => cmpl_default e1 e2
+  end.
+
+Definition cmpl (c: comparison) (e1: expr) (e2: expr) :=
+  match cmpl_match e1 e2 with
+  | cmpl_case1 n1 t2 => (* Eop (Olongconst n1) Enil, t2 *) 
+      complimm Ccomplimm Int64.cmp (swap_comparison c) t2 n1
+  | cmpl_case2 t1 n2 => (* t1, Eop (Olongconst n2) Enil *) 
+      complimm Ccomplimm Int64.cmp c t1 n2
+  | cmpl_case3 s a t1 t2 => (* Eop (Oshiftl s a) (t1:::Enil), t2 *) 
+      Eop (Ocmp (Ccomplshift (swap_comparison c) s a)) (t2:::t1:::Enil)
+  | cmpl_case4 t1 s a t2 => (* t1, Eop (Oshiftl s a) (t2:::Enil) *) 
+      Eop (Ocmp (Ccomplshift c s a)) (t1:::t2:::Enil)
+  | cmpl_default e1 e2 =>
+      Eop (Ocmp (Ccompl c)) (e1:::e2:::Enil)
+  end.
+
+
+(** Original definition:
+<<
+Nondetfunction cmplu (c: comparison) (e1: expr) (e2: expr) :=
+  match e1, e2 with
+  | Eop (Olongconst n1) Enil, t2 =>
+      complimm Ccompluimm Int64.cmpu (swap_comparison c) t2 n1
+  | t1, Eop (Olongconst n2) Enil =>
+      complimm Ccompluimm Int64.cmpu c t1 n2
+  | Eop (Oshiftl s a) (t1:::Enil), t2 ?? arith_shift s =>
+      Eop (Ocmp (Ccomplushift (swap_comparison c) s a)) (t2:::t1:::Enil)
+  | t1, Eop (Oshiftl s a) (t2:::Enil) ?? arith_shift s =>
+      Eop (Ocmp (Ccomplushift c s a)) (t1:::t2:::Enil)
+  | _, _ =>
+      Eop (Ocmp (Ccomplu c)) (e1:::e2:::Enil)
+  end.
+>>
+*)
+
+Inductive cmplu_cases: forall (e1: expr) (e2: expr), Type :=
+  | cmplu_case1: forall n1 t2, cmplu_cases (Eop (Olongconst n1) Enil) (t2)
+  | cmplu_case2: forall t1 n2, cmplu_cases (t1) (Eop (Olongconst n2) Enil)
+  | cmplu_case3: forall s a t1 t2, cmplu_cases (Eop (Oshiftl s a) (t1:::Enil)) (t2)
+  | cmplu_case4: forall t1 s a t2, cmplu_cases (t1) (Eop (Oshiftl s a) (t2:::Enil))
+  | cmplu_default: forall (e1: expr) (e2: expr), cmplu_cases e1 e2.
+
+Definition cmplu_match (e1: expr) (e2: expr) :=
+  match e1 as zz1, e2 as zz2 return cmplu_cases zz1 zz2 with
+  | Eop (Olongconst n1) Enil, t2 => cmplu_case1 n1 t2
+  | t1, Eop (Olongconst n2) Enil => cmplu_case2 t1 n2
+  | Eop (Oshiftl s a) (t1:::Enil), t2 => if arith_shift s then cmplu_case3 s a t1 t2 else cmplu_default _ _
+  | t1, Eop (Oshiftl s a) (t2:::Enil) => if arith_shift s then cmplu_case4 t1 s a t2 else cmplu_default _ _
+  | e1, e2 => cmplu_default e1 e2
+  end.
+
+Definition cmplu (c: comparison) (e1: expr) (e2: expr) :=
+  match cmplu_match e1 e2 with
+  | cmplu_case1 n1 t2 => (* Eop (Olongconst n1) Enil, t2 *) 
+      complimm Ccompluimm Int64.cmpu (swap_comparison c) t2 n1
+  | cmplu_case2 t1 n2 => (* t1, Eop (Olongconst n2) Enil *) 
+      complimm Ccompluimm Int64.cmpu c t1 n2
+  | cmplu_case3 s a t1 t2 => (* Eop (Oshiftl s a) (t1:::Enil), t2 *) 
+      Eop (Ocmp (Ccomplushift (swap_comparison c) s a)) (t2:::t1:::Enil)
+  | cmplu_case4 t1 s a t2 => (* t1, Eop (Oshiftl s a) (t2:::Enil) *) 
+      Eop (Ocmp (Ccomplushift c s a)) (t1:::t2:::Enil)
+  | cmplu_default e1 e2 =>
+      Eop (Ocmp (Ccomplu c)) (e1:::e2:::Enil)
+  end.
+
+
+(** ** Floating-point conversions *)
+
+Definition longoffloat (e: expr) :=
+  Eop Olongoffloat (e:::Enil).
+
+Definition longuoffloat (e: expr) :=
+  Eop Olonguoffloat (e:::Enil).
+
+Definition floatoflong (e: expr) := 
+  Eop Ofloatoflong (e:::Enil).
+
+Definition floatoflongu (e: expr) := 
+  Eop Ofloatoflongu (e:::Enil).
+
+Definition longofsingle (e: expr) := 
+  Eop Olongofsingle (e:::Enil).
+
+Definition longuofsingle (e: expr) := 
+  Eop Olonguofsingle (e:::Enil).
+
+Definition singleoflong (e: expr) := 
+  Eop Osingleoflong (e:::Enil).
+
+Definition singleoflongu (e: expr) := 
+  Eop Osingleoflongu (e:::Enil).
+

@@ -297,6 +297,37 @@ let aff_add2_int64_uset (pc : P.t) (dst : P.t) (a1 : P.t) (a2 : P.t) (force : bo
   in
   aff_may_replace_int64 (pc, dst) aff force
 
+let aff_muladd_int64_uset (pc : P.t) (dst : P.t) (a1 : P.t) (a2 : P.t) (l : ci64) (force : bool) : unit =
+  let aff =
+    match (Hashtbl.find_opt affine_int64 (pc, a1), Hashtbl.find_opt affine_int64 (pc, a2)) with
+    | Some aff1, Some aff2 -> aff_mul_int64 l aff1 (*TODO*) 
+    | None, Some aff -> aff_mul_int64 l aff
+    | Some aff, None -> aff_add_int64 aff (Aff_term (Integers.Int64.one, a2, Aff_const Integers.Int64.zero))
+    | None, None -> Aff_const Integers.Int64.zero
+  in
+  aff_may_replace_int64 (pc, dst) aff force
+
+let aff_muladd2_int64_uset (pc : P.t) (dst : P.t) (l1 : ci64) (a2 : P.t) (l2 : ci64) (force : bool) : unit =
+  let aff =
+    match Hashtbl.find_opt affine_int64 (pc, a2) with
+    | Some aff -> aff_mul_int64 l1 aff (*TODO*)
+    | None -> Aff_term (Integers.Int64.one, a2, Aff_const l2)
+  in
+  aff_may_replace_int64 (pc, dst) aff force
+(*
+let aff_muladd_int64_uset (pc : P.t) (dst : P.t) (a1 : P.t) (a2 : P.t) (l : ci64) (force : bool) : unit =
+  let aff =
+    match (Hashtbl.find_opt affine_int64 (pc, a1), Hashtbl.find_opt affine_int64 (pc, a2)) with
+    | Some aff1, Some aff2 -> 
+        aff_mul_int64_uset pc dst a2 l false;
+        aff_add2_int64_uset pc dst a1 dst false 
+    | None, Some aff -> aff_mul_int64 l aff
+    | Some aff, None -> aff_add_int64 aff (Aff_term (Integers.Int64.one, a2, Aff_const Integers.Int64.zero))
+    | None, None -> Aff_const Integers.Int64.zero
+  in
+  aff_may_replace_int64 (pc, dst) aff force*)
+
+
 (** Utility functions for candidates *)
 
 let candidate_op_filter : operation -> bool = function Omove -> false | _ -> true
