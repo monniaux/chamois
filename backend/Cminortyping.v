@@ -53,11 +53,11 @@ Definition type_unop (op: unary_operation) : typ * typ :=
 
 Definition type_binop (op: binary_operation) : typ * typ * typ :=
   match op with
-  | Oadd  | Osub  | Omul  | Odiv  | Odivu  | Omod  | Omodu
+  | Oadd  | Osub  | Omul  | Odiv  | Odiv_exact | Odivu  | Omod  | Omodu
   | Oand  | Oor   | Oxor  | Oshl  | Oshr   | Oshru => (Tint, Tint, Tint)
   | Oaddf | Osubf | Omulf | Odivf  => (Tfloat, Tfloat, Tfloat)
   | Oaddfs| Osubfs| Omulfs| Odivfs => (Tsingle, Tsingle, Tsingle)
-  | Oaddl | Osubl | Omull | Odivl | Odivlu | Omodl | Omodlu
+  | Oaddl | Osubl | Omull | Odivl | Odivl_exact | Odivlu | Omodl | Omodlu
   | Oandl | Oorl  | Oxorl => (Tlong, Tlong, Tlong)
   | Oshll | Oshrl | Oshrlu => (Tlong, Tint, Tlong)
   | Ocmp _ | Ocmpu _ => (Tint, Tint, Tint)
@@ -734,8 +734,8 @@ Definition safe_unop (op: unary_operation) : bool :=
 
 Definition safe_binop (op: binary_operation) : bool :=
   match op with
-  | Odiv | Odivu | Omod | Omodu => false
-  | Odivl | Odivlu | Omodl | Omodlu => false
+  | Odiv | Odiv_exact | Odivu | Omod | Omodu => false
+  | Odivl | Odivl_exact | Odivlu | Omodl | Omodlu => false
   | Ocmpl _ | Ocmplu _ => false
   | _ => true
   end.

@@ -315,6 +315,7 @@ Proof.
   - apply eval_sub; auto.
   - apply eval_mul; auto.
   - eapply eval_divs; eauto.
+  - eapply eval_divs_exact; eauto.
   - eapply eval_divu; eauto.
   - eapply eval_mods; eauto.
   - eapply eval_modu; eauto.
@@ -336,6 +337,7 @@ Proof.
   - eapply eval_subl; eauto.
   - eapply eval_mull; eauto.
   - eapply eval_divls; eauto.
+  - eapply eval_divls_exact; eauto.
   - eapply eval_divlu; eauto.
   - eapply eval_modls; eauto.
   - eapply eval_modlu; eauto.
@@ -420,6 +422,22 @@ Proof.
   all: destruct (eval_sqrtfs tprog sp e m _ _ le v1 SEL H) as (v' & EVAL & LESSDEF);
   exists v'; split; [exact EVAL | 
   inv SEM ; destruct v1; cbn in *; auto].
++ (* divu *)
+  inv ARGS; try discriminate. inv H0; try discriminate.
+  inv H2; try discriminate. cbn in SEM. inv SEM. inv SEL.
+  eapply eval_divu_exact; eassumption.
++ (* divs *)
+  inv ARGS; try discriminate. inv H0; try discriminate.
+  inv H2; try discriminate. cbn in SEM. inv SEM. inv SEL.
+  eapply eval_divs_exact; eassumption.  
++ (* divlu *)
+  inv ARGS; try discriminate. inv H0; try discriminate.
+  inv H2; try discriminate. cbn in SEM. inv SEM. inv SEL.
+  eapply eval_divlu_exact; eassumption.
++ (* divls *)
+  inv ARGS; try discriminate. inv H0; try discriminate.
+  inv H2; try discriminate. cbn in SEM. inv SEM. inv SEL.
+  eapply eval_divls_exact; eassumption.
 - eapply eval_platform_builtin; eauto.
 Qed.
 

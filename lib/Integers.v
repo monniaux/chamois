@@ -21,6 +21,267 @@ Require Import Coqlib Zbits Axioms.
 Require Archi.
 Require Import Lia.
 
+(* Some general arithmetic lemmas *)
+Definition multiplicative_inverse (n x : Z) :=
+  match euclid n x with
+  | Euclid_intro _ _ u v d EQ GCD =>
+      if zlt d 0
+      then -v
+      else v
+  end.
+
+Lemma multiplicative_inverse_correct :
+  forall n x (INVERTIBLE : rel_prime n x),
+    (eqmod n (x * (multiplicative_inverse n x)) 1).
+Proof.
+  unfold multiplicative_inverse.
+  intros.
+  rewrite <- Zgcd_1_rel_prime in INVERTIBLE.
+  destruct euclid. destruct zlt.
+  - apply Zis_gcd_opp in z.
+    apply Zis_gcd_gcd in z. 2: lia.
+    rewrite Z.gcd_comm in z.
+    exists u. lia.
+  - apply Zis_gcd_gcd in z. 2: lia.
+    exists (-u). lia.
+Qed.
+
+Fixpoint Pmax_two_power_rec (x : positive) (p0 : nat) :=
+  match x with
+  | xH | xI _ => (p0, x)
+  | xO x' => Pmax_two_power_rec x' (S p0)
+  end.
+
+Lemma Pmax_two_power_rec_less:
+  forall x n p0 (LESS : (x < shift_nat n 1)%positive),
+    (fst (Pmax_two_power_rec x p0) < p0 + n)%nat.
+Proof.
+  induction x; cbn; intros.
+  all: destruct n; try (cbn in LESS; lia).
+  replace (p0 + S n)%nat with ((S p0) + n)%nat by lia.
+  apply IHx.
+  change (S n) with (1 + n)%nat in LESS.
+  rewrite shift_nat_plus in LESS.
+  change (shift_nat 1 (shift_nat n 1)) with ((shift_nat n 1)~0)%positive in LESS.
+  lia.
+Qed.
+
+Definition pos_odd x :=
+  match x with
+  | xH | xI _ => true
+  | xO _ => false
+  end.
+
+Lemma Pmax_two_power_rec_spec: forall x p0,
+    let (p1, x1) := Pmax_two_power_rec x p0 in
+    exists p2,
+      pos_odd x1 = true /\
+      x = shift_nat p2 x1 /\ (p1 = p0 + p2)%nat.
+Proof.
+  induction x; intros; cbn.
+  1,3: exists 0%nat; cbn; auto; fail.
+  pose proof (IHx (S p0)) as ZZ.
+  destruct Pmax_two_power_rec.
+  destruct ZZ as (p2 & COND1 & COND2 & COND3).
+  exists (S p2). simpl.
+  split. assumption. split.
+  congruence. lia.
+Qed.
+
+Definition Pmax_two_power x := Pmax_two_power_rec x 0.
+
+Lemma Pmax_two_power_less:
+  forall x n (LESS : (x < shift_nat n 1)%positive),
+    (fst (Pmax_two_power x) < n)%nat.
+Proof.
+  intros. unfold Pmax_two_power.
+  change n with (0 + n)%nat.
+  apply Pmax_two_power_rec_less. assumption.
+Qed.
+
+Lemma Pmax_two_power_spec: forall x,
+    let (p1, x1) := Pmax_two_power x in
+    pos_odd x1 = true /\ x = shift_nat p1 x1.
+Proof.
+  unfold Pmax_two_power. intros.
+  pose proof (Pmax_two_power_rec_spec x 0).
+  destruct Pmax_two_power_rec.
+  cbn in H.
+  destruct H as (n' & COND1 & COND2 & COND3). subst n'.
+  auto.
+Qed.
+
+Definition Zmax_two_power x :=
+  match x with
+  | Z0 => (1, 0)
+  | Zpos x => let (p, x') := Pmax_two_power x in (Z.of_nat p, Zpos x')
+  | Zneg x => let (p, x') := Pmax_two_power x in (Z.of_nat p, Zneg x')
+  end.
+
+Definition z_odd x :=
+  match x with
+  | Z0 => false
+  | Zpos x' | Zneg x' => pos_odd x'
+  end.
+
+Lemma Zmax_two_power_range:
+  forall x n
+    (NONZERO : x <> 0)
+    (LESS : -two_power_nat n < x < two_power_nat n),
+    0 <= fst (Zmax_two_power x) < (Z.of_nat n).
+Proof.
+  unfold Zmax_two_power. destruct x; cbn; intros.
+  - contradiction.
+  - pose proof (Pmax_two_power_less p n) as MAX.
+    destruct Pmax_two_power. cbn in *.
+    unfold two_power_nat in LESS. lia.
+  - pose proof (Pmax_two_power_less p n) as MAX.
+    destruct Pmax_two_power. cbn in *.
+    unfold two_power_nat in LESS. lia.
+Qed.
+  
+Lemma Zmax_two_power_spec: forall x (NONZERO: x <> 0),
+    let (p1, x1) := Zmax_two_power x in
+    z_odd x1 = true /\ x = Z.shiftl x1 p1 /\ p1 >= 0.
+Proof.
+  unfold Zmax_two_power. destruct x; intro xNZ.
+  - contradiction.
+  - clear xNZ.
+    pose proof (Pmax_two_power_spec p) as ZZ.
+    destruct Pmax_two_power.
+    destruct ZZ as (ZZ1 & ZZ2). split. exact ZZ1. split. 2: lia.
+    subst p.
+    rewrite Zshiftl_mul_two_p by lia.
+    rewrite shift_nat_correct. rewrite Z.mul_comm. f_equal.
+    rewrite <- two_power_nat_correct.
+    apply two_power_nat_two_p.
+  - clear xNZ.
+    pose proof (Pmax_two_power_spec p) as ZZ.
+    destruct Pmax_two_power.
+    destruct ZZ as (ZZ1 & ZZ2). split. exact ZZ1. split. 2: lia.
+    subst p.
+    rewrite <- Pos2Z.opp_pos. rewrite <- Pos2Z.opp_pos.
+    rewrite Zshiftl_mul_two_p by lia.
+    rewrite shift_nat_correct.
+    rewrite <- two_power_nat_correct.
+    rewrite two_power_nat_two_p. lia.
+Qed.
+
+Lemma div2_not_odd: forall x, (2 | x) -> z_odd x = false.
+Proof.
+  intros. destruct H. rewrite H. clear H.
+  unfold z_odd, pos_odd. rewrite Z.mul_comm.
+  destruct x0; reflexivity.
+Qed.
+
+Lemma odd_is_rel_prime_2: forall x,
+    z_odd x = true -> rel_prime x 2.
+Proof.
+  intros. unfold rel_prime. constructor.
+  1,2: apply Z.divide_1_l; fail.
+  intros.
+  destruct x0.
+  - destruct H1. lia.
+  - assert (Z.pos p <= 2) as LE.
+    { apply Z.divide_pos_le. lia. assumption. }
+    assert (Z.pos p = 1 \/ Z.pos p = 2) as Z by lia.
+    destruct Z as [Z | Z].
+    + rewrite Z. apply Z.divide_1_l.
+    + exfalso. rewrite Z in H0.
+      pose proof (div2_not_odd _ H0).
+      congruence.
+  - assert (Z.pos p <= 2) as LE.
+    { apply Z.divide_pos_le. lia.
+      apply Z.divide_Zpos_Zneg_l. assumption. }
+    assert (Z.pos p = 1 \/ Z.pos p = 2) as Z by lia.
+    apply Z.divide_Zpos_Zneg_l.
+    destruct Z as [Z | Z].
+    + rewrite Z. apply Z.divide_1_l.
+    + exfalso. rewrite <- Z.divide_Zpos_Zneg_l in H0.
+      rewrite Z in H0.
+      pose proof (div2_not_odd _ H0).
+      congruence.
+Qed.
+
+Lemma odd_is_rel_prime_2pow: forall x n,
+    z_odd x = true -> rel_prime x (two_power_nat n).
+Proof.
+  induction n; intros; cbn.
+  - apply rel_prime_sym. apply rel_prime_1.
+  - rewrite two_power_nat_S.
+    apply rel_prime_mult.
+    + apply odd_is_rel_prime_2. assumption.
+    + apply IHn. assumption.
+Qed.
+
+Lemma eqmod_inverse_mul :
+  forall m a b c, b <> 0 -> (b | c) ->
+    eqmod m (a * b) 1 -> eqmod m (c / b) (c * a).
+Proof.
+  intros until c. intros NONZERO DIV EQMOD;
+  destruct DIV as (q & DIVq). subst c.
+  rewrite Z.div_mul by assumption.
+  replace q with (q * 1) at 1 by ring.
+  replace (q * b * a) with (q * (a * b)) by ring.
+  apply eqmod_mult.
+  { apply eqmod_refl. }
+  apply eqmod_sym. assumption.
+Qed.
+
+Theorem divexact_to_mul_inverse: forall n x y
+     (NONZERO: y <> 0) (EXACT: (y | x)%Z),
+    let (py, oy) := Zmax_two_power y in
+    eqmod (two_power_nat n) (x/y)
+          ((Z.shiftr x py) * (multiplicative_inverse (two_power_nat n) oy)).
+Proof.
+  intros.
+  pose proof (Zmax_two_power_spec y NONZERO) as TWO_POWER.
+  destruct Zmax_two_power as (exponent & y1).
+  destruct TWO_POWER as (ODD & SHIFT & NONNEG).
+  subst y.
+  pose proof (odd_is_rel_prime_2pow y1 n ODD) as REL_PRIME.
+  apply rel_prime_sym in REL_PRIME.
+  pose proof (multiplicative_inverse_correct _ _ REL_PRIME) as INVERSE.
+  set (z0_inv := multiplicative_inverse (two_power_nat n) y1) in *.
+  rewrite Zshiftl_mul_two_p by lia.
+  assert (two_p exponent > 0) as POW_POS.
+  { apply two_p_gt_ZERO. lia. }
+  replace  (x / (y1 * two_p exponent)) with ((x / two_p exponent) / y1); cycle 1.
+  { destruct (zlt y1 0).
+    - replace y1 with (- (- y1)) at 1 by lia.
+      rewrite Z_div_zero_opp_r; cycle 1.
+      { apply Z.mod_opp_r_z. lia.
+        destruct EXACT as (q & EQq). subst x.
+        rewrite Zshiftl_mul_two_p by lia.
+        replace  (q * (y1 * two_p exponent)) with
+          ((q * y1) * two_p exponent) by ring.
+        rewrite Z.div_mul by lia.
+        apply Z_mod_mult.
+      }
+      rewrite Zdiv_Zdiv by lia.
+      replace (y1 * two_p exponent) with (- (- (y1 * two_p exponent))) by ring.
+      rewrite Z_div_zero_opp_r; cycle 1.
+      { rewrite Z.mod_opp_r_z. lia. nia.
+        rewrite Zshiftl_mul_two_p in EXACT.
+        apply Zdivide_mod. assumption. lia. }
+      f_equal. f_equal. ring.
+    - destruct (zeq y1 0). subst y1. cbn in ODD. discriminate.
+      rewrite Zdiv_Zdiv; cycle 1. assumption. lia.
+      rewrite Z.mul_comm. reflexivity.
+  }
+  rewrite <- Zshiftr_div_two_p by lia.
+  apply eqmod_inverse_mul.
+  { intro ZERO. subst y1. cbn in ODD. discriminate. }
+  { destruct EXACT as (q & EQ). subst x.
+    rewrite Zshiftl_mul_two_p by lia.
+    rewrite Zshiftr_div_two_p by lia.
+    replace (q * (y1 * two_p exponent)) with ((q * y1) *  two_p exponent) by ring.
+    rewrite Z.div_mul by lia.
+    exists q. reflexivity.
+  }
+  rewrite Z.mul_comm. assumption.
+Qed.
+    
 (** Backwards compatibility for Hint Rewrite locality attributes. *)
 Set Warnings "-unsupported-attributes".
 
@@ -649,6 +910,93 @@ Proof.
   generalize wordsize_pos wordsize_max_unsigned; unfold max_unsigned; lia.
 Qed.
 
+
+(** exact division *)
+
+Definition divu_exact (x y : int) : option int :=
+  if negb (zeq (unsigned y) 0) && zeq ((unsigned x) mod (unsigned y)) 0
+  then Some (repr ((unsigned x) / (unsigned y)))
+  else None.
+
+Theorem divu_exact_expand: forall x y,
+    match divu_exact x y with
+    | None => True
+    | Some d =>
+      let (py, oy) := Zmax_two_power (unsigned y) in
+      d = mul (shru x (repr py)) (repr (multiplicative_inverse modulus oy))
+    end.
+Proof.
+  unfold divu_exact. intros.
+  destruct zeq as [ZERO | NONZERO]; cbn. { trivial. }
+  destruct zeq as [EXACT | INEXACT]; cbn; cycle 1. { trivial. }
+  pose proof (divexact_to_mul_inverse wordsize (unsigned x) (unsigned y) NONZERO (Zmod_divide _ _ NONZERO EXACT)) as CORRECT.
+  change (two_power_nat wordsize) with modulus in *.
+  change (eqmod modulus) with eqm in *.
+  assert (- two_power_nat wordsize < unsigned y < two_power_nat wordsize) as RANGE.
+  { pose proof (unsigned_range y) as RANGE. unfold modulus in RANGE. lia. } 
+  pose proof (Zmax_two_power_range (unsigned y) wordsize NONZERO RANGE) as SMALL.
+  clear RANGE.
+  destruct Zmax_two_power as (py & oy). cbn in SMALL.
+  fold zwordsize in SMALL.
+  unfold mul, shru.
+  apply eqm_samerepr.
+  eapply eqm_trans. exact CORRECT. clear CORRECT.
+  apply eqm_mult.
+  - apply eqm_unsigned_repr_r.
+    rewrite unsigned_repr; cycle 1.
+    { pose proof wordsize_max_unsigned. lia. }
+    apply eqm_refl.
+  - apply eqm_unsigned_repr_r. apply eqm_refl.
+Qed.
+
+Definition divs_exact (x y : int) : option int :=
+  if negb (zeq (signed y) 0) && zeq ((signed x) mod (signed y)) 0
+  then Some (repr ((signed x) / (signed y)))
+  else None.
+
+Lemma signed_0_unsigned_0: forall x, signed x = 0 <-> unsigned x = 0.
+Proof.
+  unfold signed. intros.
+  pose proof (unsigned_range x).
+  rewrite half_modulus_modulus in *.
+  destruct zlt. { intuition. }
+  lia.
+Qed.
+  
+Theorem divs_exact_expand: forall x y,
+    match divs_exact x y with
+    | None => True
+    | Some d =>
+      let (py, oy) := Zmax_two_power (signed y) in
+      d = mul (shr x (repr py)) (repr (multiplicative_inverse modulus oy))
+    end.
+Proof.
+  unfold divs_exact. intros.
+  destruct zeq as [ZERO | NONZERO]; cbn. { trivial. }
+  destruct zeq as [EXACT | INEXACT]; cbn; cycle 1. { trivial. }
+  pose proof (divexact_to_mul_inverse wordsize (signed x) (signed y) NONZERO (Zmod_divide _ _ NONZERO EXACT)) as CORRECT.
+  change (two_power_nat wordsize) with modulus in *.
+  change (eqmod modulus) with eqm in *.
+  assert (- two_power_nat wordsize < signed y < two_power_nat wordsize) as RANGE.
+  { pose proof (signed_range y) as RANGE.
+    unfold min_signed, max_signed in RANGE.
+    change  (two_power_nat wordsize) with modulus.
+    rewrite half_modulus_modulus. lia. }
+  pose proof (Zmax_two_power_range (signed y) wordsize NONZERO RANGE) as SMALL.
+  clear RANGE.
+  destruct Zmax_two_power as (py & oy). cbn in SMALL.
+  fold zwordsize in SMALL.
+  unfold mul, shru.
+  apply eqm_samerepr.
+  eapply eqm_trans. exact CORRECT. clear CORRECT.
+  apply eqm_mult.
+  - apply eqm_unsigned_repr_r.
+    rewrite unsigned_repr; cycle 1.
+    { pose proof wordsize_max_unsigned. lia. }
+    apply eqm_refl.
+  - apply eqm_unsigned_repr_r. apply eqm_refl.
+Qed.
+
 (** ** Properties of equality *)
 
 Theorem eq_sym:
@@ -1138,7 +1486,7 @@ Proof.
   unfold proj_sumbool; rewrite ! zle_true by lia; simpl.
   unfold Q, R; rewrite H2; auto.
 Qed.
-
+  
 (** ** Bit-level properties *)
 
 Definition testbit (x: int) (i: Z) : bool := Z.testbit (unsigned x) i.

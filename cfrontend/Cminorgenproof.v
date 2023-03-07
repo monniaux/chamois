@@ -1340,7 +1340,11 @@ Proof.
 - TrivialExists. inv H0; inv H1; constructor.
 - inv H0; try discriminate; inv H1; try discriminate. simpl in *.
     destruct (Int.eq i0 Int.zero
-      || Int.eq i (Int.repr Int.min_signed) && Int.eq i0 Int.mone); inv H4; TrivialExists.
+              || Int.eq i (Int.repr Int.min_signed) && Int.eq i0 Int.mone); inv H4; TrivialExists.
+- inv H0; try discriminate; inv H1; try discriminate. simpl in *.
+  destruct (_ && _); cbn in *. discriminate.
+  destruct Int.divs_exact. 2: discriminate.
+    inv H4. TrivialExists.
 - inv H0; try discriminate; inv H1; try discriminate. simpl in *.
     destruct (Int.eq i0 Int.zero); inv H4. TrivialExists.
 - inv H0; try discriminate; inv H1; try discriminate. simpl in *.
@@ -1370,7 +1374,11 @@ Proof.
 - TrivialExists. inv H0; inv H1; constructor.
 - inv H0; try discriminate; inv H1; try discriminate. simpl in *.
     destruct (Int64.eq i0 Int64.zero
-      || Int64.eq i (Int64.repr Int64.min_signed) && Int64.eq i0 Int64.mone); inv H4; TrivialExists.
+              || Int64.eq i (Int64.repr Int64.min_signed) && Int64.eq i0 Int64.mone); inv H4; TrivialExists.
+- inv H0; try discriminate; inv H1; try discriminate. simpl in *.
+  destruct (_ && _); cbn in *. discriminate.
+  destruct Int64.divs_exact. 2: discriminate.
+  inv H4. TrivialExists.
 - inv H0; try discriminate; inv H1; try discriminate. simpl in *.
     destruct (Int64.eq i0 Int64.zero); inv H4. TrivialExists.
 - inv H0; try discriminate; inv H1; try discriminate. simpl in *.

@@ -402,6 +402,19 @@ Definition divs (v1 v2: val): option val :=
   | _, _ => None
   end.
 
+Definition divs_exact (v1 v2: val): option val :=
+  match v1, v2 with
+  | Vint n1, Vint n2 =>
+      if Int.eq n1 (Int.repr Int.min_signed) && Int.eq n2 Int.mone
+      then None
+      else
+        match Int.divs_exact n1 n2 with
+        | Some v => Some (Vint v)
+        | None => None
+        end
+  | _, _ => None
+  end.
+
 Definition mods (v1 v2: val): option val :=
   match v1, v2 with
   | Vint n1, Vint n2 =>
@@ -416,6 +429,16 @@ Definition divu (v1 v2: val): option val :=
   match v1, v2 with
   | Vint n1, Vint n2 =>
       if Int.eq n2 Int.zero then None else Some(Vint(Int.divu n1 n2))
+  | _, _ => None
+  end.
+
+Definition divu_exact (v1 v2: val): option val :=
+  match v1, v2 with
+  | Vint n1, Vint n2 =>
+      match Int.divu_exact n1 n2 with
+      | Some v => Some (Vint v)
+      | None => None
+      end
   | _, _ => None
   end.
 
@@ -760,6 +783,19 @@ Definition divls (v1 v2: val): option val :=
   | _, _ => None
   end.
 
+Definition divls_exact (v1 v2: val): option val :=
+  match v1, v2 with
+  | Vlong n1, Vlong n2 =>
+      if Int64.eq n1 (Int64.repr Int64.min_signed) && Int64.eq n2 Int64.mone
+      then None
+      else
+        match Int64.divs_exact n1 n2 with
+        | Some v => Some (Vlong v)
+        | None => None
+        end
+  | _, _ => None
+  end.
+
 Definition modls (v1 v2: val): option val :=
   match v1, v2 with
   | Vlong n1, Vlong n2 =>
@@ -774,6 +810,16 @@ Definition divlu (v1 v2: val): option val :=
   match v1, v2 with
   | Vlong n1, Vlong n2 =>
       if Int64.eq n2 Int64.zero then None else Some(Vlong(Int64.divu n1 n2))
+  | _, _ => None
+  end.
+
+Definition divlu_exact (v1 v2: val): option val :=
+  match v1, v2 with
+  | Vlong n1, Vlong n2 =>
+      match Int64.divu_exact n1 n2 with
+      | Some v => Some (Vlong v)
+      | None => None
+      end
   | _, _ => None
   end.
 

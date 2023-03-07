@@ -381,7 +381,11 @@ Inductive standard_builtin : Type :=
   | BI_i64_stod
   | BI_i64_utod
   | BI_i64_stof
-  | BI_i64_utof.
+  | BI_i64_utof
+  | BI_i32_udiv_exact
+  | BI_i32_sdiv_exact
+  | BI_i64_udiv_exact
+  | BI_i64_sdiv_exact.
 
 Local Open Scope string_scope.
 
@@ -426,6 +430,10 @@ Definition standard_builtin_table : list (string * standard_builtin) :=
  :: ("__compcert_i64_utod", BI_i64_utod)
  :: ("__compcert_i64_stof", BI_i64_stof)
  :: ("__compcert_i64_utof", BI_i64_utof)
+ :: ("__builtin_divs32_exact", BI_i32_sdiv_exact)
+ :: ("__builtin_divu32_exact", BI_i32_udiv_exact)
+ :: ("__builtin_divs64_exact", BI_i64_sdiv_exact)
+ :: ("__builtin_divu64_exact", BI_i64_udiv_exact)
  :: nil.
 
 Definition standard_builtin_sig (b: standard_builtin) : signature :=
@@ -441,8 +449,11 @@ Definition standard_builtin_sig (b: standard_builtin) : signature :=
   | BI_negl =>
       mksignature (Tlong :: nil) Tlong cc_default
   | BI_addl | BI_subl | BI_i64_umulh| BI_i64_smulh 
-  | BI_i64_sdiv | BI_i64_udiv | BI_i64_smod | BI_i64_umod =>
+  | BI_i64_sdiv | BI_i64_udiv | BI_i64_smod | BI_i64_umod
+  | BI_i64_sdiv_exact | BI_i64_udiv_exact =>
       mksignature (Tlong :: Tlong :: nil) Tlong cc_default
+  | BI_i32_sdiv_exact | BI_i32_udiv_exact =>
+      mksignature (Tint :: Tint :: nil) Tint cc_default
   | BI_mull =>
       mksignature (Tint :: Tint :: nil) Tlong cc_default
   | BI_i32_bswap =>
@@ -506,6 +517,10 @@ Program Definition standard_builtin_sem (b: standard_builtin) : builtin_sem (sig
   | BI_i64_utod => mkbuiltin_n1t Tlong Tfloat Float.of_longu
   | BI_i64_stof => mkbuiltin_n1t Tlong Tsingle Float32.of_long
   | BI_i64_utof => mkbuiltin_n1t Tlong Tsingle Float32.of_longu
+  | BI_i64_sdiv_exact => mkbuiltin_v2p Tlong Val.divls_exact _ _
+  | BI_i64_udiv_exact => mkbuiltin_v2p Tlong Val.divlu_exact _ _
+  | BI_i32_sdiv_exact => mkbuiltin_v2p Tint Val.divs_exact _ _
+  | BI_i32_udiv_exact => mkbuiltin_v2p Tint Val.divu_exact _ _
   end.
 Next Obligation.
   apply Val.normalize_type.
@@ -583,4 +598,55 @@ Qed.
 Next Obligation.
   inv H; simpl; auto. inv H0; auto. destruct Int.ltu; auto.
 Qed.
-
+Next Obligation.
+  red. unfold Val.divu_exact.
+  destruct v1; trivial. destruct v2; trivial.
+  destruct Int.divu_exact; trivial.
+  constructor.
+Qed.
+Next Obligation.
+  red. unfold Val.divu_exact.
+  destruct v1; trivial. destruct v2; trivial.
+  inv H. inv H0.
+  destruct Int.divu_exact; trivial.
+Qed.
+Next Obligation.
+  red. unfold Val.divs_exact.
+  destruct v1; trivial. destruct v2; trivial.
+  destruct (_ && _). { trivial. }
+  destruct Int.divs_exact; trivial.
+  constructor.
+Qed.
+Next Obligation.
+  red. unfold Val.divs_exact.
+  destruct v1; trivial. destruct v2; trivial.
+  inv H. inv H0.
+  destruct (_ && _); trivial.
+  destruct Int.divs_exact; trivial.
+Qed.
+Next Obligation.
+  red. unfold Val.divlu_exact.
+  destruct v1; trivial. destruct v2; trivial.
+  destruct Int64.divu_exact; trivial.
+  constructor.
+Qed.
+Next Obligation.
+  red. unfold Val.divlu_exact.
+  destruct v1; trivial. destruct v2; trivial.
+  inv H. inv H0.
+  destruct Int64.divu_exact; trivial.
+Qed.
+Next Obligation.
+  red. unfold Val.divls_exact.
+  destruct v1; trivial. destruct v2; trivial.
+  destruct (_ && _). { trivial. }
+  destruct Int64.divs_exact; trivial.
+  constructor.
+Qed.
+Next Obligation.
+  red. unfold Val.divls_exact.
+  destruct v1; trivial. destruct v2; trivial.
+  inv H. inv H0.
+  destruct (_ && _); trivial.
+  destruct Int64.divs_exact; trivial.
+Qed.

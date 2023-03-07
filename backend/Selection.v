@@ -126,6 +126,7 @@ Definition sel_binop (op: Cminor.binary_operation) (arg1 arg2: expr) : expr :=
   | Cminor.Osub => sub arg1 arg2
   | Cminor.Omul => mul arg1 arg2
   | Cminor.Odiv => divs arg1 arg2
+  | Cminor.Odiv_exact => divs_exact arg1 arg2
   | Cminor.Odivu => divu arg1 arg2
   | Cminor.Omod => mods arg1 arg2
   | Cminor.Omodu => modu arg1 arg2
@@ -147,6 +148,7 @@ Definition sel_binop (op: Cminor.binary_operation) (arg1 arg2: expr) : expr :=
   | Cminor.Osubl => subl arg1 arg2
   | Cminor.Omull => mull arg1 arg2
   | Cminor.Odivl => divls arg1 arg2
+  | Cminor.Odivl_exact => divls_exact arg1 arg2
   | Cminor.Odivlu => divlu arg1 arg2
   | Cminor.Omodl => modls arg1 arg2
   | Cminor.Omodlu => modlu arg1 arg2
@@ -256,8 +258,15 @@ Definition build_case_intconst (e: expr) : case_intconst e :=
 Function sel_known_builtin (bf: builtin_function) (args: exprlist) :=
   match bf, args with
   | BI_platform b, _ =>
-    SelectOp.platform_builtin b args
-(*  | BI_standard BI_expect, a1 ::: a2 ::: Enil => Some a1 *)
+      SelectOp.platform_builtin b args
+  | BI_standard BI_i32_udiv_exact, a1 ::: a2 ::: Enil =>
+      Some (divu_exact a1 a2)
+  | BI_standard BI_i32_sdiv_exact, a1 ::: a2 ::: Enil =>
+      Some (divs_exact a1 a2)
+  | BI_standard BI_i64_udiv_exact, a1 ::: a2 ::: Enil =>
+      Some (divlu_exact a1 a2)
+  | BI_standard BI_i64_sdiv_exact, a1 ::: a2 ::: Enil =>
+      Some (divls_exact a1 a2)
   | BI_standard (BI_select ty), a1 ::: a2 ::: a3 ::: Enil =>
       Some (sel_select ty a1 a2 a3)
   | BI_standard (BI_copy ty), e1 ::: e2 ::: Enil =>
