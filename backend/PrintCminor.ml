@@ -31,7 +31,7 @@ let precedence = function
   | Evar _ -> (16, NA)
   | Econst _ -> (16, NA)
   | Eunop _ -> (15, RtoL)
-  | Ebinop((Omul|Odiv|Odivu|Omod|Omodu|Omulf|Odivf|Omulfs|Odivfs|Omull|Odivl|Odivlu|Omodl|Omodlu), _, _) -> (13, LtoR)
+  | Ebinop((Omul|Odiv|Odiv_exact|Odivu|Omod|Omodu|Omulf|Odivf|Omulfs|Odivfs|Omull|Odivl|Odivl_exact|Odivlu|Omodl|Omodlu), _, _) -> (13, LtoR)
   | Ebinop((Oadd|Osub|Oaddf|Osubf|Oaddfs|Osubfs|Oaddl|Osubl), _, _) -> (12, LtoR)
   | Ebinop((Oshl|Oshr|Oshru|Oshll|Oshrl|Oshrlu), _, _) -> (11, LtoR)
   | Ebinop((Ocmp _|Ocmpu _|Ocmpf _|Ocmpfs _|Ocmpl _|Ocmplu _), _, _) -> (10, LtoR)
@@ -96,6 +96,7 @@ let name_of_binop = function
   | Osub -> "-"
   | Omul -> "*"
   | Odiv -> "/"
+  | Odiv_exact -> "/exact"
   | Odivu -> "/u"
   | Omod -> "%"
   | Omodu -> "%u"
@@ -117,6 +118,7 @@ let name_of_binop = function
   | Osubl -> "-l"
   | Omull -> "*l"
   | Odivl -> "/l"
+  | Odivl_exact -> "/lexact"
   | Odivlu -> "/lu"
   | Omodl -> "%l"
   | Omodlu -> "%lu"

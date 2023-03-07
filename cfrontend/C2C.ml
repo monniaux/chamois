@@ -186,6 +186,15 @@ let builtins_generic = {
     [
     "__builtin_nop",
       (TVoid [], [], false);
+    (* Exact division *)
+    "__builtin_divu32_exact",
+       (TInt (IUInt, []), [TInt(IUInt, []); TInt(IUInt, [])], false);      
+    "__builtin_divs32_exact",
+       (TInt (IInt, []), [TInt(IInt, []); TInt(IInt, [])], false);      
+    "__builtin_divu64_exact",
+       (TInt (IULongLong, []), [TInt(IULongLong, []); TInt(IULongLong, [])], false);      
+    "__builtin_divs64_exact",
+       (TInt (ILongLong, []), [TInt(ILongLong, []); TInt(ILongLong, [])], false);      
     (* Integer arithmetic *)
     "__builtin_bswap64",
     (TInt(IULongLong, []), [TInt(IULongLong, [])], false);

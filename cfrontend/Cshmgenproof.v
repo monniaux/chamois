@@ -659,6 +659,44 @@ Proof.
 - eapply make_binarith_correct; eauto; intros; auto.
 Qed.
 
+Remark int64_signed_ptrofs:
+  Archi.ptr64 = true -> forall x,
+      (Int64.signed (Ptrofs.to_int64 x)) = Ptrofs.signed x.
+Proof.
+  intros. symmetry.
+  apply Ptrofs.agree64_signed. assumption.
+  apply Ptrofs.agree64_to_int. assumption.
+Qed.
+
+Remark int_signed_ptrofs:
+  Archi.ptr64 = false -> forall x,
+      (Int.signed (Ptrofs.to_int x)) = Ptrofs.signed x.
+Proof.
+  intros. symmetry.
+  apply Ptrofs.agree32_signed. assumption.
+  apply Ptrofs.agree32_to_int. assumption.
+Qed.
+
+Remark int64_repr_toint64:
+  Archi.ptr64 = true -> 
+  forall x,
+    Int64.repr x = Ptrofs.to_int64 (Ptrofs.repr x).
+Proof.
+  intros. symmetry.
+  apply Ptrofs.agree64_to_int_eq.
+  apply Ptrofs.agree64_repr. assumption.
+Qed.
+
+Remark int_repr_toint:
+  Archi.ptr64 = false -> 
+  forall x,
+    Int.repr x = Ptrofs.to_int (Ptrofs.repr x).
+Proof.
+  intros. symmetry.
+  apply Ptrofs.agree32_to_int_eq.
+  apply Ptrofs.agree32_repr. assumption.
+Qed.
+                   
 Lemma make_sub_correct: binary_constructor_correct (make_sub cunit.(prog_comp_env)) (sem_sub prog.(prog_comp_env)).
 Proof.
   red; unfold make_sub, sem_sub;
@@ -691,25 +729,38 @@ Proof.
     unfold Ptrofs.max_signed, Ptrofs.half_modulus; rewrite Ptrofs.modulus_eq64 by auto. reflexivity. }
   econstructor; eauto with cshm.
   rewrite SF, dec_eq_true. simpl.
-  predSpec Int64.eq Int64.eq_spec (Int64.repr sz) Int64.zero.
-  rewrite H in E; rewrite Int64.signed_zero in E; extlia.
+  unfold Ptrofs.divs_exact in *. rewrite E1 in H0.
+  unfold Int64.divs_exact. rewrite E.
+  destruct (zeq sz 0). discriminate. cbn in *.
   predSpec Int64.eq Int64.eq_spec (Int64.repr sz) Int64.mone.
-  rewrite H0 in E; rewrite Int64.signed_mone in E; extlia.
-  rewrite andb_false_r; simpl. unfold Vptrofs; rewrite SF. apply f_equal.
-  apply f_equal. symmetry. auto with ptrofs.
+  { rewrite H in E. rewrite Int64.signed_mone in E. lia. }
+  rewrite andb_false_r.
+  destruct (zeq (Ptrofs.signed (Ptrofs.sub i i0) mod sz) 0) as [EQ | NEQ]; cbn in *. 2: discriminate.
+  rewrite int64_signed_ptrofs by assumption. rewrite EQ.
+  destruct (zeq 0 0). 2: contradiction. cbn. inv H0.
+  unfold Vptrofs. rewrite SF. f_equal. f_equal.
+  rewrite int64_repr_toint64 by assumption.
+  reflexivity.
 + assert (E: Int.signed (Int.repr sz) = sz).
   { apply Int.signed_repr.
     replace Int.max_signed with Ptrofs.max_signed.
     generalize Int.min_signed_neg; lia.
     unfold Ptrofs.max_signed, Ptrofs.half_modulus, Ptrofs.modulus, Ptrofs.wordsize, Wordsize_Ptrofs.wordsize. rewrite SF. reflexivity.
   }
-  econstructor; eauto with cshm. rewrite SF, dec_eq_true. simpl.
-  predSpec Int.eq Int.eq_spec (Int.repr sz) Int.zero.
-  rewrite H in E; rewrite Int.signed_zero in E; extlia.
+  econstructor; eauto with cshm.
+  rewrite SF, dec_eq_true. simpl.
+  unfold Ptrofs.divs_exact in *. rewrite E1 in H0.
+  unfold Int.divs_exact. rewrite E.
+  destruct (zeq sz 0). discriminate. cbn in *.
   predSpec Int.eq Int.eq_spec (Int.repr sz) Int.mone.
-  rewrite H0 in E; rewrite Int.signed_mone in E; extlia.
-  rewrite andb_false_r; simpl. unfold Vptrofs; rewrite SF. apply f_equal. apply f_equal.
-  symmetry. auto with ptrofs.
+  { rewrite H in E. rewrite Int.signed_mone in E. lia. }
+  rewrite andb_false_r.
+  destruct (zeq (Ptrofs.signed (Ptrofs.sub i i0) mod sz) 0) as [EQ | NEQ]; cbn in *. 2: discriminate.
+  rewrite int_signed_ptrofs by assumption. rewrite EQ.
+  destruct (zeq 0 0). 2: contradiction. cbn. inv H0.
+  unfold Vptrofs. rewrite SF. f_equal. f_equal.
+  rewrite int_repr_toint by assumption.
+  reflexivity.
 - destruct Archi.ptr64 eqn:SF; inv EQ0; rewrite (transl_sizeof _ _ _ _ LINK EQ).
 + destruct va; InvEval; destruct vb; inv SEM; eauto with cshm.
   econstructor; eauto with cshm.

@@ -741,7 +741,11 @@ Definition sem_sub (cenv: composite_env) (v1:val) (t1:type) (v2: val) (t2:type) 
           if eq_block b1 b2 then
             let sz := sizeof cenv ty in
             if zlt 0 sz && zle sz Ptrofs.max_signed
-            then Some (Vptrofs (Ptrofs.divs (Ptrofs.sub ofs1 ofs2) (Ptrofs.repr sz)))
+            then
+              match Ptrofs.divs_exact (Ptrofs.sub ofs1 ofs2) (Ptrofs.repr sz) with
+              | Some w => Some (Vptrofs w)
+              | None => None
+              end
             else None
           else None
       | _, _ => None
