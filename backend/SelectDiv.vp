@@ -309,7 +309,52 @@ Definition modls (e1 e2: expr) :=
       end
   | _, _ => modls_base e1 e2
   end.
-  
+
+(* Exact integer division *)
+Definition divu_exact_imm (e1 : expr) (n2 : int) : expr :=
+  let (py, oy) := Zmax_two_power (Int.unsigned n2) in
+  mulimm (Int.repr (multiplicative_inverse Int.modulus oy))
+         (shruimm e1 (Int.repr py)). 
+      
+Nondetfunction divu_exact (e1 : expr) (e2 : expr) :=
+  match e1, e2 with
+  | e, Eop (Ointconst n2) Enil => divu_exact_imm e n2
+  | _, _ => divu e1 e2
+  end.
+
+Definition divs_exact_imm (e1 : expr) (n2 : int) : expr :=
+  let (py, oy) := Zmax_two_power (Int.signed n2) in
+  mulimm (Int.repr (multiplicative_inverse Int.modulus oy))
+         (shrimm e1 (Int.repr py)). 
+      
+Nondetfunction divs_exact (e1 : expr) (e2 : expr) :=
+  match e1, e2 with
+  | e, Eop (Ointconst n2) Enil => divs_exact_imm e n2
+  | _, _ => divs e1 e2
+  end.
+
+Definition divlu_exact_imm (e1 : expr) (n2 : int64) : expr :=
+  let (py, oy) := Zmax_two_power (Int64.unsigned n2) in
+  mullimm (Int64.repr (multiplicative_inverse Int64.modulus oy))
+         (shrluimm e1 (Int.repr py)). 
+      
+Definition divlu_exact (e1 : expr) (e2 : expr) :=
+  match is_longconst e2 with
+  | Some n2 => divlu_exact_imm e1 n2
+  | None => divlu e1 e2
+  end.
+
+Definition divls_exact_imm (e1 : expr) (n2 : int64) : expr :=
+  let (py, oy) := Zmax_two_power (Int64.signed n2) in
+  mullimm (Int64.repr (multiplicative_inverse Int64.modulus oy))
+         (shrlimm e1 (Int.repr py)). 
+      
+Definition divls_exact (e1 : expr) (e2 : expr) :=
+  match is_longconst e2 with
+  | Some n2 => divls_exact_imm e1 n2
+  | None => divls e1 e2
+  end.
+
 (** Floating-point division by a constant can also be turned into a FP
     multiplication by the inverse constant, but only for powers of 2. *)
 

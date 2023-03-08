@@ -287,10 +287,10 @@ Definition make_sub (ce: composite_env) (e1: expr) (ty1: type) (e2: expr) (ty2: 
       do sz <- sizeof ce ty;
       if Archi.ptr64 then
         let n := make_longconst (Int64.repr sz) in
-        OK (Ebinop Odivl (Ebinop Osubl e1 e2) n)
+        OK (Ebinop Odivl_exact (Ebinop Osubl e1 e2) n)
       else
         let n := make_intconst (Int.repr sz) in
-        OK (Ebinop Odiv (Ebinop Osub e1 e2) n)
+        OK (Ebinop Odiv_exact (Ebinop Osub e1 e2) n)
   | sub_case_pl ty =>
       do sz <- sizeof ce ty;
       if Archi.ptr64 then

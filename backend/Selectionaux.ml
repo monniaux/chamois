@@ -42,7 +42,7 @@ let cost_binop = function
   | Oexpect _ -> 0
   | Oadd  | Osub -> 1
   | Omul -> 2
-  | Odiv  | Odivu | Omod  | Omodu -> assert false
+  | Odiv  | Odiv_exact | Odivu | Omod  | Omodu -> assert false
   | Oand  | Oor   | Oxor  | Oshl  | Oshr  | Oshru -> 1
   | Oaddf | Osubf | Omulf -> 2
   | Odivf -> 10
@@ -50,7 +50,7 @@ let cost_binop = function
   | Odivfs -> 10
   | Oaddl | Osubl -> if Archi.splitlong then 3 else 1
   | Omull -> if Archi.splitlong then 6 else 2
-  | Odivl | Odivlu | Omodl | Omodlu -> assert false
+  | Odivl | Odivl_exact | Odivlu | Omodl | Omodlu -> assert false
   | Oandl | Oorl  | Oxorl -> if Archi.splitlong then 2 else 1
   | Oshll | Oshrl | Oshrlu -> if Archi.splitlong then 4 else 1
   | Ocmp _ | Ocmpu _ -> 2

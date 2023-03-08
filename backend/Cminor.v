@@ -83,6 +83,7 @@ Inductive binary_operation : Type :=
   | Osub: binary_operation                 (**r integer subtraction *)
   | Omul: binary_operation                 (**r integer multiplication *)
   | Odiv: binary_operation                 (**r integer signed division *)
+  | Odiv_exact: binary_operation           (**r integer exact signed division *)
   | Odivu: binary_operation                (**r integer unsigned division *)
   | Omod: binary_operation                 (**r integer signed modulus *)
   | Omodu: binary_operation                (**r integer unsigned modulus *)
@@ -104,6 +105,7 @@ Inductive binary_operation : Type :=
   | Osubl: binary_operation                (**r long subtraction *)
   | Omull: binary_operation                (**r long multiplication *)
   | Odivl: binary_operation                (**r long signed division *)
+  | Odivl_exact: binary_operation          (**r long exact signed division *)
   | Odivlu: binary_operation               (**r long unsigned division *)
   | Omodl: binary_operation                (**r long signed modulus *)
   | Omodlu: binary_operation               (**r long unsigned modulus *)
@@ -308,6 +310,7 @@ Definition eval_binop
   | Osub => Some (Val.sub arg1 arg2)
   | Omul => Some (Val.mul arg1 arg2)
   | Odiv => Val.divs arg1 arg2
+  | Odiv_exact => Val.divs_exact arg1 arg2
   | Odivu => Val.divu arg1 arg2
   | Omod => Val.mods arg1 arg2
   | Omodu => Val.modu arg1 arg2
@@ -329,6 +332,7 @@ Definition eval_binop
   | Osubl => Some (Val.subl arg1 arg2)
   | Omull => Some (Val.mull arg1 arg2)
   | Odivl => Val.divls arg1 arg2
+  | Odivl_exact => Val.divls_exact arg1 arg2
   | Odivlu => Val.divlu arg1 arg2
   | Omodl => Val.modls arg1 arg2
   | Omodlu => Val.modlu arg1 arg2

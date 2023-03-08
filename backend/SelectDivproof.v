@@ -970,4 +970,347 @@ Proof.
 - apply eval_divfs_base; trivial.
 Qed.
 
+(* Exact division *)
+Lemma divu_exact_is_divu:
+  forall x y z,
+    Val.divu_exact x y = Some z -> Val.divu x y = Some z.
+Proof.
+  destruct x; cbn; intros; try discriminate.
+  destruct y; cbn; intros; try discriminate.
+  unfold Int.divu_exact in *.
+  unfold Int.eq. change (Int.unsigned Int.zero) with 0.
+  destruct zeq; cbn in *. discriminate.
+  destruct zeq; cbn in *. 2: discriminate.
+  exact H.
+Qed.
+
+Theorem eval_divu_exact_imm:
+  forall le a x n2 z,
+    eval_expr ge sp e m le a x ->
+    Val.divu_exact x (Vint n2) = Some z ->
+    exists v : val,
+      eval_expr ge sp e m le (divu_exact_imm a n2) v /\ Val.lessdef z v.
+Proof.
+  intros.
+  destruct x; cbn in H0; try discriminate.
+  unfold divu_exact_imm.
+  pose proof (Int.divu_exact_expand i n2) as EXPAND.
+  unfold Int.divu_exact in *.
+  destruct zeq as [ZERO | NONZERO]; cbn in *. discriminate.
+  destruct zeq; cbn in *. 2: discriminate.
+  inv H0.
+  assert (- two_power_nat Int.wordsize < Int.unsigned n2 < two_power_nat Int.wordsize) as RANGE.
+  { pose proof (Int.unsigned_range n2).
+    unfold Int.modulus in *. lia. }
+  pose proof (Zmax_two_power_range (Int.unsigned n2) _ NONZERO RANGE) as PWR_RANGE.
+  clear RANGE.
+  destruct Zmax_two_power.  cbn in PWR_RANGE.
+  set (inv := (multiplicative_inverse Int.modulus z0)).
+  exploit (eval_shruimm prog sp e m (Int.repr z)). exact H.
+  intros (v1 & EVAL1 & LESSDEF1).
+  cbn in LESSDEF1.
+  unfold Int.ltu in LESSDEF1.
+  change (Int.unsigned Int.iwordsize) with 32 in LESSDEF1.
+  destruct zlt in LESSDEF1; cycle 1.
+  { rewrite Int.unsigned_repr in g; cycle 1.
+    { change Int.max_unsigned with 4294967295. lia. }
+    lia.
+  }
+  inv LESSDEF1.
+  exploit (eval_mulimm prog sp e m (Int.repr inv)). exact EVAL1.
+  intros (v& EVAL2 & LESSDEF2). cbn in LESSDEF2.
+  fold inv in EXPAND. rewrite <- EXPAND in LESSDEF2.
+  exists v. auto.
+Qed.
+                                                                   
+Theorem eval_divu_exact:
+  forall le a b x y z,
+  eval_expr ge sp e m le a x ->
+  eval_expr ge sp e m le b y ->
+  Val.divu_exact x y = Some z ->
+  exists v, eval_expr ge sp e m le (divu_exact a b) v /\ Val.lessdef z v.
+Proof.
+  intros.
+  unfold divu_exact.
+  destruct (divu_exact_match a b); cycle 1.
+  { eapply eval_divu. eassumption. eassumption.
+    apply divu_exact_is_divu. assumption. }
+  inv H0. inv H5. inv H7.
+  exploit eval_divu_exact_imm. exact H. exact H1. auto.
+Qed.
+
+Lemma exact_div_rounding_indifferent:
+  forall x y (MOD : x mod y = 0), (x ÷ y) = (x / y).
+Proof.
+  intros.
+  destruct (zlt 0 y).
+  - destruct (zle 0 x).
+    + apply Zquot_Zdiv_pos; lia.
+    + replace x with (- - x) at 1 by lia.
+      rewrite Zquot_opp_l.
+      rewrite Zquot_Zdiv_pos by lia.
+      rewrite Z_div_zero_opp_full by assumption.
+      lia.
+  - replace y with (- - y) at 1 by lia.
+    rewrite Zquot_opp_r.
+    destruct (zle 0 x).
+    + rewrite Zquot_Zdiv_pos by lia.
+      rewrite Z_div_zero_opp_r by lia.
+      lia.
+    + replace x with (- - x) at 1 by lia.
+      rewrite Zquot_opp_l.
+      rewrite Zquot_Zdiv_pos by lia.
+      rewrite Zdiv_opp_opp. lia.
+Qed.
+
+Lemma divs_exact_is_divs:
+  forall x y z,
+    Val.divs_exact x y = Some z -> Val.divs x y = Some z.
+Proof.
+  destruct x; cbn; intros; try discriminate.
+  destruct y; cbn; intros; try discriminate.
+  unfold Int.divs_exact in *.
+  unfold Int.eq in *.
+  destruct (_ && _) eqn:BAD. discriminate.
+  change (Int.unsigned Int.zero) with 0.
+  destruct (zeq (Int.unsigned i0) 0).
+  { destruct (zeq (Int.signed i0) 0). discriminate.
+    apply Int.signed_0_unsigned_0 in e0. contradiction. }
+  destruct (zeq (Int.signed i0) 0); cbn in H. discriminate.
+  cbn. destruct zeq in H; cbn in H. 2: discriminate.
+  inv H. unfold Int.divs.
+  f_equal. f_equal. f_equal.
+  apply exact_div_rounding_indifferent. assumption.
+Qed.
+
+Theorem eval_divs_exact_imm:
+  forall le a x n2 z,
+    eval_expr ge sp e m le a x ->
+    Val.divs_exact x (Vint n2) = Some z ->
+    exists v : val,
+      eval_expr ge sp e m le (divs_exact_imm a n2) v /\ Val.lessdef z v.
+Proof.
+  intros.
+  destruct x; cbn in H0; try discriminate.
+  unfold divs_exact_imm.
+  pose proof (Int.divs_exact_expand i n2) as EXPAND.
+  unfold Int.divs_exact in *.
+  destruct (_ && _) eqn:BAD in H0. discriminate.
+  destruct (zeq (Int.signed n2) 0) as [ZERO | NONZERO]; cbn in *. discriminate.
+  destruct zeq; cbn in *. 2: discriminate.
+  inv H0.
+  assert (- two_power_nat Int.wordsize < Int.signed n2 < two_power_nat Int.wordsize) as RANGE.
+  { pose proof (Int.signed_range n2).
+    unfold Int.min_signed, Int.max_signed in *.
+    change Int.half_modulus with 2147483648 in *.
+    change (two_power_nat Int.wordsize) with 4294967296. lia. }
+  pose proof (Zmax_two_power_range (Int.signed n2) _ NONZERO RANGE) as PWR_RANGE.
+  clear RANGE.
+  destruct Zmax_two_power.  cbn in PWR_RANGE.
+  set (inv := (multiplicative_inverse Int.modulus z0)).
+  exploit (eval_shrimm prog sp e m (Int.repr z)). exact H.
+  intros (v1 & EVAL1 & LESSDEF1).
+  cbn in LESSDEF1.
+  unfold Int.ltu in LESSDEF1.
+  change (Int.unsigned Int.iwordsize) with 32 in LESSDEF1.
+  destruct zlt in LESSDEF1; cycle 1.
+  { rewrite Int.unsigned_repr in g; cycle 1.
+    { change Int.max_unsigned with 4294967295. lia. }
+    lia.
+  }
+  inv LESSDEF1.
+  exploit (eval_mulimm prog sp e m (Int.repr inv)). exact EVAL1.
+  intros (v& EVAL2 & LESSDEF2). cbn in LESSDEF2.
+  fold inv in EXPAND. rewrite <- EXPAND in LESSDEF2.
+  exists v; auto.
+Qed.
+                                                                   
+Theorem eval_divs_exact:
+  forall le a b x y z,
+  eval_expr ge sp e m le a x ->
+  eval_expr ge sp e m le b y ->
+  Val.divs_exact x y = Some z ->
+  exists v, eval_expr ge sp e m le (divs_exact a b) v /\ Val.lessdef z v.
+Proof.
+  intros.
+  unfold divs_exact.
+  destruct (divs_exact_match a b); cycle 1.
+  { eapply eval_divs. eassumption. eassumption.
+    apply divs_exact_is_divs. assumption. }
+  inv H0. inv H5. inv H7.
+  exploit eval_divs_exact_imm. exact H. exact H1. auto.
+Qed.
+
+(* Exact long division *)
+Lemma divlu_exact_is_divlu:
+  forall x y z,
+    Val.divlu_exact x y = Some z -> Val.divlu x y = Some z.
+Proof.
+  destruct x; cbn; intros; try discriminate.
+  destruct y; cbn; intros; try discriminate.
+  unfold Int64.divu_exact in *.
+  unfold Int64.eq. change (Int64.unsigned Int64.zero) with 0.
+  destruct zeq; cbn in *. discriminate.
+  destruct zeq; cbn in *. 2: discriminate.
+  exact H.
+Qed.
+
+Theorem eval_divlu_exact_imm:
+  forall le a x n2 z,
+    eval_expr ge sp e m le a x ->
+    Val.divlu_exact x (Vlong n2) = Some z ->
+    exists v : val,
+      eval_expr ge sp e m le (divlu_exact_imm a n2) v /\ Val.lessdef z v.
+Proof.
+  intros.
+  destruct x; cbn in H0; try discriminate.
+  unfold divlu_exact_imm.
+  pose proof (Int64.divu_exact_expand i n2) as EXPAND.
+  unfold Int64.divu_exact in *.
+  destruct zeq as [ZERO | NONZERO]; cbn in *. discriminate.
+  destruct zeq; cbn in *. 2: discriminate.
+  inv H0.
+  assert (- two_power_nat Int64.wordsize < Int64.unsigned n2 < two_power_nat Int64.wordsize) as RANGE.
+  { pose proof (Int64.unsigned_range n2).
+    unfold Int64.modulus in *. lia. }
+  pose proof (Zmax_two_power_range (Int64.unsigned n2) _ NONZERO RANGE) as PWR_RANGE.
+  clear RANGE.
+  destruct Zmax_two_power.  cbn in PWR_RANGE.
+  set (inv := (multiplicative_inverse Int64.modulus z0)).
+  exploit eval_shrluimm; try eassumption.
+  instantiate (1 := (Int.repr z)).
+  intros (v1 & EVAL1 & LESSDEF1).
+  cbn in LESSDEF1.
+  unfold Int.ltu in LESSDEF1.
+  change (Int.unsigned Int64.iwordsize') with 64 in LESSDEF1.
+  destruct zlt in LESSDEF1; cycle 1.
+  { rewrite Int.unsigned_repr in g; cycle 1.
+    { change Int.max_unsigned with 4294967295. lia. }
+    lia.
+  }
+  inv LESSDEF1.
+  exploit eval_mullimm; try eassumption.
+  instantiate (1 := Int64.repr inv).
+  intros (v& EVAL2 & LESSDEF2). cbn in LESSDEF2.
+  fold inv in EXPAND.
+  unfold Int64.shru in EXPAND.
+  rewrite Int64.unsigned_repr in EXPAND; cycle 1.
+  { change Int64.max_unsigned with 18446744073709551615. lia. }
+  unfold Int64.shru' in LESSDEF2.
+  rewrite Int.unsigned_repr in LESSDEF2; cycle 1.
+  { change Int.max_unsigned with 4294967295. lia. }
+  fold inv in EXPAND.
+  rewrite <- EXPAND in LESSDEF2.
+  exists v. auto.
+Qed.
+                                                                   
+Theorem eval_divlu_exact:
+  forall le a b x y z,
+  eval_expr ge sp e m le a x ->
+  eval_expr ge sp e m le b y ->
+  Val.divlu_exact x y = Some z ->
+  exists v, eval_expr ge sp e m le (divlu_exact a b) v /\ Val.lessdef z v.
+Proof.
+  intros. unfold divlu_exact.
+  destruct is_longconst eqn:CONST.
+  { exploit is_longconst_sound. exact CONST. exact H0.
+    intro EQy. subst y.
+    exploit eval_divlu_exact_imm. exact H. eassumption.
+    auto.
+  }
+  pose proof (divlu_exact_is_divlu _ _ _ H1) as DIV.
+  exploit eval_divlu. exact H. exact H0. eassumption.
+  auto.
+Qed.
+
+Lemma divls_exact_is_divls:
+  forall x y z,
+    Val.divls_exact x y = Some z -> Val.divls x y = Some z.
+Proof.
+  destruct x; cbn; intros; try discriminate.
+  destruct y; cbn; intros; try discriminate.
+  unfold Int64.divs_exact in *.
+  unfold Int64.eq in *.
+  destruct (_ && _) eqn:BAD. discriminate.
+  change (Int64.unsigned Int64.zero) with 0.
+  destruct (zeq (Int64.unsigned i0) 0).
+  { destruct (zeq (Int64.signed i0) 0). discriminate.
+    apply Int64.signed_0_unsigned_0 in e0. contradiction. }
+  destruct (zeq (Int64.signed i0) 0); cbn in H. discriminate.
+  cbn. destruct zeq in H; cbn in H. 2: discriminate.
+  inv H. unfold Int64.divs.
+  f_equal. f_equal. f_equal.
+  apply exact_div_rounding_indifferent. assumption.
+Qed.
+
+Theorem eval_divls_exact_imm:
+  forall le a x n2 z,
+    eval_expr ge sp e m le a x ->
+    Val.divls_exact x (Vlong n2) = Some z ->
+    exists v : val,
+      eval_expr ge sp e m le (divls_exact_imm a n2) v /\ Val.lessdef z v.
+Proof.
+  intros.
+  destruct x; cbn in H0; try discriminate.
+  unfold divls_exact_imm.
+  pose proof (Int64.divs_exact_expand i n2) as EXPAND.
+  unfold Int64.divs_exact in *.
+  destruct (_ && _) eqn:BAD in H0. discriminate.
+  destruct (zeq (Int64.signed n2) 0) as [ZERO | NONZERO]; cbn in *. discriminate.
+  destruct zeq; cbn in *. 2: discriminate.
+  inv H0.
+  assert (- two_power_nat Int64.wordsize < Int64.signed n2 < two_power_nat Int64.wordsize) as RANGE.
+  { pose proof (Int64.signed_range n2).
+    unfold Int64.min_signed, Int64.max_signed in *.
+    change Int64.half_modulus with 9223372036854775808 in *.
+    change (two_power_nat Int64.wordsize) with 18446744073709551616. lia. }
+  pose proof (Zmax_two_power_range (Int64.signed n2) _ NONZERO RANGE) as PWR_RANGE.
+  clear RANGE.
+  destruct Zmax_two_power.  cbn in PWR_RANGE.
+  set (inv := (multiplicative_inverse Int64.modulus z0)).
+  exploit eval_shrlimm; try eassumption.
+  instantiate (1 := Int.repr z).
+  intros (v1 & EVAL1 & LESSDEF1).
+  cbn in LESSDEF1.
+  unfold Int.ltu in LESSDEF1.
+  change (Int.unsigned Int64.iwordsize') with 64 in LESSDEF1.
+  destruct zlt in LESSDEF1; cycle 1.
+  { rewrite Int.unsigned_repr in g; cycle 1.
+    { change Int.max_unsigned with 4294967295. lia. }
+    lia.
+  }
+  inv LESSDEF1.
+  exploit eval_mullimm; try eassumption.
+  instantiate (1 := Int64.repr inv).
+  intros (v& EVAL2 & LESSDEF2). cbn in LESSDEF2.
+  fold inv in EXPAND. fold inv.
+  unfold Int64.shr in EXPAND.
+  rewrite Int64.unsigned_repr in EXPAND; cycle 1.
+  { change Int64.max_unsigned with 18446744073709551615. lia. }
+  unfold Int64.shr' in LESSDEF2.
+  rewrite Int.unsigned_repr in LESSDEF2; cycle 1.
+  { change Int.max_unsigned with 4294967295. lia. }
+  rewrite <- EXPAND in LESSDEF2.
+  exists v; auto.
+Qed.
+                                                                   
+Theorem eval_divls_exact:
+  forall le a b x y z,
+  eval_expr ge sp e m le a x ->
+  eval_expr ge sp e m le b y ->
+  Val.divls_exact x y = Some z ->
+  exists v, eval_expr ge sp e m le (divls_exact a b) v /\ Val.lessdef z v.
+Proof.
+  intros. unfold divls_exact.
+  destruct is_longconst eqn:CONST.
+  { exploit is_longconst_sound. exact CONST. exact H0.
+    intro EQy. subst y.
+    exploit eval_divls_exact_imm. exact H. eassumption.
+    auto.
+  }
+  pose proof (divls_exact_is_divls _ _ _ H1) as DIV.
+  exploit eval_divls. exact H. exact H0. eassumption.
+  auto.
+Qed.
+
 End CMCONSTRS.
