@@ -463,7 +463,8 @@ let cmdline_actions =
   @ f_opt "cse3-conditions" option_fcse3_conditions
   @ f_opt "move-loop-invariants" option_fmove_loop_invariants
   @ f_opt "redundancy" option_fredundancy
-  @ [ Exact "-mtune", String (fun s -> option_mtune := s) ]
+  @ [ Exact "-mtune", String (fun s -> option_mtune := s);
+      Exact "-mcpu", String (fun s -> option_mcpu := s) ]
   @ f_opt "lct" option_flct
   @ f_opt "lct-trap" option_flct_trap
   @ f_opt "lct-sr" option_flct_sr
