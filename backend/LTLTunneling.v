@@ -125,7 +125,7 @@ Definition check_bblock (td: UF) (pc:node) (bb: bblock): res unit
    end.
 
 Definition check_code (td: UF) (c:code): res unit
-  := PTree.fold (fun ok pc bb => do _ <- ok; check_bblock td pc bb) c (OK tt).
+  := PTree.fold (fun ok pc bb => do dummy <- ok; check_bblock td pc bb) c (OK tt).
 
 (** The second pass rewrites all LTL instructions, replacing every
   successor [s] of every instruction by [t s], the canonical representative
@@ -150,7 +150,7 @@ Definition tunnel_function (f: LTL.function) : res LTL.function :=
   let td := branch_target f in
   let c := (fn_code f) in
   if check_included td c then 
-    do _ <- check_code td c ; OK
+    do dummy <- check_code td c ; OK
     (mkfunction
       (fn_sig f)
       (fn_stacksize f)

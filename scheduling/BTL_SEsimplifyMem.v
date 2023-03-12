@@ -1007,7 +1007,7 @@ Program Definition test_address_eq (a0 a1 : address): {a0=a1}+{True} :=
           (option_eq eq_aval (a_aval a0) (a_aval a1))))
   then in_left else in_right.
 Next Obligation.
-  decompose [Logic.and] H.
+  intuition.    
   destruct a0, a1; simpl in *; subst; reflexivity.
 Qed.
 

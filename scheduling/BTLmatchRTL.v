@@ -172,7 +172,7 @@ Definition verify_is_copy dupmap cfg (indirect: bool) n n' :=
 Fixpoint verify_is_copy_list dupmap cfg indirect ln ln' :=
   match ln with
   | n::ln => match ln' with
-             | n'::ln' => do _ <- verify_is_copy dupmap cfg indirect n n';
+             | n'::ln' => do dummy <- verify_is_copy dupmap cfg indirect n n';
                           verify_is_copy_list dupmap cfg indirect ln ln'
              | nil => Error (msg "BTL.verify_is_copy_list: ln' bigger than ln") end
   | nil => match ln' with
@@ -475,7 +475,7 @@ Proof.
 Qed.
 
 Definition verify_function dupmap f f' indirect: res unit :=
-  do _ <- verify_is_copy dupmap (fn_code f) indirect (fn_entrypoint f) (RTL.fn_entrypoint f');
+  do dst <- verify_is_copy dupmap (fn_code f) indirect (fn_entrypoint f) (RTL.fn_entrypoint f');
   verify_cfg dupmap (fn_code f) (RTL.fn_code f') indirect.
 
 Lemma verify_function_correct dupmap f f' indirect tt:

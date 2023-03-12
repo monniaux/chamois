@@ -553,8 +553,9 @@ Proof.
            rewrite H0 in FIND_SOUND.
            rewrite FIND_SOUND; auto.
            unfold fmap_sem.
-           change ((fst (preanalysis tenv f)) # pc)
-                  with (@PMap.get (option RELATION.t) pc (@fst invariants analysis_hints (preanalysis tenv f))).
+           Set Printing All.
+           change RB.t with (option RELATION.t).
+           fold invs.
            rewrite INV_PC.
            assumption.
         ** apply exec_Iop with (op := op) (args := (subst_args (ctx:=(context_from_hints (snd (preanalysis tenv f)))) (fst (preanalysis tenv f)) pc args)).
@@ -567,8 +568,8 @@ Proof.
            assumption.
            }
            unfold fmap_sem.
-           change ((fst (preanalysis tenv f)) # pc)
-                  with (@PMap.get (option RELATION.t) pc (@fst invariants analysis_hints (preanalysis tenv f))).
+           change RB.t with (option RELATION.t).
+           fold invs.
            rewrite INV_PC.
            assumption.
       * apply exec_Iop with (op := op) (args := (subst_args (ctx:=(context_from_hints (snd (preanalysis tenv f)))) (fst (preanalysis tenv f)) pc args)).
@@ -582,8 +583,8 @@ Proof.
            assumption.
            }
            unfold fmap_sem.
-           change ((fst (preanalysis tenv f)) # pc)
-                  with (@PMap.get (option RELATION.t) pc (@fst invariants analysis_hints (preanalysis tenv f))).
+           change RB.t with (option RELATION.t).
+           fold invs.
            rewrite INV_PC.
            assumption.
     + econstructor; eauto.
@@ -633,8 +634,8 @@ Proof.
               rewrite LOAD in FIND_SOUND. (* LOAD *)
               rewrite FIND_SOUND; auto.
               unfold fmap_sem.
-              change ((fst (preanalysis tenv f)) # pc)
-                     with (@PMap.get (option RELATION.t) pc (@fst invariants analysis_hints (preanalysis tenv f))).
+              change RB.t with (option RELATION.t).
+              fold invs.
               rewrite INV_PC.
               assumption.
            ** apply exec_Iload with (trap := trap) (chunk := chunk) (addr := addr) (args := (subst_args (ctx:=(context_from_hints (snd (preanalysis tenv f)))) (fst (preanalysis tenv f)) pc args)); trivial.
@@ -648,8 +649,8 @@ Proof.
               assumption.
               }
               unfold fmap_sem.
-              change ((fst (preanalysis tenv f)) # pc)
-                     with (@PMap.get (option RELATION.t) pc (@fst invariants analysis_hints (preanalysis tenv f))).
+              change RB.t with (option RELATION.t).
+              fold invs.
               rewrite INV_PC.
               assumption.
         -- apply exec_Iload with (chunk := chunk) (trap := trap) (addr := addr) (args := (subst_args (ctx:=(context_from_hints (snd (preanalysis tenv f)))) (fst (preanalysis tenv f)) pc args)); trivial.
@@ -663,8 +664,8 @@ Proof.
            assumption.
            }
            unfold fmap_sem.
-           change ((fst (preanalysis tenv f)) # pc)
-                  with (@PMap.get (option RELATION.t) pc (@fst invariants analysis_hints (preanalysis tenv f))).
+           change RB.t with (option RELATION.t).
+           fold invs.
            rewrite INV_PC.
            assumption.
       * econstructor; eauto.
@@ -714,8 +715,8 @@ Proof.
                  rewrite LOAD in FIND_SOUND; auto. (* LOAD *)
                  rewrite FIND_SOUND; auto.
                  unfold fmap_sem.
-                 change ((fst (preanalysis tenv f)) # pc)
-                        with (@PMap.get (option RELATION.t) pc (@fst invariants analysis_hints (preanalysis tenv f))).
+                 change RB.t with (option RELATION.t).
+                 fold invs.
                  rewrite INV_PC.
                  assumption.
               ** apply exec_Iload with (trap := NOTRAP) (chunk := chunk) (addr := addr) (args := (subst_args (ctx:=(context_from_hints (snd (preanalysis tenv f)))) (fst (preanalysis tenv f)) pc args)); trivial.
@@ -729,8 +730,8 @@ Proof.
                  intros a EVAL'; rewrite EVAL in EVAL'; inv EVAL'. apply LOAD; auto.
                  }
                  unfold fmap_sem.
-                 change ((fst (preanalysis tenv f)) # pc)
-                        with (@PMap.get (option RELATION.t) pc (@fst invariants analysis_hints (preanalysis tenv f))).
+                 change RB.t with (option RELATION.t).
+                 fold invs.
                  rewrite INV_PC.
                  assumption.
            ++ apply exec_Iload with (trap := NOTRAP) (chunk := chunk) (addr := addr) (args := (subst_args (ctx:=(context_from_hints (snd (preanalysis tenv f)))) (fst (preanalysis tenv f)) pc args)); trivial.
@@ -744,8 +745,8 @@ Proof.
               intros a EVAL'; rewrite EVAL in EVAL'; inv EVAL'. apply LOAD; auto.
               }
               unfold fmap_sem.
-              change ((fst (preanalysis tenv f)) # pc)
-                     with (@PMap.get (option RELATION.t) pc (@fst invariants analysis_hints (preanalysis tenv f))).
+              change RB.t with (option RELATION.t).
+              fold invs.
               rewrite INV_PC.
               assumption.
         -- econstructor; eauto.
@@ -791,8 +792,8 @@ Proof.
                  rewrite EVAL in FIND_SOUND. (* ADDR *)
                  rewrite FIND_SOUND; auto.
                  unfold fmap_sem.
-                 change ((fst (preanalysis tenv f)) # pc)
-                        with (@PMap.get (option RELATION.t) pc (@fst invariants analysis_hints (preanalysis tenv f))).
+                 change RB.t with (option RELATION.t).
+                 fold invs.
                  rewrite INV_PC.
                  assumption.
               ** apply exec_Iload with (trap := NOTRAP) (chunk := chunk) (addr := addr) (args := (subst_args (ctx:=(context_from_hints (snd (preanalysis tenv f)))) (fst (preanalysis tenv f)) pc args)); trivial.
@@ -806,8 +807,8 @@ Proof.
                  intros a EVAL'; rewrite EVAL in EVAL'; inv EVAL'.
                  }
                  unfold fmap_sem.
-                 change ((fst (preanalysis tenv f)) # pc)
-                        with (@PMap.get (option RELATION.t) pc (@fst invariants analysis_hints (preanalysis tenv f))).
+                 change RB.t with (option RELATION.t).
+                 fold invs.
                  rewrite INV_PC.
                  assumption.
            ++ apply exec_Iload with (trap := NOTRAP) (chunk := chunk) (addr := addr) (args := (subst_args (ctx:=(context_from_hints (snd (preanalysis tenv f)))) (fst (preanalysis tenv f)) pc args)); trivial.
@@ -821,8 +822,8 @@ Proof.
               intros a EVAL'; rewrite EVAL in EVAL'; inv EVAL'.
               }
               unfold fmap_sem.
-              change ((fst (preanalysis tenv f)) # pc)
-                     with (@PMap.get (option RELATION.t) pc (@fst invariants analysis_hints (preanalysis tenv f))).
+              change RB.t with (option RELATION.t).
+              fold invs.
               rewrite INV_PC.
               assumption.
         -- econstructor; eauto.
