@@ -1056,6 +1056,8 @@ Definition hlog (log: logger unit) (hct: hashConsing term) (hcl: hashConsing lis
       next_log hcl s
     ).
 
+Set Program Naming.
+
 Program Definition verb_bblock_simu_test (p1 p2: bblock): ?? bool :=
   DO dict_info <~ make_dict (mk_hash_params (fun _ => RET tt));;
   DO log1 <~ count_logger ();;

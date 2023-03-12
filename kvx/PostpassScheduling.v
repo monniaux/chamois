@@ -50,6 +50,8 @@ Definition check_size bb :=
     then Error (msg "PostpassSchedulingproof.check_size")
   else OK tt.
 
+Set Program Naming.
+
 Program Definition concat2 (bb bb': bblock) : res bblock :=
   do ch <- check_size bb;
   do ch' <- check_size bb';
