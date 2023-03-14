@@ -18,48 +18,53 @@
 
 <<
 
-(0) = Source symbolic execution: sexec_correct
-(1) = Symbolic simulation test
-(2) = Coming back to concrete states: sexec_exact.
-(3) = final_step_simulation
-(4) = sfv_equiv
+(0) = Initial symbolic states: sis_source_correct & sis_target_correct
+(1) = Source symbolic execution: sexec_correct
+(2) = Symbolic simulation test
+(3) = Coming back to concrete states: sexec_exact.
+(4) = final_step_simulation + sfv_equiv
 
-       stk1          stk1                     stk2          stk2
-        f1            f1                       f2            f2
-       csS +++++++++ ssS -------------------> ssI ++++++++++ csI
+       stk0          stk0                     stk1          stk1
+        f0            f0                       f1            f1
+               . . . . . . . . . . . . . . . . . . . . .
+             .                                           .
+           .                                               .
+         .    (0)                                     (0)    .
+       cs0 +++++++++ ss0                      ss1 ++++++++++ cs1
         |             |                        |              |
         |             |                        |              |
         |             |                        |              |
-        |    (0)      |          (1)           |      (2)     |
+        |    (1)      |                        |      (3)     |
         |             |                        |              |
         |             |                        |              |
         |             |                        |              |
         |             |                        |              |
-        V             V                        V              V
-       cfE +++++++++ sfE -------------------> sfIE ++++++++ cfIE
-        |             |                        |              |
-        |    (4)      |          (3)           |      (4)     |
-        |             |                        |              |
-        V             V                        V              V
-       csE +++++++++ ssE -------------------> ssIE ++++++++ ssIE
+        V             V          (2)           V              V
+       cf0' ++++++++ sf0 ==================== sf1' ++++++++ cf1'
+        |                                                     |
+        |                                                     |
+        |                        (4)                          |
+        V                                                     V
+       cs0' . . . . . . . . . . . . . . . . . . . . . . . . cs1'
 
   Legend:
     - cs* -> concrete states
     - cf* -> concrete final states (i.e. concrete state + final value)
     - ss* -> symbolic states
     - sf* -> symbolic final states (i.e. symbolic state + symbolic final value)
-    - *S -> Start
-    - *E -> Exec
-    - *I -> Invariant
-    - *EI -> Exec then Invariant
-    - *IE -> Invariant then Exec
+    - *0  -> Source initial state
+    - *1  -> Target initial state
+    - *0' -> Source final state
+    - *1' -> Target final state
+    - "...." is match_invs / match_states
     - "++++" is sem_sistates (+ sfv_equiv for final states)
-    - "--->" is tr_sis
+    - "====" is match_sexec_si
 
   Remark:
-   - csS = <sp,rs0,m0>
-   - by tr_sis_intro_match_si and tr_sis_elim_match_si,
-     tr_sis on the symbolic states is equivalent to match_si on the concrete states
+   - cs0 = <sp,rs0,m0>
+   - tr_sis is used to define ssS and ssI using tr_sis_elim_match_si
+     and to deduce properties on the concrete states from match_sexec_si
+     using tr_sis_intro_match_si
 
 >>
 
@@ -70,7 +75,7 @@ Require Import Coqlib Events Errors OptionMonad.
 Require Import RTL BTL BTL_SEtheory.
 Require Import BTLmatchRTL BTL_BlockSimulation.
 Require Import ValueDomain.
-Require BTL_LoadNumbering BTL_AnalysisLib.
+Require BTL_ResetAnnots BTL_AnalysisLib.
 
 
 Module BTL_BlockSimulationproof (B: BTL_BlockSimulationConfig).
@@ -441,8 +446,8 @@ Module BTL_BlockSimulationComp (B: BTL_BlockSimulationCompConfig).
   Local Open Scope ipass_scope.
 
   Definition ipass : IPass (BTL.sem AnnotNone) (BTL.sem AnnotNone) :=
-    (* BTL_LoadNumbering is always called, in order to reset the annotations on the BTL code *)
-    BTL_LoadNumbering.ipass _ :::
+    (* BTL_ResetAnnots is called in order to reset the annotations on the BTL code *)
+    BTL_ResetAnnots.ipass _ :::
     analyse :::
     ipass_simu Trap_to_Undef.transf_program :::
     Simu.ipass :::

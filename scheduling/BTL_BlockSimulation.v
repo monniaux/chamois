@@ -17,7 +17,7 @@ Require Import AST Errors Linking Smallstep.
 Require Import RTL Registers OptionMonad BTL.
 
 Require Import BTL_SEtheory BTL_SEsimuref BTL_SEimpl_check.
-Require BTL_LoadNumbering BTL_AnalysisLib.
+Require BTL_ResetAnnots BTL_AnalysisLib.
 
 Require ValueDomain ValueAnalysis.
 

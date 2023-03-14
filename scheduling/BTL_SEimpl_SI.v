@@ -12,7 +12,7 @@
 (*                                                             *)
 (* *************************************************************)
 
-(* This module implements the symbolic execution of invariants ([tr_sis] and lemory invariants) and
+(* This module implements the symbolic execution of invariants ([tr_sis] and memory invariants) and
 the generation of the invariants at the end of the blocks ([si_sfv], [meminv_sfv]). *)
 Require Import Coqlib Maps.
 Require Import Classes.Equivalence.

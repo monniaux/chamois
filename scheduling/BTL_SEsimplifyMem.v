@@ -544,7 +544,8 @@ Section DisjointnessCriteria.
     apply offset_disjoint_computed_addr; assumption.
   Qed.
 
-  (* Static criteria using the result of the abstract analysis, for -fprepass-alive-abs. *)
+  (* Static criteria using the result of the abstract analysis, for -fprepass-alias-abs, the LCT
+     and the store-motion. *)
 
   Lemma abs_disjoint_sound ctx a0 a1 aa0 aa1
     (AA0 : a_aval a0 = Some aa0)
