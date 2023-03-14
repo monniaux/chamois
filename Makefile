@@ -278,7 +278,7 @@ FORCE:
 .PHONY: proof extraction runtime FORCE
 
 OCAML_FILES_DOC=scheduling/LazyCodeCore.ml scheduling/LazyCodeOracle.ml \
-	scheduling/LazyCodeExamples.ml scheduling/BTL_BlockOptimizer.ml \
+	scheduling/BTL_BlockOptimizer.ml \
 	scheduling/BTL_BlockOptimizeraux.ml scheduling/InstructionScheduler.mli \
 	scheduling/BTLcommonaux.ml scheduling/BTL_IfLiftingOracle.ml \
 	scheduling/BTL_Liveness.ml scheduling/BTL_RegisterRenaming.ml \
