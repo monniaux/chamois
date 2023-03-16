@@ -142,7 +142,6 @@ let option_if_lift_pol = ref "movstores"
 let option_if_lift_ratio = ref 0
 let option_schedule_compense = ref true
 let option_factorize = ref false
-let option_fmove_loop_invariants = ref false
 let option_fnontrap_loads = ref true
 let option_all_loads_nontrap = ref false
 let option_inline_auto_threshold = ref 0

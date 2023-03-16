@@ -93,9 +93,6 @@ Extract Inlined Constant Inlining.inlining_info => "Inliningaux.inlining_info".
 Extract Inlined Constant Inlining.inlining_analysis => "Inliningaux.inlining_analysis".
 Extraction Inline Inlining.ret Inlining.bind.
 
-(* Loop invariant code motion *)
-Extract Inlined Constant LICM.gen_injections => "LICMaux.gen_injections".
-
 (* Allocation *)
 Extract Constant Allocation.regalloc => "Regalloc.regalloc".
 
@@ -139,8 +136,6 @@ Extract Constant Compopts.optim_CSE3_trivial_ops =>
   "fun _ -> !Clflags.option_fcse3_trivial_ops".
 Extract Constant Compopts.optim_CSE3_conditions =>
   "fun _ -> !Clflags.option_fcse3_conditions".
-Extract Constant Compopts.optim_move_loop_invariants =>
-  "fun _ -> !Clflags.option_fmove_loop_invariants".
 
 Extract Constant Compopts.optim_redundancy =>
   "fun _ -> !Clflags.option_fredundancy".

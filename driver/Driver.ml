@@ -210,7 +210,6 @@ Processing options:
   -fcse3-trivial-ops    Replace trivial operations as well using CSE3 [off]
   -fcse3-refine         Refine CSE3 invariants by descending iteration [on]
   -fcse3-conditions     Remove redundant conditions using CSE3 [on]
-  -fmove-loop-invariants Perform loop-invariant code motion [off]
   -fredundancy   Perform redundancy elimination [on]
   -mtune=         Type of CPU (for scheduling on some architectures)
   -fprepass      Perform prepass scheduling (only on some architectures) [on]
@@ -461,7 +460,6 @@ let cmdline_actions =
   @ f_opt "cse3-trivial-ops" option_fcse3_trivial_ops
   @ f_opt "cse3-refine" option_fcse3_refine
   @ f_opt "cse3-conditions" option_fcse3_conditions
-  @ f_opt "move-loop-invariants" option_fmove_loop_invariants
   @ f_opt "redundancy" option_fredundancy
   @ [ Exact "-mtune", String (fun s -> option_mtune := s);
       Exact "-mcpu", String (fun s -> option_mcpu := s) ]
