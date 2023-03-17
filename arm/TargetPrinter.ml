@@ -648,6 +648,8 @@ struct
        | "armv7r"  -> "armv7-r"
        | "armv7m"  -> "armv7-m"
        | _ -> "armv7");
+    (if !Clflags.option_mcpu <> ""
+     then fprintf oc "	.cpu %s\n" !Clflags.option_mcpu);
     fprintf oc "	.fpu	%s\n"
       (if Opt.vfpv3 then "vfpv3-d16" else "vfpv2");
     fprintf oc "	.eabi_attribute Tag_ABI_VFP_args, %d\n"
@@ -693,7 +695,8 @@ let sel_target () =
     let hardware_idiv  =
       match  Configuration.model with
       | "armv7r" | "armv7m" -> !Clflags.option_mthumb
-      | _ -> false
-
+      | _ -> (match !Clflags.option_mcpu with
+             | "cortex-a53" -> true
+             | _ -> false)
   end in
   (module Target(S):TARGET)

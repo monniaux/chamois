@@ -17,7 +17,7 @@ Require Import AST Errors Linking Smallstep.
 Require Import RTL Registers OptionMonad BTL.
 
 Require Import BTL_SEtheory BTL_SEsimuref BTL_SEimpl_check.
-Require BTL_LoadNumbering BTL_AnalysisLib.
+Require BTL_ResetAnnots BTL_AnalysisLib.
 
 Require ValueDomain ValueAnalysis.
 
@@ -98,7 +98,7 @@ Fixpoint check_symbolic_simu_rec (f1 f2: BTL.function) (lpc: list node): res uni
   | pc :: lpc' =>
       match (fn_code f1)!pc, (fn_code f2)!pc with
       | Some ibf1, Some ibf2 =>
-          do _ <- simu_check (btl_rrules tt) f1 f2 ibf1 ibf2 (fn_gm f2) pc;
+          do dummy <- simu_check (btl_rrules tt) f1 f2 ibf1 ibf2 (fn_gm f2) pc;
           check_symbolic_simu_rec f1 f2 lpc'
       | _, _ => Error (msg "check_symbolic_simu_rec: code tree mismatch")
       end
@@ -111,8 +111,8 @@ Definition transf_function (f: BTL.function) :=
   let (tcfi, gm) := btl_optim_oracle f in
   let (tc, fi) := tcfi in
   let tf := BTL.mkfunction (fn_sig f) (fn_params f) (fn_stacksize f) tc (fn_entrypoint f) gm fi in
-  do _ <- check_only_liveness tf;
-  do _ <- check_symbolic_simu f tf;
+  do dummy1 <- check_only_liveness tf;
+  do dummy2 <- check_symbolic_simu f tf;
   OK tf.
 
 Local Hint Resolve test_only_liveness_correct: core.

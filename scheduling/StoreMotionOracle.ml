@@ -35,10 +35,10 @@ open Printf
    ([h]). If useful, stores are replaced by assignment to [h]. We may need to insert latter a store
    using [h] as source.
    The transformation is computed by moving store latter in the program and is done in two steps:
-   - During the first step, we use a forward, greatest fixpoint analysis to compute the set of stores
-     that can be delayed up to each program point.
+   - During the first step, we use a forward, greatest fixpoint analysis to compute the set 'Delayable'
+     of stores that can be delayed up to each program point.
    - In order to avoid needlessly moving stores (which increases the liverange of the auxiliary variables),
-     we use a backward, smallest fixpoint analysis to compute the subsets that are useful to move.
+     we use a backward, smallest fixpoint analysis to compute the subsets 'Used' that are useful to move.
    The memory invariants are deduced from the set of stores that are delayed at each points.
  *)
 
@@ -286,7 +286,7 @@ module StPartial : St_type = struct
   let self_inv_annot (cs : t) =
     Some (List.rev_map (fun c -> c.c_src) cs)
 
-  (* returns the union of [bs0] and the upward closure of [bs] *)
+  (* If [bs0 - bs] is upward closed in [cs - bs], returns the union of [bs0] and the upward closure of [bs] *)
   let close_subset (cs : t) (bs0 : s) (bs : bool list) : s =
     let rec closure bs rs =
       match rs with
@@ -453,24 +453,24 @@ let rec traverse_iblock (f : iblock -> iblock) : iblock -> iblock =
   | ib -> f ib
 
 type analyze_stats = {
-  mutable nb_stores   : int;
-  mutable nb_override : int;
-  mutable nb_moved    : int;
-  mutable nb_nodes    : int;
-  mutable nb_iter_fwd : int;
-  mutable nb_iter_bwd : int;
-  mutable nb_limit    : int;
+  mutable nb_stores         : int;
+  mutable nb_override       : int;
+  mutable nb_moved          : int;
+  mutable nb_nodes          : int;
+  mutable nb_iter_Delayable : int;
+  mutable nb_iter_Used      : int;
+  mutable nb_limit          : int;
 }
 
 let init_stats nb_nodes =
   { nb_stores = 0; nb_override = 0; nb_moved = 0; nb_nodes;
-    nb_iter_fwd = 0; nb_iter_bwd = 0; nb_limit = 0 }
+    nb_iter_Delayable = 0; nb_iter_Used = 0; nb_limit = 0 }
 let print_stats pp st =
   fprintf pp "S:%d O:%d M:%d N:%d F:%d B:%d L:%d"
-    st.nb_stores st.nb_override st.nb_moved st.nb_nodes st.nb_iter_fwd st.nb_iter_bwd st.nb_limit
+    st.nb_stores st.nb_override st.nb_moved st.nb_nodes st.nb_iter_Delayable st.nb_iter_Used st.nb_limit
 let write_stats pp st =
   fprintf pp "%d;%d;%d;%d;%d;%d;%d\n"
-    st.nb_stores st.nb_override st.nb_moved st.nb_nodes st.nb_iter_fwd st.nb_iter_bwd st.nb_limit
+    st.nb_stores st.nb_override st.nb_moved st.nb_nodes st.nb_iter_Delayable st.nb_iter_Used st.nb_limit
 
 type ('a, 'b) bblock_exit =
   | BBcont of 'a
@@ -489,14 +489,14 @@ type ibtr0 = St.t -> (St.t, St.t) bblock_exit * ibtr1
 
 type analyse_node = {
   (* forward analysis: 'delayable' *)
-  mutable an_fwd : St.t option; (* at the entry of the iblocks *)
-  mutable an_tr1 : btr1 option;
-  mutable an_fwd_exit : St.t option; (* at the exit  of the iblocks *)
+  mutable an_Delayable      : St.t option; (* at the entry of the iblocks *)
+  mutable an_tr1            : btr1 option;
+  mutable an_Delayable_exit : St.t option; (* at the exit  of the iblocks *)
   (* backward analysis: 'used' at the end of the iblocks *)
-  mutable an_tr2 : btr2;
-  mutable an_bwd : St.s option;
+  mutable an_tr2            : btr2;
+  mutable an_Used : St.s option;
   (* generation of the target program and invariants *)
-  mutable an_tr3 : btr3 option;
+  mutable an_tr3            : btr3 option;
 }
 
 type analyze_result = {
@@ -511,12 +511,12 @@ let transfer_core (btl : BTL.coq_function) : BTL.code * BTL_Invariants.gluemap *
   let res = {
     aux_tbl = Hashtbl.create 32;
     an_nds  = PTree.map (fun _ _ -> {
-                an_fwd = None;
-                an_tr1 = None;
-                an_fwd_exit = None;
-                an_tr2 = (fun _ -> failwith "placeholder");
-                an_bwd = None;
-                an_tr3 = None;
+                an_Delayable      = None;
+                an_tr1            = None;
+                an_Delayable_exit = None;
+                an_tr2            = (fun _ -> failwith "placeholder");
+                an_Used           = None;
+                an_tr3            = None;
               }) btl.fn_code;
     stats   = init_stats (List.length (PTree.elements btl.fn_code));
   }
@@ -538,29 +538,29 @@ let transfer_core (btl : BTL.coq_function) : BTL.code * BTL_Invariants.gluemap *
     | [] -> ()
     | n :: wl' -> wl := wl'; f n; iter f
   in
-  let set_an_fwd (nid : node) (s : St.t) : unit =
+  let set_Delayable (nid : node) (s : St.t) : unit =
     let n = get_an nid in
-    n.an_fwd <- Some s;
+    n.an_Delayable <- Some s;
     n.an_tr1 <- None;
     wl := nid :: !wl
-  in let join_an_fwd (nid : node) (s : St.t) : (St.t * (St.s -> St.s * meminv_annot_t)) option =
-    match (get_an nid).an_fwd with
-    | None    -> set_an_fwd nid s; None
+  in let join_Delayable (nid : node) (s : St.t) : (St.t * (St.s -> St.s * meminv_annot_t)) option =
+    match (get_an nid).an_Delayable with
+    | None    -> set_Delayable nid s; None
     | Some s1 ->
         match St.t_join s s1 with
         | Jmerge f  -> Some (s1, f)
-        | Jdiff s1' -> set_an_fwd nid s1'; None
+        | Jdiff s1' -> set_Delayable nid s1'; None
   in
-  let set_an_bwd (nid : node) (sb : St.s) : unit =
+  let set_Used (nid : node) (sb : St.s) : unit =
     let n = get_an nid in
-    n.an_bwd <- Some sb;
+    n.an_Used <- Some sb;
     n.an_tr3 <- None;
     wl := nid :: !wl
-  in let join_an_bwd (nid : node) (s : St.t) (sb : St.s) : (St.t * stores) option =
-    let sb1 = Option.get (get_an nid).an_bwd in
+  in let join_Used (nid : node) (s : St.t) (sb : St.s) : (St.t * stores) option =
+    let sb1 = Option.get (get_an nid).an_Used in
     match St.s_join s sb sb1 with
     | Jmerge str  -> Some (St.subset s sb1, str)
-    | Jdiff  sb1' -> set_an_bwd nid sb1'; None
+    | Jdiff  sb1' -> set_Used nid sb1'; None
   in
   let transfer_block : iblock_info -> btr0 =
   begin
@@ -568,20 +568,20 @@ let transfer_core (btl : BTL.coq_function) : BTL.code * BTL_Invariants.gluemap *
       let self_st () = (s, fun sb -> (sb, St.self_inv_annot (St.subset s sb))) in
       match out with
       | []  -> self_st
-      | [n] -> let f () = join_an_fwd n s in
+      | [n] -> let f () = join_Delayable n s in
                let _ = f () in
                fun () -> Option.get (f ())
-      | out -> List.iter (fun n -> set_an_fwd n s) out;
+      | out -> List.iter (fun n -> set_Delayable n s) out;
                self_st
     in
     let transfer_join_in (inp : node list) (s : St.t) (sb : St.s) : unit -> St.t * stores =
       match inp with
       | []  -> assert (s = St.empty);
                fun () -> St.empty, []
-      | [n] -> let f () = join_an_bwd n s sb in
+      | [n] -> let f () = join_Used n s sb in
                let _ = f () in
                fun () -> Option.get (f ())
-      | inp -> List.iter (fun n -> set_an_bwd n sb) inp;
+      | inp -> List.iter (fun n -> set_Used n sb) inp;
                fun () -> St.subset s sb, []
     in
     let rec transfer_iblock (ib : iblock) : ibtr0 =
@@ -661,19 +661,22 @@ let transfer_core (btl : BTL.coq_function) : BTL.code * BTL_Invariants.gluemap *
       s0, ib)
   end (* transfer_block *)
   in
-  (* Forward analysis *)
-  set_an_fwd btl.fn_entrypoint St.empty;
+  (* Forward 'Delayable' analysis *)
+  set_Delayable btl.fn_entrypoint St.empty;
+  (* The top element (None) is not supported by the transfer functions. It corresponds
+     to unreachable nodes. We raise an error if there is such a node. *)
   iter begin fun n ->
-    res.stats.nb_iter_fwd <- res.stats.nb_iter_fwd + 1;
+    res.stats.nb_iter_Delayable <- res.stats.nb_iter_Delayable + 1;
     let an = get_an n in
     match an.an_tr1 with
     | Some _ -> () (* already updated *)
     | None ->
         an.an_tr1 <- Some (fun _ -> failwith "placeholder");
         let k = transfer_block (Option.get (PTree.get n btl.fn_code))
-                               (Option.get an.an_fwd)
+                               (Option.get an.an_Delayable)
         in if an.an_tr1 <> None then an.an_tr1 <- Some k
   end;
+
   (* Computation of the transfer functions for the backward analysis *)
   wl := List.map (fun (nid, an) ->
         let (s_exit, tr2) =
@@ -682,20 +685,21 @@ let transfer_core (btl : BTL.coq_function) : BTL.code * BTL_Invariants.gluemap *
           | None -> failwith (Printf.sprintf
             "Store motion oracle, tr1 is None at node %d. Unreachable node ?" (P.to_int nid))
         in
-        an.an_fwd_exit <- Some s_exit;
-        an.an_tr2      <- tr2;
-        an.an_bwd      <- Some (St.empty_subset s_exit);
+        an.an_Delayable_exit <- Some s_exit;
+        an.an_tr2            <- tr2;
+        an.an_Used           <- Some (St.empty_subset s_exit);
         nid)
       (PTree.elements res.an_nds);
-  (* Backward analysis *)
+
+  (* Backward 'Used' analysis *)
   iter begin fun n ->
-    res.stats.nb_iter_bwd <- res.stats.nb_iter_bwd + 1;
+    res.stats.nb_iter_Used <- res.stats.nb_iter_Used + 1;
     let an = get_an n in
     match an.an_tr3 with
     | Some _ -> () (* already updated *)
     | None ->
         an.an_tr3 <- Some (fun _ -> failwith "placeholder");
-        let k = an.an_tr2 (Option.get an.an_bwd)
+        let k = an.an_tr2 (Option.get an.an_Used)
         in if an.an_tr3 <> None then an.an_tr3 <- Some k
   end;
   (* Computation of the target code, liveness gluemap and memory invariants *)
@@ -713,6 +717,7 @@ let transfer_core (btl : BTL.coq_function) : BTL.code * BTL_Invariants.gluemap *
       }
     ) btl.fn_code
   in
+
   if print_stats_opt then Printf.eprintf "Stats: %a\n" print_stats res.stats;
   if write_stats_opt
   then begin
@@ -729,14 +734,14 @@ let print_analysis pp ((btl, an) : BTL.coq_function * analyze_result) =
       (fun pp (ibnum, ib) -> node pp ibnum (fun pp () ->
         let an = Option.get (PTree.get ibnum an.an_nds) in
         node_text pp (fun pp ->
-          begin match an.an_fwd with
+          begin match an.an_Delayable with
           | Some s -> fprintf pp "<tr><td>[%a]</td></tr>\n" St.print s
           | None   -> fprintf pp "<tr><td>NONE</td></tr>\n"
           end;
           fprintf pp "<hr/>\n"
         ) (fun pp ->
           fprintf pp "<hr/>\n";
-          match an.an_fwd_exit, an.an_bwd with
+          match an.an_Delayable_exit, an.an_Used with
           | Some s, Some sb -> fprintf pp "<tr><td>[%a]</td></tr>\n" St.print (St.subset s sb)
           | _ -> fprintf pp "<tr><td>NONE</td></tr>\n"
         ) (ibnum, ib)))

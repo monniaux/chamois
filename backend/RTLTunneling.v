@@ -74,7 +74,7 @@ Definition check_instr (td: UF) (pc: node) (i: instruction): res unit :=
   end.
 
 Definition check_code (td: UF) (c: code): res unit :=
-  PTree.fold (fun ok pc i => do _ <- ok; check_instr td pc i) c (OK tt).
+  PTree.fold (fun ok pc i => do dummy <- ok; check_instr td pc i) c (OK tt).
 
 (* The second pass rewrites all LTL instructions, replacing every
  * successor [s] of every instruction by [t s], the canonical representative
@@ -104,7 +104,7 @@ Definition tunnel_function (f: RTL.function): res RTL.function :=
   let td := branch_target f in
   let c := fn_code f in
   if check_included td c then
-    do _ <- check_code td c ; OK
+    do dummy <- check_code td c ; OK
     (mkfunction
       (fn_sig f)
       (fn_params f)

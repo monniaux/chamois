@@ -50,6 +50,9 @@ let option_funrollsingle = ref 0 (* unroll a single iteration of innermost loops
 let option_funrollbody = ref 0 (* unroll the body of innermost loops of size n *)
 let option_flooprotate = ref 0 (* rotate the innermost loops to have the condition inside the loop body *)
 
+(* Instruction selection *)
+let option_mcpu = ref "cortex-a53"
+
 (* Scheduling *)
 let option_mtune = ref ""
 
@@ -139,7 +142,6 @@ let option_if_lift_pol = ref "movstores"
 let option_if_lift_ratio = ref 0
 let option_schedule_compense = ref true
 let option_factorize = ref false
-let option_fmove_loop_invariants = ref false
 let option_fnontrap_loads = ref true
 let option_all_loads_nontrap = ref false
 let option_inline_auto_threshold = ref 0

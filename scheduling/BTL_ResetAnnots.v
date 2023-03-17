@@ -15,15 +15,16 @@ Require Import AST Smallstep Linking IPass Globalenvs.
 Require Import BTL_Invariants BTL.
 Require Import OptionMonad.
 
-(* We also use this pass to reset any semantic information annotated on the BTL code.
-   The semantics at the end of this pass can be considered strict (AnnotUndef or AnnotTrap). *)
+(* We use this pass to reset any semantic information annotated on the BTL code.
+   The semantics at the end of this pass can be considered strict (AnnotUndef or AnnotTrap).
+   We also number the stores in order of appearance in the block (field istore_num). *)
 
 Definition reset_iinfo (num : positive) (ii : inst_info) : inst_info := {|
   addr_aval      := None;
   istore_num     := SNumSrc num;
   inst_promotion := IPromNone;
   meminv_annot   := None;
-  iinfo_shadow    := ii.(iinfo_shadow);
+  iinfo_shadow   := ii.(iinfo_shadow);
 |}.
 
 Fixpoint transf_iblock (ib : iblock) (n : positive) {struct ib}: iblock * positive :=

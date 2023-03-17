@@ -781,6 +781,8 @@ Global Opaque hrs_lr_get.
 
 Section OKset_IMP.
 
+Set Program Naming.
+
 Program Definition okclause_eq_test (c0 c1 : okclause):
   ??{ forall ctx, eval_okclause ctx c0 <-> eval_okclause ctx c1 }+{True} :=
   DO b <~ mk_annot (okclause_hash_eq c0 c1);;

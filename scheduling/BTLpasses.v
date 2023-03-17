@@ -194,7 +194,7 @@ Module BTL_BBpasses <: IPassModule.
     ipass_if (fun _ => negb (need_snodes tt))
       RTLtoBTL_BBlocks.ipass
       RTLtoBTL_BBlocksSNodes.ipass :::
-    BTL_LoadNumbering.ipass _ :::
+    BTL_ResetAnnots.ipass _ :::
     ipass_if Compopts.optim_lct
       (BTL_LazyCodeOracle.analyse :::
        ipass_simu Trap_to_Undef.transf_program :::
@@ -206,7 +206,7 @@ Module BTL_BBpasses <: IPassModule.
                      bool_eq (BTL_LazyCodeOracle.btl_annotate_analysis tt)
                              (BTL_StoreMotionOracle.btl_annotate_analysis tt)))
          (ipass_simu Undef_to_Lax.transf_program :::
-          BTL_LoadNumbering.ipass _ :::
+          BTL_ResetAnnots.ipass _ :::
           BTL_StoreMotionOracle.analyse   :::
           ipass_simu Trap_to_Undef.transf_program) :::
        BTL_StoreMotion.Simu.ipass) :::

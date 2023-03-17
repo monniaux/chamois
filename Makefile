@@ -134,18 +134,15 @@ BACKEND=\
   ZIntervalDomain.v ZIntervalAOp.v ZIntervalAnalysis.v \
   IntPromotionCommon.v IntPromotion.v \
   ConstpropOp.v Constprop.v ConstpropOpproof.v Constpropproof.v \
-  Inject.v Injectproof.v \
   CSEdomain.v CombineOp.v CSE.v CombineOpproof.v CSEproof.v \
   CSE2deps.v CSE2depsproof.v \
   CSE2.v CSE2proof.v PAC.v \
   CSE3analysis.v CSE3analysisproof.v CSE3.v CSE3proof.v \
   KillUselessMoves.v KillUselessMovesproof.v \
-  LICM.v LICMproof.v \
   NeedDomain.v NeedOp.v Deadcode.v Deadcodeproof.v \
   Unusedglob.v Unusedglobproof.v \
   Machregs.v Locations.v Conventions1.v Conventions.v LTL.v \
   ForwardMoves.v ForwardMovesproof.v \
-  FirstNop.v FirstNopproof.v \
   Allnontrap.v Allnontrapproof.v \
   Allocation.v Allocationproof.v \
   LTLTunneling.v LTLTunnelingproof.v \
@@ -168,7 +165,7 @@ BTL= \
 	BTL_Invariants.v BTL_SEtheory.v BTL_SEsimuref.v BTL_SEsimurefproof.v\
 	BTL_SEimpl_prelude.v BTL_SEimpl_SI.v BTL_SEimpl_SE.v BTL_SEimpl_check.v \
 	BTL_AnalysisLib.v BTL_ValueAnalysis.v BTL_ZIntervalAnalysis.v \
-	BTL_LoadNumbering.v BTL_SEsimplifyMem.v
+	BTL_ResetAnnots.v BTL_SEsimplifyMem.v
 
 # C front-end modules (in cfrontend/)
 
@@ -235,8 +232,11 @@ endif
 
 proof: $(FILES:.v=.vo)
 
-# Turn off some warnings for compiling Flocq
-flocq/%.vo: COQCOPTS+=-w -compatibility-notation
+# Turn off some warnings for Flocq and Menhirlib
+# These warnings can only be addressed upstream
+
+flocq/%.vo: COQCOPTS+=-w -deprecated-syntactic-definition
+MenhirLib/%.vo: COQCOPTS+=-w -deprecated-syntactic-definition
 
 extraction: extraction/STAMP
 
@@ -275,7 +275,7 @@ FORCE:
 .PHONY: proof extraction runtime FORCE
 
 OCAML_FILES_DOC=scheduling/LazyCodeCore.ml scheduling/LazyCodeOracle.ml \
-	scheduling/LazyCodeExamples.ml scheduling/BTL_BlockOptimizer.ml \
+	scheduling/BTL_BlockOptimizer.ml \
 	scheduling/BTL_BlockOptimizeraux.ml scheduling/InstructionScheduler.mli \
 	scheduling/BTLcommonaux.ml scheduling/BTL_IfLiftingOracle.ml \
 	scheduling/BTL_Liveness.ml scheduling/BTL_RegisterRenaming.ml \

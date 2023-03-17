@@ -120,7 +120,7 @@ Proof.
   destruct (_ ! _); trivial.
   destruct (_ ! _); trivial.
   destruct (Pos.eq_dec _ _); trivial.
-  congruence.
+  subst p. reflexivity.
 Qed.
 
 End RELATION.

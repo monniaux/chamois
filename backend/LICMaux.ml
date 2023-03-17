@@ -14,7 +14,6 @@ open RTL;;
 open Camlcoq;;
 open Maps;;
 open Kildall;;
-open Inject;;
 open DebugPrint;;
 open RTLcommonaux;;
 
@@ -191,93 +190,6 @@ let map_reg mapper r =
   match PTree.get r mapper with
   | None -> r
   | Some x -> x;;
-
-let rewrite_loop_body (last_alloc : reg ref)
-      (insns : RTL.code) (header : P.t) (loop_body : OrdPS.t) =
-  let seen = ref OrdPS.empty
-  and stack = Stack.create ()
-  and rewritten = ref [] in
-  let add_inj ii = rewritten := ii::!rewritten in
-  Stack.push (header, PTree.empty) stack;
-  while not (Stack.is_empty stack)
-  do
-    let (pc, mapper) = Stack.pop stack in
-    if not (OrdPS.mem pc !seen)
-    then
-      begin
-        seen := OrdPS.add pc !seen;
-        match PTree.get pc insns with
-        | None -> ()
-        | Some ii ->
-           let mapper' =
-             match ii with
-             | Iop(op, args, res, pc') when not (Op.is_trapping_op op) ->
-                let new_res = P.succ !last_alloc in
-                last_alloc := new_res;
-                add_inj (INJop(op,
-                               (List.map (map_reg mapper) args),
-                               new_res));
-                PTree.set res new_res mapper
-             | Iload(_, chunk, addr, args, v, pc')
-             | Istore(chunk, addr, args, v, pc')
-                  when Archi.has_notrap_loads &&
-                       !Clflags.option_fnontrap_loads ->
-                let new_res = P.succ !last_alloc in
-                last_alloc := new_res;
-                add_inj (INJload(chunk, addr,
-                                 (List.map (map_reg mapper) args),
-                                 new_res));
-                PTree.set v new_res mapper
-             | _ -> mapper in
-           List.iter (fun x ->
-               if OrdPS.mem x loop_body
-               then Stack.push (x, mapper') stack)
-             (successors_instr ii)
-      end
-  done;
-  List.rev !rewritten;;
-
-let pp_inj_instr (oc : out_channel) (ii : inj_instr) =
-  match ii with
-  | INJnop -> output_string oc "nop"
-  | INJop(op, args, res) ->
-     Printf.fprintf oc "%a = %a"
-       PrintRTL.reg res (PrintOp.print_operation PrintRTL.reg) (op, args)
-  | INJload(chunk, addr, args, dst) ->
-     Printf.fprintf oc "%a = %s[%a]"
-       PrintRTL.reg dst (PrintAST.name_of_chunk chunk)
-         (PrintOp.print_addressing PrintRTL.reg) (addr, args);;
-
-let pp_inj_list (oc : out_channel) (l : inj_instr list) =
-  List.iter (Printf.fprintf oc "%a; " pp_inj_instr) l;;
-
-let pp_injections (oc : out_channel) (injections : inj_instr list PTree.t) =
-  List.iter
-    (fun (pc, injl) ->
-      Printf.fprintf oc "%d : %a\n" (P.to_int pc) pp_inj_list injl)
-    (PTree.elements injections);;
-
-let compute_injections1 (f : coq_function) =
-  let (dominated, predecessors, loop_bodies) = inner_loops f
-  and last_alloc = ref (max_reg_function f) in
-  (dominated, predecessors,
-   PTree.map (fun header body ->
-    (body, rewrite_loop_body last_alloc f.fn_code header body)) loop_bodies);;
-
-let compute_injections (f : coq_function) : inj_instr list PTree.t =
-  let (dominated, predecessors, injections) = compute_injections1 f in
-  let output_map = ref PTree.empty in
-  List.iter
-    (fun (header, (body, inj)) ->
-      match PTree.get header predecessors with
-      | None -> failwith "compute_injections"
-      | Some l ->
-         List.iter (fun predecessor ->
-             if (PMap.get predecessor dominated)<>Dominator.Unreachable &&
-                  not (OrdPS.mem predecessor body)
-             then output_map := PTree.set predecessor inj !output_map) l)
-    (PTree.elements injections);
-  !output_map;;
   
 let pp_list pp_item oc l =
   output_string oc "{ ";
@@ -323,9 +235,3 @@ let print_loop_headers f =
     (fun i -> Printf.printf "%d " (P.to_int i))
     (loop_headers f);
   print_newline ();;
-
-let gen_injections (f : coq_function) (coq_max_pc : node) (coq_max_reg : reg):
-      (Inject.inj_instr list) PTree.t =
-  let injections = compute_injections f in
-  (* let () = pp_injections stdout injections in *)
-  injections;;
