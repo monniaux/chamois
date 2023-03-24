@@ -1,5 +1,6 @@
 # Chamois CompCert 
 A fork of the formally verified C compiler by [Verimag](https://www-verimag.imag.fr) (in French Alps).
+See the [documentation](https://certicompil.gricad-pages.univ-grenoble-alpes.fr/Chamois-CompCert) of Chamois CompCert for the KVX backend.
 
 ## Overview
 The CompCert C verified compiler is a compiler for a large subset of the
@@ -62,8 +63,8 @@ Please follow the instructions in [`INSTALL.md`](INSTALL.md)
 
 ## Papers, docs, etc on this CompCert version
 
-* [The Trusted Computing Base of the CompCert Verified Compiler](https://hal.science/hal-03541595/), an ESOP'22 paper, by D. Monniaux and S. Boulmé.
 * [The documentation of the Chamois CompCert Coq sources for the KVX backend](https://certicompil.gricad-pages.univ-grenoble-alpes.fr/Chamois-CompCert).
+* [The Trusted Computing Base of the CompCert Verified Compiler](https://hal.science/hal-03541595/), an ESOP'22 paper, by D. Monniaux and S. Boulmé.
 * [A 5-minutes video](http://www-verimag.imag.fr/~boulme/videos/poster-oopsla20.mp4) by C. Six, presenting the postpass scheduling and the KVX backend
 (also on [YouTube if you need subtitles](https://www.youtube.com/watch?v=RAzMDS9OVSw)).
 * [Certified and Efficient Instruction Scheduling](https://hal.archives-ouvertes.fr/hal-02185883), an OOPSLA'20 paper, by Six, Boulmé and Monniaux.

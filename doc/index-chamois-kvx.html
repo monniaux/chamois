@@ -26,7 +26,7 @@ a:active {color : Red; text-decoration : underline; }
 <H2 align="center">Commented Coq development</H2>
 <H3 align="center">Version 3.12, 2022-11-25</H3>
 </font>
-<H3 align="center">Chamois fork for the KVX backend: version 2023-02-05</H3>
+<H3 align="center">Chamois fork for the KVX backend: version 2023-03-23</H3>
 
 <H2>The Chamois CompCert fork for the KVX backend</H2>
 <p>This web page is a patched version of the table of contents of the official CompCert sources documentation, as given on <A HREF="http://compcert.org/doc/index.html">the CompCert Web site</A>.
@@ -37,9 +37,11 @@ a:active {color : Red; text-decoration : underline; }
 
   <ul>
     <li><a href="https://gricad-gitlab.univ-grenoble-alpes.fr/certicompil/Chamois-CompCert">The Git repo README.md</a>.</li>
+    <li><a href="https://hal.science/hal-03541595/">The Trusted Computing Base of the CompCert Verified Compiler</a>, an ESOP'22 paper, by D. Monniaux and S. Boulmé.</li>
     <li><a href="http://www-verimag.imag.fr/~boulme/videos/poster-oopsla20.mp4">A 5-minutes video</a> by C. Six, presenting the postpass scheduling and the KVX backend
     (also on <a href="https://www.youtube.com/watch?v=RAzMDS9OVSw">YouTube if you need subtitles</a>).</li>
     <li><a href="https://hal.archives-ouvertes.fr/hal-02185883">Certified and Efficient Instruction Scheduling</a>, an OOPSLA'20 paper, by Six, Boulm&eacute; and Monniaux.</li>
+    <li><a href="https://hal.archives-ouvertes.fr/hal-03212087">Simple, Light, Yet Formally Verified, Global Common Subexpression Elimination and Loop-Invariant Code Motion</a>, a LCTES'21 paper, by Monniaux and Six.</li>
     <li><a href="https://hal.archives-ouvertes.fr/hal-03200774">Formally Verified Superblock Scheduling</a>, a CPP'22 paper, by Six, Gourdin, Boulm&eacute;, Monniaux, Fasse and Nardino.</li>
     <li><a href="https://hal.archives-ouvertes.fr/tel-03326923">Optimized and formally-verified compilation for a VLIW processor</a>, Phd Thesis of Cyril Six in 2021.</li>
     <li><a href="https://hal.archives-ouvertes.fr/tel-03356701">Formally Verified Defensive Programming (efficient Coq-verified computations from untrusted ML oracles) &ndash; Chapters 1 to 3</a>, Habilitation Thesis of Sylvain Boulm&eacute; in 2021.</li>
@@ -53,16 +55,22 @@ a:active {color : Red; text-decoration : underline; }
   <ul>
     <li>Sylvain Boulm&eacute; (Grenoble-INP, Verimag)</li>
     <li>David Monniaux (CNRS, Verimag)</li>
-    <li>Cyril Six (Kalray)</li>
     <li>L&eacute;o Gourdin (UGA, Verimag)</li>
+    <li>Benjamin Bonneau (ENS-PSL, Verimag)</li>
   </ul>
 
+  <p>and formerly</p>
+
+  <ul>
+    <li>Cyril Six (Kalray)</li>
+  </ul>
 
   <p>with contributions of:</p>
 
   <ul>
     <li>Justus Fasse (M2R UGA, now at KU Leuven).</li>
-    <li>Pierre Goutagny and Nicolas Nardino (L3 ENS-Lyon).</li>
+    <li>Pierre Goutagny and Nicolas Nardino (L3 ENS-Lyon 2021).</li>
+    <li>Alexandre B&eacute;rard (M1R UGA 2022).</li>
   </ul>
 
 </p>
@@ -110,6 +118,104 @@ following <A HREF="https://compcert.org/doc/LICENSE.txt">license</A>.
 </font>
 
 <H2>Table of contents</H2>
+
+<H3>Compiler options specific to the Chamois fork</H3>
+
+<ul>
+  <li>All backends:</li>
+  <ul>
+    <li><code>-finline-auto-threshold n</code>: Inline functions under size n</li>
+    <li><code>-ftailrec</code>: Turn tail calls to same function into loops [on]</li>
+    <li>Options for controlling Common Subexpression Elimination (CSE)</li>
+    <ul>
+      <li><code>-fcse2</code>: Perform inter-loop common subexpression elimination [off]</li>
+      <li><code>-fcse3</code>: Perform inter-loop common subexpression elimination [on]</li>
+      <li><code>-fcse3-alias-analysis</code>: Perform inter-loop common subexpression elimination with alias analysis [on]</li>
+      <li><code>-fcse3-across-calls</code>: Propagate CSE3 information across function calls [off]</li>
+      <li><code>-fcse3-across-merges</code>: Propagate CSE3 information across control-flow merges [on]</li>
+      <li><code>-fcse3-glb</code>: Refine CSE3 information using greatest lower bounds [on]</li>
+      <li><code>-fcse3-trivial-ops</code>: Replace trivial operations as well using CSE3 [off]</li>
+      <li><code>-fcse3-refine</code>: Refine CSE3 invariants by descending iteration [on]</li>
+      <li><code>-fcse3-conditions</code>: Remove redundant conditions using CSE3 [on]</li>
+    </ul>
+    <li>Options for controlling prepass/postpass scheduling</li>
+    <ul>
+      <li><code>-mtune=</code>: Type of CPU (for scheduling on some architectures)</li>
+      <li><code>-fprepass</code>: Perform prepass scheduling (only on some architectures) [on]</li>
+      <li><code>-fprepass= `optim`</code>: Perform prepass scheduling with the specified optimization [regpres] (`optim`=list: list scheduling, `optim`=revlist: reverse list scheduling, `optim`=regpres: list scheduling aware of register pressure, `optim`=regpres_bis: variant of regpres, `optim`=zigzag: zigzag scheduling, `optim`=ilp: ILP, `optim`=greedy: just packing bundles)</li>
+      <li><code>-fprepass-alias-rel</code>: Use alias analysis for relative addressing during prepass scheduling [on]</li>
+      <li><code>-fprepass-alias-abs</code>: Use alias analysis for abstract absolute classes of addresses during prepass scheduling [on]</li>
+      <li><code>-fprepass-print-makespan</code>: Print makespan information during prepass scheduling</li>
+      <li><code>-regpres-threshold n</code>: With `-fprepass= regpres`, set threshold value for number of free registers before trying to decrease register pressure</li>
+      <li><code>-fregpres-wait-window</code>: When register pressure is high, use a 5-cycle waiting window instead of scheduling short paths first [off]</li>
+      <i>The below are only for Aarch64 and KVX backends:</i>
+      <li><code>-fpostpass</code>: Perform postpass scheduling on aarch64 and kvx [on] </li>
+      <li><code>-fpostpass= `optim`</code>: Perform postpass scheduling with the specified optimization [list] (`optim`=list: list scheduling, `optim`=ilp: ILP, `optim`=greedy: just packing bundles)</li>
+      <li><code>-fcoalesce-mem</code>: Perform load pairing by peephole on aarch64 and kvx [on]</li>
+    </ul>
+    <li>Options for controlling if-lifting (weak software pipelining in preprocessing of the prepass scheduler)</li>
+    <ul>
+      <li><code>-freg-renaming</code>: Register renaming [off]</li>
+      <li><code>-freg-renaming= `policy`</code>: Register renaming [backward] (`policy`=forward: forward renaming, `policy`=backward: backward renaming)</li>
+      <li><code>-fif-lift</code>: If-lifting scheduling [off]</li>
+      <li><code>-fif-lift= `policy`</code>: Apply if-lifting scheduling. It moves certain instructions over conditions. If lifting is disabled by default [movstores] (`policy`=movstores: moves stores, `policy`=passlive: stores are fixed)</li>
+      <li><code>-fif-lift-ratio n</code>: Ratio for controlling if-lifting code duplication length (only applies when -fif-lift is active). By default, always applies if-lifting [0]</li>
+      <li><code>-fschedule-compense</code>: Compensated blocks also get scheduled [on]</li>
+    </ul>
+    <li>Options for controlling the Lazy Code Transformations (LCT) oracle (SR and promotion are only implemented on RISC-V)</li>
+    <ul>
+      <li><code>-flct</code>: Run the Lazy Code Transformations oracle [on]</li>
+      <li><code>-flct-trap</code>: Support trapping operations in LCT [on]</li>
+      <li><code>-flct-sr</code>: Support strength-reduction in LCT for riscv [on]</li>
+      <li><code>-flct-tun</code>: Activate a tunneling pass after LCT [off]</li>
+      <li><code>-flct-tlimit</code>: Limit the LCT oracle runtime (in seconds) [0]</li>
+      <li><code>-flct-nlimit</code>: Limit the LCT oracle number of candidates [64]</li>
+      <li><code>-flct-promote</code>: Promote some instructions into their long variants [on]</li>
+      <li><code>-flct-alias-abs</code>: Use alias analysis for abstract absolute classes of addresses during LCT [on]</li>
+    </ul>
+    <li>Options for controlling the store motion oracle</li>
+    <ul>
+      <li><code>-fstore-motion</code>: Run the store motion pass [off]</li>
+      <li><code>-fstore-motion-alias-abs n</code>: Use the alias analysis during the store motion pass [1] (n=0:no analysis; n=1:load-store reordering; n=2:load-store and store-store reordering)</li>
+    </ul>
+    <li><code>-fpredict</code>: Insert static branch prediction information [on]; Also swaps ifso/ifnot branches accordingly at RTL level</li>
+    <li><code>-ftailduplicate n</code>: Perform tail duplication for RTL code blocks of size n (not counting Inops) [0]</li>
+    <li><code>-ftracelinearize</code>: Uses branch prediction information to improve the Linearize [on]</li>
+    <li><code>-funrollsingle n</code>: Unrolls a single iteration of innermost loops of size n (not counting Inops) [0]</li>
+    <li><code>-funrollbody n</code>: Unrolls once the body of innermost loops of size n (not counting Inops) [0]</li>
+    <li><code>-flooprotate n</code>: Duplicates the header (condition computation part) of innermost loops to perform a loop rotate [0]; Doesn't duplicate if the size of that header is strictly greater than n</li>
+    <li><code>-fforward-moves</code>: Forward moves after CSE [on]</li>
+    <li><code>-ffactorize</code>: Factorizes the program on code duplications [off]</li>
+    <li><code>-fleaf</code>: Optimize leaf functions [on]</li>
+    <li>Options for controlling profiling</li>
+    <ul>
+      <li><code>-fprofile-arcs</code>: Profile branches [off]</li>
+      <li><code>-fprofile-use= `filename`</code>: Use profiling information in `filename`</li>
+      <li><code>-fbranch-probabilities</code>: Use profiling information (if available) for branches [on]</li>
+      <li><code>-fbranch-threshold</code>: Take into account branch counts only above this</li>
+      <li><code>-fbranch-delta</code>: Take into account branch count difference above this fraction</li>
+      <li><code>-fbranch-target-protection</code>: Branch target protection on targets supporting it</li>
+    </ul>
+    <li><code>-ffinal-renumber</code>: Renumber before register allocation</li>
+    <li><code>-fmax-alloc-rounds n</code>: Set maximal number of spilling iterations in register allocation (default 40)</li>
+  </ul>
+  <li>Aarch64</li>
+  <ul>
+    <li><code>-faarch64-has-pac</code>: Use armv8.5-a retaa instruction</li>
+    <li><code>-fretaddr-pac</code>: Return address authentification/protection on targets supporting it</li>
+  </ul>
+  <li>RISC-V</li>
+  <ul>
+    <li><code>-fexpanse-rtlcond</code>: Expanse branches on riscv [on]</li>
+    <li><code>-fexpanse-others</code>: Expanse operations on riscv [on]</li>
+  </ul>
+</ul>
+
+<H3>Oracles' documentation</H3>
+
+The various oracles validated by translation in our CompCert version are documented <a href="html/ocaml/index.html">here</a>.
+Most of them rely on the symbolic execution validator provided with the <A HREF="html/compcert.scheduling.BTL.html">BTL</A> IR, but there are also some specialized oracles helping in specific passes.
+Note that this documentation only covers oracles from the Chamois fork, not those of the mainline CompCert.
 
 <font color="gray">
 <H3>General-purpose libraries, data structures and algorithms</H3>
@@ -296,6 +402,13 @@ Specific to KVX:
   <TD><A HREF="html/compcert.backend.Tailcallproof.html">Tailcallproof</A></TD>
 </TR>
 
+<TR valign="top" style="color:#000000">
+  <TD>Recognition of tail recursion calls</TD>
+  <TD>RTL to RTL</TD>
+  <TD><A HREF="html/compcert.backend.Tailrec.html">Tailrec</A></TD>
+  <TD><A HREF="html/compcert.backend.Tailrecproof.html">Tailrecproof</A></TD>
+</TR>
+
 <TR valign="top">
   <TD>Function inlining</TD>
   <TD>RTL to RTL</TD>
@@ -320,13 +433,6 @@ Specific to KVX:
   <TD>RTL to RTL</TD>
   <TD><A HREF="html/compcert.backend.ProfilingExploit.html">ProfilingExploit</A></TD>
   <TD><A HREF="html/compcert.backend.ProfilingExploitproof.html">ProfilingExploitproof</A></TD>
-</TR>
-
-<TR valign="top" style="color:#000000">
-  <TD>FirstNop: Inserting a no-op instruction at each RTL function entrypoint</TD>
-  <TD>RTL to RTL</TD>
-  <TD><A HREF="html/compcert.backend.FirstNop.html">FirstNop</A></TD>
-  <TD><A HREF="html/compcert.backend.FirstNopproof.html">FirstNopproof</A></TD>
 </TR>
 
 <TR valign="top">
@@ -503,45 +609,6 @@ Specific to KVX:
   </TD>
 </TR>
 
-<TR valign="top">
-  <TD>Postorder renumbering of the CFG (7)</TD>
-  <TD>RTL to RTL</TD>
-  <TD><A HREF="html/compcert.backend.Renumber.html">Renumber</A></TD>
-  <TD><A HREF="html/compcert.backend.Renumberproof.html">Renumberproof</A></TD>
-</TR>
-
-<TR valign="top" style="color:#000000">
-  <TD>Loop Invariant Code Motion
-  </TD>
-  <TD>RTL to RTL</TD>
-  <TD><A HREF="html/compcert.backend.LICM.html">LICM</A></TD>
-  <TD><A HREF="html/compcert.backend.LICMproof.html">LICMproof</A>
-  </TD>
-</TR>
-
-<TR valign="top">
-  <TD>Postorder renumbering of the CFG (8)</TD>
-  <TD>RTL to RTL</TD>
-  <TD><A HREF="html/compcert.backend.Renumber.html">Renumber</A></TD>
-  <TD><A HREF="html/compcert.backend.Renumberproof.html">Renumberproof</A></TD>
-</TR>
-
-<TR valign="top" style="color:#000000">
-  <TD>[CSE3] Common subexpression elimination (2)</TD>
-  <TD>RTL to RTL</TD>
-  <TD><A HREF="html/compcert.backend.CSE3.html">CSE3</A><BR>
-  </TD>
-  <TD><A HREF="html/compcert.backend.CSE3proof.html">CSE3proof</A><BR>
-  </TD>
-</TR>
-
-<TR valign="top">
-  <TD>Redundancy elimination (2)</TD>
-  <TD>RTL to RTL</TD>
-  <TD><A HREF="html/compcert.backend.Deadcode.html">Deadcode</A></TD>
-  <TD><A HREF="html/compcert.backend.Deadcodeproof.html">Deadcodeproof</A></TD>
-</TR>
-
 <TR valign="top" style="color:#000000">
   <TD>Allnontrap: transforming loads to non-trapping ones</TD>
   <TD>RTL to RTL</TD>
@@ -589,6 +656,13 @@ Specific to KVX:
   <TD><A HREF="html/compcert.scheduling.BTLtoRTLproof.html">BTLtoRTLproof</A><BR>
   <A HREF="html/compcert.scheduling.BTLmatchRTL.html">BTLmatchRTL</A>
   </TD>
+</TR>
+
+<TR valign="top">
+  <TD>Postorder renumbering of the CFG (7)</TD>
+  <TD>RTL to RTL</TD>
+  <TD><A HREF="html/compcert.backend.Renumber.html">Renumber</A></TD>
+  <TD><A HREF="html/compcert.backend.Renumberproof.html">Renumberproof</A></TD>
 </TR>
 
 <TR valign="top">
