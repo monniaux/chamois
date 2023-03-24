@@ -219,19 +219,19 @@ Processing options:
   -fprepass-alias-abs   Use alias analysis for abstract absolute classes of addresses during prepass scheduling [on]
   -fprepass-print-makespan Print makespan information during prepass scheduling
   -regpres-threshold n   With `-fprepass= regpres`, set threshold value for number of free registers before trying to decrease register pressure
-  -fregpres-wait-window  When register pressure is high, use a 5-cycle waiting window instead of scheduling short paths first (default no)
+  -fregpres-wait-window  When register pressure is high, use a 5-cycle waiting window instead of scheduling short paths first [off]
   -fpostpass     Perform postpass scheduling on aarch64 and kvx [on] 
   -fpostpass= <optim> Perform postpass scheduling with the specified optimization [list]
                    (<optim>=list: list scheduling, <optim>=ilp: ILP, <optim>=greedy: just packing bundles)
   -fcoalesce-mem Perform load pairing by peephole on aarch64 and kvx [on]
-  -fexpanse-rtlcond Expanse branches on riscv [on
+  -fexpanse-rtlcond Expanse branches on riscv [on]
   -fexpanse-others Expanse operations on riscv [on]
   -flct Run the Lazy Code Transformations oracle [on]
   -flct-trap Support trapping operations in LCT [on]
   -flct-sr Support strength-reduction in LCT for riscv [on]
   -flct-tun Activate a tunneling pass after LCT [off]
   -flct-tlimit Limit the LCT oracle runtime (in seconds) [0]
-  -flct-nlimit Limit the LCT oracle number of candidates [500]
+  -flct-nlimit Limit the LCT oracle number of candidates [64]
   -flct-promote Promote some instructions into their long variants [on]
   -flct-alias-abs   Use alias analysis for abstract absolute classes of addresses during LCT [on]
   -fstore-motion   Run the store motion pass [off]
@@ -275,7 +275,7 @@ Code generation options: (use -fno-<opt> to turn off -f<opt>)
   -fbranch-target-protection Branch target protection on targets supporting it
   -fretaddr-pac Return address authentification/protection on targets supporting it
   -ffinal-renumber Renumber before register allocation
-  -fmax-alloc-rounds <n> Set maximal number of spilling iterations in register allocation (default 40)
+  -fmax-alloc-rounds <n> Set maximal number of spilling iterations in register allocation [40]
 |} ^
  target_help ^
  toolchain_help ^
