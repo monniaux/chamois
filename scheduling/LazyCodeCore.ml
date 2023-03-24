@@ -481,6 +481,8 @@ type t_lct_stats = {
   mutable nb_nrep_sr : int;
   mutable nb_xrep_sr : int;
   mutable nb_upd_sr : int;
+  mutable nb_aseq_ginv : int;
+  mutable nb_aseq_hinv : int;
   mutable lct_exec_time : float;
 }
 
@@ -506,6 +508,8 @@ let stats =
     nb_nrep_sr = 0;
     nb_xrep_sr = 0;
     nb_upd_sr = 0;
+    nb_aseq_ginv = 0;
+    nb_aseq_hinv = 0;
     lct_exec_time = 0.;
   }
 
@@ -528,6 +532,8 @@ let reset_stats () : unit =
   stats.nb_nrep_sr <- 0;
   stats.nb_xrep_sr <- 0;
   stats.nb_upd_sr <- 0;
+  stats.nb_aseq_ginv <- 0;
+  stats.nb_aseq_hinv <- 0;
   stats.lct_exec_time <- 0.
 
 (** Below tools to limit the oracle in runtime. *)
@@ -614,14 +620,14 @@ let stat_code_motion (is_entry : bool) (ckey : ckey_t) (is_insert : bool) : unit
 let fprint_stats_header (oc : out_channel) () : 'a =
   fprintf oc
     "notrap, ni_notrap, xi_notrap, nr_notrap, xr_notrap, trap, ni_trap, xi_trap, nr_trap, xr_trap, \
-     sr, ni_sr, xi_sr, nr_sr, xr_sr, u_sr, etime\n"
+     sr, ni_sr, xi_sr, nr_sr, xr_sr, u_sr, nb_aseq_ginv, nb_aseq_hinv, etime\n"
 
 let fprint_stats (oc : out_channel) () : 'a =
-  fprintf oc "%d, %d, %d, %d, %d, %d, %d, %d, %d, %d, %d, %d, %d, %d, %d, %d, %f\n" stats.nb_notrap
+  fprintf oc "%d, %d, %d, %d, %d, %d, %d, %d, %d, %d, %d, %d, %d, %d, %d, %d, %d, %d, %f\n" stats.nb_notrap
     stats.nb_nins_notrap stats.nb_xins_notrap stats.nb_nrep_notrap stats.nb_xrep_notrap
     stats.nb_trap stats.nb_nins_trap stats.nb_xins_trap stats.nb_nrep_trap stats.nb_xrep_trap
     stats.nb_sr stats.nb_nins_sr stats.nb_xins_sr stats.nb_nrep_sr stats.nb_xrep_sr stats.nb_upd_sr
-    stats.lct_exec_time
+    stats.nb_aseq_ginv stats.nb_aseq_hinv stats.lct_exec_time
 
 let write_stats () : unit =
   let oc = open_out_gen [ Open_append; Open_creat; Open_text ] 0o666 "/tmp/lct_stats.csv" in

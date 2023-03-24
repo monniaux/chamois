@@ -95,9 +95,9 @@ let make_op_ckey (offset : OrdIS.elt) (pc : P.t) (trap : trapping_mode) (op : op
   match is_sr_candidate_op op args (Some (pc, dst)) with
   | Some csr ->
       insert_cand csr offset pc (op_depends_on_memory op) args;
-      stats.nb_sr <- stats.nb_sr + 1
+      if save_stats then stats.nb_sr <- stats.nb_sr + 1
   | None ->
-      (match trap with
+      if save_stats then (match trap with
       | TRAP -> stats.nb_trap <- stats.nb_trap + 1
       | NOTRAP -> stats.nb_notrap <- stats.nb_notrap + 1);
       insert_cand (CCM (CMop (trap, op, args))) offset pc (op_depends_on_memory op) args
@@ -105,7 +105,7 @@ let make_op_ckey (offset : OrdIS.elt) (pc : P.t) (trap : trapping_mode) (op : op
 (* Build a candidate from a btl load. *)
 let make_load_ckey (offset : OrdIS.elt) (pc : P.t) (trap : trapping_mode) (chk : memory_chunk)
     (addr : addressing) (args : P.t list) (aaddr : aval option) : unit =
-  stats.nb_trap <- stats.nb_trap + 1;
+  if save_stats then stats.nb_trap <- stats.nb_trap + 1;
   insert_cand (CCM (CMload (trap, chk, addr, args, aaddr))) offset pc true args
 
 (** Detect constants over the whole function (never erased)
@@ -1154,7 +1154,7 @@ let strength_reduce_update (blk_tools : blk_tools_t) (replace_pts : P.t list) (p
           | Some (iarg, _) ->
               assert (iarg = dst);
               print_affine_map affine_int64 Camlcoq.camlint64_of_coqint;
-              stats.nb_upd_sr <- stats.nb_upd_sr + 1;
+              if save_stats then stats.nb_upd_sr <- stats.nb_upd_sr + 1;
               (* Either the candidate is a multiplication, or an immediate addition: *)
               if is_sr_mul_ckey ckey then sr_update_mul blk_tools was_reduced pc iarg vaux ckey ib
               else if is_sr_update_op op then
@@ -1340,6 +1340,11 @@ let build_invariants (btl : code) (gm : gluemap) (entry : P.t) (blk_tools : blk_
             preserv_pts
       | None -> ())
     lcandidates;
+  if save_stats then
+    List.iter (fun (n, inv) ->
+      stats.nb_aseq_ginv <- stats.nb_aseq_ginv + (List.length inv.glue.aseq);
+      stats.nb_aseq_hinv <- stats.nb_aseq_hinv + (List.length inv.history.aseq);
+    ) (PTree.elements !gm);
   (* Reverse invariants *)
   PTree.fold
     (fun ngm n inv ->
