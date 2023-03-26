@@ -167,6 +167,117 @@ let toolchain_help =
 |} end else
     ""
 
+let chamois_optims_opts =
+{|  Chamois CompCert:
+    -finline-auto-threshold n   Inline functions under size n
+    -ftailrec               Turn tail calls to same function into loops [on]
+    -fcse2                  Perform inter-loop CSE2 [off]
+    -fcse3                  Perform inter-loop CSE3 [on]
+    -fcse3-alias-analysis   Perform inter-loop CSE3 with alias analysis [on]
+    -fcse3-across-calls     Propagate CSE3 information across
+                            function calls [off]
+    -fcse3-across-merges    Propagate CSE3 information across
+                            control-flow merges [on]
+    -fcse3-glb          Refine CSE3 information using greatest lower bounds [on]
+    -fcse3-trivial-ops  Replace trivial operations as well using CSE3 [off]
+    -fcse3-refine       Refine CSE3 invariants by descending iteration [on]
+    -fcse3-conditions   Remove redundant conditions using CSE3 [on]
+    -mtune=             Type of CPU (for scheduling on some architectures)
+    -fprepass           Perform prepass scheduling
+                        (only on some architectures) [on]
+    -fprepass= <optim>  Perform prepass scheduling with the specified
+                        optimization [regpres] (<optim>=list: list scheduling,
+                        <optim>=revlist: reverse list scheduling,
+                        <optim>=regpres: list scheduling aware of register
+                        pressure,
+                        <optim>=regpres_bis: variant of regpres,
+                        <optim>=zigzag: zigzag scheduling,
+                        <optim>=ilp: ILP, <optim>=greedy: just packing bundles)
+    -fprepass-alias-rel    Use alias analysis for relative addressing during
+                           prepass scheduling [on]
+    -fprepass-alias-abs    Use alias analysis for abstract absolute classes of
+                           addresses during prepass scheduling [on]
+    -fprepass-print-makespan  Print makespan information
+                              during prepass scheduling
+    -regpres-threshold n      With `-fprepass= regpres`, set threshold value
+                              for number of free registers before trying to
+                              decrease register pressure
+    -fregpres-wait-window  When register pressure is high, use a 5-cycle waiting
+                           window instead of scheduling short paths first [off]
+    -fpostpass             Perform postpass scheduling on aarch64 and kvx [on] 
+    -fpostpass= <optim>    Perform postpass scheduling with the specified
+                           optimization [list] (<optim>=list: list scheduling,
+                           <optim>=ilp: ILP,
+                           <optim>=greedy: just packing bundles)
+    -fcoalesce-mem      Perform load pairing by peephole on aarch64 and kvx [on]
+    -fexpanse-rtlcond   Expanse branches on riscv [on]
+    -fexpanse-others    Expanse operations on riscv [on]
+    -flct               Run the Lazy Code Transformations oracle [on]
+    -flct-trap          Support trapping operations in LCT [on]
+    -flct-sr            Support strength-reduction in LCT for riscv [on]
+    -flct-tun           Activate a tunneling pass after LCT [off]
+    -flct-tlimit        Limit the LCT oracle runtime (in seconds) [0]
+    -flct-nlimit        Limit the LCT oracle number of candidates [64]
+    -flct-promote       Promote some instructions into their long variants [on]
+    -flct-alias-abs     Use alias analysis for abstract absolute classes of
+                        addresses during LCT [on]
+    -fstore-motion      Run the store motion pass [off]
+    -fstore-motion-alias-abs n  Use the alias analysis during the
+                                store motion pass [1] (n=0:no analysis;
+                                n=1:load-store reordering; n=2:load-store
+                                and store-store reordering)
+    -fpredict           Insert static branch prediction information [on]
+                        Also swaps ifso/ifnot branches accordingly at RTL level
+    -ftailduplicate n   Perform tail duplication for RTL code blocks of size n
+                        (not counting Inops) [0]
+    -ftracelinearize    Uses branch prediction information to improve the
+                        Linearize [on]
+    -funrollsingle n    Unrolls a single iteration of innermost loops of size n
+                        (not counting Inops) [0]
+    -funrollbody n      Unrolls once the body of innermost loops of size n
+                        (not counting Inops) [0]
+    -flooprotate n      Duplicates the header (condition computation part) of
+                        innermost loops to perform a loop rotate [0]
+                        Doesn't duplicate if the size of that header is
+                        strictly greater than n
+    -fforward-moves     Forward moves after CSE [on]
+    -freg-renaming      Register renaming [off]
+    -freg-renaming= <policy>  Register renaming [backward]
+                              (<policy>=forward: forward renaming,
+                              <policy>=backward: backward renaming)
+    -fif-lift           If-lifting scheduling [off]
+    -fif-lift= <policy>   Apply if-lifting scheduling. It moves certain
+                          instructions over conditions. If lifting is disabled
+                          by default [movstores]
+                          (<policy>=movstores: moves stores,
+                          <policy>=passlive: stores are fixed)
+    -fif-lift-ratio n     Ratio for controlling if-lifting code duplication
+                          length (only applies when -fif-lift is active).
+                          By default, always applies if-lifting [0]
+    -fschedule-compense   Compensated blocks also get scheduled [on]
+    -ffactorize           Factorizes the program on code duplications [off]
+|}
+
+let chamois_codegen_opts =
+{|  Chamois CompCert:
+    -fleaf          Optimize leaf functions [on]
+    -fcommon        Put uninitialized globals in the common section [on]
+    -fprofile-arcs  Profile branches [off].
+    -fprofile-use= filename  Use profiling information in filename
+    -fbranch-probabilities  Use profiling information (if available)
+                            for branches [on]
+    -fbranch-threshold  Take into account branch counts only above this [100]
+    -fbranch-delta      Take into account branch count difference above
+                        this fraction [0.2]
+    -fbranch-target-protection  Branch target protection on targets
+                                supporting it [on]
+    -fretaddr-pac       Return address authentification/protection on targets
+                        supporting it [on]
+    -ffinal-renumber    Renumber before register allocation [on]
+    -fmax-alloc-rounds <n>      Set maximal number of spilling iterations in
+                                register allocation [40]
+|}
+
 let usage_string =
   version_string tool_name ^
   {|Usage: ccomp [options] <source files>
@@ -187,96 +298,36 @@ Processing options:
   language_support_help ^
  DebugInit.debugging_help ^
 {|Optimization options: (use -fno-<opt> to turn off -f<opt>)
-  -O             Optimize the compiled code [on by default]
-  -O0            Do not optimize the compiled code
-  -O1            Perform all optimization passes except scheduling
-  -O2 -O3        Synonymous for -O
-  -Os            Optimize for code size in preference to code speed
-  -Obranchless   Optimize to generate fewer conditional branches; try to produce
-                 branch-free instruction sequences as much as possible
-  -finline-auto-threshold n   Inline functions under size n
-  -ftailcalls    Optimize function calls in tail position [on]
-  -ftailrec      Turn tail calls to same function into loops [on]
-  -fconst-prop   Perform global constant propagation  [on]
-  -ffloat-const-prop <n>  Control constant propagation of floats
-                   (<n>=0: none, <n>=1: limited, <n>=2: full; default is full)
-  -fcse          Perform common subexpression elimination [on]
-  -fcse2         Perform inter-loop common subexpression elimination [off]
-  -fcse3         Perform inter-loop common subexpression elimination [on]
-  -fcse3-alias-analysis Perform inter-loop common subexpression elimination with alias analysis [on]
-  -fcse3-across-calls   Propagate CSE3 information across function calls [off]
-  -fcse3-across-merges  Propagate CSE3 information across control-flow merges [on]
-  -fcse3-glb            Refine CSE3 information using greatest lower bounds [on]
-  -fcse3-trivial-ops    Replace trivial operations as well using CSE3 [off]
-  -fcse3-refine         Refine CSE3 invariants by descending iteration [on]
-  -fcse3-conditions     Remove redundant conditions using CSE3 [on]
-  -fredundancy   Perform redundancy elimination [on]
-  -mtune=         Type of CPU (for scheduling on some architectures)
-  -fprepass      Perform prepass scheduling (only on some architectures) [on]
-  -fprepass= <optim> Perform prepass scheduling with the specified optimization [regpres]
-                   (<optim>=list: list scheduling, <optim>=revlist: reverse list scheduling, <optim>=regpres: list scheduling aware of register pressure, <optim>=regpres_bis: variant of regpres, <optim>=zigzag: zigzag scheduling, <optim>=ilp: ILP, <optim>=greedy: just packing bundles)
-  -fprepass-alias-rel   Use alias analysis for relative addressing during prepass scheduling [on]
-  -fprepass-alias-abs   Use alias analysis for abstract absolute classes of addresses during prepass scheduling [on]
-  -fprepass-print-makespan Print makespan information during prepass scheduling
-  -regpres-threshold n   With `-fprepass= regpres`, set threshold value for number of free registers before trying to decrease register pressure
-  -fregpres-wait-window  When register pressure is high, use a 5-cycle waiting window instead of scheduling short paths first [off]
-  -fpostpass     Perform postpass scheduling on aarch64 and kvx [on] 
-  -fpostpass= <optim> Perform postpass scheduling with the specified optimization [list]
-                   (<optim>=list: list scheduling, <optim>=ilp: ILP, <optim>=greedy: just packing bundles)
-  -fcoalesce-mem Perform load pairing by peephole on aarch64 and kvx [on]
-  -fexpanse-rtlcond Expanse branches on riscv [on]
-  -fexpanse-others Expanse operations on riscv [on]
-  -flct Run the Lazy Code Transformations oracle [on]
-  -flct-trap Support trapping operations in LCT [on]
-  -flct-sr Support strength-reduction in LCT for riscv [on]
-  -flct-tun Activate a tunneling pass after LCT [off]
-  -flct-tlimit Limit the LCT oracle runtime (in seconds) [0]
-  -flct-nlimit Limit the LCT oracle number of candidates [64]
-  -flct-promote Promote some instructions into their long variants [on]
-  -flct-alias-abs   Use alias analysis for abstract absolute classes of addresses during LCT [on]
-  -fstore-motion   Run the store motion pass [off]
-  -fstore-motion-alias-abs n   Use the alias analysis during the store motion pass [1]
-                 (n=0:no analysis; n=1:load-store reordering; n=2:load-store and store-store reordering)
-  -fpredict      Insert static branch prediction information [on]
-                 Also swaps ifso/ifnot branches accordingly at RTL level
-  -ftailduplicate n Perform tail duplication for RTL code blocks of size n (not counting Inops) [0]
-  -ftracelinearize  Uses branch prediction information to improve the Linearize [on]
-  -funrollsingle n  Unrolls a single iteration of innermost loops of size n (not counting Inops) [0]
-  -funrollbody n  Unrolls once the body of innermost loops of size n (not counting Inops) [0]
-  -flooprotate n  Duplicates the header (condition computation part) of innermost loops to perform a loop rotate [0]
-                  Doesn't duplicate if the size of that header is strictly greater than n
-  -fforward-moves   Forward moves after CSE [on]
-  -freg-renaming Register renaming [off]
-  -freg-renaming= <policy>  Register renaming [backward] (<policy>=forward: forward renaming, <policy>=backward: backward renaming)
-  -fif-lift If-lifting scheduling [off]
-  -fif-lift= <policy>       Apply if-lifting scheduling. It moves certain instructions over conditions. If lifting is disabled by default [movstores]
-                            (<policy>=movstores: moves stores, <policy>=passlive: stores are fixed)
-  -fif-lift-ratio n         Ratio for controlling if-lifting code duplication length (only applies when -fif-lift is active). By default, always applies if-lifting [0]
-  -fschedule-compense       Compensated blocks also get scheduled [on]
-  -ffactorize               Factorizes the program on code duplications [off]
-  -finline       Perform inlining of functions [on]
-  -finline-functions-called-once Integrate functions only required by their
-                 single caller [on]
-  -fif-conversion Perform if-conversion (generation of conditional moves) [on]
-Code generation options: (use -fno-<opt> to turn off -f<opt>)
-  -ffpu          Use FP registers for some integer operations [on]
-  -fleaf         Optimize leaf functions [on]
-  -fsmall-data <n>  Set maximal size <n> for allocation in small data area
-  -fsmall-const <n>  Set maximal size <n> for allocation in small constant area
-  -falign-functions <n>  Set alignment (in bytes) of function entry points
-  -falign-branch-targets <n>  Set alignment (in bytes) of branch targets
-  -falign-cond-branches <n>  Set alignment (in bytes) of conditional branches
-  -fcommon       Put uninitialized globals in the common section [on]
-  -fprofile-arcs  Profile branches [off].
-  -fprofile-use= filename  Use profiling information in filename
-  -fbranch-probabilities Use profiling information (if available) for branches [on]
-  -fbranch-threshold Take into account branch counts only above this
-  -fbranch-delta Take into account branch count difference above this fraction
-  -fbranch-target-protection Branch target protection on targets supporting it
-  -fretaddr-pac Return address authentification/protection on targets supporting it
-  -ffinal-renumber Renumber before register allocation
-  -fmax-alloc-rounds <n> Set maximal number of spilling iterations in register allocation [40]
+  Mainline CompCert:
+    -O             Optimize the compiled code [on by default]
+    -O0            Do not optimize the compiled code
+    -O1            Perform all optimization passes except postpass scheduling
+    -O2 -O3        Synonymous for -O
+    -Os            Optimize for code size in preference to code speed
+    -Obranchless   Optimize to generate fewer conditional branches; try to produce
+                   branch-free instruction sequences as much as possible
+    -ftailcalls    Optimize function calls in tail position [on]
+    -fconst-prop   Perform global constant propagation  [on]
+    -ffloat-const-prop <n>  Control constant propagation of floats
+                     (<n>=0: none, <n>=1: limited, <n>=2: full; default is full)
+    -fcse          Perform common subexpression elimination [on]
+    -fredundancy   Perform redundancy elimination [on]
+    -finline       Perform inlining of functions [on]
+    -finline-functions-called-once Integrate functions only required by their
+                   single caller [on]
+    -fif-conversion Perform if-conversion (generation of conditional moves) [on]
 |} ^
+  chamois_optims_opts ^
+{|Code generation options: (use -fno-<opt> to turn off -f<opt>)
+  Mainline CompCert:
+    -ffpu          Use FP registers for some integer operations [on]
+    -fsmall-data <n>  Set maximal size <n> for allocation in small data area
+    -fsmall-const <n>  Set maximal size <n> for allocation in small constant area
+    -falign-functions <n>  Set alignment (in bytes) of function entry points
+    -falign-branch-targets <n>  Set alignment (in bytes) of branch targets
+    -falign-cond-branches <n>  Set alignment (in bytes) of conditional branches
+|} ^
+ chamois_codegen_opts ^
  target_help ^
  toolchain_help ^
  assembler_help ^
@@ -304,6 +355,38 @@ Code generation options: (use -fno-<opt> to turn off -f<opt>)
   -all           Simulate all possible execution orders
   -main <name>   Start executing at function <name> instead of main()
 |}
+
+exception Found_desc of string * string;;
+
+let print_chamois_ul_html l =
+  printf "<ul>\n";
+  for i = 1 to List.length l - 1 do
+    let s = List.nth l i |> String.trim |>
+      String.map (fun c -> if c = '<' || c = '>' then '`' else c) in
+    if String.starts_with ~prefix:"-" s then
+      let ls = String.length s in
+      let opt, desc = try for j = 0 to ls - 1 do
+          let subs = String.sub s j (ls - j) in
+          if String.starts_with ~prefix:"  " subs then
+            raise (Found_desc (String.sub s 0 j, String.trim subs))
+      done; (s, "") with Found_desc (o,d) -> (o,d) in
+      printf "</li>\n<li><code>%s</code>: %s" opt desc
+    else printf " %s" (String.trim s);
+  done;
+  printf "\n</ul>\n"
+
+let print_chamois_opts_html () =
+  printf "<html><body>\n";
+  printf "<h2>Options specific to the Chamois version of CompCert</h2>\n";
+  printf "This html page is automatically generated by command <code>ccomp [-]-help-chamois-html</code>. Use <code>-fno-`opt`</code> to turn off <code>-f`opt`</code>.<br><br>\n";
+  printf "Optimization options:\n";
+  let optims_l = String.split_on_char '\n' chamois_optims_opts in
+  print_chamois_ul_html optims_l;
+  printf "Code generation options:\n";
+  let codegen_l = String.split_on_char '\n' chamois_codegen_opts in
+  print_chamois_ul_html codegen_l;
+  printf "</body></html>\n";
+  exit 0
 
 let print_usage_and_exit () =
   printf "%s" usage_string; exit 0
@@ -350,6 +433,9 @@ let cmdline_actions =
 (* Getting help *)
   Exact "-help", Unit print_usage_and_exit;
   Exact "--help", Unit print_usage_and_exit;]
+  @ [
+  Exact "-help-chamois-html", Unit print_chamois_opts_html;
+  Exact "--help-chamois-html", Unit print_chamois_opts_html;]
 (* Getting version info *)
   @ version_options tool_name @
 (* Enforcing CompCert build numbers for QSKs and mnemonics dump *)

@@ -291,11 +291,12 @@ OCAML_FILES_DOC=scheduling/LazyCodeCore.ml scheduling/LazyCodeOracle.ml \
 
 DIRS_INCLUDES=$(foreach DIR,$(DIRS),-I $(DIR))
 
-documentation: $(FILES)
+documentation: $(FILES) ccomp
 	mkdir -p doc/html
 	mkdir -p doc/html/ocaml
 	rm -f doc/html/*.html
 	rm -f doc/html/ocaml/*
+	./ccomp -help-chamois-html > doc/html/index-chamois-opts.html \
 	coq2html -d doc/html/ -base compcert -short-names doc/*.glob \
           $(filter-out doc/coq2html cparser/Parser.v, $^)
 	ocamldoc -html $(OCAML_FILES_DOC) -d doc/html/ocaml -I extraction $(DIRS_INCLUDES) -hide-warnings
