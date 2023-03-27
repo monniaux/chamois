@@ -296,10 +296,10 @@ documentation: $(FILES) ccomp
 	mkdir -p doc/html/ocaml
 	rm -f doc/html/*.html
 	rm -f doc/html/ocaml/*
-	./ccomp -help-chamois-html > doc/html/index-chamois-opts.html \
-	coq2html -d doc/html/ -base compcert -short-names doc/*.glob \
-          $(filter-out doc/coq2html cparser/Parser.v, $^)
+	./ccomp -help-chamois-html > doc/html/index-chamois-opts.html
 	ocamldoc -html $(OCAML_FILES_DOC) -d doc/html/ocaml -I extraction $(DIRS_INCLUDES) -hide-warnings
+	coq2html -d doc/html/ -base compcert -short-names doc/*.glob \
+          $(filter-out doc/coq2html cparser/Parser.v ccomp, $^)
 
 tools/ndfun: tools/ndfun.ml
 ifeq ($(OCAML_NATIVE_COMP),true)
