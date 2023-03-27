@@ -2,7 +2,7 @@ Require Import ZArith List Maps Coqlib Lattice.
 Require Import AST RTL Registers Op.
 Require Import Linking Values Integers Memory Events Globalenvs.
 Require Import AnalysisDomain.
-Require Kildall MultiFixpoint.
+Require Kildall MultiFixpoint Liveness.
 
 Module RTL_IRspec <: IRspec.
   Definition function := RTL.function.
@@ -35,7 +35,22 @@ Definition transfer_instr (pi : prog_info) (i : instruction) (aa : astate) : lis
       nil
   end.
 
-Definition transfer (pi : prog_info) (f: function) (pc: node) (aa : VA.t) : list (node * VA.t) :=
+Definition forget rl (xx : VA.t) : VA.t :=
+  match filter_astate xx with
+  | Some yy => Astate (eforget rl yy)
+  | None => xx
+  end.
+
+Lemma forget_ge: forall rl xx, VA.ge (forget rl xx) xx.
+Proof.
+  intros. unfold forget.
+  destruct filter_astate eqn:ASTATE.
+  - rewrite D.filter_iff_Astate in ASTATE. subst xx.
+    apply D.eforget_ge.
+  - apply VA.ge_refl. apply VA.eq_refl.
+Qed.
+  
+Definition transfer0 (pi : prog_info) (f: function) (pc: node) (aa : VA.t) : list (node * VA.t) :=
   match filter_astate aa with
   | None    => nil
   | Some aa =>
@@ -44,8 +59,16 @@ Definition transfer (pi : prog_info) (f: function) (pc: node) (aa : VA.t) : list
   | Some i  => transfer_instr pi i aa
   end end.
 
+Definition transfer lu pi f pc aa :=
+  let zz := transfer0 pi f pc aa in    
+  match lu ! pc with
+  | Some rl => List.map (fun pp => (fst pp, forget rl (snd pp))) zz
+  | None => zz
+  end.
+  
 Definition analyze (pi: prog_info) (f: function): PMap.t D.VA.t :=
-  match DS.solution_opt (widen_node f) (transfer pi f) ((f.(fn_entrypoint), entry_state f) :: nil) with
+  let lu := Liveness.last_uses f in  
+  match DS.solution_opt (widen_node f) (transfer lu pi f) ((f.(fn_entrypoint), entry_state f) :: nil) with
   | Some solution => solution
   | None => PMap.init default_top
   end.
@@ -57,10 +80,12 @@ Import AALemmas.
 
 Section ANALYSIS.
 
-Lemma transfer_strict pi f n:
-  transfer pi f n VA.bot = nil.
+Lemma transfer_strict lu pi f n:
+  transfer lu pi f n VA.bot = nil.
 Proof.
-  unfold transfer. rewrite filter_astate_bot. reflexivity.
+  unfold transfer, transfer0.
+  rewrite filter_astate_bot. cbn.
+  destruct (lu ! n); reflexivity.
 Qed.
 
 Lemma analyze_successor [pi f n i aa n' aa']
@@ -72,11 +97,22 @@ Proof.
   unfold analyze in *; intros.
   destruct DS.solution_opt eqn:SOL.
     2:{ rewrite PMap.gi. apply ge_default_top. }
-  pose proof (DS.solution_stable _ _ (transfer_strict _ _) _ _ SOL) as STABLE.
-  apply STABLE with (n := n).
-  rewrite ANALYZE.
-  unfold transfer; rewrite Astate_filter, AT.
-  apply IN.
+    pose proof (DS.solution_stable _ _ (transfer_strict _ _ _) _ _ SOL) as STABLE.
+  destruct ((Liveness.last_uses f) ! n) as [rl | ] eqn:LAST_USES.
+  - apply VA.ge_trans with (y:=forget rl aa').
+    + apply STABLE with (n := n).
+      rewrite ANALYZE.
+      unfold transfer, transfer0; rewrite Astate_filter, AT.
+      rewrite LAST_USES.
+              
+      change (n', (forget rl aa')) with ((fun pp => (fst pp, forget rl (snd pp))) (n', aa')).
+      apply in_map. { apply IN. }
+    + apply forget_ge.
+  - apply STABLE with (n := n).
+    rewrite ANALYZE.
+    unfold transfer, transfer0; rewrite Astate_filter, AT.
+    rewrite LAST_USES.
+    apply IN.
 Qed.
 
 Lemma analyze_entrypoint [pi ge gh sp e m f s0]

@@ -1,0 +1,61 @@
+(* *********************************************************************)
+(*                                                                     *)
+(*              The Compcert verified compiler                         *)
+(*                                                                     *)
+(*                  Xavier Leroy, INRIA Paris                          *)
+(*                                                                     *)
+(*  Copyright Institut National de Recherche en Informatique et en     *)
+(*  Automatique.  All rights reserved.  This file is distributed       *)
+(*  under the terms of the INRIA Non-Commercial License Agreement.     *)
+(*                                                                     *)
+(* *********************************************************************)
+
+(** Strength reduction for operators and conditions.
+    This is the machine-dependent part of [Constprop]. *)
+
+Require Archi.
+Require Import Coqlib Compopts.
+Require Import AST Integers Floats Values.
+Require Import Op Registers.
+Require Import ZIntervalDomain.
+
+(** * Converting known values to constants *)
+
+Definition const_for_result (a: ival) : option operation :=
+  match option_val_of_ival a with
+  | Some (Vint n) => Some(Ointconst n)
+  | Some (Vlong n) => if Archi.ptr64 then Some(Olongconst n) else None
+  | _ => None
+  end.
+
+Nondetfunction op_strength_reduction 
+               (op: operation) (args: list reg) (vl: list ival) :=
+  match op, args, vl with
+  | Oshrximm n, a1::nil, iv1::nil =>
+      if (int_is_nonnegative iv1)
+      then ((Oshruimm n), args)
+      else (op, args)
+  | Oshrxlimm n, a1::nil, iv1::nil =>
+      if (long_is_nonnegative iv1)
+      then ((Oshrluimm n), args)
+      else (op, args)
+  | Ocast32signed, a1::nil, iv1::nil =>
+      if int_is_nonnegative iv1
+      then (Ocast32unsigned, args)
+      else (op, args)
+  | _, _, _ => (op, args)
+  end.
+
+Definition addr_strength_reduction
+           (addr: addressing) (args: list reg) (vl: list ival) :=
+  match addr with
+  | Aindexed _ => (addr, args)
+  | _ => (addr, args)
+  end.
+
+Definition cond_strength_reduction
+           (cond: condition) (args: list reg) (vl: list ival) :=
+  match cond with
+  | Ccomp _ => (cond, args)
+  | _ => (cond, args)
+  end.

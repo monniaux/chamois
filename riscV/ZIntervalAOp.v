@@ -80,7 +80,7 @@ Definition eval_static_operation (op: operation) (vl: list ival): ival :=
   | Oshrimm n,  v1 :: nil       => Itop
   | Oshru,      v1 :: v2 :: nil => shru v1 v2
   | Oshruimm n, v1 :: nil       => shru v1 (intconst n)
-  | Oshrximm n, v1 :: nil       => Itop
+  | Oshrximm n, v1 :: nil       => Itop (* TODO *)
 
   | Omakelong,       v1 :: v2 :: nil => Itop (* TODO *)
   | Olowlong,        v1 :: nil       => loword v1

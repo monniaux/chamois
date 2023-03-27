@@ -36,6 +36,9 @@ Parameter optim_tailrec: unit -> bool.
 (** Flag -fconstprop.  For constant propagation. *)
 Parameter optim_constprop: unit -> bool.
 
+(** Flag -fintervalprop.  For interval propagation. *)
+Parameter optim_intervalprop: unit -> bool.
+
 (** Flag -fcse.  For common subexpression elimination. *)
 Parameter optim_CSE: unit -> bool.
 

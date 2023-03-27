@@ -532,7 +532,7 @@ Module ZIntervalAADomain(IR : IRspec) <: AADomain IR.
     constructor; apply zmatch_intconst.
   Qed.
 
+    Definition eforget := ZIntervalDomain.eforget.
+    Definition eforget_ge := ZIntervalDomain.eforget_ge.
   End TRANSFER_SOUNDNDESS.
-
 End ZIntervalAADomain.
-

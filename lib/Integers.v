@@ -662,7 +662,7 @@ Lemma signed_repr_eq:
 Proof.
   intros. unfold signed. rewrite unsigned_repr_eq. auto.
 Qed.
-
+  
 (** ** Modulo arithmetic *)
 
 (** [eqm] is equality modulo $2^{wordsize}$ #2<sup>wordsize</sup>#. *)
@@ -852,6 +852,15 @@ Proof.
   intros. unfold signed, max_signed.
   generalize (unsigned_range x) half_modulus_modulus half_modulus_pos; intros.
   destruct (zlt (unsigned x) half_modulus); lia.
+Qed.
+
+Lemma nonneg_signed_is_unsigned: forall n,
+    signed n >= 0 -> signed n = unsigned n.
+Proof.
+  unfold signed. intros.
+  destruct zlt. reflexivity.
+  pose proof (unsigned_range n).
+  lia.
 Qed.
 
 (** ** Properties of zero, one, minus one *)
@@ -3985,6 +3994,123 @@ Proof.
   rewrite zero_ext_and by lia. fold m1. unfold m2. rewrite <- and_shl. auto.
 Qed.
 
+Lemma unsigned_huge_two_p: forall x,
+    (zwordsize <= x) ->
+    unsigned (repr (2 ^ x)) = 0.
+Proof.
+  Local Transparent repr.
+  unfold repr. cbn. intros.
+  rewrite Z_mod_modulus_eq.
+  unfold modulus.
+  rewrite two_power_nat_two_p.
+  rewrite two_p_equiv.
+  fold zwordsize.
+  replace (2 ^ x) with ((2 ^ (x - zwordsize)) * (2 ^ zwordsize)).
+  { apply Z_mod_mult. }
+  rewrite <- Z.pow_add_r.
+  { f_equal. ring. }
+  lia.
+  pose proof wordsize_pos. lia.
+Qed.
+
+(** Connections between [shrx] and [shru] *)
+
+Remark min_signed_wraps:
+  signed (repr (2 ^ (zwordsize - 1))) = - (2 ^ (zwordsize - 1)).
+Proof.
+  unfold signed.
+  assert (0 <= 2 ^ (zwordsize - 1) <= max_unsigned) as RANGE.
+  { unfold max_unsigned, modulus.
+    rewrite two_power_nat_two_p.
+    rewrite two_p_equiv. fold zwordsize.
+    replace zwordsize with ((zwordsize - 1) + 1) at 3 by ring.
+    pose proof wordsize_pos.
+    rewrite Z.pow_add_r by lia. change (2^1) with 2.
+    split. { apply Z.pow_nonneg. lia. }
+    lia.
+  }
+  rewrite unsigned_repr by assumption.
+  rewrite half_modulus_power.
+  rewrite two_p_equiv. fold zwordsize.
+  destruct zlt. lia.
+  rewrite modulus_power.
+  rewrite two_p_equiv. fold zwordsize.
+  replace zwordsize with ((zwordsize - 1) + 1) at 2 by ring.
+  pose proof wordsize_pos.
+  rewrite Z.pow_add_r by lia. change (2^1) with 2.
+  lia.
+Qed.
+
+Lemma nonneg_shrx_is_shru:
+  forall x (xRANGE : signed x >= 0) n,
+    shrx x n = shru x n.
+Proof.
+  intros.
+  pose proof (unsigned_range x) as xRANGE'.
+  pose proof (unsigned_range n) as nRANGE'.
+  unfold shrx, shru, shl, divs.
+  rewrite unsigned_one.
+  rewrite Zshiftr_div_two_p by lia.
+  rewrite Zshiftl_mul_two_p by lia.
+  rewrite Z.mul_1_l.
+  rewrite nonneg_signed_is_unsigned by lia.
+  destruct (zle (unsigned n) (zwordsize-2)) as [nRANGE | nRANGE].
+  - assert (two_p (unsigned n) <= two_p (zwordsize-2)).
+    { apply two_p_monotone. lia. }
+    assert (two_p (unsigned n) > 0).
+    { apply two_p_gt_ZERO. lia. }
+    assert (0 <= two_p (unsigned n) <= max_signed) as TWO_P.
+    { unfold max_signed, half_modulus, modulus.
+      rewrite two_power_nat_two_p. fold zwordsize.
+      replace (two_p zwordsize) with (two_p ((zwordsize - 2) + 2)); cycle 1.
+      { f_equal. ring. }
+      rewrite two_p_is_exp by lia.
+      change (two_p 2) with 4.
+      replace (two_p (zwordsize - 2) * 4) with ((two_p (zwordsize - 2) * 2) * 2) by ring.
+      rewrite Z_div_mult by lia.
+      lia. }
+    pose proof max_signed_unsigned as MAX.
+    rewrite signed_eq_unsigned; cycle 1.
+    { rewrite unsigned_repr by lia. lia. }
+    rewrite unsigned_repr by lia.
+    f_equal.
+    apply Zquot_Zdiv_pos; lia.
+    
+  - destruct (zeq (unsigned n) (zwordsize - 1)) as [EQ | GT].
+    + rewrite EQ.
+      rewrite two_p_equiv.
+      rewrite min_signed_wraps.
+      rewrite Zquot_opp_r by lia.
+      rewrite Zquot_Zdiv_pos by lia.
+      unfold signed in xRANGE.
+      destruct zlt as [SMALL | BIG] in xRANGE. 2: lia.
+      rewrite half_modulus_power in SMALL.
+      rewrite two_p_equiv in SMALL.
+      rewrite Zdiv_small by lia. reflexivity.
+    + assert (unsigned n >= zwordsize) as BIG by lia.
+      assert (two_p zwordsize <= two_p (unsigned n)) as HUGE.
+      { apply two_p_monotone.
+        pose proof wordsize_pos.
+        lia. }
+      rewrite two_p_equiv in HUGE.
+      rewrite two_p_equiv in HUGE.
+      rewrite Zdiv_small; cycle 1.
+      { rewrite modulus_power in xRANGE'.
+        rewrite two_p_equiv in xRANGE'.
+        rewrite two_p_equiv.
+        lia. } 
+      unfold signed.
+      rewrite two_p_equiv.
+      rewrite unsigned_huge_two_p by lia.
+      destruct zlt.
+      { rewrite Zquot_0_r. reflexivity. }
+      replace (0 - modulus) with (- modulus) by ring.
+      rewrite Zquot_opp_r by lia.
+      rewrite Zquot_Zdiv_pos by lia.
+      rewrite Zdiv_small by lia.
+      reflexivity.
+Qed.
+
 End Make.
 
 (** * Specialization to integers of size 8, 32, and 64 bits *)
@@ -4571,6 +4697,66 @@ Proof.
   destruct (zlt (i - Int.unsigned n) s).
   rewrite zlt_true by lia; auto.
   extlia.
+Qed.
+
+(** Connections between [shrx'] and [shru'] *)
+
+Lemma nonneg_shrx'_is_shru':
+  forall x (xRANGE : signed x >= 0) n,
+    shrx' x n = shru' x n.
+Proof.
+  intros.
+  pose proof (unsigned_range x) as xRANGE'.
+  pose proof (Int.unsigned_range n) as nRANGE'.
+  unfold shrx', shru', shl', divs.
+  rewrite unsigned_one.
+  rewrite Zshiftr_div_two_p by lia.
+  rewrite Zshiftl_mul_two_p by lia.
+  rewrite Z.mul_1_l.
+  rewrite nonneg_signed_is_unsigned by lia.
+  destruct (zle (Int.unsigned n) 62) as [nRANGE | nRANGE].
+  - assert (two_p (Int.unsigned n) <= two_p 62).
+    { apply two_p_monotone. lia. }
+    change (two_p 62) with 4611686018427387904 in *.
+    assert (two_p (Int.unsigned n) > 0).
+    { apply two_p_gt_ZERO. lia. }
+    rewrite signed_eq_unsigned; cycle 1.
+    { rewrite unsigned_repr.
+      { change max_signed with 9223372036854775807.
+        lia.
+      }
+      change max_unsigned with 18446744073709551615.
+      lia.
+    }
+    rewrite unsigned_repr; cycle 1.
+    { change max_unsigned with 18446744073709551615.
+      lia. }
+    f_equal.
+    apply Zquot_Zdiv_pos; lia.
+  - destruct (zeq (Int.unsigned n) 63) as [EQ | GT].
+    + rewrite EQ.
+      rewrite two_p_equiv.
+      change (signed (repr (2 ^ 63))) with (- (2 ^ 63)).
+      rewrite Zquot_opp_r by lia.
+      rewrite Zquot_Zdiv_pos by lia.
+      unfold signed in xRANGE.
+      destruct zlt as [SMALL | BIG] in xRANGE. 2: lia.
+      change half_modulus with (2^63) in SMALL.
+      rewrite Zdiv_small by lia. reflexivity.
+    + assert (Int.unsigned n >= 64) as BIG by lia.
+      assert (two_p 64 <= two_p (Int.unsigned n)) as HUGE.
+      { apply two_p_monotone. lia. }
+      rewrite two_p_equiv in HUGE.
+      rewrite two_p_equiv in HUGE.
+      rewrite two_p_equiv.
+      change modulus with (2^64) in *.
+      rewrite Zdiv_small by lia.
+      unfold signed.
+      rewrite unsigned_huge_two_p by (change zwordsize with 64; lia).
+      destruct zlt.
+      { rewrite Zquot_0_r. reflexivity. }
+      change half_modulus with 9223372036854775808 in *.
+      lia.
 Qed.
 
 (** Powers of two with exponents given as 32-bit ints *)

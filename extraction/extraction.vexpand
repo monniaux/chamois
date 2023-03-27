@@ -118,6 +118,8 @@ Extract Constant Compopts.optim_tailrec =>
   "fun _ -> !Clflags.option_ftailrec".
 Extract Constant Compopts.optim_constprop =>
   "fun _ -> !Clflags.option_fconstprop".
+Extract Constant Compopts.optim_intervalprop =>
+  "fun _ -> !Clflags.option_fintervalprop".
 Extract Constant Compopts.optim_CSE =>
   "fun _ -> !Clflags.option_fcse".
 Extract Constant Compopts.optim_CSE2 =>

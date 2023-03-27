@@ -4080,6 +4080,41 @@ Proof.
   apply intconst_sound. apply longconst_sound.
 Qed.
 
+Definition option_val_of_ival (a: ival) : option val :=
+  match a with
+  | Iint false itv =>
+      if Z.eq_dec itv.(Int_Modulus_Interval.mod_itv).(Interval.itv_lo)
+                  itv.(Int_Modulus_Interval.mod_itv).(Interval.itv_hi) 
+      then Some (Vint (Int.repr itv.(Int_Modulus_Interval.mod_itv).(Interval.itv_lo)))
+      else None
+  | Ilong false itv =>
+      if Z.eq_dec itv.(Int64_Modulus_Interval.mod_itv).(Interval.itv_lo)
+                  itv.(Int64_Modulus_Interval.mod_itv).(Interval.itv_hi) 
+      then Some (Vlong (Int64.repr itv.(Int64_Modulus_Interval.mod_itv).(Interval.itv_lo)))
+      else None
+  | _ => None
+  end.
+
+Lemma option_val_of_ival_sound:
+  forall v a (MATCH : vmatch v a) w (FOUND: option_val_of_ival a = Some w),
+    v = w.
+Proof.
+  unfold option_val_of_ival. intros.
+  inv MATCH; try discriminate.
+  - destruct b. discriminate.
+    destruct Z.eq_dec. 2: discriminate.
+    inv FOUND. f_equal.
+    destruct H.
+    replace (Interval.itv_lo _) with (Int.unsigned i) by lia.
+    symmetry. apply Int.repr_unsigned.
+  - destruct b. discriminate.
+    destruct Z.eq_dec. 2: discriminate.
+    inv FOUND. f_equal.
+    destruct H.
+    replace (Interval.itv_lo _) with (Int64.unsigned l) by lia.
+    symmetry. apply Int64.repr_unsigned.
+Qed.
+
 Definition normalize (v: ival) (ty: AST.typ) : ival :=
   match v, ty with
   | (Iint _ _), AST.Tint
@@ -4115,6 +4150,108 @@ Proof.
     + eapply vmatch_ge. apply ige_lub_right. assumption.
 Qed.
 
+Definition int_is_nonnegative (iv : ival) : bool :=
+  match iv with
+  | Iint _ itv => zlt itv.(Int_Modulus_Interval.mod_itv).(Interval.itv_hi) Int.half_modulus
+  | Itop => false
+  | _ => true
+  end.
+
+Lemma int_is_nonnegative_sound:
+  forall x iv (MATCH : vmatch (Vint x) iv)
+         (COND : int_is_nonnegative iv = true),
+    Int.signed x >= 0.
+Proof.
+  unfold int_is_nonnegative, Int.signed.
+  intros.
+  pose proof (Int.unsigned_range x) as RANGE.
+  inv MATCH.
+  - destruct H0. destruct zlt; destruct zlt; cbn in *; lia.
+  - discriminate.
+Qed.
+
+Definition long_is_nonnegative (iv : ival) : bool :=
+  match iv with
+  | Ilong _ itv => zlt itv.(Int64_Modulus_Interval.mod_itv).(Interval.itv_hi) Int64.half_modulus
+  | Itop => false
+  | _ => true
+  end.
+
+Lemma long_is_nonnegative_sound:
+  forall x iv (MATCH : vmatch (Vlong x) iv)
+         (COND : long_is_nonnegative iv = true),
+    Int64.signed x >= 0.
+Proof.
+  unfold long_is_nonnegative, Int64.signed.
+  intros.
+  pose proof (Int64.unsigned_range x) as RANGE.
+  inv MATCH.
+  - destruct H0. destruct zlt; destruct zlt; cbn in *; lia.
+  - discriminate.
+Qed.
+
+Definition int_is_zero (iv : ival) : bool :=
+  match iv with
+  | Iint _ itv => zeq itv.(Int_Modulus_Interval.mod_itv).(Interval.itv_hi) 0
+  | Itop => false
+  | _ => true
+  end.
+
+Lemma int_is_zero_sound:
+  forall x iv (MATCH : vmatch (Vint x) iv)
+         (COND : int_is_zero iv = true),
+    Int.unsigned x = 0.
+Proof.
+  unfold int_is_zero. intros.
+  inv MATCH. 2: discriminate. inv H0.
+  pose proof (Int.unsigned_range x).
+  destruct zeq. lia. discriminate.
+Qed.
+
+Definition is_int_zero (iv : ival) : bool :=
+  match iv with
+  | Iint false itv => zeq itv.(Int_Modulus_Interval.mod_itv).(Interval.itv_hi) 0
+  | _ => false
+  end.
+
+Lemma is_int_zero_sound:
+  forall v iv (MATCH : vmatch v iv)
+         (COND : is_int_zero iv = true),
+    v = (Vint Int.zero).
+Proof.
+  unfold is_int_zero. intros.
+  inv MATCH. all: try discriminate.
+  destruct b. discriminate.
+  destruct zeq. 2: discriminate. inv H.
+  pose proof (Int.unsigned_range i).
+  assert (Int.unsigned i = 0) as ZERO by lia.
+  rewrite <- (Int.repr_unsigned i).
+  rewrite ZERO.
+  reflexivity.
+Qed.
+
+Definition is_long_zero (iv : ival) : bool :=
+  match iv with
+  | Ilong false itv => zeq itv.(Int64_Modulus_Interval.mod_itv).(Interval.itv_hi) 0
+  | _ => false
+  end.
+
+Lemma is_long_zero_sound:
+  forall v iv (MATCH : vmatch v iv)
+         (COND : is_long_zero iv = true),
+    v = (Vlong Int64.zero).
+Proof.
+  unfold is_long_zero. intros.
+  inv MATCH. all: try discriminate.
+  destruct b. discriminate.
+  destruct zeq. 2: discriminate. inv H.
+  pose proof (Int64.unsigned_range l).
+  assert (Int64.unsigned l = 0) as ZERO by lia.
+  rewrite <- (Int64.repr_unsigned l).
+  rewrite ZERO.
+  reflexivity.
+Qed.
+  
 Module AE := LPWMap(AVal).
 
 Definition aenv := AE.t.

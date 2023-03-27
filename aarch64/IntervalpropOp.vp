@@ -1,0 +1,60 @@
+(* *********************************************************************)
+(*                                                                     *)
+(*              The Compcert verified compiler                         *)
+(*                                                                     *)
+(*                  Xavier Leroy, INRIA Paris                          *)
+(*                                                                     *)
+(*  Copyright Institut National de Recherche en Informatique et en     *)
+(*  Automatique.  All rights reserved.  This file is distributed       *)
+(*  under the terms of the INRIA Non-Commercial License Agreement.     *)
+(*                                                                     *)
+(* *********************************************************************)
+
+(** Strength reduction for operators and conditions.
+    This is the machine-dependent part of [Constprop]. *)
+
+Require Archi.
+Require Import Coqlib Compopts.
+Require Import AST Integers Floats Values.
+Require Import Op Registers.
+Require Import ZIntervalDomain.
+
+(** * Converting known values to constants *)
+
+Definition const_for_result (a: ival) : option operation :=
+  match option_val_of_ival a with
+  | Some (Vint n) => Some(Ointconst n)
+  | Some (Vlong n) => Some(Olongconst n)
+  | _ => None
+  end.
+
+Nondetfunction op_strength_reduction 
+               (op: operation) (args: list reg) (vl: list ival) :=
+  match op, args, vl with
+  | Oshrximm n, a1::nil, iv1::nil =>
+      if (int_is_nonnegative iv1) && (Int.ltu n Int.iwordsize)
+      then ((Oshift Slsr (mk_amount32 n)), args)
+      else (op, args)
+  | Oshrlximm n, a1::nil, iv1::nil =>
+      if (long_is_nonnegative iv1) && (Int.ltu n Int64.iwordsize')
+      then ((Oshiftl Slsr (mk_amount64 n)), args)
+      else (op, args)
+  | _, _, _ => (op, args)	    	
+  end.
+
+Nondetfunction addr_strength_reduction
+           (addr: addressing) (args: list reg) (vl: list ival) :=
+  match addr, args, vl with
+  | Aindexed2, a1::a2::nil, iv1::iv2::nil =>
+      if is_long_zero iv2
+      then ((Aindexed Int64.zero), a1::nil)
+      else (addr, args)
+  | _, _, _ => (addr, args)
+  end.
+
+Definition cond_strength_reduction
+           (cond: condition) (args: list reg) (vl: list ival) :=
+  match cond with
+  | Ccomp _ => (cond, args)
+  | _ => (cond, args)
+  end.

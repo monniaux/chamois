@@ -276,6 +276,7 @@ let chamois_codegen_opts =
     -ffinal-renumber    Renumber before register allocation [on]
     -fmax-alloc-rounds <n>      Set maximal number of spilling iterations in
                                 register allocation [40]
+    -finterval-prop  Perform global interval propagation  [on]
 |}
 
 let usage_string =
@@ -536,6 +537,7 @@ let cmdline_actions =
   @ f_opt "tailrec" option_ftailrec
   @ f_opt "if-conversion" option_fifconversion
   @ f_opt "const-prop" option_fconstprop
+  @ f_opt "interval-prop" option_fintervalprop
   @ f_opt "cse" option_fcse
   @ f_opt "cse2" option_fcse2
   @ f_opt "cse3" option_fcse3

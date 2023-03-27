@@ -35,6 +35,7 @@ TOTAL, Always, NoRequire, (Some "Renumbering pre rotate"), "Renumber";
 PARTIAL, Always, NoRequire, (Some "Loop Rotate"), "Looprotate";
 TOTAL, Always, NoRequire, (Some "Renumbering pre constprop"), "Renumber";
 TOTAL, (Option "optim_constprop"), Require, (Some "Constant propagation"), "Constprop";
+TOTAL, (Option "optim_intervalprop"), Require, (Some "Interval propagation"), "Intervalprop";
 PARTIAL, (Option "optim_lct_promote"), NoRequire, (Some "Int promotion"), "BTL_IntPromotionpasses";
 TOTAL, Always, NoRequire, (Some "Renumbering pre CSE"), "Renumber";
 PARTIAL, (Option "optim_CSE"), Require, (Some "CSE"), "CSE";

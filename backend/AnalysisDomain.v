@@ -28,6 +28,10 @@ Module Type AADomain (IR : IRspec).
   Axiom filter_iff_Astate: forall s s', filter_astate s = Some s' <-> s = Astate s'.
   Axiom filter_ge: forall s s', VA.ge s s' -> filter_astate s = None -> filter_astate s' = None.
 
+  Parameter eforget: list reg -> astate -> astate.
+  Axiom eforget_ge : forall rl ae,
+      VA.ge (Astate (eforget rl ae)) (Astate ae).
+  
   (* default value used if the analysis fails*)
   Parameter default_top : VA.t.
   Axiom ge_default_top: forall s', VA.ge default_top s'.

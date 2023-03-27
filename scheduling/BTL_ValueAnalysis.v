@@ -81,6 +81,17 @@ Module ValueAADomain (IR : IRspec) <: AADomain IR.
     case s, s'; simpl; solve [tauto|congruence].
   Qed.
 
+  Definition eforget (rl : list reg) (aa : astate) : astate :=
+    let (ae, am) := aa in
+    mk_astate (ValueDomain.eforget rl ae) am.
+  Lemma eforget_ge : forall rl aa,
+      VA.ge (Astate (eforget rl aa)) (Astate aa).
+  Proof.
+    intros. destruct aa as (ae, am). cbn.
+    split. 2: auto; fail.
+    apply ValueDomain.eforget_ge.
+  Qed.
+
   Definition default_top : VA.t := VA.State AE.top mtop.
   Lemma ge_default_top s': VA.ge default_top s'.
   Proof.

@@ -96,7 +96,7 @@ Proof.
 - (* integer *)
   exists (Vint n); auto.
 - (* long *)
-  destruct ptr64; inv H2. exists (Vlong n); auto.
+  exists (Vlong n); auto.
 - (* float *)
   destruct (Compopts.generate_float_constants tt); inv H2. exists (Vfloat f); auto.
 - (* single *)

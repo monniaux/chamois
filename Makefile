@@ -133,6 +133,7 @@ BACKEND=\
   ValueDomain.v ValueAOp.v ValueAnalysis.v \
   ZIntervalDomain.v ZIntervalAOp.v ZIntervalAnalysis.v \
   IntPromotionCommon.v IntPromotion.v \
+  RTL_ZIntervalAnalysis.v IntervalpropOp.v IntervalpropOpproof.v Intervalprop.v  Intervalpropproof.v \
   ConstpropOp.v Constprop.v ConstpropOpproof.v Constpropproof.v \
   CSEdomain.v CombineOp.v CSE.v CombineOpproof.v CSEproof.v \
   CSE2deps.v CSE2depsproof.v \
@@ -210,6 +211,7 @@ FILES=$(VLIB) $(COMMON) $(BACKEND) $(BTL) $(CFRONTEND) $(DRIVER) $(FLOCQ) \
 # Generated source files
 
 GENERATED=\
+  $(ARCH)/IntervalpropOp.v \
   $(ARCH)/ConstpropOp.v $(ARCH)/SelectOp.v $(ARCH)/SelectLong.v \
   backend/SelectDiv.v backend/SplitLong.v \
   cparser/Parser.v
