@@ -10,12 +10,16 @@ let print_interval oc (itv : Interval.t) =
   else
     Printf.fprintf oc "[%Lu, %Lu]" low high;;
 
+let print_ifundef oc b =
+  if b then output_string oc " +undef";;
+
 let print_ival oc (x : ival) =
   match x with
-  | Iint i -> Printf.fprintf oc "I%a" print_interval i
-  | Ilong l -> Printf.fprintf oc "L%a" print_interval l
+  | Iint(b, i) -> Printf.fprintf oc "I%a%a" print_interval i print_ifundef b
+  | Ilong(b, l) -> Printf.fprintf oc "L%a%a" print_interval l print_ifundef b
   | Itop -> output_string oc "T"
-  | Ibot -> output_string oc "B";;
+  | Ibot -> output_string oc "B"
+  | Iundef -> output_string oc "undef";;
 
 let print_ae oc (ae : AE.t) =
   match AE.elements ae with
