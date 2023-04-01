@@ -3326,232 +3326,118 @@ Proof.
   exists a'. exists b'. rewrite RE. auto.
 Qed.
 
-Definition filter_cmpl (cmp : comparison)
-           (a0 a1 : ival) : ival*ival :=
-  match a0, a1 with
-  | (Ilong b0 i0), (Ilong b1 i1) =>
-      match cmp with
-      | Cle =>
-          match signed_int64_filter_less_equal i0 i1 with
-          | Some(i0', i1') => ((Ilong false i0'), (Ilong false i1'))
-          | None => (Ibot, Ibot)
-          end
-      | Cge =>
-          match signed_int64_filter_greater_equal i0 i1 with
-          | Some(i0', i1') => ((Ilong false i0'), (Ilong false i1'))
-          | None => (Ibot, Ibot)
-          end
-      | Clt =>
-          match signed_int64_filter_less i0 i1 with
-          | Some(i0', i1') => ((Ilong false i0'), (Ilong false i1'))
-          | None => (Ibot, Ibot)
-          end
-      | Cgt =>
-          match signed_int64_filter_greater i0 i1 with
-          | Some(i0', i1') => ((Ilong false i0'), (Ilong false i1'))
-          | None => (Ibot, Ibot)
-          end
-      | Ceq =>
-          match Int64_Modulus_Interval.glb_nb i0 i1 with
-          | Some i' => ((Ilong false i'), (Ilong false i'))
-          | None => (Ibot, Ibot)
-          end
-      | Cne =>
-          match Int64_Modulus_Interval.filter_not_equal i0 i1 with
-          | Some(i0', i1') => ((Ilong false i0'), (Ilong false i1'))
-          | None => (Ibot, Ibot)
-          end
-      end
-  | (Ilong b0 i0), _ =>
-      match cmp with
-      | Cle =>
-          match signed_int64_filter_less_equal i0 Int64_Modulus_Interval.full_range with
-          | Some(i0', _) => ((Ilong false i0'), a1)
-          | None => (Ibot, Ibot)
-          end
-      | Cge =>
-          match signed_int64_filter_greater_equal i0 Int64_Modulus_Interval.full_range with
-          | Some(i0', _) => ((Ilong false i0'), a1)
-          | None => (Ibot, Ibot)
-          end
-      | Clt =>
-          match signed_int64_filter_less i0 Int64_Modulus_Interval.full_range with
-          | Some(i0', _) => ((Ilong false i0'), a1)
-          | None => (Ibot, Ibot)
-          end
-      | Cgt =>
-          match signed_int64_filter_greater i0 Int64_Modulus_Interval.full_range with
-          | Some(i0', _) => ((Ilong false i0'), a1)
-          | None => (Ibot, Ibot)
-          end
-      | Ceq => (a0, a0)
-      | Cne =>
-          match Int64_Modulus_Interval.filter_not_equal i0 Int64_Modulus_Interval.full_range with
-          | Some(i0', _) => ((Ilong false i0'), a1)
-          | None => (Ibot, Ibot)
-          end
-      end
-  | _, (Ilong b1 i1) =>
-      match cmp with
-      | Cle =>
-          match signed_int64_filter_less_equal Int64_Modulus_Interval.full_range i1 with
-          | Some(_, i1') => (a0, (Ilong false i1'))
-          | None => (Ibot, Ibot)
-          end
-      | Cge =>
-          match signed_int64_filter_greater_equal Int64_Modulus_Interval.full_range i1 with
-          | Some(_, i1') => (a0, (Ilong false i1'))
-          | None => (Ibot, Ibot)
-          end
-      | Clt =>
-          match signed_int64_filter_less Int64_Modulus_Interval.full_range i1 with
-          | Some(_, i1') => (a0, (Ilong false i1'))
-          | None => (Ibot, Ibot)
-          end
-      | Cgt =>
-          match signed_int64_filter_greater Int64_Modulus_Interval.full_range i1 with
-          | Some(_, i1') => (a0, (Ilong false i1'))
-          | None => (Ibot, Ibot)
-          end
-      | Ceq => (a1, a1)
-      | Cne =>
-          match Int64_Modulus_Interval.filter_not_equal Int64_Modulus_Interval.full_range i1 with
-          | Some(_, i1') => (a0, (Ilong false i1'))
-          | None => (Ibot, Ibot)
-          end
-      end
-  | _, _ => (a0, a1)
+Definition filter_Vlong (a : ival) : option Int64_Modulus_Interval.t :=
+  match a with
+  | Ibot   => None
+  | Ilong false i => Some i
+  | _      => Some Int64_Modulus_Interval.full_range
   end.
 
-Lemma filter_cmpl_sound:
-  forall (cmp : comparison)
-         (a0 a1 : ival) (x0 x1 : val)
-         (MATCH0 : vmatch x0 a0) (MATCH1 : vmatch x1 a1)
-         (CMP : (Val.cmpl_bool cmp x0 x1) = Some true),
-    let (a0', a1') := filter_cmpl cmp a0 a1 in
-    vmatch x0 a0' /\ vmatch x1 a1'.
+Lemma filter_Vlong_sound (i : int64) (a : ival):
+  vmatch (Vlong i) a ->
+  exists ai,
+    filter_Vlong a = Some ai /\ vmatch (Vlong i) (Ilong false ai).
 Proof.
-  intros. inv MATCH0; inv MATCH1; cbn in *; try discriminate.
-  all: try (split; constructor; auto; fail).
-  {
-  destruct cmp; inv CMP.
-  - rewrite (Int64.same_if_eq _ _ H2) in *.
-    destruct (Int64_Modulus_Interval.zmatch_glb_nb _ _ _ H H0)
-      as (c & RE & MATCH).
-    rewrite RE. split; constructor; assumption.
-  - unfold Int64.eq in H2. destruct zeq as [EQ | NEQ]. discriminate.
-    assert (Int64.unsigned l <> Int64.unsigned l0) as NEQ' by lia.
-    destruct (Int64_Modulus_Interval.zmatch_filter_not_equal _ _ _ _ H H0 NEQ')
-      as (i0' & i1' & RE & MATCH0' & MATCH1').
-    rewrite RE.
-    split; constructor; assumption.
-  - destruct (zmatch_signed_int64_filter_less _ _ _ _ H H0 H2)
-      as (i0' & i1' & RE & MATCH0' & MATCH1').
-    rewrite RE.
-    split; constructor; assumption.
-  - assert (CMP : Int64.lt l0 l = false).
-    { destruct (Int64.lt l0 l); cbn in *; congruence. }
-    destruct (zmatch_signed_int64_filter_less_equal _ _ _ _ H H0 CMP)
-      as (i0' & i1' & RE & MATCH0' & MATCH1').
-    rewrite RE. split; constructor; assumption.
-  - destruct (zmatch_signed_int64_filter_greater _ _ _ _ H H0 H2)
-      as (i0' & i1' & RE & MATCH0' & MATCH1').
-    rewrite RE.
-    split; constructor; assumption.
-  - assert (CMP : Int64.lt l l0 = false).
-    { destruct (Int64.lt l l0); cbn in *; congruence. }
-    destruct (zmatch_signed_int64_filter_greater_equal _ _ _ _ H H0 CMP)
-      as (i0' & i1' & RE & MATCH0' & MATCH1').
-    rewrite RE. split; constructor; assumption.
+  inversion 1; simpl; subst.
+  { rewrite if_both_Some.
+    eexists; split. reflexivity.
+    constructor. destruct b. { apply zmatch_int64_full_range. }
+    assumption.
   }
-  {
-    destruct cmp; destruct x1; inv CMP.
-    - pose proof (Int64.same_if_eq _ _ H1). subst.
-      split ; constructor; assumption.
-  - unfold Int64.eq in H1. destruct zeq as [EQ | NEQ]. discriminate.
-    assert (Int64.unsigned l <> Int64.unsigned i) as NEQ' by lia.
-    assert (Int64_Modulus_Interval.zmatch (Int64.unsigned i) Int64_Modulus_Interval.full_range) as H0.
-    { apply Int64_Modulus_Interval.zmatch_full_range.
-      apply Int64.unsigned_range. }
-    destruct (Int64_Modulus_Interval.zmatch_filter_not_equal _ _ _ _ H H0 NEQ')
-      as (i0' & i1' & RE & MATCH0' & MATCH1').
-    rewrite RE.
-    split; constructor; assumption.
-  - assert (Int64_Modulus_Interval.zmatch (Int64.unsigned i) Int64_Modulus_Interval.full_range) as H0.
-    { apply Int64_Modulus_Interval.zmatch_full_range.
-      apply Int64.unsigned_range. }
-    destruct (zmatch_signed_int64_filter_less _ _ _ _ H H0 H1)
-      as (i0' & i1' & RE & MATCH0' & MATCH1').
-    rewrite RE.
-    split; constructor; assumption.
-  - assert (Int64_Modulus_Interval.zmatch (Int64.unsigned i) Int64_Modulus_Interval.full_range) as H0.
-    { apply Int64_Modulus_Interval.zmatch_full_range.
-      apply Int64.unsigned_range. }
-    assert (CMP : Int64.lt i l = false).
-    { destruct (Int64.lt i l); cbn in *; congruence. }
-    destruct (zmatch_signed_int64_filter_less_equal _ _ _ _ H H0 CMP)
-      as (i0' & i1' & RE & MATCH0' & MATCH1').
-    rewrite RE. split; constructor; assumption.
-  - assert (Int64_Modulus_Interval.zmatch (Int64.unsigned i) Int64_Modulus_Interval.full_range) as H0.
-    { apply Int64_Modulus_Interval.zmatch_full_range.
-      apply Int64.unsigned_range. }
-    destruct (zmatch_signed_int64_filter_greater _ _ _ _ H H0 H1)
-      as (i0' & i1' & RE & MATCH0' & MATCH1').
-    rewrite RE.
-    split; constructor; assumption.
-  - assert (Int64_Modulus_Interval.zmatch (Int64.unsigned i) Int64_Modulus_Interval.full_range) as H0.
-    { apply Int64_Modulus_Interval.zmatch_full_range.
-      apply Int64.unsigned_range. }
-    assert (CMP : Int64.lt l i = false).
-    { destruct (Int64.lt l i); cbn in *; congruence. }
-    destruct (zmatch_signed_int64_filter_greater_equal _ _ _ _ H H0 CMP)
-      as (i0' & i1' & RE & MATCH0' & MATCH1').
-    rewrite RE. split; constructor; assumption.
+  eexists; split. reflexivity. constructor. apply zmatch_int64_full_range.
+Qed.
+
+Definition filter_cmp_Ilong (cmp : comparison) (i0 i1 : Int64_Modulus_Interval.t) : ival * ival :=
+  match cmp with
+  | Cle =>
+      match signed_int64_filter_less_equal i0 i1 with
+      | Some(i0', i1') => ((Ilong false i0'), (Ilong false i1'))
+      | None => (Ibot, Ibot)
+      end
+  | Cge =>
+      match signed_int64_filter_greater_equal i0 i1 with
+      | Some(i0', i1') => ((Ilong false i0'), (Ilong false i1'))
+      | None => (Ibot, Ibot)
+      end
+  | Clt =>
+      match signed_int64_filter_less i0 i1 with
+      | Some(i0', i1') => ((Ilong false i0'), (Ilong false i1'))
+      | None => (Ibot, Ibot)
+      end
+  | Cgt =>
+      match signed_int64_filter_greater i0 i1 with
+      | Some(i0', i1') => ((Ilong false i0'), (Ilong false i1'))
+      | None => (Ibot, Ibot)
+      end
+  | Ceq =>
+      match Int64_Modulus_Interval.glb_nb i0 i1 with
+      | Some i' => ((Ilong false i'), (Ilong false i'))
+      | None => (Ibot, Ibot)
+      end
+  | Cne =>
+      match Int64_Modulus_Interval.filter_not_equal i0 i1 with
+      | Some(i0', i1') => ((Ilong false i0'), (Ilong false i1'))
+      | None => (Ibot, Ibot)
+      end
+  end.
+
+Lemma filter_cmp_Ilong_sound cmp i0 i1 (x0 x1 : int64)
+  (Z0 : Int64_Modulus_Interval.zmatch (Int64.unsigned x0) i0)
+  (Z1 : Int64_Modulus_Interval.zmatch (Int64.unsigned x1) i1)
+  (CMP : Int64.cmp cmp x0 x1 = true):
+  let (a0', a1') := filter_cmp_Ilong cmp i0 i1 in
+  vmatch (Vlong x0) a0' /\ vmatch (Vlong x1) a1'.
+Proof.
+  Local Ltac slv ::= split; constructor; assumption.
+  destruct cmp; simpl in *;
+    try apply negb_true_iff in CMP.
+  - rewrite (Int64.same_if_eq _ _ CMP) in *.
+    destruct (Int64_Modulus_Interval.zmatch_glb_nb _ _ _ Z0 Z1)
+      as (c & -> & MATCH).
+    slv.
+  - apply proj_sumbool_false in CMP.
+    destruct (Int64_Modulus_Interval.zmatch_filter_not_equal _ _ _ _ Z0 Z1 CMP)
+      as (i0' & i1' & -> & MATCH0' & MATCH1').
+    slv.
+  - destruct (zmatch_signed_int64_filter_less _ _ _ _ Z0 Z1 CMP)
+      as (i0' & i1' & -> & MATCH0' & MATCH1').
+    slv.
+  - destruct (zmatch_signed_int64_filter_less_equal _ _ _ _ Z0 Z1 CMP)
+      as (i0' & i1' & -> & MATCH0' & MATCH1').
+    slv.
+  - destruct (zmatch_signed_int64_filter_greater _ _ _ _ Z0 Z1 CMP)
+      as (i0' & i1' & -> & MATCH0' & MATCH1').
+    slv.
+  - destruct (zmatch_signed_int64_filter_greater_equal _ _ _ _ Z0 Z1 CMP)
+      as (i0' & i1' & -> & MATCH0' & MATCH1').
+    slv.
+Qed.
+
+Definition filter_cmpl (cmp : comparison) (a0 a1 : ival) : ival*ival :=
+  (* The arguments of signed comparisons are necessarily integers *)
+  match filter_Vlong a0, filter_Vlong a1 with
+  | Some i0, Some i1 => filter_cmp_Ilong cmp i0 i1
+  | _, _ => (Ibot, Ibot)
+  end.
+
+Lemma filter_cmpl_sound (cmp : comparison)
+  (a0 a1 : ival) (x0 x1 : val)
+  (MATCH0 : vmatch x0 a0) (MATCH1 : vmatch x1 a1)
+  (CMP : (Val.cmpl_bool cmp x0 x1) = Some true):
+  let (a0', a1') := filter_cmpl cmp a0 a1 in
+  vmatch x0 a0' /\ vmatch x1 a1'.
+Proof.
+  assert (exists xi0 xi1, x0 = Vlong xi0 /\ x1 = Vlong xi1) as (xi0 & xi1 & ? & ?). {
+    revert CMP; unfold Val.cmpl_bool.
+    destruct x0; try discriminate 1;
+    destruct x1; try discriminate 1.
+    repeat econstructor.
   }
-  {
-    destruct cmp; destruct x0; inv CMP.    
-  - pose proof (Int64.same_if_eq _ _ H1). subst.
-      split ; constructor; assumption.
-  - unfold Int64.eq in H1. destruct zeq as [EQ | NEQ]. discriminate.
-    assert (Int64_Modulus_Interval.zmatch (Int64.unsigned i) Int64_Modulus_Interval.full_range) as H0.
-    { apply Int64_Modulus_Interval.zmatch_full_range.
-      apply Int64.unsigned_range. }
-    destruct (Int64_Modulus_Interval.zmatch_filter_not_equal _ _ _ _ H0 H NEQ)
-      as (i0' & i1' & RE & MATCH0' & MATCH1').
-    rewrite RE.
-    split; constructor; assumption.
-  - assert (Int64_Modulus_Interval.zmatch (Int64.unsigned i) Int64_Modulus_Interval.full_range) as H0.
-    { apply Int64_Modulus_Interval.zmatch_full_range.
-      apply Int64.unsigned_range. }
-    destruct (zmatch_signed_int64_filter_less _ _ _ _ H0 H H1)
-      as (i0' & i1' & RE & MATCH0' & MATCH1').
-    rewrite RE.
-    split; constructor; assumption.
-  -  assert (Int64_Modulus_Interval.zmatch (Int64.unsigned i) Int64_Modulus_Interval.full_range) as H0.
-    { apply Int64_Modulus_Interval.zmatch_full_range.
-      apply Int64.unsigned_range. }
-    assert (CMP : Int64.lt l i = false).
-    { destruct (Int64.lt l i); cbn in *; congruence. }
-    destruct (zmatch_signed_int64_filter_less_equal _ _ _ _ H0 H CMP)
-      as (i0' & i1' & RE & MATCH0' & MATCH1').
-    rewrite RE. split; constructor; assumption.
-  - assert (Int64_Modulus_Interval.zmatch (Int64.unsigned i) Int64_Modulus_Interval.full_range) as H0.
-    { apply Int64_Modulus_Interval.zmatch_full_range.
-      apply Int64.unsigned_range. }
-    destruct (zmatch_signed_int64_filter_greater _ _ _ _ H0 H H1)
-      as (i0' & i1' & RE & MATCH0' & MATCH1').
-    rewrite RE.
-    split; constructor; assumption.
-  - assert (Int64_Modulus_Interval.zmatch (Int64.unsigned i) Int64_Modulus_Interval.full_range) as H0.
-    { apply Int64_Modulus_Interval.zmatch_full_range.
-      apply Int64.unsigned_range. }
-    assert (CMP : Int64.lt i l = false).
-    { destruct (Int64.lt i l); cbn in *; congruence. }
-    destruct (zmatch_signed_int64_filter_greater_equal _ _ _ _ H0 H CMP)
-      as (i0' & i1' & RE & MATCH0' & MATCH1').
-    rewrite RE. split; constructor; assumption.
-  }
-  unfold  Val.cmpl_bool in CMP; destruct x0; discriminate.
+  subst; unfold filter_cmpl.
+  apply filter_Vlong_sound in MATCH0 as (i0 & -> & MATCH0),
+                              MATCH1 as (i1 & -> & MATCH1).
+  inv MATCH0; inv MATCH1; injection CMP as ?.
+  eapply filter_cmp_Ilong_sound; eauto.
 Qed.
 
 Definition cmpl_bool (cmp : comparison)
