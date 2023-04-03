@@ -16,9 +16,9 @@ let is_scratch_register s =
   s = "X16" || s = "x16" || s = "X30" || s = "x30"
 
 let class_of_type = function
-  | AST.Tint | AST.Tlong -> 0
+  | AST.Tint | AST.Tlong
+  | AST.Tany32 | AST.Tany64 -> 0
   | AST.Tfloat | AST.Tsingle -> 1
-  | AST.Tany32 | AST.Tany64 -> assert false
 
 (* number of available registers per class *)
 let nr_regs = [| 29; 32 |]
