@@ -751,7 +751,7 @@ module Target(System: SYSTEM): TARGET =
         Debug.compute_gnu_file_enum (fun f -> ignore (print_file oc f));
         section oc Section_text;
         end;
-      if !Clflags.option_branch_target_protection then begin
+      if Configuration.system="linux" && !Clflags.option_branch_target_protection then begin
         output_string oc
         "// branch target protection: BTI\n\
 	\t.section	.note.gnu.property,\"a\"\n\
