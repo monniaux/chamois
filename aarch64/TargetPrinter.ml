@@ -122,6 +122,7 @@ module type SYSTEM =
     val print_var_info: out_channel -> P.t -> unit
     val print_comm_decl: out_channel -> P.t -> Z.t -> int -> unit
     val print_lcomm_decl: out_channel -> P.t -> Z.t -> int -> unit
+    val print_bti_footer : out_channel -> unit
   end
 
 module ELF_System : SYSTEM =
@@ -180,7 +181,22 @@ module ELF_System : SYSTEM =
     let print_lcomm_decl oc name sz al =
       fprintf oc "	.local	%a\n" symbol name;
       print_comm_decl oc name sz al
-    
+
+    let print_bti_footer oc =
+      begin
+        output_string oc
+        "// branch target protection: BTI\n\
+	\t.section	.note.gnu.property,\"a\"\n\
+	\t.align	3\n\
+	\t.word	4\n\
+	\t.word	16\n\
+	\t.word	5\n\
+	\t.string	\"GNU\"\n\
+	\t.word	3221225472\n\
+	\t.word	4\n\
+	\t.word	1\n\
+	\t.align	3\n"
+        end
   end
 
 module MacOS_System : SYSTEM =
@@ -249,6 +265,7 @@ module MacOS_System : SYSTEM =
       fprintf oc "	.lcomm	%a, %s, %d\n"
                  symbol name (Z.to_string sz) (log2 al)
 
+    let print_bti_footer oc = ()
   end
 
 (* Module containing the printing functions *)
@@ -751,20 +768,8 @@ module Target(System: SYSTEM): TARGET =
         Debug.compute_gnu_file_enum (fun f -> ignore (print_file oc f));
         section oc Section_text;
         end;
-      if Configuration.system="linux" && !Clflags.option_branch_target_protection then begin
-        output_string oc
-        "// branch target protection: BTI\n\
-	\t.section	.note.gnu.property,\"a\"\n\
-	\t.align	3\n\
-	\t.word	4\n\
-	\t.word	16\n\
-	\t.word	5\n\
-	\t.string	\"GNU\"\n\
-	\t.word	3221225472\n\
-	\t.word	4\n\
-	\t.word	1\n\
-	\t.align	3\n"
-        end
+	if !Clflags.option_branch_target_protection then
+	  print_bti_footer oc
     
     let default_falignment = 4
 
