@@ -106,3 +106,6 @@ Definition has_mulhu := true.
 Definition has_mulhs := true.
 Definition has_mullhu := true.
 Definition has_mullhs := true.
+
+(** Whether the hardware supports sdiv and udiv *)
+Parameter hardware_idiv : unit -> bool.
