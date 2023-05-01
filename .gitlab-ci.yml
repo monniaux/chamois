@@ -233,7 +233,8 @@ pages:
     - make documentation
     - mkdir public
     - cp -rf doc/* public/
-    - mv doc/index-chamois-kvx.html public/index.html
+    - ./tools/fix_html_date.sh doc/index-chamois-kvx.html > public/index.html
+    - rm public/index-chamois-kvx.html
   artifacts:
     paths:
     - public
