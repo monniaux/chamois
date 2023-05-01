@@ -959,6 +959,8 @@ Definition vlub (v w: aval) : aval :=
       sgn p (Z.max (ssize i) n)
   | I i, (Ptr p | Ifptr p) | (Ptr p | Ifptr p), I i =>
        if va_strict tt || Int.eq i Int.zero then Ifptr p else Vtop
+  | L i, (Ptr p | Ifptr p) | (Ptr p | Ifptr p), L i =>
+       if va_strict tt || Int64.eq i Int64.zero then Ifptr p else Vtop
   | Uns p1 n1, Uns p2 n2 => Uns (plub p1 p2) (Z.max n1 n2)
   | Uns p1 n1, Sgn p2 n2 => sgn (plub p1 p2) (Z.max (n1 + 1) n2)
   | Sgn p1 n1, Uns p2 n2 => sgn (plub p1 p2) (Z.max n1 (n2 + 1))
