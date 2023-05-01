@@ -107,7 +107,7 @@ Extraction Inline SimplExpr.ret SimplExpr.error SimplExpr.bind SimplExpr.bind2.
 Extract Constant Compopts.optim_for_size =>
   "fun _ -> !Clflags.option_Osize".
 Extract Constant Compopts.va_strict =>
-  "fun _ -> false".
+  "fun _ -> !Clflags.option_va_strict".
 Extract Constant Compopts.propagate_float_constants =>
   "fun _ -> !Clflags.option_ffloatconstprop >= 1".
 Extract Constant Compopts.generate_float_constants =>

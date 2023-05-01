@@ -942,8 +942,6 @@ Qed.
 
 (** Least upper bound *)
 
-
-(* Not monotone
 Definition vlub (v w: aval) : aval :=
   match v, w with
   | Vbot, _ => w
@@ -960,11 +958,11 @@ Definition vlub (v w: aval) : aval :=
   | I i, Sgn p n | Sgn p n, I i =>
       sgn p (Z.max (ssize i) n)
   | I i, (Ptr p | Ifptr p) | (Ptr p | Ifptr p), I i =>
-      if va_strict tt || Int.eq i Int.zero then Ifptr p else Vtop
+       if va_strict tt || Int.eq i Int.zero then Ifptr p else Vtop
   | Uns p1 n1, Uns p2 n2 => Uns (plub p1 p2) (Z.max n1 n2)
   | Uns p1 n1, Sgn p2 n2 => sgn (plub p1 p2) (Z.max (n1 + 1) n2)
   | Sgn p1 n1, Uns p2 n2 => sgn (plub p1 p2) (Z.max n1 (n2 + 1))
-  | Sgn p1 n1, Sgn p2 n2 => sgn (plub p1 p2) (Z.max n1 n2)
+  | Sgn p1 n1, Sgn p2 n2 => Sgn (plub p1 p2) (Z.max n1 n2)
   | F f1, F f2 =>
       if Float.eq_dec f1 f2 then v else ntop
   | FS f1, FS f2 =>
@@ -981,9 +979,12 @@ Definition vlub (v w: aval) : aval :=
   | _, _ => Vtop
   end.
 
+(* Not monotone
 Compute (vlub (Ifptr Pbot) (Ifptr Pbot)).
 Compute (vlub (Ifptr Pbot) (I Int.zero)).
  *)
+
+(* This breaks some embedded stuff
 Definition vlub (v w: aval) : aval :=
   match v, w with
   | Vbot, _ => w
@@ -1018,6 +1019,7 @@ Definition vlub (v w: aval) : aval :=
   | (Uns p1 _ | Sgn p1 _), (Ptr p2 | Ifptr p2) => Ifptr(plub p1 p2)
   | _, _ => Vtop
   end.
+ *)
 
 Lemma vlub_comm:
   forall v w, vlub v w = vlub w v.

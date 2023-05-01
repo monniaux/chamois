@@ -612,6 +612,7 @@ let cmdline_actions =
   @ f_opt "retaddr-pac" option_retaddr_pac
   @ f_opt "aarch64-has-pac" option_aarch64_has_pac
   @ f_opt "final-renumber" option_ffinal_renumber
+  @ f_opt "va-strict" option_va_strict
   @ [Exact "-fmax-alloc-rounds", Integer(fun n -> option_fmax_alloc_rounds := n)]
   @ [
 (* Catch options that are not handled *)
