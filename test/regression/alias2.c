@@ -26,7 +26,7 @@ int main() {
   struct sigaction act_h;
   struct sigaction old_act;
   act_h.sa_handler = sighandler;
-  //sigaction(SIGSEGV,&act_h,&old_act);
+  sigaction(SIGSEGV,&act_h,&old_act);
   
   printf("%d\n", f(0));
   return 0;
