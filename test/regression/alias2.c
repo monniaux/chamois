@@ -1,4 +1,8 @@
-const char *message = "normally crashed";
+/* This program should run and produce a segmentation fault on all current Unix-like systems (except KVX, which does not define __unix__ so this is not a problem). This segmentation fault is caught and prints a 'normally crashed' message.
+
+If too agressive optimization occurs, by strictly following C semantics, 42 is printed instead.
+ */
+const char message[] = "normally crashed";
 
 #ifdef __unix__
 #define _POSIX_C_SOURCE 1
