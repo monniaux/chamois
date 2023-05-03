@@ -37,7 +37,7 @@ a:active {color : Red; text-decoration : underline; }
 
   <ul>
     <li><a href="https://gricad-gitlab.univ-grenoble-alpes.fr/certicompil/Chamois-CompCert">The Git repo README.md</a>.</li>
-    <li><a href="https://hal.science/hal-03541595/">The Trusted Computing Base of the CompCert Verified Compiler</a>, an ESOP'22 paper, by D. Monniaux and S. Boulmé.</li>
+    <li><a href="https://hal.science/hal-03541595/">The Trusted Computing Base of the CompCert Verified Compiler</a>, an ESOP'22 paper, by D. Monniaux and S. Boulm&eacute;.</li>
     <li><a href="http://www-verimag.imag.fr/~boulme/videos/poster-oopsla20.mp4">A 5-minutes video</a> by C. Six, presenting the postpass scheduling and the KVX backend
     (also on <a href="https://www.youtube.com/watch?v=RAzMDS9OVSw">YouTube if you need subtitles</a>).</li>
     <li><a href="https://hal.archives-ouvertes.fr/hal-02185883">Certified and Efficient Instruction Scheduling</a>, an OOPSLA'20 paper, by Six, Boulm&eacute; and Monniaux.</li>
@@ -72,8 +72,6 @@ a:active {color : Red; text-decoration : underline; }
     <li>Pierre Goutagny and Nicolas Nardino (L3 ENS-Lyon 2021).</li>
     <li>Alexandre B&eacute;rard (M1R UGA 2022).</li>
   </ul>
-
-</p>
 
 <H2>Introduction</H2>
 
@@ -162,7 +160,7 @@ This library introduces a block intermediate representation used for postpass sc
 <UL>
 <LI> <A HREF="html/compcert.scheduling.abstractbb.AbstractBasicBlocksDef.html">AbstractBasicBlocksDef</A>: an IR for verifying some semantic properties on basic-blocks.
 <LI> <A HREF="html/compcert.scheduling.abstractbb.Parallelizability.html">Parallelizability</A>: verifying that sequential and parallel semantics are equivalent for a given abstract basic-block.
-<LI> <A HREF="html/compcert.scheduling.abstractbb.ImpSimuTest.html">ImpSimuTest</A>: verifying that a given abstract basic-block is simulated by another one for sequential semantics. This module refines <A HREF="html/compcert.scheduling.abstractbb.SeqSimuTheory.html">SeqSimuTheory</A> with hash-consing and uses <A HREF=https://github.com/boulme/ImpureDemo>the Impure library</A> to reason on physical equality and handling of imperative code in Coq.
+<LI> <A HREF="html/compcert.scheduling.abstractbb.ImpSimuTest.html">ImpSimuTest</A>: verifying that a given abstract basic-block is simulated by another one for sequential semantics. This module refines <A HREF="html/compcert.scheduling.abstractbb.SeqSimuTheory.html">SeqSimuTheory</A> with hash-consing and uses <A HREF=https://github.com/boulme/ImpureDemo>The Impure library</A> to reason on physical equality and handling of imperative code in Coq.
 </UL>
 
 <font color=gray>
@@ -221,6 +219,7 @@ replaced by a linear list of instructions with explicit branches and labels.
 view of the activation record.  
 <LI> <A HREF="html/compcert.kvx.Asm.html"><I>Asm</I></A>: abstract syntax for PowerPC assembly
 code.
+</UL>
 </font>
 
 <H4>Languages introduced in the Chamois version</H4>
@@ -411,7 +410,6 @@ Specific to KVX:
     <a href="html/compcert.backend.Duplicatepasses.html">Duplicatepasses</a> (several passes from several oracles)</TD>
 </TR>
 
-<TR
 <TR valign="top">
   <TD>Postorder renumbering of the CFG (4)</TD>
   <TD>RTL to RTL</TD>
@@ -430,7 +428,6 @@ Specific to KVX:
     <a href="html/compcert.backend.Duplicatepasses.html">Duplicatepasses</a> (several passes from several oracles)</TD>
 </TR>
 
-<TR
 <TR valign="top">
   <TD>Postorder renumbering of the CFG (5)</TD>
   <TD>RTL to RTL</TD>
@@ -666,7 +663,7 @@ Specific to KVX:
 </TABLE>
 
 <H3>All together (there are many more passes than on vanilla CompCert: their order is specified in Compiler)</H3>
-</font>
+
 <font color=gray>
 
 <UL>
@@ -681,11 +678,11 @@ The following static analyses are performed over the RTL intermediate
 representation to support optimizations such as constant propagation,
 CSE, and dead code elimination.
 <UL>
-<LI> <A HREF="html/compcert.backend.Liveness.html">Liveness</A>: liveness analysis</A>.
-<LI> <A HREF="html/compcert.backend.ValueAnalysis.html">ValueAnalysis</A>: value and alias analysis</A> <BR>
+<LI> <A HREF="html/compcert.backend.Liveness.html">Liveness</A>: liveness analysis.
+<LI> <A HREF="html/compcert.backend.ValueAnalysis.html">ValueAnalysis</A>: value and alias analysis.<BR>
 See also: <A HREF="html/compcert.backend.ValueDomain.html">ValueDomain</A>: the abstract domain for value analysis.<BR>
 See also: <A HREF="html/compcert.kvx.ValueAOp.html"><I>ValueAOp</I></A>: processor-dependent parts of value analysis.
-<LI> <A HREF="html/compcert.backend.Deadcode.html">Deadcode</A>: neededness analysis</A> <BR>
+<LI> <A HREF="html/compcert.backend.Deadcode.html">Deadcode</A>: neededness analysis.<BR>
 See also: <A HREF="html/compcert.backend.NeedDomain.html">NeedDomain</A>: the abstract domain for neededness analysis.<BR>
 See also: <A HREF="html/compcert.kvx.NeedOp.html"><I>NeedOp</I></A>: processor-dependent parts of neededness analysis.
 </UL>
