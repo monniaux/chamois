@@ -31,6 +31,7 @@ let print_aval oc av =
   | L x -> fprintf oc "L%Ld" (camlint64_of_coqint x)
   | F x -> fprintf oc "F%f" (camlfloat_of_coqfloat x)
   | FS x -> fprintf oc "FS%f" (camlfloat_of_coqfloat32 x)
+  | Num p -> fprintf oc "Num(%a)" print_aptr p
   | Ptr p -> fprintf oc "Ptr(%a)" print_aptr p
   | Ifptr p -> fprintf oc "Ifptr(%a)" print_aptr p
   | Uns(p, n) -> fprintf oc "Uns(%a, %d)" print_aptr p (Z.to_int n)

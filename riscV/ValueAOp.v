@@ -343,6 +343,15 @@ Proof.
       apply vmatch_lub_r.
       trivial. }
     cbn. apply add_undef_undef.
+  - destruct (Int.eq i Int.one).
+    { apply add_undef_normalize.
+      apply vmatch_lub_l.
+      trivial. }
+    destruct (Int.eq i Int.zero).
+    { apply add_undef_normalize.
+      apply vmatch_lub_r.
+      trivial. }
+    cbn. apply add_undef_undef.
 Qed.
 
 Hint Resolve bits_of_single_sound bits_of_float_sound single_of_bits_sound float_of_bits_sound select01_long_sound : va.
@@ -489,15 +498,14 @@ Proof.
     unfold apply_bin_oreg, Op.apply_bin_oreg; eauto with va. }
   { fold (Val.and (Vint n) a1); eauto with va. }
   { fold (Val.or (Vint n) a1); eauto with va. }
-  { simpl; try destruct (Int.ltu _ _); eauto with va; unfold ntop1;
-  try apply vmatch_ifptr_undef. }
+  { simpl; try destruct (Int.ltu _ _); eauto with va. }
   9: { destruct optR as [[]|]; simpl; eauto with va. }
   9: { destruct optR as [[]|];
     unfold apply_bin_oreg, Op.apply_bin_oreg; eauto with va. }
   9: { fold (Val.andl (Vlong n) a1); eauto with va. }
   9: { fold (Val.orl (Vlong n) a1); eauto with va. }
-  9: { simpl; unfold ntop1, sign_ext, Int64.sign_ext, sgn; simpl;
-  apply vmatch_ifptr_l. }
+  9: { simpl. unfold ntop1, sign_ext, Int64.sign_ext, sgn; simpl.
+       constructor. }
   
   1,10: simpl; eauto with va.
   10:
