@@ -42,7 +42,7 @@ Proof.
   auto with ival.
 Qed.
 
-Hint Resolve eval_static_shift_sound eval_static_shiftl_sound eval_static_extend_sound : ival.
+#[global] Hint Resolve eval_static_shift_sound eval_static_shiftl_sound eval_static_extend_sound : ival.
 
 Definition filter_static_condition (cond: condition) (vl: list ival): list ival :=
   match cond, vl with

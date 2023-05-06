@@ -2048,7 +2048,7 @@ Proof.
     with (Int64.repr (a' - (b' * q1') - (q2' * b')))%Z in * ; cycle 1.
   {
     apply Int64.eqm_samerepr.
-    auto 10 with ints.
+    apply Int64.eqm_sub; auto with ints.
   }
   replace (a' - b' * q1' - q2' * b')%Z with (a' - b' * (q1' + q2'))%Z in * by ring.
   f_equal.

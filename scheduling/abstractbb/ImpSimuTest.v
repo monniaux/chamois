@@ -1056,8 +1056,6 @@ Definition hlog (log: logger unit) (hct: hashConsing term) (hcl: hashConsing lis
       next_log hcl s
     ).
 
-Set Program Naming.
-
 Program Definition verb_bblock_simu_test (p1 p2: bblock): ?? bool :=
   DO dict_info <~ make_dict (mk_hash_params (fun _ => RET tt));;
   DO log1 <~ count_logger ();;
@@ -1114,19 +1112,23 @@ Program Definition verb_bblock_simu_test (p1 p2: bblock): ?? bool :=
      ) else RET false
   ).
 Obligation 1.
-  generalize (hCons_correct _ _ _ H1); clear H1.
+  match goal with m: hCons hpt ~~> hco_term |- _ => rename m into HCONS end.
+  generalize (hCons_correct _ _ _ HCONS); clear HCONS.
   wlp_simplify.
 Qed.
 Obligation 2.
-  generalize (hCons_correct _ _ _ H0); clear H0.
+  match goal with m: hCons hplt ~~> hco_list |- _ => rename m into HCONS end.
+  generalize (hCons_correct _ _ _ HCONS); clear HCONS.
   wlp_simplify.
 Qed.
 Obligation 3.
-  generalize (hCons_correct _ _ _ H1); clear H1.
+  match goal with m: hCons hpt ~~> hco_term |- _ => rename m into HCONS end.
+  generalize (hCons_correct _ _ _ HCONS); clear HCONS.
   wlp_simplify.
 Qed.
 Obligation 4.
-  generalize (hCons_correct _ _ _ H0); clear H0.
+  match goal with m: hCons hplt ~~> hco_list |- _ => rename m into HCONS end.
+  generalize (hCons_correct _ _ _ HCONS); clear HCONS.
   wlp_simplify.
 Qed.
 

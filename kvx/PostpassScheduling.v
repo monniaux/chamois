@@ -50,8 +50,6 @@ Definition check_size bb :=
     then Error (msg "PostpassSchedulingproof.check_size")
   else OK tt.
 
-Set Program Naming.
-
 Program Definition concat2 (bb bb': bblock) : res bblock :=
   do ch <- check_size bb;
   do ch' <- check_size bb';
@@ -71,15 +69,16 @@ Next Obligation.
   apply wf_bblock_refl. constructor.
   - destruct bb' as [hd' bdy' ex' WF']. destruct bb as [hd bdy ex WF]. simpl in *.
     apply wf_bblock_refl in WF'. apply wf_bblock_refl in WF.
-    inversion_clear WF'. inversion_clear WF. clear H1 H3.
-    inversion H2; inversion H0.
+    inversion_clear WF'. inversion_clear WF.
+    match goal with | m : non_empty_bblock bdy ex |- _ => rename m into BDY | _ => idtac end. 
+    match goal with | m : non_empty_bblock bdy' ex' |- _ => rename m into BDY' | _ => idtac end. 
+    
+    inversion BDY; inversion BDY'.
     + left. apply app_nonil. auto.
     + right. auto.
     + left. apply app_nonil2. auto.
     + right. auto.
-  - unfold builtin_alone. intros. rewrite H0 in H.
-    assert (Some (PExpand (Pbuiltin ef args res)) <> Some (PExpand (Pbuiltin ef args res))).
-    apply (H ef args res). contradict H1. auto.
+  - unfold builtin_alone. intros. congruence.
 Defined.
 
 Lemma concat2_zlt_size:

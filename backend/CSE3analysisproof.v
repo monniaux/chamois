@@ -29,7 +29,7 @@ Proof.
   split; auto.
 Qed.
 
-Hint Resolve rel_leb_correct : cse3.
+#[global] Hint Resolve rel_leb_correct : cse3.
 
 Lemma relb_leb_correct:
   forall x x',
@@ -39,7 +39,7 @@ Proof.
   destruct x; destruct x'; split; trivial; try contradiction; discriminate.
 Qed.
 
-Hint Resolve relb_leb_correct : cse3.
+#[global] Hint Resolve relb_leb_correct : cse3.
 
 Theorem loadv_storev_really_same:
   forall chunk: memory_chunk,
@@ -87,7 +87,7 @@ Proof.
   rewrite Regmap.gss.
   auto with pset.
 Qed.
-Hint Resolve add_i_j_adds: cse3.
+#[global] Hint Resolve add_i_j_adds: cse3.
 
 Lemma add_i_j_monotone : forall i j i' j' m,
     PSet.contains (Regmap.get i' m) j' = true ->
@@ -107,7 +107,7 @@ Proof.
     congruence.
 Qed.
 
-Hint Resolve add_i_j_monotone: cse3.
+#[global] Hint Resolve add_i_j_monotone: cse3.
 
 Lemma add_ilist_j_monotone : forall ilist j i' j' m,
     PSet.contains (Regmap.get i' m) j' = true ->
@@ -115,7 +115,7 @@ Lemma add_ilist_j_monotone : forall ilist j i' j' m,
 Proof.
   induction ilist; simpl; intros until m; intro CONTAINS; auto with cse3.
 Qed.
-Hint Resolve add_ilist_j_monotone: cse3.
+#[global] Hint Resolve add_ilist_j_monotone: cse3.
 
 Lemma add_ilist_j_adds : forall ilist j m,
     forall i, In i ilist ->
@@ -125,7 +125,7 @@ Proof.
   contradiction.
   destruct IN as [HEAD | TAIL]; subst; auto with cse3.
 Qed.
-Hint Resolve add_ilist_j_adds: cse3.
+#[global] Hint Resolve add_ilist_j_adds: cse3.
 
 Definition xlget_kills (eqs : list (eq_id * equation_or_condition))
                        (m :  Regmap.t PSet.t) :
@@ -169,7 +169,7 @@ Proof.
   destruct eq_cond as [eq_lhs eq_sop eq_args | eq_cond eq_args]; auto with cse3.
 Qed.
 
-Hint Resolve xlget_kills_monotone : cse3.
+#[global] Hint Resolve xlget_kills_monotone : cse3.
 
 Lemma xlget_mem_kills_monotone :
   forall eqs m j,
@@ -188,7 +188,7 @@ Proof.
   - auto.
 Qed.
 
-Hint Resolve xlget_mem_kills_monotone : cse3.
+#[global] Hint Resolve xlget_mem_kills_monotone : cse3.
 
 Lemma xlget_store_kills_monotone :
   forall eqs m j,
@@ -207,7 +207,7 @@ Proof.
   - auto.
 Qed.
 
-Hint Resolve xlget_store_kills_monotone : cse3.
+#[global] Hint Resolve xlget_store_kills_monotone : cse3.
 
 Lemma xlget_kills_has_lhs :
   forall eqs m lhs sop args j,
@@ -222,7 +222,7 @@ Proof.
   - auto with cse3.
   - eapply IHeqs. eassumption.
 Qed.
-Hint Resolve xlget_kills_has_lhs : cse3.
+#[global] Hint Resolve xlget_kills_has_lhs : cse3.
 
 Lemma xlget_kills_has_arg :
   forall eqs m lhs sop arg args j,
@@ -239,7 +239,7 @@ Proof.
   - eapply IHeqs; eassumption.
 Qed.
 
-Hint Resolve xlget_kills_has_arg : cse3.
+#[global] Hint Resolve xlget_kills_has_arg : cse3.
 
 Lemma xlget_cond_kills_has_arg :
   forall eqs m cond arg args j,
@@ -256,7 +256,7 @@ Proof.
   - eapply IHeqs; eassumption.
 Qed.
 
-Hint Resolve xlget_cond_kills_has_arg : cse3.
+#[global] Hint Resolve xlget_cond_kills_has_arg : cse3.
 
 Lemma get_kills_has_lhs :
   forall eqs lhs sop args j,
@@ -278,7 +278,7 @@ Proof.
   eassumption.
 Qed.
 
-Hint Resolve get_kills_has_lhs : cse3.
+#[global] Hint Resolve get_kills_has_lhs : cse3.
 
 Lemma context_from_hints_get_kills_has_lhs :
   forall hints lhs sop args j,
@@ -290,7 +290,7 @@ Proof.
   eassumption.
 Qed.
 
-Hint Resolve context_from_hints_get_kills_has_lhs : cse3.
+#[global] Hint Resolve context_from_hints_get_kills_has_lhs : cse3.
 
 Lemma get_kills_has_arg :
   forall eqs lhs sop arg args j,
@@ -314,7 +314,7 @@ Proof.
   - assumption.
 Qed.
 
-Hint Resolve get_kills_has_arg : cse3.
+#[global] Hint Resolve get_kills_has_arg : cse3.
 
 Lemma context_from_hints_get_kills_has_arg :
   forall hints lhs sop arg args j,
@@ -327,7 +327,7 @@ Proof.
   eapply get_kills_has_arg; eassumption.
 Qed.
 
-Hint Resolve context_from_hints_get_kills_has_arg : cse3.
+#[global] Hint Resolve context_from_hints_get_kills_has_arg : cse3.
 
 Lemma get_cond_kills_has_arg :
   forall eqs cond arg args j,
@@ -351,7 +351,7 @@ Proof.
   - assumption.
 Qed.
 
-Hint Resolve get_cond_kills_has_arg : cse3.
+#[global] Hint Resolve get_cond_kills_has_arg : cse3.
 
 Lemma context_from_hints_get_cond_kills_has_arg :
   forall hints cond arg args j,
@@ -364,7 +364,7 @@ Proof.
   eapply get_cond_kills_has_arg; eassumption.
 Qed.
 
-Hint Resolve context_from_hints_get_cond_kills_has_arg : cse3.
+#[global] Hint Resolve context_from_hints_get_cond_kills_has_arg : cse3.
 
 Lemma xlget_kills_has_eq_depends_on_mem :
   forall eqs eq j m,
@@ -385,7 +385,7 @@ Proof.
   eauto.
 Qed.
 
-Hint Resolve xlget_kills_has_eq_depends_on_mem : cse3.
+#[global] Hint Resolve xlget_kills_has_eq_depends_on_mem : cse3.
 
 Lemma get_kills_has_eq_depends_on_mem :
   forall eqs eq j,
@@ -417,7 +417,7 @@ Proof.
   eapply get_kills_has_eq_depends_on_mem; eassumption.
 Qed.
 
-Hint Resolve context_from_hints_get_kills_has_eq_depends_on_mem : cse3.
+#[global] Hint Resolve context_from_hints_get_kills_has_eq_depends_on_mem : cse3.
 
 Lemma xlget_kills_has_eq_depends_on_store :
   forall eqs eq j m,
@@ -438,7 +438,7 @@ Proof.
   eauto.
 Qed.
 
-Hint Resolve xlget_kills_has_eq_depends_on_store : cse3.
+#[global] Hint Resolve xlget_kills_has_eq_depends_on_store : cse3.
 
 Lemma get_kills_has_eq_depends_on_store :
   forall eqs eq j,
@@ -470,7 +470,7 @@ Proof.
   eapply get_kills_has_eq_depends_on_store; eassumption.
 Qed.
 
-Hint Resolve context_from_hints_get_kills_has_eq_depends_on_store : cse3.
+#[global] Hint Resolve context_from_hints_get_kills_has_eq_depends_on_store : cse3.
 
 Definition eq_involves (eq : equation_or_condition) (i : reg) :=
   match eq with

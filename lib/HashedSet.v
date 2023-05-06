@@ -65,7 +65,7 @@ Proof.
   destruct b; reflexivity.
 Qed.
 
-Hint Rewrite orb_false_r andb_false_r andb_true_r orb_true_r orb_idem andb_idem  andb_negb_false : pset.
+#[global] Hint Rewrite orb_false_r andb_false_r andb_true_r orb_true_r orb_idem andb_idem  andb_negb_false : pset.
 
 Module PSet_internals.
 Inductive pset : Type :=
@@ -126,7 +126,7 @@ Proof.
 Qed.
 
 Global Hint Resolve gempty : pset.
-Hint Rewrite gempty : pset.
+#[global] Hint Rewrite gempty : pset.
 
 Definition node (b0 : pset) (f : bool) (b1 : pset) : pset :=
   match b0, f, b1 with
@@ -162,7 +162,7 @@ Proof.
   all: symmetry; apply gempty.
 Qed.
 
-Hint Rewrite gnode : pset.
+#[global] Hint Rewrite gnode : pset.
 
 Fixpoint add (i : positive) (s : pset) {struct i} : pset :=
   match s with
@@ -186,7 +186,7 @@ Proof.
   induction i; destruct s; simpl; trivial.
 Qed.
 
-Hint Rewrite add_nonempty : pset.
+#[global] Hint Rewrite add_nonempty : pset.
 Global Hint Resolve add_nonempty : pset.
 
 Lemma wf_add:
@@ -212,7 +212,7 @@ Proof.
 Qed.
 
 Global Hint Resolve gadds : pset.
-Hint Rewrite gadds : pset.
+#[global] Hint Rewrite gadds : pset.
 
 Theorem gaddo :
   forall i j : positive,
@@ -296,7 +296,7 @@ Proof.
   induction i; simpl; trivial.
 Qed.
 
-Hint Rewrite remove_empty : pset.
+#[global] Hint Rewrite remove_empty : pset.
 Global Hint Resolve remove_empty : pset.
 
 Lemma gremove_noncanon_s :
@@ -318,7 +318,7 @@ Proof.
 Qed.
 
 Global Hint Resolve gremoves : pset.
-Hint Rewrite gremoves : pset.
+#[global] Hint Rewrite gremoves : pset.
 
 Lemma gremove_noncanon_o :
   forall i j : positive,
@@ -491,7 +491,7 @@ Proof.
 Qed.
 
 Global Hint Resolve ginter gunion : pset.
-Hint Rewrite ginter gunion : pset.
+#[global] Hint Rewrite ginter gunion : pset.
 
 Fixpoint subtract_noncanon (s s' : pset) : pset :=
   if pset_eq s s' then Empty else
@@ -563,7 +563,7 @@ Proof.
 Qed.
 
 Global Hint Resolve gsubtract : pset.
-Hint Rewrite gsubtract : pset.
+#[global] Hint Rewrite gsubtract : pset.
 
 Lemma wf_is_nonempty :
   forall s, iswf s -> is_empty s = false -> exists i, contains s i = true.
@@ -1498,4 +1498,4 @@ End PSet.
 
 Global Hint Resolve PSet.gaddo PSet.gadds PSet.gremoveo PSet.gremoves PSet.gunion PSet.ginter PSet.gsubtract PSet.gfilter PSet.is_subset_spec1 PSet.is_subset_spec2 : pset.
 
-Hint Rewrite PSet.gadds PSet.gremoves PSet.gunion PSet.ginter PSet.gsubtract PSet.gfilter : pset.
+#[global] Hint Rewrite PSet.gadds PSet.gremoves PSet.gunion PSet.ginter PSet.gsubtract PSet.gfilter : pset.

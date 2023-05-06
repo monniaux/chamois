@@ -45,7 +45,7 @@ Module AB:=Asmblock.
 
 (** * Agreement between Mach registers and processor registers *)
 
-Hint Extern 2 (_ <> _) => congruence: asmgen.
+#[global] Hint Extern 2 (_ <> _) => congruence: asmgen.
 
 Lemma ireg_of_eq:
   forall r r', ireg_of r = OK r' -> preg_of r = IR r'.
@@ -149,7 +149,7 @@ Proof.
   intros. destruct dst; try discriminate.
 Qed.
 
-Hint Resolve preg_of_not_SP preg_of_not_PC: asmgen.
+#[global] Hint Resolve preg_of_not_SP preg_of_not_PC: asmgen.
 
 (** Preservation of register agreement under various assignments. *)
 
