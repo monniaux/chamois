@@ -671,7 +671,7 @@ Qed.
 Definition nolabel (b: bblock) :=
   match (header b) with nil => True | _ => False end.
 
-Hint Extern 1 (nolabel _) => exact I : labels.
+#[global] Hint Extern 1 (nolabel _) => exact I : labels.
 
 Lemma tail_nolabel_cons:
   forall b c k,
@@ -687,7 +687,7 @@ Proof.
   - contradiction.
 Qed.
 
-Hint Resolve tail_nolabel_refl: labels.
+#[global] Hint Resolve tail_nolabel_refl: labels.
 
 Ltac TailNoLabel :=
   eauto with labels;

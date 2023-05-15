@@ -2331,7 +2331,7 @@ Qed.
 
 End PRESERVATION.
 
-Instance TransfAsm: TransfLink match_prog := pass_match_link (compose_passes block_passes).
+#[global] Instance TransfAsm: TransfLink match_prog := pass_match_link (compose_passes block_passes).
 
 (*******************************************)
 (* Stub actually needed by driver/Compiler *)

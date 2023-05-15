@@ -1198,7 +1198,8 @@ Next Obligation.
 Qed. Next Obligation.
   apply wf_bblock_refl. constructor.
     right. discriminate.
-    unfold builtin_alone. intros. pose (H ef args res). rewrite H0 in n. contradiction.
+  unfold builtin_alone. intros.
+  congruence.
 Qed.
 
 Definition transl_block (f: Machblock.function) (fb: Machblock.bblock) (ep: bool) : res (list bblock) :=

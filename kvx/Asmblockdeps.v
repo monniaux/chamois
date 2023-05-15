@@ -1825,7 +1825,7 @@ Theorem bblock_simu_test_correct verb p1 p2 :
 Proof.
   wlp_simplify.
 Qed.
-Hint Resolve bblock_simu_test_correct: wlp.
+#[global] Hint Resolve bblock_simu_test_correct: wlp.
 
 (** ** Coerce bblock_simu_test into a pure function (this is a little unsafe like all oracles in CompCert). *)
 

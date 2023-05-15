@@ -781,15 +781,14 @@ Global Opaque hrs_lr_get.
 
 Section OKset_IMP.
 
-Set Program Naming.
-
 Program Definition okclause_eq_test (c0 c1 : okclause):
   ??{ forall ctx, eval_okclause ctx c0 <-> eval_okclause ctx c1 }+{True} :=
   DO b <~ mk_annot (okclause_hash_eq c0 c1);;
   if dec b then RET (left _) else RET (right _).
 Next Obligation.
   rewrite <-!eval_okclauseb_iff.
-  eapply okclause_hash_eq_correct, okclause_set_hid_correct in H0 as ->;
+  try (eapply okclause_hash_eq_correct, okclause_set_hid_correct in H as ->);
+  try (eapply okclause_hash_eq_correct, okclause_set_hid_correct in H0 as ->);
   reflexivity.
 Qed.
 
@@ -812,8 +811,12 @@ Program Definition okclause_in (c : okclause) (cs : OKset.t)
   DO b <~ exists_forall_imp (okclause_eq_test c) cs;;
   RET (if b then left _ else right _).
 Next Obligation.
-  apply Exists_exists in H as (? & HIN & HEQ); subst.
-  eapply Forall_forall in H0. 2:exact HIN.
+  match goal with m : Exists _ _ |- _ => rename m into EX end.
+  (* For compatibility with various versions: find hypotheses regardless of name *)
+  apply Exists_exists in EX as (? & HIN & HEQ); subst.
+  match goal with m : OKset.eval ctx cs |- _ => rename m into EVAL end.
+  eapply Forall_forall in EVAL.
+  2:exact HIN.
   rewrite HEQ; auto.
 Qed.
 
@@ -824,7 +827,8 @@ Program Definition okset_incl (cs0 cs1 : OKset.t)
     RET (Sumbool.sumbool_not _ _ b)) cs0;;
   RET (if b then right _ else left _).
 Next Obligation.
-  eapply Forall_impl. 2:exact H.
+  eapply Forall_impl.
+  2: eassumption.
   intros ? H_IN. apply H_IN. auto.
 Qed.
 

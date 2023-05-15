@@ -19,7 +19,7 @@ Qed.
 Lemma aregs_sound:
   forall e ae rl, ematch e ae -> list_forall2 vmatch (e##rl) (aregs ae rl).
 Proof.
-  induction rl; simpl; intros. constructor. constructor; auto. apply areg_sound; auto.
+  induction rl; simpl; intros. constructor. constructor; auto; apply areg_sound; auto.
 Qed.
 
 Fixpoint ae_set_multiple (regs : list reg) (avals : list ival) (ae : aenv): aenv :=

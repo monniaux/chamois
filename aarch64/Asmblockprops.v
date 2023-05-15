@@ -32,7 +32,7 @@ Definition bblock_simu_aux (lk: aarch64_linker) (ge: Genv.t fundef unit) (f: fun
     bbstep lk ge f bb rs m <> Stuck ->
     bbstep lk ge f bb rs m = bbstep lk ge f bb' rs m.
 
-Hint Extern 2 (_ <> _) => congruence: asmgen.
+#[global] Hint Extern 2 (_ <> _) => congruence: asmgen.
 
 Lemma preg_of_data:
   forall r, data_preg (preg_of r) = true.
@@ -45,7 +45,7 @@ Lemma dreg_of_data:
 Proof.
   intros. destruct r; reflexivity.
 Qed.
-Hint Resolve preg_of_data dreg_of_data: asmgen.
+#[global] Hint Resolve preg_of_data dreg_of_data: asmgen.
 
 Lemma data_diff:
   forall r r',
@@ -53,7 +53,7 @@ Lemma data_diff:
 Proof.
   congruence.
 Qed.
-Hint Resolve data_diff: asmgen.
+#[global] Hint Resolve data_diff: asmgen.
 
 Lemma preg_of_not_PC:
   forall r, preg_of r <> PC.

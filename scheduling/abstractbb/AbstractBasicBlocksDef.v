@@ -368,7 +368,7 @@ Lemma intro_fail_correct (l: list term) (t: term) :
 Proof.
   unfold match_pt; cbn; intros; intuition congruence.
 Qed.
-Hint Resolve intro_fail_correct: wlp.
+#[global] Hint Resolve intro_fail_correct: wlp.
 
 (** The default reduction of a term to a pseudo-term *) 
 Definition identity_fail (t: term):= intro_fail (t::nil) t.
@@ -378,7 +378,7 @@ Proof.
   eapply intro_fail_correct; cbn; tauto.
 Qed.
 Global Opaque identity_fail.
-Hint Resolve identity_fail_correct: wlp.
+#[global] Hint Resolve identity_fail_correct: wlp.
 
 (** The reduction for constant term *) 
 Definition nofail (is_constant: op -> bool) (t: term):=
@@ -398,7 +398,7 @@ Proof.
      eapply intro_fail_correct; cbn; intuition eauto with wlp.
 Qed.
 Global Opaque nofail.
-Hint Resolve nofail_correct: wlp.
+#[global] Hint Resolve nofail_correct: wlp.
 
 (** Term equivalence preserve the simulation by pseudo-terms *)
 Definition term_equiv t1 t2:= forall ge m, term_eval ge t1 m = term_eval ge t2 m.
@@ -415,7 +415,7 @@ Proof.
   intros H. intuition; try (erewrite <- H1 in * |- *; congruence).
   erewrite <- H2; eauto; congruence.
 Qed.
-Hint Resolve match_pt_term_equiv: wlp.
+#[global] Hint Resolve match_pt_term_equiv: wlp.
 
 (** Other generic reductions *)
 Definition app_fail (l: list term) (pt: pseudo_term): pseudo_term :=
@@ -454,7 +454,7 @@ Record reduction:= {
   result:> term -> ?? pseudo_term;
   result_correct: forall t, WHEN result t ~> pt THEN match_pt t pt;
 }.
-Hint Resolve result_correct: wlp.
+#[global] Hint Resolve result_correct: wlp.
 
 End Terms.
 

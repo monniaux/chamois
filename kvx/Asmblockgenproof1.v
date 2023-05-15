@@ -67,7 +67,7 @@ Proof.
   intros. apply ireg_of_not_RTMP in H. congruence.
 Qed.
 
-Hint Resolve ireg_of_not_RTMP ireg_of_not_RTMP': asmgen.
+#[global] Hint Resolve ireg_of_not_RTMP ireg_of_not_RTMP': asmgen.
 
 
 (** Useful simplification tactic *)

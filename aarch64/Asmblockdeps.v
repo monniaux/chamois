@@ -2752,7 +2752,7 @@ Proof.
   intros; destruct H; auto.
 Qed.
 
-Hint Resolve bblock_simu_test_correct: wlp.
+#[global] Hint Resolve bblock_simu_test_correct: wlp.
 
 (** ** Coerce bblock_simu_test into a pure function (this is a little unsafe like all oracles in CompCert). *)
 

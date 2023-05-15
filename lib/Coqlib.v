@@ -1251,7 +1251,7 @@ Lemma is_tail_app A (l1: list A): forall l2, is_tail l2 (l1 ++ l2).
 Proof.
   induction l1; cbn; auto with coqlib.
 Qed.
-Hint Resolve is_tail_app: coqlib.
+#[global] Hint Resolve is_tail_app: coqlib.
 
 Lemma is_tail_app_inv A (l1: list A): forall l2 l3, is_tail (l1 ++ l2) l3 -> is_tail l2 l3.
 Proof.
