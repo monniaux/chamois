@@ -18,9 +18,8 @@
 
 (* Asmblock language for aarch64
 
-WORK IN PROGRESS: we want to define an Asmblock syntax, with an Asmblock semantics
+we define an Asmblock syntax, with an Asmblock semantics
 (e.g. we don't need the parallel semantics of Asmvliw)
-
 
 NOTE: this file is inspired from
    - aarch64/Asm.v
@@ -46,12 +45,8 @@ Notation regset := Asm.regset.
 
 (** * Abstract syntax *)
 
-(* First task: splitting the big [instruction] type below into CFI and basic instructions.
-   Actually a finer splitting in order to regroup "similar" instructions could be much better for automation of the scheduler proof!
-   e.g. "similar" means identical "interface" w.r.t. pseudo-registers when translated to AbstractBB,
-   or with a "similar" semantics.
-
-   see example of loads below.
+(* We split the big [instruction] type below into CFI and basic instructions.
+   See example of loads below.
 *)
 
 (** Control Flow instructions
@@ -89,7 +84,7 @@ Inductive control: Type :=
 (** Basic instructions *)
 
 (* Loads waiting for (rd: dreg) (a: addressing)
- * XXX Use dreg because exec_load is defined in terms of it, thus allowing us to
+ * Use dreg because exec_load is defined in terms of it, thus allowing us to
  * treat integer and floating point loads the same. *)
 Inductive load_rd_a: Type :=
   (* Integer load *)
@@ -999,12 +994,6 @@ Inductive exec_exit (f: function) size_b (rs: regset) (m: mem): (option control)
                 (undef_regs (DR (IR X16) :: DR (IR X30) :: map preg_of (destroyed_by_builtin ef)) rs)) ->
       exec_exit f size_b rs m (Some (Pbuiltin ef args res)) t rs' m'
       .
-
-(*Definition bbstep f cfi size_b bdy rs m :=*)
-  (*match exec_body bdy rs m with*)
-  (*| Some (State rs' m') => estep f cfi size_b rs' m'*)
-  (*| Stuck => Stuck*)
-  (*end.*)
 
 Definition bbstep f bb rs m :=
   match exec_body (body bb) rs m with
