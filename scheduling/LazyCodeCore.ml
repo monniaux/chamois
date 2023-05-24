@@ -19,6 +19,7 @@ open BTLtypes
 open RTLcommonaux
 open BTLcommonaux
 open Printf
+open HashedSet
 open Camlcoq
 open PrintOp
 open PrepassSchedulingOracleDeps
@@ -138,7 +139,7 @@ type blk_tools_t = {
   wl : OrdIS.t;
   card : int;
   last_reg : P.t;
-  mutable sr_vauxs : P.t PTree.t;
+  mutable sr_vauxs : PSet.t;
 }
 (** We define a struct containing useful information for the algorithm:
   - [blk2id] and [id2blk] are two maps from block ids to bitvector ids and the
@@ -147,8 +148,7 @@ type blk_tools_t = {
   - The corresponding cardinality in [card];
   - In [last_reg], the Coq positive corresponding to the last register id before executing the
     oracle (thus, for all [n] > [last_reg], we know that n is a fresh variable);
-  - A map (r |-> r') in [sr_vauxs] that represents the mapping between fresh SR-variables from
-    the oracle to their injured variable. *)
+  - A set [sr_vauxs] of fresh SR-variables from the oracle. *)
 
 type const_t = operation * P.t
 (** Type for constants, were the Coq positive corresponds to the block in which the constant is. *)
@@ -227,21 +227,71 @@ let aff_mul_int64 : ci64 -> 'a affine_form -> 'a affine_form = affine_mul Intege
 let aff_add_int64 : 'a affine_form -> 'a affine_form -> 'a affine_form =
   affine_add Integers.Int64.add
 
-(** The aff_inj_fact_list function seeks the factor by recursing over a list of blocks
-    (in practice, the replacement points). *)
-let rec aff_inj_fact_list (replace_pts : P.t list) (a1 : P.t) (s : P.t) : 'a =
+(** XXX to delete? The aff_inj_fact_list function seeks the factor by recursing over a list of blocks
+    (in practice, the replacement points).
+let rec aff_inj_fact_list (replace_pts : P.t list) (a1 : P.t) (s : P.t) : ci64 =
   match replace_pts with
   | [] -> failwith "aff_inj_fact_list: end of replace_pts list"
   | pt :: replace_pts -> (
       match affine_inj_factor Integers.Int64.mul (pt, a1) s with
       | Some factor -> factor
       | None -> aff_inj_fact_list replace_pts a1 s)
+*)
 
 (** Grab the constant of affine form with key [tup];
     Used for injuring operations. *)
 let aff_inj_const_int64 (tup : P.t * P.t) : ci64 =
-  let aff = Hashtbl.find affine_int64 tup in
-  affine_inj_const aff
+  (*Printf.eprintf "aff_inj_const_int64 at (%d, %d)\n" (p2i (fst tup)) (p2i (snd tup));*)
+  match Hashtbl.find_opt affine_int64 tup with
+  | Some aff -> affine_inj_const aff
+  | None -> Integers.Int64.zero
+
+(** Compute the sum of all [Aff_term(ci, ri, ...)] with
+    [ci * (aff_inj_const_int64 (pc, ri))].
+    The last constant [Aff_const c] is included only if [arg] is equal to at
+    least one [ri]. This trick is needed to avoid adding the last constant of
+    single term affine forms [c * r + const] when [r = arg]. Indeed, those
+    constants are invariant so we don't need to compensate them. *)
+let rec aff_inj_update_int64 (pc : P.t) (arg : P.t) (aff : ci64 affine_form) (zero_const : bool) :
+    ci64 =
+  match aff with
+  | Aff_term (c, r, aff') ->
+      if arg = r then aff_inj_update_int64 pc arg aff' false
+      else
+        Integers.Int64.add
+          (Integers.Int64.mul (aff_inj_const_int64 (pc, r)) c)
+          (aff_inj_update_int64 pc arg aff' zero_const)
+  | Aff_const c -> if zero_const then Integers.Int64.zero else c
+
+(** Finds the first defined affine form with key [(pt, arg)]
+    for each [pt in pts]. *)
+let rec aff_find_update_int64 (pts : P.t list) (arg : P.t) : ci64 affine_form option =
+  match pts with
+  | pt :: pts -> (
+      match Hashtbl.find_opt affine_int64 (pt, arg) with
+      | Some aff -> Some aff
+      | None -> aff_find_update_int64 pts arg)
+  | [] -> None
+
+(** Fold computing the overall compensation value to add for a given
+    list of arguments [cargs], seeking for defined affine forms in block [pc]
+    first, and in [replace_pts] otherwise (in case some values are out of
+    the block's scope; it happens in practice). *)
+let aff_cargs_update_int64 (replace_pts : P.t list) (pc : P.t) (cargs : P.t list) : ci64 =
+  (*Printf.eprintf "entering aff_cargs_update_int64\n";*)
+  List.fold_left
+    (fun acc arg ->
+      match aff_find_update_int64 (pc :: replace_pts) arg with
+      | Some aff ->
+          (*Printf.eprintf "found aff at (%d, %d)\n" (p2i pc) (p2i arg);*)
+          let upd = aff_inj_update_int64 pc arg aff true in
+          (*Printf.eprintf "acc is %Ld and upd is %Ld\n" (Camlcoq.camlint64_of_coqint acc)
+            (Camlcoq.camlint64_of_coqint upd);*)
+          Integers.Int64.add acc upd
+      | None ->
+          (*Printf.eprintf "Nothing for (%d, %d)\n" (p2i pc) (p2i arg);*)
+          acc)
+    Integers.Int64.zero cargs
 
 (** If [force], replace the value at [tup] by [aff],
     else, add it only if [tup] is not already defined. *)
@@ -623,11 +673,11 @@ let fprint_stats_header (oc : out_channel) () : 'a =
      sr, ni_sr, xi_sr, nr_sr, xr_sr, u_sr, nb_aseq_ginv, nb_aseq_hinv, etime\n"
 
 let fprint_stats (oc : out_channel) () : 'a =
-  fprintf oc "%d, %d, %d, %d, %d, %d, %d, %d, %d, %d, %d, %d, %d, %d, %d, %d, %d, %d, %f\n" stats.nb_notrap
-    stats.nb_nins_notrap stats.nb_xins_notrap stats.nb_nrep_notrap stats.nb_xrep_notrap
-    stats.nb_trap stats.nb_nins_trap stats.nb_xins_trap stats.nb_nrep_trap stats.nb_xrep_trap
-    stats.nb_sr stats.nb_nins_sr stats.nb_xins_sr stats.nb_nrep_sr stats.nb_xrep_sr stats.nb_upd_sr
-    stats.nb_aseq_ginv stats.nb_aseq_hinv stats.lct_exec_time
+  fprintf oc "%d, %d, %d, %d, %d, %d, %d, %d, %d, %d, %d, %d, %d, %d, %d, %d, %d, %d, %f\n"
+    stats.nb_notrap stats.nb_nins_notrap stats.nb_xins_notrap stats.nb_nrep_notrap
+    stats.nb_xrep_notrap stats.nb_trap stats.nb_nins_trap stats.nb_xins_trap stats.nb_nrep_trap
+    stats.nb_xrep_trap stats.nb_sr stats.nb_nins_sr stats.nb_xins_sr stats.nb_nrep_sr
+    stats.nb_xrep_sr stats.nb_upd_sr stats.nb_aseq_ginv stats.nb_aseq_hinv stats.lct_exec_time
 
 let write_stats () : unit =
   let oc = open_out_gen [ Open_append; Open_creat; Open_text ] 0o666 "/tmp/lct_stats.csv" in
