@@ -504,7 +504,7 @@ let flags = { ok_sr = false; ok_trap = false; tlimit = 0; nlimit = 0 }
 
 (** Logs and Statistics *)
 
-let log_lvl = 0
+let log_lvl = 2
 
 let llog (lvl : int) (fmt : ('a, out_channel, unit) format) : 'a =
   if lvl <= log_lvl then (

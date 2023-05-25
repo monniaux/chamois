@@ -1054,28 +1054,29 @@ let build_inst_from_ckey (vaux : P.t) (ckey : ckey_t) : iblock =
      in
      retrieve_original_srv_rec iarg*)
 
-let sr_update_mul (blk_tools : blk_tools_t) (was_reduced : bool ref) (pc : P.t) (iarg : P.t)
+let sr_update_mul (blk_tools : blk_tools_t) (pc : P.t)
     (vaux : P.t) (ckey : ckey_t) (ib : iblock) : iblock =
-  (* Retrieve the injuring constant and the multiplication constant. *)
+  (* Retrieve the injuring constant and the multiplication constant.
   let vinj = aff_inj_const_int64 (pc, iarg) and const = extract_ckey_const ckey in
   llog 2 "sr_update_mul: update iarg=%d vinj=%Ld const %Ld\n" (p2i iarg)
     (Camlcoq.camlint64_of_coqint vinj)
-    (Camlcoq.camlint64_of_coqint const);
-  was_reduced := true;
+    (Camlcoq.camlint64_of_coqint const);*)
   (* Add a mapping vaux |-> iarg to remember the original sr variable. *)
   (* XXX to delete? blk_tools.sr_vauxs <- PTree.set vaux iarg blk_tools.sr_vauxs;*)
   (* The update is set to [vaux := vaux + (const * vinj)]. *)
-  let upd = Integers.Int64.mul const vinj in
-  llog 2 "sr_update_mul: update val=%Ld\n" (Camlcoq.camlint64_of_coqint upd);
+  (*let upd = Integers.Int64.mul const vinj in*)
+  (*llog 2 "sr_update_mul: update val=%Ld\n" (Camlcoq.camlint64_of_coqint upd);*)
   (* Update the affine table, by setting [(pc, vaux) := vaux + vinj].
      The eventual existing value of [(pc, vaux)] is took into account.
      If the [(pc, dst)] key already exists, we overwrite it ([force = true]). *)
   (*aff_add1_int64_uset pc vaux vaux vinj true;*)
+  let aff = Hashtbl.find affine_int64 (pc, vaux) in
+  let upd = aff_inj_update_int64 pc vaux aff true in
+  llog 2 "sr_update_mul: pc=%d vaux=%d upd=%Ld\n" (p2i pc) (p2i vaux) (Camlcoq.camlint64_of_coqint upd);
   Bseq (Bop (mk_sr_update_op upd, [ vaux ], vaux, def_iinfo ()), ib)
 
-let sr_update_add (blk_tools : blk_tools_t) (replace_pts : P.t list) (was_reduced : bool ref)
-    (cargs : P.t list) (pc : P.t) (iarg : P.t) (vaux : P.t) (ib : iblock) : iblock =
-  llog 2 "sr_update_add: add_may_sr iarg=%d\n" (p2i iarg);
+let sr_update_add (replace_pts : P.t list) (cargs : P.t list) (pc : P.t) (vaux : P.t) (ib : iblock) : iblock =
+  llog 2 "sr_update_add: add_may_sr\n";
   let upd = aff_cargs_update_int64 replace_pts pc cargs in
   (* XXX to delete? Retrieve the eventual sr variable linked to iarg. *)
   (*let vinj =
@@ -1130,7 +1131,6 @@ let sr_update_add (blk_tools : blk_tools_t) (replace_pts : P.t list) (was_reduce
                  set the update to [vaux := vaux + vinj]. *)
               aff_inj_const_int64 (pc, iarg))
     in*)
-  was_reduced := true;
   Bseq (ib, Bop (mk_sr_update_op upd, [ vaux ], vaux, def_iinfo ()))
 
 (** Insert update assignments for strength reduction candidates *)
@@ -1153,10 +1153,11 @@ let strength_reduce_update (blk_tools : blk_tools_t) (replace_pts : P.t list) (p
               assert (iarg = dst);
               print_affine_map affine_int64 Camlcoq.camlint64_of_coqint;
               if save_stats then stats.nb_upd_sr <- stats.nb_upd_sr + 1;
+              was_reduced := true;
               (* Either the candidate is a multiplication, or an immediate addition: *)
-              if is_sr_mul_ckey ckey then sr_update_mul blk_tools was_reduced pc iarg vaux ckey ib
+              if is_sr_mul_ckey ckey then sr_update_mul blk_tools pc vaux ckey ib
               else if is_sr_update_op op then
-                sr_update_add blk_tools replace_pts was_reduced cargs pc iarg vaux ib
+                sr_update_add replace_pts cargs pc vaux ib
               else ib (* default case *)
           | None -> ib
         else ib
@@ -1616,8 +1617,8 @@ let lazy_code_oracle (btl : code) (entry : P.t) : code * gluemap =
   in
   let gm_full = build_liveness_invariants (PTree.elements btl_dce) gm_seq in
 
-  (*let open DebugPrint in*)
-  (*debug_flag := true;*)
+  let open DebugPrint in
+  debug_flag := true;
   if btl != btl_dce then (
     print_predicates blk_tools.wl blk_tools.blk2id;
     llog 2 "entry is %d\n" (p2i entry);
@@ -1627,7 +1628,7 @@ let lazy_code_oracle (btl : code) (entry : P.t) : code * gluemap =
     print_btl_code stderr btl_dce;
     print_gluemap gm_full);
 
-  (*debug_flag := false;*)
+  debug_flag := false;
   if flags.tlimit > 0 then stats.lct_exec_time <- Unix.gettimeofday () -. stats.tstart;
   if save_stats then write_stats ();
   if log_lvl >= 1 then eprintf "Stats: %a%a" fprint_stats_header () fprint_stats ();
