@@ -63,7 +63,7 @@ let match_injuring_op (op : operation) (args : P.t list) (dst : P.t) (cargs : P.
     Currently, we target immediate left shifts, multiplications, and
     additions (immediate or not).
     Only on long (not int). *)
-let is_sr_candidate_op (op : operation) (args : P.t list) (o_pc_dst : (P.t * P.t) option) :
+let is_sr_candidate_op (op : operation) (args : P.t list) (dst : P.t) (o_pc : P.t option) :
     ckey_t option =
   (*print_affine_map affine_int64 Camlcoq.camlint64_of_coqint;*)
   if flags.ok_sr then
@@ -71,23 +71,23 @@ let is_sr_candidate_op (op : operation) (args : P.t list) (o_pc_dst : (P.t * P.t
     | Omul, [ a1; a2 ] -> None (* TODO future work *)
     | Oshllimm l, [ a1 ] ->
         let l = Integers.Int64.shl Integers.Int64.one l in
-        (match o_pc_dst with Some (pc, dst) -> aff_mul_int64_uset pc dst a1 l false | _ -> ());
+        (match o_pc with Some pc -> aff_mul_int64_uset pc dst a1 l false | _ -> ());
         Some (CSR (SRmul, op, args))
     | Omull, [ a1; a2 ] ->
         let is_c1 = is_constant_reg a1 and is_c2 = is_constant_reg a2 in
         if is_c1 || is_c2 then (
           let ax, ac = if is_c1 then (a2, a1) else (a1, a2) in
-          (match o_pc_dst with
-          | Some (pc, dst) -> aff_mul_int64_uset pc dst ax (get_const_from_reg ac) false
+          (match o_pc with
+          | Some pc -> aff_mul_int64_uset pc dst ax (get_const_from_reg ac) false
           | _ -> ());
           Some (CSR (SRmul, op, args)))
         else None
     | Oaddl, [ a1; a2 ] ->
-        (match o_pc_dst with Some (pc, dst) -> aff_add2_int64_uset pc dst a1 a2 false | _ -> ());
+        (match o_pc with Some pc -> aff_add2_int64_uset pc dst a1 a2 false | _ -> ());
         Some (CSR (SRadd, op, args))
     | Oaddlimm l, [ a1 ] ->
-        (match o_pc_dst with Some (pc, dst) -> aff_add1_int64_uset pc dst a1 l true | _ -> ());
-        None
+        (match o_pc with Some pc -> aff_add1_int64_uset pc dst a1 l true | _ -> ());
+        if dst <> a1 then Some (CSR (SRadd, op, args)) else None
     | _ -> None
   else None
 

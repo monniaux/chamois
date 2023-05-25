@@ -93,7 +93,7 @@ let merge_cand (ckey : ckey_t) (cand : cand_t) : unit =
 (** Build a candidate from a btl operation. *)
 let make_op_ckey (offset : OrdIS.elt) (pc : P.t) (trap : trapping_mode) (op : operation)
     (args : P.t list) (dst : P.t) : unit =
-  match is_sr_candidate_op op args (Some (pc, dst)) with
+  match is_sr_candidate_op op args dst (Some pc) with
   | Some csr ->
       insert_cand csr offset pc (op_depends_on_memory op) args;
       if save_stats then stats.nb_sr <- stats.nb_sr + 1
@@ -900,9 +900,9 @@ let mark_updated_ckey (ckey : ckey_t) (nargs : P.t list) : unit =
       merge_cand uckey cand
   | None -> ()
 
-let mark_updated_op (op : operation) (args : P.t list) (nargs : P.t list) : unit =
+let mark_updated_op (op : operation) (args : P.t list) (nargs : P.t list) (dst : P.t) : unit =
   let ckey =
-    match is_sr_candidate_op op args None with
+    match is_sr_candidate_op op args dst None with
     | Some csr -> csr
     | None ->
         let trap = if is_trapping_op op then TRAP else NOTRAP in
@@ -947,7 +947,7 @@ let subst_arg_list (old_a : P.t) (new_a : P.t) (args : P.t list) : P.t list =
        candidate by its auxiliary variable.}} *)
 let forward_replace (pc : P.t) (offset_target : int) (ckey : ckey_t) (vaux : P.t) (ib : iblock) :
     iblock =
-  llog 2 "forward_replace: offset_target is %d\n" offset_target;
+  llog 2 "forward_replace: pc=%d offset_target=%d\n" (p2i pc) offset_target;
   let offset = ref 0
   and orig_dst = ref None
   and cargs = extract_ckey_args ckey
@@ -984,7 +984,7 @@ let forward_replace (pc : P.t) (offset_target : int) (ckey : ckey_t) (vaux : P.t
           && not matched
         then (
           let nargs = tsubst_arg_list args in
-          if nargs <> args then mark_updated_op op args nargs;
+          if nargs <> args then mark_updated_op op args nargs dst;
           Bop (op, nargs, tsubst_arg dst, iinfo))
         else (
           stop := true;
@@ -1054,13 +1054,13 @@ let build_inst_from_ckey (vaux : P.t) (ckey : ckey_t) : iblock =
      in
      retrieve_original_srv_rec iarg*)
 
-let sr_update_mul (blk_tools : blk_tools_t) (pc : P.t)
-    (vaux : P.t) (ckey : ckey_t) (ib : iblock) : iblock =
+let sr_update_mul (blk_tools : blk_tools_t) (pc : P.t) (vaux : P.t) (ckey : ckey_t) (ib : iblock) :
+    iblock =
   (* Retrieve the injuring constant and the multiplication constant.
-  let vinj = aff_inj_const_int64 (pc, iarg) and const = extract_ckey_const ckey in
-  llog 2 "sr_update_mul: update iarg=%d vinj=%Ld const %Ld\n" (p2i iarg)
-    (Camlcoq.camlint64_of_coqint vinj)
-    (Camlcoq.camlint64_of_coqint const);*)
+     let vinj = aff_inj_const_int64 (pc, iarg) and const = extract_ckey_const ckey in
+     llog 2 "sr_update_mul: update iarg=%d vinj=%Ld const %Ld\n" (p2i iarg)
+       (Camlcoq.camlint64_of_coqint vinj)
+       (Camlcoq.camlint64_of_coqint const);*)
   (* Add a mapping vaux |-> iarg to remember the original sr variable. *)
   (* XXX to delete? blk_tools.sr_vauxs <- PTree.set vaux iarg blk_tools.sr_vauxs;*)
   (* The update is set to [vaux := vaux + (const * vinj)]. *)
@@ -1072,10 +1072,12 @@ let sr_update_mul (blk_tools : blk_tools_t) (pc : P.t)
   (*aff_add1_int64_uset pc vaux vaux vinj true;*)
   let aff = Hashtbl.find affine_int64 (pc, vaux) in
   let upd = aff_inj_update_int64 pc vaux aff true in
-  llog 2 "sr_update_mul: pc=%d vaux=%d upd=%Ld\n" (p2i pc) (p2i vaux) (Camlcoq.camlint64_of_coqint upd);
+  llog 2 "sr_update_mul: pc=%d vaux=%d upd=%Ld\n" (p2i pc) (p2i vaux)
+    (Camlcoq.camlint64_of_coqint upd);
   Bseq (Bop (mk_sr_update_op upd, [ vaux ], vaux, def_iinfo ()), ib)
 
-let sr_update_add (replace_pts : P.t list) (cargs : P.t list) (pc : P.t) (vaux : P.t) (ib : iblock) : iblock =
+let sr_update_add (replace_pts : P.t list) (cargs : P.t list) (pc : P.t) (vaux : P.t) (ib : iblock)
+    : iblock =
   llog 2 "sr_update_add: add_may_sr\n";
   let upd = aff_cargs_update_int64 replace_pts pc cargs in
   (* XXX to delete? Retrieve the eventual sr variable linked to iarg. *)
@@ -1156,8 +1158,7 @@ let strength_reduce_update (blk_tools : blk_tools_t) (replace_pts : P.t list) (p
               was_reduced := true;
               (* Either the candidate is a multiplication, or an immediate addition: *)
               if is_sr_mul_ckey ckey then sr_update_mul blk_tools pc vaux ckey ib
-              else if is_sr_update_op op then
-                sr_update_add replace_pts cargs pc vaux ib
+              else if is_sr_update_op op then sr_update_add replace_pts cargs pc vaux ib
               else ib (* default case *)
           | None -> ib
         else ib
