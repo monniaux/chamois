@@ -1054,7 +1054,7 @@ let build_inst_from_ckey (vaux : P.t) (ckey : ckey_t) : iblock =
      in
      retrieve_original_srv_rec iarg*)
 
-let sr_update_mul (blk_tools : blk_tools_t) (pc : P.t) (vaux : P.t) (ckey : ckey_t) (ib : iblock) :
+let sr_update_mul (replace_pts : P.t list) (pc : P.t) (vaux : P.t) (ib : iblock) :
     iblock =
   (* Retrieve the injuring constant and the multiplication constant.
      let vinj = aff_inj_const_int64 (pc, iarg) and const = extract_ckey_const ckey in
@@ -1070,10 +1070,10 @@ let sr_update_mul (blk_tools : blk_tools_t) (pc : P.t) (vaux : P.t) (ckey : ckey
      The eventual existing value of [(pc, vaux)] is took into account.
      If the [(pc, dst)] key already exists, we overwrite it ([force = true]). *)
   (*aff_add1_int64_uset pc vaux vaux vinj true;*)
-  let aff = Hashtbl.find affine_int64 (pc, vaux) in
-  let upd = aff_inj_update_int64 pc vaux aff true in
-  llog 2 "sr_update_mul: pc=%d vaux=%d upd=%Ld\n" (p2i pc) (p2i vaux)
-    (Camlcoq.camlint64_of_coqint upd);
+  llog 2 "sr_update_mul: pc=%d vaux=%d\n" (p2i pc) (p2i vaux);
+  let oaff = aff_find_update_int64 (pc :: replace_pts) vaux in
+  let upd = aff_inj_update_int64 pc vaux (get_some oaff) true in
+  llog 2 "sr_update_mul: upd=%Ld\n" (Camlcoq.camlint64_of_coqint upd);
   Bseq (Bop (mk_sr_update_op upd, [ vaux ], vaux, def_iinfo ()), ib)
 
 let sr_update_add (replace_pts : P.t list) (cargs : P.t list) (pc : P.t) (vaux : P.t) (ib : iblock)
@@ -1157,7 +1157,7 @@ let strength_reduce_update (blk_tools : blk_tools_t) (replace_pts : P.t list) (p
               if save_stats then stats.nb_upd_sr <- stats.nb_upd_sr + 1;
               was_reduced := true;
               (* Either the candidate is a multiplication, or an immediate addition: *)
-              if is_sr_mul_ckey ckey then sr_update_mul blk_tools pc vaux ckey ib
+              if is_sr_mul_ckey ckey then sr_update_mul replace_pts pc vaux ib
               else if is_sr_update_op op then sr_update_add replace_pts cargs pc vaux ib
               else ib (* default case *)
           | None -> ib
