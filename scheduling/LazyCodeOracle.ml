@@ -1618,8 +1618,8 @@ let lazy_code_oracle (btl : code) (entry : P.t) : code * gluemap =
   in
   let gm_full = build_liveness_invariants (PTree.elements btl_dce) gm_seq in
 
-  let open DebugPrint in
-  debug_flag := true;
+  (*let open DebugPrint in*)
+  (*debug_flag := true;*)
   if btl != btl_dce then (
     print_predicates blk_tools.wl blk_tools.blk2id;
     llog 2 "entry is %d\n" (p2i entry);
@@ -1629,7 +1629,7 @@ let lazy_code_oracle (btl : code) (entry : P.t) : code * gluemap =
     print_btl_code stderr btl_dce;
     print_gluemap gm_full);
 
-  debug_flag := false;
+  (*debug_flag := false;*)
   if flags.tlimit > 0 then stats.lct_exec_time <- Unix.gettimeofday () -. stats.tstart;
   if save_stats then write_stats ();
   if log_lvl >= 1 then eprintf "Stats: %a%a" fprint_stats_header () fprint_stats ();
