@@ -398,8 +398,9 @@ Module ValueAADomain (IR : IRspec) <: AADomain IR.
     case aa as (ae, am), MATCH.
     ecase (ValueAnalysis.anonymize_stack ge) as (bc' & A & B & C & D & E & F & G); eauto.
     exists bc'; split; [constructor;auto|].
-    - destruct or; simpl; unshelve eauto with va.
-      constructor.
+    - destruct or; simpl; eapply D.
+      + apply ValueAnalysis.areg_sound. eassumption.
+      + apply vmatch_num with (p := Pbot). trivial.
     - eapply romatch_free; eauto.
     - eapply mmatch_free; eauto.
     - eapply succ_state_trans.
@@ -669,7 +670,7 @@ Module BTL_ValueAADomain_Annotate (C : AnnotConfig) <: BTL_AnalysisLib.BTL_AADom
   Definition c_aaddr (a : aval) : option aval :=
     if C.conservative_bot
     then match a with
-         | Vbot | I _ | L _ | F _ | FS _ => None
+         | Vbot | I _ | L _ | F _ | FS _ | Num _ => None
          | Uns p _ | Sgn p _ | Ptr p | Ifptr p =>
              match p with
              | Pbot => None
