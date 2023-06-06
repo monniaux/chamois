@@ -99,9 +99,9 @@ let make_op_ckey (offset : OrdIS.elt) (pc : P.t) (trap : trapping_mode) (op : op
       if save_stats then stats.nb_sr <- stats.nb_sr + 1
   | None ->
       (if save_stats then
-       match trap with
-       | TRAP -> stats.nb_trap <- stats.nb_trap + 1
-       | NOTRAP -> stats.nb_notrap <- stats.nb_notrap + 1);
+         match trap with
+         | TRAP -> stats.nb_trap <- stats.nb_trap + 1
+         | NOTRAP -> stats.nb_notrap <- stats.nb_notrap + 1);
       insert_cand (CCM (CMop (trap, op, args))) offset pc (op_depends_on_memory op) args
 
 (* Build a candidate from a btl load. *)
@@ -734,7 +734,7 @@ let compute_lcm_targets_notrap (cand : cand_t) : unit =
 let compute_lcm_targets_trap (btl : code) (entry : P.t) (blk_tools : blk_tools_t) (cand : cand_t) :
     unit =
   llog 2 "compute_lcm_targets_trap\n";
-  List.iter (fun (_, ibf) -> ibf.binfo.visited <- false) (PTree.elements btl);
+  reset_visited_ibf btl;
   let transp_bv = get_predicate_cand cand P_transp
   and ncomp_bv = get_predicate_cand cand P_ncomp
   and xcomp_bv = get_predicate_cand cand P_xcomp
@@ -840,9 +840,9 @@ let dataflow_analysis (btl : code) (entry : P.t) (blk_tools : blk_tools_t) (ckey
 
   let need_sr_preds = sr_mul_ckey && is_really_sr_cand cand in
   (if need_sr_preds then
-   let critical_preds = [| P_xcritical; P_ncritical |] in
-   let critical_sols = round_robin btl blk_tools critical_tf critical_preds cand in
-   set_predicates_array cand critical_preds critical_sols);
+     let critical_preds = [| P_xcritical; P_ncritical |] in
+     let critical_sols = round_robin btl blk_tools critical_tf critical_preds cand in
+     set_predicates_array cand critical_preds critical_sols);
 
   if not (is_trapping_ckey ckey) then compute_lcm_targets_notrap cand
   else (
