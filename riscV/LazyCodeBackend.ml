@@ -87,7 +87,7 @@ let is_sr_candidate_op (op : operation) (args : P.t list) (dst : P.t) (o_pc : P.
         Some (CSR (SRadd, op, args))
     | Oaddlimm l, [ a1 ] ->
         (match o_pc with Some pc -> aff_add1_int64_uset pc dst a1 l true | _ -> ());
-        if dst <> a1 then Some (CSR (SRadd, op, args)) else None
+        None
     | _ -> None
   else None
 
