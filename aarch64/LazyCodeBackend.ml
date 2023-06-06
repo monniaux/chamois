@@ -17,9 +17,9 @@ let is_constant_op op = false
 let get_const_from_reg r =
   failwith "get_const_from_reg: SR NYS"
 
-let match_injuring_op op args dst r = None
+let match_injuring_op op args dst cargs = None
 
-let is_sr_candidate_op op args odst = None
+let is_sr_candidate_op op args dst o_pc = None
 
 let is_immediate_sr_op op = false
 
