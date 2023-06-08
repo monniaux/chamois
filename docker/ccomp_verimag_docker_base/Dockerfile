@@ -19,7 +19,7 @@ ARG CSMITHTGZ="csmith-2.3.0.tar.gz"
 RUN set -x \
   && curl -L -o $CSMITHTGZ https://github.com/csmith-project/csmith/archive/refs/tags/$CSMITHTGZ \
   && tar xfz $CSMITHTGZ \
-  && cd csmith-2.3.0 && ./configure --prefix=$WD/csmith && make install
+  && cd csmith-csmith-2.3.0 && ./configure --prefix=$WD/csmith && make install
 
 # ------ Yarpgen tests ------
 ARG YARPGENTGZ="yarpgen_v1.1.tar.gz"
