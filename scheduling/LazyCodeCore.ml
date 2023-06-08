@@ -191,31 +191,6 @@ let rec affine_add (add : 'a -> 'a -> 'a) (aff1 : 'a affine_form) (aff2 : 'a aff
       Aff_term (a, r, affine_add add (Aff_const a') aff)
   | Aff_const a, Aff_const a' -> Aff_const (add a a')
 
-(** Retrieves the affine factor of an injured value: we take a (block*register) tuple [tup] and
-    a source variable [srv] updated by strength-reduction, and we seek for the factor of
-    the register defined in the affine form that correspond to [srv].
-    The function is taking into account any eventual update applied over the target register by
-    fetching the affine table. *)
-let affine_inj_factor (mul : 'a -> 'a -> 'a) (tup : P.t * P.t) (srv : P.t) : 'a option =
-  let aff = Hashtbl.find affine_int64 tup in
-  let rec affine_inj_factor_rec = function
-    | Aff_term (a, r, aff) ->
-        if r = srv then
-          let xa =
-            match Hashtbl.find_opt affine_int64 (fst tup, r) with
-            | Some (Aff_term (a', r', Aff_const z)) -> if r = r' then mul a a' else a
-            | None -> a
-            | Some _ ->
-                (* An sr-variable must not be tied to a full affine form,
-                   but only to a single affine term. *)
-                failwith "affine_inj_factor_rec: recursive affine form over an sr variable"
-          in
-          Some xa
-        else affine_inj_factor_rec aff
-    | Aff_const a -> None
-  in
-  affine_inj_factor_rec aff
-
 let rec affine_inj_const : 'a affine_form -> 'a = function
   | Aff_term (_, _, aff) -> affine_inj_const aff
   | Aff_const c -> c
@@ -226,17 +201,6 @@ let aff_mul_int64 : ci64 -> 'a affine_form -> 'a affine_form = affine_mul Intege
 
 let aff_add_int64 : 'a affine_form -> 'a affine_form -> 'a affine_form =
   affine_add Integers.Int64.add
-
-(** XXX to delete? The aff_inj_fact_list function seeks the factor by recursing over a list of blocks
-    (in practice, the replacement points).
-let rec aff_inj_fact_list (replace_pts : P.t list) (a1 : P.t) (s : P.t) : ci64 =
-  match replace_pts with
-  | [] -> failwith "aff_inj_fact_list: end of replace_pts list"
-  | pt :: replace_pts -> (
-      match affine_inj_factor Integers.Int64.mul (pt, a1) s with
-      | Some factor -> factor
-      | None -> aff_inj_fact_list replace_pts a1 s)
-*)
 
 (** Grab the constant of affine form with key [tup];
     Used for injuring operations. *)
@@ -624,26 +588,6 @@ let filter_candidates () : unit =
     done;
     llog 1 "Too many candidates! Filtered map: (clen=%d, nlimit=%d, newlen=%d)\n" clen flags.nlimit
       (Hashtbl.length candidates))
-
-(* TODO unused.
-       If [a] is a constant, then add it to [gm] from the apparition point
-       and until [pc]
-   let radd_constant_to_gm btl gm id2blk a pc =
-     match Hashtbl.find_opt constants a with
-     | Some (op, pc') ->
-         if pc <> pc' then
-           IM.iter
-             (fun _ v ->
-               if
-                 P.( <= ) pc v
-                 && P.( < ) v pc' (*|| Regset.mem a (pget v btl).binfo.input_regs*)
-               then (
-                 let hiv = Iop (Rop op, []) in
-                 gm := add_aseq_in_gm v !gm a hiv History;
-                 gm := add_outputs_in_gm v !gm (Regset.singleton a) History))
-             id2blk
-     | None -> ()
-*)
 
 (** Debugging functions, and statistics. *)
 

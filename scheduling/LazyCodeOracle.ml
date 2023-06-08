@@ -970,11 +970,11 @@ let forward_replace (pc : P.t) (offset_target : int) (ckey : ckey_t) (vaux : P.t
             llog 2 "Replaced (%d, %d) with (%d, %d)!\n" (p2i pc) (p2i dst) (p2i pc) (p2i vaux);
             if is_constant_reg dst then Hashtbl.find constants dst |> Hashtbl.add constants vaux;
             (if is_affine_op op then
-             match Hashtbl.find_opt affine_int64 (pc, dst) with
-             | Some aff ->
-                 (*print_affine_form stderr (Camlcoq.camlint64_of_coqint, aff);*)
-                 Hashtbl.replace affine_int64 (pc, vaux) aff
-             | None -> ());
+               match Hashtbl.find_opt affine_int64 (pc, dst) with
+               | Some aff ->
+                   (*print_affine_form stderr (Camlcoq.camlint64_of_coqint, aff);*)
+                   Hashtbl.replace affine_int64 (pc, vaux) aff
+               | None -> ());
             build_bnop ())
           else ib
         else if
@@ -1045,31 +1045,7 @@ let build_inst_from_ckey (vaux : P.t) (ckey : ckey_t) : iblock =
       let iinfo = def_iinfo () in
       Bload (trap, chk, addr, args, vaux, { iinfo with addr_aval = aaddr })
 
-(* XXX to delete?
-   let retrieve_original_srv (blk_tools : blk_tools_t) (iarg : P.t) : P.t option =
-     let rec retrieve_original_srv_rec cur_iarg =
-       match PTree.get cur_iarg blk_tools.sr_vauxs with
-       | Some cur_iarg -> if iarg <> cur_iarg then retrieve_original_srv_rec cur_iarg else None
-       | None -> if iarg <> cur_iarg then Some cur_iarg else None
-     in
-     retrieve_original_srv_rec iarg*)
-
-let sr_update_mul (replace_pts : P.t list) (pc : P.t) (vaux : P.t) (ib : iblock) :
-    iblock =
-  (* Retrieve the injuring constant and the multiplication constant.
-     let vinj = aff_inj_const_int64 (pc, iarg) and const = extract_ckey_const ckey in
-     llog 2 "sr_update_mul: update iarg=%d vinj=%Ld const %Ld\n" (p2i iarg)
-       (Camlcoq.camlint64_of_coqint vinj)
-       (Camlcoq.camlint64_of_coqint const);*)
-  (* Add a mapping vaux |-> iarg to remember the original sr variable. *)
-  (* XXX to delete? blk_tools.sr_vauxs <- PTree.set vaux iarg blk_tools.sr_vauxs;*)
-  (* The update is set to [vaux := vaux + (const * vinj)]. *)
-  (*let upd = Integers.Int64.mul const vinj in*)
-  (*llog 2 "sr_update_mul: update val=%Ld\n" (Camlcoq.camlint64_of_coqint upd);*)
-  (* Update the affine table, by setting [(pc, vaux) := vaux + vinj].
-     The eventual existing value of [(pc, vaux)] is took into account.
-     If the [(pc, dst)] key already exists, we overwrite it ([force = true]). *)
-  (*aff_add1_int64_uset pc vaux vaux vinj true;*)
+let sr_update_mul (replace_pts : P.t list) (pc : P.t) (vaux : P.t) (ib : iblock) : iblock =
   llog 2 "sr_update_mul: pc=%d vaux=%d\n" (p2i pc) (p2i vaux);
   let oaff = aff_find_update_int64 (pc :: replace_pts) vaux in
   let upd = aff_inj_update_int64 pc vaux (get_some oaff) true in
@@ -1080,60 +1056,8 @@ let sr_update_add (replace_pts : P.t list) (cargs : P.t list) (pc : P.t) (vaux :
     : iblock =
   llog 2 "sr_update_add: add_may_sr\n";
   let upd = aff_cargs_update_int64 replace_pts pc cargs in
-  (* XXX to delete? Retrieve the eventual sr variable linked to iarg. *)
-  (*let vinj =
-      match o_orig_srv with
-      | Some orig_srv ->
-          (* If there was already an sr variable in arguments,
-             then retrieve the old injuring value. *)
-          let old_vinj = aff_inj_const_int64 (pc, orig_srv) in
-          llog 2 "sr_update_add: add_sr orig_srv=%d old_vinj=%Ld\n" (p2i orig_srv)
-            (Camlcoq.camlint64_of_coqint old_vinj);
-          llog 2 "sr_update_add: add an sr_vauxs mapping vaux=%d |-> orig_srv=%d\n"
-            (p2i vaux) (p2i orig_srv);
-          (* Update the chain mapping. *)
-          blk_tools.sr_vauxs <- PTree.set vaux orig_srv blk_tools.sr_vauxs;
-          (* The update is set to [vaux := vaux + (old_vinj * factor)]. *)
-          Integers.Int64.mul old_vinj (aff_inj_fact_list replace_pts vaux orig_srv)
-      | None -> (
-          (* If the injuring operation matched was not inserted by a previous sr update,
-             we check if the candidates arguments contain another sr variable.
-             else, we take the injuring value encountered only. *)
-          let o_old_vaux =
-            List.find_opt
-              (fun arg -> match PTree.get arg blk_tools.sr_vauxs with Some _ -> true | _ -> false)
-              cargs
-          in
-          match o_old_vaux with
-          | Some old_vaux ->
-              llog 2 "sr_update_add: old_vaux=%d\n" (p2i old_vaux);
-              (* If so, we try to trace it through the chain mapping... *)
-              let o_orig_srv = retrieve_original_srv blk_tools old_vaux in
-              let old_vinj =
-                match o_orig_srv with
-                | Some orig_srv ->
-                    llog 2 "sr_update_add: orig_srv=%d\n" (p2i orig_srv);
-                    (* If there was indeed an original sr variable in the mapping... *)
-                    (* and if it was injured in this block, then we seek for the multiplication
-                       factor in the replacement points list;
-                       otherwise, it has already been updated in the other block
-                       so we add up with zero. *)
-                    if Hashtbl.find_opt affine_int64 (pc, orig_srv) |> Option.is_some then
-                      aff_inj_fact_list replace_pts old_vaux orig_srv
-                    else Integers.Int64.zero
-                | None ->
-                    (* If [old_vaux] was not in the mapping,
-                       we only take its attached constant value. *)
-                    aff_inj_const_int64 (pc, old_vaux)
-              in
-              (* In the end, the update is set to [vaux := vaux + old_vinj + vinj]. *)
-              Integers.Int64.add old_vinj (aff_inj_const_int64 (pc, iarg))
-          | None ->
-              (* If there was no previous sr update, we take the injuring constant and
-                 set the update to [vaux := vaux + vinj]. *)
-              aff_inj_const_int64 (pc, iarg))
-    in*)
-  Bseq (ib, Bop (mk_sr_update_op upd, [ vaux ], vaux, def_iinfo ()))
+  Bseq (Bop (mk_sr_update_op upd, [ vaux ], vaux, def_iinfo ()), ib)
+  (*Bseq (ib, Bop (mk_sr_update_op upd, [ vaux ], vaux, def_iinfo ()))*)
 
 (** Insert update assignments for strength reduction candidates *)
 let strength_reduce_update (blk_tools : blk_tools_t) (replace_pts : P.t list) (pc : P.t)
@@ -1172,7 +1096,6 @@ let strength_reduce_update (blk_tools : blk_tools_t) (replace_pts : P.t list) (p
   let ib = strength_reduce_update_rec ib in
   cand.was_reduced <- !was_reduced;
   if cand.was_reduced then blk_tools.sr_vauxs <- PSet.add vaux blk_tools.sr_vauxs;
-  (*Printf.eprintf "LG_WR\n";*)
   ib
 
 (** Applies code motion using the information in [insert_pred] and
@@ -1448,73 +1371,6 @@ let prepare_data (btl : code) (entry : P.t) : code * gluemap * blk_tools_t * (ck
   in
   (btl_prep, gm, blk_tools, lcandidates)
 
-(* TODO unused The function runs over a basic-block for an SRadd candidate with [op] and
-       [args], and for its sr-arguments [sr_args]. It find every original
-       sr_variable by looking for moves, and it returns true if either
-     - it exist an lcm argument in the SRadd (so neither input nor sr);
-     - a sr_variable or an original one is read with [sr_var_read];
-     - a non-sr-argument is written by a non-affine operation before
-       [offset_target] with [non_affine_write].
-       The function ignores sr moves, sr update instructions,
-       and the candidate itself.
-   let is_incompatible_sradd op args sr_args ibf last_reg offset_target =
-     let offset = ref 0 and ps_dsts = ref OrdIS.empty in
-     let ps_args = plist2IS args and ps_sr = plist2IS sr_args in
-     let lmem args ps = List.exists (fun a -> p2i a $? ps) args in
-     let sr_var_read args = lmem args !ps_dsts || lmem args ps_sr
-     and non_affine_write dst =
-       let ldst = [ dst ] in
-       !offset < offset_target && (not (lmem ldst ps_sr)) && lmem ldst ps_args
-     in
-     (* If at least one of the arguments is an lcm one, we do not have to analyze
-      * the block and we can already be sure to downgrade *)
-     if OrdIS.exists (fun a -> p2i last_reg < a && not (a $? ps_sr)) ps_args then
-       true
-     else
-       let rec get_read_sr_result_rec ib =
-         offset := !offset + 1;
-         match ib with
-         | Bop (Omove, [ arg ], dst, iinfo) ->
-             (* This condition recognize a sr-move *)
-             if p2i arg $? ps_sr && iinfo.iinfo_shadow.inumb = -1 then (
-               ps_dsts := p2i dst $+ !ps_dsts;
-               false)
-             else sr_var_read [ arg ]
-         | Bop (op', args', dst, iinfo) ->
-             (* The first conditional is true if the operation
-              * is not affine but write one of the non-sr arguments; and the second
-              * if it is neither the candidate itself, nor an update update operation. *)
-             if (not (is_affine_op op')) && non_affine_write dst then true
-             else if
-               (op <> op' || args <> args')
-               && ((not (is_sr_update_op op')) || List.hd args' <> dst)
-             then sr_var_read args'
-             else false
-         | Bstore (_, _, args', _, _)
-         | Bcond (_, args', _, _, _)
-         | BF (Btailcall (_, _, args'), _) ->
-             sr_var_read args'
-         | Bload (_, _, _, args', dst, _) | BF (Bcall (_, _, args', dst, _), _) ->
-             non_affine_write dst || sr_var_read args'
-         | BF (Bjumptable (r, _), _) | BF (Breturn (Some r), _) ->
-             sr_var_read [ r ]
-         | BF (Bbuiltin (_, bargs, bdst, _), _) ->
-             AST.params_of_builtin_res bdst |> List.exists non_affine_write
-             || AST.params_of_builtin_args bargs |> sr_var_read
-         | Bseq (ib1, ib2) ->
-             get_read_sr_result_rec ib1 || get_read_sr_result_rec ib2
-         | _ -> false
-       in
-       get_read_sr_result_rec ibf.entry*)
-
-(* TODO old description
-   - If, for at least one of the blocks where the candidate is present:
-     {ul
-     {- One of the sr-arguments is live after (union of live variables
-        of the successors)} TODO sure we need that?
-     {- One of the arguments is read in the block}}
-*)
-
 (** Downgrading an SRadd candidate to a LCM one.
     The candidate is downgraded if none of the arguments are
     strength-reduction auxiliary variables. *)
@@ -1524,40 +1380,6 @@ let may_downgrade_ckey (btl : code) (blk_tools : blk_tools_t) (ckey : ckey_t) (c
   | CSR (SRadd, op, args) ->
       (* [sr_args] are arguments which were previously strength-reduced *)
       let sr_args = List.find_all (PSet.contains blk_tools.sr_vauxs) args in
-      (*
-      let must_downgrade =
-        (* If there is zero sr-argument, we downgrade *)
-        List.length sr_args = 0
-        || IM.exists (* If a single block is incompatible *)
-             (fun ipc soff ->
-               let pc = i2p ipc in
-               let ibf = pget pc btl in
-               (* Union of live variables of every successor *)
-               let live_after =
-                 List.fold_right
-                   (fun succ la ->
-                     Regset.union la (pget succ btl).binfo.input_regs)
-                   ibf.binfo.successors Regset.empty
-               in
-               (* If at least one sr-argument is live after, downgrade!
-                * The below command takes the original arguments of the
-                * candidate to test the liveness, but to be sure that the
-                * argument is also an sr one, we compare it with the
-                * updated args (it must not be found) *)
-               let ko_dead =
-                 List.exists
-                   (fun a ->
-                     Regset.mem a live_after
-                     && List.for_all (fun a' -> not @@ P.( = ) a a') args)
-                   cand.orig_args
-               in
-               ko_dead
-               || OrdIS.exists
-                    (is_incompatible_sradd op args sr_args ibf
-                       blk_tools.last_reg)
-                    soff)
-             cand.lhs
-      in*)
       let must_downgrade = List.length sr_args = 0 in
       if not must_downgrade then ckey
       else
