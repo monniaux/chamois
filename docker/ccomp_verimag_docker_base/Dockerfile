@@ -17,7 +17,7 @@ RUN set -x \
 ARG CSMITHTGZ="csmith-2.3.0.tar.gz"
 
 RUN set -x \
-  && curl -L -o $CSMITHTGZ https://embed.cs.utah.edu/csmith/$CSMITHTGZ \
+  && curl -L -o $CSMITHTGZ https://github.com/csmith-project/csmith/archive/refs/tags/$CSMITHTGZ \
   && tar xfz $CSMITHTGZ \
   && cd csmith-2.3.0 && ./configure --prefix=$WD/csmith && make install
 
