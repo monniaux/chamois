@@ -88,11 +88,12 @@ Inductive match_states: RTL.state -> RTL.state -> Prop :=
         (STACKS: list_forall2 match_frames stk stk'),
       match_states (State stk f (Vptr sp Ptrofs.zero) pc rs m)
                    (State stk' (transf_function f) (Vptr sp Ptrofs.zero) pc rs' m')
-  | match_callstates: forall stk stk' f args m m'
+  | match_callstates: forall stk stk' f args args' m m'
         (MEM: Mem.extends m m')                       
-        (STACKS: list_forall2 match_frames stk stk'),
+        (STACKS: list_forall2 match_frames stk stk')
+        (ARGS : Val.lessdef_list args args'),
       match_states (Callstate stk f args m)
-                   (Callstate stk' (transf_fundef f) args m')
+                   (Callstate stk' (transf_fundef f) args' m')
   | match_returnstates: forall stk stk' v m m'
         (MEM: Mem.extends m m')                       
         (STACKS: list_forall2 match_frames stk stk'),
@@ -200,7 +201,31 @@ Proof.
     + constructor; trivial.
       
   (* Icall *)
-  - admit.
+  - assert (ARGS_LESSDEF : Val.lessdef_list (rs ## args) (rs' ## args)).
+    { apply match_regs_args with (f := f). assumption.
+      intros r IN. eapply max_reg_function_use. eassumption.
+      cbn. destruct ros ; [right ; assumption | assumption]. }
+    eexists. split.
+    + apply plus_one.
+      apply exec_Icall with (sig:=(funsig fd)) (ros:=ros).
+      3: apply sig_preserved.
+      apply transf_code; eassumption.
+      destruct ros; cbn in *.
+      * apply functions_translated.
+        assert (REG_OK : (r <= max_reg_function f)%positive).
+        { eapply max_reg_function_use. eassumption. cbn.
+          left. reflexivity. }
+        destruct (Genv.find_funct_inv _ _ H0) as (b & PTR).
+        pose proof (REGS r REG_OK) as LESSDEF.
+        rewrite PTR in LESSDEF. rewrite PTR in H0.
+        inv LESSDEF. assumption.
+      * rewrite symbols_preserved.
+        destruct (Genv.find_symbol ge i). 2: discriminate.
+        apply function_ptr_translated. exact H0.
+    + apply match_callstates; trivial.
+      constructor. 2: assumption.
+      constructor; trivial.
+      eapply max_reg_function_def. eassumption. reflexivity.
 
   (* Itailcall *)
   - admit.
