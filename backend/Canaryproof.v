@@ -78,16 +78,16 @@ Inductive match_frames: RTL.stackframe -> RTL.stackframe -> Prop :=
 | match_frames_intro:
   forall res f sp pc rs rs' (REGS : match_regs f rs rs')
          (REG_OK : (res <= max_reg_function f)%positive),
-      match_frames (Stackframe res f sp pc rs)
-                   (Stackframe res (transf_function f) sp pc rs').
+      match_frames (Stackframe res f (Vptr sp Ptrofs.zero) pc rs)
+                   (Stackframe res (transf_function f) (Vptr sp Ptrofs.zero) pc rs').
 
 Inductive match_states: RTL.state -> RTL.state -> Prop :=
 | match_regular_states: forall stk stk' f sp pc rs rs' m m'
         (REGS : match_regs f rs rs')
         (MEM: Mem.extends m m')                       
         (STACKS: list_forall2 match_frames stk stk'),
-      match_states (State stk f sp pc rs m)
-                   (State stk' (transf_function f) sp pc rs' m')
+      match_states (State stk f (Vptr sp Ptrofs.zero) pc rs m)
+                   (State stk' (transf_function f) (Vptr sp Ptrofs.zero) pc rs' m')
   | match_callstates: forall stk stk' f args m m'
         (MEM: Mem.extends m m')                       
         (STACKS: list_forall2 match_frames stk stk'),
@@ -132,9 +132,9 @@ Proof.
   intros. inv STEP; inv MS.
 
   (* Inop *)
-  - exists (State stk' (transf_function f) sp pc' rs' m'). split.
+  - eexists. split.
     + apply plus_one. apply exec_Inop.
-      apply transf_code; assumption.
+      apply transf_code; eassumption.
     + constructor; auto.
   
   (* Iop *)
@@ -154,8 +154,27 @@ Proof.
       eapply max_reg_function_def. eassumption. reflexivity.
 
   (* Iload *)
-  - admit.
-
+  - assert (ARGS_LESSDEF : Val.lessdef_list (rs ## args) (rs' ## args)).
+    { apply match_regs_args with (f := f). assumption.
+      intros r IN. eapply max_reg_function_use. eassumption. exact IN. }
+    inv H0.
+    + destruct (eval_addressing_lessdef _ _ _ ARGS_LESSDEF EVAL) as
+        (a' & EVAL' & ADDR_LESSDEF).
+      destruct (Mem.loadv_extends _ _ _ _ _ _ MEM LOAD ADDR_LESSDEF)
+             as (v' & LOAD' & LOAD_LESSDEF).
+      eexists. split.
+      * apply plus_one.
+        apply exec_Iload with (trap:=trap) (chunk:=chunk) (addr:=addr) (args:=args).
+        apply transf_code; eassumption.
+        eapply has_loaded_normal.
+        -- rewrite eval_addressing_preserved with (ge1 := ge) by apply symbols_preserved.
+           eassumption.
+        -- eassumption.
+      * constructor; trivial.
+        apply match_regs_assign; trivial.
+        eapply max_reg_function_def. eassumption. reflexivity.
+    + admit.
+      
   (* Istore *)
   - admit.
 
@@ -176,7 +195,7 @@ Proof.
 
   (* Ireturn *)
   - admit.
-
+    
   (* internal call *)
   - admit.
 
@@ -187,5 +206,5 @@ Proof.
   - inv STACKS. inv H1. eexists. split.
     + apply plus_one. constructor.
     + constructor; trivial.
-      apply match_regs_assign; trivial.      
+      apply match_regs_assign; trivial.
 Admitted.
