@@ -209,8 +209,19 @@ Proof.
   - admit.
 
   (* Icond *)
-  - admit.
-
+  - rename H0 into COND.
+    assert (ARGS_LESSDEF : Val.lessdef_list (rs ## args) (rs' ## args)).
+    { apply match_regs_args with (f := f). assumption.
+      intros r IN. eapply max_reg_function_use. eassumption.
+      cbn. assumption. }
+    exists (State stk' (transf_function f) (Vptr sp0 Ptrofs.zero) (if b then ifso else ifnot) rs' m'). split.
+    + apply plus_one.
+      apply exec_Icond with (cond:=cond) (args:=args) (ifso:=ifso) (ifnot:=ifnot) (predb:=predb) (b:=b).
+      apply transf_code; eassumption.
+      apply (eval_condition_lessdef _ ARGS_LESSDEF MEM COND).
+      reflexivity.
+    + constructor; trivial.
+      
   (* Ijumptable *) 
   - admit.
 
