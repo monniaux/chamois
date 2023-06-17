@@ -7,6 +7,7 @@ Require Import Globalenvs Values.
 Require Import Linking Values Memory Globalenvs Events Smallstep.
 Require Import Registers Op RTL.
 Require Import Canary.
+Require Tailrecproof.
 
 Lemma canary_size_0_if_incorrect_size: forall f,
     f.(fn_stacksize) < 0 -> canary_size f = 0.
@@ -108,9 +109,9 @@ Definition f_out_of_bounds m f sp :=
 Inductive frame_canary_perm: mem -> mem -> RTL.stackframe -> Prop :=
   | frame_canary_perm_intro:
     forall m m' res f sp pc rs
+           (VALID_SP: Mem.valid_block m sp)
            (OOB : f_out_of_bounds m f sp)
-           (CANARY_PERM : canary_perm m' f sp)
-           (VALID_SP: Mem.valid_block m sp),
+           (CANARY_PERM : canary_perm m' f sp),
     frame_canary_perm m m' (Stackframe res f (Vptr sp Ptrofs.zero) pc rs).
 
 Inductive match_frames: RTL.stackframe -> RTL.stackframe -> Prop :=
@@ -212,11 +213,11 @@ Lemma frame_canary_perm_store:
     frame_canary_perm m2 m2' frame.
 Proof.
   intros. inv CANARY_PERM. constructor.
-  - eapply f_out_of_bounds_store; eassumption.
-  - eapply canary_perm_store; eassumption.
   - destruct a; try discriminate.
     eapply Mem.store_valid_block_1. 2: exact VALID_SP.
     exact STORE.
+  - eapply f_out_of_bounds_store; eassumption.
+  - eapply canary_perm_store; eassumption.
 Qed.
 
 Lemma mem_storev_valid_block_1:
@@ -493,6 +494,7 @@ Proof.
     + constructor; trivial.
       * eapply Forall_impl. 2: exact STACK_CANARY_PERM.
         intros a PERM. inv PERM. constructor.
+        -- eapply Mem.valid_block_free_1; eassumption.
         -- eapply f_out_of_bounds_free; eassumption.
         -- admit.
         
@@ -530,6 +532,7 @@ Proof.
         apply max_reg_function_params. assumption.
       * eapply Forall_impl. 2: exact STACK_CANARY_PERM.
         intros a PERM. inv PERM. constructor.
+        -- eapply Mem.valid_block_alloc; eassumption.
         -- unfold f_out_of_bounds in *. intros ofs RANGE.
            unfold loc_out_of_bounds in *. intro PERM.
            pose proof (OOB ofs RANGE) as NOT_PERM. apply NOT_PERM.
@@ -539,8 +542,7 @@ Proof.
         -- unfold canary_perm in *. intros ofs RANGE.
            eapply Mem.perm_alloc_1. exact ALLOC'.
            apply CANARY_PERM. assumption.
-        -- eapply Mem.valid_block_alloc; eassumption.
-        
+       
   (* external call *)
   - rename m' into m2. rename m'0 into m'.
     destruct (external_call_mem_extends _ _ _ _ _ H MEM ARGS) as (v' & m2' & CALL' & LESSDEF2 & EXTENDS2 & UNCHANGED).
@@ -553,6 +555,9 @@ Proof.
       eapply Forall_impl. 2: exact STACK_CANARY_PERM.
       intros a PERM. inv PERM.
       constructor.
+      -- unfold Mem.valid_block in *.
+         pose proof (external_call_nextblock _ _ _ _ _ _ _ H).
+         unfold Ple, Plt in *. lia.
       -- unfold f_out_of_bounds in *. intros ofs RANGE.
          pose proof (OOB ofs RANGE) as OOB'.
          unfold loc_out_of_bounds in *. intro ZZ. apply OOB'.
@@ -561,9 +566,6 @@ Proof.
          eapply Mem.perm_unchanged_on. exact UNCHANGED.
          2: (apply CANARY_PERM; assumption).
          unfold f_out_of_bounds in OOB. apply OOB. lia.
-      -- unfold Mem.valid_block in *.
-         pose proof (external_call_nextblock _ _ _ _ _ _ _ H).
-         unfold Ple, Plt in *. lia.
          
   (* return *)
   - inv STACKS. inv H1. eexists. split.
