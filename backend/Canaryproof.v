@@ -505,8 +505,10 @@ Proof.
         intros a PERM. inv PERM. constructor.
         -- eapply Mem.valid_block_free_1; eassumption.
         -- eapply f_out_of_bounds_free; eassumption.
-        -- admit.
-        
+        -- unfold canary_perm in *. intros ofs RANGE.
+           eapply Mem.perm_free_1. eassumption. left.
+           admit.
+           
       * destruct or; cbn. 2: constructor.
         apply (REGS r).
         eapply max_reg_function_use. eassumption. constructor. reflexivity.
