@@ -99,7 +99,7 @@ Qed.
 
 Definition canary_perm m f sp :=
   Mem.range_perm m sp (f.(fn_stacksize)) (f.(fn_stacksize) + (canary_size f))
-                 Max Freeable.
+                 Cur Freeable.
 
 Definition f_out_of_bounds m f sp :=
   forall ofs (BEYOND : f.(fn_stacksize) <= ofs),
@@ -229,7 +229,48 @@ Proof.
   destruct a; cbn in *; try discriminate.
   eapply Mem.store_valid_block_1; eassumption.
 Qed.
-                
+
+Lemma free_with_canary:
+  forall m m' m2 stk f
+         (FREE : Mem.free m stk 0 (fn_stacksize f) = Some m2)
+         (MEM : Mem.extends m m')
+         (OUT_OF_BOUNDS : f_out_of_bounds m f stk)
+         (CANARY_PERM : canary_perm m' f stk),
+    exists m2',
+      Mem.free m' stk 0 (fn_stacksize (transf_function f)) = Some m2' /\
+        (Mem.extends m2 m2').
+Proof.
+  intros.
+  assert(RANGE_PERM' : Mem.range_perm m' stk 0 (fn_stacksize (transf_function f)) Cur Freeable).
+  { pose proof (Mem.free_range_perm _ _ _ _ _ FREE) as RANGE_PERM.
+    intros ofs RANGE.
+    assert (ofs < fn_stacksize f \/ ofs >= fn_stacksize f) as ZZ by lia.
+    destruct ZZ.
+    - apply Mem.perm_extends with (m1 := m). assumption.
+      apply RANGE_PERM. lia.
+    - unfold canary_perm in CANARY_PERM.
+      apply CANARY_PERM. cbn in RANGE. lia.
+  }
+  destruct (Mem.range_perm_free _ _ _ _ RANGE_PERM') as (m2' & FREE').
+  exists m2'. split. assumption.
+  eapply Mem.free_right_extends. 2: eassumption.
+  { eapply Mem.extends_extends_compose. 2: eassumption.
+    eapply Mem.free_left_extends.
+    apply Mem.extends_refl. eassumption. }
+  intros.
+  assert (ofs < fn_stacksize f \/ fn_stacksize f <= ofs) as ZZ by lia.
+  destruct ZZ as [BELOW | ABOVE].
+  - assert (0 <= ofs < fn_stacksize f) as RANGE by lia.
+    apply (Mem.perm_free_2 _ _ _ _ _ FREE _ k p RANGE). assumption.
+  - unfold f_out_of_bounds in *.
+    pose proof (OUT_OF_BOUNDS ofs ABOVE) as OOB.
+    unfold loc_out_of_bounds in OOB. apply OOB.
+    pose proof (Mem.perm_free_3 _ _ _ _ _ FREE _ _ _ _ H).
+    apply Mem.perm_max with (k:=k).
+    apply Mem.perm_implies with (p1:=p). assumption.
+    constructor.
+Qed.
+
 Lemma step_simulation:
   forall s1 t s2 (STEP : step ge s1 t s2)
   s1' (MS: match_states s1 s1'),
@@ -375,6 +416,10 @@ Proof.
         
   (* Itailcall *)
   - rename m' into m2. rename m'0 into m'.
+    assert (ARGS_LESSDEF : Val.lessdef_list (rs ## args) (rs' ## args)).
+    { apply match_regs_args with (f := f). assumption.
+      intros r IN. eapply max_reg_function_use. eassumption.
+      cbn. destruct ros ; [right ; assumption | assumption]. }
     eexists. split.
     + apply plus_one. apply exec_Itailcall with (sig:=(funsig fd)) (ros:=ros).
       3: apply sig_preserved.
@@ -391,6 +436,9 @@ Proof.
         -- rewrite symbols_preserved.
            destruct (Genv.find_symbol ge i). 2: discriminate.
            apply function_ptr_translated. exact H0.
+      * admit.
+    + constructor; trivial.
+      * admit.
       * admit.
         
   (* Ibuiltin *)
@@ -426,8 +474,17 @@ Proof.
   (* Ireturn *)
   - rename m' into m2. rename m'0 into m'. rename stk' into s'.
     rename H0 into FREE.
-    admit.
-    
+    destruct (free_with_canary _ _ _ _ _ FREE MEM OUT_OF_BOUNDS CANARY_PERM) as (m2' & FREE' & EXTENDS2).
+    eexists. split.
+    + apply plus_one. apply exec_Ireturn.
+      apply transf_code; eassumption.
+      eassumption.
+    + constructor; trivial.
+      * admit.
+      * destruct or; cbn. 2: constructor.
+        apply (REGS r).
+        eapply max_reg_function_use. eassumption. constructor. reflexivity.
+        
   (* internal call *)
   - rename m' into m2. rename m'0 into m'. rename stk' into s'.
     rename H into ALLOC.
