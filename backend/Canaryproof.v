@@ -180,7 +180,8 @@ Proof.
       eapply max_reg_function_def. eassumption. reflexivity.
 
   (* Iload *)
-  - assert (ARGS_LESSDEF : Val.lessdef_list (rs ## args) (rs' ## args)).
+  - rename stk' into s'.
+    assert (ARGS_LESSDEF : Val.lessdef_list (rs ## args) (rs' ## args)).
     { apply match_regs_args with (f := f). assumption.
       intros r IN. eapply max_reg_function_use. eassumption. exact IN. }
     inv H0.
@@ -199,8 +200,20 @@ Proof.
       * constructor; trivial.
         apply match_regs_assign; trivial.
         eapply max_reg_function_def. eassumption. reflexivity.
-    + admit.
-      
+        
+    + destruct (eval_addressing tge (Vptr sp0 Ptrofs.zero) addr rs' ## args) as [a' | ] eqn:ADDR'.
+      * admit.
+      * eexists. split.
+        -- apply plus_one.
+           apply exec_Iload with (trap:=NOTRAP) (chunk:=chunk) (addr:=addr) (args:=args).
+           apply transf_code; eassumption.
+           apply has_loaded_default.
+           { intros a' ADDR'2. congruence. }
+           reflexivity.
+        -- constructor; trivial.
+           apply match_regs_assign; trivial.
+           eapply max_reg_function_def. eassumption. reflexivity.
+           
   (* Istore *)
   - rename H0 into ADDR.
     rename H1 into STORE.
