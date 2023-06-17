@@ -317,9 +317,11 @@ Proof.
       inv LESSDEF. reflexivity.
       eassumption.
     + constructor; trivial.
-      
+
   (* Ireturn *)
-  - admit.
+  - rename m' into m2. rename m'0 into m'. rename stk' into s'.
+    rename H0 into FREE.
+    admit.
     
   (* internal call *)
   - rename m' into m2. rename m'0 into m'. rename stk' into s'.
@@ -352,3 +354,5 @@ Proof.
     + constructor; trivial.
       apply match_regs_assign; trivial.
 Admitted.
+
+End PRESERVATION.
