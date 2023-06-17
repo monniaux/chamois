@@ -202,7 +202,27 @@ Proof.
         eapply max_reg_function_def. eassumption. reflexivity.
         
     + destruct (eval_addressing tge (Vptr sp0 Ptrofs.zero) addr rs' ## args) as [a' | ] eqn:ADDR'.
-      * admit.
+      * destruct (Mem.loadv chunk m' a') as [v' | ] eqn:LOAD'.
+        -- eexists. split.
+           ++ apply plus_one.
+              apply exec_Iload with (trap:=NOTRAP) (chunk:=chunk) (addr:=addr) (args:=args).
+              apply transf_code; eassumption.
+              apply has_loaded_normal with (a:=a'). assumption.
+              eassumption.
+           ++ constructor; trivial.
+              apply match_regs_assign; trivial.
+              eapply max_reg_function_def. eassumption. reflexivity.
+        -- eexists. split.
+           ++ apply plus_one.
+              apply exec_Iload with (trap:=NOTRAP) (chunk:=chunk) (addr:=addr) (args:=args).
+              apply transf_code; eassumption.
+              apply has_loaded_default.
+              ** intros a'2 ADDR'2. congruence.
+              ** reflexivity.
+           ++ constructor; trivial.
+              apply match_regs_assign; trivial.
+              eapply max_reg_function_def. eassumption. reflexivity.
+              
       * eexists. split.
         -- apply plus_one.
            apply exec_Iload with (trap:=NOTRAP) (chunk:=chunk) (addr:=addr) (args:=args).
