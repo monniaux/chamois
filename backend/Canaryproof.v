@@ -124,6 +124,7 @@ Inductive match_frames: RTL.stackframe -> RTL.stackframe -> Prop :=
 Inductive match_states: RTL.state -> RTL.state -> Prop :=
 | match_regular_states: forall stk stk' f sp pc rs rs' m m'
         (VALID_SP: Mem.valid_block m sp)
+        (UBOUND_STACK: Tailrecproof.ubound_stack sp stk)                       
         (CANARY_PERM : canary_perm m' f sp)
         (OUT_OF_BOUNDS : f_out_of_bounds m f sp)                       
         (REGS : match_regs f rs rs')
@@ -133,6 +134,7 @@ Inductive match_states: RTL.state -> RTL.state -> Prop :=
       match_states (State stk f (Vptr sp Ptrofs.zero) pc rs m)
                    (State stk' (transf_function f) (Vptr sp Ptrofs.zero) pc rs' m')
   | match_callstates: forall stk stk' f args args' m m'
+        (UBOUND_STACK: Tailrecproof.ubound_stack (Mem.nextblock m) stk)                       
         (MEM: Mem.extends m m')                       
         (STACKS: list_forall2 match_frames stk stk')
         (STACK_CANARY_PERM: Forall (frame_canary_perm m m') stk)
@@ -140,6 +142,7 @@ Inductive match_states: RTL.state -> RTL.state -> Prop :=
       match_states (Callstate stk f args m)
                    (Callstate stk' (transf_fundef f) args' m')
   | match_returnstates: forall stk stk' v v' m m'
+        (UBOUND_STACK: Tailrecproof.ubound_stack (Mem.nextblock m) stk)                       
         (MEM: Mem.extends m m')                       
         (STACKS: list_forall2 match_frames stk stk')
         (STACK_CANARY_PERM: Forall (frame_canary_perm m m') stk)
@@ -420,9 +423,10 @@ Proof.
         destruct (Genv.find_symbol ge i). 2: discriminate.
         apply function_ptr_translated. exact H0.
     + apply match_callstates; trivial.
-      constructor. 2: assumption.
-      constructor; trivial.
-      * eapply max_reg_function_def. eassumption. reflexivity.
+      * constructor. exact VALID_SP. assumption.
+      * constructor. 2: assumption.
+        constructor; trivial.
+        eapply max_reg_function_def. eassumption. reflexivity.
       * constructor. 2: assumption.
         constructor; assumption.
         
@@ -450,6 +454,7 @@ Proof.
            apply function_ptr_translated. exact H0.
       * admit.
     + constructor; trivial.
+      * admit.
       * admit.
       * admit.
         
@@ -492,6 +497,10 @@ Proof.
       apply transf_code; eassumption.
       eassumption.
     + constructor; trivial.
+      * rewrite Mem.nextblock_free with (m1:=m) (bf:=stk) (lo:=0) (hi:=fn_stacksize f) by assumption.
+        unfold Mem.valid_block in *.
+        eapply Tailrecproof.ubound_stack_advance. 2: eassumption.
+        unfold Ple, Plt in *. lia.
       * eapply Forall_impl. 2: exact STACK_CANARY_PERM.
         intros a PERM. inv PERM. constructor.
         -- eapply Mem.valid_block_free_1; eassumption.
@@ -515,6 +524,9 @@ Proof.
     + cbn.
       apply match_regular_states; trivial.
       * eapply Mem.valid_new_block; eassumption.
+      * eapply Tailrecproof.ubound_stack_advance. 2: eassumption.
+        erewrite <- Mem.alloc_result. 2: exact ALLOC.
+        unfold Ple. lia.
       * unfold canary_perm. intros ofs RANGE.
         eapply Mem.perm_alloc_2. exact ALLOC'.
         cbn.
@@ -552,23 +564,25 @@ Proof.
       apply senv_preserved.
       exact CALL'.
     + constructor; trivial.
-      eapply Forall_impl. 2: exact STACK_CANARY_PERM.
-      intros a PERM. inv PERM.
-      constructor.
-      -- unfold Mem.valid_block in *.
-         pose proof (external_call_nextblock _ _ _ _ _ _ _ H).
-         unfold Ple, Plt in *. lia.
-      -- unfold f_out_of_bounds in *. intros ofs RANGE.
-         pose proof (OOB ofs RANGE) as OOB'.
-         unfold loc_out_of_bounds in *. intro ZZ. apply OOB'.
-         eapply external_call_max_perm; eassumption.
-      -- unfold canary_perm in *. intros ofs RANGE.
-         eapply Mem.perm_unchanged_on. exact UNCHANGED.
-         2: (apply CANARY_PERM; assumption).
-         unfold f_out_of_bounds in OOB. apply OOB. lia.
+      * eapply Tailrecproof.ubound_stack_advance. 2: eassumption.
+        eapply external_call_nextblock. eassumption.
+      * eapply Forall_impl. 2: exact STACK_CANARY_PERM.
+        intros a PERM. inv PERM.
+        constructor.
+        -- unfold Mem.valid_block in *.
+           pose proof (external_call_nextblock _ _ _ _ _ _ _ H).
+           unfold Ple, Plt in *. lia.
+        -- unfold f_out_of_bounds in *. intros ofs RANGE.
+           pose proof (OOB ofs RANGE) as OOB'.
+           unfold loc_out_of_bounds in *. intro ZZ. apply OOB'.
+           eapply external_call_max_perm; eassumption.
+        -- unfold canary_perm in *. intros ofs RANGE.
+           eapply Mem.perm_unchanged_on. exact UNCHANGED.
+           2: (apply CANARY_PERM; assumption).
+           unfold f_out_of_bounds in OOB. apply OOB. lia.
          
   (* return *)
-  - inv STACKS. inv H1. eexists. split.
+  - inv STACKS. inv H1. inv UBOUND_STACK. eexists. split.
     + apply plus_one. constructor.
     + inv STACK_CANARY_PERM; inv H1.
       constructor; trivial.
