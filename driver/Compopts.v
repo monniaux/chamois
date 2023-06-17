@@ -146,6 +146,9 @@ Parameter inline_fp_div64 : unit -> bool.
 
 Parameter final_renumber : unit -> bool.
 
+Parameter stack_protector : unit -> bool.
+Parameter stack_protector_all : unit -> bool.
+
 (* TODO is there a more appropriate place? *)
 Require Import Coqlib.
 Definition time {A B: Type} (name: string) (f: A -> B) : A -> B := f.

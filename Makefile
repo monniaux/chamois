@@ -145,6 +145,7 @@ BACKEND=\
   Machregs.v Locations.v Conventions1.v Conventions.v LTL.v \
   ForwardMoves.v ForwardMovesproof.v \
   Allnontrap.v Allnontrapproof.v \
+  Canary.v Canaryproof.v \
   Allocation.v Allocationproof.v \
   LTLTunneling.v LTLTunnelingproof.v \
   RTLTunneling.v RTLTunnelingproof.v \

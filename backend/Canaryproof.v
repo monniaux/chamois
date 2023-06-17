@@ -1,0 +1,186 @@
+
+Require Import Coqlib Maps Errors Integers Floats Lattice Kildall.
+Require Import AST Linking.
+Require Import Memory Registers Op RTL Maps.
+
+Require Import Globalenvs Values.
+Require Import Linking Values Memory Globalenvs Events Smallstep.
+Require Import Registers Op RTL.
+Require Import Canary.
+
+
+Definition match_prog (p tp: RTL.program) :=
+  match_program (fun ctx f tf => tf = transf_fundef f) eq p tp.
+
+Lemma transf_program_match:
+  forall p, match_prog p (transf_program p).
+Proof.
+  intros. eapply match_transform_program; eauto.
+Qed.
+
+Section PRESERVATION.
+
+Variables prog tprog: program.
+Hypothesis TRANSL: match_prog prog tprog.
+Let ge := Genv.globalenv prog.
+Let tge := Genv.globalenv tprog.
+
+Lemma functions_translated:
+  forall v f,
+  Genv.find_funct ge v = Some f ->
+  Genv.find_funct tge v = Some (transf_fundef f).
+Proof (Genv.find_funct_transf TRANSL).
+
+Lemma function_ptr_translated:
+  forall v f,
+  Genv.find_funct_ptr ge v = Some f ->
+  Genv.find_funct_ptr tge v = Some (transf_fundef f).
+Proof (Genv.find_funct_ptr_transf TRANSL).
+
+Lemma symbols_preserved:
+  forall id,
+  Genv.find_symbol tge id = Genv.find_symbol ge id.
+Proof (Genv.find_symbol_transf TRANSL).
+
+Lemma senv_preserved:
+  Senv.equiv ge tge.
+Proof (Genv.senv_transf TRANSL).
+
+Lemma sig_preserved:
+  forall f, funsig (transf_fundef f) = funsig f.
+Proof.
+  destruct f; reflexivity.
+Qed.
+
+Lemma find_function_translated:
+  forall ros rs fd,
+  find_function ge ros rs = Some fd ->
+  find_function tge ros rs = Some (transf_fundef fd).
+Proof.
+  unfold find_function; intros. destruct ros as [r|id].
+  eapply functions_translated; eauto.
+  rewrite symbols_preserved. destruct (Genv.find_symbol ge id); try congruence.
+  eapply function_ptr_translated; eauto.
+Qed.
+
+Lemma transf_code:
+  forall f pc i,
+  f.(fn_code)!pc = Some i ->
+  (transf_function f).(fn_code)!pc = Some i.
+Proof.
+  intros. unfold transf_function. assumption.
+Qed.
+
+Definition match_regs (fn : function) (rs rs' : regset) :=
+  forall r, (r <= RTL.max_reg_function fn)%positive -> Val.lessdef (rs#r) (rs'#r).
+
+Inductive match_frames: RTL.stackframe -> RTL.stackframe -> Prop :=
+| match_frames_intro: forall res f sp pc rs rs' (REGS : match_regs f rs rs'),
+      match_frames (Stackframe res f sp pc rs)
+                   (Stackframe res (transf_function f) sp pc rs').
+
+Inductive match_states: RTL.state -> RTL.state -> Prop :=
+| match_regular_states: forall stk stk' f sp pc rs rs' m m'
+        (REGS : match_regs f rs rs')
+        (MEM: Mem.extends m m')                       
+        (STACKS: list_forall2 match_frames stk stk'),
+      match_states (State stk f sp pc rs m)
+                   (State stk' (transf_function f) sp pc rs' m')
+  | match_callstates: forall stk stk' f args m m'
+        (MEM: Mem.extends m m')                       
+        (STACKS: list_forall2 match_frames stk stk'),
+      match_states (Callstate stk f args m)
+                   (Callstate stk' (transf_fundef f) args m')
+  | match_returnstates: forall stk stk' v m m'
+        (MEM: Mem.extends m m')                       
+        (STACKS: list_forall2 match_frames stk stk'),
+      match_states (Returnstate stk v m)
+                   (Returnstate stk' v m').
+
+Lemma match_regs_args : forall args f rs rs'
+    (MATCH_REGS : match_regs f rs rs')
+    (ARGS_OK : forall r, In r args -> (r <= (max_reg_function f))%positive),
+    Val.lessdef_list (rs ## args) (rs' ## args).
+Proof.
+  unfold match_regs. induction args; intros; cbn; constructor.
+  - apply MATCH_REGS. apply ARGS_OK. left. reflexivity.
+  - apply IHargs with (f:=f). apply MATCH_REGS.
+    intros. apply ARGS_OK. right. assumption.
+Qed.
+      
+Lemma match_regs_assign :
+  forall f rs rs' res v v' 
+         (RES_OK : (res <= (max_reg_function f))%positive)
+         (MATCH_REGS : match_regs f rs rs')
+         (INJECT : Val.lessdef v v'),                        
+    match_regs f (rs # res <- v) (rs' # res <- v').
+Proof.
+  unfold match_regs. intros.
+  destruct (peq r res).
+  { subst r. repeat rewrite Regmap.gss. assumption. }
+  repeat rewrite Regmap.gso by congruence.
+  auto.
+Qed.
+
+Lemma step_simulation:
+  forall s1 t s2 (STEP : step ge s1 t s2)
+  s1' (MS: match_states s1 s1'),
+  exists s2', plus step tge s1' t s2' /\ match_states s2 s2'.
+Proof.
+  intros. inv STEP; inv MS.
+
+  (* Inop *)
+  - exists (State stk' (transf_function f) sp pc' rs' m'). split.
+    + apply plus_one. apply exec_Inop.
+      apply transf_code; assumption.
+    + constructor; auto.
+  
+  (* Iop *)
+  - assert (ARGS_LESSDEF : Val.lessdef_list (rs ## args) (rs' ## args)).
+    { apply match_regs_args with (f := f). assumption.
+      intros r IN. eapply max_reg_function_use. eassumption. exact IN. }
+    destruct (eval_operation_lessdef _ _ _ ARGS_LESSDEF MEM H0) as
+      (v' & EVAL' & RES_LESSDEF).
+    eexists. split.
+    + apply plus_one.
+      apply exec_Iop with (op := op) (args := args).
+      apply transf_code; eassumption.
+      rewrite eval_operation_preserved with (ge1 := ge) by apply symbols_preserved.
+      exact EVAL'.
+    + constructor; trivial.
+      apply match_regs_assign; trivial.
+      eapply max_reg_function_def. eassumption. reflexivity.
+
+  (* Iload *)
+  - admit.
+
+  (* Istore *)
+  - admit.
+
+  (* Icall *)
+  - admit.
+
+  (* Itailcall *)
+  - admit.
+
+  (* Ibuiltin *)
+  - admit.
+
+  (* Icond *)
+  - admit.
+
+  (* Ijumptable *) 
+  - admit.
+
+  (* Ireturn *)
+  - admit.
+
+  (* internal call *)
+  - admit.
+
+  (* external call *)
+  - admit.
+
+  (* return *)
+  - admit.
+Admitted.
