@@ -273,8 +273,18 @@ Proof.
     + constructor; trivial.
       
   (* Ijumptable *) 
-  - admit.
-
+  - eexists. split.
+    + apply plus_one.
+      apply exec_Ijumptable with (arg:=arg) (tbl:=tbl) (n:=n).
+      apply transf_code; eassumption.
+      assert (arg <= max_reg_function f)%positive as REG_OK.
+      { eapply max_reg_function_use. eassumption. constructor. reflexivity. }
+      pose proof (REGS arg REG_OK) as LESSDEF.
+      rewrite H0 in LESSDEF.
+      inv LESSDEF. reflexivity.
+      eassumption.
+    + constructor; trivial.
+      
   (* Ireturn *)
   - admit.
     
