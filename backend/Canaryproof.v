@@ -94,11 +94,12 @@ Inductive match_states: RTL.state -> RTL.state -> Prop :=
         (ARGS : Val.lessdef_list args args'),
       match_states (Callstate stk f args m)
                    (Callstate stk' (transf_fundef f) args' m')
-  | match_returnstates: forall stk stk' v m m'
+  | match_returnstates: forall stk stk' v v' m m'
         (MEM: Mem.extends m m')                       
-        (STACKS: list_forall2 match_frames stk stk'),
+        (STACKS: list_forall2 match_frames stk stk')
+        (RES: Val.lessdef v v'),
       match_states (Returnstate stk v m)
-                   (Returnstate stk' v m').
+                   (Returnstate stk' v' m').
 
 Lemma match_regs_args : forall args f rs rs'
     (MATCH_REGS : match_regs f rs rs')
@@ -257,8 +258,15 @@ Proof.
   - admit.
 
   (* external call *)
-  - admit.
-
+  - rename m' into m2. rename m'0 into m'.
+    destruct (external_call_mem_extends _ _ _ _ _ H MEM ARGS) as (v' & m2' & CALL' & LESSDEF2 & EXTENDS2 & UNCHANGED).
+    eexists. split.
+    + apply plus_one. apply exec_function_external.
+      apply external_call_symbols_preserved with (ge1:=ge).
+      apply senv_preserved.
+      exact CALL'.
+    + constructor; trivial.
+      
   (* return *)
   - inv STACKS. inv H1. eexists. split.
     + apply plus_one. constructor.
