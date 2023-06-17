@@ -8,6 +8,12 @@ Require Import Linking Values Memory Globalenvs Events Smallstep.
 Require Import Registers Op RTL.
 Require Import Canary.
 
+Lemma canary_size_0_if_incorrect_size: forall f,
+    f.(fn_stacksize) < 0 -> canary_size f = 0.
+Proof.
+  unfold canary_size, canary_needed. intros.
+  destruct (zle 0 f.(fn_stacksize)); cbn; lia.
+Qed.
 
 Definition match_prog (p tp: RTL.program) :=
   match_program (fun ctx f tf => tf = transf_fundef f) eq p tp.
@@ -91,6 +97,25 @@ Proof.
   apply IHparams with (f:=f); trivial.
 Qed.
 
+Definition canary_perm m f sp :=
+  Mem.range_perm m sp (f.(fn_stacksize)) (f.(fn_stacksize) + (canary_size f))
+                 Max Freeable.
+
+Inductive frame_canary_perm: mem -> RTL.stackframe -> Prop :=
+  | frame_canary_perm_intro:
+  forall m res f sp pc rs (CANARY_PERM : canary_perm m f sp),
+    frame_canary_perm m (Stackframe res f (Vptr sp Ptrofs.zero) pc rs).
+
+Definition f_out_of_bounds m f sp :=
+  forall ofs (BEYOND : f.(fn_stacksize) <= ofs),
+    loc_out_of_bounds m sp ofs.
+
+Inductive frame_out_of_bounds: mem -> RTL.stackframe -> Prop :=
+| frame_out_of_bounds_intro:
+  forall m res f sp pc rs
+    (OOB : f_out_of_bounds m f sp),
+    frame_out_of_bounds m (Stackframe res f (Vptr sp Ptrofs.zero) pc rs).
+
 Inductive match_frames: RTL.stackframe -> RTL.stackframe -> Prop :=
 | match_frames_intro:
   forall res f sp pc rs rs' (REGS : match_regs f rs rs')
@@ -100,20 +125,28 @@ Inductive match_frames: RTL.stackframe -> RTL.stackframe -> Prop :=
 
 Inductive match_states: RTL.state -> RTL.state -> Prop :=
 | match_regular_states: forall stk stk' f sp pc rs rs' m m'
+        (CANARY_PERM : canary_perm m' f sp)
+        (OUT_OF_BOUNDS : f_out_of_bounds m f sp)                       
         (REGS : match_regs f rs rs')
         (MEM: Mem.extends m m')                       
-        (STACKS: list_forall2 match_frames stk stk'),
+        (STACKS: list_forall2 match_frames stk stk')
+        (STACK_CANARY_PERM: Forall (frame_canary_perm m') stk)
+        (STACK_OUT_OF_BOUNDS: Forall (frame_out_of_bounds m) stk),
       match_states (State stk f (Vptr sp Ptrofs.zero) pc rs m)
                    (State stk' (transf_function f) (Vptr sp Ptrofs.zero) pc rs' m')
   | match_callstates: forall stk stk' f args args' m m'
         (MEM: Mem.extends m m')                       
         (STACKS: list_forall2 match_frames stk stk')
+        (STACK_CANARY_PERM: Forall (frame_canary_perm m') stk)
+        (STACK_OUT_OF_BOUNDS: Forall (frame_out_of_bounds m) stk)
         (ARGS : Val.lessdef_list args args'),
       match_states (Callstate stk f args m)
                    (Callstate stk' (transf_fundef f) args' m')
   | match_returnstates: forall stk stk' v v' m m'
         (MEM: Mem.extends m m')                       
         (STACKS: list_forall2 match_frames stk stk')
+        (STACK_CANARY_PERM: Forall (frame_canary_perm m') stk)
+        (STACK_OUT_OF_BOUNDS: Forall (frame_out_of_bounds m) stk)
         (RES: Val.lessdef v v'),
       match_states (Returnstate stk v m)
                    (Returnstate stk' v' m').
@@ -150,6 +183,50 @@ Proof.
   destruct canary64; lia.
 Qed.
 
+Lemma canary_perm_store: forall m1 m2 f sp0 chunk a v
+  (CANARY_PERM : canary_perm m1 f sp0)
+  (STORE : Mem.storev chunk m1 a v = Some m2),
+    canary_perm m2 f sp0.
+Proof.
+  unfold canary_perm, Mem.storev. intros.
+  destruct a; try discriminate.
+  intros ofs RANGE.
+  eapply Mem.perm_store_1. eassumption.
+  apply CANARY_PERM. assumption.
+Qed.
+
+Lemma f_out_of_bounds_store: forall m1 m2 f sp0 chunk a v
+  (CANARY_PERM : f_out_of_bounds m1 f sp0)
+  (STORE : Mem.storev chunk m1 a v = Some m2),
+    f_out_of_bounds m2 f sp0.
+Proof.
+  unfold f_out_of_bounds, Mem.storev. intros.
+  destruct a; try discriminate.
+  unfold loc_out_of_bounds in *. intro PERM.
+  apply Mem.perm_store_2 with (m1:=m1) (chunk:=chunk) (b:=b) (ofs:=Ptrofs.unsigned i) (v := v) in PERM.
+  pose proof (CANARY_PERM ofs BEYOND).
+  contradiction.
+  assumption.
+Qed.
+
+Lemma frame_canary_perm_store: forall m1 m2 frame chunk a v
+  (CANARY_PERM : frame_canary_perm m1 frame)
+  (STORE : Mem.storev chunk m1 a v = Some m2),
+    frame_canary_perm m2 frame.
+Proof.
+  intros. inv CANARY_PERM. constructor.
+  eapply canary_perm_store; eassumption.
+Qed.
+
+Lemma frame_out_of_bounds_store: forall m1 m2 frame chunk a v
+  (OOB : frame_out_of_bounds m1 frame)
+  (STORE : Mem.storev chunk m1 a v = Some m2),
+    frame_out_of_bounds m2 frame.
+Proof.
+  intros. inv OOB. constructor.
+  eapply f_out_of_bounds_store; eassumption.
+Qed.
+  
 Lemma step_simulation:
   forall s1 t s2 (STEP : step ge s1 t s2)
   s1' (MS: match_states s1 s1'),
@@ -257,7 +334,12 @@ Proof.
       rewrite eval_addressing_preserved with (ge1 := ge) by apply symbols_preserved.
       assumption. eassumption.
     + constructor; trivial.
-      
+      * eapply canary_perm_store; eassumption.
+      * eapply f_out_of_bounds_store; eassumption. 
+      * eapply Forall_impl.
+        intros. eapply frame_canary_perm_store. all: eassumption.
+      * eapply Forall_impl.
+        intros. eapply frame_out_of_bounds_store. all: eassumption.
   (* Icall *)
   - assert (ARGS_LESSDEF : Val.lessdef_list (rs ## args) (rs' ## args)).
     { apply match_regs_args with (f := f). assumption.
@@ -283,8 +365,12 @@ Proof.
     + apply match_callstates; trivial.
       constructor. 2: assumption.
       constructor; trivial.
-      eapply max_reg_function_def. eassumption. reflexivity.
-
+      * eapply max_reg_function_def. eassumption. reflexivity.
+      * constructor. 2: assumption.
+        constructor. assumption.
+      * constructor. 2: assumption.
+        constructor. assumption.
+        
   (* Itailcall *)
   - admit.
 
@@ -333,11 +419,36 @@ Proof.
     eexists. split.
     + apply plus_one. apply exec_function_internal.
       eassumption.
-    + cbn. apply match_regular_states; trivial.
-      apply match_regs_params. assumption.
-      apply Forall_forall. intros.
-      apply max_reg_function_params. assumption.
-
+    + cbn.
+      apply match_regular_states; trivial.
+      * unfold canary_perm. intros ofs RANGE.
+        eapply Mem.perm_alloc_2. exact ALLOC'.
+        cbn.
+        assert (f.(fn_stacksize) < 0 \/ f.(fn_stacksize) >= 0) as ZZ by lia.
+        destruct ZZ.
+        { rewrite canary_size_0_if_incorrect_size in RANGE by assumption.
+          lia. }
+        lia.
+      * unfold f_out_of_bounds. intros ofs RANGE.
+        unfold loc_out_of_bounds. intro PERM.
+        pose proof (Mem.perm_alloc_3 _ _ _ _ _ ALLOC _ _ _ PERM).
+        lia.
+      * apply match_regs_params. assumption.
+        apply Forall_forall. intros.
+        apply max_reg_function_params. assumption.
+      * eapply Forall_impl. 2: exact STACK_CANARY_PERM.
+        intros a PERM. inv PERM. constructor.
+        unfold canary_perm in *. intros ofs RANGE.
+        eapply Mem.perm_alloc_1. exact ALLOC'.
+        apply CANARY_PERM. assumption.
+      * eapply Forall_impl. 2: exact STACK_OUT_OF_BOUNDS.
+        intros a PERM. inv PERM. constructor.
+        unfold f_out_of_bounds in *. intros ofs RANGE.
+        unfold loc_out_of_bounds in *. intro PERM.
+        pose proof (OOB ofs RANGE) as NOT_PERM. apply NOT_PERM.
+        eapply Mem.perm_alloc_4. exact ALLOC. assumption.
+        admit.
+        
   (* external call *)
   - rename m' into m2. rename m'0 into m'.
     destruct (external_call_mem_extends _ _ _ _ _ H MEM ARGS) as (v' & m2' & CALL' & LESSDEF2 & EXTENDS2 & UNCHANGED).
@@ -347,12 +458,21 @@ Proof.
       apply senv_preserved.
       exact CALL'.
     + constructor; trivial.
-      
+      * eapply Forall_impl. 2: exact STACK_CANARY_PERM.
+        intros a PERM. inv PERM. constructor.
+        unfold canary_perm in *. intros ofs RANGE.
+        eapply Mem.perm_unchanged_on. exact UNCHANGED.
+        2: (apply CANARY_PERM; assumption).
+        admit.
+      * admit.
   (* return *)
   - inv STACKS. inv H1. eexists. split.
     + apply plus_one. constructor.
-    + constructor; trivial.
-      apply match_regs_assign; trivial.
+    + inv STACK_CANARY_PERM. inv STACK_OUT_OF_BOUNDS.
+      constructor; trivial.
+      * inv H1. assumption.
+      * inv H4. assumption.
+      * apply match_regs_assign; trivial.
 Admitted.
 
 End PRESERVATION.
