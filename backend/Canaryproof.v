@@ -271,6 +271,17 @@ Proof.
     constructor.
 Qed.
 
+Lemma f_out_of_bounds_free: forall m m2 f sp b lo hi
+  (OOB : f_out_of_bounds m f sp)
+  (FREE: Mem.free m b lo hi = Some m2),         
+    f_out_of_bounds m2 f sp.
+Proof.
+  unfold f_out_of_bounds, loc_out_of_bounds. intros.
+  pose proof (OOB ofs BEYOND) as PERM.
+  intro PERM2. apply PERM.
+  eapply Mem.perm_free_3; eassumption.
+Qed.
+
 Lemma step_simulation:
   forall s1 t s2 (STEP : step ge s1 t s2)
   s1' (MS: match_states s1 s1'),
@@ -480,7 +491,11 @@ Proof.
       apply transf_code; eassumption.
       eassumption.
     + constructor; trivial.
-      * admit.
+      * eapply Forall_impl. 2: exact STACK_CANARY_PERM.
+        intros a PERM. inv PERM. constructor.
+        -- eapply f_out_of_bounds_free; eassumption.
+        -- admit.
+        
       * destruct or; cbn. 2: constructor.
         apply (REGS r).
         eapply max_reg_function_use. eassumption. constructor. reflexivity.
