@@ -176,8 +176,29 @@ Proof.
     + admit.
       
   (* Istore *)
-  - admit.
-
+  - rename H0 into ADDR.
+    rename H1 into STORE.
+    rename m' into m2.
+    rename m'0 into m'.
+    assert (ARGS_LESSDEF : Val.lessdef_list (rs ## args) (rs' ## args)).
+    { apply match_regs_args with (f := f). assumption.
+      intros r IN. eapply max_reg_function_use. eassumption.
+      cbn. right. assumption. }
+    destruct (eval_addressing_lessdef _ _ _ ARGS_LESSDEF ADDR) as
+      (a' & ADDR' & ADDR_LESSDEF).
+    assert (SRC_LESSDEF : Val.lessdef rs # src rs' # src).
+    { apply REGS.
+      eapply max_reg_function_use. eassumption.
+      left. reflexivity. }
+    destruct (Mem.storev_extends _ _ _ _ _ _ _ _ MEM STORE ADDR_LESSDEF SRC_LESSDEF) as (m2' & STORE' & EXTENDS').
+    eexists. split.
+    + apply plus_one.
+      apply exec_Istore with (chunk:=chunk) (addr:=addr) (args:=args) (src:=src) (a:=a').
+      apply transf_code; eassumption.
+      rewrite eval_addressing_preserved with (ge1 := ge) by apply symbols_preserved.
+      assumption. eassumption.
+    + constructor; trivial.
+      
   (* Icall *)
   - admit.
 
