@@ -374,8 +374,25 @@ Proof.
         constructor; assumption.
         
   (* Itailcall *)
-  - admit.
-
+  - rename m' into m2. rename m'0 into m'.
+    eexists. split.
+    + apply plus_one. apply exec_Itailcall with (sig:=(funsig fd)) (ros:=ros).
+      3: apply sig_preserved.
+      * apply transf_code; eassumption.
+      * destruct ros; cbn in *.
+        -- apply functions_translated.
+           assert (REG_OK : (r <= max_reg_function f)%positive).
+           { eapply max_reg_function_use. eassumption. cbn.
+             left. reflexivity. }
+           destruct (Genv.find_funct_inv _ _ H0) as (b & PTR).
+           pose proof (REGS r REG_OK) as LESSDEF.
+           rewrite PTR in LESSDEF. rewrite PTR in H0.
+           inv LESSDEF. assumption.
+        -- rewrite symbols_preserved.
+           destruct (Genv.find_symbol ge i). 2: discriminate.
+           apply function_ptr_translated. exact H0.
+      * admit.
+        
   (* Ibuiltin *)
   - admit.
 
@@ -445,7 +462,8 @@ Proof.
            unfold loc_out_of_bounds in *. intro PERM.
            pose proof (OOB ofs RANGE) as NOT_PERM. apply NOT_PERM.
            eapply Mem.perm_alloc_4. exact ALLOC. assumption.
-           admit.
+           pose proof (Mem.alloc_result _ _ _ _ _ ALLOC). subst stk.
+           unfold Mem.valid_block, Plt in *. lia.
         -- unfold canary_perm in *. intros ofs RANGE.
            eapply Mem.perm_alloc_1. exact ALLOC'.
            apply CANARY_PERM. assumption.
