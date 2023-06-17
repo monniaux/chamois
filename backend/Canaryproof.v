@@ -75,7 +75,9 @@ Definition match_regs (fn : function) (rs rs' : regset) :=
   forall r, (r <= RTL.max_reg_function fn)%positive -> Val.lessdef (rs#r) (rs'#r).
 
 Inductive match_frames: RTL.stackframe -> RTL.stackframe -> Prop :=
-| match_frames_intro: forall res f sp pc rs rs' (REGS : match_regs f rs rs'),
+| match_frames_intro:
+  forall res f sp pc rs rs' (REGS : match_regs f rs rs')
+         (REG_OK : (res <= max_reg_function f)%positive),
       match_frames (Stackframe res f sp pc rs)
                    (Stackframe res (transf_function f) sp pc rs').
 
@@ -182,5 +184,8 @@ Proof.
   - admit.
 
   (* return *)
-  - admit.
+  - inv STACKS. inv H1. eexists. split.
+    + apply plus_one. constructor.
+    + constructor; trivial.
+      apply match_regs_assign; trivial.      
 Admitted.
