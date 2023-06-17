@@ -74,6 +74,23 @@ Qed.
 Definition match_regs (fn : function) (rs rs' : regset) :=
   forall r, (r <= RTL.max_reg_function fn)%positive -> Val.lessdef (rs#r) (rs'#r).
 
+Lemma match_regs_params:
+  forall params f args args'
+         (LESSDEF : Val.lessdef_list args args')
+         (ALL : List.Forall (fun x => (x <= max_reg_function f)%positive) params),
+         match_regs f (init_regs args params)
+                    (init_regs args' params).
+Proof.
+  induction params; intros. { constructor. }
+  cbn. inv LESSDEF; unfold match_regs in *; intros.
+  { constructor. }
+  inv ALL.
+  destruct (peq a r).
+  { subst a. repeat rewrite Regmap.gss. assumption. }
+  repeat rewrite Regmap.gso by congruence.
+  apply IHparams with (f:=f); trivial.
+Qed.
+
 Inductive match_frames: RTL.stackframe -> RTL.stackframe -> Prop :=
 | match_frames_intro:
   forall res f sp pc rs rs' (REGS : match_regs f rs rs')
@@ -124,6 +141,13 @@ Proof.
   { subst r. repeat rewrite Regmap.gss. assumption. }
   repeat rewrite Regmap.gso by congruence.
   auto.
+Qed.
+
+Lemma canary_size_nonneg: forall f, 0 <= canary_size f.
+Proof.
+  unfold canary_size. intros.
+  destruct canary_needed. 2: lia.
+  destruct canary64; lia.
 Qed.
 
 Lemma step_simulation:
@@ -255,7 +279,19 @@ Proof.
   - admit.
     
   (* internal call *)
-  - admit.
+  - rename m' into m2. rename m'0 into m'. rename stk' into s'.
+    rename H into ALLOC.
+    assert (LO : 0 <= 0) by lia.
+    assert (HI: fn_stacksize f <= fn_stacksize (transf_function f)).
+    { cbn. pose proof (canary_size_nonneg f). lia. }
+    destruct (Mem.alloc_extends _ _ _ _ _ _ _ _ MEM ALLOC LO HI) as (m2' & ALLOC' & EXTENDS').
+    eexists. split.
+    + apply plus_one. apply exec_function_internal.
+      eassumption.
+    + cbn. apply match_regular_states; trivial.
+      apply match_regs_params. assumption.
+      apply Forall_forall. intros.
+      apply max_reg_function_params. assumption.
 
   (* external call *)
   - rename m' into m2. rename m'0 into m'.
