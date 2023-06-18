@@ -178,15 +178,17 @@ Proof.
 Qed.
   
 Lemma f_out_of_bounds_alloc: forall m1 m2 f sp0 b lo hi
-  (NEQ : sp0 <> b)
+  (VALID : Mem.valid_block m1 sp0)
   (OUT_OF_BOUNDS : f_out_of_bounds m1 f sp0)
   (ALLOC : Mem.alloc m1 lo hi = (m2, b)),
     f_out_of_bounds m2 f sp0.
 Proof.
-  unfold f_out_of_bounds, loc_out_of_bounds in *. intros.
+  unfold Mem.valid_block, f_out_of_bounds, loc_out_of_bounds, Plt in *. intros.
   intro PERM2.
   apply (OUT_OF_BOUNDS ofs BEYOND).
-  eapply Mem.perm_alloc_4; eassumption.
+  eapply Mem.perm_alloc_4; try eassumption.
+  erewrite <- Mem.alloc_result in VALID by eassumption.
+  lia.
 Qed.
   
 Lemma canary_perm_alloc: forall m1 m2 f sp0 b lo hi
@@ -242,6 +244,24 @@ Proof.
   - eapply f_out_of_bounds_free; eassumption.
   - eapply IHstk; try eassumption.
     unfold Ple, Plt in *. lia.
+Qed.
+
+Lemma match_stacks_alloc:
+  forall stk stk' bound m m' lo lo' hi hi' m2 m2' b b'
+         (VALID : Mem.valid_block m bound)
+         (STORE: Mem.alloc m lo hi = (m2, b))
+         (STORE': Mem.alloc m' lo' hi' = (m2', b'))
+         (STACKS: match_stacks bound m m' stk stk'),
+    match_stacks bound m2 m2' stk stk'.
+Proof.
+  induction stk; intros; inv STACKS.
+  { constructor. }
+  constructor; trivial.
+  - eapply canary_perm_alloc; eassumption.
+  - eapply f_out_of_bounds_alloc with (m1 := m). 2, 3: eassumption.
+    unfold Mem.valid_block, Ple, Plt in *. lia.
+  - eapply IHstk. 2, 3, 4: eassumption.
+    unfold Mem.valid_block, Ple, Plt in *. lia.
 Qed.
 
 Inductive match_states: RTL.state -> RTL.state -> Prop :=
