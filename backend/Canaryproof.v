@@ -533,7 +533,20 @@ Proof.
         eapply external_call_max_perm. exact CALL.
         assumption. assumption.
       * (* regmap_setres *)
-        admit.
+        split; intros.
+        -- apply set_res_lessdef. assumption.
+           exact LESSDEF_REGS.
+        -- pose proof (max_reg_function_def f pc _ r H) as REMAIN.
+           destruct REGS as (REGS1 & REGS2).
+           destruct res; cbn in *.
+           { destruct (peq x r).
+              - subst. unfold Ple in *.
+                pose proof (REMAIN (eq_refl (Some r))). lia.
+              - rewrite Regmap.gso by congruence.
+                apply REGS2; assumption.
+           }
+           all: apply REGS2; assumption.
+
       * eapply Forall_impl. 2: eassumption.
         intros. inv H0. constructor. assumption.
         -- unfold f_out_of_bounds in *.
