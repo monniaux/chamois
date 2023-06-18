@@ -526,7 +526,12 @@ Proof.
         -- apply OUT_OF_BOUNDS. lia.
         -- erewrite <- Mem.valid_block_extends; eassumption.
         -- apply CANARY_PERM ; assumption.
-      * admit.
+      * unfold f_out_of_bounds in *.
+        intros ofs RANGE.
+        unfold loc_out_of_bounds in *.
+        intro PERM2. apply (OUT_OF_BOUNDS ofs RANGE).
+        eapply external_call_max_perm. exact CALL.
+        assumption. assumption.
       * admit.
       * admit.
         
