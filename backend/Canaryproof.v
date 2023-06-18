@@ -494,9 +494,36 @@ Proof.
            apply CANARY_PERM0. assumption.
         
   (* Ibuiltin *)
-  - Check eval_builtin_args_lessdef.
-    admit.
-    
+  - rename m' into m2. rename m'0 into m'.
+    rename H0 into ARGS. rename H1 into CALL.
+    assert (forall r, Val.lessdef rs#r rs'#r) as LESSDEF_REGS.
+    { destruct REGS as (REGS1 & REGS2). intro r.
+      assert (r <= max_reg_function f \/ max_reg_function f < r)%positive as ZZ by lia.
+      destruct ZZ as [BELOW | ABOVE].
+      - apply REGS1. trivial.
+      - rewrite REGS2 by trivial. constructor. }
+    destruct (eval_builtin_args_lessdef _ LESSDEF_REGS MEM ARGS)
+             as (vargs' & ARGS' & LESSDEF_ARGS).
+    destruct (external_call_mem_extends ef _ _ _ _ CALL MEM LESSDEF_ARGS) as
+      (vres' & m2' & CALL' & LESSDEF_RES & EXTENDS2 & UNCHANGED).
+    eexists. split.
+    + apply plus_one.
+      apply exec_Ibuiltin with (ef:=ef) (args:=args) (vargs:=vargs').
+      * apply transf_code; eassumption.
+      * apply eval_builtin_args_preserved with (ge1:=ge).
+        -- apply symbols_preserved.
+        -- assumption.
+      * apply external_call_symbols_preserved with (ge1:=ge).
+        { apply senv_preserved. }
+        eassumption.
+    + constructor; trivial.
+      * pose proof (external_call_nextblock _ _ _ _ _ _ _ CALL).
+        unfold Mem.valid_block, Ple, Plt in *. lia.
+      * admit.
+      * admit.
+      * admit.
+      * admit.
+        
   (* Icond *)
   - rename H0 into COND.
     assert (ARGS_LESSDEF : Val.lessdef_list (rs ## args) (rs' ## args)).
