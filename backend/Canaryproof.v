@@ -532,9 +532,26 @@ Proof.
         intro PERM2. apply (OUT_OF_BOUNDS ofs RANGE).
         eapply external_call_max_perm. exact CALL.
         assumption. assumption.
-      * admit.
-      * admit.
-        
+      * (* regmap_setres *)
+        admit.
+      * eapply Forall_impl. 2: eassumption.
+        intros. inv H0. constructor. assumption.
+        -- unfold f_out_of_bounds in *.
+           intros ofs RANGE.
+           unfold loc_out_of_bounds in *.
+           intro PERM2. apply (OOB ofs RANGE).
+           eapply external_call_max_perm. exact CALL.
+           2: assumption.
+           unfold Mem.valid_block, Plt, Ple in *. lia.
+        -- unfold canary_perm in *.
+           intros ofs RANGE.
+           destruct UNCHANGED.
+           apply unchanged_on_perm.
+           ++ apply OOB. lia.
+           ++ rewrite <- Mem.valid_block_extends.
+              2: eassumption.
+              unfold Mem.valid_block, Plt, Ple in *. lia.
+           ++ exact (CANARY_PERM0 ofs RANGE).
   (* Icond *)
   - rename H0 into COND.
     assert (ARGS_LESSDEF : Val.lessdef_list (rs ## args) (rs' ## args)).
