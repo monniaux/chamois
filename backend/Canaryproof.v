@@ -201,7 +201,41 @@ Proof.
   eapply Mem.perm_alloc_1. eassumption.
   apply CANARY_PERM. assumption.
 Qed.
-  
+
+Lemma f_out_of_bounds_external_call:
+  forall ef ge vargs t vres m1 m2 f sp
+         (VALID_SP: Mem.valid_block m1 sp)
+         (OUT_OF_BOUNDS: f_out_of_bounds m1 f sp)
+         (EXTCALL: external_call ef ge vargs m1 t vres m2),
+    f_out_of_bounds m2 f sp.
+Proof.
+  intros. unfold f_out_of_bounds, loc_out_of_bounds in *.
+  intros ofs RANGE. pose proof (OUT_OF_BOUNDS ofs RANGE) as OOB.
+  intro PERM2. apply OOB.
+  eapply external_call_max_perm; eassumption.
+Qed.
+
+Lemma canary_perm_external_call:
+  forall ef ge vargs vargs' t vres vres' m1 m1' m2 m2' f sp
+         (VALID_SP : Mem.valid_block m1' sp)
+         (CANARY_PERM : canary_perm m1' f sp)
+         (OUT_OF_BOUNDS: f_out_of_bounds m1 f sp)
+         (EXTCALL: external_call ef ge vargs m1 t vres m2)
+         (EXTCALL': external_call ef ge vargs' m1' t vres' m2')
+         (UNCHANGED: Mem.unchanged_on (loc_out_of_bounds m1) m1' m2'),
+    canary_perm m2' f sp.
+Proof.
+  intros.
+  destruct UNCHANGED.
+  unfold canary_perm in *.
+  intros ofs RANGE.
+  rewrite <- unchanged_on_perm.
+  3: assumption.
+  { apply CANARY_PERM. assumption. }
+  unfold f_out_of_bounds in *.
+  apply OUT_OF_BOUNDS. lia.
+Qed.
+
 Lemma match_stacks_advance:
   forall bound bound2 (LE: Ple bound bound2) m m' stk stk'
          (STACKS : match_stacks bound m m' stk stk'),
@@ -262,6 +296,29 @@ Proof.
     unfold Mem.valid_block, Ple, Plt in *. lia.
   - eapply IHstk. 2,3,4: eassumption.
     unfold Mem.valid_block, Ple, Plt in *. lia.
+Qed.
+
+Lemma match_stacks_external_call:
+  forall stk stk' ef ge vargs vargs' t vres vres' m1 m1' m2 m2' f sp
+         (MEM: Mem.extends m1 m1')
+         (VALID_SP : Mem.valid_block m1 sp)
+         (OUT_OF_BOUNDS: f_out_of_bounds m1 f sp)
+         (EXTCALL: external_call ef ge vargs m1 t vres m2)
+         (EXTCALL': external_call ef ge vargs' m1' t vres' m2')
+         (UNCHANGED: Mem.unchanged_on (loc_out_of_bounds m1) m1' m2')
+         (STACKS: match_stacks sp m1 m1' stk stk'),
+    match_stacks sp m2 m2' stk stk'.
+Proof.
+  induction stk; intros; inv STACKS.
+  { constructor. }
+  constructor; trivial.
+  - eapply canary_perm_external_call; try eassumption.
+    rewrite <- Mem.valid_block_extends by eassumption.
+    unfold Mem.valid_block, Plt in *. lia.
+  - eapply f_out_of_bounds_external_call; try eassumption.
+    unfold Mem.valid_block, Plt in *. lia.
+  - eapply IHstk; try eassumption.
+    unfold Mem.valid_block, Plt in *. lia.
 Qed.
 
 Inductive match_states: RTL.state -> RTL.state -> Prop :=
@@ -600,7 +657,7 @@ Proof.
            }
            all: apply REGS2; assumption.
 
-      * admit.
+      * eapply match_stacks_external_call with (m1:=m) (m1':=m'); eassumption.
         
   (* Icond *)
   - rename H0 into COND.
