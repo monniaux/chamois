@@ -316,7 +316,7 @@ Proof.
     + apply plus_one. apply exec_Inop.
       apply transf_code; eassumption.
     + constructor; auto.
-  
+      
   (* Iop *)
   - assert (ARGS_LESSDEF : Val.lessdef_list (rs ## args) (rs' ## args)).
     { apply match_regs_args with (f := f). assumption.
