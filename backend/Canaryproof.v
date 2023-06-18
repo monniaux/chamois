@@ -248,7 +248,7 @@ Qed.
 
 Lemma match_stacks_alloc:
   forall stk stk' bound m m' lo lo' hi hi' m2 m2' b b'
-         (VALID : Mem.valid_block m bound)
+         (VALID : Ple bound (Mem.nextblock m))
          (STORE: Mem.alloc m lo hi = (m2, b))
          (STORE': Mem.alloc m' lo' hi' = (m2', b'))
          (STACKS: match_stacks bound m m' stk stk'),
@@ -260,7 +260,7 @@ Proof.
   - eapply canary_perm_alloc; eassumption.
   - eapply f_out_of_bounds_alloc with (m1 := m). 2, 3: eassumption.
     unfold Mem.valid_block, Ple, Plt in *. lia.
-  - eapply IHstk. 2, 3, 4: eassumption.
+  - eapply IHstk. 2,3,4: eassumption.
     unfold Mem.valid_block, Ple, Plt in *. lia.
 Qed.
 
@@ -677,8 +677,12 @@ Proof.
       * apply match_regs_params. assumption.
         apply Forall_forall. intros.
         apply max_reg_function_params. assumption.
-      * admit.
-       
+      * assert (stk = Mem.nextblock m).
+        { eapply Mem.alloc_result; eassumption. }
+        subst stk.
+        eapply match_stacks_alloc. 2,3,4: eassumption.
+        apply Ple_refl.
+        
   (* external call *)
   - rename m' into m2. rename m'0 into m'.
     destruct (external_call_mem_extends _ _ _ _ _ H MEM ARGS) as (v' & m2' & CALL' & LESSDEF2 & EXTENDS2 & UNCHANGED).
