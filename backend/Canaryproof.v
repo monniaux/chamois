@@ -519,7 +519,13 @@ Proof.
     + constructor; trivial.
       * pose proof (external_call_nextblock _ _ _ _ _ _ _ CALL).
         unfold Mem.valid_block, Ple, Plt in *. lia.
-      * admit.
+      * destruct UNCHANGED.
+        unfold canary_perm in *.
+        intros ofs RANGE.
+        apply unchanged_on_perm.
+        -- apply OUT_OF_BOUNDS. lia.
+        -- erewrite <- Mem.valid_block_extends; eassumption.
+        -- apply CANARY_PERM ; assumption.
       * admit.
       * admit.
       * admit.
