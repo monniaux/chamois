@@ -443,7 +443,9 @@ Proof.
         unfold Mem.valid_block, Plt, Ple in *. lia.
         
   (* Itailcall *)
-  - rename m' into m2. rename m'0 into m'.
+  - rename m' into m2. rename m'0 into m'. rename stk' into s'.
+    rename H2 into FREE.
+    destruct (free_with_canary _ _ _ _ _ FREE MEM OUT_OF_BOUNDS CANARY_PERM) as (m2' & FREE' & EXTENDS2).
     assert (ARGS_LESSDEF : Val.lessdef_list (rs ## args) (rs' ## args)).
     { apply match_regs_args with (f := f). assumption.
       intros r IN. eapply max_reg_function_use. eassumption.
@@ -464,11 +466,20 @@ Proof.
         -- rewrite symbols_preserved.
            destruct (Genv.find_symbol ge i). 2: discriminate.
            apply function_ptr_translated. exact H0.
-      * admit.
+      * eassumption.
     + constructor; trivial.
-      * admit.
-      * admit.
-      * admit.
+      * eapply Tailrecproof.ubound_stack_advance. 2: eassumption.
+        erewrite Mem.nextblock_free. 2: eassumption.
+        unfold Mem.valid_block, Ple, Plt in *. lia.
+      * eapply Forall_impl. 2: exact STACK_CANARY_PERM.
+        intros a PERM. inv PERM. constructor.
+        -- erewrite Mem.nextblock_free with (m1:=m) by eassumption.
+           unfold Mem.valid_block, Plt, Ple in *. lia.
+        -- eapply f_out_of_bounds_free; eassumption.
+        -- unfold canary_perm in *. intros ofs RANGE.
+           eapply Mem.perm_free_1. eassumption. left.
+           unfold Plt in *. lia.
+           apply CANARY_PERM0. assumption.
         
   (* Ibuiltin *)
   - admit.
