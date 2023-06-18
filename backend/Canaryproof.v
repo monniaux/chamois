@@ -79,23 +79,30 @@ Proof.
 Qed.
 
 Definition match_regs (fn : function) (rs rs' : regset) :=
-  forall r, (r <= RTL.max_reg_function fn)%positive -> Val.lessdef (rs#r) (rs'#r).
+  (forall r, (r <= RTL.max_reg_function fn)%positive -> Val.lessdef (rs#r) (rs'#r) ) /\(
+  forall r, (RTL.max_reg_function fn < r)%positive -> rs#r = Vundef).
 
 Lemma match_regs_params:
-  forall params f args args'
+  forall f params args args'
          (LESSDEF : Val.lessdef_list args args')
          (ALL : List.Forall (fun x => (x <= max_reg_function f)%positive) params),
          match_regs f (init_regs args params)
                     (init_regs args' params).
 Proof.
-  induction params; intros. { constructor. }
+  induction params; intros.
+  { split. constructor. intros. constructor. }
   cbn. inv LESSDEF; unfold match_regs in *; intros.
-  { constructor. }
+  { split. constructor. intros. apply Regmap.gi. }
   inv ALL.
-  destruct (peq a r).
-  { subst a. repeat rewrite Regmap.gss. assumption. }
-   repeat rewrite Regmap.gso by congruence.
-  apply IHparams with (f:=f); trivial.
+  destruct (IHparams _ _ H0 H4) as (IHparams1 & IHparams2).
+  split; intros.
+  - destruct (peq a r).
+    { subst a. repeat rewrite Regmap.gss. assumption.
+    }
+    repeat rewrite Regmap.gso by congruence.
+    apply IHparams1; trivial.
+  - rewrite Regmap.gso by lia.
+    apply IHparams2; trivial.
 Qed.
 
 Definition canary_perm m f sp :=
@@ -169,10 +176,13 @@ Lemma match_regs_assign :
     match_regs f (rs # res <- v) (rs' # res <- v').
 Proof.
   unfold match_regs. intros.
-  destruct (peq r res).
-  { subst r. repeat rewrite Regmap.gss. assumption. }
-  repeat rewrite Regmap.gso by congruence.
-  auto.
+  destruct MATCH_REGS as (REGS1 & REGS2).
+  split; intros.
+  - destruct (peq r res).
+    { subst r. repeat rewrite Regmap.gss. assumption. }
+    repeat rewrite Regmap.gso by congruence.
+    auto.
+  - rewrite Regmap.gso by lia. auto.
 Qed.
 
 Lemma canary_size_nonneg: forall f, 0 <= canary_size f.
@@ -424,7 +434,8 @@ Proof.
         { eapply max_reg_function_use. eassumption. cbn.
           left. reflexivity. }
         destruct (Genv.find_funct_inv _ _ H0) as (b & PTR).
-        pose proof (REGS r REG_OK) as LESSDEF.
+        destruct REGS as (REGS1 & REGS2).
+        pose proof (REGS1 r REG_OK) as LESSDEF.
         rewrite PTR in LESSDEF. rewrite PTR in H0.
         inv LESSDEF. assumption.
       * rewrite symbols_preserved.
@@ -460,7 +471,8 @@ Proof.
            { eapply max_reg_function_use. eassumption. cbn.
              left. reflexivity. }
            destruct (Genv.find_funct_inv _ _ H0) as (b & PTR).
-           pose proof (REGS r REG_OK) as LESSDEF.
+           destruct REGS as (REGS1 & REGS2).
+           pose proof (REGS1 r REG_OK) as LESSDEF.
            rewrite PTR in LESSDEF. rewrite PTR in H0.
            inv LESSDEF. assumption.
         -- rewrite symbols_preserved.
@@ -482,8 +494,9 @@ Proof.
            apply CANARY_PERM0. assumption.
         
   (* Ibuiltin *)
-  - admit.
-
+  - Check eval_builtin_args_lessdef.
+    admit.
+    
   (* Icond *)
   - rename H0 into COND.
     assert (ARGS_LESSDEF : Val.lessdef_list (rs ## args) (rs' ## args)).
@@ -505,7 +518,8 @@ Proof.
       apply transf_code; eassumption.
       assert (arg <= max_reg_function f)%positive as REG_OK.
       { eapply max_reg_function_use. eassumption. constructor. reflexivity. }
-      pose proof (REGS arg REG_OK) as LESSDEF.
+      destruct REGS as (REGS1 & REGS2).
+      pose proof (REGS1 arg REG_OK) as LESSDEF.
       rewrite H0 in LESSDEF.
       inv LESSDEF. reflexivity.
       eassumption.
@@ -534,7 +548,8 @@ Proof.
            unfold Plt in *. lia.
            apply CANARY_PERM0. assumption.
       * destruct or; cbn. 2: constructor.
-        apply (REGS r).
+        destruct REGS as (REGS1 & REGS2).
+        apply (REGS1 r).
         eapply max_reg_function_use. eassumption. constructor. reflexivity.
         
   (* internal call *)
