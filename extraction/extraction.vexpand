@@ -187,6 +187,10 @@ Extract Constant Compopts.lct_tun =>
   "fun _ -> !Clflags.option_flct_tun".
 Extract Constant Compopts.optim_lct_promote =>
   "fun _ -> Clflags.get_flct_promote()".
+Extract Constant Compopts.stack_protector =>
+  "fun _ -> !Clflags.option_stack_protector".
+Extract Constant Compopts.stack_protector_all =>
+  "fun _ -> !Clflags.option_stack_protector_all".
 
 Extract Constant Compopts.inline_fp_div32 =>
   "fun () -> !Clflags.option_div_i32 = ""inline-fp""".

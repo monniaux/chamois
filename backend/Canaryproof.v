@@ -768,4 +768,39 @@ Proof.
       apply match_regs_assign; trivial.
 Qed.
 
+Lemma transf_initial_states:
+  forall st1, initial_state prog st1 -> exists st2, initial_state tprog st2 /\ match_states st1 st2.
+Proof.
+  intros. inv H. econstructor; split.
+  - econstructor.
+    + eapply (Genv.init_mem_transf TRANSL); eauto.
+    + rewrite symbols_preserved. rewrite (match_program_main TRANSL). eauto.
+    + eapply function_ptr_translated; eauto.
+    + rewrite <- H3; apply sig_preserved.
+  - constructor.
+    + apply Mem.extends_refl.
+    + constructor.
+    + constructor.
+Qed.
+  
+Lemma transf_final_states:
+  forall st1 st2 r
+         (MATCH : match_states st1 st2)
+         (FINAL : final_state st1 r),
+    final_state st2 r.
+Proof.
+  intros. inv FINAL. inv MATCH. inv STACKS. inv RES.
+  constructor.
+Qed.
+
+Theorem transf_program_correct:
+  forward_simulation (RTL.semantics prog) (RTL.semantics tprog).
+Proof.
+  eapply forward_simulation_plus.
+  apply senv_preserved.
+  eexact transf_initial_states.
+  eexact transf_final_states.
+  exact step_simulation.
+Qed.
+
 End PRESERVATION.

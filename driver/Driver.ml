@@ -277,6 +277,8 @@ let chamois_codegen_opts =
     -fmax-alloc-rounds <n>      Set maximal number of spilling iterations in
                                 register allocation [40]
     -finterval-prop  Perform global interval propagation  [on]
+    -fstack-protector     Add "canaries" to functions
+    -fstack-protector-all Force adding "canaries" to all functions (needs -fstack-protector)
 |}
 
 let usage_string =

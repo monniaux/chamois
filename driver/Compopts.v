@@ -146,6 +146,7 @@ Parameter inline_fp_div64 : unit -> bool.
 
 Parameter final_renumber : unit -> bool.
 
+(* Stack protector "canary" *)
 Parameter stack_protector : unit -> bool.
 Parameter stack_protector_all : unit -> bool.
 

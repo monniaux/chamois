@@ -46,6 +46,8 @@ TOTAL, (Option "optim_forward_moves"), Require, (Some "Forwarding moves"), "Forw
 PARTIAL, (Option "optim_redundancy"), Require, (Some "Redundancy elimination"), "Deadcode";
 rtl_tunneling;
 TOTAL, (Option "all_loads_nontrap"), Require, None, "Allnontrap";
+TOTAL, (Option "stack_protector"), Require, (Some "Canary"), "Canary";
+TOTAL, (Option "stack_protector"), Require, (Some "Post-canary renumber"), "Renumber";
 PARTIAL, Always, Require, (Some "Unused globals"), "Unusedglob";
 |];;
 

@@ -4,6 +4,7 @@ Require Import Op Registers RTL.
 Require Compopts.
 
 Definition canary_needed (f : function) : bool :=
+  zle 0 f.(fn_stacksize) &&
   Compopts.stack_protector tt &&
       (Compopts.stack_protector_all tt ||
          zlt 0 f.(fn_stacksize)).
