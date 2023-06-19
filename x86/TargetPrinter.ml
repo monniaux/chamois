@@ -895,6 +895,15 @@ module Target(System: SYSTEM):TARGET =
       | Psubq_ri (res,n) ->
 	  fprintf oc "	subq	%a, %a\n" intconst64 n ireg64 res;
       (* Pseudo-instructions *)
+      | Pgetcanary (res) ->
+         begin
+           match Configuration.system with
+           | "linux" ->
+              if Archi.ptr64
+              then fprintf oc "	movq	%%fs:40, %a\n" ireg64 res
+              else fprintf oc "	movl	%%gs:20, %a\n" ireg32 res
+           | _ -> failwith "-fstack-protector available only on Linux"
+         end
       | Plabel(l) ->
           fprintf oc "%a:\n" label (transl_label l)
       | Pallocframe(sz, ofs_ra, ofs_link)
