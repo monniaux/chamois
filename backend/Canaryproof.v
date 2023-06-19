@@ -376,7 +376,7 @@ Lemma canary_size_nonneg: forall f, 0 <= canary_size f.
 Proof.
   unfold canary_size. intros.
   destruct canary_needed. 2: lia.
-  destruct canary64; lia.
+  destruct Archi.canary64; lia.
 Qed.
 
 Lemma mem_storev_valid_block_1:

@@ -9,11 +9,9 @@ Definition canary_needed (f : function) : bool :=
       (Compopts.stack_protector_all tt ||
          zlt 0 f.(fn_stacksize)).
 
-Definition canary64 (f : function) := Archi.ptr64.
-
 Definition canary_size (f : function) :=
   if canary_needed f
-  then if canary64 f then 64 else 32
+  then if Archi.canary64 then 8 else 4
   else 0.
 
 Definition transf_function (f : function) : function :=
