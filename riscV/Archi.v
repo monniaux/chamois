@@ -21,6 +21,7 @@ From Flocq Require Import Binary Bits.
 Require Import ZArith List.
 
 Parameter ptr64 : bool.
+Definition canary64 := ptr64.
 
 Definition big_endian := false.
 
