@@ -217,8 +217,8 @@ Qed.
 
 Lemma canary_perm_external_call:
   forall ef ge vargs vargs' t vres vres' m1 m1' m2 m2' f sp
-         (VALID_SP : Mem.valid_block m1' sp)
          (CANARY_PERM : canary_perm m1' f sp)
+         (VALID_SP : Mem.valid_block m1' sp)
          (OUT_OF_BOUNDS: f_out_of_bounds m1 f sp)
          (EXTCALL: external_call ef ge vargs m1 t vres m2)
          (EXTCALL': external_call ef ge vargs' m1' t vres' m2')
@@ -741,7 +741,7 @@ Proof.
         apply Ple_refl.
         
   (* external call *)
-  - rename m' into m2. rename m'0 into m'.
+  - rename m' into m2. rename m'0 into m'. rename s into stk.
     destruct (external_call_mem_extends _ _ _ _ _ H MEM ARGS) as (v' & m2' & CALL' & LESSDEF2 & EXTENDS2 & UNCHANGED).
     eexists. split.
     + apply plus_one. apply exec_function_external.
@@ -749,13 +749,23 @@ Proof.
       apply senv_preserved.
       exact CALL'.
     + constructor; trivial.
-      admit.
-         
+      destruct stk; inv STACKS.
+      { constructor. }
+      pose proof (external_call_nextblock _ _ _ _ _ _ _ H) as NEXTBLOCK.
+      constructor; trivial.
+      * unfold Ple, Plt in *. lia.
+      * eapply canary_perm_external_call. eassumption.
+        erewrite <- Mem.valid_block_extends by eassumption.
+        exact VALID_SP.
+        all: eassumption.
+      * eapply f_out_of_bounds_external_call; eassumption.
+      * eapply match_stacks_external_call with (m1:=m) (m1':=m'); eassumption.
+
   (* return *)
   - inv STACKS. eexists. split.
     + apply plus_one. constructor.
     + constructor; trivial.
       apply match_regs_assign; trivial.
-Admitted.
+Qed.
 
 End PRESERVATION.
