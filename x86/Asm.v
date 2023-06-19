@@ -15,7 +15,6 @@
 Require Import Coqlib Maps.
 Require Import AST Integers Floats Values Memory Events Globalenvs Smallstep.
 Require Import Locations Stacklayout Conventions.
-Require PAC.
 
 (** * Abstract syntax *)
 
@@ -979,7 +978,7 @@ Definition exec_instr (f: function) (i: instruction) (rs: regset) (m: mem) : out
   | Pbuiltin ef args res =>
       Stuck                             (**r treated specially below *)
   | Pgetcanary rd =>
-      Next (nextinstr (rs#rd <- PAC.canary_val)) m
+      Next (nextinstr (rs#rd <- canary_val)) m
   (** The following instructions and directives are not generated
       directly by [Asmgen], so we do not model them. *)
   | Padcl_ri _ _

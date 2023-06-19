@@ -3909,6 +3909,14 @@ Proof.
   unfold Val.bits_of_float; intros. inv H; cbn; constructor.
 Qed.
 
+(** Canary *)
+Definition canary_aval := Num Pbot.
+
+Lemma canary_aval_sound : vmatch canary_val canary_aval.
+Proof.
+  unfold canary_val, canary_aval.
+  destruct Archi.canary64; constructor.
+Qed.
 
 (** Normalization at load time *)
 

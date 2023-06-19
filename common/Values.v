@@ -2997,3 +2997,14 @@ Proof.
   destruct v2; try congruence;
   rewrite !EQ; auto.
 Qed.
+
+Axiom canary32_val: int.
+Axiom canary64_val: int64.
+Definition canary_val := if Archi.canary64 then Vlong canary64_val else Vint canary32_val.
+Definition canary_type := if Archi.canary64 then Tlong else Tint.
+
+Lemma canary_has_type: Val.has_type canary_val canary_type.
+Proof.
+  unfold canary_val, canary_type.
+  destruct Archi.canary64; constructor.
+Qed.

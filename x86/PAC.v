@@ -17,7 +17,3 @@ Lemma pointer_auth_Tptr :
 Proof.
   auto.
 Qed.
-
-Axiom canary32 : int.
-Axiom canary64 : int64.
-Definition canary_val := if Archi.ptr64 then Vlong canary64 else Vint canary32.

@@ -123,6 +123,7 @@ Definition needs_of_operation (op: operation) (nv: nval): list nval :=
   | Olongoffloat | Ofloatoflong | Olongofsingle | Osingleoflong => op1 (default nv)
   | Ocmp c => needs_of_condition c
   | Osel c ty => nv :: nv :: needs_of_condition c
+  | Ogetcanary => nil
   end.
 
 Definition operation_is_redundant (op: operation) (nv: nval): bool :=

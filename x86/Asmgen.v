@@ -641,7 +641,10 @@ Definition transl_op
   | Osel c ty, a1 :: a2 :: args =>
       assertion (mreg_eq a1 res);
       do r <- ireg_of res; do r2 <- ireg_of a2;
-      transl_sel c args r r2 k
+                           transl_sel c args r r2 k
+  | Ogetcanary, nil =>
+      do r <- ireg_of res;
+      OK (Pgetcanary r :: k)
   | _, _ =>
       Error(msg "Asmgen.transl_op")
   end.

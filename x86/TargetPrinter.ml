@@ -899,7 +899,7 @@ module Target(System: SYSTEM):TARGET =
          begin
            match Configuration.system with
            | "linux" ->
-              if Archi.ptr64
+              if Archi.canary64
               then fprintf oc "	movq	%%fs:40, %a\n" ireg64 res
               else fprintf oc "	movl	%%gs:20, %a\n" ireg32 res
            | _ -> failwith "-fstack-protector available only on Linux"

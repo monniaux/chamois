@@ -355,6 +355,7 @@ Definition two_address_op (op: operation) : bool :=
   | Osingleoflong => false
   | Ocmp c => false
   | Osel c op => true
+  | Ogetcanary => false
   end.
 
 (* Constraints on constant propagation for builtins *)
