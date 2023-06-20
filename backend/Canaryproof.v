@@ -69,14 +69,20 @@ Proof.
   eapply function_ptr_translated; eauto.
 Qed.
 
+Local Opaque canary_needed entry_sequence.
 Lemma transf_code:
   forall f pc i,
   f.(fn_code)!pc = Some i ->
   (transf_function f).(fn_code)!pc = Some i.
 Proof.
-Admitted.
-(*  intros. unfold transf_function. assumption.
-Qed. *)
+  intros.
+  assert (Ple pc (max_pc_function f)) as LE.
+  { eapply max_pc_function_sound; eassumption. }
+  unfold transf_function.
+  destruct canary_needed; cbn. 2: assumption.
+  rewrite entry_sequence_remain. assumption.
+  unfold Ple, Plt in *. lia.
+Qed.
 
 Definition match_regs (fn : function) (rs rs' : regset) :=
   (forall r, (r <= RTL.max_reg_function fn)%positive -> Val.lessdef (rs#r) (rs'#r) ) /\(
