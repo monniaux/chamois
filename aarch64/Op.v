@@ -1890,5 +1890,5 @@ Definition builtin_arg_ok
   | _ => builtin_arg_ok_1 ba c
   end.  
 
-Definition getcanary := None.
+Definition getcanary : option instruction := None.
 Definition clearcanary := if Archi.canary64 then Olongconst Int64.zero else Ointconst Int.zero.
