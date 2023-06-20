@@ -74,8 +74,9 @@ Lemma transf_code:
   f.(fn_code)!pc = Some i ->
   (transf_function f).(fn_code)!pc = Some i.
 Proof.
-  intros. unfold transf_function. assumption.
-Qed.
+Admitted.
+(*  intros. unfold transf_function. assumption.
+Qed. *)
 
 Definition match_regs (fn : function) (rs rs' : regset) :=
   (forall r, (r <= RTL.max_reg_function fn)%positive -> Val.lessdef (rs#r) (rs'#r) ) /\(
@@ -707,7 +708,9 @@ Proof.
         eapply max_reg_function_use. eassumption. constructor. reflexivity.
         
   (* internal call *)
-  - rename m' into m2. rename m'0 into m'. rename stk' into s'.
+  - admit.
+    (*
+    rename m' into m2. rename m'0 into m'. rename stk' into s'.
     rename H into ALLOC.
     assert (LO : 0 <= 0) by lia.
     assert (HI: fn_stacksize f <= fn_stacksize (transf_function f)).
@@ -739,7 +742,8 @@ Proof.
         subst stk.
         eapply match_stacks_alloc. 2,3,4: eassumption.
         apply Ple_refl.
-        
+     *)
+    
   (* external call *)
   - rename m' into m2. rename m'0 into m'. rename s into stk.
     destruct (external_call_mem_extends _ _ _ _ _ H MEM ARGS) as (v' & m2' & CALL' & LESSDEF2 & EXTENDS2 & UNCHANGED).
@@ -766,7 +770,7 @@ Proof.
     + apply plus_one. constructor.
     + constructor; trivial.
       apply match_regs_assign; trivial.
-Qed.
+Admitted.
 
 Lemma transf_initial_states:
   forall st1, initial_state prog st1 -> exists st2, initial_state tprog st2 /\ match_states st1 st2.

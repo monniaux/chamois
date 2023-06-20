@@ -171,6 +171,7 @@ let print_operation reg pp = function
       fprintf pp "%a ?%s %a : %a"
          (print_condition reg) (c, args)
          (PrintAST.name_of_type ty) reg r1 reg r2
+  | Ogetcanary, [] -> fprintf pp "getcanary"
   | _ -> fprintf pp "<bad operator>"
 
 
