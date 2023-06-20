@@ -37,14 +37,19 @@ Definition entry_sequence entrypoint offset tmpreg code0 :=
   end.
                 
 Definition transf_function (f : function) : function :=
+  let needed := canary_needed f in
   let tmpreg := Pos.succ (max_reg_function f) in
   let next_pc := Pos.succ (max_pc_function f) in
   let offset := Ptrofs.repr f.(fn_stacksize) in
   {| fn_sig := f.(fn_sig);
      fn_params := f.(fn_params);
-     fn_code := fst (entry_sequence f.(fn_entrypoint) offset tmpreg (f.(fn_code), next_pc));
-     fn_stacksize := f.(fn_stacksize) + (canary_size f);
-     fn_entrypoint := next_pc |}.
+     fn_code :=
+      if needed
+      then
+        fst (entry_sequence f.(fn_entrypoint) offset tmpreg (f.(fn_code), next_pc))
+      else f.(fn_code);
+    fn_stacksize :=f.(fn_stacksize) + (canary_size f);
+    fn_entrypoint := if needed then next_pc else f.(fn_entrypoint) |}.
 
 Definition transf_fundef (fd: fundef) : fundef :=
   transf_fundef transf_function fd.
