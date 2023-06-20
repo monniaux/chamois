@@ -247,6 +247,7 @@ let print_operation reg pp = function
   | Osingle_of_bits, [r1] -> fprintf pp "single_of_bits(%a)" reg r1
   | Ofloat_of_bits, [r1] -> fprintf pp "float_of_bits(%a)" reg r1
   | Oselectl, [rb;rt;rf] -> fprintf pp "selectl(b:%a, t:%a, f:%a)" reg rb reg rt reg rf
+  | Ogetcanary, [] -> fprintf pp "getcanary"
   | _ -> fprintf pp "<bad operator>"
 
 let print_addressing reg pp = function
