@@ -69,7 +69,35 @@ Proof.
   eapply function_ptr_translated; eauto.
 Qed.
 
+Lemma code_append_remain: forall pc' st fop (LT: Plt pc' (snd st)),
+    (fst (code_append st fop)) ! pc' = (fst st) ! pc'.
+Proof.
+  unfold code_append, Plt. intros.
+  destruct st as (co, pc). cbn in *.
+  apply PTree.gso. lia.
+Qed.
+
+Lemma code_append_incr: forall st fop,
+    (snd (code_append st fop)) = Pos.succ (snd st).
+Proof.
+  unfold code_append. intros.
+  destruct st as (co, pc). reflexivity.
+Qed.
+
+Ltac rew_code_append_remain := rewrite code_append_remain by (repeat rewrite code_append_incr ; unfold Plt in *; cbn; lia).
+
+Lemma entry_sequence_remain: forall pc' entrypoint offset tmpreg co pc
+  (LT: Plt pc' pc),
+    (fst (entry_sequence entrypoint offset tmpreg (co, pc))) ! pc' = co ! pc'.
+Proof.
+  intros. unfold entry_sequence.
+  destruct getcanary. 2: reflexivity.
+  repeat rew_code_append_remain.
+  reflexivity.
+Qed.
+
 Local Opaque canary_needed entry_sequence.
+
 Lemma transf_code:
   forall f pc i,
   f.(fn_code)!pc = Some i ->
