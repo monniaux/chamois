@@ -1347,3 +1347,6 @@ Definition builtin_arg_ok
   | (BA _ | BA_splitlong (BA _) (BA _)) => true
   | _ => builtin_arg_ok_1 ba c
   end.  
+
+Definition getcanary := None.
+Definition clearcanary := Ointconst Int.zero.
