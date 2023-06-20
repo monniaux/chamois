@@ -8,6 +8,79 @@ Require Import Linking Values Memory Globalenvs Events Smallstep.
 Require Import Registers Op RTL.
 Require Import Canary.
 
+Lemma code_append_remain: forall pc' (st : code * node) fop (LT: Plt pc' (snd st)),
+    (fst (code_append st fop)) ! pc' = (fst st) ! pc'.
+Proof.
+  unfold code_append, Plt. intros.
+  destruct st as (co, pc). cbn in *.
+  apply PTree.gso. lia.
+Qed.
+
+Lemma code_append_incr: forall (st : code * node) fop,
+    (snd (code_append st fop)) = Pos.succ (snd st).
+Proof.
+  unfold code_append. intros.
+  destruct st as (co, pc). reflexivity.
+Qed.
+
+Ltac rew_code_append_remain := rewrite code_append_remain by (repeat rewrite code_append_incr ; unfold Plt in *; cbn; unfold node in *; lia).
+
+Lemma entry_sequence_remain: forall pc' entrypoint offset tmpreg st
+  (LT: Plt pc' (snd st)),
+    (fst (entry_sequence entrypoint offset tmpreg st)) ! pc' = (fst st) ! pc'.
+Proof.
+  intros. unfold entry_sequence.
+  destruct getcanary. 2: reflexivity.
+  repeat rew_code_append_remain.
+  reflexivity.
+Qed.
+
+Lemma entry_sequence_incr: forall entrypoint offset tmpreg st,
+    Ple (snd st) (snd (entry_sequence entrypoint offset tmpreg st)).
+Proof.
+  intros. unfold entry_sequence.
+  destruct getcanary. 2: apply Ple_refl.
+  repeat rewrite code_append_incr.
+  unfold Ple. unfold node in *. lia.
+Qed.
+
+Lemma crash_sequence_remain: forall pc' st (LT: Plt pc' (snd st)),
+    (fst (crash_sequence st)) ! pc' = (fst st) ! pc'.
+Proof.
+  intros. unfold crash_sequence. rew_code_append_remain.
+  reflexivity.
+Qed.
+
+Lemma crash_sequence_incr: forall st,
+    Plt (snd st) (snd (crash_sequence st)).
+Proof.
+  unfold crash_sequence. intros.
+  rewrite code_append_incr.
+  unfold Plt, node; lia.
+Qed.
+
+Local Opaque canary_needed entry_sequence crash_sequence.
+
+Lemma transf_code:
+  forall f pc i,
+  f.(fn_code)!pc = Some i ->
+  (transf_function f).(fn_code)!pc = Some i.
+Proof.
+  intros.
+  assert (Ple pc (max_pc_function f)) as LE.
+  { eapply max_pc_function_sound; eassumption. }
+  unfold transf_function.
+  destruct canary_needed; cbn. 2: assumption.
+  rewrite crash_sequence_remain.
+  - rewrite entry_sequence_remain.
+    + cbn. assumption.
+    + unfold Ple, Plt in *. cbn. lia.
+  - match goal with | |- context [ entry_sequence ?a ?b ?c ?d ] =>
+                        pose proof (entry_sequence_incr a b c d) end.
+    unfold Ple, Plt, node in *. cbn in *. lia.
+Qed.
+
+Local Transparent canary_needed.
 Lemma canary_size_0_if_incorrect_size: forall f,
     f.(fn_stacksize) < 0 -> canary_size f = 0.
 Proof.
@@ -67,49 +140,6 @@ Proof.
   eapply functions_translated; eauto.
   rewrite symbols_preserved. destruct (Genv.find_symbol ge id); try congruence.
   eapply function_ptr_translated; eauto.
-Qed.
-
-Lemma code_append_remain: forall pc' st fop (LT: Plt pc' (snd st)),
-    (fst (code_append st fop)) ! pc' = (fst st) ! pc'.
-Proof.
-  unfold code_append, Plt. intros.
-  destruct st as (co, pc). cbn in *.
-  apply PTree.gso. lia.
-Qed.
-
-Lemma code_append_incr: forall st fop,
-    (snd (code_append st fop)) = Pos.succ (snd st).
-Proof.
-  unfold code_append. intros.
-  destruct st as (co, pc). reflexivity.
-Qed.
-
-Ltac rew_code_append_remain := rewrite code_append_remain by (repeat rewrite code_append_incr ; unfold Plt in *; cbn; lia).
-
-Lemma entry_sequence_remain: forall pc' entrypoint offset tmpreg co pc
-  (LT: Plt pc' pc),
-    (fst (entry_sequence entrypoint offset tmpreg (co, pc))) ! pc' = co ! pc'.
-Proof.
-  intros. unfold entry_sequence.
-  destruct getcanary. 2: reflexivity.
-  repeat rew_code_append_remain.
-  reflexivity.
-Qed.
-
-Local Opaque canary_needed entry_sequence.
-
-Lemma transf_code:
-  forall f pc i,
-  f.(fn_code)!pc = Some i ->
-  (transf_function f).(fn_code)!pc = Some i.
-Proof.
-  intros.
-  assert (Ple pc (max_pc_function f)) as LE.
-  { eapply max_pc_function_sound; eassumption. }
-  unfold transf_function.
-  destruct canary_needed; cbn. 2: assumption.
-  rewrite entry_sequence_remain. assumption.
-  unfold Ple, Plt in *. lia.
 Qed.
 
 Definition match_regs (fn : function) (rs rs' : regset) :=
