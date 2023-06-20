@@ -253,6 +253,7 @@ Definition eval_static_operation (op: operation) (vl: list aval): aval :=
   | Osingle_of_bits, v1::nil => single_of_bits v1
   | Ofloat_of_bits, v1::nil => float_of_bits v1
   | Oselectl, vb::vt::vf::nil => select01_long vb vt vf
+  | Ogetcanary, nil => canary_aval
   | _, _ => Vbot
   end.
 

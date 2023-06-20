@@ -228,7 +228,8 @@ Inductive operation : Type :=
   | Obits_of_float
   | Osingle_of_bits
   | Ofloat_of_bits
-  | Oselectl.
+  | Oselectl
+  | Ogetcanary.
 
 (** Addressing modes.  [r1], [r2], etc, are the arguments to the
   addressing. *)
@@ -508,6 +509,7 @@ Definition eval_operation
   | OEflts, v1::v2::nil => Some (Val.cmpfs Clt v1 v2)
   | OEfles, v1::v2::nil => Some (Val.cmpfs Cle v1 v2)
   | Oselectl, vb::vt::vf::nil => Some (Val.normalize (ExtValues.select01_long vb vt vf) Tlong)
+  | Ogetcanary, nil => Some canary_val                                      
   | _, _ => None
   end.
 
@@ -734,6 +736,7 @@ Definition type_of_operation (op: operation) : list typ * typ :=
   | Osingle_of_bits => (Tint :: nil, Tsingle)
   | Ofloat_of_bits => (Tlong :: nil, Tfloat)
   | Oselectl => (Tint :: Tlong :: Tlong :: nil, Tlong)
+  | Ogetcanary => (nil, canary_type)
   end.
 
 Definition type_of_addressing (addr: addressing) : list typ :=
@@ -1059,6 +1062,8 @@ Proof with (try exact I; try reflexivity; auto using Val.Vptr_has_type).
     apply Val.normalize_type.
     destruct Int.eq; cbn; trivial.
     apply Val.normalize_type.
+  (* getcanary *)
+  - apply canary_has_type.
 Qed.
 
 (* This should not be simplified to "false" because it breaks proofs elsewhere. *)
@@ -1933,6 +1938,8 @@ Proof.
     destruct (Int.eq i Int.one).
     + auto using Val.normalize_inject.
     + destruct (Int.eq i Int.zero); cbn; auto using Val.normalize_inject.
+  (* getcanary *)
+  - apply canary_inject.    
 Qed.
 
 Lemma eval_addressing_inj:
@@ -2192,5 +2199,5 @@ Definition builtin_arg_ok
   | _ => builtin_arg_ok_1 ba c
   end.
 
-Definition getcanary : option operation := None.
+Definition getcanary : option operation := Some Ogetcanary.
 Definition clearcanary := if Archi.canary64 then Olongconst Int64.zero else Ointconst Int.zero.

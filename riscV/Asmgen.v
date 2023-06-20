@@ -996,6 +996,9 @@ Definition transl_op
       do rt <- ireg_of t;
       do rf <- ireg_of f;
       OK (Pselectl rd rb rt rf :: k)
+| Ogetcanary, nil =>
+      do rd <- ireg_of res;
+      OK (Pgetcanary rd :: k)
   | _, _ =>
       Error(msg "Asmgen.transl_op")
   end.

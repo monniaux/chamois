@@ -128,6 +128,7 @@ Definition needs_of_operation (op: operation) (nv: nval): list nval :=
   | Osingle_of_bits => op1 (default nv)
   | Ofloat_of_bits => op1 (default nv)
   | Oselectl => All :: nv :: nv :: nil
+  | Ogetcanary => nil
   end.
 
 Definition operation_is_redundant (op: operation) (nv: nval): bool :=

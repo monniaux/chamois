@@ -350,8 +350,8 @@ Inductive instruction : Type :=
   | Pbuiltin: external_function -> list (builtin_arg preg)
               -> builtin_res preg -> instruction    (**r built-in function (pseudo) *)
   | Pselectl (rd: ireg) (rb: ireg0) (rt: ireg0) (rf: ireg0)
-  | Pnop (real: bool).                             (**r nop instruction *)
-
+  | Pnop (real: bool)                             (**r nop instruction *)
+  | Pgetcanary (rd: ireg). 
 
 (** The pseudo-instructions are the following:
 
@@ -935,7 +935,8 @@ Definition exec_instr (f: function) (i: instruction) (rs: regset) (m: mem) : out
       Next (nextinstr (rs#d <- (Val.float_of_bits rs#s))) m
 
 
-(** Pseudo-instructions *)
+  (** Pseudo-instructions *)
+  | Pgetcanary rd => Next (nextinstr (rs #rd <- canary_val)) m
   | Pallocframe sz pos =>
       let (m1, stk) := Mem.alloc m 0 sz in
       let sp := (Vptr stk Ptrofs.zero) in

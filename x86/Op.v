@@ -1441,7 +1441,7 @@ Proof.
   apply Val.select_inject; auto.  
   destruct (eval_condition c vl1 m1) eqn:?; auto.
   right; symmetry; eapply eval_condition_inj; eauto.
-  constructor.
+  apply canary_inject.
 Qed.
 
 End EVAL_COMPAT.

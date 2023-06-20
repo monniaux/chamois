@@ -3008,3 +3008,9 @@ Proof.
   unfold canary_val, canary_type.
   destruct Archi.canary64; constructor.
 Qed.
+
+Lemma canary_inject : forall F, Val.inject F canary_val canary_val.
+Proof.
+  intro. unfold canary_val.
+  destruct Archi.canary64; constructor.
+Qed.

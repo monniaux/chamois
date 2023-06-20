@@ -175,7 +175,7 @@ Definition eval_static_operation (op: operation) (vl: list aval): aval :=
   | Osingleoflong, v1::nil => singleoflong v1
   | Ocmp c, _ => of_optbool (eval_static_condition c vl)
   | Osel c ty, v1::v2::vl => select (eval_static_condition c vl) v1 v2
-  | Ogetcanary, nil => Num Pbot
+  | Ogetcanary, nil => canary_aval
   | _, _ => Vbot
   end.
 
@@ -316,7 +316,6 @@ Proof.
   apply binop_float_sound; auto.
   apply of_optbool_sound. eapply eval_static_condition_sound; eauto.
   apply select_sound; auto. eapply eval_static_condition_sound; eauto.
-  apply canary_aval_sound.
 Qed.
 (*
 Theorem eval_static_addressing_sound_none:

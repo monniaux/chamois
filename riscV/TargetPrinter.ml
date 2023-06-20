@@ -482,6 +482,16 @@ module Target : TARGET =
          fprintf oc "	fcvt.d.s	%a, %a\n" freg fd freg fs
       | Pfcvtsd (fd, fs) ->
          fprintf oc "	fcvt.s.d	%a, %a\n" freg fd freg fs
+      | Pgetcanary rd ->
+         begin
+           match Configuration.system with
+           | "linux" ->
+              fprintf oc "	la	%a, __stack_chk_guard\n" ireg rd;
+              fprintf oc "	l%c	%a, 0(%a)\n"
+                (if Archi.canary64 then 'd' else 'w')
+                ireg rd ireg rd;
+           | _ -> failwith "-fstack-protector available only on Linux"
+         end
 
       (* Pseudo-instructions expanded in Asmexpand *)
       | Pselectl(_, _, _, _) ->

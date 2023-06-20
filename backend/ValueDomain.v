@@ -5865,4 +5865,5 @@ Global Hint Resolve cnot_sound symbol_address_sound
        bits_of_single_sound bits_of_float_sound
        single_of_bits_sound float_of_bits_sound
        normalize_copy_sound copy_sound
+       canary_aval_sound
        vundef_ntop1 vundef_ntop2 : va.
