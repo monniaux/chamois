@@ -32,7 +32,7 @@ Definition entry_sequence entrypoint offset tmpreg (code0 : code * node) : code 
       let code1 := code_append code0
                      (fun pc => Iop canary_op nil tmpreg (Pos.succ pc)) in
       let code2 := code_append code1
-                               (fun pc => Istore canary_chunk (Ainstack offset) nil tmpreg (Pos.succ pc)) in
+                               (fun pc => Istore canary_chunk (Ainstack (Ptrofs.repr offset)) nil tmpreg (Pos.succ pc)) in
       code_append code2 (fun _ => Iop clearcanary nil tmpreg entrypoint)
   end.
 
@@ -46,7 +46,7 @@ Definition transf_function (f : function) : function :=
   let needed := canary_needed f in
   let tmpreg := Pos.succ (max_reg_function f) in
   let next_pc := Pos.succ (max_pc_function f) in
-  let offset := Ptrofs.repr f.(fn_stacksize) in
+  let offset := f.(fn_stacksize) in
   {| fn_sig := f.(fn_sig);
      fn_params := f.(fn_params);
      fn_code :=

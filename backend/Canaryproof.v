@@ -498,6 +498,8 @@ Qed.
 
 Lemma entry_sequence_exec:
   forall entrypoint f f' pc0 stk stk' sp rs rs' m m' offset tmpreg
+        canary_op
+        (CANARY : getcanary = Some canary_op)
         (OFFSET_OK : fn_stacksize f <= offset)
         (TMPREG : Ple (max_reg_function f) tmpreg)
         (VALID_SP: Mem.valid_block m sp)
@@ -506,9 +508,13 @@ Lemma entry_sequence_exec:
         (REGS : match_regs f rs rs')
         (MEM: Mem.extends m m')                       
         (STACKS: match_stacks sp m m' stk stk')
-    (INS0 : f'.(fn_code) ! pc0 = (fst (entry_sequence entrypoint offset tmpreg (f.(fn_code), pc0))) ! pc0)
-    (INS1 : f'.(fn_code) ! (Pos.succ pc0) = (fst (entry_sequence entrypoint offset tmpreg (f.(fn_code), pc0))) ! (Pos.succ pc0))
-    (INS2 : f'.(fn_code) ! (Pos.succ (Pos.succ pc0)) = (fst (entry_sequence entrypoint offset tmpreg (f.(fn_code), pc0))) ! (Pos.succ (Pos.succ pc0))),
+        (INS0 : f'.(fn_code) ! pc0 = Some
+           (Iop canary_op nil tmpreg (Pos.succ pc0)))
+        (INS1 : f'.(fn_code) ! (Pos.succ pc0) = Some
+           (Istore canary_chunk (Ainstack (Ptrofs.repr offset))
+                                nil tmpreg (Pos.succ pc0)))
+        (INS2 : f'.(fn_code) ! (Pos.succ (Pos.succ pc0)) = Some
+              (Iop clearcanary nil tmpreg entrypoint)),
     exists rs2' m2',
         canary_perm m2' f sp /\
         match_regs f rs rs2' /\
@@ -802,9 +808,13 @@ Proof.
     destruct (Mem.alloc_extends _ _ _ _ _ _ _ _ MEM ALLOC LO HI) as (m2' & ALLOC' & EXTENDS').
     destruct (canary_needed f) eqn:NEEDED.
     + admit.
+      (* eexists. split. eapply plus_left' with (t1:=E0) (t2:=E0). 3: reflexivity.
+      * apply exec_function_internal. eassumption.
+      * Check (entry_sequence_exec (fn_entrypoint f) f (transf_function f)).
+        admit.
+      *  *)
     + eexists. split.
-      * apply plus_one. apply exec_function_internal.
-        eassumption.
+      * apply plus_one. apply exec_function_internal. eassumption.
       * assert (fn_entrypoint (transf_function f) = fn_entrypoint f) as ENTRYPOINT.
         { unfold transf_function. rewrite NEEDED. reflexivity. }
         rewrite ENTRYPOINT.
