@@ -496,6 +496,28 @@ Proof.
     constructor.
 Qed.
 
+Lemma entry_sequence_exec:
+  forall entrypoint f f' pc0 stk stk' sp rs rs' m m' offset tmpreg
+        (OFFSET_OK : fn_stacksize f <= offset)
+        (TMPREG : Ple (max_reg_function f) tmpreg)
+        (VALID_SP: Mem.valid_block m sp)
+        (CANARY_PERM : canary_perm m' f sp)
+        (OUT_OF_BOUNDS : f_out_of_bounds m f sp)                       
+        (REGS : match_regs f rs rs')
+        (MEM: Mem.extends m m')                       
+        (STACKS: match_stacks sp m m' stk stk')
+    (INS0 : f'.(fn_code) ! pc0 = (fst (entry_sequence entrypoint offset tmpreg (f.(fn_code), pc0))) ! pc0)
+    (INS1 : f'.(fn_code) ! (Pos.succ pc0) = (fst (entry_sequence entrypoint offset tmpreg (f.(fn_code), pc0))) ! (Pos.succ pc0))
+    (INS2 : f'.(fn_code) ! (Pos.succ (Pos.succ pc0)) = (fst (entry_sequence entrypoint offset tmpreg (f.(fn_code), pc0))) ! (Pos.succ (Pos.succ pc0))),
+    exists rs2' m2',
+        canary_perm m2' f sp /\
+        match_regs f rs rs2' /\
+        Mem.extends m m2' /\                       
+    plus step tge
+         (State stk f (Vptr sp Ptrofs.zero) pc0 rs m) E0
+         (State stk f (Vptr sp Ptrofs.zero) entrypoint rs2' m2').
+Admitted.
+
 Lemma step_simulation:
   forall s1 t s2 (STEP : step ge s1 t s2)
   s1' (MS: match_states s1 s1'),
@@ -772,41 +794,42 @@ Proof.
         eapply max_reg_function_use. eassumption. constructor. reflexivity.
         
   (* internal call *)
-  - admit.
-    (*
-    rename m' into m2. rename m'0 into m'. rename stk' into s'.
+  - rename m' into m2. rename m'0 into m'. rename stk' into s'.
     rename H into ALLOC.
     assert (LO : 0 <= 0) by lia.
     assert (HI: fn_stacksize f <= fn_stacksize (transf_function f)).
     { cbn. pose proof (canary_size_nonneg f). lia. }
     destruct (Mem.alloc_extends _ _ _ _ _ _ _ _ MEM ALLOC LO HI) as (m2' & ALLOC' & EXTENDS').
-    eexists. split.
-    + apply plus_one. apply exec_function_internal.
-      eassumption.
-    + cbn.
-      apply match_regular_states; trivial.
-      * eapply Mem.valid_new_block; eassumption.
-      * unfold canary_perm. intros ofs RANGE.
-        eapply Mem.perm_alloc_2. exact ALLOC'.
-        cbn.
-        assert (f.(fn_stacksize) < 0 \/ f.(fn_stacksize) >= 0) as ZZ by lia.
-        destruct ZZ.
-        { rewrite canary_size_0_if_incorrect_size in RANGE by assumption.
-          lia. }
-        lia.
-      * unfold f_out_of_bounds. intros ofs RANGE.
-        unfold loc_out_of_bounds. intro PERM.
-        pose proof (Mem.perm_alloc_3 _ _ _ _ _ ALLOC _ _ _ PERM).
-        lia.
-      * apply match_regs_params. assumption.
-        apply Forall_forall. intros.
-        apply max_reg_function_params. assumption.
-      * assert (stk = Mem.nextblock m).
-        { eapply Mem.alloc_result; eassumption. }
-        subst stk.
-        eapply match_stacks_alloc. 2,3,4: eassumption.
-        apply Ple_refl.
-     *)
+    destruct (canary_needed f) eqn:NEEDED.
+    + admit.
+    + eexists. split.
+      * apply plus_one. apply exec_function_internal.
+        eassumption.
+      * assert (fn_entrypoint (transf_function f) = fn_entrypoint f) as ENTRYPOINT.
+        { unfold transf_function. rewrite NEEDED. reflexivity. }
+        rewrite ENTRYPOINT.
+        apply match_regular_states; trivial.
+        -- eapply Mem.valid_new_block; eassumption.
+        -- unfold canary_perm. intros ofs RANGE.
+           eapply Mem.perm_alloc_2. exact ALLOC'.
+           cbn.
+           assert (f.(fn_stacksize) < 0 \/ f.(fn_stacksize) >= 0) as ZZ by lia.
+           destruct ZZ.
+           { rewrite canary_size_0_if_incorrect_size in RANGE by assumption.
+             lia. }
+           lia.
+        -- unfold f_out_of_bounds. intros ofs RANGE.
+           unfold loc_out_of_bounds. intro PERM.
+           pose proof (Mem.perm_alloc_3 _ _ _ _ _ ALLOC _ _ _ PERM).
+           lia.
+        -- apply match_regs_params. assumption.
+           apply Forall_forall. intros.
+           apply max_reg_function_params. assumption.
+        -- assert (stk = Mem.nextblock m).
+           { eapply Mem.alloc_result; eassumption. }
+           subst stk.
+           eapply match_stacks_alloc. 2,3,4: eassumption.
+           apply Ple_refl.
     
   (* external call *)
   - rename m' into m2. rename m'0 into m'. rename s into stk.
