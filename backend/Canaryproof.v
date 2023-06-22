@@ -735,7 +735,32 @@ Proof.
   intros r' IN.
   apply H. right. assumption.
 Qed.
-                                         
+
+Lemma match_stacks_create_frame: forall
+    s s' stk sp m m' m2 m2' m2'' sz extra ofs v
+  (PLE: Ple sp stk)
+  (STACKS: match_stacks sp m m' s s')
+  (ALLOC: Mem.alloc m 0 sz = (m2, stk))
+  (ALLOC': Mem.alloc m' 0 (sz + extra) = (m2', stk))
+  (EXTENDS' : Mem.extends m2 m2')
+  (STORE' : Mem.store canary_chunk m2' stk ofs v =
+           Some m2''),
+    match_stacks sp m2 m2'' s s'.
+Proof.
+  induction s; intros; inv STACKS. { constructor. }
+  constructor; trivial.
+  - eapply canary_perm_store. 2: eassumption.
+    eapply canary_perm_alloc. 2: eassumption.
+    assumption.
+  - unfold f_out_of_bounds, loc_out_of_bounds in *. intros.
+    intro PERM2.
+    assert (sp0 <> stk) as NEQ by mylia.
+    pose proof (Mem.perm_alloc_4 _ _ _ _ _ ALLOC _ _ _ _ PERM2 NEQ) as PERM.
+    pose proof (OUT_OF_BOUNDS ofs0 BEYOND).
+    contradiction.
+  - eapply IHs; try eassumption. mylia.
+Qed.
+
 Lemma step_simulation:
   forall s1 t s2 (STEP : step ge s1 t s2)
   s1' (MS: match_states s1 s1'),
@@ -1092,7 +1117,15 @@ Proof.
            unfold canary_offset in RANGE.
            pose proof (f_padding_nonneg f).
            lia.
-        -- admit.
+        -- eapply match_stacks_create_frame.
+           apply Ple_refl.
+           { rewrite (Mem.alloc_result _ _ _ _ _ ALLOC).
+             exact STACKS.
+           }
+           exact ALLOC.
+           exact ALLOC'.
+           exact EXTENDS'.
+           exact STORE'.
     + eexists. split.
       * apply plus_one. apply exec_function_internal. eassumption.
       * assert (fn_entrypoint (transf_function f) = fn_entrypoint f) as ENTRYPOINT.
@@ -1147,7 +1180,7 @@ Proof.
     + apply plus_one. constructor.
     + constructor; trivial.
       apply match_regs_assign; trivial.
-Admitted.
+Qed.
 
 Lemma transf_initial_states:
   forall st1, initial_state prog st1 -> exists st2, initial_state tprog st2 /\ match_states st1 st2.
