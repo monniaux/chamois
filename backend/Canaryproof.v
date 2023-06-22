@@ -34,11 +34,11 @@ Proof.
   destruct st as (co, pc). reflexivity.
 Qed.
 
-Lemma code_append_set: forall co pc fop,
-    (fst (code_append (co, pc) fop)) ! pc = Some (fop pc).
+Lemma code_append_set: forall st fop pc (EQ : pc = (snd st)),
+    (fst (code_append st fop)) ! pc = Some (fop pc).
 Proof.
-  unfold code_append. intros.
-  cbn. apply PTree.gss.
+  unfold code_append. intros. cbn.
+  destruct st. cbn in *. subst. apply PTree.gss.
 Qed.
 
 Ltac rew_code_append_remain := rewrite code_append_remain by (repeat rewrite code_append_incr ; unfold Plt in *; cbn; unfold node in *; lia).
@@ -543,7 +543,7 @@ Lemma entry_sequence0: forall f
     exists canary_op, getcanary = Some canary_op /\
     (transf_function f).(fn_code) ! ((transf_function f).(fn_entrypoint)) = Some
                (Iop canary_op nil (Pos.succ (max_reg_function f))
-                          (Pos.succ (Pos.succ (max_pc_function f)))).
+                          ((max_pc_function f) + 2)%positive).
 Proof.
   intros. unfold transf_function. rewrite NEEDED. cbn.
   pose proof (canary_exists_if_needed f NEEDED) as CANARY.
@@ -557,7 +557,32 @@ Proof.
   unfold entry_sequence. rewrite CANARY_OP.
   rewrite code_append_remain. 2: mylia.
   rewrite code_append_remain. 2: mylia.
-  rewrite code_append_set. reflexivity.
+  rewrite code_append_set by reflexivity.
+  repeat f_equal. lia.
+Qed.
+
+Local Transparent canary_needed.
+Local Opaque code_append entry_sequence.
+
+Lemma entry_sequence1: forall f
+    (NEEDED: canary_needed f = true),
+    (transf_function f).(fn_code) ! (max_pc_function f + 2)%positive = Some
+      (Istore canary_chunk (Ainstack (Ptrofs.repr (f.(fn_stacksize)))) nil
+         (Pos.succ (max_reg_function f)) ((max_pc_function f) + 3)%positive).
+Proof.
+  intros. unfold transf_function. rewrite NEEDED. cbn.
+  pose proof (canary_exists_if_needed f NEEDED) as CANARY.
+  destruct getcanary as [canary_op | ] eqn:CANARY_OP. 2: contradiction.
+  clear CANARY.
+  rewrite crash_sequence_remain.
+  2: use_entry_sequence_incr2; mylia.
+  Local Transparent entry_sequence.
+  unfold entry_sequence. rewrite CANARY_OP.
+  rewrite code_append_remain.
+  2: repeat rewrite code_append_incr; mylia.
+  rewrite code_append_set.
+  { repeat f_equal. lia. }
+  rewrite code_append_incr. cbn. lia.
 Qed.
   
 Lemma step_simulation:
@@ -851,6 +876,14 @@ Proof.
         { eapply exec_Iop.
           exact OP0.
           apply eval_getcanary. assumption.
+        }
+        eapply star_left with (t1:=E0) (t2:=E0). 3: reflexivity.
+        { eapply exec_Istore.
+          { apply entry_sequence1. assumption. }
+          reflexivity. cbn.
+          apply Mem.storebytes_store.
+          2: admit. (* align_chunk *)
+          admit.
         }
         admit.
       * admit.
