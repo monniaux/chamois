@@ -8,6 +8,15 @@ Require Import Linking Values Memory Globalenvs Events Smallstep.
 Require Import Registers Op RTL.
 Require Import Canary.
 
+Lemma eval_getcanary: forall canary_op
+    (GET : getcanary = Some canary_op)
+    (F V: Type) (genv: Genv.t F V) sp m,                         
+    eval_operation genv sp canary_op nil m = Some canary_val.
+Proof.
+  intros.
+  unfold getcanary in *; inv GET; reflexivity.
+Qed.
+
 Ltac mylia := unfold node, Ple, Plt in *; cbn in *; lia.
 
 Lemma code_append_remain: forall pc' (st : code * node) fop (LT: Plt pc' (snd st)),
@@ -531,7 +540,7 @@ Qed.
 
 Lemma entry_sequence0: forall f
     (NEEDED: canary_needed f = true),
-    exists canary_op,
+    exists canary_op, getcanary = Some canary_op /\
     (transf_function f).(fn_code) ! ((transf_function f).(fn_entrypoint)) = Some
                (Iop canary_op nil (Pos.succ (max_reg_function f))
                           (Pos.succ (Pos.succ (max_pc_function f)))).
@@ -543,6 +552,7 @@ Proof.
   exists canary_op.
   rewrite crash_sequence_remain.
   2: use_entry_sequence_incr2; mylia.
+  split. reflexivity.
   Local Transparent entry_sequence.
   unfold entry_sequence. rewrite CANARY_OP.
   rewrite code_append_remain. 2: mylia.
@@ -833,12 +843,17 @@ Proof.
     { cbn. pose proof (canary_size_nonneg f). lia. }
     destruct (Mem.alloc_extends _ _ _ _ _ _ _ _ MEM ALLOC LO HI) as (m2' & ALLOC' & EXTENDS').
     destruct (canary_needed f) eqn:NEEDED.
-    + admit.
-      (* eexists. split. eapply plus_left' with (t1:=E0) (t2:=E0). 3: reflexivity.
-      * apply exec_function_internal. eassumption.
-      * Check (entry_sequence_exec (fn_entrypoint f) f (transf_function f)).
+    + destruct (entry_sequence0 _ NEEDED) as (canary_op & CANARY_OP & OP0).
+      eexists. split.
+      * eapply plus_left with (t1:=E0) (t2:=E0). 3: reflexivity.
+        { constructor. eassumption. }
+        eapply star_left with (t1:=E0) (t2:=E0). 3: reflexivity.
+        { eapply exec_Iop.
+          exact OP0.
+          apply eval_getcanary. assumption.
+        }
         admit.
-      *  *)
+      * admit.
     + eexists. split.
       * apply plus_one. apply exec_function_internal. eassumption.
       * assert (fn_entrypoint (transf_function f) = fn_entrypoint f) as ENTRYPOINT.
