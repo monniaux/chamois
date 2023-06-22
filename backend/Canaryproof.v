@@ -8,14 +8,57 @@ Require Import Linking Values Memory Globalenvs Events Smallstep.
 Require Import Registers Op RTL.
 Require Import Canary.
 
+Lemma padding_correct : forall ofs al, (al | ofs + padding ofs al).
+Proof.
+  intros. unfold padding.
+  pose proof (Z_div_mod_eq_full ofs al) as EQ.
+  destruct zeq.
+  - rewrite e in EQ. rewrite Z.add_0_r in EQ.
+    rewrite Z.add_0_r.
+    exists (ofs / al). rewrite Z.mul_comm. assumption.
+  - replace (ofs + (al - ofs mod al)) with
+      (al * ((ofs / al) + 1)); cycle 1.
+    { rewrite EQ at 2. ring. }
+    exists (ofs / al + 1). ring.
+Qed.
+               
+Lemma canary_offset_correct: forall f,
+    ( align_chunk canary_chunk | canary_offset f).
+Proof.
+  unfold canary_offset. intros.
+  apply padding_correct.
+Qed.
+
+Lemma padding_nonneg: forall x al (POS : al > 0), 0 <= padding x al.
+Proof.
+  unfold padding. intros.
+  destruct zeq. lia.
+  assert (0 < al) as POS' by lia.
+  pose proof (Z.mod_pos_bound x al POS'). lia.
+Qed.
+
+Definition f_padding_nonneg f := padding_nonneg (fn_stacksize f) _ (align_chunk_pos canary_chunk).
+
+Lemma no_negative_stacksize : forall f,
+    canary_needed f = true -> 0 <= f.(fn_stacksize).
+Proof.
+  unfold canary_needed. intros.
+  destruct getcanary. 2: discriminate.
+  destruct zle. 2: discriminate.
+  assumption.
+Qed.
+  
 Lemma no_huge_stacksize : forall f,
-    canary_needed f = true -> 0 <= f.(fn_stacksize) <= Ptrofs.max_unsigned.
+    canary_needed f = true -> 0 <= (canary_offset f) <= Ptrofs.max_unsigned.
 Proof.
   unfold canary_needed. intros.
   destruct getcanary. 2: discriminate.
   destruct zle. 2: discriminate.
   destruct zle. 2: discriminate.
-  split; assumption.
+  split. 2: assumption.
+  unfold canary_offset.
+  pose proof (f_padding_nonneg f).
+  lia.
 Qed.
   
 Lemma eval_getcanary: forall canary_op
@@ -142,10 +185,10 @@ Proof.
 Qed.
 
 Local Transparent canary_needed.
-Lemma canary_size_0_if_incorrect_size: forall f,
-    f.(fn_stacksize) < 0 -> canary_size f = 0.
+Lemma extra_canary_size_0_if_incorrect_size: forall f,
+    f.(fn_stacksize) < 0 -> extra_canary_size f = 0.
 Proof.
-  unfold canary_size, canary_needed. intros.
+  unfold extra_canary_size, canary_needed. intros.
   destruct (zle 0 f.(fn_stacksize)); cbn; lia.
 Qed.
 
@@ -231,7 +274,7 @@ Proof.
 Qed.
 
 Definition canary_perm m f sp :=
-  Mem.range_perm m sp (f.(fn_stacksize)) (f.(fn_stacksize) + (canary_size f))
+  Mem.range_perm m sp (f.(fn_stacksize)) (f.(fn_stacksize) + (extra_canary_size f))
                  Cur Freeable.
 
 Definition f_out_of_bounds m f sp :=
@@ -516,10 +559,12 @@ Proof.
   - rewrite Regmap.gso by lia. auto.
 Qed.
 
-Lemma canary_size_nonneg: forall f, 0 <= canary_size f.
+Lemma extra_canary_size_nonneg: forall f, 0 <= extra_canary_size f.
 Proof.
-  unfold canary_size. intros.
+  unfold extra_canary_size. intros.
   destruct canary_needed. 2: lia.
+  pose proof (f_padding_nonneg f).
+  unfold canary_size.
   destruct Archi.canary64; lia.
 Qed.
 
@@ -604,7 +649,7 @@ Local Opaque code_append entry_sequence.
 Lemma entry_sequence1: forall f
     (NEEDED: canary_needed f = true),
     (transf_function f).(fn_code) ! (max_pc_function f + 2)%positive = Some
-      (Istore canary_chunk (Ainstack (Ptrofs.repr (f.(fn_stacksize)))) nil
+      (Istore canary_chunk (Ainstack (Ptrofs.repr (canary_offset f))) nil
          (Pos.succ (max_reg_function f)) ((max_pc_function f) + 3)%positive).
 Proof.
   intros. unfold transf_function. rewrite NEEDED. cbn.
@@ -664,12 +709,11 @@ Proof.
   apply IHparams. assumption.
 Qed.
 
-Lemma canary_encode_size : forall f, canary_needed f = true ->
+Lemma canary_encode_size :
   (Z.of_nat (Datatypes.length (encode_val canary_chunk canary_val))) =
-                                       (canary_size f).
+                                       canary_size.
 Proof.
   unfold canary_val, canary_chunk, canary_size. intros.
-  rewrite H.
   destruct Archi.canary64 ; cbn; reflexivity.
 Qed.
                                                                                 
@@ -953,27 +997,30 @@ Proof.
     rename H into ALLOC.
     assert (LO : 0 <= 0) by lia.
     assert (HI: fn_stacksize f <= fn_stacksize (transf_function f)).
-    { cbn. pose proof (canary_size_nonneg f). lia. }
+    { cbn. pose proof (extra_canary_size_nonneg f). lia. }
     destruct (Mem.alloc_extends _ _ _ _ _ _ _ _ MEM ALLOC LO HI) as (m2' & ALLOC' & EXTENDS').
     destruct (canary_needed f) eqn:NEEDED.
     + destruct (entry_sequence0 _ NEEDED) as (canary_op & CANARY_OP & OP0).
-      assert (Mem.range_perm m2' stk (fn_stacksize f)
-        (fn_stacksize f +
+      assert (Mem.range_perm m2' stk (canary_offset f)
+        (canary_offset f +
             Z.of_nat (Datatypes.length (encode_val canary_chunk canary_val)))
          Cur Writable) as RANGE_PERM.
-      { rewrite canary_encode_size with (f:=f) by assumption.
+      { rewrite canary_encode_size.
         intros ofs RANGE.
         unfold transf_function in ALLOC'.
         cbn in ALLOC'.
         apply Mem.perm_implies with (p1 := Freeable). 2: constructor.
         eapply Mem.perm_alloc_2. eassumption.
-        pose proof (no_huge_stacksize _ NEEDED).
+        unfold extra_canary_size. rewrite NEEDED.
+        unfold canary_offset in RANGE.
+        pose proof (no_negative_stacksize _ NEEDED).
+        pose proof (f_padding_nonneg f).
         lia.
       }
-      destruct (Mem.range_perm_storebytes m2' stk (fn_stacksize f) (encode_val canary_chunk canary_val) RANGE_PERM) as (m2'' & STOREBYTES).
-      assert (STORE' : Mem.store canary_chunk m2' stk (fn_stacksize f) canary_val = Some m2'').
+      destruct (Mem.range_perm_storebytes m2' stk (canary_offset f) (encode_val canary_chunk canary_val) RANGE_PERM) as (m2'' & STOREBYTES).
+      assert (STORE' : Mem.store canary_chunk m2' stk (canary_offset f) canary_val = Some m2'').
       { apply Mem.storebytes_store. assumption.
-        admit. (* align *)
+        apply canary_offset_correct.
       }
       destruct (eval_clearcanary _ _ tge (Vptr stk Ptrofs.zero) m2'') as (v' & CLEAR).
       eexists. split.
@@ -1004,7 +1051,7 @@ Proof.
            eapply Mem.perm_alloc_2. exact ALLOC'.
            assert (fn_stacksize f < 0 \/ fn_stacksize f >= 0) as ZZ by lia.
            destruct ZZ.
-           { rewrite canary_size_0_if_incorrect_size in RANGE by assumption.
+           { rewrite extra_canary_size_0_if_incorrect_size in RANGE by assumption.
              lia. }
            lia.
         -- intros ofs RANGE. unfold loc_out_of_bounds.
@@ -1021,6 +1068,8 @@ Proof.
            exact STORE'.
            intros ofs PERM RANGE.
            pose proof (Mem.perm_alloc_3 _ _ _ _ _ ALLOC _ _ _ PERM).
+           unfold canary_offset in RANGE.
+           pose proof (f_padding_nonneg f).
            lia.
         -- admit.
     + eexists. split.
@@ -1035,7 +1084,7 @@ Proof.
            cbn.
            assert (f.(fn_stacksize) < 0 \/ f.(fn_stacksize) >= 0) as ZZ by lia.
            destruct ZZ.
-           { rewrite canary_size_0_if_incorrect_size in RANGE by assumption.
+           { rewrite extra_canary_size_0_if_incorrect_size in RANGE by assumption.
              lia. }
            lia.
         -- unfold f_out_of_bounds. intros ofs RANGE.
