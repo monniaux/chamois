@@ -664,6 +664,15 @@ Proof.
   apply IHparams. assumption.
 Qed.
 
+Lemma canary_encode_size : forall f, canary_needed f = true ->
+  (Z.of_nat (Datatypes.length (encode_val canary_chunk canary_val))) =
+                                       (canary_size f).
+Proof.
+  unfold canary_val, canary_chunk, canary_size. intros.
+  rewrite H.
+  destruct Archi.canary64 ; cbn; reflexivity.
+Qed.
+                                                                                
 Lemma step_simulation:
   forall s1 t s2 (STEP : step ge s1 t s2)
   s1' (MS: match_states s1 s1'),
@@ -948,10 +957,24 @@ Proof.
     destruct (Mem.alloc_extends _ _ _ _ _ _ _ _ MEM ALLOC LO HI) as (m2' & ALLOC' & EXTENDS').
     destruct (canary_needed f) eqn:NEEDED.
     + destruct (entry_sequence0 _ NEEDED) as (canary_op & CANARY_OP & OP0).
-      assert (STORE' : exists m2'',
-                 Mem.store canary_chunk m2' stk (fn_stacksize f) canary_val = Some m2'').
-      { admit. }
-      destruct STORE' as (m2'' & STORE').
+      assert (Mem.range_perm m2' stk (fn_stacksize f)
+        (fn_stacksize f +
+            Z.of_nat (Datatypes.length (encode_val canary_chunk canary_val)))
+         Cur Writable) as RANGE_PERM.
+      { rewrite canary_encode_size with (f:=f) by assumption.
+        intros ofs RANGE.
+        unfold transf_function in ALLOC'.
+        cbn in ALLOC'.
+        apply Mem.perm_implies with (p1 := Freeable). 2: constructor.
+        eapply Mem.perm_alloc_2. eassumption.
+        pose proof (no_huge_stacksize _ NEEDED).
+        lia.
+      }
+      destruct (Mem.range_perm_storebytes m2' stk (fn_stacksize f) (encode_val canary_chunk canary_val) RANGE_PERM) as (m2'' & STOREBYTES).
+      assert (STORE' : Mem.store canary_chunk m2' stk (fn_stacksize f) canary_val = Some m2'').
+      { apply Mem.storebytes_store. assumption.
+        admit. (* align *)
+      }
       destruct (eval_clearcanary _ _ tge (Vptr stk Ptrofs.zero) m2'') as (v' & CLEAR).
       eexists. split.
       * eapply plus_left with (t1:=E0) (t2:=E0). 3: reflexivity.
