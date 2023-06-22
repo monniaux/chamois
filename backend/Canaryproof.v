@@ -8,6 +8,8 @@ Require Import Linking Values Memory Globalenvs Events Smallstep.
 Require Import Registers Op RTL.
 Require Import Canary.
 
+Ltac mylia := unfold node, Ple, Plt in *; cbn in *; lia.
+
 Lemma code_append_remain: forall pc' (st : code * node) fop (LT: Plt pc' (snd st)),
     (fst (code_append st fop)) ! pc' = (fst st) ! pc'.
 Proof.
@@ -21,6 +23,13 @@ Lemma code_append_incr: forall (st : code * node) fop,
 Proof.
   unfold code_append. intros.
   destruct st as (co, pc). reflexivity.
+Qed.
+
+Lemma code_append_set: forall co pc fop,
+    (fst (code_append (co, pc) fop)) ! pc = Some (fop pc).
+Proof.
+  unfold code_append. intros.
+  cbn. apply PTree.gss.
 Qed.
 
 Ltac rew_code_append_remain := rewrite code_append_remain by (repeat rewrite code_append_incr ; unfold Plt in *; cbn; unfold node in *; lia).
@@ -41,7 +50,17 @@ Proof.
   intros. unfold entry_sequence.
   destruct getcanary. 2: apply Ple_refl.
   repeat rewrite code_append_incr.
-  unfold Ple. unfold node in *. lia.
+  mylia.
+Qed.
+
+Lemma entry_sequence_incr2: forall entrypoint offset tmpreg st,
+    getcanary <> None ->
+    Ple ((snd st)+3)%positive (snd (entry_sequence entrypoint offset tmpreg st)).
+Proof.
+  intros. unfold entry_sequence.
+  destruct getcanary. 2: contradiction.
+  repeat rewrite code_append_incr.
+  mylia.
 Qed.
 
 Lemma crash_sequence_remain: forall pc' st (LT: Plt pc' (snd st)),
@@ -61,6 +80,21 @@ Qed.
 
 Local Opaque canary_needed entry_sequence crash_sequence.
 
+Ltac use_entry_sequence_incr :=
+  match goal with | |- context [ entry_sequence ?a ?b ?c ?d ] =>
+                        pose proof (entry_sequence_incr a b c d) end.
+
+Local Transparent canary_needed.
+Lemma canary_exists_if_needed: forall f, canary_needed f = true -> (getcanary <> None).
+Proof.
+  unfold canary_needed. intros. destruct getcanary; discriminate.
+Qed.
+
+Ltac use_entry_sequence_incr2 :=
+  match goal with | NEEDED: canary_needed ?f = true
+               |- context [ entry_sequence ?a ?b ?c ?d ] =>
+                        pose proof (entry_sequence_incr2 a b c d (canary_exists_if_needed _ NEEDED)) as ENTRY_INCR end.
+ 
 Lemma transf_code:
   forall f pc i,
   f.(fn_code)!pc = Some i ->
@@ -74,10 +108,9 @@ Proof.
   rewrite crash_sequence_remain.
   - rewrite entry_sequence_remain.
     + cbn. assumption.
-    + unfold Ple, Plt in *. cbn. lia.
-  - match goal with | |- context [ entry_sequence ?a ?b ?c ?d ] =>
-                        pose proof (entry_sequence_incr a b c d) end.
-    unfold Ple, Plt, node in *. cbn in *. lia.
+    + mylia.
+  - use_entry_sequence_incr.
+    unfold node in *. mylia.
 Qed.
 
 Local Transparent canary_needed.
@@ -496,34 +529,27 @@ Proof.
     constructor.
 Qed.
 
-Lemma entry_sequence_exec:
-  forall entrypoint f f' pc0 stk stk' sp rs rs' m m' offset tmpreg
-        canary_op
-        (CANARY : getcanary = Some canary_op)
-        (OFFSET_OK : fn_stacksize f <= offset)
-        (TMPREG : Ple (max_reg_function f) tmpreg)
-        (VALID_SP: Mem.valid_block m sp)
-        (CANARY_PERM : canary_perm m' f sp)
-        (OUT_OF_BOUNDS : f_out_of_bounds m f sp)                       
-        (REGS : match_regs f rs rs')
-        (MEM: Mem.extends m m')                       
-        (STACKS: match_stacks sp m m' stk stk')
-        (INS0 : f'.(fn_code) ! pc0 = Some
-           (Iop canary_op nil tmpreg (Pos.succ pc0)))
-        (INS1 : f'.(fn_code) ! (Pos.succ pc0) = Some
-           (Istore canary_chunk (Ainstack (Ptrofs.repr offset))
-                                nil tmpreg (Pos.succ pc0)))
-        (INS2 : f'.(fn_code) ! (Pos.succ (Pos.succ pc0)) = Some
-              (Iop clearcanary nil tmpreg entrypoint)),
-    exists rs2' m2',
-        canary_perm m2' f sp /\
-        match_regs f rs rs2' /\
-        Mem.extends m m2' /\                       
-    plus step tge
-         (State stk f (Vptr sp Ptrofs.zero) pc0 rs m) E0
-         (State stk f (Vptr sp Ptrofs.zero) entrypoint rs2' m2').
-Admitted.
-
+Lemma entry_sequence0: forall f
+    (NEEDED: canary_needed f = true),
+    exists canary_op,
+    (transf_function f).(fn_code) ! ((transf_function f).(fn_entrypoint)) = Some
+               (Iop canary_op nil (Pos.succ (max_reg_function f))
+                          (Pos.succ (Pos.succ (max_pc_function f)))).
+Proof.
+  intros. unfold transf_function. rewrite NEEDED. cbn.
+  pose proof (canary_exists_if_needed f NEEDED) as CANARY.
+  destruct getcanary as [canary_op | ] eqn:CANARY_OP. 2: contradiction.
+  clear CANARY.
+  exists canary_op.
+  rewrite crash_sequence_remain.
+  2: use_entry_sequence_incr2; mylia.
+  Local Transparent entry_sequence.
+  unfold entry_sequence. rewrite CANARY_OP.
+  rewrite code_append_remain. 2: mylia.
+  rewrite code_append_remain. 2: mylia.
+  rewrite code_append_set. reflexivity.
+Qed.
+  
 Lemma step_simulation:
   forall s1 t s2 (STEP : step ge s1 t s2)
   s1' (MS: match_states s1 s1'),
