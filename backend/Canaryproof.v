@@ -281,6 +281,9 @@ Definition f_out_of_bounds m f sp :=
   forall ofs (BEYOND : f.(fn_stacksize) <= ofs),
     loc_out_of_bounds m sp ofs.
 
+Definition canary_present m f sp :=
+  canary_needed f = true -> Mem.load canary_chunk m sp (canary_offset f) = Some canary_val.
+
 Inductive match_stacks: block -> mem -> mem -> list RTL.stackframe -> list RTL.stackframe -> Prop :=
 | match_frames_nil: forall bound m m', match_stacks bound m m' nil nil
 | match_frames_cons: forall bound m m' tail tail'
@@ -289,6 +292,7 @@ Inductive match_stacks: block -> mem -> mem -> list RTL.stackframe -> list RTL.s
            (VALID_SP: Plt sp bound)
            (CANARY_PERM : canary_perm m' f sp)
            (OUT_OF_BOUNDS : f_out_of_bounds m f sp)
+           (* (CANARY_PRESENT: canary_present m f sp) *)
            (TAIL: match_stacks sp m m' tail tail'),
   match_stacks bound m m'
     ((Stackframe res f (Vptr sp Ptrofs.zero) pc rs) :: tail)
@@ -446,6 +450,12 @@ Proof.
   constructor; trivial.
   - eapply canary_perm_storev; eassumption.
   - eapply f_out_of_bounds_storev; eassumption.
+  (* - unfold canary_present in *. intros.
+    destruct canary_needed eqn:NEEDED. 2: discriminate.
+    pose proof (CANARY_PRESENT (eq_refl _)) as LOAD.
+    rewrite Mem.load_store_other with (m1:=m) (chunk:=canary_chunk) (b:=sp) (ofs:=canary_offset f) (v:=canary_val).
+    assumption. *)
+    
   - eapply IHstk; eassumption.
 Qed.
 
