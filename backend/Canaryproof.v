@@ -284,6 +284,44 @@ Definition f_out_of_bounds m f sp :=
 Definition canary_present m f sp :=
   canary_needed f = true -> Mem.load canary_chunk m sp (canary_offset f) = Some canary_val.
 
+Lemma canary_present_store:
+  forall f sp chunk m m' a a' v v' m2 m2' 
+    (EXTENDS: Mem.extends m m')
+    (LESSDEF: Val.lessdef a a')
+    (STORE: Mem.storev chunk m a v = Some m2)
+    (STORE': Mem.storev chunk m' a' v' = Some m2')
+    (OUT_OF_BOUNDS : f_out_of_bounds m f sp)
+    (PRESENT: canary_present m' f sp),
+    canary_present m2' f sp.
+Proof.
+  destruct a; intros; try discriminate; inv LESSDEF.
+  unfold canary_present, f_out_of_bounds, loc_out_of_bounds in *.
+  destruct canary_needed. 2: discriminate.
+  intro TRUE. cbn in *.
+  pose proof (PRESENT TRUE) as CANARY.
+  clear PRESENT TRUE.
+  erewrite Mem.load_store_other.
+  exact CANARY.
+  exact STORE'.
+  destruct (peq b sp).
+  2: left; congruence.
+  right.
+  subst b.
+  unfold not in OUT_OF_BOUNDS.
+  destruct (Mem.store_valid_access_3 _ _ _ _ _ _ STORE) as (RANGE_PERM & ALIGNED).
+  assert((Ptrofs.unsigned i) <= (Ptrofs.unsigned i + size_chunk chunk - 1) <
+           (Ptrofs.unsigned i + size_chunk chunk)) as RANGE by (pose proof (size_chunk_pos chunk); lia).
+  pose proof (RANGE_PERM _ RANGE) as PERM.
+  destruct (Z.lt_ge_cases (Ptrofs.unsigned i + size_chunk chunk - 1)
+                          f.(fn_stacksize)) as [LT | GE]; cycle 1.
+  { exfalso.
+    apply (OUT_OF_BOUNDS _ GE). apply Mem.perm_cur_max.
+    eapply Mem.perm_implies. eassumption. constructor. }
+  right.
+  unfold canary_offset.
+  pose proof (f_padding_nonneg f). lia.
+Qed.
+
 Inductive match_stacks: block -> mem -> mem -> list RTL.stackframe -> list RTL.stackframe -> Prop :=
 | match_frames_nil: forall bound m m', match_stacks bound m m' nil nil
 | match_frames_cons: forall bound m m' tail tail'
