@@ -716,7 +716,26 @@ Proof.
   unfold canary_val, canary_chunk, canary_size. intros.
   destruct Archi.canary64 ; cbn; reflexivity.
 Qed.
-                                                                                
+
+Lemma init_regs_undef:
+  forall params args r,
+  (forall r', In r' params -> Plt r' r) ->
+  (init_regs args params) # r = Vundef.
+Proof.
+  induction params; intros. reflexivity.
+  destruct args. reflexivity. cbn.
+  destruct (peq a r).
+  { subst.
+    assert (Plt r r).
+    { apply H. left. reflexivity. }
+    mylia.
+  }
+  rewrite Regmap.gso by congruence.
+  apply IHparams.
+  intros r' IN.
+  apply H. right. assumption.
+Qed.
+                                         
 Lemma step_simulation:
   forall s1 t s2 (STEP : step ge s1 t s2)
   s1' (MS: match_states s1 s1'),
@@ -1063,7 +1082,9 @@ Proof.
               repeat rewrite Regmap.gso by lia.
               rewrite params_preserved.
               apply init_regs_lessdef; assumption.
-           ++ admit. (* easy *)
+           ++ intros. apply init_regs_undef. intros r' IN.
+              pose proof (max_reg_function_params f r' IN).
+              mylia.
         -- eapply Mem.store_outside_extends. exact EXTENDS'.
            exact STORE'.
            intros ofs PERM RANGE.
