@@ -946,7 +946,7 @@ Proof.
         { apply entry_sequence2. assumption. } cbn.
         exact CLEAR.
       * constructor.
-        -- admit.
+        -- eapply Mem.valid_new_block. exact ALLOC.
         -- admit.
         -- admit.
         -- unfold match_regs. split.
