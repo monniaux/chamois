@@ -17,6 +17,15 @@ Proof.
   unfold getcanary in *; inv GET; reflexivity.
 Qed.
 
+Lemma eval_clearcanary: forall
+  (F V: Type) (genv: Genv.t F V) sp m,
+    exists v,
+    eval_operation genv sp clearcanary nil m = Some v.
+Proof.
+  intros. unfold clearcanary.
+  destruct Archi.canary64; cbn; eexists; reflexivity.
+Qed.
+
 Ltac mylia := unfold node, Ple, Plt in *; cbn in *; lia.
 
 Lemma code_append_remain: forall pc' (st : code * node) fop (LT: Plt pc' (snd st)),
@@ -584,7 +593,49 @@ Proof.
   { repeat f_equal. lia. }
   rewrite code_append_incr. cbn. lia.
 Qed.
-  
+
+Local Transparent canary_needed.
+Local Opaque code_append entry_sequence.
+
+Lemma entry_sequence2: forall f
+    (NEEDED: canary_needed f = true),
+    (transf_function f).(fn_code) ! (max_pc_function f + 3)%positive = Some
+               (Iop clearcanary nil (Pos.succ (max_reg_function f))
+                          (f.(fn_entrypoint))).
+Proof.
+  intros. unfold transf_function. rewrite NEEDED. cbn.
+  pose proof (canary_exists_if_needed f NEEDED) as CANARY.
+  destruct getcanary as [canary_op | ] eqn:CANARY_OP. 2: contradiction.
+  clear CANARY.
+  rewrite crash_sequence_remain.
+  2: use_entry_sequence_incr2; mylia.
+  Local Transparent entry_sequence.
+  unfold entry_sequence. rewrite CANARY_OP.
+  rewrite code_append_set. reflexivity.
+  repeat rewrite code_append_incr. cbn. lia.
+Qed.
+
+Lemma params_preserved: forall f,
+    (fn_params (transf_function f)) = fn_params f.
+Proof.
+  reflexivity.
+Qed.
+
+Lemma init_regs_lessdef: forall params args args' (LESSDEF : Val.lessdef_list args args') r,
+    Val.lessdef (init_regs args params) # r
+                (init_regs args' params) # r.
+Proof.
+  induction params; intros; cbn.
+  { constructor. }
+  destruct args as [ | hargs targs]; inv LESSDEF.
+  { constructor. }
+  destruct (peq a r).
+  { subst. repeat rewrite Regmap.gss.
+    assumption. }
+  repeat rewrite Regmap.gso by congruence.
+  apply IHparams. assumption.
+Qed.
+
 Lemma step_simulation:
   forall s1 t s2 (STEP : step ge s1 t s2)
   s1' (MS: match_states s1 s1'),
@@ -869,6 +920,11 @@ Proof.
     destruct (Mem.alloc_extends _ _ _ _ _ _ _ _ MEM ALLOC LO HI) as (m2' & ALLOC' & EXTENDS').
     destruct (canary_needed f) eqn:NEEDED.
     + destruct (entry_sequence0 _ NEEDED) as (canary_op & CANARY_OP & OP0).
+      assert (STORE : exists m2'',
+                 Mem.store canary_chunk m2' stk (fn_stacksize f) canary_val = Some m2'').
+      { admit. }
+      destruct STORE as (m2'' & STORE).
+      destruct (eval_clearcanary _ _ tge (Vptr stk Ptrofs.zero) m2'') as (v' & CLEAR).
       eexists. split.
       * eapply plus_left with (t1:=E0) (t2:=E0). 3: reflexivity.
         { constructor. eassumption. }
@@ -881,12 +937,26 @@ Proof.
         { eapply exec_Istore.
           { apply entry_sequence1. assumption. }
           reflexivity. cbn.
-          apply Mem.storebytes_store.
-          2: admit. (* align_chunk *)
-          admit.
+          rewrite Ptrofs.add_zero_l.
+          rewrite Ptrofs.unsigned_repr by admit.
+          rewrite Regmap.gss. exact STORE.
         }
-        admit.
-      * admit.
+        eapply star_one.
+        eapply exec_Iop.
+        { apply entry_sequence2. assumption. } cbn.
+        exact CLEAR.
+      * constructor.
+        -- admit.
+        -- admit.
+        -- admit.
+        -- unfold match_regs. split.
+           ++ intros.
+              repeat rewrite Regmap.gso by lia.
+              rewrite params_preserved.
+              apply init_regs_lessdef; assumption.
+           ++ admit. (* easy *)
+        -- admit.
+        -- admit.
     + eexists. split.
       * apply plus_one. apply exec_function_internal. eassumption.
       * assert (fn_entrypoint (transf_function f) = fn_entrypoint f) as ENTRYPOINT.
