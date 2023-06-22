@@ -241,16 +241,25 @@ Inductive match_stacks: block -> mem -> mem -> list RTL.stackframe -> list RTL.s
     ((Stackframe res f (Vptr sp Ptrofs.zero) pc rs) :: tail)
     ((Stackframe res (transf_function f) (Vptr sp Ptrofs.zero) pc rs') :: tail').
 
+Lemma canary_perm_store: forall m1 m2 f sp0 chunk b0 ofs0 v
+  (CANARY_PERM : canary_perm m1 f sp0)
+  (STORE : Mem.store chunk m1 b0 ofs0 v = Some m2),
+    canary_perm m2 f sp0.
+Proof.
+  unfold canary_perm. intros.
+  intros ofs RANGE.
+  eapply Mem.perm_store_1. eassumption.
+  apply CANARY_PERM. assumption.
+Qed.
+
 Lemma canary_perm_storev: forall m1 m2 f sp0 chunk a v
   (CANARY_PERM : canary_perm m1 f sp0)
   (STORE : Mem.storev chunk m1 a v = Some m2),
     canary_perm m2 f sp0.
 Proof.
-  unfold canary_perm, Mem.storev. intros.
+  unfold Mem.storev. intros.
   destruct a; try discriminate.
-  intros ofs RANGE.
-  eapply Mem.perm_store_1. eassumption.
-  apply CANARY_PERM. assumption.
+  eapply canary_perm_store; eassumption.
 Qed.
 
 Lemma f_out_of_bounds_storev: forall m1 m2 f sp0 chunk a v
@@ -947,7 +956,15 @@ Proof.
         exact CLEAR.
       * constructor.
         -- eapply Mem.valid_new_block. exact ALLOC.
-        -- admit.
+        -- eapply canary_perm_store. 2: exact STORE.
+           intros ofs range.
+           cbn in ALLOC'.
+           eapply Mem.perm_alloc_2. exact ALLOC'.
+           assert (fn_stacksize f < 0 \/ fn_stacksize f >= 0) as ZZ by lia.
+           destruct ZZ.
+           { rewrite canary_size_0_if_incorrect_size in range by assumption.
+             lia. }
+           lia.
         -- admit.
         -- unfold match_regs. split.
            ++ intros.
