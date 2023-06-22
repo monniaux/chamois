@@ -8,6 +8,16 @@ Require Import Linking Values Memory Globalenvs Events Smallstep.
 Require Import Registers Op RTL.
 Require Import Canary.
 
+Lemma no_huge_stacksize : forall f,
+    canary_needed f = true -> 0 <= f.(fn_stacksize) <= Ptrofs.max_unsigned.
+Proof.
+  unfold canary_needed. intros.
+  destruct getcanary. 2: discriminate.
+  destruct zle. 2: discriminate.
+  destruct zle. 2: discriminate.
+  split; assumption.
+Qed.
+  
 Lemma eval_getcanary: forall canary_op
     (GET : getcanary = Some canary_op)
     (F V: Type) (genv: Genv.t F V) sp m,                         
@@ -262,18 +272,27 @@ Proof.
   eapply canary_perm_store; eassumption.
 Qed.
 
+Lemma f_out_of_bounds_store: forall m1 m2 f sp0 chunk b ofs0 v
+  (CANARY_PERM : f_out_of_bounds m1 f sp0)
+  (STORE : Mem.store chunk m1 b ofs0 v = Some m2),
+    f_out_of_bounds m2 f sp0.
+Proof.
+  unfold f_out_of_bounds. intros.
+  unfold loc_out_of_bounds in *. intro PERM.
+  apply Mem.perm_store_2 with (m1:=m1) (chunk:=chunk) (b:=b) (ofs:=ofs0) (v := v) in PERM.
+  pose proof (CANARY_PERM ofs BEYOND).
+  contradiction.
+  assumption.
+Qed.
+
 Lemma f_out_of_bounds_storev: forall m1 m2 f sp0 chunk a v
   (CANARY_PERM : f_out_of_bounds m1 f sp0)
   (STORE : Mem.storev chunk m1 a v = Some m2),
     f_out_of_bounds m2 f sp0.
 Proof.
-  unfold f_out_of_bounds, Mem.storev. intros.
+  unfold Mem.storev.
   destruct a; try discriminate.
-  unfold loc_out_of_bounds in *. intro PERM.
-  apply Mem.perm_store_2 with (m1:=m1) (chunk:=chunk) (b:=b) (ofs:=Ptrofs.unsigned i) (v := v) in PERM.
-  pose proof (CANARY_PERM ofs BEYOND).
-  contradiction.
-  assumption.
+  apply f_out_of_bounds_store.
 Qed.
 
 Lemma f_out_of_bounds_free: forall m1 m2 f sp0 b lo hi
@@ -947,7 +966,7 @@ Proof.
           { apply entry_sequence1. assumption. }
           reflexivity. cbn.
           rewrite Ptrofs.add_zero_l.
-          rewrite Ptrofs.unsigned_repr by admit.
+          rewrite Ptrofs.unsigned_repr by (apply no_huge_stacksize; assumption).
           rewrite Regmap.gss. exact STORE'.
         }
         eapply star_one.
