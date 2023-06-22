@@ -929,10 +929,10 @@ Proof.
     destruct (Mem.alloc_extends _ _ _ _ _ _ _ _ MEM ALLOC LO HI) as (m2' & ALLOC' & EXTENDS').
     destruct (canary_needed f) eqn:NEEDED.
     + destruct (entry_sequence0 _ NEEDED) as (canary_op & CANARY_OP & OP0).
-      assert (STORE : exists m2'',
+      assert (STORE' : exists m2'',
                  Mem.store canary_chunk m2' stk (fn_stacksize f) canary_val = Some m2'').
       { admit. }
-      destruct STORE as (m2'' & STORE).
+      destruct STORE' as (m2'' & STORE').
       destruct (eval_clearcanary _ _ tge (Vptr stk Ptrofs.zero) m2'') as (v' & CLEAR).
       eexists. split.
       * eapply plus_left with (t1:=E0) (t2:=E0). 3: reflexivity.
@@ -948,7 +948,7 @@ Proof.
           reflexivity. cbn.
           rewrite Ptrofs.add_zero_l.
           rewrite Ptrofs.unsigned_repr by admit.
-          rewrite Regmap.gss. exact STORE.
+          rewrite Regmap.gss. exact STORE'.
         }
         eapply star_one.
         eapply exec_Iop.
@@ -956,7 +956,7 @@ Proof.
         exact CLEAR.
       * constructor.
         -- eapply Mem.valid_new_block. exact ALLOC.
-        -- eapply canary_perm_store. 2: exact STORE.
+        -- eapply canary_perm_store. 2: exact STORE'.
            intros ofs RANGE.
            cbn in ALLOC'.
            eapply Mem.perm_alloc_2. exact ALLOC'.
@@ -975,7 +975,11 @@ Proof.
               rewrite params_preserved.
               apply init_regs_lessdef; assumption.
            ++ admit. (* easy *)
-        -- admit.
+        -- eapply Mem.store_outside_extends. exact EXTENDS'.
+           exact STORE'.
+           intros ofs PERM RANGE.
+           pose proof (Mem.perm_alloc_3 _ _ _ _ _ ALLOC _ _ _ PERM).
+           lia.
         -- admit.
     + eexists. split.
       * apply plus_one. apply exec_function_internal. eassumption.
