@@ -957,15 +957,18 @@ Proof.
       * constructor.
         -- eapply Mem.valid_new_block. exact ALLOC.
         -- eapply canary_perm_store. 2: exact STORE.
-           intros ofs range.
+           intros ofs RANGE.
            cbn in ALLOC'.
            eapply Mem.perm_alloc_2. exact ALLOC'.
            assert (fn_stacksize f < 0 \/ fn_stacksize f >= 0) as ZZ by lia.
            destruct ZZ.
-           { rewrite canary_size_0_if_incorrect_size in range by assumption.
+           { rewrite canary_size_0_if_incorrect_size in RANGE by assumption.
              lia. }
            lia.
-        -- admit.
+        -- intros ofs RANGE. unfold loc_out_of_bounds.
+           intro PERM.
+           pose proof (Mem.perm_alloc_3 _ _ _ _ _ ALLOC _ _ _ PERM).
+           lia.
         -- unfold match_regs. split.
            ++ intros.
               repeat rewrite Regmap.gso by lia.
