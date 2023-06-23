@@ -328,6 +328,8 @@ Proof.
   pose proof (f_padding_nonneg f). lia.
 Qed.
 
+Local Opaque canary_present.
+
 Lemma canary_present_storev:
   forall f sp chunk m m' a a' v v' m2 m2' 
     (EXTENDS: Mem.extends m m')
@@ -425,7 +427,8 @@ Proof.
   - left. assumption.
   - apply CANARY_PERM; lia.
 Qed.
-  
+
+Local Transparent canary_present.
 Lemma canary_present_free: forall m1 m2 f sp0 b lo hi
   (NEQ: sp0 <> b)
   (CANARY_PERM : canary_present m1 f sp0)
@@ -886,6 +889,8 @@ Proof.
   - eapply IHs; try eassumption. mylia.
 Qed.
 
+Local Opaque canary_needed.
+
 Lemma step_simulation:
   forall s1 t s2 (STEP : step ge s1 t s2)
   s1' (MS: match_states s1 s1'),
@@ -1234,7 +1239,7 @@ Proof.
            lia.
         -- unfold canary_present. intro TRUE.
            erewrite Mem.load_store_same. 2: exact STORE'.
-           f_equal. apply load_canary_ok.
+           f_equal; apply load_canary_ok.
         -- unfold match_regs. split.
            ++ intros.
               repeat rewrite Regmap.gso by lia.
