@@ -1673,4 +1673,5 @@ Definition builtin_arg_ok
 
 Definition getcanary := Some Ogetcanary.
 Definition clearcanary := if Archi.canary64 then Olongconst Int64.zero else Ointconst Int.zero.
+Definition canary_cmp := if Archi.canary64 then Ccomplu Ceq else Ccompu Ceq.
     

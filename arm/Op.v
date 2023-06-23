@@ -1350,3 +1350,4 @@ Definition builtin_arg_ok
 
 Definition getcanary : option operation := None.
 Definition clearcanary := Ointconst Int.zero.
+Definition canary_cmp := Ccompu Ceq.
