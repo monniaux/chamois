@@ -1093,7 +1093,8 @@ Proof.
         intro PERM2. apply (OUT_OF_BOUNDS ofs RANGE).
         eapply external_call_max_perm. exact CALL.
         assumption. assumption.
-      * admit.
+      * eapply canary_present_external_call; try eassumption.
+        erewrite <- Mem.valid_block_extends; eassumption.
       * (* regmap_setres *)
         split; intros.
         -- apply set_res_lessdef. assumption.
