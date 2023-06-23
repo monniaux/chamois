@@ -1279,7 +1279,7 @@ Proof.
            unfold loc_out_of_bounds. intro PERM.
            pose proof (Mem.perm_alloc_3 _ _ _ _ _ ALLOC _ _ _ PERM).
            lia.
-        -- admit.
+        -- unfold canary_present. intro TRUE. congruence.
         -- apply match_regs_params. assumption.
            apply Forall_forall. intros.
            apply max_reg_function_params. assumption.
@@ -1319,7 +1319,7 @@ Proof.
     + apply plus_one. constructor.
     + constructor; trivial.
       apply match_regs_assign; trivial.
-Admitted.
+Qed.
 
 Lemma transf_initial_states:
   forall st1, initial_state prog st1 -> exists st2, initial_state tprog st2 /\ match_states st1 st2.
