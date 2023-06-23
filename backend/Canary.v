@@ -49,11 +49,40 @@ Definition entry_sequence entrypoint offset tmpreg (code0 : code * node) : code 
       code_append code2 (fun _ => Iop clearcanary nil tmpreg entrypoint)
   end.
 
+Definition check_sequence crash_pc offset tmpreg insn (code0 : code * node) : code * node :=
+  match getcanary with
+  | None => code0
+  | Some canary_op =>
+      let tmpreg2 := Pos.succ tmpreg in
+      let code1 := code_append code0
+                               (fun pc => Iload TRAP canary_chunk (Ainstack (Ptrofs.repr offset)) nil tmpreg (Pos.succ pc)) in
+      let code2 := code_append code1
+                               (fun pc => Iop canary_op nil tmpreg2 (Pos.succ pc)) in
+      let code3 := code_append code2
+                               (fun pc => Icond canary_cmp (tmpreg :: tmpreg2 :: nil) (Pos.succ pc) crash_pc (Some true)) in
+      code_append code3 (fun _ => insn)
+  end.
+
+Definition check_insn insn :=
+  match insn with
+  | Ireturn _ | Itailcall _ _ _ => true
+  | _ => false
+  end.
+
+Definition apply_checks crash_pc offset tmpreg original code0 := PTree.fold
+  (fun code at_pc insn =>
+     if check_insn insn
+     then
+         let code' := check_sequence crash_pc offset tmpreg insn code in
+         ((PTree.set at_pc (Inop (snd code)) (fst code')), (snd code'))
+     else code) original code0.
+
 Definition crash_call :=
   (EF_runtime "__compcert__stack_fail" (mksignature nil Tvoid cc_default)).
 
 Definition crash_sequence (code0 : code * node) : code * node :=
-  code_append code0 (fun pc => Ibuiltin crash_call nil BR_none pc).
+  let code1 := code_append code0 (fun pc => Ibuiltin crash_call nil BR_none (Pos.succ pc)) in
+  code_append code1 (fun _ => Inop (snd code0)).
                            
 Definition transf_function (f : function) : function :=
   let needed := canary_needed f in
@@ -68,7 +97,8 @@ Definition transf_function (f : function) : function :=
         let code0 := (f.(fn_code), next_pc) in
         let code1 := entry_sequence f.(fn_entrypoint) offset tmpreg code0 in
         let code2 := crash_sequence code1 in
-        fst code2
+        let code3 := apply_checks (snd code1) offset tmpreg f.(fn_code) code2 in
+        fst code3
       else f.(fn_code);
     fn_stacksize :=f.(fn_stacksize) + (extra_canary_size f);
     fn_entrypoint := if needed then next_pc else f.(fn_entrypoint) |}.
