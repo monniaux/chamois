@@ -8,6 +8,13 @@ Require Import Linking Values Memory Globalenvs Events Smallstep.
 Require Import Registers Op RTL.
 Require Import Canary.
 
+Lemma load_canary_ok:
+  Val.load_result canary_chunk canary_val = canary_val.
+Proof.
+  unfold canary_chunk, canary_val.
+  destruct Archi.canary64; reflexivity.
+Qed.
+                                            
 Lemma padding_correct : forall ofs al, (al | ofs + padding ofs al).
 Proof.
   intros. unfold padding.
@@ -1225,7 +1232,9 @@ Proof.
            intro PERM.
            pose proof (Mem.perm_alloc_3 _ _ _ _ _ ALLOC _ _ _ PERM).
            lia.
-        -- admit.
+        -- unfold canary_present. intro TRUE.
+           erewrite Mem.load_store_same. 2: exact STORE'.
+           f_equal. apply load_canary_ok.
         -- unfold match_regs. split.
            ++ intros.
               repeat rewrite Regmap.gso by lia.
