@@ -79,7 +79,7 @@ Proof.
   destruct Archi.canary64; cbn; eexists; reflexivity.
 Qed.
 
-Ltac mylia := unfold node, Ple, Plt in *; cbn in *; lia.
+Ltac mylia := unfold Mem.valid_block, node, Ple, Plt in *; cbn in *; lia.
 
 Lemma code_append_remain: forall pc' (st : code * node) fop (LT: Plt pc' (snd st)),
     (fst (code_append st fop)) ! pc' = (fst st) ! pc'.
@@ -285,16 +285,15 @@ Definition canary_present m f sp :=
   canary_needed f = true -> Mem.load canary_chunk m sp (canary_offset f) = Some canary_val.
 
 Lemma canary_present_store:
-  forall f sp chunk m m' a a' v v' m2 m2' 
+  forall f sp chunk m m' b i v v' m2 m2' 
     (EXTENDS: Mem.extends m m')
-    (LESSDEF: Val.lessdef a a')
-    (STORE: Mem.storev chunk m a v = Some m2)
-    (STORE': Mem.storev chunk m' a' v' = Some m2')
+    (STORE: Mem.store chunk m b i v = Some m2)
+    (STORE': Mem.store chunk m' b i v' = Some m2')
     (OUT_OF_BOUNDS : f_out_of_bounds m f sp)
     (PRESENT: canary_present m' f sp),
     canary_present m2' f sp.
 Proof.
-  destruct a; intros; try discriminate; inv LESSDEF.
+  intros.
   unfold canary_present, f_out_of_bounds, loc_out_of_bounds in *.
   destruct canary_needed. 2: discriminate.
   intro TRUE. cbn in *.
@@ -309,10 +308,10 @@ Proof.
   subst b.
   unfold not in OUT_OF_BOUNDS.
   destruct (Mem.store_valid_access_3 _ _ _ _ _ _ STORE) as (RANGE_PERM & ALIGNED).
-  assert((Ptrofs.unsigned i) <= (Ptrofs.unsigned i + size_chunk chunk - 1) <
-           (Ptrofs.unsigned i + size_chunk chunk)) as RANGE by (pose proof (size_chunk_pos chunk); lia).
+  assert(i <= (i + size_chunk chunk - 1) <
+           (i + size_chunk chunk)) as RANGE by (pose proof (size_chunk_pos chunk); lia).
   pose proof (RANGE_PERM _ RANGE) as PERM.
-  destruct (Z.lt_ge_cases (Ptrofs.unsigned i + size_chunk chunk - 1)
+  destruct (Z.lt_ge_cases (i + size_chunk chunk - 1)
                           f.(fn_stacksize)) as [LT | GE]; cycle 1.
   { exfalso.
     apply (OUT_OF_BOUNDS _ GE). apply Mem.perm_cur_max.
@@ -320,6 +319,20 @@ Proof.
   right.
   unfold canary_offset.
   pose proof (f_padding_nonneg f). lia.
+Qed.
+
+Lemma canary_present_storev:
+  forall f sp chunk m m' a a' v v' m2 m2' 
+    (EXTENDS: Mem.extends m m')
+    (LESSDEF: Val.lessdef a a')
+    (STORE: Mem.storev chunk m a v = Some m2)
+    (STORE': Mem.storev chunk m' a' v' = Some m2')
+    (OUT_OF_BOUNDS : f_out_of_bounds m f sp)
+    (PRESENT: canary_present m' f sp),
+    canary_present m2' f sp.
+Proof.
+  destruct a; intros; try discriminate; inv LESSDEF.
+  eapply canary_present_store; eassumption.
 Qed.
 
 Inductive match_stacks: block -> mem -> mem -> list RTL.stackframe -> list RTL.stackframe -> Prop :=
@@ -330,7 +343,7 @@ Inductive match_stacks: block -> mem -> mem -> list RTL.stackframe -> list RTL.s
            (VALID_SP: Plt sp bound)
            (CANARY_PERM : canary_perm m' f sp)
            (OUT_OF_BOUNDS : f_out_of_bounds m f sp)
-           (* (CANARY_PRESENT: canary_present m f sp) *)
+           (CANARY_PRESENT: canary_present m' f sp)
            (TAIL: match_stacks sp m m' tail tail'),
   match_stacks bound m m'
     ((Stackframe res f (Vptr sp Ptrofs.zero) pc rs) :: tail)
@@ -406,6 +419,20 @@ Proof.
   - apply CANARY_PERM; lia.
 Qed.
   
+Lemma canary_present_free: forall m1 m2 f sp0 b lo hi
+  (NEQ: sp0 <> b)
+  (CANARY_PERM : canary_present m1 f sp0)
+  (FREE : Mem.free m1 b lo hi = Some m2),
+    canary_present m2 f sp0.
+Proof.
+  intros. unfold canary_present in *.
+  destruct canary_needed. 2: discriminate.
+  intro TRUE. pose proof (CANARY_PERM TRUE) as LOAD.
+  clear CANARY_PERM TRUE.
+  erewrite Mem.load_free; try eassumption.
+  left. assumption.
+Qed.
+
 Lemma f_out_of_bounds_alloc: forall m1 m2 f sp0 b lo hi
   (VALID : Mem.valid_block m1 sp0)
   (OUT_OF_BOUNDS : f_out_of_bounds m1 f sp0)
@@ -429,6 +456,20 @@ Proof.
   intros ofs RANGE.
   eapply Mem.perm_alloc_1. eassumption.
   apply CANARY_PERM. assumption.
+Qed.
+  
+Lemma canary_present_alloc: forall m1 m2 f sp0 b lo hi
+  (CANARY_PERM : canary_present m1 f sp0)
+  (ALLOC : Mem.alloc m1 lo hi = (m2, b)),
+    canary_present m2 f sp0.
+Proof.
+  intros.
+  unfold canary_present in *.
+  intro TRUE.
+  pose proof (CANARY_PERM TRUE) as LOAD.
+  clear CANARY_PERM TRUE.
+  erewrite Mem.load_alloc_other; try eassumption.
+  reflexivity.
 Qed.
 
 Lemma f_out_of_bounds_external_call:
@@ -465,6 +506,26 @@ Proof.
   apply OUT_OF_BOUNDS. lia.
 Qed.
 
+Lemma canary_present_external_call:
+  forall ef ge vargs vargs' t vres vres' m1 m1' m2 m2' f sp
+         (CANARY_PRESENT : canary_present m1' f sp)
+         (VALID_SP : Mem.valid_block m1' sp)
+         (OUT_OF_BOUNDS: f_out_of_bounds m1 f sp)
+         (EXTCALL: external_call ef ge vargs m1 t vres m2)
+         (EXTCALL': external_call ef ge vargs' m1' t vres' m2')
+         (UNCHANGED: Mem.unchanged_on (loc_out_of_bounds m1) m1' m2'),
+    canary_present m2' f sp.
+Proof.
+  intros. unfold canary_present in *.
+  intro TRUE. pose proof (CANARY_PRESENT TRUE) as LOAD.
+  clear CANARY_PRESENT.
+  erewrite Mem.load_unchanged_on_1; try eassumption.
+  unfold f_out_of_bounds, loc_out_of_bounds in *.
+  intros. apply OUT_OF_BOUNDS.
+  unfold canary_offset in *.
+  pose proof (f_padding_nonneg f). lia.
+Qed.
+
 Lemma match_stacks_advance:
   forall bound bound2 (LE: Ple bound bound2) m m' stk stk'
          (STACKS : match_stacks bound m m' stk stk'),
@@ -478,6 +539,8 @@ Qed.
 
 Lemma match_stacks_storev:
   forall stk stk' bound m m' m2 m2' chunk a a' v v'
+         (EXTENDS: Mem.extends m m')
+         (LESSDEF: Val.lessdef a a')
          (STORE: Mem.storev chunk m a v = Some m2)
          (STORE': Mem.storev chunk m' a' v' = Some m2')
          (STACKS: match_stacks bound m m' stk stk'),
@@ -488,12 +551,7 @@ Proof.
   constructor; trivial.
   - eapply canary_perm_storev; eassumption.
   - eapply f_out_of_bounds_storev; eassumption.
-  (* - unfold canary_present in *. intros.
-    destruct canary_needed eqn:NEEDED. 2: discriminate.
-    pose proof (CANARY_PRESENT (eq_refl _)) as LOAD.
-    rewrite Mem.load_store_other with (m1:=m) (chunk:=canary_chunk) (b:=sp) (ofs:=canary_offset f) (v:=canary_val).
-    assumption. *)
-    
+  - eapply canary_present_storev; eassumption.
   - eapply IHstk; eassumption.
 Qed.
 
@@ -509,8 +567,10 @@ Proof.
   { constructor. }
   constructor; trivial.
   - eapply canary_perm_free. 2,3: eassumption.
-    unfold Plt, Ple in *. lia.
+    mylia.
   - eapply f_out_of_bounds_free; eassumption.
+  - eapply canary_present_free. 2,3: eassumption.
+    mylia.
   - eapply IHstk; try eassumption.
     unfold Ple, Plt in *. lia.
 Qed.
@@ -528,9 +588,9 @@ Proof.
   constructor; trivial.
   - eapply canary_perm_alloc; eassumption.
   - eapply f_out_of_bounds_alloc with (m1 := m). 2, 3: eassumption.
-    unfold Mem.valid_block, Ple, Plt in *. lia.
-  - eapply IHstk. 2,3,4: eassumption.
-    unfold Mem.valid_block, Ple, Plt in *. lia.
+    mylia.
+  - eapply canary_present_alloc; eassumption.
+  - eapply IHstk. 2,3,4: eassumption. mylia.
 Qed.
 
 Lemma match_stacks_external_call:
@@ -548,12 +608,11 @@ Proof.
   { constructor. }
   constructor; trivial.
   - eapply canary_perm_external_call; try eassumption.
-    rewrite <- Mem.valid_block_extends by eassumption.
-    unfold Mem.valid_block, Plt in *. lia.
-  - eapply f_out_of_bounds_external_call; try eassumption.
-    unfold Mem.valid_block, Plt in *. lia.
-  - eapply IHstk; try eassumption.
-    unfold Mem.valid_block, Plt in *. lia.
+    rewrite <- Mem.valid_block_extends by eassumption. mylia.
+  - eapply f_out_of_bounds_external_call; try eassumption. mylia.
+  - eapply canary_present_external_call; try eassumption.
+    rewrite <- Mem.valid_block_extends by eassumption. mylia.
+  - eapply IHstk; try eassumption. mylia.
 Qed.
 
 Inductive match_states: RTL.state -> RTL.state -> Prop :=
@@ -561,6 +620,7 @@ Inductive match_states: RTL.state -> RTL.state -> Prop :=
         (VALID_SP: Mem.valid_block m sp)
         (CANARY_PERM : canary_perm m' f sp)
         (OUT_OF_BOUNDS : f_out_of_bounds m f sp)                       
+        (CANARY_PRESENT: canary_present m' f sp)
         (REGS : match_regs f rs rs')
         (MEM: Mem.extends m m')                       
         (STACKS: match_stacks sp m m' stk stk'),
@@ -785,13 +845,14 @@ Proof.
 Qed.
 
 Lemma match_stacks_create_frame: forall
-    s s' stk sp m m' m2 m2' m2'' sz extra ofs v
+    s s' stk sp m m' m2 m2' m2'' sz extra ofs
   (PLE: Ple sp stk)
   (STACKS: match_stacks sp m m' s s')
   (ALLOC: Mem.alloc m 0 sz = (m2, stk))
   (ALLOC': Mem.alloc m' 0 (sz + extra) = (m2', stk))
-  (EXTENDS' : Mem.extends m2 m2')
-  (STORE' : Mem.store canary_chunk m2' stk ofs v =
+  (EXTENDS : Mem.extends m m')
+  (EXTENDS2 : Mem.extends m2 m2')
+  (STORE' : Mem.store canary_chunk m2' stk ofs canary_val =
            Some m2''),
     match_stacks sp m2 m2'' s s'.
 Proof.
@@ -806,6 +867,15 @@ Proof.
     pose proof (Mem.perm_alloc_4 _ _ _ _ _ ALLOC _ _ _ _ PERM2 NEQ) as PERM.
     pose proof (OUT_OF_BOUNDS ofs0 BEYOND).
     contradiction.
+  - unfold canary_present in *. intro TRUE.
+    pose proof (CANARY_PRESENT TRUE) as LOAD.
+    clear CANARY_PRESENT.
+    erewrite Mem.load_store_other. 2: eassumption.
+    2: left; mylia.
+    erewrite Mem.load_alloc_unchanged; try eassumption.
+    rewrite <- Mem.valid_block_extends; try eassumption.
+    pose proof (Mem.alloc_result _ _ _ _ _ ALLOC).
+    mylia.
   - eapply IHs; try eassumption. mylia.
 Qed.
 
@@ -919,7 +989,10 @@ Proof.
       * eapply mem_storev_valid_block_1; eassumption.
       * eapply canary_perm_storev; eassumption.
       * eapply f_out_of_bounds_storev; eassumption.
-      * eapply match_stacks_storev; eassumption.
+      * eapply canary_present_storev. exact MEM. exact ADDR_LESSDEF.
+        all: eassumption.
+      * eapply match_stacks_storev. exact MEM. exact ADDR_LESSDEF.
+        all: eassumption.
         
   (* Icall *)
   - assert (ARGS_LESSDEF : Val.lessdef_list (rs ## args) (rs' ## args)).
@@ -1020,6 +1093,7 @@ Proof.
         intro PERM2. apply (OUT_OF_BOUNDS ofs RANGE).
         eapply external_call_max_perm. exact CALL.
         assumption. assumption.
+      * admit.
       * (* regmap_setres *)
         split; intros.
         -- apply set_res_lessdef. assumption.
@@ -1150,6 +1224,7 @@ Proof.
            intro PERM.
            pose proof (Mem.perm_alloc_3 _ _ _ _ _ ALLOC _ _ _ PERM).
            lia.
+        -- admit.
         -- unfold match_regs. split.
            ++ intros.
               repeat rewrite Regmap.gso by lia.
@@ -1172,6 +1247,7 @@ Proof.
            }
            exact ALLOC.
            exact ALLOC'.
+           exact MEM.
            exact EXTENDS'.
            exact STORE'.
     + eexists. split.
@@ -1193,6 +1269,7 @@ Proof.
            unfold loc_out_of_bounds. intro PERM.
            pose proof (Mem.perm_alloc_3 _ _ _ _ _ ALLOC _ _ _ PERM).
            lia.
+        -- admit.
         -- apply match_regs_params. assumption.
            apply Forall_forall. intros.
            apply max_reg_function_params. assumption.
@@ -1221,6 +1298,10 @@ Proof.
         exact VALID_SP.
         all: eassumption.
       * eapply f_out_of_bounds_external_call; eassumption.
+      * eapply canary_present_external_call. eassumption.
+        erewrite <- Mem.valid_block_extends by eassumption.
+        exact VALID_SP.
+        all: eassumption.
       * eapply match_stacks_external_call with (m1:=m) (m1':=m'); eassumption.
 
   (* return *)
@@ -1228,7 +1309,7 @@ Proof.
     + apply plus_one. constructor.
     + constructor; trivial.
       apply match_regs_assign; trivial.
-Qed.
+Admitted.
 
 Lemma transf_initial_states:
   forall st1, initial_state prog st1 -> exists st2, initial_state tprog st2 /\ match_states st1 st2.
