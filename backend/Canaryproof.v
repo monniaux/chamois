@@ -832,7 +832,8 @@ Lemma canary_encode_size :
                                        canary_size.
 Proof.
   unfold canary_val, canary_chunk, canary_size. intros.
-  destruct Archi.canary64 ; cbn; reflexivity.
+  rewrite encode_val_length.
+  destruct Archi.canary64 ; reflexivity.
 Qed.
 
 Lemma init_regs_undef:
