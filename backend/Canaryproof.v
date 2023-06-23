@@ -8,6 +8,13 @@ Require Import Linking Values Memory Globalenvs Events Smallstep.
 Require Import Registers Op RTL.
 Require Import Canary.
 
+Lemma cmp_canary_ok: forall m,
+  eval_condition canary_cmp (canary_val :: canary_val :: nil) m = Some true.
+Proof.
+  intro. unfold canary_cmp, canary_val.
+  destruct Archi.canary64; cbn; try rewrite Int64.eq_true; try rewrite Int.eq_true; reflexivity.
+Qed.
+
 Lemma load_canary_ok:
   Val.load_result canary_chunk canary_val = canary_val.
 Proof.
