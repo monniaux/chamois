@@ -36,7 +36,7 @@ PARTIAL, Always, NoRequire, (Some "Loop Rotate"), "Looprotate";
 TOTAL, Always, NoRequire, (Some "Renumbering pre constprop"), "Renumber";
 TOTAL, (Option "optim_constprop"), Require, (Some "Constant propagation"), "Constprop";
 TOTAL, (Option "optim_intervalprop"), Require, (Some "Interval propagation"), "Intervalprop";
-(* DM PARTIAL, (Option "optim_lct_promote"), NoRequire, (Some "Int promotion"), "BTL_IntPromotionpasses"; *)
+PARTIAL, (Option "optim_lct_promote"), NoRequire, (Some "Int promotion"), "BTL_IntPromotionpasses";
 TOTAL, Always, NoRequire, (Some "Renumbering pre CSE"), "Renumber";
 PARTIAL, (Option "optim_CSE"), Require, (Some "CSE"), "CSE";
 TOTAL, (Option "optim_CSE2"), Require, (Some "CSE2"), "CSE2";
@@ -52,13 +52,13 @@ PARTIAL, Always, Require, (Some "Unused globals"), "Unusedglob";
 |];;
 
 let btl_passes =
-[| (* DM
+[|
   TOTAL, (Option "btl_bb"), NoRequire, (Some "Renumbering pre BTL (BB)"), "Renumber";
   PARTIAL, (Option "btl_bb"), NoRequire, (Some "BTL BBpasses"), "BTL_BBpasses";
   PARTIAL, (Option "lct_tun"), NoRequire, (Some "RTL Tunneling post LCT"), "RTLTunneling";
   TOTAL, (Option "btl_sb"), NoRequire, (Some "Renumbering pre BTL (SB)"), "Renumber";
   PARTIAL, (Option "btl_sb"), NoRequire, (Some "BTL SBpasses"), "BTL_SBpasses";
-    *) |];;
+|];;
 
 let post_btl_passes =
 [|

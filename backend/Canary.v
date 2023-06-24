@@ -59,7 +59,7 @@ Definition check_sequence crash_pc offset tmpreg insn (code0 : code * node) : co
       let code2 := code_append code1
                                (fun pc => Iop canary_op nil tmpreg2 (Pos.succ pc)) in
       let code3 := code_append code2
-                               (fun pc => Icond canary_cmp (tmpreg :: tmpreg2 :: nil) (Pos.succ pc) crash_pc (Some true)) in
+                               (fun pc => Icond (negate_condition canary_cmp) (tmpreg :: tmpreg2 :: nil) crash_pc (Pos.succ pc) (Some false)) in
       code_append code3 (fun _ => insn)
   end.
 
