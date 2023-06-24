@@ -78,7 +78,7 @@ Definition apply_checks crash_pc offset tmpreg original code0 := PTree.fold
      else code) original code0.
 
 Definition crash_call :=
-  (EF_runtime "__compcert__stack_fail" (mksignature nil Tvoid cc_default)).
+  (EF_builtin "stack_chk_fail" (mksignature nil Tvoid cc_default)).
 
 Definition crash_sequence (code0 : code * node) : code * node :=
   let code1 := code_append code0 (fun pc => Ibuiltin crash_call nil BR_none (Pos.succ pc)) in

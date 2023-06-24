@@ -504,6 +504,8 @@ module Target : TARGET =
          assert false
 
       (* Pseudo-instructions that remain *)
+      | Pstack_chk_fail ->
+         fprintf oc "	call	__stack_chk_fail@plt\n"
       | Plabel lbl ->
          fprintf oc "%a:\n" print_label lbl
       | Ploadsymbol(rd, id, ofs) ->

@@ -895,6 +895,8 @@ module Target(System: SYSTEM):TARGET =
       | Psubq_ri (res,n) ->
 	  fprintf oc "	subq	%a, %a\n" intconst64 n ireg64 res;
       (* Pseudo-instructions *)
+      | Pstack_chk_fail ->
+         fprintf oc "	call	__stack_chk_fail@PLT\n"
       | Pgetcanary (res) ->
          begin
            match Configuration.system with

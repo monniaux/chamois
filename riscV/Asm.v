@@ -351,7 +351,8 @@ Inductive instruction : Type :=
               -> builtin_res preg -> instruction    (**r built-in function (pseudo) *)
   | Pselectl (rd: ireg) (rb: ireg0) (rt: ireg0) (rf: ireg0)
   | Pnop (real: bool)                             (**r nop instruction *)
-  | Pgetcanary (rd: ireg). 
+  | Pgetcanary (rd: ireg)
+  | Pstack_chk_fail. 
 
 (** The pseudo-instructions are the following:
 
@@ -1008,6 +1009,8 @@ Definition exec_instr (f: function) (i: instruction) (rs: regset) (m: mem) : out
   | Pfmsubd _ _ _ _
   | Pfnmaddd _ _ _ _
   | Pfnmsubd _ _ _ _
+
+  | Pstack_chk_fail
     => Stuck
   end.
 

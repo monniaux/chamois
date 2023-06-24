@@ -247,6 +247,7 @@ Inductive instruction: Type :=
   | Pmovsd_fm_a (rd: freg) (a: addrmode) (**r like [Pmovsd_fm], using [Many64] chunk *)
   | Pmovsd_mf_a (a: addrmode) (r1: freg) (**r like [Pmovsd_mf], using [Many64] chunk *)
   (** Pseudo-instructions *)
+  | Pstack_chk_fail 
   | Plabel(l: label)
   | Pallocframe(sz: Z)(ofs_ra ofs_link: ptrofs)
   | Pfreeframe(sz: Z)(ofs_ra ofs_link: ptrofs)
@@ -1016,7 +1017,8 @@ Definition exec_instr (f: function) (i: instruction) (rs: regset) (m: mem) : out
   | Psbbl_rr _ _
   | Psqrtsd _ _
   | Psubl_ri _ _
-  | Psubq_ri _ _ => Stuck
+  | Psubq_ri _ _
+  | Pstack_chk_fail => Stuck
   end.
 
 (** Translation of the LTL/Linear/Mach view of machine registers
