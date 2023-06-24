@@ -11,8 +11,12 @@ Require Import Canary.
 Lemma cmp_canary_ok: forall m,
   eval_condition canary_cmp (canary_val :: canary_val :: nil) m = Some true.
 Proof.
-  intro. unfold canary_cmp, canary_val, Archi.canary64.
-  try destruct Archi.canary64; cbn; try rewrite Int64.eq_true; try rewrite Int.eq_true; reflexivity.
+  intro. unfold canary_cmp, canary_val.
+  match goal with
+  | |- context [Archi.canary64] => destruct Archi.canary64
+  | |- _ => idtac
+  end.
+  all : cbn; try rewrite Int64.eq_true; try rewrite Int.eq_true; reflexivity.
 Qed.
 
 Lemma load_canary_ok:
