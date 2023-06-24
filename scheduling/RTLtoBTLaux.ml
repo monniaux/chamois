@@ -173,18 +173,16 @@ let translate_function code entry join_points mk_basicblocks
  superblocks, and that can optionnaly insert synthetic nodes *)
 let rtl2btl (f : RTL.coq_function) btl_bb btl_sn =
   let rtl = f.RTL.fn_code and entry_rtl = f.fn_entrypoint in
-  debug_flag := true;
   let join_points = get_join_points rtl entry_rtl
   and typing = get_ok "RTLtoBTLaux.rtl2btl" (RTLtyping.type_function f) in
   find_last_node (PTree.elements rtl);
-  debug "################################################################# RTL Code: ";
-  print_code rtl;
   let btl_trans, entry_trans, dm_trans =
     translate_function rtl entry_rtl join_points btl_bb btl_sn
   in
   let (btl_ren, entry_ren), dm_ren =
     BTL_Renumber.renumber btl_trans entry_trans
   in
+  (*debug_flag := true;*)
   debug "Entry trans %d\n" (p2i entry_trans);
   debug "Entry ren %d\n" (p2i entry_ren);
   debug "RTL Code: ";
@@ -206,7 +204,7 @@ let rtl2btl (f : RTL.coq_function) btl_bb btl_sn =
   debug "Dupmap merge:\n";
   print_ptree print_pint dm_ren;
   debug "\n";
-  debug_flag := false;
+  (*debug_flag := false;*)
   (((btl_ren, entry_ren), mk_finfo typing btl_bb), dm_merge)
 
 (** Translate from RTL to BTL with basic-blocks *)
