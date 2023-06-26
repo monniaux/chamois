@@ -209,6 +209,25 @@ Proof.
 Qed.
 *)
 
+Lemma check_sequence_incr:
+  forall crash_pc offset tmpreg code insn,
+    Ple (snd code) (snd (check_sequence crash_pc offset tmpreg insn code)).
+Proof.
+  intros. unfold check_sequence.
+  destruct getcanary as [canary_op | ]. 2: apply Ple_refl.
+  repeat rewrite code_append_incr. mylia.
+Qed.
+
+Lemma apply_check_incr:
+  forall crash_pc offset tmpreg code at_pc insn,
+    Ple (snd code) (snd (apply_check crash_pc offset tmpreg code at_pc insn)).
+Proof.
+  intros. unfold apply_check.
+  destruct (check_insn insn). 2: apply Ple_refl.
+  Local Opaque check_sequence. cbn.
+  apply check_sequence_incr.
+Qed.
+
 Record has_check_sequence f pc :=
   {  chk_pc' : node;
      chk_crash_pc : node;
