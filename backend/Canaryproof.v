@@ -190,7 +190,7 @@ Ltac use_entry_sequence_incr2 :=
  
 Lemma transf_code:
   forall f pc i,
-  f.(fn_code)!pc = Some i ->
+  f.(fn_code)!pc = Some i -> ((check_insn i) && (canary_needed f) = false) ->
   (transf_function f).(fn_code)!pc = Some i.
 Admitted.
 (*
@@ -208,6 +208,28 @@ Proof.
     unfold node in *. mylia.
 Qed.
 *)
+
+Record has_check_sequence f pc :=
+  {  chk_pc' : node;
+     chk_crash_pc : node;
+     chk_tmpreg : positive;
+     chk_canary_op : operation;
+     tmp_reg_ok : Plt (max_reg_function f) chk_tmpreg;
+     chk_canary_op_ok : getcanary = Some chk_canary_op;
+     chk_jump: (transf_function f).(fn_code) ! pc = Some (Inop chk_pc');
+     chk_load: (transf_function f).(fn_code) ! chk_pc' =
+        Some (Iload TRAP canary_chunk (Ainstack (Ptrofs.repr (canary_offset f)))
+          nil chk_tmpreg (Pos.succ chk_pc'));
+     chk_canary: (transf_function f).(fn_code) ! (Pos.succ chk_pc') =
+        Some (Iop chk_canary_op nil (Pos.succ chk_tmpreg) (chk_pc' + 2)%positive);
+     chk_cond: (transf_function f).(fn_code) ! (chk_pc' + 2)%positive =
+        Some (Icond (negate_condition canary_cmp)
+                       (chk_tmpreg :: (Pos.succ chk_tmpreg) :: nil)
+                      chk_crash_pc (chk_pc' + 3)%positive (Some false)) ;
+     chk_insn: (transf_function f).(fn_code) ! (chk_pc' + 3)%positive =
+                 f.(fn_code) ! pc
+  }.
+
 Local Transparent canary_needed.
 Lemma extra_canary_size_0_if_incorrect_size: forall f,
     f.(fn_stacksize) < 0 -> extra_canary_size f = 0.
@@ -917,6 +939,8 @@ Qed.
 
 Local Opaque canary_needed.
 
+Ltac TRANSF := apply transf_code; (eassumption || reflexivity).
+
 Lemma step_simulation:
   forall s1 t s2 (STEP : step ge s1 t s2)
   s1' (MS: match_states s1 s1'),
@@ -927,7 +951,7 @@ Proof.
   (* Inop *)
   - eexists. split.
     + apply plus_one. apply exec_Inop.
-      apply transf_code; eassumption.
+      TRANSF.
     + constructor; auto.
       
   (* Iop *)
@@ -939,7 +963,7 @@ Proof.
     eexists. split.
     + apply plus_one.
       apply exec_Iop with (op := op) (args := args).
-      apply transf_code; eassumption.
+      TRANSF.
       rewrite eval_operation_preserved with (ge1 := ge) by apply symbols_preserved.
       exact EVAL'.
     + constructor; trivial.
@@ -959,7 +983,7 @@ Proof.
       eexists. split.
       * apply plus_one.
         apply exec_Iload with (trap:=trap) (chunk:=chunk) (addr:=addr) (args:=args).
-        apply transf_code; eassumption.
+        TRANSF.
         eapply has_loaded_normal.
         -- rewrite eval_addressing_preserved with (ge1 := ge) by apply symbols_preserved.
            eassumption.
@@ -973,7 +997,7 @@ Proof.
         -- eexists. split.
            ++ apply plus_one.
               apply exec_Iload with (trap:=NOTRAP) (chunk:=chunk) (addr:=addr) (args:=args).
-              apply transf_code; eassumption.
+              TRANSF.
               apply has_loaded_normal with (a:=a'). assumption.
               eassumption.
            ++ constructor; trivial.
@@ -982,7 +1006,7 @@ Proof.
         -- eexists. split.
            ++ apply plus_one.
               apply exec_Iload with (trap:=NOTRAP) (chunk:=chunk) (addr:=addr) (args:=args).
-              apply transf_code; eassumption.
+              TRANSF.
               apply has_loaded_default.
               ** intros a'2 ADDR'2. congruence.
               ** reflexivity.
@@ -993,7 +1017,7 @@ Proof.
       * eexists. split.
         -- apply plus_one.
            apply exec_Iload with (trap:=NOTRAP) (chunk:=chunk) (addr:=addr) (args:=args).
-           apply transf_code; eassumption.
+           TRANSF.
            apply has_loaded_default.
            { intros a' ADDR'2. congruence. }
            reflexivity.
@@ -1020,7 +1044,7 @@ Proof.
     eexists. split.
     + apply plus_one.
       apply exec_Istore with (chunk:=chunk) (addr:=addr) (args:=args) (src:=src) (a:=a').
-      apply transf_code; eassumption.
+      TRANSF.
       rewrite eval_addressing_preserved with (ge1 := ge) by apply symbols_preserved.
       assumption. eassumption.
     + constructor; trivial.
@@ -1041,7 +1065,7 @@ Proof.
     + apply plus_one.
       apply exec_Icall with (sig:=(funsig fd)) (ros:=ros).
       3: apply sig_preserved.
-      apply transf_code; eassumption.
+      TRANSF.
       destruct ros; cbn in *.
       * apply functions_translated.
         assert (REG_OK : (r <= max_reg_function f)%positive).
@@ -1068,9 +1092,10 @@ Proof.
       intros r IN. eapply max_reg_function_use. eassumption.
       cbn. destruct ros ; [right ; assumption | assumption]. }
     eexists. split.
-    + apply plus_one. apply exec_Itailcall with (sig:=(funsig fd)) (ros:=ros).
+    + apply plus_one.
+      apply exec_Itailcall with (sig:=(funsig fd)) (ros:=ros) (args:=args).
       3: apply sig_preserved.
-      * apply transf_code; eassumption.
+      * admit.
       * destruct ros; cbn in *.
         -- apply functions_translated.
            assert (REG_OK : (r <= max_reg_function f)%positive).
@@ -1108,7 +1133,7 @@ Proof.
     eexists. split.
     + apply plus_one.
       apply exec_Ibuiltin with (ef:=ef) (args:=args) (vargs:=vargs').
-      * apply transf_code; eassumption.
+      * TRANSF.
       * apply eval_builtin_args_preserved with (ge1:=ge).
         -- apply symbols_preserved.
         -- assumption.
@@ -1159,7 +1184,7 @@ Proof.
     exists (State stk' (transf_function f) (Vptr sp0 Ptrofs.zero) (if b then ifso else ifnot) rs' m'). split.
     + apply plus_one.
       apply exec_Icond with (cond:=cond) (args:=args) (ifso:=ifso) (ifnot:=ifnot) (predb:=predb) (b:=b).
-      apply transf_code; eassumption.
+      TRANSF.
       apply (eval_condition_lessdef _ ARGS_LESSDEF MEM COND).
       reflexivity.
     + constructor; trivial.
@@ -1168,7 +1193,7 @@ Proof.
   - eexists. split.
     + apply plus_one.
       apply exec_Ijumptable with (arg:=arg) (tbl:=tbl) (n:=n).
-      apply transf_code; eassumption.
+      TRANSF.
       assert (arg <= max_reg_function f)%positive as REG_OK.
       { eapply max_reg_function_use. eassumption. constructor. reflexivity. }
       destruct REGS as (REGS1 & REGS2).
@@ -1183,8 +1208,8 @@ Proof.
     rename H0 into FREE.
     destruct (free_with_canary _ _ _ _ _ FREE MEM OUT_OF_BOUNDS CANARY_PERM) as (m2' & FREE' & EXTENDS2).
     eexists. split.
-    + apply plus_one. apply exec_Ireturn.
-      apply transf_code; eassumption.
+    + apply plus_one. apply exec_Ireturn with (or := or).
+      admit.
       eassumption.
     + constructor; trivial.
       * apply match_stacks_advance with (bound := stk).
@@ -1350,7 +1375,7 @@ Proof.
     + apply plus_one. constructor.
     + constructor; trivial.
       apply match_regs_assign; trivial.
-Qed.
+Admitted.
 
 Lemma transf_initial_states:
   forall st1, initial_state prog st1 -> exists st2, initial_state tprog st2 /\ match_states st1 st2.
