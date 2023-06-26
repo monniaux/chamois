@@ -171,6 +171,48 @@ Admitted.
   unfold Plt, node; lia.
 Qed.*)
 
+Lemma check_sequence_incr:
+  forall crash_pc offset tmpreg code insn,
+    Ple (snd code) (snd (check_sequence crash_pc offset tmpreg insn code)).
+Proof.
+  intros. unfold check_sequence.
+  destruct getcanary as [canary_op | ]. 2: apply Ple_refl.
+  repeat rewrite code_append_incr. mylia.
+Qed.
+
+Lemma apply_check_incr:
+  forall crash_pc offset tmpreg code at_pc insn,
+    Ple (snd code) (snd (apply_check crash_pc offset tmpreg code at_pc insn)).
+Proof.
+  intros. unfold apply_check.
+  destruct (check_insn insn). 2: apply Ple_refl.
+  Local Opaque check_sequence. cbn.
+  apply check_sequence_incr.
+Qed.
+
+Lemma apply_checks_list_incr:
+  forall l crash_pc offset tmpreg code,
+  Ple (snd code)
+    (snd
+       (fold_left
+          (fun (a : RTL.code * node) (p : positive * instruction) =>
+           apply_check crash_pc offset tmpreg a (fst p) (snd p))
+          l code)).
+Proof.
+  induction l; intros; cbn. apply Ple_refl.
+  eapply Ple_trans.
+  - apply apply_check_incr.
+  - apply IHl.
+Qed.
+
+Lemma apply_checks_incr:
+  forall crash_pc offset tmpreg original_code code,
+    Ple (snd code) (snd (apply_checks crash_pc offset tmpreg original_code code)).
+Proof.
+  intros. unfold apply_checks. rewrite PTree.fold_spec.
+  apply apply_checks_list_incr.
+Qed.
+
 Local Opaque canary_needed entry_sequence crash_sequence.
 
 Ltac use_entry_sequence_incr :=
@@ -208,26 +250,7 @@ Proof.
     unfold node in *. mylia.
 Qed.
 *)
-
-Lemma check_sequence_incr:
-  forall crash_pc offset tmpreg code insn,
-    Ple (snd code) (snd (check_sequence crash_pc offset tmpreg insn code)).
-Proof.
-  intros. unfold check_sequence.
-  destruct getcanary as [canary_op | ]. 2: apply Ple_refl.
-  repeat rewrite code_append_incr. mylia.
-Qed.
-
-Lemma apply_check_incr:
-  forall crash_pc offset tmpreg code at_pc insn,
-    Ple (snd code) (snd (apply_check crash_pc offset tmpreg code at_pc insn)).
-Proof.
-  intros. unfold apply_check.
-  destruct (check_insn insn). 2: apply Ple_refl.
-  Local Opaque check_sequence. cbn.
-  apply check_sequence_incr.
-Qed.
-
+  
 Record has_check_sequence f pc :=
   {  chk_pc' : node;
      chk_crash_pc : node;
