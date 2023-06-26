@@ -69,13 +69,15 @@ Definition check_insn insn :=
   | _ => false
   end.
 
-Definition apply_checks crash_pc offset tmpreg original code0 := PTree.fold
-  (fun code at_pc insn =>
-     if check_insn insn
+Definition apply_check crash_pc offset tmpreg code at_pc insn :=
+  if check_insn insn
      then
          let code' := check_sequence crash_pc offset tmpreg insn code in
          ((PTree.set at_pc (Inop (snd code)) (fst code')), (snd code'))
-     else code) original code0.
+     else code.
+  
+Definition apply_checks crash_pc offset tmpreg original code0 :=
+  PTree.fold (apply_check crash_pc offset tmpreg) original code0.
 
 Definition crash_call :=
   (EF_builtin "stack_chk_fail" (mksignature nil Tvoid cc_default)).
