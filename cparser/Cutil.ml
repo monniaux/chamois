@@ -1165,7 +1165,7 @@ let intconst v ik =
 (* Construct the 0 float constant of double type *)
 
 let floatconst0 =
-  { edesc = EConst(CFloat({hex=false; intPart="0"; fracPart="0"; exp="0"}, FDouble));
+  { edesc = EConst(CFloat(FConstant {hex=false; intPart="0"; fracPart="0"; exp="0"}, FDouble));
     etyp = TFloat(FDouble, []) }
 
 (* Construct a cast expression *)

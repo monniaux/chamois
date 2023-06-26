@@ -53,12 +53,17 @@ type fkind =
 
 (** Constants *)
 
-type float_cst = {
+type float_literal = {
   hex : bool;
   intPart : string;
   fracPart : string;
   exp : string;
 }
+
+type float_cst =
+  | FInfinity of bool (* infinity constant value with sign bit *)
+  | FBits of int64 (* Float specified by bits *)
+  | FConstant of float_literal
 
 type constant =
   | CInt of int64 * ikind * string      (* as it appeared in the source *)

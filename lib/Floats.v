@@ -508,6 +508,17 @@ Proof.
   intros f1 f2; apply cmp_of_comparison_lt_gt_false.
 Qed.
 
+Theorem cmp_ne_nan:
+  forall f, cmp Cne f f = (is_nan _ _ f).
+Proof.
+  intros f.
+  destruct f; simpl; auto.
+  destruct s; auto.
+  replace (e ?= e) with Eq by (symmetry; apply Z.compare_eq_iff; reflexivity).
+  replace (Pos.compare_cont Eq m m) with Eq by (rewrite Pos.compare_cont_refl; reflexivity).
+  simpl. destruct s; auto.
+Qed.
+
 (** Properties of conversions to/from in-memory representation.
   The conversions are bijective (one-to-one). *)
 
@@ -1277,6 +1288,17 @@ Theorem cmp_double:
 Proof.
   unfold cmp, Float.cmp; intros. f_equal. symmetry. apply Bcompare_Bconv_widen.
   red; lia. lia. lia.
+Qed.
+
+Theorem cmp_ne_nan:
+  forall f, cmp Cne f f = (is_nan _ _ f).
+Proof.
+  intros f.
+  destruct f; simpl; auto.
+  destruct s; auto.
+  replace (e ?= e) with Eq by (symmetry; apply Z.compare_eq_iff; reflexivity).
+  replace (Pos.compare_cont Eq m m) with Eq by (rewrite Pos.compare_cont_refl; reflexivity).
+  simpl. destruct s; auto.
 Qed.
 
 (** Properties of conversions to/from in-memory representation.

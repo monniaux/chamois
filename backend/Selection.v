@@ -280,6 +280,24 @@ Function sel_known_builtin (bf: builtin_function) (args: exprlist) :=
       Some (SelectOp.absf a1)
   | BI_standard BI_fabsf, a1 ::: Enil =>
       Some (SelectOp.absfs a1)
+  | BI_standard BI_isnanf, e ::: Enil => Some (compfs Cne e e)
+  | BI_standard BI_isnan, e ::: Enil => Some (compf Cne e e)
+  | BI_standard BI_isinf, e ::: Enil =>
+        let inf := Eop (Ofloatconst (Binary.B754_infinity 53 1024 false)) Enil in
+        let abs := SelectOp.absf e in
+        Some (compf Ceq abs inf)
+  | BI_standard BI_isinff, e ::: Enil =>
+        let inf := Eop (Osingleconst (Binary.B754_infinity 24 128 false)) Enil in
+        let abs := SelectOp.absfs e in
+        Some (compfs Ceq abs inf)
+  | BI_standard BI_isfinitef, e ::: Enil =>
+        let inf := Eop (Osingleconst (Binary.B754_infinity 24 128 false)) Enil in
+        let abs := SelectOp.absfs e in
+        Some (compfs Clt abs inf)
+  | BI_standard BI_isfinite, e ::: Enil =>
+        let inf := Eop (Ofloatconst (Binary.B754_infinity 53 1024 false)) Enil in
+        let abs := SelectOp.absf e in
+        Some (compf Clt abs inf)
   | BI_standard BI_fsqrt, a1 ::: Enil =>
       SelectOp.sqrtf a1
   | BI_standard BI_fsqrtf, a1 ::: Enil =>
