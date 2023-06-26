@@ -961,7 +961,8 @@ Proof.
   - rewrite Regmap.gso by mylia. apply REGS1. assumption.
   - apply REGS2. assumption.
 Qed.
-                               
+
+Local Opaque canary_cmp.
 Lemma has_check_sequence_exec:
   forall stk stk' f sp pc rs rs' m m'
          (insn : instruction)
