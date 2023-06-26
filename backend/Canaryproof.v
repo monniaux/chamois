@@ -1281,9 +1281,15 @@ Proof.
   - rename m' into m2. rename m'0 into m'. rename stk' into s'.
     rename H0 into FREE.
     destruct (free_with_canary _ _ _ _ _ FREE MEM OUT_OF_BOUNDS CANARY_PERM) as (m2' & FREE' & EXTENDS2).
+    assert (match_states (State s f (Vptr stk Ptrofs.zero) pc rs m)
+                         (State s' (transf_function f) (Vptr stk Ptrofs.zero) pc rs' m')) as MS.
+    { constructor; assumption. }
+    destruct (has_check_sequence_exec s s' f _ pc rs rs' m m' _ H MS) as (rs2' & PASS & STAR & REGS' & CODE).
     eexists. split.
-    + apply plus_one. apply exec_Ireturn with (or := or).
-      admit.
+    + eapply plus_right with (t1:=E0) (t2:=E0). 3: reflexivity.
+      exact STAR.
+      apply exec_Ireturn with (or := or).
+      congruence.
       eassumption.
     + constructor; trivial.
       * apply match_stacks_advance with (bound := stk).
@@ -1292,7 +1298,7 @@ Proof.
         eapply match_stacks_free; try eassumption.
         apply Ple_refl.
       * destruct or; cbn. 2: constructor.
-        destruct REGS as (REGS1 & REGS2).
+        destruct REGS' as (REGS1 & REGS2).
         apply (REGS1 r).
         eapply max_reg_function_use. eassumption. constructor. reflexivity.
         
