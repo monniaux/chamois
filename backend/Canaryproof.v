@@ -1161,22 +1161,27 @@ Proof.
   - rename m' into m2. rename m'0 into m'. rename stk' into s'.
     rename H2 into FREE.
     destruct (free_with_canary _ _ _ _ _ FREE MEM OUT_OF_BOUNDS CANARY_PERM) as (m2' & FREE' & EXTENDS2).
-    assert (ARGS_LESSDEF : Val.lessdef_list (rs ## args) (rs' ## args)).
+    assert (match_states (State s f (Vptr stk Ptrofs.zero) pc rs m)
+                         (State s' (transf_function f) (Vptr stk Ptrofs.zero) pc rs' m')) as MS.
+    { constructor; assumption. }
+    destruct (has_check_sequence_exec s s' f _ pc rs rs' m m' _ H MS) as (pc' & rs2' & STAR & REGS' & CODE).
+    assert (ARGS_LESSDEF : Val.lessdef_list (rs ## args) (rs2' ## args)).
     { apply match_regs_args with (f := f). assumption.
       intros r IN. eapply max_reg_function_use. eassumption.
       cbn. destruct ros ; [right ; assumption | assumption]. }
     eexists. split.
-    + apply plus_one.
+    + eapply plus_right with (t1:=E0) (t2:=E0). 3: reflexivity.
+      exact STAR.
       apply exec_Itailcall with (sig:=(funsig fd)) (ros:=ros) (args:=args).
       3: apply sig_preserved.
-      * admit.
+      * congruence.
       * destruct ros; cbn in *.
         -- apply functions_translated.
            assert (REG_OK : (r <= max_reg_function f)%positive).
            { eapply max_reg_function_use. eassumption. cbn.
              left. reflexivity. }
            destruct (Genv.find_funct_inv _ _ H0) as (b & PTR).
-           destruct REGS as (REGS1 & REGS2).
+           destruct REGS' as (REGS1 & REGS2).
            pose proof (REGS1 r REG_OK) as LESSDEF.
            rewrite PTR in LESSDEF. rewrite PTR in H0.
            inv LESSDEF. assumption.
@@ -1284,7 +1289,7 @@ Proof.
     assert (match_states (State s f (Vptr stk Ptrofs.zero) pc rs m)
                          (State s' (transf_function f) (Vptr stk Ptrofs.zero) pc rs' m')) as MS.
     { constructor; assumption. }
-    destruct (has_check_sequence_exec s s' f _ pc rs rs' m m' _ H MS) as (rs2' & PASS & STAR & REGS' & CODE).
+    destruct (has_check_sequence_exec s s' f _ pc rs rs' m m' _ H MS) as (pc' & rs2' & STAR & REGS' & CODE).
     eexists. split.
     + eapply plus_right with (t1:=E0) (t2:=E0). 3: reflexivity.
       exact STAR.
@@ -1455,7 +1460,7 @@ Proof.
     + apply plus_one. constructor.
     + constructor; trivial.
       apply match_regs_assign; trivial.
-Admitted.
+Qed.
 
 Lemma transf_initial_states:
   forall st1, initial_state prog st1 -> exists st2, initial_state tprog st2 /\ match_states st1 st2.
