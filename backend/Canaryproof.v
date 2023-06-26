@@ -229,7 +229,13 @@ Record has_check_sequence f pc :=
      chk_insn: (transf_function f).(fn_code) ! (chk_pc' + 3)%positive =
                  f.(fn_code) ! pc
   }.
-
+ 
+Lemma transf_code_chk:
+  forall f pc i,
+  f.(fn_code)!pc = Some i -> ((check_insn i) && (canary_needed f) = true) ->
+  has_check_sequence f pc.
+Admitted.
+         
 Local Transparent canary_needed.
 Lemma extra_canary_size_0_if_incorrect_size: forall f,
     f.(fn_stacksize) < 0 -> extra_canary_size f = 0.
@@ -938,6 +944,74 @@ Proof.
 Qed.
 
 Local Opaque canary_needed.
+
+Definition check_sequence_passthrough
+           stk' f sp pc rs rs' m' :=
+  exists pc' rs2',
+    star step tge (State stk' (transf_function f) sp pc rs' m') E0
+                  (State stk' (transf_function f) sp pc' rs2' m') /\
+    match_regs f rs rs2' /\
+    (transf_function f).(fn_code) ! pc' = f.(fn_code) ! pc.
+
+Lemma match_regs_above: forall f rs rs'
+  (REGS: match_regs f rs rs') r v (ABOVE: Plt (max_reg_function f) r),
+    (match_regs f rs (rs' # r <- v)).
+Proof.
+  intros. destruct REGS as (REGS1 & REGS2). constructor; intros.
+  - rewrite Regmap.gso by mylia. apply REGS1. assumption.
+  - apply REGS2. assumption.
+Qed.
+                               
+Lemma has_check_sequence_exec:
+  forall stk stk' f sp pc rs rs' m m'
+         (insn : instruction)
+         (AT_PC: f.(fn_code) ! pc = Some insn)
+         (MATCH: match_states (State stk f sp pc rs m)
+                              (State stk' (transf_function f) sp pc rs' m')),
+    check_sequence_passthrough stk' f sp pc rs rs' m'.
+Proof.
+  intros.
+  pose proof (transf_code f pc insn AT_PC) as TRANSF.
+  pose proof (transf_code_chk f pc insn AT_PC) as TRANSF_CHK.
+  inv MATCH.
+  destruct (check_insn insn && canary_needed f) eqn:TRIG; cycle 1.
+  { pose proof (TRANSF eq_refl) as TRANSF'.
+    exists pc. exists rs'. split. apply star_refl.
+    split. assumption. congruence.
+  }
+  rewrite andb_true_iff in TRIG.
+  destruct TRIG as (CHECK_INSN & NEEDED).
+  destruct (TRANSF_CHK eq_refl).
+  eexists. eexists. split. apply plus_star.
+  eapply plus_left' with (t1:=E0) (t2:=E0). 3: reflexivity.
+  { apply exec_Inop. eassumption. }
+  eapply plus_left' with (t1:=E0) (t2:=E0). 3: reflexivity.
+  { eapply exec_Iload with (v:=canary_val). eassumption.
+    eapply has_loaded_normal.
+    { reflexivity. }
+    cbn. rewrite Ptrofs.add_zero_l.
+    rewrite Ptrofs.unsigned_repr by (apply no_huge_stacksize; assumption).
+    exact (CANARY_PRESENT NEEDED).
+  }
+  eapply plus_left' with (t1:=E0) (t2:=E0). 3: reflexivity.
+  { eapply exec_Iop with (v:=canary_val). eassumption.
+    apply eval_getcanary. assumption. }
+  eapply plus_one.
+  { eapply exec_Icond. eassumption.
+    {
+      rewrite eval_negate_condition. cbn.
+      rewrite Regmap.gso by lia. rewrite Regmap.gss.
+      rewrite Regmap.gss.
+      rewrite cmp_canary_ok. reflexivity.
+    }
+    reflexivity.
+  }
+  split.
+  { apply match_regs_above. 2: mylia.
+    apply match_regs_above. 2: mylia.
+    assumption. }
+  exact chk_insn0.
+Qed.
 
 Ltac TRANSF := apply transf_code; (eassumption || reflexivity).
 
