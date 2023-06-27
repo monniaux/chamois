@@ -339,15 +339,43 @@ Record has_check_sequence f pc code' :=
   }.
 
 Lemma apply_check_has:
-  forall crash_pc offset tmpreg code at_pc insn pc
-    (LT: Plt pc (snd code)) (NEQ: pc <> at_pc),
-    (fst (apply_check crash_pc offset tmpreg code at_pc insn)) ! pc =
-      (fst code) ! pc.
+  forall f crash_pc tmpreg code at_pc insn canary_op
+    (AT_CODE: f.(fn_code) ! at_pc = Some insn)
+    (AT_PC: Plt at_pc (snd code))
+    (TMPREG: Plt (max_reg_function f) tmpreg)
+    (CANARY_OP : getcanary = Some canary_op)
+    (CHECK_INSN: check_insn insn = true),
+    has_check_sequence f at_pc 
+      (fst (apply_check crash_pc (canary_offset f) tmpreg code at_pc insn)).
 Proof.
-  intros. unfold apply_check. destruct (check_insn insn); cbn.
-  - rewrite PTree.gso by congruence.
-    apply check_sequence_remain. assumption.
-  - reflexivity.
+  intros.
+  unfold apply_check. rewrite CHECK_INSN.
+  Local Transparent check_sequence.
+  unfold check_sequence. rewrite CANARY_OP.
+
+  apply Build_has_check_sequence with (chk_pc' := (snd code))
+        (chk_crash_pc := crash_pc) (chk_tmpreg := tmpreg)
+        (chk_canary_op := canary_op); trivial; cbn.
+  { apply PTree.gss. }
+  all: rewrite PTree.gso by mylia.
+  - rewrite code_append_remain.
+    rewrite code_append_remain.
+    rewrite code_append_remain.
+    { rewrite code_append_set; reflexivity. }
+    all: repeat rewrite code_append_incr; mylia.
+  - rewrite code_append_remain.
+    rewrite code_append_remain.
+    { rewrite code_append_set.
+      - repeat f_equal. lia.
+      - rewrite code_append_incr. reflexivity. }
+    all: repeat rewrite code_append_incr; mylia.
+  - rewrite code_append_remain.
+    { rewrite code_append_set.
+      - repeat f_equal. lia.
+      - repeat rewrite code_append_incr. mylia. }
+    all: repeat rewrite code_append_incr; mylia.
+  - rewrite code_append_set. congruence.
+    repeat rewrite code_append_incr; mylia.
 Qed.
  
 Lemma transf_code_chk:
