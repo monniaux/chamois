@@ -317,7 +317,7 @@ Proof.
     rewrite andb_true_r in H0. assumption.
 Qed.
 
-Record has_check_sequence f pc code' :=
+Record has_check_sequence f pc code' : Prop :=
   {  chk_pc' : node;
      chk_crash_pc : node;
      chk_tmpreg : positive;
@@ -377,13 +377,38 @@ Proof.
   - rewrite code_append_set. congruence.
     repeat rewrite code_append_incr; mylia.
 Qed.
+
+Lemma apply_check_has_list:
+  forall l f crash_pc tmpreg code at_pc insn canary_op
+    (IN_LIST: In (at_pc, insn) l)
+    (AT_CODE: f.(fn_code) ! at_pc = Some insn)
+    (AT_PC: Plt at_pc (snd code))
+    (TMPREG: Plt (max_reg_function f) tmpreg)
+    (CANARY_OP : getcanary = Some canary_op)
+    (CHECK_INSN: check_insn insn = true),
+    has_check_sequence f at_pc 
+      (fst (apply_check crash_pc (canary_offset f) tmpreg code at_pc insn)).
+Proof.
+  induction l; cbn; intros. exfalso. assumption.
+  destruct IN_LIST.
+  - subst a.
+    apply apply_check_has with (canary_op := canary_op); assumption.
+  - apply IHl with (canary_op := canary_op); assumption.
+Qed.
  
 Lemma transf_code_chk:
-  forall f pc i,
-  f.(fn_code)!pc = Some i -> ((check_insn i) && (canary_needed f) = true) ->
+  forall f pc i
+         (AT_CODE : f.(fn_code)!pc = Some i)
+         (INSERTED: ((check_insn i) && (canary_needed f) = true)),
   has_check_sequence f pc (transf_function f).(fn_code).
+Proof.
+  intros.
+  rewrite andb_true_iff in INSERTED.
+  destruct INSERTED as (CHECK & NEEDED).
+  unfold transf_function.
+  rewrite NEEDED. cbn.
 Admitted.
-         
+
 Local Transparent canary_needed.
 Lemma extra_canary_size_0_if_incorrect_size: forall f,
     f.(fn_stacksize) < 0 -> extra_canary_size f = 0.
@@ -1164,7 +1189,7 @@ Proof.
   { apply match_regs_above. 2: mylia.
     apply match_regs_above. 2: mylia.
     assumption. }
-  exact chk_insn0.
+  assumption.
 Qed.
 
 Ltac TRANSF := apply transf_code; (eassumption || reflexivity).
