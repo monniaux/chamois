@@ -389,14 +389,24 @@ Lemma norepet_noway:
     (NOREPET: list_norepet (map fst ((a,b)::l)))
       (P: Prop) b'
       (IN : In (a, b') l), P.
-Admitted.
+Proof.
+  intros. exfalso. inv NOREPET. apply H1.
+  change a with (fst (a, b')).
+  apply in_map. assumption.
+Qed.
 
 Lemma correct_positions: forall {B : Type} a c (l: list (positive*B))
   (AT_PC : Plt c a)
   (ALL : Forall (fun x => Ple x c) (map fst l))
   (P: Prop) b
   (IN : In (a,b) l), P.
-Admitted.
+Proof.
+  induction l; intros; exfalso. exact IN.
+  inv ALL.
+  destruct IN as [FIRST | OTHER].
+  { subst a0. mylia. }
+  eapply IHl; eassumption.
+Qed.
 
 Lemma apply_checks_has_list:
   forall l f crash_pc tmpreg code at_pc insn canary_op
@@ -465,23 +475,30 @@ Qed.
 Lemma apply_checks_has:
   forall f crash_pc tmpreg code at_pc insn canary_op
     (AT_CODE: f.(fn_code) ! at_pc = Some insn)
-    (AT_PC: Plt at_pc (snd code))
+    (AT_PC: Plt (max_pc_function f) (snd code))
     (TMPREG: Plt (max_reg_function f) tmpreg)
     (CANARY_OP : getcanary = Some canary_op)
     (CHECK_INSN: check_insn insn = true),
+    exists pc',
     has_check_sequence f at_pc
-                       (fst (apply_checks crash_pc (canary_offset f) tmpreg f.(fn_code) code)).
+                       (fst (apply_checks crash_pc (canary_offset f) tmpreg f.(fn_code) code)) pc'.
 Proof.
   intros. unfold apply_checks. rewrite PTree.fold_spec.
   apply apply_checks_has_list with (insn:=insn) (canary_op:=canary_op); trivial.
-  apply PTree.elements_correct. assumption.
+  - apply PTree.elements_correct. assumption.
+  - apply PTree.elements_keys_norepet.
+  - rewrite Forall_forall. intros.
+    destruct (list_in_map_inv _ _ _ H) as ((x0,y0) & FST & IN).
+    apply max_pc_function_sound with (i := y0).
+    apply PTree.elements_complete. subst. exact IN.
 Qed.
  
 Lemma transf_code_chk:
   forall f pc insn
          (AT_CODE : f.(fn_code)!pc = Some insn)
          (INSERTED: ((check_insn insn) && (canary_needed f) = true)),
-  has_check_sequence f pc (transf_function f).(fn_code).
+    exists pc',
+  has_check_sequence f pc (transf_function f).(fn_code) pc'.
 Proof.
   intros.
   pose proof (max_pc_function_sound _ _ _ AT_CODE).
@@ -1248,7 +1265,9 @@ Proof.
   }
   rewrite andb_true_iff in TRIG.
   destruct TRIG as (CHECK_INSN & NEEDED).
-  destruct (TRANSF_CHK eq_refl).
+  destruct (TRANSF_CHK eq_refl) as (pc' & HAS_CHECK).
+  destruct HAS_CHECK.
+  unfold check_sequence_passthrough.
   eexists. eexists. split. apply plus_star.
   eapply plus_left' with (t1:=E0) (t2:=E0). 3: reflexivity.
   { apply exec_Inop. eassumption. }
