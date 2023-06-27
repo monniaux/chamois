@@ -317,9 +317,8 @@ Proof.
     rewrite andb_true_r in H0. assumption.
 Qed.
 
-Record has_check_sequence f pc code' : Prop :=
-  {  chk_pc' : node;
-     chk_crash_pc : node;
+Record has_check_sequence f pc code' (chk_pc' : node) : Prop :=
+  {  chk_crash_pc : node;
      chk_tmpreg : positive;
      chk_canary_op : operation;
      tmp_reg_ok : Plt (max_reg_function f) chk_tmpreg;
@@ -338,6 +337,12 @@ Record has_check_sequence f pc code' : Prop :=
                  f.(fn_code) ! pc
   }.
 
+Ltac use_apply_check_incr :=
+  match goal with
+  | |- context[apply_check ?a ?b ?c ?d ?e ?f] =>
+      pose proof (apply_check_incr a b c d e f)
+  end.
+         
 Lemma apply_check_has:
   forall f crash_pc tmpreg code at_pc insn canary_op
     (AT_CODE: f.(fn_code) ! at_pc = Some insn)
@@ -345,8 +350,9 @@ Lemma apply_check_has:
     (TMPREG: Plt (max_reg_function f) tmpreg)
     (CANARY_OP : getcanary = Some canary_op)
     (CHECK_INSN: check_insn insn = true),
-    has_check_sequence f at_pc 
-      (fst (apply_check crash_pc (canary_offset f) tmpreg code at_pc insn)).
+    has_check_sequence f at_pc
+      (fst (apply_check crash_pc (canary_offset f) tmpreg code at_pc insn))
+      (snd code).
 Proof.
   intros.
   unfold apply_check. rewrite CHECK_INSN.
@@ -378,27 +384,83 @@ Proof.
     repeat rewrite code_append_incr; mylia.
 Qed.
 
+Lemma norepet_noway:
+  forall {A B : Type} a b (l : list (A*B))
+    (NOREPET: list_norepet (map fst ((a,b)::l)))
+      (P: Prop) b'
+      (IN : In (a, b') l), P.
+Admitted.
+
+Lemma correct_positions: forall {B : Type} a c (l: list (positive*B))
+  (AT_PC : Plt c a)
+  (ALL : Forall (fun x => Ple x c) (map fst l))
+  (P: Prop) b
+  (IN : In (a,b) l), P.
+Admitted.
+
 Lemma apply_checks_has_list:
   forall l f crash_pc tmpreg code at_pc insn canary_op
-    (IN_LIST: In (at_pc, insn) l)
+         (IN_LIST: In (at_pc, insn) l)
+         (NOREPET: list_norepet (map fst l))
+         (LOW: Forall (fun pc => Ple pc (max_pc_function f)) (map fst l))
     (AT_CODE: f.(fn_code) ! at_pc = Some insn)
-    (AT_PC: Plt at_pc (snd code))
+    (AT_PC: Plt (max_pc_function f) (snd code))
     (TMPREG: Plt (max_reg_function f) tmpreg)
     (CANARY_OP : getcanary = Some canary_op)
     (CHECK_INSN: check_insn insn = true),
+    exists pc',
     has_check_sequence f at_pc
       (fst
        (fold_left
           (fun (a : RTL.code * node) (p : positive * instruction) =>
            apply_check crash_pc (canary_offset f) tmpreg a (fst p) (snd p))
-          l code)).
+          l code)) pc'.
 Proof.
   induction l; cbn; intros. exfalso. assumption.
   destruct IN_LIST.
-  - subst a. cbn. admit.
+  - subst a. cbn.
+    assert (AT_PC' : Plt at_pc (snd code)).
+    { pose proof (max_pc_function_sound _ _ _ AT_CODE). mylia. }
+    destruct (apply_check_has f crash_pc tmpreg code at_pc insn canary_op AT_CODE AT_PC' TMPREG CANARY_OP CHECK_INSN).
+    exists (snd code).
+    eapply (Build_has_check_sequence f at_pc); try eassumption.
+    + rewrite apply_checks_list_remain.
+      * eassumption.
+      * use_apply_check_incr. mylia.
+      * intros. eapply norepet_noway; eassumption.
+    + rewrite apply_checks_list_remain.
+      * eassumption.
+      * unfold apply_check. rewrite CHECK_INSN. cbn.
+        repeat rewrite code_append_incr. mylia.
+      * inv LOW. intros.
+        eapply correct_positions. 2: exact H2. all: eassumption.
+    + rewrite apply_checks_list_remain.
+      * eassumption.
+      * unfold apply_check. rewrite CHECK_INSN. cbn.
+        repeat rewrite code_append_incr. mylia.
+      * inv LOW. intros.
+        eapply correct_positions. 2: exact H2. 2: eassumption.
+        mylia.
+    + rewrite apply_checks_list_remain.
+      * eassumption.
+      * unfold apply_check. rewrite CHECK_INSN. cbn.
+        repeat rewrite code_append_incr. mylia.
+      * inv LOW. intros.
+        eapply correct_positions. 2: exact H2. 2: eassumption.
+        mylia.
+    + rewrite apply_checks_list_remain.
+      * eassumption.
+      * unfold apply_check. rewrite CHECK_INSN. cbn.
+        repeat rewrite code_append_incr. mylia.
+      * inv LOW. intros.
+        eapply correct_positions. 2: exact H2. 2: eassumption.
+        mylia.
+        
   - apply IHl with (canary_op := canary_op) (insn := insn); trivial.
-    pose proof (apply_check_incr crash_pc (canary_offset f) tmpreg code (fst a) (snd a)). mylia.
-Admitted.
+    { inv NOREPET. assumption. }
+    { inv LOW. assumption. }
+    use_apply_check_incr. mylia.
+Qed.
 
 Lemma apply_checks_has:
   forall f crash_pc tmpreg code at_pc insn canary_op
