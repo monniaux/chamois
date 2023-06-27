@@ -399,6 +399,21 @@ Proof.
   - apply IHl with (canary_op := canary_op) (insn := insn); trivial.
     pose proof (apply_check_incr crash_pc (canary_offset f) tmpreg code (fst a) (snd a)). mylia.
 Admitted.
+
+Lemma apply_checks_has:
+  forall f crash_pc tmpreg code at_pc insn canary_op
+    (AT_CODE: f.(fn_code) ! at_pc = Some insn)
+    (AT_PC: Plt at_pc (snd code))
+    (TMPREG: Plt (max_reg_function f) tmpreg)
+    (CANARY_OP : getcanary = Some canary_op)
+    (CHECK_INSN: check_insn insn = true),
+    has_check_sequence f at_pc
+                       (fst (apply_checks crash_pc (canary_offset f) tmpreg f.(fn_code) code)).
+Proof.
+  intros. unfold apply_checks. rewrite PTree.fold_spec.
+  apply apply_checks_has_list with (insn:=insn) (canary_op:=canary_op); trivial.
+  apply PTree.elements_correct. assumption.
+Qed.
  
 Lemma transf_code_chk:
   forall f pc i
