@@ -180,6 +180,17 @@ Proof.
   repeat rewrite code_append_incr. mylia.
 Qed.
 
+Lemma check_sequence_remain:
+  forall crash_pc offset tmpreg code insn pc (LT : Plt pc (snd code)),
+    (fst (check_sequence crash_pc offset tmpreg insn code)) ! pc =
+      (fst code) ! pc.
+Proof.
+  intros. unfold check_sequence.
+  destruct getcanary. 2: reflexivity.
+  repeat rewrite code_append_remain. reflexivity.
+  all: repeat rewrite code_append_incr; mylia.
+Qed.
+
 Lemma apply_check_incr:
   forall crash_pc offset tmpreg code at_pc insn,
     Ple (snd code) (snd (apply_check crash_pc offset tmpreg code at_pc insn)).
@@ -190,6 +201,27 @@ Proof.
   apply check_sequence_incr.
 Qed.
 
+Lemma apply_check_remain1:
+  forall crash_pc offset tmpreg code at_pc insn pc
+    (NOT_INSN: check_insn insn = false),
+    (fst (apply_check crash_pc offset tmpreg code at_pc insn)) ! pc =
+      (fst code) ! pc.
+Proof.
+  intros. unfold apply_check. rewrite NOT_INSN. reflexivity.
+Qed.
+
+Lemma apply_check_remain2:
+  forall crash_pc offset tmpreg code at_pc insn pc
+    (LT: Plt pc (snd code)) (NEQ: pc <> at_pc),
+    (fst (apply_check crash_pc offset tmpreg code at_pc insn)) ! pc =
+      (fst code) ! pc.
+Proof.
+  intros. unfold apply_check. destruct (check_insn insn); cbn.
+  - rewrite PTree.gso by congruence.
+    apply check_sequence_remain. assumption.
+  - reflexivity.
+Qed.
+  
 Lemma apply_checks_list_incr:
   forall l crash_pc offset tmpreg code,
   Ple (snd code)
