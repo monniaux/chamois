@@ -910,24 +910,24 @@ Lemma entry_sequence0: forall f
                (Iop canary_op nil (Pos.succ (max_reg_function f))
                           ((max_pc_function f) + 2)%positive).
 Proof.
-Admitted.
-(*
   intros. unfold transf_function. rewrite NEEDED. cbn.
   pose proof (canary_exists_if_needed f NEEDED) as CANARY.
   destruct getcanary as [canary_op | ] eqn:CANARY_OP. 2: contradiction.
   clear CANARY.
-  exists canary_op.
-  rewrite crash_sequence_remain.
-  2: use_entry_sequence_incr2; mylia.
-  split. reflexivity.
-  Local Transparent entry_sequence.
-  unfold entry_sequence. rewrite CANARY_OP.
-  rewrite code_append_remain. 2: mylia.
-  rewrite code_append_remain. 2: mylia.
-  rewrite code_append_set by reflexivity.
-  repeat f_equal. lia.
+  exists canary_op. split. reflexivity.
+  rewrite apply_checks_remain.
+  - rewrite crash_sequence_remain.
+    + Local Transparent entry_sequence.
+      unfold entry_sequence. rewrite CANARY_OP.
+      rewrite code_append_remain. rewrite code_append_remain.
+      { cbn. rewrite PTree.gss. repeat f_equal. lia. }
+      all: repeat rewrite code_append_incr; mylia.
+    + use_entry_sequence_incr. mylia.
+  - use_entry_sequence_incr. use_crash_sequence_incr. mylia.
+  - intros insn ABSURD. exfalso.
+    pose proof (max_pc_function_sound _ _ _ ABSURD). mylia.
 Qed.
-*)
+
 Local Transparent canary_needed.
 Local Opaque code_append entry_sequence.
 
