@@ -378,7 +378,7 @@ Proof.
     repeat rewrite code_append_incr; mylia.
 Qed.
 
-Lemma apply_check_has_list:
+Lemma apply_checks_has_list:
   forall l f crash_pc tmpreg code at_pc insn canary_op
     (IN_LIST: In (at_pc, insn) l)
     (AT_CODE: f.(fn_code) ! at_pc = Some insn)
@@ -386,15 +386,19 @@ Lemma apply_check_has_list:
     (TMPREG: Plt (max_reg_function f) tmpreg)
     (CANARY_OP : getcanary = Some canary_op)
     (CHECK_INSN: check_insn insn = true),
-    has_check_sequence f at_pc 
-      (fst (apply_check crash_pc (canary_offset f) tmpreg code at_pc insn)).
+    has_check_sequence f at_pc
+      (fst
+       (fold_left
+          (fun (a : RTL.code * node) (p : positive * instruction) =>
+           apply_check crash_pc (canary_offset f) tmpreg a (fst p) (snd p))
+          l code)).
 Proof.
   induction l; cbn; intros. exfalso. assumption.
   destruct IN_LIST.
-  - subst a.
-    apply apply_check_has with (canary_op := canary_op); assumption.
-  - apply IHl with (canary_op := canary_op); assumption.
-Qed.
+  - subst a. cbn. admit.
+  - apply IHl with (canary_op := canary_op) (insn := insn); trivial.
+    pose proof (apply_check_incr crash_pc (canary_offset f) tmpreg code (fst a) (snd a)). mylia.
+Admitted.
  
 Lemma transf_code_chk:
   forall f pc i
