@@ -416,17 +416,24 @@ Proof.
 Qed.
  
 Lemma transf_code_chk:
-  forall f pc i
-         (AT_CODE : f.(fn_code)!pc = Some i)
-         (INSERTED: ((check_insn i) && (canary_needed f) = true)),
+  forall f pc insn
+         (AT_CODE : f.(fn_code)!pc = Some insn)
+         (INSERTED: ((check_insn insn) && (canary_needed f) = true)),
   has_check_sequence f pc (transf_function f).(fn_code).
 Proof.
   intros.
+  pose proof (max_pc_function_sound _ _ _ AT_CODE).
   rewrite andb_true_iff in INSERTED.
   destruct INSERTED as (CHECK & NEEDED).
   unfold transf_function.
   rewrite NEEDED. cbn.
-Admitted.
+  unfold canary_needed in *.
+  destruct getcanary as [canary_op | ] eqn:CANARY_OP. 2: discriminate.
+  apply apply_checks_has with (insn:=insn) (canary_op:=canary_op); trivial.
+  - use_crash_sequence_incr.
+    use_entry_sequence_incr. mylia.
+  - mylia.
+Qed.
 
 Local Transparent canary_needed.
 Lemma extra_canary_size_0_if_incorrect_size: forall f,
