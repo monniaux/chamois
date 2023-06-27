@@ -317,32 +317,43 @@ Proof.
     rewrite andb_true_r in H0. assumption.
 Qed.
 
-  
-Record has_check_sequence f pc :=
+Record has_check_sequence f pc code' :=
   {  chk_pc' : node;
      chk_crash_pc : node;
      chk_tmpreg : positive;
      chk_canary_op : operation;
      tmp_reg_ok : Plt (max_reg_function f) chk_tmpreg;
      chk_canary_op_ok : getcanary = Some chk_canary_op;
-     chk_jump: (transf_function f).(fn_code) ! pc = Some (Inop chk_pc');
-     chk_load: (transf_function f).(fn_code) ! chk_pc' =
+     chk_jump: code' ! pc = Some (Inop chk_pc');
+     chk_load: code' ! chk_pc' =
         Some (Iload TRAP canary_chunk (Ainstack (Ptrofs.repr (canary_offset f)))
           nil chk_tmpreg (Pos.succ chk_pc'));
-     chk_canary: (transf_function f).(fn_code) ! (Pos.succ chk_pc') =
+     chk_canary: code' ! (Pos.succ chk_pc') =
         Some (Iop chk_canary_op nil (Pos.succ chk_tmpreg) (chk_pc' + 2)%positive);
-     chk_cond: (transf_function f).(fn_code) ! (chk_pc' + 2)%positive =
+     chk_cond: code' ! (chk_pc' + 2)%positive =
         Some (Icond (negate_condition canary_cmp)
                        (chk_tmpreg :: (Pos.succ chk_tmpreg) :: nil)
                       chk_crash_pc (chk_pc' + 3)%positive (Some false)) ;
-     chk_insn: (transf_function f).(fn_code) ! (chk_pc' + 3)%positive =
+     chk_insn: code' ! (chk_pc' + 3)%positive =
                  f.(fn_code) ! pc
   }.
+
+Lemma apply_check_has:
+  forall crash_pc offset tmpreg code at_pc insn pc
+    (LT: Plt pc (snd code)) (NEQ: pc <> at_pc),
+    (fst (apply_check crash_pc offset tmpreg code at_pc insn)) ! pc =
+      (fst code) ! pc.
+Proof.
+  intros. unfold apply_check. destruct (check_insn insn); cbn.
+  - rewrite PTree.gso by congruence.
+    apply check_sequence_remain. assumption.
+  - reflexivity.
+Qed.
  
 Lemma transf_code_chk:
   forall f pc i,
   f.(fn_code)!pc = Some i -> ((check_insn i) && (canary_needed f) = true) ->
-  has_check_sequence f pc.
+  has_check_sequence f pc (transf_function f).(fn_code).
 Admitted.
          
 Local Transparent canary_needed.
