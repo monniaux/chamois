@@ -236,6 +236,28 @@ Proof.
   - apply apply_check_incr.
   - apply IHl.
 Qed.
+  
+Lemma apply_checks_list_remain:
+  forall l crash_pc offset tmpreg code pc
+    (LT: Plt pc (snd code))
+    (NOT_INSN: forall insn, In (pc, insn) l -> check_insn insn = false),
+    (fst
+       (fold_left
+          (fun (a : RTL.code * node) (p : positive * instruction) =>
+           apply_check crash_pc offset tmpreg a (fst p) (snd p))
+          l code)) ! pc = (fst code) ! pc.
+Proof.
+  induction l; intros; cbn. reflexivity.
+  rewrite IHl; cycle 1.
+  { pose proof (apply_check_incr crash_pc offset tmpreg code (fst a) (snd a)).
+    mylia. }
+  { intros. apply NOT_INSN. right. assumption. }
+  destruct (peq pc (fst a)).
+  { subst.
+    apply apply_check_remain1.
+    apply NOT_INSN. left. destruct a. reflexivity. }
+  apply apply_check_remain2; assumption.
+Qed.
 
 Lemma apply_checks_incr:
   forall crash_pc offset tmpreg original_code code,
