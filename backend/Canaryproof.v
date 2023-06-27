@@ -282,6 +282,10 @@ Ltac use_entry_sequence_incr :=
   match goal with | |- context [ entry_sequence ?a ?b ?c ?d ] =>
                         pose proof (entry_sequence_incr a b c d) end.
 
+Ltac use_crash_sequence_incr :=
+  match goal with | |- context [ crash_sequence ?a ] =>
+                        pose proof (crash_sequence_incr a) end.
+
 Local Transparent canary_needed.
 Lemma canary_exists_if_needed: forall f, canary_needed f = true -> (getcanary <> None).
 Proof.
@@ -292,27 +296,27 @@ Ltac use_entry_sequence_incr2 :=
   match goal with | NEEDED: canary_needed ?f = true
                |- context [ entry_sequence ?a ?b ?c ?d ] =>
                         pose proof (entry_sequence_incr2 a b c d (canary_exists_if_needed _ NEEDED)) as ENTRY_INCR end.
- 
+
 Lemma transf_code:
   forall f pc i,
   f.(fn_code)!pc = Some i -> ((check_insn i) && (canary_needed f) = false) ->
   (transf_function f).(fn_code)!pc = Some i.
-Admitted.
-(*
 Proof.
   intros.
   assert (Ple pc (max_pc_function f)) as LE.
   { eapply max_pc_function_sound; eassumption. }
   unfold transf_function.
   destruct canary_needed; cbn. 2: assumption.
-  rewrite crash_sequence_remain.
-  - rewrite entry_sequence_remain.
-    + cbn. assumption.
-    + mylia.
-  - use_entry_sequence_incr.
-    unfold node in *. mylia.
+  rewrite apply_checks_remain.
+  - rewrite crash_sequence_remain.
+    + rewrite entry_sequence_remain; cbn. assumption. mylia.
+    + use_entry_sequence_incr. mylia.
+  - use_crash_sequence_incr. use_entry_sequence_incr. mylia.
+  - intros.
+    replace i with insn in H0 by congruence.
+    rewrite andb_true_r in H0. assumption.
 Qed.
-*)
+
   
 Record has_check_sequence f pc :=
   {  chk_pc' : node;
