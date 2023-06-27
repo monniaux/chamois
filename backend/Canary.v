@@ -69,14 +69,14 @@ Definition check_insn insn :=
   | _ => false
   end.
 
-Definition apply_check crash_pc offset tmpreg code at_pc insn :=
+Definition apply_check (crash_pc : node) offset tmpreg (code0 : code*node) (at_pc : node) (insn : instruction) : code*node :=
   if check_insn insn
      then
-         let code' := check_sequence crash_pc offset tmpreg insn code in
-         ((PTree.set at_pc (Inop (snd code)) (fst code')), (snd code'))
-     else code.
+         let code' := check_sequence crash_pc offset tmpreg insn code0 in
+         ((PTree.set at_pc (Inop (snd code0)) (fst code')), (snd code'))
+     else code0.
   
-Definition apply_checks crash_pc offset tmpreg original code0 :=
+Definition apply_checks crash_pc offset tmpreg original (code0 : code*node) : code*node :=
   PTree.fold (apply_check crash_pc offset tmpreg) original code0.
 
 Definition crash_call :=
