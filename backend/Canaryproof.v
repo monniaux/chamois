@@ -162,12 +162,9 @@ Qed.
 Lemma crash_sequence_incr: forall st,
     Plt (snd st) (snd (crash_sequence st)).
 Proof.
-Admitted.
-(*
   unfold crash_sequence. intros.
-  rewrite code_append_incr.
-  unfold Plt, node; lia.
-Qed.*)
+  repeat rewrite code_append_incr. mylia.
+Qed.
 
 Lemma check_sequence_incr:
   forall crash_pc offset tmpreg code insn,
