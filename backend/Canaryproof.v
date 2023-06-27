@@ -155,11 +155,9 @@ Qed.
 Lemma crash_sequence_remain: forall pc' st (LT: Plt pc' (snd st)),
     (fst (crash_sequence st)) ! pc' = (fst st) ! pc'.
 Proof.
-Admitted.
-(*
-  intros. unfold crash_sequence. rew_code_append_remain.
-  reflexivity.
-Qed. *)
+  intros. unfold crash_sequence.
+  repeat rew_code_append_remain. reflexivity.
+Qed.
 
 Lemma crash_sequence_incr: forall st,
     Plt (snd st) (snd (crash_sequence st)).
@@ -265,6 +263,20 @@ Lemma apply_checks_incr:
 Proof.
   intros. unfold apply_checks. rewrite PTree.fold_spec.
   apply apply_checks_list_incr.
+Qed.
+
+Lemma apply_checks_remain:
+  forall crash_pc offset tmpreg original_code code pc
+    (LT: Plt pc (snd code))
+    (NOT_INSN: forall insn, original_code ! pc = Some insn ->
+                            check_insn insn = false),
+    (fst (apply_checks crash_pc offset tmpreg original_code code)) ! pc =
+      (fst code) ! pc.
+Proof.
+  intros. unfold apply_checks. rewrite PTree.fold_spec.
+  apply apply_checks_list_remain. assumption.
+  intros. apply NOT_INSN.
+  apply PTree.elements_complete. assumption.
 Qed.
 
 Local Opaque canary_needed entry_sequence crash_sequence.
