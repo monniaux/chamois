@@ -133,7 +133,7 @@ Proof.
   reflexivity.
 Qed.
 
-Lemma entry_sequence_incr: forall entrypoint offset tmpreg st,
+Lemma entry_sequence_incr: forall entrypoint offset tmpreg (st: code*node),
     Ple (snd st) (snd (entry_sequence entrypoint offset tmpreg st)).
 Proof.
   intros. unfold entry_sequence.
@@ -920,7 +920,7 @@ Proof.
     + Local Transparent entry_sequence.
       unfold entry_sequence. rewrite CANARY_OP.
       rewrite code_append_remain. rewrite code_append_remain.
-      { cbn. rewrite PTree.gss. repeat f_equal. lia. }
+      { rewrite code_append_set. repeat f_equal. lia. reflexivity. }
       all: repeat rewrite code_append_incr; mylia.
     + use_entry_sequence_incr. mylia.
   - use_entry_sequence_incr. use_crash_sequence_incr. mylia.
@@ -937,23 +937,25 @@ Lemma entry_sequence1: forall f
       (Istore canary_chunk (Ainstack (Ptrofs.repr (canary_offset f))) nil
          (Pos.succ (max_reg_function f)) ((max_pc_function f) + 3)%positive).
 Proof.
-Admitted.
-(*
   intros. unfold transf_function. rewrite NEEDED. cbn.
   pose proof (canary_exists_if_needed f NEEDED) as CANARY.
   destruct getcanary as [canary_op | ] eqn:CANARY_OP. 2: contradiction.
   clear CANARY.
-  rewrite crash_sequence_remain.
-  2: use_entry_sequence_incr2; mylia.
   Local Transparent entry_sequence.
   unfold entry_sequence. rewrite CANARY_OP.
-  rewrite code_append_remain.
-  2: repeat rewrite code_append_incr; mylia.
-  rewrite code_append_set.
-  { repeat f_equal. lia. }
-  rewrite code_append_incr. cbn. lia.
+  rewrite apply_checks_remain.
+  - rewrite crash_sequence_remain.
+    + rewrite code_append_remain.
+      { rewrite code_append_set. repeat f_equal. lia.
+        rewrite code_append_incr. cbn. lia. }
+      repeat rewrite code_append_incr. mylia.
+    + repeat rewrite code_append_incr. mylia.
+  - repeat rewrite code_append_incr.
+    use_crash_sequence_incr.
+    repeat rewrite code_append_incr in H. mylia.
+  - intros insn ABSURD. exfalso.
+    pose proof (max_pc_function_sound _ _ _ ABSURD). mylia.
 Qed.
- *)
 
 Local Transparent canary_needed.
 Local Opaque code_append entry_sequence.
