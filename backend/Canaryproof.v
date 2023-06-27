@@ -408,6 +408,8 @@ Proof.
   eapply IHl; eassumption.
 Qed.
 
+Local Opaque getcanary.
+
 Lemma apply_checks_has_list:
   forall l f crash_pc tmpreg code at_pc insn canary_op
          (IN_LIST: In (at_pc, insn) l)
@@ -441,12 +443,14 @@ Proof.
     + rewrite apply_checks_list_remain.
       * eassumption.
       * unfold apply_check. rewrite CHECK_INSN. cbn.
+        unfold check_sequence. rewrite CANARY_OP. cbn.
         repeat rewrite code_append_incr. mylia.
       * inv LOW. intros.
         eapply correct_positions. 2: exact H2. all: eassumption.
     + rewrite apply_checks_list_remain.
       * eassumption.
       * unfold apply_check. rewrite CHECK_INSN. cbn.
+        unfold check_sequence. rewrite CANARY_OP. cbn.
         repeat rewrite code_append_incr. mylia.
       * inv LOW. intros.
         eapply correct_positions. 2: exact H2. 2: eassumption.
@@ -454,6 +458,7 @@ Proof.
     + rewrite apply_checks_list_remain.
       * eassumption.
       * unfold apply_check. rewrite CHECK_INSN. cbn.
+        unfold check_sequence. rewrite CANARY_OP. cbn.
         repeat rewrite code_append_incr. mylia.
       * inv LOW. intros.
         eapply correct_positions. 2: exact H2. 2: eassumption.
@@ -461,6 +466,7 @@ Proof.
     + rewrite apply_checks_list_remain.
       * eassumption.
       * unfold apply_check. rewrite CHECK_INSN. cbn.
+        unfold check_sequence. rewrite CANARY_OP. cbn.
         repeat rewrite code_append_incr. mylia.
       * inv LOW. intros.
         eapply correct_positions. 2: exact H2. 2: eassumption.
@@ -514,7 +520,7 @@ Proof.
   - mylia.
 Qed.
 
-Local Transparent canary_needed.
+Local Transparent canary_needed getcanary.
 Lemma extra_canary_size_0_if_incorrect_size: forall f,
     f.(fn_stacksize) < 0 -> extra_canary_size f = 0.
 Proof.
