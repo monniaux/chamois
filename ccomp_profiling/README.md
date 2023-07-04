@@ -1,5 +1,7 @@
 # Profiling the CompCert compiler
 
+Author of all files in the `ccomp_profiling` directory: Léo Gourdin, VERIMAG, UGA.
+
 This documentation is about the profiling of the compiler itself, not about using programs'
 profiling information to improve optimizations. For the latter, please refer to
 [OPTIM_PROFILING](../OPTIM_PROFILING.md).  It is possible to compile CompCert using preprocessor extensions
