@@ -1,3 +1,15 @@
+(* *************************************************************)
+(*                                                             *)
+(*             The Compcert verified compiler                  *)
+(*                                                             *)
+(*           David Monniaux     CNRS, VERIMAG                  *)
+(*                                                             *)
+(*  Copyright Kalray. Copyright VERIMAG. All rights reserved.  *)
+(*  This file is distributed under the terms of the INRIA      *)
+(*  Non-Commercial License Agreement.                          *)
+(*                                                             *)
+(* *************************************************************)
+
 Require Import Coqlib.
 Require Import RTL AnalysisDomain RTL_AnalysisLib ZIntervalAnalysis ZIntervalDomain ZIntervalAOp Maps.
 Require Import Op Registers Integers Values Memory IntPromotionCommon IntPromotion.

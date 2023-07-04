@@ -1,3 +1,5 @@
+(* *************************************************************)
+(*                                                             *)
 (*             The Compcert verified compiler                  *)
 (*                                                             *)
 (*           Sylvain Boulmé     Grenoble-INP, VERIMAG          *)
