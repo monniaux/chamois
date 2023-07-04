@@ -844,8 +844,6 @@ BACKENDLIB=Machblock.v Machblockgen.v Machblockgenproof.v IterList.v \\
     Asmblockdeps.v \\
     AbstractBasicBlocksDef.v SeqSimuTheory.v ImpSimuTest.v Parallelizability.v\\
     ImpConfig.v ImpCore.v ImpExtern.v ImpHCons.v ImpIO.v ImpLoops.v ImpMonads.v ImpPrelude.v
-    # TODO: UPDATE THIS
-    # DecBoolOps.v Chunks.v Peephole.v ExtValues.v ExtFloats.v
 EXTRA_EXTRACTION=   Asmgen.Asmgen_expand.loadimm32 Asmgen.Asmgen_expand.addimm64 Asmgen.Asmgen_expand.storeptr
 EOF
 fi

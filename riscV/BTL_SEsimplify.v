@@ -610,11 +610,11 @@ Definition add_foldr_aff64_rv sv1 sv2 :=
 
 (** Some examples for computing affine forms *)
 
-(* TODO: update
+(* (* Uncomment to run interactively *)
 Definition wrapper_add sv1 sv2 :=
   match add_foldr_aff64_rv sv1 sv2 with
   | Some sv => sv
-  | None => fSinput xH
+  | None => fSinput true xH
   end.
 
 Definition wrapper_mul sv l :=
@@ -630,7 +630,7 @@ Notation "s1 \+ s2" := (wrapper_add s1 s2) (at level 50, left associativity): af
 Notation "s \* l" := (wrapper_mul s l) (at level 40, left associativity): affine_examples.
 Notation "[ x ; y ; .. ; z ]" := (fScons x (fScons y .. (fScons z fSnil) ..)): affine_examples.
 Notation "'OL' n" := (fSop (Olongconst (n2l n)) []) (at level 30): affine_examples.
-Notation "'OI' n" := (fSinput (n2p n)) (at level 30): affine_examples.
+Notation "'OI' n" := (fSinput true (n2p n)) (at level 30): affine_examples.
 
 Local Open Scope affine_examples.
 
