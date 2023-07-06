@@ -23,7 +23,7 @@ If your system does not have `gcc`, replace `gcc` with `cc` or `clang` in `compc
 
 Note: Coq itself needs `bash` to be installed, otherwise compilation fails.
 
-## Post-install
+## Pre-install
 
 Run
 ```
@@ -35,8 +35,8 @@ Add this to your `.bashrc` or `.bash_profile`
 ```
 Switch to a recent OCaml compiler version
 ```
-opam switch create 4.12.0
-opam switch 4.12.0
+opam switch create 4.14.0
+opam switch 4.14.0
 ```
 Install dependencies available through opam
 ```
@@ -45,7 +45,7 @@ opam install coq menhir
 Note: it may happen that a newer version of Coq is not supported yet.
 You may downgrade to solve the problem:
 ```
-opam pin add coq 8.13.2 # example of Coq version
+opam pin add coq 8.16.1 # example of Coq version
 ```
 
 ### For Kalray KVX
