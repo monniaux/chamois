@@ -164,7 +164,7 @@ BACKEND=\
 BTL= \
   BTL.v BTLmatchRTL.v BTLtoRTL.v BTLtoRTLproof.v RTLtoBTL.v RTLtoBTLproof.v \
   BTLpasses.v BTL_BlockSimulation.v BTL_BlockSimulationproof.v\
-	BTL_Invariants.v BTL_SEtheory.v BTL_SEsimuref.v BTL_SEsimurefproof.v\
+	BTL_Invariants.v BTL_SEtheory.v BTL_SEsimuref.v \
 	BTL_SEimpl_prelude.v BTL_SEimpl_SI.v BTL_SEimpl_SE.v BTL_SEimpl_check.v \
 	BTL_AnalysisLib.v BTL_ValueAnalysis.v BTL_ZIntervalAnalysis.v \
 	BTL_ResetAnnots.v BTL_SEsimplifyMem.v

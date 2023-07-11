@@ -30,6 +30,7 @@ Definition wlp {A:Type} (k: t A) (P: A -> Prop): Prop
 
 Module Notations.
 
+  Declare Scope impure_scope.
   Bind Scope impure_scope with t.
   Delimit Scope impure_scope with impure.
 
