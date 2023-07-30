@@ -199,6 +199,16 @@ Global Hint Resolve hC_known_correct: wlp.
 
 End HConsing.
 
+Definition very_fast_eq_msg: pstring := "very_fast_eq failed".
+
+Definition very_fast_eq {A} (x:A) (y:A): bool
+  := safe_coerce (phys_eq x y) very_fast_eq_msg.
+
+Lemma very_fast_eq_correct {A} (x y: A): very_fast_eq x y = true -> x=y.
+Proof.
+  unfold very_fast_eq. intros; exploit safe_coerce_correct; eauto.
+  intros; eapply phys_eq_correct; eauto.
+Qed.
 
 
 Import Datatypes.
@@ -213,11 +223,6 @@ Extract Constant hashcode_eq => "(=)".
 Axiom hashcode_lt: hashcode -> hashcode -> bool.
 Extract Constant hashcode_lt => "(<)".
 
-Axiom very_fast_eq: forall {A}, A -> A -> bool.
-Extract Constant very_fast_eq => "(fun x y -> x==y || assert false)".
-
-Axiom very_fast_eq_axiom: forall {A} (x y: A), very_fast_eq x y = true -> x=y.
-
 Definition fast_eq {A} (h: A -> hashcode) (x y: A): bool
  := if hashcode_eq (h x) (h y) then very_fast_eq x y else false.
 
@@ -226,7 +231,7 @@ Lemma fast_eq_correct A (h: A -> hashcode) (x y: A):
 Proof.
   unfold fast_eq.
   destruct (hashcode_eq _ _); try congruence.
-  intros; apply very_fast_eq_axiom. auto.
+  intros; apply very_fast_eq_correct. auto.
 Qed.
 
 Definition fast_cmp {A} (h: A -> hashcode) (x y: A): comparison 
@@ -244,7 +249,7 @@ Proof.
   + destruct (hashcode_lt _ _); congruence.
 Qed.
 
-Extraction Inline hashcode_eq hashcode_lt very_fast_eq fast_eq fast_eq fast_cmp.
+Extraction Inline hashcode_eq hashcode_lt very_fast_eq fast_eq fast_cmp.
 
 End PureComparisons.
 
