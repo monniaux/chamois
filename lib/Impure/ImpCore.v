@@ -5,22 +5,6 @@
 Require Export Program.
 Require Export ImpConfig.
 
-(* Theory: bind + embed => dbind 
-
-Program Definition dbind {A B} (k1: t A) (k2: forall (a:A), (mayRet k1 a) -> t B) : t B
-  := bind (mk_annot k1) (fun a => k2 a _).
-
-Lemma mayRet_dbind: forall (A B:Type) k1 k2 (b:B),
-     mayRet (dbind k1 k2) b -> exists a:A, exists H: (mayRet k1 a), mayRet (k2 a H) b.
-Proof.
-  intros A B k1 k2 b H; decompose [ex and] (mayRet_bind _ _ _ _ _ H).
-  eapply ex_intro.
-  eapply ex_intro.
-  eauto.
-Qed.
-
-*)
-
 Definition wlp {A:Type} (k: t A) (P: A -> Prop): Prop
   := forall a, mayRet k a -> P a.
 
@@ -56,11 +40,12 @@ End Notations.
 Import Notations.
 Local Open Scope impure.
 
-Goal ((?? list nat * ??nat -> nat) = ((?? ((list nat) * ?? nat) -> nat)))%type.
+(* FIXME: universe issue !
+Goal ( ((?? ((list nat) * ?? nat) -> nat)) = (?? list nat * ??nat -> nat) )%type.
 Proof.
   apply refl_equal.
 Qed.
-
+*)
 
 (* wlp lemmas for tactics *)
 
