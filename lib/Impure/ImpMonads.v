@@ -41,6 +41,8 @@ Module Type MayReturnMonad.
 
 End MayReturnMonad.
 
+
+
 Require Program.
 
 (** Model of impure computation as predicate *)
@@ -139,58 +141,81 @@ End IdentityMonad.
 
 
 
-(** Model of impure computation as state-transformers *)
-Module StateMonad<: MayReturnMonad.
+(** Model of impure computation as state-transformers (with error-raising) *)
+Module StateOptionMonad<: MayReturnMonad.
  
    Parameter St: Type. (* A global state *)
 
-   Definition t (A:Type) := St -> A * St.
+   Definition t (A:Type) := St -> (option A) * St.
 
    Definition mayRet {A:Type} (k: t A) a: Prop :=
-     exists s, fst (k s)=a.
+     exists s, fst (k s)=Some a.
 
-   Definition ret {A:Type} (a:A) := fun (s:St) => (a,s).
+   Definition ret {A:Type} (a:A) := fun (s:St) => (Some a,s).
 
    Definition bind {A B:Type} (k1: t A) (k2: A -> t B) := 
-     fun s0 => let r := k1 s0 in k2 (fst r) (snd r).
+     fun s0 => 
+      let r := k1 s0 in 
+      match fst r with
+      | Some a => k2 a (snd r)
+      | None => (None, snd r)
+      end.
 
    Program Definition mk_annot {A} (k: t A) : t { a | mayRet k a } := 
-     fun s0 => let r := k s0 in (exist _ (fst r) _, snd r).
+     fun s0 =>
+     let r := k s0 in 
+     match fst r with
+     | Some a => (Some (exist _ a _), snd r)
+     | None => (None, snd r)
+     end.
    Obligation 1.
      unfold mayRet; eauto.
    Qed.
 
    Lemma mayRet_ret {A:Type} (a b:A): mayRet (ret a) b -> a=b.
    Proof.
-     unfold mayRet, ret. firstorder.
+     unfold mayRet, ret; simpl. firstorder congruence.
    Qed.
 
    Lemma mayRet_bind {A B:Type} k1 k2 (b:B):
          mayRet (bind k1 k2) b -> exists (a:A), mayRet k1 a /\ mayRet (k2 a) b.
    Proof.
-     unfold mayRet, bind. firstorder eauto.
+     unfold mayRet, bind.
+     intros (s & H); destruct (fst (k1 s)) eqn: H1; firstorder eauto.
+     simpl in *; congruence.
    Qed.
 
    (* exiting the monad: "computational" models *)
    Parameter st: St. (* the global state is not empty! *)
 
-   Definition det_coerce {A} (k: t A) (x: unit -> A) := fst (k st).
+   Definition det_coerce {A} (k: t A) (x: unit -> A): A 
+    := match fst (k st) with
+       | Some a => a
+       | None => x tt
+       end.
 
    Lemma det_coerce_correct: forall A (k: t A) x, (forall r, mayRet k r -> r=x tt) -> (det_coerce k x)=x tt.
    Proof.
-     unfold det_coerce, mayRet; intros A k x H; eapply H. eexists; eauto.
+     unfold det_coerce, mayRet; intros A k x H.
+     destruct (fst (k st)) eqn: H1; simpl; eauto.
    Qed.
 
-   Definition has_returned {A} (k:t A) := true.
+   Definition has_returned {A} (k:t A) 
+   := match fst (k st) with
+      | Some _ => true
+      | None => false
+      end.
 
    Lemma has_returned_correct: forall A (k: t A),
      has_returned k = true -> exists r, mayRet k r.
    Proof.
-     unfold has_returned, mayRet; eauto.
-     Unshelve. apply st.
+     unfold has_returned, mayRet; intros A k H.
+     destruct (fst (k st)) eqn: H1; simpl; eauto.
+     congruence.
    Qed.
 
-End StateMonad.
+End StateOptionMonad.
+
 
 
 (** The deferred interpretation *)
