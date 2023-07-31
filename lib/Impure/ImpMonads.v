@@ -121,7 +121,10 @@ Module IdentityMonad<: MayReturnMonad.
 
    Lemma det_coerce_correct A (k: t A) v (DET: forall r, mayRet k r -> r = v tt): det_coerce k v DET = v tt.
    Proof.
-     eapply (DET k); apply eq_refl.
+     eapply (DET k); refine (eq_refl _).
+     (* Very strange: in coq 8.16.1, "apply eq_refl" instead of "refine ..." generates a too strong universe constraint
+        that may later come problematic !
+     *)
    Qed.
 
    Definition has_returned {A} (k:t A) := true.

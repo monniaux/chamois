@@ -40,12 +40,11 @@ End Notations.
 Import Notations.
 Local Open Scope impure.
 
-(* FIXME: universe issue !
-Goal ( ((?? ((list nat) * ?? nat) -> nat)) = (?? list nat * ??nat -> nat) )%type.
+Goal ( (?? list nat * ??nat -> nat) = (?? ((list nat) * ?? nat) -> nat) )%type.
 Proof.
   apply refl_equal.
 Qed.
-*)
+
 
 (* wlp lemmas for tactics *)
 
