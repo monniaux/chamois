@@ -29,9 +29,9 @@ Module Type MayReturnMonad.
   Axiom mk_annot: forall {A} (k: t A), t { a: A | mayRet k a }.
 
   (** Exiting the monad for observationally deterministic computations (within partial correctness) *)
-  Axiom det_coerce: forall {A}, (t A) -> (unit -> A) -> A.
+  Axiom det_coerce: forall {A} (k: t A) (v: unit -> A) (DET: forall r, mayRet k r -> r = v tt), A.
 
-  Axiom det_coerce_correct: forall A (k: t A) x, (forall r, mayRet k r -> r=x tt) -> (det_coerce k x)=(x tt).
+  Axiom det_coerce_correct: forall A (k: t A) v (DET: forall r, mayRet k r -> r = v tt), (det_coerce k v DET)=(v tt).
 
   (** Exiting the monad on termination *)
   Axiom has_returned: forall {A}, t A -> bool.
@@ -43,13 +43,9 @@ End MayReturnMonad.
 
 
 
-Require Program.
-
 (** Model of impure computation as predicate *)
 Module PowerSetMonad<: MayReturnMonad.
 
-   Import Program.
- 
    Definition t (A:Type) := A -> Prop.
 
    Definition mayRet {A:Type} (k: t A) a: Prop := k a.
@@ -75,9 +71,9 @@ Module PowerSetMonad<: MayReturnMonad.
   
    (* exiting the monad: "logical" models *)
 
-   Definition det_coerce {A} (k: t A) (x: unit -> A) := x tt.
+   Definition det_coerce {A} (k: t A) (v: unit -> A) (DET: forall r, mayRet k r -> r = v tt) := v tt.
 
-   Lemma det_coerce_correct: forall A (k: t A) x (H: forall r, mayRet k r -> r=x tt), det_coerce k x = x tt.
+   Lemma det_coerce_correct: forall A (k: t A) v (DET: forall r, mayRet k r -> r = v tt), det_coerce k v DET = v tt.
    Proof.
      unfold det_coerce; auto.
    Qed.
@@ -121,11 +117,11 @@ Module IdentityMonad<: MayReturnMonad.
    Qed.
 
    (* exiting the monad: "computational" models *)
-   Definition det_coerce {A} (k: t A) (x: unit -> A)  := k.
+   Definition det_coerce {A} (k: t A) (v: unit -> A) (DET: forall r, mayRet k r -> r = v tt) := k.
 
-   Lemma det_coerce_correct: forall A (k: t A) x, (forall r, mayRet k r -> r=x tt) -> det_coerce k x = x tt.
+   Lemma det_coerce_correct A (k: t A) v (DET: forall r, mayRet k r -> r = v tt): det_coerce k v DET = v tt.
    Proof.
-     intros A k x H; eapply (H k); apply eq_refl.
+     eapply (DET k); apply eq_refl.
    Qed.
 
    Definition has_returned {A} (k:t A) := true.
@@ -139,7 +135,7 @@ Module IdentityMonad<: MayReturnMonad.
 End IdentityMonad.
 
 
-
+Require Program.
 
 (** Model of impure computation as state-transformers (with error-raising) *)
 Module StateOptionMonad<: MayReturnMonad.
@@ -188,15 +184,15 @@ Module StateOptionMonad<: MayReturnMonad.
    (* exiting the monad: "computational" models *)
    Parameter st: St. (* the global state is not empty! *)
 
-   Definition det_coerce {A} (k: t A) (x: unit -> A): A 
+   Definition det_coerce {A} (k: t A) (v: unit -> A) (DET: forall r, mayRet k r -> r = v tt): A 
     := match fst (k st) with
        | Some a => a
-       | None => x tt
+       | None => v tt
        end.
 
-   Lemma det_coerce_correct: forall A (k: t A) x, (forall r, mayRet k r -> r=x tt) -> (det_coerce k x)=x tt.
+   Lemma det_coerce_correct: forall A (k: t A) v (DET: forall r, mayRet k r -> r = v tt), det_coerce k v DET = v tt.
    Proof.
-     unfold det_coerce, mayRet; intros A k x H.
+     unfold det_coerce, mayRet; intros A k v DET.
      destruct (fst (k st)) eqn: H1; simpl; eauto.
    Qed.
 
@@ -246,11 +242,11 @@ Module DeferredMonad<: MayReturnMonad.
 
    (* exiting the monad: "computational" models *)
 
-   Definition det_coerce {A} (k: t A) (x: unit -> A) := k tt.
+   Definition det_coerce {A} (k: t A) (v: unit -> A) (DET: forall r, mayRet k r -> r = v tt) := k tt.
 
-   Lemma det_coerce_correct: forall A (k: t A) x, (forall r, mayRet k r -> r=x tt) -> (det_coerce k x)=x tt.
+   Lemma det_coerce_correct: forall A (k: t A) v (DET: forall r, mayRet k r -> r = v tt), det_coerce k v DET = v tt.
    Proof.
-     unfold det_coerce, mayRet; intros A k x H; eapply H. apply eq_refl.
+     unfold det_coerce, mayRet; intros A k v DET; eapply DET. apply eq_refl.
    Qed.
 
    Definition has_returned {A} (k:t A) := true.
