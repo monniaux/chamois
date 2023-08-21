@@ -9,13 +9,51 @@ the implementation of [Impure].
 
 *)
 
-Module Impure: MayReturnMonad.
- Include IdentityMonad.
+Module Type ImpureView.
+
+ Include MayReturnMonad.
+
+(* WARNING: THIS IS REALLY UNSAFE TO DECOMMENT THE "UnsafeImpure" module !
+
+   unsafe_coerce coerces an impure computation into a pure one !
+
+*)
+
+(* START COMMENT
+ Module UnsafeImpure.
+
+ Parameter unsafe_coerce: forall {A}, t A -> option A.
+
+ Parameter unsafe_coerce_not_really_correct: forall A (k: t A) (x:A), (unsafe_coerce k)=Some x -> mayRet k x.
+
+ Extraction Inline unsafe_coerce.
+
+ End UnsafeImpure.
+END COMMENT *)
+
+End ImpureView.
+
+
+Module Impure: ImpureView.
+
+  Include IdentityMonad.
+
+  Module UnsafeImpure.
+
+  Definition unsafe_coerce {A} (x:t A) := Some x.
+
+  Lemma unsafe_coerce_not_really_correct: forall A (k: t A) x, (unsafe_coerce k)=Some x -> mayRet k x.
+  Proof.
+    unfold unsafe_coerce, mayRet; congruence.
+  Qed.
+
+  End UnsafeImpure.
+
 End Impure.
 
 (** Comment the above code and decomment this to test that coq proofs still work with an impure monad !
 
-- this should fail only on extraction !
+- this should fail only on extraction or if unsafe_coerce is used !
 
 *)
 (*
