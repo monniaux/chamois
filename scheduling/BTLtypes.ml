@@ -20,14 +20,13 @@ type inst_info_shadow = {
   mutable visited : bool;
   mutable liveins : Regset.t;
 }
-
 (** This struct is a shadow field attached to each BTL instruction
  * inumb: int field used for remembering the original numbering of CFG
  * opt_info: option bool used for various tests:
  *  - On Bcond, stores the prediction information
  *  - On Bload, stores the trapping information (if Some false, the load was
- *  initially non-trapping, and the opposite if some true)
- * visited: boolean used to mark nodes
+ *    initially non-trapping, and the opposite if some true)
+ * visited: boolean used to tag instructions
  * liveins: set of lives registers
  *)
 
@@ -39,21 +38,23 @@ type block_info = {
   mutable successors: Camlcoq.P.t list;
   mutable predecessors: Camlcoq.P.t list;
 }
-(** Struct attached to each BTL iblock_info type
+(** Shadow field attached to each BTL iblock_info type
  * bnumb: int representing the block id in the BTL CFG
- * visited:  boolean used to mark blocks
- * s_output_regs: set of output registers
- * typing: field transferring RTL typing information in BTL (used in regpres
- * scheduling)
+ * visited:  boolean used to tag blocks
+ * input_regs: set of input (live) registers
+ * s_output_regs: set of output (live) registers
+ * successors and predecessors: list of them
  *)
 
 type function_info = {
   typing : RTLtyping.regenv;
   bb_mode : bool;
 }
-(** Struct attached to each BTL function
+(** Shadow field attached to each BTL function
+ * typing: field transferring RTL typing information in BTL (used in regpres scheduling)
  *)
 
+(** Notations for Ordered sets of integers *)
 module OrdIS = Set.Make (Int)
 let ($?) i is = OrdIS.mem i is
 let ($+) i is = OrdIS.add i is
@@ -64,4 +65,5 @@ let (~$) i = OrdIS.singleton i
 let (!$-) is = OrdIS.min_elt is
 let (!$+) is = OrdIS.max_elt is
 
+(** Type of invariants in oracles *)
 type inv_t = Gluing | History

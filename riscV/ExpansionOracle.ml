@@ -10,7 +10,7 @@
 (*                                                             *)
 (* *************************************************************)
 
-(** Rewriting oracle to lift up macro-instructions expansion from
+(** Rewriting oracle to lift up macro-instructions expansions from
     Asmgen to BTL (RISC-V only) *)
 
 open BTL
@@ -62,7 +62,7 @@ type numb = {
   mutable seqs : seq list;  (** equations *)
   mutable nreg : (P.t, int) Hashtbl.t;  (** mapping registers to values *)
   mutable nval : (int, P.t list) Hashtbl.t;
-      (** reverse mapping values to registers containing it *)
+      (** reverse mapping values to registers containing them *)
 }
 
 let print_list_pos l =

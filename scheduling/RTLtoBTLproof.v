@@ -88,6 +88,28 @@ Fixpoint normRTLrec (ib: iblock) (k: iblock): iblock :=
 
 Definition normRTL ib := normRTLrec ib (Bnop None).
 
+(*
+Import Integers.
+(** Example of applying normRTL *)
+Parameter ii: inst_info.
+
+(** Identity *)
+Definition ib1 := (Bseq (Bop Osub nil 1%positive ii) (BF (Bgoto 1%positive) ii)).
+Compute normRTL ib1.
+(** Identity *)
+Definition ib2 := (Bseq (Bop Oadd nil 1%positive ii) (Bseq (Bop Osub nil 1%positive ii) (BF (Bgoto 1%positive) ii))).
+Compute normRTL ib2.
+(** Normalize as in the previous example *)
+Definition ib2_bad := (Bseq (Bseq (Bop Oadd nil 1%positive ii) (Bop Osub nil 1%positive ii)) (BF (Bgoto 1%positive) ii)).
+Compute normRTL ib2_bad.
+(* Same, but also eliminate Bnop None *)
+Definition ib2_bad_nop := (Bseq (Bseq (Bop Oadd nil 1%positive ii) (Bop Osub nil 1%positive ii)) (Bseq (Bnop None) (BF (Bgoto 1%positive) ii))).
+Compute normRTL ib2_bad_nop.
+
+Definition ib3_bad := (Bcond (Ccomp Clt) nil (Bseq (Bop Oadd nil 1%positive ii) (BF (Breturn None) ii)) (Bseq (Bop Osub nil 1%positive ii) (BF (Bgoto 1%positive) ii)) ii).
+Compute normRTL ib3_bad.
+ *)
+
 Lemma normRTLrec_wcorrect ib: forall k,
   (k <> (Bnop None) -> is_wnormRTL k) ->
   (normRTLrec ib k) <> Bnop None ->
