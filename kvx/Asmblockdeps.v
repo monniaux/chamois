@@ -1811,38 +1811,34 @@ Qed.
 
 Definition reduce := {| Terms.result := main_reduce; Terms.result_correct := main_reduce_correct |}.
 
-Definition bblock_simu_test (verb: bool) (p1 p2: Asmvliw.bblock) : ?? bool :=
-  if verb then
+Definition bblock_simu_test (verb: bool) (p1 p2: Asmvliw.bblock) : ?? unit :=
+  DO ok <~ (if verb then
     IST.verb_bblock_simu_test reduce string_of_name string_of_op (trans_block p1) (trans_block p2)
   else
-    IST.bblock_simu_test reduce (trans_block p1) (trans_block p2).
+    IST.bblock_simu_test reduce (trans_block p1) (trans_block p2));;
+  assert_b ok "bblock_simu_test failure";;
+  RET tt.
 
 Local Hint Resolve IST.bblock_simu_test_correct bblock_simu_reduce IST.verb_bblock_simu_test_correct: wlp.
 
 (** Main simulation (Impure) theorem *) 
 Theorem bblock_simu_test_correct verb p1 p2 :
-  WHEN bblock_simu_test verb p1 p2 ~> b THEN b=true -> forall ge fn, Asmblockprops.bblock_simu ge fn p1 p2.
+  WHEN bblock_simu_test verb p1 p2 ~> _ THEN forall ge fn, Asmblockprops.bblock_simu ge fn p1 p2.
 Proof.
   wlp_simplify.
 Qed.
 #[global] Hint Resolve bblock_simu_test_correct: wlp.
 
-(** ** Coerce bblock_simu_test into a pure function (this is a little unsafe like all oracles in CompCert). *)
-
-Import UnsafeImpure.
+(** ** Coerce bblock_simu_test into a pure function. *)
 
 Definition pure_bblock_simu_test (verb: bool) (p1 p2: Asmvliw.bblock): bool := 
-  match unsafe_coerce (bblock_simu_test verb p1 p2) with
-  | Some b => b
-  | None => false
-  end.
+  has_returned (bblock_simu_test verb p1 p2).
 
 Theorem pure_bblock_simu_test_correct verb p1 p2 ge fn: pure_bblock_simu_test verb p1 p2 = true -> Asmblockprops.bblock_simu ge fn p1 p2.
 Proof.
    unfold pure_bblock_simu_test. 
-   destruct (unsafe_coerce (bblock_simu_test verb p1 p2)) eqn: UNSAFE; try discriminate.
-   intros; subst. eapply bblock_simu_test_correct; eauto.
-   apply unsafe_coerce_not_really_correct; eauto.
+   intros; exploit has_returned_correct; eauto.
+   intros (r & X); eapply bblock_simu_test_correct; eauto.
 Qed.
 
 Definition bblock_simub: Asmvliw.bblock -> Asmvliw.bblock -> bool := pure_bblock_simu_test true.

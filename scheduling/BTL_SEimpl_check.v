@@ -473,7 +473,11 @@ Qed.
 Global Opaque simu_check_single.
 Local Hint Resolve simu_check_single_correct: wlp.
 
-Program Definition aux_simu_check (RRULES: rrules_set) (f1 f2: function) (ibf1 ibf2: iblock_info)
+(** * Coerce simu_check_single into a pure function. *)
+
+(* FOR DISABLING simu_check *)
+(*
+Program Definition trapped_simu_check (RRULES: rrules_set) (f1 f2: function) (ibf1 ibf2: iblock_info)
   (gm: gluemap) (pc: node): ?? bool :=
    DO r <~ 
      (TRY 
@@ -491,47 +495,55 @@ Next Obligation.
   split; wlp_simplify; discriminate.
 Qed.
 
-Lemma aux_simu_check_correct (RRULES: rrules_set) (f1 f2: function) (ibf1 ibf2: iblock_info)
+Lemma trapped_simu_check_correct (RRULES: rrules_set) (f1 f2: function) (ibf1 ibf2: iblock_info)
   (gm: gluemap) (pc: node):
-  WHEN aux_simu_check RRULES f1 f2 ibf1 ibf2 gm pc ~> b THEN
+  WHEN trapped_simu_check RRULES f1 f2 ibf1 ibf2 gm pc ~> b THEN
   b=true -> match_sexec_si_all_ctx gm ibf1.(entry) ibf2.(entry) pc.
 Proof.
-  unfold aux_simu_check; wlp_simplify.
+  unfold trapped_simu_check; wlp_simplify.
   destruct exta; simpl; auto.
 Qed.
 
-(** * Coerce aux_simu_check into a pure function (this is a little unsafe like all oracles in CompCert). *)
-
-Import UnsafeImpure.
-
-(* FOR DISABLING simu_check
 Definition simu_check (RRULES: rrules_set) (f1 f2: function) (ibf1 ibf2: iblock_info)
            (gm: gluemap) (pc: node): res unit :=
-  match unsafe_coerce (aux_simu_check RRULES f1 f2 ibf1 ibf2 gm pc) with
-  | Some true => OK tt
-  | _ => OK tt
-  end.
-
+  if has_returned (trapped_simu_check RRULES f1 f2 ibf1 ibf2 gm pc) 
+  then OK tt
+  else Error (msg "unexpected value of has_returned")
+  .
 
 Axiom simu_check_correct : forall RRULES f1 f2 ibf1 ibf2 gm pc,
   simu_check RRULES f1 f2 ibf1 ibf2 gm pc = OK tt ->
   match_sexec_si_all_ctx gm ibf1.(entry) ibf2.(entry) pc.
 *)
 
+Definition aux_simu_check (RRULES: rrules_set) (f1 f2: function) (ibf1 ibf2: iblock_info)
+  (gm: gluemap) (pc: node): ?? unit :=
+   XDEBUG pc (fun pc => DO name_pc <~ string_of_Z (Zpos pc);; RET ("simu_check_single?:BTL block n°" +; name_pc)%string);;
+   simu_check_single RRULES f1 f2 ibf1 ibf2 gm pc;; 
+   DEBUG("simu_check_single=>OK").
+
+Lemma aux_simu_check_correct (RRULES: rrules_set) (f1 f2: function) (ibf1 ibf2: iblock_info)
+  (gm: gluemap) (pc: node):
+  WHEN aux_simu_check RRULES f1 f2 ibf1 ibf2 gm pc ~> _ THEN
+    match_sexec_si_all_ctx gm ibf1.(entry) ibf2.(entry) pc.
+Proof.
+  unfold aux_simu_check; wlp_simplify.
+Qed.
+
 Definition simu_check (RRULES: rrules_set) (f1 f2: function) (ibf1 ibf2: iblock_info)
   (gm: gluemap) (pc: node): res unit :=
-  match unsafe_coerce (aux_simu_check RRULES f1 f2 ibf1 ibf2 gm pc) with
-  | Some true => OK tt
-  | _ => Error (msg "simu_check has failed")
-  end.
+  if has_returned (aux_simu_check RRULES f1 f2 ibf1 ibf2 gm pc)
+  then OK tt
+  else Error (msg "unexpected value of has_returned")
+  .
 
 Lemma simu_check_correct RRULES f1 f2 ibf1 ibf2 gm pc:
   simu_check RRULES f1 f2 ibf1 ibf2 gm pc = OK tt ->
   match_sexec_si_all_ctx gm ibf1.(entry) ibf2.(entry) pc.
 Proof.
   unfold simu_check.
-  destruct (unsafe_coerce (aux_simu_check RRULES f1 f2 ibf1 ibf2 gm pc)) as [[|]|] eqn:Hres;
-    simpl; try discriminate.
-  intros; eapply aux_simu_check_correct; eauto.
-  eapply unsafe_coerce_not_really_correct; eauto.
+  destruct (has_returned _) eqn:Hres; try discriminate.
+  intros _.
+  exploit has_returned_correct; eauto.
+  intros (r & X); eapply aux_simu_check_correct; eauto.
 Qed.
