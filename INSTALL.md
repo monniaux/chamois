@@ -6,13 +6,7 @@
 
 Replace with the package manager for your distribution
 ```
-sudo <pkg-manager> install -y mercurial darcs ocaml bubblewrap
-```
-
-### Opam
-
-```
-sh <(curl -sL https://raw.githubusercontent.com/ocaml/opam/master/shell/install.sh)
+sudo <pkg-manager> install -y mercurial darcs ocaml bubblewrap opam
 ```
 
 ## OpenBSD or other BSD systems
@@ -23,7 +17,7 @@ If your system does not have `gcc`, replace `gcc` with `cc` or `clang` in `compc
 
 Note: Coq itself needs `bash` to be installed, otherwise compilation fails.
 
-## Pre-install
+## Pre-install (all unix based systems)
 
 Run
 ```
@@ -35,8 +29,8 @@ Add this to your `.bashrc` or `.bash_profile`
 ```
 Switch to a recent OCaml compiler version
 ```
-opam switch create 4.14.0
-opam switch 4.14.0
+opam switch create mycoq ocaml-base-compiler.4.14.0
+opam switch mycoq
 ```
 Install dependencies available through opam
 ```
@@ -48,7 +42,7 @@ You may downgrade to solve the problem:
 opam pin add coq 8.16.1 # example of Coq version
 ```
 
-### For Kalray KVX
+### For Kalray KVX only
 On this platform, we also need Gappa installed.
 You may need to first install some development packages. On Ubuntu:
 ```
