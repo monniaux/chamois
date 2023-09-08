@@ -68,6 +68,12 @@ Function combine_cond (cond: condition) (args: list valnum) : option(condition *
   | _, _ => None
   end.
 
+Definition combine_cond' (cond: condition) (args: list valnum) : option bool :=
+  match cond, args with
+  | (Ccomp c | Ccompu c), x :: y :: nil => combine_comparison c x y
+  | _, _ => None
+  end.
+
 (* Problem: on ARM, not all load/store instructions accept the Aindexed2
    and Aindexed2shift addressing modes.  For the time being,
    avoid producing them. *)
@@ -114,9 +120,23 @@ Function combine_op (op: operation) (args: list valnum) : option(operation * lis
       | _ => None
       end
   | Ocmp cond, _ =>
-      match combine_cond cond args with
-      | Some(cond', args') => Some(Ocmp cond', args')
-      | None => None
+      match combine_cond' cond args with
+      | Some b => Some ((if b then Ointconst Int.one else Ointconst Int.zero), nil)
+      | None =>
+          match combine_cond cond args with
+          | Some(cond', args') => Some(Ocmp cond', args')
+          | None => None
+          end
+      end
+  | Osel cond ty, x :: y :: args =>
+      match combine_cond' cond args with
+      | Some b => Some (Omove, (if b then x else y) :: nil)
+      | None =>
+          if eq_valnum x y then Some (Omove, x :: nil) else
+          match combine_cond cond args with
+          | Some (cond', args') => Some (Osel cond' ty, x :: y :: args')
+          | None => None
+          end
       end
   | _, _ => None
   end.
