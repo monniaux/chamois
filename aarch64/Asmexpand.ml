@@ -404,7 +404,9 @@ let expand_builtin_inline name args res =
       emit (Pfmin (D, res, a1, a2))
   (* Vararg *)
   | "__builtin_va_start", [BA(DR(IR(RR1 a)))], _ ->
-      expand_builtin_va_start a
+     expand_builtin_va_start a
+  | "stack_chk_fail", [], _ ->
+     emit Pstack_chk_fail
   (* Catch-all *)
   | _ ->
      raise (Error ("unrecognized builtin " ^ name))

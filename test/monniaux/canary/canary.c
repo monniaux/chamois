@@ -12,7 +12,7 @@ void vulnerable(int i, void* stuff) {
 }
 
 void attack(void) {
-  vulnerable(11, (void*) &quack);
+  vulnerable(10, (void*) &quack);
 }
 
 int main() {

@@ -389,6 +389,9 @@ Definition basic_to_instruction (b: basic) : res Asm.instruction :=
       do rd' <- freg_of_preg rd;
       do r1' <- ireg_of_preg r1;
       OK (Asm.Psingle_of_bits rd' r1')
+  | PArith (PArithP Pgetcanary rd) =>
+      do rd' <- ireg_of_preg rd;
+      OK (Asm.Pgetcanary rd')
   end.
 
 Definition cf_instruction_to_instruction (cfi: cf_instruction) : Asm.instruction :=

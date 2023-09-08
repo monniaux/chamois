@@ -1049,6 +1049,9 @@ Definition transl_op
   | Obits_of_single, r1 :: nil =>
       do rd <- ireg_of res; do rs1 <- freg_of r1;
       OK (Pbits_of_single rd rs1 ::bi k)
+  | Ogetcanary, nil =>
+      do rd <- ireg_of res;
+      OK (Pgetcanary rd ::bi k)
   | _, _ => Error(msg "Asmgenblock.transl_op")             
   end.
 

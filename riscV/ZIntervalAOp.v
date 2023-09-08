@@ -127,7 +127,10 @@ Definition eval_static_operation (op: operation) (vl: list ival): ival :=
   (* We do not handle expansed conditions *)
 
   | Oselectl, vb::vt::vf::nil => Itop
-  | _, _ => Itop
+
+  | Ogetcanary, nil => Itop
+                         
+  | _, _ => Itop (* TO BE CHECKED *)
   end.
 
 Section SOUNDNESS.

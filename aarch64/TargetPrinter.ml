@@ -638,6 +638,15 @@ module Target(System: SYSTEM): TARGET =
        fprintf oc "	fmov	%a, %a\n" dreg rd xreg r1
     | Psingle_of_bits(rd, r1) ->
        fprintf oc "	fmov	%a, %a\n" sreg rd wreg r1
+
+    | Pgetcanary rd ->
+       begin
+         match Configuration.system with
+         | "linux" ->
+            fprintf oc "	adrp	%a, :got:__stack_chk_guard\n" xreg rd;
+            fprintf oc "	ldr	%a, [%a, #:got_lo12:__stack_chk_guard]\n" xreg rd xreg rd
+         | _ -> failwith "-fstack-protector available only on Linux"
+       end
     
     (* Pseudo-instructions expanded in Asmexpand *)
     | Pallocframe(sz, linkofs) -> assert false
@@ -677,7 +686,9 @@ module Target(System: SYSTEM): TARGET =
     | Pcfi_adjust sz ->
         cfi_adjust oc (camlint_of_coqint sz)
     | Pcfi_rel_offset ofs ->
-        cfi_rel_offset oc "lr" (camlint_of_coqint ofs)
+       cfi_rel_offset oc "lr" (camlint_of_coqint ofs)
+    | Pstack_chk_fail ->
+       fprintf oc "	bl	__stack_chk_fail\n"
     | Pbuiltin(ef, args, res) ->
         begin match ef with
           | EF_annot(kind,txt, targs) ->

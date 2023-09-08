@@ -236,6 +236,9 @@ Extract Inductive HashedSet.PSet_internals.pset => "HashedSetaux.pset" [ "Hashed
 
 Extract Inlined Constant HashedSet.PSet_internals.pset_eq => "(==)" (* "HashedSetaux.eq" *).
 
+Extract Constant Values.canary32_val => "fun () -> failwith ""canary32_val""".
+Extract Constant Values.canary64_val => "fun () -> failwith ""canary64_val""".
+
 (* Processor-specific extraction directives *)
 
 Load extractionMachdep.

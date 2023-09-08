@@ -246,6 +246,8 @@ Definition eval_static_operation (op: operation) (vl: list ival): ival :=
   | Osingle_of_bits, v1::nil => Itop
   | Ofloat_of_bits, v1::nil => Itop
 
+  | Ogetcanary, nil => Itop
+
   | _, _ => Ibot
   end.
 

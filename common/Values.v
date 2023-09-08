@@ -2998,18 +2998,18 @@ Proof.
   rewrite !EQ; auto.
 Qed.
 
-Axiom canary32_val: int.
-Axiom canary64_val: int64.
-Definition canary_val := if Archi.canary64 then Vlong canary64_val else Vint canary32_val.
+Axiom canary32_val: unit -> int.
+Axiom canary64_val: unit -> int64.
+Definition canary_val (_ : unit) := if Archi.canary64 then Vlong (canary64_val tt) else Vint (canary32_val tt).
 Definition canary_type := if Archi.canary64 then Tlong else Tint.
 
-Lemma canary_has_type: Val.has_type canary_val canary_type.
+Lemma canary_has_type: Val.has_type (canary_val tt) canary_type.
 Proof.
   unfold canary_val, canary_type.
   destruct Archi.canary64; constructor.
 Qed.
 
-Lemma canary_inject : forall F, Val.inject F canary_val canary_val.
+Lemma canary_inject : forall F, Val.inject F (canary_val tt) (canary_val tt).
 Proof.
   intro. unfold canary_val.
   destruct Archi.canary64; constructor.

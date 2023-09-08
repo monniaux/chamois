@@ -151,6 +151,7 @@ Inductive arith_p : Type :=
   (** Floating-point move *)
   | Pfmovimms (f: float32)                                 (**r load float32 constant *)
   | Pfmovimmd (f: float)                                   (**r load float64 constant *)
+  | Pgetcanary
 .
 
 Inductive arith_comparison_p : Type :=
@@ -204,7 +205,7 @@ Inductive arith_pp : Type :=
   | Pfloat_of_bits
   | Psingle_of_bits
   | Pbits_of_float
-  | Pbits_of_single 
+  | Pbits_of_single
 .
 
 Inductive arith_comparison_r0r : Type :=
@@ -685,6 +686,7 @@ Definition arith_eval_p (i : arith_p) : val :=
   (** Floating-point move *)
   | Pfmovimms f => Vsingle f
   | Pfmovimmd f => Vfloat f
+  | Pgetcanary => canary_val tt
   end.
 
 Definition destroy_X16 (i : arith_p) : bool :=

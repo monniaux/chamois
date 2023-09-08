@@ -228,7 +228,8 @@ Inductive operation : Type :=
   | Obits_of_single
   | Obits_of_float
   | Osingle_of_bits
-  | Ofloat_of_bits.
+  | Ofloat_of_bits
+  | Ogetcanary.
 
 (** Addressing modes.  [r1], [r2], etc, are the arguments to the addressing. *)
 
@@ -512,6 +513,8 @@ Definition eval_operation
   | Obits_of_float, v1::nil => Some (Val.bits_of_float v1)
   | Osingle_of_bits, v1::nil => Some (Val.single_of_bits v1)
   | Ofloat_of_bits, v1::nil => Some (Val.float_of_bits v1)
+
+  | Ogetcanary, nil => Some (canary_val tt)                                      
   | _, _ => None
   end.
 
@@ -730,6 +733,8 @@ Definition type_of_operation (op: operation) : list typ * typ :=
   | Obits_of_float => (Tfloat :: nil, Tlong)
   | Osingle_of_bits => (Tint :: nil, Tsingle)
   | Ofloat_of_bits => (Tlong :: nil, Tfloat)
+
+  | Ogetcanary => (nil, canary_type)
   end.
 
 Definition type_of_addressing (addr: addressing) : list typ :=
@@ -948,6 +953,7 @@ Proof with (try exact I; try reflexivity; auto using Val.Vptr_has_type).
   - destruct v0; cbn; trivial.
   - destruct v0; cbn; trivial.
   - destruct v0; cbn; trivial.
+  - trivial.
 Qed.
 
 Definition is_trapping_op (op : operation) :=
@@ -1628,6 +1634,7 @@ Proof.
   - inv H4; cbn; trivial.
   - inv H4; cbn; trivial.
   - inv H4; cbn; trivial.
+  - constructor.
 Qed.
 
 Lemma eval_addressing_inj:
@@ -1890,6 +1897,6 @@ Definition builtin_arg_ok
   | _ => builtin_arg_ok_1 ba c
   end.  
 
-Definition getcanary : option operation := None.
+Definition getcanary : option operation := Some Ogetcanary.
 Definition clearcanary := if Archi.canary64 then Olongconst Int64.zero else Ointconst Int.zero.
 Definition canary_cmp := if Archi.canary64 then Ccomplu Ceq else Ccompu Ceq.

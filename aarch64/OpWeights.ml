@@ -168,7 +168,8 @@ module Cortex_A53=
             | Cnotcompfs _                          (* r negation of an FP comparison *)
             | Ccompfszero _                         (* r equal to 0.0 *)
             | Cnotcompfszero _                     (* r not equal to 0.0 *) -> 6
-          | _ -> 1);;
+          | _ -> 1)
+         | Ogetcanary -> 4;;
     
     let resources_of_op (op : operation) (nargs : int) =
       match op with
@@ -320,7 +321,9 @@ module Cortex_A53=
             | Ccompfszero _                         (* r equal to 0.0 *)
             | Cnotcompfszero _                     (* r not equal to 0.0 *) ->
              [| 1; 1; 1; 0 |]
-          | _ -> [| 1; 1; 0; 0 |] );;
+          | _ -> [| 1; 1; 0; 0 |] )
+    
+         | Ogetcanary -> [| 1; 0; 0; 1 |];;
     
     let non_pipelined_resources_of_op (op : operation) (nargs : int) =
       match op with

@@ -9,7 +9,7 @@ Require Import Registers Op RTL.
 Require Import Canary.
 
 Lemma cmp_canary_ok: forall m,
-  eval_condition canary_cmp (canary_val :: canary_val :: nil) m = Some true.
+  eval_condition canary_cmp ((canary_val tt) :: (canary_val tt) :: nil) m = Some true.
 Proof.
   intro. unfold canary_cmp.
   match goal with
@@ -20,7 +20,7 @@ Proof.
 Qed.
 
 Lemma load_canary_ok:
-  Val.load_result canary_chunk canary_val = canary_val.
+  Val.load_result canary_chunk (canary_val tt) = (canary_val tt).
 Proof.
   unfold canary_chunk, canary_val.
   destruct Archi.canary64; reflexivity.
@@ -82,7 +82,7 @@ Qed.
 Lemma eval_getcanary: forall canary_op
     (GET : getcanary = Some canary_op)
     (F V: Type) (genv: Genv.t F V) sp m,                         
-    eval_operation genv sp canary_op nil m = Some canary_val.
+    eval_operation genv sp canary_op nil m = Some (canary_val tt).
 Proof.
   intros.
   unfold getcanary in *; inv GET; reflexivity.
@@ -618,7 +618,7 @@ Definition f_out_of_bounds m f sp :=
     loc_out_of_bounds m sp ofs.
 
 Definition canary_present m f sp :=
-  canary_needed f = true -> Mem.load canary_chunk m sp (canary_offset f) = Some canary_val.
+  canary_needed f = true -> Mem.load canary_chunk m sp (canary_offset f) = Some (canary_val tt).
 
 Lemma canary_present_store:
   forall f sp chunk m m' b i v v' m2 m2' 
@@ -1170,7 +1170,7 @@ Proof.
 Qed.
 
 Lemma canary_encode_size :
-  (Z.of_nat (Datatypes.length (encode_val canary_chunk canary_val))) =
+  (Z.of_nat (Datatypes.length (encode_val canary_chunk (canary_val tt)))) =
                                        canary_size.
 Proof.
   unfold canary_val, canary_chunk, canary_size. intros.
@@ -1205,7 +1205,7 @@ Lemma match_stacks_create_frame: forall
   (ALLOC': Mem.alloc m' 0 (sz + extra) = (m2', stk))
   (EXTENDS : Mem.extends m m')
   (EXTENDS2 : Mem.extends m2 m2')
-  (STORE' : Mem.store canary_chunk m2' stk ofs canary_val =
+  (STORE' : Mem.store canary_chunk m2' stk ofs (canary_val tt) =
            Some m2''),
     match_stacks sp m2 m2'' s s'.
 Proof.
@@ -1278,7 +1278,7 @@ Proof.
   eapply plus_left' with (t1:=E0) (t2:=E0). 3: reflexivity.
   { apply exec_Inop. eassumption. }
   eapply plus_left' with (t1:=E0) (t2:=E0). 3: reflexivity.
-  { eapply exec_Iload with (v:=canary_val). eassumption.
+  { eapply exec_Iload with (v:=canary_val tt). eassumption.
     eapply has_loaded_normal.
     { reflexivity. }
     cbn. rewrite Ptrofs.add_zero_l.
@@ -1286,7 +1286,7 @@ Proof.
     exact (CANARY_PRESENT NEEDED).
   }
   eapply plus_left' with (t1:=E0) (t2:=E0). 3: reflexivity.
-  { eapply exec_Iop with (v:=canary_val). eassumption.
+  { eapply exec_Iop with (v:=canary_val tt). eassumption.
     apply eval_getcanary. assumption. }
   eapply plus_one.
   { eapply exec_Icond. eassumption.
@@ -1610,7 +1610,7 @@ Proof.
     + destruct (entry_sequence0 _ NEEDED) as (canary_op & CANARY_OP & OP0).
       assert (Mem.range_perm m2' stk (canary_offset f)
         (canary_offset f +
-            Z.of_nat (Datatypes.length (encode_val canary_chunk canary_val)))
+            Z.of_nat (Datatypes.length (encode_val canary_chunk (canary_val tt))))
          Cur Writable) as RANGE_PERM.
       { rewrite canary_encode_size.
         intros ofs RANGE.
@@ -1624,8 +1624,8 @@ Proof.
         pose proof (f_padding_nonneg f).
         lia.
       }
-      destruct (Mem.range_perm_storebytes m2' stk (canary_offset f) (encode_val canary_chunk canary_val) RANGE_PERM) as (m2'' & STOREBYTES).
-      assert (STORE' : Mem.store canary_chunk m2' stk (canary_offset f) canary_val = Some m2'').
+      destruct (Mem.range_perm_storebytes m2' stk (canary_offset f) (encode_val canary_chunk (canary_val tt)) RANGE_PERM) as (m2'' & STOREBYTES).
+      assert (STORE' : Mem.store canary_chunk m2' stk (canary_offset f) (canary_val tt) = Some m2'').
       { apply Mem.storebytes_store. assumption.
         apply canary_offset_correct.
       }

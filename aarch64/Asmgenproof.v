@@ -1219,7 +1219,7 @@ Proof.
     simpl in *; destruct i.
     1: {
       destruct i.
-      1,2,3: 
+      1,2,3,6: 
         try (destruct sumbool_rec; try congruence);
         try (monadInv TRANSBI);
         try (destruct_reg_inv);
@@ -1238,7 +1238,7 @@ Proof.
         repeat (eapply match_internal_nextinstr_set_parallel; try congruence);
         try (econstructor; eauto);
         try (eapply nextinstr_agree_but_pc; eauto);
-        try (eapply ptrofs_nextinstr_agree; eauto).
+      try (eapply ptrofs_nextinstr_agree; eauto).
     }
     1,2,3,4,5: (* PArithP, PArithPP, PArithPPP, PArithRR0R, PArithRR0, PArithARRRR0 *)
       destruct i;

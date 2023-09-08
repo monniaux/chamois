@@ -2280,6 +2280,7 @@ Definition string_of_name_ArithP (n: arith_p) : pstring :=
   | Pmovn _ _ _ => "Pmov"
   | Pfmovimms _ => "Pfmovimm"
   | Pfmovimmd _ => "Pfmovimm"
+  | Pgetcanary => "Pgetcanary"
   end.
 
 Definition string_of_name_ArithPP (n: arith_pp) : pstring :=

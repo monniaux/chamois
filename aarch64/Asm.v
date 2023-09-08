@@ -334,7 +334,9 @@ Inductive instruction: Type :=
   | Pbits_of_single (rd: ireg) (r1: freg)
   | Pbits_of_float (rd: ireg) (r1: freg)
   | Psingle_of_bits (rd: freg) (r1 : ireg)
-  | Pfloat_of_bits (rd: freg) (r1 : ireg).
+  | Pfloat_of_bits (rd: freg) (r1 : ireg)
+  | Pgetcanary (rd: ireg)
+  | Pstack_chk_fail.
                   
 Definition code := list instruction.
 Record function : Type := mkfunction { fn_sig: signature; fn_code: code }.
@@ -1233,6 +1235,7 @@ Definition exec_instr (f: function) (i: instruction) (rs: regset) (m: mem) : out
         end in
       Next (nextinstr (rs#rd <- v)) m
   (** Pseudo-instructions *)
+  | Pgetcanary rd => Next (nextinstr (rs #rd <- (canary_val tt))) m
   | Pallocframe sz pos =>
       let (m1, stk) := Mem.alloc m 0 sz in
       let sp := (Vptr stk Ptrofs.zero) in
@@ -1320,7 +1323,8 @@ Definition exec_instr (f: function) (i: instruction) (rs: regset) (m: mem) : out
   | Pfmax _ _ _ _
   | Pfmin _ _ _ _
   | Pcfi_adjust _ 
-  | Pcfi_rel_offset _ =>
+  | Pcfi_rel_offset _
+  | Pstack_chk_fail =>
       Stuck
   end.
 

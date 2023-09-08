@@ -3912,7 +3912,7 @@ Qed.
 (** Canary *)
 Definition canary_aval := Num Pbot.
 
-Lemma canary_aval_sound : vmatch canary_val canary_aval.
+Lemma canary_aval_sound : vmatch (canary_val tt) canary_aval.
 Proof.
   unfold canary_val, canary_aval.
   destruct Archi.canary64; constructor.
