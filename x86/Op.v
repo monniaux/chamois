@@ -445,7 +445,7 @@ Definition eval_operation
   | Osingleoflong, v1::nil => Val.singleoflong v1
   | Ocmp c, _ => Some(Val.of_optbool (eval_condition c vl m))
   | Osel c ty, v1::v2::vl => Some(Val.select (eval_condition c vl m) v1 v2 ty)
-  | Ogetcanary, nil => Some canary_val
+  | Ogetcanary, nil => Some (canary_val tt)
   | _, _ => None
   end.
 
