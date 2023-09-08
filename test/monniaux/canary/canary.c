@@ -11,12 +11,13 @@ void vulnerable(int i, void* stuff) {
   t[i] = stuff;
 }
 
-void attack(void) {
-  vulnerable(10, (void*) &quack);
+void attack(int n) {
+  vulnerable(n, (void*) &quack);
 }
 
-int main() {
-  attack();
+int main(int argc, char **argv) {
+  int n= argc>=2 ? atoi(argv[1]) : 10;
+  attack(n);
   puts("normal");
   return 0;
 }
