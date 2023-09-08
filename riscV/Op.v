@@ -509,7 +509,7 @@ Definition eval_operation
   | OEflts, v1::v2::nil => Some (Val.cmpfs Clt v1 v2)
   | OEfles, v1::v2::nil => Some (Val.cmpfs Cle v1 v2)
   | Oselectl, vb::vt::vf::nil => Some (Val.normalize (ExtValues.select01_long vb vt vf) Tlong)
-  | Ogetcanary, nil => Some canary_val                                      
+  | Ogetcanary, nil => Some (canary_val tt)                                      
   | _, _ => None
   end.
 
