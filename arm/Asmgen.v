@@ -635,7 +635,10 @@ Definition transl_op
       assertion (mreg_eq a1 res);
       do r1 <- ireg_of a1;
       do r2 <- ireg_of a2;
-      OK (Pbfi r1 r2 lsb sz :: k) 
+      OK (Pbfi r1 r2 lsb sz :: k)
+  | Ogetcanary, nil =>
+      do r <- ireg_of res;
+      OK (Pgetcanary r :: k)    
   | _, _ =>
       Error(msg "Asmgen.transl_op")
   end.

@@ -94,6 +94,7 @@ Definition needs_of_operation (op: operation) (nv: nval): list nval :=
   | Osingle_of_bits => op1 (default nv)
   | Osbfx _ _ | Oubfx _ _ | Obfc _ _ => op1 (default nv) (* todo ? *)
   | Obfi _ _ => op2 (default nv)
+  | Ogetcanary => nil
   end.
 
 Definition operation_is_redundant (op: operation) (nv: nval): bool :=

@@ -117,7 +117,8 @@ module Cortex_R5=
          | _ -> 1)
 
       | Osingle_of_bits
-      | Obits_of_single -> 1;;
+      | Obits_of_single -> 1
+      | Ogetcanary -> 4;;
 
     let resource_bounds = [| 2; 1; 1 |];; (* instr ; ALU ; load/store *)
     let res_no_alu = [| 1; 0; 0 |]
@@ -199,7 +200,9 @@ module Cortex_R5=
       | Osel(_, _)
     
       | Osingle_of_bits
-      | Obits_of_single -> res_alu;;
+      | Obits_of_single -> res_alu
+
+      | Ogetcanary -> res_load_store;;
 
     let nr_non_pipelined_units = 1;; (* Divider unit *)
     let non_pipelined_resources_of_op (op : operation) (nargs : int) =

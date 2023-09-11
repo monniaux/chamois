@@ -595,7 +595,12 @@ struct
     | Ploadsymbol_lbl (r1,lbl,id,ofs) ->
       fprintf oc "	ldr	%a, %a %s %a\n"
         ireg r1 print_label lbl comment symbol_offset (id, ofs)
-
+    | Pgetcanary rd ->
+       fprintf oc "	ldr	%a, 1f\n" ireg rd;
+       fprintf oc "	b	0f\n";
+       fprintf oc "1:	.word	__stack_chk_guard\n";
+       fprintf oc "0:	ldr	%a, [%a]\n" ireg rd ireg rd;
+    | Pstack_chk_fail -> fprintf oc "	bl	__stack_chk_fail\n"
 
   let print_align oc alignment =
     fprintf oc "	.balign %d\n" alignment

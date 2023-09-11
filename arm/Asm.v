@@ -277,7 +277,9 @@ Inductive instruction : Type :=
   | Pflis_imm: freg -> float32 -> instruction        (**r move float32 into register *)
   | Ploadsymbol_lbl: ireg -> label -> ident -> ptrofs -> instruction (**r load symbol address from label *)
   | Pbits_of_single : ireg -> freg -> instruction
-  | Psingle_of_bits : freg -> ireg -> instruction.
+  | Psingle_of_bits : freg -> ireg -> instruction
+  | Pgetcanary (rd: ireg)
+  | Pstack_chk_fail.
 
 (** The pseudo-instructions are the following:
 
@@ -850,6 +852,7 @@ Definition exec_instr (f: function) (i: instruction) (rs: regset) (m: mem) : out
   | Pcfi_rel_offset ofs =>
       Next (nextinstr rs) m
   | Pnop _ => Next (nextinstr rs) m
+  | Pgetcanary rd => Next (nextinstr (rs #rd <- (canary_val tt))) m
   | Pbuiltin ef args res => Stuck    (**r treated specially below *)
   (** The following instructions and directives are not generated directly by Asmgen,
       so we do not model them. *)
@@ -888,6 +891,7 @@ Definition exec_instr (f: function) (i: instruction) (rs: regset) (m: mem) : out
   | Pflid_imm _ _
   | Pflis_imm _ _
   | Ploadsymbol_lbl _ _ _ _
+  | Pstack_chk_fail
     =>
     Stuck
   end.

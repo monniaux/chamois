@@ -320,6 +320,8 @@ let pp_instructions pp ic =
     | Pflid_imm (r1,f) -> instruction pp "Pflid_imm" [DFreg r1; Float64 f]
     | Pflis_imm (r1,f) -> instruction pp "Pflis_imm" [SFreg r1; Float32 f]
     | Ploadsymbol_lbl (r1,lbl,id,ofs) -> instruction pp "Ploadsymbol_lbl" [Ireg r1; ALabel lbl; Symbol (id,ofs)]
+    | Pgetcanary rd -> instruction pp "Pgetcanary" [Ireg rd]
+    | Pstack_chk_fail -> instruction pp "Pstack_chk_fail" []
   in
     pp_jarray instruction pp ic
 

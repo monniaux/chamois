@@ -157,7 +157,9 @@ Inductive operation : Type :=
   | Obits_of_single
   (* | Obits_of_float TODO *)
   | Osingle_of_bits
-  (* | Ofloat_of_bits TODO *).
+      (* | Ofloat_of_bits TODO *)
+  | Ogetcanary.
+
 
 (** Addressing modes.  [r1], [r2], etc, are the arguments to the
   addressing. *)
@@ -327,7 +329,7 @@ Definition eval_operation
       Some(Val.zero_ext (Int.unsigned sz) (Val.shru v1 (Vint lsb)))
   | (Obfc lsb sz), v1::nil => Some (clearf lsb sz v1)
   | (Obfi lsb sz), v1::v2::nil => Some (insf lsb sz v1 v2)      
-  | _, _ => None
+  | Ogetcanary, nil => Some (canary_val tt)                                       | _, _ => None
   end.
 
 Definition eval_addressing
@@ -465,6 +467,7 @@ Definition type_of_operation (op: operation) : list typ * typ :=
   | Osingle_of_bits => (Tint :: nil, Tsingle)
   | (Oubfx _ _) | (Osbfx _ _) | (Obfc _ _ ) => (Tint :: nil, Tint)
   | (Obfi _ _ ) => (Tint :: Tint :: nil, Tint)
+  | Ogetcanary => (nil, canary_type)
   end.
 
 Definition type_of_addressing (addr: addressing) : list typ :=
@@ -1090,6 +1093,7 @@ Proof.
     destruct Int.ltu; cbn; constructor.
   - inv H4; simpl; auto.
   - inv H4; simpl; auto.
+  - constructor.
 Qed.
 
 Lemma eval_addressing_inj:
@@ -1348,6 +1352,6 @@ Definition builtin_arg_ok
   | _ => builtin_arg_ok_1 ba c
   end.  
 
-Definition getcanary : option operation := None.
-Definition clearcanary := Ointconst Int.zero.
+Definition getcanary : option operation := Some Ogetcanary.
+Definition clearcanary :=Ointconst Int.zero.
 Definition canary_cmp := Ccompu Ceq.

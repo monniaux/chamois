@@ -415,6 +415,8 @@ let expand_builtin_inline name args res =
   (* Optimization hint *)
   | "__builtin_unreachable", [], _ ->
      ()
+  | "stack_chk_fail", [], _ ->
+     emit Pstack_chk_fail
   (* Catch-all *)
   | _ ->
       raise (Error ("unrecognized builtin " ^ name))
