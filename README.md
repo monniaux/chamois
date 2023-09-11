@@ -36,7 +36,7 @@ Main features:
 * Static branch prediction.
   _The branch prediction is basic, it annotates each `Icond` node by an `option bool`. A `Some true` annotation indicates we predict the branch will be taken. `Some false` indicates the fallthrough case is predicted. `None` indicates we could not predict anything, and are not sure about which control will be preferred._
 * `-ftracelinearize` uses the branch prediction information to linearize LTL basic blocks in a slightly better way (in the `Linearize` phase).
-* "Canaries" for stack protection (`-fstack-protector`, `-fstack-protector-all`) on x86(-64), RISC-V and AArch64
+* "Canaries" for stack protection (`-fstack-protector`, `-fstack-protector-all`) on x86(-64), RISC-V, ARM and AArch64
 * And some experimental features that are work in progress.
 
 _Please refer to the resources listed below for more information._
