@@ -596,10 +596,20 @@ struct
       fprintf oc "	ldr	%a, %a %s %a\n"
         ireg r1 print_label lbl comment symbol_offset (id, ofs)
     | Pgetcanary rd ->
-       fprintf oc "	ldr	%a, 1f\n" ireg rd;
-       fprintf oc "	b	0f\n";
-       fprintf oc "1:	.word	__stack_chk_guard\n";
-       fprintf oc "0:	ldr	%a, [%a]\n" ireg rd ireg rd;
+       if Archi.thumb2_support
+       then
+         begin
+           fprintf oc "	movw	%a, #:lower16: __stack_chk_guard\n" ireg rd;
+           fprintf oc "	movt	%a, #:upper16:  __stack_chk_guard\n" ireg rd;
+           fprintf oc "	ldr	%a, [%a]\n" ireg rd ireg rd
+         end
+       else
+         begin
+           fprintf oc "	ldr	%a, 1f\n" ireg rd;
+           fprintf oc "	b	0f\n";
+           fprintf oc "1:	.word	__stack_chk_guard\n";
+           fprintf oc "0:	ldr	%a, [%a]\n" ireg rd ireg rd
+         end
     | Pstack_chk_fail -> fprintf oc "	bl	__stack_chk_fail\n"
 
   let print_align oc alignment =
