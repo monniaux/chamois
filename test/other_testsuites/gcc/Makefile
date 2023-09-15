@@ -1,5 +1,5 @@
 
-CCOMP=../../../ccomp -stdlib ../../../runtime -fall -U __SIZEOF_INT128__
+CCOMP=../../../ccomp -stdlib ../../../runtime -fall -U __SIZEOF_INT128__ $(CCOMPOPTS)
 EXECUTE=
 
 CURL=curl

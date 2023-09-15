@@ -1,7 +1,7 @@
 include ../../Makefile.config
 
 CCOMP=../../ccomp -stdlib ../../runtime
-CCOMPFLAGS=-fstruct-passing 
+CCOMPFLAGS=-fstruct-passing $(CCOMPOPTS)
 CFLAGS=-O -Wno-overflow -Wno-constant-conversion
 
 TESTS=fixed.compcert fixed.cc2compcert fixed.compcert2cc \
@@ -60,7 +60,7 @@ endif
 layout.h: genlayout.exe
 	./genlayout.exe $(GENLAYOUT_OPTIONS) > layout.h
 
-struct%.o: CCOMPFLAGS +=-dclight
+struct%.o: CCOMPFLAGS +=-dclight $(CCOMPOPTS)
 
 %_compcert.o: %.c
 	$(CCOMP) $(CCOMPFLAGS) -c -o $@ $*.c

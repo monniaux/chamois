@@ -7,7 +7,7 @@ clean:
 .PHONY: clean
 
 paranoia:	paranoia.c
-	../../../ccomp paranoia.c -o paranoia -stdlib ../../../runtime/ -lm
+	../../../ccomp $(CCOMPOPTS) paranoia.c -o paranoia -stdlib ../../../runtime/ -lm
 
 paranoia.out:	paranoia
 	$(EXECUTE) ./paranoia  < paranoia_input.txt > $@ || rm $@
