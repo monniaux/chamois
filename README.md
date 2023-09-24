@@ -1,3 +1,5 @@
+![](http://www-verimag.imag.fr/~boulme/chamois.png)
+
 # Chamois CompCert 
 Chamois CompCert is a fork of CompCert, the formally verified C compiler.
 For an up-to-date presentation, see [our OOPSLA'23 paper](https://hal.science/hal-04102940).
