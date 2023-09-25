@@ -1,8 +1,9 @@
-![](http://www-verimag.imag.fr/~boulme/chamois.png)
+[![](http://www-verimag.imag.fr/~boulme/pub/chamois.png) ![](http://www-verimag.imag.fr/~boulme/pub/poster_OOPSLA23-thumb.jpg)](http://www-verimag.imag.fr/~boulme/pub/poster_OOPSLA23.pdf)
 
-# Chamois CompCert 
+# Chamois CompCert
+
 Chamois CompCert is a fork of CompCert, the formally verified C compiler.
-For an up-to-date presentation, see [our OOPSLA'23 paper](https://hal.science/hal-04102940).
+For an up-to-date presentation, see [our OOPSLA'23 paper](https://hal.science/hal-04102940). 
 
 ## Overview
 The CompCert C verified compiler is a compiler for a large subset of the
