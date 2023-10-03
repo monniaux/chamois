@@ -20,6 +20,8 @@ open Asm
 open PrintAsmaux
 open Fileinfo
 
+module IntSet = Set.Make (struct type t = int let compare = ( - ) end)
+
 (* Module type for the options *)
 module type PRINTER_OPTIONS =
 sig
@@ -238,7 +240,9 @@ struct
       fprintf oc "%s end profiling %a %d\n" comment
         Profilingaux.pp_id id kind;;
 
-  let print_instruction oc = function
+    let print_instruction oc previous insn =
+      begin
+      match insn with
     (* Core instructions *)
     | Padc (r1,r2,so) ->
       fprintf oc "	adc	%a, %a, %a\n" ireg r1 ireg r2 shift_op so
@@ -517,20 +521,46 @@ struct
       fprintf oc "	vmov%s.f64	%a, %a\n"
         (neg_condition_name cond) freg r1 freg ifnot
     | Pbtbl(r, tbl) ->
-      if !Clflags.option_mthumb then begin
-        fprintf oc "	lsl	r14, %a, #2\n" ireg r;
-        fprintf oc "	add	pc, r14\n";   (* 16-bit encoding *)
-        fprintf oc "	nop\n";            (* 16-bit encoding *)
-        List.iter
-          (fun l -> fprintf oc "	b.w	%a\n" print_label l)
-          tbl
-      end else begin
-        fprintf oc "	add	pc, pc, %a, lsl #2\n" ireg r;
-        fprintf oc "	nop\n";
-        List.iter
-          (fun l -> fprintf oc "	b	%a\n" print_label l)
-          tbl
-      end
+       if !Clflags.option_mthumb then
+         if !Clflags.option_fast_jumptables &&
+              (List.for_all (fun lbl ->
+                not (IntSet.mem (P.to_int lbl) previous)) tbl)
+         then
+           if false
+           then
+             (* This is unusable without some means to get an overapproximation of instruction PC ranges to check if the differences fit within bytes. Keeping the code here in case we add such an overapproximation. *)
+             begin
+               fprintf oc "	tbb	[pc, %a]\n0:\n" ireg r;
+               List.iter
+                 (fun l -> fprintf oc "	.byte	(((%a - 0b)/2) & (%a >= 0b)) | (1000000 & (%a < 0b))\n" print_label l print_label l print_label l)
+                 tbl;
+               output_string oc "	.p2align	1\n"
+             end
+           else
+             begin
+               fprintf oc "	tbh	[pc, %a]\n0:\n" ireg r;
+               fprintf oc "%s In case of assembler errors about value 1000000 not within acceptable range in the following lines, recompile with -fno-fast-jumptables\n" comment;
+               List.iter
+                 (fun l -> fprintf oc "	.2byte	(((%a - 0b)/2) & (%a >= 0b)) | (1000000 & (%a < 0b))\n" print_label l print_label l print_label l)
+                 tbl
+             end
+         else
+           begin
+             fprintf oc "	lsl	r14, %a, #2\n" ireg r;
+             fprintf oc "	add	pc, r14\n";   (* 16-bit encoding *)
+             fprintf oc "	nop\n";            (* 16-bit encoding *)
+             List.iter
+               (fun l -> fprintf oc "	b.w	%a\n" print_label l)
+               tbl
+           end
+       else
+         begin
+           fprintf oc "	add	pc, pc, %a, lsl #2\n" ireg r;
+           fprintf oc "	nop\n";
+           List.iter
+             (fun l -> fprintf oc "	b	%a\n" print_label l)
+             tbl
+         end
     | Pbuiltin(ef, args, res) ->
       begin match ef with
         | EF_annot(kind,txt, targs) ->
@@ -611,6 +641,11 @@ struct
            fprintf oc "0:	ldr	%a, [%a]\n" ireg rd ireg rd
          end
     | Pstack_chk_fail -> fprintf oc "	bl	__stack_chk_fail\n"
+      end;
+      match insn with
+      | Plabel lbl ->
+         IntSet.add (P.to_int lbl) previous 
+      | _ -> previous;;
 
   let print_align oc alignment =
     fprintf oc "	.balign %d\n" alignment
@@ -648,7 +683,7 @@ struct
 
   let print_instructions oc fn =
     current_function_sig := fn.fn_sig;
-    List.iter (print_instruction oc) fn.fn_code
+    ignore (List.fold_left (print_instruction oc) IntSet.empty fn.fn_code)
 
   (* Data *)
 

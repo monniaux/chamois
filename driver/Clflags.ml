@@ -164,4 +164,5 @@ let get_btl_sb () = !option_reg_renaming || !option_if_lift || !option_fprepass
 let option_va_strict = ref false
 let option_stack_protector = ref true
 let option_stack_protector_all = ref false
+let option_fast_jumptables = ref true
 let main_function_name = ref "main"
