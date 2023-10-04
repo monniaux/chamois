@@ -111,7 +111,7 @@ let print_block pp (pc, blk) =
   fprintf pp "\n"
 
 let print_function pp id f =
-  fprintf pp "%s() {\n" (extern_atom id);
+  fprintf pp "%s() [stacksize=%Ld] {\n" (extern_atom id) (Z.to_int64 f.fn_stacksize);
   let instrs =
     List.sort
       (fun (pc1, _) (pc2, _) -> compare pc2 pc1)

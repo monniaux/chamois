@@ -84,7 +84,7 @@ let print_instruction pp i =
       fprintf pp "\treturn\n"
 
 let print_function pp id f =
-  fprintf pp "%s() {\n" (extern_atom id);
+  fprintf pp "%s() [stacksize=%Ld] {\n" (extern_atom id) (Z.to_int64 f.fn_stacksize);
   List.iter (print_instruction pp) f.fn_code;
   fprintf pp "}\n\n"
 

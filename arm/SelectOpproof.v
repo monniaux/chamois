@@ -143,13 +143,18 @@ Theorem eval_addimm:
 Proof.
   red; unfold addimm; intros until x.
   predSpec Int.eq Int.eq_spec n Int.zero.
-  subst n. intros. exists x; split; auto.
-  destruct x; simpl; auto. rewrite Int.add_zero. auto. rewrite Ptrofs.add_zero. auto.
-  case (addimm_match a); intros; InvEval; simpl; TrivialExists; simpl.
-  rewrite Int.add_commut. auto.
-  unfold Genv.symbol_address. destruct (Genv.find_symbol ge s); simpl; auto. rewrite Ptrofs.add_commut; auto.
-  destruct sp; simpl; auto. rewrite Ptrofs.add_assoc. do 3 f_equal. apply Ptrofs.add_commut.
-  subst x. rewrite Val.add_assoc. rewrite Int.add_commut. auto.
+  { subst n. intros. exists x; split; auto.
+    destruct x; simpl; auto.
+    rewrite Int.add_zero. auto. rewrite Ptrofs.add_zero. auto. }
+  case (addimm_match a); intros; InvEval; simpl.
+  - TrivialExists; simpl. rewrite Int.add_commut. auto.
+  - destruct (Compopts.optim_globaladdroffset tt).
+    + TrivialExists; simpl. unfold Genv.symbol_address. destruct (Genv.find_symbol ge s); simpl; auto. rewrite Ptrofs.add_commut; auto.
+  + TrivialExists; simpl.
+    repeat econstructor. reflexivity.
+  - TrivialExists; simpl. destruct sp; simpl; auto. rewrite Ptrofs.add_assoc. do 3 f_equal. apply Ptrofs.add_commut.
+  - TrivialExists; simpl. subst x. rewrite Val.add_assoc. rewrite Int.add_commut. auto.
+  - TrivialExists; simpl.
 Qed.
 
 Theorem eval_add: binary_constructor_sound add Val.add.
