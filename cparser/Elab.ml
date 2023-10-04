@@ -347,7 +347,7 @@ let integer_representable v ik =
   else
     v >= 0L && v < Int64.shift_left 1L (bitsize - 1)
 
-let elab_int_constant loc s0 =
+let extract_kind_and_base s0 =
   let s = String.uppercase_ascii s0 in
   (* Determine possible types and chop type suffix *)
   let (s, dec_kinds, hex_kinds) =
@@ -376,6 +376,10 @@ let elab_int_constant loc s0 =
     else
       (s, 10)
   in
+  s, base, (if base = 10 then dec_kinds else hex_kinds)
+
+let elab_int_constant loc s0 =
+  let s, base, kinds = extract_kind_and_base s0 in
   (* Parse digits *)
   let v =
     try parse_int base s
@@ -389,13 +393,23 @@ let elab_int_constant loc s0 =
   in
   (* Find smallest allowable type that fits *)
   let ty =
-    try List.find (fun ty -> integer_representable v ty)
-                  (if base = 10 then dec_kinds else hex_kinds)
+    try List.find (fun ty -> integer_representable v ty) kinds
     with Not_found ->
       error loc "integer literal '%s' is too large to be represented in a signed integer type.  Consider marking it as unsigned, or writing it in hexadecimal." s0;
       IInt
   in
   (v, ty)
+
+let eval_int_of_string_literal env b =
+  try
+   begin match Ceval.constant_expr env b.etyp b with
+    | Some (CStr s) ->
+      let s = String.trim s in
+      let s, base, _ = extract_kind_and_base s in
+      Some (parse_int base s)
+    | _ -> None
+   end
+  with _ -> None
 
 let elab_float_constant f =
   let ty = match f.suffix_FI with
@@ -410,7 +424,7 @@ let elab_float_constant f =
     fracPart=begin match f.fraction_FI with Some s -> s | None -> "0" end;
     exp=begin match f.exponent_FI with Some s -> s | None -> "0" end }
   in
-  (v, ty)
+  (FConstant v, ty)
 
 let check_char_range loc ikind chars =
   let max = Int64.shift_left 1L (sizeof_ikind ikind * 8) in
@@ -1814,14 +1828,28 @@ let elab_expr ctx loc env a =
     then warning Static_in_inline "static variable '%s' is used in an inline function with external linkage" id.C.name
   in
 
-  let rec elab env = function
+  let check_builtin_fun env called_fun id =
+    if not called_fun && Env.is_builtin id.C.name then
+      error "builtin function '%s' must be directly called" id.C.name;
+  in
+
+  let lookup_known_id env id =
+    match wrap Env.lookup_ident loc env id with
+    | (id, Env.II_ident(sto, ty)) -> { edesc = EVar id; etyp = ty }
+    | _ -> assert false
+  in
+
+  (* The optional parameter call indicates whether the expression is
+     the called function in a function call *)
+  let rec elab ?(called_fun=false) env = function
 
 (* 6.5.1 Primary expressions *)
 
   | VARIABLE s ->
       begin match wrap Env.lookup_ident loc env s with
         | (id, Env.II_ident(sto, ty)) ->
-          check_static_var env id sto ty;
+           check_builtin_fun env called_fun id;
+           check_static_var env id sto ty;
           { edesc = EVar id; etyp = ty },env
       | (id, Env.II_enum v) ->
           { edesc = EConst(CEnum(id, v)); etyp = TInt(enum_ikind, []) },env
@@ -1926,10 +1954,11 @@ let elab_expr ctx loc env a =
       (preprocessing) --> __builtin_va_arg(ap, ty)
       (elaboration)   --> __builtin_va_arg(ap, sizeof(ty))
 *)
-  | CALL((VARIABLE "__builtin_va_start" as a1), args) ->
+  | CALL(VARIABLE "__builtin_va_start", args) ->
+      (*- #Link_to E_COMPCERT_TR_Robustness_ELAB_077 *)
       if not ctx.ctx_vararg then
         error "'va_start' used in function with fixed args";
-      let b1, env = elab env a1 in
+      let b1 = lookup_known_id env "__builtin_va_start" in
       begin match args with
         | [a2; a3] ->
           let b2,env = elab env a2 in
@@ -1939,12 +1968,48 @@ let elab_expr ctx loc env a =
         | _ -> fatal_error "'__builtin_va_start' expects 2 arguments"
       end
 
+  | CALL((VARIABLE ("__builtin_inff" | "__builtin_huge_valf" as id)), args) ->
+      begin match args with
+        | [] -> ()
+        | _ -> fatal_error "'%s' expects no arguments" id
+      end;
+      {edesc = EConst (CFloat (FInfinity false, FFloat)); etyp = TFloat (FFloat, [])}, env
+
+  | CALL((VARIABLE ("__builtin_inf" | "__builtin_huge_val" as id)), args) ->
+      begin match args with
+        | [] -> ()
+        | _ -> fatal_error "'%s' expects no arguments" id
+      end;
+      {edesc = EConst (CFloat (FInfinity false, FDouble)); etyp = TFloat (FDouble, [])}, env
+
+  | CALL (VARIABLE ("__builtin_nanf" as id), al) ->
+      let conv i =
+        let i = Int64.logand i 0x3FFFFFL in (* We only need the lower bits *)
+         Int64.logor i 0x7FC00000L in (* Set exponent to all 1s and set quiet bit *)
+      elab_nan_variants env conv "nanf" FFloat id al
+
+  | CALL (VARIABLE ("__builtin_nansf" as id), al) ->
+      let conv i =
+        let i = Int64.logand i 0x3FFFFFL in (* We only need the lower bits *)
+        let i = if i = 0L then 0x200000L else i in (* Avoid all zeros by setting one bit *)
+        Int64.logor i 0x7F800000L in (* Set exponent to all 1s *)
+      elab_nan_variants env conv "nansf" FFloat id al
+
+  | CALL (VARIABLE ("__builtin_nan" as id), al) ->
+    let conv i =
+      let i = Int64.logand i 0x7FFFFFFFFFFFFL in (* We only need the lower bits *)
+      Int64.logor i 0x7FF8000000000000L in (* Set exponent to all 1s and set quiet bit *)
+    elab_nan_variants env conv "nan" FDouble id al
+
+  | CALL (VARIABLE ("__builtin_nans" as id), al) ->
+    let conv i =
+      let i = Int64.logand i 0x7FFFFFFFFFFFFL in (* We only need the lower bits *)
+      let i = if i = 0L then 0x4000000000000L else i in (* Avoid all zeros by setting one bit *)
+      Int64.logor i 0x7FF0000000000000L in (* Set exponent to all 1s *)
+    elab_nan_variants env conv "nans" FDouble id al
+
   | BUILTIN_VA_ARG (a2, a3) ->
-      let ident =
-        match wrap Env.lookup_ident loc env "__builtin_va_arg" with
-          | (id, Env.II_ident(sto, ty)) -> { edesc = EVar id; etyp = ty }
-          | _ -> assert false
-      in
+     let ident = lookup_known_id env "__builtin_va_arg" in
       let b2,env = elab env a2 in
       let b3,env = elab env (TYPE_SIZEOF a3) in
       let ty = match b3.edesc with ESizeof ty -> ty | _ -> assert false in
@@ -1964,10 +2029,25 @@ let elab_expr ctx loc env a =
           fatal_error "'__builtin_constant_p' expects one argument"
       end
 
-  | CALL((VARIABLE "__builtin_sel" as a0), al) ->
+  | CALL(VARIABLE ("__builtin_isnan" as id), al) when Env.is_builtin id ->
+      let s_id = "__builtin_isnanf"
+      and d_id = "__builtin_isnan" in
+      elab_float_generic_builtin_one_arg env id d_id s_id al
+
+  | CALL(VARIABLE ("__builtin_isinf" as id), al) when Env.is_builtin id ->
+      let s_id = "__builtin_isinff"
+      and d_id = "__builtin_isinf" in
+      elab_float_generic_builtin_one_arg env id d_id s_id al
+
+  | CALL(VARIABLE ("__builtin_isfinite" as id), al) when Env.is_builtin id ->
+      let s_id = "__builtin_isfinitef"
+      and d_id = "__builtin_isfinite" in
+      elab_float_generic_builtin_one_arg env id d_id s_id al
+
+  | CALL(VARIABLE "__builtin_sel", al) ->
       begin match al with
       | [a1; a2; a3] ->
-          let b0,env = elab env a0 in
+          let b0 = lookup_known_id env "__builtin_sel" in
           let b1,env = elab env a1 in
           let b2,env = elab env a2 in
           let b3,env = elab env a3 in
@@ -2019,8 +2099,8 @@ let elab_expr ctx loc env a =
             (* Emit an extern declaration for it *)
             emit_elab ~linkage env loc (Gdecl(sto, id, ty, None));
             { edesc = EVar id; etyp = ty },env
-        | _ -> elab env a1 in
-      let (bl, env) = mmap elab env al in
+        | _ -> elab ~called_fun:true env a1 in
+      let (bl, env) = mmap (fun env e -> elab env e) env al in
       (* Extract type information *)
       let (res, args, vararg) =
         match unroll env b1.etyp with
@@ -2542,6 +2622,53 @@ let elab_expr ctx loc env a =
         end;
         let rest,env = elab_arguments (argno + 1) (argl,env) paraml vararg in
         arg1 :: rest,env
+
+
+  (* Helper function for the single argument type generic float builtins for ARM *)
+  and elab_float_generic_builtin_one_arg env b_id double_id single_id al =
+    match al with
+      | [a1] ->
+        let b1, env = elab env a1 in
+        let compat fkind = compatible_types AttrIgnoreAll env b1.etyp (TFloat (fkind, [])) in
+        let ident  =
+          if compat FFloat then
+            lookup_known_id env single_id
+          else if compat FDouble then
+            lookup_known_id env double_id
+          else if compat FLongDouble then
+            lookup_known_id env double_id (* Works only if long double is double *)
+          else
+            fatal_error "non-floating-point argument in call to function '%s'" b_id
+        in
+        let tyres = match unroll env ident.etyp with
+          | TFun (res, Some proto, vararg, a) -> res
+          | _ -> assert false (* We know that the builtin has function type *) in
+        {edesc = ECall (ident, [b1]); etyp = tyres}, env
+      | _ ->
+        fatal_error "'%s' expects one argument" b_id
+
+  and elab_nan_variants env conv id fk builtin_id al =
+    (* We lookup the built-in function to get the types etc. *)
+    let ident = lookup_known_id env builtin_id in
+    let (bl, env) = mmap (fun env e -> elab env e) env al in
+    let (res, proto, vararg) = match unroll env ident.etyp with
+      | TFun (res, Some proto, vararg, a) -> (res, proto, vararg)
+      | _ -> assert false (* We know that the builtin has this type *) in
+    let (bl, env) = elab_arguments 1 (bl, env) proto vararg in
+    begin match bl with
+      | [bl] ->
+        begin match eval_int_of_string_literal env bl with
+          | None ->
+            let ident = lookup_known_id env id in
+            (* None constant argument we call the library function *)
+            { edesc = ECall(ident, [bl]); etyp = res },env
+          | Some i ->
+            let i = conv i in
+            {edesc = EConst (CFloat (FBits i, fk)); etyp = TFloat (fk, [])}, env
+        end
+      | _ -> fatal_error "'__builtin_%s' expects one argument" id
+    end
+
 
   (* Elaboration of _Generic association lists *)
   and elab_generic_association env assoc =
@@ -3348,12 +3475,35 @@ let elab_funbody return_typ vararg nonstatic_inline env b =
 (* Filling in forward declaration *)
 let _ = elab_funbody_f := elab_funbody
 
+let enter_lib_fun env (s, (res, args, va)) =
+  let (args, env) =  mmap (fun env ty ->
+      let (id, env) = Env.enter_ident env "" C.Storage_auto ty in
+      ((id, ty), env)) env args in
+  let ty = TFun (res, Some args, va, []) in
+  let (id, env) = Env.enter_ident env s Storage_extern ty in
+  let dec = { gdesc = (Gdecl (Storage_extern, id, ty, None)); gloc = no_loc} in
+  top_declarations := dec :: !top_declarations;
+  top_environment := Env.add_ident !top_environment id Storage_extern ty;
+  env
+
+let known_lib_funs = [
+  "nanf",
+  (TFloat (FFloat, []),  [TPtr(TInt(IChar, [AConst]), [])], false);
+  "nansf",
+  (TFloat (FFloat, []),  [TPtr(TInt(IChar, [AConst]), [])], false);
+  "nan",
+  (TFloat (FDouble, []),  [TPtr(TInt(IChar, [AConst]), [])], false);
+  "nans",
+  (TFloat (FDouble, []),  [TPtr(TInt(IChar, [AConst]), [])], false);
+]
+
 
 (** * Entry point *)
 
 let elab_file prog =
   reset();
   let env = Env.initial () in
+  let env = List.fold_left enter_lib_fun env known_lib_funs in
   let elab_def env d = snd (elab_definition false false false env d) in
   ignore (List.fold_left elab_def env prog);
   let p = elaborated_program () in

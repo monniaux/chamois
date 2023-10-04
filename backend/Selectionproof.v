@@ -14,7 +14,7 @@
 
 Require Import FunInd.
 Require Import Coqlib Maps.
-Require Import AST Linking Errors Integers.
+Require Import AST Linking Errors Integers Floats.
 Require Import Values Memory Builtins Events Globalenvs Smallstep.
 Require Import Switch Cminor Op CminorSel Cminortyping.
 Require Import OpHelpers OpHelpersproof.
@@ -422,6 +422,80 @@ Proof.
   all: destruct (eval_sqrtfs tprog sp e m _ _ le v1 SEL H) as (v' & EVAL & LESSDEF);
   exists v'; split; [exact EVAL | 
   inv SEM ; destruct v1; cbn in *; auto].
++ (* BI_isnanf *)
+  inv ARGS; try discriminate.
+  inv H0; try discriminate.
+  inv SEL. inv SEM.
+  exploit (eval_compfs tprog sp e m Cne); eauto.
+  intros (v & (E & L)).
+  exists v. split; auto.
+  destruct v1; simpl; auto. unfold Val.cmpfs in *.
+  simpl in *. rewrite Float32.cmp_ne_nan in L. destruct (Binary.is_nan 24 128 f); auto.
++ (* BI_isnan *)
+  inv ARGS; try discriminate.
+  inv H0; try discriminate.
+  inv SEL. inv SEM.
+  exploit (eval_compf tprog sp e m Cne); eauto.
+  intros (v & (E & L)).
+  exists v. split; auto.
+  destruct v1; simpl; auto. unfold Val.cmpf in *.
+  simpl in *. rewrite Float.cmp_ne_nan in L. destruct (Binary.is_nan 53 1024 f); auto.
++ (* BI_isinff *)
+  inv ARGS; try discriminate.
+  inv H0; try discriminate.
+  inv SEL. inv SEM.
+  exploit eval_absfs. eexact H.
+  intros (v2 & (E2 & L2)).
+  exploit eval_compfs. eexact E2.
+  instantiate (2 := Eop (Osingleconst (Binary.B754_infinity 24 128 false)) Enil).
+  econstructor. econstructor. reflexivity.
+  intros (v3 & (E3 & L3)).
+  exists v3. split; eauto.
+  destruct v1; auto.
+  inv L2. simpl in L3.
+  destruct f; simpl; auto.
++ (* BI_isinf *)
+  inv ARGS; try discriminate.
+  inv H0; try discriminate.
+  inv SEL. inv SEM.
+  exploit eval_absf. eexact H.
+  intros (v2 & (E2 & L2)).
+  exploit eval_compf. eexact E2.
+  instantiate (2 := Eop (Ofloatconst (Binary.B754_infinity 53 1024 false)) Enil).
+  econstructor. econstructor. reflexivity.
+  intros (v3 & (E3 & L3)).
+  exists v3. split; eauto.
+  destruct v1; auto.
+  inv L2. simpl in L3.
+  destruct f; simpl; auto.
++ (* BI_isfinitef *)
+  inv ARGS; try discriminate.
+  inv H0; try discriminate.
+  inv SEL. inv SEM.
+  exploit eval_absfs. eexact H.
+  intros (v2 & (E2 & L2)).
+  exploit eval_compfs. eexact E2.
+  instantiate (2 := Eop (Osingleconst (Binary.B754_infinity 24 128 false)) Enil).
+  econstructor. econstructor. reflexivity.
+  intros (v3 & (E3 & L3)).
+  exists v3. split; eauto.
+  destruct v1; auto.
+  inv L2. simpl in L3.
+  destruct f; simpl; auto.
++ (* BI_isfinite *)
+  inv ARGS; try discriminate.
+  inv H0; try discriminate.
+  inv SEL. inv SEM.
+  exploit eval_absf. eexact H.
+  intros (v2 & (E2 & L2)).
+  exploit eval_compf. eexact E2.
+  instantiate (2 := Eop (Ofloatconst (Binary.B754_infinity 53 1024 false)) Enil).
+  econstructor. econstructor. reflexivity.
+  intros (v3 & (E3 & L3)).
+  exists v3. split; eauto.
+  destruct v1; auto.
+  inv L2. simpl in L3.
+  destruct f; simpl; auto.
 + (* divu *)
   inv ARGS; try discriminate. inv H0; try discriminate.
   inv H2; try discriminate. cbn in SEM. inv SEM. inv SEL.

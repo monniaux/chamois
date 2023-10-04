@@ -50,7 +50,7 @@ let const pp = function
         | IUInt -> fprintf pp "U"
         | _ -> ()
       end
-  | CFloat(v, fk) ->
+  | CFloat(FConstant v, fk) ->
     if v.hex then
       fprintf pp "0x%s.%sP%s" v.intPart v.fracPart v.exp
     else
@@ -60,6 +60,10 @@ let const pp = function
       | FLongDouble -> fprintf pp "L"
       | FDouble -> ()
     end
+  | CFloat (FInfinity s, fk) ->
+      fprintf pp "%sinf" (if s then "" else "-")
+  | CFloat (FBits pl,fk) ->
+      fprintf pp "%f" (Int64.float_of_bits pl)
   | CStr s ->
       fprintf pp "\"";
       for i = 0 to String.length s - 1 do
