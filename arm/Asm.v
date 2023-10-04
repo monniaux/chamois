@@ -333,6 +333,9 @@ lbl:    .word   symbol
         .word   table[0], table[1], ...
 >>
   Note that [reg] contains 4 times the index of the desired table entry.
+
+  In Thumb2 mode, if -ffast-jumptables (default) is set, and there are no
+  negative offsets, the tbh instruction is used instead.
 *)
 
 Definition code := list instruction.

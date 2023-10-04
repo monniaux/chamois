@@ -560,6 +560,7 @@ struct
              begin
                fprintf oc "	tbh	[pc, %a]\n0:\n" ireg r;
                fprintf oc "%s In case of assembler errors about value 1000000 not within acceptable range in the following lines, recompile with -fno-fast-jumptables\n" comment;
+               (* The convoluted expression below ensures that the values to be stored in the table all fit in [0, 65535]: negative offsets yield a 1000000 value that does not fit, and the assembler refuses values above 65535. *)
                List.iter
                  (fun l -> fprintf oc "	.2byte	(((%a - 0b)/2) & (%a >= 0b)) | (1000000 & (%a < 0b))\n" print_label l print_label l print_label l)
                  tbl
