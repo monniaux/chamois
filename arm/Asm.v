@@ -118,6 +118,13 @@ Inductive shift_op : Type :=
   | SOasr: ireg -> int -> shift_op
   | SOror: ireg -> int -> shift_op.
 
+Definition shift_op_eq : forall (x y : shift_op), {x = y} + {x <> y}.
+Proof.
+  generalize ireg_eq.
+  generalize Int.eq_dec.
+  decide equality.
+Defined.
+
 Inductive testcond : Type :=
   | TCeq: testcond    (**r equal *)
   | TCne: testcond    (**r not equal *)

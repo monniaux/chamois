@@ -165,4 +165,5 @@ let option_va_strict = ref false
 let option_stack_protector = ref true
 let option_stack_protector_all = ref false
 let option_fast_jumptables = ref true
+let option_binary_cmov = ref true
 let main_function_name = ref "main"

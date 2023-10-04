@@ -16,6 +16,7 @@ Require Import Decidableplus.
 Require Import Maps.
 Require Import AST.
 Require Import Op.
+Require Compopts.
 
 (** ** Machine registers *)
 
@@ -196,6 +197,7 @@ Definition two_address_op (op: operation) : bool :=
   match op with
   | Ocopy _ | Ocopyimm _ _
   | Omlaf | Omlsf | Omlafs | Omlsfs | Obfc _ _ | Obfi _ _ => true
+  | Osel _ _ => Compopts.binary_cmov tt
   | _ => false
   end.
 

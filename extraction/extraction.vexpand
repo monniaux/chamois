@@ -191,7 +191,8 @@ Extract Constant Compopts.stack_protector =>
   "fun _ -> !Clflags.option_stack_protector".
 Extract Constant Compopts.stack_protector_all =>
   "fun _ -> !Clflags.option_stack_protector_all".
-
+Extract Constant Compopts.binary_cmov =>
+  "fun _ -> !Clflags.option_binary_cmov".
 Extract Constant Compopts.inline_fp_div32 =>
   "fun () -> !Clflags.option_div_i32 = ""inline-fp""".
 Extract Constant Compopts.inline_fp_div64 =>

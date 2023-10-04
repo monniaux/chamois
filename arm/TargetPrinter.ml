@@ -509,17 +509,37 @@ struct
       fprintf oc "%a:\n" print_label lbl
     | Ploadsymbol(r1, id, ofs) -> assert false (* Should be eliminated in expand constants *)
     | Pmovite(cond, r1, ifso, ifnot) ->
-      fprintf oc "	ite	%s\n" (condition_name cond);
-      fprintf oc "	mov%s	%a, %a\n"
-        (condition_name cond) ireg r1 shift_op ifso;
-      fprintf oc "	mov%s	%a, %a\n"
-        (neg_condition_name cond) ireg r1 shift_op ifnot
+       if shift_op_eq (SOreg r1) ifso
+       then
+         begin
+          fprintf oc "	it	%s\n" (neg_condition_name cond);
+          fprintf oc "	mov%s	%a, %a\n"
+            (neg_condition_name cond) ireg r1 shift_op ifnot
+         end
+       else
+         begin
+          fprintf oc "	ite	%s\n" (condition_name cond);
+          fprintf oc "	mov%s	%a, %a\n"
+            (condition_name cond) ireg r1 shift_op ifso;
+          fprintf oc "	mov%s	%a, %a\n"
+            (neg_condition_name cond) ireg r1 shift_op ifnot
+         end
     | Pfmovite(cond, r1, ifso, ifnot) ->
-      fprintf oc "	ite	%s\n" (condition_name cond);
-      fprintf oc "	vmov%s.f64	%a, %a\n"
-        (condition_name cond) freg r1 freg ifso;
-      fprintf oc "	vmov%s.f64	%a, %a\n"
-        (neg_condition_name cond) freg r1 freg ifnot
+       if freg_eq r1 ifso
+       then
+         begin
+           fprintf oc "	it	%s\n" (neg_condition_name cond);
+           fprintf oc "	vmov%s.f64	%a, %a\n"
+             (neg_condition_name cond) freg r1 freg ifnot
+         end
+       else
+         begin
+           fprintf oc "	ite	%s\n" (condition_name cond);
+           fprintf oc "	vmov%s.f64	%a, %a\n"
+             (condition_name cond) freg r1 freg ifso;
+           fprintf oc "	vmov%s.f64	%a, %a\n"
+             (neg_condition_name cond) freg r1 freg ifnot
+         end
     | Pbtbl(r, tbl) ->
        if !Clflags.option_mthumb then
          if !Clflags.option_fast_jumptables &&

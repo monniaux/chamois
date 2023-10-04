@@ -619,6 +619,7 @@ let cmdline_actions =
   @ f_opt "stack-protector" option_stack_protector
   @ f_opt "stack-protector-all" option_stack_protector_all
   @ f_opt "fast-jumptables" option_fast_jumptables
+  @ f_opt "binary-cmov" option_binary_cmov
   @ [Exact "-fmax-alloc-rounds", Integer(fun n -> option_fmax_alloc_rounds := n)]
   @ [
 (* Catch options that are not handled *)

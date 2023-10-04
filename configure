@@ -873,6 +873,7 @@ fi
 
 if [ "$arch" = "arm" ] ; then
 cat >> Makefile.config <<EOF
+EXTRA_EXTRACTION=Asm.shift_op_eq
 BACKENDLIB=Asmgenproof0.v Asmgenproof1.v ExtValues.v
 EOF
 fi
