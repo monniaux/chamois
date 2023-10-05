@@ -38,6 +38,46 @@ Definition op2 (nv: nval) := nv :: nv :: nil.
 Definition op3 (nv: nval) := nv :: nv :: nv :: nil.
 Definition op2shift (s: shift) (nv: nval) := nv :: needs_of_shift s nv :: nil.
 
+Definition clearf lsb sz post :=
+  if ExtValues.is_bitfield lsb sz
+  then andimm post (Int.not (ExtValues.bitfield_mask lsb sz))
+  else Nothing.
+
+Lemma clearf_sound:
+  forall lsb sz v w post,
+  vagree v w (clearf lsb sz post) ->
+  vagree (ExtValues.clearf lsb sz v) (ExtValues.clearf lsb sz w) post.
+Proof.
+  intros. unfold ExtValues.clearf, clearf in *.
+  destruct (ExtValues.is_bitfield lsb sz); cycle 1.
+  { apply vagree_same. }
+  apply andimm_sound. assumption.
+Qed.
+
+Definition insf1 lsb sz post :=
+  if ExtValues.is_bitfield lsb sz
+  then andimm (bitwise post) (Int.not (ExtValues.bitfield_mask lsb sz))
+  else Nothing.
+
+Definition insf2 lsb sz post :=
+  if ExtValues.is_bitfield lsb sz
+  then shlimm (andimm (bitwise post) (ExtValues.bitfield_mask lsb sz)) lsb
+  else Nothing.
+
+Lemma insf_sound:
+  forall lsb sz v1 w1 v2 w2 post,
+  vagree v1 w1 (insf1 lsb sz post) ->
+  vagree v2 w2 (insf2 lsb sz post) ->
+  vagree (ExtValues.insf lsb sz v1 v2) (ExtValues.insf lsb sz w1 w2) post.
+Proof.
+  unfold insf1, insf2, ExtValues.insf. intros.
+  destruct (ExtValues.is_bitfield lsb sz); cycle 1.
+  { apply vagree_same. }
+  apply or_sound.
+  - apply andimm_sound. assumption.
+  - apply andimm_sound. apply shlimm_sound. assumption.
+Qed.
+
 Definition needs_of_operation (op: operation) (nv: nval): list nval :=
   match op with
   | Omove => nv::nil
@@ -92,10 +132,26 @@ Definition needs_of_operation (op: operation) (nv: nval): list nval :=
   | Osel c ty => nv :: nv :: needs_of_condition c
   | Obits_of_single => op1 (default nv)
   | Osingle_of_bits => op1 (default nv)
-  | Osbfx _ _ | Oubfx _ _ | Obfc _ _ => op1 (default nv) (* todo ? *)
-  | Obfi _ _ => op2 (default nv)
+  | Osbfx _ _ | Oubfx _ _ => op1 (default nv)
+  | Obfc lsb sz => op1 (clearf lsb sz nv)
+  | Obfi lsb sz => (insf1 lsb sz nv)::(insf2 lsb sz nv)::nil
   | Ogetcanary => nil
   end.
+
+Definition clearf_redundant lsb sz (x: nval) :=
+  andimm_redundant x (Int.not (ExtValues.bitfield_mask lsb sz)).
+
+Lemma clearf_redundant_sound:
+  forall lsb sz v w x,
+  clearf_redundant lsb sz x = true ->
+  vagree v w (clearf lsb sz x) ->
+  vagree (ExtValues.clearf lsb sz v) w x.
+Proof.
+  unfold clearf, ExtValues.clearf, clearf_redundant. intros.
+  destruct (ExtValues.is_bitfield lsb sz).
+  - apply andimm_redundant_sound; assumption.
+  - apply vagree_lessdef. constructor.
+Qed.
 
 Definition operation_is_redundant (op: operation) (nv: nval): bool :=
   match op with
@@ -103,6 +159,7 @@ Definition operation_is_redundant (op: operation) (nv: nval): bool :=
   | Ocast16signed => sign_ext_redundant 16 nv
   | Oandimm n => andimm_redundant nv n
   | Oorimm n => orimm_redundant nv n
+  | Obfc lsb sz => clearf_redundant lsb sz nv
   | _ => false
   end.
 
@@ -199,6 +256,8 @@ Proof.
   erewrite needs_of_condition_sound by eauto.
   apply select_sound; auto.
   simpl; auto with na.
+- apply clearf_sound; auto.
+- apply insf_sound; auto.
 Qed.
 
 Lemma operation_is_redundant_sound:
@@ -213,6 +272,7 @@ Proof.
 - apply sign_ext_redundant_sound; auto. lia.
 - apply andimm_redundant_sound; auto.
 - apply orimm_redundant_sound; auto.
+- apply clearf_redundant_sound; auto.
 Qed.
 
 End SOUNDNESS.

@@ -156,8 +156,10 @@ Qed.
 Definition is_bitfield lsb sz :=
   (Int.unsigned lsb) + (Int.unsigned sz) <=? 32.
 
+Definition bitfield_mask lsb sz := Int.shl (Int.repr (Z.ones (Int.unsigned sz))) lsb.
+
 Definition insf lsb sz prev fld :=
-  let mask :=  Vint (Int.shl (Int.repr (Z.ones (Int.unsigned sz))) lsb) in
+  let mask :=  Vint (bitfield_mask lsb sz) in
   if is_bitfield lsb sz
   then
     Val.or (Val.and prev (Val.notint mask))
@@ -165,7 +167,7 @@ Definition insf lsb sz prev fld :=
   else Vundef.
 
 Definition clearf lsb sz prev :=
-  let mask := Vint (Int.shl (Int.repr (Z.ones (Int.unsigned sz))) lsb) in
+  let mask := Vint (bitfield_mask lsb sz) in
   if is_bitfield lsb sz
   then Val.and prev (Val.notint mask)
   else Vundef.

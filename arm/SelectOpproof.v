@@ -450,7 +450,7 @@ Proof.
     destruct CHOICE as [_ CHOICE].
     pose proof (Int.same_if_eq _ _ CHOICE).
     intros. TrivialExists. simpl. f_equal.
-    unfold ExtValues.clearf, ExtValues.is_bitfield.
+    unfold ExtValues.clearf, ExtValues.is_bitfield, ExtValues.bitfield_mask.
     pose proof (ExtValues.int_highest_bit_range (Int.not n)) as HIGH.
     pose proof (ExtValues.int_lowest_bit_range (Int.not n)) as LOW.
     pose proof (ExtValues.int_lowest_highest_bit (Int.not n)) as LEQ.
@@ -608,6 +608,7 @@ Proof.
     { subst y. rewrite Val.or_commut. cbn. eexists. split.
       repeat (try eassumption; econstructor). constructor. }
     TrivialExists. cbn. unfold ExtValues.insf, ExtValues.is_bitfield.
+    unfold ExtValues.bitfield_mask in *.
     subst lsb. subst rest_lsb.
     rewrite LEQ2.
     rewrite Val.or_commut. f_equal.
@@ -635,8 +636,7 @@ Proof.
       }
       rewrite EQ3. unfold Int.sub.
       change (Int.unsigned (Int.repr 32)) with 32.
-      rewrite Int.unsigned_repr.
-      ring.
+      rewrite Int.unsigned_repr. ring.
       replace rest_sz with (Int.sub (Int.add sz rest_sz) sz); cycle 1.
       { rewrite Int.sub_add_opp.
         rewrite (Int.add_commut sz rest_sz).
