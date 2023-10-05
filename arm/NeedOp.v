@@ -153,6 +153,52 @@ Proof.
   - apply vagree_lessdef. constructor.
 Qed.
 
+Definition insf_redundant := clearf_redundant.
+
+Lemma vagree_vundef: forall b c, vagree Vundef b c.
+Proof.
+  intros. apply vagree_lessdef. constructor.
+Qed.
+
+Lemma insf_redundant_sound:
+  forall lsb sz v1 w1 v2 x
+  (REDUNDANT : insf_redundant lsb sz x = true)
+  (AGREE1 : vagree v1 w1 (insf1 lsb sz x)),
+  vagree (ExtValues.insf lsb sz v1 v2) w1 x.
+Proof.
+  unfold ExtValues.insf. intros.
+  destruct (ExtValues.is_bitfield lsb sz) eqn:IS_BITFIELD; cycle 1.
+  { apply vagree_vundef. }
+  destruct x; cbn in *; trivial; try discriminate.
+  destruct Int.eq_dec as [EQ | NEQ] in REDUNDANT; [clear REDUNDANT | discriminate].
+  rewrite Int.not_involutive in EQ.
+  unfold insf1 in AGREE1.
+  rewrite IS_BITFIELD in AGREE1.
+  unfold andimm, bitwise in AGREE1. cbn in AGREE1.
+  destruct v1; cbn; trivial.
+  destruct w1; cbn; try contradiction.
+  destruct v2; cbn; trivial.
+  destruct (Int.ltu lsb Int.iwordsize) eqn:LTU; cbn; trivial.
+  set (mask := (ExtValues.bitfield_mask lsb sz)) in *.
+  unfold iagree in *.
+  intros k kRANGE kTEST.
+  rewrite Int.bits_or by assumption.
+  rewrite Int.bits_and by assumption.
+  rewrite Int.bits_not by assumption.
+  rewrite Int.bits_and by assumption.
+  destruct (Int.testbit mask k) eqn:MASK.
+  - assert (Int.testbit (Int.and m mask) k = true) as ABSURD.
+    { rewrite Int.bits_and by assumption.
+      rewrite kTEST. rewrite MASK. reflexivity. }
+    rewrite EQ in ABSURD. rewrite Int.bits_zero in ABSURD.
+    discriminate.
+  - rewrite andb_false_r; rewrite andb_true_r ; cbn.
+    rewrite orb_false_r. apply AGREE1. assumption.
+    rewrite Int.bits_and by assumption.
+    rewrite kTEST. cbn. rewrite Int.bits_not by assumption.
+    rewrite MASK. reflexivity.
+Qed.
+     
 Definition operation_is_redundant (op: operation) (nv: nval): bool :=
   match op with
   | Ocast8signed => sign_ext_redundant 8 nv
@@ -160,6 +206,7 @@ Definition operation_is_redundant (op: operation) (nv: nval): bool :=
   | Oandimm n => andimm_redundant nv n
   | Oorimm n => orimm_redundant nv n
   | Obfc lsb sz => clearf_redundant lsb sz nv
+  | Obfi lsb sz => insf_redundant lsb sz nv
   | _ => false
   end.
 
@@ -273,6 +320,7 @@ Proof.
 - apply andimm_redundant_sound; auto.
 - apply orimm_redundant_sound; auto.
 - apply clearf_redundant_sound; auto.
+- apply insf_redundant_sound; auto.
 Qed.
 
 End SOUNDNESS.
