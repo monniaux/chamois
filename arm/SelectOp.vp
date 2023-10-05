@@ -153,7 +153,7 @@ Nondetfunction shruimm (e1: expr) (n: int) :=
         then Eop (Oshift (Slsr (mk_shift_amount (Int.add n n1)))) (t1:::Enil)
         else Eop (Oshift (Slsr (mk_shift_amount n))) (e1:::Enil)
     | Eop (Oshift (Slsl n1)) (t1:::Enil) =>
-        if Archi.thumb2_support &&
+        if Archi.thumb2_support && Compopts.bitfield_ops tt &&
              (Int.ltu n1 Int.iwordsize) &&
              (negb (Int.ltu n n1)) 
         then Eop (Oubfx (Int.sub n n1) (Int.sub Int.iwordsize n))
@@ -176,7 +176,7 @@ Nondetfunction shrimm (e1: expr) (n: int) :=
         then Eop (Oshift (Sasr (mk_shift_amount (Int.add n n1)))) (t1:::Enil)
         else Eop (Oshift (Sasr (mk_shift_amount n))) (e1:::Enil)
     | Eop (Oshift (Slsl n1)) (t1:::Enil) =>
-        if Archi.thumb2_support &&
+        if Archi.thumb2_support && Compopts.bitfield_ops tt &&
              (Int.ltu n1 Int.iwordsize) &&
              (negb (Int.ltu n n1)) 
         then Eop (Osbfx (Int.sub n n1) (Int.sub Int.iwordsize n))
@@ -228,7 +228,9 @@ Definition bfc n e :=
 Nondetfunction andimm (n1: int) (e2: expr) :=
   if Int.eq n1 Int.zero then Eop (Ointconst Int.zero) Enil else
   if Int.eq n1 Int.mone then e2 else
-  if Archi.thumb2_support && (Int.eq n1 (Int.not (Int.repr (zbitfield_mask (int_highest_bit (Int.not n1)) (int_lowest_bit (Int.not n1))))))
+  if Archi.thumb2_support &&
+  Compopts.bitfield_ops tt &&
+  (Int.eq n1 (Int.not (Int.repr (zbitfield_mask (int_highest_bit (Int.not n1)) (int_lowest_bit (Int.not n1))))))
   then bfc n1 e2
   else
   match e2 with
@@ -308,7 +310,8 @@ Nondetfunction or (e1: expr) (e2: expr) :=
       ((Eop (Oshift (Slsl lsb)) (fld:::Enil)):::Enil)) =>
       let zstart := Int.unsigned lsb in
       let zstop := int_highest_bit mask in
-      if Archi.thumb2_support && (zstart <=? zstop)
+      if Archi.thumb2_support &&
+      Compopts.bitfield_ops tt && (zstart <=? zstop)
       then
         let mask' := Int.repr (zbitfield_mask zstop zstart) in
           if and_dec (Int.eq_dec mask mask')
@@ -324,7 +327,8 @@ Nondetfunction or (e1: expr) (e2: expr) :=
     (Eop (Oandimm nmask) (prev:::Enil)) =>
       let zstart := Int.unsigned lsb in
       let zstop := int_highest_bit mask in
-      if Archi.thumb2_support && (zstart <=? zstop)
+      if Archi.thumb2_support &&
+      Compopts.bitfield_ops tt && (zstart <=? zstop)
       then
         let mask' := Int.repr (zbitfield_mask zstop zstart) in
           if and_dec (Int.eq_dec mask mask')
