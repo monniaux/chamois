@@ -434,6 +434,18 @@ Proof.
   change (Int.max_unsigned) with (2^32-1).
   lia.
 Qed.
+
+Lemma and_max_unsigned:
+  forall i, (Int.and i (Int.repr 4294967295)) = i.
+Proof.
+  intros.
+  replace (Int.repr 4294967295) with Int.mone.
+  apply Int.and_mone.
+  unfold Int.mone.
+  change 4294967295 with (Int.unsigned Int.mone).
+  rewrite Int.repr_unsigned.
+  reflexivity.
+Qed.
   
 Theorem eval_andimm:
   forall n, unary_constructor_sound (andimm n) (fun x => Val.and x (Vint n)).
@@ -445,6 +457,91 @@ Proof.
   predSpec Int.eq Int.eq_spec n Int.mone.
   { intros. exists x; split; auto.
     subst. destruct x; simpl; auto. rewrite Int.and_mone; auto. }
+  destruct (_ && _) eqn:CHOICE.
+  { rewrite andb_true_iff in CHOICE.
+    destruct CHOICE as [_ CHOICE].
+    pose proof (Int.same_if_eq _ _ CHOICE) as EQn.
+    intros. unfold ubfx.
+    pose proof (ExtValues.int_highest_bit_range n) as HIGH_RANGE.
+    destruct (ubfx_match a).
+    { InvEval. subst. TrivialExists. cbn. f_equal.
+      destruct v1; cbn; trivial.
+      unfold Int.ltu.
+      destruct zlt as [LT | GE]; cbn; trivial.
+      change (Int.unsigned Int.iwordsize) with 32 in *.
+      f_equal.
+      rewrite Int.unsigned_repr; cycle 1.
+      { change Int.max_unsigned with 4294967295. lia. }
+      rewrite EQn at 2. unfold ExtValues.zbitfield_mask.
+      rewrite Int.zero_ext_and by lia.
+      rewrite Z.sub_1_r. rewrite Z.sub_0_r.
+      rewrite Z.shiftl_0_r.
+      replace (two_p
+          (Z.min (Z.succ (ExtValues.int_highest_bit n))
+                 (32 - Int.unsigned lsb))) with
+        (1 * (two_p (Z.min (Z.succ (ExtValues.int_highest_bit n))
+                 (32 - Int.unsigned lsb)))) by ring.
+      rewrite <- Zbits.Zshiftl_mul_two_p by lia.
+      fold (Z.ones (Z.min (Z.succ (ExtValues.int_highest_bit n))
+                          (32 - Int.unsigned lsb))).
+      Int.bit_solve.
+      rewrite Int.testbit_repr by assumption.
+      rewrite Int.testbit_repr by assumption.
+      rewrite Z.testbit_ones_nonneg by lia.
+      rewrite Z.testbit_ones_nonneg by lia.
+      change  Int.zwordsize with 32 in *.
+      destruct (Z_lt_ge_dec (i0 + Int.unsigned lsb) 32) as [LT' | GE']; cycle 1.
+      { rewrite zlt_false by assumption. reflexivity. }
+      rewrite zlt_true by assumption.
+      f_equal. lia.
+    }
+    InvEval.
+    destruct zlt; cycle 1.
+    { exists x. split. assumption. rewrite EQn.
+      replace (ExtValues.int_highest_bit n) with 31 by lia.
+      change (ExtValues.zbitfield_mask 31 0) with 4294967295.
+      destruct x; cbn; trivial.
+      rewrite and_max_unsigned. constructor.
+    }
+    TrivialExists. cbn. f_equal.
+    unfold ExtValues.clearf, ExtValues.is_bitfield.
+    rewrite Int.unsigned_repr by (change Int.max_unsigned with 4294967295; lia).
+    rewrite Int.unsigned_repr by (change Int.max_unsigned with 4294967295; lia).
+    replace ((Z.succ (ExtValues.int_highest_bit n) +
+                (32 - Z.succ (ExtValues.int_highest_bit n)))) with 32 by lia.
+    rewrite Z.leb_refl.
+    destruct x; trivial. cbn. f_equal.
+    unfold ExtValues.bitfield_mask.
+    rewrite Int.unsigned_repr by (change Int.max_unsigned with 4294967295; lia).
+    Int.bit_solve.
+    rewrite Int.unsigned_repr by (change Int.max_unsigned with 4294967295; lia).
+    unfold ExtValues.zbitfield_mask.
+    destruct (Z_lt_ge_dec i0 (Z.succ (ExtValues.int_highest_bit n))) as [LT | GE].
+    { rewrite zlt_true by lia. cbn. rewrite andb_true_r.
+      rewrite EQn.
+      unfold ExtValues.zbitfield_mask.
+      rewrite Int.testbit_repr by lia.
+      rewrite Z.sub_0_r. rewrite Z.shiftl_0_r.
+      rewrite Z.ones_spec_low.
+      { rewrite andb_true_r. reflexivity. }
+      lia.
+    }
+    rewrite zlt_false by lia.
+    rewrite Int.testbit_repr by lia.
+    rewrite Z.testbit_ones_nonneg by lia.
+    replace (i0 - Z.succ (ExtValues.int_highest_bit n) <?
+               32 - Z.succ (ExtValues.int_highest_bit n)) with true by (change Int.zwordsize with 32 in *; lia).
+    cbn. rewrite andb_false_r.
+    replace (Int.testbit n i0) with false.
+    { rewrite andb_false_r. reflexivity. }
+    rewrite EQn.
+    rewrite Int.testbit_repr by lia.
+    unfold ExtValues.zbitfield_mask.
+    rewrite Z.sub_0_r. rewrite Z.shiftl_0_r.
+    rewrite Z.ones_spec_high. reflexivity.
+    lia.
+  }   
+  clear CHOICE.
   destruct (_ && _) eqn:CHOICE.
   { rewrite andb_true_iff in CHOICE.
     destruct CHOICE as [_ CHOICE].

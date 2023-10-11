@@ -224,15 +224,30 @@ Definition bfc n e :=
   let zstart := int_lowest_bit (Int.not n) in
   let zstop := int_highest_bit (Int.not n) in
   Eop (Obfc (Int.repr zstart) (Int.repr (Z.succ (zstop - zstart)))) (e:::Enil).
-  
+
+Nondetfunction ubfx (n: int) (e : expr) :=
+  match e with
+  | Eop (Oshift (Slsr lsb)) (e2 ::: Enil) =>
+      let nbits := Z.min (Z.succ (int_highest_bit n)) (32 - Int.unsigned lsb.(s_amount)) in
+      Eop (Oubfx lsb (Int.repr nbits)) (e2:::Enil)
+  | _ =>
+      let nbits := Z.succ (int_highest_bit n) in
+      if zlt nbits 32
+      then Eop (Obfc (Int.repr nbits) (Int.repr (32 - nbits))) (e:::Enil)
+      else e
+  end.
+
 Nondetfunction andimm (n1: int) (e2: expr) :=
   if Int.eq n1 Int.zero then Eop (Ointconst Int.zero) Enil else
   if Int.eq n1 Int.mone then e2 else
   if Archi.thumb2_support &&
-  Compopts.bitfield_ops tt &&
-  (Int.eq n1 (Int.not (Int.repr (zbitfield_mask (int_highest_bit (Int.not n1)) (int_lowest_bit (Int.not n1))))))
-  then bfc n1 e2
-  else
+     Compopts.bitfield_ops tt &&
+     (Int.eq n1 (Int.repr (zbitfield_mask (int_highest_bit n1) 0)))
+  then ubfx n1 e2 else
+  if Archi.thumb2_support &&
+     Compopts.bitfield_ops tt &&
+     (Int.eq n1 (Int.not (Int.repr (zbitfield_mask (int_highest_bit (Int.not n1)) (int_lowest_bit (Int.not n1))))))
+  then bfc n1 e2 else
   match e2 with
   | Eop (Ointconst n2) Enil =>
       Eop (Ointconst (Int.and n1 n2)) Enil
