@@ -85,6 +85,29 @@ Definition eval_static_clearf lsb sz prev :=
   then and prev (notint mask)
   else Vtop.
 
+Inductive addimm_cases : aval -> Type :=
+| addimm_case_Ptr_Gl : forall id ofs, addimm_cases (Ptr (Gl id ofs))
+| addimm_default : forall av, addimm_cases av.
+
+(* KLUDGE
+If Compopts.optim_globaladdroffset tt = false:
+avoids propagating exact absolute addresses, in order to generate relative addressing instructions.
+*)
+Definition addimm_match av : addimm_cases av :=
+  if Compopts.optim_globaladdroffset tt
+  then addimm_default av
+  else
+    match av as zz return addimm_cases zz with
+    | Ptr (Gl id ofs) => addimm_case_Ptr_Gl id ofs
+    | yy => addimm_default yy
+    end.
+
+Definition addimm v n :=
+  match addimm_match v with
+  | addimm_case_Ptr_Gl id ofs => Ptr (Glo id)
+  | addimm_default _ => add v (I n)
+  end.
+
 Definition eval_static_operation (op: operation) (vl: list aval): aval :=
   match op, vl with
   | Omove, v1::nil => v1
@@ -99,7 +122,7 @@ Definition eval_static_operation (op: operation) (vl: list aval): aval :=
   | Ocast16signed, v1 :: nil => sign_ext 16 v1
   | Oadd, v1::v2::nil => add v1 v2
   | Oaddshift s, v1::v2::nil => add v1 (eval_static_shift s v2)
-  | Oaddimm n, v1::nil => add v1 (I n)
+  | Oaddimm n, v1::nil => addimm v1 n
   | Osub, v1::v2::nil => sub v1 v2
   | Osubshift s, v1::v2::nil => sub v1 (eval_static_shift s v2)
   | Orsubshift s, v1::v2::nil => sub (eval_static_shift s v2) v1
@@ -183,6 +206,19 @@ Variable ge: Genv.t genF genV.
 Hypothesis GENV: genv_match bc ge.
 Variable sp: block.
 Hypothesis STACK: bc sp = BCstack.
+
+Lemma addimm_sound: forall v av n (MATCH: vmatch bc v av),
+    vmatch bc (Val.add v (Vint n)) (addimm av n).
+Proof.
+  intros. unfold addimm.
+  destruct (addimm_match av). 2: auto with va; fail.
+  inv MATCH; cbn.
+  2: constructor; fail.
+  destruct Archi.ptr64. { constructor. }
+  inv H1. constructor. constructor. assumption.
+Qed.
+
+Hint Resolve addimm_sound : va.
 
 Theorem filter_static_condition_sound:
   forall cond vargs m aargs

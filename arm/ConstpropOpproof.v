@@ -114,7 +114,6 @@ Proof.
 - (* pointer *)
   destruct p; try discriminate; SimplVM.
   + (* global *)
-    destruct (_ || _). 2: discriminate.
     inv H2. exists (Genv.symbol_address ge id ofs); auto.
   + (* stack *)
     inv H2. exists (Vptr sp ofs); split; auto. simpl. rewrite Ptrofs.add_zero_l; auto.
