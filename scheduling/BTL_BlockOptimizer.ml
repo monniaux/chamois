@@ -2,8 +2,8 @@
 (*                                                             *)
 (*             The Compcert verified compiler                  *)
 (*                                                             *)
-(*           Léo Gourdin        VERIMAG, UGA                   *)
-(*           Alexandre Berard   VERIMAG, UGA                   *)
+(*           Léo Gourdin        UGA, VERIMAG                   *)
+(*           Alexandre Berard   UGA, VERIMAG                   *)
 (*           Benjamin Bonneau   ENS, PSL                       *)
 (*           David Monniaux     CNRS, VERIMAG                  *)
 (*                                                             *)
@@ -53,12 +53,20 @@ let simple_schedule n ibf btl typing va =
       print_btl_inst stderr inst)
     bseq;
   (*debug_flag := false;*)
+  debug_flag := true;
+  debug "\nblock to schedule:";
+  print_btl_block stderr ibf n;
+  debug_flag := false;
   match
     schedule_sequence seqa btl live_regs_entry typing va refcount Default
   with
   | Some (positions, s) ->
       let new_ib = apply_schedule bseq olast positions in
       let new_ibf = mk_ibinfo new_ib ibf.binfo in
+      debug_flag := true;
+      debug "scheduled block:\n";
+      print_btl_block stderr new_ibf n;
+      debug_flag := false;
       Some (PTree.set n new_ibf btl)
   | None -> None
 

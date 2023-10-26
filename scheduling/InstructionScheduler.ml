@@ -12,6 +12,9 @@
 (*                                                             *)
 (* *************************************************************)
 
+open DebugPrint
+open Registers
+
 let with_destructor dtor stuff f =
   try let ret = f stuff in
       dtor stuff;
@@ -315,7 +318,7 @@ let priority_list_scheduler (order : list_scheduler_order)
          assert(times.(i) < 0);
          times.(i) <- !current_time;
          ready.(!current_time) <- InstrSet.remove i (ready.(!current_time));
-         List.iter (fun (instr_to, latency) ->
+         List.iter (fun (instr_to, _) ->
              if instr_to < nr_instructions then
                match earliest_time instr_to with
                | -1 -> ()
@@ -346,6 +349,235 @@ let list_scheduler = priority_list_scheduler CRITICAL_PATH_ORDER;;
 (* dummy code for placating ocaml's warnings *)
 let _ = fun x -> priority_list_scheduler INSTRUCTION_ORDER x;;
 
+(* this assumes register renaming
+ * this way, reference counting works *)
+module IS = Set.Make (Int)
+let regpres_scheduler_fix (problem : problem) : solution option =
+  debug_flag := true;
+  let nr_instructions = get_nr_instructions problem in
+  let successors = get_successors problem
+  and predecessors = get_predecessors problem
+  and times = Array.make (nr_instructions + 1) None in
+  let priorities = critical_paths successors in
+
+  let module InstrSet =
+    Set.Make (struct type t=int
+      let compare =  (fun x y ->
+        (match priorities.(y)-priorities.(x) with
+        | 0 -> x - y
+        | z -> z))
+        end) in
+
+  let max_time = bound_max_time problem in
+  let ready = Array.make max_time InstrSet.empty in
+  Array.iteri (fun i preds ->
+      if i<nr_instructions && preds=[]
+      then ready.(0) <- InstrSet.add i ready.(0)) predecessors;
+
+  (* regpres specific variables *)
+  let live_regs_entry = problem.live_regs_entry in (* FIXME: use me? *)
+  let available_regs = Array.copy Machregsaux.nr_regs in
+  let nr_types_regs = Array.length available_regs
+  and thres = Array.fold_left (min)
+    (max !(Clflags.option_regpres_threshold) 0)
+    Machregsaux.nr_regs in
+  let regs_thresholds = Array.make nr_types_regs thres
+  and class_r r =
+    Machregsaux.class_of_type (problem.typing r) in
+
+  let counts, mentions =
+    match problem.reference_counting with
+    | Some (l, r) -> l, r
+    | None -> assert false in
+  debug "\n\ncounts:";
+  Hashtbl.iter (fun r (t, n) ->
+    debug "\n %d -> %d, %d" (RTLcommonaux.p2i r) t n) counts;
+  debug "\n\nmentions:";
+  Array.iteri (fun i l -> debug "\n %d -" i;
+    List.iter (fun (r, b) -> debug " (%d, %b)" (RTLcommonaux.p2i r) b) l) mentions;
+  (* create a mapping of the form (int -> reg) where a value is
+   * attached to a register, in a way that a new value is assigned
+   * when a register is (re)defined *)
+  let value_numbering counts mentions =
+    let cval = ref 0 in
+    let rv_map = Hashtbl.create 42 in
+    let counts' = Hashtbl.create 42 in
+    List.iter (fun r -> Hashtbl.add rv_map r !cval; cval := !cval + 1)
+      (Regset.elements live_regs_entry);
+    let rec apply_mapping l =
+      let reg_mult r =
+        RTLcommonaux.multiplicity_of_type (problem.typing r) in
+      match l with
+      | (r, b) :: l ->
+          if b then
+            let v = (Hashtbl.find rv_map r) in
+            match Hashtbl.find_opt counts' v with
+            | None -> Hashtbl.add counts' v (reg_mult r)
+            | Some i -> Hashtbl.replace counts' v (i + (reg_mult r))
+          else (Hashtbl.add rv_map r !cval; cval := !cval + 1);
+          (Hashtbl.find rv_map r, b) :: (apply_mapping l)
+      | [] -> []
+    in
+    let mentions' = (Array.map apply_mapping mentions) in
+    let vr_arr = Array.make !cval None in
+    Hashtbl.iter (fun r i ->
+      vr_arr.(i) <- Some r) rv_map;
+    (Array.map Option.get vr_arr, counts', mentions') in
+  let vr_arr, counts, mentions = value_numbering counts mentions in
+  debug "\n\ncounts':";
+  Hashtbl.iter (fun v n ->
+    debug "\n %d -> %d" v n) counts;
+  debug "\n\nmentions':";
+  Array.iteri (fun i l -> debug "\n %d -" i;
+    List.iter (fun (v, b) -> debug " (%d, %b)" v b) l) mentions;
+
+  let vals_to_free = ref (Hashtbl.fold
+    (fun v n is -> if n = 1 then IS.add v is else is)
+    counts IS.empty) in
+  let def_of_inst i =
+    List.fold_left
+      (fun is (v, b) -> if not b then IS.add v is else is)
+      IS.empty mentions.(i) in
+  let use_of_inst i =
+    List.fold_left
+      (fun is (v, b) -> if b then IS.add v is else is)
+      IS.empty mentions.(i)
+
+  and current_time = ref 0
+  and current_resources = Array.copy problem.resource_bounds in
+  let earliest_time i =
+    try List.fold_left (fun t (j, latency) ->
+      match t, times.(j) with
+      | _, None -> raise Exit
+      | None, Some tj -> Some (tj + latency)
+      | Some t, Some tj -> Some (max t (tj + latency))) None predecessors.(i)
+    with Exit -> None
+  and advance_time () =
+    if !current_time < max_time - 1 then
+      (Array.blit problem.resource_bounds 0 current_resources 0
+        (Array.length current_resources);
+      ready.(!current_time + 1) <-
+        InstrSet.union (ready.(!current_time))
+          (ready.(!current_time + 1));
+      ready.(!current_time) <- InstrSet.empty);
+    incr current_time
+  (* use_i has been precomputed *)
+  and update_resources i use_i regs_free usages =
+    (* free regs in class *)
+    IS.iter (fun v ->
+      let rc = class_r vr_arr.(v) in
+      available_regs.(rc) <- available_regs.(rc) + 1)
+      regs_free;
+    (* add defs to used regs *)
+    IS.iter (fun v ->
+      let rc = class_r vr_arr.(v) in
+      available_regs.(rc) <- available_regs.(rc) - 1)
+      (def_of_inst i);
+    (* update register count *)
+    IS.iter (fun v ->
+      let n = Hashtbl.find counts v in
+      if n - 1 = 1 then
+        vals_to_free := IS.add v !vals_to_free;
+      Hashtbl.replace counts v (n - 1))
+      use_i;
+    (* update hardware resources *)
+    vector_subtract usages.(i) current_resources in
+  let attempt_scheduling ready usages =
+    debug "\n\ntime: %d" !current_time;
+    debug "\nready set: ";
+    InstrSet.iter (fun i -> debug "%d " i) ready;
+    let critical_reg_class =
+      Array.fold_left (fun s e ->
+        match e with
+        | Some rc -> IS.add rc s
+        | None -> s) IS.empty
+        (Array.mapi (fun rc nr ->
+          debug "\nreg_class: %d, %d available" rc nr;
+          if nr <= regs_thresholds.(rc)
+          then (debug " [!]"; Some rc)
+          else None) available_regs) in
+    let result = ref None in
+    try
+      (* first, try to free registers *)
+      InstrSet.iter (fun i ->
+        (* if instruction is schedulable *)
+        if vector_less_equal usages.(i) current_resources then
+          let use_i = use_of_inst i in
+          let vals_free = IS.inter use_i !vals_to_free in
+          (* if instructions used registers are critical *)
+          match IS.choose_opt
+            (IS.filter (fun v ->
+              IS.mem (class_r vr_arr.(v)) critical_reg_class) vals_free)
+          with
+          | Some v ->
+              (update_resources i use_i vals_free usages;
+              result := Some i;
+              debug "\nstrategy: free registers";
+              IS.iter (fun v -> debug " %d" v)
+              vals_free;
+              raise Exit)
+          | None -> ()) ready;
+      if IS.cardinal critical_reg_class > 0 then debug "\nfailed to free registers";
+      (* second, issue the most interesting instruction *)
+      InstrSet.iter (fun i ->
+        if vector_less_equal usages.(i) current_resources then
+          let use_i = use_of_inst i in
+          let vals_free = IS.inter use_i !vals_to_free in
+          (update_resources i (use_of_inst i) vals_free usages;
+          debug "\nstrategy: issue longest critical path instruction";
+          result := Some i;
+          raise Exit)
+        ) ready;
+      None
+    with Exit -> !result in
+
+  while !current_time < max_time do
+    if (InstrSet.is_empty ready.(!current_time))
+    then advance_time ()
+    else
+      match attempt_scheduling ready.(!current_time)
+        problem.instruction_usages
+      with
+      | None -> advance_time ()
+      | Some i ->
+        (debug "\nissuing instruction: %d" i;
+        assert(times.(i) = None);
+        times.(i) <- Some !current_time;
+        ready.(!current_time) <- InstrSet.remove i ready.(!current_time);
+        List.iter (fun (instr_to, _) ->
+          if instr_to < nr_instructions then
+            match earliest_time instr_to with
+            | None -> ()
+            | Some to_time ->
+              ready.(to_time) <- InstrSet.add instr_to ready.(to_time))
+          successors.(i);
+          successors.(i) <- [])
+  done;
+
+  debug "\n\navailable_regs:";
+  Array.iteri (debug "\n %d - %d") available_regs;
+  debug "\nMachregaux.nr_regs:";
+  Array.iteri (debug "\n %d - %d") Machregsaux.nr_regs;
+  (* FIXME: assertion not working due to Bcall *)
+  (* assert (available_regs = Machregsaux.nr_regs); *)
+
+  try
+    let final_time = ref (-1) in
+    for i=0 to nr_instructions-1
+    do
+      match times.(i) with
+      | None -> raise Exit
+      | Some itime ->
+          if !final_time < itime + 1 then final_time := itime + 1;
+    done;
+    List.iter (fun (i, latency) ->
+      let itime = Option.get times.(i) in
+      let target_time = latency + itime in
+      if target_time > !final_time
+      then final_time := target_time) predecessors.(nr_instructions);
+    times.(nr_instructions) <- Some !final_time;
+    Some (Array.map (Option.get) times)
+  with Exit -> None;;
 
 (* A scheduler sensitive to register pressure *)
 let reg_pres_scheduler (problem : problem) : solution option =
@@ -378,14 +610,13 @@ let reg_pres_scheduler (problem : problem) : solution option =
     Machregsaux.class_of_type (problem.typing r) in
   
   let live_regs = Hashtbl.create 42 in
-
+  
   List.iter (fun r ->
       let ty = problem.typing r in
       let classe = Machregsaux.class_of_type ty in
-                   available_regs.(classe)
-                   <- available_regs.(classe) -
-                      (RTLcommonaux.multiplicity_of_type ty);
-                   Hashtbl.add live_regs r classe)
+      
+      available_regs.(classe) <- available_regs.(classe) - (RTLcommonaux.multiplicity_of_type ty);
+      Hashtbl.add live_regs r classe)
     (Registers.Regset.elements live_regs_entry);
 
   let csr_b = ref false in
@@ -499,6 +730,7 @@ let reg_pres_scheduler (problem : problem) : solution option =
     let result = ref (-1) in
     DebugPrint.debug "\n\nREADY: ";
     InstrSet.iter (fun i -> DebugPrint.debug "%d " i) ready;
+    DebugPrint.debug "\n\ntime: %d" !current_time;
     DebugPrint.debug "\n\n";
     try
       Array.iteri (fun i avlregs ->
@@ -544,6 +776,7 @@ let reg_pres_scheduler (problem : problem) : solution option =
     with Exit ->
       !result in
   
+  debug_flag := true;
   while !current_time < max_time
   do
     if (InstrSet.is_empty ready.(!current_time))
@@ -594,11 +827,14 @@ let reg_pres_scheduler (problem : problem) : solution option =
              successors.(i) <- []
             )
   done;
+  debug_flag := false;
 
+  (*debug_flag := true;*)
   try
     let final_time = ref (-1) in
+    debug "\n\nreg_pres schedule:\n";
     for i = 0 to nr_instructions - 1 do
-      DebugPrint.debug "%d " i;
+      debug "%d: %d\n" i times.(i);
       (if times.(i) < 0 then raise Exit);
       (if !final_time < times.(i) + 1 then final_time := times.(i) + 1)
     done;
@@ -607,12 +843,11 @@ let reg_pres_scheduler (problem : problem) : solution option =
         if target_time > !final_time then
           final_time := target_time) predecessors.(nr_instructions);
     times.(nr_instructions) <- !final_time;
-    (* DebugPrint.debug_flag := false; *)
+    (*debug_flag := false;*)
     Some times
   with Exit ->
-    (* DebugPrint.debug_flag := true; *)
-    DebugPrint.debug "reg_pres_sched failed\n";
-    (* DebugPrint.debug_flag := false; *)
+    debug "reg_pres_sched failed\n";
+    (*debug_flag := false;*)
     None
               
 ;;
@@ -1769,5 +2004,6 @@ let scheduler_by_name name =
   | "revlist" -> validated_scheduler reverse_list_scheduler
   | "regpres" -> validated_scheduler reg_pres_scheduler
   | "regpres_bis" -> validated_scheduler reg_pres_scheduler_bis
+  | "regpres_fix" -> validated_scheduler regpres_scheduler_fix
   | "greedy" -> greedy_scheduler
   | s -> failwith ("unknown scheduler: " ^ s);;

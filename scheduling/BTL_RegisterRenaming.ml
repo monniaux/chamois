@@ -2,7 +2,7 @@
 (*                                                             *)
 (*             The Compcert verified compiler                  *)
 (*                                                             *)
-(*           Alexandre Berard   VERIMAG, UGA                   *)
+(*           Alexandre Berard   UGA, VERIMAG                   *)
 (*                                                             *)
 (*  Copyright VERIMAG. All rights reserved.                    *)
 (*  This file is distributed under the terms of the INRIA      *)
