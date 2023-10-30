@@ -349,11 +349,11 @@ let list_scheduler = priority_list_scheduler CRITICAL_PATH_ORDER;;
 (* dummy code for placating ocaml's warnings *)
 let _ = fun x -> priority_list_scheduler INSTRUCTION_ORDER x;;
 
-(* this assumes register renaming
- * this way, reference counting works *)
+(* list scheduling that is register pressure aware *)
+(* register liveness computed through value numbering *)
 module IS = Set.Make (Int)
 let regpres_scheduler_fix (problem : problem) : solution option =
-  (* debug_flag := true; *)
+(*   debug_flag := true; *)
   let nr_instructions = get_nr_instructions problem in
   let successors = get_successors problem
   and predecessors = get_predecessors problem
@@ -375,7 +375,7 @@ let regpres_scheduler_fix (problem : problem) : solution option =
       then ready.(0) <- InstrSet.add i ready.(0)) predecessors;
 
   (* regpres specific variables *)
-  let live_regs_entry = problem.live_regs_entry in (* FIXME: use me? *)
+  let live_regs_entry = problem.live_regs_entry in
   let available_regs = Array.copy Machregsaux.nr_regs in
   let nr_types_regs = Array.length available_regs
   and thres = Array.fold_left (min)
@@ -383,7 +383,14 @@ let regpres_scheduler_fix (problem : problem) : solution option =
     Machregsaux.nr_regs in
   let regs_thresholds = Array.make nr_types_regs thres
   and class_r r =
-    Machregsaux.class_of_type (problem.typing r) in
+    Machregsaux.class_of_type (problem.typing r)
+  and reg_mult r =
+    RTLcommonaux.multiplicity_of_type (problem.typing r) in
+  List.iter (fun r ->
+    let c = class_r r in
+    let n = reg_mult r in
+    available_regs.(c) <- available_regs.(c) - n)
+    (Registers.Regset.elements live_regs_entry);
 
   let counts, mentions =
     match problem.reference_counting with
@@ -405,15 +412,13 @@ let regpres_scheduler_fix (problem : problem) : solution option =
     List.iter (fun r -> Hashtbl.add rv_map r !cval; cval := !cval + 1)
       (Regset.elements live_regs_entry);
     let rec apply_mapping l =
-      let reg_mult r =
-        RTLcommonaux.multiplicity_of_type (problem.typing r) in
       match l with
       | (r, b) :: l ->
           if b then
             let v = (Hashtbl.find rv_map r) in
             match Hashtbl.find_opt counts' v with
-            | None -> Hashtbl.add counts' v (reg_mult r)
-            | Some i -> Hashtbl.replace counts' v (i + (reg_mult r))
+            | None -> Hashtbl.add counts' v 1
+            | Some i -> Hashtbl.replace counts' v (i + 1)
           else (Hashtbl.add rv_map r !cval; cval := !cval + 1);
           (Hashtbl.find rv_map r, b) :: (apply_mapping l)
       | [] -> []
@@ -465,13 +470,15 @@ let regpres_scheduler_fix (problem : problem) : solution option =
   and update_resources i use_i regs_free usages =
     (* free regs in class *)
     IS.iter (fun v ->
-      let rc = class_r vr_arr.(v) in
-      available_regs.(rc) <- available_regs.(rc) + 1)
+      let r = vr_arr.(v) in
+      let rc = class_r r in
+      available_regs.(rc) <- available_regs.(rc) + (reg_mult r))
       regs_free;
     (* add defs to used regs *)
     IS.iter (fun v ->
-      let rc = class_r vr_arr.(v) in
-      available_regs.(rc) <- available_regs.(rc) - 1)
+      let r = vr_arr.(v) in
+      let rc = class_r r in
+      available_regs.(rc) <- available_regs.(rc) - (reg_mult r))
       (def_of_inst i);
     (* update register count *)
     IS.iter (fun v ->
@@ -554,13 +561,20 @@ let regpres_scheduler_fix (problem : problem) : solution option =
           successors.(i) <- [])
   done;
 
+  (* FIXME: assertion not working due to Bcall *)
+  (*
+  List.iter (fun r ->
+    let c = class_r r in
+    let n = reg_mult r in
+    available_regs.(c) <- available_regs.(c) + n)
+    (Registers.Regset.elements live_regs_entry);
   debug "\n\navailable_regs:";
   Array.iteri (debug "\n %d - %d") available_regs;
   debug "\nMachregaux.nr_regs:";
   Array.iteri (debug "\n %d - %d") Machregsaux.nr_regs;
-  (* FIXME: assertion not working due to Bcall *)
-  (* assert (available_regs = Machregsaux.nr_regs); *)
-  (* debug_flag := false; *)
+  assert (available_regs = Machregsaux.nr_regs);
+  *)
+(*   debug_flag := false; *)
 
   try
     let final_time = ref (-1) in

@@ -53,6 +53,9 @@ let simple_schedule n ibf btl typing va =
       print_btl_inst stderr inst)
     bseq;
   (*debug_flag := false;*)
+  (*debug_flag := true;*)
+  print_btl_block stderr ibf n;
+  (*debug_flag := false;*)
   match
     schedule_sequence seqa btl live_regs_entry typing va refcount Default
   with
