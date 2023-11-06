@@ -352,7 +352,7 @@ let _ = fun x -> priority_list_scheduler INSTRUCTION_ORDER x;;
 (* list scheduling that is register pressure aware *)
 (* register liveness computed through value numbering *)
 module IS = Set.Make (Int)
-let regpres_scheduler_fix (problem : problem) : solution option =
+let regpres_scheduler (problem : problem) : solution option =
 (*   debug_flag := true; *)
   let nr_instructions = get_nr_instructions problem in
   let successors = get_successors problem
@@ -595,7 +595,7 @@ let regpres_scheduler_fix (problem : problem) : solution option =
   with Exit -> None;;
 
 (* A scheduler sensitive to register pressure *)
-let reg_pres_scheduler (problem : problem) : solution option =
+let reg_pres_scheduler_old (problem : problem) : solution option =
   (* DebugPrint.debug_flag := true; *)
   let nr_instructions = get_nr_instructions problem in
 
@@ -2017,8 +2017,8 @@ let scheduler_by_name name =
   | "ilp" -> validated_scheduler cascaded_scheduler
   | "list" -> validated_scheduler list_scheduler
   | "revlist" -> validated_scheduler reverse_list_scheduler
-  | "regpres" -> validated_scheduler reg_pres_scheduler
+  | "regpres_old" -> validated_scheduler reg_pres_scheduler_old
   | "regpres_bis" -> validated_scheduler reg_pres_scheduler_bis
-  | "regpres_fix" -> validated_scheduler regpres_scheduler_fix
+  | "regpres" -> validated_scheduler regpres_scheduler
   | "greedy" -> greedy_scheduler
   | s -> failwith ("unknown scheduler: " ^ s);;
