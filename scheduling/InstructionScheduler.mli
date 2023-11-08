@@ -78,8 +78,10 @@ Once a clock tick is full go to the next.
 @return [Some solution] when a solution is found, [None] if not. *)
 val list_scheduler : problem -> solution option
 
+
 (** WIP : Same as list_scheduler, but schedules instructions which decrease
 register pressure when it gets too high. *)
+val regpres_stats: problem -> solution -> int array
 val regpres_scheduler : problem -> solution option
 val reg_pres_scheduler_old : problem -> solution option
 

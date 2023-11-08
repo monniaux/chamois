@@ -349,9 +349,105 @@ let list_scheduler = priority_list_scheduler CRITICAL_PATH_ORDER;;
 (* dummy code for placating ocaml's warnings *)
 let _ = fun x -> priority_list_scheduler INSTRUCTION_ORDER x;;
 
+module IS = Set.Make (Int)
+(* create a mapping of the form (int -> reg) where a value is
+ * attached to a register, in a way that a new value is assigned
+ * when a register is (re)defined *)
+let value_numbering counts mentions live_regs_entry =
+  let cval = ref 0 in
+  let rv_map = Hashtbl.create 42 in
+  let counts' = Hashtbl.create 42 in
+  List.iter (fun r -> Hashtbl.add rv_map r !cval; cval := !cval + 1)
+    (Regset.elements live_regs_entry);
+  let rec apply_mapping l =
+    match l with
+    | (r, b) :: l ->
+        if b then
+          let v = (Hashtbl.find rv_map r) in
+          match Hashtbl.find_opt counts' v with
+          | None -> Hashtbl.add counts' v 1
+          | Some i -> Hashtbl.replace counts' v (i + 1)
+        else (Hashtbl.add rv_map r !cval; cval := !cval + 1);
+        (Hashtbl.find rv_map r, b) :: (apply_mapping l)
+    | [] -> []
+  in
+  let mentions' = (Array.map apply_mapping mentions) in
+  let vr_arr = Array.make !cval None in
+  Hashtbl.iter (fun r i ->
+    vr_arr.(i) <- Some r) rv_map;
+  (Array.map Option.get vr_arr, counts', mentions')
+
+let regpres_stats (problem : problem) (solution : solution) =
+  (* regpres specific variables *)
+  let nr_instructions = get_nr_instructions problem in
+  let live_regs_entry = problem.live_regs_entry in
+  let available_regs = Array.copy Machregsaux.nr_regs (* in
+  let nr_types_regs = Array.length available_regs *)
+  and class_r r =
+    Machregsaux.class_of_type (problem.typing r)
+  and reg_mult r =
+    RTLcommonaux.multiplicity_of_type (problem.typing r) in
+  List.iter (fun r ->
+    let c = class_r r in
+    let n = reg_mult r in
+    available_regs.(c) <- available_regs.(c) - n)
+    (Registers.Regset.elements live_regs_entry);
+
+  let counts, mentions =
+    match problem.reference_counting with
+    | Some (l, r) -> l, r
+    | None -> assert false in
+
+  let vr_arr, counts, mentions = value_numbering counts mentions live_regs_entry in
+
+  let vals_to_free = ref (Hashtbl.fold
+    (fun v n is -> if n = 1 then IS.add v is else is)
+    counts IS.empty)
+  and def_of_inst i =
+    List.fold_left
+      (fun is (v, b) -> if not b then IS.add v is else is)
+      IS.empty mentions.(i)
+  and use_of_inst i =
+    List.fold_left
+      (fun is (v, b) -> if b then IS.add v is else is)
+      IS.empty mentions.(i) in
+
+  let update_counts i use_i regs_free =
+    (* free regs in class *)
+    IS.iter (fun v ->
+      let r = vr_arr.(v) in
+      let rc = class_r r in
+      available_regs.(rc) <- available_regs.(rc) + (reg_mult r))
+      regs_free;
+    (* add defs to used regs *)
+    IS.iter (fun v ->
+      let r = vr_arr.(v) in
+      let rc = class_r r in
+      available_regs.(rc) <- available_regs.(rc) - (reg_mult r))
+      (def_of_inst i);
+    (* update register count *)
+    IS.iter (fun v ->
+      let n = Hashtbl.find counts v in
+      if n - 1 = 1 then
+        vals_to_free := IS.add v !vals_to_free;
+      Hashtbl.replace counts v (n - 1))
+      use_i in
+
+  let mapi = Array.mapi (fun i e -> (i, e)) solution in
+  Array.stable_sort (fun (i, a) (i, b) -> a - b) mapi;
+  let mapi = (Array.map (fun (i, _) -> i) mapi) in
+  let inst_arr = Array.make (nr_instructions - 1) 0 in
+  Array.blit mapi 0 inst_arr 0 (nr_instructions - 1);
+  Array.fold_left (fun min_c i ->
+    let use_i = use_of_inst i in
+    let vals_free = IS.inter use_i !vals_to_free in
+    update_counts i use_i vals_free;
+(*     debug "\nissuing instruction %d\n  available_regs " i; *)
+    (Array.map (fun (a, b) -> (*debug " %d" a;*) min a b) (Array.combine available_regs min_c)))
+    available_regs inst_arr
+
 (* list scheduling that is register pressure aware *)
 (* register liveness computed through value numbering *)
-module IS = Set.Make (Int)
 let regpres_scheduler (problem : problem) : solution option =
 (*   debug_flag := true; *)
   let nr_instructions = get_nr_instructions problem in
@@ -402,33 +498,7 @@ let regpres_scheduler (problem : problem) : solution option =
   debug "\n\nmentions:";
   Array.iteri (fun i l -> debug "\n %d -" i;
     List.iter (fun (r, b) -> debug " (%d, %b)" (RTLcommonaux.p2i r) b) l) mentions;
-  (* create a mapping of the form (int -> reg) where a value is
-   * attached to a register, in a way that a new value is assigned
-   * when a register is (re)defined *)
-  let value_numbering counts mentions =
-    let cval = ref 0 in
-    let rv_map = Hashtbl.create 42 in
-    let counts' = Hashtbl.create 42 in
-    List.iter (fun r -> Hashtbl.add rv_map r !cval; cval := !cval + 1)
-      (Regset.elements live_regs_entry);
-    let rec apply_mapping l =
-      match l with
-      | (r, b) :: l ->
-          if b then
-            let v = (Hashtbl.find rv_map r) in
-            match Hashtbl.find_opt counts' v with
-            | None -> Hashtbl.add counts' v 1
-            | Some i -> Hashtbl.replace counts' v (i + 1)
-          else (Hashtbl.add rv_map r !cval; cval := !cval + 1);
-          (Hashtbl.find rv_map r, b) :: (apply_mapping l)
-      | [] -> []
-    in
-    let mentions' = (Array.map apply_mapping mentions) in
-    let vr_arr = Array.make !cval None in
-    Hashtbl.iter (fun r i ->
-      vr_arr.(i) <- Some r) rv_map;
-    (Array.map Option.get vr_arr, counts', mentions') in
-  let vr_arr, counts, mentions = value_numbering counts mentions in
+  let vr_arr, counts, mentions = value_numbering counts mentions live_regs_entry in
   debug "\n\ncounts':";
   Hashtbl.iter (fun v n ->
     debug "\n %d -> %d" v n) counts;
@@ -520,8 +590,7 @@ let regpres_scheduler (problem : problem) : solution option =
               (update_resources i use_i vals_free usages;
               result := Some i;
               debug "\nstrategy: free registers";
-              IS.iter (fun v -> debug " %d" v)
-              vals_free;
+              IS.iter (fun v -> debug " %d" v) vals_free;
               raise Exit)
           | None -> ()) ready;
       if IS.cardinal critical_reg_class > 0 then debug "\nfailed to free registers";
@@ -530,7 +599,7 @@ let regpres_scheduler (problem : problem) : solution option =
         if vector_less_equal usages.(i) current_resources then
           let use_i = use_of_inst i in
           let vals_free = IS.inter use_i !vals_to_free in
-          (update_resources i (use_of_inst i) vals_free usages;
+          (update_resources i use_i vals_free usages;
           debug "\nstrategy: issue longest critical path instruction";
           result := Some i;
           raise Exit)
@@ -2017,8 +2086,8 @@ let scheduler_by_name name =
   | "ilp" -> validated_scheduler cascaded_scheduler
   | "list" -> validated_scheduler list_scheduler
   | "revlist" -> validated_scheduler reverse_list_scheduler
+  | "regpres" -> validated_scheduler regpres_scheduler
   | "regpres_old" -> validated_scheduler reg_pres_scheduler_old
   | "regpres_bis" -> validated_scheduler reg_pres_scheduler_bis
-  | "regpres" -> validated_scheduler regpres_scheduler
   | "greedy" -> greedy_scheduler
   | s -> failwith ("unknown scheduler: " ^ s);;
