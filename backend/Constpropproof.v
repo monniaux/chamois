@@ -20,6 +20,39 @@ Require Import Op Registers RTL.
 Require Import Liveness ValueDomain ValueAOp ValueAnalysis.
 Require Import ConstpropOp ConstpropOpproof Constprop.
 
+Lemma al_of_aptr_sound: forall bc b ofs ap (MATCH: pmatch bc b ofs ap),
+    (two_power_nat (al_of_aptr ap) | Ptrofs.unsigned ofs).
+Proof.
+  intros. inv MATCH; cbn.
+  all: try (apply Z.divide_1_l; fail).
+  all: apply Z_power2_min_div.
+Qed.
+
+Lemma al_of_aval_sound: forall bc b ofs av (MATCH: vmatch bc (Vptr b ofs) av),
+    (two_power_nat (al_of_aval av) | Ptrofs.unsigned ofs).
+Proof.
+  intros. inv MATCH; cbn.
+  all: eapply al_of_aptr_sound; eassumption.
+Qed.
+
+Lemma al_of_aptr_bounded : forall a, (al_of_aptr a <= 3)%nat.
+Proof.
+  destruct a; cbn; try lia.
+  all: apply Z_power2_min_min.
+Qed.
+
+Lemma al_of_aval_bounded: forall a, (al_of_aval a <= 3)%nat.
+Proof.
+  destruct a; cbn; try lia.
+  all: apply al_of_aptr_bounded.
+Qed.
+
+Lemma al_of_opt_aval_bounded: forall a, (al_of_opt_aval a <= 3)%nat.
+Proof.
+  destruct a; cbn; try lia.
+  apply al_of_aval_bounded.
+Qed.
+
 Definition match_prog (prog tprog: program) :=
   match_program (fun cu f tf => tf = transf_fundef (romem_for cu) f) eq prog tprog.
 
@@ -347,6 +380,17 @@ Ltac TransfInstr :=
 (** The proof of simulation proceeds by case analysis on the transition
   taken in the source code. *)
 
+Lemma builtin_arg_get_correct: forall bc sp rs m ae ba v av
+  (EM : ematch bc rs ae)
+  (EVAL : eval_builtin_arg ge (fun r : positive => rs # r) 
+                           (Vptr sp Ptrofs.zero) m ba v)
+  (GET : (builtin_arg_get ba ae) = Some av),
+    (vmatch bc v av).
+Proof.
+  intros ; inv EVAL; cbn; inv GET; try constructor.
+  apply areg_sound; assumption.
+Qed.
+                 
 Lemma transf_step_correct:
   forall s1 t s2,
   step ge s1 t s2 ->
@@ -551,18 +595,88 @@ Opaque builtin_strength_reduction.
     apply set_res_lessdef; auto.
   }
   destruct ef; auto.
-  destruct res; auto.
-  destruct (lookup_builtin_function name sg) as [bf|] eqn:LK; auto.
-  destruct (eval_static_builtin_function ae am rm bf args) as [a|] eqn:ES; auto.
-  destruct (const_for_result a) as [cop|] eqn:CR; auto.
-  clear DFL. simpl in H1; red in H1; rewrite LK in H1; inv H1.
-  exploit const_for_result_correct; eauto. 
-  eapply eval_static_builtin_function_sound; eauto.
-  intros (v' & A & B).
-  left; econstructor; econstructor; split.
-  eapply exec_Iop; eauto.
-  eapply match_states_succ; eauto.
-  apply set_reg_lessdef; auto.
+  + destruct res; auto.
+    destruct (lookup_builtin_function name sg) as [bf|] eqn:LK; auto.
+    destruct (eval_static_builtin_function ae am rm bf args) as [a|] eqn:ES; auto.
+    destruct (const_for_result a) as [cop|] eqn:CR; auto.
+    clear DFL. simpl in H1; red in H1; rewrite LK in H1; inv H1.
+    exploit const_for_result_correct; eauto. 
+    eapply eval_static_builtin_function_sound; eauto.
+    intros (v' & A & B).
+    left; econstructor; econstructor; split.
+    eapply exec_Iop; eauto.
+    eapply match_states_succ; eauto.
+    apply set_reg_lessdef; auto.
+  + destruct (Compopts.optim_reduce_memcpy tt). 2: auto; fail.
+    destruct args as [ | dst args1] eqn:STR. { auto. }
+    destruct args1 as [ | src args2]. { auto. }
+    destruct args2. 2: auto; fail.
+    set (al' := (Z.max al
+                  (two_power_nat
+                     (Z_power2_min
+                        (Nat.min (al_of_opt_aval (builtin_arg_get dst ae))
+                           (al_of_opt_aval (builtin_arg_get src ae))) sz)))) in *.
+    rename H0 into EVAL.
+    assert (external_call (EF_memcpy sz al') ge vargs m t vres m') as EXTCALL.
+    { assert (forall x y, Z.max x y = x \/ Z.max x y = y) as MAX_CASES by lia.
+      pose proof (MAX_CASES al
+           (two_power_nat
+              (Z_power2_min
+                 (Nat.min (al_of_opt_aval (builtin_arg_get dst ae))
+                          (al_of_opt_aval (builtin_arg_get src ae))) sz))) as CASES.
+      fold al' in CASES.
+      destruct CASES as [EQ | EQ]; rewrite EQ. assumption.
+      pose proof (Z_power2_min_min
+        (Nat.min (al_of_opt_aval (builtin_arg_get dst ae))
+                 (al_of_opt_aval (builtin_arg_get src ae))) sz) as MIN.
+      inv EVAL. inv H6. inv H8.
+      inv H1. econstructor; eauto.
+      - set (k := (Nat.min (al_of_opt_aval (builtin_arg_get dst ae))
+                           (al_of_opt_aval (builtin_arg_get src ae)))) in *.
+        assert (k <= 3)%nat as RANGE.
+        { pose proof (al_of_opt_aval_bounded (builtin_arg_get dst ae)).
+          pose proof (al_of_opt_aval_bounded (builtin_arg_get src ae)).
+          unfold k. lia.
+        }
+        pose proof (Z_power2_min_min k sz) as MINksz.
+        set (mk := (Z_power2_min k sz)) in *.
+        assert (mk=0 \/ mk=1 \/ mk=2 \/ mk=3)%nat as POSSIBLE by lia.
+        repeat (destruct POSSIBLE as [REW | POSSIBLE]; [rewrite REW; left; reflexivity | right]). rewrite POSSIBLE. reflexivity.
+      - apply Z_power2_min_div.
+      - intro SZ.
+        apply Z.divide_trans with
+          (m := (two_power_nat
+                   (al_of_opt_aval (builtin_arg_get src ae)))).
+        + apply power2_less. lia.
+        + destruct (builtin_arg_get src ae) eqn:GET.
+          * exploit builtin_arg_get_correct; try eassumption.
+            intro VMATCH.
+            eapply al_of_aval_sound. exact VMATCH.
+          * cbn. apply Z.divide_1_l.
+      - intro SZ.
+        apply Z.divide_trans with
+          (m := (two_power_nat
+                   (al_of_opt_aval (builtin_arg_get dst ae)))).
+        + apply power2_less. lia.
+        + destruct (builtin_arg_get dst ae) eqn:GET.
+          * exploit builtin_arg_get_correct; try exact H4; try eassumption.
+            intro VMATCH.
+            eapply al_of_aval_sound. exact VMATCH.
+          * cbn. apply Z.divide_1_l.
+    }
+    destruct (builtin_strength_reduction_correct _ _ _ _ _ _ _ _ _ _ _ EM EVAL EXTCALL) as (red_vargs & red_EVAL & red_EXTCALL).
+    destruct (eval_builtin_args_lessdef _ REGS MEM red_EVAL) as (vargs' & EVAL' & LESSDEF').
+    destruct (external_call_mem_extends _ _ _ _ _ red_EXTCALL MEM LESSDEF') as (vres'' & m2'' & EXTCALL'' & LESSDEF'' & EXTENDS'' & UNCHANGED'').
+    left. econstructor. econstructor. split.
+    { eapply exec_Ibuiltin. eassumption.
+      { apply eval_builtin_args_preserved with (ge1:=ge).
+        exact symbols_preserved.
+        eassumption. }
+      { apply external_call_symbols_preserved with (ge1:=ge).
+        exact senv_preserved. eassumption. }
+    }
+    apply match_states_succ; eauto.
+    apply set_res_lessdef; auto.
 - (* Icond, preserved *)
   rename pc'0 into pc. TransfInstr.
   set (ac := eval_static_condition cond (aregs ae args)).

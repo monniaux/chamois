@@ -257,6 +257,7 @@ let chamois_optims_opts =
                           By default, always applies if-lifting [0]
     -fschedule-compense   Compensated blocks also get scheduled [on]
     -ffactorize           Factorizes the program on code duplications [off]
+    -freduce-memcpy       Try to strength-reduce memory copy operations [on]
 |}
 
 let chamois_codegen_opts =
@@ -601,6 +602,7 @@ let cmdline_actions =
   @ f_opt_str "if-lift" "movstores" option_if_lift option_if_lift_pol
   @ f_opt "schedule-compense" option_schedule_compense
   @ f_opt "factorize" option_factorize
+  @ f_opt "reduce-memcpy" option_reduce_memcpy
  (* Code generation options *)
   @ f_opt "profile-arcs" option_profile_arcs
   @ f_opt "branch-probabilities" option_fbranch_probabilities

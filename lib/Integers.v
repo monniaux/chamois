@@ -22,6 +22,86 @@ Require Archi.
 Require Import Lia.
 
 (* Some general arithmetic lemmas *)
+Fixpoint positive_power2 (x : positive) :=
+  match x with
+  | xH | xI _ => O
+  | xO z => S (positive_power2 z)
+  end.
+
+Definition Z_power2 (x : Z) : option nat :=
+  match x with
+  | Z0 => None
+  | Zpos x | Zneg x => Some (positive_power2 x)
+  end.
+
+Lemma positive_power2_div: forall x,
+    (two_power_nat (positive_power2 x) | Zpos x).
+Proof.
+  unfold two_power_nat. induction x; simpl.
+  1,3: apply Z.divide_1_l; fail.
+  destruct IHx as [d EQ].
+  exists d. lia.
+Qed.
+  
+Lemma Z_power2_div: forall x n (EQ: Z_power2 x = Some n),
+    (two_power_nat n | x).
+Proof.
+  destruct x; cbn. discriminate.
+  - intros. inv EQ. apply positive_power2_div.
+  - intros. inv EQ. change (Z.neg p) with (- (Z.pos p)).
+    apply Zdivide_opp_r. apply positive_power2_div.
+Qed.
+
+Lemma Z_power2_none: forall x (EQ: Z_power2 x = None), x = 0.
+Proof.
+  destruct x; cbn. reflexivity. all: discriminate.
+Qed.
+
+Definition Z_power2_max m x :=
+  match Z_power2 x with
+  | Some n => n
+  | None => m
+  end.
+
+Lemma Z_power2_max_div : forall m x, (two_power_nat (Z_power2_max m x) | x).
+Proof.
+  unfold Z_power2_max. intros.
+  destruct (Z_power2 x) eqn:EQ.
+  - apply (Z_power2_div _ _ EQ).
+  - rewrite (Z_power2_none _ EQ). apply Z.divide_0_r.
+Qed.
+
+Definition Z_power2_min m x :=
+  match Z_power2 x with
+  | Some n => (min m n)%nat
+  | None => m
+  end.
+
+Lemma Z_power2_min_min : forall m x, (Z_power2_min m x <= m)%nat.
+Proof.
+  unfold Z_power2_min. intros.
+  destruct (Z_power2 x); lia.
+Qed.
+
+Lemma power2_less: forall m n (LESS : (m <= n)%nat),
+    (two_power_nat m | two_power_nat n).
+Proof.
+  intros.
+  exists (two_power_nat (n - m)%nat).
+  repeat rewrite two_power_nat_equiv.
+  rewrite <- Z.pow_add_r. 2,3: lia.
+  f_equal. lia.
+Qed.
+
+Lemma Z_power2_min_div : forall m x, (two_power_nat (Z_power2_min m x) | x).
+Proof.
+  unfold Z_power2_min. intros.
+  destruct (Z_power2 x) eqn:EQ.
+  - eapply Z.divide_trans. 2: apply (Z_power2_div _ _ EQ).
+    apply power2_less. lia.
+  - rewrite (Z_power2_none _ EQ). apply Z.divide_0_r.
+Qed.
+    
 Definition multiplicative_inverse (n x : Z) :=
   match euclid n x with
   | Euclid_intro _ _ u v d EQ GCD =>

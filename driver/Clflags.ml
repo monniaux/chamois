@@ -167,4 +167,5 @@ let option_stack_protector_all = ref false
 let option_fast_jumptables = ref true
 let option_binary_cmov = ref true
 let option_bitfield_ops = ref true
+let option_reduce_memcpy = ref true
 let main_function_name = ref "main"

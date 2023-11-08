@@ -163,6 +163,34 @@ Definition transf_builtin
   end.
 *)
 
+Definition al_of_aptr (ap : aptr) :=
+  match ap with
+  | Gl _ ofs | Stk ofs => Z_power2_min 3 (Ptrofs.unsigned ofs) (* max alignment = 8 = 2^3 *)
+  | _ => 0%nat
+  end.
+
+Definition al_of_aval (av : aval) :=
+  match av with
+  | Uns ap _ | Sgn ap _ | Num ap | Ptr ap | Ifptr ap => al_of_aptr ap
+  | _ => 0%nat
+  end.
+
+Definition al_of_opt_aval (o : option aval) :=
+  match o with
+  | Some a => al_of_aval a
+  | None => 0%nat
+  end.
+
+Definition builtin_arg_get arg ae :=
+  match arg with
+  | BA r => Some (areg ae r)
+  | BA_int i => Some (I i)
+  | BA_long l => Some (L l)
+  | BA_float f => Some (F f)
+  | BA_single s => Some (FS s)
+  | _ => None
+  end.
+
 Definition transf_instr (f: function) (an: PMap.t VA.t) (rm: romem)
                         (pc: node) (instr: instruction) :=
   match an!!pc with
@@ -200,8 +228,23 @@ Definition transf_instr (f: function) (an: PMap.t VA.t) (rm: romem)
       | Itailcall sig ros args =>
           Itailcall sig (transf_ros ae ros) args
       | Ibuiltin ef args res s =>
-          let dfl := Ibuiltin ef (builtin_strength_reduction ae ef args) res s in
+          let red_args := builtin_strength_reduction ae ef args in
+          let dfl := Ibuiltin ef red_args res s in
           match ef, res with
+          | EF_memcpy sz al, _ =>
+              if Compopts.optim_reduce_memcpy tt
+              then
+                match args with
+                | dst :: src :: nil =>
+                    let adst := builtin_arg_get dst ae in
+                    let asrc := builtin_arg_get src ae in
+                    let al' := Z_power2_min (Nat.min (al_of_opt_aval adst)
+                                                     (al_of_opt_aval asrc))
+                                            sz in
+                    Ibuiltin (EF_memcpy sz (Z.max al (two_power_nat al'))) red_args res s
+                | _ => dfl
+                end
+              else dfl
           | EF_builtin name sg, BR rd =>
               match lookup_builtin_function name sg with
               | Some bf => 
