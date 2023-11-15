@@ -584,7 +584,7 @@ let regpres_scheduler (problem : problem) : solution option =
           (* filters values to free that are critical regs *)
           let n_free_crit = IS.cardinal (IS.filter (fun v ->
               IS.mem (class_r vr_arr.(v)) critical_reg_class) vals_free) in
-          let ret = (Some n_free_crit, i, Some use_i, Some vals_free) in
+          let ret = (Some i, n_free_crit, Some use_i, Some vals_free) in
           match a with
           | (None, _, _, _) -> ret
           | (Some _, max_free_crit, _, _) ->
@@ -595,7 +595,8 @@ let regpres_scheduler (problem : problem) : solution option =
       | (Some i, _, Some use_i, Some vals_free) ->
           (update_resources i use_i vals_free usages;
           result := Some i;
-          debug "\nstrategy: free registers";
+          debug "\nstrategy: free registers:";
+          IS.iter (debug " %d") vals_free;
           raise Exit)
       | _ -> ();
       if IS.cardinal critical_reg_class > 0 then debug "\nfailed to free registers";
