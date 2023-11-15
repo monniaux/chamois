@@ -15,6 +15,8 @@
 open DebugPrint
 open Registers
 
+module IS = Set.Make (Int)
+
 let with_destructor dtor stuff f =
   try let ret = f stuff in
       dtor stuff;
@@ -349,7 +351,6 @@ let list_scheduler = priority_list_scheduler CRITICAL_PATH_ORDER;;
 (* dummy code for placating ocaml's warnings *)
 let _ = fun x -> priority_list_scheduler INSTRUCTION_ORDER x;;
 
-module IS = Set.Make (Int)
 (* create a mapping of the form (int -> reg) where a value is
  * attached to a register, in a way that a new value is assigned
  * when a register is (re)defined *)
@@ -381,8 +382,7 @@ let regpres_stats (problem : problem) (solution : solution) =
   (* regpres specific variables *)
   let nr_instructions = get_nr_instructions problem in
   let live_regs_entry = problem.live_regs_entry in
-  let available_regs = Array.copy Machregsaux.nr_regs (* in
-  let nr_types_regs = Array.length available_regs *)
+  let available_regs = Array.copy Machregsaux.nr_regs
   and class_r r =
     Machregsaux.class_of_type (problem.typing r)
   and reg_mult r =
@@ -442,7 +442,6 @@ let regpres_stats (problem : problem) (solution : solution) =
     let use_i = use_of_inst i in
     let vals_free = IS.inter use_i !vals_to_free in
     update_counts i use_i vals_free;
-(*     debug "\nissuing instruction %d\n  available_regs " i; *)
     (Array.map (fun (a, b) -> (*debug " %d" a;*) min a b) (Array.combine available_regs min_c)))
     available_regs inst_arr
 
@@ -630,19 +629,6 @@ let regpres_scheduler (problem : problem) : solution option =
           successors.(i) <- [])
   done;
 
-  (* FIXME: assertion not working due to Bcall *)
-  (*
-  List.iter (fun r ->
-    let c = class_r r in
-    let n = reg_mult r in
-    available_regs.(c) <- available_regs.(c) + n)
-    (Registers.Regset.elements live_regs_entry);
-  debug "\n\navailable_regs:";
-  Array.iteri (debug "\n %d - %d") available_regs;
-  debug "\nMachregaux.nr_regs:";
-  Array.iteri (debug "\n %d - %d") Machregsaux.nr_regs;
-  assert (available_regs = Machregsaux.nr_regs);
-  *)
 (*   debug_flag := false; *)
 
   try
