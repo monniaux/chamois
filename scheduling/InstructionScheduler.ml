@@ -575,23 +575,29 @@ let regpres_scheduler (problem : problem) : solution option =
     let result = ref None in
     try
       (* first, try to free registers *)
-      InstrSet.iter (fun i ->
+      (* here we get the instruction that frees the maximum amount of registers *)
+      let instr_to_free = InstrSet.fold (fun i a ->
         (* if instruction is schedulable *)
         if vector_less_equal usages.(i) current_resources then
           let use_i = use_of_inst i in
           let vals_free = IS.inter use_i !vals_to_free in
-          (* if instructions used registers are critical *)
-          match IS.choose_opt
-            (IS.filter (fun v ->
-              IS.mem (class_r vr_arr.(v)) critical_reg_class) vals_free)
-          with
-          | Some v ->
-              (update_resources i use_i vals_free usages;
-              result := Some i;
-              debug "\nstrategy: free registers";
-              IS.iter (fun v -> debug " %d" v) vals_free;
-              raise Exit)
-          | None -> ()) ready;
+          (* filters values to free that are critical regs *)
+          let n_free_crit = IS.cardinal (IS.filter (fun v ->
+              IS.mem (class_r vr_arr.(v)) critical_reg_class) vals_free) in
+          let ret = (Some n_free_crit, i, Some use_i, Some vals_free) in
+          match a with
+          | (None, _, _, _) -> ret
+          | (Some _, max_free_crit, _, _) ->
+            if max_free_crit < n_free_crit then ret else a
+        else a)
+      ready (None, 0, None, None) in
+      match instr_to_free with
+      | (Some i, _, Some use_i, Some vals_free) ->
+          (update_resources i use_i vals_free usages;
+          result := Some i;
+          debug "\nstrategy: free registers";
+          raise Exit)
+      | _ -> ();
       if IS.cardinal critical_reg_class > 0 then debug "\nfailed to free registers";
       (* second, issue the most interesting instruction *)
       InstrSet.iter (fun i ->
