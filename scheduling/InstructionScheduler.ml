@@ -601,15 +601,32 @@ let regpres_scheduler (problem : problem) : solution option =
       | _ -> ();
       if IS.cardinal critical_reg_class > 0 then debug "\nfailed to free registers";
       (* second, issue the most interesting instruction *)
-      InstrSet.iter (fun i ->
-        if vector_less_equal usages.(i) current_resources then
+      match (InstrSet.fold (fun i a ->
+        match a with
+        | Some (ia, na) -> 
+            let use_i = use_of_inst i in
+            let vals_free = IS.inter use_i !vals_to_free in
+            let n_free = IS.cardinal vals_free in
+            if priorities.(ia) - priorities.(i) == 0 && n_free > na then
+              Some (i, n_free)
+            else
+              a
+        | None ->
+            if vector_less_equal usages.(i) current_resources then
+              let use_i = use_of_inst i in
+              let vals_free = IS.inter use_i !vals_to_free in
+              Some (i, IS.cardinal vals_free)
+            else
+              None
+      ) ready None) with
+      | Some (i, _) ->
           let use_i = use_of_inst i in
           let vals_free = IS.inter use_i !vals_to_free in
           (update_resources i use_i vals_free usages;
           debug "\nstrategy: issue longest critical path instruction";
           result := Some i;
           raise Exit)
-        ) ready;
+      | None -> ();
       None
     with Exit -> !result in
 
