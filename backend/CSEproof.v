@@ -511,7 +511,8 @@ Lemma kill_loads_after_store_holds:
 Proof.
   intros. apply kill_equations_hold with m; auto.
   intros. unfold filter_after_store in H6; inv H7.
-- constructor. rewrite <- H8. apply op_depends_on_memory_correct; auto.
+- constructor. rewrite <- H8. apply op_valid_pointer_eq.
+  intros; erewrite <- Mem.storev_preserv_valid; eauto.
 - destruct (regs_valnums n vl) as [rl|] eqn:RV; try discriminate.
   econstructor; eauto. rewrite <- H9.
   destruct a; simpl in H1; try discriminate.
@@ -601,7 +602,14 @@ Lemma kill_loads_after_storebytes_holds:
 Proof.
   intros. apply kill_equations_hold with m; auto.
   intros. unfold filter_after_store in H8; inv H9.
-- constructor. rewrite <- H10. apply op_depends_on_memory_correct; auto.
+- constructor. rewrite <- H10. apply op_valid_pointer_eq.
+  (* BEGIN TODO: put this in a separate lemma ? *)
+  intros b0 z; cut (Mem.valid_pointer m' b0 z = true <-> Mem.valid_pointer m b0 z = true).
+  { destruct (Mem.valid_pointer _ _ _), (Mem.valid_pointer _ _ _); intuition congruence. }
+  rewrite! Mem.valid_pointer_valid_access. split.
+  + intros; eapply Mem.storebytes_valid_access_2; eauto.
+  + intros; eapply Mem.storebytes_valid_access_1; eauto.
+  (* END TODO *)
 - destruct (regs_valnums n vl) as [rl|] eqn:RV; try discriminate.
   econstructor; eauto. rewrite <- H11.
   destruct a; simpl in H10; try discriminate.
