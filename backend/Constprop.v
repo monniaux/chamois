@@ -282,8 +282,10 @@ Definition transf_instr (f: function) (an: PMap.t VA.t) (rm: romem)
       end
   end.
 
+Definition vrelax := true. (* relaxation in analyze *)
+
 Definition transf_function (rm: romem) (f: function) : function :=
-  let an := ValueAnalysis.analyze rm f in
+  let an := ValueAnalysis.analyze vrelax rm f in
   mkfunction
     f.(fn_sig)
     f.(fn_params)

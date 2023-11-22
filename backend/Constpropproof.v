@@ -359,7 +359,7 @@ Qed.
 Lemma transf_instr_at:
   forall rm f pc i,
   f.(fn_code)!pc = Some i ->
-  (transf_function rm f).(fn_code)!pc = Some(transf_instr f (analyze rm f) rm pc i).
+  (transf_function rm f).(fn_code)!pc = Some(transf_instr f (analyze vrelax rm f) rm pc i).
 Proof.
   intros. simpl. rewrite PTree.gmap. rewrite H. auto.
 Qed.
@@ -367,17 +367,17 @@ Qed.
 Ltac TransfInstr :=
   match goal with
   | H1: (PTree.get ?pc (fn_code ?f) = Some ?instr),
-    H2: (analyze ?rm ?f)#?pc = VA.State ?ae ?am |- _ =>
+    H2: (analyze ?vrelax ?rm ?f)#?pc = VA.State ?ae ?am |- _ =>
       generalize (transf_instr_at rm _ _ _ H1); unfold transf_instr; rewrite H2
   end.
 
 (** The proof of simulation proceeds by case analysis on the transition
   taken in the source code. *)
-                 
+              
 Lemma transf_step_correct:
   forall s1 t s2,
   step ge s1 t s2 ->
-  forall n1 s1' (SS: sound_state prog s1) (MS: match_states n1 s1 s1'),
+  forall n1 s1' (SS: sound_state vrelax prog s1) (MS: match_states n1 s1 s1'),
   (exists n2, exists s2', step tge s1' t s2' /\ match_states n2 s2 s2')
   \/ (exists n2, n2 < n1 /\ t = E0 /\ match_states n2 s2 s1')%nat.
 Proof.
@@ -754,13 +754,13 @@ Qed.
 Theorem transf_program_correct:
   forward_simulation (RTL.semantics prog) (RTL.semantics tprog).
 Proof.
-  apply Forward_simulation with lt (fun n s1 s2 => sound_state prog s1 /\ match_states n s1 s2); constructor.
+  apply Forward_simulation with lt (fun n s1 s2 => sound_state vrelax prog s1 /\ match_states n s1 s2); constructor.
 - apply lt_wf.
 - simpl; intros. exploit transf_initial_states; eauto. intros (n & st2 & A & B).
   exists n, st2; intuition. eapply sound_initial; eauto.
 - simpl; intros. destruct H. eapply transf_final_states; eauto.
 - simpl; intros. destruct H0.
-  assert (sound_state prog s1') by (eapply sound_step; eauto).
+  assert (sound_state true prog s1') by (eapply sound_step; eauto).
   fold ge; fold tge.
   exploit transf_step_correct; eauto.
   intros [ [n2 [s2' [A B]]] | [n2 [A [B C]]]].

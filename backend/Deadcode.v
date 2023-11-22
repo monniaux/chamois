@@ -198,8 +198,10 @@ Definition transf_instr (approx: PMap.t VA.t) (an: PMap.t NA.t)
       instr
   end.
 
+Definition vrelax := true. (* relaxation in analyze *)
+
 Definition transf_function (rm: romem) (f: function) : res function :=
-  let approx := ValueAnalysis.analyze rm f in
+  let approx := ValueAnalysis.analyze vrelax rm f in
   match analyze approx f with
   | Some an =>
       OK {| fn_sig := f.(fn_sig);

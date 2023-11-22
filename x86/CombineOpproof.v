@@ -16,7 +16,7 @@
 Require Import FunInd.
 Require Import Coqlib.
 Require Import Integers Values Memory.
-Require Import Op RTL CSEdomain.
+Require Import Op RTL CSEdomain ValueDomain.
 Require Import CombineOp.
 
 Section COMBINE.
@@ -25,8 +25,9 @@ Variable ge: genv.
 Variable sp: val.
 Variable m: mem.
 Variable get: valnum -> option rhs.
+Variable bc: block_classification.
 Variable valu: valnum -> val.
-Hypothesis get_sound: forall v rhs, get v = Some rhs -> rhs_eval_to valu ge sp m rhs (valu v).
+Hypothesis get_sound: forall v rhs, get v = Some rhs -> rhs_eval_to bc valu ge sp m rhs (valu v).
 
 Lemma get_op_sound:
   forall v op vl, get v = Some (Op op vl) -> eval_operation ge sp op (map valu vl) m = Some (valu v).

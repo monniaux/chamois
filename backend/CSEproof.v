@@ -3,6 +3,7 @@
 (*              The Compcert verified compiler                         *)
 (*                                                                     *)
 (*          Xavier Leroy, INRIA Paris-Rocquencourt                     *)
+(*        with contributions of Sylvain Boulmé, Verimag UGA            *)
 (*                                                                     *)
 (*  Copyright Institut National de Recherche en Informatique et en     *)
 (*  Automatique.  All rights reserved.  This file is distributed       *)
@@ -50,6 +51,7 @@ Variable valu1: valuation.
 Variable upto: valnum.
 Variable valu2: valuation.
 Hypothesis AGREE: valu_agree valu1 valu2 upto.
+Variable bc: block_classification.
 Variable ge: genv.
 Variable sp: val.
 Variable rs: regset.
@@ -63,26 +65,50 @@ Proof.
   intros. apply list_map_exten. intros. symmetry. auto.
 Qed.
 
-Lemma rhs_eval_to_exten:
-  forall r v,
-  rhs_eval_to valu1 ge sp m r v ->
-  (forall v, In v (valnums_rhs r) -> Plt v upto) ->
-  rhs_eval_to valu2 ge sp m r v.
+Lemma In_valnum_rhs_inj v rh1 rh2:
+  raw_rhs rh1 = raw_rhs rh2 -> In v (valnums_rhs rh1) <-> In v (valnums_rhs rh2).
 Proof.
-  intros. inv H; simpl in *.
-- constructor. rewrite valnums_val_exten by assumption. auto.
-- eapply load_eval_to; eauto. rewrite valnums_val_exten by assumption. auto.
+  destruct rh1; destruct rh2; simpl; intros X; inv X; reflexivity.
+Qed.
+
+Definition rhs_vmatch valu rh: Prop :=
+  match rh with
+  | Op _ _ => True
+  | Load _ addr vl aa => 
+     exists a, eval_addressing ge sp addr (map valu vl) = Some a /\ vmatch bc a aa
+  end.
+
+Lemma rhs_eval_to_exten_va rh1 rh2 v 
+  (REQ: raw_rhs rh1 = raw_rhs rh2)
+  (RHM: rhs_vmatch valu1 rh2):
+  rhs_eval_to bc valu1 ge sp m rh1 v ->
+  (forall v, In v (valnums_rhs rh1) -> Plt v upto) ->
+  rhs_eval_to bc valu2 ge sp m rh2 v.
+Proof.
+  destruct 1; destruct rh2; simpl in *; inv REQ; simpl; intros.
+  - constructor. rewrite valnums_val_exten by assumption. auto.
+  - eapply load_eval_to; eauto. rewrite valnums_val_exten by assumption. auto.
+    destruct RHM as (a2 & X & VM). rewrite? valnums_val_exten in X by assumption. rewrite X in H; inv H; auto.
 (*
 - apply load_notrap1_eval_to; auto. rewrite valnums_val_exten by assumption. assumption.
 - eapply load_notrap2_eval_to; eauto. rewrite valnums_val_exten by assumption. assumption.
 *)
 Qed.
 
+Lemma rhs_eval_to_exten rh1 v: 
+  rhs_eval_to bc valu1 ge sp m rh1 v ->
+  (forall v, In v (valnums_rhs rh1) -> Plt v upto) ->
+  rhs_eval_to bc valu2 ge sp m rh1 v.
+Proof.
+  intros; eapply rhs_eval_to_exten_va; eauto.
+  destruct H; simpl; eauto.
+Qed.
+
 Lemma equation_holds_exten:
   forall e,
-  equation_holds valu1 ge sp m e ->
+  equation_holds bc valu1 ge sp m e ->
   wf_equation upto e ->
-  equation_holds valu2 ge sp m e.
+  equation_holds bc valu2 ge sp m e.
 Proof.
   intros. destruct e. destruct H0. inv H.
 - constructor. rewrite AGREE by auto. apply rhs_eval_to_exten; auto.
@@ -91,9 +117,9 @@ Qed.
 
 Lemma numbering_holds_exten:
   forall n,
-  numbering_holds valu1 ge sp rs m n ->
+  numbering_holds bc valu1 ge sp rs m n ->
   Ple n.(num_next) upto ->
-  numbering_holds valu2 ge sp rs m n.
+  numbering_holds bc valu2 ge sp rs m n.
 Proof.
   intros. destruct H. constructor; intros.
 - auto.
@@ -107,11 +133,11 @@ End EXTEN.
 Ltac splitall := repeat (match goal with |- _ /\ _ => split end).
 
 Lemma valnum_reg_holds:
-  forall valu1 ge sp rs m n r n' v,
-  numbering_holds valu1 ge sp rs m n ->
+  forall bc valu1 ge sp rs m n r n' v,
+  numbering_holds bc valu1 ge sp rs m n ->
   valnum_reg n r = (n', v) ->
   exists valu2,
-     numbering_holds valu2 ge sp rs m n'
+     numbering_holds bc valu2 ge sp rs m n'
   /\ rs#r = valu2 v
   /\ valu_agree valu1 valu2 n.(num_next)
   /\ Plt v n'.(num_next)
@@ -151,11 +177,11 @@ Proof.
 Qed.
 
 Lemma valnum_regs_holds:
-  forall rl valu1 ge sp rs m n n' vl,
-  numbering_holds valu1 ge sp rs m n ->
+  forall rl bc valu1 ge sp rs m n n' vl,
+  numbering_holds bc valu1 ge sp rs m n ->
   valnum_regs n rl = (n', vl) ->
   exists valu2,
-     numbering_holds valu2 ge sp rs m n'
+     numbering_holds bc valu2 ge sp rs m n'
   /\ rs##rl = map valu2 vl
   /\ valu_agree valu1 valu2 n.(num_next)
   /\ (forall v, In v vl -> Plt v n'.(num_next))
@@ -168,7 +194,7 @@ Proof.
   inv H0.
   exploit valnum_reg_holds; eauto.
   intros (valu2 & A & B & C & D & E).
-  exploit (IHrl valu2); eauto.
+  exploit (IHrl bc valu2); eauto.
   intros (valu3 & P & Q & R & S & T).
   exists valu3; splitall.
   + auto.
@@ -180,24 +206,24 @@ Qed.
 
 Lemma find_valnum_rhs_charact:
   forall rh v eqs,
-  find_valnum_rhs rh eqs = Some v -> In (Eq v true rh) eqs.
+  find_valnum_rhs rh eqs = Some v -> exists r, raw_rhs r = raw_rhs rh /\ In (Eq v true r) eqs.
 Proof.
   induction eqs; simpl; intros.
 - inv H.
 - destruct a. destruct (strict && eq_rhs rh r) eqn:T.
-  + InvBooleans. inv H. left; auto.
-  + right; eauto.
+  + InvBooleans. inv H. exists r. intuition.
+  + exploit IHeqs; eauto. intros (r0 & P & Q); exists r0; intuition.
 Qed.
 
 Lemma find_valnum_rhs'_charact:
   forall rh v eqs,
-  find_valnum_rhs' rh eqs = Some v -> exists strict, In (Eq v strict rh) eqs.
+  find_valnum_rhs' rh eqs = Some v -> exists r strict, raw_rhs r = raw_rhs rh /\ In (Eq v strict r) eqs.
 Proof.
   induction eqs; simpl; intros.
 - inv H.
 - destruct a. destruct (eq_rhs rh r) eqn:T.
-  + inv H. exists strict; auto.
-  + exploit IHeqs; eauto. intros [s IN]. exists s; auto.
+  + inv H. exists r; exists strict; intuition.
+  + exploit IHeqs; eauto. intros (r0 & s & P & IN). exists r0; exists s; intuition.
 Qed.
 
 Lemma find_valnum_num_charact:
@@ -206,14 +232,14 @@ Proof.
   induction eqs; simpl; intros.
 - inv H.
 - destruct a. destruct (strict && peq v v0) eqn:T.
-  + InvBooleans. inv H. auto.
-  + eauto.
+  + InvBooleans. inv H; intuition.
+  + exploit IHeqs; eauto.
 Qed.
 
 Lemma reg_valnum_sound:
-  forall n v r valu ge sp rs m,
+  forall n v r bc valu ge sp rs m,
   reg_valnum n v = Some r ->
-  numbering_holds valu ge sp rs m n ->
+  numbering_holds bc valu ge sp rs m n ->
   rs#r = valu v.
 Proof.
   unfold reg_valnum; intros. destruct (num_val n)#v as [ | r1 rl] eqn:E; inv H.
@@ -222,8 +248,8 @@ Proof.
 Qed.
 
 Lemma regs_valnums_sound:
-  forall n valu ge sp rs m,
-  numbering_holds valu ge sp rs m n ->
+  forall n bc valu ge sp rs m,
+  numbering_holds bc valu ge sp rs m n ->
   forall vl rl,
   regs_valnums n vl = Some rl ->
   rs##rl = map valu vl.
@@ -236,17 +262,15 @@ Proof.
 Qed.
 
 Lemma find_rhs_sound:
-  forall n rh r valu ge sp rs m,
+  forall n rh r bc valu ge sp rs m,
   find_rhs n rh = Some r ->
-  numbering_holds valu ge sp rs m n ->
-  exists v, rhs_eval_to valu ge sp m rh v /\ Val.lessdef v rs#r.
+  numbering_holds bc valu ge sp rs m n ->
+  exists rh0 v, raw_rhs rh0 = raw_rhs rh /\ rhs_eval_to bc valu ge sp m rh0 v /\ Val.lessdef v rs#r.
 Proof.
   unfold find_rhs; intros. destruct (find_valnum_rhs' rh (num_eqs n)) as [vres|] eqn:E; try discriminate.
-  exploit find_valnum_rhs'_charact; eauto. intros [strict IN].
+  exploit find_valnum_rhs'_charact; eauto. intros (r0 & strict & REQ & IN).
   erewrite reg_valnum_sound by eauto.
-  exploit num_holds_eq; eauto. intros EH. inv EH.
-- exists (valu vres); auto.
-- exists v; auto.
+  exploit num_holds_eq; eauto. intros EH. inv EH; eauto.
 Qed.
 
 Remark in_remove:
@@ -291,68 +315,84 @@ Proof.
 Qed.
 
 Lemma rhs_eval_to_inj:
-  forall valu ge sp m rh v1 v2,
-  rhs_eval_to valu ge sp m rh v1 -> rhs_eval_to valu ge sp m rh v2 -> v1 = v2.
+  forall bc valu ge sp m rh1 rh2 v1 v2,
+  rhs_eval_to bc valu ge sp m rh1 v1 ->
+  rhs_eval_to bc valu ge sp m rh2 v2 -> 
+  raw_rhs rh1 = raw_rhs rh2 -> v1 = v2.
 Proof.
-  intros. inv H; inv H0; congruence.
+  intros. inv H; inv H0; simpl in *; try congruence.
+Qed.
+
+Lemma find_valnum_rhs_inj rh1 rh2 neqs:
+  raw_rhs rh1 = raw_rhs rh2 -> find_valnum_rhs rh1 neqs = find_valnum_rhs rh2 neqs.
+Proof.
+  intros H; induction neqs; simpl; auto.
+  unfold eq_rhs. rewrite H; rewrite IHneqs; auto.
 Qed.
 
 Lemma add_rhs_holds:
-  forall valu1 ge sp rs m n rd rh rs',
-  numbering_holds valu1 ge sp rs m n ->
-  rhs_eval_to valu1 ge sp m rh (rs'#rd) ->
+  forall rh bc valu1 ge sp rs m n rd rs',
+  numbering_holds bc valu1 ge sp rs m n ->
+  rhs_eval_to bc valu1 ge sp m rh (rs'#rd) ->
   wf_rhs n.(num_next) rh ->
   (forall r, r <> rd -> rs'#r = rs#r) ->
-  exists valu2, numbering_holds valu2 ge sp rs' m (add_rhs n rd rh).
+  forall rh' (REQ: raw_rhs rh' = raw_rhs rh) (RHM: rhs_vmatch bc ge sp valu1 rh'),
+  exists valu2, numbering_holds bc valu2 ge sp rs' m (add_rhs n rd rh').
 Proof.
   unfold add_rhs; intros.
   destruct (find_valnum_rhs rh n.(num_eqs)) as [vres|] eqn:FIND.
-
 - (* A value number exists already *)
-  exploit find_valnum_rhs_charact; eauto. intros IN.
+  exploit find_valnum_rhs_charact; eauto. intros (r & EQ & IN).
   exploit wf_num_eqs; eauto with cse. intros [A B].
   exploit num_holds_eq; eauto. intros EH. inv EH.
-  assert (rs'#rd = valu1 vres) by (eapply rhs_eval_to_inj; eauto).
-  exists valu1; constructor; simpl; intros.
-+ constructor; simpl; intros.
-  * eauto with cse.
-  * rewrite PTree.gsspec in H5. destruct (peq r rd).
-    inv H5. auto.
-    eauto with cse.
-  * eapply update_reg_charact; eauto with cse.
-+ eauto with cse.
-+ rewrite PTree.gsspec in H5. destruct (peq r rd).
-  congruence.
-  rewrite H2 by auto. eauto with cse.
+  assert (rs'#rd = valu1 vres).
+  { eapply rhs_eval_to_inj; eauto. }
+  exists valu1; intuition.
+  erewrite find_valnum_rhs_inj; eauto.
+  rewrite FIND; simpl.
+  constructor; simpl; intros.
+  + constructor; simpl; intros.
+    * eauto with cse.
+    * rewrite PTree.gsspec in H5. destruct (peq _ rd).
+      inv H5. auto.
+      eauto with cse.
+    * eapply update_reg_charact; eauto with cse.
+  + eauto with cse.
+  + rewrite PTree.gsspec in H5. destruct (peq _ rd).
+    congruence.
+    rewrite H2 by auto. eauto with cse.
 
 - (* Assigning a new value number *)
   set (valu2 := fun v => if peq v n.(num_next) then rs'#rd else valu1 v).
   assert (AG: valu_agree valu1 valu2 n.(num_next)).
   { red; intros. unfold valu2. apply peq_false. apply Plt_ne; auto. }
-  exists valu2; constructor; simpl; intros.
-+ constructor; simpl; intros.
-  * destruct H3. inv H3. simpl; split. extlia.
-    red; intros. apply Plt_trans_succ; eauto.
-    apply wf_equation_incr with (num_next n). eauto with cse. extlia.
-  * rewrite PTree.gsspec in H3. destruct (peq r rd).
-    inv H3. extlia.
-    apply Plt_trans_succ; eauto with cse.
-  * apply update_reg_charact; eauto with cse.
-+ destruct H3. inv H3.
-  constructor. unfold valu2 at 2; rewrite peq_true.
-  eapply rhs_eval_to_exten; eauto.
-  eapply equation_holds_exten; eauto with cse.
-+ rewrite PTree.gsspec in H3. unfold valu2. destruct (peq r rd).
-  inv H3. rewrite peq_true; auto.
-  rewrite peq_false. rewrite H2 by auto. eauto with cse.
-  apply Plt_ne; eauto with cse.
+  exists valu2; intuition.
+  erewrite find_valnum_rhs_inj; eauto.
+  erewrite FIND; simpl.
+  constructor; simpl; intros.
+  + constructor; simpl; intros.
+    * destruct H3. inv H3. simpl; split. extlia.
+      red; intros. apply Plt_trans_succ. apply H1. erewrite In_valnum_rhs_inj; eauto.
+      apply wf_equation_incr with (num_next n). eauto with cse. extlia.
+    * rewrite PTree.gsspec in H3. destruct (peq r rd).
+      inv H3. extlia.
+      apply Plt_trans_succ; eauto with cse.
+    * apply update_reg_charact; eauto with cse.
+  + destruct H3. inv H3.
+    constructor. unfold valu2 at 2; rewrite peq_true.
+    eapply rhs_eval_to_exten_va. 4: eauto. all: eauto.
+    eapply equation_holds_exten; eauto with cse.
+  + rewrite PTree.gsspec in H3. unfold valu2. destruct (peq r rd).
+    inv H3. rewrite peq_true; auto.
+    rewrite peq_false. rewrite H2 by auto. eauto with cse.
+    apply Plt_ne; eauto with cse.
 Qed.
 
 Lemma add_op_holds:
-  forall valu1 ge sp rs m n op (args: list reg) v dst,
-  numbering_holds valu1 ge sp rs m n ->
+  forall bc valu1 ge sp rs m n op (args: list reg) v dst,
+  numbering_holds bc valu1 ge sp rs m n ->
   eval_operation ge sp op rs##args m = Some v ->
-  exists valu2, numbering_holds valu2 ge sp (rs#dst <- v) m (add_op n dst op args).
+  exists valu2, numbering_holds bc valu2 ge sp (rs#dst <- v) m (add_op n dst op args).
 Proof.
   unfold add_op; intros.
   destruct (is_move_operation op args) as [src|] eqn:ISMOVE.
@@ -376,25 +416,34 @@ Proof.
   destruct (valnum_regs n args) as [n1 vl] eqn:VN.
   exploit valnum_regs_holds; eauto.
   intros (valu2 & A & B & C & D & E).
-  eapply add_rhs_holds; eauto.
-+ constructor. rewrite Regmap.gss. congruence.
-+ intros. apply Regmap.gso; auto.
+  eapply (add_rhs_holds (Op op vl)); simpl; eauto.
+  + constructor. rewrite Regmap.gss. congruence.
+  + intros. apply Regmap.gso; auto.
 Qed.
 
 Lemma add_load_holds:
-  forall valu1 ge sp rs m n addr (args: list reg) a chunk v dst,
-  numbering_holds valu1 ge sp rs m n ->
-  eval_addressing ge sp addr rs##args = Some a ->
+  forall ae am bc valu1 ge sp rs m n addr (args: list reg) a chunk v dst app,
+  numbering_holds bc valu1 ge (Vptr sp Ptrofs.zero) rs m n ->
+  eval_addressing ge (Vptr sp Ptrofs.zero) addr rs##args = Some a ->
   Mem.loadv chunk m a = Some v ->
-  exists valu2, numbering_holds valu2 ge sp (rs#dst <- v) m (add_load n dst chunk addr args).
+  app = VA.State ae am ->
+  ematch bc rs ae ->
+  bc sp = BCstack ->
+  genv_match bc ge ->
+  exists valu2, numbering_holds bc valu2 ge (Vptr sp Ptrofs.zero) (rs#dst <- v) m (add_load app n dst chunk addr args).
 Proof.
-  unfold add_load; intros.
+  unfold add_load; intros. subst.
   destruct (valnum_regs n args) as [n1 vl] eqn:VN.
   exploit valnum_regs_holds; eauto.
   intros (valu2 & A & B & C & D & E).
-  eapply add_rhs_holds; eauto.
-+ econstructor. rewrite <- B; eauto. rewrite Regmap.gss; auto.
-+ intros. apply Regmap.gso; auto.
+  eapply (add_rhs_holds (Load chunk addr vl (vaddressing (VA.State ae am) addr args))); simpl; eauto.
+  + econstructor. rewrite <- B; eauto. 
+    - rewrite Regmap.gss; auto.
+    - eapply eval_static_addressing_sound; eauto with va.
+  + intros. apply Regmap.gso; auto.
+  + rewrite <- B; eauto.
+    eexists; split; eauto.
+    eapply eval_static_addressing_sound; eauto with va.
 Qed.
 
 (*
@@ -431,9 +480,9 @@ Qed.
  *)
 
 Lemma set_unknown_holds:
-  forall valu ge sp rs m n r v,
-  numbering_holds valu ge sp rs m n ->
-  numbering_holds valu ge sp (rs#r <- v) m (set_unknown n r).
+  forall bc valu ge sp rs m n r v,
+  numbering_holds bc valu ge sp rs m n ->
+  numbering_holds bc valu ge sp (rs#r <- v) m (set_unknown n r).
 Proof.
   intros; constructor; simpl; intros.
 - constructor; simpl; intros.
@@ -450,9 +499,9 @@ Proof.
 Qed.
 
 Lemma set_res_unknown_holds:
-  forall valu ge sp rs m n r v,
-  numbering_holds valu ge sp rs m n ->
-  numbering_holds valu ge sp (regmap_setres r v rs) m (set_res_unknown n r).
+  forall bc valu ge sp rs m n r v,
+  numbering_holds bc valu ge sp rs m n ->
+  numbering_holds bc valu ge sp (regmap_setres r v rs) m (set_res_unknown n r).
 Proof.
   intros. destruct r; simpl; auto. apply set_unknown_holds; auto.
 Qed.
@@ -470,13 +519,13 @@ Proof.
 Qed.
 
 Lemma kill_equations_hold:
-  forall valu ge sp rs m n pred m',
-  numbering_holds valu ge sp rs m n ->
+  forall bc valu ge sp rs m n pred m',
+  numbering_holds bc valu ge sp rs m n ->
   (forall r v,
       pred r = false ->
-      rhs_eval_to valu ge sp m r v ->
-      rhs_eval_to valu ge sp m' r v) ->
-  numbering_holds valu ge sp rs m' (kill_equations pred n).
+      rhs_eval_to bc valu ge sp m r v ->
+      rhs_eval_to bc valu ge sp m' r v) ->
+  numbering_holds bc valu ge sp rs m' (kill_equations pred n).
 Proof.
   intros; constructor; simpl; intros.
 - constructor; simpl; intros; eauto with cse.
@@ -486,28 +535,36 @@ Proof.
 - eauto with cse.
 Qed.
 
+
 Lemma kill_all_loads_hold:
-  forall valu ge sp rs m n m',
-  numbering_holds valu ge sp rs m n ->
-  numbering_holds valu ge sp rs m' (kill_all_loads n).
+  forall bc bc' valu ge sp rs m n m',
+  numbering_holds bc valu ge sp rs m n ->
+  numbering_holds bc' valu ge sp rs m' (kill_all_loads n).
 Proof.
-  intros. eapply kill_equations_hold; eauto.
-  unfold filter_loads; intros. inv H1.
-  1: constructor; rewrite <- H2; apply op_depends_on_memory_correct; auto.
-  all: discriminate.
+  intros; constructor; simpl; intros.
+- constructor; simpl; intros; eauto with cse.
+  destruct e. exploit kill_eqs_charact; eauto. intros [A B]. eauto with cse.
+- destruct eq. exploit kill_eqs_charact; eauto. intros [A B].
+  exploit num_holds_eq; eauto. intros H1; inv H1.
+  * inv H3. econstructor. econstructor. erewrite <- H1; apply op_depends_on_memory_correct; auto.
+    simpl in A; congruence.
+  * inv H4.  econstructor. econstructor. erewrite <- H1; apply op_depends_on_memory_correct; auto.
+    auto. simpl in A; congruence.
+- eauto with cse.
 Qed.
 
 Lemma kill_loads_after_store_holds:
-  forall valu ge sp rs m n addr args a chunk v m' bc approx ae am,
-  numbering_holds valu ge (Vptr sp Ptrofs.zero) rs m n ->
+  forall rm valu ge sp rs m n addr args a chunk v m' bc approx ae am
+  (ROHYP: romatch bc m rm),
+  numbering_holds bc valu ge (Vptr sp Ptrofs.zero) rs m n ->
   eval_addressing ge (Vptr sp Ptrofs.zero) addr rs##args = Some a ->
   Mem.storev chunk m a v = Some m' ->
   genv_match bc ge ->
   bc sp = BCstack ->
   ematch bc rs ae ->
   approx = VA.State ae am ->
-  numbering_holds valu ge (Vptr sp Ptrofs.zero) rs m'
-                           (kill_loads_after_store approx n chunk addr args).
+  numbering_holds bc valu ge (Vptr sp Ptrofs.zero) rs m'
+                           (kill_loads_after_store rm approx n chunk addr args).
 Proof.
   intros. apply kill_equations_hold with m; auto.
   intros. unfold filter_after_store in H6; inv H7.
@@ -519,11 +576,14 @@ Proof.
   destruct a0; simpl in H9; try discriminate.
   simpl.
   rewrite negb_false_iff in H6. unfold aaddressing in H6.
-  eapply Mem.load_store_other. eauto.
-  eapply pdisjoint_sound. eauto.
-  apply match_aptr_of_aval. eapply eval_static_addressing_sound; eauto.
-  erewrite <- regs_valnums_sound by eauto. eauto with va.
-  apply match_aptr_of_aval. eapply eval_static_addressing_sound; eauto with va.
+  exploit orb_prop; eauto. clear H6; destruct 1 as [H6 | H6].
+  + exploit Mem.load_store_readonly; eauto.
+    eapply is_ro_ptr_sound; eauto.
+    exploit match_aptr_of_aval; eauto.
+  + eapply Mem.load_store_other. eauto.
+    eapply pdisjoint_sound. eauto.
+    apply match_aptr_of_aval; eauto.
+    apply match_aptr_of_aval. simpl. eapply eval_static_addressing_sound; eauto with va.
 (*
 - eapply load_notrap1_eval_to; assumption.
 - destruct (regs_valnums n vl) as [rl|] eqn:RV; try discriminate.
@@ -556,14 +616,17 @@ Proof.
 - destruct ptr64; auto.
 Qed.
 
+
 Lemma add_store_result_hold:
-  forall valu1 ge sp rs m' n addr args a chunk m src bc ae approx am,
-  numbering_holds valu1 ge sp rs m' n ->
-  eval_addressing ge sp addr rs##args = Some a ->
+  forall valu1 ge sp rs m' n addr args a chunk m src (bc:block_classification) ae approx am
+  (BCSP: bc sp = BCstack)
+  (GE: genv_match bc ge),
+  numbering_holds bc valu1 ge (Vptr sp Ptrofs.zero) rs m' n ->
+  eval_addressing ge (Vptr sp Ptrofs.zero) addr rs##args = Some a ->
   Mem.storev chunk m a rs#src = Some m' ->
   ematch bc rs ae ->
   approx = VA.State ae am ->
-  exists valu2, numbering_holds valu2 ge sp rs m' (add_store_result approx n chunk addr args src).
+  exists valu2, numbering_holds bc valu2 ge (Vptr sp Ptrofs.zero) rs m' (add_store_result approx n chunk addr args src).
 Proof.
   unfold add_store_result; intros.
   unfold avalue; rewrite H3.
@@ -573,54 +636,49 @@ Proof.
   exploit valnum_reg_holds; eauto. intros (valu2 & A & B & C & D & E).
   exploit valnum_regs_holds; eauto. intros (valu3 & P & Q & R & S & T).
   exists valu3. constructor; simpl; intros.
-+ constructor; simpl; intros; eauto with cse.
-  destruct H4; eauto with cse. subst e. split.
-  eapply Pos.lt_le_trans; eauto.
-  red; simpl; intros. auto.
-+ destruct H4; eauto with cse. subst eq. apply eq_holds_lessdef with (Val.load_result chunk rs#src).
-  apply load_eval_to with a. rewrite <- Q; auto.
-  destruct a; try discriminate. simpl. eapply Mem.load_store_same; eauto.
-  rewrite B. rewrite R by auto. apply store_normalized_range_sound with bc.
-  rewrite <- B. eapply vmatch_ge. apply vincl_ge; eauto. apply H2.
-+ eauto with cse.
-
+  + constructor; simpl; intros; eauto with cse.
+    destruct H4; eauto with cse. subst e. split.
+    eapply Pos.lt_le_trans; eauto.
+    red; simpl; intros. auto.
+  + destruct H4; eauto with cse. subst eq. apply eq_holds_lessdef with (Val.load_result chunk rs#src).
+    apply load_eval_to with a. rewrite <- Q; auto.
+    destruct a; try discriminate. simpl. eapply Mem.load_store_same; eauto.
+    eapply eval_static_addressing_sound; eauto with va.
+    rewrite B. rewrite R by auto. apply store_normalized_range_sound with bc.
+    rewrite <- B. eapply vmatch_ge. apply vincl_ge; eauto. apply H2.
+  + eauto with cse.
 - exists valu1; auto.
 Qed.
 
-Lemma kill_loads_after_storebytes_holds:
-  forall valu ge sp rs m n dst b ofs bytes m' bc approx ae am sz,
-  numbering_holds valu ge (Vptr sp Ptrofs.zero) rs m n ->
+Lemma kill_loads_after_storebytes_holds rm valu ge sp rs m n dst b ofs bytes m' bc sz
+  (ROHYP: romatch bc m rm):
+  numbering_holds bc valu ge (Vptr sp Ptrofs.zero) rs m n ->
   pmatch bc b ofs dst ->
   Mem.storebytes m b (Ptrofs.unsigned ofs) bytes = Some m' ->
   genv_match bc ge ->
   bc sp = BCstack ->
-  ematch bc rs ae ->
-  approx = VA.State ae am ->
   length bytes = Z.to_nat sz -> sz >= 0 ->
-  numbering_holds valu ge (Vptr sp Ptrofs.zero) rs m'
-                           (kill_loads_after_storebytes approx n dst sz).
+  numbering_holds bc valu ge (Vptr sp Ptrofs.zero) rs m'
+                           (kill_loads_after_storebytes rm n dst sz).
 Proof.
-  intros. apply kill_equations_hold with m; auto.
-  intros. unfold filter_after_store in H8; inv H9.
-- constructor. rewrite <- H10. apply op_valid_pointer_eq.
-  (* BEGIN TODO: put this in a separate lemma ? *)
-  intros b0 z; cut (Mem.valid_pointer m' b0 z = true <-> Mem.valid_pointer m b0 z = true).
-  { destruct (Mem.valid_pointer _ _ _), (Mem.valid_pointer _ _ _); intuition congruence. }
-  rewrite! Mem.valid_pointer_valid_access. split.
-  + intros; eapply Mem.storebytes_valid_access_2; eauto.
-  + intros; eapply Mem.storebytes_valid_access_1; eauto.
-  (* END TODO *)
+  intros H H0 H1 H2 H3 H4 H5. apply kill_equations_hold with m; auto.
+  intros r v H6 H7. unfold filter_after_store in H6; inv H7.
+- constructor. rewrite <- H8. apply op_valid_pointer_eq.
+  intros; exploit Mem.storebytes_preserv_valid; eauto.
 - destruct (regs_valnums n vl) as [rl|] eqn:RV; try discriminate.
-  econstructor; eauto. rewrite <- H11.
-  destruct a; simpl in H10; try discriminate.
+  econstructor; eauto. rewrite <- H9.
+  destruct a; simpl in H8; try discriminate.
   simpl.
-  rewrite negb_false_iff in H8.
-  eapply Mem.load_storebytes_other. eauto.
-  rewrite H6. rewrite Z2Nat.id by lia.
-  eapply pdisjoint_sound. eauto.
-  unfold aaddressing. apply match_aptr_of_aval. eapply eval_static_addressing_sound; eauto.
-  erewrite <- regs_valnums_sound by eauto. eauto with va.
-  auto.
+  rewrite negb_false_iff in H6.
+  exploit orb_prop; eauto. clear H6; destruct 1 as [H6 | H6].
+  * exploit Mem.load_storebytes_readonly; eauto.
+    eapply is_ro_ptr_sound; eauto.
+    eapply match_aptr_of_aval; eauto.
+  * eapply Mem.load_storebytes_other. eauto.
+    rewrite H4. rewrite Z2Nat.id by lia.
+    eapply pdisjoint_sound. eauto.
+    apply match_aptr_of_aval; eauto.
+    auto.
 (*
 - eapply load_notrap1_eval_to; assumption.
 - destruct (regs_valnums n vl) as [rl|] eqn:RV; try discriminate.
@@ -704,12 +762,13 @@ Proof with (try discriminate).
 Qed.
 
 Lemma shift_memcpy_eq_holds:
-  forall src dst sz e e' m sp bytes m' valu ge,
+  forall (bc:block_classification) src dst sz e e' m sp bytes m' valu ge
+  (BCSP: bc sp = BCstack),
   shift_memcpy_eq src sz (dst - src) e = Some e' ->
   Mem.loadbytes m sp src sz = Some bytes ->
   Mem.storebytes m sp dst bytes = Some m' ->
-  equation_holds valu ge (Vptr sp Ptrofs.zero) m e ->
-  equation_holds valu ge (Vptr sp Ptrofs.zero) m' e'.
+  equation_holds bc valu ge (Vptr sp Ptrofs.zero) m e ->
+  equation_holds bc valu ge (Vptr sp Ptrofs.zero) m' e'.
 Proof with (try discriminate).
   intros. set (delta := dst - src) in *. unfold shift_memcpy_eq in H.
   destruct e as [l strict rhs] eqn:E.
@@ -733,15 +792,17 @@ Proof with (try discriminate).
   }
   inv H2.
 + inv H3. exploit eval_addressing_Ainstack_inv; eauto. intros [E1 E2].
-  simpl in E2; rewrite Ptrofs.add_zero_l in E2. subst a.
+  simpl in E2; rewrite Ptrofs.add_zero_l in E2. subst.
   apply eq_holds_strict. econstructor. rewrite eval_addressing_Ainstack.
   simpl. rewrite Ptrofs.add_zero_l. eauto.
   apply LD; auto.
+  repeat constructor; auto.
 + inv H4. exploit eval_addressing_Ainstack_inv; eauto. intros [E1 E2].
-  simpl in E2; rewrite Ptrofs.add_zero_l in E2. subst a.
+  simpl in E2; rewrite Ptrofs.add_zero_l in E2. subst.
   apply eq_holds_lessdef with v; auto.
   econstructor. rewrite eval_addressing_Ainstack. simpl. rewrite Ptrofs.add_zero_l. eauto.
   apply LD; auto.
+  repeat constructor; auto.
 Qed.
 
 Lemma add_memcpy_eqs_charact:
@@ -761,13 +822,13 @@ Lemma add_memcpy_holds:
   forall m bsrc osrc sz bytes bdst odst m' valu ge sp rs n1 n2 bc asrc adst,
   Mem.loadbytes m bsrc (Ptrofs.unsigned osrc) sz = Some bytes ->
   Mem.storebytes m bdst (Ptrofs.unsigned odst) bytes = Some m' ->
-  numbering_holds valu ge (Vptr sp Ptrofs.zero) rs m n1 ->
-  numbering_holds valu ge (Vptr sp Ptrofs.zero) rs m' n2 ->
+  numbering_holds bc valu ge (Vptr sp Ptrofs.zero) rs m n1 ->
+  numbering_holds bc valu ge (Vptr sp Ptrofs.zero) rs m' n2 ->
   pmatch bc bsrc osrc asrc ->
   pmatch bc bdst odst adst ->
   bc sp = BCstack ->
   Ple (num_next n1) (num_next n2) ->
-  numbering_holds valu ge (Vptr sp Ptrofs.zero) rs m' (add_memcpy n1 n2 asrc adst sz).
+  numbering_holds bc valu ge (Vptr sp Ptrofs.zero) rs m' (add_memcpy n1 n2 asrc adst sz).
 Proof.
   intros. unfold add_memcpy.
   destruct asrc; auto; destruct adst; auto.
@@ -801,13 +862,14 @@ Variable rs: regset.
 Variable m: mem.
 Variable sem: A -> list val -> option V.
 Hypothesis f_sound:
-  forall eqs valu op args op' args',
-  (forall v rhs, eqs v = Some rhs -> rhs_eval_to valu ge sp m rhs (valu v)) ->
+  forall eqs bc valu op args op' args',
+  (forall v rhs, eqs v = Some rhs -> rhs_eval_to bc valu ge sp m rhs (valu v)) ->
   f eqs op args = Some(op', args') ->
   sem op' (map valu args') = sem op (map valu args).
+Variable bc: block_classification.
 Variable n: numbering.
 Variable valu: valnum -> val.
-Hypothesis n_holds: numbering_holds valu ge sp rs m n.
+Hypothesis n_holds: numbering_holds bc valu ge sp rs m n.
 
 Lemma reduce_rec_sound:
   forall niter op args op' rl' res,
@@ -819,18 +881,18 @@ Proof.
   discriminate.
   destruct (f (fun v : valnum => find_valnum_num v (num_eqs n)) op args)
            as [[op1 args1] | ] eqn:?.
-  assert (sem op1 (map valu args1) = Some res).
-    rewrite <- H0. eapply f_sound; eauto.
-    simpl; intros.
-    exploit num_holds_eq; eauto.
-    eapply find_valnum_num_charact; eauto with cse.
-    intros EH; inv EH; auto.
-  destruct (reduce_rec A f n niter op1 args1) as [[op2 rl2] | ] eqn:?.
-  inv H. eapply IHniter; eauto.
-  destruct (regs_valnums n args1) as [rl|] eqn:?.
-  inv H. erewrite regs_valnums_sound; eauto.
-  discriminate.
-  discriminate.
+  + assert (sem op1 (map valu args1) = Some res).
+    - rewrite <- H0. eapply f_sound; eauto.
+      simpl; intros.
+      exploit num_holds_eq; eauto.
+      eapply find_valnum_num_charact; eauto with cse.
+      intros EH; inv EH; eauto.
+    - destruct (reduce_rec A f n niter op1 args1) as [[op2 rl2] | ] eqn:?.
+      inv H. eapply IHniter; eauto.
+      destruct (regs_valnums n args1) as [rl|] eqn:?.
+      inv H. erewrite regs_valnums_sound; eauto.
+      discriminate.
+  + discriminate.
 Qed.
 
 Lemma reduce_sound:
@@ -859,15 +921,16 @@ Variable rs: regset.
 Variable m: mem.
 Variable sem: A -> list val -> option val.
 Hypothesis f_sound:
-  forall eqs valu op args op' args' r,
-  (forall v rhs, eqs v = Some rhs -> rhs_eval_to valu ge sp m rhs (valu v)) ->
+  forall eqs bc valu op args op' args' r,
+  (forall v rhs, eqs v = Some rhs -> rhs_eval_to bc valu ge sp m rhs (valu v)) ->
   f eqs op args = Some(op', args') ->
   sem op (map valu args) = Some r ->
   exists r',
   sem op' (map valu args') = Some r' /\ Val.lessdef r r'.
+Variable bc: block_classification.
 Variable n: numbering.
 Variable valu: valnum -> val.
-Hypothesis n_holds: numbering_holds valu ge sp rs m n.
+Hypothesis n_holds: numbering_holds bc valu ge sp rs m n.
 
 Lemma reduce_rec_lessdef_sound:
   forall niter op args op' rl' r,
@@ -881,23 +944,23 @@ Proof.
   destruct (f (fun v : valnum => find_valnum_num v (num_eqs n)) op args)
            as [[op1 args1] | ] eqn:?; try discriminate.
   assert (exists r': val, sem op1 (map valu args1) = Some r' /\ Val.lessdef r r').
-  { exploit f_sound.
-    simpl; intros.
-    exploit num_holds_eq; eauto.
-    eapply find_valnum_num_charact; eauto with cse.
-    eapply H1.
-    intros EH; inv EH; auto. eexact H3. eexact Heqo. eexact H0.
-    intros. eauto.
-  }
-  destruct (reduce_rec A f n niter op1 args1) as [[op2 rl2] | ] eqn:?.
-  destruct H1. destruct H1.
-  exploit IHniter. eexact Heqo0. eexact H1. inv H.
-  intros. destruct H. destruct H. exists x0. split; eauto.
-  eapply Val.lessdef_trans. eexact H2. eexact H3.
-  destruct (regs_valnums n args1) as [rl|] eqn:?; try discriminate.
-  inv H. erewrite regs_valnums_sound; eauto.
+  - exploit f_sound.
+    + simpl; intros.
+      exploit num_holds_eq; eauto.
+      eapply find_valnum_num_charact; eauto with cse.
+      eapply H1.
+      intros EH; inv EH; eauto.
+    + eexact Heqo.
+    + eexact H0.
+    + intros. eauto.
+  - destruct (reduce_rec A f n niter op1 args1) as [[op2 rl2] | ] eqn:?.
+    destruct H1. destruct H1.
+    exploit IHniter. eexact Heqo0. eexact H1. inv H.
+    intros. destruct H. destruct H. exists x0. split; eauto.
+    eapply Val.lessdef_trans. eexact H2. eexact H3.
+    destruct (regs_valnums n args1) as [rl|] eqn:?; try discriminate.
+    inv H. erewrite regs_valnums_sound; eauto.
 Qed.
-
 
 Lemma reduce_lessdef_sound:
   forall op rl vl op' rl' r,
@@ -922,22 +985,22 @@ End REDUCELD.
   satisfiability at [pc']. *)
 
 Theorem analysis_correct_1:
-  forall ge sp rs m f vapprox approx pc pc' i,
-  analyze f vapprox = Some approx ->
+  forall bc ge sp rs m f rm vapprox approx pc pc' i,
+  analyze f rm vapprox = Some approx ->
   f.(fn_code)!pc = Some i -> In pc' (successors_instr i) ->
-  (exists valu, numbering_holds valu ge sp rs m (transfer f vapprox pc approx!!pc)) ->
-  (exists valu, numbering_holds valu ge sp rs m approx!!pc').
+  (exists valu, numbering_holds bc valu ge sp rs m (transfer f rm vapprox pc approx!!pc)) ->
+  (exists valu, numbering_holds bc valu ge sp rs m approx!!pc').
 Proof.
   intros.
-  assert (Numbering.ge approx!!pc' (transfer f vapprox pc approx!!pc)).
+  assert (Numbering.ge approx!!pc' (transfer f rm vapprox pc approx!!pc)).
     eapply Solver.fixpoint_solution; eauto.
-  destruct H2 as [valu NH]. exists valu; apply H3. auto.
+  destruct H2 as (valu & NH). exists valu; apply H3. auto.
 Qed.
 
 Theorem analysis_correct_entry:
-  forall ge sp rs m f vapprox approx,
-  analyze f vapprox = Some approx ->
-  exists valu, numbering_holds valu ge sp rs m approx!!(f.(fn_entrypoint)).
+  forall bc ge sp rs m f rm vapprox approx,
+  analyze f rm vapprox = Some approx ->
+  exists valu, numbering_holds bc valu ge sp rs m approx!!(f.(fn_entrypoint)).
 Proof.
   intros.
   replace (approx!!(f.(fn_entrypoint))) with Solver.L.top.
@@ -980,7 +1043,7 @@ Lemma sig_preserved:
 Proof.
   unfold transf_fundef; intros. destruct f; monadInv H; auto.
   unfold transf_function in EQ.
-  destruct (analyze f (vanalyze rm f)); try discriminate. inv EQ; auto.
+  destruct (analyze f rm (vanalyze rm f)); try discriminate. inv EQ; auto.
 Qed.
 
 Definition transf_function' (f: function) (approxs: PMap.t numbering) : function :=
@@ -1054,7 +1117,7 @@ Qed.
 *)
 
 Definition analyze (cu: program) (f: function) :=
-  CSE.analyze f (vanalyze (romem_for cu) f).
+  CSE.analyze f (romem_for cu) (vanalyze (romem_for cu) f).
 
 Inductive match_stackframes: list stackframe -> list stackframe -> Prop :=
   | match_stackframes_nil:
@@ -1063,7 +1126,8 @@ Inductive match_stackframes: list stackframe -> list stackframe -> Prop :=
       forall res sp pc rs f s rs' s' cu approx
            (LINK: linkorder cu prog)
            (ANALYZE: analyze cu f = Some approx)
-           (SAT: forall v m, exists valu, numbering_holds valu ge sp (rs#res <- v) m approx!!pc)
+           (SAT: forall v bc m, (** Restart from a fresh memory context after each call *)
+                  exists valu, numbering_holds bc valu ge sp (rs#res <- v) m approx!!pc)
            (RLD: regs_lessdef rs rs')
            (STACKS: match_stackframes s s'),
     match_stackframes
@@ -1072,18 +1136,20 @@ Inductive match_stackframes: list stackframe -> list stackframe -> Prop :=
 
 Inductive match_states: state -> state -> Prop :=
   | match_states_intro:
-      forall s sp pc rs m s' rs' m' f cu approx
+      forall bc s sp pc rs m s' rs' m' f cu approx
              (LINK: linkorder cu prog)
              (ANALYZE: analyze cu f = Some approx)
-             (SAT: exists valu, numbering_holds valu ge sp rs m approx!!pc)
+             (SOUND: sound_state_base vrelax cu ge bc (State s f sp pc rs m)) (** the abstract state remains synchronized with the numbering *)
+             (SAT: exists valu, numbering_holds bc valu ge sp rs m approx!!pc)
              (RLD: regs_lessdef rs rs')
              (MEXT: Mem.extends m m')
              (STACKS: match_stackframes s s'),
       match_states (State s f sp pc rs m)
                    (State s' (transf_function' f approx) sp pc rs' m')
   | match_states_call:
-      forall s f tf args m s' args' m' cu
+      forall bc s f tf args m s' args' m' cu
              (LINK: linkorder cu prog)
+             (SOUND: sound_state_base vrelax cu ge bc (Callstate s f args m))
              (STACKS: match_stackframes s s')
              (TFD: transf_fundef (romem_for cu) f = OK tf)
              (ARGS: Val.lessdef_list args args')
@@ -1107,86 +1173,96 @@ Ltac TransfInstr :=
         unfold option_map; rewrite H1; reflexivity ]
   end.
 
-(** The proof of simulation is a case analysis over the transition
-  in the source code. *)
+(** As usual, the proof of simulation is a case analysis over the transition in the source code. 
+
+  We need to prove that the CSE domain remains synchronized with the Value domain (at least on [bc]).
+  There are two cases in the proof:
+  - [NXT_SOUND] hypothesis enables to restart from a new ValueAnalysis on context switch.
+  - otherwise, we use [ValueAnalyse.sound_step_base] to step the ValueAnalysis on the current function.
+
+*)
 
 Lemma transf_step_correct:
   forall s1 t s2, step ge s1 t s2 ->
-  forall s1' (MS: match_states s1 s1') (SOUND: sound_state prog s1),
+  forall s1' (MS: match_states s1 s1') (NXT_SOUND: sound_state vrelax prog s2),
   exists s2', step tge s1' t s2' /\ match_states s2 s2'.
 Proof.
-  induction 1; intros; inv MS; try (TransfInstr; intro C).
+  intros s1 t s2 STEP. generalize STEP.
+  destruct 1; intros; inv MS; try (TransfInstr; intro C);
+  (* the tactical below makes ValueAnalysis step, using sound_step_base: this produces a SOUND2 hypothesis (with bc'=bc when possible). *)
+  try (exploit sound_step_base; eauto; intros (bc' & SOUND2 & EQbc); simpl in EQbc; rewrite H in EQbc; try (exploit EQbc; [ reflexivity | intros; subst; clear EQbc])); clear STEP.
 
-  (* Inop *)
-- econstructor; split.
-  eapply exec_Inop; eauto.
-  econstructor; eauto.
-  eapply analysis_correct_1; eauto. simpl; auto.
-  unfold transfer; rewrite H; auto.
+- (* Inop *)
+ eexists; split.
+ { eapply exec_Inop; eauto. }
+ econstructor; eauto.
+ eapply analysis_correct_1; eauto. simpl; auto.
+ unfold transfer; rewrite H; eauto.
 
-  (* Iop *)
-- destruct (is_trivial_op op) eqn:TRIV.
-+ (* unchanged *)
+- (* Iop *)
+ destruct (is_trivial_op op) eqn:TRIV.
+ + (* unchanged *)
   exploit eval_operation_lessdef. eapply regs_lessdef_regs; eauto. eauto. eauto.
   intros [v' [A B]].
   econstructor; split.
-  eapply exec_Iop with (v := v'); eauto.
-  rewrite <- A. apply eval_operation_preserved. exact symbols_preserved.
+  { eapply exec_Iop with (v := v'); eauto.
+    rewrite <- A. apply eval_operation_preserved. exact symbols_preserved. }
   econstructor; eauto.
-  eapply analysis_correct_1; eauto. simpl; auto.
-  unfold transfer; rewrite H.
-  destruct SAT as [valu NH]. eapply add_op_holds; eauto.
-  apply set_reg_lessdef; auto.
-+ (* possibly optimized *)
-  destruct (valnum_regs approx!!pc args) as [n1 vl] eqn:?.
-  destruct SAT as [valu1 NH1].
-  exploit valnum_regs_holds; eauto. intros (valu2 & NH2 & EQ & AG & P & Q).
-  destruct (find_rhs n1 (Op op vl)) as [r|] eqn:?.
-* (* replaced by move *)
-  exploit find_rhs_sound; eauto. intros (v' & EV & LD).
-  assert (v' = v) by (inv EV; congruence). subst v'.
-  econstructor; split.
-  eapply exec_Iop; eauto. simpl; eauto.
-  econstructor; eauto.
-  eapply analysis_correct_1; eauto. simpl; auto.
-  unfold transfer; rewrite H.
-  eapply add_op_holds; eauto.
-  apply set_reg_lessdef; auto.
-  eapply Val.lessdef_trans; eauto.
-* (* possibly simplified *)
-  destruct (reduce operation combine_op n1 op args vl) as [op' args'] eqn:?.
-  exploit (reduce_lessdef_sound operation combine_op ge sp rs m (fun op vl => eval_operation ge sp op vl m)); intros;eauto.
-  exploit combine_op_sound; eauto.
-  destruct H1 as (v' & EV' & LD').
-  exploit (eval_operation_lessdef). eapply regs_lessdef_regs; eauto. eexact MEXT. eexact EV'.
-  intros [v'' [EV'' LD'']].
-  econstructor; split.
-  eapply exec_Iop. eexact C. erewrite eval_operation_preserved. eexact EV''.
-  exact symbols_preserved.
-  econstructor; eauto.
-  eapply analysis_correct_1; eauto. simpl; auto.
-  unfold transfer; rewrite H.
-  eapply add_op_holds; eauto.
-  apply set_reg_lessdef; auto.
-  eapply (Val.lessdef_trans v v' v''); auto.
-- (* Iload *)
-  destruct (valnum_regs approx!!pc args) as [n1 vl] eqn:?.
-  destruct SAT as [valu1 NH1].
-  exploit valnum_regs_holds; eauto. intros (valu2 & NH2 & EQ & AG & P & Q).
-  destruct trap; inv H0.
+  * eapply analysis_correct_1; eauto. simpl; auto.
+   unfold transfer; rewrite H.
+   destruct SAT as (valu & NH).
+   exploit add_op_holds; eauto.
+  * apply set_reg_lessdef; auto.
+ + (* possibly optimized *)
+   destruct (valnum_regs approx!!pc args) as [n1 vl] eqn:?.
+   destruct SAT as (valu1 & NH1).
+   exploit valnum_regs_holds; eauto. intros (valu2 & NH2 & EQ & AG & P & Q).
+   destruct (find_rhs n1 (Op op vl)) as [r|] eqn:?.
+   * (* replaced by move *)
+     exploit find_rhs_sound; eauto. intros (rh0 & v' & REQ & EV & LD).
+     assert (v' = v). { inv EV; simpl in *; try congruence. } subst v'.
+     econstructor; split.
+     { eapply exec_Iop; eauto. simpl; eauto. }
+     econstructor; eauto.
+     eapply analysis_correct_1; eauto. simpl; auto.
+     unfold transfer; rewrite H.
+     eapply add_op_holds; eauto.
+     apply set_reg_lessdef; auto.
+     eapply Val.lessdef_trans; eauto.
+  * (* possibly simplified *)
+    destruct (reduce operation combine_op n1 op args vl) as [op' args'] eqn:?.
+    exploit (reduce_lessdef_sound operation combine_op ge sp rs m (fun op vl => eval_operation ge sp op vl m)); intros; eauto.
+    exploit combine_op_sound; eauto.
+    destruct H1 as (v' & EV' & LD').
+    exploit (eval_operation_lessdef). eapply regs_lessdef_regs; eauto. eexact MEXT. eexact EV'.
+    intros [v'' [EV'' LD'']].
+    econstructor; split.
+    { eapply exec_Iop. eexact C. erewrite eval_operation_preserved. eexact EV''.
+      exact symbols_preserved. }
+    econstructor; eauto.
+    eapply analysis_correct_1; eauto. simpl; auto.
+    unfold transfer; rewrite H.
+    eapply add_op_holds; eauto.
+    apply set_reg_lessdef; auto.
+    eapply (Val.lessdef_trans v v' v''); auto.
 
-  + (* TRAP *)
-    { destruct (find_rhs n1 (Load chunk addr vl)) as [r|] eqn:?.
+- (* Iload *)
+   destruct (valnum_regs approx!!pc args) as [n1 vl] eqn:?.
+   destruct SAT as (valu1 & NH1).
+   exploit valnum_regs_holds; eauto. intros (valu2 & NH2 & EQ & AG & P & Q).
+   destruct trap; inv H0.
+   + (* TRAP *)
+      destruct (find_rhs n1 (Load chunk addr vl _)) as [r|] eqn:?.
       * (* replaced by move *)
-        exploit find_rhs_sound; eauto. intros (v' & EV & LD).
-        assert (v' = v) by (inv EV; congruence). subst v'.
+        exploit find_rhs_sound; eauto. intros (rh0' & v' & REQ & EV & LD).
+        assert (v' = v). { inv EV; simpl in *; try congruence. } subst v'.
         econstructor; split.
         eapply exec_Iop; eauto. simpl; eauto.
-        econstructor; eauto.
-        eapply analysis_correct_1; eauto. simpl; auto.
-        unfold transfer; rewrite H.
-        eapply add_load_holds; eauto.
-        apply set_reg_lessdef; auto. eapply Val.lessdef_trans; eauto.
+        inv SOUND; econstructor; eauto.
+        -- eapply analysis_correct_1; eauto. simpl; auto.
+           unfold transfer; rewrite H.
+           eapply add_load_holds; eauto.
+        -- apply set_reg_lessdef; auto. eapply Val.lessdef_trans; eauto.
       * (* load is preserved, but addressing is possibly simplified *)
         destruct (reduce addressing combine_addr n1 addr args vl) as [addr' args'] eqn:?.
         assert (ADDR: eval_addressing ge sp addr' rs##args' = Some a).
@@ -1200,58 +1276,49 @@ Proof.
         intros [v' [X Y]].
         econstructor; split.
         eapply exec_Iload; eauto. eapply has_loaded_normal; eauto.
-        econstructor; eauto.
-        eapply analysis_correct_1; eauto. simpl; auto.
-        unfold transfer; rewrite H.
-        eapply add_load_holds; eauto.
-        apply set_reg_lessdef; auto. }
-
-  + (* NOTRAP1 *)
-    { assert (exists a' : val,
+        inv SOUND; econstructor; eauto.
+        -- eapply analysis_correct_1; eauto. simpl; auto.
+           unfold transfer; rewrite H.
+           eapply add_load_holds; eauto.
+        -- apply set_reg_lessdef; auto.
+   + (* NOTRAP1 *)
+      assert (exists a' : val,
          eval_addressing ge sp addr rs' ## args = Some a' /\ Val.lessdef a a')
-         as Haa'.    
-      apply eval_addressing_lessdef with (vl1 := rs ## args).
-      apply regs_lessdef_regs; assumption.
-      assumption.
+         as Haa'.
+      { apply eval_addressing_lessdef with (vl1 := rs ## args).
+        apply regs_lessdef_regs; assumption.
+        assumption. }
       destruct Haa' as [a' [Ha'1 Ha'2]].
-
       assert (
       exists v' : val,
           Mem.loadv chunk m' a' = Some v' /\ Val.lessdef v v') as Hload' by
       (apply Mem.loadv_extends with (m1 := m) (addr1 := a); assumption).
       destruct Hload' as [v' [Hv'1 Hv'2]].
-
       econstructor. split.
       eapply exec_Iload; eauto. eapply has_loaded_normal; eauto.
-      try (rewrite eval_addressing_preserved with (ge1 := ge); auto; exact symbols_preserved).
-
+      (try (rewrite eval_addressing_preserved with (ge1 := ge); auto; exact symbols_preserved)).
       econstructor; eauto.
-      eapply analysis_correct_1; eauto. simpl; eauto.
-      unfold transfer. rewrite H.
-      exists valu1.
-      apply set_unknown_holds.
-      assumption.
-      apply set_reg_lessdef; assumption.
-    }
-
-  + (* NOTRAP2 *)
-    destruct (eval_addressing) eqn:EVAL in LOAD.
-    * specialize (LOAD v).
-      assert (exists a' : val,
+      -- eapply analysis_correct_1; eauto. simpl; eauto.
+         unfold transfer. rewrite H.
+         exists valu1.
+         apply set_unknown_holds.
+         assumption.
+      -- apply set_reg_lessdef; assumption.
+   + (* NOTRAP2 *)
+     destruct (eval_addressing) eqn:EVAL in LOAD.
+     * specialize (LOAD v).
+       assert (exists a' : val,
          eval_addressing ge sp addr rs' ## args = Some a' /\ Val.lessdef v a')
-         as Haa'.    
-      apply eval_addressing_lessdef with (vl1 := rs ## args).
-      apply regs_lessdef_regs; assumption.
-      assumption.
-      destruct Haa' as [a' [Ha'1 Ha'2]].
-
+         as Haa'.
+       apply eval_addressing_lessdef with (vl1 := rs ## args).
+       apply regs_lessdef_regs; assumption.
+       assumption.
+       destruct Haa' as [a' [Ha'1 Ha'2]].
       destruct (Mem.loadv chunk m' a') eqn:Hload'.
-
       {
         econstructor. split.
         eapply exec_Iload; eauto. eapply has_loaded_normal; eauto.
         try (rewrite eval_addressing_preserved with (ge1 := ge); auto; exact symbols_preserved).
-        
         econstructor; eauto.
         eapply analysis_correct_1; eauto. simpl; eauto.
         unfold transfer. rewrite H.
@@ -1266,7 +1333,6 @@ Proof.
         try (intros a EVAL';
           rewrite eval_addressing_preserved with (ge1 := ge) in EVAL'; [| exact symbols_preserved];
           inv Ha'2; rewrite Ha'1 in EVAL'; inv EVAL'; auto).
-        
         econstructor; eauto.
         eapply analysis_correct_1; eauto. simpl; eauto.
         unfold transfer. rewrite H.
@@ -1277,14 +1343,13 @@ Proof.
         constructor. assumption.
       }
     * econstructor. split.
-      -- eapply exec_Iload; eauto. eapply has_loaded_default; eauto.
+      ++ eapply exec_Iload; eauto. eapply has_loaded_default; eauto.
          rewrite eval_addressing_preserved with (ge1 := ge).
          intros a EVAL'. eapply eval_addressing_lessdef_none with (vl1 := rs ## args) in EVAL.
          erewrite EVAL in EVAL'. congruence.
          apply regs_lessdef_regs; assumption.
          exact symbols_preserved.
-
-      -- econstructor; eauto.
+      ++ econstructor; eauto.
          eapply analysis_correct_1; eauto. simpl; eauto.
          unfold transfer. rewrite H.
          exists valu1.
@@ -1292,47 +1357,48 @@ Proof.
          assumption.
          apply set_reg_lessdef.
          constructor. assumption.
-  
+
 - (* Istore *)
-  destruct (valnum_regs approx!!pc args) as [n1 vl] eqn:?.
-  destruct SAT as [valu1 NH1].
-  exploit valnum_regs_holds; eauto. intros (valu2 & NH2 & EQ & AG & P & Q).
-  destruct (reduce addressing combine_addr n1 addr args vl) as [addr' args'] eqn:?.
-  assert (ADDR: eval_addressing ge sp addr' rs##args' = Some a).
-  { eapply reduce_sound with (sem := fun addr vl => eval_addressing ge sp addr vl); eauto.
-    intros; eapply combine_addr_sound; eauto. }
-  exploit eval_addressing_lessdef. apply regs_lessdef_regs; eauto. eexact ADDR.
-  intros [a' [A B]].
-  assert (ADDR': eval_addressing tge sp addr' rs'##args' = Some a').
-  { rewrite <- A. apply eval_addressing_preserved. exact symbols_preserved. }
-  exploit Mem.storev_extends; eauto. intros [m'' [X Y]].
-  econstructor; split.
-  eapply exec_Istore; eauto.
-  econstructor; eauto.
-  eapply analysis_correct_1; eauto. simpl; auto.
-  unfold transfer; rewrite H.
-  InvSoundState.
-  eapply add_store_result_hold; eauto.
-  eapply kill_loads_after_store_holds; eauto.
+ destruct (valnum_regs approx!!pc args) as [n1 vl] eqn:?.
+ destruct SAT as [valu1 NH1].
+ exploit valnum_regs_holds; eauto. intros (valu2 & NH2 & EQ & AG & P & Q).
+ destruct (reduce addressing combine_addr n1 addr args vl) as [addr' args'] eqn:?.
+ assert (ADDR: eval_addressing ge sp addr' rs##args' = Some a).
+ { eapply reduce_sound with (sem := fun addr vl => eval_addressing ge sp addr vl); eauto.
+   intros; eapply combine_addr_sound; eauto. }
+ exploit eval_addressing_lessdef. apply regs_lessdef_regs; eauto. eexact ADDR.
+ intros [a' [A B]].
+ assert (ADDR': eval_addressing tge sp addr' rs'##args' = Some a').
+ { rewrite <- A. apply eval_addressing_preserved. exact symbols_preserved. }
+ exploit Mem.storev_extends; eauto. intros [m'' [X Y]].
+ econstructor; split.
+ { eapply exec_Istore; eauto. }
+ inv SOUND; econstructor; eauto.
+ eapply analysis_correct_1; eauto. simpl; auto.
+ unfold transfer; rewrite H.
+ eapply add_store_result_hold; eauto.
+ eapply kill_loads_after_store_holds; eauto.
 
 - (* Icall *)
   exploit find_function_translated; eauto. intros (cu' & tf & FIND' & TRANSF' & LINK').
   econstructor; split.
-  eapply exec_Icall; eauto.
-  eapply sig_preserved; eauto.
+  { eapply exec_Icall; eauto.
+    eapply sig_preserved; eauto. }
+  clear SOUND bc' SOUND2 EQbc. inv NXT_SOUND. destruct (H1 _ LINK') as (bc' & SOUND). clear H1.
   econstructor; eauto.
-  eapply match_stackframes_cons with (cu := cu); eauto.
-  intros. eapply analysis_correct_1; eauto. simpl; auto.
-  unfold transfer; rewrite H.
-  exists (fun _ => Vundef); apply empty_numbering_holds.
-  apply regs_lessdef_regs; auto.
+  -- eapply match_stackframes_cons with (cu := cu); eauto.
+     intros. eapply analysis_correct_1; eauto. simpl; auto.
+     unfold transfer; rewrite H.
+     exists (fun _ => Vundef); apply empty_numbering_holds.
+  -- apply regs_lessdef_regs; auto.
 
 - (* Itailcall *)
   exploit find_function_translated; eauto. intros (cu' & tf & FIND' & TRANSF' & LINK').
   exploit Mem.free_parallel_extends; eauto. intros [m'' [A B]].
   econstructor; split.
-  eapply exec_Itailcall; eauto.
-  eapply sig_preserved; eauto.
+  { eapply exec_Itailcall; eauto.
+    eapply sig_preserved; eauto. }
+  clear SOUND bc' SOUND2 EQbc. inv NXT_SOUND. destruct (H1 _ LINK') as (bc' & SOUND). clear H1.
   econstructor; eauto.
   apply regs_lessdef_regs; auto.
 
@@ -1346,59 +1412,55 @@ Proof.
   eapply eval_builtin_args_preserved with (ge1 := ge); eauto. exact symbols_preserved.
   eapply external_call_symbols_preserved; eauto. apply senv_preserved.
   econstructor; eauto.
-  eapply analysis_correct_1; eauto. simpl; auto.
-* unfold transfer; rewrite H.
-  destruct SAT as [valu NH].
-  assert (CASE1: exists valu, numbering_holds valu ge sp (regmap_setres res vres rs) m' empty_numbering).
-  { exists valu; apply empty_numbering_holds. }
-  assert (CASE2: m' = m -> exists valu, numbering_holds valu ge sp (regmap_setres res vres rs) m' (set_res_unknown approx#pc res)).
-  { intros. subst m'. exists valu. apply set_res_unknown_holds; auto. }
-  assert (CASE3: exists valu, numbering_holds valu ge sp (regmap_setres res vres rs) m'
-                         (set_res_unknown (kill_all_loads approx#pc) res)).
-  { exists valu. apply set_res_unknown_holds. eapply kill_all_loads_hold; eauto. }
-  destruct ef.
-  + apply CASE1.
-  + destruct (lookup_builtin_function name sg) as [bf|] eqn:LK.
-    ++ apply CASE2. simpl in H1; red in H1; rewrite LK in H1; inv H1. auto.
-    ++ apply CASE3.
-  + apply CASE1.
-  + apply CASE2; inv H1; auto.
-  + apply CASE3.
-  + apply CASE1.
-  + apply CASE1.
-  + inv H0; auto. inv H3; auto. inv H4; auto.
-    simpl in H1. inv H1.
-    exists valu.
-    apply set_res_unknown_holds.
-    InvSoundState. unfold vanalyze; rewrite AN.
-    assert (pmatch bc bsrc osrc (aaddr_arg (VA.State ae am) a0))
-    by (eapply aaddr_arg_sound_1; eauto).
-    assert (pmatch bc bdst odst (aaddr_arg (VA.State ae am) a1))
-    by (eapply aaddr_arg_sound_1; eauto).
-    eapply add_memcpy_holds; eauto.
-    eapply kill_loads_after_storebytes_holds; eauto.
-    eapply Mem.loadbytes_length; eauto.
-    simpl. apply Ple_refl.
-  + apply CASE2; inv H1; auto.
-  + apply CASE2; inv H1; auto.
-  + apply CASE1.
-  + apply CASE2; inv H1; auto.
-  + apply CASE2; inv H1; auto.
-* apply set_res_lessdef; auto.
+  * eapply analysis_correct_1; eauto; simpl; auto.
+   unfold transfer; rewrite H.
+   destruct SAT as [valu NH].
+   assert (CASE1: exists valu, numbering_holds bc' valu ge sp (regmap_setres res vres rs) m' empty_numbering).
+   { exists valu; apply empty_numbering_holds. }
+   assert (CASE2: m' = m -> bc' = bc -> exists valu, numbering_holds bc' valu ge sp (regmap_setres res vres rs) m' (set_res_unknown approx#pc res)).
+   { intros. subst. exists valu. apply set_res_unknown_holds; auto. }
+   assert (CASE3: exists valu, numbering_holds bc' valu ge sp (regmap_setres res vres rs) m'
+                          (set_res_unknown (kill_all_loads approx#pc) res)).
+   { intros; subst. exists valu. apply set_res_unknown_holds. eapply kill_all_loads_hold; eauto. }
+   (* NB: if needed below, look at H1 for knowing [ef] remaining cases *)
+   destruct ef; try ((apply CASE1; fail) || (apply CASE3; auto; fail) || (apply CASE2; inv H1; auto; fail)).
+   + (* EF_builtin *) destruct (lookup_builtin_function name sg) as [bf|] eqn:LK.
+     ++ (* Some bf *) apply CASE2; auto. simpl in H1. red in H1; rewrite LK in H1; inv H1; auto.
+        apply EQbc; simpl. rewrite LK; auto.
+     ++ (* None *) apply CASE3.
+   + (* EF_memcpy *) inv H0; auto. inv H3; auto. inv H4; auto.
+     simpl in H1. inv H1.
+     exists valu.
+     apply set_res_unknown_holds.
+     inv SOUND.
+     unfold vanalyze, vrelax in *; rewrite AN.
+     assert (pmatch bc bsrc osrc (aaddr_arg (VA.State ae am) a0))
+     by (eapply aaddr_arg_sound_1; eauto).
+     assert (pmatch bc bdst odst (aaddr_arg (VA.State ae am) a1))
+     by (eapply aaddr_arg_sound_1; eauto).
+     exploit EQbc; auto; intros; subst.
+     eapply add_memcpy_holds; eauto.
+     ++ eapply kill_loads_after_storebytes_holds; eauto.
+        eapply Mem.loadbytes_length; eauto.
+     ++ simpl. apply Ple_refl.
+  * apply set_res_lessdef; auto.
 
 - (* Icond *)
   destruct (valnum_regs approx!!pc args) as [n1 vl] eqn:?.
   elim SAT; intros valu1 NH1.
   exploit valnum_regs_holds; eauto. intros (valu2 & NH2 & EQ & AG & P & Q).
   destruct (combine_cond' cond vl) eqn:?; auto.
-  + econstructor; split.
+  + (* optimized by pruning a branch *)
+    econstructor; split.
     eapply exec_Inop; eauto.
     assert (eval_condition cond (map valu2 vl) m = Some b) by (rewrite <- EQ; auto).
-    rewrite (combine_cond'_sound m valu2 cond vl b b0); eauto.
+    exploit (combine_cond'_sound m valu2 cond vl b b0); eauto. 
+    intros; subst.
     econstructor; eauto.
     destruct b0; eapply analysis_correct_1; eauto; simpl; auto;
     unfold transfer; rewrite H; auto.
-  + destruct (reduce condition combine_cond n1 cond args vl) as [cond' args'] eqn:?.
+  + (* unchanged *)
+    destruct (reduce condition combine_cond n1 cond args vl) as [cond' args'] eqn:?.
     assert (RES: eval_condition cond' rs##args' m = Some b).
     { eapply reduce_sound with (sem := fun cond vl => eval_condition cond vl m); eauto.
       intros; eapply combine_cond_sound; eauto. }
@@ -1412,7 +1474,7 @@ Proof.
 - (* Ijumptable *)
   generalize (RLD arg); rewrite H0; intro LD; inv LD.
   econstructor; split.
-  eapply exec_Ijumptable; eauto.
+  { eapply exec_Ijumptable; eauto. }
   econstructor; eauto.
   eapply analysis_correct_1; eauto. simpl. eapply list_nth_z_in; eauto.
   unfold transfer; rewrite H; auto.
@@ -1426,14 +1488,27 @@ Proof.
 
 - (* internal function *)
   monadInv TFD. unfold transf_function in EQ. fold (analyze cu f) in EQ.
-  destruct (analyze cu f) as [approx|] eqn:?; inv EQ.
+  destruct (analyze cu f) as [approx|] eqn:Heqo; inv EQ.
   exploit Mem.alloc_extends; eauto. apply Z.le_refl. apply Z.le_refl.
   intros (m'' & A & B).
   econstructor; split.
-  eapply exec_function_internal; simpl; eauto.
-  simpl. econstructor; eauto.
-  eapply analysis_correct_entry; eauto.
-  apply init_regs_lessdef; auto.
+  { eapply exec_function_internal; simpl; eauto. }
+  clear A; simpl.
+  inv SOUND.
+  exploit (allocate_stack ge); eauto.
+  intros (bc' & A1 & B1 & C1 & D1 & E1 & F1 & G1).
+  exploit (analyze_entrypoint vrelax (romem_for cu) f args m' bc'); eauto.
+  intros (ae & am & AN & EM & MM').
+  econstructor; eauto.
+  -- (* sound *)
+  econstructor; eauto.
+  erewrite Mem.alloc_result; eauto.
+  apply sound_stack_exten with bc; auto.
+  apply sound_stack_inv with m; auto.
+  intros. eapply Mem.loadbytes_alloc_unchanged; eauto.
+  intros; apply F1. erewrite Mem.alloc_result by eauto. auto.
+  -- eapply analysis_correct_entry; eauto.
+  -- apply init_regs_lessdef; auto.
 
 - (* external function *)
   monadInv TFD.
@@ -1447,45 +1522,53 @@ Proof.
 - (* return *)
   inv STACK.
   econstructor; split.
-  eapply exec_return; eauto.
+  { eapply exec_return; eauto. }
+  inv NXT_SOUND. destruct (H _ LINK) as (bc & SOUND). clear H.
   econstructor; eauto.
   apply set_reg_lessdef; auto.
 Qed.
 
 Lemma transf_initial_states:
   forall st1, initial_state prog st1 ->
-  exists st2, initial_state tprog st2 /\ match_states st1 st2.
+  exists st2, initial_state tprog st2 /\ match_states st1 st2 .
 Proof.
-  intros. inversion H.
+  intros. inversion H. exploit sound_initial; eauto. intros SOUND.
   exploit funct_ptr_translated; eauto. intros (cu & tf & A & B & C).
   exists (Callstate nil tf nil m0); split.
-  econstructor; eauto.
+  - econstructor; eauto.
   eapply (Genv.init_mem_match TRANSF); eauto.
   replace (prog_main tprog) with (prog_main prog).
   rewrite symbols_preserved. eauto.
   symmetry. eapply match_program_main; eauto.
   rewrite <- H3. eapply sig_preserved; eauto.
-  econstructor. eauto. constructor. auto. auto. apply Mem.extends_refl.
+  - subst. inv SOUND. exploit H4; eauto. clear H4.
+    intros SOUND; inv SOUND.
+    econstructor; eauto. 
+    + econstructor; eauto.
+    + apply Mem.extends_refl.
 Qed.
 
 Lemma transf_final_states:
   forall st1 st2 r,
   match_states st1 st2 -> final_state st1 r -> final_state st2 r.
 Proof.
-  intros. inv H0. inv H. inv RES. inv STACK. constructor.
+  intros st1 st2 r M X; destruct M; inv X. inv RES. inv STACK. constructor.
 Qed.
+
 
 Theorem transf_program_correct:
   forward_simulation (RTL.semantics prog) (RTL.semantics tprog).
 Proof.
   eapply forward_simulation_step with
-    (match_states := fun s1 s2 => sound_state prog s1 /\ match_states s1 s2).
+    (match_states := fun s1 s2 => sound_state vrelax prog s1 /\ match_states s1 s2).
 - apply senv_preserved.
 - intros. exploit transf_initial_states; eauto. intros [s2 [A B]].
   exists s2. split. auto. split. apply sound_initial; auto. auto.
 - intros. destruct H. eapply transf_final_states; eauto.
-- intros. destruct H0. exploit transf_step_correct; eauto.
-  intros [s2' [A B]]. exists s2'; split. auto. split. eapply sound_step; eauto. auto.
+- intros. destruct H0.
+  exploit sound_step; eauto. eapply H.
+  intros; exploit transf_step_correct; eauto.
+  intros [s2' [A B]]. exists s2'; intuition; auto.
 Qed.
 
 End PRESERVATION.

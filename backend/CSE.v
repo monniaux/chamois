@@ -3,6 +3,7 @@
 (*              The Compcert verified compiler                         *)
 (*                                                                     *)
 (*          Xavier Leroy, INRIA Paris-Rocquencourt                     *)
+(*        with contributions of Sylvain Boulmé, Verimag UGA            *) 
 (*                                                                     *)
 (*  Copyright Institut National de Recherche en Informatique et en     *)
 (*  Automatique.  All rights reserved.  This file is distributed       *)
@@ -196,16 +197,17 @@ Definition add_op (n: numbering) (rd: reg) (op: operation) (rs: list reg) :=
       add_rhs n1 rd (Op op vs)
   end.
 
-(** [add_load n rd chunk addr rs] specializes [add_rhs] for the case of a
+(** [add_load app n rd chunk addr rs] specializes [add_rhs] for the case of a
   memory load.  The right-hand side corresponding to [chunk], [addr]
   and the value numbers for the argument registers [rs] is built
   and added to [n] as described in [add_rhs]. *)
 
-Definition add_load (n: numbering) (rd: reg)
+Definition add_load (app: VA.t) (n: numbering) (rd: reg)
                     (chunk: memory_chunk) (addr: addressing)
                     (rs: list reg) :=
   let (n1, vs) := valnum_regs n rs in
-  add_rhs n1 rd (Load chunk addr vs).
+  let av := vaddressing app addr rs in
+  add_rhs n1 rd (Load chunk addr vs av).
 
 (** [set_unknown n rd] returns a numbering where [rd] is mapped to
   no value number, and no equations are added.  This is useful
@@ -246,34 +248,34 @@ Definition kill_equations (pred: rhs -> bool) (n: numbering) : numbering :=
 Definition filter_loads (r: rhs) : bool :=
   match r with
   | Op op _ => op_depends_on_memory op
-  | Load _ _ _ => true
+  | Load _ _ _ _ => true
   end.
 
 Definition kill_all_loads (n: numbering) : numbering :=
   kill_equations filter_loads n.
 
-(** [kill_loads_after_store app n chunk addr args] removes all equations
+(** [kill_loads_after_store rm n chunk addr args] removes all equations
   involving loads that could be invalidated by a store of quantity [chunk]
-  at address determined by [addr] and [args].  Loads that are disjoint
-  from this store are preserved.  Equations involving memory-dependent
-  operators are also removed. *)
+  at address determined by [addr] and [args].  Loads that are either on read-only data or disjoint
+  from this store are preserved. *)
 
-Definition filter_after_store (app: VA.t) (n: numbering) (p: aptr) (sz: Z) (r: rhs) :=
+Definition filter_after_store rm (n: numbering) (p: aptr) (sz: Z) (r: rhs) :=
   match r with
   | Op op vl => false
-  | Load chunk addr vl =>
+  | Load chunk addr vl av =>
       match regs_valnums n vl with
       | None => true
       | Some rl =>
-          negb (pdisjoint (aaddressing app addr rl) (size_chunk chunk) p sz)
+          let ptr := aptr_of_aval av in
+          negb (is_ro_ptr rm ptr || pdisjoint ptr (size_chunk chunk) p sz)
       end
   end.
 
 Definition kill_loads_after_store
-             (app: VA.t) (n: numbering)
+             rm (app: VA.t) (n: numbering)
              (chunk: memory_chunk) (addr: addressing) (args: list reg) :=
   let p := aaddressing app addr args in
-  kill_equations (filter_after_store app n p (size_chunk chunk)) n.
+  kill_equations (filter_after_store rm n p (size_chunk chunk)) n.
 
 (** [add_store_result n chunk addr rargs rsrc] updates the numbering [n]
   to reflect the knowledge gained after executing an instruction
@@ -295,21 +297,20 @@ Definition add_store_result (app: VA.t) (n: numbering) (chunk: memory_chunk) (ad
   if vincl (avalue app rsrc) (store_normalized_range chunk) then
     let (n1, vsrc) := valnum_reg n rsrc in
     let (n2, vargs) := valnum_regs n1 rargs in
-    {| num_next := n2.(num_next);
-       num_eqs  := Eq vsrc false (Load chunk addr vargs) :: n2.(num_eqs);
+    let av := vaddressing app addr rargs in
+   {| num_next := n2.(num_next);
+       num_eqs  := Eq vsrc false (Load chunk addr vargs av) :: n2.(num_eqs);
        num_reg  := n2.(num_reg);
        num_val  := n2.(num_val) |}
   else n.
 
-(** [kill_loads_after_storebyte n dst sz] removes all equations
+(** [kill_loads_after_storebyte rm n dst sz] removes all equations
   involving loads that could be invalidated by a store of [sz] bytes
-  starting at address [dst]. Loads that are disjoint from this
-  store-bytes are preserved.  Equations involving memory-dependent
-  operators are also removed. *)
+  starting at address [dst]. *)
 
 Definition kill_loads_after_storebytes
-             (app: VA.t) (n: numbering) (dst: aptr) (sz: Z) :=
-  kill_equations (filter_after_store app n dst sz) n.
+             rm (n: numbering) (dst: aptr) (sz: Z) :=
+  kill_equations (filter_after_store rm n dst sz) n.
 
 (** [add_memcpy app n1 n2 rsrc rdst sz] adds equations to [n2] that
   represent the effect of a [memcpy] block copy operation of [sz] bytes
@@ -325,7 +326,7 @@ Definition kill_loads_after_storebytes
 
 Definition shift_memcpy_eq (src sz delta: Z) (e: equation) :=
   match e with
-  | Eq l strict (Load chunk (Ainstack i) _) =>
+  | Eq l strict (Load chunk (Ainstack i) _ _) =>
       let i := Ptrofs.unsigned i in
       let j := i + delta in
       if zle src i
@@ -333,7 +334,9 @@ Definition shift_memcpy_eq (src sz delta: Z) (e: equation) :=
       && zeq (Z.modulo delta (align_chunk chunk)) 0
       && zle 0 j
       && zle j Ptrofs.max_unsigned
-      then Some(Eq l strict (Load chunk (Ainstack (Ptrofs.repr j)) nil))
+      then
+        let ofs := Ptrofs.repr j in
+        Some(Eq l strict (Load chunk (Ainstack ofs) nil (Ptr (Stk ofs))))
       else None
   | _ => None
   end.
@@ -403,9 +406,9 @@ End REDUCE.
 Module Numbering.
   Definition t := numbering.
   Definition ge (n1 n2: numbering) : Prop :=
-    forall valu ge sp rs m,
-    numbering_holds valu ge sp rs m n2 ->
-    numbering_holds valu ge sp rs m n1.
+    forall bc valu ge sp rs m,
+    numbering_holds bc valu ge sp rs m n2 ->
+    numbering_holds bc valu ge sp rs m n1.
   Definition top := empty_numbering.
   Lemma top_ge: forall x, ge top x.
   Proof.
@@ -449,7 +452,7 @@ Module Solver := BBlock_solver(Numbering).
   volatile loads, and known builtin functions.
 *)
 
-Definition transfer (f: function) (approx: PMap.t VA.t) (pc: node) (before: numbering) :=
+Definition transfer (f: function) rm (approx: PMap.t VA.t) (pc: node) (before: numbering) :=
   match f.(fn_code)!pc with
   | None => before
   | Some i =>
@@ -459,12 +462,13 @@ Definition transfer (f: function) (approx: PMap.t VA.t) (pc: node) (before: numb
       | Iop op args res s =>
           add_op before res op args
       | Iload TRAP chunk addr args dst s =>
-        add_load before dst chunk addr args
+         let app := approx!!pc in
+         add_load app before dst chunk addr args
       | Iload NOTRAP _ _ _ dst _ =>
         set_unknown before dst
       | Istore chunk addr args src s =>
           let app := approx!!pc in
-          let n := kill_loads_after_store app before chunk addr args in
+          let n := kill_loads_after_store rm app before chunk addr args in
           add_store_result app n chunk addr args src
       | Icall sig ros args res s =>
           empty_numbering
@@ -487,7 +491,7 @@ Definition transfer (f: function) (approx: PMap.t VA.t) (pc: node) (before: numb
                   let app := approx!!pc in
                   let adst := aaddr_arg app dst in
                   let asrc := aaddr_arg app src in
-                  let n := kill_loads_after_storebytes app before adst sz in
+                  let n := kill_loads_after_storebytes rm before adst sz in
                   set_res_unknown (add_memcpy before n asrc adst sz) res
               | _ =>
                   empty_numbering
@@ -509,8 +513,8 @@ Definition transfer (f: function) (approx: PMap.t VA.t) (pc: node) (before: numb
   which produces sub-optimal solutions quickly.  The result is
   a mapping from program points to numberings. *)
 
-Definition analyze (f: RTL.function) (approx: PMap.t VA.t): option (PMap.t numbering) :=
-  Solver.fixpoint (fn_code f) successors_instr (transfer f approx) f.(fn_entrypoint).
+Definition analyze (f: RTL.function) rm (approx: PMap.t VA.t): option (PMap.t numbering) :=
+  Solver.fixpoint (fn_code f) successors_instr (transfer f rm approx) f.(fn_entrypoint).
 
 (** * Code transformation *)
 
@@ -537,7 +541,7 @@ Definition transf_instr (n: numbering) (instr: instruction) :=
         end
   | Iload TRAP chunk addr args dst s =>
       let (n1, vl) := valnum_regs n args in
-      match find_rhs n1 (Load chunk addr vl) with
+      match find_rhs n1 (Load chunk addr vl Vtop) with
       | Some r =>
           Iop Omove (r :: nil) dst s
       | None =>
@@ -563,11 +567,13 @@ Definition transf_instr (n: numbering) (instr: instruction) :=
 Definition transf_code (approxs: PMap.t numbering) (instrs: code) : code :=
   PTree.map (fun pc instr => transf_instr approxs!!pc instr) instrs.
 
-Definition vanalyze := ValueAnalysis.analyze.
+Definition vrelax := true. (* relaxation in analyze *)
+
+Definition vanalyze := ValueAnalysis.analyze vrelax.
 
 Definition transf_function (rm: romem) (f: function) : res function :=
   let approx := vanalyze rm f in
-  match analyze f approx with
+  match analyze f rm approx with
   | None => Error (msg "CSE failure")
   | Some approxs =>
       OK(mkfunction

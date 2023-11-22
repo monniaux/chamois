@@ -415,7 +415,7 @@ Lemma sig_function_translated:
 Proof.
   intros; destruct f; monadInv H.
   unfold transf_function in EQ.
-  destruct (analyze (ValueAnalysis.analyze rm f) f); inv EQ; auto.
+  destruct (analyze _ f); inv EQ; auto.
   auto.
 Qed.
 
@@ -423,11 +423,11 @@ Lemma stacksize_translated:
   forall rm f tf,
   transf_function rm f = OK tf -> tf.(fn_stacksize) = f.(fn_stacksize).
 Proof.
-  unfold transf_function; intros. destruct (analyze (ValueAnalysis.analyze rm f) f); inv H; auto.
+  unfold transf_function; intros. destruct (analyze _ f); inv H; auto.
 Qed.
 
 Definition vanalyze (cu: program) (f: function) :=
-  ValueAnalysis.analyze (romem_for cu) f.
+  ValueAnalysis.analyze vrelax (romem_for cu) f.
 
 Lemma transf_function_at:
   forall cu f tf an pc instr,
@@ -717,7 +717,7 @@ Qed.
 
 Theorem step_simulation:
   forall S1 t S2, step ge S1 t S2 ->
-  forall S1', match_states S1 S1' -> sound_state prog S1 ->
+  forall S1', match_states S1 S1' -> sound_state vrelax prog S1 ->
   exists S2', step tge S1' t S2' /\ match_states S2 S2'.
 Proof.
 
@@ -1022,7 +1022,7 @@ Ltac UseTransfer :=
   inv H1.
   exploit magree_loadbytes. eauto. eauto.
   intros. eapply nlive_add; eauto.
-  unfold asrc, vanalyze; rewrite AN; eapply aaddr_arg_sound_1; eauto.
+  unfold asrc, vanalyze, vrelax in *; rewrite AN; eapply aaddr_arg_sound_1; eauto.
   intros (tbytes & P & Q).
   exploit magree_storebytes_parallel.
   eapply magree_monotone. eexact D2.
@@ -1031,7 +1031,7 @@ Ltac UseTransfer :=
   eauto.
   instantiate (1 := nlive ge sp0 nm).
   intros. eapply nlive_remove; eauto.
-  unfold adst, vanalyze; rewrite AN; eapply aaddr_arg_sound_1; eauto.
+  unfold adst, vanalyze, vrelax in *; rewrite AN; eapply aaddr_arg_sound_1; eauto.
   erewrite Mem.loadbytes_length in H1 by eauto.
   rewrite Z2Nat.id in H1 by lia. auto.
   eauto.
@@ -1203,13 +1203,13 @@ Theorem transf_program_correct:
 Proof.
   intros.
   apply forward_simulation_step with
-     (match_states := fun s1 s2 => sound_state prog s1 /\ match_states s1 s2).
+     (match_states := fun s1 s2 => sound_state vrelax prog s1 /\ match_states s1 s2).
 - apply senv_preserved.
 - simpl; intros. exploit transf_initial_states; eauto. intros [st2 [A B]].
   exists st2; intuition. eapply sound_initial; eauto.
 - simpl; intros. destruct H. eapply transf_final_states; eauto.
 - simpl; intros. destruct H0.
-  assert (sound_state prog s1') by (eapply sound_step; eauto).
+  assert (sound_state vrelax prog s1') by (eapply sound_step; eauto).
   fold ge; fold tge. exploit step_simulation; eauto. intros [st2' [A B]].
   exists st2'; auto.
 Qed.

@@ -3,6 +3,7 @@
 (*              The Compcert verified compiler                         *)
 (*                                                                     *)
 (*          Xavier Leroy, INRIA Paris-Rocquencourt                     *)
+(*        with contributions of Sylvain Boulmé, Verimag UGA            *) 
 (*                                                                     *)
 (*  Copyright Institut National de Recherche en Informatique et en     *)
 (*  Automatique.  All rights reserved.  This file is distributed       *)
@@ -13,7 +14,7 @@
 (** The abstract domain for value numbering, used in common
     subexpression elimination. *)
 
-Require Import Coqlib Maps.
+Require Import Coqlib Maps ValueDomain.
 Require Import AST Integers Values Memory.
 Require Import Op Registers RTL.
 
@@ -25,9 +26,11 @@ Require Import Op Registers RTL.
 
 Definition valnum := positive.
 
+(* The [aval] in [Load] abstracts the concrete address of the load.
+*)
 Inductive rhs : Type :=
   | Op: operation -> list valnum -> rhs
-  | Load: memory_chunk -> addressing -> list valnum -> rhs.
+  | Load: memory_chunk -> addressing -> list valnum -> aval -> rhs.  
 
 Inductive equation : Type :=
   | Eq (v: valnum) (strict: bool) (r: rhs).
@@ -36,11 +39,23 @@ Definition eq_valnum: forall (x y: valnum), {x=y}+{x<>y} := peq.
 
 Definition eq_list_valnum: forall (x y: list valnum), {x=y}+{x<>y} := list_eq_dec peq.
 
-Definition eq_rhs (x y: rhs) : {x=y}+{x<>y}.
+Definition eq_rhs_orig (x y: rhs) : {x=y}+{x<>y}.
 Proof.
-  generalize trapping_mode_eq chunk_eq eq_operation eq_addressing eq_valnum eq_list_valnum.
+  generalize trapping_mode_eq chunk_eq eq_operation eq_addressing eq_valnum eq_list_valnum eq_aval.
   decide equality.
 Defined.
+
+(* In the value numbering, we mostly ignore the [aval] info. 
+   It is only used to check disjointness of [loads] versus [stores].
+*)
+Definition raw_rhs (r: rhs) :=
+  match r with
+  | Load chunk addr rl _ => Load chunk addr rl Vtop
+  | _ => r
+  end.
+
+Definition eq_rhs (x y: rhs) := eq_rhs_orig (raw_rhs x) (raw_rhs y).
+
 
 (** A value numbering is a collection of equations between value numbers
   plus a partial map from registers to value numbers.  Additionally,
@@ -69,7 +84,7 @@ Definition empty_numbering :=
 Definition valnums_rhs (r: rhs): list valnum :=
   match r with
   | Op op vl => vl
-  | Load chunk addr vl => vl
+  | Load chunk addr vl _ => vl
   end.
 
 Definition wf_rhs (next: valnum) (r: rhs) : Prop :=
@@ -89,6 +104,10 @@ Record wf_numbering (n: numbering) : Prop := {
 
 Global Hint Resolve wf_num_eqs wf_num_reg wf_num_val: cse.
 
+Section SEMANTICS.
+
+Variable bc: block_classification.
+
 (** Satisfiability of numberings.  A numbering holds in a concrete
   execution state if there exists a valuation assigning values to
   value numbers that satisfies the equations and register mapping
@@ -101,10 +120,11 @@ Inductive rhs_eval_to (valu: valuation) (ge: genv) (sp: val) (m: mem):
   | op_eval_to: forall op vl v,
       eval_operation ge sp op (map valu vl) m = Some v ->
       rhs_eval_to valu ge sp m (Op op vl) v
-  | load_eval_to: forall chunk addr vl a v,
+  | load_eval_to: forall chunk addr vl a v aa,
       eval_addressing ge sp addr (map valu vl) = Some a ->
       Mem.loadv chunk m a = Some v ->
-      rhs_eval_to valu ge sp m (Load chunk addr vl) v
+      vmatch bc a aa ->
+      rhs_eval_to valu ge sp m (Load chunk addr vl aa) v
 (*  | load_notrap1_eval_to: forall chunk addr vl,
       eval_addressing ge sp addr (map valu vl) = None ->
       rhs_eval_to valu ge sp m (Load NOTRAP chunk addr vl)
@@ -134,7 +154,7 @@ Record numbering_holds (valu: valuation) (ge: genv) (sp: val)
      n.(num_reg)!r = Some v -> rs#r = valu v
 }.
 
-Global Hint Resolve num_holds_wf num_holds_eq num_holds_reg: cse.
+Local Hint Resolve num_holds_wf num_holds_eq num_holds_reg: cse.
 
 (** The initial value numbering, at function entry. *)
 
@@ -220,3 +240,7 @@ Proof.
   rewrite dec_eq_true in H0. destruct andb in H0; inv H0.
   destruct c; simpl; unfold Ptrofs.ltu; rewrite ? Ptrofs.eq_true, ? zlt_false by lia; auto.
 Qed.
+
+End SEMANTICS.
+
+Global Hint Resolve num_holds_wf num_holds_eq num_holds_reg: cse.
