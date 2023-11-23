@@ -260,8 +260,7 @@ Definition kill_all_loads (n: numbering) : numbering :=
 
 Definition filter_after_store (app: VA.t) (n: numbering) (p: aptr) (sz: Z) (r: rhs) :=
   match r with
-  | Op op vl =>
-      op_depends_on_memory op
+  | Op op vl => false
   | Load chunk addr vl =>
       match regs_valnums n vl with
       | None => true
