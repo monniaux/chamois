@@ -202,7 +202,10 @@ Definition transf_instr (f: function) (an: PMap.t VA.t) (rm: romem)
           let aargs := aregs ae args in
           let a := eval_static_operation op aargs in
           let s' := successor f (AE.set res a ae) s in
-          match const_for_result a with
+          match (match const_for_result a with
+                 | (Some c) as c' => if is_cheaper_than c op then c' else None
+                 | None => None
+                 end) with
           | Some cop =>
               Iop cop nil res s'
           | None =>

@@ -23,7 +23,6 @@ Require Import Registers.
 Require Import ValueDomain ValueAOp.
 
 (** * Converting known values to constants *)
-
 Definition const_for_result (a: aval) : option operation :=
   match a with
   | I n => Some(Ointconst n)

@@ -417,32 +417,34 @@ Proof.
   set (ae' := AE.set res a ae).
   assert (VMATCH: vmatch bc v a) by (eapply eval_static_operation_sound; eauto with va).
   assert (MATCH': ematch bc (rs#res <- v) ae') by (eapply ematch_update; eauto).
-  destruct (const_for_result a) as [cop|] eqn:?; intros.
-+ (* constant is propagated *)
-  exploit const_for_result_correct; eauto. intros (v' & A & B).
-  left; econstructor; econstructor; split.
-  eapply exec_Iop; eauto.
-  apply match_states_intro; auto.
-  eapply match_successor; eauto.
-  apply set_reg_lessdef; auto.
-+ (* operator is strength-reduced *)
-  assert(OP:
-     let (op', args') := op_strength_reduction op args (aregs ae args) in
-     exists v',
-        eval_operation ge (Vptr sp0 Ptrofs.zero) op' rs ## args' m = Some v' /\
-        Val.lessdef v v').
-  { eapply op_strength_reduction_correct with (ae := ae); eauto with va. }
-  destruct (op_strength_reduction op args (aregs ae args)) as [op' args'].
-  destruct OP as [v' [EV' LD']].
-  assert (EV'': exists v'', eval_operation ge (Vptr sp0 Ptrofs.zero) op' rs'##args' m' = Some v'' /\ Val.lessdef v' v'').
-  { eapply eval_operation_lessdef; eauto. eapply regs_lessdef_regs; eauto. }
-  destruct EV'' as [v'' [EV'' LD'']].
-  left; econstructor; econstructor; split.
-  eapply exec_Iop; eauto.
-  erewrite eval_operation_preserved. eexact EV''. exact symbols_preserved.
-  apply match_states_intro; auto.
-  eapply match_successor; eauto.
-  apply set_reg_lessdef; auto. eapply Val.lessdef_trans; eauto.
+  destruct (match const_for_result a with Some c => _ | None => _ end) as [cop|] eqn:Heqo; intros.
+  + (* constant is propagated *)
+    destruct (const_for_result a) eqn:CONST; [idtac | discriminate].
+    destruct (is_cheaper_than o op) ; [inv Heqo | discriminate].
+    exploit const_for_result_correct; eauto. intros (v' & A & B).
+    left; econstructor; econstructor; split.
+    eapply exec_Iop; eauto.
+    apply match_states_intro; auto.
+    eapply match_successor; eauto.
+    apply set_reg_lessdef; auto.
+  + (* operator is strength-reduced *)
+    assert(OP:
+            let (op', args') := op_strength_reduction op args (aregs ae args) in
+            exists v',
+              eval_operation ge (Vptr sp0 Ptrofs.zero) op' rs ## args' m = Some v' /\
+                Val.lessdef v v').
+    { eapply op_strength_reduction_correct with (ae := ae); eauto with va. }
+    destruct (op_strength_reduction op args (aregs ae args)) as [op' args'].
+    destruct OP as [v' [EV' LD']].
+    assert (EV'': exists v'', eval_operation ge (Vptr sp0 Ptrofs.zero) op' rs'##args' m' = Some v'' /\ Val.lessdef v' v'').
+    { eapply eval_operation_lessdef; eauto. eapply regs_lessdef_regs; eauto. }
+    destruct EV'' as [v'' [EV'' LD'']].
+    left; econstructor; econstructor; split.
+    eapply exec_Iop; eauto.
+    erewrite eval_operation_preserved. eexact EV''. exact symbols_preserved.
+    apply match_states_intro; auto.
+    eapply match_successor; eauto.
+    apply set_reg_lessdef; auto. eapply Val.lessdef_trans; eauto.
 
 - (* Iload *)
   rename pc'0 into pc. TransfInstr.

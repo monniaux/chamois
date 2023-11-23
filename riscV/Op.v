@@ -1293,6 +1293,13 @@ Definition is_trivial_op (op: operation) : bool :=
   | _ => false
   end.
 
+Definition is_cheaper_than (op1 op2: operation) : bool :=
+  match op1, op2 with
+  | (Oaddimm _ | Oaddlimm _ | Omove), (Oaddrsymbol _ _) => true
+  | _, _ => false
+  end.
+Opaque is_cheaper_than.
+
 (** Operations that depend on the memory state. *)
 
 Definition cond_depends_on_memory (cond : condition) : bool :=
