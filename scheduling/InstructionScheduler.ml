@@ -353,7 +353,7 @@ let _ = fun x -> priority_list_scheduler INSTRUCTION_ORDER x;;
  * this way, reference counting works *)
 module IS = Set.Make (Int)
 let regpres_scheduler_fix (problem : problem) : solution option =
-  debug_flag := true;
+  (* debug_flag := true; *)
   let nr_instructions = get_nr_instructions problem in
   let successors = get_successors problem
   and predecessors = get_predecessors problem
@@ -560,6 +560,7 @@ let regpres_scheduler_fix (problem : problem) : solution option =
   Array.iteri (debug "\n %d - %d") Machregsaux.nr_regs;
   (* FIXME: assertion not working due to Bcall *)
   (* assert (available_regs = Machregsaux.nr_regs); *)
+  (* debug_flag := false; *)
 
   try
     let final_time = ref (-1) in
@@ -776,7 +777,7 @@ let reg_pres_scheduler (problem : problem) : solution option =
     with Exit ->
       !result in
   
-  debug_flag := true;
+  (* debug_flag := true; *)
   while !current_time < max_time
   do
     if (InstrSet.is_empty ready.(!current_time))
@@ -827,7 +828,7 @@ let reg_pres_scheduler (problem : problem) : solution option =
              successors.(i) <- []
             )
   done;
-  debug_flag := false;
+  (* debug_flag := false; *)
 
   (*debug_flag := true;*)
   try
