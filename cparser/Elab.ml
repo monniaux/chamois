@@ -242,7 +242,7 @@ let enter_or_refine_ident_base local loc env new_id sto ty =
   (* For a block-scoped, "static" or "auto" or "register" variable,
      a new declaration is entered, and it has no linkage. *)
   if local
-  && (sto = Storage_auto || sto = Storage_register || sto = Storage_static)
+  && (sto = Storage_auto || sto = Storage_register || sto = Storage_static || sto = Storage_thread_local_static)
   then begin
     (new_id, sto, Env.add_ident env new_id sto ty, ty, false)
   end else begin
@@ -2797,7 +2797,7 @@ let enter_decdef local nonstatic_inline loc sto (decls, env) (s, ty, init) =
   let env2 = Env.add_ident env1 id sto' ty' in
   (* check for incomplete type *)
   if not isfun && wrap incomplete_type loc env ty' then
-    if not local && sto' = Storage_static then begin
+    if not local && (sto' = Storage_static || sto' = Storage_thread_local_static) then begin
       warning loc Tentative_incomplete_static "tentative static definition with incomplete type";
     end
     else if local && sto' <> Storage_extern then
@@ -2806,10 +2806,10 @@ let enter_decdef local nonstatic_inline loc sto (decls, env) (s, ty, init) =
   check_reduced_alignment loc env ty';
   (* check for static variables in nonstatic inline functions *)
   if local && nonstatic_inline
-     && sto' = Storage_static
+     && (sto' = Storage_static || sto' = Storage_thread_local_static)
      && not (List.mem AConst (attributes_of_type env ty')) then
     warning loc Static_in_inline "non-constant static local variable '%s' in inline function may be different in different files" s;
-  if local && not isfun && sto' <> Storage_extern && sto' <> Storage_static then
+  if local && not isfun && sto' <> Storage_extern && sto' <> Storage_static && sto' <> Storage_thread_local_static then
     (* Local definition *)
     ((sto', id, ty', init') :: decls, env2)
   else begin
