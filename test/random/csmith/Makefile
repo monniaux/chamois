@@ -128,4 +128,4 @@ csmith-2.3.0.tar.gz:
 
 csmith/bin/csmith: csmith-2.3.0.tar.gz
 	tar xfz csmith-2.3.0.tar.gz
-	WD=`pwd` && cd csmith-2.3.0 && ./configure --prefix=$$WD/csmith && make install
+	WD=`pwd` && cd csmith-csmith-2.3.0 && ./configure --prefix=$$WD/csmith && make install
