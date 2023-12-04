@@ -311,7 +311,7 @@ let is_sr_mul_ckey : ckey_t -> bool = function
 let is_constant_reg (r : P.t) : bool = Option.is_some (Hashtbl.find_opt constants r)
 
 let is_trapping_ckey : ckey_t -> bool = function
-  | CCM (CMload (_, _, _, _, _)) | CCM (CMop (TRAP, _, _)) -> true
+  | CCM (CMload (TRAP, _, _, _, _)) | CCM (CMop (TRAP, _, _)) -> true
   | _ -> false
 
 (** Default predicate value, this setting is very important and quite touchy... *)
