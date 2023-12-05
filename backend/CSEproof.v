@@ -553,6 +553,35 @@ Proof.
 - eauto with cse.
 Qed.
 
+
+Lemma kill_loads_after_store_aux:
+  forall rm valu sp ge rs m n b ofs chunk v m' bc ap
+  (ROHYP: romatch bc m rm)
+  (NUM: numbering_holds bc valu ge sp rs m n)
+  (STORE: Mem.store chunk m b (Ptrofs.unsigned ofs) v = Some m')
+  (PM: pmatch bc b ofs ap),
+  numbering_holds bc valu ge sp rs m'
+                              (kill_equations (filter_after_store rm n ap (size_chunk chunk)) n).
+Proof.
+  intros. apply kill_equations_hold with m; auto.
+  intros. unfold filter_after_store in H; inv H0.
+- constructor. rewrite <- H1. apply op_valid_pointer_eq.
+  intros; erewrite <- Mem.store_preserv_valid; eauto.
+- destruct (regs_valnums n vl) as [rl|] eqn:RV; try discriminate.
+  econstructor; eauto. rewrite <- H2.
+  destruct a; simpl in H1; try discriminate.
+  simpl.
+  rewrite negb_false_iff in H.
+  exploit orb_prop; eauto. clear H; destruct 1 as [H | H].
+  + exploit Mem.load_store_readonly; eauto.
+    eapply is_ro_ptr_sound; eauto.
+    exploit match_aptr_of_aval; eauto.
+  + eapply Mem.load_store_other. eauto.
+    eapply pdisjoint_sound. eauto.
+    eapply match_aptr_of_aval; eauto.
+    eauto.
+Qed.
+
 Lemma kill_loads_after_store_holds:
   forall rm valu ge sp rs m n addr args a chunk v m' bc approx ae am
   (ROHYP: romatch bc m rm),
@@ -566,24 +595,13 @@ Lemma kill_loads_after_store_holds:
   numbering_holds bc valu ge (Vptr sp Ptrofs.zero) rs m'
                            (kill_loads_after_store rm approx n chunk addr args).
 Proof.
-  intros. apply kill_equations_hold with m; auto.
-  intros. unfold filter_after_store in H6; inv H7.
-- constructor. rewrite <- H8. apply op_valid_pointer_eq.
-  intros; erewrite <- Mem.storev_preserv_valid; eauto.
-- destruct (regs_valnums n vl) as [rl|] eqn:RV; try discriminate.
-  econstructor; eauto. rewrite <- H9.
-  destruct a; simpl in H1; try discriminate.
-  destruct a0; simpl in H9; try discriminate.
-  simpl.
-  rewrite negb_false_iff in H6. unfold aaddressing in H6.
-  exploit orb_prop; eauto. clear H6; destruct 1 as [H6 | H6].
-  + exploit Mem.load_store_readonly; eauto.
-    eapply is_ro_ptr_sound; eauto.
-    exploit match_aptr_of_aval; eauto.
-  + eapply Mem.load_store_other. eauto.
-    eapply pdisjoint_sound. eauto.
-    apply match_aptr_of_aval; eauto.
-    apply match_aptr_of_aval. simpl. eapply eval_static_addressing_sound; eauto with va.
+  intros.
+  destruct a; simpl in *; try discriminate.
+  eapply kill_loads_after_store_aux; eauto.
+  subst; unfold aaddressing; simpl.
+  eapply match_aptr_of_aval; eauto.
+  eapply eval_static_addressing_sound; eauto with va.
+Qed.
 (*
 - eapply load_notrap1_eval_to; assumption.
 - destruct (regs_valnums n vl) as [rl|] eqn:RV; try discriminate.
@@ -598,6 +616,29 @@ Proof.
   erewrite <- regs_valnums_sound by eauto. eauto with va.
   apply match_aptr_of_aval. eapply eval_static_addressing_sound; eauto with va.
 *)
+
+Lemma kill_loads_after_vstore_holds:
+  forall rm valu ge sp rs m n addr b ofs chunk v m' bc approx ae am t
+  (ROHYP: romatch bc m rm)
+  (NUM: numbering_holds bc valu ge (Vptr sp Ptrofs.zero) rs m n)
+  (EVAL: eval_builtin_arg ge (fun r : positive => rs # r) (Vptr sp Ptrofs.zero) m addr (Vptr b ofs))
+  (VOL: volatile_store ge chunk m b ofs v t m')
+  (GE: genv_match bc ge)
+  (SP: bc sp = BCstack)
+  (EM: ematch bc rs ae)
+  (MM: mmatch bc m am)
+  (APP: approx = VA.State ae am),
+  numbering_holds bc valu ge (Vptr sp Ptrofs.zero) rs m'
+                             (kill_loads_after_vstore rm approx n chunk addr).
+Proof.
+  intros.
+  destruct VOL.
+  + (* mem unchanged ! *)
+    intros. apply kill_equations_hold with m; auto.
+  + eapply kill_loads_after_store_aux; eauto.
+    subst; simpl.
+    apply match_aptr_of_aval.
+    eapply abuiltin_arg_sound; eauto with va.
 Qed.
 
 Lemma store_normalized_range_sound:
@@ -1428,16 +1469,23 @@ Proof.
      ++ (* Some bf *) apply CASE2; auto. simpl in H1. red in H1; rewrite LK in H1; inv H1; auto.
         apply EQbc; simpl. rewrite LK; auto.
      ++ (* None *) apply CASE3.
+   + (* EF_vstore *) inv H0; auto. inv H3; auto. inv H4; auto.
+     simpl in H1. inv H1.
+     exists valu.
+     apply set_res_unknown_holds.
+     inv SOUND.
+     exploit EQbc; auto; intros; subst.
+     eapply kill_loads_after_vstore_holds; eauto.
    + (* EF_memcpy *) inv H0; auto. inv H3; auto. inv H4; auto.
      simpl in H1. inv H1.
      exists valu.
      apply set_res_unknown_holds.
      inv SOUND.
      unfold vanalyze, vrelax in *; rewrite AN.
-     assert (pmatch bc bsrc osrc (aaddr_arg (VA.State ae am) a0))
-     by (eapply aaddr_arg_sound_1; eauto).
-     assert (pmatch bc bdst odst (aaddr_arg (VA.State ae am) a1))
-     by (eapply aaddr_arg_sound_1; eauto).
+     assert (pmatch bc bsrc osrc (xaaddr_arg (romem_for cu) (VA.State ae am) a0))
+     by (eapply xaaddr_arg_sound_1; eauto).
+     assert (pmatch bc bdst odst (xaaddr_arg (romem_for cu) (VA.State ae am) a1))
+     by (eapply xaaddr_arg_sound_1; eauto).
      exploit EQbc; auto; intros; subst.
      eapply add_memcpy_holds; eauto.
      ++ eapply kill_loads_after_storebytes_holds; eauto.

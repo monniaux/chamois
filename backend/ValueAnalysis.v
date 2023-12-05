@@ -2439,3 +2439,39 @@ Proof.
   intros. InvSoundState. rewrite AN. exists bc; split; auto.
   eapply aaddr_arg_sound_1; eauto.
 Qed.
+
+(* the more precise version *)
+Definition xaaddr_arg (rm: romem) (a: VA.t) (ba: builtin_arg reg) : aptr :=
+  match a with
+  | VA.Bot => Pbot
+  | VA.State ae am => aptr_of_aval (abuiltin_arg ae am rm ba)
+  end.
+
+Lemma xaaddr_arg_sound_1:
+  forall {F V : Type} (ge : Genv.t F V) bc rs ae m rm am sp a b ofs,
+  ematch bc rs ae ->
+  romatch bc m rm ->
+  mmatch bc m am ->
+  genv_match bc ge ->
+  bc sp = BCstack ->
+  eval_builtin_arg ge (fun r : positive => rs # r) (Vptr sp Ptrofs.zero) m a (Vptr b ofs) ->
+  pmatch bc b ofs (xaaddr_arg rm (VA.State ae am) a).
+Proof.
+  intros.
+  unfold xaaddr_arg.
+  apply match_aptr_of_aval. eapply abuiltin_arg_sound; eauto.
+Qed.
+
+Lemma xaaddr_arg_sound:
+  forall relax cunit prog s f sp pc e m a b ofs,
+  sound_state relax prog (State s f (Vptr sp Ptrofs.zero) pc e m) ->
+  linkorder cunit prog ->
+  eval_builtin_arg (Genv.globalenv prog) (fun r => e#r) (Vptr sp Ptrofs.zero) m a (Vptr b ofs) ->
+  exists bc,
+     pmatch bc b ofs (xaaddr_arg (romem_for cunit) (analyze relax (romem_for cunit) f)!!pc a)
+  /\ genv_match bc (Genv.globalenv prog)
+  /\ bc sp = BCstack.
+Proof.
+  intros. InvSoundState. rewrite AN. exists bc; split; auto.
+  eapply xaaddr_arg_sound_1; eauto.
+Qed.

@@ -1319,6 +1319,17 @@ Proof.
   intros; exploit READONLY; eauto.
 Qed.
 
+Lemma store_preserv_valid chunk m1 v b1 ofs1 b2 ofs2 m2:
+  store chunk m1 b1 ofs1 v = Some m2 -> valid_pointer m1 b2 ofs2 = valid_pointer m2 b2 ofs2.
+Proof.
+  intros STORE.
+  cut (valid_pointer m1 b2 ofs2 = true <-> valid_pointer m2 b2 ofs2 = true).
+  { destruct (valid_pointer _ _ _), (valid_pointer _ _ _); intuition congruence. }
+  rewrite! valid_pointer_valid_access. split.
+  - intros; eapply store_valid_access_1; eauto.
+  - intros; eapply store_valid_access_2; eauto.
+Qed.
+
 Section STOREV.
 Variable chunk: memory_chunk.
 Variable m1: mem.
@@ -1338,12 +1349,8 @@ Qed.
 Theorem storev_preserv_valid (b : block) (ofs: Z): valid_pointer m1 b ofs = valid_pointer m2 b ofs.
 Proof.
   unfold storev in STORE.
-  cut (valid_pointer m1 b ofs = true <-> valid_pointer m2 b ofs = true).
-  { destruct (valid_pointer _ _ _), (valid_pointer _ _ _); intuition congruence. }
   destruct addr; try congruence.
-  rewrite! valid_pointer_valid_access. split.
-  - intros; eapply store_valid_access_1; eauto.
-  - intros; eapply store_valid_access_2; eauto.
+  eapply store_preserv_valid; eauto.
 Qed.
 
 End STOREV.

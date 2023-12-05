@@ -277,6 +277,14 @@ Definition kill_loads_after_store
   let p := aaddressing app addr args in
   kill_equations (filter_after_store rm n p (size_chunk chunk)) n.
 
+Definition kill_loads_after_vstore
+             rm (app: VA.t) (n: numbering)
+             (chunk: memory_chunk) (addr: builtin_arg reg) :=
+  let p := xaaddr_arg rm app addr in
+  (* TODO: we could be even more fine grained if we are able to detect that p points to volatile memory *)
+  kill_equations (filter_after_store rm n p (size_chunk chunk)) n.
+
+
 (** [add_store_result n chunk addr rargs rsrc] updates the numbering [n]
   to reflect the knowledge gained after executing an instruction
   [Istore chunk addr rargs rsrc].  An equation [vsrc >= Load chunk addr vargs]
@@ -478,8 +486,13 @@ Definition transfer (f: function) rm (approx: PMap.t VA.t) (pc: node) (before: n
           match ef with
           | EF_external _ _ | EF_runtime _ _ | EF_malloc | EF_free | EF_inline_asm _ _ _ =>
               empty_numbering
-          | EF_vstore _ =>
-              set_res_unknown (kill_all_loads before) res
+          | EF_vstore chunk =>
+              match args with
+              | addr :: _ :: nil => 
+                let app := approx!!pc in
+                set_res_unknown (kill_loads_after_vstore rm app before chunk addr) res
+              | _ => empty_numbering
+              end
           | EF_builtin name sg =>
               match lookup_builtin_function name sg with
               | Some bf => set_res_unknown before res
@@ -489,8 +502,8 @@ Definition transfer (f: function) rm (approx: PMap.t VA.t) (pc: node) (before: n
               match args with
               | dst :: src :: nil =>
                   let app := approx!!pc in
-                  let adst := aaddr_arg app dst in
-                  let asrc := aaddr_arg app src in
+                  let adst := xaaddr_arg rm app dst in (* why aaddr_arg in mainline CompCert ? *)
+                  let asrc := xaaddr_arg rm app src in (* why aaddr_arg in mainline CompCert ? *)
                   let n := kill_loads_after_storebytes rm before adst sz in
                   set_res_unknown (add_memcpy before n asrc adst sz) res
               | _ =>
