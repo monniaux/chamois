@@ -49,7 +49,8 @@ The people responsible for this version are
 * Sylvain Boulmé (Grenoble-INP, Verimag)
 * David Monniaux (CNRS, Verimag)
 * Léo Gourdin (UGA, Verimag)
-* Benjamin Bonneau (ENS-PSL, Verimag)
+* Benjamin Bonneau (ENS-PSL, UGA, Verimag)
+* Alexandre Bérard (Framatome, UGA, Verimag).
 
 and formerly
 
@@ -59,7 +60,6 @@ with contributions of:
 
 * Justus Fasse (M2R UGA 2021, now at KU Leuven).
 * Pierre Goutagny and Nicolas Nardino (L3 ENS-Lyon 2021).
-* Alexandre Bérard (M1R UGA 2022).
 
 ## Installing
 
@@ -72,6 +72,7 @@ Please follow the instructions in [`INSTALL.md`](INSTALL.md)
 * [Testing a Formally Verified Compiler](https://hal.science/hal-04096390/) a TAP'23 paper, by Monniaux, Gourdin, Boulmé and Lebeltel.
 * [The Trusted Computing Base of the CompCert Verified Compiler](https://hal.science/hal-03541595/), an ESOP'22 paper, by Monniaux and Boulmé.
 * [Lazy Code Transformations in a Formally Verified Compiler](https://hal.science/hal-04108775/), a ICOOOLPS'23 paper, by Gourdin.
+* [Formal Validation of Intra-Procedural Transformations by Defensive Symbolic Simulation](https://lgourd.in/defense.html), Phd Thesis of Léo Gourdin in 2023.
 * [A 5-minutes video](http://www-verimag.imag.fr/~boulme/videos/poster-oopsla20.mp4) by Cyril Six, presenting the postpass scheduling and the KVX backend
 (also on [YouTube if you need subtitles](https://www.youtube.com/watch?v=RAzMDS9OVSw)).
 * [Optimized and formally-verified compilation for a VLIW processor](https://hal.archives-ouvertes.fr/tel-03326923), Phd Thesis of Cyril Six in 2021.

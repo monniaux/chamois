@@ -24,7 +24,7 @@ a:active {color : Red; text-decoration : underline; }
   <font color=gray>
 <H1 align="center">The CompCert verified compiler</H1>
 <H2 align="center">Commented Coq development</H2>
-<H3 align="center">Version 3.12, 2022-11-25</H3>
+<H3 align="center">Version 3.13, 2023-07-04</H3>
 </font>
 <H3 align="center">Chamois fork for the KVX backend: version <!--@DATE@--></H3>
 
@@ -36,18 +36,10 @@ a:active {color : Red; text-decoration : underline; }
   A high-level view of this CompCert backend is provided by the following documents:
 
   <ul>
-    <li><a href="https://gricad-gitlab.univ-grenoble-alpes.fr/certicompil/Chamois-CompCert">The Git repo README.md</a>.</li>
-    <li><a href="https://hal.science/hal-03541595/">The Trusted Computing Base of the CompCert Verified Compiler</a>, an ESOP'22 paper, by D. Monniaux and S. Boulm&eacute;.</li>
-    <li><a href="http://www-verimag.imag.fr/~boulme/videos/poster-oopsla20.mp4">A 5-minutes video</a> by C. Six, presenting the postpass scheduling and the KVX backend
-    (also on <a href="https://www.youtube.com/watch?v=RAzMDS9OVSw">YouTube if you need subtitles</a>).</li>
+    <li><a href="https://hal.science/hal-04102940">Formally Verifying Optimizations with Block Simulations</a> an OOPSLA'23 paper, by Gourdin, Bonneau, Boulmé, Monniaux and Bérard.
     <li><a href="https://hal.archives-ouvertes.fr/hal-02185883">Certified and Efficient Instruction Scheduling</a>, an OOPSLA'20 paper, by Six, Boulm&eacute; and Monniaux.</li>
     <li><a href="https://hal.archives-ouvertes.fr/hal-03212087">Simple, Light, Yet Formally Verified, Global Common Subexpression Elimination and Loop-Invariant Code Motion</a>, a LCTES'21 paper, by Monniaux and Six.</li>
-    <li><a href="https://hal.archives-ouvertes.fr/hal-03200774">Formally Verified Superblock Scheduling</a>, a CPP'22 paper, by Six, Gourdin, Boulm&eacute;, Monniaux, Fasse and Nardino.</li>
-    <li><a href="https://hal.archives-ouvertes.fr/tel-03326923">Optimized and formally-verified compilation for a VLIW processor</a>, Phd Thesis of Cyril Six in 2021.</li>
-    <li><a href="https://hal.archives-ouvertes.fr/tel-03356701">Formally Verified Defensive Programming (efficient Coq-verified computations from untrusted ML oracles) &ndash; Chapters 1 to 3</a>, Habilitation Thesis of Sylvain Boulm&eacute; in 2021.</li>
-    <li><a href="https://www-verimag.imag.fr/~boulme/CPP_2022/FASSE-Justus-MSc-Thesis_2021.pdf">Code Transformations to Increase Prepass Scheduling Opportunities in CompCert</a>, MSc Thesis of Justus Fasse in 2021.</li>
-    <li><a href="https://www-verimag.imag.fr/~boulme/CPP_2022/NARDINO-Nicolas-BSc-Thesis_2021.pdf">Register-Pressure-Aware Prepass-Scheduling for CompCert</a>, BSc Thesis of Nicolas Nardino in 2021.</li>
-    <li><a href="https://www.lirmm.fr/afadl2021/papers/afadl2021_paper_9.pdf">Formally verified postpass scheduling with peephole optimization for AArch64</a>, a short AFADL'21 paper, by Gourdin.</li>
+    <li><b>More papers and details</b> are given in the <a href="https://gricad-gitlab.univ-grenoble-alpes.fr/certicompil/Chamois-CompCert">The Git repo README.md</a>.</li>
   </ul>
 
   <p>The people responsible for this version are</p>
@@ -56,7 +48,8 @@ a:active {color : Red; text-decoration : underline; }
     <li>Sylvain Boulm&eacute; (Grenoble-INP, Verimag)</li>
     <li>David Monniaux (CNRS, Verimag)</li>
     <li>L&eacute;o Gourdin (UGA, Verimag)</li>
-    <li>Benjamin Bonneau (ENS-PSL, Verimag)</li>
+    <li>Benjamin Bonneau (ENS-PSL, UGA, Verimag)</li>
+    <li>Alexandre B&eacute;rard (Framatome, UGA, Verimag).</li>
   </ul>
 
   <p>and formerly</p>
@@ -70,7 +63,6 @@ a:active {color : Red; text-decoration : underline; }
   <ul>
     <li>Justus Fasse (M2R UGA, now at KU Leuven).</li>
     <li>Pierre Goutagny and Nicolas Nardino (L3 ENS-Lyon 2021).</li>
-    <li>Alexandre B&eacute;rard (M1R UGA 2022).</li>
   </ul>
 
 <H2>Introduction</H2>
