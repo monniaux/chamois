@@ -192,6 +192,9 @@ let chamois_optims_opts =
                         <optim>=regpres: list scheduling aware of register
                         pressure,
                         <optim>=regpres_bis: variant of regpres,
+                        <optim>=regpres_old: old variant of regpres,
+                        <optim>=mris: list scheduling with minimum register
+                        instruction sequence,
                         <optim>=zigzag: zigzag scheduling,
                         <optim>=ilp: ILP, <optim>=greedy: just packing bundles)
     -fprepass-alias-rel    Use alias analysis for relative addressing during

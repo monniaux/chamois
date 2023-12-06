@@ -643,11 +643,6 @@ let schedule_sequence seqa btl (live_regs_entry : Registers.Regset.t)
           debug "solution:\n";
           Array.iteri (fun i e -> debug "%d: %d\n" i e) solution;
           (* debug_flag := false; *)
-          (* debug_flag := true; *)
-          debug "REGPRES_STATS:";
-          Array.iter (debug " %d") (regpres_stats problem solution);
-          debug "\n";
-          (* debug_flag := false; *)
           (if !Clflags.option_fprepass_print_makespan then
              let seq_makespan = compute_greedy_makespan opweights seqa btl
              and sched_makespan = compute_greedy_makespan opweights
