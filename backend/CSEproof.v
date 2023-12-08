@@ -567,8 +567,7 @@ Proof.
   intros. unfold filter_after_store in H; inv H0.
 - constructor. rewrite <- H1. apply op_valid_pointer_eq.
   intros; erewrite <- Mem.store_preserv_valid; eauto.
-- destruct (regs_valnums n vl) as [rl|] eqn:RV; try discriminate.
-  econstructor; eauto. rewrite <- H2.
+- econstructor; eauto. rewrite <- H2.
   destruct a; simpl in H1; try discriminate.
   simpl.
   rewrite negb_false_iff in H.
@@ -706,8 +705,7 @@ Proof.
   intros r v H6 H7. unfold filter_after_store in H6; inv H7.
 - constructor. rewrite <- H8. apply op_valid_pointer_eq.
   intros; exploit Mem.storebytes_preserv_valid; eauto.
-- destruct (regs_valnums n vl) as [rl|] eqn:RV; try discriminate.
-  econstructor; eauto. rewrite <- H9.
+- econstructor; eauto. rewrite <- H9.
   destruct a; simpl in H8; try discriminate.
   simpl.
   rewrite negb_false_iff in H6.

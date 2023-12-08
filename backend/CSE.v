@@ -263,12 +263,8 @@ Definition filter_after_store rm (n: numbering) (p: aptr) (sz: Z) (r: rhs) :=
   match r with
   | Op op vl => false
   | Load chunk addr vl av =>
-      match regs_valnums n vl with
-      | None => true
-      | Some rl =>
-          let ptr := aptr_of_aval av in
-          negb (is_ro_ptr rm ptr || pdisjoint ptr (size_chunk chunk) p sz)
-      end
+      let ptr := aptr_of_aval av in
+      negb (is_ro_ptr rm ptr || pdisjoint ptr (size_chunk chunk) p sz)
   end.
 
 Definition kill_loads_after_store
