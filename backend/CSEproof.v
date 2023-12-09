@@ -519,13 +519,13 @@ Proof.
 Qed.
 
 Lemma kill_equations_hold:
-  forall bc valu ge sp rs m n pred m',
+  forall bc bc' valu ge sp rs m n pred m',
   numbering_holds bc valu ge sp rs m n ->
   (forall r v,
       pred r = false ->
       rhs_eval_to bc valu ge sp m r v ->
-      rhs_eval_to bc valu ge sp m' r v) ->
-  numbering_holds bc valu ge sp rs m' (kill_equations pred n).
+      rhs_eval_to bc' valu ge sp m' r v) ->
+  numbering_holds bc' valu ge sp rs m' (kill_equations pred n).
 Proof.
   intros; constructor; simpl; intros.
 - constructor; simpl; intros; eauto with cse.
@@ -541,16 +541,10 @@ Lemma kill_all_loads_hold:
   numbering_holds bc valu ge sp rs m n ->
   numbering_holds bc' valu ge sp rs m' (kill_all_loads n).
 Proof.
-  intros; constructor; simpl; intros.
-- constructor; simpl; intros; eauto with cse.
-  destruct e. exploit kill_eqs_charact; eauto. intros [A B]. eauto with cse.
-- destruct eq. exploit kill_eqs_charact; eauto. intros [A B].
-  exploit num_holds_eq; eauto. intros H1; inv H1.
-  * inv H3. econstructor. econstructor. erewrite <- H1; apply op_depends_on_memory_correct; auto.
-    simpl in A; congruence.
-  * inv H4.  econstructor. econstructor. erewrite <- H1; apply op_depends_on_memory_correct; auto.
-    auto. simpl in A; congruence.
-- eauto with cse.
+  intros. eapply kill_equations_hold; eauto.
+  intros r v FILT RHS. destruct RHS as [op lv v EVAL|? ? ? ? ? ? EVAL LOAD VM]; simpl in *.
+  * econstructor. erewrite <- EVAL; apply op_depends_on_memory_correct; auto.
+  * congruence.
 Qed.
 
 
@@ -563,7 +557,7 @@ Lemma kill_loads_after_store_aux:
   numbering_holds bc valu ge sp rs m'
                               (kill_equations (filter_after_store rm n ap (size_chunk chunk)) n).
 Proof.
-  intros. apply kill_equations_hold with m; auto.
+  intros. eapply kill_equations_hold; eauto.
   intros. unfold filter_after_store in H; inv H0.
 - constructor. rewrite <- H1. apply op_valid_pointer_eq.
   intros; erewrite <- Mem.store_preserv_valid; eauto.
@@ -633,7 +627,7 @@ Proof.
   intros.
   destruct VOL.
   + (* mem unchanged ! *)
-    intros. apply kill_equations_hold with m; auto.
+    intros. eapply kill_equations_hold; eauto.
   + eapply kill_loads_after_store_aux; eauto.
     subst; simpl.
     apply match_aptr_of_aval.
@@ -701,7 +695,7 @@ Lemma kill_loads_after_storebytes_holds rm valu ge sp rs m n dst b ofs bytes m' 
   numbering_holds bc valu ge (Vptr sp Ptrofs.zero) rs m'
                            (kill_loads_after_storebytes rm n dst sz).
 Proof.
-  intros H H0 H1 H2 H3 H4 H5. apply kill_equations_hold with m; auto.
+  intros H H0 H1 H2 H3 H4 H5. eapply kill_equations_hold; eauto.
   intros r v H6 H7. unfold filter_after_store in H6; inv H7.
 - constructor. rewrite <- H8. apply op_valid_pointer_eq.
   intros; exploit Mem.storebytes_preserv_valid; eauto.
