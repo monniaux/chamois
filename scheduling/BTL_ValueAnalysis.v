@@ -576,7 +576,7 @@ Module ValueAADomain (IR : IRspec) <: AADomain IR.
       intros bc_ce1 m' vres [] [].
       ecase (ValueAnalysis.return_from_private_call ge)
         with (caller := gh) (callee := bc_ce1) (bound := Mem.nextblock m) (m := m') (am := am0)
-        as (bc_cr1 & H & I & J & K & L & M & N);
+        as (bc_cr1 & H & I & J & K & L & M & N & _);
         eauto using mmatch_below.
        { rewrite SC_BC; eauto. }
        { intros. rewrite SC_BC, C by assumption. reflexivity. }
@@ -600,7 +600,7 @@ Module ValueAADomain (IR : IRspec) <: AADomain IR.
       intros bc_ce1 m' vres [] [].
       ecase (ValueAnalysis.return_from_public_call ge)
         with (caller := gh) (callee := bc_ce1) (bound := Mem.nextblock m) (m := m')
-        as (bc_cr1 & H & I & J & K & L & M & N);
+        as (bc_cr1 & H & I & J & K & L & M & N & _);
         eauto using mmatch_below.
        { rewrite SC_BC; eauto. }
        { intros. rewrite SC_BC, C by assumption. reflexivity. }

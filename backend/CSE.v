@@ -240,20 +240,6 @@ Definition kill_equations (pred: rhs -> bool) (n: numbering) : numbering :=
      num_reg  := n.(num_reg);
      num_val  := n.(num_val) |}.
 
-(** [kill_all_loads n] removes all equations involving memory loads,
-  as well as those involving memory-dependent operators.
-  It is used to reflect the effect of a builtin operation, which can
-  change memory in unpredictable ways and potentially invalidate all such equations. *)
-
-Definition filter_loads (r: rhs) : bool :=
-  match r with
-  | Op op _ => op_depends_on_memory op
-  | Load _ _ _ _ => true
-  end.
-
-Definition kill_all_loads (n: numbering) : numbering :=
-  kill_equations filter_loads n.
-
 (** [kill_loads_after_store rm n chunk addr args] removes all equations
   involving loads that could be invalidated by a store of quantity [chunk]
   at address determined by [addr] and [args].  Loads that are either on read-only data or disjoint
@@ -279,6 +265,34 @@ Definition kill_loads_after_vstore
   let p := xaaddr_arg rm app addr in
   (* TODO: we could be even more fine grained if we are able to detect that p points to volatile memory *)
   kill_equations (filter_after_store rm n p (size_chunk chunk)) n.
+
+(** [kill_all_loads n] removes all equations involving non global read-only memory loads,
+  as well as those involving memory-dependent operators.
+  It is used to reflect the effect of a builtin operation, which can
+  change memory in unpredictable ways and potentially invalidate all such equations. 
+
+NB: technically, because external call may deallocate global read-only memory, 
+we must turn the [Load] equations into non-strict ones. Thus, the [wkill_eqs] variant below.
+*)
+
+Definition filter_loads rm (r: rhs) : bool :=
+  match r with
+  | Op op _ => op_depends_on_memory op
+  | Load chunk addr vl av => let ptr := aptr_of_aval av in negb (is_ro_ptr rm ptr)
+  end.
+
+Fixpoint wkill_eqs (pred: rhs -> bool) (eqs: list equation) : list equation :=
+  match eqs with
+  | nil => nil
+  | (Eq l _ r):: rem =>
+      if pred r then wkill_eqs pred rem else (Eq l false r):: wkill_eqs pred rem
+  end.
+
+Definition kill_all_loads rm (n: numbering) : numbering :=
+  {| num_next := n.(num_next);
+     num_eqs  := wkill_eqs (filter_loads rm) n.(num_eqs);
+     num_reg  := n.(num_reg);
+     num_val  := n.(num_val) |}.
 
 
 (** [add_store_result n chunk addr rargs rsrc] updates the numbering [n]
@@ -492,7 +506,7 @@ Definition transfer (f: function) rm (approx: PMap.t VA.t) (pc: node) (before: n
           | EF_builtin name sg =>
               match lookup_builtin_function name sg with
               | Some bf => set_res_unknown before res
-              | None    => set_res_unknown (kill_all_loads before) res
+              | None    => set_res_unknown (kill_all_loads rm before) res
               end
           | EF_memcpy sz al =>
               match args with

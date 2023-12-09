@@ -5602,6 +5602,28 @@ Proof.
   - red; intros. eapply Mem.valid_block_inject_1. eapply inj_of_bc_valid; eauto. eauto.
 Qed.
 
+
+Lemma pmatch_mmatch_valid b bc i p m am
+  (PM: pmatch bc b i p)
+  (MM: mmatch bc m am):
+  Mem.valid_block m b.
+Proof.
+  exploit (mmatch_below bc m am MM b); eauto.
+  inv PM; try congruence.
+Qed.
+
+Lemma pmatch_preserv b (bc bc': block_classification) i p m am
+  (PM: pmatch bc b i p)
+  (MM: mmatch bc m am)
+  (BCP: forall b, Plt b (Mem.nextblock m) -> bc' b = bc b):
+  pmatch bc' b i p.
+Proof.
+  exploit pmatch_mmatch_valid; eauto.
+  intros VALIDB.
+  exploit BCP; eauto. clear BCP.
+  intros X; inv PM; try (econstructor; rewrite <- X in *; eauto).
+Qed.
+
 Definition vdisjoint (v1: aval) (sz1: Z) (v2: aval) (sz2: Z) :=
   match v1, v2 with
   | (Vbot | I _ | L _ | F _ | FS _ | Num _), _

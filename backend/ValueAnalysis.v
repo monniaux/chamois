@@ -857,7 +857,8 @@ Theorem return_from_public_call:
    /\ mmatch bc m mafter_public_call
    /\ genv_match bc ge
    /\ bc sp = BCstack
-   /\ (forall b, Plt b sp -> bc b = caller b).
+   /\ (forall b, Plt b sp -> bc b = caller b) (* NB: this is redundant with the more general property below *)
+   /\ (forall b, Plt b bound -> bc b = caller b).
 Proof.
   intros until rm; intros BELOW SP1 SP2 SAME GE1 EM BOUND RESM RM MM GE2 NOSTACK.
 (* Constructing bc *)
@@ -930,9 +931,12 @@ Proof.
   rewrite <- SAME; eauto with va.
 - (* sp *)
   simpl. apply dec_eq_true.
-- (* unchanged *)
+- (* unchanged 1 *)
   simpl; intros. destruct (eq_block b sp). congruence.
   symmetry. apply SAME; auto. eapply Plt_trans. eauto. apply BELOW. congruence.
+- (* unchanged 2 *)
+  simpl; intros. destruct (eq_block b sp). congruence.
+  symmetry. apply SAME; auto.
 Qed.
 
 (** Construction 5: restore the stack after a private call *)
@@ -959,7 +963,8 @@ Theorem return_from_private_call:
    /\ mmatch bc m (mafter_private_call am)
    /\ genv_match bc ge
    /\ bc sp = BCstack
-   /\ (forall b, Plt b sp -> bc b = caller b).
+   /\ (forall b, Plt b sp -> bc b = caller b) (* NB: this is redundant with the more general property below *)
+   /\ (forall b, Plt b bound -> bc b = caller b).
 Proof.
   intros until am; intros BELOW SP1 SP2 SAME GE1 EM CONTENTS BOUND RESM RM MM GE2 NOSTACK.
 (* Constructing bc *)
@@ -1039,9 +1044,13 @@ Proof.
   simpl; intros. destruct (eq_block b sp); congruence.
 - (* sp *)
   simpl. apply dec_eq_true.
-- (* unchanged *)
+- (* unchanged 1 *)
   simpl; intros. destruct (eq_block b sp). congruence.
   symmetry. apply SAME; auto. eapply Plt_trans. eauto. apply BELOW. congruence.
+- (* unchanged 2 *)
+  simpl; intros. destruct (eq_block b sp). 
+  + congruence.
+  + erewrite SAME; auto.
 Qed.
 
 (** Construction 6: external call *)
@@ -1269,7 +1278,8 @@ Lemma sound_exec_builtin_aux
     genv_match bc' ge  /\
     bc' sp = BCstack   /\
     stack_preserving bc m sp bc' m' sp /\
-    (bc_unchanged_builtin ef = true -> bc'=bc).
+    (bc_unchanged_builtin ef = true -> bc'=bc) /\
+    (forall b, Plt b (Mem.nextblock m) -> bc' b = bc b).
 Proof.
   Local Ltac intro_goal bc :=
     eexists bc, _, _; split; [reflexivity|];
@@ -1311,13 +1321,13 @@ Proof.
       ** apply bmatch_inv with m. eapply mmatch_stack; eauto.
         intros. apply Q; auto.
       ** eapply external_call_nextblock; eauto.
-      ** intros (bc3 & U & V & W & X & Y & Z & AA).
+      ** intros (bc3 & U & V & W & X & Y & Z & U1 & U2).
        intro_goal bc3.
        + constructor; intros; auto using Ple_refl.
          rewrite <- Q. assumption.
          * red. eapply Plt_trans; eauto.
          * rewrite C; auto with ordered_type.
-      + rewrite UNCHANGED; try congruence.
+       + rewrite UNCHANGED; try congruence.
     - (* public builtin call *)
       exploit (anonymize_stack ge); eauto.
       intros (bc1 & A & B & C & D & E & F & G).
@@ -1329,7 +1339,7 @@ Proof.
       rewrite K; auto.
       intros. rewrite K; auto. rewrite C; auto.
       eapply external_call_nextblock; eauto.
-      intros (bc3 & U & V & W & X & Y & Z & AA).
+      intros (bc3 & U & V & W & X & Y & Z & AA & AB).
       intro_goal bc3.
       + constructor; intros; auto using Ple_refl.
         rewrite <- Q. assumption.
@@ -1782,11 +1792,12 @@ Proof.
 
 - (* builtin *)
   exploit sound_exec_builtin_aux; eauto.
-  intros (bc' & ae' & am' & TR & ? & ? & ? & ? & ? & ? & ?).
+  intros (bc' & ae' & am' & TR & ? & ? & ? & ? & ? & ? & ? & ?).
   simpl; rewrite H; exists bc'; split; auto.
   eapply sound_succ_state; eauto.
   * unfold transfer. rewrite H. rewrite TR; simpl. intuition eauto.
   * eapply sound_stack_preserved; eauto.
+
 - (* cond *)
   destruct b.
   + destruct (transfer_condition_sound_true bc cond args rs ae m am H0 EM MM) as
@@ -1857,7 +1868,7 @@ Proof.
   + (* from public call *)
    exploit (return_from_public_call ge); eauto.
    intros; rewrite SAME; auto.
-   intros (bc1 & A & B & C & D & E & F & G).
+   intros (bc1 & A & B & C & D & E & F & G & _).
    destruct (analyze relax rm f)#pc as [ |ae' am'] eqn:EQ; simpl in AN; try contradiction. destruct AN as [A1 A2].
    exists bc1. split; simpl; try congruence.
    eapply sound_regular_state; eauto.
@@ -1866,7 +1877,7 @@ Proof.
   + (* from private call *)
    exploit (return_from_private_call ge); eauto.
    intros; rewrite SAME; auto.
-   intros (bc1 & A & B & C & D & E & F & G).
+   intros (bc1 & A & B & C & D & E & F & G & _).
    destruct (analyze relax rm f)#pc as [ |ae' am'] eqn:EQ; simpl in AN; try contradiction. destruct AN as [A1 A2].
    exists bc1; split; simpl; try congruence. 
    eapply sound_regular_state with (bc := bc1); eauto.

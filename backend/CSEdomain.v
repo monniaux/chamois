@@ -122,7 +122,10 @@ Inductive rhs_eval_to (valu: valuation) (ge: genv) (sp: val) (m: mem):
       rhs_eval_to valu ge sp m (Op op vl) v
   | load_eval_to: forall chunk addr vl a v aa,
       eval_addressing ge sp addr (map valu vl) = Some a ->
-      Mem.loadv chunk m a = Some v ->
+      (* NB: below we authorize some trapping [loads] to be interpreted as [Vundef] 
+         this is necessary for keeping read-only loads after external calls.
+       *)
+      (v=match Mem.loadv chunk m a with Some v' => v' | None => Vundef end) ->
       vmatch bc a aa ->
       rhs_eval_to valu ge sp m (Load chunk addr vl aa) v
 (*  | load_notrap1_eval_to: forall chunk addr vl,
