@@ -1,6 +1,3 @@
-# TODO
-# pages
-
 stages:
   - build
   - test
@@ -28,6 +25,8 @@ variables:
   # Binaries for Intel SDE
   SDE32: "$WD/sde/sde"
   SDE64: "$WD/sde/sde64"
+  # RISC-V 32 config
+  RV32_DIR: "riscv32"
   # OPTS1 more ccomp options for the official CompCert tests
   # Currently it is used for the ARM mthumb option
   OPTS1: ""
@@ -56,37 +55,27 @@ variables:
   - echo "$SDE"
   - make --debug=verbose -C test test EXECUTE="$SDE"
 
-.common_launch:
+workflow:
   rules:
-    - if: '$CI_COMMIT_BRANCH == "chamois"'
-      when: always
-    - if: '$CI_COMMIT_BRANCH == "kvx-work"'
-      when: always
-    - if: '$CI_COMMIT_BRANCH == "kvx-work-ssa"'
-      when: always
-    - if: '$CI_COMMIT_BRANCH == "kvx-work-velus"'
-      when: always
-    - if: '$CI_COMMIT_BRANCH == "master"'
-      when: always
-    - when: manual
+    - if: $CI_PIPELINE_SOURCE == "web"
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_BRANCH && $CI_OPEN_MERGE_REQUESTS
+      when: never
+    - if: $CI_COMMIT_BRANCH == "chamois" || $CI_COMMIT_BRANCH == "kvx-work" || $CI_COMMIT_BRANCH == "kvx-work-ssa" || $CI_COMMIT_BRANCH == "kvx-work-velus" || $CI_COMMIT_BRANCH == "master"
 
 .common_64:
-  extends: .common_launch
   image: $REGISTRY/ccomp_verimag_dimg_64
   stage: test
 
 .common_32:
-  extends: .common_launch
   image: $REGISTRY/ccomp_verimag_dimg_32
   stage: test
 
 .common_kvx:
-  extends: .common_launch
   image: $REGISTRY/ccomp_verimag_dimg_kvx
   stage: test
 
 docker_build:
-  extends: .common_launch
   image: docker:latest
   stage: build
   services:
@@ -95,7 +84,7 @@ docker_build:
     - docker login -u $DEPLOY_TOKEN_USER -p $DEPLOY_TOKEN_PASSWORD $CI_REGISTRY
     - cd docker
     - docker build -t ccomp_verimag_dimg_base ./ccomp_verimag_docker_base/
-    - docker build -t ccomp_verimag_dimg_64 ./ccomp_verimag_docker_64/
+    - docker build --build-arg WD=$WD --build-arg NJOBS=$NJOBS --build-arg RV32_DIR=$RV32_DIR -t ccomp_verimag_dimg_64 ./ccomp_verimag_docker_64/
     - docker build -t ccomp_verimag_dimg_32 ./ccomp_verimag_docker_32/
     - echo $KALRAY_SFTP_PASSWORD > ccomp_verimag_docker_kvx/$KALRAY_SFTP_PW_FILE
     - docker build --build-arg KALRAY_SFTP_PW_FILE=$KALRAY_SFTP_PW_FILE --build-arg KALRAY_VERSION=$KALRAY_VERSION -t ccomp_verimag_dimg_kvx ./ccomp_verimag_docker_kvx/
@@ -105,6 +94,10 @@ docker_build:
     - docker push $REGISTRY/ccomp_verimag_dimg_64
     - docker push $REGISTRY/ccomp_verimag_dimg_32
     - docker push $REGISTRY/ccomp_verimag_dimg_kvx
+  rules:
+    - changes:
+        - docker/**/*
+      when: always
 
 check_admitted:
   extends: .common_64
@@ -239,9 +232,14 @@ test_rv64:
 
 test_rv32:
   extends: .common_64
+  variables:
+    SIMU: 'qemu-riscv32 -L $WD/$RV32_DIR/sysroot'
+    TCC: 'riscv32-unknown-linux-gnu-gcc'
+    BITS: 'BITS=32'
   script:
-    - ./config_rv32.sh -no-runtime-lib
+    - ./config_rv32.sh
     - *build_script
+    - *common_test_simu
 
 test_kvx:
   extends: .common_kvx

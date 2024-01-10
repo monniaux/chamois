@@ -73,7 +73,7 @@ tests_O3: $(TESTS_CMP_O3)
 	$(TARGET_CCOMP) $(CCOMPOPTS) $(CCOMPFLAGS) -S -o $@ $< 2> $*.ccomp.target.log
 
 %.gcc.target.s : %.c
-	$(TARGET_CC) $(TARGET_CFLAGS) -S -o $@ $< 2> $*.gcc.target.s
+	$(TARGET_CC) $(TARGET_CFLAGS) -S -o $@ $< 2> $*.gcc.target.log
 
 %.gcc_O3.target.s : %.c
 	$(TARGET_CC) $(TARGET_CFLAGS) -O3 -S -o $@ $<
