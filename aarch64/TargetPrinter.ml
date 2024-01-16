@@ -644,7 +644,12 @@ module Target(System: SYSTEM): TARGET =
          match Configuration.system with
          | "linux" ->
             fprintf oc "	adrp	%a, :got:__stack_chk_guard\n" xreg rd;
-            fprintf oc "	ldr	%a, [%a, #:got_lo12:__stack_chk_guard]\n" xreg rd xreg rd
+            fprintf oc "	ldr	%a, [%a, #:got_lo12:__stack_chk_guard]\n" xreg rd xreg rd;
+	    fprintf oc "	ldr	%a, [%a]\n" xreg rd xreg rd
+         | "macos" ->
+            fprintf oc "	adrp	%a, ___stack_chk_guard@GOTPAGE\n" xreg rd;
+	    fprintf oc "	ldr	%a, [%a, ___stack_chk_guard@GOTPAGEOFF]\n" xreg rd xreg rd;
+	    fprintf oc "	ldr	%a, [%a]\n" xreg rd xreg rd
          | _ -> failwith "-fstack-protector available only on Linux"
        end
     
@@ -688,7 +693,7 @@ module Target(System: SYSTEM): TARGET =
     | Pcfi_rel_offset ofs ->
        cfi_rel_offset oc "lr" (camlint_of_coqint ofs)
     | Pstack_chk_fail ->
-       fprintf oc "	bl	__stack_chk_fail\n"
+       fprintf oc "	bl	%a\n" System.raw_symbol "__stack_chk_fail"
     | Pbuiltin(ef, args, res) ->
         begin match ef with
           | EF_annot(kind,txt, targs) ->
