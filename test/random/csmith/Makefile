@@ -31,7 +31,7 @@ MAX=500
 PREFIX=ran%06.f
 
 # CCOMPOPTS=-Wl,--defsym=USER_STACK_SIZE=0x80000
-CCOMPFLAGS+=-stdlib ../../../runtime -static
+CCOMPFLAGS+=-stdlib ../../../runtime
 CCOMPFLAGS+=-fstruct-passing -fbitfields
 # CCOMPFLAGS+=  -fno-cse2 -fno-cse -fno-cse3
 # CCOMPFLAGS+= -flct -fforward-moves -fno-lct-trap -flct-nlimit 300
