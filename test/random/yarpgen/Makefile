@@ -1,5 +1,5 @@
 TARGET_CCOMP=../../../ccomp
-TARGET_CC=gcc
+TARGET_CC=cc
 #EXECUTE=kvx-cluster -- 
 
 all:
@@ -127,7 +127,7 @@ yarpgen:
 	curl -L -o yarpgen_v1.1.tar.gz https://github.com/intel/yarpgen/archive/v1.1.tar.gz
 	tar xfz yarpgen_v1.1.tar.gz
 	sed -i -e 's/-Werror//' yarpgen-1.1/Makefile
-	$(MAKE) CXX=g++ -C yarpgen-1.1
+	$(MAKE) CXX=c++ -C yarpgen-1.1
 	cp yarpgen-1.1/yarpgen $@
 
 .PHONY: all clean tests_c tests_c
