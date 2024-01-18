@@ -29,4 +29,4 @@ ran%/source.c:
 
 ccg/ccg:
 	git clone https://github.com/Mrktn/ccg.git
-	cd ccg && git checkout 108f4304f9b2f187173a44749b56b3eb64dd4590 && make
+	cd ccg && git checkout 108f4304f9b2f187173a44749b56b3eb64dd4590 && $(MAKE) CC=cc
