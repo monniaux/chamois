@@ -131,7 +131,7 @@ let if_lift n ibf btl typing va ren_map =
 
       let ibf_ref = { entry = apply_schedule bseq olast pr; binfo = ibf.binfo } in
       (* If schedule gives same score, give the non-if-lifted one *)
-      if (sr - si = 0) then
+      if sr = si then
         Some (PTree.set n ibf_ref btl)
       else
       let ibf_iflifted = { entry = apply_schedule bseq olast pi; binfo = ibf.binfo } in

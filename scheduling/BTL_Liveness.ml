@@ -82,7 +82,6 @@ let get_outputs liveness n succs =
   List.fold_left Regset.union Regset.empty list_input_regs
 
 let apply_liveness_info liveness n ibf =
-  let liveness = liveness in
   let inputs = pget n liveness
   and soutput = get_outputs liveness n (successors_block ibf) in
   ibf.binfo.input_regs <- inputs;

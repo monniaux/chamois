@@ -40,6 +40,15 @@ let compute_makespan_ibf ibf btl =
   compute_greedy_makespan seqa btl
  *)
 
+let mris_schedule_compense n ibf bseq olast seqa btl typing va reference =
+  match get_mris_sequence n ibf seqa btl typing va reference
+  with
+  | Some (positions, s) ->
+      let new_ib = apply_schedule bseq olast positions in
+      let new_ibf = mk_ibinfo new_ib ibf.binfo in
+      Some (PTree.set n new_ibf btl)
+  | None -> None
+
 let simple_schedule n ibf btl typing va =
   let bseq, olast = flatten_blk_basics ibf in
   let seqa = Array.mapi (fun i inst -> (inst, get_liveins inst)) bseq in
@@ -53,9 +62,12 @@ let simple_schedule n ibf btl typing va =
       print_btl_inst stderr inst)
     bseq;
   (*debug_flag := false;*)
-  (*debug_flag := true;*)
+  debug_flag := true;
   print_btl_block stderr ibf n;
-  (*debug_flag := false;*)
+  debug_flag := false;
+  if !Clflags.option_fprepass_sched = "mris" then
+    mris_schedule_compense n ibf bseq olast seqa btl typing va refcount
+  else
   match
     schedule_sequence seqa btl live_regs_entry typing va refcount Default
   with

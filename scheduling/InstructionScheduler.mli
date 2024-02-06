@@ -135,5 +135,7 @@ val ilp_print_problem : out_channel -> problem -> pseudo_boolean_problem_type ->
 
 val ilp_scheduler : pseudo_boolean_problem_type -> problem -> solution option;;
 
+val mris_scheduler: problem -> Registers.Regset.t -> Registers.Regset.t -> int array option;;
+
 (** Schedule a problem using a scheduler given by a string name *)
 val scheduler_by_name : string -> problem -> int array option;;
