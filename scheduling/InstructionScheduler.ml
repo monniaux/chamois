@@ -25,7 +25,7 @@ let with_in_channel chan f = with_destructor close_in chan f;;
 (** Schedule instructions on a synchronized pipeline
 @author David Monniaux, CNRS, VERIMAG *)
 
-type latency_constraint = {
+(* type latency_constraint = {
     instr_from : int;
     instr_to : int;
     latency : int };;
@@ -39,7 +39,8 @@ type problem = {
                        * ((Registers.reg * bool) list array)) option;
   instruction_usages : int array array;
   latency_constraints : latency_constraint list;
-  };;
+  };; *)
+include InstructionSchedulerTypes
 
 let print_problem channel problem =
   (if problem.max_latency >= 0
@@ -59,8 +60,8 @@ let print_problem channel problem =
 let get_nr_instructions problem = Array.length problem.instruction_usages;;
 let get_nr_resources problem = Array.length problem.resource_bounds;;
 
-type solution = int array
-type scheduler = problem -> solution option
+(* type solution = int array
+type scheduler = problem -> solution option *)
 
 (* DISABLED				    
 (** Schedule the problem optimally by constraint solving using the Gecode solver. *)
@@ -1770,4 +1771,5 @@ let scheduler_by_name name =
   | "regpres" -> validated_scheduler reg_pres_scheduler
   | "regpres_bis" -> validated_scheduler reg_pres_scheduler_bis
   | "greedy" -> greedy_scheduler
+  | "critical_path" -> InstructionSchedulerOR.critical_paths_scheduler
   | s -> failwith ("unknown scheduler: " ^ s);;
