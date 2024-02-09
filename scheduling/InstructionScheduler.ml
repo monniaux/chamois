@@ -1763,6 +1763,20 @@ let cascaded_scheduler (problem : problem) =
      end;
      Some solution;;
 
+(**
+fail if the given schedulers give different awnsers
+*)
+let debug_comp_scheduler sh1 sh2 problem : solution option =
+  let res1 = Option.get (sh1 problem) in
+  let res2 = Option.get (sh2 problem) in
+  if Array.for_all2 (fun a b -> a=b) res1 res2 then
+    Some res1
+  else
+    (print_problem Out_channel.stdout problem;
+    let res1_str = Array.fold_left (fun acc v -> acc^" "^(string_of_int v)) "" (res1) in
+    let res2_str = Array.fold_left (fun acc v -> acc^" "^(string_of_int v)) "" (res2) in
+    failwith (res1_str^" | "^res2_str))
+
 let scheduler_by_name name =
   match name with
   | "ilp" -> validated_scheduler cascaded_scheduler
@@ -1771,5 +1785,6 @@ let scheduler_by_name name =
   | "regpres" -> validated_scheduler reg_pres_scheduler
   | "regpres_bis" -> validated_scheduler reg_pres_scheduler_bis
   | "greedy" -> greedy_scheduler
-  | "critical_path" -> InstructionSchedulerOR.critical_paths_scheduler
+  | "critical_path" -> InstructionSchedulerOR.CriticalPathHeuristic.critical_paths_scheduler
+  | "DEBUG_critical_path" -> debug_comp_scheduler InstructionSchedulerOR.CriticalPathHeuristic.critical_paths_scheduler list_scheduler
   | s -> failwith ("unknown scheduler: " ^ s);;
