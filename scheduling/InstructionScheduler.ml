@@ -1785,6 +1785,7 @@ let scheduler_by_name name =
   | "regpres" -> validated_scheduler reg_pres_scheduler
   | "regpres_bis" -> validated_scheduler reg_pres_scheduler_bis
   | "greedy" -> greedy_scheduler
-  | "critical_path" -> InstructionSchedulerOR.CriticalPathHeuristic.critical_paths_scheduler
-  | "DEBUG_critical_path" -> debug_comp_scheduler InstructionSchedulerOR.CriticalPathHeuristic.critical_paths_scheduler list_scheduler
+  | "critical_path" -> InstructionSchedulerOR.CriticalPathHeuristic.scheduler
+  | "bnb" -> InstructionSchedulerOR.BranchAndBound.scheduler
+  | "DEBUG_critical_path" -> debug_comp_scheduler InstructionSchedulerOR.CriticalPathHeuristic.scheduler list_scheduler
   | s -> failwith ("unknown scheduler: " ^ s);;
