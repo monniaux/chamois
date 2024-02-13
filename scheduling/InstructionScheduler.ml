@@ -1788,4 +1788,21 @@ let scheduler_by_name name =
   | "critical_path" -> InstructionSchedulerOR.CriticalPathHeuristic.scheduler
   | "bnb" -> InstructionSchedulerOR.BranchAndBound.scheduler
   | "DEBUG_critical_path" -> debug_comp_scheduler InstructionSchedulerOR.CriticalPathHeuristic.scheduler list_scheduler
+  | "PERF_bnb" -> 
+      (fun problem -> 
+        Printf.fprintf Out_channel.stdout ("%d %d %d | ") 
+          (Array.length problem.resource_bounds) 
+          (Array.length problem.instruction_usages) 
+          (List.length problem.latency_constraints);
+          Out_channel.flush stdout;
+        let res_bnb = Option.get (InstructionSchedulerOR.BranchAndBound.scheduler problem) in
+        let res_list = Option.get (validated_scheduler list_scheduler problem) in
+        let res_cp = Option.get (InstructionSchedulerOR.CriticalPathHeuristic.scheduler problem) in
+        let makespan tab = tab.(Array.length tab - 1) in
+        Printf.fprintf Out_channel.stdout ("%d %d %d\n") (makespan res_bnb) (makespan res_cp) (makespan res_list);
+        Out_channel.flush stdout;
+        assert ((makespan res_bnb) <= (makespan res_list));
+        Some res_bnb
+      )
+      
   | s -> failwith ("unknown scheduler: " ^ s);;
