@@ -355,13 +355,13 @@ module IS = Set.Make (Int)
  * register usage *)
 module Lineage =
   struct
-    type lineage = { list: int list; back: int option; reg_class: int }
+    type lineage = { list: int list; back: int; reg_class: int }
     let make list reg_class =
       match List.rev list with
-      | [] -> { list; back = None; reg_class }
-      | x :: _ -> { list; back = Some x; reg_class }
+      | [] -> assert false
+      | x :: _ -> { list; back = x; reg_class }
     let to_list x = x.list
-    let front x = match x.list with | x :: _ -> Some x | [] -> None
+    let front x = List.hd x.list
     let back x = x.back
     let get_reg_class x = x.reg_class
     let concat l =
@@ -371,7 +371,7 @@ module Lineage =
           let reg_class = x.reg_class in
           assert (List.for_all (fun x -> x.reg_class = reg_class) l);
           make (List.concat (List.map to_list (x :: l))) reg_class
-  end;;
+  end
 
 let mris_scheduler (problem : problem) live_regs_entry live_regs_exit : solution option =
   let nr_instructions = get_nr_instructions problem in
@@ -380,7 +380,7 @@ let mris_scheduler (problem : problem) live_regs_entry live_regs_exit : solution
   and class_r r =
     Machregsaux.class_of_type (problem.typing r) in
 
-  debug_flag := true;
+(*   debug_flag := true; *)
 
   let counts, mentions =
     match problem.reference_counting with
@@ -400,7 +400,7 @@ let mris_scheduler (problem : problem) live_regs_entry live_regs_exit : solution
   let build_ddg mentions successors =
     let pre_ddg = Array.mapi (fun inst_from l ->
       let deps = List.map (fun (instr_to, lat) ->
-        (instr_to, lat,
+        (instr_to, lat + 1, (* lat + 1 -> avoid graph cycles *)
           match Hashtbl.find_opt def_reg_map inst_from with
           | Some reg when
             List.exists (fun (reg', arg) -> arg && (reg = reg')) mentions.(instr_to) ->
@@ -409,6 +409,7 @@ let mris_scheduler (problem : problem) live_regs_entry live_regs_exit : solution
       deps) successors in
     let ddg = Array.make (nr_instructions + 1 + List.length (Regset.elements live_regs_entry)) [] in
     Array.blit pre_ddg 0 ddg 0 nr_instructions;
+    (* adding liveins deps *)
     let find_usages reg mentions =
       List.find_all (fun (i, l) ->
         List.exists (fun (reg', arg) -> arg && reg' = reg) l) 
@@ -420,6 +421,11 @@ let mris_scheduler (problem : problem) live_regs_entry live_regs_exit : solution
          | [] -> [(nr_instructions, reg)]
          | l -> List.map (fun instr_to ->
              (instr_to, reg)) l) :: acc) [] (Regset.elements live_regs_entry) in
+    List.iteri (fun i l -> List.iter (fun (n, r) ->
+      let i' = nr_instructions + 1 + i in
+      Hashtbl.add def_reg_map i' r; 
+      ddg.(i') <- (n, 1, Some r) :: ddg.(i')) l) livein_deps;
+    (* adding liveouts deps *)
     let find_last_def reg mentions =
       List.find_map (fun (i, l) ->
         if List.exists (fun (reg', arg) -> (not arg) && reg' = reg) l then
@@ -430,10 +436,10 @@ let mris_scheduler (problem : problem) live_regs_entry live_regs_exit : solution
       | Some instr ->
           ddg.(instr) <- (nr_instructions, 1, Some reg) :: ddg.(instr)
       | None -> ()) (Regset.elements live_regs_exit);
-    List.iteri (fun i l -> List.iter (fun (n, r) ->
-      let i' = nr_instructions + 1 + i in
-      Hashtbl.add def_reg_map i' r; 
-      ddg.(i') <- (n, 1, Some r) :: ddg.(i')) l) livein_deps;
+    (* adding dependencies to liveout sink (forcing lineage fusion) *)
+    let ddg = Array.mapi (fun i l ->
+      if l = [] && i < nr_instructions then [(nr_instructions, 1, None)]
+      else l) ddg in
     ddg in
 
   let ddg = build_ddg mentions successors in
@@ -465,10 +471,8 @@ let mris_scheduler (problem : problem) live_regs_entry live_regs_exit : solution
     let get_nodes () = DDGSet.add_seq Seq.(ints 0 |> take nr) DDGSet.empty in
     let get_raw_succ n ddg =
       List.filter_map (fun (n', _, reg) ->
-        match reg, Hashtbl.find_opt def_reg_map n' with
-        | Some reg, Some reg' when class_r reg = class_r reg' -> Some n'
-        | Some reg, None -> Some n'
-        | _ -> None) ddg.(n) in
+        if Option.is_some reg then Some n' else None) ddg.(n) |> 
+      List.to_seq |> IS.of_seq in
     let rec compute_lineages nodes in_lin ht lineages =
       match DDGSet.max_elt_opt (DDGSet.filter (fun n -> not (IS.mem n in_lin)) nodes) with
       | None -> lineages
@@ -477,18 +481,23 @@ let mris_scheduler (problem : problem) live_regs_entry live_regs_exit : solution
           let in_lin = IS.add vi in_lin in
           let rec continue_lineage vi cur_lin recomp in_lin  =
             let children = get_raw_succ vi ddg in
-            match DDGSet.min_elt_opt (DDGSet.filter (fun n -> List.mem n children) nodes) with
+            match DDGSet.min_elt_opt (DDGSet.filter (fun n -> IS.mem n children) nodes) with
             | None -> cur_lin, recomp, in_lin
             | Some vj ->
-                List.iter (fun vk ->
+                IS.iter (fun vk ->
                   if vk <> vj then
                     ddg.(vk) <- (vj, 1, None) :: ddg.(vk)) children;
-                let recomp = recomp || (List.length children > 1) in
+                let recomp = recomp || (IS.cardinal children > 1) in
                 let cur_lin = vj :: cur_lin in
                 if IS.mem vj in_lin then
-                  cur_lin, recomp, in_lin 
-                else
-                  continue_lineage vj cur_lin recomp (IS.add vj in_lin) in
+                  cur_lin, recomp, in_lin
+                else 
+                  let regi = Hashtbl.find_opt def_reg_map vi
+                  and regj = Hashtbl.find_opt def_reg_map vj in
+                  match regi, regj with
+                  | Some regi, Some regj when (class_r regi) <> (class_r regj) ->
+                      cur_lin, recomp, in_lin
+                  | _ -> continue_lineage vj cur_lin recomp (IS.add vj in_lin) in
           let cur_lin, recomp, in_lin = continue_lineage vi cur_lin false in_lin in
           let nodes = if recomp
             then (ht := compute_height ddg; get_nodes ())
@@ -496,119 +505,111 @@ let mris_scheduler (problem : problem) live_regs_entry live_regs_exit : solution
           let lineages = cur_lin :: lineages in
           compute_lineages nodes in_lin ht lineages in
     let lineages = compute_lineages (get_nodes ()) IS.empty ht [] in 
-    List.map (fun l ->
+    let ret = List.map (fun l ->
+      (* reversing order due to list append *)
+      let l = List.rev l in
       let reg_class =
         match List.find_map (fun n ->
           Hashtbl.find_opt def_reg_map n) l with
         | Some rc -> (class_r rc)
         | None -> 0 in
-      Lineage.make (List.rev l) reg_class) lineages in
+      Lineage.make l reg_class) lineages in
+    (* adding edges from liveins to starts of lineages. avoids some unavoidable scheduling deadlocks *)
+    (* good reason is that we remove liveins registers from available list before starting scheduling *)
+    let snli_set = List.fold_left (fun s l ->
+      let f = Lineage.front l in
+      if f < nr_instructions then IS.add f s else s) IS.empty ret in
+    Seq.(ints (nr_instructions + 1) |> 
+         take (List.length (Regset.elements live_regs_entry)) |>
+         iter (fun i ->
+           IS.iter (fun lf ->
+             ddg.(i) <- (lf, 1, None) :: ddg.(i)) snli_set));
+    ret in
 
   let ht = compute_height ddg in
   let lineages = lineage_formation ddg (ref ht) in
 
   (* reachability relation *)
-  let reaches ddg s e =
-    let q = Queue.create () in
-    Queue.add s q;
-    let rec bfs_loop visited =
-      match Queue.take_opt q with
-      | None -> false
-      | Some v when v = e -> true
-      | Some v ->
-        bfs_loop (List.fold_left (fun visited (n, _, _) ->
-          if not (IS.mem n visited) then
-            (Queue.add n q;
-            IS.add n visited)
-          else visited) visited ddg.(v)) in
-    bfs_loop (IS.singleton s) in
+  let topological_order ddg =
+    let rec dfs n ddg unmark =
+      if not (IS.mem n unmark) then [], unmark else
+      let l, unmark = List.fold_left (fun (l, unmark) (n', _, _) ->
+        let l', unmark' = dfs n' ddg unmark in
+        (List.append l' l, unmark')) ([], unmark) ddg.(n) in
+      (n :: l, IS.remove n unmark) in
+    let rec continue ddg unmark =
+      match IS.choose_opt unmark with
+      | None -> []
+      | Some n ->
+          let l, unmark = dfs n ddg unmark in
+          List.append (continue ddg unmark) l in
+    let unmarked = Seq.(ints 0 |> take (Array.length ddg)) |> IS.of_seq in
+    continue ddg unmarked in
+  let order = topological_order ddg in
 
-  (* memoization table for reaches_memo *)
+  (* S and E sets *)
+  let s_set, e_set = List.fold_left (fun (s1, s2) l ->
+    let x1, x2 = Lineage.front l, Lineage.back l in
+    (IS.add x1 s1, IS.add x2 s2)) (IS.empty, IS.empty) lineages in
+
+  (* this array contains all the predecessors nodes in S *)
+  let reach_ddg = Array.make (Array.length ddg) IS.empty in
+  List.iter (fun n ->
+    if IS.mem n s_set
+    then reach_ddg.(n) <- IS.add n reach_ddg.(n);
+    List.iter (fun (c, _, _) ->
+      reach_ddg.(c) <- IS.union reach_ddg.(n) reach_ddg.(c)) ddg.(n)) order;
+
   let reach = Hashtbl.create 42 in
-  let reaches_memo ddg s e =
-    match Hashtbl.find_opt reach (s, e) with
-    | Some b -> b
-    | None ->
-        let b = reaches ddg s e in
-        Hashtbl.add reach (s, e) b;
-        b in
+  let reaches_memo x y =
+    match Hashtbl.find_opt reach (x, y) with
+    | None -> 
+        let b = IS.mem x reach_ddg.(y) in
+        Hashtbl.add reach (x, y) b;
+        b
+    | Some b -> b in
 
   (* lineage fusion *)
   let lineage_fusion lineages ddg ht =
-    let module ESS =
-      Set.Make (struct type t=int
-        let compare = (fun x y ->
-          (match (!ht.(x))-(!ht.(y)) with
-          | 0 -> x - y
-          | z -> z))
-      end) in
-    let find_lin x y lineages = List.find (fun l ->
-      match Lineage.front l, Lineage.back l with
-      | Some x1, Some x2 -> (x1 = x && x2 = y)
-      | _ -> false) lineages in
     let rec loop lineages =
       let s_set, e_set = List.fold_left (fun (s1, s2) l ->
-        match Lineage.front l, Lineage.back l with 
-        | Some x1, Some x2 -> (ESS.add x1 s1, ESS.add x2 s2)
-        | _ -> (s1, s2)) (ESS.empty, ESS.empty) lineages in 
-      match Seq.find_map (fun c ->
-        (* cannot fuse onto livein registers *)
-        if c >= nr_instructions then None else
-        Seq.find_map (fun g ->
-          if not (reaches_memo ddg c g) then
-            let f = List.find (fun l ->
-              match Lineage.front l with 
-              | Some n -> n = c
-              | _ -> false) lineages |> Lineage.back |> Option.get in
-            let ds = List.find_all (fun l ->
-              match Lineage.back l with
-              | Some n -> n = g
-              | None -> false) lineages in
-            match
-              (List.(map Lineage.front ds |> 
-                     filter_map (Fun.id) |> 
-                     to_seq) |>
-               ESS.of_seq |>
-               ESS.filter (fun d ->
-                 reaches_memo ddg d f) |> 
-               ESS.min_elt_opt) with
-            | Some d ->
-                let dg = find_lin d g lineages in
-                let cf = find_lin c f lineages in
-                if Lineage.get_reg_class dg = Lineage.get_reg_class cf
-                then Some (dg, cf)
-                else None
-            | None -> None
-          else None
-        ) (ESS.to_seq e_set)) (ESS.to_seq s_set) with
+        let x1, x2 = Lineage.front l, Lineage.back l in
+        (IS.add x1 s1, IS.add x2 s2)) (IS.empty, IS.empty) lineages in
+      match List.find_map (fun dg ->
+        let d, g = Lineage.front dg, Lineage.back dg in
+        if not (g < nr_instructions || d = g) then None else
+        List.find_map (fun cf ->
+          let c, f = Lineage.front cf, Lineage.back cf in
+          if (c < nr_instructions || c = f) &&
+             Lineage.get_reg_class dg = Lineage.get_reg_class cf &&
+             not (reaches_memo c g) && 
+             (reaches_memo d f) then
+            Some (dg, cf)
+          else None) lineages) lineages with
       | Some (dg, cf) ->
-          let d, g = Option.get @@ Lineage.front dg, Option.get @@ Lineage.back dg
-          and c, f = Option.get @@ Lineage.front cf, Option.get @@ Lineage.back cf in
+          let d, g = Lineage.front dg, Lineage.back dg
+          and c, f = Lineage.front cf, Lineage.back cf in
           (* found R(c, g) = 0 & R(d, f) = 1 *)
           debug "found that R(%d, %d) = 0 and R(%d, %d) = 1\n" c g d f;
           (* change DDG and height table *)
           ddg.(g) <- (c, 1, None) :: ddg.(g);
           ht := compute_height ddg;
           (* R(x,y) = 1 for all x in S that verify R(x,g) = 1, y in E that verify R(c,y) = 1 *)
-          let all_x = ESS.filter_map (fun x ->
-            if Option.is_some (Hashtbl.find_opt reach (x, g))
-            then Some x
-            else None) s_set in
-          let all_y = ESS.filter_map (fun y ->
-            if Option.is_some (Hashtbl.find_opt reach (c, y))
-            then Some y
-            else None) e_set in
-          ESS.iter (fun s -> ESS.iter (fun e ->
-            Hashtbl.replace reach (s, e) true) all_y) all_x;
+          let all_x = IS.filter (fun x ->
+            reaches_memo x g) s_set in
+          let all_y = IS.filter (fun y ->
+            reaches_memo c y) e_set in
+          IS.iter (fun e ->
+            reach_ddg.(e) <- IS.union reach_ddg.(e) all_x;
+            IS.iter (fun s ->
+              Hashtbl.replace reach (s, e) true) all_x) all_y;
           (* fusing lineages [d, g) and [c, f) *)
           debug "fusing lineage [%d, %d) with [%d, %d)\n" d g c f;
-          loop ((Lineage.concat [dg; cf])::(List.filter (fun l ->
-            match Lineage.front l, Lineage.back l with
-            | Some x1, Some x2 -> not ((x1 = d && x2 = g) || (x1 = c && x2 = f))
-            | _, _ -> assert false) lineages))
+          loop ((Lineage.concat [dg; cf]) :: (List.filter (fun l ->
+            let x1, x2 = Lineage.front l, Lineage.back l in
+            not ((x1 = d && x2 = g) || (x1 = c && x2 = f))) lineages))
       | None -> lineages in
-    let lineages = loop lineages in
-    lineages in
+    loop lineages in
 
   let ht = compute_height ddg in
   let lineages = lineage_fusion lineages ddg (ref ht) in
@@ -616,15 +617,14 @@ let mris_scheduler (problem : problem) live_regs_entry live_regs_exit : solution
   (* generating LIG *)
   let neighbors i_l lineages =
     List.filter (fun (_, l') ->
-      let lf, l'f = Lineage.front lineages.(i_l), Lineage.front l'
-      and lb, l'b = Lineage.back lineages.(i_l), Lineage.back l' in
-      match lf, l'f, lb, l'b with
-      | Some lf, Some l'f, Some lb, Some l'b ->
-          (lf <> l'f || lb <> l'b) &&
-          (reaches_memo ddg lf l'b) &&
-          (reaches_memo ddg l'f lb)
-      | _ -> false) (Array.mapi (fun i x -> (i, x)) lineages |> Array.to_list)
-      |> List.map fst in
+      let l = lineages.(i_l) in
+      let lf, l'f = Lineage.front l, Lineage.front l'
+      and lb, l'b = Lineage.back l, Lineage.back l' in
+      (lf <> l'f) &&
+      (((reaches_memo lf l'b) &&
+        (reaches_memo l'f lb)) ||
+       (Lineage.get_reg_class l <> Lineage.get_reg_class l')))
+    (Array.mapi (fun i x -> (i, x)) lineages |> Array.to_list) |> List.map fst in
 
   (* transforming lineage to array for easier graph manipulation *)
   let lineages = Array.of_list lineages in
@@ -636,7 +636,7 @@ let mris_scheduler (problem : problem) live_regs_entry live_regs_exit : solution
     let n = Array.length lig in
     let lig = Array.copy lig in
     let lambda = Hashtbl.create 42 in
-    Hashtbl.add_seq lambda (Seq.ints 0 |> Seq.take n |> Seq.map (fun i -> (i, 0)));
+    Hashtbl.add_seq lambda (Seq.(ints 0 |> take n |> map (fun i -> (i, 0))));
     let lambda_max () =
       let start = 
         match Hashtbl.to_seq lambda |> Seq.find (fun (k, _) -> lig.(k) <> []) with
@@ -654,7 +654,7 @@ let mris_scheduler (problem : problem) live_regs_entry live_regs_exit : solution
         let k = Hashtbl.find lambda u in
         Hashtbl.replace lambda u (k + 1)) lig.(v);
       delete_node v;
-      v::acc) [] (Seq.ints 0 |> Seq.take n) |> List.rev in
+      v::acc) [] (Seq.(ints 0 |> take n)) |> List.rev in
 
   let ordering = mcs lig in
 
@@ -677,20 +677,14 @@ let mris_scheduler (problem : problem) live_regs_entry live_regs_exit : solution
   let s_colors = Hashtbl.create 42
   and e_colors = Hashtbl.create 42 in
   Array.iter (fun (l, c) ->
-    match Lineage.front l with
-    | None -> ()
-    | Some x ->
-        match Hashtbl.find_opt s_colors x with
-        | None -> Hashtbl.add s_colors x c
-        | _ -> assert false) lineages_color;
-  let e_set = Array.fold_left (fun s (l, c) ->
-    match Lineage.back l with
-    | Some x ->
-        (match Hashtbl.find_opt e_colors x with
-         | None -> Hashtbl.add e_colors x (IS.singleton c)
-         | Some c_s -> Hashtbl.replace e_colors x (IS.add c c_s));
-         IS.add x s
-    | None -> s) IS.empty lineages_color in
+    Hashtbl.add s_colors (Lineage.front l) c) lineages_color;
+  Array.iter (fun (l, c) ->
+    let x = Lineage.back l in
+    match Hashtbl.find_opt e_colors x with
+    | None ->
+        Hashtbl.add e_colors x (IS.singleton c)
+    | Some c_s ->
+        Hashtbl.replace e_colors x (IS.add c c_s)) lineages_color;
 
   (* register constraints *)
   let all_regs = Array.fold_left (fun s (_, c) -> IS.add c s) IS.empty lineages_color in
@@ -700,6 +694,13 @@ let mris_scheduler (problem : problem) live_regs_entry live_regs_exit : solution
          fold_left (fun s i ->
            IS.add (Hashtbl.find s_colors i) s) IS.empty) in
   let available_regs = ref (IS.diff all_regs livein_regs) in
+  let reg = ref (match IS.max_elt_opt all_regs with 
+                 | Some r -> r + 1
+                 | None -> 0) in
+  let get_freg () =
+    let r = !reg in
+    reg := !reg + 1;
+    r in
 
   (* restore scheduling variables *)
   let build_pred desc =
@@ -709,22 +710,63 @@ let mris_scheduler (problem : problem) live_regs_entry live_regs_exit : solution
         pred.(instr_to) <- (instr_from, lat) :: pred.(instr_to)) dsc) desc;
     pred in
 
-  Array.blit (Array.map (List.map (fun (a, b, _) -> (a, b))) ddg) 0 successors 0 nr_instructions;
+  Array.blit (Array.map (List.map (fun (inst, lat, _) -> (inst, lat - 1))) ddg) 0 successors 0 nr_instructions;
   let predecessors = build_pred successors in
   let priorities = critical_paths successors in
+
+  debug "\nlineages_color:\n";
+  Array.iteri (fun i (l, c) ->
+    debug " .(%d):" i;
+    List.iter (debug " %d") (Lineage.to_list l);
+    debug ", color: %d\n" c) lineages_color;
+
+  debug "\ns_colors:\n";
+  Hashtbl.iter (fun k v -> debug " .(%d): %d\n" k v) s_colors;
+  debug "\ne_colors:\n";
+  Hashtbl.iter (fun k v ->
+    debug " .(%d):" k;
+    IS.iter (debug " %d") v;
+    debug "\n") e_colors;
+
+  debug "\navailable_regs: ";
+  IS.iter (debug " %d") !available_regs;
+  debug "\n";
+
+  debug "ddg:\n";
+  Array.iteri (fun i l ->
+    debug " .(%d):" i;
+    List.iter (fun (i, l, r) ->
+      debug " (%d, %d, %s)" i l 
+        (match r with
+         | Some r -> Printf.sprintf "Some %d" (RTLcommonaux.p2i r)
+         | None -> "None")) l;
+    debug "\n") ddg;
+  debug "ht:\n";
+  Array.iteri (fun i t ->
+    debug " .(%d): %d\n" i t) ht;
+  debug "successors:\n";
+  Array.iteri (fun i l ->
+    debug " .(%d):" i;
+    List.iter (fun (i, l) -> debug " (%d, %d)" i l) l;
+    debug "\n") successors;
+  debug "predecessors:\n";
+  Array.iteri (fun i l ->
+    debug " .(%d):" i;
+    List.iter (fun (i, l) -> debug " (%d, %d)" i l) l;
+    debug "\n") predecessors;
 
   let module InstrSet =
     Set.Make (struct type t=int
       let compare = (fun x y ->
         (match priorities.(y)-priorities.(x) with
-        | 0 -> x - y
-        | z -> z))
+         | 0 -> x - y
+         | z -> z))
         end) in
 
   let max_time = bound_max_time problem in
   let ready = Array.make max_time InstrSet.empty in
   Array.iteri (fun i preds ->
-      if i<nr_instructions && preds=[]
+      if i < nr_instructions && preds = []
       then ready.(0) <- InstrSet.add i ready.(0)) predecessors;
 
   let current_time = ref 0
@@ -753,28 +795,59 @@ let mris_scheduler (problem : problem) live_regs_entry live_regs_exit : solution
     debug "\n\ntime: %d" !current_time;
     debug "\nready set: ";
     InstrSet.iter (fun i -> debug "%d " i) ready;
+    debug "\navailable regs: ";
+    IS.iter (fun i -> debug "%d " i) !available_regs;
+    debug "\n";
     let result = ref None in
     try
       (InstrSet.iter (fun i ->
-        if vector_less_equal usages.(i) current_resources then
-        let reg_i = Hashtbl.find_opt s_colors i in
-        if (match reg_i with
-            | Some reg_i ->
-                IS.mem reg_i !available_regs &&
-                (available_regs := IS.remove reg_i !available_regs; true)
+        if vector_less_equal usages.(i) current_resources &&
+           (match Hashtbl.find_opt s_colors i with
+            | Some reg_i -> IS.mem reg_i !available_regs
             | None -> true) then
           (update_resources i usages;
-           if IS.mem i e_set then
-             (let freed_regs = Hashtbl.find e_colors i in
-              available_regs := IS.add_seq (IS.to_seq freed_regs) !available_regs);
-          result := Some i;
-          raise Exit)) ready;
+           result := Some i;
+           raise Exit)) ready;
       None)
     with Exit -> !result in
-
-  while !current_time < max_time do
+  let will_deadlock ready usages =
+    let all_ready = Array.fold_left (fun s ready ->
+      InstrSet.union s ready) InstrSet.empty ready in
+    let deadlocks = 
+      (Option.is_none 
+        (attempt_scheduling all_ready problem.instruction_usages)) &&
+      not (InstrSet.is_empty all_ready) in
+    deadlocks
+  in
+  let earliest_instr ready =
+    Array.find_map InstrSet.min_elt_opt ready in
+  let advance_time_or_register ready usages =
+    (* if no further instruction can solve the deadlock *)
+    (* change the lineage register *)
+    if current_resources = problem.resource_bounds && 
+       (will_deadlock ready problem.instruction_usages) then
+      (let instr = Option.get (earliest_instr ready) in
+       let l = Option.get @@ Array.find_opt (fun l ->
+           Lineage.front l = instr) lineages in
+       let freg =
+         match IS.choose_opt !available_regs with 
+         | None -> get_freg ()
+         | Some r -> r in
+       let fl, bl = Lineage.front l, Lineage.back l in
+       debug "\nchanging register for lineage [%d, %d) to reg %d" fl bl freg;
+       Hashtbl.replace s_colors fl freg;
+       Hashtbl.replace e_colors bl (IS.add freg (Hashtbl.find e_colors bl));
+       available_regs := IS.add freg !available_regs)
+    (* else, advance time *)
+    else
+      advance_time ()
+    in
+  let schedule_finished ready =
+    InstrSet.is_empty (Array.fold_left (fun s ready ->
+      InstrSet.union s ready) InstrSet.empty ready) in
+  while not (schedule_finished ready) && !current_time < max_time do
     if (InstrSet.is_empty ready.(!current_time))
-    then advance_time ()
+    then advance_time_or_register ready problem.instruction_usages
     else
       match attempt_scheduling ready.(!current_time)
         problem.instruction_usages
@@ -782,6 +855,13 @@ let mris_scheduler (problem : problem) live_regs_entry live_regs_exit : solution
       | Some i ->
         debug "\nissuing instruction %d" i;
         assert(times.(i) = None);
+        (* taking care of locking and freeing registers *)
+        (match Hashtbl.find_opt s_colors i with
+         | Some reg_i -> available_regs := IS.remove reg_i !available_regs
+         | None -> ());
+        (match Hashtbl.find_opt e_colors i with
+         | Some to_free -> available_regs := IS.union to_free !available_regs
+         | None -> ());
         times.(i) <- Some !current_time;
         ready.(!current_time) <- InstrSet.remove i ready.(!current_time);
         List.iter (fun (instr_to, _) ->
@@ -791,16 +871,18 @@ let mris_scheduler (problem : problem) live_regs_entry live_regs_exit : solution
             (* freeing liveout registers *)
             | Some _ when instr_to = nr_instructions ->
                 let free_regs = Hashtbl.find e_colors instr_to in
+                debug "\nfreeing liveout registers";
                 available_regs := IS.union !available_regs free_regs
-            (* forwarding intructions to earliest time *)
+            (* forwarding intruction to earliest time *)
             | Some to_time ->
+                debug "\nforwarding instruction %d to time %d" instr_to to_time;
                 ready.(to_time) <- InstrSet.add instr_to ready.(to_time))
           successors.(i);
           successors.(i) <- []
-      | None -> advance_time ()
+      | None -> advance_time_or_register ready problem.instruction_usages
   done;
 
-  debug_flag := false;
+(*   debug_flag := false; *)
 
   try
     let final_time = ref (-1) in

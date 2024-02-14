@@ -41,6 +41,9 @@ let compute_makespan_ibf ibf btl =
  *)
 
 let mris_schedule_compense n ibf bseq olast seqa btl typing va reference =
+  (*debug_flag := true;*)
+  print_btl_block stderr ibf n;
+  (*debug_flag := false;*)
   match get_mris_sequence n ibf seqa btl typing va reference
   with
   | Some (positions, s) ->
@@ -62,9 +65,9 @@ let simple_schedule n ibf btl typing va =
       print_btl_inst stderr inst)
     bseq;
   (*debug_flag := false;*)
-  debug_flag := true;
+  (*debug_flag := true;*)
   print_btl_block stderr ibf n;
-  debug_flag := false;
+  (*debug_flag := false;*)
   if !Clflags.option_fprepass_sched = "mris" then
     mris_schedule_compense n ibf bseq olast seqa btl typing va refcount
   else

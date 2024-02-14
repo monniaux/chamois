@@ -628,13 +628,14 @@ let get_mris_sequence n ibf seqa btl typing va reference =
       match mris_scheduler problem live_regs_entry live_regs_exit with
       | None ->
           Printf.printf "no solution in prepass scheduling\n";
-          None
+          assert false
+         (*None*)
       | Some solution ->
          let new_positions = solution_to_position solution in
-          debug_flag := true;
+          (*debug_flag := true;*)
           debug "solution:\n";
           Array.iteri (fun i e -> debug "%d: %d\n" i e) solution;
-          debug_flag := false;
+          (*debug_flag := false;*)
           (if !Clflags.option_fprepass_print_makespan then
              let seq_makespan = compute_greedy_makespan opweights seqa btl
              and sched_makespan = compute_greedy_makespan opweights
@@ -648,7 +649,8 @@ let get_mris_sequence n ibf seqa btl typing va reference =
           Some (new_positions, solution.(nr_instructions))
   with Failure s ->
     Printf.printf "failure in prepass scheduling: %s\n" s;
-    None
+    assert false
+    (*None*)
 
 let schedule_sequence seqa btl (live_regs_entry : Registers.Regset.t)
       (typing : RTLtyping.regenv) (va : bool)
