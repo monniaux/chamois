@@ -7,19 +7,17 @@ type info = private {
    available_resources : int array; (*WARING : Make this module not backtrackable*)
 }
 
-module type T = sig
-   type core
-   type t = {info:info;core:core}
-   
-   val init : problem -> t
-   
-   val next_choice : t -> t*(int list)
+type core
+type t = {info:info;core:core}
 
-   val force_order : t -> int -> int -> t
+val init : problem -> t
 
-   val is_finish : t -> bool
-   
-   val schedule : t -> solution
-end
+val copy : t -> t
 
-module [@ocaml.warning "-67"] Make(ISet:Set.S with type elt=int) : T
+val next_choice : t -> t*(int list)
+
+val force_order : t -> ?strict:bool -> int -> int -> t
+
+val is_finish : t -> bool
+
+val schedule : t -> (int -> int -> int) -> solution

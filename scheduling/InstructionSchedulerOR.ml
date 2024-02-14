@@ -1,7 +1,8 @@
 include InstructionSchedulerTypes
 
 let string_of_array (a:int array) :string =
-   Array.fold_left (fun acc e -> acc^" "^(string_of_int e)) "" a
+   let str = (Array.fold_left (fun acc e -> acc^"; "^(string_of_int e)) "" a) in
+   String.sub str 2 (String.length str - 2)
 
 let string_indent (i:int) :string = String.make (i*1) '_' 
 
@@ -12,7 +13,22 @@ Assume length(instruction_usages) = number of instruction
 
 *)
 
+let log _f = (* _f *) ()
+let indent_log _level = (* Printf.printf "%s" (string_indent _level); *)log 
 
+let debug_print_problem out_channel problem =
+   Printf.fprintf out_channel "let generated_problem_%f = new_problem\n" (Sys.time ());
+   Printf.fprintf out_channel "~resource_bounds:([| %s|])\n" (string_of_array problem.resource_bounds);
+   Printf.fprintf out_channel "(Either.Left [|\n";
+   Array.iter (fun l -> 
+      Printf.fprintf out_channel "[| %s |];\n" (string_of_array l)
+   ) problem.instruction_usages; 
+   Printf.fprintf out_channel "|])\n";
+   Printf.fprintf out_channel "~latency_constraints:[\n";
+   List.iter (fun lc -> 
+      Printf.fprintf out_channel "{instr_from=%d;instr_to=%d;latency=%d;};\n" lc.instr_from lc.instr_to lc.latency
+   ) problem.latency_constraints;
+   Printf.fprintf out_channel "]\n;;"
 
 (************************************************************************************************************************************************************************************************)
 
@@ -26,7 +42,7 @@ sig
    val max_latency : t -> int array
    val critical_path : t -> int array
 
-   val hook : t -> ((module Set.S with type elt=int) -> 'a) -> 'a
+   val compare : t -> int -> int -> int
 
    val schedule : t -> solution
    val scheduler : problem -> solution option
@@ -79,24 +95,13 @@ struct
    let max_latency {problem} =  compute_max_latency (compute_latency_constraint_by_instruction problem)
    let critical_path {problem} = compute_critical_paths (compute_latency_constraint_by_instruction problem)
    
-   (**
-   Hook to use the set of int in critical path order
-   *)
-   let hook (intern:t) (f:((module Set.S with type elt=int) -> 'a)) : 'a =
+   let compare (intern:t) (a:int) (b:int) : int =
       let critical_path = intern.critical_path in
       let max_latency = intern.max_latency in
-
-      (*Set sorted in maximum critical path order and maximum latency when the first is a tie*)
-      let module ISet = Set.Make(
-         struct
-         type t = int
-         let compare (a) (b) =
-            match (Stdlib.compare (critical_path.(a)) (critical_path.(b)),Stdlib.compare (max_latency.(a)) (max_latency.(b))) with
-               | (0,0) -> -Stdlib.compare a b (*reverse order*)
-               | (0,c) -> c
-               | (c,_) -> c
-         end) in
-      f (module ISet)
+      match (Stdlib.compare (critical_path.(a)) (critical_path.(b)),Stdlib.compare (max_latency.(a)) (max_latency.(b))) with
+      | (0,0) -> -Stdlib.compare a b (*reverse order*)
+      | (0,c) -> c
+      | (c,_) -> c
 
    let create (problem:problem) : t = 
       let latency_constraint_by_instruction = compute_latency_constraint_by_instruction problem in
@@ -105,11 +110,8 @@ struct
       {problem;max_latency;critical_path}
    
    let schedule (intern:t) : solution =
-      let scheduler_aux (module ISet:Set.S with type elt=int) =
-         let module Scheduler = StepByStepInstructionScheduler.Make(ISet) in
-         Scheduler.schedule (Scheduler.init intern.problem)
-      in
-      hook intern scheduler_aux
+      let module Scheduler = StepByStepInstructionScheduler in
+      Scheduler.schedule (Scheduler.init intern.problem) (compare intern)
    
    (**
    Compute a possible schedule for p using a critical path first heuristic
@@ -127,141 +129,128 @@ end =
 struct
 
    module CPH = CriticalPathHeuristic
-   module SbS = StepByStepInstructionScheduler
+   module Scheduler = StepByStepInstructionScheduler
 
-   type t = unit
+   exception BnB_Time_Out
+
+   type t = {
+      scheduler : Scheduler.t;
+      level : int;(*DEBUG*)
+   }
+
+   let highest_remaining_critical_path (cp : int array) (partial_solution : int array) : int =
+      let maxi = ref 0 in
+      Array.iteri (fun i v -> 
+         if i<Array.length cp && v==(-1) then
+            maxi := max !maxi cp.(i)
+      ) partial_solution;
+      !maxi
+
+   let max2 f_comp = 
+      List.fold_left (fun (m1,m2) v -> 
+      match (f_comp m1 v),(f_comp m2 v) with
+      |(x,y) when x < 0 -> (v,m1) (*v > max*)
+      |(x,y) when y < 0 -> (m1,v) (*max >= v > second max*)
+      |_-> (m1,m2)
+   ) (-1,-1)
 
    (**
-   precondition : no constraint on the order of [a] and [b] 
-   return the new problem with the added constaint [a] schedule before [b].    
+      fix a limit of time (in second). return a cheker that raise a BnB_Time_Out exeption if the time between it's call and the initial call exeed the limit 
    *)
-   let set_precedence (problem:problem) (a:int) (b:int) : problem =
-      {problem with latency_constraints={instr_from=a;instr_to=b;latency=0}::problem.latency_constraints}
+   let set_time_limit limit = 
+      let start = Sys.time () in
+      let check () =
+         match start +. limit > (Sys.time ()) with
+         |true -> ()
+         |false -> raise BnB_Time_Out
+      in
+      check
 
-   (**
-   precondition : no constraint on the order of [a] and [b] 
-   return the new problem with the added constaint [b] schedule strictly before [a].    
-   *)
-   let set_antecedance_strict (problem:problem) (a:int) (b:int) : problem =
-      {problem with latency_constraints={instr_from=b;instr_to=a;latency=1}::problem.latency_constraints}
+   let cp_compare heuristic a b =
+      match a,b with
+      |(-1,-1) -> 0
+      |(-1,_) -> -1
+      |(_,-1) -> 1
+      |(a,b) -> CPH.compare heuristic a b
 
-   (**
-   result of internal computation     
-   *)
-   type node_choice = {
-      (*the two instruction to branch on in the order of the heuristics*)
-      instructions : (int*int); 
-      (*informations about the partial executions*)
-      info : SbS.info;
-      (*callback to resume this execution forcing an order on i and j 
-      resume : int -> int-> node_result*)
-      }
-   type node_result =
-   |FINISH of int array
-   |CHOICE of node_choice
+   let std_compare _ = Stdlib.compare
+
+   (* let reverse_compare f_compare heuristic a b = 
+      match a,b with
+      |(-1,-1) -> 0
+      |(-1,_) -> -1
+      |(_,-1) -> 1
+      |(a,b) -> - f_compare heuristic a b *)
 
    let scheduler (initial_problem:problem) : solution option=
+      let (partial_solution_memory:(int array,unit) Hashtbl.t) = Hashtbl.create 101 in (*??? work ???*)
+      
+      let initial_heuristic = CPH.create initial_problem in
+      let initial_heuristic_solution = CPH.schedule initial_heuristic in
 
-      (* let open SbS in  *)
-
-      let (partial_solution_memory:(int array,int array) Hashtbl.t) = Hashtbl.create 101 in (*??? work ???*)
-
-      let initial_heuristic_solution = Option.get (CPH.scheduler initial_problem) in
       let global_upper_bound = ref (makespan initial_heuristic_solution) in
-      
-      (*
-         compute the result up to the next choice.
-         Called via CPH hook to use the define order
-      *)
-      let node_computation problem (module ISet:Set.S with type elt=int) : node_result =
-         
-         (*create a new scheduler based on the given ISet*)
-         let module Scheduler = SbS.Make(ISet) in
-         
-         let (scheduler,possible) = Scheduler.next_choice (Scheduler.init problem) in
-         let info = scheduler.Scheduler.info in
+      let global_compare = ref cp_compare in
+      let global_time_checker = ref (fun () -> ()) in
 
-         match possible with
-         | [] -> FINISH (info.SbS.partial_solution)
-         | _::[] -> failwith "error in next choice : no choice"
-         | max_cp::max_cp2::_ -> 
-            match Hashtbl.find_opt partial_solution_memory info.SbS.partial_solution with
-            | Some v -> FINISH v
-            | None -> CHOICE {
-               instructions=(max_cp,max_cp2);
-               info}
+      let rec branch {scheduler;level} : solution option =
+         !global_time_checker ();
 
+         let (updated_scheduler,res) = Scheduler.next_choice (scheduler) in
+
+         let heuristic = CPH.create Scheduler.(scheduler.info.problem) in
+         let partial_solution = Scheduler.(scheduler.info.partial_solution) in
+         let lower_bound = (makespan partial_solution) + (highest_remaining_critical_path (CPH.critical_path heuristic) partial_solution) in
+         
+         indent_log level (fun () -> Printf.printf "working on : %s\n" (string_of_array partial_solution));
+         
+         (*cuts*)
+         (match lower_bound >= !global_upper_bound with
+         | true -> Hashtbl.add partial_solution_memory partial_solution ()
+         | false -> ());
+         match Hashtbl.find_opt partial_solution_memory partial_solution with
+         | Some _ -> indent_log level (fun () -> Printf.printf "cutting branch\n");None
+         | None -> 
+
+         (*branch*)
+         match max2 (!global_compare heuristic) res with
+         |(-1,-1) -> Some partial_solution
+         |(e1,e2) -> 
+            indent_log level (fun () -> Printf.printf "trying %d before %d (left branch)\n" e1 e2);
+            let left_scheduler = Scheduler.force_order (Scheduler.copy updated_scheduler) e1 e2 in
+            let left_result = branch {scheduler=left_scheduler;level=(level+1)} in
+
+            indent_log level (fun () -> Printf.printf "trying %d before %d (right branch)\n" e2 e1);
+            let right_scheduler = Scheduler.force_order (Scheduler.copy updated_scheduler) ~strict:true e2 e1 in
+            let right_result = branch {scheduler=right_scheduler;level=(level+1)} in
+
+            let result = match (left_result,right_result) with
+            |None,None -> indent_log level (fun () -> Printf.printf "cutting\n");None
+            |Some v,None
+            |None,Some v -> Some v
+            |Some v1,Some v2 ->
+               if (makespan v1) <= (makespan v2) then
+                  Some v1
+               else
+                  Some v2
+            in
+            indent_log level (fun () -> Printf.printf "memoising partial solution\n");
+            Hashtbl.add partial_solution_memory partial_solution ();
+            result
       in
 
-      (*
-         branch and bound
-      *)
-      let rec branch problem node_choice level : solution option =
-         (* Printf.printf "%s checking %s\n" (string_indent level) (string_of_array node_choice.info.partial_solution); *)
-         let (instruction1,instruction2) = node_choice.instructions in
-         let partial_solution = node_choice.info.SbS.partial_solution in
-         
-         (* path taken by the heuristic, can skip some computations *)
-         let l_problem = set_precedence problem instruction1 instruction2 in
-         let left = lazy_branch l_problem (level+1) in
+      let time_checker = set_time_limit 300. in
+      global_time_checker := time_checker;
+      global_compare := std_compare;
 
-         (* new path, must recompute *)
-         let r_problem = set_antecedance_strict problem instruction1 instruction2 in 
-         let right = working_branch r_problem (level+1) in
-
-         (* find the best solution*)
-         let s = match (left,right) with
-         |(None,_) -> failwith "left branch should not be None"
-         |(Some s,None) -> s
-         |(Some s1,Some s2) -> 
-            if (makespan s1) <= (makespan s2) then s1 else s2 in
-         
-         (* memorise if needed*)
-         Hashtbl.add partial_solution_memory partial_solution s;
-         if ((makespan s) < !global_upper_bound) then
-            None
-         else
-            Some s
-
-      (*
-         resume the previous execution 
-      *)
-      and lazy_branch problem level : solution option =
-         (* Printf.printf "%s lazy branch\n" (string_indent level); *)
-         let node_heuristic = CPH.create problem in
-         match CPH.hook node_heuristic (node_computation problem) with
-         | FINISH s -> Some s
-         | CHOICE node_choice -> 
-            branch problem node_choice level
-
-      
-      and working_branch problem level: solution option =
-         (* Printf.printf "%s working branch\n" (string_indent level); *)
-         (*Update upper bound if needed TODO redo weird*)
-         let node_heuristic = CPH.create problem in
-         let heuristic_solution = CPH.schedule node_heuristic in
-         let branch_upper_bound = makespan heuristic_solution in
-         if branch_upper_bound < !global_upper_bound then (
-            global_upper_bound := branch_upper_bound;
-         );
-         
-         (*Compute the partial result of the problem (up to the next choice or the end)*)
-         match CPH.hook node_heuristic (node_computation problem) with 
-         (* leaf *)
-         | FINISH s-> Some s
-         
-         (* node *)
-         | CHOICE node_choice ->
-            let {instructions=(instruction1,instruction2);info} = node_choice in 
-            let lower_bound = 1 + (info.SbS.current_time) + (CPH.critical_path node_heuristic).(instruction1) in
-            (*Cut the branch if possible*)
-            match lower_bound >= !global_upper_bound with
-            | true -> None
-            | false -> 
-               branch problem node_choice level
-
+      (*try first with naive compare, restart with the new one after 5 second if need be*)
+      let res = try branch {scheduler=(Scheduler.init initial_problem );level=0} with
+         BnB_Time_Out -> 
+            global_compare := cp_compare;
+            global_time_checker := (fun () -> ());
+            branch {scheduler=(Scheduler.init initial_problem );level=0} 
       in
-      match (working_branch initial_problem 0) with
-      |Some s -> Some s
-      |None -> Some (initial_heuristic_solution)
+
+      match res with
+      | None -> Some initial_heuristic_solution
+      | Some v -> Some v
 end

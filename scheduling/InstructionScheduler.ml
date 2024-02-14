@@ -1790,18 +1790,25 @@ let scheduler_by_name name =
   | "DEBUG_critical_path" -> debug_comp_scheduler InstructionSchedulerOR.CriticalPathHeuristic.scheduler list_scheduler
   | "PERF_bnb" -> 
       (fun problem -> 
-        Printf.fprintf Out_channel.stdout ("%d %d %d | ") 
-          (Array.length problem.resource_bounds) 
-          (Array.length problem.instruction_usages) 
-          (List.length problem.latency_constraints);
-          Out_channel.flush stdout;
-        let res_bnb = Option.get (InstructionSchedulerOR.BranchAndBound.scheduler problem) in
-        let res_list = Option.get (validated_scheduler list_scheduler problem) in
-        let res_cp = Option.get (InstructionSchedulerOR.CriticalPathHeuristic.scheduler problem) in
         let makespan tab = tab.(Array.length tab - 1) in
-        Printf.fprintf Out_channel.stdout ("%d %d %d\n") (makespan res_bnb) (makespan res_cp) (makespan res_list);
+
+        InstructionSchedulerOR.debug_print_problem Out_channel.stderr problem;
+        Out_channel.flush stderr;
+
+        Printf.fprintf Out_channel.stdout ("%d : ") (Array.length problem.instruction_usages);
         Out_channel.flush stdout;
-        assert ((makespan res_bnb) <= (makespan res_list));
+
+        let heuristic = InstructionSchedulerOR.CriticalPathHeuristic.create problem in
+        let max_cp = Array.fold_left (fun acc v -> max acc v) 0 (InstructionSchedulerOR.CriticalPathHeuristic.critical_path heuristic) in
+        let res_cp = InstructionSchedulerOR.CriticalPathHeuristic.schedule heuristic in
+
+        Printf.fprintf Out_channel.stdout ("%d %d ") (max_cp) (makespan res_cp);
+        Out_channel.flush stdout;
+
+        let res_bnb = Option.get (InstructionSchedulerOR.BranchAndBound.scheduler problem) in
+        Printf.fprintf Out_channel.stdout ("%d\n") (makespan res_bnb);
+        Out_channel.flush stdout;
+
         Some res_bnb
       )
       
