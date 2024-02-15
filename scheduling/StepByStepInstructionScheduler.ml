@@ -21,11 +21,10 @@ let init (p:problem) : t =
    let intern = 
       {info={
          problem=p;
-         partial_solution=Array.make (nb_instruction + 1) (-1);
+         partial_solution=Array.make (nb_instruction) (-1);
          current_time=0;
          available_resources=Array.copy p.resource_bounds;
       };core=(ISet.of_list (List.init nb_instruction (fun i->i)))} in 
-   intern.info.partial_solution.(Array.length intern.info.partial_solution - 1) <- 1;
    intern
 
 let copy (intern:t) : t =
@@ -35,16 +34,6 @@ let copy (intern:t) : t =
          current_time=intern.info.current_time;
          available_resources=Array.copy intern.info.available_resources;
       };core=intern.core}(*CAREFULL to mutable*)
-
-(*initialise the execution*)
-(* let initWithInfo (prev:info) (change:latency_constraint) : t =
-   let nb_instruction = Array.length prev.problem.instruction_usages in
-   {info={
-      problem={prev.problem with latency_constraints = change::(prev.problem.latency_constraints)};
-      partial_solution=Array.copy prev.partial_solution;
-      current_time=prev.current_time;
-      available_resources=Array.copy prev.available_resources;
-   };core=(ISet.of_list (List.init nb_instruction (fun i->i)))} *)
 
 (**Verify that the usage of ressource [instruction_usage] don't exceed [resource]*)
 let check_instruction_ressource (instruction_usage: int array) (resource: int array) : bool =
@@ -65,7 +54,6 @@ let get_possible ({info={problem;partial_solution;current_time;available_resourc
 (**advance time (and reset available resources) *)
 let advance_time ({info=exe;core=unsheduled_instructions}:t):t = 
    Array.iteri (fun i v -> exe.available_resources.(i) <- v) exe.problem.resource_bounds;
-   exe.partial_solution.(Array.length exe.partial_solution - 1) <- exe.current_time + 2;
    {info={ exe with current_time=exe.current_time + 1 };core=unsheduled_instructions}
 
 (**add instruction i to the schedule*)
@@ -110,7 +98,7 @@ let rec next_choice (pexe:t) : (t*int list) =
       )
 
 (**compute and return the schedule*)
-let schedule (start_exe:t) (compare) : solution = 
+let schedule (start_exe:t) (compare) : int array * int = 
    let _ = ISet.empty in
    let rexe = ref start_exe in
    while not (is_finish !rexe)
@@ -118,4 +106,4 @@ let schedule (start_exe:t) (compare) : solution =
       rexe := step !rexe compare;
    done;
    let {info} = !rexe in
-   info.partial_solution
+   (info.partial_solution,info.current_time+1)
