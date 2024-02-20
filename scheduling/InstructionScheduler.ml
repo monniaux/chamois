@@ -1788,28 +1788,29 @@ let scheduler_by_name name =
   | "critical_path" -> InstructionSchedulerOR.CriticalPathHeuristic.scheduler
   | "bnb" -> InstructionSchedulerOR.BranchAndBound.scheduler
   | "DEBUG_critical_path" -> debug_comp_scheduler InstructionSchedulerOR.CriticalPathHeuristic.scheduler list_scheduler
-  | "PERF_bnb" -> 
+  | "PERF_bnb" -> (*-fpostpass= PERF_bnb*)
       (fun problem -> 
-        let makespan tab = tab.(Array.length tab - 1) in
+        (* let makespan tab = tab.(Array.length tab - 1) in *)
+        
+        (*save the problem*)
+        InstructionSchedulerOR.save_problem "bench/benchmark_" problem;
 
-        InstructionSchedulerOR.debug_print_problem Out_channel.stderr problem;
-        Out_channel.flush stderr;
-
-        Printf.fprintf Out_channel.stdout ("%d : ") (Array.length problem.instruction_usages);
-        Out_channel.flush stdout;
+        (*WARNING don't call BnB*)
+        (* Printf.fprintf Out_channel.stdout ("%d : ") (Array.length problem.instruction_usages);
+        Out_channel.flush stdout; *)
 
         let heuristic = InstructionSchedulerOR.CriticalPathHeuristic.create problem in
-        let max_cp = Array.fold_left (fun acc v -> max acc v) 0 (InstructionSchedulerOR.CriticalPathHeuristic.critical_path heuristic) in
+        (* let max_cp = Array.fold_left (fun acc v -> max acc v) 0 (InstructionSchedulerOR.CriticalPathHeuristic.critical_path heuristic) in *)
         let res_cp = InstructionSchedulerOR.CriticalPathHeuristic.schedule heuristic in
 
-        Printf.fprintf Out_channel.stdout ("%d %d ") (max_cp) (makespan res_cp);
+        (* Printf.fprintf Out_channel.stdout ("%d %d ") (max_cp) (makespan res_cp);
         Out_channel.flush stdout;
 
         let res_bnb = Option.get (InstructionSchedulerOR.BranchAndBound.scheduler problem) in
         Printf.fprintf Out_channel.stdout ("%d\n") (makespan res_bnb);
-        Out_channel.flush stdout;
+        Out_channel.flush stdout; *)
 
-        Some res_bnb
+        Some res_cp
       )
       
   | s -> failwith ("unknown scheduler: " ^ s);;

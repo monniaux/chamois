@@ -1,10 +1,12 @@
+(**WARING : this module is not backtrackable*)
+
 open InstructionSchedulerTypes
 
 type info = private {
    problem:problem;
-   partial_solution:solution; (*WARING : Make this module not backtrackable*)
+   partial_solution:solution;
    current_time:int;
-   available_resources : int array; (*WARING : Make this module not backtrackable*)
+   available_resources : int array; 
 }
 
 type core
@@ -15,10 +17,15 @@ val init : problem -> t
 val copy : t -> t
 
 (**
-   compute the schedule up to the next choice.
-   Return a list of possible next instruction in decreassing order    
+   compute the schedule up to the next choice. return the list of possible next instructions 
 *)
-val next_choice : t -> t*(int list)
+val next_choice : t -> (t*int list)
+
+(**
+   get an array of instructions containing -1 if the instruction is schedule, or the minimum waiting time if it is not. 
+   Note that not every instructions mark as 0 can be schedule directly due to latency constaint of 0.
+*)
+val get_remaining : t -> int array
 
 (**
    force an instruction i to be schedule before an instruction j. If strict=true, they cannot overlap.    
