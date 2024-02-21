@@ -4,7 +4,7 @@ open InstructionSchedulerTypes
 
 type info = private {
    problem:problem;
-   partial_solution:solution;
+   partial_solution:schedule_INCOMPLET;
    current_time:int;
    available_resources : int array; 
 }
@@ -22,10 +22,9 @@ val copy : t -> t
 val next_choice : t -> (t*int list)
 
 (**
-   get an array of instructions containing -1 if the instruction is schedule, or the minimum waiting time if it is not. 
-   Note that not every instructions mark as 0 can be schedule directly due to latency constaint of 0.
+   get the state of the partial solution
 *)
-val get_remaining : t -> int array
+val get_remaining : t -> schedule_STATE
 
 (**
    force an instruction i to be schedule before an instruction j. If strict=true, they cannot overlap.    
@@ -37,4 +36,4 @@ val is_finish : t -> bool
 (**
    compute a schedule using the given compare function to determine the order. Return a feasible schedule and its makespan
 *)
-val schedule : t -> (int -> int -> int) -> int array * int
+val schedule : t -> (int -> int -> int) -> schedule_COMPLET

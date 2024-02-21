@@ -1,6 +1,7 @@
 include InstructionSchedulerTypes
 
 let verbose = ref false
+let branch_counter = ref 0
 
 let string_of_array ?(sep="; ") (a:int array) :string =
    let str = (Array.fold_left (fun acc e -> acc^sep^(string_of_int e)) "" a) in
@@ -10,21 +11,15 @@ let string_indent (i:int) :string = String.make (i*1) '_'
 (* 
 let makespan (solution:int array) : int = solution.(Array.length solution - 1)
  *)
-let to_solution result =
-   match result with
-   | None -> None
-   | Some(schedule,makespan) ->
-      let res = (Array.append (Array.copy schedule) [|makespan|]) in
-      Some res
+let to_solution (result:schedule_COMPLET) =
+   let res = (Array.append (Array.copy result.s) [|result.m|]) in
+   res
 
 (*
 Assume the problem to be valid (as specified in InstructionScheduler.mli),
 Assume length(instruction_usages) = number of instruction
 
 *)
-
-(* let log _f = _f ();Out_channel.flush stdout
-let indent_log _level = Printf.printf "%s" (string_indent _level);log  *)
 
 let log _f = if !verbose then _f () else ()
 let indent_log _level = (if !verbose then Printf.printf "%s" (string_indent _level));log 
@@ -145,7 +140,7 @@ struct
    
    let schedule (intern:t) : solution =
       let module Scheduler = StepByStepInstructionScheduler in
-      Option.get (to_solution (Some(Scheduler.schedule (Scheduler.init intern.problem) (compare intern))))
+      to_solution (Scheduler.schedule (Scheduler.init intern.problem) (compare intern))
    
    (**
    Compute a possible schedule for p using a critical path first heuristic
@@ -153,6 +148,8 @@ struct
    let scheduler (problem:problem) : solution option =
       Some (schedule (create problem))
 end
+
+(************************************************************************************************************************************************************************************************)
 
 (**
 different strategy to choose the variables to branch on.
@@ -290,6 +287,8 @@ end = struct
       | _ -> failwith ("name "^name^" unkown")
 end
 
+(************************************************************************************************************************************************************************************************)
+
 module BranchAndBound :
 sig
    type t
@@ -309,17 +308,12 @@ struct
    type bnb_interuption = |TimeOut |TooDeep
    exception BnB_Interupt of bnb_interuption
 
-   (* return true if a partial solution dominate an other (given there respective partial makespan)
-   let dominate (sa,ma) (sb,mb) : bool =
-      Array.for_all2 (fun x y -> x>=y) sa sb 
-      && ma <= mb*)
-
    type t = {
       scheduler : Scheduler.t;
       level : int;(*DEBUG*)
       strategy : BranchingStrategy.strategy;
       interupt_checker : int -> unit;
-      partial_solution_memory : (int array,unit) Hashtbl.t;
+      partial_solution_memory : (schedule_STATE * int,unit) Hashtbl.t;
       upper_bound : int ref;
    }
 
@@ -346,33 +340,34 @@ struct
       check
    
    (** branch and bound algorithm*)
-   let rec branch intern : (int array * int) option = 
+   let rec branch intern : schedule_COMPLET option = 
       let {scheduler = old_scheduler;strategy;interupt_checker;upper_bound;partial_solution_memory;level} = intern in
       interupt_checker level;
+      branch_counter := !branch_counter + 1;
 
       (*find the next possible branching point*)
       let (updated_scheduler,res) = Scheduler.next_choice (old_scheduler) in
       let heuristic = CPH.create Scheduler.(updated_scheduler.info.problem) in
-      let partial_solution = Scheduler.(updated_scheduler.info.partial_solution) in
+      let partial_solution = Scheduler.(updated_scheduler.info.partial_solution.s) in
       let current_time = Scheduler.(updated_scheduler.info.current_time) in
       let lower_bound = current_time + 1 + (highest_remaining_critical_path (CPH.critical_path heuristic) partial_solution) in
       indent_log level (fun () -> Printf.printf "working on : %s (%d)\n" (string_of_array partial_solution) (current_time));
       
       (*cuts*) 
-      match Hashtbl.find_opt partial_solution_memory (Scheduler.get_remaining updated_scheduler) with
+      match Hashtbl.find_opt partial_solution_memory (Scheduler.get_remaining updated_scheduler, current_time) with
       | Some _ -> indent_log level (fun () -> Printf.printf "cutting branch\n");None
       | None -> 
       match lower_bound >= !upper_bound with
       | true -> 
          indent_log intern.level (fun () -> Printf.printf "cutting branch\n");
-         Hashtbl.add intern.partial_solution_memory (Scheduler.get_remaining updated_scheduler) ();
+         Hashtbl.add intern.partial_solution_memory (Scheduler.get_remaining updated_scheduler, current_time) ();
          None
 
       | false ->
 
       (*branch*)
       match strategy heuristic (res) with
-      |BranchingStrategy.STOP -> Some (partial_solution,current_time + 1)
+      |BranchingStrategy.STOP -> Some {s=partial_solution;m=current_time + 1}
       |BranchingStrategy.BRANCH(e1,e2) ->
           
          (* left branch *)
@@ -398,19 +393,19 @@ struct
          |None,None -> indent_log level (fun () -> Printf.printf "cutting\n");None
          |Some v,None
          |None,Some v -> Some v
-         |Some (s1,makespan1),Some (s2,makespan2) ->
+         |Some {s=s1;m=makespan1},Some {s=s2;m=makespan2} ->
             if makespan1 <= makespan2 then
-               Some (s1,makespan1)
+               Some {s=s1;m=makespan1}
             else
-               Some (s2,makespan2)
+               Some {s=s2;m=makespan2}
          in
 
          indent_log level (fun () -> Printf.printf "finish branch\n");
-         Hashtbl.add intern.partial_solution_memory (Scheduler.get_remaining intern.scheduler) ();
+         Hashtbl.add intern.partial_solution_memory (Scheduler.get_remaining updated_scheduler, current_time) ();
          result
 
    (** chain multiple branch and bound execution until one finish*)
-   let rec chain_execution (intern:t) (l:(BranchingStrategy.strategy*float) list) : (int array * int) option = 
+   (* let rec chain_execution (intern:t) (l:(BranchingStrategy.strategy*float) list) : (int array * int) option = 
       match l with
       |[] -> failwith "instruction scheduler (branch and bound) : timeout"
       |(strategy,-1.)::_ -> 
@@ -428,7 +423,7 @@ struct
             interupt_checker = (fun _ -> time_checker ());
             level=0
          } with
-         BnB_Interupt _ -> chain_execution intern next
+         BnB_Interupt _ -> chain_execution intern next *)
 
    let create problem =
       let partial_solution_memory = Hashtbl.create 101 in
@@ -461,6 +456,7 @@ struct
       |BnB_Interupt TimeOut -> _layering_scheduler (max_level-1) strategy strategy_sec (duration+.0.5) instance
 
    let schedule ?(strategy) ?(init) ?(timeout) intern : solution option =
+      branch_counter := 0;
       let intern = match init with
       |None -> intern
       |Some s -> {intern with upper_bound = ref (s.(Array.length s - 1))}
@@ -477,16 +473,21 @@ struct
       |Some s -> {intern with strategy=s}
       in
       (* to_solution (_layering_scheduler 1 intern.strategy intern.strategy 1. intern) *)
-      to_solution (branch intern)
+      Option.bind (branch intern) (fun x -> Some (to_solution x))
 
    let scheduler (initial_problem:problem) : solution option=
       (* compute the critical path heuristic solution *)
       let initial_heuristic = CPH.create initial_problem in
       let initial_heuristic_solution = CPH.schedule initial_heuristic in
-      let instance = {(create initial_problem) with upper_bound = ref (initial_heuristic_solution.(Array.length initial_heuristic_solution - 1))} in
-      match chain_execution instance [
+      let instance = {(create initial_problem) with 
+         upper_bound = ref (initial_heuristic_solution.(Array.length initial_heuristic_solution - 1));
+         strategy = BranchingStrategy.rev2_cp
+      } in
+      
+      match branch instance 
+      (* chain_execution instance [
          (BranchingStrategy.rev2_cp,-1.);
-      ] (* (_layering_scheduler 1 BranchingStrategy.rev2_cp BranchingStrategy.excp (1.) instance) *) with
+      ] *) (* (_layering_scheduler 1 BranchingStrategy.rev2_cp BranchingStrategy.excp (1.) instance) *) with
       | None -> CPH.scheduler initial_problem
-      | Some v -> to_solution (Some v)
+      | Some v -> Some (to_solution v)
 end

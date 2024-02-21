@@ -7,7 +7,7 @@ end)
 
 type info = {
    problem:problem;
-   partial_solution:solution;
+   partial_solution:schedule_INCOMPLET;
    current_time:int;
    available_resources : int array;
 }
@@ -21,7 +21,7 @@ let init (p:problem) : t =
    let intern = 
       {info={
          problem=p;
-         partial_solution=Array.make (nb_instruction) (-1);
+         partial_solution={s=Array.make (nb_instruction) (-1)};
          current_time=0;
          available_resources=Array.copy p.resource_bounds;
       };core=(ISet.of_list (List.init nb_instruction (fun i->i)))} in 
@@ -30,7 +30,7 @@ let init (p:problem) : t =
 let copy (intern:t) : t =
    {info={
          problem=intern.info.problem;
-         partial_solution=Array.copy intern.info.partial_solution;
+         partial_solution={s=Array.copy intern.info.partial_solution.s};
          current_time=intern.info.current_time;
          available_resources=Array.copy intern.info.available_resources;
       };core=intern.core}(*CAREFULL to mutable*)
@@ -43,7 +43,7 @@ let check_instruction_ressource (instruction_usage: int array) (resource: int ar
 let get_possible ({info={problem;partial_solution;current_time;available_resources};core=unsheduled_instructions}:t) : ISet.t =
    (*Compute the set of possible value*)
    let possible_for_latency = List.fold_left (fun acc {instr_from;instr_to;latency} -> 
-      match partial_solution.(instr_from) with
+      match partial_solution.s.(instr_from) with
       | -1 -> ISet.remove instr_to acc 
       | v when v+latency > current_time -> ISet.remove instr_to acc 
       | _ -> acc
@@ -59,7 +59,7 @@ let advance_time ({info=exe;core=unsheduled_instructions}:t):t =
 (**add instruction i to the schedule*)
 let shedule_instruction ({info=exe;core=unsheduled_instructions}:t) (i:int) : t =
    Array.iteri (fun j v -> exe.available_resources.(j) <- exe.available_resources.(j) - v) exe.problem.instruction_usages.(i);
-   exe.partial_solution.(i) <- exe.current_time;
+   exe.partial_solution.s.(i) <- exe.current_time;
    {info=exe;core=ISet.remove i unsheduled_instructions}
 
 (**
@@ -97,14 +97,12 @@ let rec next_choice (pexe:t) : (t*int list) =
          ISet.fold (fun i acc -> i::acc) possible []
       )
 
-
-
-let get_remaining (intern:t) : int array =
-   let remaining = Array.make (Array.length intern.info.partial_solution) (0) in
+let get_remaining (intern:t) : schedule_STATE =
+   let remaining = Array.make (Array.length intern.info.partial_solution.s) (0) in
    
    (*latency constraints*)
    List.iter (fun {instr_from;instr_to;latency} -> 
-      let v = intern.info.partial_solution.(instr_from) in
+      let v = intern.info.partial_solution.s.(instr_from) in
       if v = (-1) then
          remaining.(instr_to) <- max remaining.(instr_to) latency
       else
@@ -112,8 +110,8 @@ let get_remaining (intern:t) : int array =
    ) intern.info.problem.latency_constraints;
 
    (*resource constraints*)
-   Array.mapi (fun i v -> 
-      match (intern.info.partial_solution.(i)) with
+   {s=Array.mapi (fun i v -> 
+      match (intern.info.partial_solution.s.(i)) with
       | -1 when v > 0 -> v
       | -1 when v = 0 ->
          if check_instruction_ressource intern.info.problem.instruction_usages.(i) intern.info.available_resources then
@@ -121,10 +119,10 @@ let get_remaining (intern:t) : int array =
          else
             1
       | _ -> -1
-   ) remaining
+   ) remaining}
 
 (**compute and return the schedule*)
-let schedule (start_exe:t) (compare) : int array * int = 
+let schedule (start_exe:t) (compare) : schedule_COMPLET = 
    let _ = ISet.empty in
    let rexe = ref start_exe in
    while not (is_finish !rexe)
@@ -132,4 +130,4 @@ let schedule (start_exe:t) (compare) : int array * int =
       rexe := step !rexe compare;
    done;
    let {info;_} = !rexe in
-   (info.partial_solution,info.current_time+1)
+   {s=info.partial_solution.s;m=info.current_time+1}
