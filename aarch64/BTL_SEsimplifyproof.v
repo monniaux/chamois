@@ -333,6 +333,8 @@ Qed.
 
 (** Addition over affine terms *)
 
+Print add_foldr_aff64_aarch64.
+
 Theorem add_foldr_aff64_aarch64_correct sv1 sv2: forall fsv v1 v2 ctx,
   add_foldr_aff64_aarch64 sv1 sv2 = Some fsv ->
   eval_sval ctx sv1 = Some v1 ->
@@ -434,32 +436,21 @@ Proof.
 Qed.
 
 Lemma sr_mulladd_correct (ctx: iblock_common_context) args fsv lsv l hlsv: forall
-  (H: match lsv with
-      | nil => None
-      | sv1 :: nil => None
-      | sv1 :: sv2 :: nil => None
-      | sv1 :: sv2 :: sv3 :: nil =>
-          match find_term_const_aff64_aarch64 sv2 sv3 with
-          | Some (l3, sv) =>
-              add_foldr_aff64_aarch64 sv1
-                (rescale select_op_aff64_aarch64 (scale_aff64_aarch64 l3) sv)
-          | None => None
-          end
-      | sv1 :: sv2 :: sv3 :: _ :: _ => None
-      end = Some fsv)
+  (H: op_strength_reduction Omulladd lsv  = Some fsv)
   (LMAP: lmap_sv (fun sv : sval => Some sv) lsv = Some l)
   (ELSVEQ: eval_list_sval ctx l = eval_list_sval ctx hlsv)
   (OK: eval_list_sval ctx hlsv = Some args),
   eval_sval ctx fsv = eval_operation (cge ctx) (csp ctx) Omulladd args (cm1 ctx).
 Proof.
+simpl.
   repeat (destruct lsv; try congruence); simpl.
   do 2 autodestruct. intros p1 F1. do 2 autodestruct.
-  - intros p2 F2. intros X1 X2 ELSVEQ OK. inv X2.
-    simpl in ELSVEQ; revert ELSVEQ; do 3 autodestruct; intros.
+  - intros p2. intros F2. intros X1. intros X2. intros ELSVEQ. intros OK. inv X2.
+    simpl in ELSVEQ. revert ELSVEQ. do 3 autodestruct. intros.
     rewrite <- ELSVEQ in OK; inv OK.
     apply find_subterm_aff64_aarch64_inl in F2 as (h1 & h2 & C).
     apply find_term_const_aff64_aarch64_correct in F1 as (h3 & h4 & [C2|C2]).
-    decompose [and] C2; clear C2; subst; simpl.
+    decompose [and] C2. clear C2. subst; simpl.
     all :apply (add_foldr_aff64_aarch64_correct (build_const_aff64_aarch64 i0)
         (rescale select_op_aff64_aarch64 (scale_aff64_aarch64 i) s2)); auto;
     simpl in EQ, EQ0, EQ1; inv EQ0.
@@ -497,37 +488,92 @@ Proof.
     rewrite Val.mull_commut. reflexivity.
 Qed.
 
+(* --work in progress-- *)
+
+
+Lemma sr_addlshift_correct (ctx: iblock_common_context) args fsv lsv l sh hlsv a: forall
+  (H: op_strength_reduction (Oaddlshift sh a) lsv = Some fsv)
+  (LMAP: lmap_sv (fun sv : sval => Some sv) lsv = Some l)
+  (ELSVEQ: eval_list_sval ctx l = eval_list_sval ctx hlsv)
+  (OK: eval_list_sval ctx hlsv = Some args),
+  eval_sval ctx fsv = eval_operation (cge ctx) (csp ctx) (Oaddlshift sh a) args (cm1 ctx).
+Proof.
+simpl.
+repeat (destruct lsv; try congruence); simpl.
+destruct sh; try congruence.
+autodestruct.
+intros p1. do 2 autodestruct.
+- intros p2. intros F2. intros X1. intros X2. intros ELSVEQ. intros OK. inv X2.
+  simpl in ELSVEQ. revert ELSVEQ. do 3 autodestruct. intros.
+  rewrite <- ELSVEQ in OK; inv OK.
+  apply find_subterm_aff64_aarch64_inl in F2 as (h1 & h2 & C).
+  symmetry in p1; apply negb_sym in p1; simpl in p1.
+  all :apply (add_foldr_aff64_aarch64_correct (build_const_aff64_aarch64 i)
+       (rescale select_op_aff64_aarch64 (scale_aff64_aarch64 (Int64.shl' Int64.one a)) s0)); auto;
+  simpl in EQ0, EQ1; inv EQ1.
+  subst; simpl. reflexivity. unfold eval_shiftl.
+  set (l:=Int64.shl' Int64.one a.(a64_amount)).
+  set (s1:=build_const_aff64_aarch64 l).
+  assert (find_term_const_aff64_aarch64 s1 s0 = Some (l, s0)).
+  + unfold find_term_const_aff64_aarch64. auto.
+  + replace (Val.shll v0 (Vint a)) with (Val.mull v0 (Vlong l)) by (apply mull_shll_lone; auto).
+    rewrite Val.mull_commut.
+    apply (find_term_const_rescale_correct s1 s0); auto.
+- intros p2. intros F2. intros X1. intros X2. intros ELSVEQ. intros OK. inv X2.
+  simpl in ELSVEQ. revert ELSVEQ. do 3 autodestruct. intros.
+  rewrite <- ELSVEQ in OK; inv OK.
+  apply (add_foldr_aff64_aarch64_correct s
+       (rescale select_op_aff64_aarch64
+          (scale_aff64_aarch64 (Int64.shl' Int64.one a)) s0));auto.
+  symmetry in p1; apply negb_sym in p1; simpl in p1.
+  unfold eval_shiftl.
+  set (l:=Int64.shl' Int64.one a.(a64_amount)).
+  set (s1:=build_const_aff64_aarch64 l).
+  assert (find_term_const_aff64_aarch64 s1 s0 = Some (l, s0)).
+  + unfold find_term_const_aff64_aarch64. auto.
+  + replace (Val.shll v0 (Vint a)) with (Val.mull v0 (Vlong l)) by (apply mull_shll_lone; auto).
+    rewrite Val.mull_commut.
+    apply (find_term_const_rescale_correct s1 s0); auto.
+- intros p2. intros F2. intros X1. intros X2. intros ELSVEQ. intros OK. inv X2.
+  simpl in ELSVEQ; revert ELSVEQ; do 3 autodestruct; intros.
+- intros p2. intros F2. intros X1. intros X2. intros ELSVEQ. intros OK. inv X2.
+  simpl in ELSVEQ; revert ELSVEQ; do 3 autodestruct; intros.
+  rewrite <- ELSVEQ in OK; inv OK.
+  apply (add_foldr_aff64_aarch64_correct s
+       (rescale select_op_aff64_aarch64
+          (scale_aff64_aarch64 (Int64.shl' Int64.one a)) s0));auto.
+  symmetry in p1; apply negb_sym in p1; simpl in p1.
+  unfold eval_shiftl.
+  set (l:=Int64.shl' Int64.one a.(a64_amount)).
+  set (s1:=build_const_aff64_aarch64 l).
+  assert (find_term_const_aff64_aarch64 s1 s0 = Some (l, s0)).
+  + unfold find_term_const_aff64_aarch64. auto.
+  + replace (Val.shll v2 (Vint a)) with (Val.mull v2 (Vlong l)) by (apply mull_shll_lone; auto).
+    rewrite Val.mull_commut.
+    apply (find_term_const_rescale_correct s1 s0); auto.
+Qed.
+
 Set Printing Projections.
 Lemma sr_shiftl_correct (ctx: iblock_common_context) args fsv lsv l sh hlsv a: forall
-  (H: match lsv with
-      | nil => None
-      | sv :: nil => 
-          match sh with
-          | Slsl => if negb (Int.ltu a.(a64_amount) Int64.iwordsize')
-                    then None
-                    else
-                    Some (rescale select_op_aff64_aarch64
-                        (scale_aff64_aarch64 (Int64.shl' Int64.one a.(a64_amount))) sv)
-          | _ => None
-          end
-      | sv :: _ :: _ => None
-      end = Some fsv)
+  (H: op_strength_reduction (Oshiftl sh a) lsv = Some fsv)
   (LMAP: lmap_sv (fun sv : sval => Some sv) lsv = Some l)
   (ELSVEQ: eval_list_sval ctx l = eval_list_sval ctx hlsv)
   (OK: eval_list_sval ctx hlsv = Some args),
   eval_sval ctx fsv = eval_operation (cge ctx) (csp ctx) (Oshiftl sh a) args (cm1 ctx).
 Proof.
+  simpl.
   repeat (destruct lsv; try congruence); simpl.
   destruct sh; try congruence.
-  autodestruct; intros p1 X1 X2 ELSVEQ OK; subst; inv X1; inv X2.
-  simpl in ELSVEQ; revert ELSVEQ; autodestruct; intros.
+  autodestruct.
+  intros p1. intros X1. intros X2. intros ELSVEQ. intros OK. inv X1. inv X2.
+  simpl in ELSVEQ. revert ELSVEQ. autodestruct; intros.
   unfold eval_shiftl.
   rewrite <- ELSVEQ in OK; inv OK.
   set (l:=Int64.shl' Int64.one a.(a64_amount)).
   set (s0:=build_const_aff64_aarch64 l).
   symmetry in p1; apply negb_sym in p1; simpl in p1.
   assert (find_term_const_aff64_aarch64 s0 s = Some (l, s)).
-  - unfold find_term_const_aff64_aarch64; auto.
+  - unfold find_term_const_aff64_aarch64. auto.
   - replace (Val.shll v (Vint a)) with (Val.mull v (Vlong l)) by (apply mull_shll_lone; auto).
     rewrite Val.mull_commut.
     apply (find_term_const_rescale_correct s0 s); auto.
@@ -544,6 +590,7 @@ Proof.
   destruct op; try congruence.
   - eapply sr_shiftl_correct; eauto.
   - eapply sr_addl_correct; eauto.
+  - eapply sr_addlshift_correct; eauto.
   - eapply sr_addlimm_correct; eauto.
   - eapply sr_mull_correct; eauto.
   - admit. (* sr_mulladd_correct; eauto.*)

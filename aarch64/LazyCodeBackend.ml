@@ -69,33 +69,42 @@ let match_injuring_op (op : operation) (args : P.t list) (dst : P.t) (cargs : P.
   if flags.ok_sr then
     match (op, args) with
     | Omull, [ a1; a2 ] ->
-      let is_c1 = is_constant_reg a1 and is_c2 = is_constant_reg a2 in
-      if is_c1 || is_c2 then (
-        let ax, ac = if is_c1 then (a2, a1) else (a1, a2) in
-        (match o_pc with
-        | Some pc -> aff_mul_int64_uset pc dst ax (get_const_from_reg ac) false
-        | _ -> ());
-        Some (CSR (SRmul, op, args)))
-      else None
-    | Oshiftl (Slsl, l), [ a1 ] ->
-      let l = Integers.Int64.shl Integers.Int64.one l in
-      (match o_pc with Some pc -> aff_mul_int64_uset pc dst a1 l false | _ -> ());
-      Some (CSR (SRmul, op, args))
-    | Omulladd, [ a1; a2; a3] -> 
-      let is_c2 = is_constant_reg a2 and is_c3 = is_constant_reg a3 in
-      if is_c2 || is_c3 then (
-        let ax, ac = if is_c2 then (a3, a2) else (a2, a3) in
+        let is_c1 = is_constant_reg a1 and is_c2 = is_constant_reg a2 in
+        if is_c1 || is_c2 then (
+          let ax, ac = if is_c1 then (a2, a1) else (a1, a2) in
           (match o_pc with
-          | Some pc -> (aff_mul_int64_uset pc dst ax (get_const_from_reg ac) false; 
-                                                                 if is_constant_reg a1 then aff_add1_int64_uset pc dst dst (get_const_from_reg a1) true
-                                                                 else aff_add2_int64_uset pc dst dst a1 true
-          )
+          | Some pc -> aff_mul_int64_uset pc dst ax (get_const_from_reg ac) false
           | _ -> ());
           Some (CSR (SRmul, op, args)))
-      else None 
+        else None
+    | Oshiftl (Slsl, l), [ a1 ] ->
+        let l = Integers.Int64.shl Integers.Int64.one l in
+          (match o_pc with Some pc -> aff_mul_int64_uset pc dst a1 l false | _ -> ());
+          Some (CSR (SRmul, op, args))
+    | Omulladd, [ a1; a2; a3] -> 
+        let is_c2 = is_constant_reg a2 and is_c3 = is_constant_reg a3 in
+        if is_c2 || is_c3 then (
+          let ax, ac = if is_c2 then (a3, a2) else (a2, a3) in
+          (match o_pc with
+          | Some pc ->
+              (aff_mul_int64_uset pc dst ax (get_const_from_reg ac) false; 
+              if is_constant_reg a1 then aff_add1_int64_uset pc dst dst (get_const_from_reg a1) true
+              else aff_add2_int64_uset pc dst dst a1 true )
+          | _ -> ());
+          Some (CSR (SRmul, op, args)))
+        else None 
     | Oaddl, [ a1; a2 ] ->
         (match o_pc with Some pc -> aff_add2_int64_uset pc dst a1 a2 false | _ -> ());
         Some (CSR (SRadd, op, args))
+    | Oaddlshift(Slsl, l), [a1;a2] ->
+      let l = Integers.Int64.shl Integers.Int64.one l in
+      (match o_pc with 
+      | Some pc -> 
+        (aff_mul_int64_uset pc dst a2 l false;
+        if is_constant_reg a1 then aff_add1_int64_uset pc dst dst (get_const_from_reg a1) true
+        else aff_add2_int64_uset pc dst dst a1 true )
+      | _ -> ());
+      Some (CSR (SRmul, op, args))
     | Oaddlimm l, [ a1 ] ->
         (match o_pc with Some pc -> aff_add1_int64_uset pc dst a1 l true | _ -> ());
         if dst <> a1 then Some (CSR (SRadd, op, args)) else None
@@ -122,7 +131,7 @@ let mk_sr_update_op (l : ci64) : operation = Oaddlimm l
 let is_sr_update_op : operation -> bool = function Oaddlimm _ -> true | _ -> false
 
 let is_affine_op : operation -> bool = function
-  | Oaddlimm _ | Omulladd | Oaddl | Oshiftl _ | Omull -> true
+  | Oaddlshift(Slsl, _) | Oaddlimm _ | Omulladd | Oaddl | Oshiftl _ | Omull  -> true
   | _ -> false
 
 let get_block (im : OrdIS.t IM.t) : int =
@@ -151,46 +160,16 @@ let get_numblock_from_ib ib lcandidates : int =
       (get_block cand.lhs) else 0
   | _ -> 0
 
-(* modify the <unfolded> field in the iinfo_shadow of the target add operation *)
-let modify_add (btl : code) a b =
-  let rec modify_rec (pc, ib) =
-    match ib with
-    | Bop(Oaddl, [a; b], dst, iinfo) ->
-        if iinfo.iinfo_shadow.inumb = -1 then iinfo.iinfo_shadow.unfolded <- 2 else ()
-    | Bseq(ib1,ib2) -> modify_rec (pc, ib1); modify_rec (pc, ib2)
-    | _ -> ()
-  in
-  List.iter (fun (pc,ib) -> modify_rec (pc, ib.entry)) (PTree.elements btl)
 
-(* Main function that refold operations in the btl code *)
+(* Main function that refold operations in the btl code )*)
 let refold_ops btl id2blk lcandidates =
   let gm = ref PTree.empty in
   let rec refold_ops_rec pc ib =
     match ib with
-    | Bop(Omull, [ a1; a2 ], dst, iinfo) -> if iinfo.iinfo_shadow.unfolded = 1 then
-     (if (List.exists (fun (ckey, cand) -> 
-        match ckey with
-        | CCM (CMop (NOTRAP, Oaddl, [a; dst])) ->
-            (get_numblock_from_ib ib lcandidates) = (get_block cand.lhs)
-        | CSR (SRadd, Oaddl, [a; dst]) ->
-            (get_numblock_from_ib ib lcandidates) = (get_block cand.lhs)
-        | _ -> false)
-          lcandidates)
-      then (let (ckey, cand) = List.find (fun (ckey, cand) ->
-        match ckey with
-        | CCM (CMop (NOTRAP, Oaddl, [a; dst])) ->
-            (get_numblock_from_ib ib lcandidates) = (get_block cand.lhs)
-        | CSR (SRadd, Oaddl, [a; dst]) ->
-            (get_numblock_from_ib ib lcandidates) = (get_block cand.lhs)
-        | _ -> false) lcandidates in
-        match ckey with
-        | CCM (CMop (NOTRAP, Oaddl, [a; dst])) ->
-            (modify_add btl a dst); Bop(Omulladd, [ a; a1; a2 ], a, def_iinfo ())
-        | CSR (SRadd, Oaddl, [a;dst]) ->
-            (modify_add btl a dst);Bop(Omulladd, [ a; a1; a2 ], a, def_iinfo ())
-        | _ -> ib) 
-        else ib
-     )else ib
+    | Bseq (Bop(Omull, [ a1; a2 ], dst, iinfo), Bop(Oaddl, [a3; a4], dst1, iinfo1)) ->
+      if (iinfo.iinfo_shadow.unfolded = 1) && (iinfo1.iinfo_shadow.unfolded = 1) && (dst = a4) then
+            Bop(Omulladd, [ a3; a1; a2;  ], dst1, def_iinfo ())
+      else ib
     | Bseq (ib1, ib2) ->
         Bseq (refold_ops_rec pc ib1, refold_ops_rec pc ib2)
     | ib -> ib
@@ -202,23 +181,7 @@ let refold_ops btl id2blk lcandidates =
       let ibf' = mk_ibinfo ib' ibf.binfo in
       btl_refold := PTree.set pc ibf' !btl_refold)
     (PTree.elements btl);
-  let rec delete_flagged_rec pc ib =
-    match ib with
-    | Bop(Oaddl, args, dst, iinfo) -> if iinfo.iinfo_shadow.unfolded = 2
-                                      then (Bnop (Some iinfo)) else ib
-    | Bseq (ib1, ib2) ->
-        Bseq (delete_flagged_rec pc ib1, delete_flagged_rec pc ib2)
-    | ib -> ib
-  in
-  let btl' = ref PTree.empty in
-  List.iter
-    (fun (pc, ibf) ->
-      let ib' = delete_flagged_rec pc ibf.entry in
-      let ibf' = mk_ibinfo ib' ibf.binfo in
-      btl' := PTree.set pc ibf' !btl')
-    (PTree.elements !btl_refold); 
-  (!btl', !gm)
-
+    (!btl_refold, !gm)
 
 (* Detect Omulladd operations with destination in first argument and unfold it in Omull and 
     Oaddl *)

@@ -171,6 +171,7 @@ Definition add_foldr_aff64_aarch64 sv1 sv2 :=
 (** Rewriting SR *)
 
 Set Printing Projections.
+
 Definition op_strength_reduction (op: operation) (lsv: list sval) :=
   match op, lsv with
   | Oaddlimm l, sv :: nil =>
@@ -182,6 +183,18 @@ Definition op_strength_reduction (op: operation) (lsv: list sval) :=
                   if negb (Int.ltu a.(a64_amount) Int64.iwordsize') then None else
                   let l := Int64.shl' Int64.one a.(a64_amount) in
                   Some (rescale select_op_aff64_aarch64 (scale_aff64_aarch64 l) sv)
+        | _ => None
+        end
+  | Oaddlshift s a, sv1 :: sv2 :: nil =>
+      match s with
+        | Slsl => 
+                  if negb (Int.ltu a.(a64_amount) Int64.iwordsize') then None else
+                  let l := Int64.shl' Int64.one a.(a64_amount) in
+                  match find_subterm_aff64_aarch64 sv1 with
+                  | Some (inl l2) => let const := build_const_aff64_aarch64 l2 in
+                         add_foldr_aff64_aarch64 const (rescale select_op_aff64_aarch64 (scale_aff64_aarch64 l) sv2)
+                  | _ => add_foldr_aff64_aarch64 sv1 (rescale select_op_aff64_aarch64 (scale_aff64_aarch64 l) sv2)
+                  end
         | _ => None
         end
   | Oaddl, sv1 :: sv2 :: nil =>

@@ -1463,7 +1463,7 @@ let lazy_code_oracle (btl : code) (entry : P.t) : code * gluemap =
       (btl, lcandidates, false)
   in
   llog 1 "Start build_invariants...\n";
-  let btl_dce = liveness_and_dce btl_optim in
+  let btl_dce = liveness_and_dce btl_optrefold in (*let btl_dce = liveness_and_dce btl_optim in*)
   let gm_seq =
     if ok_lazy_optim then build_invariants btl_dce gm entry blk_tools lcandidates else gm
   in
