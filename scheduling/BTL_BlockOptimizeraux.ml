@@ -87,6 +87,35 @@ let apply_schedule bseq olast positions =
   in
   build_iblock ibl
 
+let apply_ren_map ib ren_map positions =
+  let apply_on_inst ib i =
+    if i >= Array.length ren_map then ib else
+    let inst = ren_map.(positions.(i)) in
+    let dest' = List.find_map (fun (reg, b) ->
+      if not b then Some reg else None) inst in
+    let args' = List.filter (fun (reg, b) ->
+      b) inst |> List.map fst in
+    match ib with
+    | Bseq _ -> failwith "tried applying mapping on Bseq"
+    | Bop (op, _, _, iinfo) ->
+        Bop (op, args', Option.get @@ dest', iinfo)
+    | Bload (trap, chunk, addr, _, _, iinfo) ->
+        Bload (trap, chunk, addr, args', Option.get @@ dest', iinfo)
+    | Bstore (chunk, addr, _, _, iinfo) ->
+        let src' = List.hd args' in
+        let args' = List.tl args' in
+        Bstore (chunk, addr, args', src', iinfo)
+    | Bcond (cond, _, ifso, ifnot, iinfo) ->
+        Bcond (cond, args', ifso, ifnot, iinfo)
+    | _ -> ib in
+  let rec apply_loop ib i =
+    match ib with
+    | Bseq (ib1, ib2) ->
+        let ib1' = apply_on_inst ib1 i in
+        Bseq (ib1', apply_loop ib2 (i + 1))
+    | ib -> apply_on_inst ib i in
+  apply_loop ib 0
+
 (** the useful one. Returns a hashtable with bindings of shape
  ** [(r,(t, n)], where [r] is a pseudo-register (Registers.reg),
  ** [t] is its class (according to [typing]), and [n] the number of

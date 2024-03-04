@@ -3,6 +3,8 @@
 (*             The Compcert verified compiler                  *)
 (*                                                             *)
 (*           Alexandre Berard   UGA, VERIMAG                   *)
+(*           Léo Gourdin        UGA, VERIMAG                   *)
+(*           Benjamin Bonneau   UGA, VERIMAG                   *)
 (*                                                             *)
 (*  Copyright VERIMAG. All rights reserved.                    *)
 (*  This file is distributed under the terms of the INRIA      *)

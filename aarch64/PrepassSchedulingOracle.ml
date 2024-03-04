@@ -615,38 +615,42 @@ let compute_greedy_makespan opweights seqa btl =
 
 module IM = Map.Make (Int)
 
-let get_mris_sequence n ibf seqa btl typing va reference =
+let get_mris_sequence n ibf olast seqa btl typing va reference =
+  let get_olast_args = function
+    | Some (BF (Breturn (Some arg), _))
+    | Some (BF (Bjumptable (arg, _), _)) -> [ arg ]
+    | Some (BF (Bcall (_, _, args, _, _), _))
+    | Some (BF (Btailcall (_, _, args), _)) -> args
+    | Some (BF (Bbuiltin (_, args, _, _), _)) -> params_of_builtin_args args
+    | _ -> []
+  in
   let opweights = OpWeights.get_opweights () in
   try
     if Array.length seqa <= 1 then None
     else
-      let nr_instructions = Array.length seqa in
       let live_regs_entry = ibf.binfo.input_regs in
-      let live_regs_exit = ibf.binfo.s_output_regs in
+      let olast_args = List.fold_left (fun s r ->
+        Regset.add r s) Regset.empty (get_olast_args olast) in
+      let live_regs_exit = Regset.union ibf.binfo.s_output_regs olast_args in
       let problem =
         define_problem opweights live_regs_entry typing va (Some reference) seqa btl Default in      
       match mris_scheduler problem live_regs_entry live_regs_exit with
-      | None ->
-          Printf.printf "no solution in prepass scheduling\n";
-          assert false
-         (*None*)
-      | Some solution ->
-         let new_positions = solution_to_position solution in
-          (*debug_flag := true;*)
-          debug "solution:\n";
-          Array.iteri (fun i e -> debug "%d: %d\n" i e) solution;
-          (*debug_flag := false;*)
+      | None -> None
+      | Some (positions, ren_map) ->
+          debug_flag := true;
+          debug "positions:\n";
+          Array.iteri (fun i e -> debug "%d: %d\n" i e) positions;
+          debug_flag := false;
           (if !Clflags.option_fprepass_print_makespan then
              let seq_makespan = compute_greedy_makespan opweights seqa btl
              and sched_makespan = compute_greedy_makespan opweights
-                         (Array.map (fun i -> seqa.(i)) new_positions) btl in
+                         (Array.map (fun i -> seqa.(i)) positions) btl in
                  Printf.printf "prepass_sched: len=%d seq_makespan=%d sched_makespan=%d sched_ok=%b sched_reduces=%b block=%s\n"
                    (Array.length seqa) seq_makespan sched_makespan
                    (sched_makespan <= seq_makespan)
                    (sched_makespan < seq_makespan)
-              (Marshal.to_bytes seqa [] |> Digest.bytes |> Digest.to_hex)
-          );
-          Some (new_positions, solution.(nr_instructions))
+              (Marshal.to_bytes seqa [] |> Digest.bytes |> Digest.to_hex));
+          Some (positions, ren_map)
   with Failure s ->
     Printf.printf "failure in prepass scheduling: %s\n" s;
     assert false

@@ -23,9 +23,11 @@ module OrdPS = Set.Make (struct
 end)
 (** Ordered set of positives *)
 
-let p2i r = P.to_int r
+let p2i = P.to_int
 
-let i2p i = P.of_int i
+let i2p = P.of_int
+
+let psucc = P.succ
 
 (** Functions to shift node ids to bitvector indices:
  * In the RTL CFG, nodes are numbered starting from 1, but in the Bitv module,

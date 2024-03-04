@@ -51,6 +51,12 @@ val get_nr_resources : problem -> int;;
 
 (** Scheduling solution. For {i n} instructions to schedule, and 0≤{i i}<{i n}, position {i i} contains the time to which instruction {i i} should be scheduled. Position {i n} contains the final output latency. *)
 type solution = int array
+
+(** Scheduling solution. For {i n} instructions to schedule, and 0<={i i}<{i n}, position[i]=j gives the new placement j for an instruction i after the schedule. *)
+type solution_order = int array
+
+(** A schedule can also return a new register renaming mapping. For instruction [i] we give a list of the renamed registers that are either an argument [true] or a destination [false] reg. Should be coupled with solution to know the indices of instructions. *)
+type ren_map = (Registers.reg * bool) list array
               
 (** A scheduling algorithm.
 The return value [Some x] is a solution [x].
@@ -135,7 +141,7 @@ val ilp_print_problem : out_channel -> problem -> pseudo_boolean_problem_type ->
 
 val ilp_scheduler : pseudo_boolean_problem_type -> problem -> solution option;;
 
-val mris_scheduler: problem -> Registers.Regset.t -> Registers.Regset.t -> int array option;;
+val mris_scheduler: problem -> Registers.Regset.t -> Registers.Regset.t -> (solution * ren_map) option;;
 
 (** Schedule a problem using a scheduler given by a string name *)
 val scheduler_by_name : string -> problem -> int array option;;

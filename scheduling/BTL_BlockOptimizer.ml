@@ -33,22 +33,23 @@ open LazyCodeOracle
 open BTL_SyntheticNodes
 module IM = Map.Make (Int)
 
-(*
-let compute_makespan_ibf ibf btl =
-  let bseq, olast = flatten_blk_basics ibf in
-  let seqa = Array.mapi (fun i inst -> (inst, get_liveins inst)) bseq in
-  compute_greedy_makespan seqa btl
- *)
-
 let mris_schedule_compense n ibf bseq olast seqa btl typing va reference =
-  (*debug_flag := true;*)
-  print_btl_block stderr ibf n;
-  (*debug_flag := false;*)
-  match get_mris_sequence n ibf seqa btl typing va reference
+(*
+  let btl_ren, _ = get_freg n ibf btl in
+  let ibf_ren = get_some @@ PTree.get n btl_ren in
+*)
+  match get_mris_sequence n ibf olast seqa btl typing va reference
   with
-  | Some (positions, s) ->
-      let new_ib = apply_schedule bseq olast positions in
-      let new_ibf = mk_ibinfo new_ib ibf.binfo in
+  | Some (positions, ren_map) ->
+      let scheduled_ib = apply_schedule bseq olast positions in
+      let renamed_ib = apply_ren_map scheduled_ib ren_map positions in
+      let new_ibf = mk_ibinfo renamed_ib ibf.binfo in
+      debug_flag := true;
+      debug "before schedule:\n";
+      print_btl_block stderr ibf n;
+      debug "after schedule + rename:\n";
+      print_btl_block stderr new_ibf n;
+      debug_flag := false;
       Some (PTree.set n new_ibf btl)
   | None -> None
 
