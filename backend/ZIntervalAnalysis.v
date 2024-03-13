@@ -5,7 +5,7 @@
 (*           Benjamin Bonneau   ENS, PSL                       *)
 (*           David Monniaux     CNRS, VERIMAG                  *)
 (*                                                             *)
-(*  Copyright Kalray. Copyright VERIMAG. All rights reserved.  *)
+(*  Copyright VERIMAG. All rights reserved.  *)
 (*  This file is distributed under the terms of the INRIA      *)
 (*  Non-Commercial License Agreement.                          *)
 (*                                                             *)
