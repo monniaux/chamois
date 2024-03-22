@@ -540,6 +540,9 @@ module Target : TARGET =
          jumptables := (lbl, tbl) :: !jumptables;
          fprintf oc "%s end pseudoinstr btbl\n" comment
       | Pnop real -> if real then output_string oc "	nop\n"
+      | Pcfi_adjust sz -> cfi_adjust oc (camlint_of_coqint sz)
+      | Pcfi_rel_offset ofs ->
+        cfi_rel_offset oc "x1" (camlint_of_coqint ofs)
       | Pbuiltin(ef, args, res) ->
          begin match ef with
            | EF_annot(kind,txt, targs) ->
@@ -616,9 +619,6 @@ module Target : TARGET =
       end
 
     let default_falignment = 2
-
-    let cfi_startproc oc = ()
-    let cfi_endproc oc = ()
 
   end
 

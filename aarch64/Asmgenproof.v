@@ -832,6 +832,7 @@ Proof.
   - inv BASIC; rewrite Pregmap.gso; try discriminate; auto.
   - inv BASIC; rewrite Pregmap.gso; try discriminate; auto.
   - inv BASIC; auto.
+  - inv BASIC; auto.
 Qed.
 
 Lemma exec_body_dont_move_PC_aux:
@@ -1386,7 +1387,14 @@ Proof.
     eapply nextinstr_agree_but_pc; intros;
     try rewrite <- H0, AG; auto.
     try eapply ptrofs_nextinstr_agree; auto; rewrite <- H0;
-    assumption. }
+      assumption. }
+  { monadInv TRANSBI; inv_matchi. 
+    inversion BASIC.
+    repeat (econstructor; eauto).
+    eapply nextinstr_agree_but_pc; intros;
+    try rewrite <- H0, AG; auto.
+    try eapply ptrofs_nextinstr_agree; auto; rewrite <- H0;
+      assumption. }
 Qed.
 
 Lemma find_basic_instructions b ofs f bb tc: forall
