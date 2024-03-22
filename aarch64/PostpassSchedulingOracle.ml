@@ -232,6 +232,9 @@ let freeframe_rec i sz linkofs =
 let nop_rec i =
   { inst = i; write_locs = []; read_locs = []; is_control = false }
 
+let cfi_rel_offset_rec i =
+  { inst = i; write_locs = []; read_locs = [Mem]; is_control = false }
+
 let ppac_rec i =
   { inst = PBasic (PArith (PPAC i));
     write_locs = [ reg_of_ireg Asm.X30 ];
@@ -287,7 +290,8 @@ let basic_rec i =
   | Pcvtuw2x (rd, r1) ->
       cvtuw2x_rec (PBasic i) (reg_of_ireg rd) (reg_of_ireg r1)
   | Pcvtx2w rd -> cvtx2w_rec (PBasic i) (reg_of_ireg rd)
-  | Pnop _ | Pcfi_rel_offset _ -> nop_rec (PBasic i)
+  | Pnop _ -> nop_rec (PBasic i)
+  | Pcfi_rel_offset _ -> cfi_rel_offset_rec (PBasic i)
 
 let builtin_rec i ef args res =
   { inst = i; write_locs = [ Mem ]; read_locs = [ Mem ]; is_control = true }
